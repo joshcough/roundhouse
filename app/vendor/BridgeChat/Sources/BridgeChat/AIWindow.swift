@@ -115,7 +115,13 @@ struct AIWindowContent: View {
     private var tab: AITab { model.tab }
     private var shots: Attachments { model.shots }
 
+    // The body is split into stages (#250): as one modifier chain it took seconds to type-check.
     var body: some View {
+        chrome(pickers(watchers(lifecycle(window))))
+    }
+
+    /// The window itself: the lanes, or the chat column with its banners and header; a confirm sheet on top.
+    private var window: some View {
         ZStack {
             if lanesOn { lanesWindow } else {
             VStack(spacing: 0) {
@@ -137,6 +143,11 @@ struct AIWindowContent: View {
             }
             if let c = model.confirm { BridgeConfirmSheet(request: c) { model.answerConfirm($0) } }
         }
+    }
+
+    /// Appearing, folding, switching tabs, dictation and draft changes.
+    private func lifecycle(_ content: some View) -> some View {
+        content
         .onAppear {
             model.setChatFolded(folded)   // first: opening on a folded chat must not count its notes as seen
             model.setVisible(true)
@@ -164,6 +175,11 @@ struct AIWindowContent: View {
             focused = true
             Task { @MainActor in focused = true }   // asked from the folded window (#1988): the box is drawn only after this pass
         }   // an Agents or To-do row's Ask about this (#1842, #1856)
+    }
+
+    /// The scene, the speaker and the use watch.
+    private func watchers(_ content: some View) -> some View {
+        content
         // Leaving the app puts the keys away: iOS gives the box its keyboard back on return, half the phone's screen over the
         // replies (#1905, #1909). The draft stays; a tap on the box brings the keys up.
         .onChange(of: scenePhase) { _, p in
@@ -177,11 +193,22 @@ struct AIWindowContent: View {
         .onChange(of: model.termDraft) { speaker.used() }
         .onChange(of: model.askDraft) { speaker.used() }
         .background(UseWatch())
+    }
+
+    /// The photo and file pickers that attach images.
+    private func pickers(_ content: some View) -> some View {
+        content
         .photosPicker(isPresented: $showPhotos, selection: $photoPicks, maxSelectionCount: max(1, shots.room), matching: .images)
         .onChange(of: photoPicks) { loadPicks() }
         .fileImporter(isPresented: $showFiles, allowedContentTypes: [.image], allowsMultipleSelection: true) { r in
             if case .success(let urls) = r { Task { await model.attachFiles(urls) } }
-        }        .when(theme.text != nil) { $0.foregroundStyle(theme.text ?? .primary) }
+        }
+    }
+
+    /// The theme's colours, the window's measured size and the settings sheet.
+    private func chrome(_ content: some View) -> some View {
+        content
+        .when(theme.text != nil) { $0.foregroundStyle(theme.text ?? .primary) }
         .background(theme.background.map { AnyShapeStyle($0) } ?? AnyShapeStyle(.background))
         // The window's size: the composer's tall box, and the lanes' capacity (#2008: the window's width, never a lane's).
         .background(GeometryReader { g in Color.clear.onChange(of: g.size, initial: true) { panelHeight = g.size.height; model.lanes.measure(g.size.width) } })

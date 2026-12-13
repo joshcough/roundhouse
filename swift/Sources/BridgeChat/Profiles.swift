@@ -2,7 +2,7 @@ import Foundation
 import Security
 import SwiftUI
 
-/// One bridge the app can talk to (to-do #307): his work Mac through the relay, his home Mac straight over Tailscale.
+/// One bridge the app can talk to (to-do #307): one Mac through the relay, another straight over Tailscale.
 /// A profile holds everything that says which bridge and how: the address and token (Settings' bridgeURL and
 /// bridgeToken), whether the board goes through the relay, and the relay pairing with its own device and approve keys.
 public struct BridgeProfile: Codable, Equatable, Identifiable {

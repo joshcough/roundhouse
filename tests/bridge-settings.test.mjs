@@ -212,7 +212,7 @@ test("the keyed board: reads, saves (0600), a live setting applies at once, the 
   assert.equal(s2.json.settings.find(s => s.key === "phoneRelay").pending, true);
   assert.deepEqual(JSON.parse(readFileSync(path.join(b.state, "settings.json"), "utf8")), {macConfirm: true, phoneRelay: true, phoneRelayUrl: "https://relay.example"});
   assert.doesNotMatch(b.out(), /phone relay: on/, "nothing about the relay runs before the restart");
-  assert.match(b.out(), /settings: phoneRelay null -> true.*\(from the board\)/);
+  await until(() => /settings: phoneRelay null -> true.*\(from the board\)/.test(b.out())); // the log line can land just after the answer
   // refused: a bad value, from outside the keyed board, from the app's board
   assert.equal((await b.keyed("POST", "/v1/bridge/settings", {phoneRelayUrl: "http://relay.example"})).status, 400);
   assert.equal((await b.req("POST", "/v1/bridge/settings", {"content-type": "application/json"}, {macConfirm: false})).status, 403);
@@ -273,7 +273,7 @@ test("from the phone: an rpc may read but never save or restart; an admin messag
   const or = await until(() => reply(ok));
   assert.equal(or.status, 200, JSON.stringify(or.json)); assert.deepEqual(or.json.changed, ["phoneRelay"]); assert.equal(or.json.restartNeeded, true);
   assert.deepEqual(JSON.parse(readFileSync(path.join(b.state, "settings.json"), "utf8")), {phoneRelay: false});
-  assert.match(b.out(), /\(from the phone\)/);
+  await until(() => /\(from the phone\)/.test(b.out()));
   // the same signed message again (in a new envelope): a replay, refused
   const once = ph.admin("settings", {macConfirm: true});
   await admin(once); await until(() => reply(once.rid));

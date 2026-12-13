@@ -66,6 +66,13 @@
 //   plan:<repo>:<path>:<hash>), repo, and url (issues) or path + line (plans). Their title is the source's; the apps show a
 //   link, not a box: done, undo, delete and foryou are refused (400). They are done when the source says so: the sync
 //   file names a row done (a `- [x]` line), or leaves out a row of a source + repo it lists (doneBy "source").
+//   Dismiss (to-do #255): he (or the CLI's --todo-dismiss, or --todo-done --force) may hide an open source row until its
+//   source reports something NEW: action `dismiss` ticks it with doneBy "dismissed", dismissedAt, dismissedBy ("user" his
+//   tap, "claude" the CLI) and dismissSig (never served: the row's title, url and event when dismissed). A sync that lists
+//   it open with the same signature keeps it hidden; a new one (a later CI run: its url; an issue updated: its event; a
+//   new title) reopens it. A sync that leaves it out or names it done makes it an ordinary source-done row (so a later
+//   reopen at the source brings it back too). Undo un-dismisses it. Dismissed rows are kept out of the 200-done cap: a
+//   dropped one would come back as a new open row at the next sync.
 // Questions (docs/plans/2026-12-11-todo-questions.md): source "question", kind for-you, one row per open question to him.
 //   A card row (ext question:ask:<card id>, ask, options) mirrors an AskUserQuestion card: todosQuestionCards adds one for
 //   every open card and ticks the row when its card is no longer open (answered, expired, withdrawn). Hand done / undo /
@@ -140,7 +147,7 @@ export const TODO_KINDS = ["for-you", "result", "for-claude", "open"];
 // A kind stored by an older bridge (state files written before the rename): read as the current one, never accepted from a client.
 const STORED_KINDS = {"for-josh": "for-you"};
 const KIND_ALIASES = {"for-me": "for-you", "for-ai": "for-claude", "undecided": "open"};
-export const TODO_ACTIONS = ["done", "undo", "delete", "foryou", "block", "unblock", "order", "closes", "decide", "seen", "priority", "start", "notbefore", "image"];
+export const TODO_ACTIONS = ["done", "undo", "delete", "foryou", "dismiss", "block", "unblock", "order", "closes", "decide", "seen", "priority", "start", "notbefore", "image"];
 export const TODO_PRIORITIES = ["high", "normal", "low"];
 const PRIORITY_RANK = {high: 0, low: 2}; // absent or "normal": 1
 export const todoPriorityRank = t => t && Object.hasOwn(PRIORITY_RANK, t.priority) ? PRIORITY_RANK[t.priority] : 1;
@@ -218,7 +225,7 @@ export const TODO_COMMITS_MAX = 10, TODO_FILES_MAX = 20;
 export const TODO_SOURCES = ["quick", "issue", "plan", "ci"];
 export const TODO_SYNC_ROWS_MAX = 200, TODO_SYNC_REPOS_MAX = 50, TODO_SYNC_DETAIL_MAX = 2 * 1024;
 const TODO_EXT_RX = /^(issue|plan|ci|question):[A-Za-z0-9._:\/#@!+=-]{1,240}$/;
-export const TODO_HAND_ACTIONS = ["done", "undo", "delete", "foryou"]; // refused on an external row
+export const TODO_HAND_ACTIONS = ["done", "undo", "delete", "foryou", "dismiss"]; // done, undo, foryou refused on an external row (undo of a dismissed one apart); dismiss only on one
 export const todoIsExternal = t => !!t && (t.source === "issue" || t.source === "plan" || t.source === "ci");
 // The 200-open cap counts every open row but the questions: they have their own caps (20 open cards, 50 note rows), so
 // they never block his own adds or a sync.
@@ -232,7 +239,9 @@ export const todoTag = t => t.source === "issue" && String(t.ext || "").startsWi
 // The one check of a hand action (tick, un-tick, delete, Move to For you): the refusal sentence, or "" when it is allowed.
 export function todoHandRefusal(t, action) {
   if (!TODO_HAND_ACTIONS.includes(action)) return "";
-  if (todoIsExternal(t) && !(t.source === "ci" && action === "delete")) return "#" + t.id + " comes from its " + t.source + " (" + (t.repo || "?") + "); it is done when the " + t.source + " says so, not by hand";
+  if (action === "dismiss") return todoIsExternal(t) ? "" : "#" + t.id + " is not from a source (issue, plan, ci); only a source's row is dismissed: tick it instead";
+  if (todoIsExternal(t) && action === "undo" && t.dismissedAt) return "";
+  if (todoIsExternal(t) && !(t.source === "ci" && action === "delete")) return "#" + t.id + " comes from its " + t.source + " (" + (t.repo || "?") + "); it is done when the " + t.source + " says so, not by hand (dismiss it to hide it until the " + t.source + " reports something new: --todo-dismiss " + t.id + ")";
   if (todoIsCardQuestion(t)) return "#" + t.id + " is a question card: answer it in the chat card (or on the row); it leaves the list when the card closes";
   if (!Object.hasOwn(TODO_SOURCE_TAGS, t.source || "quick")) return "#" + t.id + " comes from an unknown source (" + String(t.source).slice(0, 40) + ")";
   return "";
@@ -240,7 +249,7 @@ export function todoHandRefusal(t, action) {
 // The hand actions that would change the row now (a tick on an open row, an un-tick on a done one, Move to For you on an
 // open row of another kind, delete), each one the bridge accepts.
 export function todoActions(t) {
-  const now = {done: !t.done, undo: !!t.done, delete: true, foryou: !t.done && t.kind !== "for-you"};
+  const now = {done: !t.done, undo: !!t.done, delete: true, foryou: !t.done && t.kind !== "for-you", dismiss: !t.done};
   return TODO_HAND_ACTIONS.filter(a => now[a] && !todoHandRefusal(t, a));
 }
 // The tab a row belongs to (convention audit B1/B2; to-do #179), decided here and served as `tab`: catchUp (done, unseen),
@@ -255,6 +264,7 @@ const QUESTION_STATUS = {answered: ["Answered", "ok"], "timed out": ["Timed out"
 export function todoStatus(t) {
   if (!t.done) return null;
   const st = (text, tone) => ({text, tone});
+  if (t.dismissedAt) return st("Dismissed", t.dismissedBy === "user" ? "ok" : "claude");
   if (t.source === "question") {
     if (t.outcome) return QUESTION_STATUS[t.outcome] ? st(...QUESTION_STATUS[t.outcome]) : st(String(t.outcome), "miss");
     return t.ask || t.doneNote === "answered in the chat" ? st("Answered", "ok") : st("Ticked", "ok"); // a row ticked before `outcome` existed: a card row was only ever ticked by its answer
@@ -436,8 +446,16 @@ export function todosAct(box, id, action, now = Date.now(), body = {}, findAgent
   const n = Math.floor(+id), i = box.todos.findIndex(t => t.id === n);
   if (i < 0) throw fail(404, "no to-do #" + id);
   const t = box.todos[i];
+  if (action === "done" && body && body.force === true && todoIsExternal(t)) action = "dismiss"; // --todo-done --force on a source's row: a dismiss, never a tick
   const no = todoHandRefusal(t, action);
   if (no) throw fail(400, no);
+  if (action === "dismiss") {
+    if (t.done) return {todo: t, changed: false};
+    const att = parseAttention(body && body.attention); if (att) t.attention = att;
+    todoTick(box, t, now, {doneBy: "dismissed", doneNote: "Dismissed by " + (mine ? "you" : "Claude") + ": back when its " + t.source + " reports something new"});
+    t.dismissedAt = now; t.dismissedBy = mine ? "user" : "claude"; t.dismissSig = todoSourceSig(t);
+    return {todo: t, changed: true, dismissed: true};
+  }
   if (action === "decide") return questionDecide(box, t, now, body);
   if (action === "seen") { // Catch up: he has read how it ended
     if (!t.done) throw fail(400, "#" + t.id + " is not done; only a done row is marked seen");
@@ -520,6 +538,7 @@ export function todosAct(box, id, action, now = Date.now(), body = {}, findAgent
   t.done = false;
   delete t.work; // his un-tick overrules a worker's: the row is open again, linked to nobody
   delete t.doneAt; delete t.doneBy; delete t.doneNote; delete t.outcome; delete t.unseen; delete t.catchUp;
+  undismiss(t);
   delete t.ended; // issue #52: he un-ticked it, so it is still needed
   if (t.source === "question") delete t.expiresAt; // his un-tick: it stays open until he answers (never expires again at once)
   if (t.closesOn) { // un-ticked (#2012): a condition that already holds would tick it straight back, so it goes. A row the
@@ -589,11 +608,15 @@ function todoTick(box, t, now, by = null) {
   const drop = new Set();
   for (const [q, max] of [[false, TODOS_DONE_MAX], [true, TODO_QUESTION_DONE_MAX]]) {
     // never the row just ticked (Catch up review)
-    const ticked = box.todos.filter(x => x.done && x !== t && (x.source === "question") === q).sort((a, b) => (a.unseen ? 1 : 0) - (b.unseen ? 1 : 0) || (a.doneAt || 0) - (b.doneAt || 0) || a.id - b.id); // seen rows go first: Catch up keeps what he has not read
+    const ticked = box.todos.filter(x => x.done && x !== t && !x.dismissedAt && (x.source === "question") === q).sort((a, b) => (a.unseen ? 1 : 0) - (b.unseen ? 1 : 0) || (a.doneAt || 0) - (b.doneAt || 0) || a.id - b.id); // seen rows go first: Catch up keeps what he has not read
     for (const x of ticked.slice(0, Math.max(0, ticked.length + ((t.source === "question") === q ? 1 : 0) - max))) drop.add(x.id);
   }
   if (drop.size) box.todos = box.todos.filter(x => !drop.has(x.id));
 }
+// A source row's signature for dismiss (to-do #255): what its source says about it now. A sync whose row has another one is
+// a new event (a later CI run has another url; an issue updated has another event; a new title).
+export const todoSourceSig = t => JSON.stringify([t.title || "", t.url || "", t.event || ""]);
+const undismiss = t => { delete t.dismissedAt; delete t.dismissedBy; delete t.dismissSig; };
 // The Catch up rule on a just-ticked (or re-noted) row: unseen + catchUp when worth his time, else seen (catchup.mjs).
 function catchUpMark(t) {
   const why = catchUpReason(t);
@@ -664,7 +687,7 @@ export function todosView(box, since, opts = {}) {
     return d;
   };
   const serve = t => {
-    const {blockedBy, blk, readyAt, pushedAt, closesOn, work, links, ended, notBefore, ...r} = t;
+    const {blockedBy, blk, readyAt, pushedAt, closesOn, work, links, ended, notBefore, dismissSig, event, ...r} = t;
     if (t.done) return r;
     if (todoNotYet(t, now)) r.notBefore = +notBefore;
     if (links && links.length) r.links = links.map(l => ({change: l.change, label: l.label || l.change}));
@@ -1099,7 +1122,8 @@ function reaches(box, from, to) {
 }
 
 // POST /v1/todos/sync (the CLI's --todo-sync-file): {source: "issue"|"plan"|"ci", repos: [repo], rows: [{ext, title, repo, url?,
-// path?, line?, detail?, done?}]}. All or none (a refusal names the row and leaves the box as it was). Upserts by ext: a
+// path?, line?, detail?, event?, done?}]} (event: what the source last did to it, e.g. an issue's updatedAt; stored, never served,
+// part of the dismiss signature). All or none (a refusal names the row and leaves the box as it was). Upserts by ext: a
 // new open row is added (kind: issue → for-you; plan → for-you, or for-claude when the line says "(for Claude)"; ci →
 // for-claude); a stored
 // one takes the file's title, kind, url, path, line and detail. A row marked done is ticked (one never stored is not
@@ -1108,6 +1132,7 @@ function reaches(box, from, to) {
 // Bounds: 200 rows, 50 repos a request; title 300 characters, detail 2 KB; the 200-open cap holds (409).
 // Answers {added, updated, done, reopened} (ids).
 export function todosSync(box, b, now = Date.now()) {
+  const sourceDone = (t, note) => { undismiss(t); t.doneBy = "source"; t.doneNote = note; delete t.unseen; delete t.catchUp; t.rev = ++work.last; }; // a dismissed row its source closed: quietly an ordinary source-done row
   if (!b || typeof b !== "object" || Array.isArray(b)) throw fail(400, "a sync is {source, repos, rows}");
   const source = String(b.source || "");
   if (source !== "issue" && source !== "plan" && source !== "ci") throw fail(400, "source is issue, plan or ci");
@@ -1135,6 +1160,7 @@ export function todosSync(box, b, now = Date.now()) {
     if (r.line != null && r.line !== "") { const n = +r.line; if (!Number.isInteger(n) || n < 1 || n > 1e6) throw fail(400, where + "line is a line number"); out.line = n; }
     const detail = r.detail == null ? "" : String(r.detail).replace(/\r\n?/g, "\n").replace(/^\n+|\s+$/g, "");
     if (detail) out.detail = clip(detail, TODO_SYNC_DETAIL_MAX);
+    if (r.event != null && r.event !== "") { const e = String(r.event).replace(/[\u0000-\u001f\u007f]/g, " ").trim(); if (e) out.event = clip(e, 120); }
     out.kind = (source === "ci" && r.ext !== "ci:github:billing") || (source === "plan" && /\(for claude\)/i.test(title)) ? "for-claude" : "for-you";
     rows.push(out);
   });
@@ -1147,7 +1173,7 @@ export function todosSync(box, b, now = Date.now()) {
       if (r.done) continue;
       if (openCount(work) >= TODOS_OPEN_MAX) throw fail(409, "already " + TODOS_OPEN_MAX + " open to-dos; " + r.ext + " has no room");
       t = {id: ++work.next, title: r.title, kind: r.kind, created: now, done: false, source, ext: r.ext, repo: r.repo};
-      for (const k of ["url", "path", "line", "detail"]) if (r[k] != null) t[k] = r[k];
+      for (const k of ["url", "path", "line", "detail", "event"]) if (r[k] != null) t[k] = r[k];
       t.rev = ++work.last;
       work.todos.push(t);
       byExt.set(r.ext, t);
@@ -1155,16 +1181,22 @@ export function todosSync(box, b, now = Date.now()) {
       continue;
     }
     let moved = false;
-    for (const k of ["title", "kind", "repo", "url", "path", "line", "detail"]) {
+    for (const k of ["title", "kind", "repo", "url", "path", "line", "detail", "event"]) {
       if (r[k] == null) { if (k !== "title" && k !== "kind" && k !== "repo" && t[k] != null) { delete t[k]; moved = true; } continue; }
       if (t[k] !== r[k]) { t[k] = r[k]; moved = true; }
     }
     if (t.source !== source) { t.source = source; moved = true; }
+    if (t.dismissedAt && t.done) { // dismissed (to-do #255): hidden until the source says something new
+      if (r.done) { sourceDone(t, note); res.done.push(t.id); continue; }
+      if (todoSourceSig(t) === t.dismissSig) { if (moved) { t.rev = ++work.last; res.updated.push(t.id); } continue; }
+      undismiss(t); // a new event: open again below
+    }
     if (r.done && !t.done) { todoTick(work, t, now, {doneBy: "source", doneNote: note}); res.done.push(t.id); continue; }
     if (!r.done && t.done) { t.done = false; delete t.doneAt; delete t.doneBy; delete t.doneNote; delete t.unseen; delete t.catchUp; moved = true; res.reopened.push(t.id); }
     if (moved) { t.rev = ++work.last; if (!res.reopened.includes(t.id)) res.updated.push(t.id); }
   }
   for (const t of [...work.todos]) {
+    if (t.done && t.dismissedAt && t.source === source && repos.has(t.repo) && !seen.has(t.ext)) { sourceDone(t, note); res.done.push(t.id); continue; }
     if (t.done || t.source !== source || !repos.has(t.repo) || seen.has(t.ext)) continue;
     if (!work.todos.includes(t)) continue;
     todoTick(work, t, now, {doneBy: "source", doneNote: note});
@@ -1485,7 +1517,7 @@ export function todosText(rows, {all = false, ready = false, kind = ""} = {}) {
   const k = kind ? KIND_ALIASES[kind] || kind : "";
   const shown = rows.filter(t => (all || !t.done) && !(ready && ((t.waits && t.waits.length) || t.stage === "started")) && (!k || t.kind === k));
   if (!shown.length) return ready ? "no ready to-dos" : all ? "no to-dos" : "no open to-dos";
-  return shown.map(t => `#${t.id} ${t.done ? "[done] " : ""}[${t.kind === "result" ? "result" : t.kind === "for-claude" ? "for Claude" : t.kind === "open" ? "open" : "for you"}] ${todoIsExternal(t) ? "[" + t.source + " " + t.repo + "] " : t.source === "question" ? "[question] " : ""}${t.title}${t.app ? " (" + t.app + ")" : ""}${t.note ? " · note #" + t.note : ""}${t.images && t.images.length ? " · " + t.images.length + " picture" + (t.images.length > 1 ? "s" : "") : ""}${t.order ? " · step " + t.order : ""}${!t.done && t.priority ? " · " + t.priority + " priority" + (isUserBy(t.prioBy) ? " (" + USER_REF + "'s)" : "") : !t.done && isUserBy(t.prioBy) ? " · normal priority (the user's)" : ""}` +
+  return shown.map(t => `#${t.id} ${t.dismissedAt ? "[dismissed] " : t.done ? "[done] " : ""}[${t.kind === "result" ? "result" : t.kind === "for-claude" ? "for Claude" : t.kind === "open" ? "open" : "for you"}] ${todoIsExternal(t) ? "[" + t.source + " " + t.repo + "] " : t.source === "question" ? "[question] " : ""}${t.title}${t.app ? " (" + t.app + ")" : ""}${t.note ? " · note #" + t.note : ""}${t.images && t.images.length ? " · " + t.images.length + " picture" + (t.images.length > 1 ? "s" : "") : ""}${t.order ? " · step " + t.order : ""}${!t.done && t.priority ? " · " + t.priority + " priority" + (isUserBy(t.prioBy) ? " (" + USER_REF + "'s)" : "") : !t.done && isUserBy(t.prioBy) ? " · normal priority (the user's)" : ""}` +
     (!t.done && t.stage === "started" && t.work ? ` · started (agent "${t.work.label || t.work.agent}")` : "") +
     waitsLine(t.waits) +
     (!t.done && t.closesOn && t.closesOn.length ? " · closes when " + t.closesOn.map(closeText).join(" or ") : "") +

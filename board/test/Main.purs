@@ -34,6 +34,7 @@ import Test.RowActionsSpec as RowActions
 import Test.ShotsSpec as Shots
 import Test.CatchUpSpec as CatchUp
 import Test.TodoPrioritySpec as TodoPriority
+import Test.TodoDismissSpec as TodoDismiss
 import Test.TodoWorkSpec as TodoWork
 import Test.TodoEndedSpec as TodoEnded
 import Test.WorkTimesSpec as WorkTimes
@@ -70,6 +71,7 @@ main = runSpecAndExitProcess [ consoleReporter ] do
   Typing.spec
   Reply.spec
   TodoPriority.spec
+  TodoDismiss.spec
   TodoWork.spec
   TodoEnded.spec
   RowActions.spec

@@ -33,13 +33,13 @@ import Prelude
 import Bridge.Types.Agent (Agent)
 import Bridge.Types.Graph (Node, isTodo)
 import Bridge.Types.Change (Change)
-import Bridge.Types.Todo (Todo, isCardQuestion, nextPriority)
+import Bridge.Types.Todo (Todo, handActions, isCardQuestion, nextPriority)
 import CSS.Class (cls, clsIf)
 import Component.Action (Action(..))
 import Component.AgentsHelpers (kindOf)
 import Component.ChatHelpers (Reply, agentReply, changeReply)
 import Component.View (testId)
-import Data.Array (find, foldl, uncons)
+import Data.Array (elem, find, foldl, uncons)
 import Data.Int (toNumber)
 import Data.Maybe (Maybe(..), fromMaybe)
 import Data.String (length)
@@ -71,7 +71,9 @@ todoBar t =
       , aria: "Reply to to-do #" <> show t.id
       , reply: { kind: "todo", id: t.id, ref: "", snippet: "" }
       }
-  , extras: if card && not t.done then [ { key: "answer", label: "Answer in Chat", title: "Its card is in Chat: answer it there", action: ShowCards, disabled: false } ] else []
+  , extras:
+      (if card && not t.done then [ { key: "answer", label: "Answer in Chat", title: "Its card is in Chat: answer it there", action: ShowCards, disabled: false } ] else [])
+        <> (if elem "dismiss" (handActions t) then [ { key: "dismiss", label: "Dismiss", title: "Hide it until its " <> t.source <> " reports something new (Undo brings it back)", action: DismissTodo t.id, disabled: false } ] else [])
   }
   where
   card = isCardQuestion t
@@ -190,8 +192,9 @@ renderSvg panel key b r = SE.g [ SA.classes [ HH.ClassName "gact" ], testId ("ai
       in
         [ SE.g
             ( [ SA.classes [ HH.ClassName i.cls ], HP.tabIndex 0, HP.attr (HH.AttrName "role") "button", HP.attr (HH.AttrName "aria-label") i.aria, testId ("ai." <> i.id) ]
-                <> if i.off then [ HP.attr (HH.AttrName "aria-disabled") "true" ]
-                else [ HE.onClick \_ -> i.action, HE.onKeyDown \e -> if KE.key e == "Enter" || KE.key e == " " then i.action else Tick ]
+                <>
+                  if i.off then [ HP.attr (HH.AttrName "aria-disabled") "true" ]
+                  else [ HE.onClick \_ -> i.action, HE.onKeyDown \e -> if KE.key e == "Enter" || KE.key e == " " then i.action else Tick ]
             )
             [ SE.title [] [ HH.text i.title ]
             , SE.rect [ SA.x (x0 + (bw - hw) / 2.0), SA.y (cy - 13.0), SA.width hw, SA.height 26.0, SA.classes [ HH.ClassName "hit" ] ]

@@ -17,7 +17,7 @@ import Bridge.Api (ApiError(..), errorText, forgetToken)
 import Bridge.Native as Native
 import Bridge.NativeHelpers (cardsMessage, decodeNativeEvent, dictationMessage)
 import Data.Argonaut.Core (Json)
-import Bridge.MonadBridge (class MonadBridge, answerCard, decideCard, dropImageUrl, getImageUrl, getJson, reactNote, priorityTodo, reportWrong, sendMessage, sendReply, sendReplyTo, seenTodo, seenTodos, tickTodo, uploadShot)
+import Bridge.MonadBridge (class MonadBridge, answerCard, decideCard, dismissTodo, dropImageUrl, getImageUrl, getJson, reactNote, priorityTodo, reportWrong, sendMessage, sendReply, sendReplyTo, seenTodo, seenTodos, tickTodo, uploadShot)
 import Component.ShotHelpers (Shot, canSendWith, outgoing, ready, room, tooMany)
 import Utils.Pictures as Pictures
 import Web.File.File (File)
@@ -34,7 +34,7 @@ import Component.JiraHelpers (JiraState, applyPage, availableLanes, jiraAvailabl
 import Component.JiraPanel as JiraPanel
 import Bridge.Types.Status (Hold, QuestionCard, Status, decodeStatus)
 import Bridge.Types.Thread (ThreadRow, decodeThread)
-import Bridge.Types.Todo (Todo, TodoCounts, canTick, decodeTodosPage)
+import Bridge.Types.Todo (Todo, TodoCounts, canTick, decodeTodosPage, handActions)
 import CSS.Class (cls, clsIf)
 import Component.Action (Action(..))
 import Component.AgentsHelpers (WorkView, addHidden, finishedRows, hiddenRows, isHidden, kept, kindOf, merge, parseHidden, parseKinds, removeHidden, showHidden, showKinds, toggleKind, workRows)
@@ -193,7 +193,7 @@ type State =
   , refused :: Int
   , tokenDraft :: String
   , ticking :: Array Int
-  , undo :: Maybe { id :: Int, title :: String, done :: Boolean, at :: Number }
+  , undo :: Maybe { id :: Int, title :: String, done :: Boolean, dismissed :: Boolean, at :: Number }
   , rowLink :: Maybe { hash :: String, since :: Number } -- #159: the row the address names (#row-agent-<id>...), looked for until the board has it
   , rowNote :: Maybe { text :: String, at :: Number } -- ... and the note when it is not there
   , tickError :: Maybe { text :: String, at :: Number }
@@ -805,7 +805,7 @@ toast s = case s.reactError, s.tickError, s.undo of
   Just e, _, _ -> HH.div [ cls [ "toast", "bad" ], testId "board.reactError", HP.attr (HH.AttrName "role") "status" ] [ HH.text ("Reaction not sent: " <> e.text) ]
   _, Just e, _ -> HH.div [ cls [ "toast", "bad" ], testId "board.tickError", HP.attr (HH.AttrName "role") "status" ] [ HH.text ("Not changed: " <> e.text) ]
   _, _, Just u -> HH.div [ cls [ "toast" ], testId "board.undo", HP.attr (HH.AttrName "role") "status" ]
-    [ HH.span_ [ HH.text ((if u.done then "Done: " else "Back to do: ") <> u.title) ]
+    [ HH.span_ [ HH.text ((if u.dismissed then "Dismissed: " else if u.done then "Done: " else "Back to do: ") <> u.title) ]
     , HH.button [ cls [ "linkish" ], HP.type_ HP.ButtonButton, HE.onClick \_ -> UndoTick, testId "board.undo.button" ] [ HH.text "Undo" ]
     ]
   _, _, _ -> case s.rowNote of
@@ -1281,6 +1281,7 @@ handleAction = case _ of
       applyWidths -- the lanes are drawn anew now the form is gone (#2021): their widths with them
       handleAction RefreshNow
   TickTodo id done -> tick id done
+  DismissTodo id -> dismiss id
   SeenTodo id -> markTodosSeen [ id ] (\_ -> seenTodo id)
   PriorityTodo id p -> setPriority id p
   SeenAll ids -> markTodosSeen ids seenTodos
@@ -1447,10 +1448,28 @@ tick id done = do
       now <- H.gets _.now
       case r of
         Right _ -> do
-          H.modify_ \st -> st { ticking = delete id st.ticking, undo = Just { id, title: row.title, done, at: now } }
+          H.modify_ \st -> st { ticking = delete id st.ticking, undo = Just { id, title: row.title, done, dismissed: false, at: now } }
           round [ PollTodos ]
         Left e -> do
           H.modify_ \st -> st { ticking = delete id st.ticking, todos = map (\t -> if t.id == id then t { done = row.done } else t) st.todos, tickError = Just { text: errorText e, at: now } }
+          failed e
+
+-- | Dismiss a source's row (to-do #255): hidden at once (on Done, with an un-tick), sent, put back on a refusal. The toast's
+-- | Undo un-ticks it (the bridge's undo brings a dismissed row back).
+dismiss :: forall o m. MonadAff m => MonadBridge m => Int -> H.HalogenM State Action () o m Unit
+dismiss id = do
+  s0 <- H.get
+  unless (elem id s0.ticking) do
+    for_ (find (\t -> t.id == id && not t.done && elem "dismiss" (handActions t)) s0.todos) \row -> do
+      H.modify_ \st -> st { ticking = cons id st.ticking, todos = map (\t -> if t.id == id then t { done = true, tab = Just "done", actions = Just [ "undo" ] } else t) st.todos, tickError = Nothing, undo = Nothing }
+      r <- dismissTodo id
+      now <- H.gets _.now
+      case r of
+        Right _ -> do
+          H.modify_ \st -> st { ticking = delete id st.ticking, undo = Just { id, title: row.title, done: true, dismissed: true, at: now } }
+          round [ PollTodos ]
+        Left e -> do
+          H.modify_ \st -> st { ticking = delete id st.ticking, todos = map (\t -> if t.id == id then row else t) st.todos, tickError = Just { text: errorText e, at: now } }
           failed e
 
 -- | His priority chip: drawn at once (and marked his), sent, put back as it was on a refusal (with the reason). The next

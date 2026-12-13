@@ -54,6 +54,7 @@ data Action
   | TokenKey KeyboardEvent
   | SaveToken
   | TickTodo Int Boolean
+  | DismissTodo Int -- a source's row (to-do #255): hidden until its source reports something new
   | PriorityTodo Int String -- his priority chip: the row's new level
   | SeenTodo Int
   | SeenAll (Array Int)

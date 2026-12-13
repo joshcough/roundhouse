@@ -24,6 +24,17 @@ jobs:
       - run: command -v zsh || (sudo apt-get update -qq && sudo apt-get install -y -qq zsh)
       # Run with an empty env, an empty HOME and only the system folders on PATH (tools/test-clean-home.sh): no test may lean on a per-user install.
       - run: tools/test-clean-home.sh --test-concurrency=4 --test-shard=${{ matrix.shard }}/3
+  install:
+    # The documented install (./install.sh --dry-run) on a fresh checkout with a throwaway HOME must complete
+    # (tests/install-dry-run.test.mjs). The installer is macOS only, so the Linux shards skip it and this job runs it, with the
+    # installer's other macOS-only tests. The docs themselves are checked against the code in every shard (tests/docs-check.test.mjs).
+    runs-on: macos-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with: { node-version: 22 }
+      - run: node --test tests/install-dry-run.test.mjs tests/install-sh.test.mjs tests/install-agent-console.test.mjs
   emails:
     # Every commit a PR or a push adds is by the public address or a GitHub noreply one (tests/scrub.test.mjs; full history
     # so the range resolves). A push that creates a branch has no "before": it checks against origin/main.

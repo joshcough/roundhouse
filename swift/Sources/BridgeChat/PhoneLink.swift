@@ -137,6 +137,23 @@ public final class PhoneLink: ObservableObject {
         }
     }
 
+    /// Change the bridge's settings or restart it (to-do #290; bridge/phonerelay.mjs adminCheck): signed by the approve key,
+    /// so Face ID asks first, never the device key alone. op "settings" with the change ({key: value | NSNull}), or
+    /// "restart" with no args. The bridge answers on the phone's topic like a board call, and only then applies a relay
+    /// change (at its restart) or restarts, so the answer always arrives.
+    public func admin(op: String, args: [String: Any] = [:]) async throws -> RpcAnswer {
+        guard let s = paired else { throw PhoneRelay.Failure.notPaired }
+        if deviceSigner == nil { deviceSigner = try loadSigner(s.deviceKey) }
+        let rid = PhoneRelay.randomId()
+        let body = try PhoneRelay.adminBody(pid: s.channel.pid, rid: rid, op: op, args: PhoneRelay.json(args), approve: try loadSigner(s.approveKey))
+        let env = try PhoneRelay.envelope(SymmetricKey(data: s.channel.key), type: "admin", body: body, device: deviceSigner!)
+        try await transport(s.relay).post(s.channel.toBridge, env)
+        return try await withCheckedThrowingContinuation { cont in
+            rpcWaiting[rid] = RpcWait(cont: cont, path: "", deadline: now().addingTimeInterval(rpcTimeout))
+            pump()
+        }
+    }
+
     /// Reads the phone's topic often while a board call waits, and stops when none does.
     func pump() {
         guard !pumping else { return }

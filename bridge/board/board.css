@@ -641,3 +641,12 @@ a.jira-key:hover { text-decoration: underline; }
 .settings-error { margin: 10px 0 0; color: #ffb4b4; }
 .phone-qr { padding: 12px 0 0; }
 .phone-qr svg { display: block; background: #fff; shape-rendering: crispEdges; }
+/* to-do #290: Settings, Bridge: each setting with where its value comes from and when it applies; Restart bridge; the rest */
+.bridge-setting { margin: 0 0 10px; }
+.bridge-row { display: flex; align-items: center; gap: 6px; flex-wrap: wrap; }
+.bridge-row input[type=url] { flex: 1 1 180px; min-width: 0; background: var(--panel2); color: var(--text); border: 1px solid var(--grid); border-radius: 6px; padding: 5px 8px; font: inherit; }
+.bridge-row input:disabled { opacity: .6; }
+.bridge-note { font-size: 12px; margin: 2px 0 0 22px; }
+.bridge-more { margin: 12px 0 0; font-size: 13px; }
+.bridge-more summary { cursor: pointer; color: var(--dim); }
+.bridge-ro { margin: 4px 0 0; overflow-wrap: anywhere; }

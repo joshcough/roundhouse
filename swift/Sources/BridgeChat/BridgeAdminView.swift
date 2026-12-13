@@ -1,0 +1,166 @@
+import SwiftUI
+
+/// The bridge's own settings as GET /v1/bridge/settings answers them (bridge/settings.mjs, to-do #290). The board's
+/// Bridge section reads the same answer (board/src/Bridge/Types/BridgeSettings.purs).
+public struct BridgeSettingsInfo: Equatable {
+    public struct Setting: Equatable, Identifiable {
+        public var id: String { key }
+        public let key: String
+        public let label: String
+        public let kind: String          // "bool" or "url"
+        public let on: Bool
+        public let text: String          // a url: the address in effect (ntfy.sh when none is saved)
+        public let raw: String           // a url: what is saved ("" for none)
+        public let source: String        // flag | file | env | default
+        public let pinned: Bool
+        public let live: Bool
+        public let pending: Bool
+
+        /// Where the value came from and when a change applies, in his words (the board's settingNote).
+        public var note: String {
+            let from = ["flag": "set by a flag on the bridge's command line", "file": "saved here", "env": "from the launch agent"][source] ?? "default"
+            return from + (pinned ? "; change it on the command line" : "") + (pending ? "; waits for a restart" : live ? "; a change applies at once" : "; a change applies at the next restart")
+        }
+    }
+    public let settings: [Setting]
+    public let readOnly: [(label: String, value: String)]
+    public let restartNeeded: Bool
+    public let supervised: Bool
+
+    public static func == (a: Self, b: Self) -> Bool {
+        a.settings == b.settings && a.restartNeeded == b.restartNeeded && a.supervised == b.supervised && a.readOnly.map { $0.label + "=" + $0.value } == b.readOnly.map { $0.label + "=" + $0.value }
+    }
+
+    /// nil when it is not the bridge's answer (an older bridge: 403 or another shape).
+    public static func decode(_ data: Data) -> BridgeSettingsInfo? {
+        guard let o = try? JSONSerialization.jsonObject(with: data) as? [String: Any], let list = o["settings"] as? [[String: Any]] else { return nil }
+        let settings: [Setting] = list.compactMap { s in
+            guard let key = s["key"] as? String, let label = s["label"] as? String, let kind = s["type"] as? String else { return nil }
+            let raw = s["value"] as? String ?? ""
+            return Setting(key: key, label: label, kind: kind, on: s["value"] as? Bool ?? false, text: s["shown"] as? String ?? raw, raw: raw,
+                           source: s["source"] as? String ?? "", pinned: s["pinned"] as? Bool ?? false, live: s["live"] as? Bool ?? false, pending: s["pending"] as? Bool ?? false)
+        }
+        let ro = (o["readOnly"] as? [[String: Any]] ?? []).compactMap { r -> (label: String, value: String)? in
+            guard let l = r["label"] as? String, let v = r["value"] as? String else { return nil }
+            return (l, v)
+        }
+        return BridgeSettingsInfo(settings: settings, readOnly: ro, restartNeeded: o["restartNeeded"] as? Bool ?? settings.contains { $0.pending },
+                                  supervised: (o["restart"] as? [String: Any])?["supervised"] as? Bool ?? false)
+    }
+}
+
+/// The app's Bridge settings (to-do #290): the same switches as the board's Bridge section, through the phone relay.
+/// Reading is a board call; every change and Restart is signed with Face ID (PhoneLink.admin), never the device key alone.
+@MainActor
+public final class BridgeAdminModel: ObservableObject {
+    @Published public private(set) var info: BridgeSettingsInfo?
+    @Published public private(set) var error: String?
+    @Published public private(set) var busy = false
+    @Published public private(set) var restarting = false
+    let link: PhoneLink
+    public init(link: PhoneLink) { self.link = link }
+
+    public func load() async {
+        guard link.paired != nil else { return }
+        do {
+            let a = try await link.rpc(method: "GET", path: "/v1/bridge/settings", app: "chat", body: nil)
+            if a.status == 200, let i = BridgeSettingsInfo.decode(a.body) { info = i; error = nil; restarting = false }
+            else if !restarting { error = Self.message(a) ?? "This bridge has no Bridge settings yet (update it)." }
+        } catch { if !restarting { self.error = "The relay did not answer." } }
+    }
+
+    /// One setting: true / false, a relay address, or nil (take it out of the file: the launch agent's value applies).
+    public func set(_ key: String, _ value: Any?) async {
+        busy = true; defer { busy = false }
+        do {
+            let a = try await link.admin(op: "settings", args: [key: value ?? NSNull()])
+            if a.status == 200, let i = BridgeSettingsInfo.decode(a.body) { info = i; error = nil } else { error = Self.message(a) ?? "Not saved." }
+        } catch { self.error = "Not saved (\(error))." }
+    }
+
+    public func restart() async {
+        busy = true; defer { busy = false }
+        do {
+            let a = try await link.admin(op: "restart")
+            if a.status == 200 { restarting = true; error = nil } else { error = Self.message(a) ?? "Not restarted." }
+        } catch { self.error = "Not restarted (\(error))." }
+        // back: the first good read after it went (a relay setting it now reads may have changed what answers)
+        for _ in 0..<15 where restarting { try? await Task.sleep(nanoseconds: 3_000_000_000); await load() }
+    }
+
+    static func message(_ a: PhoneLink.RpcAnswer) -> String? {
+        ((try? JSONSerialization.jsonObject(with: a.body) as? [String: Any])?["error"] as? [String: Any])?["message"] as? String
+    }
+}
+
+public struct BridgeAdminView: View {
+    @ObservedObject var link: PhoneLink
+    @StateObject private var model: BridgeAdminModel
+    @State private var url = ""
+    @State private var confirmOff = false
+
+    public init(link: PhoneLink) { self.link = link; _model = StateObject(wrappedValue: BridgeAdminModel(link: link)) }
+
+    public var body: some View {
+        VStack(alignment: .leading, spacing: 10) {
+            Text("Bridge").font(.headline)
+            if link.paired == nil {
+                Text("Pair with your Mac (Phone relay) to change the bridge's settings from here.").font(.footnote).foregroundStyle(.secondary)
+            } else if let info = model.info {
+                ForEach(info.settings) { s in row(s) }
+                HStack {
+                    Button(model.restarting ? "Restarting…" : "Restart bridge") { Task { await model.restart() } }
+                        .buttonStyle(.borderedProminent)
+                        .disabled(model.busy || model.restarting || !info.supervised)
+                        .accessibilityIdentifier(BridgeChatID.bridgeAdminRestart)
+                    Text(model.restarting ? "It reconnects by itself." : !info.supervised ? "Not run by its launch agent: restart it on the Mac." : info.restartNeeded ? "Saved changes wait for a restart." : "")
+                        .font(.footnote).foregroundStyle(.secondary)
+                }
+                DisclosureGroup("The rest (read-only)") {
+                    ForEach(Array(info.readOnly.enumerated()), id: \.offset) { _, r in
+                        Text("\(r.label): \(r.value)").font(.footnote).frame(maxWidth: .infinity, alignment: .leading)
+                    }
+                }.font(.footnote)
+                Text("Each change asks for Face ID.").font(.caption).foregroundStyle(.secondary)
+            } else {
+                Text(model.restarting ? "Restarting…" : "Reading the bridge's settings…").font(.footnote).foregroundStyle(.secondary)
+            }
+            if let e = model.error { Text(e).font(.footnote).foregroundStyle(.red).accessibilityIdentifier(BridgeChatID.bridgeAdminError) }
+        }
+        .task { await model.load() }
+    }
+
+    @ViewBuilder private func row(_ s: BridgeSettingsInfo.Setting) -> some View {
+        VStack(alignment: .leading, spacing: 2) {
+            if s.kind == "bool" {
+                Toggle(s.label, isOn: Binding(get: { s.on }, set: { v in
+                    if s.key == "phoneRelay" && !v { confirmOff = true } else { Task { await model.set(s.key, v) } }
+                }))
+                .disabled(s.pinned || model.busy || model.restarting)
+                .accessibilityIdentifier(BridgeChatID.bridgeAdminToggle(s.key))
+            } else {
+                Text(s.label)
+                HStack {
+                    TextField(s.text, text: $url)
+                        .textFieldStyle(.roundedBorder)
+                        .autocorrectionDisabled()
+                        .disabled(s.pinned || model.busy || model.restarting)
+                        .onAppear { url = s.raw }
+                        .accessibilityIdentifier(BridgeChatID.bridgeAdminURL)
+                    Button("Save") { Task { await model.set(s.key, url.isEmpty ? nil : url) } }
+                        .disabled(s.pinned || model.busy || url == s.raw)
+                }
+            }
+            Text(s.note).font(.caption).foregroundStyle(.secondary)
+            if s.key == "phoneRelay" && confirmOff {   // asked in place (no native dialogs in this package)
+                Text("After the bridge restarts, this phone can no longer reach it through the relay; only the Mac can turn it back on.")
+                    .font(.footnote).foregroundStyle(.orange)
+                HStack {
+                    Button("Turn off at the next restart", role: .destructive) { confirmOff = false; Task { await model.set("phoneRelay", false) } }
+                        .accessibilityIdentifier(BridgeChatID.bridgeAdminConfirmOff)
+                    Button("Keep it on") { confirmOff = false }
+                }.buttonStyle(.bordered)
+            }
+        }
+    }
+}

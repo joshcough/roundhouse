@@ -1,0 +1,122 @@
+{
+ "note": "Bridge settings from the phone (to-do #290): the text the approve key signs for an admin message (bridge/phonerelay.mjs adminSigText; Swift PhoneRelay.adminSigText), and a real GET /v1/bridge/settings answer (board/test/fixtures/bridgeSettings.json; tests/bridge-settings.test.mjs keeps both in step).",
+ "sig": {
+  "pid": "PID-test",
+  "rid": "AAAAAAAAAAAAAAAAAAAAAA",
+  "op": "settings",
+  "args": "{\"phoneRelay\":false}",
+  "t": 1796310000000,
+  "n": "BBBBBBBBBBBBBBBBBBBBBB",
+  "text": "rh1-admin\nv1\nPID-test\nAAAAAAAAAAAAAAAAAAAAAA\nsettings\njrCpmNQElQXRFBS_5H54HAOZHdXdqR3oViV6zdQyBHY\n1796310000000\nBBBBBBBBBBBBBBBBBBBBBB"
+ },
+ "settings": {
+  "settings": [
+   {
+    "key": "phoneRelay",
+    "label": "Phone relay (phone approvals)",
+    "type": "bool",
+    "value": false,
+    "source": "default",
+    "pinned": false,
+    "live": false,
+    "running": false,
+    "pending": false
+   },
+   {
+    "key": "phoneRelayBoard",
+    "label": "The app's board over the relay",
+    "type": "bool",
+    "value": false,
+    "source": "default",
+    "pinned": false,
+    "live": false,
+    "running": false,
+    "pending": false
+   },
+   {
+    "key": "phoneRelayUrl",
+    "label": "Relay address",
+    "type": "url",
+    "value": "",
+    "source": "default",
+    "pinned": false,
+    "live": false,
+    "running": "",
+    "pending": false,
+    "shown": "https://ntfy.sh"
+   },
+   {
+    "key": "macConfirm",
+    "label": "Allow on the board, confirmed in a Mac dialog",
+    "type": "bool",
+    "value": false,
+    "source": "default",
+    "pinned": false,
+    "live": true,
+    "running": false,
+    "pending": false
+   }
+  ],
+  "restartNeeded": false,
+  "precedence": "a command-line flag, then the settings file, then the launch agent's environment, then the default",
+  "file": "/tmp/nr-board-fixtures/jobs/state/settings.json",
+  "restart": {
+   "supervised": false,
+   "by": ""
+  },
+  "readOnly": [
+   {
+    "label": "Address",
+    "value": "127.0.0.1:24914"
+   },
+   {
+    "label": "State folder",
+    "value": "/tmp/nr-board-fixtures/jobs/state"
+   },
+   {
+    "label": "Board page",
+    "value": "on"
+   },
+   {
+    "label": "Web pages",
+    "value": "none"
+   },
+   {
+    "label": "Claude helper",
+    "value": "off"
+   },
+   {
+    "label": "Model",
+    "value": "opus"
+   },
+   {
+    "label": "Keep the Mac awake",
+    "value": "off"
+   },
+   {
+    "label": "Mac notifications",
+    "value": "off"
+   },
+   {
+    "label": "Tailnet decisions",
+    "value": "off"
+   },
+   {
+    "label": "Token",
+    "value": "none"
+   },
+   {
+    "label": "Phone",
+    "value": "relay off"
+   },
+   {
+    "label": "Running since",
+    "value": "2026-12-13T22:48:50.171Z"
+   },
+   {
+    "label": "Code",
+    "value": "bridge-settings 537579f1150a"
+   }
+  ]
+ }
+}

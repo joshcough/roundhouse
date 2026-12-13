@@ -116,7 +116,7 @@ export const fillKey = (html, key) => html.replace('<meta name="board-key" conte
 // board's own thread).
 export const BOARD_ROUTES = new Set([
   "GET /v1/agents", "GET /v1/todos", "GET /v1/todos/graph", "GET /v1/changes", "GET /v1/jira", "GET /v1/status", "GET /v1/board/thread", "GET /v1/board/notices",
-  "POST /v1/terminal", "POST /v1/inbox/react", "POST /v1/shot", "POST /v1/todos/seen",
+  "POST /v1/terminal", "POST /v1/inbox/react", "POST /v1/shot", "POST /v1/todos/seen", "GET /v1/bridge/settings",
 ]);
 // Batch 2 (plan steps 13-15): the three routes with an id in the path. Still method + the WHOLE pathname: each pattern is
 // anchored at both ends and its id part is the route's own id syntax (a to-do number, an ask id, an image id), so no
@@ -132,7 +132,10 @@ export const BOARD_ID_ROUTES = [
 // Phone pairing (bridge/phonerelay.mjs): the Mac's keyed board only, never the app's board (APP_BOARD_ROUTES has none of
 // them). The routes answer 404 while phone approvals are off.
 export const BOARD_PHONE_ROUTES = new Set(["GET /v1/phone", "POST /v1/phone/pair", "POST /v1/phone/forget"]);
-export const boardRouteOk = (method, pathname) => BOARD_ROUTES.has(String(method) + " " + String(pathname)) || BOARD_PHONE_ROUTES.has(String(method) + " " + String(pathname)) ||
+// Bridge settings and restart (to-do #290, bridge/settings.mjs): saving and restarting are the Mac's keyed board's only
+// (the app sends them through the relay signed with Face ID, never as a board call); reading them is on both lists.
+export const BOARD_ADMIN_ROUTES = new Set(["POST /v1/bridge/settings", "POST /v1/bridge/restart"]);
+export const boardRouteOk = (method, pathname) => BOARD_ROUTES.has(String(method) + " " + String(pathname)) || BOARD_PHONE_ROUTES.has(String(method) + " " + String(pathname)) || BOARD_ADMIN_ROUTES.has(String(method) + " " + String(pathname)) ||
   BOARD_ID_ROUTES.some(([m, re]) => m === String(method) && re.test(String(pathname)));
 
 // The app's board (docs/plans/2026-12-11-native-shell.md, step 2, D1): the bundled board inside the iPad app sends every
@@ -145,7 +148,7 @@ export const APP_BOARD_HEADER = "x-nr-board", APP_BOARD_VALUE = "app";
 // board later is a choice made here). The id routes are BOARD_ID_ROUTES, all five.
 export const APP_BOARD_ROUTES = new Set([
   "GET /v1/agents", "GET /v1/todos", "GET /v1/todos/graph", "GET /v1/changes", "GET /v1/jira", "GET /v1/status", "GET /v1/board/thread",
-  "POST /v1/terminal", "POST /v1/inbox/react", "POST /v1/shot", "POST /v1/todos/seen",
+  "POST /v1/terminal", "POST /v1/inbox/react", "POST /v1/shot", "POST /v1/todos/seen", "GET /v1/bridge/settings",
 ]);
 export const appBoardRouteOk = (method, pathname) => APP_BOARD_ROUTES.has(String(method) + " " + String(pathname)) ||
   BOARD_ID_ROUTES.some(([m, re]) => m === String(method) && re.test(String(pathname)));

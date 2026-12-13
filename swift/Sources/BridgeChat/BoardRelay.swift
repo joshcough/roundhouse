@@ -87,7 +87,7 @@ public final class BoardRelay: Sendable {
     /// trailing slash, another case or a line break matches nothing.
     static let routes: Set<String> = [
         "GET /v1/agents", "GET /v1/todos", "GET /v1/todos/graph", "GET /v1/changes", "GET /v1/jira", "GET /v1/status", "GET /v1/board/thread",
-        "POST /v1/terminal", "POST /v1/inbox/react", "POST /v1/shot", "POST /v1/todos/seen",
+        "POST /v1/terminal", "POST /v1/inbox/react", "POST /v1/shot", "POST /v1/todos/seen", "GET /v1/bridge/settings",
     ]
     /// bridge/board.mjs BOARD_ID_ROUTES, all five, matched against the whole string (`\A…\z`: NSRegularExpression's `$`
     /// also matches before a last line break), ASCII classes only (ICU's `\w` and `\d` take every script's letters and

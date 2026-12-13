@@ -202,6 +202,7 @@ export function rpcCheck(b) {
   if (!RPC_QUERY_RE.test(query)) return fail("the app's board may not do this");
   let parsed; try { parsed = new URL(pathname, "http://x").pathname; } catch { return fail("the app's board may not do this"); }
   if (parsed !== pathname || /(^|\/)\.\.?(\/|$)/.test(pathname)) return fail("the app's board may not do this"); // nothing the URL parser would fold
+  if (RPC_ADMIN_PATHS.has(pathname) && b.method === "POST") return fail("bridge settings and restart need Face ID: the app's Bridge settings send them signed (admin), never as a board call");
   if (!appBoardRouteOk(b.method, pathname)) return fail("the app's board may not do this");
   if (RPC_NOT_OVER_RELAY.has(b.method + " " + pathname)) return fail("pictures are not sent through the relay");
   const app = appBoardAppOf(b.app);
@@ -217,6 +218,28 @@ export function rpcCheck(b) {
     body = b.body;
   }
   return {rid: b.rid, method: b.method, path: b.path, pathname, app: app.app, body, etag: b.etag || ""};
+}
+// ---- bridge settings and restart from the phone (to-do #290; bridge/settings.mjs). Never an rpc (the device key alone is
+// on the phone without Face ID): the phone sends admin {rid, op, args, t, n, asig}, asig by its APPROVE key (Face ID, as
+// an Allow) over adminSigText; the bridge answers with rpc-reply under the same rid. op: settings (args: the change, JSON
+// text) or restart (args "{}"). A relay setting changes only at the next restart, and a restart happens only after its
+// answer is sent, so turning the relay off from the phone never cuts off the answer it is waiting for.
+export const RPC_ADMIN_PATHS = new Set(["/v1/bridge/settings", "/v1/bridge/restart"]);
+export const ADMIN_OPS = ["settings", "restart"];
+export const adminSigText = (pid, b) => ["rh1-admin", "v1", pid, b.rid, b.op, b64u(sha256(Buffer.from(String(b.args), "utf8"))), String(b.t), b.n].join("\n");
+// {rid, op, args (an object)} or {error[, rid]}. verify(text, sig): the paired phone's approve key; nonceSeen(n): replay.
+export function adminCheck(b, {pid, verify, nonceSeen, now = Date.now()}) {
+  if (!b || typeof b !== "object" || typeof b.rid !== "string" || !/^[A-Za-z0-9_-]{22}$/.test(b.rid)) return {error: "bad rid"};
+  const fail = error => ({rid: b.rid, error});
+  if (!ADMIN_OPS.includes(b.op)) return fail("no such bridge action");
+  if (typeof b.args !== "string" || Buffer.byteLength(b.args) > RPC_BODY_MAX) return fail("bad args");
+  let args; try { args = JSON.parse(b.args); } catch { return fail("args are not JSON"); }
+  if (!args || typeof args !== "object" || Array.isArray(args)) return fail("args are not a JSON object");
+  if (!Number.isFinite(b.t) || Math.abs(now - b.t) > SKEW_MS) return fail("stale or future time");
+  if (typeof b.n !== "string" || !/^[A-Za-z0-9_-]{22}$/.test(b.n)) return fail("bad nonce");
+  if (typeof b.asig !== "string" || !verify(adminSigText(pid, b), b.asig)) return fail("not signed with Face ID (approve key)");
+  if (nonceSeen(b.n)) return fail("replayed");
+  return {rid: b.rid, op: b.op, args};
 }
 export const rpcEtag = buf => b64u(crypto.createHash("sha256").update(buf).digest().subarray(0, 16));
 // The rpc-reply bodies for one answer (each is one envelope's body), or null when it is too big for the relay.

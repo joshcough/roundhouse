@@ -326,6 +326,7 @@ public final class PhoneLink: ObservableObject {
     /// held (prompts, cursor, cached reads, a pairing under way, calls waiting) goes; nothing is sent to either bridge.
     public func adopt(_ s: Stored?) throws {
         forget()
+        listenRetryAt = .distantPast   // the old relay's back-off is not the new one's
         guard let s else { return }
         try store.save(s); paired = s
     }

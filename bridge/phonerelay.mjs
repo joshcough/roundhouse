@@ -361,7 +361,7 @@ export function createPhoneRelay({url, dir, codeDialog, hasWork = () => false, l
     try { await h(r.body, r.env); } catch (err) { log("phone relay: " + r.env.type + ": " + err.message); }
   }
   // ---- the held-open listener (live only). Messages are handled one at a time, in order; a closed socket is opened
-  // again after 1, 2, 4 ... 60 s, and meanwhile the topic is polled as before.
+  // again after 1, 2, 4 ... s (at most 10 min: an older relay has no socket), and meanwhile the topic is polled as before.
   let sock = null, sockOpen = false, sockFails = 0, sockRetryAt = 0, sockPingAt = 0, chain = Promise.resolve();
   function ensureSocket() {
     if (!live || !paired || sock || now() < sockRetryAt) return;
@@ -369,7 +369,7 @@ export function createPhoneRelay({url, dir, codeDialog, hasWork = () => false, l
     sock = relay.socket(paired.toBridge, cursor || Math.floor(now() / 1000) - 30, {
       onOpen: () => { if (sock && paired === mine) { sockOpen = true; sockFails = 0; sockPingAt = now(); if (lastNote) { log("phone relay: the relay answers again"); lastNote = ""; } } },
       onMessage: m => { chain = chain.then(() => paired === mine && (m.id !== cursor) ? handle(m) : null).catch(err => log("phone relay: " + err.message)); },
-      onClose: () => { sock = null; sockOpen = false; sockFails++; sockRetryAt = now() + Math.min(60000, 1000 * 2 ** Math.min(6, sockFails - 1)); },
+      onClose: () => { sock = null; sockOpen = false; sockFails++; sockRetryAt = now() + Math.min(600000, 1000 * 2 ** Math.min(10, sockFails - 1)); },
     });
   }
   function dropSocket() { if (sock) { const s = sock; sock = null; sockOpen = false; s.close(); } }

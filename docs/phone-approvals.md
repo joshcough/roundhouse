@@ -69,8 +69,13 @@ the board's (for example chat sends), and the bridge takes at most 240 relay cal
 
 How it moves: the phone sends `rpc {rid, method, path, app, body, etag}`; the bridge answers `rpc-reply` in pieces under
 3 KB (the answer compressed with raw DEFLATE). A read sends the etag of the copy the phone holds, and the bridge answers
-"same" when nothing changed, so polling the board costs one short message. While the phone is active the bridge reads
-its topic every second (every 6 s on ntfy.sh), else every 5 s (15 s on ntfy.sh).
+"same" when nothing changed. On your own relay both ends hold a WebSocket open on the topic they read, so nothing is
+polled: a message reaches the other end as soon as it is posted. The phone sends `watch` (again every 4 minutes while
+the board is on its screen); while it watches, the bridge reads the board's paths itself every 2 s, on the Mac, and when
+any changed it sends one `changed {paths}` (at most one every 5 s). The phone answers the board's reads from its copy
+until `changed` names that path, or the phone sends something itself, so a board that is open but quiet costs nothing.
+If a socket cannot be opened (ntfy.sh, or a relay deployed before this), both ends poll as before: the bridge every
+second while the phone is active (every 6 s on ntfy.sh), else every 5 s (15 s on ntfy.sh).
 
 **It needs your own relay** (next section). ntfy.sh allows about one request per 5 seconds per address, which is fine
 for approvals and far too slow for the board: with the relay left at ntfy.sh, the bridge ignores `--phone-relay-board`
@@ -80,8 +85,8 @@ and says so in its log, so the board's traffic can never starve the approvals.
 
 `relay/` is a tiny Cloudflare Worker that speaks the same API as ntfy.sh (only the part Roundhouse uses), keeps each
 topic in a Durable Object for at most 12 hours, and only takes the channel's own topic names. It cannot read anything:
-messages are sealed end to end. You need a free Cloudflare account; the free plan's 100,000 requests a day cover several
-hours of active use a day (an active phone and the bridge together make roughly 15,000 requests an hour).
+messages are sealed end to end. You need a free Cloudflare account; the free plan's 100,000 requests a day are plenty
+(next section).
 
 1. Make a free account at <https://dash.cloudflare.com/sign-up> and confirm your email.
 2. On the Mac, in a checkout of Roundhouse:
@@ -97,5 +102,34 @@ hours of active use a day (an active phone and the bridge together make roughly 
 5. Pair the phone again (**Forget phone** in the board's Settings, then **Pair a phone**): the relay's address travels in the QR
    code, so the phone learns it from there.
 
+After changing anything in `relay/` (for example after updating Roundhouse), run `npx wrangler@latest deploy` in
+`relay/` again. A relay deployed before the WebSocket and the usage count still works: both ends poll it, and the board
+shows no count.
+
+### What it costs
+
+Cloudflare's free plan allows 100,000 requests a day, reset at 00:00 UTC, and you do not need a card. Each HTTP request
+to the relay counts 1. A WebSocket held open costs nothing while it is quiet (the relay's Durable Object sleeps), its
+"ping" every 45 s is answered by Cloudflare without waking it, and messages the relay sends down it are free. So the
+cost is the messages the bridge and the phone post. Measured by `tests/relay-budget.test.mjs` (the relay's own code and
+its usage count, on a fake clock, one hour each):
+
+| | Requests an hour |
+|---|---|
+| Before (both ends poll; the board asks for 4 paths every 3 s), phone active | 15,840 (6.3 hours a day) |
+| Before, phone idle | 720 |
+| Now, phone idle or app closed | 13 |
+| Now, the board open on the phone, nothing changing | 29 |
+| Now, active use: something on the Mac changes every 20 s | 1,289 (77 hours a day) |
+| Now, busy: a change every 5 s (the most the bridge pushes), 2 paths each | 6,509 (15 hours a day) |
+
+So 6 hours of active use is about 8,000 requests, and even 6 busy hours fit. The board shows the count: **Settings >
+Phone** says "Relay today: N requests (P% of the free daily limit)", read from the relay every 10 minutes (it counts
+your channel's two topics, in Cloudflare's units: each HTTP request 1, each incoming WebSocket message 1/20). At 80% it
+adds a warning and the gear gets an amber dot; at 95% the words turn red and so does the dot. If the day's requests do
+run out, Cloudflare refuses the relay's requests until 00:00 UTC: the app's board stops answering, and prompts stay on
+the Mac.
+
 To remove it: `npx wrangler@latest delete` in `relay/`, and put the bridge back on ntfy.sh (remove the URL setting).
-The tests run the Worker's code in node (`tests/relay-worker.test.mjs`); nothing is deployed by Roundhouse itself.
+The tests run the Worker's code in node (`tests/relay-worker.test.mjs`, `tests/relay-budget.test.mjs`); nothing is
+deployed by Roundhouse itself.

@@ -140,6 +140,14 @@ spec = describe "the served-rows contract (tests/contract/served.json, from the 
     case decodeTodosPage (at j [ "unknown", "todoTabs" ]) of
       Nothing -> fail "the unknown tabs did not decode"
       Just p -> map (\t -> { id: t.id, tab: tabKey (tabOf t) }) p.todos.items `shouldEqual` mapMaybe (\x -> obj x >>= \o -> { id: _, tab: _ } <$> int o "id" <*> str o "tab") (list j [ "unknown", "expectTodoTabs" ])
+  it "agents: a worker's steps and the bar are the bridge's (to-do #301)" do
+    j <- load
+    case decodeAgentsPage (at j [ "agents", "served" ]) of
+      Nothing -> fail "the agents page did not decode"
+      Just p -> do
+        let want = list j [ "agents", "expect", "rows" ]
+        map (\a -> { id: a.id, steps: a.steps }) p.agents.items `shouldEqual` mapMaybe (\x -> obj x >>= \o -> { id: _, steps: mapMaybe (\s -> obj s >>= \st -> { text: _, done: fromMaybe false (bool st "done") } <$> str st "text") (arr o "steps") } <$> str o "id") want
+        map (\a -> { id: a.id, bar: a.show.bar }) p.agents.items `shouldEqual` mapMaybe (\x -> obj x >>= \o -> { id: _, bar: field o "bar" >>= obj >>= \b -> { done: _, total: _ } <$> num b "done" <*> num b "total" } <$> str o "id") want
   it "agents: finishedAt and quietSince are the bridge's; a row with no state is unknown, never running" do
     j <- load
     case decodeAgentsPage (at j [ "agents", "served" ]) of

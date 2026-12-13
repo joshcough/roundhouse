@@ -80,7 +80,8 @@ test("usageDay is the local calendar day", () => {
 
 test("route: GET /v1/usage serves the file's counts, reads it without changing it, refuses POST; a missing file is not available", async t => {
   const dir = mkdtempSync(path.join(tmpdir(), "nr-bridge-usage-")), file = path.join(dir, "history.jsonl");
-  writeFileSync(file, HISTORY);
+  const ROUTE_HISTORY = HISTORY + line(usageDay(new Date()), {"claude-opus-5-5": u(1, 2, 3, 4, 5)}) + "\n"; // the route counts the real week: a row dated today (the fixed dates aged out on 2026-12-14)
+  writeFileSync(file, ROUTE_HISTORY);
   const before = statSync(file).mtimeMs;
   const port = testPort(), portB = testPort(), portC = testPort();
   const boot = (usageFile, p, more = []) => {
@@ -99,7 +100,7 @@ test("route: GET /v1/usage serves the file's counts, reads it without changing i
   assert.ok(j.week.models.length >= 1 && j.week.models.every(m => typeof m.model === "string" && Number.isInteger(m.tokens)));
   assert.deepEqual(Object.keys(j).sort(), ["available", "day", "today", "week"]);
   assert.equal((await fetch(`http://127.0.0.1:${port}/v1/usage`, {method: "POST", headers: {"content-type": "application/json"}, body: "{}"})).status, 405);
-  assert.equal(readFileSync(file, "utf8"), HISTORY, "the file is untouched");
+  assert.equal(readFileSync(file, "utf8"), ROUTE_HISTORY, "the file is untouched");
   assert.equal(statSync(file).mtimeMs, before);
   // Who may read it (code review of #2006): exactly the other read routes' rules. --web open answers pages like GET /v1/inbox
   // does; --web none refuses a page; a token is asked for; the file is named only by the environment, never by the request.

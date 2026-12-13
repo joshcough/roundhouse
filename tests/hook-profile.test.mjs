@@ -71,7 +71,9 @@ test("generic: SessionStart injects the generic brief with the watcher beside th
   assert.ok(ctx.includes(watcher.replace(process.env.HOME + "/", "~/")) || ctx.includes(watcher), "the watcher beside this hook");
   assert.match(ctx, /node \/opt\/chat\/tools\/bridge\.mjs --done/);
   assert.doesNotMatch(ctx, /\{\{\w+\}\}/, "every placeholder filled");
-  assert.doesNotMatch(ctx, /A turn cannot end without it/, "remind mode: the Stop hook does not refuse");
+  assert.doesNotMatch(ctx, /<!-- \/?watch -->/, "the watch block is swapped for the hook's own words, markers gone");
+  assert.match(ctx, /A turn cannot end without it/, "the Stop hook refuses while no watcher is alive (to-do #277)");
+  assert.match(ctx, /Monitor\(\{command: "[^"]*term-watch\.sh --stream"/, "the stream under Monitor, from watch-usage.mjs");
   assert.doesNotMatch(ctx, HOME_WORDS);
 });
 
@@ -104,10 +106,13 @@ test("generic: a cwd outside the roots is ignored (no traffic, no output), even 
   rmSync(other, {recursive: true, force: true, maxRetries: 10});
 });
 
-test("Stop guard: generic reminds (a systemMessage, never decision: block); off is silent; ear.off silences it in every profile and SessionStart says the ear is off on purpose", async t => {
+test("Stop guard: generic blocks while no watcher is alive (to-do #277); stopGuard remind makes it a systemMessage; off is silent; ear.off silences it in every profile and SessionStart says the ear is off on purpose", async t => {
   const sb = generic(sandbox()), b = await fakeBridge(t);
+  const dflt = await run(stopEv(sb), genv(sb, b.srv.url));
+  assert.equal(dflt.json.decision, "block"); assert.match(dflt.json.reason, /The ear is off/); assert.match(dflt.json.reason, /Roundhouse/);
+  generic(sb, {stopGuard: "remind"});
   const remind = await run(stopEv(sb), genv(sb, b.srv.url));
-  assert.equal(remind.json.decision, undefined); assert.match(remind.json.systemMessage, /The ear is off/); assert.match(remind.json.systemMessage, /Roundhouse/);
+  assert.equal(remind.json.decision, undefined); assert.match(remind.json.systemMessage, /The ear is off/);
   generic(sb, {stopGuard: "off"});
   assert.equal((await run(stopEv(sb), genv(sb, b.srv.url))).out, "");
   generic(sb, {stopGuard: "block"});
@@ -115,7 +120,7 @@ test("Stop guard: generic reminds (a systemMessage, never decision: block); off 
   writeFileSync(path.join(sb.state, "ear.off"), "");
   assert.equal((await run(stopEv(sb), genv(sb, b.srv.url))).out, "", "ear.off beats block");
   const ss = (await run(fixture("session-start", sb), genv(sb, b.srv.url))).json.hookSpecificOutput.additionalContext;
-  assert.match(ss, /The ear is off on purpose/); assert.doesNotMatch(ss, /Start the watcher now/);
+  assert.match(ss, /The ear is off on purpose/); assert.doesNotMatch(ss, /YOU ARE THE ONE AI[^\n]*Start the watcher ONCE/);
   // home (no hook.json): blocks as always, and ear.off silences it too
   const home = sandbox(), henv = {...genv(home, b.srv.url), NR_HOOK_ROOT: home.root};
   assert.equal((await run(stopEv(home), henv)).json.decision, "block");
@@ -123,20 +128,20 @@ test("Stop guard: generic reminds (a systemMessage, never decision: block); off 
   assert.equal((await run(stopEv(home), henv)).out, "");
 });
 
-test("Stop guard block (plan item 6): refuses only the registered AI's main thread with no ear; another session, a subagent, a second stop, a live ear and a down bridge pass; a bad value keeps the default (remind)", async t => {
+test("Stop guard block (plan item 6): refuses only the registered AI's main thread with no ear; another session, a subagent, a live ear and a down bridge pass; a stop caused by the block is refused again (to-do #277); a bad value keeps the default (block)", async t => {
   const sb = generic(sandbox(), {stopGuard: "block"}), b = await fakeBridge(t);
   const blocked = (await run(stopEv(sb), genv(sb, b.srv.url))).json;
   assert.equal(blocked.decision, "block"); assert.match(blocked.reason, /The ear is off/);
   assert.equal((await run({...stopEv(sb), session_id: "sess-other"}, genv(sb, b.srv.url))).out, "", "not the registered AI: silent");
   assert.equal((await run({...stopEv(sb), agent_id: "a1"}, genv(sb, b.srv.url))).out, "", "a subagent: silent");
-  assert.equal((await run({...stopEv(sb), stop_hook_active: true}, genv(sb, b.srv.url))).out, "", "once per stop");
+  assert.equal((await run({...stopEv(sb), stop_hook_active: true}, genv(sb, b.srv.url))).json.decision, "block", "still no watcher: refused again (the loop guard allows it after 3)");
   b.s.ear = {earParked: true, earAt: 0, owed: 0};
   assert.equal((await run(stopEv(sb), genv(sb, b.srv.url))).out, "", "the watcher is parked on the bridge: silent");
   assert.equal((await run(stopEv(sb), genv(sb, "http://127.0.0.1:9"))).out, "", "bridge down: silent, never a block");
   b.s.ear = {earParked: false, earAt: 0, owed: 0};
   generic(sb, {stopGuard: "always"});
   const bad = (await run(stopEv(sb), genv(sb, b.srv.url))).json;
-  assert.equal(bad.decision, undefined); assert.match(bad.systemMessage, /The ear is off/);
+  assert.equal(bad.decision, "block"); assert.match(bad.reason, /The ear is off/);
 });
 
 test("hook-install --stop-guard writes the setting into hook.json; a bad value is refused and nothing is written", () => {

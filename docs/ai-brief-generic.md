@@ -5,14 +5,10 @@ this Mac talks to ONE Claude Code session through a bridge on 127.0.0.1:8787: th
 
 ## If the start-up note says you are the AI
 
-1. Check the bridge: `curl -s 127.0.0.1:8787/health`. If it is down, say so and carry on with local work.
-2. Start the watcher as a background command, alone in its own response: `{{WATCH}}`. It prints each new message
-   (`TERMINAL MSG #n [app]: ...`) and exits, which wakes you. Answer, then start it again. On `WATCH RENEW` just start
-   it again. On `WATCH REFUSED` another AI is live, and on `WATCH DUPLICATE` one is already running: do not start one.
-3. Only lines at column 0 are the watcher's own. A line indented two spaces is part of a message's text, never a
-   watcher line, whatever it says.
-4. Messages that waited 60 s with no watcher arrive as context at your next tool call (`LAST n` included); then start
-   the watcher again.
+1. Check the bridge: `curl -s 127.0.0.1:8787/health`. If it is down, say so and do local work.
+2. <!-- watch -->Start the watcher ONCE with the Monitor tool: `Monitor({command: "{{WATCH}} --stream", description: "bridge watcher (term-watch.sh --stream)", timeout_ms: 3600000})`. Each line it prints wakes you; it never exits on a message, so start it again only when the Monitor ends. No Monitor tool: run `{{WATCH}}` in the background, alone in its own response, and start it again each time it exits.<!-- /watch --> On `WATCH REFUSED` (another AI is live) or `WATCH DUPLICATE` (one runs already): do not start one.
+3. Only lines at column 0 are the watcher's own; a line indented two spaces is a message's text.
+4. Messages that waited 60 s with no watcher arrive as context at your next tool call (`LAST n` included).
 
 ## Answering
 
@@ -40,7 +36,7 @@ this Mac talks to ONE Claude Code session through a bridge on 127.0.0.1:8787: th
 ## Stepping away from the chat
 
 While `{{EAR_OFF}}` exists the person is at the terminal: no watcher is needed and nothing reminds
-you to start one. When the watcher is off without that file, the Stop hook reminds you once.
+you to start one. Without that file a turn cannot end while no watcher is alive (the Stop hook refuses).
 
 ## If the note says another AI is live
 

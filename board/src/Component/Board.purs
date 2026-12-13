@@ -394,7 +394,7 @@ initialState i =
 render :: forall m. State -> H.ComponentHTML Action () m
 render s =
   HH.div [ cls [ "board", "tab-" <> paneSlug s.tab, clsIf (isJust s.drag || isJust s.divDrag || maybe false _.moved s.dockDrag) "dragging" ], testId "board" ]
-    ( [ header s, buildBar s, approvalsBar s, phoneBar s ]
+    ( [ header s, buildBar s, listenBar s, approvalsBar s, phoneBar s ]
         <> case s.problem of
           Just p -> case problemNotice s.native p of
             Just n -> [ notice n.title n.body ]
@@ -403,6 +403,13 @@ render s =
         <> (if s.keysOpen then [ keysSheet (paneTitle s Changes) (sourceLine s.checkedAt s.now s.changes) ] else [])
         <> (if s.problem == Nothing then maybeOr [] (\l -> [ graphSheet s l ]) s.graphWide else [])
     )
+
+-- | No watcher has been alive for 60 s while an AI is registered (to-do #277): the bridge's words, a line under the header
+-- | until a watcher polls again.
+listenBar :: forall w i. State -> HH.HTML w i
+listenBar s = case s.status >>= _.listenNotice of
+  Just t -> HH.div [ cls [ "listen-bar" ], testId "board.notListening", HP.attr (HH.AttrName "role") "alert" ] [ HH.text t ]
+  Nothing -> HH.text ""
 
 -- | Approvals are off on this bridge and a worker's refusal has no card because of it: a red line until it is fixed.
 approvalsBar :: forall w i. State -> HH.HTML w i

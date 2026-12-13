@@ -8,7 +8,7 @@ import {todoArgs} from "../bridge/server.mjs";
 
 const box = () => ({last: 0, next: 0, todos: []});
 const ta = argv => todoArgs(argv, "--todo-add", () => null, "/cwd");
-const RUNON = "Why: the board shows every to-do detail as one long paragraph and Josh cannot read the steps at all. " +
+const RUNON = "Why: the board shows every to-do detail as one long paragraph and he cannot read the steps at all. " +
   "Steps: 1) add --why, --step and --done-when to the CLI; 2) store them as fields on the row, build 41. then serve them; " +
   "3) draw them on the board and in the app with `code` in mono. Done when: a structured row shows a numbered list on the board.";
 
@@ -34,7 +34,7 @@ test("todosAdd stores the parts and a detail made from them; a detail and parts 
 
 test("todoSplitDetail cuts a run-on detail at its labels and numbered steps; an unclean one is null", () => {
   assert.deepEqual(todoSplitDetail(RUNON), {
-    why: "the board shows every to-do detail as one long paragraph and Josh cannot read the steps at all.",
+    why: "the board shows every to-do detail as one long paragraph and he cannot read the steps at all.",
     steps: ["add --why, --step and --done-when to the CLI", "store them as fields on the row, build 41. then serve them", "draw them on the board and in the app with `code` in mono."],
     doneWhen: "a structured row shows a numbered list on the board."});
   assert.deepEqual(todoSplitDetail("It broke. 1) do a 2) do b"), {why: "It broke.", steps: ["do a", "do b"]}, "no labels: the words before 1) are the why");

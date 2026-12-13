@@ -25,7 +25,9 @@ a { color: var(--accent); }
 
 /* header */
 .top { display: flex; align-items: center; gap: 12px; padding: 8px 16px; background: var(--panel); border-bottom: 1px solid var(--grid); min-height: 48px; flex-wrap: wrap; }
-.brand { font-family: var(--mono); font-weight: 700; letter-spacing: .12em; white-space: nowrap; }
+.brand { font-family: var(--mono); font-weight: 700; letter-spacing: .12em; white-space: nowrap; display: flex; align-items: center; gap: 10px; }
+/* #267: the Roundhouse icon left of the title, about the title's height (the 180 px file, so it is crisp on retina) */
+.brand-icon { width: 28px; height: 28px; border-radius: 7px; flex: none; display: block; }
 .brand .word { margin-left: 10px; color: var(--text); font-weight: 500; letter-spacing: .04em; }
 .status { flex: 1; min-width: 0; display: flex; align-items: center; gap: 8px; overflow: hidden; }
 .cards { color: var(--gold); white-space: nowrap; font-size: 12px; }

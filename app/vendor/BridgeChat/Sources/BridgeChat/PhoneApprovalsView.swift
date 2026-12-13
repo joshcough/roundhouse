@@ -1,0 +1,111 @@
+#if canImport(UIKit)
+import SwiftUI
+import UIKit
+import AVFoundation
+
+/// Phone approvals through a relay (PhoneLink, docs/phone-approvals.md): pair by scanning the board's QR code, then the
+/// open prompts with Allow / Deny (Face ID through the approve key). Needs no direct way to the bridge: everything goes
+/// through the relay. Polls every 5 s while on screen.
+public struct PhoneApprovalsView: View {
+    @ObservedObject var link: PhoneLink
+    @State private var scanning = false
+    @State private var error: String?
+    @State private var busy: Set<String> = []
+
+    public init(link: PhoneLink) { self.link = link }
+
+    public var body: some View {
+        List {
+            if let code = link.pairingCode {
+                Section("Pairing") {
+                    Text("Type this code into the dialog on your Mac:").font(.callout)
+                    Text(code).font(.system(.largeTitle, design: .monospaced)).accessibilityIdentifier("phone.code")
+                    Text("This screen updates when the Mac confirms.").font(.footnote).foregroundStyle(.secondary)
+                }
+            } else if let p = link.paired {
+                Section {
+                    if link.prompts.isEmpty { Text("Nothing waits for you.").foregroundStyle(.secondary) }
+                    ForEach(link.prompts) { pr in row(pr) }
+                } header: { Text("Waiting for your OK") } footer: { Text("Paired (code \(p.code)) through \(p.relay)") }
+                Section { Button("Forget this Mac", role: .destructive) { link.forget() } }
+            } else {
+                Section {
+                    Text("Press \"Pair a phone\" on the board on your Mac, then scan the code it shows.")
+                    Button("Scan the pairing code") { scanning = true }.accessibilityIdentifier("phone.scan")
+                }
+            }
+            if let e = error ?? (link.note.isEmpty ? nil : link.note) { Text(e).foregroundStyle(.red).font(.footnote) }
+        }
+        .navigationTitle("Phone approvals")
+        .task { while !Task.isCancelled { await link.refresh(); try? await Task.sleep(nanoseconds: 5_000_000_000) } }
+        .sheet(isPresented: $scanning) {
+            QRScanner { text in
+                scanning = false
+                Task {
+                    do { try await link.pair(scanned: text, name: UIDevice.current.name); error = nil }
+                    catch { self.error = "That code did not pair: \(error)" }
+                }
+            }
+        }
+    }
+
+    @ViewBuilder private func row(_ pr: PhoneRelay.Prompt) -> some View {
+        VStack(alignment: .leading, spacing: 6) {
+            Text(PhoneRelay.shown(pr.what.isEmpty ? pr.tool : pr.what)).font(.headline)
+            Text(PhoneRelay.shown(pr.tool + ": " + pr.command)).font(.system(.footnote, design: .monospaced)).textSelection(.enabled)
+            if !pr.reason.isEmpty { Text("Blocked because: " + PhoneRelay.shown(pr.reason)).font(.footnote) }
+            Text([pr.worker.isEmpty ? "" : "worker " + PhoneRelay.shown(pr.worker), pr.repo.isEmpty ? "" : "repo " + PhoneRelay.shown(pr.repo)].filter { !$0.isEmpty }.joined(separator: " · "))
+                .font(.caption).foregroundStyle(.secondary)
+            if !pr.allowable { Text("Too long to show in full here: allow it on the Mac.").font(.caption).foregroundStyle(.orange) }
+            HStack {
+                Button("Deny", role: .destructive) { decide(pr, false) }.buttonStyle(.bordered)
+                Button("Allow") { decide(pr, true) }.buttonStyle(.borderedProminent).disabled(!pr.allowable)
+            }.disabled(busy.contains(pr.ask))
+        }
+    }
+
+    private func decide(_ pr: PhoneRelay.Prompt, _ allow: Bool) {
+        busy.insert(pr.ask)
+        Task {
+            do { try await link.answer(pr, allow: allow); error = nil } catch { self.error = "Not sent (\(error)): it stays on the Mac." }
+            busy.remove(pr.ask)
+        }
+    }
+}
+
+/// The camera, reading one QR code.
+struct QRScanner: UIViewControllerRepresentable {
+    let found: (String) -> Void
+    func makeUIViewController(context: Context) -> ScannerController { let c = ScannerController(); c.found = found; return c }
+    func updateUIViewController(_ c: ScannerController, context: Context) {}
+
+    final class ScannerController: UIViewController, AVCaptureMetadataOutputObjectsDelegate {
+        var found: ((String) -> Void)?
+        private let session = AVCaptureSession()
+        private var done = false
+        override func viewDidLoad() {
+            super.viewDidLoad()
+            view.backgroundColor = .black
+            guard let cam = AVCaptureDevice.default(for: .video), let input = try? AVCaptureDeviceInput(device: cam), session.canAddInput(input) else { return }
+            session.addInput(input)
+            let out = AVCaptureMetadataOutput()
+            guard session.canAddOutput(out) else { return }
+            session.addOutput(out)
+            out.setMetadataObjectsDelegate(self, queue: .main)
+            out.metadataObjectTypes = [.qr]
+            let layer = AVCaptureVideoPreviewLayer(session: session)
+            layer.videoGravity = .resizeAspectFill; layer.frame = view.bounds
+            view.layer.addSublayer(layer)
+            let s = session
+            DispatchQueue.global(qos: .userInitiated).async { s.startRunning() }
+        }
+        override func viewWillDisappear(_ animated: Bool) { super.viewWillDisappear(animated); session.stopRunning() }
+        func metadataOutput(_ output: AVCaptureMetadataOutput, didOutput objects: [AVMetadataObject], from connection: AVCaptureConnection) {
+            guard !done, let text = (objects.first as? AVMetadataMachineReadableCodeObject)?.stringValue, text.hasPrefix("rhpair1:") else { return }
+            done = true
+            session.stopRunning()
+            found?(text)
+        }
+    }
+}
+#endif

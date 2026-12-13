@@ -25,7 +25,9 @@ a { color: var(--accent); }
 
 /* header */
 .top { display: flex; align-items: center; gap: 12px; padding: 8px 16px; background: var(--panel); border-bottom: 1px solid var(--grid); min-height: 48px; flex-wrap: wrap; }
-.brand { font-family: var(--mono); font-weight: 700; letter-spacing: .12em; white-space: nowrap; }
+.brand { font-family: var(--mono); font-weight: 700; letter-spacing: .12em; white-space: nowrap; display: flex; align-items: center; gap: 10px; }
+/* #267: the Roundhouse icon left of the title, about the title's height (the 180 px file, so it is crisp on retina) */
+.brand-icon { width: 28px; height: 28px; border-radius: 7px; flex: none; display: block; }
 .brand .word { margin-left: 10px; color: var(--text); font-weight: 500; letter-spacing: .04em; }
 .status { flex: 1; min-width: 0; display: flex; align-items: center; gap: 8px; overflow: hidden; }
 .cards { color: var(--gold); white-space: nowrap; font-size: 12px; }
@@ -488,6 +490,9 @@ button.tick.busy, button.tick:disabled { opacity: .5; cursor: default; }
 .q-status.q-ok { color: var(--ok); border-color: color-mix(in srgb, var(--ok) 45%, var(--grid)); }
 .q-status.q-miss { color: var(--warn); border-color: color-mix(in srgb, var(--warn) 45%, var(--grid)); }
 .q-status.q-claude { color: #1A1206; background: var(--warn); border-color: var(--warn); font-weight: 600; } /* "Claude decided": Claude closed its own question (docs/plans/2026-12-11-question-expiry.md) */
+.q-status.q-rec { color: var(--ok); border-color: color-mix(in srgb, var(--ok) 45%, var(--grid)); } /* Claude's recommended answer on an open question (to-do #242) */
+.q-status.q-norec { color: var(--text); border-color: var(--grid); background: var(--panel2); white-space: normal; } /* "No recommendation: <reason>" (msg #383) */
+.q-rec-badge { font-size: 10px; margin-left: 6px; padding: 0 5px; border-radius: 6px; color: var(--ok); border: 1px solid color-mix(in srgb, var(--ok) 45%, var(--grid)); }
 .q-status.q-info { color: var(--text); border-color: var(--grid); background: var(--panel2); } /* Catch up: who finished it, nothing wrong (docs/plans/2026-12-11-todo-catch-up.md) */
 .row.catchup .row-head { flex-wrap: wrap; row-gap: 4px; }
 .row.catchup .row-head .title { flex: 1 1 70%; text-decoration: none; color: var(--text); } /* not read yet: plain, full width; chips wrap under it */
@@ -587,3 +592,8 @@ a.jira-key:hover { text-decoration: underline; }
 .ref.missing { color: inherit; text-decoration: underline dotted var(--dim); cursor: help; }
 .ref-chips { display: inline-flex; gap: 8px; font-size: 12px; align-self: center; }
 .row-refs { font-size: 12px; margin: 2px 0 0; display: flex; gap: 8px; }
+/* phone approvals through a relay (docs/phone-approvals.md): shown only while the bridge's setting is on */
+.phone-bar { padding: 6px 16px; border-bottom: 1px solid #2a3350; font-size: 13px; display: flex; flex-wrap: wrap; gap: 6px 12px; align-items: center; }
+.phone-bar .phone-error { color: #ffb4b4; }
+.phone-qr { flex-basis: 100%; padding: 8px 0; }
+.phone-qr svg { display: block; background: #fff; shape-rendering: crispEdges; }

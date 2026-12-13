@@ -1,0 +1,225 @@
+import Foundation
+import CryptoKit
+import Security
+
+/// The phone's side of the phone relay (bridge/phonerelay.mjs, docs/phone-approvals.md): an end-to-end encrypted channel
+/// to the bridge through an untrusted ntfy-compatible relay. The bridge and this code must agree byte for byte; the
+/// shared vectors in tests/fixtures/phone-relay-vectors.json hold both to it.
+///
+/// Wire: "rh1." + base64url(nonce12 | AES-256-GCM ciphertext | tag16), AAD "rh1|v1|<direction>". Envelope:
+/// {v: 1, type, id, t, body} (bridge → phone) or {v: 1, type, id, t, body: {}, bodyJson, sig} (phone → bridge, signed
+/// by the device key; an answer's bodyJson carries a second signature by the approve key, behind Face ID).
+public enum PhoneRelay {
+    public static let prefix = "rh1."
+    public static let maxBody = 4000
+
+    public enum Direction: String { case toPhone = "to-phone", toBridge = "to-bridge" }
+
+    public enum Failure: Error, Equatable { case badCode, badURL, tooLarge, relay(Int), notPaired, noSecureEnclave, signing }
+
+    // ---- base64url
+    public static func b64u(_ d: Data) -> String {
+        d.base64EncodedString().replacingOccurrences(of: "+", with: "-").replacingOccurrences(of: "/", with: "_").replacingOccurrences(of: "=", with: "")
+    }
+    public static func unb64u(_ s: String) -> Data? {
+        guard s.allSatisfy({ $0.isASCII && ($0.isLetter || $0.isNumber || $0 == "-" || $0 == "_") }) else { return nil }
+        var t = s.replacingOccurrences(of: "-", with: "+").replacingOccurrences(of: "_", with: "/")
+        while t.count % 4 != 0 { t += "=" }
+        return Data(base64Encoded: t)
+    }
+    static func sha256(_ d: Data) -> Data { Data(SHA256.hash(data: d)) }
+
+    // ---- the pairing code (QR): rhpair1:<S>:<the bridge's X25519 public key>:<relay URL>
+    public struct Payload: Equatable {
+        public let secret: Data
+        public let bridgeKey: Data
+        public let relay: String
+    }
+    public static func parsePayload(_ text: String) throws -> Payload {
+        let parts = text.split(separator: ":", maxSplits: 3, omittingEmptySubsequences: false).map(String.init)
+        guard parts.count == 4, parts[0] == "rhpair1", let s = unb64u(parts[1]), s.count == 32, let b = unb64u(parts[2]), b.count == 32
+        else { throw Failure.badCode }
+        guard relayAllowed(parts[3]) else { throw Failure.badURL }
+        return Payload(secret: s, bridgeKey: b, relay: parts[3])
+    }
+    /// https only; plain http only to this device's loopback (the bridge's rule too).
+    public static func relayAllowed(_ s: String) -> Bool {
+        guard let u = URL(string: s), let host = u.host, u.user == nil, u.query == nil, u.fragment == nil else { return false }
+        if u.scheme == "https" { return true }
+        return u.scheme == "http" && ["127.0.0.1", "localhost"].contains(host)
+    }
+
+    // ---- keys
+    static func hkdf(_ ikm: Data, salt: Data, info: String, _ n: Int) -> Data {
+        let k = HKDF<SHA256>.deriveKey(inputKeyMaterial: SymmetricKey(data: ikm), salt: salt, info: Data(info.utf8), outputByteCount: n)
+        return k.withUnsafeBytes { Data($0) }
+    }
+    static let salt = Data("roundhouse-relay-v1".utf8)
+    public static func pairKeys(secret: Data) -> (key: SymmetricKey, topic: String) {
+        (SymmetricKey(data: hkdf(secret, salt: salt, info: "pair key", 32)), "rh-" + b64u(hkdf(secret, salt: salt, info: "pair topic", 16)))
+    }
+    public struct Channel: Equatable, Codable {
+        public let key: Data
+        public let toPhone: String
+        public let toBridge: String
+        public let pid: String
+    }
+    public static func channelKeys(shared: Data, secret: Data) -> Channel {
+        let key = hkdf(shared, salt: secret, info: "roundhouse-relay-v1 channel key", 32)
+        let sub = { (info: String, n: Int) in hkdf(key, salt: salt, info: info, n) }
+        return Channel(key: key, toPhone: "rh-" + b64u(sub("topic to-phone", 16)), toBridge: "rh-" + b64u(sub("topic to-bridge", 16)), pid: b64u(sub("pairing id", 16)))
+    }
+    public static func pairCode(x: Data, device: Data, approve: Data) -> String {
+        let h = sha256(x + device + approve).prefix(4).map { String(format: "%02X", $0) }.joined()
+        return String(h.prefix(4)) + "-" + String(h.suffix(4))
+    }
+
+    // ---- sealing
+    public static func seal(_ key: SymmetricKey, _ dir: Direction, _ plain: Data, nonce: AES.GCM.Nonce = AES.GCM.Nonce()) throws -> String {
+        let box = try AES.GCM.seal(plain, using: key, nonce: nonce, authenticating: Data(("rh1|v1|" + dir.rawValue).utf8))
+        let body = prefix + b64u(box.combined!)
+        guard body.count <= maxBody else { throw Failure.tooLarge }
+        return body
+    }
+    /// The plaintext bytes, or nil (not ours, the other direction, tampered, too big).
+    public static func open(_ key: SymmetricKey, _ dir: Direction, _ body: String) -> Data? {
+        guard body.hasPrefix(prefix), body.count <= maxBody, let raw = unb64u(String(body.dropFirst(prefix.count))), raw.count >= 30,
+              let box = try? AES.GCM.SealedBox(combined: raw) else { return nil }
+        return try? AES.GCM.open(box, using: key, authenticating: Data(("rh1|v1|" + dir.rawValue).utf8))
+    }
+
+    // ---- what the phone signs
+    public static func envSigText(_ dir: Direction, type: String, id: String, t: Int64, bodyJson: String) -> String {
+        ["rh1-env", dir.rawValue, type, id, String(t), b64u(sha256(Data(bodyJson.utf8)))].joined(separator: "\n")
+    }
+    public static func answerSigText(pid: String, ask: String, decision: String, ph: String, t: Int64, n: String) -> String {
+        ["rh1-answer", "v1", pid, ask, decision, ph, String(t), n].joined(separator: "\n")
+    }
+    public static func pairSigText(id: String, t: Int64, x: String, device: String, approve: String, name: String) -> String {
+        ["rh1-pair", id, String(t), x, device, approve, name].joined(separator: "\n")
+    }
+    public static func randomId() -> String { var b = [UInt8](repeating: 0, count: 16); _ = SecRandomCopyBytes(kSecRandomDefault, 16, &b); return b64u(Data(b)) }
+    public static func nowMs() -> Int64 { Int64(Date().timeIntervalSince1970 * 1000) }
+    public static func json(_ o: [String: Any]) -> String { String(data: try! JSONSerialization.data(withJSONObject: o, options: [.sortedKeys]), encoding: .utf8)! }
+
+    /// A phone → bridge envelope: body as exact JSON text, signed by the device key, sealed for the bridge.
+    public static func envelope(_ key: SymmetricKey, type: String, body: [String: Any], device: PhoneSigner, t: Int64 = nowMs(), id: String = randomId()) throws -> String {
+        let bodyJson = json(body)
+        let sig = try device.sign(Data(envSigText(.toBridge, type: type, id: id, t: t, bodyJson: bodyJson).utf8))
+        let env: [String: Any] = ["v": 1, "type": type, "id": id, "t": t, "body": [String: Any](), "bodyJson": bodyJson, "sig": b64u(sig)]
+        return try seal(key, .toBridge, Data(json(env).utf8))
+    }
+
+    // ---- what the bridge sends
+    public struct Prompt: Equatable, Identifiable {
+        public var id: String { ask }
+        public let ask: String
+        public let kind: String
+        public let tool: String
+        public let what: String
+        public let command: String
+        public let reason: String
+        public let repo: String
+        public let worker: String
+        public let expiresAt: Int64
+        public let allowable: Bool
+        /// sha256 of the exact plaintext the phone opened: the answer names it, so it can only be for this text.
+        public let ph: String
+    }
+    public enum Incoming: Equatable { case prompt(Prompt), closed(String), paired(code: String, pid: String), other(String) }
+    public static func read(_ key: SymmetricKey, _ body: String) -> Incoming? {
+        guard let plain = open(key, .toPhone, body),
+              let o = try? JSONSerialization.jsonObject(with: plain) as? [String: Any], (o["v"] as? Int) == 1,
+              let type = o["type"] as? String, let b = o["body"] as? [String: Any] else { return nil }
+        let s = { (k: String) in (b[k] as? String) ?? "" }
+        switch type {
+        case "prompt":
+            guard !s("ask").isEmpty, let exp = (b["expiresAt"] as? NSNumber)?.int64Value else { return nil }
+            return .prompt(Prompt(ask: s("ask"), kind: s("kind"), tool: s("tool"), what: s("what"), command: s("command"), reason: s("reason"),
+                                  repo: s("repo"), worker: s("worker"), expiresAt: exp, allowable: (b["allowable"] as? Bool) == true, ph: b64u(sha256(plain))))
+        case "closed": return .closed(s("ask"))
+        case "paired": return .paired(code: s("code"), pid: s("pid"))
+        default: return .other(type)
+        }
+    }
+    /// Text from the Mac shown safely: control and bidi characters become visible escapes.
+    public static func shown(_ s: String) -> String {
+        String(s.unicodeScalars.map { u -> String in
+            if u == "\n" { return "\n" }
+            if u.properties.generalCategory == .control || u.properties.generalCategory == .format || (0x202A...0x202E).contains(u.value) || (0x2066...0x2069).contains(u.value) {
+                return String(format: "\\u{%04X}", u.value)
+            }
+            return String(u)
+        }.joined())
+    }
+
+    /// The answer's body, signed by the approve key (on a real phone: Face ID now).
+    public static func answerBody(pid: String, prompt: Prompt, allow: Bool, approve: PhoneSigner, t: Int64 = nowMs(), n: String = randomId()) throws -> [String: Any] {
+        let decision = allow ? "allow" : "deny"
+        let sig = try approve.sign(Data(answerSigText(pid: pid, ask: prompt.ask, decision: decision, ph: prompt.ph, t: t, n: n).utf8))
+        return ["ask": prompt.ask, "decision": decision, "ph": prompt.ph, "t": t, "n": n, "asig": b64u(sig)]
+    }
+}
+
+/// A P-256 signing key: the Secure Enclave's in the app, a software key in tests. Signatures are raw r|s (64 bytes).
+public protocol PhoneSigner {
+    var publicKeyX963: Data { get }
+    func sign(_ data: Data) throws -> Data
+}
+public struct SoftwareSigner: PhoneSigner {
+    public let key: P256.Signing.PrivateKey
+    public init(_ key: P256.Signing.PrivateKey = .init()) { self.key = key }
+    public var publicKeyX963: Data { key.publicKey.x963Representation }
+    public func sign(_ data: Data) throws -> Data { try key.signature(for: data).rawRepresentation }
+}
+/// A Secure Enclave key; `dataRepresentation` is a blob only this device's enclave can use. `biometry`: every signature
+/// needs Face ID / Touch ID of the faces enrolled now (no passcode fallback; a new enrolment voids the key).
+public struct EnclaveSigner: PhoneSigner {
+    public let key: SecureEnclave.P256.Signing.PrivateKey
+    public static func make(biometry: Bool) throws -> EnclaveSigner {
+        guard SecureEnclave.isAvailable else { throw PhoneRelay.Failure.noSecureEnclave }
+        var flags: SecAccessControlCreateFlags = [.privateKeyUsage]
+        if biometry { flags.insert(.biometryCurrentSet) }
+        guard let ac = SecAccessControlCreateWithFlags(nil, kSecAttrAccessibleWhenUnlockedThisDeviceOnly, flags, nil) else { throw PhoneRelay.Failure.signing }
+        return EnclaveSigner(key: try SecureEnclave.P256.Signing.PrivateKey(accessControl: ac))
+    }
+    public static func load(_ blob: Data) throws -> EnclaveSigner { EnclaveSigner(key: try SecureEnclave.P256.Signing.PrivateKey(dataRepresentation: blob)) }
+    public var publicKeyX963: Data { key.publicKey.x963Representation }
+    public func sign(_ data: Data) throws -> Data { try key.signature(for: data).rawRepresentation }
+}
+
+/// What the phone needs from a relay (PhoneRelayClient; a fake in tests).
+public protocol RelayTransport {
+    func post(_ topic: String, _ body: String) async throws
+    func poll(_ topic: String, since: String) async throws -> [(id: String, message: String)]
+}
+
+/// The relay's HTTP side (ntfy's API): POST /<topic> with the text body, GET /<topic>/json?poll=1&since=… as NDJSON.
+public struct PhoneRelayClient: RelayTransport {
+    public let base: String
+    public let session: URLSession
+    public init(base: String, session: URLSession = .shared) { self.base = base; self.session = session }
+    public func post(_ topic: String, _ body: String) async throws {
+        var r = URLRequest(url: URL(string: base + "/" + topic)!, timeoutInterval: 8)
+        r.httpMethod = "POST"; r.httpBody = Data(body.utf8)
+        r.setValue("text/plain", forHTTPHeaderField: "Content-Type"); r.setValue("no", forHTTPHeaderField: "Firebase")
+        let (_, resp) = try await session.data(for: r)
+        let code = (resp as? HTTPURLResponse)?.statusCode ?? 0
+        guard (200..<300).contains(code) else { throw PhoneRelay.Failure.relay(code) }
+    }
+    /// Messages after `since` (a relay id or unix seconds), oldest first: (id, body).
+    public func poll(_ topic: String, since: String) async throws -> [(id: String, message: String)] {
+        let q = since.addingPercentEncoding(withAllowedCharacters: .alphanumerics) ?? since
+        let (d, resp) = try await session.data(for: URLRequest(url: URL(string: base + "/" + topic + "/json?poll=1&since=" + q)!, timeoutInterval: 10))
+        let code = (resp as? HTTPURLResponse)?.statusCode ?? 0
+        guard (200..<300).contains(code) else { throw PhoneRelay.Failure.relay(code) }
+        return Self.parse(d.prefix(256 * 1024))
+    }
+    static func parse(_ d: Data) -> [(id: String, message: String)] {
+        String(decoding: d, as: UTF8.self).split(separator: "\n").prefix(200).compactMap { line in
+            guard let o = try? JSONSerialization.jsonObject(with: Data(line.utf8)) as? [String: Any], (o["event"] as? String) == "message",
+                  let id = o["id"] as? String, let m = o["message"] as? String else { return nil }
+            return (id, m)
+        }
+    }
+}

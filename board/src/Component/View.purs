@@ -5,6 +5,7 @@ module Component.View
   , empty
   , domId
   , picture
+  , brand
   ) where
 
 import Prelude
@@ -23,6 +24,16 @@ import Halogen.HTML.Properties as HP
 
 testId :: forall r i. String -> HP.IProp r i
 testId = HP.attr (HH.AttrName "data-testid")
+
+-- | The header's brand (#267): the Roundhouse icon (the 180 px apple-touch-icon, drawn at 28 px so it is crisp on a
+-- | retina screen; served beside index.html by the bridge and the app's BoardShell) left of the gold title. The icon is
+-- | decoration (the title says the name), so its alt is empty.
+brand :: forall w i. HH.HTML w i
+brand =
+  HH.div [ cls [ "brand" ], testId "board.brand" ]
+    [ HH.img [ cls [ "brand-icon" ], HP.src "apple-touch-icon.png", HP.alt "", HP.width 28, HP.height 28, testId "board.brand.icon" ]
+    , HH.span [ cls [ "gold" ] ] [ HH.text "Roundhouse" ]
+    ]
 
 button :: forall w. Array String -> String -> Action -> String -> HH.HTML w Action
 button classes id act label = HH.button [ cls classes, HP.type_ HP.ButtonButton, testId id, HE.onClick \_ -> act ] [ HH.text label ]

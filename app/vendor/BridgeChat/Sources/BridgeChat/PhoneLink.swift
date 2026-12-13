@@ -37,9 +37,28 @@ public final class PhoneLink: ObservableObject {
     var pumping = false
     var polling = false
     var deviceSigner: PhoneSigner?
-    /// How long a board call waits for its answer, and how often the phone's topic is read meanwhile.
+    /// How long a board call waits for its answer, and how often the phone's topic is read meanwhile (only while no
+    /// listener is open: on the Roundhouse relay the answers come over a held-open WebSocket and nothing is polled).
     public var rpcTimeout: TimeInterval = 25
     public var rpcPollEvery: TimeInterval = 0.6
+
+    // MARK: the held-open listener and the bridge's push (docs/phone-approvals.md "What it costs")
+    /// The listener on the phone's topic, when the relay has one; `live` once it is up. Closed, it is opened again after
+    /// 1, 2, 4 ... 60 s, and meanwhile the topic is polled as before.
+    var listener: RelayListener?
+    public private(set) var live = false
+    var listenFails = 0
+    var listenRetryAt = Date.distantPast
+    /// The board's reads the phone may answer itself: the bridge pushes `changed` for these while the phone watches.
+    public static let pushPaths: Set<String> = ["/v1/status", "/v1/agents", "/v1/todos", "/v1/todos/graph", "/v1/board/thread", "/v1/changes"]
+    /// When the last `watch` went out (it lasts 5 min on the bridge; renewed after `watchRenew`).
+    var watchSentAt = Date.distantPast
+    public var watchRenew: TimeInterval = 240
+    /// The cached reads (rpcCache keys) that nothing has changed since: answered here, with no request.
+    var fresh = Set<String>()
+    /// How many board calls went out through the relay, and how many were answered from a fresh copy (tests, the log).
+    public private(set) var sentCalls = 0
+    public private(set) var localAnswers = 0
 
     /// An answer from the bridge to one board call through the relay.
     public struct RpcAnswer: Equatable, Sendable {
@@ -96,26 +115,63 @@ public final class PhoneLink: ObservableObject {
                 pending = p
                 return
             }
-            try await pollChannel()
+            startListening()
+            if !live { try await pollChannel() }
             dropExpired()
             note = ""
         } catch { note = "The relay did not answer: prompts stay on the Mac." }
     }
+
+    /// Opens the listener on the phone's topic if the relay has one and none is open (after its back-off).
+    public func startListening() {
+        guard let s = paired, listener == nil, now() >= listenRetryAt else { return }
+        let since = cursor ?? String(Int(now().timeIntervalSince1970) - 600)
+        let token = ListenToken()
+        guard let l = transport(s.relay).listen(s.channel.toPhone, since: since,
+            onMessage: { id, body in Task { @MainActor [weak self] in self?.heard(id, body, token) } },
+            onClose: { Task { @MainActor [weak self] in self?.lost(token) } }) else { return }
+        listener = l; listenToken = token; live = true; fresh.removeAll()
+    }
+    var listenToken: ListenToken?
+    final class ListenToken: @unchecked Sendable {}
+    func heard(_ id: String, _ body: String, _ token: ListenToken) {
+        guard token === listenToken else { return }
+        listenFails = 0
+        handle(id, body)
+    }
+    func lost(_ token: ListenToken) {
+        guard token === listenToken else { return }
+        listener = nil; listenToken = nil; live = false; fresh.removeAll()
+        listenFails += 1
+        listenRetryAt = now().addingTimeInterval(min(60, pow(2, Double(min(6, listenFails - 1)))))
+    }
+    func stopListening() { listener?.cancel(); listener = nil; listenToken = nil; live = false; fresh.removeAll() }
 
     /// One read of the phone's topic: prompts, closed cards and the board's answers. One read at a time (the cursor is shared).
     func pollChannel() async throws {
         guard let s = paired, !polling else { return }
         polling = true
         defer { polling = false }
-        let key = SymmetricKey(data: s.channel.key)
         for m in try await transport(s.relay).poll(s.channel.toPhone, since: cursor ?? String(Int(now().timeIntervalSince1970) - 600)) {
-            cursor = m.id
-            switch PhoneRelay.read(key, m.message) {
-            case .prompt(let pr)?: if !closed.contains(pr.ask) && !prompts.contains(where: { $0.ask == pr.ask }) { prompts.append(pr) }
-            case .closed(let ask)?: closed.insert(ask); prompts.removeAll { $0.ask == ask }
-            case .rpcReply(let part)?: rpcPart(part)
-            default: break
+            handle(m.id, m.message)
+        }
+    }
+    /// One message on the phone's topic, polled or pushed.
+    func handle(_ id: String, _ body: String) {
+        guard let s = paired else { return }
+        cursor = id
+        switch PhoneRelay.read(SymmetricKey(data: s.channel.key), body) {
+        case .prompt(let pr)?: if !closed.contains(pr.ask) && !prompts.contains(where: { $0.ask == pr.ask }) { prompts.append(pr) }
+        case .closed(let ask)?: closed.insert(ask); prompts.removeAll { $0.ask == ask }
+        case .rpcReply(let part)?: rpcPart(part)
+        case .changed(let paths)? where paths.contains("*"):
+            fresh.removeAll(); watchSentAt = .distantPast
+        case .changed(let paths)?:
+            fresh = fresh.filter { key in
+                let pathname = String(key.split(separator: "?", maxSplits: 1, omittingEmptySubsequences: false)[0])
+                return !paths.contains { pathname == $0 || pathname.hasPrefix($0 + "/") }
             }
+        default: break
         }
     }
 
@@ -130,6 +186,17 @@ public final class PhoneLink: ObservableObject {
         }
         guard let s = paired else { throw PhoneRelay.Failure.notPaired }
         if deviceSigner == nil { deviceSigner = try loadSigner(s.deviceKey) }
+        startListening()
+        let watching = live && now().timeIntervalSince(watchSentAt) < watchRenew
+        // nothing changed since the copy was fetched (the bridge would have said so): answered here, no request
+        if method == "GET", watching, fresh.contains(path), let c = rpcCache[path] { localAnswers += 1; return c.answer }
+        if method != "GET" { fresh.removeAll() }   // a write may change any read: ask the bridge again
+        if live && !watching {
+            let env = try PhoneRelay.envelope(SymmetricKey(data: s.channel.key), type: "watch", body: ["app": app], device: deviceSigner!)
+            watchSentAt = now()   // first, so the board's other calls of this round do not send one each
+            do { try await transport(s.relay).post(s.channel.toBridge, env) } catch { watchSentAt = .distantPast; throw error }
+        }
+        sentCalls += 1
         let rid = PhoneRelay.randomId()
         var b: [String: Any] = ["rid": rid, "method": method, "path": path, "app": app]
         if let body { b["body"] = body }
@@ -171,12 +238,17 @@ public final class PhoneLink: ObservableObject {
     }
 
     /// Waits for the bridge's answer to `rid` (pump reads the phone's topic meanwhile).
+    /// Pieces that came before their call was waiting for them (over a listener the answer can arrive before the post
+    /// returns) are taken from `early`.
     func reply(_ rid: String, path: String) async throws -> RpcAnswer {
         try await withCheckedThrowingContinuation { cont in
             rpcWaiting[rid] = RpcWait(cont: cont, path: path, deadline: now().addingTimeInterval(rpcTimeout))
-            pump()
+            for p in early.removeValue(forKey: rid) ?? [] { rpcPart(p) }
+            if rpcWaiting[rid] != nil { pump() }
         }
     }
+    /// Answers to calls not yet waiting (at most 32 calls' worth; a stray one is dropped with the rest).
+    var early: [String: [PhoneRelay.RpcPart]] = [:]
 
     /// Change the bridge's settings or restart it (to-do #290; bridge/phonerelay.mjs adminCheck): signed by the approve key,
     /// so Face ID asks first, never the device key alone. op "settings" with the change ({key: value | NSNull}), or
@@ -189,10 +261,7 @@ public final class PhoneLink: ObservableObject {
         let body = try PhoneRelay.adminBody(pid: s.channel.pid, rid: rid, op: op, args: PhoneRelay.json(args), approve: try loadSigner(s.approveKey))
         let env = try PhoneRelay.envelope(SymmetricKey(data: s.channel.key), type: "admin", body: body, device: deviceSigner!)
         try await transport(s.relay).post(s.channel.toBridge, env)
-        return try await withCheckedThrowingContinuation { cont in
-            rpcWaiting[rid] = RpcWait(cont: cont, path: "", deadline: now().addingTimeInterval(rpcTimeout))
-            pump()
-        }
+        return try await reply(rid, path: "")
     }
 
     /// Reads the phone's topic often while a board call waits, and stops when none does.
@@ -202,7 +271,7 @@ public final class PhoneLink: ObservableObject {
         Task { @MainActor in
             defer { pumping = false }
             while !rpcWaiting.isEmpty {
-                try? await pollChannel()
+                if !live { try? await pollChannel() }
                 for (rid, w) in rpcWaiting where now() > w.deadline { rpcWaiting[rid] = nil; w.cont.resume(throwing: PhoneRelay.Failure.timedOut) }
                 if rpcWaiting.isEmpty { break }
                 try? await Task.sleep(nanoseconds: UInt64(rpcPollEvery * 1_000_000_000))
@@ -211,20 +280,30 @@ public final class PhoneLink: ObservableObject {
     }
 
     func rpcPart(_ p: PhoneRelay.RpcPart) {
-        guard var w = rpcWaiting[p.rid] else { return }
+        guard var w = rpcWaiting[p.rid] else {
+            if early[p.rid] == nil, early.count >= 32 { early.removeAll() }
+            if (early[p.rid]?.count ?? 0) < PhoneRelay.rpcMaxParts { early[p.rid, default: []].append(p) }
+            return
+        }
         w.parts[p.i] = p
         guard w.parts.count >= p.n else { rpcWaiting[p.rid] = w; return }
         rpcWaiting[p.rid] = nil
         if p.same {
-            if let c = rpcCache[w.path], c.etag == p.etag { return w.cont.resume(returning: c.answer) }
+            if let c = rpcCache[w.path], c.etag == p.etag {
+                let pathname = String(w.path.split(separator: "?", maxSplits: 1, omittingEmptySubsequences: false)[0])
+                if live, Self.pushPaths.contains(pathname) { fresh.insert(w.path) }
+                return w.cont.resume(returning: c.answer)
+            }
             return w.cont.resume(throwing: PhoneRelay.Failure.badReply)
         }
         guard let data = PhoneRelay.rpcJoin(Array(w.parts.values)) else { return w.cont.resume(throwing: PhoneRelay.Failure.badReply) }
         let a = RpcAnswer(status: p.status, type: p.type, body: data)
         // the board's JSON reads only (never a picture), at most 32 paths
         if !w.path.isEmpty, p.status == 200, !p.etag.isEmpty, !w.path.hasPrefix("/v1/images/"), !w.path.hasPrefix("/v1/shots/") {
-            if rpcCache[w.path] == nil, rpcCache.count >= 32 { rpcCache.removeAll() }
+            if rpcCache[w.path] == nil, rpcCache.count >= 32 { rpcCache.removeAll(); fresh.removeAll() }
             rpcCache[w.path] = (p.etag, a)
+            let pathname = String(w.path.split(separator: "?", maxSplits: 1, omittingEmptySubsequences: false)[0])
+            if live, Self.pushPaths.contains(pathname) { fresh.insert(w.path) }
         }
         w.cont.resume(returning: a)
     }
@@ -252,6 +331,7 @@ public final class PhoneLink: ObservableObject {
     }
 
     public func forget() {
+        stopListening(); watchSentAt = .distantPast; early = [:]
         store.clear(); paired = nil; pending = nil; pairingCode = nil; prompts = []; cursor = nil; rpcCache = [:]; deviceSigner = nil
         for (_, w) in rpcWaiting { w.cont.resume(throwing: PhoneRelay.Failure.notPaired) }
         rpcWaiting = [:]

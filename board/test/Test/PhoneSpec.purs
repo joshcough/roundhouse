@@ -7,7 +7,7 @@ import Prelude
 
 import Bridge.MockBridge (runMock, world)
 import Bridge.MonadBridge (phoneForget, phonePair)
-import Bridge.Types.Phone (Phone, decodeQr, phoneLine, qrRuns)
+import Bridge.Types.Phone (Phone, decodeQr, phoneLine, qrRuns, usageLine)
 import Component.Action (Action)
 import Component.Settings (Attention(..), SettingsView, attention, gearButton, sheet)
 import Data.Array (elem, filter)
@@ -22,6 +22,7 @@ import Data.Maybe (Maybe(..), isJust, isNothing)
 import Data.String (joinWith)
 import Data.String.CodeUnits (fromCharArray)
 import Data.Tuple (snd)
+import Data.Int (toNumber)
 import Test.Spec (Spec, describe, it)
 import Test.Spec.Assertions (fail, shouldEqual)
 import Utils.Json (parse)
@@ -36,6 +37,9 @@ unpaired = phoneOf """{"relay": "https://relay.invalid", "paired": null, "pairin
 
 paired :: Maybe Phone
 paired = phoneOf """{"relay": "https://relay.invalid", "paired": {"name": "Test phone", "code": "AB12-CD34", "pairedAt": 1}, "pairing": null}"""
+
+usedAt :: Int -> String -> Maybe Phone
+usedAt today level = phoneOf ("""{"relay": "https://r.invalid", "paired": {"name": "P", "code": "AB12-CD34", "pairedAt": 1}, "pairing": null, "usage": {"today": """ <> show today <> """, "limit": 100000, "pct": """ <> show (toNumber today / 1000.0) <> """, "level": """" <> level <> """"}}""")
 
 waiting :: Maybe Phone
 waiting = phoneOf """{"relay": "https://relay.invalid", "paired": null, "pairing": {"state": "waiting", "expiresAt": 5}}"""
@@ -87,6 +91,21 @@ spec = describe "Phone approvals (relay)" do
       has "testid=board.phoneQr" f `shouldEqual` true
       has "testid=board.phoneHide" f `shouldEqual` true
       has "testid=board.phonePair" f `shouldEqual` false
+    it "the relay's count for today: its line always, a warning at 80%, an alarm at 95%, and the gear's dot" do
+      case usedAt 12345 "ok" >>= _.usage of
+        Just u -> usageLine u `shouldEqual` "Relay today: 12,345 requests (12.3% of the free daily limit)"
+        Nothing -> fail "usage does not decode"
+      let ok = settingsFacts (sheet (view (usedAt 12345 "ok")))
+      has "testid=board.phoneUsage" ok `shouldEqual` true
+      has "testid=board.phoneUsage.warn" ok `shouldEqual` false
+      attention (view (usedAt 12345 "ok")) `shouldEqual` Nothing
+      has "testid=board.phoneUsage.warn" (settingsFacts (sheet (view (usedAt 81000 "warn")))) `shouldEqual` true
+      attention (view (usedAt 81000 "warn")) `shouldEqual` Just BudgetLow
+      has "testid=board.settingsDot.budget-low" (settingsFacts (gearButton (view (usedAt 81000 "warn")))) `shouldEqual` true
+      has "testid=board.phoneUsage.error" (settingsFacts (sheet (view (usedAt 96000 "error")))) `shouldEqual` true
+      attention (view (usedAt 96000 "error")) `shouldEqual` Just BudgetOut
+      has "aria=Settings (the relay has used 95% of today's free requests)" (settingsFacts (gearButton (view (usedAt 96000 "error")))) `shouldEqual` true
+      isNothing (paired >>= _.usage) `shouldEqual` true
     it "a refusal's words show in the section" do
       let f = settingsFacts (sheet ((view unpaired) { phoneError = Just "the relay did not answer" }))
       has "testid=board.phoneError" f `shouldEqual` true

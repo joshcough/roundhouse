@@ -152,10 +152,12 @@ export function readFromPhone(key, devicePub, body, seen, now = Date.now()) {
   return {env, body: b};
 }
 
-// The relay's HTTP side (ntfy's API). fetchImpl is injectable for tests; every call has a timeout.
-export function relayClient(base, {fetchImpl = globalThis.fetch, timeoutMs = 3000} = {}) {
-  const call = async (url, init) => {
-    const ctl = new AbortController(), timer = setTimeout(() => ctl.abort(), timeoutMs);
+// The relay's HTTP side (ntfy's API). fetchImpl is injectable for tests; every call has a timeout. socket(): the
+// Roundhouse relay's held-open listener (relay/src/core.mjs GET /<topic>/ws), which replaces polling.
+// A poll may carry up to 200 messages of 4 KB (a picture's pieces), so it gets longer than a post.
+export function relayClient(base, {fetchImpl = globalThis.fetch, timeoutMs = 3000, pollTimeoutMs = 10000, WebSocketImpl = globalThis.WebSocket} = {}) {
+  const call = async (url, init, ms = timeoutMs) => {
+    const ctl = new AbortController(), timer = setTimeout(() => ctl.abort(), ms);
     try { return await fetchImpl(url, {...init, signal: ctl.signal}); } finally { clearTimeout(timer); }
   };
   return {
@@ -166,13 +168,47 @@ export function relayClient(base, {fetchImpl = globalThis.fetch, timeoutMs = 300
     },
     // Messages after `since` (a relay message id or a unix time in seconds): [{id, message}], oldest first.
     async poll(topic, since) {
-      const r = await call(base + "/" + topic + "/json?poll=1&since=" + encodeURIComponent(String(since)), {method: "GET"});
+      const r = await call(base + "/" + topic + "/json?poll=1&since=" + encodeURIComponent(String(since)), {method: "GET"}, pollTimeoutMs);
       if (!r.ok) throw new Error("relay answered " + r.status);
       const text = (await r.text()).slice(0, POLL_MAX_BYTES);
       return text.split("\n").slice(0, POLL_MAX_MSGS).filter(Boolean).map(l => { try { return JSON.parse(l); } catch { return null; } })
         .filter(m => m && m.event === "message" && typeof m.id === "string" && typeof m.message === "string").map(m => ({id: m.id, message: m.message}));
     },
+    // One WebSocket on a topic: the kept messages after `since`, then each new one, to onMessage({id, message}).
+    // Answers {send, close}; onOpen / onClose(code) tell the caller (which reconnects).
+    socket(topic, since, {onMessage, onOpen = () => {}, onClose = () => {}}) {
+      const ws = new WebSocketImpl(base.replace(/^http/, "ws") + "/" + topic + "/ws?since=" + encodeURIComponent(String(since)));
+      let done = false;
+      const end = code => { if (!done) { done = true; onClose(code); } };
+      ws.onopen = () => onOpen();
+      ws.onmessage = e => {
+        if (typeof e.data !== "string" || e.data.length > 16384) return;
+        let m; try { m = JSON.parse(e.data); } catch { return; }
+        if (m && m.event === "message" && typeof m.id === "string" && typeof m.message === "string") onMessage({id: m.id, message: m.message});
+      };
+      ws.onclose = e => end(e && e.code || 1006);
+      ws.onerror = () => { try { ws.close(); } catch { /* closed */ } end(1006); };
+      return {send: t => { try { ws.send(t); } catch { /* closing */ } }, close: () => { done = true; try { ws.close(); } catch { /* closed */ } }};
+    },
+    // Today's usage of a topic on the Roundhouse relay ({day, requests, ...}), or null (ntfy.sh, an older relay).
+    async usage(topic) {
+      const r = await call(base + "/" + topic + "/usage", {method: "GET"});
+      if (!r.ok) return null;
+      const j = await r.json().catch(() => null);
+      return j && typeof j.day === "string" && Number.isFinite(j.requests) ? j : null;
+    },
   };
+}
+
+// Cloudflare's free plan: 100,000 requests a day, reset at 00:00 UTC. The board warns at 80% and alarms at 95%.
+export const FREE_DAILY = 100000, USAGE_WARN = 80, USAGE_ERROR = 95;
+// The bridge's view of the relay's count for today: {today, limit, pct, level, day}.
+export function usageSummary(parts, limit = FREE_DAILY) {
+  const ok = parts.filter(Boolean);
+  if (!ok.length) return null;
+  const day = ok.map(p => p.day).sort().pop(), today = ok.filter(p => p.day === day).reduce((n, p) => n + p.requests, 0);
+  const raw = today / limit * 100, pct = Math.round(raw * 10) / 10;
+  return {today, limit, pct, level: raw >= USAGE_ERROR ? "error" : raw >= USAGE_WARN ? "warn" : "ok", day};
 }
 
 // ---- the bridge's side: pairing, the pairing file, sending, polling, dispatch. Built only when the setting is on.
@@ -325,13 +361,19 @@ export const rpcJoin = parts => zlib.inflateRawSync(unb64u([...parts].sort((a, b
 // whether something waits on the phone (the bridge polls the phone's topic only then).
 // board: the app's board rides the channel too (rpc): while paired, the bridge then polls the phone's topic all the time,
 // every idleMs, and every fastMs for ACTIVE_MS after the phone last sent something.
+// live: on the Roundhouse relay (not ntfy.sh) the bridge holds a WebSocket on the phone's topic instead of polling it
+// (an idle socket costs nothing; docs/phone-approvals.md "What it costs"), and polls only while the socket is down.
 export const ACTIVE_MS = 2 * 60 * 1000;
-export const pollCadence = url => /^https:\/\/ntfy\.sh$/.test(url) ? {idleMs: 15000, fastMs: POLL_MS} : {idleMs: 5000, fastMs: 1000};
-export function createPhoneRelay({url, dir, codeDialog, hasWork = () => false, log = () => {}, fetchImpl, now = () => Date.now(), pollMs = POLL_MS, board = false, idleMs, fastMs}) {
+export const SOCKET_PING_MS = 45000;           // Cloudflare closes a WebSocket that is silent for about 100 s
+export const USAGE_EVERY_MS = 10 * 60 * 1000;   // the relay's count for today, read this often while paired (2 requests)
+export const isNtfy = url => /^https:\/\/ntfy\.sh$/.test(url);
+export const pollCadence = url => isNtfy(url) ? {idleMs: 15000, fastMs: POLL_MS} : {idleMs: 5000, fastMs: 1000};
+export function createPhoneRelay({url, dir, codeDialog, hasWork = () => false, log = () => {}, fetchImpl, WebSocketImpl = globalThis.WebSocket, live, now = () => Date.now(), pollMs = POLL_MS, board = false, idleMs, fastMs, usageEveryMs = USAGE_EVERY_MS}) {
   const cad = pollCadence(url);
   idleMs = idleMs || cad.idleMs; fastMs = fastMs || cad.fastMs;
+  if (live == null) live = !isNtfy(url) && typeof WebSocketImpl === "function";
   let activeAt = 0;
-  const relay = relayClient(url, {fetchImpl});
+  const relay = relayClient(url, {fetchImpl, WebSocketImpl});
   const file = dir + "/pairing.json";
   const seen = seenSet(now), handlers = new Map();
   let paired = loadPairing(), pairing = null, cursor = null, lastNote = "", polling = false, touchedAt = 0;
@@ -386,7 +428,7 @@ export function createPhoneRelay({url, dir, codeDialog, hasWork = () => false, l
     if (norm !== code.replace("-", "")) return endPairing("failed", "the typed code did not match the phone's");
     const ck = channelKeys(shared, p.secret);
     paired = {v: 1, key: b64u(ck.key), toPhone: ck.toPhone, toBridge: ck.toBridge, pid: ck.pid, device: b.device, approve: b.approve, name, code, pairedAt: now(), lastUsedAt: now(), keyBuf: ck.key, devicePub: dev, approvePub: appr};
-    savePairing(paired); cursor = null;
+    dropSocket(); savePairing(paired); cursor = null;
     try { await relay.post(p.pk.topic, seal(p.pk.key, "to-phone", newEnvelope("paired", {code, pid: ck.pid}, now())).body); } catch (err) { log("phone relay: could not tell the phone it is paired (" + err.message + "); it will see prompts anyway"); }
     endPairing("paired", "");
   }
@@ -398,6 +440,38 @@ export function createPhoneRelay({url, dir, codeDialog, hasWork = () => false, l
     await relay.post(paired.toPhone, s.body);
     return {env, plain: s.plain};
   }
+  // One message on the phone's topic (polled or pushed), in order: the cursor moves past it whatever it was.
+  async function handle(m) {
+    cursor = m.id;
+    const r = readFromPhone(paired.keyBuf, paired.devicePub, m.message, seen, now());
+    if (r.error) { log("phone relay: message dropped: " + r.error); return; }
+    touch(); activeAt = now();
+    const h = handlers.get(r.env.type);
+    if (!h) { log("phone relay: message dropped: unknown type " + printable(r.env.type, 20)); return; }
+    try { await h(r.body, r.env); } catch (err) { log("phone relay: " + r.env.type + ": " + err.message); }
+  }
+  // ---- the held-open listener (live only). Messages are handled one at a time, in order; a closed socket is opened
+  // again after 1, 2, 4 ... s (at most 10 min: an older relay has no socket), and meanwhile the topic is polled as before.
+  let sock = null, sockOpen = false, sockFails = 0, sockRetryAt = 0, sockPingAt = 0, chain = Promise.resolve();
+  function ensureSocket() {
+    if (!live || !paired || sock || now() < sockRetryAt) return;
+    const mine = paired;
+    sock = relay.socket(paired.toBridge, cursor || Math.floor(now() / 1000) - 30, {
+      onOpen: () => { if (sock && paired === mine) { sockOpen = true; sockFails = 0; sockPingAt = now(); if (lastNote) { log("phone relay: the relay answers again"); lastNote = ""; } } },
+      onMessage: m => { chain = chain.then(() => paired === mine && (m.id !== cursor) ? handle(m) : null).catch(err => log("phone relay: " + err.message)); },
+      onClose: () => { sock = null; sockOpen = false; sockFails++; sockRetryAt = now() + Math.min(600000, 1000 * 2 ** Math.min(10, sockFails - 1)); },
+    });
+  }
+  function dropSocket() { if (sock) { const s = sock; sock = null; sockOpen = false; s.close(); } }
+  // ---- the relay's count for today (live only): both channel topics, added up.
+  let usage = null, usageAt = 0, usageReading = false;
+  async function readUsage() {
+    if (!live || !paired || usageReading) return usage;
+    usageReading = true; usageAt = now();
+    try { usage = usageSummary(await Promise.all([relay.usage(paired.toBridge), relay.usage(paired.toPhone)].map(p => p.catch(() => null)))) || usage; }
+    finally { usageReading = false; }
+    return usage;
+  }
   async function tick() {
     if (polling) return;
     polling = true;
@@ -408,17 +482,9 @@ export function createPhoneRelay({url, dir, codeDialog, hasWork = () => false, l
         const msgs = await relay.poll(p.pk.topic, p.cursor || p.since);
         for (const m of msgs) { p.cursor = m.id; await onPairMessage(p, m.message); if (p.done) break; }
       }
-      if (paired && (hasWork() || board)) {
+      if (paired && (hasWork() || board) && !sockOpen) {
         const msgs = await relay.poll(paired.toBridge, cursor || Math.floor(now() / 1000) - 30);
-        for (const m of msgs) {
-          cursor = m.id;
-          const r = readFromPhone(paired.keyBuf, paired.devicePub, m.message, seen, now());
-          if (r.error) { log("phone relay: message dropped: " + r.error); continue; }
-          touch(); activeAt = now();
-          const h = handlers.get(r.env.type);
-          if (!h) { log("phone relay: message dropped: unknown type " + printable(r.env.type, 20)); continue; }
-          try { await h(r.body, r.env); } catch (err) { log("phone relay: " + r.env.type + ": " + err.message); }
-        }
+        for (const m of msgs) await handle(m);
       }
       if (lastNote) { log("phone relay: the relay answers again"); lastNote = ""; }
     } catch (err) {
@@ -429,10 +495,14 @@ export function createPhoneRelay({url, dir, codeDialog, hasWork = () => false, l
   }
   // One tick every pollMs while pairing or a card is out on the phone (approvals), as before; with board on and a phone
   // paired, also every fastMs while the phone is active and every idleMs otherwise.
+  // live: the socket instead, polled only while it is down.
   let lastBoardPoll = 0;
   const timer = setInterval(() => {
-    if ((pairing && !pairing.done) || (paired && hasWork())) return void tick();
-    if (board && paired) { const gap = now() - activeAt < ACTIVE_MS ? fastMs : idleMs; if (now() - lastBoardPoll >= gap - 5) { lastBoardPoll = now(); tick(); } }
+    ensureSocket();
+    if (sockOpen && now() - sockPingAt >= SOCKET_PING_MS) { sockPingAt = now(); sock.send("ping"); }
+    if (live && paired && now() - usageAt >= usageEveryMs) readUsage().catch(() => {});
+    if ((pairing && !pairing.done) || (paired && hasWork() && !sockOpen)) return void tick();
+    if (board && paired && !sockOpen) { const gap = now() - activeAt < ACTIVE_MS ? fastMs : idleMs; if (now() - lastBoardPoll >= gap - 5) { lastBoardPoll = now(); tick(); } }
   }, board ? Math.min(pollMs, fastMs) : pollMs);
   timer.unref();
 
@@ -446,10 +516,53 @@ export function createPhoneRelay({url, dir, codeDialog, hasWork = () => false, l
     pid: () => paired ? paired.pid : "",
     verifyApprove: (text, sig) => !!paired && verifySig(paired.approvePub, text, sig),
     nonceSeen: n => seen("nonce:" + n),
-    forget() { paired = null; cursor = null; try { fs.rmSync(file, {force: true}); } catch (err) { log("phone relay: " + err.message); } log("phone relay: phone forgotten"); },
+    forget() { dropSocket(); paired = null; cursor = null; usage = null; try { fs.rmSync(file, {force: true}); } catch (err) { log("phone relay: " + err.message); } log("phone relay: phone forgotten"); },
     pairingDone: () => pairing && pairing.confirming ? pairing.confirming : Promise.resolve(),
     status: () => ({relay: url, paired: paired ? {name: paired.name, code: paired.code, pairedAt: paired.pairedAt} : null,
-      pairing: pairing ? {state: pairing.state, expiresAt: pairing.expiresAt, ...(pairing.why ? {why: pairing.why} : {})} : null}),
-    stop: () => clearInterval(timer),
+      pairing: pairing ? {state: pairing.state, expiresAt: pairing.expiresAt, ...(pairing.why ? {why: pairing.why} : {})} : null,
+      ...(live ? {live: sockOpen} : {}), ...(usage ? {usage} : {})}),
+    readUsage,
+    live: () => sockOpen,
+    stop: () => { clearInterval(timer); dropSocket(); },
+  };
+}
+
+// ---- pushing changes to the phone (docs/phone-approvals.md "What it costs"). Instead of the phone asking for the board
+// every 3 s, it sends `watch` {app} (again every few minutes while the board is on its screen) and holds its answers;
+// meanwhile the bridge reads these paths itself (on this Mac, no relay request) every checkMs and, when one changed,
+// sends one `changed` {paths} for all that changed (at most every minMs). The phone then asks again for those only.
+export const WATCH_MS = 5 * 60 * 1000, PUSH_CHECK_MS = 2000, PUSH_MIN_MS = 5000;
+export const PUSH_PATHS = ["/v1/status", "/v1/agents", "/v1/todos", "/v1/board/thread", "/v1/changes"];
+// read(path) answers the bytes of GET path (null: no answer); send(body) sends `changed`. Answers {watch, watching, stop}.
+export function changeWatch({read, send, now = () => Date.now(), checkMs = PUSH_CHECK_MS, minMs = PUSH_MIN_MS, paths = PUSH_PATHS, log = () => {}}) {
+  let until = 0, timer = null, busy = false, sentAt = 0;
+  const base = new Map(), pending = new Set();
+  async function check() {
+    if (busy) return;
+    if (now() > until) { clearInterval(timer); timer = null; base.clear(); pending.clear(); return; }
+    busy = true;
+    try {
+      for (const p of paths) {
+        let buf = null; try { buf = await read(p); } catch { buf = null; }
+        if (!buf) continue;
+        const h = rpcEtag(buf);
+        if (base.has(p) && base.get(p) !== h) pending.add(p);
+        base.set(p, h);
+      }
+      if (pending.size && now() - sentAt >= minMs) {
+        const list = [...pending]; pending.clear(); sentAt = now();
+        try { await send({paths: list}); } catch (err) { list.forEach(p => pending.add(p)); log("phone relay: changed not sent: " + err.message); }
+      }
+    } finally { busy = false; }
+  }
+  return {
+    async watch() {
+      const fresh = !timer;
+      until = now() + WATCH_MS;
+      if (fresh) { await check(); timer = setInterval(check, checkMs); timer.unref && timer.unref(); }
+    },
+    watching: () => !!timer && now() <= until,
+    check,
+    stop() { until = 0; if (timer) clearInterval(timer); timer = null; },
   };
 }

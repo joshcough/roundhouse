@@ -86,6 +86,51 @@ final class BoardShellUITests: XCTestCase {
         XCTAssertTrue(webText(app, "Hello from the board").waitForExistence(timeout: 10), "it shows in the thread")
     }
 
+    /// Profiles (to-do #307): Settings adds a second profile by its direct address and makes it live; the strip's chip names
+    /// the live profile and switches back with no restart. PROFILE_SHOT_DIR (TEST_RUNNER_PROFILE_SHOT_DIR to xcodebuild)
+    /// also writes the switcher's screenshots there.
+    func testProfilesAddAndSwitch() throws {
+        let app = launch()
+        XCTAssertTrue(app.id("shell.settings").waitForExistence(timeout: 15), "the board shell")
+        XCTAssertFalse(app.id("shell.profile").exists, "one profile: no chip")
+        app.id("shell.settings").tap()
+        let first = app.id(BridgeChatID.profileRow("My Mac"))
+        XCTAssertTrue(first.waitForExistence(timeout: 10), "the connection there was became the first profile")
+        XCTAssertEqual(first.value as? String, "live")
+        app.id(BridgeChatID.profileAdd).tap()
+        XCTAssertTrue(app.id(BridgeChatID.profileAddRelay).waitForExistence(timeout: 5), "Pair through relay (scan QR)")
+        app.id(BridgeChatID.profileAddDirect).tap()
+        app.id(BridgeChatID.profileName).tap(); app.id(BridgeChatID.profileName).typeText("Home")
+        app.id(BridgeChatID.profileURL).tap(); app.id(BridgeChatID.profileURL).typeText(stub.url)
+        app.id(BridgeChatID.profileSave).tap()
+        let home = app.id(BridgeChatID.profileRow("Home"))
+        XCTAssertTrue(home.waitForExistence(timeout: 5))
+        XCTAssertEqual(home.value as? String, "live")
+        XCTAssertNotEqual(first.value as? String, "live")
+        save("profiles-settings")
+        app.buttons["Done"].firstMatch.tap()
+
+        let chip = app.id("shell.profile")
+        XCTAssertTrue(chip.waitForExistence(timeout: 5), "two profiles: the chip")
+        XCTAssertTrue(chip.label.contains("Home"))
+        chip.tap()
+        let back = app.buttons["My Mac"].firstMatch
+        XCTAssertTrue(back.waitForExistence(timeout: 5), "the switcher lists the other profile")
+        save("profiles-switcher")
+        back.tap()
+        waitFor("the chip names the live profile") { chip.label.contains("My Mac") }
+        XCTAssertTrue(app.id("shell.settings").exists, "still the board: no restart")
+        save("profiles-switched")
+    }
+
+    private func save(_ name: String) {
+        let s = XCUIScreen.main.screenshot()
+        let a = XCTAttachment(screenshot: s); a.name = name; a.lifetime = .keepAlways; add(a)
+        if let dir = ProcessInfo.processInfo.environment["PROFILE_SHOT_DIR"] {
+            try? s.pngRepresentation.write(to: URL(fileURLWithPath: dir).appendingPathComponent(name + ".png"))
+        }
+    }
+
     func testAYourTurnTapLandsOnTheTodo() {
         let app = launch(pushTap: ["todo": 7])
         XCTAssertTrue(app.id("shell.settings").waitForExistence(timeout: 15))

@@ -11,6 +11,16 @@ public enum BridgeChatID {
     public static let bridgeAdminURL = "settings.bridge.url"
     public static let bridgeAdminConfirmOff = "settings.bridge.confirmOff"
     public static func bridgeAdminToggle(_ key: String) -> String { "settings.bridge.toggle." + key }
+    /// Settings, Profiles (ProfilesView, to-do #307): a row per profile (value `live` on the live one), Add, the add form.
+    public static func profileRow(_ name: String) -> String { "settings.profile." + name }
+    public static let profileAdd = "settings.profile.add"
+    public static let profileAddRelay = "settings.profile.addRelay"
+    public static let profileAddDirect = "settings.profile.addDirect"
+    public static let profileName = "settings.profile.name"
+    public static let profileURL = "settings.profile.url"
+    public static let profileToken = "settings.profile.token"
+    public static let profileSave = "settings.profile.save"
+    public static let profileRename = "settings.profile.rename"
     public static let close = "ai.close"
     public static let badge = "ai.badge"
     public static let tabAsk = "ai.tab.ask"

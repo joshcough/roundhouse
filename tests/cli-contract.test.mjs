@@ -93,6 +93,7 @@ test("contract: each command in the table sends exactly its request, text before
     ["--todo-image", ["--todo-image", "3", png, png], [["POST", "/v1/images", "8 bytes"], ["POST", "/v1/images", "8 bytes"], ["POST", "/v1/todos/3/action", {action: "image", images: ["img_abc123", "img_abc123"]}]]],
     ["--todo-done", ["--todo-done", "3", "--force"], [["POST", "/v1/todos/3/action", {action: "done", force: true}]]],
     ["--todo-undo", ["--todo-undo", "#3"], [["POST", "/v1/todos/3/action", {action: "undo"}]]],
+    ["--todo-dismiss", ["--todo-dismiss", "3"], [["POST", "/v1/todos/3/action", {action: "dismiss"}]]],
     ["--todo-delete", ["--todo-delete", "3"], [["POST", "/v1/todos/3/action", {action: "delete"}]]],
     ["--todo-start", ["--todo-start", "3", "--agent", "w1"], [["POST", "/v1/todos/3/action", {action: "start", agent: "w1"}]]],
     ["--todo-block", ["--todo-block", "3", "--waits-on", "2,agent:w1"], [["POST", "/v1/todos/3/action", {action: "block", waitsOn: ["2", "agent:w1"]}]]],

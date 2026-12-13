@@ -13,6 +13,7 @@ module Bridge.MonadBridge
   , sendReply
   , sendReplyTo
   , tickTodo
+  , dismissTodo
   , priorityTodo
   , seenTodo
   , seenTodos
@@ -81,6 +82,11 @@ sendAbout text id = sendReply text "todo" id
 -- | POST /v1/todos/<id>/action {action: done | undo}: the board's tick (never delete, block, unblock or order).
 tickTodo :: forall m. MonadBridge m => Int -> Boolean -> m (Either ApiError Json)
 tickTodo id done = postJson ("../v1/todos/" <> show id <> "/action") (fromObject (O.fromFoldable [ Tuple "action" (fromString (if done then "done" else "undo")) ]))
+
+-- | POST /v1/todos/<id>/action {action: dismiss}: hide a source's row (issue, plan, ci) until its source reports something
+-- | new (to-do #255); undo (tickTodo id false) brings it back.
+dismissTodo :: forall m. MonadBridge m => Int -> m (Either ApiError Json)
+dismissTodo id = postJson ("../v1/todos/" <> show id <> "/action") (fromObject (O.fromFoldable [ Tuple "action" (fromString "dismiss") ]))
 
 -- | POST /v1/todos/<id>/action {action: priority, priority}: his priority chip (high | normal | low; the bridge marks it his).
 priorityTodo :: forall m. MonadBridge m => Int -> String -> m (Either ApiError Json)

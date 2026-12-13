@@ -46,7 +46,10 @@ targetTemplates:
         CFBundleDisplayName: Roundhouse
         CFBundleShortVersionString: $(MARKETING_VERSION)
         CFBundleVersion: $(CURRENT_PROJECT_VERSION)
-        NSCameraUsageDescription: Roundhouse uses the camera so you can take a photo and attach it to a message.
+        NSCameraUsageDescription: Roundhouse uses the camera so you can take a photo, attach it to a message, and scan the phone relay's pairing code.
+        # The phone relay's approve key asks for Face ID (PhoneLink, EnclaveSigner .biometryCurrentSet). Without this key iOS kills
+        # the app at its first use, the pairing's own signature (iPad, msg #462). tests/app-project.test.mjs guards it.
+        NSFaceIDUsageDescription: Roundhouse asks for Face ID before your phone answers Allow or Deny for Claude through the phone relay.
         NSMicrophoneUsageDescription: Roundhouse listens to your voice so you can dictate messages.
         NSSpeechRecognitionUsageDescription: Roundhouse uses speech recognition so you can dictate messages.
         UILaunchScreen: {}

@@ -287,6 +287,17 @@
       "open https://example.org/x"
      ],
      "doneWhen": "the list is numbered",
+     "stepState": [
+      {
+       "done": false,
+       "tell": false
+      },
+      {
+       "done": false,
+       "tell": false
+      }
+     ],
+     "stepTicks": true,
      "tag": "Quick",
      "actions": [
       "done",
@@ -310,12 +321,72 @@
       "read it."
      ],
      "doneWhen": "it reads as a list.",
+     "stepState": [
+      {
+       "done": false,
+       "tell": false
+      },
+      {
+       "done": false,
+       "tell": false
+      }
+     ],
+     "stepTicks": true,
      "tag": "Quick",
      "actions": [
       "done",
       "delete"
      ],
      "ord": 13,
+     "tab": "forYou",
+     "blocked": false
+    },
+    {
+     "id": 27,
+     "title": "Row 27",
+     "kind": "for-you",
+     "created": 1799998380000,
+     "done": false,
+     "detail": "Steps:\n1. open the site\n2. make the account\n3. copy its name\n4. sign out",
+     "steps": [
+      "open the site",
+      "make the account",
+      "copy its name",
+      "sign out"
+     ],
+     "stepState": [
+      {
+       "done": true,
+       "tell": false,
+       "by": "user",
+       "at": 1799999820000
+      },
+      {
+       "done": true,
+       "tell": true,
+       "by": "claude",
+       "at": 1799999880000
+      },
+      {
+       "done": true,
+       "tell": true,
+       "input": "Account username",
+       "value": "sam_k",
+       "by": "user",
+       "at": 1799999940000
+      },
+      {
+       "done": false,
+       "tell": false
+      }
+     ],
+     "stepTicks": true,
+     "tag": "Quick",
+     "actions": [
+      "done",
+      "delete"
+     ],
+     "ord": 14,
      "tab": "forYou",
      "blocked": false
     },
@@ -346,7 +417,7 @@
       "done",
       "delete"
      ],
-     "ord": 14,
+     "ord": 15,
      "tab": "forYou",
      "blocked": true
     },
@@ -378,7 +449,7 @@
       "delete",
       "foryou"
      ],
-     "ord": 15,
+     "ord": 16,
      "tab": "open",
      "blocked": true
     },
@@ -444,7 +515,7 @@
       "done",
       "delete"
      ],
-     "ord": 16,
+     "ord": 17,
      "tab": "forYou",
      "blocked": true
     },
@@ -478,7 +549,7 @@
       "delete",
       "foryou"
      ],
-     "ord": 17,
+     "ord": 18,
      "tab": "forClaude",
      "blocked": true
     },
@@ -497,7 +568,7 @@
       "undo",
       "delete"
      ],
-     "ord": 18,
+     "ord": 19,
      "tab": "catchUp",
      "blocked": false,
      "status": {
@@ -517,7 +588,7 @@
       "undo",
       "delete"
      ],
-     "ord": 19,
+     "ord": 20,
      "tab": "done",
      "blocked": false
     },
@@ -535,7 +606,7 @@
      "actions": [
       "delete"
      ],
-     "ord": 20,
+     "ord": 21,
      "tab": "done",
      "blocked": false
     },
@@ -555,7 +626,7 @@
       "undo",
       "delete"
      ],
-     "ord": 21,
+     "ord": 22,
      "tab": "done",
      "blocked": false,
      "status": {
@@ -577,7 +648,7 @@
      "outcome": "answered",
      "tag": "Question",
      "actions": [],
-     "ord": 22,
+     "ord": 23,
      "tab": "done",
      "blocked": false,
      "status": {
@@ -601,7 +672,7 @@
      "catchUp": "yours",
      "tag": "Plan",
      "actions": [],
-     "ord": 23,
+     "ord": 24,
      "tab": "catchUp",
      "blocked": false,
      "status": {
@@ -625,7 +696,7 @@
       "undo",
       "delete"
      ],
-     "ord": 24,
+     "ord": 25,
      "tab": "done",
      "blocked": false,
      "status": {
@@ -653,7 +724,7 @@
       "undo",
       "delete"
      ],
-     "ord": 25,
+     "ord": 26,
      "tab": "done",
      "blocked": false,
      "status": {
@@ -663,7 +734,7 @@
     }
    ],
    "counts": {
-    "forYou": 3,
+    "forYou": 4,
     "forClaude": 3,
     "open": 1,
     "catchUp": 2
@@ -851,7 +922,18 @@
        "open https://example.org/x"
       ],
       "doneWhen": "the list is numbered"
-     }
+     },
+     "stepState": [
+      {
+       "done": false,
+       "tell": false
+      },
+      {
+       "done": false,
+       "tell": false
+      }
+     ],
+     "stepTicks": true
     },
     {
      "id": 26,
@@ -870,7 +952,66 @@
        "read it."
       ],
       "doneWhen": "it reads as a list."
-     }
+     },
+     "stepState": [
+      {
+       "done": false,
+       "tell": false
+      },
+      {
+       "done": false,
+       "tell": false
+      }
+     ],
+     "stepTicks": true
+    },
+    {
+     "id": 27,
+     "tag": "Quick",
+     "actions": [
+      "done",
+      "delete"
+     ],
+     "ord": 14,
+     "tab": "forYou",
+     "blocked": false,
+     "parts": {
+      "why": null,
+      "steps": [
+       "open the site",
+       "make the account",
+       "copy its name",
+       "sign out"
+      ],
+      "doneWhen": null
+     },
+     "stepState": [
+      {
+       "done": true,
+       "tell": false,
+       "by": "user",
+       "at": 1799999820000
+      },
+      {
+       "done": true,
+       "tell": true,
+       "by": "claude",
+       "at": 1799999880000
+      },
+      {
+       "done": true,
+       "tell": true,
+       "input": "Account username",
+       "value": "sam_k",
+       "by": "user",
+       "at": 1799999940000
+      },
+      {
+       "done": false,
+       "tell": false
+      }
+     ],
+     "stepTicks": true
     },
     {
      "id": 11,
@@ -879,7 +1020,7 @@
       "done",
       "delete"
      ],
-     "ord": 14,
+     "ord": 15,
      "tab": "forYou",
      "blocked": true,
      "chips": [
@@ -900,7 +1041,7 @@
       "delete",
       "foryou"
      ],
-     "ord": 15,
+     "ord": 16,
      "tab": "open",
      "blocked": true,
      "chips": [
@@ -920,7 +1061,7 @@
       "done",
       "delete"
      ],
-     "ord": 16,
+     "ord": 17,
      "tab": "forYou",
      "blocked": true,
      "chips": [
@@ -962,7 +1103,7 @@
       "delete",
       "foryou"
      ],
-     "ord": 17,
+     "ord": 18,
      "tab": "forClaude",
      "blocked": true,
      "chips": [
@@ -982,7 +1123,7 @@
       "undo",
       "delete"
      ],
-     "ord": 18,
+     "ord": 19,
      "tab": "catchUp",
      "blocked": false,
      "status": {
@@ -997,7 +1138,7 @@
       "undo",
       "delete"
      ],
-     "ord": 19,
+     "ord": 20,
      "tab": "done",
      "blocked": false
     },
@@ -1007,7 +1148,7 @@
      "actions": [
       "delete"
      ],
-     "ord": 20,
+     "ord": 21,
      "tab": "done",
      "blocked": false
     },
@@ -1018,7 +1159,7 @@
       "undo",
       "delete"
      ],
-     "ord": 21,
+     "ord": 22,
      "tab": "done",
      "blocked": false,
      "status": {
@@ -1030,7 +1171,7 @@
      "id": 17,
      "tag": "Question",
      "actions": [],
-     "ord": 22,
+     "ord": 23,
      "tab": "done",
      "blocked": false,
      "status": {
@@ -1042,7 +1183,7 @@
      "id": 18,
      "tag": "Plan",
      "actions": [],
-     "ord": 23,
+     "ord": 24,
      "tab": "catchUp",
      "blocked": false,
      "status": {
@@ -1057,7 +1198,7 @@
       "undo",
       "delete"
      ],
-     "ord": 24,
+     "ord": 25,
      "tab": "done",
      "blocked": false,
      "status": {
@@ -1072,7 +1213,7 @@
       "undo",
       "delete"
      ],
-     "ord": 25,
+     "ord": 26,
      "tab": "done",
      "blocked": false,
      "status": {
@@ -1082,7 +1223,7 @@
     }
    ],
    "counts": {
-    "forYou": 3,
+    "forYou": 4,
     "forClaude": 3,
     "open": 1,
     "catchUp": 2

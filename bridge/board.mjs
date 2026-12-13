@@ -208,13 +208,14 @@ export function boardMessage(contentType, raw) {
 // The board's to-do write (batch 2, plan step 13): {action: "done" | "undo" | "seen"}, or {action: "priority", priority}
 // (his priority chip: high | normal | low, checked here), and nothing else is read (no force: his tap is his choice).
 // Delete, block, unblock, order (and anything new) are 403: the board never removes a row or changes what waits on what.
-export const BOARD_TODO_ACTIONS = ["done", "undo", "seen", "priority", "dismiss"]; // seen: Catch up (docs/plans/2026-12-11-todo-catch-up.md)
+export const BOARD_TODO_ACTIONS = ["done", "undo", "seen", "priority", "dismiss", "step"]; // step: a step's checkbox (to-do #295) // seen: Catch up (docs/plans/2026-12-11-todo-catch-up.md)
 export function boardTodoAction(contentType, raw) {
   if (!/^application\/json\s*(;|$)/i.test(String(contentType || "").trim())) return {error: [415, "the board sends application/json"]};
   let b; try { b = JSON.parse(raw); } catch { return {error: [400, "bad JSON"]}; }
   if (!b || typeof b !== "object" || Array.isArray(b)) return {error: [400, "bad JSON"]};
-  if (!BOARD_TODO_ACTIONS.includes(b.action)) return {error: [403, "the board only ticks, un-ticks, dismisses, marks seen and sets the priority of a to-do"]};
+  if (!BOARD_TODO_ACTIONS.includes(b.action)) return {error: [403, "the board only ticks, un-ticks, dismisses, marks seen, ticks a step and sets the priority of a to-do"]};
   if (b.action === "priority") return ["high", "normal", "low"].includes(b.priority) ? {action: "priority", priority: b.priority} : {error: [400, "priority is high, normal or low"]};
+  if (b.action === "step") return Number.isInteger(b.step) && b.step >= 1 && typeof b.done === "boolean" ? {action: "step", step: b.step, done: b.done, ...(typeof b.value === "string" ? {value: b.value.slice(0, 1000)} : {})} : {error: [400, "step is {step: n, done: true|false, value?}"]};
   return {action: b.action};
 }
 // The board's answer to a question card (batch 2, plan step 14): the shape Roundhouse sends (BridgeClient.answer: the

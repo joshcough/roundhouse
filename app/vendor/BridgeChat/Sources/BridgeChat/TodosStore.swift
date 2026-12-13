@@ -166,6 +166,14 @@ public struct TodoItem: Codable, Equatable, Identifiable, Sendable {
     public var steps: [String] = []
     public var doneWhen: String? = nil
     public var hasParts: Bool { why != nil || !steps.isEmpty || doneWhen != nil }
+    /// To-do #295: one state per step (bridge/todos.mjs todoStepState; same order as `steps`), and whether his tap may tick
+    /// them (`stepTicks`: not a source's row, a question or a result). An older bridge serves neither: no checkboxes.
+    public var stepState: [TodoStepState] = []
+    public var stepTicks: Bool = false
+    /// Step i's state (0-based); one the bridge did not serve reads unticked.
+    public func stepAt(_ i: Int) -> TodoStepState { i >= 0 && i < stepState.count ? stepState[i] : TodoStepState() }
+    /// "2/5" on a row whose steps he ticks; nil on any other.
+    public var stepsProgress: String? { stepTicks && !steps.isEmpty ? "\(steps.indices.filter { stepAt($0).done }.count)/\(steps.count)" : nil }
     /// What ticks it by itself (#2012): served on open rows only; empty on an older bridge.
     public var closesOn: [TodoClose] = []
     /// A row the bridge ticked by its closes-on: "closed by change org/repo#3 merged" (doneBy "auto").
@@ -271,6 +279,8 @@ public struct TodoItem: Codable, Equatable, Identifiable, Sendable {
         why = ((try? c.decodeIfPresent(String.self, forKey: .why)) ?? nil).flatMap { $0.isEmpty ? nil : $0 }
         steps = (((try? c.decodeIfPresent([String].self, forKey: .steps)) ?? nil) ?? []).filter { !$0.isEmpty }
         doneWhen = ((try? c.decodeIfPresent(String.self, forKey: .doneWhen)) ?? nil).flatMap { $0.isEmpty ? nil : $0 }
+        stepState = (((try? c.decodeIfPresent([Lossy<TodoStepState>].self, forKey: .stepState)) ?? nil) ?? []).compactMap(\.value)
+        stepTicks = ((try? c.decodeIfPresent(Bool.self, forKey: .stepTicks)) ?? nil) ?? false
         closesOn = ((try? c.decodeIfPresent([TodoClose].self, forKey: .closesOn)) ?? nil) ?? []
         doneNote = ((try? c.decodeIfPresent(String.self, forKey: .doneNote)) ?? nil).flatMap { $0.isEmpty ? nil : $0 }
         func s(_ k: CodingKeys) -> String? { ((try? c.decodeIfPresent(String.self, forKey: k)) ?? nil).flatMap { $0.isEmpty ? nil : $0 } }
@@ -353,6 +363,27 @@ public enum TodoAction: String, Sendable { case done, undo, delete, foryou, unbl
 /// owes), Open (undecided or future questions) and Done. The raw value `open` is For you's, kept for saved tabs.
 public enum TodosTab: String, Sendable { case open, claude, later, done }
 
+/// One step's state (to-do #295): ticked (by "user" or "claude"), a tell step (his tick messages Claude), the label of the
+/// value an input step asks for and the value entered. Tolerant: a field left out takes its default.
+public struct TodoStepState: Codable, Equatable, Sendable {
+    public var done = false
+    public var tell = false
+    public var input: String? = nil
+    public var value: String? = nil
+    public var by: String? = nil
+    public init(done: Bool = false, tell: Bool = false, input: String? = nil, value: String? = nil, by: String? = nil) {
+        self.done = done; self.tell = tell; self.input = input; self.value = value; self.by = by
+    }
+    enum CodingKeys: String, CodingKey { case done, tell, input, value, by }
+    public init(from d: Decoder) throws {
+        let c = try d.container(keyedBy: CodingKeys.self)
+        func s(_ k: CodingKeys) -> String? { ((try? c.decodeIfPresent(String.self, forKey: k)) ?? nil).flatMap { $0.isEmpty ? nil : $0 } }
+        done = ((try? c.decodeIfPresent(Bool.self, forKey: .done)) ?? nil) ?? false
+        tell = ((try? c.decodeIfPresent(Bool.self, forKey: .tell)) ?? nil) ?? false
+        input = s(.input); value = s(.value); by = s(.by)
+    }
+}
+
 /// A done row's status chip as the bridge decided it (bridge/todos.mjs todoStatus): its words and tone (ok, claude,
 /// info, miss).
 public struct TodoStatus: Codable, Equatable, Sendable {
@@ -368,6 +399,15 @@ extension BridgeClient {
         guard status == 200 else { throw BridgeError.http(status, Self.message(t)) }
         guard let v = try? JSONDecoder().decode(TodosPage.self, from: Data(t.utf8)) else { throw BridgeError.badResponse }
         return v
+    }
+
+    /// POST /v1/todos/<id>/action {action: "step", step, done, value?} (to-do #295): a step's checkbox; the value is an
+    /// input step's. The last unticked step closes the row on the bridge.
+    public func todoStep(_ id: Int, step: Int, done: Bool, value: String? = nil) async throws {
+        var o: [String: JSONValue] = ["action": .string("step"), "step": .number(Double(step)), "done": .bool(done)]
+        if let v = value { o["value"] = .string(v) }
+        let (status, t) = try await exchange(request("POST", "/v1/todos/\(id)/action", body: Data(JSONValue.object(o).text.utf8), timeout: 8))
+        guard status == 200 else { throw BridgeError.http(status, Self.message(t)) }
     }
 
     /// POST /v1/todos/<id>/action {action}.
@@ -630,6 +670,30 @@ public final class TodosStore {
             actionError = message ?? "The bridge refused that."
         } catch {
             inFlight[id] = nil; unblocking.remove(id)
+            todos = before
+            actionError = "Could not reach the Mac. Try again."
+        }
+    }
+
+    /// A step's checkbox (to-do #295; step is 1-based): shown at once, then sent; put back with the bridge's words if it
+    /// refuses. An input step goes only with its value. When it was the last unticked step the bridge closes the row; the
+    /// next poll (at once) brings that.
+    public func tickStep(_ id: Int, step: Int, done: Bool, value: String? = nil) async {
+        guard let i = todos.firstIndex(where: { $0.id == id }), todos[i].stepTicks, step >= 1, step <= todos[i].steps.count else { return }
+        let v = value?.trimmingCharacters(in: .whitespacesAndNewlines)
+        if done && todos[i].stepAt(step - 1).input != nil && (v ?? "").isEmpty { return }
+        let before = todos
+        actionError = nil
+        var st = todos[i].steps.indices.map { todos[i].stepAt($0) }
+        st[step - 1].done = done; st[step - 1].value = done ? v : nil; st[step - 1].by = done ? "user" : nil
+        todos[i].stepState = st
+        do {
+            try await makeClient().todoStep(id, step: step, done: done, value: done ? v : nil)
+            nextPoll = .distantPast
+        } catch BridgeError.http(let code, let message) where code == 400 || code == 409 {
+            todos = before
+            actionError = message ?? "The bridge refused that."
+        } catch {
             todos = before
             actionError = "Could not reach the Mac. Try again."
         }

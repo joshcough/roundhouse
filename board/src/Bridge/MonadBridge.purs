@@ -13,6 +13,7 @@ module Bridge.MonadBridge
   , sendReply
   , sendReplyTo
   , tickTodo
+  , stepTodo
   , dismissTodo
   , priorityTodo
   , seenTodo
@@ -31,13 +32,13 @@ import Prelude
 
 import Bridge.Api (ApiError(..))
 import Data.ArrayBuffer.Types (ArrayBuffer)
-import Data.Maybe (Maybe(..), fromMaybe)
+import Data.Maybe (Maybe(..), fromMaybe, maybe)
 import Data.Either (Either(..))
 import Utils.Json (obj, str)
 import Bridge.Types.Status (QuestionCard)
 import Component.CardsHelpers (answerBody)
 import Control.Monad.Trans.Class (lift)
-import Data.Argonaut.Core (Json, fromArray, fromNumber, fromObject, fromString)
+import Data.Argonaut.Core (Json, fromArray, fromBoolean, fromNumber, fromObject, fromString)
 import Data.Int (toNumber)
 import Data.Map (Map)
 import Data.Tuple (Tuple(..))
@@ -86,6 +87,11 @@ sendAbout text id = sendReply text "todo" id
 -- | POST /v1/todos/<id>/action {action: done | undo}: the board's tick (never delete, block, unblock or order).
 tickTodo :: forall m. MonadBridge m => Int -> Boolean -> m (Either ApiError Json)
 tickTodo id done = postJson ("../v1/todos/" <> show id <> "/action") (fromObject (O.fromFoldable [ Tuple "action" (fromString (if done then "done" else "undo")) ]))
+
+-- | POST /v1/todos/<id>/action {action: step, step: n (1-based), done, value?}: a step's checkbox (to-do #295); the value is
+-- | an input step's. The bridge closes the row when the last step is ticked and answers the row as it is now.
+stepTodo :: forall m. MonadBridge m => Int -> Int -> Boolean -> Maybe String -> m (Either ApiError Json)
+stepTodo id n done value = postJson ("../v1/todos/" <> show id <> "/action") (fromObject (O.fromFoldable ([ Tuple "action" (fromString "step"), Tuple "step" (fromNumber (toNumber n)), Tuple "done" (fromBoolean done) ] <> maybe [] (\v -> [ Tuple "value" (fromString v) ]) value)))
 
 -- | POST /v1/todos/<id>/action {action: dismiss}: hide a source's row (issue, plan, ci) until its source reports something
 -- | new (to-do #255); undo (tickTodo id false) brings it back.

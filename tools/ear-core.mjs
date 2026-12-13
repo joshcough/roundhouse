@@ -54,7 +54,9 @@ export function formatRows(msgs, {again = false} = {}) {
     const r = m.replyTo || {};
     const q = t => flat(t || "").replace(/"/g, "'"); // a title's own double quotes print as ', as term-watch.sh: only the watcher closes the quote
     // the row a reply names, before his words (#1856/#2013 to-do; reply everywhere: a Work row or an MR), titles from the store
-    const reTodo = r.kind === "todo" && r.id ? `[re to-do #${flat(r.id)} "${q(r.snippet)}"] `
+    const st = r.kind === "todo" && r.step && typeof r.step === "object" && +r.step.n > 0 ? r.step : null; // his tick of a step (to-do #295)
+    const reTodo = st ? `[re to-do #${flat(r.id)} step ${flat(Math.floor(+st.n))}/${flat(Math.floor(+st.of) || "?")} "${q(st.text)}"] `
+      : r.kind === "todo" && r.id ? `[re to-do #${flat(r.id)} "${q(r.snippet)}"] `
       : r.kind === "agent" && r.agent ? `[re ${["agent", "job", "service"].includes(r.work) ? r.work : "agent"} ${flat(r.agent)} "${q(r.snippet)}"] `
       : r.kind === "change" && r.change ? `[re change ${flat(r.change)} "${q(r.snippet)}"] ` : "";
     const rep = reTodo ? "" : r.id || r.snippet ? ` (reply to ${r.kind !== "msg" ? "note" : "his message"}${r.id ? " #" + flat(r.id) : ""}: "${flat(r.snippet || "")}")` : "";

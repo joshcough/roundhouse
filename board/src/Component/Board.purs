@@ -17,7 +17,7 @@ import Bridge.Api (ApiError(..), errorText, forgetToken)
 import Bridge.Native as Native
 import Bridge.NativeHelpers (cardsMessage, decodeNativeEvent, dictationMessage)
 import Data.Argonaut.Core (Json, fromBoolean, fromString)
-import Bridge.MonadBridge (class MonadBridge, answerCard, decideCard, dismissTodo, phoneForget, phonePair, bridgeSettingsSave, bridgeRestart, dropImageUrl, getImageUrl, getJson, reactNote, priorityTodo, reportWrong, sendMessage, sendReply, sendReplyTo, seenTodo, seenTodos, tickTodo, uploadShot)
+import Bridge.MonadBridge (class MonadBridge, answerCard, decideCard, dismissTodo, phoneForget, phonePair, bridgeSettingsSave, bridgeRestart, dropImageUrl, getImageUrl, getJson, reactNote, priorityTodo, reportWrong, stepTodo, sendMessage, sendReply, sendReplyTo, seenTodo, seenTodos, tickTodo, uploadShot)
 import Component.ShotHelpers (Shot, canSendWith, outgoing, ready, room, tooMany)
 import Utils.Pictures as Pictures
 import Web.File.File (File)
@@ -36,7 +36,7 @@ import Bridge.Types.Status (Hold, QuestionCard, Status, decodeStatus)
 import Bridge.Types.Phone (decodeQr)
 import Bridge.Types.BridgeSettings (BridgeSettings, decodeBridgeSettings)
 import Bridge.Types.Thread (ThreadRow, decodeThread)
-import Bridge.Types.Todo (Todo, TodoCounts, canTick, decodeTodosPage, handActions)
+import Bridge.Types.Todo (Todo, TodoCounts, canTick, decodeTodo, decodeTodosPage, handActions, stepAt)
 import CSS.Class (cls, clsIf)
 import Component.Action (Action(..))
 import Component.AgentsHelpers (WorkView, addHidden, finishedRows, hiddenRows, isHidden, kept, kindOf, merge, parseHidden, parseKinds, removeHidden, showHidden, showKinds, toggleKind, workRows)
@@ -66,7 +66,8 @@ import Component.TodosHelpers (SrcFilter, Tab(..), nextTab, noFilter, parseSrc, 
 import Component.TodosPanel as TodosPanel
 import Component.View (brand, domId, testId)
 import Component.Settings as Settings
-import Data.Array ((..), catMaybes, concatMap, cons, delete, elem, filter, find, findIndex, foldl, head, index, length, nubByEq, null, take, zip)
+import Data.Array ((..), catMaybes, concatMap, cons, delete, elem, filter, find, findIndex, foldl, head, index, length, mapWithIndex, nubByEq, null, take, zip)
+import Utils.Json (field, obj)
 import Data.String.CodeUnits as SCU
 import Data.Foldable (for_, minimum)
 import Data.Traversable (for, traverse)
@@ -196,6 +197,7 @@ type State =
   , refused :: Int
   , tokenDraft :: String
   , ticking :: Array Int
+  , stepDrafts :: Map String String -- to-do #295: input steps' fields as typed, by "<row>:<step>"
   , undo :: Maybe { id :: Int, title :: String, done :: Boolean, dismissed :: Boolean, at :: Number }
   , rowLink :: Maybe { hash :: String, since :: Number } -- #159: the row the address names (#row-agent-<id>...), looked for until the board has it
   , rowNote :: Maybe { text :: String, at :: Number } -- ... and the note when it is not there
@@ -347,6 +349,7 @@ initialState i =
   , refused: 0
   , tokenDraft: ""
   , ticking: []
+  , stepDrafts: M.empty
   , undo: Nothing
   , rowLink: Nothing
   , rowNote: Nothing
@@ -803,7 +806,7 @@ finishedOf s = case s.finishedCounts of
   Nothing -> s.finished
 
 todosProps :: State -> TodosPanel.Props
-todosProps s = { refs: refsOf s, todos: s.todos, tab: s.todoTab, folded: s.blockedFolded, filter: if s.tab == Todos then s.filter else "", now: s.now, cursor: s.cursor, flash: s.flash, loaded: s.todosLoaded, ticking: s.ticking, open: s.openTodos, changes: s.changes, changesLoaded: s.changesLoaded, tz: s.tz, src: s.todoSrc, oneTap: map _.id (filter answersOnTap (openCards s)), pick: s.qPick, picking: s.qPicking, pickError: s.qPickError, counts: s.todoCounts, images: s.images, zoomed: s.zoomed }
+todosProps s = { refs: refsOf s, todos: s.todos, tab: s.todoTab, folded: s.blockedFolded, filter: if s.tab == Todos then s.filter else "", now: s.now, cursor: s.cursor, flash: s.flash, loaded: s.todosLoaded, ticking: s.ticking, stepDrafts: s.stepDrafts, open: s.openTodos, changes: s.changes, changesLoaded: s.changesLoaded, tz: s.tz, src: s.todoSrc, oneTap: map _.id (filter answersOnTap (openCards s)), pick: s.qPick, picking: s.qPicking, pickError: s.qPickError, counts: s.todoCounts, images: s.images, zoomed: s.zoomed }
 
 -- | The composer's chip: "Re: to-do #9 Pick the change" while that row is still in the list (#1999, #2013), or the
 -- | message a Reply answers.
@@ -1314,6 +1317,14 @@ handleAction = case _ of
       applyWidths -- the lanes are drawn anew now the form is gone (#2021): their widths with them
       handleAction RefreshNow
   TickTodo id done -> tick id done
+  TickStep id n done -> do
+    s <- H.get
+    let v = trim (fromMaybe "" (M.lookup (show id <> ":" <> show n) s.stepDrafts))
+    tickStep id n done (if v == "" then Nothing else Just v)
+  StepDraft id n v -> H.modify_ \st -> st { stepDrafts = M.insert (show id <> ":" <> show n) v st.stepDrafts }
+  StepCommit id n v -> do
+    H.modify_ \st -> st { stepDrafts = M.insert (show id <> ":" <> show n) v st.stepDrafts }
+    unless (trim v == "") (tickStep id n true (Just (trim v)))
   DismissTodo id -> dismiss id
   SeenTodo id -> markTodosSeen [ id ] (\_ -> seenTodo id)
   PriorityTodo id p -> setPriority id p
@@ -1528,6 +1539,37 @@ tick id done = do
         Left e -> do
           H.modify_ \st -> st { ticking = delete id st.ticking, todos = map (\t -> if t.id == id then t { done = row.done } else t) st.todos, tickError = Just { text: errorText e, at: now } }
           failed e
+
+-- | A step's checkbox (to-do #295): drawn at once, sent, put back on a refusal (with the reason). An input step goes only
+-- | with its value. The bridge answers the row as it is now: when the last step closed it, the row is done and the toast's
+-- | Undo un-ticks it (the bridge un-ticks that step too).
+tickStep :: forall o m. MonadAff m => MonadBridge m => Int -> Int -> Boolean -> Maybe String -> H.HalogenM State Action () o m Unit
+tickStep id n done value = do
+  s0 <- H.get
+  unless (elem id s0.ticking) do
+    for_ (find (\t -> t.id == id && t.stepTicks) s0.todos) \row -> do
+      let
+        st0 = stepAt row (n - 1)
+        mark t = t { stepState = mapWithIndex (\i x -> if i == n - 1 then x { done = done, value = if done then value else Nothing } else x) (map (stepAt t) (0 .. (length t.steps - 1))) }
+      unless (done && isJust st0.input && isNothing value) do
+        H.modify_ \st -> st { ticking = cons id st.ticking, todos = map (\t -> if t.id == id then mark t else t) st.todos, tickError = Nothing, undo = Nothing }
+        r <- stepTodo id n done value
+        now <- H.gets _.now
+        case r of
+          Right j -> do
+            let fresh = obj j >>= \o -> field o "todo" >>= decodeTodo
+            H.modify_ \st -> st
+              { ticking = delete id st.ticking
+              , todos = map (\t -> if t.id == id then t { done = maybe t.done _.done fresh } else t) st.todos -- the poll brings the rest
+              , stepDrafts = M.delete (show id <> ":" <> show n) st.stepDrafts
+              , undo = case fresh of
+                  Just f | f.done && not row.done -> Just { id, title: row.title, done: true, dismissed: false, at: now }
+                  _ -> st.undo
+              }
+            round [ PollTodos ]
+          Left e -> do
+            H.modify_ \st -> st { ticking = delete id st.ticking, todos = map (\t -> if t.id == id then row else t) st.todos, tickError = Just { text: errorText e, at: now } }
+            failed e
 
 -- | Dismiss a source's row (to-do #255): hidden at once (on Done, with an un-tick), sent, put back on a refusal. The toast's
 -- | Undo un-ticks it (the bridge's undo brings a dismissed row back).

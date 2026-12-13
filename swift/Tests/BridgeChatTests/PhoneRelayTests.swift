@@ -191,6 +191,39 @@ extension PhoneRelayTests {
     }
 }
 
+extension PhoneRelayTests {
+    /// msg #462: the approve key's first use (Face ID) failed in the middle of a scan. A failed scan stores nothing and
+    /// leaves no code on screen (the sheet shows "Scan" again); a later good scan still pairs; a waiting pairing can be
+    /// cancelled back to "Scan"; nothing of it outlives the app (a new PhoneLink on the same store is unpaired).
+    @MainActor
+    func testFailedOrCancelledPairingLeavesTheScanButton() async throws {
+        let relay = FakeRelay(), store = MemoryStore()
+        var failApprove = true
+        let link = PhoneLink(store: store,
+                             makeSigner: { biometry in
+                                 if biometry && failApprove { throw PhoneRelay.Failure.signing }
+                                 let s = SoftwareSigner(); return (s, s.key.rawRepresentation) },
+                             loadSigner: { _ in SoftwareSigner() }, transport: { _ in relay })
+        let payload = "rhpair1:\(PhoneRelay.b64u(Data(repeating: 7, count: 32))):\(PhoneRelay.b64u(Curve25519.KeyAgreement.PrivateKey().publicKey.rawRepresentation)):https://relay.test"
+
+        do { try await link.pair(scanned: payload, name: "iPad"); XCTFail("the approve key failed") } catch {}
+        XCTAssertNil(link.pairingCode); XCTAssertNil(link.pending); XCTAssertNil(link.paired); XCTAssertNil(store.saved)
+        XCTAssertTrue(relay.topics.isEmpty, "nothing sent")
+
+        failApprove = false
+        let code = try await link.pair(scanned: payload, name: "iPad")
+        XCTAssertEqual(link.pairingCode, code)
+        // a bad scan after it: the old code goes, the Scan button comes back
+        do { try await link.pair(scanned: "rhpair1:junk", name: "iPad"); XCTFail("a bad payload") } catch {}
+        XCTAssertNil(link.pairingCode); XCTAssertNil(link.pending)
+
+        _ = try await link.pair(scanned: payload, name: "iPad")
+        link.cancelPairing()
+        XCTAssertNil(link.pairingCode); XCTAssertNil(link.pending); XCTAssertNil(store.saved)
+        XCTAssertNil(PhoneLink(store: store, transport: { _ in relay }).paired)
+    }
+}
+
 private final class FakeRelay: RelayTransport, @unchecked Sendable {
     var topics: [String: [String]] = [:]
     var onPost: ((String, String) -> Void)?

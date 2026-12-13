@@ -49,6 +49,30 @@ final class TodoDetailTests: XCTestCase {
         XCTAssertEqual(code, ["npm test"])
     }
 
+    /// To-do #295: a step's checkbox. The state decodes (an older bridge's row has none: no boxes); an input step waits for
+    /// its value and sends it; a tick posts {action: step, step, done, value?} and is drawn at once.
+    func testStepTicksPostTheStepAndAnInputStepWaitsForItsValue() async throws {
+        let row: [String: Any] = ["id": 7, "title": "Set up", "kind": "for-you", "created": 1.0, "done": false, "steps": ["a", "b", "c"], "stepTicks": true,
+                                  "stepState": [["done": false, "tell": false], ["done": false, "tell": true, "input": "Account username"], ["done": false, "tell": false]]]
+        let old = try JSONDecoder().decode(TodoItem.self, from: Data(#"{"id": 5, "title": "Old", "steps": ["a"]}"#.utf8))
+        XCTAssertFalse(old.stepTicks); XCTAssertEqual(old.stepAt(0), TodoStepState()); XCTAssertNil(old.stepsProgress)
+        let stub = StubBridge(); try stub.start(); defer { stub.stop() }
+        stub.setTodos([row])
+        let s = TodosStore(makeClient: { self.client(stub.url) }, defaults: defaults())
+        await s.poll()
+        XCTAssertEqual(s.todos.first?.stepsProgress, "0/3")
+        XCTAssertEqual(s.todos.first?.stepAt(1).input, "Account username")
+        await s.tickStep(7, step: 2, done: true, value: "  ")
+        XCTAssertEqual(stub.requests(method: "POST", pathPrefix: "/v1/todos/").count, 0, "an input step without its value sends nothing")
+        await s.tickStep(7, step: 1, done: true)
+        await s.tickStep(7, step: 2, done: true, value: " sam ")
+        let bodies = stub.requests(method: "POST", pathPrefix: "/v1/todos/").map { (try? JSONSerialization.jsonObject(with: Data($0.body.utf8))) as? [String: Any] ?? [:] }
+        XCTAssertEqual(bodies.count, 2)
+        XCTAssertEqual(bodies.map { $0["action"] as? String }, ["step", "step"])
+        XCTAssertEqual(bodies.map { $0["step"] as? Int }, [1, 2])
+        XCTAssertEqual(bodies.map { $0["value"] as? String }, [nil, "sam"])
+    }
+
     func testTheChangeABranchLinks() throws {
         let changes = ChangesStore(makeClient: { self.client("http://127.0.0.1:9") }, defaults: defaults())
         let s = TodosStore(makeClient: { self.client("http://127.0.0.1:9") }, defaults: defaults())

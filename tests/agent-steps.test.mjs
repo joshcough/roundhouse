@@ -98,7 +98,7 @@ test("hook: the Agent spawn carries the brief's numbered list as steps; a brief 
   t.after(() => srv.close());
   const env = hookEnv(sb, {BRIDGE_URL: srv.url});
   const spawnIt = async (prompt, id) => {
-    await run({session_id: "sess-1", transcript_path: "/tmp/t.jsonl", cwd: sb.root + "/night-roll-guitar", permission_mode: "auto", hook_event_name: "PreToolUse", tool_name: "Agent", tool_use_id: id, tool_input: {description: "Build the new feature", prompt, subagent_type: "general-purpose"}}, env);
+    await run({session_id: "sess-1", transcript_path: "/tmp/t.jsonl", cwd: sb.root + "/demo-app", permission_mode: "auto", hook_event_name: "PreToolUse", tool_name: "Agent", tool_use_id: id, tool_input: {description: "Build the new feature", prompt, subagent_type: "general-purpose"}}, env);
     return srv.requests.filter(r => r.path === "/v1/agents/auto").map(r => r.json).find(x => x.toolUseId === id);
   };
   assert.deepEqual((await spawnIt(BRIEF, "toolu_s1")).steps, briefSteps(BRIEF));

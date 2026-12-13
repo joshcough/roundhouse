@@ -22,7 +22,7 @@ import Component.ChatPanel (holdAllow, holdDeny, holdHead)
 import Component.ConnHelpers (chatWarningOf, connState)
 import Component.TodosHelpers (Tab(..), chipsOf, statusChip, tabOf, tagOf)
 import Foreign.Object as FO
-import Data.Argonaut.Core (Json, jsonNull, stringify, toArray, toString)
+import Data.Argonaut.Core (Json, jsonNull, stringify, toArray, toBoolean, toString)
 import Data.Array (elem, filter, find, foldl, init, last, mapMaybe, replicate)
 import Data.Maybe (Maybe(..), fromMaybe, isJust, maybe)
 import Effect.Aff (Aff)
@@ -95,7 +95,19 @@ spec = describe "the served-rows contract (tests/contract/served.json, from the 
           want = mapMaybe (\x -> obj x >>= \o -> int o "id" <#> \id -> { id, parts: partsOf o }) (list j [ "todos", "expect", "rows" ])
           got = map (\t -> { id: t.id, parts: if isJust t.why || t.steps /= [] || isJust t.doneWhen then Just { why: t.why, steps: t.steps, doneWhen: t.doneWhen } else Nothing }) p.todos.items
         got `shouldEqual` want
-        map _.id (filter (\x -> isJust x.parts) want) `shouldEqual` [ 25, 26 ]
+        map _.id (filter (\x -> isJust x.parts) want) `shouldEqual` [ 25, 26, 27 ]
+  it "to-dos: each step's state and whether his tap ticks them are the served ones (to-do #295)" do
+    j <- load
+    case decodeTodosPage (at j [ "todos", "served" ]) of
+      Nothing -> fail "the todos page did not decode"
+      Just p -> do
+        let
+          stOf x = obj x <#> \o -> { done: fromMaybe false (field o "done" >>= toBoolean), tell: fromMaybe false (field o "tell" >>= toBoolean), input: str o "input", value: str o "value" }
+          want = mapMaybe (\x -> obj x >>= \o -> int o "id" >>= \id -> field o "stepState" >>= toArray <#> \a -> { id, ticks: fromMaybe false (field o "stepTicks" >>= toBoolean), st: mapMaybe stOf a }) (list j [ "todos", "expect", "rows" ])
+          got = map (\t -> { id: t.id, ticks: t.stepTicks, st: map (\s -> { done: s.done, tell: s.tell, input: s.input, value: s.value }) t.stepState }) (filter (\t -> t.stepState /= []) p.todos.items)
+        got `shouldEqual` want
+        map _.id (filter _.ticks want) `shouldEqual` [ 25, 26, 27 ]
+        map (\w -> map _.done w.st) (filter (\w -> w.id == 27) want) `shouldEqual` [ [ true, true, true, false ] ]
   it "to-dos from a newer bridge: an unknown source is Unknown with no tap; a tag the bridge names is drawn as it is" do
     j <- load
     case decodeTodosPage (at j [ "unknown", "todos" ]) of

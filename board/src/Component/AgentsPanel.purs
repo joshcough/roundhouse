@@ -191,7 +191,7 @@ render p =
   details a =
     HH.div [ cls [ "details" ], testId ("ai.agents.details." <> a.id) ]
       ( where_ a
-          <> (if null a.steps then [] else [ section "Steps", HH.ol [ cls [ "steps" ], testId ("ai.agents.steps." <> a.id) ] (map (\st -> HH.li [ cls [ clsIf st.done "done" ] ] [ HH.span [ cls [ "tick" ], HP.attr (HH.AttrName "aria-label") (if st.done then "done" else "not done") ] [ HH.text (if st.done then "✓" else "○") ], HH.text (" " <> st.text) ]) a.steps) ])
+          <> (if null a.steps then [] else [ section "Steps", HH.ol [ cls [ "agent-steps" ], testId ("ai.agents.steps." <> a.id) ] (map (\st -> HH.li [ cls [ clsIf st.done "done" ] ] [ HH.span [ cls [ "tick" ], HP.attr (HH.AttrName "aria-label") (if st.done then "done" else "not done") ] [ HH.text (if st.done then "✓" else "○") ], HH.text (" " <> st.text) ]) a.steps) ])
           <> (if a.brief == "" then [] else [ section "Brief", HH.div [ cls [ "brief" ], testId ("ai.agents.brief." <> a.id) ] [ HH.text a.brief ] ])
           <>
             ( if null a.messages then []

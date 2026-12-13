@@ -147,7 +147,7 @@ export const TODO_KINDS = ["for-you", "result", "for-claude", "open"];
 // A kind stored by an older bridge (state files written before the rename): read as the current one, never accepted from a client.
 const STORED_KINDS = {"for-josh": "for-you"};
 const KIND_ALIASES = {"for-me": "for-you", "for-ai": "for-claude", "undecided": "open"};
-export const TODO_ACTIONS = ["done", "undo", "delete", "foryou", "dismiss", "block", "unblock", "order", "closes", "decide", "seen", "priority", "start", "notbefore", "image"];
+export const TODO_ACTIONS = ["done", "undo", "delete", "foryou", "dismiss", "block", "unblock", "order", "closes", "decide", "seen", "priority", "start", "notbefore", "image", "step"];
 export const TODO_PRIORITIES = ["high", "normal", "low"];
 const PRIORITY_RANK = {high: 0, low: 2}; // absent or "normal": 1
 export const todoPriorityRank = t => t && Object.hasOwn(PRIORITY_RANK, t.priority) ? PRIORITY_RANK[t.priority] : 1;
@@ -325,15 +325,67 @@ const partText = (v, what) => {
   return s;
 };
 // {why, steps, doneWhen} checked from a body (each absent when empty), or null when it has none of them. Throws 400.
+// A step that starts with "!" (to-do #295) is a "tell" step: ticking it sends Claude a message (Claude needs to act or to
+// know after it). The "!" and the spaces after it are cut. A step may also be {text, input: "<label>"} (an input step,
+// msg #460): it shows a one-line field for a value (an account name, a build number; never a password or a key), it is
+// ticked by entering the value, and that value always goes to Claude (an input step is a tell step too).
+// `stepMeta` (present only when some step is marked): one {tell?, input?} per step, in order.
+export const TODO_STEP_VALUE_MAX = 500, TODO_STEP_INPUT_MAX = 80;
+// An input label that asks for a secret is refused (the field is for plain values; a secret goes in a password manager).
+const SECRET_LABEL = /\b(pass(word|phrase|code)?|pwd|secret|api[ -_]?key|private[ -_]?key|access[ -_]?key|token|pin|otp|2fa|mfa|seed phrase|recovery code)s?\b/i;
+// A value that looks like a key or a token is refused (it would sit in plain text in the bridge's state and Claude's chat).
+const SECRET_VALUE = /^(sk-|sk_live_|rk_live_|ghp_|gho_|ghs_|github_pat_|xox[abposr]-|AKIA[0-9A-Z]{12}|AIza|glpat-|-----BEGIN)|-----BEGIN [A-Z ]*PRIVATE KEY/;
+export const TODO_SECRET_HINT = "not for passwords, keys or tokens: keep those in your password manager";
+export function todoStepInputLabel(v, what = "input") {
+  const s = String(v == null ? "" : v).replace(/\s+/g, " ").trim();
+  if (!s) throw fail(400, what + " needs a label: what to paste here");
+  if (s.length > TODO_STEP_INPUT_MAX) throw fail(400, what + " is at most " + TODO_STEP_INPUT_MAX + " characters");
+  if (SECRET_LABEL.test(s)) throw fail(400, what + " \"" + s + "\" asks for a secret; a step's field is " + TODO_SECRET_HINT);
+  return s;
+}
+export function todoStepValue(v) {
+  const s = String(v == null ? "" : v).replace(/\s+/g, " ").trim();
+  if (Buffer.byteLength(s) > TODO_STEP_VALUE_MAX) throw fail(400, "a step's value is at most " + TODO_STEP_VALUE_MAX + " characters");
+  if (SECRET_VALUE.test(s)) throw fail(400, "that value looks like a key or a token; a step's field is " + TODO_SECRET_HINT);
+  return s;
+}
 export function todoParts(b) {
   if (!b || (b.why == null && b.steps == null && b.doneWhen == null)) return null;
   const why = partText(b.why, "why"), doneWhen = partText(b.doneWhen, "doneWhen");
   const raw = b.steps == null ? [] : Array.isArray(b.steps) ? b.steps : [b.steps];
   if (raw.length > TODO_STEPS_MAX) throw fail(400, "at most " + TODO_STEPS_MAX + " steps");
-  const steps = raw.map((s, i) => partText(s, "step " + (i + 1))).filter(Boolean);
+  const meta = [], steps = [];
+  for (const [i, x] of raw.entries()) {
+    const obj = x && typeof x === "object" && !Array.isArray(x);
+    let s = partText(obj ? x.text : x, "step " + (i + 1));
+    const told = s.startsWith("!") || (obj && x.tell === true);
+    if (s.startsWith("!")) s = s.slice(1).trim();
+    if (!s) continue;
+    const input = obj && x.input != null ? todoStepInputLabel(x.input, "step " + (i + 1) + "'s input") : "";
+    steps.push(s);
+    meta.push({...(told || input ? {tell: true} : {}), ...(input ? {input} : {})});
+  }
   if (!why && !steps.length && !doneWhen) return null;
-  return {...(why ? {why} : {}), ...(steps.length ? {steps} : {}), ...(doneWhen ? {doneWhen} : {})};
+  return {...(why ? {why} : {}), ...(steps.length ? {steps} : {}), ...(doneWhen ? {doneWhen} : {}), ...(meta.some(m => m.tell) ? {stepMeta: meta} : {})};
 }
+// Step checkboxes (to-do #295). A row with steps keeps `stepState`, a list beside `steps` (same order; a missing entry is
+// an unticked plain step): {tell?: true, input?: "<label>", value?: "<text>", done?: true, by?: "user"|"claude", at?: ms}.
+//   tell / input: set when the row is made; ticking a tell step sends Claude a message (server.mjs todoStepTold); an
+//   input step is ticked only with a value, which the message carries.
+//   done/by/at/value: ticked, by his tap (board, app) or by Claude (--todo-step), when, and the value entered.
+// Served on every row with steps as `stepState` [{done, tell, input?, value?, by?, at?}] (full length) and `stepTicks: true`
+// when the hand may tick them (not a source's row, a question or a result). Action `step` {step: n (1-based),
+// done: true|false, value?}:
+//   - ticking the last unticked step of an open row closes the row, the same tick as the row's own (Catch up, the cap, a
+//     started row refused to Claude without force); the row keeps `closedByStep: n`, so the row's Undo un-ticks that step too.
+//   - un-ticking a step (its value goes too) of a done row opens the row again (the row's own undo path).
+//   - the answer's `step` {n, of, text, tell, done, closed, value?} tells the server whether to message Claude: his tick of a
+//     tell (or input) step, or of the step that closed the row; Claude's own ticks and every un-tick send nothing.
+export const todoStepTickable = t => !!t && !todoIsExternal(t) && t.source !== "question" && t.kind !== "result";
+export const todoStepState = t => (t.steps || []).map((_, i) => {
+  const x = (t.stepState || [])[i] || {};
+  return {done: !!x.done, tell: !!x.tell, ...(x.input ? {input: x.input} : {}), ...(x.done && x.value ? {value: x.value} : {}), ...(x.done && x.by ? {by: x.by} : {}), ...(x.done && x.at ? {at: x.at} : {})};
+});
 // The detail text the parts make (stored as `detail` beside them).
 export const todoPartsText = p => [p.why ? "Why: " + p.why : "", p.steps && p.steps.length ? "Steps:\n" + p.steps.map((s, i) => (i + 1) + ". " + s).join("\n") : "", p.doneWhen ? "Done when: " + p.doneWhen : ""].filter(Boolean).join("\n\n");
 // A one-line detail cut at its labels: "Why:", "Steps:" and "Done when:" (any case), steps numbered 1) 2) … (or 1. 2. …,
@@ -412,7 +464,7 @@ export function todosAdd(box, b, now = Date.now(), findAgent = () => null, findC
   const from = opts.posted || b.from != null ? todoFrom(b.from, {app, now, findAgent}) : null;
   const t = {id: ++box.next, title: title.length > TODO_TITLE_MAX ? title.slice(0, TODO_TITLE_MAX - 1).trimEnd() + "…" : title, kind, created: now, done: false, rev: ++box.last};
   if (detail) t.detail = clip(detail, TODO_DETAIL_MAX);
-  if (parts) Object.assign(t, parts);
+  if (parts) { const {stepMeta, ...p} = parts; Object.assign(t, p); if (stepMeta) t.stepState = stepMeta; }
   if (app) t.app = app;
   if (note) t.note = note;
   if (images.length) t.images = images;
@@ -543,6 +595,7 @@ export function todosAct(box, id, action, now = Date.now(), body = {}, findAgent
     return {todo: t, changed: true};
   }
   if (action === "delete") { box.todos.splice(i, 1); box.last++; return {todo: null, changed: true}; }
+  if (action === "step") return stepSet(box, t, now, body, findAgent, findChange, mine);
   if (action === "block") { // body.waitsOn and/or body.closesOn (#2012: --todo-block --closes-on)
     if (t.done) throw fail(400, "#" + t.id + " is done; un-tick it first");
     const hasCloses = body && body.closesOn != null;
@@ -594,6 +647,7 @@ export function todosAct(box, id, action, now = Date.now(), body = {}, findAgent
   if (done) { const att = parseAttention(body && body.attention); if (att) t.attention = att; todoTick(box, t, now, mine ? null : {doneBy: "claude"}); return {todo: t, changed: true}; }
   const wasAuto = t.doneBy === "auto";
   t.done = false;
+  if (t.closedByStep) { const x = (t.stepState || [])[t.closedByStep - 1]; if (x) { delete x.done; delete x.by; delete x.at; delete x.value; } delete t.closedByStep; } // to-do #295: the row's Undo after its last step closed it
   delete t.work; // his un-tick overrules a worker's: the row is open again, linked to nobody
   delete t.doneAt; delete t.doneBy; delete t.doneNote; delete t.outcome; delete t.unseen; delete t.catchUp;
   undismiss(t);
@@ -606,6 +660,38 @@ export function todosAct(box, id, action, now = Date.now(), body = {}, findAgent
   }
   t.rev = ++box.last;
   return {todo: t, changed: true};
+}
+// The action `step` (to-do #295; see todoStepState above). An old run-on row whose steps are only cut on read gets them
+// stored first, so the numbers he sees are the numbers ticked.
+function stepSet(box, t, now, body, findAgent, findChange, mine) {
+  if (!todoStepTickable(t)) throw fail(400, "#" + t.id + " is a " + (t.source || t.kind) + " row: its steps are not ticked by hand");
+  if (!t.steps && !t.why && !t.doneWhen && todoRunOn(t.detail)) { const p = todoSplitDetail(t.detail); if (p) { const {stepMeta, ...q} = p; Object.assign(t, q); } }
+  const steps = t.steps || [];
+  if (!steps.length) throw fail(400, "#" + t.id + " has no steps");
+  const n = Math.floor(+(body && body.step));
+  if (!(n >= 1 && n <= steps.length)) throw fail(400, "step is a number from 1 to " + steps.length + " on #" + t.id);
+  const done = !(body && body.done === false);
+  const st = steps.map((_, k) => ({...((t.stepState || [])[k] || {})}));
+  const x = st[n - 1], info = {n, of: steps.length, text: steps[n - 1], tell: !!x.tell, done, closed: false};
+  const value = done && x.input ? todoStepValue(body && body.value) : "";
+  if (done && x.input && !value) throw fail(400, "step " + n + " of #" + t.id + " asks for " + x.input + ": enter it to tick the step (--todo-step " + t.id + " " + n + " --value \"...\")");
+  if (!!x.done === done && (!done || !x.input || x.value === value)) return {todo: t, changed: false, step: info};
+  if (value) info.value = value;
+  if (done) {
+    const last = !t.done && st.every((y, k) => k === n - 1 || y.done);
+    if (last && !mine && todoStarted(t) && !(body && body.force === true)) throw fail(409, "#" + t.id + " is started (" + (t.work.label || t.work.agent) + " is on it); its last step would close it. Pass --force to tick it anyway");
+    if (x.done && !t.done) { x.value = value; x.by = mine ? "user" : "claude"; x.at = now; t.stepState = st; t.rev = ++box.last; return {todo: t, changed: true, step: info}; } // a new value on a ticked step
+    Object.assign(x, {done: true, by: mine ? "user" : "claude", at: now, ...(value ? {value} : {})});
+    t.stepState = st;
+    if (last) { todoTick(box, t, now, mine ? null : {doneBy: "claude"}); t.closedByStep = n; info.closed = true; return {todo: t, changed: true, step: info}; }
+    t.rev = ++box.last;
+    return {todo: t, changed: true, step: info};
+  }
+  delete x.done; delete x.by; delete x.at; delete x.value;
+  t.stepState = st;
+  if (t.done) { delete t.closedByStep; todosAct(box, t.id, "undo", now, {}, findAgent, findChange, mine); return {todo: t, changed: true, step: info}; } // the row opens again
+  t.rev = ++box.last;
+  return {todo: t, changed: true, step: info};
 }
 // Whether a row is started: a worker is on it (work with no st, or waiting on its merge or on his answer).
 export const todoStarted = t => !!t && !t.done && !!t.work && WORK_STARTED.includes(t.work.st || "");
@@ -659,6 +745,7 @@ function prioritySet(box, t, body, mine) {
 function todoTick(box, t, now, by = null) {
   t.done = true;
   t.doneAt = now;
+  delete t.closedByStep; // to-do #295: set again by the step tick that called this
   if (by) { t.doneBy = by.doneBy; if (by.doneNote) t.doneNote = by.doneNote; else delete t.doneNote; } else { delete t.doneBy; delete t.doneNote; }
   if (by && by.outcome) t.outcome = by.outcome; else delete t.outcome;
   catchUpMark(t);
@@ -745,8 +832,9 @@ export function todosView(box, since, opts = {}) {
     return d;
   };
   const serve = t => {
-    const {blockedBy, blk, readyAt, pushedAt, closesOn, work, links, ended, notBefore, dismissSig, event, ...r} = t;
-    if (!r.steps && !r.why && !r.doneWhen && todoRunOn(r.detail)) { const p = todoSplitDetail(r.detail); if (p) Object.assign(r, p); } // to-do #283: an old run-on row reads structured
+    const {blockedBy, blk, readyAt, pushedAt, closesOn, work, links, ended, notBefore, dismissSig, event, stepState, closedByStep, ...r} = t;
+    if (!r.steps && !r.why && !r.doneWhen && todoRunOn(r.detail)) { const p = todoSplitDetail(r.detail); if (p) { const {stepMeta, ...q} = p; Object.assign(r, q); } } // to-do #283: an old run-on row reads structured
+    if (r.steps && r.steps.length) { r.stepState = todoStepState({steps: r.steps, stepState}); if (todoStepTickable(t)) r.stepTicks = true; } // to-do #295
     if (t.done) return r;
     if (todoNotYet(t, now)) r.notBefore = +notBefore;
     if (links && links.length) r.links = links.map(l => ({change: l.change, label: l.label || l.change}));

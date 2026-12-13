@@ -55,7 +55,23 @@ final class ServedContractTests: XCTestCase {
             XCTAssertEqual(t.steps, (p?["steps"] as? [String]) ?? [], "#\(t.id)")
             XCTAssertEqual(t.doneWhen, p?["doneWhen"] as? String, "#\(t.id)")
         }
-        XCTAssertEqual(rows.filter(\.hasParts).map(\.id), [25, 26])
+        XCTAssertEqual(rows.filter(\.hasParts).map(\.id), [25, 26, 27])
+    }
+
+    /// To-do #295: each step's state and whether his tap ticks them are the served ones.
+    func testTodosDrawTheBridgesStepState() throws {
+        let sec = dict(try load(), "todos")
+        let rows = try XCTUnwrap(try JSONDecoder().decode(TodosPage.self, from: data(sec["served"]!)).todos)
+        let want = try XCTUnwrap(dict(sec, "expect")["rows"] as? [[String: Any]])
+        for (t, w) in zip(rows, want) {
+            let st = (w["stepState"] as? [[String: Any]]) ?? []
+            XCTAssertEqual(t.stepTicks, (w["stepTicks"] as? Bool) ?? false, "#\(t.id)")
+            XCTAssertEqual(t.stepState, st.map { TodoStepState(done: ($0["done"] as? Bool) ?? false, tell: ($0["tell"] as? Bool) ?? false, input: $0["input"] as? String, value: $0["value"] as? String, by: $0["by"] as? String) }, "#\(t.id)")
+        }
+        let r = try XCTUnwrap(rows.first { $0.id == 27 })
+        XCTAssertEqual(r.stepsProgress, "3/4")
+        XCTAssertEqual(r.stepAt(2).value, "sam_k")
+        XCTAssertEqual(r.stepAt(9), TodoStepState(), "a step not served reads unticked")
     }
 
     func testTodosFromANewerBridgeAreUnknownWithNoTap() throws {

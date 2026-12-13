@@ -411,6 +411,10 @@ function has(argv, name) { return argv.includes(name); }
 //   --agent-queued <id> [--label "<short>"] [--model <m>]   held back, not started yet ("Not started: waiting its turn", #1702)
 //   --agent-ship <id> pending|installed|none ["<where>"]    a finished builder's work is not on his device yet / is ("iPad + iPhone")
 //   --agent-progress <id> <done> <total> ["<last item>"] [--unit songs]   a batch job's count after each item (#1786; total 0 = unknown)
+//   --agent-steps <id> "<step>" ["<step>"...]     a worker's ordered steps (to-do #301; "none" clears them). Without it a
+//                                                 brief's numbered list is the steps (the hook at the spawn, --agent-start)
+//   --agent-step <id> <n> [--undo]                ticks step n (--undo unticks it). For both, the id may be a worktree path
+//                                                 ("/abs/path" or "."): the live row working there, so a worker ticks its own
 //   --agent-image <row id> <png|jpg> [<more>...]  pictures it made, as thumbnails on its row (#1653): each is uploaded like
 //                                                 --image (POST /v1/images), then POST /v1/agents {id, event:"image", image}
 //   --agent-update <id> [--label "<short>"] [--model <m>] [--app <id>] [links]   change a row that exists (404 for a typo)
@@ -424,6 +428,12 @@ const AGENT_LINK_FLAGS = [["--repo", "repo"], ["--branch", "branch"], ["--worktr
 const parsedFor = (argv, cmd) => { const P = cliParse(argv); if (P.cmd !== cmd) throw new CliError("expected " + cmd + ", got " + P.cmd); return P; };
 export function agentArgs(argv, cmd) {
   const P = parsedFor(argv, cmd), id = String(P.list[0]).trim(), flag = (n, d) => P.get(n, d), has = n => P.has(n);
+  if (cmd === "--agent-steps" || cmd === "--agent-step") {
+    const who = id.startsWith("/") || id === "." || id.startsWith("./") ? {worktree: path.resolve(id)} : {id}; // a worktree: the live row working there
+    if (cmd === "--agent-step") return {...who, event: "step", n: +String(P.list[1]).replace("#", ""), ...(has("--undo") ? {undo: true} : {})};
+    const steps = P.list.slice(1).map(w => String(w).trim()).filter(Boolean);
+    return {...who, event: "steps", steps: steps.length === 1 && steps[0] === "none" ? [] : steps};
+  }
   const text = () => String(P.list[1] == null ? "" : P.list[1]).trim();
   const fileOr = (fileFlag, textFlag) => {
     const f = flag(fileFlag, "");
@@ -1021,8 +1031,8 @@ export function main(argv, profile) {
     const session = String(process.env.CLAUDE_CODE_SESSION_ID || "");
     if (body.event === "start" && /^[\w.:-]{1,64}$/.test(session)) body.session = session; // only for the duplicate warning (#2009)
     fetch(base() + "/v1/agents", {method: "POST", headers: authHeaders(), body: JSON.stringify(body)})
-      .then(async r => { const j = await r.json().catch(() => ({})); if (!r.ok) throw new Error(j.error && j.error.message || "HTTP " + r.status); if (j.dup) console.error(agentDupWarning(body.id, j.dup)); console.log("agent " + j.agent.id + ": " + j.agent.state + (body.event === "msg" ? ", " + j.agent.messages.length + " messages" : body.event === "progress" ? ", " + body.done + (body.total ? " of " + body.total : "") : "")); process.exit(agentCmd === "--agent-done" ? await afterNote() : 0); })
-      .catch(err => { console.error("could not report agent " + body.id + ": " + err.message); process.exit(1); });
+      .then(async r => { const j = await r.json().catch(() => ({})); if (!r.ok) throw new Error(j.error && j.error.message || "HTTP " + r.status); if (j.dup) console.error(agentDupWarning(body.id, j.dup)); console.log("agent " + j.agent.id + ": " + j.agent.state + (body.event === "msg" ? ", " + j.agent.messages.length + " messages" : body.event === "progress" ? ", " + body.done + (body.total ? " of " + body.total : "") : body.event === "step" || body.event === "steps" ? ", " + (j.agent.steps || []).filter(x => x.done).length + " of " + (j.agent.steps || []).length + " steps done" : "")); process.exit(agentCmd === "--agent-done" ? await afterNote() : 0); })
+      .catch(err => { console.error("could not report agent " + (body.id || body.worktree) + ": " + err.message); process.exit(1); });
     return;
   }
   if (is("--say")) { // a note for the chat client (and the chat session): post it to the running bridge and exit

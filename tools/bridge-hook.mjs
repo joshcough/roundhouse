@@ -59,6 +59,7 @@ import { AI_APPS, formatRows, readCursor, advanceCursor, setCursor } from "./ear
 import { jobLabel, jobCommand, isCommandText, NO_COMMAND_LABEL } from "./job-label.mjs";
 import { inputHash, summaryOf as summaryOfCall } from "./call-hash.mjs";
 import { reportResult } from "./report-result.mjs";
+import { briefSteps } from "./brief-steps.mjs";
 import { resolveBridge, BridgeTargetError, configDir, LEGACY_HOSTPORT } from "./bridge-target.mjs";
 import { watchStart, withWatchStart } from "./watch-usage.mjs";
 
@@ -735,7 +736,7 @@ function agentEvent(ev) {
   if (e === "SessionEnd") return session && {event: "session-end", session, reason: String(ev.reason || "").slice(0, 40)};
   if (e === "PostToolUseFailure") return SPAWN.has(tool) && okId(ev.tool_use_id) && {event: "failed", toolUseId: ev.tool_use_id, error: String(ev.error || "").slice(0, 300)};
   if (e === "PreToolUse") {
-    if (SPAWN.has(tool)) return session && okId(ev.tool_use_id) && !badDescription(tool, input) && {event: "spawn", session, toolUseId: ev.tool_use_id, description: String(input.description || "").replace(/\s+/g, " ").trim().slice(0, 80), model: String(input.model || "").slice(0, 40), agentType: String(input.subagent_type || "").slice(0, 40), prompt: clipB(input.prompt, 8192), ...(me ? {parent: me} : {}), ...(briefPlace(input.prompt) || {}), ...(briefTodos(input.prompt) ? {todos: briefTodos(input.prompt)} : {})};
+    if (SPAWN.has(tool)) return session && okId(ev.tool_use_id) && !badDescription(tool, input) && {event: "spawn", session, toolUseId: ev.tool_use_id, description: String(input.description || "").replace(/\s+/g, " ").trim().slice(0, 80), model: String(input.model || "").slice(0, 40), agentType: String(input.subagent_type || "").slice(0, 40), prompt: clipB(input.prompt, 8192), ...(me ? {parent: me} : {}), ...(briefPlace(input.prompt) || {}), ...(briefTodos(input.prompt) ? {todos: briefTodos(input.prompt)} : {}), ...(briefSteps(input.prompt) ? {steps: briefSteps(input.prompt)} : {})}; // the brief's numbered list: the row's steps (to-do #301)
     if (!me) return null;
     if (tool === "SubagentHandback") return {event: "handback", agentId: me, phase: "pre", text: clipB(textOf(input.message), 8192)};
     if (tool !== "Bash" && !stepDue(me)) return null;

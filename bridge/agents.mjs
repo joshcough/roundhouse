@@ -22,6 +22,10 @@
 //   {ask?: {id, kind, what, expiresAt}, ship?: {state: "pending"|"installed", text, at}, unsaved?: {n, repo},
 //    seenAt?, dirty?: {<repo folder>: [path]}, grp?}                                      (what the panel shows, #1702)
 //   {progress?: {done, total, item, unit, at}}                                           (a batch job's count, #1786)
+//   {steps?: [{text, at?}]}                         a worker's ordered steps (to-do #301): the brief's numbered list (the hook
+//                                                   parses it at the spawn; an --agent-start brief here) or --agent-steps;
+//                                                   --agent-step <id> <n> [--undo] ticks one (at = when). Served as
+//                                                   steps: [{text, done}]; a live row shows "Step k of N" and show.bar.
 //   {images?: [{id, w, h, at}]}                     pictures it made (#1653, to-do #20): --agent-image <id> <png>, the newest
 //                                                   AGENT_IMAGES_MAX; ids are the note store's (POST /v1/images), served by GET /v1/images/<id>
 // What a row SHOWS is decided here, once, for both clients (#1702 to #1704): agentShow answers
@@ -57,6 +61,7 @@ import os from "node:os";
 import {jobCommand, jobLabel, isCommandText, isBadLabel, taskOutputOf, NO_COMMAND_LABEL} from "../tools/job-label.mjs";
 import {USER_NAME, USER_REF, cap} from "./user-name.mjs";
 import {reportResult, reportProblem, resultHashes, resultBranch} from "../tools/report-result.mjs";
+import {briefSteps, STEPS_MAX, STEP_TEXT_MAX} from "../tools/brief-steps.mjs";
 
 export const AGENTS_MAX = 50;            // live rows (running, waiting, paused); finished rows are not counted
 export const AGENTS_AUTO_MAX = 30;        // live untouched automatic rows inside the 50
@@ -83,7 +88,7 @@ export const AGENT_DIRTY_REPOS = 4;       // folders watched per agent
 const SESSION_ENDED = "Its session ended";
 export const WHY = {session: "session closed", gone: "process gone", user: "closed by " + USER_NAME, parent: "parent finished", quiet: "no sign of life", error: "ended with an error", owner: "owner ended", again: "ended earlier"}; // a row's `ended` reasons set by the reconcile and the board
 export const AGENT_ACTIONS = ["pause", "resume"];
-export const AGENT_EVENTS = ["start", "msg", "status", "done", "upsert", "update", "link", "link-change", "progress", "image"];
+export const AGENT_EVENTS = ["start", "msg", "status", "done", "upsert", "update", "link", "link-change", "progress", "image", "steps", "step"];
 export const AGENT_IMAGES_MAX = 12;        // pictures kept per row (the newest)
 export const AGENT_PROGRESS_MAX = 10_000_000; // done and total: whole numbers up to this
 export const AGENT_AUTO_EVENTS = ["spawn", "start", "launched", "failed", "activity", "message", "handback", "bg", "stop", "session-end", "task", "tasks", "prompt", "refused"];
@@ -179,6 +184,9 @@ export function clipBytes(s, max) {
 const clip = (s, n) => { const a = [...String(s == null ? "" : s)]; return a.length > n ? a.slice(0, n - 1).join("") + "…" : a.join(""); };
 const cleanId = v => String(v == null ? "" : v).trim().replace(/[^\w.:-]/g, "").slice(0, 64);
 const ID_RE = /^[\w.:-]{1,64}$/;
+// A steps list from a body or a brief (to-do #301): each a one-line text, at most STEPS_MAX. Ticks of a step whose text
+// is unchanged at the same place are kept.
+const stepsOf = (list, old = []) => list.map(t => cleanText(t, STEP_TEXT_MAX, true)).filter(Boolean).slice(0, STEPS_MAX).map((text, i) => old[i] && old[i].text === text && old[i].at ? {text, at: old[i].at} : {text});
 
 // Agent-written text is shown on his iPad (review R5): C0/C1 controls (newline kept in multi-line fields, a tab becomes a
 // space), U+2028/2029, the bidi controls and the zero-width characters go; oneLine also folds every whitespace run into one
@@ -488,9 +496,11 @@ function handFind(box, id) {
 export function agentsApply(box, body, now = Date.now()) {
   ensure(box);
   if (!body || typeof body !== "object") throw new AgentError("an agent event needs a JSON object");
-  const id = cleanId(body.id);
-  if (!id) throw new AgentError("an agent event needs an id");
   const event = body.event == null ? "upsert" : String(body.event);
+  const byPlace = (event === "step" || event === "steps") && !body.id && body.worktree != null ? placeRow(box, body.worktree) : null; // a worker ticks from its worktree (to-do #301)
+  const id = byPlace ? byPlace.id : cleanId(body.id);
+  if (!id && (event === "step" || event === "steps") && !body.id && body.worktree != null) throw new AgentError("no live agent row has the worktree " + String(body.worktree).slice(0, 200), 404);
+  if (!id) throw new AgentError("an agent event needs an id");
   if (!AGENT_EVENTS.includes(event)) throw new AgentError("event must be one of " + AGENT_EVENTS.join(", "));
   if (body.state != null && !HAND_STATES.includes(String(body.state))) throw new AgentError("state must be one of " + HAND_STATES.join(", "));
   if (event === "msg") {
@@ -502,6 +512,10 @@ export function agentsApply(box, body, now = Date.now()) {
   const count = (v, name) => { const n = Number(v == null || v === "" ? 0 : v); if (!Number.isInteger(n) || n < 0 || n > AGENT_PROGRESS_MAX) throw new AgentError(name + " must be a whole number from 0"); return n; };
   const prog = event === "progress" ? {done: count(body.done, "done"), total: count(body.total, "total")} : null;
   if (event === "progress" && body.done == null) throw new AgentError("progress needs done (and total)");
+  const stepList = event === "steps" ? (Array.isArray(body.steps) ? body.steps : null) : null;
+  if (event === "steps" && !stepList) throw new AgentError("steps needs a list of step texts (an empty list clears them)");
+  const stepN = event === "step" ? Number(body.n) : 0;
+  if (event === "step" && !(Number.isInteger(stepN) && stepN >= 1 && stepN <= STEPS_MAX)) throw new AgentError("step needs n, the step's number from 1");
   const aka = event === "link" ? String(body.aka == null ? "" : body.aka).trim() : "";
   if (event === "link" && !ID_RE.test(aka)) throw new AgentError("link needs the Claude agent id (aka)");
 
@@ -510,8 +524,10 @@ export function agentsApply(box, body, now = Date.now()) {
   const up = event === "upsert" || event === "update";
   const img = event === "image" ? body.image : null;
   if (event === "image" && !(img && typeof img === "object" && /^[\w.-]{1,80}$/.test(String(img.id || "")))) throw new AgentError("image needs {id, w, h}");
-  let a = handFind(box, id) || (event === "progress" || event === "image" ? autoFind(box, id) : null);   // a builder may report under its Claude agent id
+  let a = byPlace || handFind(box, id) || (["progress", "image", "steps", "step"].includes(event) ? autoFind(box, id) : null);   // a builder may report under its Claude agent id
   if (!a && event === "image") throw new AgentError("no row " + id + " for the picture (a typo must not make a new row)", 404);
+  if (!a && (event === "steps" || event === "step")) throw new AgentError("no row " + id + " (a typo must not make a new row)", 404);
+  if (event === "step" && !(a.steps && stepN <= a.steps.length)) throw new AgentError(a.steps && a.steps.length ? "row " + id + " has " + a.steps.length + " steps; no step " + stepN : "row " + id + " has no steps (give them with --agent-steps)", 409);
   if (!a && (event === "update" || event === "link-change")) throw new AgentError("no row " + id + " (a typo must not make a new row)", 404);
   if (!a && event === "link") throw new AgentError("no row " + id + " to link (code review F4: a typo must not make a new row)", 404);
   if (!a && body.ship != null) throw new AgentError("no row " + id + " to mark (a typo must not make a new row)", 404);
@@ -538,7 +554,14 @@ export function agentsApply(box, body, now = Date.now()) {
     set("model", body.model, 40);
     if (body.app != null) { const app = cleanId(body.app); if (app) a.app = app; else delete a.app; }
     if (body.brief != null) a.brief = clipBytes(String(body.brief).trim(), AGENT_TEXT_MAX);
+    if (body.brief != null && !(a.steps && a.steps.length)) { const st = briefSteps(a.brief); if (st) a.steps = stepsOf(st); } // the brief's numbered list (to-do #301)
   }
+  if (stepList) { const st = stepsOf(stepList, a.steps || []); if (st.length) a.steps = st; else delete a.steps; }
+  if (event === "step") {
+    const st = a.steps[stepN - 1];
+    if (body.undo === true) delete st.at; else if (!st.at) st.at = now;
+  }
+  if (event === "step" || stepList) { a.lastAt = Math.max(+a.lastAt || 0, now); delete a.quietAt; } // a sign of life
   if ((event === "status" || up) && (body.text != null || body.status != null)) {
     const s = cleanText(body.status != null ? body.status : body.text, 500, true);
     if (s) { a.status = s; a.statusAt = now; } else { delete a.status; delete a.statusAt; }
@@ -594,7 +617,7 @@ function link(box, a, aka) {
       a.messages = [...x.messages, ...a.messages].sort((p, q) => p.at - q.at).slice(-AGENT_MSGS_MAX);
       if (x.placeAuto && !a.worktree && !a.branch && !a.repo) a.placeAuto = true;
       if (x.report && !a.report) a.report = x.report;
-      for (const k of ["session", "agentType", "parent", "toolUseId", "turns", "lastAt", "act", "hb", "bg", ...AGENT_LINK_KEYS]) if (x[k] != null && a[k] == null) a[k] = x[k];
+      for (const k of ["session", "agentType", "parent", "toolUseId", "turns", "lastAt", "act", "hb", "bg", "steps", ...AGENT_LINK_KEYS]) if (x[k] != null && a[k] == null) a[k] = x[k];
       if (!live(x) && a.state === "running") {
         a.state = x.state; a.stateBy = "auto"; a.stateAt = x.stateAt; a.endedAt = x.endedAt; a.finishedAt = x.finishedAt || x.endedAt;
         if (x.stopBy) a.stopBy = x.stopBy;
@@ -615,6 +638,15 @@ const autoFind = (box, agentId) => {
   }
   return null;
 };
+// The live row a worker in folder `dir` belongs to (to-do #301: --agent-step from its worktree): the rows whose worktree is
+// `dir` or holds it, the deepest worktree first, then the newest. Live rows only; null for none or a bad path.
+function placeRow(box, dir) {
+  const d = String(dir || "").replace(/\/+$/, "");
+  if (!/^\/[^\0]{0,999}$/.test(d) || d.split("/").includes("..")) return null;
+  const rows = [...box.agents, ...box.young].filter(a => !a.task && sameRun(a) && typeof a.worktree === "string" && a.worktree && (d === a.worktree.replace(/\/+$/, "") || d.startsWith(a.worktree.replace(/\/+$/, "") + "/")));
+  rows.sort((p, q) => q.worktree.length - p.worktree.length || (+q.startedAt || 0) - (+p.startedAt || 0));
+  return rows.length ? handFind(box, rows[0].id) || rows[0] : null;
+}
 // The row a to-do wait names (#1953): by `aka` (the Claude agent id a hand-made row took) or its own id, listed or young.
 // Reads only: nothing moves, nothing is listed.
 export function agentsFind(box, id) {
@@ -786,6 +818,8 @@ function autoEvent(box, ev, now) {
     if (place.worktree) note.place = place;
     const todos = (Array.isArray(ev.todos) ? ev.todos : []).map(Number).filter(n => Number.isInteger(n) && n > 0 && n < 1e9).slice(0, AGENT_TODOS_MAX); // the brief's "To-do: #41" line (the hook parses it)
     if (todos.length) note.todos = [...new Set(todos)];
+    const steps = Array.isArray(ev.steps) ? stepsOf(ev.steps) : []; // the brief's numbered list (to-do #301, the hook parses it)
+    if (steps.length >= 2) note.steps = steps.map(x => x.text);
     box.spawns = box.spawns.filter(s => s.toolUseId !== toolUseId && now - s.at < AGENT_SPAWN_MS);
     box.spawns.push(note);
     box.spawns = box.spawns.slice(-AGENT_SPAWNS_MAX);
@@ -845,6 +879,7 @@ function autoEvent(box, ev, now) {
     if (!row.session) row.session = s.session;
     if (s.place) setPlace(row, s.place); // never over a place set by hand, nor after --worktree none (placeOff)
     if (s.todos && !row.todoIds) row.todoIds = s.todos; // the to-do rows it works on: server.mjs marks them started
+    if (s.steps && !(row.steps && row.steps.length)) row.steps = stepsOf(s.steps); // a list given by hand is kept
   };
 
   if (event === "start") {
@@ -1458,6 +1493,7 @@ const shown = (a, now = Date.now(), box = null) => {
   const v = {...a};
   for (const k of ["hb", "bg", "resolved", "stopBy", "act", "statusAt", "toolUseId", "session", "handReport", "stateBy", "unlisted", "dirty", "grp", "rk", "changeOff", "placeOff", "placeAuto", "task", "rc", "wrongTodo", "resultNew", "okBy", "todoIds", "wt"]) delete v[k];
   if (a.wt && a.wt.state === "kept" && a.wt.note) v.worktreeNote = a.wt.note; // "worktree <path> kept: unpushed work" (to-do #133) // session ids stay on the Mac (F9)
+  if (Array.isArray(a.steps)) v.steps = a.steps.map(x => ({text: x.text, done: !!x.at})); // to-do #301: data, never the tick times
   v.worker = a.task ? (a.task.type === "workflow" ? "workflow" : a.task.service ? "service" : "job") : "agent"; // the row's tag: Agent, Job, Service, Workflow
   if (a.task && a.task.system) v.system = true; // the Roundhouse's own plumbing: the board hides it unless "Show system jobs"
   if (a.task && Array.isArray(a.task.tail) && a.task.tail.length) v.tail = a.task.tail; // the output's last lines, as data (never the output path)
@@ -1550,6 +1586,12 @@ export function agentShow(a, now = Date.now()) {
     const count = p.total > 0 ? `${p.done} of ${p.total}${unit}` : `${p.done}${unit} done`;
     const s = show("working", a.state === "waiting" ? "waiting" : "working", "green", count + (p.item ? " \u00b7 last: " + p.item : "") + " \u00b7 {last-ago}", hand);
     if (p.total > 0) s.bar = {done: Math.min(p.done, p.total), total: p.total};
+    return s;
+  }
+  if (sameRun(a) && a.steps && a.steps.length) { // to-do #301: the worker's ticked steps, as "Step k of N" and the bar
+    const n = a.steps.length, k = a.steps.filter(x => x.at).length;
+    const s = show("working", a.state === "waiting" ? "waiting" : "working", "green", (k >= n ? `All ${n} steps done` : `Step ${k + 1} of ${n}`) + (a.lastAt ? " \u00b7 {last-ago}" : ""), hand);
+    s.bar = {done: k, total: n};
     return s;
   }
   if (a.state === "running") return show("working", "working", "green", a.lastAt ? "Working \u00b7 last step {last-ago}" : "Working");

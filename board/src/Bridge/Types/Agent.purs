@@ -65,6 +65,8 @@ type Agent =
   -- | The last sign of life of a row the bridge calls quiet (agents.mjs `quietSince`; to-do #179): the card's "quiet since".
   -- | Nothing: not quiet (the board has no quiet rule of its own).
   , quietSince :: Maybe Number
+  -- | A worker's ordered steps (to-do #301: its brief's numbered list, ticked by --agent-step), in order; [] for none.
+  , steps :: Array { text :: String, done :: Boolean }
   }
 
 -- | One line of the thread between the main session and the agent (from "main" or "agent").
@@ -162,6 +164,7 @@ decodeAgent j = do
     , stallSince: field o "stall" >>= obj >>= \st -> num st "since"
     , shipAt: field o "ship" >>= obj >>= \sh -> num sh "at"
     , quietSince: num o "quietSince"
+    , steps: take 20 (mapMaybe (\x -> obj x >>= \st -> { text: _, done: fromMaybe false (bool st "done") } <$> str st "text") (arr o "steps"))
     }
 
 decodeMessage :: Json -> Maybe AgentMessage

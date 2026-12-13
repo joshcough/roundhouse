@@ -33,9 +33,7 @@ import Bridge.Types.Jira (decodeJiraPage)
 import Component.JiraHelpers (JiraState, applyPage, availableLanes, jiraAvailable, jiraDue, jiraPath, jiraTab, noJira)
 import Component.JiraPanel as JiraPanel
 import Bridge.Types.Status (Hold, QuestionCard, Status, decodeStatus)
-import Bridge.Types.Phone (decodeQr, phoneLine, qrRuns)
-import Halogen.Svg.Attributes as SA
-import Halogen.Svg.Elements as SE
+import Bridge.Types.Phone (decodeQr)
 import Bridge.Types.Thread (ThreadRow, decodeThread)
 import Bridge.Types.Todo (Todo, TodoCounts, canTick, decodeTodosPage, handActions)
 import CSS.Class (cls, clsIf)
@@ -66,6 +64,7 @@ import Component.TodoGraph (tabGraph)
 import Component.TodosHelpers (SrcFilter, Tab(..), nextTab, noFilter, parseSrc, parseTab, passes, pickTarget, srcId, tabId, tabOf)
 import Component.TodosPanel as TodosPanel
 import Component.View (brand, domId, testId)
+import Component.Settings as Settings
 import Data.Array ((..), catMaybes, concatMap, cons, delete, elem, filter, find, findIndex, foldl, head, index, length, nubByEq, null, take, zip)
 import Data.String.CodeUnits as SCU
 import Data.Foldable (for_, minimum)
@@ -216,6 +215,7 @@ type State =
   -- | Phone approvals: the pairing QR code on screen (POST /v1/phone/pair's answer), and a refused request's words.
   , phoneQr :: Maybe { rows :: Array String, expiresAt :: Number }
   , phoneError :: Maybe String
+  , settingsOpen :: Boolean -- the Settings sheet (the header gear, msgs #456 / #458)
   , images :: Map String String
   , zoomed :: Array String
   , drawnAt :: Map String Number
@@ -357,6 +357,7 @@ initialState i =
   , cardError: Nothing
   , phoneQr: Nothing
   , phoneError: Nothing
+  , settingsOpen: false
   , images: M.empty
   , zoomed: []
   , drawnAt: M.empty
@@ -394,12 +395,13 @@ initialState i =
 render :: forall m. State -> H.ComponentHTML Action () m
 render s =
   HH.div [ cls [ "board", "tab-" <> paneSlug s.tab, clsIf (isJust s.drag || isJust s.divDrag || maybe false _.moved s.dockDrag) "dragging" ], testId "board" ]
-    ( [ header s, buildBar s, listenBar s, approvalsBar s, phoneBar s ]
+    ( [ header s, buildBar s, listenBar s, approvalsBar s ]
         <> case s.problem of
           Just p -> case problemNotice s.native p of
             Just n -> [ notice n.title n.body ]
             Nothing -> [ tokenForm s ]
           Nothing -> [ laneBar s, skippedLine s, panesView s, toast s ]
+        <> (if s.settingsOpen then [ Settings.sheet (settingsView s) ] else [])
         <> (if s.keysOpen then [ keysSheet (paneTitle s Changes) (sourceLine s.checkedAt s.now s.changes) ] else [])
         <> (if s.problem == Nothing then maybeOr [] (\l -> [ graphSheet s l ]) s.graphWide else [])
     )
@@ -416,38 +418,6 @@ approvalsBar :: forall w i. State -> HH.HTML w i
 approvalsBar s = case s.status of
   Just st | st.approvals == "off" && st.approvalsOffRefusal -> HH.div [ cls [ "approvals-bar" ], testId "board.approvalsOff", HP.attr (HH.AttrName "role") "alert" ] [ HH.text approvalsOffText ]
   _ -> HH.text ""
-
--- | Phone approvals through a relay (docs/phone-approvals.md): only while the bridge's setting is on (its status then has
--- | `phone`). One line, Pair / Forget, and the pairing QR code while one is open.
-phoneBar :: forall w. State -> HH.HTML w Action
-phoneBar s = case s.status >>= _.phone of
-  Nothing -> HH.text ""
-  Just p ->
-    HH.div [ cls [ "phone-bar" ], testId "board.phone", HP.attr (HH.AttrName "role") "status" ]
-      ( [ HH.span_ [ HH.text (phoneLine p) ]
-        , case p.paired of
-            Just _ -> HH.button [ cls [ "linkish" ], HP.type_ HP.ButtonButton, HE.onClick \_ -> PhoneForget, testId "board.phoneForget" ] [ HH.text "Forget phone" ]
-            Nothing -> HH.text ""
-        , case s.phoneQr of
-            Just _ -> HH.button [ cls [ "linkish" ], HP.type_ HP.ButtonButton, HE.onClick \_ -> PhoneHideQr, testId "board.phoneHide" ] [ HH.text "Hide code" ]
-            Nothing -> HH.button [ cls [ "linkish" ], HP.type_ HP.ButtonButton, HE.onClick \_ -> PhonePair, testId "board.phonePair" ] [ HH.text (if isJust p.paired then "Pair another phone" else "Pair a phone") ]
-        ]
-          <> maybeOr [] (\e -> [ HH.span [ cls [ "phone-error" ] ] [ HH.text e ] ]) s.phoneError
-          <> case s.phoneQr of
-            Just q | maybe true (\pg -> pg.state == "waiting") p.pairing -> [ qrView q.rows ]
-            _ -> []
-      )
-  where
-  qrView rows =
-    let
-      n = toNumber (length rows + 8)
-    in
-      HH.div [ cls [ "phone-qr" ] ]
-        [ SE.svg [ SA.viewBox 0.0 0.0 n n, SA.width 240.0, SA.height 240.0, testId "board.phoneQr" ]
-            ( [ SE.rect [ SA.x 0.0, SA.y 0.0, SA.width n, SA.height n, SA.fill (SA.Named "white") ] ]
-                <> map (\r -> SE.rect [ SA.x (toNumber (r.x + 4)), SA.y (toNumber (r.y + 4)), SA.width (toNumber r.w), SA.height 1.0, SA.fill (SA.Named "black") ]) (qrRuns rows)
-            )
-        ]
 
 -- | #2019 / #132: a newer (or other) board is being served than this page, or the bridge restarted: one line under the
 -- | header with Reload (his tap only: the page never reloads by itself); everything else works.
@@ -492,8 +462,13 @@ header s =
             Just st | not (null st.holds) -> HH.span [ cls [ "cards" ], testId "board.cards" ] [ HH.text (show (length st.holds) <> (if length st.holds == 1 then " card waiting in the app" else " cards waiting in the app")) ]
             _ -> HH.text ""
         ]
+    , Settings.gearButton (settingsView s)
     , HH.button [ cls [ "help-btn" ], HP.type_ HP.ButtonButton, HE.onClick \_ -> ToggleKeys, testId "board.keys", HP.title "Keys (?)" ] [ HH.text "?" ]
     ]
+
+-- | The header's gear and the Settings sheet (Component.Settings): what they draw from the state.
+settingsView :: State -> Settings.SettingsView
+settingsView s = { phone: s.status >>= _.phone, phoneQr: s.phoneQr, phoneError: s.phoneError, open: s.settingsOpen }
 
 -- | The lane bar: one chip per lane, always all four in the same place (on = on screen). A chip SHOWS its lane
 -- | (un-hidden, and it takes the last place when not all fit). When every shown lane fits, a chip whose lane is on
@@ -1315,7 +1290,7 @@ handleAction = case _ of
         Right j -> for_ (decodeThread j) \th -> H.modify_ \st -> st { rows = mergeRows st.rows th.rows.items, threadMore = th.more }
         Left e -> failed e
   ToBottom -> toBottom
-  ToggleKeys -> H.modify_ \st -> st { keysOpen = not st.keysOpen }
+  ToggleKeys -> H.modify_ \st -> st { keysOpen = not st.keysOpen, settingsOpen = false }
   TokenInput t -> H.modify_ _ { tokenDraft = t }
   TokenKey e -> when (KE.key e == "Enter") (handleAction SaveToken)
   SaveToken -> do
@@ -1429,6 +1404,10 @@ handleAction = case _ of
     H.modify_ _ { phoneQr = Nothing, phoneError = either (Just <<< errorText) (const Nothing) r }
     round [ PollStatus ]
   PhoneHideQr -> H.modify_ _ { phoneQr = Nothing }
+  ToggleSettings -> do
+    open <- H.gets (not <<< _.settingsOpen)
+    H.modify_ _ { settingsOpen = open, keysOpen = false }
+    liftEffect (focusById (if open then "settings-close" else "settings-btn"))
   HoldDecide id allow -> do
     s <- H.get
     when (s.status <#> _.macConfirm # fromMaybe false) $ for_ (find (\h -> h.id == id) (openHolds s)) \_ -> decide id allow
@@ -1476,14 +1455,10 @@ key = case _ of
     for_ (s.cursor >>= stripPrefix (Pattern "todo:")) \n -> for_ (find (\t -> show t.id == n) s.todos) \t -> if s.todoTab /= CatchUp then tick t.id (not t.done) else when (tabOf t == CatchUp) (handleAction (SeenTodo t.id)) -- a row already marked seen has left the tab: x again does nothing (never an un-tick)
   Escape -> do
     s <- H.get
-    if isJust s.dockDrag then H.modify_ _ { dockDrag = Nothing }
-    else if s.keysOpen then H.modify_ _ { keysOpen = false }
-    else if isJust s.graphWide then H.modify_ _ { graphWide = Nothing }
-    else if isJust s.laneMenu then H.modify_ _ { laneMenu = Nothing }
-    else if isJust s.reactOpen then H.modify_ _ { reactOpen = Nothing }
-    else if s.filterOpen || s.filter /= "" then H.modify_ _ { filterOpen = false, filter = "" }
-    else H.modify_ _ { cursor = Nothing }
-    blur
+    if s.settingsOpen && isNothing s.dockDrag then do -- the Settings sheet closes and the focus goes back to the gear
+      H.modify_ _ { settingsOpen = false }
+      liftEffect (focusById "settings-btn")
+    else escape s
   Filter -> do
     H.modify_ _ { filterOpen = true }
     liftEffect (focusById "filter")
@@ -1493,6 +1468,18 @@ key = case _ of
     when (s.tab /= Todos) (selectPane Todos)
   Refresh -> handleAction RefreshNow
   Help -> handleAction ToggleKeys
+
+-- | Escape, the rest of it: the innermost open thing closes, then the focus leaves.
+escape :: forall o m. MonadAff m => State -> H.HalogenM State Action () o m Unit
+escape s = do
+  if isJust s.dockDrag then H.modify_ _ { dockDrag = Nothing }
+  else if s.keysOpen then H.modify_ _ { keysOpen = false }
+  else if isJust s.graphWide then H.modify_ _ { graphWide = Nothing }
+  else if isJust s.laneMenu then H.modify_ _ { laneMenu = Nothing }
+  else if isJust s.reactOpen then H.modify_ _ { reactOpen = Nothing }
+  else if s.filterOpen || s.filter /= "" then H.modify_ _ { filterOpen = false, filter = "" }
+  else H.modify_ _ { cursor = Nothing }
+  blur
 
 -- ---------------------------------------------------------------- the writes
 

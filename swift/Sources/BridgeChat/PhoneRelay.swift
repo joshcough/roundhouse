@@ -15,7 +15,7 @@ public enum PhoneRelay {
 
     public enum Direction: String { case toPhone = "to-phone", toBridge = "to-bridge" }
 
-    public enum Failure: Error, Equatable { case badCode, badURL, tooLarge, relay(Int), notPaired, noSecureEnclave, signing }
+    public enum Failure: Error, Equatable { case badCode, badURL, tooLarge, relay(Int), notPaired, noSecureEnclave, signing, timedOut, badReply }
 
     // ---- base64url
     public static func b64u(_ d: Data) -> String {
@@ -126,7 +126,20 @@ public enum PhoneRelay {
         /// sha256 of the exact plaintext the phone opened: the answer names it, so it can only be for this text.
         public let ph: String
     }
-    public enum Incoming: Equatable { case prompt(Prompt), closed(String), paired(code: String, pid: String), other(String) }
+    /// One piece of the bridge's answer to an rpc (bridge/phonerelay.mjs rpcReplies): `n` pieces of raw-deflated,
+    /// base64url data, or one piece saying `same` (the phone's etag matched: its copy is current).
+    public struct RpcPart: Equatable {
+        public let rid: String
+        public let i: Int
+        public let n: Int
+        public let status: Int
+        public let type: String
+        public let etag: String
+        public let same: Bool
+        public let data: String
+    }
+    public static let rpcMaxParts = 96
+    public enum Incoming: Equatable { case prompt(Prompt), closed(String), paired(code: String, pid: String), rpcReply(RpcPart), other(String) }
     public static func read(_ key: SymmetricKey, _ body: String) -> Incoming? {
         guard let plain = open(key, .toPhone, body),
               let o = try? JSONSerialization.jsonObject(with: plain) as? [String: Any], (o["v"] as? Int) == 1,
@@ -139,9 +152,31 @@ public enum PhoneRelay {
                                   repo: s("repo"), worker: s("worker"), expiresAt: exp, allowable: (b["allowable"] as? Bool) == true, ph: b64u(sha256(plain))))
         case "closed": return .closed(s("ask"))
         case "paired": return .paired(code: s("code"), pid: s("pid"))
+        case "rpc-reply":
+            guard let i = (b["i"] as? NSNumber)?.intValue, let n = (b["n"] as? NSNumber)?.intValue, let st = (b["status"] as? NSNumber)?.intValue,
+                  !s("rid").isEmpty, n >= 1, n <= rpcMaxParts, i >= 0, i < n else { return nil }
+            let same = (b["same"] as? Bool) == true
+            guard same || s("z") == "deflate-raw" else { return nil }
+            return .rpcReply(RpcPart(rid: s("rid"), i: i, n: n, status: st, type: s("type"), etag: s("etag"), same: same, data: s("data")))
         default: return .other(type)
         }
     }
+    /// The bytes of an rpc answer from all its pieces (any order); nil when a piece is missing or the data is bad.
+    public static func rpcJoin(_ parts: [RpcPart]) -> Data? {
+        guard let n = parts.first?.n, parts.count == n, Set(parts.map(\.i)) == Set(0..<n) else { return nil }
+        guard let z = unb64u(parts.sorted { $0.i < $1.i }.map(\.data).joined()) else { return nil }
+        if z.isEmpty || z == Data([0x03, 0x00]) { return Data() }   // an empty answer, deflated
+        return inflateRaw(z)
+    }
+    /// Raw DEFLATE (RFC 1951), as node's zlib.deflateRawSync writes it: Apple's `.zlib` algorithm is exactly that.
+    static func inflateRaw(_ z: Data) -> Data? {
+        #if canImport(Darwin)
+        return try? (z as NSData).decompressed(using: .zlib) as Data
+        #else
+        return nil
+        #endif
+    }
+
     /// Text from the Mac shown safely: control and bidi characters become visible escapes.
     public static func shown(_ s: String) -> String {
         String(s.unicodeScalars.map { u -> String in

@@ -370,7 +370,7 @@ import {createTranscribe} from "./transcribe.mjs";
 import {createAwake, awakeSetting, awakeRowCounts} from "./awake.mjs";
 import {boardKeyAt, rotateBoardKeySetting, keyEquals, BOARD_FILES, boardFileHeaders, staticError, isForeignNavigation, OPEN_PAGE, isDocumentLoad, fillKey, boardRouteOk, keyedHeaderError, boardAppOf, BOARD_BODY_MAX, boardMessage, rateGate, boardThread, isIpHost, boardLocalRedirect, tickText, boardTodoAction, boardAnswer, boardReact, buildReader, BOARD_SHOT_MAX, BOARD_SHOTS_PER_MIN, boardShotType, BOARD_TICKS_PER_MIN, BOARD_ANSWERS_PER_MIN, BOARD_REACTS_PER_MIN, INBOX_REACTS_PER_MIN, APP_BOARD_HEADER, appBoardHeaderError, appBoardRouteOk, appBoardAppOf, servedQuote} from "./board.mjs";
 import {macConfirmSetting, confirmText, runConfirm, boardDecision, CONFIRMS_PER_MIN, runCodeEntry} from "./macconfirm.mjs";
-import {phoneRelaySetting, relayUrl, createPhoneRelay, answerSigText, promptHash, PHONE_TTL_MS} from "./phonerelay.mjs";
+import {phoneRelaySetting, phoneRelayBoardSetting, relayUrl, createPhoneRelay, answerSigText, promptHash, PHONE_TTL_MS, rpcCheck, rpcReplies, RPC_RESPONSE_MAX} from "./phonerelay.mjs";
 import {qrMatrix} from "./qr.mjs";
 import {actorOf, allows, APP_KEY_HEADER, PAIR_DENY_MS, appKeysLoad, appKeysSave, appKeyMatches, appKeyIssue, validDevice, pairText} from "./actor.mjs";
 import {notifySetting, notifyChanges, agentNotice, cardNotice, runNotify, noticeUrl, notifierChoice, NOTIFY_CLICK_WARNING, NOTICES_MAX, MAC_NOTIFIES_PER_MIN} from "./notify.mjs";
@@ -1121,7 +1121,10 @@ function parseOpts(argv, profile) {
   // BRIDGE_PHONE_RELAY_URL, else https://ntfy.sh.
   const PHONE_RELAY = phoneRelaySetting(flag(argv, "--phone-relay", ""), process.env.BRIDGE_PHONE_RELAY);
   const PHONE_RELAY_URL = flag(argv, "--phone-relay-url", process.env.BRIDGE_PHONE_RELAY_URL || "");
-  return {PHONE_RELAY, PHONE_RELAY_URL, PORT, HOST, TOKEN, REPO, JOBS_DIR, KEEP_MS, STATE_DIR, CLAUDE_MODE, CLAUDE_BIN, CLAUDE_DEFAULT_MODEL, COMPACT_AT, upstreams, WEB, WEB_NOTE, HOSTS, CLAUDE_NOTE, BOARD, BOARD_NOTE, AWAKE, MAC_CONFIRM, MAC_NOTIFY, ROTATE_BOARD_KEY};
+  // The app's board over that relay (rpc; docs/phone-approvals.md): --phone-relay-board on or BRIDGE_PHONE_RELAY_BOARD=on,
+  // and only with --phone-relay on. Off by default.
+  const PHONE_RELAY_BOARD = phoneRelayBoardSetting(flag(argv, "--phone-relay-board", ""), process.env.BRIDGE_PHONE_RELAY_BOARD);
+  return {PHONE_RELAY, PHONE_RELAY_URL, PHONE_RELAY_BOARD, PORT, HOST, TOKEN, REPO, JOBS_DIR, KEEP_MS, STATE_DIR, CLAUDE_MODE, CLAUDE_BIN, CLAUDE_DEFAULT_MODEL, COMPACT_AT, upstreams, WEB, WEB_NOTE, HOSTS, CLAUDE_NOTE, BOARD, BOARD_NOTE, AWAKE, MAC_CONFIRM, MAC_NOTIFY, ROTATE_BOARD_KEY};
 }
 
 // startBridge(opts, profile): builds and starts the HTTP server. Returns
@@ -1978,8 +1981,8 @@ const PHONE = (() => {
   if (!BOARD_ON) { console.error("phone relay: off (it needs the board, where a phone is paired)"); return null; }
   const u = relayUrl(opts.PHONE_RELAY_URL);
   if (u.error) { console.error("phone relay: off: " + u.error); return null; }
-  console.log("phone relay: on, relay " + u.url);
-  return createPhoneRelay({url: u.url, dir: path.join(STATE_DIR, "phone-relay"), log: m => console.log(m),
+  console.log("phone relay: on, relay " + u.url + (opts.PHONE_RELAY_BOARD ? "; the app's board rides it too (--phone-relay-board on)" : ""));
+  return createPhoneRelay({url: u.url, board: !!opts.PHONE_RELAY_BOARD, idleMs: +process.env.BRIDGE_PHONE_IDLE_MS || undefined, fastMs: +process.env.BRIDGE_PHONE_FAST_MS || undefined, dir: path.join(STATE_DIR, "phone-relay"), log: m => console.log(m),
     codeDialog: text => runCodeEntry(text, "Roundhouse: pair a phone?", {runner: CONFIRM_RUNNER}),
     hasWork: () => [...phoneSent].some(([id, x]) => asks.get(id) && asks.get(id).status === "open" && Date.now() <= x.until + 30000), // only while an answer could still count
     pollMs: +process.env.BRIDGE_PHONE_POLL_MS || undefined}); // BRIDGE_PHONE_POLL_MS: tests only
@@ -2012,6 +2015,46 @@ if (PHONE) PHONE.on("answer", (b, env) => { // checked in full before anything i
   if (a.status !== "open") { asksLog({ev: "late", id, status: a.status, source: "phone"}); return; }
   decideAsk(a, b.decision, a.app, "phone");
 });
+// ---- the app's board over the relay (rpc; bridge/phonerelay.mjs rpcCheck). Only with --phone-relay-board on. A checked
+// call is sent to this bridge itself as the app's board would send it (x-nr-board: app, x-nr-app, the token), so
+// appBoardGate checks the route again and every board narrowing and cap applies; x-nr-rpc carries a secret that lives
+// only in this process and marks the call as the paired phone's (actor "person": its device key signed it).
+const RPC_SECRET = PHONE && opts.PHONE_RELAY_BOARD ? crypto.randomBytes(32).toString("base64url") : null;
+const rpcOk = rateGate(240);
+let rpcRunning = 0;
+async function rpcAnswer(rid, status, type, buf, etag) {
+  const parts = rpcReplies(rid, status, type, buf, etag) || rpcReplies(rid, 413, "application/json", Buffer.from(JSON.stringify({error: {message: "too large to send through the relay", code: "relay-size"}})));
+  for (let i = 0; i < parts.length; i += 4) await Promise.all(parts.slice(i, i + 4).map(p => PHONE.send("rpc-reply", p)));
+}
+const rpcRefused = (rid, why) => rpcAnswer(rid, 403, "application/json", Buffer.from(JSON.stringify({error: {message: why, code: "app-board"}}))).catch(err => console.log("phone relay: rpc reply not sent: " + err.message));
+function rpcLoopback(c) {
+  const a = server.address() || {}, host = !a.address || a.address === "0.0.0.0" ? "127.0.0.1" : a.address === "::" ? "::1" : a.address;
+  const hostHeader = (host.includes(":") ? "[" + host + "]" : host) + ":" + a.port;
+  const data = c.body == null ? null : Buffer.from(c.body, "utf8");
+  const headers = {host: hostHeader, [APP_BOARD_HEADER]: "app", "x-nr-app": c.app, "x-nr-rpc": RPC_SECRET, ...(TOKEN ? {authorization: "Bearer " + TOKEN} : {}),
+    ...(data ? {"content-type": "application/json", "content-length": data.length} : {})};
+  return new Promise((resolve, reject) => {
+    const r = http.request({host, port: a.port, method: c.method, path: c.path, headers, timeout: 15000}, res => {
+      const bufs = []; let n = 0;
+      res.on("data", d => { n += d.length; if (n > RPC_RESPONSE_MAX) { r.destroy(new Error("answer too large")); return; } bufs.push(d); });
+      res.on("end", () => resolve({status: res.statusCode, type: String(res.headers["content-type"] || ""), buf: Buffer.concat(bufs)}));
+      res.on("error", reject);
+    });
+    r.on("timeout", () => r.destroy(new Error("timed out")));
+    r.on("error", reject);
+    if (data) r.write(data);
+    r.end();
+  });
+}
+if (RPC_SECRET) PHONE.on("rpc", b => { // not awaited: a slow call never holds up the next message (or an approval)
+  const c = rpcCheck(b);
+  if (c.error) { console.log("phone relay: rpc refused: " + c.error); if (c.rid) rpcRefused(c.rid, c.error); return; }
+  if (!rpcOk() || rpcRunning >= 8) { console.log("phone relay: rpc refused: too many calls"); return void rpcRefused(c.rid, "slow down: too many calls through the relay"); }
+  rpcRunning++;
+  rpcLoopback(c).then(r => rpcAnswer(c.rid, r.status, r.type, r.buf, c.etag), err => rpcAnswer(c.rid, 502, "application/json", Buffer.from(JSON.stringify({error: {message: "the bridge did not answer itself: " + err.message}}))))
+    .catch(err => console.log("phone relay: rpc reply not sent: " + err.message)).finally(() => { rpcRunning--; });
+});
+
 // The Agents panel's "Waiting for your OK" (#1702): the row of the agent that asked carries its open card (a permission
 // card before a blocked one, then the newest), and loses it when the last one closes. Called wherever a card opens or closes.
 function askJoin(agentId) {
@@ -3027,6 +3070,10 @@ function appBoardGate(req, res) {
   if (!appBoardRouteOk(req.method, url.pathname)) return refuse(403, "the app's board may not do this");
   const app = appBoardAppOf(h["x-nr-app"]); if (app.error) return refuse(403, app.error);
   if (!authorized(req)) return refuse(401, "this bridge wants its token", {code: "token"});
+  if (h["x-nr-rpc"] != null) { // the paired phone's call through the relay (rpc above): only with this process's own secret
+    if (!RPC_SECRET || !keyEquals(String(h["x-nr-rpc"]), RPC_SECRET)) return refuse(403, "x-nr-rpc is this bridge's own");
+    req.phoneRpc = true;
+  }
   req.appBoard = true; req.appBoardApp = app.app; res.boardKeyed = true; // boardKeyed: cors() adds nothing
   res.setHeader("cache-control", "no-store");
   return false;
@@ -3048,7 +3095,7 @@ function appKeyOk(req) {
   return typeof key === "string" && appKeyMatches(appKeys(), String(req.headers["x-nr-device"] || ""), key);
 }
 function actor(req) {
-  if (!req.actorIs) req.actorIs = actorOf({board: !!req.board, appKey: !req.board && appKeyOk(req), local: fromThisMac(req)});
+  if (!req.actorIs) req.actorIs = actorOf({board: !!req.board, appKey: !req.board && (!!req.phoneRpc || appKeyOk(req)), local: fromThisMac(req)}); // phoneRpc: the paired phone's device key signed the call
   return req.actorIs;
 }
 const personRefused = (res, message) => json(res, 403, {error: {message, code: "person-proof"}});

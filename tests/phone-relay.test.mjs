@@ -372,3 +372,119 @@ test("ON: a wrong typed code stores nothing; two phones answering one code cance
   await sleep(1800);
   assert.equal(existsSync(path.join(b2.state, "phone-relay", "pairing.json")), false, "the dialog's answer came too late to count");
 });
+
+// ================================================================ the app's board over the relay (rpc)
+const rid = () => R.b64u(crypto.randomBytes(16));
+test("rpc allowlist: exactly the app's board's routes; never a decision, pairing, forget, notices, a picture upload or a folded path", () => {
+  const ok = (method, p, extra = {}) => R.rpcCheck({rid: rid(), method, path: p, app: "chat", ...extra});
+  for (const r of APP_BOARD_ROUTES) {
+    const [m, p] = r.split(" ");
+    const c = ok(m, p, m === "POST" ? {body: "{}"} : {});
+    if (r === "POST /v1/shot") assert.match(c.error, /pictures/); else assert.equal(c.error, undefined, r);
+  }
+  for (const [m, p] of [["POST", "/v1/todos/12/action"], ["POST", "/v1/asks/abcdefgh12"], ["GET", "/v1/images/img_abc123"], ["POST", "/v1/agents/w-1:x/wrong"], ["GET", "/v1/board/thread?since=AbC_d-1"]])
+    assert.equal(ok(m, p, m === "POST" ? {body: "{}"} : {}).error, undefined, p);
+  const refused = [
+    ...[...BOARD_PHONE_ROUTES].map(r => r.split(" ")),
+    ["GET", "/v1/board/notices"], ["POST", "/v1/app-key"], ["GET", "/v1/asks"], ["POST", "/v1/asks"], ["GET", "/v1/asks/abcdefgh12"],
+    ["POST", "/v1/terminal/"], ["PUT", "/v1/terminal"], ["DELETE", "/v1/todos"], ["GET", "/v1/status#x"], ["GET", "/v1/status?a=<b>"],
+    ["POST", "/v1/agents/../wrong"], ["POST", "/v1/agents/./wrong"], ["GET", "/v1/images/img_abc123/../../status"], ["GET", "/v1/%73tatus"],
+    ["GET", "//v1/status"], ["GET", "/v1/STATUS"], ["POST", "/v1/chat/completions"], ["GET", "/health"],
+  ];
+  for (const [m, p] of refused) assert.ok(ok(m, p, m === "POST" ? {body: "{}"} : {}).error, m + " " + p);
+  assert.match(ok("POST", "/v1/asks/abcdefgh12", {body: JSON.stringify({decision: "allow"})}).error, /never decides/);
+  assert.match(ok("POST", "/v1/asks/abcdefgh12", {body: "{\"answers\":[],\"decision\":\"deny\"}"}).error, /never decides/);
+  assert.ok(ok("GET", "/v1/status", {body: "{}"}).error, "a read carries no body");
+  assert.ok(ok("POST", "/v1/terminal", {body: "x".repeat(3000)}).error, "too long for one envelope");
+  assert.ok(ok("POST", "/v1/terminal", {body: "[1]"}).error);
+  for (const app of ["all", "front-desk", "", null, "a/b"]) assert.ok(ok("GET", "/v1/status", {app}).error, String(app));
+  assert.equal(R.rpcCheck({rid: "short", method: "GET", path: "/v1/status", app: "chat"}).rid, undefined, "no rid: nobody to answer");
+});
+
+test("rpc replies: chunked under the relay's 4 KB, joined back byte for byte; a matching etag answers 'same'", () => {
+  const key = crypto.randomBytes(32), big = Buffer.from(JSON.stringify(Array.from({length: 4000}, (_, i) => ({i, r: crypto.randomBytes(6).toString("hex")}))));
+  const parts = R.rpcReplies(rid(), 200, "application/json", big);
+  assert.ok(parts.length > 3);
+  for (const p of parts) assert.ok(R.seal(key, "to-phone", R.newEnvelope("rpc-reply", p)).body.length <= R.MAX_BODY);
+  assert.deepEqual(R.rpcJoin(parts.reverse()), big);
+  const same = R.rpcReplies("x", 200, "application/json", big, parts[0].etag);
+  assert.equal(same.length, 1); assert.equal(same[0].same, true); assert.equal(same[0].data, undefined);
+  assert.equal(R.rpcReplies("x", 200, "t", crypto.randomBytes(400 * 1024)), null, "too big for the relay");
+});
+
+function plantPairing(phone) {
+  const ch = R.channelKeys(crypto.randomBytes(32), crypto.randomBytes(32));
+  phone.ch = ch;
+  return st => { mkdirSync(path.join(st, "phone-relay"), {recursive: true, mode: 0o700}); writeFileSync(path.join(st, "phone-relay", "pairing.json"), JSON.stringify({v: 1, key: R.b64u(ch.key), toPhone: ch.toPhone, toBridge: ch.toBridge, pid: ch.pid, device: phone.device, approve: phone.approve, name: "rpc", code: phone.code, pairedAt: Date.now(), lastUsedAt: Date.now()}), {mode: 0o600}); };
+}
+async function rpcCall(relay, phone, body, {devKey} = {}) {
+  const r = body.rid || rid();
+  await relay.post(phone.ch.toBridge, phone.envelope(phone.ch.key, "rpc", {app: "chat", ...body, rid: r}, devKey ? {devKey} : {}));
+  return r;
+}
+const rpcReply = (relay, phone, r) => {
+  const parts = relay.messages(phone.ch.toPhone).map(m => R.open(phone.ch.key, "to-phone", m)).filter(o => o && o.env.type === "rpc-reply" && o.env.body.rid === r).map(o => o.env.body);
+  if (!parts.length || parts.length < parts[0].n) return null;
+  const p = parts[0];
+  return {status: p.status, etag: p.etag, same: !!p.same, json: p.same ? null : JSON.parse(R.rpcJoin(parts).toString("utf8"))};
+};
+
+test("rpc OFF: --phone-relay-board on alone makes no request; with approvals on but board off, an rpc is dropped unanswered", async t => {
+  const relay = await fakeRelay(t);
+  const b = await bridge(t, {env: {BRIDGE_PHONE_RELAY_URL: relay.url, BRIDGE_PHONE_RELAY_BOARD: "on", BRIDGE_PHONE_IDLE_MS: "100", BRIDGE_PHONE_FAST_MS: "100"}});
+  await sleep(400);
+  assert.deepEqual(relay.hits, [], "phone relay off: nothing, whatever the board setting");
+  assert.doesNotMatch(b.out(), /phone relay/);
+  const phone = fakePhone();
+  const on = await bridge(t, {env: {BRIDGE_PHONE_RELAY: "on", BRIDGE_PHONE_RELAY_URL: relay.url}, before: plantPairing(phone)});
+  assert.doesNotMatch(on.out(), /board rides it/);
+  await rpcCall(relay, phone, {method: "GET", path: "/v1/status"});
+  await on.ask("rpc-off-card-01"); // a card out on the phone: only now does the bridge read the phone's topic
+  await until(() => /unknown type rpc/.test(on.out()));
+  assert.equal(relay.messages(phone.ch.toPhone).map(m => R.open(phone.ch.key, "to-phone", m)).filter(o => o && o.env.type === "rpc-reply").length, 0);
+  assert.equal((await on.req("GET", "/v1/status", {"x-nr-board": "app", "x-nr-app": "chat", "x-nr-rpc": "guess"})).status, 403, "no secret exists to match");
+});
+
+test("rpc ON: the paired phone reads and writes the app's board through the relay, as the app's board, and nothing more", async t => {
+  const relay = await fakeRelay(t), phone = fakePhone();
+  const b = await bridge(t, {env: {BRIDGE_PHONE_RELAY: "on", BRIDGE_PHONE_RELAY_BOARD: "on", BRIDGE_PHONE_RELAY_URL: relay.url, BRIDGE_PHONE_IDLE_MS: "100", BRIDGE_PHONE_FAST_MS: "100", BRIDGE_BOARD: "on"}, before: plantPairing(phone)});
+  assert.match(b.out(), /the app's board rides it too/);
+  // a read: the app's board's status (no phone field: that is the keyed board's only)
+  const r1 = await rpcCall(relay, phone, {method: "GET", path: "/v1/status"});
+  const s1 = await until(() => rpcReply(relay, phone, r1));
+  assert.equal(s1.status, 200); assert.equal(s1.json.appBoard, true); assert.equal(s1.json.phone, undefined);
+  // the same read with its etag: a one-message "same"
+  const r2 = await rpcCall(relay, phone, {method: "GET", path: "/v1/todos", etag: "x"});
+  const t1 = await until(() => rpcReply(relay, phone, r2));
+  const r3 = await rpcCall(relay, phone, {method: "GET", path: "/v1/todos", etag: t1.etag});
+  const t2 = await until(() => rpcReply(relay, phone, r3));
+  assert.equal(t2.same, true);
+  // a write: a chat message lands in the board's thread
+  const r4 = await rpcCall(relay, phone, {method: "POST", path: "/v1/terminal", body: JSON.stringify({text: "hello over the relay"})});
+  const w = await until(() => rpcReply(relay, phone, r4));
+  assert.equal(w.status, 200, JSON.stringify(w.json));
+  assert.match(b.out(), /\(app board\).*hello over the relay/);
+  // refused before anything runs: a decision, the phone routes, notices; each answered 403 with why
+  for (const [m, p, body] of [["POST", "/v1/asks/abcdefgh12", JSON.stringify({decision: "allow"})], ["POST", "/v1/phone/forget", "{}"], ["GET", "/v1/board/notices", null], ["POST", "/v1/app-key", "{}"]]) {
+    const r = await rpcCall(relay, phone, {method: m, path: p, ...(body ? {body} : {})});
+    const a = await until(() => rpcReply(relay, phone, r));
+    assert.equal(a.status, 403, p); assert.equal(a.json.error.code, "app-board");
+  }
+  assert.ok(existsSync(path.join(b.state, "phone-relay", "pairing.json")), "forget never ran");
+  // an rpc not signed by the paired device key: dropped, never answered
+  const other = crypto.generateKeyPairSync("ec", {namedCurve: "P-256"});
+  const r5 = await rpcCall(relay, phone, {method: "GET", path: "/v1/status"}, {devKey: other.privateKey});
+  await until(() => /device signature does not verify/.test(b.out()));
+  await sleep(300);
+  assert.equal(rpcReply(relay, phone, r5), null);
+  // the secret header from outside the process: refused
+  assert.equal((await b.req("GET", "/v1/status", {"x-nr-board": "app", "x-nr-app": "chat", "x-nr-rpc": "guess"})).status, 403);
+});
+
+test("rpc vectors (tests/fixtures/phone-relay-rpc-vectors.json, read by the Swift tests too): node's pieces join back to the body", () => {
+  const v = JSON.parse(readFileSync(new URL("./fixtures/phone-relay-rpc-vectors.json", import.meta.url), "utf8"));
+  assert.equal(R.rpcJoin(v.parts).toString("utf8"), v.body);
+  assert.ok(v.parts.length > 1, "more than one piece");
+  assert.equal(R.rpcJoin(v.empty).length, 0);
+  assert.deepEqual(R.rpcReplies("RID", 200, "application/json; charset=utf-8", Buffer.from(v.body)), v.parts, "the bridge still writes exactly these");
+});

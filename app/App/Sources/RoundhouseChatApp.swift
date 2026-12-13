@@ -138,6 +138,7 @@ struct OldBridgeView: View {
     @Environment(\.scenePhase) private var scenePhase
     @State private var settings = false
     @State private var cards = false
+    @State private var relay = false
 
     var body: some View {
         ZStack(alignment: .bottomLeading) {
@@ -159,6 +160,12 @@ struct OldBridgeView: View {
                                 .overlay(RoundedRectangle(cornerRadius: 10).stroke(RoundhouseTheme.grid, lineWidth: 1)))
                     }
                     .accessibilityIdentifier("shell.oldBridge.settings")
+                    Button { relay = true } label: {
+                        Text("Phone relay").foregroundStyle(RoundhouseTheme.text).padding(.horizontal, 16).frame(minHeight: 44)
+                            .background(RoundedRectangle(cornerRadius: 10).fill(RoundhouseTheme.panel)
+                                .overlay(RoundedRectangle(cornerRadius: 10).stroke(RoundhouseTheme.grid, lineWidth: 1)))
+                    }
+                    .accessibilityIdentifier("shell.oldBridge.relay")
                 }
             }
             .padding(16)
@@ -203,6 +210,7 @@ struct OldBridgeView: View {
             .environment(\.bridgeChatTheme, ChatScreen.theme)
             .roundhouseTheme(forceDark: true)
         }
+        .sheet(isPresented: $relay, onDismiss: retry) { RelaySheet(link: RelayBoard.link) { relay = false } }
         .sheet(isPresented: $settings, onDismiss: retry) {
             NavigationStack {
                 ScrollView { BridgeSettingsView(sessionKey: ChatAppHost.sessionKey, defaultURL: ChatAppHost.defaultBridgeURL).padding() }

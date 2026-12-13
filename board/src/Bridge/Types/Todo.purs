@@ -6,7 +6,7 @@ import Prelude
 
 import Bridge.Types.Image (Image, images)
 import Data.Argonaut.Core (Json, toArray, toString)
-import Data.Array (elem, filter, mapMaybe)
+import Data.Array (elem, filter, index, length, mapMaybe, null)
 import Data.Maybe (Maybe(..), fromMaybe)
 import Data.String (Pattern(..), stripPrefix, take)
 import Utils.Json (Many, arr, bool, boolOr, field, int, intOr, ints, many, num, obj, str, strOr, strs)
@@ -45,6 +45,10 @@ type Todo =
   , why :: Maybe String
   , steps :: Array String
   , doneWhen :: Maybe String
+  -- | To-do #295: one state per step (bridge/todos.mjs todoStepState; same order as `steps`) and whether his tap may tick
+  -- | them (`stepTicks`). A tell step's tick messages Claude; an input step asks for a value and is ticked by entering it.
+  , stepState :: Array StepState
+  , stepTicks :: Boolean
   , note :: Maybe Int
   , images :: Array Image -- to-do #212: its pictures (a question's note's, or --todo-image), shown in the detail
   , noDetail :: Boolean
@@ -124,6 +128,24 @@ type Todo =
   , status :: Maybe Status
   }
 
+-- | One step's state (to-do #295): ticked (by "user" or "claude"), a tell step, the label of the value it asks for and the
+-- | value entered.
+type StepState = { done :: Boolean, tell :: Boolean, input :: Maybe String, value :: Maybe String, by :: Maybe String }
+
+decodeStepState :: Json -> Maybe StepState
+decodeStepState j = do
+  o <- obj j
+  let some k = str o k >>= \v -> if v == "" then Nothing else Just v
+  pure { done: boolOr false o "done", tell: boolOr false o "tell", input: some "input", value: some "value", by: str o "by" }
+
+-- | The state of step i (0-based): an older bridge serves none, so every step reads unticked.
+stepAt :: Todo -> Int -> StepState
+stepAt t i = fromMaybe { done: false, tell: false, input: Nothing, value: Nothing, by: Nothing } (index t.stepState i)
+
+-- | "2/5" on a row whose steps are ticked by hand; Nothing on any other row.
+stepsProgress :: Todo -> Maybe String
+stepsProgress t = if t.stepTicks && not (null t.steps) then Just (show (length (filter _.done t.stepState)) <> "/" <> show (length t.steps)) else Nothing
+
 -- | A done row's chip (bridge/todos.mjs todoStatus): its words and tone (ok, claude, info, miss).
 type Status = { text :: String, tone :: String }
 
@@ -201,6 +223,8 @@ decodeTodo j = do
     , why: nonEmpty (str o "why")
     , steps: filter (_ /= "") (strs o "steps")
     , doneWhen: nonEmpty (str o "doneWhen")
+    , stepState: mapMaybe decodeStepState (arr o "stepState")
+    , stepTicks: boolOr false o "stepTicks"
     , note: int o "note"
     , images: images o "images"
     , noDetail: boolOr false o "noDetail"

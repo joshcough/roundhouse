@@ -44,6 +44,7 @@ facts todos open = htmlFacts $ TodosPanel.render
   , flash: Nothing
   , loaded: true
   , ticking: []
+  , stepDrafts: M.empty
   , open
   , changes: []
   , changesLoaded: false

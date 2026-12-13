@@ -182,10 +182,16 @@ public final class BoardRelay: Sendable {
     private static let log = Logger(subsystem: "BridgeChat", category: "board-relay")
     private let config: @Sendable () -> BridgeConfig
     private let session: URLSession
+    /// The second transport (docs/phone-approvals.md, "The app over the relay"): a checked call goes through the phone
+    /// relay instead of to the bridge's address. It answers nil when the app is not set to use the relay (then the call
+    /// goes to `config.baseURL` as always). The bridge checks the same route list again (bridge/phonerelay.mjs rpcCheck).
+    public typealias ViaRelay = @Sendable (_ method: String, _ path: String, _ body: String?) async -> PhoneLink.RpcAnswer??
+    private let viaRelay: ViaRelay?
 
     /// `config` is read at each call, so a token or address changed in Settings applies to the next one.
-    public init(config: @escaping @Sendable () -> BridgeConfig) {
+    public init(config: @escaping @Sendable () -> BridgeConfig, viaRelay: ViaRelay? = nil) {
         self.config = config
+        self.viaRelay = viaRelay
         let c = URLSessionConfiguration.ephemeral
         c.urlCache = nil
         c.requestCachePolicy = .reloadIgnoringLocalAndRemoteCacheData
@@ -219,6 +225,11 @@ public final class BoardRelay: Sendable {
         if let why = Self.refusal(r) {
             Self.log.notice("app board call refused \(r.id, privacy: .public) \(r.method, privacy: .public) \(r.path, privacy: .public): \(why, privacy: .public)")
             return .refused(r.id, why)
+        }
+        if let viaRelay, let answer = await viaRelay(r.method, r.path, r.body) {
+            guard let a = answer else { return BoardReply(id: r.id, status: 0) }   // the relay did not answer
+            if r.want == "bytes", a.status == 200 { return BoardReply(id: r.id, status: 200, type: a.type, body: a.body.base64EncodedString(), base64: true) }
+            return BoardReply(id: r.id, status: a.status, type: a.type, body: String(decoding: a.body, as: UTF8.self))
         }
         guard let q = urlRequest(r) else {
             Self.log.notice("app board call refused \(r.id, privacy: .public): the address does not parse")

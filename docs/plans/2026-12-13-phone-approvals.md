@@ -149,7 +149,12 @@ other way. The plaintext is an envelope:
 - Board (spago): the Phone section decodes and renders only when `status.phone` is present.
 - Swift: the package tests above (`swift test --filter PhoneRelay`).
 
-## Follow-up (not in this PR): the app over the relay
+## Follow-up: the app over the relay
+
+Done (2026-12-14) as described in docs/phone-approvals.md, "The app over the relay": rpc behind `--phone-relay-board on`,
+request etags instead of pushed deltas (one short "same" message per unchanged read), and the `relay/` Worker. The original
+note follows.
+
 
 Register more envelope types on the same channel: phone → bridge `rpc {method, path, body}` limited to an allowlist
 equal to APP_BOARD_ROUTES (the app's board already speaks only these), answered by bridge → phone `rpc-reply`

@@ -145,6 +145,8 @@ enum Shell: Equatable {
     }
 
     static func decision(defaults: UserDefaults = .standard) -> Decision {
+        // the board through the phone relay: no status read of the bridge's address (it may not be reachable at all)
+        if !MacRun.onMac, !ChatAppHost.hostedTests, RelayBoard.on(defaults: defaults) { return .shell(.board) }
         let base = ChatAppHost.config(defaults: defaults).baseURL
         return decide(onMac: MacRun.onMac, hostedTests: ChatAppHost.hostedTests, macBoard: MacShell.current(defaults: defaults),
                       seen: seen(base, defaults: defaults))
@@ -276,7 +278,7 @@ final class BoardShellPage: NSObject, WKNavigationDelegate, WKUIDelegate {
     /// The page is about to load again or has gone: its dictation ends (the view sets it).
     @ObservationIgnored var onUnload: () -> Void = {}
 
-    init(relay: BoardRelay = BoardRelay(config: BoardShell.relayConfig), folder: URL? = BoardShell.folder, dictation: Bool = true) {
+    init(relay: BoardRelay = BoardRelay(config: BoardShell.relayConfig, viaRelay: RelayBoard.viaRelay), folder: URL? = BoardShell.folder, dictation: Bool = true) {
         let config = WKWebViewConfiguration()
         config.setURLSchemeHandler(BoardSchemeHandler(folder: folder), forURLScheme: BoardShell.scheme)
         config.websiteDataStore = .default()   // the board's own prefs (lanes, tabs, draft) live in its localStorage
@@ -427,6 +429,9 @@ struct BoardShellView: View {
     @State private var dictation: BoardDictation?
     @State private var settings = false
     @State private var cards = false
+    /// The phone relay's sheet (RelayBoard): pairing, the board's switch, Phone approvals.
+    @State private var relay = false
+    @ObservedObject private var link = RelayBoard.link
     /// P3-R8: a sheet the page asked for takes no touch for its first 0.7 s (a tap already on its way lands on nothing).
     @State private var cardsLocked = false
     /// The address and token the page was loaded with.
@@ -436,7 +441,7 @@ struct BoardShellView: View {
     /// Settings' bridge address and token, as one value to compare.
     static func bridgeKey(_ defaults: UserDefaults = .standard) -> String {
         let c = ChatAppHost.config(defaults: defaults)
-        return c.baseURL.absoluteString + "|" + (c.token ?? "")
+        return c.baseURL.absoluteString + "|" + (c.token ?? "") + (RelayBoard.on(defaults: defaults) ? "|relay" : "")
     }
 
     var body: some View {
@@ -466,6 +471,18 @@ struct BoardShellView: View {
                     }
                     .accessibilityIdentifier("shell.cards")
                 }
+                Button { relay = true } label: {
+                    HStack(spacing: 6) {
+                        Image(systemName: "antenna.radiowaves.left.and.right").font(.system(size: 15))
+                        if !link.prompts.isEmpty { Text("\(link.prompts.count) waiting").font(.subheadline.weight(.semibold)) }
+                    }
+                    .foregroundStyle(link.prompts.isEmpty ? RoundhouseTheme.dim : .white)
+                    .padding(.horizontal, 12).frame(minWidth: 44, minHeight: 44)
+                    .background(link.prompts.isEmpty ? AnyView(chip) : AnyView(RoundedRectangle(cornerRadius: 10).fill(RoundhouseTheme.accent)))
+                    .contentShape(Rectangle())
+                }
+                .accessibilityLabel(link.prompts.isEmpty ? "Phone relay" : "Phone relay, \(link.prompts.count) waiting for your OK")
+                .accessibilityIdentifier("shell.relay")
                 if dictation?.listening == true {   // the microphone is never on without a native sign he can stop
                     Button { dictation?.stop() } label: {
                         HStack(spacing: 8) {
@@ -505,6 +522,13 @@ struct BoardShellView: View {
                 .toolbar { ToolbarItem(placement: .confirmationAction) { Button("Done") { settings = false } } }
             }
             .roundhouseTheme(forceDark: true)
+        }
+        .sheet(isPresented: $relay, onDismiss: {
+            // the relay switched on or off: the page starts again on its new transport, and the window decides again
+            if let page, loadedFor != Self.bridgeKey() { loadedFor = Self.bridgeKey(); page.load() }
+            settingsClosed()
+        }) {
+            RelaySheet(link: link) { relay = false }
         }
         .sheet(isPresented: $cards) {
             NavigationStack {
@@ -546,8 +570,8 @@ struct BoardShellView: View {
             let monitor = model.monitor
             monitor.panelVisible = true
             while !Task.isCancelled {
-                await monitor.tick()
-                Shell.rememberIfCurrent(monitor.caps, for: ChatAppHost.config().baseURL)
+                if RelayBoard.on() { await link.refresh() }   // the relay's prompts (Allow / Deny with Face ID), for the strip's capsule
+                else { await monitor.tick(); Shell.rememberIfCurrent(monitor.caps, for: ChatAppHost.config().baseURL) }
                 try? await Task.sleep(for: .seconds(5))
             }
         }

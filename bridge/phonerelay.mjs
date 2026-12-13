@@ -10,6 +10,8 @@
 
 import crypto from "node:crypto";
 import fs from "node:fs";
+import zlib from "node:zlib";
+import {appBoardRouteOk, appBoardAppOf} from "./board.mjs";
 
 export const PREFIX = "rh1.";
 export const MAX_BODY = 4000;            // relay message bytes (ntfy.sh keeps a text message up to 4096 bytes)
@@ -24,6 +26,9 @@ export function phoneRelaySetting(flagValue, envValue) {
   const on = v => ["1", "on", "true", "yes"].includes(String(v == null ? "" : v).trim().toLowerCase());
   return flagValue != null && flagValue !== "" ? on(flagValue) : on(envValue);
 }
+// The app's board over the relay (rpc, below): --phone-relay-board on, else BRIDGE_PHONE_RELAY_BOARD. Off by default, and
+// only ever on together with --phone-relay on.
+export const phoneRelayBoardSetting = phoneRelaySetting;
 // The relay URL: https only; plain http only to this Mac's loopback (tests). Answers {url} or {error}.
 export function relayUrl(raw) {
   const s = String(raw == null || raw === "" ? "https://ntfy.sh" : raw).trim().replace(/\/+$/, "");
@@ -175,10 +180,67 @@ export const IDLE_MS = 30 * 24 * 3600e3;   // a pairing unused this long is void
 export const POLL_MS = 6000;               // ntfy.sh allows about one request per 5 s per address, with a burst
 const printable = (v, n) => String(v == null ? "" : v).replace(/[^\x20-\x7e]/g, "").trim().slice(0, n);
 
+// ---- the app's board over the channel (docs/phone-approvals.md "The app over the relay"). The phone sends
+// rpc {rid, method, path, app, body, etag}, signed by its device key (no Face ID), so the allowlist is the app's board's
+// list exactly (bridge/board.mjs APP_BOARD_ROUTES and BOARD_ID_ROUTES): never a decision (Allow / Deny), pairing, forget,
+// notices or anything else. The server then runs the call through its own app-board gate, so the board's narrowing and
+// caps apply again. The answer is rpc-reply {rid, i, n, status, type, etag, z, data}: the response bytes, raw-deflated,
+// base64url, cut into RPC_CHUNK-character pieces (each relay message stays under 4 KB); or {rid, i: 0, n: 1, status,
+// type, etag, same: true} when the phone already holds those exact bytes (its etag matches).
+export const RPC_CHUNK = 2400, RPC_MAX_CHUNKS = 96, RPC_BODY_MAX = 2500, RPC_RESPONSE_MAX = 4 * 1024 * 1024;
+export const RPC_QUERY_RE = /^[A-Za-z0-9._~%&=+:,-]*$/;
+// On the app's board list but not over the relay: a picture upload is megabytes (the phone says so to him).
+export const RPC_NOT_OVER_RELAY = new Set(["POST /v1/shot"]);
+// A phone's rpc body, checked in full: {rid, method, path, pathname, app, body, etag}, or {error[, rid]} (with a rid the
+// phone is told why; without one there is no one to tell).
+export function rpcCheck(b) {
+  if (!b || typeof b !== "object" || typeof b.rid !== "string" || !/^[A-Za-z0-9_-]{22}$/.test(b.rid)) return {error: "bad rid"};
+  const fail = error => ({rid: b.rid, error});
+  if (b.method !== "GET" && b.method !== "POST") return fail("the app's board only reads (GET) and sends (POST)");
+  if (typeof b.path !== "string" || b.path.length > 1024 || !b.path.startsWith("/") || b.path.includes("#")) return fail("the app's board may not do this");
+  const q = b.path.indexOf("?"), pathname = q < 0 ? b.path : b.path.slice(0, q), query = q < 0 ? "" : b.path.slice(q + 1);
+  if (!RPC_QUERY_RE.test(query)) return fail("the app's board may not do this");
+  let parsed; try { parsed = new URL(pathname, "http://x").pathname; } catch { return fail("the app's board may not do this"); }
+  if (parsed !== pathname || /(^|\/)\.\.?(\/|$)/.test(pathname)) return fail("the app's board may not do this"); // nothing the URL parser would fold
+  if (!appBoardRouteOk(b.method, pathname)) return fail("the app's board may not do this");
+  if (RPC_NOT_OVER_RELAY.has(b.method + " " + pathname)) return fail("pictures are not sent through the relay");
+  const app = appBoardAppOf(b.app);
+  if (app.error) return fail(app.error);
+  if (b.etag != null && (typeof b.etag !== "string" || !/^[A-Za-z0-9_-]{1,64}$/.test(b.etag))) return fail("bad etag");
+  let body = null;
+  if (b.method === "GET") { if (b.body != null) return fail("a read carries no body"); }
+  else if (b.body != null) {
+    if (typeof b.body !== "string" || Buffer.byteLength(b.body) > RPC_BODY_MAX) return fail("too long to send through the relay");
+    let o; try { o = JSON.parse(b.body); } catch { return fail("the app's board sends JSON"); }
+    if (!o || typeof o !== "object" || Array.isArray(o)) return fail("the app's board sends a JSON object");
+    if (pathname.startsWith("/v1/asks/") && Object.prototype.hasOwnProperty.call(o, "decision")) return fail("the app's board never decides a card");
+    body = b.body;
+  }
+  return {rid: b.rid, method: b.method, path: b.path, pathname, app: app.app, body, etag: b.etag || ""};
+}
+export const rpcEtag = buf => b64u(crypto.createHash("sha256").update(buf).digest().subarray(0, 16));
+// The rpc-reply bodies for one answer (each is one envelope's body), or null when it is too big for the relay.
+export function rpcReplies(rid, status, type, buf, etag = "") {
+  const tag = rpcEtag(buf), head = {rid, status, type: String(type || "").slice(0, 100), etag: tag};
+  if (etag && etag === tag && status === 200) return [{...head, i: 0, n: 1, same: true}];
+  const data = b64u(zlib.deflateRawSync(buf)), n = Math.max(1, Math.ceil(data.length / RPC_CHUNK));
+  if (n > RPC_MAX_CHUNKS) return null;
+  return Array.from({length: n}, (_, i) => ({...head, i, n, z: "deflate-raw", data: data.slice(i * RPC_CHUNK, (i + 1) * RPC_CHUNK)}));
+}
+// The phone's side of rpcReplies (tests; the Swift twin is PhoneLink): the bytes, from all n pieces.
+export const rpcJoin = parts => zlib.inflateRawSync(unb64u([...parts].sort((a, b) => a.i - b.i).map(p => p.data).join("")));
+
 // createPhoneRelay({url, dir, codeDialog, hasWork, log, fetchImpl, now, pollMs}) — url: a checked relay URL; dir: the
 // pairing folder (<state>/phone-relay); codeDialog(text): the Mac dialog, answers the typed code or null; hasWork():
 // whether something waits on the phone (the bridge polls the phone's topic only then).
-export function createPhoneRelay({url, dir, codeDialog, hasWork = () => false, log = () => {}, fetchImpl, now = () => Date.now(), pollMs = POLL_MS}) {
+// board: the app's board rides the channel too (rpc): while paired, the bridge then polls the phone's topic all the time,
+// every idleMs, and every fastMs for ACTIVE_MS after the phone last sent something.
+export const ACTIVE_MS = 2 * 60 * 1000;
+export const pollCadence = url => /^https:\/\/ntfy\.sh$/.test(url) ? {idleMs: 15000, fastMs: POLL_MS} : {idleMs: 5000, fastMs: 1000};
+export function createPhoneRelay({url, dir, codeDialog, hasWork = () => false, log = () => {}, fetchImpl, now = () => Date.now(), pollMs = POLL_MS, board = false, idleMs, fastMs}) {
+  const cad = pollCadence(url);
+  idleMs = idleMs || cad.idleMs; fastMs = fastMs || cad.fastMs;
+  let activeAt = 0;
   const relay = relayClient(url, {fetchImpl});
   const file = dir + "/pairing.json";
   const seen = seenSet(now), handlers = new Map();
@@ -256,13 +318,13 @@ export function createPhoneRelay({url, dir, codeDialog, hasWork = () => false, l
         const msgs = await relay.poll(p.pk.topic, p.cursor || p.since);
         for (const m of msgs) { p.cursor = m.id; await onPairMessage(p, m.message); if (p.done) break; }
       }
-      if (paired && hasWork()) {
+      if (paired && (hasWork() || board)) {
         const msgs = await relay.poll(paired.toBridge, cursor || Math.floor(now() / 1000) - 30);
         for (const m of msgs) {
           cursor = m.id;
           const r = readFromPhone(paired.keyBuf, paired.devicePub, m.message, seen, now());
           if (r.error) { log("phone relay: message dropped: " + r.error); continue; }
-          touch();
+          touch(); activeAt = now();
           const h = handlers.get(r.env.type);
           if (!h) { log("phone relay: message dropped: unknown type " + printable(r.env.type, 20)); continue; }
           try { await h(r.body, r.env); } catch (err) { log("phone relay: " + r.env.type + ": " + err.message); }
@@ -275,7 +337,13 @@ export function createPhoneRelay({url, dir, codeDialog, hasWork = () => false, l
       lastNote = note;
     } finally { polling = false; }
   }
-  const timer = setInterval(() => { if ((pairing && !pairing.done) || (paired && hasWork())) tick(); }, pollMs);
+  // One tick every pollMs while pairing or a card is out on the phone (approvals), as before; with board on and a phone
+  // paired, also every fastMs while the phone is active and every idleMs otherwise.
+  let lastBoardPoll = 0;
+  const timer = setInterval(() => {
+    if ((pairing && !pairing.done) || (paired && hasWork())) return void tick();
+    if (board && paired) { const gap = now() - activeAt < ACTIVE_MS ? fastMs : idleMs; if (now() - lastBoardPoll >= gap - 5) { lastBoardPoll = now(); tick(); } }
+  }, board ? Math.min(pollMs, fastMs) : pollMs);
   timer.unref();
 
   return {

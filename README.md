@@ -29,7 +29,7 @@ the session to start its watcher (how it hears the board's chat). By hand, the w
 installer changes, approvals, phones, two profiles, updating, uninstalling and troubleshooting.
 
 The reference for each step by hand and the optional extras (the native app, GitHub To do rows, phone access over
-Tailscale, push) is [docs/install.md](docs/install.md).
+Tailscale, push) is [docs/install.md](docs/install.md). Every CLI command and flag: [docs/cli.md](docs/cli.md).
 
 ## Screenshots
 
@@ -75,7 +75,8 @@ More in [docs/architecture.md](docs/architecture.md).
 ## Development
 
 ```sh
-npm test                                         # the node tests
+npm test                                         # the node tests (tests/docs-check.test.mjs checks the docs against the code)
+node tools/docs-check.mjs --write                # regenerate docs/cli.md after a CLI flag change
 cd board && npm ci && npx spago test && npm run build   # the board; the build must equal bridge/board/
 cd swift && swift test                           # the Swift package
 ```

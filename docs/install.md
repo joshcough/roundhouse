@@ -227,7 +227,7 @@ The app is signed for the owner's team. On another team, change all three `DEVEL
 in `App/project.yml`; a free personal team must also delete the `SystemCapabilities` and `entitlements` blocks (see
 that README; not tried).
 
-On an iPhone or iPad: `DEVICE=<udid> tools/build-ipad.sh` (the default device ids are the owner's). It launches the
+On an iPhone or iPad: `DEVICE=<udid> app/tools/build-ipad.sh` (the default device ids are the owner's). It launches the
 app by the owner's bundle id, so after a bundle id change open it by hand. It writes the bridge address into
 `App/Sources/Secrets.swift` only when that file is missing, and `build-mac.sh` makes it without one: delete it before
 the device build, or set the bridge URL in the app's Settings.

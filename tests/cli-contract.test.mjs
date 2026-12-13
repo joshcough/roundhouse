@@ -86,6 +86,8 @@ test("contract: each command in the table sends exactly its request, text before
     ["--agent-queued", ["--agent-queued", "w1", "--label", "Later"], [["POST", "/v1/agents", {id: "w1", event: "upsert", state: "queued", label: "Later"}]]],
     ["--agent-ship", ["--agent-ship", "w1", "installed", "iPad + iPhone"], [["POST", "/v1/agents", {id: "w1", event: "upsert", ship: "installed", shipText: "iPad + iPhone"}]]],
     ["--agent-progress", ["--agent-progress", "w1", "--unit", "songs", "3", "10", "last one"], [["POST", "/v1/agents", {id: "w1", event: "progress", done: 3, total: 10, item: "last one", unit: "songs"}]]],
+    ["--agent-steps", ["--agent-steps", "w1", "Parse", "Tick"], [["POST", "/v1/agents", {id: "w1", event: "steps", steps: ["Parse", "Tick"]}]]],
+    ["--agent-step", ["--agent-step", "--undo", "/abs/wt", "2"], [["POST", "/v1/agents", {worktree: "/abs/wt", event: "step", n: 2, undo: true}]]],
     ["--agent-image", ["--agent-image", "w1", png], [["POST", "/v1/images", "8 bytes"], ["POST", "/v1/agents", {id: "w1", event: "image", image: "img_abc123"}]]],
     ["--agent-update", ["--agent-update", "w1", "--branch", "b2", "--commits", "abc1234"], [["POST", "/v1/agents", {id: "w1", event: "update", branch: "b2", commits: "abc1234"}]]],
     ["--agent-link-change", ["--agent-link-change", "w1", "r!4"], [["POST", "/v1/agents", {id: "w1", event: "link-change", change: "r!4"}]]],

@@ -168,7 +168,12 @@ render p =
         Just s | a.show.step && a.show.group /= "finished" -> HH.div [ cls [ "step", "dim" ], testId ("ai.agents.step." <> a.id) ] (refsHtml p.refs (stepLine p.tz p.now a s))
         _ -> HH.text ""
     , case a.show.bar of
-        Just b | a.show.group /= "finished" -> HH.div [ cls [ "progress", "dim" ], testId ("ai.agents.progress." <> a.id) ] [ HH.text (show (round b.done) <> " of " <> show (round b.total)) ]
+        -- a <progress> element, never a style attribute (the board's CSP refuses those)
+        Just b | a.show.group /= "finished" ->
+          HH.div [ cls [ "progress", "dim" ], testId ("ai.agents.progress." <> a.id) ]
+            ( [ HH.progress [ cls [ "pbar", "tone-" <> a.show.tone ], HP.max b.total, HP.value b.done, HP.attr (HH.AttrName "aria-label") (show (round b.done) <> " of " <> show (round b.total)) ] [] ]
+                <> (if null a.steps then [ HH.text (show (round b.done) <> " of " <> show (round b.total)) ] else []) -- a steps row's line already says "Step k of N"
+            )
         _ -> HH.text ""
     , meta a
     ]
@@ -186,6 +191,7 @@ render p =
   details a =
     HH.div [ cls [ "details" ], testId ("ai.agents.details." <> a.id) ]
       ( where_ a
+          <> (if null a.steps then [] else [ section "Steps", HH.ol [ cls [ "steps" ], testId ("ai.agents.steps." <> a.id) ] (map (\st -> HH.li [ cls [ clsIf st.done "done" ] ] [ HH.span [ cls [ "tick" ], HP.attr (HH.AttrName "aria-label") (if st.done then "done" else "not done") ] [ HH.text (if st.done then "✓" else "○") ], HH.text (" " <> st.text) ]) a.steps) ])
           <> (if a.brief == "" then [] else [ section "Brief", HH.div [ cls [ "brief" ], testId ("ai.agents.brief." <> a.id) ] [ HH.text a.brief ] ])
           <>
             ( if null a.messages then []

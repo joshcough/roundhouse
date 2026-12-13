@@ -38,6 +38,17 @@ final class TodoDetailTests: XCTestCase {
         XCTAssertNil(try JSONDecoder().decode(TodoItem.self, from: Data(#"{"id": 9}"#.utf8)).from, "an older bridge's row: no from")
     }
 
+    /// To-do #283: the parts decode (empty ones dropped) and count as a detail; `code` is monospaced, an unpaired backtick stays.
+    func testDecodesThePartsAndInlineCode() throws {
+        let t = try JSONDecoder().decode(TodoItem.self, from: Data(#"{"id": 4, "title": "T", "why": "w", "steps": ["a", "", "b"], "doneWhen": ""}"#.utf8))
+        XCTAssertEqual([t.why, t.doneWhen], ["w", nil]); XCTAssertEqual(t.steps, ["a", "b"]); XCTAssertTrue(t.hasParts); XCTAssertTrue(t.hasDetail)
+        XCTAssertFalse(try JSONDecoder().decode(TodoItem.self, from: Data(#"{"id": 5, "title": "Old", "detail": "x"}"#.utf8)).hasParts)
+        let a = TodoText.inline("run `npm test` then `x")
+        XCTAssertEqual(String(a.characters), "run npm test then `x")
+        let code = a.runs.filter { $0.inlinePresentationIntent == .code }.map { String(a[$0.range].characters) }
+        XCTAssertEqual(code, ["npm test"])
+    }
+
     func testTheChangeABranchLinks() throws {
         let changes = ChangesStore(makeClient: { self.client("http://127.0.0.1:9") }, defaults: defaults())
         let s = TodosStore(makeClient: { self.client("http://127.0.0.1:9") }, defaults: defaults())

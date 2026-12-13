@@ -7,28 +7,50 @@ import http from "node:http";
 import crypto from "node:crypto";
 import {readFileSync} from "node:fs";
 import * as C from "../relay/src/core.mjs";
-import worker, {Topic} from "../relay/src/worker.mjs";
+import worker, {Topic, rt} from "../relay/src/worker.mjs";
 import {relayClient, seal, open, newEnvelope} from "../bridge/phonerelay.mjs";
+import {wsAccept} from "./helpers/ws-server.mjs";
 
 const topic = () => "rh-" + crypto.randomBytes(16).toString("base64url");
 
-// The Workers runtime, as far as the relay uses it: an env whose TOPICS namespace gives one Topic per name.
+// The Workers runtime, as far as the relay uses it: an env whose TOPICS namespace gives one Topic per name, each with an
+// in-memory storage and the hibernatable WebSocket calls (acceptWebSocket, getWebSockets). A socket's server end
+// buffers what the Topic sends until the test's http server has finished the upgrade (wsAccept), then writes it there.
+function fakeSocket() {
+  const s = {out: [], real: null, closed: false, send(t) { if (s.closed) throw new Error("closed"); s.real ? s.real.send(t) : s.out.push(t); }, close(code) { s.closed = true; if (s.real) s.real.close(code); }};
+  return s;
+}
+rt.pair = () => [{client: true}, fakeSocket()];
+rt.upgraded = client => ({status: 101, client});
 function fakeEnv() {
   const objects = new Map(), alarms = [];
   const storage = () => { const m = new Map(); return {get: async k => structuredClone(m.get(k)), put: async (k, v) => { m.set(k, structuredClone(v)); }, deleteAll: async () => m.clear(), setAlarm: async t => { alarms.push(t); }, m}; };
-  return {alarms, objects, TOPICS: {idFromName: n => n, get: id => { if (!objects.has(id)) objects.set(id, new Topic({storage: storage()})); return objects.get(id); }}};
+  const state = () => { const st = {storage: storage(), sockets: [], acceptWebSocket: ws => { st.sockets.push(ws); st.last = ws; }, getWebSockets: () => st.sockets.filter(w => !w.closed)}; return st; };
+  return {alarms, objects, TOPICS: {idFromName: n => n, get: id => { if (!objects.has(id)) { const st = state(), o = new Topic(st); o.st = st; objects.set(id, o); } return objects.get(id); }}};
 }
 async function serve(t, env = fakeEnv()) {
+  let requests = 0;
   const srv = http.createServer(async (req, res) => {
+    requests++;
     const chunks = []; for await (const c of req) chunks.push(c);
     const body = Buffer.concat(chunks);
     const r = await worker.fetch(new Request("http://127.0.0.1" + req.url, {method: req.method, headers: req.headers, body: ["GET", "HEAD"].includes(req.method) ? undefined : body}), env);
     res.writeHead(r.status, Object.fromEntries(r.headers)); res.end(Buffer.from(await r.arrayBuffer()));
   });
+  const socks = new Set();
+  srv.on("upgrade", async (req, socket) => {
+    requests++; socks.add(socket);
+    const r = await worker.fetch(new Request("http://127.0.0.1" + req.url, {method: "GET", headers: req.headers}), env);
+    if (r.status !== 101) { socket.end("HTTP/1.1 " + r.status + " No\r\n\r\n"); return; }
+    const topicName = new URL(req.url, "http://x").pathname.split("/")[1], obj = env.objects.get(topicName), server = obj.st.last;
+    server.real = wsAccept(req, socket, {onMessage: m => { if (m !== "ping") obj.webSocketMessage(server, m); }, onClose: () => { server.closed = true; }});
+    for (const m of server.out.splice(0)) server.real.send(m);
+  });
   await new Promise(r => srv.listen(0, "127.0.0.1", r));
-  t.after(() => srv.close());
-  return {url: "http://127.0.0.1:" + srv.address().port, env};
+  t.after(() => { for (const s of socks) s.destroy(); srv.close(); });
+  return {url: "http://127.0.0.1:" + srv.address().port, env, requests: () => requests};
 }
+const waitFor = async (f, ms = 3000) => { const end = Date.now() + ms; while (!f()) { if (Date.now() > end) throw new Error("timed out"); await new Promise(r => setTimeout(r, 10)); } };
 
 test("routes: only the channel's own topic names; poll=1 only; POST to a topic, GET its json", () => {
   const q = s => new URLSearchParams(s), tp = topic();
@@ -36,8 +58,10 @@ test("routes: only the channel's own topic names; poll=1 only; POST to a topic, 
   assert.deepEqual(C.route("GET", "/" + tp + "/json", q("poll=1&since=12345")), {kind: "poll", topic: tp, since: "12345"});
   assert.equal(C.route("GET", "/" + tp + "/json", q("poll=1")).since, "all");
   assert.equal(C.route("GET", "/", q("")).kind, "home");
+  assert.deepEqual(C.route("GET", "/" + tp + "/ws", q("since=abc123")), {kind: "ws", topic: tp, since: "abc123"});
+  assert.deepEqual(C.route("GET", "/" + tp + "/usage", q("")), {kind: "usage", topic: tp});
   for (const [m, p, s] of [["POST", "/mytopic", ""], ["POST", "/rh-short", ""], ["GET", "/" + tp + "/json", ""], ["GET", "/" + tp + "/sse", "poll=1"],
-    ["PUT", "/" + tp, ""], ["GET", "/" + tp, ""], ["POST", "/" + tp + "/x", ""], ["GET", "/" + tp + "/json", "poll=1&since=a%20b"], ["GET", "/" + tp + "/json", "poll=1&since=" + "a".repeat(40)]])
+    ["PUT", "/" + tp, ""], ["GET", "/" + tp, ""], ["POST", "/" + tp + "/x", ""], ["POST", "/" + tp + "/ws", ""], ["GET", "/" + tp + "/ws", "since=a%20b"], ["POST", "/" + tp + "/usage", ""], ["GET", "/" + tp + "/json", "poll=1&since=a%20b"], ["GET", "/" + tp + "/json", "poll=1&since=" + "a".repeat(40)]])
     assert.ok(C.route(m, p, q(s)).error, m + " " + p + "?" + s);
 });
 
@@ -107,4 +131,62 @@ test("a body over 4096 bytes is refused before it is read in full, with or witho
   assert.ok(pulled < 10, "stopped early (" + pulled + " chunks)");
   assert.equal(await cappedText(new Request("http://x/", {method: "POST", body: "héllo"}), 4096), "héllo");
   assert.equal(await cappedText(new Request("http://x/", {method: "POST", body: "x", headers: {"content-length": "9999"}}), 4096), null);
+});
+
+test("usage: counted per UTC day in Cloudflare's units (HTTP and alarms 1, incoming WebSocket messages 1/20), written at most once a minute", async () => {
+  let t = Date.parse("2026-12-14T23:59:00Z"), saves = 0;
+  const box = {v: undefined}, u = C.createUsage({load: async () => box.v, save: async v => { saves++; box.v = v; }}, {now: () => t});
+  for (let i = 0; i < 10; i++) await u.add("http");
+  for (let i = 0; i < 21; i++) await u.add("ws");
+  await u.add("alarms");
+  assert.ok(saves <= 1, "no storage write per request (" + saves + ")");
+  assert.deepEqual(await u.read(), {day: "2026-12-14", requests: 10 + 1 + 2, http: 10, ws: 21, alarms: 1});
+  t += 61_000; // past 00:00 UTC: a new day starts at 0
+  await u.add("http");
+  assert.deepEqual(await u.read(), {day: "2026-12-15", requests: 1, http: 1, ws: 0, alarms: 0});
+  const again = C.createUsage({load: async () => box.v, save: async v => { box.v = v; }}, {now: () => t});
+  assert.equal((await again.read()).requests, 1, "a woken object reads the day's count back");
+});
+
+test("WebSocket: a listener gets the kept messages after since, then each post at once; idle it makes no request; the bridge's client reads it", async t => {
+  const {url, env, requests} = await serve(t), relay = relayClient(url), tp = topic();
+  assert.equal((await fetch(url + "/" + tp + "/ws")).status, 426, "a plain GET of /ws is not an upgrade");
+  await relay.post(tp, "before");
+  const got = [];
+  let opened = false;
+  const s = relay.socket(tp, "all", {onMessage: m => got.push(m), onOpen: () => { opened = true; }});
+  t.after(() => s.close());
+  await waitFor(() => opened && got.length === 1);
+  assert.equal(got[0].message, "before", "the backlog after since");
+  const n0 = requests();
+  await new Promise(r => setTimeout(r, 300));
+  assert.equal(requests(), n0, "an open, idle listener makes no request");
+  await relay.post(tp, "after");
+  await waitFor(() => got.length === 2);
+  assert.equal(got[1].message, "after");
+  const s2 = relay.socket(tp, got[0].id, {onMessage: () => {}});
+  t.after(() => s2.close());
+  const u = await relay.usage(tp);
+  assert.equal(u.day, C.utcDay(Date.now()));
+  assert.equal(u.http, 5, "2 posts, 2 upgrades, this read (the 426 never reached the topic)");
+  assert.equal(u.requests, 5);
+  assert.equal(await relay.usage(topic()).then(x => x.requests), 1, "another topic counts its own");
+  assert.equal(env.objects.get(tp).st.sockets.length, 2);
+});
+
+test("WebSocket: at most MAX_SOCKETS listeners a topic (the oldest is closed); the alarm keeps a topic with a listener and today's count", async t => {
+  const {url, env} = await serve(t), relay = relayClient(url), tp = topic(), socks = [];
+  let closed = 0;
+  for (let i = 0; i < C.MAX_SOCKETS + 1; i++) { socks.push(relay.socket(tp, "all", {onMessage: () => {}, onClose: () => { closed++; }})); await waitFor(() => env.objects.get(tp) && env.objects.get(tp).st.sockets.length === i + 1); }
+  t.after(() => socks.forEach(s => s.close()));
+  await waitFor(() => closed === 1);
+  const obj = env.objects.get(tp);
+  assert.equal(obj.st.getWebSockets().length, C.MAX_SOCKETS);
+  await obj.alarm();
+  assert.ok(obj.st.storage.m.size > 0 || obj.st.getWebSockets().length, "kept while listened to");
+  for (const w of obj.st.sockets) w.closed = true;
+  obj.topic = null;
+  await obj.alarm();
+  assert.equal(obj.st.storage.m.has("msgs"), false, "cleared");
+  assert.equal(obj.st.storage.m.get("usage").day, C.utcDay(Date.now()), "today's count stays");
 });

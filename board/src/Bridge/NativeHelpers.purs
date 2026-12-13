@@ -1,0 +1,122 @@
+-- | The board inside the app (docs/plans/2026-12-11-native-shell.md, step 2, "The board's second transport"): the page
+-- | has no network, so every bridge call is a message to native code (Bridge.Native), which checks it, adds the token and
+-- | the app's headers and calls the bridge. This is the pure half: the message for each call and what its reply means.
+module Bridge.NativeHelpers
+  ( NativeRequest
+  , NativeReply
+  , nativePath
+  , getRequest
+  , postRequest
+  , imageRequest
+  , shotRequest
+  , replyOf
+  , bytesOf
+  , outsideBridge
+  , DictationEvent
+  , decodeNativeEvent
+  , dictationMessage
+  , cardsMessage
+  , maxDraft
+  ) where
+
+import Prelude
+
+import Bridge.Api (ApiError(..), answerOf)
+import Data.Argonaut.Core (Json, fromNumber, fromObject, fromString, stringify, toObject)
+import Data.Tuple (Tuple(..))
+import Foreign.Object as O
+import Utils.Json (boolOr, str, strOr)
+import Data.Either (Either(..), note)
+import Data.Maybe (Maybe(..))
+import Data.String (Pattern(..), stripPrefix, take)
+
+-- | The message (v 1), less its id, which Bridge.Native numbers ("b<n>", for the log). A JSON body is its text; a
+-- | picture is base64 (postMessage carries no ArrayBuffer).
+type NativeRequest =
+  { v :: Int
+  , method :: String -- GET | POST
+  , path :: String -- /v1/...
+  , want :: String -- json | bytes
+  , body :: Maybe String
+  , bodyType :: Maybe String -- application/json | image/png | image/jpeg
+  , bodyBase64 :: Boolean
+  }
+
+-- | The reply: status 0 is "the bridge was not reached" (down, timed out, cancelled); a relay refusal is a 403 with
+-- | code app-board. `base64` only for `want: "bytes"` with status 200.
+type NativeReply = { status :: Int, type :: String, body :: String, base64 :: Boolean }
+
+outsideBridge :: ApiError
+outsideBridge = Refused "the board asked for an address outside the bridge"
+
+-- | The board's paths are relative to /board/ (../v1/x?y); the relay's are the bridge's own (/v1/x?y). Anything else is
+-- | refused here and nothing is sent.
+nativePath :: String -> Either ApiError String
+nativePath p = note outsideBridge (stripPrefix (Pattern "../v1/") p <#> \rest -> "/v1/" <> rest)
+
+getRequest :: String -> Either ApiError NativeRequest
+getRequest p = nativePath p <#> \path -> { v: 1, method: "GET", path, want: "json", body: Nothing, bodyType: Nothing, bodyBase64: false }
+
+postRequest :: String -> Json -> Either ApiError NativeRequest
+postRequest p b = nativePath p <#> \path -> { v: 1, method: "POST", path, want: "json", body: Just (stringify b), bodyType: Just "application/json", bodyBase64: false }
+
+-- | A picture's bytes (GET /v1/images/<id>, /v1/shots/<name>): the relay answers them base64.
+imageRequest :: String -> Either ApiError NativeRequest
+imageRequest p = nativePath p <#> \path -> { v: 1, method: "GET", path, want: "bytes", body: Nothing, bodyType: Nothing, bodyBase64: false }
+
+-- | POST /v1/shot: his picture, its bytes base64, declared as what they are.
+shotRequest :: String -> String -> NativeRequest
+shotRequest mime b64 = { v: 1, method: "POST", path: "/v1/shot", want: "json", body: Just b64, bodyType: Just mime, bodyBase64: true }
+
+-- | A JSON reply as Bridge.Api's fetch would word it. A negative status is a reply that was not the agreed shape.
+replyOf :: NativeReply -> Either ApiError Json
+replyOf r
+  | r.status == 0 = Left Unreachable
+  | r.status < 0 = Left BadAnswer
+  | otherwise = answerOf r.status r.body
+
+-- | A picture's reply: its type and base64 bytes on a 200, else the error as any reply words it (a 200 that is not
+-- | bytes is not understood).
+bytesOf :: NativeReply -> Either ApiError { mime :: String, base64 :: String }
+bytesOf r
+  | r.status == 200 && r.base64 = Right { mime: r.type, base64: r.body }
+  | r.status == 200 = Left BadAnswer
+  | otherwise = case replyOf r of
+      Left e -> Left e
+      Right _ -> Left BadAnswer
+
+-- | Steps 3 to 5 (docs/plans/2026-12-11-native-shell.md, "Step 4"): the app's native side of the chat. The page asks
+-- | (`nrNative`, fire and forget) and the app answers with an `nr-native` event on window. Dictation: the app's engine
+-- | listens and keeps the text logic (Apple's live words, the Mac's Whisper pass); each event carries the whole new box
+-- | (`text`) and the box it replaces (`was`), and the page takes it only while its box is still `was` (his edit wins).
+type DictationEvent = { listening :: Boolean, refining :: Boolean, note :: String, was :: Maybe String, text :: Maybe String }
+
+-- | An `nr-native` event's detail; Nothing for anything that is not a dictation event (ignored).
+decodeNativeEvent :: Json -> Maybe DictationEvent
+decodeNativeEvent j = do
+  o <- toObject j
+  k <- str o "kind"
+  if k /= "dictation" then Nothing
+  else Just
+    { listening: boolOr false o "listening"
+    , refining: boolOr false o "refining"
+    , note: strOr "" o "note"
+    , was: str o "was"
+    , text: str o "text"
+    }
+
+-- | The most of the box sent with a start (the composer's own cap).
+maxDraft :: Int
+maxDraft = 20000
+
+-- | {v: 1, op: "dictation", action: start | stop | cancel, draft}: the box goes only with a start (the base the words
+-- | are added to).
+dictationMessage :: String -> String -> Json
+dictationMessage action draft = fromObject (O.fromFoldable
+  ( [ Tuple "v" (fromNumber 1.0), Tuple "op" (fromString "dictation"), Tuple "action" (fromString action) ]
+      <> (if action == "start" then [ Tuple "draft" (fromString (take maxDraft draft)) ] else [])
+  ))
+
+-- | {v: 1, op: "cards"}: the app opens its own Allow / Deny sheet (the page never decides a card).
+cardsMessage :: Json
+cardsMessage = fromObject (O.fromFoldable [ Tuple "v" (fromNumber 1.0), Tuple "op" (fromString "cards") ])

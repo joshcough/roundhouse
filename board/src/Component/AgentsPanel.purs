@@ -1,0 +1,280 @@
+-- | The Agents panel (the web twin of AgentsPanel.swift / web/agents.js): Now (Needs a look, Working, Not started;
+-- | empty groups hidden) and Finished with "Show older". Group, icon, colour and sentence come from the row's `show`;
+-- | only the time tokens are filled here. Batch 2: a click (or Enter on the cursor's row) opens a row to its brief, the
+-- | thread between the main session and the agent, its report (Markdown) and the pictures it made, as AgentsPanel.swift.
+module Component.AgentsPanel
+  ( Props
+  , render
+  , rowIds
+  ) where
+
+import Prelude
+
+import Bridge.Types.Agent (Agent)
+import Bridge.Types.Change (Change)
+import Bridge.Types.Todo (Todo)
+import Component.Markdown as Markdown
+import Component.Refs (RefCtx, refChips, refsHtml)
+import Data.Map (Map)
+import Halogen.HTML.Events as HE
+import CSS.Class (cls, clsIf)
+import Component.Action (Action(..))
+import Component.RowActions (agentBar)
+import Component.RowActions as RowActions
+import Component.AgentsHelpers (StartedBy(..), WorkView, finishedRows, groups, hiddenRows, hideable, icon, inGroup, isHidden, isJob, jobFailLine, jobStatus, kept, stepLine, times, kindCount, kindName, kinds, line, links, nowRows, startedBy, visibleRows, workerTag, wrongable)
+import Component.View (button, domId, empty, picture, testId)
+import Data.Array (catMaybes, concatMap, elem, filter, length, null)
+import Data.Int (round)
+import Data.Maybe (Maybe(..), maybe)
+import Data.String (Pattern(..), contains, joinWith, take, toLower)
+import Data.Tuple (Tuple(..))
+import Halogen.HTML as HH
+import Halogen.HTML.Properties as HP
+
+type Props =
+  { refs :: RefCtx -- #58 / !69 in its text as links (Component.Refs)
+  , agents :: Array Agent -- the Work lane's rows (system rows already gone); `work` says which of them are drawn
+  , work :: WorkView
+  , tab :: String
+  , finished :: Maybe Int
+  , olderMore :: Boolean
+  , now :: Number
+  , tz :: Number
+  , filter :: String
+  , cursor :: Maybe String
+  , flash :: Maybe String
+  , loaded :: Boolean
+  , open :: Array String
+  , images :: Map String String
+  , zoomed :: Array String
+  , changes :: Array Change
+  , todos :: Array Todo
+  , wrongAsk :: Maybe String
+  , wrongSending :: Array String
+  , wrongNote :: Maybe { id :: String, text :: String }
+  }
+
+shown :: Props -> Array Agent -> Array Agent
+shown p = filter (\a -> p.filter == "" || contains (Pattern (toLower p.filter)) (toLower (a.label <> " " <> a.id)))
+
+-- | The rows the kind chips and hide rules leave.
+vis :: Props -> Array Agent
+vis p = visibleRows p.work p.agents
+
+-- | The rows in screen order (the cursor walks them).
+rowIds :: Props -> Array String
+rowIds p = map (\a -> "agent:" <> a.id) (if p.tab == "finished" then shown p (finishedRows (vis p)) else concatMap (\(Tuple g _) -> inGroup g (shown p (nowRows (vis p)))) groups)
+
+render :: forall w. Props -> HH.HTML w Action
+render p =
+  HH.div [ cls [ "panel-body" ], testId "ai.agents.panel" ]
+    [ HH.div [ cls [ "subtabs", "work-bar" ] ]
+        [ button [ "subtab", clsIf (p.tab /= "finished") "on" ] "ai.agents.tab.running" (AgentsTab "now") ("Now " <> show (length (nowRows (vis p))))
+        , button [ "subtab", clsIf (p.tab == "finished") "on" ] "ai.agents.tab.finished" (AgentsTab "finished") ("Finished " <> show finishedCount)
+        , HH.span [ cls [ "kinds" ], HP.attr (HH.AttrName "role") "group", HP.attr (HH.AttrName "aria-label") "Show kinds" ] (map kindChip kinds)
+        ]
+    , if p.tab == "finished" then finished else now
+    , hiddenLine
+    ]
+  where
+  -- the server's Finished count (agentsCounts: the rows it lists as finished, older ones too, system jobs only when shown):
+  -- less the loaded rows a chip or a rule takes away
+  finishedCount = case p.finished of
+    Just n -> max 0 (n - (length (finishedRows p.agents) - length (finishedRows (vis p))))
+    Nothing -> length (finishedRows (vis p))
+  tabRows = if p.tab == "finished" then finishedRows p.agents else nowRows p.agents
+  -- Agents / Jobs / Services: a toggle chip each with its count in this tab (shown on or off); never all off
+  kindChip k =
+    let
+      on = not (elem k p.work.kindsOff)
+      n = kindCount p.work k tabRows
+    in
+      HH.button
+        [ cls [ "chip", "kind", clsIf on "on" ]
+        , HP.type_ HP.ButtonButton
+        , HE.onClick \_ -> WorkKind k
+        , testId ("ai.agents.kind." <> k)
+        , HP.attr (HH.AttrName "aria-pressed") (if on then "true" else "false")
+        , HP.title ((if on then "Hide " else "Show ") <> toLower (kindName k) <> " in this list")
+        ]
+        [ HH.text (kindName k <> " "), HH.span [ cls [ "n" ] ] [ HH.text (show n) ] ]
+  -- "3 hidden · Show": the rows "Hide rows like this" took away; Show draws them dimmed with Unhide, for now
+  hiddenLine =
+    let
+      n = length (hiddenRows p.work tabRows)
+    in
+      if n == 0 then HH.text ""
+      else
+        HH.div [ cls [ "hidden-line", "dim" ], testId "ai.agents.hidden" ]
+          [ HH.text (show n <> " hidden · ")
+          , HH.button [ cls [ "linkish" ], HP.type_ HP.ButtonButton, HE.onClick \_ -> RevealHidden (not p.work.reveal), testId "ai.agents.hidden.toggle" ] [ HH.text (if p.work.reveal then "Hide again" else "Show") ]
+          ]
+  now =
+    let
+      rows = shown p (nowRows (vis p))
+    in
+      if null rows then empty "ai.agents.empty" (if p.loaded then "Nothing working." else "Loading…")
+      else HH.div [ cls [ "rows" ] ] (concatMap group groups)
+  group (Tuple g title) =
+    let
+      rows = inGroup g (shown p (nowRows (vis p)))
+    in
+      if null rows then []
+      else [ HH.h3 [ cls [ "group", clsIf (g == "look") "look" ], testId ("ai.agents.group." <> g) ] [ HH.text title ] ] <> map row rows
+  finished =
+    let
+      rows = shown p (finishedRows (vis p))
+    in
+      HH.div [ cls [ "rows" ] ]
+        ( (if null rows then [ empty "ai.agents.empty" "Nothing finished yet." ] else map row rows)
+            <> (if p.olderMore then [ button [ "more" ] "ai.agents.older" OlderAgents "Show older" ] else [])
+        )
+  row a =
+    let
+      id = "agent:" <> a.id
+      isOpen = elem a.id p.open
+      hiddenNow = isHidden p.work.hidden a
+    in
+      HH.div [ cls [ "row", "agent", clsIf (isJob a) "job", clsIf hiddenNow "hidden-row", clsIf isOpen "open", clsIf (p.cursor == Just id) "cur", clsIf (p.flash == Just id) "flash" ], HP.id (domId id), testId ("ai.agents.row." <> a.id) ]
+        ( [ HH.div [ cls [ "row-head" ] ]
+              [ HH.button
+                  [ cls [ "row-btn" ]
+                  , HP.type_ HP.ButtonButton
+                  , HE.onClick \_ -> ToggleAgent a.id
+                  , HP.attr (HH.AttrName "aria-expanded") (if isOpen then "true" else "false")
+                  , testId ("ai.agents.open." <> a.id)
+                  ]
+                  [ HH.span [ cls [ "icon", "tone-" <> a.show.tone ], HP.attr (HH.AttrName "aria-hidden") "true" ] [ HH.text (icon a.show.kind) ]
+                  , HH.span [ cls [ "src-tag", "worker-" <> a.worker ], testId ("ai.agents.worker." <> a.id) ] [ HH.span [ cls [ "src-kind" ] ] [ HH.text (workerTag a.worker) ] ]
+                  , HH.span [ cls [ "title" ] ] [ HH.text a.label ]
+                  , if isJob a then HH.span [ cls [ "jobstatus", "tone-" <> a.show.tone ], testId ("ai.agents.jobstatus." <> a.id), HP.title (times p.tz p.now a).title ] [ HH.text (jobStatus p.now a) ]
+                    else HH.span [ cls [ "mono", "dim" ] ] [ HH.text a.model ]
+                  , HH.span [ cls [ "chev", "dim" ], HP.attr (HH.AttrName "aria-hidden") "true" ] [ HH.text (if isOpen then "▴" else "▾") ]
+                  ]
+              , RowActions.render "agents" a.id (agentBar a) -- reply everywhere: Reply on every Work row, beside its opener
+              ]
+          ] <> (let c = refChips p.refs a.label in if null c then [] else [ HH.div [ cls [ "row-refs" ], testId ("ai.agents.refs." <> a.id) ] c ]) <> (if hiddenNow then [ unhide a ] else []) <> (if isJob a then jobBody a isOpen else agentBody a) <> (if isOpen then [ details a ] else [])
+        )
+  -- a Job or Workflow row is one line (its head) until opened; a failed one adds its last output line, cut to one line
+  jobBody a isOpen =
+    if isOpen then [ sentence a, meta a, if null a.tail then HH.text "" else outputLines a ]
+    else case jobFailLine a of
+      Just l -> [ HH.div [ cls [ "tail", "mono", "dim", "one" ], testId ("ai.agents.failline." <> a.id) ] [ HH.text l ] ]
+      Nothing -> []
+  sentence a = HH.div [ cls [ "line", "tone-" <> a.show.tone ], testId ((if a.show.group == "finished" then "ai.agents.finishedAt." else "ai.agents.line.") <> a.id) ] [ HH.text (line p.tz p.now a) ]
+  agentBody a =
+    [ sentence a
+    , case a.status of
+        Just s | a.show.step && a.show.group /= "finished" -> HH.div [ cls [ "step", "dim" ], testId ("ai.agents.step." <> a.id) ] (refsHtml p.refs (stepLine p.tz p.now a s))
+        _ -> HH.text ""
+    , case a.show.bar of
+        Just b | a.show.group /= "finished" -> HH.div [ cls [ "progress", "dim" ], testId ("ai.agents.progress." <> a.id) ] [ HH.text (show (round b.done) <> " of " <> show (round b.total)) ]
+        _ -> HH.text ""
+    , meta a
+    ]
+  -- the card's times, one place on every card (an agent's last line; a job's when opened, its closed line has its own)
+  meta a =
+    let
+      t = times p.tz p.now a
+    in
+      if t.started == "" then HH.text ""
+      else
+        HH.div [ cls [ "meta", "dim" ], HP.title t.title, testId ("ai.agents.meta." <> a.id) ]
+          ( [ HH.text ((if a.state == "queued" then "added " else "started ") <> t.started <> maybe "" (\r -> " · ran " <> r) t.ran) ]
+              <> maybe [] (\q -> [ HH.text " · ", HH.span [ cls [ "quiet" ], testId ("ai.agents.quiet." <> a.id) ] [ HH.text ("quiet " <> q) ] ]) t.quiet
+          )
+  details a =
+    HH.div [ cls [ "details" ], testId ("ai.agents.details." <> a.id) ]
+      ( where_ a
+          <> (if a.brief == "" then [] else [ section "Brief", HH.div [ cls [ "brief" ], testId ("ai.agents.brief." <> a.id) ] [ HH.text a.brief ] ])
+          <>
+            ( if null a.messages then []
+              else
+                [ section "Messages"
+                , HH.div [ cls [ "thread" ], testId ("ai.agents.thread." <> a.id) ]
+                    (map (\m -> HH.div [ cls [ "amsg", clsIf m.fromMain "main" ] ] [ HH.div [ cls [ "who", "dim" ] ] [ HH.text (if m.fromMain then "Main → agent" else "Agent → main") ], HH.div [ cls [ "brief" ] ] [ HH.text m.text ] ]) a.messages)
+                ]
+            )
+          <> case a.report of
+            Just r -> [ section "Report", HH.div [ cls [ "report" ], testId ("ai.agents.report." <> a.id) ] [ Markdown.renderRefs p.refs r ] ]
+            Nothing -> []
+          <> (if null a.images then [] else [ section "Pictures", HH.div [ cls [ "pics" ], testId ("ai.agents.images." <> a.id) ] (map (picture p.images p.zoomed ("Picture from " <> a.label)) a.images) ])
+          <> (if a.brief == "" && null a.messages && a.report == Nothing && null a.images && null (where_ a) && not (isJob a) then [ HH.p [ cls [ "dim" ] ] [ HH.text "No brief, messages or report yet." ] ] else [])
+          <> [ HH.div [ cls [ "row-actions" ] ] (hideLike a <> wrong a) ]
+      )
+  -- a hidden row, shown for now: its rule can go
+  unhide a =
+    HH.div [ cls [ "fix" ] ]
+      [ HH.span [ cls [ "dim" ] ] [ HH.text "Hidden " ]
+      , HH.button [ cls [ "chip" ], HP.type_ HP.ButtonButton, HE.onClick \_ -> UnhideLike a.label, testId ("ai.agents.unhide." <> a.id) ] [ HH.text "Unhide" ]
+      ]
+  -- "Hide rows like this": this job and every later one with the same label (digits aside), on this device
+  hideLike a
+    | not (hideable a) || kept a || isHidden p.work.hidden a = []
+    | otherwise =
+        [ HH.div [ cls [ "fix" ] ]
+            [ HH.button [ cls [ "chip" ], HP.type_ HP.ButtonButton, HE.onClick \_ -> HideLike a.label, testId ("ai.agents.hide." <> a.id), HP.title ("Hide \"" <> a.label <> "\" rows on this device (a failed one still shows)") ] [ HH.text "Hide rows like this" ] ]
+        ]
+  -- docs/plans/2026-12-11-work-reconcile.md: "This is wrong": asks in the row, then the bridge closes it and files a to-do
+  wrong a
+    | not (wrongable a) = []
+    | p.wrongAsk == Just a.id =
+        [ HH.div [ cls [ "fix-ask" ], testId ("ai.agents.wrong.ask." <> a.id) ]
+            [ HH.div [] [ HH.text (if a.show.group == "finished" then "File a to-do for Claude to check this row?" else "Close this row and file a to-do for Claude to check it?") ]
+            , HH.button [ cls [ "chip" ], HP.type_ HP.ButtonButton, HE.onClick \_ -> WrongCancel, testId ("ai.agents.wrong.cancel." <> a.id) ] [ HH.text "Cancel" ]
+            , HH.button [ cls [ "send" ], HP.type_ HP.ButtonButton, HE.onClick \_ -> WrongSend a.id, testId ("ai.agents.wrong.confirm." <> a.id) ] [ HH.text "File it" ]
+            ]
+        ]
+    | otherwise =
+        [ HH.div [ cls [ "fix" ] ]
+            ( [ HH.button [ cls [ "chip" ], HP.type_ HP.ButtonButton, HP.disabled (elem a.id p.wrongSending), HE.onClick \_ -> WrongAsk a.id, testId ("ai.agents.wrong." <> a.id) ] [ HH.text (if elem a.id p.wrongSending then "Sending..." else "This is wrong") ] ]
+                <> case p.wrongNote of
+                  Just n | n.id == a.id -> [ HH.span [ cls [ "dim" ], testId ("ai.agents.wrong.note." <> a.id) ] [ HH.text (" " <> n.text) ] ]
+                  _ -> []
+            )
+        ]
+  section t = HH.div [ cls [ "section" ] ] [ HH.text t ]
+  -- a job's last output lines, as text (never markup)
+  outputLines a = HH.div [ cls [ "tail", "mono", "dim" ], testId ("ai.agents.tail." <> a.id) ] (map (\l -> HH.div_ [ HH.text l ]) a.tail)
+  -- #2001: where its work is. The MR opens its Changes row (Jump); "Open MR" opens the forge page in a new tab (an
+  -- http(s) link only, noopener); branch, worktree and commits are selectable text; a waiting to-do opens its row.
+  where_ a =
+    let
+      l = links p.changes p.todos a
+      fact k v = HH.div [ cls [ "fact" ] ] [ HH.span [ cls [ "k", "dim" ] ] [ HH.text k ], HH.span [ cls [ "v" ] ] v ]
+      mr = case l.changeId of
+        Nothing -> []
+        Just cid ->
+          [ fact "MR"
+              ( [ case l.change of
+                    Just c -> button [ "linkish", "chip" ] ("ai.agents.links.change." <> a.id) (Jump ("change:" <> cid)) (c.ref <> " " <> c.title <> (if c.state == "merged" || c.state == "closed" || c.state == "draft" then " · " <> c.state else ""))
+                    Nothing -> HH.span [ cls [ "mono", "dim" ], testId ("ai.agents.links.change." <> a.id) ] [ HH.text cid ]
+                ]
+                  <> case l.mrUrl of
+                    Just u -> [ HH.a [ cls [ "openmr" ], HP.href u, HP.target "_blank", HP.rel "noopener noreferrer", testId ("ai.agents.links.openmr." <> a.id) ] [ HH.text "Open MR ↗" ] ]
+                    Nothing -> []
+              )
+          ]
+      place = case a.repo, a.branch of
+        Nothing, Nothing -> []
+        r, b -> [ fact "Branch" [ HH.span [ cls [ "mono" ], testId ("ai.agents.links.branch." <> a.id) ] [ HH.text (joinWith " · " (catMaybes [ r, b ])) ] ] ]
+      wt = case a.worktree of
+        Just w -> [ fact "Worktree" [ HH.span [ cls [ "mono" ], testId ("ai.agents.links.worktree." <> a.id) ] [ HH.text w ] ] ]
+        Nothing -> []
+      commits = if null a.commits then [] else [ fact (if length a.commits == 1 then "Commit" else "Commits") [ HH.span [ cls [ "mono" ], testId ("ai.agents.links.commits." <> a.id) ] [ HH.text (joinWith " " (map (take 9) a.commits)) ] ] ]
+      waiting = if null l.todos then [] else [ fact "Waiting" (map (\t -> button [ "linkish", "chip" ] ("ai.agents.links.todo." <> a.id <> "." <> show t.id) (Jump ("todo:" <> show t.id)) ("#" <> show t.id <> " " <> t.title)) l.todos) ]
+      from = case a.fromMsg of
+        Just m -> [ fact "From" [ HH.text ("Message #" <> show m) ] ]
+        Nothing -> []
+      cmd = case a.cmd of
+        Just c -> [ fact "Command" [ HH.span [ cls [ "mono", "cmd" ], testId ("ai.agents.cmd." <> a.id) ] [ HH.text c ] ] ]
+        Nothing -> []
+      by = case startedBy p.agents a of
+        ByAgent x -> [ fact "Started by" [ button [ "linkish", "chip" ] ("ai.agents.startedBy." <> a.id) (Jump ("agent:" <> x.id)) x.label ] ]
+        ByGoneAgent -> [ fact "Started by" [ HH.span [ testId ("ai.agents.startedBy." <> a.id) ] [ HH.text "An agent no longer listed" ] ] ]
+        ByMain -> [ fact "Started by" [ HH.span [ testId ("ai.agents.startedBy." <> a.id) ] [ HH.text "The main session" ] ] ]
+        BySession -> [ fact "Started by" [ HH.span [ testId ("ai.agents.startedBy." <> a.id) ] [ HH.text "Another session" ] ] ]
+        ByNobody -> []
+      all = (if isJob a then cmd <> by else []) <> mr <> place <> wt <> commits <> waiting <> from
+    in
+      if null all then [] else [ HH.div [ cls [ "links" ], testId ("ai.agents.links." <> a.id) ] all ]

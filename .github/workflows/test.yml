@@ -1,0 +1,66 @@
+name: tests
+# Node tests and the board on every push to main, on every pull request, and by hand. The Swift package (a macOS runner, which costs 10x the
+# minutes on a private repo) runs by hand only until the repo is public.
+on:
+  push: { branches: [main] }
+  pull_request:
+  workflow_dispatch:
+    inputs:
+      swift: { description: "also run the Swift package tests", type: boolean, default: false }
+concurrency:
+  group: "tests-${{ github.ref }}"
+  cancel-in-progress: true
+jobs:
+  test:
+    # npm test's files split 3 ways, 4 files at a time per runner: they mostly wait on timers and child processes.
+    strategy: { fail-fast: false, matrix: { shard: [1, 2, 3] } }
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with: { node-version: 22 }
+      # The watcher tests run the real tools/term-watch.sh, a zsh script (the Mac's shell); without zsh they skip.
+      - run: command -v zsh || (sudo apt-get update -qq && sudo apt-get install -y -qq zsh)
+      # Run with an empty env, an empty HOME and only the system folders on PATH (tools/test-clean-home.sh): no test may lean on a per-user install.
+      - run: tools/test-clean-home.sh --test-concurrency=4 --test-shard=${{ matrix.shard }}/3
+  emails:
+    # Every commit a PR or a push adds is by the public address or a GitHub noreply one (tests/scrub.test.mjs; full history
+    # so the range resolves). A push that creates a branch has no "before": it checks against origin/main.
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v4
+        with: { fetch-depth: 0 }
+      - uses: actions/setup-node@v4
+        with: { node-version: 22 }
+      - run: node --test --test-name-pattern="allowed address|email rule" tests/scrub.test.mjs
+        env:
+          SCRUB_BASE: ${{ github.event_name == 'pull_request' && format('origin/{0}', github.base_ref) || (github.event_name == 'push' && !startsWith(github.event.before, '0000000') && github.event.before) || 'origin/main' }}
+  board:
+    # The web board's PureScript: specs, then a rebuild that must equal the committed bridge/board/.
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    defaults: { run: { working-directory: board } }
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with: { node-version: 22, cache: npm, cache-dependency-path: board/package-lock.json }
+      - uses: actions/cache@v4
+        with:
+          path: |
+            board/.spago
+            board/output
+          key: spago-${{ hashFiles('board/spago.lock') }}
+      - run: npm ci
+      - run: npx spago test
+      - run: npm run build
+      - run: git diff --exit-code -- ../bridge/board
+  swift:
+    if: github.event_name == 'workflow_dispatch' && inputs.swift
+    runs-on: macos-latest
+    timeout-minutes: 30
+    defaults: { run: { working-directory: swift } }
+    steps:
+      - uses: actions/checkout@v4
+      - run: swift test

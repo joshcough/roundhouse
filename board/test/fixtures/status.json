@@ -1,0 +1,79 @@
+{
+ "now": {
+  "text": "signing the Piano build",
+  "t": 1797066596108
+ },
+ "recent": [
+  {
+   "text": "signing the Piano build",
+   "t": 1797066596108
+  }
+ ],
+ "terminal": true,
+ "terminalLive": false,
+ "desk": true,
+ "deskLive": false,
+ "aiLive": false,
+ "aiState": "offline",
+ "aiText": {
+  "label": "Claude not running",
+  "tip": "Connected · Claude is not running on the Mac; messages wait for it",
+  "warning": "Claude is not running on the Mac; your message waits for it"
+ },
+ "aiSeenAt": null,
+ "asks": [],
+ "cards": [
+  {
+   "id": "seed-question-1",
+   "kind": "question",
+   "tool": "AskUserQuestion",
+   "summary": "Which icon for the Piano store listing?",
+   "detail": "",
+   "what": "Which icon for the Piano store listing?",
+   "reason": "",
+   "blurb": "Which icon for the Piano store listing?",
+   "repo": "",
+   "agent_type": "",
+   "app": "chat",
+   "createdAt": 1797066596147,
+   "expiresAt": 1797073796147,
+   "questions": [
+    {
+     "question": "Which icon for the Piano store listing?",
+     "header": "Icon",
+     "multiSelect": false,
+     "options": [
+      {
+       "label": "Moon",
+       "description": "the night-blue one"
+      },
+      {
+       "label": "Keys",
+       "description": "the white keys"
+      }
+     ]
+    }
+   ],
+   "waitUntil": 1797068396147
+  }
+ ],
+ "badge": 3,
+ "decisions": "off",
+ "approvals": "off",
+ "appBoard": true,
+ "sessions": true,
+ "quota": null,
+ "transcribe": {
+  "installed": false,
+  "warm": false,
+  "busy": 0,
+  "queued": 0,
+  "keep": 0
+ },
+ "awake": {
+  "on": false,
+  "enabled": false,
+  "since": null,
+  "reasons": 0
+ }
+}

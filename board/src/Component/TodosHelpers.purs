@@ -1,0 +1,436 @@
+-- | The To do panel's pure logic: the five tabs (For you, For Claude, Open, Catch up, Done; the app's TodosTab has all but
+-- | Catch up, docs/plans/2026-12-11-todo-catch-up.md), the ready
+-- | counts, a tab's ready rows then its blocked group, the chips' targets, the text filter.
+module Component.TodosHelpers
+  ( Tab(..)
+  , tabs
+  , tabName
+  , tabId
+  , tabOf
+  , parseTab
+  , readyCount
+  , rowsOf
+  , Chip
+  , chipsOf
+  , matches
+  , nextTab
+  , kindName
+  , changeLink
+  , detailLines
+  , Line
+  , Src(..)
+  , srcs
+  , srcName
+  , srcId
+  , parseSrc
+  , SrcFilter
+  , noFilter
+  , passes
+  , reposOf
+  , repoOf
+  , tagOf
+  , questionStatus
+  , endedChip
+  , catchUpWhy
+  , unseenIds
+  , questionTimes
+  , optionsClickable
+  , pickTarget
+  , optionLabel
+  , isRecommended
+  , recommendedChip
+  , questionStatusClass
+  , statusChip
+  , toneClass
+  , tagClass
+  , isJira
+  , fileName
+  ) where
+
+import Prelude
+
+import Bridge.Types.Change (Change)
+import Bridge.Types.Todo (Todo, isBlocked)
+import Data.Array (filter, findIndex, index, last, length, mapMaybe, nub, sort)
+import Data.Array as Array
+import Data.Maybe (Maybe(..), fromMaybe, isJust, isNothing, maybe)
+import Data.String (Pattern(..), contains, joinWith, split, toLower)
+import Data.String.CodeUnits (drop, take)
+import Data.String.CodeUnits as SCU
+import Utils.Markdown (draftInfo)
+import Utils.Time (ago, clock, dayText, span)
+
+data Tab = ForYou | ForClaude | Open | CatchUp | Done
+
+derive instance Eq Tab
+
+tabs :: Array Tab
+tabs = [ ForYou, ForClaude, Open, CatchUp, Done ]
+
+tabName :: Tab -> String
+tabName = case _ of
+  ForYou -> "For you"
+  ForClaude -> "For Claude"
+  Open -> "Open"
+  CatchUp -> "Catch up"
+  Done -> "Done"
+
+-- | The Swift panel's accessibility ids (TodosTab raw values: For you's is `open`, kept for saved tabs; Open's is `later`).
+tabId :: Tab -> String
+tabId = case _ of
+  ForYou -> "open"
+  ForClaude -> "claude"
+  Open -> "later"
+  CatchUp -> "catchup"
+  Done -> "done"
+
+parseTab :: String -> Maybe Tab
+parseTab s = case s of
+  "open" -> Just ForYou
+  "claude" -> Just ForClaude
+  "later" -> Just Open
+  "catchup" -> Just CatchUp
+  "done" -> Just Done
+  _ -> Nothing
+
+-- | A kind a newer bridge adds reads as For you. A done row he has not seen yet is Catch up's; Done holds the seen ones.
+tabOf :: Todo -> Tab
+tabOf t = case t.tab of
+  Just "forYou" -> ForYou
+  Just "forClaude" -> ForClaude
+  Just "open" -> Open
+  Just "catchUp" -> CatchUp
+  Just "done" -> Done
+  Just _ -> Open -- a tab a newer bridge adds: Later, never his For you (convention audit B1)
+  Nothing -- an older bridge: the board's own rule
+    | t.done && t.unseen -> CatchUp
+    | t.done -> Done
+    | t.kind == "for-claude" -> ForClaude
+    | t.kind == "open" -> Open
+    | t.kind == "for-you" || t.kind == "result" -> ForYou
+    | otherwise -> Open
+
+-- | The ready rows of a tab (blocked ones are not counted; Done counts nothing; Catch up counts its unseen rows).
+readyCount :: Tab -> Array Todo -> Int
+readyCount Done _ = 0
+readyCount CatchUp ts = length (filter (\t -> tabOf t == CatchUp) ts)
+readyCount tab ts = length (filter (\t -> tabOf t == tab && not (isBlocked t)) ts)
+
+matches :: String -> Todo -> Boolean
+matches q t = q == "" || contains (Pattern (toLower q)) (toLower (t.title <> " #" <> show t.id))
+
+-- | A tab's rows in the served order: ready, then the blocked group (Done: the done rows).
+rowsOf :: Tab -> String -> Array Todo -> { ready :: Array Todo, blocked :: Array Todo }
+rowsOf tab q ts =
+  let
+    mine = filter (\t -> tabOf t == tab && matches q t) ts
+  in
+    { ready: filter (not <<< isBlocked) mine, blocked: filter isBlocked mine }
+
+-- | One chip on a row: what it waits on, or what it unblocks, as the bridge served it (to-do #195). `target` is where a
+-- | tap jumps (a to-do row, an agent row, a change row; a kind this board does not know, such as a start time: nowhere);
+-- | `problem` turns it orange; `role` is the dim word before it ("" for none).
+type Chip = { label :: String, target :: Maybe String, problem :: Boolean, role :: String }
+
+chipsOf :: Todo -> Array Chip
+chipsOf t = map one t.chips
+  where
+  one c =
+    { label: c.text
+    , target: if c.kind == "todo" || c.kind == "agent" || c.kind == "change" then Just (c.kind <> ":" <> c.id) else Nothing
+    , problem: c.tone == "warn"
+    , role: if c.role == "unblocks" then "unblocks" else if c.role == "from" then "" else "waits on" -- "from": a start time (to-do #211), its words say it all
+    }
+
+nextTab :: Tab -> Tab
+nextTab t = fromMaybe ForYou (index tabs (((fromMaybe 0 (findIndex (_ == t) tabs)) + 1) `mod` length tabs))
+
+-- | The detail view's kind words (#1999).
+kindName :: Todo -> String
+kindName t = case t.kind of
+  "result" -> "Result"
+  "for-claude" -> "For Claude"
+  "open" -> "Open question"
+  _ -> "For you"
+
+-- | The change a row's detail links (#2000): the one the bridge stored (it links a branch's change by itself once one is
+-- | upserted), with "!41 Rate limiter" when the Changes pane has the row, else its id. gone: the Changes pane has loaded
+-- | and no longer holds it (pruned or removed): drawn as plain "gone" words, never a chip that leads nowhere.
+changeLink :: Boolean -> Array Change -> Todo -> Maybe { id :: String, label :: String, gone :: Boolean }
+changeLink loaded cs t = do
+  f <- t.from
+  id <- f.change
+  let c = find' (\x -> x.id == id) cs
+  pure { id, label: fromMaybe id ((\x -> x.ref <> " " <> x.title) <$> c), gone: loaded && isNothing c }
+  where
+  find' p xs = index (filter p xs) 0
+
+-- | A detail cut into its words and its command lines ("$ x" or inside a ``` fence: shown in a box, as in Roundhouse).
+-- | A ```draft fence (a message for him to pass on) stays whole, fences and all, as words: Markdown draws it as the
+-- | draft card with its Copy button.
+type Line = { words :: String, command :: Boolean }
+
+detailLines :: String -> Array Line
+detailLines d = go (split (Pattern "\n") d) false [] []
+  where
+  go ls fenced acc buf = case index ls 0 of
+    Nothing -> flush acc buf
+    Just l
+      | not fenced && isJust (draftInfo l) ->
+          let
+            body = Array.takeWhile (\x -> take 3 x /= "```") (drop1 ls)
+            n = Array.length body
+          in
+            go (Array.drop (n + 2) ls) false (flush acc buf <> [ { words: joinWith "\n" ([ l ] <> body <> [ "```" ]), command: false } ]) []
+      | take 3 l == "```" -> go (drop1 ls) (not fenced) (flush acc buf) []
+      | fenced -> go (drop1 ls) fenced (flush acc buf <> [ { words: l, command: true } ]) []
+      | take 2 l == "$ " -> go (drop1 ls) fenced (flush acc buf <> [ { words: drop 2 l, command: true } ]) []
+      | otherwise -> go (drop1 ls) fenced acc (buf <> [ l ])
+  flush acc buf = if buf == [] then acc else acc <> [ { words: joinWith "\n" buf, command: false } ]
+  drop1 xs = Array.drop 1 xs
+
+-- | docs/plans/2026-12-10-todo-sources.md: the "From" chips over the To do tabs. All, or one source.
+data Src = AllSrc | Quick | Issues | Plans | Questions
+
+derive instance Eq Src
+
+instance Show Src where
+  show = srcId
+
+srcs :: Array Src
+srcs = [ AllSrc, Quick, Issues, Plans, Questions ]
+
+srcName :: Src -> String
+srcName = case _ of
+  AllSrc -> "All"
+  Quick -> "Quick"
+  Issues -> "Issues"
+  Plans -> "Plans"
+  Questions -> "Questions"
+
+-- | The saved value (board.todoFrom) and the test ids.
+srcId :: Src -> String
+srcId = case _ of
+  AllSrc -> "all"
+  Quick -> "quick"
+  Issues -> "issue"
+  Plans -> "plan"
+  Questions -> "question"
+
+parseSrc :: String -> Maybe Src
+parseSrc = case _ of
+  "all" -> Just AllSrc
+  "quick" -> Just Quick
+  "issue" -> Just Issues
+  "plan" -> Just Plans
+  "question" -> Just Questions
+  _ -> Nothing
+
+-- | The lane's filter: a source and a repo (Nothing: all repos). Both are saved with the device's prefs.
+type SrcFilter = { from :: Src, repo :: Maybe String }
+
+noFilter :: SrcFilter
+noFilter = { from: AllSrc, repo: Nothing }
+
+-- | A row's repo: an issue or plan row's own; a quick row's where-it-came-from repo, when it names one.
+repoOf :: Todo -> Maybe String
+repoOf t = case t.repo of
+  Just r -> Just r
+  Nothing -> t.from >>= _.repo
+
+passes :: SrcFilter -> Todo -> Boolean
+passes f t = srcOk && repoOk
+  where
+  srcOk = case f.from of
+    AllSrc -> true
+    Quick -> t.source == "quick"
+    Issues -> t.source == "issue"
+    Plans -> t.source == "plan"
+    Questions -> t.source == "question"
+  repoOk = case f.repo of
+    Nothing -> true
+    r -> repoOf t == r
+
+-- | The repo menu's entries: every repo a row names, sorted.
+reposOf :: Array Todo -> Array String
+reposOf ts = sort (nub (mapMaybe repoOf ts))
+
+-- | A Jira ticket's row (docs/plans/2026-12-10-jira.md): an issue row whose ext is issue:jira:<host>/<KEY>. It stays
+-- | under the Issues chip; only its tag differs.
+isJira :: Todo -> Boolean
+isJira t = t.source == "issue" && maybe false (startsWith "issue:jira:") t.ext
+  where
+  startsWith pre x = take (length' pre) x == pre
+  length' = SCU.length
+
+-- | The small tag on a row: the bridge's (todos.mjs todoTag), else (an older bridge) the board's own words; a source
+-- | the board does not know reads "Unknown", never "Quick".
+tagOf :: Todo -> String
+tagOf t = fromMaybe (localTag t) t.tag
+
+localTag :: Todo -> String
+localTag t = case t.source of
+  "issue" | isJira t -> "Jira"
+  "issue" -> "Issue"
+  "plan" -> "Plan"
+  "ci" -> "CI"
+  "question" -> "Question"
+  "quick" -> "Quick"
+  _ -> "Unknown"
+
+-- | A done question row's status chip: how it ended ("Answered", "Timed out", "Withdrawn", "Closed", "Superseded"; a
+-- | newer bridge's word as it comes), "Ticked" when he ticked it by hand (an older row with no outcome: "Answered" when
+-- | it was a card or its note says so). Nothing on an open row or any other row.
+questionStatus :: Todo -> Maybe String
+questionStatus t
+  | t.source /= "question" || not t.done = Nothing
+  | otherwise = Just case t.outcome of
+      Just "answered" -> "Answered"
+      Just "timed out" -> "Timed out"
+      Just "withdrawn" -> "Withdrawn"
+      Just "closed" -> "Closed"
+      Just "superseded" -> "Superseded"
+      Just "decided by Claude" -> "Claude decided"
+      Just o -> o
+      -- a row ticked before `outcome` existed: a card row was only ever ticked by its answer
+      Nothing | t.ask /= Nothing || t.doneNote == Just "answered in the chat" -> "Answered"
+      Nothing -> "Ticked"
+
+-- | How a Catch up row ended, for one that is not a question (those use questionStatus): "Auto-closed" (closes-on),
+-- | "Issue closed" / "Plan ticked" (its source), "Claude ticked" (the CLI), "Ticked" (him, or an older bridge).
+endedChip :: Todo -> Maybe String
+endedChip t
+  | not t.done = Nothing
+  | t.source == "question" = questionStatus t
+  | otherwise = Just case t.doneBy of
+      Just "auto" -> "Auto-closed"
+      Just "source" | t.source == "plan" -> "Plan ticked"
+      Just "source" | t.source == "ci" -> "CI green"
+      Just "source" -> "Issue closed"
+      Just "claude" -> "Claude ticked"
+      Just o -> o
+      Nothing -> "Ticked"
+
+-- | Why a Catch up row is worth his look (to-do #150, bridge/catchup.mjs CATCH_UP_WORDS), in his words; an unknown word as
+-- | served; Nothing: no reason stored.
+catchUpWhy :: Todo -> Maybe String
+catchUpWhy t = map words t.catchUp
+  where
+  words = case _ of
+    "money" -> "Money"
+    "data" -> "Your data"
+    "others" -> "Sent to others"
+    "irreversible" -> "Can't be undone"
+    "against-pref" -> "Against your preference"
+    "failure" -> "Failed"
+    "yours" -> "Your to-do"
+    w -> w
+
+-- | Mark all seen's ids: the Catch up rows shown (a row that arrives after he looked stays unseen).
+unseenIds :: Array Todo -> Array Int
+unseenIds ts = map _.id (filter (\t -> tabOf t == CatchUp) ts)
+
+-- | The status chip a row shows (bridge/todos.mjs todoStatus, served as `status`; to-do #179): the bridge's words and
+-- | tone. A row from an older bridge (no `tab`) falls back to the board's own words: endedChip on Catch up, else
+-- | questionStatus.
+statusChip :: Boolean -> Todo -> Maybe { text :: String, tone :: String }
+statusChip catchUp t = case t.status of
+  Just s -> Just s
+  Nothing
+    | isJust t.tab -> Nothing
+    | otherwise -> (\s -> { text: s, tone: drop 2 (questionStatusClass s) }) <$> (if catchUp then endedChip t else questionStatus t)
+
+-- | A served tone's class (q-ok, q-claude, q-info, q-miss); a tone the board does not know is neutral.
+toneClass :: String -> String
+toneClass tone = if Array.elem tone [ "ok", "claude", "info", "miss" ] then "q-" <> tone else "q-info"
+
+-- | The status chip's class: q-ok (his answer or tick), q-claude (Claude closed it itself: orange, filled), q-info (Catch up:
+-- | finished by someone else, neutral), q-miss (the rest).
+questionStatusClass :: String -> String
+questionStatusClass s
+  | s == "Answered" || s == "Ticked" = "q-ok"
+  | s == "Claude decided" = "q-claude"
+  | s == "Auto-closed" || s == "Issue closed" || s == "Plan ticked" || s == "Claude ticked" = "q-info" -- Catch up: finished, nothing missed
+  | otherwise = "q-miss"
+
+-- | A question row's times, on the row itself (docs/plans/2026-12-11-question-expiry.md): open, "asked 8:20 AM · expires
+-- | 10:20 AM · default: wait" (no expiry: "asked 8:20 AM"; a note row that expires with no default: "default: Claude's
+-- | pick"; a card with none: no default part); done, "asked 8:20 AM". Another day shows the day first. `tip`: the same
+-- | in relative words ("asked 2h 05m ago · expires in 12m"). Nothing on any other row.
+questionTimes :: Number -> Number -> Todo -> Maybe { text :: String, tip :: String }
+questionTimes tz now t
+  | t.source /= "question" || t.created <= 0.0 = Nothing
+  | otherwise =
+      let
+        at ms = let d = dayText tz now ms in (if d == "Today" then "" else d <> " ") <> clock tz ms
+        asked = "asked " <> at t.created
+        askedTip = "asked " <> ago (now - t.created)
+        exp = if t.done then Nothing else t.expiresAt
+        dflt = case t.qDefault of
+          Just d -> " · default: " <> d
+          Nothing | t.ask == Nothing -> " · default: Claude's pick"
+          Nothing -> ""
+      in
+        Just case exp of
+          Nothing -> { text: asked, tip: askedTip }
+          Just e ->
+            { text: asked <> " · expires " <> at e <> dflt
+            , tip: askedTip <> " · " <> (if e > now then "expires in " <> span (e - now) else "expired " <> ago (now - e))
+            }
+
+-- | Whether a question row's options are buttons he can answer with (docs/plans/2026-12-11-question-expiry.md): an open
+-- | question row with options that is a note row (the answer is his reply to the row) or a card row whose card the board
+-- | holds and answers in one tap (one single-choice question: `oneTap` holds those card ids).
+optionsClickable :: Array String -> Todo -> Boolean
+optionsClickable oneTap t = t.source == "question" && not t.done && not (Array.null t.options) && case t.ask of
+  Nothing -> true
+  Just a -> Array.elem a oneTap
+
+-- | The row a selected option answers, checked again at Send against the rows the board holds now: still open, still a
+-- | question, and the option still one of its own. Anything else: Nothing (nothing is sent).
+pickTarget :: Array String -> Array Todo -> { id :: Int, option :: String } -> Maybe Todo
+pickTarget oneTap rows p = case Array.find (\t -> t.id == p.id) rows of
+  Just t | optionsClickable oneTap t && Array.elem p.option t.options -> Just t
+  _ -> Nothing
+
+-- | An option as the row draws it (to-do #242): a trailing " (recommended)" (any case; a card's own label carries it) is
+-- | left out, since the Recommended badge says it. What a tap sends stays the option as served.
+optionLabel :: String -> String
+optionLabel o =
+  let
+    m = "(recommended)"
+    n = SCU.length o
+    k = SCU.length m
+  in
+    if n > k && toLower (drop (n - k) o) == m then trimEnd (take (n - k) o) else o
+  where
+  trimEnd s = case SCU.stripSuffix (Pattern " ") s of
+    Just r -> trimEnd r
+    Nothing -> s
+
+-- | Whether this option of the row is the one Claude recommends (to-do #242).
+isRecommended :: Todo -> String -> Boolean
+isRecommended t o = t.recommended == Just o
+
+-- | The row summary's badge for an open question (to-do #242): "Recommended: <option>" (`rec` true), or, when Claude said
+-- | it has no pick (msg #383), "No recommendation: <reason>" (`rec` false). Nothing on a done row, a row with neither, or
+-- | any other row.
+recommendedChip :: Todo -> Maybe { text :: String, rec :: Boolean }
+recommendedChip t
+  | t.source /= "question" || t.done = Nothing
+  | otherwise = case t.recommended, t.noRecommendation of
+      Just r, _ -> Just { text: "Recommended: " <> optionLabel r, rec: true }
+      Nothing, Just why -> Just { text: "No recommendation: " <> why, rec: false }
+      Nothing, Nothing -> Nothing
+
+-- | The tag's class: src-quick, src-issue, src-plan, src-question, or src-jira for a Jira ticket.
+tagClass :: Todo -> String
+tagClass t = if isJira t then "src-jira" else "src-" <> t.source
+
+-- | A plan row's file name and line ("multi-tab-board.md:42"), from its path.
+fileName :: Todo -> Maybe String
+fileName t = (\p -> fromMaybe p (last (split (Pattern "/") p)) <> maybe' t.line) <$> t.path
+  where
+  maybe' = case _ of
+    Just n -> ":" <> show n
+    Nothing -> ""

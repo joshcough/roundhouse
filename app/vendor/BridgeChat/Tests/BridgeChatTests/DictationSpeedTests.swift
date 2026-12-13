@@ -1,0 +1,38 @@
+import XCTest
+@testable import BridgeChat
+
+/// #1875 ("so so slow": words showed ~30 s late). The main-thread work done for every partial result — `place` into the segment,
+/// `join`, the fix-ups, the draft merge — timed over a whole 10-minute dictation, the longest one allowed. The recognizer sends a
+/// partial about every 0.2 s; this work must stay far below that, at any length.
+final class DictationSpeedTests: XCTestCase {
+    static let fix: [DictationText.FixUp] = [("Fred works", "Kubernetes"), ("Fredworks", "Kubernetes"), ("cooper netties", "Kubernetes"),
+        ("blue moan", "Blue Moon"), ("and are chat", "NR Chat"), ("NR chat", "NR Chat"), ("agent's panel", "Agents panel")]
+
+    func testPerPartialWorkStaysSmallOverTenMinutes() {
+        let vocab = ["open", "Kubernetes", "and", "the", "night", "role", "app", "then", "push", "it", "to", "test", "flight", "please", "because",
+                     "the", "bar", "lines", "are", "wrong", "in", "waltz", "again"]
+        var segments: [String] = [], slots: [Int: Int] = [:]
+        var worst = 0.0, total = 0.0, n = 0
+        let wordsPerSecond = 2.5, partialEvery = 0.2, segmentSeconds = 50.0
+        var word = 0
+        for seg in 0..<Int(DictationTimeout.total / segmentSeconds) {
+            segments.append(""); slots[seg] = segments.count - 1
+            var text = ""
+            for _ in 0..<Int(segmentSeconds / partialEvery) {
+                for _ in 0..<Int((wordsPerSecond * partialEvery).rounded(.up)) {
+                    text += (text.isEmpty ? "" : " ") + vocab[word % vocab.count]; word += 1
+                }
+                let t0 = CFAbsoluteTimeGetCurrent()
+                DictationText.place(text, segment: seg, segments: &segments, slots: &slots)
+                let partial = DictationText.join(segments)
+                let shown = DictationText.merge(base: "", partial: DictationText.fixUp(partial, extra: Self.fix))
+                let dt = CFAbsoluteTimeGetCurrent() - t0
+                XCTAssertFalse(shown.isEmpty)
+                worst = max(worst, dt); total += dt; n += 1
+            }
+        }
+        print(String(format: "per-partial main-thread work over %d partials: mean %.2f ms, worst %.2f ms", n, total / Double(n) * 1000, worst * 1000))
+        XCTAssertLessThan(total / Double(n), 0.02, "a partial's work must stay far below the 0.2 s between partials")
+        XCTAssertLessThan(worst, 0.15, "even the slowest one (scheduling noise included, other suites run alongside)")
+    }
+}

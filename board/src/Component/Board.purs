@@ -1,0 +1,2102 @@
+-- | The board's shell: header (brand, what Claude is doing, the connection, Chat and ? buttons), the lane bar, the lanes
+-- | (#2008: Component.Lanes decides from the window's width which are on screen and how wide; drawn in one fixed DOM
+-- | order with CSS `order`, widths through the CSSOM), the poll loop (BoardHelpers.nextPolls),
+-- | the keys (Utils.Keys), the remembered prefs (Utils.Prefs; the open pane is in the URL hash), and the board's writes:
+-- | the chat's send, a to-do's tick / un-tick (optimistic, rolled back on a refusal, with an Undo toast) and a question
+-- | card's answer, and his tapback on a note (#2002: drawn at once, put back on a refusal). Pictures are fetched once each with the key and kept as object URLs.
+module Component.Board
+  ( component
+  , Input
+  ) where
+
+import Prelude
+
+import Control.Alt ((<|>))
+
+import Bridge.Api (ApiError(..), errorText, forgetToken)
+import Bridge.Native as Native
+import Bridge.NativeHelpers (cardsMessage, decodeNativeEvent, dictationMessage)
+import Data.Argonaut.Core (Json)
+import Bridge.MonadBridge (class MonadBridge, answerCard, decideCard, dropImageUrl, getImageUrl, getJson, reactNote, priorityTodo, reportWrong, sendMessage, sendReply, sendReplyTo, seenTodo, seenTodos, tickTodo, uploadShot)
+import Component.ShotHelpers (Shot, canSendWith, outgoing, ready, room, tooMany)
+import Utils.Pictures as Pictures
+import Web.File.File (File)
+import Bridge.Types.Image (Image, imagePath)
+import Component.CardsHelpers (Pick, armCards, armed, answers, answersOnTap, emptyPick, openOther, toggle, typeOther)
+import Component.ImagesHelpers (imagePlan, maxImages)
+import Data.Map (Map)
+import Data.Map as M
+import Bridge.Types.Agent (Agent, decodeAgentsPage, finishTime)
+import Bridge.Types.Change (Change, decodeChangesPage)
+import Bridge.Types.Graph (Graph, Node, decodeGraph)
+import Bridge.Types.Jira (decodeJiraPage)
+import Component.JiraHelpers (JiraState, applyPage, availableLanes, jiraAvailable, jiraDue, jiraPath, jiraTab, noJira)
+import Component.JiraPanel as JiraPanel
+import Bridge.Types.Status (Hold, QuestionCard, Status, decodeStatus)
+import Bridge.Types.Thread (ThreadRow, decodeThread)
+import Bridge.Types.Todo (Todo, TodoCounts, canTick, decodeTodosPage)
+import CSS.Class (cls, clsIf)
+import Component.Action (Action(..))
+import Component.AgentsHelpers (WorkView, addHidden, finishedRows, hiddenRows, isHidden, kept, kindOf, merge, parseHidden, parseKinds, removeHidden, showHidden, showKinds, toggleKind, workRows)
+import Component.AgentsPanel as AgentsPanel
+import Component.BoardHelpers (ChatKey(..), Pane(..), Poll(..), Problem(..), View, ViewIn, boardView, chatKey, grip, gripDrag, lanePane, nextPolls, paneLane, paneName, paneSlug, parsePane, parseRoute, pastSlop, problemNotice, approvalsOffText, startProblem, tabAfterHide, tokenProblem)
+import Component.Lanes (Dir(..), Lane(..), Layout, capacity, graphLanes, graphOn, hide, keyStep, laneName, laneSlug, move, resetWidth, setGraph, showLane)
+import Component.Lanes as Lanes
+import Component.Dock (Dock, Edge(..), Target(..), dividers, edgeName, edgeSlug, evenAt, preview, rects)
+import Component.Dock as Dock
+import Component.DockAuto (Autos, autoDock, autoOn, bucket, decodeAutos, encodeAutos, fits, floored)
+import Data.Number.Format (fixed, toStringWith)
+import Component.BuildHelpers (BuildVerdict(..), barText, decideBuild, parseKept, showKept)
+import Component.ChangesPanel as ChangesPanel
+import Component.ConnHelpers (connState)
+import Component.Reconnect (refetchAfter)
+import Component.ChangesHelpers (FixError, Source, fixErrorCleared, fixSendOk, hiddenText, sourceLine, visible)
+import Component.RowActions (todoReply)
+import Component.ChatHelpers (Reply, agentReply, changeReply, replyBody, ReturnKey(..), SendPlan(..), dictatedDraft, sendPlan, maxChars, keepReactions, lastNoteReply, mergeRows, newestNoteT, noteImages, noteReaction, oldestT, reactionAfter, replyChip, returnKey, setReaction, unseen)
+import Component.ChatPanel as ChatPanel
+import Component.GraphPanel as GraphPanel
+import Component.RowActions as RowActions
+import Component.MrGraph (mentionKey, mentions, mrGraph)
+import Component.Refs (RefCtx, refCtx)
+import Component.RowLink as RowLink
+import Component.TodoGraph (tabGraph)
+import Component.TodosHelpers (SrcFilter, Tab(..), nextTab, noFilter, parseSrc, parseTab, passes, pickTarget, srcId, tabId, tabOf)
+import Component.TodosPanel as TodosPanel
+import Component.View (domId, testId)
+import Data.Array ((..), catMaybes, concatMap, cons, delete, elem, filter, find, findIndex, foldl, head, index, length, nubByEq, null, take, zip)
+import Data.String.CodeUnits as SCU
+import Data.Foldable (for_, minimum)
+import Data.Traversable (for, traverse)
+import Data.Either (Either(..), either)
+import Data.Int (toNumber)
+import Data.JSDate as JSDate
+import Data.Maybe (Maybe(..), fromMaybe, isJust, isNothing, maybe)
+import Data.Number as Number
+import Data.String (Pattern(..), joinWith, split, stripPrefix, trim)
+import Data.Int (fromString, round) as Int
+import Data.Tuple (Tuple(..))
+import Effect (Effect)
+import Effect.Aff (Milliseconds(..), attempt, delay, message)
+import Effect.Aff.Class (class MonadAff, liftAff)
+import Effect.Class (liftEffect)
+import Effect.Exception (try)
+import Effect.Ref (Ref)
+import Effect.Ref as Ref
+import Control.Monad.Rec.Class (forever)
+import Halogen as H
+import Halogen.HTML as HH
+import Halogen.HTML.Events as HE
+import Halogen.HTML.Properties as HP
+import Halogen.Query.Event as HQE
+import Routing.Hash (getHash, setHash)
+import Utils.Build (buildStamp)
+import Utils.Dom (Box, boundingRect, capturePointer, copyText, focusById, inLaneMenu, onControl, pointerButton, pointerButtons, pointerX, pointerY, flashById, scrollIntoViewById, setVar)
+import Utils.Keys (KeyAction(..), keyList, keyToAction)
+import Utils.Prefs as Prefs
+import Web.DOM.Element as Element
+import Web.Event.Event (EventType(..), preventDefault, target)
+import Web.HTML (window)
+import Web.HTML.HTMLDocument as HTMLDocument
+import Web.HTML.HTMLDocument.VisibilityState (VisibilityState(..))
+import Web.HTML.HTMLElement as HTMLElement
+import Web.HTML.Location (reload)
+import Web.HTML.Window as Window
+import Web.Storage.Storage as Storage
+import Web.UIEvent.KeyboardEvent as KE
+import Web.UIEvent.KeyboardEvent.EventTypes as KET
+
+-- | The key (empty: this page did not come from the Mac that runs the bridge) and the token's cell, shared with the
+-- | requests (AppM's Env). `native`: the app's bundled board (NativeM): no key, no token of its own, no reload bar.
+type Input = { key :: String, token :: Ref String, native :: Boolean }
+
+type State =
+  { key :: String
+  , native :: Boolean
+  , tokenRef :: Ref String
+  , problem :: Maybe Problem
+  , tab :: Pane
+  , layout :: Layout -- #2008: his lanes (order, hidden, dragged widths, last), saved as board.lanes
+  , width :: Number -- the window's width, the one thing the lanes are measured from
+  , cap :: Int -- how many lanes fit (the previous answer: the hysteresis)
+  , drag :: Maybe { lane :: Lane, left :: Number, from :: Number, moved :: Boolean } -- a grip under the pointer, its lane's left edge, where it went down, and whether it has moved past the slop
+  , laneMenu :: Maybe Lane -- the lane whose ⋯ row is open
+  , graphWide :: Maybe Lane -- #2026: the lane whose graph is open over the board (Wide)
+  -- | docs/plans/2026-12-11-board-dock-layout.md: the open panels' split tree (board.dock), drawn from 700 px of window
+  -- | (dockMode; under 680 going down: one lane, as before); a panel's title being dragged (where the pointer went
+  -- | down, past the slop yet, the board's box, the drop it would make); a divider's drag; the ⋯ menu's Move-to target
+  , dock :: Dock
+  , dockMode :: Boolean
+  -- | 2026-12-11: too narrow for his saved tree (a pane under its minimum), the board draws an automatic
+  -- | arrangement instead (Component.DockAuto); drags there go to that width bucket's own arrangement (board.dockAuto)
+  , auto :: Boolean
+  , autos :: Autos
+  , dockDrag :: Maybe { lane :: Lane, fromX :: Number, fromY :: Number, moved :: Boolean, box :: Box, over :: Maybe { target :: Target, edge :: Edge } }
+  , divDrag :: Maybe { index :: Int, box :: Box, from :: Number, moved :: Boolean }
+  , moveTarget :: Maybe Target
+  , agents :: { last :: Int, agents :: Array Agent }
+  , agentsLoaded :: Boolean
+  , finished :: Maybe Int
+  , finishedCounts :: Maybe { finished :: Int, finishedAll :: Int }
+  , todoCounts :: Maybe TodoCounts
+  , agentsTab :: String
+  , showSystem :: Boolean -- the Work lane's ⋯ "Show system jobs" (board.systemJobs, per device); off: hidden
+  , work :: WorkView -- the Work lane's kind chips and hide rules (board.workKindsOff, board.workHidden, per device)
+  , olderMore :: Boolean
+  , todos :: Array Todo
+  , todosLast :: Int
+  , todosLoaded :: Boolean
+  , todoTab :: Tab
+  , todoSrc :: SrcFilter -- the From chips and repo menu, saved as board.todoFrom and board.todoRepo
+  , blockedFolded :: Boolean
+  , changes :: Array Change
+  , changesLoaded :: Boolean
+  , checkedAt :: Maybe Number
+  , changesReview :: Maybe String
+  , changesNames :: Maybe { one :: String, many :: String } -- the coordinator's words (--changes-names), as GET /v1/changes serves them
+  , changesHidden :: { repo :: Int, age :: Int } -- #1998: the "n not shown" counts
+  , changesHint :: Maybe Int
+  , changesSeen :: Maybe Int
+  , changesAt :: Number
+  , graph :: Maybe Graph
+  , graphLast :: Maybe Int
+  , graphMissing :: Boolean
+  , status :: Maybe Status
+  , rows :: Array ThreadRow
+  , rev :: String
+  , threadMore :: Boolean
+  , threadLoaded :: Boolean
+  , draft :: String
+  , shots :: Array Shot -- his pictures for the next message (docs/plans/2026-12-11-board-send-pictures.md)
+  , shotN :: Int
+  , shotNote :: Maybe { text :: String, at :: Number } -- "only 4 fit", "only pictures": a line over the box for 8 s
+  , dropping :: Boolean -- files dragged over the chat pane
+  , sending :: Boolean
+  , sendError :: Maybe String
+  , seenNoteT :: Number
+  , atBottom :: Boolean
+  , newPill :: Boolean
+  , filter :: String
+  , filterOpen :: Boolean
+  , cursor :: Maybe String
+  , flash :: Maybe String
+  , keysOpen :: Boolean
+  , now :: Number
+  , tz :: Number
+  , visible :: Boolean
+  , failures :: Int
+  , keyStale :: Boolean -- the last answer was a 403 board-key (shown in the header while a reload is held back)
+  , down :: Boolean -- the last failed call got no answer at all (the header says "not answering", not an old refusal)
+  , lastOk :: Number
+  , lastRound :: Number
+  , agentsAllAt :: Number
+  , skipped :: Int
+  , refused :: Int
+  , tokenDraft :: String
+  , ticking :: Array Int
+  , undo :: Maybe { id :: Int, title :: String, done :: Boolean, at :: Number }
+  , rowLink :: Maybe { hash :: String, since :: Number } -- #159: the row the address names (#row-agent-<id>...), looked for until the board has it
+  , rowNote :: Maybe { text :: String, at :: Number } -- ... and the note when it is not there
+  , tickError :: Maybe { text :: String, at :: Number }
+  , openAgents :: Array String
+  , openTodos :: Array Int
+  , replying :: Maybe Reply -- #1999 / #2013: the to-do or message the next send answers (the chip over the box)
+  , picks :: Map String Pick
+  -- | docs/plans/2026-12-11-question-expiry.md: the option selected on a question row (sent only by its Submit), the rows
+  -- | being sent, and a refused one's reason. While one is selected the To do rows are not replaced (no reordering).
+  , qPick :: Maybe { id :: Int, option :: String }
+  , qPicking :: Array Int
+  , qPickAt :: Number -- when it was selected: the freeze lasts at most a minute (Submit checks the row again anyway)
+  , qPickError :: Maybe { id :: Int, text :: String }
+  , answering :: Array String
+  , answered :: Array String
+  , cardError :: Maybe { id :: String, text :: String }
+  , images :: Map String String
+  , zoomed :: Array String
+  , drawnAt :: Map String Number
+  -- | #2002: the note whose tapback bar is open, the tapbacks on their way, a refused one's reason, and the long press
+  -- | under way (its note and a counter, so a finger lifted early never opens the bar)
+  , reactOpen :: Maybe Int
+  , fixing :: Maybe String -- #2006: the change row whose "Fix it" waits for Send / Cancel
+  , fixSent :: Array { id :: String, msg :: String }
+  , fixSending :: Array String -- rows whose message is on its way: no second send
+  , fixError :: Maybe FixError -- the row whose Send failed, and why (shown on that row only)
+  , wrongAsk :: Maybe String -- docs/plans/2026-12-11-work-reconcile.md: the Work row whose "This is wrong" waits for File it / Cancel
+  , wrongSending :: Array String
+  , wrongNote :: Maybe { id :: String, text :: String } -- the answer, shown on that row only
+  , reacting :: Array Int
+  , reactError :: Maybe { text :: String, at :: Number }
+  , pressId :: Maybe Int
+  , pressN :: Int
+  -- | Step 4 (docs/plans/2026-12-11-native-shell.md): the app offers its dictation; it listens; the Mac refines; its note
+  , speak :: Boolean
+  , listening :: Boolean
+  , refining :: Boolean
+  , dictNote :: String
+  -- | P3-R1: Send while the app listens or the Mac refines: the message waits for the words (until this time, at most 65 s)
+  , sendWaiting :: Maybe Number
+  -- | C3-2: the box as the app's dictation last wrote it (its base at Speak); C3-4: Speak tapped, no answer yet (until then)
+  , dictated :: Maybe String
+  , micPending :: Maybe Number
+  , served :: String -- #2019: the board build the bridge serves now (the thread poll's build)
+  , newBuild :: Boolean -- it differs from this page's: the reload bar is up
+  , appBehind :: Boolean -- the app's bundled board: the bridge serves another build (no reload can fetch it)
+  , appBarHidden :: String -- the served build whose "board differs" bar he closed (board.appBarHidden)
+  , restoreFromBottom :: Maybe Number -- #132: the chat's place before his Reload, put back on the first thread load
+  , jira :: JiraState -- docs/plans/2026-12-10-jira.md: GET /v1/jira (the lane is offered only when configured)
+  , jiraPick :: Maybe String -- the Jira lane's list chip (Nothing: All), saved as board.jiraList
+  , jiraPending :: Boolean -- #/jira asked for before the bridge said it has Jira: selected once it does
+  }
+
+component :: forall q o m. MonadAff m => MonadBridge m => H.Component q Input o m
+component = H.mkComponent
+  { initialState
+  , render
+  , eval: H.mkEval H.defaultEval { handleAction = handleAction, initialize = Just Init }
+  }
+
+initialState :: Input -> State
+initialState i =
+  { key: i.key
+  , native: i.native
+  , tokenRef: i.token
+  , problem: startProblem { key: i.key, native: i.native }
+  , tab: Agents
+  , layout: Lanes.migrate Nothing
+  , width: 1500.0
+  , cap: 4
+  , drag: Nothing
+  , laneMenu: Nothing
+  , graphWide: Nothing
+  , dock: Dock.emptyDock
+  , dockMode: true
+  , auto: false
+  , autos: M.empty
+  , dockDrag: Nothing
+  , divDrag: Nothing
+  , moveTarget: Nothing
+  , agents: { last: 0, agents: [] }
+  , agentsLoaded: false
+  , finished: Nothing
+  , finishedCounts: Nothing
+  , todoCounts: Nothing
+  , agentsTab: "now"
+  , showSystem: false
+  , work: { kindsOff: [], hidden: [], reveal: false }
+  , olderMore: true
+  , todos: []
+  , todosLast: 0
+  , todosLoaded: false
+  , todoTab: ForYou
+  , todoSrc: noFilter
+  , blockedFolded: false
+  , changes: []
+  , changesLoaded: false
+  , checkedAt: Nothing
+  , changesReview: Nothing
+  , changesNames: Nothing
+  , changesHidden: { repo: 0, age: 0 }
+  , changesHint: Nothing
+  , changesSeen: Nothing
+  , changesAt: 0.0
+  , graph: Nothing
+  , graphLast: Nothing
+  , graphMissing: false
+  , status: Nothing
+  , rows: []
+  , rev: ""
+  , threadMore: false
+  , threadLoaded: false
+  , draft: ""
+  , shots: []
+  , shotN: 0
+  , shotNote: Nothing
+  , dropping: false
+  , sending: false
+  , sendError: Nothing
+  , seenNoteT: 0.0
+  , atBottom: true
+  , newPill: false
+  , filter: ""
+  , filterOpen: false
+  , cursor: Nothing
+  , flash: Nothing
+  , keysOpen: false
+  , now: 0.0
+  , tz: 0.0
+  , visible: true
+  , failures: 0
+  , keyStale: false
+  , down: false
+  , lastOk: 0.0
+  , lastRound: 0.0
+  , agentsAllAt: 0.0
+  , skipped: 0
+  , refused: 0
+  , tokenDraft: ""
+  , ticking: []
+  , undo: Nothing
+  , rowLink: Nothing
+  , rowNote: Nothing
+  , tickError: Nothing
+  , openAgents: []
+  , openTodos: []
+  , replying: Nothing
+  , picks: M.empty
+  , qPick: Nothing
+  , qPicking: []
+  , qPickAt: 0.0
+  , qPickError: Nothing
+  , answering: []
+  , answered: []
+  , cardError: Nothing
+  , images: M.empty
+  , zoomed: []
+  , drawnAt: M.empty
+  , reactOpen: Nothing
+  , fixing: Nothing
+  , fixSent: []
+  , fixSending: []
+  , fixError: Nothing
+  , wrongAsk: Nothing
+  , wrongSending: []
+  , wrongNote: Nothing
+  , reacting: []
+  , reactError: Nothing
+  , pressId: Nothing
+  , pressN: 0
+  , speak: false
+  , listening: false
+  , refining: false
+  , dictNote: ""
+  , sendWaiting: Nothing
+  , dictated: Nothing
+  , micPending: Nothing
+  , served: ""
+  , newBuild: false
+  , appBehind: false
+  , restoreFromBottom: Nothing
+  , appBarHidden: ""
+  , jira: noJira
+  , jiraPick: Nothing
+  , jiraPending: false
+  }
+
+-- ---------------------------------------------------------------- render
+
+render :: forall m. State -> H.ComponentHTML Action () m
+render s =
+  HH.div [ cls [ "board", "tab-" <> paneSlug s.tab, clsIf (isJust s.drag || isJust s.divDrag || maybe false _.moved s.dockDrag) "dragging" ], testId "board" ]
+    ( [ header s, buildBar s, approvalsBar s ]
+        <> case s.problem of
+          Just p -> case problemNotice s.native p of
+            Just n -> [ notice n.title n.body ]
+            Nothing -> [ tokenForm s ]
+          Nothing -> [ laneBar s, skippedLine s, panesView s, toast s ]
+        <> (if s.keysOpen then [ keysSheet (paneTitle s Changes) (sourceLine s.checkedAt s.now s.changes) ] else [])
+        <> (if s.problem == Nothing then maybeOr [] (\l -> [ graphSheet s l ]) s.graphWide else [])
+    )
+
+-- | Approvals are off on this bridge and a worker's refusal has no card because of it: a red line until it is fixed.
+approvalsBar :: forall w i. State -> HH.HTML w i
+approvalsBar s = case s.status of
+  Just st | st.approvals == "off" && st.approvalsOffRefusal -> HH.div [ cls [ "approvals-bar" ], testId "board.approvalsOff", HP.attr (HH.AttrName "role") "alert" ] [ HH.text approvalsOffText ]
+  _ -> HH.text ""
+
+-- | #2019 / #132: a newer (or other) board is being served than this page, or the bridge restarted: one line under the
+-- | header with Reload (his tap only: the page never reloads by itself); everything else works.
+buildBar :: forall w. State -> HH.HTML w Action
+buildBar s = case barText { keyStale: s.keyStale, newBuild: s.newBuild, native: s.native } of
+  Just t ->
+    HH.div [ cls [ "build-bar" ], testId "board.newBuild", HP.attr (HH.AttrName "role") "status" ]
+      [ HH.span_ [ HH.text t ]
+      , HH.button [ cls [ "send" ], HP.type_ HP.ButtonButton, HE.onClick \_ -> ReloadNow, testId "board.newBuild.reload" ] [ HH.text "Reload" ]
+      ]
+  Nothing
+    | s.appBehind && s.appBarHidden /= s.served ->
+        HH.div [ cls [ "build-bar" ], testId "board.appBehind", HP.attr (HH.AttrName "role") "status" ]
+          [ HH.span_ [ HH.text "This app's board is a different version from the bridge's: a new app build brings it up to date" ]
+          , HH.button [ cls [ "lane-btn" ], HP.type_ HP.ButtonButton, HE.onClick \_ -> HideAppBar, testId "board.appBehind.hide" ] [ HH.text "Hide" ]
+          ]
+    | otherwise -> HH.text ""
+
+notice :: forall w i. String -> String -> HH.HTML w i
+notice title body = HH.div [ cls [ "notice" ], testId "board.notice" ] [ HH.h2_ [ HH.text title ], HH.p [ cls [ "dim" ] ] [ HH.text body ] ]
+
+header :: forall w. State -> HH.HTML w Action
+header s =
+  HH.header [ cls [ "top" ] ]
+    [ HH.div [ cls [ "brand" ] ] [ HH.span [ cls [ "gold" ] ] [ HH.text "Roundhouse" ] ]
+    , HH.div [ cls [ "status" ], testId "board.status" ]
+        [ let
+            st = connState { failures: s.failures, lastOk: s.lastOk, now: s.now, aiState: _.aiState <$> s.status, aiText: s.status >>= _.aiText, problem: s.problem, keyStale: s.keyStale, native: s.native, down: s.down }
+          in
+            HH.span [ cls [ "conn", clsIf (st.cls == "bad") "bad", clsIf (st.cls == "reconnecting") "reconnecting" ], testId "board.conn", HP.title st.tip ]
+              [ HH.span [ cls [ "dot", st.cls ] ] [], HH.text st.label ]
+        , let
+            qs = length (openCards s)
+          in
+            if qs > 0 then
+              HH.button [ cls [ "cards", "linkish" ], HP.type_ HP.ButtonButton, HE.onClick \_ -> ShowCards, testId "board.questions" ]
+                [ HH.text (show qs <> (if qs == 1 then " question for you: answer in Chat" else " questions for you: answer in Chat")) ]
+            else HH.text ""
+        , case s.status of
+            Just st | st.macConfirm && not (null (openHolds s)) -> HH.button [ cls [ "cards", "linkish" ], HP.type_ HP.ButtonButton, HE.onClick \_ -> ShowCards, testId "board.cards" ] [ HH.text (show (length (openHolds s)) <> (if length (openHolds s) == 1 then " card to allow or deny: in Chat" else " cards to allow or deny: in Chat")) ]
+            Just _ | s.native && not (null (openHolds s)) -> HH.button [ cls [ "cards", "linkish" ], HP.type_ HP.ButtonButton, HE.onClick \_ -> AppCards, testId "board.cards" ] [ HH.text (show (length (openHolds s)) <> (if length (openHolds s) == 1 then " card to allow or deny" else " cards to allow or deny")) ]
+            Just st | not (null st.holds) -> HH.span [ cls [ "cards" ], testId "board.cards" ] [ HH.text (show (length st.holds) <> (if length st.holds == 1 then " card waiting in the app" else " cards waiting in the app")) ]
+            _ -> HH.text ""
+        ]
+    , HH.button [ cls [ "help-btn" ], HP.type_ HP.ButtonButton, HE.onClick \_ -> ToggleKeys, testId "board.keys", HP.title "Keys (?)" ] [ HH.text "?" ]
+    ]
+
+-- | The lane bar: one chip per lane, always all four in the same place (on = on screen). A chip SHOWS its lane
+-- | (un-hidden, and it takes the last place when not all fit). When every shown lane fits, a chip whose lane is on
+-- | screen hides it, as its × does (never the last one); in a narrow window, where chips switch lanes, a chip only
+-- | shows. (#2026: no Graph chip: To do and MRs each switch to a graph in their own title row.)
+laneBar :: forall w. State -> HH.HTML w Action
+laneBar s =
+  HH.nav [ cls [ "tabs" ], testId "board.tabs" ]
+    ( map (chip <<< lanePane) (availableLanes s.jira)
+        <>
+          [ if s.filterOpen || s.filter /= "" then
+              HH.input [ HP.id "filter", cls [ "filter" ], HP.value s.filter, HP.placeholder "Filter this panel", HE.onValueInput FilterInput, HE.onKeyDown FilterKey, testId "board.filter" ]
+            else HH.text ""
+          ]
+    )
+  where
+  v = viewOf s
+  shown = length (Lanes.shownLanes s.layout (availableLanes s.jira))
+  chip p =
+    let
+      on = elem p v.panes
+      n = unseen s.seenNoteT s.rows
+      tap = case paneLane p of
+        Just l | on && shown > 1 && shown <= s.cap -> HideLane l
+        _ -> SelectPane p
+    in
+      HH.button [ cls [ "tab", clsIf on "on", clsIf (p == s.tab) "sel", "tab-" <> paneSlug p ], HP.type_ HP.ButtonButton, HE.onClick \_ -> tap, testId ("board.tab." <> paneSlug p), HP.attr (HH.AttrName "aria-pressed") (if on then "true" else "false") ]
+        ([ HH.text (paneTitle s p) ] <> if p == Chat && not on && n > 0 then [ HH.span [ cls [ "badge" ], testId "board.tab.chat.count" ] [ HH.text (show n) ] ] else [])
+
+skippedLine :: forall w i. State -> HH.HTML w i
+skippedLine s = if s.skipped > 0 then HH.div [ cls [ "skipped" ], testId "board.skipped" ] [ HH.text (show s.skipped <> " rows not understood (a newer bridge?)") ] else HH.text ""
+
+-- | The four lanes, always in this DOM order (so the chat log, its scroll place and the message box's focus
+-- | survive a move or a resize); `on` puts one on screen, `o1`..`o4` its place (CSS order), `last` takes the rest.
+-- | A grip follows each lane but the last on screen. Widths are set as --w-<lane> by applyWidths (CSSOM, never a
+-- | style attribute: the CSP refuses those).
+panesView :: forall w. State -> HH.HTML w Action
+panesView s =
+  -- keyed: Jira arriving (or the dock's pool appearing) never hands one element's place, CSSOM vars or ref to another
+  HH.keyed (HH.ElemName "main") [ cls [ "panes", "cap" <> show s.cap, clsIf s.dockMode "dock" ], HP.ref (H.RefLabel "panes") ]
+    ( concatMap (\l -> [ Tuple ("pane-" <> laneSlug l) (pane (lanePane l)), Tuple ("grip-" <> laneSlug l) (gripFor l) ]) (availableLanes s.jira)
+        <> (if s.dockMode then map (\i -> Tuple ("div-" <> show i) (divider i)) (0 .. 3) <> [ Tuple "hint" hint ] else [])
+    )
+  where
+  v = viewOf s
+  place p = findIndex (_ == p) v.panes
+  placeCls p = case place p of
+    Just i -> "o" <> show (i + 1)
+    Nothing -> ""
+  shown = length (Lanes.shownLanes s.layout (availableLanes s.jira))
+  pane p =
+    HH.section
+      [ cls [ "pane", "p-" <> paneSlug p, clsIf (isJust (place p)) "on", placeCls p, clsIf (place p == Just (length v.panes - 1)) "last", clsIf (p == s.tab) "sel", clsIf (dragged p) "moving" ]
+      , HP.ref (H.RefLabel ("pane-" <> paneSlug p))
+      , HP.attr (HH.AttrName "aria-label") (paneTitle s p)
+      , testId ("board.lane." <> paneSlug p)
+      ]
+      [ laneHead p, body p ]
+  laneHead p = case paneLane p of
+    Nothing -> HH.div [ cls [ "lane-head" ] ] [ HH.h2 [ cls [ "pane-title" ] ] [ HH.text (paneTitle s p) ] ]
+    Just l ->
+      HH.div [ cls [ "lane-head", clsIf (elem l graphLanes) "has-mode" ] ]
+        ( [ HH.div
+              ( [ cls [ "lane-line" ] ]
+                  <>
+                    if s.dockMode then
+                      [ HE.handler (EventType "pointerdown") (DockDown l)
+                      , HE.handler (EventType "pointermove") DockMove
+                      , HE.handler (EventType "pointerup") (const DockUp)
+                      , HE.handler (EventType "pointercancel") (const DockCancel)
+                      , HE.handler (EventType "lostpointercapture") (const DockCancel)
+                      , HP.title ("Drag " <> laneTitle s l <> " onto another panel's edge to move it (or ⋯ → Move to)")
+                      ]
+                    else []
+              )
+              ( [ HH.h2 [ cls [ "pane-title" ] ] [ HH.text (paneTitle s p) ] ]
+                  <> modeSwitch l
+                  <> [ HH.button [ cls [ "lane-btn", clsIf (s.laneMenu == Just l) "on" ], HP.type_ HP.ButtonButton, HE.onClick \_ -> LaneMenu l, HP.id (domIdLaneMenu l), testId ("board.lane." <> laneSlug l <> ".menu"), HP.title ("Move " <> laneTitle s l <> " or give it its default width"), HP.attr (HH.AttrName "aria-expanded") (if s.laneMenu == Just l then "true" else "false") ] [ HH.text "⋯" ] ]
+                  <> (if shown > 1 && s.cap > 1 then [ HH.button [ cls [ "lane-btn", "lane-x" ], HP.type_ HP.ButtonButton, HE.onClick \_ -> HideLane l, testId ("board.lane." <> laneSlug l <> ".hide"), HP.title ("Hide " <> laneTitle s l <> " (its chip brings it back)") ] [ HH.text "×" ] ] else [])
+              )
+          ]
+            <>
+              if s.laneMenu == Just l && s.dockMode then [ moveMenu l ]
+              else if s.laneMenu == Just l then
+                [ HH.div [ cls [ "lane-menu" ], testId ("board.lane." <> laneSlug l <> ".row") ]
+                    ( [ HH.button [ cls [ "chip" ], HP.type_ HP.ButtonButton, HE.onClick \_ -> MoveLane l MoveLeft, testId ("board.lane." <> laneSlug l <> ".left") ] [ HH.text "← Move left" ]
+                      , HH.button [ cls [ "chip" ], HP.type_ HP.ButtonButton, HE.onClick \_ -> MoveLane l MoveRight, testId ("board.lane." <> laneSlug l <> ".right") ] [ HH.text "Move right →" ]
+                      , HH.button [ cls [ "chip" ], HP.type_ HP.ButtonButton, HE.onClick \_ -> ResetWidth l, testId ("board.lane." <> laneSlug l <> ".reset") ] [ HH.text "Default width" ]
+                      ]
+                        <> systemChip l
+                    )
+                ]
+              else []
+        )
+  dragged p = case s.dockDrag of
+    Just d -> d.moved && lanePane d.lane == p
+    Nothing -> false
+  -- the dock's dividers: a fixed pool of four after the panes (never shifting a pane's place among the children);
+  -- the ones in use are .on, placed by applyWidths
+  divs = maybe [] dividers (drawn s).tree
+  divider i =
+    let
+      dv = index divs i
+      ax = maybe' Dock.Row (_.axis <$> dv)
+      names = maybe' "" ((\d -> kidNames d) <$> dv)
+    in
+      HH.div
+        ( [ cls [ "dock-div", if ax == Dock.Row then "split-x" else "split-y", clsIf (isJust dv) "on", clsIf ((_.index <$> s.divDrag) == Just i) "drag" ]
+          , HP.ref (H.RefLabel ("ddiv-" <> show i))
+          , testId ("board.divider." <> show i)
+          , HP.attr (HH.AttrName "role") "separator"
+          , HP.attr (HH.AttrName "aria-orientation") (if ax == Dock.Row then "vertical" else "horizontal")
+          , HP.attr (HH.AttrName "aria-label") ("Resize " <> names <> ": drag, or arrow keys; double-click for even sizes")
+          , HE.handler (EventType "pointerdown") (DivDown i)
+          , HE.handler (EventType "pointermove") DivMove
+          , HE.handler (EventType "pointerup") (const DivUp)
+          , HE.handler (EventType "pointercancel") (const DivUp)
+          , HE.handler (EventType "lostpointercapture") (const DivUp)
+          , HE.handler (EventType "dblclick") (const (DivEven i))
+          , HE.onKeyDown (DivKey i)
+          ] <> (if isJust dv then [ HP.tabIndex 0 ] else [])
+        )
+        []
+  kidNames d = case (drawn s).tree >>= \t -> Dock.kidLanes d t of
+    Just (Tuple a b) -> joinWith " / " (map (laneTitle s) a) <> " and " <> joinWith " / " (map (laneTitle s) b)
+    Nothing -> "panels"
+  hint = HH.div [ cls [ "drop-hint", clsIf (maybe false (\d -> d.moved && isJust d.over) s.dockDrag) "on" ], HP.ref (H.RefLabel "drophint"), testId "board.dropHint" ] []
+  -- the ⋯ menu in dock mode: Move to (a panel, or the board's edge) then Left / Right / Above / Below; Even sizes
+  moveMenu l =
+    let
+      others = filter (_ /= l) (Dock.order (drawn s))
+      tgt = moveTargetFor s l
+      tchip t label = HH.button [ cls [ "chip", clsIf (tgt == t) "on" ], HP.type_ HP.ButtonButton, HE.onClick \_ -> MoveTarget t, testId ("board.lane." <> laneSlug l <> ".target." <> targetSlug t), HP.attr (HH.AttrName "aria-pressed") (if tgt == t then "true" else "false") ] [ HH.text label ]
+      tname = case tgt of
+        OnPane x -> laneName x
+        OnBoard -> "the board"
+      ebtn e = HH.button [ cls [ "chip" ], HP.type_ HP.ButtonButton, HE.onClick \_ -> MoveTo l e, testId ("board.lane." <> laneSlug l <> ".to." <> edgeSlug e), HP.attr (HH.AttrName "aria-label") ("Move " <> laneTitle s l <> " " <> edgeWords e <> " " <> tname) ] [ HH.text (edgeName e) ]
+    in
+      HH.div [ cls [ "lane-menu", "move-menu" ], testId ("board.lane." <> laneSlug l <> ".row") ]
+        ( (if null others then [] else [ HH.span [ cls [ "dim" ] ] [ HH.text "Move to:" ] ] <> map (\x -> tchip (OnPane x) (laneTitle s x)) others <> [ tchip OnBoard "Board edge" ])
+            <> (if null others then [] else [ HH.span [ cls [ "move-edges" ], HP.attr (HH.AttrName "role") "group", HP.attr (HH.AttrName "aria-label") ("Where beside " <> tname) ] (map ebtn [ EdgeLeft, EdgeRight, EdgeTop, EdgeBottom ]) ])
+            <> [ HH.button [ cls [ "chip" ], HP.type_ HP.ButtonButton, HE.onClick \_ -> EvenSizes l, testId ("board.lane." <> laneSlug l <> ".even") ] [ HH.text "Even sizes" ] ]
+            <> (if s.auto && M.member (bucket s.width) s.autos then [ HH.button [ cls [ "chip" ], HP.type_ HP.ButtonButton, HE.onClick \_ -> AutoArrange, testId "board.autoArrange", HP.title "Back to the automatic arrangement for this window width (your wide layout is kept either way)" ] [ HH.text "Auto arrange" ] ] else [])
+            <> systemChip l
+        )
+  -- the Work lane's ⋯: system jobs (the Roundhouse's own plumbing) hidden unless this is on (per device)
+  systemChip l =
+    if l /= LAgents then []
+    else [ HH.button [ cls [ "chip", clsIf s.showSystem "on" ], HP.type_ HP.ButtonButton, HE.onClick \_ -> ShowSystem (not s.showSystem), testId "board.lane.agents.system", HP.attr (HH.AttrName "aria-pressed") (if s.showSystem then "true" else "false"), HP.title "Jobs the Roundhouse runs for itself (the changes poll, the watcher, the bridge CLI)" ] [ HH.text "Show system jobs" ] ]
+  edgeWords = case _ of
+    EdgeLeft -> "left of"
+    EdgeRight -> "right of"
+    EdgeTop -> "above"
+    EdgeBottom -> "below"
+  targetSlug = case _ of
+    OnPane x -> laneSlug x
+    OnBoard -> "board"
+  -- #2026: List | Graph on the lanes that have a graph (To do, MRs), beside ⋯ and ×
+  modeSwitch l =
+    if not (elem l graphLanes) then []
+    else
+      let
+        g = graphOn l s.layout
+        seg on label act = HH.button [ cls [ "lane-btn", "mode", clsIf on "on" ], HP.type_ HP.ButtonButton, HE.onClick \_ -> act, testId ("board.lane." <> laneSlug l <> "." <> toLower' label), HP.attr (HH.AttrName "aria-pressed") (if on then "true" else "false"), HP.title (label <> ": draw " <> laneTitle s l <> " as a " <> toLower' label <> " (g)") ] [ HH.text label ]
+      in
+        [ HH.span [ cls [ "mode-switch" ], HP.attr (HH.AttrName "role") "group", HP.attr (HH.AttrName "aria-label") (laneTitle s l <> " as a list or a graph") ]
+            [ seg (not g) "List" (LaneGraph l false), seg g "Graph" (LaneGraph l true) ]
+        ]
+  toLower' t = if t == "List" then "list" else "graph"
+  gripFor l =
+    let
+      on = elem l v.grips
+      w = maybe' 0.0 (place (lanePane l) >>= index v.widths)
+    in
+      HH.div
+        ( [ cls [ "grip", clsIf on "on", placeCls (lanePane l), clsIf ((_.lane <$> s.drag) == Just l) "drag" ]
+          , testId ("board.grip." <> laneSlug l)
+          , HP.attr (HH.AttrName "role") "separator"
+          , HP.attr (HH.AttrName "aria-orientation") "vertical"
+          , HP.attr (HH.AttrName "aria-label") ("Width of " <> laneTitle s l <> ": drag, or ← →; double-click for the default")
+          , HP.attr (HH.AttrName "aria-valuenow") (show (Int.round w))
+          , HE.handler (EventType "pointerdown") (GripDown l)
+          , HE.handler (EventType "pointermove") GripMove
+          , HE.handler (EventType "pointerup") (const GripUp)
+          , HE.handler (EventType "pointercancel") (const GripUp)
+          , HE.handler (EventType "lostpointercapture") (const GripUp)
+          , HE.handler (EventType "dblclick") (const (ResetWidth l))
+          , HE.onKeyDown (GripKey l)
+          ] <> (if on then [ HP.tabIndex 0 ] else [])
+        )
+        []
+  body = case _ of
+    Agents -> AgentsPanel.render (agentsProps s)
+    Todos | graphOn LTodos s.layout -> HH.div [ cls [ "panel-body" ] ] [ TodosPanel.strip (todosProps s), GraphPanel.render (graphProps s LTodos (laneRoom s LTodos)) ]
+    Todos -> TodosPanel.render (todosProps s)
+    Changes | graphOn LMrs s.layout -> GraphPanel.render (graphProps s LMrs (laneRoom s LMrs))
+    Changes -> ChangesPanel.render (changesProps s)
+    Jira -> JiraPanel.render { jira: s.jira, pick: s.jiraPick, filter: if s.tab == Jira then s.filter else "", now: s.now }
+    Chat -> ChatPanel.render { refs: refsOf s, rows: s.rows, more: s.threadMore, now: s.now, tz: s.tz, draft: s.draft, shots: s.shots, shotNote: _.text <$> s.shotNote, dropping: s.dropping, sending: s.sending || isJust s.sendWaiting, sendError: s.sendError, newPill: s.newPill, status: s.status, loaded: s.threadLoaded, cards: openCards s, holds: openHolds s, decide: maybe' false (_.macConfirm <$> s.status), app: s.native, speak: s.native && s.speak, listening: s.listening || isJust s.micPending, refining: s.refining, dictNote: s.dictNote, picks: s.picks, answering: s.answering, cardError: s.cardError, images: s.images, zoomed: s.zoomed, about: replyingChip s, reactOpen: s.reactOpen, reacting: s.reacting }
+
+  maybe' :: forall a. a -> Maybe a -> a
+  maybe' d = case _ of
+    Just x -> x
+    Nothing -> d
+
+-- | What is on screen (BoardHelpers.boardView over the lanes).
+viewOf :: State -> View
+viewOf s =
+  if s.dockMode then
+    let
+      rs = maybe [] rects (drawn s).tree
+    in
+      { panes: map (lanePane <<< _.lane) rs, widths: map (\r -> r.rect.w * s.width) rs, grips: [], lanes: map _.lane rs }
+  else boardView (viewIn s)
+
+-- | The dock on screen: his saved tree, or (too narrow for it) the automatic arrangement (DockAuto).
+drawn :: State -> Dock
+drawn s =
+  let
+    d = if s.dockMode && s.auto then autoDock s.width s.autos s.dock else s.dock
+  in
+    if s.dockMode then d { tree = floored s.width <$> d.tree } else d
+
+-- | A dock change is kept only when its shape still fits the window (a side-by-side drop with no room is refused,
+-- | and shows no drop hint): what is saved is always something he can see.
+allowed :: State -> Dock -> Boolean
+allowed s d = not s.dockMode || maybe true (fits s.width) d.tree
+
+-- | The lanes the dock should hold: every shown lane this bridge has (never empty: Lanes.onScreen).
+wantOpen :: State -> Array Lane
+wantOpen s = Lanes.onScreen s.layout 5 (availableLanes s.jira)
+
+-- | The ⋯ menu's Move-to target for a panel: the one picked while still open and not itself, else the first other.
+moveTargetFor :: State -> Lane -> Target
+moveTargetFor s l =
+  let
+    others = filter (_ /= l) (Dock.order (drawn s))
+  in
+    case s.moveTarget of
+      Just OnBoard -> OnBoard
+      Just (OnPane x) | elem x others -> OnPane x
+      _ -> maybe OnBoard OnPane (head others)
+
+-- | Dock mode from 700 px of window; going down it holds until under 680. Under it: one lane (cap 1), as before.
+dockModeFor :: Maybe Boolean -> Number -> Boolean
+dockModeFor prev w = if prev == Just true then w >= 680.0 else w >= 700.0
+
+viewIn :: State -> ViewIn
+viewIn s = { layout: if jiraAvailable s.jira then s.layout else s.layout { order = filter (_ /= LJira) s.layout.order }, cap: s.cap, width: s.width }
+
+-- | A grip's drag in what is drawn: only the widths change (the layout drawn may leave out a saved Jira lane).
+dragWidths :: State -> Lane -> Number -> Layout -> Layout
+dragWidths s l to layout = layout { widths = (gripDrag (viewIn s) l to).widths }
+
+-- | #2026: a lane's graph: the to-do graph (GET /v1/todos/graph) or the MR graph (built from the changes and to-dos).
+graphProps :: State -> Lane -> Number -> GraphPanel.Props
+graphProps s l room =
+  if l == LMrs then
+    { graph: if s.changesLoaded then Just (mrGraph (visible (changesProps s).filter s.changes) s.todos) else Nothing, missing: false, room, flash: s.flash, ids: "ai.changes.graph", lone: "Other MRs", none: "No merge requests tracked.", wide: Just (GraphWide (Just l)), dim: [], group: false, mr: true, dashed: map mentionKey (mentions s.changes s.todos), bar: graphBar s, note: hiddenText s.changesHidden }
+  else
+    -- #2032: the lane's tab filters it; the rows kept only for a link are dimmed; lone rows group by kind
+    let
+      tg = tabGraph s.todoTab <$> s.graph
+    in
+      { graph: _.graph <$> tg, missing: s.graphMissing, room, flash: s.flash, ids: "ai.todos.graph", lone: "No waits", none: "Nothing in this tab.", wide: Just (GraphWide (Just l)), dim: maybe [] _.dim tg, group: true, mr: false, dashed: [], bar: graphBar s, note: Nothing }
+
+-- | #2026: every graph box takes the list rows' bar (Reply, a kind's extras), built from the row it stands for.
+graphBar :: State -> Node -> Maybe RowActions.Bar
+graphBar s = RowActions.nodeBar { todos: s.todos, changes: s.changes, agents: s.agents.agents, fix: fixOf }
+  where
+  fixOf c = case c.fix of
+    Just m | not (elem { id: c.id, msg: m } s.fixSent) && s.fixing /= Just c.id -> Just { sending: elem c.id s.fixSending }
+    _ -> Nothing
+
+-- | The width a lane's graph has: the lane's drawn width less its padding (0 when it is not on screen).
+laneRoom :: State -> Lane -> Number
+laneRoom s l =
+  let
+    v = viewOf s
+  in
+    max 0.0 (fromMaybe 0.0 (findIndex (_ == lanePane l) v.panes >>= index v.widths) - 48.0)
+
+-- | The to-do graph is wanted: the To do lane on screen, in graph mode (or open Wide).
+todoGraphOn :: State -> Boolean
+todoGraphOn s = s.graphWide == Just LTodos || (graphOn LTodos s.layout && elem Todos (viewOf s).panes)
+
+-- | #2026: a graph wider than its lane, over the board at the window's width (Esc or Close).
+graphSheet :: forall w. State -> Lane -> HH.HTML w Action
+graphSheet s l =
+  HH.div [ cls [ "sheet", "graph-sheet" ], testId "board.graphSheet", HP.attr (HH.AttrName "role") "dialog", HP.attr (HH.AttrName "aria-label") name ]
+    [ HH.div [ cls [ "sheet-body" ] ]
+        [ HH.div [ cls [ "sheet-actions" ] ]
+            [ HH.h2_ [ HH.text name ]
+            , HH.button [ cls [ "send" ], HP.type_ HP.ButtonButton, HE.onClick \_ -> GraphWide Nothing, testId "board.graphSheet.close" ] [ HH.text "Close" ]
+            ]
+        , GraphPanel.render ((graphProps s l (max 0.0 (s.width - 96.0))) { wide = Nothing })
+        ]
+    ]
+  where
+  name = if l == LMrs then "MR graph" else "To-do graph"
+
+-- | Chat is his choice (shown) vs. there and visible now (on screen): the thread's "seen" and the pictures want on
+-- | screen; the header button's state wants shown; the unread badge shows while it is not on screen.
+chatShown :: State -> Boolean
+chatShown s = not (elem LChat s.layout.hidden)
+
+chatOn :: State -> Boolean
+chatOn s = elem Chat (viewOf s).panes
+
+-- | #58 and !69 in the panels' text: links to this board's rows (Component.Refs)
+refsOf :: State -> RefCtx
+refsOf s = refCtx s.todosLoaded s.todos s.changesLoaded s.changes
+
+agentsProps :: State -> AgentsPanel.Props
+agentsProps s = { refs: refsOf s, agents: workRows s.showSystem s.agents.agents, work: s.work { reveal = s.work.reveal && not (null (hiddenRows s.work (workRows s.showSystem s.agents.agents))) }, tab: s.agentsTab, finished: finishedOf s, olderMore: s.olderMore, now: s.now, tz: s.tz, filter: if s.tab == Agents then s.filter else "", cursor: s.cursor, flash: s.flash, loaded: s.agentsLoaded, open: s.openAgents, images: s.images, zoomed: s.zoomed, changes: s.changes, todos: s.todos, wrongAsk: s.wrongAsk, wrongSending: s.wrongSending, wrongNote: s.wrongNote }
+
+-- | The Finished tab's number: the bridge's count (without system jobs unless they are shown), else an older bridge's total.
+finishedOf :: State -> Maybe Int
+finishedOf s = case s.finishedCounts of
+  Just c -> Just (if s.showSystem then c.finishedAll else c.finished)
+  Nothing -> s.finished
+
+todosProps :: State -> TodosPanel.Props
+todosProps s = { refs: refsOf s, todos: s.todos, tab: s.todoTab, folded: s.blockedFolded, filter: if s.tab == Todos then s.filter else "", now: s.now, cursor: s.cursor, flash: s.flash, loaded: s.todosLoaded, ticking: s.ticking, open: s.openTodos, changes: s.changes, changesLoaded: s.changesLoaded, tz: s.tz, src: s.todoSrc, oneTap: map _.id (filter answersOnTap (openCards s)), pick: s.qPick, picking: s.qPicking, pickError: s.qPickError, counts: s.todoCounts, images: s.images, zoomed: s.zoomed }
+
+-- | The composer's chip: "Re: to-do #9 Pick the change" while that row is still in the list (#1999, #2013), or the
+-- | message a Reply answers.
+-- | The Reply for the row under the cursor, if it is one that has a Reply.
+cursorReply :: State -> Maybe Reply
+cursorReply s = s.cursor >>= \c ->
+  ((stripPrefix (Pattern "todo:") c >>= \n -> find (\t -> show t.id == n) s.todos) >>= todoReply)
+    <|> ((stripPrefix (Pattern "agent:") c >>= \a -> find (\x -> x.id == a) s.agents.agents) <#> agentReply)
+    <|> ((stripPrefix (Pattern "change:") c >>= \x -> find (\y -> y.id == x) s.changes) <#> changeReply)
+
+replyingChip :: State -> Maybe String
+replyingChip s = s.replying >>= replyChip { todos: s.todos, agents: s.agents.agents, changes: s.changes, one: maybe "Change" _.one s.changesNames }
+
+changesProps :: State -> ChangesPanel.Props
+changesProps s = { changes: s.changes, checkedAt: s.checkedAt, now: s.now, filter: if s.tab == Changes then s.filter else "", cursor: s.cursor, flash: s.flash, loaded: s.changesLoaded, reviewName: s.changesReview, hidden: s.changesHidden, fixing: s.fixing, fixSent: s.fixSent, fixSending: s.fixSending, fixError: s.fixError }
+
+-- | The permission / plan cards still open (decided here: gone at once, like an answered question card).
+openHolds :: State -> Array Hold
+openHolds s = filter (\h -> not (elem h.id s.answered)) (maybe [] _.holds s.status)
+
+-- | The question cards still open (answered here: gone at once, before the next status poll says so).
+openCards :: State -> Array QuestionCard
+openCards s = filter (\c -> not (elem c.id s.answered))
+  ( case s.status of
+      Just st -> st.cards
+      Nothing -> []
+  )
+
+-- | After a tick: "Done: <title> · Undo" for 8 s; a refused tick says why (the box is back as it was).
+toast :: forall w. State -> HH.HTML w Action
+toast s = case s.reactError, s.tickError, s.undo of
+  Just e, _, _ -> HH.div [ cls [ "toast", "bad" ], testId "board.reactError", HP.attr (HH.AttrName "role") "status" ] [ HH.text ("Reaction not sent: " <> e.text) ]
+  _, Just e, _ -> HH.div [ cls [ "toast", "bad" ], testId "board.tickError", HP.attr (HH.AttrName "role") "status" ] [ HH.text ("Not changed: " <> e.text) ]
+  _, _, Just u -> HH.div [ cls [ "toast" ], testId "board.undo", HP.attr (HH.AttrName "role") "status" ]
+    [ HH.span_ [ HH.text ((if u.done then "Done: " else "Back to do: ") <> u.title) ]
+    , HH.button [ cls [ "linkish" ], HP.type_ HP.ButtonButton, HE.onClick \_ -> UndoTick, testId "board.undo.button" ] [ HH.text "Undo" ]
+    ]
+  _, _, _ -> case s.rowNote of
+    Just n -> HH.div [ cls [ "toast" ], testId "board.rowNote", HP.attr (HH.AttrName "role") "status" ] [ HH.text n.text ]
+    Nothing -> HH.text ""
+
+tokenForm :: forall w. State -> HH.HTML w Action
+tokenForm s =
+  HH.div [ cls [ "notice" ], testId "board.token" ]
+    [ HH.h2_ [ HH.text "This bridge wants its token" ]
+    , HH.p [ cls [ "dim" ] ] [ HH.text "It was started with --token. Type it once; this browser keeps it for this address." ]
+    , HH.div [ cls [ "compose-row" ] ]
+        [ HH.input [ HP.type_ HP.InputPassword, HP.id "token", HP.value s.tokenDraft, HE.onValueInput TokenInput, HE.onKeyDown TokenKey, HP.attr (HH.AttrName "aria-label") "Token", HP.autocomplete HP.AutocompleteOff ]
+        , HH.button [ cls [ "send" ], HP.type_ HP.ButtonButton, HE.onClick \_ -> SaveToken ] [ HH.text "Use it" ]
+        ]
+    ]
+
+-- | #2021: the ? sheet also says where the MRs panel's rows come from (the same line as the panel's top), the closest the
+-- | board has to a settings page: the bridge holds no forge login, so there is nothing to set here.
+keysSheet :: forall w. String -> Source -> HH.HTML w Action
+keysSheet many src =
+  HH.div [ cls [ "sheet" ], testId "board.keysSheet", HP.attr (HH.AttrName "role") "dialog", HP.attr (HH.AttrName "aria-label") "Keys" ]
+    [ HH.div [ cls [ "sheet-body" ] ]
+        ( [ HH.h2_ [ HH.text "Keys" ] ]
+            <> map (\(Tuple k d) -> HH.div [ cls [ "key-row" ] ] [ HH.span [ cls [ "mono", "key" ] ] [ HH.text k ], HH.span_ [ HH.text d ] ]) keyList
+            <>
+              [ HH.h2_ [ HH.text "Sources" ]
+              , HH.div [ cls [ "key-row" ], testId "board.source.changes" ] [ HH.span [ cls [ "key" ] ] [ HH.text many ], HH.span [ cls [ if src.stale || not src.setUp then "warn" else "dim" ] ] [ HH.text src.text ] ]
+              ]
+            <>
+              [ HH.div [ cls [ "sheet-actions" ] ]
+                  [ HH.button [ cls [ "chip" ], HP.type_ HP.ButtonButton, HE.onClick \_ -> ResetLayout, testId "board.resetLayout", HP.title "Every lane shown, in the first order, default widths" ] [ HH.text "Reset layout" ]
+                  , HH.button [ cls [ "send" ], HP.type_ HP.ButtonButton, HE.onClick \_ -> ToggleKeys ] [ HH.text "Close" ]
+                  ]
+              ]
+        )
+    ]
+
+-- ---------------------------------------------------------------- actions
+
+handleAction :: forall o m. MonadAff m => MonadBridge m => Action -> H.HalogenM State Action () o m Unit
+handleAction = case _ of
+  Init -> do
+    chat <- liftEffect (Prefs.get "chat")
+    saved <- liftEffect (Prefs.get "lanes")
+    savedDock <- liftEffect (Prefs.get "dock")
+    savedAutos <- liftEffect (Prefs.get "dockAuto")
+    w <- liftEffect (window >>= Window.innerWidth)
+    at <- liftEffect (Prefs.get "agentsTab")
+    tt <- liftEffect (Prefs.get "todoTab")
+    tf <- liftEffect (Prefs.get "todoFrom")
+    tr <- liftEffect (Prefs.get "todoRepo")
+    jl <- liftEffect (Prefs.get "jiraList")
+    bf <- liftEffect (Prefs.get "blockedFolded")
+    sysJobs <- liftEffect (Prefs.get "systemJobs")
+    kindsOff <- liftEffect (Prefs.get "workKindsOff")
+    hiddenLabels <- liftEffect (Prefs.get "workHidden")
+    ot <- liftEffect (Prefs.get "openTodos")
+    draft <- liftEffect (Prefs.get "draft")
+    appBarHidden <- liftEffect (Prefs.get "appBarHidden")
+    seen <- liftEffect (Prefs.get "seenNoteT")
+    s0 <- H.get
+    unless s0.native do -- in the app the token is the app's: never read or kept by the page
+      token <- liftEffect (Prefs.get "token")
+      liftEffect (Ref.write (fromMaybe "" token) s0.tokenRef)
+    -- #2008: board.lanes; a browser that has none yet starts from the old board.chat (Q8: Chat hidden unless it was shown)
+    H.modify_ _
+      { layout = maybeOr (Lanes.migrate chat) (Lanes.decode <<< Just) saved
+      , width = toNumber w
+      , dockMode = dockModeFor Nothing (toNumber w)
+      , cap = if dockModeFor Nothing (toNumber w) then 5 else 1
+      , agentsTab = fromMaybe "now" at
+      , todoTab = fromMaybe ForYou (tt >>= parseTab)
+      , todoSrc =
+          { from: fromMaybe noFilter.from (tf >>= parseSrc)
+          , repo: case tr of
+              Just "" -> Nothing
+              r -> r
+          }
+      , jiraPick = jl
+      , blockedFolded = bf == Just "1"
+      , showSystem = sysJobs == Just "1"
+      , work = { kindsOff: parseKinds (fromMaybe "" kindsOff), hidden: parseHidden (fromMaybe "" hiddenLabels), reveal: false }
+      , openTodos = catMaybes (map Int.fromString (split (Pattern ",") (fromMaybe "" ot)))
+      , draft = fromMaybe "" draft
+      , appBarHidden = fromMaybe "" appBarHidden
+      , seenNoteT = fromMaybe 0.0 (seen >>= Number.fromString)
+      }
+    -- board.dock; none yet (or unreadable): the lanes as they were, one row (R5: over every lane, Jira's place kept)
+    H.modify_ \st -> st { dock = fromMaybe (Dock.fromLanes st.width st.layout Lanes.allLanes) (Dock.decode savedDock), autos = decodeAutos savedAutos }
+    readHash
+    restoreKept
+    win <- liftEffect window
+    doc <- liftEffect (Window.document win)
+    void $ H.subscribe (HQE.eventListener (EventType "visibilitychange") (HTMLDocument.toEventTarget doc) (const (Just Visibility)))
+    void $ H.subscribe (HQE.eventListener KET.keydown (HTMLDocument.toEventTarget doc) (map KeyDown <<< KE.fromEvent))
+    void $ H.subscribe (HQE.eventListener (EventType "hashchange") (Window.toEventTarget win) (const (Just HashChanged)))
+    when s0.native do -- step 4: the app's native side (its dictation's words come back as `nr-native` events)
+      f <- liftEffect Native.features
+      H.modify_ _ { speak = f.dictation }
+      void $ H.subscribe (HQE.eventListener (EventType "nr-native") (Window.toEventTarget win) (Just <<< NativeEvent))
+    void $ H.subscribe (HQE.eventListener (EventType "resize") (Window.toEventTarget win) (const (Just Resized)))
+    liftEffect Pictures.guardDrops -- a file dropped off the chat pane never replaces the board
+    applyWidths
+    s <- H.get
+    when (s.problem == Nothing) do
+      handleAction Tick
+      void $ H.fork $ forever do
+        liftAff (delay (Milliseconds 1000.0))
+        handleAction Tick
+  Tick -> do
+    clock
+    sw <- H.gets _.sendWaiting
+    for_ sw \until -> do
+      now <- H.gets _.now
+      when (now >= until) do -- the app never said the words were in: it stops, and the box goes as it is
+        liftEffect (Native.post (dictationMessage "cancel" ""))
+        H.modify_ _ { listening = false, refining = false, dictated = Nothing }
+        handleAction SendNow
+    mp <- H.gets _.micPending
+    for_ mp \since -> do
+      now <- H.gets _.now
+      when (now >= since + 5000.0) (H.modify_ _ { micPending = Nothing }) -- the app never answered Speak
+    rowLinkStep
+    H.modify_ \st -> st { rowNote = if maybe0 (_.at) st.rowNote + 8000.0 < st.now then Nothing else st.rowNote, undo = if maybe0 (_.at) st.undo + 8000.0 < st.now then Nothing else st.undo, tickError = if maybe0 (_.at) st.tickError + 8000.0 < st.now then Nothing else st.tickError, reactError = if maybe0 (_.at) st.reactError + 8000.0 < st.now then Nothing else st.reactError, shotNote = if maybe0 (_.at) st.shotNote + 8000.0 < st.now then Nothing else st.shotNote }
+    s <- H.get
+    when (s.problem == Nothing || s.problem == Just AppToken) do -- the app's token is fixed in its Settings: keep asking (backed off)
+      let polls = nextPolls { visible: s.visible, failures: s.failures, lastRound: s.lastRound, agentsAllAt: s.agentsAllAt, todosLast: s.todosLast, changesHint: s.changesHint, changesSeen: s.changesSeen, changesAt: s.changesAt, graphOn: todoGraphOn s, graphLast: s.graphLast } s.now
+      unless (null polls) (round (polls <> (if jiraDue s.jira s.now then [ PollJira ] else [])))
+  RefreshNow -> do
+    clock
+    s <- H.get
+    round ([ PollAgentsAll, PollTodos, PollStatus, PollThread, PollChanges, PollJira ] <> (if todoGraphOn s then [ PollGraph ] else []))
+  Visibility -> do
+    vis <- liftEffect (window >>= Window.document >>= HTMLDocument.visibilityState)
+    H.modify_ _ { visible = vis == Visible }
+    when (vis == Visible) (H.modify_ _ { lastRound = 0.0 }) -- back: one round at once
+  -- #132: his tap only. What is his goes into sessionStorage first and comes back in Init (BuildHelpers.Kept).
+  ReloadNow -> do
+    s <- H.get
+    fb <- chatFromBottom
+    liftEffect do
+      Prefs.set "draft" s.draft
+      sessionSet "board.kept" (showKept { draft: s.draft, replying: s.replying, tab: paneSlug s.tab, chatFromBottom: if s.atBottom then Nothing else fb })
+      window >>= Window.location >>= reload
+  HideAppBar -> do
+    s <- H.modify \st -> st { appBarHidden = st.served }
+    liftEffect (Prefs.set "appBarHidden" s.served)
+  -- a hand-typed route or Back / Forward: the same laying out as a chip (Chat coming on screen is seen, at the bottom,
+  -- its pictures fetched)
+  HashChanged -> do
+    s0 <- H.get
+    readHash
+    laidOut s0
+  SelectPane p -> selectPane p
+  Resized -> do
+    w <- liftEffect (window >>= Window.innerWidth)
+    s0 <- H.get
+    H.modify_ \st -> let dm = dockModeFor (Just st.dockMode) (toNumber w) in st { width = toNumber w, dockMode = dm, cap = if dm then 5 else 1 }
+    laidOut s0
+  HideLane l -> hideLane l
+  LaneGraph l on -> laneGraph l on
+  GraphWide w -> do
+    H.modify_ _ { graphWide = w }
+    s <- H.get
+    when (w == Just LTodos && isNothing s.graph) (round [ PollGraph ])
+  LaneMenu l -> H.modify_ \st -> st { laneMenu = if st.laneMenu == Just l then Nothing else Just l, moveTarget = Nothing }
+  ShowSystem on -> do
+    H.modify_ _ { showSystem = on }
+    liftEffect (Prefs.set "systemJobs" (if on then "1" else "0"))
+  WorkKind k -> do
+    s <- H.modify \st -> st { work = st.work { kindsOff = toggleKind k st.work.kindsOff } }
+    liftEffect (Prefs.set "workKindsOff" (showKinds s.work.kindsOff))
+  HideLike l -> do
+    s <- H.modify \st -> st { work = st.work { hidden = addHidden l st.work.hidden } }
+    liftEffect (Prefs.set "workHidden" (showHidden s.work.hidden))
+  UnhideLike l -> do
+    s <- H.modify \st -> st { work = st.work { hidden = removeHidden l st.work.hidden } }
+    liftEffect (Prefs.set "workHidden" (showHidden s.work.hidden))
+    when (null (hiddenRows s.work (workRows s.showSystem s.agents.agents))) (H.modify_ \st -> st { work = st.work { reveal = false } })
+  RevealHidden on -> H.modify_ \st -> st { work = st.work { reveal = on } }
+  DockDown l e -> do
+    s <- H.get
+    when (s.dockMode && pointerButton e == 0 && not (onControl e)) do
+      el <- H.getHTMLElementRef (H.RefLabel "panes")
+      for_ el \h -> do
+        box <- liftEffect (boundingRect (HTMLElement.toElement h))
+        liftEffect (capturePointer e)
+        liftEffect (preventDefault e) -- the message box keeps its focus
+        H.modify_ _ { dockDrag = Just { lane: l, fromX: pointerX e, fromY: pointerY e, moved: false, box, over: Nothing } }
+  DockMove e -> do
+    s <- H.get
+    for_ s.dockDrag \d ->
+      if pointerButtons e == 0 then H.modify_ _ { dockDrag = Nothing }
+      else do
+        let x = pointerX e
+        let y = pointerY e
+        when (d.moved || max (abs' (x - d.fromX)) (abs' (y - d.fromY)) >= 6.0) do
+          let rs = maybe [] rects (drawn s).tree
+          let pt = { x: (x - d.box.left) / d.box.width, y: (y - d.box.top) / d.box.height }
+          let over0 = if d.box.width > 0.0 && d.box.height > 0.0 then Dock.hit { w: d.box.width, h: d.box.height } rs d.lane pt else Nothing
+          let over = over0 >>= \o -> if allowed s (Dock.dock d.lane o.target o.edge (drawn s)) then Just o else Nothing
+          H.modify_ _ { dockDrag = Just d { moved = true, over = over } }
+          for_ (over >>= \o -> preview rs o.target o.edge) \r -> do
+            hint <- H.getHTMLElementRef (H.RefLabel "drophint")
+            for_ hint \h -> placeVars (HTMLElement.toElement h) r
+  DockUp -> do
+    s <- H.get
+    for_ s.dockDrag \d -> do
+      H.modify_ _ { dockDrag = Nothing }
+      for_ (if d.moved then d.over else Nothing) \o -> changeDock true (Dock.dock d.lane o.target o.edge)
+  DockCancel -> H.modify_ _ { dockDrag = Nothing }
+  DivDown i e -> when (pointerButton e == 0) do
+    s <- H.get
+    el <- H.getHTMLElementRef (H.RefLabel "panes")
+    for_ (index (maybe [] dividers (drawn s).tree) i) \dv -> for_ el \h -> do
+      box <- liftEffect (boundingRect (HTMLElement.toElement h))
+      liftEffect (capturePointer e)
+      liftEffect (preventDefault e)
+      H.modify_ _ { divDrag = Just { index: i, box, from: if dv.axis == Dock.Row then pointerX e else pointerY e, moved: false } }
+  DivMove e -> do
+    s <- H.get
+    for_ s.divDrag \d ->
+      if pointerButtons e == 0 then handleAction DivUp
+      else for_ (index (maybe [] dividers (drawn s).tree) d.index) \dv -> do
+        let at = if dv.axis == Dock.Row then pointerX e else pointerY e
+        when (d.moved || pastSlop d.from at) do
+          H.modify_ _ { divDrag = Just d { moved = true } }
+          let pos = if dv.axis == Dock.Row then (at - d.box.left) / d.box.width else (at - d.box.top) / d.box.height
+          changeDock false (Dock.resize { w: d.box.width, h: d.box.height } dv pos)
+  DivUp -> do
+    s <- H.get
+    for_ s.divDrag \d -> do
+      H.modify_ _ { divDrag = Nothing }
+      when d.moved saveLayout
+  DivKey i e -> do
+    s <- H.get
+    for_ (index (maybe [] dividers (drawn s).tree) i) \dv -> do
+      let
+        k = KE.key e
+        sign = if dv.axis == Dock.Row then (if k == "ArrowLeft" then Just (-1.0) else if k == "ArrowRight" then Just 1.0 else Nothing) else (if k == "ArrowUp" then Just (-1.0) else if k == "ArrowDown" then Just 1.0 else Nothing)
+      for_ sign \sg -> do
+        liftEffect (preventDefault (KE.toEvent e))
+        el <- H.getHTMLElementRef (H.RefLabel "panes")
+        for_ el \h -> do
+          box <- liftEffect (boundingRect (HTMLElement.toElement h))
+          let px = if dv.axis == Dock.Row then box.width else box.height
+          let at = if dv.axis == Dock.Row then dv.rect.x else dv.rect.y
+          when (px > 0.0) (changeDock true (Dock.resize { w: box.width, h: box.height } dv (at + sg * keyStep / px)))
+  DivEven i -> do
+    s <- H.get
+    for_ (index (maybe [] dividers (drawn s).tree) i) \dv -> changeDock true (evenAt dv.path)
+  MoveTarget t -> H.modify_ _ { moveTarget = Just t }
+  MoveTo l e -> do
+    s <- H.get
+    let t = moveTargetFor s l
+    H.modify_ _ { laneMenu = Nothing, moveTarget = Nothing }
+    changeDock true (Dock.dock l t e)
+    liftEffect (focusById (domIdLaneMenu l))
+  EvenSizes l -> do
+    H.modify_ _ { laneMenu = Nothing }
+    changeDock true (Dock.even l)
+  AutoArrange -> do
+    -- this width's hand-made arrangement dropped: the automatic one again
+    s0 <- H.get
+    H.modify_ \st -> st { autos = M.delete (bucket st.width) st.autos, laneMenu = Nothing }
+    laidOut s0
+    saveLayout
+  MoveLane l d -> do
+    s <- H.get
+    setLayout true (move (availableLanes s.jira) d l)
+  ResetWidth l -> do
+    setLayout true (resetWidth l)
+    H.modify_ _ { laneMenu = Nothing }
+  ResetLayout -> do
+    -- R6: the new tree first, so the save that follows writes it
+    H.modify_ \st -> st { dock = Dock.fromLanes st.width Lanes.defaultLayout Lanes.allLanes, autos = M.empty, moveTarget = Nothing }
+    setLayout true (const Lanes.defaultLayout)
+    H.modify_ _ { keysOpen = false, laneMenu = Nothing }
+  GripDown l e -> do
+    s <- H.get
+    let v = viewOf s
+    for_ (findIndex (_ == lanePane l) v.panes) \i -> do
+      liftEffect (capturePointer e)
+      liftEffect (preventDefault e)
+      H.modify_ _ { drag = Just { lane: l, left: foldl (+) 0.0 (take i v.widths) + grip * toNumber i, from: pointerX e, moved: false } }
+  GripMove e -> do
+    s <- H.get
+    -- under 3 px it is still a click (#2021): nothing changes and nothing is saved
+    for_ s.drag \d -> when (d.moved || pastSlop d.from (pointerX e)) do
+      H.modify_ _ { drag = Just d { moved = true } }
+      setLayout false (dragWidths s d.lane (pointerX e - d.left))
+  GripUp -> do
+    s <- H.get
+    for_ s.drag \d -> do
+      H.modify_ _ { drag = Nothing }
+      when d.moved saveLayout
+  GripKey l e -> do
+    let step = if KE.key e == "ArrowLeft" then Just (-keyStep) else if KE.key e == "ArrowRight" then Just keyStep else Nothing
+    for_ step \d -> do
+      liftEffect (preventDefault (KE.toEvent e))
+      s <- H.get
+      let v = viewOf s
+      for_ (findIndex (_ == lanePane l) v.panes >>= index v.widths) \w -> setLayout true (dragWidths s l (w + d))
+  AgentsTab t -> do
+    H.modify_ _ { agentsTab = t, cursor = Nothing }
+    liftEffect (Prefs.set "agentsTab" t)
+  OlderAgents -> do
+    s <- H.get
+    let before = minimum (map finishTime (finishedRows s.agents.agents))
+    r <- getJson ("../v1/agents?finished=1&limit=50" <> maybe'' (\b -> "&before=" <> show b) before)
+    case r of
+      Right j -> for_ (decodeAgentsPage j) \page -> H.modify_ \st -> st { agents = (merge st.agents page { last = st.agents.last }), olderMore = page.more, skipped = st.skipped + page.agents.skipped }
+      Left e -> failed e
+  TodoTab t -> do
+    H.modify_ _ { todoTab = t, cursor = Nothing }
+    liftEffect (Prefs.set "todoTab" (tabId t))
+  TodoFrom x -> do
+    H.modify_ \st -> st { todoSrc = st.todoSrc { from = x }, cursor = Nothing }
+    liftEffect (Prefs.set "todoFrom" (srcId x))
+  JiraPick x -> do
+    H.modify_ _ { jiraPick = x }
+    liftEffect (maybe (Prefs.remove "jiraList") (Prefs.set "jiraList") x)
+  TodoRepo r -> do
+    H.modify_ \st -> st { todoSrc = st.todoSrc { repo = if r == "" then Nothing else Just r }, cursor = Nothing }
+    liftEffect (if r == "" then Prefs.remove "todoRepo" else Prefs.set "todoRepo" r)
+  FoldBlocked -> do
+    s <- H.modify \st -> st { blockedFolded = not st.blockedFolded }
+    liftEffect (Prefs.set "blockedFolded" (if s.blockedFolded then "1" else "0"))
+  Jump t -> jump t
+  ToggleTodo id -> do -- a tap opens a row to its detail (#1999); the open ones are kept for a reload
+    s <- H.modify \st -> st { openTodos = if elem id st.openTodos then delete id st.openTodos else cons id st.openTodos, cursor = Just ("todo:" <> show id) }
+    liftEffect (Prefs.set "openTodos" (joinWith "," (map show s.openTodos)))
+    loadImages -- to-do #212: an open row's pictures
+  AskTodo id -> handleAction (ReplyTo { kind: "todo", id, ref: "", snippet: "" }) -- Reply on a to-do (#1999, #2013)
+  ReplyTo r -> do -- the composer with the chip; the send carries replyTo {kind, id}
+    H.modify_ _ { replying = Just r, reactOpen = Nothing }
+    showChat
+    liftEffect (focusById "composer")
+  ClearAsk -> H.modify_ _ { replying = Nothing }
+  PickOption id o -> H.modify_ \st -> st { qPickAt = st.now, qPick = if st.qPick == Just { id, option: o } then Nothing else Just { id, option: o }, qPickError = Nothing }
+  CancelPick -> H.modify_ _ { qPick = Nothing, qPickError = Nothing }
+  SendPick -> do
+    s <- H.get
+    let oneTap = map _.id (filter answersOnTap (openCards s))
+    for_ s.qPick \pk -> unless (elem pk.id s.qPicking) case pickTarget oneTap s.todos pk of
+      Nothing -> H.modify_ _ { qPick = Nothing, qPickError = Just { id: pk.id, text: "That question changed; pick again" } }
+      Just t -> case t.ask of
+        -- a card row: the card's own answer path, the same body the chat card sends
+        Just aid -> withCard aid \c -> do
+          H.modify_ _ { qPicking = cons t.id s.qPicking }
+          -- the row keeps labels cut to 120 characters: send the card's own label that the pick stands for
+          let label = fromMaybe pk.option (_.label <$> (head c.questions >>= \q -> find (\o -> o.label == pk.option || SCU.take 120 o.label == pk.option) q.options))
+          answer c (M.singleton 0 [ label ])
+          ok <- H.gets \st -> elem c.id st.answered
+          H.modify_ \st -> st { qPicking = delete t.id st.qPicking, qPick = if ok then Nothing else st.qPick, qPickError = if ok then Nothing else Just { id: t.id, text: maybe "Not sent" _.text st.cardError } }
+          round [ PollTodos ]
+        -- a note row: his own message replying to the row (the board's send), which ticks it as answered
+        Nothing -> do
+          H.modify_ _ { qPicking = cons t.id s.qPicking, qPickError = Nothing }
+          r <- sendReply pk.option "todo" t.id
+          case r of
+            Right _ -> do
+              H.modify_ \st -> st { qPicking = delete t.id st.qPicking, qPick = Nothing }
+              round [ PollTodos, PollThread ]
+            Left e -> do
+              H.modify_ \st -> st { qPicking = delete t.id st.qPicking, qPickError = Just { id: t.id, text: errorText e } }
+              when (e == StaleKey) staleKey
+  FilterInput q -> H.modify_ _ { filter = q, cursor = Nothing }
+  FilterKey e -> when (KE.key e == "Escape" || KE.key e == "Enter") do
+    when (KE.key e == "Escape") (H.modify_ _ { filter = "" })
+    H.modify_ _ { filterOpen = false }
+    blur
+  DraftInput d -> do
+    H.modify_ _ { draft = d }
+    liftEffect (Prefs.set "draft" d)
+  ComposerKey e -> case returnKey { key: KE.key e, shift: KE.shiftKey e, composing: KE.isComposing e } of
+    SendIt -> do
+      liftEffect (preventDefault (KE.toEvent e))
+      handleAction Send
+    _ -> when (KE.key e == "Escape") blur
+  Send -> do
+    s0 <- H.get
+    if not s0.native || s0.sending then handleAction SendNow
+    else case sendPlan { listening: s0.listening || isJust s0.micPending, refining: s0.refining, draft: s0.draft, dictated: s0.dictated } of
+      SendAtOnce -> handleAction SendNow
+      CancelThenSend -> do
+        liftEffect (Native.post (dictationMessage "cancel" ""))
+        H.modify_ _ { listening = false, refining = false, micPending = Nothing, dictated = Nothing }
+        handleAction SendNow
+      HoldForWords -> do
+        -- P3-R1, as the app's own window: Send stops the microphone and the message goes once the Mac's words are in
+        -- (or its wait ran out): the NativeEvent that says listening and refining are over sends it
+        when s0.listening (liftEffect (Native.post (dictationMessage "stop" "")))
+        now <- liftEffect nowMs
+        when (s0.sendWaiting == Nothing) (H.modify_ _ { sendWaiting = Just (now + 65000.0) })
+  SendNow -> do
+    H.modify_ _ { sendWaiting = Nothing }
+    s <- H.get
+    when (canSendWith { draft: s.draft, sending: s.sending, shots: s.shots, maxChars }) do
+      H.modify_ _ { sending = true, sendError = Nothing }
+      let text = outgoing (trim s.draft) (ready s.shots) -- his pictures ride as "(screenshot: <path>)" lines, as the apps send them
+      r <- case s.replying of
+        Just q | isJust (replyingChip s) -> sendReplyTo text (replyBody q)
+        _ -> sendMessage text
+      case r of
+        Right _ -> do
+          for_ s.shots \sh -> dropImageUrl sh.url
+          H.modify_ \st -> st { sending = false, draft = "", sendError = Nothing, atBottom = true, replying = Nothing, shots = filter (\x -> not (elem x.n (map _.n s.shots))) st.shots }
+          liftEffect (Prefs.set "draft" "")
+          round [ PollThread ]
+          toBottom
+        Left e -> do
+          H.modify_ _ { sending = false, sendError = Just (errorText e) }
+          when (e == StaleKey) staleKey
+  ComposerPaste e -> do -- the files are read now, before anything async: the clipboard is empty after
+    fs <- liftEffect (Pictures.pastedFiles e)
+    unless (null fs) do
+      liftEffect (preventDefault e)
+      addShots fs
+  ChatDragOver e -> do
+    has <- liftEffect (Pictures.dragHasFiles e)
+    when has do
+      liftEffect (preventDefault e)
+      s <- H.get
+      unless s.dropping (H.modify_ _ { dropping = true })
+  ChatDragLeave e -> do -- only when the pointer leaves the pane itself, not when it crosses a bubble inside it
+    out <- liftEffect (Pictures.leftPane e)
+    when out (H.modify_ _ { dropping = false })
+  ChatDrop e -> do
+    has <- liftEffect (Pictures.dragHasFiles e)
+    H.modify_ _ { dropping = false }
+    when has do
+      liftEffect (preventDefault e)
+      fs <- liftEffect (Pictures.droppedFiles e)
+      addShots fs
+  PickShots e -> do
+    fs <- liftEffect (Pictures.inputFiles e)
+    addShots fs
+  CopyText t e -> liftEffect (copyText t e) -- a draft's or code block's Copy: on the clipboard now, in the click's turn
+  RemoveShot n -> do
+    s <- H.get
+    unless s.sending do -- the message with it is on its way: the tray stays as sent (the ✕ is off meanwhile)
+      for_ (find (\x -> x.n == n) s.shots) \sh -> dropImageUrl sh.url
+      H.modify_ \st -> st { shots = filter (\x -> x.n /= n) st.shots }
+  ChatScrolled -> do
+    el <- H.getHTMLElementRef (H.RefLabel "chatlog")
+    for_ el \h -> do
+      let e = HTMLElement.toElement h
+      top <- liftEffect (Element.scrollTop e)
+      height <- liftEffect (Element.scrollHeight e)
+      client <- liftEffect (Element.clientHeight e)
+      let bottom = height - top - client < 40.0
+      H.modify_ \st -> st { atBottom = bottom, newPill = st.newPill && not bottom }
+  OlderThread -> do
+    s <- H.get
+    for_ (oldestT s.rows) \t -> do
+      r <- getJson ("../v1/board/thread?before=" <> show t)
+      case r of
+        Right j -> for_ (decodeThread j) \th -> H.modify_ \st -> st { rows = mergeRows st.rows th.rows.items, threadMore = th.more }
+        Left e -> failed e
+  ToBottom -> toBottom
+  ToggleKeys -> H.modify_ \st -> st { keysOpen = not st.keysOpen }
+  TokenInput t -> H.modify_ _ { tokenDraft = t }
+  TokenKey e -> when (KE.key e == "Enter") (handleAction SaveToken)
+  SaveToken -> do
+    s <- H.get
+    let t = trim s.tokenDraft
+    unless (t == "") do
+      liftEffect (Ref.write t s.tokenRef)
+      liftEffect (Prefs.set "token" t)
+      H.modify_ _ { problem = Nothing, tokenDraft = "", lastRound = 0.0, failures = 0 }
+      applyWidths -- the lanes are drawn anew now the form is gone (#2021): their widths with them
+      handleAction RefreshNow
+  TickTodo id done -> tick id done
+  SeenTodo id -> markTodosSeen [ id ] (\_ -> seenTodo id)
+  PriorityTodo id p -> setPriority id p
+  SeenAll ids -> markTodosSeen ids seenTodos
+  ReactMenu id -> do
+    H.modify_ \st -> st { reactOpen = if st.reactOpen == Just id then Nothing else Just id }
+    showBar id
+  React id e -> react id e
+  FixAsk id -> H.modify_ \st -> if elem id st.fixSending then st else st { fixing = Just id, fixError = fixErrorCleared id st.fixError }
+  FixCancel -> H.modify_ _ { fixing = Nothing }
+  FixSend id -> do -- #2006: one normal chat message through the board's keyed send (text only), never by itself
+    s <- H.get
+    when (fixSendOk s.fixing s.fixSending id) do -- once: the question is closed and the row marked before the POST leaves
+      H.modify_ \st -> st { fixing = Nothing, fixSending = st.fixSending <> [ id ] }
+      for_ (find (\c -> c.id == id) s.changes >>= _.fix) \m -> do
+        r <- sendMessage m
+        case r of
+          Right _ -> do
+            H.modify_ \st -> st { fixSent = filter (\x -> x.id /= id) st.fixSent <> [ { id, msg: m } ], fixError = fixErrorCleared id st.fixError }
+            round [ PollThread ]
+          Left e -> do
+            H.modify_ _ { fixError = Just { id, text: errorText e } }
+            when (e == StaleKey) staleKey
+      H.modify_ \st -> st { fixSending = filter (_ /= id) st.fixSending }
+  WrongAsk id -> H.modify_ \st -> if elem id st.wrongSending then st else st { wrongAsk = Just id, wrongNote = Nothing }
+  WrongCancel -> H.modify_ _ { wrongAsk = Nothing }
+  WrongSend id -> do -- once: the question closes and the row is marked before the POST leaves
+    s <- H.get
+    when (s.wrongAsk == Just id && not (elem id s.wrongSending)) do
+      H.modify_ \st -> st { wrongAsk = Nothing, wrongSending = st.wrongSending <> [ id ] }
+      r <- reportWrong id
+      case r of
+        Right _ -> do
+          H.modify_ _ { wrongNote = Just { id, text: "Closed. Filed a to-do for Claude to check it." } }
+          round [ PollAgents, PollTodos ]
+        Left e -> do
+          H.modify_ _ { wrongNote = Just { id, text: "Not sent: " <> errorText e } }
+          when (e == StaleKey) staleKey
+      H.modify_ \st -> st { wrongSending = filter (_ /= id) st.wrongSending }
+  PressStart id -> do
+    n <- H.gets ((_ + 1) <<< _.pressN)
+    H.modify_ _ { pressN = n, pressId = Just id }
+    void $ H.fork do
+      liftAff (delay (Milliseconds 500.0))
+      st <- H.get
+      when (st.pressN == n && st.pressId == Just id) do
+        H.modify_ _ { reactOpen = Just id, pressId = Nothing }
+        showBar id
+  PressEnd -> H.modify_ _ { pressId = Nothing }
+  UndoTick -> do
+    s <- H.get
+    for_ s.undo \u -> do
+      H.modify_ _ { undo = Nothing }
+      tick u.id (not u.done)
+      H.modify_ _ { undo = Nothing }
+  ToggleAgent id -> do
+    H.modify_ \st -> st { openAgents = if elem id st.openAgents then delete id st.openAgents else cons id st.openAgents, cursor = Just ("agent:" <> id) }
+    loadImages
+  ShowCards -> showChat -- a chip-like show: Chat comes on screen (the last place when not all fit)
+  MicToggle -> do
+    s <- H.get
+    when (s.native && s.speak) do
+      liftEffect (Native.post (dictationMessage (if s.listening then "stop" else "start") s.draft))
+      unless s.listening do
+        now <- liftEffect nowMs
+        H.modify_ _ { dictNote = "", dictated = Just s.draft, micPending = Just now }
+  NativeEvent e -> for_ (decodeNativeEvent (Native.eventDetail e)) \d -> do
+    s <- H.get
+    H.modify_ _ { listening = d.listening, refining = d.refining, dictNote = d.note, micPending = Nothing }
+    for_ (dictatedDraft s.draft { was: d.was, text: d.text }) \t -> do
+      H.modify_ _ { draft = t, dictated = Just t }
+      liftEffect (Prefs.set "draft" t)
+    when (isJust s.sendWaiting && not d.listening && not d.refining) (handleAction SendNow)
+  AppCards -> do
+    s <- H.get
+    when s.native (liftEffect (Native.post cardsMessage))
+  CardPick id qi label -> withCard id \c -> do
+    s <- H.get
+    now <- liftEffect nowMs
+    -- a one-tap card that has just appeared ignores the click (it was aimed at what was there before)
+    unless (answersOnTap c && not (armed now s.drawnAt id)) do
+      let pk = toggle c qi label (fromMaybe emptyPick (M.lookup id s.picks))
+      H.modify_ _ { picks = M.insert id pk s.picks, cardError = Nothing }
+      when (answersOnTap c) (answer c (answers c pk))
+  CardOther id qi -> withCard id \c -> H.modify_ \st -> st { picks = M.insert id (openOther c qi (fromMaybe emptyPick (M.lookup id st.picks))) st.picks }
+  CardOtherInput id qi t -> withCard id \c -> H.modify_ \st -> st { picks = M.insert id (typeOther c qi t (fromMaybe emptyPick (M.lookup id st.picks))) st.picks }
+  CardSend id -> withCard id \c -> do
+    s <- H.get
+    answer c (answers c (fromMaybe emptyPick (M.lookup id s.picks)))
+  HoldDecide id allow -> do
+    s <- H.get
+    when (s.status <#> _.macConfirm # fromMaybe false) $ for_ (find (\h -> h.id == id) (openHolds s)) \_ -> decide id allow
+  ToggleImage id -> H.modify_ \st -> st { zoomed = if elem id st.zoomed then delete id st.zoomed else cons id st.zoomed }
+  KeyDown e -> do
+    let tagOf = target (KE.toEvent e) >>= Element.fromEventTarget <#> Element.tagName
+    let inText = elem tagOf [ Just "INPUT", Just "TEXTAREA", Just "SELECT" ]
+    -- Enter on a focused button or link presses it (the ⋯ menu's Move to by keyboard), not the row cursor's Open
+    -- (only in a lane's ⋯ menu or on the ⋯: a button elsewhere keeps the focus a click left, and Enter stays Open)
+    let pressing = KE.key e == "Enter" && elem tagOf [ Just "BUTTON", Just "A" ] && inLaneMenu (KE.toEvent e)
+    for_ (if pressing then Nothing else keyToAction { key: KE.key e, inText, mod: KE.ctrlKey e || KE.metaKey e || KE.altKey e }) \a -> do
+      s <- H.get
+      unless (s.problem /= Nothing && a /= Help && a /= Escape) do
+        liftEffect (preventDefault (KE.toEvent e))
+        key a
+
+key :: forall o m. MonadAff m => MonadBridge m => KeyAction -> H.HalogenM State Action () o m Unit
+key = case _ of
+  ShowPane p -> selectPane p
+  KeyChat -> toggleChat
+  GraphKey -> do -- #2026: the lane under the row cursor (else the selected lane, else To do) between list and graph
+    s <- H.get
+    let
+      fromCursor = s.cursor >>= \c -> if isJust (stripPrefix (Pattern "change:") c) then Just LMrs else if isJust (stripPrefix (Pattern "todo:") c) then Just LTodos else Nothing
+      l = fromMaybe (if s.tab == Changes then LMrs else LTodos) fromCursor
+    selectPane (lanePane l)
+    laneGraph l (not (graphOn l s.layout))
+  Compose -> do
+    showChat
+    liftEffect (focusById "composer")
+  Down -> moveCursor 1
+  Up -> moveCursor (-1)
+  OpenRow -> do
+    s <- H.get
+    for_ s.cursor \c -> case stripPrefix (Pattern "todo:") c of
+      Just n -> for_ (find (\t -> show t.id == n) s.todos) \t -> handleAction (ToggleTodo t.id) -- its detail holds the waits' links (#1999)
+      Nothing -> for_ (stripPrefix (Pattern "agent:") c) \a -> handleAction (ToggleAgent a)
+  ReplyKey -> do -- #2013, reply everywhere: the row under the cursor (a to-do, a Work row or an MR), else Claude's last note
+    s <- H.get
+    case cursorReply s of
+      Just r -> handleAction (ReplyTo r)
+      Nothing -> for_ (lastNoteReply s.rows) \r -> handleAction (ReplyTo r)
+  TickKey -> do
+    s <- H.get
+    for_ (s.cursor >>= stripPrefix (Pattern "todo:")) \n -> for_ (find (\t -> show t.id == n) s.todos) \t -> if s.todoTab /= CatchUp then tick t.id (not t.done) else when (tabOf t == CatchUp) (handleAction (SeenTodo t.id)) -- a row already marked seen has left the tab: x again does nothing (never an un-tick)
+  Escape -> do
+    s <- H.get
+    if isJust s.dockDrag then H.modify_ _ { dockDrag = Nothing }
+    else if s.keysOpen then H.modify_ _ { keysOpen = false }
+    else if isJust s.graphWide then H.modify_ _ { graphWide = Nothing }
+    else if isJust s.laneMenu then H.modify_ _ { laneMenu = Nothing }
+    else if isJust s.reactOpen then H.modify_ _ { reactOpen = Nothing }
+    else if s.filterOpen || s.filter /= "" then H.modify_ _ { filterOpen = false, filter = "" }
+    else H.modify_ _ { cursor = Nothing }
+    blur
+  Filter -> do
+    H.modify_ _ { filterOpen = true }
+    liftEffect (focusById "filter")
+  CycleKind -> do
+    s <- H.get
+    handleAction (TodoTab (nextTab s.todoTab))
+    when (s.tab /= Todos) (selectPane Todos)
+  Refresh -> handleAction RefreshNow
+  Help -> handleAction ToggleKeys
+
+-- ---------------------------------------------------------------- the writes
+
+-- | Tick (done) or un-tick (undo) a to-do: drawn at once, sent, put back as it was on a refusal (with the reason).
+tick :: forall o m. MonadAff m => MonadBridge m => Int -> Boolean -> H.HalogenM State Action () o m Unit
+tick id done = do
+  s0 <- H.get
+  unless (elem id s0.ticking) do
+    for_ (find (\t -> t.id == id && canTick t) s0.todos) \row -> do -- only a tap the bridge takes (its served `actions`): never an issue, plan, ci or question card row
+      H.modify_ \st -> st { ticking = cons id st.ticking, todos = map (\t -> if t.id == id then t { done = done } else t) st.todos, tickError = Nothing, undo = Nothing }
+      r <- tickTodo id done
+      now <- H.gets _.now
+      case r of
+        Right _ -> do
+          H.modify_ \st -> st { ticking = delete id st.ticking, undo = Just { id, title: row.title, done, at: now } }
+          round [ PollTodos ]
+        Left e -> do
+          H.modify_ \st -> st { ticking = delete id st.ticking, todos = map (\t -> if t.id == id then t { done = row.done } else t) st.todos, tickError = Just { text: errorText e, at: now } }
+          failed e
+
+-- | His priority chip: drawn at once (and marked his), sent, put back as it was on a refusal (with the reason). The next
+-- | poll brings the row to its place in the bridge's order.
+setPriority :: forall o m. MonadAff m => MonadBridge m => Int -> String -> H.HalogenM State Action () o m Unit
+setPriority id p = do
+  s0 <- H.get
+  unless (elem id s0.ticking) do
+    for_ (find (\t -> t.id == id && not t.done) s0.todos) \row -> do
+      H.modify_ \st -> st { ticking = cons id st.ticking, todos = map (\t -> if t.id == id then t { priority = p, prioMine = true } else t) st.todos, tickError = Nothing }
+      r <- priorityTodo id p
+      now <- H.gets _.now
+      H.modify_ \st -> st { ticking = delete id st.ticking }
+      case r of
+        Right _ -> round [ PollTodos ]
+        Left e -> do
+          H.modify_ \st -> st { todos = map (\t -> if t.id == id then t { priority = row.priority, prioMine = row.prioMine } else t) st.todos, tickError = Just { text: errorText e, at: now } }
+          failed e
+
+-- | Catch up: mark rows seen (one, or Mark all's shown rows). Drawn at once (they move to Done), sent, put back on a
+-- | refusal with the reason.
+markTodosSeen :: forall o m. MonadAff m => MonadBridge m => Array Int -> (Array Int -> H.HalogenM State Action () o m (Either ApiError Json)) -> H.HalogenM State Action () o m Unit
+markTodosSeen ids0 send = do
+  s0 <- H.get
+  let ids = filter (\i -> not (elem i s0.ticking)) ids0 -- one already in flight is left to its own request
+  unless (null ids) do
+    let was = map _.id (filter (\t -> elem t.id ids && t.unseen) s0.todos)
+    H.modify_ \st -> st { ticking = ids <> st.ticking, todos = map (\t -> if elem t.id ids then t { unseen = false } else t) st.todos, tickError = Nothing }
+    r <- send ids
+    now <- H.gets _.now
+    H.modify_ \st -> st { ticking = filter (\i -> not (elem i ids)) st.ticking }
+    case r of
+      Right _ -> do
+        s1 <- H.get
+        round ([ PollTodos ] <> (if todoGraphOn s1 then [ PollGraph ] else []))
+      Left e -> do
+        H.modify_ \st -> st { todos = map (\t -> if elem t.id was then t { unseen = true } else t) st.todos, tickError = Just { text: errorText e, at: now } }
+        failed e
+
+-- | His tapback on a note (#2002): drawn at once, sent ("" when it is the one already there: it comes off). On a refusal
+-- | (with the reason) a fresh whole-window poll puts back what the bridge holds, never the value captured before the send:
+-- | that can be stale. One at a time per note; a poll meanwhile keeps the drawn one (keepReactions).
+react :: forall o m. MonadAff m => MonadBridge m => Int -> String -> H.HalogenM State Action () o m Unit
+react id e = do
+  s0 <- H.get
+  unless (elem id s0.reacting) do
+    let was = noteReaction id s0.rows
+    let next = reactionAfter was e
+    H.modify_ \st -> st { reacting = cons id st.reacting, rows = setReaction id next st.rows, reactOpen = Nothing, reactError = Nothing }
+    r <- reactNote id next
+    now <- H.gets _.now
+    case r of
+      Right _ -> do
+        H.modify_ \st -> st { reacting = delete id st.reacting }
+        round [ PollThread ]
+      Left err -> do
+        H.modify_ \st -> st { reacting = delete id st.reacting, rev = "", reactError = Just { text: errorText err, at: now } }
+        round [ PollThread ]
+        failed err
+
+-- | An opened tapback bar under the newest note can sit below the log's fold (the cards and the composer cover it): bring it in.
+showBar :: forall o m. MonadAff m => Int -> H.HalogenM State Action () o m Unit
+showBar id = do
+  open <- H.gets _.reactOpen
+  when (open == Just id) (liftEffect (scrollIntoViewById ("react-bar-" <> show id)))
+
+withCard :: forall o m. MonadAff m => String -> (QuestionCard -> H.HalogenM State Action () o m Unit) -> H.HalogenM State Action () o m Unit
+withCard id f = do
+  s <- H.get
+  for_ (find (\c -> c.id == id) (openCards s)) f
+
+-- | Answer a question card (Roundhouse's body); once at a time per card. Answered (or already answered elsewhere: 409)
+-- | hides it at once; any other refusal keeps the picks and says why.
+answer :: forall o m. MonadAff m => MonadBridge m => QuestionCard -> Map Int (Array String) -> H.HalogenM State Action () o m Unit
+answer c a = do
+  s <- H.get
+  unless (elem c.id s.answering || M.size a == 0) do
+    H.modify_ _ { answering = cons c.id s.answering, cardError = Nothing }
+    r <- answerCard c a
+    case r of
+      Right _ -> done
+      Left (Failed 409 _) -> done
+      Left e -> do
+        H.modify_ \st -> st { answering = delete c.id st.answering, cardError = Just { id: c.id, text: errorText e } }
+        failed e
+  where
+  done = do
+    H.modify_ \st -> st { answering = delete c.id st.answering, answered = cons c.id st.answered, picks = M.delete c.id st.picks }
+    round [ PollStatus, PollThread ]
+
+-- | Allow / Deny a permission or blocked card (--mac-confirm); once at a time per card. The bridge answers an Allow only
+-- | after its own Mac dialog closes. Decided (either way, or elsewhere first: 409) hides it; a refusal says why.
+decide :: forall o m. MonadAff m => MonadBridge m => String -> Boolean -> H.HalogenM State Action () o m Unit
+decide id allow = do
+  s <- H.get
+  unless (elem id s.answering) do
+    H.modify_ _ { answering = cons id s.answering, cardError = Nothing }
+    r <- decideCard id allow
+    case r of
+      Right _ -> done
+      Left (Failed 409 _) -> done -- the card moved on; an already-open confirmation is AlreadyOpen (its code), shown below
+      Left e -> do
+        H.modify_ \st -> st { answering = delete id st.answering, cardError = Just { id, text: errorText e } }
+        failed e
+  where
+  done = do
+    H.modify_ \st -> st { answering = delete id st.answering, answered = cons id st.answered }
+    round [ PollStatus, PollThread ]
+
+-- | His pictures into the tray (at most maxShots in one message; only pictures), each uploaded at once (as the apps do):
+-- | the preview is the file itself, the path comes from POST /v1/shot. A picture taken off while it uploads is let go.
+addShots :: forall o m. MonadAff m => MonadBridge m => Array File -> H.HalogenM State Action () o m Unit
+addShots files = do
+  s0 <- H.get
+  let
+    pics = filter Pictures.fileIsPicture files
+    fit = take (room s0.shots) pics
+    note
+      | length pics < length files = Just "Only pictures can go in a message."
+      | length fit < length pics = Just (tooMany (room s0.shots))
+      | otherwise = Nothing
+  for_ note \t -> H.modify_ _ { shotNote = Just { text: t, at: s0.now } }
+  for_ fit \f -> do
+    url <- liftEffect (Pictures.objectUrl f)
+    st <- H.modify \st -> st { shotN = st.shotN + 1 }
+    let n = st.shotN
+    H.modify_ \x -> x { shots = x.shots <> [ { n, url, path: Nothing, error: Nothing } ] }
+    void $ H.fork do
+      prep <- liftAff (attempt (Pictures.prepImage f))
+      r <- case prep of
+        Left err -> pure (Left (message err))
+        Right p -> uploadShot p.mime p.bytes >>= case _ of
+          Right path -> pure (Right path)
+          Left e -> do
+            failed e
+            pure (Left (errorText e))
+      H.modify_ \x -> x { shots = map (\sh -> if sh.n /= n then sh else either (\e -> sh { error = Just e }) (\p -> sh { path = Just p }) r) x.shots }
+
+-- | Fetch each picture on screen once (the chat's notes while Chat is shown, an open agent row's); a failure is kept as
+-- | "" (drawn as "picture not available"), never fetched in a loop.
+loadImages :: forall o m. MonadAff m => MonadBridge m => H.HalogenM State Action () o m Unit
+loadImages = do
+  s <- H.get
+  let
+    wanted :: Array Image
+    wanted = (if chatOn s then noteImages s.rows else []) <> concatMap (\a -> if elem a.id s.openAgents then a.images else []) s.agents.agents <> concatMap (\t -> if elem t.id s.openTodos then t.images else []) s.todos
+    plan = imagePlan maxImages (map _.id wanted) s.images
+    todo = nubByEq (\x y -> x.id == y.id) (filter (\i -> elem i.id plan.fetch) wanted)
+  -- pictures that left the screen (a row closed, Chat hidden, a note out of the window, past the cap) let their bytes go
+  H.modify_ \st -> st { images = M.filterKeys (\k -> M.member k plan.keep || not (M.member k s.images)) st.images, zoomed = filter (\z -> M.member z plan.keep) st.zoomed }
+  for_ plan.revoke dropImageUrl
+  for_ todo \im -> for_ (imagePath im) \path -> do
+    H.modify_ \st -> st { images = M.insert im.id "" st.images }
+    r <- getImageUrl path
+    case r of
+      Right url -> do
+        st <- H.get
+        -- dropped (or fetched by another round) while it loaded: let this copy go
+        if M.lookup im.id st.images == Just "" then H.modify_ _ { images = M.insert im.id url st.images } else dropImageUrl url
+      Left e -> failed e
+
+-- | Note when each open question card was first drawn (the one-tap arm delay); `fresh` (Chat just shown) draws all anew.
+drawCards :: forall o m. MonadAff m => Boolean -> H.HalogenM State Action () o m Unit
+drawCards fresh = do
+  now <- liftEffect nowMs
+  H.modify_ \st -> st { drawnAt = armCards now (map _.id (openCards st)) (if fresh || not (chatOn st) then M.empty else st.drawnAt) }
+
+-- ---------------------------------------------------------------- helpers
+
+nowMs :: Effect Number
+nowMs = JSDate.getTime <$> JSDate.now
+
+maybeOr :: forall a b. b -> (a -> b) -> Maybe a -> b
+maybeOr d f = case _ of
+  Just a -> f a
+  Nothing -> d
+
+maybe0 :: forall a. (a -> Number) -> Maybe a -> Number
+maybe0 f = case _ of
+  Just a -> f a
+  Nothing -> 0.0
+
+maybe'' :: forall a. (a -> String) -> Maybe a -> String
+maybe'' f = case _ of
+  Just a -> f a
+  Nothing -> ""
+
+clock :: forall o m. MonadAff m => H.HalogenM State Action () o m Unit
+clock = do
+  d <- liftEffect JSDate.now
+  tz <- liftEffect (JSDate.getTimezoneOffset d)
+  vis <- liftEffect (window >>= Window.document >>= HTMLDocument.visibilityState)
+  H.modify_ \s -> s { now = JSDate.getTime d, tz = tz, visible = vis == Visible }
+
+readHash :: forall o m. MonadAff m => MonadBridge m => H.HalogenM State Action () o m Unit
+readHash = do
+  h <- liftEffect getHash
+  s <- H.get
+  let route = stripPrefix (Pattern "/") h >>= parseRoute
+  let asked = _.pane <$> route
+  -- #159: #row-agent-<id>, #row-ask-<id>, #row-todo-<id>, #row-change-<id>: that row, found as soon as the board has it
+  for_ (RowLink.parseRowHash h) \hash -> do
+    clock -- (the first reading is before the first tick: s.now is still 0)
+    H.modify_ \st -> st { rowLink = Just { hash, since: st.now }, rowNote = Nothing }
+    rowLinkStep
+  -- #2026: the old #/graph opens the To do lane in graph mode, brought on screen as its chip does (the Graph tab
+  -- always drew), and the hash then says #/todos
+  when ((_.graph <$> route) == Just true) do
+    setLayout true (setGraph LTodos true <<< showLane LTodos)
+    H.modify_ _ { graphLast = Nothing, lastRound = 0.0 }
+  -- a route (or the start) to a lane he has hidden lands on the first lane on screen, and the hash says so (#2021)
+  -- #/jira before the bridge has said it has Jira: pending (jiraSettled selects it); the tab stays
+  let jiraWait = asked == Just Jira && not (jiraAvailable s.jira)
+  when jiraWait (H.modify_ _ { jiraPending = true })
+  let p = tabAfterHide (viewIn s) (if jiraWait then s.tab else fromMaybe s.tab asked)
+  when (isJust asked && not jiraWait && (asked /= Just p || (_.graph <$> route) == Just true)) (liftEffect (setHash ("/" <> paneSlug p)))
+  when (p /= s.tab) do
+    H.modify_ _ { tab = p, cursor = Nothing }
+  -- a route to a lane that is not drawn (a phone shows one; the app's push and Siri go by the hash): brought on screen
+  -- as its chip does; a lane he hid stays hidden (above)
+  s1 <- H.get
+  for_ (paneLane p) \l ->
+    when (asked == Just p && not (elem l s1.layout.hidden) && not (elem l (viewOf s1).lanes)) (setLayout true (showLane l))
+
+-- | A chip, a key (1 2 3, g) or a jump: a lane brought on screen (un-hidden, and the last place when not all fit). It
+-- | never hides anything.
+selectPane :: forall o m. MonadAff m => MonadBridge m => Pane -> H.HalogenM State Action () o m Unit
+selectPane p = do
+  s <- H.get
+  -- Jira before the bridge has said it has it: waits (jiraSettled selects it then); the tab stays where it is
+  if p == Jira && not (jiraAvailable s.jira) then H.modify_ _ { jiraPending = true }
+  else do
+    H.modify_ _ { tab = p, cursor = if s.tab == p then s.cursor else Nothing }
+    liftEffect (setHash ("/" <> paneSlug p))
+    case paneLane p of
+      Just l -> setLayout true (showLane l)
+      Nothing -> laidOut s
+
+-- | After a Jira answer (s0: the state before it): a pending #/jira is selected once the bridge has Jira; the tab on
+-- | Jira when the bridge has none goes to the first lane on screen, the hash with it (a pending one the answer ended
+-- | too); and when the lane came or went, the widths are set anew.
+jiraSettled :: forall o m. MonadAff m => MonadBridge m => State -> H.HalogenM State Action () o m Unit
+jiraSettled s0 = do
+  s <- H.get
+  let now = jiraAvailable s.jira
+  let t = jiraTab { available: now, loaded: s.jira.loaded, pending: s.jiraPending, tab: s.tab, first: fromMaybe Agents (head (viewOf s).panes) }
+  H.modify_ _ { jiraPending = t.pending }
+  if t.select then selectPane Jira
+  else do
+    when (t.tab /= s.tab) (H.modify_ _ { tab = t.tab, cursor = Nothing })
+    when (t.tab /= s.tab || (s.jiraPending && not t.pending && not now)) (liftEffect (setHash ("/" <> paneSlug t.tab)))
+    when (jiraAvailable s0.jira /= now) (laidOut s0)
+
+-- | #2026: a lane's List | Graph switch (and `g`), saved in board.lanes. The to-do graph is fetched when it comes on.
+laneGraph :: forall o m. MonadAff m => MonadBridge m => Lane -> Boolean -> H.HalogenM State Action () o m Unit
+laneGraph l on = do
+  setLayout true (setGraph l on)
+  H.modify_ \st -> st { laneMenu = Nothing, graphWide = if on then st.graphWide else Nothing }
+  s <- H.get
+  when (l == LTodos && on && todoGraphOn s) (round [ PollGraph ])
+
+showChat :: forall o m. MonadAff m => MonadBridge m => H.HalogenM State Action () o m Unit
+showChat = do
+  setLayout true (showLane LChat)
+  -- room for one lane, another lane on screen: showing Chat there means selecting it
+  s <- H.get
+  when (not (chatOn s)) (selectPane Chat)
+
+-- | `c` (#2021, BoardHelpers.chatKey): Chat waiting behind its chip comes on screen as a tap on the chip does; on screen
+-- | it is hidden (refused when it is the only lane shown); hidden it is shown.
+toggleChat :: forall o m. MonadAff m => MonadBridge m => H.HalogenM State Action () o m Unit
+toggleChat = do
+  s <- H.get
+  case chatKey { shown: chatShown s, on: chatOn s } of
+    BringChat -> selectPane Chat
+    HideChat -> hideLane LChat
+    ShowChat -> showChat
+
+-- | A lane's × and `c`: hidden; when it held the tab, the tab and the hash go to the first lane on screen (#2021).
+hideLane :: forall o m. MonadAff m => MonadBridge m => Lane -> H.HalogenM State Action () o m Unit
+hideLane l = do
+  s0 <- H.get
+  setLayout true (hide (availableLanes s0.jira) l)
+  s <- H.get
+  let t = tabAfterHide (viewIn s) s.tab
+  H.modify_ _ { laneMenu = Nothing, tab = t }
+  when (t /= s.tab) (liftEffect (setHash ("/" <> paneSlug t)))
+
+-- | A change of his layout: drawn, its widths set, and (unless a drag is still moving) written to board.lanes.
+setLayout :: forall o m. MonadAff m => MonadBridge m => Boolean -> (Layout -> Layout) -> H.HalogenM State Action () o m Unit
+setLayout save f = do
+  s0 <- H.get
+  H.modify_ \st -> st { layout = f st.layout }
+  laidOut s0 -- the dock synced with it there
+  when save saveLayout
+
+-- | A change of the dock's tree (a drop, Move to, a divider, Even sizes): drawn, and saved unless a drag is moving.
+changeDock :: forall o m. MonadAff m => MonadBridge m => Boolean -> (Dock -> Dock) -> H.HalogenM State Action () o m Unit
+changeDock save f = do
+  s0 <- H.get
+  -- the automatic arrangement showing: the change is this width bucket's own, his saved tree untouched
+  -- what he sees is what he edits (drawn: the weights floored to the minimums too); a shape with no room is refused
+  H.modify_ \st ->
+    let
+      d = f (drawn st)
+    in
+      if not (allowed st d) || d == drawn st then st -- refused, or nothing changed (no override, no floored weights saved)
+      else if st.dockMode && st.auto then st { autos = M.insert (bucket st.width) d st.autos }
+      else st { dock = d }
+  laidOut s0
+  when save saveLayout
+
+saveLayout :: forall o m. MonadAff m => H.HalogenM State Action () o m Unit
+saveLayout = do
+  s <- H.get
+  liftEffect (Prefs.set "lanes" (Lanes.encode s.layout))
+  liftEffect (Prefs.set "dock" (Dock.encode s.dock))
+  liftEffect (Prefs.set "dockAuto" (encodeAutos s.autos))
+
+-- | After anything that can move lanes on or off screen: the widths, and Chat's arrival (seen, to the bottom, its
+-- | pictures, its cards armed anew) or departure (its pictures let go).
+laidOut :: forall o m. MonadAff m => MonadBridge m => State -> H.HalogenM State Action () o m Unit
+laidOut s0 = do
+  s <- H.get
+  applyWidths
+  s1 <- H.get
+  when (chatOn s1 && not (chatOn s0)) do
+    markSeen
+    toBottom
+    drawCards true
+  when (chatOn s1 /= chatOn s0) loadImages
+  -- R4: Chat made shorter or narrower fires no scroll event; at the bottom it stays at the bottom
+  when (chatOn s1 && chatOn s0 && s1.atBottom) toBottom
+
+-- | --w-<lane> on the panes row for every lane on screen but the last (which takes the rest), through the CSSOM.
+applyWidths :: forall o m. MonadAff m => H.HalogenM State Action () o m Unit
+applyWidths = do
+  -- the dock brought in line with the lanes that should be open (a chip, ×, `c`, Jira coming or going)
+  -- (every width's hand-made arrangement too), then whether his saved tree fits this window
+  H.modify_ \st ->
+    let
+      want = wantOpen st
+      d = Dock.sync want st.dock
+    in
+      st { dock = d, autos = map (Dock.sync want) st.autos, auto = st.dockMode && autoOn st.width d.tree }
+  s <- H.get
+  if s.dockMode then do
+    for_ (maybe [] rects (drawn s).tree) \r -> do
+      el <- H.getHTMLElementRef (H.RefLabel ("pane-" <> laneSlug r.lane))
+      for_ el \h -> placeVars (HTMLElement.toElement h) r.rect
+    for_ (zip (0 .. 3) (maybe [] dividers (drawn s).tree)) \(Tuple i dv) -> do
+      el <- H.getHTMLElementRef (H.RefLabel ("ddiv-" <> show i))
+      for_ el \h -> placeVars (HTMLElement.toElement h) dv.rect
+  else do
+    el <- H.getHTMLElementRef (H.RefLabel "panes")
+    let v = viewOf s
+    for_ el \h -> for_ (take (length v.panes - 1) (zip v.panes v.widths)) \(Tuple p w) ->
+      liftEffect (setVar (HTMLElement.toElement h) ("--w-" <> paneSlug p) (show w <> "px"))
+
+-- | A dock rect as --x --y --w --h percentages on an element (CSSOM: the CSP refuses style attributes).
+placeVars :: forall o m. MonadAff m => Element.Element -> Dock.Rect -> H.HalogenM State Action () o m Unit
+placeVars e r = liftEffect do
+  setVar e "--x" (pct r.x)
+  setVar e "--y" (pct r.y)
+  setVar e "--w" (pct r.w)
+  setVar e "--h" (pct r.h)
+  where
+  pct n = toStringWith (fixed 4) (n * 100.0) <> "%"
+
+abs' :: Number -> Number
+abs' n = if n < 0.0 then -n else n
+
+domIdLaneMenu :: Lane -> String
+domIdLaneMenu l = "lane-menu-" <> laneSlug l
+
+markSeen :: forall o m. MonadAff m => H.HalogenM State Action () o m Unit
+markSeen = do
+  s <- H.get
+  let t = max s.seenNoteT (newestNoteT s.rows)
+  H.modify_ _ { seenNoteT = t }
+  liftEffect (Prefs.set "seenNoteT" (show t))
+
+toBottom :: forall o m. MonadAff m => H.HalogenM State Action () o m Unit
+toBottom = do
+  el <- H.getHTMLElementRef (H.RefLabel "chatlog")
+  for_ el \h -> do
+    let e = HTMLElement.toElement h
+    height <- liftEffect (Element.scrollHeight e)
+    liftEffect (Element.setScrollTop height e)
+  H.modify_ _ { atBottom = true, newPill = false }
+
+blur :: forall o m. MonadAff m => H.HalogenM State Action () o m Unit
+blur = liftEffect do
+  doc <- window >>= Window.document
+  a <- HTMLDocument.activeElement doc
+  for_ a HTMLElement.blur
+
+moveCursor :: forall o m. MonadAff m => Int -> H.HalogenM State Action () o m Unit
+moveCursor d = do
+  s <- H.get
+  let
+    ids = case s.tab of
+      Agents -> AgentsPanel.rowIds (agentsProps s)
+      Todos | not (graphOn LTodos s.layout) -> TodosPanel.rowIds (todosProps s)
+      Changes | not (graphOn LMrs s.layout) -> ChangesPanel.rowIds (changesProps s)
+      _ -> []
+    at = fromMaybe (-1) (s.cursor >>= \c -> findIndex (_ == c) ids)
+    next = index ids (max 0 (min (length ids - 1) (if at < 0 then 0 else at + d)))
+  H.modify_ _ { cursor = next }
+  for_ next \c -> liftEffect (scrollIntoViewById (domId c))
+
+-- | #159: the row the address names (s.rowLink), looked for on every tick and when the address changes: found, its lane and
+-- | tab are brought on screen (Board.jump: Finished, a folded group, a hidden row), it is scrolled to and flashed. Not yet:
+-- | the board is still loading, or the agent is in the older finished rows (Show older, a page a tick). Never: a note.
+rowLinkStep :: forall o m. MonadAff m => MonadBridge m => H.HalogenM State Action () o m Unit
+rowLinkStep = do
+  s <- H.get
+  for_ s.rowLink \l -> do
+    let known = { agents: map _.id s.agents.agents, asks: map _.id (openCards s) <> map _.id (openHolds s), todos: map _.id s.todos, changes: map _.id s.changes }
+    let ready = s.agentsLoaded && s.todosLoaded && s.changesLoaded && s.threadLoaded && isJust s.status
+    case RowLink.resolve known l.hash of
+      Just key -> do
+        H.modify_ _ { rowLink = Nothing }
+        jump key
+      Nothing
+        | not ready && s.now - l.since < 15000.0 -> pure unit
+        | RowLink.kindOf l.hash == Just RowLink.KAgent && s.olderMore && s.now - l.since < 90000.0 -> handleAction OlderAgents
+        | otherwise -> H.modify_ _ { rowLink = Nothing, rowNote = Just { text: "That item is no longer on the board", at: s.now } }
+
+-- | A box in a graph or a link: its row, flashed. #2026: a lane in graph mode goes back to its list to show it (`g` or
+-- | its Graph switch brings the graph back).
+jump :: forall o m. MonadAff m => MonadBridge m => String -> H.HalogenM State Action () o m Unit
+jump t = do
+  s0 <- H.get
+  let laneOf = if isJust (stripPrefix (Pattern "todo:") t) then Just LTodos else if isJust (stripPrefix (Pattern "change:") t) then Just LMrs else Nothing
+  for_ laneOf \l -> when (graphOn l s0.layout || isJust s0.graphWide) do
+    H.modify_ _ { graphWide = Nothing }
+    setLayout true (setGraph l false)
+  s <- H.get
+  case stripPrefix (Pattern "todo:") t of
+    Just n -> do
+      for_ (find (\x -> show x.id == n) s.todos) \row -> H.modify_ \st -> st { todoTab = tabOf row, blockedFolded = false, todoSrc = if passes st.todoSrc row then st.todoSrc else noFilter } -- a jump to a row the From filter hides shows every row
+      selectPane Todos
+    Nothing -> case stripPrefix (Pattern "agent:") t of
+      Just a -> do
+        for_ (find (\x -> x.id == a) s.agents.agents) \row -> do
+          H.modify_ \st -> st { agentsTab = if row.show.group == "finished" then "finished" else "now", work = st.work { reveal = st.work.reveal || isHidden st.work.hidden row } } -- a jump to a hidden row shows the hidden rows (for now)
+          -- a jump to a row whose kind is off turns that kind back on (kept: it is what the chips now show)
+          when (not (kept row) && elem (kindOf row) s.work.kindsOff) do
+            s' <- H.modify \st -> st { work = st.work { kindsOff = filter (_ /= kindOf row) st.work.kindsOff } }
+            liftEffect (Prefs.set "workKindsOff" (showKinds s'.work.kindsOff))
+        selectPane Agents
+      Nothing
+        | isJust (stripPrefix (Pattern "change:") t) -> selectPane Changes
+        | isJust (stripPrefix (Pattern "ask:") t) -> selectPane Chat -- #159: a question or permission card is in the Chat lane
+        | isJust (stripPrefix (Pattern "note:") t) -> selectPane Chat -- to-do #212: a to-do's note, in the Chat lane when it is loaded
+        | otherwise -> pure unit
+  H.modify_ _ { flash = Just t, cursor = Just t, filter = "" }
+  liftEffect (scrollIntoViewById (domId t))
+  when (isJust (stripPrefix (Pattern "ask:") t) || isJust (stripPrefix (Pattern "note:") t)) (liftEffect (flashById (domId t))) -- the cards are drawn by the Chat pane, which has no flash prop
+
+failed :: forall o m. MonadAff m => ApiError -> H.HalogenM State Action () o m Unit
+failed = case _ of
+  StaleKey -> staleKey
+  Unreachable -> H.modify_ _ { down = true }
+  WantsToken -> do
+    s <- H.modify _ { down = false }
+    unless s.native (liftEffect (forgetToken s.tokenRef))
+    H.modify_ _ { problem = Just (tokenProblem s.native) }
+  Refused _ -> do
+    s <- H.modify \st -> st { refused = st.refused + 1 }
+    when (s.refused >= 6 && s.lastOk == 0.0) (H.modify_ _ { problem = Just Refusing })
+  _ -> pure unit
+
+-- | A stale key (the bridge's key really changed: --rotate-board-key; a plain restart keeps it, #141): the bar says so and
+-- | offers Reload. #132: never a reload by itself (it took his half-written reply); his Reload keeps his text and place.
+staleKey :: forall o m. MonadAff m => H.HalogenM State Action () o m Unit
+staleKey = keepChatPlace (H.modify_ _ { keyStale = true, down = false })
+
+-- | #2019: this page's build against the one the bridge serves (BuildHelpers.decideBuild): the bar, never a reload.
+checkBuild :: forall o m. MonadAff m => H.HalogenM State Action () o m Unit
+checkBuild = do
+  s <- H.get
+  keepChatPlace case decideBuild { bundled: s.native, mine: buildStamp, served: s.served } of
+    Current -> H.modify_ _ { newBuild = false, appBehind = false }
+    ShowBar -> H.modify_ _ { newBuild = true }
+    AppBehind -> H.modify_ _ { appBehind = true }
+
+-- | #132: what his Reload kept (board.kept), read once: the draft, the reply chip, the tab; the chat's place is put
+-- | back on the first thread load (restoreChat).
+restoreKept :: forall o m. MonadAff m => MonadBridge m => H.HalogenM State Action () o m Unit
+restoreKept = do
+  raw <- liftEffect (sessionString "board.kept")
+  liftEffect (sessionRemove "board.kept")
+  for_ (raw >>= parseKept) \k -> do
+    when (k.draft /= "") do
+      H.modify_ _ { draft = k.draft }
+      liftEffect (Prefs.set "draft" k.draft)
+    H.modify_ _ { replying = k.replying, restoreFromBottom = k.chatFromBottom, atBottom = isNothing k.chatFromBottom }
+    s <- H.get
+    for_ (parsePane k.tab) \p -> when (p /= s.tab) do
+      liftEffect (setHash ("/" <> paneSlug p))
+      readHash
+
+-- | The chat log's distance from its bottom (Nothing: no chat on screen).
+chatFromBottom :: forall o m. MonadAff m => H.HalogenM State Action () o m (Maybe Number)
+chatFromBottom = do
+  el <- H.getHTMLElementRef (H.RefLabel "chatlog")
+  for el \h -> liftEffect do
+    let e = HTMLElement.toElement h
+    top <- Element.scrollTop e
+    height <- Element.scrollHeight e
+    client <- Element.clientHeight e
+    pure (max 0.0 (height - top - client))
+
+restoreChat :: forall o m. MonadAff m => Number -> H.HalogenM State Action () o m Unit
+restoreChat fb = do
+  el <- H.getHTMLElementRef (H.RefLabel "chatlog")
+  for_ el \h -> liftEffect do
+    let e = HTMLElement.toElement h
+    height <- Element.scrollHeight e
+    client <- Element.clientHeight e
+    Element.setScrollTop (max 0.0 (height - client - fb)) e
+  H.modify_ _ { restoreFromBottom = Nothing, atBottom = fb < 40.0 }
+
+-- | #132: the bar at the top coming or going makes the lanes shorter or taller; the chat keeps its distance from the
+-- | bottom (the composer and the newest notes stay where they were on screen: nothing jumps under his eyes).
+keepChatPlace :: forall o m. MonadAff m => H.HalogenM State Action () o m Unit -> H.HalogenM State Action () o m Unit
+keepChatPlace act = do
+  before <- H.gets barShown
+  fb <- chatFromBottom
+  act
+  after <- H.gets barShown
+  when (before /= after) $ for_ fb \d -> do
+    el <- H.getHTMLElementRef (H.RefLabel "chatlog")
+    for_ el \h -> liftEffect do
+      let e = HTMLElement.toElement h
+      height <- Element.scrollHeight e
+      client <- Element.clientHeight e
+      Element.setScrollTop (max 0.0 (height - client - d)) e
+  where
+  barShown s = Tuple (barText { keyStale: s.keyStale, newBuild: s.newBuild, native: s.native }) (s.appBehind && s.appBarHidden /= s.served)
+
+sessionSet :: String -> String -> Effect Unit
+sessionSet k v = do
+  r <- try (window >>= Window.sessionStorage >>= Storage.setItem k v)
+  pure (const unit r)
+
+sessionRemove :: String -> Effect Unit
+sessionRemove k = do
+  r <- try (window >>= Window.sessionStorage >>= Storage.removeItem k)
+  pure (const unit r)
+
+-- | A string kept in this tab's sessionStorage (Nothing when absent, unreadable or blocked).
+sessionString :: String -> Effect (Maybe String)
+sessionString k = do
+  r <- try do
+    st <- window >>= Window.sessionStorage
+    Storage.getItem k st
+  pure case r of
+    Right v -> v
+    Left _ -> Nothing
+
+round :: forall o m. MonadAff m => MonadBridge m => Array Poll -> H.HalogenM State Action () o m Unit
+round polls = do
+  s0 <- H.get
+  H.modify_ _ { lastRound = s0.now }
+  roundOk <- roundOnce s0 polls
+  -- #141: the first good round after failed ones (a bridge restart, the Mac waking): everything again, in place. The
+  -- cursors are dropped so each lane comes back whole; nothing of his (composer, reply, tab, scroll) is touched.
+  when (refetchAfter { failuresBefore: s0.failures, ok: roundOk }) do
+    s1 <- H.modify _ { agentsAllAt = 0.0, changesAt = 0.0, todosLast = -1 }
+    void $ roundOnce s1 ([ PollAgentsAll, PollTodos, PollStatus, PollThread, PollChanges ] <> (if todoGraphOn s1 then [ PollGraph ] else []))
+  loadImages
+
+roundOnce :: forall o m. MonadAff m => MonadBridge m => State -> Array Poll -> H.HalogenM State Action () o m Boolean
+roundOnce s0 polls = do
+  oks <- for' polls \p -> case p of
+    PollAgents -> get' ("../v1/agents?since=" <> show s0.agents.last) \j -> for_ (decodeAgentsPage j) \page -> H.modify_ \st -> st { agents = merge st.agents page, finished = page.finished, finishedCounts = page.counts, agentsLoaded = true, skipped = page.agents.skipped }
+    PollAgentsAll -> get' "../v1/agents" \j -> for_ (decodeAgentsPage j) \page -> H.modify_ \st -> st { agents = merge { last: 0, agents: [] } page, finished = page.finished, finishedCounts = page.counts, agentsLoaded = true, agentsAllAt = st.now, skipped = page.agents.skipped }
+    PollTodos -> get' ("../v1/todos" <> (if s0.todosLoaded then "?since=" <> show s0.todosLast else "")) \j -> for_ (decodeTodosPage j) \page ->
+      if page.unchanged then H.modify_ _ { changesHint = if isJust page.changes then page.changes else s0.changesHint }
+      else H.modify_ \st -> if isJust st.qPick && st.now - st.qPickAt < 60000.0 then st else st { todos = page.todos.items, todoCounts = page.counts, todosLast = page.last, todosLoaded = true, changesHint = page.changes, skipped = st.skipped + page.todos.skipped }
+    PollStatus -> get' "../v1/status" \j -> do
+      H.modify_ _ { status = decodeStatus j }
+      drawCards false
+    PollThread -> get' ("../v1/board/thread" <> (if s0.rev == "" then "" else "?since=" <> s0.rev)) \j -> for_ (decodeThread j) \th -> do
+      H.modify_ _ { served = th.build }
+      checkBuild
+      unless th.unchanged do
+        st <- H.get
+        let rows = mergeRows st.rows (keepReactions st.reacting st.rows th.rows.items)
+        let grew = length rows > length st.rows
+        H.modify_ _ { rows = rows, rev = th.rev, threadMore = st.threadMore || (th.more && not st.threadLoaded), threadLoaded = true, newPill = st.newPill || (grew && st.threadLoaded && not st.atBottom) }
+        when (chatOn st) markSeen
+        case st.restoreFromBottom of
+          Just fb | not st.threadLoaded -> restoreChat fb -- #132: back where he was before his Reload
+          _ -> when (st.atBottom || not st.threadLoaded) toBottom
+    PollChanges -> get' "../v1/changes" \j -> for_ (decodeChangesPage j) \page -> H.modify_ \st -> st { changes = page.changes.items, checkedAt = page.checkedAt, changesReview = page.reviewName, changesNames = page.names, changesHidden = page.hidden, changesLoaded = true, changesSeen = st.changesHint, changesAt = st.now }
+    PollGraph -> do
+      r <- getJson "../v1/todos/graph"
+      case r of
+        Right j -> do
+          H.modify_ \st -> st { graph = decodeGraph j, graphLast = Just st.todosLast, graphMissing = false }
+          pure true
+        Left Missing -> do
+          H.modify_ _ { graphMissing = true, graphLast = Just s0.todosLast }
+          pure true
+        Left e -> failed e $> false
+    PollJira -> do
+      r <- getJson (jiraPath s0.jira)
+      case r of
+        Right j -> do
+          sb <- H.get
+          for_ (decodeJiraPage j) \page -> H.modify_ \st -> st { jira = applyPage st.now page st.jira }
+          jiraSettled sb
+          pure true
+        Left Missing -> do -- an older bridge: no Jira (asked again in 5 minutes)
+          sb <- H.get
+          H.modify_ \st -> st { jira = noJira { at = st.now, loaded = true } }
+          jiraSettled sb
+          pure true
+        Left e -> do
+          H.modify_ \st -> st { jira = st.jira { at = st.now } }
+          failed e $> false
+  s <- H.get
+  let ok = foldl (&&) true oks
+  if ok then keepChatPlace $ H.modify_ \st -> st { failures = 0, lastOk = s.now, refused = 0, keyStale = false, down = false, problem = if st.problem == Just AppToken then Nothing else st.problem }
+  else H.modify_ \st -> st { failures = st.failures + 1 }
+  pure ok
+  where
+  for' xs f = traverse f xs
+  get' path ok = do
+    r <- getJson path
+    case r of
+      Right j -> ok j $> true
+      Left e -> failed e $> false
+
+-- | A pane's and a lane's title: the MRs pane says the coordinator's word for many (to-do #195; "--changes-names"), as
+-- | the bridge serves it; the default only while the bridge serves none.
+paneTitle :: State -> Pane -> String
+paneTitle s p = case p, s.changesNames of
+  Changes, Just n -> n.many
+  _, _ -> paneName p
+
+laneTitle :: State -> Lane -> String
+laneTitle s l = case l, s.changesNames of
+  LMrs, Just n -> n.many
+  _, _ -> laneName l

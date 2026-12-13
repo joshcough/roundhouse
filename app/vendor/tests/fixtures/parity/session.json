@@ -1,0 +1,13 @@
+{
+  "response": {"turns": 41, "tokens": 80000, "cost": 0.4, "lastCompact": null},
+  "unknownKey": {"turns": 0, "tokens": 0, "cost": 0, "lastCompact": null},
+  "line": [
+    {"usage": {"turns": 0, "tokens": 0, "cost": 0}, "expected": "0 turns · ~0 tokens"},
+    {"usage": {"turns": 1, "tokens": 950, "cost": 0}, "expected": "1 turn · ~950 tokens"},
+    {"usage": {"turns": 3, "tokens": 1234, "cost": 0.0049}, "expected": "3 turns · ~1.2k tokens · $0.00"},
+    {"usage": {"turns": 12, "tokens": 12345, "cost": 0.4}, "expected": "12 turns · ~12k tokens · $0.40"},
+    {"usage": {"turns": 12, "tokens": 10500, "cost": 0.125}, "expected": "12 turns · ~11k tokens · $0.13"},
+    {"usage": {"turns": 40, "tokens": 9999, "cost": 1.005}, "expected": "40 turns · ~10.0k tokens · $1.00"},
+    {"usage": {"turns": 41, "tokens": 80000, "cost": 0.4}, "expected": "41 turns · ~80k tokens · $0.40 — long, Compact saves tokens"}
+  ]
+}

@@ -1,0 +1,63 @@
+{
+  "about": "The MR graph (#2026), built from GET /v1/changes rows (served shape) and GET /v1/todos rows, no fetch of its own: a node per live change (\"c:\" + id; open or draft), an arrow from each change to its served `kids` that are live (the stack the MRs list indents), then per open to-do that waits on or closes on a live change a node (\"t\" + id) and an arrow from that change (problem when the wait has a problem). Merged or closed changes, done to-dos and kids not in the list draw nothing. `sub` is the box's second line: ref, \" · draft\", \" · \" + the agent on it. `problem`: the look reasons in words. `lone`: what Graph.Layout puts in the 'Other MRs' grid. Read by board/test/Test/MrGraphSpec.purs; the app's port should read it too.",
+  "cases": [
+    {
+      "name": "a stack of three with an agent, a to-do waiting, one closing on a change, one wait with a problem",
+      "changes": [
+        {"id": "shop-api!41", "title": "Rate limiter", "state": "open", "ref": "!41", "depth": 0, "kids": ["shop-api!42"], "agentLabel": "Piano store build"},
+        {"id": "shop-api!42", "title": "Rate limiter: config", "state": "draft", "ref": "!42", "depth": 1, "kids": ["shop-api!43"], "look": ["pipeline", "conflicts"]},
+        {"id": "shop-api!43", "title": "Rate limiter: docs", "state": "open", "ref": "!43", "depth": 2},
+        {"id": "lib-core#7", "title": "Parse dates in the user's zone", "state": "open", "ref": "#7", "depth": 0, "role": "review"},
+        {"id": "shop-api!39", "title": "Old cleanup", "state": "merged", "ref": "!39", "depth": 0}
+      ],
+      "todos": [
+        {"id": 5, "title": "Ship the rate limiter once it merges", "kind": "for-claude", "waits": [{"change": "shop-api!41", "label": "!41"}]},
+        {"id": 9, "title": "Tick when the docs land", "kind": "for-claude", "closesOn": [{"change": "shop-api!43", "when": "merged"}]},
+        {"id": 10, "title": "Waits on a merged change", "waits": [{"change": "shop-api!39"}]},
+        {"id": 11, "title": "Done already", "done": true, "waits": [{"change": "shop-api!41"}]},
+        {"id": 12, "title": "Waits on a change marked closed", "waits": [{"change": "shop-api!42", "problem": "closed"}]}
+      ],
+      "expect": {
+        "nodes": ["c:shop-api!41", "c:shop-api!42", "c:shop-api!43", "c:lib-core#7", "c:shop-api!39", "t5", "t9", "t10", "t12"],
+        "edges": [
+          ["c:shop-api!41", "c:shop-api!42", false],
+          ["c:shop-api!42", "c:shop-api!43", false],
+          ["c:shop-api!41", "t5", false],
+          ["c:shop-api!43", "t9", false],
+          ["c:shop-api!39", "t10", false],
+          ["c:shop-api!42", "t12", true]
+        ],
+        "sub": {"c:shop-api!41": "!41 · Piano store build", "c:shop-api!42": "!42 · draft", "c:shop-api!43": "!43", "c:lib-core#7": "#7", "c:shop-api!39": "!39 · merged"},
+        "problem": {"c:shop-api!42": "pipeline failed, conflicts"},
+        "lone": ["c:lib-core#7"]
+      }
+    },
+    {
+      "name": "a kid the filters keep out of the list: no arrow, no box",
+      "changes": [
+        {"id": "a!1", "title": "Base", "state": "open", "ref": "!1", "depth": 0, "kids": ["a!2"]},
+        {"id": "b!1", "title": "Other", "state": "open", "ref": "!1", "depth": 0}
+      ],
+      "todos": [],
+      "expect": {"nodes": ["c:a!1", "c:b!1"], "edges": [], "sub": {}, "problem": {}, "lone": ["c:a!1", "c:b!1"]}
+    },
+    {
+      "name": "a to-do that waits on and closes on the same change: one arrow",
+      "changes": [
+        {"id": "a!1", "title": "Base", "state": "open", "ref": "!1", "depth": 0}
+      ],
+      "todos": [
+        {"id": 3, "title": "Both", "waits": [{"change": "a!1"}], "closesOn": [{"change": "a!1", "when": "merged"}]}
+      ],
+      "expect": {"nodes": ["c:a!1", "t3"], "edges": [["c:a!1", "t3", false]], "sub": {}, "problem": {}, "lone": []}
+    },
+    {
+      "name": "only a merged change: still drawn, with its state (#149)",
+      "changes": [
+        {"id": "a!1", "title": "Merged", "state": "merged", "ref": "!1", "depth": 0}
+      ],
+      "todos": [],
+      "expect": {"nodes": ["c:a!1"], "edges": [], "sub": {"c:a!1": "!1 · merged"}, "problem": {}, "lone": ["c:a!1"]}
+    }
+  ]
+}

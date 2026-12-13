@@ -1,0 +1,364 @@
+-- | GET /v1/todos (bridge/todos.mjs todosView): rows in the served order (ready, then blocked by depth, then done), each
+-- | blocked row with its `waits`, a ready one with the rows it `blocks`. `{last, unchanged: true}` when nothing moved.
+module Bridge.Types.Todo where
+
+import Prelude
+
+import Bridge.Types.Image (Image, images)
+import Data.Argonaut.Core (Json, toArray, toString)
+import Data.Array (elem, mapMaybe)
+import Data.Maybe (Maybe(..), fromMaybe)
+import Data.String (Pattern(..), stripPrefix, take)
+import Utils.Json (Many, arr, bool, boolOr, field, int, intOr, ints, many, num, obj, str, strOr, strs)
+
+-- | One thing a row waits on: a to-do, an agent, a change, or a kind a newer bridge adds (its label only).
+data Wait
+  = WaitTodo Int String
+  | WaitAgent String String (Maybe String)
+  | WaitChange String String (Maybe String)
+  | WaitOther String
+
+derive instance Eq Wait
+
+-- | Where a row came from (#1999, #2000; bridge/todos.mjs todoFrom): every field optional, an older row has none.
+type From =
+  { app :: Maybe String
+  , at :: Maybe Number
+  , msg :: Maybe Int
+  , agent :: Maybe String
+  , label :: Maybe String
+  , repo :: Maybe String
+  , branch :: Maybe String
+  , worktree :: Maybe String
+  , change :: Maybe String
+  , url :: Maybe String
+  , commits :: Array String
+  , files :: Array String
+  }
+
+type Todo =
+  { id :: Int
+  , title :: String
+  , detail :: Maybe String
+  , note :: Maybe Int
+  , images :: Array Image -- to-do #212: its pictures (a question's note's, or --todo-image), shown in the detail
+  , noDetail :: Boolean
+  , from :: Maybe From
+  , kind :: String
+  , app :: Maybe String
+  , done :: Boolean
+  , doneAt :: Maybe Number
+  , created :: Number
+  , order :: Maybe Int
+  , waits :: Array Wait
+  -- | The chips the bridge serves (to-do #195; bridge/todos.mjs todoChips): one per wait, then one per row it unblocks,
+  -- | drawn as they come. None served: none drawn.
+  , chips :: Array ServedChip
+  , blocks :: Array Int
+  , depth :: Int
+  , readyAt :: Maybe Number
+  , closesOn :: Array String
+  , closesOnChanges :: Array String -- #2026: the changes among closesOn (their ids), for the MR graph
+  , doneNote :: Maybe String
+  -- docs/plans/2026-12-10-todo-sources.md: where the row comes from. "quick" (the default: every row a person or the CLI
+  -- adds), "issue" (an issue assigned to him) or "plan" (a `- [ ]` line in a repo's docs/plans). An issue or plan row has
+  -- its repo, and a link (issue) or a file and line (plan); it is never ticked by hand. "ci": a workflow red on main
+  -- (For Claude, a link to the run); it ticks itself when that workflow is green again.
+  , source :: String
+  , repo :: Maybe String
+  , url :: Maybe String
+  , path :: Maybe String
+  , line :: Maybe Int
+  , ext :: Maybe String -- an issue or plan row's stable key (issue:github:o/r#12, issue:jira:<host>/ABC-12, plan:...)
+  -- docs/plans/2026-12-11-todo-questions.md: a "question" row is an open question to him. A card row names its question
+  -- card (`ask`) and the first question's option labels; it leaves the list when the card closes, never by a tick.
+  , ask :: Maybe String
+  , options :: Array String
+  -- How a closed question row ended (the bridge's questionOutcome): "answered", "timed out", "withdrawn", "closed" (lost
+  -- to a restart) or "superseded"; Nothing on a hand tick and on every other row. doneNote says the rest ("Answered: main").
+  , outcome :: Maybe String
+  -- docs/plans/2026-12-11-question-expiry.md: when an open question times out (a note's bracket, or its card's life) and
+  -- what Claude goes with then (JSON `default`). Nothing: never expires / not known.
+  , expiresAt :: Maybe Number
+  , qDefault :: Maybe String
+  -- To-do #242: the option Claude recommends (JSON `recommended`, always one of `options`; a card row's keeps the card's own
+  -- " (Recommended)" label, which the row draws without the marker). Nothing: no pick, or not a question row.
+  , recommended :: Maybe String
+  -- msg #383: why Claude has no pick (JSON `noRecommendation`, from `[no recommendation: <reason>]`). Nothing: none given.
+  , noRecommendation :: Maybe String
+  -- docs/plans/2026-12-11-todo-catch-up.md: a done row he did not finish himself, not yet marked seen (the Catch up tab),
+  -- and who ticked it: "auto" (closes-on), "source" (its issue, plan or question), "claude" (the CLI); Nothing: him.
+  , unseen :: Boolean
+  , doneBy :: Maybe String
+  -- Why it is in Catch up (to-do #150, bridge/catchup.mjs): money, data, others, irreversible, against-pref, failure or
+  -- yours (his to-do, ticked by Claude). Kept after he has seen it. Nothing: routine, or his own.
+  , catchUp :: Maybe String
+  -- Priority (msg 183; bridge/todos.mjs): "high", "normal" or "low" (absent or any other word: normal, so an older
+  -- bridge's rows read as normal). prioMine: he set it himself (prioBy "user"); Claude's --todo-priority no longer moves it.
+  , priority :: String
+  , prioMine :: Boolean
+  -- claude-skills docs/plans/2026-12-12-instructions-to-code.md (item 1): the worker on an open row (bridge/todos.mjs
+  -- `work`: its agent, label and st: "merge", "decision", or why it is back to open: "blocked", "failed", "stopped",
+  -- "no result", "change closed") and whether the row is started (served `stage: "started"`). Nothing: no worker.
+  , work :: Maybe Work
+  , started :: Boolean
+  -- Issue #52 (bridge/todos.mjs `ended`): a change the row names merged or closed and no rule closes the row. Nothing:
+  -- no flag (an older bridge, or a done row).
+  , ended :: Maybe Ended
+  -- Decided by the bridge (docs/plans/2026-12-12-convention-audit.md B1, B2; bridge/todos.mjs todoTag, todoActions): the
+  -- row's tag, the hand actions it accepts (done, undo, delete, foryou) and its place in the served order. Nothing from
+  -- an older bridge (the board's own rule then); a source the board does not know reads "unknown" with no action.
+  , tag :: Maybe String
+  , actions :: Maybe (Array String)
+  , ord :: Maybe Int
+  -- Also decided by the bridge (convention audit B1, B2; to-do #179): the tab the row is on (forYou, forClaude, open,
+  -- catchUp, done; one the board does not know puts it on Later), whether it is blocked (its waits), and a done row's
+  -- status chip {text, tone} where one is shown. Nothing from an older bridge (the board's own rule then).
+  , tab :: Maybe String
+  , blockedServed :: Maybe Boolean
+  , status :: Maybe Status
+  }
+
+-- | A done row's chip (bridge/todos.mjs todoStatus): its words and tone (ok, claude, info, miss).
+type Status = { text :: String, tone :: String }
+
+-- | The tab counts as the bridge counted them (todosView `counts`); Nothing from an older bridge.
+type TodoCounts = { forYou :: Int, forClaude :: Int, open :: Int, catchUp :: Int }
+
+type Ended = { change :: String, label :: String, state :: String }
+
+type Work = { agent :: String, label :: String, st :: Maybe String }
+
+type TodosPage = { last :: Int, unchanged :: Boolean, todos :: Many Todo, changes :: Maybe Int, counts :: Maybe TodoCounts }
+
+-- | One served chip: kind (todo, agent, change; another is drawn with no jump), the row's id, role (waits, unblocks),
+-- | its words and tone (plain, warn).
+type ServedChip = { kind :: String, id :: String, role :: String, text :: String, tone :: String }
+
+decodeChip :: Json -> Maybe ServedChip
+decodeChip j = do
+  o <- obj j
+  text <- str o "text"
+  pure { kind: strOr "unknown" o "kind", id: strOr "" o "id", role: strOr "waits" o "role", text, tone: strOr "plain" o "tone" }
+
+decodeWait :: Json -> Maybe Wait
+decodeWait j = do
+  o <- obj j
+  case int o "todo" of
+    Just n -> pure (WaitTodo n (strOr ("#" <> show n) o "title"))
+    Nothing -> case str o "agent" of
+      Just a -> pure (WaitAgent a (strOr a o "label") (str o "problem"))
+      Nothing -> case str o "change" of
+        Just c -> pure (WaitChange c (strOr c o "label") (str o "problem"))
+        Nothing -> WaitOther <$> str o "label"
+
+-- | Only an http(s) link is kept (the board draws it as a link).
+decodeFrom :: Json -> Maybe From
+decodeFrom j = do
+  o <- obj j
+  let
+    s k = case str o k of
+      Just "" -> Nothing
+      v -> v
+  pure
+    { app: s "app"
+    , at: num o "at"
+    , msg: case int o "msg" of
+        Just n | n > 0 -> Just n
+        _ -> Nothing
+    , agent: s "agent"
+    , label: s "label"
+    , repo: s "repo"
+    , branch: s "branch"
+    , worktree: s "worktree"
+    , change: s "change"
+    , url: s "url" >>= \u -> if isWeb u then Just u else Nothing
+    , commits: strs o "commits"
+    , files: strs o "files"
+    }
+
+-- | An http(s) link (the board draws it as a link); anything else is dropped.
+isWeb :: String -> Boolean
+isWeb u = stripPrefix (Pattern "https://") u /= Nothing || stripPrefix (Pattern "http://") u /= Nothing
+
+decodeTodo :: Json -> Maybe Todo
+decodeTodo j = do
+  o <- obj j
+  id <- int o "id"
+  title <- str o "title"
+  let ws = many decodeWait (arr o "waits")
+  pure
+    { id
+    , title
+    , detail: case str o "detail" of
+        Just "" -> Nothing
+        d -> d
+    , note: int o "note"
+    , images: images o "images"
+    , noDetail: boolOr false o "noDetail"
+    , from: field o "from" >>= decodeFrom
+    , kind: strOr "unknown" o "kind" -- a row with no kind is not his to-do (convention audit B1): the tab rule puts it on Later
+    , app: str o "app"
+    , done: boolOr false o "done"
+    , doneAt: num o "doneAt"
+    , created: fromMaybe 0.0 (num o "created")
+    , order: case int o "order" of
+        Just n | n > 0 -> Just n
+        _ -> Nothing
+    , waits: ws.items
+    , chips: (many decodeChip (arr o "chips")).items
+    , blocks: ints o "blocks"
+    , depth: intOr 0 o "depth"
+    , readyAt: num o "readyAt"
+    , closesOn: (many decodeClose (arr o "closesOn")).items
+    , closesOnChanges: (many (\c -> obj c >>= \x -> str x "change") (arr o "closesOn")).items
+    , doneNote: case str o "doneNote" of
+        Just "" -> Nothing
+        d -> d
+    , source: case str o "source" of
+        Just "issue" -> "issue"
+        Just "plan" -> "plan"
+        Just "ci" -> "ci"
+        Just "question" -> "question"
+        Just "quick" -> "quick"
+        Nothing -> "quick"
+        Just "" -> "quick"
+        _ -> "unknown"
+    , repo: nonEmpty (str o "repo")
+    , url: nonEmpty (str o "url") >>= \u -> if isWeb u then Just u else Nothing
+    , path: nonEmpty (str o "path")
+    , line: case int o "line" of
+        Just n | n > 0 -> Just n
+        _ -> Nothing
+    , ext: nonEmpty (str o "ext")
+    , ask: nonEmpty (str o "ask")
+    , options: strs o "options"
+    , outcome: nonEmpty (str o "outcome")
+    , expiresAt: case num o "expiresAt" of
+        Just n | n > 0.0 -> Just n
+        _ -> Nothing
+    , qDefault: nonEmpty (str o "default")
+    , recommended: nonEmpty (str o "recommended")
+    , noRecommendation: nonEmpty (str o "noRecommendation")
+    , unseen: boolOr false o "unseen" && boolOr false o "done"
+    , doneBy: nonEmpty (str o "doneBy")
+    , catchUp: nonEmpty (str o "catchUp")
+    , priority: case str o "priority" of
+        Just "high" -> "high"
+        Just "low" -> "low"
+        _ -> "normal"
+    , prioMine: str o "prioBy" == Just "user" || str o "prioBy" == Just "josh" -- "josh": rows stored before the rename
+    , work: field o "work" >>= decodeWork
+    , started: str o "stage" == Just "started" && not (boolOr false o "done")
+    , ended: if boolOr false o "done" then Nothing else field o "ended" >>= decodeEnded
+    , tag: nonEmpty (str o "tag")
+    , actions: field o "actions" >>= toArray <#> mapMaybe toString
+    , ord: int o "ord"
+    , tab: nonEmpty (str o "tab")
+    , blockedServed: bool o "blocked"
+    , status: field o "status" >>= obj >>= \x -> { text: _, tone: strOr "miss" x "tone" } <$> nonEmpty (str x "text")
+    }
+  where
+  nonEmpty = case _ of
+    Just "" -> Nothing
+    v -> v
+
+decodeWork :: Json -> Maybe Work
+decodeWork j = do
+  o <- obj j
+  agent <- str o "agent"
+  pure { agent, label: strOr agent o "label", st: nonEmpty (str o "st") }
+  where
+  nonEmpty = case _ of
+    Just "" -> Nothing
+    v -> v
+
+-- | The row's worker chip (item 1): "In progress · <label>" while started ("· waiting for merge", "· needs your answer"),
+-- | and why it is open again when its worker did not finish ("Worker failed · <label>"). `problem` draws it orange.
+workChip :: Todo -> Maybe { text :: String, problem :: Boolean, agent :: String }
+workChip t = case t.work of
+  Just w | not t.done ->
+    let
+      tail = case w.st of
+        Just "merge" -> " · waiting for merge"
+        Just "decision" -> " · needs your answer"
+        _ -> ""
+    in
+      if t.started then Just { text: "In progress · " <> w.label <> tail, problem: w.st == Just "decision", agent: w.agent }
+      else Just { text: "Worker " <> fromMaybe "stopped" w.st <> " · " <> w.label, problem: true, agent: w.agent }
+  _ -> Nothing
+
+decodeEnded :: Json -> Maybe Ended
+decodeEnded j = do
+  o <- obj j
+  change <- str o "change"
+  pure { change, label: strOr change o "label", state: strOr "ended" o "state" }
+
+-- | The "MR ended: still needed?" chip (issue #52): orange, its tap ticks the row done. Its words and its tooltip.
+endedFlag :: Todo -> Maybe { text :: String, tip :: String }
+endedFlag t = case t.ended of
+  Just e | not t.done -> Just { text: "MR ended (" <> e.label <> " " <> e.state <> "): still needed? · Done", tip: "Change " <> e.change <> " " <> e.state <> " and nothing closes this row by itself. Tap to tick it done; leave it if it is still needed." }
+  _ -> Nothing
+
+-- | One closes-on condition (#2012; bridge/todos.mjs closeText) in words: what ticks the row by itself. A kind a newer
+-- | bridge adds shows its label.
+decodeClose :: Json -> Maybe String
+decodeClose j = do
+  o <- obj j
+  case str o "change" of
+    Just c -> pure
+      ( "change " <> c <> case str o "when" of
+          Just "closed" -> " closed unmerged"
+          Just "ended" -> " ends"
+          _ -> " merged"
+      )
+    Nothing -> case str o "agent" of
+      Just a -> pure ("agent \"" <> strOr a o "label" <> "\" done")
+      Nothing -> str o "label"
+
+decodeTodosPage :: Json -> Maybe TodosPage
+decodeTodosPage j = do
+  o <- obj j
+  pure { last: intOr 0 o "last", unchanged: boolOr false o "unchanged", todos: many decodeTodo (arr o "todos"), changes: int o "changes", counts: field o "counts" >>= obj >>= counts }
+  where
+  counts c = do
+    forYou <- int c "forYou"
+    pure { forYou, forClaude: intOr 0 c "forClaude", open: intOr 0 c "open", catchUp: intOr 0 c "catchUp" }
+
+-- | The hand actions a row accepts: the bridge's list; an older bridge's row: the board's old rule; a source the board
+-- | does not know: none.
+handActions :: Todo -> Array String
+handActions t = case t.actions of
+  Just a -> a
+  Nothing
+    | t.source == "unknown" || isExternal t || isCardQuestion t -> []
+    | t.done -> [ "undo", "delete" ]
+    | otherwise -> [ "done", "delete" ] <> (if t.kind == "for-you" then [] else [ "foryou" ])
+
+-- | A tick box (tick or un-tick) is drawn only when the bridge takes that tap.
+canTick :: Todo -> Boolean
+canTick t = elem (if t.done then "undo" else "done") (handActions t)
+
+-- | An issue or plan row: done when its source says so, never by hand (the bridge refuses a tick).
+isExternal :: Todo -> Boolean
+isExternal t = t.source == "issue" || t.source == "plan" || t.source == "ci"
+
+-- | A question card's row: answered only through its card (the chat's), so it has no tick box.
+isCardQuestion :: Todo -> Boolean
+isCardQuestion t = t.source == "question" && t.ask /= Nothing
+
+-- | The priority chip's next level, one click at a time: normal → high → low → normal.
+nextPriority :: String -> String
+nextPriority = case _ of
+  "normal" -> "high"
+  "high" -> "low"
+  _ -> "normal"
+
+isBlocked :: Todo -> Boolean
+isBlocked t = case t.blockedServed of
+  Just b -> b
+  Nothing -> not t.done && t.waits /= []
+
+-- | A commit as shown: its first 7 characters.
+shortSha :: String -> String
+shortSha = take 7

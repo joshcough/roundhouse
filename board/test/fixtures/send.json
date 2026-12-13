@@ -1,0 +1,22 @@
+{
+ "id": 1,
+ "t": 1797066596279,
+ "receivedAt": 1797066596279,
+ "app": "chat",
+ "acked": true,
+ "device": "board",
+ "text": "Sent from the board",
+ "shot": null,
+ "now": {
+  "text": "signing the Piano build",
+  "t": 1797066596108
+ },
+ "live": false,
+ "aiState": "offline",
+ "aiText": {
+  "label": "Claude not running",
+  "tip": "Connected · Claude is not running on the Mac; messages wait for it",
+  "warning": "Claude is not running on the Mac; your message waits for it"
+ },
+ "ack": "Claude isn't running on the Mac (not seen since the bridge started). #1 is saved and Claude will get it when it starts."
+}

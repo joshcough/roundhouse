@@ -1,0 +1,577 @@
+import Foundation
+import SwiftUI
+import UIKit
+import WebKit
+import os
+import BridgeChat
+import RoundhouseUI
+
+/// Native shell, step 2 (the native-shell plan, "Step 2 in detail"): the iPad shows the web
+/// board bundled in the app (vendor/Board, the same Roundhouse commit as BridgeChat), loaded from `nr-board://app/board/`.
+/// The page has no network (CSP `connect-src 'none'`) and never sees the token (D2): every bridge call is an `nrBridge`
+/// message that BridgeChat's BoardRelay checks against the app's board route list and sends with the app's headers, the
+/// token and `x-nr-board: app`. Push, Siri, Settings and Allow / Deny stay native.
+enum BoardShell {
+    static let scheme = "nr-board"
+    static let host = "app"
+    static let start = URL(string: "nr-board://app/board/")!
+    nonisolated static let log = Logger(subsystem: "com.joshcough.nightroll.chat", category: "board-shell")
+
+    /// bridge/board.mjs BOARD_FILES: served path → (file in the bundle's Board folder, content type). BoardBundleTests holds
+    /// the bundle to it.
+    static let files: [String: (file: String, type: String)] = [
+        "/board/": ("index.html", "text/html; charset=utf-8"),
+        "/board/index.html": ("index.html", "text/html; charset=utf-8"),
+        "/board/board.js": ("board.js", "text/javascript; charset=utf-8"),
+        "/board/board.css": ("board.css", "text/css; charset=utf-8"),
+        "/board/icon.png": ("icon.png", "image/png"),
+        "/board/apple-touch-icon.png": ("apple-touch-icon.png", "image/png"),
+        "/board/notify.js": ("notify.js", "text/javascript; charset=utf-8"),
+    ]
+
+    /// bridge/board.mjs BOARD_CSP with `connect-src 'none'` in place of `'self'`: the page reaches nothing (D2).
+    static let csp = "default-src 'none'; script-src 'self'; style-src 'self'; connect-src 'none'; img-src 'self' data: blob:; base-uri 'none'; form-action 'none'; frame-ancestors 'none'"
+    /// bridge/board.mjs FILE_HEADERS (every file); the document adds the CSP, COOP and x-frame-options.
+    static let fileHeaders = ["Cache-Control": "no-store", "X-Content-Type-Options": "nosniff",
+                              "Cross-Origin-Resource-Policy": "same-origin", "Referrer-Policy": "no-referrer"]
+
+    /// The bundle's copy of the board.
+    static var folder: URL? { Bundle.main.url(forResource: "Board", withExtension: nil) }
+
+    /// The scheme handler's answer for a request (pure apart from reading the file): GET only, host `app` only, a path in
+    /// the table only; anything else 404 (405 for another method). Always an HTTPURLResponse, so the headers reach WebKit.
+    static func answer(url: URL?, method: String?, folder: URL?) -> (HTTPURLResponse, Data) {
+        let fallback = URL(string: "nr-board://app/")!
+        func plain(_ status: Int, _ words: String) -> (HTTPURLResponse, Data) {
+            var h = fileHeaders; h["Content-Type"] = "text/plain; charset=utf-8"
+            return (HTTPURLResponse(url: url ?? fallback, statusCode: status, httpVersion: "HTTP/1.1", headerFields: h)!, Data(words.utf8))
+        }
+        guard let url, url.scheme?.lowercased() == scheme, url.host == host, url.port == nil, url.user == nil else { return plain(404, "not found") }
+        guard (method ?? "GET") == "GET" else { return plain(405, "the board is read only") }
+        let path = URLComponents(url: url, resolvingAgainstBaseURL: false)?.percentEncodedPath ?? ""
+        guard let entry = files[path], let folder,
+              let data = try? Data(contentsOf: folder.appendingPathComponent(entry.file)) else { return plain(404, "not found") }
+        var h = fileHeaders
+        h["Content-Type"] = entry.type
+        h["Content-Length"] = String(data.count)
+        if entry.file == "index.html" {
+            h["Content-Security-Policy"] = csp
+            h["Cross-Origin-Opener-Policy"] = "same-origin"
+            h["X-Frame-Options"] = "DENY"
+        }
+        return (HTTPURLResponse(url: url, statusCode: 200, httpVersion: "HTTP/1.1", headerFields: h)!, data)
+    }
+
+    /// Run at document start, main frame. Native push wins (the never-both rule): the page has no Notification, so notify.js
+    /// draws no chip and polls nothing. `nr-app` is board.css's hook. No token: the page never holds it (D2).
+    static let startScript = """
+    window.nrNativeShell = true;
+    try { delete window.Notification; } catch (_) {}
+    try { Object.defineProperty(window, "Notification", {value: undefined, writable: false, configurable: false}); } catch (_) {}
+    try { document.documentElement.classList.add("nr-app"); } catch (_) {}
+    """
+
+    /// The `nrBridge` gate: a message is taken only from the main frame of origin `nr-board://app` (no port).
+    static func accepts(mainFrame: Bool, scheme: String, host: String, port: Int) -> Bool {
+        mainFrame && scheme == Self.scheme && host == Self.host && port == 0
+    }
+
+    enum Navigation: Equatable { case allow, openOutside(URL), cancel }
+
+    /// What a navigation may do (SEC-2): the board's own pages load here; an http(s) or mailto address opens in Safari only
+    /// for a link he tapped (`.linkActivated`); `location = …`, `window.open`, a refresh, a redirect and everything else
+    /// is cancelled and opens nothing.
+    static func navigation(_ url: URL?, type: WKNavigationType) -> Navigation {
+        guard let url else { return .cancel }
+        if url.scheme?.lowercased() == scheme {
+            let path = URLComponents(url: url, resolvingAgainstBaseURL: false)?.percentEncodedPath ?? ""
+            return url.host == host && url.port == nil && path.hasPrefix("/board/") ? .allow : .cancel
+        }
+        if type == .linkActivated, ["http", "https", "mailto"].contains(url.scheme?.lowercased() ?? "") { return .openOutside(url) }
+        return .cancel
+    }
+
+    /// The relay's config: Settings' address and token, read at each call, as the app's own client (x-nr-app chat).
+    @Sendable static func relayConfig() -> BridgeConfig {
+        var c = ChatAppHost.config()
+        c.appId = "chat"
+        return c
+    }
+}
+
+/// Which window the app shows (steps 3 to 5: the app is the board). The Mac on its own bridge → the keyed shell of step 1;
+/// every other device and address (the iPad, the iPhone, a Mac on another machine's bridge) → the bundled board, unless
+/// that address's bridge said it does not serve the app's board (older than step 2, or its board off) → the old-bridge
+/// page. The bridge's answer is remembered per address (`boardSeen`), so a later launch decides at once; with nothing
+/// remembered the launch waits for one status read (at most 3 s) and then shows the board, which says itself when the
+/// bridge is not answering. A unit-test host shows nothing.
+enum Shell: Equatable {
+    case mac(url: URL, token: String?)
+    case board
+
+    enum Decision: Equatable { case shell(Shell), oldBridge, ask, none }
+    static let seenKey = "boardSeen"
+
+    static func decide(onMac: Bool, hostedTests: Bool, macBoard: (url: URL, token: String?)?, seen: Bool?) -> Decision {
+        if hostedTests { return .none }
+        if onMac, let m = macBoard { return .shell(.mac(url: m.url, token: m.token)) }
+        switch seen {
+        case true?: return .shell(.board)
+        case false?: return .oldBridge
+        case nil: return .ask
+        }
+    }
+
+    static func seen(_ base: URL, defaults: UserDefaults = .standard) -> Bool? {
+        (defaults.dictionary(forKey: seenKey) as? [String: Bool])?[base.absoluteString]
+    }
+    /// After a status read that reached the bridge: whether it serves the app's board, for this address.
+    static func remember(_ appBoard: Bool, for base: URL, defaults: UserDefaults = .standard) {
+        var d = (defaults.dictionary(forKey: seenKey) as? [String: Bool]) ?? [:]
+        guard d[base.absoluteString] != appBoard else { return }
+        d[base.absoluteString] = appBoard
+        defaults.set(d, forKey: seenKey)
+    }
+
+    /// After a status read: remembered only when the monitor's last good read was for this address (NC-4). BridgeMonitor
+    /// keeps the old bridge's caps through an unreachable or 401 read, so right after an address change (or while one is
+    /// being typed in Settings) they are not this address's answer.
+    static func rememberIfCurrent(_ caps: BridgeMonitor.Caps, for base: URL, defaults: UserDefaults = .standard) {
+        rememberIfCurrent(reached: caps.bridge, appBoard: caps.appBoard, for: base, defaults: defaults)
+    }
+    static func rememberIfCurrent(reached: Bool, appBoard: Bool, for base: URL, defaults: UserDefaults = .standard) {
+        guard reached, defaults.string(forKey: BridgeMonitor.bridgeSeenKey) == base.absoluteString else { return }
+        remember(appBoard, for: base, defaults: defaults)
+    }
+
+    static func decision(defaults: UserDefaults = .standard) -> Decision {
+        let base = ChatAppHost.config(defaults: defaults).baseURL
+        return decide(onMac: MacRun.onMac, hostedTests: ChatAppHost.hostedTests, macBoard: MacShell.current(defaults: defaults),
+                      seen: seen(base, defaults: defaults))
+    }
+
+    /// The shell for the app's settings now (an unknown answer is the board, as the window shows it after its wait), or
+    /// nil: the old-bridge page, or a unit-test host.
+    static func current(defaults: UserDefaults = .standard) -> Shell? {
+        switch decision(defaults: defaults) {
+        case .shell(let s): return s
+        case .ask: return .board
+        case .oldBridge, .none: return nil
+        }
+    }
+
+    /// One status read (at most 3 s) to learn whether this address serves the app's board; remembered either way when the
+    /// bridge answered. Unreachable: nothing remembered (native this time).
+    static func learn(defaults: UserDefaults = .standard) async {
+        var c = ChatAppHost.config(defaults: defaults)
+        c.appId = "chat"
+        guard let s = try? await BridgeClient(config: c).status(timeout: 3) else { return }
+        remember(s.appBoard ?? false, for: c.baseURL, defaults: defaults)
+    }
+}
+
+/// What a shell's page should do next, from a push tap or a Siri send. Started at launch on every device (before BridgePush
+/// can route a cold launch's tap); what comes before a page is there waits (a refresh never replaces it). The board's
+/// views, and the old-bridge page for a card's tap, run it.
+@MainActor
+final class ShellRouter {
+    static let shared = ShellRouter()
+    /// A to-do's "Your turn" tap: that row on the To do lane. A note's tap: Chat. A card's tap: Chat and the app's Allow /
+    /// Deny sheet. Siri's "Open … in Roundhouse": one lane (one of `lanes`' fixed slugs). A Siri send: a refresh.
+    enum Action: Equatable { case todo(Int), refresh, chat, cards, lane(String) }
+    /// The board's routes (board BoardHelpers.parseRoute): the only slugs a lane action may carry.
+    static let lanes: Set<String> = ["chat", "agents", "todos", "graph", "mrs", "jira"]
+
+    /// The script that does `a` in a board page (the Mac's keyed one or the bundled one). Only an Int or a fixed slug is
+    /// ever put into it.
+    static func script(_ a: Action) -> String {
+        switch a {
+        case .refresh: return MacShell.refreshScript
+        case .todo(let n): return MacShell.todoScript(n)
+        case .chat, .cards: return laneScript("chat")
+        case .lane(let slug): return laneScript(lanes.contains(slug) ? slug : "chat")
+        }
+    }
+    static func laneScript(_ slug: String) -> String {
+        "if (location.hash !== \"#/\(slug)\") location.hash = \"/\(slug)\"; \(MacShell.refreshScript)"
+    }
+
+    private(set) var pending: Action?
+    /// The shell's page, while one is on screen and loaded.
+    var run: ((Action) -> Void)? { didSet { if let run, let p = pending { pending = nil; run(p) } } }
+    private var observer: NSObjectProtocol?
+
+    func start() {
+        guard observer == nil else { return }
+        observer = NotificationCenter.default.addObserver(forName: BridgePush.openAINotification, object: nil, queue: .main) { n in
+            let todo = n.userInfo?["todo"] as? Int, card = n.userInfo?["ask"] != nil
+            MainActor.assumeIsolated {
+                guard !ChatAppHost.hostedTests else { return }   // every window of the app is a board now (C3-6)
+                ShellRouter.shared.send(todo.map { .todo($0) } ?? (card ? .cards : .chat))
+            }
+        }
+    }
+
+    func send(_ a: Action) {
+        if let run { run(a); return }
+        if pending != nil, a == .refresh { return }   // anything waiting is a refresh too
+        pending = a
+    }
+}
+
+/// The `nrBridge` reply handler (page world): a message from the main frame of `nr-board://app` goes to BoardRelay, which
+/// checks it and answers `{id, status, type, body, base64}`. Anything else is rejected and nothing is sent.
+final class BoardBridgeHandler: NSObject, WKScriptMessageHandlerWithReply {
+    let relay: BoardRelay
+    init(relay: BoardRelay) { self.relay = relay }
+
+    @MainActor
+    func userContentController(_ userContentController: WKUserContentController, didReceive message: WKScriptMessage,
+                               replyHandler: @escaping @MainActor @Sendable (Any?, String?) -> Void) {
+        let o = message.frameInfo.securityOrigin
+        guard BoardShell.accepts(mainFrame: message.frameInfo.isMainFrame, scheme: o.protocol, host: o.host, port: o.port) else {
+            BoardShell.log.error("nrBridge message refused: not the board's main frame")
+            return replyHandler(nil, "refused")
+        }
+        guard let req = BoardRequest(message: message.body) else { return replyHandler(nil, "not a board message") }
+        let relay = relay
+        Task { @MainActor in
+            let reply = await relay.send(req)
+            replyHandler(reply.message, nil)
+        }
+    }
+}
+
+/// Serves the bundled board at `nr-board://app/board/…` (BoardShell.answer).
+final class BoardSchemeHandler: NSObject, WKURLSchemeHandler {
+    let folder: URL?
+    init(folder: URL? = BoardShell.folder) { self.folder = folder }
+
+    func webView(_ webView: WKWebView, start task: WKURLSchemeTask) {
+        let (resp, data) = BoardShell.answer(url: task.request.url, method: task.request.httpMethod, folder: folder)
+        if resp.statusCode != 200 { BoardShell.log.notice("nr-board \(resp.statusCode): \(task.request.url?.absoluteString ?? "?", privacy: .public)") }
+        task.didReceive(resp)
+        task.didReceive(data)
+        task.didFinish()
+    }
+    func webView(_ webView: WKWebView, stop task: WKURLSchemeTask) {}   // answered at once: nothing left to stop
+}
+
+/// The `nrNative` handler's way back to its page, without holding it.
+@MainActor
+final class WeakPage { weak var page: BoardShellPage? }
+
+/// The board's web view and what it is doing.
+@MainActor @Observable
+final class BoardShellPage: NSObject, WKNavigationDelegate, WKUIDelegate {
+    @ObservationIgnored let webView: WKWebView
+    @ObservationIgnored private(set) var loaded = false
+    /// Opens an address in Safari (tests swap it).
+    @ObservationIgnored var openOutside: (URL) -> Void = { UIApplication.shared.open($0) }
+
+    /// An `nrNative` message (step 4): the dictation and the cards sheet. The view sets it.
+    @ObservationIgnored var onNative: (BoardNative.Message) -> Void = { _ in }
+    /// A card's push tap (native, his tap): the view opens the Allow / Deny sheet.
+    @ObservationIgnored var onPushCards: () -> Void = {}
+    /// The page is about to load again or has gone: its dictation ends (the view sets it).
+    @ObservationIgnored var onUnload: () -> Void = {}
+
+    init(relay: BoardRelay = BoardRelay(config: BoardShell.relayConfig), folder: URL? = BoardShell.folder, dictation: Bool = true) {
+        let config = WKWebViewConfiguration()
+        config.setURLSchemeHandler(BoardSchemeHandler(folder: folder), forURLScheme: BoardShell.scheme)
+        config.websiteDataStore = .default()   // the board's own prefs (lanes, tabs, draft) live in its localStorage
+        let ucc = config.userContentController
+        ucc.addUserScript(WKUserScript(source: BoardShell.startScript, injectionTime: .atDocumentStart, forMainFrameOnly: true))
+        ucc.addUserScript(WKUserScript(source: BoardNative.featuresScript(dictation: dictation), injectionTime: .atDocumentStart, forMainFrameOnly: true))
+        ucc.addScriptMessageHandler(BoardBridgeHandler(relay: relay), contentWorld: .page, name: "nrBridge")
+        // the user content controller holds its handlers strongly: the handler reaches this page through a weak box
+        let box = WeakPage()
+        ucc.add(BoardNativeHandler { m in box.page?.onNative(m) }, contentWorld: .page, name: "nrNative")
+        webView = WKWebView(frame: .zero, configuration: config)
+        super.init()
+        box.page = self
+        webView.navigationDelegate = self
+        webView.uiDelegate = self
+        webView.isOpaque = false
+        webView.backgroundColor = UIColor(RoundhouseTheme.background)
+        webView.scrollView.backgroundColor = webView.backgroundColor
+        webView.scrollView.contentInsetAdjustmentBehavior = .never   // the view already sits inside the safe area
+        webView.allowsBackForwardNavigationGestures = false
+        webView.accessibilityIdentifier = "shell.board"
+        #if DEBUG
+        webView.isInspectable = true
+        #endif
+    }
+
+    func load() {
+        onUnload()
+        loaded = false
+        ShellRouter.shared.run = nil
+        webView.load(URLRequest(url: BoardShell.start))
+    }
+
+    func evaluate(_ js: String) {
+        guard loaded else { return }
+        webView.evaluateJavaScript(js, completionHandler: nil)
+    }
+
+    // MARK: WKNavigationDelegate
+
+    func webView(_ webView: WKWebView, didFinish navigation: WKNavigation!) {
+        loaded = true
+        BoardShell.log.notice("board loaded: \(webView.url?.absoluteString ?? "?", privacy: .public)")
+        ShellRouter.shared.run = { [weak self] a in
+            self?.evaluate(ShellRouter.script(a))
+            if a == .cards { self?.onPushCards() }   // a card's tap: the app's own Allow / Deny sheet
+        }
+        #if DEBUG
+        probeIfAsked()
+        #endif
+    }
+    func webView(_ webView: WKWebView, didFail navigation: WKNavigation!, withError error: Error) {
+        BoardShell.log.error("board load failed: \(error.localizedDescription, privacy: .public)")
+    }
+    func webView(_ webView: WKWebView, didFailProvisionalNavigation navigation: WKNavigation!, withError error: Error) {
+        BoardShell.log.error("board load failed: \(error.localizedDescription, privacy: .public)")
+    }
+    func webViewWebContentProcessDidTerminate(_ webView: WKWebView) { load() }
+
+    /// Hands a dictation event to the page (loaded or not: one before the load is dropped, the page starts idle).
+    func send(_ e: BoardNative.Event) {
+        guard loaded else { return }
+        webView.evaluateJavaScript(BoardNative.script(e), in: nil, in: .page, completionHandler: nil)
+    }
+
+    /// SEC-2: the board's own pages only; a tapped link to anything else opens in Safari; nothing else opens anything.
+    func webView(_ webView: WKWebView, decidePolicyFor action: WKNavigationAction) async -> WKNavigationActionPolicy {
+        handle(BoardShell.navigation(action.request.url, type: action.navigationType), url: action.request.url)
+    }
+
+    @discardableResult
+    func handle(_ n: BoardShell.Navigation, url: URL?) -> WKNavigationActionPolicy {
+        switch n {
+        case .allow: return .allow
+        case .openOutside(let u):
+            BoardShell.log.notice("link opened outside: \(u.absoluteString, privacy: .public)")
+            openOutside(u); return .cancel
+        case .cancel:
+            BoardShell.log.notice("navigation cancelled: \(url?.absoluteString ?? "?", privacy: .public)")
+            return .cancel
+        }
+    }
+
+    // MARK: WKUIDelegate
+
+    /// target=_blank and window.open: the same rule; the board's own page loads here, a tapped link opens in Safari.
+    func webView(_ webView: WKWebView, createWebViewWith configuration: WKWebViewConfiguration, for action: WKNavigationAction,
+                 windowFeatures: WKWindowFeatures) -> WKWebView? {
+        if handle(BoardShell.navigation(action.request.url, type: action.navigationType), url: action.request.url) == .allow {
+            webView.load(action.request)
+        }
+        return nil
+    }
+}
+
+#if DEBUG
+extension BoardShellPage {
+    /// Done-test 7 (DEBUG, `-boardProbe`): inside the real page, an <img> from elsewhere and a fetch of the bridge's own
+    /// address must each raise a securitypolicyviolation (img-src, connect-src), the fetch must reject, and a scripted
+    /// `location = …` must leave the page where it is (and open nothing). Logged as "board probe: {…}".
+    static let probeScript = """
+    const v = [];
+    document.addEventListener("securitypolicyviolation", e => v.push(e.violatedDirective + " " + e.blockedURI));
+    await new Promise(r => { const i = document.createElement("img"); i.onerror = r; i.onload = r; i.src = "https://example.invalid/x.png"; document.body.appendChild(i); setTimeout(r, 3000); });
+    let f;
+    try { await fetch(bridge); f = "resolved"; } catch (e) { f = "rejected: " + e; }
+    await new Promise(r => setTimeout(r, 500));
+    const before = location.href;
+    try { location = "https://example.invalid/"; } catch (e) {}
+    await new Promise(r => setTimeout(r, 1500));
+    return JSON.stringify({violations: v, fetch: f, stayed: location.href === before, href: location.href});
+    """
+
+    func probeIfAsked() {
+        guard ProcessInfo.processInfo.arguments.contains("-boardProbe") else { return }
+        let bridge = ChatAppHost.config().baseURL.absoluteString
+        Task { @MainActor in
+            try? await Task.sleep(for: .seconds(3))
+            do {
+                let r = try await webView.callAsyncJavaScript(Self.probeScript, arguments: ["bridge": bridge], contentWorld: .page)
+                BoardShell.log.notice("board probe: \(String(describing: r ?? "nil"), privacy: .public)")
+            } catch {
+                BoardShell.log.error("board probe failed: \(error.localizedDescription, privacy: .public)")
+            }
+        }
+    }
+}
+#endif
+
+/// The page's view.
+struct BoardWebView: UIViewRepresentable {
+    let page: BoardShellPage
+    func makeUIView(context: Context) -> WKWebView { page.webView }
+    func updateUIView(_ uiView: WKWebView, context: Context) {}
+}
+
+/// The app's window on the iPad, the iPhone and a Mac on another machine's bridge: the bundled board inside the safe area
+/// (and above the keyboard), with native pieces bottom-left: the gear (Settings), a capsule when Allow / Deny cards wait
+/// (opens them in a sheet, as the board's own card buttons do), the Listening capsule with Stop while the app's
+/// dictation runs (step 4), and the token line. RoundhouseUI tokens:
+/// `panel` with a 1px `grid` line, `radius-md`, no shadow; `text` words, `accent` buttons; every target at least 44 pt.
+struct BoardShellView: View {
+    let model: AIWindowModel
+    /// Settings closed: the address, token or the window choice may have changed (the caller decides again).
+    var settingsClosed: () -> Void
+    @State private var page: BoardShellPage?
+    /// The app's dictation for the board's composer (step 4).
+    @State private var dictation: BoardDictation?
+    @State private var settings = false
+    @State private var cards = false
+    /// P3-R8: a sheet the page asked for takes no touch for its first 0.7 s (a tap already on its way lands on nothing).
+    @State private var cardsLocked = false
+    /// The address and token the page was loaded with.
+    @State private var loadedFor: String?
+    @Environment(\.scenePhase) private var scenePhase
+
+    /// Settings' bridge address and token, as one value to compare.
+    static func bridgeKey(_ defaults: UserDefaults = .standard) -> String {
+        let c = ChatAppHost.config(defaults: defaults)
+        return c.baseURL.absoluteString + "|" + (c.token ?? "")
+    }
+
+    var body: some View {
+        let asks = model.monitor.asks.count
+        // P3-R9: the native row is a strip under the board, never over its composer (attach, Speak, Send)
+        VStack(spacing: 0) {
+            ZStack {
+                RoundhouseTheme.background.ignoresSafeArea(edges: .top)
+                if let page { BoardWebView(page: page) }
+            }
+            HStack(spacing: 8) {
+                Button { settings = true } label: {
+                    Image(systemName: "gearshape").font(.system(size: 17))
+                        .foregroundStyle(RoundhouseTheme.dim)
+                        .frame(width: 44, height: 44)
+                        .background(chip)
+                        .contentShape(Rectangle())
+                }
+                .accessibilityLabel("Bridge settings")
+                .accessibilityIdentifier("shell.settings")
+                if let words = PermissionCardsView.capsuleWords(asks) {
+                    Button { cards = true } label: {
+                        Label(words, systemImage: "hand.raised").font(.subheadline.weight(.semibold))
+                            .foregroundStyle(.white)
+                            .padding(.horizontal, 14).frame(minHeight: 44)
+                            .background(RoundhouseTheme.accent, in: RoundedRectangle(cornerRadius: 10))
+                    }
+                    .accessibilityIdentifier("shell.cards")
+                }
+                if dictation?.listening == true {   // the microphone is never on without a native sign he can stop
+                    Button { dictation?.stop() } label: {
+                        HStack(spacing: 8) {
+                            Image(systemName: "mic.fill").foregroundStyle(BoardNative.bad).symbolEffect(.pulse)
+                            Text("Listening").foregroundStyle(RoundhouseTheme.text)
+                            Text("Stop").fontWeight(.semibold).foregroundStyle(RoundhouseTheme.text)
+                        }
+                        .font(.subheadline).padding(.horizontal, 12).frame(minHeight: 44).background(chip)
+                    }
+                    .accessibilityLabel("Listening. Stop dictation")
+                    .accessibilityIdentifier("shell.listening")
+                }
+                if model.monitor.halt == .token {   // the bridge refused Settings' token (or wants one)
+                    Button { settings = true } label: {
+                        HStack(spacing: 8) {
+                            Text("The bridge wants its token.").foregroundStyle(RoundhouseTheme.text)
+                            Text("Open Settings").fontWeight(.semibold).foregroundStyle(RoundhouseTheme.text)
+                        }
+                        .font(.footnote).padding(.horizontal, 12).frame(minHeight: 44).background(chip)
+                    }
+                    .accessibilityIdentifier("shell.token")
+                }
+                Spacer(minLength: 0)
+            }
+            .padding(.horizontal, 8).padding(.vertical, 6)
+            .background(RoundhouseTheme.background.ignoresSafeArea(edges: .bottom))
+        }
+        .sheet(isPresented: $settings, onDismiss: {
+            // A changed address or token: the page starts again (its cursors and rows were the other bridge's, NC-3).
+            if let page, loadedFor != Self.bridgeKey() { loadedFor = Self.bridgeKey(); page.load() }
+            settingsClosed()
+        }) {
+            NavigationStack {
+                ScrollView {
+                    BridgeSettingsView(sessionKey: ChatAppHost.sessionKey, defaultURL: ChatAppHost.defaultBridgeURL).padding()
+                }
+                .toolbar { ToolbarItem(placement: .confirmationAction) { Button("Done") { settings = false } } }
+            }
+            .roundhouseTheme(forceDark: true)
+        }
+        .sheet(isPresented: $cards) {
+            NavigationStack {
+                PermissionCardsView(model: model)
+                    .allowsHitTesting(!cardsLocked)
+                    .navigationTitle("Cards")
+                    .toolbar { ToolbarItem(placement: .confirmationAction) { Button("Done") { cards = false } } }
+            }
+            .environment(\.bridgeChatTheme, ChatScreen.theme)
+            .roundhouseTheme(forceDark: true)
+        }
+        .onAppear {
+            guard page == nil else { return }
+            let p = BoardShellPage(dictation: BoardDictation.offered)
+            let d = BoardDictation.make(refiner: model.refiner)
+            d.send = { [weak p] e in p?.send(e) }
+            p.onUnload = { [weak d] in d?.cancel() }
+            p.onPushCards = { if !settings { cards = true } }   // his tap on a card's notification
+            p.onNative = { m in
+                switch m {
+                case .cards: openCardsForPage()
+                case .dictation(let a, let draft): d.handle(a, draft: draft)
+                }
+            }
+            page = p; dictation = d
+            loadedFor = Self.bridgeKey(); p.load()
+        }
+        .onDisappear { ShellRouter.shared.run = nil; dictation?.cancel() }
+        .onChange(of: scenePhase) {
+            if scenePhase == .active { page?.evaluate(MacShell.refreshScript) }
+            if scenePhase == .background { dictation?.stop() }   // the microphone never runs behind his back
+        }
+        // The status pump (R2 of step 1: monitor.active stays false; the board polls its own lanes): push registration, the
+        // badge and the open Allow / Deny cards, every 5 s while the app is in front, stopped in the background. Inactive
+        // (a system alert such as the first launch's notification request, Control Center) keeps it going: the token line
+        // and the cards must not wait for the alert to be answered.
+        .task(id: scenePhase == .background) {
+            guard scenePhase != .background else { return }
+            let monitor = model.monitor
+            monitor.panelVisible = true
+            while !Task.isCancelled {
+                await monitor.tick()
+                Shell.rememberIfCurrent(monitor.caps, for: ChatAppHost.config().baseURL)
+                try? await Task.sleep(for: .seconds(5))
+            }
+        }
+    }
+
+    /// P3-R8: the board's "Allow or deny in the app" (a page message, so possibly not his tap): only while the app is in
+    /// front and no sheet is up, after a fresh status read (never an empty sheet), and deaf to touch for 0.7 s.
+    private func openCardsForPage() {
+        // the app's own state, not this view's scenePhase: the closure that calls this holds the view from its first
+        // appearance, whose environment never changes (C3-1)
+        let inFront = { UIApplication.shared.applicationState == .active }
+        guard inFront(), !settings, !cards else { return }
+        Task { @MainActor in
+            await model.monitor.tick()
+            guard inFront(), !settings, !cards else { return }
+            cardsLocked = true
+            cards = true
+            try? await Task.sleep(for: .milliseconds(700))
+            cardsLocked = false
+        }
+    }
+
+    private var chip: some View {
+        RoundedRectangle(cornerRadius: 10).fill(RoundhouseTheme.panel)
+            .overlay(RoundedRectangle(cornerRadius: 10).stroke(RoundhouseTheme.grid, lineWidth: 1))
+    }
+}

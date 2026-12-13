@@ -1,0 +1,74 @@
+// The board inside the app: every bridge call is a message to the app's `nrBridge` handler (a
+// WKScriptMessageHandlerWithReply, so postMessage answers a promise). The page has no network (connect-src 'none') and
+// never sees the token: native code checks the call, adds the token and the app's headers and calls the bridge.
+// docs/plans/2026-12-11-native-shell.md, step 2, "The message format".
+let next = 0;
+const handler = () => {
+  try { return (globalThis.webkit && globalThis.webkit.messageHandlers && globalThis.webkit.messageHandlers.nrBridge) || null; }
+  catch (_) { return null; }
+};
+
+// The app's bundled board only: its own scheme and the handler. The Mac shell (http://127.0.0.1) has no handler.
+export const availableImpl = () => {
+  try { return typeof location !== "undefined" && location.protocol === "nr-board:" && !!handler(); }
+  catch (_) { return false; }
+};
+
+// A hook for board.css (the app's start script adds it too).
+export const markApp = () => { try { document.documentElement.classList.add("nr-app"); } catch (_) { /* no document */ } };
+
+const shape = r => (r && typeof r === "object" && Number.isInteger(r.status))
+  ? {status: r.status, type: typeof r.type === "string" ? r.type : "", body: typeof r.body === "string" ? r.body : "", base64: r.base64 === true}
+  : {status: -1, type: "", body: "", base64: false}; // not the agreed shape: BadAnswer
+
+// EffectFnAff: (onError, onSuccess) -> canceler. Never fails: no handler, a rejected promise or the page's own guard
+// (no reply in guardMs) all answer status 0, which the board words as "the bridge is not answering".
+export const callImpl = guardMs => req => (onError, onSuccess) => {
+  let alive = true;
+  const h = handler();
+  const unreachable = {status: 0, type: "", body: "", base64: false};
+  if (!h) { onSuccess(unreachable); return (e, onCErr, onCOk) => onCOk(); }
+  const m = {v: req.v, id: "b" + (++next), method: req.method, path: req.path, want: req.want,
+    body: req.hasBody ? req.body : null, bodyType: req.bodyType === "" ? null : req.bodyType, bodyBase64: req.bodyBase64};
+  const done = r => { if (alive) { alive = false; clearTimeout(timer); onSuccess(r); } };
+  const timer = setTimeout(() => done(unreachable), guardMs);
+  Promise.resolve().then(() => h.postMessage(m)).then(r => done(shape(r)), () => done(unreachable));
+  return (e, onCErr, onCOk) => { alive = false; clearTimeout(timer); onCOk(); };
+};
+
+// base64 both ways: his picture's bytes out, a picture's bytes back as a Blob and an object URL (img-src blob:).
+export const base64Of = buf => {
+  const b = new Uint8Array(buf);
+  let s = "";
+  for (let i = 0; i < b.length; i += 0x8000) s += String.fromCharCode.apply(null, b.subarray(i, i + 0x8000));
+  return btoa(s);
+};
+export const blobUrlImpl = mime => b64 => () => {
+  try {
+    const s = atob(b64), b = new Uint8Array(s.length);
+    for (let i = 0; i < s.length; i++) b[i] = s.charCodeAt(i);
+    return URL.createObjectURL(new Blob([b], {type: mime}));
+  } catch (_) { return ""; }
+};
+
+// Steps 3 to 5 (step 4 of the plan): the app's native side of the chat, a second handler `nrNative` (fire and forget).
+// What the app offers (its start script sets window.nrNativeFeatures); nothing outside the app's bundled board.
+const nativeHandler = () => {
+  try { return (globalThis.webkit && globalThis.webkit.messageHandlers && globalThis.webkit.messageHandlers.nrNative) || null; }
+  catch (_) { return null; }
+};
+export const featuresImpl = () => {
+  try {
+    const f = availableImpl() && nativeHandler() ? globalThis.nrNativeFeatures : null;
+    return {dictation: !!(f && f.dictation === true)};
+  } catch (_) { return {dictation: false}; }
+};
+export const postImpl = m => () => {
+  const h = availableImpl() ? nativeHandler() : null;
+  if (!h) return;
+  try { h.postMessage(m); } catch (_) { /* the app went away: nothing to do */ }
+};
+// An `nr-native` event's detail (null when it has none).
+export const eventDetail = e => {
+  try { const d = e && e.detail; return (d && typeof d === "object") ? d : null; } catch (_) { return null; }
+};

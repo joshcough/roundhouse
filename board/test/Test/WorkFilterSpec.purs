@@ -1,0 +1,118 @@
+-- | The Work lane's filters (2026-12-11, "I should be able to hide services"): the Agents / Jobs / Services chips,
+-- | "Hide rows like this" (by label) with its "N hidden · Show", what they never take away, the kept prefs, and who
+-- | started a job.
+module Test.WorkFilterSpec where
+
+import Prelude
+
+import Bridge.Types.Agent (Agent, decodeAgent)
+import Component.AgentsHelpers (StartedBy(..), WorkView, addHidden, icon, hiddenRows, line, nowRows, hideKey, isHidden, kindCount, parseHidden, parseKinds, removeHidden, showHidden, showKinds, startedBy, toggleKind, visibleRows, workRows)
+import Data.Array (length, mapMaybe, range)
+import Data.Maybe (Maybe(..))
+import Data.Monoid (power)
+import Test.Spec (Spec, describe, it)
+import Test.Spec.Assertions (fail, shouldEqual)
+import Utils.Json (parse)
+
+row :: String -> Maybe Agent
+row j = parse j >>= decodeAgent
+
+rows :: Array Agent
+rows = mapMaybe row
+  [ """{"id": "a1", "label": "Fable review", "worker": "agent"}"""
+  , """{"id": "j1", "label": "Running tests", "worker": "job", "parent": "a1", "cmd": "npm test"}"""
+  , """{"id": "w1", "label": "Nightly", "worker": "workflow"}"""
+  , """{"id": "s1", "label": "Waiting for GitHub CI", "worker": "service", "by": "main"}"""
+  , """{"id": "s2", "label": "Waiting for GitHub CI", "worker": "service", "parent": "gone"}"""
+  , """{"id": "s3", "label": "Dev server on port 24555", "worker": "service", "by": "session"}"""
+  , """{"id": "sx", "label": "Changes poll", "worker": "service", "system": true}"""
+  , """{"id": "sf", "label": "Waiting for GitHub CI", "worker": "service", "exit": 1, "show": {"group": "finished", "kind": "failed", "tone": "red", "line": "Failed", "step": true}}"""
+  , """{"id": "sl", "label": "Waiting for GitHub CI", "worker": "service", "show": {"group": "look", "kind": "quiet", "tone": "orange", "line": "Quiet", "step": true}}"""
+  ]
+
+view :: WorkView
+view = { kindsOff: [], hidden: [], reveal: false }
+
+word :: StartedBy -> String
+word = case _ of
+  ByAgent a -> "agent " <> a.id
+  ByGoneAgent -> "gone"
+  ByMain -> "main"
+  BySession -> "session"
+  ByNobody -> "none"
+
+ids :: Array Agent -> Array String
+ids = map _.id
+
+spec :: Spec Unit
+spec = describe "Work lane filters" do
+  it "all on: every row (system rows were already taken by workRows)" do
+    ids (visibleRows view (workRows false rows)) `shouldEqual` [ "a1", "j1", "w1", "s1", "s2", "s3", "sf", "sl" ]
+  it "Services off: no service rows, but one that needs a look stays; a workflow is a Job" do
+    ids (visibleRows view { kindsOff = [ "service" ] } (workRows false rows)) `shouldEqual` [ "a1", "j1", "w1", "sl" ]
+    ids (visibleRows view { kindsOff = [ "job" ] } (workRows false rows)) `shouldEqual` [ "a1", "s1", "s2", "s3", "sf", "sl" ]
+  it "a worker waiting on a terminal permission prompt (look, kind prompt) stays with Agents off and under a hide rule, with its own glyph" do
+    let waiting = mapMaybe row [ """{"id": "p1", "label": "Fable review", "worker": "agent", "show": {"group": "look", "kind": "prompt", "tone": "orange", "line": "Waiting on a permission prompt at the terminal: Bash: touch x", "step": false}}""" ]
+    ids (visibleRows view { kindsOff = [ "agent" ] } (workRows false (rows <> waiting))) `shouldEqual` [ "j1", "w1", "s1", "s2", "s3", "sf", "sl", "p1" ]
+    ids (visibleRows view { hidden = addHidden "Fable review" [] } waiting) `shouldEqual` [ "p1" ]
+    (icon "prompt" /= icon "other") `shouldEqual` true
+  it "a stalled worker (to-do #176) stays in Work: Agents off, a hide rule and Now all keep it; its line reads since when" do
+    let
+      stalled = mapMaybe row
+        [ """{"id": "st1", "label": "Builder round 8", "worker": "agent", "lastAt": 1800000000000, "stall": {"reason": "silent", "since": 1800000000000}, "show": {"group": "working", "kind": "stalled", "tone": "orange", "line": "stalled: silent since {stall} · last step {last-ago}", "step": false}}"""
+        , """{"id": "st2", "label": "Builder round 9", "worker": "agent", "stall": {"reason": "waiting-permission", "since": 1800000000000}, "show": {"group": "look", "kind": "stalled", "tone": "orange", "line": "stalled: waiting-permission since {stall} · Bash: git commit", "step": false}}"""
+        ]
+    ids (visibleRows view { kindsOff = [ "agent" ] } (workRows false (rows <> stalled))) `shouldEqual` [ "j1", "w1", "s1", "s2", "s3", "sf", "sl", "st1", "st2" ]
+    ids (visibleRows view { hidden = addHidden "Builder round 8" [] } stalled) `shouldEqual` [ "st1", "st2" ]
+    ids (nowRows stalled) `shouldEqual` [ "st1", "st2" ]
+    map (line 0.0 (1800000000000.0 + 120000.0)) stalled `shouldEqual` [ "stalled: silent since 8:00 AM · last step 8:00 AM · 2m ago", "stalled: waiting-permission since 8:00 AM · Bash: git commit" ]
+    (icon "stalled" /= icon "other") `shouldEqual` true
+  it "never all off: turning the last chip off turns them all back on" do
+    toggleKind "service" [] `shouldEqual` [ "service" ]
+    toggleKind "agent" [ "service" ] `shouldEqual` [ "agent", "service" ]
+    toggleKind "job" [ "agent", "service" ] `shouldEqual` []
+    toggleKind "service" [ "service" ] `shouldEqual` []
+  it "a hide rule is by label (case and digits aside), never a failed or needs-a-look row, never an agent" do
+    hideKey "  Waiting 30 s " `shouldEqual` "waiting # s"
+    hideKey "Dev server on port 24555" `shouldEqual` hideKey "dev server on port 8000"
+    let v = view { hidden = addHidden "Waiting for GitHub CI" [] }
+    ids (visibleRows v (workRows false rows)) `shouldEqual` [ "a1", "j1", "w1", "s3", "sf", "sl" ]
+    ids (hiddenRows v (workRows false rows)) `shouldEqual` [ "s1", "s2" ]
+    ids (visibleRows (view { hidden = addHidden "Fable review" [] }) rows) `shouldEqual` ids rows
+  it "Show draws the hidden rows (still marked hidden) and the chip counts leave hidden rows out" do
+    let v = view { hidden = [ hideKey "Waiting for GitHub CI" ] }
+    ids (visibleRows v { reveal = true } (workRows false rows)) `shouldEqual` [ "a1", "j1", "w1", "s1", "s2", "s3", "sf", "sl" ]
+    map (isHidden v.hidden) (mapMaybe row [ """{"id": "s9", "label": "waiting for github ci", "worker": "service"}""" ]) `shouldEqual` [ true ]
+    kindCount v "service" (workRows false rows) `shouldEqual` 3
+    kindCount v "job" (workRows false rows) `shouldEqual` 2
+    kindCount v "service" (workRows true rows) `shouldEqual` 4 -- "Show system jobs" on: the system row counts
+  it "a hidden row a chip turns off is not counted as hidden" do
+    length (hiddenRows (view { kindsOff = [ "service" ], hidden = [ hideKey "Waiting for GitHub CI" ] }) rows) `shouldEqual` 0
+  it "prefs: kinds as a comma list, hidden labels one a line, at most 50, newest last, bad input read safely" do
+    parseKinds (showKinds [ "job", "service" ]) `shouldEqual` [ "job", "service" ]
+    parseKinds "service,bogus" `shouldEqual` [ "service" ]
+    parseKinds "agent,job,service" `shouldEqual` []
+    parseKinds "" `shouldEqual` []
+    parseHidden (showHidden [ "a", "b" ]) `shouldEqual` [ "a", "b" ]
+    parseHidden "\n\n x \n" `shouldEqual` [ "x" ]
+    let many = map (\i -> "Job " <> power "a" i) (range 1 60) -- 60 different keys (digits would collapse to one)
+    let hs = addHidden "Waiting 5 s" (parseHidden (showHidden (map hideKey many)))
+    length hs `shouldEqual` 50
+    (hs # removeHidden "waiting 9 s" # length) `shouldEqual` 49
+  it "started by: its agent's row, an agent no longer listed, the main session, another session" do
+    let by id = map (startedBy rows) (mapMaybe (\a -> if a.id == id then Just a else Nothing) rows)
+    case by "j1" of
+      [ ByAgent a ] -> a.label `shouldEqual` "Fable review"
+      _ -> fail "j1 was started by a1"
+    map word (by "s2") `shouldEqual` [ "gone" ]
+    map word (by "s1") `shouldEqual` [ "main" ]
+    map word (by "s3") `shouldEqual` [ "session" ]
+    map word (by "w1") `shouldEqual` [ "none" ]
+  it "the command and who started it decode; absent is Nothing" do
+    case row """{"id": "j1", "label": "x", "worker": "job", "cmd": "npm test", "parent": "a1", "by": "bogus"}""" of
+      Just a -> do
+        a.cmd `shouldEqual` Just "npm test"
+        a.parent `shouldEqual` Just "a1"
+        a.by `shouldEqual` Nothing
+      Nothing -> fail "does not decode"
+    map _.cmd (row """{"id": "j2", "label": "x", "cmd": ""}""") `shouldEqual` Just Nothing

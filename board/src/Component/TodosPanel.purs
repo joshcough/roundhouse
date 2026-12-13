@@ -1,0 +1,327 @@
+-- | The To do panel: the four tabs with ready counts, rows in the served order, the greyed Blocked group at the bottom
+-- | (a tap folds it), "waits on" and "unblocks" chips that jump to that row, "ready since" on a row that just unblocked.
+-- | Batch 2: the box ticks and un-ticks a row (also `x` on the cursor's row); never a delete.
+-- | #1999: a click on the title (or Enter on the cursor's row) opens the row to its detail: the text with links, its kind
+-- | and when it was made, where it came from (message, agent, app), the repo, branch, worktree, change, link, commits and
+-- | files it names, and its note; a bare row says "No details were saved for this one."
+-- | #2013: Reply on the row (shown on hover or under the cursor; `q` on the cursor's row) and in its detail: the chat's
+-- | box with "Re: to-do #n title" over it, the send carrying replyTo {kind: "todo", id}.
+-- | To-do #212: a row's pictures (a question's note's, or --todo-image) in its detail, as chat draws them (a click
+-- | enlarges one), with a "N pictures" chip on the row that opens it; its note is a link to that note in Chat.
+-- | Catch up (docs/plans/2026-12-11-todo-catch-up.md): done rows he did not finish himself, newest first, each with how it
+-- | ended and a box that marks it seen (`x` too); "Mark all seen" over the list marks the rows shown. Seen rows are Done's.
+module Component.TodosPanel
+  ( Props
+  , render
+  , strip
+  , rowIds
+  ) where
+
+import Prelude
+
+import Bridge.Types.Change (Change)
+import Bridge.Types.Todo (Todo, TodoCounts, canTick, endedFlag, isCardQuestion, isExternal, shortSha, workChip)
+import Component.Markdown as Markdown
+import Component.Refs (RefCtx, refChips, refsHtml)
+import Component.AgentsHelpers (atText)
+import CSS.Class (cls, clsIf)
+import Component.Action (Action(..))
+import Component.RowActions (todoBar)
+import Component.RowActions as RowActions
+import Component.TodosHelpers (SrcFilter, noFilter, Tab(..), changeLink, chipsOf, detailLines, fileName, kindName, passes, readyCount, reposOf, rowsOf, srcId, srcName, srcs, tabId, tabName, tabs, tagClass, tagOf, isJira, statusChip, toneClass, questionTimes, optionsClickable, unseenIds, catchUpWhy, optionLabel, isRecommended, recommendedChip)
+import Component.View (button, domId, empty, picture, testId)
+import Data.Array (catMaybes, elem, filter, length, mapWithIndex, null)
+import Data.Map (Map)
+import Data.Maybe (Maybe(..), fromMaybe, isJust, maybe)
+import Data.String (joinWith)
+import Halogen.HTML as HH
+import Halogen.HTML.Events as HE
+import Halogen.HTML.Properties as HP
+import Utils.Time (ago, finishedText)
+
+type Props = { refs :: RefCtx, todos :: Array Todo, tab :: Tab, folded :: Boolean, filter :: String, now :: Number, cursor :: Maybe String, flash :: Maybe String, loaded :: Boolean, ticking :: Array Int, open :: Array Int, changes :: Array Change, changesLoaded :: Boolean, tz :: Number, src :: SrcFilter, oneTap :: Array String, pick :: Maybe { id :: Int, option :: String }, picking :: Array Int, pickError :: Maybe { id :: Int, text :: String }, counts :: Maybe TodoCounts, images :: Map String String, zoomed :: Array String }
+
+-- | The rows the From chips and the repo menu let through (docs/plans/2026-12-10-todo-sources.md): the tabs' counts, the
+-- | list and the cursor all use these.
+shown :: Props -> Array Todo
+shown p = filter (passes p.src) p.todos
+
+rowIds :: Props -> Array String
+rowIds p = let r = rowsOf p.tab p.filter (shown p) in map (\t -> "todo:" <> show t.id) (r.ready <> (if p.folded then [] else r.blocked))
+
+-- | The five tabs (also over the lane's graph, #2032); each tinted by its kind (green For you, blue For Claude, grey Open).
+-- | Catch up's number is its unseen rows.
+strip :: forall w. Props -> HH.HTML w Action
+strip p = HH.div [ cls [ "subtabs" ] ] (map tabButton tabs)
+  where
+  tabButton t =
+    let
+      n = tabCount p t
+    in
+      button [ "subtab", clsIf (t == p.tab) "on", tabKind t ] ("ai.todos.tab." <> tabId t) (TodoTab t) (tabName t <> (if t == Done then "" else " " <> show n))
+  tabKind = case _ of
+    ForYou -> "kind-you"
+    ForClaude -> "kind-claude"
+    Open -> "kind-open"
+    CatchUp -> ""
+    Done -> ""
+
+-- | A tab's number: the bridge's (todosView `counts`; For you is the badge's number) when no From chip or repo narrows
+-- | the list, else the board's count of the rows it shows.
+tabCount :: Props -> Tab -> Int
+tabCount p t = case p.counts of
+  Just c | p.src == noFilter -> case t of
+    ForYou -> c.forYou
+    ForClaude -> c.forClaude
+    Open -> c.open
+    CatchUp -> c.catchUp
+    Done -> 0
+  _ -> readyCount t (shown p)
+
+render :: forall w. Props -> HH.HTML w Action
+render p =
+  HH.div [ cls [ "panel-body" ], testId "ai.todos.panel" ]
+    [ sources p
+    , strip p
+    , catchUpBar
+    , HH.div [ cls [ "rows" ] ] body
+    ]
+  where
+  r = rowsOf p.tab p.filter (shown p)
+  catchUp = p.tab == CatchUp
+  catchUpBar =
+    if not catchUp || null r.ready then HH.text ""
+    else
+      HH.div [ cls [ "catchup-bar" ], testId "ai.todos.catchup" ]
+        [ HH.span [ cls [ "dim" ] ] [ HH.text "Only what needs your eyes: money, your data, sent to others, can't be undone, against your preference, failures. Routine work goes straight to Done." ]
+        , HH.button [ cls [ "linkish" ], HP.type_ HP.ButtonButton, HE.onClick \_ -> SeenAll (unseenIds r.ready), HP.title "Mark every row shown here seen: they move to Done", testId "ai.todos.seenall" ] [ HH.text ("Mark all " <> show (length r.ready) <> " seen") ]
+        ]
+  body =
+    if null r.ready && null r.blocked then [ empty "ai.todos.empty" (if not p.loaded then "Loading…" else if p.filter /= "" || p.src.repo /= Nothing || srcId p.src.from /= "all" then "Nothing matches." else if p.tab == Done then "Nothing done in the list." else if catchUp then "All caught up." else "Nothing here.") ]
+    else map (row false) r.ready
+      <>
+        ( if null r.blocked then []
+          else
+            [ HH.button [ cls [ "group", "blocked-head" ], HP.type_ HP.ButtonButton, testId "ai.todos.blocked", HE.onClick \_ -> FoldBlocked, HP.attr (HH.AttrName "aria-expanded") (if p.folded then "false" else "true") ]
+                [ HH.text ((if p.folded then "▸ " else "▾ ") <> "Blocked " <> show (length r.blocked)) ]
+            ] <> (if p.folded then [] else map (row true) r.blocked)
+        )
+  row blocked t =
+    let
+      id = "todo:" <> show t.id
+    in
+      HH.div [ cls [ "row", "todo", clsIf blocked "blocked", clsIf t.done "done", clsIf catchUp "catchup", clsIf (p.cursor == Just id) "cur", clsIf (p.flash == Just id) "flash" ], HP.id (domId id), testId ("ai.todos.row." <> show t.id) ]
+        [ HH.div [ cls [ "row-head" ] ]
+            [ HH.span [ cls [ "lead" ] ]
+                [ if catchUp then seenBox t
+                  else if not (canTick t) && (isExternal t || t.source == "unknown") then srcLink t
+                  else if not (canTick t) then HH.span [ cls [ "src-link", "dim" ], HP.title (if isCardQuestion t then "A question card: it leaves the list when you answer it in Chat" else "No tick: the bridge does not take one on this row"), testId ("ai.todos.link." <> show t.id) ] [ HH.text "?" ]
+                  else HH.button
+                    [ cls [ "tick", clsIf (elem t.id p.ticking) "busy" ]
+                    , HP.type_ HP.ButtonButton
+                    , HP.attr (HH.AttrName "role") "checkbox"
+                    , HP.attr (HH.AttrName "aria-checked") (if t.done then "true" else "false")
+                    , HP.attr (HH.AttrName "aria-label") (if t.done then "Done: un-tick #" <> show t.id else "Tick #" <> show t.id <> " done")
+                    , HP.title (if t.done then "Un-tick (x)" else "Tick done (x)")
+                    , HP.disabled (elem t.id p.ticking)
+                    , HE.onClick \_ -> TickTodo t.id (not t.done)
+                    , testId ("ai.todos.done." <> show t.id)
+                    ]
+                    [ HH.text (if t.done then "☑" else "☐") ]
+                , HH.button
+                    [ cls [ "title", "opener" ]
+                    , HP.type_ HP.ButtonButton
+                    , HE.onClick \_ -> ToggleTodo t.id
+                    , HP.attr (HH.AttrName "aria-expanded") (if elem t.id p.open then "true" else "false")
+                    , HP.title "Show what this is and where it came from (Enter)"
+                    , testId ("ai.todos.open." <> show t.id)
+                    ]
+                    -- a no-break space joins the caret to the last word: it never wraps onto a line by itself
+                    [ HH.text t.title, HH.span [ cls [ "dim", "caret" ] ] [ HH.text (if elem t.id p.open then "\x00a0▾" else "\x00a0▸") ] ]
+                ]
+            -- the badges, kind, status, priority and number: beside a short title, under a long one (one line with the badges)
+            , HH.span [ cls [ "row-meta" ] ]
+                ( mapWithIndex (chip t) (chipsOf t) <> refChips p.refs t.title <> workChipHtml t <> endedChipHtml t <> picsChip t <>
+                    [ srcTag t
+                    , case statusChip catchUp t of
+                        Just s -> HH.span [ cls [ "q-status", toneClass s.tone ], HP.title (fromMaybe s.text t.doneNote), testId ("ai.todos.status." <> show t.id) ] [ HH.text s.text ]
+                        Nothing -> HH.text ""
+                    , case recommendedChip t of
+                        Just r -> HH.span [ cls [ "q-status", if r.rec then "q-rec" else "q-norec" ], HP.title (if r.rec then "Claude's recommended answer" else "Claude has no pick: why"), testId ("ai.todos.rec." <> show t.id) ] [ HH.text r.text ]
+                        Nothing -> HH.text ""
+                    , case catchUpWhy t of
+                        Just w | catchUp -> HH.span [ cls [ "q-status", "q-claude" ], HP.title "Why this is in Catch up", testId ("ai.todos.why." <> show t.id) ] [ HH.text w ]
+                        _ -> HH.text ""
+                    , if t.done || catchUp then HH.text "" else RowActions.priorityChip (elem t.id p.ticking) t
+                    , HH.span [ cls [ "mono", "dim", "id" ] ] [ HH.text ("#" <> show t.id) ]
+                    ]
+                )
+            , RowActions.render "todos" (show t.id) (todoBar t)
+            ]
+        , if optionsClickable p.oneTap t then
+            let
+              sel = case p.pick of
+                Just pk | pk.id == t.id -> Just pk.option
+                _ -> Nothing
+              busy = elem t.id p.picking
+            in
+              HH.div [ cls [ "q-options", "q-pickable" ], HP.attr (HH.AttrName "role") "radiogroup", HP.attr (HH.AttrName "aria-label") ("Answer #" <> show t.id), testId ("ai.todos.options." <> show t.id) ]
+                ( mapWithIndex
+                    ( \i o -> HH.button
+                        [ cls [ "chip", "q-option", "q-radio", clsIf (sel == Just o) "on" ]
+                        , HP.type_ HP.ButtonButton
+                        , HP.attr (HH.AttrName "role") "radio"
+                        , HP.attr (HH.AttrName "aria-checked") (if sel == Just o then "true" else "false")
+                        , HP.disabled busy
+                        , HE.onClick \_ -> PickOption t.id o
+                        , HP.title "Select this answer; Submit sends it"
+                        , testId ("ai.todos.option." <> show t.id <> "." <> show i)
+                        ]
+                        ([ HH.text ((if sel == Just o then "◉ " else "○ ") <> optionLabel o) ] <> recBadge t o)
+                    )
+                    t.options
+                    <>
+                      [ HH.button [ cls [ "q-submit" ], HP.type_ HP.ButtonButton, HP.disabled (sel == Nothing || busy), HE.onClick \_ -> SendPick, HP.title (maybe "Select an answer first" (\o -> "Send \"" <> o <> "\" as your answer") sel), testId ("ai.todos.submit." <> show t.id) ] [ HH.text (if busy then "Sending…" else "Submit") ]
+                      , if isCardQuestion t then HH.button [ cls [ "linkish", "q-answer" ], HP.type_ HP.ButtonButton, HE.onClick \_ -> ShowCards, HP.title "Its card is in Chat: answer it there", testId ("ai.todos.answer." <> show t.id) ] [ HH.text "Other…" ]
+                        else HH.button [ cls [ "linkish", "q-answer" ], HP.type_ HP.ButtonButton, HE.onClick \_ -> AskTodo t.id, HP.title "Type your own answer: the reply box", testId ("ai.todos.other." <> show t.id) ] [ HH.text "Other…" ]
+                      ]
+                    <> case p.pickError of
+                      Just e | e.id == t.id -> [ HH.span [ cls [ "q-error" ], testId ("ai.todos.pickerror." <> show t.id) ] [ HH.text e.text ] ]
+                      _ -> []
+                )
+          else if isCardQuestion t && not t.done then
+            HH.div [ cls [ "q-options" ], testId ("ai.todos.options." <> show t.id) ]
+              (map (\o -> HH.span [ cls [ "chip", "q-option" ] ] ([ HH.text (optionLabel o) ] <> recBadge t o)) t.options) -- "Answer in Chat" is in the row's bar
+          else HH.text ""
+        , case questionTimes p.tz p.now t of
+            Just q -> HH.div [ cls [ "q-times", "dim" ], HP.title q.tip, testId ("ai.todos.qtimes." <> show t.id) ] [ HH.text q.text ]
+            Nothing -> HH.text ""
+        , case t.doneAt of
+            Just at | catchUp -> HH.div [ cls [ "q-times", "dim" ], testId ("ai.todos.doneat." <> show t.id) ] [ HH.text ("done " <> ago (p.now - at)) ]
+            _ -> HH.text ""
+        , case t.readyAt of
+            Just at | p.now - at < 3600000.0 -> HH.div [ cls [ "ready-since" ], testId ("ai.todos.ready." <> show t.id) ] [ HH.text ("ready since " <> atText p.tz p.now at) ]
+            _ -> HH.text ""
+        , if not t.done && not (null t.closesOn) then HH.div [ cls [ "closes-on", "dim" ], testId ("ai.todos.closes." <> show t.id) ] [ HH.text ("closes when " <> joinWith " or " t.closesOn) ]
+          else case t.doneNote of
+            Just n | t.done -> HH.div [ cls [ "closes-on", "dim" ], testId ("ai.todos.closes." <> show t.id) ] (refsHtml p.refs n)
+            _ -> HH.text ""
+        , if elem t.id p.open then detail t else HH.text ""
+        ]
+  -- to-do #242: the badge on the option Claude recommends
+  recBadge t o = if isRecommended t o then [ HH.span [ cls [ "q-rec-badge" ], testId ("ai.todos.recbadge." <> show t.id) ] [ HH.text "Recommended" ] ] else []
+  detail t =
+    HH.div [ cls [ "todo-detail" ], testId ("ai.todos.info." <> show t.id) ]
+      ( [ case t.detail of
+            Just d -> HH.div [ cls [ "detail-text" ], testId ("ai.todos.detail." <> show t.id) ] (map line (detailLines d))
+            Nothing -> HH.div [ cls [ "detail-none" ] ]
+              [ HH.p [ testId ("ai.todos.info.none." <> show t.id) ] [ HH.text "No details were saved for this one." ] ]
+        , HH.div [ cls [ "detail-none" ] ]
+            [ HH.button [ cls [ "ask" ], HP.type_ HP.ButtonButton, HE.onClick \_ -> AskTodo t.id, HP.title "Ask about it or say what to do (q)", testId ("ai.todos.info.ask." <> show t.id) ] [ HH.text "↩ Reply" ] ]
+        ]
+          <> (if null t.images then [] else [ HH.div [ cls [ "pics" ], testId ("ai.todos.images." <> show t.id) ] (map (picture p.images p.zoomed ("Picture for to-do #" <> show t.id)) t.images) ])
+          <> catMaybes
+            [ Just (fact "Kind" "kind" [ HH.text (kindName t <> " · made " <> (if t.created > 0.0 then finishedText p.tz p.now t.created <> " (" <> ago (p.now - t.created) <> ")" else "at an unknown time")) ])
+            , t.from >>= \f ->
+                if isJust f.msg || isJust f.agent || isJust f.app then Just
+                  ( fact "From" "from" $ catMaybes
+                      [ (\m -> HH.span_ [ HH.text ("message #" <> show m <> " ") ]) <$> f.msg
+                      , (\a -> HH.button [ cls [ "chip" ], HP.type_ HP.ButtonButton, HE.onClick \_ -> Jump ("agent:" <> a), testId ("ai.todos.info.agent." <> show t.id) ] [ HH.text ("agent " <> fromMaybe' a f.label) ]) <$> f.agent
+                      , (\a -> HH.span [ cls [ "dim" ] ] [ HH.text (" in " <> a) ]) <$> f.app
+                      ]
+                  )
+                else Nothing
+            , (\c -> fact "Change" "change" [ if c.gone then HH.span [ cls [ "dim" ], testId ("ai.todos.info.change." <> show t.id) ] [ HH.text (c.label <> " · gone") ] else HH.button [ cls [ "chip" ], HP.type_ HP.ButtonButton, HE.onClick \_ -> Jump ("change:" <> c.id), testId ("ai.todos.info.change." <> show t.id) ] [ HH.text c.label ] ]) <$> changeLink p.changesLoaded p.changes t
+            , t.from >>= \f -> if isJust f.repo || isJust f.branch then Just (fact "Branch" "branch" [ HH.code_ [ HH.text (joinWith " · " (catMaybes [ f.repo, f.branch ])) ] ]) else Nothing
+            , t.from >>= _.worktree <#> \w -> fact "Worktree" "worktree" [ HH.code_ [ HH.text w ] ]
+            , t.from >>= _.url <#> \u -> fact "Link" "link" [ HH.a [ HP.href u, HP.target "_blank", HP.rel "noopener noreferrer" ] [ HH.text u ] ]
+            , t.from >>= \f -> if null f.commits then Nothing else Just (fact (if length f.commits == 1 then "Commit" else "Commits") "commits" (map (\c -> HH.code [ HP.title c ] [ HH.text (shortSha c <> " ") ]) f.commits))
+            , t.from >>= \f -> if null f.files then Nothing else Just (fact "Files" "files" [ HH.div_ (map (\x -> HH.div_ [ HH.code_ [ HH.text x ] ]) f.files) ])
+            , (\n -> fact "Note" "note" [ HH.button [ cls [ "chip" ], HP.type_ HP.ButtonButton, HE.onClick \_ -> Jump ("note:" <> show n), HP.title "Show this note in Chat", testId ("ai.todos.info.notelink." <> show t.id) ] [ HH.text ("note #" <> show n) ] ]) <$> t.note
+            ]
+      )
+    where
+    fact label key value = HH.div [ cls [ "fact" ], testId ("ai.todos.info." <> key <> "." <> show t.id) ] [ HH.span [ cls [ "fact-k", "dim" ] ] [ HH.text label ], HH.span [ cls [ "fact-v" ] ] value ]
+    line l = if l.command then HH.pre [ cls [ "cmd" ] ] [ HH.code_ [ HH.text l.words ] ] else Markdown.renderRefs p.refs l.words
+  -- Catch up's box: marks the row seen (it moves to Done); every row has one here, an issue or a question card's too
+  seenBox t =
+    HH.button
+      [ cls [ "tick", clsIf (elem t.id p.ticking) "busy" ]
+      , HP.type_ HP.ButtonButton
+      , HP.attr (HH.AttrName "role") "checkbox"
+      , HP.attr (HH.AttrName "aria-checked") "false"
+      , HP.attr (HH.AttrName "aria-label") ("Mark #" <> show t.id <> " seen")
+      , HP.title "Seen: move it to Done (x)"
+      , HP.disabled (elem t.id p.ticking)
+      , HE.onClick \_ -> SeenTodo t.id
+      , testId ("ai.todos.seen." <> show t.id)
+      ]
+      [ HH.text "☐" ]
+  -- an issue row's link (the forge's page) or a plan row's file mark, where a quick row has its box: never ticked by hand
+  srcLink t = case t.url of
+    Just u -> HH.a [ cls [ "src-link" ], HP.href u, HP.target "_blank", HP.rel "noopener noreferrer", HP.title (if isJira t then "Open the ticket in Jira; it is done when Jira says so" else "Open " <> fromMaybe "the issue" t.repo <> " on its forge; it is done when the issue closes"), testId ("ai.todos.link." <> show t.id) ] [ HH.text "↗" ]
+    Nothing -> HH.span [ cls [ "src-link", "dim" ], HP.title (fromMaybe "the plan" t.path <> ": done when the line is ticked on main"), testId ("ai.todos.link." <> show t.id) ] [ HH.text "¶" ]
+  srcTag t =
+    HH.span [ cls [ "src-tag", tagClass t, clsIf (tagOf t == "Quick") "src-quick" ], testId ("ai.todos.src." <> show t.id) ]
+      ( [ HH.span [ cls [ "src-kind" ] ] [ HH.text (tagOf t) ] ]
+          <>
+            ( case t.repo of
+                Just rp -> [ HH.span [ cls [ "dim" ] ] [ HH.text (" " <> rp) ] ]
+                Nothing -> []
+            )
+          <>
+            ( case fileName t of
+                Just f -> [ HH.span [ cls [ "dim", "mono" ], HP.title (fromMaybe f t.path) ] [ HH.text (" · " <> f) ] ]
+                Nothing -> []
+            )
+      )
+  fromMaybe' d = case _ of
+    Just x -> x
+    Nothing -> d
+  endedChipHtml t = case endedFlag t of
+    Just e | not catchUp -> [ HH.button [ cls [ "chip", "problem", "ended" ], HP.type_ HP.ButtonButton, HP.disabled (elem t.id p.ticking), HE.onClick \_ -> TickTodo t.id true, HP.title e.tip, testId ("ai.todos.ended." <> show t.id) ] [ HH.text e.text ] ]
+    _ -> []
+  -- to-do #212: the row has pictures; a tap opens its detail, where they are
+  picsChip t =
+    if null t.images then []
+    else
+      let
+        n = length t.images
+      in
+        [ HH.button [ cls [ "chip", "pics-chip" ], HP.type_ HP.ButtonButton, HE.onClick \_ -> ToggleTodo t.id, HP.title "Show the pictures (opens the detail)", testId ("ai.todos.pics." <> show t.id) ] [ HH.text (show n <> (if n == 1 then " picture" else " pictures")) ] ]
+  workChipHtml t = case workChip t of
+    Just w -> [ HH.button [ cls [ "chip", "work", clsIf w.problem "problem" ], HP.type_ HP.ButtonButton, HE.onClick \_ -> Jump ("agent:" <> w.agent), HP.title "The worker on this row: it closes by itself when that work lands", testId ("ai.todos.work." <> show t.id) ] [ HH.text w.text ] ]
+    Nothing -> []
+  chip t i c =
+    let
+      label = if c.role == "" then HH.text "" else HH.span [ cls [ "dim" ] ] [ HH.text (c.role <> " ") ]
+      words = HH.text c.label
+      klass = [ "chip", clsIf c.problem "problem", clsIf (c.role == "unblocks") "unblocks" ]
+      tid = "ai.todos.chip." <> show t.id <> "." <> show i
+    in
+      case c.target of
+        Just target -> HH.button [ cls klass, HP.type_ HP.ButtonButton, testId tid, HE.onClick \_ -> Jump target ] [ label, words ]
+        Nothing -> HH.span [ cls klass, testId tid ] [ label, words ]
+
+-- | The From chips (All / Quick / Issues / Plans) and the repo menu (All repos and each repo a row names), over the tabs.
+sources :: forall w. Props -> HH.HTML w Action
+sources p =
+  HH.div [ cls [ "src-bar" ], testId "ai.todos.sources" ]
+    ( [ HH.span [ cls [ "dim" ] ] [ HH.text "From" ] ]
+        <> map chip srcs
+        <>
+          [ HH.select [ cls [ "src-repo" ], HE.onValueChange TodoRepo, HP.title "Show one repo's rows", testId "ai.todos.repo", HP.attr (HH.AttrName "aria-label") "Repo" ]
+              ( [ HH.option [ HP.value "", HP.selected (p.src.repo == Nothing) ] [ HH.text "All repos" ] ]
+                  <> map (\rp -> HH.option [ HP.value rp, HP.selected (p.src.repo == Just rp) ] [ HH.text rp ]) repos
+              )
+          ]
+    )
+  where
+  repos =
+    let
+      rs = reposOf p.todos
+    in
+      case p.src.repo of
+        Just rp | not (elem rp rs) -> rs <> [ rp ]
+        _ -> rs
+  chip x = button [ "subtab", "src-chip", clsIf (srcId x == srcId p.src.from) "on" ] ("ai.todos.from." <> srcId x) (TodoFrom x) (srcName x)

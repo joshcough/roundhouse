@@ -1,0 +1,136 @@
+-- | Everything the board's shell does, in one type the panels' render functions share.
+module Component.Action
+  ( Action(..)
+  ) where
+
+import Component.BoardHelpers (Pane)
+import Component.ChatHelpers (Reply)
+import Component.Dock (Edge, Target)
+import Component.Lanes (Dir, Lane)
+import Component.TodosHelpers (Src, Tab)
+import Data.Maybe (Maybe)
+import Web.Event.Event (Event)
+import Web.UIEvent.KeyboardEvent (KeyboardEvent)
+
+data Action
+  = Init
+  | Tick
+  | RefreshNow
+  | Visibility
+  | ReloadNow -- #2019: the new-version bar's button
+  | HideAppBar -- the app's "board differs" bar's ×: hidden until the bridge serves yet another build
+  | HashChanged
+  | KeyDown KeyboardEvent
+  | SelectPane Pane
+  | AgentsTab String
+  | OlderAgents
+  | TodoTab Tab
+  -- | docs/plans/2026-12-10-todo-sources.md: the To do lane's From chips and repo menu ("" = all repos)
+  | TodoFrom Src
+  | TodoRepo String
+  | FoldBlocked
+  | ToggleTodo Int
+  | AskTodo Int
+  -- | docs/plans/2026-12-11-question-expiry.md: a question row's option. A click selects it (highlighted; the list stops
+  -- | reordering while one is selected); the row's Send confirms it as his answer; a second click on it, or Cancel, drops it.
+  | PickOption Int String
+  | SendPick
+  | CancelPick
+  -- | #2013: Reply on a chat bubble (his message or Claude's note): the chip over the box, the send carries replyTo
+  | ReplyTo Reply
+  | ClearAsk
+  | Jump String
+  | FilterInput String
+  | FilterKey KeyboardEvent
+  | DraftInput String
+  | ComposerKey KeyboardEvent
+  | Send
+  | SendNow -- Send, once the app's dictation is over (P3-R1)
+  | ChatScrolled
+  | OlderThread
+  | ToBottom
+  | ToggleKeys
+  | TokenInput String
+  | TokenKey KeyboardEvent
+  | SaveToken
+  | TickTodo Int Boolean
+  | PriorityTodo Int String -- his priority chip: the row's new level
+  | SeenTodo Int
+  | SeenAll (Array Int)
+  | UndoTick
+  | ToggleAgent String
+  | CardPick String Int String
+  | CardOther String Int
+  | CardOtherInput String Int String
+  | CardSend String
+  | HoldDecide String Boolean -- a permission / blocked card's Allow (True) or Deny, on a --mac-confirm bridge
+  | ToggleImage String
+  | ShowCards
+  -- | Steps 3 to 5 (step 4 of docs/plans/2026-12-11-native-shell.md), the app's bundled board only: Speak / Stop (the
+  -- | app's dictation), an `nr-native` event from the app, and "Allow or deny in the app" (the app's own sheet)
+  | MicToggle
+  | NativeEvent Event
+  | AppCards
+  -- | #2002: his tapbacks on a note: the bar opens on the ⋯ (or a long press), a tap sets or takes off one
+  | ReactMenu Int
+  | React Int String
+  | PressStart Int
+  | PressEnd
+  -- | #2006: "Fix it" on a change row: ask in the row, cancel, or send the one chat message
+  | FixAsk String
+  | FixCancel
+  | FixSend String
+  -- | docs/plans/2026-12-11-work-reconcile.md: "This is wrong" on a Work row: ask in the row, cancel, or report it
+  | WrongAsk String
+  | WrongCancel
+  | WrongSend String
+  -- | #2008 lanes: the window's width, a lane's × / ⋯ row (move, default width) a grip's drag, keys and double
+  -- | click, and Reset layout
+  | Resized
+  | HideLane Lane
+  | LaneMenu Lane
+  | MoveLane Lane Dir
+  | ResetWidth Lane
+  | ResetLayout
+  | GripDown Lane Event
+  | GripMove Event
+  | GripUp
+  | GripKey Lane KeyboardEvent
+  -- | docs/plans/2026-12-11-board-dock-layout.md: a panel dragged by its title line onto another's edge, a divider's
+  -- | drag / keys / double-click (by its place in Dock.dividers), and the ⋯ menu's Move to (target, then edge) and Even
+  | DockDown Lane Event
+  | DockMove Event
+  | DockUp
+  | DockCancel
+  | DivDown Int Event
+  | DivMove Event
+  | DivUp
+  | DivKey Int KeyboardEvent
+  | DivEven Int
+  | MoveTarget Target
+  | MoveTo Lane Edge
+  | EvenSizes Lane
+  | AutoArrange -- the automatic arrangement's hand-made version for this width dropped
+  -- | The Work lane's ⋯ "Show system jobs" (the Roundhouse's own plumbing), kept per device as board.systemJobs
+  | ShowSystem Boolean
+  -- | The Work lane's kind chips (Agents / Jobs / Services, board.workKindsOff), "Hide rows like this" and its undo
+  -- | (board.workHidden: by label), and "N hidden · Show" (for now only)
+  | WorkKind String
+  | HideLike String
+  | UnhideLike String
+  | RevealHidden Boolean
+  -- | #2026: a lane's List | Graph switch, and a graph opened over the board (Nothing: closed)
+  | LaneGraph Lane Boolean
+  | GraphWide (Maybe Lane)
+  -- | docs/plans/2026-12-10-jira.md: the Jira lane's list chips (Nothing: All)
+  | JiraPick (Maybe String)
+  -- | docs/plans/2026-12-11-board-send-pictures.md: his pictures for the next message: a paste in the box, a drag over
+  -- | and a drop on the chat pane, the 📎 picker, ✕ on one in the tray
+  | ComposerPaste Event
+  | ChatDragOver Event
+  | ChatDragLeave Event
+  | ChatDrop Event
+  | PickShots Event
+  | RemoveShot Int
+  -- | A draft's or code block's Copy (Component.Markdown): its exact text, and the click (the button shows "Copied")
+  | CopyText String Event

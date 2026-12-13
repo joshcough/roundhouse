@@ -1,0 +1,159 @@
+// tests/actor.test.mjs — who is acting (bridge/actor.mjs; convention audit A5): "his own tap" needs real proof (the board's
+// key, or a paired app's own key), never a header. The table: every rule × every actor, in the module and on a real
+// bridge, where each "his own tap" endpoint is called by the board, a paired app, the CLI, a local program forging the
+// app's headers, and a proxied caller with the app's header. The pairing itself: the Mac dialog (the fake runner, never a
+// real dialog) or the approver's device on the decision listener.
+import test from "node:test";
+import assert from "node:assert/strict";
+import http from "node:http";
+import {spawn} from "node:child_process";
+import {mkdtempSync, rmSync, readFileSync, existsSync, statSync} from "node:fs";
+import {tmpdir} from "node:os";
+import path from "node:path";
+import {actorOf, allows, RULES, ACTORS, appKeyIssue, appKeyMatches, hashKey, pairText, APP_KEYS_MAX} from "../bridge/actor.mjs";
+import {testPort} from "./helpers/port.mjs";
+import {bridgeUp} from "./helpers/bridge-proc.mjs";
+
+const RUN = new URL("./helpers/run-bridge-profile.mjs", import.meta.url).pathname;
+const FAKE_CONFIRM = new URL("./helpers/fake-confirm.mjs", import.meta.url).pathname;
+const FAKE_WHOIS = new URL("./helpers/fake-whois.mjs", import.meta.url).pathname;
+const LOGIN = "user@example.test", IPAD = "100.64.0.20", MAC = "100.64.0.10";
+
+// What each rule allows, written out once more by hand: a change to RULES must change this too.
+const WANT = {
+  "question-tick": ["person"], "row-seen": ["person"], "rows-seen": ["person"], "question-decide": ["claude"],
+  "tap-no-turn": ["person"], "tick-by-him": ["person"], "reply-answers": ["person"], "notices": ["person"],
+};
+
+test("actorOf: person only with the board's key or a paired app's key; a local program is claude; anything else unknown", () => {
+  assert.equal(actorOf({board: true}), "person");
+  assert.equal(actorOf({appKey: true}), "person");
+  assert.equal(actorOf({appKey: true, local: true}), "person", "the Mac app is local and paired");
+  assert.equal(actorOf({local: true}), "claude");
+  assert.equal(actorOf({}), "unknown");
+  assert.equal(actorOf(), "unknown");
+});
+
+test("RULES: every rule × every actor, as written out here", () => {
+  assert.deepEqual(Object.keys(RULES).sort(), Object.keys(WANT).sort());
+  for (const rule of Object.keys(WANT)) for (const a of ACTORS) assert.equal(allows(rule, a), WANT[rule].includes(a), `${rule} × ${a}`);
+  assert.throws(() => allows("nope", "person"), /no such actor rule/);
+});
+
+test("app keys: only the hash is kept; a key matches its own device only; malformed input never matches; at most APP_KEYS_MAX", () => {
+  const box = {devices: {}};
+  const k = appKeyIssue(box, {device: "ipad-1", app: "chat", name: "My \"iPad\"\n"}, 1);
+  assert.equal(box.devices["ipad-1"].hash, hashKey(k)); assert.ok(!JSON.stringify(box).includes(k), "the key itself is never stored");
+  assert.equal(box.devices["ipad-1"].name, "My iPad");
+  assert.equal(appKeyMatches(box, "ipad-1", k), true);
+  for (const [d, key] of [["ipad-2", k], ["ipad-1", k + "x"], ["ipad-1", ""], ["", k], ["ipad-1", undefined], ["__proto__", k], ["ipad 1", k]]) assert.equal(appKeyMatches(box, d, key), false, JSON.stringify([d, key]));
+  const k2 = appKeyIssue(box, {device: "ipad-1", app: "chat"}, 2);
+  assert.equal(appKeyMatches(box, "ipad-1", k), false, "re-pairing replaces the old key");
+  assert.equal(appKeyMatches(box, "ipad-1", k2), true);
+  assert.throws(() => appKeyIssue(box, {device: "bad device"}, 3), e => e.code === 400);
+  for (let i = 0; i < APP_KEYS_MAX + 3; i++) appKeyIssue(box, {device: "d" + i}, 10 + i);
+  assert.equal(Object.keys(box.devices).length, APP_KEYS_MAX);
+  assert.ok(!box.devices["ipad-1"], "the oldest pairing went first");
+  assert.match(pairText({device: "ipad-1", app: "chat", name: "iPad"}), /act as you[\s\S]*App: chat[\s\S]*Device: iPad \(ipad-1\)/);
+});
+
+function raw(port, method, p, headers, body) {
+  return new Promise((resolve, reject) => {
+    const data = body == null ? null : typeof body === "string" ? body : JSON.stringify(body);
+    const r = http.request({host: "127.0.0.1", port, method, path: p, headers: {host: "127.0.0.1:" + port, ...(headers || {}), ...(data != null ? {"content-length": Buffer.byteLength(data)} : {})}}, res => {
+      let text = ""; res.setEncoding("utf8"); res.on("data", d => { text += d; }); res.on("end", () => resolve({status: res.statusCode, text, json: (() => { try { return JSON.parse(text); } catch { return null; } })()}));
+    });
+    r.on("error", reject); if (data != null) r.write(data); r.end();
+  });
+}
+async function bridge(t, opts = {}) {
+  const dir = mkdtempSync(path.join(tmpdir(), "nr-actor-"));
+  const port = testPort(), dport = opts.decide ? testPort() : 0;
+  const env = {
+    ...process.env, BRIDGE_UPSTREAMS: "none=http://127.0.0.1:9", BRIDGE_TESTS_PEER_HEADER: "x-test-peer", NR_TEST_PROFILE: "{}", BRIDGE_HOSTS: "",
+    BRIDGE_DECIDE_ADDR: "", BRIDGE_MAC_CONFIRM: "", BRIDGE_MAC_CONFIRM_RUNNER: FAKE_CONFIRM, FAKE_CONFIRM_LOG: path.join(dir, "dialogs.jsonl"),
+    ...(opts.decide ? {BRIDGE_DECIDE_ADDR: "127.0.0.1:" + dport, BRIDGE_APPROVER: LOGIN, BRIDGE_APPROVER_IPS: IPAD, BRIDGE_SELF_IPS: MAC, BRIDGE_WHOIS: FAKE_WHOIS, BRIDGE_WHOIS_MS: "60000", FAKE_WHOIS: JSON.stringify({[IPAD]: LOGIN})} : {}),
+    ...(opts.env || {}),
+  };
+  const child = spawn(process.execPath, [RUN, "--port", String(port), "--jobs-dir", path.join(dir, "jobs"), "--no-claude", "--web", "none", ...(opts.macConfirm ? ["--mac-confirm"] : [])], {env, stdio: ["ignore", "pipe", "pipe"]});
+  t.after(() => { child.kill("SIGKILL"); rmSync(dir, {recursive: true, force: true, maxRetries: 10}); });
+  let out = ""; child.stdout.on("data", d => { out += d; }); child.stderr.on("data", d => { out += d; });
+  await bridgeUp(child, () => out, {ready: opts.decide ? /decisions: http/ : null});
+  const b = {port, dport, dir, out: () => out, origin: "http://127.0.0.1:" + port};
+  b.req = (method, p, headers, body) => raw(port, method, p, headers, body);
+  b.dreq = (method, p, headers, body) => raw(dport, method, p, headers, body);
+  b.local = extra => ({"content-type": "application/json", ...(extra || {})});
+  b.keyed = async (method, p, body) => { b.key = b.key || (/name="board-key" content="([^"]*)"/.exec((await b.req("GET", "/board/")).text) || [])[1]; return b.req(method, p, {"x-board-key": b.key, "sec-fetch-site": "same-origin", ...(method === "POST" ? {origin: b.origin, "content-type": "application/json"} : {})}, body); };
+  b.dialogs = () => { const f = path.join(dir, "dialogs.jsonl"); return existsSync(f) ? readFileSync(f, "utf8").trim().split("\n").filter(Boolean).map(l => JSON.parse(l)) : []; };
+  b.todo = async title => (await b.req("POST", "/v1/todos", b.local(), {title, detail: "why + steps", kind: "for-you"})).json.todo;
+  b.question = async () => { await b.req("POST", "/v1/inbox", b.local(), {text: "QUESTION: q" + (++b.n) + "?", app: "chat"}); return (await b.req("GET", "/v1/todos", b.local())).json.todos.find(x => x.source === "question" && x.title === "q" + b.n + "?"); };
+  b.done = async title => { const x = await b.todo(title); assert.equal((await b.req("POST", `/v1/todos/${x.id}/action`, b.local(), {action: "done"})).status, 200); assert.equal((await b.row(x.id)).unseen, true); return x; }; // the CLI may tick its own rows
+  b.row = async id => (await b.req("GET", "/v1/todos", b.local())).json.todos.find(x => x.id === id);
+  b.n = 0;
+  return b;
+}
+const APP = {"x-nr-app": "chat", "x-nr-device": "ipad-1"};
+
+test("pairing on --mac-confirm: his Allow in the Mac dialog gives the key (hash on disk, 0600); a Deny is 403 and the device is not asked again soon; the board pairs nothing", async t => {
+  const b = await bridge(t, {macConfirm: true});
+  assert.deepEqual((await b.req("GET", "/v1/app-key", APP)).json, {paired: false, pairing: "mac-confirm"});
+  assert.equal((await b.req("POST", "/v1/app-key", b.local({"x-nr-device": "ipad-1"}), {})).status, 400, "x-nr-app required");
+  assert.equal((await b.req("POST", "/v1/app-key", b.local({"x-nr-app": "chat"}), {})).status, 400, "x-nr-device required");
+  assert.equal((await b.req("POST", "/v1/app-key", {...APP, "content-type": "text/plain"}, "{}")).status, 415);
+  const r = await b.req("POST", "/v1/app-key", b.local(APP), {name: "My iPad"});
+  assert.equal(r.status, 200, r.text); assert.equal(r.json.device, "ipad-1"); assert.ok(r.json.key.length >= 40);
+  assert.match(b.dialogs()[0].text, /act as you[\s\S]*App: chat[\s\S]*My iPad \(ipad-1\)/); assert.match(b.dialogs()[0].title, /act as you/);
+  const file = path.join(b.dir, "jobs", "state", "app-keys.json");
+  assert.ok(!readFileSync(file, "utf8").includes(r.json.key), "only the hash on disk"); assert.equal(statSync(file).mode & 0o777, 0o600);
+  assert.equal((await b.req("GET", "/v1/app-key", {...APP, "x-nr-app-key": r.json.key})).json.paired, true);
+  assert.equal((await b.req("GET", "/v1/app-key", {...APP, "x-nr-device": "ipad-2", "x-nr-app-key": r.json.key})).json.paired, false, "another device with the same key is not paired");
+  assert.equal((await b.keyed("POST", "/v1/app-key", {})).status, 403, "the board is never paired (it may not even call it)");
+  const d = await bridge(t, {macConfirm: true, env: {FAKE_CONFIRM_OUT: "button returned:Deny, gave up:false"}});
+  const no = await d.req("POST", "/v1/app-key", d.local(APP), {});
+  assert.deepEqual([no.status, no.json.error.code], [403, "pair-refused"]);
+  assert.equal((await d.req("POST", "/v1/app-key", d.local(APP), {})).status, 429, "a refused device is not asked about again at once");
+  assert.equal(d.dialogs().length, 1, "one dialog only");
+});
+
+test("pairing with neither --mac-confirm nor a decision listener is refused; on the decision listener only the approver's device pairs", async t => {
+  const off = await bridge(t);
+  const r = await off.req("POST", "/v1/app-key", off.local(APP), {});
+  assert.deepEqual([r.status, r.json.error.code], [403, "pair-off"]);
+  const b = await bridge(t, {decide: true});
+  assert.equal((await b.req("POST", "/v1/app-key", b.local(APP), {})).status, 403, "not on the main port");
+  assert.equal((await b.dreq("POST", "/v1/app-key", b.local({...APP, "x-test-peer": MAC}), {})).status, 403, "never from the Mac itself");
+  assert.equal((await b.dreq("POST", "/v1/app-key", b.local({...APP, "x-test-peer": "100.64.0.99"}), {})).status, 403, "never from another device");
+  const ok = await b.dreq("POST", "/v1/app-key", b.local({...APP, "x-test-peer": IPAD}), {name: "iPad"});
+  assert.equal(ok.status, 200, ok.text);
+  assert.equal((await b.req("GET", "/v1/app-key", {...APP, "x-nr-app-key": ok.json.key})).json.paired, true);
+});
+
+test("the table, on a real bridge: each endpoint × the board, a paired app, the CLI, a local program forging the app's headers, a proxied app header", async t => {
+  const b = await bridge(t, {macConfirm: true});
+  const key = (await b.req("POST", "/v1/app-key", b.local(APP), {})).json.key;
+  const callers = {
+    board: {actor: "person", send: (m, p, body) => b.keyed(m, p, body)},
+    "paired app": {actor: "person", send: (m, p, body) => b.req(m, p, b.local({...APP, "x-nr-app-key": key}), body)},
+    cli: {actor: "claude", send: (m, p, body) => b.req(m, p, b.local(), body)},
+    "forged app headers": {actor: "claude", send: (m, p, body) => b.req(m, p, b.local({...APP, "x-nr-app-key": "x".repeat(43), "tailscale-user-login": ""}), body)},
+    "another device with the key": {actor: "claude", send: (m, p, body) => b.req(m, p, b.local({...APP, "x-nr-device": "ipad-2", "x-nr-app-key": key}), body)},
+    "proxied app header": {actor: "unknown", send: (m, p, body) => b.req(m, p, b.local({...APP, "x-forwarded-for": "100.64.0.20"}), body)},
+  };
+  const ok = s => s === 200;
+  const endpoints = {
+    "question-tick": async c => { const q = await b.question(); const r = await c.send("POST", `/v1/todos/${q.id}/action`, {action: "done"}); return ok(r.status) && (await b.row(q.id)).done; },
+    "row-seen": async c => { const x = await b.done("seen me"); const r = await c.send("POST", `/v1/todos/${x.id}/action`, {action: "seen"}); return ok(r.status) && !(await b.row(x.id)).unseen; },
+    "rows-seen": async c => { const x = await b.done("seen us"); const r = await c.send("POST", "/v1/todos/seen", {ids: [x.id]}); return ok(r.status) && !(await b.row(x.id)).unseen; },
+    "question-decide": async c => { const q = await b.question(); const r = await c.send("POST", `/v1/todos/${q.id}/action`, {action: "decide", decided: "blue"}); return ok(r.status) && (await b.row(q.id)).outcome === "decided by Claude"; },
+    "reply-answers": async c => { const q = await b.question(); await c.send("POST", "/v1/terminal", {text: "blue", app: "chat", replyTo: {kind: "todo", id: q.id}}); return !!(await b.row(q.id)).done; },
+    "notices": async c => ok((await c.send("GET", "/v1/board/notices")).status),
+  };
+  for (const [rule, run] of Object.entries(endpoints)) for (const [name, c] of Object.entries(callers)) {
+    const want = allows(rule, c.actor);
+    assert.equal(await run(c), want, `${rule} by ${name} (${c.actor}): want ${want ? "allowed" : "refused"}`);
+  }
+  // a refusal says why, with a code an app can act on
+  const q = await b.question();
+  const no = await callers["forged app headers"].send("POST", `/v1/todos/${q.id}/action`, {action: "done"});
+  assert.deepEqual([no.status, no.json.error.code], [403, "person-proof"]);
+});

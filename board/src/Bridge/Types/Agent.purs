@@ -1,0 +1,182 @@
+-- | GET /v1/agents rows (bridge/agents.mjs agentsView). What a row shows (group, icon kind, tone, sentence) is the
+-- | bridge's `show`; a row without one (an older bridge) gets `fallbackShow`, the twin of web/agents.js aiAgentFallbackShow.
+module Bridge.Types.Agent where
+
+import Prelude
+
+import Bridge.Types.Image (Image, images)
+import Data.Argonaut.Core (Json)
+import Data.Array (elem, mapMaybe, take)
+import Data.Maybe (Maybe(..), fromMaybe)
+import Utils.Json (Many, arr, bool, boolOr, field, int, intOr, many, num, obj, str, strOr, strs)
+
+type AgentShow = { group :: String, kind :: String, tone :: String, line :: String, step :: Boolean, rank :: Int, bar :: Maybe { done :: Number, total :: Number } }
+
+type Agent =
+  { id :: String
+  , label :: String
+  , model :: String
+  , state :: String
+  , startedAt :: Number
+  , endedAt :: Maybe Number
+  , finishedAt :: Maybe Number
+  , lastAt :: Maybe Number
+  , stateAt :: Maybe Number
+  , status :: Maybe String
+  -- | When a hand-set `status` was said (the board shows its age; an automatic step's age is the line's "last step").
+  , stepAt :: Maybe Number
+  , rev :: Int
+  , show :: AgentShow
+  , brief :: String
+  , messages :: Array AgentMessage
+  , report :: Maybe String
+  , images :: Array Image
+  -- | Where its work is (#2001): repo folder, branch, worktree path, its change (a Changes row id: the title, ref and url
+  -- | are joined from GET /v1/changes), the commits it pushed, the message that started it, and `aka` (the Claude agent
+  -- | id a hand-made row took; a to-do may wait on either id).
+  , repo :: Maybe String
+  , branch :: Maybe String
+  , worktree :: Maybe String
+  , change :: Maybe String
+  , commits :: Array String
+  , fromMsg :: Maybe Int
+  , aka :: Maybe String
+  -- | The Work panel (docs/plans/2026-12-11-session-bg-tasks.md): what kind of worker the row is ("agent", "job": a
+  -- | background command or Monitor, "workflow"), a job's last output lines (data, shown as text) and its exit code.
+  , worker :: String
+  , tail :: Array String
+  , exit :: Maybe Int
+  -- | A job that runs the Roundhouse's own plumbing (the changes poll, the watcher, the bridge CLI): the Work lane
+  -- | hides it unless "Show system jobs" is on. "service" (worker): a job meant to run until stopped.
+  , system :: Boolean
+  -- | Why the bridge ended it when the row did not finish by itself ("process gone", "session closed", "output says
+  -- | killed", "closed by the user": docs/plans/2026-12-11-work-reconcile.md); the line in `show` already carries it.
+  , ended :: Maybe String
+  -- | Who started a job (the Work lane's "Started by"): `parent`, the agent that ran it, else `by` ("main": the main
+  -- | session, "session": another session; never a session id). `cmd`: its command, first line, secrets masked
+  -- | (tools/job-label.mjs), shown only in the opened row.
+  , parent :: Maybe String
+  , by :: Maybe String
+  , cmd :: Maybe String
+  -- | When the row stalled (to-do #176: the bridge's `stall.since`): fills the line's {stall} token ("since 14:05").
+  , stallSince :: Maybe Number
+  -- | When the work reached his device (`ship.at`): fills the line's {ship} token.
+  , shipAt :: Maybe Number
+  -- | The last sign of life of a row the bridge calls quiet (agents.mjs `quietSince`; to-do #179): the card's "quiet since".
+  -- | Nothing: not quiet (the board has no quiet rule of its own).
+  , quietSince :: Maybe Number
+  }
+
+-- | One line of the thread between the main session and the agent (from "main" or "agent").
+type AgentMessage = { fromMain :: Boolean, text :: String, at :: Maybe Number }
+
+-- | counts (bridge/agents.mjs agentsCounts): the Finished tab's number without system jobs (`finished`) and with them
+-- | (`finishedAll`), as the bridge counted them. Nothing from an older bridge.
+type AgentsPage = { last :: Int, agents :: Many Agent, finished :: Maybe Int, more :: Boolean, counts :: Maybe { finished :: Int, finishedAll :: Int } }
+
+-- | A row the bridge sent no `show` for: placed by its state, but its sentence is "Unknown state", never one of the
+-- | board's own (to-do #195; the bridge always sends one). web/agents.js aiAgentFallbackShow and the app's fallbackShow
+-- | are the twins (tests/fixtures/parity/agents.json "old bridge" rows).
+fallbackShow :: String -> Maybe Number -> AgentShow
+fallbackShow s _ = case s of
+  "running" -> mk "working" "working" "green"
+  "waiting" -> mk "working" "waiting" "green"
+  "queued" -> mk "idle" "queued" "grey"
+  "paused" -> mk "idle" "paused" "grey"
+  "done" -> mk "finished" "done" "grey"
+  "failed" -> mk "finished" "failed" "red"
+  "stopped" -> mk "finished" "stopped" "grey"
+  _ -> mk "idle" "unknown" "grey"
+  where
+  mk group kind tone = { group, kind, tone, line: "Unknown state", step: true, rank: 0, bar: Nothing }
+
+decodeShow :: Json -> Maybe AgentShow
+decodeShow j = do
+  o <- obj j
+  group <- str o "group"
+  line <- str o "line"
+  if elem group [ "look", "working", "idle", "finished" ] then pure unit else Nothing
+  let tone = strOr "grey" o "tone"
+  let r = intOr 0 o "rank"
+  pure
+    { group
+    , kind: strOr "" o "kind"
+    , tone: if elem tone [ "green", "orange", "red", "grey" ] then tone else "grey"
+    , line
+    , step: boolOr true o "step"
+    , rank: if r >= 0 && r <= 9 then r else 0
+    , bar: do
+        b <- field o "bar" >>= obj
+        done <- num b "done"
+        total <- num b "total"
+        if total > 0.0 && done >= 0.0 then pure { done: min done total, total } else Nothing
+    }
+
+decodeAgent :: Json -> Maybe Agent
+decodeAgent j = do
+  o <- obj j
+  id <- str o "id"
+  let state = strOr "unknown" o "state" -- a broken row with no state is unknown, never healthy work (convention audit B1)
+  let lastAt = num o "lastAt"
+  pure
+    { id
+    , label: strOr id o "label"
+    , model: strOr "" o "model"
+    , state
+    , startedAt: fromMaybe 0.0 (num o "startedAt")
+    , endedAt: num o "endedAt"
+    , finishedAt: num o "finishedAt"
+    , lastAt
+    , stateAt: num o "stateAt"
+    , status: str o "status"
+    , stepAt: num o "stepAt"
+    , rev: intOr 0 o "rev"
+    , show: fromMaybe (fallbackShow state lastAt) (field o "show" >>= decodeShow)
+    , brief: strOr "" o "brief"
+    , messages: mapMaybe decodeMessage (arr o "messages")
+    , report: case str o "report" of
+        Just "" -> Nothing
+        r -> r
+    , images: images o "images"
+    , repo: str o "repo"
+    , branch: str o "branch"
+    , worktree: str o "worktree"
+    , change: str o "change"
+    , commits: strs o "commits"
+    , fromMsg: int o "fromMsg"
+    , aka: str o "aka"
+    , worker: case str o "worker" of
+        Just w | elem w [ "agent", "job", "service", "workflow" ] -> w
+        _ -> "agent"
+    , tail: take 5 (strs o "tail")
+    , exit: int o "exit"
+    , system: fromMaybe false (bool o "system")
+    , ended: str o "ended"
+    , parent: str o "parent"
+    , by: case str o "by" of
+        Just b | elem b [ "main", "session" ] -> Just b
+        _ -> Nothing
+    , cmd: case str o "cmd" of
+        Just "" -> Nothing
+        c -> c
+    , stallSince: field o "stall" >>= obj >>= \st -> num st "since"
+    , shipAt: field o "ship" >>= obj >>= \sh -> num sh "at"
+    , quietSince: num o "quietSince"
+    }
+
+decodeMessage :: Json -> Maybe AgentMessage
+decodeMessage j = do
+  o <- obj j
+  text <- str o "text"
+  pure { fromMain: str o "from" == Just "main", text, at: num o "at" }
+
+decodeAgentsPage :: Json -> Maybe AgentsPage
+decodeAgentsPage j = do
+  o <- obj j
+  pure { last: intOr 0 o "last", agents: many decodeAgent (arr o "agents"), finished: int o "finished", more: fromMaybe false (bool o "more"), counts: field o "counts" >>= obj >>= \c -> { finished: _, finishedAll: _ } <$> int c "finished" <*> int c "finishedAll" }
+
+finishTime :: Agent -> Number
+finishTime a = fromMaybe (fromMaybe a.startedAt a.endedAt) a.finishedAt
+
+isFinished :: Agent -> Boolean
+isFinished a = a.show.group == "finished"

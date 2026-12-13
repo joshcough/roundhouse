@@ -1,0 +1,11 @@
+{
+  "response": {"turnsBefore": 41, "turnsAfter": 1, "tokensBefore": 80000, "tokensAfter": 6000},
+  "expected": "compacted: 41 → 1 turns · ~80k → ~6.0k tokens",
+  "small": {"response": {"turnsBefore": 5, "turnsAfter": 1, "tokensBefore": 1500, "tokensAfter": 700}, "expected": "compacted: 5 → 1 turns · ~1.5k → ~700 tokens"},
+  "model": [
+    {"ask": "claude-code-opus", "body": {"model": "opus"}},
+    {"ask": "claude-code-fable", "body": {"model": "fable"}},
+    {"ask": "claude-code", "body": {}},
+    {"ask": "lm-studio", "body": {}}
+  ]
+}

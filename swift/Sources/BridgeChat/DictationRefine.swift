@@ -1,0 +1,236 @@
+import Foundation
+import Observation
+
+/// The Mac's Whisper pass over a finished dictation (#1869, plan docs/plans/2026-12-04-better-dictation.md). Apple's live words show
+/// while he speaks; on Stop or Send the clip goes to the bridge (`POST /v1/transcribe`) and its text replaces the dictated part.
+/// Anything that goes wrong leaves Apple's text, never a dialog.
+public enum DictationRefine {
+    /// How long the Mac gets for a clip, upload included: 5 s + 15% of the clip, at most 60 s (review change 1, sized by step 0 on
+    /// the M1 Max: 3 s clips took 0.5 s, 49 s 2.3 s, 68 s 9.7 s, 147 s 8.8 s, 479 s 37 s). A 10 s clip gets 6.5 s, 3 minutes 32 s,
+    /// 10 minutes 60 s. Send waits within the same budget (it is one race).
+    public static func wait(seconds clip: Double) -> Double { min(60, 5 + 0.15 * max(0, clip)) }
+    /// The probe on Speak (`GET /v1/jobs`): a sleeping Mac is known before Stop, not after the whole wait.
+    public static let probeSeconds = 2.0
+    /// Shorter clips are not worth a round trip.
+    public static let minClipSeconds = 0.5
+
+    /// `op` against a timer (review change 5: URLSession has no connect timeout, only an idle one). nil when the timer wins or
+    /// `op` throws; the loser is cancelled.
+    public static func race<T: Sendable>(_ seconds: Double, _ op: @escaping @Sendable () async throws -> T) async -> T? {
+        await withTaskGroup(of: T?.self) { g in
+            g.addTask { try? await op() }
+            g.addTask { try? await Task.sleep(nanoseconds: UInt64(max(0, seconds) * 1_000_000_000)); return nil }
+            let first = await g.next() ?? nil
+            g.cancelAll()
+            return first
+        }
+    }
+
+    /// The setting (BridgeSettingsView, review change 9): on unless turned off. Off, nothing is recorded into a clip at all.
+    public static let useMacKey = "dictationUseMac"
+    /// What the bridge last said about `transcribe` (the setting shows only once a Mac offered it).
+    public static let offeredKey = "dictationMacOffered"
+    public static func useMac(_ d: UserDefaults = .standard) -> Bool { d.object(forKey: useMacKey) as? Bool ?? true }
+}
+
+/// One dictation's text in the box (review change 10), pure so every order of events is unit-tested. `base` is what was in the
+/// box before Speak and is never touched; `shown` is the draft as dictation last wrote it (the existing edited-since guard);
+/// once the Mac's text is in, Apple's late results never overwrite it.
+public struct DictatedPart: Equatable, Sendable {
+    public let generation: Int
+    public let base: String
+    public private(set) var shown: String
+    public private(set) var mac: String?
+
+    public init(generation: Int, base: String) { self.generation = generation; self.base = base; shown = base }
+
+    /// Apple's text (live, or the late final result up to 1 s after Stop). The new draft, or nil to leave the box alone.
+    public mutating func apple(_ heard: String, draft: String, ended: Bool) -> String? {
+        guard mac == nil else { return nil }
+        if ended, draft != shown { return nil }
+        let d = DictationText.merge(base: base, partial: heard)
+        shown = d
+        return d
+    }
+
+    /// The Mac's (already cleaned) text for dictation `generation`. The new draft, or nil: an older dictation's answer, an empty
+    /// answer, or a box he edited since (his edit wins).
+    public mutating func mac(_ text: String, generation: Int, draft: String) -> String? {
+        guard generation == self.generation else { return nil }
+        let t = text.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !t.isEmpty else { return nil }
+        mac = t
+        guard let d = DictationText.replaceDictated(draft: draft, base: base, shown: shown, mac: t) else { return nil }
+        shown = d
+        return d
+    }
+
+    /// Is the box still what dictation wrote?
+    public func untouched(_ draft: String) -> Bool { draft == shown }
+}
+
+public extension DictationText {
+    /// The draft with its dictated part swapped for the Mac's text, or nil when he edited the box since dictation last wrote it.
+    static func replaceDictated(draft: String, base: String, shown: String, mac: String) -> String? {
+        draft == shown ? merge(base: base, partial: mac) : nil
+    }
+}
+
+/// What a clip upload came back with.
+public enum TranscribeOutcome: Equatable, Sendable {
+    case text(String, clip: String?)
+    /// The Mac heard nothing (its silence guard): keep Apple's text quietly.
+    case empty
+    /// No Whisper on that Mac (503): keep Apple's text quietly, and stop recording clips.
+    case notOffered
+    /// Timed out, unreachable, an error: keep Apple's text and say so once.
+    case failed
+}
+
+/// The upload side, one per window. `begin` on Speak, `submit` on Stop or Send, `cancel` when the dictation is abandoned.
+@MainActor @Observable public final class DictationRefiner {
+    public enum Phase: Equatable { case idle, refining, fellBack }
+    public private(set) var phase: Phase = .idle
+    /// Bumped on every Speak: an answer for an older dictation is dropped.
+    public private(set) var generation = 0
+    /// The bridge's clip id when it keeps clips (BRIDGE_TRANSCRIBE_KEEP); reported back on Send.
+    public private(set) var clipId: String?
+    @ObservationIgnored private var task: Task<TranscribeOutcome, Never>?
+    @ObservationIgnored private var offered: Bool?
+    @ObservationIgnored private let makeClient: () -> BridgeClient
+    @ObservationIgnored private let defaults: UserDefaults
+    /// The Mac's raw text for this generation landed (the window cleans and applies it).
+    @ObservationIgnored public var onText: ((Int, String) -> Void)?
+
+    public init(makeClient: @escaping () -> BridgeClient, defaults: UserDefaults = .standard) {
+        self.makeClient = makeClient; self.defaults = defaults
+        offered = defaults.object(forKey: DictationRefine.offeredKey) as? Bool
+    }
+
+    /// Speak tapped. true: record a clip (the host and the setting allow it, and the Mac has not said no). Probes the bridge in the
+    /// background. An upload a sent message is still waiting for (`claim`) is not touched.
+    @discardableResult
+    public func begin(allowed: Bool) -> Bool {
+        generation += 1
+        drop()
+        guard allowed, DictationRefine.useMac(defaults) else { return false }
+        let c = makeClient()
+        Task { [weak self] in
+            let ok = await DictationRefine.race(DictationRefine.probeSeconds) { try await c.transcribeOffered() }
+            guard let self, let ok else { return }   // no answer in time: unknown, the upload finds out
+            self.offered = ok
+            self.defaults.set(ok, forKey: DictationRefine.offeredKey)
+        }
+        return offered != false
+    }
+
+    /// Stop or Send: the clip goes up. Apple's text stays meanwhile; `onText` gets the Mac's when it lands in time.
+    public func submit(clip: DictationClip?, apple: String, words: [String], app: String) {
+        let gen = generation
+        guard let clip, clip.seconds >= DictationRefine.minClipSeconds, offered != false else { return }
+        phase = .refining
+        let c = makeClient(), wait = DictationRefine.wait(seconds: clip.seconds)
+        let meta = TranscribeMeta(words: words, apple: apple, app: app, seconds: clip.seconds)
+        let t = Task<TranscribeOutcome, Never> {
+            let audio = await Task.detached { (try? clip.aac()) ?? clip.wav() }.value
+            return await DictationRefine.race(wait) { try await c.transcribe(audio: audio, meta: meta, timeout: wait + 1) } ?? .failed
+        }
+        task = t
+        Task { [weak self] in
+            let out = await t.value
+            guard let self else { return }
+            if case .notOffered = out { self.offered = false; self.defaults.set(false, forKey: DictationRefine.offeredKey) }
+            guard self.generation == gen, self.task == t else { return }   // claimed by a Send, or a newer dictation
+            self.task = nil
+            switch out {
+            case .text(let s, let clip): self.clipId = clip; self.phase = .idle; self.onText?(gen, s)
+            case .empty, .notOffered: self.phase = .idle
+            case .failed: self.phase = .fellBack
+            }
+        }
+    }
+
+    /// Is an upload in flight for the current dictation?
+    public var refining: Bool { task != nil }
+
+    /// Send while refining (review change 2): the upload now belongs to the sent message, not to the box. The closure waits for it
+    /// (at most its own race, `DictationRefine.wait`) and gives the Mac's text and clip id, or nil (use Apple's). A new Speak, a tab
+    /// change or a closed panel no longer touch it.
+    public func claim() -> (@MainActor () async -> (text: String, clip: String?)?)? {
+        guard let t = task else { return nil }
+        task = nil
+        phase = .idle
+        return {
+            guard case .text(let s, let clip) = await t.value else { return nil }
+            let x = s.trimmingCharacters(in: .whitespacesAndNewlines)
+            return x.isEmpty ? nil : (x, clip)
+        }
+    }
+
+    /// An abandoned dictation (tab change, panel closed, Paste): its clip is never uploaded, an upload in flight is dropped.
+    public func cancel() {
+        generation += 1
+        drop()
+    }
+
+    private func drop() {
+        task?.cancel(); task = nil
+        phase = .idle; clipId = nil
+    }
+
+    /// The fell-back line was seen (he typed or spoke again).
+    public func clearNote() { if phase == .fellBack { phase = .idle } }
+
+    /// The message with the Mac's text went out: the bridge keeps that clip for the corpus (only when it was told to keep any).
+    public func reportSent(final: String, engine: String, clip: String? = nil) {
+        guard let id = clip ?? clipId else { return }
+        if clip == nil { clipId = nil }
+        let c = makeClient()
+        Task { try? await c.transcribeSent(clip: id, final: final, engine: engine) }
+    }
+}
+
+public struct TranscribeMeta: Codable, Sendable, Equatable {
+    public var words: [String]
+    public var apple: String
+    public var app: String
+    public var seconds: Double
+}
+
+public extension BridgeClient {
+    /// The upload body (wire contract, docs/transcribe.md): one JSON line, "\n", then the audio. Words travel in the JSON, never in a
+    /// header (header values must be ASCII and song titles are not, review change 4).
+    static func transcribeBody(audio: Data, meta: TranscribeMeta) -> Data {
+        let enc = JSONEncoder(); enc.outputFormatting = .sortedKeys
+        var d = (try? enc.encode(meta)) ?? Data("{}".utf8)
+        d.append(0x0A)
+        d.append(audio)
+        return d
+    }
+
+    /// POST /v1/transcribe.
+    func transcribe(audio: Data, meta: TranscribeMeta, timeout: TimeInterval) async throws -> TranscribeOutcome {
+        let req = request("POST", "/v1/transcribe", body: Self.transcribeBody(audio: audio, meta: meta), timeout: timeout,
+                          contentType: "application/x-nr-dictation")
+        let (status, t) = try await exchange(req)
+        if status == 503, JSONValue.parse(t)?["install"]?.bool == true || (Self.message(t) ?? "").lowercased().contains("install") { return .notOffered }
+        if status == 404 { return .notOffered }   // an older bridge without the route
+        guard status == 200, let j = JSONValue.parse(t) else { return .failed }
+        let text = j["text"]?.string ?? ""
+        return text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty ? .empty : .text(text, clip: j["clip"]?.string)
+    }
+
+    /// GET /v1/jobs → its `transcribe` flag (false when absent: an older bridge).
+    func transcribeOffered() async throws -> Bool {
+        let (status, t) = try await exchange(request("GET", "/v1/jobs", timeout: DictationRefine.probeSeconds))
+        guard status == 200 else { throw BridgeError.http(status, Self.message(t)) }
+        return JSONValue.parse(t)?["transcribe"]?.bool ?? false
+    }
+
+    /// POST /v1/transcribe/<clip>/sent {final, engine}: keep this clip (the text was sent).
+    func transcribeSent(clip: String, final: String, engine: String) async throws {
+        let enc = JSONEncoder(); enc.outputFormatting = .sortedKeys
+        let body = try enc.encode(["final": final, "engine": engine])
+        _ = try await exchange(request("POST", "/v1/transcribe/\(clip)/sent", body: body, timeout: 10))
+    }
+}

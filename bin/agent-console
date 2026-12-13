@@ -1,0 +1,127 @@
+#!/usr/bin/env node
+// agent-console: start the whole Roundhouse with one command, from any folder.
+// Checks the profile's bridge (starts it if down), opens its web board, then runs `claude` in the folder.
+// Profiles live in ~/.config/agent-console/profiles (or $AGENT_CONSOLE_CONFIG); see bin/agent-console.example.
+import fs from "node:fs";
+import os from "node:os";
+import path from "node:path";
+import { spawn, spawnSync } from "node:child_process";
+
+const USAGE = `usage: agent-console [profile] [folder] [--no-browser] [--dry-run] [-- claude args...]
+
+  profile   a [name] from the config; default: the profile whose folder/prefixes contain the
+            current folder, else the config's "default ="
+  folder    where claude runs; default: the current folder if it is inside the profile's
+            folder/prefixes, else the profile's folder
+  --no-browser  do not open http://127.0.0.1:<port>/board/
+  --dry-run     print what would run; start nothing, open nothing
+  --            everything after it is passed to claude
+
+config: $AGENT_CONSOLE_CONFIG or ~/.config/agent-console/profiles (example: bin/agent-console.example)`;
+
+const die = (msg) => { console.error(`agent-console: ${msg}`); process.exit(1); };
+const home = (p) => (p && p.startsWith("~") ? path.join(os.homedir(), p.slice(1)) : p);
+const real = (p) => { try { return fs.realpathSync(p); } catch { return path.resolve(p); } };
+const inside = (dir, root) => { const r = real(root); return dir === r || dir.startsWith(r.endsWith("/") ? r : r + "/"); };
+
+function parseConfig(text) {
+  const cfg = { default: null, profiles: {} };
+  let cur = null;
+  for (const raw of text.split("\n")) {
+    const line = raw.replace(/^\s+|\s+$/g, "");
+    if (!line || line.startsWith("#")) continue;
+    const sec = line.match(/^\[([\w.-]+)\]$/);
+    if (sec) { cur = cfg.profiles[sec[1]] = { name: sec[1], prefixes: [] }; continue; }
+    const kv = line.match(/^([\w_]+)\s*=\s*(.*)$/);
+    if (!kv) throw new Error(`bad config line: ${raw}`);
+    const [, k, v] = kv;
+    if (!cur) { if (k === "default") cfg.default = v; continue; }
+    if (k === "prefixes") cur.prefixes = v.split(/\s+/).filter(Boolean).map(home);
+    else cur[k] = ["folder", "config_dir"].includes(k) ? home(v) : v;
+  }
+  return cfg;
+}
+
+const roots = (p) => [p.folder, ...p.prefixes].filter(Boolean);
+
+function pickProfile(cfg, name, cwd) {
+  if (name) return cfg.profiles[name] || null;
+  const all = Object.values(cfg.profiles);
+  // longest matching prefix wins, so a nested folder can select its own profile
+  let best = null, bestLen = -1;
+  for (const p of all) for (const r of roots(p)) {
+    if (inside(cwd, r) && real(r).length > bestLen) { best = p; bestLen = real(r).length; }
+  }
+  return best || cfg.profiles[cfg.default] || (all.length === 1 ? all[0] : null);
+}
+
+async function healthy(port) {
+  try {
+    const r = await fetch(`http://127.0.0.1:${port}/health`, { signal: AbortSignal.timeout(1500) });
+    return r.status === 200 || r.status === 401;
+  } catch { return false; }
+}
+
+const q = (s) => (/^[\w@%+=:,./-]+$/.test(s) ? s : `'${s.replace(/'/g, `'\\''`)}'`);
+
+async function main(argv) {
+  const dash = argv.indexOf("--");
+  const claudeArgs = dash >= 0 ? argv.slice(dash + 1) : [];
+  const args = dash >= 0 ? argv.slice(0, dash) : argv;
+  if (args.includes("--help") || args.includes("-h")) { console.log(USAGE); return 0; }
+  const dry = args.includes("--dry-run");
+  const noBrowser = args.includes("--no-browser");
+  const pos = args.filter((a) => !a.startsWith("--"));
+  const bad = args.find((a) => a.startsWith("--") && !["--dry-run", "--no-browser"].includes(a));
+  if (bad) die(`unknown option ${bad}\n${USAGE}`);
+
+  const cfgPath = home(process.env.AGENT_CONSOLE_CONFIG || "~/.config/agent-console/profiles");
+  if (!fs.existsSync(cfgPath)) die(`no config at ${cfgPath}: copy bin/agent-console.example there`);
+  const cfg = parseConfig(fs.readFileSync(cfgPath, "utf8"));
+
+  let [name, folder] = pos;
+  if (name && !cfg.profiles[name]) {
+    if (pos.length === 1 && fs.existsSync(home(name))) { folder = name; name = undefined; }
+    else die(`no profile "${name}" in ${cfgPath} (have: ${Object.keys(cfg.profiles).join(", ")})`);
+  }
+  const cwd = real(home(folder) || process.cwd());
+  const p = pickProfile(cfg, name, cwd);
+  if (!p) die(`no profile matches ${cwd} and no "default =" in ${cfgPath}`);
+  if (!p.port) die(`profile ${p.name} has no port`);
+  const dir = folder ? cwd : (roots(p).some((r) => inside(cwd, r)) || !p.folder ? cwd : real(p.folder));
+  if (!fs.existsSync(dir)) die(`folder ${dir} does not exist`);
+
+  const say = (s) => console.log(dry ? s : `agent-console: ${s}`);
+  const board = `http://127.0.0.1:${p.port}/board/`;
+  say(`profile: ${p.name}`);
+  const up = await healthy(p.port);
+  say(`bridge: ${up ? "up" : "down"} (127.0.0.1:${p.port})`);
+  if (!up) {
+    const start = p.label ? `launchctl kickstart -k gui/${process.getuid()}/${p.label}` : p.start;
+    if (!start) die(`bridge on ${p.port} is down and profile ${p.name} has no label or start`);
+    if (dry) say(`would start: ${start}`);
+    else {
+      say(`starting: ${start}`);
+      if (p.label) { const r = spawnSync("launchctl", ["kickstart", "-k", `gui/${process.getuid()}/${p.label}`], { stdio: "inherit" }); if (r.status) die("launchctl kickstart failed"); }
+      else spawn("/bin/sh", ["-c", start], { detached: true, stdio: "ignore", cwd: os.homedir() }).unref();
+      let ok = false;
+      for (let i = 0; i < 20 && !(ok = await healthy(p.port)); i++) await new Promise((r) => setTimeout(r, 500));
+      if (!ok) die(`bridge on ${p.port} did not come up in 10 s`);
+      say("bridge: up");
+    }
+  }
+  if (!noBrowser) {
+    if (dry) say(`would open: ${board}`);
+    else spawnSync(process.platform === "darwin" ? "open" : "xdg-open", [board], { stdio: "ignore" });
+  }
+  const env = { ...process.env };
+  if (p.config_dir) env.CLAUDE_CONFIG_DIR = p.config_dir;
+  const cmd = `cd ${q(dir)} && ${p.config_dir ? `CLAUDE_CONFIG_DIR=${q(p.config_dir)} ` : ""}${["claude", ...claudeArgs].map(q).join(" ")}`;
+  if (dry) { say(`would run: ${cmd}`); return 0; }
+  process.on("SIGINT", () => {}); // claude owns Ctrl-C
+  const r = spawnSync("claude", claudeArgs, { cwd: dir, env, stdio: "inherit" });
+  if (r.error) die(`could not run claude: ${r.error.message}`);
+  return r.status ?? 1;
+}
+
+main(process.argv.slice(2)).then((c) => process.exit(c), (e) => die(e.message));

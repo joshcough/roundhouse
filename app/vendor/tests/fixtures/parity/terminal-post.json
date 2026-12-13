@@ -1,0 +1,6 @@
+{
+  "response": {"id": 5, "t": 1789999999000, "text": "[Demo Tuner] hello", "shot": null, "now": {"text": "building", "t": 1789999990000}, "deployInMs": 0},
+  "expected": {"id": 5, "nowText": "building"},
+  "idleResponse": {"id": 6, "t": 1789999999000, "text": "x", "now": null},
+  "idleExpected": {"id": 6}
+}

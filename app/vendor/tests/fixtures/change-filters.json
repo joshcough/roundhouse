@@ -1,0 +1,24 @@
+{
+ "about": "The Changes filters' match rule (#1998): bridge/changes.mjs changeFilterMatch and its copy in claude-skills templates/changes-poll.example.mjs both pass every case. now is 2026-12-09T00:00:00Z. want: repo, age or null.",
+ "now": 1796774400000,
+ "cases": [
+  {"name": "no filters given = the defaults: 365 days, nothing ignored", "row": {"id": "shop-api!41", "repo": "shop-api", "updated": "2025-07-15T00:00:00Z"}, "want": "age"},
+  {"name": "defaults: updated this month is kept", "row": {"id": "shop-api!41", "repo": "shop-api", "updated": "2026-12-01T00:00:00Z"}, "want": null},
+  {"name": "name match without case", "row": {"id": "Old-Tool!7", "repo": "Old-Tool"}, "filters": {"ignoreRepos": ["old-tool"], "maxAgeDays": 0}, "want": "repo"},
+  {"name": "a name does not match another name that contains it", "row": {"id": "old-tool-2!7", "repo": "old-tool-2"}, "filters": {"ignoreRepos": ["old-tool"], "maxAgeDays": 0}, "want": null},
+  {"name": "owner/name against the url path", "row": {"id": "shop-api#2", "repo": "shop-api", "url": "https://forge.example/someone/shop-api/pull/2"}, "filters": {"ignoreRepos": ["someone/shop-api"], "maxAgeDays": 0}, "want": "repo"},
+  {"name": "owner/name of another owner does not match", "row": {"id": "shop-api#2", "repo": "shop-api", "url": "https://forge.example/other/shop-api/pull/2"}, "filters": {"ignoreRepos": ["someone/shop-api"], "maxAgeDays": 0}, "want": null},
+  {"name": "group/sub/name against the url path, without case", "row": {"id": "old-tool!9", "repo": "old-tool", "url": "https://git.example/Group/Sub/old-tool/-/merge_requests/9"}, "filters": {"ignoreRepos": ["group/sub/old-tool"], "maxAgeDays": 0}, "want": "repo"},
+  {"name": "a group entry matches every repo under it", "row": {"id": "old-tool!9", "repo": "old-tool", "url": "https://git.example/group/sub/old-tool/-/merge_requests/9"}, "filters": {"ignoreRepos": ["group/sub"], "maxAgeDays": 0}, "want": "repo"},
+  {"name": "a row with no repo: the id's part before the last ! or #", "row": {"id": "old-tool!7"}, "filters": {"ignoreRepos": ["old-tool"], "maxAgeDays": 0}, "want": "repo"},
+  {"name": "a row with no repo and a path id: its last segment", "row": {"id": "group/old-tool!7"}, "filters": {"ignoreRepos": ["old-tool"], "maxAgeDays": 0}, "want": "repo"},
+  {"name": "a bad url never matches a path entry and never throws", "row": {"id": "shop-api!1", "repo": "shop-api", "url": "not a url"}, "filters": {"ignoreRepos": ["someone/shop-api"], "maxAgeDays": 0}, "want": null},
+  {"name": "no updated is never old", "row": {"id": "shop-api!41", "repo": "shop-api"}, "filters": {"ignoreRepos": [], "maxAgeDays": 1}, "want": null},
+  {"name": "exactly at the limit is not old", "row": {"id": "shop-api!41", "repo": "shop-api", "updated": 1765238400000}, "filters": {"ignoreRepos": [], "maxAgeDays": 365}, "want": null},
+  {"name": "one ms past the limit is old (updated in ms)", "row": {"id": "shop-api!41", "repo": "shop-api", "updated": 1765238399999}, "filters": {"ignoreRepos": [], "maxAgeDays": 365}, "want": "age"},
+  {"name": "maxAgeDays 0 is off", "row": {"id": "shop-api!41", "repo": "shop-api", "updated": "2021-12-27T00:00:00Z"}, "filters": {"ignoreRepos": [], "maxAgeDays": 0}, "want": null},
+  {"name": "2 years keeps a 512-day-old change", "row": {"id": "shop-api!41", "repo": "shop-api", "updated": "2025-07-15T00:00:00Z"}, "filters": {"ignoreRepos": [], "maxAgeDays": 730}, "want": null},
+  {"name": "an ignored repo is named before age", "row": {"id": "old-tool!7", "repo": "old-tool", "updated": "2020-01-01T00:00:00Z"}, "filters": {"ignoreRepos": ["old-tool"], "maxAgeDays": 365}, "want": "repo"},
+  {"name": "every role alike", "row": {"id": "shop-api!50", "repo": "shop-api", "role": "review", "updated": "2025-10-01T00:00:00Z"}, "filters": {"ignoreRepos": [], "maxAgeDays": 365}, "want": "age"}
+ ]
+}

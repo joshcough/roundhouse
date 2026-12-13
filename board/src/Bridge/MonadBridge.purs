@@ -1,0 +1,114 @@
+-- | The board's one capability (his MonadBackend pattern): read a route, post to one, fetch a picture, let one go. The real instance
+-- | is AppM's; the specs use Bridge.MockBridge.
+module Bridge.MonadBridge
+  ( class MonadBridge
+  , getJson
+  , postJson
+  , getImageUrl
+  , dropImageUrl
+  , postShot
+  , uploadShot
+  , sendMessage
+  , sendAbout
+  , sendReply
+  , sendReplyTo
+  , tickTodo
+  , priorityTodo
+  , seenTodo
+  , seenTodos
+  , answerCard
+  , decideCard
+  , reactNote
+  , reportWrong
+  ) where
+
+import Prelude
+
+import Bridge.Api (ApiError(..))
+import Data.ArrayBuffer.Types (ArrayBuffer)
+import Data.Maybe (Maybe(..), fromMaybe)
+import Data.Either (Either(..))
+import Utils.Json (obj, str)
+import Bridge.Types.Status (QuestionCard)
+import Component.CardsHelpers (answerBody)
+import Control.Monad.Trans.Class (lift)
+import Data.Argonaut.Core (Json, fromArray, fromNumber, fromObject, fromString)
+import Data.Int (toNumber)
+import Data.Map (Map)
+import Data.Tuple (Tuple(..))
+import Foreign.Object as O
+import Halogen as H
+import JSURI (encodeURIComponent)
+
+class Monad m <= MonadBridge m where
+  getJson :: String -> m (Either ApiError Json)
+  postJson :: String -> Json -> m (Either ApiError Json)
+  getImageUrl :: String -> m (Either ApiError String)
+  dropImageUrl :: String -> m Unit
+  postShot :: String -> ArrayBuffer -> m (Either ApiError Json)
+
+instance MonadBridge m => MonadBridge (H.HalogenM st act slots out m) where
+  getJson p = lift (getJson p)
+  postJson p b = lift (postJson p b)
+  getImageUrl p = lift (getImageUrl p)
+  dropImageUrl u = lift (dropImageUrl u)
+  postShot m b = lift (postShot m b)
+
+-- | POST /v1/shot (raw PNG or JPEG bytes, declared as such): his picture becomes a file on the Mac; answers its path, the
+-- | one the message's "(screenshot: <path>)" line names (Component.ShotHelpers).
+uploadShot :: forall m. MonadBridge m => String -> ArrayBuffer -> m (Either ApiError String)
+uploadShot mime bytes = postShot mime bytes <#> \r -> r >>= \j -> case obj j >>= \o -> str o "path" of
+  Just p | p /= "" -> Right p
+  _ -> Left BadAnswer
+
+-- | POST /v1/terminal {text}: the bridge sets the app and the device; nothing else is sent.
+sendMessage :: forall m. MonadBridge m => String -> m (Either ApiError Json)
+sendMessage text = postJson "../v1/terminal" (fromObject (O.fromFoldable [ Tuple "text" (fromString text) ]))
+
+-- | POST /v1/terminal {text, replyTo: {kind, id}} (#2013): a reply to a to-do ("todo", its number), his message ("msg") or
+-- | Claude's note ("note"). Only kind and id go: the bridge checks the row exists and quotes its stored text.
+sendReply :: forall m. MonadBridge m => String -> String -> Int -> m (Either ApiError Json)
+sendReply text kind id = postJson "../v1/terminal" (fromObject (O.fromFoldable [ Tuple "text" (fromString text), Tuple "replyTo" (fromObject (O.fromFoldable [ Tuple "kind" (fromString kind), Tuple "id" (fromNumber (toNumber id)) ])) ]))
+
+-- | POST /v1/terminal {text, replyTo} for any row a Reply names (reply everywhere): ChatHelpers.replyBody.
+sendReplyTo :: forall m. MonadBridge m => String -> Json -> m (Either ApiError Json)
+sendReplyTo text replyTo = postJson "../v1/terminal" (fromObject (O.fromFoldable [ Tuple "text" (fromString text), Tuple "replyTo" replyTo ]))
+
+-- | A message about one to-do (#1999, "Reply" on the row): sendReply with kind "todo".
+sendAbout :: forall m. MonadBridge m => String -> Int -> m (Either ApiError Json)
+sendAbout text id = sendReply text "todo" id
+
+-- | POST /v1/todos/<id>/action {action: done | undo}: the board's tick (never delete, block, unblock or order).
+tickTodo :: forall m. MonadBridge m => Int -> Boolean -> m (Either ApiError Json)
+tickTodo id done = postJson ("../v1/todos/" <> show id <> "/action") (fromObject (O.fromFoldable [ Tuple "action" (fromString (if done then "done" else "undo")) ]))
+
+-- | POST /v1/todos/<id>/action {action: priority, priority}: his priority chip (high | normal | low; the bridge marks it his).
+priorityTodo :: forall m. MonadBridge m => Int -> String -> m (Either ApiError Json)
+priorityTodo id p = postJson ("../v1/todos/" <> show id <> "/action") (fromObject (O.fromFoldable [ Tuple "action" (fromString "priority"), Tuple "priority" (fromString p) ]))
+
+-- | Catch up: POST /v1/todos/<id>/action {action: seen} (one row), POST /v1/todos/seen {ids} (Mark all seen: the rows shown).
+seenTodo :: forall m. MonadBridge m => Int -> m (Either ApiError Json)
+seenTodo id = postJson ("../v1/todos/" <> show id <> "/action") (fromObject (O.fromFoldable [ Tuple "action" (fromString "seen") ]))
+
+seenTodos :: forall m. MonadBridge m => Array Int -> m (Either ApiError Json)
+seenTodos ids = postJson "../v1/todos/seen" (fromObject (O.fromFoldable [ Tuple "ids" (fromArray (map (fromNumber <<< toNumber) ids)) ]))
+
+-- | POST /v1/asks/<id> with Roundhouse's body ({answers, byIndex}); only ever for a question card.
+answerCard :: forall m. MonadBridge m => QuestionCard -> Map Int (Array String) -> m (Either ApiError Json)
+answerCard card a = postJson ("../v1/asks/" <> fromMaybe "" (encodeURIComponent card.id)) (answerBody card a)
+
+-- | POST /v1/asks/<id> {decision: "allow" | "deny"}: a permission / blocked card, only on a --mac-confirm bridge. An Allow
+-- | is not final here: the bridge shows its own Mac dialog and only his Allow there counts (the reply waits for it).
+decideCard :: forall m. MonadBridge m => String -> Boolean -> m (Either ApiError Json)
+decideCard id allow = postJson ("../v1/asks/" <> fromMaybe "" (encodeURIComponent id)) (fromObject (O.fromFoldable [ Tuple "decision" (fromString (if allow then "allow" else "deny")) ]))
+
+-- | POST /v1/agents/<id>/wrong {} ("This is wrong", docs/plans/2026-12-11-work-reconcile.md): the bridge closes the Work
+-- | row and files a to-do for Claude. The id goes raw (the bridge's allow-list takes the agent id syntax, `:` included);
+-- | only ids that pass AgentsHelpers.wrongable are ever sent.
+reportWrong :: forall m. MonadBridge m => String -> m (Either ApiError Json)
+reportWrong id = postJson ("../v1/agents/" <> id <> "/wrong") (fromObject O.empty)
+
+-- | POST /v1/inbox/react {note, emoji} (#2002): his tapback on a note in the board's thread; "" takes it off. Roundhouse's
+-- | call; the bridge reads only these two fields and keeps it to the board's own conversation.
+reactNote :: forall m. MonadBridge m => Int -> String -> m (Either ApiError Json)
+reactNote note emoji = postJson "../v1/inbox/react" (fromObject (O.fromFoldable [ Tuple "note" (fromNumber (toNumber note)), Tuple "emoji" (fromString emoji) ]))

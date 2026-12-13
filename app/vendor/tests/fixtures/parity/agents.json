@@ -1,0 +1,1175 @@
+{
+ "note": "Agents panel wording (#1702): `stored` is a row as agents.json holds it; the bridge's agentShow(stored, now) must give row.show; both clients must draw `row` as group, tone and text at `now` in `tz`. Read by tests/parity-text.test.mjs, tests/agents-auto.test.mjs and swift AgentsTests.",
+ "tz": "UTC",
+ "now": 1796310000000,
+ "rows": [
+  {
+   "what": "a card holds it",
+   "stored": {
+    "id": "card",
+    "state": "running",
+    "startedAt": 1796309160000,
+    "lastAt": 1796309820000,
+    "stateAt": 1796309160000,
+    "ask": {
+     "id": "c1",
+     "kind": "permission",
+     "what": "Run a shell command",
+     "expiresAt": 1796310300000
+    }
+   },
+   "row": {
+    "id": "card",
+    "state": "running",
+    "startedAt": 1796309160000,
+    "lastAt": 1796309820000,
+    "stateAt": 1796309160000,
+    "show": {
+     "group": "look",
+     "kind": "card",
+     "tone": "orange",
+     "line": "Waiting for your OK: Run a shell command",
+     "step": true
+    }
+   },
+   "group": "look",
+   "tone": "orange",
+   "kind": "card",
+   "text": "Waiting for your OK: Run a shell command"
+  },
+  {
+   "what": "auto mode blocked a call",
+   "stored": {
+    "id": "blocked",
+    "state": "running",
+    "startedAt": 1796309160000,
+    "lastAt": 1796309940000,
+    "ask": {
+     "id": "c2",
+     "kind": "blocked",
+     "what": "Push to main",
+     "expiresAt": 1796311200000
+    }
+   },
+   "row": {
+    "id": "blocked",
+    "state": "running",
+    "startedAt": 1796309160000,
+    "lastAt": 1796309940000,
+    "show": {
+     "group": "look",
+     "kind": "card",
+     "tone": "orange",
+     "line": "Asked for your OK: Push to main",
+     "step": true
+    }
+   },
+   "group": "look",
+   "tone": "orange",
+   "kind": "card",
+   "text": "Asked for your OK: Push to main"
+  },
+  {
+   "what": "stopped with no report, files left",
+   "stored": {
+    "id": "early",
+    "state": "stopped",
+    "stopBy": "auto",
+    "startedAt": 1796308140000,
+    "endedAt": 1796309700000,
+    "finishedAt": 1796309700000,
+    "lastAt": 1796309700000,
+    "act": {
+     "text": "Stopped without a report",
+     "at": 1796309700000
+    },
+    "unsaved": {
+     "n": 6,
+     "repo": "chat-app"
+    }
+   },
+   "row": {
+    "id": "early",
+    "state": "stopped",
+    "startedAt": 1796308140000,
+    "endedAt": 1796309700000,
+    "finishedAt": 1796309700000,
+    "lastAt": 1796309700000,
+    "unsaved": {
+     "n": 6,
+     "repo": "chat-app"
+    },
+    "show": {
+     "group": "working",
+     "kind": "stopped-early",
+     "tone": "grey",
+     "line": "Waiting on its report",
+     "step": false
+    }
+   },
+   "group": "working",
+   "tone": "grey",
+   "kind": "stopped-early",
+   "text": "Waiting on its report"
+  },
+  {
+   "what": "one file left",
+   "stored": {
+    "id": "early1",
+    "state": "stopped",
+    "stopBy": "auto",
+    "startedAt": 1796308140000,
+    "endedAt": 1796309700000,
+    "finishedAt": 1796309700000,
+    "unsaved": {
+     "n": 1,
+     "repo": "roundhouse"
+    }
+   },
+   "row": {
+    "id": "early1",
+    "state": "stopped",
+    "startedAt": 1796308140000,
+    "endedAt": 1796309700000,
+    "finishedAt": 1796309700000,
+    "unsaved": {
+     "n": 1,
+     "repo": "roundhouse"
+    },
+    "show": {
+     "group": "working",
+     "kind": "stopped-early",
+     "tone": "grey",
+     "line": "Waiting on its report",
+     "step": false
+    }
+   },
+   "group": "working",
+   "tone": "grey",
+   "kind": "stopped-early",
+   "text": "Waiting on its report"
+  },
+  {
+   "what": "the hand-back failed",
+   "stored": {
+    "id": "hb",
+    "state": "stopped",
+    "stopBy": "auto",
+    "hb": "pre",
+    "startedAt": 1796308140000,
+    "endedAt": 1796309700000,
+    "finishedAt": 1796309700000
+   },
+   "row": {
+    "id": "hb",
+    "state": "stopped",
+    "startedAt": 1796308140000,
+    "endedAt": 1796309700000,
+    "finishedAt": 1796309700000,
+    "show": {
+     "group": "working",
+     "kind": "stopped-early",
+     "tone": "grey",
+     "line": "Waiting on its report",
+     "step": false
+    }
+   },
+   "group": "working",
+   "tone": "grey",
+   "kind": "stopped-early",
+   "text": "Waiting on its report"
+  },
+  {
+   "what": "stopped early, then seen",
+   "stored": {
+    "id": "seen",
+    "state": "stopped",
+    "stopBy": "auto",
+    "seenAt": 1796309940000,
+    "startedAt": 1796299200000,
+    "endedAt": 1796302800000,
+    "finishedAt": 1796302800000
+   },
+   "row": {
+    "id": "seen",
+    "state": "stopped",
+    "startedAt": 1796299200000,
+    "endedAt": 1796302800000,
+    "finishedAt": 1796302800000,
+    "show": {
+     "group": "finished",
+     "kind": "stopped",
+     "tone": "grey",
+     "line": "Stopped early · {when}",
+     "step": false
+    }
+   },
+   "group": "finished",
+   "tone": "grey",
+   "kind": "stopped",
+   "text": "Stopped early · Today 13:00"
+  },
+  {
+   "what": "stopped early a day ago",
+   "stored": {
+    "id": "old",
+    "state": "stopped",
+    "stopBy": "auto",
+    "startedAt": 1796202000000,
+    "endedAt": 1796220000000,
+    "finishedAt": 1796220000000
+   },
+   "row": {
+    "id": "old",
+    "state": "stopped",
+    "startedAt": 1796202000000,
+    "endedAt": 1796220000000,
+    "finishedAt": 1796220000000,
+    "show": {
+     "group": "finished",
+     "kind": "stopped",
+     "tone": "grey",
+     "line": "Stopped early · {when}",
+     "step": false
+    }
+   },
+   "group": "finished",
+   "tone": "grey",
+   "kind": "stopped",
+   "text": "Stopped early · Yesterday 14:00"
+  },
+  {
+   "what": "the spawn failed",
+   "stored": {
+    "id": "failed",
+    "state": "failed",
+    "startedAt": 1796309460000,
+    "endedAt": 1796309460000,
+    "finishedAt": 1796309460000,
+    "act": {
+     "text": "Model not found",
+     "at": 1796309460000
+    }
+   },
+   "row": {
+    "id": "failed",
+    "state": "failed",
+    "startedAt": 1796309460000,
+    "endedAt": 1796309460000,
+    "finishedAt": 1796309460000,
+    "show": {
+     "group": "finished",
+     "kind": "failed",
+     "tone": "red",
+     "line": "Failed: Model not found · {when}",
+     "step": false
+    }
+   },
+   "group": "finished",
+   "tone": "red",
+   "kind": "failed",
+   "text": "Failed: Model not found · Today 14:51"
+  },
+  {
+   "what": "failed, seen",
+   "stored": {
+    "id": "failed-seen",
+    "state": "failed",
+    "seenAt": 1796310000000,
+    "startedAt": 1796309460000,
+    "endedAt": 1796309460000,
+    "finishedAt": 1796309460000,
+    "act": {
+     "text": "Model not found",
+     "at": 1796309460000
+    }
+   },
+   "row": {
+    "id": "failed-seen",
+    "state": "failed",
+    "startedAt": 1796309460000,
+    "endedAt": 1796309460000,
+    "finishedAt": 1796309460000,
+    "show": {
+     "group": "finished",
+     "kind": "failed",
+     "tone": "red",
+     "line": "Failed: Model not found · {when}",
+     "step": false
+    }
+   },
+   "group": "finished",
+   "tone": "red",
+   "kind": "failed",
+   "text": "Failed: Model not found · Today 14:51"
+  },
+  {
+   "what": "no step for 42 minutes",
+   "stored": {
+    "id": "quiet",
+    "state": "running",
+    "auto": true,
+    "startedAt": 1796302800000,
+    "lastAt": 1796307480000,
+    "quietAt": 1796309280000
+   },
+   "row": {
+    "id": "quiet",
+    "state": "running",
+    "startedAt": 1796302800000,
+    "lastAt": 1796307480000,
+    "quietAt": 1796309280000,
+    "show": {
+     "group": "working",
+     "kind": "quiet",
+     "tone": "grey",
+     "line": "Quiet for {last}",
+     "step": true
+    }
+   },
+   "group": "working",
+   "tone": "grey",
+   "kind": "quiet",
+   "text": "Quiet for 42m"
+  },
+  {
+   "what": "waiting and quiet for hours",
+   "stored": {
+    "id": "quiet-wait",
+    "state": "waiting",
+    "auto": true,
+    "startedAt": 1796292000000,
+    "lastAt": 1796298900000,
+    "stateAt": 1796298900000,
+    "quietAt": 1796300700000
+   },
+   "row": {
+    "id": "quiet-wait",
+    "state": "waiting",
+    "startedAt": 1796292000000,
+    "lastAt": 1796298900000,
+    "stateAt": 1796298900000,
+    "quietAt": 1796300700000,
+    "show": {
+     "group": "working",
+     "kind": "quiet",
+     "tone": "grey",
+     "line": "Quiet for {last}",
+     "step": true
+    }
+   },
+   "group": "working",
+   "tone": "grey",
+   "kind": "quiet",
+   "text": "Quiet for 3h 05m"
+  },
+  {
+   "what": "quiet, seen",
+   "stored": {
+    "id": "quiet-seen",
+    "state": "running",
+    "auto": true,
+    "startedAt": 1796302800000,
+    "lastAt": 1796307000000,
+    "quietAt": 1796308800000,
+    "seenAt": 1796309700000
+   },
+   "row": {
+    "id": "quiet-seen",
+    "state": "running",
+    "startedAt": 1796302800000,
+    "lastAt": 1796307000000,
+    "quietAt": 1796308800000,
+    "show": {
+     "group": "working",
+     "kind": "quiet",
+     "tone": "grey",
+     "line": "Quiet for {last}",
+     "step": true
+    }
+   },
+   "group": "working",
+   "tone": "grey",
+   "kind": "quiet",
+   "text": "Quiet for 50m"
+  },
+  {
+   "what": "quiet for three days",
+   "stored": {
+    "id": "quiet-old",
+    "state": "running",
+    "auto": true,
+    "startedAt": 1796022000000,
+    "lastAt": 1796047200000,
+    "quietAt": 1796050800000
+   },
+   "row": {
+    "id": "quiet-old",
+    "state": "running",
+    "startedAt": 1796022000000,
+    "lastAt": 1796047200000,
+    "quietAt": 1796050800000,
+    "show": {
+     "group": "finished",
+     "kind": "quiet",
+     "tone": "grey",
+     "line": "Went quiet {last} ago. Probably gone.",
+     "step": true
+    }
+   },
+   "group": "finished",
+   "tone": "grey",
+   "kind": "quiet",
+   "text": "Went quiet 3d ago. Probably gone."
+  },
+  {
+   "what": "working, a step 90 s ago",
+   "stored": {
+    "id": "work",
+    "state": "running",
+    "startedAt": 1796309460000,
+    "lastAt": 1796309910000
+   },
+   "row": {
+    "id": "work",
+    "state": "running",
+    "startedAt": 1796309460000,
+    "lastAt": 1796309910000,
+    "show": {
+     "group": "working",
+     "kind": "working",
+     "tone": "green",
+     "line": "Working · last step {last-ago}",
+     "step": true
+    }
+   },
+   "group": "working",
+   "tone": "green",
+   "kind": "working",
+   "text": "Working · last step 1m ago"
+  },
+  {
+   "what": "working, a step 20 s ago",
+   "stored": {
+    "id": "work-now",
+    "state": "running",
+    "startedAt": 1796309460000,
+    "lastAt": 1796309980000
+   },
+   "row": {
+    "id": "work-now",
+    "state": "running",
+    "startedAt": 1796309460000,
+    "lastAt": 1796309980000,
+    "show": {
+     "group": "working",
+     "kind": "working",
+     "tone": "green",
+     "line": "Working · last step {last-ago}",
+     "step": true
+    }
+   },
+   "group": "working",
+   "tone": "green",
+   "kind": "working",
+   "text": "Working · last step just now"
+  },
+  {
+   "what": "hand-made, no events",
+   "stored": {
+    "id": "hand",
+    "state": "running",
+    "startedAt": 1796309460000
+   },
+   "row": {
+    "id": "hand",
+    "state": "running",
+    "startedAt": 1796309460000,
+    "show": {
+     "group": "working",
+     "kind": "working",
+     "tone": "green",
+     "line": "Working",
+     "step": true
+    }
+   },
+   "group": "working",
+   "tone": "green",
+   "kind": "working",
+   "text": "Working"
+  },
+  {
+   "what": "waiting on its build",
+   "stored": {
+    "id": "wait",
+    "state": "waiting",
+    "startedAt": 1796308680000,
+    "lastAt": 1796309520000,
+    "stateAt": 1796309520000,
+    "act": {
+     "text": "Waiting on its own background work (1)",
+     "at": 1796309520000
+    }
+   },
+   "row": {
+    "id": "wait",
+    "state": "waiting",
+    "startedAt": 1796308680000,
+    "lastAt": 1796309520000,
+    "stateAt": 1796309520000,
+    "show": {
+     "group": "working",
+     "kind": "waiting",
+     "tone": "green",
+     "line": "Waiting on its own tests or background work · last step {last-ago}",
+     "step": false
+    }
+   },
+   "group": "working",
+   "tone": "green",
+   "kind": "waiting",
+   "text": "Waiting on its own tests or background work · last step 8m ago"
+  },
+  {
+   "what": "held back",
+   "stored": {
+    "id": "queued",
+    "state": "queued",
+    "startedAt": 1796248800000
+   },
+   "row": {
+    "id": "queued",
+    "state": "queued",
+    "startedAt": 1796248800000,
+    "show": {
+     "group": "idle",
+     "kind": "queued",
+     "tone": "grey",
+     "line": "Not started: waiting its turn",
+     "step": true
+    }
+   },
+   "group": "idle",
+   "tone": "grey",
+   "kind": "queued",
+   "text": "Not started: waiting its turn"
+  },
+  {
+   "what": "paused",
+   "stored": {
+    "id": "paused",
+    "state": "paused",
+    "startedAt": 1796292000000,
+    "endedAt": 1796295600000
+   },
+   "row": {
+    "id": "paused",
+    "state": "paused",
+    "startedAt": 1796292000000,
+    "endedAt": 1796295600000,
+    "show": {
+     "group": "idle",
+     "kind": "paused",
+     "tone": "grey",
+     "line": "Paused. Tap Resume.",
+     "step": true
+    }
+   },
+   "group": "idle",
+   "tone": "grey",
+   "kind": "paused",
+   "text": "Paused. Tap Resume."
+  },
+  {
+   "what": "done, nothing to install",
+   "stored": {
+    "id": "done",
+    "state": "done",
+    "startedAt": 1796306040000,
+    "endedAt": 1796306700000,
+    "finishedAt": 1796306700000,
+    "act": {
+     "text": "Finished: report delivered",
+     "at": 1796306700000
+    }
+   },
+   "row": {
+    "id": "done",
+    "state": "done",
+    "startedAt": 1796306040000,
+    "endedAt": 1796306700000,
+    "finishedAt": 1796306700000,
+    "show": {
+     "group": "finished",
+     "kind": "done",
+     "tone": "grey",
+     "line": "Done · {when}",
+     "step": false
+    }
+   },
+   "group": "finished",
+   "tone": "grey",
+   "kind": "done",
+   "text": "Done · Today 14:05"
+  },
+  {
+   "what": "done, not installed",
+   "stored": {
+    "id": "pending",
+    "state": "done",
+    "ship": {
+     "state": "pending",
+     "text": "",
+     "at": 1796307000000
+    },
+    "startedAt": 1796306040000,
+    "endedAt": 1796306700000,
+    "finishedAt": 1796306700000
+   },
+   "row": {
+    "id": "pending",
+    "state": "done",
+    "startedAt": 1796306040000,
+    "endedAt": 1796306700000,
+    "finishedAt": 1796306700000,
+    "ship": {
+     "state": "pending",
+     "text": "",
+     "at": 1796307000000
+    },
+    "show": {
+     "group": "finished",
+     "kind": "to-install",
+     "tone": "orange",
+     "line": "Done, not on your iPad yet · {when}",
+     "step": false
+    }
+   },
+   "group": "finished",
+   "tone": "orange",
+   "kind": "to-install",
+   "text": "Done, not on your iPad yet · Today 14:05"
+  },
+  {
+   "what": "done and installed",
+   "stored": {
+    "id": "installed",
+    "state": "done",
+    "ship": {
+     "state": "installed",
+     "text": "iPad + iPhone",
+     "at": 1796307600000
+    },
+    "startedAt": 1796299200000,
+    "endedAt": 1796304000000,
+    "finishedAt": 1796304000000
+   },
+   "row": {
+    "id": "installed",
+    "state": "done",
+    "startedAt": 1796299200000,
+    "endedAt": 1796304000000,
+    "finishedAt": 1796304000000,
+    "ship": {
+     "state": "installed",
+     "text": "iPad + iPhone",
+     "at": 1796307600000
+    },
+    "show": {
+     "group": "finished",
+     "kind": "installed",
+     "tone": "green",
+     "line": "Done and installed (iPad + iPhone) · {ship}",
+     "step": false
+    }
+   },
+   "group": "finished",
+   "tone": "green",
+   "kind": "installed",
+   "text": "Done and installed (iPad + iPhone) · Today 14:20"
+  },
+  {
+   "what": "installed, no words",
+   "stored": {
+    "id": "installed2",
+    "state": "done",
+    "ship": {
+     "state": "installed",
+     "text": "",
+     "at": 1796216400000
+    },
+    "startedAt": 1796202000000,
+    "endedAt": 1796212800000,
+    "finishedAt": 1796212800000
+   },
+   "row": {
+    "id": "installed2",
+    "state": "done",
+    "startedAt": 1796202000000,
+    "endedAt": 1796212800000,
+    "finishedAt": 1796212800000,
+    "ship": {
+     "state": "installed",
+     "text": "",
+     "at": 1796216400000
+    },
+    "show": {
+     "group": "finished",
+     "kind": "installed",
+     "tone": "green",
+     "line": "Done and installed · {ship}",
+     "step": false
+    }
+   },
+   "group": "finished",
+   "tone": "green",
+   "kind": "installed",
+   "text": "Done and installed · Yesterday 13:00"
+  },
+  {
+   "what": "stopped on purpose",
+   "stored": {
+    "id": "stopped",
+    "state": "stopped",
+    "startedAt": 1796248800000,
+    "endedAt": 1796249400000,
+    "finishedAt": 1796249400000
+   },
+   "row": {
+    "id": "stopped",
+    "state": "stopped",
+    "startedAt": 1796248800000,
+    "endedAt": 1796249400000,
+    "finishedAt": 1796249400000,
+    "show": {
+     "group": "finished",
+     "kind": "stopped",
+     "tone": "grey",
+     "line": "Stopped · {when}",
+     "step": true
+    }
+   },
+   "group": "finished",
+   "tone": "grey",
+   "kind": "stopped",
+   "text": "Stopped · Yesterday 22:10"
+  },
+  {
+   "what": "its session ended",
+   "stored": {
+    "id": "session",
+    "state": "stopped",
+    "stopBy": "auto",
+    "startedAt": 1796248800000,
+    "endedAt": 1796252400000,
+    "finishedAt": 1796252400000,
+    "act": {
+     "text": "Its session ended",
+     "at": 1796252400000
+    }
+   },
+   "row": {
+    "id": "session",
+    "state": "stopped",
+    "startedAt": 1796248800000,
+    "endedAt": 1796252400000,
+    "finishedAt": 1796252400000,
+    "show": {
+     "group": "finished",
+     "kind": "stopped",
+     "tone": "grey",
+     "line": "Stopped · {when}",
+     "step": true
+    }
+   },
+   "group": "finished",
+   "tone": "grey",
+   "kind": "stopped",
+   "text": "Stopped · Yesterday 23:00"
+  },
+  {
+   "what": "a batch job counts (#1786)",
+   "stored": {
+    "id": "batch",
+    "label": "N64 regression",
+    "state": "running",
+    "startedAt": 1796307240000,
+    "lastAt": 1796309820000,
+    "stateAt": 1796307240000,
+    "auto": true,
+    "progress": {
+     "done": 37,
+     "total": 120,
+     "item": "Mario Kart 64 track 5",
+     "unit": "songs",
+     "at": 1796309820000
+    }
+   },
+   "row": {
+    "id": "batch",
+    "label": "N64 regression",
+    "state": "running",
+    "startedAt": 1796307240000,
+    "lastAt": 1796309820000,
+    "stateAt": 1796307240000,
+    "progress": {
+     "done": 37,
+     "total": 120,
+     "item": "Mario Kart 64 track 5",
+     "unit": "songs",
+     "at": 1796309820000
+    },
+    "show": {
+     "group": "working",
+     "kind": "working",
+     "tone": "green",
+     "line": "37 of 120 songs · last: Mario Kart 64 track 5 · {last-ago}",
+     "step": false,
+     "bar": {
+      "done": 37,
+      "total": 120
+     }
+    }
+   },
+   "group": "working",
+   "tone": "green",
+   "kind": "working",
+   "text": "37 of 120 songs · last: Mario Kart 64 track 5 · 3m ago"
+  },
+  {
+   "what": "a background job runs (Work panel)",
+   "stored": {
+    "id": "bjob1",
+    "auto": true,
+    "state": "running",
+    "startedAt": 1796309400000,
+    "lastAt": 1796309880000,
+    "stateAt": 1796309400000,
+    "task": {
+     "type": "shell",
+     "mtime": 1796309880000,
+     "tail": [
+      "row 9"
+     ]
+    }
+   },
+   "row": {
+    "id": "bjob1",
+    "state": "running",
+    "startedAt": 1796309400000,
+    "lastAt": 1796309880000,
+    "stateAt": 1796309400000,
+    "worker": "job",
+    "tail": [
+     "row 9"
+    ],
+    "show": {
+     "group": "working",
+     "kind": "working",
+     "tone": "green",
+     "line": "Running in the background · last output {last-ago}",
+     "step": false
+    }
+   },
+   "group": "working",
+   "tone": "green",
+   "kind": "working",
+   "text": "Running in the background · last output 2m ago"
+  },
+  {
+   "what": "a background job failed with its exit code (Work panel)",
+   "stored": {
+    "id": "bjob2",
+    "auto": true,
+    "state": "failed",
+    "startedAt": 1796306400000,
+    "endedAt": 1796308200000,
+    "finishedAt": 1796308200000,
+    "stateAt": 1796308200000,
+    "act": {
+     "text": "exit code 3",
+     "at": 1796308200000
+    },
+    "task": {
+     "type": "shell",
+     "exit": 3
+    }
+   },
+   "row": {
+    "id": "bjob2",
+    "state": "failed",
+    "startedAt": 1796306400000,
+    "endedAt": 1796308200000,
+    "finishedAt": 1796308200000,
+    "stateAt": 1796308200000,
+    "worker": "job",
+    "exit": 3,
+    "show": {
+     "group": "finished",
+     "kind": "failed",
+     "tone": "red",
+     "line": "Failed: exit code 3 · {when}",
+     "step": false
+    }
+   },
+   "group": "finished",
+   "tone": "red",
+   "kind": "failed",
+   "text": "Failed: exit code 3 · Today 14:30"
+  },
+  {
+   "what": "stalled: silent 40 min (to-do #176)",
+   "stored": {
+    "id": "stall-silent",
+    "auto": true,
+    "state": "running",
+    "startedAt": 1796306400000,
+    "lastAt": 1796307600000,
+    "stateAt": 1796306400000,
+    "stall": {
+     "reason": "silent",
+     "since": 1796307600000,
+     "at": 1796309400000
+    }
+   },
+   "row": {
+    "id": "stall-silent",
+    "state": "running",
+    "startedAt": 1796306400000,
+    "lastAt": 1796307600000,
+    "stateAt": 1796306400000,
+    "stall": {
+     "reason": "silent",
+     "since": 1796307600000
+    },
+    "show": {
+     "group": "working",
+     "kind": "stalled",
+     "tone": "orange",
+     "line": "stalled: silent since {stall} · last step {last-ago}",
+     "step": false
+    }
+   },
+   "group": "working",
+   "tone": "orange",
+   "kind": "stalled",
+   "text": "stalled: silent since 14:20 · last step 40m ago"
+  },
+  {
+   "what": "stalled: a permission open 15 min (to-do #176)",
+   "stored": {
+    "id": "stall-perm",
+    "auto": true,
+    "state": "running",
+    "startedAt": 1796306400000,
+    "lastAt": 1796309100000,
+    "stateAt": 1796306400000,
+    "prompt": {
+     "what": "Bash: git commit",
+     "at": 1796309100000,
+     "why": "timeout"
+    },
+    "stall": {
+     "reason": "waiting-permission",
+     "what": "Bash: git commit",
+     "since": 1796309100000,
+     "at": 1796309700000
+    }
+   },
+   "row": {
+    "id": "stall-perm",
+    "state": "running",
+    "startedAt": 1796306400000,
+    "lastAt": 1796309100000,
+    "stateAt": 1796306400000,
+    "stall": {
+     "reason": "waiting-permission",
+     "since": 1796309100000
+    },
+    "show": {
+     "group": "look",
+     "kind": "stalled",
+     "tone": "orange",
+     "line": "stalled: waiting-permission since {stall} · Bash: git commit (its card went unanswered)",
+     "step": false
+    }
+   },
+   "group": "look",
+   "tone": "orange",
+   "kind": "stalled",
+   "text": "stalled: waiting-permission since 14:45 · Bash: git commit (its card went unanswered)"
+  }
+ ],
+ "bare": [
+  {
+   "what": "old bridge: running",
+   "row": {
+    "id": "o1",
+    "state": "running",
+    "startedAt": 1796309460000
+   },
+   "group": "working",
+   "tone": "green",
+   "kind": "working",
+   "text": "Unknown state"
+  },
+  {
+   "what": "old bridge: waiting",
+   "row": {
+    "id": "o2",
+    "state": "waiting",
+    "startedAt": 1796309460000
+   },
+   "group": "working",
+   "tone": "green",
+   "kind": "waiting",
+   "text": "Unknown state"
+  },
+  {
+   "what": "old bridge: paused",
+   "row": {
+    "id": "o3",
+    "state": "paused",
+    "startedAt": 1796309460000,
+    "endedAt": 1796309940000
+   },
+   "group": "idle",
+   "tone": "grey",
+   "kind": "paused",
+   "text": "Unknown state"
+  },
+  {
+   "what": "old bridge: done",
+   "row": {
+    "id": "o4",
+    "state": "done",
+    "startedAt": 1796277600000,
+    "endedAt": 1796284800000
+   },
+   "group": "finished",
+   "tone": "grey",
+   "kind": "done",
+   "text": "Unknown state"
+  },
+  {
+   "what": "old bridge: failed",
+   "row": {
+    "id": "o5",
+    "state": "failed",
+    "startedAt": 1796166000000,
+    "endedAt": 1796169600000
+   },
+   "group": "finished",
+   "tone": "red",
+   "kind": "failed",
+   "text": "Unknown state"
+  },
+  {
+   "what": "old bridge: stopped last year",
+   "row": {
+    "id": "o6",
+    "state": "stopped",
+    "startedAt": 1764633600000,
+    "endedAt": 1764633900000
+   },
+   "group": "finished",
+   "tone": "grey",
+   "kind": "stopped",
+   "text": "Unknown state"
+  },
+  {
+   "what": "a state a newer bridge adds",
+   "row": {
+    "id": "o7",
+    "state": "napping",
+    "startedAt": 1796309460000
+   },
+   "group": "idle",
+   "tone": "grey",
+   "kind": "unknown",
+   "text": "Unknown state"
+  },
+  {
+   "what": "a token with no time behind it",
+   "row": {
+    "id": "o8",
+    "state": "running",
+    "startedAt": 1796309460000,
+    "show": {
+     "group": "working",
+     "kind": "working",
+     "tone": "green",
+     "line": "Working · last step {last-ago}"
+    }
+   },
+   "group": "working",
+   "tone": "green",
+   "kind": "working",
+   "text": "Working"
+  },
+  {
+   "what": "a broken show falls back",
+   "row": {
+    "id": "o9",
+    "state": "done",
+    "startedAt": 1796277600000,
+    "endedAt": 1796284800000,
+    "show": {
+     "group": "nowhere",
+     "line": 3
+    }
+   },
+   "group": "finished",
+   "tone": "grey",
+   "kind": "done",
+   "text": "Unknown state"
+  }
+ ],
+ "spans": [
+  {
+   "ms": 0,
+   "span": "under 1m",
+   "ago": "just now"
+  },
+  {
+   "ms": 59999,
+   "span": "under 1m",
+   "ago": "just now"
+  },
+  {
+   "ms": 60000,
+   "span": "1m",
+   "ago": "1m ago"
+  },
+  {
+   "ms": 3540000,
+   "span": "59m",
+   "ago": "59m ago"
+  },
+  {
+   "ms": 3600000,
+   "span": "1h 00m",
+   "ago": "1h 00m ago"
+  },
+  {
+   "ms": 3900000,
+   "span": "1h 05m",
+   "ago": "1h 05m ago"
+  },
+  {
+   "ms": 172740000,
+   "span": "47h 59m",
+   "ago": "47h 59m ago"
+  },
+  {
+   "ms": 172800000,
+   "span": "2d",
+   "ago": "2d ago"
+  },
+  {
+   "ms": 360000000,
+   "span": "4d",
+   "ago": "4d ago"
+  }
+ ]
+}

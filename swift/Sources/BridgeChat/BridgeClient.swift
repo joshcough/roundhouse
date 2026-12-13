@@ -1,0 +1,219 @@
+import Foundation
+
+/// This install's id for the bridge (#1189): made once, kept in UserDefaults.standard, sent as `x-nr-device` on every request. The
+/// bridge echoes it on a Worker message it hands to a song's chat, and `ChatForwards.isMine` runs only the ones this device sent —
+/// every device of an app polls the same inbox. A reinstall makes a new id: hand-offs from before it are then not this device's.
+public enum BridgeDevice {
+    static let key = "BridgeChat.deviceId"
+    public static let id: String = {
+        if let s = UserDefaults.standard.string(forKey: key), !s.isEmpty, s.count <= 64 { return s }
+        let s = "n" + UUID().uuidString.replacingOccurrences(of: "-", with: "").lowercased().prefix(20)
+        UserDefaults.standard.set(s, forKey: key)
+        return s
+    }()
+}
+
+public final class BridgeClient: Sendable {
+    public let config: BridgeConfig
+    private let transport: ChatTransport
+
+    public init(config: BridgeConfig, transport: ChatTransport = URLSessionTransport()) {
+        self.config = config
+        self.transport = transport
+    }
+
+    // MARK: requests
+
+    func url(_ path: String) -> URL {
+        var s = config.baseURL.absoluteString
+        while s.hasSuffix("/") { s.removeLast() }
+        return URL(string: s + path) ?? config.baseURL
+    }
+
+    func request(_ method: String, _ path: String, body: Data? = nil, job: String? = nil,
+                 timeout: TimeInterval? = nil, contentType: String = "application/json") -> URLRequest {
+        var r = URLRequest(url: url(path))
+        r.httpMethod = method
+        r.httpBody = body
+        if body != nil { r.setValue(contentType, forHTTPHeaderField: "Content-Type") }
+        r.setValue(config.sessionKey, forHTTPHeaderField: "x-nr-song")
+        r.setValue(config.appId, forHTTPHeaderField: "x-nr-app")
+        r.setValue(BridgeDevice.id, forHTTPHeaderField: "x-nr-device")   // this install's own id: a Worker message handed to a song chat (#1189) runs on the device that sent it, alone
+        if let k = BridgeAppKey.key(for: config.baseURL) { r.setValue(k, forHTTPHeaderField: BridgeAppKey.header) }   // this app's own proof that a tap is his (bridge/actor.mjs; AppKey.swift)
+        if let job { r.setValue(job, forHTTPHeaderField: "x-nr-job") }
+        if let t = config.token, !t.isEmpty { r.setValue("Bearer \(t)", forHTTPHeaderField: "Authorization") }
+        if let timeout { r.timeoutInterval = timeout }
+        return r
+    }
+
+    /// The chat-completions body. The system message goes first.
+    public func body(system: String, messages: [JSONValue], tools: [ToolSpec]) -> JSONValue {
+        .object(["model": .string(config.model), "stream": .bool(true),
+                 "messages": .array([.object(["role": .string("system"), "content": .string(system)])] + messages),
+                 "tools": .array(tools.map(\.wire))])
+    }
+
+    /// A request that ended because its task was cancelled (the view went away), however it surfaced: never "unreachable".
+    public static func isCancellation(_ e: Error) -> Bool {
+        if e is CancellationError { return true }
+        if let u = e as? URLError, u.code == .cancelled { return true }
+        let n = e as NSError
+        return n.domain == NSURLErrorDomain && n.code == NSURLErrorCancelled
+    }
+
+    static func mapError(_ e: Error) -> Error {
+        if e is CancellationError || e is BridgeError { return e }
+        if let u = e as? URLError {
+            if u.code == .cancelled { return CancellationError() }
+            if u.code == .timedOut { return BridgeError.timeout }
+            // A socket iOS closed behind the app's back (backgrounded mid-reply) is a drop, not an unreachable Mac.
+            if u.code == .networkConnectionLost { return BridgeError.interrupted }
+        }
+        return BridgeError.unreachable
+    }
+
+    /// One whole (non-stream) exchange: status and the body text.
+    func exchange(_ req: URLRequest) async throws -> (Int, String) {
+        do {
+            let (status, lines) = try await transport.send(req)
+            var out: [String] = []
+            for try await l in lines { out.append(l) }
+            return (status, out.joined(separator: "\n"))
+        } catch { throw Self.mapError(error) }
+    }
+
+    /// POST /v1/apns/register: hand the bridge this device's push token. `ok` when it took it; `push` is the bridge's
+    /// own answer to "is push set up on the Mac" (nil when the reply did not say).
+    func registerPush(_ body: Data) async throws -> (ok: Bool, push: Bool?) {
+        let (status, text) = try await exchange(request("POST", "/v1/apns/register", body: body, timeout: 15))
+        guard status == 200 else { return (false, nil) }
+        return (true, JSONValue.parse(text)?["push"]?.bool)
+    }
+
+    static func message(_ text: String) -> String? {
+        JSONValue.parse(text)?["error"]?["message"]?.string
+    }
+    /// The error's code word (to-do #195: every bridge error carries one; "already-open", "bad-reply", "slow-down", …).
+    /// Switch on this, never on the message's words.
+    public static func errorCode(_ text: String) -> String? {
+        JSONValue.parse(text)?["error"]?["code"]?.string
+    }
+
+    // MARK: streaming chat
+
+    /// POST /v1/chat/completions. Throws before the first event on a non-200; ends with `.done`.
+    /// A stream that ends without [DONE] throws `.interrupted`.
+    public func stream(body: JSONValue, job: String) -> AsyncThrowingStream<BridgeEvent, Error> {
+        let data = (try? JSONEncoder().encode(body)) ?? Data()
+        let req = request("POST", "/v1/chat/completions", body: data, job: job)
+        let transport = self.transport
+        return AsyncThrowingStream { cont in
+            let t = Task {
+                do {
+                    let (status, lines) = try await transport.send(req)
+                    if status != 200 {
+                        var text: [String] = []
+                        for try await l in lines { text.append(l) }
+                        throw BridgeError.http(status, Self.message(text.joined(separator: "\n")))
+                    }
+                    var parser = SSEParser()
+                    for try await l in lines {
+                        for e in parser.feed(l) { cont.yield(e) }
+                        if parser.finished { break }
+                    }
+                    if parser.finished { cont.finish() } else { cont.finish(throwing: BridgeError.interrupted) }
+                } catch { cont.finish(throwing: Self.mapError(error)) }
+            }
+            cont.onTermination = { _ in t.cancel() }
+        }
+    }
+
+    // MARK: jobs
+
+    public func job(_ id: String) async throws -> JobStatus {
+        let (status, text) = try await exchange(request("GET", "/v1/jobs/\(id)", timeout: 15))
+        if status == 404 { return .notFound }
+        guard status == 200 else { throw BridgeError.http(status, Self.message(text)) }
+        guard let j = JSONValue.parse(text) else { throw BridgeError.badResponse }
+        let t = j["text"]?.string ?? ""
+        switch j["status"]?.string {
+        case "running": return .running(text: t)
+        case "error": return .failed(j["error"]?.string ?? j["error"]?["message"]?.string ?? "error")
+        case "done":
+            var calls: [ToolCall] = []
+            for (i, c) in (j["result"]?["tool_calls"]?.array ?? []).enumerated() {
+                let f = c["function"] ?? c
+                guard let name = f["name"]?.string else { continue }
+                var args = "{}"
+                if let a = f["arguments"] { args = a.string ?? a.text }
+                calls.append(ToolCall(id: c["id"]?.string ?? "call_\(i)", name: name, arguments: args))
+            }
+            return .done(text: j["result"]?["content"]?.string ?? t, calls: calls)
+        default: throw BridgeError.badResponse
+        }
+    }
+
+    public func stop(job id: String) async {
+        _ = try? await exchange(request("DELETE", "/v1/jobs/\(id)", timeout: 10))
+    }
+
+    // MARK: other endpoints
+
+    /// POST /v1/terminal {text} -> what the bridge answered (`now`: what Claude Code is doing).
+    @discardableResult
+    public func postTerminal(_ text: String, replyTo: ReplyRef? = nil) async throws -> TerminalPosted {
+        struct Body: Encodable { let text: String; let app: String; let replyTo: ReplyRef? }
+        let enc = JSONEncoder(); enc.outputFormatting = .sortedKeys
+        let body = try enc.encode(Body(text: text, app: config.appId, replyTo: replyTo))
+        let (status, t) = try await exchange(request("POST", "/v1/terminal", body: body, timeout: 15))
+        guard status == 200 else { throw BridgeError.http(status, Self.message(t)) }
+        return (try? JSONDecoder().decode(TerminalPosted.self, from: Data(t.utf8))) ?? TerminalPosted()
+    }
+
+    /// POST /v1/inbox/react {note, emoji} (#1814): his tapback on note `note`; "" takes it off. Throws on anything but 200.
+    public func react(note: Int, emoji: String) async throws {
+        let enc = JSONEncoder(); enc.outputFormatting = .sortedKeys
+        let body = try enc.encode(["note": String(note), "emoji": emoji])
+        let (status, t) = try await exchange(request("POST", "/v1/inbox/react", body: body, timeout: 15))
+        guard status == 200 else { throw BridgeError.http(status, Self.message(t)) }
+    }
+
+    /// POST /v1/terminal {app: "front-desk", src, label, text}: this app's message to the shared Front Desk.
+    public func postDesk(_ text: String, label: String) async throws -> DeskPosted {
+        let enc = JSONEncoder(); enc.outputFormatting = .sortedKeys
+        let body = try enc.encode(["text": text, "app": "front-desk", "src": config.appId, "label": label])
+        let (status, t) = try await exchange(request("POST", "/v1/terminal", body: body, timeout: 15))
+        guard status == 200 else { throw BridgeError.http(status, Self.message(t)) }
+        return (try? JSONDecoder().decode(DeskPosted.self, from: Data(t.utf8))) ?? DeskPosted()
+    }
+
+    /// GET /v1/desk?since=<t ms>: the thread's live window (rows with t >= since).
+    public func desk(since: Double) async throws -> DeskWindow {
+        let (status, t) = try await exchange(request("GET", "/v1/desk?since=\(Int64(max(0, since)))", timeout: 8))
+        guard status == 200 else { throw BridgeError.http(status, Self.message(t)) }
+        guard let w = try? JSONDecoder().decode(DeskWindow.self, from: Data(t.utf8)) else { throw BridgeError.badResponse }
+        return w
+    }
+
+    /// A one-off answer while the Front Desk is closed: one resumed session on the bridge, no tools, and the bridge itself
+    /// writes the answer into the thread (so the reply is not read here). Waits for the job; errors are the caller's to ignore.
+    public func askOneOff(system: String, text: String, deskRow: Int, job: String) async throws {
+        let body = JSONValue.object(["model": .string(config.model), "stream": .bool(false),
+                                     "messages": .array([.object(["role": .string("system"), "content": .string(system)]),
+                                                         .object(["role": .string("user"), "content": .string(text)])])])
+        var req = request("POST", "/v1/chat/completions", body: (try? JSONEncoder().encode(body)) ?? Data(), job: job)
+        req.setValue("front-desk-oneoff", forHTTPHeaderField: "x-nr-song")
+        req.setValue("front-desk", forHTTPHeaderField: "x-nr-app")
+        req.setValue(String(deskRow), forHTTPHeaderField: "x-nr-desk")
+        let (status, t) = try await exchange(req)
+        guard status == 200 else { throw BridgeError.http(status, Self.message(t)) }
+    }
+
+    /// GET /v1/models -> the model ids.
+    public func models() async throws -> [String] {
+        let (status, t) = try await exchange(request("GET", "/v1/models", timeout: 8))
+        guard status == 200 else { throw BridgeError.http(status, Self.message(t)) }
+        guard let j = JSONValue.parse(t), let d = j["data"]?.array else { throw BridgeError.badResponse }
+        return d.compactMap { $0["id"]?.string }
+    }
+}

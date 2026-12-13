@@ -1,0 +1,45 @@
+#!/bin/sh
+# .githooks/pre-push: before any push, (1) refuse a push to main or master (ship through a pull request;
+# a free private repo has no branch protection), then (2) run this repo's
+# FAST tests (lints and the quick unit suite, well under a minute) so a branch never reaches CI red.
+# Install it with: git config core.hooksPath .githooks
+# The tests run on the worktree as it is; a dirty tree or a push of something other than HEAD gets a warning.
+# Overrides, for a human who means it: ALLOW_MAIN_PUSH=1 (push main), SKIP_FAST_TESTS=1 (no tests). Never for a worker.
+refs=$(cat)
+if [ "${ALLOW_MAIN_PUSH:-}" != 1 ]; then
+  for r in $(printf '%s\n' "$refs" | awk '{print $3}'); do
+    case "$r" in refs/heads/main|refs/heads/master)
+      echo "pre-push: pushes to ${r#refs/heads/} are refused; open a pull request." >&2
+      exit 1 ;;
+    esac
+  done
+fi
+# Only branch updates are tested (a delete or a tag push is not).
+printf '%s\n' "$refs" | awk '$3 ~ /^refs\/heads\// && $2 !~ /^0+$/ {f=1} END {exit !f}' || exit 0
+if [ "${SKIP_FAST_TESTS:-}" = 1 ]; then echo "pre-push: SKIP_FAST_TESTS=1: fast tests skipped" >&2; exit 0; fi
+cd "$(git rev-parse --show-toplevel)" || exit 1
+# git hands a hook GIT_DIR (and more) when pushing from a worktree: a test that runs git in a scratch repo would
+# otherwise act on THIS repo, and even push to its origin. Clear them; git finds the repo from the cwd.
+unset $(git rev-parse --local-env-vars) NODE_TEST_CONTEXT   # and a node test runner's, if a test drives this hook
+head=$(git rev-parse HEAD)
+printf '%s\n' "$refs" | awk -v h="$head" '$3 ~ /^refs\/heads\// && $2 !~ /^0+$/ && $2 != h {f=1} END {exit !f}' && echo "pre-push: warning: pushing a commit that is not HEAD; the tests ran on HEAD's worktree" >&2
+[ -n "$(git status --porcelain --untracked-files=no)" ] && echo "pre-push: warning: uncommitted changes; the tests ran on the worktree, not the pushed commit" >&2
+start=$(date +%s)
+log=$(mktemp "${TMPDIR:-/tmp}/pre-push.XXXXXX")
+step() { # step <label> <command...>: quiet when it passes, its output when it fails
+  printf 'pre-push: %s ... ' "$1" >&2; shift
+  if "$@" >"$log" 2>&1; then echo ok >&2; else echo FAILED >&2; tail -n 60 "$log" >&2; rm -f "$log"
+    echo "pre-push: fast tests failed after $(( $(date +%s) - start ))s; push refused. Fix them and push again." >&2; exit 1; fi
+}
+# The unit files, minus the slow ones (each 18-93 s alone; CI runs every file): about 30 s on 8 at a time.
+SLOW='bridge|asks|transcribe|parts|stems|awake'
+# For claude-skills/tools/pr-gate.sh (it does not run these files again; keep skips equal to SLOW):
+# pr-gate: fast covers ^tests/[^/]*\.test\.mjs$
+# pr-gate: fast skips ^tests/(bridge|asks|transcribe|parts|stems|awake)\.test\.mjs$
+step "node syntax (bridge/ tools/ web/ *.mjs)" sh -c 'for f in bridge/*.mjs tools/*.mjs web/*.mjs; do [ -e "$f" ] || continue; node --check "$f" || exit 1; done'
+step "shell syntax (tools/*.sh, term-watch.sh under zsh)" sh -c 'for f in tools/*.sh; do [ "$f" = tools/term-watch.sh ] || bash -n "$f" || exit 1; done; ! command -v zsh >/dev/null || zsh -n tools/term-watch.sh'
+# TEST_CONCURRENCY: claude-skills/tools/pr-gate.sh sets 2 (the user's Mac locked up under heavier runs); a plain push uses 8.
+step "quick unit tests (tests/*.test.mjs but $SLOW)" sh -c "node --test --test-concurrency=${TEST_CONCURRENCY:-8} \$(ls tests/*.test.mjs | grep -v -E 'tests/($SLOW)\.test\.mjs\$')"
+rm -f "$log"
+echo "pre-push: fast tests passed in $(( $(date +%s) - start ))s" >&2
+exit 0

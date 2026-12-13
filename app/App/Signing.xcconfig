@@ -1,0 +1,4 @@
+// Signing for the app targets (App/project.yml configFiles). Leave DEVELOPMENT_TEAM empty here: put your Apple team id
+// in Signing.local.xcconfig (gitignored), e.g. by copying Signing.local.xcconfig.example.
+DEVELOPMENT_TEAM =
+#include? "Signing.local.xcconfig"

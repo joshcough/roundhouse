@@ -1,0 +1,793 @@
+#!/usr/bin/env node
+// Claude Code hook for the one AI (#644). ONE script, dispatched on the input's hook_event_name:
+//   SessionStart       registers this session with the bridge as the AI (or learns another one is live)
+//                      and injects docs/one-ai-brief.md (under 10,000 characters, or Claude Code files it away)
+//   PreToolUse         guards: the daytime full/quick test run, an unasked --release install, AskUserQuestion in the
+//                      AI session, and the self-approval text guard; then the one-time grant check
+//   PermissionRequest  posts a card to the bridge and waits for the approver's Allow/Deny (fails to the Mac prompt), for
+//                      the registered AI's calls and its workers' (subagents: the same session_id). A worker's call left
+//                      to the terminal prompt (not the AI's, no decision path, or its card timed out) flags its row
+//                      instead, with the reason (promptFlag, read-only)
+//   --wait (a second, long PreToolUse entry, matcher AskUserQuestion, timeout 1860 s; work-ready plan A2): in card mode
+//                      the question becomes a card in the app; the tapped answer comes back as the deny reason (path F),
+//                      30 minutes at most. Only for the registered AI and only while ear.off is absent. Without --wait the
+//                      hook never waits on a question.
+//   PermissionDenied   posts a "blocked" card and exits at once (the grant wakes the AI through the watcher); with
+//                      --retry-cards a worker's refusal waits on its card and, on the person's Retry, lets the worker retry
+//                      (refusal cards, below); a refusal that stands flags the worker's row (refusedFlag)
+//   SubagentStop, SessionEnd   tell the bridge that asker stopped: a stopped subagent's open `permission` cards close
+//                      as "gone" (a `blocked` card stays for the user's Allow); SessionEnd closes the session's, none on /clear
+//   PostToolUse, UserPromptSubmit   hand-over check; Stop: the stop guard. (The old status-line refresh is gone: the
+//                      Agents panel shows running work.)
+//   Agents panel rows (#1610, agentRows): subagent events (Agent/Task spawn and launch, SubagentStart/Stop, a
+//                      subagent's tool calls, SendMessage, SubagentHandback, background work (any session's Bash,
+//                      Monitor or Workflow run, and the Stop / SubagentStop background_tasks list: the Work panel), SessionEnd,
+//                      PostToolUseFailure) are forwarded to POST /v1/agents/auto. Silent: prints nothing, so it cannot
+//                      allow, block or add context. Costs an ordinary main-session tool call nothing (no request; only the
+//                      capture switch's one stat); one request at most otherwise, run alongside the existing handler (500 ms cap, 1 s on
+//                      the subagent/session events), skipped when the heartbeat just failed. A subagent's steps are sent
+//                      at most once per 20 s per agent (Bash and Agent always). Off: STATE/auto-agents.off.
+//   Capture (step 0a): with STATE/hook-capture present (under 30 minutes old), every input is copied to
+//                      STATE/hook-capture.d/ (strings cut to 200 characters, 300 files at most), before the scope check.
+// Everything is scoped to sessions under the profile's roots (home: ~/work/night-roll) and skipped for the bridge's own
+// `claude -p` children (NR_BRIDGE_CHILD).
+//
+// The profile (work-ready plan B3a): STATE/hook.json, read once per run. No file = profile `home` = the behaviour above,
+// byte for byte. {"profile": "generic", "roots": ["~/work"]} is a second Mac: no home rules (no daytime test guard, no
+// --release guard, AskUserQuestion left to the terminal, the generic brief, the Stop guard only reminds), and messages
+// name the device ("Roundhouse"), never a person or a home device. Fields: profile, roots, cli, brief (home | generic | a
+// path | none), owner, device, askUserQuestion (deny | card | terminal; card needs the --wait entry, else it is terminal),
+// stopGuard (block | remind | off), guards {daytimeTests, releaseInstall}, apps (folder -> app, "*" for the rest).
+// The env knobs below still win. A hook.json that cannot be read as a profile makes the hook do nothing at all.
+// STATE/ear.off (any profile): the person is at the terminal, so the Stop guard is silent and SessionStart does not ask
+// for a watcher. It NEVER blocks Claude Code by crashing: any error exits 0 with no output, which on
+// PermissionRequest means the normal prompt and on the guards means "allowed".
+//
+// Test/ops knobs (all optional): BRIDGE_URL, BRIDGE_TOKEN, NR_HOOK_ROOT, NR_HOOK_STATE (terminal.json
+// and other state), NR_HOOK_CLI (the CLI named in the brief), NR_HOOK_BRIEF, NR_HOOK_NOW (a clock for the
+// daytime guard), NR_GRANT_MODE (allow|ask), NR_ASK_DEADLINE_MS, NR_ASK_WAIT, NR_ASK_RETRY_MS, NR_QUESTION_DEADLINE_MS,
+// NR_HOOK_TRACE (a file: one JSON line per bridge request {req, ms, end} and per sleep {sleep}, so a test checks what the
+// hook did, e.g. no retry and no wait on a dead bridge, instead of timing a node start on a loaded runner).
+import { spawnSync } from "node:child_process";
+import crypto from "node:crypto";
+import fs from "node:fs";
+import os from "node:os";
+import path from "node:path";
+import { DEFAULT_APP } from "./apps.mjs";
+import { AI_APPS, formatRows, readCursor, advanceCursor, setCursor } from "./ear-core.mjs";
+import { jobLabel, jobCommand, isCommandText, NO_COMMAND_LABEL } from "./job-label.mjs";
+import { inputHash, summaryOf as summaryOfCall } from "./call-hash.mjs";
+import { reportResult } from "./report-result.mjs";
+import { resolveBridge, BridgeTargetError, configDir, LEGACY_HOSTPORT } from "./bridge-target.mjs";
+
+const env = process.env;
+// Which bridge and state folder: tools/bridge-target.mjs (audit A1). A profile that names neither gets a hook that does
+// nothing at all (one line on stderr), never the other profile's bridge or state.
+const TARGET = (() => { try { return resolveBridge({need: ["url", "state"]}); } catch (err) { if (!(err instanceof BridgeTargetError)) throw err; process.stderr.write("bridge-hook: " + err.message + "\n"); process.exit(0); } })();
+const BRIDGE = TARGET.url;
+const HOSTPORT = TARGET.hostport; // in messages: the bridge this hook talks to, never a fixed port
+const STATE = TARGET.stateDir;
+const HOOK_DIR = path.dirname(new URL(import.meta.url).pathname);
+const tilde = p => String(p).startsWith("~/") ? path.join(os.homedir(), String(p).slice(2)) : String(p);
+function loadProfile() {
+  let raw; try { raw = fs.readFileSync(path.join(STATE, "hook.json"), "utf8"); } catch (err) { return err && err.code === "ENOENT" ? {profile: "home"} : null; }
+  let j; try { j = JSON.parse(raw); } catch { return null; }
+  if (!j || typeof j !== "object" || Array.isArray(j) || !["home", "generic", undefined].includes(j.profile)) return null;
+  const strs = v => Array.isArray(v) && v.length && v.every(x => typeof x === "string" && x);
+  if (j.roots !== undefined && !strs(j.roots)) return null;
+  return {...j, profile: j.profile || "home"};
+}
+const PROFILE = loadProfile();
+if (!PROFILE) process.exit(0); // unreadable hook.json: nothing at all, never the home rules by accident
+const HOME = PROFILE.profile === "home";
+const PRESET = HOME
+  ? {roots: [path.join(os.homedir(), "work/night-roll")], cli: path.join(os.homedir(), "work/night-roll/night-roll-daw/tools/claude-bridge.mjs"), brief: "home", askUserQuestion: "deny", stopGuard: "block", guards: {daytimeTests: true, releaseInstall: true}}
+  : {roots: [path.join(os.homedir(), "work")], cli: path.resolve(HOOK_DIR, "bridge.mjs"), brief: "generic", owner: "the user", device: "Roundhouse", askUserQuestion: "card", stopGuard: "remind", guards: {daytimeTests: false, releaseInstall: false}};
+const pick = (k, ok) => ok(PROFILE[k]) ? PROFILE[k] : PRESET[k];
+const ROOTS = env.NR_HOOK_ROOT ? [path.resolve(env.NR_HOOK_ROOT)] : (PROFILE.roots || PRESET.roots).map(r => path.resolve(tilde(r)));
+const ROOT = ROOTS[0];
+const CLI = env.NR_HOOK_CLI || (typeof PROFILE.cli === "string" && PROFILE.cli ? path.resolve(tilde(PROFILE.cli)) : PRESET.cli);
+const briefWord = pick("brief", v => typeof v === "string" && !!v);
+const BRIEF = env.NR_HOOK_BRIEF || (briefWord === "none" ? "" : briefWord === "home" ? new URL("../docs/one-ai-brief.md", import.meta.url).pathname : briefWord === "generic" ? new URL("../docs/ai-brief-generic.md", import.meta.url).pathname : path.resolve(tilde(briefWord)));
+const ASK_MODE = pick("askUserQuestion", v => ["deny", "card", "terminal"].includes(v));
+const STOP_MODE = pick("stopGuard", v => ["block", "remind", "off"].includes(v));
+const GUARDS = {...PRESET.guards, ...(PROFILE.guards && typeof PROFILE.guards === "object" ? Object.fromEntries(Object.entries(PROFILE.guards).filter(([, v]) => typeof v === "boolean")) : {})};
+const DEVICE = pick("device", v => typeof v === "string" && !!v.trim()) || "", OWNER = pick("owner", v => typeof v === "string" && !!v.trim()) || "";
+const Owner = OWNER.charAt(0).toUpperCase() + OWNER.slice(1);
+const earOffFile = () => { try { fs.statSync(path.join(STATE, "ear.off")); return true; } catch { return false; } };
+const GRANT_MODE = env.NR_GRANT_MODE === "ask" ? "ask" : "allow"; // what PreToolUse does with a grant: allow outright, or force the prompt (Phase 0 decides)
+const trace = o => { if (env.NR_HOOK_TRACE) try { fs.appendFileSync(env.NR_HOOK_TRACE, JSON.stringify(o) + "\n"); } catch {} };
+const sleep = ms => { trace({sleep: Math.max(0, ms)}); return new Promise(r => setTimeout(r, Math.max(0, ms))); };
+const STARTED = Date.now(), DEADLINE = STARTED + 3500; // the SessionStart and Stop entries have 5 s, node's start included
+const left = (cap = 3000) => Math.max(100, Math.min(cap, DEADLINE - Date.now()));
+const nowMs = () => { const t = env.NR_HOOK_NOW ? (Date.parse(env.NR_HOOK_NOW) || +env.NR_HOOK_NOW) : NaN; return Number.isFinite(t) ? t : Date.now(); };
+const emit = obj => fs.writeSync(1, JSON.stringify(obj));
+const under = (cwd, root) => typeof cwd === "string" && (cwd === root || cwd.startsWith(root + "/"));
+const rootOf = p => ROOTS.find(r => under(p, r)) || null; // the root a path is under (home has one)
+const inScope = ev => !!rootOf(ev.cwd) && !env.NR_BRIDGE_CHILD; // our sessions only, never the bridge's own children
+
+// Same cwd→app mapping the old status hook used. The app only names a card's default home; the approver's tap decides where notes go.
+// A generic profile maps a root's folder through `apps` ("*" for the rest), else everything is "chat".
+function appFor(cwd) {
+  if (!HOME) {
+    const r = rootOf(cwd), dir = r ? String(cwd).slice(r.length + 1).split("/")[0] : "", apps = PROFILE.apps && typeof PROFILE.apps === "object" ? PROFILE.apps : {};
+    const a = (dir && apps[dir]) || apps["*"] || "chat";
+    return typeof a === "string" && /^[\w-]{1,40}$/.test(a) ? a : "chat";
+  }
+  const m = new RegExp("^" + (rootOf(cwd) || ROOT).replace(/[.*+?^${}()|[\]\\]/g, "\\$&") + "/([^/]+)").exec(cwd || "");
+  if (!m) return DEFAULT_APP;
+  const dir = m[1];
+  if (dir === "night-roll-guitar" || /^g[a-z]+$/.test(dir)) return "guitar";
+  if (dir === "night-roll-tuner") return "tuner";
+  if (dir === "night-roll-chat") return "chat";
+  if (dir === "night-roll-piano") return "piano";
+  return DEFAULT_APP;
+}
+
+// ---- bridge client: {status, json} or null when unreachable. Never throws.
+async function bridge(method, p, body, timeoutMs = 3000) {
+  try {
+    const r = await fetch(BRIDGE + p, {method, headers: {"content-type": "application/json", ...(TARGET.token ? {authorization: "Bearer " + TARGET.token} : {})}, body: body == null ? undefined : JSON.stringify(body), signal: AbortSignal.timeout(timeoutMs)});
+    const text = await r.text();
+    let json = null; try { json = JSON.parse(text); } catch {}
+    trace({req: method + " " + p.split("?")[0], ms: timeoutMs, end: r.status});
+    return {status: r.status, json};
+  } catch (err) { trace({req: method + " " + p.split("?")[0], ms: timeoutMs, end: err && err.name === "TimeoutError" ? "timeout" : String(err && err.cause && err.cause.code || "error")}); return null; }
+}
+// What the session is told. Home: the words it has always had. Generic: the device, never a person's name or a home device.
+const W = HOME ? {
+  bridgeDown: "THE BRIDGE IS NOT ANSWERING on " + HOSTPORT + ", so this session is not registered as the AI. Do not start the watcher. Check `curl -s " + HOSTPORT + "/health`, and tell the user if the bridge is down.",
+  earOff: (s, cmd) => `The ear is off: no watcher has polled the bridge in the last ${s} s, so the user's messages are not reaching you. Start it now, alone in its own response, as a background command: \`${cmd}\`.`,
+  handOver: "The watcher was not running, so the bridge hook hands you these messages from the user's apps (answer them as usual):\n",
+  askDeny: "Don't ask on the Mac: the user is on the iPad. Ask him with `--say ... --app <app>` (or `--done <n>`), decide a sensible default and carry on.",
+  selfApprove: "Approvals are the user's alone, from the iPad: a command must not call a card's /v1/asks/<id> URL.",
+  grant: "The user allowed exactly this call on the iPad (one time).",
+  unreadable: "The bridge's answer was unreadable, so this was denied. Do other work; ask the user with --say if you need it.",
+  denied: "The user denied this on the iPad. Do other work; ask him with --say if you need it.",
+  timeout: "The user didn't answer on the iPad within 10 min. Carry on with other work, --say what you need, retry later.",
+  answered: a => `Answered on the iPad: ${a}. Carry on with that answer; do not ask again.`,
+  noAnswer: "No answer on the iPad yet. Pick the safest default and say which, or wait: the answer will arrive as an ANSWER row.",
+  answeredRow: n => `Answered on the iPad; the answer came as ANSWER row #${n}. Read it there and carry on with it; do not ask again.`,
+} : {
+  bridgeDown: "THE BRIDGE IS NOT ANSWERING on " + HOSTPORT + ", so this session is not registered as the AI. Do not start the watcher. Check `curl -s " + HOSTPORT + "/health`, and say so if the bridge is down.",
+  earOff: (s, cmd) => `The ear is off: no watcher has polled the bridge in the last ${s} s, so messages from ${DEVICE} are not reaching you. Start it now, alone in its own response, as a background command: \`${cmd}\`.`,
+  handOver: `The watcher was not running, so the bridge hook hands you these messages from ${DEVICE} (answer them as usual):\n`,
+  askDeny: `Don't ask at the terminal: ${OWNER} answers in ${DEVICE}. Ask with \`--say ... --app <app>\` (or \`--done <n>\`), decide a sensible default and carry on.`,
+  selfApprove: `Approvals come only from ${OWNER}, in ${DEVICE}: a command must not call a card's /v1/asks/<id> URL.`,
+  grant: `${Owner} allowed exactly this call in ${DEVICE} (one time).`,
+  unreadable: "The bridge's answer was unreadable, so this was denied. Do other work; ask with --say if you need it.",
+  denied: `${Owner} denied this in ${DEVICE}. Do other work; ask with --say if you need it.`,
+  timeout: `${Owner} didn't answer in ${DEVICE} within 10 min. Carry on with other work, --say what you need, retry later.`,
+  answered: a => `Answered in ${DEVICE}: ${a}. Carry on with that answer; do not ask again.`,
+  noAnswer: `No answer in ${DEVICE} yet. Pick the safest default and say which, or wait: the answer will arrive as an ANSWER row.`,
+  answeredRow: n => `Answered in ${DEVICE}; the answer came as ANSWER row #${n}. Read it there and carry on with it; do not ask again.`,
+};
+async function isAI(ev) { return (await aiCheck(ev)) === "yes"; }
+// "yes" this session is the registered AI's, "no" it is not, "down" the bridge did not answer (a worker's row says so)
+async function aiCheck(ev) { const r = await bridge("GET", "/v1/ai-session", null, 2000); return !(r && r.status === 200 && r.json) ? "down" : ev.session_id && r.json.session === ev.session_id ? "yes" : "no"; }
+
+// the grant hash (rtk's prefix left out) and a card's summary: tools/call-hash.mjs, shared with the bridge
+const summaryOf = (tool, input) => summaryOfCall(tool, input).slice(0, 1000);
+// The plain-words line of a card: the tool call's own description, else a phrase from the tool name (kept apart from the block reason).
+function whatOf(tool, input) {
+  const i = input || {}, d = String(i.description || "").replace(/\s+/g, " ").trim();
+  if (d) return d.slice(0, 300);
+  const file = summaryOf(tool, i).replace(/\s+/g, " ").slice(0, 100);
+  if (tool === "Bash") return "Run a shell command";
+  if (/^(Edit|MultiEdit|Write|NotebookEdit)$/.test(tool)) return (tool === "Write" ? "Write " : "Edit ") + (file || "a file");
+  if (tool === "Read") return "Read " + (file || "a file");
+  if (/^(WebFetch|WebSearch)$/.test(tool)) return file ? "Look up " + file : "Look something up online";
+  return tool ? "Use " + tool : "Do something";
+}
+const cardFor = (ev, kind, extra) => ({kind, session: ev.session_id, agent_id: ev.agent_id || "", agent_type: ev.agent_type || "", cwd: ev.cwd, repo: String(ev.cwd).slice((rootOf(ev.cwd) || ROOT).length + 1).split("/")[0], app: appFor(ev.cwd), tool: ev.tool_name, summary: summaryOf(ev.tool_name, ev.tool_input), what: whatOf(ev.tool_name, ev.tool_input), detail: String((ev.tool_input && ev.tool_input.description) || "").slice(0, 1000), hash: inputHash(ev.tool_input), ...extra});
+
+// ---- SessionStart
+async function sessionStart(ev) {
+  if (!inScope(ev) || ev.agent_id) return; // a subagent's compaction is not the AI starting: it must never register or start a watcher
+  // The terminal tab's id (iTerm/Terminal.app/tmux set one per tab, and it survives /clear, which gives the session a new
+  // id): the bridge lets the same tab re-register over its own live watcher, and refuses any other tab (409).
+  const terminal = env.TMUX_PANE || env.ITERM_SESSION_ID || env.TERM_SESSION_ID || "";
+  const r = await bridge("POST", "/v1/ai-session", {session: ev.session_id, terminal, pid: process.ppid}, 2000);
+  let role;
+  if (!r) role = W.bridgeDown;
+  else if (r.status === 200) {
+    // after a compaction (or resume/clear) the old watcher may still be running: starting a second one would split the
+    // messages, so say which it is, and hand back what is owed (#1753 B.4)
+    const s = ev.source && ev.source !== "startup" ? await bridge("GET", "/v1/ai-session", null, left(800)) : null;
+    const running = !!(s && s.json && "earParked" in s.json && earOn(s.json));
+    role = "YOU ARE THE ONE AI. The bridge has registered this session (" + ev.session_id + "). " + (earOffFile() ? "The ear is off on purpose (" + path.join(STATE, "ear.off") + " exists: the person is at the terminal), so do not start the watcher. Delete that file to listen to the chat again, then start it: `" + WATCH_CMD + "`." : running
+      ? "The watcher is running (it polled the bridge " + Math.max(0, Math.round((nowMs() - (s.json.earAt || nowMs())) / 1000)) + " s ago): do NOT start a second one. When it next exits, start it again as usual."
+      : "Start the watcher now, alone in its own response, as a background command: `" + WATCH_CMD + "`." + (STOP_MODE === "block" ? " A turn cannot end without it (the Stop hook checks)." : ""));
+    if (s && s.json && s.json.owed > 0 && DEADLINE - Date.now() > 300) { const owed = await owedText(3000); if (owed) role += "\n\n" + owed; }
+  }
+  else if (r.status === 409) role = "ANOTHER AI SESSION IS LIVE (" + ((r.json && r.json.error && r.json.error.message) || "registered with the bridge") + "). Do NOT start a watcher and do not answer the apps' messages; this session is for your own work. If that session is gone, rerun the watcher with --takeover.";
+  else role = "The bridge refused to register this session (HTTP " + r.status + "). Do not start the watcher.";
+  let brief = ""; try { if (BRIEF) brief = fs.readFileSync(BRIEF, "utf8").replaceAll(LEGACY_HOSTPORT, HOSTPORT); } catch {} // the briefs name the default bridge; a second bridge (BRIDGE_URL) gets its own
+  if (!HOME) brief = brief.replaceAll("{{WATCH}}", WATCH_CMD).replaceAll("{{CLI}}", CLI).replaceAll("{{EAR_OFF}}", path.join(STATE, "ear.off"));
+  const room = 9500 - role.length - 2;
+  if (brief.length > room) brief = brief.slice(0, Math.max(0, room));
+  emit({hookSpecificOutput: {hookEventName: "SessionStart", additionalContext: (brief ? brief.trimEnd() + "\n\n" : "") + role}});
+}
+
+// ---- the ear's guard (#1753, docs/plans/2026-12-04-robust-watcher.md B). Main thread of the registered AI only; silent
+// when the bridge is down or too old to say (no earParked field), so a hook never blocks Claude Code by failing.
+const WATCH_CMD = HOME ? "zsh ~/work/night-roll/claude-bridge/tools/term-watch.sh" : "zsh " + path.join(HOOK_DIR, "term-watch.sh").replace(os.homedir() + "/", "~/"); // generic: the watcher beside this hook, wherever it was cloned
+const EAR_OFF_MS = +env.NR_EAR_OFF_MS > 0 ? +env.NR_EAR_OFF_MS : 45000; // a poll is stamped at its start and at its 25 s timeout, then the watcher sleeps 1 s (NR_EAR_OFF_MS: drills only)
+const CONTEXT_MAX = 9000; // Claude Code files away a hook's context past 10,000 characters
+const watcherTask = ev => (Array.isArray(ev.background_tasks) ? ev.background_tasks : []).some(t => t && /term-watch\.sh/.test(String(t.command || t.description || "")) && !DONE_TASK.test(String(t.status || "")));
+const earOn = j => !!(j.earParked || (j.earAt && nowMs() - j.earAt < EAR_OFF_MS));
+// rows → lines that fit in `room` characters; {lines, last} where last is the highest id that fitted (null: none fitted)
+function fitRows(msgs, room, opts) {
+  const kept = [];
+  for (const m of msgs) { const text = formatRows([...kept, m], opts).join("\n"); if (text.length > room) break; kept.push(m); }
+  if (!kept.length && msgs.length) { // one row bigger than the room: hand it over cut, or it would block every row after it
+    const m = msgs[0], over = formatRows([m], opts).join("\n").length - room, keep = Math.max(0, String(m.text || "").length - over - 200);
+    kept.push({...m, shot: m.shot ? String(m.shot).slice(0, 200) : m.shot, text: String(m.text || "").slice(0, keep) + " [cut: the full text is row #" + m.id + " in GET " + HOSTPORT + "/v1/terminal]"});
+  }
+  return {lines: kept.length ? formatRows(kept, opts) : [], ids: kept.map(m => m.id), last: kept.length ? kept[kept.length - 1].id : null, left: msgs.length - kept.length};
+}
+async function owedText(budget) { // the owed rows that fit, as watcher lines; the bridge stamps exactly those as shown (each is shown once)
+  const r = await bridge("GET", "/v1/ai-session/owed", null, left(800));
+  const msgs = r && r.status === 200 && r.json && Array.isArray(r.json.msgs) ? r.json.msgs : [];
+  if (!msgs.length) return "";
+  const f = fitRows(msgs, budget, {again: true});
+  await bridge("GET", "/v1/ai-session/owed?show=" + f.ids.join(","), null, left(600));
+  return "These messages are still owed (no --done or --read yet). Each is shown here once:\n" + f.lines.join("\n") + (f.left ? `\n(${f.left} more not shown: GET ${HOSTPORT}/v1/terminal for them)` : "") +
+    "\nAnswer each with `--done <n> \"text\"` or `--read <n>` if it needs no answer.";
+}
+async function stopGuard(ev) {
+  if (!inScope(ev) || ev.stop_hook_active || ev.agent_id) return; // once per stop: the bridge's ladder takes it from there
+  if (STOP_MODE === "off" || earOffFile()) return; // off, or the person is at the terminal on purpose
+  const s = await bridge("GET", "/v1/ai-session", null, left(800));
+  if (!s || s.status !== 200 || !s.json || s.json.session !== ev.session_id || !("earParked" in s.json)) return;
+  let on = watcherTask(ev) || earOn(s.json);
+  for (let waited = 0; !on && waited < 1500 && DEADLINE - Date.now() > 1600; waited += 500) { await sleep(500); const again = await bridge("GET", "/v1/ai-session", null, left(400)); on = !!(again && again.json && earOn(again.json)); } // an ear started in this same turn
+  const owed = s.json.owed > 0 && DEADLINE - Date.now() > 300 ? await owedText(CONTEXT_MAX - 400) : "";
+  if (on && !owed) return;
+  const off = on ? "" : W.earOff(EAR_OFF_MS / 1000, WATCH_CMD);
+  const reason = [off, owed].filter(Boolean).join("\n\n");
+  if (STOP_MODE === "remind") return emit({systemMessage: reason}); // a note, never a refusal
+  emit({decision: "block", reason});
+}
+// B.2: rows nobody handed over for 60 s (no ear) reach the main thread at its next tool call or prompt. Never a subagent:
+// The user's words go to the main thread only. The cursor moves as far as the rows that fit, so the watcher never prints them again.
+async function handOver(ev, beat) {
+  if (!inScope(ev) || ev.agent_id || !beat || !beat.json || !(beat.json.pending > 0) || beat.json.aiState === "live") return;
+  if (/term-watch\.sh|nr-watch/.test(String((ev.tool_input && ev.tool_input.command) || ""))) return; // the call that starts the watcher: it takes them
+  const cur = readCursor(STATE);
+  if (cur == null) return; // no cursor yet: the watcher's first start sets it
+  const r = await bridge("GET", `/v1/terminal?since=${cur}&app=${AI_APPS}&by=hook`, null, 1000);
+  const msgs = r && r.status === 200 && r.json && Array.isArray(r.json.msgs) ? r.json.msgs : [];
+  const ahead = r && r.status === 200 && r.json && r.json.ahead != null && Number.isFinite(+r.json.last); // our cursor is past the bridge's last row: bogus
+  if (ahead && !msgs.length) { setCursor(STATE, +r.json.last); return; }
+  if (!msgs.length) return;
+  const f = fitRows(msgs, CONTEXT_MAX - 600);
+  if (f.last == null) return;
+  const ctx = {hookSpecificOutput: {hookEventName: ev.hook_event_name, additionalContext: W.handOver + f.lines.join("\n") + `\nLAST ${f.last}` + (f.left ? `\n(${f.left} more come at your next tool call)` : "") + `\nThen start the watcher again, alone in its own response, as a background command: \`${WATCH_CMD}\`.`}};
+  if (ahead) { emit(ctx); setCursor(STATE, f.left ? msgs[f.ids.length].id - 1 : +r.json.last); return; } // back to the bridge's last (or just before the first row not shown)
+  emitThenAdvance(f.last, ctx);
+}
+function emitThenAdvance(last, obj) { emit(obj); advanceCursor(STATE, last); } // a kill between the two repeats rows (safe), never loses them
+
+// ---- PreToolUse
+const pre = (decision, reason) => emit({hookSpecificOutput: {hookEventName: "PreToolUse", permissionDecision: decision, permissionDecisionReason: reason}});
+function terminalRowFresh(n) {
+  try {
+    const j = JSON.parse(fs.readFileSync(path.join(STATE, "terminal.json"), "utf8"));
+    const m = (j.msgs || []).find(x => x.id === n);
+    return !!m && nowMs() - m.t < 48 * 3600 * 1000;
+  } catch { return false; }
+}
+// A background Bash job or a spawned agent shows up on the board under its description, so the description must say what
+// it does (the title is no longer guessed from the command). Foreground Bash is never refused.
+const GENERIC_DESC = new Set(["run command", "run a command", "run a shell command", "run shell command", "run bash command", "shell command", "bash command", "command", "background command", "background task", "background job", "task", "job", "polling", "poll", "wait", "waiting", "sleep", "running", "working", "run"]);
+const normDesc = x => String(x || "").toLowerCase().replace(/[^a-z0-9 ]+/g, " ").replace(/\s+/g, " ").trim();
+function badDescription(tool, input) {
+  if (tool === "Bash" ? !input.run_in_background : !SPAWN.has(tool)) return false;
+  const d = normDesc(input.description);
+  return d.split(" ").filter(Boolean).length < 3 || GENERIC_DESC.has(d) || (tool === "Bash" && d === normDesc(input.command));
+}
+async function preToolUse(ev) {
+  if (!inScope(ev)) return;
+  const tool = ev.tool_name, input = ev.tool_input || {};
+  if (badDescription(tool, input)) return pre("deny", "Add a plain description saying what this does and what it waits for, e.g. 'Wait for the CI run to finish'. It needs at least 3 words, not a generic one like 'Run command' or 'Polling', and not the command text.");
+  if (tool === "AskUserQuestion") { if (ASK_MODE === "deny" && await isAI(ev)) pre("deny", W.askDeny); return; } // terminal: the hook stays out and the question shows there; card: the --wait entry takes it
+  if (tool === "Bash") {
+    const cmd = String(input.command || "");
+    // The AI must not decide its own card. The bridge enforces that (decisions are taken only from the iPad's tailnet
+    // address); this is the courtesy stop for the accidental case: a URL naming a card (host:port or scheme, then
+    // /v1/asks/<id>). Mentioning the paths in a commit message or a grep is fine.
+    if (/(?:https?:\/\/|\b[\w.-]+:\d{2,5})[^\s'"`]*\/v1\/asks\/[\w-]+/i.test(cmd)) return pre("deny", W.selfApprove);
+    const hour = new Date(nowMs()).getHours();
+    // a script counts only as a command word: at the start or after a separator, and not inside a quoted string (a grep
+    // pattern, a commit message). Quoting is counted, not parsed: `sh -c '...'` slips by, which the brief covers.
+    const asCommand = re => { const m = new RegExp("(?:^|[\\s;&|])(" + re + ")").exec(cmd); if (!m) return false; const pre = cmd.slice(0, m.index + m[0].length - m[1].length); return (pre.split("'").length - 1) % 2 === 0 && (pre.split('"').length - 1) % 2 === 0; };
+    if (GUARDS.daytimeTests && hour >= 7 && hour < 23) {
+      const bareXcode = asCommand("xcodebuild\\b[^\\n;&|]*\\btest\\b") && !/-only-testing/.test(cmd);
+      if (asCommand("(?:\\S*/)?test\\.sh\\s+(?:full|quick)\\b") || bareXcode) return pre("deny", "Use tools/test.sh one <Target/Class>; full/quick runs are nightly only (#641)");
+    }
+    if (GUARDS.releaseInstall && asCommand("(?:\\S*/)?build-ipad\\.sh\\s[^\\n;&|]*--release\\b")) {
+      const m = /--(?:user|josh)-asked\s+(\d+)/.exec(cmd); // --josh-asked is the old name of the flag
+      if (!m || !terminalRowFresh(+m[1])) return pre("deny", "A --release install needs the user's ask: pass `--user-asked <n>`, where n is the terminal row (from the last 48 hours) in which the user asked for it.");
+    }
+  }
+  // a one-time OK the user gave on the iPad for exactly this call, by exactly this asker (the main thread, or that one worker: see PermissionDenied)
+  const q = new URLSearchParams({session: ev.session_id || "", agent: String(ev.agent_id || ""), tool: tool || "", hash: inputHash(ev.tool_input), ...(GRANT_MODE === "ask" ? {peek: "1"} : {})});
+  const g = await bridge("GET", "/v1/grants?" + q, null, 2000);
+  if (g && g.status === 200 && g.json && g.json.granted === true) pre(GRANT_MODE, W.grant);
+}
+
+// ---- PermissionRequest
+const permission = decision => emit({hookSpecificOutput: {hookEventName: "PermissionRequest", decision}});
+// Posts a card and long-polls it until it closes or the deadline passes (permission and question cards share it). Answers
+// the closed card's JSON, "timeout", "unreadable" (an answer that is not JSON), or null: the bridge is down, refused the
+// card, or cannot decide it, so the caller steps aside.
+async function awaitCard(card, deadline) {
+  const WAIT = env.NR_ASK_WAIT == null ? 25 : Math.max(0, +env.NR_ASK_WAIT || 0), RETRY = Math.max(50, +env.NR_ASK_RETRY_MS || 1000);
+  const first = await bridge("POST", "/v1/asks", card, 5000);
+  if (!first || first.status >= 300) return null; // the bridge is down or refuses (an older bridge: 400 on a question)
+  if (first.json && first.json.decidable === false) return "undecidable"; // no decision path on this bridge (loopback, work-ready plan A1): nobody could press the card
+  while (Date.now() < deadline) {
+    const left = deadline - Date.now(), wait = Math.min(WAIT, Math.floor(left / 1000));
+    const r = await bridge("GET", `/v1/asks/${card.id}?wait=${wait}`, null, (wait + 5) * 1000);
+    if (r && r.status === 404) { await bridge("POST", "/v1/asks", card, 5000); await sleep(Math.min(RETRY, deadline - Date.now())); continue; } // the bridge restarted: same id again
+    if (!r || r.status >= 300) { await sleep(Math.min(RETRY, deadline - Date.now())); continue; } // unreachable or 5xx mid-wait: keep trying until the deadline
+    const j = r.json;
+    if (!j || typeof j !== "object") return "unreadable";
+    if (j.status === "open") { if (!wait) await sleep(Math.min(200, deadline - Date.now())); continue; }
+    return j;
+  }
+  return "timeout";
+}
+async function permissionRequest(ev) {
+  if (!inScope(ev) || ev.tool_name === "AskUserQuestion") return; // normal Mac prompt
+  const ai = await aiCheck(ev);
+  if (ai !== "yes") return promptFlag(ev, ai === "down" ? "down" : "not-ai"); // normal Mac prompt (a worker's row says so): only the registered AI's own calls and its workers' become cards
+  const q = new URLSearchParams({session: ev.session_id, agent: String(ev.agent_id || ""), tool: ev.tool_name, hash: inputHash(ev.tool_input)});
+  const g = await bridge("GET", "/v1/grants?" + q, null, 2000); // a grant the user already gave (the auto-mode path that needs a prompt first)
+  if (g && g.status === 200 && g.json && g.json.granted === true) return permission({behavior: "allow"});
+  const DEADLINE = Math.max(500, +env.NR_ASK_DEADLINE_MS || 600000);
+  const deadline = Date.now() + DEADLINE, id = crypto.randomUUID();
+  // A worker's card ends on the bridge a little before the hook's own deadline, so the bridge has closed it ("expired": a
+  // late Allow is 409) before the prompt falls back to the terminal; never both answers for one call.
+  const cardEnd = ev.agent_id ? deadline - Math.min(3000, Math.floor(DEADLINE / 4)) : deadline;
+  const j = await awaitCard({...cardFor(ev, "permission"), id, expiresAt: cardEnd}, deadline);
+  if (j === null || j === "undecidable") return promptFlag(ev, j ? "no-path" : "down"); // the normal Mac prompt (no card: nobody could press one, or the bridge did not take it)
+  if (ev.agent_id && (j === "timeout" || j.status === "expired")) return promptFlag(ev, "timeout"); // a worker's unanswered card falls back to the terminal prompt (its row says so); the main session's is denied
+  const deny = message => permission({behavior: "deny", message, interrupt: false});
+  if (j === "unreadable") return deny(W.unreadable);
+  if (j === "timeout") return deny(TIMEOUT_MSG);
+  if (j.decision === "allow") return permission({behavior: "allow"}); // exactly "allow", nothing else
+  if (j.status === "gone") return deny("The bridge closed this card (it lost track of this waiting call). Retry it if you still need it.");
+  return deny(j.status === "expired" ? TIMEOUT_MSG : W.denied);
+}
+const TIMEOUT_MSG = W.timeout;
+// A background worker's call that waits on the terminal's permission prompt (no card: not the registered AI, or no
+// decision path). Its row is flagged "Waiting on a permission prompt at the terminal: <tool: masked command>" and the
+// bridge posts one chat note per prompt; the worker's next event clears it (agentRows, the stamp in STATE/agent-prompt/).
+// Read-only: no Approve button, nothing here decides (a decision is only ever a card's, on the approver's device).
+// Captured (Claude Code 2.1.345): a background subagent's PermissionRequest carries agent_id and agent_type, no tool_use_id.
+// The stamp STATE/agent-prompt/<agent id> holds the prompted call's key; stamps older than a day are cleared now and then.
+const promptStamp = agentId => path.join(STATE, "agent-prompt", agentId);
+const promptKey = (me, tool, input) => crypto.createHash("sha256").update(me + "|" + String(tool || "") + "|" + inputHash(input)).digest("hex").slice(0, 32);
+// "<tool>: <what>": a shell command masked (•••, its first line); a file's path; a page's host; else the tool's name
+// alone (never another tool's raw input: an MCP call's arguments may be a message or a query, review R5).
+function promptWhat(tool, input) {
+  const i = input && typeof input === "object" ? input : {}, name = String(tool || "").replace(/[^\w.:-]/g, "").slice(0, 60) || "a tool";
+  let body = "";
+  if (typeof i.command === "string" && /^(Bash|PowerShell)$/.test(name)) body = jobCommand(i.command);
+  else if (i.file_path || i.notebook_path) body = jobCommand(String(i.file_path || i.notebook_path));
+  else if (/^(WebFetch)$/.test(name)) { try { body = new URL(String(i.url)).host; } catch {} }
+  return (name + (body ? ": " + body : "")).slice(0, 200);
+}
+async function promptFlag(ev, why) {
+  const me = String(ev.agent_id || "");
+  if (!okId(me)) return; // the main session's own prompt is in front of the person already
+  try { fs.statSync(path.join(STATE, "auto-agents.off")); return; } catch {}
+  const key = promptKey(me, ev.tool_name, ev.tool_input), dir = path.dirname(promptStamp(me)), now = Date.now();
+  try {
+    fs.mkdirSync(dir, {recursive: true}); fs.writeFileSync(promptStamp(me), key);
+    if (Math.random() < 0.05) for (const n of fs.readdirSync(dir)) { const p = path.join(dir, n); try { if (now - fs.statSync(p).mtimeMs > 86400000) fs.unlinkSync(p); } catch {} }
+  } catch {}
+  await bridge("POST", "/v1/agents/auto", {event: "prompt", agentId: me, what: promptWhat(ev.tool_name, ev.tool_input), key, ...(why ? {why} : {})}, 1000);
+}
+// Whether this event of a worker ends its prompt (a stamp is there): the prompted call's own result (same key; Allow gives
+// its PostToolUse, captured 2.1.345), a later call's start (2 s after the prompt: a sibling call started with it is not
+// one), or the worker's start or stop (Deny at the terminal, captured: no PostToolUseFailure, the worker went on or
+// stopped). A sibling's result never does. One stamp per agent: its calls that prompt run one at a time.
+// Known gap: an allowed command that runs long keeps the flag until it ends (no event in between).
+function promptEnds(ev, me) {
+  let st, key; try { st = fs.statSync(promptStamp(me)); key = fs.readFileSync(promptStamp(me), "utf8").trim(); } catch { return false; }
+  const e = ev.hook_event_name;
+  if (e === "SubagentStop" || e === "SubagentStart") return true;
+  if (e === "PreToolUse") return Date.now() - st.mtimeMs >= 2000;
+  if (e === "PostToolUse" || e === "PostToolUseFailure" || e === "PermissionDenied") return key === promptKey(me, ev.tool_name, ev.tool_input);
+  return false;
+}
+
+// ---- --wait: question cards (work-ready plan A2, path F). The answer reaches the model as the deny reason, which always
+// reaches it; path P (allow with updatedInput.answers) waits for the interactive drill (A0b). Any failure prints nothing,
+// so the question shows at the terminal as it would with no hook.
+const QUESTION_LIFE_MS = 2 * 3600000; // the card outlives the wait: an answer after it becomes an ANSWER row
+async function questionWait(ev) {
+  if (ev.hook_event_name !== "PreToolUse" || ev.tool_name !== "AskUserQuestion" || !inScope(ev)) return;
+  if (ASK_MODE !== "card" || earOffFile() || !(await isAI(ev))) return; // ear off: the person is at the terminal, so it shows there
+  const questions = ev.tool_input && Array.isArray(ev.tool_input.questions) ? ev.tool_input.questions : [];
+  if (!questions.length) return;
+  const deadline = Date.now() + Math.max(500, +env.NR_QUESTION_DEADLINE_MS || 30 * 60000), id = crypto.randomUUID();
+  const r = String(ev.cwd || ""), root = rootOf(r) || ROOT;
+  const card = {id, kind: "question", session: ev.session_id, agent_id: ev.agent_id || "", agent_type: ev.agent_type || "", cwd: ev.cwd, repo: r.slice(root.length + 1).split("/")[0], app: appFor(ev.cwd), questions, expiresAt: Date.now() + QUESTION_LIFE_MS, waitUntil: deadline}; // waitUntil: what the card counts down to
+  const j = await awaitCard(card, deadline);
+  if (j === null || j === "undecidable" || j === "unreadable") return;
+  if (j === "timeout" || j.status === "expired") return pre("deny", W.noAnswer);
+  if (j.status === "answered" && j.answers && typeof j.answers === "object") {
+    const text = Object.entries(j.answers).map(([q, a]) => `${q} \u2192 ${a}`).join("; ").slice(0, 4000);
+    if (text) return pre("deny", W.answered(text));
+  }
+  if (j.status === "answered" && Number.isInteger(j.row)) return pre("deny", W.answeredRow(j.row)); // it went out as a row while this hook was away: not twice
+}
+
+// ---- PermissionDenied (auto mode's classifier blocked a call): post the card and leave. Allow becomes a grant + a GRANT row the watcher prints.
+// Fix 0 (#1755): a denial with no verdict ("Classifier unavailable": the classifier did not judge the call, mostly because
+// another call in the same response was rewritten after it) posts no card the first time: the harness tells the session to
+// retry the call alone, and the retry usually passes. The same call denied that way again within 10 minutes posts its card.
+// asks.jsonl 2026-10-20..12-04: 149 of 204 blocked cards had this reason; 65 were allowed, 76 expired unanswered.
+// Every denial is one line in STATE/denials.jsonl (t, tool, reason, carded) so the count stays a file to read.
+const NO_VERDICT = /^\s*classifier unavailable\b|gave no verdict/i;
+const NO_VERDICT_MS = 10 * 60 * 1000;
+function denialLog(o) { try { fs.mkdirSync(STATE, {recursive: true}); fs.appendFileSync(path.join(STATE, "denials.jsonl"), JSON.stringify({t: Date.now(), ...o}) + "\n"); } catch {} }
+function firstNoVerdict(hash) { // true the first time this exact call is denied without a verdict (stamp per hash, 10 min)
+  const dir = path.join(STATE, "no-verdict"), f = path.join(dir, hash.slice(0, 32)), now = Date.now();
+  try { if (now - fs.statSync(f).mtimeMs < NO_VERDICT_MS) { fs.unlinkSync(f); return false; } } catch {}
+  try {
+    fs.mkdirSync(dir, {recursive: true}); fs.writeFileSync(f, "");
+    for (const n of fs.readdirSync(dir)) { const p = path.join(dir, n); try { if (now - fs.statSync(p).mtimeMs > 86400000) fs.unlinkSync(p); } catch {} }
+  } catch { return false; } // cannot keep the stamp: post the card as before
+  return true;
+}
+// A worker's refusal (refusal cards): with --retry-cards (the PermissionDenied entry's own flag, timeout 660 s) the hook
+// WAITS on the card, as PermissionRequest does: "Worker "<label>" was refused: <command>. Let it retry?" with Retry / Leave
+// it. Only the person's Retry through the gated paths (the app's tailnet listener, or the board + the Mac's own dialog)
+// makes the bridge store a one-time grant for exactly this session, this worker, this tool and this input (the bridge
+// hashes the input itself); then the hook answers retry: true, the worker makes the call again, and that call's
+// PreToolUse consumes the grant (proved with Claude Code 2.1.345: a background subagent's refused Bash, retried and
+// allowed). retry: true alone grants nothing: without the grant the classifier judges the retry again. No decision path,
+// the bridge down, the card unanswered (it ends on the bridge before the hook's own deadline) or Leave it: the refusal
+// stands, as before, and the worker's row says "Refused: <command>" (refusedFlag). Without --retry-cards (an older
+// settings entry with its 10 s timeout) a worker's refusal is carded and left as the main session's is.
+const RETRY_CARDS = process.argv.includes("--retry-cards");
+async function permissionDenied(ev) {
+  if (!inScope(ev) || ev.tool_name === "AskUserQuestion") return;
+  const ai = await aiCheck(ev), worker = okId(String(ev.agent_id || "")) ? String(ev.agent_id) : "";
+  if (ai !== "yes") return worker ? refusedFlag(ev, ai === "down" ? "down" : "not-ai") : undefined;
+  const reason = String(ev.reason || ""), hash = inputHash(ev.tool_input);
+  const skip = NO_VERDICT.test(reason) && firstNoVerdict(crypto.createHash("sha256").update(hash + "|" + String(ev.agent_id || "")).digest("hex"));
+  denialLog({tool: String(ev.tool_name || "").slice(0, 80), agent: ev.agent_id ? 1 : 0, reason: reason.slice(0, 200), summary: summaryOf(ev.tool_name, ev.tool_input).slice(0, 120), carded: !skip});
+  if (skip) return emit({hookSpecificOutput: {hookEventName: "PermissionDenied", retry: true}}); // Claude Code 2.1.336: tells the model it may retry the call
+  const card = {...cardFor(ev, "blocked", {detail: reason.slice(0, 1000), reason: reason.slice(0, 1000)}), input: ev.tool_input && typeof ev.tool_input === "object" ? ev.tool_input : {}, id: crypto.randomUUID()};
+  if (!(worker && RETRY_CARDS)) { await bridge("POST", "/v1/asks", {...card, expiresAt: Date.now() + 30 * 60 * 1000}, 5000); return; } // the main session: the grant wakes it through the watcher
+  const DEADLINE = Math.max(500, +env.NR_ASK_DEADLINE_MS || 600000), deadline = Date.now() + DEADLINE;
+  const j = await awaitCard({...card, wait: true, expiresAt: deadline - Math.min(3000, Math.floor(DEADLINE / 4))}, deadline); // ends on the bridge first: a late Retry is 409, never a grant nobody uses
+  if (j === null || j === "undecidable") return refusedFlag(ev, j ? "no-path" : "down");
+  if (j === "timeout" || j === "unreadable" || j.status === "expired") return refusedFlag(ev, "timeout");
+  if (j.decision === "allow") return emit({hookSpecificOutput: {hookEventName: "PermissionDenied", retry: true}}); // the grant is the bridge's; this only tells the worker it may make the call again
+  // Leave it (or the card closed as gone): the refusal stands, and the person already knows
+}
+// A worker's refusal that stands with no Retry offered or taken: its Work row says "Refused: <tool: masked command>" under
+// Needs a look, with why, and the bridge sends one chat note (bridge/agents.mjs, event "refused"). Read-only.
+async function refusedFlag(ev, why) {
+  const me = String(ev.agent_id || "");
+  if (!okId(me)) return;
+  try { fs.statSync(path.join(STATE, "auto-agents.off")); return; } catch {}
+  await bridge("POST", "/v1/agents/auto", {event: "refused", agentId: me, what: promptWhat(ev.tool_name, ev.tool_input), reason: String(ev.reason || "").slice(0, 200), why}, 1000);
+}
+
+// ---- SubagentStop / SessionEnd: the asker is gone, so its open cards close ("gone") instead of waiting out 30 min on the iPad
+async function askerStopped(ev) {
+  if (!inScope(ev) || !ev.session_id) return;
+  const agent = ev.hook_event_name === "SubagentStop" ? String(ev.agent_id || "") : "";
+  if (ev.hook_event_name === "SubagentStop" && !agent) return; // without its id the whole session's cards would close
+  const reason = ev.hook_event_name === "SessionEnd" ? String(ev.reason || "") : "";
+  await bridge("POST", "/v1/asks-gone", {session: ev.session_id, ...(agent ? {agent_id: agent} : {}), ...(reason ? {reason} : {})}, reason || ev.hook_event_name === "SessionEnd" ? 1000 : 2000); // SessionEnd gets ~1.5 s from Claude Code
+}
+
+// ---- Agents panel rows (#1610): one event to POST /v1/agents/auto, or nothing. The bridge cleans and checks every
+// field again (bridge/agents.mjs agentsAuto); clipping here only keeps the body small.
+const AUTO_EVENTS = new Set(["SubagentStart", "SubagentStop", "SessionEnd", "PostToolUseFailure"]);
+const SPAWN = new Set(["Agent", "Task"]);
+const okId = v => typeof v === "string" && /^[\w.:-]{1,64}$/.test(v);
+const ours = ev => AUTO_EVENTS.has(ev.hook_event_name) || !!ev.agent_id || SPAWN.has(ev.tool_name) || ev.tool_name === "SendMessage" || ev.tool_name === "SubagentHandback" || (ev.hook_event_name === "PostToolUse" && bgLikely(ev)) || (ev.hook_event_name === "Stop" && Array.isArray(ev.background_tasks));
+// cheap: a Bash told to run in the background or whose result says it went there, a Monitor, a Workflow (an ordinary Bash costs nothing)
+const bgLikely = ev => ev.tool_name === "Monitor" || ev.tool_name === "Workflow" || (ev.tool_name === "Bash" && (!!(ev.tool_input && ev.tool_input.run_in_background) || bgWords(ev.tool_response)));
+const bgWords = r => typeof r === "string" ? r.includes("background") : !!r && typeof r === "object" && (!!r.backgroundTaskId || [r.stdout, r.output, r.content, r.text, r.message].some(v => typeof v === "string" && v.includes("background")));
+const clipB = (s, max) => { let t = String(s == null ? "" : s); if (Buffer.byteLength(t) <= max) return t; t = Buffer.from(t).subarray(0, max - 3).toString("utf8").replace(/\uFFFD+$/, ""); return t + "..."; };
+const textOf = v => Array.isArray(v) ? v.map(p => p && typeof p === "object" ? p.text || "" : String(p)).join("\n") : v && typeof v === "object" ? String(v.text || v.content || "") : String(v == null ? "" : v);
+// A step in plain words, never the raw input (review R5): Bash's own description, a file under ~/work/night-roll (else its
+// name alone), a fetched page's host, else "Use <tool>".
+function stepOf(tool, input) {
+  const i = input && typeof input === "object" ? input : {};
+  const one = s => String(s == null ? "" : s).replace(/\s+/g, " ").trim().slice(0, 300);
+  const where = f => { const s = String(f), r = rootOf(s); return r ? s.slice(r.length + 1) : path.basename(s); };
+  const file = i.file_path || i.notebook_path || "";
+  if (tool === "Bash") return one(i.description) || "Run a shell command";
+  if (tool === "Read") return "Read " + (file ? where(file) : "a file");
+  if (/^(Edit|MultiEdit|NotebookEdit)$/.test(tool)) return "Edit " + (file ? where(file) : "a file");
+  if (tool === "Write") return "Write " + (file ? where(file) : "a file");
+  if (tool === "WebFetch") { let h = ""; try { h = new URL(String(i.url)).host; } catch {} return h ? "Look up " + h : "Look something up online"; }
+  if (tool === "WebSearch") return "Search the web";
+  if (SPAWN.has(tool)) return ("Start an agent: " + one(i.description)).trim().replace(/:$/, "");
+  return "Use " + (String(tool || "").replace(/[^\w.:-]/g, "").slice(0, 80) || "a tool");
+}
+// at most one step per agent per 20 s; the stamps live in STATE/agent-act/ and old ones are cleared now and then
+function stepDue(agentId) {
+  const dir = path.join(STATE, "agent-act"), f = path.join(dir, agentId), now = Date.now();
+  try { if (now - fs.statSync(f).mtimeMs < 20000) return false; } catch {}
+  try {
+    fs.mkdirSync(dir, {recursive: true}); fs.writeFileSync(f, "");
+    if (Math.random() < 0.02) for (const n of fs.readdirSync(dir)) { const p = path.join(dir, n); try { if (now - fs.statSync(p).mtimeMs > 86400000) fs.unlinkSync(p); } catch {} }
+  } catch {}
+  return true;
+}
+const BG_ID_KEYS = ["backgroundTaskId", "background_task_id", "taskId", "task_id", "shellId", "shell_id", "bash_id", "id"];
+const DONE_TASK = /^(completed?|done|failed|killed|stopped|cancell?ed|error|finished)$/i;
+// The words Claude Code's tool results use for background work an agent starts (#1784): a Bash it was told to background,
+// a Bash it moved there after its timeout (no run_in_background in the input), a Monitor, a background Agent.
+const BG_TEXT = /(?:running in background with ID: |moved to the background \(ID: |Monitor started \(task |Async agent launched[^]*?agentId: )([\w-]{1,64})/g;
+const bgIdsIn = text => [...String(text || "").matchAll(BG_TEXT)].map(m => m[1]);
+// Background work as rows of its own ("Work" panel, docs/plans/2026-12-11-session-bg-tasks.md): every background Bash,
+// Monitor or Workflow run any session starts, the main session's included. The output file is where Claude Code writes
+// it: TASKS_BASE/<project>/<session>/tasks/<id>.output (the bridge reads its tail and checks the path again). The
+// bridge's own watcher (term-watch.sh) is never sent.
+const TASKS_BASE = env.NR_HOOK_TASKS_BASE || path.join("/private/tmp", "claude-" + (process.getuid ? process.getuid() : 0));
+const WATCHER = /term-watch\.sh/;
+const isWatcher = (command, description) => WATCHER.test(String(command || "")) || /\bbridge\b.*\bwatcher\b/i.test(String(description || ""));
+// A job that runs the Roundhouse's own plumbing (2026-12-11: "I don't want to see information about this
+// system"): the changes poll, the to-do sources poll, the watcher, the bridge CLIs and server, update-bridges.sh, a
+// kickstart of a bridge's launch agent, anything under home-bridge/ or a bridge tools/ or bridge/ script (tools/claude-bridge.mjs is the CLI's old name). Sent as
+// `system: true` (decided here; the bridge does not re-read the masked `cmd`); the board's Work lane hides these rows unless "Show system jobs" is on.
+const SYSTEM_CMD = /changes[-_]poll|todo-sources-poll|term-watch\.sh|nr-watch|(?:^|[\s\/"'])tools\/(?:bridge|claude-bridge|bridge-agent)\.mjs\b|(?:^|[\s\/"'])bridge\/server\.mjs\b|update-bridges\.sh|launchctl\s+kickstart\b.*\b(?:com\.roundhouse\.|com\.nrchat\.|com\.nightroll\.bridge)|\bhome-bridge\/|\bclaude-bridge(?:-wt\/[\w.-]+)?\/(?:tools|bridge)\/[\w.\/-]+\.(?:mjs|sh)\b/;
+const SYSTEM_DESC = /\bchanges? poll\b|\bto-?do sources poll\b|\bbridge watcher\b/i;
+const isSystemJob = (command, description) => SYSTEM_CMD.test(String(command || "")) || SYSTEM_DESC.test(String(description || ""));
+// A job meant to run until stopped (2026-12-11: a long-running poller or server versus a one-off that ends): tagged
+// "Service" instead of "Job". Servers (http.server, npm/yarn/pnpm dev|serve|start, vite, a listen or --port), watchers
+// (--watch, tail -f, fswatch, nodemon), poll loops (a *poll* script, while true) and every Monitor task.
+// The bridge falls back to the label's words (serve, poll, watch, listen, daemon). Sent as `service: true` (decided here from the whole command).
+const SERVICE_CMD = /\bhttp\.server\b|\b(?:npm|yarn|pnpm)\s+(?:run\s+)?(?:dev|serve|start)\b|\bvite\b(?!\s+build)|\bserve\b|\blisten\b|--port\b|\bports?[= ]\d{2,5}\b|\s-p\s?\d{3,5}\b|\.(?:mjs|cjs|js|ts|py)\s+\d{4,5}\b|\bdev\.mjs\b|--watch\b|\btail\s+-[fF]\b|\bfswatch\b|\bnodemon\b|\bwatchman\b|\bpoll\b|\bwhile\s+(?:true|:)\b|term-watch\.sh|server\.(?:mjs|js|py)\b/;
+const SERVICE_DESC = /\b(?:serve[rs]?|serving|poll(?:s|er|ing)?|watch(?:es|er|ing)?|listen(?:s|er|ing)?|daemons?|on port \d+|ports? \d{2,5}|dev (?:server|bridge)|bridge server)\b/i;
+const isService = (tool, command, description) => tool === "Monitor" || (tool !== "Workflow" && (SERVICE_CMD.test(String(command || "")) || SERVICE_DESC.test(String(description || ""))));
+// a session that ever started background work (STATE/tasks-seen/<session>): only its Stops send an empty list (which ends rows)
+const seenFile = session => path.join(STATE, "tasks-seen", session);
+function markSeen(session) {
+  const dir = path.join(STATE, "tasks-seen"), now = Date.now();
+  try {
+    fs.mkdirSync(dir, {recursive: true}); fs.writeFileSync(seenFile(session), "");
+    if (Math.random() < 0.05) for (const n of fs.readdirSync(dir)) { const p = path.join(dir, n); try { if (now - fs.statSync(p).mtimeMs > 7 * 86400000) fs.unlinkSync(p); } catch {} }
+  } catch {}
+}
+const wasSeen = session => { try { fs.statSync(seenFile(session)); return true; } catch { return false; } };
+const BG_TOOLS = new Set(["Bash", "Monitor", "Workflow"]);
+const OUT_TEXT = /Output is being written to: (\/\S+?\.output)\b/;
+const outOk = (p, id) => typeof p === "string" && p.length < 1000 && p.startsWith(TASKS_BASE + "/") && path.basename(p) === id + ".output" && !p.split("/").includes("..");
+// the output file of a task the hook only saw listed: the project folder is the transcript's (projects/<slug>/<session>.jsonl)
+function outFor(ev, id) {
+  const slug = typeof ev.transcript_path === "string" ? path.basename(path.dirname(ev.transcript_path)) : "";
+  if (!slug || !okId(String(ev.session_id || "")) || slug === "." || slug === "..") return "";
+  const p = path.join(TASKS_BASE, slug, ev.session_id, "tasks", id + ".output");
+  try { return fs.statSync(p).isFile() ? p : ""; } catch { return ""; }
+}
+// no description (or one that is only the command's text): a plain label (tools/job-label.mjs: "Running tests
+// (roundhouse · cistop)", "Waiting for GitHub CI"), else the script's or program's name; never an argument (review R5: arguments may hold a token). The command itself rides along as
+// `cmd`, its first line with secrets masked, for the row's opened details only; `auto: true` says the label was made
+// here (no description), so the bridge may replace it with a better one later and never replaces a description.
+const cmdLabel = c => jobLabel(c);
+const cmdOf = c => { const x = jobCommand(c); return x ? {cmd: x} : {}; };
+const oneLine = (s, n) => String(s == null ? "" : s).replace(/\s+/g, " ").trim().slice(0, n);
+const taskType = t => { const x = String(t || "").toLowerCase(); return x === "monitor" ? "monitor" : /workflow/.test(x) ? "workflow" : "shell"; };
+// a PostToolUse that started background work: {taskId, type, label, out?} or null
+function bgStarted(ev) {
+  const tool = ev.tool_name, input = ev.tool_input || {}, raw = ev.tool_response, r = raw && typeof raw === "object" ? raw : {};
+  if (!BG_TOOLS.has(tool)) return null;
+  const watcher = isWatcher(input.command, input.description);
+  const text = typeof raw === "string" ? raw : [r.stdout, r.output, r.content, r.text, r.message].map(textOf).join("\n");
+  const key = keys => keys.map(k => r[k]).find(v => okId(String(v == null ? "" : v)));
+  let id = null;
+  if (tool === "Bash") id = (okId(String(r.backgroundTaskId || "")) && r.backgroundTaskId) || (input.run_in_background ? key(BG_ID_KEYS) : null) || bgIdsIn(text)[0];
+  else if (tool === "Monitor") id = bgIdsIn(text)[0] || key(["taskId", "task_id"]);
+  else id = key(["taskId", "task_id", "runId", "run_id", "workflowId", "id"]) || (/\b(?:task|run) id:\s*([\w-]{4,64})/i.exec(text) || [])[1]; // a labelled id only, never a word of the text
+  if (id == null || !okId(String(id))) return null;
+  id = String(id);
+  if (watcher) return {taskId: id, ignore: true};
+  const named = (isCommandText(input.description, input.command) ? "" : oneLine(input.description, 80)) || (tool === "Workflow" ? oneLine(input.name || input.workflow || input.workflow_name, 80) : "");
+  const label = named || (tool !== "Workflow" ? cmdLabel(input.command) : "") || (tool === "Monitor" ? "Monitor" : tool === "Workflow" ? "Workflow" : NO_COMMAND_LABEL); // never "Background command" (2026-12-11)
+  const out = [r.backgroundOutputPath, (OUT_TEXT.exec(text) || [])[1]].find(p => outOk(p, id)) || outFor(ev, id);
+  const system = isSystemJob(input.command, input.description), service = isService(tool, input.command, input.description);
+  return {taskId: id, type: tool === "Monitor" ? "monitor" : tool === "Workflow" ? "workflow" : "shell", label, ...(named ? {} : {auto: true}), ...(tool !== "Workflow" ? cmdOf(input.command) : {}), ...(out ? {out} : {}), ...(system ? {system: true} : {}), ...(service ? {service: true} : {})};
+}
+// Stop / SubagentStop's background_tasks (the whole session's): the tasks other than subagents and the watcher
+function tasksListed(ev) {
+  if (!Array.isArray(ev.background_tasks)) return null;
+  const out = [];
+  for (const t of ev.background_tasks.slice(0, 1000)) {
+    if (!t || typeof t !== "object" || !okId(String(t.id)) || /agent/i.test(String(t.type || "")) || isWatcher(t.command, t.description)) continue;
+    const id = String(t.id), status = oneLine(t.status, 20).toLowerCase();
+    const o = outFor(ev, id);
+    const named = isCommandText(t.description, t.command) ? "" : oneLine(t.description, 80); // a "description" that is the command is none
+    out.push({id, type: taskType(t.type), status, label: named || (taskType(t.type) !== "workflow" ? cmdLabel(t.command) : "") || (taskType(t.type) === "monitor" ? "Monitor" : NO_COMMAND_LABEL), ...(named ? {} : {auto: true}), ...(taskType(t.type) !== "workflow" ? cmdOf(t.command) : {}), ...(o ? {out: o} : {}), ...(isSystemJob(t.command, t.description) ? {system: true} : {}), ...(isService(taskType(t.type) === "monitor" ? "Monitor" : taskType(t.type) === "workflow" ? "Workflow" : "Bash", t.command, t.description) ? {service: true} : {})});
+    if (out.length >= 50) { out.capped = true; break; }
+  }
+  if (ev.background_tasks.length > 1000) out.capped = true;
+  return out;
+}
+// SubagentStop's background_tasks lists the whole session's work with no owner, so the agent's own ids come from its
+// transcript (the last 2 MB). Unreadable or missing: null, and the bridge falls back to the ids its bg events gave it.
+function ownBgIds(file) {
+  if (typeof file !== "string" || !file.endsWith(".jsonl")) return null;
+  let fd;
+  try {
+    fd = fs.openSync(file, "r");
+    const size = fs.fstatSync(fd).size, n = Math.min(size, 2 * 1024 * 1024), buf = Buffer.alloc(n);
+    fs.readSync(fd, buf, 0, n, size - n);
+    const ids = [];
+    for (const line of buf.toString("utf8").split("\n")) {
+      if (!line.includes("tool_result")) continue;
+      let e; try { e = JSON.parse(line); } catch { continue; }
+      const parts = e && e.message && Array.isArray(e.message.content) ? e.message.content : [];
+      for (const p of parts) if (p && p.type === "tool_result") for (const id of bgIdsIn(textOf(p.content))) if (!ids.includes(id)) ids.push(id);
+    }
+    return ids.slice(-50);
+  } catch { return null; } finally { if (fd != null) try { fs.closeSync(fd); } catch {} }
+}
+// Where a stopping agent worked (#2001): {repo, branch, worktree} when its cwd is a linked git worktree (an agent's own;
+// the main checkout says nothing about one agent), else null. git with an argument list, no shell, 400 ms at most (the
+// SubagentStop budget: slow or odd means no place, never a wait; SIGKILL at the cap, so a git that ignores SIGTERM cannot
+// hold the hook past it). The bridge checks every value's shape again.
+const GIT_PLACE_MS = +env.NR_GIT_PLACE_MS > 0 ? +env.NR_GIT_PLACE_MS : 400;
+function gitPlace(dir) {
+  if (typeof dir !== "string" || !rootOf(dir)) return null;
+  let r; try { r = spawnSync("git", ["--no-optional-locks", "-C", dir, "rev-parse", "--path-format=absolute", "--show-toplevel", "--git-dir", "--git-common-dir", "--abbrev-ref", "HEAD"], {encoding: "utf8", timeout: GIT_PLACE_MS, killSignal: "SIGKILL", stdio: ["ignore", "pipe", "ignore"], env: {...env, GIT_TERMINAL_PROMPT: "0"}}); } catch { return null; }
+  if (!r || r.status !== 0 || r.error) return null;
+  const [top, gitDir, common, head] = String(r.stdout || "").split("\n").map(x => x.trim());
+  if (!top || !gitDir || !common || path.resolve(gitDir) === path.resolve(common)) return null;
+  const out = {worktree: top.slice(0, 300), repo: path.basename(path.basename(common) === ".git" ? path.dirname(common) : common.replace(/\.git$/, "")).slice(0, 100)};
+  if (head && head !== "HEAD") out.branch = head.slice(0, 200);
+  return out;
+}
+// Where a worker will work, from its brief (#2009): one "Worktree: <abs path>" with "Branch: <name>" on the same line or
+// the next or previous one, in the first 8 KB of the prompt. Only these fields leave here; the bridge checks them again
+// (agents.mjs agentLinks). The repo is the main checkout's folder name when <worktree>/.git is a linked worktree's file
+// (a stat and one small read of a plain file, no git call: the hook runs on every tool call); a worktree not made yet gets its repo at the stop.
+const PLACE_RX = {worktree: /^\/[A-Za-z0-9._\/-]{1,299}$/, branch: /^[A-Za-z0-9_][A-Za-z0-9._\/-]{0,199}$/, repo: /^[A-Za-z0-9_][A-Za-z0-9._\/-]{0,99}$/};
+const placeOk = (k, v) => PLACE_RX[k].test(v) && !v.split("/").includes("..") && !/\.\.|\/\/|^-/.test(v);
+const fieldIn = (line, word) => { const m = new RegExp("\\b" + word + ":\\s*[`'\"]?([^\\s`'\"]+)", "i").exec(line); return m ? m[1].replace(/[.,;:)\]]+$/, "") : ""; };
+function briefPlace(prompt) {
+  if (typeof prompt !== "string" || !prompt.includes("orktree:")) return null;
+  const lines = prompt.slice(0, 8192).split("\n");
+  for (let i = 0; i < lines.length; i++) {
+    const worktree = fieldIn(lines[i], "Worktree");
+    if (!worktree || !placeOk("worktree", worktree)) continue; // prose before the line ("the worktree: see below") does not hide it
+    const branch = [lines[i], lines[i + 1], lines[i - 1]].map(l => l == null ? "" : fieldIn(l, "Branch")).find(Boolean) || "";
+    const out = {worktree, ...(branch && placeOk("branch", branch) ? {branch} : {})};
+    if (rootOf(worktree)) {
+      try {
+        const file = path.join(worktree, ".git"), st = fs.statSync(file);
+        if (!st.isFile() || st.size > 4096) throw 0; // a small plain file only: a folder is a main checkout, a pipe or a device would hold the hook
+        const g = fs.readFileSync(file, "utf8").slice(0, 1000);
+        const m = /^gitdir:\s*(\/\S+?)\/\.git\/worktrees\/[^\/\s]+\s*$/.exec(g), repo = m ? path.basename(m[1]) : "";
+        if (repo && placeOk("repo", repo)) out.repo = repo;
+      } catch {}
+    }
+    return out;
+  }
+  return null;
+}
+// The to-do rows a worker is on (instructions-to-code plan, item 1): one brief line "To-do: #41" or "To-do: #41, #42"
+// (also "To-dos:", "Todo:"), in the first 8 KB, holding only row numbers. Answers the numbers (at most 10), or null. A line
+// with any other words ("To-do: see below") is not one, so prose never links a row.
+function briefTodos(prompt) {
+  if (typeof prompt !== "string" || !/to-?dos?:/i.test(prompt)) return null;
+  for (const line of prompt.slice(0, 8192).split("\n")) {
+    const m = /^\s*(?:[-*]\s*)?to-?dos?:\s*(.+?)\s*$/i.exec(line);
+    if (!m || !/^#?\d{1,9}(?:\s*(?:,|and|&)?\s*#?\d{1,9})*\.?$/i.test(m[1])) continue;
+    const ids = [...new Set((m[1].match(/\d{1,9}/g) || []).map(Number).filter(n => n > 0))].slice(0, 10);
+    if (ids.length) return ids;
+  }
+  return null;
+}
+// The worker's result block, read from the WHOLE hand-back before the text is clipped (the block is the end of the
+// message: clipping first lost it on a long report). Only on a delivered report.
+const resultOf = v => { const r = reportResult(textOf(v)); return r ? {result: r} : {}; };
+// The event's body, or null for none.
+function agentEvent(ev) {
+  const e = ev.hook_event_name, tool = ev.tool_name, input = ev.tool_input || {}, me = okId(ev.agent_id) ? ev.agent_id : "", session = okId(ev.session_id) ? ev.session_id : "";
+  const cwd = rootOf(ev.cwd) ? {cwd: ev.cwd} : {}; // the bridge counts the files changed in it since (unsaved files, #1702); it checks the folder again
+  if (e === "SubagentStart") return me && {event: "start", session, agentId: me, agentType: String(ev.agent_type || "").slice(0, 40), app: appFor(ev.cwd), ...cwd};
+  if (e === "SubagentStop") {
+    if (!me) return null;
+    const tasks = Array.isArray(ev.background_tasks) ? ev.background_tasks : [];
+    const own = ownBgIds(ev.agent_transcript_path);
+    const place = gitPlace(ev.cwd);
+    const listed = tasksListed(ev), sendList = listed && (listed.length || (session && wasSeen(session)));
+    return {event: "stop", agentId: me, inFlight: tasks.filter(t => t && okId(String(t.id)) && !DONE_TASK.test(String(t.status || ""))).map(t => String(t.id)).slice(0, 50), ...(own ? {own} : {}), ...cwd, ...(place || {}), ...(sendList && session ? {session, tasks: listed, ...(listed.capped ? {capped: true} : {})} : {})};
+  }
+  if (e === "Stop") { const listed = tasksListed(ev); if (listed && listed.length && session) markSeen(session); return session && listed && (listed.length || wasSeen(session)) && {event: "tasks", session, tasks: listed, ...(listed.capped ? {capped: true} : {})}; }
+  if (e === "SessionEnd") return session && {event: "session-end", session, reason: String(ev.reason || "").slice(0, 40)};
+  if (e === "PostToolUseFailure") return SPAWN.has(tool) && okId(ev.tool_use_id) && {event: "failed", toolUseId: ev.tool_use_id, error: String(ev.error || "").slice(0, 300)};
+  if (e === "PreToolUse") {
+    if (SPAWN.has(tool)) return session && okId(ev.tool_use_id) && !badDescription(tool, input) && {event: "spawn", session, toolUseId: ev.tool_use_id, description: String(input.description || "").replace(/\s+/g, " ").trim().slice(0, 80), model: String(input.model || "").slice(0, 40), agentType: String(input.subagent_type || "").slice(0, 40), prompt: clipB(input.prompt, 8192), ...(me ? {parent: me} : {}), ...(briefPlace(input.prompt) || {}), ...(briefTodos(input.prompt) ? {todos: briefTodos(input.prompt)} : {})};
+    if (!me) return null;
+    if (tool === "SubagentHandback") return {event: "handback", agentId: me, phase: "pre", text: clipB(textOf(input.message), 8192)};
+    if (tool !== "Bash" && !stepDue(me)) return null;
+    // an edited file under the tree names the checkout the agent works in (a subagent's cwd is its session's, capture 2026-12-03)
+    const file = /^(Edit|MultiEdit|Write|NotebookEdit)$/.test(tool) ? String(input.file_path || input.notebook_path || "") : "";
+    return {event: "activity", agentId: me, what: stepOf(tool, input), ...(file && rootOf(path.resolve(file)) ? {file: path.resolve(file).slice(0, 1000)} : {})};
+  }
+  if (e === "PostToolUse") {
+    const r = ev.tool_response && typeof ev.tool_response === "object" ? ev.tool_response : {};
+    if (SPAWN.has(tool)) return okId(r.agentId) && {event: "launched", agentId: r.agentId, toolUseId: okId(ev.tool_use_id) ? ev.tool_use_id : "", status: String(r.status || "").slice(0, 40), resolvedModel: String(r.resolvedModel || "").slice(0, 60), ...(r.status === "completed" ? {content: clipB(textOf(r.content), 8192), ...resultOf(r.content)} : {})};
+    if (tool === "SendMessage") {
+      const text = clipB(textOf(input.message != null ? input.message : input.text != null ? input.text : input.content), 4000);
+      const to = [input.to, input.recipient, input.agent_id, input.agentId, input.target].find(okId);
+      if (me) return {event: "message", agentId: me, from: "agent", text};
+      return to && {event: "message", agentId: to, from: "main", text};
+    }
+    if (tool === "SubagentHandback") return me && r.success !== false && {event: "handback", agentId: me, phase: "post", text: clipB(textOf(input.message), 8192), ...resultOf(input.message)}; // only a delivered report (code review F1)
+    // background work (#1784 for a subagent's; any session's since the Work panel): a run_in_background Bash, a Bash moved
+    // to the background after its timeout, a Monitor, a Workflow run. With agentId the bridge also keeps it on the agent's row.
+    if (BG_TOOLS.has(tool)) { const t = bgStarted(ev); if (t && session && !t.ignore) markSeen(session); return t && session && {event: "task", session, ...t, ...(me && !t.ignore ? {agentId: me} : {})}; }
+  }
+  return null;
+}
+// The Claude Code process of this session: the hook's parent, but only when <config dir>/sessions/<ppid>.json names the
+// session (Claude Code writes one per running session). Else 0: the bridge then never ends rows on this session's pid.
+function claudePid(session, ppid = process.ppid, dir = configDir()) {
+  if (!session || !(ppid > 1)) return 0;
+  try { const j = JSON.parse(fs.readFileSync(path.join(dir, "sessions", ppid + ".json"), "utf8")); return j && j.sessionId === session && +j.pid === ppid ? ppid : 0; } catch { return 0; }
+}
+// Starts the post (or does nothing) and answers its promise. Cheapest checks first (review R9).
+function agentRows(ev) {
+  if (!ours(ev) || !inScope(ev)) return null;
+  try { fs.statSync(path.join(STATE, "auto-agents.off")); return null; } catch {}
+  let body = agentEvent(ev);
+  // the worker's next event after a terminal permission prompt clears its flag (promptFlag): one stat per subagent event.
+  // The stamp goes only once the bridge took the clear (a refused or lost post leaves it for the next event).
+  const me = okId(ev.agent_id) ? ev.agent_id : "", ends = !!me && ev.hook_event_name !== "PermissionRequest" && promptEnds(ev, me);
+  if (ends) body = body ? {...body, promptOff: me} : {event: "prompt", agentId: me, clear: true};
+  if (!body) return null;
+  if (body.event !== "activity" && ev.session_id) { body.pid = claudePid(ev.session_id); body.pidSession = ev.session_id; } // pid 0: not confirmed, the bridge forgets any old pid of this session // the Work reconcile's "session alive" (docs/plans/2026-12-11-work-reconcile.md)
+  const sent = bridge("POST", "/v1/agents/auto", body, AUTO_EVENTS.has(ev.hook_event_name) || ends ? 1000 : 500); // any answer, 404 and 429 included, is dropped
+  return ends ? sent.then(r => { if (r && r.status >= 200 && r.status < 300) try { fs.unlinkSync(promptStamp(me)); } catch {} }) : sent;
+}
+
+// ---- step 0a capture (#1610, review R8): a file switch, not an env var. Prints nothing; never into a repo.
+function capture(ev) {
+  try {
+    let st; try { st = fs.statSync(path.join(STATE, "hook-capture")); } catch { return; }
+    if (Date.now() - st.mtimeMs > 30 * 60 * 1000) return;
+    const dir = path.join(STATE, "hook-capture.d");
+    fs.mkdirSync(dir, {recursive: true});
+    const n = fs.readdirSync(dir).length;
+    if (n >= 300) return;
+    const cut = v => typeof v === "string" ? v.slice(0, 200) : Array.isArray(v) ? v.slice(0, 50).map(cut) : v && typeof v === "object" ? Object.fromEntries(Object.entries(v).map(([k, x]) => [k, cut(x)])) : v;
+    const word = s => String(s || "none").replace(/[^\w-]/g, "").slice(0, 40) || "none";
+    fs.writeFileSync(path.join(dir, `${String(n + 1).padStart(3, "0")}-${Date.now()}-${process.pid}-${word(ev.hook_event_name)}-${word(ev.tool_name)}.json`), JSON.stringify(cut(ev), null, 1));
+  } catch {}
+}
+
+const HANDLERS = {SessionStart: sessionStart, PreToolUse: preToolUse, PermissionRequest: permissionRequest, PermissionDenied: permissionDenied, SubagentStop: askerStopped, SessionEnd: askerStopped, PostToolUse: handOver, UserPromptSubmit: handOver, Stop: stopGuard};
+const HEARTBEAT = new Set(["PreToolUse", "PostToolUse", "UserPromptSubmit", "Stop"]);
+process.on("uncaughtException", () => process.exit(0));
+process.on("unhandledRejection", () => process.exit(0));
+if (process.argv.includes("--wait")) { // the long question entry: nothing else (the * entry already beats, captures and posts agent rows)
+  try { await questionWait(JSON.parse(fs.readFileSync(0, "utf8") || "{}")); } catch {}
+  process.exit(0);
+}
+try {
+  const ev = JSON.parse(fs.readFileSync(0, "utf8") || "{}");
+  capture(ev);
+  let up = true, beat = null;
+  if (HEARTBEAT.has(ev.hook_event_name) && inScope(ev) && ev.session_id) { beat = await bridge("POST", "/v1/ai-session/heartbeat", {session: ev.session_id, event: ev.hook_event_name, pid: process.ppid, ...(ev.agent_id ? {agent: true} : {})}, 800); up = !!beat; } // busy-vs-deaf evidence (the bridge ignores any session but the AI; a subagent's beat proves only the process)
+  const auto = up ? agentRows(ev) : null; // a bridge that just failed the heartbeat costs nothing more
+  const h = HANDLERS[ev.hook_event_name];
+  await Promise.all([auto, h ? h(ev, beat) : null]);
+} catch {}
+process.exit(0);

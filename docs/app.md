@@ -1,0 +1,58 @@
+# The native app (iPhone, iPad, Apple Silicon Mac)
+
+The app is the web board in a native shell, plus what a web page cannot do: push notifications, the Allow / Deny sheet
+(behind Face ID or the passcode), dictation, Siri and Shortcuts. It lives in `app/`; its Swift package is `swift/`
+(vendored into `app/vendor/BridgeChat`, with the built board in `app/vendor/Board`). Bridge app id: `chat`.
+
+The app shows the same board as the browser; at phone width it looks like [this](images/phone.png). Screenshots of the
+app itself are still to come. Setting it up end to end: [setup.md](setup.md#7-phones-and-ipads).
+
+## Build it
+
+Needs an Apple Silicon Mac, Xcode 27.2 or newer with the iOS platform, `brew install xcodegen`, and an Apple developer
+account.
+
+1. **Your team id.** Copy `app/App/Signing.local.xcconfig.example` to `app/App/Signing.local.xcconfig` and put your team
+   id in it, or set `ROUNDHOUSE_TEAM_ID` and the build scripts write that file. It is gitignored.
+2. **Bundle ids.** `app/App/project.yml` still carries the original author's ids. Change every
+   `PRODUCT_BUNDLE_IDENTIFIER` (and `STORE_BUNDLE_ID`) to ids your team owns. A free personal team cannot sign Push:
+   also delete the `SystemCapabilities` block and the targets' `entitlements` blocks.
+3. **Build and run.**
+   - Mac: `app/tools/build-mac.sh --release` installs `~/Applications/NR Chat Dev.app` and opens it. It talks to
+     `http://127.0.0.1:8787` with no setup (Settings, the gear, changes the address).
+   - iPhone or iPad: `DEVICE=<udid> app/tools/build-ipad.sh` (or set `ROUNDHOUSE_IPHONE_ID` / `ROUNDHOUSE_IPAD_ID`; ids
+     from `xcrun devicectl list devices`). It writes the gitignored `App/Sources/Secrets.swift` with this Mac's
+     Tailscale name, so Settings come pre-filled.
+
+## Reaching the bridge from a phone
+
+The bridge listens on `127.0.0.1` only. From a phone, use Tailscale on both ends and `tailscale serve` on the Mac
+([install.md](install.md), "Your phone or iPad"). The app's Allow / Deny goes to the bridge's tailnet decision listener
+(`BRIDGE_DECIDE_ADDR`, plain http): add your Mac's tailnet IP to the ATS exceptions in `app/App/project.yml` (the
+comment there shows where).
+
+Push needs an Apple Push key for the app's bundle id on your Mac ([apns.md](apns.md)). Only the owner of the bundle id
+can make that key.
+
+## Tests
+
+- `app/tools/unittest.sh [Class[/test]]`: unit tests (App/Tests) on a simulator, against BridgeChat's in-process
+  StubBridge, never a real bridge.
+- `app/tools/uitest.sh [Class[/test]]`: UI tests (App/UITests) the same way.
+- `cd swift && swift test`: the Swift package.
+
+## How it works
+
+On the iPhone, the iPad, and a Mac on another machine's bridge, the app shows the board bundled in the app
+(`nr-board://app/board/`), which has no network of its own (CSP `connect-src 'none'`): every bridge call is a message to
+BridgeChat's BoardRelay, which checks it and adds the token. A Mac on its own bridge shows the keyed board at
+`http://127.0.0.1:<port>/board/`. The page never decides an approval: its buttons open the native Allow / Deny sheet.
+
+Siri: "Tell Claude in Roundhouse" sends a message without opening the app (the phone must be unlocked); "What needs me
+in Roundhouse" counts open cards, ready To do rows and working helpers.
+
+## Vendored code
+
+- `app/vendor/BridgeChat`, `app/vendor/Board`: `swift/` and `bridge/board/` from one commit of this repo
+  (`app/tools/bridgechat-sync.sh --ref <sha>`; `--check` verifies them).
+- `app/vendor/RoundhouseUI`: the palette and header, a frozen copy.

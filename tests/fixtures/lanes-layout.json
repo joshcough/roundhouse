@@ -1,0 +1,2810 @@
+{
+  "about": "The lanes rules (the lanes-layout plan, #2008), one table for both clients: read by board/test/Test/LanesSpec.purs and swift/Tests/BridgeChatTests/LanesTests.swift. Hand-checked; edit the rules here and in both models together.",
+  "rules": {
+    "lanes": [
+      "chat",
+      "agents",
+      "todos",
+      "mrs"
+    ],
+    "minimums": {
+      "chat": 320,
+      "agents": 280,
+      "todos": 280,
+      "mrs": 280
+    },
+    "chatDefault": 400,
+    "thresholds": {
+      "up": {
+        "2": 640,
+        "3": 940,
+        "4": 1240
+      },
+      "down": {
+        "2": 620,
+        "3": 920,
+        "4": 1220
+      }
+    },
+    "wide": {
+      "share": 0.45,
+      "max": 720
+    },
+    "keyStep": 24,
+    "notes": [
+      "capacity(previous, width): previous null = the 'up' column; going up needs the up threshold, going down needs to fall below the down threshold.",
+      "room = width - grip * (lanes on screen - 1). widths are whole numbers (round half up) except the last lane, which takes room minus the rest; they sum to room exactly.",
+      "A non-last lane's base width: its saved width; else chat 400; else round(max(0, room - fixed) / (lanes without a width, the last counted)). Then left to right clamped to [minimum, room - placed - minimums after].",
+      "onScreen with nothing shown (every lane hidden or unavailable): the first available lane in order.",
+      "hide is refused for a hidden lane and for the only shown (and available) lane. show un-hides and sets last.",
+      "move swaps with the nearest shown (not hidden) lane on that side in order; none: no-op.",
+      "wide: target = min(720, round(window * 0.45)); chat's current (saved, else 400) at least target: forget the saved width; else save target.",
+      "drag(to = the lane's new width): only a lane on screen and not last; saved = round(to) clamped to [minimum, room - placed before - minimums after].",
+      "decode: not JSON, not an object, or v != 1: the default. hidden is listed in lane order (chat, agents, todos, mrs); all four hidden: none. Widths: positive finite numbers, rounded. last: a known lane or null.",
+      "Layouts compare whole: v, order, hidden (lane order), widths (as a map), last (null when absent)."
+    ]
+  },
+  "cases": [
+    {
+      "name": "capacity 320 from launch",
+      "kind": "capacity",
+      "previous": null,
+      "width": 320,
+      "expect": 1
+    },
+    {
+      "name": "capacity 600 from launch",
+      "kind": "capacity",
+      "previous": null,
+      "width": 600,
+      "expect": 1
+    },
+    {
+      "name": "capacity 619 from launch",
+      "kind": "capacity",
+      "previous": null,
+      "width": 619,
+      "expect": 1
+    },
+    {
+      "name": "capacity 620 from launch",
+      "kind": "capacity",
+      "previous": null,
+      "width": 620,
+      "expect": 1
+    },
+    {
+      "name": "capacity 639 from launch",
+      "kind": "capacity",
+      "previous": null,
+      "width": 639,
+      "expect": 1
+    },
+    {
+      "name": "capacity 640 from launch",
+      "kind": "capacity",
+      "previous": null,
+      "width": 640,
+      "expect": 2
+    },
+    {
+      "name": "capacity 939 from launch",
+      "kind": "capacity",
+      "previous": null,
+      "width": 939,
+      "expect": 2
+    },
+    {
+      "name": "capacity 940 from launch",
+      "kind": "capacity",
+      "previous": null,
+      "width": 940,
+      "expect": 3
+    },
+    {
+      "name": "capacity 1239 from launch",
+      "kind": "capacity",
+      "previous": null,
+      "width": 1239,
+      "expect": 3
+    },
+    {
+      "name": "capacity 1240 from launch",
+      "kind": "capacity",
+      "previous": null,
+      "width": 1240,
+      "expect": 4
+    },
+    {
+      "name": "capacity 1500 from launch",
+      "kind": "capacity",
+      "previous": null,
+      "width": 1500,
+      "expect": 4
+    },
+    {
+      "name": "capacity 2200 from launch",
+      "kind": "capacity",
+      "previous": null,
+      "width": 2200,
+      "expect": 4
+    },
+    {
+      "name": "capacity 1239 from 4",
+      "kind": "capacity",
+      "previous": 4,
+      "width": 1239,
+      "expect": 4
+    },
+    {
+      "name": "capacity 1220 from 4",
+      "kind": "capacity",
+      "previous": 4,
+      "width": 1220,
+      "expect": 4
+    },
+    {
+      "name": "capacity 1219 from 4",
+      "kind": "capacity",
+      "previous": 4,
+      "width": 1219,
+      "expect": 3
+    },
+    {
+      "name": "capacity 1230 from 3",
+      "kind": "capacity",
+      "previous": 3,
+      "width": 1230,
+      "expect": 3
+    },
+    {
+      "name": "capacity 939 from 3",
+      "kind": "capacity",
+      "previous": 3,
+      "width": 939,
+      "expect": 3
+    },
+    {
+      "name": "capacity 919 from 3",
+      "kind": "capacity",
+      "previous": 3,
+      "width": 919,
+      "expect": 2
+    },
+    {
+      "name": "capacity 920 from 3",
+      "kind": "capacity",
+      "previous": 3,
+      "width": 920,
+      "expect": 3
+    },
+    {
+      "name": "capacity 939 from 2",
+      "kind": "capacity",
+      "previous": 2,
+      "width": 939,
+      "expect": 2
+    },
+    {
+      "name": "capacity 940 from 2",
+      "kind": "capacity",
+      "previous": 2,
+      "width": 940,
+      "expect": 3
+    },
+    {
+      "name": "capacity 639 from 2",
+      "kind": "capacity",
+      "previous": 2,
+      "width": 639,
+      "expect": 2
+    },
+    {
+      "name": "capacity 620 from 2",
+      "kind": "capacity",
+      "previous": 2,
+      "width": 620,
+      "expect": 2
+    },
+    {
+      "name": "capacity 619 from 2",
+      "kind": "capacity",
+      "previous": 2,
+      "width": 619,
+      "expect": 1
+    },
+    {
+      "name": "capacity 600 from 4",
+      "kind": "capacity",
+      "previous": 4,
+      "width": 600,
+      "expect": 1
+    },
+    {
+      "name": "capacity 1240 from 1",
+      "kind": "capacity",
+      "previous": 1,
+      "width": 1240,
+      "expect": 4
+    },
+    {
+      "name": "capacity 700 from 3",
+      "kind": "capacity",
+      "previous": 3,
+      "width": 700,
+      "expect": 2
+    },
+    {
+      "name": "the default at 1500 (web grip 1): 400 | 366 | 366 | 365",
+      "kind": "layout",
+      "layout": {
+        "v": 1,
+        "order": [
+          "chat",
+          "agents",
+          "todos",
+          "mrs"
+        ],
+        "hidden": [],
+        "widths": {},
+        "last": null
+      },
+      "width": 1500,
+      "previous": null,
+      "available": [
+        "chat",
+        "agents",
+        "todos",
+        "mrs"
+      ],
+      "grip": 1,
+      "expect": {
+        "capacity": 4,
+        "onScreen": [
+          "chat",
+          "agents",
+          "todos",
+          "mrs"
+        ],
+        "widths": [
+          400,
+          366,
+          366,
+          365
+        ]
+      }
+    },
+    {
+      "name": "the default at 1500 (app grip 12)",
+      "kind": "layout",
+      "layout": {
+        "v": 1,
+        "order": [
+          "chat",
+          "agents",
+          "todos",
+          "mrs"
+        ],
+        "hidden": [],
+        "widths": {},
+        "last": null
+      },
+      "width": 1500,
+      "previous": null,
+      "available": [
+        "chat",
+        "agents",
+        "todos",
+        "mrs"
+      ],
+      "grip": 12,
+      "expect": {
+        "capacity": 4,
+        "onScreen": [
+          "chat",
+          "agents",
+          "todos",
+          "mrs"
+        ],
+        "widths": [
+          400,
+          355,
+          355,
+          354
+        ]
+      }
+    },
+    {
+      "name": "chat hidden at 1500: three equal",
+      "kind": "layout",
+      "layout": {
+        "v": 1,
+        "order": [
+          "chat",
+          "agents",
+          "todos",
+          "mrs"
+        ],
+        "hidden": [
+          "chat"
+        ],
+        "widths": {},
+        "last": null
+      },
+      "width": 1500,
+      "previous": null,
+      "available": [
+        "chat",
+        "agents",
+        "todos",
+        "mrs"
+      ],
+      "grip": 1,
+      "expect": {
+        "capacity": 4,
+        "onScreen": [
+          "agents",
+          "todos",
+          "mrs"
+        ],
+        "widths": [
+          499,
+          499,
+          500
+        ]
+      }
+    },
+    {
+      "name": "capacity 3 at 1000: chat, agents, then the next in order",
+      "kind": "layout",
+      "layout": {
+        "v": 1,
+        "order": [
+          "chat",
+          "agents",
+          "todos",
+          "mrs"
+        ],
+        "hidden": [],
+        "widths": {},
+        "last": null
+      },
+      "width": 1000,
+      "previous": null,
+      "available": [
+        "chat",
+        "agents",
+        "todos",
+        "mrs"
+      ],
+      "grip": 1,
+      "expect": {
+        "capacity": 3,
+        "onScreen": [
+          "chat",
+          "agents",
+          "todos"
+        ],
+        "widths": [
+          400,
+          299,
+          299
+        ]
+      }
+    },
+    {
+      "name": "capacity 3 at 1000 with last = mrs",
+      "kind": "layout",
+      "layout": {
+        "v": 1,
+        "order": [
+          "chat",
+          "agents",
+          "todos",
+          "mrs"
+        ],
+        "hidden": [],
+        "widths": {},
+        "last": "mrs"
+      },
+      "width": 1000,
+      "previous": null,
+      "available": [
+        "chat",
+        "agents",
+        "todos",
+        "mrs"
+      ],
+      "grip": 1,
+      "expect": {
+        "capacity": 3,
+        "onScreen": [
+          "chat",
+          "agents",
+          "mrs"
+        ],
+        "widths": [
+          400,
+          299,
+          299
+        ]
+      }
+    },
+    {
+      "name": "capacity 3 with last already on screen: the next in order",
+      "kind": "layout",
+      "layout": {
+        "v": 1,
+        "order": [
+          "chat",
+          "agents",
+          "todos",
+          "mrs"
+        ],
+        "hidden": [],
+        "widths": {},
+        "last": "agents"
+      },
+      "width": 1000,
+      "previous": null,
+      "available": [
+        "chat",
+        "agents",
+        "todos",
+        "mrs"
+      ],
+      "grip": 1,
+      "expect": {
+        "capacity": 3,
+        "onScreen": [
+          "chat",
+          "agents",
+          "todos"
+        ],
+        "widths": [
+          400,
+          299,
+          299
+        ]
+      }
+    },
+    {
+      "name": "capacity 2 at 700: chat and agents",
+      "kind": "layout",
+      "layout": {
+        "v": 1,
+        "order": [
+          "chat",
+          "agents",
+          "todos",
+          "mrs"
+        ],
+        "hidden": [],
+        "widths": {},
+        "last": null
+      },
+      "width": 700,
+      "previous": null,
+      "available": [
+        "chat",
+        "agents",
+        "todos",
+        "mrs"
+      ],
+      "grip": 1,
+      "expect": {
+        "capacity": 2,
+        "onScreen": [
+          "chat",
+          "agents"
+        ],
+        "widths": [
+          400,
+          299
+        ]
+      }
+    },
+    {
+      "name": "capacity 2 at 700 with last = todos",
+      "kind": "layout",
+      "layout": {
+        "v": 1,
+        "order": [
+          "chat",
+          "agents",
+          "todos",
+          "mrs"
+        ],
+        "hidden": [],
+        "widths": {},
+        "last": "todos"
+      },
+      "width": 700,
+      "previous": null,
+      "available": [
+        "chat",
+        "agents",
+        "todos",
+        "mrs"
+      ],
+      "grip": 1,
+      "expect": {
+        "capacity": 2,
+        "onScreen": [
+          "chat",
+          "todos"
+        ],
+        "widths": [
+          400,
+          299
+        ]
+      }
+    },
+    {
+      "name": "capacity 2, chat hidden: agents and todos",
+      "kind": "layout",
+      "layout": {
+        "v": 1,
+        "order": [
+          "chat",
+          "agents",
+          "todos",
+          "mrs"
+        ],
+        "hidden": [
+          "chat"
+        ],
+        "widths": {},
+        "last": null
+      },
+      "width": 700,
+      "previous": null,
+      "available": [
+        "chat",
+        "agents",
+        "todos",
+        "mrs"
+      ],
+      "grip": 1,
+      "expect": {
+        "capacity": 2,
+        "onScreen": [
+          "agents",
+          "todos"
+        ],
+        "widths": [
+          350,
+          349
+        ]
+      }
+    },
+    {
+      "name": "capacity 2, chat hidden, last = mrs",
+      "kind": "layout",
+      "layout": {
+        "v": 1,
+        "order": [
+          "chat",
+          "agents",
+          "todos",
+          "mrs"
+        ],
+        "hidden": [
+          "chat"
+        ],
+        "widths": {},
+        "last": "mrs"
+      },
+      "width": 700,
+      "previous": null,
+      "available": [
+        "chat",
+        "agents",
+        "todos",
+        "mrs"
+      ],
+      "grip": 1,
+      "expect": {
+        "capacity": 2,
+        "onScreen": [
+          "agents",
+          "mrs"
+        ],
+        "widths": [
+          350,
+          349
+        ]
+      }
+    },
+    {
+      "name": "capacity 1 at 500: the first lane",
+      "kind": "layout",
+      "layout": {
+        "v": 1,
+        "order": [
+          "chat",
+          "agents",
+          "todos",
+          "mrs"
+        ],
+        "hidden": [],
+        "widths": {},
+        "last": null
+      },
+      "width": 500,
+      "previous": null,
+      "available": [
+        "chat",
+        "agents",
+        "todos",
+        "mrs"
+      ],
+      "grip": 1,
+      "expect": {
+        "capacity": 1,
+        "onScreen": [
+          "chat"
+        ],
+        "widths": [
+          500
+        ]
+      }
+    },
+    {
+      "name": "capacity 1 at 500 with last = todos",
+      "kind": "layout",
+      "layout": {
+        "v": 1,
+        "order": [
+          "chat",
+          "agents",
+          "todos",
+          "mrs"
+        ],
+        "hidden": [],
+        "widths": {},
+        "last": "todos"
+      },
+      "width": 500,
+      "previous": null,
+      "available": [
+        "chat",
+        "agents",
+        "todos",
+        "mrs"
+      ],
+      "grip": 1,
+      "expect": {
+        "capacity": 1,
+        "onScreen": [
+          "todos"
+        ],
+        "widths": [
+          500
+        ]
+      }
+    },
+    {
+      "name": "capacity 1, last is hidden: the first shown",
+      "kind": "layout",
+      "layout": {
+        "v": 1,
+        "order": [
+          "chat",
+          "agents",
+          "todos",
+          "mrs"
+        ],
+        "hidden": [
+          "todos"
+        ],
+        "widths": {},
+        "last": "todos"
+      },
+      "width": 500,
+      "previous": null,
+      "available": [
+        "chat",
+        "agents",
+        "todos",
+        "mrs"
+      ],
+      "grip": 1,
+      "expect": {
+        "capacity": 1,
+        "onScreen": [
+          "chat"
+        ],
+        "widths": [
+          500
+        ]
+      }
+    },
+    {
+      "name": "mrs not available at 1500: three lanes",
+      "kind": "layout",
+      "layout": {
+        "v": 1,
+        "order": [
+          "chat",
+          "agents",
+          "todos",
+          "mrs"
+        ],
+        "hidden": [],
+        "widths": {},
+        "last": null
+      },
+      "width": 1500,
+      "previous": null,
+      "available": [
+        "chat",
+        "agents",
+        "todos"
+      ],
+      "grip": 1,
+      "expect": {
+        "capacity": 4,
+        "onScreen": [
+          "chat",
+          "agents",
+          "todos"
+        ],
+        "widths": [
+          400,
+          549,
+          549
+        ]
+      }
+    },
+    {
+      "name": "mrs not available, capacity 3: all three fit",
+      "kind": "layout",
+      "layout": {
+        "v": 1,
+        "order": [
+          "chat",
+          "agents",
+          "todos",
+          "mrs"
+        ],
+        "hidden": [],
+        "widths": {},
+        "last": null
+      },
+      "width": 1000,
+      "previous": null,
+      "available": [
+        "chat",
+        "agents",
+        "todos"
+      ],
+      "grip": 1,
+      "expect": {
+        "capacity": 3,
+        "onScreen": [
+          "chat",
+          "agents",
+          "todos"
+        ],
+        "widths": [
+          400,
+          299,
+          299
+        ]
+      }
+    },
+    {
+      "name": "two hidden at 1500",
+      "kind": "layout",
+      "layout": {
+        "v": 1,
+        "order": [
+          "chat",
+          "agents",
+          "todos",
+          "mrs"
+        ],
+        "hidden": [
+          "agents",
+          "mrs"
+        ],
+        "widths": {},
+        "last": null
+      },
+      "width": 1500,
+      "previous": null,
+      "available": [
+        "chat",
+        "agents",
+        "todos",
+        "mrs"
+      ],
+      "grip": 1,
+      "expect": {
+        "capacity": 4,
+        "onScreen": [
+          "chat",
+          "todos"
+        ],
+        "widths": [
+          400,
+          1099
+        ]
+      }
+    },
+    {
+      "name": "every lane hidden (a stored value): the first lane in order still shows",
+      "kind": "layout",
+      "layout": {
+        "v": 1,
+        "order": [
+          "chat",
+          "agents",
+          "todos",
+          "mrs"
+        ],
+        "hidden": [
+          "chat",
+          "agents",
+          "todos",
+          "mrs"
+        ],
+        "widths": {},
+        "last": null
+      },
+      "width": 1500,
+      "previous": null,
+      "available": [
+        "chat",
+        "agents",
+        "todos",
+        "mrs"
+      ],
+      "grip": 1,
+      "expect": {
+        "capacity": 4,
+        "onScreen": [
+          "chat"
+        ],
+        "widths": [
+          1500
+        ]
+      }
+    },
+    {
+      "name": "a dragged chat 520 holds at 1500",
+      "kind": "layout",
+      "layout": {
+        "v": 1,
+        "order": [
+          "chat",
+          "agents",
+          "todos",
+          "mrs"
+        ],
+        "hidden": [],
+        "widths": {
+          "chat": 520
+        },
+        "last": null
+      },
+      "width": 1500,
+      "previous": null,
+      "available": [
+        "chat",
+        "agents",
+        "todos",
+        "mrs"
+      ],
+      "grip": 1,
+      "expect": {
+        "capacity": 4,
+        "onScreen": [
+          "chat",
+          "agents",
+          "todos",
+          "mrs"
+        ],
+        "widths": [
+          520,
+          326,
+          326,
+          325
+        ]
+      }
+    },
+    {
+      "name": "a dragged chat 1100 at 1500 is held so the rest keep their minimums (the saved 1100 stays)",
+      "kind": "layout",
+      "layout": {
+        "v": 1,
+        "order": [
+          "chat",
+          "agents",
+          "todos",
+          "mrs"
+        ],
+        "hidden": [],
+        "widths": {
+          "chat": 1100
+        },
+        "last": null
+      },
+      "width": 1500,
+      "previous": null,
+      "available": [
+        "chat",
+        "agents",
+        "todos",
+        "mrs"
+      ],
+      "grip": 1,
+      "expect": {
+        "capacity": 4,
+        "onScreen": [
+          "chat",
+          "agents",
+          "todos",
+          "mrs"
+        ],
+        "widths": [
+          657,
+          280,
+          280,
+          280
+        ]
+      }
+    },
+    {
+      "name": "a dragged chat 600 on a 1000 window at capacity 3",
+      "kind": "layout",
+      "layout": {
+        "v": 1,
+        "order": [
+          "chat",
+          "agents",
+          "todos",
+          "mrs"
+        ],
+        "hidden": [],
+        "widths": {
+          "chat": 600
+        },
+        "last": null
+      },
+      "width": 1000,
+      "previous": null,
+      "available": [
+        "chat",
+        "agents",
+        "todos",
+        "mrs"
+      ],
+      "grip": 1,
+      "expect": {
+        "capacity": 3,
+        "onScreen": [
+          "chat",
+          "agents",
+          "todos"
+        ],
+        "widths": [
+          438,
+          280,
+          280
+        ]
+      }
+    },
+    {
+      "name": "chat as the last lane flexes (its 400 is not used)",
+      "kind": "layout",
+      "layout": {
+        "v": 1,
+        "order": [
+          "agents",
+          "todos",
+          "mrs",
+          "chat"
+        ],
+        "hidden": [],
+        "widths": {},
+        "last": null
+      },
+      "width": 1500,
+      "previous": null,
+      "available": [
+        "chat",
+        "agents",
+        "todos",
+        "mrs"
+      ],
+      "grip": 1,
+      "expect": {
+        "capacity": 4,
+        "onScreen": [
+          "agents",
+          "todos",
+          "mrs",
+          "chat"
+        ],
+        "widths": [
+          374,
+          374,
+          374,
+          375
+        ]
+      }
+    },
+    {
+      "name": "a moved order: agents, chat, todos, mrs",
+      "kind": "layout",
+      "layout": {
+        "v": 1,
+        "order": [
+          "agents",
+          "chat",
+          "todos",
+          "mrs"
+        ],
+        "hidden": [],
+        "widths": {},
+        "last": null
+      },
+      "width": 1500,
+      "previous": null,
+      "available": [
+        "chat",
+        "agents",
+        "todos",
+        "mrs"
+      ],
+      "grip": 1,
+      "expect": {
+        "capacity": 4,
+        "onScreen": [
+          "agents",
+          "chat",
+          "todos",
+          "mrs"
+        ],
+        "widths": [
+          366,
+          400,
+          366,
+          365
+        ]
+      }
+    },
+    {
+      "name": "dragged agents 300 and todos 500 at 1500",
+      "kind": "layout",
+      "layout": {
+        "v": 1,
+        "order": [
+          "chat",
+          "agents",
+          "todos",
+          "mrs"
+        ],
+        "hidden": [],
+        "widths": {
+          "agents": 300,
+          "todos": 500
+        },
+        "last": null
+      },
+      "width": 1500,
+      "previous": null,
+      "available": [
+        "chat",
+        "agents",
+        "todos",
+        "mrs"
+      ],
+      "grip": 1,
+      "expect": {
+        "capacity": 4,
+        "onScreen": [
+          "chat",
+          "agents",
+          "todos",
+          "mrs"
+        ],
+        "widths": [
+          400,
+          300,
+          500,
+          297
+        ]
+      }
+    },
+    {
+      "name": "a width saved for the last lane is not used",
+      "kind": "layout",
+      "layout": {
+        "v": 1,
+        "order": [
+          "chat",
+          "agents",
+          "todos",
+          "mrs"
+        ],
+        "hidden": [],
+        "widths": {
+          "mrs": 900
+        },
+        "last": null
+      },
+      "width": 1500,
+      "previous": null,
+      "available": [
+        "chat",
+        "agents",
+        "todos",
+        "mrs"
+      ],
+      "grip": 1,
+      "expect": {
+        "capacity": 4,
+        "onScreen": [
+          "chat",
+          "agents",
+          "todos",
+          "mrs"
+        ],
+        "widths": [
+          400,
+          366,
+          366,
+          365
+        ]
+      }
+    },
+    {
+      "name": "narrowest four at 1220 coming down from 4",
+      "kind": "layout",
+      "layout": {
+        "v": 1,
+        "order": [
+          "chat",
+          "agents",
+          "todos",
+          "mrs"
+        ],
+        "hidden": [],
+        "widths": {},
+        "last": null
+      },
+      "width": 1220,
+      "previous": 4,
+      "available": [
+        "chat",
+        "agents",
+        "todos",
+        "mrs"
+      ],
+      "grip": 1,
+      "expect": {
+        "capacity": 4,
+        "onScreen": [
+          "chat",
+          "agents",
+          "todos",
+          "mrs"
+        ],
+        "widths": [
+          377,
+          280,
+          280,
+          280
+        ]
+      }
+    },
+    {
+      "name": "narrowest four at 1220 coming down, grip 12",
+      "kind": "layout",
+      "layout": {
+        "v": 1,
+        "order": [
+          "chat",
+          "agents",
+          "todos",
+          "mrs"
+        ],
+        "hidden": [],
+        "widths": {},
+        "last": null
+      },
+      "width": 1220,
+      "previous": 4,
+      "available": [
+        "chat",
+        "agents",
+        "todos",
+        "mrs"
+      ],
+      "grip": 12,
+      "expect": {
+        "capacity": 4,
+        "onScreen": [
+          "chat",
+          "agents",
+          "todos",
+          "mrs"
+        ],
+        "widths": [
+          344,
+          280,
+          280,
+          280
+        ]
+      }
+    },
+    {
+      "name": "narrowest three at 920 coming down",
+      "kind": "layout",
+      "layout": {
+        "v": 1,
+        "order": [
+          "chat",
+          "agents",
+          "todos",
+          "mrs"
+        ],
+        "hidden": [],
+        "widths": {},
+        "last": null
+      },
+      "width": 920,
+      "previous": 3,
+      "available": [
+        "chat",
+        "agents",
+        "todos",
+        "mrs"
+      ],
+      "grip": 1,
+      "expect": {
+        "capacity": 3,
+        "onScreen": [
+          "chat",
+          "agents",
+          "todos"
+        ],
+        "widths": [
+          358,
+          280,
+          280
+        ]
+      }
+    },
+    {
+      "name": "narrowest two at 620 coming down",
+      "kind": "layout",
+      "layout": {
+        "v": 1,
+        "order": [
+          "chat",
+          "agents",
+          "todos",
+          "mrs"
+        ],
+        "hidden": [],
+        "widths": {},
+        "last": null
+      },
+      "width": 620,
+      "previous": 2,
+      "available": [
+        "chat",
+        "agents",
+        "todos",
+        "mrs"
+      ],
+      "grip": 1,
+      "expect": {
+        "capacity": 2,
+        "onScreen": [
+          "chat",
+          "agents"
+        ],
+        "widths": [
+          339,
+          280
+        ]
+      }
+    },
+    {
+      "name": "320 wide, one lane: chat at its minimum",
+      "kind": "layout",
+      "layout": {
+        "v": 1,
+        "order": [
+          "chat",
+          "agents",
+          "todos",
+          "mrs"
+        ],
+        "hidden": [],
+        "widths": {},
+        "last": null
+      },
+      "width": 320,
+      "previous": null,
+      "available": [
+        "chat",
+        "agents",
+        "todos",
+        "mrs"
+      ],
+      "grip": 1,
+      "expect": {
+        "capacity": 1,
+        "onScreen": [
+          "chat"
+        ],
+        "widths": [
+          320
+        ]
+      }
+    },
+    {
+      "name": "2200 wide default",
+      "kind": "layout",
+      "layout": {
+        "v": 1,
+        "order": [
+          "chat",
+          "agents",
+          "todos",
+          "mrs"
+        ],
+        "hidden": [],
+        "widths": {},
+        "last": null
+      },
+      "width": 2200,
+      "previous": null,
+      "available": [
+        "chat",
+        "agents",
+        "todos",
+        "mrs"
+      ],
+      "grip": 1,
+      "expect": {
+        "capacity": 4,
+        "onScreen": [
+          "chat",
+          "agents",
+          "todos",
+          "mrs"
+        ],
+        "widths": [
+          400,
+          599,
+          599,
+          599
+        ]
+      }
+    },
+    {
+      "name": "hide agents",
+      "kind": "action",
+      "layout": {
+        "v": 1,
+        "order": [
+          "chat",
+          "agents",
+          "todos",
+          "mrs"
+        ],
+        "hidden": [],
+        "widths": {},
+        "last": null
+      },
+      "action": {
+        "do": "hide",
+        "lane": "agents"
+      },
+      "expect": {
+        "v": 1,
+        "order": [
+          "chat",
+          "agents",
+          "todos",
+          "mrs"
+        ],
+        "hidden": [
+          "agents"
+        ],
+        "widths": {},
+        "last": null
+      }
+    },
+    {
+      "name": "hide a lane already hidden: unchanged",
+      "kind": "action",
+      "layout": {
+        "v": 1,
+        "order": [
+          "chat",
+          "agents",
+          "todos",
+          "mrs"
+        ],
+        "hidden": [
+          "chat"
+        ],
+        "widths": {},
+        "last": null
+      },
+      "action": {
+        "do": "hide",
+        "lane": "chat"
+      },
+      "expect": {
+        "v": 1,
+        "order": [
+          "chat",
+          "agents",
+          "todos",
+          "mrs"
+        ],
+        "hidden": [
+          "chat"
+        ],
+        "widths": {},
+        "last": null
+      }
+    },
+    {
+      "name": "hiding the only shown lane is refused",
+      "kind": "action",
+      "layout": {
+        "v": 1,
+        "order": [
+          "chat",
+          "agents",
+          "todos",
+          "mrs"
+        ],
+        "hidden": [
+          "chat",
+          "agents",
+          "todos"
+        ],
+        "widths": {},
+        "last": null
+      },
+      "action": {
+        "do": "hide",
+        "lane": "mrs"
+      },
+      "expect": {
+        "v": 1,
+        "order": [
+          "chat",
+          "agents",
+          "todos",
+          "mrs"
+        ],
+        "hidden": [
+          "chat",
+          "agents",
+          "todos"
+        ],
+        "widths": {},
+        "last": null
+      }
+    },
+    {
+      "name": "hiding todos when mrs is not available and todos is the only other: refused",
+      "kind": "action",
+      "layout": {
+        "v": 1,
+        "order": [
+          "chat",
+          "agents",
+          "todos",
+          "mrs"
+        ],
+        "hidden": [
+          "chat",
+          "agents"
+        ],
+        "widths": {},
+        "last": null
+      },
+      "action": {
+        "do": "hide",
+        "lane": "todos",
+        "available": [
+          "chat",
+          "agents",
+          "todos"
+        ]
+      },
+      "expect": {
+        "v": 1,
+        "order": [
+          "chat",
+          "agents",
+          "todos",
+          "mrs"
+        ],
+        "hidden": [
+          "chat",
+          "agents"
+        ],
+        "widths": {},
+        "last": null
+      }
+    },
+    {
+      "name": "hide keeps order, widths and last",
+      "kind": "action",
+      "layout": {
+        "v": 1,
+        "order": [
+          "agents",
+          "chat",
+          "todos",
+          "mrs"
+        ],
+        "hidden": [],
+        "widths": {
+          "chat": 520
+        },
+        "last": "todos"
+      },
+      "action": {
+        "do": "hide",
+        "lane": "mrs"
+      },
+      "expect": {
+        "v": 1,
+        "order": [
+          "agents",
+          "chat",
+          "todos",
+          "mrs"
+        ],
+        "hidden": [
+          "mrs"
+        ],
+        "widths": {
+          "chat": 520
+        },
+        "last": "todos"
+      }
+    },
+    {
+      "name": "show a hidden lane: shown and last",
+      "kind": "action",
+      "layout": {
+        "v": 1,
+        "order": [
+          "chat",
+          "agents",
+          "todos",
+          "mrs"
+        ],
+        "hidden": [
+          "chat",
+          "todos"
+        ],
+        "widths": {},
+        "last": null
+      },
+      "action": {
+        "do": "show",
+        "lane": "todos"
+      },
+      "expect": {
+        "v": 1,
+        "order": [
+          "chat",
+          "agents",
+          "todos",
+          "mrs"
+        ],
+        "hidden": [
+          "chat"
+        ],
+        "widths": {},
+        "last": "todos"
+      }
+    },
+    {
+      "name": "show a shown lane: only last changes",
+      "kind": "action",
+      "layout": {
+        "v": 1,
+        "order": [
+          "chat",
+          "agents",
+          "todos",
+          "mrs"
+        ],
+        "hidden": [],
+        "widths": {},
+        "last": null
+      },
+      "action": {
+        "do": "show",
+        "lane": "mrs"
+      },
+      "expect": {
+        "v": 1,
+        "order": [
+          "chat",
+          "agents",
+          "todos",
+          "mrs"
+        ],
+        "hidden": [],
+        "widths": {},
+        "last": "mrs"
+      }
+    },
+    {
+      "name": "move chat right",
+      "kind": "action",
+      "layout": {
+        "v": 1,
+        "order": [
+          "chat",
+          "agents",
+          "todos",
+          "mrs"
+        ],
+        "hidden": [],
+        "widths": {},
+        "last": null
+      },
+      "action": {
+        "do": "move",
+        "lane": "chat",
+        "dir": "right"
+      },
+      "expect": {
+        "v": 1,
+        "order": [
+          "agents",
+          "chat",
+          "todos",
+          "mrs"
+        ],
+        "hidden": [],
+        "widths": {},
+        "last": null
+      }
+    },
+    {
+      "name": "move mrs left",
+      "kind": "action",
+      "layout": {
+        "v": 1,
+        "order": [
+          "chat",
+          "agents",
+          "todos",
+          "mrs"
+        ],
+        "hidden": [],
+        "widths": {},
+        "last": null
+      },
+      "action": {
+        "do": "move",
+        "lane": "mrs",
+        "dir": "left"
+      },
+      "expect": {
+        "v": 1,
+        "order": [
+          "chat",
+          "agents",
+          "mrs",
+          "todos"
+        ],
+        "hidden": [],
+        "widths": {},
+        "last": null
+      }
+    },
+    {
+      "name": "move left at the first place: no-op",
+      "kind": "action",
+      "layout": {
+        "v": 1,
+        "order": [
+          "chat",
+          "agents",
+          "todos",
+          "mrs"
+        ],
+        "hidden": [],
+        "widths": {},
+        "last": null
+      },
+      "action": {
+        "do": "move",
+        "lane": "chat",
+        "dir": "left"
+      },
+      "expect": {
+        "v": 1,
+        "order": [
+          "chat",
+          "agents",
+          "todos",
+          "mrs"
+        ],
+        "hidden": [],
+        "widths": {},
+        "last": null
+      }
+    },
+    {
+      "name": "move right at the last place: no-op",
+      "kind": "action",
+      "layout": {
+        "v": 1,
+        "order": [
+          "chat",
+          "agents",
+          "todos",
+          "mrs"
+        ],
+        "hidden": [],
+        "widths": {},
+        "last": null
+      },
+      "action": {
+        "do": "move",
+        "lane": "mrs",
+        "dir": "right"
+      },
+      "expect": {
+        "v": 1,
+        "order": [
+          "chat",
+          "agents",
+          "todos",
+          "mrs"
+        ],
+        "hidden": [],
+        "widths": {},
+        "last": null
+      }
+    },
+    {
+      "name": "move skips a hidden neighbour and keeps hidden and widths",
+      "kind": "action",
+      "layout": {
+        "v": 1,
+        "order": [
+          "chat",
+          "agents",
+          "todos",
+          "mrs"
+        ],
+        "hidden": [
+          "agents"
+        ],
+        "widths": {
+          "chat": 500
+        },
+        "last": null
+      },
+      "action": {
+        "do": "move",
+        "lane": "chat",
+        "dir": "right"
+      },
+      "expect": {
+        "v": 1,
+        "order": [
+          "todos",
+          "agents",
+          "chat",
+          "mrs"
+        ],
+        "hidden": [
+          "agents"
+        ],
+        "widths": {
+          "chat": 500
+        },
+        "last": null
+      }
+    },
+    {
+      "name": "move left when only hidden lanes are to the left: no-op",
+      "kind": "action",
+      "layout": {
+        "v": 1,
+        "order": [
+          "chat",
+          "agents",
+          "todos",
+          "mrs"
+        ],
+        "hidden": [
+          "chat"
+        ],
+        "widths": {},
+        "last": null
+      },
+      "action": {
+        "do": "move",
+        "lane": "agents",
+        "dir": "left"
+      },
+      "expect": {
+        "v": 1,
+        "order": [
+          "chat",
+          "agents",
+          "todos",
+          "mrs"
+        ],
+        "hidden": [
+          "chat"
+        ],
+        "widths": {},
+        "last": null
+      }
+    },
+    {
+      "name": "wide at 1500: 675",
+      "kind": "action",
+      "layout": {
+        "v": 1,
+        "order": [
+          "chat",
+          "agents",
+          "todos",
+          "mrs"
+        ],
+        "hidden": [],
+        "widths": {},
+        "last": null
+      },
+      "action": {
+        "do": "wide",
+        "window": 1500
+      },
+      "expect": {
+        "v": 1,
+        "order": [
+          "chat",
+          "agents",
+          "todos",
+          "mrs"
+        ],
+        "hidden": [],
+        "widths": {
+          "chat": 675
+        },
+        "last": null
+      }
+    },
+    {
+      "name": "wide at 2000: at most 720",
+      "kind": "action",
+      "layout": {
+        "v": 1,
+        "order": [
+          "chat",
+          "agents",
+          "todos",
+          "mrs"
+        ],
+        "hidden": [],
+        "widths": {},
+        "last": null
+      },
+      "action": {
+        "do": "wide",
+        "window": 2000
+      },
+      "expect": {
+        "v": 1,
+        "order": [
+          "chat",
+          "agents",
+          "todos",
+          "mrs"
+        ],
+        "hidden": [],
+        "widths": {
+          "chat": 720
+        },
+        "last": null
+      }
+    },
+    {
+      "name": "wide again forgets the width",
+      "kind": "action",
+      "layout": {
+        "v": 1,
+        "order": [
+          "chat",
+          "agents",
+          "todos",
+          "mrs"
+        ],
+        "hidden": [],
+        "widths": {
+          "chat": 675
+        },
+        "last": null
+      },
+      "action": {
+        "do": "wide",
+        "window": 1500
+      },
+      "expect": {
+        "v": 1,
+        "order": [
+          "chat",
+          "agents",
+          "todos",
+          "mrs"
+        ],
+        "hidden": [],
+        "widths": {},
+        "last": null
+      }
+    },
+    {
+      "name": "wide when chat is dragged wider already: forgets it",
+      "kind": "action",
+      "layout": {
+        "v": 1,
+        "order": [
+          "chat",
+          "agents",
+          "todos",
+          "mrs"
+        ],
+        "hidden": [],
+        "widths": {
+          "chat": 800
+        },
+        "last": null
+      },
+      "action": {
+        "do": "wide",
+        "window": 1500
+      },
+      "expect": {
+        "v": 1,
+        "order": [
+          "chat",
+          "agents",
+          "todos",
+          "mrs"
+        ],
+        "hidden": [],
+        "widths": {},
+        "last": null
+      }
+    },
+    {
+      "name": "wide on an 800 window: 400 is already 45%, so nothing to forget or set",
+      "kind": "action",
+      "layout": {
+        "v": 1,
+        "order": [
+          "chat",
+          "agents",
+          "todos",
+          "mrs"
+        ],
+        "hidden": [],
+        "widths": {},
+        "last": null
+      },
+      "action": {
+        "do": "wide",
+        "window": 800
+      },
+      "expect": {
+        "v": 1,
+        "order": [
+          "chat",
+          "agents",
+          "todos",
+          "mrs"
+        ],
+        "hidden": [],
+        "widths": {},
+        "last": null
+      }
+    },
+    {
+      "name": "resetWidth forgets one lane's width",
+      "kind": "action",
+      "layout": {
+        "v": 1,
+        "order": [
+          "chat",
+          "agents",
+          "todos",
+          "mrs"
+        ],
+        "hidden": [],
+        "widths": {
+          "chat": 520,
+          "agents": 300
+        },
+        "last": null
+      },
+      "action": {
+        "do": "resetWidth",
+        "lane": "chat"
+      },
+      "expect": {
+        "v": 1,
+        "order": [
+          "chat",
+          "agents",
+          "todos",
+          "mrs"
+        ],
+        "hidden": [],
+        "widths": {
+          "agents": 300
+        },
+        "last": null
+      }
+    },
+    {
+      "name": "drag chat to 520",
+      "kind": "action",
+      "layout": {
+        "v": 1,
+        "order": [
+          "chat",
+          "agents",
+          "todos",
+          "mrs"
+        ],
+        "hidden": [],
+        "widths": {},
+        "last": null
+      },
+      "action": {
+        "do": "drag",
+        "lane": "chat",
+        "to": 520,
+        "width": 1500,
+        "previous": null,
+        "available": [
+          "chat",
+          "agents",
+          "todos",
+          "mrs"
+        ],
+        "grip": 1
+      },
+      "expect": {
+        "v": 1,
+        "order": [
+          "chat",
+          "agents",
+          "todos",
+          "mrs"
+        ],
+        "hidden": [],
+        "widths": {
+          "chat": 520
+        },
+        "last": null
+      }
+    },
+    {
+      "name": "drag chat left of its minimum stops at 320",
+      "kind": "action",
+      "layout": {
+        "v": 1,
+        "order": [
+          "chat",
+          "agents",
+          "todos",
+          "mrs"
+        ],
+        "hidden": [],
+        "widths": {},
+        "last": null
+      },
+      "action": {
+        "do": "drag",
+        "lane": "chat",
+        "to": 100,
+        "width": 1500,
+        "previous": null,
+        "available": [
+          "chat",
+          "agents",
+          "todos",
+          "mrs"
+        ],
+        "grip": 1
+      },
+      "expect": {
+        "v": 1,
+        "order": [
+          "chat",
+          "agents",
+          "todos",
+          "mrs"
+        ],
+        "hidden": [],
+        "widths": {
+          "chat": 320
+        },
+        "last": null
+      }
+    },
+    {
+      "name": "drag chat right stops where the lanes after reach their minimums",
+      "kind": "action",
+      "layout": {
+        "v": 1,
+        "order": [
+          "chat",
+          "agents",
+          "todos",
+          "mrs"
+        ],
+        "hidden": [],
+        "widths": {},
+        "last": null
+      },
+      "action": {
+        "do": "drag",
+        "lane": "chat",
+        "to": 1400,
+        "width": 1500,
+        "previous": null,
+        "available": [
+          "chat",
+          "agents",
+          "todos",
+          "mrs"
+        ],
+        "grip": 1
+      },
+      "expect": {
+        "v": 1,
+        "order": [
+          "chat",
+          "agents",
+          "todos",
+          "mrs"
+        ],
+        "hidden": [],
+        "widths": {
+          "chat": 657
+        },
+        "last": null
+      }
+    },
+    {
+      "name": "drag agents (after a 400 chat) right stops at the room left",
+      "kind": "action",
+      "layout": {
+        "v": 1,
+        "order": [
+          "chat",
+          "agents",
+          "todos",
+          "mrs"
+        ],
+        "hidden": [],
+        "widths": {},
+        "last": null
+      },
+      "action": {
+        "do": "drag",
+        "lane": "agents",
+        "to": 2000,
+        "width": 1500,
+        "previous": null,
+        "available": [
+          "chat",
+          "agents",
+          "todos",
+          "mrs"
+        ],
+        "grip": 1
+      },
+      "expect": {
+        "v": 1,
+        "order": [
+          "chat",
+          "agents",
+          "todos",
+          "mrs"
+        ],
+        "hidden": [],
+        "widths": {
+          "agents": 537
+        },
+        "last": null
+      }
+    },
+    {
+      "name": "drag agents to 500",
+      "kind": "action",
+      "layout": {
+        "v": 1,
+        "order": [
+          "chat",
+          "agents",
+          "todos",
+          "mrs"
+        ],
+        "hidden": [],
+        "widths": {},
+        "last": null
+      },
+      "action": {
+        "do": "drag",
+        "lane": "agents",
+        "to": 500,
+        "width": 1500,
+        "previous": null,
+        "available": [
+          "chat",
+          "agents",
+          "todos",
+          "mrs"
+        ],
+        "grip": 1
+      },
+      "expect": {
+        "v": 1,
+        "order": [
+          "chat",
+          "agents",
+          "todos",
+          "mrs"
+        ],
+        "hidden": [],
+        "widths": {
+          "agents": 500
+        },
+        "last": null
+      }
+    },
+    {
+      "name": "drag a fractional position rounds",
+      "kind": "action",
+      "layout": {
+        "v": 1,
+        "order": [
+          "chat",
+          "agents",
+          "todos",
+          "mrs"
+        ],
+        "hidden": [],
+        "widths": {},
+        "last": null
+      },
+      "action": {
+        "do": "drag",
+        "lane": "chat",
+        "to": 512.6,
+        "width": 1500,
+        "previous": null,
+        "available": [
+          "chat",
+          "agents",
+          "todos",
+          "mrs"
+        ],
+        "grip": 1
+      },
+      "expect": {
+        "v": 1,
+        "order": [
+          "chat",
+          "agents",
+          "todos",
+          "mrs"
+        ],
+        "hidden": [],
+        "widths": {
+          "chat": 513
+        },
+        "last": null
+      }
+    },
+    {
+      "name": "drag the last lane: no-op (it has no grip)",
+      "kind": "action",
+      "layout": {
+        "v": 1,
+        "order": [
+          "chat",
+          "agents",
+          "todos",
+          "mrs"
+        ],
+        "hidden": [],
+        "widths": {},
+        "last": null
+      },
+      "action": {
+        "do": "drag",
+        "lane": "mrs",
+        "to": 500,
+        "width": 1500,
+        "previous": null,
+        "available": [
+          "chat",
+          "agents",
+          "todos",
+          "mrs"
+        ],
+        "grip": 1
+      },
+      "expect": {
+        "v": 1,
+        "order": [
+          "chat",
+          "agents",
+          "todos",
+          "mrs"
+        ],
+        "hidden": [],
+        "widths": {},
+        "last": null
+      }
+    },
+    {
+      "name": "drag a lane not on screen: no-op",
+      "kind": "action",
+      "layout": {
+        "v": 1,
+        "order": [
+          "chat",
+          "agents",
+          "todos",
+          "mrs"
+        ],
+        "hidden": [],
+        "widths": {},
+        "last": null
+      },
+      "action": {
+        "do": "drag",
+        "lane": "mrs",
+        "to": 500,
+        "width": 1000,
+        "previous": null,
+        "available": [
+          "chat",
+          "agents",
+          "todos",
+          "mrs"
+        ],
+        "grip": 1
+      },
+      "expect": {
+        "v": 1,
+        "order": [
+          "chat",
+          "agents",
+          "todos",
+          "mrs"
+        ],
+        "hidden": [],
+        "widths": {},
+        "last": null
+      }
+    },
+    {
+      "name": "drag at capacity 3 (1000 wide) stops earlier",
+      "kind": "action",
+      "layout": {
+        "v": 1,
+        "order": [
+          "chat",
+          "agents",
+          "todos",
+          "mrs"
+        ],
+        "hidden": [],
+        "widths": {},
+        "last": null
+      },
+      "action": {
+        "do": "drag",
+        "lane": "chat",
+        "to": 900,
+        "width": 1000,
+        "previous": null,
+        "available": [
+          "chat",
+          "agents",
+          "todos",
+          "mrs"
+        ],
+        "grip": 1
+      },
+      "expect": {
+        "v": 1,
+        "order": [
+          "chat",
+          "agents",
+          "todos",
+          "mrs"
+        ],
+        "hidden": [],
+        "widths": {
+          "chat": 438
+        },
+        "last": null
+      }
+    },
+    {
+      "name": "drag with app grip 12",
+      "kind": "action",
+      "layout": {
+        "v": 1,
+        "order": [
+          "chat",
+          "agents",
+          "todos",
+          "mrs"
+        ],
+        "hidden": [],
+        "widths": {},
+        "last": null
+      },
+      "action": {
+        "do": "drag",
+        "lane": "chat",
+        "to": 1400,
+        "width": 1500,
+        "previous": null,
+        "available": [
+          "chat",
+          "agents",
+          "todos",
+          "mrs"
+        ],
+        "grip": 12
+      },
+      "expect": {
+        "v": 1,
+        "order": [
+          "chat",
+          "agents",
+          "todos",
+          "mrs"
+        ],
+        "hidden": [],
+        "widths": {
+          "chat": 624
+        },
+        "last": null
+      }
+    },
+    {
+      "name": "decode: missing key",
+      "kind": "decode",
+      "json": null,
+      "expect": {
+        "v": 1,
+        "order": [
+          "chat",
+          "agents",
+          "todos",
+          "mrs"
+        ],
+        "hidden": [],
+        "widths": {},
+        "last": null
+      }
+    },
+    {
+      "name": "decode: garbage",
+      "kind": "decode",
+      "json": "{not json",
+      "expect": {
+        "v": 1,
+        "order": [
+          "chat",
+          "agents",
+          "todos",
+          "mrs"
+        ],
+        "hidden": [],
+        "widths": {},
+        "last": null
+      }
+    },
+    {
+      "name": "decode: not an object",
+      "kind": "decode",
+      "json": "[1,2]",
+      "expect": {
+        "v": 1,
+        "order": [
+          "chat",
+          "agents",
+          "todos",
+          "mrs"
+        ],
+        "hidden": [],
+        "widths": {},
+        "last": null
+      }
+    },
+    {
+      "name": "decode: no version",
+      "kind": "decode",
+      "json": "{\"order\":[\"mrs\"]}",
+      "expect": {
+        "v": 1,
+        "order": [
+          "chat",
+          "agents",
+          "todos",
+          "mrs"
+        ],
+        "hidden": [],
+        "widths": {},
+        "last": null
+      }
+    },
+    {
+      "name": "decode: a newer version",
+      "kind": "decode",
+      "json": "{\"v\":2,\"order\":[\"mrs\",\"chat\",\"agents\",\"todos\"]}",
+      "expect": {
+        "v": 1,
+        "order": [
+          "chat",
+          "agents",
+          "todos",
+          "mrs"
+        ],
+        "hidden": [],
+        "widths": {},
+        "last": null
+      }
+    },
+    {
+      "name": "decode: a whole layout",
+      "kind": "decode",
+      "json": "{\"v\":1,\"order\":[\"agents\",\"chat\",\"mrs\",\"todos\"],\"hidden\":[\"todos\"],\"widths\":{\"chat\":520},\"last\":\"mrs\"}",
+      "expect": {
+        "v": 1,
+        "order": [
+          "agents",
+          "chat",
+          "mrs",
+          "todos"
+        ],
+        "hidden": [
+          "todos"
+        ],
+        "widths": {
+          "chat": 520
+        },
+        "last": "mrs"
+      }
+    },
+    {
+      "name": "decode: an unknown lane is dropped",
+      "kind": "decode",
+      "json": "{\"v\":1,\"order\":[\"graph\",\"mrs\",\"chat\",\"agents\",\"todos\"],\"hidden\":[\"graph\"],\"widths\":{\"graph\":300},\"last\":\"graph\"}",
+      "expect": {
+        "v": 1,
+        "order": [
+          "mrs",
+          "chat",
+          "agents",
+          "todos"
+        ],
+        "hidden": [],
+        "widths": {},
+        "last": null
+      }
+    },
+    {
+      "name": "decode: a missing lane is appended in default order",
+      "kind": "decode",
+      "json": "{\"v\":1,\"order\":[\"mrs\",\"agents\"],\"hidden\":[],\"widths\":{}}",
+      "expect": {
+        "v": 1,
+        "order": [
+          "mrs",
+          "agents",
+          "chat",
+          "todos"
+        ],
+        "hidden": [],
+        "widths": {},
+        "last": null
+      }
+    },
+    {
+      "name": "decode: a duplicate is kept once",
+      "kind": "decode",
+      "json": "{\"v\":1,\"order\":[\"todos\",\"todos\",\"chat\",\"agents\",\"mrs\"],\"hidden\":[\"mrs\",\"mrs\"],\"widths\":{}}",
+      "expect": {
+        "v": 1,
+        "order": [
+          "todos",
+          "chat",
+          "agents",
+          "mrs"
+        ],
+        "hidden": [
+          "mrs"
+        ],
+        "widths": {},
+        "last": null
+      }
+    },
+    {
+      "name": "decode: bad widths are dropped, good ones rounded",
+      "kind": "decode",
+      "json": "{\"v\":1,\"order\":[\"chat\",\"agents\",\"todos\",\"mrs\"],\"hidden\":[],\"widths\":{\"chat\":\"wide\",\"agents\":-5,\"todos\":0,\"mrs\":333.4}}",
+      "expect": {
+        "v": 1,
+        "order": [
+          "chat",
+          "agents",
+          "todos",
+          "mrs"
+        ],
+        "hidden": [],
+        "widths": {
+          "mrs": 333
+        },
+        "last": null
+      }
+    },
+    {
+      "name": "decode: every lane hidden: none hidden",
+      "kind": "decode",
+      "json": "{\"v\":1,\"order\":[\"chat\",\"agents\",\"todos\",\"mrs\"],\"hidden\":[\"mrs\",\"todos\",\"agents\",\"chat\"],\"widths\":{}}",
+      "expect": {
+        "v": 1,
+        "order": [
+          "chat",
+          "agents",
+          "todos",
+          "mrs"
+        ],
+        "hidden": [],
+        "widths": {},
+        "last": null
+      }
+    },
+    {
+      "name": "decode: hidden listed in lane order (chat, agents, todos, mrs)",
+      "kind": "decode",
+      "json": "{\"v\":1,\"order\":[\"mrs\",\"todos\",\"agents\",\"chat\"],\"hidden\":[\"mrs\",\"agents\"],\"widths\":{}}",
+      "expect": {
+        "v": 1,
+        "order": [
+          "mrs",
+          "todos",
+          "agents",
+          "chat"
+        ],
+        "hidden": [
+          "agents",
+          "mrs"
+        ],
+        "widths": {},
+        "last": null
+      }
+    },
+    {
+      "name": "migrate web board.chat \"1\"",
+      "kind": "migrate",
+      "web": "1",
+      "expect": {
+        "v": 1,
+        "order": [
+          "chat",
+          "agents",
+          "todos",
+          "mrs"
+        ],
+        "hidden": [],
+        "widths": {},
+        "last": null
+      }
+    },
+    {
+      "name": "migrate web board.chat \"0\"",
+      "kind": "migrate",
+      "web": "0",
+      "expect": {
+        "v": 1,
+        "order": [
+          "chat",
+          "agents",
+          "todos",
+          "mrs"
+        ],
+        "hidden": [
+          "chat"
+        ],
+        "widths": {},
+        "last": null
+      }
+    },
+    {
+      "name": "migrate web board.chat absent",
+      "kind": "migrate",
+      "web": null,
+      "expect": {
+        "v": 1,
+        "order": [
+          "chat",
+          "agents",
+          "todos",
+          "mrs"
+        ],
+        "hidden": [
+          "chat"
+        ],
+        "widths": {},
+        "last": null
+      }
+    },
+    {
+      "name": "migrate app chatHidden true",
+      "kind": "migrate",
+      "swift": true,
+      "expect": {
+        "v": 1,
+        "order": [
+          "chat",
+          "agents",
+          "todos",
+          "mrs"
+        ],
+        "hidden": [
+          "chat"
+        ],
+        "widths": {},
+        "last": null
+      }
+    },
+    {
+      "name": "migrate app chatHidden false",
+      "kind": "migrate",
+      "swift": false,
+      "expect": {
+        "v": 1,
+        "order": [
+          "chat",
+          "agents",
+          "todos",
+          "mrs"
+        ],
+        "hidden": [],
+        "widths": {},
+        "last": null
+      }
+    }
+  ]
+}

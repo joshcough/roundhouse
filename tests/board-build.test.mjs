@@ -1,0 +1,135 @@
+// The committed web board (bridge/board/) against its sources (board/): the SOURCE stamp matches a hash of board/src,
+// board/static and the lock files (so nobody ships a board.js built from other sources), the static files are copies,
+// and the routes the board reads still answer in the shapes its decoders were tested on (board/test/fixtures/).
+import {test} from "node:test";
+import assert from "node:assert/strict";
+import fs from "node:fs";
+import os from "node:os";
+import {spawn, spawnSync} from "node:child_process";
+import path from "node:path";
+import {fileURLToPath} from "node:url";
+import {sourceHash, embedBuild, embeddedBuild, STATIC} from "../board/tools/stamp.mjs";
+import {capture} from "../board/tools/fixtures.mjs";
+import {launch} from "../board/tools/shots.mjs";
+import {testPort} from "./helpers/port.mjs";
+
+const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..");
+const read = p => fs.readFileSync(path.join(ROOT, p), "utf8");
+
+test("bridge/board was built from the board/ sources in this commit (cd board && npm run build)", () => {
+  assert.equal(read("bridge/board/SOURCE").trim(), sourceHash());
+  const bytes = p => fs.readFileSync(path.join(ROOT, p));
+  assert.deepEqual(fs.readdirSync(path.join(ROOT, "board/static")).sort(), [...STATIC].sort(), "the build copies every static file");
+  for (const f of STATIC) assert.ok(bytes("bridge/board/" + f).equals(bytes("board/static/" + f)), f + " is a copy of board/static/" + f);
+  assert.ok(fs.statSync(path.join(ROOT, "bridge/board/board.js")).size > 10000, "board.js is a real bundle");
+});
+
+test("#2019: board.js carries its own build (the SOURCE stamp, once), so the page can tell a newer board is served; the build refuses a bundle with no marker or two", () => {
+  const js = read("bridge/board/board.js"), stamp = read("bridge/board/SOURCE").trim();
+  assert.equal(embeddedBuild(js), stamp);
+  assert.equal(js.split("nr-board-build:").length, 2, "one marker in the bundle");
+  assert.equal(read("board/src/Utils/Build.js").split("nr-board-build:").length, 2, "one marker in the source");
+  assert.match(read("board/src/Utils/Build.js"), /nr-board-build:_{16}/, "the source keeps the placeholder (the hash is never in a hashed file)");
+  assert.equal(embedBuild('x("nr-board-build:________________")', "0123456789abcdef"), 'x("nr-board-build:0123456789abcdef")');
+  assert.equal(embedBuild('x("nr-board-build:93b7099eddb6c57d")', "0123456789abcdef"), 'x("nr-board-build:0123456789abcdef")', "a rebuilt bundle is restamped");
+  assert.throws(() => embedBuild("no marker", "0123456789abcdef"), /0 build markers/);
+  assert.throws(() => embedBuild("nr-board-build:________________ nr-board-build:________________", "0123456789abcdef"), /2 build markers/);
+});
+
+// every key path in a JSON value (array items merged): what the decoders read; values and times left out
+function paths(v, at = "", out = new Set()) {
+  if (Array.isArray(v)) for (const x of v) paths(x, at + "[]", out);
+  else if (v && typeof v === "object") for (const k of Object.keys(v)) { out.add(at + "." + k); paths(v[k], at + "." + k, out); }
+  return out;
+}
+
+test("the board's fixtures still have the shape a real bridge serves (node board/tools/fixtures.mjs rewrites them)", async () => {
+  const fresh = await capture({port: testPort()});
+  for (const [name, v] of Object.entries(fresh)) {
+    const had = JSON.parse(read("board/test/fixtures/" + name + ".json"));
+    assert.deepEqual([...paths(v)].sort(), [...paths(had)].sort(), name + ".json");
+  }
+});
+
+test("Utils/Meta.js reads the key once and removes its meta element (code review S2): a second read finds nothing", async () => {
+  const removed = [], meta = {getAttribute: n => n === "content" ? "KEY123" : null, remove() { removed.push(this); }};
+  const had = globalThis.document;
+  globalThis.document = {querySelector: q => (q === 'meta[name="board-key"]' && !removed.length ? meta : null)};
+  try {
+    const {metaContent} = await import("../board/src/Utils/Meta.js");
+    assert.equal(metaContent("board-key")(), "KEY123");
+    assert.equal(removed.length, 1, "the element is removed after the read");
+    assert.equal(metaContent("board-key")(), "", "gone from the document");
+  } finally { globalThis.document = had; }
+  assert.match(read("bridge/board/board.js"), /\.remove\(\)/, "the committed bundle has the removal");
+});
+
+test("CI: node tests and the board on a push to main, on every pull request and by hand; the Swift job only by hand (a private repo's macOS minutes cost 10x)", () => {
+  const yml = read(".github/workflows/test.yml");
+  const on = yml.split("jobs:")[0];
+  assert.match(on, /push: \{ branches: \[main\] \}/);
+  assert.match(on, /workflow_dispatch:/);
+  assert.match(on, /pull_request:/);
+  assert.doesNotMatch(on, /schedule:/);
+  assert.match(yml, /\n  board:\n/, "the board is rebuilt and compared with bridge/board/");
+  assert.match(yml, /git diff --exit-code -- \.\.\/bridge\/board/);
+  assert.match(yml, /swift:\n\s+if: github\.event_name == 'workflow_dispatch' && inputs\.swift/);
+});
+
+// board/tools/shots.mjs (code review of #2008): a "browser" that starts but never opens its DevTools port. It writes its
+// pid and its --user-data-dir where the test can read them, then waits.
+function fakeBrowser() {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), "nr-shots-test-"));
+  const bin = path.join(dir, "fake-browser"), seen = path.join(dir, "seen");
+  fs.writeFileSync(bin, `#!/bin/sh\nfor a in "$@"; do case "$a" in --user-data-dir=*) d="\${a#--user-data-dir=}";; esac; done\necho "$$ $d" > '${seen}'\nexec sleep 60\n`, {mode: 0o755});
+  const read = async () => { for (let i = 0; i < 50 && !fs.existsSync(seen); i++) await new Promise(r => setTimeout(r, 100)); const [pid, ...d] = fs.readFileSync(seen, "utf8").trim().split(" "); return {pid: +pid, profile: d.join(" ")}; };
+  return {dir, bin, read};
+}
+const alive = pid => { try { process.kill(pid, 0); return true; } catch { return false; } };
+const until = async f => { for (let i = 0; i < 50 && !f(); i++) await new Promise(r => setTimeout(r, 100)); return f(); };
+
+test("shots.mjs: a browser that never comes up is killed and its throwaway profile removed; the profile is a fresh temp dir, never a real one", async () => {
+  const f = fakeBrowser();
+  try {
+    // launch's wait has to outlast the fake's own start (a shell writing one line): at 1.5 s a loaded runner sometimes
+    // killed it before that line, and the test had no pid or profile to check
+    await assert.rejects(launch([f.bin], 5000));
+    const {pid, profile} = await f.read();
+    assert.match(path.basename(profile), /^nr-shots-/, "its own temp profile");
+    assert.ok(await until(() => !alive(pid)), "the browser is gone");
+    assert.equal(fs.existsSync(profile), false, "the profile is gone");
+    assert.equal(process.listenerCount("SIGTERM"), 0, "no signal handler left on the caller");
+  } finally { fs.rmSync(f.dir, {recursive: true, force: true, maxRetries: 10}); }
+});
+
+test("shots.mjs: killed mid-run (a timeout, Ctrl-C), it takes its browser and the profile with it", async () => {
+  const f = fakeBrowser();
+  try {
+    const shots = path.join(ROOT, "board/tools/shots.mjs");
+    const child = spawn(process.execPath, ["--input-type=module", "-e", `import {launch} from ${JSON.stringify(shots)}; await launch([${JSON.stringify(f.bin)}], 30000);`], {stdio: "ignore"});
+    const {pid, profile} = await f.read();
+    assert.ok(alive(pid) && fs.existsSync(profile), "running, with its profile");
+    const gone = new Promise(r => child.once("exit", r));
+    child.kill("SIGTERM");
+    await gone;
+    assert.ok(await until(() => !alive(pid)), "the browser is gone");
+    assert.equal(fs.existsSync(profile), false, "the profile is gone");
+  } finally { fs.rmSync(f.dir, {recursive: true, force: true, maxRetries: 10}); }
+});
+
+test("the board build refuses an esbuild other than the one package.json pins (run npm ci)", async () => {
+  const {esbuildProblem, pinnedEsbuild} = await import("../board/tools/esbuild-pin.mjs");
+  const pinned = pinnedEsbuild();
+  assert.match(pinned, /^\d+\.\d+\.\d+$/, "pinned exactly, no range");
+  assert.equal(esbuildProblem(pinned, pinned), null);
+  assert.match(esbuildProblem(pinned, "0.18.3"), /esbuild 0\.18\.3 is on PATH, package\.json pins .*Run: cd board && npm ci/);
+  assert.match(esbuildProblem(pinned, ""), /not found/);
+  assert.match(JSON.parse(read("board/package.json")).scripts.build, /^node tools\/esbuild-pin\.mjs && spago bundle/);
+  // end to end: a PATH whose esbuild says 0.18.3 stops the script with exit 1
+  const fake = fs.mkdtempSync(path.join(os.tmpdir(), "fake-esbuild-"));
+  fs.writeFileSync(path.join(fake, "esbuild"), "#!/bin/sh\necho 0.18.3\n", {mode: 0o755});
+  const r = spawnSync(process.execPath, [path.join(ROOT, "board/tools/esbuild-pin.mjs")], {env: {...process.env, PATH: fake}, encoding: "utf8"});
+  fs.rmSync(fake, {recursive: true});
+  assert.equal(r.status, 1);
+  assert.match(r.stderr, /npm ci/);
+});

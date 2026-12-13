@@ -1,0 +1,493 @@
+// board/tools/shots.mjs: real-pixel pictures of the board at set window widths, from a HEADLESS Brave (or Chrome) with
+// its own throwaway profile (never his), driven over the DevTools protocol with Node's own WebSocket (no puppeteer).
+// Point it at a THROWAWAY bridge (node board/tools/dev.mjs <port>); it refuses 8787.
+//   node board/tools/shots.mjs <port> <out dir> [widths=390,640,...] [states=default,chat-hidden,two-hidden,chat-wide]
+//   node board/tools/shots.mjs <port> --csp      (proves a CSSOM style.setProperty passes the board's CSP)
+//   node board/tools/shots.mjs <port> --stack <out dir>  (narrow windows: the automatic arrangement; exit 1 on a failure)
+//   node board/tools/shots.mjs <port> --narrow <out dir>  (narrow lanes on a touch screen and a phone: row titles keep their width; exit 1 on a failure)
+//   node board/tools/shots.mjs <port> --composer <out dir>  (the chat box beside the app's Speak in a narrow lane; exit 1 on a failure)
+//   node board/tools/shots.mjs <port> --check    (the lanes on the real page: routes, the lanes' graph mode, a narrow window; exit 1 on a failure)
+// Each state is a board.lanes value put in the throwaway profile's localStorage before the load. Prints, per picture,
+// the lanes on screen with their measured left edges and widths, so a sweep can be checked without opening every file.
+import {spawn} from "node:child_process";
+import fs from "node:fs";
+import os from "node:os";
+import path from "node:path";
+
+const BROWSERS = ["/Applications/Brave Browser.app/Contents/MacOS/Brave Browser", "/Applications/Google Chrome.app/Contents/MacOS/Google Chrome"];
+export const STATES = {
+  "default": {v: 1, order: ["chat", "agents", "todos", "mrs"], hidden: [], widths: {}, last: null},
+  "chat-hidden": {v: 1, order: ["chat", "agents", "todos", "mrs"], hidden: ["chat"], widths: {}, last: null},
+  "two-hidden": {v: 1, order: ["chat", "agents", "todos", "mrs"], hidden: ["agents", "mrs"], widths: {}, last: null},
+  "chat-wide": {v: 1, order: ["chat", "agents", "todos", "mrs"], hidden: [], widths: {chat: 675}, last: null},
+  "moved": {v: 1, order: ["agents", "chat", "todos", "mrs"], hidden: [], widths: {}, last: null},
+  "graphs": {v: 1, order: ["chat", "agents", "todos", "mrs"], hidden: [], widths: {}, last: null, graph: ["todos", "mrs"]}, // #2026: To do and MRs as graphs
+};
+const sleep = ms => new Promise(r => setTimeout(r, ms));
+const SIGNALS = ["SIGINT", "SIGTERM", "SIGHUP"];
+const WIDTHS = [390, 640, 834, 940, 1024, 1194, 1240, 1366, 1500, 1920];
+
+export async function launch(browsers = BROWSERS, waitMs = 10000) {
+  const bin = browsers.find(b => fs.existsSync(b));
+  if (!bin) throw new Error("no Brave or Chrome in /Applications");
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), "nr-shots-"));
+  const child = spawn(bin, ["--headless=new", "--remote-debugging-port=0", `--user-data-dir=${dir}`, "--no-first-run", "--no-default-browser-check", "--disable-extensions", "--mute-audio", "--hide-scrollbars", "about:blank"], {stdio: "ignore"});
+  let ws = null;
+  const wipe = () => { try { fs.rmSync(dir, {recursive: true, force: true, maxRetries: 5, retryDelay: 100}); } catch {} };
+  // however this process ends (an error, Ctrl-C, a kill, a caller's timeout), the browser and its profile go with it
+  const atExit = () => { try { child.kill("SIGKILL"); } catch {} wipe(); };
+  const onSignal = () => process.exit(1);
+  process.once("exit", atExit);
+  for (const sig of SIGNALS) process.once(sig, onSignal);
+  // the throwaway profile goes with the browser (awaited: a caller that exits next leaves nothing behind)
+  const close = async () => {
+    try { if (ws) ws.close(); } catch {}
+    if (child.exitCode === null && child.signalCode === null) {
+      const gone = new Promise(r => child.once("exit", () => r(true)));
+      child.kill();
+      if (!await Promise.race([gone, sleep(3000).then(() => false)])) { child.kill("SIGKILL"); await Promise.race([gone, sleep(2000)]); }
+    }
+    wipe();
+    process.removeListener("exit", atExit);
+    for (const sig of SIGNALS) process.removeListener(sig, onSignal);
+  };
+  let send, evalJs; const events = [];
+  try {
+    const portFile = path.join(dir, "DevToolsActivePort");
+    for (let i = 0; i < waitMs / 100 && !fs.existsSync(portFile); i++) await sleep(100);
+    const [port] = fs.readFileSync(portFile, "utf8").split("\n");
+    const list = await (await fetch(`http://127.0.0.1:${port}/json/list`)).json();
+    const page = list.find(t => t.type === "page");
+    ws = new WebSocket(page.webSocketDebuggerUrl);
+    await new Promise((ok, bad) => { ws.onopen = ok; ws.onerror = bad; });
+    let id = 0; const waiting = new Map();
+    ws.onmessage = m => { const d = JSON.parse(m.data); if (d.id && waiting.has(d.id)) { const w = waiting.get(d.id); waiting.delete(d.id); d.error ? w.bad(new Error(JSON.stringify(d.error))) : w.ok(d.result); } else events.push(d); };
+    send = (method, params = {}) => new Promise((ok, bad) => { const n = ++id; waiting.set(n, {ok, bad}); ws.send(JSON.stringify({id: n, method, params})); });
+    evalJs = async expr => { const r = await send("Runtime.evaluate", {expression: expr, awaitPromise: true, returnByValue: true}); if (r.exceptionDetails) throw new Error(JSON.stringify(r.exceptionDetails)); return r.result.value; };
+    await send("Page.enable"); await send("Runtime.enable"); await send("Log.enable");
+  } catch (e) { await close(); throw e; } // a browser that never came up is not left running
+  return {send, evalJs, events, close, bin};
+}
+
+async function load(b, url, width, lanes) {
+  await b.send("Emulation.setDeviceMetricsOverride", {width, height: 900, deviceScaleFactor: 1, mobile: false});
+  await b.send("Page.navigate", {url});
+  await sleep(600);
+  await b.evalJs(`(() => { try { ${lanes ? `localStorage.setItem("board.lanes", ${JSON.stringify(JSON.stringify(lanes))});` : `localStorage.removeItem("board.lanes");`} } catch (e) {} })()`);
+  await b.send("Page.reload", {ignoreCache: true});
+  await sleep(2500); // a poll round (3 s cadence: the first at once) fills the panels
+}
+
+// what is on screen: each shown lane's left edge and width, measured
+const MEASURE = `JSON.stringify([...document.querySelectorAll(".pane")].filter(p => getComputedStyle(p).display !== "none").map(p => { const r = p.getBoundingClientRect(); return [p.getAttribute("aria-label"), Math.round(r.left), Math.round(r.width)]; }).sort((a, b) => a[1] - b[1]))`;
+
+async function shots(port, out, widths, states) {
+  fs.mkdirSync(out, {recursive: true});
+  const b = await launch();
+  const url = `http://127.0.0.1:${port}/board/`;
+  try {
+    for (const w of widths) for (const s of states) {
+      await load(b, url, w, STATES[s]);
+      const shot = await b.send("Page.captureScreenshot", {format: "png"});
+      const file = path.join(out, `board-${w}-${s}.png`);
+      fs.writeFileSync(file, Buffer.from(shot.data, "base64"));
+      console.log(`${w} ${s}: ${await b.evalJs(MEASURE)}  ${file}`);
+    }
+    await b.evalJs(`(() => { try { localStorage.removeItem("board.lanes"); } catch (e) {} })()`);
+  } finally { await b.close(); }
+}
+
+// CSP proof: on the board's own page (its CSP header), a CSSOM write of a custom property lands and raises no
+// violation; a style ATTRIBUTE written the same way is refused (the control: the CSP is really on).
+async function csp(port) {
+  const b = await launch();
+  try {
+    await b.send("Emulation.setDeviceMetricsOverride", {width: 1500, height: 900, deviceScaleFactor: 1, mobile: false});
+    await b.send("Page.navigate", {url: `http://127.0.0.1:${port}/board/`});
+    await sleep(1500);
+    const r = await b.evalJs(`(async () => {
+      const v = []; document.addEventListener("securitypolicyviolation", e => v.push(e.violatedDirective + " " + e.blockedURI));
+      const el = document.querySelector(".panes") || document.body;
+      el.style.setProperty("--w-probe", "123px");
+      const cssom = getComputedStyle(el).getPropertyValue("--w-probe").trim();
+      const t = document.createElement("div"); document.body.appendChild(t);
+      t.setAttribute("style", "--w-attr: 77px");
+      const attr = getComputedStyle(t).getPropertyValue("--w-attr").trim();
+      t.remove(); el.style.removeProperty("--w-probe");
+      await new Promise(r => setTimeout(r, 300));
+      const lanes = getComputedStyle(document.querySelector(".panes")).getPropertyValue("--w-chat").trim();
+      return {cssomValue: cssom, attrValue: attr, violations: v, boardVarChat: lanes};
+    })()`);
+    const ua = await b.evalJs("navigator.userAgent");
+    console.log(JSON.stringify({browser: b.bin, ua, ...r}, null, 2));
+  } finally { await b.close(); }
+}
+
+// The handlers no spago test reaches, on the real page (code review of #2008). Each line is ok or FAILED; exit 1 on any.
+async function check(port) {
+  const b = await launch();
+  const url = `http://127.0.0.1:${port}/board/`;
+  const wideChat = {v: 1, order: ["chat", "agents", "todos", "mrs"], hidden: [], widths: {chat: 675}, last: null};
+  const open = async (width, hash, lanes) => {
+    await b.send("Emulation.setDeviceMetricsOverride", {width, height: 900, deviceScaleFactor: 1, mobile: false});
+    await b.send("Page.navigate", {url: "about:blank"});
+    await b.send("Page.navigate", {url});
+    await sleep(600);
+    await b.evalJs(`(() => { localStorage.clear(); localStorage.setItem("board.chat", "1"); ${lanes ? `localStorage.setItem("board.lanes", ${JSON.stringify(JSON.stringify(lanes))});` : ""} })()`);
+    await b.send("Page.navigate", {url: "about:blank"});
+    await b.send("Page.navigate", {url: url + hash});
+    await sleep(2500);
+  };
+  const on = async () => JSON.parse(await b.evalJs(MEASURE));
+  const fits = `document.querySelector(".panes").scrollWidth <= innerWidth`;
+  const key = async k => { await b.send("Input.dispatchKeyEvent", {type: "keyDown", key: k, text: k}); await b.send("Input.dispatchKeyEvent", {type: "keyUp", key: k}); await sleep(300); };
+  let failed = 0;
+  const say = (ok, what, got) => { if (!ok) failed++; console.log(`${ok ? "ok    " : "FAILED"} ${what}${ok ? "" : ": " + JSON.stringify(got)}`); };
+  try {
+    // 1. #2026: the old #/graph opens the To do lane in graph mode (four lanes stay; the hash says #/todos; saved)
+    await open(1500, "#/graph", null);
+    let v = await on();
+    const saved = () => b.evalJs(`JSON.parse(localStorage.getItem("board.lanes") || "{}").graph || []`);
+    say(v.length === 4 && await b.evalJs(`!!document.querySelector('[data-testid="board.lane.todos"] [data-testid="ai.todos.graph.view"], [data-testid="board.lane.todos"] [data-testid="ai.todos.graph.empty"]')`) && await b.evalJs(`location.hash`) === "#/todos" && (await saved()).join() === "todos", "#/graph: four lanes, To do drawn as its graph, the hash #/todos, saved", v);
+    // 2. the MRs switch: the MR graph in the MRs lane, saved; List brings the rows back
+    await b.evalJs(`document.querySelector('[data-testid="board.lane.mrs.graph"]').click()`); await sleep(400);
+    say(await b.evalJs(`!!document.querySelector('[data-testid="board.lane.mrs"] [data-testid="ai.changes.graph.view"], [data-testid="board.lane.mrs"] [data-testid="ai.changes.graph.empty"]')`) && (await saved()).join() === "todos,mrs", "MRs' Graph switch: the MR graph, saved with To do's", await saved());
+    await b.evalJs(`document.querySelector('[data-testid="board.lane.mrs.list"]').click()`); await sleep(400);
+    say(await b.evalJs(`!!document.querySelector('[data-testid="ai.changes.panel"]')`) && (await saved()).join() === "todos", "MRs' List switch: the rows again", await saved());
+    // 3. a reload keeps the modes; an old pref (no graph key) loads as lists
+    await open(1500, "#/agents", {v: 1, order: ["chat", "agents", "todos", "mrs"], hidden: [], widths: {}, last: null, graph: ["mrs"]});
+    say(await b.evalJs(`!!document.querySelector('[data-testid="board.lane.mrs"] .graph-wrap, [data-testid="board.lane.mrs"] [data-testid="ai.changes.graph.empty"]')`) && await b.evalJs(`!!document.querySelector('[data-testid="ai.todos.panel"], [data-testid="board.lane.todos"] .rows')`), "a saved MRs graph comes back; To do (not saved as a graph) is a list", null);
+    await open(1500, "#/agents", wideChat);
+    say(await b.evalJs(`!document.querySelector(".graph-wrap") && !document.querySelector('[data-testid="board.tab.graph"]')`), "an old pref: every lane a list, and no Graph chip", null);
+    // 4. g on the row cursor's lane: j moves the cursor in Agents (first lane); with none on To do / MRs it is To do
+    await key("g");
+    say((await saved()).join() === "todos", "g with no cursor on To do / MRs: To do becomes a graph", await saved());
+    await key("g");
+    say((await saved()).join() === "", "g again: back to a list", await saved());
+    // 5. room for one lane: the switch is still in the lane's head; m brings Chat
+    await open(600, "#/graph", null);
+    v = await on();
+    say(v.length === 1 && v[0][0] === "To do" && await b.evalJs(`getComputedStyle(document.querySelector('[data-testid="board.lane.todos.list"]')).display !== "none"`), "600 wide, #/graph: To do alone in graph mode, its List switch on screen", v);
+    await key("m");
+    v = await on();
+    say(v.length === 1 && v[0][0] === "Chat" && await b.evalJs(`document.activeElement && document.activeElement.id`) === "composer", "m there: Chat, the message box focused", v);
+    await b.evalJs(`(() => { try { localStorage.clear(); } catch (e) {} })()`);
+  } finally { await b.close(); }
+  return failed;
+}
+
+// Narrow lanes (iPad, 2026-12-11): on a touch screen (Answer and Reply in the row, not floating) each lane at its
+// narrowest and on a phone, every row title keeps at least 9em (or its whole line) while the chips wrap under it; a
+// title squeezed to a letter a line fails. One picture per width (and per lane on the phone).
+//   node board/tools/shots.mjs <port> --narrow <out dir>
+export const NARROW_WIDTHS = [860, 960, 1194];
+async function narrowRun(port, out) {
+  fs.mkdirSync(out, {recursive: true});
+  const b = await launch();
+  const url = `http://127.0.0.1:${port}/board/`;
+  let failed = 0, titles = 0;
+  // per shown lane: its width, how many row titles, and the titles narrower than min(9em, their row's line)
+  const MEASURE_TITLES = `JSON.stringify([...document.querySelectorAll(".pane")].filter(p => getComputedStyle(p).display !== "none" && p.getBoundingClientRect().width > 0).map(p => {
+    const ts = [...p.querySelectorAll(".row-head .title")].filter(t => t.getBoundingClientRect().width > 0);
+    const bad = ts.filter(t => { const em = parseFloat(getComputedStyle(t).fontSize); const line = t.parentElement.clientWidth; return t.getBoundingClientRect().width + 1 < Math.min(9 * em, line); }).map(t => [t.textContent.slice(0, 30), Math.round(t.getBoundingClientRect().width)]);
+    return {lane: p.getAttribute("aria-label"), w: Math.round(p.getBoundingClientRect().width), titles: ts.length, bad};
+  }))`;
+  const cases = NARROW_WIDTHS.map(w => ({w, h: 900, mobile: false, tab: null})).concat(["To do", "Work", "MRs"].map(tab => ({w: 390, h: 844, mobile: true, tab})));
+  try {
+    for (const c of cases) {
+      await b.send("Emulation.setDeviceMetricsOverride", {width: c.w, height: c.h, deviceScaleFactor: 1, mobile: c.mobile});
+      await b.send("Emulation.setTouchEmulationEnabled", {enabled: true, maxTouchPoints: 5});
+      await load(b, url, c.w, null);
+      await b.send("Emulation.setDeviceMetricsOverride", {width: c.w, height: c.h, deviceScaleFactor: 1, mobile: c.mobile});
+      if (c.tab) { await b.evalJs(`[...document.querySelectorAll(".tabs button")].find(x => x.textContent.trim().startsWith(${JSON.stringify(c.tab)})).click()`); await sleep(800); }
+      const lanes = JSON.parse(await b.evalJs(MEASURE_TITLES));
+      const r = await b.send("Page.captureScreenshot", {format: "png"});
+      const f = path.join(out, `narrow-${c.w}${c.tab ? "-" + c.tab.replace(" ", "") : ""}.png`);
+      fs.writeFileSync(f, Buffer.from(r.data, "base64"));
+      for (const l of lanes) {
+        titles += l.titles;
+        if (l.titles === 0) { console.log(`skip   ${c.w}${c.tab ? " " + c.tab : ""} ${l.lane} (no rows)`); continue; }
+        const ok = l.bad.length === 0;
+        if (!ok) failed++;
+        console.log(`${ok ? "ok    " : "FAILED"} ${c.w}${c.tab ? " " + c.tab : ""} ${l.lane} (${l.w} px, ${l.titles} titles)${ok ? "" : ": " + JSON.stringify(l.bad)}`);
+      }
+      console.log(`       picture ${f}`);
+    }
+  } finally { await b.close(); }
+  if (titles === 0) { console.log("FAILED no row titles anywhere: nothing was checked"); failed++; }
+  return failed;
+}
+
+// Auto stack (2026-12-11): too narrow for his saved layout, the board draws Chat and a stack of the rest instead,
+// never writing his layout; wide again, his layout exactly. A drag on narrow edits that width's own arrangement.
+//   node board/tools/shots.mjs <port> --stack <out dir>
+async function stackRun(port, out) {
+  fs.mkdirSync(out, {recursive: true});
+  const b = await launch();
+  const url = `http://127.0.0.1:${port}/board/`;
+  let failed = 0;
+  const say = (ok, what, got) => { if (!ok) failed++; console.log(`${ok ? "ok    " : "FAILED"} ${what}${ok ? "" : ": " + JSON.stringify(got)}`); };
+  const size = async (width, height = 900) => { await b.send("Emulation.setDeviceMetricsOverride", {width, height, deviceScaleFactor: 1, mobile: false}); await sleep(500); };
+  const rects = async () => JSON.parse(await b.evalJs(`JSON.stringify((() => { const m = document.querySelector(".panes").getBoundingClientRect(); const o = {}; for (const p of document.querySelectorAll(".pane")) { if (getComputedStyle(p).display === "none") continue; const r = p.getBoundingClientRect(); o[p.getAttribute("aria-label")] = {x: Math.round(r.left - m.left), y: Math.round(r.top - m.top), w: Math.round(r.width), h: Math.round(r.height)}; } o._board = {w: Math.round(m.width), h: Math.round(m.height)}; return o; })())`));
+  const shot = async name => { const r = await b.send("Page.captureScreenshot", {format: "png"}); const f = path.join(out, name + ".png"); fs.writeFileSync(f, Buffer.from(r.data, "base64")); console.log(`       picture ${f}`); return f; };
+  const box = async sel => JSON.parse(await b.evalJs(`JSON.stringify((() => { const r = document.querySelector(${JSON.stringify(sel)}).getBoundingClientRect(); return {x: r.left, y: r.top, w: r.width, h: r.height}; })())`));
+  const mouse = (type, x, y, buttons = 1) => b.send("Input.dispatchMouseEvent", {type, x, y, button: "left", buttons, clickCount: type === "mouseMoved" ? 0 : 1});
+  const drag = async (from, to) => {
+    await mouse("mouseMoved", from.x, from.y, 0); await mouse("mousePressed", from.x, from.y);
+    for (let i = 1; i <= 12; i++) { await mouse("mouseMoved", from.x + (to.x - from.x) * i / 12, from.y + (to.y - from.y) * i / 12); await sleep(16); }
+    await sleep(150); await mouse("mouseReleased", to.x, to.y, 0); await sleep(400);
+  };
+  const title = async lane => { const r = await box(`[data-testid="board.lane.${lane}"] .pane-title`); return {x: r.x + 20, y: r.y + r.h / 2}; };
+  const near = (a, c, d = 2) => Math.abs(a - c) <= d;
+  // his saved layout: four columns, Chat a little wider (the default's shape); compared by its numbers, not its text
+  const HIS = {v: 1, tree: {s: "row", kids: [{w: 0.3, t: "chat"}, {w: 0.24, t: "agents"}, {w: 0.23, t: "todos"}, {w: 0.23, t: "mrs"}]}, homes: {}};
+  const sameNum = (x, y) => typeof x === "number" ? Math.abs(x - y) < 1e-9 : x && typeof x === "object" ? Object.keys(x).length === Object.keys(y || {}).length && Object.keys(x).every(k => sameNum(x[k], y[k])) : x === y;
+  const savedRaw = () => b.evalJs(`localStorage.getItem("board.dock")`);
+  const saved = async () => { const t = await savedRaw(); return t === null || sameNum(JSON.parse(t), HIS) ? "his" : t; };
+  const log = (w, r) => console.log(`       ${w}: ` + Object.entries(r).map(([k, v]) => `${k} ${v.x},${v.y} ${v.w}x${v.h}`).join(" | "));
+  const panes = r => Object.entries(r).filter(([k]) => k !== "_board").map(([, v]) => v);
+  const noOverlap = r => { const ps = panes(r); return !ps.some((p, i) => ps.some((q, j) => i < j && p.x < q.x + q.w - 1 && q.x < p.x + p.w - 1 && p.y < q.y + q.h - 1 && q.y < p.y + p.h - 1)); };
+  const minOk = r => Object.entries(r).filter(([k]) => k !== "_board").every(([k, v]) => v.w >= (k === "Chat" ? 319 : 279));
+  try {
+    await b.send("Page.addScriptToEvaluateOnNewDocument", {source: `window.__csp = []; document.addEventListener("securitypolicyviolation", e => window.__csp.push(e.violatedDirective + " " + e.blockedURI));`});
+    await size(1500);
+    await b.send("Page.navigate", {url}); await sleep(600);
+    await b.evalJs(`(() => { localStorage.clear(); localStorage.setItem("board.chat", "1"); localStorage.setItem("board.lanes", ${JSON.stringify(JSON.stringify(STATES.default))}); localStorage.setItem("board.dock", ${JSON.stringify(JSON.stringify(HIS))}); })()`);
+    await b.send("Page.reload", {ignoreCache: true}); await sleep(2500);
+    const a = await rects(); log(1500, a); await shot("stack-1500-saved");
+    const row4 = r => ["Chat", "Work", "To do", "MRs"].every(k => r[k] && r[k].y === 0 && r[k].h === r._board.h) && r.Chat.x === 0 && near(r.MRs.x + r.MRs.w, r._board.w);
+    say(row4(a) && near(a.Chat.w, 450), "1500: his saved layout, four columns (Chat 30%)", a);
+    const dock0 = await saved();
+    await size(1366);
+    const l = await rects(); log(1366, l); await shot("stack-1366");
+    say(row4(l) && minOk(l), "1366 (iPad landscape): his four columns still fit, drawn as saved", l);
+    await size(1024);
+    const m = await rects(); log(1024, m); await shot("stack-1024");
+    say(m.Chat.x === 0 && m.Chat.h === m._board.h && m.Work.h === m._board.h && near(m.Work.x, m.Chat.w, 1) && near(m["To do"].x, m.MRs.x) && m["To do"].y === 0 && near(m.MRs.y, m["To do"].h, 1) && noOverlap(m) && minOk(m), "1024: Chat, Work, then To do over MRs", m);
+    await size(834);
+    const n = await rects(); log(834, n); await shot("stack-834");
+    say(n.Chat.x === 0 && n.Chat.h === n._board.h && ["Work", "To do", "MRs"].every(k => near(n[k].x, n.Chat.w, 1) && near(n[k].x + n[k].w, n._board.w)) && n.Work.y === 0 && near(n.MRs.y + n.MRs.h, n._board.h) && noOverlap(n) && minOk(n), "834 (iPad portrait): Chat its own column, Work / To do / MRs stacked right", n);
+    say(await saved() === dock0, "834: board.dock not written by the arrangement", await saved());
+    // a drag on narrow: MRs under Chat. That width's own arrangement; his saved layout untouched
+    const ch = await box('[data-testid="board.lane.chat"]');
+    await drag(await title("mrs"), {x: ch.x + ch.w / 2, y: ch.y + ch.h * 0.9});
+    const o = await rects(); log("834 dragged", o); await shot("stack-834-dragged");
+    say(near(o.MRs.x, 0) && near(o.MRs.y, o.Chat.h, 1) && near(o.Work.x, o.Chat.w, 1) && noOverlap(o), "834: MRs dragged under Chat", o);
+    say(await saved() === dock0 && JSON.parse(await b.evalJs(`localStorage.getItem("board.dockAuto")`))["2"] !== undefined, "834: the drag saved as board.dockAuto[2], board.dock unchanged", await b.evalJs(`localStorage.getItem("board.dockAuto")`));
+    await size(1024);
+    const m2 = await rects();
+    say(JSON.stringify(m2) === JSON.stringify(m), "1024: its own arrangement, untouched by the 834 drag", {m, m2});
+    await size(1500);
+    const a2 = await rects(); log("1500 again", a2); await shot("stack-1500-back");
+    say(JSON.stringify(a2) === JSON.stringify(a) && await saved() === dock0, "1500 again: his saved layout exactly", {a, a2});
+    await size(834); await b.send("Page.reload", {ignoreCache: true}); await sleep(2500);
+    const o2 = await rects();
+    say(JSON.stringify(o2) === JSON.stringify(o), "834 after a reload: his 834 arrangement kept", {o, o2});
+    await b.evalJs(`document.querySelector('[data-testid="board.lane.chat.menu"]').click()`); await sleep(300);
+    await shot("stack-834-menu");
+    await b.evalJs(`document.querySelector('[data-testid="board.autoArrange"]').click()`); await sleep(400);
+    const n2 = await rects();
+    say(JSON.stringify(n2) === JSON.stringify(n), "834: ⋯ Auto arrange drops it: the automatic arrangement again", {n, n2});
+    await size(650);
+    const f = await rects(); await shot("stack-650");
+    say(panes(f).length === 1, "650: one lane at a time, as before", f);
+    const csp = await b.evalJs("window.__csp || []");
+    say(csp.length === 0, "no CSP violation", csp);
+    await b.evalJs(`(() => { try { localStorage.clear(); } catch (e) {} })()`);
+  } finally { await b.close(); }
+  return failed;
+}
+
+// The dock layout (docs/plans/2026-12-11-board-dock-layout.md) on the real page, with REAL pointer drags: the user's
+// example (Chat left, Work upper right, To do below it, MRs closed, then reopened), Move to by keyboard, a divider,
+// the chat box kept, 650 / 700 / 834 px, Reset layout, and no CSP violation. Pictures in <out>; exit 1 on a failure.
+//   node board/tools/shots.mjs <port> --dock <out dir>
+async function dockRun(port, out) {
+  fs.mkdirSync(out, {recursive: true});
+  const b = await launch();
+  const url = `http://127.0.0.1:${port}/board/`;
+  let failed = 0;
+  const say = (ok, what, got) => { if (!ok) failed++; console.log(`${ok ? "ok    " : "FAILED"} ${what}${ok ? "" : ": " + JSON.stringify(got)}`); };
+  const size = async (width, height = 900) => b.send("Emulation.setDeviceMetricsOverride", {width, height, deviceScaleFactor: 1, mobile: false});
+  // every open pane's measured box, and the panes area's
+  const rects = async () => JSON.parse(await b.evalJs(`JSON.stringify((() => { const m = document.querySelector(".panes").getBoundingClientRect(); const o = {}; for (const p of document.querySelectorAll(".pane")) { if (getComputedStyle(p).display === "none") continue; const r = p.getBoundingClientRect(); o[p.getAttribute("aria-label")] = {x: Math.round(r.left - m.left), y: Math.round(r.top - m.top), w: Math.round(r.width), h: Math.round(r.height)}; } o._board = {w: Math.round(m.width), h: Math.round(m.height)}; return o; })())`));
+  const shot = async name => { const r = await b.send("Page.captureScreenshot", {format: "png"}); const f = path.join(out, name + ".png"); fs.writeFileSync(f, Buffer.from(r.data, "base64")); console.log(`       picture ${f}`); return f; };
+  const box = async sel => JSON.parse(await b.evalJs(`JSON.stringify((() => { const r = document.querySelector(${JSON.stringify(sel)}).getBoundingClientRect(); return {x: r.left, y: r.top, w: r.width, h: r.height}; })())`));
+  const mouse = (type, x, y, buttons = 1) => b.send("Input.dispatchMouseEvent", {type, x, y, button: "left", buttons, clickCount: type === "mouseMoved" ? 0 : 1});
+  // a real drag: press, move in steps (a picture mid-way when asked), release
+  const drag = async (from, to, midShot) => {
+    await mouse("mouseMoved", from.x, from.y, 0); await mouse("mousePressed", from.x, from.y);
+    for (let i = 1; i <= 12; i++) { await mouse("mouseMoved", from.x + (to.x - from.x) * i / 12, from.y + (to.y - from.y) * i / 12); await sleep(16); }
+    await sleep(150);
+    if (midShot) await shot(midShot);
+    await mouse("mouseReleased", to.x, to.y, 0); await sleep(400);
+  };
+  const title = async lane => { const r = await box(`[data-testid="board.lane.${lane}"] .pane-title`); return {x: r.x + 20, y: r.y + r.h / 2}; };
+  const key = async k => { await b.send("Input.dispatchKeyEvent", {type: "keyDown", key: k, code: k, windowsVirtualKeyCode: k === "Enter" ? 13 : 0, text: k === "Enter" ? "\r" : undefined}); await b.send("Input.dispatchKeyEvent", {type: "keyUp", key: k, code: k, windowsVirtualKeyCode: k === "Enter" ? 13 : 0}); await sleep(250); };
+  const focusEnter = async id => { await b.evalJs(`document.querySelector('[data-testid="${id}"]').focus()`); await key("Enter"); };
+  const fresh = async (width, lanes) => {
+    await size(width);
+    await b.send("Page.navigate", {url: "about:blank"});
+    await b.send("Page.navigate", {url});
+    await sleep(600);
+    await b.evalJs(`(() => { localStorage.clear(); localStorage.setItem("board.chat", "1"); ${lanes ? `localStorage.setItem("board.lanes", ${JSON.stringify(JSON.stringify(lanes))});` : ""} })()`);
+    await b.send("Page.reload", {ignoreCache: true}); await sleep(2500);
+  };
+  const reload = async () => { await b.send("Page.reload", {ignoreCache: true}); await sleep(2500); };
+  const near = (a, c, d = 2) => Math.abs(a - c) <= d;
+  try {
+    // every CSP violation on every page load is kept on window.__csp
+    await b.send("Page.addScriptToEvaluateOnNewDocument", {source: `window.__csp = []; document.addEventListener("securitypolicyviolation", e => window.__csp.push(e.violatedDirective + " " + e.blockedURI));`});
+    let csp = [];
+    const keepCsp = async () => { csp = csp.concat(await b.evalJs("window.__csp || []")); };
+    // a. only an old board.lanes: the same four columns as the lanes drew (migration), saved as board.dock
+    await fresh(1500, STATES.default);
+    const a = await rects(); await shot("dock-a-migrated");
+    console.log("       " + JSON.stringify(a));
+    say(a.Chat && a.Chat.x === 0 && near(a.Chat.w, 400) && a.Work && a.Work.x === a.Chat.w && a["To do"] && a.MRs && near(a.MRs.x + a.MRs.w, 1500) && [a.Chat, a.Work, a["To do"], a.MRs].every(r => r.y === 0 && r.h === a._board.h), "a. migrated: Chat 400 px then Work, To do, MRs in one row, full height", a);
+    await keepCsp();
+    // b. Work's title dragged onto To do's top edge (a picture mid-drag: the drop highlight), then MRs' ×
+    const td = await box('[data-testid="board.lane.todos"]');
+    await drag(await title("agents"), {x: td.x + td.w / 2, y: td.y + td.h * 0.12}, "dock-b1-drag-highlight");
+    say(await b.evalJs(`!document.querySelector(".drop-hint.on")`), "b. the highlight is gone after the drop", null);
+    await b.evalJs(`document.querySelector('[data-testid="board.lane.mrs.hide"]').click()`); await sleep(400);
+    const bb = await rects(); await shot("dock-b2-his-layout");
+    console.log("       " + JSON.stringify(bb));
+    say(bb.Chat.x === 0 && bb.Chat.y === 0 && bb.Chat.h === bb._board.h && !bb.MRs && near(bb.Work.x, bb["To do"].x) && bb.Work.y === 0 && near(bb["To do"].y, bb.Work.h, 1) && near(bb.Work.x + bb.Work.w, 1500) && near(bb["To do"].y + bb["To do"].h, bb._board.h) && bb.Work.x >= bb.Chat.w - 1, "b. Chat left full height, Work upper right, To do below it, MRs closed", bb);
+    // c. the MRs chip: back where it was (right of the Work / To do stack, full height)
+    await b.evalJs(`document.querySelector('[data-testid="board.tab.mrs"]').click()`); await sleep(400);
+    const c = await rects(); await shot("dock-c1-mrs-reopened");
+    console.log("       " + JSON.stringify(c));
+    say(c.MRs && c.MRs.y === 0 && c.MRs.h === c._board.h && near(c.MRs.x, c.Work.x + c.Work.w) && near(c.MRs.x + c.MRs.w, 1500) && near(c.Work.x, c["To do"].x) && c.Work.y === 0, "c. MRs reopened right of the Work / To do stack, full height", c);
+    // ... then put under To do with the ⋯ menu, by keyboard (Enter on the focused controls)
+    await focusEnter("board.lane.mrs.menu");
+    await focusEnter("board.lane.mrs.target.todos");
+    await shot("dock-c2-move-menu");
+    await focusEnter("board.lane.mrs.to.bottom");
+    const c2 = await rects(); await shot("dock-c3-mrs-below-todo");
+    console.log("       " + JSON.stringify(c2));
+    say(near(c2.MRs.x, c2["To do"].x) && near(c2.MRs.y, c2["To do"].y + c2["To do"].h) && near(c2.MRs.y + c2.MRs.h, c2._board.h) && c2.Work.y === 0 && near(c2.Work.x, c2.MRs.x), "c. Move to → To do → Below by keyboard: MRs under To do, Work above", c2);
+    say(await b.evalJs(`document.activeElement && document.activeElement.dataset.testid`) === "board.lane.mrs.menu", "c. focus back on MRs' ⋯ after the move", await b.evalJs(`document.activeElement && document.activeElement.outerHTML.slice(0, 80)`));
+    // d. the divider between Chat and the stack dragged 150 px right: Chat and the stack change, nothing else; reload keeps it
+    const dv = await box(".dock-div.on.split-x");
+    await drag({x: dv.x + 0.5, y: dv.y + 200}, {x: dv.x + 150.5, y: dv.y + 200});
+    const d = await rects(); await shot("dock-d-divider");
+    console.log("       " + JSON.stringify(d));
+    say(near(d.Chat.w, c2.Chat.w + 150, 3) && near(d.Work.w, c2.Work.w - 150, 3) && d.Work.h === c2.Work.h && d["To do"].h === c2["To do"].h, "d. a divider drag: Chat wider, the stack narrower, heights unchanged", {before: c2, after: d});
+    await reload(); await keepCsp();
+    const d2 = await rects();
+    say(JSON.stringify(d2) === JSON.stringify(d), "d. a reload: the same rects (saved as board.dock)", {before: d, after: d2});
+    // e. the message box's text and focus survive a drag of Chat (right of Work: Chat gets shorter)
+    await b.evalJs(`(() => { const t = document.getElementById("composer"); t.focus(); })()`);
+    await b.send("Input.insertText", {text: "half a thought"}); await sleep(200);
+    const wk = await box('[data-testid="board.lane.agents"]');
+    await drag(await title("chat"), {x: wk.x + wk.w * 0.9, y: wk.y + wk.h / 2});
+    const e = await rects(); await shot("dock-e1-chat-moved");
+    const kept = JSON.parse(await b.evalJs(`JSON.stringify({value: document.getElementById("composer").value, focus: document.activeElement && document.activeElement.id})`));
+    say(e.Chat.x > e.Work.x && near(e.Chat.y, e.Work.y) && kept.value === "half a thought" && kept.focus === "composer", "e. Chat dropped right of Work by its title: its text and focus kept", {e, kept});
+    // ... a log scrolled up stays scrolled up through a move (Chat above To do, by the ⋯ menu)
+    const upAt = await b.evalJs(`(() => { const l = document.querySelector(".chatlog"); l.scrollTop = Math.round((l.scrollHeight - l.clientHeight) / 3); l.dispatchEvent(new Event("scroll")); return l.scrollTop; })()`); await sleep(300);
+    await focusEnter("board.lane.chat.menu");
+    await focusEnter("board.lane.chat.target.todos");
+    await focusEnter("board.lane.chat.to.top");
+    const fromEnd = await b.evalJs(`(l => l.scrollHeight - l.scrollTop - l.clientHeight)(document.querySelector(".chatlog"))`);
+    say(upAt > 0 && fromEnd > 40, "e. a log scrolled up is not pulled to the bottom by a move", {upAt, fromEnd});
+    // R4: the log at the bottom, Chat made shorter (Chat under Work, a third of the stack): the newest message still in view
+    await b.evalJs(`(() => { const l = document.querySelector(".chatlog"); l.scrollTop = l.scrollHeight; l.dispatchEvent(new Event("scroll")); })()`); await sleep(300);
+    await focusEnter("board.lane.chat.menu");
+    await focusEnter("board.lane.chat.target.agents");
+    await focusEnter("board.lane.chat.to.bottom");
+    const atEnd = await b.evalJs(`(() => { const l = document.querySelector(".chatlog"); return l.scrollHeight - l.scrollTop - l.clientHeight < 4; })()`);
+    const e2 = await rects(); await shot("dock-e2-chat-stacked");
+    say(atEnd && near(e2.Chat.y, e2.Work.y + e2.Work.h), "e. Chat moved under Work while at the bottom: still at the bottom", e2);
+    // h. Reset layout (the ? sheet's foot): back to (a), and still after a reload
+    await b.evalJs(`document.querySelector('[data-testid="board.keys"]').click()`); await sleep(200);
+    await b.evalJs(`document.querySelector('[data-testid="board.resetLayout"]').click()`); await sleep(400);
+    const h = await rects(); await reload(); const h2 = await rects(); await keepCsp(); await shot("dock-h-reset");
+    const row = r => r.Chat && r.Chat.x === 0 && near(r.Chat.w, 400) && r.MRs && near(r.MRs.x + r.MRs.w, 1500) && [r.Chat, r.Work, r["To do"], r.MRs].every(x => x.y === 0);
+    say(row(h) && row(h2), "h. Reset layout: the four columns again, and after a reload", {h, h2});
+    // review: a sideways drag along the top row's titles lands on that panel (MRs over Work), not across the board's top
+    const wt = await title("agents");
+    await drag(await title("mrs"), {x: wt.x + 30, y: wt.y});
+    const s1 = await rects(); await shot("dock-i-sideways");
+    say(s1.Chat.h === s1._board.h && near(s1.MRs.x, s1.Work.x) && s1.MRs.y === 0 && s1.MRs.w < 1400, "i. MRs' title dragged sideways onto Work's title: MRs above Work, not a strip across the board", s1);
+    // review: a click on a chip leaves focus there; j then Enter opens the row, it does not press the chip again
+    await b.evalJs(`document.querySelector('[data-testid="board.tab.todos"]').click()`); await sleep(300);
+    await b.evalJs(`document.querySelector('[data-testid="board.tab.todos"]').click()`); await sleep(300);
+    await b.evalJs(`document.querySelector('[data-testid="board.tab.todos"]').focus()`);
+    await key("j"); await key("Enter");
+    say(!JSON.parse(await b.evalJs(`localStorage.getItem("board.lanes")`)).hidden.includes("todos") && !!(await rects())["To do"], "i. chip clicked, then j and Enter: To do still open (Enter is the row's Open)", await b.evalJs(`localStorage.getItem("board.lanes")`));
+    // f. 650: one lane, chips switch (as before); 700 and 834: the tree; at 834 nothing overlaps and a divider moves
+    await size(650); await sleep(500);
+    const f1 = await rects(); await shot("dock-f1-650");
+    say(Object.keys(f1).filter(k => k !== "_board").length === 1 && await b.evalJs(`!document.querySelector(".panes").classList.contains("dock")`), "f. 650 px: one lane, no dock", f1);
+    await size(700); await sleep(500);
+    const f2 = await rects(); await shot("dock-f2-700");
+    say(Object.keys(f2).filter(k => k !== "_board").length === 4 && await b.evalJs(`document.querySelector(".panes").classList.contains("dock")`), "f. 700 px: the dock, four panels", f2);
+    await size(834); await sleep(500);
+    const f3 = await rects(); await shot("dock-f3-834");
+    const ps = Object.entries(f3).filter(([k]) => k !== "_board").map(([, r]) => r);
+    const overlap = ps.some((p, i) => ps.some((q, j) => i < j && p.x < q.x + q.w - 1 && q.x < p.x + p.w - 1 && p.y < q.y + q.h - 1 && q.y < p.y + p.h - 1));
+    const dv3 = await box(".dock-div.on.split-x");
+    await drag({x: dv3.x + 0.5, y: dv3.y + 200}, {x: dv3.x + 40.5, y: dv3.y + 200});
+    const f4 = await rects();
+    const stacked = f3.Chat.x === 0 && f3.Chat.h === f3._board.h && ["Work", "To do", "MRs"].every(k => f3[k] && near(f3[k].x, f3.Chat.w, 2) && near(f3[k].x + f3[k].w, f3._board.w, 2));
+    say(!overlap && stacked && f4.Chat.w !== f3.Chat.w && f4.Work.w !== f3.Work.w, "f. 834 px: too narrow for four columns, so Chat and a stack of the rest (none overlapping), a divider still moves", {f3, f4});
+    await keepCsp();
+    say(csp.length === 0, "g. no CSP violation in the whole run", csp);
+    await b.evalJs(`(() => { try { localStorage.clear(); } catch (e) {} })()`);
+  } finally { await b.close(); }
+  return failed;
+}
+
+// #39 (iPad, 2026-12-12): four lanes on a 1366 px iPad in landscape leave Chat about 341 px; with the app's Speak beside
+// it the message box was squeezed to about 115 px. In a narrow composer the box takes its own line and the buttons sit
+// under it. The app's bundled board is the only one with Speak (nr-board: scheme and handler), so this run marks the
+// page `nr-app` and puts the Speak button ChatPanel draws into the row; the CSS is the real page's. The box must keep
+// at least 240 px at 320 / 341 px (Chat's narrowest, four equal lanes), and the row stays one line in a wide lane.
+//   node board/tools/shots.mjs <port> --composer <out dir>
+async function composerRun(port, out) {
+  fs.mkdirSync(out, {recursive: true});
+  const b = await launch();
+  const url = `http://127.0.0.1:${port}/board/`;
+  let failed = 0;
+  const say = (ok, what, got) => { if (!ok) failed++; console.log(`${ok ? "ok    " : "FAILED"} ${what}${ok ? "" : ": " + JSON.stringify(got)}`); };
+  const dock = chat => ({v: 1, tree: {s: "row", kids: [{w: chat, t: "chat"}, {w: (1 - chat) / 3, t: "agents"}, {w: (1 - chat) / 3, t: "todos"}, {w: (1 - chat) / 3, t: "mrs"}]}, homes: {}});
+  const SPEAK = `(() => { document.documentElement.classList.add("nr-app"); const row = document.querySelector(".compose-row"); if (!row.querySelector(".speak")) { const s = document.createElement("button"); s.className = "speak"; s.type = "button"; s.title = "Dictate a message"; s.setAttribute("aria-label", "Speak"); s.setAttribute("aria-pressed", "false"); s.dataset.testid = "ai.chat.speak"; s.textContent = "Speak"; row.insertBefore(s, row.querySelector("textarea")); } })()`;
+  const MEASURE = `JSON.stringify((() => { const r = e => { const x = document.querySelector(e).getBoundingClientRect(); return {x: Math.round(x.left), y: Math.round(x.top), w: Math.round(x.width), h: Math.round(x.height)}; }; return {lane: r('[data-testid="board.lane.chat"]'), box: r(".compose-row textarea"), attach: r(".compose-row .attach"), speak: r(".compose-row .speak"), send: r(".compose-row .send")}; })())`;
+  const cases = [{w: 1366, chat: 0.25, name: "4 equal lanes"}, {w: 1366, chat: 320 / 1366, name: "Chat at its narrowest"}, {w: 1920, chat: 0.3, name: "a wide lane"}];
+  try {
+    for (const c of cases) {
+      await b.send("Emulation.setDeviceMetricsOverride", {width: c.w, height: 1024, deviceScaleFactor: 2, mobile: false});
+      await b.send("Emulation.setTouchEmulationEnabled", {enabled: true, maxTouchPoints: 5});
+      await b.send("Page.navigate", {url}); await sleep(600);
+      await b.evalJs(`(() => { localStorage.clear(); localStorage.setItem("board.chat", "1"); localStorage.setItem("board.lanes", ${JSON.stringify(JSON.stringify(STATES.default))}); localStorage.setItem("board.dock", ${JSON.stringify(JSON.stringify(dock(c.chat)))}); })()`);
+      await b.send("Page.reload", {ignoreCache: true}); await sleep(2500);
+      await b.evalJs(SPEAK); await sleep(200);
+      const m = JSON.parse(await b.evalJs(MEASURE));
+      const clip = {x: m.lane.x, y: Math.min(m.box.y, m.attach.y) - 60, width: m.lane.w, height: m.lane.y + m.lane.h - Math.min(m.box.y, m.attach.y) + 60, scale: 1};
+      const f = path.join(out, `composer-${c.w}-${m.lane.w}.png`);
+      fs.writeFileSync(f, Buffer.from((await b.send("Page.captureScreenshot", {format: "png", clip})).data, "base64"));
+      console.log(`       ${c.w} ${c.name}: lane ${m.lane.w} px, box ${m.box.w} px, attach ${m.attach.x},${m.attach.y} speak ${m.speak.x},${m.speak.y} send ${m.send.x},${m.send.y}`);
+      console.log(`       picture ${f}`);
+      const inLane = [m.box, m.attach, m.speak, m.send].every(r => r.x >= m.lane.x && r.x + r.w <= m.lane.x + m.lane.w + 1);
+      if (m.lane.w < 440) say(m.box.w >= 240 && inLane && [m.attach, m.speak, m.send].every(r => r.h >= 44 && r.w >= 44), `${c.w}, Chat ${m.lane.w} px (${c.name}): the box keeps ${m.box.w} px (at least 240), Speak, the clip and Send 44 pt, all in the lane`, m);
+      else say(m.box.y === m.send.y || Math.abs((m.box.y + m.box.h) - (m.send.y + m.send.h)) <= 1, `${c.w}, Chat ${m.lane.w} px (${c.name}): one line, the box (${m.box.w} px) beside Speak and Send`, m);
+    }
+    await b.evalJs(`(() => { try { localStorage.clear(); } catch (e) {} })()`);
+  } finally { await b.close(); }
+  return failed;
+}
+
+if (process.argv[1] && path.resolve(process.argv[1]) === new URL(import.meta.url).pathname) {
+  const port = +process.argv[2];
+  if (!port || port === 8787) { console.error("shots.mjs needs a throwaway bridge's port (never 8787)"); process.exit(1); }
+  if (process.argv[3] === "--csp") await csp(port);
+  else if (process.argv[3] === "--check") process.exit(await check(port) ? 1 : 0);
+  else if (process.argv[3] === "--stack") process.exit(await stackRun(port, process.argv[4] || "shots") ? 1 : 0);
+  else if (process.argv[3] === "--narrow") process.exit(await narrowRun(port, process.argv[4] || "shots") ? 1 : 0);
+  else if (process.argv[3] === "--composer") process.exit(await composerRun(port, process.argv[4] || "shots") ? 1 : 0);
+  else if (process.argv[3] === "--dock") process.exit(await dockRun(port, process.argv[4] || "shots") ? 1 : 0);
+  else await shots(port, process.argv[3] || "shots", (process.argv[4] || WIDTHS.join(",")).split(",").map(Number), (process.argv[5] || Object.keys(STATES).slice(0, 4).join(",")).split(","));
+  process.exit(0);
+}

@@ -1,0 +1,63 @@
+import Foundation
+import AVFoundation
+
+/// A fake dictation engine (review change 11): fixed partials on a timer and a fixed clip, no microphone, no speech framework,
+/// no sound. A UI test launch picks it with `NR_FAKE_DICTATION` (UITestLaunch), JSON `{"partials": [..], "every": 0.3, "seconds": 4}`:
+/// each partial is the whole text so far, as Apple's are; `seconds` is the clip length handed to the upload (silence).
+@MainActor public final class ScriptedDictation: Dictation {
+    public struct Script: Decodable, Sendable {
+        public var partials: [String]
+        public var every: Double?
+        public var seconds: Double?
+        public init(partials: [String], every: Double? = nil, seconds: Double? = nil) { self.partials = partials; self.every = every; self.seconds = seconds }
+    }
+    private let script: Script
+    private var timer: Task<Void, Never>?
+    private var clip: DictationClip?
+    private var startedAt = Date()
+
+    public init(script: Script) { self.script = script; super.init() }
+
+    /// The engine a `NR_FAKE_DICTATION` launch asked for, or nil.
+    public static func fromLaunch() -> ScriptedDictation? {
+        guard let json = UITestLaunch.env("NR_FAKE_DICTATION"), let d = json.data(using: .utf8),
+              let s = try? JSONDecoder().decode(Script.self, from: d) else { return nil }
+        return ScriptedDictation(script: s)
+    }
+
+    public override func start(audio: DictationAudio) {
+        guard state != .listening else { return }
+        partial = ""; clip = nil; startedAt = Date()
+        state = .listening
+        let every = script.every ?? 0.3, parts = script.partials
+        timer = Task { [weak self] in
+            for p in parts {
+                try? await Task.sleep(nanoseconds: UInt64(every * 1_000_000_000))
+                guard let self, !Task.isCancelled, self.state == .listening else { return }
+                self.partial = p
+            }
+        }
+    }
+
+    private func end() {
+        timer?.cancel(); timer = nil
+        if state == .listening {
+            if recordsClip {
+                let secs = script.seconds ?? max(1, Date().timeIntervalSince(startedAt))
+                clip = DictationClip(samples: [Int16](repeating: 0, count: Int(secs * DictationClip.rate)))
+            }
+            state = .idle
+        }
+    }
+
+    public override func stop() { end() }
+    public override func finish() { end() }
+    public override func takeClip() -> DictationClip? { defer { clip = nil }; return clip }
+}
+
+/// The fake engine's audio source: nothing is opened.
+@MainActor public final class SilentDictationAudio: DictationAudio {
+    public init() {}
+    public func startDictationAudio(_ onBuffer: @escaping @Sendable (AVAudioPCMBuffer) -> Void) throws {}
+    public func stopDictationAudio() {}
+}

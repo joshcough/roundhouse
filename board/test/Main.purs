@@ -1,0 +1,86 @@
+module Test.Main where
+
+import Prelude
+
+import Effect (Effect)
+import Test.AgentLinksSpec as AgentLinks
+import Test.WrongSpec as Wrong
+import Test.WorkFilterSpec as WorkFilter
+import Test.Batch2Spec as Batch2
+import Test.DraftBlockSpec as DraftBlock
+import Test.BuildSpec as Build
+import Test.ConnSpec as Conn
+import Test.ReconnectSpec as Reconnect
+import Test.FixturesSpec as Fixtures
+import Test.ServedContractSpec as ServedContract
+import Test.GraphLayoutSpec as GraphLayout
+import Test.HelpersSpec as Helpers
+import Test.JiraSpec as Jira
+import Test.TodoDetailSpec as TodoDetail
+import Test.TodoPicturesSpec as TodoPictures
+import Test.TodoSourcesSpec as TodoSources
+import Test.TodoQuestionsSpec as TodoQuestions
+import Test.ShouldFixSpec as ShouldFix
+import Test.ReactionsSpec as Reactions
+import Test.LanesSpec as Lanes
+import Test.DockSpec as Dock
+import Test.LanesFixSpec as LanesFix
+import Test.MrGraphSpec as MrGraph
+import Test.TodoGraphSpec as TodoGraph
+import Test.TypingSpec as Typing
+import Test.ReplySpec as Reply
+import Test.DataFoldSpec as DataFold
+import Test.RowActionsSpec as RowActions
+import Test.ShotsSpec as Shots
+import Test.CatchUpSpec as CatchUp
+import Test.TodoPrioritySpec as TodoPriority
+import Test.TodoWorkSpec as TodoWork
+import Test.TodoEndedSpec as TodoEnded
+import Test.WorkTimesSpec as WorkTimes
+import Test.RefsSpec as Refs
+import Test.RowLinkSpec as RowLink
+import Test.NativeSpec as Native
+import Test.NativeChatSpec as NativeChat
+import Test.Spec.Reporter.Console (consoleReporter)
+import Test.Spec.Runner.Node (runSpecAndExitProcess)
+
+main :: Effect Unit
+main = runSpecAndExitProcess [ consoleReporter ] do
+  GraphLayout.spec
+  DataFold.spec
+  Fixtures.spec
+  ServedContract.spec
+  Helpers.spec
+  Batch2.spec
+  DraftBlock.spec
+  TodoDetail.spec
+  TodoPictures.spec
+  TodoSources.spec
+  TodoQuestions.spec
+  ShouldFix.spec
+  AgentLinks.spec
+  Wrong.spec
+  WorkFilter.spec
+  Reactions.spec
+  Lanes.spec
+  Dock.spec
+  LanesFix.spec
+  MrGraph.spec
+  TodoGraph.spec
+  Typing.spec
+  Reply.spec
+  TodoPriority.spec
+  TodoWork.spec
+  TodoEnded.spec
+  RowActions.spec
+  Build.spec
+  Conn.spec
+  Reconnect.spec
+  Jira.spec
+  Shots.spec
+  Refs.spec
+  RowLink.spec
+  CatchUp.spec
+  WorkTimes.spec
+  Native.spec
+  NativeChat.spec

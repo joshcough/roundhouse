@@ -1,0 +1,62 @@
+// His pictures for a message (docs/plans/2026-12-11-board-send-pictures.md): the image files in a paste, a drop or the
+// file picker, a preview URL, and the bytes to upload (web/attach.js aiPrepImage: a PNG or JPEG of at most 2 MB and
+// 2752 px goes as it is; anything bigger, and every GIF, WebP or HEIC, is drawn again as a JPEG). Nothing here writes
+// HTML or a style attribute; the bytes go out through Bridge.Api (the key and the token).
+const MAX_SIDE = 2752, KEEP_BYTES = 2 * 1024 * 1024;
+const isPicture = f => !!f && /^image\//i.test(f.type || "");
+const filesOf = list => Array.from(list || []);
+
+// a paste: the image files on the clipboard (a screenshot, a copied picture or a file copied in Finder); [] for words
+export const pastedFiles = e => () => {
+  const items = filesOf(e.clipboardData && e.clipboardData.items);
+  if (items.some(i => i.kind === "string" && i.type === "text/plain")) return []; // cells from Numbers or Excel carry words AND a rendered picture: the words win
+  return items.filter(i => i.kind === "file").map(i => i.getAsFile()).filter(isPicture);
+};
+// a drag over the pane carries files (not words or a link being dragged)
+export const dragHasFiles = e => () => !!(e.dataTransfer && Array.from(e.dataTransfer.types || []).includes("Files"));
+// a file dropped anywhere else on the page must not replace the board with the file (installed once, from Main)
+export const guardDrops = () => {
+  const stop = e => { if (e.dataTransfer && Array.from(e.dataTransfer.types || []).includes("Files") && !(e.target && e.target.closest && e.target.closest(".chat"))) { e.preventDefault(); e.dataTransfer.dropEffect = "none"; } };
+  window.addEventListener("dragover", stop); window.addEventListener("drop", stop);
+};
+// the drag left the chat pane itself (not just one bubble inside it for another)
+export const leftPane = e => () => { const to = e.relatedTarget, pane = e.currentTarget; return !(to && pane && pane.contains && pane.contains(to)); };
+// a drop: every file, so the board can say "only pictures" about the rest
+export const droppedFiles = e => () => filesOf(e.dataTransfer && e.dataTransfer.files);
+// the file picker: its files, then the input emptied so the same file can be picked again
+export const inputFiles = e => () => {
+  const t = e.target, fs = filesOf(t && t.files);
+  try { if (t) t.value = ""; } catch (_) { /* a browser that refuses */ }
+  return fs;
+};
+export const fileIsPicture = isPicture;
+export const objectUrl = f => () => URL.createObjectURL(f);
+
+// EffectFnAff: (onError, onSuccess) -> canceler. Answers {bytes: ArrayBuffer, mime}.
+export const prepImageImpl = file => (onError, onSuccess) => {
+  let alive = true;
+  (async () => {
+    const url = URL.createObjectURL(file);
+    try {
+      const img = new Image();
+      await new Promise((ok, bad) => { img.onload = ok; img.onerror = () => bad(new Error("couldn't read that picture (use PNG or JPEG)")); img.src = url; });
+      const w0 = img.naturalWidth || img.width, h0 = img.naturalHeight || img.height, longest = Math.max(w0, h0);
+      if (!longest) throw new Error("couldn't read that picture");
+      if (file.size <= KEEP_BYTES && longest <= MAX_SIDE) { // the bytes say what it is, not its label (a mislabelled file would be refused)
+        const bytes = await file.arrayBuffer(), b = new Uint8Array(bytes.slice(0, 2));
+        if (b[0] === 0x89 && b[1] === 0x50) return {bytes, mime: "image/png"};
+        if (b[0] === 0xFF && b[1] === 0xD8) return {bytes, mime: "image/jpeg"};
+      }
+      const scale = longest > MAX_SIDE ? MAX_SIDE / longest : 1;
+      const c = document.createElement("canvas");
+      c.width = Math.max(1, Math.round(w0 * scale)); c.height = Math.max(1, Math.round(h0 * scale));
+      const g = c.getContext("2d");
+      g.fillStyle = "#fff"; g.fillRect(0, 0, c.width, c.height); // a see-through picture on white, not black, as a JPEG
+      g.drawImage(img, 0, 0, c.width, c.height);
+      const blob = await new Promise(r => c.toBlob(r, "image/jpeg", 0.85));
+      if (!blob) throw new Error("couldn't convert that picture");
+      return {bytes: await blob.arrayBuffer(), mime: "image/jpeg"};
+    } finally { URL.revokeObjectURL(url); }
+  })().then(r => { if (alive) onSuccess(r); }, err => { if (alive) onError(err instanceof Error ? err : new Error(String(err))); });
+  return (cancelError, onCancelerError, onCancelerSuccess) => { alive = false; onCancelerSuccess(); };
+};

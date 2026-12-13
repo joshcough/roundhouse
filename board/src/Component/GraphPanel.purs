@@ -1,0 +1,215 @@
+-- | A graph drawn as SVG with the app's own layout (Graph.Layout): ready bright, blocked greyed, done faded, a problem
+-- | orange, lone rows in a grid under the drawing ("No waits"; the MR graph's "Other MRs"). Click or Enter on a box
+-- | jumps to its row in To do / Agents / MRs. #2026: drawn inside its lane (the to-do graph from GET /v1/todos/graph,
+-- | the MR graph from Component.MrGraph); wider than its lane, a Wide button opens it over the board. An older bridge
+-- | (404) says so. `mr` (the MR graph): MR and to-do boxes drawn apart (an MR: its ref big and an "MR" tag; a to-do:
+-- | smaller, dotted, a checkbox and a "To do" tag), the `dashed` edges (a to-do naming an MR) dashed, and a legend.
+module Component.GraphPanel
+  ( Props
+  , mrBox
+  , render
+  , targetOf
+  , wrap
+  ) where
+
+import Prelude
+
+import Bridge.Types.Graph (Graph, Node, isBlocked, isDone, isTodo)
+import CSS.Class (cls, clsIf)
+import Component.Action (Action(..))
+import Component.RowActions as RowActions
+import Component.TodoGraph (groupName, groupOf, kindClass)
+import Component.View (empty, testId)
+import Data.Array (elem, foldl, index, last, mapWithIndex, null, snoc, take, uncons)
+import Data.Array as A
+import Data.Int (toNumber)
+import Data.Map as M
+import Data.Maybe (Maybe(..), fromMaybe, maybe)
+import Data.String (Pattern(..), length, split)
+import Data.String as S
+import Data.Tuple (Tuple(..))
+import Graph.Layout (Point)
+import Graph.Layout as L
+import Halogen.HTML as HH
+import Halogen.HTML.Events as HE
+import Halogen.HTML.Properties as HP
+import Halogen.Svg.Attributes as SA
+import Halogen.Svg.Attributes.Path (CommandPositionReference(..), c, l, m)
+import Halogen.Svg.Elements as SE
+import Web.UIEvent.KeyboardEvent as KE
+
+-- | `ids`: the test-id prefix ("ai.todos.graph", "ai.changes.graph"); `wide`: the Wide button's action (none: in the
+-- | overlay itself).
+type Props = { graph :: Maybe Graph, missing :: Boolean, room :: Number, flash :: Maybe String, ids :: String, lone :: String, none :: String, wide :: Maybe Action, dim :: Array String, group :: Boolean, mr :: Boolean, dashed :: Array String, bar :: Node -> Maybe RowActions.Bar, note :: Maybe String }
+
+targetOf :: Node -> Maybe String
+targetOf n
+  | isTodo n = (\t -> "todo:" <> show t) <$> n.todo
+  | n.type == "agent" = (\a -> "agent:" <> a) <$> n.agent
+  | n.type == "change" = (\x -> "change:" <> x) <$> n.change
+  | otherwise = Nothing
+
+-- | In the MR graph (`mr`), how a box is drawn: "mr-change" (its ref big, an MR tag) or "mr-todo" (smaller, dotted, a
+-- | checkbox and a To do tag); "" elsewhere (the to-do graph draws every box alike).
+mrBox :: Boolean -> Node -> String
+mrBox mr n
+  | not mr = ""
+  | isTodo n = "mr-todo"
+  | n.type == "change" = "mr-change"
+  | otherwise = ""
+
+-- | A title in at most `lines` lines of at most `width` characters, cut by words, "…" when it does not fit.
+wrap :: Int -> Int -> String -> Array String
+wrap width lines s =
+  let
+    ws = split (Pattern " ") s
+    go acc w = case last acc of
+      Just cur | length cur + 1 + length w <= width -> snoc (take (A.length acc - 1) acc) (cur <> " " <> w)
+      _ -> snoc acc (if length w > width then S.take (width - 1) w <> "…" else w)
+    all = foldl go [] ws
+  in
+    if A.length all <= lines then all
+    else snoc (take (lines - 1) all) (let x = fromMaybe "" (index all (lines - 1)) in (if length x >= width then S.take (width - 1) x else x) <> "…")
+
+render :: forall w. Props -> HH.HTML w Action
+render p = case p.graph of
+  _ | p.missing -> empty (p.ids <> ".empty") "This bridge has no graph yet."
+  Nothing -> empty (p.ids <> ".empty") "Loading…"
+  Just g | null g.nodes -> empty (p.ids <> ".empty") p.none
+  Just g ->
+    let
+      lay = if p.group then L.makeGrouped g 3 (max 0.0 p.room) groupOf else L.make g 3 (max 0.0 p.room)
+      byId = M.fromFoldable (map (\n -> Tuple n.id n) g.nodes)
+    in
+      HH.div [ cls [ "graph-wrap" ], testId (p.ids <> ".view") ]
+        [ case p.wide of
+            Just a | lay.size.w > p.room + 1.0 -> HH.button [ cls [ "chip", "graph-wide" ], HP.type_ HP.ButtonButton, HE.onClick \_ -> a, testId (p.ids <> ".wide"), HP.title "Wider than the lane: open it over the board (Esc closes)" ] [ HH.text "Wide ⤢" ]
+            _ -> HH.text ""
+        , if p.mr then legend else HH.text ""
+        , case p.note of
+            Just t -> HH.div [ cls [ "dim", "hidden-count" ], testId (p.ids <> ".hidden") ] [ HH.text t ]
+            Nothing -> HH.text ""
+        , SE.svg [ SA.viewBox 0.0 0.0 lay.size.w lay.size.h, SA.width lay.size.w, SA.height lay.size.h, SA.classes [ HH.ClassName "graph" ], testId (p.ids <> ".drawing") ]
+            ( map line lay.lines
+                <>
+                  ( case lay.loneHeaderY of
+                      Just y -> [ SE.text [ SA.x L.margin, SA.y (y + 24.0), SA.classes [ HH.ClassName "lone-head" ], testId (p.ids <> ".lone") ] [ HH.text p.lone ] ]
+                      Nothing -> []
+                  )
+                <> map (\gr -> SE.text [ SA.x L.margin, SA.y (gr.y + 14.0), SA.classes [ HH.ClassName "lone-sub", HH.ClassName (groupClass gr.key) ], testId (p.ids <> ".lone." <> show gr.key) ] [ HH.text (groupName gr.key) ]) lay.loneGroups
+                <> map (box byId) (M.toUnfoldable lay.boxes)
+            )
+        ]
+  where
+  groupClass = case _ of
+    0 -> "kind-you"
+    1 -> "kind-claude"
+    2 -> "kind-open"
+    _ -> ""
+  line ln =
+    let
+      klass = SA.classes (map HH.ClassName [ "edge", clsIf ln.done "done", clsIf ln.problem "problem", clsIf ln.back "back", clsIf (elem (ln.from <> " " <> ln.to) p.dashed) "mention" ])
+    in
+      SE.g [] case uncons ln.points of
+        Nothing -> []
+        Just { head, tail } ->
+          let
+            end = fromMaybe head (last tail)
+          in
+            if ln.back then [ SE.path [ klass, SA.d [ m Abs head.x head.y, c Abs (head.x + 90.0) (head.y + 40.0) (end.x + 90.0) (end.y - 40.0) end.x end.y ] ] ]
+            else [ SE.path [ klass, SA.d (cons' (m Abs head.x head.y) (map (\pt -> l Abs pt.x pt.y) tail)) ], arrow klass end ]
+  legend = HH.div [ cls [ "graph-legend" ], testId (p.ids <> ".legend") ]
+    [ HH.span [ cls [ "lg-mr" ] ] [ HH.text "MR" ]
+    , HH.text " merge request · "
+    , HH.span [ cls [ "lg-todo" ] ] [ HH.text "☐ To do" ]
+    , HH.text " a to-do row · solid arrow: waits on / stacked on the box above · dashed: the to-do names that MR · "
+    , HH.text (p.lone <> ": MRs in no stack, with no to-do on them")
+    ]
+  arrow klass (pt :: Point) = SE.path [ klass, SA.d [ m Abs (pt.x - 5.0) (pt.y - 8.0), l Abs pt.x pt.y, l Abs (pt.x + 5.0) (pt.y - 8.0) ] ]
+  cons' x xs = [ x ] <> xs
+  box byId (Tuple id r) =
+    let
+      n = M.lookup id byId
+      target = n >>= targetOf
+      kind = case n of
+        Just x | isDone x -> "done"
+        Just x | isBlocked x -> "blocked"
+        Just x | isTodo x -> "ready"
+        Just x | x.type == "agent" -> "agent"
+        Just x | x.type == "change" -> "change"
+        _ -> "other"
+      problem = (n >>= _.problem) /= Nothing
+      maybeProblem = case n >>= _.problem of
+        Just pr -> " (" <> pr <> ")"
+        Nothing -> ""
+      title = fromMaybe id
+        ( n >>= \x -> case x.title of
+            Just t -> Just t
+            Nothing -> x.label
+        )
+      sub = case n of
+        Just x | isTodo x -> "#" <> maybe'' x.todo <> " · " <> kindName x.kind <> (if isBlocked x then " · waits" else if isDone x then " · done" else "")
+        Just x | x.type == "agent" -> "agent · " <> fromMaybe "" x.status
+        Just x | x.type == "change" -> fit 26 (fromMaybe "merge request" x.status)
+        Just x -> x.type
+        Nothing -> ""
+      lines = wrap 27 2 title
+      isChange = (_.type <$> n) == Just "change"
+      mrTodo = maybe "" (mrBox p.mr) n == "mr-todo"
+      mrChange = maybe "" (mrBox p.mr) n == "mr-change"
+      ref = fromMaybe "" (n >>= _.label)
+      rest = case n >>= _.status of
+        Just st | S.take (length ref) st == ref -> S.drop (length ref) st
+        Just st -> " · " <> st
+        Nothing -> ""
+      -- a to-do in the MR graph: drawn smaller inside its slot
+      ri = if mrTodo then { x: r.x + 8.0, y: r.y + 6.0, w: r.w - 16.0, h: r.h - 12.0 } else r
+      tag label x y = SE.g [ SA.classes [ HH.ClassName "tag" ] ]
+        [ SE.rect [ SA.x (x - 6.0 - 7.0 * toNumber (length label)), SA.y (y - 11.0), SA.width (6.0 + 7.0 * toNumber (length label)), SA.height 15.0, SA.rx 4.0 ]
+        , SE.text [ SA.x (x - 3.0), SA.y y, SA.classes [ HH.ClassName "tag-t" ], HP.attr (HH.AttrName "text-anchor") "end" ] [ HH.text label ]
+        ]
+      body
+        | mrChange =
+            [ SE.text [ SA.x (r.x + 10.0), SA.y (r.y + 21.0), SA.classes [ HH.ClassName "ref" ] ] [ HH.text ref ]
+            , SE.text [ SA.x (r.x + 14.0 + 9.5 * toNumber (length ref)), SA.y (r.y + 20.0), SA.classes [ HH.ClassName "s" ] ] [ HH.text (fit (19 - length ref) rest) ]
+            , tag "MR" (r.x + r.w - 6.0) (r.y + 18.0)
+            ]
+              <> mapWithIndex (\i t -> SE.text [ SA.x (r.x + 10.0), SA.y (r.y + 41.0 + 16.0 * toNumber i), SA.classes [ HH.ClassName "t" ] ] [ HH.text t ]) lines
+        | mrTodo =
+            mapWithIndex (\i t -> SE.text [ SA.x (ri.x + 9.0), SA.y (ri.y + 18.0 + 15.0 * toNumber i), SA.classes [ HH.ClassName "t" ] ] [ HH.text t ]) (wrap 25 2 ("☐ " <> title))
+              <> [ SE.text [ SA.x (ri.x + 9.0), SA.y (ri.y + ri.h - 7.0), SA.classes [ HH.ClassName "s" ] ] [ HH.text ("#" <> maybe'' (n >>= _.todo) <> (if maybe false isBlocked n then " · waits" else "")) ]
+                 , tag "To do" (ri.x + ri.w - 5.0) (ri.y + ri.h - 6.0)
+                 ]
+        | otherwise =
+            mapWithIndex (\i t -> SE.text [ SA.x (r.x + 10.0), SA.y (r.y + 22.0 + 17.0 * toNumber i), SA.classes [ HH.ClassName "t" ] ] [ HH.text t ]) lines
+              <> [ SE.text [ SA.x (r.x + 10.0), SA.y (r.y + r.h - 10.0), SA.classes [ HH.ClassName "s" ] ] [ HH.text sub ] ]
+      strip = { x: r.x, y: r.y, w: r.w }
+    in
+      SE.g [ SA.classes [ HH.ClassName "gwrap" ] ]
+        ( [ SE.g
+        ( [ SA.classes (map HH.ClassName [ "node", kind, clsIf mrTodo "mr-todo", clsIf mrChange "mr-change", clsIf problem "problem", clsIf (p.flash == target) "flash", clsIf (elem id p.dim) "dim", maybe "" kindClass n ])
+          , testId (p.ids <> ".node." <> id)
+          , HP.tabIndex 0
+          , HP.attr (HH.AttrName "role") "button"
+          , HP.attr (HH.AttrName "aria-label") ((if mrChange then "MR " else if mrTodo then "To do: " else "") <> title <> ", " <> (if isChange then fromMaybe sub (n >>= _.status) else sub) <> maybeProblem)
+          ]
+            <> case target of
+              Just t -> [ HE.onClick \_ -> Jump t, HE.onKeyDown \e -> if KE.key e == "Enter" || KE.key e == " " then Jump t else Tick ]
+              Nothing -> []
+        )
+        ( [ SE.rect [ SA.x ri.x, SA.y ri.y, SA.width ri.w, SA.height ri.h, SA.rx (if mrTodo then 14.0 else 8.0), SA.classes [ HH.ClassName "box" ] ] ] <> body )
+        ]
+          <> case n >>= p.bar of
+            Just b -> [ RowActions.renderSvg (panelOf p.ids) id b strip ]
+            Nothing -> []
+        )
+  panelOf ids = fromMaybe ids (S.stripPrefix (Pattern "ai.") ids)
+  fit w t = if length t > w then S.take (w - 1) t <> "…" else t
+  maybe'' = case _ of
+    Just t -> show t
+    Nothing -> "?"
+  kindName = case _ of
+    Just "for-claude" -> "For Claude"
+    Just "open" -> "Open"
+    Just "result" -> "result"
+    _ -> "For you"

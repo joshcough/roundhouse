@@ -1,0 +1,26 @@
+{
+ "configured": true,
+ "last": 4,
+ "checkedAt": 1796855055315,
+ "host": "acme.atlassian.net",
+ "lists": [
+  {"name": "Assigned to me", "jql": "assignee = currentUser() AND statusCategory != Done ORDER BY updated DESC", "at": 1796855055315,
+   "rows": [
+    {"key": "ABC-12", "summary": "Rate limiter: per-tenant buckets", "status": "In Progress", "cat": "indeterminate", "assignee": "Pat Kim", "type": "Story", "url": "https://acme.atlassian.net/browse/ABC-12"},
+    {"key": "ABC-40", "summary": "Flaky login test", "status": "To Do", "cat": "new", "assignee": "Pat Kim", "type": "Bug", "url": "https://acme.atlassian.net/browse/ABC-40"}
+   ]},
+  {"name": "Ready stories", "jql": "project = ABC AND status = Ready AND type = Story", "at": 1796855055315, "total": 57,
+   "rows": [
+    {"key": "ABC-51", "summary": "Export invoices as CSV", "status": "Ready", "cat": "new", "type": "Story", "url": "https://acme.atlassian.net/browse/ABC-51"},
+    {"key": "ABC-52", "summary": "Dark mode for the admin pages", "status": "Ready", "cat": "new", "assignee": "Sam Lee", "type": "Story", "url": "https://acme.atlassian.net/browse/ABC-52"}
+   ]},
+  {"name": "Sprint", "jql": "sprint in openSprints() AND project = ABC", "group": "status", "at": 1796855055315,
+   "rows": [
+    {"key": "ABC-12", "summary": "Rate limiter: per-tenant buckets", "status": "In Progress", "cat": "indeterminate", "assignee": "Pat Kim", "type": "Story", "url": "https://acme.atlassian.net/browse/ABC-12"},
+    {"key": "ABC-33", "summary": "Retry webhooks", "status": "In Review", "cat": "indeterminate", "assignee": "Sam Lee", "type": "Task", "url": "https://acme.atlassian.net/browse/ABC-33"},
+    {"key": "ABC-40", "summary": "Flaky login test", "status": "To Do", "cat": "new", "assignee": "Pat Kim", "type": "Bug", "url": "https://acme.atlassian.net/browse/ABC-40"},
+    {"key": "ABC-9", "summary": "Upgrade Node", "status": "Done", "cat": "done", "type": "Task", "url": "https://acme.atlassian.net/browse/ABC-9"}
+   ]},
+  {"name": "Blocked", "jql": "project = ABC AND status = Blocked", "error": "HTTP 400: Field 'status' value Blocked does not exist", "rows": []}
+ ]
+}

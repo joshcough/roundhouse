@@ -1,0 +1,57 @@
+package:
+  name: board
+  dependencies:
+    - aff
+    - argonaut-codecs
+    - argonaut-core
+    - arraybuffer-types
+    - arrays
+    - datetime
+    - effect
+    - either
+    - fetch
+    - foldable-traversable
+    - foreign-object
+    - halogen
+    - halogen-subscriptions
+    - halogen-svg-elems
+    - integers
+    - js-date
+    - js-uri
+    - maybe
+    - numbers
+    - ordered-collections
+    - partial
+    - transformers
+    - now
+    - unsafe-coerce
+    - prelude
+    - refs
+    - routing
+    - routing-duplex
+    - strings
+    - tuples
+    - web-dom
+    - web-events
+    - web-file
+    - web-html
+    - web-storage
+    - web-uievents
+  test:
+    main: Test.Main
+    dependencies:
+      - spec
+      - spec-node
+      - node-fs
+      - node-buffer
+      - node-path
+  bundle:
+    module: Main
+    outfile: ../bridge/board/board.js
+    platform: browser
+    type: app
+    minify: true
+workspace:
+  packageSet:
+    registry: 85.6.0
+  extraPackages: {}

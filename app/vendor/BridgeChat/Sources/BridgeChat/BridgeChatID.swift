@@ -1,0 +1,111 @@
+import Foundation
+
+/// Accessibility identifiers of the AI window (format `area.element[.key]`); UI tests find controls by these, never by
+/// visible text. `panel` is set by the host app on the view that holds the window (value `side` or `sheet`).
+/// A tab's value is `selected` or empty; a message's label is its text and its value its role.
+public enum BridgeChatID {
+    public static let panel = "ai.panel"
+    public static let close = "ai.close"
+    public static let badge = "ai.badge"
+    public static let tabAsk = "ai.tab.ask"
+    public static let tabTerminal = "ai.tab.terminal"
+    public static let composer = "ai.composer"
+    public static let send = "ai.send"
+    public static let stop = "ai.stop"
+    /// Clear chat (in the header, far from Send); value `Tap again to clear` after the first tap, while a second one would clear.
+    public static let clear = "ai.clear"
+    /// The gear that opens Settings (only where the host shows Settings); Clear chat is a row in that sheet then (#1575).
+    public static let settings = "ai.settings"
+    public static let settingsClear = "settings.clear"
+    /// Hide chat (#1988): the header button (value `shown` or `hidden`; ⌘\ too), and the strip the folded chat leaves at the
+    /// leading edge (value `<n> unread` while notes came in since it folded); a tap on either brings the chat back.
+    public static let hideChat = "ai.hideChat"
+    public static let chatStrip = "ai.chatStrip"
+    public static let latest = "ai.latest"
+    public static let deployBanner = "ai.deploy"
+    public static let deployNotNow = "ai.deploy.notNow"
+    public static let deployNow = "ai.deploy.now"
+    public static let askCard = "ai.ask"
+    public static let askBlurb = "ai.ask.blurb"
+    public static let askAllow = "ai.ask.allow"
+    public static let askDeny = "ai.ask.deny"
+    public static let askResult = "ai.ask.result"
+    /// A question card (work-ready plan A2): the card, option k of question q (value `selected` or empty), Other… and its
+    /// field for question q, Send (a multi-part or multi-select card), the line when an answer did not go through.
+    public static let questionCard = "ai.question"
+    public static func questionOption(_ q: Int, _ k: Int) -> String { "ai.question.option.\(q).\(k)" }
+    public static func questionOther(_ q: Int) -> String { "ai.question.other.\(q)" }
+    public static func questionOtherField(_ q: Int) -> String { "ai.question.otherField.\(q)" }
+    public static let questionSend = "ai.question.send"
+    public static let questionError = "ai.question.error"
+    public static let questionWait = "ai.question.wait"
+    public static let offline = "ai.offline"
+    public static let notice = "ai.notice"
+    /// Dictation's Mac pass (#1869): the "refining…" mark, the "Mac didn't answer" line, a sent message waiting for the Mac's words.
+    public static let dictationRefining = "ai.dictation.refining"
+    public static let dictationFellBack = "ai.dictation.fellBack"
+    public static let dictationSending = "ai.dictation.sending"
+    /// Settings › Use my Mac for dictation.
+    public static let settingsDictationMac = "settings.dictationMac"
+    public static let settingsDictationLocal = "settings.dictationLocal"
+    public static let aiOffline = "ai.aiOffline"
+    public static let localBlocked = "ai.localBlocked"
+    public static let workerStatus = "ai.workerStatus"
+    public static let advisors = "ai.prefs.advisors"
+    public static let builders = "ai.prefs.builders"
+    public static let more = "ai.more"
+    public static let recent = "ai.more.recent"
+    public static let transcript = "ai.transcript"
+    /// The empty chat's greeting card (the `.web` style draws it as its own element).
+    public static let greeting = "ai.greeting"
+    /// The host's name and mascot in the header (BridgeChatTheme.brandTitle).
+    public static let brand = "ai.brand"
+    public static let speak = "ai.speak"
+    public static let paste = "ai.paste"
+    public static let settingsBridgeURL = "settings.bridgeURL"
+    public static let settingsBridgeToken = "settings.bridgeToken"
+    public static let settingsBridgeTest = "settings.bridgeTest"
+    public static let settingsBridgeResult = "settings.bridgeResult"
+    public static let settingsNotifications = "settings.notifications"
+    public static let settingsTextSize = "settings.textSize"
+    /// The Agents panel's own text size (#1773). Each choice in either row is `<row id>.<rawValue>` (Same as chat: `.same`).
+    public static let settingsAgentsTextSize = "settings.agentsTextSize"
+    public static let settingsNotificationsStatus = "settings.notificationsStatus"
+    public static let settingsAgentNotices = "settings.agentNotices"
+    public static let settingsAgentNoticesStatus = "settings.agentNoticesStatus"
+    public static func message(_ n: Int) -> String { "ai.message.\(n)" }
+    /// The speaker button beside Claude's message n (#2006): value "speaking" while it reads (", silent" on a test launch).
+    public static func readAloud(_ n: Int) -> String { "ai.readaloud.\(n)" }
+    /// Settings: "Read new notes aloud" (default off) and the usage line (hidden without the miner's numbers).
+    public static let settingsReadAloud = "settings.readAloud"
+    public static let settingsBoardWindow = "settings.boardWindow"
+    public static let permissionCards = "ai.permissionCards"
+    public static let permissionCardsEmpty = "ai.permissionCards.empty"
+    public static let settingsUsage = "settings.usage"
+    public static func tick(_ n: Int) -> String { "ai.tick.\(n)" }
+    /// The "Claude is typing" dots under his last message.
+    public static let typing = "ai.typing"
+    /// A Worker message waiting for its song's chat (#1189), by the bridge note's id, and its two buttons.
+    public static func forward(_ n: Int) -> String { "ai.forward.\(n)" }
+    public static func forwardSend(_ n: Int) -> String { "ai.forward.\(n).send" }
+    public static func forwardDismiss(_ n: Int) -> String { "ai.forward.\(n).dismiss" }
+    /// A picture on a note (#1442), by the bridge's image id, and the full-screen view a tap opens.
+    public static func noteImage(_ id: String) -> String { "ai.noteImage.\(id)" }
+    public static let noteImageFull = "ai.noteImage.full"
+    public static let noteImageDone = "ai.noteImage.done"
+    /// Several pictures on one message (#1652): the full-screen view pages between them. The full picture's value is
+    /// its image id; the counter reads "2 of 3" (absent for a single picture).
+    public static let noteImageCount = "ai.noteImage.count"
+    /// A picture the user sent (#1542): message `n`'s picture `k`, and the attach menu with its screenshot item.
+    public static func sentShot(_ n: Int, _ k: Int) -> String { "ai.sentShot.\(n).\(k)" }
+    public static let attach = "ai.attach"
+    public static let attachScreenshot = "ai.attach.screenshot"
+    /// Take Photo (#1671): only where the host declares NSCameraUsageDescription and the device has a camera.
+    public static let attachCamera = "ai.attach.camera"
+    /// Reply (#1448): the bar above the box, its ✕, and the quoted strip on a message (by the message's index).
+    public static let replyBar = "ai.reply"
+    public static let replyCancel = "ai.reply.cancel"
+    public static func quote(_ n: Int) -> String { "ai.quote.\(n)" }
+    /// Reactions (#1814): the badge on a message (by the message's index); its value is the emoji.
+    public static func reaction(_ n: Int) -> String { "ai.reaction.\(n)" }
+}

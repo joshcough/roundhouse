@@ -1,0 +1,13 @@
+.build/
+*.xcodeproj/
+App/build/
+.swiftpm/
+DerivedData/
+.DS_Store
+App/Info.plist
+.omc/
+# the bridge address, written by tools/build-ipad.sh from this Mac's Tailscale name: never committed
+App/Sources/Secrets.swift
+App/Info-Prod.plist
+# your Apple team id (App/Signing.xcconfig includes it)
+App/Signing.local.xcconfig

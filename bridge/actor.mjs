@@ -1,0 +1,86 @@
+// bridge/actor.mjs: who is acting on a request (convention audit, docs/plans/2026-12-12-convention-audit.md, A5 / top 8).
+// "His own tap" used to be any request with an x-nr-app header, written out at 8 sites; any local curl could send it.
+// Now one answer, from real proof only:
+//   person   the keyed web board (req.board: boardGate checked x-board-key), or an app whose x-nr-app-key matches the key
+//            this bridge issued to its x-nr-device after a person proved the pairing (the bridge's own Mac dialog under
+//            --mac-confirm, or the approver's device on the tailnet decision listener). x-nr-app alone proves nothing.
+//   claude   a local program on this Mac with neither (the CLI, the hooks, a curl): Claude's side.
+//   unknown  anything else (a proxied or remote request with no proof).
+// RULES says which actors may do each "his own tap" thing; the server asks allows(rule, actor(req)) at every site.
+// What this does not stop: a program that deliberately reads the board's key out of the page (bridge/macconfirm.mjs says
+// so) or edits this bridge's state files. It stops a header, or a forgotten check, from making anyone "him".
+
+import crypto from "node:crypto";
+import fs from "node:fs";
+import path from "node:path";
+
+export const ACTORS = ["person", "claude", "unknown"];
+export const APP_KEY_HEADER = "x-nr-app-key";
+export const APP_KEYS_MAX = 20; // paired devices kept; the oldest pairing goes first
+export const PAIR_DENY_MS = 10 * 60000; // a device whose pairing was refused is not asked about again for this long
+const DEVICE_RE = /^[\w.:-]{1,64}$/;
+
+// The one decision. proof: {board, appKey, local}, each already checked by the caller.
+export function actorOf({board = false, appKey = false, local = false} = {}) {
+  if (board || appKey) return "person";
+  if (local) return "claude";
+  return "unknown";
+}
+
+// Each rule: the actors allowed. The table test (tests/actor.test.mjs) walks every rule × actor, here and on a real bridge.
+export const RULES = Object.freeze({
+  "question-tick": ["person"],     // POST /v1/todos/:id/action done|undo|delete on a question row: only he ticks his question
+  "row-seen": ["person"],          // POST /v1/todos/:id/action seen: only he says he has seen a row
+  "rows-seen": ["person"],         // POST /v1/todos/seen (Catch up's Mark all seen)
+  "question-decide": ["claude"],   // POST /v1/todos/:id/action decide: the asking Claude's --question-close on this Mac, never his tap
+  "tap-no-turn": ["person"],       // his own done/delete: rows that waited on it get no "Your turn" (he is looking at them)
+  "tick-by-him": ["person"],       // todosAct's `his`: the tick is recorded as his
+  "reply-answers": ["person"],     // POST /v1/terminal with replyTo: his reply answers that question row
+  "notices": ["person"],           // GET /v1/board/notices: only his board or his app takes (and acks) notices
+});
+export function allows(rule, actor) {
+  const r = RULES[rule];
+  if (!r) throw new Error("no such actor rule: " + rule);
+  return r.includes(actor);
+}
+
+// ---- app keys: STATE_DIR/app-keys.json {devices: {<device>: {hash, app, name, at}}}; only sha256 hashes are kept.
+export const hashKey = key => crypto.createHash("sha256").update(String(key)).digest("hex");
+export const validDevice = d => typeof d === "string" && DEVICE_RE.test(d);
+export function appKeysLoad(file) {
+  try { const j = JSON.parse(fs.readFileSync(file, "utf8")); if (j && typeof j.devices === "object" && j.devices && !Array.isArray(j.devices)) return j; } catch { /* none yet */ }
+  return {devices: {}};
+}
+export function appKeysSave(file, box) {
+  fs.mkdirSync(path.dirname(file), {recursive: true});
+  const tmp = file + ".tmp";
+  fs.writeFileSync(tmp, JSON.stringify(box, null, 1), {mode: 0o600});
+  fs.renameSync(tmp, file);
+}
+// Does this device's key match? Timing-safe; false for anything missing or malformed.
+export function appKeyMatches(box, device, key) {
+  if (!validDevice(device) || typeof key !== "string" || key.length < 16 || key.length > 200) return false;
+  const rec = box && box.devices && Object.prototype.hasOwnProperty.call(box.devices, device) ? box.devices[device] : null;
+  if (!rec || typeof rec.hash !== "string" || rec.hash.length !== 64) return false;
+  return crypto.timingSafeEqual(Buffer.from(hashKey(key)), Buffer.from(rec.hash));
+}
+// A new key for the device (replacing any it had); returns the key itself, which is never stored.
+export function appKeyIssue(box, {device, app, name}, now) {
+  if (!validDevice(device)) throw Object.assign(new Error("x-nr-device must be 1 to 64 of letters, digits, . : _ -"), {code: 400});
+  const key = crypto.randomBytes(32).toString("base64url");
+  box.devices[device] = {hash: hashKey(key), app: clean(app, 40), name: clean(name, 60), at: now};
+  const ids = Object.keys(box.devices).sort((a, b) => (box.devices[b].at || 0) - (box.devices[a].at || 0));
+  for (const id of ids.slice(APP_KEYS_MAX)) delete box.devices[id];
+  return key;
+}
+const clean = (v, n) => String(v == null ? "" : v).replace(/[\u0000-\u001f\u007f-\u009f\u2028\u2029"\u201c\u201d]/g, " ").replace(/\s+/g, " ").trim().slice(0, n);
+
+// The Mac dialog's words for a pairing, from the request's device, app and name, cleaned and one line each.
+export function pairText({device, app, name}) {
+  return [
+    "An app asks to act as you on this bridge: answer your question rows, tick them and mark rows seen.",
+    "App: " + (clean(app, 40) || "unnamed"),
+    "Device: " + (clean(name, 60) || "unnamed") + " (" + clean(device, 64) + ")",
+    "Allow only if you just opened this app on that device yourself.",
+  ].join("\n\n");
+}

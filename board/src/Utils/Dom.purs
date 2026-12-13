@@ -1,0 +1,49 @@
+module Utils.Dom
+  ( scrollIntoViewById
+  , flashById
+  , focusById
+  , setVar
+  , pointerX
+  , capturePointer
+  , pageHidden
+  , pointerY
+  , boundingRect
+  , Box
+  , onControl
+  , pointerButton
+  , pointerButtons
+  , inLaneMenu
+  , copyText
+  , growComposer
+  ) where
+
+import Prelude
+
+import Effect (Effect)
+import Web.DOM.Element (Element)
+import Web.Event.Event (Event)
+
+foreign import scrollIntoViewById :: String -> Effect Unit
+-- | #159: the element's .flash class for 1.8 s (the highlight of a linked card; rows flash through the board's state).
+foreign import flashById :: String -> Effect Unit
+foreign import focusById :: String -> Effect Unit
+foreign import setVar :: Element -> String -> String -> Effect Unit
+foreign import pointerX :: Event -> Number
+foreign import capturePointer :: Event -> Effect Unit
+foreign import pageHidden :: Effect Boolean
+
+-- | An element's box on screen, in px.
+type Box = { left :: Number, top :: Number, width :: Number, height :: Number }
+
+foreign import pointerY :: Event -> Number
+foreign import boundingRect :: Element -> Effect Box
+-- | Keeps the chat box fitted to its text (the sizing rule is passed in: content height and cap to height). Once, at start.
+foreign import growComposer :: (Number -> Number -> Number) -> Effect Unit
+foreign import onControl :: Event -> Boolean
+foreign import pointerButton :: Event -> Int
+foreign import pointerButtons :: Event -> Int
+foreign import inLaneMenu :: Event -> Boolean
+
+-- | A Copy button's click: the text on the clipboard (navigator.clipboard, else a hidden textarea and execCommand for
+-- | WKWebView pages that have no clipboard API), and the clicked .copy-btn marked data-copied for 1.5 s ("Copied").
+foreign import copyText :: String -> Event -> Effect Unit

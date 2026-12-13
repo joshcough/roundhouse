@@ -1,0 +1,94 @@
+import XCTest
+@testable import BridgeChat
+
+/// An audio session that refuses what the test says, the way iOS does ("Session activation failed", OSStatus '!pri').
+@MainActor private final class FakeSession: DictationSessionControl {
+    struct Refused: Error, CustomStringConvertible { var description: String { "Session activation failed" } }
+    var refuseUsual = 0, refuseMixing = 0
+    var on = false
+    var mode: Bool?
+    var calls: [String] = []
+    func configure(mixing: Bool) throws {
+        calls.append("configure(\(mixing))")
+        XCTAssertFalse(on, "the category is never changed while the session is on")
+        mode = mixing
+    }
+    func setActive(_ want: Bool) throws {
+        calls.append("active(\(want))")
+        if want {
+            if mode == false, refuseUsual > 0 { refuseUsual -= 1; throw Refused() }
+            if mode == true, refuseMixing > 0 { refuseMixing -= 1; throw Refused() }
+        }
+        on = want
+    }
+}
+
+/// A bridge that never answers (a hotel link over Tailscale at its worst).
+private final class HangingTransport: ChatTransport, @unchecked Sendable {
+    func send(_ req: URLRequest) async throws -> (status: Int, lines: AsyncThrowingStream<String, Error>) {
+        try await Task.sleep(nanoseconds: 60_000_000_000)
+        return (200, AsyncThrowingStream { $0.finish() })
+    }
+}
+
+final class DictationSessionTests: XCTestCase {
+    @MainActor func testTheUsualModeIsSetOnceAndReused() throws {
+        let f = FakeSession(), s = DictationSession(control: f)
+        try s.activate(); s.deactivate()
+        try s.activate(); s.deactivate()
+        XCTAssertEqual(f.calls, ["configure(false)", "active(true)", "active(false)", "active(true)", "active(false)"],
+                       "configured once; Speak after Stop only turns it on again")
+    }
+
+    @MainActor func testOneRefusalIsRetriedInTheUsualMode() throws {
+        let f = FakeSession(); f.refuseUsual = 1
+        let s = DictationSession(control: f)
+        try s.activate()
+        XCTAssertTrue(f.on); XCTAssertEqual(f.mode, false)
+        XCTAssertEqual(s.refusals.count, 1)
+    }
+
+    @MainActor func testOtherAudioThatWillNotYieldGetsMixedWith() throws {
+        let f = FakeSession(); f.refuseUsual = 5
+        let s = DictationSession(control: f)
+        try s.activate()
+        XCTAssertTrue(f.on); XCTAssertEqual(f.mode, true, "records alongside the other audio")
+        f.refuseUsual = 0
+        s.deactivate()
+        try s.activate()
+        XCTAssertEqual(f.mode, false, "the next Speak tries the usual mode first again")
+    }
+
+    @MainActor func testAFinalRefusalIsPlainWordsAndLeavesTheSessionOff() {
+        let f = FakeSession(); f.refuseUsual = 5; f.refuseMixing = 5
+        let s = DictationSession(control: f)
+        XCTAssertThrowsError(try s.activate()) { e in
+            XCTAssertEqual(e as? DictationError, .micBusy)
+            XCTAssertEqual(DictationError.words(for: e), "Microphone busy, tap Speak again.")
+        }
+        XCTAssertFalse(f.on); XCTAssertFalse(s.active)
+        XCTAssertEqual(s.refusals.count, 3)
+    }
+
+    func testApplesTextNeverReachesHim() {
+        struct Apple: Error, LocalizedError { var errorDescription: String? { "Session activation failed" } }
+        XCTAssertEqual(DictationError.words(for: Apple()), DictationError.busyWords)
+        XCTAssertEqual(DictationError.words(for: DictationError.noMicrophone), DictationError.noMicrophone.errorDescription)
+    }
+
+    /// #1881: Speak must start at once whatever the network; the Mac's probe runs behind it.
+    @MainActor func testSpeakStartsAtOnceWithTheBridgeHanging() async {
+        let c = BridgeConfig(baseURL: URL(string: "https://h.example/claude")!, sessionKey: "k")
+        let r = DictationRefiner(makeClient: { BridgeClient(config: c, transport: HangingTransport()) },
+                                 defaults: UserDefaults(suiteName: "session-" + UUID().uuidString)!)
+        let e = ScriptedDictation(script: .init(partials: ["open"], every: 0.02, seconds: 1))
+        let t0 = Date()
+        e.recordsClip = r.begin(allowed: true)
+        e.start(audio: SilentDictationAudio())
+        XCTAssertLessThan(Date().timeIntervalSince(t0), 0.05, "nothing on Speak waits for the bridge")
+        for _ in 0..<50 where e.partial != "open" { try? await Task.sleep(nanoseconds: 10_000_000) }
+        XCTAssertEqual(e.state, .listening)
+        XCTAssertEqual(e.partial, "open", "Apple's live words arrive while the probe is still hanging")
+        e.finish()
+    }
+}

@@ -1,0 +1,23 @@
+{
+  "response": {
+    "last": 14,
+    "notes": [
+      {"id": 12, "text": "built it", "t": 1789999000000, "from": "terminal"},
+      {"id": 13, "text": "a note with no sender", "t": 1789999100000},
+      {"id": 14, "text": "from the other chat", "t": 1789999200000, "from": "tuner"}
+    ],
+    "extra": "unknown keys are ignored"
+  },
+  "routes": [
+    {"from": null, "target": "terminal"},
+    {"from": "terminal", "target": "terminal"},
+    {"from": "tuner", "target": "ask"},
+    {"from": "handoff", "target": "ask"}
+  ],
+  "label": [
+    {"from": null, "expected": ""},
+    {"from": "terminal", "expected": ""},
+    {"from": "tuner", "expected": "✉ tuner: "},
+    {"from": "handoff", "expected": ""}
+  ]
+}

@@ -1,0 +1,212 @@
+-- | The served-rows contract (docs/plans/2026-12-12-convention-audit.md B1, B2, E2; to-do #126): tests/contract/served.json
+-- | is made by the bridge's own code (tools/served-contract.mjs). The board decodes each `served` page and must draw the
+-- | `expect` the bridge decided: a to-do's tag and the taps it offers, the tab counts, an agent's kind and the Finished
+-- | count, a card's head and buttons. A value from a newer bridge it does not know draws as unknown with no tap.
+module Test.ServedContractSpec where
+
+import Prelude
+
+import Bridge.Types.Agent (decodeAgentsPage)
+import Bridge.Types.Change (decodeChangesPage)
+import Bridge.Types.Status (decodeAiText, decodeHold)
+import Bridge.Types.Thread (quoteOf)
+import Bridge.Types.Todo (decodeTodosPage, handActions, isBlocked)
+import Bridge.Api (ApiError(..), answerOf)
+import Component.AgentsHelpers (clockFirst, icon, line)
+import Data.Either (Either(..))
+import Data.String (Pattern(..), contains, trim)
+import Data.String.Common (joinWith)
+import Utils.Time (ago, secondsAgo, span)
+import Component.ChatHelpers (canSend, quoteWho)
+import Component.ChatPanel (holdAllow, holdDeny, holdHead)
+import Component.ConnHelpers (chatWarningOf, connState)
+import Component.TodosHelpers (Tab(..), chipsOf, statusChip, tabOf, tagOf)
+import Foreign.Object as FO
+import Data.Argonaut.Core (Json, jsonNull, stringify, toArray, toString)
+import Data.Array (elem, filter, find, foldl, init, last, mapMaybe, replicate)
+import Data.Maybe (Maybe(..), fromMaybe, isJust, maybe)
+import Effect.Aff (Aff)
+import Effect.Class (liftEffect)
+import Node.Encoding (Encoding(..))
+import Node.FS.Sync (readTextFile)
+import Test.Spec (Spec, describe, it)
+import Test.Spec.Assertions (fail, shouldEqual)
+import Utils.Json (arr, bool, field, int, num, obj, parse, str, strs)
+
+load :: Aff Json
+load = do
+  t <- liftEffect (readTextFile UTF8 "../tests/contract/served.json")
+  case parse t of
+    Just j -> pure j
+    Nothing -> fail "served.json is not JSON" *> pure jsonNull
+
+-- | The value at a path of object keys (null when any is missing).
+at :: Json -> Array String -> Json
+at = foldl (\j k -> fromMaybe jsonNull (obj j >>= \o -> field o k))
+
+list :: Json -> Array String -> Array Json
+list j ks = fromMaybe [] (obj (at j (dropLast ks)) <#> \o -> arr o (lastKey ks))
+  where
+  dropLast xs = fromMaybe [] (init xs)
+  lastKey xs = fromMaybe "" (last xs)
+
+type TodoWant = { id :: Int, tag :: String, actions :: Array String }
+
+todoWant :: Json -> Maybe TodoWant
+todoWant j = obj j >>= \o -> { id: _, tag: _, actions: strs o "actions" } <$> int o "id" <*> str o "tag"
+
+spec :: Spec Unit
+spec = describe "the served-rows contract (tests/contract/served.json, from the bridge's own code)" do
+  it "to-dos: the tag, the taps and the tab counts are the bridge's" do
+    j <- load
+    case decodeTodosPage (at j [ "todos", "served" ]) of
+      Nothing -> fail "the todos page did not decode"
+      Just p -> do
+        p.todos.skipped `shouldEqual` 0
+        map (\t -> { id: t.id, tag: tagOf t, actions: handActions t }) p.todos.items `shouldEqual` mapMaybe todoWant (list j [ "todos", "expect", "rows" ])
+        let c = at j [ "todos", "expect", "counts" ]
+        let n k = obj c >>= \o -> int o k
+        (p.counts <#> \x -> [ x.forYou, x.forClaude, x.open, x.catchUp ]) `shouldEqual` (sequence' [ n "forYou", n "forClaude", n "open", n "catchUp" ])
+  it "to-dos: a row's pictures are the served ones, in order (to-do #212)" do
+    j <- load
+    case decodeTodosPage (at j [ "todos", "served" ]) of
+      Nothing -> fail "the todos page did not decode"
+      Just p -> do
+        let want = mapMaybe (\x -> obj x >>= \o -> int o "id" <#> \id -> { id, images: strs o "images" }) (list j [ "todos", "expect", "rows" ])
+        map (\t -> { id: t.id, images: map _.id t.images }) p.todos.items `shouldEqual` want
+        (find (\x -> x.images /= []) want <#> _.id) `shouldEqual` Just 10
+  it "to-dos: Claude's recommended option is the served one, and one of the row's options (to-do #242)" do
+    j <- load
+    case decodeTodosPage (at j [ "todos", "served" ]) of
+      Nothing -> fail "the todos page did not decode"
+      Just p -> do
+        let want = mapMaybe (\x -> obj x >>= \o -> int o "id" <#> \id -> { id, recommended: str o "recommended", noRecommendation: str o "noRecommendation" }) (list j [ "todos", "expect", "rows" ])
+        map (\t -> { id: t.id, recommended: t.recommended, noRecommendation: t.noRecommendation }) p.todos.items `shouldEqual` want
+        (find (\x -> isJust x.noRecommendation) want <#> _.id) `shouldEqual` Just 23
+        (find (\x -> isJust x.recommended) want <#> _.id) `shouldEqual` Just 10
+        map _.id (filter (\t -> maybe false (\r -> not (elem r t.options)) t.recommended) p.todos.items) `shouldEqual` []
+  it "to-dos from a newer bridge: an unknown source is Unknown with no tap; a tag the bridge names is drawn as it is" do
+    j <- load
+    case decodeTodosPage (at j [ "unknown", "todos" ]) of
+      Nothing -> fail "the unknown todos did not decode"
+      Just p -> map (\t -> { id: t.id, tag: tagOf t, actions: handActions t }) p.todos.items `shouldEqual` mapMaybe todoWant (list j [ "unknown", "expectTodos" ])
+  it "agents: the kind and the Finished count are the bridge's; an unknown kind draws the unknown glyph" do
+    j <- load
+    case decodeAgentsPage (at j [ "agents", "served" ]) of
+      Nothing -> fail "the agents page did not decode"
+      Just p -> do
+        p.agents.skipped `shouldEqual` 0
+        map (\a -> { id: a.id, kind: a.show.kind, group: a.show.group, system: a.system }) p.agents.items `shouldEqual` mapMaybe (\x -> obj x >>= \o -> { id: _, kind: _, group: _, system: fromMaybe false (bool o "system") } <$> str o "id" <*> str o "kind" <*> str o "group") (list j [ "agents", "expect", "rows" ])
+        let c = at j [ "agents", "expect", "counts" ]
+        (p.counts <#> _.finished) `shouldEqual` (obj c >>= \o -> int o "finished")
+        (p.counts <#> _.finishedAll) `shouldEqual` (obj c >>= \o -> int o "finishedAll")
+    case decodeAgentsPage (at j [ "unknown", "agents" ]) of
+      Nothing -> fail "the unknown agents did not decode"
+      Just p -> map (\a -> icon a.show.kind) p.agents.items `shouldEqual` [ "?" ]
+  it "cards: the head and the buttons are the bridge's" do
+    j <- load
+    let holds = mapMaybe decodeHold (list j [ "asks", "served" ])
+    map (\h -> { id: h.id, head: holdHead h, allow: holdAllow h, deny: holdDeny h, retry: h.retry }) holds `shouldEqual` mapMaybe (\x -> obj x >>= \o -> { id: _, head: _, allow: _, deny: _, retry: fromMaybe false (bool o "retry") } <$> str o "id" <*> str o "head" <*> str o "allow" <*> str o "deny") (list j [ "asks", "expect" ])
+  it "to-dos: the tab, blocked and the status chip are the bridge's; a tab it does not know is Later" do
+    j <- load
+    case decodeTodosPage (at j [ "todos", "served" ]) of
+      Nothing -> fail "the todos page did not decode"
+      Just p -> do
+        let got = map (\t -> { id: t.id, tab: tabKey (tabOf t), blocked: isBlocked t, status: statusChip (tabOf t == CatchUp) t }) p.todos.items
+        got `shouldEqual` mapMaybe (\x -> obj x >>= \o -> { id: _, tab: _, blocked: fromMaybe false (bool o "blocked"), status: field o "status" >>= obj >>= \st -> { text: _, tone: _ } <$> str st "text" <*> str st "tone" } <$> int o "id" <*> str o "tab") (list j [ "todos", "expect", "rows" ])
+    case decodeTodosPage (at j [ "unknown", "todoTabs" ]) of
+      Nothing -> fail "the unknown tabs did not decode"
+      Just p -> map (\t -> { id: t.id, tab: tabKey (tabOf t) }) p.todos.items `shouldEqual` mapMaybe (\x -> obj x >>= \o -> { id: _, tab: _ } <$> int o "id" <*> str o "tab") (list j [ "unknown", "expectTodoTabs" ])
+  it "agents: finishedAt and quietSince are the bridge's; a row with no state is unknown, never running" do
+    j <- load
+    case decodeAgentsPage (at j [ "agents", "served" ]) of
+      Nothing -> fail "the agents page did not decode"
+      Just p -> map (\a -> { id: a.id, finishedAt: a.finishedAt, quietSince: a.quietSince }) p.agents.items `shouldEqual` mapMaybe (\x -> obj x >>= \o -> { id: _, finishedAt: num o "finishedAt", quietSince: num o "quietSince" } <$> str o "id") (list j [ "agents", "expect", "rows" ])
+    case decodeAgentsPage (at j [ "unknown", "agentsNoState" ]) of
+      Nothing -> fail "the stateless agent did not decode"
+      Just p -> map (\a -> { id: a.id, state: a.state, kind: a.show.kind, group: a.show.group }) p.agents.items `shouldEqual` mapMaybe (\x -> obj x >>= \o -> { id: _, state: _, kind: _, group: _ } <$> str o "id" <*> str o "state" <*> str o "kind" <*> str o "group") (list j [ "unknown", "expectAgentsNoState" ])
+  it "the AI state: the label and the chat warning are the bridge's (deaf included); a state it does not know is unknown, never offline" do
+    j <- load
+    let
+      ai = fromMaybe [] (arr' (at j [ "ai" ]))
+      draw st t = { label: (connState { failures: 0, lastOk: 1.0, now: 2.0, aiState: st, aiText: t, problem: Nothing, keyStale: false, native: false, down: false }).label, warning: chatWarningOf (st <#> \s' -> { aiState: s', aiText: t }) }
+      want x = { label: fromMaybe "?" (obj x >>= \o -> str o "label"), warning: obj x >>= \o -> str o "warning" }
+    map (\x -> let sv = at x [ "served" ] in draw (obj sv >>= \o -> str o "aiState") (obj sv >>= \o -> field o "aiText" >>= decodeAiText)) ai `shouldEqual` map (\x -> want (at x [ "expect" ])) ai
+    draw (obj (at j [ "unknown", "ai" ]) >>= \o -> str o "aiState") Nothing `shouldEqual` want (at j [ "unknown", "ai", "expect" ])
+  it "a quote's strip names the bridge's who; a kind it does not know is Unknown" do
+    j <- load
+    map (\x -> quoteWho <$> quoteOf (FO.singleton "replyTo" x)) (list j [ "replies", "served" ]) `shouldEqual` map toString (list j [ "replies", "expect" ])
+    (quoteWho <$> quoteOf (FO.singleton "replyTo" (at j [ "unknown", "reply", "served" ]))) `shouldEqual` (obj (at j [ "unknown", "reply" ]) >>= \o -> str o "expect")
+  it "changes: role and state as served; none sent is unknown (nobody's), never mine or open" do
+    j <- load
+    let rows k = mapMaybe (\x -> obj x >>= \o -> { id: _, role: _, state: _ } <$> str o "id" <*> str o "role" <*> str o "state") (list j k)
+    case decodeChangesPage (at j [ "changes", "served" ]) of
+      Nothing -> fail "the changes page did not decode"
+      Just p -> map (\c -> { id: c.id, role: c.role, state: c.state }) p.changes.items `shouldEqual` rows [ "changes", "expect" ]
+    case decodeChangesPage (at j [ "unknown", "changes" ]) of
+      Nothing -> fail "the unknown changes did not decode"
+      Just p -> map (\c -> { id: c.id, role: c.role, state: c.state }) p.changes.items `shouldEqual` rows [ "unknown", "expectChanges" ]
+  it "changes: Fix it is the bridge's fix text; a row it serves none on has no button" do
+    j <- load
+    case decodeChangesPage (at j [ "changes", "served" ]) of
+      Nothing -> fail "the changes page did not decode"
+      Just p -> map (\c -> { id: c.id, fix: c.fix }) p.changes.items `shouldEqual` mapMaybe (\x -> obj x >>= \o -> { id: _, fix: str o "fix" } <$> str o "id") (list j [ "changes", "expect" ])
+  it "to-dos: the waits and unblocks chips are the bridge's words, tone and jump; a kind it does not know has no jump" do
+    j <- load
+    let
+      jumps kind = kind == "todo" || kind == "agent" || kind == "change" -- a start time (kind "time", to-do #211) has no row to jump to
+      wantChips o = map (\x -> fromMaybe { label: "?", problem: false, target: Nothing, role: "?" } (obj x >>= \c -> (\text kind id role tone -> { label: text, problem: tone == "warn", target: if jumps kind then Just (kind <> ":" <> id) else Nothing, role: if role == "unblocks" then "unblocks" else if role == "from" then "" else "waits on" }) <$> str c "text" <*> str c "kind" <*> str c "id" <*> str c "role" <*> str c "tone")) (arr o "chips")
+      drawn = map (\c -> { label: c.label, problem: c.problem, target: c.target, role: c.role })
+    case decodeTodosPage (at j [ "todos", "served" ]) of
+      Nothing -> fail "the todos page did not decode"
+      Just p -> map (\t -> { id: t.id, chips: drawn (chipsOf t) }) p.todos.items `shouldEqual` mapMaybe (\x -> obj x >>= \o -> { id: _, chips: wantChips o } <$> int o "id") (list j [ "todos", "expect", "rows" ])
+    case decodeTodosPage (at j [ "unknown", "chips" ]) of
+      Nothing -> fail "the unknown chips did not decode"
+      Just p -> map (\t -> map (\c -> { text: c.label, tone: if c.problem then "warn" else "plain", jump: c.target /= Nothing }) (chipsOf t)) p.todos.items `shouldEqual` [ mapMaybe (\x -> obj x >>= \o -> { text: _, tone: _, jump: _ } <$> str o "text" <*> str o "tone" <*> bool o "jump") (list j [ "unknown", "expectChips" ]) ]
+  it "times: span, ago and the checked line's seconds follow the bridge's one spec" do
+    j <- load
+    let cases = mapMaybe (\x -> obj x >>= \o -> { ms: _, span: _, ago: _, secondsAgo: _ } <$> num o "ms" <*> str o "span" <*> str o "ago" <*> str o "secondsAgo") (fromMaybe [] (arr' (at j [ "times" ])))
+    (cases /= []) `shouldEqual` true
+    map (\c -> { ms: c.ms, span: span c.ms, ago: ago c.ms, secondsAgo: secondsAgo c.ms }) cases `shouldEqual` cases
+  it "his words come served already stripped: the board draws them as they come (trimmed), never strips a tag itself" do
+    j <- load
+    let cases = mapMaybe (\x -> obj x >>= \o -> str o "served") (fromMaybe [] (arr' (at j [ "shown" ])))
+    (cases /= []) `shouldEqual` true
+    map trim cases `shouldEqual` cases
+  it "errors: every one carries a code; an already-open confirmation is told by its code, never by its words" do
+    j <- load
+    let bodies = mapMaybe (\x -> obj x >>= \o -> { status: _, body: _ } <$> int o "status" <*> field o "body") (list j [ "errors", "served" ])
+    map (\b -> obj b.body >>= \o -> field o "error" >>= obj >>= \e -> str e "code") bodies `shouldEqual` map (\b -> obj (at j [ "errors", "codes" ]) >>= \o -> str o (show b.status)) bodies
+    let ao = at j [ "errors", "alreadyOpen" ]
+    case obj ao >>= \o -> field o "body" of
+      Just b -> errOf (answerOf 409 (stringify b)) `shouldEqual` Just (AlreadyOpen "a Mac confirmation is already open: answer it first")
+      Nothing -> fail "no alreadyOpen"
+    errOf (answerOf 409 (stringify (fromMaybe jsonNull (map _.body (find (\b -> b.status == 409) bodies))))) `shouldEqual` Just (Failed 409 "words for a person")
+  it "a message's length is UTF-16 units, as the bridge counts: Send is refused exactly where the bridge would refuse" do
+    j <- load
+    let cases = mapMaybe (\x -> obj x >>= \o -> { piece: _, count: _, ok: _ } <$> str o "piece" <*> int o "count" <*> bool o "ok") (list j [ "limits", "cases" ])
+    (cases /= []) `shouldEqual` true
+    map (\c -> canSend { draft: power c.piece c.count, sending: false }) cases `shouldEqual` map _.ok cases
+  it "agents: a row with no show is unknown state; every served line fills all its tokens ({ship} too); the quiet rewrite still matches the bridge's words" do
+    j <- load
+    case decodeAgentsPage (at j [ "unknown", "agentsNoShow" ]) of
+      Nothing -> fail "the no-show agents did not decode"
+      Just p -> map (\a -> { id: a.id, kind: a.show.kind, group: a.show.group, line: a.show.line }) p.agents.items `shouldEqual` mapMaybe (\x -> obj x >>= \o -> { id: _, kind: _, group: _, line: _ } <$> str o "id" <*> str o "kind" <*> str o "group" <*> str o "line") (list j [ "unknown", "expectAgentsNoShow" ])
+    case decodeAgentsPage (at j [ "agents", "served" ]) of
+      Nothing -> fail "the agents page did not decode"
+      Just p -> do
+        filter (\a -> contains (Pattern "{") (line 0.0 1.8e12 a)) p.agents.items `shouldEqual` []
+        map (\a -> clockFirst a.show.line /= a.show.line) (filter (\a -> a.show.kind == "quiet") p.agents.items) `shouldEqual` [ true ]
+  where
+  arr' x = toArray x
+  tabKey = case _ of
+    ForYou -> "forYou"
+    ForClaude -> "forClaude"
+    Open -> "open"
+    CatchUp -> "catchUp"
+    Done -> "done"
+  errOf = case _ of
+    Left e -> Just e
+    Right _ -> Nothing
+  power p n = joinWith "" (replicate n p)
+  sequence' xs = foldl (\acc x -> (\as a -> as <> [ a ]) <$> acc <*> x) (Just []) xs

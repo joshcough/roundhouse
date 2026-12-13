@@ -1,0 +1,22 @@
+# The web board. The built files land in ../bridge/board/ and are committed (the bridge serves them; no build at run time).
+export PATH := justfile_directory() + "/node_modules/.bin:" + env_var("PATH")
+
+build:
+    npm run build
+
+test:
+    spago test
+
+format:
+    purs-tidy format-in-place "src/**/*.purs" "test/**/*.purs"
+
+check:
+    node tools/stamp.mjs --check
+
+# rebuild on every save (open the board on a throwaway bridge: see README "Board")
+watch:
+    spago build --watch
+
+# a throwaway bridge on port 24555 with seeded rows (never the live 8787)
+dev port="24555":
+    node tools/dev.mjs {{port}}

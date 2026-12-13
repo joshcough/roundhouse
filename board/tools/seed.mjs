@@ -1,0 +1,81 @@
+// board/tools/seed.mjs: fills a THROWAWAY bridge with agents, to-dos (with waits), changes and a short conversation,
+// through the bridge's own CLI (main() via tests/helpers/run-bridge.mjs --agent-start ... --port N), as the plan's proofs ask.
+//   node board/tools/seed.mjs <port>
+// Never point it at the live bridge: it refuses 8787.
+import {spawnSync} from "node:child_process";
+import {mkdtempSync, readFileSync, rmSync, writeFileSync} from "node:fs";
+import {tmpdir} from "node:os";
+import path from "node:path";
+import zlib from "node:zlib";
+import {fileURLToPath} from "node:url";
+
+// a small grey-on-blue PNG of w x h (no image tools needed), for the seeded pictures
+function pngOf(w, h) {
+  const crcT = Array.from({length: 256}, (_, n) => { let c = n; for (let k = 0; k < 8; k++) c = c & 1 ? 0xEDB88320 ^ (c >>> 1) : c >>> 1; return c >>> 0; });
+  const crc = b => { let c = 0xFFFFFFFF; for (const x of b) c = crcT[(c ^ x) & 0xFF] ^ (c >>> 8); return (c ^ 0xFFFFFFFF) >>> 0; };
+  const chunk = (type, data) => { const len = Buffer.alloc(4); len.writeUInt32BE(data.length); const td = Buffer.concat([Buffer.from(type), data]); const c = Buffer.alloc(4); c.writeUInt32BE(crc(td)); return Buffer.concat([len, td, c]); };
+  const ihdr = Buffer.alloc(13); ihdr.writeUInt32BE(w, 0); ihdr.writeUInt32BE(h, 4); ihdr[8] = 8; ihdr[9] = 2;
+  const raw = Buffer.alloc((w * 3 + 1) * h);
+  for (let y = 0; y < h; y++) { raw[y * (w * 3 + 1)] = 0; for (let x = 0; x < w; x++) { const o = y * (w * 3 + 1) + 1 + x * 3, band = ((x >> 4) + (y >> 4)) & 1; raw[o] = band ? 0x5B : 0x16; raw[o + 1] = band ? 0x78 : 0x1C; raw[o + 2] = band ? 0xE8 : 0x30; } }
+  return Buffer.concat([Buffer.from([0x89, 0x50, 0x4E, 0x47, 0x0D, 0x0A, 0x1A, 0x0A]), chunk("IHDR", ihdr), chunk("IDAT", zlib.deflateSync(raw)), chunk("IEND", Buffer.alloc(0))]);
+}
+
+const SERVER = fileURLToPath(new URL("../../tests/helpers/run-bridge.mjs", import.meta.url)); // bridge/server.mjs main() with the neutral test profile
+export function seed(port) {
+  if (+port === 8787) throw new Error("seed.mjs never writes to the live bridge (8787)");
+  // run out of any git checkout (cwd: tmpdir), so --todo-add fills in no worktree of its own
+  const run = (...a) => { const r = spawnSync(process.execPath, [SERVER, ...a, "--port", String(port)], {encoding: "utf8", cwd: tmpdir()}); if (r.status !== 0) throw new Error(a.join(" ") + ": " + r.stderr + r.stdout); return r.stdout; };
+  run("--agent-start", "w1", "--label", "Piano store build", "--model", "opus", "--brief", "Build and sign the Piano app for the store.", "--repo", "shop-api", "--branch", "rate-limit", "--worktree", "/Users/me/work/wt/shop-api-rate-limit", "--from-msg", "2001"); // #2001: its links (the change fills by its agent field)
+  run("--agent-status", "w1", "signing the build");
+  run("--agent-msg", "w1", "--from", "main", "Sign with the store profile, then upload.");
+  run("--agent-msg", "w1", "--from", "agent", "Signed. Uploading build 41 now.");
+  run("--agent-start", "w2", "--label", "Retro sync build", "--model", "sonnet", "--brief", "Sync Retro saves through iCloud.");
+  run("--agent-done", "w2", "--state", "stopped", "--report", "Stopped: the iCloud container is missing.");
+  run("--agent-start", "w3", "--label", "Docs sweep", "--model", "sonnet", "--brief", "Sweep the docs.");
+  run("--agent-done", "w3", "--report", "Swept **README** and the architecture page:\n- fixed 3 dead links\n- `docs/HELP.md` rebuilt\n\nSee [the diff](https://example.org/diff).");
+  const pics = mkdtempSync(path.join(tmpdir(), "nr-board-seed-"));
+  try {
+    const shot = path.join(pics, "shot.png"); writeFileSync(shot, pngOf(160, 96));
+    run("--agent-image", "w3", shot);
+    run("--say", "**Build 41** is signed:\n- uploaded to TestFlight\n- `NR Store Test` installed\n\nScreenshot below; [release notes](https://example.org/notes). <b>not bold</b>", "--image", shot, "--app", "chat");
+  } finally { rmSync(pics, {recursive: true, force: true}); }
+  run("--agent-update", "w3", "--repo", "docs", "--branch", "docs-sweep", "--commits", "1a2b3c4d,5e6f7a8b");
+  run("--agent-queued", "w4", "--label", "Tuner icons", "--model", "sonnet");
+  run("--change-upsert", "shop-api!41", "--title", "Rate limiter", "--state", "open", "--url", "https://git.example/shop-api/-/merge_requests/41", "--repo", "shop-api", "--ref", "!41", "--source", "rate-limit", "--target", "main", "--pipeline", "running", "--approvals", "1/2", "--comments", "2/5", "--agent", "w1");
+  run("--change-upsert", "shop-api!42", "--title", "Rate limiter: config", "--state", "draft", "--repo", "shop-api", "--ref", "!42", "--source", "rate-limit-config", "--target", "rate-limit", "--parent", "shop-api!41", "--pipeline", "failed", "--conflicts", "yes");
+  run("--change-upsert", "shop-api!43", "--title", "Rate limiter: docs", "--state", "open", "--repo", "shop-api", "--ref", "!43", "--source", "rate-limit-docs", "--target", "rate-limit-config", "--parent", "shop-api!42", "--pipeline", "passed"); // #2026: a third in the stack (the MR graph)
+  run("--change-upsert", "lib-core#7", "--title", "Parse dates in the user's zone", "--state", "open", "--repo", "lib-core", "--ref", "#7", "--source", "fix/zones", "--target", "main", "--url", "https://git.example/lib-core/pull/7", "--pipeline", "passed", "--author", "dana", "--role", "review"); // #1997: asked to review
+  run("--change-upsert", "infra#5", "--title", "Bump the runner image", "--state", "open", "--repo", "infra", "--ref", "#5", "--source", "chore/runner", "--target", "main", "--author", "lee", "--role", "watch"); // in a watched repo
+  run("--change-upsert", "shop-api!39", "--title", "Old cleanup", "--state", "merged", "--repo", "shop-api", "--ref", "!39");
+  run("--change-upsert", "old-tool!3", "--title", "Kept despite the filters", "--state", "open", "--repo", "old-tool", "--ref", "!3", "--keep", "yes"); // #1998: a pinned, filtered row
+  run("--change-upsert", "old-tool!2", "--title", "Swept by the filter", "--state", "open", "--repo", "old-tool", "--ref", "!2");
+  run("--change-filters", "--ignore-add", "old-tool"); // sweeps !2: hidden {repo: 1}
+  run("--todo-add", "Create the Piano app record in App Store Connect", "--kind", "for-you", "--from-msg", "1890", "--detail", "Why: the store build cannot upload until the app has a record.\nSteps:\n1. Open https://appstoreconnect.apple.com/apps\n2. Tap + then New App; bundle id com.roundhouse.piano\n3. Say \"done\" in Roundhouse");
+  run("--todo-add", "Upload the Piano build", "--kind", "for-claude", "--waits-on", "1,agent:w1", "--from-agent", "w1", "--repo", "piano-app", "--branch", "store-build", "--worktree", "/Users/me/work/wt/piano-store", "--commit", "4f2a9c1", "--detail", "Why: build 41 is signed and waits for the record.\nSteps: run tools/testflight.sh from the worktree once #1 is ticked.");
+  run("--todo-add", "Install the Piano build on your iPad", "--kind", "for-claude", "--waits-on", "2", "--detail", "Steps: nr-install piano once TestFlight has build 41.");
+  run("--todo-add", "Test the Piano build on your iPad", "--kind", "for-you", "--waits-on", "3", "--detail", "Steps: open Piano, play the first lesson, check the sound.");
+  run("--todo-add", "Ship the rate limiter once it merges", "--kind", "for-claude", "--waits-on", "change:shop-api!41", "--repo", "shop-api", "--branch", "rate-limit", "--files", "src/limit.ts,src/limit.test.ts", "--detail", "Why: the limiter is reviewed but not merged.\nSteps: once !41 merges, tag a release and deploy.");
+  run("--todo-add", "Which icon for the store listing?", "--kind", "open");
+  run("--todo-add", "Read the sync report", "--kind", "open", "--order", "2", "--from-msg", "1902");
+  run("--todo-add", "Turn on iCloud for Retro", "--kind", "for-you", "--detail", "Steps: Settings › your name › iCloud › Apps using iCloud › Retro: on.");
+  run("--todo-add", "Pick the change for the first rework run", "--kind", "for-you", "--no-detail"); // an old-style bare row: the detail view says nothing was saved
+  run("--todo-done", "8");
+  run("--todo-add", "Publish the rate limiter docs", "--kind", "for-claude", "--closes-on", "change:shop-api!43:merged", "--detail", "Why: the docs MR is the last of the rate limiter stack.\nSteps: none; it ticks itself when !43 merges."); // #2026: closes on a change (the MR graph)
+  // docs/plans/2026-12-10-jira.md: a Jira snapshot (board/test/fixtures/jira.json's lists) so the dev board offers the Jira lane
+  const jiraDir = mkdtempSync(path.join(tmpdir(), "nr-board-jira-"));
+  try {
+    const fx = JSON.parse(readFileSync(fileURLToPath(new URL("../test/fixtures/jira.json", import.meta.url)), "utf8"));
+    const file = path.join(jiraDir, "jira.json");
+    writeFileSync(file, JSON.stringify({host: fx.host, lists: fx.lists}));
+    run("--jira-sync-file", file);
+  } finally { rmSync(jiraDir, {recursive: true, force: true}); }
+  run("--say", "Morning. Two builds are running; the Piano one needs your App Store record first. https://example.org/notes", "--app", "chat");
+  run("--status", "signing the Piano build", "--app", "chat");
+  // a question card, as the AskUserQuestion hook posts it (a program on this Mac: no browser headers)
+  const q = spawnSync(process.execPath, ["-e", `fetch("http://127.0.0.1:${+port}/v1/asks", {method: "POST", headers: {"content-type": "application/json"}, body: JSON.stringify(${JSON.stringify({id: "seed-question-1", kind: "question", app: "chat", questions: [{question: "Which icon for the Piano store listing?", header: "Icon", options: [{label: "Moon", description: "the night-blue one"}, {label: "Keys", description: "the white keys"}]}]})})}).then(r => process.exit(r.ok ? 0 : 1), () => process.exit(1))`], {encoding: "utf8"});
+  if (q.status !== 0) throw new Error("question card: " + q.stderr);
+  // docs/plans/2026-12-11-question-expiry.md: a note question that expires with a default (row 12), and one Claude closed itself (row 13)
+  run("--say", "The Piano build is uploaded.\nQUESTION: Submit it for review tonight? Options: tonight | tomorrow morning (recommended) [default: tomorrow morning; expires: 2h]\nQUESTION: Add the dark icon too?", "--app", "chat");
+  run("--question-close", "13", "--decided", "kept one icon; the dark one can follow");
+}
+if (process.argv[1] === fileURLToPath(import.meta.url)) { seed(process.argv[2] || (() => { throw new Error("usage: node board/tools/seed.mjs <port>"); })()); console.log("seeded the bridge on port " + process.argv[2]); }

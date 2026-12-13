@@ -1,0 +1,441 @@
+-- | The chat pane (written fresh; the plan's D4 "Chat"): the conversation from /v1/board/thread, his messages right in
+-- | accent with their ticks and the AI's tapback, the AI's notes left, a time line where ten minutes passed, routine
+-- | acks drawn as ticks (not bubbles), "Show older" at the top, a "new" pill when he has scrolled up; the composer
+-- | grows with its lines, Return sends, Shift-Return makes a line, a failed send keeps the text with "Not sent: Retry".
+-- | Batch 2: the AI's notes in safe Markdown (Component.Markdown) with their pictures; question cards above the composer
+-- | (Roundhouse's QuestionCardView: one tap answers one single-choice question, else pick and Send, "Other…" types one);
+-- | permission and plan cards only as "waiting in the app", never a button — unless the bridge runs --mac-confirm
+-- | (`decide`): then Deny and Allow…, and an Allow is final only after he clicks Allow in the Mac's own dialog.
+-- | #2002: his tapbacks on a note, as in Roundhouse: the ⋯ under a note (shown on hover with a mouse, always on a touch
+-- | screen) or a long press opens the bar (❤️ 👍 👎 ‼️ ❓); a tap sets one, the same one again takes it off.
+module Component.ChatPanel
+  ( render
+  , holdHead
+  , holdAllow
+  , holdDeny
+  , holdLine
+  , holdWhat
+  , holdCmd
+  , holdWhy
+  , CardText
+  , cardTextOf
+  ) where
+
+import Prelude
+
+import Bridge.Types.Status (Hold, QuestionCard, Status)
+import Component.CardsHelpers (Pick, answersOnTap, complete, emptyPick)
+import Component.Markdown as Markdown
+import Component.Refs (RefCtx)
+import Data.Map (Map)
+import Data.Map as M
+import Data.Set as Set
+import Bridge.Types.Thread (ThreadRow)
+import CSS.Class (cls, clsIf)
+import Component.Action (Action(..))
+import Component.ConnHelpers (chatWarningOf)
+import Bridge.NativeHelpers (maxDraft)
+import Component.ShotHelpers (Shot, canSendWith, outgoing, ready, room)
+import Web.Event.Event (EventType(..))
+import Utils.DataFold (quoteText, segments, Seg(..))
+import Component.ChatHelpers (Item(..), Piece(..), items, maxChars, pieces, quoteWho, reactions, replyOf, tickLook, typing)
+
+import Component.View (button, domId, picture, testId)
+import Data.Array (elem, mapWithIndex, null)
+import Data.Maybe (Maybe(..), fromMaybe, isJust)
+import Data.String (trim)
+import Data.String.CodeUnits (length) -- UTF-16 units, as the bridge counts (to-do #195)
+import Data.String as Str
+import Halogen as H
+import Halogen.HTML as HH
+import Halogen.HTML.Events as HE
+import Halogen.HTML.Properties as HP
+
+type Props =
+  { refs :: RefCtx
+  , rows :: Array ThreadRow
+  , more :: Boolean
+  , now :: Number
+  , tz :: Number
+  , draft :: String
+  -- | his pictures for the next message, the tray's note, files dragged over the pane (docs/plans/2026-12-11-board-send-pictures.md)
+  , shots :: Array Shot
+  , shotNote :: Maybe String
+  , dropping :: Boolean
+  , sending :: Boolean
+  , sendError :: Maybe String
+  , newPill :: Boolean
+  , status :: Maybe Status
+  , loaded :: Boolean
+  , cards :: Array QuestionCard
+  , holds :: Array Hold
+  , decide :: Boolean
+  -- | Step 4 (docs/plans/2026-12-11-native-shell.md): the app's bundled board. `app`: a card's Allow / Deny is the app's
+  -- | own sheet; `speak`: the app's dictation is offered (Speak / Stop), `listening` / `refining` its state, `dictNote` its line
+  , app :: Boolean
+  , speak :: Boolean
+  , listening :: Boolean
+  , refining :: Boolean
+  , dictNote :: String
+  , picks :: Map String Pick
+  , answering :: Array String
+  , cardError :: Maybe { id :: String, text :: String }
+  , images :: Map String String
+  , zoomed :: Array String
+  -- | Reply on a to-do (#1999) or a bubble (#2013): "Re: to-do #3 Sign in", shown over the box with a ✕.
+  , about :: Maybe String
+  -- | #2002: the note whose tapback bar is open, and the notes whose tapback is on its way
+  , reactOpen :: Maybe Int
+  , reacting :: Array Int
+  }
+
+render :: forall w. Props -> HH.HTML w Action
+render p =
+  HH.div
+    [ cls [ "chat", clsIf p.dropping "dropping" ]
+    , testId "ai.chat.pane"
+    , HE.handler (EventType "dragover") ChatDragOver
+    , HE.handler (EventType "dragleave") ChatDragLeave
+    , HE.handler (EventType "drop") ChatDrop
+    ]
+    [ case chatWarningOf p.status of
+        Just w -> HH.div [ cls [ "chat-status" ], testId "ai.chat.status" ] [ HH.text w ]
+        Nothing -> HH.text ""
+    , HH.div [ cls [ "chatlog" ], HP.ref (H.RefLabel "chatlog"), HE.onScroll \_ -> ChatScrolled, testId "ai.chat.log" ]
+        ( (if p.more then [ button [ "more" ] "ai.chat.older" OlderThread "Show older" ] else [])
+            <> (if null p.rows then [ HH.p [ cls [ "empty" ] ] [ HH.text (if p.loaded then "No messages yet." else "Loading…") ] ] else map item (items p.tz p.now p.rows))
+            <> (if typing p.now p.rows then [ typingBubble ] else [])
+        )
+    , if p.newPill then button [ "new-pill" ] "ai.chat.new" ToBottom "New messages ↓" else HH.text ""
+    , if null p.cards && null p.holds then HH.text ""
+      else HH.div [ cls [ "cards" ], testId "ai.chat.cards" ] (map hold p.holds <> map card p.cards)
+    , HH.div [ cls [ "composer" ] ]
+        [ case p.sendError of
+            Just e -> HH.div [ cls [ "send-error" ], testId "ai.chat.notSent" ] [ HH.text ("Not sent: " <> e <> " "), button [ "retry" ] "ai.chat.retry" Send "Retry" ]
+            Nothing -> HH.text ""
+        , case p.about of
+            Just a -> HH.div [ cls [ "about" ], testId "ai.chat.about" ] [ HH.span [ cls [ "about-text" ] ] [ HH.text a ], HH.text " ", HH.button [ cls [ "about-clear" ], HP.type_ HP.ButtonButton, HE.onClick \_ -> ClearAsk, HP.title "Cancel the reply", HP.attr (HH.AttrName "aria-label") "Cancel the reply", testId "ai.chat.about.clear" ] [ HH.text "✕" ] ]
+            Nothing -> HH.text ""
+        , case p.shotNote of
+            Just t -> HH.div [ cls [ "shot-note" ], testId "ai.chat.shots.note" ] [ HH.text t ]
+            Nothing -> HH.text ""
+        , if null p.shots then HH.text "" else HH.div [ cls [ "shot-tray" ], testId "ai.chat.shots" ] (map shot p.shots)
+        , HH.div [ cls [ "compose-row" ] ]
+            [ HH.label [ cls [ "attach" ], HP.title "Add pictures (or paste a screenshot, or drop one here)", testId "ai.chat.attach" ]
+                [ HH.span [ HP.attr (HH.AttrName "aria-hidden") "true" ] [ HH.text "📎" ]
+                , HH.input
+                    [ HP.type_ HP.InputFile
+                    , HP.attr (HH.AttrName "accept") "image/png,image/jpeg,image/gif,image/webp,image/heic,image/heif"
+                    , HP.multiple true
+                    , HP.disabled (room p.shots == 0)
+                    , HE.handler (EventType "change") PickShots
+                    , HP.attr (HH.AttrName "aria-label") "Add pictures"
+                    , testId "ai.chat.attach.input"
+                    ]
+                ]
+            , if p.speak then
+                HH.button
+                  [ cls [ "speak", clsIf p.listening "on" ]
+                  , HP.type_ HP.ButtonButton
+                  , HE.onClick \_ -> MicToggle
+                  , HP.disabled (p.sending || (not p.listening && length p.draft > maxDraft)) -- P3-R3: past the start's cap nothing would match; C3-2: not while a send waits
+                  , HP.title (if p.listening then "Stop dictation" else "Dictate a message")
+                  , HP.attr (HH.AttrName "aria-label") (if p.listening then "Stop" else "Speak") -- the name is the word shown
+                  , HP.attr (HH.AttrName "aria-pressed") (if p.listening then "true" else "false")
+                  , testId "ai.chat.speak"
+                  ]
+                  [ HH.text (if p.listening then "Stop" else "Speak") ]
+              else HH.text ""
+            , HH.textarea
+                [ HP.id "composer"
+                , HP.ref (H.RefLabel "composer")
+                , HP.value p.draft
+                , HP.readOnly p.listening -- P3-R3: while the app listens the box is its (one key would lose every later word)
+                , HP.rows 1 -- the height is set from the text (Utils.Dom.growComposer)
+                , HP.placeholder "Message Claude"
+                , HP.title "Return sends; Shift-Return makes a new line"
+                , HE.onValueInput DraftInput
+                , HE.onKeyDown ComposerKey
+                , HE.handler (EventType "paste") ComposerPaste
+                , testId "ai.chat.composer"
+                , HP.attr (HH.AttrName "aria-label") "Message"
+                ]
+            , HH.button [ cls [ "send" ], HP.type_ HP.ButtonButton, HP.disabled (not (canSendWith { draft: p.draft, sending: p.sending, shots: p.shots, maxChars })), HE.onClick \_ -> Send, testId "ai.chat.send" ]
+                [ HH.text (if p.sending then "Sending…" else "Send") ]
+            ]
+        , if p.speak && (p.dictNote /= "" || p.refining) then
+            HH.div [ cls [ "dict-note", "dim", "small" ], testId "ai.chat.dictation.note", HP.attr (HH.AttrName "role") "status" ]
+              [ HH.text (if p.dictNote /= "" then p.dictNote else "refining…") ]
+          else HH.text ""
+        , let
+            n = length (outgoing (trim p.draft) (ready p.shots)) -- what Send measures: the words and the pictures' lines
+          in
+            if n > maxChars - 2000 then HH.div [ cls [ "count", clsIf (n > maxChars) "over" ] ] [ HH.text (show n <> " / " <> show maxChars) ] else HH.text ""
+        ]
+    ]
+  where
+  item = case _ of
+    Separator s -> HH.div [ cls [ "sep" ] ] [ HH.text s ]
+    Mine x ->
+      HH.div [ cls [ "bubble", "mine" ], testId ("ai.chat.msg." <> show x.id) ]
+        [ quote ("ai.chat.msg." <> show x.id) x.replyTo
+        , if x.text == "" then HH.text "" else HH.div [ cls [ "text" ] ] (segments x.text >>= \sg -> case sg of
+              Words w -> map piece (pieces w)
+              Data d -> [ Markdown.dataBlock d ])
+        , if null x.shots then HH.text "" else HH.div [ cls [ "pics" ], testId ("ai.chat.msg." <> show x.id <> ".pics") ] (map (picture p.images p.zoomed "Your picture") x.shots)
+        , HH.div [ cls [ "meta" ] ]
+            [ replyBtn ("ai.chat.msg." <> show x.id) "Reply to your message" (Mine x)
+            , time ("ai.chat.msg." <> show x.id) x.at x.full
+            , HH.span [ cls [ "mono" ] ] [ HH.text ("#" <> show x.id) ]
+            , case x.tick of
+                Just t -> let k = tickLook t in HH.span [ cls [ "tick", k.cls ], HP.attr (HH.AttrName "aria-label") k.label, HP.title k.label, testId ("ai.chat.tick." <> show x.id) ] [ HH.text k.text ]
+                Nothing -> HH.text ""
+            , case x.reaction of
+                Just r -> HH.span [ cls [ "reaction" ] ] [ HH.text r ]
+                Nothing -> HH.text ""
+            ]
+        ]
+    Theirs x ->
+      let
+        open = p.reactOpen == Just x.id
+        nid = "ai.chat.note." <> show x.id
+      in
+        HH.div
+          [ cls [ "bubble", "theirs", clsIf open "reacting", clsIf (x.reaction /= Nothing) "has-reaction" ]
+          , testId nid
+          , HP.id (domId ("note:" <> show x.id)) -- a to-do's note link jumps here (to-do #212)
+          , HE.onTouchStart \_ -> PressStart x.id
+          , HE.onTouchEnd \_ -> PressEnd
+          , HE.onTouchMove \_ -> PressEnd
+          , HE.onTouchCancel \_ -> PressEnd
+          ]
+          [ quote nid x.replyTo
+          , Markdown.renderRefs p.refs x.text
+          , if null x.images then HH.text "" else HH.div [ cls [ "pics" ], testId ("ai.chat.images." <> show x.id) ] (map (picture p.images p.zoomed "Picture from Claude") x.images)
+          , HH.div [ cls [ "meta" ] ]
+              [ case x.reaction of
+                  Just r -> HH.button [ cls [ "reaction", "reaction-badge" ], HP.type_ HP.ButtonButton, HE.onClick \_ -> ReactMenu x.id, HP.title "Your reaction: change it or take it off", testId (nid <> ".reaction") ] [ HH.text r ]
+                  Nothing -> HH.text ""
+              , replyBtn nid "Reply to this note" (Theirs x)
+              , time nid x.at x.full
+              , HH.button
+                  [ cls [ "react-btn" ]
+                  , HP.type_ HP.ButtonButton
+                  , HE.onClick \_ -> ReactMenu x.id
+                  , HP.title "React"
+                  , HP.attr (HH.AttrName "aria-label") "React to this note"
+                  , HP.attr (HH.AttrName "aria-expanded") (if open then "true" else "false")
+                  , testId (nid <> ".react")
+                  ]
+                  [ HH.text "⋯" ]
+              ]
+          , if open then
+              HH.div [ cls [ "react-bar" ], HP.id ("react-bar-" <> show x.id), HP.attr (HH.AttrName "role") "toolbar", HP.attr (HH.AttrName "aria-label") "Reactions", testId (nid <> ".bar") ]
+                (mapWithIndex (\k e -> reactOpt nid x.id x.reaction k e) reactions)
+            else HH.text ""
+          ]
+  -- a bubble's time: small and quiet, the full date and time on hover
+  time tid at full = HH.time [ cls [ "time" ], HP.title full, testId (tid <> ".time") ] [ HH.text at ]
+  -- a picture in the tray: its preview, ✕, and "uploading…" or why it failed
+  shot sh =
+    HH.div [ cls [ "shot", clsIf (isJust sh.error) "failed" ], testId ("ai.chat.shot." <> show sh.n) ]
+      [ HH.img [ HP.src sh.url, HP.alt "Picture to send" ]
+      , HH.button [ cls [ "shot-remove" ], HP.type_ HP.ButtonButton, HP.disabled p.sending, HE.onClick \_ -> RemoveShot sh.n, HP.title "Take this picture off", HP.attr (HH.AttrName "aria-label") "Take this picture off", testId ("ai.chat.shot." <> show sh.n <> ".remove") ] [ HH.text "✕" ]
+      , case sh.error, sh.path of
+          Just e, _ -> HH.span [ cls [ "shot-state" ] ] [ HH.text ("Not uploaded: " <> e) ]
+          Nothing, Nothing -> HH.span [ cls [ "shot-state" ] ] [ HH.text "uploading…" ]
+          Nothing, Just _ -> HH.text ""
+      ]
+  -- #2013: Reply under a bubble (shown on hover with a mouse, always on a touch screen), as Roundhouse's Reply
+  replyBtn tid label it = case replyOf it of
+    Just r -> HH.button [ cls [ "reply-btn" ], HP.type_ HP.ButtonButton, HE.onClick \_ -> ReplyTo r, HP.title "Reply", HP.attr (HH.AttrName "aria-label") label, testId (tid <> ".reply") ] [ HH.text "↩ Reply" ]
+    Nothing -> HH.text ""
+  -- the quote a bubble answers: who and its first words, as Roundhouse's quote strip
+  quote tid = case _ of
+    Just q | q.snippet /= "" || q.id > 0 ->
+      HH.div [ cls [ "quote" ], testId (tid <> ".quote") ]
+        [ HH.span [ cls [ "quote-who" ] ] [ HH.text (quoteWho q) ], HH.span [ cls [ "quote-text" ] ] [ HH.text (quoteText q.snippet) ] ]
+    _ -> HH.text ""
+  reactOpt nid id was k e =
+    let
+      on = was == Just e
+    in
+      HH.button
+        [ cls [ "react-opt", clsIf on "on" ]
+        , HP.type_ HP.ButtonButton
+        , HP.disabled (elem id p.reacting)
+        , HE.onClick \_ -> React id e
+        , HP.title (if on then "Take it off" else "React " <> e)
+        , HP.attr (HH.AttrName "aria-pressed") (if on then "true" else "false")
+        , testId (nid <> ".react." <> show k)
+        ]
+        [ HH.text e ]
+  -- the plain words first, in normal text; then the raw command, small and monospace, cut to 3 lines (Show all opens it); then why
+  holdBody h = cardView h.id (cardTextOf h)
+  hold h
+    | p.app =
+        HH.div [ cls [ "card", "hold" ], testId ("ai.chat.hold." <> h.id), HP.id (domId ("ask:" <> h.id)) ]
+          [ HH.div [ cls [ "card-head" ] ] [ HH.text (holdHead h) ]
+          , holdBody h
+          , HH.div [ cls [ "card-send" ] ]
+              [ HH.button [ cls [ "send" ], HP.type_ HP.ButtonButton, HE.onClick \_ -> AppCards, testId ("ai.chat.hold." <> h.id <> ".app") ] [ HH.text "Allow or deny in the app" ] ]
+          ]
+    | p.decide =
+        let
+          busy = elem h.id p.answering
+          hid = "ai.chat.hold." <> h.id
+        in
+          HH.div [ cls [ "card", "hold", "decide" ], testId hid, HP.id (domId ("ask:" <> h.id)) ]
+            [ HH.div [ cls [ "card-head" ] ] [ HH.text (holdHead h) ]
+            , holdBody h
+            , HH.div [ cls [ "card-send" ] ]
+                [ HH.button [ cls [ "deny" ], HP.type_ HP.ButtonButton, HP.disabled busy, HE.onClick \_ -> HoldDecide h.id false, testId (hid <> ".deny") ] [ HH.text (holdDeny h) ]
+                , HH.text " "
+                , HH.button [ cls [ "send" ], HP.type_ HP.ButtonButton, HP.disabled busy, HE.onClick \_ -> HoldDecide h.id true, testId (hid <> ".allow") ] [ HH.text (if busy then "Confirm on the Mac…" else holdAllow h <> "…") ]
+                ]
+            , HH.div [ cls [ "dim", "small" ] ] [ HH.text (if h.retry then "Retry opens a confirmation on this Mac; the worker tries again only after you click Allow there." else "Allow opens a confirmation on this Mac; nothing is allowed until you click Allow there.") ]
+            , case p.cardError of
+                Just e | e.id == h.id -> HH.div [ cls [ "send-error" ], testId (hid <> ".error") ] [ HH.text ("Not decided: " <> e.text) ]
+                _ -> HH.text ""
+            ]
+    | otherwise =
+        HH.div [ cls [ "card", "hold" ], testId ("ai.chat.hold." <> h.id), HP.id (domId ("ask:" <> h.id)) ]
+          [ HH.div [ cls [ "card-head" ] ] [ HH.text (if h.worker /= "" then "Worker \"" <> h.worker <> "\" waits in the app" else if h.tool == "ExitPlanMode" then "A plan waits in the app" else "Waiting in the app") ]
+          , holdBody h
+          , HH.div [ cls [ "dim", "small" ] ] [ HH.text "Allow or deny it on the iPad or the Mac's Roundhouse; the board never decides." ]
+          ]
+  card c =
+    let
+      pk = fromMaybe emptyPick (M.lookup c.id p.picks)
+      busy = elem c.id p.answering
+      onTap = answersOnTap c
+    in
+      HH.div [ cls [ "card", "question" ], testId ("ai.chat.question." <> c.id), HP.id (domId ("ask:" <> c.id)) ]
+        ( [ HH.div [ cls [ "card-head" ] ] [ HH.text "Claude asks" ] ]
+            <> mapWithIndex (question c pk busy onTap) c.questions
+            <>
+              [ if not onTap || Set.member 0 pk.otherOpen then
+                  HH.div [ cls [ "card-send" ] ]
+                    [ HH.button [ cls [ "send" ], HP.type_ HP.ButtonButton, HP.disabled (busy || not (complete c pk)), HE.onClick \_ -> CardSend c.id, testId ("ai.chat.question." <> c.id <> ".send") ]
+                        [ HH.text (if busy then "Sending…" else "Send") ]
+                    ]
+                else HH.text ""
+              , case p.cardError of
+                  Just e | e.id == c.id -> HH.div [ cls [ "send-error" ], testId ("ai.chat.question." <> c.id <> ".error") ] [ HH.text ("Not answered: " <> e.text) ]
+                  _ -> HH.text ""
+              ]
+        )
+  question c pk busy onTap qi q =
+    HH.div [ cls [ "cq" ] ]
+      ( [ HH.div [ cls [ "cq-head" ] ]
+            ( (if q.header == "" then [] else [ HH.span [ cls [ "chip", "qhead" ] ] [ HH.text q.header ] ])
+                <> (if q.multi then [ HH.span [ cls [ "dim", "small" ] ] [ HH.text "Pick any" ] ] else [])
+            )
+        , HH.div [ cls [ "cq-text" ] ] [ HH.text q.question ]
+        ]
+          <> mapWithIndex (option c pk busy onTap qi q.multi) q.options
+          <>
+            [ if Set.member qi pk.otherOpen then
+                HH.input
+                  [ cls [ "other" ]
+                  , HP.value (fromMaybe "" (M.lookup qi pk.other))
+                  , HP.placeholder "Your answer"
+                  , HE.onValueInput (CardOtherInput c.id qi)
+                  , HP.attr (HH.AttrName "aria-label") "Your answer"
+                  , testId ("ai.chat.question." <> c.id <> "." <> show qi <> ".otherField")
+                  ]
+              else button [ "linkish" ] ("ai.chat.question." <> c.id <> "." <> show qi <> ".other") (CardOther c.id qi) "Other…"
+            ]
+      )
+  option c pk busy onTap qi multi k o =
+    let
+      on = elem o.label (fromMaybe [] (M.lookup qi pk.picked))
+    in
+      HH.button
+        [ cls [ "option", clsIf on "on" ]
+        , HP.type_ HP.ButtonButton
+        , HP.disabled busy
+        , HE.onClick \_ -> CardPick c.id qi o.label
+        , HP.attr (HH.AttrName "aria-pressed") (if on then "true" else "false")
+        , testId ("ai.chat.question." <> c.id <> "." <> show qi <> "." <> show k)
+        ]
+        ( (if onTap then [] else [ HH.span [ cls [ "mark" ], HP.attr (HH.AttrName "aria-hidden") "true" ] [ HH.text (if multi then (if on then "☑" else "☐") else (if on then "◉" else "○")) ] ])
+            <> [ HH.span [ cls [ "opt" ] ] ([ HH.span [ cls [ "opt-label" ] ] [ HH.text o.label ] ] <> (if o.description == "" || o.description == o.label then [] else [ HH.span [ cls [ "opt-desc", "dim" ] ] [ HH.text o.description ] ])) ]
+        )
+  -- Roundhouse's TypingBubble: three dots that rise in turn, in an incoming bubble (the animation is CSS; still under reduced motion)
+  typingBubble =
+    HH.div [ cls [ "bubble", "theirs", "typing" ], testId "ai.chat.typing", HP.attr (HH.AttrName "role") "status", HP.attr (HH.AttrName "aria-label") "Claude is typing" ]
+      [ HH.span [] [], HH.span [] [], HH.span [] [] ]
+  piece = case _ of
+    Text t -> HH.text t
+    Link u -> HH.a [ HP.href u, HP.target "_blank", HP.rel "noopener noreferrer" ] [ HH.text u ]
+
+-- | A decidable card's head (--mac-confirm): the bridge's (cardtext.mjs cardHead), else these words (an older bridge).
+holdHead :: Hold -> String
+holdHead h
+  | Just t <- h.head = t
+  | h.retry = "Worker \"" <> (if h.worker == "" then "a worker" else h.worker) <> "\" was refused"
+  | h.kind == "blocked" && h.worker /= "" = "Auto mode blocked worker \"" <> h.worker <> "\""
+  | h.kind == "blocked" = "Auto mode blocked this"
+  | h.worker /= "" = "Worker \"" <> h.worker <> "\" asks to use " <> h.tool
+  | h.tool == "ExitPlanMode" = "Claude asks you to approve its plan"
+  | otherwise = "Claude asks to use " <> h.tool
+
+-- | The card's buttons: the bridge's words (cardtext.mjs cardButtons), else these (an older bridge). The board's Allow
+-- | opens a confirmation on the Mac, so it gets "…".
+holdAllow :: Hold -> String
+holdAllow h = fromMaybe (if h.retry then "Retry" else "Allow") h.allow
+
+holdDeny :: Hold -> String
+holdDeny h = fromMaybe (if h.retry || h.kind == "blocked" then "Leave it" else "Deny") h.deny
+
+-- | A card's second line: the tool and what it runs, whole (a worker's as the main session's).
+holdLine :: Hold -> String
+holdLine h = h.tool <> (if h.summary == "" then "" else ": " <> h.summary) <> (if h.retry then (if h.reason == "" then "" else " — " <> h.reason) <> ". Let it retry?" else "")
+
+-- | A card's first line: the call's own plain-words description, else a phrase from the tool (the same one the hook falls back to).
+holdWhat :: Hold -> String
+holdWhat h
+  | trim h.what /= "" = trim h.what
+  | h.tool == "Bash" = "Run a shell command"
+  | h.tool == "ExitPlanMode" = "Approve Claude's plan"
+  | h.tool == "" = "Do something"
+  | otherwise = "Use " <> h.tool
+
+-- | The raw command (or path, or plan text) the card is about; shown below the words, never first.
+holdCmd :: Hold -> String
+holdCmd h = trim h.summary
+
+-- | Why it is held: the refusal's reason on a blocked or refused card, and the retry question.
+holdWhy :: Hold -> String
+holdWhy h = (if h.reason == "" || not (h.retry || h.kind == "blocked") then "" else "Blocked because: " <> h.reason) <> (if h.retry then (if h.reason == "" then "" else " ") <> "Let it retry?" else "")
+
+-- | Longer than three lines of the card (about 60 characters each): worth a Show all toggle.
+cmdLong :: String -> Boolean
+cmdLong c = length c > 150 || length (Str.replaceAll (Str.Pattern "\n") (Str.Replacement "") c) < length c - 2
+
+-- | What an approval card shows, in the order it shows it. The ONLY input to `cardView`, so no view can draw the command
+-- | without the plain words (the same shape as bridge/cardtext.mjs cardText).
+type CardText = { what :: String, command :: String, why :: String }
+
+cardTextOf :: Hold -> CardText
+cardTextOf h = { what: holdWhat h, command: holdCmd h, why: holdWhy h }
+
+-- | The plain words first, in normal text; then the raw command, small and monospace, cut to 3 lines (Show all opens it); then why.
+cardView :: forall w i. String -> CardText -> HH.HTML w i
+cardView id t =
+  HH.div [ cls [ "hold-body" ] ]
+    ( [ HH.div [ cls [ "hold-what" ], testId ("ai.chat.hold." <> id <> ".what") ] [ HH.text t.what ] ]
+        <>
+          ( if t.command == "" then []
+            else
+              [ HH.div [ cls [ "cmd" ] ]
+                  ( [ HH.input [ HP.type_ HP.InputCheckbox, cls [ "cmd-more" ], HP.id ("cmd-" <> id) ]
+                    , HH.pre [ cls [ "cmd-text", "mono", "dim" ], testId ("ai.chat.hold." <> id <> ".cmd") ] [ HH.text t.command ]
+                    ]
+                      <> (if cmdLong t.command then [ HH.label [ cls [ "cmd-toggle", "small" ], HP.for ("cmd-" <> id) ] [] ] else [])
+                  )
+              ]
+          )
+        <> (if t.why == "" then [] else [ HH.div [ cls [ "dim", "small" ], testId ("ai.chat.hold." <> id <> ".why") ] [ HH.text t.why ] ])
+    )

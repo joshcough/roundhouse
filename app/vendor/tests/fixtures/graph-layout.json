@@ -1,0 +1,1395 @@
+{
+  "about" : "Graphs and the exact layout TodoGraphLayout.make (swift\/Sources\/BridgeChat\/TodoGraph.swift) gives them. Read by swift TodoGraphSharedFixtureTests and the board's GraphLayoutSpec; written by WRITE_GRAPH_FIXTURE=1 swift test --filter TodoGraphSharedFixtureTests.",
+  "cases" : [
+    {
+      "columns" : 3,
+      "expect" : {
+        "boxes" : {
+          "a:w1" : [
+            228,
+            16,
+            188,
+            72
+          ],
+          "a:w2" : [
+            228,
+            516,
+            188,
+            72
+          ],
+          "c:shop-api!41" : [
+            122,
+            888,
+            188,
+            72
+          ],
+          "t38" : [
+            16,
+            516,
+            188,
+            72
+          ],
+          "t41" : [
+            16,
+            16,
+            188,
+            72
+          ],
+          "t42" : [
+            122,
+            144,
+            188,
+            72
+          ],
+          "t43" : [
+            122,
+            272,
+            188,
+            72
+          ],
+          "t44" : [
+            122,
+            400,
+            188,
+            72
+          ],
+          "t45" : [
+            122,
+            644,
+            188,
+            72
+          ],
+          "t46" : [
+            122,
+            772,
+            188,
+            72
+          ],
+          "t47" : [
+            122,
+            1016,
+            188,
+            72
+          ],
+          "t48" : [
+            16,
+            1152,
+            188,
+            72
+          ]
+        },
+        "crossings" : 0,
+        "lines" : [
+          {
+            "back" : false,
+            "done" : false,
+            "from" : "t41",
+            "points" : [
+              [
+                110,
+                88
+              ],
+              [
+                216,
+                144
+              ]
+            ],
+            "problem" : false,
+            "to" : "t42"
+          },
+          {
+            "back" : false,
+            "done" : false,
+            "from" : "a:w1",
+            "points" : [
+              [
+                322,
+                88
+              ],
+              [
+                216,
+                144
+              ]
+            ],
+            "problem" : false,
+            "to" : "t42"
+          },
+          {
+            "back" : false,
+            "done" : false,
+            "from" : "t42",
+            "points" : [
+              [
+                216,
+                216
+              ],
+              [
+                216,
+                272
+              ]
+            ],
+            "problem" : false,
+            "to" : "t43"
+          },
+          {
+            "back" : false,
+            "done" : false,
+            "from" : "t43",
+            "points" : [
+              [
+                216,
+                344
+              ],
+              [
+                216,
+                400
+              ]
+            ],
+            "problem" : false,
+            "to" : "t44"
+          },
+          {
+            "back" : false,
+            "done" : true,
+            "from" : "t38",
+            "points" : [
+              [
+                110,
+                588
+              ],
+              [
+                216,
+                644
+              ]
+            ],
+            "problem" : false,
+            "to" : "t45"
+          },
+          {
+            "back" : false,
+            "done" : false,
+            "from" : "a:w2",
+            "points" : [
+              [
+                322,
+                588
+              ],
+              [
+                216,
+                644
+              ]
+            ],
+            "problem" : true,
+            "to" : "t45"
+          },
+          {
+            "back" : false,
+            "done" : false,
+            "from" : "t45",
+            "points" : [
+              [
+                216,
+                716
+              ],
+              [
+                216,
+                772
+              ]
+            ],
+            "problem" : false,
+            "to" : "t46"
+          },
+          {
+            "back" : false,
+            "done" : false,
+            "from" : "c:shop-api!41",
+            "points" : [
+              [
+                216,
+                960
+              ],
+              [
+                216,
+                1016
+              ]
+            ],
+            "problem" : false,
+            "to" : "t47"
+          }
+        ],
+        "lone" : [
+          "t48"
+        ],
+        "loneHeaderY" : 1116,
+        "size" : [
+          432,
+          1240
+        ]
+      },
+      "graph" : {
+        "days" : 7,
+        "edges" : [
+          {
+            "from" : "t41",
+            "to" : "t42"
+          },
+          {
+            "from" : "a:w1",
+            "to" : "t42"
+          },
+          {
+            "from" : "t42",
+            "to" : "t43"
+          },
+          {
+            "from" : "t43",
+            "to" : "t44"
+          },
+          {
+            "done" : true,
+            "from" : "t38",
+            "to" : "t45"
+          },
+          {
+            "from" : "a:w2",
+            "problem" : "stopped",
+            "to" : "t45"
+          },
+          {
+            "from" : "t45",
+            "to" : "t46"
+          },
+          {
+            "from" : "c:shop-api!41",
+            "to" : "t47"
+          }
+        ],
+        "last" : 30,
+        "nodes" : [
+          {
+            "id" : "t41",
+            "kind" : "for-you",
+            "status" : "ready",
+            "title" : "Create the Piano app record in App Store Connect",
+            "todo" : 41,
+            "type" : "todo"
+          },
+          {
+            "id" : "t42",
+            "kind" : "for-claude",
+            "status" : "blocked",
+            "title" : "Upload the Piano build",
+            "todo" : 42,
+            "type" : "todo"
+          },
+          {
+            "id" : "t43",
+            "kind" : "for-claude",
+            "status" : "blocked",
+            "title" : "Install the Piano build on your iPad",
+            "todo" : 43,
+            "type" : "todo"
+          },
+          {
+            "id" : "t44",
+            "kind" : "for-you",
+            "status" : "blocked",
+            "title" : "Test the Piano build on your iPad",
+            "todo" : 44,
+            "type" : "todo"
+          },
+          {
+            "id" : "t45",
+            "kind" : "for-claude",
+            "status" : "blocked",
+            "title" : "Sync Retro saves through iCloud",
+            "todo" : 45,
+            "type" : "todo"
+          },
+          {
+            "id" : "t46",
+            "kind" : "for-you",
+            "status" : "blocked",
+            "title" : "Check your Retro saves on the iPhone",
+            "todo" : 46,
+            "type" : "todo"
+          },
+          {
+            "id" : "t47",
+            "kind" : "for-claude",
+            "status" : "blocked",
+            "title" : "Ship the rate limiter once it merges",
+            "todo" : 47,
+            "type" : "todo"
+          },
+          {
+            "id" : "t48",
+            "kind" : "open",
+            "status" : "ready",
+            "title" : "Which icon for the store listing?",
+            "todo" : 48,
+            "type" : "todo"
+          },
+          {
+            "app" : "retro",
+            "doneAt" : 928000000,
+            "id" : "t38",
+            "kind" : "for-you",
+            "status" : "done",
+            "title" : "Turn on iCloud for Retro on the iPhone",
+            "todo" : 38,
+            "type" : "todo"
+          },
+          {
+            "agent" : "w1",
+            "id" : "a:w1",
+            "label" : "Piano store build",
+            "status" : "running",
+            "type" : "agent"
+          },
+          {
+            "agent" : "w2",
+            "id" : "a:w2",
+            "label" : "Retro sync build",
+            "problem" : "stopped",
+            "status" : "stopped",
+            "type" : "agent"
+          },
+          {
+            "change" : "shop-api!41",
+            "id" : "c:shop-api!41",
+            "label" : "!41",
+            "type" : "change"
+          }
+        ]
+      },
+      "name" : "the app's fixture, stacked",
+      "room" : 0
+    },
+    {
+      "columns" : 3,
+      "expect" : {
+        "boxes" : {
+          "a:w1" : [
+            228,
+            16,
+            188,
+            72
+          ],
+          "a:w2" : [
+            672,
+            16,
+            188,
+            72
+          ],
+          "c:shop-api!41" : [
+            344,
+            516,
+            188,
+            72
+          ],
+          "t38" : [
+            460,
+            16,
+            188,
+            72
+          ],
+          "t41" : [
+            16,
+            16,
+            188,
+            72
+          ],
+          "t42" : [
+            122,
+            144,
+            188,
+            72
+          ],
+          "t43" : [
+            122,
+            272,
+            188,
+            72
+          ],
+          "t44" : [
+            122,
+            400,
+            188,
+            72
+          ],
+          "t45" : [
+            566,
+            144,
+            188,
+            72
+          ],
+          "t46" : [
+            566,
+            272,
+            188,
+            72
+          ],
+          "t47" : [
+            344,
+            644,
+            188,
+            72
+          ],
+          "t48" : [
+            16,
+            780,
+            188,
+            72
+          ]
+        },
+        "crossings" : 0,
+        "lines" : [
+          {
+            "back" : false,
+            "done" : false,
+            "from" : "t41",
+            "points" : [
+              [
+                110,
+                88
+              ],
+              [
+                216,
+                144
+              ]
+            ],
+            "problem" : false,
+            "to" : "t42"
+          },
+          {
+            "back" : false,
+            "done" : false,
+            "from" : "a:w1",
+            "points" : [
+              [
+                322,
+                88
+              ],
+              [
+                216,
+                144
+              ]
+            ],
+            "problem" : false,
+            "to" : "t42"
+          },
+          {
+            "back" : false,
+            "done" : false,
+            "from" : "t42",
+            "points" : [
+              [
+                216,
+                216
+              ],
+              [
+                216,
+                272
+              ]
+            ],
+            "problem" : false,
+            "to" : "t43"
+          },
+          {
+            "back" : false,
+            "done" : false,
+            "from" : "t43",
+            "points" : [
+              [
+                216,
+                344
+              ],
+              [
+                216,
+                400
+              ]
+            ],
+            "problem" : false,
+            "to" : "t44"
+          },
+          {
+            "back" : false,
+            "done" : true,
+            "from" : "t38",
+            "points" : [
+              [
+                554,
+                88
+              ],
+              [
+                660,
+                144
+              ]
+            ],
+            "problem" : false,
+            "to" : "t45"
+          },
+          {
+            "back" : false,
+            "done" : false,
+            "from" : "a:w2",
+            "points" : [
+              [
+                766,
+                88
+              ],
+              [
+                660,
+                144
+              ]
+            ],
+            "problem" : true,
+            "to" : "t45"
+          },
+          {
+            "back" : false,
+            "done" : false,
+            "from" : "t45",
+            "points" : [
+              [
+                660,
+                216
+              ],
+              [
+                660,
+                272
+              ]
+            ],
+            "problem" : false,
+            "to" : "t46"
+          },
+          {
+            "back" : false,
+            "done" : false,
+            "from" : "c:shop-api!41",
+            "points" : [
+              [
+                438,
+                588
+              ],
+              [
+                438,
+                644
+              ]
+            ],
+            "problem" : false,
+            "to" : "t47"
+          }
+        ],
+        "lone" : [
+          "t48"
+        ],
+        "loneHeaderY" : 744,
+        "size" : [
+          876,
+          868
+        ]
+      },
+      "graph" : {
+        "days" : 7,
+        "edges" : [
+          {
+            "from" : "t41",
+            "to" : "t42"
+          },
+          {
+            "from" : "a:w1",
+            "to" : "t42"
+          },
+          {
+            "from" : "t42",
+            "to" : "t43"
+          },
+          {
+            "from" : "t43",
+            "to" : "t44"
+          },
+          {
+            "done" : true,
+            "from" : "t38",
+            "to" : "t45"
+          },
+          {
+            "from" : "a:w2",
+            "problem" : "stopped",
+            "to" : "t45"
+          },
+          {
+            "from" : "t45",
+            "to" : "t46"
+          },
+          {
+            "from" : "c:shop-api!41",
+            "to" : "t47"
+          }
+        ],
+        "last" : 30,
+        "nodes" : [
+          {
+            "id" : "t41",
+            "kind" : "for-you",
+            "status" : "ready",
+            "title" : "Create the Piano app record in App Store Connect",
+            "todo" : 41,
+            "type" : "todo"
+          },
+          {
+            "id" : "t42",
+            "kind" : "for-claude",
+            "status" : "blocked",
+            "title" : "Upload the Piano build",
+            "todo" : 42,
+            "type" : "todo"
+          },
+          {
+            "id" : "t43",
+            "kind" : "for-claude",
+            "status" : "blocked",
+            "title" : "Install the Piano build on your iPad",
+            "todo" : 43,
+            "type" : "todo"
+          },
+          {
+            "id" : "t44",
+            "kind" : "for-you",
+            "status" : "blocked",
+            "title" : "Test the Piano build on your iPad",
+            "todo" : 44,
+            "type" : "todo"
+          },
+          {
+            "id" : "t45",
+            "kind" : "for-claude",
+            "status" : "blocked",
+            "title" : "Sync Retro saves through iCloud",
+            "todo" : 45,
+            "type" : "todo"
+          },
+          {
+            "id" : "t46",
+            "kind" : "for-you",
+            "status" : "blocked",
+            "title" : "Check your Retro saves on the iPhone",
+            "todo" : 46,
+            "type" : "todo"
+          },
+          {
+            "id" : "t47",
+            "kind" : "for-claude",
+            "status" : "blocked",
+            "title" : "Ship the rate limiter once it merges",
+            "todo" : 47,
+            "type" : "todo"
+          },
+          {
+            "id" : "t48",
+            "kind" : "open",
+            "status" : "ready",
+            "title" : "Which icon for the store listing?",
+            "todo" : 48,
+            "type" : "todo"
+          },
+          {
+            "app" : "retro",
+            "doneAt" : 928000000,
+            "id" : "t38",
+            "kind" : "for-you",
+            "status" : "done",
+            "title" : "Turn on iCloud for Retro on the iPhone",
+            "todo" : 38,
+            "type" : "todo"
+          },
+          {
+            "agent" : "w1",
+            "id" : "a:w1",
+            "label" : "Piano store build",
+            "status" : "running",
+            "type" : "agent"
+          },
+          {
+            "agent" : "w2",
+            "id" : "a:w2",
+            "label" : "Retro sync build",
+            "problem" : "stopped",
+            "status" : "stopped",
+            "type" : "agent"
+          },
+          {
+            "change" : "shop-api!41",
+            "id" : "c:shop-api!41",
+            "label" : "!41",
+            "type" : "change"
+          }
+        ]
+      },
+      "name" : "the app's fixture, a wide window",
+      "room" : 900
+    },
+    {
+      "columns" : 3,
+      "expect" : {
+        "boxes" : {
+          "t1" : [
+            79,
+            16,
+            188,
+            72
+          ],
+          "t2" : [
+            16,
+            144,
+            188,
+            72
+          ],
+          "t3" : [
+            78,
+            272,
+            188,
+            72
+          ]
+        },
+        "crossings" : 0,
+        "lines" : [
+          {
+            "back" : false,
+            "done" : false,
+            "from" : "t1",
+            "points" : [
+              [
+                173,
+                88
+              ],
+              [
+                110,
+                144
+              ]
+            ],
+            "problem" : false,
+            "to" : "t2"
+          },
+          {
+            "back" : false,
+            "done" : false,
+            "from" : "t2",
+            "points" : [
+              [
+                110,
+                216
+              ],
+              [
+                172,
+                272
+              ]
+            ],
+            "problem" : false,
+            "to" : "t3"
+          },
+          {
+            "back" : false,
+            "done" : false,
+            "from" : "t1",
+            "points" : [
+              [
+                173,
+                88
+              ],
+              [
+                235,
+                180
+              ],
+              [
+                172,
+                272
+              ]
+            ],
+            "problem" : false,
+            "to" : "t3"
+          }
+        ],
+        "lone" : [
+
+        ],
+        "loneHeaderY" : null,
+        "size" : [
+          283,
+          360
+        ]
+      },
+      "graph" : {
+        "edges" : [
+          {
+            "from" : "t1",
+            "to" : "t2"
+          },
+          {
+            "from" : "t2",
+            "to" : "t3"
+          },
+          {
+            "from" : "t1",
+            "to" : "t3"
+          }
+        ],
+        "nodes" : [
+          {
+            "id" : "t1",
+            "kind" : "for-you",
+            "status" : "ready",
+            "title" : "Row 1",
+            "todo" : 1,
+            "type" : "todo"
+          },
+          {
+            "id" : "t2",
+            "kind" : "for-you",
+            "status" : "blocked",
+            "title" : "Row 2",
+            "todo" : 2,
+            "type" : "todo"
+          },
+          {
+            "id" : "t3",
+            "kind" : "for-you",
+            "status" : "blocked",
+            "title" : "Row 3",
+            "todo" : 3,
+            "type" : "todo"
+          }
+        ]
+      },
+      "name" : "a long arrow bends",
+      "room" : 0
+    },
+    {
+      "columns" : 2,
+      "expect" : {
+        "boxes" : {
+          "t1" : [
+            43,
+            16,
+            188,
+            72
+          ],
+          "t2" : [
+            255,
+            16,
+            188,
+            72
+          ],
+          "t3" : [
+            467,
+            16,
+            188,
+            72
+          ],
+          "t4" : [
+            16,
+            144,
+            188,
+            72
+          ],
+          "t5" : [
+            228,
+            144,
+            188,
+            72
+          ],
+          "t6" : [
+            493,
+            144,
+            188,
+            72
+          ],
+          "t7" : [
+            122,
+            272,
+            188,
+            72
+          ]
+        },
+        "crossings" : 3,
+        "lines" : [
+          {
+            "back" : false,
+            "done" : false,
+            "from" : "t1",
+            "points" : [
+              [
+                137,
+                88
+              ],
+              [
+                587,
+                144
+              ]
+            ],
+            "problem" : false,
+            "to" : "t6"
+          },
+          {
+            "back" : false,
+            "done" : false,
+            "from" : "t2",
+            "points" : [
+              [
+                349,
+                88
+              ],
+              [
+                322,
+                144
+              ]
+            ],
+            "problem" : false,
+            "to" : "t5"
+          },
+          {
+            "back" : false,
+            "done" : false,
+            "from" : "t3",
+            "points" : [
+              [
+                561,
+                88
+              ],
+              [
+                110,
+                144
+              ]
+            ],
+            "problem" : false,
+            "to" : "t4"
+          },
+          {
+            "back" : false,
+            "done" : false,
+            "from" : "t1",
+            "points" : [
+              [
+                137,
+                88
+              ],
+              [
+                110,
+                144
+              ]
+            ],
+            "problem" : false,
+            "to" : "t4"
+          },
+          {
+            "back" : false,
+            "done" : false,
+            "from" : "t3",
+            "points" : [
+              [
+                561,
+                88
+              ],
+              [
+                587,
+                144
+              ]
+            ],
+            "problem" : false,
+            "to" : "t6"
+          },
+          {
+            "back" : false,
+            "done" : false,
+            "from" : "t5",
+            "points" : [
+              [
+                322,
+                216
+              ],
+              [
+                216,
+                272
+              ]
+            ],
+            "problem" : false,
+            "to" : "t7"
+          },
+          {
+            "back" : false,
+            "done" : false,
+            "from" : "t4",
+            "points" : [
+              [
+                110,
+                216
+              ],
+              [
+                216,
+                272
+              ]
+            ],
+            "problem" : false,
+            "to" : "t7"
+          }
+        ],
+        "lone" : [
+
+        ],
+        "loneHeaderY" : null,
+        "size" : [
+          697,
+          360
+        ]
+      },
+      "graph" : {
+        "edges" : [
+          {
+            "from" : "t1",
+            "to" : "t6"
+          },
+          {
+            "from" : "t2",
+            "to" : "t5"
+          },
+          {
+            "from" : "t3",
+            "to" : "t4"
+          },
+          {
+            "from" : "t1",
+            "to" : "t4"
+          },
+          {
+            "from" : "t3",
+            "to" : "t6"
+          },
+          {
+            "from" : "t5",
+            "to" : "t7"
+          },
+          {
+            "from" : "t4",
+            "to" : "t7"
+          }
+        ],
+        "nodes" : [
+          {
+            "id" : "t1",
+            "kind" : "for-you",
+            "status" : "ready",
+            "title" : "Row 1",
+            "todo" : 1,
+            "type" : "todo"
+          },
+          {
+            "id" : "t2",
+            "kind" : "for-you",
+            "status" : "ready",
+            "title" : "Row 2",
+            "todo" : 2,
+            "type" : "todo"
+          },
+          {
+            "id" : "t3",
+            "kind" : "for-you",
+            "status" : "ready",
+            "title" : "Row 3",
+            "todo" : 3,
+            "type" : "todo"
+          },
+          {
+            "id" : "t4",
+            "kind" : "for-you",
+            "status" : "blocked",
+            "title" : "Row 4",
+            "todo" : 4,
+            "type" : "todo"
+          },
+          {
+            "id" : "t5",
+            "kind" : "for-you",
+            "status" : "blocked",
+            "title" : "Row 5",
+            "todo" : 5,
+            "type" : "todo"
+          },
+          {
+            "id" : "t6",
+            "kind" : "for-you",
+            "status" : "blocked",
+            "title" : "Row 6",
+            "todo" : 6,
+            "type" : "todo"
+          },
+          {
+            "id" : "t7",
+            "kind" : "for-you",
+            "order" : 2,
+            "status" : "blocked",
+            "title" : "Row 7",
+            "todo" : 7,
+            "type" : "todo"
+          }
+        ]
+      },
+      "name" : "sweeps undo crossings",
+      "room" : 0
+    },
+    {
+      "columns" : 3,
+      "expect" : {
+        "boxes" : {
+          "t1" : [
+            122,
+            144,
+            188,
+            72
+          ],
+          "t2" : [
+            228,
+            16,
+            188,
+            72
+          ],
+          "t3" : [
+            16,
+            16,
+            188,
+            72
+          ]
+        },
+        "crossings" : 0,
+        "lines" : [
+          {
+            "back" : true,
+            "done" : false,
+            "from" : "t1",
+            "points" : [
+              [
+                216,
+                216
+              ],
+              [
+                322,
+                16
+              ]
+            ],
+            "problem" : false,
+            "to" : "t2"
+          },
+          {
+            "back" : false,
+            "done" : false,
+            "from" : "t2",
+            "points" : [
+              [
+                322,
+                88
+              ],
+              [
+                216,
+                144
+              ]
+            ],
+            "problem" : false,
+            "to" : "t1"
+          },
+          {
+            "back" : false,
+            "done" : false,
+            "from" : "t3",
+            "points" : [
+              [
+                110,
+                88
+              ],
+              [
+                216,
+                144
+              ]
+            ],
+            "problem" : false,
+            "to" : "t1"
+          }
+        ],
+        "lone" : [
+
+        ],
+        "loneHeaderY" : null,
+        "size" : [
+          432,
+          232
+        ]
+      },
+      "graph" : {
+        "edges" : [
+          {
+            "from" : "t1",
+            "to" : "t2"
+          },
+          {
+            "from" : "t2",
+            "to" : "t1"
+          },
+          {
+            "from" : "t3",
+            "to" : "t1"
+          },
+          {
+            "from" : "t3",
+            "to" : "t3"
+          }
+        ],
+        "nodes" : [
+          {
+            "id" : "t1",
+            "kind" : "for-you",
+            "status" : "blocked",
+            "title" : "Row 1",
+            "todo" : 1,
+            "type" : "todo"
+          },
+          {
+            "id" : "t2",
+            "kind" : "for-you",
+            "status" : "blocked",
+            "title" : "Row 2",
+            "todo" : 2,
+            "type" : "todo"
+          },
+          {
+            "id" : "t3",
+            "kind" : "for-you",
+            "status" : "ready",
+            "title" : "Row 3",
+            "todo" : 3,
+            "type" : "todo"
+          }
+        ]
+      },
+      "name" : "a hand-edited loop ends",
+      "room" : 0
+    },
+    {
+      "columns" : 3,
+      "expect" : {
+        "boxes" : {
+          "t7" : [
+            16,
+            52,
+            188,
+            72
+          ],
+          "t8" : [
+            16,
+            148,
+            188,
+            72
+          ],
+          "t9" : [
+            16,
+            244,
+            188,
+            72
+          ],
+          "x:odd" : [
+            16,
+            340,
+            188,
+            72
+          ]
+        },
+        "crossings" : 0,
+        "lines" : [
+
+        ],
+        "lone" : [
+          "t7",
+          "t8",
+          "t9",
+          "x:odd"
+        ],
+        "loneHeaderY" : 16,
+        "size" : [
+          220,
+          428
+        ]
+      },
+      "graph" : {
+        "edges" : [
+          {
+            "from" : "t9",
+            "to" : "missing"
+          }
+        ],
+        "nodes" : [
+          {
+            "id" : "t9",
+            "kind" : "for-you",
+            "status" : "ready",
+            "title" : "Row 9",
+            "todo" : 9,
+            "type" : "todo"
+          },
+          {
+            "id" : "t8",
+            "kind" : "for-you",
+            "status" : "ready",
+            "title" : "Row 8",
+            "todo" : 8,
+            "type" : "todo"
+          },
+          {
+            "id" : "t7",
+            "kind" : "for-you",
+            "order" : 1,
+            "status" : "ready",
+            "title" : "Row 7",
+            "todo" : 7,
+            "type" : "todo"
+          },
+          {
+            "id" : "x:odd",
+            "label" : "R",
+            "type" : "review"
+          }
+        ]
+      },
+      "name" : "only lone rows, a narrow room",
+      "room" : 300
+    },
+    {
+      "columns" : 3,
+      "expect" : {
+        "boxes" : {
+
+        },
+        "crossings" : 0,
+        "lines" : [
+
+        ],
+        "lone" : [
+
+        ],
+        "loneHeaderY" : null,
+        "size" : [
+          0,
+          0
+        ]
+      },
+      "graph" : {
+        "edges" : [
+
+        ],
+        "nodes" : [
+
+        ]
+      },
+      "name" : "nothing",
+      "room" : 0
+    }
+  ]
+}

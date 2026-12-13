@@ -1,0 +1,83 @@
+# Roundhouse
+
+One Claude Code session runs your other agents; you watch and answer from a board on your Mac, iPhone or iPad.
+
+![The board: Chat, Work, To do and MRs side by side (made-up data)](docs/images/board.png)
+
+Roundhouse is a small local server (the bridge), a web board, and a native app, for people who already use
+[Claude Code](https://docs.claude.com/en/docs/claude-code/overview) on a Mac. You talk to one Claude Code session from
+the board's chat; it hands bigger jobs to background workers, and you see each worker, the To do list, open pull
+requests and permission prompts in one place.
+
+## Install
+
+macOS, Node 18 or newer, git, and Claude Code (logged in).
+
+```sh
+git clone https://github.com/joshcough/roundhouse.git ~/src/roundhouse
+~/src/roundhouse/install.sh --dry-run   # shows every step; changes nothing
+~/src/roundhouse/install.sh             # shows each change and asks before making it
+```
+
+The installer sets up the bridge as a launch agent, installs the coordinator skill and the hook into your Claude Code
+config, and checks the result. `tools/uninstall-agent-console.sh` removes exactly what it added. Then open
+`http://127.0.0.1:<port>/board/` (the installer prints the port) and start `claude` in your code folder.
+
+**New here? Start with [docs/setup.md](docs/setup.md)**: from nothing to talking to Claude from the board, with what the
+installer changes, approvals, phones, two profiles, updating, uninstalling and troubleshooting.
+
+The reference for each step by hand and the optional extras (the native app, GitHub To do rows, phone access over
+Tailscale, push) is [docs/install.md](docs/install.md).
+
+## Screenshots
+
+All with made-up data. More, with what each panel does, in [docs/setup.md](docs/setup.md#5-the-web-board).
+
+| Chat with a question and an approval card | Work: a finished worker's report | To do: Catch up |
+|---|---|---|
+| ![Chat](docs/images/chat.png) | ![Work](docs/images/agents-finished.png) | ![Catch up](docs/images/catch-up.png) |
+| **To do as a graph** | **MRs: stacked pull requests** | **MRs as a graph** |
+| ![To do graph](docs/images/todo-graph.png) | ![MRs](docs/images/changes-list.png) | ![MRs graph](docs/images/changes-graph.png) |
+
+## What it does
+
+- **One coordinator.** One Claude Code session takes your messages and sends work to background workers; each worker
+  shows as a row on the board while it runs.
+- **To do with waits.** Rows can wait on a pull request or a worker and tick themselves when that finishes.
+- **Questions with a default.** When Claude needs you, it asks on the board with options and a default it takes if you
+  do not answer in time.
+- **Approvals where you are.** Permission prompts can be answered from the board (with a Mac confirmation) or from the
+  phone app (behind Face ID).
+
+## Trust model
+
+- The bridge listens on `127.0.0.1` only and refuses requests from other web pages. It never starts Claude by itself.
+- Any program running as you on that Mac can read the chat and post to it. A chat message is an instruction to an agent
+  that can run commands: whoever can post to the bridge can steer Claude. Fine for a one-person Mac; think before
+  using it on a shared one.
+- Phone access opens the bridge to your tailnet. Approvals from the phone are taken only from devices you list.
+
+More in [docs/architecture.md](docs/architecture.md).
+
+## Layout
+
+| Folder | What |
+|---|---|
+| `bridge/` | The server (Node, no dependencies) and the built board |
+| `board/` | The board's source (PureScript) |
+| `tools/` | Launcher and CLI, launch agent, hook, watcher, doctor, installer |
+| `claude/` | The coordinator skill and Claude Code hooks |
+| `app/`, `swift/` | The native app (iPhone, iPad, Apple Silicon Mac) |
+| `tests/` | `npm test` |
+
+## Development
+
+```sh
+npm test                                         # the node tests
+cd board && npm ci && npx spago test && npm run build   # the board; the build must equal bridge/board/
+cd swift && swift test                           # the Swift package
+```
+
+## Licence
+
+Apache-2.0, see [LICENSE](LICENSE). The licence covers the code, not the name Roundhouse or the app icon.

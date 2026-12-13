@@ -1,0 +1,245 @@
+import Foundation
+import os
+
+/// One call from the app's bundled board (docs/plans/2026-12-11-native-shell.md, step 2, "The message format"): the page
+/// has no network, so each bridge call is a `nrBridge` message, `{v: 1, id, method, path, want, body, bodyType,
+/// bodyBase64}`. A JSON body is its text; a picture is base64.
+public struct BoardRequest: Sendable, Equatable {
+    public var id: String
+    public var method: String
+    public var path: String
+    /// "json" or "bytes" (a picture's bytes, answered base64).
+    public var want: String
+    public var body: String?
+    public var bodyType: String?
+    public var bodyBase64: Bool
+
+    public init(id: String, method: String, path: String, want: String = "json", body: String? = nil, bodyType: String? = nil, bodyBase64: Bool = false) {
+        self.id = id; self.method = method; self.path = path; self.want = want; self.body = body; self.bodyType = bodyType; self.bodyBase64 = bodyBase64
+    }
+
+    /// The message as WebKit hands it over (a dictionary of strings, numbers and NSNull); nil when it is not this shape (v 1,
+    /// every field of its type), and the page's promise is then rejected.
+    public init?(message: Any) {
+        guard let m = message as? [String: Any],
+              let v = m["v"] as? NSNumber, v.intValue == 1, CFGetTypeID(v) != CFBooleanGetTypeID(),
+              let id = m["id"] as? String, let method = m["method"] as? String, let path = m["path"] as? String,
+              let want = m["want"] as? String else { return nil }
+        func optString(_ k: String) -> String?? {
+            switch m[k] {
+            case nil, is NSNull: return .some(nil)
+            case let s as String: return .some(s)
+            default: return nil
+            }
+        }
+        guard let body = optString("body"), let bodyType = optString("bodyType") else { return nil }
+        let b64: Bool
+        switch m["bodyBase64"] {
+        case nil, is NSNull: b64 = false
+        case let n as NSNumber where CFGetTypeID(n) == CFBooleanGetTypeID(): b64 = n.boolValue
+        case let b as Bool: b64 = b
+        default: return nil
+        }
+        self.init(id: id, method: method, path: path, want: want, body: body, bodyType: bodyType, bodyBase64: b64)
+    }
+}
+
+/// The relay's answer: `{id, status, type, body, base64}`. Status 0: the bridge was not reached (down, timed out,
+/// cancelled). A relay refusal is 403 with `{"error":{"message":…,"code":"app-board"}}`.
+public struct BoardReply: Sendable, Equatable {
+    public var id: String
+    public var status: Int
+    public var type: String
+    public var body: String
+    public var base64: Bool
+
+    public init(id: String, status: Int, type: String = "", body: String = "", base64: Bool = false) {
+        self.id = id; self.status = status; self.type = type; self.body = body; self.base64 = base64
+    }
+
+    /// What the reply handler hands back to the page.
+    public var message: [String: Any] { ["id": id, "status": status, "type": type, "body": body, "base64": base64] }
+
+    static func refused(_ id: String, _ why: String) -> BoardReply {
+        let o: [String: Any] = ["error": ["message": why, "code": "app-board"]]
+        let text = (try? JSONSerialization.data(withJSONObject: o, options: [.sortedKeys])).map { String(decoding: $0, as: UTF8.self) } ?? "{}"
+        return BoardReply(id: id, status: 403, type: "application/json", body: text)
+    }
+}
+
+/// The native side of the bundled board's transport (step 2, "The native side"; D2, D3, SEC-3). Every call is checked
+/// against the app's board route list (the Swift copy of bridge/board.mjs APP_BOARD_ROUTES and BOARD_ID_ROUTES, held to
+/// it by tests/fixtures/parity/app-board-routes.json) before anything leaves the device; a decision is never sent and
+/// `decideUrl` is never used. What passes goes to `config.baseURL` (its `/claude` prefix kept) with the app's own headers
+/// (x-nr-app, x-nr-device, the token when Settings hold one) plus `x-nr-board: app`, on an ephemeral session that keeps no
+/// cookies or cache and follows no redirect (so the token never follows one). The bridge narrows the bodies itself.
+public final class BoardRelay: Sendable {
+    public static let header = "x-nr-board"
+    public static let headerValue = "app"
+    /// The bridge's BOARD_BODY_MAX and BOARD_SHOT_MAX (it checks again).
+    public static let jsonBodyMax = 64 * 1024
+    public static let pictureMax = 10 * 1024 * 1024
+    /// 15 s for JSON, 60 s for a picture either way; the page keeps its own 75 s guard.
+    public static let jsonTimeout: TimeInterval = 15
+    public static let pictureTimeout: TimeInterval = 60
+
+    /// bridge/board.mjs APP_BOARD_ROUTES, written out (BOARD_ROUTES without GET /v1/board/notices). Exact strings: a
+    /// trailing slash, another case or a line break matches nothing.
+    static let routes: Set<String> = [
+        "GET /v1/agents", "GET /v1/todos", "GET /v1/todos/graph", "GET /v1/changes", "GET /v1/jira", "GET /v1/status", "GET /v1/board/thread",
+        "POST /v1/terminal", "POST /v1/inbox/react", "POST /v1/shot", "POST /v1/todos/seen",
+    ]
+    /// bridge/board.mjs BOARD_ID_ROUTES, all five, matched against the whole string (`\A…\z`: NSRegularExpression's `$`
+    /// also matches before a last line break), ASCII classes only (ICU's `\w` and `\d` take every script's letters and
+    /// digits; JavaScript's do not), case-sensitive (SEC-3).
+    static let idRoutes: [(method: String, re: NSRegularExpression)] = [
+        ("POST", #"\A/v1/todos/[1-9][0-9]{0,8}/action\z"#),
+        ("POST", #"\A/v1/asks/[A-Za-z0-9_-]{8,64}\z"#),
+        ("GET", #"\A/v1/images/img_[a-z0-9]{6,40}\z"#),
+        ("POST", #"\A/v1/agents/([A-Za-z0-9_.:-]{1,64})/wrong\z"#),
+        ("GET", #"\A/v1/shots/[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}-[0-9]{2}-[0-9]{2}-[0-9]{3}Z(-[1-9][0-9]?)?\.(png|jpg)\z"#),
+    ].map { ($0.0, try! NSRegularExpression(pattern: $0.1)) }
+    /// A query's characters: cursors, limits and times (`since=AbC_dEf-123`, `finished=1&limit=50&before=…`). No `?`, `#`,
+    /// space, `<`, `/` or line break.
+    static let queryRe = try! NSRegularExpression(pattern: #"\A[A-Za-z0-9._~%&=+:,-]*\z"#)
+
+    private static func whole(_ re: NSRegularExpression, _ s: String) -> NSTextCheckingResult? {
+        let ns = s as NSString
+        return re.firstMatch(in: s, options: [.anchored], range: NSRange(location: 0, length: ns.length))
+    }
+
+    /// The bridge's appBoardRouteOk, plus SEC-3's one extra: an agent id that is exactly `.` or `..` (the bridge's URL
+    /// parser would fold it away, so it would reach another path there).
+    public static func routeOk(method: String, pathname: String) -> Bool {
+        if routes.contains(method + " " + pathname) { return true }
+        for (m, re) in idRoutes where m == method {
+            guard let hit = whole(re, pathname) else { continue }
+            if hit.numberOfRanges > 1, hit.range(at: 1).location != NSNotFound {
+                let id = (pathname as NSString).substring(with: hit.range(at: 1))
+                if id == "." || id == ".." { return false }
+            }
+            return true
+        }
+        return false
+    }
+
+    /// Why the relay will not send this call, or nil when it may. Pure: nothing is sent either way.
+    public static func refusal(method: String, path: String, body: String?, bodyType: String?,
+                               want: String = "json", bodyBase64: Bool = false) -> String? {
+        guard method == "GET" || method == "POST" else { return "the app's board only reads (GET) and sends (POST)" }
+        guard path.hasPrefix("/"), !path.contains("#") else { return "the app's board may not do this" }
+        let parts = path.split(separator: "?", maxSplits: 1, omittingEmptySubsequences: false)
+        let pathname = String(parts[0])
+        if parts.count > 1, whole(queryRe, String(parts[1])) == nil { return "the app's board may not do this" }
+        guard routeOk(method: method, pathname: pathname) else { return "the app's board may not do this" }
+
+        let picture = pathname.hasPrefix("/v1/images/") || pathname.hasPrefix("/v1/shots/")
+        switch want {
+        case "json": break
+        case "bytes": guard picture else { return "only a picture is fetched as bytes" }
+        default: return "the app's board may not do this"
+        }
+
+        if method == "GET" {
+            guard body == nil, bodyType == nil, !bodyBase64 else { return "a read carries no body" }
+            return nil
+        }
+        if pathname == "/v1/shot" {
+            guard let body, bodyBase64, bodyType == "image/png" || bodyType == "image/jpeg" else { return "a picture is a PNG or a JPEG, base64" }
+            guard let bytes = Data(base64Encoded: body) else { return "a picture is a PNG or a JPEG, base64" }
+            guard bytes.count <= pictureMax else { return "a picture is at most 10 MB" }
+            return nil
+        }
+        if let body {
+            guard bodyType == "application/json", !bodyBase64 else { return "the app's board sends JSON" }
+            guard body.utf8.count <= jsonBodyMax else { return "a board message is at most 64 KB" }
+        } else if bodyType != nil || bodyBase64 {
+            return "the app's board sends JSON"
+        }
+        if pathname.hasPrefix("/v1/asks/") {
+            // An answer to a question card. Allow / Deny never goes through the board: only the native cards decide.
+            guard let body, let o = (try? JSONSerialization.jsonObject(with: Data(body.utf8))) as? [String: Any] else {
+                return "an answer is a JSON object"
+            }
+            if o["decision"] != nil { return "the app's board never decides a card" }
+        }
+        return nil
+    }
+
+    public static func refusal(_ r: BoardRequest) -> String? {
+        refusal(method: r.method, path: r.path, body: r.body, bodyType: r.bodyType, want: r.want, bodyBase64: r.bodyBase64)
+    }
+
+    /// The address a checked path goes to: the base URL (its `/claude` prefix kept, trailing slashes dropped) and the path
+    /// appended as text, never re-encoded, so an agent id's `:` stays a `:`. nil when that does not parse (nothing is sent).
+    static func url(base: URL, path: String) -> URL? {
+        var s = base.absoluteString
+        while s.hasSuffix("/") { s.removeLast() }
+        guard let u = URL(string: s + path), u.absoluteString == s + path else { return nil }
+        return u
+    }
+
+    private static let log = Logger(subsystem: "BridgeChat", category: "board-relay")
+    private let config: @Sendable () -> BridgeConfig
+    private let session: URLSession
+
+    /// `config` is read at each call, so a token or address changed in Settings applies to the next one.
+    public init(config: @escaping @Sendable () -> BridgeConfig) {
+        self.config = config
+        let c = URLSessionConfiguration.ephemeral
+        c.urlCache = nil
+        c.requestCachePolicy = .reloadIgnoringLocalAndRemoteCacheData
+        c.httpCookieStorage = nil
+        c.httpShouldSetCookies = false
+        c.urlCredentialStorage = nil
+        c.waitsForConnectivity = false
+        c.timeoutIntervalForResource = Self.pictureTimeout
+        session = URLSession(configuration: c, delegate: NoRedirects(), delegateQueue: nil)
+    }
+
+    /// The request that would be sent for a call the relay passes (nil when it refuses, or the address does not parse).
+    func urlRequest(_ r: BoardRequest) -> URLRequest? {
+        guard Self.refusal(r) == nil else { return nil }
+        let cfg = config()
+        guard let u = Self.url(base: cfg.baseURL, path: r.path) else { return nil }
+        let picture = r.bodyBase64 || r.want == "bytes"
+        let data: Data? = r.body.flatMap { r.bodyBase64 ? Data(base64Encoded: $0) : Data($0.utf8) }
+        var q = BridgeClient(config: cfg).request(r.method, r.path, body: data,
+                                                  timeout: picture ? Self.pictureTimeout : Self.jsonTimeout,
+                                                  contentType: r.bodyType ?? "application/json")
+        q.url = u
+        q.setValue(Self.headerValue, forHTTPHeaderField: Self.header)
+        q.cachePolicy = .reloadIgnoringLocalAndRemoteCacheData
+        q.httpShouldHandleCookies = false
+        return q
+    }
+
+    /// Checks the call, sends it if it may go, and answers the page. Never throws: unreachable is status 0.
+    public func send(_ r: BoardRequest) async -> BoardReply {
+        if let why = Self.refusal(r) {
+            Self.log.notice("app board call refused \(r.id, privacy: .public) \(r.method, privacy: .public) \(r.path, privacy: .public): \(why, privacy: .public)")
+            return .refused(r.id, why)
+        }
+        guard let q = urlRequest(r) else {
+            Self.log.notice("app board call refused \(r.id, privacy: .public): the address does not parse")
+            return .refused(r.id, "the app's board may not do this")
+        }
+        do {
+            let (data, resp) = try await session.data(for: q)
+            guard let http = resp as? HTTPURLResponse else { return BoardReply(id: r.id, status: 0) }
+            let type = http.value(forHTTPHeaderField: "Content-Type") ?? ""
+            if r.want == "bytes", http.statusCode == 200 {
+                return BoardReply(id: r.id, status: 200, type: type, body: data.base64EncodedString(), base64: true)
+            }
+            return BoardReply(id: r.id, status: http.statusCode, type: type, body: String(decoding: data, as: UTF8.self))
+        } catch {
+            return BoardReply(id: r.id, status: 0)
+        }
+    }
+}
+
+/// Refuses every redirect: the 3xx itself is the answer, and the token never goes to another address.
+private final class NoRedirects: NSObject, URLSessionTaskDelegate, Sendable {
+    func urlSession(_ session: URLSession, task: URLSessionTask, willPerformHTTPRedirection response: HTTPURLResponse,
+                    newRequest request: URLRequest) async -> URLRequest? { nil }
+}

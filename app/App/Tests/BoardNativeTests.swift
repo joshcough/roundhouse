@@ -1,0 +1,269 @@
+import XCTest
+import WebKit
+import BridgeChat
+import BridgeChatTestSupport
+@testable import RoundhouseChat
+
+/// Native shell steps 3 to 5 (the native-shell plan, "Step 4", "Step 5"): the `nrNative`
+/// messages, the `nr-native` event script in a real page, the app's dictation for the board's box (the scripted engine,
+/// the Mac's Whisper pass through a StubBridge), the router's actions and the Siri lanes.
+@MainActor
+final class BoardNativeTests: XCTestCase {
+
+    // MARK: the messages
+
+    func testTheMessagesTheAppTakes() {
+        XCTAssertEqual(BoardNative.message(["v": 1, "op": "cards"]), .cards)
+        XCTAssertEqual(BoardNative.message(["v": 1, "op": "dictation", "action": "start", "draft": "fix the"]), .dictation(.start, draft: "fix the"))
+        XCTAssertEqual(BoardNative.message(["v": 1, "op": "dictation", "action": "start"]), .dictation(.start, draft: ""))
+        XCTAssertEqual(BoardNative.message(["v": 1, "op": "dictation", "action": "stop", "draft": "ignored"]), .dictation(.stop, draft: ""))
+        XCTAssertEqual(BoardNative.message(["v": 1, "op": "dictation", "action": "cancel"]), .dictation(.cancel, draft: ""))
+    }
+
+    func testAnythingElseIsDropped() {
+        XCTAssertNil(BoardNative.message("cards"))
+        XCTAssertNil(BoardNative.message(["op": "cards"]), "no version")
+        XCTAssertNil(BoardNative.message(["v": 2, "op": "cards"]))
+        XCTAssertNil(BoardNative.message(["v": true, "op": "cards"]), "a boolean is not version 1")
+        XCTAssertNil(BoardNative.message(["v": "1", "op": "cards"]))
+        XCTAssertNil(BoardNative.message(["v": 1, "op": "decide", "id": "a1", "allow": true]), "no way to decide a card")
+        XCTAssertNil(BoardNative.message(["v": 1, "op": "dictation", "action": "record"]))
+        XCTAssertNil(BoardNative.message(["v": 1, "op": "dictation"]))
+        XCTAssertNil(BoardNative.message(["v": 1, "op": "dictation", "action": "start", "draft": String(repeating: "a", count: BoardNative.maxDraft + 1)]))
+        XCTAssertEqual(BoardNative.message(["v": 1, "op": "dictation", "action": "start", "draft": String(repeating: "a", count: BoardNative.maxDraft)]),
+                       .dictation(.start, draft: String(repeating: "a", count: BoardNative.maxDraft)))
+    }
+
+    /// The handler's gate is step 2's: the main frame of nr-board://app only.
+    func testTheGate() {
+        XCTAssertTrue(BoardShell.accepts(mainFrame: true, scheme: "nr-board", host: "app", port: 0))
+        XCTAssertFalse(BoardShell.accepts(mainFrame: false, scheme: "nr-board", host: "app", port: 0))
+        XCTAssertFalse(BoardShell.accepts(mainFrame: true, scheme: "http", host: "127.0.0.1", port: 8788))
+    }
+
+    func testTheFeaturesScript() {
+        XCTAssertEqual(BoardNative.featuresScript(dictation: true), "window.nrNativeFeatures = Object.freeze({dictation: true});")
+        XCTAssertEqual(BoardNative.featuresScript(dictation: false), "window.nrNativeFeatures = Object.freeze({dictation: false});")
+    }
+
+    // MARK: the event script, in a real page
+
+    func testTheEventReachesThePageAsItWasSent() async throws {
+        let web = WKWebView(frame: CGRect(x: 0, y: 0, width: 200, height: 200))
+        web.loadHTMLString("<html><body></body></html>", baseURL: nil)
+        for _ in 0..<50 where web.isLoading { try await Task.sleep(for: .milliseconds(100)) }
+        _ = try await web.evaluateJavaScript("window.got = []; window.addEventListener('nr-native', e => window.got.push(JSON.stringify(e.detail))); 0")
+        let awkward = "it's \"quoted\" </script><script>alert(1)</script> \\ back\u{2028}line\u{2029}para \u{1F600}"
+        let e = BoardNative.Event(listening: true, refining: false, note: "", was: "", text: awkward)
+        _ = try await web.evaluateJavaScript(BoardNative.script(e) + ";0")
+        _ = try await web.evaluateJavaScript(BoardNative.script(BoardNative.Event(listening: false, refining: true, note: "Mac didn\u{2019}t answer")) + ";0")
+        let got = try await web.evaluateJavaScript("JSON.stringify(window.got)") as? String
+        let rows = try JSONSerialization.jsonObject(with: Data((got ?? "[]").utf8)) as? [String]
+        XCTAssertEqual(rows?.count, 2)
+        let first = try JSONSerialization.jsonObject(with: Data((rows?[0] ?? "{}").utf8)) as? [String: Any]
+        XCTAssertEqual(first?["kind"] as? String, "dictation")
+        XCTAssertEqual(first?["text"] as? String, awkward, "the text arrives exactly, nothing of it run")
+        XCTAssertEqual(first?["was"] as? String, "")
+        XCTAssertEqual(first?["listening"] as? Bool, true)
+        let second = try JSONSerialization.jsonObject(with: Data((rows?[1] ?? "{}").utf8)) as? [String: Any]
+        XCTAssertTrue(second?["text"] is NSNull)
+        XCTAssertTrue(second?["was"] is NSNull)
+        XCTAssertEqual(second?["refining"] as? Bool, true)
+        let alerted = try await web.evaluateJavaScript("typeof window.alerted") as? String
+        XCTAssertEqual(alerted, "undefined")
+    }
+
+    // MARK: the app's dictation
+
+    private var stub = StubBridge()
+
+    override func setUpWithError() throws {
+        stub = StubBridge()
+        try stub.start()
+    }
+    override func tearDown() { stub.stop() }
+
+    private func dictation(_ partials: [String], seconds: Double = 2, defaults: UserDefaults) -> (BoardDictation, ScriptedDictation) {
+        let engine = ScriptedDictation(script: .init(partials: partials, every: 0.05, seconds: seconds))
+        let base = URL(string: stub.url)!
+        let refiner = DictationRefiner(makeClient: { BridgeClient(config: BridgeConfig(baseURL: base, sessionKey: "t")) }, defaults: defaults)
+        let d = BoardDictation(engine: engine, audio: SilentDictationAudio(), refiner: refiner, host: ChatAppHost())
+        d.inFront = { true }
+        return (d, engine)
+    }
+
+    private func defaults() throws -> UserDefaults {
+        let name = "board-dictation-\(UUID().uuidString)"
+        let d = try XCTUnwrap(UserDefaults(suiteName: name))
+        addTeardownBlock { d.removePersistentDomain(forName: name) }
+        return d
+    }
+
+    private func wait(_ what: String, _ ok: @escaping () -> Bool, seconds: Double = 5) async {
+        let until = Date().addingTimeInterval(seconds)
+        while !ok() && Date() < until { try? await Task.sleep(for: .milliseconds(25)) }
+        XCTAssertTrue(ok(), what)
+    }
+
+    /// The page's rule (board ChatHelpers.dictatedDraft): an event's text replaces the box only while it is `was`.
+    private func apply(_ events: [BoardNative.Event], to draft: String) -> String {
+        events.reduce(draft) { box, e in
+            if let w = e.was, let t = e.text, w == box { return t }
+            return box
+        }
+    }
+
+    func testSpeakFillsTheBoxThenTheMacsWordsReplaceIt() async throws {
+        stub.setTranscribe(text: "Open Kubernetes on the iPad.", delay: 0.2)
+        let (d, _) = dictation(["open fred", "open fred works on the"], defaults: try defaults())
+        var events: [BoardNative.Event] = []
+        d.send = { events.append($0) }
+        d.start(draft: "Hi.")
+        XCTAssertTrue(d.listening)
+        XCTAssertEqual(events.first?.listening, true)
+        await wait("Apple's words, fixed up, onto the base") { self.apply(events, to: "Hi.").contains("Kubernetes on the") }
+        d.stop()
+        XCTAssertFalse(d.listening)
+        await wait("the Mac's text replaced the dictated part") { self.apply(events, to: "Hi.") == "Hi. Open Kubernetes on the iPad." }
+        XCTAssertTrue(events.contains { $0.refining }, "refining shown while the Mac works")
+        XCTAssertFalse(events.last?.refining ?? true)
+        XCTAssertEqual(stub.requests(method: "POST", pathPrefix: "/v1/transcribe").count, 1, "the clip went to the Mac")
+    }
+
+    func testHisEditWins() async throws {
+        stub.setTranscribe(text: "The Mac's words.", delay: 0.1)
+        let (d, _) = dictation(["some words"], defaults: try defaults())
+        var events: [BoardNative.Event] = []
+        d.send = { events.append($0) }
+        d.start(draft: "")
+        await wait("words arrived") { events.contains { $0.text == "some words" } }
+        d.stop()
+        await wait("the refine answered") { events.contains { $0.text?.contains("The Mac") == true } }
+        XCTAssertEqual(apply(events, to: "some words, typed"), "some words, typed", "a box he changed is never written")
+    }
+
+    func testCancelDropsTheClipAndWritesNothingMore() async throws {
+        stub.setTranscribe(text: "Never.", delay: 0.1)
+        let (d, _) = dictation(["one", "one two", "one two three"], defaults: try defaults())
+        var events: [BoardNative.Event] = []
+        d.send = { events.append($0) }
+        d.start(draft: "")
+        await wait("a first word") { events.contains { $0.text == "one" } }
+        d.cancel()
+        XCTAssertFalse(d.listening)
+        let n = events.filter { $0.text != nil }.count
+        try await Task.sleep(for: .milliseconds(400))
+        XCTAssertEqual(events.filter { $0.text != nil }.count, n, "nothing written after a cancel")
+        XCTAssertEqual(stub.requests(method: "POST", pathPrefix: "/v1/transcribe").count, 0, "no clip uploaded")
+        XCTAssertEqual(events.last?.listening, false)
+    }
+
+    func testNoStartWhileTheAppIsNotInFront() throws {
+        let (d, engine) = dictation(["x"], defaults: try defaults())
+        d.inFront = { false }
+        var events: [BoardNative.Event] = []
+        d.send = { events.append($0) }
+        d.start(draft: "")
+        XCTAssertFalse(d.listening)
+        XCTAssertNotEqual(engine.state, .listening)
+        XCTAssertTrue(events.isEmpty)
+    }
+
+    func testListeningEndsByItselfAfterTheLimit() async throws {
+        let (d, _) = dictation(["a", "a b", "a b c", "a b c d"], defaults: try defaults())
+        d.maxListen = .milliseconds(150)
+        d.start(draft: "")
+        XCTAssertTrue(d.listening)
+        await wait("stopped at the limit") { !d.listening }
+    }
+
+    func testAMacThatDoesNotAnswerLeavesApplesWordsAndSaysSo() async throws {
+        stub.setTranscribe(text: "late", delay: 30)
+        let (d, _) = dictation(["short words"], seconds: 0.6, defaults: try defaults())
+        var events: [BoardNative.Event] = []
+        d.send = { events.append($0) }
+        d.start(draft: "")
+        await wait("words") { events.contains { $0.text == "short words" } }
+        d.stop()
+        await wait("the fell-back line", { events.last?.note == "Mac didn\u{2019}t answer, used iPad text" }, seconds: 12)
+        XCTAssertEqual(apply(events, to: ""), DictationText.clean("short words", extra: ChatAppHost().dictationFixUps), "Apple's words, cleaned up, stay")
+    }
+
+    /// C3-3: Stop while a start is still on its way (the permission alerts): the microphone never comes on.
+    func testStopDuringAStartKeepsTheMicrophoneOff() async throws {
+        let engine = SlowStart()
+        let refiner = DictationRefiner(makeClient: { BridgeClient(config: BridgeConfig(baseURL: URL(string: "http://127.0.0.1:9")!, sessionKey: "t")) },
+                                       defaults: try defaults())
+        let d = BoardDictation(engine: engine, audio: SilentDictationAudio(), refiner: refiner, host: ChatAppHost())
+        d.inFront = { true }
+        d.start(draft: "")
+        XCTAssertEqual(engine.state, .idle, "still asking for permission")
+        d.stop()
+        try await Task.sleep(for: .milliseconds(400))
+        XCTAssertNotEqual(engine.state, .listening, "the pending start was dropped")
+        XCTAssertFalse(d.listening)
+    }
+
+    func testAWaitingActionSurvivesARefresh() {
+        let r = ShellRouter.shared
+        r.run = nil
+        for a in [ShellRouter.Action.cards, .chat, .lane("mrs")] {
+            r.send(a)
+            r.send(.refresh)
+            XCTAssertEqual(r.pending, a)
+            var got: [ShellRouter.Action] = []
+            r.run = { got.append($0) }
+            XCTAssertEqual(got, [a])
+            r.run = nil
+        }
+    }
+
+    // MARK: push and Siri
+
+    func testTheRouterScripts() {
+        XCTAssertEqual(ShellRouter.script(.refresh), MacShell.refreshScript)
+        XCTAssertEqual(ShellRouter.script(.todo(7)), MacShell.todoScript(7))
+        XCTAssertTrue(ShellRouter.script(.chat).contains("location.hash = \"/chat\""))
+        XCTAssertTrue(ShellRouter.script(.cards).contains("location.hash = \"/chat\""))
+        XCTAssertTrue(ShellRouter.script(.lane("jira")).contains("location.hash = \"/jira\""))
+        XCTAssertTrue(ShellRouter.script(.lane("\"; alert(1); \"")).contains("location.hash = \"/chat\""), "only a fixed slug goes in")
+    }
+
+    func testTheSiriLanesAreTheBoardsRoutes() {
+        XCTAssertEqual(BoardLane.allCases.map(\.slug), ["chat", "agents", "todos", "graph", "mrs", "jira"])
+        XCTAssertEqual(Set(BoardLane.allCases.map(\.slug)), ShellRouter.lanes)
+    }
+
+    func testOpenLaneRoutesThroughTheRouter() async throws {
+        let r = ShellRouter.shared
+        r.run = nil
+        var got: [ShellRouter.Action] = []
+        r.run = { got.append($0) }
+        _ = try await OpenLaneIntent(lane: .work).perform()
+        XCTAssertEqual(got, [.lane("agents")])
+        r.run = nil
+    }
+
+    func testTheLaneScriptsMoveARealPage() async throws {
+        let web = WKWebView(frame: CGRect(x: 0, y: 0, width: 200, height: 200))
+        web.loadHTMLString("<html><body></body></html>", baseURL: URL(string: "https://example.invalid/board/"))
+        for _ in 0..<50 where web.isLoading { try await Task.sleep(for: .milliseconds(100)) }
+        _ = try await web.evaluateJavaScript(ShellRouter.script(.lane("mrs")) + ";0")
+        let hash = try await web.evaluateJavaScript("location.hash") as? String
+        XCTAssertEqual(hash, "#/mrs")
+    }
+}
+
+/// An engine whose start comes on only after a while (SpeechDictation waits for the permission alerts) and is dropped by
+/// a stop before then.
+@MainActor final class SlowStart: Dictation {
+    private var pending: Task<Void, Never>?
+    override func start(audio: DictationAudio) {
+        pending = Task { [weak self] in
+            try? await Task.sleep(for: .milliseconds(200))
+            guard !Task.isCancelled else { return }
+            self?.state = .listening
+        }
+    }
+    override func stop() { pending?.cancel(); pending = nil; if state == .listening { state = .idle } }
+}

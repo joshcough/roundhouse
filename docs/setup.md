@@ -1,0 +1,317 @@
+# Set up Roundhouse
+
+From a Mac with nothing installed to talking to Claude from the board. Every command here was checked against the code;
+the install, the second run, the checks and the uninstall were run end to end in a throwaway home folder.
+
+- [1. What you need](#1-what-you-need)
+- [2. Install](#2-install)
+- [3. What the installer changes](#3-what-the-installer-changes)
+- [4. First run](#4-first-run)
+- [5. The web board](#5-the-web-board)
+- [6. Approvals and the Mac confirm dialog](#6-approvals-and-the-mac-confirm-dialog)
+- [7. Phones and iPads](#7-phones-and-ipads)
+- [8. Two Claude profiles on one Mac](#8-two-claude-profiles-on-one-mac)
+- [9. Updating](#9-updating)
+- [10. Uninstalling](#10-uninstalling)
+- [11. Troubleshooting](#11-troubleshooting)
+
+In the commands below, `<port>` is the bridge's port, `<label>` its launch agent label and `<state>` its state folder.
+The installer prints all three (on a Mac with no other bridge: `8787`, `com.roundhouse.bridge` and `~/.roundhouse-bridge`).
+
+![The board: Chat, Work, To do and MRs side by side](images/board.png)
+
+## 1. What you need
+
+- A Mac on a recent macOS. The bridge and the board run on Intel or Apple Silicon.
+- [Homebrew](https://brew.sh), then `brew install node` (Node 18 or newer; `node --version` to check).
+- `git` and `curl`. Both come with macOS (`xcode-select --install` if git is missing).
+- [Claude Code](https://docs.claude.com/en/docs/claude-code/setup), installed and logged in: `claude` starts.
+- Optional:
+  - `gh` (the GitHub CLI), only for GitHub issues and CI failures as To do rows.
+  - The native app (iPhone, iPad, Apple Silicon Mac): Xcode 27.2 or newer with the iOS platform, `brew install xcodegen`
+    and an Apple developer account. See [app.md](app.md).
+  - [Tailscale](https://tailscale.com) on the Mac and on your phone or iPad, to reach the bridge away from the Mac.
+
+The installer checks macOS, Node, git, curl and `claude` first, says how to get any that is missing, and changes
+nothing until they are all there.
+
+## 2. Install
+
+### The one-line way
+
+```sh
+sh -c "$(curl -fsSL https://raw.githubusercontent.com/joshcough/roundhouse/main/install.sh)" -- --dry-run
+sh -c "$(curl -fsSL https://raw.githubusercontent.com/joshcough/roundhouse/main/install.sh)"
+```
+
+The first line shows every step and changes nothing. The second does it, showing each change and asking `[y/N]` before
+making it. With no clone yet, it fetches the installer into a temporary folder and asks before it clones the repo into
+`~/src/roundhouse` (`ROUNDHOUSE_DIR=/some/where/roundhouse` puts it elsewhere; the folder must end in `/roundhouse`).
+While the repo is private, `curl` cannot read it: use the manual way, which works with your git login.
+
+### The manual way
+
+```sh
+git clone https://github.com/joshcough/roundhouse.git ~/src/roundhouse
+~/src/roundhouse/install.sh --dry-run   # shows every step; changes nothing
+~/src/roundhouse/install.sh             # shows each change and asks before making it
+```
+
+Run from a clone, `install.sh` uses that clone. Options (all optional):
+
+| Option | What it sets | Default |
+|---|---|---|
+| `--code DIR` | The folder your code lives in. Only Claude sessions started under it talk to the bridge. | the folder that holds the clone |
+| `--port N` | The bridge's port | 8787, else the next free one up to 8799 |
+| `--label L` | The launch agent's label | `com.roundhouse.bridge` (another one if that is taken) |
+| `--state DIR` | The bridge's state folder (chat, To do, keys) | `~/.roundhouse-bridge`, or `~/.roundhouse-bridge-<port>` |
+| `--config-dir DIR` | The Claude Code config folder to install into | `$CLAUDE_CONFIG_DIR`, else `~/.claude` |
+| `--src DIR` | The folder that holds `roundhouse/` | the folder your clone is in |
+| `--yes` | Answer yes to every change (each is still shown) | ask |
+| `--dry-run` | Show everything, change nothing | |
+| `--check-chat` | Send the test chat message again on a later run | |
+
+Most people want `--code`: `~/src/roundhouse/install.sh --code ~/code`.
+
+It is safe to run again. Its choices are kept in `<config-dir>/agent-console-install.json`, so a second run uses the
+same port, label and state folder, finds that everything is in place, and ends with "Nothing to change".
+
+### Doing each step by hand
+
+[install.md](install.md) has every step the installer runs, as separate commands (`tools/bridge-agent.mjs`,
+`tools/hook-install.mjs`, `claude/tools/install.sh`), and the optional extras.
+
+## 3. What the installer changes
+
+Nothing outside this list. Each item is shown, as a command or a diff, before it is made.
+
+1. **The repo.** Clones it if it is not there; on later runs, `git pull --ff-only` when it is behind and has no local
+   changes.
+2. **A launch agent**, so the bridge starts at login and comes back if it stops:
+   - `~/Library/LaunchAgents/<label>.plist`, log `~/Library/Logs/<label>.log`.
+   - It runs `tools/bridge.mjs --no-claude --web none --host 127.0.0.1`: this Mac only, no Claude started by the
+     bridge, requests from other web pages refused (the board still works).
+   - The state folder (the chat, the To do list, the board key) is made on first start.
+3. **The coordinator skill** in `<config-dir>/skills/coordinator/`, and `<config-dir>/coordinator.md` if you have
+   none (it is never overwritten). Skills of your own are left alone; a skill you edited by hand is not overwritten.
+4. **The hook's profile**, `<state>/hook.json`: which code folders count and where the bridge's command line is.
+5. **Claude Code settings**, `<config-dir>/settings.json`:
+   - hook entries for `tools/bridge-hook.mjs` on 11 events (session start and end, tool use, permission prompts,
+     workers starting and stopping), added beside any hooks you have;
+   - an `env` block: `BRIDGE_URL`, `BRIDGE_PORT`, `NR_HOOK_STATE`, `TERM_SEEN`, so the hook, the watcher and the command
+     line find this bridge.
+   - Other keys stay as they are. A key that already had another value is named in the diff. The file is backed up
+     first, to `settings.json.bak-<time>.agent-console`.
+6. **Checks.** `bridge-agent.mjs --status`, the doctor (read only), and one test message through the chat, answered
+   with the command line. Both stay in the chat.
+
+At the end it prints the board's address, the undo command and what to do next.
+
+## 4. First run
+
+1. **Start (or restart) Claude Code in your code folder.** A session that was already open does not have the new hook.
+
+   ```sh
+   cd ~/code && claude
+   ```
+
+2. **The watcher.** The hook gives the session a short brief at start, which asks it to run the watcher in the
+   background. If it does not, ask it to:
+
+   > Run `zsh ~/src/roundhouse/tools/term-watch.sh` in the background.
+
+   When you send a message, the watcher prints `TERMINAL MSG #<n> [chat]: <your text>` and exits; Claude answers
+   with `node ~/src/roundhouse/tools/bridge.mjs --done <n> "answer"` and starts the watcher again.
+3. **Open the board**: `http://127.0.0.1:<port>/board/`. Open Chat, send "hello". The answer comes within a minute.
+4. **Fill in `<config-dir>/coordinator.md`**: under `## Repos`, your repos with their test and push commands; under
+   `## Dispatch`, what kind of work goes where. The coordinator skill reads it.
+5. **Ask for a small job** ("add a line to the README of `<repo>` and open a PR"). A worker row shows on Work while it
+   runs and turns done at the end.
+
+## 5. The web board
+
+Open `http://127.0.0.1:<port>/board/` in a browser on the Mac. Type `127.0.0.1`, not `localhost`.
+
+**Nothing to pair.** The bridge writes a random key into the page it serves to a browser on this Mac; the page sends it
+back with every call. Requests from any other page are refused. The key is kept in `<state>/board-key` and reused after
+a restart, so an open board reconnects by itself. To make a new one (and drop every open board), start the bridge once
+with `BRIDGE_ROTATE_BOARD_KEY=1`. If you started the bridge with `--token`, the board asks for the token once per
+browser.
+
+What is on it (press `?` for every key):
+
+| | |
+|---|---|
+| ![Chat](images/chat.png) | **Chat.** Your conversation with the coordinator. Cards for questions and approvals sit above the message box. `c` shows or hides it, `m` writes a message. |
+| ![Work, running](images/agents.png) | **Work.** One row per background worker: what it is doing, its model, when it started. |
+| ![Work, finished](images/agents-finished.png) | **Work, Finished.** A finished row opens to its PR, branch, commits, brief and report. "This is wrong" marks a row that does not match what really happened: the bridge closes it and files a To do row about it. |
+| ![To do](images/todo.png) | **To do.** For you, For Claude, Open. A row can wait on another row, a PR or a worker, and ticks itself when that finishes. Questions from Claude show here with their default and expiry. |
+| ![Catch up](images/catch-up.png) | **Catch up.** Rows Claude finished that you should see: money, your data, anything sent to others, anything that cannot be undone, failures, or one of your own to-dos it ticked. Routine work goes straight to Done. |
+| ![To do as a graph](images/todo-graph.png) | **To do, Graph.** What waits on what. `g` switches the lane under the cursor between list and graph. |
+| ![MRs](images/changes-list.png) | **MRs.** Your open pull requests, stacked by base branch, with CI, approvals, comments and conflicts; then the ones you are asked to review, the ones you watch, and recently merged. |
+| ![MRs as a graph](images/changes-graph.png) | **MRs, Graph.** The stacks as a tree, with the To do rows that wait on them. |
+| ![A question card](images/question-card.png) | **A question card.** Claude asks with options; pick one, or "Other..." to type your own. |
+| ![An approval card](images/approval-card.png) | **An approval card.** A permission prompt from Claude or a worker. Shown with Allow / Deny only when approvals are on (next section). |
+
+The `?` sheet lists the keys and where the MRs rows come from. Lanes can be moved, resized and hidden; "Reset layout"
+at its foot puts them back. The chip at the bottom right ("Notify me when agents finish") turns on browser notifications.
+
+![The keys sheet](images/keys-and-sources.png)
+
+The board only comes in a dark theme.
+
+## 6. Approvals and the Mac confirm dialog
+
+By default the bridge cannot approve anything. Claude Code's permission prompts stay in the terminal, and the board says
+"Waiting in the app" at most. This is on purpose: the board's key can be read by any program running as you on the Mac,
+Claude included, so the board alone must never approve.
+
+To answer prompts from the board on this Mac, turn on the Mac confirm dialog. Then an Allow on the board does nothing by
+itself: the bridge shows a macOS dialog ("Claude bridge: allow this?") with the command, and only your click on Allow in
+that dialog approves it. The dialog closes as a no after 60 seconds, and at most 6 can open in a minute. Deny needs no
+dialog.
+
+`tools/bridge-agent.mjs` has no option for it: add `BRIDGE_MAC_CONFIRM=1` to the launch agent's environment, then
+reload the agent (a kickstart does not re-read the file):
+
+```sh
+plutil -insert EnvironmentVariables.BRIDGE_MAC_CONFIRM -string 1 ~/Library/LaunchAgents/<label>.plist
+launchctl bootout gui/$(id -u)/<label>
+launchctl bootstrap gui/$(id -u) ~/Library/LaunchAgents/<label>.plist
+curl -s http://127.0.0.1:<port>/v1/doctor     # shows "approvals":"on","macConfirm":true
+```
+
+The bridge's log (`~/Library/Logs/<label>.log`) also says `decisions: the web board, an Allow only after the Mac's own
+confirmation dialog`. (The doctor's `decisions:` line only knows about the phone listener and still says `off`.)
+
+Re-running the installer or `bridge-agent.mjs --install` writes a fresh plist without this line; add it again after.
+To turn it off, `plutil -remove EnvironmentVariables.BRIDGE_MAC_CONFIRM <plist>` and reload the same way.
+
+## 7. Phones and iPads
+
+![The board at phone width](images/phone.png)
+
+The bridge listens on `127.0.0.1` only, so a phone cannot reach it directly. The way in is the native app over
+Tailscale:
+
+1. **The app.** Build it from `app/` ([app.md](app.md)): your Apple team id, your own bundle ids, then
+   `DEVICE=<udid> app/tools/build-ipad.sh` with the device plugged in. The app is the board plus what a web page cannot
+   do: push notifications, an Allow / Deny sheet behind Face ID, dictation, Siri.
+2. **Tailscale.** Put the Mac and the device on the same tailnet, then on the Mac:
+
+   ```sh
+   tailscale serve --bg --set-path /claude <port>
+   ```
+
+   The app expects `https://<the Mac's tailscale name>/claude`.
+3. **Let the bridge accept that name.** Add `BRIDGE_HOSTS=<the Mac's tailscale name>` to the launch agent's
+   environment and reload it, as in section 6. `node ~/src/roundhouse/tools/bridge-doctor.mjs --url http://127.0.0.1:<port> --state <state>` then shows whether
+   `tailscale serve` points at the bridge.
+4. **Approvals from the phone** (optional) need the bridge's tailnet decision listener, in the same environment:
+   `BRIDGE_DECIDE_ADDR=<the Mac's tailnet ip>:<a free port>`, `BRIDGE_APPROVER=<your tailnet login>` and
+   `BRIDGE_APPROVER_IPS=<the device's tailnet ip>`. Decisions are taken only from the listed devices.
+5. **Push** needs an Apple Push key for the app's bundle id on the Mac: [apns.md](apns.md).
+
+On a Mac you do not own, only do this if your own devices are meant to reach it.
+
+## 8. Two Claude profiles on one Mac
+
+If you run two Claude Code profiles (each with its own `CLAUDE_CONFIG_DIR`), give each its own
+bridge. Run the installer once per profile, with that profile's config folder:
+
+```sh
+~/src/roundhouse/install.sh --config-dir ~/.claude                 # the first profile
+CLAUDE_CONFIG_DIR=~/.claude-two ~/src/roundhouse/install.sh       # the second
+```
+
+The second run sees the first bridge's port and label and picks the next free ones (for example 8788,
+`com.roundhouse.bridge.8788` and `~/.roundhouse-bridge-8788`). Each profile's `settings.json` gets its own `env` block,
+so its hook, watcher and command line find its own bridge. Start each Claude with its own `CLAUDE_CONFIG_DIR`. To remove
+one, pass the same `--config-dir` to the uninstaller.
+
+## 9. Updating
+
+Run the installer again:
+
+```sh
+~/src/roundhouse/install.sh
+```
+
+It pulls the repo (fast-forward only; a clone with local changes is left for you), restarts the bridge so it serves the
+new code, and updates the coordinator skill if it changed (a skill you edited by hand is shown as a diff, not
+overwritten).
+
+By hand, the same is:
+
+```sh
+git -C ~/src/roundhouse pull --ff-only
+launchctl kickstart -k gui/$(id -u)/<label>
+```
+
+An open board never reloads by itself: a bar at the top says "A new version is available · Reload". Reload keeps what
+you typed, the tab and your place in the chat. Restart Claude Code to load a changed hook or skill. The native app is
+rebuilt with its build script after a pull.
+
+## 10. Uninstalling
+
+```sh
+~/src/roundhouse/tools/uninstall-agent-console.sh --dry-run   # what it would remove
+~/src/roundhouse/tools/uninstall-agent-console.sh             # asks before each step
+```
+
+It removes exactly what the installer recorded in `<config-dir>/agent-console-install.json`, nothing else:
+
+- the launch agent (stopped) and its log;
+- its entries in `settings.json` (a value it replaced comes back; a settings file it created is deleted);
+- the coordinator skill and `coordinator.md` it created, unless you edited them;
+- the state folder it created (the chat and the To do list; `--keep-state` keeps it);
+- the clone it made, unless it holds changes or commits that are not pushed.
+
+Options: `--yes`, `--dry-run`, `--keep-state`, `--config-dir DIR` (for a second profile).
+
+## 11. Troubleshooting
+
+Start with the doctor. It only reads, and every line ends `ok` or says what to change:
+
+```sh
+node ~/src/roundhouse/tools/bridge-doctor.mjs --url http://127.0.0.1:<port> --state <state>
+```
+
+**The bridge is down** (the board cannot connect, `curl` fails):
+
+```sh
+node ~/src/roundhouse/tools/bridge-agent.mjs --status --port <port> --label <label>   # exit 0 and "up" when it answers
+curl -s -o /dev/null -w "%{http_code}\n" http://127.0.0.1:<port>/health                # 200
+tail -n 40 ~/Library/Logs/<label>.log                                                  # why it stopped
+launchctl print gui/$(id -u)/<label> | head                                            # is the agent loaded?
+launchctl kickstart -k gui/$(id -u)/<label>                                            # restart it
+```
+
+If the agent is not loaded at all, run the installer again; it re-installs it.
+
+**The board says "Claude not running" / "AI offline"**: no watcher is listening.
+- Ask the session to start `zsh ~/src/roundhouse/tools/term-watch.sh` again, without `--app` (with `--app chat` the
+  board shows offline).
+- `WATCH REFUSED` means another session is registered as the one that answers. If that session is gone,
+  `term-watch.sh --takeover`.
+- A session busy for more than 90 seconds can show as offline for a while; your messages wait and arrive when the
+  watcher is back.
+- No session reacts at all: was Claude started in a folder under `--code`, after the install? Sessions outside the code
+  folder are left alone.
+
+**Permission prompts stay in the terminal / approval cards never show**: approvals are off, which is the default. The
+doctor says `decisions: off`. Answer in the terminal, add allow rules for commands you trust to Claude Code's settings,
+or turn on the Mac confirm dialog (section 6). For the phone, see section 7.
+
+**Ports**:
+- The installer refuses because something already listens on the port: a bridge started by hand in a terminal, or a
+  second install. Find it with `lsof -nP -iTCP:<port> -sTCP:LISTEN`, stop it, or pass `--port` with a free one.
+- No free port in 8787 to 8799: pass `--port N` (1024 to 65535).
+- After changing the port by hand, the `env` block in `settings.json` must name the same port. Running the installer
+  with `--port` keeps the two in step.
+
+**The board looks old**: the bridge serves the board from its clone. Update (section 9), then use the Reload bar.
+
+**`localhost` does not work**: use `127.0.0.1`. The bridge refuses host names it does not know.
+
+More in [install.md](install.md) ("When something is wrong") and [architecture.md](architecture.md).

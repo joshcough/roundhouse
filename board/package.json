@@ -1,0 +1,21 @@
+{
+  "name": "roundhouse-board",
+  "private": true,
+  "description": "The bridge's web board (PureScript, Halogen). Dev tools only: the built files are committed to ../bridge/board/.",
+  "scripts": {
+    "build": "node tools/esbuild-pin.mjs && spago bundle && node tools/stamp.mjs --write",
+    "test": "spago test",
+    "check": "node tools/stamp.mjs --check",
+    "format": "purs-tidy format-in-place \"src/**/*.purs\" \"test/**/*.purs\"",
+    "dev": "node tools/dev.mjs"
+  },
+  "devDependencies": {
+    "esbuild": "0.28.2",
+    "purescript": "0.15.17",
+    "purs-tidy": "0.11.1",
+    "spago": "1.0.6"
+  },
+  "overrides": {
+    "purescript-installer": "0.3.6"
+  }
+}

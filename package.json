@@ -1,0 +1,10 @@
+{
+  "name": "roundhouse",
+  "private": true,
+  "type": "module",
+  "description": "Roundhouse: one Claude Code session runs your other agents; you watch and answer from a board on your Mac, iPhone or iPad. Plain ES modules, no runtime dependencies.",
+  "scripts": {
+    "test": "node --import ./tests/helpers/node-on-path.mjs --test \"tests/*.test.mjs\""
+  },
+  "license": "Apache-2.0"
+}

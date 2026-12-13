@@ -1,0 +1,31 @@
+#!/bin/bash
+# The UI tests (App/UITests) on a simulator, against BridgeChat's in-process StubBridge: never the real bridge, no audio (-uitest).
+#   tools/uitest.sh                    every test in RoundhouseChatUITests
+#   tools/uitest.sh <Class>[/<test>]   one class or test
+#   SIM=<udid> tools/uitest.sh         another simulator (default: an iPhone 17 Pro)
+# Screenshots are XCTest attachments in the printed .xcresult.
+set -eo pipefail
+cd "$(dirname "$0")/../App"
+SIM="${SIM:-$(xcrun simctl list devices available | grep -m1 'iPhone 17 Pro (' | grep -oE '[0-9A-F-]{36}')}"
+DD="${DERIVED:-build/uitest}"
+ONLY="RoundhouseChatUITests${1:+/$1}"
+[ -f Sources/Secrets.swift ] || printf 'enum Secrets {\n    static let bridgeURL: String? = nil\n}\n' > Sources/Secrets.swift
+xcodegen generate >/dev/null
+xcrun simctl boot "$SIM" 2>/dev/null || true
+# Exit status (code review of #2006: this used to be 0 whatever happened): non-zero when the build fails, a test fails,
+# or no test ran (a misspelt class). The full logs stay in $DD.
+mkdir -p "$DD"; LOGS="$(cd "$DD" && pwd)"
+if ! nice -n 10 xcodebuild -project RoundhouseChat.xcodeproj -scheme RoundhouseChat -destination "id=$SIM" -derivedDataPath "$DD" \
+  build-for-testing CODE_SIGNING_ALLOWED=NO >"$LOGS/build.log" 2>&1; then
+  grep -E "error:" "$LOGS/build.log" | head -40 || true
+  echo "TEST BUILD FAILED (log: $LOGS/build.log)"; exit 1
+fi
+echo "TEST BUILD SUCCEEDED"
+status=0
+nice -n 10 xcodebuild -project RoundhouseChat.xcodeproj -scheme RoundhouseChat -destination "id=$SIM" -derivedDataPath "$DD" \
+  test-without-building -only-testing:"$ONLY" >"$LOGS/test.log" 2>&1 || status=$?
+grep -E "error:|Test Case .*(passed|failed)|TEST EXECUTE|\.xcresult$" "$LOGS/test.log" || true
+passed=$(grep -cE "Test Case .*passed" "$LOGS/test.log" || true)
+failed=$(grep -cE "Test Case .*failed" "$LOGS/test.log" || true)
+echo "UI tests: $passed passed, $failed failed (xcodebuild exit $status; log: $LOGS/test.log)"
+[ "$status" -eq 0 ] && [ "$failed" -eq 0 ] && [ "$passed" -gt 0 ] || exit 1

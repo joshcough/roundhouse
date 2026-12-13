@@ -1,0 +1,22 @@
+# agent-console profiles. Copy to ~/.config/agent-console/profiles and edit.
+# One [name] section per profile. "~" is your home folder.
+#   port        the bridge's port (it serves http://127.0.0.1:<port>/board/)
+#   label       launchd label to kickstart when the bridge is down, or
+#   start       a shell command that starts the bridge (used when there is no label)
+#   config_dir  CLAUDE_CONFIG_DIR for claude (leave out for the default ~/.claude)
+#   folder      where claude runs when you are not already inside the profile's folders
+#   prefixes    more folders (space-separated) whose sub-folders also select this profile
+
+default = main
+
+[main]
+port = 8787
+label = com.roundhouse.bridge
+folder = ~/work
+
+[side]
+port = 8790
+start = node ~/src/roundhouse/tools/bridge.mjs --no-claude --host 127.0.0.1 --port 8790
+config_dir = ~/.claude-side
+folder = ~/side
+prefixes = ~/scratch

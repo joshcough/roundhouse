@@ -1,0 +1,33 @@
+{
+  "_": "tools/bridge-hook.mjs: which background commands are the Roundhouse's own plumbing (system: hidden from the Work lane by default) and which run until stopped (service: tagged Service, not Job). Each case: the command, its description, and the flags the hook must send.",
+  "cases": [
+    {"command": "node ~/dev/me/claude-skills/templates/changes-poll.example.mjs", "description": "Start the MR changes poll", "system": true, "service": true},
+    {"command": "node ~/.claude-home/changes-poll.mjs --forge gitlab", "description": "", "system": true, "service": true},
+    {"command": "node ~/dev/me/roundhouse/tools/todo-sources-poll.mjs", "description": "", "system": true, "service": true},
+    {"command": "zsh ~/dev/me/home-bridge/roundhouse/tools/term-watch.sh --apps chat", "description": "", "system": true, "service": true},
+    {"command": "node ~/dev/me/home-bridge/roundhouse/tools/bridge.mjs --status", "description": "", "system": true, "service": false},
+    {"command": "node tools/claude-bridge.mjs --agent-done w1 --state done", "description": "", "system": true, "service": false},
+    {"command": "node /Users/x/roundhouse/tools/bridge-agent.mjs --run", "description": "", "system": true, "service": false},
+    {"command": "cd ~/dev/me/roundhouse && node bridge/server.mjs", "description": "", "system": true, "service": true},
+    {"command": "~/bin/update-bridges.sh", "description": "Update the bridges", "system": true, "service": false},
+    {"command": "launchctl kickstart -k gui/501/com.roundhouse.bridge.home", "description": "", "system": true, "service": false},
+    {"command": "launchctl kickstart -k gui/501/com.roundhouse.bridge", "description": "", "system": true, "service": false},
+    {"command": "cd ~/dev/me/home-bridge/roundhouse && git pull", "description": "", "system": true, "service": false},
+    {"command": "python3 -m http.server 8765", "description": "", "system": false, "service": true},
+    {"command": "npm run dev", "description": "", "system": false, "service": true},
+    {"command": "npx vite --port 5173", "description": "", "system": false, "service": true},
+    {"command": "npx tsc --watch", "description": "", "system": false, "service": true},
+    {"command": "tail -f /var/log/app.log", "description": "", "system": false, "service": true},
+    {"command": "while true; do curl -s localhost:3000/health; sleep 30; done", "description": "", "system": false, "service": true},
+    {"command": "./run.sh", "description": "Serve the docs site", "system": false, "service": true},
+    {"command": "node board/tools/dev.mjs 24561", "description": "", "system": false, "service": true},
+    {"command": "node tools/dev-server.mjs --port 24561", "description": "", "system": false, "service": true},
+    {"command": "./run.sh", "description": "Run throwaway dev bridge on port 24561", "system": false, "service": true},
+    {"command": "node bridge/server.mjs --port 24561", "description": "", "system": true, "service": true},
+    {"command": "npm test", "description": "Run the test suite", "system": false, "service": false},
+    {"command": "cd ~/dev/me/roundhouse && npm test", "description": "", "system": false, "service": false},
+    {"command": "make all", "description": "Build the app", "system": false, "service": false},
+    {"command": "swift build -c release", "description": "", "system": false, "service": false},
+    {"command": "sleep 300 && git push", "description": "", "system": false, "service": false}
+  ]
+}

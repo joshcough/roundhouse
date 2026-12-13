@@ -1,0 +1,39 @@
+{
+  "now": 1790000000000,
+  "age": [
+    {"t": 1789999990000, "expected": "10s ago"},
+    {"t": 1789999940600, "expected": "59s ago"},
+    {"t": 1789999910000, "expected": "2m ago"},
+    {"t": 1789999820000, "expected": "3m ago"},
+    {"t": 1789996430000, "expected": "1h ago"},
+    {"t": 1789982000000, "expected": "5h ago"},
+    {"t": 1789827200000, "expected": "2d ago"},
+    {"t": 1790000005000, "expected": "0s ago"}
+  ],
+  "strip": [
+    {"statusNow": null, "queued": false, "expected": "Claude Code idle"},
+    {"statusNow": {"text": ""}, "queued": false, "expected": "Claude Code idle"},
+    {"statusNow": {"text": "idle — waiting for the user", "t": 1789999880000}, "queued": false, "expected": "Claude Code idle — waiting for the user · 2m ago"},
+    {"statusNow": {"text": "Idle"}, "queued": false, "expected": "Claude Code idle"},
+    {"statusNow": {"text": "idlewild build"}, "queued": false, "expected": "Claude Code working: idlewild build"},
+    {"statusNow": {"text": "idle", "t": 0}, "queued": false, "expected": "Claude Code idle"},
+    {"statusNow": {"text": "building the tuner", "t": 1789999955000}, "queued": true, "expected": "queued — the Worker is busy; your message waits. Claude Code working: building the tuner · 45s ago"}
+  ],
+  "idle": [
+    {"statusNow": null, "expected": true},
+    {"statusNow": {"text": "idle"}, "expected": true},
+    {"statusNow": {"text": "idle: done"}, "expected": true},
+    {"statusNow": {"text": "idlewild"}, "expected": false},
+    {"statusNow": {"text": "reviewing"}, "expected": false}
+  ],
+  "quota": [
+    {"quota": {"fiveHour": {"pct": 41}, "sevenDay": {"pct": 12.5}}, "expected": "plan usage: 41% this session · 12.5% this week"},
+    {"quota": {"fiveHour": {"pct": 41}}, "expected": "plan usage: 41% this session"},
+    {"quota": {"sevenDay": {"pct": 7}}, "expected": "plan usage: 7% this week"},
+    {"quota": null, "expected": null}
+  ],
+  "recent": {
+    "list": [{"text": "a", "t": 1789999700000}, {"text": "b", "t": 1789999940000}],
+    "expected": ["1m ago — b", "5m ago — a"]
+  }
+}

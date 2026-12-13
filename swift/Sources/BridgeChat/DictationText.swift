@@ -1,0 +1,230 @@
+import Foundation
+
+/// Pure helpers for dictation: merging partial transcripts into the draft, and the stop decision.
+public enum DictationText {
+    public static func merge(base: String, partial: String) -> String {
+        let p = partial.trimmingCharacters(in: .whitespacesAndNewlines)
+        var b = base
+        while let l = b.last, l.isWhitespace { b.removeLast() }
+        if b.isEmpty { return p }
+        if p.isEmpty { return b }
+        return b + " " + p
+    }
+
+    /// After a long pause the recognizer can start a new utterance inside the same task: its next
+    /// result is only the new words, not the old ones plus the new (#378 erased the earlier speech).
+    /// Text already shown is replaced only by a revision of it: a result that keeps at least half of
+    /// its words, in order (a word that grew, "play" to "played", still counts). Anything else is a new
+    /// utterance, whatever its length or first word (#398: "I want to fix the board." then "I think"
+    /// erased the first sentence).
+    public static func isRestart(previous: String, next: String) -> Bool {
+        let a = words(previous), b = words(next)
+        guard !a.isEmpty, !b.isEmpty else { return false }
+        return kept(a, b) * 2 < a.count
+    }
+
+    /// How many words of `a` survive in `b`, in order (longest common subsequence).
+    private static func kept(_ a: [String], _ b: [String]) -> Int {
+        var row = [Int](repeating: 0, count: b.count + 1)
+        for x in a {
+            var diag = 0
+            for (j, y) in b.enumerated() {
+                let up = row[j + 1]
+                row[j + 1] = same(x, y) ? diag + 1 : max(up, row[j])
+                diag = up
+            }
+        }
+        return row[b.count]
+    }
+
+    /// Equal, or one grew from the other ("play", "played"); one- and two-letter words must match exactly.
+    private static func same(_ x: String, _ y: String) -> Bool {
+        x == y || (min(x.count, y.count) >= 3 && (x.hasPrefix(y) || y.hasPrefix(x)))
+    }
+
+    private static func words(_ s: String) -> [String] {
+        s.lowercased().split(whereSeparator: { !$0.isLetter && !$0.isNumber && $0 != "'" }).map(String.init)
+    }
+
+    /// Puts one recognition result of segment `seg` into `segments` (the text in spoken order; `slots[seg]` = the entry that segment writes).
+    /// A revision replaces the entry; a restart (a new utterance, see `isRestart`) gets a new entry RIGHT AFTER it, never at the end:
+    /// the old segment's late final result arrives while the next segment is already writing, and appended at the end it pushed
+    /// the words still being spoken into the middle of the text (#1315: "it starts typing in the middle of my sentence").
+    ///
+    /// Repeat guard (#1257/#1311/#1315/#1320: a whole block came back word for word): a segment's late final result can
+    /// hold only the last stretch it heard; when those words are already in that segment's text it is dropped, not added again. And
+    /// a revision that contains an earlier entry of its own segment (the full text came back after a restart) folds it in.
+    public static func place(_ text: String, segment seg: Int, segments: inout [String], slots: inout [Int: Int]) {
+        guard !text.isEmpty, let at = slots[seg], segments.indices.contains(at) else { return }
+        let first = (slots.values.filter { $0 < at }.max() ?? -1) + 1   // this segment's entries are first...at
+        guard isRestart(previous: segments[at], next: text) else {
+            // only the tail of what is shown, sent again: not a revision (a revision keeps the start), and replacing lost the start
+            if words(text).count >= minFold, let i = find(segments[at], text), i > 0 { return }
+            segments[at] = text
+            for k in stride(from: at - 1, through: first, by: -1)
+            where words(segments[k]).count >= minFold && find(text, segments[k]) != nil {
+                segments.remove(at: k)
+                for (s, v) in slots where v > k { slots[s] = v - 1 }
+            }
+            return
+        }
+        if words(text).count >= minFold, find(segments[first...at].joined(separator: " "), text) != nil { return }
+        segments.insert(text, at: at + 1)
+        for (k, v) in slots where v > at { slots[k] = v + 1 }
+        slots[seg] = at + 1
+    }
+
+    /// Shorter results are never dropped or folded by the repeat guard: "Yes." said twice is speech, not a repeat.
+    static let minFold = 4
+
+    /// Where `needle`'s words appear in `hay`, in a row (a word that grew still counts, as in `isRestart`): the word index, or nil.
+    static func find(_ hay: String, _ needle: String) -> Int? {
+        let h = words(hay), n = words(needle)
+        guard !n.isEmpty, n.count <= h.count else { return nil }
+        return (0...(h.count - n.count)).first { i in n.indices.allSatisfy { same(h[i + $0], n[$0]) } }
+    }
+
+    // MARK: clean-up of the heard text (#1320 plan, phase 1)
+
+    /// A run of this many words or more that appears twice in one dictation is a recognizer repeat, not speech.
+    public static let repeatWords = 8
+
+    /// Removes the later copy of every run of `repeatWords`+ identical words (case and punctuation aside) that starts with a capital,
+    /// as a recognizer result does. The safety net behind the repeat guard in `place`, applied when a dictation ends (Stop, Send).
+    /// His own repeats are shorter or run on mid-sentence: "...black anyway, we don't have to ship immediately. We don't have" (#1311) stays.
+    public static func removeRepeats(_ s: String, min: Int = repeatWords) -> String {
+        var out = s
+        while let cut = firstRepeat(out, min: min) { out.removeSubrange(cut) }
+        while let l = out.last, l.isWhitespace { out.removeLast() }
+        return out
+    }
+
+    /// The character range of the earliest later copy of a repeated run, from its first word up to the next word.
+    private static func firstRepeat(_ s: String, min: Int) -> Range<String.Index>? {
+        let toks = tokens(s)
+        let w = toks.map { $0.word }
+        guard w.count >= 2 * min else { return nil }
+        for j in min..<w.count where toks[j].cap {
+            var best = 0
+            for i in 0..<j {
+                var n = 0
+                while i + n < j, j + n < w.count, w[i + n] == w[j + n] { n += 1 }
+                best = max(best, n)
+            }
+            if best >= min {
+                let end = j + best < toks.count ? toks[j + best].range.lowerBound : s.endIndex
+                return toks[j].range.lowerBound..<end
+            }
+        }
+        return nil
+    }
+
+    private static func tokens(_ s: String) -> [(word: String, range: Range<String.Index>, cap: Bool)] {
+        var out: [(String, Range<String.Index>, Bool)] = []
+        var i = s.startIndex
+        while i < s.endIndex {
+            guard isWordChar(s[i]) else { i = s.index(after: i); continue }
+            var j = i
+            while j < s.endIndex, isWordChar(s[j]) { j = s.index(after: j) }
+            out.append((s[i..<j].lowercased(), i..<j, s[i].isUppercase))
+            i = j
+        }
+        return out
+    }
+
+    private static func isWordChar(_ c: Character) -> Bool { c.isLetter || c.isNumber || c == "'" }
+
+    public typealias FixUp = (heard: String, meant: String)
+
+    /// Names the recognizer gets wrong, whole words only, any case; dictated text only, never typed text. Kept short so it cannot
+    /// rewrite what someone meant. The app's own names come from its host (`ChatHost.dictationFixUps`): this library stays app-neutral.
+    public static let fixUps: [FixUp] = [
+        ("get hub", "GitHub"), ("git hub", "GitHub"), ("test flight", "TestFlight"), ("cloud code", "Claude Code"),
+        ("opus five", "Opus 5"),
+    ]
+
+    /// Extra fix-ups a host can change without code: UserDefaults `dictationFixUps`, strings "heard=>meant". Store only.
+    public static let userFixUpsKey = "dictationFixUps"
+    public static func userFixUps(_ d: UserDefaults = .standard) -> [FixUp] {
+        (d.stringArray(forKey: userFixUpsKey) ?? []).compactMap { line in
+            let p = line.components(separatedBy: "=>")
+            guard p.count == 2 else { return nil }
+            let h = p[0].trimmingCharacters(in: .whitespaces), m = p[1].trimmingCharacters(in: .whitespaces)
+            return h.isEmpty || m.isEmpty ? nil : (h, m)
+        }
+    }
+
+    private static func rule(_ f: FixUp) -> (NSRegularExpression, String)? {
+        let body = f.heard.split(separator: " ").map { NSRegularExpression.escapedPattern(for: String($0)) }.joined(separator: "\\s+")
+        guard !body.isEmpty, let re = try? NSRegularExpression(pattern: "(?<![\\p{L}\\p{N}])" + body + "(?![\\p{L}\\p{N}])", options: [.caseInsensitive])
+        else { return nil }
+        return (re, NSRegularExpression.escapedTemplate(for: f.meant))
+    }
+
+    private static let sharedRules = fixUps.compactMap(rule)
+    /// Compiled once per fix-up: `fixUp` runs on every partial result (#1875), and compiling a dozen expressions each time was waste.
+    private static let ruleLock = NSLock()
+    nonisolated(unsafe) private static var ruleCache: [String: (NSRegularExpression, String)] = [:]
+    private static func cachedRule(_ f: FixUp) -> (NSRegularExpression, String)? {
+        let key = f.heard + "\u{0}" + f.meant
+        ruleLock.lock(); defer { ruleLock.unlock() }
+        if let r = ruleCache[key] { return r }
+        guard let r = rule(f) else { return nil }
+        if ruleCache.count > 500 { ruleCache = [:] }
+        ruleCache[key] = r
+        return r
+    }
+
+    /// The host's fix-ups first, then the stored extras, then the shared ones.
+    public static func fixUp(_ s: String, extra: [FixUp] = [], defaults: UserDefaults = .standard) -> String {
+        (extra.compactMap(cachedRule) + userFixUps(defaults).compactMap(cachedRule) + sharedRules).reduce(s) { t, r in
+            r.0.stringByReplacingMatches(in: t, range: NSRange(t.startIndex..., in: t), withTemplate: r.1)
+        }
+    }
+
+    /// What a finished dictation becomes: repeats removed, then the fix-ups.
+    public static func clean(_ s: String, extra: [FixUp] = [], defaults: UserDefaults = .standard) -> String {
+        fixUp(removeRepeats(s), extra: extra, defaults: defaults)
+    }
+
+    /// Segments of one dictation, in order, empty ones skipped.
+    public static func join(_ segments: [String]) -> String {
+        segments.reduce("") { merge(base: $0, partial: $1) }
+    }
+}
+
+public enum DictationTimeout {
+    /// Long pauses to think are normal (#377); only a long silence or the hard cap ends listening.
+    public static let silence = 30.0, firstWords = 30.0, total = 600.0
+    public static func shouldStop(now: Double, started: Double, lastPartial: Double?) -> Bool {
+        now - started >= total || (lastPartial.map { now - $0 >= silence } ?? (now - started >= firstWords))
+    }
+}
+
+/// The phrases the recognizer is told to expect (`SFSpeechRecognitionRequest.contextualStrings`): without them "GitHub" came out
+/// "get hub" and the app's own name a different word (#1320). The host adds its names and what is open (`ChatHost.dictationWords`).
+public enum DictationWords {
+    /// Apple suggests about a hundred phrases at most.
+    public static let cap = 100
+
+    public static let shared: [String] = [
+        "GitHub", "TestFlight", "Claude", "Claude Code", "Xcode", "iPad", "MIDI", "Superwhisper",   // setup words (Tailscale, Front Desk, Worker) come from the host's dev build: store binaries must not carry them (check-release.sh)
+        "arpeggio", "triplet", "tempo", "major", "minor", "diminished", "augmented", "seventh", "major seventh", "suspended",
+        "sharp", "flat", "F sharp minor", "C sharp minor", "B flat major", "E flat major",
+    ]
+
+    /// Extra words a host can change without code: UserDefaults `dictationWords`.
+    public static let userWordsKey = "dictationWords"
+
+    /// The host's words first (what is open now matters most), then the stored extras, then the shared ones; blanks and repeats out, at most `cap`.
+    public static func list(host: [String], defaults: UserDefaults = .standard) -> [String] {
+        var seen = Set<String>(), out: [String] = []
+        for w in host + (defaults.stringArray(forKey: userWordsKey) ?? []) + shared {
+            let t = w.trimmingCharacters(in: .whitespacesAndNewlines)
+            guard !t.isEmpty, seen.insert(t.lowercased()).inserted else { continue }
+            out.append(t)
+            if out.count == cap { break }
+        }
+        return out
+    }
+}

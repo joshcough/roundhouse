@@ -1,0 +1,7 @@
+.omc/
+__pycache__/
+node_modules/
+.DS_Store
+.claude/settings.local.json
+*.p8
+.env

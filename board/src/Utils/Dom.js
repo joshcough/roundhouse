@@ -1,0 +1,102 @@
+// The board's only DOM helpers that web-dom does not have. Nothing here writes HTML or a style attribute.
+export const scrollIntoViewById = id => () => {
+  const el = document.getElementById(id);
+  if (el && el.scrollIntoView) el.scrollIntoView({block: "nearest"});
+};
+export const flashById = id => () => {
+  const el = document.getElementById(id);
+  if (!el) return;
+  el.classList.remove("flash");
+  void el.offsetWidth;
+  el.classList.add("flash");
+  setTimeout(() => el.classList.remove("flash"), 1800);
+};
+export const focusById = id => () => {
+  const el = document.getElementById(id);
+  if (el && el.focus) el.focus();
+};
+// A CSS custom property through the CSSOM (#2008: the lanes' widths). The board's CSP (style-src 'self') refuses a
+// style ATTRIBUTE but not this; board/tools/shots.mjs --csp proves it in Brave.
+export const setVar = el => name => value => () => { el.style.setProperty(name, value); };
+// A grip's pointer: its x, and the capture that keeps the moves coming while the finger is off the 9 px line.
+export const pointerX = e => typeof e.clientX === "number" ? e.clientX : 0;
+export const capturePointer = e => () => {
+  const t = e.currentTarget;
+  try { if (t && t.setPointerCapture && e.pointerId != null) t.setPointerCapture(e.pointerId); } catch (_) { /* a pointer already gone */ }
+};
+// #2019: the tab is hidden. Not web-html's visibilityState: its FFI (web-html 4.x) returns document.readyState, so
+// it always parses as Visible.
+export const pageHidden = () => document.visibilityState === "hidden";
+// The dock layout's drags (docs/plans/2026-12-11-board-dock-layout.md): the pointer's y, an element's box, and
+// whether a pointerdown began on a control (a title line's ⋯ / × / List / Graph buttons are not drag handles).
+export const pointerY = e => typeof e.clientY === "number" ? e.clientY : 0;
+export const boundingRect = el => () => { const r = el.getBoundingClientRect(); return {left: r.left, top: r.top, width: r.width, height: r.height}; };
+export const onControl = e => { const t = e.target; return !!(t && t.closest && t.closest("button, input, select, textarea, a")); };
+// Only the main button starts a drag (a right- or ctrl-click's pointerup can be eaten by the context menu); no button
+// held any more ends it.
+export const pointerButton = e => typeof e.button === "number" ? e.button : 0;
+export const pointerButtons = e => typeof e.buttons === "number" ? e.buttons : 1;
+// Enter presses a focused control only inside a lane's ⋯ menu (Move to by keyboard), or on the ⋯ itself; elsewhere a
+// button keeps the focus a click left there and Enter stays the row cursor's Open.
+export const inLaneMenu = e => { const t = e.target; return !!(t && t.closest && (t.closest(".lane-menu") || t.closest(".lane-btn[aria-expanded]"))); };
+// A Copy button (Component.Markdown): the exact text on the clipboard. navigator.clipboard where the page has it (a
+// secure context; WKWebView and Safari want the click's user activation, so this runs in the click's own turn), else
+// a hidden textarea and execCommand("copy"). The button gets data-copied (its "Copied" word, by CSS) for 1.5 s; Halogen
+// never sets that attribute, so it leaves it alone.
+const copyFallback = text => {
+  const ta = document.createElement("textarea");
+  ta.value = text;
+  ta.setAttribute("readonly", "");
+  ta.className = "copy-scratch";
+  document.body.appendChild(ta);
+  ta.select();
+  try { ta.setSelectionRange(0, text.length); } catch (_) { /* not every engine */ }
+  let ok = false;
+  try { ok = document.execCommand("copy"); } catch (_) { ok = false; }
+  document.body.removeChild(ta);
+  return ok;
+};
+export const copyText = text => e => () => {
+  const t = e && e.target;
+  const btn = t && t.closest ? t.closest(".copy-btn") : null;
+  const mark = ok => {
+    if (!btn) return;
+    btn.setAttribute("data-copied", ok ? "yes" : "no");
+    clearTimeout(btn._copyTimer);
+    btn._copyTimer = setTimeout(() => btn.removeAttribute("data-copied"), 1500);
+  };
+  if (navigator.clipboard && navigator.clipboard.writeText && window.isSecureContext !== false) {
+    navigator.clipboard.writeText(text).then(() => mark(true), () => mark(copyFallback(text)));
+  } else {
+    mark(copyFallback(text));
+  }
+};
+
+// The chat box (#composer) grows with its text, up to 40% of the window, then scrolls. Text arrives in many ways, so:
+// input and paste events, focus, a wrapped value setter (script or dictation setting .value), and while focused a 250 ms
+// check of scrollHeight (dictation that inserts text with no event at all). The height goes through the CSSOM (the CSP
+// refuses a style attribute). `rule` is Component.ChatHelpers.composerHeight.
+export const growComposer = rule => () => {
+  const fit = el => {
+    if (!el || el.id !== "composer") return;
+    if (!el.offsetParent) { el.style.height = ""; return; } // hidden pane: nothing to measure (it is fitted on focus)
+    el.style.height = "auto"; // natural one-row height, so scrollHeight is the content's
+    const cap = Math.round(window.innerHeight * 0.4);
+    const edge = el.offsetHeight - el.clientHeight; // the borders (the box is border-box)
+    const want = rule(el.scrollHeight + edge)(cap);
+    el.style.height = want + "px";
+    el.style.overflowY = el.scrollHeight + edge > cap ? "auto" : "hidden";
+  };
+  const comp = () => document.getElementById("composer");
+  let timer = null, last = -1;
+  const tick = () => { const el = comp(); if (!el) return; const h = el.scrollHeight + "/" + el.value.length + "/" + window.innerHeight; if (h !== last) { last = h; fit(el); } };
+  document.addEventListener("input", e => fit(e.target), true);
+  document.addEventListener("paste", e => setTimeout(() => fit(e.target), 0), true);
+  document.addEventListener("focusin", e => { if (e.target && e.target.id === "composer") { fit(e.target); last = -1; if (!timer) timer = setInterval(tick, 250); } });
+  document.addEventListener("focusout", e => { if (e.target && e.target.id === "composer") { if (timer) { clearInterval(timer); timer = null; } setTimeout(() => fit(comp()), 0); } });
+  window.addEventListener("resize", () => fit(comp()));
+  const proto = HTMLTextAreaElement.prototype, d = Object.getOwnPropertyDescriptor(proto, "value");
+  if (d && d.set) Object.defineProperty(proto, "value", { get: d.get, configurable: true, set(v) { d.set.call(this, v); if (this.id === "composer") fit(this); } });
+  // Halogen draws the box after the page starts; fit it when it appears (and after a send empties it)
+  new MutationObserver(() => { const el = comp(); if (el && !el.dataset.fitted) { el.dataset.fitted = "1"; fit(el); } }).observe(document.body, {childList: true, subtree: true});
+};

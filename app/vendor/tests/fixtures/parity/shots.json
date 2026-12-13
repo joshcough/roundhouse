@@ -1,0 +1,23 @@
+{
+  "outgoing": [
+    {"text": "what do you see?", "paths": [], "expected": "what do you see?"},
+    {"text": "what do you see?", "paths": ["/tmp/a.jpg"], "expected": "what do you see?\n(screenshot: /tmp/a.jpg)"},
+    {"text": "", "paths": ["/tmp/a.jpg", "/tmp/b.png"], "expected": "(screenshot only)\n(screenshot: /tmp/a.jpg)\n(screenshot: /tmp/b.png)"},
+    {"text": "two lines\nhere", "paths": ["/Users/j/x y.png"], "expected": "two lines\nhere\n(screenshot: /Users/j/x y.png)"}
+  ],
+  "display": [
+    {"input": "plain words", "expected": "plain words"},
+    {"input": "what do you see?\n(screenshot: /tmp/a.jpg)", "expected": "what do you see? 📷"},
+    {"input": "(screenshot only)\n(screenshot: /tmp/a.jpg)\n(screenshot: /tmp/b.png)", "expected": "📷📷"},
+    {"input": "look\n(screenshot: /tmp/a.jpg)\n(screenshot: /tmp/b.png)", "expected": "look 📷📷"}
+  ],
+  "clock": {
+    "tz": "UTC",
+    "now": 1790000000000,
+    "cases": [
+      {"t": 1789999000000, "expected": "13:56 · "},
+      {"t": 1789900000000, "expected": "Sep 20 10:26 · "},
+      {"t": 0, "expected": ""}
+    ]
+  }
+}

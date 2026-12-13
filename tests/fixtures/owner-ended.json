@@ -1,0 +1,9 @@
+{
+  "_": "msg 213 (2026-12-12), scrubbed: a worker that started background waits and reported; hours later the main session's Stop list named the waits, so they were made with no parent and sat running. owner.bg is the worker's own background work (bg events and its transcript).",
+  "owner": {"id": "ad863bec1faf43b42", "auto": true, "label": "Fix flaky watcher pid-lock test", "model": "opus-5-5", "state": "done", "brief": "", "messages": [], "agentType": "", "turns": 0, "session": "s1", "bg": ["buckm7isv", "b13vtupw2", "bmmvusuwf"], "act": {"text": "Finished: report delivered"}},
+  "listed": [
+    {"id": "b13vtupw2", "type": "shell", "status": "running", "label": "Wait for final loaded proof", "cmd": "F=$DIR/buckm7isv.output; until grep -q \"load aver\" $F; do sleep 5; done; cat $F"},
+    {"id": "bmmvusuwf", "type": "shell", "status": "running", "label": "Wait for final loaded proof", "cmd": "F=$DIR/buckm7isv.output; until grep -q \"load aver\" $F; do sleep 5; done; cat $F"},
+    {"id": "bmain0001", "type": "shell", "status": "running", "label": "Main session's own build"}
+  ]
+}

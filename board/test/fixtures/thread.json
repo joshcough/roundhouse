@@ -1,0 +1,54 @@
+{
+ "app": "chat",
+ "rev": "K75N3-fBZs5KsytAFzj5Oa",
+ "rows": [
+  {
+   "kind": "note",
+   "id": 1,
+   "t": 1797171272501,
+   "from": "terminal",
+   "text": "**Build 41** is signed:\n- uploaded to TestFlight\n- `NR Store Test` installed\n\nScreenshot below; [release notes](https://example.org/notes). <b>not bold</b>",
+   "images": [
+    {
+     "id": "img_mxlxdgrz7589798359",
+     "w": 160,
+     "h": 96
+    }
+   ]
+  },
+  {
+   "kind": "note",
+   "id": 2,
+   "t": 1797171274136,
+   "from": "terminal",
+   "text": "Morning. Two builds are running; the Piano one needs your App Store record first. https://example.org/notes"
+  },
+  {
+   "kind": "note",
+   "id": 3,
+   "t": 1797171274308,
+   "from": "terminal",
+   "text": "The Piano build is uploaded.\nQUESTION: Submit it for review tonight? Options: tonight | tomorrow morning (recommended) [default: tomorrow morning; expires: 2h]\nQUESTION: Add the dark icon too?"
+  },
+  {
+   "kind": "msg",
+   "id": 1,
+   "t": 1797171274391,
+   "text": "Sent from the board",
+   "device": "board",
+   "receivedAt": 1797171274391,
+   "deliveredAt": null,
+   "readAt": null
+  },
+  {
+   "kind": "note",
+   "id": 4,
+   "t": 1797171274392,
+   "from": "terminal",
+   "text": "Claude isn't running on the Mac (not seen since the bridge started). #1 is saved and Claude will get it when it starts.",
+   "auto": true
+  }
+ ],
+ "more": false,
+ "build": "24defabc5c285b5c"
+}

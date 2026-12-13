@@ -1,0 +1,148 @@
+{
+ "last": 10,
+ "checkedAt": 1797066595026,
+ "changes": [
+  {
+   "id": "shop-api!41",
+   "title": "Rate limiter",
+   "state": "open",
+   "ref": "!41",
+   "repo": "shop-api",
+   "source": "rate-limit",
+   "target": "main",
+   "url": "https://git.example/shop-api/-/merge_requests/41",
+   "pipeline": "running",
+   "approvals": {
+    "have": 1,
+    "need": 2
+   },
+   "comments": {
+    "open": 2,
+    "total": 5
+   },
+   "agent": "w1",
+   "agentLabel": "Piano store build",
+   "created": 1797066594596,
+   "rev": 1,
+   "role": "mine",
+   "depth": 0,
+   "kids": [
+    "shop-api!42"
+   ],
+   "look": [
+    "comments"
+   ],
+   "fix": {
+    "text": "Fix change shop-api!41: 2 new comments"
+   }
+  },
+  {
+   "id": "shop-api!42",
+   "title": "Rate limiter: config",
+   "state": "draft",
+   "ref": "!42",
+   "repo": "shop-api",
+   "source": "rate-limit-config",
+   "target": "rate-limit",
+   "parent": "shop-api!41",
+   "pipeline": "failed",
+   "conflicts": true,
+   "created": 1797066594663,
+   "rev": 2,
+   "role": "mine",
+   "depth": 1,
+   "kids": [
+    "shop-api!43"
+   ],
+   "then": "main",
+   "look": [
+    "pipeline",
+    "conflicts"
+   ],
+   "fix": {
+    "text": "Fix change shop-api!42: pipeline failed"
+   }
+  },
+  {
+   "id": "shop-api!43",
+   "title": "Rate limiter: docs",
+   "state": "open",
+   "ref": "!43",
+   "repo": "shop-api",
+   "source": "rate-limit-docs",
+   "target": "rate-limit-config",
+   "parent": "shop-api!42",
+   "pipeline": "passed",
+   "created": 1797066594724,
+   "rev": 3,
+   "role": "mine",
+   "depth": 2,
+   "then": "main"
+  },
+  {
+   "id": "old-tool!3",
+   "title": "Kept despite the filters",
+   "state": "open",
+   "ref": "!3",
+   "repo": "old-tool",
+   "keep": true,
+   "created": 1797066594966,
+   "rev": 7,
+   "role": "mine",
+   "depth": 0,
+   "pin": "keep",
+   "filtered": "repo"
+  },
+  {
+   "id": "lib-core#7",
+   "title": "Parse dates in the user's zone",
+   "state": "open",
+   "ref": "#7",
+   "repo": "lib-core",
+   "source": "fix/zones",
+   "target": "main",
+   "author": "dana",
+   "url": "https://git.example/lib-core/pull/7",
+   "pipeline": "passed",
+   "role": "review",
+   "created": 1797066594785,
+   "rev": 4,
+   "depth": 0
+  },
+  {
+   "id": "infra#5",
+   "title": "Bump the runner image",
+   "state": "open",
+   "ref": "#5",
+   "repo": "infra",
+   "source": "chore/runner",
+   "target": "main",
+   "author": "lee",
+   "role": "watch",
+   "created": 1797066594844,
+   "rev": 5,
+   "depth": 0
+  },
+  {
+   "id": "shop-api!39",
+   "title": "Old cleanup",
+   "state": "merged",
+   "ref": "!39",
+   "repo": "shop-api",
+   "endedAt": 1797066594904,
+   "created": 1797066594904,
+   "rev": 6,
+   "role": "mine",
+   "depth": 0
+  }
+ ],
+ "filters": {
+  "ignoreRepos": [
+   "old-tool"
+  ],
+  "maxAgeDays": 365
+ },
+ "hidden": {
+  "repo": 1
+ }
+}

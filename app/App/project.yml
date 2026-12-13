@@ -1,0 +1,185 @@
+name: RoundhouseChat
+options:
+  bundleIdPrefix: com.joshcough
+  deploymentTarget:
+    iOS: "17.0"
+# Signing: your Apple team id goes in App/Signing.local.xcconfig (gitignored; copy Signing.local.xcconfig.example),
+# or set ROUNDHOUSE_TEAM_ID and tools/build-ipad.sh writes that file for you.
+configFiles:
+  Debug: Signing.xcconfig
+  Release: Signing.xcconfig
+packages:
+  BridgeChat:
+    path: ../vendor/BridgeChat
+  RoundhouseUI:   # RoundhouseUI (the shared palette, #1443), a frozen copy (#1957)
+    path: ../vendor/RoundhouseUI
+# Two apps from the same sources:
+#   RoundhouseChat      dev: com.joshcough.nightroll.chat.dev, direct installs (tools/build-ipad.sh). NEVER change the id.
+#   RoundhouseChatProd  TestFlight (internal group only, the user's builds while away from home Wi-Fi): bundle id STORE_BUNDLE_ID,
+#                      Release, the same chat; tools/testflight.sh archives and uploads it, tools/check-release.sh audits it.
+targetTemplates:
+  ChatApp:
+    type: application
+    platform: iOS
+    sources:
+      - Sources
+      - Assets.xcassets
+      # The bundled web board (native shell step 2): bridge/board vendored with BridgeChat by tools/bridgechat-sync.sh, a folder
+      # reference, so the bundle gets Board/ as it is; BoardShell's nr-board:// scheme handler serves it.
+      - path: ../vendor/Board
+        type: folder
+        buildPhase: resources
+    dependencies:
+      - package: BridgeChat
+        product: BridgeChat
+      - package: BridgeChat
+        product: BridgeChatDictation
+      - package: RoundhouseUI
+        product: RoundhouseUI
+    # Push (Claude's notes and Allow/Deny cards): automatic signing makes an explicit App ID + profile only for a declared capability.
+    attributes:
+      SystemCapabilities:
+        com.apple.Push:
+          enabled: 1
+    info:
+      properties:
+        CFBundleDisplayName: Roundhouse
+        CFBundleShortVersionString: $(MARKETING_VERSION)
+        CFBundleVersion: $(CURRENT_PROJECT_VERSION)
+        NSCameraUsageDescription: Roundhouse uses the camera so you can take a photo and attach it to a message.
+        NSMicrophoneUsageDescription: Roundhouse listens to your voice so you can dictate messages.
+        NSSpeechRecognitionUsageDescription: Roundhouse uses speech recognition so you can dictate messages.
+        UILaunchScreen: {}
+        UIUserInterfaceStyle: Dark
+        # The Allow/Deny cards POST to the bridge's tailnet decision listener (plain http, BRIDGE_DECIDE_ADDR).
+        # On the Mac (#1861) the bridge is plain http on 127.0.0.1:8787.
+        NSAppTransportSecurity:
+          NSAllowsLocalNetworking: true
+          NSExceptionDomains:
+            127.0.0.1:
+              NSExceptionAllowsInsecureHTTPLoads: true
+            # Plain http to your Mac over Tailscale (BRIDGE_DECIDE_ADDR) needs its tailnet IP here, e.g.
+            #   100.x.y.z:
+            #     NSExceptionAllowsInsecureHTTPLoads: true
+            # https through `tailscale serve` (*.ts.net) needs no entry.
+        UISupportedInterfaceOrientations:
+          - UIInterfaceOrientationPortrait
+        UISupportedInterfaceOrientations~ipad:
+          - UIInterfaceOrientationPortrait
+          - UIInterfaceOrientationPortraitUpsideDown
+          - UIInterfaceOrientationLandscapeLeft
+          - UIInterfaceOrientationLandscapeRight
+    settings:
+      base:
+        CODE_SIGN_STYLE: Automatic
+        TARGETED_DEVICE_FAMILY: "1,2"
+        SWIFT_VERSION: "5.9"
+        GENERATE_INFOPLIST_FILE: NO
+        ENABLE_USER_SCRIPT_SANDBOXING: NO
+        ASSETCATALOG_COMPILER_GLOBAL_ACCENT_COLOR_NAME: AccentColor
+        ASSETCATALOG_COMPILER_APPICON_NAME: AppIcon
+targets:
+  RoundhouseChat:
+    templates: [ChatApp]
+    entitlements:
+      path: DirectInstall.entitlements
+      properties:
+        aps-environment: development   # xcodegen writes the file from here
+        # Cards break through a Focus (2026-12-09 plan O5). Automatic signing adds it to the dev App ID. The TestFlight target
+        # gets it only after its manual "<id> AppStore" profile is regenerated with Time Sensitive Notifications (to-do from #2006).
+        com.apple.developer.usernotifications.time-sensitive: true
+    info:
+      path: Info.plist
+      properties:
+        # Its own name next to the TestFlight app's (code review of #2006): two apps called "Roundhouse" leave Siri's
+        # "Tell Claude in Roundhouse" to pick one. Home screen and Siri: "Roundhouse Dev". The old names (the app was
+        # "NR Chat" until 2026-12-10) stay as alternatives so Siri still knows them.
+        CFBundleDisplayName: Roundhouse Dev
+        INAlternativeAppNames:
+          - INAlternativeAppName: Agent Console Dev
+          - INAlternativeAppName: NR Chat Dev
+          - INAlternativeAppName: Blue Moon Chat Dev
+    settings:
+      base:
+        # Dev-only, never the App Store: one direct-install id.
+        PRODUCT_BUNDLE_IDENTIFIER: com.joshcough.nightroll.chat.dev
+        MARKETING_VERSION: "1.0"
+        CURRENT_PROJECT_VERSION: "1"
+  RoundhouseChatProd:
+    templates: [ChatApp]
+    # Xcode swaps development for production when it signs the TestFlight archive.
+    entitlements:
+      path: Prod.entitlements
+      properties:
+        aps-environment: development
+    info:
+      path: Info-Prod.plist
+      properties:
+        ITSAppUsesNonExemptEncryption: false
+        # Siri also answers to the full name (code review of #2006): "Tell Claude in Roundhouse", and to the
+        # old names (the app was "NR Chat" until 2026-12-10).
+        INAlternativeAppNames:
+          - INAlternativeAppName: Agent Console
+          - INAlternativeAppName: NR Chat
+          - INAlternativeAppName: Blue Moon Chat
+        NSLocalNetworkUsageDescription: Roundhouse connects to the Claude bridge on your Mac.
+    settings:
+      base:
+        # THE one place the store bundle id lives: tools/check-release.sh and tools/testflight.sh read it from
+        # this line.
+        STORE_BUNDLE_ID: com.joshcough.nightroll   # the unused "Blue Moon Legacy" record while away (#1889); was com.joshcough.nightroll.chat
+        PRODUCT_BUNDLE_IDENTIFIER: $(STORE_BUNDLE_ID)
+        # Version and build live here (tools/testflight.sh <build> passes its own CURRENT_PROJECT_VERSION to
+        # xcodebuild and edits nothing; this one is for local builds).
+        MARKETING_VERSION: "1.0"
+        CURRENT_PROJECT_VERSION: "5"
+  # Unit tests (O4, #2006): the Siri / Shortcuts intents against BridgeChat's in-process StubBridge, never the real bridge.
+  # tools/unittest.sh runs them on a simulator.
+  RoundhouseChatTests:
+    type: bundle.unit-test
+    platform: iOS
+    sources: [Tests]
+    dependencies:
+      - target: RoundhouseChat
+      - package: BridgeChat
+        product: BridgeChat
+      - package: BridgeChat
+        product: BridgeChatTestSupport
+    settings:
+      base:
+        PRODUCT_BUNDLE_IDENTIFIER: com.joshcough.nightroll.chat.tests
+        GENERATE_INFOPLIST_FILE: YES
+        SWIFT_VERSION: "5.9"
+  # The log sits at its end (#1483, #1484, #1487): XCUITests against BridgeChat's in-process StubBridge, never the real bridge.
+  # tools/uitest.sh runs them on a simulator.
+  RoundhouseChatUITests:
+    type: bundle.ui-testing
+    platform: iOS
+    sources: [UITests]
+    dependencies:
+      - target: RoundhouseChat
+      - package: BridgeChat
+        product: BridgeChat
+      - package: BridgeChat
+        product: BridgeChatTestSupport
+    settings:
+      base:
+        PRODUCT_BUNDLE_IDENTIFIER: com.joshcough.nightroll.chat.uitests
+        GENERATE_INFOPLIST_FILE: YES
+        TEST_TARGET_NAME: RoundhouseChat
+schemes:
+  RoundhouseChatProd:
+    build:
+      targets:
+        RoundhouseChatProd: all
+    archive:
+      config: Release
+  RoundhouseChat:
+    build:
+      targets:
+        RoundhouseChat: all
+        RoundhouseChatUITests: [test]
+        RoundhouseChatTests: [test]
+    test:
+      targets: [RoundhouseChatUITests, RoundhouseChatTests]
+

@@ -1,0 +1,203 @@
+import XCTest
+import WebKit
+import BridgeChat
+import BridgeChatTestSupport
+@testable import RoundhouseChat
+
+/// The iPad's board shell (the native-shell plan, step 2, done-test 4): which window shows,
+/// the scheme handler's table and headers, the message gate, the navigation rule (SEC-2), the start script, and in a real
+/// WebKit page: the CSP from the scheme handler (D2) and a round trip through the relay to a StubBridge.
+@MainActor
+final class BoardShellTests: XCTestCase {
+    private let mac = (url: URL(string: "http://127.0.0.1:8788/board/")!, token: String?.none)
+
+    private func decide(onMac: Bool = false, hosted: Bool = false, macBoard: (url: URL, token: String?)? = nil,
+                        seen: Bool? = true) -> Shell.Decision {
+        Shell.decide(onMac: onMac, hostedTests: hosted, macBoard: macBoard, seen: seen)
+    }
+
+    // MARK: Shell.current (steps 3 to 5: the app is the board)
+
+    func testTheMacKeepsStepOne() {
+        XCTAssertEqual(decide(onMac: true, macBoard: mac), .shell(.mac(url: mac.url, token: nil)))
+        XCTAssertEqual(decide(onMac: true, macBoard: nil), .shell(.board), "a Mac on another machine's bridge: the bundled board (Q8)")
+        XCTAssertEqual(decide(onMac: true, macBoard: nil, seen: false), .oldBridge)
+    }
+
+    func testEveryOtherDeviceShowsTheBundledBoard() {
+        XCTAssertEqual(decide(), .shell(.board), "iPad and iPhone alike: no setting, no native window")
+        XCTAssertEqual(decide(seen: false), .oldBridge, "the bridge said no appBoard (older than step 2, or its board off)")
+        XCTAssertEqual(decide(seen: nil), .ask, "nothing remembered: one status read first")
+    }
+
+    func testAnUnknownAnswerIsTheBoardAfterTheWait() {
+        XCTAssertEqual(ChatScreen.screen(for: .ask), .deciding)
+        XCTAssertEqual(ChatScreen.screen(for: .ask, asked: true), .shell(.board))
+        XCTAssertEqual(ChatScreen.screen(for: .oldBridge, asked: true), .oldBridge)
+        XCTAssertEqual(ChatScreen.screen(for: .none), .empty)
+    }
+
+    func testHostedTestsShowNothing() {
+        XCTAssertEqual(decide(hosted: true), .none)
+        XCTAssertNil(Shell.current())   // this process hosts the unit tests
+    }
+
+    func testTheAnswerIsRememberedPerAddress() throws {
+        let d = try XCTUnwrap(UserDefaults(suiteName: "board-seen-\(UUID().uuidString)"))
+        let a = URL(string: "http://127.0.0.1:8791")!, b = URL(string: "https://mac.tail.ts.net/claude")!
+        XCTAssertNil(Shell.seen(a, defaults: d))
+        Shell.remember(true, for: a, defaults: d)
+        Shell.remember(false, for: b, defaults: d)
+        XCTAssertEqual(Shell.seen(a, defaults: d), true)
+        XCTAssertEqual(Shell.seen(b, defaults: d), false)
+        Shell.remember(false, for: a, defaults: d)
+        XCTAssertEqual(Shell.seen(a, defaults: d), false)
+    }
+
+    /// NC-4: an answer is remembered only for the address the monitor last read status from.
+    func testOnlyTheCurrentAddressIsRemembered() throws {
+        let name = "board-seen2-\(UUID().uuidString)"
+        let d = try XCTUnwrap(UserDefaults(suiteName: name))
+        defer { d.removePersistentDomain(forName: name) }
+        let old = URL(string: "http://127.0.0.1:8791")!, new = URL(string: "http://127.0.0.1:8792")!
+        d.set(old.absoluteString, forKey: BridgeMonitor.bridgeSeenKey)
+        Shell.rememberIfCurrent(reached: true, appBoard: true, for: new, defaults: d)
+        XCTAssertNil(Shell.seen(new, defaults: d), "stale caps from the old bridge are not the new address's answer")
+        Shell.rememberIfCurrent(reached: true, appBoard: true, for: old, defaults: d)
+        XCTAssertEqual(Shell.seen(old, defaults: d), true)
+        d.set(new.absoluteString, forKey: BridgeMonitor.bridgeSeenKey)
+        Shell.rememberIfCurrent(reached: false, appBoard: true, for: new, defaults: d)
+        XCTAssertNil(Shell.seen(new, defaults: d), "no good read: nothing remembered")
+    }
+
+    // MARK: the scheme handler
+
+    private func answer(_ s: String, method: String = "GET") -> HTTPURLResponse { BoardShell.answer(url: URL(string: s), method: method, folder: BoardShell.folder).0 }
+
+    func testTheSchemeHandlerServesTheTableOnly() {
+        for p in BoardShell.files.keys { XCTAssertEqual(answer("nr-board://app" + p).statusCode, 200, p) }
+        XCTAssertEqual(answer("nr-board://app/board/VERSION").statusCode, 404, "a file in the folder but not in the table")
+        XCTAssertEqual(answer("nr-board://app/board/SOURCE").statusCode, 404)
+        XCTAssertEqual(answer("nr-board://app/board/../board/board.js").statusCode, 404)
+        XCTAssertEqual(answer("nr-board://app/board").statusCode, 404)
+        XCTAssertEqual(answer("nr-board://app/v1/status").statusCode, 404)
+        XCTAssertEqual(answer("nr-board://evil/board/").statusCode, 404, "host app only")
+        XCTAssertEqual(answer("nr-board://app:8/board/").statusCode, 404)
+        XCTAssertEqual(answer("http://app/board/").statusCode, 404)
+        XCTAssertEqual(answer("nr-board://app/board/", method: "POST").statusCode, 405)
+    }
+
+    func testTheDocumentCarriesTheCSPWithNoNetwork() {
+        let doc = answer("nr-board://app/board/")
+        let csp = doc.value(forHTTPHeaderField: "Content-Security-Policy") ?? ""
+        XCTAssertTrue(csp.contains("connect-src 'none'"), csp)
+        XCTAssertFalse(csp.contains("connect-src 'self'"))
+        XCTAssertTrue(csp.contains("default-src 'none'") && csp.contains("script-src 'self'") && csp.contains("frame-ancestors 'none'"))
+        XCTAssertEqual(doc.value(forHTTPHeaderField: "Content-Type"), "text/html; charset=utf-8")
+        XCTAssertEqual(doc.value(forHTTPHeaderField: "X-Frame-Options"), "DENY")
+        XCTAssertEqual(doc.value(forHTTPHeaderField: "Cache-Control"), "no-store")
+        let js = answer("nr-board://app/board/board.js")
+        XCTAssertEqual(js.value(forHTTPHeaderField: "Content-Type"), "text/javascript; charset=utf-8")
+        XCTAssertEqual(js.value(forHTTPHeaderField: "X-Content-Type-Options"), "nosniff")
+        XCTAssertNil(js.value(forHTTPHeaderField: "Content-Security-Policy"))
+    }
+
+    // MARK: the gate, navigation, the start script
+
+    func testTheMessageGate() {
+        XCTAssertTrue(BoardShell.accepts(mainFrame: true, scheme: "nr-board", host: "app", port: 0))
+        XCTAssertFalse(BoardShell.accepts(mainFrame: false, scheme: "nr-board", host: "app", port: 0), "a frame")
+        XCTAssertFalse(BoardShell.accepts(mainFrame: true, scheme: "https", host: "app", port: 0))
+        XCTAssertFalse(BoardShell.accepts(mainFrame: true, scheme: "nr-board", host: "evil", port: 0))
+        XCTAssertFalse(BoardShell.accepts(mainFrame: true, scheme: "", host: "", port: 0), "an opaque origin")
+        XCTAssertFalse(BoardShell.accepts(mainFrame: true, scheme: "http", host: "127.0.0.1", port: 8788))
+    }
+
+    func testOnlyATappedLinkOpensOutside() {
+        let mr = URL(string: "https://gitlab.com/x/-/merge_requests/1")!
+        XCTAssertEqual(BoardShell.navigation(mr, type: .linkActivated), .openOutside(mr))
+        XCTAssertEqual(BoardShell.navigation(URL(string: "mailto:a@b.c")!, type: .linkActivated), .openOutside(URL(string: "mailto:a@b.c")!))
+        for t: WKNavigationType in [.other, .formSubmitted, .reload, .backForward, .formResubmitted] {
+            XCTAssertEqual(BoardShell.navigation(mr, type: t), .cancel, "the same address, type \(t.rawValue): opens nothing")
+        }
+        XCTAssertEqual(BoardShell.navigation(URL(string: "nr-board://app/board/#/todos")!, type: .other), .allow)
+        XCTAssertEqual(BoardShell.navigation(URL(string: "nr-board://app/board/")!, type: .reload), .allow)
+        XCTAssertEqual(BoardShell.navigation(URL(string: "nr-board://evil/board/")!, type: .linkActivated), .cancel)
+        XCTAssertEqual(BoardShell.navigation(URL(string: "javascript:alert(1)")!, type: .linkActivated), .cancel)
+        XCTAssertEqual(BoardShell.navigation(URL(string: "tel:123")!, type: .linkActivated), .cancel)
+        XCTAssertEqual(BoardShell.navigation(URL(string: "about:blank")!, type: .other), .cancel)
+        XCTAssertEqual(BoardShell.navigation(nil, type: .linkActivated), .cancel)
+    }
+
+    func testTheStartScriptHoldsNoToken() {
+        let s = BoardShell.startScript
+        XCTAssertTrue(s.contains("window.nrNativeShell = true"))
+        XCTAssertTrue(s.contains("Notification"))
+        XCTAssertTrue(s.contains("nr-app"))
+        XCTAssertFalse(s.lowercased().contains("token"))
+        XCTAssertFalse(s.contains("localStorage"))
+    }
+
+    // MARK: a real page
+
+    /// D2 rests on this: WebKit applies the CSP that the scheme handler's HTTPURLResponse carries. An image from elsewhere
+    /// and a fetch of the bridge's address are each blocked with a violation (img-src, connect-src), the fetch rejects, and
+    /// a scripted navigation leaves the page where it is and opens nothing (SEC-2).
+    func testCSPHoldsOnTheScheme() async throws {
+        let page = BoardShellPage(relay: BoardRelay(config: { BridgeConfig(baseURL: URL(string: "http://127.0.0.1:9")!, sessionKey: "t") }))
+        var opened: [URL] = []
+        page.openOutside = { opened.append($0) }
+        let host = UIWindow(frame: CGRect(x: 0, y: 0, width: 800, height: 600))
+        page.webView.frame = host.bounds
+        host.addSubview(page.webView)
+        page.load()
+        try await waitLoaded(page)
+        let r = try await page.webView.callAsyncJavaScript(BoardShellPage.probeScript, arguments: ["bridge": "http://127.0.0.1:8788/v1/status"], contentWorld: .page) as? String
+        let o = try XCTUnwrap(r.flatMap { try? JSONSerialization.jsonObject(with: Data($0.utf8)) } as? [String: Any], r ?? "nil")
+        let v = (o["violations"] as? [String]) ?? []
+        XCTAssertTrue(v.contains { $0.hasPrefix("img-src") }, "img-src violation: \(v)")
+        XCTAssertTrue(v.contains { $0.hasPrefix("connect-src") }, "connect-src violation: \(v)")
+        XCTAssertTrue((o["fetch"] as? String ?? "").hasPrefix("rejected"), "\(o)")
+        XCTAssertEqual(o["stayed"] as? Bool, true, "\(o)")
+        XCTAssertTrue(opened.isEmpty, "a scripted navigation opens nothing: \(opened)")
+        let shell = try await page.webView.evaluateJavaScript("typeof window.Notification + ',' + window.nrNativeShell + ',' + document.documentElement.classList.contains('nr-app')") as? String
+        XCTAssertEqual(shell, "undefined,true,true")
+    }
+
+    /// The page's message reaches the bridge through the relay, with the app's headers and x-nr-board: app; a decision does not.
+    func testARoundTripThroughTheRelay() async throws {
+        let stub = StubBridge(); try stub.start(); defer { stub.stop() }
+        stub.setAppBoard()
+        let base = URL(string: stub.url)!
+        let page = BoardShellPage(relay: BoardRelay(config: { var c = BridgeConfig(baseURL: base, token: "tok", sessionKey: "t"); c.appId = "chat"; return c }))
+        let host = UIWindow(frame: CGRect(x: 0, y: 0, width: 800, height: 600))
+        page.webView.frame = host.bounds
+        host.addSubview(page.webView)
+        page.load()
+        try await waitLoaded(page)
+        let js = """
+        const r = await webkit.messageHandlers.nrBridge.postMessage({v: 1, id: "t1", method: "GET", path: "/v1/status", want: "json", body: null, bodyType: null, bodyBase64: false});
+        const d = await webkit.messageHandlers.nrBridge.postMessage({v: 1, id: "t2", method: "POST", path: "/v1/asks/abcdefgh12", want: "json", body: "{\\"decision\\":\\"allow\\"}", bodyType: "application/json", bodyBase64: false});
+        let bad = "answered";
+        try { await webkit.messageHandlers.nrBridge.postMessage({v: 2}); } catch (e) { bad = "rejected"; }
+        return JSON.stringify({s: r.status, appBoard: JSON.parse(r.body).appBoard, d: d.status, code: JSON.parse(d.body).error.code, bad});
+        """
+        let r = try await page.webView.callAsyncJavaScript(js, contentWorld: .page) as? String
+        let o = try XCTUnwrap(r.flatMap { try? JSONSerialization.jsonObject(with: Data($0.utf8)) } as? [String: Any], r ?? "nil")
+        XCTAssertEqual(o["s"] as? Int, 200)
+        XCTAssertEqual(o["appBoard"] as? Bool, true)
+        XCTAssertEqual(o["d"] as? Int, 403)
+        XCTAssertEqual(o["code"] as? String, "app-board")
+        XCTAssertEqual(o["bad"] as? String, "rejected")
+        let h = try XCTUnwrap(stub.lastHeaders(path: "/v1/status"))
+        XCTAssertEqual(h["x-nr-board"], "app")
+        XCTAssertEqual(h["x-nr-app"], "chat")
+        XCTAssertEqual(h["authorization"], "Bearer tok")
+        XCTAssertTrue(stub.requests(method: "POST", pathPrefix: "/v1/asks").isEmpty, "a decision never leaves the device")
+    }
+
+    private func waitLoaded(_ page: BoardShellPage) async throws {
+        for _ in 0..<100 where !page.loaded { try await Task.sleep(for: .milliseconds(100)) }
+        XCTAssertTrue(page.loaded, "the bundled board loaded")
+    }
+}

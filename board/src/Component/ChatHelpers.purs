@@ -1,0 +1,361 @@
+-- | The chat pane's pure logic: his words without an app's context block, the bubbles with day/time separators and the
+-- | routine acks folded (they are ticks, as in Roundhouse), the ticks, links, what Return does, when Send may send, the
+-- | count on the hidden pane's button, and merging the thread's pages.
+module Component.ChatHelpers
+  ( Item(..)
+  , Tick(..)
+  , items
+  , tickOf
+  , tickLook
+  , typing
+  , typingMaxAge
+  , Piece(..)
+  , pieces
+  , short
+  , maxChars
+  , canSend
+  , ReturnKey(..)
+  , returnKey
+  , unseen
+  , composerRows
+  , composerHeight
+  , mergeRows
+  , oldestT
+  , newestNoteT
+  , noteImages
+  , msgShots
+  , reactions
+  , reactionAfter
+  , noteReaction
+  , setReaction
+  , keepReactions
+  , Reply
+  , ReplyRows
+  , replyOf
+  , replyChip
+  , replyBody
+  , agentReply
+  , changeReply
+  , quoteWho
+  , lastNoteReply
+  , dictatedDraft
+  , SendPlan(..)
+  , sendPlan
+  ) where
+
+import Prelude
+
+import Data.Generic.Rep (class Generic)
+import Data.Show.Generic (genericShow)
+
+import Bridge.Types.Image (Image, shotImage)
+import Component.ShotHelpers (shotName, shotPaths, shotWords)
+import Bridge.Types.Thread (Quote, ThreadRow(..), rowKey, rowT)
+import Bridge.Types.Agent (Agent)
+import Bridge.Types.Change (Change)
+import Bridge.Types.Todo (Todo)
+import Component.AgentsHelpers (kindOf)
+import Data.Argonaut.Core (Json, fromNumber, fromObject, fromString)
+import Data.Int (toNumber)
+import Foreign.Object as O
+import Data.Array (elem, filter, find, foldl, fromFoldable, head, last, length, mapMaybe, null, sortBy, uncons)
+import Data.Array.NonEmpty as NEA
+import Data.Either (hush)
+import Data.Foldable (maximum)
+import Data.Map as M
+import Utils.DataFold (quoteText)
+import Data.Maybe (Maybe(..), fromMaybe, isJust)
+import Data.String (Pattern(..), trim)
+import Data.String as S
+import Data.String.CodeUnits as CU
+import Data.String.Regex (Regex, match, regex, split)
+import Data.String.Regex.Flags (global)
+import Data.Tuple (Tuple(..))
+import Utils.Time (clock, dayText, fullText, sameDay, stamp)
+
+data Tick = Stored | Delivered | Read
+
+derive instance Eq Tick
+derive instance Generic Tick _
+instance Show Tick where
+  show = genericShow
+
+tickOf :: forall r. { receivedAt :: Maybe Number, deliveredAt :: Maybe Number, readAt :: Maybe Number | r } -> Maybe Tick
+tickOf m
+  | isJust m.readAt = Just Read
+  | isJust m.deliveredAt = Just Delivered
+  | isJust m.receivedAt = Just Stored
+  | otherwise = Nothing
+
+-- | How a tick is drawn, Roundhouse's ticks (AIWindow.ticks): one grey ✓ = sent (stored), two grey = delivered (the AI's
+-- | watcher printed it), two blue = read (the AI acted on it). The class picks the colour; the label is what is spoken.
+tickLook :: Tick -> { text :: String, cls :: String, label :: String }
+tickLook = case _ of
+  Stored -> { text: "✓", cls: "stored", label: "Sent" }
+  Delivered -> { text: "✓✓", cls: "delivered", label: "Delivered" }
+  Read -> { text: "✓✓", cls: "read", label: "Read" }
+
+-- | An hour: dots for a message nobody answers stop then (Roundhouse's TypingRule.maxAge).
+typingMaxAge :: Number
+typingMaxAge = 3600000.0
+
+-- | Roundhouse's TypingRule (#1439, #1501, #1830): the ••• bubble shows while the last row (routine acks aside, as they are
+-- | ticks, not bubbles) is his own message that the AI has READ (blue ticks), with no tapback from the AI and no reply
+-- | note after it, for at most an hour from when he sent it. Sent or delivered alone is not enough.
+typing :: Number -> Array ThreadRow -> Boolean
+typing now rows = case last (filter (not <<< routineRow) rows) of
+  Just (Msg m) -> isJust m.readAt && m.reaction == Nothing && now - m.t < typingMaxAge
+  _ -> false
+  where
+  routineRow = case _ of
+    Note n -> n.routine
+    _ -> false
+
+data Item
+  = Separator String
+  | Mine { key :: String, id :: Int, at :: String, full :: String, text :: String, shots :: Array Image, tick :: Maybe Tick, reaction :: Maybe String, fromBoard :: Boolean, replyTo :: Maybe Quote }
+  | Theirs { key :: String, id :: Int, at :: String, full :: String, from :: String, text :: String, reaction :: Maybe String, images :: Array Image, replyTo :: Maybe Quote }
+
+derive instance Eq Item
+derive instance Generic Item _
+instance Show Item where
+  show = genericShow
+
+-- | Rows in time order to bubbles: a separator before the first row, wherever ten minutes passed and at each new day;
+-- | each bubble carries its own time (`at`, Utils.Time.stamp) and its full date and time for the hover (`full`); routine
+-- | notes ("Got it (#12).") are not bubbles.
+items :: Number -> Number -> Array ThreadRow -> Array Item
+items tz now rows = (foldl step { out: [], last: Nothing } (filter (not <<< routine) rows)).out
+  where
+  routine = case _ of
+    Note n -> n.routine
+    _ -> false
+  step acc r =
+    let
+      t = rowT r
+      sep = case acc.last of
+        Just l | t - l < 600000.0 && sameDay tz l t -> []
+        _ -> [ Separator (dayText tz now t <> " " <> clock tz t) ]
+      item = case r of
+        Msg m -> Mine { key: rowKey r, id: m.id, at: stamp tz now t, full: fullText tz t, text: shotWords (trim m.text), shots: msgShots m.text, tick: tickOf m, reaction: m.reaction, fromBoard: m.device == Just "board", replyTo: m.replyTo }
+        Note n -> Theirs { key: rowKey r, id: n.id, at: stamp tz now t, full: fullText tz t, from: n.from, text: n.text, reaction: n.reaction, images: n.images, replyTo: n.replyTo }
+    in
+      { out: acc.out <> sep <> [ item ], last: Just t }
+
+data Piece = Text String | Link String
+
+derive instance Eq Piece
+derive instance Generic Piece _
+instance Show Piece where
+  show = genericShow
+
+linkRe :: Maybe Regex
+linkRe = hush (regex "https?://[^\\s<>\"]+[^\\s<>\".,;:!?)\\]]" global)
+
+-- | Bare http(s) links made clickable; nothing else is ever a link (javascript:, data:, a relative path stay text).
+pieces :: String -> Array Piece
+pieces s = case linkRe of
+  Nothing -> [ Text s ]
+  Just re ->
+    let
+      links = fromMaybe [] (map (NEA.toArray >>> map (fromMaybe "")) (match re s))
+      texts = split re s
+    in
+      filter (_ /= Text "") (interleave texts links)
+  where
+  interleave ts ls = case uncons ts of
+    Nothing -> []
+    Just { head: t, tail } -> case uncons ls of
+      Just { head: l, tail: lt } -> [ Text t, Link l ] <> interleave tail lt
+      Nothing -> [ Text t ] <> map Text tail
+
+maxChars :: Int
+maxChars = 20000
+
+canSend :: { draft :: String, sending :: Boolean } -> Boolean
+canSend c = not c.sending && trim c.draft /= "" && CU.length (trim c.draft) <= maxChars -- UTF-16 units, as the bridge counts (to-do #195)
+
+data ReturnKey = SendIt | Newline | LetBe
+
+derive instance Eq ReturnKey
+derive instance Generic ReturnKey _
+instance Show ReturnKey where
+  show = genericShow
+
+-- | Return sends; Shift-Return makes a new line; Return while an input method is composing never sends.
+returnKey :: { key :: String, shift :: Boolean, composing :: Boolean } -> ReturnKey
+returnKey k
+  | k.key /= "Enter" = LetBe
+  | k.composing = LetBe
+  | k.shift = Newline
+  | otherwise = SendIt
+
+-- | The hidden pane's count: the AI's real notes newer than the last one he saw.
+unseen :: Number -> Array ThreadRow -> Int
+unseen seen rows = length (filter fresh rows)
+  where
+  fresh = case _ of
+    Note n -> not n.routine && n.t > seen
+    _ -> false
+
+newestNoteT :: Array ThreadRow -> Number
+newestNoteT rows = fromMaybe 0.0 (maximum (map rowT (filter isNote rows)))
+  where
+  isNote = case _ of
+    Note _ -> true
+    _ -> false
+
+-- | The composer grows with its lines (the `rows` attribute: the CSP forbids an inline style), 1 to 8.
+composerRows :: String -> Int
+composerRows d = max 1 (min 8 (length (S.split (Pattern "\n") d)))
+
+-- | The composer's height in px: its content's height, but at most the cap (about 40% of the window; past it the box scrolls).
+composerHeight :: Number -> Number -> Number
+composerHeight content cap = max 0.0 (min content cap)
+
+-- | The newest window (which wins) folded into what is shown (older pages kept), in time order, once per row.
+mergeRows :: Array ThreadRow -> Array ThreadRow -> Array ThreadRow
+mergeRows shown fresh =
+  let
+    m = M.fromFoldable (map (\r -> Tuple (rowKey r) r) shown <> map (\r -> Tuple (rowKey r) r) fresh)
+  in
+    sortBy (\a b -> compare (rowT a) (rowT b) <> compare (rowKey a) (rowKey b)) (fromFoldable (M.values m))
+
+oldestT :: Array ThreadRow -> Maybe Number
+oldestT rows = rowT <$> head rows
+
+-- | The pictures the conversation's notes carry (the board fetches each once).
+noteImages :: Array ThreadRow -> Array Image
+noteImages rows = foldl add [] rows
+  where
+  add acc = case _ of
+    Note n -> acc <> n.images
+    Msg m -> acc <> msgShots m.text
+
+-- | The pictures his message carries (its "(screenshot: <path>)" lines), by the bridge's file names; a path the bridge
+-- | did not make is no picture.
+msgShots :: String -> Array Image
+msgShots t = map shotImage (mapMaybe shotName (shotPaths t))
+
+-- | His tapbacks on a note (#2002, Roundhouse's bar #1814), in the bar's order; the bridge takes exactly these.
+reactions :: Array String
+reactions = [ "❤️", "👍", "👎", "‼️", "❓" ]
+
+-- | What a tap on `e` sends for a note that has `was`: the same one again takes it off (""), as in Roundhouse.
+reactionAfter :: Maybe String -> String -> String
+reactionAfter was e = if was == Just e then "" else e
+
+-- | A note's tapback in the shown rows (Nothing: no such note, or none).
+noteReaction :: Int -> Array ThreadRow -> Maybe String
+noteReaction id rows = find isIt rows >>= case _ of
+  Note n -> n.reaction
+  _ -> Nothing
+  where
+  isIt = case _ of
+    Note n -> n.id == id
+    _ -> false
+
+-- | A note's tapback set ("" takes it off) in the shown rows, drawn at once before the bridge answers; his messages and
+-- | other notes are untouched.
+setReaction :: Int -> String -> Array ThreadRow -> Array ThreadRow
+setReaction id e = map case _ of
+  Note n | n.id == id -> Note n { reaction = if e == "" then Nothing else Just e }
+  r -> r
+
+-- | A thread poll's rows with the shown tapback kept on the notes whose tapback is still in flight: a poll that left
+-- | before the bridge stored it would otherwise draw the old one for a moment (a flicker). Everything else is fresh.
+keepReactions :: Array Int -> Array ThreadRow -> Array ThreadRow -> Array ThreadRow
+keepReactions [] _ fresh = fresh
+keepReactions inFlight shown fresh = map keep fresh
+  where
+  keep = case _ of
+    Note n | elem n.id inFlight -> Note n { reaction = noteReaction n.id shown }
+    r -> r
+
+-- | What the next send answers (#2013, Roundhouse's Reply; reply everywhere): kind "todo" (a To-do row, by number),
+-- | "msg" (his message), "note" (Claude's), by `id`; "agent" (a Work row: agent, job or service) and "change" (an MRs row)
+-- | by their string id, `ref`. The snippet is only what the chip shows: the bridge quotes the stored title.
+type Reply = { kind :: String, id :: Int, ref :: String, snippet :: String }
+
+-- | The rows a reply chip looks its row up in.
+-- | one: the coordinator's word for a change ("MR"), as GET /v1/changes serves it (to-do #195).
+type ReplyRows = { todos :: Array Todo, agents :: Array Agent, changes :: Array Change, one :: String }
+
+-- | Reply on a bubble: his message quotes its row, Claude's note its inbox id.
+replyOf :: Item -> Maybe Reply
+replyOf = case _ of
+  Mine x -> Just { kind: "msg", id: x.id, ref: "", snippet: if x.text == "" && not (null x.shots) then "📷 picture" else short x.text }
+  Theirs x -> Just { kind: "note", id: x.id, ref: "", snippet: short x.text }
+  Separator _ -> Nothing
+
+-- | Reply on a Work row (agent, job or service). The label rides as the snippet: the bridge uses its own for a row in its
+-- | store and this one only for an older row it no longer holds.
+agentReply :: Agent -> Reply
+agentReply a = { kind: "agent", id: 0, ref: a.id, snippet: a.label }
+
+-- | Reply on an MRs row, by its id.
+changeReply :: Change -> Reply
+changeReply c = { kind: "change", id: 0, ref: c.id, snippet: "" }
+
+-- | The chip over the box: "Re: to-do #3 Sign in to Xcode", "Re: job npm test", "Re: MR !69 Reply chips" while that row
+-- | is still on the board (else Nothing: the send goes plain), "Re: you: …" / "Re: Claude: …" for a message.
+replyChip :: ReplyRows -> Reply -> Maybe String
+replyChip rows r = case r.kind of
+  "todo" -> (\t -> "Re: to-do #" <> show r.id <> " " <> t.title) <$> find (\t -> t.id == r.id) rows.todos
+  "agent" -> (\a -> "Re: " <> kindOf a <> " " <> a.label) <$> find (\a -> a.id == r.ref) rows.agents
+  "change" -> (\c -> "Re: " <> rows.one <> " " <> c.ref <> " " <> c.title) <$> find (\c -> c.id == r.ref) rows.changes
+  "msg" -> Just ("Re: you: " <> r.snippet)
+  _ -> Just ("Re: Claude: " <> r.snippet)
+
+-- | The send's replyTo: {kind, id} for a to-do or a message, {kind: "agent", agent, snippet} for a Work row and
+-- | {kind: "change", change} for an MR. Never a to-do's or an MR's title.
+replyBody :: Reply -> Json
+replyBody r = fromObject $ O.fromFoldable case r.kind of
+  "agent" -> [ Tuple "kind" (fromString "agent"), Tuple "agent" (fromString r.ref), Tuple "snippet" (fromString r.snippet) ]
+  "change" -> [ Tuple "kind" (fromString "change"), Tuple "change" (fromString r.ref) ]
+  k -> [ Tuple "kind" (fromString k), Tuple "id" (fromNumber (toNumber r.id)) ]
+
+-- | Who a bubble's quote strip names: the bridge's `who`; a quote stored by an older bridge, the board's own words (a
+-- | kind it does not know: "Unknown", never "Claude").
+quoteWho :: Quote -> String
+quoteWho q = if q.who /= "" then q.who else "Unknown" -- the bridge names who on every quote it stores (served.mjs replyWho)
+
+-- | `q` with no to-do under the cursor: Claude's last note that is not a routine ack.
+lastNoteReply :: Array ThreadRow -> Maybe Reply
+lastNoteReply rows = last (filter real rows) >>= case _ of
+  Note n -> Just { kind: "note", id: n.id, ref: "", snippet: short n.text }
+  _ -> Nothing
+  where
+  real = case _ of
+    Note n -> not n.routine
+    _ -> false
+
+short :: String -> String
+short t =
+  let
+    one = trim (S.joinWith " " (S.split (Pattern "\n") (quoteText t)))
+  in
+    if S.length one > 120 then trim (S.take 119 one) <> "…" else one
+
+-- | The app's dictation (docs/plans/2026-12-11-native-shell.md, step 4): the box the event writes, or Nothing to leave
+-- | it alone. Only while the box is still exactly the one the app last wrote (`was`): once he typed, his edit wins.
+dictatedDraft :: String -> { was :: Maybe String, text :: Maybe String } -> Maybe String
+dictatedDraft draft e = case e.was, e.text of
+  Just w, Just t | w == draft && t /= draft -> Just t
+  _, _ -> Nothing
+
+-- | P3-R1 / C3-2: what Send does while the app's dictation is on. The box is still what the app last wrote: hold the
+-- | message (stop the microphone; it goes when the Mac's words are in or the wait ran out). He edited it since: his words
+-- | go at once and the dictation is cancelled (the Mac's text would be refused anyway). No dictation: send.
+data SendPlan = SendAtOnce | HoldForWords | CancelThenSend
+
+derive instance Eq SendPlan
+derive instance Generic SendPlan _
+instance Show SendPlan where
+  show = genericShow
+
+sendPlan :: { listening :: Boolean, refining :: Boolean, draft :: String, dictated :: Maybe String } -> SendPlan
+sendPlan d
+  | not d.listening && not d.refining = SendAtOnce
+  | d.dictated == Just d.draft = HoldForWords
+  | otherwise = CancelThenSend

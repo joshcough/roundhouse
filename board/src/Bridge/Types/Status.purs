@@ -1,0 +1,110 @@
+-- | GET /v1/status: what Claude is doing now and whether it is listening; the open question cards (the board answers
+-- | them in the chat pane) and the permission / plan cards (drawn as "waiting in the app"; on a bridge started with
+-- | --mac-confirm, `macConfirm`, with Allow / Deny: the bridge then asks him in its own Mac dialog before any Allow counts).
+module Bridge.Types.Status
+  ( Status
+  , AiText
+  , decodeAiText
+  , QuestionCard
+  , CardQuestion
+  , Hold
+  , decodeStatus
+  , decodeCard
+  , decodeHold
+  ) where
+
+import Prelude
+
+import Data.Argonaut.Core (Json)
+import Data.Array (length, mapMaybe, null)
+import Data.Maybe (Maybe(..))
+import Utils.Json (arr, boolOr, field, num, obj, str, strOr)
+
+type CardQuestion = { question :: String, header :: String, multi :: Boolean, options :: Array { label :: String, description :: String } }
+
+type QuestionCard = { id :: String, app :: String, questions :: Array CardQuestion, waitUntil :: Maybe Number }
+
+-- | A permission or plan card: shown; decided here only when the status says `macConfirm`.
+-- | A permission / blocked card. `worker`: a background worker's card names it by its row's plain label (else "").
+-- | `retry`: a worker's refusal card (auto mode refused its call; Retry lets it try once more). `reason`: the refusal's.
+-- | head, allow, deny: the card's head and button words as the bridge decided them (bridge/cardtext.mjs cardHead,
+-- | cardButtons; convention audit B1); Nothing from an older bridge, which keeps the board's own words.
+type Hold = { id :: String, kind :: String, tool :: String, summary :: String, worker :: String, reason :: String, retry :: Boolean, what :: String, head :: Maybe String, allow :: Maybe String, deny :: Maybe String }
+
+-- | The words for the AI state, as the bridge decided them (bridge/served.mjs aiText; to-do #179): the label beside the
+-- | dot ("" when listening), its tooltip, the line over the chat (Nothing when listening).
+type AiText = { label :: String, tip :: String, warning :: Maybe String }
+
+decodeAiText :: Json -> Maybe AiText
+decodeAiText j = do
+  o <- obj j
+  tip <- str o "tip"
+  pure { label: strOr "" o "label", tip, warning: str o "warning" }
+
+type Status =
+  { now :: Maybe String
+  , nowAt :: Maybe Number
+  , aiState :: String
+  , aiText :: Maybe AiText
+  , aiLive :: Boolean
+  , waiting :: Int
+  , cards :: Array QuestionCard
+  , holds :: Array Hold
+  , macConfirm :: Boolean
+  -- | `approvals` "on" | "off": whether this bridge can take a decision at all. `approvalsOffRefusal`: it is off and a worker's
+  -- | refusal is showing with no card because of it (the board's red banner).
+  , approvals :: String
+  , approvalsOffRefusal :: Boolean
+  }
+
+decodeQuestion :: Json -> Maybe CardQuestion
+decodeQuestion j = do
+  o <- obj j
+  question <- str o "question"
+  let options = mapMaybe option (arr o "options")
+  if null options then Nothing else pure { question, header: strOr "" o "header", multi: boolOr false o "multiSelect", options }
+  where
+  option x = do
+    p <- obj x
+    label <- str p "label"
+    if label == "" then Nothing else pure { label, description: strOr "" p "description" }
+
+-- | Only a card whose kind is `question` (and whose every question can be drawn) is answerable from the board.
+decodeCard :: Json -> Maybe QuestionCard
+decodeCard j = do
+  o <- obj j
+  id <- str o "id"
+  if str o "kind" /= Just "question" then Nothing else pure unit
+  let qs = arr o "questions"
+  let questions = mapMaybe decodeQuestion qs
+  if null questions || length questions /= length qs then Nothing
+  else pure { id, app: strOr "" o "app", questions, waitUntil: num o "waitUntil" }
+
+decodeHold :: Json -> Maybe Hold
+decodeHold j = do
+  o <- obj j
+  id <- str o "id"
+  what <- str o "what" -- required: the bridge stores the plain words on every ask; a card without them is not drawn
+  let
+    nonEmpty k = case str o k of
+      Just "" -> Nothing
+      v -> v
+  pure { id, kind: strOr "permission" o "kind", tool: strOr "" o "tool", summary: strOr "" o "summary", worker: strOr "" o "worker", reason: strOr "" o "reason", retry: boolOr false o "retry", what, head: nonEmpty "head", allow: nonEmpty "allow", deny: nonEmpty "deny" }
+
+decodeStatus :: Json -> Maybe Status
+decodeStatus j = do
+  o <- obj j
+  let n = field o "now" >>= obj
+  pure
+    { now: n >>= \x -> str x "text"
+    , nowAt: n >>= \x -> num x "t"
+    , aiState: strOr (if boolOr false o "aiLive" then "live" else "offline") o "aiState"
+    , aiText: field o "aiText" >>= decodeAiText
+    , aiLive: boolOr false o "aiLive"
+    , waiting: length (arr o "asks") + length (arr o "cards")
+    , cards: mapMaybe decodeCard (arr o "cards")
+    , holds: mapMaybe decodeHold (arr o "asks")
+    , macConfirm: boolOr false o "macConfirm"
+    , approvals: strOr "on" o "approvals"
+    , approvalsOffRefusal: boolOr false o "approvalsOffRefusal"
+    }

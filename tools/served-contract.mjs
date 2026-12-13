@@ -1,0 +1,210 @@
+#!/usr/bin/env node
+// tools/served-contract.mjs: the served-rows contract (docs/plans/2026-12-12-convention-audit.md B1, B2, E2; to-do #126).
+// The bridge decides what a row shows (a to-do's tag and the hand actions it accepts, its place in the order and the
+// tab counts; an agent row's kind and the taps it accepts, the Finished count; a card's head and buttons) and serves it.
+// This builds one fixture FROM THE BRIDGE'S OWN CODE: a seed with every to-do source and kind, every agent show kind and
+// every card shape, run through todosView, agentsView and the card text the server serves. Each section holds
+//   served: the page exactly as the route answers it, and
+//   expect: what every client must draw for it (one entry per row), which is the served decision itself.
+// The `unknown` section is what a NEWER bridge might send (a source, tag or kind this one does not know): every client
+// must show it as unknown and offer no tap, never as the commonest case.
+// Readers: tests/served-contract.test.mjs (regenerates and compares; checks each served action against the bridge's own
+// refusals), the board's ServedContractSpec.purs and the app's ServedContractTests.swift.
+//   node tools/served-contract.mjs          print the fixture
+//   node tools/served-contract.mjs --write  rewrite tests/contract/served.json
+// A start time's words ("from Dec 14 21:00", to-do #211) are the bridge's local time: the fixture is made in UTC so the
+// Mac and CI write the same file.
+process.env.TZ = "UTC";
+import fs from "node:fs";
+import path from "node:path";
+import {fileURLToPath} from "node:url";
+import {todosView} from "../bridge/todos.mjs";
+import {agentsView} from "../bridge/agents.mjs";
+import {cardText, cardHead, cardButtons} from "../bridge/cardtext.mjs";
+import {AI_STATES, AI_TEXT_UNKNOWN, aiText, replyWho, spanText, agoText, secondsAgoText, TIME_CASES_MS, ERROR_CODES, ERROR_CODES_NAMED, withErrorCode, shownText, SHOWN_TEXT_CASES} from "../bridge/served.mjs";
+import {BOARD_TEXT_MAX} from "../bridge/board.mjs";
+import {changesView, changesFiltersDryRun} from "../bridge/changes.mjs";
+
+export const NOW = 1_800_000_000_000;
+const MIN = 60 * 1000;
+export const FILE = path.join(path.dirname(fileURLToPath(import.meta.url)), "..", "tests", "contract", "served.json");
+
+// To-dos as stored (todos.json): one per source (Jira apart), per kind, a blocked one, a Catch up one and a done one.
+export function todoSeed() {
+  const t = (id, more) => ({id, title: "Row " + id, kind: "for-you", created: NOW - id * MIN, done: false, ...more});
+  return {last: 40, next: 23, todos: [
+    t(1, {}),
+    t(2, {kind: "for-claude", detail: "x"}),
+    t(3, {kind: "open"}),
+    t(4, {kind: "result"}),
+    t(5, {source: "issue", ext: "issue:github:o/r#12", repo: "o/r", url: "https://github.com/o/r/issues/12"}),
+    t(6, {source: "issue", ext: "issue:jira:acme.atlassian.net/AB-3", repo: "acme", url: "https://acme.atlassian.net/browse/AB-3"}),
+    t(7, {source: "plan", ext: "plan:r:docs/plans/x.md:abc", repo: "r", path: "docs/plans/x.md", line: 4}),
+    t(8, {kind: "for-claude", source: "ci", ext: "ci:github:o/r:test", repo: "o/r", url: "https://github.com/o/r/actions/runs/1"}),
+    t(9, {source: "question", ext: "question:card:c1", ask: "c1", options: ["Yes", "No"]}),
+    t(10, {source: "question", ext: "question:note:n1", note: 636, images: [{id: "img_abc123", w: 640, h: 480}, {id: "img_def456", w: 320, h: 200}], options: ["ship", "wait"], recommended: "ship", default: "wait", detail: "The build is green."}), // a question with its note's pictures (to-do #212) and Claude's pick (to-do #242)
+    t(11, {blockedBy: [{todo: 1}]}),
+    t(12, {priority: "high"}),
+    t(13, {done: true, doneAt: NOW - 2 * MIN, doneBy: "claude", unseen: true, catchUp: "yours"}),
+    t(14, {done: true, doneAt: NOW - 3 * MIN}),
+    t(15, {kind: "for-claude", done: true, doneAt: NOW - 4 * MIN, source: "ci", ext: "ci:github:o/r:lint", repo: "o/r"}),
+    t(16, {source: "question", ext: "question:note:n2", done: true, doneAt: NOW - 5 * MIN, doneBy: "source", outcome: "decided by Claude"}),
+    t(17, {source: "question", ext: "question:card:c2", ask: "c2", done: true, doneAt: NOW - 6 * MIN, doneBy: "source", outcome: "answered"}),
+    t(18, {source: "plan", ext: "plan:r:docs/plans/y.md:d", repo: "r", path: "docs/plans/y.md", done: true, doneAt: NOW - 7 * MIN, doneBy: "source", unseen: true, catchUp: "yours"}),
+    t(19, {kind: "open", blockedBy: [{todo: 3}]}),
+    t(20, {source: "question", ext: "question:note:n3", done: true, doneAt: NOW - 8 * MIN, doneBy: "source", outcome: "timed out"}),
+    t(21, {blockedBy: [{todo: 2}, {agent: "a1", label: "Piano build", st: "failed"}, {change: "o/r!1", label: "!1"}, {change: "o/r!3", label: "!3", st: "closed"}]}),
+    t(22, {kind: "for-claude", detail: "x", notBefore: NOW + 2 * 24 * 60 * MIN, blk: true}), // a start time still ahead (to-do #211)
+    t(23, {source: "question", ext: "question:note:n4", note: 640, options: ["red", "blue"], noRecommendation: "it is his taste", default: "red"}), // no pick, and why (msg #383)
+  ]};
+}
+
+// Agent rows as stored (agents.json), one per show kind (agentShow), plus a system job.
+export function agentSeed() {
+  const a = (id, more) => ({id, label: "Row " + id, model: "", state: "running", startedAt: NOW - 5 * MIN, lastAt: NOW - MIN, rev: 1, ...more});
+  const done = {finishedAt: NOW - 2 * MIN, endedAt: NOW - 2 * MIN, stateAt: NOW - 2 * MIN};
+  return {last: 50, archived: 7, agents: [
+    a("card", {ask: {id: "k1", kind: "permission", what: "Run the tests", expiresAt: NOW + 10 * MIN}}),
+    a("card-retry", {ask: {id: "k2", kind: "blocked", what: "Push the branch", expiresAt: NOW + 10 * MIN, retry: true}}),
+    a("prompt", {prompt: {what: "Bash: npm test", at: NOW - MIN}}),
+    a("stalled", {auto: true, lastAt: NOW - 40 * MIN, stall: {reason: "silent", since: NOW - 40 * MIN, at: NOW - MIN}}),
+    a("stalled-prompt", {auto: true, prompt: {what: "Bash: git commit", at: NOW - 15 * MIN, why: "timeout"}, stall: {reason: "waiting-permission", what: "Bash: git commit", since: NOW - 15 * MIN, at: NOW - MIN}}),
+    a("refused", {refused: {what: "Bash: rm -rf build", at: NOW - MIN}}),
+    a("long", {label: "Running unit tests", startedAt: NOW - 45 * MIN, task: {type: "shell"}}),
+    a("job", {label: "Building", startedAt: NOW - MIN, task: {type: "shell"}}),
+    a("system", {label: "Watching the bridge", task: {type: "monitor", system: true}}),
+    a("stopped-early", {state: "stopped", stopBy: "auto", ...done}),
+    a("quiet", {quietAt: NOW - 10 * MIN}),
+    a("progress", {progress: {done: 3, total: 10, item: "c.png", at: NOW - MIN}}),
+    a("working", {}),
+    a("waiting", {state: "waiting"}),
+    a("queued", {state: "queued"}),
+    a("paused", {state: "paused"}),
+    a("to-install", {state: "done", report: "r", ship: {state: "pending", at: NOW - MIN}, ...done}),
+    a("installed", {state: "done", report: "r", ship: {state: "installed", text: "iPad", at: NOW - MIN}, ...done}),
+    a("done", {state: "done", report: "r", ...done}),
+    a("failed", {state: "failed", ...done}),
+    a("stopped", {state: "stopped", report: "r", ...done}),
+    a("system-done", {state: "done", task: {type: "shell", system: true}, ...done}),
+  ]};
+}
+
+// Open cards as the asks store holds them, served as GET /v1/status `asks` (server.mjs askCard): the decided fields only.
+export function askSeed() {
+  const k = (id, more) => ({id, kind: "permission", tool: "Bash", summary: "npm test", what: "Run the tests", ...more});
+  return [
+    k("perm", {}),
+    k("perm-worker", {worker: "Piano build"}),
+    k("plan", {tool: "ExitPlanMode", summary: "1. do it", what: ""}),
+    k("blocked", {kind: "blocked", reason: "Classifier unavailable"}),
+    k("blocked-worker", {kind: "blocked", worker: "Piano build", reason: "Pushes to main"}),
+    k("retry", {kind: "blocked", worker: "Piano build", reason: "Pushes to main", waits: true}),
+  ];
+}
+// The served card: the same fields server.mjs askCard adds (head, allow, deny, reasonLabel, retry).
+export const servedAsk = a => ({id: a.id, kind: a.kind, ...(a.waits ? {retry: true} : {}), head: cardHead(a), ...cardButtons(a), tool: a.tool, summary: a.summary, what: cardText(a).what, ...(a.reason ? {reason: a.reason} : {}), ...(a.worker ? {worker: a.worker} : {})});
+
+// Quotes as the bridge stores them (server.mjs replyRef), one per kind; `who` is what every strip names.
+export function replySeed() {
+  return [
+    {kind: "msg", id: 12, snippet: "his message"},
+    {kind: "note", id: 30, snippet: "Claude's note"},
+    {kind: "todo", id: 3, snippet: "Row 3"},
+    {kind: "todo", id: 0, snippet: "an old to-do quote"},
+    {kind: "agent", id: 0, agent: "a1", work: "agent", snippet: "Piano build"},
+    {kind: "agent", id: 0, agent: "j1", work: "job", snippet: "npm test"},
+    {kind: "agent", id: 0, agent: "s1", work: "service", snippet: "dev server"},
+    {kind: "change", id: 0, change: "o/r!69", ref: "!69", snippet: "Reply chips"},
+  ];
+}
+// Changes as stored (changes.json): one per role, a row with no role (mine).
+export function changeSeed() {
+  const c = (id, more) => ({id, title: "Change " + id, state: "open", repo: "o/r", source: "b-" + id, target: "main", updated: NOW - MIN, ...more});
+  return {last: 5, names: {one: "MR", many: "MRs"}, changes: [
+    c("o/r!1", {pipeline: "failed", comments: {open: 3, total: 7}}), c("o/r!2", {role: "review", pipeline: "failed"}), c("o/r!3", {role: "watch"}), c("o/r!4", {state: "merged", endedAt: NOW - MIN, pipeline: "failed"}),
+    c("o/r!5", {comments: {open: 1, total: 1}}), c("o/r!6", {state: "draft", pipeline: "failed"}), c("o/r!7", {pipeline: "passed"}),
+  ]};
+}
+// The Changes filters' dry run (POST /v1/changes/filters/dry-run; to-do #195): every case of the shared match table
+// (tests/fixtures/change-filters.json) as one stored row and the case's filters as a patch, answered by the bridge's own
+// changesFiltersDryRun. A row the table says a filter matches leaves (it has no pin); the app reads the table and the
+// answers and must show the answer's count.
+export const FILTER_TABLE = path.join(path.dirname(fileURLToPath(import.meta.url)), "..", "tests", "fixtures", "change-filters.json");
+export function filterDryRuns() {
+  const table = JSON.parse(fs.readFileSync(FILTER_TABLE, "utf8"));
+  return table.cases.map(k => {
+    const f = k.filters || {ignoreRepos: [], maxAgeDays: 365};
+    const patch = {...(f.ignoreRepos.length ? {ignoreAdd: f.ignoreRepos} : {}), maxAgeDays: f.maxAgeDays};
+    const [served] = changesFiltersDryRun({last: 1, changes: [k.row]}, [patch], new Set(), table.now);
+    return {name: k.name, patch, served, want: k.want};
+  });
+}
+
+export function servedContract() {
+  const todos = todosView(todoSeed(), null, {changes: changeSeed(), now: NOW});
+  const agents = agentsView(agentSeed(), 0, NOW);
+  const asks = askSeed().map(servedAsk);
+  const changes = changesView(changeSeed(), null, {now: NOW});
+  const replies = replySeed().map(r => ({...r, who: replyWho(r, r.kind === "change" ? changeSeed().names : null)}));
+  return {
+    note: "Generated by tools/served-contract.mjs from the bridge's own code; do not edit by hand. Each client decodes `served` and must draw `expect`.",
+    todos: {served: todos, expect: {rows: todos.todos.map(t => ({id: t.id, tag: t.tag, actions: t.actions, ord: t.ord, tab: t.tab, blocked: t.blocked, ...(t.status ? {status: t.status} : {}), ...(t.chips ? {chips: t.chips} : {}), ...(t.images ? {images: t.images.map(i => i.id)} : {}), ...(t.recommended ? {recommended: t.recommended} : {}), ...(t.noRecommendation ? {noRecommendation: t.noRecommendation} : {})})), counts: todos.counts}},
+    agents: {served: agents, expect: {rows: agents.agents.map(a => ({id: a.id, kind: a.show.kind, group: a.show.group, actions: a.actions, system: !!a.system, ...(a.finishedAt ? {finishedAt: a.finishedAt} : {}), ...(a.quietSince ? {quietSince: a.quietSince} : {})})), counts: agents.counts}},
+    asks: {served: asks, expect: asks.map(a => ({id: a.id, head: a.head, allow: a.allow, deny: a.deny, retry: !!a.retry}))},
+    // GET /v1/status and /v1/ai-session: aiState with the words for it. Every client draws `aiText` as it comes.
+    ai: AI_STATES.map(st => ({served: {aiState: st, aiText: aiText(st)}, expect: aiText(st)})),
+    // A quote's strip names `who` (served with every quote the bridge stores).
+    replies: {served: replies, expect: replies.map(r => r.who)},
+    // GET /v1/changes: each row's role and state as served (a row stored with no role is mine).
+    // "Fix it": the served message (null: no button), never one a client builds.
+    changes: {served: changes, expect: changes.changes.map(c => ({id: c.id, role: c.role, state: c.state, fix: c.fix ? c.fix.text : null}))},
+    // The filters' dry run against the shared match table: the app shows `served.leave`.
+    changeFilters: filterDryRuns(),
+    // B3 (to-do #195): the one time spec every client's formatter matches (the bridge serves times; clients format them).
+    times: TIME_CASES_MS.map(ms => ({ms, span: spanText(ms), ago: agoText(ms), secondsAgo: secondsAgoText(ms)})),
+    // His words as served on the thread and tick rows: the app's <context> block and [App] tag already off (shownText).
+    shown: SHOWN_TEXT_CASES.map(([raw, device]) => ({raw, device, served: shownText(raw, device)})),
+    // B4: every error carries a code beside its message; clients switch on the code. `named` are the codes a client acts on.
+    errors: {codes: ERROR_CODES, named: ERROR_CODES_NAMED, served: [400, 403, 404, 409, 413, 429, 500].map(st => ({status: st, body: withErrorCode(st, {error: {message: "words for a person"}})})),
+      alreadyOpen: {status: 409, body: withErrorCode(409, {error: {code: "already-open", message: "a Mac confirmation is already open: answer it first"}})}},
+    // B4: a message's length is counted in UTF-16 units (JavaScript's length), as the bridge does: a client refuses Send past max.
+    // A case is `piece` repeated `count` times (a client builds the text).
+    limits: {messageMax: BOARD_TEXT_MAX, cases: [["a", BOARD_TEXT_MAX], ["\u{1F600}", BOARD_TEXT_MAX / 2], ["\u{1F600}", BOARD_TEXT_MAX / 2 + 1]].map(([piece, count]) => ({piece, count, units: piece.repeat(count).length, ok: piece.repeat(count).length <= BOARD_TEXT_MAX}))},
+    // A newer bridge: values this code does not know. Clients show "Unknown" and offer no tap (an agent kind it does not
+    // know draws the unknown icon); a newer bridge that names its own tag is drawn with that tag.
+    unknown: {
+      todos: {last: 1, todos: [
+        {id: 901, title: "From a new source", kind: "for-you", created: NOW, done: false, source: "telepathy"},
+        {id: 902, title: "Tagged by the bridge", kind: "for-you", created: NOW, done: false, source: "telepathy", tag: "Telepathy", actions: ["delete"], ord: 1},
+      ]},
+      expectTodos: [{id: 901, tag: "Unknown", actions: []}, {id: 902, tag: "Telepathy", actions: ["delete"]}],
+      // a tab this client does not know, and a row with no kind: never For you (his tab); the row goes on Later (open)
+      todoTabs: {last: 1, todos: [{id: 903, title: "New tab", kind: "for-you", created: NOW, done: false, tab: "someday", tag: "Quick", actions: [], ord: 0, blocked: false}, {id: 904, title: "No kind", created: NOW, done: false, tag: "Quick", actions: [], ord: 1, blocked: false}]},
+      expectTodoTabs: [{id: 903, tab: "open"}, {id: 904, tab: "open"}],
+      // an AI state this client does not know: its own unknown words, never "offline"
+      ai: {aiState: "dreaming", expect: AI_TEXT_UNKNOWN},
+      // a quote kind it does not know, with no who
+      reply: {served: {kind: "telepathy", id: 1, snippet: "?"}, expect: "Unknown"},
+      // a change with no role and no state: unknown, so it is nobody's and offers no Fix it
+      changes: {last: 1, changes: [{id: "o/r!9", title: "Odd", ref: "!9", depth: 0}]},
+      expectChanges: [{id: "o/r!9", role: "unknown", state: "unknown"}],
+      // a chip of a kind this client does not know: drawn with its words and tone, and no jump
+      chips: {last: 1, todos: [{id: 905, title: "Waits on something new", kind: "for-you", created: NOW, done: false, tab: "forYou", tag: "Quick", actions: [], ord: 0, blocked: true, chips: [{kind: "telepathy", id: "x", role: "waits", text: "a thought · late", tone: "warn"}]}]},
+      expectChips: [{text: "a thought · late", tone: "warn", jump: false}],
+      agents: {last: 1, agents: [{id: "x1", label: "New kind", state: "running", startedAt: NOW, show: {group: "look", kind: "mystery", tone: "orange", line: "Something new", step: false}}]},
+      expectAgents: [{id: "x1", kind: "unknown", actions: []}],
+      // a row with no state and no show (a broken row): unknown, never "running"
+      agentsNoState: {last: 1, agents: [{id: "x2", label: "Broken", startedAt: NOW}]},
+      expectAgentsNoState: [{id: "x2", state: "unknown", kind: "unknown", group: "idle"}],
+      // a row with a state but no show: placed by its state, its sentence "Unknown state", never a client's own (B3)
+      agentsNoShow: {last: 1, agents: [{id: "x3", label: "No show", state: "waiting", startedAt: NOW}, {id: "x4", label: "No show", state: "running", startedAt: NOW, lastAt: NOW}]},
+      expectAgentsNoShow: [{id: "x3", kind: "waiting", group: "working", line: "Unknown state"}, {id: "x4", kind: "working", group: "working", line: "Unknown state"}],
+    },
+  };
+}
+
+if (process.argv[1] && fileURLToPath(import.meta.url) === path.resolve(process.argv[1])) {
+  const text = JSON.stringify(servedContract(), null, 1) + "\n";
+  if (process.argv.includes("--write")) { fs.mkdirSync(path.dirname(FILE), {recursive: true}); fs.writeFileSync(FILE, text); console.log("wrote " + FILE); }
+  else process.stdout.write(text);
+}

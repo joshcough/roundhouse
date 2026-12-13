@@ -1,0 +1,247 @@
+import Foundation
+import Observation
+import SwiftUI
+import UIKit
+import RoundhouseUI
+import WebKit
+import os
+import BridgeChat
+import BridgeChatDictation
+
+/// Native shell steps 3 to 5 (the native-shell plan, "Step 4"): what the bundled board asks
+/// of the app besides bridge calls. A second handler, `nrNative` (page world, the same gate as `nrBridge`: the main frame
+/// of `nr-board://app`), fire and forget. Two things only: the app's dictation (start / stop / cancel) and the app's own
+/// Allow / Deny sheet. The page never decides a card: `cards` only opens the sheet, and every decision is his tap there.
+enum BoardNative {
+    nonisolated static let log = Logger(subsystem: "com.joshcough.nightroll.chat", category: "board-native")
+    /// The style guide's `bad` (tokens.json; RoundhouseTheme has no status colours yet): the Listening capsule's mic.
+    static let bad = Color(hex: 0xE0606A)
+    /// The most of the box a start may carry (the composer's own cap, board ChatHelpers.maxChars).
+    static let maxDraft = 20_000
+
+    enum Action: String, Equatable { case start, stop, cancel }
+    enum Message: Equatable {
+        case dictation(Action, draft: String)
+        case cards
+    }
+
+    /// `{v: 1, op: "dictation", action: start | stop | cancel, draft?}` or `{v: 1, op: "cards"}`; nil for anything else.
+    static func message(_ body: Any) -> Message? {
+        guard let o = body as? [String: Any], let v = o["v"] as? NSNumber, CFGetTypeID(v) != CFBooleanGetTypeID(), v.doubleValue == 1,
+              let op = o["op"] as? String else { return nil }
+        switch op {
+        case "cards": return .cards
+        case "dictation":
+            guard let a = (o["action"] as? String).flatMap(Action.init(rawValue:)) else { return nil }
+            let draft = o["draft"] as? String ?? ""
+            guard draft.count <= maxDraft else { return nil }
+            return .dictation(a, draft: a == .start ? draft : "")
+        default: return nil
+        }
+    }
+
+    /// What the app tells the page about its dictation: listening, the Mac refining, a note, and the whole new box (`text`)
+    /// with the box it replaces (`was`); the page takes `text` only while its box is still `was` (his edit wins).
+    struct Event: Equatable {
+        var listening = false
+        var refining = false
+        var note = ""
+        var was: String?
+        var text: String?
+    }
+
+    /// The script that hands `e` to the page: a CustomEvent on window whose detail is a JSONSerialization object literal
+    /// (the only way text gets into the script; U+2028 / U+2029 escaped for older parsers).
+    static func script(_ e: Event) -> String {
+        let d: [String: Any] = ["kind": "dictation", "listening": e.listening, "refining": e.refining, "note": e.note,
+                                "was": e.was.map { $0 as Any } ?? NSNull(), "text": e.text.map { $0 as Any } ?? NSNull()]
+        let data = (try? JSONSerialization.data(withJSONObject: d, options: [.sortedKeys])) ?? Data("{}".utf8)
+        let json = String(decoding: data, as: UTF8.self)
+            .replacingOccurrences(of: "\u{2028}", with: "\\u2028").replacingOccurrences(of: "\u{2029}", with: "\\u2029")
+        return "window.dispatchEvent(new CustomEvent(\"nr-native\", {detail: \(json)}));"
+    }
+
+    /// Set at document start beside BoardShell.startScript: what the app offers the page.
+    static func featuresScript(dictation: Bool) -> String {
+        "window.nrNativeFeatures = Object.freeze({dictation: \(dictation ? "true" : "false")});"
+    }
+}
+
+/// The `nrNative` handler (page world): a message from the main frame of `nr-board://app` is parsed and handed on;
+/// anything else is dropped (logged by kind only, never the box).
+final class BoardNativeHandler: NSObject, WKScriptMessageHandler {
+    let handle: @MainActor (BoardNative.Message) -> Void
+    init(handle: @escaping @MainActor (BoardNative.Message) -> Void) { self.handle = handle }
+
+    @MainActor
+    func userContentController(_ userContentController: WKUserContentController, didReceive message: WKScriptMessage) {
+        let o = message.frameInfo.securityOrigin
+        guard BoardShell.accepts(mainFrame: message.frameInfo.isMainFrame, scheme: o.protocol, host: o.host, port: o.port) else {
+            BoardNative.log.error("nrNative message refused: not the board's main frame")
+            return
+        }
+        guard let m = BoardNative.message(message.body) else {
+            BoardNative.log.error("nrNative message dropped: not one of the app's")
+            return
+        }
+        handle(m)
+    }
+}
+
+/// The app's dictation for the board (step 4): the native engine and text logic of the native window, unchanged
+/// (BridgeChat's DictatedPart, DictationText's fix-ups and clean-up, DictationRefiner's Whisper pass on the Mac), with
+/// the page's box as the box. Listens only after a start while the app is in front; ends on Stop, Cancel, the app
+/// leaving the front, the page going away, and after `maxListen`.
+@MainActor @Observable
+final class BoardDictation {
+    @ObservationIgnored let engine: Dictation
+    @ObservationIgnored let audio: DictationAudio
+    @ObservationIgnored let refiner: DictationRefiner
+    @ObservationIgnored let host: ChatAppHost
+    /// Hands an event to the page.
+    @ObservationIgnored var send: (BoardNative.Event) -> Void = { _ in }
+    /// Is the app in front (a start is refused otherwise)? Tests swap it.
+    @ObservationIgnored var inFront: () -> Bool = { UIApplication.shared.applicationState == .active }
+    @ObservationIgnored var maxListen: Duration = .seconds(600)
+
+    /// The native Listening capsule shows while this is true.
+    private(set) var listening = false
+
+    @ObservationIgnored private var part: DictatedPart?
+    @ObservationIgnored private var shown = ""
+    @ObservationIgnored private var open = false        // a dictation whose words may still land (until the next start)
+    @ObservationIgnored private var starting = false    // asked to start, not listening yet (the permission alerts, C3-3)
+    @ObservationIgnored private var last = BoardNative.Event()
+    @ObservationIgnored private var limit: Task<Void, Never>?
+
+    init(engine: Dictation, audio: DictationAudio, refiner: DictationRefiner, host: ChatAppHost) {
+        self.engine = engine; self.audio = audio; self.refiner = refiner; self.host = host
+        refiner.onText = { [weak self] gen, raw in self?.macText(gen, raw) }
+        engine.prepare(modelWords: host.dictationModelWords, pronunciations: host.dictationPronunciations)
+        observe()
+    }
+
+    /// Does the board offer Speak? Always in the app, except a UI-test launch with no scripted engine (no microphone there, C3-5).
+    static var offered: Bool { !UITestLaunch.active || ScriptedDictation.fromLaunch() != nil }
+
+    /// The app's engine: a UI test's scripted one (NR_FAKE_DICTATION, no microphone), else the on-device recognizer.
+    static func make(refiner: DictationRefiner) -> BoardDictation {
+        if let fake = ScriptedDictation.fromLaunch() { return BoardDictation(engine: fake, audio: SilentDictationAudio(), refiner: refiner, host: ChatAppHost()) }
+        return BoardDictation(engine: SpeechDictation.make(), audio: ChatAudio(), refiner: refiner, host: ChatAppHost())
+    }
+
+    func handle(_ a: BoardNative.Action, draft: String) {
+        switch a {
+        case .start: start(draft: draft)
+        case .stop: stop()
+        case .cancel: cancel()
+        }
+    }
+
+    func start(draft: String) {
+        guard engine.state != .listening else { return }
+        guard inFront() else { BoardNative.log.notice("dictation start refused: the app is not in front"); return }
+        engine.words = DictationWords.list(host: host.dictationWords())
+        engine.recordsClip = refiner.begin(allowed: host.dictationUsesMac)
+        part = DictatedPart(generation: refiner.generation, base: draft)
+        shown = draft
+        open = true
+        starting = true
+        engine.start(audio: audio)
+        let max = maxListen
+        limit?.cancel()
+        limit = Task { [weak self] in
+            try? await Task.sleep(for: max)
+            guard !Task.isCancelled else { return }
+            self?.stop()
+        }
+        changed()
+    }
+
+    /// Stop: listening ends; the words heard are cleaned up; the clip goes to the Mac.
+    func stop() {
+        limit?.cancel(); limit = nil
+        if starting && engine.state != .listening {   // a start still on its way: it never comes on (C3-3)
+            starting = false
+            engine.stop()
+            _ = engine.takeClip()
+            refiner.cancel()
+            open = false
+            part = nil
+            changed()
+            return
+        }
+        guard engine.state == .listening else { return }
+        engine.finish()
+        refiner.submit(clip: engine.takeClip(), apple: engine.partial, words: engine.words, app: host.appId)
+        changed()
+    }
+
+    /// Send while listening, the page going away: listening ends, the clip is dropped, an upload in flight is cancelled,
+    /// and nothing more is written into the box.
+    func cancel() {
+        limit?.cancel(); limit = nil
+        let was = engine.state == .listening || starting
+        starting = false
+        engine.stop()
+        _ = engine.takeClip()
+        if was || refiner.refining { refiner.cancel() }
+        open = false
+        part = nil
+        changed()
+    }
+
+    // MARK: following the engine
+
+    private func observe() {
+        withObservationTracking {
+            _ = engine.partial; _ = engine.state; _ = refiner.phase
+        } onChange: { [weak self] in
+            Task { @MainActor in self?.changed(); self?.observe() }
+        }
+    }
+
+    /// The engine or the refiner moved: the box (Apple's words, fixed up while listening, cleaned once ended) and the state.
+    private func changed() {
+        let on = engine.state == .listening
+        if on { starting = false }
+        if engine.state != .idle && engine.state != .listening { starting = false }   // denied, unavailable, failed
+        if listening != on { listening = on }
+        var e = BoardNative.Event(listening: on, refining: refiner.phase == .refining && open, note: note)
+        if open, var p = part {
+            let fix = host.dictationFixUps
+            let heard = on ? DictationText.fixUp(engine.partial, extra: fix) : DictationText.clean(engine.partial, extra: fix)
+            if !engine.partial.isEmpty, let d = p.apple(heard, draft: shown, ended: !on) {
+                if d != shown { e.was = shown; e.text = d; shown = d }
+            }
+            part = p
+        }
+        emit(e)
+    }
+
+    /// The Mac's words for dictation `gen` replace the dictated part (the page keeps them only while its box is unchanged).
+    private func macText(_ gen: Int, _ raw: String) {
+        guard open, var p = part else { return }
+        let clean = DictationText.clean(raw, extra: host.dictationFixUps)
+        var e = BoardNative.Event(listening: engine.state == .listening, refining: false, note: note)
+        if let d = p.mac(clean, generation: gen, draft: shown), d != shown { e.was = shown; e.text = d; shown = d }
+        part = p
+        emit(e)
+    }
+
+    private var note: String {
+        switch engine.state {
+        case .denied: return "Speech recognition is off. Turn it on in Settings."
+        case .unavailable: return "Speech recognition is not available right now."
+        case .failed(let m): return m
+        default: return refiner.phase == .fellBack && open ? "Mac didn\u{2019}t answer, used iPad text" : ""
+        }
+    }
+
+    /// Sends a state change once, and every change of the box.
+    private func emit(_ e: BoardNative.Event) {
+        if e.text == nil, e.listening == last.listening, e.refining == last.refining, e.note == last.note { return }
+        last = e
+        send(e)
+    }
+}

@@ -1,0 +1,132 @@
+{
+ "last": 16,
+ "days": 7,
+ "nodes": [
+  {
+   "id": "t1",
+   "type": "todo",
+   "todo": 1,
+   "kind": "for-you",
+   "title": "Create the Piano app record in App Store Connect",
+   "status": "ready"
+  },
+  {
+   "id": "t2",
+   "type": "todo",
+   "todo": 2,
+   "kind": "for-claude",
+   "title": "Upload the Piano build",
+   "status": "blocked"
+  },
+  {
+   "id": "t3",
+   "type": "todo",
+   "todo": 3,
+   "kind": "for-claude",
+   "title": "Install the Piano build on your iPad",
+   "status": "blocked"
+  },
+  {
+   "id": "t4",
+   "type": "todo",
+   "todo": 4,
+   "kind": "for-you",
+   "title": "Test the Piano build on your iPad",
+   "status": "blocked"
+  },
+  {
+   "id": "t5",
+   "type": "todo",
+   "todo": 5,
+   "kind": "for-claude",
+   "title": "Ship the rate limiter once it merges",
+   "status": "blocked"
+  },
+  {
+   "id": "t6",
+   "type": "todo",
+   "todo": 6,
+   "kind": "open",
+   "title": "Which icon for the store listing?",
+   "status": "ready"
+  },
+  {
+   "id": "t7",
+   "type": "todo",
+   "todo": 7,
+   "kind": "open",
+   "title": "Read the sync report",
+   "status": "ready",
+   "order": 2
+  },
+  {
+   "id": "t9",
+   "type": "todo",
+   "todo": 9,
+   "kind": "for-you",
+   "title": "Pick the change for the first rework run",
+   "status": "ready"
+  },
+  {
+   "id": "t10",
+   "type": "todo",
+   "todo": 10,
+   "kind": "for-claude",
+   "title": "Publish the rate limiter docs",
+   "status": "ready"
+  },
+  {
+   "id": "t11",
+   "type": "todo",
+   "todo": 11,
+   "kind": "for-you",
+   "title": "Which icon for the Piano store listing?",
+   "status": "ready",
+   "app": "chat"
+  },
+  {
+   "id": "t12",
+   "type": "todo",
+   "todo": 12,
+   "kind": "for-you",
+   "title": "Submit it for review tonight? Options: tonight | tomorrow morning",
+   "status": "ready",
+   "app": "chat"
+  },
+  {
+   "id": "a:w1",
+   "type": "agent",
+   "agent": "w1",
+   "label": "Piano store build",
+   "status": "running"
+  },
+  {
+   "id": "c:shop-api!41",
+   "type": "change",
+   "change": "shop-api!41",
+   "label": "!41"
+  }
+ ],
+ "edges": [
+  {
+   "from": "t1",
+   "to": "t2"
+  },
+  {
+   "from": "a:w1",
+   "to": "t2"
+  },
+  {
+   "from": "t2",
+   "to": "t3"
+  },
+  {
+   "from": "t3",
+   "to": "t4"
+  },
+  {
+   "from": "c:shop-api!41",
+   "to": "t5"
+  }
+ ]
+}

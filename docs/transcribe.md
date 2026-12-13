@@ -1,0 +1,145 @@
+# Dictation on the Mac — `POST /v1/transcribe`
+
+An app records the dictation it already taps, uploads the clip when the user stops, and gets Whisper's text back.
+This replaces Apple's on-device text. The engine is whisper.cpp's `whisper-server` with `ggml-large-v3-turbo` and
+Silero voice detection, running on the Mac that runs the bridge. Code: `bridge/transcribe.mjs`. Plan:
+`docs/plans/2026-12-04-better-dictation.md`.
+
+**Privacy:** the voice goes only to your own Mac, over the same tailnet/token gate as every other bridge route.
+Nothing is sent anywhere else. Clips are not kept unless you turn that on (see below).
+
+## Install (optional)
+
+```
+bridge/transcribe/install.sh          # lists what it will download, with sizes, then asks y/N
+bridge/transcribe/install.sh --yes    # no question
+bridge/transcribe/install.sh --q5     # the ~0.55 GB ggml-large-v3-turbo-q5_0.bin instead of the 1.62 GB model
+bridge/transcribe/install.sh --check  # what is there
+```
+
+It installs the Homebrew formula `whisper.cpp` (which also pulls in `ggml`, `libomp`, `llama.cpp` and `openssl`).
+It then downloads into `~/.roundhouse-bridge/transcribe/` (folder mode 0700):
+
+| File | Size | sha256 |
+|---|---|---|
+| `ggml-large-v3-turbo.bin` (huggingface.co/ggerganov/whisper.cpp) | 1,624,555,275 B | `1fc70f77…e2bc69` |
+| `ggml-silero-v5.1.2.bin` (huggingface.co/ggml-org/whisper-vad) | 885,098 B | `29940d98…a2cf` |
+
+The `--q5` model's sha256 is not pinned. It is read from the Hugging Face file listing and checked against that.
+The script also creates `words.txt` if it is missing. Then restart the bridge. Without the install, `/v1/jobs` says
+`transcribe: false`, the route answers 503, and apps keep Apple's text.
+
+`installed()` is true when the binary, the model and the VAD model all exist. With no `BRIDGE_TRANSCRIBE_*` env set,
+the real engine is the default:
+- the binary is `whisper-server` on PATH, else `/opt/homebrew/bin` or `/usr/local/bin`;
+- the model is `<dir>/ggml-large-v3-turbo.bin`, or the q5 file if only that one is there;
+- the VAD model is `<dir>/ggml-silero-v5.1.2.bin`.
+
+## Wire contract
+
+```
+POST /v1/transcribe
+x-nr-app: <app id>                       (required, 400 without it)
+content-type: application/x-nr-dictation (415 otherwise)
+authorization: Bearer <token>            (when the bridge has one)
+
+<one UTF-8 JSON line>\n<audio bytes>
+```
+
+- JSON line: `{"words": [string], "apple": string, "app": string, "seconds": number}`
+  - `words` are the host's vocabulary.
+  - `apple` is Apple's on-device text. It is kept in the clip log only.
+  - `seconds` is the clip length, and it scales the timeout.
+- Audio: AAC in an `.m4a` container (16 kHz mono, about 32 kbps) normally. Plain WAV is also accepted.
+  - The type is detected by magic bytes (`ftyp` / `RIFF…WAVE`). Anything else is 400.
+  - m4a is turned into WAV by `/usr/bin/afconvert -f WAVE -d LEI16@16000 -c 1`. WAV passes through.
+- Body cap: 25 MB (413 past it).
+- 200 `{text, engine: "whisper-large-v3-turbo", ms, clip?}`
+  - `text` is `""` when Whisper heard only silence. That covers an empty result, or a known silence phrase like
+    "Thank you.", "Thanks for watching!", "you", "Bye." or "[BLANK_AUDIO]". In that case the app keeps Apple's text.
+  - `ms` is the bridge's time: convert plus inference.
+  - `clip` appears only when clips are kept.
+- 400 for a bad or missing JSON line, or bytes that are not audio. 503 `{error, install: true}` when not installed.
+  503 `{error: {message: "busy"}}` when more than 4 clips are already waiting.
+  502 when the engine failed or could not convert the audio. 504 when the engine timed out.
+  - The timeout is 20 s + 0.5 × `seconds`, at most 300 s.
+  - A timed-out engine is stopped and starts fresh on the next clip.
+
+```
+POST /v1/transcribe/<clip>/sent   {"final": string, "engine": "mac" | "ipad"}
+```
+
+This tells the bridge which text was actually sent, and only then is the clip kept. It answers 200 `{ok, kept}`.
+404 for an unknown clip or when keep is off, 400 for a bad body. No route ever serves a clip back (GET is 404/405).
+
+## How it runs
+
+- **Prompt.** The host's words come first, then `<dir>/words.txt`, one per line, with `#` for comments. Setup
+  words like Front Desk, Worker and Tailscale live there, so store binaries never carry them.
+  - The list is deduped ignoring case and joined with ", ".
+  - The bridge cuts it to 600 characters, keeping whole words from the front. Whisper itself would keep the end of
+    an over-long prompt and drop the host's words.
+  - Sent with `carry_initial_prompt=true` (also the server flag `--carry-initial-prompt`), so the vocabulary holds
+    past the first 30 s window.
+  - Other request fields: `vad=true`, `response_format=json`, `temperature=0`, `language=en`.
+- **Engine.** Started on the first clip as
+  `whisper-server --host 127.0.0.1 --port <free> -m <model> --vad -vm <vad> -l en --carry-initial-prompt`.
+  - It runs detached in its own process group, at normal priority. Dictation is small and urgent.
+    `BRIDGE_TRANSCRIBE_POLICY=utility` wraps it in `taskpolicy -c utility`.
+  - It stays warm and is stopped after 10 idle minutes, and on bridge exit (SIGTERM/SIGINT/SIGHUP or a normal exit).
+  - Its pid is in `<dir>/server.json`. If a bridge was killed hard, its orphan is killed at the next start, but only
+    while that pid's command line still names the model.
+- **Queue.** One clip at a time through the engine, first come first served, with up to 4 waiting. Stems and parts
+  jobs do not block it.
+- **Temp files.** Uploads land in `<dir>/tmp/` (0600) and are deleted as soon as Whisper answers, including on
+  error. The folder is emptied at bridge start.
+
+Measured once on the M1 Max (2026-12-04, a 3.2 s `say` clip, m4a): cold start 1.8 s, warm 0.47 s end to end.
+The text was "Open kubernetes in Blue Moon and Push it to TestFlight". Step 0's bench (`tools/dictation-bench.sh`)
+is the real measurement.
+
+## Clips (off by default)
+
+Set `BRIDGE_TRANSCRIBE_KEEP=<n>` (for example 50, in the bridge's launchd plist) to keep clips for the bench. Other
+people's bridges keep nothing.
+
+- After a transcription, the clip waits in `<dir>/clips/pending/<id>.wav` + `.json`. The JSON holds Apple's text,
+  Whisper's raw and final text, the words, the prompt, ms and `at`.
+- `/sent` moves it to `<dir>/clips/<id>.wav` + `.json`, adding `final`, `engine` and `sentAt`. Only sent clips are
+  kept.
+- Pending clips older than 15 minutes are deleted.
+- Kept clips: the newest n stay, and nothing older than 7 days. With keep off, pending clips are dropped and
+  already-kept ones still age out.
+- The sweep runs at bridge start, every hour, and after each `/sent`.
+- Folders are 0700, files 0600. Clips live only under the transcribe folder. Nothing copies them into
+  `~/.roundhouse-bridge/backups` (that folder is written only by `POST /v1/backup` from the request body).
+
+## Env
+
+| Variable | Default | |
+|---|---|---|
+| `BRIDGE_TRANSCRIBE_DIR` | `<state>/transcribe` | models, words.txt, clips, tmp |
+| `BRIDGE_TRANSCRIBE_BIN` | whisper-server on PATH or Homebrew | `node` = `process.execPath` + `_SCRIPT` (tests' fake) |
+| `BRIDGE_TRANSCRIBE_SCRIPT` | — | `tests/helpers/fake-whisper-server.mjs` in tests |
+| `BRIDGE_TRANSCRIBE_MODEL` / `_VAD` | the files above | any existing file works for the fake |
+| `BRIDGE_TRANSCRIBE_KEEP` | 0 (keep nothing) | how many sent clips to keep |
+| `BRIDGE_TRANSCRIBE_IDLE_MS` | 600000 | warm engine idle stop |
+| `BRIDGE_TRANSCRIBE_TIMEOUT_MS` | 20 s + 0.5 × seconds (≤ 300 s) | fixed engine timeout (tests) |
+| `BRIDGE_TRANSCRIBE_MAX` | 25 MB | body cap |
+| `BRIDGE_TRANSCRIBE_CONVERT` | `/usr/bin/afconvert` | a `.mjs` path runs under node (tests' fake converter) |
+| `BRIDGE_TRANSCRIBE_POLICY` | none | `utility` / `background` → `taskpolicy -c <policy>` |
+
+`GET /v1/status` carries `transcribe: {installed, warm, busy, queued, keep}`.
+
+## Bench (step 0)
+
+`tools/dictation-bench.sh [--bridge URL] [--token T] [--direct] [--voice Samantha] [--only s01,late90] [--no-long] [--json]`
+
+- It makes about 20 vocabulary sentences, long clips of 10, 60, 180 and 600 s, and a 90 s clip with "Kubernetes"
+  at about 70 s. Clips are made with `say -o` (a file only, never played) and turned into m4a with afconvert.
+- Each clip is POSTed to the bridge, or to its own engine with `--direct`.
+- It prints seconds, KB, end-to-end ms, WER against the script, and vocabulary hits and misses.
+- `--throttle` explains how to run once over a slow link.
+
+Tests: `node --test tests/transcribe.test.mjs` runs the fake engine and fake converter. One test runs the real
+afconvert on a silent clip.

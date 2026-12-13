@@ -1,0 +1,59 @@
+import Foundation
+import AVFoundation
+import Observation
+
+/// The host's audio source for dictation: a tap on its already-running input engine.
+@MainActor public protocol DictationAudio: AnyObject {
+    /// Delivers input buffers (any thread) until `stopDictationAudio`. Throws when nothing is listening
+    /// or no microphone input exists (a guitar cable hears no voice).
+    func startDictationAudio(_ onBuffer: @escaping @Sendable (AVAudioPCMBuffer) -> Void) throws
+    func stopDictationAudio()
+    /// The dictation is over for the window: `sent` true when its text was sent (Send), false when the mic was abandoned
+    /// (the panel closed or the tab changed). A host that paused something for the microphone may resume it here. Default: nothing.
+    func dictationEnded(sent: Bool)
+}
+
+public extension DictationAudio {
+    func dictationEnded(sent: Bool) {}
+}
+
+public enum DictationError: LocalizedError {
+    case notListening, noMicrophone, micBusy
+    public var errorDescription: String? {
+        switch self {
+        case .notListening: return "Not listening yet."
+        case .noMicrophone: return "Dictation needs the iPad microphone; none is available."
+        case .micBusy: return Self.busyWords
+        }
+    }
+    /// What any start failure that is not ours says (#1880): Apple's own text ("Session activation failed") never reaches him.
+    public static let busyWords = "Microphone busy, tap Speak again."
+    /// The words shown for a failed start: ours as they are, anything else (AVAudioSession, AVAudioEngine) as `busyWords`.
+    public static func words(for error: Error) -> String {
+        (error as? DictationError)?.errorDescription ?? busyWords
+    }
+}
+
+/// The seam the window talks to. This base does nothing (no speech framework in this library); the BridgeChatDictation
+/// product's `SpeechDictation` is the real one. An app that does not link it has no microphone button.
+@MainActor @Observable open class Dictation {
+    public enum State: Equatable { case idle, listening, denied, unavailable, failed(String) }
+    public var state: State = .idle
+    /// Everything heard since `start`, all segments joined.
+    public var partial = ""
+    /// Phrases to expect (`DictationWords.list`), read when listening starts.
+    public var words: [String] = []
+    /// Set before `start`: also keep the audio (16 kHz mono) for the Mac's Whisper pass (#1869). Off: nothing is recorded.
+    public var recordsClip = false
+    public init() {}
+    /// The audio of the dictation that just ended (after `stop` or `finish`), handed over once. Default: none.
+    open func takeClip() -> DictationClip? { nil }
+    /// At launch, in the background: build the on-device custom language model for the host's fixed names (#1869 step 1). Default: nothing.
+    open func prepare(modelWords: [String], pronunciations: [DictationPronunciation]) {}
+    open func start(audio: DictationAudio) { state = .unavailable }
+    /// Idempotent. The text heard so far is kept; anything still on its way is dropped (Send, #395).
+    open func stop() {}
+    /// A tapped Stop: listening ends at once, but the recognizer's last result for the final words may still land in `partial`
+    /// for a moment (the corrected last words used to be lost). Default: `stop()`.
+    open func finish() { stop() }
+}

@@ -1,0 +1,369 @@
+import Foundation
+#if canImport(UserNotifications)
+import UserNotifications
+#endif
+#if canImport(UIKit)
+import UIKit
+#endif
+
+/// The push permission as far as the panel cares.
+public enum PushAuth: Equatable, Sendable { case notDetermined, allowed, denied }
+
+/// The one status line under Settings' Notifications switch (#1475).
+public enum PushStatus: Equatable, Sendable {
+    case on, offInApp, deniedInSettings, notSetUpOnMac
+    public var words: String {
+        switch self {
+        case .on: return "On"
+        case .offInApp: return "Off in this app"
+        case .deniedInSettings: return "Off in iPhone Settings"
+        case .notSetUpOnMac: return "Not set up on the Mac"
+        }
+    }
+}
+
+/// The system half of push, so tests need no notification centre.
+@MainActor public protocol PushSystem: AnyObject {
+    func authorization() async -> PushAuth
+    func requestAuthorization() async -> Bool
+    func registerForRemoteNotifications()
+    /// The app icon's number (0 clears it).
+    func setBadge(_ n: Int)
+    /// A local notification (the "Couldn't send" fallback of a notification's Allow / Deny).
+    func notify(title: String, body: String, userInfo: [String: String])
+}
+
+/// Allow / Deny on a card's notification (2026-12-09 plan O1). The bridge puts `category: NR_ASK` on permission and blocked
+/// cards only; the app registers the category with these two actions (`BridgePush.askCategory`).
+public enum PushAction {
+    public static let category = "NR_ASK"
+    public static let allow = "NR_ALLOW"
+    public static let deny = "NR_DENY"
+
+    /// The decision one action asks for: the card id from the push's `ask` and allow or deny. nil for any other action
+    /// (the plain tap, a dismiss) or a push without a card id.
+    public static func decision(actionId: String, userInfo: [AnyHashable: Any]) -> (id: String, allow: Bool)? {
+        guard actionId == allow || actionId == deny, let id = userInfo["ask"] as? String, !id.isEmpty else { return nil }
+        return (id, actionId == allow)
+    }
+
+    /// A to-do id from a "Your turn" push (`todo`, a JSON number), nil otherwise.
+    public static func todo(_ userInfo: [AnyHashable: Any]) -> Int? {
+        if let n = userInfo["todo"] as? Int { return n }
+        if let n = userInfo["todo"] as? NSNumber { return n.intValue }
+        if let t = userInfo["todo"] as? String { return Int(t) }
+        return nil
+    }
+}
+
+/// How a decision sent from a notification ended.
+public enum PushDecideOutcome: Equatable, Sendable {
+    /// The bridge took it.
+    case sent
+    /// The card was already decided, expired or gone (409 / 404 / 410): nothing to say.
+    case settled
+    /// It did not go through (no bridge saved, no decision listener, the Mac unreachable, refused): the fallback notice.
+    case failed
+}
+
+#if canImport(UserNotifications) && canImport(UIKit)
+@MainActor final class SystemPush: PushSystem {
+    func authorization() async -> PushAuth {
+        switch await UNUserNotificationCenter.current().notificationSettings().authorizationStatus {
+        case .notDetermined: return .notDetermined
+        case .denied: return .denied
+        default: return .allowed
+        }
+    }
+    func requestAuthorization() async -> Bool {
+        (try? await UNUserNotificationCenter.current().requestAuthorization(options: [.alert, .sound, .badge])) ?? false
+    }
+    func registerForRemoteNotifications() { UIApplication.shared.registerForRemoteNotifications() }
+    func setBadge(_ n: Int) { UNUserNotificationCenter.current().setBadgeCount(n) }
+    func notify(title: String, body: String, userInfo: [String: String]) {
+        let c = UNMutableNotificationContent()
+        c.title = title; c.body = body; c.userInfo = userInfo; c.sound = .default
+        UNUserNotificationCenter.current().add(UNNotificationRequest(identifier: "bridge-push-fallback-" + UUID().uuidString, content: c, trigger: nil))
+    }
+}
+#else
+@MainActor final class SystemPush: PushSystem {
+    func authorization() async -> PushAuth { .denied }
+    func requestAuthorization() async -> Bool { false }
+    func registerForRemoteNotifications() {}
+    func setBadge(_ n: Int) {}
+    func notify(title: String, body: String, userInfo: [String: String]) {}
+}
+#endif
+
+/// Apple Push for permission cards (#1093). Opt-in: an app calls `BridgePush.enable()` once at launch and forwards
+/// two app-delegate callbacks (`didRegister`, `didFail`). The notification permission is asked the first time a card
+/// arrives or the AI panel is open, never at launch. The device token goes to the bridge (POST /v1/apns/register), which
+/// pushes a new card to every device of the card's app. Tapping the notification opens the app and posts
+/// `openAINotification`, so a host can show its AI panel where the card is.
+@MainActor public final class BridgePush {
+    public static let shared = BridgePush()
+    static let tokenKey = "bridgePushToken"
+    /// The app's own Notifications switch, off (#1475: allowed in iOS, silenced here). Sent with every registration.
+    static let mutedKey = "bridgePushMuted"
+    /// Posted (main queue) when the user taps a card's notification; `userInfo["ask"]` is the card id when the push carried one,
+    /// `userInfo["todo"]` (Int) the to-do of a "Your turn" push (the AI window opens its To-do panel on that row).
+    public static let openAINotification = Notification.Name("BridgePush.openAI")
+    /// The last saved bridge address and app id (written on every status poll), so a notification's Allow / Deny can reach
+    /// the bridge from a launch that never showed a window. The token stays where Settings keeps it (`bridgeToken`).
+    static let baseKey = "bridgePushBase", appKey = "bridgePushApp"
+    /// Set once this install has asked iOS for the badge. A device that allowed notifications before the badge existed
+    /// (alert + sound only) shows no number at all until the permission is asked again with it; asking again when already
+    /// allowed shows no alert (code review of #2006).
+    static let badgeAskedKey = "bridgePushBadgeAsked"
+    /// A "Your turn" tap that arrived before any AI window existed (a cold launch): the first window takes it.
+    public var pendingTodo: Int?
+    /// Before the one retry of a decision sent from a notification (tests: 0).
+    var decideRetryDelay: TimeInterval = 1
+    private var badgeShown: Int?
+
+    public private(set) var enabled = false
+    public private(set) var token: String?
+    /// The Notifications switch is off: the bridge keeps this device but pushes nothing to it.
+    public private(set) var muted: Bool
+    /// The bridge's last word on whether push is set up on the Mac (nil until a registration got through).
+    public private(set) var bridgePushOn: Bool?
+    var system: PushSystem
+    var defaults: UserDefaults
+    var bundleId: String
+    var environment: String
+    private var asked = false, registered = false, posting = false
+    /// The registration this launch already delivered. In memory on purpose: the bridge prunes dead tokens and its
+    /// devices.json can be wiped, so a device must re-register every launch (the bridge treats a repeat as a refresh).
+    private var posted: String?
+
+    init(system: PushSystem? = nil, defaults: UserDefaults = .standard, bundleId: String = Bundle.main.bundleIdentifier ?? "", environment: String? = nil) {
+        self.system = system ?? SystemPush(); self.defaults = defaults; self.bundleId = bundleId
+        #if DEBUG
+        self.environment = environment ?? "development"
+        #else
+        self.environment = environment ?? "production"
+        #endif
+        token = defaults.string(forKey: Self.tokenKey)
+        muted = defaults.bool(forKey: Self.mutedKey)
+        defaults.removeObject(forKey: "bridgePushPosted")   // the permanent memo of earlier builds; see `posted`
+    }
+
+    /// Call once at launch. `environment` overrides the Debug=development / otherwise=production guess.
+    public static func enable(environment: String? = nil) {
+        if let tap = UITestLaunch.env("NR_PUSH_TAP"), let d = tap.data(using: .utf8),
+           let info = (try? JSONSerialization.jsonObject(with: d)) as? [String: Any] { shared.route(info) }   // UI tests: a simulated tap
+        if testLaunch() { return }   // a system permission alert would block the UI tests
+        shared.enabled = true
+        if let environment { shared.environment = environment }
+        #if canImport(UserNotifications) && canImport(UIKit)
+        UNUserNotificationCenter.current().setNotificationCategories([askCategory])
+        if shared.activeObserver == nil {
+            shared.activeObserver = NotificationCenter.default.addObserver(forName: UIApplication.didBecomeActiveNotification, object: nil, queue: .main) { _ in
+                MainActor.assumeIsolated { shared.badgeMayBeStale() }
+            }
+        }
+        #endif
+    }
+    private var activeObserver: NSObjectProtocol?
+
+    #if canImport(UserNotifications)
+    /// NR_ASK (O1): Allow needs the device unlocked (Face ID / passcode: an Allow runs a command on the Mac) and never opens
+    /// the app; Deny is destructive and needs no unlock.
+    public nonisolated static var askCategory: UNNotificationCategory {
+        let allow = UNNotificationAction(identifier: PushAction.allow, title: "Allow", options: [.authenticationRequired])
+        let deny = UNNotificationAction(identifier: PushAction.deny, title: "Deny", options: [.destructive])
+        return UNNotificationCategory(identifier: PushAction.category, actions: [allow, deny], intentIdentifiers: [], options: [])
+    }
+    #endif
+
+    /// The app delegate's `didReceive`: Allow / Deny decide the card here; a plain tap opens the card or the to-do.
+    public static func didReceive(actionId: String, userInfo: [AnyHashable: Any]) async {
+        await shared.handle(actionId: actionId, userInfo: userInfo)
+    }
+
+    func handle(actionId: String, userInfo: [AnyHashable: Any]) async {
+        badgeMayBeStale()   // the push this answers carried its own badge
+        if let d = PushAction.decision(actionId: actionId, userInfo: userInfo) {
+            if await decideFromPush(id: d.id, allow: d.allow) == .failed {
+                system.notify(title: "Couldn't send", body: "Couldn't send: open \(appName)", userInfo: ["ask": d.id])
+            }
+            return
+        }
+        if actionId == PushAction.allow || actionId == PushAction.deny { return }   // no card id: nothing to decide, nothing to open
+        #if canImport(UserNotifications)
+        if actionId == UNNotificationDismissActionIdentifier { return }
+        #endif
+        route(userInfo)
+    }
+
+    /// A plain tap: tell the windows which card or to-do it was about.
+    func route(_ userInfo: [AnyHashable: Any]) {
+        var info: [String: Any] = [:]
+        if let t = PushAction.todo(userInfo) { info["todo"] = t; pendingTodo = t }
+        else if let a = userInfo["ask"] as? String { info["ask"] = a }
+        NotificationCenter.default.post(name: Self.openAINotification, object: nil, userInfo: info.isEmpty ? nil : info)
+    }
+
+    /// The app's name in the fallback notice ("open Roundhouse").
+    var appName: String {
+        (Bundle.main.object(forInfoDictionaryKey: "CFBundleDisplayName") as? String) ?? (Bundle.main.object(forInfoDictionaryKey: "CFBundleName") as? String) ?? "the app"
+    }
+
+    /// The bridge as the last poll knew it, else as saved by an earlier launch; nil when this device never reached one.
+    func pushConfig() -> BridgeConfig? {
+        if let c = lastConfig { return c }
+        guard let raw = defaults.string(forKey: Self.baseKey), let url = URL(string: raw) else { return nil }
+        let tok = (defaults.string(forKey: "bridgeToken") ?? "").trimmingCharacters(in: .whitespacesAndNewlines)
+        var c = BridgeConfig(baseURL: url, token: tok.isEmpty ? nil : tok, sessionKey: "push")
+        if let app = defaults.string(forKey: Self.appKey) { c.appId = app }
+        return c
+    }
+
+    /// Allow or Deny from the notification: the status for the decision listener, then the in-app card's own path
+    /// (`BridgeMonitor.decideSending`, one retry). Never decides a card the bridge no longer has open (its 409 / 404).
+    func decideFromPush(id: String, allow: Bool) async -> PushDecideOutcome {
+        guard let c = pushConfig() else { return .failed }
+        let make = { [transportFactory] in BridgeClient(config: c, transport: transportFactory()) }
+        guard let s = try? await make().status(), let url = s.decideUrl else { return .failed }
+        do {
+            _ = try await BridgeMonitor.decideSending(make, id, allow: allow, url, retryDelay: decideRetryDelay)
+            return .sent
+        } catch BridgeError.http(409, _), BridgeError.http(404, _), BridgeError.http(410, _) {
+            return .settled
+        } catch {
+            return .failed
+        }
+    }
+
+    /// The icon's number (O5), set on every status poll; only a change reaches the system.
+    func setBadge(_ n: Int) {
+        guard enabled, n != badgeShown else { return }
+        badgeShown = n
+        system.setBadge(n)
+    }
+
+    /// A push that arrived while the app was not in front set the icon's number itself, so the one remembered here may no
+    /// longer be the one showing (0 remembered, a card's push made it 1, the card was answered on the Mac: the next poll
+    /// says 0 again and the icon would keep its 1). Called when the app comes to the front and on a notification's tap or
+    /// button: the next poll sets the number again (code review of #2006).
+    func badgeMayBeStale() { badgeShown = nil }
+
+    /// `-uitest`, or a process launched by XCTest (the apps' UITestLaunch check, so a hosted test run never sees the alert either).
+    nonisolated static func testLaunch(arguments: [String] = CommandLine.arguments, environment: [String: String] = ProcessInfo.processInfo.environment) -> Bool {
+        arguments.contains("-uitest") || environment["XCTestConfigurationFilePath"] != nil
+    }
+
+    func enableForTest() { enabled = true }
+    func disableForTest() { enabled = false; badgeShown = nil }
+
+    /// App delegate: `application(_:didRegisterForRemoteNotificationsWithDeviceToken:)`.
+    public nonisolated static func didRegister(deviceToken: Data) {
+        let hex = tokenHex(deviceToken)
+        Task { @MainActor in shared.tokenArrived(hex) }
+    }
+    /// App delegate: `application(_:didFailToRegisterForRemoteNotificationsWithError:)`. Nothing to do; the next poll tries again.
+    public nonisolated static func didFail(_ error: Error) {
+        Task { @MainActor in shared.registered = false }
+    }
+
+    nonisolated static func tokenHex(_ d: Data) -> String { d.map { String(format: "%02x", $0) }.joined() }
+
+    func tokenArrived(_ hex: String) {
+        token = hex; defaults.set(hex, forKey: Self.tokenKey)
+        if let c = lastConfig { Task { await post(c) } }
+    }
+
+    private var lastConfig: BridgeConfig?
+
+    /// Settings' Notifications switch. Remembered, and told to the bridge at once (and again on every launch's registration).
+    public func setNotifications(on: Bool) async {
+        muted = !on; defaults.set(muted, forKey: Self.mutedKey)
+        if let c = lastConfig { await post(c) }
+    }
+
+    /// What the status line says now.
+    public func status() async -> PushStatus {
+        if await system.authorization() == .denied { return .deniedInSettings }
+        if bridgePushOn == false { return .notSetUpOnMac }
+        return muted ? .offInApp : .on
+    }
+
+    /// Called on every status poll (BridgeMonitor). `wanted`: a card is open or the panel is showing, so asking is fair.
+    func tick(_ client: BridgeClient, wanted: Bool) async {
+        guard enabled else { return }
+        lastConfig = client.config
+        if defaults.string(forKey: Self.baseKey) != client.config.baseURL.absoluteString { defaults.set(client.config.baseURL.absoluteString, forKey: Self.baseKey) }
+        if defaults.string(forKey: Self.appKey) != client.config.appId { defaults.set(client.config.appId, forKey: Self.appKey) }
+        switch await system.authorization() {
+        case .denied: return
+        case .notDetermined:
+            guard wanted, !asked, !muted else { return }   // switched off here: no reason to ask iOS
+            asked = true
+            defaults.set(true, forKey: Self.badgeAskedKey)
+            guard await system.requestAuthorization() else { return }
+        case .allowed:
+            if !defaults.bool(forKey: Self.badgeAskedKey) {
+                defaults.set(true, forKey: Self.badgeAskedKey)
+                _ = await system.requestAuthorization()
+            }
+        }
+        if !registered { registered = true; system.registerForRemoteNotifications() }
+        await post(client.config)
+    }
+
+    /// The bytes POSTed to /v1/apns/register.
+    func registrationBody(_ c: BridgeConfig) -> Data? {
+        guard let token else { return nil }
+        var o: [String: Any] = ["app": c.appId, "bundleId": bundleId, "token": token, "env": environment]
+        if muted { o["muted"] = true }   // only when off, so an unmuted body is what it always was
+        return try? JSONSerialization.data(withJSONObject: o, options: [.sortedKeys])
+    }
+
+    private func post(_ c: BridgeConfig) async {
+        guard let body = registrationBody(c), !posting else { return }
+        let key = "\(c.baseURL.absoluteString)|\(c.appId)|\(token ?? "")|\(environment)|\(muted)"
+        guard posted != key else { return }   // already told this bridge, this launch
+        posting = true; defer { posting = false }
+        if let r = try? await BridgeClient(config: c, transport: transportFactory()).registerPush(body), r.ok {
+            posted = key
+            if let on = r.push { bridgePushOn = on }
+        }
+    }
+
+    var transportFactory: () -> ChatTransport = { URLSessionTransport() }
+}
+
+#if canImport(UIKit) && canImport(UserNotifications)
+extension BridgePush {
+    /// An app with its own notification-centre delegate calls this from `didReceive` (Roundhouse's ChatAppDelegate).
+    public static func didReceive(_ response: UNNotificationResponse) async {
+        let info = response.notification.request.content.userInfo
+        await didReceive(actionId: response.actionIdentifier, userInfo: info)
+    }
+}
+
+/// The tiny app-side adaptor: `@UIApplicationDelegateAdaptor(BridgePushAppDelegate.self) var pushDelegate` in the App struct.
+/// An app with its own delegate calls `BridgePush.didRegister(deviceToken:)` / `didFail(_:)` from the same two callbacks instead,
+/// and shows foreground pushes itself. This one also becomes the notification centre's delegate (only when the host set none), so
+/// a card's push shows as a banner while the app is open (#1096: cards expired unseen) and a tap posts `openAINotification`.
+public final class BridgePushAppDelegate: NSObject, UIApplicationDelegate, UNUserNotificationCenterDelegate {
+    public func application(_ application: UIApplication, didFinishLaunchingWithOptions launchOptions: [UIApplication.LaunchOptionsKey: Any]? = nil) -> Bool {
+        let center = UNUserNotificationCenter.current()
+        if center.delegate == nil { center.delegate = self }
+        return true
+    }
+    public func application(_ application: UIApplication, didRegisterForRemoteNotificationsWithDeviceToken deviceToken: Data) {
+        BridgePush.didRegister(deviceToken: deviceToken)
+    }
+    public func application(_ application: UIApplication, didFailToRegisterForRemoteNotificationsWithError error: Error) {
+        BridgePush.didFail(error)
+    }
+    public func userNotificationCenter(_ center: UNUserNotificationCenter, willPresent notification: UNNotification) async -> UNNotificationPresentationOptions {
+        [.banner, .sound, .list]
+    }
+    public func userNotificationCenter(_ center: UNUserNotificationCenter, didReceive response: UNNotificationResponse) async {
+        await BridgePush.didReceive(response)
+    }
+}
+#endif

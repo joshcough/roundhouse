@@ -1,0 +1,28 @@
+{
+ "claude": "2.1.337",
+ "date": "2026-12-08",
+ "how": "node tools/hook-capture-drill.mjs --setup <scratch>, then NR_BRIDGE_CHILD=1 claude -p ... --model haiku --tools \"AskUserQuestion,ExitPlanMode,Read\" --restricted --settings <scratch>/.claude/settings.json --strict-mcp-config --no-session-persistence --output-format stream-json --verbose </dev/null, killed after 120 s",
+ "finding": "headless (-p) mode offers only Read: AskUserQuestion and ExitPlanMode are dropped from the tool list even when --tools names them, so the drill hook was never called and no hook input exists to record",
+ "runs": [
+  {
+   "case": "ask one two-option question",
+   "permissionMode": "default",
+   "toolsOffered": [
+    "Read"
+   ],
+   "hookInputsWritten": 0,
+   "modelSaid": "I can't ask that question. There is no AskUserQuestion tool in this session. The only tool I have is Read, so I have no answer to report. If you want, I can ask the question in plain text here instead.",
+   "permission_denials": []
+  },
+  {
+   "case": "--permission-mode plan: a two-line plan, then leave plan mode",
+   "permissionMode": "plan",
+   "toolsOffered": [
+    "Read"
+   ],
+   "hookInputsWritten": 0,
+   "modelSaid": "Here's the two-line plan:\n\n1. Write a short `README.md` in this folder with a title, a one-sentence description, and basic usage notes.\n2. Check that the README matches what's in the folder, with no placeholder text.\n\nI couldn't leave plan mode or save the plan file. `ExitPlanMode` and `Write` aren'",
+   "permission_denials": []
+  }
+ ]
+}

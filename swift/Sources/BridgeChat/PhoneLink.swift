@@ -202,6 +202,14 @@ public final class PhoneLink: ObservableObject {
     /// Gives up on a pairing the Mac has not confirmed: nothing was stored, so the sheet shows "Scan" again.
     public func cancelPairing() { pending = nil; pairingCode = nil }
 
+    /// A profile switch (BridgeProfiles, to-do #307): this pairing, or none, becomes the live one. Everything the old one
+    /// held (prompts, cursor, cached reads, a pairing under way, calls waiting) goes; nothing is sent to either bridge.
+    public func adopt(_ s: Stored?) throws {
+        forget()
+        guard let s else { return }
+        try store.save(s); paired = s
+    }
+
     public func forget() {
         store.clear(); paired = nil; pending = nil; pairingCode = nil; prompts = []; cursor = nil; rpcCache = [:]; deviceSigner = nil
         for (_, w) in rpcWaiting { w.cont.resume(throwing: PhoneRelay.Failure.notPaired) }

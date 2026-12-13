@@ -1,0 +1,188 @@
+import XCTest
+import CryptoKit
+@testable import BridgeChat
+
+/// Profiles (to-do #307): his work Mac through the relay, his home Mac straight over Tailscale, one tap apart.
+@MainActor
+final class ProfilesTests: XCTestCase {
+    private var suite = ""
+    private var defaults: UserDefaults!
+    private var linkStore: ProfLinkStore!
+    private var store: ProfStore!
+    private var relay: ProfFakeRelay!
+    private var keys: [Data: SoftwareSigner] = [:]
+
+    override func setUp() {
+        suite = "profiles-test-\(UUID().uuidString)"
+        defaults = UserDefaults(suiteName: suite)
+        linkStore = ProfLinkStore(); store = ProfStore(); relay = ProfFakeRelay(); keys = [:]
+    }
+    override func tearDown() { defaults.removePersistentDomain(forName: suite) }
+
+    private func makeLink() -> PhoneLink {
+        PhoneLink(store: linkStore,
+                  makeSigner: { [unowned self] _ in let s = SoftwareSigner(); keys[s.key.rawRepresentation] = s; return (s, s.key.rawRepresentation) },
+                  loadSigner: { [unowned self] in keys[$0]! }, transport: { [relay] _ in relay! })
+    }
+    private func stored(_ tag: UInt8) -> PhoneLink.Stored {
+        PhoneLink.Stored(relay: "https://relay\(tag).test", channel: PhoneRelay.Channel(key: Data(repeating: tag, count: 32), toPhone: "p\(tag)", toBridge: "b\(tag)", pid: "pid\(tag)"),
+                         code: "000\(tag)", deviceKey: Data([tag]), approveKey: Data([tag, tag]), pairedAt: Date(timeIntervalSince1970: 1))
+    }
+
+    /// Pairs the live profile through the fake relay, the bridge's side played here (as PhoneRelayTests does).
+    private func pairLive(_ link: PhoneLink, relayURL: String) async throws {
+        let secret = Data((0..<32).map { UInt8($0) }), bridgeX = Curve25519.KeyAgreement.PrivateKey()
+        let code = try await link.pair(scanned: "rhpair1:\(PhoneRelay.b64u(secret)):\(PhoneRelay.b64u(bridgeX.publicKey.rawRepresentation)):\(relayURL)", name: "Phone")
+        let pk = PhoneRelay.pairKeys(secret: secret)
+        let plain = try XCTUnwrap(PhoneRelay.open(pk.key, .toBridge, relay.topics[pk.topic]!.last!))
+        let env = try JSONSerialization.jsonObject(with: plain) as! [String: Any]
+        let b = try JSONSerialization.jsonObject(with: Data((env["bodyJson"] as! String).utf8)) as! [String: Any]
+        let shared = try bridgeX.sharedSecretFromKeyAgreement(with: .init(rawRepresentation: PhoneRelay.unb64u(b["x"] as! String)!)).withUnsafeBytes { Data($0) }
+        let ch = PhoneRelay.channelKeys(shared: shared, secret: secret)
+        relay.add(pk.topic, try PhoneRelay.seal(pk.key, .toPhone, Data(PhoneRelay.json(["v": 1, "type": "paired", "id": PhoneRelay.randomId(), "t": PhoneRelay.nowMs(), "body": ["code": code, "pid": ch.pid]]).utf8)))
+        await link.refresh()
+        XCTAssertNotNil(link.paired)
+    }
+
+    func testMigrationMakesOneProfileFromWhatWasThere() throws {
+        defaults.set("https://work-mac.tail1.ts.net:8787", forKey: "bridgeURL")
+        defaults.set("tok", forKey: "bridgeToken")
+        defaults.set(true, forKey: "boardViaRelay")
+        linkStore.saved = stored(1)
+        let p = BridgeProfiles(store: store, defaults: defaults, link: makeLink())
+        XCTAssertEqual(p.profiles.count, 1)
+        let first = p.active
+        XCTAssertEqual(first.name, "work-mac")
+        XCTAssertEqual(first.url, "https://work-mac.tail1.ts.net:8787"); XCTAssertEqual(first.token, "tok")
+        XCTAssertTrue(first.viaRelay); XCTAssertEqual(first.pairing, stored(1))
+        XCTAssertEqual(store.saved, p.list, "migrated into the store at once")
+        // a second launch reads the store, never migrates again
+        let again = BridgeProfiles(store: store, defaults: defaults, link: makeLink())
+        XCTAssertEqual(again.list, p.list)
+    }
+
+    func testFirstNames() {
+        XCTAssertEqual(BridgeProfiles.firstName(url: "", paired: true), "Relay")
+        XCTAssertEqual(BridgeProfiles.firstName(url: "", paired: false), "My Mac")
+        XCTAssertEqual(BridgeProfiles.firstName(url: "http://100.64.0.1:8787", paired: false), "My Mac")
+        XCTAssertEqual(BridgeProfiles.firstName(url: "http://home.tail.ts.net:8788", paired: true), "home")
+    }
+
+    func testStorageRoundTripsEveryField() throws {
+        let l = BridgeProfileList(profiles: [BridgeProfile(name: "Work", url: "", token: "", viaRelay: true, pairing: stored(3)),
+                                             BridgeProfile(name: "Home", url: "http://home:8788", token: "t")], active: UUID())
+        let back = try JSONDecoder().decode(BridgeProfileList.self, from: JSONEncoder().encode(l))
+        XCTAssertEqual(back, l)
+    }
+
+    /// Work (relay) and Home (direct): a switch swaps the address, token, relay switch and pairing, both ways, keeping
+    /// what each had (including an edit made in Settings while it was live).
+    func testSwitchSwapsTheLiveConnectionBothWays() throws {
+        defaults.set(true, forKey: "boardViaRelay")
+        linkStore.saved = stored(1)
+        let link = makeLink()
+        let p = BridgeProfiles(store: store, defaults: defaults, link: link)
+        let work = p.activeID
+        p.rename(work, to: "Work")
+        let home = p.addDirect(name: "Home", url: " http://home.tail.ts.net:8788 ", token: "secret")
+        XCTAssertEqual(p.activeID, home.id)
+        XCTAssertEqual(defaults.string(forKey: "bridgeURL"), "http://home.tail.ts.net:8788")
+        XCTAssertEqual(defaults.string(forKey: "bridgeToken"), "secret")
+        XCTAssertFalse(defaults.bool(forKey: "boardViaRelay"))
+        XCTAssertNil(link.paired); XCTAssertNil(linkStore.saved, "Home has no pairing: none is live")
+        XCTAssertEqual(p.profiles.first { $0.id == work }?.pairing, stored(1), "Work keeps its pairing")
+
+        defaults.set("http://home2.tail.ts.net:8788", forKey: "bridgeURL")   // edited in Settings while Home is live
+        XCTAssertTrue(p.switchTo(work))
+        XCTAssertNil(defaults.string(forKey: "bridgeURL")); XCTAssertNil(defaults.string(forKey: "bridgeToken"))
+        XCTAssertTrue(defaults.bool(forKey: "boardViaRelay"))
+        XCTAssertEqual(link.paired, stored(1)); XCTAssertEqual(linkStore.saved, stored(1))
+        XCTAssertEqual(p.profiles.first { $0.id == home.id }?.url, "http://home2.tail.ts.net:8788", "the edit stayed with Home")
+        XCTAssertFalse(p.switchTo(work), "already live")
+        XCTAssertEqual(store.saved?.active, work, "the live profile survives a relaunch")
+
+        let relaunched = BridgeProfiles(store: store, defaults: defaults, link: makeLink())
+        XCTAssertEqual(relaunched.active.name, "Work")
+        XCTAssertEqual(relaunched.profiles.map(\.name), ["Work", "Home"])
+    }
+
+    /// A switch drops the old bridge's prompts and pairing under way; nothing of one bridge shows on the other.
+    func testSwitchClearsTheOldLinkState() async throws {
+        let link = makeLink()
+        let p = BridgeProfiles(store: store, defaults: defaults, link: link)
+        _ = try await link.pair(scanned: "rhpair1:\(PhoneRelay.b64u(Data(repeating: 1, count: 32))):\(PhoneRelay.b64u(Curve25519.KeyAgreement.PrivateKey().publicKey.rawRepresentation)):https://r.test", name: "P")
+        XCTAssertNotNil(link.pairingCode)
+        p.addDirect(name: "Home", url: "http://home:8788")
+        XCTAssertNil(link.pairingCode); XCTAssertNil(link.paired); XCTAssertTrue(link.prompts.isEmpty)
+    }
+
+    /// Pairing with a second bridge adds a profile: the first keeps its pairing, the new one gets its own keys.
+    func testPairingASecondBridgeAddsAProfile() async throws {
+        let link = makeLink()
+        let p = BridgeProfiles(store: store, defaults: defaults, link: link)
+        try await pairLive(link, relayURL: "https://relay-one.test")
+        p.capture()
+        let first = p.active
+        XCTAssertNotNil(first.pairing)
+
+        let second = p.addRelay(name: "Work")
+        XCTAssertEqual(p.activeID, second.id)
+        XCTAssertTrue(defaults.bool(forKey: "boardViaRelay"))
+        XCTAssertNil(link.paired, "the new profile starts unpaired; Scan pairs it")
+        XCTAssertEqual(p.active.summary, "Relay · not paired yet")
+        try await pairLive(link, relayURL: "https://relay-two.test")
+        p.capture()
+        XCTAssertEqual(p.profiles.count, 2)
+        XCTAssertEqual(p.profiles[0].pairing, first.pairing, "the first pairing is untouched")
+        XCTAssertEqual(p.profiles[1].pairing?.relay, "https://relay-two.test")
+        XCTAssertNotEqual(p.profiles[1].pairing?.deviceKey, first.pairing?.deviceKey, "its own keys")
+        XCTAssertEqual(p.active.summary, "Relay · relay-two.test")
+
+        p.switchTo(first.id)
+        XCTAssertEqual(link.paired?.relay, "https://relay-one.test")
+    }
+
+    func testNamesRenameAndDelete() {
+        let p = BridgeProfiles(store: store, defaults: defaults, link: makeLink())
+        let a = p.activeID
+        let b = p.addDirect(name: "Home", url: "http://h:1")
+        let c = p.addDirect(name: "home", url: "http://h:2")
+        XCTAssertEqual(c.name, "home 2", "names stay apart")
+        XCTAssertEqual(p.addRelay(name: "  ").name, "Relay")
+        p.rename(b.id, to: "Home Mac")
+        XCTAssertEqual(p.profiles.first { $0.id == b.id }?.name, "Home Mac")
+        p.remove(p.activeID)
+        XCTAssertEqual(p.profiles.count, 4, "the live profile cannot be deleted")
+        p.remove(a)
+        XCTAssertFalse(p.profiles.contains { $0.id == a })
+        XCTAssertEqual(store.saved?.profiles.count, 3)
+    }
+
+    func testABrokenStoreFallsBackToMigration() {
+        store.saved = BridgeProfileList(profiles: [], active: UUID())
+        let p = BridgeProfiles(store: store, defaults: defaults, link: makeLink())
+        XCTAssertEqual(p.profiles.count, 1)
+        XCTAssertEqual(p.active.name, "My Mac")
+    }
+}
+
+private final class ProfStore: BridgeProfileStore {
+    var saved: BridgeProfileList?
+    func load() -> BridgeProfileList? { saved }
+    func save(_ l: BridgeProfileList) throws { saved = l }
+}
+private final class ProfLinkStore: PhoneLinkStore {
+    var saved: PhoneLink.Stored?
+    func load() -> PhoneLink.Stored? { saved }
+    func save(_ s: PhoneLink.Stored) throws { saved = s }
+    func clear() { saved = nil }
+}
+private final class ProfFakeRelay: RelayTransport, @unchecked Sendable {
+    var topics: [String: [String]] = [:]
+    func add(_ topic: String, _ body: String) { topics[topic, default: []].append(body) }
+    func post(_ topic: String, _ body: String) async throws { add(topic, body) }
+    func poll(_ topic: String, since: String) async throws -> [(id: String, message: String)] {
+        let all = (topics[topic] ?? []).enumerated().map { (id: String(format: "m%06d", $0.offset + 1), message: $0.element) }
+        return since.hasPrefix("m") ? all.filter { $0.id > since } : all
+    }
+}

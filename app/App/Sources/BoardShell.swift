@@ -432,6 +432,9 @@ struct BoardShellView: View {
     /// The phone relay's sheet (RelayBoard): pairing, the board's switch, Phone approvals.
     @State private var relay = false
     @ObservedObject private var link = RelayBoard.link
+    @ObservedObject private var profiles = AppProfiles.shared
+    /// Settings' "Add profile › Pair through relay": the relay sheet opens once Settings has closed.
+    @State private var pairAfterSettings = false
     /// P3-R8: a sheet the page asked for takes no touch for its first 0.7 s (a tap already on its way lands on nothing).
     @State private var cardsLocked = false
     /// The address and token the page was loaded with.
@@ -442,6 +445,14 @@ struct BoardShellView: View {
     static func bridgeKey(_ defaults: UserDefaults = .standard) -> String {
         let c = ChatAppHost.config(defaults: defaults)
         return c.baseURL.absoluteString + "|" + (c.token ?? "") + (RelayBoard.on(defaults: defaults) ? "|relay" : "")
+            + "|" + AppProfiles.shared.activeID.uuidString   // two relay profiles can share an address (to-do #307)
+    }
+
+    /// The page on the live bridge (after a profile switch, or Settings / the relay sheet changed it) and the window decides again.
+    private func reloadIfChanged() {
+        AppProfiles.shared.capture()
+        if let page, loadedFor != Self.bridgeKey() { loadedFor = Self.bridgeKey(); page.load() }
+        settingsClosed()
     }
 
     var body: some View {
@@ -483,6 +494,7 @@ struct BoardShellView: View {
                 }
                 .accessibilityLabel(link.prompts.isEmpty ? "Phone relay" : "Phone relay, \(link.prompts.count) waiting for your OK")
                 .accessibilityIdentifier("shell.relay")
+                ProfileChip { reloadIfChanged() }   // to-do #307: the live profile, and a switch to another
                 if dictation?.listening == true {   // the microphone is never on without a native sign he can stop
                     Button { dictation?.stop() } label: {
                         HStack(spacing: 8) {
@@ -511,23 +523,28 @@ struct BoardShellView: View {
             .background(RoundhouseTheme.background.ignoresSafeArea(edges: .bottom))
         }
         .sheet(isPresented: $settings, onDismiss: {
-            // A changed address or token: the page starts again (its cursors and rows were the other bridge's, NC-3).
-            if let page, loadedFor != Self.bridgeKey() { loadedFor = Self.bridgeKey(); page.load() }
-            settingsClosed()
+            // A changed address, token or profile: the page starts again (its cursors and rows were the other bridge's, NC-3).
+            if pairAfterSettings { pairAfterSettings = false; relay = true }
+            reloadIfChanged()
         }) {
             NavigationStack {
                 ScrollView {
+                    // to-do #307: which bridge is live; a switch reloads the page now, under the sheet
+                    ProfilesView(profiles: profiles, switched: { reloadIfChanged() },
+                                 pairRelay: { pairAfterSettings = true; settings = false }).padding([.horizontal, .top])
                     BridgeSettingsView(sessionKey: ChatAppHost.sessionKey, defaultURL: ChatAppHost.defaultBridgeURL).padding()
+                        .id(profiles.activeID)
                     BridgeAdminView(link: link).padding()   // to-do #290: the bridge's own settings and Restart, through the relay with Face ID
+                        .id(profiles.activeID)
                 }
                 .toolbar { ToolbarItem(placement: .confirmationAction) { Button("Done") { settings = false } } }
             }
             .roundhouseTheme(forceDark: true)
         }
         .sheet(isPresented: $relay, onDismiss: {
-            // the relay switched on or off: the page starts again on its new transport, and the window decides again
-            if let page, loadedFor != Self.bridgeKey() { loadedFor = Self.bridgeKey(); page.load() }
-            settingsClosed()
+            // the relay switched on or off (or a new profile paired): the page starts again on its new transport, and the
+            // window decides again
+            reloadIfChanged()
         }) {
             RelaySheet(link: link) { relay = false }
         }

@@ -131,7 +131,9 @@
      "repo": "o/r",
      "url": "https://github.com/o/r/issues/12",
      "tag": "Issue",
-     "actions": [],
+     "actions": [
+      "dismiss"
+     ],
      "ord": 5,
      "tab": "forYou",
      "blocked": false
@@ -147,7 +149,9 @@
      "repo": "acme",
      "url": "https://acme.atlassian.net/browse/AB-3",
      "tag": "Jira",
-     "actions": [],
+     "actions": [
+      "dismiss"
+     ],
      "ord": 6,
      "tab": "forYou",
      "blocked": false
@@ -164,7 +168,9 @@
      "path": "docs/plans/x.md",
      "line": 4,
      "tag": "Plan",
-     "actions": [],
+     "actions": [
+      "dismiss"
+     ],
      "ord": 7,
      "tab": "forYou",
      "blocked": false
@@ -181,7 +187,8 @@
      "url": "https://github.com/o/r/actions/runs/1",
      "tag": "CI",
      "actions": [
-      "delete"
+      "delete",
+      "dismiss"
      ],
      "ord": 8,
      "tab": "forClaude",
@@ -580,6 +587,34 @@
       "text": "Timed out",
       "tone": "miss"
      }
+    },
+    {
+     "id": 24,
+     "title": "GitHub Actions minutes are used up",
+     "kind": "for-you",
+     "created": 1799998560000,
+     "done": true,
+     "source": "ci",
+     "ext": "ci:github:billing",
+     "repo": "o/r",
+     "url": "https://github.com/settings/billing",
+     "doneAt": 1799999460000,
+     "doneBy": "dismissed",
+     "doneNote": "Dismissed by you: back when its ci reports something new",
+     "dismissedAt": 1799999460000,
+     "dismissedBy": "user",
+     "tag": "CI",
+     "actions": [
+      "undo",
+      "delete"
+     ],
+     "ord": 23,
+     "tab": "done",
+     "blocked": false,
+     "status": {
+      "text": "Dismissed",
+      "tone": "ok"
+     }
     }
    ],
    "counts": {
@@ -679,7 +714,9 @@
     {
      "id": 5,
      "tag": "Issue",
-     "actions": [],
+     "actions": [
+      "dismiss"
+     ],
      "ord": 5,
      "tab": "forYou",
      "blocked": false
@@ -687,7 +724,9 @@
     {
      "id": 6,
      "tag": "Jira",
-     "actions": [],
+     "actions": [
+      "dismiss"
+     ],
      "ord": 6,
      "tab": "forYou",
      "blocked": false
@@ -695,7 +734,9 @@
     {
      "id": 7,
      "tag": "Plan",
-     "actions": [],
+     "actions": [
+      "dismiss"
+     ],
      "ord": 7,
      "tab": "forYou",
      "blocked": false
@@ -704,7 +745,8 @@
      "id": 8,
      "tag": "CI",
      "actions": [
-      "delete"
+      "delete",
+      "dismiss"
      ],
      "ord": 8,
      "tab": "forClaude",
@@ -937,6 +979,21 @@
      "status": {
       "text": "Timed out",
       "tone": "miss"
+     }
+    },
+    {
+     "id": 24,
+     "tag": "CI",
+     "actions": [
+      "undo",
+      "delete"
+     ],
+     "ord": 23,
+     "tab": "done",
+     "blocked": false,
+     "status": {
+      "text": "Dismissed",
+      "tone": "ok"
      }
     }
    ],

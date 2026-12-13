@@ -74,6 +74,7 @@ export const COMMANDS = {
   "--todo-image": {pos: [TODO_ID, {name: "png|jpg", required: true, rest: true, need: "--todo-image needs a picture: --todo-image <to-do> shot.png"}], flags: {}},
   "--todo-done": {pos: [TODO_ID], flags: {"--force": B, "--attention": V({arg: "money|data|others|irreversible|against-pref|failure"})}},
   "--todo-undo": {pos: [TODO_ID], flags: {}},
+  "--todo-dismiss": {pos: [TODO_ID], flags: {}},
   "--todo-delete": {pos: [TODO_ID], flags: {}},
   "--todo-start": {pos: [TODO_ID], flags: {"--agent": V({arg: "agent id|none", required: true, need: "--todo-start needs the agent: --todo-start <to-do> --agent <agent id> (or --agent none to clear)"})}},
   "--todo-block": {pos: [TODO_ID], flags: {"--waits-on": V({arg: "list"}), "--closes-on": V({arg: "list"})}},

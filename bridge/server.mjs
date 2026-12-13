@@ -505,7 +505,10 @@ export function jiraArgs(argv, cmd) {
 //              --worktree <path> fills the repo and branch from that path. A for-you or for-claude row needs --detail (why it
 //              exists and the exact steps); --no-detail adds it without one on purpose and prints a warning.
 //   --todo-done <id> [--force] / --todo-undo <id> / --todo-delete <id>   a started row (a worker is on it) is refused
-//                                                 without --force: it ticks itself when the work lands (todos.mjs `work`)
+//                                                 without --force: it ticks itself when the work lands (todos.mjs `work`).
+//                                                 On a source's row (issue, plan, ci), --force dismisses it instead (to-do #255)
+//   --todo-dismiss <id>                           hide a source's row until its source reports something new (a later CI
+//                                                 run, the issue updated); --todo-undo brings it back
 //   --todo-image <id> <png|jpg> [<more>...]       add pictures to a row (to-do #212; at most 10 on one; this Mac only)
 //   --todo-start <id> --agent <agent id>|none     link a worker by hand (a spawned worker's brief line "To-do: #<id>" does
 //                                                 it by itself); none clears it. This Mac only.
@@ -908,7 +911,7 @@ export function main(argv, profile) {
   if (todoCmd) { // the To-do panel (#1856): see todoArgs
     let r; try { r = todoArgs(argv, todoCmd); } catch (err) { console.error(err.message); process.exit(2); }
     uploadImages(r.uploads || []).then(ids => { if (r.uploads) r.body.images = ids; }) // to-do #212: pictures first, into the notes' store
-      .then(() => fetch(base() + r.path, {method: r.method, headers: authHeaders(), ...(r.body ? {body: JSON.stringify(r.body)} : {}), ...(todoCmd === "--todo-add" || /^--todo-(done|undo|start)$/.test(todoCmd) ? {retry: "safe"} : {})})) // an add answers a repeat with the first row; a tick twice is one tick
+      .then(() => fetch(base() + r.path, {method: r.method, headers: authHeaders(), ...(r.body ? {body: JSON.stringify(r.body)} : {}), ...(todoCmd === "--todo-add" || /^--todo-(done|undo|start|dismiss)$/.test(todoCmd) ? {retry: "safe"} : {})})) // an add answers a repeat with the first row; a tick twice is one tick
       .then(async res => {
         const j = await res.json().catch(() => ({}));
         if (!res.ok) throw new Error(j.error && j.error.message || "HTTP " + res.status);
@@ -926,6 +929,7 @@ export function main(argv, profile) {
         else if (todoCmd === "--todo-block" || todoCmd === "--todo-unblock") console.log("to-do #" + r.path.split("/")[3] + ": " + (j.todo && j.todo.done ? "done" + (j.todo.doneNote ? " (" + j.todo.doneNote + ")" : "") : (waitsText(j.todo).slice(3) || "ready") + closesText(j.todo)));
         else if (todoCmd === "--todo-closes-on") console.log("to-do #" + r.path.split("/")[3] + ": " + (j.todo && j.todo.done ? "done" + (j.todo.doneNote ? " (" + j.todo.doneNote + ")" : "") : (closesText(j.todo).slice(3) || "closes on nothing")));
         else if (todoCmd === "--question-close") console.log("to-do #" + r.path.split("/")[3] + ": " + (j.todo && j.todo.outcome || "closed") + (j.todo && j.todo.doneNote ? " (" + j.todo.doneNote + ")" : ""));
+        else if (j.todo && j.todo.dismissedAt && (todoCmd === "--todo-done" || todoCmd === "--todo-dismiss")) console.log("to-do #" + r.path.split("/")[3] + ": dismissed, not done (it comes from its " + j.todo.source + "; hidden until the " + j.todo.source + " reports something new; --todo-undo " + r.path.split("/")[3] + " brings it back)");
         else console.log("to-do #" + r.path.split("/")[3] + ": " + (todoCmd === "--todo-delete" ? "deleted" : j.todo && j.todo.done ? "done" : "open"));
         process.exit(0);
       })

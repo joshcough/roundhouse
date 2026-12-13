@@ -32,7 +32,7 @@ export const FILE = path.join(path.dirname(fileURLToPath(import.meta.url)), ".."
 // To-dos as stored (todos.json): one per source (Jira apart), per kind, a blocked one, a Catch up one and a done one.
 export function todoSeed() {
   const t = (id, more) => ({id, title: "Row " + id, kind: "for-you", created: NOW - id * MIN, done: false, ...more});
-  return {last: 40, next: 23, todos: [
+  return {last: 40, next: 24, todos: [
     t(1, {}),
     t(2, {kind: "for-claude", detail: "x"}),
     t(3, {kind: "open"}),
@@ -56,6 +56,7 @@ export function todoSeed() {
     t(21, {blockedBy: [{todo: 2}, {agent: "a1", label: "Piano build", st: "failed"}, {change: "o/r!1", label: "!1"}, {change: "o/r!3", label: "!3", st: "closed"}]}),
     t(22, {kind: "for-claude", detail: "x", notBefore: NOW + 2 * 24 * 60 * MIN, blk: true}), // a start time still ahead (to-do #211)
     t(23, {source: "question", ext: "question:note:n4", note: 640, options: ["red", "blue"], noRecommendation: "it is his taste", default: "red"}), // no pick, and why (msg #383)
+    t(24, {source: "ci", ext: "ci:github:billing", repo: "o/r", url: "https://github.com/settings/billing", title: "GitHub Actions minutes are used up", done: true, doneAt: NOW - 9 * MIN, doneBy: "dismissed", doneNote: "Dismissed by you: back when its ci reports something new", dismissedAt: NOW - 9 * MIN, dismissedBy: "user", dismissSig: "[]"}), // a source row he dismissed (to-do #255): Undo only
   ]};
 }
 

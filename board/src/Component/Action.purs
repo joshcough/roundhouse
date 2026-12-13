@@ -65,6 +65,9 @@ data Action
   | CardOtherInput String Int String
   | CardSend String
   | HoldDecide String Boolean -- a permission / blocked card's Allow (True) or Deny, on a --mac-confirm bridge
+  | PhonePair -- phone approvals (Bridge.Types.Phone): show a pairing QR code
+  | PhoneForget
+  | PhoneHideQr
   | ToggleImage String
   | ShowCards
   -- | Steps 3 to 5 (step 4 of docs/plans/2026-12-11-native-shell.md), the app's bundled board only: Speak / Stop (the

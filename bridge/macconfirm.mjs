@@ -80,3 +80,30 @@ export function boardDecision(contentType, raw) {
   if (b.decision !== "allow" && b.decision !== "deny") return {error: [400, "a decision is {decision: \"allow\"} or {decision: \"deny\"}"]};
   return {decision: b.decision};
 }
+
+// The phone-relay pairing dialog (bridge/phonerelay.mjs): a text field where he types the code his phone shows. The text
+// and title reach AppleScript only as arguments. Answers the typed text for his Pair, else null (Cancel, the give-up,
+// a crash, no GUI). `runner`: the tests' stand-in, as runConfirm's.
+export const CODE_TIMEOUT_S = 120;
+export const CODE_SCRIPT = [
+  "on run argv",
+  "activate",
+  `display dialog (item 1 of argv) with title (item 2 of argv) default answer "" buttons {"Cancel", "Pair"} default button "Pair" cancel button "Cancel" giving up after ${CODE_TIMEOUT_S} with icon caution`,
+  "end run",
+];
+export function codeEntered(code, stdout) {
+  const m = /^button returned:Pair, text returned:([^\n]*), gave up:false\s*$/.exec(String(stdout || ""));
+  return code === 0 && m ? m[1] : null;
+}
+export function runCodeEntry(text, title, {runner = "", timeoutMs = (CODE_TIMEOUT_S + 15) * 1000} = {}) {
+  return new Promise(resolve => {
+    const args = runner && /\.m?js$/.test(runner) ? [process.execPath, [runner, text, title]] : ["osascript", [...CODE_SCRIPT.flatMap(l => ["-e", l]), text, title]];
+    let out = "", done = false, child;
+    const finish = v => { if (!done) { done = true; clearTimeout(timer); resolve(v); } };
+    try { child = spawn(args[0], args[1], {stdio: ["ignore", "pipe", "ignore"]}); } catch { return resolve(null); }
+    const timer = setTimeout(() => { try { child.kill("SIGKILL"); } catch {} finish(null); }, timeoutMs);
+    child.stdout.on("data", d => { out += d; });
+    child.on("error", () => finish(null));
+    child.on("close", code => finish(codeEntered(code, out)));
+  });
+}

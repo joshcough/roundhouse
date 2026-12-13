@@ -18,6 +18,7 @@ import Prelude
 import Data.Argonaut.Core (Json)
 import Data.Array (length, mapMaybe, null)
 import Data.Maybe (Maybe(..))
+import Bridge.Types.Phone (Phone, decodePhone)
 import Utils.Json (arr, boolOr, field, num, obj, str, strOr)
 
 type CardQuestion = { question :: String, header :: String, multi :: Boolean, options :: Array { label :: String, description :: String } }
@@ -55,6 +56,8 @@ type Status =
   -- | refusal is showing with no card because of it (the board's red banner).
   , approvals :: String
   , approvalsOffRefusal :: Boolean
+  -- | Phone approvals through a relay (Bridge.Types.Phone): Nothing unless the bridge's setting is on (and this is the Mac's keyed board).
+  , phone :: Maybe Phone
   }
 
 decodeQuestion :: Json -> Maybe CardQuestion
@@ -107,4 +110,5 @@ decodeStatus j = do
     , macConfirm: boolOr false o "macConfirm"
     , approvals: strOr "on" o "approvals"
     , approvalsOffRefusal: boolOr false o "approvalsOffRefusal"
+    , phone: field o "phone" >>= decodePhone
     }

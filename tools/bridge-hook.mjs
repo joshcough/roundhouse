@@ -298,6 +298,7 @@ async function preToolUse(ev) {
     // address); this is the courtesy stop for the accidental case: a URL naming a card (host:port or scheme, then
     // /v1/asks/<id>). Mentioning the paths in a commit message or a grep is fine.
     if (/(?:https?:\/\/|\b[\w.-]+:\d{2,5})[^\s'"`]*\/v1\/asks\/[\w-]+/i.test(cmd)) return pre("deny", W.selfApprove);
+    if (/phone-relay\/pairing\.json/.test(cmd)) return pre("deny", W.selfApprove); // the paired phone's keys (bridge/phonerelay.mjs): an accident catcher only, a script can build the path
     const hour = new Date(nowMs()).getHours();
     // a script counts only as a command word: at the start or after a separator, and not inside a quoted string (a grep
     // pattern, a commit message). Quoting is counted, not parsed: `sh -c '...'` slips by, which the brief covers.
@@ -311,6 +312,7 @@ async function preToolUse(ev) {
       if (!m || !terminalRowFresh(+m[1])) return pre("deny", "A --release install needs the user's ask: pass `--user-asked <n>`, where n is the terminal row (from the last 48 hours) in which the user asked for it.");
     }
   }
+  if (["Write", "Edit", "MultiEdit", "NotebookEdit"].includes(tool) && /phone-relay\/pairing\.json$/.test(String(input.file_path || ""))) return pre("deny", W.selfApprove);
   // a one-time OK the user gave on the iPad for exactly this call, by exactly this asker (the main thread, or that one worker: see PermissionDenied)
   const q = new URLSearchParams({session: ev.session_id || "", agent: String(ev.agent_id || ""), tool: tool || "", hash: inputHash(ev.tool_input), ...(GRANT_MODE === "ask" ? {peek: "1"} : {})});
   const g = await bridge("GET", "/v1/grants?" + q, null, 2000);

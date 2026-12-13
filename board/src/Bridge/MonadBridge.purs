@@ -21,6 +21,8 @@ module Bridge.MonadBridge
   , decideCard
   , reactNote
   , reportWrong
+  , phonePair
+  , phoneForget
   ) where
 
 import Prelude
@@ -118,3 +120,11 @@ reportWrong id = postJson ("../v1/agents/" <> id <> "/wrong") (fromObject O.empt
 -- | call; the bridge reads only these two fields and keeps it to the board's own conversation.
 reactNote :: forall m. MonadBridge m => Int -> String -> m (Either ApiError Json)
 reactNote note emoji = postJson "../v1/inbox/react" (fromObject (O.fromFoldable [ Tuple "note" (fromNumber (toNumber note)), Tuple "emoji" (fromString emoji) ]))
+
+-- | Phone approvals (Bridge.Types.Phone): POST /v1/phone/pair {} answers a pairing QR code; POST /v1/phone/forget {}
+-- | unpairs. The Mac's keyed board only (the bridge refuses everyone else).
+phonePair :: forall m. MonadBridge m => m (Either ApiError Json)
+phonePair = postJson "../v1/phone/pair" (fromObject O.empty)
+
+phoneForget :: forall m. MonadBridge m => m (Either ApiError Json)
+phoneForget = postJson "../v1/phone/forget" (fromObject O.empty)

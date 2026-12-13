@@ -590,3 +590,8 @@ a.jira-key:hover { text-decoration: underline; }
 .ref.missing { color: inherit; text-decoration: underline dotted var(--dim); cursor: help; }
 .ref-chips { display: inline-flex; gap: 8px; font-size: 12px; align-self: center; }
 .row-refs { font-size: 12px; margin: 2px 0 0; display: flex; gap: 8px; }
+/* phone approvals through a relay (docs/phone-approvals.md): shown only while the bridge's setting is on */
+.phone-bar { padding: 6px 16px; border-bottom: 1px solid #2a3350; font-size: 13px; display: flex; flex-wrap: wrap; gap: 6px 12px; align-items: center; }
+.phone-bar .phone-error { color: #ffb4b4; }
+.phone-qr { flex-basis: 100%; padding: 8px 0; }
+.phone-qr svg { display: block; background: #fff; shape-rendering: crispEdges; }

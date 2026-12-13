@@ -46,8 +46,56 @@ Nothing is ever allowed automatically.
 Time Machine backs up `pairing.json` like any other file in your home folder. To leave it out, run
 `tmutil addexclusion <state>/phone-relay`.
 
-## What rides the channel next
+## The app over the relay
 
-The channel is generic: typed, encrypted, signed envelopes in both directions. Approvals are its first use. Next, the
-app's board will use it for chat, notes and to-dos when the phone has no direct way to the bridge (see "Follow-up" in
-the plan). Decisions, pairing and forgetting stay off that path.
+With this on, the whole Roundhouse app works through the relay: chat (send and receive), notes, to-dos, answers to
+question cards, and phone approvals. No Tailscale, no LAN. It is off unless both of these are on:
+
+- **On the Mac:** the bridge runs with `--phone-relay on` **and** `--phone-relay-board on` (or `BRIDGE_PHONE_RELAY=on` and
+  `BRIDGE_PHONE_RELAY_BOARD=on` in its launch agent's environment). Then restart the bridge.
+  `--phone-relay-board` alone does nothing.
+- **On the phone:** pair (above), then in the app tap the antenna button on the strip under the board (or **Phone relay**
+  on the "This bridge does not serve the app's board" page) and turn on **Use the relay for the board**. With that on, the
+  app no longer reads the bridge's address: every board call goes through the relay, and a capsule on the strip shows
+  prompts waiting for Allow / Deny.
+
+What the phone may do this way is exactly what the app's board may do on a direct connection (`APP_BOARD_ROUTES` and the
+board's id routes in `bridge/board.mjs`), checked on the phone, again by the bridge (`rpcCheck` in
+`bridge/phonerelay.mjs`), and a third time by the bridge's app-board gate, which runs every call with the board's
+narrowing and caps. These calls are signed by the phone's device key only (no Face ID), so **Allow / Deny, pairing and
+Forget phone are never among them**: a card's decision still needs the approve key and Face ID (Phone approvals). Sending
+a picture does not go through the relay (it is too big). The phone's calls count against the same per-minute caps as
+the board's (for example chat sends), and the bridge takes at most 240 relay calls a minute, 8 at a time.
+
+How it moves: the phone sends `rpc {rid, method, path, app, body, etag}`; the bridge answers `rpc-reply` in pieces under
+3 KB (the answer compressed with raw DEFLATE). A read sends the etag of the copy the phone holds, and the bridge answers
+"same" when nothing changed, so polling the board costs one short message. While the phone is active the bridge reads
+its topic every second (every 6 s on ntfy.sh), else every 5 s (15 s on ntfy.sh).
+
+**It needs your own relay** (next section). ntfy.sh allows about one request per 5 seconds per address, which is fine
+for approvals and far too slow for the board: with the relay left at ntfy.sh, the bridge ignores `--phone-relay-board`
+and says so in its log, so the board's traffic can never starve the approvals.
+
+## Your own relay (Cloudflare, free)
+
+`relay/` is a tiny Cloudflare Worker that speaks the same API as ntfy.sh (only the part Roundhouse uses), keeps each
+topic in a Durable Object for at most 12 hours, and only takes the channel's own topic names. It cannot read anything:
+messages are sealed end to end. You need a free Cloudflare account; the free plan's 100,000 requests a day cover several
+hours of active use a day (an active phone and the bridge together make roughly 15,000 requests an hour).
+
+1. Make a free account at <https://dash.cloudflare.com/sign-up> and confirm your email.
+2. On the Mac, in a checkout of Roundhouse:
+   ```sh
+   cd relay
+   npx wrangler@latest login      # opens the browser: allow Wrangler
+   npx wrangler@latest deploy     # prints https://roundhouse-relay.<your-subdomain>.workers.dev
+   ```
+   The first deploy may ask you to pick a workers.dev subdomain: any name works.
+3. Check it: `curl https://roundhouse-relay.<your-subdomain>.workers.dev/` answers "Roundhouse relay: ...".
+4. Point the bridge at it: `--phone-relay-url https://roundhouse-relay.<your-subdomain>.workers.dev` (or
+   `BRIDGE_PHONE_RELAY_URL=...` in the launch agent's environment), restart the bridge.
+5. Pair the phone again (**Forget phone** on the board, then **Pair a phone**): the relay's address travels in the QR
+   code, so the phone learns it from there.
+
+To remove it: `npx wrangler@latest delete` in `relay/`, and put the bridge back on ntfy.sh (remove the URL setting).
+The tests run the Worker's code in node (`tests/relay-worker.test.mjs`); nothing is deployed by Roundhouse itself.

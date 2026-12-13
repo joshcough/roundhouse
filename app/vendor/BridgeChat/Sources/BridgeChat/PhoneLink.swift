@@ -29,6 +29,24 @@ public final class PhoneLink: ObservableObject {
     var pending: Pending?
     var cursor: String?
     var closed = Set<String>()
+    /// The board's calls waiting for the bridge's answer (rpc), by rid; the pieces that came so far.
+    struct RpcWait { let cont: CheckedContinuation<RpcAnswer, Error>; let path: String; let deadline: Date; var parts: [Int: PhoneRelay.RpcPart] = [:] }
+    var rpcWaiting: [String: RpcWait] = [:]
+    /// The last answer to each read (GET path), and its etag: the bridge answers "same" when it has not changed.
+    var rpcCache: [String: (etag: String, answer: RpcAnswer)] = [:]
+    var pumping = false
+    var polling = false
+    var deviceSigner: PhoneSigner?
+    /// How long a board call waits for its answer, and how often the phone's topic is read meanwhile.
+    public var rpcTimeout: TimeInterval = 25
+    public var rpcPollEvery: TimeInterval = 0.6
+
+    /// An answer from the bridge to one board call through the relay.
+    public struct RpcAnswer: Equatable, Sendable {
+        public let status: Int
+        public let type: String
+        public let body: Data
+    }
 
     public init(store: PhoneLinkStore = KeychainPhoneLinkStore(),
                 makeSigner: @escaping (Bool) throws -> (PhoneSigner, Data) = { b in let s = try EnclaveSigner.make(biometry: b); return (s, s.key.dataRepresentation) },
@@ -76,19 +94,80 @@ public final class PhoneLink: ObservableObject {
                 pending = p
                 return
             }
-            guard let s = paired else { return }
-            let key = SymmetricKey(data: s.channel.key)
-            for m in try await transport(s.relay).poll(s.channel.toPhone, since: cursor ?? String(Int(now().timeIntervalSince1970) - 600)) {
-                cursor = m.id
-                switch PhoneRelay.read(key, m.message) {
-                case .prompt(let pr)?: if !closed.contains(pr.ask) && !prompts.contains(where: { $0.ask == pr.ask }) { prompts.append(pr) }
-                case .closed(let ask)?: closed.insert(ask); prompts.removeAll { $0.ask == ask }
-                default: break
-                }
-            }
+            try await pollChannel()
             dropExpired()
             note = ""
         } catch { note = "The relay did not answer: prompts stay on the Mac." }
+    }
+
+    /// One read of the phone's topic: prompts, closed cards and the board's answers. One read at a time (the cursor is shared).
+    func pollChannel() async throws {
+        guard let s = paired, !polling else { return }
+        polling = true
+        defer { polling = false }
+        let key = SymmetricKey(data: s.channel.key)
+        for m in try await transport(s.relay).poll(s.channel.toPhone, since: cursor ?? String(Int(now().timeIntervalSince1970) - 600)) {
+            cursor = m.id
+            switch PhoneRelay.read(key, m.message) {
+            case .prompt(let pr)?: if !closed.contains(pr.ask) && !prompts.contains(where: { $0.ask == pr.ask }) { prompts.append(pr) }
+            case .closed(let ask)?: closed.insert(ask); prompts.removeAll { $0.ask == ask }
+            case .rpcReply(let part)?: rpcPart(part)
+            default: break
+            }
+        }
+    }
+
+    // MARK: the app's board over the relay (rpc; bridge/phonerelay.mjs rpcCheck)
+
+    /// One board call through the relay: signed by the device key (no Face ID: the bridge never takes a decision this way),
+    /// answered in pieces on the phone's topic. A read sends the etag of the copy it holds; "same" answers that copy.
+    public func rpc(method: String, path: String, app: String, body: String?) async throws -> RpcAnswer {
+        guard let s = paired else { throw PhoneRelay.Failure.notPaired }
+        if deviceSigner == nil { deviceSigner = try loadSigner(s.deviceKey) }
+        let rid = PhoneRelay.randomId()
+        var b: [String: Any] = ["rid": rid, "method": method, "path": path, "app": app]
+        if let body { b["body"] = body }
+        if method == "GET", let c = rpcCache[path] { b["etag"] = c.etag }
+        let env = try PhoneRelay.envelope(SymmetricKey(data: s.channel.key), type: "rpc", body: b, device: deviceSigner!)
+        try await transport(s.relay).post(s.channel.toBridge, env)
+        return try await withCheckedThrowingContinuation { cont in
+            rpcWaiting[rid] = RpcWait(cont: cont, path: method == "GET" ? path : "", deadline: now().addingTimeInterval(rpcTimeout))
+            pump()
+        }
+    }
+
+    /// Reads the phone's topic often while a board call waits, and stops when none does.
+    func pump() {
+        guard !pumping else { return }
+        pumping = true
+        Task { @MainActor in
+            defer { pumping = false }
+            while !rpcWaiting.isEmpty {
+                try? await pollChannel()
+                for (rid, w) in rpcWaiting where now() > w.deadline { rpcWaiting[rid] = nil; w.cont.resume(throwing: PhoneRelay.Failure.timedOut) }
+                if rpcWaiting.isEmpty { break }
+                try? await Task.sleep(nanoseconds: UInt64(rpcPollEvery * 1_000_000_000))
+            }
+        }
+    }
+
+    func rpcPart(_ p: PhoneRelay.RpcPart) {
+        guard var w = rpcWaiting[p.rid] else { return }
+        w.parts[p.i] = p
+        guard w.parts.count >= p.n else { rpcWaiting[p.rid] = w; return }
+        rpcWaiting[p.rid] = nil
+        if p.same {
+            if let c = rpcCache[w.path], c.etag == p.etag { return w.cont.resume(returning: c.answer) }
+            return w.cont.resume(throwing: PhoneRelay.Failure.badReply)
+        }
+        guard let data = PhoneRelay.rpcJoin(Array(w.parts.values)) else { return w.cont.resume(throwing: PhoneRelay.Failure.badReply) }
+        let a = RpcAnswer(status: p.status, type: p.type, body: data)
+        // the board's JSON reads only (never a picture), at most 32 paths
+        if !w.path.isEmpty, p.status == 200, !p.etag.isEmpty, !w.path.hasPrefix("/v1/images/"), !w.path.hasPrefix("/v1/shots/") {
+            if rpcCache[w.path] == nil, rpcCache.count >= 32 { rpcCache.removeAll() }
+            rpcCache[w.path] = (p.etag, a)
+        }
+        w.cont.resume(returning: a)
     }
     func dropExpired() { let ms = Int64(now().timeIntervalSince1970 * 1000); prompts.removeAll { $0.expiresAt < ms } }
 
@@ -102,7 +181,11 @@ public final class PhoneLink: ObservableObject {
         closed.insert(prompt.ask); prompts.removeAll { $0.ask == prompt.ask }
     }
 
-    public func forget() { store.clear(); paired = nil; pending = nil; pairingCode = nil; prompts = []; cursor = nil }
+    public func forget() {
+        store.clear(); paired = nil; pending = nil; pairingCode = nil; prompts = []; cursor = nil; rpcCache = [:]; deviceSigner = nil
+        for (_, w) in rpcWaiting { w.cont.resume(throwing: PhoneRelay.Failure.notPaired) }
+        rpcWaiting = [:]
+    }
 }
 
 public protocol PhoneLinkStore {

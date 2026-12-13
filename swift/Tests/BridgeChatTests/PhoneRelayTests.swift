@@ -124,10 +124,78 @@ final class PhoneRelayTests: XCTestCase {
     }
 }
 
+extension PhoneRelayTests {
+    /// The app's board over the relay (rpc): a call goes out signed by the device key with the exact route and body; the
+    /// bridge's pieces (node's own, tests/fixtures/phone-relay-rpc-vectors.json) come back joined; a read's etag brings
+    /// "same", answered from the copy; a refused or silent bridge is an answer or a timeout, never a hang.
+    @MainActor
+    func testBoardCallsOverTheRelay() async throws {
+        let v = try JSONSerialization.jsonObject(with: Data(contentsOf: Self.root.appendingPathComponent("tests/fixtures/phone-relay-rpc-vectors.json"))) as! [String: Any]
+        let relay = FakeRelay(), dev = SoftwareSigner(), appr = SoftwareSigner()
+        let ch = PhoneRelay.channelKeys(shared: Data((0..<32).map { UInt8($0) }), secret: Data(repeating: 7, count: 32))
+        let store = MemoryStore()
+        store.saved = PhoneLink.Stored(relay: "https://relay.test", channel: ch, code: "ABCD-1234", deviceKey: Data([1]), approveKey: Data([2]), pairedAt: Date())
+        let link = PhoneLink(store: store, makeSigner: { _ in throw PhoneRelay.Failure.signing }, loadSigner: { $0 == Data([1]) ? dev : appr }, transport: { _ in relay })
+        link.rpcPollEvery = 0.01
+        let key = SymmetricKey(data: ch.key)
+        var seen: [[String: Any]] = []
+        var mode = "parts"
+        relay.onPost = { topic, body in
+            guard topic == ch.toBridge, let plain = PhoneRelay.open(key, .toBridge, body),
+                  let env = try? JSONSerialization.jsonObject(with: plain) as? [String: Any], let bj = env["bodyJson"] as? String,
+                  let b = try? JSONSerialization.jsonObject(with: Data(bj.utf8)) as? [String: Any] else { return }
+            let pub = dev.key.publicKey
+            XCTAssertEqual(env["type"] as? String, "rpc")
+            XCTAssertTrue(pub.isValidSignature(try! .init(rawRepresentation: PhoneRelay.unb64u(env["sig"] as! String)!), for: Data(PhoneRelay.envSigText(.toBridge, type: "rpc", id: env["id"] as! String, t: (env["t"] as! NSNumber).int64Value, bodyJson: bj).utf8)))
+            seen.append(b)
+            let rid = b["rid"] as! String
+            let parts: [[String: Any]]
+            switch mode {
+            case "parts": parts = (v["parts"] as! [[String: Any]]).reversed().map { var p = $0; p["rid"] = rid; return p }
+            case "same": parts = [["rid": rid, "i": 0, "n": 1, "status": 200, "type": "application/json", "etag": b["etag"] as! String, "same": true]]
+            default: parts = []
+            }
+            for p in parts { relay.add(ch.toPhone, try! PhoneRelay.seal(key, .toPhone, Data(PhoneRelay.json(["v": 1, "type": "rpc-reply", "id": PhoneRelay.randomId(), "t": PhoneRelay.nowMs(), "body": p]).utf8))) }
+        }
+        let a = try await link.rpc(method: "GET", path: "/v1/todos?since=AbC", app: "chat", body: nil)
+        XCTAssertEqual(a.status, 200); XCTAssertEqual(String(decoding: a.body, as: UTF8.self), v["body"] as? String)
+        XCTAssertEqual(seen[0]["path"] as? String, "/v1/todos?since=AbC"); XCTAssertNil(seen[0]["etag"]); XCTAssertNil(seen[0]["body"])
+        mode = "same"
+        let b = try await link.rpc(method: "GET", path: "/v1/todos?since=AbC", app: "chat", body: nil)
+        XCTAssertEqual(b, a, "same: the copy")
+        XCTAssertEqual(seen[1]["etag"] as? String, (v["parts"] as! [[String: Any]])[0]["etag"] as? String)
+        mode = "parts"
+        _ = try await link.rpc(method: "POST", path: "/v1/terminal", app: "chat", body: "{\"text\":\"hi\"}")
+        XCTAssertEqual(seen[2]["body"] as? String, "{\"text\":\"hi\"}"); XCTAssertEqual(seen[2]["method"] as? String, "POST")
+        mode = "silent"; link.rpcTimeout = 0.2
+        do { _ = try await link.rpc(method: "GET", path: "/v1/status", app: "chat", body: nil); XCTFail("no answer") } catch { XCTAssertEqual(error as? PhoneRelay.Failure, .timedOut) }
+
+        // BoardRelay's second transport: the board's checks first (a decision never leaves), then the relay's answer
+        mode = "parts"
+        let board = BoardRelay(config: { BridgeConfig(baseURL: URL(string: "https://no-bridge.invalid/")!, sessionKey: "t") },
+                               viaRelay: { m, p, body in .some(try? await link.rpc(method: m, path: p, app: "chat", body: body)) })
+        let r = await board.send(BoardRequest(id: "1", method: "GET", path: "/v1/agents"))
+        XCTAssertEqual(r.status, 200); XCTAssertEqual(r.body, v["body"] as? String)
+        let n = seen.count
+        let d = await board.send(BoardRequest(id: "2", method: "POST", path: "/v1/asks/abcdefgh12", body: "{\"decision\":\"allow\"}", bodyType: "application/json"))
+        XCTAssertEqual(d.status, 403); XCTAssertEqual(seen.count, n, "refused on the phone: nothing sent")
+    }
+
+    func testRpcPiecesFromNode() throws {
+        let v = try JSONSerialization.jsonObject(with: Data(contentsOf: Self.root.appendingPathComponent("tests/fixtures/phone-relay-rpc-vectors.json"))) as! [String: Any]
+        let part = { (o: [String: Any]) in PhoneRelay.RpcPart(rid: "RID", i: o["i"] as! Int, n: o["n"] as! Int, status: o["status"] as! Int, type: o["type"] as! String, etag: o["etag"] as! String, same: false, data: o["data"] as! String) }
+        let parts = (v["parts"] as! [[String: Any]]).map(part)
+        XCTAssertEqual(PhoneRelay.rpcJoin(parts.reversed()).map { String(decoding: $0, as: UTF8.self) }, v["body"] as? String)
+        XCTAssertNil(PhoneRelay.rpcJoin(Array(parts.dropLast())), "a missing piece")
+        XCTAssertEqual(PhoneRelay.rpcJoin((v["empty"] as! [[String: Any]]).map(part)), Data())
+    }
+}
+
 private final class FakeRelay: RelayTransport, @unchecked Sendable {
     var topics: [String: [String]] = [:]
+    var onPost: ((String, String) -> Void)?
     func add(_ topic: String, _ body: String) { topics[topic, default: []].append(body) }
-    func post(_ topic: String, _ body: String) async throws { add(topic, body) }
+    func post(_ topic: String, _ body: String) async throws { add(topic, body); onPost?(topic, body) }
     func poll(_ topic: String, since: String) async throws -> [(id: String, message: String)] {
         let all = (topics[topic] ?? []).enumerated().map { (id: String(format: "m%06d", $0.offset + 1), message: $0.element) }
         return since.hasPrefix("m") ? all.filter { $0.id > since } : all

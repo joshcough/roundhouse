@@ -1,0 +1,13 @@
+# The Roundhouse relay (relay/src/worker.mjs). Deploy steps: docs/phone-approvals.md, "Your own relay".
+name = "roundhouse-relay"
+main = "src/worker.mjs"
+compatibility_date = "2025-06-01"
+workers_dev = true
+
+[[durable_objects.bindings]]
+name = "TOPICS"
+class_name = "Topic"
+
+[[migrations]]
+tag = "v1"
+new_sqlite_classes = ["Topic"]

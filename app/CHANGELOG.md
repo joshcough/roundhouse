@@ -5,6 +5,7 @@ Plain words, what the person sees. When a build ships, "Unreleased" becomes
 the version heading and a fresh "Unreleased" starts.
 
 ## Unreleased
+- Settings has a **Bridge** section (with the phone paired through the relay): the bridge's relay switches, relay address and Mac-confirm, the rest of its settings read-only, and **Restart bridge**. Each change and restart asks for Face ID; turning the relay off asks first, since after the restart only the Mac can turn it back on (to-do #290).
 - Siri and Shortcuts: "Tell Claude" and "What needs me?" no longer say "on your Mac" in their descriptions (App Store Connect rejected build 7 for it, error 90626). tools/check-release.sh now fails on App Intent text containing "mac". tools/testflight.sh signs in the cloud (automatic signing with the App Store Connect key; no local distribution profile) and takes the build number without editing or committing project.yml (to-do #254).
 - Mac: the build targets iOS 17 again (the setting was in the wrong place in project.yml, so it built for the newest iOS and failed on Macs that run older iOS apps), and installing over an older copy now launches the new app instead of the old one.
 - The app's internal Swift names (RoundhouseChat, RoundhouseUI, RoundhouseTheme) and its default app id on the bridge (`chat`) follow the rename; bundle ids are unchanged.

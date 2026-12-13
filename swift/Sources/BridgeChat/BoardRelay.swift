@@ -1,4 +1,6 @@
 import Foundation
+import ImageIO
+import UniformTypeIdentifiers
 import os
 
 /// One call from the app's bundled board (docs/plans/2026-12-11-native-shell.md, step 2, "The message format"): the page
@@ -87,7 +89,7 @@ public final class BoardRelay: Sendable {
     /// trailing slash, another case or a line break matches nothing.
     static let routes: Set<String> = [
         "GET /v1/agents", "GET /v1/todos", "GET /v1/todos/graph", "GET /v1/changes", "GET /v1/jira", "GET /v1/status", "GET /v1/board/thread",
-        "POST /v1/terminal", "POST /v1/inbox/react", "POST /v1/shot", "POST /v1/todos/seen",
+        "POST /v1/terminal", "POST /v1/inbox/react", "POST /v1/shot", "POST /v1/todos/seen", "GET /v1/bridge/settings",
     ]
     /// bridge/board.mjs BOARD_ID_ROUTES, all five, matched against the whole string (`\A…\z`: NSRegularExpression's `$`
     /// also matches before a last line break), ASCII classes only (ICU's `\w` and `\d` take every script's letters and
@@ -185,7 +187,8 @@ public final class BoardRelay: Sendable {
     /// The second transport (docs/phone-approvals.md, "The app over the relay"): a checked call goes through the phone
     /// relay instead of to the bridge's address. It answers nil when the app is not set to use the relay (then the call
     /// goes to `config.baseURL` as always). The bridge checks the same route list again (bridge/phonerelay.mjs rpcCheck).
-    public typealias ViaRelay = @Sendable (_ method: String, _ path: String, _ body: String?) async -> PhoneLink.RpcAnswer??
+    /// It gets the checked call whole: a picture (`bodyBase64`) goes in pieces, shrunk first by `relayPicture`.
+    public typealias ViaRelay = @Sendable (_ r: BoardRequest) async -> PhoneLink.RpcAnswer??
     private let viaRelay: ViaRelay?
 
     /// `config` is read at each call, so a token or address changed in Settings applies to the next one.
@@ -226,7 +229,7 @@ public final class BoardRelay: Sendable {
             Self.log.notice("app board call refused \(r.id, privacy: .public) \(r.method, privacy: .public) \(r.path, privacy: .public): \(why, privacy: .public)")
             return .refused(r.id, why)
         }
-        if let viaRelay, let answer = await viaRelay(r.method, r.path, r.body) {
+        if let viaRelay, let answer = await viaRelay(r) {
             guard let a = answer else { return BoardReply(id: r.id, status: 0) }   // the relay did not answer
             if r.want == "bytes", a.status == 200 { return BoardReply(id: r.id, status: 200, type: a.type, body: a.body.base64EncodedString(), base64: true) }
             return BoardReply(id: r.id, status: a.status, type: a.type, body: String(decoding: a.body, as: UTF8.self))
@@ -246,6 +249,31 @@ public final class BoardRelay: Sendable {
         } catch {
             return BoardReply(id: r.id, status: 0)
         }
+    }
+}
+
+extension BoardRelay {
+    /// The most a picture is through the relay: the bridge takes up to 1 MB (bridge/phonerelay.mjs RPC_UPLOAD_MAX), and
+    /// every 1.8 KB is one relay message (at most 10 a second on the relay), so a picture is kept well under that.
+    public static let relayPictureMax = 400 * 1024
+
+    /// A picture as it goes through the relay: as it is when it is a PNG or a JPEG of at most `max` bytes, else drawn
+    /// again as a JPEG (its orientation applied), smaller at each try until it fits. nil when it cannot be read or never fits.
+    public static func relayPicture(_ d: Data, max: Int = relayPictureMax) -> (data: Data, type: String)? {
+        let png = d.starts(with: [0x89, 0x50]), jpg = d.starts(with: [0xFF, 0xD8])
+        if d.count <= max, png || jpg { return (d, png ? "image/png" : "image/jpeg") }
+        guard let src = CGImageSourceCreateWithData(d as CFData, nil), CGImageSourceGetCount(src) > 0 else { return nil }
+        for (side, q) in [(2048, 0.8), (1600, 0.7), (1280, 0.6), (1024, 0.55), (800, 0.5), (600, 0.5)] {
+            let opts: [CFString: Any] = [kCGImageSourceCreateThumbnailFromImageAlways: true, kCGImageSourceCreateThumbnailWithTransform: true,
+                                         kCGImageSourceThumbnailMaxPixelSize: side]
+            guard let img = CGImageSourceCreateThumbnailAtIndex(src, 0, opts as CFDictionary) else { return nil }
+            let out = NSMutableData()
+            guard let dst = CGImageDestinationCreateWithData(out, UTType.jpeg.identifier as CFString, 1, nil) else { return nil }
+            CGImageDestinationAddImage(dst, img, [kCGImageDestinationLossyCompressionQuality: q] as CFDictionary)
+            guard CGImageDestinationFinalize(dst) else { return nil }
+            if out.length <= max { return (out as Data, "image/jpeg") }
+        }
+        return nil
     }
 }
 

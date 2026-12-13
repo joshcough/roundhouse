@@ -4,6 +4,7 @@ import UIKit
 import WebKit
 import os
 import BridgeChat
+import PhotosUI
 import RoundhouseUI
 
 /// Native shell, step 2 (the native-shell plan, "Step 2 in detail"): the iPad shows the web
@@ -344,6 +345,12 @@ final class BoardShellPage: NSObject, WKNavigationDelegate, WKUIDelegate {
         webView.evaluateJavaScript(BoardNative.script(e), in: nil, in: .page, completionHandler: nil)
     }
 
+    /// The attach menu's pictures to the page (BoardNative.attachScript): its tray takes them as if picked there.
+    func attach(_ datas: [Data]) {
+        guard loaded, let js = BoardNative.attachScript(datas) else { return }
+        webView.evaluateJavaScript(js, in: nil, in: .page, completionHandler: nil)
+    }
+
     /// SEC-2: the board's own pages only; a tapped link to anything else opens in Safari; nothing else opens anything.
     func webView(_ webView: WKWebView, decidePolicyFor action: WKNavigationAction) async -> WKNavigationActionPolicy {
         handle(BoardShell.navigation(action.request.url, type: action.navigationType), url: action.request.url)
@@ -434,6 +441,13 @@ struct BoardShellView: View {
     @ObservedObject private var link = RelayBoard.link
     /// P3-R8: a sheet the page asked for takes no touch for its first 0.7 s (a tap already on its way lands on nothing).
     @State private var cardsLocked = false
+    /// The board's 📎 (msg #470): the app's own attach menu, with a screenshot of the app taken just before it opened.
+    @State private var attachMenu = false
+    @State private var attachShot: Data?
+    @State private var showPhotos = false
+    @State private var photoPicks: [PhotosPickerItem] = []
+    @State private var showFiles = false
+    @State private var showCamera = false
     /// The address and token the page was loaded with.
     @State private var loadedFor: String?
     @Environment(\.scenePhase) private var scenePhase
@@ -509,7 +523,38 @@ struct BoardShellView: View {
             }
             .padding(.horizontal, 8).padding(.vertical, 6)
             .background(RoundhouseTheme.background.ignoresSafeArea(edges: .bottom))
+            .confirmationDialog("Add a picture", isPresented: $attachMenu, titleVisibility: .hidden) {
+                if attachShot != nil {
+                    Button("Screenshot of this screen") { if let d = attachShot { page?.attach([d]) }; attachShot = nil }
+                        .accessibilityIdentifier("shell.attach.screenshot")
+                }
+                Button("Photo Library") { showPhotos = true }.accessibilityIdentifier("shell.attach.photos")
+                if CameraShot.offered { Button("Take Photo") { showCamera = true }.accessibilityIdentifier("shell.attach.camera") }
+                Button("Choose Files") { showFiles = true }.accessibilityIdentifier("shell.attach.files")
+                Button("Cancel", role: .cancel) { attachShot = nil }
+            }
         }
+        .photosPicker(isPresented: $showPhotos, selection: $photoPicks, maxSelectionCount: 4, matching: .images)
+        .onChange(of: photoPicks) {
+            let picks = photoPicks
+            photoPicks = []
+            guard !picks.isEmpty else { return }
+            Task { @MainActor in
+                var datas: [Data] = []
+                for p in picks { if let d = try? await p.loadTransferable(type: Data.self) { datas.append(d) } }
+                page?.attach(datas)
+            }
+        }
+        .fileImporter(isPresented: $showFiles, allowedContentTypes: [.image], allowsMultipleSelection: true) { r in
+            guard case .success(let urls) = r else { return }
+            let datas: [Data] = urls.prefix(4).compactMap { u in
+                let scoped = u.startAccessingSecurityScopedResource()
+                defer { if scoped { u.stopAccessingSecurityScopedResource() } }
+                return try? Data(contentsOf: u)
+            }
+            page?.attach(datas)
+        }
+        .cameraCover(isPresented: $showCamera) { d in if let d { page?.attach([d]) } }
         .sheet(isPresented: $settings, onDismiss: {
             // A changed address or token: the page starts again (its cursors and rows were the other bridge's, NC-3).
             if let page, loadedFor != Self.bridgeKey() { loadedFor = Self.bridgeKey(); page.load() }
@@ -518,6 +563,7 @@ struct BoardShellView: View {
             NavigationStack {
                 ScrollView {
                     BridgeSettingsView(sessionKey: ChatAppHost.sessionKey, defaultURL: ChatAppHost.defaultBridgeURL).padding()
+                    BridgeAdminView(link: link).padding()   // to-do #290: the bridge's own settings and Restart, through the relay with Face ID
                 }
                 .toolbar { ToolbarItem(placement: .confirmationAction) { Button("Done") { settings = false } } }
             }
@@ -550,6 +596,7 @@ struct BoardShellView: View {
             p.onNative = { m in
                 switch m {
                 case .cards: openCardsForPage()
+                case .attach: openAttachMenu()
                 case .dictation(let a, let draft): d.handle(a, draft: draft)
                 }
             }
@@ -592,6 +639,13 @@ struct BoardShellView: View {
             try? await Task.sleep(for: .milliseconds(700))
             cardsLocked = false
         }
+    }
+
+    /// The board's 📎: the screenshot is taken now, before the menu covers anything, so it shows the app as he saw it.
+    private func openAttachMenu() {
+        guard UIApplication.shared.applicationState == .active, !settings, !cards, !relay, !attachMenu else { return }
+        attachShot = ScreenCapture.capture()
+        attachMenu = true
     }
 
     private var chip: some View {

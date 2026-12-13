@@ -72,6 +72,11 @@ data Action
   | PhoneForget
   | PhoneHideQr
   | ToggleSettings -- the header gear opens or closes the Settings sheet (Component.Settings)
+  | BridgeLoad -- Settings, Bridge (to-do #290): read GET /v1/bridge/settings
+  | BridgeToggle String Boolean -- turn a bool setting on or off
+  | BridgeUrlInput String -- the relay address being typed
+  | BridgeUrlSave
+  | BridgeRestart
   | ToggleImage String
   | ShowCards
   -- | Steps 3 to 5 (step 4 of docs/plans/2026-12-11-native-shell.md), the app's bundled board only: Speak / Stop (the
@@ -79,6 +84,8 @@ data Action
   | MicToggle
   | NativeEvent Event
   | AppCards
+  -- | The 📎 in the app: the app's own attach menu (Screenshot of this screen, Photo Library, Take Photo, Choose Files)
+  | AppAttach
   -- | #2002: his tapbacks on a note: the bar opens on the ⋯ (or a long press), a tap sets or takes off one
   | ReactMenu Int
   | React Int String

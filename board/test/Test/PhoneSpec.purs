@@ -45,7 +45,7 @@ waiting :: Maybe Phone
 waiting = phoneOf """{"relay": "https://relay.invalid", "paired": null, "pairing": {"state": "waiting", "expiresAt": 5}}"""
 
 view :: Maybe Phone -> SettingsView
-view phone = { phone, phoneQr: Nothing, phoneError: Nothing, open: true }
+view phone = { phone, phoneQr: Nothing, phoneError: Nothing, open: true, bridge: Nothing, bridgeError: Nothing, bridgeUrl: Nothing, restarting: false, native: false }
 
 qr21 :: { rows :: Array String, expiresAt :: Number }
 qr21 = { rows: replicate 21 (fromCharArray (replicate 21 '1')), expiresAt: 9.0 }

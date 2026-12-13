@@ -372,9 +372,10 @@ import {worktreeCleanup, worktreeProtected, worktreeSweep, worktreeSweepText} fr
 import {createTranscribe} from "./transcribe.mjs";
 import {createAwake, awakeSetting, awakeRowCounts} from "./awake.mjs";
 import {boardKeyAt, rotateBoardKeySetting, keyEquals, BOARD_FILES, boardFileHeaders, staticError, isForeignNavigation, OPEN_PAGE, isDocumentLoad, fillKey, boardRouteOk, keyedHeaderError, boardAppOf, BOARD_BODY_MAX, boardMessage, rateGate, boardThread, isIpHost, boardLocalRedirect, tickText, boardTodoAction, boardAnswer, boardReact, buildReader, BOARD_SHOT_MAX, BOARD_SHOTS_PER_MIN, boardShotType, BOARD_TICKS_PER_MIN, BOARD_ANSWERS_PER_MIN, BOARD_REACTS_PER_MIN, INBOX_REACTS_PER_MIN, APP_BOARD_HEADER, appBoardHeaderError, appBoardRouteOk, appBoardAppOf, servedQuote} from "./board.mjs";
-import {macConfirmSetting, confirmText, runConfirm, boardDecision, CONFIRMS_PER_MIN, runCodeEntry} from "./macconfirm.mjs";
-import {phoneRelaySetting, phoneRelayBoardSetting, relayUrl, createPhoneRelay, answerSigText, promptHash, PHONE_TTL_MS, rpcCheck, rpcReplies, RPC_RESPONSE_MAX, changeWatch} from "./phonerelay.mjs";
+import {confirmText, runConfirm, boardDecision, CONFIRMS_PER_MIN, runCodeEntry} from "./macconfirm.mjs";
+import {relayUrl, createPhoneRelay, adminCheck, answerSigText, promptHash, PHONE_TTL_MS, rpcCheck, rpcReplies, rpcAssembler, RPC_RESPONSE_MAX, changeWatch} from "./phonerelay.mjs";
 import {qrMatrix} from "./qr.mjs";
+import {SETTINGS_FILE, SETTINGS_BODY_MAX, RESTART_EXIT, PRECEDENCE, readSettingsFile, writeSettingsFile, flagValues, resolveSettings, settingsChange, settingsView, supervisor} from "./settings.mjs";
 import {actorOf, allows, APP_KEY_HEADER, PAIR_DENY_MS, appKeysLoad, appKeysSave, appKeyMatches, appKeyIssue, validDevice, pairText} from "./actor.mjs";
 import {notifySetting, notifyChanges, agentNotice, cardNotice, runNotify, noticeUrl, notifierChoice, NOTIFY_CLICK_WARNING, NOTICES_MAX, MAC_NOTIFIES_PER_MIN} from "./notify.mjs";
 import {todosLoad, todosSave, todosAdd, todosAct, todosView, todosText, todosSettle, todosGraph, todosNeedAgents, todosNeedChanges, todosRow, TODO_LOCAL_ACTIONS, todosWaitedChanges, todosReadable, TODO_NO_DETAIL_MSG, parseWaits, todoSplitDetail, todoRunOn, TODO_RUNON_MIN, TODO_PARTS_HINT, todosClosingChanges, closeText, todosSync, todosQuestionCards, todosNoteQuestions, todosQuestionsAnswered, todosQuestionsExpire, todosSweepResults, QUESTION_EXPIRES_MIN_MS, todosSeen, todoIsExternal, TODO_PRIORITIES, todosStart, todoStarted, todoFacts, todosForYouCount, waitsLine, parseNotBefore, notBeforeText, todosNoteImages, questionRefusal, questionNote} from "./todos.mjs";
@@ -1186,7 +1187,10 @@ function parseOpts(argv, profile) {
   let hookProfile = "home"; try { hookProfile = JSON.parse(fs.readFileSync(path.join(STATE_DIR, "hook.json"), "utf8")).profile || "home"; } catch (err) { if (err.code !== "ENOENT") hookProfile = "unreadable"; }
   const AWAKE = awakeRaw === "on" ? "on" : awakeRaw ? "off" : hookProfile === "home" && process.platform === "darwin" ? "on" : "off";
   // Board approvals with a Mac confirmation (bridge/macconfirm.mjs): --mac-confirm or BRIDGE_MAC_CONFIRM=1; off by default.
-  const MAC_CONFIRM = macConfirmSetting(has(argv, "--mac-confirm"), process.env.BRIDGE_MAC_CONFIRM);
+  // It and the phone relay's three settings below are resolved by bridge/settings.mjs: a flag, else <state>/settings.json
+  // (what the board's or the app's Bridge settings saved), else the launch agent's env, else off.
+  const SETTINGS = resolveSettings({flags: flagValues(argv), file: readSettingsFile(path.join(STATE_DIR, SETTINGS_FILE)).values, env: process.env});
+  const MAC_CONFIRM = SETTINGS.macConfirm.value;
   // A native Mac notification when an agent finishes and no board tab will show it (bridge/notify.mjs): --mac-notify
   // on|off, else BRIDGE_MAC_NOTIFY, else profile.macNotify, else on (on a Mac). A value it does not know: the default.
   const notifyRaw = [flag(argv, "--mac-notify", ""), process.env.BRIDGE_MAC_NOTIFY, profile.macNotify].map(notifySetting).find(v => v != null);
@@ -1196,12 +1200,12 @@ function parseOpts(argv, profile) {
   // Phone approvals through an internet relay (bridge/phonerelay.mjs, docs/phone-approvals.md): --phone-relay on or
   // BRIDGE_PHONE_RELAY=on; off by default, and while off nothing about it runs. The relay: --phone-relay-url, else
   // BRIDGE_PHONE_RELAY_URL, else https://ntfy.sh.
-  const PHONE_RELAY = phoneRelaySetting(flag(argv, "--phone-relay", ""), process.env.BRIDGE_PHONE_RELAY);
-  const PHONE_RELAY_URL = flag(argv, "--phone-relay-url", process.env.BRIDGE_PHONE_RELAY_URL || "");
+  const PHONE_RELAY = SETTINGS.phoneRelay.value;
+  const PHONE_RELAY_URL = SETTINGS.phoneRelayUrl.value;
   // The app's board over that relay (rpc; docs/phone-approvals.md): --phone-relay-board on or BRIDGE_PHONE_RELAY_BOARD=on,
   // and only with --phone-relay on. Off by default.
-  const PHONE_RELAY_BOARD = phoneRelayBoardSetting(flag(argv, "--phone-relay-board", ""), process.env.BRIDGE_PHONE_RELAY_BOARD);
-  return {PHONE_RELAY, PHONE_RELAY_URL, PHONE_RELAY_BOARD, PORT, HOST, TOKEN, REPO, JOBS_DIR, KEEP_MS, STATE_DIR, CLAUDE_MODE, CLAUDE_BIN, CLAUDE_DEFAULT_MODEL, COMPACT_AT, upstreams, WEB, WEB_NOTE, HOSTS, CLAUDE_NOTE, BOARD, BOARD_NOTE, AWAKE, MAC_CONFIRM, MAC_NOTIFY, ROTATE_BOARD_KEY};
+  const PHONE_RELAY_BOARD = SETTINGS.phoneRelayBoard.value;
+  return {SETTING_FLAGS: flagValues(argv), PHONE_RELAY, PHONE_RELAY_URL, PHONE_RELAY_BOARD, PORT, HOST, TOKEN, REPO, JOBS_DIR, KEEP_MS, STATE_DIR, CLAUDE_MODE, CLAUDE_BIN, CLAUDE_DEFAULT_MODEL, COMPACT_AT, upstreams, WEB, WEB_NOTE, HOSTS, CLAUDE_NOTE, BOARD, BOARD_NOTE, AWAKE, MAC_CONFIRM, MAC_NOTIFY, ROTATE_BOARD_KEY};
 }
 
 // startBridge(opts, profile): builds and starts the HTTP server. Returns
@@ -1222,7 +1226,8 @@ const BOARD_KEY_AT = BOARD_ON ? boardKeyAt(path.join(STATE_DIR, "board-key"), {r
 const BOARD_KEY = BOARD_KEY_AT.key, BOARD_DIR = new URL("./board/", import.meta.url).pathname, boardBuild = buildReader(path.join(new URL("./board/", import.meta.url).pathname, "SOURCE"), fs), boardSendOk = rateGate(), boardTickOk = rateGate(BOARD_TICKS_PER_MIN), boardAnswerOk = rateGate(BOARD_ANSWERS_PER_MIN), boardReactOk = rateGate(BOARD_REACTS_PER_MIN), boardShotOk = rateGate(BOARD_SHOTS_PER_MIN), inboxReactOk = rateGate(INBOX_REACTS_PER_MIN);
 // Board approvals (bridge/macconfirm.mjs): permission and blocked cards are decidable with no tailnet listener, and the
 // board's Allow counts only after the bridge's own Mac dialog. Needs the board on. One dialog at a time.
-const MAC_CONFIRM = !!opts.MAC_CONFIRM && BOARD_ON, CONFIRM_RUNNER = process.env.BRIDGE_MAC_CONFIRM_RUNNER || "", confirmOk = rateGate(CONFIRMS_PER_MIN);
+let MAC_CONFIRM = !!opts.MAC_CONFIRM && BOARD_ON; // let: the board's or the app's Bridge settings change it live (bridgeSettingsSave)
+const CONFIRM_RUNNER = process.env.BRIDGE_MAC_CONFIRM_RUNNER || "", confirmOk = rateGate(CONFIRMS_PER_MIN);
 let confirmOpen = null; // the ask id whose dialog is on screen
 const SESSIONS_FILE = path.join(STATE_DIR, "sessions.json");
 const INBOX_FILE = path.join(STATE_DIR, "inbox.json");
@@ -2136,9 +2141,9 @@ const rpcRefused = (rid, why) => rpcAnswer(rid, 403, "application/json", Buffer.
 function rpcLoopback(c) {
   const a = server.address() || {}, host = !a.address || a.address === "0.0.0.0" ? "127.0.0.1" : a.address === "::" ? "::1" : a.address;
   const hostHeader = (host.includes(":") ? "[" + host + "]" : host) + ":" + a.port;
-  const data = c.body == null ? null : Buffer.from(c.body, "utf8");
+  const data = c.bodyBuf || (c.body == null ? null : Buffer.from(c.body, "utf8")); // bodyBuf: a long request, joined
   const headers = {host: hostHeader, [APP_BOARD_HEADER]: "app", "x-nr-app": c.app, "x-nr-rpc": RPC_SECRET, ...(TOKEN ? {authorization: "Bearer " + TOKEN} : {}),
-    ...(data ? {"content-type": "application/json", "content-length": data.length} : {})};
+    ...(data ? {"content-type": c.type || "application/json", "content-length": data.length} : {})};
   return new Promise((resolve, reject) => {
     const r = http.request({host, port: a.port, method: c.method, path: c.path, headers, timeout: 15000}, res => {
       const bufs = []; let n = 0;
@@ -2152,13 +2157,93 @@ function rpcLoopback(c) {
     r.end();
   });
 }
-if (RPC_SECRET) PHONE.on("rpc", b => { // not awaited: a slow call never holds up the next message (or an approval)
-  const c = rpcCheck(b);
-  if (c.error) { console.log("phone relay: rpc refused: " + c.error); if (c.rid) rpcRefused(c.rid, c.error); return; }
-  if (rpcRunning >= 8 || !rpcOk()) { if (rpcBusyNoteOk()) { console.log("phone relay: rpc refused: too many calls"); rpcRefused(c.rid, "slow down: too many calls through the relay"); } return; }
+function rpcRun(c) { // not awaited: a slow call never holds up the next message (or an approval)
+  if (rpcRunning >= 8) { if (rpcBusyNoteOk()) { console.log("phone relay: rpc refused: too many calls"); rpcRefused(c.rid, "slow down: too many calls through the relay"); } return; }
   rpcRunning++;
   rpcLoopback(c).then(r => rpcAnswer(c.rid, r.status, r.type, r.buf, c.etag), err => rpcAnswer(c.rid, 502, "application/json", Buffer.from(JSON.stringify({error: {message: "the bridge did not answer itself: " + err.message}}))))
     .catch(err => console.log("phone relay: rpc reply not sent: " + err.message)).finally(() => { rpcRunning--; });
+}
+// A long request (a picture, a long message) comes as a head and pieces (bridge/phonerelay.mjs rpcAssembler): the head is
+// checked and counted like any call; the call runs once every piece has come and matches it.
+const rpcLong = rpcAssembler(), rpcPieceNoteOk = rateGate(6); // the rest of a dropped call's pieces: a few lines a minute, not one each
+if (RPC_SECRET) PHONE.on("rpc", b => {
+  const c = rpcCheck(b);
+  if (c.error) { console.log("phone relay: rpc refused: " + c.error); if (c.rid) rpcRefused(c.rid, c.error); return; }
+  if ((!c.long && rpcRunning >= 8) || !rpcOk()) { if (rpcBusyNoteOk()) { console.log("phone relay: rpc refused: too many calls"); rpcRefused(c.rid, "slow down: too many calls through the relay"); } return; }
+  if (!c.long) return rpcRun(c);
+  const st = rpcLong.start(c);
+  if (st.error) { console.log("phone relay: rpc refused: " + st.error); rpcRefused(c.rid, st.error); return; }
+  console.log(`phone relay: a long request on its way (${c.method} ${c.pathname}, ${c.long.size} bytes in ${c.long.n} pieces)`);
+});
+if (RPC_SECRET) PHONE.on("rpc-part", b => {
+  const r = rpcLong.piece(b);
+  if (!r) return;
+  if (r.error) { if (r.rid || rpcPieceNoteOk()) console.log("phone relay: rpc piece dropped: " + r.error); if (r.rid) rpcRefused(r.rid, r.error); return; }
+  rpcRun(r.call);
+});
+
+// ---- bridge settings and restart (bridge/settings.mjs, to-do #290). GET /v1/bridge/settings: the keyed board and the
+// app's board (the paired phone's rpc included). Saving and restarting: the Mac's keyed board, or the paired phone with
+// an "admin" envelope its approve key signed (Face ID, as an Allow; bridge/phonerelay.mjs adminCheck), never an rpc.
+// A live setting (macConfirm) applies at once; the rest are read at start (the answer says restartNeeded).
+const SETTINGS_PATH = path.join(STATE_DIR, SETTINGS_FILE), SETTING_FLAGS = opts.SETTING_FLAGS || {};
+const SETTINGS_RUNNING = {phoneRelay: !!opts.PHONE_RELAY, phoneRelayBoard: !!opts.PHONE_RELAY_BOARD, phoneRelayUrl: String(opts.PHONE_RELAY_URL || ""), macConfirm: !!opts.MAC_CONFIRM};
+const SUPERVISOR = supervisor();
+for (const n of readSettingsFile(SETTINGS_PATH).notes) console.error("settings: " + n);
+const settingsSaveOk = rateGate(20), restartOk = rateGate(3);
+let restarting = 0;
+function bridgeSettingsRead() {
+  const file = readSettingsFile(SETTINGS_PATH).values, resolved = resolveSettings({flags: SETTING_FLAGS, file, env: process.env});
+  const running = {...SETTINGS_RUNNING, macConfirm: MAC_CONFIRM};
+  const settings = settingsView(resolved, running);
+  return {settings, restartNeeded: settings.some(x => x.pending), precedence: PRECEDENCE, file: SETTINGS_PATH,
+    restart: {supervised: !!SUPERVISOR, by: SUPERVISOR, ...(restarting ? {at: restarting} : {})},
+    readOnly: [
+      ["Address", HOST + ":" + PORT], ["State folder", STATE_DIR], ["Board page", BOARD_ON ? "on" : "off"], ["Web pages", WEB],
+      ["Claude helper", CLAUDE_MODE], ["Model", CLAUDE_DEFAULT_MODEL], ["Keep the Mac awake", opts.AWAKE === "on" ? "on" : "off"],
+      ["Mac notifications", MAC_NOTIFY ? "on" : "off"], ["Tailnet decisions", DECIDE_ADDR ? DECIDE_ADDR[1] + ":" + DECIDE_ADDR[2] : "off"],
+      ["Token", TOKEN ? "set" : "none"], ["Phone", PHONE ? (PHONE.paired() ? "paired" : "not paired") : "relay off"],
+      ["Running since", STARTED_AT], ["Code", (RUN_BRANCH ? RUN_BRANCH + " " : "") + String(RUN_COMMIT || "").slice(0, 12)],
+    ].map(([label, value]) => ({label, value: String(value)}))};
+}
+// {status, body}: the saved settings, or why not. who: "board" | "phone" (the log line says which).
+function bridgeSettingsSave(change, who) {
+  if (!settingsSaveOk()) return {status: 429, body: {error: {message: "slow down: at most 20 settings changes a minute"}}};
+  const cur = readSettingsFile(SETTINGS_PATH).values, r = settingsChange(cur, change, SETTING_FLAGS);
+  if (r.error) return {status: r.status, body: {error: {message: r.error, code: "settings"}}};
+  if (r.changed.length) {
+    try { writeSettingsFile(SETTINGS_PATH, r.values); } catch (err) { return {status: 500, body: {error: {message: "could not save " + SETTINGS_PATH + ": " + err.message}}}; }
+    console.log(`settings: ${r.changed.map(k => k + " " + JSON.stringify(cur[k] ?? null) + " -> " + JSON.stringify(r.values[k] ?? null)).join(", ")} (from the ${who})`);
+    asksLog({ev: "settings", who, changed: r.changed});
+  }
+  const now = resolveSettings({flags: SETTING_FLAGS, file: r.values, env: process.env});
+  if (r.changed.includes("macConfirm") || now.macConfirm.value !== MAC_CONFIRM) { // live
+    const was = MAC_CONFIRM;
+    MAC_CONFIRM = !!now.macConfirm.value && BOARD_ON;
+    if (was !== MAC_CONFIRM) console.log("decisions: Mac-confirmed board approvals " + (MAC_CONFIRM ? "on" : "off") + " (settings)");
+  }
+  return {status: 200, body: {...bridgeSettingsRead(), changed: r.changed}};
+}
+// Restart: the answer goes out first, then the bridge exits with RESTART_EXIT for its launch agent (KeepAlive) to start
+// it again. Without a supervisor nothing would start it, so it is refused.
+function bridgeRestart(who) {
+  if (!SUPERVISOR) return {status: 409, body: {error: {message: "nothing would start the bridge again: it is not run by its launch agent (restart it yourself)", code: "unsupervised"}}};
+  if (!restartOk()) return {status: 429, body: {error: {message: "slow down: at most 3 restarts a minute"}}};
+  restarting = restarting || Date.now();
+  console.log(`bridge: restarting (from the ${who}); ${SUPERVISOR} starts it again`);
+  asksLog({ev: "restart", who});
+  return {status: 200, body: {restarting: true, by: SUPERVISOR}, after: () => setTimeout(() => {
+    try { transcribe.stop("bridge restart"); } catch { /* going anyway */ }
+    try { server.close(); } catch { /* going anyway */ }
+    process.exit(RESTART_EXIT);
+  }, +process.env.BRIDGE_RESTART_DELAY_MS || 400)};
+}
+if (RPC_SECRET) PHONE.on("admin", async b => { // signed by the approve key (Face ID); the answer rides rpc-reply under its rid
+  const c = adminCheck(b, {pid: PHONE.pid(), verify: (text, sig) => PHONE.verifyApprove(text, sig), nonceSeen: n => PHONE.nonceSeen(n)});
+  if (c.error) { console.log("phone relay: admin refused: " + c.error); if (c.rid) rpcAnswer(c.rid, 403, "application/json", Buffer.from(JSON.stringify({error: {message: c.error, code: "admin"}}))).catch(() => {}); return; }
+  const r = c.op === "settings" ? bridgeSettingsSave(c.args, "phone") : bridgeRestart("phone");
+  try { await rpcAnswer(c.rid, r.status, "application/json", Buffer.from(JSON.stringify(r.body))); } catch (err) { console.log("phone relay: admin reply not sent: " + err.message); }
+  if (r.after) r.after(); // a restart: only once the phone has its answer (and a relay setting changes only at the restart)
 });
 // The phone's board watches instead of polling (bridge/phonerelay.mjs changeWatch): while it does, this bridge reads the
 // board's paths itself every 2 s and sends one `changed` when any moved. BRIDGE_PHONE_PUSH_MS: tests only.
@@ -3718,6 +3803,18 @@ const server = http.createServer(async (req, res) => {
     let raw; try { raw = await readBodyCapped(req, APNS_REGISTER_MAX); } catch (err) { return json(res, err.code === 413 ? 413 : 400, {error: {message: err.code === 413 ? "registration too big" : "upload broke off"}}); }
     let b; try { b = JSON.parse(raw); } catch (err) { return json(res, 400, {error: {message: "bad JSON"}}); }
     try { return json(res, 200, apns.register(b)); } catch (err) { return json(res, 400, {error: {message: err.message}}); }
+  }
+  if (url.pathname === "/v1/bridge/settings" || url.pathname === "/v1/bridge/restart") { // bridge settings (to-do #290)
+    if (url.pathname === "/v1/bridge/settings" && req.method === "GET") {
+      if (!req.board && !req.appBoard) return json(res, 403, {error: {message: "the bridge's settings are read by the board"}});
+      return json(res, 200, bridgeSettingsRead());
+    }
+    if (req.method !== "POST") return json(res, 405, {error: {message: "GET or POST"}});
+    if (!req.board) return json(res, 403, {error: {message: "bridge settings and restart are changed from the board on this Mac, or from the app with Face ID", code: "settings-board"}});
+    if (url.pathname === "/v1/bridge/restart") { const r = bridgeRestart("board"); json(res, r.status, r.body); if (r.after) res.on("finish", r.after); return; }
+    let b; try { b = JSON.parse(await readBodyCapped(req, SETTINGS_BODY_MAX)); } catch (err) { return json(res, err.code === 413 ? 413 : 400, {error: {message: err.code === 413 ? "too large" : "bad JSON"}}); }
+    const r = bridgeSettingsSave(b, "board");
+    return json(res, r.status, r.body);
   }
   if (url.pathname === "/v1/phone" || url.pathname.startsWith("/v1/phone/")) { // phone pairing (bridge/phonerelay.mjs): the Mac's keyed board only
     if (!PHONE) return json(res, 404, {error: {code: "phone-off", message: "phone approvals are off (--phone-relay on turns them on)"}});

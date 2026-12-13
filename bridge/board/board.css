@@ -591,6 +591,9 @@ a.jira-key:hover { text-decoration: underline; }
 .attach:hover { border-color: var(--accent); }
 .attach:focus-within { outline: 2px solid var(--accent); }
 .attach input { position: absolute; width: 1px; height: 1px; opacity: 0; overflow: hidden; }
+button.attach { padding: 0; color: inherit; font: inherit; font-size: 16px; }
+button.attach:focus-visible { outline: 2px solid var(--accent); }
+button.attach:disabled { opacity: .5; cursor: default; }
 /* a Job or Workflow row is one line until opened: the title cut with an ellipsis, a short status at the right; a
    failed one's last output line, also one line */
 .row.job:not(.open) .row-head > .row-btn { flex-wrap: nowrap; }
@@ -642,3 +645,12 @@ a.jira-key:hover { text-decoration: underline; }
 .settings-warn { margin: 10px 0 0; color: var(--gold); }
 .phone-qr { padding: 12px 0 0; }
 .phone-qr svg { display: block; background: #fff; shape-rendering: crispEdges; }
+/* to-do #290: Settings, Bridge: each setting with where its value comes from and when it applies; Restart bridge; the rest */
+.bridge-setting { margin: 0 0 10px; }
+.bridge-row { display: flex; align-items: center; gap: 6px; flex-wrap: wrap; }
+.bridge-row input[type=url] { flex: 1 1 180px; min-width: 0; background: var(--panel2); color: var(--text); border: 1px solid var(--grid); border-radius: 6px; padding: 5px 8px; font: inherit; }
+.bridge-row input:disabled { opacity: .6; }
+.bridge-note { font-size: 12px; margin: 2px 0 0 22px; }
+.bridge-more { margin: 12px 0 0; font-size: 13px; }
+.bridge-more summary { cursor: pointer; color: var(--dim); }
+.bridge-ro { margin: 4px 0 0; overflow-wrap: anywhere; }

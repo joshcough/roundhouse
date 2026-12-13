@@ -98,6 +98,10 @@ public enum PhoneRelay {
     public static func pairSigText(id: String, t: Int64, x: String, device: String, approve: String, name: String) -> String {
         ["rh1-pair", id, String(t), x, device, approve, name].joined(separator: "\n")
     }
+    /// Bridge settings and restart (bridge/phonerelay.mjs adminSigText, to-do #290): signed by the approve key (Face ID).
+    public static func adminSigText(pid: String, rid: String, op: String, args: String, t: Int64, n: String) -> String {
+        ["rh1-admin", "v1", pid, rid, op, b64u(sha256(Data(args.utf8))), String(t), n].joined(separator: "\n")
+    }
     public static func randomId() -> String { var b = [UInt8](repeating: 0, count: 16); _ = SecRandomCopyBytes(kSecRandomDefault, 16, &b); return b64u(Data(b)) }
     public static func nowMs() -> Int64 { Int64(Date().timeIntervalSince1970 * 1000) }
     public static func json(_ o: [String: Any]) -> String { String(data: try! JSONSerialization.data(withJSONObject: o, options: [.sortedKeys]), encoding: .utf8)! }
@@ -168,6 +172,25 @@ public enum PhoneRelay {
         if z.isEmpty || z == Data([0x03, 0x00]) { return Data() }   // an empty answer, deflated
         return inflateRaw(z)
     }
+    // ---- a long request (bridge/phonerelay.mjs rpcCheck, rpcAssembler, rpcSplit): a body too big for one envelope (a
+    // picture, a long message) goes as a head {parts, size, sha, type} on the rpc, then `parts` rpc-part envelopes
+    // {rid, i, data}: the body's bytes, base64url, cut into rpcPartChunk characters (each relay message stays under 4 KB).
+    /// The bridge's RPC_PART_CHUNK, and the most of a body that goes inline (its RPC_BODY_MAX is 2500 bytes).
+    public static let rpcPartChunk = 2400
+    public static let rpcInlineMax = 2400
+    /// The bridge's RPC_UPLOAD_MAX: the most a picture may be through the relay (BoardRelay shrinks a bigger one).
+    public static let rpcUploadMax = 1024 * 1024
+    public static func rpcPartsFor(_ size: Int) -> Int { max(1, (((size * 4) + 2) / 3 + rpcPartChunk - 1) / rpcPartChunk) }
+    /// The head's fields and the pieces' bodies for one long request.
+    public static func rpcSplit(rid: String, data: Data, type: String) -> (head: [String: Any], pieces: [[String: Any]]) {
+        let all = Array(b64u(data).utf8), n = rpcPartsFor(data.count)
+        let pieces: [[String: Any]] = (0..<n).map { i in
+            let lo = i * rpcPartChunk, hi = min(all.count, lo + rpcPartChunk)
+            return ["rid": rid, "i": i, "data": String(decoding: all[lo..<hi], as: UTF8.self)]
+        }
+        return (["parts": n, "size": data.count, "sha": b64u(sha256(data)), "type": type], pieces)
+    }
+
     /// Raw DEFLATE (RFC 1951), as node's zlib.deflateRawSync writes it: Apple's `.zlib` algorithm is exactly that.
     static func inflateRaw(_ z: Data) -> Data? {
         #if canImport(Darwin)
@@ -187,6 +210,13 @@ public enum PhoneRelay {
             }
             return String(u)
         }.joined())
+    }
+
+    /// An admin body (bridge settings or restart), signed by the approve key (on a real phone: Face ID now). `args` is the
+    /// exact JSON text the bridge hashes.
+    public static func adminBody(pid: String, rid: String, op: String, args: String, approve: PhoneSigner, t: Int64 = nowMs(), n: String = randomId()) throws -> [String: Any] {
+        let sig = try approve.sign(Data(adminSigText(pid: pid, rid: rid, op: op, args: args, t: t, n: n).utf8))
+        return ["rid": rid, "op": op, "args": args, "t": t, "n": n, "asig": b64u(sig)]
     }
 
     /// The answer's body, signed by the approve key (on a real phone: Face ID now).

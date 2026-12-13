@@ -11,7 +11,7 @@
 import crypto from "node:crypto";
 import fs from "node:fs";
 import zlib from "node:zlib";
-import {appBoardRouteOk, appBoardAppOf} from "./board.mjs";
+import {appBoardRouteOk, appBoardAppOf, BOARD_BODY_MAX} from "./board.mjs";
 
 export const PREFIX = "rh1.";
 export const MAX_BODY = 4000;            // relay message bytes (ntfy.sh keeps a text message up to 4096 bytes)
@@ -224,10 +224,26 @@ const printable = (v, n) => String(v == null ? "" : v).replace(/[^\x20-\x7e]/g, 
 // type, etag, same: true} when the phone already holds those exact bytes (its etag matches).
 export const RPC_CHUNK = 2400, RPC_MAX_CHUNKS = 96, RPC_BODY_MAX = 2500, RPC_RESPONSE_MAX = 4 * 1024 * 1024;
 export const RPC_QUERY_RE = /^[A-Za-z0-9._~%&=+:,-]*$/;
-// On the app's board list but not over the relay: a picture upload is megabytes (the phone says so to him).
-export const RPC_NOT_OVER_RELAY = new Set(["POST /v1/shot"]);
-// A phone's rpc body, checked in full: {rid, method, path, pathname, app, body, etag}, or {error[, rid]} (with a rid the
-// phone is told why; without one there is no one to tell).
+// A long request (a picture, a long message): its body does not fit one envelope, so the phone sends the rpc as a head,
+// {rid, method, path, app, parts: n, size, sha, type} with no body, then n rpc-part envelopes {rid, i, data}: the body's
+// bytes, base64url, cut into RPC_PART_CHUNK characters (each relay message stays under 4 KB). Every piece is its own
+// envelope, signed by the device key, fresh and unseen like any other. The bridge runs the call only when every piece
+// came and the bytes' length and sha256 are the head's (rpcAssembler); then the same route, checks and caps apply as
+// for a short call. A picture is POST /v1/shot, image/png or image/jpeg, at most RPC_UPLOAD_MAX (the phone shrinks a
+// bigger one); a long JSON body is at most the board's own BOARD_BODY_MAX.
+export const RPC_PART_CHUNK = 2400, RPC_UPLOAD_MAX = 1024 * 1024, RPC_OPEN_MAX = 2, RPC_PART_MS = 3 * 60 * 1000;
+export const RPC_LONG_TYPES = Object.freeze({"application/json": BOARD_BODY_MAX, "image/png": RPC_UPLOAD_MAX, "image/jpeg": RPC_UPLOAD_MAX});
+export const rpcPartsFor = size => Math.max(1, Math.ceil(Math.ceil(size * 4 / 3) / RPC_PART_CHUNK)); // unpadded base64url
+export const RPC_PARTS_MAX = rpcPartsFor(RPC_UPLOAD_MAX);
+// Why a JSON body may not go (a short call's body, or a long one once joined), or "".
+function rpcJsonError(pathname, text) {
+  let o; try { o = JSON.parse(text); } catch { return "the app's board sends JSON"; }
+  if (!o || typeof o !== "object" || Array.isArray(o)) return "the app's board sends a JSON object";
+  if (pathname.startsWith("/v1/asks/") && Object.prototype.hasOwnProperty.call(o, "decision")) return "the app's board never decides a card";
+  return "";
+}
+// A phone's rpc body, checked in full: {rid, method, path, pathname, app, body, etag[, long]}, or {error[, rid]} (with a
+// rid the phone is told why; without one there is no one to tell). long: {n, size, sha, type} for a head (above).
 export function rpcCheck(b) {
   if (!b || typeof b !== "object" || typeof b.rid !== "string" || !/^[A-Za-z0-9_-]{22}$/.test(b.rid)) return {error: "bad rid"};
   const fail = error => ({rid: b.rid, error});
@@ -237,21 +253,94 @@ export function rpcCheck(b) {
   if (!RPC_QUERY_RE.test(query)) return fail("the app's board may not do this");
   let parsed; try { parsed = new URL(pathname, "http://x").pathname; } catch { return fail("the app's board may not do this"); }
   if (parsed !== pathname || /(^|\/)\.\.?(\/|$)/.test(pathname)) return fail("the app's board may not do this"); // nothing the URL parser would fold
+  if (RPC_ADMIN_PATHS.has(pathname) && b.method === "POST") return fail("bridge settings and restart need Face ID: the app's Bridge settings send them signed (admin), never as a board call");
   if (!appBoardRouteOk(b.method, pathname)) return fail("the app's board may not do this");
-  if (RPC_NOT_OVER_RELAY.has(b.method + " " + pathname)) return fail("pictures are not sent through the relay");
   const app = appBoardAppOf(b.app);
   if (app.error) return fail(app.error);
   if (b.etag != null && (typeof b.etag !== "string" || !/^[A-Za-z0-9_-]{1,64}$/.test(b.etag))) return fail("bad etag");
-  let body = null;
+  const shot = pathname === "/v1/shot", ok = {rid: b.rid, method: b.method, path: b.path, pathname, app: app.app, body: null, etag: b.etag || ""};
+  if (b.parts != null) { // a long request's head: the body follows in pieces
+    if (b.method !== "POST" || b.body != null) return fail("only a send comes in pieces, and its body is in the pieces");
+    const max = Object.prototype.hasOwnProperty.call(RPC_LONG_TYPES, b.type) ? RPC_LONG_TYPES[b.type] : 0;
+    if (!max) return fail("a long request is JSON, or a picture as image/png or image/jpeg");
+    if (shot !== (b.type !== "application/json")) return fail(shot ? "a picture is image/png or image/jpeg" : "only POST /v1/shot takes a picture");
+    if (!Number.isInteger(b.size) || b.size < 1 || b.size > max) return fail(shot ? "too big to send through the relay (at most 1 MB)" : "too long to send through the relay");
+    if (b.parts !== rpcPartsFor(b.size)) return fail("the pieces do not add up to the size");
+    if (typeof b.sha !== "string" || !/^[A-Za-z0-9_-]{43}$/.test(b.sha)) return fail("bad sha");
+    return {...ok, long: {n: b.parts, size: b.size, sha: b.sha, type: b.type}};
+  }
+  if (shot) return fail("a picture comes in pieces through the relay");
   if (b.method === "GET") { if (b.body != null) return fail("a read carries no body"); }
   else if (b.body != null) {
-    if (typeof b.body !== "string" || Buffer.byteLength(b.body) > RPC_BODY_MAX) return fail("too long to send through the relay");
-    let o; try { o = JSON.parse(b.body); } catch { return fail("the app's board sends JSON"); }
-    if (!o || typeof o !== "object" || Array.isArray(o)) return fail("the app's board sends a JSON object");
-    if (pathname.startsWith("/v1/asks/") && Object.prototype.hasOwnProperty.call(o, "decision")) return fail("the app's board never decides a card");
-    body = b.body;
+    if (typeof b.body !== "string" || Buffer.byteLength(b.body) > RPC_BODY_MAX) return fail("too long to send in one message: send it in pieces");
+    const e = rpcJsonError(pathname, b.body);
+    if (e) return fail(e);
+    ok.body = b.body;
   }
-  return {rid: b.rid, method: b.method, path: b.path, pathname, app: app.app, body, etag: b.etag || ""};
+  return ok;
+}
+// Long requests' pieces, kept until each call is whole (the bridge's side of the head and rpc-part, above). At most
+// maxOpen calls at a time; a call whose pieces have not all come ttlMs after its head is dropped (unanswered: the phone
+// gives up on its own). start(c): a checked head, {ok} or {error}. piece(b): an rpc-part's body: null while pieces are
+// missing, {call} (the head's call with bodyBuf and type) when it is whole, {error[, rid]} otherwise (with a rid, the
+// call is dropped and the phone is told why; a piece for no open call has no one to tell).
+export function rpcAssembler({now = () => Date.now(), maxOpen = RPC_OPEN_MAX, ttlMs = RPC_PART_MS} = {}) {
+  const open = new Map();
+  const sweep = () => { for (const [r, a] of open) if (now() - a.at > ttlMs) open.delete(r); };
+  return {
+    start(c) {
+      sweep();
+      if (!c || !c.long) return {error: "not a long request"};
+      if (open.has(c.rid)) return {error: "that call is already open"};
+      if (open.size >= maxOpen) return {error: "slow down: another long request is still on its way"};
+      open.set(c.rid, {c, at: now(), parts: new Array(c.long.n).fill(null), got: 0});
+      return {ok: true};
+    },
+    piece(b) {
+      sweep();
+      const a = b && typeof b === "object" && typeof b.rid === "string" ? open.get(b.rid) : null;
+      if (!a) return {error: "a piece for no open call"};
+      const {n, size, sha, type} = a.c.long, last = n - 1, drop = error => { open.delete(b.rid); return {rid: b.rid, error}; };
+      if (!Number.isInteger(b.i) || b.i < 0 || b.i > last) return drop("a piece out of range");
+      if (typeof b.data !== "string" || !/^[A-Za-z0-9_-]+$/.test(b.data) || b.data.length > RPC_PART_CHUNK || (b.i < last && b.data.length !== RPC_PART_CHUNK)) return drop("a bad piece");
+      if (a.parts[b.i] != null) return a.parts[b.i] === b.data ? null : drop("two different pieces in one place");
+      a.parts[b.i] = b.data;
+      if (++a.got < n) return null;
+      open.delete(b.rid);
+      const buf = unb64u(a.parts.join(""));
+      if (!buf || buf.length !== size || b64u(sha256(buf)) !== sha) return {rid: b.rid, error: "the pieces do not match their head"};
+      if (type === "application/json") { const e = rpcJsonError(a.c.pathname, buf.toString("utf8")); if (e) return {rid: b.rid, error: e}; }
+      return {call: {...a.c, bodyBuf: buf, type}};
+    },
+    open: () => { sweep(); return open.size; },
+  };
+}
+// The phone's side (tests; the Swift twin is PhoneRelay.rpcSplit): a long request's head fields and its pieces.
+export function rpcSplit(rid, buf, type) {
+  const data = b64u(buf), n = rpcPartsFor(buf.length);
+  return {head: {parts: n, size: buf.length, sha: b64u(sha256(buf)), type}, pieces: Array.from({length: n}, (_, i) => ({rid, i, data: data.slice(i * RPC_PART_CHUNK, (i + 1) * RPC_PART_CHUNK)}))};
+}
+// ---- bridge settings and restart from the phone (to-do #290; bridge/settings.mjs). Never an rpc (the device key alone is
+// on the phone without Face ID): the phone sends admin {rid, op, args, t, n, asig}, asig by its APPROVE key (Face ID, as
+// an Allow) over adminSigText; the bridge answers with rpc-reply under the same rid. op: settings (args: the change, JSON
+// text) or restart (args "{}"). A relay setting changes only at the next restart, and a restart happens only after its
+// answer is sent, so turning the relay off from the phone never cuts off the answer it is waiting for.
+export const RPC_ADMIN_PATHS = new Set(["/v1/bridge/settings", "/v1/bridge/restart"]);
+export const ADMIN_OPS = ["settings", "restart"];
+export const adminSigText = (pid, b) => ["rh1-admin", "v1", pid, b.rid, b.op, b64u(sha256(Buffer.from(String(b.args), "utf8"))), String(b.t), b.n].join("\n");
+// {rid, op, args (an object)} or {error[, rid]}. verify(text, sig): the paired phone's approve key; nonceSeen(n): replay.
+export function adminCheck(b, {pid, verify, nonceSeen, now = Date.now()}) {
+  if (!b || typeof b !== "object" || typeof b.rid !== "string" || !/^[A-Za-z0-9_-]{22}$/.test(b.rid)) return {error: "bad rid"};
+  const fail = error => ({rid: b.rid, error});
+  if (!ADMIN_OPS.includes(b.op)) return fail("no such bridge action");
+  if (typeof b.args !== "string" || Buffer.byteLength(b.args) > RPC_BODY_MAX) return fail("bad args");
+  let args; try { args = JSON.parse(b.args); } catch { return fail("args are not JSON"); }
+  if (!args || typeof args !== "object" || Array.isArray(args)) return fail("args are not a JSON object");
+  if (!Number.isFinite(b.t) || Math.abs(now - b.t) > SKEW_MS) return fail("stale or future time");
+  if (typeof b.n !== "string" || !/^[A-Za-z0-9_-]{22}$/.test(b.n)) return fail("bad nonce");
+  if (typeof b.asig !== "string" || !verify(adminSigText(pid, b), b.asig)) return fail("not signed with Face ID (approve key)");
+  if (nonceSeen(b.n)) return fail("replayed");
+  return {rid: b.rid, op: b.op, args};
 }
 export const rpcEtag = buf => b64u(crypto.createHash("sha256").update(buf).digest().subarray(0, 16));
 // The rpc-reply bodies for one answer (each is one envelope's body), or null when it is too big for the relay.

@@ -10,12 +10,13 @@ the security review that shaped it: [plans/2026-12-13-phone-approvals.md](plans/
 It is off unless you turn it on. While it is off, the bridge makes no request to any relay, creates no key, does not
 read an old pairing, and the board's Settings say phone approvals are off.
 
-- **On:** start the bridge with `--phone-relay on`, or set `BRIDGE_PHONE_RELAY=on` in its launch agent's environment.
-  Then restart the bridge.
-- **Off:** remove the flag or the variable and restart. Any value other than 1/on/true/yes is off. An old pairing stays
-  on disk but is not read. To remove it, use **Forget phone** on the board or delete `<state>/phone-relay/`.
-- **Relay:** `https://ntfy.sh` by default (no account needed). `--phone-relay-url` or `BRIDGE_PHONE_RELAY_URL` points
-  it at any ntfy-compatible server, for example one you host. It must be `https://`.
+- **On:** in the board's Settings (the gear), under **Bridge**, tick **Phone relay** and press **Restart bridge**. (Or
+  start the bridge with `--phone-relay on`, or set `BRIDGE_PHONE_RELAY=on` in its launch agent's environment, and
+  restart it.)
+- **Off:** untick it there and restart. Any value other than 1/on/true/yes is off. An old pairing stays on disk but is
+  not read. To remove it, use **Forget phone** on the board or delete `<state>/phone-relay/`.
+- **Relay:** `https://ntfy.sh` by default (no account needed). **Relay address** under Bridge (or `--phone-relay-url`,
+  or `BRIDGE_PHONE_RELAY_URL`) points it at any ntfy-compatible server, for example one you host. It must be `https://`.
 
 ## Pairing
 
@@ -51,8 +52,9 @@ Time Machine backs up `pairing.json` like any other file in your home folder. To
 With this on, the whole Roundhouse app works through the relay: chat (send and receive), notes, to-dos, answers to
 question cards, and phone approvals. No Tailscale, no LAN. It is off unless both of these are on:
 
-- **On the Mac:** the bridge runs with `--phone-relay on` **and** `--phone-relay-board on` (or `BRIDGE_PHONE_RELAY=on` and
-  `BRIDGE_PHONE_RELAY_BOARD=on` in its launch agent's environment). Then restart the bridge.
+- **On the Mac:** **Phone relay** and **The app's board over the relay** ticked under Bridge in the board's Settings (or
+  `--phone-relay on` **and** `--phone-relay-board on`, or `BRIDGE_PHONE_RELAY=on` and `BRIDGE_PHONE_RELAY_BOARD=on` in
+  its launch agent's environment). Then restart the bridge.
   `--phone-relay-board` alone does nothing.
 - **On the phone:** pair (above), then in the app tap the antenna button on the strip under the board (or **Phone relay**
   on the "This bridge does not serve the app's board" page) and turn on **Use the relay for the board**. With that on, the
@@ -63,9 +65,9 @@ What the phone may do this way is exactly what the app's board may do on a direc
 board's id routes in `bridge/board.mjs`), checked on the phone, again by the bridge (`rpcCheck` in
 `bridge/phonerelay.mjs`), and a third time by the bridge's app-board gate, which runs every call with the board's
 narrowing and caps. These calls are signed by the phone's device key only (no Face ID), so **Allow / Deny, pairing and
-Forget phone are never among them**: a card's decision still needs the approve key and Face ID (Phone approvals). Sending
-a picture does not go through the relay (it is too big). The phone's calls count against the same per-minute caps as
-the board's (for example chat sends), and the bridge takes at most 240 relay calls a minute, 8 at a time.
+Forget phone are never among them**: a card's decision still needs the approve key and Face ID (Phone approvals). The
+phone's calls count against the same per-minute caps as the board's (for example chat sends, 20 pictures a minute), and
+the bridge takes at most 240 relay calls a minute, 8 at a time.
 
 How it moves: the phone sends `rpc {rid, method, path, app, body, etag}`; the bridge answers `rpc-reply` in pieces under
 3 KB (the answer compressed with raw DEFLATE). A read sends the etag of the copy the phone holds, and the bridge answers
@@ -77,9 +79,45 @@ until `changed` names that path, or the phone sends something itself, so a board
 If a socket cannot be opened (ntfy.sh, or a relay deployed before this), both ends poll as before: the bridge every
 second while the phone is active (every 6 s on ntfy.sh), else every 5 s (15 s on ntfy.sh).
 
+A call too big for one message (a picture, a long chat message) goes in pieces: first the call itself with the body's
+size, sha256 and type (`rpc {rid, method, path, app, parts, size, sha, type}`), then `rpc-part {rid, i, data}` pieces of
+the body under 3 KB each. Every piece is its own envelope, signed by the device key. The bridge runs the call only when
+every piece has come and the joined bytes match the size and sha256 (a bad, changed or foreign piece drops the call and
+the phone is told; a missing one lets it go after 3 minutes), at most 2 at a time, and then through the same route and
+checks as the board's own upload (`POST /v1/shot`: a PNG or JPEG, 20 a minute). A picture is at most 1 MB through the
+relay (the app shrinks a bigger one to a JPEG first); a long message at most the board's 64 KB.
+
 **It needs your own relay** (next section). ntfy.sh allows about one request per 5 seconds per address, which is fine
 for approvals and far too slow for the board: with the relay left at ntfy.sh, the bridge ignores `--phone-relay-board`
 and says so in its log, so the board's traffic can never starve the approvals.
+
+## Bridge settings from the board or the app
+
+The board's Settings (the gear) has a **Bridge** section, and the app's Settings has the same: **Phone relay**, **The
+app's board over the relay**, **Relay address** and **Allow on the board, confirmed in a Mac dialog** (`--mac-confirm`),
+the rest of the bridge's settings read-only, and **Restart bridge**. What they save goes to `<state>/settings.json`
+(mode 0600; `bridge/settings.mjs`).
+
+- **Where a value comes from**, first match wins: a flag on the bridge's command line (the board shows it locked: change
+  it there), then `<state>/settings.json`, then the launch agent's environment (`BRIDGE_PHONE_RELAY` and the others,
+  as before), then the default (off; ntfy.sh). Turning a switch off in Settings therefore beats `=on` in the launch
+  agent. Clearing the relay address takes it out of the file, so the launch agent's value (or ntfy.sh) applies again.
+- **When it applies:** Mac-confirm at once. The relay's three settings are read when the bridge starts, so each says
+  "waits for a restart" until you press **Restart bridge**.
+- **Restart bridge** answers first, then the bridge exits (code 75) and its launch agent (`KeepAlive`) starts it again;
+  the board says "Restarting…" and reconnects by itself. A bridge not run by a launch agent (started in a Terminal)
+  refuses, since nothing would start it again. `BRIDGE_SUPERVISED=1` or `0` overrides that check for another supervisor.
+- **Who may change them:** the Mac's keyed board (the same rule as **Pair a phone**), and the paired phone with Face ID.
+  The app's board over the relay can read them but never change them: a change or a restart from the phone is its own
+  message (`admin`), signed by the phone's approve key behind Face ID, exactly as an Allow, and refused when signed by
+  the device key alone, replayed or stale (`adminCheck` in `bridge/phonerelay.mjs`). A board call (`rpc`) to save or
+  restart is refused, with a test for each.
+- **Turning the relay off from the phone** cannot cut off its own answer: the change is saved and answered over the
+  relay, and takes effect only at the next restart, which itself happens only after its answer is sent. The app asks
+  first, since after that restart only the Mac can turn the relay back on.
+- **No extra Mac dialog** for a change from the phone: Face ID already guards Allow, which can do far more than these
+  settings, and the point is to manage the bridge without going to the Mac. Every change is logged in the bridge's
+  log and in `<state>/asks.jsonl` (`settings`, `restart`), with whether it came from the board or the phone.
 
 ## Your own relay (Cloudflare, free)
 
@@ -97,8 +135,9 @@ messages are sealed end to end. You need a free Cloudflare account; the free pla
    ```
    The first deploy may ask you to pick a workers.dev subdomain: any name works.
 3. Check it: `curl https://roundhouse-relay.<your-subdomain>.workers.dev/` answers "Roundhouse relay: ...".
-4. Point the bridge at it: `--phone-relay-url https://roundhouse-relay.<your-subdomain>.workers.dev` (or
-   `BRIDGE_PHONE_RELAY_URL=...` in the launch agent's environment), restart the bridge.
+4. Point the bridge at it: **Relay address** under Bridge in the board's Settings (or `--phone-relay-url
+   https://roundhouse-relay.<your-subdomain>.workers.dev`, or `BRIDGE_PHONE_RELAY_URL=...` in the launch agent's
+   environment), then **Restart bridge**.
 5. Pair the phone again (**Forget phone** in the board's Settings, then **Pair a phone**): the relay's address travels in the QR
    code, so the phone learns it from there.
 

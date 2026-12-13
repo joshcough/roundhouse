@@ -10,6 +10,7 @@ module Utils.Pictures
   , prepImage
   , guardDrops
   , leftPane
+  , nativeFiles
   ) where
 
 import Prelude (Unit)
@@ -30,6 +31,8 @@ foreign import fileIsPicture :: File -> Boolean
 foreign import objectUrl :: File -> Effect String
 foreign import guardDrops :: Effect Unit
 foreign import leftPane :: Event -> Effect Boolean
+-- | The app's attach menu's pictures (Bridge.NativeHelpers.decodeAttachEvent) as files, so they go the picker's way.
+foreign import nativeFiles :: Array { mime :: String, base64 :: String } -> Effect (Array File)
 foreign import prepImageImpl :: File -> EffectFnAff Prepared
 
 prepImage :: File -> Aff Prepared

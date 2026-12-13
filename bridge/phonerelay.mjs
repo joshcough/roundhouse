@@ -1,0 +1,297 @@
+// bridge/phonerelay.mjs: the phone relay channel (docs/phone-approvals.md, docs/plans/2026-12-13-phone-approvals.md).
+// An end-to-end encrypted channel between this bridge and the paired phone through an untrusted relay (ntfy.sh, or any
+// ntfy-compatible server). OFF unless --phone-relay on / BRIDGE_PHONE_RELAY=on: while off nothing here is constructed,
+// so no request, key or timer exists. The bridge only ever makes OUTBOUND HTTPS requests (POST a message, poll a topic).
+// Approvals are the first user of the channel (server.mjs); other envelope types can ride it later.
+//
+// Wire: one relay message = "rh1." + base64url(nonce12 | AES-256-GCM ciphertext | tag16), AAD "rh1|<direction>".
+// Plaintext: an envelope {v: 1, type, id, t, body[, sig]}. Phone → bridge envelopes are signed by the phone's device
+// key (P-256, raw r|s); an answer's body is signed again by its approve key (Face ID on the phone).
+
+import crypto from "node:crypto";
+import fs from "node:fs";
+
+export const PREFIX = "rh1.";
+export const MAX_BODY = 4000;            // relay message bytes (ntfy.sh keeps a text message up to 4096 bytes)
+export const SKEW_MS = 2 * 60 * 1000;    // an envelope's time may differ from ours by this much
+export const SEEN_MS = 10 * 60 * 1000;   // ids and nonces are remembered this long (longer than SKEW_MS both ways)
+export const PAIR_MS = 5 * 60 * 1000;    // a pairing code's life
+export const PHONE_TTL_MS = 5 * 60 * 1000; // how long a prompt on the phone can be answered
+export const DIRS = ["to-phone", "to-bridge"];
+
+// The on/off reading: --phone-relay on, else BRIDGE_PHONE_RELAY 1/on/true/yes. Anything else (unset, a typo) is off.
+export function phoneRelaySetting(flagValue, envValue) {
+  const on = v => ["1", "on", "true", "yes"].includes(String(v == null ? "" : v).trim().toLowerCase());
+  return flagValue != null && flagValue !== "" ? on(flagValue) : on(envValue);
+}
+// The relay URL: https only; plain http only to this Mac's loopback (tests). Answers {url} or {error}.
+export function relayUrl(raw) {
+  const s = String(raw == null || raw === "" ? "https://ntfy.sh" : raw).trim().replace(/\/+$/, "");
+  let u; try { u = new URL(s); } catch { return {error: "not a URL: " + s.slice(0, 80)}; }
+  if (u.username || u.password || u.search || u.hash) return {error: "the relay URL takes no user, query or fragment"};
+  if (s.length > 100) return {error: "the relay URL is longer than 100 characters"};
+  if (u.protocol === "https:") return {url: s};
+  if (u.protocol === "http:" && ["127.0.0.1", "localhost", "[::1]"].includes(u.hostname)) return {url: s};
+  return {error: "the relay URL must be https:// (" + s.slice(0, 80) + ")"};
+}
+
+export const b64u = buf => Buffer.from(buf).toString("base64url");
+export const unb64u = s => { if (typeof s !== "string" || !/^[A-Za-z0-9_-]*$/.test(s)) return null; return Buffer.from(s, "base64url"); };
+const sha256 = data => crypto.createHash("sha256").update(data).digest();
+const hkdf = (secret, info, n = 32) => Buffer.from(crypto.hkdfSync("sha256", secret, Buffer.from("roundhouse-relay-v1"), Buffer.from(info), n));
+
+// From the pairing secret S (32 bytes, in the QR code) alone: the pairing key and topic, used for the two pairing
+// messages only.
+export function pairKeys(secret) {
+  if (!Buffer.isBuffer(secret) || secret.length !== 32) throw new Error("the pairing secret is 32 bytes");
+  return {key: hkdf(secret, "pair key"), topic: "rh-" + b64u(hkdf(secret, "pair topic", 16))};
+}
+// The channel: K = HKDF(X25519 shared secret, salt S), and from K the two topics and the pairing id. Someone who only saw
+// the QR code (S and the bridge's public key) cannot compute it.
+export function channelKeys(shared, secret) {
+  if (!Buffer.isBuffer(shared) || shared.length !== 32) throw new Error("the shared secret is 32 bytes");
+  const key = Buffer.from(crypto.hkdfSync("sha256", shared, secret, Buffer.from("roundhouse-relay-v1 channel key"), 32));
+  const sub = (info, n) => Buffer.from(crypto.hkdfSync("sha256", key, Buffer.from("roundhouse-relay-v1"), Buffer.from(info), n));
+  return {key, toPhone: "rh-" + b64u(sub("topic to-phone", 16)), toBridge: "rh-" + b64u(sub("topic to-bridge", 16)), pid: b64u(sub("pairing id", 16))};
+}
+// X25519: a fresh key pair (raw 32-byte public key, as CryptoKit's rawRepresentation), and the shared secret with a
+// peer's raw public key (null for a bad key).
+export function x25519Pair() {
+  const {publicKey, privateKey} = crypto.generateKeyPairSync("x25519");
+  return {privateKey, pub: Buffer.from(publicKey.export({format: "jwk"}).x, "base64url")};
+}
+export function x25519Shared(privateKey, peerB64u) {
+  const raw = unb64u(peerB64u);
+  if (!raw || raw.length !== 32) return null;
+  try {
+    const s = crypto.diffieHellman({privateKey, publicKey: crypto.createPublicKey({key: {kty: "OKP", crv: "X25519", x: b64u(raw)}, format: "jwk"})});
+    return s.every(b => b === 0) ? null : s; // an all-zero secret means a small-order key
+  } catch { return null; }
+}
+// What the QR code says: rhpair1:<S>:<the bridge's X25519 public key>:<relay URL>
+export const pairPayload = (secret, bridgePub, url) => "rhpair1:" + b64u(secret) + ":" + b64u(bridgePub) + ":" + url;
+
+// Seal an envelope (the exact plaintext bytes are returned too: a prompt's hash is over them).
+export function seal(key, direction, env, {nonce = crypto.randomBytes(12)} = {}) {
+  if (!DIRS.includes(direction)) throw new Error("bad direction");
+  const plain = Buffer.from(JSON.stringify(env), "utf8");
+  const c = crypto.createCipheriv("aes-256-gcm", key, nonce);
+  c.setAAD(Buffer.from("rh1|v1|" + direction));
+  const ct = Buffer.concat([c.update(plain), c.final()]);
+  const body = PREFIX + b64u(Buffer.concat([nonce, ct, c.getAuthTag()]));
+  if (body.length > MAX_BODY) throw new Error("message too large for the relay (" + body.length + " bytes)");
+  return {body, plain};
+}
+// Open a relay message: {env, plain} or null (wrong prefix, size, key, direction, tag, or not an envelope object).
+export function open(key, direction, body) {
+  if (typeof body !== "string" || !body.startsWith(PREFIX) || body.length > MAX_BODY) return null;
+  const raw = unb64u(body.slice(PREFIX.length));
+  if (!raw || raw.length < 12 + 16 + 2) return null;
+  try {
+    const d = crypto.createDecipheriv("aes-256-gcm", key, raw.subarray(0, 12));
+    d.setAAD(Buffer.from("rh1|v1|" + direction));
+    d.setAuthTag(raw.subarray(raw.length - 16));
+    const plain = Buffer.concat([d.update(raw.subarray(12, raw.length - 16)), d.final()]);
+    const env = JSON.parse(plain.toString("utf8"));
+    if (!env || typeof env !== "object" || Array.isArray(env) || env.v !== 1 || typeof env.type !== "string" || typeof env.id !== "string" || !Number.isFinite(env.t) || !env.body || typeof env.body !== "object" || Array.isArray(env.body)) return null;
+    return {env, plain};
+  } catch { return null; }
+}
+export const newEnvelope = (type, body, now = Date.now()) => ({v: 1, type, id: b64u(crypto.randomBytes(16)), t: now, body});
+
+// The text a phone signs for an envelope. The body is hashed as the exact JSON the phone sent (bodyJson): the envelope
+// carries it as a string so no re-encoding can differ between Swift and Node.
+export const envSigText = (direction, env) => ["rh1-env", direction, env.type, env.id, String(env.t), b64u(sha256(Buffer.from(String(env.bodyJson), "utf8")))].join("\n");
+export const answerSigText = (pid, b) => ["rh1-answer", "v1", pid, b.ask, b.decision, b.ph, String(b.t), b.n].join("\n");
+export const pairSigText = (env, b) => ["rh1-pair", env.id, String(env.t), b.x, b.device, b.approve, b.name].join("\n");
+
+// A P-256 public key from its X9.63 form (65 bytes: 04 | x | y), as CryptoKit's x963Representation gives it; null if not one.
+export function p256Key(x963b64u) {
+  const raw = unb64u(x963b64u);
+  if (!raw || raw.length !== 65 || raw[0] !== 4) return null;
+  try { return crypto.createPublicKey({key: {kty: "EC", crv: "P-256", x: b64u(raw.subarray(1, 33)), y: b64u(raw.subarray(33))}, format: "jwk"}); } catch { return null; }
+}
+export function verifySig(pub, text, sigB64u) {
+  const sig = unb64u(sigB64u);
+  if (!pub || !sig || sig.length !== 64) return false;
+  try { return crypto.verify("sha256", Buffer.from(text, "utf8"), {key: pub, dsaEncoding: "ieee-p1363"}, sig); } catch { return false; }
+}
+// The code the phone shows at pairing and the user types into the Mac's dialog: SHA-256 over the phone's three raw
+// public keys (X25519, device, approve), 8 hex digits as XXXX-XXXX.
+export function pairCode(xB64u, deviceB64u, approveB64u) {
+  const h = sha256(Buffer.concat([xB64u, deviceB64u, approveB64u].map(k => unb64u(k) || Buffer.alloc(0)))).toString("hex").slice(0, 8).toUpperCase();
+  return h.slice(0, 4) + "-" + h.slice(4);
+}
+export const promptHash = plain => b64u(sha256(plain));
+
+// Ids and nonces seen in the last SEEN_MS: seen(x) is true when x was already there (and remembers it otherwise).
+export function seenSet(now = () => Date.now(), ms = SEEN_MS) {
+  const m = new Map();
+  return x => { const t = now(); for (const [k, at] of m) if (t - at > ms) m.delete(k); if (m.has(x)) return true; m.set(x, t); return false; };
+}
+
+export const POLL_MAX_BYTES = 256 * 1024, POLL_MAX_MSGS = 200;
+// A phone → bridge envelope, checked: decrypts, fresh, unseen, body carried as bodyJson and signed by the device key.
+// Answers {env, body} or {error}. devicePub null: the signature check is the caller's (the pair message brings its key).
+export function readFromPhone(key, devicePub, body, seen, now = Date.now()) {
+  const o = open(key, "to-bridge", body);
+  if (!o) return {error: "does not decrypt (not ours)"};
+  const env = o.env;
+  if (typeof env.bodyJson !== "string") return {error: "no bodyJson"};
+  let b; try { b = JSON.parse(env.bodyJson); } catch { return {error: "bodyJson is not JSON"}; }
+  if (!b || typeof b !== "object" || Array.isArray(b)) return {error: "bodyJson is not an object"};
+  if (Math.abs(now - env.t) > SKEW_MS) return {error: "stale or future time"};
+  if (!/^[A-Za-z0-9_-]{22}$/.test(env.id)) return {error: "bad id"};
+  if (devicePub && !verifySig(devicePub, envSigText("to-bridge", env), env.sig)) return {error: "device signature does not verify"};
+  if (seen("env:" + env.id)) return {error: "replayed envelope"};
+  return {env, body: b};
+}
+
+// The relay's HTTP side (ntfy's API). fetchImpl is injectable for tests; every call has a timeout.
+export function relayClient(base, {fetchImpl = globalThis.fetch, timeoutMs = 3000} = {}) {
+  const call = async (url, init) => {
+    const ctl = new AbortController(), timer = setTimeout(() => ctl.abort(), timeoutMs);
+    try { return await fetchImpl(url, {...init, signal: ctl.signal}); } finally { clearTimeout(timer); }
+  };
+  return {
+    async post(topic, body) {
+      const r = await call(base + "/" + topic, {method: "POST", headers: {"content-type": "text/plain", "firebase": "no"}, body});
+      if (!r.ok) throw new Error("relay answered " + r.status);
+      return true;
+    },
+    // Messages after `since` (a relay message id or a unix time in seconds): [{id, message}], oldest first.
+    async poll(topic, since) {
+      const r = await call(base + "/" + topic + "/json?poll=1&since=" + encodeURIComponent(String(since)), {method: "GET"});
+      if (!r.ok) throw new Error("relay answered " + r.status);
+      const text = (await r.text()).slice(0, POLL_MAX_BYTES);
+      return text.split("\n").slice(0, POLL_MAX_MSGS).filter(Boolean).map(l => { try { return JSON.parse(l); } catch { return null; } })
+        .filter(m => m && m.event === "message" && typeof m.id === "string" && typeof m.message === "string").map(m => ({id: m.id, message: m.message}));
+    },
+  };
+}
+
+// ---- the bridge's side: pairing, the pairing file, sending, polling, dispatch. Built only when the setting is on.
+export const IDLE_MS = 30 * 24 * 3600e3;   // a pairing unused this long is void
+export const POLL_MS = 6000;               // ntfy.sh allows about one request per 5 s per address, with a burst
+const printable = (v, n) => String(v == null ? "" : v).replace(/[^\x20-\x7e]/g, "").trim().slice(0, n);
+
+// createPhoneRelay({url, dir, codeDialog, hasWork, log, fetchImpl, now, pollMs}) — url: a checked relay URL; dir: the
+// pairing folder (<state>/phone-relay); codeDialog(text): the Mac dialog, answers the typed code or null; hasWork():
+// whether something waits on the phone (the bridge polls the phone's topic only then).
+export function createPhoneRelay({url, dir, codeDialog, hasWork = () => false, log = () => {}, fetchImpl, now = () => Date.now(), pollMs = POLL_MS}) {
+  const relay = relayClient(url, {fetchImpl});
+  const file = dir + "/pairing.json";
+  const seen = seenSet(now), handlers = new Map();
+  let paired = loadPairing(), pairing = null, cursor = null, lastNote = "", polling = false, touchedAt = 0;
+
+  function loadPairing() {
+    let st; try { st = fs.lstatSync(file); } catch { return null; }
+    if (!st.isFile() || (st.mode & 0o077) !== 0) { log(`phone relay: ignoring ${file}: not a plain file readable by you alone`); return null; }
+    let j; try { j = JSON.parse(fs.readFileSync(file, "utf8")); } catch { log(`phone relay: ignoring ${file}: not JSON`); return null; }
+    const key = unb64u(j && j.key), device = p256Key(j && j.device), approve = p256Key(j && j.approve);
+    if (!key || key.length !== 32 || !device || !approve || !/^rh-[\w-]{22}$/.test(j.toPhone) || !/^rh-[\w-]{22}$/.test(j.toBridge) || typeof j.pid !== "string") { log(`phone relay: ignoring ${file}: bad shape`); return null; }
+    if (now() - (+j.lastUsedAt || +j.pairedAt || 0) > IDLE_MS) { log("phone relay: the pairing was unused for 30 days: void (pair again)"); return null; }
+    log(`phone relay: paired with "${printable(j.name, 32)}" (code ${j.code}) since ${new Date(+j.pairedAt).toISOString()}`);
+    return {...j, keyBuf: key, devicePub: device, approvePub: approve};
+  }
+  function savePairing(p) {
+    fs.mkdirSync(dir, {recursive: true, mode: 0o700});
+    try { fs.chmodSync(dir, 0o700); } catch { /* best effort */ }
+    const tmp = file + "." + process.pid + ".tmp";
+    const {keyBuf, devicePub, approvePub, ...plain} = p;
+    fs.writeFileSync(tmp, JSON.stringify(plain), {mode: 0o600});
+    fs.renameSync(tmp, file);
+  }
+  const touch = () => { if (paired && now() - touchedAt > 3600e3) { touchedAt = now(); paired.lastUsedAt = now(); try { savePairing(paired); } catch (err) { log("phone relay: " + err.message); } } };
+
+  // ---- pairing
+  function startPairing() {
+    const secret = crypto.randomBytes(32), x = x25519Pair(), pk = pairKeys(secret);
+    pairing = {secret, x, pk, expiresAt: now() + PAIR_MS, since: Math.floor(now() / 1000) - 5, cursor: null, candidate: null, state: "waiting", why: ""};
+    log("phone relay: pairing open for 5 minutes");
+    return {payload: pairPayload(secret, x.pub, url), expiresAt: pairing.expiresAt};
+  }
+  const endPairing = (state, why) => { if (pairing) { pairing.state = state; pairing.why = why; pairing.done = true; log(`phone relay: pairing ${state}${why ? ": " + why : ""}`); } };
+  async function onPairMessage(p, message) {
+    const r = readFromPhone(p.pk.key, null, message, seen, now());
+    if (r.error) { log("phone relay: pairing message dropped: " + r.error); return; }
+    const {env, body: b} = r, dev = p256Key(b.device), appr = p256Key(b.approve), xr = unb64u(b.x);
+    if (env.type !== "pair" || !dev || !appr || !xr || xr.length !== 32 || typeof b.name !== "string") { log("phone relay: pairing message dropped: bad shape"); return; }
+    if (!verifySig(dev, envSigText("to-bridge", env), env.sig) || !verifySig(appr, pairSigText(env, b), b.asig)) { log("phone relay: pairing message dropped: a signature does not verify"); return; }
+    if (p.candidate) { if (p.candidate.device !== b.device) endPairing("cancelled", "two phones answered one pairing code: start again"); return; }
+    const shared = x25519Shared(p.x.privateKey, b.x);
+    if (!shared) { log("phone relay: pairing message dropped: bad X25519 key"); return; }
+    const name = printable(b.name, 32) || "a phone", code = pairCode(b.x, b.device, b.approve);
+    p.candidate = {device: b.device}; p.state = "confirm";
+    p.confirming = confirmPairing(p, b, name, code, shared, dev, appr); // not awaited: the poll goes on, so a second phone still cancels
+  }
+  async function confirmPairing(p, b, name, code, shared, dev, appr) {
+    const typed = await codeDialog(`A phone named "${name}" wants to pair with this bridge, to approve Claude's permission prompts.\n\nType the 8-character code its screen shows. If you did not just scan the code on the board, press Cancel.`);
+    if (pairing !== p || p.done) return; // cancelled or replaced meanwhile
+    if (now() > p.expiresAt) return endPairing("expired", "the code was too late");
+    const norm = String(typed == null ? "" : typed).toUpperCase().replace(/[^0-9A-F]/g, "");
+    if (typed == null) return endPairing("failed", "cancelled at the Mac");
+    if (norm !== code.replace("-", "")) return endPairing("failed", "the typed code did not match the phone's");
+    const ck = channelKeys(shared, p.secret);
+    paired = {v: 1, key: b64u(ck.key), toPhone: ck.toPhone, toBridge: ck.toBridge, pid: ck.pid, device: b.device, approve: b.approve, name, code, pairedAt: now(), lastUsedAt: now(), keyBuf: ck.key, devicePub: dev, approvePub: appr};
+    savePairing(paired); cursor = null;
+    try { await relay.post(p.pk.topic, seal(p.pk.key, "to-phone", newEnvelope("paired", {code, pid: ck.pid}, now())).body); } catch (err) { log("phone relay: could not tell the phone it is paired (" + err.message + "); it will see prompts anyway"); }
+    endPairing("paired", "");
+  }
+
+  // ---- sending and polling
+  async function send(type, body) {
+    if (!paired) throw new Error("no phone is paired");
+    const env = newEnvelope(type, body, now()), s = seal(paired.keyBuf, "to-phone", env);
+    await relay.post(paired.toPhone, s.body);
+    return {env, plain: s.plain};
+  }
+  async function tick() {
+    if (polling) return;
+    polling = true;
+    try {
+      const p = pairing;
+      if (p && !p.done && now() > p.expiresAt) endPairing("expired", "nobody paired within 5 minutes");
+      if (p && !p.done) {
+        const msgs = await relay.poll(p.pk.topic, p.cursor || p.since);
+        for (const m of msgs) { p.cursor = m.id; await onPairMessage(p, m.message); if (p.done) break; }
+      }
+      if (paired && hasWork()) {
+        const msgs = await relay.poll(paired.toBridge, cursor || Math.floor(now() / 1000) - 30);
+        for (const m of msgs) {
+          cursor = m.id;
+          const r = readFromPhone(paired.keyBuf, paired.devicePub, m.message, seen, now());
+          if (r.error) { log("phone relay: message dropped: " + r.error); continue; }
+          touch();
+          const h = handlers.get(r.env.type);
+          if (!h) { log("phone relay: message dropped: unknown type " + printable(r.env.type, 20)); continue; }
+          try { await h(r.body, r.env); } catch (err) { log("phone relay: " + r.env.type + ": " + err.message); }
+        }
+      }
+      if (lastNote) { log("phone relay: the relay answers again"); lastNote = ""; }
+    } catch (err) {
+      const note = "phone relay: cannot reach the relay (" + err.message + "); prompts stay on the Mac";
+      if (note !== lastNote) log(note);
+      lastNote = note;
+    } finally { polling = false; }
+  }
+  const timer = setInterval(() => { if ((pairing && !pairing.done) || (paired && hasWork())) tick(); }, pollMs);
+  timer.unref();
+
+  return {
+    url,
+    startPairing,
+    send,
+    tick,
+    on: (type, fn) => handlers.set(type, fn),
+    paired: () => !!paired,
+    pid: () => paired ? paired.pid : "",
+    verifyApprove: (text, sig) => !!paired && verifySig(paired.approvePub, text, sig),
+    nonceSeen: n => seen("nonce:" + n),
+    forget() { paired = null; cursor = null; try { fs.rmSync(file, {force: true}); } catch (err) { log("phone relay: " + err.message); } log("phone relay: phone forgotten"); },
+    pairingDone: () => pairing && pairing.confirming ? pairing.confirming : Promise.resolve(),
+    status: () => ({relay: url, paired: paired ? {name: paired.name, code: paired.code, pairedAt: paired.pairedAt} : null,
+      pairing: pairing ? {state: pairing.state, expiresAt: pairing.expiresAt, ...(pairing.why ? {why: pairing.why} : {})} : null}),
+    stop: () => clearInterval(timer),
+  };
+}

@@ -1,0 +1,374 @@
+// tests/phone-relay.test.mjs — phone approvals through a relay (bridge/phonerelay.mjs, docs/phone-approvals.md).
+// The relay is a fake ntfy server on 127.0.0.1 that counts every request; the phone is played by this file with
+// software P-256 keys (the app's are in the Secure Enclave). The pairing dialog is the fake runner: no real dialog.
+import test from "node:test";
+import assert from "node:assert/strict";
+import http from "node:http";
+import crypto from "node:crypto";
+import {spawn} from "node:child_process";
+import {mkdtempSync, mkdirSync, writeFileSync, rmSync, existsSync, readFileSync, statSync} from "node:fs";
+import {tmpdir} from "node:os";
+import path from "node:path";
+import * as R from "../bridge/phonerelay.mjs";
+import {qrMatrix} from "../bridge/qr.mjs";
+import {codeEntered} from "../bridge/macconfirm.mjs";
+import {BOARD_PHONE_ROUTES, APP_BOARD_ROUTES, appBoardRouteOk, boardRouteOk} from "../bridge/board.mjs";
+import {testPort} from "./helpers/port.mjs";
+import {bridgeUp} from "./helpers/bridge-proc.mjs";
+
+const sleep = ms => new Promise(r => setTimeout(r, ms));
+const RUN = new URL("./helpers/run-bridge-profile.mjs", import.meta.url).pathname;
+const FAKE = new URL("./helpers/fake-confirm.mjs", import.meta.url).pathname;
+const VECTORS = new URL("./fixtures/phone-relay-vectors.json", import.meta.url).pathname;
+const local = {"content-type": "application/json"};
+const sha = b => crypto.createHash("sha256").update(b).digest();
+
+// ---- a fake ntfy server: POST /<topic> stores the body; GET /<topic>/json?poll=1&since=<id|unix s> answers NDJSON
+async function fakeRelay(t, {down = false} = {}) {
+  const topics = new Map(), hits = [];
+  let seq = 0;
+  const srv = http.createServer((req, res) => {
+    hits.push(req.method + " " + req.url);
+    if (relay.down) { res.writeHead(503); return res.end("down"); }
+    const u = new URL(req.url, "http://x"), parts = u.pathname.split("/").filter(Boolean);
+    if (req.method === "POST" && parts.length === 1) {
+      let body = ""; req.on("data", d => { body += d; }); req.on("end", () => {
+        const m = {id: "m" + String(++seq).padStart(6, "0"), time: Math.floor(Date.now() / 1000), event: "message", topic: parts[0], message: body, headers: req.headers};
+        if (!topics.has(parts[0])) topics.set(parts[0], []);
+        topics.get(parts[0]).push(m);
+        res.writeHead(200, {"content-type": "application/json"}); res.end(JSON.stringify({id: m.id}));
+      });
+      return;
+    }
+    if (req.method === "GET" && parts.length === 2 && parts[1] === "json") {
+      const since = u.searchParams.get("since") || "all", list = topics.get(parts[0]) || [];
+      const after = /^m\d+$/.test(since) ? list.filter(m => m.id > since) : since === "all" ? list : list.filter(m => m.time >= +since);
+      res.writeHead(200, {"content-type": "application/x-ndjson"});
+      return res.end(after.map(({headers, ...m}) => JSON.stringify(m)).join("\n") + (after.length ? "\n" : ""));
+    }
+    res.writeHead(404); res.end();
+  });
+  await new Promise(r => srv.listen(0, "127.0.0.1", r));
+  t.after(() => srv.close());
+  const relay = {url: "http://127.0.0.1:" + srv.address().port, hits, topics, down,
+    post: async (topic, body) => { const r = await fetch(relay.url + "/" + topic, {method: "POST", body}); assert.equal(r.status, 200); },
+    messages: topic => (topics.get(topic) || []).map(m => m.message)};
+  return relay;
+}
+
+// ---- the phone, in software (the app does the same with CryptoKit and the Secure Enclave)
+function fakePhone(name = "Test iPhone") {
+  const dev = crypto.generateKeyPairSync("ec", {namedCurve: "P-256"}), appr = crypto.generateKeyPairSync("ec", {namedCurve: "P-256"}), x = R.x25519Pair();
+  const x963 = k => { const j = k.export({format: "jwk"}); return R.b64u(Buffer.concat([Buffer.from([4]), Buffer.from(j.x, "base64url"), Buffer.from(j.y, "base64url")])); };
+  const sign = (key, text) => R.b64u(crypto.sign("sha256", Buffer.from(text), {key, dsaEncoding: "ieee-p1363"}));
+  const ph = {name, dev, appr, x, device: x963(dev.publicKey), approve: x963(appr.publicKey), xpub: R.b64u(x.pub)};
+  ph.code = R.pairCode(ph.xpub, ph.device, ph.approve);
+  // an envelope to the bridge, sealed under key, signed by the device key
+  ph.envelope = (key, type, body, {t = Date.now(), id = R.b64u(crypto.randomBytes(16)), devKey = dev.privateKey} = {}) => {
+    const env = {v: 1, type, id, t, body: {}, bodyJson: JSON.stringify(body)};
+    env.sig = sign(devKey, R.envSigText("to-bridge", env));
+    return R.seal(key, "to-bridge", env).body;
+  };
+  ph.pairMessage = (payload, opts = {}) => {
+    const [, s, bpub] = payload.split(":"), secret = Buffer.from(s, "base64url"), pk = R.pairKeys(secret);
+    const env0 = {id: R.b64u(crypto.randomBytes(16)), t: Date.now()}, b = {x: ph.xpub, device: ph.device, approve: ph.approve, name: opts.name || name};
+    b.asig = sign(opts.apprKey || appr.privateKey, R.pairSigText(env0, b));
+    const env = {v: 1, type: "pair", ...env0, body: {}, bodyJson: JSON.stringify(b)};
+    env.sig = sign(dev.privateKey, R.envSigText("to-bridge", env));
+    ph.ch = R.channelKeys(R.x25519Shared(x.privateKey, bpub), secret);
+    return {topic: pk.topic, body: R.seal(pk.key, "to-bridge", env).body, pk};
+  };
+  ph.answer = (prompt, decision, {t = Date.now(), n = R.b64u(crypto.randomBytes(16)), ph: hash = R.promptHash(prompt.plain), key = appr.privateKey, pid = ph.ch.pid} = {}) => {
+    const b = {ask: prompt.env.body.ask, decision, ph: hash, t, n};
+    b.asig = sign(key, R.answerSigText(pid, b));
+    return b;
+  };
+  ph.sign = sign;
+  return ph;
+}
+
+async function bridge(t, {env = {}, args = [], before = null} = {}) {
+  const dir = mkdtempSync(path.join(tmpdir(), "nr-phonerelay-"));
+  if (before) before(path.join(dir, "jobs", "state"));
+  const port = testPort();
+  const child = spawn(process.execPath, [RUN, "--port", String(port), "--jobs-dir", path.join(dir, "jobs"), "--no-claude", "--web", "none", ...args],
+    {env: {...process.env, BRIDGE_UPSTREAMS: "none=http://127.0.0.1:9", BRIDGE_DECIDE_ADDR: "", BRIDGE_MAC_CONFIRM: "", BRIDGE_PHONE_RELAY: "", BRIDGE_PHONE_RELAY_URL: "", BRIDGE_MAC_CONFIRM_RUNNER: FAKE, FAKE_CONFIRM_LOG: path.join(dir, "dialogs.jsonl"), BRIDGE_PHONE_POLL_MS: "100", BRIDGE_PHONE_TEST_PAYLOAD_FILE: path.join(dir, "payload.txt"), NR_TEST_PROFILE: "{}", ...env}, stdio: ["ignore", "pipe", "pipe"]});
+  t.after(() => { child.kill("SIGKILL"); rmSync(dir, {recursive: true, force: true, maxRetries: 10}); });
+  let out = ""; child.stdout.on("data", d => { out += d; }); child.stderr.on("data", d => { out += d; });
+  await bridgeUp(child, () => out);
+  const b = {port, dir, state: path.join(dir, "jobs", "state"), out: () => out, origin: "http://127.0.0.1:" + port};
+  b.req = (method, p, headers, body) => new Promise((resolve, reject) => {
+    const data = body == null ? null : JSON.stringify(body);
+    const r = http.request({host: "127.0.0.1", port, method, path: p, headers: {host: "127.0.0.1:" + port, ...(headers || {}), ...(data != null ? {"content-length": Buffer.byteLength(data)} : {})}}, res => {
+      let text = ""; res.setEncoding("utf8"); res.on("data", d => { text += d; }); res.on("end", () => resolve({status: res.statusCode, text, json: (() => { try { return JSON.parse(text); } catch { return null; } })()}));
+    });
+    r.on("error", reject); if (data != null) r.write(data); r.end();
+  });
+  b.keyed = async (method, p, body) => {
+    if (!b.key) b.key = (/name="board-key" content="([^"]*)"/.exec((await b.req("GET", "/board/")).text) || [])[1];
+    return b.req(method, p, {"x-board-key": b.key, "sec-fetch-site": "same-origin", ...(method === "POST" ? {origin: b.origin, "content-type": "application/json"} : {})}, body);
+  };
+  b.ask = (id, extra = {}) => b.req("POST", "/v1/asks", local, {id, kind: "permission", session: "s1", tool: "Bash", summary: "rm -rf build", hash: "h1", app: "chat", ...extra});
+  b.card = async id => (await b.req("GET", "/v1/asks/" + id)).json;
+  b.log = () => { try { return readFileSync(path.join(b.state, "asks.jsonl"), "utf8").trim().split("\n").filter(Boolean).map(l => JSON.parse(l)); } catch { return []; } };
+  return b;
+}
+const until = async (f, ms = 8000) => { const end = Date.now() + ms; for (;;) { const v = await f(); if (v) return v; if (Date.now() > end) throw new Error("timed out"); await sleep(50); } };
+
+// ================================================================ pure parts
+test("setting: on only for an explicit 1/on/true/yes; the flag wins over the env", () => {
+  for (const v of ["1", "on", "ON", "true", "yes"]) assert.equal(R.phoneRelaySetting("", v), true, v);
+  for (const v of [undefined, "", "0", "off", "no", "onn", "enabled"]) assert.equal(R.phoneRelaySetting("", v), false, String(v));
+  assert.equal(R.phoneRelaySetting("off", "on"), false);
+  assert.equal(R.phoneRelaySetting("on", ""), true);
+});
+
+test("relay URL: https only (plain http to loopback for tests), default ntfy.sh, no query or credentials", () => {
+  assert.deepEqual(R.relayUrl(""), {url: "https://ntfy.sh"});
+  assert.deepEqual(R.relayUrl("https://ntfy.example.org/"), {url: "https://ntfy.example.org"});
+  assert.deepEqual(R.relayUrl("http://127.0.0.1:9999"), {url: "http://127.0.0.1:9999"});
+  for (const bad of ["http://ntfy.sh", "ftp://x", "https://u:p@x.org", "https://x.org/?a=1", "not a url"]) assert.ok(R.relayUrl(bad).error, bad);
+});
+
+test("channel crypto: seal/open round trip; wrong direction, key, version or a flipped bit is refused", () => {
+  const key = crypto.randomBytes(32), env = R.newEnvelope("prompt", {a: 1});
+  const {body, plain} = R.seal(key, "to-phone", env);
+  assert.ok(body.startsWith("rh1."));
+  assert.ok(!body.includes("prompt"), "no plaintext on the wire");
+  assert.deepEqual(R.open(key, "to-phone", body).env, env);
+  assert.deepEqual(R.open(key, "to-phone", body).plain, plain);
+  assert.equal(R.open(key, "to-bridge", body), null, "reflected the other way");
+  assert.equal(R.open(crypto.randomBytes(32), "to-phone", body), null);
+  const raw = Buffer.from(body.slice(4), "base64url"); raw[20] ^= 1;
+  assert.equal(R.open(key, "to-phone", "rh1." + R.b64u(raw)), null);
+  assert.equal(R.open(key, "to-phone", "rh2." + body.slice(4)), null);
+  assert.throws(() => R.seal(key, "to-phone", R.newEnvelope("x", {s: "y".repeat(4000)})), /too large/);
+});
+
+test("keys: the QR secret alone does not give the channel key; both ends of X25519 agree", () => {
+  const S = crypto.randomBytes(32), a = R.x25519Pair(), b = R.x25519Pair();
+  const s1 = R.x25519Shared(a.privateKey, R.b64u(b.pub)), s2 = R.x25519Shared(b.privateKey, R.b64u(a.pub));
+  assert.deepEqual(s1, s2);
+  const ck = R.channelKeys(s1, S), pk = R.pairKeys(S);
+  assert.notDeepEqual(ck.key, pk.key);
+  assert.match(ck.toPhone, /^rh-[\w-]{22}$/); assert.notEqual(ck.toPhone, ck.toBridge);
+  assert.equal(R.x25519Shared(a.privateKey, R.b64u(Buffer.alloc(32))), null, "a small-order key");
+  assert.equal(R.x25519Shared(a.privateKey, "short"), null);
+});
+
+test("readFromPhone: device signature, freshness, replay; a DER signature is refused", () => {
+  const ph = fakePhone(), key = crypto.randomBytes(32), seen = R.seenSet(), pub = R.p256Key(ph.device);
+  const good = ph.envelope(key, "answer", {x: 1});
+  assert.deepEqual(R.readFromPhone(key, pub, good, seen).body, {x: 1});
+  assert.match(R.readFromPhone(key, pub, good, seen).error, /replayed/);
+  assert.match(R.readFromPhone(key, pub, ph.envelope(key, "answer", {}, {t: Date.now() - 3 * 60e3}), seen).error, /stale/);
+  const other = crypto.generateKeyPairSync("ec", {namedCurve: "P-256"});
+  assert.match(R.readFromPhone(key, pub, ph.envelope(key, "answer", {}, {devKey: other.privateKey}), seen).error, /signature/);
+  const der = R.b64u(crypto.sign("sha256", Buffer.from("x"), ph.dev.privateKey));
+  assert.equal(R.verifySig(pub, "x", der), false);
+  assert.equal(R.verifySig(pub, "x", ph.sign(ph.dev.privateKey, "x")), true);
+});
+
+test("cross-language vectors: the bridge opens what the vectors say, and verifies the CryptoKit signatures in them", () => {
+  const v = JSON.parse(readFileSync(VECTORS, "utf8"));
+  const S = Buffer.from(v.secret, "base64url");
+  assert.equal(R.pairKeys(S).topic, v.pairTopic);
+  const ck = R.channelKeys(Buffer.from(v.shared, "base64url"), S);
+  assert.equal(R.b64u(ck.key), v.channelKey); assert.equal(ck.toPhone, v.toPhone); assert.equal(ck.toBridge, v.toBridge); assert.equal(ck.pid, v.pid);
+  const o = R.open(ck.key, "to-phone", v.prompt.body);
+  assert.equal(R.promptHash(o.plain), v.prompt.ph);
+  assert.equal(R.pairCode(v.phone.x, v.phone.device, v.phone.approve), v.phone.code);
+  // signed by CryptoKit (swift/Tests/BridgeChatTests/PhoneRelayTests.swift made these once)
+  assert.equal(R.verifySig(R.p256Key(v.cryptokit.pub), v.cryptokit.text, v.cryptokit.sig), true);
+  assert.equal(R.verifySig(R.p256Key(v.cryptokit.pub), v.cryptokit.text + "x", v.cryptokit.sig), false);
+  const fromPhone = R.open(ck.key, "to-bridge", v.cryptokit.envelope);
+  assert.ok(fromPhone, "a CryptoKit-sealed envelope opens");
+  assert.equal(R.verifySig(R.p256Key(v.cryptokit.pub), R.envSigText("to-bridge", fromPhone.env), fromPhone.env.sig), true);
+});
+
+test("QR encoder: matches matrices checked once with CoreImage's QR detector (versions 1, 5, 8, 10)", () => {
+  const cases = [["hello", 21], ["rhpair1:" + "A".repeat(43) + ":https://ntfy.sh", 37], ["rhpair1:" + "b".repeat(43) + ":https://relay.example.com/some/longer/path-for-testing-version-seven-plus", 49], ["x".repeat(200), 57]];
+  const golden = JSON.parse(readFileSync(VECTORS, "utf8")).qr;
+  for (const [text, size] of cases) {
+    const m = qrMatrix(text);
+    assert.equal(m.length, size); assert.ok(m.every(r => r.length === size && /^[01]+$/.test(r)));
+    assert.equal(sha(m.join("\n")).toString("hex").slice(0, 16), golden[text.slice(0, 12) + ":" + text.length]);
+  }
+  assert.throws(() => qrMatrix("y".repeat(300)), /too long/);
+});
+
+test("pairing dialog: only Pair with typed text and no give-up counts", () => {
+  assert.equal(codeEntered(0, "button returned:Pair, text returned:ab12-cd34, gave up:false\n"), "ab12-cd34");
+  assert.equal(codeEntered(0, "button returned:Pair, text returned:x, gave up:true\n"), null);
+  assert.equal(codeEntered(1, "execution error: User canceled. (-128)"), null);
+  assert.equal(codeEntered(0, "button returned:Cancel, text returned:x, gave up:false"), null);
+});
+
+test("board routes: the phone routes are the Mac's keyed board's only, never the app's board", () => {
+  for (const r of BOARD_PHONE_ROUTES) {
+    const [m, p] = r.split(" ");
+    assert.ok(boardRouteOk(m, p)); assert.ok(!APP_BOARD_ROUTES.has(r)); assert.ok(!appBoardRouteOk(m, p));
+  }
+});
+
+// ================================================================ the bridge, off
+test("OFF (the default): no request to the relay, no key or file, 404 routes, no phone in the status, cards as before", async t => {
+  const relay = await fakeRelay(t);
+  for (const setting of [{}, {BRIDGE_PHONE_RELAY: "off"}, {BRIDGE_PHONE_RELAY: "enabled"}]) {
+    const b = await bridge(t, {env: {BRIDGE_PHONE_RELAY_URL: relay.url, ...setting}});
+    assert.equal((await b.keyed("GET", "/v1/phone")).status, 404);
+    assert.equal((await b.keyed("POST", "/v1/phone/pair", {})).json.error.code, "phone-off");
+    const st = (await b.keyed("GET", "/v1/status")).json;
+    assert.equal(st.phone, undefined); assert.equal(st.approvals, "off");
+    const r = await b.ask("off-card-0001");
+    assert.equal(r.json.decidable, false, "no decision path: the prompt stays at the Mac");
+    await sleep(400);
+    assert.equal(existsSync(path.join(b.state, "phone-relay")), false, "no pairing folder, no key");
+    assert.doesNotMatch(b.out(), /phone relay/);
+  }
+  assert.deepEqual(relay.hits, [], "not one request reached the relay");
+});
+
+test("OFF with an old pairing file: it is not even read, and nothing goes out", async t => {
+  const relay = await fakeRelay(t);
+  const f = st => path.join(st, "phone-relay", "pairing.json"), ch = R.channelKeys(crypto.randomBytes(32), crypto.randomBytes(32)), ph = fakePhone();
+  const plant = st => { mkdirSync(path.join(st, "phone-relay"), {recursive: true, mode: 0o700}); writeFileSync(f(st), JSON.stringify({v: 1, key: R.b64u(ch.key), toPhone: ch.toPhone, toBridge: ch.toBridge, pid: ch.pid, device: ph.device, approve: ph.approve, name: "old", code: ph.code, pairedAt: Date.now(), lastUsedAt: Date.now()}), {mode: 0o600}); };
+  const b = await bridge(t, {env: {BRIDGE_PHONE_RELAY_URL: relay.url}, before: plant});
+  assert.equal((await b.ask("off-card-0002")).json.decidable, false);
+  await sleep(300);
+  assert.deepEqual(relay.hits, []);
+  assert.doesNotMatch(b.out(), /paired with/);
+  assert.ok(existsSync(f(b.state)), "left alone");
+  // the same file with the setting on: read, and cards go to the phone
+  const on = await bridge(t, {env: {BRIDGE_PHONE_RELAY: "on", BRIDGE_PHONE_RELAY_URL: relay.url}, before: plant});
+  assert.match(on.out(), /phone relay: paired with "old"/);
+  assert.equal((await on.ask("on-card-0002")).json.decidable, true);
+  assert.equal(relay.messages(ch.toPhone).length, 1);
+});
+
+test("ON with a plain-http internet relay: the feature stays off", async t => {
+  const b = await bridge(t, {env: {BRIDGE_PHONE_RELAY: "on", BRIDGE_PHONE_RELAY_URL: "http://relay.example.org"}});
+  assert.match(b.out(), /phone relay: off: the relay URL must be https/);
+  assert.equal((await b.keyed("GET", "/v1/phone")).status, 404);
+});
+
+// ================================================================ the bridge, on
+async function pairedBridge(t, {phone = fakePhone(), typed, env = {}} = {}) {
+  const relay = await fakeRelay(t);
+  const b = await bridge(t, {env: {BRIDGE_PHONE_RELAY: "on", BRIDGE_PHONE_RELAY_URL: relay.url, FAKE_CONFIRM_OUT: `button returned:Pair, text returned:${typed == null ? phone.code.toLowerCase() : typed}, gave up:false`, ...env}});
+  assert.match(b.out(), /phone relay: on, relay http:\/\/127\.0\.0\.1/);
+  assert.equal((await b.req("POST", "/v1/phone/pair", local, {})).status, 403, "not from outside the keyed board");
+  const p = await b.keyed("POST", "/v1/phone/pair", {});
+  assert.equal(p.status, 200);
+  assert.ok(p.json.rows.length >= 21 && p.json.expiresAt > Date.now());
+  assert.equal(p.text.includes("rhpair1"), false, "the board gets the picture, not the text");
+  return {relay, b, phone, rows: p.json.rows};
+}
+// The pairing payload as the phone's camera reads it from the QR code: BRIDGE_PHONE_TEST_PAYLOAD_FILE (tests only) makes
+// the bridge write it there too.
+async function pairPayloadFrom(b) {
+  return until(() => { try { return readFileSync(path.join(b.dir, "payload.txt"), "utf8"); } catch { return null; } });
+}
+
+test("ON: pairing needs the code typed at the Mac; then a card reaches the relay encrypted and the phone's Allow decides it", async t => {
+  const phone = fakePhone();
+  const {relay, b} = await pairedBridge(t, {phone, env: {}});
+  const payload = await pairPayloadFrom(b);
+  const pm = phone.pairMessage(payload);
+  await relay.post(pm.topic, pm.body);
+  await until(() => existsSync(path.join(b.state, "phone-relay", "pairing.json")));
+  assert.equal(statSync(path.join(b.state, "phone-relay", "pairing.json")).mode & 0o777, 0o600);
+  const dialog = JSON.parse(readFileSync(path.join(b.dir, "dialogs.jsonl"), "utf8").trim().split("\n")[0]);
+  assert.match(dialog.text, /Test iPhone/); assert.match(dialog.title, /pair a phone/);
+  assert.doesNotMatch(dialog.text, new RegExp(phone.code), "the Mac never shows the code: he types the phone's");
+  const paired = await until(() => relay.messages(pm.topic).map(m => R.open(pm.pk.key, "to-phone", m)).find(o => o && o.env.type === "paired"));
+  assert.equal(paired.env.body.code, phone.code);
+  const st = (await b.keyed("GET", "/v1/status")).json;
+  assert.equal(st.phone.paired.code, phone.code); assert.equal(st.approvals, "on");
+
+  // a card: decidable through the phone alone; the relay sees only ciphertext
+  const r = await b.ask("phone-card-0001", {summary: "rm -rf build-secret-words"});
+  assert.equal(r.json.decidable, true);
+  const sent = relay.messages(phone.ch.toPhone);
+  assert.equal(sent.length, 1);
+  assert.ok(!sent[0].includes("secret-words") && !sent[0].includes("rm -rf"));
+  assert.equal(relay.topics.get(phone.ch.toPhone)[0].headers.firebase, "no");
+  const prompt = R.open(phone.ch.key, "to-phone", sent[0]);
+  assert.equal(prompt.env.body.ask, "phone-card-0001"); assert.equal(prompt.env.body.allowable, true);
+  assert.ok(prompt.env.body.expiresAt <= Date.now() + R.PHONE_TTL_MS + 1000, "answerable a few minutes at most");
+
+  // the bad answers first: each is dropped and the card stays open
+  const bad = [
+    ["wrong prompt hash", phone.answer(prompt, "allow", {ph: R.b64u(sha("other"))})],
+    ["wrong approve key", phone.answer(prompt, "allow", {key: crypto.generateKeyPairSync("ec", {namedCurve: "P-256"}).privateKey})],
+    ["another pairing id", phone.answer(prompt, "allow", {pid: "x".repeat(22)})],
+    ["too old", phone.answer(prompt, "allow", {t: Date.now() - 10 * 60e3})],
+    ["not allow or deny", {...phone.answer(prompt, "allow"), decision: "yes"}],
+  ];
+  for (const [, body] of bad) await relay.post(phone.ch.toBridge, phone.envelope(phone.ch.key, "answer", body));
+  // sealed with the pairing key instead of the channel key, and one signed by a stranger's device key
+  await relay.post(phone.ch.toBridge, phone.envelope(pm.pk.key, "answer", phone.answer(prompt, "allow")));
+  await relay.post(phone.ch.toBridge, phone.envelope(phone.ch.key, "answer", phone.answer(prompt, "allow"), {devKey: crypto.generateKeyPairSync("ec", {namedCurve: "P-256"}).privateKey}));
+  await until(() => b.log().filter(e => e.ev === "phone-dropped").length >= 5);
+  await sleep(400);
+  assert.equal((await b.card("phone-card-0001")).status, "open");
+
+  // the good one
+  const good = phone.answer(prompt, "allow");
+  const envBody = phone.envelope(phone.ch.key, "answer", good);
+  await relay.post(phone.ch.toBridge, envBody);
+  const c = await until(async () => { const j = await b.card("phone-card-0001"); return j.status !== "open" && j; });
+  assert.equal(c.decision, "allow");
+  assert.ok(b.log().some(e => e.ev === "decision" && e.source === "phone"));
+  const closed = await until(() => relay.messages(phone.ch.toPhone).map(m => R.open(phone.ch.key, "to-phone", m)).find(o => o.env.type === "closed"));
+  assert.equal(closed.env.body.ask, "phone-card-0001");
+
+  // a replayed answer to a fresh card with the same id cannot decide it (new envelope, new hash)
+  const r2 = await b.ask("phone-card-0002");
+  assert.equal(r2.json.decidable, true);
+  await relay.post(phone.ch.toBridge, envBody);
+  const p2 = R.open(phone.ch.key, "to-phone", relay.messages(phone.ch.toPhone).at(-1));
+  await relay.post(phone.ch.toBridge, phone.envelope(phone.ch.key, "answer", {...good, ask: "phone-card-0002"}));
+  await sleep(600);
+  assert.equal((await b.card("phone-card-0002")).status, "open");
+  await relay.post(phone.ch.toBridge, phone.envelope(phone.ch.key, "answer", phone.answer(p2, "deny")));
+  assert.equal((await until(async () => { const j = await b.card("phone-card-0002"); return j.status !== "open" && j; })).decision, "deny");
+
+  // a cut text is shown but never allowable
+  await b.ask("phone-card-0003", {summary: "z".repeat(1500)});
+  const p3 = R.open(phone.ch.key, "to-phone", relay.messages(phone.ch.toPhone).at(-1));
+  assert.equal(p3.env.body.ask, "phone-card-0003"); assert.equal(p3.env.body.allowable, false);
+  await relay.post(phone.ch.toBridge, phone.envelope(phone.ch.key, "answer", phone.answer(p3, "allow")));
+  await until(() => b.log().some(e => e.ev === "phone-dropped" && /could not show/.test(e.why)));
+  assert.equal((await b.card("phone-card-0003")).status, "open");
+
+  // the relay goes down: a new card is not decidable, so the prompt stays at the Mac (never allowed)
+  relay.down = true;
+  assert.equal((await b.ask("phone-card-0004")).json.decidable, false);
+  assert.equal((await b.card("phone-card-0004")) && (await b.req("GET", "/v1/asks/phone-card-0004")).status, 404);
+
+  // forget: the file goes, cards are no longer decidable
+  relay.down = false;
+  await b.keyed("POST", "/v1/phone/forget", {});
+  assert.equal(existsSync(path.join(b.state, "phone-relay", "pairing.json")), false);
+  assert.equal((await b.ask("phone-card-0005")).json.decidable, false);
+});
+
+test("ON: a wrong typed code stores nothing; two phones answering one code cancel the pairing", async t => {
+  const phone = fakePhone();
+  const {relay, b} = await pairedBridge(t, {phone, typed: "0000-0000"});
+  const pm = phone.pairMessage(await pairPayloadFrom(b));
+  await relay.post(pm.topic, pm.body);
+  await until(async () => (await b.keyed("GET", "/v1/phone")).json.pairing.state === "failed");
+  assert.match((await b.keyed("GET", "/v1/phone")).json.pairing.why, /did not match/);
+  assert.equal(existsSync(path.join(b.state, "phone-relay", "pairing.json")), false);
+
+  const {relay: r2, b: b2} = await pairedBridge(t, {phone, env: {FAKE_CONFIRM_DELAY: "1500"}});
+  const payload = await pairPayloadFrom(b2), m1 = phone.pairMessage(payload), m2 = fakePhone("Intruder").pairMessage(payload);
+  await r2.post(m1.topic, m1.body);
+  await sleep(300);
+  await r2.post(m2.topic, m2.body);
+  await until(async () => (await b2.keyed("GET", "/v1/phone")).json.pairing.state === "cancelled");
+  await sleep(1800);
+  assert.equal(existsSync(path.join(b2.state, "phone-relay", "pairing.json")), false, "the dialog's answer came too late to count");
+});

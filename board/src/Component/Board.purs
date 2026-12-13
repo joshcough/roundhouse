@@ -17,7 +17,7 @@ import Bridge.Api (ApiError(..), errorText, forgetToken)
 import Bridge.Native as Native
 import Bridge.NativeHelpers (cardsMessage, decodeNativeEvent, dictationMessage)
 import Data.Argonaut.Core (Json)
-import Bridge.MonadBridge (class MonadBridge, answerCard, decideCard, dropImageUrl, getImageUrl, getJson, reactNote, priorityTodo, reportWrong, sendMessage, sendReply, sendReplyTo, seenTodo, seenTodos, tickTodo, uploadShot)
+import Bridge.MonadBridge (class MonadBridge, answerCard, decideCard, phoneForget, phonePair, dropImageUrl, getImageUrl, getJson, reactNote, priorityTodo, reportWrong, sendMessage, sendReply, sendReplyTo, seenTodo, seenTodos, tickTodo, uploadShot)
 import Component.ShotHelpers (Shot, canSendWith, outgoing, ready, room, tooMany)
 import Utils.Pictures as Pictures
 import Web.File.File (File)
@@ -33,6 +33,9 @@ import Bridge.Types.Jira (decodeJiraPage)
 import Component.JiraHelpers (JiraState, applyPage, availableLanes, jiraAvailable, jiraDue, jiraPath, jiraTab, noJira)
 import Component.JiraPanel as JiraPanel
 import Bridge.Types.Status (Hold, QuestionCard, Status, decodeStatus)
+import Bridge.Types.Phone (decodeQr, phoneLine, qrRuns)
+import Halogen.Svg.Attributes as SA
+import Halogen.Svg.Elements as SE
 import Bridge.Types.Thread (ThreadRow, decodeThread)
 import Bridge.Types.Todo (Todo, TodoCounts, canTick, decodeTodosPage)
 import CSS.Class (cls, clsIf)
@@ -210,6 +213,9 @@ type State =
   , answering :: Array String
   , answered :: Array String
   , cardError :: Maybe { id :: String, text :: String }
+  -- | Phone approvals: the pairing QR code on screen (POST /v1/phone/pair's answer), and a refused request's words.
+  , phoneQr :: Maybe { rows :: Array String, expiresAt :: Number }
+  , phoneError :: Maybe String
   , images :: Map String String
   , zoomed :: Array String
   , drawnAt :: Map String Number
@@ -349,6 +355,8 @@ initialState i =
   , answering: []
   , answered: []
   , cardError: Nothing
+  , phoneQr: Nothing
+  , phoneError: Nothing
   , images: M.empty
   , zoomed: []
   , drawnAt: M.empty
@@ -386,7 +394,7 @@ initialState i =
 render :: forall m. State -> H.ComponentHTML Action () m
 render s =
   HH.div [ cls [ "board", "tab-" <> paneSlug s.tab, clsIf (isJust s.drag || isJust s.divDrag || maybe false _.moved s.dockDrag) "dragging" ], testId "board" ]
-    ( [ header s, buildBar s, approvalsBar s ]
+    ( [ header s, buildBar s, approvalsBar s, phoneBar s ]
         <> case s.problem of
           Just p -> case problemNotice s.native p of
             Just n -> [ notice n.title n.body ]
@@ -401,6 +409,38 @@ approvalsBar :: forall w i. State -> HH.HTML w i
 approvalsBar s = case s.status of
   Just st | st.approvals == "off" && st.approvalsOffRefusal -> HH.div [ cls [ "approvals-bar" ], testId "board.approvalsOff", HP.attr (HH.AttrName "role") "alert" ] [ HH.text approvalsOffText ]
   _ -> HH.text ""
+
+-- | Phone approvals through a relay (docs/phone-approvals.md): only while the bridge's setting is on (its status then has
+-- | `phone`). One line, Pair / Forget, and the pairing QR code while one is open.
+phoneBar :: forall w. State -> HH.HTML w Action
+phoneBar s = case s.status >>= _.phone of
+  Nothing -> HH.text ""
+  Just p ->
+    HH.div [ cls [ "phone-bar" ], testId "board.phone", HP.attr (HH.AttrName "role") "status" ]
+      ( [ HH.span_ [ HH.text (phoneLine p) ]
+        , case p.paired of
+            Just _ -> HH.button [ cls [ "linkish" ], HP.type_ HP.ButtonButton, HE.onClick \_ -> PhoneForget, testId "board.phoneForget" ] [ HH.text "Forget phone" ]
+            Nothing -> HH.text ""
+        , case s.phoneQr of
+            Just _ -> HH.button [ cls [ "linkish" ], HP.type_ HP.ButtonButton, HE.onClick \_ -> PhoneHideQr, testId "board.phoneHide" ] [ HH.text "Hide code" ]
+            Nothing -> HH.button [ cls [ "linkish" ], HP.type_ HP.ButtonButton, HE.onClick \_ -> PhonePair, testId "board.phonePair" ] [ HH.text (if isJust p.paired then "Pair another phone" else "Pair a phone") ]
+        ]
+          <> maybeOr [] (\e -> [ HH.span [ cls [ "phone-error" ] ] [ HH.text e ] ]) s.phoneError
+          <> case s.phoneQr of
+            Just q | maybe true (\pg -> pg.state == "waiting") p.pairing -> [ qrView q.rows ]
+            _ -> []
+      )
+  where
+  qrView rows =
+    let
+      n = toNumber (length rows + 8)
+    in
+      HH.div [ cls [ "phone-qr" ] ]
+        [ SE.svg [ SA.viewBox 0.0 0.0 n n, SA.width 240.0, SA.height 240.0, testId "board.phoneQr" ]
+            ( [ SE.rect [ SA.x 0.0, SA.y 0.0, SA.width n, SA.height n, SA.fill (SA.Named "white") ] ]
+                <> map (\r -> SE.rect [ SA.x (toNumber (r.x + 4)), SA.y (toNumber (r.y + 4)), SA.width (toNumber r.w), SA.height 1.0, SA.fill (SA.Named "black") ]) (qrRuns rows)
+            )
+        ]
 
 -- | #2019 / #132: a newer (or other) board is being served than this page, or the bridge restarted: one line under the
 -- | header with Reload (his tap only: the page never reloads by itself); everything else works.
@@ -1369,6 +1409,18 @@ handleAction = case _ of
   CardSend id -> withCard id \c -> do
     s <- H.get
     answer c (answers c (fromMaybe emptyPick (M.lookup id s.picks)))
+  PhonePair -> do
+    r <- phonePair
+    case r <#> decodeQr of
+      Right (Just q) -> H.modify_ _ { phoneQr = Just q, phoneError = Nothing }
+      Right Nothing -> H.modify_ _ { phoneError = Just "the bridge's pairing code was not understood" }
+      Left e -> H.modify_ _ { phoneError = Just (errorText e) }
+    round [ PollStatus ]
+  PhoneForget -> do
+    r <- phoneForget
+    H.modify_ _ { phoneQr = Nothing, phoneError = either (Just <<< errorText) (const Nothing) r }
+    round [ PollStatus ]
+  PhoneHideQr -> H.modify_ _ { phoneQr = Nothing }
   HoldDecide id allow -> do
     s <- H.get
     when (s.status <#> _.macConfirm # fromMaybe false) $ for_ (find (\h -> h.id == id) (openHolds s)) \_ -> decide id allow

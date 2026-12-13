@@ -369,7 +369,9 @@ import {worktreeCleanup, worktreeProtected, worktreeSweep, worktreeSweepText} fr
 import {createTranscribe} from "./transcribe.mjs";
 import {createAwake, awakeSetting, awakeRowCounts} from "./awake.mjs";
 import {boardKeyAt, rotateBoardKeySetting, keyEquals, BOARD_FILES, boardFileHeaders, staticError, isForeignNavigation, OPEN_PAGE, isDocumentLoad, fillKey, boardRouteOk, keyedHeaderError, boardAppOf, BOARD_BODY_MAX, boardMessage, rateGate, boardThread, isIpHost, boardLocalRedirect, tickText, boardTodoAction, boardAnswer, boardReact, buildReader, BOARD_SHOT_MAX, BOARD_SHOTS_PER_MIN, boardShotType, BOARD_TICKS_PER_MIN, BOARD_ANSWERS_PER_MIN, BOARD_REACTS_PER_MIN, INBOX_REACTS_PER_MIN, APP_BOARD_HEADER, appBoardHeaderError, appBoardRouteOk, appBoardAppOf, servedQuote} from "./board.mjs";
-import {macConfirmSetting, confirmText, runConfirm, boardDecision, CONFIRMS_PER_MIN} from "./macconfirm.mjs";
+import {macConfirmSetting, confirmText, runConfirm, boardDecision, CONFIRMS_PER_MIN, runCodeEntry} from "./macconfirm.mjs";
+import {phoneRelaySetting, relayUrl, createPhoneRelay, answerSigText, promptHash, PHONE_TTL_MS} from "./phonerelay.mjs";
+import {qrMatrix} from "./qr.mjs";
 import {actorOf, allows, APP_KEY_HEADER, PAIR_DENY_MS, appKeysLoad, appKeysSave, appKeyMatches, appKeyIssue, validDevice, pairText} from "./actor.mjs";
 import {notifySetting, notifyChanges, agentNotice, cardNotice, runNotify, noticeUrl, notifierChoice, NOTIFY_CLICK_WARNING, NOTICES_MAX, MAC_NOTIFIES_PER_MIN} from "./notify.mjs";
 import {todosLoad, todosSave, todosAdd, todosAct, todosView, todosText, todosSettle, todosGraph, todosNeedAgents, todosNeedChanges, todosRow, TODO_LOCAL_ACTIONS, todosWaitedChanges, todosReadable, TODO_NO_DETAIL_MSG, parseWaits, todosClosingChanges, closeText, todosSync, todosQuestionCards, todosNoteQuestions, todosQuestionsAnswered, todosQuestionsExpire, todosSweepResults, QUESTION_EXPIRES_MIN_MS, todosSeen, todoIsExternal, TODO_PRIORITIES, todosStart, todoStarted, todoFacts, todosForYouCount, waitsLine, parseNotBefore, notBeforeText, todosNoteImages, questionRefusal, questionNote} from "./todos.mjs";
@@ -1110,7 +1112,12 @@ function parseOpts(argv, profile) {
   const MAC_NOTIFY = notifyRaw ? notifyRaw === "on" : process.platform === "darwin";
   // The board key is kept across restarts (bridge/board.mjs boardKeyAt); --rotate-board-key or BRIDGE_ROTATE_BOARD_KEY=1 makes a new one.
   const ROTATE_BOARD_KEY = rotateBoardKeySetting(has(argv, "--rotate-board-key"), process.env.BRIDGE_ROTATE_BOARD_KEY);
-  return {PORT, HOST, TOKEN, REPO, JOBS_DIR, KEEP_MS, STATE_DIR, CLAUDE_MODE, CLAUDE_BIN, CLAUDE_DEFAULT_MODEL, COMPACT_AT, upstreams, WEB, WEB_NOTE, HOSTS, CLAUDE_NOTE, BOARD, BOARD_NOTE, AWAKE, MAC_CONFIRM, MAC_NOTIFY, ROTATE_BOARD_KEY};
+  // Phone approvals through an internet relay (bridge/phonerelay.mjs, docs/phone-approvals.md): --phone-relay on or
+  // BRIDGE_PHONE_RELAY=on; off by default, and while off nothing about it runs. The relay: --phone-relay-url, else
+  // BRIDGE_PHONE_RELAY_URL, else https://ntfy.sh.
+  const PHONE_RELAY = phoneRelaySetting(flag(argv, "--phone-relay", ""), process.env.BRIDGE_PHONE_RELAY);
+  const PHONE_RELAY_URL = flag(argv, "--phone-relay-url", process.env.BRIDGE_PHONE_RELAY_URL || "");
+  return {PHONE_RELAY, PHONE_RELAY_URL, PORT, HOST, TOKEN, REPO, JOBS_DIR, KEEP_MS, STATE_DIR, CLAUDE_MODE, CLAUDE_BIN, CLAUDE_DEFAULT_MODEL, COMPACT_AT, upstreams, WEB, WEB_NOTE, HOSTS, CLAUDE_NOTE, BOARD, BOARD_NOTE, AWAKE, MAC_CONFIRM, MAC_NOTIFY, ROTATE_BOARD_KEY};
 }
 
 // startBridge(opts, profile): builds and starts the HTTP server. Returns
@@ -1958,6 +1965,49 @@ function asksLog(o) { try { fs.mkdirSync(STATE_DIR, {recursive: true}); fs.appen
 // A permission card's hook long-polls it every ≤31 s (wait 25 + retry); no poll for this long means the hook (and the
 // call that asked) is gone. BRIDGE_ASK_STALE_MS: tests only.
 const ASK_STALE_MS = +process.env.BRIDGE_ASK_STALE_MS || 90 * 1000;
+// ---- phone approvals through a relay (bridge/phonerelay.mjs). PHONE is null unless the setting is on (and the board,
+// where pairing starts, is on): then no relay request, key, file read or timer exists. phoneSent: the cards out on the
+// phone, id → {ph (hash of the exact prompt the phone saw), sentAt, until (the phone's last moment), allowable}.
+const phoneSent = new Map(), phonePairOk = rateGate(3);
+const PHONE = (() => {
+  if (!opts.PHONE_RELAY) return null;
+  if (!BOARD_ON) { console.error("phone relay: off (it needs the board, where a phone is paired)"); return null; }
+  const u = relayUrl(opts.PHONE_RELAY_URL);
+  if (u.error) { console.error("phone relay: off: " + u.error); return null; }
+  console.log("phone relay: on, relay " + u.url);
+  return createPhoneRelay({url: u.url, dir: path.join(STATE_DIR, "phone-relay"), log: m => console.log(m),
+    codeDialog: text => runCodeEntry(text, "Roundhouse: pair a phone?", {runner: CONFIRM_RUNNER}),
+    hasWork: () => [...phoneSent.keys()].some(id => asks.get(id) && asks.get(id).status === "open"),
+    pollMs: +process.env.BRIDGE_PHONE_POLL_MS || undefined}); // BRIDGE_PHONE_POLL_MS: tests only
+})();
+const phoneOn = () => !!PHONE && PHONE.paired();
+// Send one card to the phone: a fresh envelope every time (never a stored one re-sent). Text cut to fit is never allowable.
+async function phoneSend(a, until) {
+  const cut = !!a.cut;
+  let body = {ask: a.id, kind: a.kind, tool: a.tool, what: a.what, command: a.summary, reason: a.reason, repo: a.repo, worker: a.worker || "", expiresAt: until, allowable: !cut};
+  if (JSON.stringify(body).length > 2600) body = {...body, command: a.summary.slice(0, 1200) + " \u2026", what: a.what.slice(0, 200), reason: a.reason.slice(0, 300), allowable: false};
+  const sentAt = Date.now(), r = await PHONE.send("prompt", body);
+  phoneSent.set(a.id, {ph: promptHash(r.plain), sentAt, until, allowable: body.allowable});
+}
+function phoneClosed(a) {
+  if (!PHONE || !phoneSent.has(a.id) || a.status === "open") return;
+  phoneSent.delete(a.id);
+  PHONE.send("closed", {ask: a.id, status: a.status}).catch(err => console.log("phone relay: closed not sent: " + err.message));
+}
+if (PHONE) PHONE.on("answer", (b, env) => { // checked in full before anything is decided; any failure leaves the card alone
+  const drop = why => { asksLog({ev: "phone-dropped", id: String(b && b.ask || "").slice(0, 64), why}); console.log("phone relay: answer dropped: " + why); };
+  const id = typeof b.ask === "string" ? b.ask : "", sent = phoneSent.get(id), a = asks.get(id), now = Date.now();
+  if (!sent || !a) return drop("not a card sent to the phone");
+  if (b.decision !== "allow" && b.decision !== "deny") return drop("decision is not allow or deny");
+  if (typeof b.ph !== "string" || b.ph !== sent.ph) return drop("not the prompt the bridge sent");
+  if (!Number.isFinite(b.t) || b.t < sent.sentAt - 30000 || b.t > sent.until || now > sent.until + 30000) return drop("outside the prompt's time");
+  if (typeof b.n !== "string" || !/^[A-Za-z0-9_-]{22}$/.test(b.n) || PHONE.nonceSeen(b.n)) return drop("bad or replayed nonce");
+  if (!PHONE.verifyApprove(answerSigText(PHONE.pid(), b), b.asig)) return drop("approve signature does not verify");
+  if (b.decision === "allow" && !sent.allowable) return drop("an Allow for a prompt the phone could not show in full");
+  asksSweep();
+  if (a.status !== "open") { asksLog({ev: "late", id, status: a.status, source: "phone"}); return; }
+  decideAsk(a, b.decision, a.app, "phone");
+});
 // The Agents panel's "Waiting for your OK" (#1702): the row of the agent that asked carries its open card (a permission
 // card before a blocked one, then the newest), and loses it when the last one closes. Called wherever a card opens or closes.
 function askJoin(agentId) {
@@ -2089,7 +2139,7 @@ function asksSweep() {
   const now = Date.now();
   let expired = false;
   for (const a of asks.values()) {
-    if (a.status === "open" && now >= a.expiresAt) { a.status = "expired"; a.decision = null; asksLog({ev: "expired", id: a.id, kind: a.kind, tool: a.tool}); askJoin(a.agent_id); expired = true; }
+    if (a.status === "open" && now >= a.expiresAt) { a.status = "expired"; a.decision = null; asksLog({ev: "expired", id: a.id, kind: a.kind, tool: a.tool}); askJoin(a.agent_id); expired = true; phoneClosed(a); }
     if (a.status === "open" && (a.kind === "permission" || a.waits) && now - (a.polledAt || a.createdAt) > ASK_STALE_MS && ![...asksWaiters].some(w => w.id === a.id)) askGone(a, "its hook stopped waiting");
     if (a.status !== "open" && now - a.expiresAt > 3600000) asks.delete(a.id);
   }
@@ -2148,7 +2198,7 @@ function decideAsk(a, decision, tapped, source) {
     if (a.hash) grants.push({session: a.session, agent: a.agent_id, tool: a.tool, hash: a.hash, expires: Date.now() + GRANT_MS});
   } else if (decision === "allow" && a.kind === "blocked") { // the asker's own grant: a worker's card (an older hook entry, no wait) is never the main thread's
     if (a.hash) grants.push({session: a.session, agent: a.agent_id || "", tool: a.tool, hash: a.hash, expires: Date.now() + GRANT_MS});
-    grantRow = terminalAdd(`${cap(USER_REF)} allowed this ${source ? "on the Mac (board + Mac confirmation)" : "on the iPad"}: ${a.summary.slice(0, 300)}. Retry it exactly as before.`, null, tapped, null, {kind: "grant", ask: id}).id; // the watcher prints it as GRANT #n (ask <id>) and wakes the AI; only the approver-gated paths write kind grant
+    grantRow = terminalAdd(`${cap(USER_REF)} allowed this ${source === "phone" ? "on the phone" : source ? "on the Mac (board + Mac confirmation)" : "on the iPad"}: ${a.summary.slice(0, 300)}. Retry it exactly as before.`, null, tapped, null, {kind: "grant", ask: id}).id; // the watcher prints it as GRANT #n (ask <id>) and wakes the AI; only the approver-gated paths write kind grant
     terminalNotify();
   }
   const verb = a.waits ? (decision === "allow" ? "let worker \"" + String(a.worker || a.agent_type || "a worker").slice(0, 80) + "\" retry" : "left worker \"" + String(a.worker || a.agent_type || "a worker").slice(0, 80) + "\" refused") : decision === "allow" ? "allowed" : a.kind === "blocked" ? "left blocked" : "denied";
@@ -2221,7 +2271,7 @@ function questionLate(a) { // nobody is waiting for this answer any more: an ANS
   console.log(`ask ${a.id} answered after its hook left: terminal #${row.id}`);
   terminalNotify();
 }
-function asksNotify(a) { for (const w of [...asksWaiters]) if (w.id === a.id) { asksWaiters.delete(w); clearTimeout(w.timer); json(w.res, 200, askReply(a)); } if (a.status !== "open") { badgeChanged(); if (a.kind === "question") questionRowsNow(); } } // every caller just closed the card (decided, answered, gone); a question card's To do row is ticked with it
+function asksNotify(a) { phoneClosed(a); for (const w of [...asksWaiters]) if (w.id === a.id) { asksWaiters.delete(w); clearTimeout(w.timer); json(w.res, 200, askReply(a)); } if (a.status !== "open") { badgeChanged(); if (a.kind === "question") questionRowsNow(); } } // every caller just closed the card (decided, answered, gone); a question card's To do row is ticked with it
 // ---- questions in the To do list (docs/plans/2026-12-11-todo-questions.md)
 // The card rows follow the open question cards: a row for each, ticked when its card closes (answered, expired, gone, or
 // lost to a restart), with how it ended. `box` is a loaded todos.json the caller saves; answers whether a row was added or ticked.
@@ -2596,7 +2646,7 @@ const normIp = v => { let x = String(v).trim().replace(/^\[|\]$/g, "").replace(/
 const DECIDE_ADDR = /^(.+):(\d+)$/.exec(process.env.BRIDGE_DECIDE_ADDR || ""), WHOIS = process.env.BRIDGE_WHOIS == null ? "tailscale" : process.env.BRIDGE_WHOIS, PEER_HEADER = String(process.env.BRIDGE_TESTS_PEER_HEADER || "").toLowerCase();
 // Can a card be decided here at all? "on": a decision address or --mac-confirm; "off": the hook files a worker's refusal with no card
 // ("no-path"). A bridge started before BRIDGE_MAC_CONFIRM reached its launchd plist's loaded job is off until bootout+bootstrap (tools/launchd-sync.sh).
-const approvalsSetting = () => (DECIDE_ADDR || MAC_CONFIRM) ? "on" : "off";
+const approvalsSetting = () => (DECIDE_ADDR || MAC_CONFIRM || phoneOn()) ? "on" : "off";
 // With approvals off: is a worker's refusal still showing that has no card because of it? The board draws its red banner from this.
 const approvalsOffRefusal = () => { if (approvalsSetting() === "on") return false; try { return (agentsLoad(AGENTS_FILE).agents || []).some(a => a.refused && a.refused.why === "no-path" && !AGENT_FINISHED_STATES.includes(a.state)); } catch (err) { return false; } };
 function peerOf(req) { return normIp((PEER_HEADER && req.headers[PEER_HEADER]) || (req.socket && req.socket.remoteAddress) || ""); }
@@ -3496,6 +3546,19 @@ const server = http.createServer(async (req, res) => {
     let b; try { b = JSON.parse(raw); } catch (err) { return json(res, 400, {error: {message: "bad JSON"}}); }
     try { return json(res, 200, apns.register(b)); } catch (err) { return json(res, 400, {error: {message: err.message}}); }
   }
+  if (url.pathname === "/v1/phone" || url.pathname.startsWith("/v1/phone/")) { // phone pairing (bridge/phonerelay.mjs): the Mac's keyed board only
+    if (!PHONE) return json(res, 404, {error: {code: "phone-off", message: "phone approvals are off (--phone-relay on turns them on)"}});
+    if (!req.board) return json(res, 403, {error: {message: "phone pairing is done from the board on this Mac"}});
+    if (url.pathname === "/v1/phone" && req.method === "GET") return json(res, 200, PHONE.status());
+    if (url.pathname === "/v1/phone/pair" && req.method === "POST") {
+      if (!phonePairOk()) return json(res, 429, {error: {message: "slow down: at most 3 pairing codes a minute"}});
+      const p = PHONE.startPairing();
+      if (process.env.BRIDGE_PHONE_TEST_PAYLOAD_FILE) fs.writeFileSync(process.env.BRIDGE_PHONE_TEST_PAYLOAD_FILE, p.payload, {mode: 0o600}); // tests only: the phone's camera
+      return json(res, 200, {rows: qrMatrix(p.payload), expiresAt: p.expiresAt});
+    }
+    if (url.pathname === "/v1/phone/forget" && req.method === "POST") { PHONE.forget(); phoneSent.clear(); return json(res, 200, PHONE.status()); }
+    return json(res, 404, {error: {message: "no such phone route"}});
+  }
   if (url.pathname === "/v1/asks" || url.pathname.startsWith("/v1/asks/")) { // permission cards: the hook POSTs one, long-polls it; the approver's device decides
     const id = url.pathname.slice("/v1/asks/".length);
     if (url.pathname === "/v1/asks" && req.method === "GET") return json(res, 200, {asks: openAsks(), cards: openCards()});
@@ -3525,7 +3588,8 @@ const server = http.createServer(async (req, res) => {
       }
       // A card nobody can decide is never posted (work-ready plan A1): with no decision path every decision is 403, so the
       // hook would wait out its 10 minutes and deny. It answers decidable:false and the hook leaves the prompt to the Mac.
-      if (!DECIDE_ADDR && !MAC_CONFIRM) { asksLog({ev: "undecidable", id: aid, kind: b.kind, tool: String(b.tool == null ? "" : b.tool).slice(0, 80), agent: b.agent_id ? 1 : 0}); return json(res, 200, {id: aid, decidable: false}); }
+      const phoneOnly = !DECIDE_ADDR && !MAC_CONFIRM && phoneOn();
+      if (!DECIDE_ADDR && !MAC_CONFIRM && !phoneOn()) { asksLog({ev: "undecidable", id: aid, kind: b.kind, tool: String(b.tool == null ? "" : b.tool).slice(0, 80), agent: b.agent_id ? 1 : 0}); return json(res, 200, {id: aid, decidable: false}); }
       asksSweep();
       const had = asks.get(aid);
       if (had) return json(res, 200, {...askReply(had), decidable: true}); // the same hook re-POSTing (a restart, a retry): not a second card
@@ -3536,10 +3600,19 @@ const server = http.createServer(async (req, res) => {
       const input = b.input && typeof b.input === "object" && !Array.isArray(b.input) ? b.input : null;
       if (b.kind === "blocked" && !input) return json(res, 400, {error: {message: "a blocked card needs the call's input"}});
       const full = input ? grantShown(str(b.tool, 80), input) : "", summary = !input ? str(b.summary, 1000) : full.length <= 1000 ? full : full.slice(0, 1000) + ` \u2026 (${full.length - 1000} more characters not shown)`;
+      const cut = input ? full.length > 1000 : String(b.summary == null ? "" : b.summary).length > 1000; // the phone never allows a cut text
       const a = {id: aid, kind: b.kind, session: str(b.session, 80), agent_id: str(b.agent_id, 80), tool: str(b.tool, 80), summary, detail: str(b.detail, 1000), what: "", reason: str(b.reason != null ? b.reason : b.kind === "blocked" ? b.detail : "", 1000), repo: str(b.repo, 120), agent_type: str(b.agent_type, 80), app: appIdOf(b.app), hash: input ? inputHash(input) : str(b.hash, 80), createdAt: now, polledAt: now,
         expiresAt: Math.min(now + ASK_MAX_MS, Math.max(now + 100, +b.expiresAt || now + 600000)), status: "open", decision: null};
       a.what = str(b.what, 300).replace(/\s+/g, " ").trim() || str(input && input.description, 300).replace(/\s+/g, " ").trim() || cardWords({...a, what: ""}); // a stored ask never lacks its plain words (bridge/cardtext.mjs)
       if (b.kind === "blocked" && b.wait === true && a.agent_id) a.waits = true; // a worker's refusal card: its hook waits, so the grant is that worker's alone and no GRANT row goes to the main session
+      if (cut) a.cut = true;
+      if (phoneOn()) { // the phone gets it too (bridge/phonerelay.mjs); answerable there for PHONE_TTL_MS at most
+        const until = Math.min(a.expiresAt, now + PHONE_TTL_MS);
+        if (phoneOnly) { // the only way to decide it: it must reach the relay now, else the prompt stays at the Mac's terminal
+          a.expiresAt = until;
+          try { await phoneSend(a, until); } catch (err) { asksLog({ev: "undecidable", id: aid, kind: b.kind, why: "relay: " + String(err.message).slice(0, 80)}); console.log("phone relay: card not sent (" + err.message + "): the prompt stays at the Mac"); PHONE.send("closed", {ask: aid, status: "gone"}).catch(() => {}); return json(res, 200, {id: aid, decidable: false}); }
+        } else phoneSend(a, until).catch(err => console.log("phone relay: card not sent: " + err.message));
+      }
       asks.set(aid, a);
       askJoin(a.agent_id);
       notice({...cardNotice(a), pushed: !!b.app && !!apns.configured()}); // pushed: APNs sends this card to the app's devices too
@@ -3808,7 +3881,7 @@ const server = http.createServer(async (req, res) => {
       const app = boardish(req) ? boardAppFor(req) : appIdOf(appOrCliDefault(url.searchParams.get("app"))), box = statusAll(app); // the board's app is the server's choice (review S8)
       if (deployHold && Date.now() - deployHoldAt > 60 * 60 * 1000) { deployHold = false; deployHoldAt = 0; } // a hold nobody released: report it over on its own after 60 min
       const deployInMs = Math.max(0, deployUntil - Date.now()), deployMine = !deployApp || deployApp === app; // another app's install: not this one's countdown
-      return json(res, 200, {now: box.now, recent: box.recent, terminal: true, terminalLive: terminalReachable(app), desk: true, deskLive: terminalReachable(FRONT_DESK), aiLive: aiListening(aiStateOf()), aiState: aiStateOf(), aiText: aiText(aiStateOf()), aiSeenAt: aiSeenAt || null, asks: openAsks(), cards: openCards(), badge: pushBadge(), decisions: DECIDE_ADDR ? "tailnet" : "off", approvals: approvalsSetting(), ...(approvalsOffRefusal() ? {approvalsOffRefusal: true} : {}), ...(MAC_CONFIRM && !req.appBoard ? {macConfirm: true} : {}), appBoard: BOARD_ON && !hostError(req), ...(DECIDE_ADDR ? {decideUrl: `http://${DECIDE_ADDR[1]}:${DECIDE_ADDR[2]}`} : {}), sessions: true, quota: lastQuota, transcribe: transcribe.statusField(), awake: awake.status(), ...(deployMine && deployInMs ? {deployInMs} : {}), ...(deployMine && deployHold ? {deployHold: true} : {})});
+      return json(res, 200, {now: box.now, recent: box.recent, terminal: true, terminalLive: terminalReachable(app), desk: true, deskLive: terminalReachable(FRONT_DESK), aiLive: aiListening(aiStateOf()), aiState: aiStateOf(), aiText: aiText(aiStateOf()), aiSeenAt: aiSeenAt || null, asks: openAsks(), cards: openCards(), badge: pushBadge(), decisions: DECIDE_ADDR ? "tailnet" : "off", approvals: approvalsSetting(), ...(approvalsOffRefusal() ? {approvalsOffRefusal: true} : {}), ...(MAC_CONFIRM && !req.appBoard ? {macConfirm: true} : {}), ...(PHONE && req.board ? {phone: PHONE.status()} : {}), appBoard: BOARD_ON && !hostError(req), ...(DECIDE_ADDR ? {decideUrl: `http://${DECIDE_ADDR[1]}:${DECIDE_ADDR[2]}`} : {}), sessions: true, quota: lastQuota, transcribe: transcribe.statusField(), awake: awake.status(), ...(deployMine && deployInMs ? {deployInMs} : {}), ...(deployMine && deployHold ? {deployHold: true} : {})});
     } // terminal/sessions/quota: gates a client's Terminal UI, Compact button, usage line, and plan-quota chip
     if (req.method === "POST") {
       let b; try { b = JSON.parse(await readBody(req)); } catch (err) { return json(res, 400, {error: {message: "bad JSON"}}); }

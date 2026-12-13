@@ -12,9 +12,10 @@
 //
 // Every round:
 //   1. Issues: for each repo, the open issues assigned to you, with the forge's own CLI and its own stored login:
-//        gh issue list -R <owner/repo> --assignee @me --state open --json number,title,url --limit 200
+//        gh issue list -R <owner/repo> --assignee @me --state open --json number,title,url,updatedAt --limit 200
 //        glab issue list -R <group/repo> --assignee=@me --output json --per-page 100   (GITLAB_HOST=<host> in its env)
-//      Each is a row {ext: issue:github:owner/repo#12, title, repo, url}. A repo whose list fails is left out of the
+//      Each is a row {ext: issue:github:owner/repo#12, title, repo, url, event?: its updatedAt (updated_at on GitLab): a row
+//      he dismissed comes back when the issue is updated after (todos.mjs todoSourceSig)}. A repo whose list fails is left out of the
 //      round's `repos`, so the bridge never takes "not listed" for "closed".
 //   2. Plans: for each local repo, `git fetch -q origin`, then <dir>/*.md for each of its dirs at origin/main, read with `git ls-tree` and
 //      `git show` (never a checkout: the working tree is not touched). Each `- [ ] text` line (outside ``` fences) is a
@@ -251,7 +252,7 @@ export async function jiraRound(cfg, opts = {}) {
         if (r.dropped) throw new Error(r.dropped + " of your tickets could not be read (a key or summary Jira sent in an odd shape): the To do rows were not synced");
         out.mine.repos.push(repo);
         for (const t of r.rows) out.mine.rows.push({ext: "issue:jira:" + jc.host + "/" + t.key, title: t.summary, repo, url: t.url,
-          detail: t.key + " · " + [t.status, t.type].filter(Boolean).join(" · ") + ", in " + jc.host + "."});
+          detail: t.key + " · " + [t.status, t.type].filter(Boolean).join(" · ") + ", in " + jc.host + ".", ...(t.status ? {event: "status " + t.status} : {})}); // event: a dismissed ticket comes back when its status changes
       }
     } catch (err) {
       const m = err.name === "TimeoutError" ? "no answer in 30 s" : clean(err.message);
@@ -312,10 +313,10 @@ export function issueRows(cfg, opts = {}) {
   const repos = [], rows = [], errors = [];
   for (const repo of cfg.github) {
     try {
-      const argv = opts.listGithub ? [...words(opts.listGithub), repo] : ["gh", "issue", "list", "-R", repo, "--assignee", "@me", "--state", "open", "--json", "number,title,url", "--limit", "200"];
+      const argv = opts.listGithub ? [...words(opts.listGithub), repo] : ["gh", "issue", "list", "-R", repo, "--assignee", "@me", "--state", "open", "--json", "number,title,url,updatedAt", "--limit", "200"];
       const list = JSON.parse(run(argv));
       if (!Array.isArray(list)) throw new Error("not a JSON list");
-      for (const x of list) if (x && Number.isInteger(x.number) && x.title) rows.push({ext: "issue:github:" + repo + "#" + x.number, title: String(x.title), repo, ...(isLink(x.url) ? {url: x.url} : {})});
+      for (const x of list) if (x && Number.isInteger(x.number) && x.title) rows.push({ext: "issue:github:" + repo + "#" + x.number, title: String(x.title), repo, ...(isLink(x.url) ? {url: x.url} : {}), ...(typeof x.updatedAt === "string" && x.updatedAt ? {event: x.updatedAt.slice(0, 40)} : {})});
       repos.push(repo);
     } catch (err) { errors.push("github " + repo + ": " + err.message); }
   }
@@ -324,7 +325,7 @@ export function issueRows(cfg, opts = {}) {
       const argv = opts.listGitlab ? [...words(opts.listGitlab), g.host, g.project] : ["glab", "issue", "list", "-R", g.project, "--assignee=@me", "--output", "json", "--per-page", "100"];
       const list = JSON.parse(run(argv, {GITLAB_HOST: g.host}));
       if (!Array.isArray(list)) throw new Error("not a JSON list");
-      for (const x of list) if (x && Number.isInteger(x.iid) && x.title && (x.state == null || x.state === "opened")) rows.push({ext: "issue:gitlab:" + g.host + "/" + g.project + "#" + x.iid, title: String(x.title), repo: g.project, ...(isLink(x.web_url) ? {url: x.web_url} : {})});
+      for (const x of list) if (x && Number.isInteger(x.iid) && x.title && (x.state == null || x.state === "opened")) rows.push({ext: "issue:gitlab:" + g.host + "/" + g.project + "#" + x.iid, title: String(x.title), repo: g.project, ...(isLink(x.web_url) ? {url: x.web_url} : {}), ...(typeof x.updated_at === "string" && x.updated_at ? {event: x.updated_at.slice(0, 40)} : {})});
       if (!repos.includes(g.project)) repos.push(g.project);
     } catch (err) { errors.push("gitlab " + g.host + "/" + g.project + ": " + err.message); }
   }

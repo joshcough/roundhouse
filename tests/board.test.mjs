@@ -519,6 +519,7 @@ test("batch 2 pure: the id routes match the whole path and nothing near it; the 
   assert.deepEqual(boardTodoAction("application/json", JSON.stringify({action: "done", order: 3, waitsOn: [1]})), {action: "done"});
   assert.deepEqual(boardTodoAction("application/json; charset=utf-8", JSON.stringify({action: "undo"})), {action: "undo"});
   assert.deepEqual(boardTodoAction("application/json", JSON.stringify({action: "seen"})), {action: "seen"}, "Catch up: the board marks a done row seen");
+  assert.deepEqual(boardTodoAction("application/json", JSON.stringify({action: "dismiss", force: true})), {action: "dismiss"}, "to-do #255: the board dismisses a source's row (the bridge refuses it on any other)");
   assert.ok(boardRouteOk("POST", "/v1/todos/seen") && !boardRouteOk("GET", "/v1/todos/seen") && !boardRouteOk("POST", "/v1/todos/seen/1"), "Mark all seen: the exact path only");
   for (const a of ["delete", "block", "unblock", "order", "foryou", "decide", "closes", "", null, undefined, ["done"]]) assert.equal(boardTodoAction("application/json", JSON.stringify({action: a})).error[0], 403, String(a));
   assert.equal(boardTodoAction("text/plain", JSON.stringify({action: "done"})).error[0], 415);

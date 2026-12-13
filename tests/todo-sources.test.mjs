@@ -89,6 +89,73 @@ test("an external row refuses done, undo, delete and foryou; order still works",
   assert.equal(todosAct(b, 1, "order", 3, {order: 2}).changed, true);
 });
 
+// ---------------------------------------------------------------- dismiss (to-do #255)
+const ciRed = (run, title = "CI red: o/r tests") => ({ext: "ci:github:o/r:7", title, repo: "o/r", url: "https://github.com/o/r/actions/runs/" + run, detail: "Why: run " + run});
+test("dismiss: hides a source row; a sync of the same state keeps it hidden; a new event (a later run) brings it back", () => {
+  const b = box();
+  todosSync(b, {source: "ci", repos: ["o/r"], rows: [ciRed(100)]}, 1);
+  const r = todosAct(b, 1, "dismiss", 5, {}, () => null, () => null, true);
+  assert.equal(r.changed, true);
+  const t = b.todos[0];
+  assert.deepEqual([t.done, t.doneBy, t.dismissedAt, t.dismissedBy, !!t.unseen], [true, "dismissed", 5, "user", false]);
+  const v = todosView(b).todos[0];
+  assert.deepEqual([v.tab, v.actions, v.status], ["done", ["undo", "delete"], {text: "Dismissed", tone: "ok"}]);
+  assert.ok(!("dismissSig" in v), "the signature is never served");
+  assert.equal(todosView(b).counts.forClaude, 0, "out of the open lists");
+  assert.equal(todosAct(b, 1, "dismiss", 6).changed, false, "a second dismiss changes nothing");
+  // the same run again (the detail may be reworded): still hidden
+  assert.deepEqual(todosSync(b, {source: "ci", repos: ["o/r"], rows: [{...ciRed(100), detail: "Why: run 100 (reworded)"}]}, 10), {added: [], updated: [1], done: [], reopened: []});
+  assert.deepEqual([b.todos[0].done, b.todos[0].doneBy], [true, "dismissed"]);
+  assert.deepEqual(todosSync(b, {source: "ci", repos: ["o/r"], rows: [{...ciRed(100), detail: "Why: run 100 (reworded)"}]}, 11), {added: [], updated: [], done: [], reopened: []}, "an unchanged sync moves nothing");
+  // a later red run: a new event, open again
+  assert.deepEqual(todosSync(b, {source: "ci", repos: ["o/r"], rows: [ciRed(101)]}, 20).reopened, [1]);
+  const o = b.todos[0];
+  assert.deepEqual([o.done, o.doneBy, o.dismissedAt, o.dismissSig], [false, undefined, undefined, undefined]);
+});
+
+test("dismiss: an issue updated after (its event) or retitled comes back; the same event stays hidden", () => {
+  const b = box();
+  const row = (event, title = "Fix login") => ({...iss(12, title), event});
+  todosSync(b, {source: "issue", repos: ["o/r"], rows: [row("2026-12-01T00:00:00Z")]}, 1);
+  assert.ok(!("event" in todosView(b).todos[0]), "the event is stored, not served");
+  todosAct(b, 1, "dismiss", 2);
+  assert.equal(todosSync(b, {source: "issue", repos: ["o/r"], rows: [row("2026-12-01T00:00:00Z")]}, 3).reopened.length, 0);
+  assert.deepEqual(todosSync(b, {source: "issue", repos: ["o/r"], rows: [row("2026-12-13T09:00:00Z")]}, 4).reopened, [1], "updated after the dismiss");
+  todosAct(b, 1, "dismiss", 5);
+  assert.deepEqual(todosSync(b, {source: "issue", repos: ["o/r"], rows: [row("2026-12-13T09:00:00Z", "Fix the login")]}, 6).reopened, [1], "a new title");
+});
+
+test("dismiss: the source closing it makes it an ordinary source-done row, so a reopen at the source brings it back", () => {
+  const b = box();
+  todosSync(b, {source: "issue", repos: ["o/r"], rows: [iss(1, "One")]}, 1);
+  todosAct(b, 1, "dismiss", 2);
+  assert.deepEqual(todosSync(b, {source: "issue", repos: ["o/r"], rows: []}, 3).done, [1]);
+  const t = b.todos[0];
+  assert.deepEqual([t.done, t.doneBy, t.doneNote, t.dismissedAt, todosView(b).todos[0].actions], [true, "source", "closed in its issue", undefined, []]);
+  assert.deepEqual(todosSync(b, {source: "issue", repos: ["o/r"], rows: [iss(1, "One")]}, 4).reopened, [1], "reopened on the forge");
+  todosAct(b, 1, "dismiss", 5);
+  assert.deepEqual(todosSync(b, {source: "issue", repos: ["o/r"], rows: [{...iss(1, "One"), done: true}]}, 6).done, [1], "a row the file names done");
+  assert.equal(b.todos[0].doneBy, "source");
+});
+
+test("dismiss: undo brings it back; a quick row refuses it; --todo-done --force on a source row dismisses (by Claude); dismissed rows outlive the done cap", () => {
+  const b = box();
+  todosSync(b, {source: "ci", repos: ["o/r"], rows: [ciRed(1)]}, 1);
+  todosAct(b, 1, "dismiss", 2);
+  assert.equal(todosAct(b, 1, "undo", 3).changed, true);
+  assert.deepEqual([b.todos[0].done, b.todos[0].dismissedAt, b.todos[0].doneBy], [false, undefined, undefined]);
+  assert.deepEqual(todosSync(b, {source: "ci", repos: ["o/r"], rows: [ciRed(1)]}, 4), {added: [], updated: [], done: [], reopened: []}, "un-dismissed: open, as the source says");
+  assert.throws(() => todosAct(b, 1, "done", 5, {}, () => null, () => null, false), e => e.code === 400 && /--todo-dismiss 1/.test(e.message), "a plain tick is still refused, naming the dismiss");
+  const r = todosAct(b, 1, "done", 6, {force: true}, () => null, () => null, false); // the CLI's --todo-done 1 --force
+  assert.deepEqual([r.changed, r.dismissed, b.todos[0].doneBy, b.todos[0].dismissedBy], [true, true, "dismissed", "claude"]);
+  assert.deepEqual(todosView(b).todos[0].status, {text: "Dismissed", tone: "claude"});
+  assert.match(todosText(todosView(b).todos, {all: true}), /#1 \[dismissed\]/);
+  const q = todosAdd(b, {title: "Quick", kind: "open"}, 7);
+  assert.throws(() => todosAct(b, q.id, "dismiss", 8), e => e.code === 400 && /only a source's row is dismissed/.test(e.message));
+  for (let i = 0; i < 205; i++) { const x = todosAdd(b, {title: "Q" + i, kind: "open"}, 10 + i); todosAct(b, x.id, "done", 10 + i); }
+  assert.ok(b.todos.some(t => t.id === 1 && t.dismissedAt), "the 200-done cap never drops a dismissed row (it would come back as a new one)");
+});
+
 test("--todo-sync-file parses {source, repos, rows}", () => {
   const dir = mkdtempSync(path.join(tmpdir(), "todo-src-"));
   const f = path.join(dir, "rows.json");
@@ -175,6 +242,20 @@ test("bridge: POST /v1/todos/sync from the CLI; a web page's sync is 403; a boar
   assert.match((await runNode([RUN, "--port", String(B.port), "--todo-sync-file", f])).out, /1 done/);
   const j = await (await fetch(B.base + "/v1/todos")).json();
   assert.deepEqual(j.todos.map(x => [x.id, x.source, x.done]), [[2, "issue", false], [1, "issue", true]]);
+  // to-do #255: --todo-done --force on a source row dismisses it (and says so); --todo-dismiss too; a same-state sync keeps it hidden
+  const force = await runNode([RUN, "--port", String(B.port), "--todo-done", "2", "--force"]);
+  assert.equal(force.code, 0, force.out);
+  assert.match(force.out, /to-do #2: dismissed, not done \(it comes from its issue; hidden until the issue reports something new/);
+  assert.match((await runNode([RUN, "--port", String(B.port), "--todo-sync-file", f])).out, /0 added, 0 updated, 0 done, 0 reopened/);
+  let rows = (await (await fetch(B.base + "/v1/todos")).json()).todos;
+  assert.deepEqual(rows.filter(x => !x.done).map(x => x.id), [], "still hidden");
+  assert.match((await runNode([RUN, "--port", String(B.port), "--todo-undo", "2"])).out, /to-do #2: open/);
+  const dis = await runNode([RUN, "--port", String(B.port), "--todo-dismiss", "2"]);
+  assert.match(dis.out, /to-do #2: dismissed, not done/);
+  writeFileSync(f, JSON.stringify({source: "issue", repos: ["o/r"], rows: [iss(2, "Two, retitled")]}));
+  assert.match((await runNode([RUN, "--port", String(B.port), "--todo-sync-file", f])).out, /1 reopened/);
+  rows = (await (await fetch(B.base + "/v1/todos")).json()).todos;
+  assert.deepEqual(rows.filter(x => !x.done).map(x => x.id), [2], "a new title: back");
 });
 
 test("poll: one round with a fake forge and a real git repo writes issue and plan rows; a failed list ticks nothing", async t => {

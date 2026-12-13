@@ -171,7 +171,8 @@ public enum PhoneRelay {
     /// Raw DEFLATE (RFC 1951), as node's zlib.deflateRawSync writes it: Apple's `.zlib` algorithm is exactly that.
     static func inflateRaw(_ z: Data) -> Data? {
         #if canImport(Darwin)
-        return try? (z as NSData).decompressed(using: .zlib) as Data
+        guard let d = try? (z as NSData).decompressed(using: .zlib) as Data, d.count <= 4 * 1024 * 1024 else { return nil }   // the bridge's RPC_RESPONSE_MAX
+        return d
         #else
         return nil
         #endif

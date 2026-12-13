@@ -64,15 +64,17 @@ board's id routes in `bridge/board.mjs`), checked on the phone, again by the bri
 `bridge/phonerelay.mjs`), and a third time by the bridge's app-board gate, which runs every call with the board's
 narrowing and caps. These calls are signed by the phone's device key only (no Face ID), so **Allow / Deny, pairing and
 Forget phone are never among them**: a card's decision still needs the approve key and Face ID (Phone approvals). Sending
-a picture does not go through the relay (it is too big).
+a picture does not go through the relay (it is too big). The phone's calls count against the same per-minute caps as
+the board's (for example chat sends), and the bridge takes at most 240 relay calls a minute, 8 at a time.
 
 How it moves: the phone sends `rpc {rid, method, path, app, body, etag}`; the bridge answers `rpc-reply` in pieces under
 3 KB (the answer compressed with raw DEFLATE). A read sends the etag of the copy the phone holds, and the bridge answers
 "same" when nothing changed, so polling the board costs one short message. While the phone is active the bridge reads
 its topic every second (every 6 s on ntfy.sh), else every 5 s (15 s on ntfy.sh).
 
-**Use your own relay for this** (next section). ntfy.sh allows about one request per 5 seconds per address, which is
-fine for approvals and far too slow for the board.
+**It needs your own relay** (next section). ntfy.sh allows about one request per 5 seconds per address, which is fine
+for approvals and far too slow for the board: with the relay left at ntfy.sh, the bridge ignores `--phone-relay-board`
+and says so in its log, so the board's traffic can never starve the approvals.
 
 ## Your own relay (Cloudflare, free)
 

@@ -360,6 +360,8 @@ import path from "node:path";
 import fs from "node:fs";
 import os from "node:os";
 import crypto from "node:crypto";
+import zlib from "node:zlib";
+import {promisify} from "node:util";
 import {createApns, askBlurb} from "./apns.mjs";
 import {cardWords, cardHead, cardButtons} from "./cardtext.mjs";
 import {stripReceipt} from "./receipt.mjs";
@@ -1981,8 +1983,11 @@ const PHONE = (() => {
   if (!BOARD_ON) { console.error("phone relay: off (it needs the board, where a phone is paired)"); return null; }
   const u = relayUrl(opts.PHONE_RELAY_URL);
   if (u.error) { console.error("phone relay: off: " + u.error); return null; }
-  console.log("phone relay: on, relay " + u.url + (opts.PHONE_RELAY_BOARD ? "; the app's board rides it too (--phone-relay-board on)" : ""));
-  return createPhoneRelay({url: u.url, board: !!opts.PHONE_RELAY_BOARD, idleMs: +process.env.BRIDGE_PHONE_IDLE_MS || undefined, fastMs: +process.env.BRIDGE_PHONE_FAST_MS || undefined, dir: path.join(STATE_DIR, "phone-relay"), log: m => console.log(m),
+  // The board's traffic would use up ntfy.sh's per-address limit and starve the approvals: board mode needs your own relay.
+  const boardOk = !!opts.PHONE_RELAY_BOARD && u.url !== "https://ntfy.sh";
+  if (opts.PHONE_RELAY_BOARD && !boardOk) console.error("phone relay: --phone-relay-board ignored: ntfy.sh's rate limit is too low for the board; use your own relay (docs/phone-approvals.md, \"Your own relay\")");
+  console.log("phone relay: on, relay " + u.url + (boardOk ? "; the app's board rides it too (--phone-relay-board on)" : ""));
+  return createPhoneRelay({url: u.url, board: boardOk, idleMs: +process.env.BRIDGE_PHONE_IDLE_MS || undefined, fastMs: +process.env.BRIDGE_PHONE_FAST_MS || undefined, dir: path.join(STATE_DIR, "phone-relay"), log: m => console.log(m),
     codeDialog: text => runCodeEntry(text, "Roundhouse: pair a phone?", {runner: CONFIRM_RUNNER}),
     hasWork: () => [...phoneSent].some(([id, x]) => asks.get(id) && asks.get(id).status === "open" && Date.now() <= x.until + 30000), // only while an answer could still count
     pollMs: +process.env.BRIDGE_PHONE_POLL_MS || undefined}); // BRIDGE_PHONE_POLL_MS: tests only
@@ -2019,11 +2024,12 @@ if (PHONE) PHONE.on("answer", (b, env) => { // checked in full before anything i
 // call is sent to this bridge itself as the app's board would send it (x-nr-board: app, x-nr-app, the token), so
 // appBoardGate checks the route again and every board narrowing and cap applies; x-nr-rpc carries a secret that lives
 // only in this process and marks the call as the paired phone's (actor "person": its device key signed it).
-const RPC_SECRET = PHONE && opts.PHONE_RELAY_BOARD ? crypto.randomBytes(32).toString("base64url") : null;
-const rpcOk = rateGate(240);
+const RPC_SECRET = PHONE && opts.PHONE_RELAY_BOARD && relayUrl(opts.PHONE_RELAY_URL).url !== "https://ntfy.sh" ? crypto.randomBytes(32).toString("base64url") : null;
+const rpcOk = rateGate(240), rpcBusyNoteOk = rateGate(6); // a flood gets a few "slow down" answers a minute, not one each
 let rpcRunning = 0;
+const deflateRawAsync = promisify(zlib.deflateRaw);
 async function rpcAnswer(rid, status, type, buf, etag) {
-  const parts = rpcReplies(rid, status, type, buf, etag) || rpcReplies(rid, 413, "application/json", Buffer.from(JSON.stringify({error: {message: "too large to send through the relay", code: "relay-size"}})));
+  const parts = rpcReplies(rid, status, type, buf, etag, await deflateRawAsync(buf)) || rpcReplies(rid, 413, "application/json", Buffer.from(JSON.stringify({error: {message: "too large to send through the relay", code: "relay-size"}})));
   for (let i = 0; i < parts.length; i += 4) await Promise.all(parts.slice(i, i + 4).map(p => PHONE.send("rpc-reply", p)));
 }
 const rpcRefused = (rid, why) => rpcAnswer(rid, 403, "application/json", Buffer.from(JSON.stringify({error: {message: why, code: "app-board"}}))).catch(err => console.log("phone relay: rpc reply not sent: " + err.message));
@@ -2049,7 +2055,7 @@ function rpcLoopback(c) {
 if (RPC_SECRET) PHONE.on("rpc", b => { // not awaited: a slow call never holds up the next message (or an approval)
   const c = rpcCheck(b);
   if (c.error) { console.log("phone relay: rpc refused: " + c.error); if (c.rid) rpcRefused(c.rid, c.error); return; }
-  if (!rpcOk() || rpcRunning >= 8) { console.log("phone relay: rpc refused: too many calls"); return void rpcRefused(c.rid, "slow down: too many calls through the relay"); }
+  if (rpcRunning >= 8 || !rpcOk()) { if (rpcBusyNoteOk()) { console.log("phone relay: rpc refused: too many calls"); rpcRefused(c.rid, "slow down: too many calls through the relay"); } return; }
   rpcRunning++;
   rpcLoopback(c).then(r => rpcAnswer(c.rid, r.status, r.type, r.buf, c.etag), err => rpcAnswer(c.rid, 502, "application/json", Buffer.from(JSON.stringify({error: {message: "the bridge did not answer itself: " + err.message}}))))
     .catch(err => console.log("phone relay: rpc reply not sent: " + err.message)).finally(() => { rpcRunning--; });

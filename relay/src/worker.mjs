@@ -7,6 +7,24 @@ import {route, createTopic, ndjson, KEEP_MS} from "./core.mjs";
 const headers = type => ({"content-type": type, "cache-control": "no-store", "x-content-type-options": "nosniff"});
 const answer = (status, body, type = "application/json") => new Response(typeof body === "string" ? body : JSON.stringify(body), {status, headers: headers(type)});
 
+// The body as text, or null past max bytes (read no further than that, with or without a Content-Length).
+export async function cappedText(request, max) {
+  if (+(request.headers.get("content-length") || 0) > max) return null;
+  if (!request.body) return "";
+  const reader = request.body.getReader(), parts = [];
+  let n = 0;
+  for (;;) {
+    const {done, value} = await reader.read();
+    if (done) break;
+    n += value.length;
+    if (n > max) { reader.cancel().catch(() => {}); return null; }
+    parts.push(value);
+  }
+  const all = new Uint8Array(n);
+  let at = 0; for (const p of parts) { all.set(p, at); at += p.length; }
+  return new TextDecoder().decode(all);
+}
+
 export default {
   async fetch(request, env) {
     const url = new URL(request.url), r = route(request.method, url.pathname, url.searchParams);
@@ -28,9 +46,9 @@ export class Topic {
     if (r.error) return answer(r.error[0], {error: r.error[1]});
     if (!this.topic) this.topic = createTopic(r.topic, {load: () => this.state.storage.get("msgs"), save: list => this.state.storage.put("msgs", list)});
     if (r.kind === "post") {
-      const len = +(request.headers.get("content-length") || 0);
-      if (len > 4096) return answer(413, {error: "a message is at most 4096 bytes"});
-      const res = await this.topic.post(await request.text());
+      const text = await cappedText(request, 4096);
+      if (text == null) return answer(413, {error: "a message is at most 4096 bytes"});
+      const res = await this.topic.post(text);
       if (res.status === 200) await this.state.storage.setAlarm(Date.now() + KEEP_MS);
       return answer(res.status, res.json);
     }

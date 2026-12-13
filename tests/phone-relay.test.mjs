@@ -488,3 +488,10 @@ test("rpc vectors (tests/fixtures/phone-relay-rpc-vectors.json, read by the Swif
   assert.equal(R.rpcJoin(v.empty).length, 0);
   assert.deepEqual(R.rpcReplies("RID", 200, "application/json; charset=utf-8", Buffer.from(v.body)), v.parts, "the bridge still writes exactly these");
 });
+
+test("rpc: --phone-relay-board is ignored on ntfy.sh (its rate limit would starve the approvals); no pairing, no request", async t => {
+  const b = await bridge(t, {env: {BRIDGE_PHONE_RELAY: "on", BRIDGE_PHONE_RELAY_BOARD: "on", BRIDGE_PHONE_RELAY_URL: "https://ntfy.sh"}});
+  assert.match(b.out(), /--phone-relay-board ignored: ntfy\.sh/);
+  assert.doesNotMatch(b.out(), /board rides it/);
+  assert.equal((await b.req("GET", "/v1/status", {"x-nr-board": "app", "x-nr-app": "chat", "x-nr-rpc": "guess"})).status, 403);
+});

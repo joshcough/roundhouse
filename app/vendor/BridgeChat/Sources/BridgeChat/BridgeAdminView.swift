@@ -128,11 +128,6 @@ public struct BridgeAdminView: View {
             if let e = model.error { Text(e).font(.footnote).foregroundStyle(.red).accessibilityIdentifier(BridgeChatID.bridgeAdminError) }
         }
         .task { await model.load() }
-        .confirmationDialog("Turn off the phone relay?", isPresented: $confirmOff, titleVisibility: .visible) {
-            Button("Turn off at the next restart", role: .destructive) { Task { await model.set("phoneRelay", false) } }
-        } message: {
-            Text("After the bridge restarts, this phone can no longer reach it through the relay; only the Mac can turn it back on.")
-        }
     }
 
     @ViewBuilder private func row(_ s: BridgeSettingsInfo.Setting) -> some View {
@@ -157,6 +152,15 @@ public struct BridgeAdminView: View {
                 }
             }
             Text(s.note).font(.caption).foregroundStyle(.secondary)
+            if s.key == "phoneRelay" && confirmOff {   // asked in place (no native dialogs in this package)
+                Text("After the bridge restarts, this phone can no longer reach it through the relay; only the Mac can turn it back on.")
+                    .font(.footnote).foregroundStyle(.orange)
+                HStack {
+                    Button("Turn off at the next restart", role: .destructive) { confirmOff = false; Task { await model.set("phoneRelay", false) } }
+                        .accessibilityIdentifier(BridgeChatID.bridgeAdminConfirmOff)
+                    Button("Keep it on") { confirmOff = false }
+                }.buttonStyle(.bordered)
+            }
         }
     }
 }

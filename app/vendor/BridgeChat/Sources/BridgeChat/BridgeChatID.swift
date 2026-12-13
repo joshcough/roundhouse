@@ -9,6 +9,7 @@ public enum BridgeChatID {
     public static let bridgeAdminRestart = "settings.bridge.restart"
     public static let bridgeAdminError = "settings.bridge.error"
     public static let bridgeAdminURL = "settings.bridge.url"
+    public static let bridgeAdminConfirmOff = "settings.bridge.confirmOff"
     public static func bridgeAdminToggle(_ key: String) -> String { "settings.bridge.toggle." + key }
     public static let close = "ai.close"
     public static let badge = "ai.badge"

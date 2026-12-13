@@ -62,7 +62,7 @@ import Component.RowLink as RowLink
 import Component.TodoGraph (tabGraph)
 import Component.TodosHelpers (SrcFilter, Tab(..), nextTab, noFilter, parseSrc, parseTab, passes, pickTarget, srcId, tabId, tabOf)
 import Component.TodosPanel as TodosPanel
-import Component.View (domId, testId)
+import Component.View (brand, domId, testId)
 import Data.Array ((..), catMaybes, concatMap, cons, delete, elem, filter, find, findIndex, foldl, head, index, length, nubByEq, null, take, zip)
 import Data.String.CodeUnits as SCU
 import Data.Foldable (for_, minimum)
@@ -425,7 +425,7 @@ notice title body = HH.div [ cls [ "notice" ], testId "board.notice" ] [ HH.h2_ 
 header :: forall w. State -> HH.HTML w Action
 header s =
   HH.header [ cls [ "top" ] ]
-    [ HH.div [ cls [ "brand" ] ] [ HH.span [ cls [ "gold" ] ] [ HH.text "Roundhouse" ] ]
+    [ brand
     , HH.div [ cls [ "status" ], testId "board.status" ]
         [ let
             st = connState { failures: s.failures, lastOk: s.lastOk, now: s.now, aiState: _.aiState <$> s.status, aiText: s.status >>= _.aiText, problem: s.problem, keyStale: s.keyStale, native: s.native, down: s.down }

@@ -9,6 +9,7 @@ import Test.WorkFilterSpec as WorkFilter
 import Test.Batch2Spec as Batch2
 import Test.DraftBlockSpec as DraftBlock
 import Test.BuildSpec as Build
+import Test.BrandSpec as Brand
 import Test.ConnSpec as Conn
 import Test.ReconnectSpec as Reconnect
 import Test.FixturesSpec as Fixtures
@@ -55,6 +56,7 @@ main = runSpecAndExitProcess [ consoleReporter ] do
   DraftBlock.spec
   TodoDetail.spec
   TodoPictures.spec
+  Brand.spec
   TodoSources.spec
   TodoQuestions.spec
   ShouldFix.spec

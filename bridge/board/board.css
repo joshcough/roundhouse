@@ -628,7 +628,7 @@ a.jira-key:hover { text-decoration: underline; }
 .gear-btn:hover, .gear-btn.open { color: var(--text); }
 .gear-btn svg { display: block; }
 .gear-dot { position: absolute; top: 2px; right: 3px; width: 8px; height: 8px; border-radius: 50%; border: 1px solid var(--panel2); background: var(--gold); }
-.gear-dot.problem { background: var(--bad); }
+.gear-dot.problem, .gear-dot.budget-out { background: var(--bad); }
 .settings { position: fixed; inset: 0; z-index: 60; } /* over the page's notify button (z-index 50) */
 .settings-backdrop { position: absolute; inset: 0; background: rgba(5, 8, 16, .55); }
 .settings-panel { position: absolute; top: 0; right: 0; bottom: 0; width: 380px; max-width: 100%; background: var(--panel); border-left: 1px solid var(--grid); padding: 12px 20px 20px; overflow-y: auto; box-shadow: -8px 0 24px rgba(0, 0, 0, .4); }
@@ -639,5 +639,6 @@ a.jira-key:hover { text-decoration: underline; }
 .settings-line { margin: 0 0 10px; }
 .settings-actions { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; }
 .settings-error { margin: 10px 0 0; color: #ffb4b4; }
+.settings-warn { margin: 10px 0 0; color: var(--gold); }
 .phone-qr { padding: 12px 0 0; }
 .phone-qr svg { display: block; background: #fff; shape-rendering: crispEdges; }

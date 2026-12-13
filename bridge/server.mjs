@@ -373,7 +373,7 @@ import {createTranscribe} from "./transcribe.mjs";
 import {createAwake, awakeSetting, awakeRowCounts} from "./awake.mjs";
 import {boardKeyAt, rotateBoardKeySetting, keyEquals, BOARD_FILES, boardFileHeaders, staticError, isForeignNavigation, OPEN_PAGE, isDocumentLoad, fillKey, boardRouteOk, keyedHeaderError, boardAppOf, BOARD_BODY_MAX, boardMessage, rateGate, boardThread, isIpHost, boardLocalRedirect, tickText, boardTodoAction, boardAnswer, boardReact, buildReader, BOARD_SHOT_MAX, BOARD_SHOTS_PER_MIN, boardShotType, BOARD_TICKS_PER_MIN, BOARD_ANSWERS_PER_MIN, BOARD_REACTS_PER_MIN, INBOX_REACTS_PER_MIN, APP_BOARD_HEADER, appBoardHeaderError, appBoardRouteOk, appBoardAppOf, servedQuote} from "./board.mjs";
 import {macConfirmSetting, confirmText, runConfirm, boardDecision, CONFIRMS_PER_MIN, runCodeEntry} from "./macconfirm.mjs";
-import {phoneRelaySetting, phoneRelayBoardSetting, relayUrl, createPhoneRelay, answerSigText, promptHash, PHONE_TTL_MS, rpcCheck, rpcReplies, RPC_RESPONSE_MAX} from "./phonerelay.mjs";
+import {phoneRelaySetting, phoneRelayBoardSetting, relayUrl, createPhoneRelay, answerSigText, promptHash, PHONE_TTL_MS, rpcCheck, rpcReplies, RPC_RESPONSE_MAX, changeWatch} from "./phonerelay.mjs";
 import {qrMatrix} from "./qr.mjs";
 import {actorOf, allows, APP_KEY_HEADER, PAIR_DENY_MS, appKeysLoad, appKeysSave, appKeyMatches, appKeyIssue, validDevice, pairText} from "./actor.mjs";
 import {notifySetting, notifyChanges, agentNotice, cardNotice, runNotify, noticeUrl, notifierChoice, NOTIFY_CLICK_WARNING, NOTICES_MAX, MAC_NOTIFIES_PER_MIN} from "./notify.mjs";
@@ -2160,6 +2160,18 @@ if (RPC_SECRET) PHONE.on("rpc", b => { // not awaited: a slow call never holds u
   rpcLoopback(c).then(r => rpcAnswer(c.rid, r.status, r.type, r.buf, c.etag), err => rpcAnswer(c.rid, 502, "application/json", Buffer.from(JSON.stringify({error: {message: "the bridge did not answer itself: " + err.message}}))))
     .catch(err => console.log("phone relay: rpc reply not sent: " + err.message)).finally(() => { rpcRunning--; });
 });
+// The phone's board watches instead of polling (bridge/phonerelay.mjs changeWatch): while it does, this bridge reads the
+// board's paths itself every 2 s and sends one `changed` when any moved. BRIDGE_PHONE_PUSH_MS: tests only.
+let watchApp = "chat";
+const pushWatch = RPC_SECRET ? changeWatch({checkMs: +process.env.BRIDGE_PHONE_PUSH_MS || undefined, minMs: process.env.BRIDGE_PHONE_PUSH_MS ? 0 : undefined, log: m => console.log(m),
+  read: p => rpcLoopback({method: "GET", path: p, app: watchApp, body: null}).then(r => r.status === 200 ? r.buf : null),
+  send: b => PHONE.send("changed", b)}) : null;
+if (RPC_SECRET) PHONE.on("watch", b => {
+  const app = appBoardAppOf(b && b.app);
+  if (app.error) return void console.log("phone relay: watch refused: " + app.error);
+  if (app.app !== watchApp) { pushWatch.stop(); watchApp = app.app; }
+  return pushWatch.watch();
+});
 
 // The Agents panel's "Waiting for your OK" (#1702): the row of the agent that asked carries its open card (a permission
 // card before a blocked one, then the newest), and loses it when the last one closes. Called wherever a card opens or closes.
@@ -3714,7 +3726,7 @@ const server = http.createServer(async (req, res) => {
       if (process.env.BRIDGE_PHONE_TEST_PAYLOAD_FILE) fs.writeFileSync(process.env.BRIDGE_PHONE_TEST_PAYLOAD_FILE, p.payload, {mode: 0o600}); // tests only: the phone's camera
       return json(res, 200, {rows: qrMatrix(p.payload), expiresAt: p.expiresAt});
     }
-    if (url.pathname === "/v1/phone/forget" && req.method === "POST") { PHONE.forget(); phoneSent.clear(); return json(res, 200, PHONE.status()); }
+    if (url.pathname === "/v1/phone/forget" && req.method === "POST") { PHONE.forget(); phoneSent.clear(); if (pushWatch) pushWatch.stop(); return json(res, 200, PHONE.status()); }
     return json(res, 404, {error: {message: "no such phone route"}});
   }
   if (url.pathname === "/v1/asks" || url.pathname.startsWith("/v1/asks/")) { // permission cards: the hook POSTs one, long-polls it; the approver's device decides

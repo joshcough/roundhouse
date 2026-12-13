@@ -15,6 +15,7 @@ import {codeEntered} from "../bridge/macconfirm.mjs";
 import {BOARD_PHONE_ROUTES, APP_BOARD_ROUTES, appBoardRouteOk, boardRouteOk} from "../bridge/board.mjs";
 import {testPort} from "./helpers/port.mjs";
 import {bridgeUp} from "./helpers/bridge-proc.mjs";
+import {wsAccept} from "./helpers/ws-server.mjs";
 
 const sleep = ms => new Promise(r => setTimeout(r, ms));
 const RUN = new URL("./helpers/run-bridge-profile.mjs", import.meta.url).pathname;
@@ -23,9 +24,10 @@ const VECTORS = new URL("./fixtures/phone-relay-vectors.json", import.meta.url).
 const local = {"content-type": "application/json"};
 const sha = b => crypto.createHash("sha256").update(b).digest();
 
-// ---- a fake ntfy server: POST /<topic> stores the body; GET /<topic>/json?poll=1&since=<id|unix s> answers NDJSON
-async function fakeRelay(t, {down = false} = {}) {
-  const topics = new Map(), hits = [];
+// ---- a fake ntfy server: POST /<topic> stores the body; GET /<topic>/json?poll=1&since=<id|unix s> answers NDJSON.
+// ws: also the Roundhouse relay's GET /<topic>/ws (a listener gets each post) and /<topic>/usage.
+async function fakeRelay(t, {down = false, ws = false} = {}) {
+  const topics = new Map(), hits = [], listeners = new Map(), socks = new Set();
   let seq = 0;
   const srv = http.createServer((req, res) => {
     hits.push(req.method + " " + req.url);
@@ -36,6 +38,7 @@ async function fakeRelay(t, {down = false} = {}) {
         const m = {id: "m" + String(++seq).padStart(6, "0"), time: Math.floor(Date.now() / 1000), event: "message", topic: parts[0], message: body, headers: req.headers};
         if (!topics.has(parts[0])) topics.set(parts[0], []);
         topics.get(parts[0]).push(m);
+        for (const l of listeners.get(parts[0]) || []) { const {headers, ...line} = m; l.send(JSON.stringify(line)); }
         res.writeHead(200, {"content-type": "application/json"}); res.end(JSON.stringify({id: m.id}));
       });
       return;
@@ -46,11 +49,23 @@ async function fakeRelay(t, {down = false} = {}) {
       res.writeHead(200, {"content-type": "application/x-ndjson"});
       return res.end(after.map(({headers, ...m}) => JSON.stringify(m)).join("\n") + (after.length ? "\n" : ""));
     }
+    if (ws && req.method === "GET" && parts.length === 2 && parts[1] === "usage") {
+      res.writeHead(200, {"content-type": "application/json"});
+      return res.end(JSON.stringify({day: new Date().toISOString().slice(0, 10), requests: hits.filter(h => h.includes("/" + parts[0])).length}));
+    }
     res.writeHead(404); res.end();
   });
+  srv.on("upgrade", (req, socket) => {
+    hits.push("WS " + req.url); socks.add(socket);
+    const parts = new URL(req.url, "http://x").pathname.split("/").filter(Boolean);
+    if (!ws || relay.down || parts.length !== 2 || parts[1] !== "ws") return void socket.end("HTTP/1.1 404 Not Found\r\n\r\n");
+    const l = wsAccept(req, socket, {onMessage: m => { if (m !== "ping") hits.push("WSMSG " + m.slice(0, 20)); }, onClose: () => listeners.get(parts[0]).delete(l)});
+    if (!listeners.has(parts[0])) listeners.set(parts[0], new Set());
+    listeners.get(parts[0]).add(l);
+  });
   await new Promise(r => srv.listen(0, "127.0.0.1", r));
-  t.after(() => srv.close());
-  const relay = {url: "http://127.0.0.1:" + srv.address().port, hits, topics, down,
+  t.after(() => { for (const s of socks) s.destroy(); srv.close(); });
+  const relay = {url: "http://127.0.0.1:" + srv.address().port, hits, topics, down, listeners,
     post: async (topic, body) => { const r = await fetch(relay.url + "/" + topic, {method: "POST", body}); assert.equal(r.status, 200); },
     messages: topic => (topics.get(topic) || []).map(m => m.message)};
   return relay;
@@ -494,4 +509,44 @@ test("rpc: --phone-relay-board is ignored on ntfy.sh (its rate limit would starv
   assert.match(b.out(), /--phone-relay-board ignored: ntfy\.sh/);
   assert.doesNotMatch(b.out(), /board rides it/);
   assert.equal((await b.req("GET", "/v1/status", {"x-nr-board": "app", "x-nr-app": "chat", "x-nr-rpc": "guess"})).status, 403);
+});
+
+test("live: on the Roundhouse relay the bridge holds a WebSocket instead of polling, pushes `changed` while the phone watches, and shows today's usage", async t => {
+  const relay = await fakeRelay(t, {ws: true}), phone = fakePhone();
+  const b = await bridge(t, {env: {BRIDGE_PHONE_RELAY: "on", BRIDGE_PHONE_RELAY_BOARD: "on", BRIDGE_PHONE_RELAY_URL: relay.url, BRIDGE_PHONE_IDLE_MS: "100", BRIDGE_PHONE_FAST_MS: "100", BRIDGE_PHONE_PUSH_MS: "100", BRIDGE_BOARD: "on"}, before: plantPairing(phone)});
+  await until(() => (relay.listeners.get(phone.ch.toBridge) || new Set()).size === 1);
+  // the socket is open: no more polls of the phone's topic, however long it stays idle
+  await sleep(300);
+  const polls = () => relay.hits.filter(h => h.startsWith("GET /" + phone.ch.toBridge + "/json")).length;
+  const p0 = polls();
+  await sleep(600);
+  assert.equal(polls(), p0, "idle: no polling while the socket is open");
+  // an rpc arrives on the socket and is answered
+  const r1 = await rpcCall(relay, phone, {method: "GET", path: "/v1/status"});
+  assert.equal((await until(() => rpcReply(relay, phone, r1))).status, 200);
+  // the phone watches: a change on the Mac is pushed as one `changed`, naming the path
+  await relay.post(phone.ch.toBridge, phone.envelope(phone.ch.key, "watch", {app: "chat"}));
+  await sleep(400);
+  const changed = () => relay.messages(phone.ch.toPhone).map(m => R.open(phone.ch.key, "to-phone", m)).filter(o => o && o.env.type === "changed").map(o => o.env.body);
+  assert.deepEqual(changed(), [], "nothing changed yet: nothing pushed");
+  assert.equal((await b.req("POST", "/v1/status", local, {text: "building the relay", app: "chat"})).status, 200);
+  const c = await until(() => changed()[0]);
+  assert.ok(c.paths.includes("/v1/status"), JSON.stringify(c));
+  // today's usage, from the relay, in the keyed board's status
+  const st = await until(async () => { const s = (await b.keyed("GET", "/v1/status")).json; return s && s.phone && s.phone.usage ? s : null; });
+  assert.equal(st.phone.usage.limit, 100000);
+  assert.ok(st.phone.usage.today > 0);
+  assert.equal(st.phone.usage.level, "ok");
+  assert.equal(st.phone.live, true);
+});
+
+test("live: an older relay with no WebSocket (or ntfy.sh): the bridge keeps polling, and shows no usage", async t => {
+  const relay = await fakeRelay(t), phone = fakePhone();
+  const b = await bridge(t, {env: {BRIDGE_PHONE_RELAY: "on", BRIDGE_PHONE_RELAY_BOARD: "on", BRIDGE_PHONE_RELAY_URL: relay.url, BRIDGE_PHONE_IDLE_MS: "100", BRIDGE_PHONE_FAST_MS: "100", BRIDGE_BOARD: "on"}, before: plantPairing(phone)});
+  const r1 = await rpcCall(relay, phone, {method: "GET", path: "/v1/status"});
+  assert.equal((await until(() => rpcReply(relay, phone, r1))).status, 200);
+  assert.ok(relay.hits.some(h => h.startsWith("WS /" + phone.ch.toBridge)), "it tried the socket");
+  const st = (await b.keyed("GET", "/v1/status")).json;
+  assert.equal(st.phone.usage, undefined);
+  assert.equal(st.phone.live, false);
 });

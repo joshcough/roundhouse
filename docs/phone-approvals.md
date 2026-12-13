@@ -65,14 +65,22 @@ What the phone may do this way is exactly what the app's board may do on a direc
 board's id routes in `bridge/board.mjs`), checked on the phone, again by the bridge (`rpcCheck` in
 `bridge/phonerelay.mjs`), and a third time by the bridge's app-board gate, which runs every call with the board's
 narrowing and caps. These calls are signed by the phone's device key only (no Face ID), so **Allow / Deny, pairing and
-Forget phone are never among them**: a card's decision still needs the approve key and Face ID (Phone approvals). Sending
-a picture does not go through the relay (it is too big). The phone's calls count against the same per-minute caps as
-the board's (for example chat sends), and the bridge takes at most 240 relay calls a minute, 8 at a time.
+Forget phone are never among them**: a card's decision still needs the approve key and Face ID (Phone approvals). The
+phone's calls count against the same per-minute caps as the board's (for example chat sends, 20 pictures a minute), and
+the bridge takes at most 240 relay calls a minute, 8 at a time.
 
 How it moves: the phone sends `rpc {rid, method, path, app, body, etag}`; the bridge answers `rpc-reply` in pieces under
 3 KB (the answer compressed with raw DEFLATE). A read sends the etag of the copy the phone holds, and the bridge answers
 "same" when nothing changed, so polling the board costs one short message. While the phone is active the bridge reads
 its topic every second (every 6 s on ntfy.sh), else every 5 s (15 s on ntfy.sh).
+
+A call too big for one message (a picture, a long chat message) goes in pieces: first the call itself with the body's
+size, sha256 and type (`rpc {rid, method, path, app, parts, size, sha, type}`), then `rpc-part {rid, i, data}` pieces of
+the body under 3 KB each. Every piece is its own envelope, signed by the device key. The bridge runs the call only when
+every piece has come and the joined bytes match the size and sha256 (a bad, changed or foreign piece drops the call and
+the phone is told; a missing one lets it go after 3 minutes), at most 2 at a time, and then through the same route and
+checks as the board's own upload (`POST /v1/shot`: a PNG or JPEG, 20 a minute). A picture is at most 1 MB through the
+relay (the app shrinks a bigger one to a JPEG first); a long message at most the board's 64 KB.
 
 **It needs your own relay** (next section). ntfy.sh allows about one request per 5 seconds per address, which is fine
 for approvals and far too slow for the board: with the relay left at ntfy.sh, the bridge ignores `--phone-relay-board`

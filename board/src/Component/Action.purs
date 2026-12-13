@@ -84,6 +84,8 @@ data Action
   | MicToggle
   | NativeEvent Event
   | AppCards
+  -- | The 📎 in the app: the app's own attach menu (Screenshot of this screen, Photo Library, Take Photo, Choose Files)
+  | AppAttach
   -- | #2002: his tapbacks on a note: the bar opens on the ⋯ (or a long press), a tap sets or takes off one
   | ReactMenu Int
   | React Int String

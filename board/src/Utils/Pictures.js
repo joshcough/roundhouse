@@ -30,6 +30,14 @@ export const inputFiles = e => () => {
   return fs;
 };
 export const fileIsPicture = isPicture;
+// the app's attach menu (a screenshot of the app, the photo library, the camera, files): its pictures, base64, as files
+export const nativeFiles = pics => () => pics.flatMap((p, i) => {
+  try {
+    const s = atob(p.base64), b = new Uint8Array(s.length);
+    for (let k = 0; k < s.length; k++) b[k] = s.charCodeAt(k);
+    return [new File([b], "picture-" + (i + 1) + (p.mime === "image/png" ? ".png" : ".jpg"), {type: p.mime})];
+  } catch (_) { return []; }
+});
 export const objectUrl = f => () => URL.createObjectURL(f);
 
 // EffectFnAff: (onError, onSuccess) -> canceler. Answers {bytes: ArrayBuffer, mime}.

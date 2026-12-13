@@ -14,6 +14,7 @@ final class BoardNativeTests: XCTestCase {
 
     func testTheMessagesTheAppTakes() {
         XCTAssertEqual(BoardNative.message(["v": 1, "op": "cards"]), .cards)
+        XCTAssertEqual(BoardNative.message(["v": 1, "op": "attach"]), .attach)
         XCTAssertEqual(BoardNative.message(["v": 1, "op": "dictation", "action": "start", "draft": "fix the"]), .dictation(.start, draft: "fix the"))
         XCTAssertEqual(BoardNative.message(["v": 1, "op": "dictation", "action": "start"]), .dictation(.start, draft: ""))
         XCTAssertEqual(BoardNative.message(["v": 1, "op": "dictation", "action": "stop", "draft": "ignored"]), .dictation(.stop, draft: ""))
@@ -42,8 +43,21 @@ final class BoardNativeTests: XCTestCase {
     }
 
     func testTheFeaturesScript() {
-        XCTAssertEqual(BoardNative.featuresScript(dictation: true), "window.nrNativeFeatures = Object.freeze({dictation: true});")
-        XCTAssertEqual(BoardNative.featuresScript(dictation: false), "window.nrNativeFeatures = Object.freeze({dictation: false});")
+        XCTAssertEqual(BoardNative.featuresScript(dictation: true), "window.nrNativeFeatures = Object.freeze({dictation: true, attach: true});")
+        XCTAssertEqual(BoardNative.featuresScript(dictation: false), "window.nrNativeFeatures = Object.freeze({dictation: false, attach: true});")
+    }
+
+    /// The attach menu's pictures (msg #470): a PNG or JPEG goes as it is, base64, in one `nr-native` attach event;
+    /// something that is not a picture is left out, and nothing at all sends no event.
+    func testTheAttachScript() throws {
+        XCTAssertNil(BoardNative.attachScript([]))
+        XCTAssertNil(BoardNative.attachScript([Data("not a picture".utf8)]))
+        let png = Data([0x89, 0x50, 0x4E, 0x47, 1]), jpg = Data([0xFF, 0xD8, 0xFF, 2])
+        let js = try XCTUnwrap(BoardNative.attachScript([png, Data("x".utf8), jpg]))
+        XCTAssertTrue(js.hasPrefix("window.dispatchEvent(new CustomEvent(\"nr-native\", {detail: {"))
+        XCTAssertTrue(js.contains("\"kind\":\"attach\""))
+        XCTAssertTrue(js.contains(png.base64EncodedString())); XCTAssertTrue(js.contains(jpg.base64EncodedString()))
+        XCTAssertEqual(BoardNative.picture(png)?.mime, "image/png"); XCTAssertEqual(BoardNative.picture(jpg)?.mime, "image/jpeg")
     }
 
     // MARK: the event script, in a real page

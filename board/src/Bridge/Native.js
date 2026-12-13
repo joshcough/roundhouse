@@ -60,8 +60,8 @@ const nativeHandler = () => {
 export const featuresImpl = () => {
   try {
     const f = availableImpl() && nativeHandler() ? globalThis.nrNativeFeatures : null;
-    return {dictation: !!(f && f.dictation === true)};
-  } catch (_) { return {dictation: false}; }
+    return {dictation: !!(f && f.dictation === true), attach: !!(f && f.attach === true)};
+  } catch (_) { return {dictation: false, attach: false}; }
 };
 export const postImpl = m => () => {
   const h = availableImpl() ? nativeHandler() : null;

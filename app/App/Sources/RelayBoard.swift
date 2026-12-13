@@ -18,11 +18,19 @@ enum RelayBoard {
     }
 
     /// BoardRelay's second transport: nil (the bridge's address, as always) unless the relay is on; else the relay's
-    /// answer, or .some(nil) when it did not answer in time (the board says the bridge is not answering).
-    nonisolated static let viaRelay: BoardRelay.ViaRelay = { method, path, body in
+    /// answer, or .some(nil) when it did not answer in time (the board says the bridge is not answering). A picture goes
+    /// in pieces, shrunk to a JPEG first when it is big (BoardRelay.relayPicture); one that cannot be is refused here.
+    nonisolated static let viaRelay: BoardRelay.ViaRelay = { r in
         let l: PhoneLink? = await MainActor.run { UserDefaults.standard.bool(forKey: key) && link.paired != nil ? link : nil }
         guard let l else { return nil }
-        return .some(try? await l.rpc(method: method, path: path, app: "chat", body: body))
+        if r.bodyBase64 {
+            guard let raw = r.body.flatMap({ Data(base64Encoded: $0) }), let pic = BoardRelay.relayPicture(raw) else {
+                return .some(PhoneLink.RpcAnswer(status: 413, type: "application/json",
+                                                 body: Data(#"{"error":{"message":"that picture is too big to send through the relay"}}"#.utf8)))
+            }
+            return .some(try? await l.rpc(method: r.method, path: r.path, app: "chat", bytes: pic.data, type: pic.type))
+        }
+        return .some(try? await l.rpc(method: r.method, path: r.path, app: "chat", body: r.body))
     }
 }
 

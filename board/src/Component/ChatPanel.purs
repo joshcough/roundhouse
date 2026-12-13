@@ -74,6 +74,8 @@ type Props =
   -- | own sheet; `speak`: the app's dictation is offered (Speak / Stop), `listening` / `refining` its state, `dictNote` its line
   , app :: Boolean
   , speak :: Boolean
+  -- | the app's attach menu (Screenshot of this screen, Photo Library, Take Photo, Choose Files) instead of the file picker
+  , attachMenu :: Boolean
   , listening :: Boolean
   , refining :: Boolean
   , dictNote :: String
@@ -121,7 +123,18 @@ render p =
             Nothing -> HH.text ""
         , if null p.shots then HH.text "" else HH.div [ cls [ "shot-tray" ], testId "ai.chat.shots" ] (map shot p.shots)
         , HH.div [ cls [ "compose-row" ] ]
-            [ HH.label [ cls [ "attach" ], HP.title "Add pictures (or paste a screenshot, or drop one here)", testId "ai.chat.attach" ]
+            [ if p.attachMenu then
+                HH.button
+                  [ cls [ "attach" ]
+                  , HP.type_ HP.ButtonButton
+                  , HE.onClick \_ -> AppAttach
+                  , HP.disabled (room p.shots == 0)
+                  , HP.title "Add a picture: a screenshot of this screen, a photo or a file"
+                  , HP.attr (HH.AttrName "aria-label") "Add pictures"
+                  , testId "ai.chat.attach"
+                  ]
+                  [ HH.span [ HP.attr (HH.AttrName "aria-hidden") "true" ] [ HH.text "📎" ] ]
+              else HH.label [ cls [ "attach" ], HP.title "Add pictures (or paste a screenshot, or drop one here)", testId "ai.chat.attach" ]
                 [ HH.span [ HP.attr (HH.AttrName "aria-hidden") "true" ] [ HH.text "📎" ]
                 , HH.input
                     [ HP.type_ HP.InputFile

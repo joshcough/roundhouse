@@ -10,8 +10,9 @@ import BridgeChatDictation
 
 /// Native shell steps 3 to 5 (the native-shell plan, "Step 4"): what the bundled board asks
 /// of the app besides bridge calls. A second handler, `nrNative` (page world, the same gate as `nrBridge`: the main frame
-/// of `nr-board://app`), fire and forget. Two things only: the app's dictation (start / stop / cancel) and the app's own
-/// Allow / Deny sheet. The page never decides a card: `cards` only opens the sheet, and every decision is his tap there.
+/// of `nr-board://app`), fire and forget. Three things only: the app's dictation (start / stop / cancel), the app's own
+/// Allow / Deny sheet, and the app's attach menu. The page never decides a card: `cards` only opens the sheet, and every
+/// decision is his tap there. `attach` only opens the menu; what he picks there comes back to the page as pictures.
 enum BoardNative {
     nonisolated static let log = Logger(subsystem: "com.joshcough.nightroll.chat", category: "board-native")
     /// The style guide's `bad` (tokens.json; RoundhouseTheme has no status colours yet): the Listening capsule's mic.
@@ -23,14 +24,17 @@ enum BoardNative {
     enum Message: Equatable {
         case dictation(Action, draft: String)
         case cards
+        case attach
     }
 
-    /// `{v: 1, op: "dictation", action: start | stop | cancel, draft?}` or `{v: 1, op: "cards"}`; nil for anything else.
+    /// `{v: 1, op: "dictation", action: start | stop | cancel, draft?}`, `{v: 1, op: "cards"}` or `{v: 1, op: "attach"}`;
+    /// nil for anything else.
     static func message(_ body: Any) -> Message? {
         guard let o = body as? [String: Any], let v = o["v"] as? NSNumber, CFGetTypeID(v) != CFBooleanGetTypeID(), v.doubleValue == 1,
               let op = o["op"] as? String else { return nil }
         switch op {
         case "cards": return .cards
+        case "attach": return .attach
         case "dictation":
             guard let a = (o["action"] as? String).flatMap(Action.init(rawValue:)) else { return nil }
             let draft = o["draft"] as? String ?? ""
@@ -61,9 +65,26 @@ enum BoardNative {
         return "window.dispatchEvent(new CustomEvent(\"nr-native\", {detail: \(json)}));"
     }
 
-    /// Set at document start beside BoardShell.startScript: what the app offers the page.
+    /// Set at document start beside BoardShell.startScript: what the app offers the page (its attach menu always).
     static func featuresScript(dictation: Bool) -> String {
-        "window.nrNativeFeatures = Object.freeze({dictation: \(dictation ? "true" : "false")});"
+        "window.nrNativeFeatures = Object.freeze({dictation: \(dictation ? "true" : "false"), attach: true});"
+    }
+
+    /// A picture from the attach menu as the page takes it: a PNG or a JPEG as it is, anything else (HEIC from the
+    /// library, say) drawn again as a JPEG; nil when it is not a picture.
+    static func picture(_ d: Data) -> (mime: String, data: Data)? {
+        if d.starts(with: [0x89, 0x50, 0x4E, 0x47]) { return ("image/png", d) }
+        if d.starts(with: [0xFF, 0xD8]) { return ("image/jpeg", d) }
+        guard let j = UIImage(data: d)?.jpegData(compressionQuality: 0.9) else { return nil }
+        return ("image/jpeg", j)
+    }
+
+    /// The script that hands the attach menu's pictures to the page: an `nr-native` event {kind: "attach", pictures:
+    /// [{mime, base64}]} (Bridge.NativeHelpers.decodeAttachEvent); the page adds them as if picked there. nil for none.
+    static func attachScript(_ datas: [Data]) -> String? {
+        let pics: [[String: Any]] = datas.compactMap(picture).map { ["mime": $0.mime, "base64": $0.data.base64EncodedString()] }
+        guard !pics.isEmpty, let data = try? JSONSerialization.data(withJSONObject: ["kind": "attach", "pictures": pics], options: [.sortedKeys, .withoutEscapingSlashes]) else { return nil }
+        return "window.dispatchEvent(new CustomEvent(\"nr-native\", {detail: \(String(decoding: data, as: UTF8.self))}));"
     }
 }
 

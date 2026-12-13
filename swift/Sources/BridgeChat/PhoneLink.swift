@@ -46,6 +46,7 @@ public final class PhoneLink: ObservableObject {
         public let status: Int
         public let type: String
         public let body: Data
+        public init(status: Int, type: String, body: Data) { self.status = status; self.type = type; self.body = body }
     }
 
     public init(store: PhoneLinkStore = KeychainPhoneLinkStore(),
@@ -121,8 +122,12 @@ public final class PhoneLink: ObservableObject {
     // MARK: the app's board over the relay (rpc; bridge/phonerelay.mjs rpcCheck)
 
     /// One board call through the relay: signed by the device key (no Face ID: the bridge never takes a decision this way),
-    /// answered in pieces on the phone's topic. A read sends the etag of the copy it holds; "same" answers that copy.
+    /// answered in pieces on the phone's topic. A read sends the etag of the copy it holds; "same" answers that copy. A
+    /// body too long for one message (a long chat message) goes in pieces (`rpc(…, bytes:type:)`).
     public func rpc(method: String, path: String, app: String, body: String?) async throws -> RpcAnswer {
+        if let body, body.utf8.count > PhoneRelay.rpcInlineMax {
+            return try await rpc(method: method, path: path, app: app, bytes: Data(body.utf8), type: "application/json")
+        }
         guard let s = paired else { throw PhoneRelay.Failure.notPaired }
         if deviceSigner == nil { deviceSigner = try loadSigner(s.deviceKey) }
         let rid = PhoneRelay.randomId()
@@ -131,8 +136,44 @@ public final class PhoneLink: ObservableObject {
         if method == "GET", let c = rpcCache[path] { b["etag"] = c.etag }
         let env = try PhoneRelay.envelope(SymmetricKey(data: s.channel.key), type: "rpc", body: b, device: deviceSigner!)
         try await transport(s.relay).post(s.channel.toBridge, env)
-        return try await withCheckedThrowingContinuation { cont in
-            rpcWaiting[rid] = RpcWait(cont: cont, path: method == "GET" ? path : "", deadline: now().addingTimeInterval(rpcTimeout))
+        return try await reply(rid, path: method == "GET" ? path : "")
+    }
+
+    /// A long request (a picture, a long message; bridge/phonerelay.mjs rpcAssembler): the call with the body's size,
+    /// sha256 and type, then the body in pieces under 3 KB, each its own envelope signed by the device key, one after
+    /// another (a relay that says "slow down" is waited out). The bridge runs it once every piece has come.
+    public func rpc(method: String, path: String, app: String, bytes: Data, type: String) async throws -> RpcAnswer {
+        guard let s = paired else { throw PhoneRelay.Failure.notPaired }
+        if deviceSigner == nil { deviceSigner = try loadSigner(s.deviceKey) }
+        let rid = PhoneRelay.randomId(), split = PhoneRelay.rpcSplit(rid: rid, data: bytes, type: type)
+        var b: [String: Any] = ["rid": rid, "method": method, "path": path, "app": app]
+        b.merge(split.head) { _, new in new }
+        let key = SymmetricKey(data: s.channel.key), relay = transport(s.relay)
+        try await postPatiently(relay, s.channel.toBridge, try PhoneRelay.envelope(key, type: "rpc", body: b, device: deviceSigner!))
+        for p in split.pieces {
+            guard paired != nil else { throw PhoneRelay.Failure.notPaired }   // forgotten meanwhile
+            try await postPatiently(relay, s.channel.toBridge, try PhoneRelay.envelope(key, type: "rpc-part", body: p, device: deviceSigner!))
+        }
+        return try await reply(rid, path: "")
+    }
+
+    /// How long a "slow down" (429) from the relay is waited out before the same message is sent again, and how often.
+    public var relayBusyWait: TimeInterval = 1.5
+    public var relayBusyTries = 8
+    func postPatiently(_ relay: RelayTransport, _ topic: String, _ body: String) async throws {
+        var tries = 0
+        while true {
+            do { return try await relay.post(topic, body) } catch PhoneRelay.Failure.relay(429) where tries + 1 < relayBusyTries {
+                tries += 1
+                try await Task.sleep(nanoseconds: UInt64(relayBusyWait * 1_000_000_000))
+            }
+        }
+    }
+
+    /// Waits for the bridge's answer to `rid` (pump reads the phone's topic meanwhile).
+    func reply(_ rid: String, path: String) async throws -> RpcAnswer {
+        try await withCheckedThrowingContinuation { cont in
+            rpcWaiting[rid] = RpcWait(cont: cont, path: path, deadline: now().addingTimeInterval(rpcTimeout))
             pump()
         }
     }

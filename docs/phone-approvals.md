@@ -8,7 +8,7 @@ the security review that shaped it: [plans/2026-12-13-phone-approvals.md](plans/
 ## Off by default
 
 It is off unless you turn it on. While it is off, the bridge makes no request to any relay, creates no key, does not
-read an old pairing, and the board shows nothing about phones.
+read an old pairing, and the board's Settings say phone approvals are off.
 
 - **On:** start the bridge with `--phone-relay on`, or set `BRIDGE_PHONE_RELAY=on` in its launch agent's environment.
   Then restart the bridge.
@@ -19,7 +19,7 @@ read an old pairing, and the board shows nothing about phones.
 
 ## Pairing
 
-1. On the Mac, open the board and press **Pair a phone**. It shows a QR code for 5 minutes.
+1. On the Mac, open the board, press the gear (Settings, top right, left of **?**) and under **Phone** press **Pair a phone**. It shows a QR code for 5 minutes.
 2. In the Roundhouse app, open Phone approvals and scan the code. The phone shows an 8-character code.
 3. The Mac shows its own dialog. Type the phone's code there. Only an exact match pairs.
 
@@ -94,7 +94,7 @@ hours of active use a day (an active phone and the bridge together make roughly 
 3. Check it: `curl https://roundhouse-relay.<your-subdomain>.workers.dev/` answers "Roundhouse relay: ...".
 4. Point the bridge at it: `--phone-relay-url https://roundhouse-relay.<your-subdomain>.workers.dev` (or
    `BRIDGE_PHONE_RELAY_URL=...` in the launch agent's environment), restart the bridge.
-5. Pair the phone again (**Forget phone** on the board, then **Pair a phone**): the relay's address travels in the QR
+5. Pair the phone again (**Forget phone** in the board's Settings, then **Pair a phone**): the relay's address travels in the QR
    code, so the phone learns it from there.
 
 To remove it: `npx wrangler@latest delete` in `relay/`, and put the bridge back on ntfy.sh (remove the URL setting).

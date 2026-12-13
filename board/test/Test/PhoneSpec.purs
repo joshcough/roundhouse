@@ -1,15 +1,23 @@
 -- | Phone approvals through a relay (Bridge.Types.Phone): the status field decodes only when the bridge sends it (its
 -- | setting on), the QR answer is checked before it is drawn, the dark runs are right, and the one POST each button makes.
+-- | Settings (msgs #456 / #458): the header gear and its sheet's Phone section, with no full-width phone bar.
 module Test.PhoneSpec where
 
 import Prelude
 
 import Bridge.MockBridge (runMock, world)
 import Bridge.MonadBridge (phoneForget, phonePair)
-import Bridge.Types.Phone (decodeQr, phoneLine, qrRuns)
+import Bridge.Types.Phone (Phone, decodeQr, phoneLine, qrRuns)
+import Component.Action (Action)
+import Component.Settings (Attention(..), SettingsView, attention, gearButton, sheet)
+import Data.Array (elem, filter)
+import Data.Foldable (for_)
+import Data.String (Pattern(..), contains)
+import Halogen.HTML as HH
 import Bridge.Types.Status (decodeStatus)
 import Data.Argonaut.Core (stringify)
 import Data.Array (replicate)
+import Data.Array as A
 import Data.Maybe (Maybe(..), isJust, isNothing)
 import Data.String (joinWith)
 import Data.String.CodeUnits (fromCharArray)
@@ -18,8 +26,71 @@ import Test.Spec (Spec, describe, it)
 import Test.Spec.Assertions (fail, shouldEqual)
 import Utils.Json (parse)
 
+foreign import settingsFacts :: forall w. HH.HTML w Action -> Array String
+
+phoneOf :: String -> Maybe Phone
+phoneOf j = parse ("{\"phone\": " <> j <> "}") >>= decodeStatus >>= _.phone
+
+unpaired :: Maybe Phone
+unpaired = phoneOf """{"relay": "https://relay.invalid", "paired": null, "pairing": null}"""
+
+paired :: Maybe Phone
+paired = phoneOf """{"relay": "https://relay.invalid", "paired": {"name": "Test phone", "code": "AB12-CD34", "pairedAt": 1}, "pairing": null}"""
+
+waiting :: Maybe Phone
+waiting = phoneOf """{"relay": "https://relay.invalid", "paired": null, "pairing": {"state": "waiting", "expiresAt": 5}}"""
+
+view :: Maybe Phone -> SettingsView
+view phone = { phone, phoneQr: Nothing, phoneError: Nothing, open: true }
+
+qr21 :: { rows :: Array String, expiresAt :: Number }
+qr21 = { rows: replicate 21 (fromCharArray (replicate 21 '1')), expiresAt: 9.0 }
+
+has :: String -> Array String -> Boolean
+has = elem
+
 spec :: Spec Unit
 spec = describe "Phone approvals (relay)" do
+  describe "Settings: the header gear and its Phone section (msgs #456 / #458)" do
+    it "the gear is always drawn; no dot with nothing to see to, the setting off or a phone paired" do
+      for_ [ view Nothing, view unpaired, view paired ] \v -> do
+        let f = settingsFacts (gearButton v)
+        has "testid=board.settingsBtn" f `shouldEqual` true
+        A.length (filter (contains (Pattern "testid=board.settingsDot")) f) `shouldEqual` 0
+        attention v `shouldEqual` Nothing
+    it "an amber dot while a pairing waits (the bridge's word or a code on screen), a red one on a refusal" do
+      attention (view waiting) `shouldEqual` Just Waiting
+      attention ((view unpaired) { phoneQr = Just qr21 }) `shouldEqual` Just Waiting
+      has "testid=board.settingsDot.waiting" (settingsFacts (gearButton (view waiting))) `shouldEqual` true
+      let refused = (view paired) { phoneError = Just "the relay did not answer" }
+      attention refused `shouldEqual` Just Problem
+      has "testid=board.settingsDot.problem" (settingsFacts (gearButton refused)) `shouldEqual` true
+      has "aria=Settings (a phone request was refused)" (settingsFacts (gearButton refused)) `shouldEqual` true
+    it "the setting off: the Phone section says so and offers no Pair" do
+      let f = settingsFacts (sheet (view Nothing))
+      has "testid=board.settings.phone" f `shouldEqual` true
+      has "testid=board.phoneOff" f `shouldEqual` true
+      has "testid=board.phonePair" f `shouldEqual` false
+    it "unpaired: the line and Pair a phone; no Forget, no code" do
+      let f = settingsFacts (sheet (view unpaired))
+      has "text=Phone approvals are on, no phone is paired." f `shouldEqual` true
+      has "testid=board.phonePair" f `shouldEqual` true
+      has "text=Pair a phone" f `shouldEqual` true
+      has "testid=board.phoneForget" f `shouldEqual` false
+      has "testid=board.phoneQr" f `shouldEqual` false
+    it "paired: Pair another phone and Forget phone" do
+      let f = settingsFacts (sheet (view paired))
+      has "text=Pair another phone" f `shouldEqual` true
+      has "testid=board.phoneForget" f `shouldEqual` true
+    it "pairing: the QR code and Hide code instead of Pair" do
+      let f = settingsFacts (sheet ((view waiting) { phoneQr = Just qr21 }))
+      has "testid=board.phoneQr" f `shouldEqual` true
+      has "testid=board.phoneHide" f `shouldEqual` true
+      has "testid=board.phonePair" f `shouldEqual` false
+    it "a refusal's words show in the section" do
+      let f = settingsFacts (sheet ((view unpaired) { phoneError = Just "the relay did not answer" }))
+      has "testid=board.phoneError" f `shouldEqual` true
+      has "text=the relay did not answer" f `shouldEqual` true
   it "no `phone` in the status (the setting off): nothing to show" do
     case parse """{"aiState": "live", "approvals": "off"}""" >>= decodeStatus of
       Just st -> isNothing st.phone `shouldEqual` true

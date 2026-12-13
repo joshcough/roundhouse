@@ -12,6 +12,7 @@ import {sandbox, fixture, run, hookEnv} from "./helpers/hook-runner.mjs";
 import {formatRows, ROW_KINDS, dictatedLine, DICTATED} from "../tools/ear-core.mjs";
 import {SCRIPT, spawnWatcher, killWatcher, exited, waitFor} from "./helpers/watcher.mjs";
 import {profileFree} from "./helpers/profile-free.mjs";
+import {watchStart, MONITOR_DESC} from "../tools/watch-usage.mjs";
 
 const out = r => r.json && r.json.hookSpecificOutput;
 const NOW = () => Date.now();
@@ -35,15 +36,35 @@ async function fakeBridge(t, state = {}) {
 const stop = (sb, b, over = {}, env = {}) => run(fixture("post-tool-use", sb, {hook_event_name: "Stop", stop_hook_active: false, background_tasks: [], ...over}), hookEnv(sb, {BRIDGE_URL: b.srv.url, ...env}));
 const OFF = {earAt: NOW() - 120000, earParked: false};
 
-test("Stop guard: an ear that has not polled for 45 s (none parked, no watcher task) refuses the stop once, with the one start command", async t => {
+test("Stop guard: an ear that has not polled for 45 s (none parked, no watcher task) refuses the stop with the one start instruction (watch-usage.mjs), and keeps refusing up to 3 times in a row (to-do #277)", async t => {
   const sb = sandbox(), b = await fakeBridge(t, {ear: OFF});
   const r = await stop(sb, b);
   assert.equal(r.code, 0); assert.equal(r.json.decision, "block");
   assert.match(r.json.reason, /The ear is off/);
-  assert.match(r.json.reason, /zsh ~\/work\/night-roll\/claude-bridge\/tools\/term-watch\.sh/);
-  assert.match(r.json.reason, /alone in its own response/);
+  assert.ok(r.json.reason.includes(watchStart("zsh ~/work/night-roll/claude-bridge/tools/term-watch.sh")), "the one source's words: " + r.json.reason);
+  assert.match(r.json.reason, /Monitor\(\{command: "zsh ~\/work\/night-roll\/claude-bridge\/tools\/term-watch\.sh --stream"/);
   assert.ok(b.hits("/v1/ai-session").length >= 2, "it waited a moment for an ear started in the same turn");
-  assert.equal((await stop(sb, b, {stop_hook_active: true})).out, "", "the retry is never refused (once per stop)");
+  assert.equal((await stop(sb, b, {stop_hook_active: true})).json.decision, "block", "a stop the block caused is refused again: the watcher still is not alive");
+  assert.equal((await stop(sb, b, {stop_hook_active: true})).json.decision, "block", "third");
+  assert.equal((await stop(sb, b, {stop_hook_active: true})).out, "", "the loop guard: after 3 blocks in a row the stop goes through");
+  assert.equal((await stop(sb, b)).json.decision, "block", "a new stop (not caused by a block) starts the count again");
+  b.s.ear = {earAt: NOW(), earParked: true};
+  assert.equal((await stop(sb, b, {stop_hook_active: true})).out, "", "the ear came on: the stop goes through");
+});
+
+test("Stop guard: a watcher start refused in the last 10 minutes (term-watch.sh wrote watch-refused) lets the stop through with a note; an old refusal does not (to-do #277)", async t => {
+  const sb = sandbox(), b = await fakeBridge(t, {ear: OFF});
+  writeFileSync(path.join(sb.state, "watch-refused"), Math.floor(Date.now() / 1000) + " duplicate\n");
+  const r = await stop(sb, b);
+  assert.equal(r.json.decision, undefined, r.out); assert.match(r.json.systemMessage, /refused/);
+  assert.equal((await stop(sb, b, {stop_hook_active: true})).out, "", "a stop caused by a block: never refused again after a refusal");
+  writeFileSync(path.join(sb.state, "watch-refused"), (Math.floor(Date.now() / 1000) - 3600) + " refused\n");
+  assert.equal((await stop(sb, b)).json.decision, "block", "an hour-old refusal no longer counts");
+});
+
+test("Stop guard: a Monitor task running term-watch.sh --stream (named in its description) counts as the ear on", async t => {
+  const sb = sandbox(), b = await fakeBridge(t, {ear: OFF});
+  assert.equal((await stop(sb, b, {background_tasks: [{id: "m1", type: "monitor", status: "running", description: MONITOR_DESC}]})).out, "");
 });
 
 test("Stop guard: a running term-watch.sh task, a parked poll or a poll in the last 45 s all count as the ear on", async t => {
@@ -83,14 +104,14 @@ test("SessionStart after a compaction: a running watcher is named (do NOT start 
   const sb = sandbox(), b = await fakeBridge(t, {ear: {earAt: NOW() - 5000, earParked: true}});
   const on = out(await run(fixture("session-start", sb, {source: "compact"}), hookEnv(sb, {BRIDGE_URL: b.srv.url})));
   assert.match(on.additionalContext, /The watcher is running .* do NOT start a second one/);
-  assert.doesNotMatch(on.additionalContext, /Start the watcher now/);
+  assert.doesNotMatch(on.additionalContext, /YOU ARE THE ONE AI[^\n]*Start the watcher ONCE[^\n]*do NOT start a second/);
   b.s.ear = OFF; b.s.owed = [{id: 7, app: "chat", text: "hello", acked: true}];
   const off = out(await run(fixture("session-start", sb, {source: "compact"}), hookEnv(sb, {BRIDGE_URL: b.srv.url})));
-  assert.match(off.additionalContext, /Start the watcher now, alone in its own response/);
+  assert.match(off.additionalContext, /Start the watcher ONCE with the Monitor tool/);
   assert.match(off.additionalContext, /^TERMINAL MSG #7 \[chat\] \(again\): hello$/m);
   assert.ok(off.additionalContext.length < 10000);
   const fresh = out(await run(fixture("session-start", sb, {source: "startup"}), hookEnv(sb, {BRIDGE_URL: b.srv.url})));
-  assert.match(fresh.additionalContext, /Start the watcher now/, "a new process always starts its own");
+  assert.match(fresh.additionalContext, /registered this session \([^)]*\)\. Start the watcher ONCE with the Monitor tool/, "a new process always starts its own");
 });
 
 test("hand-over (B.2): rows pending for 60 s reach the main thread at its next tool call; the cursor moves; never a subagent, never with nothing pending", async t => {

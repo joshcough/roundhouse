@@ -34,7 +34,8 @@
 //
 // The profile (work-ready plan B3a): STATE/hook.json, read once per run. No file = profile `home` = the behaviour above,
 // byte for byte. {"profile": "generic", "roots": ["~/work"]} is a second Mac: no home rules (no daytime test guard, no
-// --release guard, AskUserQuestion left to the terminal, the generic brief, the Stop guard only reminds), and messages
+// --release guard, AskUserQuestion left to the terminal, the generic brief, the Stop guard only reminds about owed rows
+// but still refuses a stop while the ear is off, unless stopGuard is set to remind or off: to-do #277), and messages
 // name the device ("Roundhouse"), never a person or a home device. Fields: profile, roots, cli, brief (home | generic | a
 // path | none), owner, device, askUserQuestion (deny | card | terminal; card needs the --wait entry, else it is terminal),
 // stopGuard (block | remind | off), guards {daytimeTests, releaseInstall}, apps (folder -> app, "*" for the rest).
@@ -59,6 +60,7 @@ import { jobLabel, jobCommand, isCommandText, NO_COMMAND_LABEL } from "./job-lab
 import { inputHash, summaryOf as summaryOfCall } from "./call-hash.mjs";
 import { reportResult } from "./report-result.mjs";
 import { resolveBridge, BridgeTargetError, configDir, LEGACY_HOSTPORT } from "./bridge-target.mjs";
+import { watchStart, withWatchStart } from "./watch-usage.mjs";
 
 const env = process.env;
 // Which bridge and state folder: tools/bridge-target.mjs (audit A1). A profile that names neither gets a hook that does
@@ -137,7 +139,7 @@ async function bridge(method, p, body, timeoutMs = 3000) {
 // What the session is told. Home: the words it has always had. Generic: the device, never a person's name or a home device.
 const W = HOME ? {
   bridgeDown: "THE BRIDGE IS NOT ANSWERING on " + HOSTPORT + ", so this session is not registered as the AI. Do not start the watcher. Check `curl -s " + HOSTPORT + "/health`, and tell the user if the bridge is down.",
-  earOff: (s, cmd) => `The ear is off: no watcher has polled the bridge in the last ${s} s, so the user's messages are not reaching you. Start it now, alone in its own response, as a background command: \`${cmd}\`.`,
+  earOff: (s, cmd) => `The ear is off: no watcher has polled the bridge in the last ${s} s, so the user's messages are not reaching you. ${watchStart(cmd)}`,
   handOver: "The watcher was not running, so the bridge hook hands you these messages from the user's apps (answer them as usual):\n",
   askDeny: "Don't ask on the Mac: the user is on the iPad. Ask him with `--say ... --app <app>` (or `--done <n>`), decide a sensible default and carry on.",
   selfApprove: "Approvals are the user's alone, from the iPad: a command must not call a card's /v1/asks/<id> URL.",
@@ -150,7 +152,7 @@ const W = HOME ? {
   answeredRow: n => `Answered on the iPad; the answer came as ANSWER row #${n}. Read it there and carry on with it; do not ask again.`,
 } : {
   bridgeDown: "THE BRIDGE IS NOT ANSWERING on " + HOSTPORT + ", so this session is not registered as the AI. Do not start the watcher. Check `curl -s " + HOSTPORT + "/health`, and say so if the bridge is down.",
-  earOff: (s, cmd) => `The ear is off: no watcher has polled the bridge in the last ${s} s, so messages from ${DEVICE} are not reaching you. Start it now, alone in its own response, as a background command: \`${cmd}\`.`,
+  earOff: (s, cmd) => `The ear is off: no watcher has polled the bridge in the last ${s} s, so messages from ${DEVICE} are not reaching you. ${watchStart(cmd)}`,
   handOver: `The watcher was not running, so the bridge hook hands you these messages from ${DEVICE} (answer them as usual):\n`,
   askDeny: `Don't ask at the terminal: ${OWNER} answers in ${DEVICE}. Ask with \`--say ... --app <app>\` (or \`--done <n>\`), decide a sensible default and carry on.`,
   selfApprove: `Approvals come only from ${OWNER}, in ${DEVICE}: a command must not call a card's /v1/asks/<id> URL.`,
@@ -196,13 +198,13 @@ async function sessionStart(ev) {
     const s = ev.source && ev.source !== "startup" ? await bridge("GET", "/v1/ai-session", null, left(800)) : null;
     const running = !!(s && s.json && "earParked" in s.json && earOn(s.json));
     role = "YOU ARE THE ONE AI. The bridge has registered this session (" + ev.session_id + "). " + (earOffFile() ? "The ear is off on purpose (" + path.join(STATE, "ear.off") + " exists: the person is at the terminal), so do not start the watcher. Delete that file to listen to the chat again, then start it: `" + WATCH_CMD + "`." : running
-      ? "The watcher is running (it polled the bridge " + Math.max(0, Math.round((nowMs() - (s.json.earAt || nowMs())) / 1000)) + " s ago): do NOT start a second one. When it next exits, start it again as usual."
-      : "Start the watcher now, alone in its own response, as a background command: `" + WATCH_CMD + "`." + (STOP_MODE === "block" ? " A turn cannot end without it (the Stop hook checks)." : ""));
+      ? "The watcher is running (it polled the bridge " + Math.max(0, Math.round((nowMs() - (s.json.earAt || nowMs())) / 1000)) + " s ago): do NOT start a second one. If it ends, start it again: " + watchStart(WATCH_CMD)
+      : watchStart(WATCH_CMD) + (EAR_STOP === "block" ? " A turn cannot end without it (the Stop hook checks)." : ""));
     if (s && s.json && s.json.owed > 0 && DEADLINE - Date.now() > 300) { const owed = await owedText(3000); if (owed) role += "\n\n" + owed; }
   }
   else if (r.status === 409) role = "ANOTHER AI SESSION IS LIVE (" + ((r.json && r.json.error && r.json.error.message) || "registered with the bridge") + "). Do NOT start a watcher and do not answer the apps' messages; this session is for your own work. If that session is gone, rerun the watcher with --takeover.";
   else role = "The bridge refused to register this session (HTTP " + r.status + "). Do not start the watcher.";
-  let brief = ""; try { if (BRIEF) brief = fs.readFileSync(BRIEF, "utf8").replaceAll(LEGACY_HOSTPORT, HOSTPORT); } catch {} // the briefs name the default bridge; a second bridge (BRIDGE_URL) gets its own
+  let brief = ""; try { if (BRIEF) brief = withWatchStart(fs.readFileSync(BRIEF, "utf8").replaceAll(LEGACY_HOSTPORT, HOSTPORT), WATCH_CMD); } catch {} // the watcher's words: tools/watch-usage.mjs, the one source // the briefs name the default bridge; a second bridge (BRIDGE_URL) gets its own
   if (!HOME) brief = brief.replaceAll("{{WATCH}}", WATCH_CMD).replaceAll("{{CLI}}", CLI).replaceAll("{{EAR_OFF}}", path.join(STATE, "ear.off"));
   const room = 9500 - role.length - 2;
   if (brief.length > room) brief = brief.slice(0, Math.max(0, room));
@@ -214,7 +216,7 @@ async function sessionStart(ev) {
 const WATCH_CMD = HOME ? "zsh ~/work/night-roll/claude-bridge/tools/term-watch.sh" : "zsh " + path.join(HOOK_DIR, "term-watch.sh").replace(os.homedir() + "/", "~/"); // generic: the watcher beside this hook, wherever it was cloned
 const EAR_OFF_MS = +env.NR_EAR_OFF_MS > 0 ? +env.NR_EAR_OFF_MS : 45000; // a poll is stamped at its start and at its 25 s timeout, then the watcher sleeps 1 s (NR_EAR_OFF_MS: drills only)
 const CONTEXT_MAX = 9000; // Claude Code files away a hook's context past 10,000 characters
-const watcherTask = ev => (Array.isArray(ev.background_tasks) ? ev.background_tasks : []).some(t => t && /term-watch\.sh/.test(String(t.command || t.description || "")) && !DONE_TASK.test(String(t.status || "")));
+const watcherTask = ev => (Array.isArray(ev.background_tasks) ? ev.background_tasks : []).some(t => t && /term-watch\.sh/.test(String(t.command || "") + " " + String(t.description || "")) && !DONE_TASK.test(String(t.status || ""))); // a Bash task or a Monitor (its description names the script: watch-usage.mjs)
 const earOn = j => !!(j.earParked || (j.earAt && nowMs() - j.earAt < EAR_OFF_MS));
 // rows → lines that fit in `room` characters; {lines, last} where last is the highest id that fitted (null: none fitted)
 function fitRows(msgs, room, opts) {
@@ -235,18 +237,36 @@ async function owedText(budget) { // the owed rows that fit, as watcher lines; t
   return "These messages are still owed (no --done or --read yet). Each is shown here once:\n" + f.lines.join("\n") + (f.left ? `\n(${f.left} more not shown: GET ${HOSTPORT}/v1/terminal for them)` : "") +
     "\nAnswer each with `--done <n> \"text\"` or `--read <n>` if it needs no answer.";
 }
+// The ear-off stop (to-do #277): while this session is the registered AI, no watcher is alive and ear.off is absent, the
+// turn cannot end (both profiles; stopGuard "remind" or "off" in hook.json says otherwise). Loop guards: a stop that a
+// block already caused (stop_hook_active) is refused again at most STOP_BLOCK_MAX times in a row, and never once the
+// watcher's start was tried and refused (<state>/watch-refused, written by term-watch.sh, under 10 minutes old). Owed rows
+// alone follow STOP_MODE and come once per stop, as before.
+const EAR_STOP = PROFILE.stopGuard === "remind" || STOP_MODE === "off" ? STOP_MODE : "block";
+const STOP_BLOCK_MAX = +env.NR_STOP_BLOCK_MAX > 0 ? +env.NR_STOP_BLOCK_MAX : 3, REFUSED_MS = 10 * 60000;
+const BLOCKS_FILE = () => path.join(STATE, "stop-blocks.json");
+const blocksOf = session => { try { const j = JSON.parse(fs.readFileSync(BLOCKS_FILE(), "utf8")); return j && j.session === session ? +j.n || 0 : 0; } catch { return 0; } };
+const blocksSet = (session, n) => { try { fs.writeFileSync(BLOCKS_FILE(), JSON.stringify({session, n})); } catch {} };
+const refusedRecently = () => { try { const t = +fs.readFileSync(path.join(STATE, "watch-refused"), "utf8").trim().split(/\s+/)[0]; return Number.isFinite(t) && t > 0 && nowMs() - t * 1000 < REFUSED_MS; } catch { return false; } };
 async function stopGuard(ev) {
-  if (!inScope(ev) || ev.stop_hook_active || ev.agent_id) return; // once per stop: the bridge's ladder takes it from there
+  if (!inScope(ev) || ev.agent_id) return;
   if (STOP_MODE === "off" || earOffFile()) return; // off, or the person is at the terminal on purpose
+  const again = !!ev.stop_hook_active, n = again ? blocksOf(ev.session_id) : 0;
+  if (again && (EAR_STOP !== "block" || n >= STOP_BLOCK_MAX || refusedRecently())) return; // the loop guard: the bridge's ladder takes it from there
   const s = await bridge("GET", "/v1/ai-session", null, left(800));
   if (!s || s.status !== 200 || !s.json || s.json.session !== ev.session_id || !("earParked" in s.json)) return;
   let on = watcherTask(ev) || earOn(s.json);
-  for (let waited = 0; !on && waited < 1500 && DEADLINE - Date.now() > 1600; waited += 500) { await sleep(500); const again = await bridge("GET", "/v1/ai-session", null, left(400)); on = !!(again && again.json && earOn(again.json)); } // an ear started in this same turn
-  const owed = s.json.owed > 0 && DEADLINE - Date.now() > 300 ? await owedText(CONTEXT_MAX - 400) : "";
+  for (let waited = 0; !on && waited < 1500 && DEADLINE - Date.now() > 1600; waited += 500) { await sleep(500); const a = await bridge("GET", "/v1/ai-session", null, left(400)); on = !!(a && a.json && earOn(a.json)); } // an ear started in this same turn
+  if (on) blocksSet(ev.session_id, 0);
+  if (on && again) return;
+  const owed = !again && s.json.owed > 0 && DEADLINE - Date.now() > 300 ? await owedText(CONTEXT_MAX - 400) : "";
   if (on && !owed) return;
-  const off = on ? "" : W.earOff(EAR_OFF_MS / 1000, WATCH_CMD);
+  const refused = !on && refusedRecently();
+  const off = on ? "" : refused ? "The watcher's start was refused (WATCH REFUSED or WATCH DUPLICATE) in the last 10 minutes, so this stop is allowed. Check its output; start it only if nothing else is listening." : W.earOff(EAR_OFF_MS / 1000, WATCH_CMD);
   const reason = [off, owed].filter(Boolean).join("\n\n");
-  if (STOP_MODE === "remind") return emit({systemMessage: reason}); // a note, never a refusal
+  const block = (!on && !refused && EAR_STOP === "block") || (owed && STOP_MODE === "block");
+  if (!block) return emit({systemMessage: reason}); // a note, never a refusal
+  if (!on && !refused) blocksSet(ev.session_id, n + 1);
   emit({decision: "block", reason});
 }
 // B.2: rows nobody handed over for 60 s (no ear) reach the main thread at its next tool call or prompt. Never a subagent:
@@ -263,7 +283,7 @@ async function handOver(ev, beat) {
   if (!msgs.length) return;
   const f = fitRows(msgs, CONTEXT_MAX - 600);
   if (f.last == null) return;
-  const ctx = {hookSpecificOutput: {hookEventName: ev.hook_event_name, additionalContext: W.handOver + f.lines.join("\n") + `\nLAST ${f.last}` + (f.left ? `\n(${f.left} more come at your next tool call)` : "") + `\nThen start the watcher again, alone in its own response, as a background command: \`${WATCH_CMD}\`.`}};
+  const ctx = {hookSpecificOutput: {hookEventName: ev.hook_event_name, additionalContext: W.handOver + f.lines.join("\n") + `\nLAST ${f.last}` + (f.left ? `\n(${f.left} more come at your next tool call)` : "") + "\nThen start the watcher again. " + watchStart(WATCH_CMD)}};
   if (ahead) { emit(ctx); setCursor(STATE, f.left ? msgs[f.ids.length].id - 1 : +r.json.last); return; } // back to the bridge's last (or just before the first row not shown)
   emitThenAdvance(f.last, ctx);
 }

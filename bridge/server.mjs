@@ -116,8 +116,9 @@
 // quotes row n itself (#1779), as do the helper's quick answers.
 //
 // Status line: `--status "text"` (or POST /v1/status {text}) sets a
-// current one-liner and keeps the last 10 with timestamps; `--status ""`
-// or `--status-clear` clears the current line (history stays).
+// current one-liner and keeps the last 10 with timestamps; `--status-clear`
+// clears the current line (history stays). `--status` with no text prints
+// whether the AI's watcher is alive and since when (GET /health, to-do #277).
 //
 // Agents (#1503): the main session reports its subagents for the apps' Agents
 // panel — `--agent-start <id> --label "x" --model m (--brief-file p | --brief
@@ -797,6 +798,15 @@ export function chatTargetOf(rowText) {
   return {song: song || null, title: title || song || null, tag, text};
 }
 
+// `--status` with no text: one line about the AI's ear from /health's watcher field (watcherInfo in the server)
+function watcherLine(w) {
+  if (!w || typeof w !== "object") return "watcher: unknown (this bridge does not report it; update it)";
+  const at = t => new Date(t).toLocaleTimeString("en-US", {hour: "numeric", minute: "2-digit"});
+  const ago = t => Math.max(0, Math.round((Date.now() - t) / 1000)) + " s ago";
+  if (w.alive) return `watcher: alive since ${w.since ? at(w.since) : "?"} (last poll ${w.lastPoll ? ago(w.lastPoll) : "?"})`;
+  return `watcher: NOT alive${w.downSince ? " since " + at(w.downSince) : ""}${w.lastPoll ? " (last poll " + ago(w.lastPoll) + ")" : " (no poll since the bridge started)"}` +
+    (w.earOff ? "; ear.off is set (the person is at the terminal)" : !w.aiRegistered ? "; no AI session registered" : w.notListening ? "; the board says Claude isn't listening" : "");
+}
 // ---------------------------------------------------------------- CLI entry
 // --board [--once]: the terminal board (bridge/termboard.mjs), read-only GETs, never the server.
 // main(argv, profile): the whole CLI — the quick client commands (--say,
@@ -1041,6 +1051,12 @@ export function main(argv, profile) {
     fetch(base() + "/v1/terminal/chat", {method: "POST", headers: authHeaders(), body: JSON.stringify({id, text, song: flag("--song", ""), from: flag("--from", "terminal")})})
       .then(async r => { const j = await r.json().catch(() => ({})); if (!r.ok) throw new Error(j.error && j.error.message || "HTTP " + r.status); console.log("#" + j.id + " sent to the song chat for " + j.songTitle + " (" + j.song + ") in " + j.app + ": note #" + j.note + ", chat note #" + j.chat); process.exit(0); })
       .catch(err => { console.error("could not send #" + id + " to the song chat: " + err.message); process.exit(1); });
+    return;
+  }
+  if (is("--status") && !String(P.pos.text || "").trim() && !flag("--msg", "")) { // no text (to-do #277): read the bridge's state, the watcher's liveness first; clearing is --status-clear
+    fetch(base() + "/health", {headers: authHeaders(), signal: AbortSignal.timeout(5000)})
+      .then(async r => { const j = await r.json().catch(() => ({})); if (!r.ok) throw new Error(j.error && j.error.message || "HTTP " + r.status); console.log(watcherLine(j.watcher)); process.exit(0); })
+      .catch(err => { console.error("could not reach the bridge on port " + PORT + ": " + err.message); process.exit(1); });
     return;
   }
   if (is("--status") || is("--status-clear")) { // "what's running" — post it to the running bridge and exit, mirroring --say
@@ -1723,11 +1739,27 @@ function aiNotListening() { // the state when no watcher is polling: "busy" | "d
   if (hook.event === "Stop" ? age < STOP_GRACE_MS : age < BUSY_MS) return "busy";
   return alive || age < BUSY_MS ? "deaf" : "offline";
 }
+const envMs = (k, d) => +process.env[k] > 0 ? +process.env[k] : d; // BRIDGE_OWED_*, BRIDGE_ALARM_*, BRIDGE_EAR_SWEEP_MS, BRIDGE_WATCH_ALIVE_MS, BRIDGE_NOT_LISTENING_MS: tests and drills only
 const EAR_LIVE_MS = +process.env.BRIDGE_EAR_LIVE_MS || 90000; // BRIDGE_EAR_LIVE_MS: tests and drills only
 const earParked = () => [...terminalWaiters].some(w => w.ear);
 const earFresh = () => earParked() || (!!aiSeenAt && Date.now() - aiSeenAt < EAR_LIVE_MS);
 const aiStateOf = app => earFresh() || (app != null && terminalReachable(app)) ? "live" : aiNotListening(); // app null = the AI itself (its ear only)
 const aiListening = state => state === "live" || state === "busy";
+// Watcher liveness (to-do #277), stricter than earFresh: a watcher is alive while its long-poll is parked or it polled in the
+// last 30 s (a poll is stamped at its start and at its 25 s timeout). earSince: when the current alive stretch began.
+// notListening: an AI is registered and running (not offline), ear.off is absent, and no watcher has been alive for 60 s:
+// the board's "Claude isn't listening" notice, /health's watcher field and `--status` with no text all read watcherInfo.
+const WATCH_ALIVE_MS = envMs("BRIDGE_WATCH_ALIVE_MS", 30000), NOT_LISTENING_MS = envMs("BRIDGE_NOT_LISTENING_MS", 60000);
+let earSince = 0;
+const watcherAlive = (now = Date.now()) => earParked() || (!!aiSeenAt && now - aiSeenAt < WATCH_ALIVE_MS);
+const earOffOn = () => { try { fs.statSync(path.join(STATE_DIR, "ear.off")); return true; } catch { return false; } };
+function watcherInfo(now = Date.now()) {
+  const alive = watcherAlive(now), earOff = earOffOn();
+  const downSince = alive ? null : aiSeenAt || Math.max(BRIDGE_STARTED_AT, aiSession ? aiSession.at : 0);
+  const notListening = !alive && !earOff && !!aiSession && aiStateOf() !== "offline" && now - downSince > NOT_LISTENING_MS;
+  const notice = notListening ? `Claude isn't listening: no watcher has run since ${clock(downSince)}. Your messages are saved and wait until it starts again.` : null; // the board's notice, in the bridge's words
+  return {alive, since: alive ? earSince || aiSeenAt || null : null, lastPoll: aiSeenAt || null, downSince, earOff, aiRegistered: !!aiSession, notListening, notice};
+}
 const terminalWaiters = new Set(); // long-polls parked on GET /v1/terminal?wait=N: {apps, since, res, timer}
 const terminalReachable = app => [...terminalPolledAt].some(([id, t]) => (app == null || id === appIdOf(app)) && Date.now() - t < 90000); // no app = any watcher
 function terminalAll() { const j = readJSON(TERMINAL_FILE, {last: 0, msgs: []}); return j && Array.isArray(j.msgs) ? j : {last: 0, msgs: []}; }
@@ -1741,7 +1773,7 @@ const tickRows = (app, device) => terminalAll().msgs.filter(m => m.acked && m.re
 // ---- one AI (#644 Phase 1): the instant reply, the watcher's multi-app long-poll, delivery marks
 const appsOf = raw => { const ids = String(raw == null ? "" : raw).split(",").map(x => x.trim()).filter(Boolean).map(appIdOf); return ids.length ? [...new Set(ids)] : [DEFAULT_APP]; }; // ?app=a,b,c — split BEFORE appIdOf, which turns a comma into "_"
 const clock = t => new Date(t).toLocaleTimeString("en-US", {hour: "numeric", minute: "2-digit"});
-function stampPoll(apps, ear) { const now = Date.now(); for (const a of apps) terminalPolledAt.set(a, now); if (ear) aiSeenAt = now; } // ear: term-watch.sh's default form (ear=1); a health check or an --app watcher marks only its apps
+function stampPoll(apps, ear) { const now = Date.now(); for (const a of apps) terminalPolledAt.set(a, now); if (ear) { if (!watcherAlive(now)) earSince = now; aiSeenAt = now; } } // ear: term-watch.sh's default form (ear=1); a health check or an --app watcher marks only its apps
 // The canned replies. Live: the AI's watcher polled this app in the last 90 s. Offline: say so, say when it was last seen, and promise the quick answer only if the bridge can really give one.
 function ackText(id, state, quickComing) {
   if (state === "live") return `Got it (#${id}).`; // routine: marked routine:true, the app shows ticks instead
@@ -1876,7 +1908,6 @@ const TERM_SEEN_AI = process.env.BRIDGE_TERM_SEEN || path.join(STATE_DIR, "term-
 const earCursor = () => { try { const n = parseInt(fs.readFileSync(TERM_SEEN_AI, "utf8").trim(), 10); return Number.isFinite(n) && n <= terminalAll().last ? n : null; } catch (err) { return null; } }; // a cursor past the last row is bogus (see terminalPoll): count by deliveredAt instead
 const EAR_WATERMARK_FILE = path.join(STATE_DIR, "ear-watermark");
 const earWatermark = (() => { const w = readJSON(EAR_WATERMARK_FILE, null); if (w && Number.isFinite(+w.id)) return +w.id; const id = terminalAll().last; try { writeJSON(EAR_WATERMARK_FILE, {id, at: Date.now()}); } catch (err) { /* then every restart re-marks: still never history */ } return id; })();
-const envMs = (k, d) => +process.env[k] > 0 ? +process.env[k] : d; // BRIDGE_OWED_*, BRIDGE_ALARM_*, BRIDGE_EAR_SWEEP_MS: tests and drills only
 const OWED_NEW_MS = envMs("BRIDGE_OWED_NEW_MS", 60000), OWED_PRINTED_MS = envMs("BRIDGE_OWED_PRINTED_MS", 10 * 60000), OWED_DAY_MS = 24 * 3600000;
 const ALARM_MS = {deaf: envMs("BRIDGE_ALARM_DEAF_MS", 3 * 60000), busy: envMs("BRIDGE_ALARM_BUSY_MS", 10 * 60000), offline: OWED_NEW_MS, stalled: envMs("BRIDGE_ALARM_STALLED_MS", 5 * 60000)};
 const ALARM_GAP_MS = envMs("BRIDGE_ALARM_GAP_MS", 30 * 60000); // at most one outage push per 30 min (flapping)
@@ -3156,7 +3187,7 @@ const server = http.createServer(async (req, res) => {
   if (WEB === "none" && !req.board) { const why = webPageError(req); if (why) { refusedLog(`web request refused (${why[0]}): ${req.method} ${String(req.url).slice(0, 80)}: ${why[1]}`); return json(res, why[0], {error: {message: why[1]}}); } }
   const url = new URL(req.url, "http://x");
   if (req.method === "OPTIONS") { cors(res); res.writeHead(204); return res.end(); }
-  if (url.pathname === "/health") return json(res, 200, {ok: true, commit: RUN_COMMIT, branch: RUN_BRANCH, startedAt: STARTED_AT}); // what code is running (audit D1): update-bridges compares commit with the checkout's HEAD
+  if (url.pathname === "/health") return json(res, 200, {ok: true, commit: RUN_COMMIT, branch: RUN_BRANCH, startedAt: STARTED_AT, watcher: watcherInfo()}); // watcher (to-do #277): is the AI's ear alive, and since when // what code is running (audit D1): update-bridges compares commit with the checkout's HEAD
   // an optional extra static-file mount for an app-specific tool, entirely
   // configured via profile.shapes — omit it to disable this route.
   if (profile.shapes && WEB === "open" && req.method === "GET" && (url.pathname === profile.shapes.route || url.pathname.startsWith(profile.shapes.route + "/"))) {
@@ -3822,7 +3853,7 @@ const server = http.createServer(async (req, res) => {
     return json(res, 200, {id: row.id, app: appIdOf(row.app)});
   }
   if (url.pathname === "/v1/ai-session") { // the one AI registers itself; a second session is refused (409) while the first polled in the last 90 s, unless it says takeover or comes from the same terminal (a /clear: same tab, new id)
-    if (req.method === "GET") return json(res, 200, {session: aiSession && aiSession.id, registeredAt: aiSession && aiSession.at, aiLive: aiListening(aiStateOf()), aiState: aiStateOf(), aiText: aiText(aiStateOf()), aiSeenAt: aiSeenAt || null, earAt: aiSeenAt || null, earParked: earParked(), owed: owedRows().filter(m => !m.owedShown).length});
+    if (req.method === "GET") return json(res, 200, {session: aiSession && aiSession.id, registeredAt: aiSession && aiSession.at, aiLive: aiListening(aiStateOf()), aiState: aiStateOf(), aiText: aiText(aiStateOf()), aiSeenAt: aiSeenAt || null, earAt: aiSeenAt || null, earParked: earParked(), watcher: watcherInfo(), owed: owedRows().filter(m => !m.owedShown).length});
     if (req.method === "POST") {
       let b; try { b = JSON.parse(await readBody(req)); } catch (err) { return json(res, 400, {error: {message: "bad JSON"}}); }
       const id = String(b && b.session || "").replace(/[^\w.:-]/g, "").slice(0, 80), term = String(b && b.terminal || "").slice(0, 120);
@@ -3953,7 +3984,7 @@ const server = http.createServer(async (req, res) => {
       const app = boardish(req) ? boardAppFor(req) : appIdOf(appOrCliDefault(url.searchParams.get("app"))), box = statusAll(app); // the board's app is the server's choice (review S8)
       if (deployHold && Date.now() - deployHoldAt > 60 * 60 * 1000) { deployHold = false; deployHoldAt = 0; } // a hold nobody released: report it over on its own after 60 min
       const deployInMs = Math.max(0, deployUntil - Date.now()), deployMine = !deployApp || deployApp === app; // another app's install: not this one's countdown
-      return json(res, 200, {now: box.now, recent: box.recent, terminal: true, terminalLive: terminalReachable(app), desk: true, deskLive: terminalReachable(FRONT_DESK), aiLive: aiListening(aiStateOf()), aiState: aiStateOf(), aiText: aiText(aiStateOf()), aiSeenAt: aiSeenAt || null, asks: openAsks(), cards: openCards(), badge: pushBadge(), decisions: DECIDE_ADDR ? "tailnet" : "off", approvals: approvalsSetting(), ...(approvalsOffRefusal() ? {approvalsOffRefusal: true} : {}), ...(MAC_CONFIRM && !req.appBoard ? {macConfirm: true} : {}), ...(PHONE && req.board ? {phone: PHONE.status()} : {}), appBoard: BOARD_ON && !hostError(req), ...(DECIDE_ADDR ? {decideUrl: `http://${DECIDE_ADDR[1]}:${DECIDE_ADDR[2]}`} : {}), sessions: true, quota: lastQuota, transcribe: transcribe.statusField(), awake: awake.status(), ...(deployMine && deployInMs ? {deployInMs} : {}), ...(deployMine && deployHold ? {deployHold: true} : {})});
+      return json(res, 200, {now: box.now, recent: box.recent, terminal: true, terminalLive: terminalReachable(app), desk: true, deskLive: terminalReachable(FRONT_DESK), aiLive: aiListening(aiStateOf()), aiState: aiStateOf(), aiText: aiText(aiStateOf()), aiSeenAt: aiSeenAt || null, watcher: watcherInfo(), asks: openAsks(), cards: openCards(), badge: pushBadge(), decisions: DECIDE_ADDR ? "tailnet" : "off", approvals: approvalsSetting(), ...(approvalsOffRefusal() ? {approvalsOffRefusal: true} : {}), ...(MAC_CONFIRM && !req.appBoard ? {macConfirm: true} : {}), ...(PHONE && req.board ? {phone: PHONE.status()} : {}), appBoard: BOARD_ON && !hostError(req), ...(DECIDE_ADDR ? {decideUrl: `http://${DECIDE_ADDR[1]}:${DECIDE_ADDR[2]}`} : {}), sessions: true, quota: lastQuota, transcribe: transcribe.statusField(), awake: awake.status(), ...(deployMine && deployInMs ? {deployInMs} : {}), ...(deployMine && deployHold ? {deployHold: true} : {})});
     } // terminal/sessions/quota: gates a client's Terminal UI, Compact button, usage line, and plan-quota chip
     if (req.method === "POST") {
       let b; try { b = JSON.parse(await readBody(req)); } catch (err) { return json(res, 400, {error: {message: "bad JSON"}}); }

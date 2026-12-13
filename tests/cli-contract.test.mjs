@@ -71,6 +71,7 @@ test("contract: each command in the table sends exactly its request, text before
     ["--ask", ["--ask", "--option", "a", "Which?", "--option", "b", "--recommend", "b", "--expires", "2h", "--context", "why", "--image", png, "--app", "chat"], [["POST", "/v1/images", "8 bytes"], ["POST", "/v1/questions", {text: "Which?", options: ["a", "b"], recommended: "b", expires: "2h", context: "why", from: "terminal", app: "chat", images: ["img_abc123"]}]]],
     ["--peer-send", ["--peer-send", "--to", "work", "hello peer", "--re", "3"], [["POST", "/v1/peer/send", {text: "hello peer", to: "work", re: 3}]]],
     ["--status", ["--status", "--app", "chat", "building"], [["POST", "/v1/status", {text: "building", app: "chat"}]]],
+    ["--status", ["--status"], [["GET", "/health", null]]], // no text: reads the watcher's liveness (to-do #277), never clears
     ["--status-clear", ["--status-clear", "--msg", "5"], [["POST", "/v1/status", {text: "", msg: 5}]]],
     ["--deploy-in", ["--deploy-in", "20", "--app", "chat"], [["POST", "/v1/deploy", {inSec: 20, app: "chat"}]]],
     ["--deploy-wait", ["--deploy-wait", "--app", "chat"], [["GET", "/v1/status?app=chat", null]]],

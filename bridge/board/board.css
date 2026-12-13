@@ -464,6 +464,7 @@ button.tick.busy, button.tick:disabled { opacity: .5; cursor: default; }
 
 /* #2019: the new-version bar under the header (a different board build is being served; Reload gets it) */
 .build-bar { display: flex; align-items: center; gap: 12px; padding: 6px 16px; background: var(--panel2); border-bottom: 1px solid var(--gold); color: var(--gold); font-size: 13px; }
+.listen-bar { padding: 6px 16px; background: #4a3a10; border-bottom: 1px solid #e5a50a; color: #ffe9b0; font-size: 13px; }
 .approvals-bar { padding: 6px 16px; background: #5a1414; border-bottom: 1px solid #e5484d; color: #ffd9d9; font-size: 13px; }
 .build-bar span { flex: 1; min-width: 0; }
 

@@ -44,6 +44,15 @@
 #   zsh …/term-watch.sh --apps guitar,tuner                                    # a chosen set
 #   zsh …/term-watch.sh --app guitar                                           # the old single-app form (its own cursor file)
 #   zsh …/term-watch.sh --takeover                                             # replace a registered AI session that is not you
+#   zsh …/term-watch.sh --stream                                               # never exits on messages (Claude Code's Monitor tool)
+#
+# --stream (to-do #277): the same lines, the same checks (REFUSED / DUPLICATE / TOOK OVER) and the same cursor, but it
+# keeps polling after it prints, so nobody has to relaunch it after each message. Run it ONCE under Claude Code's Monitor
+# tool, where each stdout line (lines within 200 ms are one notification) wakes the session. It never prints WATCH RENEW;
+# when the bridge misses two polls in a row it prints one "WATCH bridge down: …" line, retries with backoff (2 s up to 30 s) and
+# prints one "WATCH bridge up" line when it answers again. The classic form (no --stream) is unchanged: it exits on each
+# batch. A REFUSED or DUPLICATE exit (either form) leaves <state>/watch-refused ("epoch reason"), which tells the Stop
+# hook (tools/bridge-hook.mjs) the start was tried and refused, so it lets the turn end.
 #
 # The last id seen lives in the bridge's state dir (term-seen-ai for the
 # default set; the old term-seen / term-seen-<app> for --app), not a session's
@@ -67,13 +76,14 @@
 # print -r, never echo: messages carry a multi-line <context> block and zsh
 # echo turns the JSON's escaped \n into real newlines (2026-09-30: the watcher
 # looped silently for 21 minutes).
-APPS=$(node ${0:A:h}/apps.mjs); DEFAULT_APPS=$APPS; SINGLE=""; TAKEOVER=false
+APPS=$(node ${0:A:h}/apps.mjs); DEFAULT_APPS=$APPS; SINGLE=""; TAKEOVER=false; STREAM=false
 while [ $# -gt 0 ]; do
   case "$1" in
     --app) SINGLE=$2; [ "$SINGLE" = night-roll ] && SINGLE=$(node ${0:A:h}/apps.mjs --app); APPS=$SINGLE; shift 2 ;;
     --apps) APPS=$2; shift 2 ;;
     --takeover) TAKEOVER=true; shift ;;
-    -h|--help) print -r -- "usage: term-watch.sh [--apps a,b | --app a] [--takeover]   (prints the user's messages to whoever runs it: the AI session only)"; exit 0 ;;
+    --stream) STREAM=true; shift ;;
+    -h|--help) print -r -- "usage: term-watch.sh [--apps a,b | --app a] [--takeover] [--stream]   (prints the user's messages to whoever runs it: the AI session only)"; exit 0 ;;
     *) shift ;;
   esac
 done
@@ -88,6 +98,7 @@ if [ -n "$SINGLE" ]; then   # the old per-app cursors, unchanged (the retired ap
   SEEN=${TERM_SEEN:-$STATE/term-seen-$SINGLE}
 else SEEN=${TERM_SEEN:-$STATE/term-seen-ai}; fi
 mkdir -p ${SEEN:h}
+refused() { print -r -- "$(date +%s) $1" > ${SEEN:h}/watch-refused 2>/dev/null; }   # the Stop hook reads it (see --stream above)
 [ -n "$SINGLE" ] && [ ! -f $SEEN ] && echo 0 > $SEEN
 
 # The bridge's token (BRIDGE_TOKEN, else bridge.json; empty when the bridge asks for none) goes in a private curl config
@@ -108,7 +119,7 @@ if [ -z "$SINGLE" ] && { [ -n "$TERMID" ] || [ "$TAKEOVER" = true ]; }; then
     -d "$BODY" "$BRIDGE/v1/ai-session" 2>/dev/null)
   if [ "$code" = 409 ]; then
     print -r -- "WATCH REFUSED: $(python3 -c "import json,sys; print(json.load(open(sys.argv[1]))['error']['message'])" $REG 2>/dev/null) — do not start a watcher (or rerun with --takeover if that session is gone)"
-    rm -f $REG; exit 3
+    rm -f $REG; refused "refused"; exit 3
   fi
   rm -f $REG
 fi
@@ -131,7 +142,7 @@ if [ -z "$SINGLE" ]; then
       took="WATCH TOOK OVER: stopped watcher pid $opid, left running by session $osess"
     else
       print -r -- "WATCH DUPLICATE: another watcher (pid $opid) is already running — do not start a second one"
-      exit 3
+      refused "duplicate"; exit 3
     fi
   fi
   # written whole (a temp file renamed over it): a plain > empties the lock before it writes, and a watcher starting in
@@ -139,25 +150,38 @@ if [ -z "$SINGLE" ]; then
   print -r -- "$$ $ME" > $LOCK.$$ && mv -f $LOCK.$$ $LOCK
   [ -n "$took" ] && print -r -- "$took"
   trap '[ "$(cut -d" " -f1 $LOCK 2>/dev/null)" = "$$" ] && rm -f $LOCK; rm -f $AUTHCFG' EXIT
+  trap 'exit 143' TERM HUP INT   # a Monitor timeout or TaskStop: still run the EXIT trap, so the lock goes with us
+  rm -f ${SEEN:h}/watch-refused
 fi
 
 START=$(date +%s)
+DOWN=0   # --stream: how many polls in a row the bridge did not answer (one "down" line at the second miss, one "up" line after it)
+nodown() { [ $STREAM = true ] && [ $DOWN -gt 1 ] && print -r -- "WATCH bridge up: $BRIDGE answers again"; DOWN=0; }
+down() {   # the bridge didn't answer: classic waits 5 s; --stream says so once and backs off 2, 4, 8, 16, 30 s
+  if [ $STREAM = true ]; then
+    DOWN=$(( DOWN + 1 ))   # one miss is a blip (a restart answers again in a second or two): silent; the second says so
+    [ $DOWN -eq 2 ] && print -r -- "WATCH bridge down: $BRIDGE is not answering; retrying (one line when it is back)"
+    local d=$(( 1 << (DOWN < 5 ? DOWN : 5) )); [ $d -gt 30 ] && d=30; sleep ${WATCH_BACKOFF_S:-$d}
+  else sleep 5; fi
+}
 while true; do
   if [ ! -f $SEEN ]; then   # the default cursor starts at "now": ask the bridge for its last row id
     last=$(/usr/bin/curl ${AUTH[@]} -s -m 5 "$BRIDGE/v1/terminal?since=999999999&app=$APPS" 2>/dev/null | python3 -c "import json,sys; print(json.loads(sys.stdin.read(), strict=False)['last'])" 2>/dev/null)
-    if [ -n "$last" ]; then echo $last > $SEEN; else sleep 5; continue; fi
+    if [ -n "$last" ]; then echo $last > $SEEN; nodown; else down; continue; fi
   fi
   out=$(/usr/bin/curl ${AUTH[@]} -s -m 30 "$BRIDGE/v1/terminal?since=$(cat $SEEN)&app=$APPS&wait=25$EAR" 2>/dev/null)
   if [ -n "$out" ]; then
+    nodown
     res=$(print -r -- "$out" | node ${0:A:h}/ear-core.mjs --format $SEEN 2>/dev/null)   # the ONE formatter (ear-core.mjs): the hooks print the same lines
     if [ $? -eq 0 ] && [ -n "$res" ]; then
       print -r -- "$res" | grep -v '^::LAST::'
       print -r -- "$res" | grep '^::LAST::' | sed 's/^::LAST:://' > $SEEN
+      [ $STREAM = true ] && continue   # --stream: printed; poll again at once (never exits on a message)
       exit 0
     fi
     sleep 1   # an empty answer (long-poll timeout, or an older bridge that answers at once)
   else
-    sleep 5   # the bridge didn't answer
+    down
   fi
-  if [ $(( $(date +%s) - START )) -gt 6300 ]; then echo "WATCH RENEW (no messages; relaunch me)"; exit 0; fi
+  if [ $STREAM = false ] && [ $(( $(date +%s) - START )) -gt 6300 ]; then echo "WATCH RENEW (no messages; relaunch me)"; exit 0; fi
 done

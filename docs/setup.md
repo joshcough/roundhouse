@@ -115,13 +115,13 @@ At the end it prints the board's address, the undo command and what to do next.
    cd ~/code && claude
    ```
 
-2. **The watcher.** The hook gives the session a short brief at start, which asks it to run the watcher in the
-   background. If it does not, ask it to:
+2. **The watcher.** The hook gives the session a short brief at start, which asks it to start the watcher. If it does
+   not, ask it to (the hook's own words, from `tools/watch-usage.mjs`):
 
-   > Run `zsh ~/src/roundhouse/tools/term-watch.sh` in the background.
+   > <!-- watch -->Start the watcher ONCE with the Monitor tool: `Monitor({command: "zsh ~/src/roundhouse/tools/term-watch.sh --stream", description: "bridge watcher (term-watch.sh --stream)", timeout_ms: 3600000})`. Each line it prints wakes you; it never exits on a message, so start it again only when the Monitor ends. No Monitor tool: run `zsh ~/src/roundhouse/tools/term-watch.sh` in the background, alone in its own response, and start it again each time it exits.<!-- /watch -->
 
-   When you send a message, the watcher prints `TERMINAL MSG #<n> [chat]: <your text>` and exits; Claude answers
-   with `node ~/src/roundhouse/tools/bridge.mjs --done <n> "answer"` and starts the watcher again.
+   When you send a message, the watcher prints `TERMINAL MSG #<n> [chat]: <your text>`, which wakes Claude, and keeps
+   running; Claude answers with `node ~/src/roundhouse/tools/bridge.mjs --done <n> "answer"`.
 3. **Open the board**: `http://127.0.0.1:<port>/board/`. Open Chat, send "hello". The answer comes within a minute.
 4. **Fill in `<config-dir>/coordinator.md`**: under `## Repos`, your repos with their test and push commands; under
    `## Dispatch`, what kind of work goes where. The coordinator skill reads it.
@@ -290,8 +290,9 @@ launchctl kickstart -k gui/$(id -u)/<label>                                     
 If the agent is not loaded at all, run the installer again; it re-installs it.
 
 **The board says "Claude not running" / "AI offline"**: no watcher is listening.
-- Ask the session to start `zsh ~/src/roundhouse/tools/term-watch.sh` again, without `--app` (with `--app chat` the
-  board shows offline).
+- Ask the session to start the watcher again, without `--app` (with `--app chat` the board shows offline):
+  <!-- watch -->Start the watcher ONCE with the Monitor tool: `Monitor({command: "zsh ~/src/roundhouse/tools/term-watch.sh --stream", description: "bridge watcher (term-watch.sh --stream)", timeout_ms: 3600000})`. Each line it prints wakes you; it never exits on a message, so start it again only when the Monitor ends. No Monitor tool: run `zsh ~/src/roundhouse/tools/term-watch.sh` in the background, alone in its own response, and start it again each time it exits.<!-- /watch -->
+- `bridge.mjs --status` (no text) and `curl -s 127.0.0.1:<port>/health` say whether a watcher is alive and since when.
 - `WATCH REFUSED` means another session is registered as the one that answers. If that session is gone,
   `term-watch.sh --takeover`.
 - A session busy for more than 90 seconds can show as offline for a while; your messages wait and arrive when the

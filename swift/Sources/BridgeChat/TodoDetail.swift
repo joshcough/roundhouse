@@ -17,6 +17,9 @@ public enum TodoDetailID {
     public static func note(_ id: Int) -> String { "ai.todos.info.note.\(id)" }
     public static func wait(_ id: Int, _ i: Int) -> String { "ai.todos.info.wait.\(id).\(i)" }
     public static func unblocks(_ id: Int, _ i: Int) -> String { "ai.todos.info.unblocks.\(id).\(i)" }
+    public static func why(_ id: Int) -> String { "ai.todos.why.\(id)" }
+    public static func steps(_ id: Int) -> String { "ai.todos.steps.\(id)" }
+    public static func doneWhen(_ id: Int) -> String { "ai.todos.donewhen.\(id)" }
     public static let sheet = "ai.todos.sheet"
     public static let sheetTick = "ai.todos.sheet.tick"
     public static let sheetClose = "ai.todos.sheet.close"
@@ -70,7 +73,7 @@ struct TodoDetailView: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: 10) {
-            if let d = t.detail, t.hasDetail { lines(d) } else { none }
+            if t.hasParts { parts } else if let d = t.detail, t.hasDetail { lines(d) } else { none }
             replyButton
             facts
         }
@@ -93,7 +96,7 @@ struct TodoDetailView: View {
                     .padding(.leading, 8).padding(.vertical, 2)
                     .background(theme.button ?? Color.secondary.opacity(0.15), in: RoundedRectangle(cornerRadius: 6))
                 } else {
-                    Text(l.text.isEmpty ? AttributedString(" ") : BubbleText.attributed(body: l.text, questions: false))
+                    Text(l.text.isEmpty ? AttributedString(" ") : TodoText.inline(l.text))
                         .font(.footnote).textSelection(.enabled)
                         .fixedSize(horizontal: false, vertical: true)
                 }
@@ -101,6 +104,39 @@ struct TodoDetailView: View {
         }
         .accessibilityElement(children: .contain)
         .accessibilityIdentifier(TodosID.detail(t.id))
+    }
+
+    /// To-do #283: a short Why line, the steps as a numbered list, a Done-when line.
+    private var parts: some View {
+        VStack(alignment: .leading, spacing: 6) {
+            if let w = t.why { part("Why", w).accessibilityIdentifier(TodoDetailID.why(t.id)) }
+            if !t.steps.isEmpty {
+                VStack(alignment: .leading, spacing: 4) {
+                    ForEach(Array(t.steps.enumerated()), id: \.offset) { i, s in
+                        HStack(alignment: .firstTextBaseline, spacing: 6) {
+                            Text("\(i + 1).").font(.footnote.monospacedDigit().weight(.semibold)).foregroundStyle(dim)
+                                .frame(minWidth: 18, alignment: .trailing)
+                            Text(TodoText.inline(s)).font(.footnote).textSelection(.enabled)
+                                .fixedSize(horizontal: false, vertical: true)
+                        }
+                    }
+                }
+                .accessibilityElement(children: .contain)
+                .accessibilityIdentifier(TodoDetailID.steps(t.id))
+            }
+            if let d = t.doneWhen { part("Done when", d).accessibilityIdentifier(TodoDetailID.doneWhen(t.id)) }
+        }
+        .accessibilityElement(children: .contain)
+        .accessibilityIdentifier(TodosID.detail(t.id))
+    }
+
+    private func part(_ label: String, _ text: String) -> some View {
+        HStack(alignment: .firstTextBaseline, spacing: 8) {
+            Text(label).font(.footnote.weight(.semibold)).foregroundStyle(dim)
+            Text(TodoText.inline(text)).font(.footnote).textSelection(.enabled)
+                .fixedSize(horizontal: false, vertical: true)
+        }
+        .accessibilityElement(children: .combine)
     }
 
     private var none: some View {
@@ -333,5 +369,23 @@ struct TodoDetailSheet: View {
         .foregroundStyle(theme.text ?? .primary)
         .accessibilityIdentifier(TodoDetailID.sheet)
         .presentationDetents([.medium, .large])
+    }
+}
+
+/// A to-do's words (to-do #283): text in backticks monospaced, http(s) links tappable, never anything else.
+enum TodoText {
+    static func inline(_ s: String) -> AttributedString {
+        var out = AttributedString()
+        let pieces = s.components(separatedBy: "`")
+        for (i, p) in pieces.enumerated() where !p.isEmpty {
+            if i % 2 == 1 && i < pieces.count - 1 {   // between a pair of backticks; an unpaired one stays as words
+                var a = AttributedString(p)
+                a.inlinePresentationIntent = .code
+                out += a
+            } else {
+                out += BubbleText.attributed(body: (i % 2 == 1 ? "`" : "") + p, questions: false)
+            }
+        }
+        return out
     }
 }

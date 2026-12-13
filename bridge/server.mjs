@@ -377,7 +377,7 @@ import {phoneRelaySetting, phoneRelayBoardSetting, relayUrl, createPhoneRelay, a
 import {qrMatrix} from "./qr.mjs";
 import {actorOf, allows, APP_KEY_HEADER, PAIR_DENY_MS, appKeysLoad, appKeysSave, appKeyMatches, appKeyIssue, validDevice, pairText} from "./actor.mjs";
 import {notifySetting, notifyChanges, agentNotice, cardNotice, runNotify, noticeUrl, notifierChoice, NOTIFY_CLICK_WARNING, NOTICES_MAX, MAC_NOTIFIES_PER_MIN} from "./notify.mjs";
-import {todosLoad, todosSave, todosAdd, todosAct, todosView, todosText, todosSettle, todosGraph, todosNeedAgents, todosNeedChanges, todosRow, TODO_LOCAL_ACTIONS, todosWaitedChanges, todosReadable, TODO_NO_DETAIL_MSG, parseWaits, todosClosingChanges, closeText, todosSync, todosQuestionCards, todosNoteQuestions, todosQuestionsAnswered, todosQuestionsExpire, todosSweepResults, QUESTION_EXPIRES_MIN_MS, todosSeen, todoIsExternal, TODO_PRIORITIES, todosStart, todoStarted, todoFacts, todosForYouCount, waitsLine, parseNotBefore, notBeforeText, todosNoteImages, questionRefusal, questionNote} from "./todos.mjs";
+import {todosLoad, todosSave, todosAdd, todosAct, todosView, todosText, todosSettle, todosGraph, todosNeedAgents, todosNeedChanges, todosRow, TODO_LOCAL_ACTIONS, todosWaitedChanges, todosReadable, TODO_NO_DETAIL_MSG, parseWaits, todoSplitDetail, todoRunOn, TODO_RUNON_MIN, TODO_PARTS_HINT, todosClosingChanges, closeText, todosSync, todosQuestionCards, todosNoteQuestions, todosQuestionsAnswered, todosQuestionsExpire, todosSweepResults, QUESTION_EXPIRES_MIN_MS, todosSeen, todoIsExternal, TODO_PRIORITIES, todosStart, todoStarted, todoFacts, todosForYouCount, waitsLine, parseNotBefore, notBeforeText, todosNoteImages, questionRefusal, questionNote} from "./todos.mjs";
 import {parseAttention, CATCH_UP_REASONS, catchUpDigest} from "./catchup.mjs";
 import {resultHashes} from "../tools/report-result.mjs";
 import {DEFAULT_APP, DEFAULT_APPS, currentApp} from "../tools/apps.mjs";
@@ -496,7 +496,11 @@ export function jiraArgs(argv, cmd) {
   return {method: "POST", path: "/v1/jira", body: {host: j.host, lists: j.lists}};
 }
 // The --todo-* commands (#1856): the To-do panel's list of things only the person can do, and investigation results.
-//   --todo-add "<title>" [--detail "<text>" | --detail-file <path>] [--kind for-you|result|for-claude|open] [--app <id>] [--note <n>]
+//   --todo-add "<title>" [--why "<line>"] [--step "<step>"]... [--done-when "<line>"] [--kind for-you|result|for-claude|open]
+//              [--app <id>] [--note <n>]          the detail as parts (to-do #283): a short Why, numbered steps, Done when;
+//              [--detail "<text>" | --detail-file <path>]  or free text instead (markdown: lists, `code`, links). A --detail
+//                                                over 300 characters on one line with "Steps:" or "1) … 2)" in it is cut
+//                                                into the parts at its labels, or refused with a hint naming these flags
 //              [--waits-on <list>]               it waits on those (#1953): "52,#53,agent:<id>,change:<id>" (a to-do number, an agent
 //                                                or a change: that wait ends when the change is merged, #1977)
 //              [--order <n>]                     a soft step number (1 to 9999): ready rows with one come first, ascending
@@ -507,8 +511,8 @@ export function jiraArgs(argv, cmd) {
 //              [--from-msg <n>] [--from-agent <agents row id>] [--repo <name>] [--branch <name>] [--worktree <abs path>]
 //              [--change <changes id>] [--url <https link>] [--commit <sha>[,<sha>]] [--files <path>[,<path>]]
 //              Run inside a linked git worktree (an agent's), its repo, branch and worktree are filled in when not given;
-//              --worktree <path> fills the repo and branch from that path. A for-you or for-claude row needs --detail (why it
-//              exists and the exact steps); --no-detail adds it without one on purpose and prints a warning.
+//              --worktree <path> fills the repo and branch from that path. A for-you or for-claude row needs --why/--step (or
+//              --detail): why it exists and the exact steps; --no-detail adds it without one on purpose and prints a warning.
 //   --todo-done <id> [--force] / --todo-undo <id> / --todo-delete <id>   a started row (a worker is on it) is refused
 //                                                 without --force: it ticks itself when the work lands (todos.mjs `work`).
 //                                                 On a source's row (issue, plan, ci), --force dismisses it instead (to-do #255)
@@ -562,6 +566,17 @@ export function todoArgs(argv, cmd, place = todoGitPlace, cwd = process.cwd()) {
     const file = flag("--detail-file", "");
     let detail; if (file) { try { detail = fs.readFileSync(file, "utf8"); } catch (err) { throw new Error("cannot read " + file + ": " + err.message); } } else if (has("--detail")) detail = flag("--detail", "");
     const body = {title: String(arg).trim(), ...(detail != null ? {detail} : {})};
+    if (has("--why") || has("--step") || has("--done-when")) { // to-do #283: the detail as parts
+      if (detail != null) throw new Error("--todo-add: give --detail or --why/--step/--done-when, not both");
+      for (const [f, k] of [["--why", "why"], ["--done-when", "doneWhen"]]) if (has(f)) body[k] = String(flag(f, "")).trim();
+      const steps = P.all("--step").map(x => String(x).trim()).filter(Boolean);
+      if (steps.length) body.steps = steps;
+    } else if (detail != null && todoRunOn(detail) && detail.trim().length > TODO_RUNON_MIN) { // a run-on detail: cut it, or refuse
+      const parts = todoSplitDetail(detail);
+      if (!parts) throw new Error("--todo-add: this detail is one long line with steps in it; " + TODO_PARTS_HINT);
+      delete body.detail;
+      Object.assign(body, parts);
+    }
     if (has("--kind")) body.kind = flag("--kind", "");
     if (has("--app")) body.app = flag("--app", "");
     if (has("--note")) { const n = String(flag("--note", "")).replace(/^#/, ""); if (!/^\d+$/.test(n)) throw new Error("--note takes a note number: --note 3190"); body.note = +n; }
@@ -572,7 +587,7 @@ export function todoArgs(argv, cmd, place = todoGitPlace, cwd = process.cwd()) {
     if (has("--attention")) body.attention = attentionArg(flag("--attention", ""));
     if (has("--not-before")) body.notBefore = notBeforeArg(flag("--not-before", ""), "--not-before");
     const kind = String(body.kind || "for-you");
-    if (!String(detail || "").trim() && ["for-you", "for-me", "for-claude", "for-ai"].includes(kind)) {
+    if (!String(detail || "").trim() && !body.why && !body.steps && !body.doneWhen && ["for-you", "for-me", "for-claude", "for-ai"].includes(kind)) {
       if (!has("--no-detail")) throw new Error("--todo-add: a " + kind + " to-do needs a detail: " + TODO_NO_DETAIL_MSG);
       body.noDetail = true;
     }
@@ -3462,7 +3477,7 @@ const server = http.createServer(async (req, res) => {
     if (r.changed && wasMine && (b.action === "done" || b.action === "delete")) badgeChanged(); // one less waiting on him (should-fix 1)
     return json(res, 200, {last: box.last, todo: r.todo && todosRow(box, r.todo.id)});
   }
-  if (url.pathname === "/v1/todos") { // the To-do panel (#1856): GET ?since=last from the apps; POST {title, detail?, kind?, app?, note?, from?, noDetail?} only from a process on this Mac (--todo-add)
+  if (url.pathname === "/v1/todos") { // the To-do panel (#1856): GET ?since=last from the apps; POST {title, detail? or why?/steps?/doneWhen?, kind?, app?, note?, from?, noDetail?} only from a process on this Mac (--todo-add)
     if (req.method === "GET") { const v = todosView(todosSettled(null), url.searchParams.get("since"), {changes: changesHint.rows ? changesCached() : null}); if (changesHintOn()) v.changes = changesHint.last; return json(res, 200, v); } // the Changes hint (#1977): only while rows exist, or the filters hide some (#1998)
     if (req.method === "POST") {
       const why = localCallerError(req);

@@ -763,7 +763,7 @@ test("todos from: a branch gets its change once one is upserted (settle); two ca
 
 test("todos CLI: --from-* and link flags; --no-detail; the worktree auto-fill; explicit flags win", () => {
   const ta = (argv, place = () => null) => todoArgsAt(argv, "--todo-add", place, "/cwd");
-  assert.throws(() => ta(["--todo-add", "Pick the change"]), e => e.message.includes("add --detail with why it exists and the exact steps"));
+  assert.throws(() => ta(["--todo-add", "Pick the change"]), e => e.message.includes("add why it exists and the exact steps: --why"));
   assert.throws(() => ta(["--todo-add", "T", "--kind", "for-claude"]), /needs a detail/);
   assert.deepEqual(ta(["--todo-add", "T", "--no-detail"]).body, {title: "T", noDetail: true});
   assert.deepEqual(ta(["--todo-add", "T", "--kind", "result"]).body, {title: "T", kind: "result"});
@@ -803,7 +803,7 @@ test("bridge: --todo-add from an agent's worktree stores from; the bare title is
   const H = {"content-type": "application/json"};
   const get = async () => (await (await fetch(B.base + "/v1/todos")).json()).todos;
   const bare = await cliIn({cwd: g.wt}, B.port, "--todo-add", "Pick the change for the first rework MR run on #69");
-  assert.equal(bare.code, 2); assert.match(bare.out, /add --detail with why it exists and the exact steps/);
+  assert.equal(bare.code, 2); assert.match(bare.out, /add why it exists and the exact steps: --why/);
   assert.equal((await fetch(B.base + "/v1/todos", {method: "POST", headers: H, body: JSON.stringify({title: "bare", kind: "for-claude"})})).status, 400, "the route refuses it too");
   assert.equal((await fetch(B.base + "/v1/agents", {method: "POST", headers: H, body: JSON.stringify({id: "w9", event: "start", label: "Rework run"})})).status, 200);
   const ok = await cliIn({cwd: g.wt}, B.port, "--todo-add", "Pick the change", "--detail", "Why: run #69 made two. Steps: open both, pick one.", "--from-msg", "1999", "--from-agent", "w9", "--commit", "abc1234");

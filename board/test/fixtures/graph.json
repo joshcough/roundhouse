@@ -89,7 +89,7 @@
    "type": "todo",
    "todo": 12,
    "kind": "for-you",
-   "title": "Submit it for review tonight? Options: tonight | tomorrow morning",
+   "title": "Submit it for review tonight? Options: tonight | tomorrow morning (recommended)",
    "status": "ready",
    "app": "chat"
   },

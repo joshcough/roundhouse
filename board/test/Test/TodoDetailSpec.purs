@@ -31,6 +31,10 @@ spec = describe "to-do detail (#1999)" do
     (t <#> kindName) `shouldEqual` Just "For Claude"
     shortSha "abcdef1234" `shouldEqual` "abcdef1"
     (row """{"id": 1, "title": "Old"}""" <#> _.from) `shouldEqual` Just Nothing
+  it "decodes the parts (to-do #283): why, steps in order, doneWhen; empty ones dropped" do
+    let t = row """{"id": 4, "title": "T", "detail": "Why: w", "why": "w `x`", "steps": ["one", "", "two"], "doneWhen": "d"}"""
+    (t <#> \r -> [ show r.why, show r.steps, show r.doneWhen ]) `shouldEqual` Just [ show (Just "w `x`"), show [ "one", "two" ], show (Just "d") ]
+    (row """{"id": 5, "title": "Old", "detail": "x", "why": ""}""" <#> \r -> [ show r.why, show r.steps ]) `shouldEqual` Just [ show (Nothing :: Maybe String), show ([] :: Array String) ]
   it "links the stored change, with the Changes pane's ref and title when it has the row" do
     let t = row """{"id": 1, "title": "T", "from": {"change": "shop-api!41"}}"""
     (t >>= changeLink false []) `shouldEqual` Just { id: "shop-api!41", label: "shop-api!41", gone: false }

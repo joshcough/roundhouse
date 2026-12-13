@@ -2,7 +2,7 @@ import XCTest
 import CryptoKit
 @testable import BridgeChat
 
-/// Profiles (to-do #307): his work Mac through the relay, his home Mac straight over Tailscale, one tap apart.
+/// Profiles (to-do #307): one Mac through the relay, another straight over Tailscale, one tap apart.
 @MainActor
 final class ProfilesTests: XCTestCase {
     private var suite = ""
@@ -45,15 +45,15 @@ final class ProfilesTests: XCTestCase {
     }
 
     func testMigrationMakesOneProfileFromWhatWasThere() throws {
-        defaults.set("https://work-mac.tail1.ts.net:8787", forKey: "bridgeURL")
+        defaults.set("https://office.tail1.ts.net:8787", forKey: "bridgeURL")
         defaults.set("tok", forKey: "bridgeToken")
         defaults.set(true, forKey: "boardViaRelay")
         linkStore.saved = stored(1)
         let p = BridgeProfiles(store: store, defaults: defaults, link: makeLink())
         XCTAssertEqual(p.profiles.count, 1)
         let first = p.active
-        XCTAssertEqual(first.name, "work-mac")
-        XCTAssertEqual(first.url, "https://work-mac.tail1.ts.net:8787"); XCTAssertEqual(first.token, "tok")
+        XCTAssertEqual(first.name, "office")
+        XCTAssertEqual(first.url, "https://office.tail1.ts.net:8787"); XCTAssertEqual(first.token, "tok")
         XCTAssertTrue(first.viaRelay); XCTAssertEqual(first.pairing, stored(1))
         XCTAssertEqual(store.saved, p.list, "migrated into the store at once")
         // a second launch reads the store, never migrates again

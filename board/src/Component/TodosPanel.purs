@@ -20,7 +20,7 @@ module Component.TodosPanel
 import Prelude
 
 import Bridge.Types.Change (Change)
-import Bridge.Types.Todo (Todo, TodoCounts, canTick, endedFlag, isCardQuestion, isExternal, shortSha, workChip)
+import Bridge.Types.Todo (Todo, TodoCounts, canTick, endedFlag, isCardQuestion, isExternal, shortSha, stepAt, stepsProgress, workChip)
 import Component.Markdown as Markdown
 import Component.Refs (RefCtx, refChips, refsHtml)
 import Component.AgentsHelpers (atText)
@@ -32,14 +32,15 @@ import Component.TodosHelpers (SrcFilter, noFilter, Tab(..), changeLink, chipsOf
 import Component.View (button, domId, empty, picture, testId)
 import Data.Array (catMaybes, elem, filter, length, mapWithIndex, null)
 import Data.Map (Map)
+import Data.Map as M
 import Data.Maybe (Maybe(..), fromMaybe, isJust, maybe)
-import Data.String (joinWith)
+import Data.String (joinWith, trim)
 import Halogen.HTML as HH
 import Halogen.HTML.Events as HE
 import Halogen.HTML.Properties as HP
 import Utils.Time (ago, finishedText)
 
-type Props = { refs :: RefCtx, todos :: Array Todo, tab :: Tab, folded :: Boolean, filter :: String, now :: Number, cursor :: Maybe String, flash :: Maybe String, loaded :: Boolean, ticking :: Array Int, open :: Array Int, changes :: Array Change, changesLoaded :: Boolean, tz :: Number, src :: SrcFilter, oneTap :: Array String, pick :: Maybe { id :: Int, option :: String }, picking :: Array Int, pickError :: Maybe { id :: Int, text :: String }, counts :: Maybe TodoCounts, images :: Map String String, zoomed :: Array String }
+type Props = { refs :: RefCtx, todos :: Array Todo, tab :: Tab, folded :: Boolean, filter :: String, now :: Number, cursor :: Maybe String, flash :: Maybe String, loaded :: Boolean, ticking :: Array Int, stepDrafts :: Map String String, open :: Array Int, changes :: Array Change, changesLoaded :: Boolean, tz :: Number, src :: SrcFilter, oneTap :: Array String, pick :: Maybe { id :: Int, option :: String }, picking :: Array Int, pickError :: Maybe { id :: Int, text :: String }, counts :: Maybe TodoCounts, images :: Map String String, zoomed :: Array String }
 
 -- | The rows the From chips and the repo menu let through (docs/plans/2026-12-10-todo-sources.md): the tabs' counts, the
 -- | list and the cursor all use these.
@@ -141,7 +142,7 @@ render p =
                 ]
             -- the badges, kind, status, priority and number: beside a short title, under a long one (one line with the badges)
             , HH.span [ cls [ "row-meta" ] ]
-                ( mapWithIndex (chip t) (chipsOf t) <> refChips p.refs t.title <> workChipHtml t <> endedChipHtml t <> picsChip t <>
+                ( mapWithIndex (chip t) (chipsOf t) <> refChips p.refs t.title <> workChipHtml t <> endedChipHtml t <> picsChip t <> stepsChip t <>
                     [ srcTag t
                     , case statusChip catchUp t of
                         Just s -> HH.span [ cls [ "q-status", toneClass s.tone ], HP.title (fromMaybe s.text t.doneNote), testId ("ai.todos.status." <> show t.id) ] [ HH.text s.text ]
@@ -245,9 +246,56 @@ render p =
     -- to-do #283: a short Why line, the steps as a numbered list, a Done-when line; each part's `code` and links as in chat
     parts r = HH.div [ cls [ "detail-text", "detail-parts" ], testId ("ai.todos.detail." <> show r.id) ] $ catMaybes
       [ r.why <#> \w -> HH.div [ cls [ "part", "part-why" ], testId ("ai.todos.why." <> show r.id) ] [ HH.span [ cls [ "part-k" ] ] [ HH.text "Why" ], Markdown.renderRefs p.refs w ]
-      , if null r.steps then Nothing else Just (HH.ol [ cls [ "part-steps" ], testId ("ai.todos.steps." <> show r.id) ] (map (\x -> HH.li_ [ Markdown.renderRefs p.refs x ]) r.steps))
+      , if null r.steps then Nothing
+        else if r.stepTicks then Just (HH.ol [ cls [ "part-steps", "step-checks" ], testId ("ai.todos.steps." <> show r.id) ] (mapWithIndex (stepRow r) r.steps))
+        else Just (HH.ol [ cls [ "part-steps" ], testId ("ai.todos.steps." <> show r.id) ] (map (\x -> HH.li_ [ Markdown.renderRefs p.refs x ]) r.steps))
       , r.doneWhen <#> \d -> HH.div [ cls [ "part", "part-done" ], testId ("ai.todos.donewhen." <> show r.id) ] [ HH.span [ cls [ "part-k" ] ] [ HH.text "Done when" ], Markdown.renderRefs p.refs d ]
       ]
+    -- to-do #295: a step's checkbox, its text, a "tells Claude" mark, and an input step's field (ticked by entering a value)
+    stepRow r i x =
+      let
+        st = stepAt r i
+        n = i + 1
+        sid = show r.id <> "." <> show n
+        busy = elem r.id p.ticking
+        draft = fromMaybe "" (M.lookup (show r.id <> ":" <> show n) p.stepDrafts)
+        blocked = not st.done && isJust st.input && trim draft == ""
+      in
+        HH.li [ cls [ "step", clsIf st.done "step-done" ], testId ("ai.todos.step." <> sid) ]
+          [ HH.button
+              [ cls [ "tick", "step-tick", clsIf busy "busy" ]
+              , HP.type_ HP.ButtonButton
+              , HP.attr (HH.AttrName "role") "checkbox"
+              , HP.attr (HH.AttrName "aria-checked") (if st.done then "true" else "false")
+              , HP.attr (HH.AttrName "aria-label") ((if st.done then "Un-tick step " else "Tick step ") <> show n <> " of #" <> show r.id)
+              , HP.title (if st.done then "Un-tick this step" else if blocked then "Enter the value first" else if n == length r.steps || length (filter _.done r.stepState) == length r.steps - 1 then "Tick it: the last step closes the to-do" else if st.tell then "Tick it: Claude gets a message" else "Tick this step")
+              , HP.disabled (busy || blocked)
+              , HE.onClick \_ -> TickStep r.id n (not st.done)
+              , testId ("ai.todos.steptick." <> sid)
+              ]
+              [ HH.text (if st.done then "☑" else "☐") ]
+          , HH.div [ cls [ "step-body" ] ]
+              ( [ HH.span [ cls [ "step-n", "dim" ] ] [ HH.text (show n <> ".") ], Markdown.renderRefs p.refs x ]
+                  <> (if st.tell then [ HH.span [ cls [ "step-tell", "dim" ], HP.title "Ticking this step sends Claude a message", testId ("ai.todos.steptell." <> sid) ] [ HH.text "tells Claude" ] ] else [])
+                  <> case st.input of
+                    Just label | st.done -> [ HH.div [ cls [ "step-value" ], testId ("ai.todos.stepvalue." <> sid) ] [ HH.span [ cls [ "dim" ] ] [ HH.text (label <> ": ") ], HH.code_ [ HH.text (fromMaybe "" st.value) ] ] ]
+                    Just label ->
+                      [ HH.input
+                          [ cls [ "step-input" ]
+                          , HP.type_ HP.InputText
+                          , HP.value draft
+                          , HP.placeholder (label <> " (not for passwords or keys)")
+                          , HP.attr (HH.AttrName "aria-label") (label <> " for step " <> show n <> " of #" <> show r.id)
+                          , HP.attr (HH.AttrName "autocomplete") "off"
+                          , HP.disabled busy
+                          , HE.onValueInput (StepDraft r.id n)
+                          , HE.onValueChange (StepCommit r.id n)
+                          , testId ("ai.todos.stepinput." <> sid)
+                          ]
+                      ]
+                    Nothing -> []
+              )
+          ]
     line l = if l.command then HH.pre [ cls [ "cmd" ] ] [ HH.code_ [ HH.text l.words ] ] else Markdown.renderRefs p.refs l.words
   -- Catch up's box: marks the row seen (it moves to Done); every row has one here, an issue or a question card's too
   seenBox t =
@@ -286,6 +334,10 @@ render p =
     Nothing -> d
   endedChipHtml t = case endedFlag t of
     Just e | not catchUp -> [ HH.button [ cls [ "chip", "problem", "ended" ], HP.type_ HP.ButtonButton, HP.disabled (elem t.id p.ticking), HE.onClick \_ -> TickTodo t.id true, HP.title e.tip, testId ("ai.todos.ended." <> show t.id) ] [ HH.text e.text ] ]
+    _ -> []
+  -- to-do #295: how many of its steps are ticked; a tap opens its detail, where the checkboxes are
+  stepsChip t = case stepsProgress t of
+    Just n | not t.done -> [ HH.button [ cls [ "chip", "steps-chip" ], HP.type_ HP.ButtonButton, HE.onClick \_ -> ToggleTodo t.id, HP.title "Steps ticked: open it to tick the next", testId ("ai.todos.stepsdone." <> show t.id) ] [ HH.text (n <> " steps") ] ]
     _ -> []
   -- to-do #212: the row has pictures; a tap opens its detail, where they are
   picsChip t =

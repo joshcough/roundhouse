@@ -54,6 +54,9 @@ data Action
   | TokenKey KeyboardEvent
   | SaveToken
   | TickTodo Int Boolean
+  | TickStep Int Int Boolean -- to-do #295: a step's checkbox (row, step 1-based, ticked); an input step sends its field's value
+  | StepDraft Int Int String -- an input step's field as he types
+  | StepCommit Int Int String -- Enter in (or leaving) an input step's field: ticks the step with that value when it is not empty
   | DismissTodo Int -- a source's row (to-do #255): hidden until its source reports something new
   | PriorityTodo Int String -- his priority chip: the row's new level
   | SeenTodo Int

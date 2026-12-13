@@ -20,6 +20,11 @@ public enum TodoDetailID {
     public static func why(_ id: Int) -> String { "ai.todos.why.\(id)" }
     public static func steps(_ id: Int) -> String { "ai.todos.steps.\(id)" }
     public static func doneWhen(_ id: Int) -> String { "ai.todos.donewhen.\(id)" }
+    /// To-do #295: a step's checkbox, its "tells Claude" mark, an input step's field and its value once ticked (n 1-based).
+    public static func stepTick(_ id: Int, _ n: Int) -> String { "ai.todos.steptick.\(id).\(n)" }
+    public static func stepTell(_ id: Int, _ n: Int) -> String { "ai.todos.steptell.\(id).\(n)" }
+    public static func stepInput(_ id: Int, _ n: Int) -> String { "ai.todos.stepinput.\(id).\(n)" }
+    public static func stepValue(_ id: Int, _ n: Int) -> String { "ai.todos.stepvalue.\(id).\(n)" }
     public static let sheet = "ai.todos.sheet"
     public static let sheetTick = "ai.todos.sheet.tick"
     public static let sheetClose = "ai.todos.sheet.close"
@@ -67,6 +72,9 @@ struct TodoDetailView: View {
     /// The sheet: the waits and unblocks chips are drawn here too.
     var inSheet = false
     @Environment(\.bridgeChatTheme) private var theme
+    /// To-do #295: input steps' fields as typed, by step number.
+    @State private var drafts: [Int: String] = [:]
+    @FocusState private var focused: Int?
 
     private var line: Color { theme.border ?? Color.secondary.opacity(0.35) }
     private var dim: Color { theme.dim ?? .secondary }
@@ -113,11 +121,13 @@ struct TodoDetailView: View {
             if !t.steps.isEmpty {
                 VStack(alignment: .leading, spacing: 4) {
                     ForEach(Array(t.steps.enumerated()), id: \.offset) { i, s in
-                        HStack(alignment: .firstTextBaseline, spacing: 6) {
-                            Text("\(i + 1).").font(.footnote.monospacedDigit().weight(.semibold)).foregroundStyle(dim)
-                                .frame(minWidth: 18, alignment: .trailing)
-                            Text(TodoText.inline(s)).font(.footnote).textSelection(.enabled)
-                                .fixedSize(horizontal: false, vertical: true)
+                        if t.stepTicks { checkStep(i, s) } else {
+                            HStack(alignment: .firstTextBaseline, spacing: 6) {
+                                Text("\(i + 1).").font(.footnote.monospacedDigit().weight(.semibold)).foregroundStyle(dim)
+                                    .frame(minWidth: 18, alignment: .trailing)
+                                Text(TodoText.inline(s)).font(.footnote).textSelection(.enabled)
+                                    .fixedSize(horizontal: false, vertical: true)
+                            }
                         }
                     }
                 }
@@ -128,6 +138,64 @@ struct TodoDetailView: View {
         }
         .accessibilityElement(children: .contain)
         .accessibilityIdentifier(TodosID.detail(t.id))
+    }
+
+    /// To-do #295: a step with its checkbox. Ticking the last unticked one closes the row; a tell step's tick messages
+    /// Claude. An input step has a one-line field (never for a password or a key): its box waits for a value, and Return
+    /// in the field (or leaving it) ticks the step with that value, which goes to Claude.
+    private func checkStep(_ i: Int, _ s: String) -> some View {
+        let n = i + 1, st = t.stepAt(i)
+        let draft = drafts[n] ?? ""
+        let waiting = !st.done && st.input != nil && draft.trimmingCharacters(in: .whitespaces).isEmpty
+        return HStack(alignment: .firstTextBaseline, spacing: 6) {
+            Button {
+                Task { await store.tickStep(t.id, step: n, done: !st.done, value: st.done ? nil : drafts[n]) }
+            } label: {
+                Image(systemName: st.done ? "checkmark.square.fill" : "square").font(.body)
+                    .frame(minWidth: 28, minHeight: 28).contentShape(Rectangle())
+            }
+            .buttonStyle(.plain)
+            .disabled(waiting)
+            .accessibilityLabel(st.done ? "Un-tick step \(n)" : "Tick step \(n)")
+            .accessibilityValue(st.done ? "ticked" : "not ticked")
+            .accessibilityIdentifier(TodoDetailID.stepTick(t.id, n))
+            VStack(alignment: .leading, spacing: 4) {
+                HStack(alignment: .firstTextBaseline, spacing: 6) {
+                    Text("\(n).").font(.footnote.monospacedDigit().weight(.semibold)).foregroundStyle(dim)
+                    Text(TodoText.inline(s)).font(.footnote).textSelection(.enabled)
+                        .strikethrough(st.done, color: dim).foregroundStyle(st.done ? dim : .primary)
+                        .fixedSize(horizontal: false, vertical: true)
+                    if st.tell {
+                        Text("tells Claude").font(.caption2).foregroundStyle(dim)
+                            .padding(.horizontal, 6).overlay(Capsule().stroke(line))
+                            .accessibilityIdentifier(TodoDetailID.stepTell(t.id, n))
+                    }
+                }
+                if let label = st.input {
+                    if st.done {
+                        (Text(label + ": ").foregroundStyle(dim) + Text(st.value ?? "").font(.footnote.monospaced()))
+                            .font(.footnote).textSelection(.enabled)
+                            .accessibilityIdentifier(TodoDetailID.stepValue(t.id, n))
+                    } else {
+                        TextField(label + " (not for passwords or keys)", text: Binding(get: { drafts[n] ?? "" }, set: { drafts[n] = $0 }))
+                            .textFieldStyle(.roundedBorder).font(.footnote)
+                            .autocorrectionDisabled()
+                            .focused($focused, equals: n)
+                            .onSubmit { commit(n) }
+                            .onChange(of: focused) { was, now in if was == n && now != n { commit(n) } }
+                            .frame(maxWidth: 360)
+                            .accessibilityIdentifier(TodoDetailID.stepInput(t.id, n))
+                    }
+                }
+            }
+        }
+    }
+
+    /// Return in (or leaving) an input step's field: the step ticks with the value, when there is one.
+    private func commit(_ n: Int) {
+        let v = (drafts[n] ?? "").trimmingCharacters(in: .whitespaces)
+        guard !v.isEmpty, !t.stepAt(n - 1).done else { return }
+        Task { await store.tickStep(t.id, step: n, done: true, value: v); drafts[n] = nil }
     }
 
     private func part(_ label: String, _ text: String) -> some View {

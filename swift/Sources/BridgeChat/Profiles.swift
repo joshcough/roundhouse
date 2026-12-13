@@ -52,7 +52,8 @@ public struct KeychainBridgeProfileStore: BridgeProfileStore {
     public func save(_ l: BridgeProfileList) throws {
         SecItemDelete(query as CFDictionary)
         var q = query; q[kSecValueData as String] = try JSONEncoder().encode(l); q[kSecAttrAccessible as String] = kSecAttrAccessibleWhenUnlockedThisDeviceOnly
-        guard SecItemAdd(q as CFDictionary, nil) == errSecSuccess else { throw PhoneRelay.Failure.signing }
+        let st = SecItemAdd(q as CFDictionary, nil)
+        guard st == errSecSuccess else { throw NSError(domain: NSOSStatusErrorDomain, code: Int(st)) }
     }
     public func clear() { SecItemDelete(query as CFDictionary) }
 }
@@ -163,7 +164,7 @@ public final class BridgeProfiles: ObservableObject {
 
     private func set(_ key: String, _ v: String) { if v.isEmpty { defaults.removeObject(forKey: key) } else { defaults.set(v, forKey: key) } }
     private func persist() {
-        do { try store.save(list); error = nil } catch { self.error = "Profiles not saved to the Keychain." }
+        do { try store.save(list); error = nil } catch { self.error = "Profiles not saved to the Keychain (\((error as NSError).code)): they last until the app quits." }
     }
 }
 

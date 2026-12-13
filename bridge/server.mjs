@@ -2166,6 +2166,9 @@ let watchApp = "chat";
 const pushWatch = RPC_SECRET ? changeWatch({checkMs: +process.env.BRIDGE_PHONE_PUSH_MS || undefined, minMs: process.env.BRIDGE_PHONE_PUSH_MS ? 0 : undefined, log: m => console.log(m),
   read: p => rpcLoopback({method: "GET", path: p, app: watchApp, body: null}).then(r => r.status === 200 ? r.buf : null),
   send: b => PHONE.send("changed", b)}) : null;
+// Just started: whatever the phone holds may be old and nothing is watched yet. One `changed` ["*"] says so (the phone
+// drops its copies and watches again).
+if (RPC_SECRET) setTimeout(() => { if (PHONE.paired()) PHONE.send("changed", {paths: ["*"]}).catch(err => console.log("phone relay: changed not sent: " + err.message)); }, 1000).unref();
 if (RPC_SECRET) PHONE.on("watch", b => {
   const app = appBoardAppOf(b && b.app);
   if (app.error) return void console.log("phone relay: watch refused: " + app.error);

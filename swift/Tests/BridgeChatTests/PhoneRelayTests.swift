@@ -224,11 +224,103 @@ extension PhoneRelayTests {
     }
 }
 
-private final class FakeRelay: RelayTransport, @unchecked Sendable {
+extension PhoneRelayTests {
+    /// To-do #308: on the Roundhouse relay the phone holds a listener instead of polling; a read is asked once and then
+    /// answered from its copy until the bridge pushes `changed` for it (or the phone writes, or its watch runs out); a
+    /// closed listener falls back to polling.
+    @MainActor
+    func testListenerAndPushInsteadOfPolling() async throws {
+        let relay = ListeningRelay(), dev = SoftwareSigner()
+        let ch = PhoneRelay.channelKeys(shared: Data((0..<32).map { UInt8($0) }), secret: Data(repeating: 9, count: 32))
+        let store = MemoryStore()
+        store.saved = PhoneLink.Stored(relay: "https://relay.test", channel: ch, code: "ABCD-1234", deviceKey: Data([1]), approveKey: Data([2]), pairedAt: Date())
+        let link = PhoneLink(store: store, makeSigner: { _ in throw PhoneRelay.Failure.signing }, loadSigner: { _ in dev }, transport: { _ in relay })
+        link.rpcPollEvery = 0.01
+        let key = SymmetricKey(data: ch.key)
+        var types: [String] = []
+        var n = 0
+        let reply = { (b: [String: Any]) -> String in
+            let rid = b["rid"] as! String, etag = "E" + (b["path"] as! String).filter { $0.isLetter }
+            var body: [String: Any] = ["rid": rid, "i": 0, "n": 1, "status": 200, "type": "application/json", "etag": etag]
+            if b["etag"] as? String == etag { body["same"] = true } else { body["z"] = "deflate-raw"; body["data"] = "q1YqSS0uUbIyrAUA" } // {"test":1} deflated
+            n += 1
+            return try! PhoneRelay.seal(key, .toPhone, Data(PhoneRelay.json(["v": 1, "type": "rpc-reply", "id": PhoneRelay.randomId(), "t": PhoneRelay.nowMs(), "body": body]).utf8))
+        }
+        relay.onPost = { topic, body in
+            guard topic == ch.toBridge, let plain = PhoneRelay.open(key, .toBridge, body),
+                  let env = try? JSONSerialization.jsonObject(with: plain) as? [String: Any], let bj = env["bodyJson"] as? String,
+                  let b = try? JSONSerialization.jsonObject(with: Data(bj.utf8)) as? [String: Any] else { return }
+            types.append(env["type"] as! String)
+            guard env["type"] as? String == "rpc" else { return }
+            let r = reply(b)
+            if relay.open { relay.push("p\(n)", r) } else { relay.add(ch.toPhone, r) }
+        }
+        let a = try await link.rpc(method: "GET", path: "/v1/status", app: "chat", body: nil)
+        XCTAssertEqual(String(decoding: a.body, as: UTF8.self), "{\"test\":1}")
+        XCTAssertTrue(link.live); XCTAssertEqual(relay.polls, 0, "the answer came over the listener: no poll")
+        XCTAssertEqual(types, ["watch", "rpc"], "a watch first, then the call")
+        // asked again: answered here, nothing sent
+        let a2 = try await link.rpc(method: "GET", path: "/v1/status", app: "chat", body: nil)
+        XCTAssertEqual(a2, a); XCTAssertEqual(types.count, 2); XCTAssertEqual(link.localAnswers, 1)
+        // the bridge says the status changed: the next read asks (with its etag), then it is fresh again
+        relay.push("c1", try PhoneRelay.seal(key, .toPhone, Data(PhoneRelay.json(["v": 1, "type": "changed", "id": PhoneRelay.randomId(), "t": PhoneRelay.nowMs(), "body": ["paths": ["/v1/status"]]]).utf8)))
+        try await Task.sleep(nanoseconds: 50_000_000)
+        _ = try await link.rpc(method: "GET", path: "/v1/status", app: "chat", body: nil)
+        XCTAssertEqual(types, ["watch", "rpc", "rpc"])
+        _ = try await link.rpc(method: "GET", path: "/v1/status", app: "chat", body: nil)
+        XCTAssertEqual(types.count, 3)
+        // the bridge started again ("*"): every copy is old, and the next call watches again
+        relay.push("c2", try PhoneRelay.seal(key, .toPhone, Data(PhoneRelay.json(["v": 1, "type": "changed", "id": PhoneRelay.randomId(), "t": PhoneRelay.nowMs(), "body": ["paths": ["*"]]]).utf8)))
+        try await Task.sleep(nanoseconds: 50_000_000)
+        _ = try await link.rpc(method: "GET", path: "/v1/status", app: "chat", body: nil)
+        XCTAssertEqual(types, ["watch", "rpc", "rpc", "watch", "rpc"])
+        types = Array(types.prefix(3))
+        // a path the bridge does not push (Jira) is always asked
+        _ = try await link.rpc(method: "GET", path: "/v1/jira", app: "chat", body: nil)
+        _ = try await link.rpc(method: "GET", path: "/v1/jira", app: "chat", body: nil)
+        XCTAssertEqual(types.count, 5)
+        // a write: every copy is asked again
+        _ = try await link.rpc(method: "POST", path: "/v1/terminal", app: "chat", body: "{\"text\":\"hi\"}")
+        _ = try await link.rpc(method: "GET", path: "/v1/status", app: "chat", body: nil)
+        XCTAssertEqual(types.count, 7)
+        // the watch runs out: renewed before the next call
+        link.watchRenew = 0
+        _ = try await link.rpc(method: "GET", path: "/v1/status", app: "chat", body: nil)
+        XCTAssertEqual(Array(types.suffix(2)), ["watch", "rpc"])
+        link.watchRenew = 240
+        // the listener closes: back to polling, and no copy is trusted
+        relay.close()
+        try await Task.sleep(nanoseconds: 50_000_000)
+        XCTAssertFalse(link.live)
+        _ = try await link.rpc(method: "GET", path: "/v1/status", app: "chat", body: nil)
+        XCTAssertGreaterThan(relay.polls, 0, "answered by polling")
+    }
+}
+
+/// A relay with a listener: push() delivers a message on it at once; close() ends it.
+private final class ListeningRelay: FakeRelay {
+    var polls = 0
+    var onMessage: (@Sendable (String, String) -> Void)?
+    var onClose: (@Sendable () -> Void)?
+    var open = false
+    final class L: RelayListener { func cancel() {} }
+    override func poll(_ topic: String, since: String) async throws -> [(id: String, message: String)] { polls += 1; return try await super.poll(topic, since: since) }
+    override func listen(_ topic: String, since: String, onMessage: @escaping @Sendable (String, String) -> Void, onClose: @escaping @Sendable () -> Void) -> RelayListener? {
+        guard !closedOnce else { return nil }
+        self.onMessage = onMessage; self.onClose = onClose; open = true
+        return L()
+    }
+    var closedOnce = false
+    func push(_ id: String, _ body: String) { onMessage?(id, body) }
+    func close() { open = false; closedOnce = true; onClose?() }
+}
+
+private class FakeRelay: RelayTransport, @unchecked Sendable {
     var topics: [String: [String]] = [:]
     var onPost: ((String, String) -> Void)?
     func add(_ topic: String, _ body: String) { topics[topic, default: []].append(body) }
     func post(_ topic: String, _ body: String) async throws { add(topic, body); onPost?(topic, body) }
+    func listen(_ topic: String, since: String, onMessage: @escaping @Sendable (String, String) -> Void, onClose: @escaping @Sendable () -> Void) -> RelayListener? { nil }
     func poll(_ topic: String, since: String) async throws -> [(id: String, message: String)] {
         let all = (topics[topic] ?? []).enumerated().map { (id: String(format: "m%06d", $0.offset + 1), message: $0.element) }
         return since.hasPrefix("m") ? all.filter { $0.id > since } : all

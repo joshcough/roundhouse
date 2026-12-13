@@ -139,7 +139,7 @@ public enum PhoneRelay {
         public let data: String
     }
     public static let rpcMaxParts = 96
-    public enum Incoming: Equatable { case prompt(Prompt), closed(String), paired(code: String, pid: String), rpcReply(RpcPart), other(String) }
+    public enum Incoming: Equatable { case prompt(Prompt), closed(String), paired(code: String, pid: String), rpcReply(RpcPart), changed([String]), other(String) }
     public static func read(_ key: SymmetricKey, _ body: String) -> Incoming? {
         guard let plain = open(key, .toPhone, body),
               let o = try? JSONSerialization.jsonObject(with: plain) as? [String: Any], (o["v"] as? Int) == 1,
@@ -151,6 +151,11 @@ public enum PhoneRelay {
             return .prompt(Prompt(ask: s("ask"), kind: s("kind"), tool: s("tool"), what: s("what"), command: s("command"), reason: s("reason"),
                                   repo: s("repo"), worker: s("worker"), expiresAt: exp, allowable: (b["allowable"] as? Bool) == true, ph: b64u(sha256(plain))))
         case "closed": return .closed(s("ask"))
+        case "changed":
+            // the bridge's push (bridge/phonerelay.mjs changeWatch): the board paths whose answers moved
+            guard let paths = b["paths"] as? [String], paths.count <= 16 else { return nil }
+            // "*": the bridge started again and watches nothing yet: every copy is old, and the phone watches again
+            return .changed(paths.filter { ($0.hasPrefix("/v1/") && $0.count <= 64) || $0 == "*" })
         case "paired": return .paired(code: s("code"), pid: s("pid"))
         case "rpc-reply":
             guard let i = (b["i"] as? NSNumber)?.intValue, let n = (b["n"] as? NSNumber)?.intValue, let st = (b["status"] as? NSNumber)?.intValue,
@@ -228,7 +233,14 @@ public struct EnclaveSigner: PhoneSigner {
 public protocol RelayTransport {
     func post(_ topic: String, _ body: String) async throws
     func poll(_ topic: String, since: String) async throws -> [(id: String, message: String)]
+    /// A held-open listener on a topic (the Roundhouse relay's GET /<topic>/ws): the kept messages after `since`, then
+    /// each new one, to `onMessage(id, body)`; `onClose` once when it ends. nil: this relay has none (ntfy.sh), so poll.
+    func listen(_ topic: String, since: String, onMessage: @escaping @Sendable (String, String) -> Void, onClose: @escaping @Sendable () -> Void) -> RelayListener?
 }
+public extension RelayTransport {
+    func listen(_ topic: String, since: String, onMessage: @escaping @Sendable (String, String) -> Void, onClose: @escaping @Sendable () -> Void) -> RelayListener? { nil }
+}
+public protocol RelayListener: AnyObject { func cancel() }
 
 /// The relay's HTTP side (ntfy's API): POST /<topic> with the text body, GET /<topic>/json?poll=1&since=… as NDJSON.
 public struct PhoneRelayClient: RelayTransport {
@@ -251,11 +263,73 @@ public struct PhoneRelayClient: RelayTransport {
         guard (200..<300).contains(code) else { throw PhoneRelay.Failure.relay(code) }
         return Self.parse(d.prefix(256 * 1024))
     }
+    /// A WebSocket on the Roundhouse relay (never ntfy.sh: there the phone polls, as before). It says "ping" every 45 s
+    /// (the relay answers without waking: Cloudflare closes a silent socket after about 100 s).
+    public func listen(_ topic: String, since: String, onMessage: @escaping @Sendable (String, String) -> Void, onClose: @escaping @Sendable () -> Void) -> RelayListener? {
+        guard base != "https://ntfy.sh", var c = URLComponents(string: base + "/" + topic + "/ws") else { return nil }
+        c.scheme = c.scheme == "https" ? "wss" : "ws"
+        c.queryItems = [URLQueryItem(name: "since", value: since)]
+        guard let url = c.url else { return nil }
+        let l = SocketListener(task: session.webSocketTask(with: url), onMessage: onMessage, onClose: onClose)
+        l.start()
+        return l
+    }
     static func parse(_ d: Data) -> [(id: String, message: String)] {
         String(decoding: d, as: UTF8.self).split(separator: "\n").prefix(200).compactMap { line in
             guard let o = try? JSONSerialization.jsonObject(with: Data(line.utf8)) as? [String: Any], (o["event"] as? String) == "message",
                   let id = o["id"] as? String, let m = o["message"] as? String else { return nil }
             return (id, m)
         }
+    }
+}
+
+/// One URLSessionWebSocketTask: reads until it fails, then calls onClose once.
+final class SocketListener: RelayListener, @unchecked Sendable {
+    let task: URLSessionWebSocketTask
+    let onMessage: @Sendable (String, String) -> Void
+    let onClose: @Sendable () -> Void
+    private let lock = NSLock()
+    private var ended = false
+    private var pinger: Task<Void, Never>?
+    init(task: URLSessionWebSocketTask, onMessage: @escaping @Sendable (String, String) -> Void, onClose: @escaping @Sendable () -> Void) {
+        self.task = task; self.onMessage = onMessage; self.onClose = onClose
+    }
+    func start() {
+        task.resume()
+        receive()
+        pinger = Task { [weak self] in
+            while !Task.isCancelled {
+                try? await Task.sleep(nanoseconds: 45_000_000_000)
+                guard let self, !self.isEnded else { return }
+                self.task.send(.string("ping")) { _ in }
+            }
+        }
+    }
+    private var isEnded: Bool { lock.lock(); defer { lock.unlock() }; return ended }
+    private func end() {
+        lock.lock(); let was = ended; ended = true; lock.unlock()
+        guard !was else { return }
+        pinger?.cancel()
+        task.cancel(with: .normalClosure, reason: nil)
+        onClose()
+    }
+    private func receive() {
+        task.receive { [weak self] result in
+            guard let self else { return }
+            switch result {
+            case .failure: self.end()
+            case .success(let m):
+                if case .string(let text) = m, text.utf8.count <= 16384,
+                   let o = try? JSONSerialization.jsonObject(with: Data(text.utf8)) as? [String: Any], (o["event"] as? String) == "message",
+                   let id = o["id"] as? String, let body = o["message"] as? String { self.onMessage(id, body) }
+                if !self.isEnded { self.receive() }
+            }
+        }
+    }
+    func cancel() {
+        lock.lock(); let was = ended; ended = true; lock.unlock()
+        guard !was else { return }
+        pinger?.cancel()
+        task.cancel(with: .normalClosure, reason: nil)
     }
 }

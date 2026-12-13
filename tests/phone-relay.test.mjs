@@ -528,9 +528,10 @@ test("live: on the Roundhouse relay the bridge holds a WebSocket instead of poll
   await relay.post(phone.ch.toBridge, phone.envelope(phone.ch.key, "watch", {app: "chat"}));
   await sleep(400);
   const changed = () => relay.messages(phone.ch.toPhone).map(m => R.open(phone.ch.key, "to-phone", m)).filter(o => o && o.env.type === "changed").map(o => o.env.body);
-  assert.deepEqual(changed(), [], "nothing changed yet: nothing pushed");
+  assert.deepEqual(await until(() => changed()[0]), {paths: ["*"]}, "just started: the phone's copies are old");
+  assert.equal(changed().length, 1, "nothing changed yet: nothing else pushed");
   assert.equal((await b.req("POST", "/v1/status", local, {text: "building the relay", app: "chat"})).status, 200);
-  const c = await until(() => changed()[0]);
+  const c = await until(() => changed()[1]);
   assert.ok(c.paths.includes("/v1/status"), JSON.stringify(c));
   // today's usage, from the relay, in the keyed board's status
   const st = await until(async () => { const s = (await b.keyed("GET", "/v1/status")).json; return s && s.phone && s.phone.usage ? s : null; });

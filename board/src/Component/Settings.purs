@@ -3,8 +3,9 @@
 -- | one more field in SettingsView. The gear carries a small dot when something wants him: amber while a phone
 -- | pairing is waiting, red when the last Pair / Forget was refused.
 -- |
--- | Bridge (to-do #290, bridge/settings.mjs): the relay's switches and address and Mac-confirm, each with where its value
--- | comes from and when it applies; the rest of the bridge's settings, read-only; Restart bridge. On the app's bundled
+-- | Bridge (to-do #290, bridge/settings.mjs): the relay's switches and address and Mac-confirm, each with one grey line
+-- | of what it does (the bridge's words, #312), and "Restart needed" only while a saved change waits; the rest of the
+-- | bridge's settings and where each value comes from, read-only; Restart bridge. On the app's bundled
 -- | board the same, read-only: the app changes them itself, signed with Face ID.
 -- |
 -- | Phone (docs/phone-approvals.md): the relay's one line, Pair a phone / Pair another phone / Forget phone, the pairing
@@ -138,7 +139,7 @@ phoneSection :: forall w. SettingsView -> Section w
 phoneSection v = { id: "phone", title: "Phone", body }
   where
   body = case v.phone of
-    Nothing -> [ HH.p [ cls [ "dim" ], testId "board.phoneOff" ] [ HH.text "Phone approvals are off on this bridge: Phone relay, under Bridge below, turns them on." ] ]
+    Nothing -> [ HH.p [ cls [ "dim" ], testId "board.phoneOff" ] [ HH.text "Your phone can't reach this Mac yet. To use it, turn on \"Approve Claude's requests from my phone\" under Bridge below." ] ]
     Just p ->
       [ HH.p [ cls [ "settings-line" ], testId "board.phoneLine", HP.attr (HH.AttrName "role") "status" ] [ HH.text (phoneLine p) ]
       , HH.div [ cls [ "settings-actions" ] ]
@@ -179,9 +180,9 @@ bridgeSection v = { id: "bridge", title: "Bridge", body }
           [ HH.div [ cls [ "settings-actions" ] ]
               [ if v.native then HH.text ""
                 else HH.button
-                  [ cls [ if b.restartNeeded then "send" else "chip" ], HP.type_ HP.ButtonButton, HE.onClick \_ -> BridgeRestart, HP.disabled (v.restarting || not b.supervised), testId "board.bridgeRestart" ]
+                  [ cls [ if b.restartNeeded then "send" else "chip" ], HP.type_ HP.ButtonButton, HE.onClick \_ -> BridgeRestart, HP.disabled (v.restarting || not b.supervised), HP.title (if b.supervised then "" else "This bridge was started by hand: restart it on the Mac."), testId "board.bridgeRestart" ]
                   [ HH.text "Restart bridge" ]
-              , HH.span [ cls [ "dim" ], testId "board.bridgeRestartLine", HP.attr (HH.AttrName "role") "status" ] [ HH.text (restartLine b v.restarting) ]
+              , HH.span [ cls (if b.restartNeeded && not v.restarting then [ "bridge-pending" ] else [ "dim" ]), testId "board.bridgeRestartLine", HP.attr (HH.AttrName "role") "status" ] [ HH.text (restartLine b v.restarting) ]
               ]
           ]
         <> (if v.native then [ HH.p [ cls [ "dim" ], testId "board.bridgeNative" ] [ HH.text "Change these in the app's Settings, Bridge (each change asks for Face ID)." ] ] else [])
@@ -189,6 +190,8 @@ bridgeSection v = { id: "bridge", title: "Bridge", body }
           [ HH.details [ cls [ "bridge-more" ], testId "board.bridgeMore" ]
               ( [ HH.summary_ [ HH.text "The rest (read-only)" ] ]
                   <> map (\r -> HH.div [ cls [ "bridge-ro" ] ] [ HH.span [ cls [ "dim" ] ] [ HH.text (r.label <> ": ") ], HH.text r.value ]) b.readOnly
+                  <> [ HH.p [ cls [ "dim" ] ] [ HH.text "Where each setting above comes from:" ] ]
+                  <> map (\s -> HH.div [ cls [ "bridge-ro" ], testId ("board.bridgeFrom." <> s.key) ] [ HH.span [ cls [ "dim" ] ] [ HH.text (s.label <> ": ") ], HH.text s.from ]) b.settings
                   <> (if b.precedence == "" then [] else [ HH.p [ cls [ "dim" ] ] [ HH.text ("Where a value comes from, first match: " <> b.precedence <> ".") ] ])
               )
           ]
@@ -201,7 +204,7 @@ bridgeSection v = { id: "bridge", title: "Bridge", body }
         "bool" ->
           HH.label [ cls [ "bridge-row" ] ]
             [ HH.input [ HP.type_ HP.InputCheckbox, HP.checked s.on, HP.disabled (locked s), HE.onChecked (BridgeToggle s.key), testId ("board.bridgeToggle." <> s.key) ]
-            , HH.text (" " <> s.label)
+            , HH.span [ cls [ "bridge-label" ] ] [ HH.text s.label ]
             ]
         _ ->
           HH.div [ cls [ "bridge-row" ] ]
@@ -217,5 +220,8 @@ bridgeSection v = { id: "bridge", title: "Bridge", body }
                 ]
             , if isJust v.bridgeUrl && not (locked s) then HH.button [ cls [ "chip" ], HP.type_ HP.ButtonButton, HE.onClick \_ -> BridgeUrlSave, testId "board.bridgeUrlSave" ] [ HH.text "Save" ] else HH.text ""
             ]
-    , HH.div [ cls [ "dim", "bridge-note" ] ] [ HH.text (settingNote s) ]
+    , if s.help == "" then HH.text "" else HH.div [ cls [ "dim", "bridge-note" ], testId ("board.bridgeHelp." <> s.key) ] [ HH.text s.help ]
+    , case settingNote s of
+        "" -> HH.text ""
+        n -> HH.div [ cls [ "bridge-note", if s.pending then "bridge-pending" else "dim" ], testId ("board.bridgeNote." <> s.key) ] [ HH.text n ]
     ]

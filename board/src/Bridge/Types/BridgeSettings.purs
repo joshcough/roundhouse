@@ -1,6 +1,7 @@
 -- | The bridge's own settings (bridge/settings.mjs, to-do #290): GET /v1/bridge/settings, read by the Settings sheet's
--- | Bridge section. Each setting says its value, where the value came from (flag, file, env, default), whether a flag
--- | pins it, whether it applies at once (live) and whether a saved value still waits for a restart (pending).
+-- | Bridge section. Each setting says its value, its words (label, help: the bridge's, so the board and the app say the
+-- | same), where the value came from (source, and `from` in his words), whether a flag pins it, whether it applies at
+-- | once (live) and whether a saved value still waits for a restart (pending).
 module Bridge.Types.BridgeSettings
   ( BridgeSettings
   , Setting
@@ -21,11 +22,13 @@ import Utils.Json (arr, bool, boolOr, field, obj, str, strOr)
 type Setting =
   { key :: String
   , label :: String
+  , help :: String
   , kind :: String
   , on :: Boolean
   , text :: String
   , raw :: String
   , source :: String
+  , from :: String
   , pinned :: Boolean
   , live :: Boolean
   , pending :: Boolean
@@ -52,11 +55,13 @@ decodeBridgeSettings j = do
       pure
         { key
         , label
+        , help: strOr "" s "help"
         , kind
         , on: fromMaybe false (v >>= toBoolean)
         , text: strOr (strOr "" s "value") s "shown"
         , raw: strOr "" s "value"
         , source: strOr "" s "source"
+        , from: strOr (sourceText (strOr "" s "source")) s "from"
         , pinned: boolOr false s "pinned"
         , live: boolOr false s "live"
         , pending: boolOr false s "pending"
@@ -73,24 +78,26 @@ decodeBridgeSettings j = do
     , precedence: strOr "" o "precedence"
     }
 
--- | Where a value came from, in his words.
+-- | Where a value came from, in his words (an older bridge sends no `from`). Shown only in the read-only part.
 sourceText :: String -> String
 sourceText = case _ of
-  "flag" -> "set by a flag on the bridge's command line"
-  "file" -> "saved here"
-  "env" -> "from the launch agent"
-  _ -> "default"
+  "flag" -> "set by a flag when the bridge starts (change it there)"
+  "file" -> "saved from the board or the app"
+  "env" -> "from the launch agent's setup"
+  _ -> "the default"
 
--- | The small line under a setting: where it came from, and when it applies.
+-- | The small line under a setting, only when there is something to do or know: locked by a flag, or a saved change
+-- | waiting for a restart. Otherwise nothing (what it does is its help line; where it comes from is in "The rest").
 settingNote :: Setting -> String
-settingNote s = sourceText s.source
-  <> (if s.pinned then "; change it on the command line" else "")
-  <> (if s.pending then "; waits for a restart" else if s.live then "; a change applies at once" else "; a change applies at the next restart")
+settingNote s
+  | s.pinned = "Locked: set by a flag when the bridge starts."
+  | s.pending = "Restart needed"
+  | otherwise = ""
 
--- | The line beside Restart bridge.
+-- | The line beside Restart bridge: empty unless a saved change waits (or it is restarting).
 restartLine :: BridgeSettings -> Boolean -> String
 restartLine b restarting
   | restarting = "Restarting… the board reconnects by itself."
-  | not b.supervised = "Not run by its launch agent: restart it on the Mac."
-  | b.restartNeeded = "Saved changes wait for a restart."
-  | otherwise = "Restarting takes a few seconds."
+  | b.restartNeeded && not b.supervised = "Restart needed: restart the bridge on the Mac to use your saved changes."
+  | b.restartNeeded = "Restart needed: your saved changes start working after a restart."
+  | otherwise = ""

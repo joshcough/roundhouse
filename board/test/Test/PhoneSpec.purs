@@ -73,7 +73,7 @@ spec = describe "Phone approvals (relay)" do
       has "testid=board.phonePair" f `shouldEqual` false
     it "unpaired: the line and Pair a phone; no Forget, no code" do
       let f = settingsFacts (sheet (view unpaired))
-      has "text=Phone approvals are on, no phone is paired." f `shouldEqual` true
+      has "text=No phone is paired yet. Pair one to answer Claude's requests from it." f `shouldEqual` true
       has "testid=board.phonePair" f `shouldEqual` true
       has "text=Pair a phone" f `shouldEqual` true
       has "testid=board.phoneForget" f `shouldEqual` false
@@ -97,7 +97,7 @@ spec = describe "Phone approvals (relay)" do
       Nothing -> fail "status does not decode"
   it "a paired phone and a pairing in progress decode into their lines" do
     case parse """{"phone": {"relay": "https://ntfy.sh", "paired": {"name": "iPhone", "code": "AB12-CD34", "pairedAt": 1}, "pairing": null}}""" >>= decodeStatus of
-      Just { phone: Just p } -> phoneLine p `shouldEqual` "Phone approvals: paired with iPhone (code AB12-CD34)."
+      Just { phone: Just p } -> phoneLine p `shouldEqual` "Paired with iPhone (code AB12-CD34). Claude's requests go to it."
       _ -> fail "phone does not decode"
     case parse """{"phone": {"relay": "https://ntfy.sh", "paired": null, "pairing": {"state": "failed", "expiresAt": 5, "why": "the typed code did not match the phone's"}}}""" >>= decodeStatus of
       Just { phone: Just p } -> phoneLine p `shouldEqual` "Pairing failed: the typed code did not match the phone's."

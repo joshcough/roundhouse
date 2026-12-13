@@ -52,7 +52,7 @@ Time Machine backs up `pairing.json` like any other file in your home folder. To
 With this on, the whole Roundhouse app works through the relay: chat (send and receive), notes, to-dos, answers to
 question cards, and phone approvals. No Tailscale, no LAN. It is off unless both of these are on:
 
-- **On the Mac:** **Phone relay** and **The app's board over the relay** ticked under Bridge in the board's Settings (or
+- **On the Mac:** **Approve Claude's requests from my phone** and **Use the whole app from my phone (through the relay)** ticked under Bridge in the board's Settings (or
   `--phone-relay on` **and** `--phone-relay-board on`, or `BRIDGE_PHONE_RELAY=on` and `BRIDGE_PHONE_RELAY_BOARD=on` in
   its launch agent's environment). Then restart the bridge.
   `--phone-relay-board` alone does nothing.
@@ -94,17 +94,21 @@ and says so in its log, so the board's traffic can never starve the approvals.
 
 ## Bridge settings from the board or the app
 
-The board's Settings (the gear) has a **Bridge** section, and the app's Settings has the same: **Phone relay**, **The
-app's board over the relay**, **Relay address** and **Allow on the board, confirmed in a Mac dialog** (`--mac-confirm`),
-the rest of the bridge's settings read-only, and **Restart bridge**. What they save goes to `<state>/settings.json`
+The board's Settings (the gear) has a **Bridge** section, and the app's Settings has the same: **Approve Claude's
+requests from my phone** (`--phone-relay`), **Use the whole app from my phone (through the relay)**
+(`--phone-relay-board`), **Relay server** (`--phone-relay-url`) and **Approve requests on this board (a Mac pop-up
+double-checks each one)** (`--mac-confirm`), each with one grey line of what it does, the rest of the bridge's settings
+read-only, and **Restart bridge**. The words (label and help line) come from the bridge (`BRIDGE_SETTINGS` in
+`bridge/settings.mjs`), so the board and the app always say the same. What they save goes to `<state>/settings.json`
 (mode 0600; `bridge/settings.mjs`).
 
-- **Where a value comes from**, first match wins: a flag on the bridge's command line (the board shows it locked: change
-  it there), then `<state>/settings.json`, then the launch agent's environment (`BRIDGE_PHONE_RELAY` and the others,
+- **Where a value comes from**, first match wins (shown per setting under "The rest", not on each row): a flag on the
+  bridge's command line (the board shows it locked: change it there), then `<state>/settings.json`, then the launch agent's environment (`BRIDGE_PHONE_RELAY` and the others,
   as before), then the default (off; ntfy.sh). Turning a switch off in Settings therefore beats `=on` in the launch
-  agent. Clearing the relay address takes it out of the file, so the launch agent's value (or ntfy.sh) applies again.
-- **When it applies:** Mac-confirm at once. The relay's three settings are read when the bridge starts, so each says
-  "waits for a restart" until you press **Restart bridge**.
+  agent. Clearing the relay server takes it out of the file, so the launch agent's value (or ntfy.sh) applies again.
+- **When it applies:** Mac-confirm at once. The relay's three settings are read when the bridge starts, so a saved change shows
+  **Restart needed** (and **Restart bridge** lights up) until you press it; with nothing waiting there are no restart
+  words at all.
 - **Restart bridge** answers first, then the bridge exits (code 75) and its launch agent (`KeepAlive`) starts it again;
   the board says "Restarting…" and reconnects by itself. A bridge not run by a launch agent (started in a Terminal)
   refuses, since nothing would start it again. `BRIDGE_SUPERVISED=1` or `0` overrides that check for another supervisor.

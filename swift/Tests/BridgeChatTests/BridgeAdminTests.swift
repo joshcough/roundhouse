@@ -22,8 +22,23 @@ final class BridgeAdminTests: XCTestCase {
         XCTAssertEqual(info.settings.first { $0.key == "phoneRelayUrl" }?.raw, "")
         XCTAssertGreaterThan(info.readOnly.count, 5)
         XCTAssertFalse(info.supervised)
-        XCTAssertEqual(info.settings[0].note, "default; a change applies at the next restart")
+        XCTAssertEqual(info.settings[0].label, "Approve Claude's requests from my phone")
+        XCTAssertFalse(info.settings[0].help.isEmpty, "every setting says what it does")
+        XCTAssertEqual(info.settings[0].note, "", "nothing waiting, nothing locked: no line under it")
+        XCTAssertEqual(info.settings[0].from, "the default")
         XCTAssertNil(BridgeSettingsInfo.decode(Data("{\"error\":{\"message\":\"no\"}}".utf8)), "a refusal is not settings")
+    }
+
+    func testTheLineUnderASettingOnlyWhenThereIsSomethingToKnow() throws {
+        func one(_ extra: String) throws -> BridgeSettingsInfo.Setting {
+            let j = "{\"settings\":[{\"key\":\"phoneRelay\",\"label\":\"L\",\"type\":\"bool\",\"value\":true,\"source\":\"file\"\(extra)}]}"
+            return try XCTUnwrap(BridgeSettingsInfo.decode(Data(j.utf8))?.settings.first)
+        }
+        XCTAssertEqual(try one(",\"pending\":true").note, "Restart needed")
+        XCTAssertEqual(try one(",\"pinned\":true").note, "Locked: set by a flag when the bridge starts.")
+        XCTAssertEqual(try one("").note, "")
+        XCTAssertEqual(try one("").from, "saved from the board or the app", "an older bridge sends no from")
+        XCTAssertTrue(try XCTUnwrap(BridgeSettingsInfo.decode(Data("{\"settings\":[{\"key\":\"phoneRelay\",\"label\":\"L\",\"type\":\"bool\",\"pending\":true}]}".utf8))).restartNeeded)
     }
 
     func testSignedTextMatchesNode() throws {

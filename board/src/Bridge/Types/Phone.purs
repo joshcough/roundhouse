@@ -71,9 +71,9 @@ phoneLine p = case p.paired, p.pairing of
   _, Just { state: "failed", why } -> "Pairing failed: " <> why <> "."
   _, Just { state: "cancelled", why } -> "Pairing cancelled: " <> why <> "."
   _, Just { state: "expired" } -> "The pairing code expired. Pair again if you want to."
-  Just ph, _ -> "Phone approvals: paired with " <> ph.name <> " (code " <> ph.code <> ")."
+  Just ph, _ -> "Paired with " <> ph.name <> " (code " <> ph.code <> "). Claude's requests go to it."
   Nothing, Just { state: "waiting" } -> "Scan this code with the Roundhouse app on your phone (it works for 5 minutes)."
-  Nothing, _ -> "Phone approvals are on, no phone is paired."
+  Nothing, _ -> "No phone is paired yet. Pair one to answer Claude's requests from it."
 
 -- | "Relay today: 12,345 requests (12.3% of the free daily limit)".
 usageLine :: Usage -> String

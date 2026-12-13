@@ -214,12 +214,56 @@
      "done": false,
      "source": "question",
      "ext": "question:note:n1",
+     "note": 636,
+     "images": [
+      {
+       "id": "img_abc123",
+       "w": 640,
+       "h": 480
+      },
+      {
+       "id": "img_def456",
+       "w": 320,
+       "h": 200
+      }
+     ],
+     "options": [
+      "ship",
+      "wait"
+     ],
+     "recommended": "ship",
+     "default": "wait",
+     "detail": "The build is green.",
      "tag": "Question",
      "actions": [
       "done",
       "delete"
      ],
      "ord": 10,
+     "tab": "forYou",
+     "blocked": false
+    },
+    {
+     "id": 23,
+     "title": "Row 23",
+     "kind": "for-you",
+     "created": 1799998620000,
+     "done": false,
+     "source": "question",
+     "ext": "question:note:n4",
+     "note": 640,
+     "options": [
+      "red",
+      "blue"
+     ],
+     "noRecommendation": "it is his taste",
+     "default": "red",
+     "tag": "Question",
+     "actions": [
+      "done",
+      "delete"
+     ],
+     "ord": 11,
      "tab": "forYou",
      "blocked": false
     },
@@ -250,7 +294,7 @@
       "done",
       "delete"
      ],
-     "ord": 11,
+     "ord": 12,
      "tab": "forYou",
      "blocked": true
     },
@@ -282,7 +326,7 @@
       "delete",
       "foryou"
      ],
-     "ord": 12,
+     "ord": 13,
      "tab": "open",
      "blocked": true
     },
@@ -348,8 +392,42 @@
       "done",
       "delete"
      ],
-     "ord": 13,
+     "ord": 14,
      "tab": "forYou",
+     "blocked": true
+    },
+    {
+     "id": 22,
+     "title": "Row 22",
+     "kind": "for-claude",
+     "created": 1799998680000,
+     "done": false,
+     "detail": "x",
+     "notBefore": 1800172800000,
+     "waits": [
+      {
+       "notBefore": 1800172800000,
+       "label": "from Jan 17 08:00"
+      }
+     ],
+     "depth": 1,
+     "chips": [
+      {
+       "kind": "time",
+       "id": "1800172800000",
+       "role": "from",
+       "text": "from Jan 17 08:00",
+       "tone": "plain"
+      }
+     ],
+     "tag": "Quick",
+     "actions": [
+      "done",
+      "delete",
+      "foryou"
+     ],
+     "ord": 15,
+     "tab": "forClaude",
      "blocked": true
     },
     {
@@ -367,7 +445,7 @@
       "undo",
       "delete"
      ],
-     "ord": 14,
+     "ord": 16,
      "tab": "catchUp",
      "blocked": false,
      "status": {
@@ -387,7 +465,7 @@
       "undo",
       "delete"
      ],
-     "ord": 15,
+     "ord": 17,
      "tab": "done",
      "blocked": false
     },
@@ -405,7 +483,7 @@
      "actions": [
       "delete"
      ],
-     "ord": 16,
+     "ord": 18,
      "tab": "done",
      "blocked": false
     },
@@ -425,7 +503,7 @@
       "undo",
       "delete"
      ],
-     "ord": 17,
+     "ord": 19,
      "tab": "done",
      "blocked": false,
      "status": {
@@ -447,7 +525,7 @@
      "outcome": "answered",
      "tag": "Question",
      "actions": [],
-     "ord": 18,
+     "ord": 20,
      "tab": "done",
      "blocked": false,
      "status": {
@@ -471,7 +549,7 @@
      "catchUp": "yours",
      "tag": "Plan",
      "actions": [],
-     "ord": 19,
+     "ord": 21,
      "tab": "catchUp",
      "blocked": false,
      "status": {
@@ -495,7 +573,7 @@
       "undo",
       "delete"
      ],
-     "ord": 20,
+     "ord": 22,
      "tab": "done",
      "blocked": false,
      "status": {
@@ -649,7 +727,24 @@
      ],
      "ord": 10,
      "tab": "forYou",
-     "blocked": false
+     "blocked": false,
+     "images": [
+      "img_abc123",
+      "img_def456"
+     ],
+     "recommended": "ship"
+    },
+    {
+     "id": 23,
+     "tag": "Question",
+     "actions": [
+      "done",
+      "delete"
+     ],
+     "ord": 11,
+     "tab": "forYou",
+     "blocked": false,
+     "noRecommendation": "it is his taste"
     },
     {
      "id": 11,
@@ -658,7 +753,7 @@
       "done",
       "delete"
      ],
-     "ord": 11,
+     "ord": 12,
      "tab": "forYou",
      "blocked": true,
      "chips": [
@@ -679,7 +774,7 @@
       "delete",
       "foryou"
      ],
-     "ord": 12,
+     "ord": 13,
      "tab": "open",
      "blocked": true,
      "chips": [
@@ -699,7 +794,7 @@
       "done",
       "delete"
      ],
-     "ord": 13,
+     "ord": 14,
      "tab": "forYou",
      "blocked": true,
      "chips": [
@@ -734,13 +829,34 @@
      ]
     },
     {
+     "id": 22,
+     "tag": "Quick",
+     "actions": [
+      "done",
+      "delete",
+      "foryou"
+     ],
+     "ord": 15,
+     "tab": "forClaude",
+     "blocked": true,
+     "chips": [
+      {
+       "kind": "time",
+       "id": "1800172800000",
+       "role": "from",
+       "text": "from Jan 17 08:00",
+       "tone": "plain"
+      }
+     ]
+    },
+    {
      "id": 13,
      "tag": "Quick",
      "actions": [
       "undo",
       "delete"
      ],
-     "ord": 14,
+     "ord": 16,
      "tab": "catchUp",
      "blocked": false,
      "status": {
@@ -755,7 +871,7 @@
       "undo",
       "delete"
      ],
-     "ord": 15,
+     "ord": 17,
      "tab": "done",
      "blocked": false
     },
@@ -765,7 +881,7 @@
      "actions": [
       "delete"
      ],
-     "ord": 16,
+     "ord": 18,
      "tab": "done",
      "blocked": false
     },
@@ -776,7 +892,7 @@
       "undo",
       "delete"
      ],
-     "ord": 17,
+     "ord": 19,
      "tab": "done",
      "blocked": false,
      "status": {
@@ -788,7 +904,7 @@
      "id": 17,
      "tag": "Question",
      "actions": [],
-     "ord": 18,
+     "ord": 20,
      "tab": "done",
      "blocked": false,
      "status": {
@@ -800,7 +916,7 @@
      "id": 18,
      "tag": "Plan",
      "actions": [],
-     "ord": 19,
+     "ord": 21,
      "tab": "catchUp",
      "blocked": false,
      "status": {
@@ -815,7 +931,7 @@
       "undo",
       "delete"
      ],
-     "ord": 20,
+     "ord": 22,
      "tab": "done",
      "blocked": false,
      "status": {

@@ -218,7 +218,7 @@ final class ServedContractTests: XCTestCase {
             XCTAssertEqual(t.chips.map(\.text), chips.map { $0["text"] as? String ?? "" }, "#\(t.id)")
             XCTAssertEqual(t.chips.map(\.warn), chips.map { ($0["tone"] as? String) == "warn" }, "#\(t.id)")
             XCTAssertEqual(t.chips.map(\.unblocks), chips.map { ($0["role"] as? String) == "unblocks" }, "#\(t.id)")
-            XCTAssertTrue(t.chips.allSatisfy(\.jumps), "#\(t.id)")
+            XCTAssertEqual(t.chips.map(\.jumps), chips.map { ["todo", "agent", "change"].contains($0["kind"] as? String ?? "") }, "#\(t.id)") // a start time (to-do #211) has no row to jump to
         }
         let u = dict(j, "unknown")
         let odd = try XCTUnwrap(try JSONDecoder().decode(TodosPage.self, from: data(u["chips"]!)).todos?.first)

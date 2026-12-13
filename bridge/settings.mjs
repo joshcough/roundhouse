@@ -18,15 +18,18 @@ export const SETTINGS_BODY_MAX = 4096;
 export const RESTART_EXIT = 75; // EX_TEMPFAIL: launchd's KeepAlive (true, or {SuccessfulExit: false}) starts it again
 
 // The settings the board and the app may change. type: bool | url. flag: the command-line flag ("value": --x on|off,
-// "presence": --x alone). live: applied without a restart.
+// "presence": --x alone). live: applied without a restart. label and help: the words the board and the app show (one
+// place, so both say the same; plain words: what it does for him, not where it is stored).
 export const BRIDGE_SETTINGS = [
-  {key: "phoneRelay", label: "Phone relay (phone approvals)", type: "bool", flag: "--phone-relay", flagKind: "value", env: "BRIDGE_PHONE_RELAY", live: false},
-  {key: "phoneRelayBoard", label: "The app's board over the relay", type: "bool", flag: "--phone-relay-board", flagKind: "value", env: "BRIDGE_PHONE_RELAY_BOARD", live: false},
-  {key: "phoneRelayUrl", label: "Relay address", type: "url", flag: "--phone-relay-url", flagKind: "value", env: "BRIDGE_PHONE_RELAY_URL", live: false},
-  {key: "macConfirm", label: "Allow on the board, confirmed in a Mac dialog", type: "bool", flag: "--mac-confirm", flagKind: "presence", env: "BRIDGE_MAC_CONFIRM", live: true},
+  {key: "phoneRelay", label: "Approve Claude's requests from my phone", help: "When Claude asks to do something, your paired phone gets the question and you can answer yes or no there.", type: "bool", flag: "--phone-relay", flagKind: "value", env: "BRIDGE_PHONE_RELAY", live: false},
+  {key: "phoneRelayBoard", label: "Use the whole app from my phone (through the relay)", help: "Chat, to-dos and notes work on your phone through the relay, with no Tailscale or home network. Needs the one above and your own relay server.", type: "bool", flag: "--phone-relay-board", flagKind: "value", env: "BRIDGE_PHONE_RELAY_BOARD", live: false},
+  {key: "phoneRelayUrl", label: "Relay server", help: "Your Cloudflare relay (or ntfy.sh when empty): it carries messages between this Mac and your phone. You won't need to change this.", type: "url", flag: "--phone-relay-url", flagKind: "value", env: "BRIDGE_PHONE_RELAY_URL", live: false},
+  {key: "macConfirm", label: "Approve requests on this board (a Mac pop-up double-checks each one)", help: "Allow works here on the board too; each time, a pop-up on the Mac asks you to confirm.", type: "bool", flag: "--mac-confirm", flagKind: "presence", env: "BRIDGE_MAC_CONFIRM", live: true},
 ];
 const DEF = Object.fromEntries(BRIDGE_SETTINGS.map(d => [d.key, d]));
 export const PRECEDENCE = "a command-line flag, then the settings file, then the launch agent's environment, then the default";
+// Where a value came from, in his words (the read-only part of the board and the app shows it, not each row).
+export const FROM_TEXT = {flag: "set by a flag when the bridge starts (change it there)", file: "saved from the board or the app", env: "from the launch agent's setup", default: "the default"};
 
 // A bool's text (a flag's value or an env var): on only for 1/on/true/yes; anything else is off.
 export const onText = v => ["1", "on", "true", "yes"].includes(String(v == null ? "" : v).trim().toLowerCase());
@@ -117,7 +120,7 @@ export function settingsChange(fileValues, body, flags = {}) {
 export function settingsView(resolved, running) {
   return BRIDGE_SETTINGS.map(d => {
     const r = resolved[d.key], run = running[d.key];
-    return {key: d.key, label: d.label, type: d.type, value: r.value, source: r.source, pinned: r.source === "flag", live: d.live,
+    return {key: d.key, label: d.label, help: d.help, type: d.type, value: r.value, source: r.source, from: FROM_TEXT[r.source] || FROM_TEXT.default, pinned: r.source === "flag", live: d.live,
       running: run, pending: !d.live && run !== r.value, ...(d.type === "url" ? {shown: relayUrl(r.value).url || r.value} : {})};
   });
 }

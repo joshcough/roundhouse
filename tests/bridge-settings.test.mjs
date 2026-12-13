@@ -74,6 +74,21 @@ test("the view: a saved relay setting is pending until a restart; the live one n
   assert.equal(by.phoneRelayUrl.shown, "https://ntfy.sh");
 });
 
+test("the words (#312): every setting has a plain label and one help line of what it does; where it came from in his words", () => {
+  const v = S.settingsView(S.resolveSettings({flags: {macConfirm: true}, file: {phoneRelay: true}, env: {BRIDGE_PHONE_RELAY_BOARD: "on"}}), {});
+  const by = Object.fromEntries(v.map(x => [x.key, x]));
+  assert.equal(by.phoneRelay.label, "Approve Claude's requests from my phone");
+  assert.equal(by.phoneRelayBoard.label, "Use the whole app from my phone (through the relay)");
+  assert.equal(by.phoneRelayUrl.label, "Relay server");
+  assert.match(by.phoneRelayUrl.help, /You won't need to change this/);
+  assert.equal(by.macConfirm.label, "Approve requests on this board (a Mac pop-up double-checks each one)");
+  for (const x of v) {
+    assert.ok(x.help && x.help.length < 160, x.key + ": one short help line");
+    assert.doesNotMatch(x.label + " " + x.help, /settings file|launch agent|--|BRIDGE_|env/, x.key + ": says what it does, not where it is stored");
+  }
+  assert.deepEqual(v.map(x => x.from), ["saved from the board or the app", "from the launch agent's setup", "the default", "set by a flag when the bridge starts (change it there)"]);
+});
+
 test("supervisor: launchd's job label, or BRIDGE_SUPERVISED; a Terminal window is not one", () => {
   assert.equal(S.supervisor({XPC_SERVICE_NAME: "com.example.bridge"}), "launchd");
   for (const x of ["", "0", "application.com.apple.Terminal.1234"]) assert.equal(S.supervisor({XPC_SERVICE_NAME: x}), "", x);

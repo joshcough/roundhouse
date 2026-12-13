@@ -16,8 +16,8 @@ import Control.Alt ((<|>))
 import Bridge.Api (ApiError(..), errorText, forgetToken)
 import Bridge.Native as Native
 import Bridge.NativeHelpers (attachMessage, cardsMessage, decodeAttachEvent, decodeNativeEvent, dictationMessage)
-import Data.Argonaut.Core (Json)
-import Bridge.MonadBridge (class MonadBridge, answerCard, decideCard, dismissTodo, phoneForget, phonePair, dropImageUrl, getImageUrl, getJson, reactNote, priorityTodo, reportWrong, stepTodo, sendMessage, sendReply, sendReplyTo, seenTodo, seenTodos, tickTodo, uploadShot)
+import Data.Argonaut.Core (Json, fromBoolean, fromString)
+import Bridge.MonadBridge (class MonadBridge, answerCard, decideCard, dismissTodo, phoneForget, phonePair, bridgeSettingsSave, bridgeRestart, dropImageUrl, getImageUrl, getJson, reactNote, priorityTodo, reportWrong, stepTodo, sendMessage, sendReply, sendReplyTo, seenTodo, seenTodos, tickTodo, uploadShot)
 import Component.ShotHelpers (Shot, canSendWith, outgoing, ready, room, tooMany)
 import Utils.Pictures as Pictures
 import Web.File.File (File)
@@ -34,6 +34,7 @@ import Component.JiraHelpers (JiraState, applyPage, availableLanes, jiraAvailabl
 import Component.JiraPanel as JiraPanel
 import Bridge.Types.Status (Hold, QuestionCard, Status, decodeStatus)
 import Bridge.Types.Phone (decodeQr)
+import Bridge.Types.BridgeSettings (BridgeSettings, decodeBridgeSettings)
 import Bridge.Types.Thread (ThreadRow, decodeThread)
 import Bridge.Types.Todo (Todo, TodoCounts, canTick, decodeTodo, decodeTodosPage, handActions, stepAt)
 import CSS.Class (cls, clsIf)
@@ -217,6 +218,12 @@ type State =
   -- | Phone approvals: the pairing QR code on screen (POST /v1/phone/pair's answer), and a refused request's words.
   , phoneQr :: Maybe { rows :: Array String, expiresAt :: Number }
   , phoneError :: Maybe String
+  -- | Settings, Bridge (to-do #290): GET /v1/bridge/settings's answer, a refused save's words, the relay address being
+  -- | typed (Nothing: not edited), and Restart bridge pressed (until the first good round after the bridge came back).
+  , bridge :: Maybe BridgeSettings
+  , bridgeError :: Maybe String
+  , bridgeUrl :: Maybe String
+  , bridgeRestarting :: Maybe Number -- when Restart bridge was pressed
   , settingsOpen :: Boolean -- the Settings sheet (the header gear, msgs #456 / #458)
   , images :: Map String String
   , zoomed :: Array String
@@ -362,6 +369,10 @@ initialState i =
   , cardError: Nothing
   , phoneQr: Nothing
   , phoneError: Nothing
+  , bridge: Nothing
+  , bridgeError: Nothing
+  , bridgeUrl: Nothing
+  , bridgeRestarting: Nothing
   , settingsOpen: false
   , images: M.empty
   , zoomed: []
@@ -474,7 +485,7 @@ header s =
 
 -- | The header's gear and the Settings sheet (Component.Settings): what they draw from the state.
 settingsView :: State -> Settings.SettingsView
-settingsView s = { phone: s.status >>= _.phone, phoneQr: s.phoneQr, phoneError: s.phoneError, open: s.settingsOpen }
+settingsView s = { phone: s.status >>= _.phone, phoneQr: s.phoneQr, phoneError: s.phoneError, open: s.settingsOpen, bridge: s.bridge, bridgeError: s.bridgeError, bridgeUrl: s.bridgeUrl, restarting: isJust s.bridgeRestarting, native: s.native }
 
 -- | The lane bar: one chip per lane, always all four in the same place (on = on screen). A chip SHOWS its lane
 -- | (un-hidden, and it takes the last place when not all fit). When every shown lane fits, a chip whose lane is on
@@ -1428,6 +1439,24 @@ handleAction = case _ of
     open <- H.gets (not <<< _.settingsOpen)
     H.modify_ _ { settingsOpen = open, keysOpen = false }
     liftEffect (focusById (if open then "settings-close" else "settings-btn"))
+    when open (handleAction BridgeLoad)
+  BridgeLoad -> do
+    r <- getJson "../v1/bridge/settings"
+    case r <#> decodeBridgeSettings of
+      Right (Just b) -> H.modify_ _ { bridge = Just b }
+      Right Nothing -> H.modify_ _ { bridgeError = Just "the bridge's settings were not understood" }
+      Left Missing -> H.modify_ _ { bridge = Nothing } -- an older bridge: no Bridge settings
+      Left e -> H.modify_ \st -> if isJust st.bridgeRestarting then st else st { bridgeError = Just (errorText e) }
+  BridgeToggle key on -> bridgeSave key (fromBoolean on)
+  BridgeUrlInput t -> H.modify_ _ { bridgeUrl = Just t }
+  BridgeUrlSave -> do
+    t <- H.gets _.bridgeUrl
+    for_ t \u -> bridgeSave "phoneRelayUrl" (fromString u)
+  BridgeRestart -> do
+    r <- bridgeRestart
+    case r of
+      Right _ -> H.modify_ \st -> st { bridgeRestarting = Just st.now, bridgeError = Nothing }
+      Left e -> H.modify_ _ { bridgeError = Just (errorText e) }
   HoldDecide id allow -> do
     s <- H.get
     when (s.status <#> _.macConfirm # fromMaybe false) $ for_ (find (\h -> h.id == id) (openHolds s)) \_ -> decide id allow
@@ -1675,6 +1704,16 @@ decide id allow = do
   done = do
     H.modify_ \st -> st { answering = delete id st.answering, answered = cons id st.answered }
     round [ PollStatus, PollThread ]
+
+-- | Save one bridge setting (to-do #290); the answer is the settings as they are now. A refusal (a pinned setting, a
+-- | bad address) says why in the Bridge section; the typed address stays for him to fix.
+bridgeSave :: forall o m. MonadAff m => MonadBridge m => String -> Json -> H.HalogenM State Action () o m Unit
+bridgeSave key v = do
+  r <- bridgeSettingsSave key v
+  case r of
+    Right j -> H.modify_ \st -> st { bridge = maybe st.bridge Just (decodeBridgeSettings j), bridgeError = Nothing, bridgeUrl = if key == "phoneRelayUrl" then Nothing else st.bridgeUrl }
+    Left e -> H.modify_ _ { bridgeError = Just (errorText e) }
+  round [ PollStatus ]
 
 -- | His pictures into the tray (at most maxShots in one message; only pictures), each uploaded at once (as the apps do):
 -- | the preview is the file itself, the path comes from POST /v1/shot. A picture taken off while it uploads is let go.
@@ -2140,6 +2179,10 @@ round polls = do
   when (refetchAfter { failuresBefore: s0.failures, ok: roundOk }) do
     s1 <- H.modify _ { agentsAllAt = 0.0, changesAt = 0.0, todosLast = -1 }
     void $ roundOnce s1 ([ PollAgentsAll, PollTodos, PollStatus, PollThread, PollChanges ] <> (if todoGraphOn s1 then [ PollGraph ] else []))
+  -- Restart bridge: the first good round a few seconds after it was pressed is the bridge back (a missed outage too)
+  for_ s0.bridgeRestarting \at -> when (roundOk && s0.now - at > 4000.0) do
+    H.modify_ _ { bridgeRestarting = Nothing }
+    when s0.settingsOpen (handleAction BridgeLoad)
   loadImages
 
 roundOnce :: forall o m. MonadAff m => MonadBridge m => State -> Array Poll -> H.HalogenM State Action () o m Boolean

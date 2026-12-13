@@ -147,6 +147,17 @@ button.group { cursor: pointer; }
 .row-head .title { flex: 1 1 9em; min-width: min(9em, 100%); font-weight: 500; overflow-wrap: break-word; }
 .row .line { font-size: 13px; margin-top: 2px; }
 .row .step, .row .progress, .row .meta { font-size: 12px; margin-top: 2px; }
+/* to-do #301: the thin bar under a counting row (progress or a worker's steps); the fill takes the row's tone colour */
+.row .progress { display: flex; align-items: center; gap: 8px; }
+.row .progress .pbar { flex: 0 1 220px; height: 4px; border: 0; border-radius: 2px; background: var(--grid); overflow: hidden; -webkit-appearance: none; appearance: none; }
+.row .progress .pbar::-webkit-progress-bar { background: var(--grid); border-radius: 2px; }
+.row .progress .pbar::-webkit-progress-value { background: currentColor; border-radius: 2px; }
+.row .progress .pbar::-moz-progress-bar { background: currentColor; border-radius: 2px; }
+.details ol.agent-steps { margin: 2px 0 6px; padding-left: 4px; list-style: none; }
+.details ol.agent-steps li { margin: 2px 0; }
+.details ol.agent-steps li .tick { display: inline-block; width: 1.2em; color: var(--dim); }
+.details ol.agent-steps li.done { color: var(--dim); }
+.details ol.agent-steps li.done .tick { color: var(--ok); }
 .row .meta .quiet { color: var(--warn); } /* quiet 15 min or more: the time a stale claim has been sitting */
 .icon { width: 16px; text-align: center; flex: none; }
 .tone-green { color: var(--ok); } .tone-orange { color: var(--warn); } .tone-red { color: var(--bad); }
@@ -633,3 +644,12 @@ button.attach:disabled { opacity: .5; cursor: default; }
 .settings-error { margin: 10px 0 0; color: #ffb4b4; }
 .phone-qr { padding: 12px 0 0; }
 .phone-qr svg { display: block; background: #fff; shape-rendering: crispEdges; }
+/* to-do #290: Settings, Bridge: each setting with where its value comes from and when it applies; Restart bridge; the rest */
+.bridge-setting { margin: 0 0 10px; }
+.bridge-row { display: flex; align-items: center; gap: 6px; flex-wrap: wrap; }
+.bridge-row input[type=url] { flex: 1 1 180px; min-width: 0; background: var(--panel2); color: var(--text); border: 1px solid var(--grid); border-radius: 6px; padding: 5px 8px; font: inherit; }
+.bridge-row input:disabled { opacity: .6; }
+.bridge-note { font-size: 12px; margin: 2px 0 0 22px; }
+.bridge-more { margin: 12px 0 0; font-size: 13px; }
+.bridge-more summary { cursor: pointer; color: var(--dim); }
+.bridge-ro { margin: 4px 0 0; overflow-wrap: anywhere; }

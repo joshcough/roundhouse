@@ -24,6 +24,8 @@ module Bridge.MonadBridge
   , reportWrong
   , phonePair
   , phoneForget
+  , bridgeSettingsSave
+  , bridgeRestart
   ) where
 
 import Prelude
@@ -134,3 +136,11 @@ phonePair = postJson "../v1/phone/pair" (fromObject O.empty)
 
 phoneForget :: forall m. MonadBridge m => m (Either ApiError Json)
 phoneForget = postJson "../v1/phone/forget" (fromObject O.empty)
+
+-- | Bridge settings (Bridge.Types.BridgeSettings, to-do #290): POST /v1/bridge/settings {key: value} saves (null takes a
+-- | key out of the file); POST /v1/bridge/restart {} restarts it. The Mac's keyed board only.
+bridgeSettingsSave :: forall m. MonadBridge m => String -> Json -> m (Either ApiError Json)
+bridgeSettingsSave key v = postJson "../v1/bridge/settings" (fromObject (O.fromFoldable [ Tuple key v ]))
+
+bridgeRestart :: forall m. MonadBridge m => m (Either ApiError Json)
+bridgeRestart = postJson "../v1/bridge/restart" (fromObject O.empty)

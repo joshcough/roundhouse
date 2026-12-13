@@ -66,6 +66,8 @@ export const COMMANDS = {
   "--agent-queued": {pos: [ID()], flags: AGENT_ROW},
   "--agent-ship": {pos: [ID(), {name: "pending|installed|none", required: true, need: "--agent-ship needs pending, installed or none: --agent-ship <id> installed \"iPad + iPhone\""}, {name: "where"}], flags: {}},
   "--agent-progress": {pos: [ID(), {name: "done", type: "int", required: true, need: PROGRESS_NEED}, {name: "total", type: "int", need: PROGRESS_NEED}, {name: "last item"}], flags: {"--unit": V({arg: "word"})}},
+  "--agent-steps": {pos: [ID("id|worktree"), {name: "step", required: true, rest: true, need: "--agent-steps needs the steps: --agent-steps <id> \"Write the parser\" \"Add tests\" (none clears them)"}], flags: {}},
+  "--agent-step": {pos: [ID("id|worktree"), {name: "n", type: "int", required: true, need: "--agent-step needs the step's number: --agent-step <id> 2 [--undo]"}], flags: {"--undo": B}},
   "--agent-image": {pos: [ID("row id"), {name: "png|jpg", required: true, rest: true, need: "--agent-image needs a picture: --agent-image <row id> shot.png"}], flags: {}},
   "--agent-update": {pos: [ID()], flags: AGENT_ROW},
   "--agent-link-change": {pos: [ID("row id"), {name: "change id|none", required: true, need: "--agent-link-change needs the change id: --agent-link-change <row id> <change id> (none clears it)"}], flags: {}},

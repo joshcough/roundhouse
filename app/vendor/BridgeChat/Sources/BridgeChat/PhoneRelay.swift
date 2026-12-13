@@ -98,6 +98,10 @@ public enum PhoneRelay {
     public static func pairSigText(id: String, t: Int64, x: String, device: String, approve: String, name: String) -> String {
         ["rh1-pair", id, String(t), x, device, approve, name].joined(separator: "\n")
     }
+    /// Bridge settings and restart (bridge/phonerelay.mjs adminSigText, to-do #290): signed by the approve key (Face ID).
+    public static func adminSigText(pid: String, rid: String, op: String, args: String, t: Int64, n: String) -> String {
+        ["rh1-admin", "v1", pid, rid, op, b64u(sha256(Data(args.utf8))), String(t), n].joined(separator: "\n")
+    }
     public static func randomId() -> String { var b = [UInt8](repeating: 0, count: 16); _ = SecRandomCopyBytes(kSecRandomDefault, 16, &b); return b64u(Data(b)) }
     public static func nowMs() -> Int64 { Int64(Date().timeIntervalSince1970 * 1000) }
     public static func json(_ o: [String: Any]) -> String { String(data: try! JSONSerialization.data(withJSONObject: o, options: [.sortedKeys]), encoding: .utf8)! }
@@ -206,6 +210,13 @@ public enum PhoneRelay {
             }
             return String(u)
         }.joined())
+    }
+
+    /// An admin body (bridge settings or restart), signed by the approve key (on a real phone: Face ID now). `args` is the
+    /// exact JSON text the bridge hashes.
+    public static func adminBody(pid: String, rid: String, op: String, args: String, approve: PhoneSigner, t: Int64 = nowMs(), n: String = randomId()) throws -> [String: Any] {
+        let sig = try approve.sign(Data(adminSigText(pid: pid, rid: rid, op: op, args: args, t: t, n: n).utf8))
+        return ["rid": rid, "op": op, "args": args, "t": t, "n": n, "asig": b64u(sig)]
     }
 
     /// The answer's body, signed by the approve key (on a real phone: Face ID now).

@@ -563,6 +563,7 @@ struct BoardShellView: View {
             NavigationStack {
                 ScrollView {
                     BridgeSettingsView(sessionKey: ChatAppHost.sessionKey, defaultURL: ChatAppHost.defaultBridgeURL).padding()
+                    BridgeAdminView(link: link).padding()   // to-do #290: the bridge's own settings and Restart, through the relay with Face ID
                 }
                 .toolbar { ToolbarItem(placement: .confirmationAction) { Button("Done") { settings = false } } }
             }

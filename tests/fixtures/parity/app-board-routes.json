@@ -28,8 +28,12 @@
   ["POST", "/v1/agents/a..b/wrong", true],
   ["GET", "/v1/shots/2026-12-11T10-20-30-123Z.png", true],
   ["GET", "/v1/shots/2026-12-11T10-20-30-123Z-2.jpg", true],
+  ["GET", "/v1/bridge/settings", true],
 
   ["GET", "/v1/board/notices", false],
+  ["POST", "/v1/bridge/settings", false],
+  ["POST", "/v1/bridge/restart", false],
+  ["GET", "/v1/bridge/restart", false],
   ["GET", "/v1/board/notices?since=0&wait=25", false],
   ["GET", "/v1/inbox", false],
   ["GET", "/v1/terminal", false],

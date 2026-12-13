@@ -213,7 +213,10 @@ struct OldBridgeView: View {
         .sheet(isPresented: $relay, onDismiss: retry) { RelaySheet(link: RelayBoard.link) { relay = false } }
         .sheet(isPresented: $settings, onDismiss: retry) {
             NavigationStack {
-                ScrollView { BridgeSettingsView(sessionKey: ChatAppHost.sessionKey, defaultURL: ChatAppHost.defaultBridgeURL).padding() }
+                ScrollView {
+                    BridgeSettingsView(sessionKey: ChatAppHost.sessionKey, defaultURL: ChatAppHost.defaultBridgeURL).padding()
+                    BridgeAdminView(link: RelayBoard.link).padding()   // to-do #290: the bridge's own settings and Restart (Face ID)
+                }
                     .toolbar { ToolbarItem(placement: .confirmationAction) { Button("Done") { settings = false } } }
             }
             .roundhouseTheme(forceDark: true)

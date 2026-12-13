@@ -28,6 +28,7 @@ public enum TodosID {
     public static func detail(_ id: Int) -> String { "ai.todos.detail.\(id)" }
     public static func copy(_ id: Int, _ line: Int) -> String { "ai.todos.copy.\(id).\(line)" }
     public static func tag(_ id: Int) -> String { "ai.todos.tag.\(id)" }
+    public static func stepsDone(_ id: Int) -> String { "ai.todos.stepsdone.\(id)" }
     /// "Blocked n": the header over a tab's blocked rows (#1953); a tap folds the group away (value collapsed/expanded).
     public static let blockedHeader = "ai.todos.blocked"
     /// The header's "n for you" (whole: on the header's line when it fits, else on a line of its own under it).
@@ -523,8 +524,13 @@ struct TodosPanel: View {
     @ViewBuilder private func tags(_ t: TodoItem) -> some View {
         let note = t.note.map { "note #\($0)" }
         let nowReady = t.nowReady()
-        if t.isResult || t.app != nil || note != nil || t.done || nowReady {
+        let steps = t.done ? nil : t.stepsProgress   // to-do #295: "2/4 steps"
+        if t.isResult || t.app != nil || note != nil || t.done || nowReady || steps != nil {
             HStack(spacing: 6) {
+                if let steps {
+                    Text(steps + " steps").font(.caption2.monospacedDigit().weight(.semibold)).foregroundStyle(dim)
+                        .accessibilityIdentifier(TodosID.stepsDone(t.id))
+                }
                 if nowReady {
                     Text("Now ready").font(.caption2.weight(.semibold))
                         .padding(.horizontal, 6).padding(.vertical, 1)

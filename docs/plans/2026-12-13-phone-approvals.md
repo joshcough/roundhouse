@@ -135,6 +135,8 @@ other way. The plaintext is an envelope:
 - App: a "Phone approvals" screen reachable from the app with no bridge connection: Pair (camera QR scanner, shows the
   code), the list of open prompts (polled every 5 s while on screen), Allow / Deny (Face ID via the approve key),
   Forget.
+  Built in this PR as `PhoneApprovalsView` in the Swift package (compiled for iOS). Not in this PR: the app target's
+  entry point to it and the vendor sync (`app/tools/bridgechat-sync.sh --ref <merged sha>`), then a device build.
 
 ## Tests
 

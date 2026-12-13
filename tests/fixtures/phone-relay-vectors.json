@@ -1,28 +1,34 @@
 {
-  "note": "Shared by tests/phone-relay.test.mjs and swift/Tests/BridgeChatTests/PhoneRelayTests.swift. Regenerate: node tests/helpers/phone-relay-vectors.mjs",
-  "secret": "AQgPFh0kKzI5QEdOVVxjanF4f4aNlJuiqbC3vsXM09o",
-  "shared": "ZGtyeYCHjpWco6qxuL_GzdTb4unw9_4FDBMaISgvNj0",
-  "pairTopic": "rh-LW7Ib2rewnG6Ih2p_cZeUw",
-  "pairKey": "1t8GWL-0G6T3svu9xpX3smeVIZFChi_jUxq1RQCbKVs",
-  "channelKey": "DItBVMuOjTlhcC46yT1-0fg9PJ4utXFkd9X09DuaYLY",
-  "toPhone": "rh-4YJnLxpJAXWKYRvlAfbisg",
-  "toBridge": "rh-Su74K8Awrixwyl2WiBg-7Q",
-  "pid": "1__py7Yq9I4GEbkRyo9WhQ",
-  "prompt": {
-    "body": "rh1.CRAXHiUsMzpBSE9WYV_xTlznuxgiU1LEc4wayVPriifmruBhP7TaJR2HwpbygvO9hwnZr3R8r-f2QVaANsF2_Fa0dsTNEM2BLKOU4fQdV9hNm4nhLkwAQhXVo794PvDgaDf_a0LZhnH2-kqsL6yYH3ObOn-D4CQe_QV6q7WTGhnb8sPkDIAWk80i6oKGruodXs9OUgD6fNzq-JcqHnqcyJCo-w8RJ5kQjRzNOfmnHIHS5lUt0Hb_THgDi0GgPxmxlkzSq9-ZooAvC3aaMTBtMwIVcWbCqvIho4KJqj9oW-Ud2PsACb_i-LHaC9SiCv0RPvTtLadVjHMT_CkJqfGvE6PTtxaLONiBNzLRi6xoufRIgBRjUSp9cwxKvV5rgFcjoKBOiZUvklvfuwU",
-    "ph": "FZmvWcpfdptspXhGkWbUsV88FzezrMYY5azMviOT9NQ",
-    "ask": "card-0001"
+  "channelKey" : "DItBVMuOjTlhcC46yT1-0fg9PJ4utXFkd9X09DuaYLY",
+  "cryptokit" : {
+    "envelope" : "rh1.-htyIfNyPP-OtoX-jP3_KK9cRj11OEsElhtwuerDRgDCXYoWFrytR7Nh0gb3rnUdlNT_eXygYAe7_ByZiZhUfB-6JVMRNflPN_YY70FTCTaVTYwzV5ENZwDgn4TLxuOzkES3OwYo914om8C6MfdIYMeHCn8B2aSGfEEDVU552gZ9VGi0UNUcK2OPGi4On6YryKufjyd46ZsEbTGXo8PwqaQH76FOX-WSIj9XxBtJtgAqwF8Yqp5aIZCHx-68IY5Xhno6IjaXQb-GUnZLhymSp4Y3LoNe2IEOIpoM_4Aumz3aKYXx2hRsG8aWGMQpgNed3VlO6ES9FSBEieMvRF6-bLpCvW6JN20",
+    "pub" : "BMebLsYaXBIxUld_WI2i1aw4smsH5MU2boQIehsa6SihEgI1s2OhTZAnclREYzDgIEqL_UDT4c70CxQIOukmff8",
+    "sig" : "vfvSkj26lOWXrd5AvI2ywzGagqUaAp2GinGSV4q8yfiEnNJxCHAoaq8V6itGvj_8nvBHBEsJfpeLKWYL_nscbQ",
+    "text" : "rh1-answer\nv1\nPID\nASK\nallow\nPH\n1\nN"
   },
-  "phone": {
-    "x": "MjlAR05VXGNqcXh_ho2Um6KpsLe-xczT2uHo7_b9BAs",
-    "device": "BMZpCr2m1F0gmT5b5BjQ9BWrpg4kefJayimOQF4UiiouoOy5Qs7iaJQnnqXnE3XcL6HhqfdOdv7-qu2q3aHjToU",
-    "approve": "BJmFK1FsOxcLrh2uv9S3sXPiIbRcztOMgwo7_x3Gr7hZ5PyGdmxtoBcndMpauzni7Fd2AEWsj6cg_JyL_MVn1mg",
-    "code": "10A0-AEB3"
+  "note" : "Shared by tests/phone-relay.test.mjs and swift/Tests/BridgeChatTests/PhoneRelayTests.swift. Regenerate: node tests/helpers/phone-relay-vectors.mjs",
+  "pairKey" : "1t8GWL-0G6T3svu9xpX3smeVIZFChi_jUxq1RQCbKVs",
+  "pairTopic" : "rh-LW7Ib2rewnG6Ih2p_cZeUw",
+  "phone" : {
+    "approve" : "BJmFK1FsOxcLrh2uv9S3sXPiIbRcztOMgwo7_x3Gr7hZ5PyGdmxtoBcndMpauzni7Fd2AEWsj6cg_JyL_MVn1mg",
+    "code" : "10A0-AEB3",
+    "device" : "BMZpCr2m1F0gmT5b5BjQ9BWrpg4kefJayimOQF4UiiouoOy5Qs7iaJQnnqXnE3XcL6HhqfdOdv7-qu2q3aHjToU",
+    "x" : "MjlAR05VXGNqcXh_ho2Um6KpsLe-xczT2uHo7_b9BAs"
   },
-  "qr": {
-    "hello:5": "683921f56b2988dd",
-    "rhpair1:AAAA:67": "553e18703821809a",
-    "rhpair1:bbbb:125": "d39e9eb75f3de641",
-    "xxxxxxxxxxxx:200": "1e21180d1f36a922"
-  }
+  "pid" : "1__py7Yq9I4GEbkRyo9WhQ",
+  "prompt" : {
+    "ask" : "card-0001",
+    "body" : "rh1.CRAXHiUsMzpBSE9WYV_xTlznuxgiU1LEc4wayVPriifmruBhP7TaJR2HwpbygvO9hwnZr3R8r-f2QVaANsF2_Fa0dsTNEM2BLKOU4fQdV9hNm4nhLkwAQhXVo794PvDgaDf_a0LZhnH2-kqsL6yYH3ObOn-D4CQe_QV6q7WTGhnb8sPkDIAWk80i6oKGruodXs9OUgD6fNzq-JcqHnqcyJCo-w8RJ5kQjRzNOfmnHIHS5lUt0Hb_THgDi0GgPxmxlkzSq9-ZooAvC3aaMTBtMwIVcWbCqvIho4KJqj9oW-Ud2PsACb_i-LHaC9SiCv0RPvTtLadVjHMT_CkJqfGvE6PTtxaLONiBNzLRi6xoufRIgBRjUSp9cwxKvV5rgFcjoKBOiZUvklvfuwU",
+    "ph" : "FZmvWcpfdptspXhGkWbUsV88FzezrMYY5azMviOT9NQ"
+  },
+  "qr" : {
+    "hello:5" : "683921f56b2988dd",
+    "rhpair1:AAAA:67" : "553e18703821809a",
+    "rhpair1:bbbb:125" : "d39e9eb75f3de641",
+    "xxxxxxxxxxxx:200" : "1e21180d1f36a922"
+  },
+  "secret" : "AQgPFh0kKzI5QEdOVVxjanF4f4aNlJuiqbC3vsXM09o",
+  "shared" : "ZGtyeYCHjpWco6qxuL_GzdTb4unw9_4FDBMaISgvNj0",
+  "toBridge" : "rh-Su74K8Awrixwyl2WiBg-7Q",
+  "toPhone" : "rh-4YJnLxpJAXWKYRvlAfbisg"
 }

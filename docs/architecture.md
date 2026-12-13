@@ -36,4 +36,7 @@
 - **Approvals never come from a web page.** By default a permission prompt stays at the terminal. The board can approve
   only with a Mac confirmation dialog (`--mac-confirm`); the phone only through a separate tailnet listener, from a
   listed device, behind Face ID.
+- **Phone approvals through a relay** (off by default; [phone-approvals.md](phone-approvals.md)): for a Mac without
+  Tailscale. The bridge makes only outbound HTTPS requests to an ntfy relay. Prompts are end-to-end encrypted, and
+  answers are signed in the phone's Secure Enclave behind Face ID.
 - **No runtime dependencies** in the bridge: plain Node ES modules.

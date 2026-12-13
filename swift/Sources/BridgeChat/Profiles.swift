@@ -54,6 +54,7 @@ public struct KeychainBridgeProfileStore: BridgeProfileStore {
         var q = query; q[kSecValueData as String] = try JSONEncoder().encode(l); q[kSecAttrAccessible as String] = kSecAttrAccessibleWhenUnlockedThisDeviceOnly
         guard SecItemAdd(q as CFDictionary, nil) == errSecSuccess else { throw PhoneRelay.Failure.signing }
     }
+    public func clear() { SecItemDelete(query as CFDictionary) }
 }
 
 /// The app's profiles (to-do #307). The live profile's settings are where the rest of the app already reads them

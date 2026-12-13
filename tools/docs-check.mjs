@@ -21,8 +21,8 @@ export const CLI_DOC = "docs/cli.md";
 
 // Intentional mentions, each [file, text on that line, why]. Keep it small: fix the doc instead when the doc is wrong.
 export const IGNORE = [
-  ["docs/one-ai-brief.md", "tools/test.sh one", "the home Mac's brief: Night Roll's test script, in that repo"],
-  ["tools/bridge-hook.mjs", "Use tools/test.sh one", "the Night Roll guard's message: that repo's test script"],
+  ["docs/one-ai-brief.md", "tools/test.sh one", "the home layout's brief: the app repo's own test script, not this repo's"],
+  ["tools/bridge-hook.mjs", "Use tools/test.sh one", "the test guard's message: the app repo's own test script"],
 ];
 const ignored = (file, line) => IGNORE.some(([f, t]) => f === file && line.includes(t));
 

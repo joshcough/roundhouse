@@ -416,3 +416,72 @@ private final class MemoryStore: PhoneLinkStore {
     func save(_ s: PhoneLink.Stored) throws { saved = s }
     func clear() { saved = nil; cleared = true }
 }
+
+extension PhoneRelayTests {
+    /// To-do #321: a picture he sent (a 350 KB screenshot) read back through the relay. The bridge's answer is longer than
+    /// a short answer's 96 pieces, so each piece carries the whole answer's size and sha256 (bridge/phonerelay.mjs
+    /// rpcReplies, RPC_LONG_CHUNKS); the phone joins them in any order and checks both. The board asks for the bridge's
+    /// thumbnail (?thumb=1). A missing or changed piece, a long answer without its size and sha, one past 240 pieces, or a
+    /// long answer to anything but a picture is refused, never shown cut off.
+    @MainActor
+    func testLongPictureAnswerJoinsAndIsChecked() async throws {
+        var pic = Data(), i = 0
+        while pic.count < 350 * 1024 { pic.append(PhoneRelay.sha256(Data("rh-321-\(i)".utf8))); i += 1 }   // incompressible
+        pic[0] = 0xFF; pic[1] = 0xD8
+        let z = try (pic as NSData).compressed(using: .zlib) as Data, all = Array(PhoneRelay.b64u(z).utf8)
+        let n = (all.count + PhoneRelay.rpcPartChunk - 1) / PhoneRelay.rpcPartChunk, sha = PhoneRelay.b64u(PhoneRelay.sha256(pic))
+        XCTAssertTrue(n > PhoneRelay.rpcMaxParts && n <= PhoneRelay.rpcLongMaxParts, "\(n) pieces")
+        let body = { (rid: String, k: Int, size: Int?, sha: String?) -> [String: Any] in
+            var b: [String: Any] = ["rid": rid, "i": k, "n": n, "status": 200, "type": "image/jpeg", "etag": "e", "z": "deflate-raw",
+                                    "data": String(decoding: all[(k * PhoneRelay.rpcPartChunk)..<min(all.count, (k + 1) * PhoneRelay.rpcPartChunk)], as: UTF8.self)]
+            if let size { b["size"] = size }
+            if let sha { b["sha"] = sha }
+            return b
+        }
+        let part = { (b: [String: Any]) in PhoneRelay.RpcPart(rid: b["rid"] as! String, i: b["i"] as! Int, n: n, status: 200, type: "image/jpeg", etag: "e", same: false, data: b["data"] as! String, size: b["size"] as? Int, sha: b["sha"] as? String) }
+        let parts = (0..<n).map { part(body("RID", $0, pic.count, sha)) }
+        XCTAssertEqual(PhoneRelay.rpcJoin(parts.reversed()), pic, "byte for byte, in any order")
+        XCTAssertNil(PhoneRelay.rpcJoin(Array(parts.dropLast())), "a missing piece")
+        XCTAssertNil(PhoneRelay.rpcJoin(parts.map { part(body("RID", $0.i, pic.count, $0.i == 3 ? String(sha.reversed()) : sha)) }), "pieces that disagree")
+        XCTAssertNil(PhoneRelay.rpcJoin((0..<n).map { part(body("RID", $0, pic.count, String(sha.reversed()))) }), "not the bytes they name")
+        XCTAssertNil(PhoneRelay.rpcJoin((0..<n).map { part(body("RID", $0, pic.count + 1, sha)) }), "not the size they name")
+        XCTAssertNil(PhoneRelay.rpcJoin((0..<n).map { part(body("RID", $0, nil, nil)) }), "a long answer without its size and sha")
+        var changed = parts; let p3 = parts[3]
+        changed[3] = PhoneRelay.RpcPart(rid: "RID", i: 3, n: n, status: 200, type: "image/jpeg", etag: "e", same: false, data: (p3.data.first == "A" ? "B" : "A") + p3.data.dropFirst(), size: pic.count, sha: sha)
+        XCTAssertNil(PhoneRelay.rpcJoin(changed), "a piece changed on the way")
+
+        // the envelopes as they come: past 240 pieces, or long without size and sha, is not even read
+        let ch = PhoneRelay.channelKeys(shared: Data((0..<32).map { UInt8($0) }), secret: Data(repeating: 9, count: 32)), key = SymmetricKey(data: ch.key)
+        let sealed = { (b: [String: Any]) in try! PhoneRelay.seal(key, .toPhone, Data(PhoneRelay.json(["v": 1, "type": "rpc-reply", "id": PhoneRelay.randomId(), "t": PhoneRelay.nowMs(), "body": b]).utf8)) }
+        XCTAssertNotNil(PhoneRelay.read(key, sealed(body("RID", 0, pic.count, sha))))
+        XCTAssertNil(PhoneRelay.read(key, sealed(body("RID", 0, nil, nil))), "long without size and sha")
+        var tooMany = body("RID", 0, pic.count, sha); tooMany["n"] = PhoneRelay.rpcLongMaxParts + 1
+        XCTAssertNil(PhoneRelay.read(key, sealed(tooMany)), "past 240 pieces")
+        for b in [body("RID", 0, pic.count, sha), tooMany] { XCTAssertLessThanOrEqual(sealed(b).utf8.count, 4000, "one piece is one relay message") }
+
+        // through PhoneLink and BoardRelay, as the board's picture fetch: the thumbnail is asked for, the picture comes back whole
+        let relay = FakeRelay(), dev = SoftwareSigner(), appr = SoftwareSigner(), store = MemoryStore()
+        store.saved = PhoneLink.Stored(relay: "https://relay.test", channel: ch, code: "ABCD-1234", deviceKey: Data([1]), approveKey: Data([2]), pairedAt: Date())
+        let link = PhoneLink(store: store, makeSigner: { _ in throw PhoneRelay.Failure.signing }, loadSigner: { $0 == Data([1]) ? dev : appr }, transport: { _ in relay })
+        link.rpcPollEvery = 0.01
+        var paths: [String] = []
+        relay.onPost = { topic, env in
+            guard topic == ch.toBridge, let plain = PhoneRelay.open(key, .toBridge, env),
+                  let e = try? JSONSerialization.jsonObject(with: plain) as? [String: Any], (e["type"] as? String) == "rpc", let bj = e["bodyJson"] as? String,
+                  let b = try? JSONSerialization.jsonObject(with: Data(bj.utf8)) as? [String: Any], let rid = b["rid"] as? String else { return }
+            paths.append(b["path"] as? String ?? "")
+            for k in (0..<n).reversed() { relay.add(ch.toPhone, sealed(body(rid, k, pic.count, sha))) }
+        }
+        let board = BoardRelay(config: { BridgeConfig(baseURL: URL(string: "https://no-bridge.invalid/")!, sessionKey: "t") },
+                               viaRelay: { r in .some(try? await link.rpc(method: r.method, path: r.path, app: "chat", body: r.body)) })
+        let name = "/v1/shots/2026-12-13T23-39-24-945Z.jpg"
+        let r = await board.send(BoardRequest(id: "1", method: "GET", path: name, want: "bytes"))
+        XCTAssertEqual(r.status, 200); XCTAssertTrue(r.base64); XCTAssertEqual(r.type, "image/jpeg")
+        XCTAssertEqual(Data(base64Encoded: r.body), pic, "the picture, whole")
+        XCTAssertEqual(paths, [name + "?thumb=1"], "the board asks the relay for the thumbnail")
+        // a long answer to a read that is not a picture: refused
+        do { _ = try await link.rpc(method: "GET", path: "/v1/status", app: "chat", body: nil); XCTFail("a long answer to /v1/status") }
+        catch { XCTAssertEqual(error as? PhoneRelay.Failure, .badReply) }
+        XCTAssertEqual(BoardRelay.relayRequest(BoardRequest(id: "2", method: "GET", path: "/v1/status")).path, "/v1/status", "only a picture's read")
+    }
+}

@@ -1,5 +1,6 @@
 import XCTest
 import CryptoKit
+import ImageIO
 @testable import BridgeChat
 
 /// The phone relay's phone side (docs/phone-approvals.md) against the bridge's own vectors
@@ -173,7 +174,7 @@ extension PhoneRelayTests {
         // BoardRelay's second transport: the board's checks first (a decision never leaves), then the relay's answer
         mode = "parts"
         let board = BoardRelay(config: { BridgeConfig(baseURL: URL(string: "https://no-bridge.invalid/")!, sessionKey: "t") },
-                               viaRelay: { m, p, body in .some(try? await link.rpc(method: m, path: p, app: "chat", body: body)) })
+                               viaRelay: { r in .some(try? await link.rpc(method: r.method, path: r.path, app: "chat", body: r.body)) })
         let r = await board.send(BoardRequest(id: "1", method: "GET", path: "/v1/agents"))
         XCTAssertEqual(r.status, 200); XCTAssertEqual(r.body, v["body"] as? String)
         let n = seen.count
@@ -224,11 +225,94 @@ extension PhoneRelayTests {
     }
 }
 
+extension PhoneRelayTests {
+    /// A long request (bridge/phonerelay.mjs rpcSplit and rpcAssembler): the split matches node's (the same head for the
+    /// same bytes), every piece fits one relay message, and the pieces join back to the bytes.
+    func testLongRequestSplit() throws {
+        let data = Data((0..<5000).map { UInt8($0 % 256) })
+        let sp = PhoneRelay.rpcSplit(rid: "RID", data: data, type: "image/png")
+        XCTAssertEqual(sp.head["parts"] as? Int, 3); XCTAssertEqual(sp.head["size"] as? Int, 5000); XCTAssertEqual(sp.head["type"] as? String, "image/png")
+        XCTAssertEqual(sp.head["sha"] as? String, "gCblyWzx5QLI3rPon4uLw0L1A5uHGRGpLrEO35xlQtM", "node's rpcSplit says the same")
+        XCTAssertEqual(sp.pieces.map { $0["i"] as? Int }, [0, 1, 2])
+        XCTAssertEqual(sp.pieces.dropLast().map { ($0["data"] as! String).count }, [2400, 2400], "every piece but the last is whole")
+        XCTAssertEqual(PhoneRelay.unb64u(sp.pieces.map { $0["data"] as! String }.joined()), data)
+        for (size, n) in [(1, 1), (1800, 1), (1801, 2), (1024 * 1024, 583)] { XCTAssertEqual(PhoneRelay.rpcPartsFor(size), n, "\(size)") }
+        let key = SymmetricKey(data: Data(repeating: 3, count: 32)), dev = SoftwareSigner()
+        let big = PhoneRelay.rpcSplit(rid: PhoneRelay.randomId(), data: Data((0..<20000).map { _ in UInt8.random(in: 0...255) }), type: "image/jpeg")
+        for p in big.pieces { XCTAssertLessThanOrEqual(try PhoneRelay.envelope(key, type: "rpc-part", body: p, device: dev).count, PhoneRelay.maxBody) }
+    }
+
+    /// A picture through the relay: the head, then every piece signed by the device key, a "slow down" waited out; the
+    /// bridge's answer comes after the last piece. A chat message too long for one envelope goes the same way.
+    @MainActor
+    func testLongRequestOverTheRelay() async throws {
+        let relay = FakeRelay(), dev = SoftwareSigner()
+        let ch = PhoneRelay.channelKeys(shared: Data((0..<32).map { UInt8($0) }), secret: Data(repeating: 9, count: 32))
+        let store = MemoryStore()
+        store.saved = PhoneLink.Stored(relay: "https://relay.test", channel: ch, code: "ABCD-1234", deviceKey: Data([1]), approveKey: Data([2]), pairedAt: Date())
+        let link = PhoneLink(store: store, makeSigner: { _ in throw PhoneRelay.Failure.signing }, loadSigner: { _ in dev }, transport: { _ in relay })
+        link.rpcPollEvery = 0.01; link.relayBusyWait = 0.01
+        let key = SymmetricKey(data: ch.key)
+        var heads: [[String: Any]] = [], pieces: [String: [Int: String]] = [:]
+        relay.onPost = { topic, body in
+            guard topic == ch.toBridge, let plain = PhoneRelay.open(key, .toBridge, body),
+                  let env = try? JSONSerialization.jsonObject(with: plain) as? [String: Any], let bj = env["bodyJson"] as? String,
+                  let b = try? JSONSerialization.jsonObject(with: Data(bj.utf8)) as? [String: Any], let type = env["type"] as? String else { return }
+            XCTAssertTrue(dev.key.publicKey.isValidSignature(try! .init(rawRepresentation: PhoneRelay.unb64u(env["sig"] as! String)!), for: Data(PhoneRelay.envSigText(.toBridge, type: type, id: env["id"] as! String, t: (env["t"] as! NSNumber).int64Value, bodyJson: bj).utf8)))
+            let rid = b["rid"] as! String
+            if type == "rpc" { heads.append(b); return }
+            XCTAssertEqual(type, "rpc-part")
+            pieces[rid, default: [:]][b["i"] as! Int] = b["data"] as? String
+            guard let head = heads.first(where: { $0["rid"] as? String == rid }), pieces[rid]!.count == head["parts"] as? Int else { return }
+            let joined = PhoneRelay.unb64u((0..<pieces[rid]!.count).map { pieces[rid]![$0]! }.joined())!
+            let answer = Data(#"{"path":"/x/shots/a.png","bytes":\#(joined.count)}"#.utf8)
+            let z = (try? (answer as NSData).compressed(using: .zlib) as Data) ?? Data()
+            relay.add(ch.toPhone, try! PhoneRelay.seal(key, .toPhone, Data(PhoneRelay.json(["v": 1, "type": "rpc-reply", "id": PhoneRelay.randomId(), "t": PhoneRelay.nowMs(),
+                "body": ["rid": rid, "i": 0, "n": 1, "status": 200, "type": "application/json", "etag": "e", "z": "deflate-raw", "data": PhoneRelay.b64u(z)]]).utf8)))
+        }
+        let pic = Data([0x89, 0x50, 0x4E, 0x47] + (0..<9000).map { _ in UInt8.random(in: 0...255) })
+        relay.busy = 2
+        let a = try await link.rpc(method: "POST", path: "/v1/shot", app: "chat", bytes: pic, type: "image/png")
+        XCTAssertEqual(a.status, 200)
+        XCTAssertEqual(String(decoding: a.body, as: UTF8.self), #"{"path":"/x/shots/a.png","bytes":9004}"#)
+        XCTAssertEqual(heads[0]["path"] as? String, "/v1/shot"); XCTAssertNil(heads[0]["body"]); XCTAssertEqual(heads[0]["size"] as? Int, 9004)
+        XCTAssertEqual(heads[0]["parts"] as? Int, PhoneRelay.rpcPartsFor(9004))
+        // a long chat message: in pieces too, as JSON
+        let text = "{\"text\":\"" + String(repeating: "word ", count: 1000) + "\"}"
+        _ = try await link.rpc(method: "POST", path: "/v1/terminal", app: "chat", body: text)
+        XCTAssertEqual(heads[1]["type"] as? String, "application/json"); XCTAssertNil(heads[1]["body"])
+        XCTAssertEqual(PhoneRelay.unb64u((0..<(heads[1]["parts"] as! Int)).map { pieces[heads[1]["rid"] as! String]![$0]! }.joined()), Data(text.utf8))
+    }
+
+    /// A picture too big for the relay is drawn again as a smaller JPEG; a small PNG or JPEG goes as it is.
+    func testRelayPictureShrinks() throws {
+        let w = 1400, h = 1400
+        var px = [UInt8](repeating: 0, count: w * h * 4)
+        for i in 0..<px.count { px[i] = UInt8.random(in: 0...255) }
+        let ctx = CGContext(data: &px, width: w, height: h, bitsPerComponent: 8, bytesPerRow: w * 4, space: CGColorSpaceCreateDeviceRGB(), bitmapInfo: CGImageAlphaInfo.noneSkipLast.rawValue)!
+        let out = NSMutableData(), dst = CGImageDestinationCreateWithData(out, "public.png" as CFString, 1, nil)!
+        CGImageDestinationAddImage(dst, ctx.makeImage()!, nil); XCTAssertTrue(CGImageDestinationFinalize(dst))
+        let png = out as Data
+        XCTAssertGreaterThan(png.count, BoardRelay.relayPictureMax)
+        let small = try XCTUnwrap(BoardRelay.relayPicture(png))
+        XCTAssertEqual(small.type, "image/jpeg"); XCTAssertLessThanOrEqual(small.data.count, BoardRelay.relayPictureMax)
+        XCTAssertTrue(small.data.starts(with: [0xFF, 0xD8]))
+        let tiny = Data([0x89, 0x50, 0x4E, 0x47, 1, 2, 3])
+        XCTAssertEqual(BoardRelay.relayPicture(tiny)?.data, tiny, "a small PNG goes as it is")
+        XCTAssertNil(BoardRelay.relayPicture(Data(repeating: 7, count: BoardRelay.relayPictureMax + 1)), "not a picture")
+    }
+}
+
 private final class FakeRelay: RelayTransport, @unchecked Sendable {
     var topics: [String: [String]] = [:]
     var onPost: ((String, String) -> Void)?
     func add(_ topic: String, _ body: String) { topics[topic, default: []].append(body) }
-    func post(_ topic: String, _ body: String) async throws { add(topic, body); onPost?(topic, body) }
+    /// The next `busy` posts are refused with 429 (the relay's "slow down").
+    var busy = 0
+    func post(_ topic: String, _ body: String) async throws {
+        if busy > 0 { busy -= 1; throw PhoneRelay.Failure.relay(429) }
+        add(topic, body); onPost?(topic, body)
+    }
     func poll(_ topic: String, since: String) async throws -> [(id: String, message: String)] {
         let all = (topics[topic] ?? []).enumerated().map { (id: String(format: "m%06d", $0.offset + 1), message: $0.element) }
         return since.hasPrefix("m") ? all.filter { $0.id > since } : all

@@ -61,7 +61,7 @@ struct CameraPicker: UIViewControllerRepresentable {
 
 extension View {
     /// The camera over the whole screen (it cannot live in a sheet's half height).
-    func cameraCover(isPresented: Binding<Bool>, done: @escaping (Data?) -> Void) -> some View {
+    public func cameraCover(isPresented: Binding<Bool>, done: @escaping (Data?) -> Void) -> some View {
         fullScreenCover(isPresented: isPresented) {
             CameraPicker { image in
                 isPresented.wrappedValue = false

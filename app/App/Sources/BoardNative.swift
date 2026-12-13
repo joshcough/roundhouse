@@ -83,7 +83,7 @@ enum BoardNative {
     /// [{mime, base64}]} (Bridge.NativeHelpers.decodeAttachEvent); the page adds them as if picked there. nil for none.
     static func attachScript(_ datas: [Data]) -> String? {
         let pics: [[String: Any]] = datas.compactMap(picture).map { ["mime": $0.mime, "base64": $0.data.base64EncodedString()] }
-        guard !pics.isEmpty, let data = try? JSONSerialization.data(withJSONObject: ["kind": "attach", "pictures": pics], options: [.sortedKeys]) else { return nil }
+        guard !pics.isEmpty, let data = try? JSONSerialization.data(withJSONObject: ["kind": "attach", "pictures": pics], options: [.sortedKeys, .withoutEscapingSlashes]) else { return nil }
         return "window.dispatchEvent(new CustomEvent(\"nr-native\", {detail: \(String(decoding: data, as: UTF8.self))}));"
     }
 }

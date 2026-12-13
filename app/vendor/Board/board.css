@@ -599,8 +599,22 @@ a.jira-key:hover { text-decoration: underline; }
 .ref.missing { color: inherit; text-decoration: underline dotted var(--dim); cursor: help; }
 .ref-chips { display: inline-flex; gap: 8px; font-size: 12px; align-self: center; }
 .row-refs { font-size: 12px; margin: 2px 0 0; display: flex; gap: 8px; }
-/* phone approvals through a relay (docs/phone-approvals.md): shown only while the bridge's setting is on */
-.phone-bar { padding: 6px 16px; border-bottom: 1px solid #2a3350; font-size: 13px; display: flex; flex-wrap: wrap; gap: 6px 12px; align-items: center; }
-.phone-bar .phone-error { color: #ffb4b4; }
-.phone-qr { flex-basis: 100%; padding: 8px 0; }
+/* msgs #456 / #458: Settings, the header gear left of ? (a dot: amber, a phone pairing waiting; red, a refusal) and a side
+   sheet of sections (Component.Settings): Phone first, with Pair / Forget and the pairing QR code */
+.gear-btn { position: relative; padding: 5px 9px; color: var(--dim); display: flex; align-items: center; }
+.gear-btn:hover, .gear-btn.open { color: var(--text); }
+.gear-btn svg { display: block; }
+.gear-dot { position: absolute; top: 2px; right: 3px; width: 8px; height: 8px; border-radius: 50%; border: 1px solid var(--panel2); background: var(--gold); }
+.gear-dot.problem { background: var(--bad); }
+.settings { position: fixed; inset: 0; z-index: 60; } /* over the page's notify button (z-index 50) */
+.settings-backdrop { position: absolute; inset: 0; background: rgba(5, 8, 16, .55); }
+.settings-panel { position: absolute; top: 0; right: 0; bottom: 0; width: 380px; max-width: 100%; background: var(--panel); border-left: 1px solid var(--grid); padding: 12px 20px 20px; overflow-y: auto; box-shadow: -8px 0 24px rgba(0, 0, 0, .4); }
+.settings-head { display: flex; align-items: center; justify-content: space-between; }
+.settings-head h2 { font-size: 16px; margin: 8px 0; }
+.settings-section { border-top: 1px solid var(--grid); padding: 12px 0; }
+.settings-section h3 { margin: 0 0 8px; font-size: 13px; color: var(--gold); letter-spacing: .04em; text-transform: uppercase; }
+.settings-line { margin: 0 0 10px; }
+.settings-actions { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; }
+.settings-error { margin: 10px 0 0; color: #ffb4b4; }
+.phone-qr { padding: 12px 0 0; }
 .phone-qr svg { display: block; background: #fff; shape-rendering: crispEdges; }

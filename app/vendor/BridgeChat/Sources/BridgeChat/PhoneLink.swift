@@ -61,6 +61,7 @@ public final class PhoneLink: ObservableObject {
     /// stored only when the bridge answers "paired" with this code (refresh()).
     @discardableResult
     public func pair(scanned: String, name: String) async throws -> String {
+        cancelPairing()   // a new scan starts over: a failed one leaves the Scan button, never an old code (msg #462)
         let p = try PhoneRelay.parsePayload(scanned)
         let x = Curve25519.KeyAgreement.PrivateKey()
         let shared = try x.sharedSecretFromKeyAgreement(with: .init(rawRepresentation: p.bridgeKey)).withUnsafeBytes { Data($0) }
@@ -180,6 +181,9 @@ public final class PhoneLink: ObservableObject {
         try await transport(s.relay).post(s.channel.toBridge, env)
         closed.insert(prompt.ask); prompts.removeAll { $0.ask == prompt.ask }
     }
+
+    /// Gives up on a pairing the Mac has not confirmed: nothing was stored, so the sheet shows "Scan" again.
+    public func cancelPairing() { pending = nil; pairingCode = nil }
 
     public func forget() {
         store.clear(); paired = nil; pending = nil; pairingCode = nil; prompts = []; cursor = nil; rpcCache = [:]; deviceSigner = nil

@@ -33,3 +33,35 @@ test("build-mac.sh always relinks WrappedBundle", () => {
   assert.match(sh, /^ln -sfn Wrapper\/RoundhouseChat\.app "\$APP\/WrappedBundle"$/m);
   assert.doesNotMatch(sh, /\[ -L "\$APP\/WrappedBundle" \] \|\|/);
 });
+
+// iOS kills the app (TCC SIGABRT) at the first use of a privacy-gated API whose usage string is missing. msg #462: the
+// phone relay's approve key (Secure Enclave, .biometryCurrentSet) signed the pairing and Face ID had no
+// NSFaceIDUsageDescription, so scanning the board's QR code crashed the iPad app. The keys live in the ChatApp template
+// (every app target), and the Swift sources that need each key are found here, so a new use cannot ship without it.
+import { readdirSync, statSync } from "node:fs";
+function swiftFiles(rel) {
+  const dir = new URL("../" + rel + "/", import.meta.url);
+  return readdirSync(dir).flatMap(n => statSync(new URL(n, dir)).isDirectory() ? swiftFiles(rel + "/" + n) : n.endsWith(".swift") ? [rel + "/" + n] : []);
+}
+const privacy = [
+  { key: "NSFaceIDUsageDescription", uses: /\.biometry(CurrentSet|Any)\b|\bLAContext\b|\.userPresence\b/ },
+  { key: "NSCameraUsageDescription", uses: /\bAVCaptureDevice\b|\bUIImagePickerController\b/ },
+  { key: "NSMicrophoneUsageDescription", uses: /\bAVAudioEngine\b|\brequestRecordPermission\b|\bAVAudioApplication\b/ },
+  { key: "NSSpeechRecognitionUsageDescription", uses: /\bSFSpeechRecognizer\b/ },
+];
+test("every privacy-gated API the app's Swift uses has its usage string in the ChatApp template", () => {
+  const yml = read("app/App/project.yml");
+  const tmpl = block(yml, "targetTemplates");
+  const sources = [...swiftFiles("swift/Sources"), ...swiftFiles("app/App/Sources")].map(f => [f, read(f)]);
+  for (const { key, uses } of privacy) {
+    const users = sources.filter(([, s]) => uses.test(s)).map(([f]) => f);
+    if (!users.length) continue;
+    assert.ok(tmpl.some(l => new RegExp(`^ {8}${key}: \\S`).test(l)), `${key} missing from targetTemplates ChatApp info (used by ${users.join(", ")})`);
+  }
+  // the dev target (the iPad install) and the TestFlight one both use the template, so both get the keys
+  const targets = block(yml, "targets");
+  for (const t of ["RoundhouseChat", "RoundhouseChatProd"]) {
+    const i = targets.indexOf(`  ${t}:`);
+    assert.ok(i >= 0 && targets[i + 1] === "    templates: [ChatApp]", `${t} does not use the ChatApp template`);
+  }
+});

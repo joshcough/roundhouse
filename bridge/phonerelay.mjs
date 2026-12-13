@@ -220,10 +220,11 @@ export function rpcCheck(b) {
 }
 export const rpcEtag = buf => b64u(crypto.createHash("sha256").update(buf).digest().subarray(0, 16));
 // The rpc-reply bodies for one answer (each is one envelope's body), or null when it is too big for the relay.
-export function rpcReplies(rid, status, type, buf, etag = "") {
+// deflated: the raw-deflated bytes when the caller already has them (the server deflates without blocking).
+export function rpcReplies(rid, status, type, buf, etag = "", deflated = null) {
   const tag = rpcEtag(buf), head = {rid, status, type: String(type || "").slice(0, 100), etag: tag};
   if (etag && etag === tag && status === 200) return [{...head, i: 0, n: 1, same: true}];
-  const data = b64u(zlib.deflateRawSync(buf)), n = Math.max(1, Math.ceil(data.length / RPC_CHUNK));
+  const data = b64u(deflated || zlib.deflateRawSync(buf)), n = Math.max(1, Math.ceil(data.length / RPC_CHUNK));
   if (n > RPC_MAX_CHUNKS) return null;
   return Array.from({length: n}, (_, i) => ({...head, i, n, z: "deflate-raw", data: data.slice(i * RPC_CHUNK, (i + 1) * RPC_CHUNK)}));
 }

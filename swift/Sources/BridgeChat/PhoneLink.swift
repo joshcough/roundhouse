@@ -162,7 +162,11 @@ public final class PhoneLink: ObservableObject {
         }
         guard let data = PhoneRelay.rpcJoin(Array(w.parts.values)) else { return w.cont.resume(throwing: PhoneRelay.Failure.badReply) }
         let a = RpcAnswer(status: p.status, type: p.type, body: data)
-        if !w.path.isEmpty, p.status == 200, !p.etag.isEmpty { rpcCache[w.path] = (p.etag, a) }
+        // the board's JSON reads only (never a picture), at most 32 paths
+        if !w.path.isEmpty, p.status == 200, !p.etag.isEmpty, !w.path.hasPrefix("/v1/images/"), !w.path.hasPrefix("/v1/shots/") {
+            if rpcCache[w.path] == nil, rpcCache.count >= 32 { rpcCache.removeAll() }
+            rpcCache[w.path] = (p.etag, a)
+        }
         w.cont.resume(returning: a)
     }
     func dropExpired() { let ms = Int64(now().timeIntervalSince1970 * 1000); prompts.removeAll { $0.expiresAt < ms } }

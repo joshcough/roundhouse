@@ -98,3 +98,13 @@ test("wrangler.toml: the Worker's entry and its Durable Object (SQLite, the free
   assert.match(w, /name = "TOPICS"\s+class_name = "Topic"/);
   assert.match(w, /new_sqlite_classes = \["Topic"\]/);
 });
+
+test("a body over 4096 bytes is refused before it is read in full, with or without a Content-Length", async () => {
+  const {cappedText} = await import("../relay/src/worker.mjs");
+  let pulled = 0;
+  const stream = new ReadableStream({pull(c) { pulled++; if (pulled > 100) return c.close(); c.enqueue(new Uint8Array(1000)); }});
+  assert.equal(await cappedText(new Request("http://x/", {method: "POST", body: stream, duplex: "half"}), 4096), null);
+  assert.ok(pulled < 10, "stopped early (" + pulled + " chunks)");
+  assert.equal(await cappedText(new Request("http://x/", {method: "POST", body: "héllo"}), 4096), "héllo");
+  assert.equal(await cappedText(new Request("http://x/", {method: "POST", body: "x", headers: {"content-length": "9999"}}), 4096), null);
+});

@@ -7,19 +7,24 @@ public struct BridgeSettingsInfo: Equatable {
         public var id: String { key }
         public let key: String
         public let label: String
+        public let help: String          // one line of what it does for him (the bridge's words, the board shows the same)
         public let kind: String          // "bool" or "url"
         public let on: Bool
         public let text: String          // a url: the address in effect (ntfy.sh when none is saved)
         public let raw: String           // a url: what is saved ("" for none)
         public let source: String        // flag | file | env | default
+        public let from: String          // where the value came from, in his words (shown only under "The rest")
         public let pinned: Bool
         public let live: Bool
         public let pending: Bool
 
-        /// Where the value came from and when a change applies, in his words (the board's settingNote).
-        public var note: String {
-            let from = ["flag": "set by a flag on the bridge's command line", "file": "saved here", "env": "from the launch agent"][source] ?? "default"
-            return from + (pinned ? "; change it on the command line" : "") + (pending ? "; waits for a restart" : live ? "; a change applies at once" : "; a change applies at the next restart")
+        /// The small line under a setting, only when there is something to know: locked by a flag, or a saved change
+        /// waiting for a restart; otherwise empty (the board's settingNote, #312).
+        public var note: String { pinned ? "Locked: set by a flag when the bridge starts." : pending ? "Restart needed" : "" }
+
+        /// An older bridge sends no `from` (the board's sourceText).
+        static func fromText(_ source: String) -> String {
+            ["flag": "set by a flag when the bridge starts (change it there)", "file": "saved from the board or the app", "env": "from the launch agent's setup"][source] ?? "the default"
         }
     }
     public let settings: [Setting]
@@ -36,9 +41,9 @@ public struct BridgeSettingsInfo: Equatable {
         guard let o = try? JSONSerialization.jsonObject(with: data) as? [String: Any], let list = o["settings"] as? [[String: Any]] else { return nil }
         let settings: [Setting] = list.compactMap { s in
             guard let key = s["key"] as? String, let label = s["label"] as? String, let kind = s["type"] as? String else { return nil }
-            let raw = s["value"] as? String ?? ""
-            return Setting(key: key, label: label, kind: kind, on: s["value"] as? Bool ?? false, text: s["shown"] as? String ?? raw, raw: raw,
-                           source: s["source"] as? String ?? "", pinned: s["pinned"] as? Bool ?? false, live: s["live"] as? Bool ?? false, pending: s["pending"] as? Bool ?? false)
+            let raw = s["value"] as? String ?? "", source = s["source"] as? String ?? ""
+            return Setting(key: key, label: label, help: s["help"] as? String ?? "", kind: kind, on: s["value"] as? Bool ?? false, text: s["shown"] as? String ?? raw, raw: raw,
+                           source: source, from: s["from"] as? String ?? Setting.fromText(source), pinned: s["pinned"] as? Bool ?? false, live: s["live"] as? Bool ?? false, pending: s["pending"] as? Bool ?? false)
         }
         let ro = (o["readOnly"] as? [[String: Any]] ?? []).compactMap { r -> (label: String, value: String)? in
             guard let l = r["label"] as? String, let v = r["value"] as? String else { return nil }
@@ -105,7 +110,7 @@ public struct BridgeAdminView: View {
         VStack(alignment: .leading, spacing: 10) {
             Text("Bridge").font(.headline)
             if link.paired == nil {
-                Text("Pair with your Mac (Phone relay) to change the bridge's settings from here.").font(.footnote).foregroundStyle(.secondary)
+                Text("Pair this phone with your Mac to change the bridge's settings from here.").font(.footnote).foregroundStyle(.secondary)
             } else if let info = model.info {
                 ForEach(info.settings) { s in row(s) }
                 HStack {
@@ -113,12 +118,17 @@ public struct BridgeAdminView: View {
                         .buttonStyle(.borderedProminent)
                         .disabled(model.busy || model.restarting || !info.supervised)
                         .accessibilityIdentifier(BridgeChatID.bridgeAdminRestart)
-                    Text(model.restarting ? "It reconnects by itself." : !info.supervised ? "Not run by its launch agent: restart it on the Mac." : info.restartNeeded ? "Saved changes wait for a restart." : "")
-                        .font(.footnote).foregroundStyle(.secondary)
+                    Text(model.restarting ? "It reconnects by itself." : !info.restartNeeded ? "" : info.supervised ? "Restart needed: your saved changes start working after a restart." : "Restart needed: restart the bridge on the Mac to use your saved changes.")
+                        .font(.footnote).fontWeight(info.restartNeeded && !model.restarting ? .semibold : .regular)
+                        .foregroundStyle(info.restartNeeded && !model.restarting ? AnyShapeStyle(.orange) : AnyShapeStyle(.secondary))
                 }
                 DisclosureGroup("The rest (read-only)") {
                     ForEach(Array(info.readOnly.enumerated()), id: \.offset) { _, r in
                         Text("\(r.label): \(r.value)").font(.footnote).frame(maxWidth: .infinity, alignment: .leading)
+                    }
+                    Text("Where each setting above comes from:").font(.footnote).foregroundStyle(.secondary).frame(maxWidth: .infinity, alignment: .leading)
+                    ForEach(info.settings) { s in
+                        Text("\(s.label): \(s.from)").font(.footnote).frame(maxWidth: .infinity, alignment: .leading)
                     }
                 }.font(.footnote)
                 Text("Each change asks for Face ID.").font(.caption).foregroundStyle(.secondary)
@@ -151,7 +161,11 @@ public struct BridgeAdminView: View {
                         .disabled(s.pinned || model.busy || url == s.raw)
                 }
             }
-            Text(s.note).font(.caption).foregroundStyle(.secondary)
+            if !s.help.isEmpty { Text(s.help).font(.caption).foregroundStyle(.secondary) }
+            if !s.note.isEmpty {
+                Text(s.note).font(.caption).fontWeight(s.pending ? .semibold : .regular)
+                    .foregroundStyle(s.pending ? AnyShapeStyle(.orange) : AnyShapeStyle(.secondary))
+            }
             if s.key == "phoneRelay" && confirmOff {   // asked in place (no native dialogs in this package)
                 Text("After the bridge restarts, this phone can no longer reach it through the relay; only the Mac can turn it back on.")
                     .font(.footnote).foregroundStyle(.orange)

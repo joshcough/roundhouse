@@ -651,6 +651,9 @@ button.attach:disabled { opacity: .5; cursor: default; }
 .bridge-row input[type=url] { flex: 1 1 180px; min-width: 0; background: var(--panel2); color: var(--text); border: 1px solid var(--grid); border-radius: 6px; padding: 5px 8px; font: inherit; }
 .bridge-row input:disabled { opacity: .6; }
 .bridge-note { font-size: 12px; margin: 2px 0 0 22px; }
+.bridge-row .bridge-label { flex: 1 1 0; min-width: 0; } /* a long label wraps beside its box, never under it */
+.bridge-row input[type=checkbox] { flex: none; margin: 0 4px 0 2px; }
+.bridge-pending { color: var(--warn); font-weight: 600; } /* a saved change waits for Restart bridge (#312) */
 .bridge-more { margin: 12px 0 0; font-size: 13px; }
 .bridge-more summary { cursor: pointer; color: var(--dim); }
 .bridge-ro { margin: 4px 0 0; overflow-wrap: anywhere; }

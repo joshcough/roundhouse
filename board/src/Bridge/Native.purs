@@ -5,6 +5,7 @@ module Bridge.Native
   ( available
   , markApp
   , guardMs
+  , shotGuardMs
   , getJsonWith
   , postJsonWith
   , getImageUrlWith
@@ -35,13 +36,14 @@ foreign import markApp :: Effect Unit
 foreign import callImpl :: Number -> Wire -> EffectFnAff NativeReply
 foreign import base64Of :: ArrayBuffer -> String
 foreign import blobUrlImpl :: String -> String -> Effect String
-foreign import featuresImpl :: Effect { dictation :: Boolean }
+foreign import featuresImpl :: Effect { dictation :: Boolean, attach :: Boolean }
 foreign import postImpl :: Json -> Effect Unit
 -- | An `nr-native` event's detail (JSON null when it has none).
 foreign import eventDetail :: Event -> Json
 
--- | What the app's native side offers the page (step 4): its dictation. All false in a browser and the Mac's keyed shell.
-features :: Effect { dictation :: Boolean }
+-- | What the app's native side offers the page (step 4): its dictation, and its attach menu (a screenshot of the app, the
+-- | photo library, the camera, files). All false in a browser and the Mac's keyed shell.
+features :: Effect { dictation :: Boolean, attach :: Boolean }
 features = featuresImpl
 
 -- | A message to the app's `nrNative` handler (Bridge.NativeHelpers: dictationMessage, cardsMessage). Nothing outside the app.
@@ -55,6 +57,11 @@ available = availableImpl
 -- | The page's own guard: the native side times out at 15 s (JSON) and 60 s (a picture); no reply in 75 s is Unreachable.
 guardMs :: Number
 guardMs = 75000.0
+
+-- | A picture's own guard: through the phone relay it goes in a few hundred pieces (docs/phone-approvals.md), which
+-- | takes longer than any JSON call.
+shotGuardMs :: Number
+shotGuardMs = 180000.0
 
 wire :: NativeRequest -> Wire
 wire r = { v: r.v, method: r.method, path: r.path, want: r.want, hasBody: isJust r.body, body: fromMaybe "" r.body, bodyType: fromMaybe "" r.bodyType, bodyBase64: r.bodyBase64 }

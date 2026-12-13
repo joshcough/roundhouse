@@ -6,7 +6,7 @@ import assert from "node:assert/strict";
 import http from "node:http";
 import crypto from "node:crypto";
 import {spawn} from "node:child_process";
-import {mkdtempSync, mkdirSync, writeFileSync, rmSync, existsSync, readFileSync, statSync} from "node:fs";
+import {mkdtempSync, mkdirSync, writeFileSync, rmSync, existsSync, readFileSync, statSync, readdirSync} from "node:fs";
 import {tmpdir} from "node:os";
 import path from "node:path";
 import * as R from "../bridge/phonerelay.mjs";
@@ -375,12 +375,12 @@ test("ON: a wrong typed code stores nothing; two phones answering one code cance
 
 // ================================================================ the app's board over the relay (rpc)
 const rid = () => R.b64u(crypto.randomBytes(16));
-test("rpc allowlist: exactly the app's board's routes; never a decision, pairing, forget, notices, a picture upload or a folded path", () => {
+test("rpc allowlist: exactly the app's board's routes; never a decision, pairing, forget, notices, a picture in one message or a folded path", () => {
   const ok = (method, p, extra = {}) => R.rpcCheck({rid: rid(), method, path: p, app: "chat", ...extra});
   for (const r of APP_BOARD_ROUTES) {
     const [m, p] = r.split(" ");
     const c = ok(m, p, m === "POST" ? {body: "{}"} : {});
-    if (r === "POST /v1/shot") assert.match(c.error, /pictures/); else assert.equal(c.error, undefined, r);
+    if (r === "POST /v1/shot") assert.match(c.error, /picture comes in pieces/); else assert.equal(c.error, undefined, r);
   }
   for (const [m, p] of [["POST", "/v1/todos/12/action"], ["POST", "/v1/asks/abcdefgh12"], ["GET", "/v1/images/img_abc123"], ["POST", "/v1/agents/w-1:x/wrong"], ["GET", "/v1/board/thread?since=AbC_d-1"]])
     assert.equal(ok(m, p, m === "POST" ? {body: "{}"} : {}).error, undefined, p);
@@ -399,6 +399,81 @@ test("rpc allowlist: exactly the app's board's routes; never a decision, pairing
   assert.ok(ok("POST", "/v1/terminal", {body: "[1]"}).error);
   for (const app of ["all", "front-desk", "", null, "a/b"]) assert.ok(ok("GET", "/v1/status", {app}).error, String(app));
   assert.equal(R.rpcCheck({rid: "short", method: "GET", path: "/v1/status", app: "chat"}).rid, undefined, "no rid: nobody to answer");
+});
+
+// ---- long requests: a head and pieces (a picture, a long message)
+const png = n => { const b = crypto.randomBytes(n); b[0] = 0x89; b[1] = 0x50; b[2] = 0x4E; b[3] = 0x47; return b; };
+test("long requests: the head's limits; only POST /v1/shot takes a picture, and only in pieces", () => {
+  const head = (extra, p = "/v1/shot") => R.rpcCheck({rid: rid(), method: "POST", path: p, app: "chat", ...extra});
+  const buf = png(5000), sp = R.rpcSplit("x", buf, "image/png");
+  const c = head(sp.head);
+  assert.equal(c.error, undefined); assert.deepEqual(c.long, {n: sp.head.parts, size: 5000, sha: sp.head.sha, type: "image/png"});
+  assert.equal(head({...sp.head, type: "image/jpeg"}).error, undefined);
+  assert.match(head({...sp.head, type: "image/gif"}).error, /picture/);
+  assert.match(head({...sp.head, type: "application/json"}).error, /picture is image/);
+  assert.match(head(sp.head, "/v1/terminal").error, /only POST \/v1\/shot/);
+  assert.match(head({...sp.head, parts: sp.head.parts + 1}).error, /add up/);
+  assert.match(head({...sp.head, sha: "short"}).error, /sha/);
+  assert.match(head({...sp.head, body: "{}"}).error, /in the pieces/);
+  assert.ok(R.rpcCheck({rid: rid(), method: "GET", path: "/v1/status", app: "chat", ...sp.head}).error, "a read never comes in pieces");
+  const big = R.RPC_UPLOAD_MAX + 1;
+  assert.match(head({parts: R.rpcPartsFor(big), size: big, sha: sp.head.sha, type: "image/png"}).error, /too big/);
+  assert.equal(head({parts: R.rpcPartsFor(R.RPC_UPLOAD_MAX), size: R.RPC_UPLOAD_MAX, sha: sp.head.sha, type: "image/png"}).error, undefined, "1 MB goes");
+  const longJson = 64 * 1024 + 1;
+  assert.match(head({parts: R.rpcPartsFor(longJson), size: longJson, sha: sp.head.sha, type: "application/json"}, "/v1/terminal").error, /too long/);
+  assert.equal(head({parts: R.rpcPartsFor(6000), size: 6000, sha: sp.head.sha, type: "application/json"}, "/v1/terminal").error, undefined);
+  assert.equal(head({parts: R.rpcPartsFor(6000), size: 6000, sha: sp.head.sha, type: "application/json"}, "/v1/phone/forget").error, "the app's board may not do this");
+});
+
+test("long requests: pieces join back byte for byte in any order, each under the relay's 4 KB; a bad, foreign or missing piece never runs", () => {
+  const key = crypto.randomBytes(32), buf = png(30000), r0 = rid(), sp = R.rpcSplit(r0, buf, "image/png");
+  assert.ok(sp.pieces.length > 10);
+  for (const p of sp.pieces) assert.ok(fakePhone().envelope(key, "rpc-part", p).length <= R.MAX_BODY, "one piece fits one relay message");
+  const head = R.rpcCheck({rid: r0, method: "POST", path: "/v1/shot", app: "chat", ...sp.head});
+  let t = 0;
+  const A = R.rpcAssembler({now: () => t});
+  assert.deepEqual(A.start(head), {ok: true});
+  assert.match(A.start(head).error, /already open/);
+  const order = [...sp.pieces].reverse();
+  for (const p of order.slice(0, -1)) assert.equal(A.piece(p), null);
+  assert.equal(A.piece(order[1]), null, "the same piece again changes nothing");
+  const done = A.piece(order.at(-1));
+  assert.deepEqual(done.call.bodyBuf, buf); assert.equal(done.call.type, "image/png"); assert.equal(done.call.path, "/v1/shot");
+  assert.equal(A.open(), 0);
+  assert.match(A.piece(sp.pieces[0]).error, /no open call/); assert.equal(A.piece(sp.pieces[0]).rid, undefined, "nobody to tell");
+  // a changed byte: the sha does not match, the call is dropped and the phone told why
+  const r1 = rid(), s1 = R.rpcSplit(r1, buf, "image/png");
+  A.start(R.rpcCheck({rid: r1, method: "POST", path: "/v1/shot", app: "chat", ...s1.head}));
+  const bad = s1.pieces.map(p => ({...p}));
+  bad[2].data = (bad[2].data[0] === "A" ? "B" : "A") + bad[2].data.slice(1);
+  let last; for (const p of bad) last = A.piece(p);
+  assert.equal(last.rid, r1); assert.match(last.error, /do not match/);
+  // a short piece in the middle, a piece out of range, a different piece in a filled place: dropped at once
+  for (const mutate of [ps => { ps[1].data = ps[1].data.slice(1); }, ps => { ps[1].i = ps.length; }, ps => { ps.splice(2, 0, {...ps[1], data: ps[2].data}); }]) {
+    const r = rid(), s = R.rpcSplit(r, buf, "image/png"), ps = s.pieces.map(p => ({...p}));
+    A.start(R.rpcCheck({rid: r, method: "POST", path: "/v1/shot", app: "chat", ...s.head}));
+    mutate(ps);
+    const outs = ps.map(p => A.piece(p)).filter(Boolean);
+    assert.equal(outs[0].rid, r); assert.ok(outs[0].error); assert.ok(!outs.some(o => o.call));
+  }
+  // a missing piece: never runs, and the call is let go after the wait
+  const r2 = rid(), s2 = R.rpcSplit(r2, buf, "image/png");
+  A.start(R.rpcCheck({rid: r2, method: "POST", path: "/v1/shot", app: "chat", ...s2.head}));
+  for (const p of s2.pieces.slice(1)) assert.equal(A.piece(p), null);
+  assert.equal(A.open(), 1);
+  t += R.RPC_PART_MS + 1;
+  assert.equal(A.open(), 0);
+  assert.match(A.piece(s2.pieces[0]).error, /no open call/);
+  // at most two at a time
+  for (let i = 0; i < 2; i++) { const r = rid(); assert.deepEqual(A.start(R.rpcCheck({rid: r, method: "POST", path: "/v1/shot", app: "chat", ...R.rpcSplit(r, buf, "image/png").head})), {ok: true}); }
+  const r3 = rid();
+  assert.match(A.start(R.rpcCheck({rid: r3, method: "POST", path: "/v1/shot", app: "chat", ...R.rpcSplit(r3, buf, "image/png").head})).error, /slow down/);
+  // a long JSON body is checked as a short one is, once joined
+  const B = R.rpcAssembler(), r4 = rid(), j = Buffer.from(JSON.stringify({answers: [], decision: "allow", pad: "x".repeat(5000)}));
+  const s4 = R.rpcSplit(r4, j, "application/json");
+  B.start(R.rpcCheck({rid: r4, method: "POST", path: "/v1/asks/abcdefgh12", app: "chat", ...s4.head}));
+  let o4; for (const p of s4.pieces) o4 = B.piece(p);
+  assert.match(o4.error, /never decides/);
 });
 
 test("rpc replies: chunked under the relay's 4 KB, joined back byte for byte; a matching etag answers 'same'", () => {
@@ -480,6 +555,50 @@ test("rpc ON: the paired phone reads and writes the app's board through the rela
   // the secret header from outside the process: refused
   assert.equal((await b.req("GET", "/v1/status", {"x-nr-board": "app", "x-nr-app": "chat", "x-nr-rpc": "guess"})).status, 403);
 });
+
+async function rpcLongCall(relay, phone, method, p, buf, type, {mutate} = {}) {
+  const r = rid(), sp = R.rpcSplit(r, buf, type);
+  await relay.post(phone.ch.toBridge, phone.envelope(phone.ch.key, "rpc", {app: "chat", rid: r, method, path: p, ...sp.head}));
+  const pieces = mutate ? mutate(sp.pieces) : sp.pieces;
+  for (const piece of pieces) await relay.post(phone.ch.toBridge, phone.envelope(phone.ch.key, "rpc-part", piece));
+  return r;
+}
+
+test("rpc ON: a picture and a long message go through the relay in pieces, to the same upload route and into the chat", async t => {
+  const relay = await fakeRelay(t), phone = fakePhone();
+  const b = await bridge(t, {env: {BRIDGE_PHONE_RELAY: "on", BRIDGE_PHONE_RELAY_BOARD: "on", BRIDGE_PHONE_RELAY_URL: relay.url, BRIDGE_PHONE_IDLE_MS: "100", BRIDGE_PHONE_FAST_MS: "100", BRIDGE_BOARD: "on"}, before: plantPairing(phone)});
+  const pic = png(40000);
+  const r1 = await rpcLongCall(relay, phone, "POST", "/v1/shot", pic, "image/png");
+  const up = await until(() => rpcReply(relay, phone, r1));
+  assert.equal(up.status, 200, JSON.stringify(up.json));
+  assert.match(up.json.path, /\/shots\/[^/]+\.png$/);
+  assert.deepEqual(readFileSync(up.json.path), pic, "the file on the Mac is the picture, byte for byte");
+  // the picture rides a chat message as any upload does; and a message too long for one envelope comes in pieces too
+  const text = "a long one over the relay " + "word ".repeat(1200) + "\n(screenshot: " + up.json.path + ")"; // the board's way (ShotHelpers)
+  const r2 = await rpcLongCall(relay, phone, "POST", "/v1/terminal", Buffer.from(JSON.stringify({text})), "application/json");
+  const sent = await until(() => rpcReply(relay, phone, r2));
+  assert.equal(sent.status, 200, JSON.stringify(sent.json));
+  assert.equal(sent.json.text, text, "the chat row carries the whole message and the picture's path");
+  assert.match(b.out(), /\(app board\).*a long one over the relay/);
+  // the board's own checks still apply: not a PNG or JPEG → refused by the upload route itself
+  const r3 = await rpcLongCall(relay, phone, "POST", "/v1/shot", crypto.randomBytes(3000), "image/png");
+  const notPic = await until(() => rpcReply(relay, phone, r3));
+  assert.equal(notPic.status, 400); assert.match(notPic.json.error.message, /not a PNG or JPEG/);
+  // a piece changed on the way: the call is dropped and the phone told why; no file is written
+  const before = readdirCount(path.join(b.state, "shots"));
+  const r4 = await rpcLongCall(relay, phone, "POST", "/v1/shot", png(9000), "image/png", {mutate: ps => ps.map((p, i) => i === 1 ? {...p, data: (p.data[0] === "A" ? "B" : "A") + p.data.slice(1)} : p)});
+  const bad = await until(() => rpcReply(relay, phone, r4));
+  assert.equal(bad.status, 403); assert.match(bad.json.error.message, /do not match/);
+  // a piece not signed by the paired device key: dropped like any envelope, so the call never runs
+  const other = crypto.generateKeyPairSync("ec", {namedCurve: "P-256"}), r5 = rid(), s5 = R.rpcSplit(r5, png(9000), "image/png");
+  await relay.post(phone.ch.toBridge, phone.envelope(phone.ch.key, "rpc", {app: "chat", rid: r5, method: "POST", path: "/v1/shot", ...s5.head}));
+  for (const [i, piece] of s5.pieces.entries()) await relay.post(phone.ch.toBridge, phone.envelope(phone.ch.key, "rpc-part", piece, i === 0 ? {devKey: other.privateKey} : {}));
+  await until(() => /a long request on its way.*9000 bytes/.test(b.out()));
+  await sleep(600);
+  assert.equal(rpcReply(relay, phone, r5), null, "a missing piece: the call never runs");
+  assert.equal(readdirCount(path.join(b.state, "shots")), before);
+});
+const readdirCount = d => { try { return readdirSync(d).length; } catch { return 0; } };
 
 test("rpc vectors (tests/fixtures/phone-relay-rpc-vectors.json, read by the Swift tests too): node's pieces join back to the body", () => {
   const v = JSON.parse(readFileSync(new URL("./fixtures/phone-relay-rpc-vectors.json", import.meta.url), "utf8"));

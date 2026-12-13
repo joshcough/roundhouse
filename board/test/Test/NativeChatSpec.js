@@ -7,7 +7,7 @@ export const installApp = dictation => () => {
   saved = {location: globalThis.location, webkit: globalThis.webkit, features: globalThis.nrNativeFeatures};
   try { Object.defineProperty(globalThis, "location", {value: {protocol: "nr-board:"}, configurable: true, writable: true}); } catch (_) { /* fixed */ }
   globalThis.webkit = {messageHandlers: {nrBridge: {postMessage: () => Promise.resolve({status: 0})}, nrNative: {postMessage: m => { posted.push(JSON.stringify(m)); }}}};
-  globalThis.nrNativeFeatures = {dictation};
+  globalThis.nrNativeFeatures = {dictation, attach: dictation};
 };
 export const removeApp = () => {
   if (!saved) return;

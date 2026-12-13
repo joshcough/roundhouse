@@ -1484,6 +1484,45 @@
      ]
     },
     {
+     "id": "steps",
+     "label": "Row steps",
+     "model": "",
+     "state": "running",
+     "startedAt": 1799999700000,
+     "lastAt": 1799999940000,
+     "rev": 1,
+     "steps": [
+      {
+       "text": "Parse the steps",
+       "done": true
+      },
+      {
+       "text": "Tick them",
+       "done": false
+      },
+      {
+       "text": "Draw the bar",
+       "done": false
+      }
+     ],
+     "worker": "agent",
+     "show": {
+      "group": "working",
+      "kind": "working",
+      "tone": "green",
+      "line": "Step 2 of 3 · {last-ago}",
+      "step": false,
+      "bar": {
+       "done": 1,
+       "total": 3
+      },
+      "rank": 0
+     },
+     "actions": [
+      "pause"
+     ]
+    },
+    {
      "id": "working",
      "label": "Row working",
      "model": "",
@@ -1840,7 +1879,38 @@
      "actions": [
       "pause"
      ],
-     "system": false
+     "system": false,
+     "bar": {
+      "done": 3,
+      "total": 10
+     }
+    },
+    {
+     "id": "steps",
+     "kind": "working",
+     "group": "working",
+     "actions": [
+      "pause"
+     ],
+     "system": false,
+     "bar": {
+      "done": 1,
+      "total": 3
+     },
+     "steps": [
+      {
+       "text": "Parse the steps",
+       "done": true
+      },
+      {
+       "text": "Tick them",
+       "done": false
+      },
+      {
+       "text": "Draw the bar",
+       "done": false
+      }
+     ]
     },
     {
      "id": "working",

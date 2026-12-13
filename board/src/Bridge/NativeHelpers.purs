@@ -16,13 +16,17 @@ module Bridge.NativeHelpers
   , decodeNativeEvent
   , dictationMessage
   , cardsMessage
+  , attachMessage
+  , NativePicture
+  , decodeAttachEvent
   , maxDraft
   ) where
 
 import Prelude
 
 import Bridge.Api (ApiError(..), answerOf)
-import Data.Argonaut.Core (Json, fromNumber, fromObject, fromString, stringify, toObject)
+import Data.Argonaut.Core (Json, fromNumber, fromObject, fromString, stringify, toArray, toObject)
+import Data.Array (mapMaybe)
 import Data.Tuple (Tuple(..))
 import Foreign.Object as O
 import Utils.Json (boolOr, str, strOr)
@@ -120,3 +124,28 @@ dictationMessage action draft = fromObject (O.fromFoldable
 -- | {v: 1, op: "cards"}: the app opens its own Allow / Deny sheet (the page never decides a card).
 cardsMessage :: Json
 cardsMessage = fromObject (O.fromFoldable [ Tuple "v" (fromNumber 1.0), Tuple "op" (fromString "cards") ])
+
+-- | {v: 1, op: "attach"}: the app opens its own attach menu (a screenshot of the app as it is now, the photo library,
+-- | the camera, files) and hands back what he picks as an `nr-native` event (decodeAttachEvent).
+attachMessage :: Json
+attachMessage = fromObject (O.fromFoldable [ Tuple "v" (fromNumber 1.0), Tuple "op" (fromString "attach") ])
+
+-- | One picture from the app's attach menu: its bytes base64, as a PNG or a JPEG.
+type NativePicture = { mime :: String, base64 :: String }
+
+-- | {kind: "attach", pictures: [{mime, base64}]}: the pictures he picked in the app's attach menu (each a PNG or a
+-- | JPEG; anything else is left out); Nothing for any other event.
+decodeAttachEvent :: Json -> Maybe (Array NativePicture)
+decodeAttachEvent j = do
+  o <- toObject j
+  k <- str o "kind"
+  if k /= "attach" then Nothing
+  else do
+    ps <- O.lookup "pictures" o >>= toArray
+    pure (mapMaybe picture ps)
+  where
+  picture p = do
+    po <- toObject p
+    mime <- str po "mime"
+    b64 <- str po "base64"
+    if (mime == "image/png" || mime == "image/jpeg") && b64 /= "" then Just { mime, base64: b64 } else Nothing

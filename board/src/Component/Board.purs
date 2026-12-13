@@ -15,7 +15,7 @@ import Control.Alt ((<|>))
 
 import Bridge.Api (ApiError(..), errorText, forgetToken)
 import Bridge.Native as Native
-import Bridge.NativeHelpers (cardsMessage, decodeNativeEvent, dictationMessage)
+import Bridge.NativeHelpers (attachMessage, cardsMessage, decodeAttachEvent, decodeNativeEvent, dictationMessage)
 import Data.Argonaut.Core (Json, fromBoolean, fromString)
 import Bridge.MonadBridge (class MonadBridge, answerCard, decideCard, dismissTodo, phoneForget, phonePair, bridgeSettingsSave, bridgeRestart, dropImageUrl, getImageUrl, getJson, reactNote, priorityTodo, reportWrong, stepTodo, sendMessage, sendReply, sendReplyTo, seenTodo, seenTodos, tickTodo, uploadShot)
 import Component.ShotHelpers (Shot, canSendWith, outgoing, ready, room, tooMany)
@@ -244,6 +244,8 @@ type State =
   , pressN :: Int
   -- | Step 4 (docs/plans/2026-12-11-native-shell.md): the app offers its dictation; it listens; the Mac refines; its note
   , speak :: Boolean
+  -- | the app's own attach menu replaces the file picker (a screenshot of the app is one of its items)
+  , attachMenu :: Boolean
   , listening :: Boolean
   , refining :: Boolean
   , dictNote :: String
@@ -388,6 +390,7 @@ initialState i =
   , pressId: Nothing
   , pressN: 0
   , speak: false
+  , attachMenu: false
   , listening: false
   , refining: false
   , dictNote: ""
@@ -681,7 +684,7 @@ panesView s =
     Changes | graphOn LMrs s.layout -> GraphPanel.render (graphProps s LMrs (laneRoom s LMrs))
     Changes -> ChangesPanel.render (changesProps s)
     Jira -> JiraPanel.render { jira: s.jira, pick: s.jiraPick, filter: if s.tab == Jira then s.filter else "", now: s.now }
-    Chat -> ChatPanel.render { refs: refsOf s, rows: s.rows, more: s.threadMore, now: s.now, tz: s.tz, draft: s.draft, shots: s.shots, shotNote: _.text <$> s.shotNote, dropping: s.dropping, sending: s.sending || isJust s.sendWaiting, sendError: s.sendError, newPill: s.newPill, status: s.status, loaded: s.threadLoaded, cards: openCards s, holds: openHolds s, decide: maybe' false (_.macConfirm <$> s.status), app: s.native, speak: s.native && s.speak, listening: s.listening || isJust s.micPending, refining: s.refining, dictNote: s.dictNote, picks: s.picks, answering: s.answering, cardError: s.cardError, images: s.images, zoomed: s.zoomed, about: replyingChip s, reactOpen: s.reactOpen, reacting: s.reacting }
+    Chat -> ChatPanel.render { refs: refsOf s, rows: s.rows, more: s.threadMore, now: s.now, tz: s.tz, draft: s.draft, shots: s.shots, shotNote: _.text <$> s.shotNote, dropping: s.dropping, sending: s.sending || isJust s.sendWaiting, sendError: s.sendError, newPill: s.newPill, status: s.status, loaded: s.threadLoaded, cards: openCards s, holds: openHolds s, decide: maybe' false (_.macConfirm <$> s.status), app: s.native, speak: s.native && s.speak, attachMenu: s.native && s.attachMenu, listening: s.listening || isJust s.micPending, refining: s.refining, dictNote: s.dictNote, picks: s.picks, answering: s.answering, cardError: s.cardError, images: s.images, zoomed: s.zoomed, about: replyingChip s, reactOpen: s.reactOpen, reacting: s.reacting }
 
   maybe' :: forall a. a -> Maybe a -> a
   maybe' d = case _ of
@@ -941,7 +944,7 @@ handleAction = case _ of
     void $ H.subscribe (HQE.eventListener (EventType "hashchange") (Window.toEventTarget win) (const (Just HashChanged)))
     when s0.native do -- step 4: the app's native side (its dictation's words come back as `nr-native` events)
       f <- liftEffect Native.features
-      H.modify_ _ { speak = f.dictation }
+      H.modify_ _ { speak = f.dictation, attachMenu = f.attach }
       void $ H.subscribe (HQE.eventListener (EventType "nr-native") (Window.toEventTarget win) (Just <<< NativeEvent))
     void $ H.subscribe (HQE.eventListener (EventType "resize") (Window.toEventTarget win) (const (Just Resized)))
     liftEffect Pictures.guardDrops -- a file dropped off the chat pane never replaces the board
@@ -1391,6 +1394,9 @@ handleAction = case _ of
       unless s.listening do
         now <- liftEffect nowMs
         H.modify_ _ { dictNote = "", dictated = Just s.draft, micPending = Just now }
+  NativeEvent e | Just pics <- decodeAttachEvent (Native.eventDetail e) -> do -- the app's attach menu: as if picked here
+    fs <- liftEffect (Pictures.nativeFiles pics)
+    addShots fs
   NativeEvent e -> for_ (decodeNativeEvent (Native.eventDetail e)) \d -> do
     s <- H.get
     H.modify_ _ { listening = d.listening, refining = d.refining, dictNote = d.note, micPending = Nothing }
@@ -1401,6 +1407,9 @@ handleAction = case _ of
   AppCards -> do
     s <- H.get
     when s.native (liftEffect (Native.post cardsMessage))
+  AppAttach -> do
+    s <- H.get
+    when (s.native && s.attachMenu && room s.shots > 0) (liftEffect (Native.post attachMessage))
   CardPick id qi label -> withCard id \c -> do
     s <- H.get
     now <- liftEffect nowMs

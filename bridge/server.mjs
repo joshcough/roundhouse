@@ -2157,11 +2157,19 @@ function rpcLoopback(c) {
     r.end();
   });
 }
-function rpcRun(c) { // not awaited: a slow call never holds up the next message (or an approval)
-  if (rpcRunning >= 8) { if (rpcBusyNoteOk()) { console.log("phone relay: rpc refused: too many calls"); rpcRefused(c.rid, "slow down: too many calls through the relay"); } return; }
+// At most 8 calls run at once (an answer counts until its last piece is posted to the relay); the next ones wait in line
+// (a finished long request, which took the phone a while to send, first), and only past RPC_QUEUE_MAX waiting is a call
+// refused. Every refusal is answered (only its log line is rate-limited): a call is never dropped in silence.
+const RPC_QUEUE_MAX = 32, rpcQueue = [];
+function rpcRun(c, {first = false} = {}) { // not awaited: a slow call never holds up the next message (or an approval)
+  if (rpcRunning >= 8) {
+    if (rpcQueue.length < RPC_QUEUE_MAX) return void (first ? rpcQueue.unshift(c) : rpcQueue.push(c));
+    if (rpcBusyNoteOk()) console.log("phone relay: rpc refused: too many calls");
+    return rpcRefused(c.rid, "slow down: too many calls through the relay");
+  }
   rpcRunning++;
   rpcLoopback(c).then(r => rpcAnswer(c.rid, r.status, r.type, r.buf, c.etag), err => rpcAnswer(c.rid, 502, "application/json", Buffer.from(JSON.stringify({error: {message: "the bridge did not answer itself: " + err.message}}))))
-    .catch(err => console.log("phone relay: rpc reply not sent: " + err.message)).finally(() => { rpcRunning--; });
+    .catch(err => console.log("phone relay: rpc reply not sent: " + err.message)).finally(() => { rpcRunning--; const next = rpcQueue.shift(); if (next) rpcRun(next); });
 }
 // A long request (a picture, a long message) comes as a head and pieces (bridge/phonerelay.mjs rpcAssembler): the head is
 // checked and counted like any call; the call runs once every piece has come and matches it.
@@ -2169,7 +2177,7 @@ const rpcLong = rpcAssembler(), rpcPieceNoteOk = rateGate(6); // the rest of a d
 if (RPC_SECRET) PHONE.on("rpc", b => {
   const c = rpcCheck(b);
   if (c.error) { console.log("phone relay: rpc refused: " + c.error); if (c.rid) rpcRefused(c.rid, c.error); return; }
-  if ((!c.long && rpcRunning >= 8) || !rpcOk()) { if (rpcBusyNoteOk()) { console.log("phone relay: rpc refused: too many calls"); rpcRefused(c.rid, "slow down: too many calls through the relay"); } return; }
+  if (!rpcOk()) { if (rpcBusyNoteOk()) console.log("phone relay: rpc refused: too many calls"); rpcRefused(c.rid, "slow down: too many calls through the relay"); return; }
   if (!c.long) return rpcRun(c);
   const st = rpcLong.start(c);
   if (st.error) { console.log("phone relay: rpc refused: " + st.error); rpcRefused(c.rid, st.error); return; }
@@ -2179,7 +2187,7 @@ if (RPC_SECRET) PHONE.on("rpc-part", b => {
   const r = rpcLong.piece(b);
   if (!r) return;
   if (r.error) { if (r.rid || rpcPieceNoteOk()) console.log("phone relay: rpc piece dropped: " + r.error); if (r.rid) rpcRefused(r.rid, r.error); return; }
-  rpcRun(r.call);
+  rpcRun(r.call, {first: true});
 });
 
 // ---- bridge settings and restart (bridge/settings.mjs, to-do #290). GET /v1/bridge/settings: the keyed board and the

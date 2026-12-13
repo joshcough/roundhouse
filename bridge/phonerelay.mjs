@@ -154,9 +154,10 @@ export function readFromPhone(key, devicePub, body, seen, now = Date.now()) {
 
 // The relay's HTTP side (ntfy's API). fetchImpl is injectable for tests; every call has a timeout. socket(): the
 // Roundhouse relay's held-open listener (relay/src/core.mjs GET /<topic>/ws), which replaces polling.
-export function relayClient(base, {fetchImpl = globalThis.fetch, timeoutMs = 3000, WebSocketImpl = globalThis.WebSocket} = {}) {
-  const call = async (url, init) => {
-    const ctl = new AbortController(), timer = setTimeout(() => ctl.abort(), timeoutMs);
+// A poll may carry up to 200 messages of 4 KB (a picture's pieces), so it gets longer than a post.
+export function relayClient(base, {fetchImpl = globalThis.fetch, timeoutMs = 3000, pollTimeoutMs = 10000, WebSocketImpl = globalThis.WebSocket} = {}) {
+  const call = async (url, init, ms = timeoutMs) => {
+    const ctl = new AbortController(), timer = setTimeout(() => ctl.abort(), ms);
     try { return await fetchImpl(url, {...init, signal: ctl.signal}); } finally { clearTimeout(timer); }
   };
   return {
@@ -167,7 +168,7 @@ export function relayClient(base, {fetchImpl = globalThis.fetch, timeoutMs = 300
     },
     // Messages after `since` (a relay message id or a unix time in seconds): [{id, message}], oldest first.
     async poll(topic, since) {
-      const r = await call(base + "/" + topic + "/json?poll=1&since=" + encodeURIComponent(String(since)), {method: "GET"});
+      const r = await call(base + "/" + topic + "/json?poll=1&since=" + encodeURIComponent(String(since)), {method: "GET"}, pollTimeoutMs);
       if (!r.ok) throw new Error("relay answered " + r.status);
       const text = (await r.text()).slice(0, POLL_MAX_BYTES);
       return text.split("\n").slice(0, POLL_MAX_MSGS).filter(Boolean).map(l => { try { return JSON.parse(l); } catch { return null; } })

@@ -67,7 +67,8 @@ board's id routes in `bridge/board.mjs`), checked on the phone, again by the bri
 narrowing and caps. These calls are signed by the phone's device key only (no Face ID), so **Allow / Deny, pairing and
 Forget phone are never among them**: a card's decision still needs the approve key and Face ID (Phone approvals). The
 phone's calls count against the same per-minute caps as the board's (for example chat sends, 20 pictures a minute), and
-the bridge takes at most 240 relay calls a minute, 8 at a time.
+the bridge takes at most 240 relay calls a minute and runs 8 at a time; the next 32 wait their turn (a picture whose
+pieces have all come goes first), and a call past those is answered "slow down", never dropped.
 
 How it moves: the phone sends `rpc {rid, method, path, app, body, etag}`; the bridge answers `rpc-reply` in pieces under
 3 KB (the answer compressed with raw DEFLATE). A read sends the etag of the copy the phone holds, and the bridge answers

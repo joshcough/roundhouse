@@ -34,7 +34,8 @@ async function fakeRelay(t, {down = false, ws = false} = {}) {
     if (relay.down) { res.writeHead(503); return res.end("down"); }
     const u = new URL(req.url, "http://x"), parts = u.pathname.split("/").filter(Boolean);
     if (req.method === "POST" && parts.length === 1) {
-      let body = ""; req.on("data", d => { body += d; }); req.on("end", () => {
+      let body = ""; req.on("data", d => { body += d; }); req.on("end", async () => {
+        if (relay.slowPost) await sleep(relay.slowPost(parts[0]));
         const m = {id: "m" + String(++seq).padStart(6, "0"), time: Math.floor(Date.now() / 1000), event: "message", topic: parts[0], message: body, headers: req.headers};
         if (!topics.has(parts[0])) topics.set(parts[0], []);
         topics.get(parts[0]).push(m);
@@ -669,4 +670,65 @@ test("live: an older relay with no WebSocket (or ntfy.sh): the bridge keeps poll
   const st = (await b.keyed("GET", "/v1/status")).json;
   assert.equal(st.phone.usage, undefined);
   assert.equal(st.phone.live, false);
+});
+
+test("live: a 352,823-byte screenshot (197 pieces) goes phone → relay → bridge → /v1/shot over the held-open socket in under 15 s", async t => {
+  const relay = await fakeRelay(t, {ws: true}), phone = fakePhone();
+  const b = await bridge(t, {env: {BRIDGE_PHONE_RELAY: "on", BRIDGE_PHONE_RELAY_BOARD: "on", BRIDGE_PHONE_RELAY_URL: relay.url, BRIDGE_BOARD: "on"}, before: plantPairing(phone)});
+  await until(() => (relay.listeners.get(phone.ch.toBridge) || new Set()).size === 1);
+  const pic = png(352823), t0 = Date.now(), polled = relay.hits.filter(h => h.startsWith("GET /" + phone.ch.toBridge + "/json")).length;
+  const r = await rpcLongCall(relay, phone, "POST", "/v1/shot", pic, "image/png");
+  assert.equal(R.rpcSplit("x", pic, "image/png").pieces.length, 197);
+  const up = await until(() => rpcReply(relay, phone, r), 15000);
+  const ms = Date.now() - t0;
+  t.diagnostic("352,823 bytes in 197 pieces: answered in " + ms + " ms");
+  assert.equal(up.status, 200, JSON.stringify(up.json));
+  assert.deepEqual(readFileSync(up.json.path), pic);
+  assert.ok(ms < 15000, ms + " ms");
+  assert.equal(relay.hits.filter(h => h.startsWith("GET /" + phone.ch.toBridge + "/json")).length, polled, "nothing polled: every piece came over the socket");
+});
+
+test("polling (a relay with no socket): the same screenshot through the relay's real code (its 200-message polls) arrives in under 15 s", async t => {
+  const {default: worker} = await import("../relay/src/worker.mjs"), {Topic} = await import("../relay/src/worker.mjs");
+  const objects = new Map(), store = () => { const m = new Map(); return {get: async k => m.get(k), put: async (k, v) => { m.set(k, structuredClone(v)); }, deleteAll: async () => m.clear(), setAlarm: async () => {}}; };
+  const env = {TOPICS: {idFromName: n => n, get: id => { if (!objects.has(id)) objects.set(id, new Topic({storage: store(), getWebSockets: () => []})); return objects.get(id); }}};
+  const hits = [];
+  const srv = http.createServer(async (req, res) => {
+    hits.push(req.method + " " + req.url);
+    if (req.headers.upgrade) { res.writeHead(404); return res.end(); } // a relay deployed before the socket
+    const chunks = []; for await (const c of req) chunks.push(c);
+    const r = await worker.fetch(new Request("http://127.0.0.1" + req.url, {method: req.method, headers: req.headers, body: req.method === "GET" ? undefined : Buffer.concat(chunks)}), env);
+    res.writeHead(r.status, Object.fromEntries(r.headers)); res.end(Buffer.from(await r.arrayBuffer()));
+  });
+  await new Promise(r => srv.listen(0, "127.0.0.1", r));
+  t.after(() => srv.close());
+  const url = "http://127.0.0.1:" + srv.address().port, phone = fakePhone();
+  const relay = {url, post: async (topic, body) => { const r = await fetch(url + "/" + topic, {method: "POST", body}); assert.equal(r.status, 200); },
+    messages: topic => [] };
+  const replies = [];
+  relay.messages = () => replies;
+  await bridge(t, {env: {BRIDGE_PHONE_RELAY: "on", BRIDGE_PHONE_RELAY_BOARD: "on", BRIDGE_PHONE_RELAY_URL: url, BRIDGE_BOARD: "on"}, before: plantPairing(phone)});
+  const pic = png(352823), t0 = Date.now();
+  const r = await rpcLongCall(relay, phone, "POST", "/v1/shot", pic, "image/png");
+  const read = async () => { const txt = await (await fetch(url + "/" + phone.ch.toPhone + "/json?poll=1&since=all")).text(); replies.splice(0, replies.length, ...txt.split("\n").filter(Boolean).map(l => JSON.parse(l).message)); return rpcReply(relay, phone, r); };
+  const up = await until(read, 15000);
+  const ms = Date.now() - t0;
+  t.diagnostic("polling: answered in " + ms + " ms, " + hits.filter(h => h.startsWith("GET /" + phone.ch.toBridge + "/json")).length + " polls");
+  assert.equal(up.status, 200, JSON.stringify(up.json));
+  assert.ok(ms < 15000, ms + " ms");
+});
+
+test("busy: with 8 board calls still answering on a slow relay, the screenshot's call waits its turn and every call is answered (none dropped)", async t => {
+  const relay = await fakeRelay(t, {ws: true}), phone = fakePhone();
+  const b = await bridge(t, {env: {BRIDGE_PHONE_RELAY: "on", BRIDGE_PHONE_RELAY_BOARD: "on", BRIDGE_PHONE_RELAY_URL: relay.url, BRIDGE_BOARD: "on"}, before: plantPairing(phone)});
+  await until(() => (relay.listeners.get(phone.ch.toBridge) || new Set()).size === 1);
+  relay.slowPost = topic => topic === phone.ch.toPhone ? 1500 : 0; // each answer takes 1.5 s to post: the bridge's 8 slots fill
+  const t0 = Date.now(), reads = [];
+  for (let i = 0; i < 12; i++) reads.push(await rpcCall(relay, phone, {method: "GET", path: "/v1/status"}));
+  const pic = png(352823), r = await rpcLongCall(relay, phone, "POST", "/v1/shot", pic, "image/png");
+  const up = await until(() => rpcReply(relay, phone, r), 15000);
+  t.diagnostic("busy: the screenshot answered in " + (Date.now() - t0) + " ms");
+  assert.equal(up.status, 200, JSON.stringify(up.json));
+  for (const x of reads) assert.equal((await until(() => rpcReply(relay, phone, x), 15000)).status, 200, "a board call answered, not refused");
+  assert.doesNotMatch(b.out(), /too many calls/);
 });

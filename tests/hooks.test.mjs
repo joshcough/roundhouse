@@ -129,6 +129,12 @@ test("self-approval guard: a command calling a card's /v1/asks/<id> URL is denie
   }
 });
 
+test("phone-relay guard: a command or an edit naming the paired phone's pairing file is denied (an accident catcher)", async () => {
+  const sb = sandbox();
+  for (const cmd of ["cat ~/.roundhouse-bridge/phone-relay/pairing.json", "echo '{}' > ~/.roundhouse-bridge/phone-relay/pairing.json"]) assert.equal(hookOut(await bash(sb, cmd)).permissionDecision, "deny", cmd);
+  assert.equal((await bash(sb, "node --test tests/phone-relay.test.mjs")).out, "");
+});
+
 test("AskUserQuestion: denied in the AI session only; another session, wrong cwd or a bridge child get nothing", async t => {
   const sb = sandbox(), b = await fakeBridge(t);
   const ask = (over, env = {}) => run(fixture("pre-tool-use-bash", sb, {tool_name: "AskUserQuestion", tool_input: {questions: []}, ...over}), hookEnv(sb, {BRIDGE_URL: b.srv.url, ...env}));

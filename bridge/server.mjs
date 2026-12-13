@@ -1977,7 +1977,7 @@ const PHONE = (() => {
   console.log("phone relay: on, relay " + u.url);
   return createPhoneRelay({url: u.url, dir: path.join(STATE_DIR, "phone-relay"), log: m => console.log(m),
     codeDialog: text => runCodeEntry(text, "Roundhouse: pair a phone?", {runner: CONFIRM_RUNNER}),
-    hasWork: () => [...phoneSent.keys()].some(id => asks.get(id) && asks.get(id).status === "open"),
+    hasWork: () => [...phoneSent].some(([id, x]) => asks.get(id) && asks.get(id).status === "open" && Date.now() <= x.until + 30000), // only while an answer could still count
     pollMs: +process.env.BRIDGE_PHONE_POLL_MS || undefined}); // BRIDGE_PHONE_POLL_MS: tests only
 })();
 const phoneOn = () => !!PHONE && PHONE.paired();

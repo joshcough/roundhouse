@@ -168,6 +168,25 @@ public enum PhoneRelay {
         if z.isEmpty || z == Data([0x03, 0x00]) { return Data() }   // an empty answer, deflated
         return inflateRaw(z)
     }
+    // ---- a long request (bridge/phonerelay.mjs rpcCheck, rpcAssembler, rpcSplit): a body too big for one envelope (a
+    // picture, a long message) goes as a head {parts, size, sha, type} on the rpc, then `parts` rpc-part envelopes
+    // {rid, i, data}: the body's bytes, base64url, cut into rpcPartChunk characters (each relay message stays under 4 KB).
+    /// The bridge's RPC_PART_CHUNK, and the most of a body that goes inline (its RPC_BODY_MAX is 2500 bytes).
+    public static let rpcPartChunk = 2400
+    public static let rpcInlineMax = 2400
+    /// The bridge's RPC_UPLOAD_MAX: the most a picture may be through the relay (BoardRelay shrinks a bigger one).
+    public static let rpcUploadMax = 1024 * 1024
+    public static func rpcPartsFor(_ size: Int) -> Int { max(1, (((size * 4) + 2) / 3 + rpcPartChunk - 1) / rpcPartChunk) }
+    /// The head's fields and the pieces' bodies for one long request.
+    public static func rpcSplit(rid: String, data: Data, type: String) -> (head: [String: Any], pieces: [[String: Any]]) {
+        let all = Array(b64u(data).utf8), n = rpcPartsFor(data.count)
+        let pieces: [[String: Any]] = (0..<n).map { i in
+            let lo = i * rpcPartChunk, hi = min(all.count, lo + rpcPartChunk)
+            return ["rid": rid, "i": i, "data": String(decoding: all[lo..<hi], as: UTF8.self)]
+        }
+        return (["parts": n, "size": data.count, "sha": b64u(sha256(data)), "type": type], pieces)
+    }
+
     /// Raw DEFLATE (RFC 1951), as node's zlib.deflateRawSync writes it: Apple's `.zlib` algorithm is exactly that.
     static func inflateRaw(_ z: Data) -> Data? {
         #if canImport(Darwin)

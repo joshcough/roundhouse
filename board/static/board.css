@@ -580,6 +580,9 @@ a.jira-key:hover { text-decoration: underline; }
 .attach:hover { border-color: var(--accent); }
 .attach:focus-within { outline: 2px solid var(--accent); }
 .attach input { position: absolute; width: 1px; height: 1px; opacity: 0; overflow: hidden; }
+button.attach { padding: 0; color: inherit; font: inherit; font-size: 16px; }
+button.attach:focus-visible { outline: 2px solid var(--accent); }
+button.attach:disabled { opacity: .5; cursor: default; }
 /* a Job or Workflow row is one line until opened: the title cut with an ellipsis, a short status at the right; a
    failed one's last output line, also one line */
 .row.job:not(.open) .row-head > .row-btn { flex-wrap: nowrap; }

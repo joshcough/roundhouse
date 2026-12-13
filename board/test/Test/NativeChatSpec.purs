@@ -6,7 +6,7 @@ module Test.NativeChatSpec where
 import Prelude
 
 import Bridge.Native as Native
-import Bridge.NativeHelpers (cardsMessage, decodeNativeEvent, dictationMessage, maxDraft)
+import Bridge.NativeHelpers (attachMessage, cardsMessage, decodeAttachEvent, decodeNativeEvent, dictationMessage, maxDraft)
 import Component.ChatHelpers (SendPlan(..), dictatedDraft, sendPlan)
 import Data.Argonaut.Core (Json, jsonNull, stringify)
 import Data.Argonaut.Parser (jsonParser)
@@ -53,6 +53,13 @@ spec = describe "the app's native chat pieces (step 4)" do
     decodeNativeEvent jsonNull `shouldEqual` Nothing
     decodeNativeEvent (Native.eventDetail bareEvent) `shouldEqual` Nothing
     decodeNativeEvent (Native.eventDetail (nativeEvent (j "{\"kind\":\"dictation\",\"listening\":true}"))) `shouldEqual` Just { listening: true, refining: false, note: "", was: Nothing, text: Nothing }
+  it "the attach menu: its message is only an op; its event's pictures are PNGs and JPEGs with bytes, anything else left out" do
+    stringify attachMessage `shouldEqual` "{\"v\":1,\"op\":\"attach\"}"
+    decodeAttachEvent (j "{\"kind\":\"attach\",\"pictures\":[{\"mime\":\"image/png\",\"base64\":\"iVBO\"},{\"mime\":\"image/gif\",\"base64\":\"R0lG\"},{\"mime\":\"image/jpeg\",\"base64\":\"\"},{\"mime\":\"image/jpeg\",\"base64\":\"/9j/\"},7]}")
+      `shouldEqual` Just [ { mime: "image/png", base64: "iVBO" }, { mime: "image/jpeg", base64: "/9j/" } ]
+    decodeAttachEvent (j "{\"kind\":\"attach\"}") `shouldEqual` Nothing
+    decodeAttachEvent (j "{\"kind\":\"dictation\",\"pictures\":[]}") `shouldEqual` Nothing
+    decodeNativeEvent (j "{\"kind\":\"attach\",\"pictures\":[]}") `shouldEqual` Nothing
   it "dictatedDraft: the app's words go in only while the box is the one it last wrote (his edit wins)" do
     dictatedDraft "fix the" { was: Just "fix the", text: Just "fix the board" } `shouldEqual` Just "fix the board"
     dictatedDraft "fix the!" { was: Just "fix the", text: Just "fix the board" } `shouldEqual` Nothing
@@ -70,19 +77,23 @@ spec = describe "the app's native chat pieces (step 4)" do
     liftEffect removeApp
     f <- liftEffect Native.features
     f.dictation `shouldEqual` false
+    f.attach `shouldEqual` false
     liftEffect (Native.post cardsMessage)
   it "in the app: the features it says, and each message reaches nrNative as it is" do
     liftEffect (installApp true)
     f <- liftEffect Native.features
     f.dictation `shouldEqual` true
+    f.attach `shouldEqual` true
     liftEffect (Native.post (dictationMessage "start" "hi"))
     liftEffect (Native.post cardsMessage)
+    liftEffect (Native.post attachMessage)
     ms <- liftEffect postedMessages
-    ms `shouldEqual` [ "{\"v\":1,\"op\":\"dictation\",\"action\":\"start\",\"draft\":\"hi\"}", "{\"v\":1,\"op\":\"cards\"}" ]
+    ms `shouldEqual` [ "{\"v\":1,\"op\":\"dictation\",\"action\":\"start\",\"draft\":\"hi\"}", "{\"v\":1,\"op\":\"cards\"}", "{\"v\":1,\"op\":\"attach\"}" ]
     liftEffect removeApp
     liftEffect (installApp false)
     g <- liftEffect Native.features
     g.dictation `shouldEqual` false
+    g.attach `shouldEqual` false
     liftEffect removeApp
   where
   decodeDraft m = length <$> (obj m >>= \o -> str o "draft")

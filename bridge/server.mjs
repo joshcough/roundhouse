@@ -373,7 +373,7 @@ import {createTranscribe} from "./transcribe.mjs";
 import {createAwake, awakeSetting, awakeRowCounts} from "./awake.mjs";
 import {boardKeyAt, rotateBoardKeySetting, keyEquals, BOARD_FILES, boardFileHeaders, staticError, isForeignNavigation, OPEN_PAGE, isDocumentLoad, fillKey, boardRouteOk, keyedHeaderError, boardAppOf, BOARD_BODY_MAX, boardMessage, rateGate, boardThread, isIpHost, boardLocalRedirect, tickText, boardTodoAction, boardAnswer, boardReact, buildReader, BOARD_SHOT_MAX, BOARD_SHOTS_PER_MIN, boardShotType, BOARD_TICKS_PER_MIN, BOARD_ANSWERS_PER_MIN, BOARD_REACTS_PER_MIN, INBOX_REACTS_PER_MIN, APP_BOARD_HEADER, appBoardHeaderError, appBoardRouteOk, appBoardAppOf, servedQuote} from "./board.mjs";
 import {macConfirmSetting, confirmText, runConfirm, boardDecision, CONFIRMS_PER_MIN, runCodeEntry} from "./macconfirm.mjs";
-import {phoneRelaySetting, phoneRelayBoardSetting, relayUrl, createPhoneRelay, answerSigText, promptHash, PHONE_TTL_MS, rpcCheck, rpcReplies, RPC_RESPONSE_MAX} from "./phonerelay.mjs";
+import {phoneRelaySetting, phoneRelayBoardSetting, relayUrl, createPhoneRelay, answerSigText, promptHash, PHONE_TTL_MS, rpcCheck, rpcReplies, rpcAssembler, RPC_RESPONSE_MAX} from "./phonerelay.mjs";
 import {qrMatrix} from "./qr.mjs";
 import {actorOf, allows, APP_KEY_HEADER, PAIR_DENY_MS, appKeysLoad, appKeysSave, appKeyMatches, appKeyIssue, validDevice, pairText} from "./actor.mjs";
 import {notifySetting, notifyChanges, agentNotice, cardNotice, runNotify, noticeUrl, notifierChoice, NOTIFY_CLICK_WARNING, NOTICES_MAX, MAC_NOTIFIES_PER_MIN} from "./notify.mjs";
@@ -2126,9 +2126,9 @@ const rpcRefused = (rid, why) => rpcAnswer(rid, 403, "application/json", Buffer.
 function rpcLoopback(c) {
   const a = server.address() || {}, host = !a.address || a.address === "0.0.0.0" ? "127.0.0.1" : a.address === "::" ? "::1" : a.address;
   const hostHeader = (host.includes(":") ? "[" + host + "]" : host) + ":" + a.port;
-  const data = c.body == null ? null : Buffer.from(c.body, "utf8");
+  const data = c.bodyBuf || (c.body == null ? null : Buffer.from(c.body, "utf8")); // bodyBuf: a long request, joined
   const headers = {host: hostHeader, [APP_BOARD_HEADER]: "app", "x-nr-app": c.app, "x-nr-rpc": RPC_SECRET, ...(TOKEN ? {authorization: "Bearer " + TOKEN} : {}),
-    ...(data ? {"content-type": "application/json", "content-length": data.length} : {})};
+    ...(data ? {"content-type": c.type || "application/json", "content-length": data.length} : {})};
   return new Promise((resolve, reject) => {
     const r = http.request({host, port: a.port, method: c.method, path: c.path, headers, timeout: 15000}, res => {
       const bufs = []; let n = 0;
@@ -2142,13 +2142,29 @@ function rpcLoopback(c) {
     r.end();
   });
 }
-if (RPC_SECRET) PHONE.on("rpc", b => { // not awaited: a slow call never holds up the next message (or an approval)
-  const c = rpcCheck(b);
-  if (c.error) { console.log("phone relay: rpc refused: " + c.error); if (c.rid) rpcRefused(c.rid, c.error); return; }
-  if (rpcRunning >= 8 || !rpcOk()) { if (rpcBusyNoteOk()) { console.log("phone relay: rpc refused: too many calls"); rpcRefused(c.rid, "slow down: too many calls through the relay"); } return; }
+function rpcRun(c) { // not awaited: a slow call never holds up the next message (or an approval)
+  if (rpcRunning >= 8) { if (rpcBusyNoteOk()) { console.log("phone relay: rpc refused: too many calls"); rpcRefused(c.rid, "slow down: too many calls through the relay"); } return; }
   rpcRunning++;
   rpcLoopback(c).then(r => rpcAnswer(c.rid, r.status, r.type, r.buf, c.etag), err => rpcAnswer(c.rid, 502, "application/json", Buffer.from(JSON.stringify({error: {message: "the bridge did not answer itself: " + err.message}}))))
     .catch(err => console.log("phone relay: rpc reply not sent: " + err.message)).finally(() => { rpcRunning--; });
+}
+// A long request (a picture, a long message) comes as a head and pieces (bridge/phonerelay.mjs rpcAssembler): the head is
+// checked and counted like any call; the call runs once every piece has come and matches it.
+const rpcLong = rpcAssembler(), rpcPieceNoteOk = rateGate(6); // the rest of a dropped call's pieces: a few lines a minute, not one each
+if (RPC_SECRET) PHONE.on("rpc", b => {
+  const c = rpcCheck(b);
+  if (c.error) { console.log("phone relay: rpc refused: " + c.error); if (c.rid) rpcRefused(c.rid, c.error); return; }
+  if ((!c.long && rpcRunning >= 8) || !rpcOk()) { if (rpcBusyNoteOk()) { console.log("phone relay: rpc refused: too many calls"); rpcRefused(c.rid, "slow down: too many calls through the relay"); } return; }
+  if (!c.long) return rpcRun(c);
+  const st = rpcLong.start(c);
+  if (st.error) { console.log("phone relay: rpc refused: " + st.error); rpcRefused(c.rid, st.error); return; }
+  console.log(`phone relay: a long request on its way (${c.method} ${c.pathname}, ${c.long.size} bytes in ${c.long.n} pieces)`);
+});
+if (RPC_SECRET) PHONE.on("rpc-part", b => {
+  const r = rpcLong.piece(b);
+  if (!r) return;
+  if (r.error) { if (r.rid || rpcPieceNoteOk()) console.log("phone relay: rpc piece dropped: " + r.error); if (r.rid) rpcRefused(r.rid, r.error); return; }
+  rpcRun(r.call);
 });
 
 // The Agents panel's "Waiting for your OK" (#1702): the row of the agent that asked carries its open card (a permission

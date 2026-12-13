@@ -108,6 +108,13 @@ spec = do
       map (map _.id <<< _.cards) st `shouldEqual` Just [ "q-0000001" ]
       map (map _.tool <<< _.holds) st `shouldEqual` Just [ "Bash", "ExitPlanMode" ]
       map _.macConfirm st `shouldEqual` Just false
+  describe "Claude isn't listening (to-do #277)" do
+    it "the notice is the bridge's watcher.notice while notListening, and nothing otherwise or from an older bridge" do
+      let on = decodeStatus (json """{"aiState":"deaf","watcher":{"alive":false,"notListening":true,"notice":"Claude isn't listening: no watcher has run since 9:41 PM."}}""")
+      map _.listenNotice on `shouldEqual` Just (Just "Claude isn't listening: no watcher has run since 9:41 PM.")
+      map _.listenNotice (decodeStatus (json """{"aiState":"live","watcher":{"alive":true,"notListening":false,"notice":null}}""")) `shouldEqual` Just Nothing
+      map _.listenNotice (decodeStatus (json """{"aiState":"deaf","watcher":{"notListening":false,"notice":"stale words"}}""")) `shouldEqual` Just Nothing
+      map _.listenNotice (decodeStatus (json """{"aiState":"live"}""")) `shouldEqual` Just Nothing
   describe "board approvals (--mac-confirm)" do
     it "the status says approvals on/off and whether a refusal has no card because of it; the banner says how to fix it" do
       let off = decodeStatus (json """{"aiState":"live","approvals":"off","approvalsOffRefusal":true}""")

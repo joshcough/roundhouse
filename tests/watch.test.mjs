@@ -9,7 +9,7 @@ import {mkdtempSync, rmSync, readFileSync, writeFileSync, existsSync} from "node
 import {tmpdir} from "node:os";
 import path from "node:path";
 import {startServer, sendJson} from "./helpers/fake-server.mjs";
-import {spawnWatcher, killWatcher} from "./helpers/watcher.mjs";
+import {spawnWatcher, killWatcher, waitFor} from "./helpers/watcher.mjs";
 import {profileFree} from "./helpers/profile-free.mjs";
 
 const have = bin => spawnSync("sh", ["-c", `command -v ${bin}`]).status === 0 && existsSync("/usr/bin/curl");
@@ -184,4 +184,75 @@ test("watcher: with BRIDGE_TOKEN every request carries the bearer token (never o
   const r2 = await runWatch(plain, dir2, [], {TMUX_PANE: "%1"});
   assert.equal(r2.code, 0, r2.out);
   for (const q of plain.requests) assert.equal(q.headers.authorization, undefined, q.path);
+});
+
+// ---- --stream (to-do #277): never exits on messages, so a missed relaunch cannot happen (it runs under the Monitor tool)
+test("watcher --stream: 3 messages sent one at a time print 3 TERMINAL MSG lines and the process keeps running; the cursor moves each time", {skip}, async t => {
+  const dir = mkdtempSync(path.join(tmpdir(), "nr-watch-stream-"));
+  const rows = [];
+  const srv = await fakeBridge(rows);
+  const c = spawnWatcher(["--stream"], {env: {...profileFree(), HOME: dir, BRIDGE_URL: srv.url, TERM_SEEN: path.join(dir, "seen"), CLAUDE_CODE_SESSION_ID: "", TMUX_PANE: "", ITERM_SESSION_ID: "", TERM_SESSION_ID: ""}, stdio: ["ignore", "pipe", "pipe"]});
+  t.after(async () => { killWatcher(c); await srv.close(); rmSync(dir, {recursive: true, force: true, maxRetries: 10}); });
+  let out = ""; c.stdout.on("data", d => { out += d; }); c.stderr.on("data", d => { out += d; });
+  writeFileSync(path.join(dir, "seen"), "0");
+  const msgLines = () => out.split("\n").filter(l => l.startsWith("TERMINAL MSG"));
+  for (let i = 1; i <= 3; i++) {
+    rows.push({id: i, app: "chat", text: "message " + i + "\nits second line"});
+    assert.ok(await waitFor(() => msgLines().length === i), `line ${i} printed: ` + JSON.stringify(out));
+    assert.equal(c.exitCode, null, "still running after message " + i);
+    assert.ok(await waitFor(() => readFileSync(path.join(dir, "seen"), "utf8").trim() === String(i)), "cursor at " + i);
+  }
+  assert.deepEqual(msgLines(), ["TERMINAL MSG #1 [chat]: message 1", "TERMINAL MSG #2 [chat]: message 2", "TERMINAL MSG #3 [chat]: message 3"]);
+  assert.ok(out.split("\n").includes("  its second line"), "continuation lines stay indented: " + JSON.stringify(out));
+  assert.deepEqual(out.split("\n").filter(l => /^LAST/.test(l)), ["LAST 1", "LAST 2", "LAST 3"]);
+  const polls = terminalPolls(srv);
+  assert.ok(await waitFor(() => terminalPolls(srv) > polls + 1), "keeps polling after the last message");
+  assert.equal(c.exitCode, null, "never exits on messages");
+  assert.ok(!/WATCH RENEW/.test(out));
+  // the default set's lock names this watcher while it runs
+  assert.equal(readFileSync(path.join(dir, "term-watch.lock"), "utf8").split(" ")[0], String(c.pid));
+});
+
+test("watcher --stream: a bridge that stops answering gives ONE 'WATCH bridge down' line and ONE 'WATCH bridge up' line, then the stream carries on", {skip}, async t => {
+  const dir = mkdtempSync(path.join(tmpdir(), "nr-watch-stream-"));
+  const rows = [], state = {down: false};
+  const srv = await startServer((req, res, rec) => {
+    if (state.down) return req.socket.destroy();
+    if (rec.path === "/v1/terminal") { const since = +rec.query.get("since") || 0; return sendJson(res, 200, {last: rows.length ? rows[rows.length - 1].id : 0, msgs: rows.filter(m => m.id > since)}); }
+    sendJson(res, 404, {});
+  });
+  const c = spawnWatcher(["--stream"], {env: {...profileFree(), HOME: dir, BRIDGE_URL: srv.url, TERM_SEEN: path.join(dir, "seen"), CLAUDE_CODE_SESSION_ID: "", TMUX_PANE: "", ITERM_SESSION_ID: "", TERM_SESSION_ID: "", WATCH_BACKOFF_S: "0.1"}, stdio: ["ignore", "pipe", "pipe"]});
+  t.after(async () => { killWatcher(c); await srv.close(); rmSync(dir, {recursive: true, force: true, maxRetries: 10}); });
+  let out = ""; c.stdout.on("data", d => { out += d; });
+  writeFileSync(path.join(dir, "seen"), "0");
+  assert.ok(await waitFor(() => terminalPolls(srv) >= 1));
+  state.down = true;
+  const at = srv.requests.length;
+  assert.ok(await waitFor(() => srv.requests.length > at + 6), "keeps retrying while down");
+  state.down = false;
+  rows.push({id: 1, app: "chat", text: "after the restart"});
+  assert.ok(await waitFor(() => /TERMINAL MSG #1/.test(out)), out);
+  const own = out.split("\n").filter(l => l.startsWith("WATCH"));
+  assert.equal(own.length, 2, "one down line and one up line, not a flood: " + JSON.stringify(out));
+  assert.match(own[0], /^WATCH bridge down: /); assert.match(own[1], /^WATCH bridge up: /);
+  assert.equal(c.exitCode, null);
+});
+
+test("watcher --stream: a 409 still refuses (exit 3, WATCH REFUSED) and leaves watch-refused for the Stop hook; a second copy of this session's is WATCH DUPLICATE", {skip}, async t => {
+  const dir = mkdtempSync(path.join(tmpdir(), "nr-watch-stream-"));
+  const busy = await fakeBridge([], {register: 409});
+  const ok = await fakeBridge([]);
+  t.after(async () => { await busy.close(); await ok.close(); rmSync(dir, {recursive: true, force: true, maxRetries: 10}); });
+  writeFileSync(path.join(dir, "seen"), "0");
+  const r = await runWatch(busy, dir, ["--stream"], {TMUX_PANE: "%2"});
+  assert.equal(r.code, 3, r.out); assert.match(r.out, /^WATCH REFUSED/);
+  assert.match(readFileSync(path.join(dir, "watch-refused"), "utf8").trim(), /^\d+ refused$/);
+  const env = {...profileFree(), HOME: dir, BRIDGE_URL: ok.url, TERM_SEEN: path.join(dir, "seen"), CLAUDE_CODE_SESSION_ID: "sess-a", TMUX_PANE: "", ITERM_SESSION_ID: "", TERM_SESSION_ID: ""};
+  const first = spawnWatcher(["--stream"], {env, stdio: ["ignore", "pipe", "pipe"]});
+  t.after(() => killWatcher(first));
+  assert.ok(await waitFor(() => existsSync(path.join(dir, "term-watch.lock")) && readFileSync(path.join(dir, "term-watch.lock"), "utf8").startsWith(first.pid + " ")));
+  assert.ok(!existsSync(path.join(dir, "watch-refused")), "a watcher that starts clears the old refusal");
+  const dup = await runWatch(ok, dir, ["--stream"], {CLAUDE_CODE_SESSION_ID: "sess-a"});
+  assert.equal(dup.code, 3, dup.out); assert.match(dup.out, /^WATCH DUPLICATE/);
+  assert.equal(first.exitCode, null, "the first one keeps streaming");
 });

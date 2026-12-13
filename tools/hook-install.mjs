@@ -72,7 +72,7 @@ if (profile === "generic") {
   for (const r of roots) if (!fs.existsSync(r)) { console.error(`hook-install: --root ${r} does not exist`); process.exit(2); }
   const cli = path.resolve(tilde(flag("--cli", path.resolve(HERE, "bridge.mjs"))));
   if (!fs.existsSync(cli)) { console.error(`hook-install: --cli ${cli} does not exist (the bridge launcher the session answers with, e.g. <repo>/tools/bridge.mjs)`); process.exit(2); }
-  // --stop-guard: what the Stop hook does when the registered AI ends a turn with no watcher (default for generic: remind)
+  // --stop-guard: what the Stop hook does when the registered AI ends a turn with no watcher (default for generic: block while no watcher is alive, remind for owed rows; remind or off soften both: to-do #277)
   const stopGuard = flag("--stop-guard", "");
   if (stopGuard && !["block", "remind", "off"].includes(stopGuard)) { console.error(`hook-install: --stop-guard ${stopGuard}: use block, remind or off`); process.exit(2); }
   const hj = {profile: "generic", roots, cli, ...(flag("--device", "") ? {device: flag("--device", "")} : {}), ...(stopGuard ? {stopGuard} : {})};

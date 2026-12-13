@@ -58,6 +58,9 @@ type Status =
   , approvalsOffRefusal :: Boolean
   -- | Phone approvals through a relay (Bridge.Types.Phone): Nothing unless the bridge's setting is on (and this is the Mac's keyed board).
   , phone :: Maybe Phone
+  -- | The bridge's "Claude isn't listening" words (to-do #277: `watcher.notice`, set only while an AI is registered, ear.off
+  -- | is absent and no watcher has been alive for 60 s). Nothing otherwise, and from an older bridge.
+  , listenNotice :: Maybe String
   }
 
 decodeQuestion :: Json -> Maybe CardQuestion
@@ -111,4 +114,7 @@ decodeStatus j = do
     , approvals: strOr "on" o "approvals"
     , approvalsOffRefusal: boolOr false o "approvalsOffRefusal"
     , phone: field o "phone" >>= decodePhone
+    , listenNotice: do
+        w <- field o "watcher" >>= obj
+        if boolOr false w "notListening" then str w "notice" else Nothing
     }

@@ -160,6 +160,12 @@ public struct TodoItem: Codable, Equatable, Identifiable, Sendable {
     public var from: TodoFrom?
     /// Added on purpose with no detail (--no-detail): the detail view says so.
     public var noDetail: Bool
+    /// To-do #283: the detail as parts (bridge/todos.mjs todoParts): a short Why, numbered steps, Done when. When any is
+    /// served the detail view draws them in place of `detail` (the bridge serves an old run-on detail cut into them too).
+    public var why: String? = nil
+    public var steps: [String] = []
+    public var doneWhen: String? = nil
+    public var hasParts: Bool { why != nil || !steps.isEmpty || doneWhen != nil }
     /// What ticks it by itself (#2012): served on open rows only; empty on an older bridge.
     public var closesOn: [TodoClose] = []
     /// A row the bridge ticked by its closes-on: "closed by change org/repo#3 merged" (doneBy "auto").
@@ -201,7 +207,7 @@ public struct TodoItem: Codable, Equatable, Identifiable, Sendable {
         return (doneNote ?? "").isEmpty ? nil : doneNote
     }
     /// No detail text at all (an old row, or --no-detail): the detail view offers Reply.
-    public var hasDetail: Bool { !(detail ?? "").trimmingCharacters(in: .whitespacesAndNewlines).isEmpty }
+    public var hasDetail: Bool { hasParts || !(detail ?? "").trimmingCharacters(in: .whitespacesAndNewlines).isEmpty }
 
     /// Open and waiting on something: shown greyed under the tab's Blocked header, not counted.
     public var isBlocked: Bool { servedBlocked ?? (!done && !waits.isEmpty) }
@@ -262,6 +268,9 @@ public struct TodoItem: Codable, Equatable, Identifiable, Sendable {
         order = ((try? c.decodeIfPresent(Int.self, forKey: .order)) ?? nil).flatMap { $0 > 0 ? $0 : nil }
         from = (try? c.decodeIfPresent(TodoFrom.self, forKey: .from)) ?? nil
         noDetail = ((try? c.decodeIfPresent(Bool.self, forKey: .noDetail)) ?? nil) ?? false
+        why = ((try? c.decodeIfPresent(String.self, forKey: .why)) ?? nil).flatMap { $0.isEmpty ? nil : $0 }
+        steps = (((try? c.decodeIfPresent([String].self, forKey: .steps)) ?? nil) ?? []).filter { !$0.isEmpty }
+        doneWhen = ((try? c.decodeIfPresent(String.self, forKey: .doneWhen)) ?? nil).flatMap { $0.isEmpty ? nil : $0 }
         closesOn = ((try? c.decodeIfPresent([TodoClose].self, forKey: .closesOn)) ?? nil) ?? []
         doneNote = ((try? c.decodeIfPresent(String.self, forKey: .doneNote)) ?? nil).flatMap { $0.isEmpty ? nil : $0 }
         func s(_ k: CodingKeys) -> String? { ((try? c.decodeIfPresent(String.self, forKey: k)) ?? nil).flatMap { $0.isEmpty ? nil : $0 } }

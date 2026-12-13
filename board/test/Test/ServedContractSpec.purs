@@ -85,6 +85,17 @@ spec = describe "the served-rows contract (tests/contract/served.json, from the 
         (find (\x -> isJust x.noRecommendation) want <#> _.id) `shouldEqual` Just 23
         (find (\x -> isJust x.recommended) want <#> _.id) `shouldEqual` Just 10
         map _.id (filter (\t -> maybe false (\r -> not (elem r t.options)) t.recommended) p.todos.items) `shouldEqual` []
+  it "to-dos: the detail's parts are the served ones (to-do #283); an old run-on row comes cut into them" do
+    j <- load
+    case decodeTodosPage (at j [ "todos", "served" ]) of
+      Nothing -> fail "the todos page did not decode"
+      Just p -> do
+        let
+          partsOf o = field o "parts" >>= obj <#> \x -> { why: str x "why", steps: mapMaybe toString (fromMaybe [] (field x "steps" >>= toArray)), doneWhen: str x "doneWhen" }
+          want = mapMaybe (\x -> obj x >>= \o -> int o "id" <#> \id -> { id, parts: partsOf o }) (list j [ "todos", "expect", "rows" ])
+          got = map (\t -> { id: t.id, parts: if isJust t.why || t.steps /= [] || isJust t.doneWhen then Just { why: t.why, steps: t.steps, doneWhen: t.doneWhen } else Nothing }) p.todos.items
+        got `shouldEqual` want
+        map _.id (filter (\x -> isJust x.parts) want) `shouldEqual` [ 25, 26 ]
   it "to-dos from a newer bridge: an unknown source is Unknown with no tap; a tag the bridge names is drawn as it is" do
     j <- load
     case decodeTodosPage (at j [ "unknown", "todos" ]) of

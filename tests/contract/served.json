@@ -275,6 +275,51 @@
      "blocked": false
     },
     {
+     "id": 25,
+     "title": "Row 25",
+     "kind": "for-claude",
+     "created": 1799998500000,
+     "done": false,
+     "detail": "Why: the board shows one paragraph\n\nSteps:\n1. run `npm test`\n2. open https://example.org/x\n\nDone when: the list is numbered",
+     "why": "the board shows one paragraph",
+     "steps": [
+      "run `npm test`",
+      "open https://example.org/x"
+     ],
+     "doneWhen": "the list is numbered",
+     "tag": "Quick",
+     "actions": [
+      "done",
+      "delete",
+      "foryou"
+     ],
+     "ord": 12,
+     "tab": "forClaude",
+     "blocked": false
+    },
+    {
+     "id": 26,
+     "title": "Row 26",
+     "kind": "for-you",
+     "created": 1799998440000,
+     "done": false,
+     "detail": "Why: an old row written on one line. Steps: 1) open the board; 2) read it. Done when: it reads as a list.",
+     "why": "an old row written on one line.",
+     "steps": [
+      "open the board",
+      "read it."
+     ],
+     "doneWhen": "it reads as a list.",
+     "tag": "Quick",
+     "actions": [
+      "done",
+      "delete"
+     ],
+     "ord": 13,
+     "tab": "forYou",
+     "blocked": false
+    },
+    {
      "id": 11,
      "title": "Row 11",
      "kind": "for-you",
@@ -301,7 +346,7 @@
       "done",
       "delete"
      ],
-     "ord": 12,
+     "ord": 14,
      "tab": "forYou",
      "blocked": true
     },
@@ -333,7 +378,7 @@
       "delete",
       "foryou"
      ],
-     "ord": 13,
+     "ord": 15,
      "tab": "open",
      "blocked": true
     },
@@ -399,7 +444,7 @@
       "done",
       "delete"
      ],
-     "ord": 14,
+     "ord": 16,
      "tab": "forYou",
      "blocked": true
     },
@@ -433,7 +478,7 @@
       "delete",
       "foryou"
      ],
-     "ord": 15,
+     "ord": 17,
      "tab": "forClaude",
      "blocked": true
     },
@@ -452,7 +497,7 @@
       "undo",
       "delete"
      ],
-     "ord": 16,
+     "ord": 18,
      "tab": "catchUp",
      "blocked": false,
      "status": {
@@ -472,7 +517,7 @@
       "undo",
       "delete"
      ],
-     "ord": 17,
+     "ord": 19,
      "tab": "done",
      "blocked": false
     },
@@ -490,7 +535,7 @@
      "actions": [
       "delete"
      ],
-     "ord": 18,
+     "ord": 20,
      "tab": "done",
      "blocked": false
     },
@@ -510,7 +555,7 @@
       "undo",
       "delete"
      ],
-     "ord": 19,
+     "ord": 21,
      "tab": "done",
      "blocked": false,
      "status": {
@@ -532,7 +577,7 @@
      "outcome": "answered",
      "tag": "Question",
      "actions": [],
-     "ord": 20,
+     "ord": 22,
      "tab": "done",
      "blocked": false,
      "status": {
@@ -556,7 +601,7 @@
      "catchUp": "yours",
      "tag": "Plan",
      "actions": [],
-     "ord": 21,
+     "ord": 23,
      "tab": "catchUp",
      "blocked": false,
      "status": {
@@ -580,7 +625,7 @@
       "undo",
       "delete"
      ],
-     "ord": 22,
+     "ord": 24,
      "tab": "done",
      "blocked": false,
      "status": {
@@ -608,7 +653,7 @@
       "undo",
       "delete"
      ],
-     "ord": 23,
+     "ord": 25,
      "tab": "done",
      "blocked": false,
      "status": {
@@ -618,8 +663,8 @@
     }
    ],
    "counts": {
-    "forYou": 2,
-    "forClaude": 2,
+    "forYou": 3,
+    "forClaude": 3,
     "open": 1,
     "catchUp": 2
    }
@@ -789,13 +834,52 @@
      "noRecommendation": "it is his taste"
     },
     {
+     "id": 25,
+     "tag": "Quick",
+     "actions": [
+      "done",
+      "delete",
+      "foryou"
+     ],
+     "ord": 12,
+     "tab": "forClaude",
+     "blocked": false,
+     "parts": {
+      "why": "the board shows one paragraph",
+      "steps": [
+       "run `npm test`",
+       "open https://example.org/x"
+      ],
+      "doneWhen": "the list is numbered"
+     }
+    },
+    {
+     "id": 26,
+     "tag": "Quick",
+     "actions": [
+      "done",
+      "delete"
+     ],
+     "ord": 13,
+     "tab": "forYou",
+     "blocked": false,
+     "parts": {
+      "why": "an old row written on one line.",
+      "steps": [
+       "open the board",
+       "read it."
+      ],
+      "doneWhen": "it reads as a list."
+     }
+    },
+    {
      "id": 11,
      "tag": "Quick",
      "actions": [
       "done",
       "delete"
      ],
-     "ord": 12,
+     "ord": 14,
      "tab": "forYou",
      "blocked": true,
      "chips": [
@@ -816,7 +900,7 @@
       "delete",
       "foryou"
      ],
-     "ord": 13,
+     "ord": 15,
      "tab": "open",
      "blocked": true,
      "chips": [
@@ -836,7 +920,7 @@
       "done",
       "delete"
      ],
-     "ord": 14,
+     "ord": 16,
      "tab": "forYou",
      "blocked": true,
      "chips": [
@@ -878,7 +962,7 @@
       "delete",
       "foryou"
      ],
-     "ord": 15,
+     "ord": 17,
      "tab": "forClaude",
      "blocked": true,
      "chips": [
@@ -898,7 +982,7 @@
       "undo",
       "delete"
      ],
-     "ord": 16,
+     "ord": 18,
      "tab": "catchUp",
      "blocked": false,
      "status": {
@@ -913,7 +997,7 @@
       "undo",
       "delete"
      ],
-     "ord": 17,
+     "ord": 19,
      "tab": "done",
      "blocked": false
     },
@@ -923,7 +1007,7 @@
      "actions": [
       "delete"
      ],
-     "ord": 18,
+     "ord": 20,
      "tab": "done",
      "blocked": false
     },
@@ -934,7 +1018,7 @@
       "undo",
       "delete"
      ],
-     "ord": 19,
+     "ord": 21,
      "tab": "done",
      "blocked": false,
      "status": {
@@ -946,7 +1030,7 @@
      "id": 17,
      "tag": "Question",
      "actions": [],
-     "ord": 20,
+     "ord": 22,
      "tab": "done",
      "blocked": false,
      "status": {
@@ -958,7 +1042,7 @@
      "id": 18,
      "tag": "Plan",
      "actions": [],
-     "ord": 21,
+     "ord": 23,
      "tab": "catchUp",
      "blocked": false,
      "status": {
@@ -973,7 +1057,7 @@
       "undo",
       "delete"
      ],
-     "ord": 22,
+     "ord": 24,
      "tab": "done",
      "blocked": false,
      "status": {
@@ -988,7 +1072,7 @@
       "undo",
       "delete"
      ],
-     "ord": 23,
+     "ord": 25,
      "tab": "done",
      "blocked": false,
      "status": {
@@ -998,8 +1082,8 @@
     }
    ],
    "counts": {
-    "forYou": 2,
-    "forClaude": 2,
+    "forYou": 3,
+    "forClaude": 3,
     "open": 1,
     "catchUp": 2
    }

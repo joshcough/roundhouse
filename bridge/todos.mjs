@@ -220,7 +220,7 @@ export const agentOk = a => !!a && a.state === "done" && (a.okBy === "hand" || (
 const notOkWhy = a => a.noResult ? "no result" : a.invalid ? "report invalid" : a.result && a.result.status === "needs-decision" ? "needs decision" : a.result ? a.result.status : "";
 export const TODO_SWEPT_MS = 24 * 3600 * 1000; // a swept change's tombstone counts this long (changes.mjs CHANGE_SWEPT_KEEP_MS)
 export const TODO_NEEDS_DETAIL = ["for-you", "for-claude"];
-export const TODO_NO_DETAIL_MSG = "add --detail with why it exists and the exact steps (or --no-detail to skip it on purpose)";
+export const TODO_NO_DETAIL_MSG = "add why it exists and the exact steps: --why \"<one line>\" --step \"<first>\" --step \"<second>\" --done-when \"<how we know>\" (or --detail \"<text>\"; --no-detail to skip it on purpose)";
 export const TODO_COMMITS_MAX = 10, TODO_FILES_MAX = 20;
 export const TODO_SOURCES = ["quick", "issue", "plan", "ci"];
 export const TODO_SYNC_ROWS_MAX = 200, TODO_SYNC_REPOS_MAX = 50, TODO_SYNC_DETAIL_MAX = 2 * 1024;
@@ -309,6 +309,60 @@ function clip(s, max) {
   return out + "…";
 }
 
+// Structured details (to-do #283): a row may carry why (one short line), steps (an ordered list) and doneWhen (one line)
+// instead of a free-text detail. --todo-add --why / --step (repeatable) / --done-when, or POST {why, steps, doneWhen}.
+// Stored as those fields AND as `detail` composed from them (todoPartsText: "Why: …", a numbered list, "Done when: …"), so
+// --todo-list, the links scan and an older client still read it. A client that knows the fields draws a Why line, a
+// numbered list and a Done-when line; text in backticks is monospace, links clickable.
+// A run-on detail ("Why: … Steps: 1) … 2) … Done when: …" on one line) is split by todoSplitDetail: on the way in by the
+// CLI (one over TODO_RUNON_MIN characters is split or refused with a hint), and on read by todosView for an old row that
+// has no parts, so rows stored before this change show structured too.
+export const TODO_PART_MAX = 1000, TODO_STEPS_MAX = 30, TODO_RUNON_MIN = 300;
+export const TODO_PARTS_HINT = "give it as parts: --why \"<one line>\" --step \"<first>\" --step \"<second>\" --done-when \"<how we know it is done>\"";
+const partText = (v, what) => {
+  const s = String(v == null ? "" : v).replace(/\r\n?/g, "\n").replace(/[ \t]+/g, " ").trim();
+  if (Buffer.byteLength(s) > TODO_PART_MAX) throw fail(400, what + " is at most " + TODO_PART_MAX + " characters");
+  return s;
+};
+// {why, steps, doneWhen} checked from a body (each absent when empty), or null when it has none of them. Throws 400.
+export function todoParts(b) {
+  if (!b || (b.why == null && b.steps == null && b.doneWhen == null)) return null;
+  const why = partText(b.why, "why"), doneWhen = partText(b.doneWhen, "doneWhen");
+  const raw = b.steps == null ? [] : Array.isArray(b.steps) ? b.steps : [b.steps];
+  if (raw.length > TODO_STEPS_MAX) throw fail(400, "at most " + TODO_STEPS_MAX + " steps");
+  const steps = raw.map((s, i) => partText(s, "step " + (i + 1))).filter(Boolean);
+  if (!why && !steps.length && !doneWhen) return null;
+  return {...(why ? {why} : {}), ...(steps.length ? {steps} : {}), ...(doneWhen ? {doneWhen} : {})};
+}
+// The detail text the parts make (stored as `detail` beside them).
+export const todoPartsText = p => [p.why ? "Why: " + p.why : "", p.steps && p.steps.length ? "Steps:\n" + p.steps.map((s, i) => (i + 1) + ". " + s).join("\n") : "", p.doneWhen ? "Done when: " + p.doneWhen : ""].filter(Boolean).join("\n\n");
+// A one-line detail cut at its labels: "Why:", "Steps:" and "Done when:" (any case), steps numbered 1) 2) … (or 1. 2. …,
+// counted in order so a "build 41." inside a step is not a step). Answers {why?, steps, doneWhen?} or null when it cannot
+// be cut cleanly (no numbered steps, a label out of order).
+export function todoSplitDetail(text) {
+  const s = String(text == null ? "" : text).replace(/\s+/g, " ").trim();
+  const at = rx => { const m = rx.exec(s); return m ? {i: m.index, end: m.index + m[0].length} : null; };
+  const why = at(/\bwhy:\s*/i), stepsL = at(/\bsteps?:\s*/i), done = at(/\bdone when:\s*/i);
+  const stepsFrom = stepsL ? stepsL.end : (() => { const m = /(^|\s)1[).]\s/.exec(s); return m ? m.index + m[1].length : -1; })();
+  if (stepsFrom < 0) return null;
+  const stepsTo = done && done.i >= stepsFrom ? done.i : s.length;
+  if (done && done.i < stepsFrom) return null;
+  if (why && why.i > (stepsL ? stepsL.i : stepsFrom)) return null;
+  const region = s.slice(stepsFrom, stepsTo);
+  const marks = [], rx = /(^|\s)(\d{1,2})[).]\s+/g;
+  let m, want = 1;
+  while ((m = rx.exec(region))) if (+m[2] === want) { marks.push({i: m.index + m[1].length, end: m.index + m[0].length}); want++; }
+  if (!marks.length || region.slice(0, marks[0].i).trim()) return null;
+  const steps = marks.map((k, j) => region.slice(k.end, j + 1 < marks.length ? marks[j + 1].i : region.length).trim().replace(/\s*[;,]$/, ""));
+  if (steps.some(x => !x)) return null;
+  const head = s.slice(0, stepsL ? stepsL.i : stepsFrom);
+  const w = (why ? head.slice(0, why.i) + " " + head.slice(why.end) : head).replace(/\s+/g, " ").trim();
+  const d = done ? s.slice(done.end).trim() : "";
+  try { return todoParts({why: w, steps, doneWhen: d}); } catch (err) { return null; }
+}
+// A detail that reads as one run-on line of labelled parts: no line breaks, and "Steps:" or both "1)" and "2)" in it.
+export const todoRunOn = d => !!d && !/\n/.test(d) && (/\bsteps?:/i.test(d) || (/(^|\s)1\)/.test(d) && /(^|\s)2\)/.test(d)));
+
 export function todosLoad(file) {
   try {
     const j = JSON.parse(fs.readFileSync(file, "utf8"));
@@ -333,7 +387,10 @@ export function todosAdd(box, b, now = Date.now(), findAgent = () => null, findC
   if (!title) throw fail(400, "a to-do needs a title");
   const kind = b.kind == null || b.kind === "" ? "for-you" : KIND_ALIASES[String(b.kind)] || String(b.kind);
   if (!TODO_KINDS.includes(kind)) throw fail(400, "kind is " + TODO_KINDS.join(" or "));
-  const detail = b.detail == null ? "" : String(b.detail).replace(/\r\n?/g, "\n").replace(/^\n+|\s+$/g, "");
+  const parts = todoParts(b); // to-do #283: why / steps / doneWhen
+  const given = b.detail == null ? "" : String(b.detail).replace(/\r\n?/g, "\n").replace(/^\n+|\s+$/g, "");
+  if (parts && given) throw fail(400, "give a detail or why / steps / doneWhen, not both");
+  const detail = parts ? todoPartsText(parts) : given;
   const app = b.app == null ? "" : String(b.app).trim().slice(0, 40);
   if (app && !/^[\w.-]+$/.test(app)) throw fail(400, "bad app id");
   const note = b.note == null || b.note === "" ? 0 : Math.floor(+b.note);
@@ -355,6 +412,7 @@ export function todosAdd(box, b, now = Date.now(), findAgent = () => null, findC
   const from = opts.posted || b.from != null ? todoFrom(b.from, {app, now, findAgent}) : null;
   const t = {id: ++box.next, title: title.length > TODO_TITLE_MAX ? title.slice(0, TODO_TITLE_MAX - 1).trimEnd() + "…" : title, kind, created: now, done: false, rev: ++box.last};
   if (detail) t.detail = clip(detail, TODO_DETAIL_MAX);
+  if (parts) Object.assign(t, parts);
   if (app) t.app = app;
   if (note) t.note = note;
   if (images.length) t.images = images;
@@ -688,6 +746,7 @@ export function todosView(box, since, opts = {}) {
   };
   const serve = t => {
     const {blockedBy, blk, readyAt, pushedAt, closesOn, work, links, ended, notBefore, dismissSig, event, ...r} = t;
+    if (!r.steps && !r.why && !r.doneWhen && todoRunOn(r.detail)) { const p = todoSplitDetail(r.detail); if (p) Object.assign(r, p); } // to-do #283: an old run-on row reads structured
     if (t.done) return r;
     if (todoNotYet(t, now)) r.notBefore = +notBefore;
     if (links && links.length) r.links = links.map(l => ({change: l.change, label: l.label || l.change}));

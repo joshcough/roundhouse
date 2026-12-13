@@ -3,7 +3,10 @@
 module Bridge.Types.Phone
   ( Phone
   , Pairing
+  , Usage
   , decodePhone
+  , usageLine
+  , usageWarning
   , decodeQr
   , phoneLine
   , qrRuns
@@ -17,11 +20,16 @@ import Data.Maybe (Maybe(..))
 import Data.String.CodeUnits (toCharArray)
 import Data.String as S
 import Data.Foldable (foldl)
+import Data.Int (round)
 import Utils.Json (field, num, obj, str, strOr, strs)
 
 type Pairing = { state :: String, expiresAt :: Number, why :: String }
 
-type Phone = { relay :: String, paired :: Maybe { name :: String, code :: String }, pairing :: Maybe Pairing }
+-- | The relay's count for today (bridge/phonerelay.mjs usageSummary): only on the Roundhouse relay. level: "ok", "warn"
+-- | (80% of the free daily limit) or "error" (95%).
+type Usage = { today :: Number, limit :: Number, pct :: Number, level :: String }
+
+type Phone = { relay :: String, paired :: Maybe { name :: String, code :: String }, pairing :: Maybe Pairing, usage :: Maybe Usage }
 
 decodePhone :: Json -> Maybe Phone
 decodePhone j = do
@@ -29,7 +37,8 @@ decodePhone j = do
   let
     paired = field o "paired" >>= obj >>= \p -> { name: _, code: _ } <$> str p "name" <*> str p "code"
     pairing = field o "pairing" >>= obj >>= \p -> { state: _, expiresAt: _, why: strOr "" p "why" } <$> str p "state" <*> num p "expiresAt"
-  pure { relay: strOr "" o "relay", paired, pairing }
+    usage = field o "usage" >>= obj >>= \u -> { today: _, limit: _, pct: _, level: strOr "ok" u "level" } <$> num u "today" <*> num u "limit" <*> num u "pct"
+  pure { relay: strOr "" o "relay", paired, pairing, usage }
 
 -- | POST /v1/phone/pair's answer: the QR code's rows ("0"/"1", all the same length), and when the code ends.
 decodeQr :: Json -> Maybe { rows :: Array String, expiresAt :: Number }
@@ -65,3 +74,28 @@ phoneLine p = case p.paired, p.pairing of
   Just ph, _ -> "Paired with " <> ph.name <> " (code " <> ph.code <> "). Claude's requests go to it."
   Nothing, Just { state: "waiting" } -> "Scan this code with the Roundhouse app on your phone (it works for 5 minutes)."
   Nothing, _ -> "No phone is paired yet. Pair one to answer Claude's requests from it."
+
+-- | "Relay today: 12,345 requests (12.3% of the free daily limit)".
+usageLine :: Usage -> String
+usageLine u = "Relay today: " <> grouped u.today <> " requests (" <> pctText u.pct <> "% of the free daily limit)"
+
+-- | The words under it at 80% and 95% (Cloudflare resets the count at 00:00 UTC); Nothing below 80%.
+usageWarning :: Usage -> Maybe String
+usageWarning u = case u.level of
+  "error" -> Just ("The relay has used " <> pctText u.pct <> "% of Cloudflare's free " <> grouped u.limit <> " requests for today. When they run out, the app's board and phone approvals stop until 00:00 UTC; prompts stay on the Mac.")
+  "warn" -> Just ("The relay has used " <> pctText u.pct <> "% of Cloudflare's free " <> grouped u.limit <> " requests for today. The count resets at 00:00 UTC.")
+  _ -> Nothing
+
+pctText :: Number -> String
+pctText p =
+  let
+    tenths = round (p * 10.0)
+  in
+    show (tenths / 10) <> (if tenths `mod` 10 == 0 then "" else "." <> show (tenths `mod` 10))
+
+grouped :: Number -> String
+grouped n = go (show (round n))
+  where
+  go s
+    | S.length s <= 3 = s
+    | otherwise = go (S.take (S.length s - 3) s) <> "," <> S.drop (S.length s - 3) s

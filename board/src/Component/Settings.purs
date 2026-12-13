@@ -1,7 +1,8 @@
 -- | The board's Settings (msgs #456 / #458): a gear in the header, left of ?, opens a side sheet of sections. Each
 -- | section is one entry of `sections` (a title and its body), so a new one (#290: Bridge) is one more entry there and
 -- | one more field in SettingsView. The gear carries a small dot when something wants him: amber while a phone
--- | pairing is waiting, red when the last Pair / Forget was refused.
+-- | pairing is waiting or the relay has used 80% of the free daily requests, red when the last Pair / Forget was refused
+-- | or the relay is at 95%.
 -- |
 -- | Bridge (to-do #290, bridge/settings.mjs): the relay's switches and address and Mac-confirm, each with one grey line
 -- | of what it does (the bridge's words, #312), and "Restart needed" only while a saved change waits; the rest of the
@@ -25,7 +26,7 @@ module Component.Settings
 import Prelude
 
 import Bridge.Types.BridgeSettings (BridgeSettings, Setting, restartLine, settingNote)
-import Bridge.Types.Phone (Phone, phoneLine, qrRuns)
+import Bridge.Types.Phone (Phone, phoneLine, qrRuns, usageLine, usageWarning)
 import CSS.Class (cls, clsIf)
 import Component.Action (Action(..))
 import Component.View (testId)
@@ -60,7 +61,7 @@ type SettingsView =
 -- | One section of the sheet: its id (data-testid "board.settings.<id>"), title and body.
 type Section w = { id :: String, title :: String, body :: Array (HH.HTML w Action) }
 
-data Attention = Waiting | Problem
+data Attention = Waiting | Problem | BudgetLow | BudgetOut
 
 derive instance Eq Attention
 
@@ -68,15 +69,24 @@ instance Show Attention where
   show = case _ of
     Waiting -> "waiting"
     Problem -> "problem"
+    BudgetLow -> "budget-low"
+    BudgetOut -> "budget-out"
 
--- | What the gear's dot says: a refusal first, then a pairing waiting (its code on screen, or the bridge waiting for a
--- | scan or the typed code); nothing otherwise.
+-- | What the gear's dot says: a refusal first, the relay at 95% of the free day, a pairing waiting (its code on screen,
+-- | or the bridge waiting for a scan or the typed code), the relay at 80%; nothing otherwise.
 attention :: SettingsView -> Maybe Attention
-attention v
-  | isJust v.phoneError || isJust v.bridgeError = Just Problem
-  | otherwise = case v.phone of
-      Just p | isJust v.phoneQr || maybe false (\pg -> pg.state == "waiting" || pg.state == "confirm") p.pairing -> Just Waiting
-      _ -> Nothing
+attention v =
+  let
+    level = maybe "ok" _.level (v.phone >>= _.usage)
+    pairingWaits = case v.phone of
+      Just p -> isJust v.phoneQr || maybe false (\pg -> pg.state == "waiting" || pg.state == "confirm") p.pairing
+      Nothing -> false
+  in
+    if isJust v.phoneError || isJust v.bridgeError then Just Problem
+    else if level == "error" then Just BudgetOut
+    else if pairingWaits then Just Waiting
+    else if level == "warn" then Just BudgetLow
+    else Nothing
 
 sections :: forall w. SettingsView -> Array (Section w)
 sections v = [ phoneSection v, bridgeSection v ]
@@ -88,6 +98,8 @@ gearButton v =
     tip = "Settings" <> case a of
       Just Problem -> " (a phone request was refused)"
       Just Waiting -> " (a phone pairing is waiting)"
+      Just BudgetLow -> " (the relay has used 80% of today's free requests)"
+      Just BudgetOut -> " (the relay has used 95% of today's free requests)"
       Nothing -> ""
   in
     HH.button
@@ -152,9 +164,13 @@ phoneSection v = { id: "phone", title: "Phone", body }
           ]
       ]
         <> maybe [] (\e -> [ HH.p [ cls [ "settings-error" ], HP.attr (HH.AttrName "role") "alert", testId "board.phoneError" ] [ HH.text e ] ]) v.phoneError
+        <> maybe [] usageView p.usage
         <> case v.phoneQr of
           Just q | maybe true (\pg -> pg.state == "waiting") p.pairing -> [ qrView q.rows ]
           _ -> []
+  usageView u =
+    [ HH.p [ cls [ "settings-line", "dim" ], testId "board.phoneUsage" ] [ HH.text (usageLine u) ] ]
+      <> maybe [] (\w -> [ HH.p [ cls [ if u.level == "error" then "settings-error" else "settings-warn" ], HP.attr (HH.AttrName "role") "alert", testId ("board.phoneUsage." <> u.level) ] [ HH.text w ] ]) (usageWarning u)
   qrView rows =
     let
       n = toNumber (length rows + 8)

@@ -15,6 +15,7 @@ import {codeEntered} from "../bridge/macconfirm.mjs";
 import {BOARD_PHONE_ROUTES, APP_BOARD_ROUTES, appBoardRouteOk, boardRouteOk} from "../bridge/board.mjs";
 import {testPort} from "./helpers/port.mjs";
 import {bridgeUp} from "./helpers/bridge-proc.mjs";
+import {wsAccept} from "./helpers/ws-server.mjs";
 
 const sleep = ms => new Promise(r => setTimeout(r, ms));
 const RUN = new URL("./helpers/run-bridge-profile.mjs", import.meta.url).pathname;
@@ -23,19 +24,22 @@ const VECTORS = new URL("./fixtures/phone-relay-vectors.json", import.meta.url).
 const local = {"content-type": "application/json"};
 const sha = b => crypto.createHash("sha256").update(b).digest();
 
-// ---- a fake ntfy server: POST /<topic> stores the body; GET /<topic>/json?poll=1&since=<id|unix s> answers NDJSON
-async function fakeRelay(t, {down = false} = {}) {
-  const topics = new Map(), hits = [];
+// ---- a fake ntfy server: POST /<topic> stores the body; GET /<topic>/json?poll=1&since=<id|unix s> answers NDJSON.
+// ws: also the Roundhouse relay's GET /<topic>/ws (a listener gets each post) and /<topic>/usage.
+async function fakeRelay(t, {down = false, ws = false} = {}) {
+  const topics = new Map(), hits = [], listeners = new Map(), socks = new Set();
   let seq = 0;
   const srv = http.createServer((req, res) => {
     hits.push(req.method + " " + req.url);
     if (relay.down) { res.writeHead(503); return res.end("down"); }
     const u = new URL(req.url, "http://x"), parts = u.pathname.split("/").filter(Boolean);
     if (req.method === "POST" && parts.length === 1) {
-      let body = ""; req.on("data", d => { body += d; }); req.on("end", () => {
+      let body = ""; req.on("data", d => { body += d; }); req.on("end", async () => {
+        if (relay.slowPost) await sleep(relay.slowPost(parts[0]));
         const m = {id: "m" + String(++seq).padStart(6, "0"), time: Math.floor(Date.now() / 1000), event: "message", topic: parts[0], message: body, headers: req.headers};
         if (!topics.has(parts[0])) topics.set(parts[0], []);
         topics.get(parts[0]).push(m);
+        for (const l of listeners.get(parts[0]) || []) { const {headers, ...line} = m; l.send(JSON.stringify(line)); }
         res.writeHead(200, {"content-type": "application/json"}); res.end(JSON.stringify({id: m.id}));
       });
       return;
@@ -46,11 +50,23 @@ async function fakeRelay(t, {down = false} = {}) {
       res.writeHead(200, {"content-type": "application/x-ndjson"});
       return res.end(after.map(({headers, ...m}) => JSON.stringify(m)).join("\n") + (after.length ? "\n" : ""));
     }
+    if (ws && req.method === "GET" && parts.length === 2 && parts[1] === "usage") {
+      res.writeHead(200, {"content-type": "application/json"});
+      return res.end(JSON.stringify({day: new Date().toISOString().slice(0, 10), requests: hits.filter(h => h.includes("/" + parts[0])).length}));
+    }
     res.writeHead(404); res.end();
   });
+  srv.on("upgrade", (req, socket) => {
+    hits.push("WS " + req.url); socks.add(socket);
+    const parts = new URL(req.url, "http://x").pathname.split("/").filter(Boolean);
+    if (!ws || relay.down || parts.length !== 2 || parts[1] !== "ws") return void socket.end("HTTP/1.1 404 Not Found\r\n\r\n");
+    const l = wsAccept(req, socket, {onMessage: m => { if (m !== "ping") hits.push("WSMSG " + m.slice(0, 20)); }, onClose: () => listeners.get(parts[0]).delete(l)});
+    if (!listeners.has(parts[0])) listeners.set(parts[0], new Set());
+    listeners.get(parts[0]).add(l);
+  });
   await new Promise(r => srv.listen(0, "127.0.0.1", r));
-  t.after(() => srv.close());
-  const relay = {url: "http://127.0.0.1:" + srv.address().port, hits, topics, down,
+  t.after(() => { for (const s of socks) s.destroy(); srv.close(); });
+  const relay = {url: "http://127.0.0.1:" + srv.address().port, hits, topics, down, listeners,
     post: async (topic, body) => { const r = await fetch(relay.url + "/" + topic, {method: "POST", body}); assert.equal(r.status, 200); },
     messages: topic => (topics.get(topic) || []).map(m => m.message)};
   return relay;
@@ -613,4 +629,106 @@ test("rpc: --phone-relay-board is ignored on ntfy.sh (its rate limit would starv
   assert.match(b.out(), /--phone-relay-board ignored: ntfy\.sh/);
   assert.doesNotMatch(b.out(), /board rides it/);
   assert.equal((await b.req("GET", "/v1/status", {"x-nr-board": "app", "x-nr-app": "chat", "x-nr-rpc": "guess"})).status, 403);
+});
+
+test("live: on the Roundhouse relay the bridge holds a WebSocket instead of polling, pushes `changed` while the phone watches, and shows today's usage", async t => {
+  const relay = await fakeRelay(t, {ws: true}), phone = fakePhone();
+  const b = await bridge(t, {env: {BRIDGE_PHONE_RELAY: "on", BRIDGE_PHONE_RELAY_BOARD: "on", BRIDGE_PHONE_RELAY_URL: relay.url, BRIDGE_PHONE_IDLE_MS: "100", BRIDGE_PHONE_FAST_MS: "100", BRIDGE_PHONE_PUSH_MS: "100", BRIDGE_BOARD: "on"}, before: plantPairing(phone)});
+  await until(() => (relay.listeners.get(phone.ch.toBridge) || new Set()).size === 1);
+  // the socket is open: no more polls of the phone's topic, however long it stays idle
+  await sleep(300);
+  const polls = () => relay.hits.filter(h => h.startsWith("GET /" + phone.ch.toBridge + "/json")).length;
+  const p0 = polls();
+  await sleep(600);
+  assert.equal(polls(), p0, "idle: no polling while the socket is open");
+  // an rpc arrives on the socket and is answered
+  const r1 = await rpcCall(relay, phone, {method: "GET", path: "/v1/status"});
+  assert.equal((await until(() => rpcReply(relay, phone, r1))).status, 200);
+  // the phone watches: a change on the Mac is pushed as one `changed`, naming the path
+  await relay.post(phone.ch.toBridge, phone.envelope(phone.ch.key, "watch", {app: "chat"}));
+  await sleep(400);
+  const changed = () => relay.messages(phone.ch.toPhone).map(m => R.open(phone.ch.key, "to-phone", m)).filter(o => o && o.env.type === "changed").map(o => o.env.body);
+  assert.deepEqual(await until(() => changed()[0]), {paths: ["*"]}, "just started: the phone's copies are old");
+  assert.equal(changed().length, 1, "nothing changed yet: nothing else pushed");
+  assert.equal((await b.req("POST", "/v1/status", local, {text: "building the relay", app: "chat"})).status, 200);
+  const c = await until(() => changed()[1]);
+  assert.ok(c.paths.includes("/v1/status"), JSON.stringify(c));
+  // today's usage, from the relay, in the keyed board's status
+  const st = await until(async () => { const s = (await b.keyed("GET", "/v1/status")).json; return s && s.phone && s.phone.usage ? s : null; });
+  assert.equal(st.phone.usage.limit, 100000);
+  assert.ok(st.phone.usage.today > 0);
+  assert.equal(st.phone.usage.level, "ok");
+  assert.equal(st.phone.live, true);
+});
+
+test("live: an older relay with no WebSocket (or ntfy.sh): the bridge keeps polling, and shows no usage", async t => {
+  const relay = await fakeRelay(t), phone = fakePhone();
+  const b = await bridge(t, {env: {BRIDGE_PHONE_RELAY: "on", BRIDGE_PHONE_RELAY_BOARD: "on", BRIDGE_PHONE_RELAY_URL: relay.url, BRIDGE_PHONE_IDLE_MS: "100", BRIDGE_PHONE_FAST_MS: "100", BRIDGE_BOARD: "on"}, before: plantPairing(phone)});
+  const r1 = await rpcCall(relay, phone, {method: "GET", path: "/v1/status"});
+  assert.equal((await until(() => rpcReply(relay, phone, r1))).status, 200);
+  assert.ok(relay.hits.some(h => h.startsWith("WS /" + phone.ch.toBridge)), "it tried the socket");
+  const st = (await b.keyed("GET", "/v1/status")).json;
+  assert.equal(st.phone.usage, undefined);
+  assert.equal(st.phone.live, false);
+});
+
+test("live: a 352,823-byte screenshot (197 pieces) goes phone → relay → bridge → /v1/shot over the held-open socket in under 15 s", async t => {
+  const relay = await fakeRelay(t, {ws: true}), phone = fakePhone();
+  const b = await bridge(t, {env: {BRIDGE_PHONE_RELAY: "on", BRIDGE_PHONE_RELAY_BOARD: "on", BRIDGE_PHONE_RELAY_URL: relay.url, BRIDGE_BOARD: "on"}, before: plantPairing(phone)});
+  await until(() => (relay.listeners.get(phone.ch.toBridge) || new Set()).size === 1);
+  const pic = png(352823), t0 = Date.now(), polled = relay.hits.filter(h => h.startsWith("GET /" + phone.ch.toBridge + "/json")).length;
+  const r = await rpcLongCall(relay, phone, "POST", "/v1/shot", pic, "image/png");
+  assert.equal(R.rpcSplit("x", pic, "image/png").pieces.length, 197);
+  const up = await until(() => rpcReply(relay, phone, r), 15000);
+  const ms = Date.now() - t0;
+  t.diagnostic("352,823 bytes in 197 pieces: answered in " + ms + " ms");
+  assert.equal(up.status, 200, JSON.stringify(up.json));
+  assert.deepEqual(readFileSync(up.json.path), pic);
+  assert.ok(ms < 15000, ms + " ms");
+  assert.equal(relay.hits.filter(h => h.startsWith("GET /" + phone.ch.toBridge + "/json")).length, polled, "nothing polled: every piece came over the socket");
+});
+
+test("polling (a relay with no socket): the same screenshot through the relay's real code (its 200-message polls) arrives in under 15 s", async t => {
+  const {default: worker} = await import("../relay/src/worker.mjs"), {Topic} = await import("../relay/src/worker.mjs");
+  const objects = new Map(), store = () => { const m = new Map(); return {get: async k => m.get(k), put: async (k, v) => { m.set(k, structuredClone(v)); }, deleteAll: async () => m.clear(), setAlarm: async () => {}}; };
+  const env = {TOPICS: {idFromName: n => n, get: id => { if (!objects.has(id)) objects.set(id, new Topic({storage: store(), getWebSockets: () => []})); return objects.get(id); }}};
+  const hits = [];
+  const srv = http.createServer(async (req, res) => {
+    hits.push(req.method + " " + req.url);
+    if (req.headers.upgrade) { res.writeHead(404); return res.end(); } // a relay deployed before the socket
+    const chunks = []; for await (const c of req) chunks.push(c);
+    const r = await worker.fetch(new Request("http://127.0.0.1" + req.url, {method: req.method, headers: req.headers, body: req.method === "GET" ? undefined : Buffer.concat(chunks)}), env);
+    res.writeHead(r.status, Object.fromEntries(r.headers)); res.end(Buffer.from(await r.arrayBuffer()));
+  });
+  await new Promise(r => srv.listen(0, "127.0.0.1", r));
+  t.after(() => srv.close());
+  const url = "http://127.0.0.1:" + srv.address().port, phone = fakePhone();
+  const relay = {url, post: async (topic, body) => { const r = await fetch(url + "/" + topic, {method: "POST", body}); assert.equal(r.status, 200); },
+    messages: topic => [] };
+  const replies = [];
+  relay.messages = () => replies;
+  await bridge(t, {env: {BRIDGE_PHONE_RELAY: "on", BRIDGE_PHONE_RELAY_BOARD: "on", BRIDGE_PHONE_RELAY_URL: url, BRIDGE_BOARD: "on"}, before: plantPairing(phone)});
+  const pic = png(352823), t0 = Date.now();
+  const r = await rpcLongCall(relay, phone, "POST", "/v1/shot", pic, "image/png");
+  const read = async () => { const txt = await (await fetch(url + "/" + phone.ch.toPhone + "/json?poll=1&since=all")).text(); replies.splice(0, replies.length, ...txt.split("\n").filter(Boolean).map(l => JSON.parse(l).message)); return rpcReply(relay, phone, r); };
+  const up = await until(read, 15000);
+  const ms = Date.now() - t0;
+  t.diagnostic("polling: answered in " + ms + " ms, " + hits.filter(h => h.startsWith("GET /" + phone.ch.toBridge + "/json")).length + " polls");
+  assert.equal(up.status, 200, JSON.stringify(up.json));
+  assert.ok(ms < 15000, ms + " ms");
+});
+
+test("busy: with 8 board calls still answering on a slow relay, the screenshot's call waits its turn and every call is answered (none dropped)", async t => {
+  const relay = await fakeRelay(t, {ws: true}), phone = fakePhone();
+  const b = await bridge(t, {env: {BRIDGE_PHONE_RELAY: "on", BRIDGE_PHONE_RELAY_BOARD: "on", BRIDGE_PHONE_RELAY_URL: relay.url, BRIDGE_BOARD: "on"}, before: plantPairing(phone)});
+  await until(() => (relay.listeners.get(phone.ch.toBridge) || new Set()).size === 1);
+  relay.slowPost = topic => topic === phone.ch.toPhone ? 1500 : 0; // each answer takes 1.5 s to post: the bridge's 8 slots fill
+  const t0 = Date.now(), reads = [];
+  for (let i = 0; i < 12; i++) reads.push(await rpcCall(relay, phone, {method: "GET", path: "/v1/status"}));
+  const pic = png(352823), r = await rpcLongCall(relay, phone, "POST", "/v1/shot", pic, "image/png");
+  const up = await until(() => rpcReply(relay, phone, r), 15000);
+  t.diagnostic("busy: the screenshot answered in " + (Date.now() - t0) + " ms");
+  assert.equal(up.status, 200, JSON.stringify(up.json));
+  for (const x of reads) assert.equal((await until(() => rpcReply(relay, phone, x), 15000)).status, 200, "a board call answered, not refused");
+  assert.doesNotMatch(b.out(), /too many calls/);
 });

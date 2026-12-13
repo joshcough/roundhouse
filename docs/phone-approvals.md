@@ -88,6 +88,14 @@ the phone is told; a missing one lets it go after 3 minutes), at most 2 at a tim
 checks as the board's own upload (`POST /v1/shot`: a PNG or JPEG, 20 a minute). A picture is at most 1 MB through the
 relay (the app shrinks a bigger one to a JPEG first); a long message at most the board's 64 KB.
 
+Pictures come back the same way. An answer takes at most 96 pieces (about 170 KB compressed), except a picture's
+(`GET /v1/shots/<name>`, `GET /v1/images/<id>`), which may take up to 240 (about 430 KB). Every piece of such a long
+answer carries the whole answer's size and sha256, and the phone shows the picture only when the joined bytes match. The
+bridge sends one long answer at a time, so it stays well under the relay's 600 messages a minute and 300 kept messages
+per topic. The app asks for `?thumb=1`: the bridge answers a JPEG at most 1024 pixels on the long edge (made once with
+`sips` into `<state>/thumbs`; without `sips` it answers the picture itself). A typical screenshot then takes about 60
+pieces instead of 200. A picture still too big is answered 413 ("too large to send through the relay"), never cut off.
+
 **It needs your own relay** (next section). ntfy.sh allows about one request per 5 seconds per address, which is fine
 for approvals and far too slow for the board: with the relay left at ntfy.sh, the bridge ignores `--phone-relay-board`
 and says so in its log, so the board's traffic can never starve the approvals.

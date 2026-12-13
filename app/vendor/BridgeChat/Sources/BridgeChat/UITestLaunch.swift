@@ -51,6 +51,7 @@ public enum UITestLaunch {
         if !args.contains("-uitest-keep-state") {
             if let id = Bundle.main.bundleIdentifier { defaults.removePersistentDomain(forName: id) }
             try? FileManager.default.removeItem(at: directory)
+            KeychainBridgeProfileStore().clear(); KeychainPhoneLinkStore().clear()   // profiles and the pairing start over too
         }
         if let json = env["NR_SEED_DEFAULTS"], let obj = parse(json) as? [String: Any] {
             for (k, v) in obj { defaults.set(v, forKey: k) }

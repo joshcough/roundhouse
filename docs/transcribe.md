@@ -2,8 +2,7 @@
 
 An app records the dictation it already taps, uploads the clip when the user stops, and gets Whisper's text back.
 This replaces Apple's on-device text. The engine is whisper.cpp's `whisper-server` with `ggml-large-v3-turbo` and
-Silero voice detection, running on the Mac that runs the bridge. Code: `bridge/transcribe.mjs`. Plan:
-`docs/plans/2026-12-04-better-dictation.md`.
+Silero voice detection, running on the Mac that runs the bridge. Code: `bridge/transcribe.mjs`.
 
 **Privacy:** the voice goes only to your own Mac, over the same tailnet/token gate as every other bridge route.
 Nothing is sent anywhere else. Clips are not kept unless you turn that on (see below).

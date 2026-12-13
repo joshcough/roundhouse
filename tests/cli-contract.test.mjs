@@ -90,6 +90,7 @@ test("contract: each command in the table sends exactly its request, text before
     ["--agent-update", ["--agent-update", "w1", "--branch", "b2", "--commits", "abc1234"], [["POST", "/v1/agents", {id: "w1", event: "update", branch: "b2", commits: "abc1234"}]]],
     ["--agent-link-change", ["--agent-link-change", "w1", "r!4"], [["POST", "/v1/agents", {id: "w1", event: "link-change", change: "r!4"}]]],
     ["--todo-add", ["--todo-add", "--kind", "for-claude", "Run the e2e tests", "--detail", "why and how", "--priority", "high"], [["POST", "/v1/todos", {title: "Run the e2e tests", detail: "why and how", kind: "for-claude", priority: "high"}]]],
+    ["--todo-add", ["--todo-add", "Ship it", "--why", "w", "--step", "a", "--step", "b", "--done-when", "d"], [["POST", "/v1/todos", {title: "Ship it", why: "w", steps: ["a", "b"], doneWhen: "d"}]]], // to-do #283
     ["--todo-add", ["--todo-add", "Pick one", "--kind", "open", "--note", "636", "--image", png], [["POST", "/v1/images", "8 bytes"], ["POST", "/v1/todos", {title: "Pick one", kind: "open", note: 636, images: ["img_abc123"]}]]], // to-do #212
     ["--todo-image", ["--todo-image", "3", png, png], [["POST", "/v1/images", "8 bytes"], ["POST", "/v1/images", "8 bytes"], ["POST", "/v1/todos/3/action", {action: "image", images: ["img_abc123", "img_abc123"]}]]],
     ["--todo-done", ["--todo-done", "3", "--force"], [["POST", "/v1/todos/3/action", {action: "done", force: true}]]],

@@ -6,7 +6,7 @@ import Prelude
 
 import Bridge.Types.Image (Image, images)
 import Data.Argonaut.Core (Json, toArray, toString)
-import Data.Array (elem, mapMaybe)
+import Data.Array (elem, filter, mapMaybe)
 import Data.Maybe (Maybe(..), fromMaybe)
 import Data.String (Pattern(..), stripPrefix, take)
 import Utils.Json (Many, arr, bool, boolOr, field, int, intOr, ints, many, num, obj, str, strOr, strs)
@@ -40,6 +40,11 @@ type Todo =
   { id :: Int
   , title :: String
   , detail :: Maybe String
+  -- | To-do #283: the detail as parts (bridge/todos.mjs todoParts): a short Why, numbered steps, Done when. Drawn in
+  -- | place of `detail` when any is served (an old run-on row is served cut into them too).
+  , why :: Maybe String
+  , steps :: Array String
+  , doneWhen :: Maybe String
   , note :: Maybe Int
   , images :: Array Image -- to-do #212: its pictures (a question's note's, or --todo-image), shown in the detail
   , noDetail :: Boolean
@@ -193,6 +198,9 @@ decodeTodo j = do
     , detail: case str o "detail" of
         Just "" -> Nothing
         d -> d
+    , why: nonEmpty (str o "why")
+    , steps: filter (_ /= "") (strs o "steps")
+    , doneWhen: nonEmpty (str o "doneWhen")
     , note: int o "note"
     , images: images o "images"
     , noDetail: boolOr false o "noDetail"

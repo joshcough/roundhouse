@@ -43,6 +43,21 @@ final class ServedContractTests: XCTestCase {
         XCTAssertEqual(store.todos.map(\.id), rows.map(\.id), "the bridge's order is kept")
     }
 
+    /// To-do #283: the detail's parts are the served ones; an old run-on row comes cut into them.
+    func testTodosDrawTheBridgesParts() throws {
+        let sec = dict(try load(), "todos")
+        let rows = try XCTUnwrap(try JSONDecoder().decode(TodosPage.self, from: data(sec["served"]!)).todos)
+        let want = try XCTUnwrap(dict(sec, "expect")["rows"] as? [[String: Any]])
+        for (t, w) in zip(rows, want) {
+            let p = w["parts"] as? [String: Any]
+            XCTAssertEqual(t.hasParts, p != nil, "#\(t.id)")
+            XCTAssertEqual(t.why, p?["why"] as? String, "#\(t.id)")
+            XCTAssertEqual(t.steps, (p?["steps"] as? [String]) ?? [], "#\(t.id)")
+            XCTAssertEqual(t.doneWhen, p?["doneWhen"] as? String, "#\(t.id)")
+        }
+        XCTAssertEqual(rows.filter(\.hasParts).map(\.id), [25, 26])
+    }
+
     func testTodosFromANewerBridgeAreUnknownWithNoTap() throws {
         let u = dict(try load(), "unknown")
         let page = try JSONDecoder().decode(TodosPage.self, from: data(u["todos"]!))

@@ -212,7 +212,7 @@ render p =
   recBadge t o = if isRecommended t o then [ HH.span [ cls [ "q-rec-badge" ], testId ("ai.todos.recbadge." <> show t.id) ] [ HH.text "Recommended" ] ] else []
   detail t =
     HH.div [ cls [ "todo-detail" ], testId ("ai.todos.info." <> show t.id) ]
-      ( [ case t.detail of
+      ( [ if isJust t.why || not (null t.steps) || isJust t.doneWhen then parts t else case t.detail of
             Just d -> HH.div [ cls [ "detail-text" ], testId ("ai.todos.detail." <> show t.id) ] (map line (detailLines d))
             Nothing -> HH.div [ cls [ "detail-none" ] ]
               [ HH.p [ testId ("ai.todos.info.none." <> show t.id) ] [ HH.text "No details were saved for this one." ] ]
@@ -242,6 +242,12 @@ render p =
       )
     where
     fact label key value = HH.div [ cls [ "fact" ], testId ("ai.todos.info." <> key <> "." <> show t.id) ] [ HH.span [ cls [ "fact-k", "dim" ] ] [ HH.text label ], HH.span [ cls [ "fact-v" ] ] value ]
+    -- to-do #283: a short Why line, the steps as a numbered list, a Done-when line; each part's `code` and links as in chat
+    parts r = HH.div [ cls [ "detail-text", "detail-parts" ], testId ("ai.todos.detail." <> show r.id) ] $ catMaybes
+      [ r.why <#> \w -> HH.div [ cls [ "part", "part-why" ], testId ("ai.todos.why." <> show r.id) ] [ HH.span [ cls [ "part-k" ] ] [ HH.text "Why" ], Markdown.renderRefs p.refs w ]
+      , if null r.steps then Nothing else Just (HH.ol [ cls [ "part-steps" ], testId ("ai.todos.steps." <> show r.id) ] (map (\x -> HH.li_ [ Markdown.renderRefs p.refs x ]) r.steps))
+      , r.doneWhen <#> \d -> HH.div [ cls [ "part", "part-done" ], testId ("ai.todos.donewhen." <> show r.id) ] [ HH.span [ cls [ "part-k" ] ] [ HH.text "Done when" ], Markdown.renderRefs p.refs d ]
+      ]
     line l = if l.command then HH.pre [ cls [ "cmd" ] ] [ HH.code_ [ HH.text l.words ] ] else Markdown.renderRefs p.refs l.words
   -- Catch up's box: marks the row seen (it moves to Done); every row has one here, an issue or a question card's too
   seenBox t =

@@ -144,7 +144,7 @@ const stepsRow = (b, wt = "/Users/x/wt/h") => {
   agentsApply(b, {id: "agh", event: "status", text: "x"}, T0 + 2);
 };
 
-test("store: a steps row active but not ticking reads 'Working · no ticks yet' / 'last tick {tick} ago'; the sweep bumps rev when time alone turns it", () => {
+test("store: a steps row active but not ticking reads 'Working · no steps checked off yet' / 'last step checked off {tick} ago'; the sweep bumps rev when time alone turns it", () => {
   const b = box(); stepsRow(b);
   assert.match(served(b, "agh", T0 + MIN).show.line, /^Step 1 of 3/);
   agentsAuto(b, {event: "activity", agentId: "agh", what: "Edit a.mjs"}, T0 + 2 * MIN);
@@ -153,7 +153,7 @@ test("store: a steps row active but not ticking reads 'Working · no ticks yet' 
   assert.ok(agentsSweep(b, T0 + AGENT_TICK_LATE_MS + MIN));
   assert.ok(b.last > rev, "time alone changed the line: the sweep bumps rev");
   let v = served(b, "agh", T0 + AGENT_TICK_LATE_MS + MIN);
-  assert.equal(v.show.line, "Working · no ticks yet"); assert.equal(v.show.kind, "working"); assert.deepEqual(v.show.bar, {done: 0, total: 3});
+  assert.equal(v.show.line, "Working · no steps checked off yet"); assert.equal(v.show.kind, "working"); assert.deepEqual(v.show.bar, {done: 0, total: 3});
   assert.ok(!("tq" in v) && !("ciAt" in v), "store-only fields are not served");
   agentsApply(b, {id: "agh", event: "step", n: 1}, T0 + 10 * MIN);
   v = served(b, "agh", T0 + 11 * MIN);
@@ -162,7 +162,7 @@ test("store: a steps row active but not ticking reads 'Working · no ticks yet' 
   assert.match(served(b, "agh", T0 + 25 * MIN).show.line, /^Step 2 of 3/, "no tick and no activity: not 'working', the {last-ago} shows its age");
   agentsAuto(b, {event: "activity", agentId: "agh", what: "Run the tests"}, T0 + 20 * MIN);
   v = served(b, "agh", T0 + 22 * MIN);
-  assert.equal(v.show.line, "Working · last tick {tick} ago"); assert.equal(v.tickAt, T0 + 10 * MIN);
+  assert.equal(v.show.line, "Working · last step checked off {tick} ago"); assert.equal(v.tickAt, T0 + 10 * MIN);
 });
 
 test("store: every step ticked is 'Steps done · finishing up', 'waiting on GitHub's tests' after a push, PR or CI wait; an open bar; Done only on the report", () => {

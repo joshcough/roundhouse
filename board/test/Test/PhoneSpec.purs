@@ -19,7 +19,7 @@ import Bridge.Types.Status (decodeStatus)
 import Data.Argonaut.Core (stringify)
 import Data.Array (replicate)
 import Data.Array as A
-import Data.Maybe (Maybe(..), isJust, isNothing)
+import Data.Maybe (Maybe(..), isJust, isNothing, maybe)
 import Data.String (joinWith)
 import Data.String.CodeUnits (fromCharArray)
 import Data.Tuple (snd)
@@ -46,7 +46,11 @@ waiting :: Maybe Phone
 waiting = phoneOf """{"relay": "https://relay.invalid", "paired": null, "pairing": {"state": "waiting", "expiresAt": 5}}"""
 
 view :: Maybe Phone -> SettingsView
-view phone = { phone, phoneQr: Nothing, phoneError: Nothing, open: true, bridge: Nothing, bridgeError: Nothing, bridgeUrl: Nothing, restarting: false, native: false }
+view phone = { phone, phoneQr: Nothing, phoneError: Nothing, open: true, bridge: Nothing, bridgeError: Nothing, bridgeUrl: Nothing, restarting: false, native: false, now: 3600000.0 }
+
+-- | Two paired devices (to-do #341): the bridge's list, each with its id and when it was last heard from.
+two :: Maybe Phone
+two = phoneOf """{"relay": "https://relay.invalid", "paired": {"name": "iPad", "code": "AB12-CD34", "pairedAt": 1}, "pairing": null, "devices": [{"id": "pid-ipad-0000000000000", "name": "iPad", "code": "AB12-CD34", "pairedAt": 1, "lastSeenAt": 3540000}, {"id": "pid-iphone-00000000000", "name": "iPhone", "code": "EF56-7890", "pairedAt": 2, "lastSeenAt": 3599000}]}"""
 
 qr21 :: { rows :: Array String, expiresAt :: Number }
 qr21 = { rows: replicate 21 (fromCharArray (replicate 21 '1')), expiresAt: 9.0 }
@@ -95,11 +99,24 @@ spec = describe "Phone approvals (relay)" do
       has "text=Pair a device" f `shouldEqual` true
       has "testid=board.phoneForget" f `shouldEqual` false
       has "testid=board.phoneQr" f `shouldEqual` false
-    it "paired: Pair another device and Forget device" do
+    it "paired: Pair another device and the device's own row with Forget (an older bridge: its one device, no id)" do
       let f = settingsFacts (sheet (view paired))
       has "text=Pair another device" f `shouldEqual` true
-      has "text=Forget device" f `shouldEqual` true
+      has "text=Forget" f `shouldEqual` true
       has "testid=board.phoneForget" f `shouldEqual` true
+      has "text=Test iPad (code AB12-CD34)" f `shouldEqual` true
+      map _.id (maybe [] _.devices paired) `shouldEqual` [ "" ]
+    it "two devices (to-do #341): one row each with its name, last seen and its own Forget; the line says both get requests" do
+      let f = settingsFacts (sheet (view two))
+      A.length (filter (_ == "testid=board.device") f) `shouldEqual` 2
+      A.length (filter (_ == "testid=board.phoneForget") f) `shouldEqual` 2
+      has "text=iPad (code AB12-CD34)" f `shouldEqual` true
+      has "text=iPhone (code EF56-7890)" f `shouldEqual` true
+      has "aria=Forget iPhone" f `shouldEqual` true
+      has "text=last seen 1m ago" f `shouldEqual` true
+      has "text=last seen just now" f `shouldEqual` true
+      has "text=2 devices are paired. Claude's requests go to each; the first answer counts." f `shouldEqual` true
+      has "text=Pair another device" f `shouldEqual` true
     it "pairing: the QR code and Hide code instead of Pair" do
       let f = settingsFacts (sheet ((view waiting) { phoneQr = Just qr21 }))
       has "testid=board.phoneQr" f `shouldEqual` true
@@ -148,7 +165,10 @@ spec = describe "Phone approvals (relay)" do
     let w1 = snd (runMock (world []) phonePair)
     w1.calls `shouldEqual` [ "POST ../v1/phone/pair" ]
     map stringify w1.posted `shouldEqual` [ "{}" ]
-    let w2 = snd (runMock (world []) phoneForget)
+    let w2 = snd (runMock (world []) (phoneForget ""))
     w2.calls `shouldEqual` [ "POST ../v1/phone/forget" ]
+    map stringify w2.posted `shouldEqual` [ "{}" ]
+    let w3 = snd (runMock (world []) (phoneForget "pid-iphone-00000000000"))
+    map stringify w3.posted `shouldEqual` [ "{\"id\":\"pid-iphone-00000000000\"}" ]
   where
   joinRows rs = joinWith ", " (map (\r -> "\"" <> r <> "\"") rs)

@@ -129,13 +129,14 @@ reportWrong id = postJson ("../v1/agents/" <> id <> "/wrong") (fromObject O.empt
 reactNote :: forall m. MonadBridge m => Int -> String -> m (Either ApiError Json)
 reactNote note emoji = postJson "../v1/inbox/react" (fromObject (O.fromFoldable [ Tuple "note" (fromNumber (toNumber note)), Tuple "emoji" (fromString emoji) ]))
 
--- | Phone approvals (Bridge.Types.Phone): POST /v1/phone/pair {} answers a pairing QR code; POST /v1/phone/forget {}
--- | unpairs. The Mac's keyed board only (the bridge refuses everyone else).
+-- | Phone approvals (Bridge.Types.Phone): POST /v1/phone/pair {} answers a pairing QR code; POST /v1/phone/forget {id}
+-- | unpairs that device ({} for an older bridge's one device; to-do #341). The Mac's keyed board only (the bridge
+-- | refuses everyone else).
 phonePair :: forall m. MonadBridge m => m (Either ApiError Json)
 phonePair = postJson "../v1/phone/pair" (fromObject O.empty)
 
-phoneForget :: forall m. MonadBridge m => m (Either ApiError Json)
-phoneForget = postJson "../v1/phone/forget" (fromObject O.empty)
+phoneForget :: forall m. MonadBridge m => String -> m (Either ApiError Json)
+phoneForget id = postJson "../v1/phone/forget" (fromObject (if id == "" then O.empty else O.singleton "id" (fromString id)))
 
 -- | Bridge settings (Bridge.Types.BridgeSettings, to-do #290): POST /v1/bridge/settings {key: value} saves (null takes a
 -- | key out of the file); POST /v1/bridge/restart {} restarts it. The Mac's keyed board only.

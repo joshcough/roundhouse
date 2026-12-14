@@ -830,3 +830,151 @@ test("picture answers: a 350 KB screenshot he sent goes bridge → relay → pho
   assert.equal(big.status, 413); assert.equal(big.json.error.code, "relay-size");
 });
 
+
+// ================================================================ several devices (to-do #341)
+// A pairing file as a bridge from before wrote it (one device), for phone.
+function v1Pairing(phone, name) {
+  phone.ch = R.channelKeys(crypto.randomBytes(32), crypto.randomBytes(32));
+  return {v: 1, key: R.b64u(phone.ch.key), toPhone: phone.ch.toPhone, toBridge: phone.ch.toBridge, pid: phone.ch.pid, device: phone.device, approve: phone.approve, name, code: phone.code, pairedAt: Date.now(), lastUsedAt: Date.now()};
+}
+const plantFile = obj => st => { mkdirSync(path.join(st, "phone-relay"), {recursive: true, mode: 0o700}); writeFileSync(path.join(st, "phone-relay", "pairing.json"), JSON.stringify(obj), {mode: 0o600}); };
+const pairingFile = b => JSON.parse(readFileSync(path.join(b.state, "phone-relay", "pairing.json"), "utf8"));
+const lastOf = (relay, phone, type) => relay.messages(phone.ch.toPhone).map(m => R.open(phone.ch.key, "to-phone", m)).filter(o => o && o.env.type === type).at(-1);
+
+test("devices: the single pairing file is kept as a list of one (no pairing again); a second device pairs alongside; each gets every card and the first answer wins; Forget removes one", async t => {
+  const relay = await fakeRelay(t), ipad = fakePhone("iPad"), iphone = fakePhone("iPhone");
+  const b = await bridge(t, {env: {BRIDGE_PHONE_RELAY: "on", BRIDGE_PHONE_RELAY_URL: relay.url, FAKE_CONFIRM_OUT: `button returned:Pair, text returned:${iphone.code}, gave up:false`}, before: plantFile(v1Pairing(ipad, "iPad"))});
+  // migrated in place: the same keys, now in a list; the top level still names the iPad for a bridge from before
+  assert.match(b.out(), /paired with "iPad"/); assert.match(b.out(), /keeps a list of devices/);
+  let f = pairingFile(b);
+  assert.equal(f.v, 2); assert.deepEqual(f.devices.map(d => d.pid), [ipad.ch.pid]); assert.equal(f.pid, ipad.ch.pid); assert.equal(f.key, R.b64u(ipad.ch.key));
+  assert.equal(statSync(path.join(b.state, "phone-relay", "pairing.json")).mode & 0o777, 0o600);
+  // the iPad still works as before: a card reaches it
+  assert.equal((await b.ask("multi-card-0001")).json.decidable, true);
+  const old = await until(() => lastOf(relay, ipad, "prompt"));
+  await relay.post(ipad.ch.toBridge, ipad.envelope(ipad.ch.key, "answer", ipad.answer(old, "deny")));
+  assert.equal((await until(async () => { const j = await b.card("multi-card-0001"); return j.status !== "open" && j; })).decision, "deny");
+
+  // pair the iPhone: added, the iPad stays
+  await b.keyed("POST", "/v1/phone/pair", {});
+  const pm = iphone.pairMessage(await until(() => { try { const p = readFileSync(path.join(b.dir, "payload.txt"), "utf8"); return p; } catch { return null; } }));
+  await relay.post(pm.topic, pm.body);
+  const st = await until(async () => { const j = (await b.keyed("GET", "/v1/status")).json; return j.phone.devices.length === 2 && j.phone; });
+  assert.deepEqual(st.devices.map(d => [d.id, d.name, d.code]), [[ipad.ch.pid, "iPad", ipad.code], [iphone.ch.pid, "iPhone", iphone.code]]);
+  assert.ok(st.devices.every(d => d.lastSeenAt > 0 && d.pairedAt > 0));
+  f = pairingFile(b);
+  assert.deepEqual(f.devices.map(d => d.name), ["iPad", "iPhone"]); assert.equal(f.pid, ipad.ch.pid);
+
+  // a card goes to both, each its own envelope (its own hash); the iPhone answers first and decides it
+  assert.equal((await b.ask("multi-card-0002")).json.decidable, true);
+  const pPad = await until(() => { const o = lastOf(relay, ipad, "prompt"); return o && o.env.body.ask === "multi-card-0002" && o; });
+  const pPhone = await until(() => { const o = lastOf(relay, iphone, "prompt"); return o && o.env.body.ask === "multi-card-0002" && o; });
+  assert.notEqual(R.promptHash(pPad.plain), R.promptHash(pPhone.plain));
+  // one device's answer bound to the other's prompt: refused
+  await relay.post(ipad.ch.toBridge, ipad.envelope(ipad.ch.key, "answer", ipad.answer(pPhone, "allow")));
+  await until(() => b.log().some(e => e.ev === "phone-dropped" && e.device === "iPad" && /not the prompt/.test(e.why)));
+  // the iPad's approve key signing for the iPhone's pairing id: refused
+  await relay.post(iphone.ch.toBridge, iphone.envelope(iphone.ch.key, "answer", iphone.answer(pPhone, "allow", {key: ipad.appr.privateKey})));
+  await until(() => b.log().some(e => e.ev === "phone-dropped" && e.device === "iPhone" && /approve signature/.test(e.why)));
+  assert.equal((await b.card("multi-card-0002")).status, "open");
+  await relay.post(iphone.ch.toBridge, iphone.envelope(iphone.ch.key, "answer", iphone.answer(pPhone, "allow")));
+  assert.equal((await until(async () => { const j = await b.card("multi-card-0002"); return j.status !== "open" && j; })).decision, "allow");
+  // both are told it closed, and who answered
+  for (const ph of [ipad, iphone]) {
+    const c = await until(() => { const o = lastOf(relay, ph, "closed"); return o && o.env.body.ask === "multi-card-0002" && o; });
+    assert.equal(c.env.body.status, "allowed"); assert.equal(c.env.body.by, "iPhone");
+  }
+  assert.equal(b.log().filter(e => e.ev === "decision" && e.id === "multi-card-0002").length, 1);
+
+  // Forget needs to know which, once two are paired; then forgetting the iPad keeps the iPhone
+  assert.equal((await b.keyed("POST", "/v1/phone/forget", {})).json.error.code, "which-device");
+  assert.equal((await b.keyed("POST", "/v1/phone/forget", {id: "x".repeat(22)})).status, 404);
+  const fg = await b.keyed("POST", "/v1/phone/forget", {id: ipad.ch.pid});
+  assert.equal(fg.status, 200); assert.deepEqual(fg.json.devices.map(d => d.name), ["iPhone"]);
+  f = pairingFile(b);
+  assert.deepEqual(f.devices.map(d => d.pid), [iphone.ch.pid]); assert.equal(f.pid, iphone.ch.pid, "the top level now mirrors the iPhone");
+  const padCount = relay.messages(ipad.ch.toPhone).length;
+  assert.equal((await b.ask("multi-card-0003")).json.decidable, true);
+  const p3 = await until(() => { const o = lastOf(relay, iphone, "prompt"); return o && o.env.body.ask === "multi-card-0003" && o; });
+  await sleep(300);
+  assert.equal(relay.messages(ipad.ch.toPhone).length, padCount, "nothing more to the forgotten iPad");
+  await relay.post(iphone.ch.toBridge, iphone.envelope(iphone.ch.key, "answer", iphone.answer(p3, "allow")));
+  assert.equal((await until(async () => { const j = await b.card("multi-card-0003"); return j.status !== "open" && j; })).decision, "allow");
+  // the last one, with no id (one device left): the file goes
+  assert.equal((await b.keyed("POST", "/v1/phone/forget", {})).status, 200);
+  assert.equal(existsSync(path.join(b.state, "phone-relay", "pairing.json")), false);
+});
+
+test("devices: a card goes out when one device's relay topic fails; a pairing that replaces its own old one leaves no twin", async t => {
+  const relay = await fakeRelay(t), a = fakePhone("iPad"), c = fakePhone("iPhone"), c2 = fakePhone("iPhone");
+  const da = v1Pairing(a, "iPad"), dc = v1Pairing(c, "iPhone");
+  const b = await bridge(t, {env: {BRIDGE_PHONE_RELAY: "on", BRIDGE_PHONE_RELAY_URL: relay.url, FAKE_CONFIRM_OUT: `button returned:Pair, text returned:${c2.code}, gave up:false`}, before: plantFile({...da, v: 2, devices: [da, dc]})});
+  assert.equal((await b.keyed("GET", "/v1/status")).json.phone.devices.length, 2);
+  relay.slowPost = topic => topic === a.ch.toPhone ? 5000 : 0; // the iPad's topic times out (3 s): the iPhone still gets it
+  const r = await b.ask("multi-card-0101");
+  assert.equal(r.json.decidable, true);
+  assert.equal(lastOf(relay, c, "prompt").env.body.ask, "multi-card-0101");
+  relay.slowPost = null;
+  // the iPhone pairs again (a new install): its new pairing names the old one, which goes
+  await b.keyed("POST", "/v1/phone/pair", {});
+  const payload = await until(() => { try { return readFileSync(path.join(b.dir, "payload.txt"), "utf8"); } catch { return null; } });
+  const [, s] = payload.split(":"), pk = R.pairKeys(Buffer.from(s, "base64url"));
+  const env0 = {id: R.b64u(crypto.randomBytes(16)), t: Date.now()}, body = {x: c2.xpub, device: c2.device, approve: c2.approve, name: "iPhone", replaces: c.ch.pid};
+  body.asig = c2.sign(c2.appr.privateKey, R.pairSigText(env0, body));
+  const env = {v: 1, type: "pair", ...env0, body: {}, bodyJson: JSON.stringify(body)};
+  env.sig = c2.sign(c2.dev.privateKey, R.envSigText("to-bridge", env));
+  await relay.post(pk.topic, R.seal(pk.key, "to-bridge", env).body);
+  const st = await until(async () => { const j = (await b.keyed("GET", "/v1/status")).json.phone; return j.pairing && j.pairing.state === "paired" && j; });
+  assert.deepEqual(st.devices.map(d => [d.name, d.code]), [["iPad", a.code], ["iPhone", c2.code]]);
+  assert.match(b.out(), /"iPhone" paired again: its old pairing is gone/);
+});
+
+test("devices over the relay: each device's board calls are answered on its own topic; a chat message records its name; a device forgets another with Face ID", async t => {
+  const relay = await fakeRelay(t), a = fakePhone("iPad"), c = fakePhone("iPhone");
+  const da = v1Pairing(a, "iPad"), dc = v1Pairing(c, "iPhone");
+  const b = await bridge(t, {env: {BRIDGE_PHONE_RELAY: "on", BRIDGE_PHONE_RELAY_BOARD: "on", BRIDGE_PHONE_RELAY_URL: relay.url, BRIDGE_PHONE_IDLE_MS: "100", BRIDGE_PHONE_FAST_MS: "100", BRIDGE_BOARD: "on"}, before: plantFile({...da, v: 2, devices: [da, dc]})});
+  const ra = await rpcCall(relay, a, {method: "GET", path: "/v1/bridge/settings"}), rc = await rpcCall(relay, c, {method: "GET", path: "/v1/status"});
+  const sa = await until(() => rpcReply(relay, a, ra)), sc = await until(() => rpcReply(relay, c, rc));
+  assert.equal(sa.status, 200); assert.equal(sc.status, 200);
+  assert.equal(rpcReply(relay, c, ra), null, "the iPad's answer never on the iPhone's topic");
+  assert.equal(rpcReply(relay, a, rc), null);
+  assert.deepEqual(sa.json.devices.map(d => [d.id, d.name]), [[a.ch.pid, "iPad"], [c.ch.pid, "iPhone"]], "the app's Settings lists the devices");
+  // a chat message from the iPhone carries its name
+  const rw = await rpcCall(relay, c, {method: "POST", path: "/v1/terminal", body: JSON.stringify({text: "hello from the iPhone"})});
+  assert.equal((await until(() => rpcReply(relay, c, rw))).status, 200);
+  const row = JSON.parse(readFileSync(path.join(b.state, "terminal.json"), "utf8")).msgs.find(m => m.text === "hello from the iPhone");
+  assert.equal(row.via, "iPhone");
+  assert.match(b.out(), /\(app board\) \(via iPhone\).*hello from the iPhone/);
+  // a card to both: the iPad answers first; the iPhone's valid answer comes too late and is only logged
+  assert.equal((await b.ask("multi-card-0201")).json.decidable, true);
+  const pa = await until(() => { const o = lastOf(relay, a, "prompt"); return o && o.env.body.ask === "multi-card-0201" && o; });
+  const pc = await until(() => { const o = lastOf(relay, c, "prompt"); return o && o.env.body.ask === "multi-card-0201" && o; });
+  await relay.post(a.ch.toBridge, a.envelope(a.ch.key, "answer", a.answer(pa, "deny")));
+  assert.equal((await until(async () => { const j = await b.card("multi-card-0201"); return j.status !== "open" && j; })).decision, "deny");
+  await relay.post(c.ch.toBridge, c.envelope(c.ch.key, "answer", c.answer(pc, "allow")));
+  await until(() => b.log().some(e => e.ev === "late" && e.id === "multi-card-0201" && e.device === "iPhone"));
+  assert.equal((await b.card("multi-card-0201")).decision, "deny");
+  assert.equal(b.log().filter(e => e.ev === "decision" && e.id === "multi-card-0201").length, 1);
+  assert.equal((await until(() => { const o = lastOf(relay, c, "closed"); return o && o.env.body.ask === "multi-card-0201" && o; })).env.body.by, "iPad");
+  // a long request's head from the iPad and a piece from the iPhone: never joined
+  const buf = Buffer.from(JSON.stringify({text: "x".repeat(6000)})), r = rid(), sp = R.rpcSplit(r, buf, "application/json");
+  await relay.post(a.ch.toBridge, a.envelope(a.ch.key, "rpc", {app: "chat", rid: r, method: "POST", path: "/v1/terminal", ...sp.head}));
+  for (const piece of sp.pieces) await relay.post(c.ch.toBridge, c.envelope(c.ch.key, "rpc-part", piece));
+  await until(() => /rpc piece dropped: a piece for no open call/.test(b.out()));
+  // the iPhone forgets the iPad: signed by its approve key (Face ID); signed by its device key alone, refused
+  const admin = (ph, op, args, key = ph.appr.privateKey) => { const x = {rid: rid(), op, args: JSON.stringify(args), t: Date.now(), n: R.b64u(crypto.randomBytes(16))}; x.asig = ph.sign(key, R.adminSigText(ph.ch.pid, x)); return x; };
+  const bad = admin(c, "forget", {id: a.ch.pid}, c.dev.privateKey);
+  await relay.post(c.ch.toBridge, c.envelope(c.ch.key, "admin", bad));
+  assert.equal((await until(() => rpcReply(relay, c, bad.rid))).status, 403);
+  assert.equal(pairingFile(b).devices.length, 2);
+  const ok = admin(c, "forget", {id: a.ch.pid});
+  await relay.post(c.ch.toBridge, c.envelope(c.ch.key, "admin", ok));
+  const fr = await until(() => rpcReply(relay, c, ok.rid));
+  assert.equal(fr.status, 200); assert.equal(fr.json.forgotten, "iPad");
+  await until(() => pairingFile(b).devices.length === 1);
+  assert.equal(pairingFile(b).devices[0].pid, c.ch.pid);
+  // the forgotten iPad's call: nobody reads its topic any more, never answered
+  const gone = await rpcCall(relay, a, {method: "GET", path: "/v1/status"});
+  await sleep(500);
+  assert.equal(rpcReply(relay, a, gone), null);
+});

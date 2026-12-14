@@ -76,6 +76,12 @@ spec = describe "Work card times" do
       line 0.0 (start + 246.0 * minute) a `shouldEqual` "Running 4h 06m · may be stuck · last output 10:52 AM · 3h 56m ago"
     withRow """{"id": "j9", "label": "Running tests", "worker": "job", "state": "running", "startedAt": 1796985720000, "show": {"group": "look", "kind": "long", "tone": "orange", "line": "Running {state} · may be stuck"}}""" \a ->
       jobStatus (start + 246.0 * minute) a `shouldEqual` "running · 4h 06m · may be stuck"
+  it "a steps row that works but does not tick: 'last tick 12m ago'; all ticked: an open bar (to-dos #313, #324)" do
+    withRow """{"id": "s1", "state": "running", "startedAt": 1796985720000, "lastAt": 1796986920000, "tickAt": 1796985720000, "show": {"group": "working", "kind": "working", "tone": "green", "line": "Working · last tick {tick} ago", "bar": {"done": 1, "total": 5}}}""" \a -> do
+      line 0.0 (start + 12.0 * minute) a `shouldEqual` "Working · last tick 12m ago"
+      a.show.bar `shouldEqual` Just { done: 1.0, total: 5.0, open: false }
+    withRow """{"id": "s2", "state": "running", "startedAt": 1796985720000, "show": {"group": "working", "kind": "working", "tone": "green", "line": "Steps done · finishing up", "bar": {"done": 4, "total": 4, "open": true}}}""" \a ->
+      a.show.bar `shouldEqual` Just { done: 4.0, total: 4.0, open: true }
   it "no start known: no times" do
     withRow """{"id": "x", "state": "running"}""" \a -> (times 0.0 start a).started `shouldEqual` ""
   it "full text is the weekday, date and 12-hour time" do

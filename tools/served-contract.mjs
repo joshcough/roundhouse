@@ -83,6 +83,8 @@ export function agentSeed() {
     a("quiet", {quietAt: NOW - 10 * MIN}),
     a("progress", {progress: {done: 3, total: 10, item: "c.png", at: NOW - MIN}}),
     a("steps", {steps: [{text: "Parse the steps", at: NOW - 2 * MIN}, {text: "Tick them"}, {text: "Draw the bar"}]}), // a worker's ticked steps (to-do #301)
+    a("steps-late", {startedAt: NOW - 20 * MIN, steps: [{text: "Parse the steps", at: NOW - 12 * MIN}, {text: "Tick them"}]}), // working, not ticking (to-do #313)
+    a("steps-done", {ciAt: NOW - MIN, steps: [{text: "Parse the steps", at: NOW - 3 * MIN}, {text: "Push it", at: NOW - 2 * MIN}]}), // every step ticked, no report: an open bar (to-do #324)
     a("working", {}),
     a("waiting", {state: "waiting"}),
     a("queued", {state: "queued"}),

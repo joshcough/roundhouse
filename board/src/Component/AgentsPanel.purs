@@ -21,7 +21,7 @@ import CSS.Class (cls, clsIf)
 import Component.Action (Action(..))
 import Component.RowActions (agentBar)
 import Component.RowActions as RowActions
-import Component.AgentsHelpers (StartedBy(..), WorkView, finishedRows, foldTitle, groups, hiddenRows, hideable, icon, isHidden, isJob, jobFailLine, jobStatus, kept, stepLine, times, kindCount, kindName, kinds, line, links, nowRows, startedBy, tree, treeIds, visibleRows, workerTag, wrongable)
+import Component.AgentsHelpers (StartedBy(..), WorkView, finishedRows, foldTitle, groups, hiddenRows, hideable, icon, isHidden, isJob, jobAbout, jobFailLine, jobStatus, kept, stepLine, times, kindCount, kindName, kinds, line, links, nowRows, startedBy, tree, treeIds, visibleRows, workerTag, wrongable)
 import Component.View (button, domId, empty, picture, testId)
 import Data.Array (catMaybes, concatMap, elem, filter, length, null)
 import Data.Int (round)
@@ -159,7 +159,12 @@ render p =
           ] <> (let c = refChips p.refs a.label in if null c then [] else [ HH.div [ cls [ "row-refs" ], testId ("ai.agents.refs." <> a.id) ] c ]) <> (if hiddenNow then [ unhide a ] else []) <> (if isJob a then jobBody a isOpen else agentBody a) <> (if isOpen && not (null f.same) then [ sameWait f ] else []) <> (if isOpen then [ details a ] else [])
         )
   -- a Job or Workflow row is one line (its head) until opened; a failed one adds its last output line, cut to one line
-  jobBody a isOpen =
+  jobBody a isOpen = about a <> jobRest a isOpen
+  -- to-do #375: who started it and what it waits on, in plain words, on the closed row too
+  about a = case jobAbout p.agents a of
+    Just t -> [ HH.div [ cls [ "about", "dim" ], testId ("ai.agents.about." <> a.id) ] [ HH.text t ] ]
+    Nothing -> []
+  jobRest a isOpen =
     if isOpen then [ sentence a, meta a, if null a.tail then HH.text "" else outputLines a ]
     else if a.show.group == "look" then [ sentence a ] -- a stuck job says so on its closed row (to-do #405)
     else case jobFailLine a of

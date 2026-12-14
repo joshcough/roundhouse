@@ -1621,7 +1621,7 @@ export function waitKeyOf(cmd) {
   const run = /\bgh\s+run\s+(?:view|watch)\s+(\d{5,20})\b/.exec(c) || /\bgh\s+(?:-R\s+\S+\s+)?run\s+(?:view|watch)\s+(\d{5,20})\b/.exec(c);
   if (run) return {key: `run:${repo}:${run[1]}`, on: `GitHub run ${run[1]}` + (repo ? ` (${repo})` : "")};
   const pr = /\bgh\s+pr\s+checks\s+(\d{1,7})\b/.exec(c);
-  if (pr) return {key: `pr:${repo}:${pr[1]}`, on: `PR #${pr[1]}'s checks` + (repo ? ` (${repo})` : "")};
+  if (pr) return {key: `pr:${repo}:${pr[1]}`, on: `GitHub checks for PR #${pr[1]}` + (repo ? ` (${repo})` : "")}; // plain words (to-do #375)
   return null;
 }
 function waitOf(box, a, seen = new Set()) {

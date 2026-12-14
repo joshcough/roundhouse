@@ -718,3 +718,9 @@ button.attach:disabled { opacity: .5; cursor: default; }
 .chip.danger { color: var(--bad); border-color: var(--bad); }
 .profile-chip { max-width: 160px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 @media (pointer: coarse) { .settings-actions .chip, .settings-actions .send, .profile-chip, .settings-field input { min-height: 44px; } }
+/* to-do #405: a job sits under the worker that started it; identical waits fold into one row */
+.row.child { margin-left: 1.4em; border-left: 2px solid var(--line, rgba(127,127,127,.3)); padding-left: .6em; }
+.row.folded .row-head .title { font-weight: 600; }
+.same-wait { margin: .25em 0 0 1.2em; padding: 0; font-size: 12px; }
+.same-wait li { margin: .15em 0; }
+.row.job.folded:not(.open) .row-head .title { white-space: normal; overflow: visible; }

@@ -8,8 +8,8 @@ import {tmpdir} from "node:os";
 import path from "node:path";
 import {execFileSync, spawnSync} from "node:child_process";
 import {fileURLToPath} from "node:url";
-import {livePassed, liveBuild, liveFile, readRecords, recordList} from "../tools/live.mjs";
-import {mergePass, checksOf, MIN_EVERY_S} from "../tools/live-merge.mjs";
+import {livePassed, liveBuild, liveFile, readRecords, recordList, registeredRepos} from "../tools/live.mjs";
+import {mergePass, checksOf, MIN_EVERY_S, NO_CHECKS_GRACE_MS, reposFor} from "../tools/live-merge.mjs";
 
 const ROOT = path.join(path.dirname(fileURLToPath(import.meta.url)), "..");
 const BASE = realpathSync(mkdtempSync(path.join(tmpdir(), "rh-live-")));
@@ -27,6 +27,8 @@ const st = JSON.parse(fs.readFileSync(f, "utf8"));
 if (a[0] === "pr" && a[1] === "view") { const p = st.prs[a[2]]; if (!p) { console.error("no pull requests found for branch \\"" + a[2] + "\\""); process.exit(1); } console.log(JSON.stringify(p)); }
 else if (a[0] === "pr" && a[1] === "checks") { const c = (st.checks || {})[a[2]]; if (!c) { console.error("no checks reported on the '" + a[2] + "' branch"); process.exit(1); } console.log(JSON.stringify(c)); process.exit(c.some(x => x.bucket === "pending") ? 8 : 0); }
 else if (a[0] === "pr" && a[1] === "merge") { for (const p of Object.values(st.prs)) if (String(p.number) === a[2]) p.state = "MERGED"; fs.writeFileSync(f, JSON.stringify(st)); }
+else if (a[0] === "pr" && a[1] === "comment") { }
+else if (a[0] === "api") { const r = (st.api || {})[a[1]]; if (!r || r.code) { console.error((r && r.err) || "gh: Not Found (HTTP 404)"); process.exit(1); } console.log(JSON.stringify(r.out)); }
 else { console.error("fake gh: unknown " + a.join(" ")); process.exit(1); }
 `);
 chmodSync(path.join(BIN, "gh"), 0o755);
@@ -34,6 +36,8 @@ const FAKE_BRIDGE = path.join(BASE, "fake-bridge.mjs");
 writeFileSync(FAKE_BRIDGE, `import fs from "node:fs"; fs.appendFileSync(${JSON.stringify(BRIDGE_LOG)}, JSON.stringify(process.argv.slice(2)) + "\\n");`);
 process.env.PATH = BIN + path.delimiter + process.env.PATH;
 process.env.FAKE_GH_STATE = GH_STATE;
+const REG = path.join(BASE, "live-repos.json");
+process.env.LIVE_REPOS_FILE = REG; // never the real bridge state
 const setGh = st => { writeFileSync(GH_STATE, JSON.stringify(st)); rmSync(GH_STATE + ".log", {force: true}); };
 const ghCalls = () => existsSync(GH_STATE + ".log") ? readFileSync(GH_STATE + ".log", "utf8").trim().split("\n").map(l => JSON.parse(l)) : [];
 const bridgeCalls = () => existsSync(BRIDGE_LOG) ? readFileSync(BRIDGE_LOG, "utf8").trim().split("\n").map(l => JSON.parse(l)) : [];
@@ -97,7 +101,7 @@ test("--build: origin/main + passed open PRs at their sha, oldest first; conflic
   assert.equal(G(repo, "rev-parse", "live^1^2"), a);
   assert.equal(G(repo, "rev-parse", "live^1^1"), G(repo, "rev-parse", "origin/main"));
   assert.equal(G(repo, "show", "live:a.txt"), "a");
-  assert.ok(lines.some(l => /^live is [0-9a-f]{9}: origin\/main \+ 2 branches$/.test(l)));
+  assert.ok(lines.some(l => /^live is [0-9a-f]{9}: origin\/main \+ 2 branches \(only refs\/heads\/live moved; no checkout touched\)$/.test(l)));
   assert.equal(G(origin, "branch", "--list", "live"), "", "live never reaches origin");
   assert.equal(G(repo, "rev-parse", "--abbrev-ref", "HEAD"), "main", "the checkout is untouched");
   assert.ok(!ghCalls().some(c => c[1] === "merge"), "--build never merges a PR");
@@ -139,6 +143,7 @@ test("live-merge: green checks squash-merge at the tested sha and tick the worke
   assert.deepEqual(done.map(d => [d.branch, d.what]), [["a", "merged"], ["b", "failed: test"]]);
   const merges = ghCalls().filter(x => x[1] === "merge");
   assert.deepEqual(merges, [["pr", "merge", "11", "--squash", "--match-head-commit", a]]);
+  assert.ok(!ghCalls().some(x => x[1] === "comment"), "a merge on green checks leaves no comment");
   const calls = bridgeCalls();
   assert.deepEqual(calls[0], ["--agent-step", "/wt/a", "5"]);
   assert.equal(calls[1][0], "--todo-add");
@@ -154,19 +159,20 @@ test("live-merge: green checks squash-merge at the tested sha and tick the worke
   assert.deepEqual(bridgeCalls(), []);
 });
 
-test("live-merge: a PR already merged is ticked and dropped; no checks yet is pending; the loop polls at most every 2 minutes", () => {
+test("live-merge: a PR already merged is ticked and dropped; no checks yet waits out its grace; the loop polls at most every 2 minutes", () => {
   const {repo} = world();
   const a = branch(repo, "a", "a.txt", "a\n");
   const b = branch(repo, "b", "b.txt", "b\n");
   livePassed(repo, "a", a, {worktree: "/wt/a", step: 2, now: at(1)});
   livePassed(repo, "b", b, {now: at(2)});
   setGh({prs: {a: {number: 1, state: "MERGED", headRefOid: a}, b: {number: 2, state: "OPEN", headRefOid: b}}});
-  assert.equal(checksOf(repo, 2).state, "pending");
+  assert.equal(checksOf(repo, 2).state, "none");
   rmSync(BRIDGE_LOG, {force: true});
-  assert.deepEqual(mergePass(repo, {bridge: FAKE_BRIDGE}).map(d => d.what), ["merged already"]);
+  assert.deepEqual(mergePass(repo, {bridge: FAKE_BRIDGE, now: at(3)}).map(d => d.what), ["merged already"]);
   assert.deepEqual(bridgeCalls(), [["--agent-step", "/wt/a", "2"]]);
   assert.deepEqual(recordList(repo).map(r => r.branch), ["b"]);
   assert.equal(MIN_EVERY_S, 120);
+  setGh({prs: {b: {number: 2, state: "OPEN", headRefOid: b}}, checks: {2: [{name: "test", bucket: "pending"}]}});
   const once = spawnSync(process.execPath, [path.join(ROOT, "tools", "live-merge.mjs"), repo, "--once", "--every", "5", "--bridge", FAKE_BRIDGE], {encoding: "utf8"});
   assert.equal(once.status, 0, once.stderr);
 });
@@ -194,4 +200,145 @@ test("update-live.sh: checks out the source's live, or goes back to origin/main 
   assert.equal(r.status, 0, r.stderr);
   assert.equal(G(checkout, "rev-parse", "--abbrev-ref", "HEAD"), "main");
   assert.equal(spawnSync(path.join(ROOT, "tools", "update-live.sh"), [checkout], {encoding: "utf8"}).status, 2);
+});
+
+test("--passed registers the repo (once, by its main folder, also from a worktree); live-merge --recorded covers every registered repo", () => {
+  rmSync(REG, {force: true});
+  const one = world(), two = world();
+  const a = branch(one.repo, "a", "a.txt", "a\n");
+  const wt = path.join(one.dir, "wt-a");
+  G(one.repo, "worktree", "add", "-q", wt, "a");
+  livePassed(wt, "a", a, {worktree: wt});
+  const b = branch(two.repo, "b", "b.txt", "b\n");
+  livePassed(two.repo, "b", b);
+  livePassed(two.repo, "b", b);
+  assert.deepEqual(registeredRepos(REG).sort(), [one.repo, two.repo].sort());
+  assert.deepEqual(Object.keys(JSON.parse(readFileSync(REG, "utf8")).repos).length, 2);
+  assert.deepEqual(reposFor(["/x/given", "--every", "300"], () => ["/y"]), ["/x/given"], "no --recorded: only the repos given");
+  assert.deepEqual(reposFor(["--recorded", "/x/given", "--bridge", "/b.mjs"], () => ["/x/given", "/y"]), ["/x/given", "/y"]);
+  // the launch agent's shape: --recorded alone is a valid command line
+  setGh({prs: {a: {number: 1, state: "OPEN", headRefOid: a}, b: {number: 2, state: "OPEN", headRefOid: b}}, checks: {1: [{name: "t", bucket: "pending"}], 2: [{name: "t", bucket: "pending"}]}});
+  const once = spawnSync(process.execPath, [path.join(ROOT, "tools", "live-merge.mjs"), "--recorded", "--once", "--bridge", FAKE_BRIDGE], {encoding: "utf8", env: {...process.env}});
+  assert.equal(once.status, 0, once.stderr);
+  const asked = ghCalls().filter(x => x[0] === "pr" && x[1] === "view").map(x => x[2]).sort();
+  assert.deepEqual(asked, ["a", "b"], "both registered repos were checked");
+});
+
+test("live-merge: no checks will ever run and none are required: merged on the local tests, with a comment that says so", () => {
+  const {repo} = world();
+  const a = branch(repo, "a", "a.txt", "a\n");   // no checks at all
+  const b = branch(repo, "b", "b.txt", "b\n");   // GitHub never started its job (billing)
+  const c = branch(repo, "c", "c.txt", "c\n");   // a real failure next to a not-started one
+  livePassed(repo, "a", a, {now: at(1)});
+  livePassed(repo, "b", b, {now: at(2)});
+  livePassed(repo, "c", c, {now: at(3)});
+  const notStarted = {out: [{message: "The job was not started because recent account payments have failed or your spending limit needs to be increased."}]};
+  setGh({prs: {a: {number: 1, state: "OPEN", headRefOid: a, baseRefName: "main"}, b: {number: 2, state: "OPEN", headRefOid: b, baseRefName: "main"}, c: {number: 3, state: "OPEN", headRefOid: c, baseRefName: "main"}},
+    checks: {2: [{name: "changelog", bucket: "fail", link: "https://github.com/o/r/actions/runs/9/job/77"}], 3: [{name: "changelog", bucket: "fail", link: "https://github.com/o/r/actions/runs/9/job/77"}, {name: "test", bucket: "fail", link: "https://github.com/o/r/actions/runs/9/job/78"}]},
+    api: {"repos/{owner}/{repo}/check-runs/77/annotations": notStarted, "repos/{owner}/{repo}/check-runs/78/annotations": {out: [{message: "Process completed with exit code 1."}]},
+      "repos/{owner}/{repo}/rules/branches/main": {out: []}, "repos/{owner}/{repo}/branches/main/protection/required_status_checks": {code: 1, err: "gh: Branch not protected (HTTP 404)"}}});
+  // inside the grace a PR with no checks waits (they may still be queued)
+  assert.deepEqual(mergePass(repo, {bridge: FAKE_BRIDGE, now: new Date(+at(1) + NO_CHECKS_GRACE_MS - 1000)}).map(d => [d.branch, d.what]), [["b", "merged without checks (local tests)"], ["c", "failed: changelog, test"]]);
+  assert.match(ghCalls().find(x => x[1] === "comment" && x[2] === "2")[4], /GitHub never started its checks \(changelog: "The job was not started"\)/);
+  rmSync(BRIDGE_LOG, {force: true}); rmSync(GH_STATE + ".log", {force: true});
+  const done = mergePass(repo, {bridge: FAKE_BRIDGE, now: new Date(+at(1) + NO_CHECKS_GRACE_MS)});
+  assert.deepEqual(done.map(d => [d.branch, d.what]), [["a", "merged without checks (local tests)"]]);
+  const comments = ghCalls().filter(x => x[1] === "comment");
+  assert.equal(comments.length, 1);
+  assert.equal(comments[0][2], "1");
+  assert.match(comments[0][4], /without GitHub's checks: no GitHub checks ran on this PR\. main has no required checks, so this went in on the local tests/);
+  assert.deepEqual(recordList(repo), []);
+});
+
+test("live-merge: no checks but main requires some (or the rules cannot be read): one to-do, never merged, the record stays", () => {
+  const {repo} = world();
+  const a = branch(repo, "a", "a.txt", "a\n");
+  livePassed(repo, "a", a, {now: at(1)});
+  setGh({prs: {a: {number: 1, state: "OPEN", headRefOid: a, baseRefName: "main"}}, api: {"repos/{owner}/{repo}/rules/branches/main": {out: [{type: "required_status_checks"}]}}});
+  rmSync(BRIDGE_LOG, {force: true});
+  const later = new Date(+at(1) + NO_CHECKS_GRACE_MS + 1);
+  assert.deepEqual(mergePass(repo, {bridge: FAKE_BRIDGE, now: later}), []);
+  assert.deepEqual(mergePass(repo, {bridge: FAKE_BRIDGE, now: later}), []);
+  assert.ok(!ghCalls().some(x => x[1] === "merge"));
+  const todos = bridgeCalls().filter(c => c[0] === "--todo-add");
+  assert.equal(todos.length, 1, "one to-do, not one a pass");
+  assert.match(todos[0][1], /^PR #1 cannot merge: no checks ran$/);
+  assert.deepEqual(recordList(repo).map(r => r.branch), ["a"]);
+  // rules unreadable (no rights, no network): unknown is not "none required"
+  const {repo: r2} = world();
+  const b = branch(r2, "b", "b.txt", "b\n");
+  livePassed(r2, "b", b, {now: at(1)});
+  setGh({prs: {b: {number: 2, state: "OPEN", headRefOid: b, baseRefName: "main"}}, api: {}});
+  assert.deepEqual(mergePass(r2, {bridge: FAKE_BRIDGE, now: later}), []);
+  assert.ok(!ghCalls().some(x => x[1] === "merge"));
+});
+
+test("live-merge: a merged PR's clean worktree at the tested sha is removed; one with changes or a newer head is kept", () => {
+  const {dir, repo} = world();
+  const a = branch(repo, "a", "a.txt", "a\n"), b = branch(repo, "b", "b.txt", "b\n");
+  const wa = path.join(dir, "wt-a"), wb = path.join(dir, "wt-b");
+  G(repo, "worktree", "add", "-q", wa, "a");
+  G(repo, "worktree", "add", "-q", wb, "b");
+  writeFileSync(path.join(wb, "scratch.txt"), "work in progress\n");
+  livePassed(repo, "a", a, {worktree: wa, step: 4, now: at(1)});
+  livePassed(repo, "b", b, {worktree: wb, step: 4, now: at(2)});
+  setGh({prs: {a: {number: 1, state: "MERGED", headRefOid: a}, b: {number: 2, state: "MERGED", headRefOid: b}}});
+  const lines = [];
+  mergePass(repo, {bridge: FAKE_BRIDGE, log: s => lines.push(s)});
+  assert.ok(!existsSync(wa), "clean worktree removed");
+  assert.ok(existsSync(path.join(wb, "scratch.txt")), "a worktree with changes is kept");
+  assert.ok(lines.some(l => /worktree .*wt-b kept: it has changes/.test(l)));
+  assert.equal(G(repo, "rev-parse", "a"), a, "the branch itself stays");
+});
+
+test("--build leaves a person's main checkout as it was: HEAD, index and files, even with work in progress", () => {
+  const {repo} = world();
+  const a = branch(repo, "a", "a.txt", "a\n");
+  livePassed(repo, "a", a, {now: at(1)});
+  writeFileSync(path.join(repo, "base.txt"), "his edit\n");
+  writeFileSync(path.join(repo, "new.txt"), "untracked\n");
+  G(repo, "add", "new.txt");
+  const before = {head: G(repo, "rev-parse", "HEAD"), branch: G(repo, "rev-parse", "--abbrev-ref", "HEAD"), status: G(repo, "status", "--porcelain")};
+  setGh({prs: {a: {number: 1, state: "OPEN", headRefOid: a}}});
+  liveBuild(repo, {fetch: false});
+  assert.deepEqual({head: G(repo, "rev-parse", "HEAD"), branch: G(repo, "rev-parse", "--abbrev-ref", "HEAD"), status: G(repo, "status", "--porcelain")}, before);
+  assert.equal(readFileSync(path.join(repo, "base.txt"), "utf8"), "his edit\n");
+  assert.equal(G(repo, "show", "live:a.txt"), "a");
+});
+
+test("update-live.sh never switches the source repo, a worktree of it, a checkout with changes or one on another branch", () => {
+  const {dir, origin, repo} = world();
+  setGh({prs: {}});
+  liveBuild(repo, {fetch: false});
+  const up = (c, s = repo) => spawnSync(path.join(ROOT, "tools", "update-live.sh"), [c, s], {encoding: "utf8"});
+  let r = up(repo);
+  assert.equal(r.status, 3);
+  assert.match(r.stderr, /never switched/);
+  const wt = path.join(dir, "wt");
+  G(repo, "worktree", "add", "-q", "-b", "side", wt, "main");
+  assert.equal(up(wt).status, 3);
+  assert.equal(G(repo, "rev-parse", "--abbrev-ref", "HEAD"), "main");
+  const checkout = path.join(dir, "bridge-checkout");
+  execFileSync("git", ["clone", "-q", origin, checkout], {stdio: "ignore"});
+  writeFileSync(path.join(checkout, "base.txt"), "local edit\n");
+  r = up(checkout);
+  assert.equal(r.status, 3);
+  assert.match(r.stderr, /uncommitted changes/);
+  G(checkout, "checkout", "-q", "--", "base.txt");
+  G(checkout, "checkout", "-q", "-b", "feature");
+  r = up(checkout);
+  assert.equal(r.status, 3);
+  assert.match(r.stderr, /is on feature/);
+  G(checkout, "checkout", "-q", "main");
+  assert.equal(up(checkout).status, 0);
+});
+
+test("live-merge: a private repo whose plan has no rules or protection cannot require checks: no checks there merges", () => {
+  const {repo} = world();
+  const a = branch(repo, "a", "a.txt", "a\n");
+  livePassed(repo, "a", a, {now: at(1)});
+  const lacks = {code: 1, err: "gh: Upgrade to GitHub Pro or make this repository public to enable this feature. (HTTP 403)"};
+  setGh({prs: {a: {number: 1, state: "OPEN", headRefOid: a, baseRefName: "master"}}, api: {"repos/{owner}/{repo}/rules/branches/master": lacks}});
+  assert.deepEqual(mergePass(repo, {bridge: FAKE_BRIDGE, now: new Date(+at(1) + NO_CHECKS_GRACE_MS)}).map(d => d.what), ["merged without checks (local tests)"]);
+  assert.match(ghCalls().find(x => x[1] === "comment")[4], /master has no required checks/);
 });

@@ -265,22 +265,33 @@ tools/live.sh <repo> --build      # recreate live: origin/main + recorded branch
 tools/live.sh <repo> --list       # what is recorded
 tools/live.sh <repo> --drop <branch>
 tools/update-live.sh <checkout> <repo>   # point a bridge checkout at <repo>'s live (or back to origin/main if none)
-node tools/live-merge.mjs <repo>... [--every 120]   # background loop: merge green PRs, drop red ones, rebuild live
+node tools/live-merge.mjs [<repo>...] [--recorded] [--every 120]   # background loop: merge green PRs, drop red ones, rebuild live
 ```
 
 - Records sit in the repo's `.git/live/passed.json`. `--build` merges them oldest first and skips, with the reason, any
   whose PR has a newer head than the one that passed, has no PR, or conflicts with what is already in `live`. A merged
-  or closed PR drops out (main has it, or it is gone). `--build` never pushes and never merges a PR.
+  or closed PR drops out (main has it, or it is gone). `--build` never pushes and never merges a PR, and never touches
+  a checkout: only the `live` ref moves (HEAD, index and files of every worktree, a person's main checkout included,
+  stay as they were). To build or install from `live`, use a detached worktree: `git -C <repo> worktree add --detach
+  <path> live`.
+- Every repo that records a pass is written to `<bridge state>/live-repos.json`; `live-merge.mjs --recorded` covers
+  all of them (read again each pass), so one launch agent lands PRs in every repo, not only Roundhouse.
 - `tools/live-merge.mjs` checks each recorded PR at most every 2 minutes with `gh`. All checks green: it squash-merges
-  the PR pinned to the sha that passed (`gh pr merge --squash --match-head-commit`) and ticks the worker's "Wait for
-  GitHub's tests and merge your PR" step (`--agent-step <worktree> <step>` from the record). A check failed: it adds a
-  for-claude to-do "PR #n failed on GitHub: <check>; fix or drop from live" and drops the PR. Then it rebuilds `live`.
+  the PR pinned to the sha that passed (`gh pr merge --squash --match-head-commit`), ticks the worker's "GitHub's
+  tests and merge" step (`--agent-step <worktree> <step>` from the record) and removes the worker's worktree when it
+  is clean and still at that sha. A check failed: it adds a for-claude to-do "PR #n failed on GitHub: <check>; fix or
+  drop from live" and drops the PR. Then it rebuilds `live`.
+- No check will ever run (none reported 15 minutes after the pass, or every failed check is a job GitHub never started,
+  as when Actions is blocked by billing): it merges on the local tests only when the base branch has no required checks
+  (rulesets and branch protection both read; a private repo whose plan has neither counts as none), and says so in a
+  PR comment. Required checks, or rules it cannot read: one for-claude to-do, and the PR stays in `live`.
 - The coordinator's brief ends each job that opens a PR with two steps: "Record it in live and deploy" (the worker runs
-  the tests, `--passed`, `--build`, installs or updates the bridge from `live`, and reports done) and "Wait for GitHub's
-  tests and merge your PR" (ticked by `live-merge.mjs`).
+  the tests, `--passed`, `--build`, installs or updates the bridge from `live`, reports done and stops) and "GitHub's
+  tests and merge (done by live-merge, not by you)" (ticked by `live-merge.mjs`). Workers never wait on GitHub.
 - To run a bridge from `live`, update it with `tools/update-live.sh <bridge checkout> <repo>` after `--build`, then
-  restart it (`launchctl kickstart -k gui/$(id -u)/<label>`). The checkout's own uncommitted work is never discarded:
-  git refuses the checkout instead.
+  restart it (`launchctl kickstart -k gui/$(id -u)/<label>`). It refuses (exit 3) the source repo itself or any
+  worktree of it, a checkout with uncommitted changes, and one on a branch other than main or live: it never switches
+  a checkout a person works in.
 - The risk you take: something in `live` can still fail on GitHub. It then leaves `live` at the next rebuild; anything
   already installed from it stays until the next install.
 

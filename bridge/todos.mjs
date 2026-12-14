@@ -135,6 +135,7 @@ import path from "node:path";
 import {catchUpReason, parseAttention} from "./catchup.mjs";
 import {USER_NAME, USER_REF} from "./user-name.mjs";
 import {DEFAULT_APP} from "../tools/apps.mjs";
+import {agentStuck} from "./agents.mjs";
 // prioBy is "user"; "josh" is what state files written before the rename carry, so it still reads as the user's.
 const isUserBy = by => by === "user" || by === "josh";
 
@@ -212,7 +213,7 @@ export const TODO_CLOSES_MAX = 10;
 export const TODO_LINKS_MAX = 10; // changes one row is linked to (issue #52)
 export const TODO_DUP_MS = 10 * 60 * 1000; // a second add of the same row within this long answers the first (item 4)
 export const TODO_WORK_KINDS = ["for-claude", "open"]; // the kinds a worker may be linked to (a for-you row is his)
-const WORK_STARTED = ["", "merge", "decision"]; // work.st values that still read "started"
+const WORK_STARTED = ["", "merge", "decision", "stuck"]; // work.st values that still read "started" ("stuck": its worker shows no sign of life, to-do #405)
 // An agent row that finished with its work proved done: state done, and its report's result block says done, or the
 // coordinator set it done by hand (okBy). A row from before result blocks (no result, no noResult) counts as before.
 export const agentOk = a => !!a && a.state === "done" && (a.okBy === "hand" || (!a.noResult && !a.invalid && (!a.result || a.result.status === "done")));
@@ -839,7 +840,7 @@ export function todosView(box, since, opts = {}) {
     if (todoNotYet(t, now)) r.notBefore = +notBefore;
     if (links && links.length) r.links = links.map(l => ({change: l.change, label: l.label || l.change}));
     if (ended) r.ended = {change: ended.change, label: ended.label || ended.change, state: ended.state};
-    if (work) { r.work = {agent: work.agent, label: work.label || work.agent, ...(work.st ? {st: work.st} : {})}; if (todoStarted(t)) r.stage = "started"; }
+    if (work) { r.work = {agent: work.agent, label: work.label || work.agent, ...(work.st ? {st: work.st} : {}), ...(work.st === "stuck" && work.stuck ? {stuck: {what: work.stuck.what, since: work.stuck.since}} : {})}; if (todoStarted(t)) r.stage = "started"; }
     if (closesOn && closesOn.length) r.closesOn = closesOn.map(c => c.change != null ? {change: c.change, label: c.label || c.change, when: c.when || "merged"} : {agent: c.agent, label: c.label || c.agent});
     const w = waits.get(t.id);
     if (w) {
@@ -1130,7 +1131,7 @@ const guessedStop = (a, now) => a.stopBy === "auto" && a.ended === "no sign of l
 function workCheck(t, agents, changes, swept, now) {
   const w = t.work;
   const a = agents.find(y => y.id === w.agent) || agents.find(y => y.aka === w.agent);
-  let st = w.st || "", note = "", last = w.last, relabel = false, cid = w.change || "";
+  let st = w.st || "", note = "", last = w.last, relabel = false, cid = w.change || "", stuck = null;
   // a worker that reported done: its change, if any, has the last word
   const landed = label => {
     if (!cid) { note = "closed by agent " + label + ": done"; st = ""; return; }
@@ -1149,10 +1150,11 @@ function workCheck(t, agents, changes, swept, now) {
     else if (a.state === "done") { last = "reported"; st = a.result && a.result.status === "needs-decision" ? "decision" : notOkWhy(a) || "not proved"; }
     else if (a.state === "stopped" && guessedStop(a, now)) { last = "running"; st = ""; } // the reconcile's guess, not an end: still on it (to-do #371)
     else if (a.state === "failed" || a.state === "stopped") { last = a.state; st = a.state; }
-    else { last = a.state; st = ""; } // running, waiting, queued, paused: on it
+    else { last = a.state; const k = agentStuck(a, now); st = k ? "stuck" : ""; if (k) stuck = k; } // running, waiting, queued, paused: on it (stuck: no sign of life, to-do #405)
   }
-  const moved = relabel || (w.st || "") !== st || w.last !== last || (w.change || "") !== cid;
+  const moved = relabel || (w.st || "") !== st || w.last !== last || (w.change || "") !== cid || (stuck ? !w.stuck || w.stuck.what !== stuck.what || w.stuck.since !== stuck.since : !!w.stuck);
   if (st) w.st = st; else delete w.st;
+  if (stuck) w.stuck = {what: stuck.what, since: stuck.since}; else delete w.stuck;
   if (last) w.last = last;
   if (cid) w.change = cid; else delete w.change;
   return {moved: moved && !note, note};
@@ -1673,7 +1675,7 @@ export function todosText(rows, {all = false, ready = false, kind = ""} = {}) {
   const shown = rows.filter(t => (all || !t.done) && !(ready && ((t.waits && t.waits.length) || t.stage === "started")) && (!k || t.kind === k));
   if (!shown.length) return ready ? "no ready to-dos" : all ? "no to-dos" : "no open to-dos";
   return shown.map(t => `#${t.id} ${t.dismissedAt ? "[dismissed] " : t.done ? "[done] " : ""}[${t.kind === "result" ? "result" : t.kind === "for-claude" ? "for Claude" : t.kind === "open" ? "open" : "for you"}] ${todoIsExternal(t) ? "[" + t.source + " " + t.repo + "] " : t.source === "question" ? "[question] " : ""}${t.title}${t.app ? " (" + t.app + ")" : ""}${t.note ? " · note #" + t.note : ""}${t.images && t.images.length ? " · " + t.images.length + " picture" + (t.images.length > 1 ? "s" : "") : ""}${t.order ? " · step " + t.order : ""}${!t.done && t.priority ? " · " + t.priority + " priority" + (isUserBy(t.prioBy) ? " (" + USER_REF + "'s)" : "") : !t.done && isUserBy(t.prioBy) ? " · normal priority (the user's)" : ""}` +
-    (!t.done && t.stage === "started" && t.work ? ` · started (agent "${t.work.label || t.work.agent}")` : "") +
+    (!t.done && t.stage === "started" && t.work ? ` · started (agent "${t.work.label || t.work.agent}")` + (t.work.stuck ? ` · STUCK: ${t.work.stuck.what}, since ${new Date(+t.work.stuck.since || 0).toTimeString().slice(0, 5)}` : "") : "") +
     waitsLine(t.waits) +
     (!t.done && t.closesOn && t.closesOn.length ? " · closes when " + t.closesOn.map(closeText).join(" or ") : "") +
     (!t.done && t.ended ? " · MR ended: still needed? (change " + t.ended.change + " " + t.ended.state + ")" : "") +

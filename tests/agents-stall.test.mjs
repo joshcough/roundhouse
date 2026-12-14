@@ -16,20 +16,20 @@ const MIN = 60 * 1000, T0 = Date.UTC(2026, 11, 12, 12, 0, 0);
 const at = m => T0 + m * MIN;
 const fresh = () => ({last: 0, agents: [], young: [], spawns: [], made: []});
 
-test("the stall rules: 10 min on a permission, 30 min silent (defaults)", () => {
+test("the stall rules: 10 min on a permission, 20 min silent (defaults; to-do #405)", () => {
   assert.equal(AGENT_STALL_PROMPT_MS, 10 * MIN);
-  assert.equal(AGENT_STALL_SILENT_MS, 30 * MIN);
+  assert.equal(AGENT_STALL_SILENT_MS, 20 * MIN);
   const row = (more) => ({id: "w", auto: true, state: "running", startedAt: at(0), lastAt: at(0), ...more});
-  assert.equal(agentStallOf(row({}), at(29)), null);
-  assert.deepEqual(agentStallOf(row({}), at(30)), {reason: "silent", since: at(0)});
+  assert.equal(agentStallOf(row({}), at(19)), null);
+  assert.deepEqual(agentStallOf(row({}), at(20)), {reason: "silent", since: at(0)});
   assert.equal(agentStallOf(row({prompt: {what: "Bash: git commit", at: at(1)}}), at(10)), null, "a prompt open 9 min");
   assert.deepEqual(agentStallOf(row({prompt: {what: "Bash: git commit", at: at(1)}}), at(11)), {reason: "waiting-permission", what: "Bash: git commit", since: at(1)});
   assert.equal(agentStallOf(row({prompt: {what: "x", at: at(0)}}), at(500), {promptMs: 1000 * MIN}), null, "N is a setting");
   assert.equal(agentStallOf(row({state: "done"}), at(500)), null, "a finished row never stalls");
   assert.equal(agentStallOf(row({task: {type: "shell"}}), at(500)), null, "a job is not an agent");
   assert.equal(agentStallOf({id: "h", state: "running", startedAt: at(0)}, at(500)), null, "a hand-made row gets no hook events to miss");
-  assert.equal(agentStallOf(row({}), at(40), {facts: {commitAt: () => at(20)}}), null, "a commit is a sign of life");
-  assert.equal(agentStallOf(row({statusAt: at(20)}), at(40)), null, "a hand step is too");
+  assert.equal(agentStallOf(row({}), at(39), {facts: {commitAt: () => at(20)}}), null, "a commit is a sign of life");
+  assert.equal(agentStallOf(row({statusAt: at(20)}), at(39)), null, "a hand step is too");
 });
 
 // The transitions, one row each: [what happens, step(box, now) or null, minute, expected {kind, group, state, stall, lines}].
@@ -55,12 +55,12 @@ test("the stalled state machine: start, prompt, stall by time, a parent going id
     ["quiet, the parent finished: the reconcile must not end it", n => { sweep(n); reconcile(n); reconcile(n + 1000); reconcile(n + 2000); }, 40, {kind: "stalled", group: "look", state: "running", stall: "waiting-permission", lines: []}],
     ["2 h later still listed as waiting", n => { sweep(n); reconcile(n); reconcile(n + 1000); }, 170, {kind: "stalled", group: "look", state: "running", stall: "waiting-permission", lines: []}],
     ["answered: the prompted call's result", n => { ev(n, {event: "prompt", agentId: "w1", clear: true}); }, 171, {kind: "working", group: "working", state: "running", stall: null, lines: []}],
-    ["silent 29 min: not yet", null, 200, {kind: "working", group: "working", state: "running", stall: null, lines: []}],
-    ["silent 30 min: stalled", null, 201, {kind: "stalled", group: "working", state: "running", stall: "silent", lines: ['STALLED agent w1 "Builder round 8: repair F8": silent since 14:51']}],
-    ["an event clears it", n => { ev(n, {event: "activity", agentId: "w1", what: "Running tests"}); }, 205, {kind: "working", group: "working", state: "running", stall: null, lines: []}],
-    ["a commit counts as life", n => { commit = n; }, 225, {kind: "working", group: "working", state: "running", stall: null, lines: []}],
-    ["silent 30 min after the commit", null, 255, {kind: "stalled", group: "working", state: "running", stall: "silent", lines: ['STALLED agent w1 "Builder round 8: repair F8": silent since 15:45']}],
-    ["a hand step clears it too", n => { agentsApply(box, {id: "w1", event: "status", text: "still here"}, n); }, 256, {kind: "working", group: "working", state: "running", stall: null, lines: []}],
+    ["silent 19 min: not yet", null, 190, {kind: "working", group: "working", state: "running", stall: null, lines: []}],
+    ["silent 20 min: stuck, under Needs a look", null, 191, {kind: "stalled", group: "look", state: "running", stall: "silent", lines: ['STALLED agent w1 "Builder round 8: repair F8": silent since 14:51']}],
+    ["an event clears it", n => { ev(n, {event: "activity", agentId: "w1", what: "Running tests"}); }, 195, {kind: "working", group: "working", state: "running", stall: null, lines: []}],
+    ["a commit counts as life", n => { commit = n; }, 215, {kind: "working", group: "working", state: "running", stall: null, lines: []}],
+    ["silent 20 min after the commit", null, 235, {kind: "stalled", group: "look", state: "running", stall: "silent", lines: ['STALLED agent w1 "Builder round 8: repair F8": silent since 15:35']}],
+    ["a hand step clears it too", n => { agentsApply(box, {id: "w1", event: "status", text: "still here"}, n); }, 236, {kind: "working", group: "working", state: "running", stall: null, lines: []}],
     ["done: its report is delivered", n => { ev(n, {event: "handback", agentId: "w1", phase: "post", text: "done"}); }, 300, {kind: "done", group: "finished", state: "done", stall: null, lines: []}],
     ["done never stalls", null, 900, {kind: "done", group: "finished", state: "done", stall: null, lines: []}],
   ];
@@ -73,7 +73,7 @@ test("the stalled state machine: start, prompt, stall by time, a parent going id
     assert.deepEqual({kind: v.show.kind, group: v.show.group, state: a.state, stall: a.stall ? a.stall.reason : null, lines: st.fresh.map(stallLine)}, want, what);
     if (want.stall) assert.equal(v.stall.reason, want.stall, what + ": served");
     if (want.stall === "waiting-permission") assert.match(v.show.line, /^stalled: waiting-permission since \{stall\} · Bash: git commit/, what);
-    if (want.stall === "silent") assert.match(v.show.line, /^stalled: silent since \{stall\}/, what);
+    if (want.stall === "silent") { assert.match(v.show.line, /^Stuck: (Running tests|still here|nothing since it started|[^,]+), \{last\}$/, what); assert.equal(v.lastAt, a.stall.since, what + ": {last} counts from its last sign of life"); }
   }
 });
 

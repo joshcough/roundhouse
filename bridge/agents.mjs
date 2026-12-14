@@ -137,7 +137,13 @@ export const PROMPT_WHY = {
 // Never a late SubagentStart, Stop, SubagentStop, hand-back, prompt, session end, task list or a 'killed' notice.
 export const REOPENS = ["activity"];
 export const AGENT_STALL_PROMPT_MS = 10 * 60 * 1000;
-export const AGENT_STALL_SILENT_MS = 30 * 60 * 1000;
+// Stuck (to-do #405, msgs 578-581: a worker sat 3 h on a wait for a CI run its PR no longer needed): 20 minutes with no
+// sign of life (no hook event, tick, hand step, progress, commit, and no new output from its own jobs) puts the row under
+// Needs a look as "Stuck: <the last thing it did>, <how long>"; a job (not a service or Monitor) the same after 20 minutes
+// with no new output (an output file that only repeats its last lines is no new output). Its to-do says so too
+// (todos.mjs workCheck: work.st "stuck", still started).
+export const AGENT_STALL_SILENT_MS = 20 * 60 * 1000;
+export const AGENT_STUCK_MS = AGENT_STALL_SILENT_MS;
 export const STALL_REASONS = ["waiting-permission", "silent"];
 // ---- a worker's call refused by auto mode's classifier that stands (refusal cards: no card could be offered, it went
 // unanswered, or the bridge was down). The hook sends {event: "refused", agentId, what, reason, why} (tools/bridge-hook.mjs
@@ -811,8 +817,29 @@ export const stallTool = what => { const m = /^([\w.-]{1,60})(?::|$)/.exec(Strin
 // and the newest output or event of its own live background work.
 function lifeOf(box, a, facts) {
   let t = Math.max(+a.lastAt || 0, +a.startedAt || 0, +a.statusAt || 0, a.progress ? +a.progress.at || 0 : 0, +(facts && typeof facts.commitAt === "function" ? facts.commitAt(a) : 0) || 0);
-  if (box) for (const x of [...box.agents, ...box.young]) if (x !== a && sameRun(x) && (x.parent === a.id || (a.aka && x.parent === a.aka) || (a.bg || []).includes(x.id))) t = Math.max(t, +x.lastAt || 0, x.task ? +x.task.mtime || 0 : 0);
+  if (box) for (const x of [...box.agents, ...box.young]) if (x !== a && sameRun(x) && (x.parent === a.id || (a.aka && x.parent === a.aka) || (a.bg || []).includes(x.id))) t = Math.max(t, x.task ? jobLife(x) : +x.lastAt || 0);
   return t;
+}
+// A job's last sign of life: its start, or the last time its output's last lines changed (task.outAt, agentsTasksPoll);
+// a row from before outAt existed takes its output file's time.
+export const jobLife = a => Math.max(+a.startedAt || 0, a.task ? (a.task.outAt != null ? +a.task.outAt || 0 : +a.task.mtime || 0) : 0);
+// What a stuck row last did, one short line: an agent's own last step (its hand status, else the hook's last tool call
+// description), a job's last output line. Display only.
+export function stuckWhat(a) {
+  if (a.task) { const l = Array.isArray(a.task.tail) && a.task.tail.length ? a.task.tail[a.task.tail.length - 1] : ""; return l ? `last output "${clip(l, 80)}"` : "no output since it started"; }
+  const t = handStatus(a) ? a.status : a.act && a.act.text || "";
+  return t && t !== "Started" ? clip(t, 80) : "nothing since it started";
+}
+// The stuck facts of a live row at `now`, or null: {what, since}. An agent: its silent stall (agentsStalls stores it). A
+// job: AGENT_STUCK_MS with no new output, unless it is a service or a Monitor (they are quiet by design) or he tapped
+// Seen since its last output.
+export function agentStuck(a, now = Date.now()) {
+  if (!a || !sameRun(a)) return null;
+  if (!a.task) return a.stall && a.stall.reason === "silent" ? {what: stuckWhat(a), since: +a.stall.since || 0} : null;
+  if (a.task.service || a.task.type === "monitor") return null;
+  const life = jobLife(a);
+  if (!life || now - life < AGENT_STUCK_MS || +a.seenAt >= life) return null;
+  return {what: stuckWhat(a), since: life};
 }
 // Pure: the stall a row is in at `now`, or null. {reason: "waiting-permission", what, since} | {reason: "silent", since}.
 export function agentStallOf(a, now, {promptMs = AGENT_STALL_PROMPT_MS, silentMs = AGENT_STALL_SILENT_MS, facts = null, box = null} = {}) {
@@ -1259,6 +1286,7 @@ export function agentsTasksPoll(box, now = Date.now()) {
     if (t.exit != null || t.stop) { taskEnd(a, "done", "Finished", now, t); a.rev = ++box.last; changed = true; continue; }
     if (t.mtime !== a.task.mtime) {
       const fresh = JSON.stringify(t.lines) !== JSON.stringify(a.task.tail || []);
+      if (fresh || a.task.outAt == null) a.task.outAt = fresh ? Math.min(now, Math.round(t.mtime)) : +a.startedAt || 0; // new output is a sign of life; the same lines again are not
       a.task.mtime = t.mtime; a.task.tail = t.lines; a.lastAt = Math.min(now, Math.round(t.mtime)); changed = true;
       if (fresh && now - (+a.task.tailAt || 0) >= AGENT_TASK_REV_MS) { a.task.tailAt = now; a.rev = ++box.last; }
     }
@@ -1321,7 +1349,7 @@ export function agentsSweep(box, now = Date.now()) {
     if (a.prompt && finished(a)) { delete a.prompt; a.rev = ++box.last; changed = true; } // an open prompt goes only with an answer (the hook's clear) or the worker's end
     if (a.refused && now - (+a.refused.at || 0) >= AGENT_LOOK_MS) { delete a.refused; a.rev = ++box.last; changed = true; } // the same for a refusal
     // a stopped-early or quiet row moves to Finished by itself after a day: time alone moves it, so the sweep bumps rev
-    const s = agentShow(a, now), watch = s.group !== "finished" && (s.kind === "stopped-early" || s.kind === "quiet" || s.kind === "long"); // time alone moves these
+    const s = agentShow(a, now), watch = s.group !== "finished" && (s.kind === "stopped-early" || s.kind === "quiet" || s.kind === "long" || (s.kind === "stalled" && !!a.task)); // time alone moves these
     if (a.grp && s.group === "finished") { a.rev = ++box.last; changed = true; }
     if (watch ? a.grp !== s.group : a.grp != null) { if (watch) a.grp = s.group; else delete a.grp; if (a.task) a.rev = ++box.last; changed = true; } // a job crossing its usual time moves group by time alone: the board must hear it
     const tq = sameRun(a) && ticksLate(a, now); // time alone turns "Step 1 of 5" into "Working · last tick 12m ago": the board must hear it
@@ -1574,6 +1602,31 @@ export function agentsRequest(box, rawId, action, now = Date.now()) {
 // while it is newer than the row's last automatic state change, else the automatic step (act.text); the store's working
 // fields (hb, bg, resolved, stopBy, dirty, changeOff, placeOff) are not served. Served on purpose: lastAt, stateAt, quietAt, stepAt (when `status` was said) and `show`. `finished` counts every finished row, archived ones included.
 const handStatus = a => !!a.status && (+a.statusAt || 0) >= (+a.stateAt || 0);
+// ---- identical waits (to-do #405: ten 'Wait/Block until main CI done' rows from three workers, all on one GitHub run).
+// A live job that waits on something outside gets `wait: {key, on}`: the same key = the same wait, so the board folds
+// them into one row ("3 waits on GitHub run 4924…"). From its command only (masked, tools/job-label.mjs): a GitHub run
+// (`gh run view|watch <id>`), a PR's checks (`gh pr checks <n>`), with the repo of `-R`/`--repo` when given; a wait on
+// another job's output file takes that job's key (or that job itself when it has none). Display only: nothing runs it.
+const WAIT_REPO = /(?:^|\s)(?:-R|--repo)[\s=]+([\w.-]{1,100}\/[\w.-]{1,100})/;
+export function waitKeyOf(cmd) {
+  const c = String(cmd || "");
+  const repo = (WAIT_REPO.exec(c) || [])[1] || "";
+  const run = /\bgh\s+run\s+(?:view|watch)\s+(\d{5,20})\b/.exec(c) || /\bgh\s+(?:-R\s+\S+\s+)?run\s+(?:view|watch)\s+(\d{5,20})\b/.exec(c);
+  if (run) return {key: `run:${repo}:${run[1]}`, on: `GitHub run ${run[1]}` + (repo ? ` (${repo})` : "")};
+  const pr = /\bgh\s+pr\s+checks\s+(\d{1,7})\b/.exec(c);
+  if (pr) return {key: `pr:${repo}:${pr[1]}`, on: `PR #${pr[1]}'s checks` + (repo ? ` (${repo})` : "")};
+  return null;
+}
+function waitOf(box, a, seen = new Set()) {
+  if (!a || !a.task || seen.has(a.id) || seen.size > 5) return null;
+  seen.add(a.id);
+  const own = waitKeyOf(a.task.cmd);
+  if (own) return own;
+  const other = taskOutputOf((/\S*\/tasks\/[\w-]{1,64}\.output\b/.exec(a.task.cmd || "") || [])[0]);
+  if (!other) return null;
+  const x = box ? [...box.agents, ...(box.young || [])].find(r => r.id === other && r.task) : null;
+  return (x && waitOf(box, x, seen)) || {key: "job:" + other, on: x && x.label ? cleanText(x.label, 80, true) : "another job"};
+}
 const shown = (a, now = Date.now(), box = null) => {
   const v = {...a};
   for (const k of ["hb", "bg", "resolved", "stopBy", "act", "statusAt", "toolUseId", "session", "handReport", "stateBy", "unlisted", "dirty", "grp", "rk", "changeOff", "placeOff", "placeAuto", "wtAlt", "hookTick", "task", "rc", "wrongTodo", "resultNew", "okBy", "todoIds", "wt", "ciAt", "tq"]) delete v[k];
@@ -1592,6 +1645,8 @@ const shown = (a, now = Date.now(), box = null) => {
   if (a.stall) v.stall = {reason: a.stall.reason, since: +a.stall.since || 0}; // the chip's facts; what it waits on is in show.line
   v.show = agentShow(a, now);
   v.actions = agentActions(a, v.show);
+  if (v.show.kind === "stalled" && v.show.group === "look" && !(a.stall && a.stall.reason === "waiting-permission")) { const st = agentStuck(a, now); if (st && st.since) v.lastAt = st.since; } // the line's {last}: how long it has been stuck
+  if (a.task && sameRun(a)) { const w = waitOf(box, a); if (w) v.wait = w; }
   // Times decided here (convention audit B2; to-do #179): a finished row always carries finishedAt (finishTime's fallbacks,
   // once, here), and a quiet row carries quietSince (its last sign of life) only when the bridge calls it quiet. A client
   // draws "quiet since" from quietSince alone and keeps no quiet rule of its own.
@@ -1653,7 +1708,7 @@ export function agentShow(a, now = Date.now()) {
   if (a.stall && !a.task && sameRun(a)) {
     const st = a.stall;
     if (st.reason === "waiting-permission") return show("look", "stalled", "orange", `stalled: waiting-permission since {stall} \u00b7 ${st.what || "a tool"}` + (a.prompt && PROMPT_WHY[a.prompt.why] ? " (" + PROMPT_WHY[a.prompt.why] + ")" : ""), false);
-    return show("working", "stalled", "orange", "stalled: silent since {stall} \u00b7 last step {last-ago}", hand);
+    return show("look", "stalled", "orange", `Stuck: ${stuckWhat(a)}, {last}`, false); // {last}: shown() serves lastAt = the stall's since
   }
   if (a.ask && now < (+a.ask.expiresAt || 0) && !finished(a)) return show("look", "card", "orange", (a.ask.retry ? "Refused by auto mode, waits for your Retry: " : a.ask.kind === "blocked" ? "Asked for your OK: " : "Waiting for your OK: ") + a.ask.what);
   if (a.prompt && !finished(a)) return show("look", "prompt", "orange", "Waiting on a permission prompt at the terminal: " + a.prompt.what + (PROMPT_WHY[a.prompt.why] ? " (" + PROMPT_WHY[a.prompt.why] + ")" : "") + " \u00b7 asked {last-ago}", false);
@@ -1665,6 +1720,8 @@ export function agentShow(a, now = Date.now()) {
     return show("finished", "failed", "red", (why ? "Failed: " + why : "Failed") + endedText(a) + " \u00b7 {when}", false);
   }
   if (a.task && sameRun(a)) {
+    const stuck = agentStuck(a, now);
+    if (stuck) return show("look", "stalled", "orange", `Stuck: ${stuck.what}, {last}`, false);
     const limit = taskLimit(a);
     if (limit && now - (+a.startedAt || now) >= limit && !(+a.seenAt >= (+a.startedAt || 0))) return show("look", "long", "orange", "Running {state} \u00b7 may be stuck" + (a.task.mtime ? " \u00b7 last output {last-ago}" : ""), false); // 2026-12-11: 4 h jobs gave no sign
     return show("working", "working", "green", "Running in the background" + (a.task.mtime ? " \u00b7 last output {last-ago}" : " \u00b7 {state}"), false);
@@ -1737,7 +1794,7 @@ export function agentsSeen(box, rawId, now = Date.now()) {
   const a = id && box.agents.find(x => x.id === id);
   if (!a) throw new AgentError("no such agent", 404);
   const s = agentShow(a, now);
-  if (!agentCanSeen(s)) throw new AgentError("that agent does not need a look", 409); // still files a stopped-early row (#1784: no longer under Needs a look)
+  if (!agentCanSeen(s, a)) throw new AgentError("that agent does not need a look", 409); // still files a stopped-early row (#1784: no longer under Needs a look)
   a.seenAt = now; a.rev = ++box.last;
   return {agent: a, fresh: true};
 }
@@ -1746,10 +1803,10 @@ export const agentsShown = (box, a, now = Date.now()) => shown(a, now, box);
 // as `actions`: "seen" (agentsSeen's rule), "pause" and "resume" (agentsRequest's). A client offers these and no others.
 // Every kind agentShow answers (tests/served-contract.test.mjs holds the fixture to covering each one).
 export const AGENT_SHOW_KINDS = ["stalled", "card", "prompt", "refused", "failed", "long", "working", "stopped-early", "quiet", "waiting", "queued", "paused", "to-install", "installed", "done", "stopped"];
-export const agentCanSeen = s => s.group !== "finished" && ["stopped-early", "quiet", "long"].includes(s.kind);
+export const agentCanSeen = (s, a = null) => s.group !== "finished" && (["stopped-early", "quiet", "long"].includes(s.kind) || (s.kind === "stalled" && !!(a && a.task))); // a stuck job: Seen until its next output (to-do #405)
 export function agentActions(a, s) {
   const out = [];
-  if (agentCanSeen(s)) out.push("seen");
+  if (agentCanSeen(s, a)) out.push("seen");
   if (!a.task && a.state === "running") out.push("pause");
   if (!a.task && a.state === "paused") out.push("resume");
   return out;

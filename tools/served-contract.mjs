@@ -76,7 +76,7 @@ export function agentSeed() {
     a("stalled", {auto: true, lastAt: NOW - 40 * MIN, stall: {reason: "silent", since: NOW - 40 * MIN, at: NOW - MIN}}),
     a("stalled-prompt", {auto: true, prompt: {what: "Bash: git commit", at: NOW - 15 * MIN, why: "timeout"}, stall: {reason: "waiting-permission", what: "Bash: git commit", since: NOW - 15 * MIN, at: NOW - MIN}}),
     a("refused", {refused: {what: "Bash: rm -rf build", at: NOW - MIN}}),
-    a("long", {label: "Running unit tests", startedAt: NOW - 45 * MIN, task: {type: "shell"}}),
+    a("long", {label: "Running unit tests", startedAt: NOW - 45 * MIN, task: {type: "shell", outAt: NOW - 2 * MIN}}), // still printing: past its usual time, not stuck (to-do #405)
     a("job", {label: "Building", startedAt: NOW - MIN, task: {type: "shell"}}),
     a("system", {label: "Watching the bridge", task: {type: "monitor", system: true}}),
     a("stopped-early", {state: "stopped", stopBy: "auto", ...done}),

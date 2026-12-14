@@ -1,11 +1,14 @@
 #!/usr/bin/env node
 // agent-console: start the whole Roundhouse with one command, from any folder.
-// Checks the profile's bridge (starts it if down), opens its web board, then runs `claude` in the folder.
+// Checks the profile's bridge (starts it if down), opens its web board, then runs `claude` in the folder: inside tmux
+// when tmux is installed (the board's Compact button needs it; profile key `tmux = off` turns it off, `tmux = <name>`
+// names the session, default roundhouse-<profile>), else directly (tools/tmux-launch.mjs, docs/compact.md).
 // Profiles live in ~/.config/agent-console/profiles (or $AGENT_CONSOLE_CONFIG); see bin/agent-console.example.
 import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
 import { spawn, spawnSync } from "node:child_process";
+import { launchPlan } from "../tools/tmux-launch.mjs";
 
 const USAGE = `usage: agent-console [profile] [folder] [--no-browser] [--dry-run] [-- claude args...]
 
@@ -116,11 +119,12 @@ async function main(argv) {
   }
   const env = { ...process.env };
   if (p.config_dir) env.CLAUDE_CONFIG_DIR = p.config_dir;
-  const cmd = `cd ${q(dir)} && ${p.config_dir ? `CLAUDE_CONFIG_DIR=${q(p.config_dir)} ` : ""}${["claude", ...claudeArgs].map(q).join(" ")}`;
-  if (dry) { say(`would run: ${cmd}`); return 0; }
+  const plan = launchPlan({ env, mode: p.tmux, name: `roundhouse-${p.name}`, dir, args: claudeArgs, setEnv: p.config_dir ? { CLAUDE_CONFIG_DIR: p.config_dir } : {} });
+  const cmd = plan.tmux ? [plan.file, ...plan.args].map(q).join(" ") : `cd ${q(dir)} && ${p.config_dir ? `CLAUDE_CONFIG_DIR=${q(p.config_dir)} ` : ""}${["claude", ...claudeArgs].map(q).join(" ")}`;
+  if (dry) { say(plan.tmux ? `would run (${plan.why}): ${cmd}` : `would run: ${cmd}`); return 0; }
   process.on("SIGINT", () => {}); // claude owns Ctrl-C
-  const r = spawnSync("claude", claudeArgs, { cwd: dir, env, stdio: "inherit" });
-  if (r.error) die(`could not run claude: ${r.error.message}`);
+  const r = spawnSync(plan.file, plan.args, { cwd: dir, env, stdio: "inherit" });
+  if (r.error) die(`could not run ${plan.tmux ? "tmux" : "claude"}: ${r.error.message}`);
   return r.status ?? 1;
 }
 

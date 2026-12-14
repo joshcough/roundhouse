@@ -2322,6 +2322,218 @@
    }
   }
  ],
+ "notices": [
+  {
+   "input": {
+    "aiState": "live"
+   },
+   "served": {
+    "notices": []
+   },
+   "expect": []
+  },
+  {
+   "input": {
+    "aiState": "offline"
+   },
+   "served": {
+    "notices": [
+     {
+      "id": "ai-offline",
+      "level": "warning",
+      "text": "Claude is not running on the Mac; your message waits for it"
+     }
+    ]
+   },
+   "expect": [
+    {
+     "id": "ai-offline",
+     "level": "warning",
+     "text": "Claude is not running on the Mac; your message waits for it",
+     "action": null
+    }
+   ]
+  },
+  {
+   "input": {
+    "aiState": "deaf"
+   },
+   "served": {
+    "notices": [
+     {
+      "id": "ai-deaf",
+      "level": "warning",
+      "text": "Claude is not listening right now; it gets your message at its next turn"
+     }
+    ]
+   },
+   "expect": [
+    {
+     "id": "ai-deaf",
+     "level": "warning",
+     "text": "Claude is not listening right now; it gets your message at its next turn",
+     "action": null
+    }
+   ]
+  },
+  {
+   "input": {
+    "aiState": "deaf",
+    "watcher": {
+     "notListening": true,
+     "downSince": 1799999700000,
+     "notice": "Claude isn't listening: no watcher has run since 9:41 PM. Your messages are saved and wait until it starts again."
+    }
+   },
+   "served": {
+    "notices": [
+     {
+      "id": "not-listening",
+      "level": "warning",
+      "text": "Claude isn't listening: no watcher has run since 9:41 PM. Your messages are saved and wait until it starts again.",
+      "since": 1799999700000
+     }
+    ]
+   },
+   "expect": [
+    {
+     "id": "not-listening",
+     "level": "warning",
+     "text": "Claude isn't listening: no watcher has run since 9:41 PM. Your messages are saved and wait until it starts again.",
+     "action": null
+    }
+   ]
+  },
+  {
+   "input": {
+    "aiState": "busy",
+    "usage": {
+     "today": 81234,
+     "limit": 100000,
+     "pct": 81.2,
+     "level": "warn",
+     "source": "cloudflare",
+     "durableObjects": 3100
+    }
+   },
+   "served": {
+    "notices": [
+     {
+      "id": "relay-budget",
+      "level": "warning",
+      "text": "The relay has used 81.2% of Cloudflare's free 100,000 requests for today. The count resets at 00:00 UTC.",
+      "action": {
+       "kind": "settings",
+       "label": "Settings"
+      }
+     }
+    ]
+   },
+   "expect": [
+    {
+     "id": "relay-budget",
+     "level": "warning",
+     "text": "The relay has used 81.2% of Cloudflare's free 100,000 requests for today. The count resets at 00:00 UTC.",
+     "action": "settings"
+    }
+   ]
+  },
+  {
+   "input": {
+    "aiState": "offline",
+    "approvalsOffRefusal": true,
+    "usage": {
+     "today": 40000,
+     "limit": 100000,
+     "pct": 40,
+     "level": "error",
+     "source": "cloudflare",
+     "durableObjects": 96150
+    }
+   },
+   "served": {
+    "notices": [
+     {
+      "id": "approvals-off",
+      "level": "error",
+      "text": "Approvals are off on this bridge, so refused commands can't be allowed from here. Fix: run ~/bin/update-bridges.sh"
+     },
+     {
+      "id": "relay-budget",
+      "level": "error",
+      "text": "The relay has used 96.2% of Cloudflare's free 100,000 requests for today. When they run out, the app's board and device approvals stop until 00:00 UTC; prompts stay on the Mac.",
+      "action": {
+       "kind": "settings",
+       "label": "Settings"
+      }
+     },
+     {
+      "id": "ai-offline",
+      "level": "warning",
+      "text": "Claude is not running on the Mac; your message waits for it"
+     }
+    ]
+   },
+   "expect": [
+    {
+     "id": "approvals-off",
+     "level": "error",
+     "text": "Approvals are off on this bridge, so refused commands can't be allowed from here. Fix: run ~/bin/update-bridges.sh",
+     "action": null
+    },
+    {
+     "id": "relay-budget",
+     "level": "error",
+     "text": "The relay has used 96.2% of Cloudflare's free 100,000 requests for today. When they run out, the app's board and device approvals stop until 00:00 UTC; prompts stay on the Mac.",
+     "action": "settings"
+    },
+    {
+     "id": "ai-offline",
+     "level": "warning",
+     "text": "Claude is not running on the Mac; your message waits for it",
+     "action": null
+    }
+   ]
+  },
+  {
+   "input": {
+    "aiState": "live",
+    "usage": {
+     "today": 50000,
+     "limit": 100000,
+     "pct": 50,
+     "level": "ok",
+     "source": "relay"
+    }
+   },
+   "served": {
+    "notices": []
+   },
+   "expect": []
+  },
+  {
+   "input": {
+    "aiState": "dreaming"
+   },
+   "served": {
+    "notices": [
+     {
+      "id": "ai-unknown",
+      "level": "warning",
+      "text": "Claude's state is unknown"
+     }
+    ]
+   },
+   "expect": [
+    {
+     "id": "ai-unknown",
+     "level": "warning",
+     "text": "Claude's state is unknown",
+     "action": null
+    }
+   ]
+  }
+ ],
  "replies": {
   "served": [
    {
@@ -3201,6 +3413,55 @@
     "tip": "Connected · the bridge sent an AI state this client does not know",
     "warning": "Claude's state is unknown"
    }
+  },
+  "notices": {
+   "served": {
+    "notices": [
+     {
+      "id": "n1",
+      "level": "critical",
+      "text": "Something new",
+      "since": 1800000000000,
+      "action": {
+       "kind": "teleport",
+       "label": "Go"
+      }
+     },
+     {
+      "id": "",
+      "level": "error",
+      "text": "No id"
+     },
+     {
+      "id": "n3",
+      "level": "error",
+      "text": ""
+     },
+     {
+      "id": "n4",
+      "level": "warning",
+      "text": "Plain",
+      "action": {
+       "kind": "settings",
+       "label": "Settings"
+      }
+     }
+    ]
+   },
+   "expect": [
+    {
+     "id": "n4",
+     "level": "warning",
+     "text": "Plain",
+     "action": "settings"
+    },
+    {
+     "id": "n1",
+     "level": "info",
+     "text": "Something new",
+     "action": null
+    }
+   ]
   },
   "reply": {
    "served": {

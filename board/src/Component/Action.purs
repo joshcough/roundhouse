@@ -17,8 +17,10 @@ data Action
   | Tick
   | RefreshNow
   | Visibility
-  | ReloadNow -- #2019: the new-version bar's button
-  | HideAppBar -- the app's "board differs" bar's ×: hidden until the bridge serves yet another build
+  | ReloadNow -- #2019: the new-version notice's Reload
+  | HideAppBar -- the app's "board differs" notice's Hide: hidden until the bridge serves yet another build
+  | ToggleNotices -- to-do #309: the header's notice line opens or closes the list of every notice
+  | NoticeAct String -- a notice's button, by its action kind (settings, reload, hide)
   | HashChanged
   | KeyDown KeyboardEvent
   | SelectPane Pane

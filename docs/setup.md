@@ -248,7 +248,7 @@ git -C ~/src/roundhouse pull --ff-only
 launchctl kickstart -k gui/$(id -u)/<label>
 ```
 
-An open board never reloads by itself: a bar at the top says "A new version is available · Reload". Reload keeps what
+An open board never reloads by itself: its header's notice line says "A new version is available" with Reload. Reload keeps what
 you typed, the tab and your place in the chat. Restart Claude Code to load a changed hook or skill. The native app is
 rebuilt with its build script after a pull.
 

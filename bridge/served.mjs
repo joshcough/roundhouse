@@ -80,3 +80,51 @@ export const SHOWN_TEXT_CASES = [
   ["[a]b] text", null], ["[not closed text", null], ["[" + "x".repeat(41) + "] too long a tag", null], ["[x] typed on the board", "board"],
   ["  plain words  ", null], ["[Piano]no space", null],
 ];
+
+// ---- notices (to-do #309): one list of what is wrong or worth knowing, served as /v1/status `notices`, which every
+// client draws in ONE place (the board: a line in its header that opens to the whole list) instead of a bar each.
+//   {id, level, text, since, action?}
+//   id      a word that never changes for the same condition (a client may remember one he hid)
+//   level   "info" | "warning" | "error" (a level a client does not know is drawn as info, never dropped)
+//   text    the words, decided here
+//   since   epoch ms the condition began (as near as the bridge knows; the server stamps first sight)
+//   action  optional {kind, label}: kind "settings" opens Settings; a kind a client does not know gets no button
+// A client adds its own (a newer board to reload, a refused Settings request) in the same shape; the bridge never sees them.
+export const NOTICE_LEVELS = ["info", "warning", "error"];
+export const NOTICE_ACTIONS = ["settings"];
+export const APPROVALS_OFF_TEXT = "Approvals are off on this bridge, so refused commands can't be allowed from here. Fix: run ~/bin/update-bridges.sh";
+// The relay's usage numbers in words (the board's pctText and grouped draw the same).
+export const pctText = p => { const t = Math.round(p * 10); return Math.trunc(t / 10) + (t % 10 === 0 ? "" : "." + Math.abs(t % 10)); };
+export const groupedText = n => String(Math.round(n)).replace(/\B(?=(\d{3})+(?!\d))/g, ",");
+const meterPct = (n, limit) => limit <= 0 ? 0 : Math.max(0, Math.min(100, n / limit * 100));
+// The fuller of the relay's two free limits (Worker requests, Durable Object requests), in percent (the board's usagePeak).
+export const usagePeak = u => Math.max(meterPct(+u.today || 0, +u.limit || 0), u.durableObjects == null ? 0 : meterPct(+u.durableObjects || 0, +u.limit || 0));
+// The relay usage's 80% / 95% words (the board's usageWarning says the same under the usage bar in Settings).
+export function usageWarningText(u) {
+  if (!u || (u.level !== "warn" && u.level !== "error")) return null;
+  const head = "The relay has used " + pctText(usagePeak(u)) + "% of Cloudflare's free " + groupedText(+u.limit || 0) + " requests for today.";
+  return u.level === "error" ? head + " When they run out, the app's board and device approvals stop until 00:00 UTC; prompts stay on the Mac." : head + " The count resets at 00:00 UTC.";
+}
+const LEVEL_RANK = {error: 0, warning: 1, info: 2};
+// What the bridge knows: the AI state (aiStateOf), the watcher (watcherInfo), whether a refusal has no card because
+// approvals are off, and the relay's usage (phonerelay status().usage, or null). Errors first, then warnings, then info.
+export function noticesOf({aiState = "live", watcher = null, approvalsOffRefusal = false, usage = null} = {}) {
+  const out = [];
+  if (approvalsOffRefusal) out.push({id: "approvals-off", level: "error", text: APPROVALS_OFF_TEXT});
+  const budget = usageWarningText(usage);
+  if (budget) out.push({id: "relay-budget", level: usage.level === "error" ? "error" : "warning", text: budget, action: {kind: "settings", label: "Settings"}});
+  if (watcher && watcher.notListening && watcher.notice) out.push({id: "not-listening", level: "warning", text: watcher.notice, ...(watcher.downSince ? {since: watcher.downSince} : {})});
+  else if (aiState === "offline" || aiState === "deaf") out.push({id: "ai-" + aiState, level: "warning", text: aiText(aiState).warning});
+  else if (!AI_STATES.includes(aiState)) out.push({id: "ai-unknown", level: "warning", text: AI_TEXT_UNKNOWN.warning});
+  return out.sort((a, b) => LEVEL_RANK[a.level] - LEVEL_RANK[b.level]);
+}
+// The server's memory of when each notice was first served: stamp(list, now) gives every notice a `since` (its own, or
+// when it was first seen) and forgets the ones that are gone, so a notice that comes back starts again.
+export function noticeClock() {
+  const seen = new Map();
+  return (list, now = Date.now()) => {
+    const ids = new Set(list.map(n => n.id));
+    for (const k of [...seen.keys()]) if (!ids.has(k)) seen.delete(k);
+    return list.map(n => { if (!seen.has(n.id)) seen.set(n.id, n.since || now); return {...n, since: n.since || seen.get(n.id)}; });
+  };
+}

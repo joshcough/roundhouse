@@ -11,6 +11,7 @@ module Bridge.Types.Status
   , decodeStatus
   , decodeCard
   , decodeHold
+  , approvalsOffText
   ) where
 
 import Prelude
@@ -18,8 +19,9 @@ import Prelude
 import Data.Argonaut.Core (Json)
 import Data.Array (length, mapMaybe, null)
 import Data.Maybe (Maybe(..))
+import Bridge.Types.Notice (Notice, decodeNotices)
 import Bridge.Types.Phone (Phone, decodePhone)
-import Utils.Json (arr, boolOr, field, num, obj, str, strOr)
+import Utils.Json (Obj, arr, boolOr, field, num, obj, str, strOr)
 
 type CardQuestion = { question :: String, header :: String, multi :: Boolean, options :: Array { label :: String, description :: String } }
 
@@ -61,6 +63,8 @@ type Status =
   -- | The bridge's "Claude isn't listening" words (to-do #277: `watcher.notice`, set only while an AI is registered, ear.off
   -- | is absent and no watcher has been alive for 60 s). Nothing otherwise, and from an older bridge.
   , listenNotice :: Maybe String
+  -- | The bridge's notices (to-do #309, bridge/served.mjs noticesOf): the header's line. [] from an older bridge.
+  , notices :: Array Notice
   }
 
 decodeQuestion :: Json -> Maybe CardQuestion
@@ -97,6 +101,18 @@ decodeHold j = do
       v -> v
   pure { id, kind: strOr "permission" o "kind", tool: strOr "" o "tool", summary: strOr "" o "summary", worker: strOr "" o "worker", reason: strOr "" o "reason", retry: boolOr false o "retry", what, head: nonEmpty "head", allow: nonEmpty "allow", deny: nonEmpty "deny" }
 
+-- | An older bridge sends no `notices`: the two it had words for, from its own fields.
+legacyNotices :: Obj -> Array Notice
+legacyNotices o =
+  (if strOr "on" o "approvals" == "off" && boolOr false o "approvalsOffRefusal" then [ { id: "approvals-off", level: "error", text: approvalsOffText, since: 0.0, action: Nothing } ] else [])
+    <> case field o "watcher" >>= obj of
+      Just w | boolOr false w "notListening", Just t <- str w "notice" -> [ { id: "not-listening", level: "warning", text: t, since: 0.0, action: Nothing } ]
+      _ -> []
+
+-- | bridge/served.mjs APPROVALS_OFF_TEXT, for an older bridge that sends no notices.
+approvalsOffText :: String
+approvalsOffText = "Approvals are off on this bridge, so refused commands can't be allowed from here. Fix: run ~/bin/update-bridges.sh"
+
 decodeStatus :: Json -> Maybe Status
 decodeStatus j = do
   o <- obj j
@@ -117,4 +133,7 @@ decodeStatus j = do
     , listenNotice: do
         w <- field o "watcher" >>= obj
         if boolOr false w "notListening" then str w "notice" else Nothing
+    , notices: case field o "notices" of
+        Just _ -> decodeNotices o
+        Nothing -> legacyNotices o
     }

@@ -10,6 +10,7 @@ import Test.BridgeSettingsSpec as BridgeSettings
 import Test.ShellSpec as Shell
 import Test.WorkFilterSpec as WorkFilter
 import Test.Batch2Spec as Batch2
+import Test.NoticeSpec as Notice
 import Test.DraftBlockSpec as DraftBlock
 import Test.BuildSpec as Build
 import Test.BrandSpec as Brand
@@ -58,6 +59,7 @@ main = runSpecAndExitProcess [ consoleReporter ] do
   ServedContract.spec
   Helpers.spec
   Batch2.spec
+  Notice.spec
   DraftBlock.spec
   TodoDetail.spec
   TodoPictures.spec

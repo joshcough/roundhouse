@@ -27,7 +27,6 @@ module Component.BoardHelpers
   , startProblem
   , tokenProblem
   , problemNotice
-  , approvalsOffText
   ) where
 
 import Prelude
@@ -215,10 +214,6 @@ startProblem i = if not i.native && i.key == "" then Just NoKey else Nothing
 -- | A 401: the browser asks for the token; the app's board says where it is set.
 tokenProblem :: Boolean -> Problem
 tokenProblem native = if native then AppToken else NeedToken
-
--- | The red banner when approvals are off on this bridge and a worker's refusal got no card because of it.
-approvalsOffText :: String
-approvalsOffText = "Approvals are off on this bridge, so refused commands can't be allowed from here. Fix: run ~/bin/update-bridges.sh"
 
 -- | The notice a problem draws (title, body); Nothing for NeedToken, which draws the token form.
 problemNotice :: Boolean -> Problem -> Maybe { title :: String, body :: String }

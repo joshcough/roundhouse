@@ -286,13 +286,16 @@ A kickstart does not re-read the file, and `--install` writes a fresh one withou
 
 ## 7. When something is wrong
 
+- **Notices.** Every warning and error (Claude not running or not listening, approvals off, the relay's free day running
+  out, a newer board, a refused Settings request) is one line in the board's header; tap it for the whole list, each with
+  how long ago and its button. The bridge serves its own as `notices` in `GET /v1/status`.
 - **"AI offline" or "Claude isn't listening" on the board.** No watcher is listening (`curl -s 127.0.0.1:<port>/health`
   shows `watcher.alive` and since when). Ask the session to start `term-watch.sh --stream` under Monitor again (no `--app`).
   `WATCH REFUSED` means another session is registered: `term-watch.sh --takeover` if that one is gone. While a session
   is busy for more than 90 seconds the board may say offline; messages are kept and arrive when the watcher is back.
 - **The board looks out of date.** The bridge serves the board from its checkout. `git pull` that checkout, then restart
-  the bridge (`launchctl kickstart -k ...`). The board never reloads by itself: a bar at the top says "A new version
-  is available · Reload" (or that the bridge restarted). Reload keeps the composer text, the reply, the tab and the chat's place.
+  the bridge (`launchctl kickstart -k ...`). The board never reloads by itself: the header's notice line says "A new
+  version is available" with Reload (or that the bridge restarted). Reload keeps the composer text, the reply, the tab and the chat's place.
 - **Permission prompts stay at the terminal.** On a Mac with no approving device, that is expected: the doctor says
   `decisions: off`. Answer at the terminal, add allow rules for commands you trust to Claude Code's settings, or turn
   on board approvals with a Mac dialog (`BRIDGE_MAC_CONFIRM=1` in the launch agent's environment, see "Changing the launch agent's environment"; README "Board

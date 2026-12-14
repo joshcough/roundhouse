@@ -67,13 +67,19 @@ jobs:
       - run: npm run build
       - run: git diff --exit-code -- ../bridge/board
   changes:
-    # Did this push or PR touch the Swift code? swift/, app/ (the app and its vendored copies), the vendor sync's other
-    # inputs (bridge/board, tests/fixtures, tests/contract) or this file. By hand: always yes. A push with no usable
-    # "before" (a new branch, a force push) also says yes.
+    # Which macOS jobs can this push or PR affect? Each job watches only what it reads (to-do #363: a JS-only PR runs no
+    # Swift job, a swift/-only PR builds no app). By hand: all of them. A push with no usable "before" (a new branch, a force
+    # push) also says yes to all.
+    #   swift         swift/ and what its tests read (tests/fixtures, tests/contract)
+    #   swift-vendor  app/vendor/ (the vendored BridgeChat, Board and test inputs) and the sync script that checks it
+    #   app           app/ (the app reads nothing outside it: project.yml, Sources, Tests, UITests, vendor/), but not *.md
+    # This workflow file counts for all three.
     runs-on: ubuntu-latest
     timeout-minutes: 5
     outputs:
       swift: ${{ steps.diff.outputs.swift }}
+      vendor: ${{ steps.diff.outputs.vendor }}
+      app: ${{ steps.diff.outputs.app }}
     steps:
       - uses: actions/checkout@v4
         with: { fetch-depth: 0 }
@@ -82,17 +88,21 @@ jobs:
           EVENT: ${{ github.event_name }}
           BASE: ${{ github.event_name == 'pull_request' && github.event.pull_request.base.sha || github.event.before }}
         run: |
-          if [ "$EVENT" = workflow_dispatch ] || ! git cat-file -e "$BASE^{commit}" 2>/dev/null; then hit=true
-          else
-            files=$(git diff --name-only "$BASE" HEAD)
-            echo "$files"
-            if grep -qE '^(swift/|app/|bridge/board/|tests/fixtures/|tests/contract/|\.github/workflows/test\.yml$)' <<<"$files"; then hit=true; else hit=false; fi
+          watch() { # output name, regex
+            local hit
+            if [ "$all" = true ] || grep -qE "$2|^\.github/workflows/test\.yml$" <<<"$files"; then hit=true; else hit=false; fi
+            echo "$1 changes: $hit"; echo "$1=$hit" >> "$GITHUB_OUTPUT"
+          }
+          all=false; files=
+          if [ "$EVENT" = workflow_dispatch ] || ! git cat-file -e "$BASE^{commit}" 2>/dev/null; then all=true
+          else files=$(git diff --name-only "$BASE" HEAD); echo "$files"
           fi
-          echo "swift changes: $hit"
-          echo "swift=$hit" >> "$GITHUB_OUTPUT"
+          watch swift '^(swift/|tests/fixtures/|tests/contract/)'
+          watch vendor '^(app/vendor/|app/tools/bridgechat-sync\.sh$)'
+          files=$(grep -v '\.md$' <<<"$files" || true)   # last: the app ignores notes
+          watch app '^app/'
   swift:
-    # The Swift package (swift/) and the app's vendored copy (app/vendor/BridgeChat), which must hash to its VERSION. When
-    # the copy equals swift/ (same files, same fixtures) its tests are the ones just run, so they run again only when it differs.
+    # The Swift package (swift/): build and test.
     needs: changes
     if: needs.changes.outputs.swift == 'true'
     runs-on: macos-26
@@ -101,44 +111,75 @@ jobs:
       - uses: actions/checkout@v4
       - uses: actions/cache@v4
         with:
-          path: |
-            swift/.build
-            app/vendor/BridgeChat/.build
-          key: spm-${{ runner.os }}-${{ hashFiles('swift/**/*.swift', 'app/vendor/BridgeChat/**/*.swift') }}
+          path: swift/.build
+          key: spm-${{ runner.os }}-${{ hashFiles('swift/**/*.swift') }}
           restore-keys: spm-${{ runner.os }}-
       - run: swift --version
+      - run: swift test
+        working-directory: swift
+  swift-vendor:
+    # The app's vendored copy (app/vendor/BridgeChat, Board, tests) must hash to its VERSION (bridgechat-sync.sh --check). When
+    # the copy equals swift/ (same files, same fixtures) its tests are the swift job's, so they run here only when it differs.
+    # Its own job, so the two `swift test` runs no longer queue one after the other (they took 7-9 minutes together).
+    needs: changes
+    if: needs.changes.outputs.vendor == 'true'
+    runs-on: macos-26
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
       - id: vendor
         run: |
           app/tools/bridgechat-sync.sh --check | tee "$RUNNER_TEMP/check.log"
           if grep -q "the vendored copy equals this checkout's sources" "$RUNNER_TEMP/check.log"; then same=true; else same=false; fi
           echo "same=$same" >> "$GITHUB_OUTPUT"
-      - run: swift test
-        working-directory: swift
+      - if: steps.vendor.outputs.same != 'true'
+        uses: actions/cache@v4
+        with:
+          path: app/vendor/BridgeChat/.build
+          key: spm-vendor-${{ runner.os }}-${{ hashFiles('app/vendor/BridgeChat/**/*.swift') }}
+          restore-keys: spm-vendor-${{ runner.os }}-
       - if: steps.vendor.outputs.same != 'true'
         run: swift test
         working-directory: app/vendor/BridgeChat
   ios-app:
     # The iOS app built for the simulator and its unit tests (App/Tests) run there with tools/unittest.sh, the same script as on
     # a Mac (it picks an iPhone simulator, builds for testing, and fails on a build error, a failed test, or no test run).
-    # They used to crash the test host (to-do #316: a second BridgeChat copy in the test bundle). UI tests are not run here.
+    # They used to crash the test host (to-do #316: a second BridgeChat copy in the test bundle). UI tests are built, not run.
+    # Also the vendor check (bridgechat-sync.sh --check: hashes, board stamp, and the usage strings App/Sources needs).
+    # Speed (to-do #363): no index store (CI never opens the project) and Xcode's compilation caching, which keys each compile
+    # by its inputs' content, so its cache is reused across checkouts (a restored DerivedData is not: every file is new to the
+    # build system after a fresh checkout).
+    # unittest.sh boots the simulator while it builds for the generic simulator (a build aimed at the booting simulator sat
+    # ~3 minutes before it began); the first boot of a fresh runner's simulator takes minutes of CPU either way.
     needs: changes
-    if: needs.changes.outputs.swift == 'true'
+    if: needs.changes.outputs.app == 'true'
     runs-on: macos-26
     timeout-minutes: 30
     defaults: { run: { working-directory: app/App } }
     steps:
       - uses: actions/checkout@v4
+      - run: ../tools/bridgechat-sync.sh --check
+      - id: xcode
+        run: echo "version=$(xcodebuild -version | tr -s ' \n' '-')" >> "$GITHUB_OUTPUT"
+      # Only the content-addressed caches (compilation outputs, modules): the build itself starts clean every time.
       - uses: actions/cache@v4
         with:
-          path: app/App/build/ci
-          key: dd-${{ runner.os }}-${{ hashFiles('app/App/project.yml', 'app/App/Sources/**', 'app/App/Tests/**', 'app/App/UITests/**', 'app/vendor/BridgeChat/**/*.swift', 'app/vendor/RoundhouseUI/**/*.swift') }}
-          restore-keys: dd-${{ runner.os }}-
+          path: |
+            app/App/build/ci/CompilationCache.noindex
+            app/App/build/ci/ModuleCache.noindex
+          key: cas-${{ runner.os }}-${{ steps.xcode.outputs.version }}-${{ hashFiles('app/App/project.yml', 'app/App/Sources/**', 'app/App/Tests/**', 'app/App/UITests/**', 'app/vendor/BridgeChat/**/*.swift', 'app/vendor/RoundhouseUI/**/*.swift') }}
+          restore-keys: cas-${{ runner.os }}-${{ steps.xcode.outputs.version }}-
       - run: command -v xcodegen || brew install xcodegen
       - run: |
           [ -f Sources/Secrets.swift ] || printf 'enum Secrets {\n    static let bridgeURL: String? = nil\n}\n' > Sources/Secrets.swift
           xcodegen generate
-      - run: |
+      - env:
+          BUILD_ARGS: COMPILER_INDEX_STORE_ENABLE=NO COMPILATION_CACHE_ENABLE_CACHING=YES ARCHS=arm64 -showBuildTimingSummary
+          BUILD_DEST: generic/platform=iOS Simulator
+          NICE: "0"   # the first boot of the simulator runs beside the build; the build must not yield to it
+        run: |
           xcodebuild -version
           if ! DERIVED=build/ci ../tools/unittest.sh; then
             tail -40 build/ci/test.log 2>/dev/null || tail -30 build/ci/build.log; exit 1
           fi
+          sed -n '/Build Timing Summary/,$p' build/ci/build.log | head -40

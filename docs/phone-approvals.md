@@ -1,5 +1,8 @@
 # Phone approvals through a relay
 
+(The board and the app say "device": an iPhone or an iPad pairs the same way. Flags, routes and files keep their
+`phone` names.)
+
 This is for a Mac that cannot run Tailscale (for example, because it is already on another VPN), so the phone cannot
 reach the bridge directly. The bridge and the Roundhouse app each talk **out** to a relay on the internet. Nothing on
 the Mac listens on the internet. Every message is end-to-end encrypted, and the relay is not trusted. The design, and
@@ -10,25 +13,25 @@ the security review that shaped it: [plans/2026-12-13-phone-approvals.md](plans/
 It is off unless you turn it on. While it is off, the bridge makes no request to any relay, creates no key, does not
 read an old pairing, and the board's Settings say phone approvals are off.
 
-- **On:** in the board's Settings (the gear), under **Bridge**, tick **Phone relay** and press **Restart bridge**. (Or
+- **On:** in the board's Settings (the gear), under **Bridge**, tick **Approve Claude's requests from my device** and press **Restart bridge**. (Or
   start the bridge with `--phone-relay on`, or set `BRIDGE_PHONE_RELAY=on` in its launch agent's environment, and
   restart it.)
 - **Off:** untick it there and restart. Any value other than 1/on/true/yes is off. An old pairing stays on disk but is
-  not read. To remove it, use **Forget phone** on the board or delete `<state>/phone-relay/`.
+  not read. To remove it, use **Forget device** on the board or delete `<state>/phone-relay/`.
 - **Relay:** `https://ntfy.sh` by default (no account needed). **Relay address** under Bridge (or `--phone-relay-url`,
   or `BRIDGE_PHONE_RELAY_URL`) points it at any ntfy-compatible server, for example one you host. It must be `https://`.
 
 ## Pairing
 
-1. On the Mac, open the board, press the gear (Settings, top right, left of **?**) and under **Phone** press **Pair a phone**. It shows a QR code for 5 minutes.
-2. In the Roundhouse app, open Phone approvals and scan the code. The phone shows an 8-character code.
+1. On the Mac, open the board, press the gear (Settings, top right, left of **?**) and under **Devices** press **Pair a device**. It shows a QR code for 5 minutes.
+2. In the Roundhouse app, open Device approvals and scan the code. The iPhone or iPad shows an 8-character code.
 3. The Mac shows its own dialog. Type the phone's code there. Only an exact match pairs.
 
-The board then says "paired with <phone> (code ...)". A pairing that goes unused for 30 days stops working.
+The board then says "Paired with <device> (code ...)". A pairing that goes unused for 30 days stops working.
 
 ## Using it
 
-A worker's permission prompt (and an auto-mode refusal card) appears in the app's Phone approvals list. Allow asks for
+A worker's permission prompt (and an auto-mode refusal card) appears in the app's Device approvals list. Allow asks for
 Face ID. You have 5 minutes to answer a prompt. If its text is too long to show in full on the phone, you can only deny
 it there; allow it on the Mac instead. If the relay cannot be reached, or the phone does not answer in time, the Mac
 handles the prompt its usual way: a worker's prompt goes back to the terminal, and the main session's prompt is denied.
@@ -41,7 +44,7 @@ Nothing is ever allowed automatically.
 | The relay, or anyone who learns a topic name | See encrypted messages, their size and timing, and the IP addresses of the Mac and the phone. Drop or delay messages, or flood a topic: phone approvals then stop working and prompts fall back to the Mac. | Read a prompt. Forge a prompt or an answer. Replay or reflect one. Turn a dropped message into an Allow. |
 | Someone who saw the pairing QR code (a screenshot, a screen share) | Try to pair their own phone while the code is valid. They would also need you to type *their* phone's code into your Mac's dialog. If a second phone answers the same code, the pairing is cancelled. | Read anything after you have paired. The channel key comes from a key exchange, not from the QR code. |
 | A program on the Mac running as you, including Claude with an unrestricted shell | Read the channel key from `<state>/phone-relay/pairing.json`, read prompts, and send fake prompts to the phone. | Approve anything. Approvals are signed by a key in the phone's Secure Enclave behind Face ID, and each answer is bound to the exact text the bridge sent. Rewriting the pairing file and restarting the bridge takes the same access as editing the bridge's own code. The board shows the paired phone's name and code, so a swap is visible. |
-| A thief with your unlocked phone | See the prompts. | Approve. Every Allow or Deny needs Face ID or Touch ID, with the faces enrolled at pairing. Enrolling a new face voids the key. To remove the phone, use **Forget phone** on the board. |
+| A thief with your unlocked phone | See the prompts. | Approve. Every Allow or Deny needs Face ID or Touch ID, with the faces enrolled at pairing. Enrolling a new face voids the key. To remove the phone, use **Forget device** on the board. |
 | An outage of the relay | Stop phone approvals. | Approve anything. Prompts stay on the Mac. |
 
 Time Machine backs up `pairing.json` like any other file in your home folder. To leave it out, run
@@ -52,11 +55,11 @@ Time Machine backs up `pairing.json` like any other file in your home folder. To
 With this on, the whole Roundhouse app works through the relay: chat (send and receive), notes, to-dos, answers to
 question cards, and phone approvals. No Tailscale, no LAN. It is off unless both of these are on:
 
-- **On the Mac:** **Approve Claude's requests from my phone** and **Use the whole app from my phone (through the relay)** ticked under Bridge in the board's Settings (or
+- **On the Mac:** **Approve Claude's requests from my device** and **Use the whole app from my device (through the relay)** ticked under Bridge in the board's Settings (or
   `--phone-relay on` **and** `--phone-relay-board on`, or `BRIDGE_PHONE_RELAY=on` and `BRIDGE_PHONE_RELAY_BOARD=on` in
   its launch agent's environment). Then restart the bridge.
   `--phone-relay-board` alone does nothing.
-- **On the phone:** pair (above), then in the app tap the antenna button on the strip under the board (or **Phone relay**
+- **On the phone:** pair (above), then in the app tap the antenna button on the strip under the board (or **Device relay**
   on the "This bridge does not serve the app's board" page) and turn on **Use the relay for the board**. With that on, the
   app no longer reads the bridge's address: every board call goes through the relay, and a capsule on the strip shows
   prompts waiting for Allow / Deny.
@@ -65,7 +68,7 @@ What the phone may do this way is exactly what the app's board may do on a direc
 board's id routes in `bridge/board.mjs`), checked on the phone, again by the bridge (`rpcCheck` in
 `bridge/phonerelay.mjs`), and a third time by the bridge's app-board gate, which runs every call with the board's
 narrowing and caps. These calls are signed by the phone's device key only (no Face ID), so **Allow / Deny, pairing and
-Forget phone are never among them**: a card's decision still needs the approve key and Face ID (Phone approvals). The
+Forget device are never among them**: a card's decision still needs the approve key and Face ID (Device approvals). The
 phone's calls count against the same per-minute caps as the board's (for example chat sends, 20 pictures a minute), and
 the bridge takes at most 240 relay calls a minute and runs 8 at a time; the next 32 wait their turn (a picture whose
 pieces have all come goes first), and a call past those is answered "slow down", never dropped.
@@ -147,7 +150,7 @@ and says so in its log, so the board's traffic can never starve the approvals.
 ## Bridge settings from the board or the app
 
 The board's Settings (the gear) has a **Bridge** section, and the app's Settings has the same: **Approve Claude's
-requests from my phone** (`--phone-relay`), **Use the whole app from my phone (through the relay)**
+requests from my device** (`--phone-relay`), **Use the whole app from my device (through the relay)**
 (`--phone-relay-board`), **Relay server** (`--phone-relay-url`) and **Approve requests on this board (a Mac pop-up
 double-checks each one)** (`--mac-confirm`), each with one grey line of what it does, the rest of the bridge's settings
 read-only, and **Restart bridge**. The words (label and help line) come from the bridge (`BRIDGE_SETTINGS` in
@@ -164,7 +167,7 @@ read-only, and **Restart bridge**. The words (label and help line) come from the
 - **Restart bridge** answers first, then the bridge exits (code 75) and its launch agent (`KeepAlive`) starts it again;
   the board says "Restarting…" and reconnects by itself. A bridge not run by a launch agent (started in a Terminal)
   refuses, since nothing would start it again. `BRIDGE_SUPERVISED=1` or `0` overrides that check for another supervisor.
-- **Who may change them:** the Mac's keyed board (the same rule as **Pair a phone**), and the paired phone with Face ID.
+- **Who may change them:** the Mac's keyed board (the same rule as **Pair a device**), and the paired phone with Face ID.
   The app's board over the relay can read them but never change them: a change or a restart from the phone is its own
   message (`admin`), signed by the phone's approve key behind Face ID, exactly as an Allow, and refused when signed by
   the device key alone, replayed or stale (`adminCheck` in `bridge/phonerelay.mjs`). A board call (`rpc`) to save or
@@ -195,7 +198,7 @@ messages are sealed end to end. You need a free Cloudflare account; the free pla
 4. Point the bridge at it: **Relay address** under Bridge in the board's Settings (or `--phone-relay-url
    https://roundhouse-relay.<your-subdomain>.workers.dev`, or `BRIDGE_PHONE_RELAY_URL=...` in the launch agent's
    environment), then **Restart bridge**.
-5. Pair the phone again (**Forget phone** in the board's Settings, then **Pair a phone**): the relay's address travels in the QR
+5. Pair the phone again (**Forget device** in the board's Settings, then **Pair a device**): the relay's address travels in the QR
    code, so the phone learns it from there.
 
 After changing anything in `relay/` (for example after updating Roundhouse), run `npx wrangler@latest deploy` in

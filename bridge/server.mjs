@@ -2120,7 +2120,7 @@ const PHONE = (() => {
   if (opts.PHONE_RELAY_BOARD && !boardOk) console.error("phone relay: --phone-relay-board ignored: ntfy.sh's rate limit is too low for the board; use your own relay (docs/phone-approvals.md, \"Your own relay\")");
   console.log("phone relay: on, relay " + u.url + (boardOk ? "; the app's board rides it too (--phone-relay-board on)" : ""));
   return createPhoneRelay({url: u.url, board: boardOk, idleMs: +process.env.BRIDGE_PHONE_IDLE_MS || undefined, fastMs: +process.env.BRIDGE_PHONE_FAST_MS || undefined, dir: path.join(STATE_DIR, "phone-relay"), log: m => console.log(m),
-    codeDialog: text => runCodeEntry(text, "Roundhouse: pair a phone?", {runner: CONFIRM_RUNNER}),
+    codeDialog: text => runCodeEntry(text, "Roundhouse: pair a device?", {runner: CONFIRM_RUNNER}),
     hasWork: () => [...phoneSent].some(([id, x]) => asks.get(id) && asks.get(id).status === "open" && Date.now() <= x.until + 30000), // only while an answer could still count
     pollMs: +process.env.BRIDGE_PHONE_POLL_MS || undefined}); // BRIDGE_PHONE_POLL_MS: tests only
 })();
@@ -2245,7 +2245,7 @@ function bridgeSettingsRead() {
       ["Address", HOST + ":" + PORT], ["State folder", STATE_DIR], ["Board page", BOARD_ON ? "on" : "off"], ["Web pages", WEB],
       ["Claude helper", CLAUDE_MODE], ["Model", CLAUDE_DEFAULT_MODEL], ["Keep the Mac awake", opts.AWAKE === "on" ? "on" : "off"],
       ["Mac notifications", MAC_NOTIFY ? "on" : "off"], ["Tailnet decisions", DECIDE_ADDR ? DECIDE_ADDR[1] + ":" + DECIDE_ADDR[2] : "off"],
-      ["Token", TOKEN ? "set" : "none"], ["Phone", PHONE ? (PHONE.paired() ? "paired" : "not paired") : "relay off"],
+      ["Token", TOKEN ? "set" : "none"], ["Device", PHONE ? (PHONE.paired() ? "paired" : "not paired") : "relay off"],
       ["Running since", STARTED_AT], ["Code", (RUN_BRANCH ? RUN_BRANCH + " " : "") + String(RUN_COMMIT || "").slice(0, 12)],
     ].map(([label, value]) => ({label, value: String(value)}))};
 }
@@ -2494,7 +2494,7 @@ function decideAsk(a, decision, tapped, source) {
     if (a.hash) grants.push({session: a.session, agent: a.agent_id, tool: a.tool, hash: a.hash, expires: Date.now() + GRANT_MS});
   } else if (decision === "allow" && a.kind === "blocked") { // the asker's own grant: a worker's card (an older hook entry, no wait) is never the main thread's
     if (a.hash) grants.push({session: a.session, agent: a.agent_id || "", tool: a.tool, hash: a.hash, expires: Date.now() + GRANT_MS});
-    grantRow = terminalAdd(`${cap(USER_REF)} allowed this ${source === "phone" ? "on the phone" : source ? "on the Mac (board + Mac confirmation)" : "on the iPad"}: ${a.summary.slice(0, 300)}. Retry it exactly as before.`, null, tapped, null, {kind: "grant", ask: id}).id; // the watcher prints it as GRANT #n (ask <id>) and wakes the AI; only the approver-gated paths write kind grant
+    grantRow = terminalAdd(`${cap(USER_REF)} allowed this ${source === "phone" ? "on a paired device" : source ? "on the Mac (board + Mac confirmation)" : "on the iPad"}: ${a.summary.slice(0, 300)}. Retry it exactly as before.`, null, tapped, null, {kind: "grant", ask: id}).id; // the watcher prints it as GRANT #n (ask <id>) and wakes the AI; only the approver-gated paths write kind grant
     terminalNotify();
   }
   const verb = a.waits ? (decision === "allow" ? "let worker \"" + String(a.worker || a.agent_type || "a worker").slice(0, 80) + "\" retry" : "left worker \"" + String(a.worker || a.agent_type || "a worker").slice(0, 80) + "\" refused") : decision === "allow" ? "allowed" : a.kind === "blocked" ? "left blocked" : "denied";
@@ -3862,8 +3862,8 @@ const server = http.createServer(async (req, res) => {
     return json(res, r.status, r.body);
   }
   if (url.pathname === "/v1/phone" || url.pathname.startsWith("/v1/phone/")) { // phone pairing (bridge/phonerelay.mjs): the Mac's keyed board only
-    if (!PHONE) return json(res, 404, {error: {code: "phone-off", message: "phone approvals are off (--phone-relay on turns them on)"}});
-    if (!req.board) return json(res, 403, {error: {message: "phone pairing is done from the board on this Mac"}});
+    if (!PHONE) return json(res, 404, {error: {code: "phone-off", message: "device approvals are off (--phone-relay on turns them on)"}});
+    if (!req.board) return json(res, 403, {error: {message: "device pairing is done from the board on this Mac"}});
     if (url.pathname === "/v1/phone" && req.method === "GET") return json(res, 200, PHONE.status());
     if (url.pathname === "/v1/phone/pair" && req.method === "POST") {
       if (!phonePairOk()) return json(res, 429, {error: {message: "slow down: at most 3 pairing codes a minute"}});
@@ -3872,7 +3872,7 @@ const server = http.createServer(async (req, res) => {
       return json(res, 200, {rows: qrMatrix(p.payload), expiresAt: p.expiresAt});
     }
     if (url.pathname === "/v1/phone/forget" && req.method === "POST") { PHONE.forget(); phoneSent.clear(); if (pushWatch) pushWatch.stop(); return json(res, 200, PHONE.status()); }
-    return json(res, 404, {error: {message: "no such phone route"}});
+    return json(res, 404, {error: {message: "no such device route"}});
   }
   if (url.pathname === "/v1/asks" || url.pathname.startsWith("/v1/asks/")) { // permission cards: the hook POSTs one, long-polls it; the approver's device decides
     const id = url.pathname.slice("/v1/asks/".length);

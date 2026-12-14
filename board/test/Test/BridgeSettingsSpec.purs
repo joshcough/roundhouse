@@ -12,7 +12,8 @@ import Bridge.MonadBridge (bridgeRestart, bridgeSettingsSave)
 import Bridge.Types.BridgeSettings (BridgeSettings, decodeBridgeSettings, restartLine, settingNote)
 import Component.Settings (Attention(..), SettingsView, attention, sheet)
 import Data.Argonaut.Core (fromBoolean, jsonNull, stringify)
-import Data.Array (elem, find, length)
+import Data.Array (elem, filter, find, length)
+import Data.Array as A
 import Data.Foldable (for_)
 import Data.Maybe (Maybe(..), isJust)
 import Data.Tuple (snd)
@@ -31,8 +32,8 @@ sample :: Maybe BridgeSettings
 sample =
   parse
     """{"settings": [
-       {"key": "phoneRelay", "label": "Approve Claude's requests from my phone", "help": "Your phone answers.", "from": "saved from the board or the app", "type": "bool", "value": true, "source": "file", "pinned": false, "live": false, "running": false, "pending": true},
-       {"key": "phoneRelayBoard", "label": "Use the whole app from my phone (through the relay)", "help": "The whole app.", "type": "bool", "value": false, "source": "env", "pinned": false, "live": false, "running": false, "pending": false},
+       {"key": "phoneRelay", "label": "Approve Claude's requests from my device", "help": "Your phone answers.", "from": "saved from the board or the app", "type": "bool", "value": true, "source": "file", "pinned": false, "live": false, "running": false, "pending": true},
+       {"key": "phoneRelayBoard", "label": "Use the whole app from my device (through the relay)", "help": "The whole app.", "type": "bool", "value": false, "source": "env", "pinned": false, "live": false, "running": false, "pending": false},
        {"key": "phoneRelayUrl", "label": "Relay server", "help": "You won't need to change this.", "type": "url", "value": "", "source": "default", "pinned": false, "live": false, "running": "", "pending": false, "shown": "https://ntfy.sh"},
        {"key": "macConfirm", "label": "Approve requests on this board (a Mac pop-up double-checks each one)", "help": "A pop-up confirms.", "type": "bool", "value": true, "source": "flag", "pinned": true, "live": true, "running": true, "pending": false}],
      "readOnly": [{"label": "Token", "value": "none"}], "restartNeeded": true, "restart": {"supervised": true, "by": "launchd"},
@@ -71,6 +72,11 @@ spec = describe "Settings, Bridge (to-do #290)" do
     has "text=saved from the board or the app" f `shouldEqual` true
     has "text=from the launch agent's setup" f `shouldEqual` true
     has "text=set by a flag when the bridge starts (change it there)" f `shouldEqual` true
+  it "a switch's label sits beside its box (one grid row); the relay address is a textarea that shows all of it (msg #495)" do
+    let f = settingsFacts (sheet ((view sample) { bridgeUrl = Just "https://roundhouse-relay.rh-relay-7f3a9c.workers.dev" }))
+    A.length (filter (_ == "class=bridge-row bridge-bool") f) `shouldEqual` 3
+    has "class=bridge-row bridge-url" f `shouldEqual` true
+    has "text=Relay server" f `shouldEqual` true
   it "nothing saved and waiting: no restart words anywhere" do
     let
       calm = sample <#> \b -> b { restartNeeded = false, settings = map (_ { pending = false }) b.settings }

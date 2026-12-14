@@ -296,7 +296,7 @@ test("ON: pairing needs the code typed at the Mac; then a card reaches the relay
   await until(() => existsSync(path.join(b.state, "phone-relay", "pairing.json")));
   assert.equal(statSync(path.join(b.state, "phone-relay", "pairing.json")).mode & 0o777, 0o600);
   const dialog = JSON.parse(readFileSync(path.join(b.dir, "dialogs.jsonl"), "utf8").trim().split("\n")[0]);
-  assert.match(dialog.text, /Test iPhone/); assert.match(dialog.title, /pair a phone/);
+  assert.match(dialog.text, /Test iPhone/); assert.match(dialog.title, /pair a device/); assert.match(dialog.text, /A device named/);
   assert.doesNotMatch(dialog.text, new RegExp(phone.code), "the Mac never shows the code: he types the phone's");
   const paired = await until(() => relay.messages(pm.topic).map(m => R.open(pm.pk.key, "to-phone", m)).find(o => o && o.env.type === "paired"));
   assert.equal(paired.env.body.code, phone.code);

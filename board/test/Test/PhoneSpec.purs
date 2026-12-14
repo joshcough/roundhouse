@@ -1,6 +1,7 @@
 -- | Phone approvals through a relay (Bridge.Types.Phone): the status field decodes only when the bridge sends it (its
 -- | setting on), the QR answer is checked before it is drawn, the dark runs are right, and the one POST each button makes.
--- | Settings (msgs #456 / #458): the header gear and its sheet's Phone section, with no full-width phone bar.
+-- | Settings (msgs #456 / #458): the header gear and its page's Devices section, with no full-width phone bar; msg #495 /
+-- | #496 (to-do #327): a full-window page, and "device", not "phone", in every word he reads.
 module Test.PhoneSpec where
 
 import Prelude
@@ -12,7 +13,7 @@ import Component.Action (Action)
 import Component.Settings (Attention(..), SettingsView, attention, gearButton, sheet)
 import Data.Array (elem, filter)
 import Data.Foldable (for_)
-import Data.String (Pattern(..), contains)
+import Data.String (Pattern(..), Replacement(..), contains, replaceAll)
 import Halogen.HTML as HH
 import Bridge.Types.Status (decodeStatus)
 import Data.Argonaut.Core (stringify)
@@ -36,7 +37,7 @@ unpaired :: Maybe Phone
 unpaired = phoneOf """{"relay": "https://relay.invalid", "paired": null, "pairing": null}"""
 
 paired :: Maybe Phone
-paired = phoneOf """{"relay": "https://relay.invalid", "paired": {"name": "Test phone", "code": "AB12-CD34", "pairedAt": 1}, "pairing": null}"""
+paired = phoneOf """{"relay": "https://relay.invalid", "paired": {"name": "Test iPad", "code": "AB12-CD34", "pairedAt": 1}, "pairing": null}"""
 
 usedAt :: Int -> String -> Maybe Phone
 usedAt today level = phoneOf ("""{"relay": "https://r.invalid", "paired": {"name": "P", "code": "AB12-CD34", "pairedAt": 1}, "pairing": null, "usage": {"today": """ <> show today <> """, "limit": 100000, "pct": """ <> show (toNumber today / 1000.0) <> """, "level": """" <> level <> """"}}""")
@@ -69,22 +70,35 @@ spec = describe "Phone approvals (relay)" do
       let refused = (view paired) { phoneError = Just "the relay did not answer" }
       attention refused `shouldEqual` Just Problem
       has "testid=board.settingsDot.problem" (settingsFacts (gearButton refused)) `shouldEqual` true
-      has "aria=Settings (a phone request was refused)" (settingsFacts (gearButton refused)) `shouldEqual` true
-    it "the setting off: the Phone section says so and offers no Pair" do
+      has "aria=Settings (a device request was refused)" (settingsFacts (gearButton refused)) `shouldEqual` true
+    it "a full-window page (msg #495): no backdrop or side panel, the sections in one grid, Close" do
+      let f = settingsFacts (sheet (view paired))
+      has "class=settings-sections" f `shouldEqual` true
+      has "class=settings-backdrop" f `shouldEqual` false
+      has "aria=Settings" f `shouldEqual` true
+      has "testid=board.settingsClose" f `shouldEqual` true
+    it "says device, not phone (msg #496: he pairs iPads)" do
+      for_ [ view Nothing, view unpaired, view paired, view waiting ] \v -> do
+        let words = filter (contains (Pattern "text=")) (settingsFacts (sheet v))
+        has "text=Devices" words `shouldEqual` true
+        let bare w = replaceAll (Pattern "iPhone") (Replacement "") w -- "iPhone or iPad" is fine; "phone" alone is not
+        filter (\w -> contains (Pattern "phone") (bare w) || contains (Pattern "Phone") (bare w)) words `shouldEqual` []
+    it "the setting off: the Devices section says so and offers no Pair" do
       let f = settingsFacts (sheet (view Nothing))
       has "testid=board.settings.phone" f `shouldEqual` true
       has "testid=board.phoneOff" f `shouldEqual` true
       has "testid=board.phonePair" f `shouldEqual` false
-    it "unpaired: the line and Pair a phone; no Forget, no code" do
+    it "unpaired: the line and Pair a device; no Forget, no code" do
       let f = settingsFacts (sheet (view unpaired))
-      has "text=No phone is paired yet. Pair one to answer Claude's requests from it." f `shouldEqual` true
+      has "text=No device is paired yet. Pair one to answer Claude's requests from it." f `shouldEqual` true
       has "testid=board.phonePair" f `shouldEqual` true
-      has "text=Pair a phone" f `shouldEqual` true
+      has "text=Pair a device" f `shouldEqual` true
       has "testid=board.phoneForget" f `shouldEqual` false
       has "testid=board.phoneQr" f `shouldEqual` false
-    it "paired: Pair another phone and Forget phone" do
+    it "paired: Pair another device and Forget device" do
       let f = settingsFacts (sheet (view paired))
-      has "text=Pair another phone" f `shouldEqual` true
+      has "text=Pair another device" f `shouldEqual` true
+      has "text=Forget device" f `shouldEqual` true
       has "testid=board.phoneForget" f `shouldEqual` true
     it "pairing: the QR code and Hide code instead of Pair" do
       let f = settingsFacts (sheet ((view waiting) { phoneQr = Just qr21 }))

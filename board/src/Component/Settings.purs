@@ -1,6 +1,8 @@
--- | The board's Settings (msgs #456 / #458): a gear in the header, left of ?, opens a side sheet of sections. Each
+-- | The board's Settings (msgs #456 / #458): a gear in the header, left of ?, opens Settings as a full-window page over
+-- | the panes (msg #495, to-do #327: the side sheet was too narrow); Close or Esc goes back to the panes as they were
+-- | (they stay mounted underneath). Sections sit side by side when the window is wide, one column on a phone. Each
 -- | section is one entry of `sections` (a title and its body), so a new one (#290: Bridge) is one more entry there and
--- | one more field in SettingsView. The gear carries a small dot when something wants him: amber while a phone
+-- | one more field in SettingsView. The gear carries a small dot when something wants him: amber while a device
 -- | pairing is waiting or the relay has used 80% of the free daily requests, red when the last Pair / Forget was refused
 -- | or the relay is at 95%.
 -- |
@@ -9,8 +11,8 @@
 -- | bridge's settings and where each value comes from, read-only; Restart bridge. On the app's bundled
 -- | board the same, read-only: the app changes them itself, signed with Face ID.
 -- |
--- | Phone (docs/phone-approvals.md): the relay's one line, Pair a phone / Pair another phone / Forget phone, the pairing
--- | QR code while one is open, and a refusal's words. With the bridge's setting off (no `phone` in its status) the
+-- | Devices (docs/phone-approvals.md; "device", not "phone", msg #496: he pairs iPads too): the relay's one line, Pair a
+-- | device / Pair another device / Forget device, the pairing QR code while one is open, and a refusal's words. With the bridge's setting off (no `phone` in its status) the
 -- | section says so and offers nothing.
 module Component.Settings
   ( SettingsView
@@ -34,6 +36,7 @@ import Data.Array (length, (..))
 import Data.Int (toNumber)
 import Data.Maybe (Maybe(..), fromMaybe, isJust, maybe)
 import Data.Number (cos, pi, sin)
+import Data.String.CodeUnits as SCU
 import Halogen.HTML as HH
 import Halogen.HTML.Events as HE
 import Halogen.HTML.Properties as HP
@@ -96,8 +99,8 @@ gearButton v =
   let
     a = attention v
     tip = "Settings" <> case a of
-      Just Problem -> " (a phone request was refused)"
-      Just Waiting -> " (a phone pairing is waiting)"
+      Just Problem -> " (a device request was refused)"
+      Just Waiting -> " (a device pairing is waiting)"
       Just BudgetLow -> " (the relay has used 80% of today's free requests)"
       Just BudgetOut -> " (the relay has used 95% of today's free requests)"
       Nothing -> ""
@@ -130,36 +133,35 @@ gearButton v =
     in
       SE.line [ SA.x1 (8.0 + 4.6 * cos t), SA.y1 (8.0 + 4.6 * sin t), SA.x2 (8.0 + 6.8 * cos t), SA.y2 (8.0 + 6.8 * sin t), SA.stroke (SA.Named "currentColor"), SA.strokeWidth 2.2 ]
 
--- | The side sheet: a backdrop (a click closes) and the panel, one block per section.
+-- | The full-window page (msg #495): its head (Settings, Close) and the sections in a grid that puts them side by side
+-- | when there is room (board.css .settings-sections), one column on a phone.
 sheet :: forall w. SettingsView -> HH.HTML w Action
 sheet v =
-  HH.div [ cls [ "settings" ], testId "board.settings" ]
-    [ HH.div [ cls [ "settings-backdrop" ], HE.onClick \_ -> ToggleSettings ] []
-    , HH.div [ cls [ "settings-panel" ], HP.attr (HH.AttrName "role") "dialog", HP.attr (HH.AttrName "aria-label") "Settings" ]
-        ( [ HH.div [ cls [ "settings-head" ] ]
-              [ HH.h2_ [ HH.text "Settings" ]
-              , HH.button [ HP.id "settings-close", cls [ "chip" ], HP.type_ HP.ButtonButton, HE.onClick \_ -> ToggleSettings, testId "board.settingsClose", HP.attr (HH.AttrName "aria-label") "Close settings" ] [ HH.text "Close" ]
-              ]
-          ]
-            <> map section (sections v)
-        )
+  HH.div [ cls [ "settings" ], testId "board.settings", HP.attr (HH.AttrName "role") "dialog", HP.attr (HH.AttrName "aria-modal") "true", HP.attr (HH.AttrName "aria-label") "Settings" ]
+    [ HH.div [ cls [ "settings-panel" ] ]
+        [ HH.div [ cls [ "settings-head" ] ]
+            [ HH.h2_ [ HH.text "Settings" ]
+            , HH.button [ HP.id "settings-close", cls [ "chip" ], HP.type_ HP.ButtonButton, HE.onClick \_ -> ToggleSettings, testId "board.settingsClose", HP.attr (HH.AttrName "aria-label") "Close settings" ] [ HH.text "Close" ]
+            ]
+        , HH.div [ cls [ "settings-sections" ] ] (map section (sections v))
+        ]
     ]
   where
   section sc = HH.section [ cls [ "settings-section" ], testId ("board.settings." <> sc.id) ] ([ HH.h3_ [ HH.text sc.title ] ] <> sc.body)
 
 phoneSection :: forall w. SettingsView -> Section w
-phoneSection v = { id: "phone", title: "Phone", body }
+phoneSection v = { id: "phone", title: "Devices", body }
   where
   body = case v.phone of
-    Nothing -> [ HH.p [ cls [ "dim" ], testId "board.phoneOff" ] [ HH.text "Your phone can't reach this Mac yet. To use it, turn on \"Approve Claude's requests from my phone\" under Bridge below." ] ]
+    Nothing -> [ HH.p [ cls [ "dim" ], testId "board.phoneOff" ] [ HH.text "Your iPhone or iPad can't reach this Mac yet. To use one, turn on \"Approve Claude's requests from my device\" under Bridge." ] ]
     Just p ->
       [ HH.p [ cls [ "settings-line" ], testId "board.phoneLine", HP.attr (HH.AttrName "role") "status" ] [ HH.text (phoneLine p) ]
       , HH.div [ cls [ "settings-actions" ] ]
           [ case v.phoneQr of
               Just _ -> HH.button [ cls [ "chip" ], HP.type_ HP.ButtonButton, HE.onClick \_ -> PhoneHideQr, testId "board.phoneHide" ] [ HH.text "Hide code" ]
-              Nothing -> HH.button [ cls [ "send" ], HP.type_ HP.ButtonButton, HE.onClick \_ -> PhonePair, testId "board.phonePair" ] [ HH.text (if isJust p.paired then "Pair another phone" else "Pair a phone") ]
+              Nothing -> HH.button [ cls [ "send" ], HP.type_ HP.ButtonButton, HE.onClick \_ -> PhonePair, testId "board.phonePair" ] [ HH.text (if isJust p.paired then "Pair another device" else "Pair a device") ]
           , case p.paired of
-              Just _ -> HH.button [ cls [ "chip" ], HP.type_ HP.ButtonButton, HE.onClick \_ -> PhoneForget, testId "board.phoneForget" ] [ HH.text "Forget phone" ]
+              Just _ -> HH.button [ cls [ "chip" ], HP.type_ HP.ButtonButton, HE.onClick \_ -> PhoneForget, testId "board.phoneForget" ] [ HH.text "Forget device" ]
               Nothing -> HH.text ""
           ]
       ]
@@ -215,23 +217,28 @@ bridgeSection v = { id: "bridge", title: "Bridge", body }
   locked s = v.native || s.pinned || v.restarting
 
   setting :: BridgeSettings -> Setting -> HH.HTML w Action
-  setting _ s = HH.div [ cls [ "bridge-setting" ], testId ("board.bridge." <> s.key) ]
+  setting _ s = let url = fromMaybe s.raw v.bridgeUrl in HH.div [ cls [ "bridge-setting" ], testId ("board.bridge." <> s.key) ]
     [ case s.kind of
         "bool" ->
-          HH.label [ cls [ "bridge-row" ] ]
+          HH.label [ cls [ "bridge-row", "bridge-bool" ] ]
             [ HH.input [ HP.type_ HP.InputCheckbox, HP.checked s.on, HP.disabled (locked s), HE.onChecked (BridgeToggle s.key), testId ("board.bridgeToggle." <> s.key) ]
             , HH.span [ cls [ "bridge-label" ] ] [ HH.text s.label ]
             ]
         _ ->
-          HH.div [ cls [ "bridge-row" ] ]
-            [ HH.label [ HP.for "bridge-url" ] [ HH.text (s.label <> " ") ]
-            , HH.input
+          HH.div [ cls [ "bridge-row", "bridge-url" ] ]
+            [ HH.label [ HP.for "bridge-url" ] [ HH.text s.label ]
+            , -- a textarea, so the whole address shows at any width (msg #495: it was cut off); it wraps, never scrolls
+              HH.textarea
                 [ HP.id "bridge-url"
-                , HP.type_ HP.InputUrl
-                , HP.value (fromMaybe s.raw v.bridgeUrl)
+                , HP.value url
+                , HP.rows (max 1 ((SCU.length url + 37) / 38)) -- where field-sizing is missing; board.css sizes it to fit
                 , HP.placeholder s.text
                 , HP.disabled (locked s)
                 , HE.onValueInput BridgeUrlInput
+                , HP.attr (HH.AttrName "inputmode") "url"
+                , HP.attr (HH.AttrName "autocapitalize") "off"
+                , HP.attr (HH.AttrName "autocorrect") "off"
+                , HP.spellcheck false
                 , testId "board.bridgeUrl"
                 ]
             , if isJust v.bridgeUrl && not (locked s) then HH.button [ cls [ "chip" ], HP.type_ HP.ButtonButton, HE.onClick \_ -> BridgeUrlSave, testId "board.bridgeUrlSave" ] [ HH.text "Save" ] else HH.text ""

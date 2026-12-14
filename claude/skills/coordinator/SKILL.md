@@ -65,7 +65,6 @@ anything you inherited from the coordinator's project.
 Run: <the Dispatch target, e.g. "use the <skill> skill">.
 Worktree: <absolute path> Branch: <branch>
 To-do: #<row>[, #<row>]   (the for-claude rows this job works on; leave the line out when there is none)
-Steps: as you finish each numbered step of this brief, tick it: $BRIDGE --agent-step <worktree> <n> (one short call; --undo unticks).
 Create or use that worktree; absolute paths only; never touch the main checkout.
 Tests: <test command from ## Repos>. Push: <push command> (or "do not push").
 Keep the Mac light: wrap every test or build command in
@@ -105,7 +104,7 @@ Generated from Roundhouse `tools/report-result.mjs` (`node tools/report-result.m
 `handoff` is optional: one entry per thing the job leaves for another person (a re-review, an answer they are waiting on). Leave it out when there is none.
 
 Right after spawning, on the panels:
-- Steps: the brief's first numbered list ("1. ...", "2. ...") becomes the worker's steps on its Agents row ("Step k of N" and a bar); the worker ticks them with `--agent-step`. To set them by hand: `$BRIDGE --agent-steps <agent id> "<step>" ...`.
+- Steps: the brief's first numbered list ("1. ...", "2. ...") becomes the worker's steps on its Agents row ("Step k of N" and a bar). Give every brief a numbered list and the Worktree line: the hook then appends the exact tick command (`node <bridge CLI> --agent-step <worktree> <n>`, absolute paths) to the brief itself, so never write the tick line yourself. A worker that works but stops ticking reads "Working · last tick 12m ago"; all steps ticked reads "Steps done · finishing up" (or "waiting on GitHub's tests" once it pushed or waits on CI) until its report: there is no automatic last step. To set the steps by hand: `$BRIDGE --agent-steps <agent id> "<step>" ...`.
 - To-do rows: put the `To-do: #<row>` line in the brief; no bridge call. When the worker starts, the bridge marks those rows started ("In progress" on the board); it ticks them itself when the worker's report says done and its change (if any) merged, and puts them back to open on a blocked or failed report. Never tick a started row yourself (`--todo-done` on one is refused). A worker you started without the line: `$BRIDGE --todo-start <row> --agent <agent id>`.
 - Agents row: put the Worktree/Branch line in the brief; no bridge call. The hook makes the row (id = the Claude agent id the Agent tool returns), labels it from the Agent tool's `description` (write that in plain words: what it does, not a handle) and reads its worktree and branch from that brief line, so he can open them from the row. Never `--agent-start` a worker the Agent tool spawned (a second row; the CLI warns). A wrong label: `$BRIDGE --agent-label <agent id> "<plain words>"`.
 - If the user must test the result, add his row NOW, waiting on the worker: `$BRIDGE --todo-add "Try <thing> on <device>" --kind for-you --why "<why>" --step "<first step>" --step "<next step>" --done-when "<what done looks like>" --from-msg <n> --from-agent <agent id> --waits-on agent:<agent id>`. Several hand steps: chain them, each `--waits-on` the row before.

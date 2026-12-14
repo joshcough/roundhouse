@@ -415,6 +415,8 @@ function has(argv, name) { return argv.includes(name); }
 //                                                 brief's numbered list is the steps (the hook at the spawn, --agent-start)
 //   --agent-step <id> <n> [--undo]                ticks step n (--undo unticks it). For both, the id may be a worktree path
 //                                                 ("/abs/path" or "."): the live row working there, so a worker ticks its own
+//                                                 (to-do #313: the hook appends the exact command, absolute paths, to every
+//                                                 Agent brief with a numbered list and a Worktree line)
 //   --agent-image <row id> <png|jpg> [<more>...]  pictures it made, as thumbnails on its row (#1653): each is uploaded like
 //                                                 --image (POST /v1/images), then POST /v1/agents {id, event:"image", image}
 //   --agent-update <id> [--label "<short>"] [--model <m>] [--app <id>] [links]   change a row that exists (404 for a typo)

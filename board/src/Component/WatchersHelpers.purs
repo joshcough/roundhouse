@@ -5,6 +5,7 @@
 module Component.WatchersHelpers
   ( WatcherBit
   , watcherBit
+  , watcherStatus
   , watchersShown
   , watchersFoldTone
   , watchersDue
@@ -19,7 +20,7 @@ import Bridge.Types.Watcher (Watcher)
 import Data.Int (round, toNumber)
 import Data.Array (any, filter)
 import Data.Maybe (Maybe(..), maybe)
-import Data.String (take)
+import Data.String (Pattern(..), stripPrefix, take)
 import Utils.Time (ago, span)
 
 -- | One watcher as drawn: tone is ok, late, error, running, new, off or unknown (a state this board does not know).
@@ -39,6 +40,10 @@ watcherBit now w = case w.state of
   next = if w.nextAt > now then "in " <> span (w.nextAt - now) else "due now"
   due = if w.nextAt > now then "in " <> span (w.nextAt - now) else ago (now - w.nextAt)
   err = maybe "no detail" identity w.error
+
+-- | A watcher's words without its label (its Work row puts the label in the title): "ran 3m ago · next in 2m".
+watcherStatus :: Number -> Watcher -> String
+watcherStatus now w = let t = (watcherBit now w).text in maybe t identity (stripPrefix (Pattern (w.label <> " · ")) t)
 
 -- | The watchers the Work view's line names: every one but those turned off (Settings > Watchers lists them).
 watchersShown :: Array Watcher -> Array Watcher

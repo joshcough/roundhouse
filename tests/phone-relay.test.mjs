@@ -5,6 +5,7 @@ import test from "node:test";
 import assert from "node:assert/strict";
 import http from "node:http";
 import crypto from "node:crypto";
+import zlib from "node:zlib";
 import {spawn} from "node:child_process";
 import {mkdtempSync, mkdirSync, writeFileSync, rmSync, existsSync, readFileSync, statSync, readdirSync} from "node:fs";
 import {tmpdir} from "node:os";
@@ -503,6 +504,40 @@ test("rpc replies: chunked under the relay's 4 KB, joined back byte for byte; a 
   assert.equal(R.rpcReplies("x", 200, "t", crypto.randomBytes(400 * 1024)), null, "too big for the relay");
 });
 
+// ---- long answers (to-do #321): a picture he sent, read back through the relay
+const jpg = n => { const b = crypto.randomBytes(n); b[0] = 0xFF; b[1] = 0xD8; b[2] = 0xFF; return b; };
+test("long answers: a 350 KB picture's answer is cut into at most 240 pieces under 4 KB each, carrying its size and sha; caps and bad pieces", () => {
+  const key = crypto.randomBytes(32), pic = jpg(350 * 1024), r0 = rid();
+  assert.equal(R.rpcReplies(r0, 200, "image/jpeg", pic), null, "a short answer's cap: too big");
+  const parts = R.rpcReplies(r0, 200, "image/jpeg", pic, "", null, R.RPC_LONG_CHUNKS);
+  assert.ok(parts.length > R.RPC_MAX_CHUNKS && parts.length <= R.RPC_LONG_CHUNKS, String(parts.length));
+  for (const p of parts) {
+    assert.ok(R.seal(key, "to-phone", R.newEnvelope("rpc-reply", p)).body.length <= R.MAX_BODY, "one piece fits one relay message");
+    assert.equal(p.size, pic.length); assert.equal(p.sha, R.b64u(sha(pic)));
+  }
+  assert.deepEqual(R.rpcJoinChecked([...parts].reverse()), pic, "joined back byte for byte, in any order");
+  assert.equal(R.rpcJoinChecked(parts.slice(1)), null, "a piece missing");
+  assert.equal(R.rpcJoinChecked(parts.map((p, i) => i === 7 ? {...p, data: (p.data[0] === "A" ? "B" : "A") + p.data.slice(1)} : p)), null, "a piece changed");
+  assert.equal(R.rpcJoinChecked(parts.map(p => ({...p, sha: R.b64u(sha(Buffer.from("other")))}))), null, "not the bytes the head names");
+  assert.equal(R.rpcJoinChecked(parts.map(({size, sha: h, ...p}) => p)), null, "a long answer without its size and sha");
+  assert.equal(R.rpcReplies(r0, 200, "image/jpeg", jpg(480 * 1024), "", null, R.RPC_LONG_CHUNKS), null, "past the long cap: too big even for a picture");
+  assert.equal(R.rpcReplies(r0, 200, "image/jpeg", jpg(480 * 1024), "", null, 10000), null, "no caller goes past RPC_LONG_CHUNKS (the relay keeps 300 a topic)");
+  assert.ok(R.RPC_LONG_CHUNKS < 300, "under the relay's KEEP_COUNT");
+  const small = R.rpcReplies(r0, 200, "application/json", Buffer.from("{}"));
+  assert.equal(small[0].size, undefined, "a short answer is as before (the vectors pin it)");
+  for (const [m, p, ok] of [["GET", "/v1/shots/x.jpg", true], ["GET", "/v1/images/img_abcdef", true], ["GET", "/v1/status", false], ["POST", "/v1/shots/x.jpg", false], ["GET", "/v1/shot", false]])
+    assert.equal(R.rpcLongAnswerOk(m, p), ok, m + " " + p);
+});
+
+// A PNG like a photo: a gradient with grain (big as a PNG, small as a JPEG): w x h, RGB.
+function noisePng(w, h) {
+  const chunk = (type, data) => { const len = Buffer.alloc(4), crc = Buffer.alloc(4), td = Buffer.concat([Buffer.from(type), data]); len.writeUInt32BE(data.length); crc.writeUInt32BE(zlib.crc32(td)); return Buffer.concat([len, td, crc]); };
+  const ihdr = Buffer.alloc(13); ihdr.writeUInt32BE(w, 0); ihdr.writeUInt32BE(h, 4); ihdr[8] = 8; ihdr[9] = 2;
+  const grain = crypto.randomBytes(w * h * 3), raw = Buffer.alloc(h * (1 + w * 3));
+  for (let y = 0, o = 0; y < h; y++) { raw[o++] = 0; for (let x = 0; x < w; x++) for (let c = 0; c < 3; c++, o++) raw[o] = ((c === 0 ? x : c === 1 ? y : x + y) + (grain[o % grain.length] & 31)) & 255; }
+  return Buffer.concat([Buffer.from([0x89, 0x50, 0x4E, 0x47, 0x0D, 0x0A, 0x1A, 0x0A]), chunk("IHDR", ihdr), chunk("IDAT", zlib.deflateSync(raw)), chunk("IEND", Buffer.alloc(0))]);
+}
+
 function plantPairing(phone) {
   const ch = R.channelKeys(crypto.randomBytes(32), crypto.randomBytes(32));
   phone.ch = ch;
@@ -732,3 +767,34 @@ test("busy: with 8 board calls still answering on a slow relay, the screenshot's
   for (const x of reads) assert.equal((await until(() => rpcReply(relay, phone, x), 15000)).status, 200, "a board call answered, not refused");
   assert.doesNotMatch(b.out(), /too many calls/);
 });
+
+test("picture answers: a 350 KB screenshot he sent goes bridge → relay → phone intact; ?thumb=1 answers a smaller JPEG where sips is (macOS)", async t => {
+  const relay = await fakeRelay(t, {ws: true}), phone = fakePhone(), pic = jpg(350 * 1024), real = noisePng(400, 300);
+  const name = "2026-12-13T23-39-24-945Z.jpg", pngName = "2026-12-13T23-39-25-000Z.png";
+  const b = await bridge(t, {env: {BRIDGE_PHONE_RELAY: "on", BRIDGE_PHONE_RELAY_BOARD: "on", BRIDGE_PHONE_RELAY_URL: relay.url, BRIDGE_BOARD: "on", BRIDGE_THUMB_MIN: "1000"},
+    before: st => { plantPairing(phone)(st); mkdirSync(path.join(st, "shots"), {recursive: true}); writeFileSync(path.join(st, "shots", name), pic); writeFileSync(path.join(st, "shots", pngName), real); }});
+  await until(() => (relay.listeners.get(phone.ch.toBridge) || new Set()).size === 1);
+  const pieces = r => relay.messages(phone.ch.toPhone).map(m => R.open(phone.ch.key, "to-phone", m)).filter(o => o && o.env.type === "rpc-reply" && o.env.body.rid === r).map(o => o.env.body);
+  const whole = r => { const ps = pieces(r); return ps.length && ps.length === ps[0].n ? ps : null; };
+  // the full picture: more pieces than a short answer may have, joined and checked on the phone's side
+  const r1 = await rpcCall(relay, phone, {method: "GET", path: "/v1/shots/" + name});
+  const ps = await until(() => whole(r1), 15000);
+  assert.equal(ps[0].status, 200); assert.equal(ps[0].type, "image/jpeg");
+  assert.ok(ps.length > R.RPC_MAX_CHUNKS, ps.length + " pieces");
+  assert.deepEqual(R.rpcJoinChecked(ps), pic, "the picture, byte for byte");
+  // a thumbnail: of a real picture, a smaller JPEG where sips exists; anywhere else (or of a file sips cannot read) the picture itself
+  const r2 = await rpcCall(relay, phone, {method: "GET", path: "/v1/shots/" + pngName + "?thumb=1"});
+  const tp = await until(() => whole(r2), 15000), thumb = R.rpcJoinChecked(tp);
+  if (existsSync("/usr/bin/sips")) { assert.equal(tp[0].type, "image/jpeg"); assert.ok(thumb.length < real.length / 2, thumb.length + " bytes"); assert.deepEqual([...thumb.subarray(0, 2)], [0xFF, 0xD8]); }
+  else assert.deepEqual(thumb, real);
+  const r3 = await rpcCall(relay, phone, {method: "GET", path: "/v1/shots/" + name + "?thumb=1"});
+  assert.deepEqual(R.rpcJoinChecked(await until(() => whole(r3), 15000)), pic, "not a picture sips reads: the picture itself");
+  // the Mac's keyed board gets the same thumbnail
+  if (existsSync("/usr/bin/sips")) assert.ok(statSync(path.join(b.state, "thumbs")).isDirectory());
+  // a picture too big even for a long answer: 413, never a cut-off picture
+  writeFileSync(path.join(b.state, "shots", "2026-12-13T23-39-26-000Z.jpg"), jpg(600 * 1024));
+  const r4 = await rpcCall(relay, phone, {method: "GET", path: "/v1/shots/2026-12-13T23-39-26-000Z.jpg"});
+  const big = await until(() => rpcReply(relay, phone, r4), 15000);
+  assert.equal(big.status, 413); assert.equal(big.json.error.code, "relay-size");
+});
+

@@ -1,6 +1,6 @@
 #!/bin/bash
 # Fails when Swift code uses a privacy-gated API whose usage string the app's Info.plist (or project.yml) lacks.
-# iOS kills the app (TCC SIGABRT) at the first such use: Roundhouse #11 and Night Roll (msg #538) both crashed on the
+# iOS kills the app (TCC SIGABRT) at the first such use: Roundhouse #11 and another app (msg #538) both crashed on the
 # relay pairing, which signs with a Face ID key (PhoneRelay.swift, .biometryCurrentSet), for want of NSFaceIDUsageDescription.
 #
 # This file travels with swift/ into every app's vendor/BridgeChat, so each app runs its own copy:

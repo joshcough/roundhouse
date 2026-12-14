@@ -152,7 +152,7 @@ export const BOARD_PHONE_ROUTES = new Set(["GET /v1/phone", "POST /v1/phone/pair
 export const BOARD_ADMIN_ROUTES = new Set(["POST /v1/bridge/settings", "POST /v1/bridge/restart"]);
 // Watchers (bridge/watchers.mjs, to-do #483): turning one on or off, its settings and Run now are the Mac's keyed board's
 // only (the app's board shows them read-only). The id is one of the bridge's own watchers.
-export const BOARD_ADMIN_ID_ROUTES = [["POST", /^\/v1\/watchers\/(ci|issues)(\/run)?$/]];
+export const BOARD_ADMIN_ID_ROUTES = [["POST", /^\/v1\/watchers\/(ci|issues|minutes|relay|disk)(\/run)?$/]];
 export const boardRouteOk = (method, pathname) => BOARD_ROUTES.has(String(method) + " " + String(pathname)) || BOARD_PHONE_ROUTES.has(String(method) + " " + String(pathname)) || BOARD_ADMIN_ROUTES.has(String(method) + " " + String(pathname)) ||
   [...BOARD_ID_ROUTES, ...BOARD_ADMIN_ID_ROUTES].some(([m, re]) => m === String(method) && re.test(String(pathname)));
 

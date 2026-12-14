@@ -24,7 +24,7 @@ type WatcherBit = { tone :: String, text :: String, title :: String }
 
 watcherBit :: Number -> Watcher -> WatcherBit
 watcherBit now w = case w.state of
-  "ok" -> { tone: "ok", text: w.label <> " · ran " <> ran <> " · next " <> next, title: w.label <> ": ok. Last run " <> ran <> "; next " <> next <> "." }
+  "ok" -> { tone: "ok", text: w.label <> " · ran " <> ran <> " · next " <> next, title: w.label <> ": ok. Last run " <> ran <> "; next " <> next <> "." <> maybe "" (\n -> " " <> n <> ".") w.note }
   "late" -> { tone: "late", text: w.label <> " · late: ran " <> ran, title: w.label <> ": late (missed two runs). Last run " <> ran <> "; it was due " <> due <> "." }
   "error" -> { tone: "error", text: w.label <> " · failing: " <> take 80 err, title: w.label <> ": the last run failed (" <> ran <> "): " <> err }
   "running" -> { tone: "running", text: w.label <> " · running now", title: w.label <> ": a pass is running now. Last run " <> ran <> "." }

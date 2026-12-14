@@ -144,18 +144,27 @@ public enum PhoneRelay {
         /// A long answer's (more than `rpcMaxParts` pieces) whole size and sha256 (base64url), on every piece; nil otherwise.
         public let size: Int?
         public let sha: String?
-        public init(rid: String, i: Int, n: Int, status: Int, type: String, etag: String, same: Bool, data: String, size: Int? = nil, sha: String? = nil) {
+        /// The bridge's relay protocol (bridge/phonerelay.mjs PROTOCOL), on every piece; nil from a bridge older than #333.
+        public let pv: Int?
+        public init(rid: String, i: Int, n: Int, status: Int, type: String, etag: String, same: Bool, data: String, size: Int? = nil, sha: String? = nil, pv: Int? = nil) {
             self.rid = rid; self.i = i; self.n = n; self.status = status; self.type = type; self.etag = etag; self.same = same; self.data = data
-            self.size = size; self.sha = sha
+            self.size = size; self.sha = sha; self.pv = pv
         }
     }
+    /// This app's relay protocol (bridge/phonerelay.mjs PROTOCOL and its history), sent as `pv` on every board call: the
+    /// bridge answers each call with what this version reads (to-do #333), or 426 "update-app" when it no longer speaks it.
+    public static let protocolVersion = 2
+    /// The answer the board gets when the bridge is newer than this app: words for the board, never "not answering".
+    public static let updateAppBody = Data(#"{"error":{"message":"Update the app: the bridge on the Mac is newer and speaks a relay protocol this app does not","code":"update-app"}}"#.utf8)
     /// The bridge's RPC_MAX_CHUNKS (any answer) and RPC_LONG_CHUNKS (a picture's answer, to-do #321: GET /v1/shots/… or
     /// /v1/images/…). A long answer's pieces carry its size and sha256, checked after joining.
     public static let rpcMaxParts = 96
     public static let rpcLongMaxParts = 240
     /// closed: the card's ask, how it ended (allowed, denied, expired, gone) and who answered it ("iPhone", "the Mac";
     /// "" from an older bridge): every paired device gets each card, and the first answer wins (to-do #341).
-    public enum Incoming: Equatable { case prompt(Prompt), closed(String, status: String, by: String), paired(code: String, pid: String), rpcReply(RpcPart), changed([String]), other(String) }
+    /// rpcTooNew: a piece of an answer this app cannot read, from a bridge whose protocol is newer (its call is answered
+    /// "Update the app" at once instead of timing out as "not answering").
+    public enum Incoming: Equatable { case prompt(Prompt), closed(String, status: String, by: String), paired(code: String, pid: String), rpcReply(RpcPart), rpcTooNew(String), changed([String]), other(String) }
     public static func read(_ key: SymmetricKey, _ body: String) -> Incoming? {
         guard let plain = open(key, .toPhone, body),
               let o = try? JSONSerialization.jsonObject(with: plain) as? [String: Any], (o["v"] as? Int) == 1,
@@ -174,13 +183,15 @@ public enum PhoneRelay {
             return .changed(paths.filter { ($0.hasPrefix("/v1/") && $0.count <= 64) || $0 == "*" })
         case "paired": return .paired(code: s("code"), pid: s("pid"))
         case "rpc-reply":
+            let pv = (b["pv"] as? NSNumber)?.intValue
+            let tooNew: Incoming? = !s("rid").isEmpty && (pv ?? 0) > protocolVersion ? .rpcTooNew(s("rid")) : nil
             guard let i = (b["i"] as? NSNumber)?.intValue, let n = (b["n"] as? NSNumber)?.intValue, let st = (b["status"] as? NSNumber)?.intValue,
-                  !s("rid").isEmpty, n >= 1, n <= rpcLongMaxParts, i >= 0, i < n else { return nil }
+                  !s("rid").isEmpty, n >= 1, n <= rpcLongMaxParts, i >= 0, i < n else { return tooNew }
             let same = (b["same"] as? Bool) == true
-            guard same || s("z") == "deflate-raw" else { return nil }
+            guard same || s("z") == "deflate-raw" else { return tooNew }
             let size = (b["size"] as? NSNumber)?.intValue, sha = b["sha"] as? String
-            if n > rpcMaxParts { guard let size, size >= 0, let sha, sha.count == 43 else { return nil } }
-            return .rpcReply(RpcPart(rid: s("rid"), i: i, n: n, status: st, type: s("type"), etag: s("etag"), same: same, data: s("data"), size: size, sha: sha))
+            if n > rpcMaxParts { guard let size, size >= 0, let sha, sha.count == 43 else { return tooNew } }
+            return .rpcReply(RpcPart(rid: s("rid"), i: i, n: n, status: st, type: s("type"), etag: s("etag"), same: same, data: s("data"), size: size, sha: sha, pv: pv))
         default: return .other(type)
         }
     }

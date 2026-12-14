@@ -858,13 +858,13 @@ test("busy: with 8 board calls still answering on a slow relay, the screenshot's
 test("picture answers: a 350 KB screenshot he sent goes bridge → relay → phone intact; ?thumb=1 answers a smaller JPEG where sips is (macOS)", async t => {
   const relay = await fakeRelay(t, {ws: true}), phone = fakePhone(), pic = jpg(350 * 1024), real = noisePng(400, 300);
   const name = "2026-12-13T23-39-24-945Z.jpg", pngName = "2026-12-13T23-39-25-000Z.png";
-  const b = await bridge(t, {env: {BRIDGE_PHONE_RELAY: "on", BRIDGE_PHONE_RELAY_BOARD: "on", BRIDGE_PHONE_RELAY_URL: relay.url, BRIDGE_BOARD: "on", BRIDGE_THUMB_MIN: "1000"},
+  const b = await bridge(t, {env: {BRIDGE_PHONE_RELAY: "on", BRIDGE_PHONE_RELAY_BOARD: "on", BRIDGE_PHONE_RELAY_URL: relay.url, BRIDGE_BOARD: "on", BRIDGE_THUMB_MIN: "1000", BRIDGE_PHONE_PACE_MAX: "5000"}, // three long answers within a minute where no sips shrinks one
     before: st => { plantPairing(phone)(st); mkdirSync(path.join(st, "shots"), {recursive: true}); writeFileSync(path.join(st, "shots", name), pic); writeFileSync(path.join(st, "shots", pngName), real); }});
   await until(() => (relay.listeners.get(phone.ch.toBridge) || new Set()).size === 1);
   const pieces = r => relay.messages(phone.ch.toPhone).map(m => R.open(phone.ch.key, "to-phone", m)).filter(o => o && o.env.type === "rpc-reply" && o.env.body.rid === r).map(o => o.env.body);
   const whole = r => { const ps = pieces(r); return ps.length && ps.length === ps[0].n ? ps : null; };
   // the full picture: more pieces than a short answer may have, joined and checked on the phone's side
-  const r1 = await rpcCall(relay, phone, {method: "GET", path: "/v1/shots/" + name});
+  const r1 = await rpcCall(relay, phone, {method: "GET", path: "/v1/shots/" + name, pv: R.PROTOCOL});
   const ps = await until(() => whole(r1), 15000);
   assert.equal(ps[0].status, 200); assert.equal(ps[0].type, "image/jpeg");
   assert.ok(ps.length > R.RPC_MAX_CHUNKS, ps.length + " pieces");
@@ -880,7 +880,12 @@ test("picture answers: a 350 KB screenshot he sent goes bridge → relay → pho
   if (existsSync("/usr/bin/sips")) assert.ok(statSync(path.join(b.state, "thumbs")).isDirectory());
   // a picture too big even for a long answer: 413, never a cut-off picture
   writeFileSync(path.join(b.state, "shots", "2026-12-13T23-39-26-000Z.jpg"), jpg(600 * 1024));
-  const r4 = await rpcCall(relay, phone, {method: "GET", path: "/v1/shots/2026-12-13T23-39-26-000Z.jpg"});
+  // an app of protocol 1 (no pv, no ?thumb=1: the f0545b47 build) cannot read a long answer: 413, never 240 pieces
+  const r0 = await rpcCall(relay, phone, {method: "GET", path: "/v1/shots/" + name});
+  const old = await until(() => rpcReply(relay, phone, r0), 15000);
+  assert.equal(old.status, 413); assert.match(old.json.error.message, /update the app/);
+  assert.equal(pieces(r0).length, 1);
+  const r4 = await rpcCall(relay, phone, {method: "GET", path: "/v1/shots/2026-12-13T23-39-26-000Z.jpg", pv: R.PROTOCOL});
   const big = await until(() => rpcReply(relay, phone, r4), 15000);
   assert.equal(big.status, 413); assert.equal(big.json.error.code, "relay-size");
 });

@@ -122,6 +122,10 @@ export function resolveMerge(repo, ours, theirs, files, {log = () => {}} = {}) {
     const W = (...a) => git(wt.dir, ...a);
     W("-c", "rerere.enabled=false", "merge", "--no-ff", "--no-commit", "-q", theirs);   // exits 1 on the conflicts we settle below
     for (const f of files) {
+      // git merge itself may have settled the file already: a "merge=union" line in the merged side's .gitattributes
+      // (git merge-tree, run from the repo, did not see it). Then it has no conflict stages: keep git's result as it is
+      // (reading the missing stages as empty files once wrote an empty changelog).
+      if (!W("ls-files", "-u", "--", f).out) continue;
       const stage = n => gitRaw(wt.dir, "show", `:${n}:${f}`);
       if (isUnion(cfg, f)) {
         const tmp = fs.mkdtempSync(path.join(os.tmpdir(), "live-union-"));

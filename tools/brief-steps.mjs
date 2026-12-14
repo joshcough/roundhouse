@@ -1,19 +1,22 @@
-// tools/brief-steps.mjs: a worker's steps, read from its brief (to-do #301). The brief's first numbered list ("1. ...",
-// "2. ...", or "1) ...") in its first 8 KB becomes the Agents row's ordered steps, which the worker ticks with
-// --agent-step as it finishes each one. Plain text, no AI. Read by the hook (tools/bridge-hook.mjs, on the Agent spawn)
-// and by the bridge (an --agent-start brief). Lines between two numbered lines (wrapped text, sub-bullets) are skipped;
-// the list ends at the first number out of order. Fewer than 2 steps is no list: null.
+// tools/brief-steps.mjs: a worker's steps, read from its brief (to-do #301; #439). Plain text, no AI. Read by the hook
+// (tools/bridge-hook.mjs, on the Agent spawn) and by the bridge (an --agent-start brief); the worker ticks each with
+// --agent-step as it finishes it. In the brief's first 8 KB, the first of these that is there:
+//   1. its first numbered list ("1. ...", "2. ...", or "1) ..."): lines between two numbered lines (wrapped text,
+//      sub-bullets) are skipped; the list ends at the first number out of order. Fewer than 2 is no list.
+//   2. its first bullet list of to-dos ("- #414 Fix the tick", "* #415 ..."), one step per bullet; 2 or more.
+//   3. its "To-dos: #375, #439" line (briefTodos): one step per to-do, "To-do #375" (1 or more).
+// Else null.
 export const STEPS_MAX = 20;      // steps kept per row
 export const STEP_TEXT_MAX = 120; // characters per step
 
 const ITEM = /^\s{0,3}(\d{1,2})[.)]\s+(\S.*)$/;
+const TODO_BULLET = /^\s{0,3}[-*•]\s+(?:\*\*|__)?(#\d{1,9}\b.*)$/;
 const oneLine = s => s.replace(/\*\*|__|`/g, "").replace(/\s+/g, " ").trim();
 const clip = s => s.length <= STEP_TEXT_MAX ? s : s.slice(0, STEP_TEXT_MAX - 3).replace(/\s+\S*$/, "") + "...";
 
-export function briefSteps(prompt) {
-  if (typeof prompt !== "string" || !/\d[.)]\s/.test(prompt)) return null;
+function numbered(lines) {
   let steps = [];
-  for (const line of prompt.slice(0, 8192).split("\n")) {
+  for (const line of lines) {
     const m = ITEM.exec(line);
     if (!m) continue;
     const n = +m[1], text = clip(oneLine(m[2]));
@@ -22,4 +25,43 @@ export function briefSteps(prompt) {
     steps = n === 1 && text ? [text] : [];   // a lone "1." before it was not a list
   }
   return steps.length >= 2 ? steps : null;
+}
+
+// The first run of to-do bullets: other lines between two of them (wrapped text) are skipped; a heading or a blank line
+// after two or more ends it.
+function todoBullets(lines) {
+  let steps = [];
+  for (const line of lines) {
+    const m = TODO_BULLET.exec(line);
+    if (m) { const text = clip(oneLine(m[1])); if (text) steps.push(text); if (steps.length >= STEPS_MAX) break; continue; }
+    if (steps.length >= 2 && (!line.trim() || /^\s{0,3}(?:#|[-*•]\s|\d{1,2}[.)]\s)/.test(line))) break;
+    if (steps.length === 1 && /^\s{0,3}[-*•]\s/.test(line)) steps = []; // a lone to-do bullet in a plain list
+  }
+  return steps.length >= 2 ? steps : null;
+}
+
+export function briefSteps(prompt) {
+  if (typeof prompt !== "string") return null;
+  const lines = prompt.slice(0, 8192).split("\n");
+  if (/\d[.)]\s/.test(prompt)) { const s = numbered(lines); if (s) return s; }
+  if (/#\d/.test(prompt)) { const s = todoBullets(lines); if (s) return s; }
+  const ids = briefTodos(prompt);
+  return ids ? ids.slice(0, STEPS_MAX).map(n => "To-do #" + n) : null;
+}
+
+// The to-do rows a worker is on (instructions-to-code plan, item 1): one brief line "To-do: #41" or "To-do: #41, #42"
+// (also "To-dos:", "Todo:"), in the first 8 KB, holding only row numbers. Answers the numbers (at most 10), or null. A line
+// with any other words ("To-do: see below") is not one, so prose never links a row.
+export function briefTodos(prompt) {
+  if (typeof prompt !== "string" || !/to-?dos?:/i.test(prompt)) return null;
+  for (const line of prompt.slice(0, 8192).split("\n")) {
+    const m = /^\s*(?:[-*]\s*)?to-?dos?:\s*(.+?)\s*$/i.exec(line);
+    // to-do #400: a closing "(and #371)" / "(also covers #350 and #351)" adds the #numbers in it; its words are ignored
+    const paren = m ? /^(.*?)\s*\(([A-Za-z#\d\s,&]{1,120})\)\.?$/.exec(m[1]) : null;
+    const head = paren ? paren[1] : m && m[1], extra = paren ? (paren[2].match(/#\d{1,9}/g) || []).join(" ") : "";
+    if (!m || !/^#?\d{1,9}(?:\s*(?:,|and|&)?\s*#?\d{1,9})*\.?$/i.test(head)) continue;
+    const ids = [...new Set(((head + " " + extra).match(/\d{1,9}/g) || []).map(Number).filter(n => n > 0))].slice(0, 10);
+    if (ids.length) return ids;
+  }
+  return null;
 }

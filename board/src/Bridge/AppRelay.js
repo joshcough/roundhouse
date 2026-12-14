@@ -5,8 +5,9 @@
 //
 // What may go is checked here (appRefusal) before anything is sent: the board's routes (Link.js routeOk) and the
 // app's native ones (NATIVE_ROUTES, bridge/board.mjs APP_NATIVE_RELAY_ROUTES written out; tests/app-relay.test.mjs
-// holds both to tests/fixtures/parity/app-native-routes.json), a chat job's Stop (DELETE /v1/jobs/<id>) and a chat's
-// usage line (GET /v1/sessions/<key>) among them. A refused call is answered 403 here and sent nowhere.
+// holds both to tests/fixtures/parity/app-native-routes.json), a chat job's Stop (DELETE /v1/jobs/<id>), a chat's
+// usage line (GET /v1/sessions/<key>) and Write part (/v1/parts: start, read, cancel, kept) among them. A refused call is
+// answered 403 here and sent nowhere.
 // The bridge checks again (bridge/phonerelay.mjs rpcCheck, then its app-board gate).
 //
 // A chat turn (POST /v1/chat/completions) carries no stream through the relay: the bridge answers 202 {job} at once,
@@ -19,16 +20,22 @@ const enc = new TextEncoder(), dec = new TextDecoder();
 
 // bridge/board.mjs APP_NATIVE_RELAY_ROUTES and APP_NATIVE_RELAY_ID_ROUTES, written out.
 export const NATIVE_ROUTES = new Set(["GET /v1/jobs", "POST /v1/apns/register", "POST /v1/transcribe",
-  "POST /v1/chat/completions", "GET /v1/models", "GET /v1/inbox", "GET /v1/desk"]);
+  "POST /v1/chat/completions", "GET /v1/models", "GET /v1/inbox", "GET /v1/desk", "GET /v1/parts"]);
+const PARTS_JOB_RE = /^\/v1\/parts\/[0-9]{8}-[0-9]{6}-[a-z0-9]{4}$/;
 export const NATIVE_ID_ROUTES = [
   ["POST", /^\/v1\/transcribe\/[0-9]{8}-[0-9]{6}-[a-z0-9]{4}\/sent$/],
   ["GET", /^\/v1\/jobs\/[A-Za-z0-9_-][A-Za-z0-9_.-]{0,63}$/],
   ["DELETE", /^\/v1\/jobs\/[A-Za-z0-9_-][A-Za-z0-9_.-]{0,63}$/],
   ["GET", /^\/v1\/sessions\/(?!\.\.?$)[A-Za-z0-9._~%!$&'()*+,;=:@-]{1,480}$/],
+  ["GET", PARTS_JOB_RE], ["POST", PARTS_JOB_RE], ["DELETE", PARTS_JOB_RE],
+  ["POST", /^\/v1\/parts\/[0-9]{8}-[0-9]{6}-[a-z0-9]{4}\/kept$/],
 ];
 export const nativeRouteOk = (method, pathname) => NATIVE_ROUTES.has(method + " " + pathname) || NATIVE_ID_ROUTES.some(([m, re]) => m === method && re.test(pathname));
 
 export const CHAT_PATH = "/v1/chat/completions", CHAT_BODY_MAX = RPC_UPLOAD_MAX, JSON_BODY_MAX = 64 * 1024;
+// A Write part start (POST /v1/parts/<id>): the other parts' notes and the bars as text, up to the parts route's own cap
+// (bridge/phonerelay.mjs RPC_WRITE_PART_MAX).
+export const PART_BODY_MAX = 256 * 1024;
 export const DICTATION_TYPE = "application/x-nr-dictation";
 const JOB_RE = /^[A-Za-z0-9_-][A-Za-z0-9_.-]{0,63}$/;
 
@@ -41,7 +48,7 @@ export function songKey(raw) {
 
 // Why this call may not go through the relay, or null. call: {method, path, body: Uint8Array|null, type, song, job}.
 export function appRefusal({method, path, body = null, type = "application/json", song = null, job = null}) {
-  if (method !== "GET" && method !== "POST" && method !== "DELETE") return "only reads (GET), sends (POST) and a chat job's Stop (DELETE) go through the relay";
+  if (method !== "GET" && method !== "POST" && method !== "DELETE") return "only reads (GET), sends (POST) and a job's Stop (DELETE) go through the relay";
   if (typeof path !== "string" || !path.startsWith("/") || path.includes("#") || /[\n\r]/.test(path)) return "this call goes to another address, which the relay never reaches";
   const q = path.indexOf("?"), pathname = q < 0 ? path : path.slice(0, q);
   if (q >= 0 && !QUERY_RE.test(path.slice(q + 1))) return "the app may not do this through the relay";
@@ -54,7 +61,8 @@ export function appRefusal({method, path, body = null, type = "application/json"
   if (job != null && !JOB_RE.test(job)) return "bad job";
   if (body == null) return null;
   if (t !== "application/json") return "the app sends JSON through the relay";
-  if (body.length > (pathname === CHAT_PATH ? CHAT_BODY_MAX : JSON_BODY_MAX)) return pathname === CHAT_PATH ? "this conversation is too long to send through the relay: start a new chat" : "a message is at most 64 KB";
+  const part = PARTS_JOB_RE.test(pathname);
+  if (body.length > (pathname === CHAT_PATH ? CHAT_BODY_MAX : part ? PART_BODY_MAX : JSON_BODY_MAX)) return pathname === CHAT_PATH ? "this conversation is too long to send through the relay: start a new chat" : part ? "this part's request is too long to send through the relay (at most 256 KB): pick fewer bars" : "a message is at most 64 KB";
   let o; try { o = JSON.parse(dec.decode(body)); } catch (_) { o = null; }
   if (!o || typeof o !== "object" || Array.isArray(o)) return "the app sends a JSON object";
   if (pathname.startsWith("/v1/asks/") && Object.prototype.hasOwnProperty.call(o, "decision")) return "Allow / Deny through the relay is Phone approvals' (Face ID)";

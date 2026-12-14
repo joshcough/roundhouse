@@ -262,7 +262,8 @@
 // POST /v1/backup {key, doc, notes?, at} · GET /v1/backups?key=… ·
 // GET /v1/backups/<dir>/<file> · POST /v1/transcribe (dictation: one JSON line
 // {words, apple, app, seconds}, "\n", m4a|wav → {text, engine, ms, clip?}) ·
-// POST /v1/transcribe/<id>/sent (docs/transcribe.md) · PUT /v1/takes/<app>/<id>/<name> (raw body,
+// POST /v1/transcribe/<id>/sent (docs/transcribe.md) · GET /v1/parts, GET|POST|DELETE /v1/parts/<id>,
+// POST /v1/parts/<id>/kept (Write part, optional: docs/parts.md) · PUT /v1/takes/<app>/<id>/<name> (raw body,
 // streamed to disk under takes/; 409 over a different-size file) ·
 // GET /v1/takes/<app> · GET|DELETE /v1/sessions/:key (usage
 // {turns, tokens, cost, lastCompact}; DELETE drops the session id so the
@@ -371,6 +372,7 @@ import {runFeedback} from "./feedback.mjs";
 import {cliParse, cliHelp, cliWords, CliError} from "./cli.mjs";
 import {worktreeCleanup, worktreeProtected, worktreeSweep, worktreeSweepText} from "./worktrees.mjs";
 import {createTranscribe} from "./transcribe.mjs";
+import {createParts} from "./parts.mjs";
 import {createAwake, awakeSetting, awakeRowCounts} from "./awake.mjs";
 import {boardKeyAt, rotateBoardKeySetting, keyEquals, BOARD_FILES, boardFileHeaders, staticError, isForeignNavigation, OPEN_PAGE, isDocumentLoad, fillKey, boardRouteOk, keyedHeaderError, boardAppOf, BOARD_BODY_MAX, boardMessage, rateGate, boardThread, isIpHost, boardLocalRedirect, tickText, boardTodoAction, boardAnswer, boardReact, buildReader, BOARD_SHOT_MAX, BOARD_SHOTS_PER_MIN, boardShotType, BOARD_TICKS_PER_MIN, BOARD_ANSWERS_PER_MIN, BOARD_REACTS_PER_MIN, INBOX_REACTS_PER_MIN, APP_BOARD_HEADER, appBoardHeaderError, appBoardRouteOk, appNativeRelayRouteOk, appBoardAppOf, servedQuote} from "./board.mjs";
 import {confirmText, runConfirm, boardDecision, CONFIRMS_PER_MIN, runCodeEntry} from "./macconfirm.mjs";
@@ -2107,6 +2109,17 @@ const transcribe = createTranscribe({dir: TRANSCRIBE_DIR, bin: process.env.BRIDG
 transcribe.startupCleanup(); setInterval(() => transcribe.sweep(), 3600e3).unref();
 process.once("exit", () => transcribe.stop("bridge exit")); // the warm engine holds 1.6 GB; never leave it behind
 for (const sig of ["SIGTERM", "SIGINT", "SIGHUP"]) if (!process.listenerCount(sig)) process.once(sig, () => { transcribe.stop("bridge " + sig); process.exit(128 + os.constants.signals[sig]); });
+// Write part (optional; bridge/parts.mjs, docs/parts.md): the note model (bridge/parts/note_model.py, engine from
+// bridge/parts/install.sh → <state>/parts/engine.json) or a one-shot Claude child writes takes of one part.
+// BRIDGE_PARTS_DIR/_PY/_SCRIPT point elsewhere (tests: node + a fake runner); the Agents row is applied in process.
+const PARTS_DIR = process.env.BRIDGE_PARTS_DIR || path.join(STATE_DIR, "parts");
+const partsAgent = body => { const box = agentsLoad(AGENTS_FILE); agentsSweep(box); agentsApply(box, body); saveAgents(box); };
+const partsClaudeMs = +process.env.BRIDGE_PARTS_CLAUDE_MS || 0;
+const parts = createParts({dir: PARTS_DIR, engineFile: path.join(PARTS_DIR, "engine.json"), py: process.env.BRIDGE_PARTS_PY === "node" ? process.execPath : process.env.BRIDGE_PARTS_PY || null,
+  script: process.env.BRIDGE_PARTS_SCRIPT || new URL("./parts/note_model.py", import.meta.url).pathname, claudeBin: CLAUDE_BIN, childEnv, claudeOk: () => claudeOk,
+  agentEvent: partsAgent, writerSys: profile.sys && profile.sys.part || undefined, noTaskpolicy: !!process.env.BRIDGE_PARTS_NO_TASKPOLICY,
+  amtTakeMs: +process.env.BRIDGE_PARTS_TAKE_MS || undefined, claudeMs: partsClaudeMs ? {sonnet: partsClaudeMs, opus: partsClaudeMs, fable: partsClaudeMs} : undefined});
+parts.startupCleanup(); parts.sweep(); setInterval(() => parts.sweep(), 3600e3).unref();
 const ASK_MAX_MS = 31 * 60 * 1000, GRANT_MS = +process.env.BRIDGE_GRANT_MS || 10 * 60 * 1000; // BRIDGE_GRANT_MS: tests only
 const csv = v => String(v || "").split(",").map(x => x.trim()).filter(Boolean);
 const APPROVER = process.env.BRIDGE_APPROVER || "", APPROVER_IPS = csv(process.env.BRIDGE_APPROVER_IPS); // the tailnet login and device addresses a decision must come from
@@ -3505,8 +3518,9 @@ const server = http.createServer(async (req, res) => {
   }
   if (!authorized(req)) return json(res, 401, {error: {message: "this bridge wants its token"}});
   if (req.method === "GET" && url.pathname === "/v1/models") { const {models} = await listModels(); return json(res, 200, {object: "list", data: models}); }
-  if (req.method === "GET" && url.pathname === "/v1/jobs") return json(res, 200, {ok: true, running: [...jobs.values()].filter(j => j.status === "running").length, inbox: true, terminal: true, terminalLive: terminalReachable(), desk: true, sessions: true, transcribe: transcribe.installed()});
+  if (req.method === "GET" && url.pathname === "/v1/jobs") return json(res, 200, {ok: true, running: [...jobs.values()].filter(j => j.status === "running").length, inbox: true, terminal: true, terminalLive: terminalReachable(), desk: true, sessions: true, transcribe: transcribe.installed(), parts: parts.installed()});
   if (url.pathname.startsWith("/v1/transcribe") && await transcribe.handle(req, res, url, {json})) return; // POST /v1/transcribe, /v1/transcribe/:id/sent
+  if ((url.pathname === "/v1/parts" || url.pathname.startsWith("/v1/parts/")) && await parts.handle(req, res, url, {json, waitMax: req.phoneRpc ? 10 : 30})) return; // Write part: /v1/parts, /v1/parts/:id[/kept]
   const sm = url.pathname.match(/^\/v1\/sessions\/([^/]+)(\/compact)?$/); // session controls: usage + Clear-really-resets + Compact
   if (sm) {
     const key = sanitizeSongKey(decodeURIComponent(sm[1])) || "default"; // the exact rule songKeyOf applies to x-nr-song, so the same chat always lands on the same row
@@ -4556,6 +4570,7 @@ server.listen(PORT, HOST, async () => {
     `\n  models now:  ${models.map(m => m.id).join(", ") || "(none reachable)"}` +
     `\n  jobs:        ${JOBS_DIR}, kept ${KEEP_MS / 3600000}h after fetch` +
     `\n  takes:       ${TAKES_DIR} (PUT /v1/takes/<app>/<id>/<name>, never pruned)` +
+    `\n  parts:       ${PARTS_DIR} (note model ${parts.installed() ? "installed" : "NOT installed: bridge/parts/install.sh"}; Claude writers ${claudeOk ? "yes" : "no"})` +
     `\n  transcribe:  ${TRANSCRIBE_DIR} (${transcribe.installed() ? "engine installed" + (transcribe.statusField().keep ? ", keeps " + transcribe.statusField().keep + " clips" : "") : "NOT installed: bridge/transcribe/install.sh"})` +
     `\n  sessions:    ${SESSIONS_FILE} (one Claude Code session per chat) · inbox: ${INBOX_FILE} (--say "text")`);
 });

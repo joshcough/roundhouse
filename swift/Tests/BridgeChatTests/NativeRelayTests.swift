@@ -42,6 +42,11 @@ final class NativeRelayTests: XCTestCase {
             .init(method: "DELETE", path: "/v1/jobs/j1"),                                              // Stop (to-do #369)
             .init(method: "GET", path: "/v1/sessions/\(BridgeClient.escape("Song: x/y.mid"))"),       // a chat's usage line (to-do #369)
             .init(method: "GET", path: "/v1/sessions/song:a?turns=1"),
+            .init(method: "GET", path: "/v1/parts"),                                                  // Write part (to-do #443)
+            .init(method: "POST", path: "/v1/parts/20261204-141502-a1b2", body: json(["pad": String(repeating: "a", count: 200 * 1024)])),   // a start: up to 256 KB
+            .init(method: "GET", path: "/v1/parts/20261204-141502-a1b2?wait=10"),
+            .init(method: "DELETE", path: "/v1/parts/20261204-141502-a1b2"),
+            .init(method: "POST", path: "/v1/parts/20261204-141502-a1b2/kept", body: json(["take": 1])),
         ]
         for c in ok { XCTAssertNil(NativeRelay.refusal(c), "\(c.method) \(c.path ?? "nil")") }
         let refused: [NativeRelayCall] = [
@@ -64,6 +69,9 @@ final class NativeRelayTests: XCTestCase {
             .init(method: "POST", path: "/v1/transcribe", body: Data(count: PhoneRelay.rpcUploadMax + 1), contentType: NativeRelay.dictationType),
             .init(method: "GET", path: "/v1/todos?since=1#x"),
             .init(method: "GET", path: "/v1/todos?since=<x>"),
+            .init(method: "POST", path: "/v1/parts/20261204-141502-a1b2", body: json(["pad": String(repeating: "a", count: NativeRelay.partBodyMax)])),
+            .init(method: "POST", path: "/v1/parts/20261204-141502-a1b2/kept", body: json(["pad": String(repeating: "a", count: 100 * 1024)])),   // only a start is long
+            .init(method: "POST", path: "/v1/parts", body: json([:])),
         ]
         for c in refused { XCTAssertNotNil(NativeRelay.refusal(c), "\(c.method) \(c.path ?? "nil")") }
     }

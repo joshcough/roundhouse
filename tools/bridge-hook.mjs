@@ -696,21 +696,51 @@ function gitPlace(dir) {
   if (head && head !== "HEAD") out.branch = head.slice(0, 200);
   return out;
 }
-// Where a worker will work, from its brief (#2009): one "Worktree: <abs path>" with "Branch: <name>" on the same line or
-// the next or previous one, in the first 8 KB of the prompt. Only these fields leave here; the bridge checks them again
-// (agents.mjs agentLinks). The repo is the main checkout's folder name when <worktree>/.git is a linked worktree's file
-// (a stat and one small read of a plain file, no git call: the hook runs on every tool call); a worktree not made yet gets its repo at the stop.
+// Where a worker will work, from its brief (#2009; to-do #400): the first "Worktree:" / "Worktrees:" line in the first
+// 8 KB that names an absolute path, with "Branch: <name>" (or "(branch <name>") on the same line or the next or previous
+// one. Briefs seen: "Worktree: X Branch: Y", "Worktree: `X`.", "Worktrees: X (branch Y from origin/main) and, only if
+// needed, Z", "Worktree: an old worktree X exists ...: remove it ..., then create Z on branch Y". The worktree is the path
+// after "create"/"make"/"new" when the line has one (the old one is only removed), else the first path; every path the
+// line names goes as `worktrees` too, so a worker ticking from any of them finds its row (agents.mjs placeRow). Only
+// these fields leave here; the bridge checks them again (agents.mjs agentLinks). The repo is the main checkout's folder
+// name when <worktree>/.git is a linked worktree's file (a stat and one small read of a plain file, no git call: the hook
+// runs on every tool call); a worktree not made yet gets its repo at the stop.
 const PLACE_RX = {worktree: /^\/[A-Za-z0-9._\/-]{1,299}$/, branch: /^[A-Za-z0-9_][A-Za-z0-9._\/-]{0,199}$/, repo: /^[A-Za-z0-9_][A-Za-z0-9._\/-]{0,99}$/};
 const placeOk = (k, v) => PLACE_RX[k].test(v) && !v.split("/").includes("..") && !/\.\.|\/\/|^-/.test(v);
 const fieldIn = (line, word) => { const m = new RegExp("\\b" + word + ":\\s*[`'\"]?([^\\s`'\"]+)", "i").exec(line); return m ? m[1].replace(/[.,;:)\]]+$/, "") : ""; };
+const BRANCH_STOP = new Set(["from", "of", "on", "the", "a", "an", "name", "is", "off", "per", "to"]);
+const branchIn = line => {
+  const f = fieldIn(line, "Branch");
+  if (f) return f;
+  const m = /\(\s*(?:on\s+)?branch\s+[`'"]?([A-Za-z0-9_][A-Za-z0-9._\/-]*)|\bon\s+branch\s+[`'"]?([A-Za-z0-9_][A-Za-z0-9._\/-]*)/i.exec(line || "");
+  const v = m ? (m[1] || m[2]).replace(/[.,;:)\]]+$/, "") : "";
+  return v && !BRANCH_STOP.has(v.toLowerCase()) ? v : "";
+};
+// The absolute paths a "Worktree:" line names after its label, in order, each whole word checked (a word with $( or ..
+// is none); null when the line has no such label.
+function worktreeLinePaths(line) {
+  const m = /\bworktrees?:/i.exec(line);
+  if (!m) return null;
+  const rest = line.slice(m.index + m[0].length), out = [];
+  const rx = /(^|[\s(`'"])(\/[^\s`'"()]*)/g;
+  for (let x; (x = rx.exec(rest));) {
+    const p = x[2].replace(/[.,;:\]]+$/, "");
+    if (/(?:^|\s)-C\s*$/.test(rest.slice(0, x.index + x[1].length))) continue; // git -C <main checkout>: where a command runs, not the worktree
+    if (placeOk("worktree", p) && !out.some(o => o.p === p)) out.push({p, at: x.index});
+  }
+  return {rest, paths: out};
+}
 function briefPlace(prompt) {
-  if (typeof prompt !== "string" || !prompt.includes("orktree:")) return null;
+  if (typeof prompt !== "string" || !/orktrees?:/i.test(prompt)) return null;
   const lines = prompt.slice(0, 8192).split("\n");
   for (let i = 0; i < lines.length; i++) {
-    const worktree = fieldIn(lines[i], "Worktree");
-    if (!worktree || !placeOk("worktree", worktree)) continue; // prose before the line ("the worktree: see below") does not hide it
-    const branch = [lines[i], lines[i + 1], lines[i - 1]].map(l => l == null ? "" : fieldIn(l, "Branch")).find(Boolean) || "";
-    const out = {worktree, ...(branch && placeOk("branch", branch) ? {branch} : {})};
+    const found = worktreeLinePaths(lines[i]);
+    if (!found || !found.paths.length) continue; // prose before the line ("the worktree: see below") does not hide it
+    const made = found.paths.filter(o => /\b(?:create|creating|make|new|add|then use)\b[^/]*$/i.test(found.rest.slice(0, o.at + 1).split(/[,;]\s*(?=then\b)/i).pop().slice(-60)));
+    const worktree = (made.length ? made[made.length - 1] : found.paths[0]).p;
+    const branch = [lines[i], lines[i + 1], lines[i - 1]].map(l => l == null ? "" : branchIn(l)).find(Boolean) || "";
+    const all = found.paths.map(o => o.p).slice(0, 4);
+    const out = {worktree, ...(branch && placeOk("branch", branch) ? {branch} : {}), ...(all.length > 1 ? {worktrees: all} : {})};
     if (rootOf(worktree)) {
       try {
         const file = path.join(worktree, ".git"), st = fs.statSync(file);
@@ -724,6 +754,47 @@ function briefPlace(prompt) {
   }
   return null;
 }
+// A worker's own Bash that makes a worktree (to-do #400: a brief may name none, or a template like <repo>-wt/x): the
+// path of each `git [-C dir] worktree add [options] <path>` in the command, made absolute against -C or the cwd, and the
+// -b/-B branch. Plain text, nothing runs. null when the command has none (or the path is not a clean absolute one).
+const WT_ADD_VALUE = new Set(["-b", "-B", "--reason", "--orphan"]);
+function worktreeAdd(cmd, cwd) {
+  const s = String(cmd || "");
+  if (!/worktree\s+add\b/.test(s)) return null;
+  for (const seg of s.split(/&&|\|\||;|\n|\|/)) {
+    const w = seg.trim().split(/\s+/).map(x => x.replace(/^["']|["']$/g, ""));
+    if (w[0] === "cd" && w[1]) { cwd = /[$`~*?]/.test(w[1]) ? "" : path.isAbsolute(w[1]) ? w[1] : typeof cwd === "string" && path.isAbsolute(cwd) ? path.resolve(cwd, w[1]) : ""; continue; } // cd <dir> && git worktree add <rel>
+    const g = w.indexOf("git"), wt = w.indexOf("worktree");
+    if (g < 0 || wt < g || w[wt + 1] !== "add") continue;
+    let dir = "";
+    for (let k = g + 1; k < wt; k++) if (w[k] === "-C" && w[k + 1]) dir = w[++k];
+    let branch = "", target = "";
+    for (let k = wt + 2; k < w.length; k++) {
+      const x = w[k];
+      if (WT_ADD_VALUE.has(x)) { if (x === "-b" || x === "-B") branch = w[k + 1] || ""; k++; continue; }
+      if (x.startsWith("-")) continue;
+      target = x; break;
+    }
+    if (!target || /[$`*?~]/.test(target) || /[$`]/.test(dir)) continue;
+    const base = dir ? (path.isAbsolute(dir) ? dir : typeof cwd === "string" && path.isAbsolute(cwd) ? path.resolve(cwd, dir) : "") : typeof cwd === "string" ? cwd : "";
+    const abs = path.isAbsolute(target) ? path.resolve(target) : base && path.isAbsolute(base) ? path.resolve(base, target) : "";
+    if (!abs || !placeOk("worktree", abs)) continue;
+    return {worktree: abs, ...(branch && placeOk("branch", branch) ? {branch} : {})};
+  }
+  return null;
+}
+// A worker's own tick (to-do #400): `--agent-step <worktree|.|--self> <n> [--undo]` in its Bash. The hook knows which
+// agent runs it, so the bridge ticks that agent's row whatever path it names (a path no row has was the bug). A row id
+// instead of a path is left to the CLI (it may be another row). {n, undo?, path?} or null.
+function stepTick(cmd, cwd) {
+  const m = /--agent-step\s+(--self|\.|\.\/|\/[^\s;&|'"`]*|["'](\/[^"']*)["'])\s+#?(\d{1,3})\b([^;&|\n]*)/.exec(String(cmd || ""));
+  if (!m) return null;
+  const n = +m[3];
+  if (!(n >= 1)) return null;
+  const raw = m[2] || m[1], p = raw === "--self" || raw === "." || raw === "./" ? (typeof cwd === "string" ? cwd : "") : raw;
+  const abs = p && path.isAbsolute(p) ? path.resolve(p) : "";
+  return {n, ...(/(^|\s)--undo\b/.test(m[4] || "") ? {undo: true} : {}), ...(abs && placeOk("worktree", abs) ? {path: abs} : {})};
+}
 // The to-do rows a worker is on (instructions-to-code plan, item 1): one brief line "To-do: #41" or "To-do: #41, #42"
 // (also "To-dos:", "Todo:"), in the first 8 KB, holding only row numbers. Answers the numbers (at most 10), or null. A line
 // with any other words ("To-do: see below") is not one, so prose never links a row.
@@ -731,8 +802,11 @@ function briefTodos(prompt) {
   if (typeof prompt !== "string" || !/to-?dos?:/i.test(prompt)) return null;
   for (const line of prompt.slice(0, 8192).split("\n")) {
     const m = /^\s*(?:[-*]\s*)?to-?dos?:\s*(.+?)\s*$/i.exec(line);
-    if (!m || !/^#?\d{1,9}(?:\s*(?:,|and|&)?\s*#?\d{1,9})*\.?$/i.test(m[1])) continue;
-    const ids = [...new Set((m[1].match(/\d{1,9}/g) || []).map(Number).filter(n => n > 0))].slice(0, 10);
+    // to-do #400: a closing "(and #371)" / "(also covers #350 and #351)" adds the #numbers in it; its words are ignored
+    const paren = m ? /^(.*?)\s*\(([A-Za-z#\d\s,&]{1,120})\)\.?$/.exec(m[1]) : null;
+    const head = paren ? paren[1] : m && m[1], extra = paren ? (paren[2].match(/#\d{1,9}/g) || []).join(" ") : "";
+    if (!m || !/^#?\d{1,9}(?:\s*(?:,|and|&)?\s*#?\d{1,9})*\.?$/i.test(head)) continue;
+    const ids = [...new Set(((head + " " + extra).match(/\d{1,9}/g) || []).map(Number).filter(n => n > 0))].slice(0, 10);
     if (ids.length) return ids;
   }
   return null;
@@ -763,7 +837,7 @@ function agentEvent(ev) {
     if (tool !== "Bash" && !stepDue(me)) return null;
     // an edited file under the tree names the checkout the agent works in (a subagent's cwd is its session's, capture 2026-12-03)
     const file = /^(Edit|MultiEdit|Write|NotebookEdit)$/.test(tool) ? String(input.file_path || input.notebook_path || "") : "";
-    return {event: "activity", agentId: me, what: stepOf(tool, input), ...(file && rootOf(path.resolve(file)) ? {file: path.resolve(file).slice(0, 1000)} : {}), ...(tool === "Bash" && ciWait(input.command) ? {ci: true} : {})};
+    return {event: "activity", agentId: me, what: stepOf(tool, input), ...(file && rootOf(path.resolve(file)) ? {file: path.resolve(file).slice(0, 1000)} : {}), ...(tool === "Bash" && ciWait(input.command) ? {ci: true} : {}), ...bashPlaceStep(tool, input, ev.cwd)};
   }
   if (e === "PostToolUse") {
     const r = ev.tool_response && typeof ev.tool_response === "object" ? ev.tool_response : {};
@@ -780,6 +854,12 @@ function agentEvent(ev) {
     if (BG_TOOLS.has(tool)) { const t = bgStarted(ev); if (t && session && !t.ignore) markSeen(session); return t && session && {event: "task", session, ...t, ...(me && !t.ignore ? {agentId: me} : {})}; }
   }
   return null;
+}
+// A worker's Bash that makes a worktree or ticks a step (to-do #400): {place?, step?} for its activity event.
+function bashPlaceStep(tool, input, cwd) {
+  if (tool !== "Bash") return {};
+  const place = worktreeAdd(input.command, cwd), step = stepTick(input.command, cwd);
+  return {...(place ? {place} : {}), ...(step ? {step} : {})};
 }
 // The Claude Code process of this session: the hook's parent, but only when <config dir>/sessions/<ppid>.json names the
 // session (Claude Code writes one per running session). Else 0: the bridge then never ends rows on this session's pid.

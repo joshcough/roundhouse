@@ -94,6 +94,25 @@ test("CI: every job on a push to main, on every pull request and by hand; each S
   assert.match(job("ios-app"), /\.\.\/tools\/unittest\.sh/, "the app's unit tests run on a simulator (to-do #316)");
 });
 
+test("CI: macOS runners only when needed, so a job GitHub never places cannot paint an untouched run red", () => {
+  const yml = read(".github/workflows/test.yml");
+  const job = name => yml.split(`\n  ${name}:\n`)[1]?.split(/\n  [a-z-]+:\n/)[0] ?? "";
+  const mac = [...yml.split("\njobs:\n")[1].matchAll(/^  ([a-z-]+):$/gm)].map(m => m[1]).filter(n => /runs-on: macos-/.test(job(n)));
+  assert.deepEqual(mac.sort(), ["install", "ios-app", "swift", "swift-vendor"], "the macOS jobs");
+  for (const n of mac) assert.match(job(n), /needs: changes\n\s+if: needs\.changes\.outputs\.[a-z]+ == 'true'\n/, `${n} hangs on the changes job`);
+  const changes = job("changes");
+  assert.match(changes, /install: \$\{\{ steps\.diff\.outputs\.install \}\}/);
+  assert.ok(changes.split("\n").some(l => l.includes("watch install ") && l.includes("install\\.sh") && l.includes("tools/(install-agent-console")), "install watches the installer");
+  assert.doesNotMatch(changes.split("\n").find(l => l.includes("watch install ")), /docs\/|claude\//, "doc and skill text edits do not ask for a macOS runner");
+  assert.match(changes, /--diff-filter=DR/, "a deleted or renamed file runs the installer job (it names files across the checkout)");
+  // A push to main that a merged PR brought in: that PR's run already ran the macOS jobs on the same change.
+  assert.match(changes, /commits\/\$GITHUB_SHA\/pulls/);
+  assert.match(changes, /if \[ "\$none" = true \]; then hit=false/);
+  assert.match(changes, /pull-requests: read/);
+  // The installer's dry run (macOS only) checks docs/setup.md documents it; that line is now checked here, on every shard.
+  assert.match(read("docs/setup.md"), /install\.sh --dry-run/, "docs/setup.md still documents the dry run");
+});
+
 // board/tools/shots.mjs (code review of #2008): a "browser" that starts but never opens its DevTools port. It writes its
 // pid and its --user-data-dir where the test can read them, then waits.
 function fakeBrowser() {

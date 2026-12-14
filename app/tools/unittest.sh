@@ -4,6 +4,7 @@
 #   tools/unittest.sh <Class>[/<test>]   one class or test
 #   SIM=<udid> tools/unittest.sh         another simulator (default: a booted iPhone, else the first available one; tools/pick-sim.sh)
 #   BUILD_ARGS="K=V ..." tools/unittest.sh   extra xcodebuild arguments for the build (CI: no index store, compilation caching)
+#   NICE=0 tools/unittest.sh            xcodebuild's nice level (default 10, to keep a Mac someone works on responsive)
 #   BUILD_DEST="generic/platform=iOS Simulator" tools/unittest.sh   build for that destination, not the simulator itself (CI: a
 #                                     build for the booting simulator sat ~3 minutes before it began; with ARCHS=arm64 in BUILD_ARGS)
 set -eo pipefail
@@ -20,7 +21,7 @@ xcrun simctl bootstatus "$SIM" -b >/dev/null 2>&1 & booting=$!
 mkdir -p "$DD"; LOGS="$(cd "$DD" && pwd)"
 read -ra EXTRA <<<"${BUILD_ARGS:-}"
 started=$SECONDS
-if ! nice -n 10 xcodebuild -project RoundhouseChat.xcodeproj -scheme RoundhouseChat -destination "${BUILD_DEST:-id=$SIM}" -derivedDataPath "$DD" \
+if ! nice -n "${NICE:-10}" xcodebuild -project RoundhouseChat.xcodeproj -scheme RoundhouseChat -destination "${BUILD_DEST:-id=$SIM}" -derivedDataPath "$DD" \
   build-for-testing CODE_SIGNING_ALLOWED=NO ${EXTRA[@]+"${EXTRA[@]}"} >"$LOGS/build.log" 2>&1; then
   grep -E "error:" "$LOGS/build.log" | head -40 || true
   echo "TEST BUILD FAILED (log: $LOGS/build.log)"; exit 1
@@ -30,7 +31,7 @@ waited=$SECONDS; wait "$booting" || true   # bootstatus -b boots it and returns 
 echo "simulator ready ($((SECONDS - waited))s after the build)"
 status=0
 started=$SECONDS
-nice -n 10 xcodebuild -project RoundhouseChat.xcodeproj -scheme RoundhouseChat -destination "id=$SIM" -derivedDataPath "$DD" \
+nice -n "${NICE:-10}" xcodebuild -project RoundhouseChat.xcodeproj -scheme RoundhouseChat -destination "id=$SIM" -derivedDataPath "$DD" \
   test-without-building -only-testing:"$ONLY" >"$LOGS/test.log" 2>&1 || status=$?
 grep -E "error:|Test Case .*(passed|failed)|TEST EXECUTE|\.xcresult$" "$LOGS/test.log" || true
 passed=$(grep -cE "Test Case .*passed" "$LOGS/test.log" || true)

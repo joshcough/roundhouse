@@ -147,9 +147,10 @@ jobs:
     # They used to crash the test host (to-do #316: a second BridgeChat copy in the test bundle). UI tests are built, not run.
     # Also the vendor check (bridgechat-sync.sh --check: hashes, board stamp, and the usage strings App/Sources needs).
     # Speed (to-do #363): no index store (CI never opens the project) and Xcode's compilation caching, which keys each compile
-    # by its inputs' content, so the DerivedData cache is reused across checkouts (plain incremental builds are not: every
-    # file is new to the build system after a fresh checkout).
-    # unittest.sh boots the simulator while it builds (a cold boot took ~3 minutes before the build even began).
+    # by its inputs' content, so its cache is reused across checkouts (a restored DerivedData is not: every file is new to the
+    # build system after a fresh checkout).
+    # unittest.sh boots the simulator while it builds for the generic simulator (a build aimed at the booting simulator sat
+    # ~3 minutes before it began); the first boot of a fresh runner's simulator takes minutes of CPU either way.
     needs: changes
     if: needs.changes.outputs.app == 'true'
     runs-on: macos-26
@@ -160,30 +161,25 @@ jobs:
       - run: ../tools/bridgechat-sync.sh --check
       - id: xcode
         run: echo "version=$(xcodebuild -version | tr -s ' \n' '-')" >> "$GITHUB_OUTPUT"
+      # Only the content-addressed caches (compilation outputs, modules): the build itself starts clean every time.
       - uses: actions/cache@v4
         with:
-          path: app/App/build/ci
-          key: dd-${{ runner.os }}-${{ steps.xcode.outputs.version }}-${{ hashFiles('app/App/project.yml', 'app/App/Sources/**', 'app/App/Tests/**', 'app/App/UITests/**', 'app/vendor/BridgeChat/**/*.swift', 'app/vendor/RoundhouseUI/**/*.swift') }}
-          restore-keys: dd-${{ runner.os }}-${{ steps.xcode.outputs.version }}-
+          path: |
+            app/App/build/ci/CompilationCache.noindex
+            app/App/build/ci/ModuleCache.noindex
+          key: cas-${{ runner.os }}-${{ steps.xcode.outputs.version }}-${{ hashFiles('app/App/project.yml', 'app/App/Sources/**', 'app/App/Tests/**', 'app/App/UITests/**', 'app/vendor/BridgeChat/**/*.swift', 'app/vendor/RoundhouseUI/**/*.swift') }}
+          restore-keys: cas-${{ runner.os }}-${{ steps.xcode.outputs.version }}-
       - run: command -v xcodegen || brew install xcodegen
       - run: |
           [ -f Sources/Secrets.swift ] || printf 'enum Secrets {\n    static let bridgeURL: String? = nil\n}\n' > Sources/Secrets.swift
           xcodegen generate
-      - run: |   # (experiment) keep only the content-addressed caches from the restored DerivedData
-          [ -d build/ci ] && find build/ci -mindepth 1 -maxdepth 1 ! -name CompilationCache.noindex ! -name ModuleCache.noindex -print -exec rm -rf {} + || true
-          du -sh build/ci/* 2>/dev/null || true
       - env:
           BUILD_ARGS: COMPILER_INDEX_STORE_ENABLE=NO COMPILATION_CACHE_ENABLE_CACHING=YES ARCHS=arm64 -showBuildTimingSummary
           BUILD_DEST: generic/platform=iOS Simulator
+          NICE: "0"   # the first boot of the simulator runs beside the build; the build must not yield to it
         run: |
           xcodebuild -version
-          mkdir -p build/ci; : > build/ci/build.log
-          (sleep 70; p=$(pgrep -n xcodebuild); sample "$p" 3 -file "$RUNNER_TEMP/sample1.txt"; sleep 40; p=$(pgrep -n xcodebuild); sample "$p" 3 -file "$RUNNER_TEMP/sample2.txt"; ps axo pid,ppid,etime,pcpu,command > "$RUNNER_TEMP/ps.txt") &
-          (tail -F build/ci/build.log 2>/dev/null | while IFS= read -r l; do echo "$(date +%T) $l"; done > "$RUNNER_TEMP/build-ts.log") &
-          if ! NSUnbufferedIO=YES DERIVED=build/ci ../tools/unittest.sh; then
+          if ! DERIVED=build/ci ../tools/unittest.sh; then
             tail -40 build/ci/test.log 2>/dev/null || tail -30 build/ci/build.log; exit 1
           fi
           sed -n '/Build Timing Summary/,$p' build/ci/build.log | head -40
-      - if: always()
-        uses: actions/upload-artifact@v4
-        with: { name: ios-build-log, path: "${{ runner.temp }}/*.txt\n${{ runner.temp }}/build-ts.log" }

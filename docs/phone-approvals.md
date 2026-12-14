@@ -213,9 +213,21 @@ relay too:
 Push needs nothing to reach the bridge: the bridge sends to Apple (APNs) itself, outbound, with the key from
 [apns.md](apns.md). Only the phone's registration (its device token) has to reach the bridge, and it now goes through
 the relay. So with push set up on the Mac, cards and notes arrive as pushes while the app is closed, no Tailscale, no
-new key. What does not work over the relay: **Allow / Deny on the notification itself**: it decides on the decision
-listener, which the relay cannot reach, so it fails and posts "Couldn't send: open Roundhouse"; the tap opens the app on
-Phone approvals, where Face ID decides.
+new key.
+
+**Allow / Deny on the notification itself** (to-do #337). A device that registered through the relay (the bridge sees
+its registration arrive as an rpc, or the app says `road: "relay"`) gets its cards with category `NR_ASK_APP` instead of
+`NR_ASK`. The answer must be signed by the approve key, a Secure Enclave key that needs Face ID for every signature;
+iOS shows Face ID only to an app in front, so a button that runs in the background cannot sign it. So both of
+`NR_ASK_APP`'s buttons open the app (Allow also asks for the device to be unlocked first): the app comes up on that card's
+profile, opens the cards sheet on that card and starts the answer you pressed at once, so Face ID is the only step left.
+If the card has not come through the relay within 15 s, the sheet says it was already answered or expired; a card whose
+text was cut can only be denied there, as in the list. A device that reaches the bridge directly keeps `NR_ASK`, decided
+in the background on the decision listener, as before. Nothing about what may approve changes: every answer is still
+signed by the approve key behind Face ID and bound to the exact prompt the device received.
+
+What is not proved on a device yet: iOS starting the app in front from a button with `.foreground` while the phone is
+locked, and Face ID showing straight after; the simulator has no push and no Secure Enclave.
 
 Options looked at and left:
 
@@ -224,8 +236,31 @@ Options looked at and left:
   bridge pushes itself; worth it only for a Mac without an APNs key.
 - **Local notifications from the held-open socket while the app is in the background.** iOS suspends a backgrounded
   app within seconds and closes its sockets; no background mode keeps a WebSocket open for this. It cannot work.
-- **Allow from the notification through the relay.** The answer must be signed by the approve key, which needs Face ID
-  in the app; a notification action cannot show it reliably. Left for later.
+- **Allow signed in the background.** The approve key needs Face ID for every signature (`biometryCurrentSet`), which a
+  background button cannot show. A second key usable after unlock alone would make "unlocked phone" enough to approve,
+  which the threat model above rules out (a thief with your unlocked phone cannot approve), so the buttons open the app.
+- **A Notification Service Extension** to add the profile's name on the phone: a new target and bundle id. The bridge
+  puts the name on the push instead (next section).
+
+### Several profiles (to-do #329)
+
+With more than one profile (Settings › Profiles), every profile's bridge keeps pushing to the device: switching profiles
+does not unregister the one you leave. Each registration names its profile (`profile`, the app's id for it) and `label`
+(its name), and the bridge puts the name on every push to that device as the alert's subtitle ("Work") and the id beside
+`aps`. A tap on a push from a profile that is not live makes that profile live first, then opens what the push is about;
+Allow / Deny from a direct profile that is not live goes straight to that profile's address, never through the live
+profile's relay. A note from the live profile is hidden while the app is in front (the chat shows it); a note from
+another profile shows.
+
+Each profile has its own **Notifications** switch in Settings › Profiles (on by default). Off registers the device with
+that bridge as `muted` (kept, never pushed to); on registers it again. For a profile that is not live, the app tells its
+bridge at once on that profile's own road (its address, or a one-off channel over its own relay pairing, held in memory
+and closed after the call); if that bridge cannot be reached, Settings says so and it hears it the next time the profile
+is live. Renaming a profile re-registers it with the new name; deleting one sends `forget: true`, which drops the device
+from that bridge's list. The app's own Notifications switch (This device) still mutes every profile.
+
+The icon's badge is the count the live profile's bridge last gave: badges are per bridge, and the bridges do not add up
+their counts.
 
 **It needs your own relay** (next section). ntfy.sh allows about one request per 5 seconds per address, which is fine
 for approvals and far too slow for the board: with the relay left at ntfy.sh, the bridge ignores `--phone-relay-board`
@@ -264,6 +299,18 @@ checked first against the app's route list (`BoardRelay.refusal`, ported; held t
   https, scheme, host and port only) and its ws/wss twin to `connect-src`. Without `?link`, nothing changes.
 - **Remove.** **Delete** in the browser forgets the keys there. To end the pairing on the other Mac too, use **Forget**
   on that device in its board's Settings › Devices, where a browser is marked "browser".
+
+### A web app over the relay
+
+A web app that calls its bridge with `fetch` (a chat page, a tool's own AI panel) can take the same road without the
+board: vendor `board/src/Bridge/Link.js` and `board/src/Bridge/AppRelay.js`, pair with `pair()` exactly as above (a
+browser device, no approve key), and hand the calls under the bridge's address to `relayFetch(createLink(profile),
+{base, app})`. It is the JS twin of `NativeRelay.swift`: the same route check (`appRefusal`: the board's routes and the
+app's native ones, `tests/fixtures/parity/app-native-routes.json`; anything else is answered 403 in the page and sent
+nowhere), and a chat turn goes as the bridge wants it through the relay (202 with its job, then the job read every
+1.5 s) but comes back to the caller as the SSE stream the direct road sends, so the app's streaming code is unchanged.
+The chat turn's `x-nr-song` and `x-nr-job` ride in the rpc as fields (`rpc(..., fields)`). Tested in
+`tests/app-relay.test.mjs`.
 
 | Who | Can | Cannot |
 |---|---|---|

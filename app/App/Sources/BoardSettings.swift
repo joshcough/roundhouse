@@ -23,6 +23,7 @@ enum BoardSettings {
         case pair(UUID)
         case edit(UUID, name: String, url: String?, token: String?)
         case remove(UUID)
+        case push(UUID, on: Bool)
         case test
         case pref(key: String, on: Bool)
         case adminSet(key: String, value: Value)
@@ -62,6 +63,9 @@ enum BoardSettings {
             case "switch": return id.map(Op.switchTo)
             case "pair": return id.map(Op.pair)
             case "remove": return id.map(Op.remove)
+            case "push":   // to-do #329: that profile's notifications on this device
+                guard let id, let on = o["on"] as? Bool else { return nil }
+                return .push(id, on: on)
             case "test": return .test
             case "addRelay":
                 guard let n = text("name", maxName) else { return nil }
@@ -109,7 +113,7 @@ enum BoardSettings {
         ["kind": "shell", "active": profiles.activeID.uuidString, "admin": admin, "note": note,
          "profiles": profiles.profiles.map { p -> [String: Any] in
              ["id": p.id.uuidString, "name": p.name, "kind": p.viaRelay ? "relay" : "direct", "summary": p.summary,
-              "url": p.url, "hasToken": !p.token.isEmpty, "paired": p.pairing != nil]
+              "url": p.url, "hasToken": !p.token.isEmpty, "paired": p.pairing != nil, "push": p.push]
          },
          "prefs": prefs.map { ["key": $0.key, "label": $0.label, "help": $0.help, "on": $0.on, "status": $0.status] }]
     }
@@ -145,6 +149,8 @@ final class BoardSettingsHost {
     let admin: BridgeAdminModel
     let defaults: UserDefaults
     var note = ""
+    /// The seam that tells a profile's bridge about this device's notifications (AppProfiles.tellBridge; tests swap it).
+    var tellBridge: (BridgeProfile, _ forget: Bool) async -> Bool = { p, forget in await AppProfiles.tellBridge(p, forget: forget) }
     /// The test seam for Test (the live bridge's model list).
     var testBridge: () async -> String = {
         do { return "Connected: \(try await BridgeClient(config: ChatAppHost.config()).models().count) models." }
@@ -172,8 +178,18 @@ final class BoardSettingsHost {
             effect = .scan
         case .edit(let id, let name, let url, let token):
             let live = profiles.profiles.first { $0.id == id }.map { !$0.viaRelay } ?? false
+            let before = profiles.profiles.first { $0.id == id }?.name
             if profiles.update(id, name: name, url: live ? url : nil, token: live ? token : nil) { effect = .reload }
-        case .remove(let id): profiles.remove(id)
+            // a new name is that bridge's pushes' new subtitle (to-do #329)
+            if let p = profiles.profiles.first(where: { $0.id == id }), p.name != before { Task { await tellBridge(p, false) } }
+        case .remove(let id):
+            // that bridge stops pushing to this device (to-do #329); its pairing goes with the profile, so ask first
+            if let p = profiles.profiles.first(where: { $0.id == id }), id != profiles.activeID { Task { await tellBridge(p, true) } }
+            profiles.remove(id)
+        case .push(let id, let on):
+            if profiles.setPush(id, on: on), let p = profiles.profiles.first(where: { $0.id == id }) {
+                note = await tellBridge(p, false) ? "" : "Couldn't reach \(p.name) now: it hears this when you next use it."
+            }
         case .test:
             note = "Testing…"; send(await state())
             note = await testBridge()

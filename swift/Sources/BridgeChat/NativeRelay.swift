@@ -226,7 +226,7 @@ extension BridgeClient {
     /// With the app on the relay (NativeRelay): the bridge's answer through it (403 here for a call that may not go),
     /// else nil and the caller goes to the bridge's address. Throws unreachable when the relay did not answer.
     func relayed(_ req: URLRequest) async throws -> PhoneLink.RpcAnswer? {
-        guard let via = NativeRelay.shared.active else { return nil }
+        guard !direct, let via = NativeRelay.shared.active else { return nil }
         let call = relayCall(req)
         if let why = NativeRelay.refusal(call) { return NativeRelay.refused(why) }
         guard let a = await via(call) else { throw BridgeError.unreachable }

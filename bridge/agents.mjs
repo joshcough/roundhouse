@@ -508,9 +508,12 @@ export function agentsApply(box, body, now = Date.now()) {
   ensure(box);
   if (!body || typeof body !== "object") throw new AgentError("an agent event needs a JSON object");
   const event = body.event == null ? "upsert" : String(body.event);
-  const byPlace = (event === "step" || event === "steps") && !body.id && body.worktree != null ? placeRow(box, body.worktree) : null; // a worker ticks from its worktree (to-do #301)
+  const wantsPlace = (event === "step" || event === "steps") && !body.id && body.worktree != null;
+  let byPlace = wantsPlace ? placeRow(box, body.worktree) : null; // a worker ticks from its worktree (to-do #301)
+  if (wantsPlace && !byPlace && event === "step") byPlace = hookTickRow(box, Number(body.n), body.undo === true, now); // the hook already ticked it for this very command (to-do #400)
+  if (wantsPlace && !byPlace && event === "step") throw new AgentError("no live agent row has the worktree " + String(body.worktree).slice(0, 200) + " (from a worker: the hook ticks it by agent; else pass the row id: --agent-step <id> " + String(body.n).slice(0, 4) + ")", 404);
   const id = byPlace ? byPlace.id : cleanId(body.id);
-  if (!id && (event === "step" || event === "steps") && !body.id && body.worktree != null) throw new AgentError("no live agent row has the worktree " + String(body.worktree).slice(0, 200), 404);
+  if (!id && wantsPlace) throw new AgentError("no live agent row has the worktree " + String(body.worktree).slice(0, 200), 404);
   if (!id) throw new AgentError("an agent event needs an id");
   if (!AGENT_EVENTS.includes(event)) throw new AgentError("event must be one of " + AGENT_EVENTS.join(", "));
   if (body.state != null && !HAND_STATES.includes(String(body.state))) throw new AgentError("state must be one of " + HAND_STATES.join(", "));
@@ -628,7 +631,7 @@ function link(box, a, aka) {
       a.messages = [...x.messages, ...a.messages].sort((p, q) => p.at - q.at).slice(-AGENT_MSGS_MAX);
       if (x.placeAuto && !a.worktree && !a.branch && !a.repo) a.placeAuto = true;
       if (x.report && !a.report) a.report = x.report;
-      for (const k of ["session", "agentType", "parent", "toolUseId", "turns", "lastAt", "act", "hb", "bg", "steps", ...AGENT_LINK_KEYS]) if (x[k] != null && a[k] == null) a[k] = x[k];
+      for (const k of ["session", "agentType", "parent", "toolUseId", "turns", "lastAt", "act", "hb", "bg", "steps", "wtAlt", ...AGENT_LINK_KEYS]) if (x[k] != null && a[k] == null) a[k] = x[k];
       if (!live(x) && a.state === "running") {
         a.state = x.state; a.stateBy = "auto"; a.stateAt = x.stateAt; a.endedAt = x.endedAt; a.finishedAt = x.finishedAt || x.endedAt;
         if (x.stopBy) a.stopBy = x.stopBy;
@@ -649,14 +652,79 @@ const autoFind = (box, agentId) => {
   }
   return null;
 };
-// The live row a worker in folder `dir` belongs to (to-do #301: --agent-step from its worktree): the rows whose worktree is
-// `dir` or holds it, the deepest worktree first, then the newest. Live rows only; null for none or a bad path.
+// The live row a worker in folder `dir` belongs to (to-do #301: --agent-step from its worktree; #400): the rows whose
+// worktree, or another path its brief or its own `git worktree add` named (wtAlt), is `dir` or holds it. Both sides are
+// compared as given and through realpath (/tmp is /private/tmp; a symlinked home), so a tick from any folder inside the
+// worktree finds it. The row's own worktree first, then the deepest path, then the newest. Live rows only; null for none.
+export const AGENT_WT_ALTS_MAX = 6;
+const WT_RX = /^\/[A-Za-z0-9._\/-]{1,299}$/;
+const cleanWt = p => { const v = String(p == null ? "" : p).trim().replace(/\/+$/, ""); return WT_RX.test(v) && !dotted(v) ? v : ""; };
+const wtAltsOf = v => (Array.isArray(v) ? v : []).slice(0, AGENT_WT_ALTS_MAX).map(cleanWt).filter(Boolean);
+function addAlt(a, p) {
+  const v = cleanWt(p);
+  if (!v || v === String(a.worktree || "").replace(/\/+$/, "") || (a.wtAlt || []).includes(v)) return false;
+  a.wtAlt = [...(a.wtAlt || []), v].slice(-AGENT_WT_ALTS_MAX);
+  return true;
+}
+// realpath of a path, or of its nearest folder that exists plus the rest (a worktree not made yet, or gone)
+function realOf(p) {
+  let head = p, tail = "";
+  for (let k = 0; k < 40 && head && head !== "/"; k++) {
+    try { return path.join(fs.realpathSync.native(head), tail); } catch {}
+    tail = path.join(path.basename(head), tail); head = path.dirname(head);
+  }
+  return p;
+}
+const under = (d, w) => d === w || d.startsWith(w + "/");
+const linkedWorktree = p => { try { const st = fs.statSync(path.join(p, ".git")); return st.isFile() && st.size < 4096; } catch { return false; } };
 function placeRow(box, dir) {
   const d = String(dir || "").replace(/\/+$/, "");
   if (!/^\/[^\0]{0,999}$/.test(d) || d.split("/").includes("..")) return null;
-  const rows = [...box.agents, ...box.young].filter(a => !a.task && sameRun(a) && typeof a.worktree === "string" && a.worktree && (d === a.worktree.replace(/\/+$/, "") || d.startsWith(a.worktree.replace(/\/+$/, "") + "/")));
-  rows.sort((p, q) => q.worktree.length - p.worktree.length || (+q.startedAt || 0) - (+p.startedAt || 0));
-  return rows.length ? handFind(box, rows[0].id) || rows[0] : null;
+  const dr = realOf(d), hits = [];
+  for (const a of [...box.agents, ...box.young]) {
+    if (a.task || !sameRun(a)) continue;
+    const own = typeof a.worktree === "string" && a.worktree ? [a.worktree.replace(/\/+$/, "")] : [];
+    for (const [k, w] of [...own, ...(a.wtAlt || [])].entries()) {
+      if (!w) continue;
+      if (under(d, w) || under(dr, w) || under(dr, realOf(w))) { hits.push({a, w, main: k === 0 && own.length > 0}); break; }
+    }
+  }
+  hits.sort((p, q) => (q.main - p.main) || q.w.length - p.w.length || (+q.a.startedAt || 0) - (+p.a.startedAt || 0));
+  return hits.length ? handFind(box, hits[0].a.id) || hits[0].a : null;
+}
+// A worker's own Bash, from the hook's activity event (to-do #400): `place` {worktree, branch?} from a `git worktree
+// add` (the row's place when it has none, else one more path for placeRow) and `step` {n, undo?, path?} from its own
+// --agent-step: the hook knows the agent, so its row is ticked whatever path it named, unless that path is another live
+// row's worktree (then the CLI's own request decides). The tick is remembered (hookTick) so the CLI's request for the
+// same step finds this row even when its path matches none. Answers whether the row changed.
+export const AGENT_HOOK_TICK_MS = 2 * 60 * 1000;
+function actPlaceStep(box, a, ev, now) {
+  let changed = false;
+  const pl = ev.place && typeof ev.place === "object" ? ev.place : null;
+  if (pl && cleanWt(pl.worktree)) {
+    const w = cleanWt(pl.worktree);
+    if (!a.worktree && !a.placeOff) changed = setPlace(a, {worktree: w, ...(pl.branch ? {branch: String(pl.branch)} : {})}) || changed;
+    else changed = addAlt(a, w) || changed;
+  }
+  const st = ev.step && typeof ev.step === "object" ? ev.step : null;
+  const n = st ? Number(st.n) : 0;
+  if (st && Number.isInteger(n) && n >= 1 && !a.task) {
+    const p = cleanWt(st.path), other = p ? placeRow(box, p) : null;
+    if (!(other && other !== a && other.id !== a.id) && a.steps && n <= a.steps.length) {
+      const s = a.steps[n - 1];
+      if (st.undo === true) { if (s.at) { delete s.at; changed = true; } } else if (!s.at) { s.at = now; changed = true; }
+      a.hookTick = {n, at: now, ...(st.undo === true ? {undo: true} : {})};
+      if (p && !(a.worktree && under(p, a.worktree.replace(/\/+$/, ""))) && linkedWorktree(p)) changed = addAlt(a, p) || changed; // learned: the CLI's own request will match too (only a linked worktree's top: never a cwd like ~/dev)
+      a.lastAt = Math.max(+a.lastAt || 0, now); delete a.quietAt;
+    }
+  }
+  return changed;
+}
+// The row the hook just ticked step n on (hookTick within AGENT_HOOK_TICK_MS): the one the CLI's request means when its
+// path matches no row. null when none, or when two rows could be it.
+function hookTickRow(box, n, undo, now) {
+  const rows = [...box.agents, ...box.young].filter(a => a.hookTick && a.hookTick.n === n && !!a.hookTick.undo === !!undo && now - (+a.hookTick.at || 0) < AGENT_HOOK_TICK_MS);
+  return rows.length === 1 ? handFind(box, rows[0].id) || rows[0] : null;
 }
 // The row a to-do wait names (#1953): by `aka` (the Claude agent id a hand-made row took) or its own id, listed or young.
 // Reads only: nothing moves, nothing is listed.
@@ -826,7 +894,7 @@ function autoEvent(box, ev, now) {
     // the brief's "Worktree: … Branch: …" (#2009, the hook parses it): only well-formed fields are kept, nothing else of the prompt
     const place = {};
     for (const k of ["repo", "branch", "worktree"]) { try { const v = agentLinks({[k]: ev[k]})[k]; if (v != null) place[k] = v; } catch (err) {} } // a bad field is dropped alone
-    if (place.worktree) note.place = place;
+    if (place.worktree) { const alts = wtAltsOf(ev.worktrees); if (alts.length) place.alts = alts; note.place = place; }
     const todos = (Array.isArray(ev.todos) ? ev.todos : []).map(Number).filter(n => Number.isInteger(n) && n > 0 && n < 1e9).slice(0, AGENT_TODOS_MAX); // the brief's "To-do: #41" line (the hook parses it)
     if (todos.length) note.todos = [...new Set(todos)];
     const steps = Array.isArray(ev.steps) ? stepsOf(ev.steps) : []; // the brief's numbered list (to-do #301, the hook parses it)
@@ -888,6 +956,7 @@ function autoEvent(box, ev, now) {
     if (s.brief && (own || !row.brief)) row.brief = s.brief;
     if (s.parent) row.parent = s.parent;
     if (!row.session) row.session = s.session;
+    if (s.place && s.place.alts) for (const p of s.place.alts) addAlt(row, p); // every path the brief's Worktree line named (to-do #400)
     if (s.place) setPlace(row, s.place); // never over a place set by hand, nor after --worktree none (placeOff)
     if (s.todos && !row.todoIds) row.todoIds = s.todos; // the to-do rows it works on: server.mjs marks them started
     if (s.steps && !(row.steps && row.steps.length)) row.steps = stepsOf(s.steps); // a list given by hand is kept
@@ -954,12 +1023,13 @@ function autoEvent(box, ev, now) {
     return touch(a);
   }
   if (event === "activity") {
+    const learned = actPlaceStep(box, a, ev, now); // its own `git worktree add` and --agent-step (to-do #400)
     const what = cleanText(ev.what, 300, true) || "Working";
     const revive = a.state === "waiting" || (finished(a) && a.stateBy !== "hand" && a.stateBy !== "board");
     const ciNew = ev.ci === true && !a.ciAt; // the hook saw a push, a PR or a CI wait (to-do #324): the steps-done line names it
     if (ev.ci === true) a.ciAt = now; // a real tool call from it (PreToolUse) runs a row an event ended again (REOPENS); one ended by hand or on the board moves only by hand
     if (!revive && !ciNew && a.act && a.act.text === what && !a.quietAt) {
-      if (now - (+a.lastAt || 0) < 60000) return {changed: false};
+      if (now - (+a.lastAt || 0) < 60000) { if (learned) { a.rev = ++box.last; return {changed: true, agent: a}; } return {changed: false}; }
       a.lastAt = now; if (unstall(a)) { a.rev = ++box.last; return {changed: true, agent: a}; } return {changed: true, quiet: true, agent: a}; // saved, no new rev: nothing the panel shows changed (unless it ends a stall)
     }
     if (revive) { if (finished(a)) delete a.hb; delete a.stopBy; autoState(a, "running", what, now); } // a new turn: the hand-back mark is per turn
@@ -1506,7 +1576,7 @@ export function agentsRequest(box, rawId, action, now = Date.now()) {
 const handStatus = a => !!a.status && (+a.statusAt || 0) >= (+a.stateAt || 0);
 const shown = (a, now = Date.now(), box = null) => {
   const v = {...a};
-  for (const k of ["hb", "bg", "resolved", "stopBy", "act", "statusAt", "toolUseId", "session", "handReport", "stateBy", "unlisted", "dirty", "grp", "rk", "changeOff", "placeOff", "placeAuto", "task", "rc", "wrongTodo", "resultNew", "okBy", "todoIds", "wt", "ciAt", "tq"]) delete v[k];
+  for (const k of ["hb", "bg", "resolved", "stopBy", "act", "statusAt", "toolUseId", "session", "handReport", "stateBy", "unlisted", "dirty", "grp", "rk", "changeOff", "placeOff", "placeAuto", "wtAlt", "hookTick", "task", "rc", "wrongTodo", "resultNew", "okBy", "todoIds", "wt", "ciAt", "tq"]) delete v[k];
   if (a.wt && a.wt.state === "kept" && a.wt.note) v.worktreeNote = a.wt.note; // "worktree <path> kept: unpushed work" (to-do #133) // session ids stay on the Mac (F9)
   if (Array.isArray(a.steps)) v.steps = a.steps.map(x => ({text: x.text, done: !!x.at})); // to-do #301: data, never the tick times
   if (tickAt(a)) v.tickAt = tickAt(a); // the newest tick only: the {tick} token (to-do #313)

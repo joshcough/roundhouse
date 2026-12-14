@@ -415,7 +415,7 @@ function has(argv, name) { return argv.includes(name); }
 //   --agent-progress <id> <done> <total> ["<last item>"] [--unit songs]   a batch job's count after each item (#1786; total 0 = unknown)
 //   --agent-steps <id> "<step>" ["<step>"...]     a worker's ordered steps (to-do #301; "none" clears them). Without it a
 //                                                 brief's numbered list is the steps (the hook at the spawn, --agent-start)
-//   --agent-step <id> <n> [--undo]                ticks step n (--undo unticks it). For both, the id may be a worktree path
+//   --agent-step <id> <n> [--undo]                ticks step n (--undo unticks it); --self for the id: "." (to-do #400). For both, the id may be a worktree path
 //                                                 ("/abs/path" or "."): the live row working there, so a worker ticks its own
 //                                                 (to-do #313: the hook appends the exact command, absolute paths, to every
 //                                                 Agent brief with a numbered list and a Worktree line)
@@ -433,7 +433,8 @@ const parsedFor = (argv, cmd) => { const P = cliParse(argv); if (P.cmd !== cmd) 
 export function agentArgs(argv, cmd) {
   const P = parsedFor(argv, cmd), id = String(P.list[0]).trim(), flag = (n, d) => P.get(n, d), has = n => P.has(n);
   if (cmd === "--agent-steps" || cmd === "--agent-step") {
-    const who = id.startsWith("/") || id === "." || id.startsWith("./") ? {worktree: path.resolve(id)} : {id}; // a worktree: the live row working there
+    const real = p => { try { return fs.realpathSync.native(p); } catch { return p; } };
+    const who = id.startsWith("/") || id === "." || id.startsWith("./") ? {worktree: real(path.resolve(id))} : {id}; // a worktree: the live row working there (realpath: to-do #400; the bridge also compares realpaths)
     if (cmd === "--agent-step") return {...who, event: "step", n: +String(P.list[1]).replace("#", ""), ...(has("--undo") ? {undo: true} : {})};
     const steps = P.list.slice(1).map(w => String(w).trim()).filter(Boolean);
     return {...who, event: "steps", steps: steps.length === 1 && steps[0] === "none" ? [] : steps};

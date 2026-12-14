@@ -1120,6 +1120,13 @@ function closeCheck(t, agents, changes, swept, now) {
 }
 // One started row against the loaded stores (see the header): {note} to tick it, `moved` when its st, label or last
 // state changed. changes null (not loaded): a done worker with a change waits.
+// A worker the bridge stopped only because it went quiet (agents.mjs reconcile: "no sign of life", e.g. its transcript
+// says finished while it waits on a background job, or the hooks could not reach a restarting bridge) is revived by its
+// next tool call, and was, for #333 and #352: their rows came back in QUEUE READY while the agent still ran (to-do #371).
+// Such a stop keeps the row started for WORK_GUESS_MS after the agent's last sign of life; a real end (its session
+// closed, its process gone, an error, a stop by hand) does not.
+export const WORK_GUESS_MS = 6 * 3600 * 1000;
+const guessedStop = (a, now) => a.stopBy === "auto" && a.ended === "no sign of life" && now - Math.max(+a.lastAt || 0, +a.startedAt || 0) < WORK_GUESS_MS;
 function workCheck(t, agents, changes, swept, now) {
   const w = t.work;
   const a = agents.find(y => y.id === w.agent) || agents.find(y => y.aka === w.agent);
@@ -1140,6 +1147,7 @@ function workCheck(t, agents, changes, swept, now) {
     if (label !== w.label || a.id !== w.agent) { w.label = label; w.agent = a.id; relabel = true; }
     if (agentOk(a)) { last = "ok"; cid = a.change || (t.from && t.from.change) || ""; landed(label); }
     else if (a.state === "done") { last = "reported"; st = a.result && a.result.status === "needs-decision" ? "decision" : notOkWhy(a) || "not proved"; }
+    else if (a.state === "stopped" && guessedStop(a, now)) { last = "running"; st = ""; } // the reconcile's guess, not an end: still on it (to-do #371)
     else if (a.state === "failed" || a.state === "stopped") { last = a.state; st = a.state; }
     else { last = a.state; st = ""; } // running, waiting, queued, paused: on it
   }

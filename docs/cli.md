@@ -36,7 +36,7 @@ Flags every command takes: `--port`, `--host`, `--token`, `--claude`, `--no-clau
 - `--agent-ship <id> <pending|installed|none> [<where>]`
 - `--agent-progress <id> <done> [<total>] [<last item>] [--unit <word>]`
 - `--agent-steps <id|worktree> <step>...`
-- `--agent-step <id|worktree> <n> [--undo]`
+- `--agent-step <id|worktree> <n> [--undo]` (or `--agent-step --self <n>`: the row whose worktree holds the current folder; any folder inside a worktree, compared by realpath)
 - `--agent-image <row id> <png|jpg>...`
 - `--agent-update <id> [--label <short>] [--model <m>] [--app <id>] [--repo <name>] [--branch <name>] [--worktree <abs path>] [--change <changes id>] [--commits <sha[,sha]>] [--commit <sha[,sha]>] [--from-msg <n>]`
 - `--agent-link-change <row id> <change id|none>`

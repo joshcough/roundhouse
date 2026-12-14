@@ -252,6 +252,38 @@ An open board never reloads by itself: a bar at the top says "A new version is a
 you typed, the tab and your place in the chat. Restart Claude Code to load a changed hook or skill. The native app is
 rebuilt with its build script after a pull.
 
+### The live branch
+
+Optional: run work before GitHub has merged it. `live` is a branch that exists only in your local clone of a repo (it is
+never pushed): `origin/main` plus every PR branch whose head passed the repo's tests on this Mac. The bridge and the
+apps on your devices can run `live`, so a finished change reaches you as soon as its local tests pass; GitHub's checks
+and the merge happen afterwards. If GitHub then fails it, the PR leaves `live` and a to-do says so.
+
+```sh
+tools/live.sh <repo> --passed <branch> <sha> [--worktree <path>] [--step <n>]   # this head passed the local tests
+tools/live.sh <repo> --build      # recreate live: origin/main + recorded branches whose PR is open at that sha
+tools/live.sh <repo> --list       # what is recorded
+tools/live.sh <repo> --drop <branch>
+tools/update-live.sh <checkout> <repo>   # point a bridge checkout at <repo>'s live (or back to origin/main if none)
+node tools/live-merge.mjs <repo>... [--every 120]   # background loop: merge green PRs, drop red ones, rebuild live
+```
+
+- Records sit in the repo's `.git/live/passed.json`. `--build` merges them oldest first and skips, with the reason, any
+  whose PR has a newer head than the one that passed, has no PR, or conflicts with what is already in `live`. A merged
+  or closed PR drops out (main has it, or it is gone). `--build` never pushes and never merges a PR.
+- `tools/live-merge.mjs` checks each recorded PR at most every 2 minutes with `gh`. All checks green: it squash-merges
+  the PR pinned to the sha that passed (`gh pr merge --squash --match-head-commit`) and ticks the worker's "Wait for
+  GitHub's tests and merge your PR" step (`--agent-step <worktree> <step>` from the record). A check failed: it adds a
+  for-claude to-do "PR #n failed on GitHub: <check>; fix or drop from live" and drops the PR. Then it rebuilds `live`.
+- The coordinator's brief ends each job that opens a PR with two steps: "Record it in live and deploy" (the worker runs
+  the tests, `--passed`, `--build`, installs or updates the bridge from `live`, and reports done) and "Wait for GitHub's
+  tests and merge your PR" (ticked by `live-merge.mjs`).
+- To run a bridge from `live`, update it with `tools/update-live.sh <bridge checkout> <repo>` after `--build`, then
+  restart it (`launchctl kickstart -k gui/$(id -u)/<label>`). The checkout's own uncommitted work is never discarded:
+  git refuses the checkout instead.
+- The risk you take: something in `live` can still fail on GitHub. It then leaves `live` at the next rebuild; anything
+  already installed from it stays until the next install.
+
 ## 10. Uninstalling
 
 ```sh

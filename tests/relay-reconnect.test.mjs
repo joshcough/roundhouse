@@ -23,6 +23,9 @@ import * as R from "../bridge/phonerelay.mjs";
 import {relayServer, bridgeOn, plantPairing, phoneApp, until} from "./helpers/relay-world.mjs";
 
 const sleep = ms => new Promise(r => setTimeout(r, ms));
+// Each test has its own deadline: one that waits on something that never comes fails by name, its after hooks stop the
+// phone, the bridge and the relay, and the file goes on (it once hung at 0% CPU until the run's hard limit).
+const T = {timeout: 60000};
 const FAKE_CAFF = new URL("./helpers/fake-caffeinate.mjs", import.meta.url).pathname;
 
 async function world(t, {env = {}, timeoutMs = 2000, profile = null} = {}) {
@@ -39,7 +42,7 @@ async function world(t, {env = {}, timeoutMs = 2000, profile = null} = {}) {
 }
 
 // ---- cause 1, the real one: the Mac slept while he was out
-test("a paired device on the relay keeps the Mac awake, also on a Mac whose profile is generic (to-do #402)", {skip: process.platform !== "darwin" && "keeping awake is a Mac's (caffeinate)"}, async t => {
+test("a paired device on the relay keeps the Mac awake, also on a Mac whose profile is generic (to-do #402)", {...T, skip: process.platform !== "darwin" && "keeping awake is a Mac's (caffeinate)"}, async t => {
   const {b} = await world(t, {profile: "generic"});
   const awake = async () => JSON.parse((await b.get("/v1/status")).text).awake;
   const s = await until(async () => { const v = await awake(); return v && v.on ? v : null; }, 8000, "caffeinate held").catch(async () => awake());
@@ -73,7 +76,7 @@ test("Cloudflare's 'pong' to the bridge's 'ping' is a heartbeat, never 'could no
 });
 
 // ---- cause 3: a socket that died without a word
-test("the bridge's socket goes deaf (no close reaches it): it misses the pong, opens a new one, and the phone is answered", async t => {
+test("the bridge's socket goes deaf (no close reaches it): it misses the pong, opens a new one, and the phone is answered", T, async t => {
   const {relay, phone, b} = await world(t, {env: {BRIDGE_PHONE_PING_MS: "300", BRIDGE_PHONE_PONG_MS: "300"}});
   assert.equal((await phone.call("GET", "/v1/status")).status, 200, "answered before");
   relay.mute(phone.ch.toBridge);   // the relay forgot the bridge's socket; the connection stays open and silent
@@ -83,7 +86,7 @@ test("the bridge's socket goes deaf (no close reaches it): it misses the pong, o
   assert.doesNotMatch(b.out(), /not JSON/, "the pongs are heard as pongs");
 });
 
-test("the Mac sleeps (the bridge is stopped) while the relay loses its socket: on waking it reconnects and answers", async t => {
+test("the Mac sleeps (the bridge is stopped) while the relay loses its socket: on waking it reconnects and answers", T, async t => {
   const {relay, phone, b} = await world(t, {env: {BRIDGE_PHONE_PING_MS: "400", BRIDGE_PHONE_PONG_MS: "400"}});
   assert.equal((await phone.call("GET", "/v1/status")).status, 200);
   b.signal("SIGSTOP");                // asleep: no timer runs, nothing answers
@@ -95,7 +98,7 @@ test("the Mac sleeps (the bridge is stopped) while the relay loses its socket: o
 });
 
 // ---- the phone: a listener that went deaf on a network change is noticed by its heartbeat, before any call times out
-test("the phone's listener goes deaf (Wi-Fi to cellular): the heartbeat reopens it, and the next call is answered at once", async t => {
+test("the phone's listener goes deaf (Wi-Fi to cellular): the heartbeat reopens it, and the next call is answered at once", T, async t => {
   const {relay, phone} = await world(t, {timeoutMs: 1500});
   phone.heartbeat(300, 300);   // PhoneLink's: a ping every pingEvery, a socket with no pong in pongWait is reopened
   assert.equal((await phone.call("GET", "/v1/status")).status, 200);

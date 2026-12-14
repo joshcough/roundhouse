@@ -167,3 +167,20 @@ test("--catch-up: merges origin/main into a PR whose only conflicts are settled 
   assert.equal(t.state, "tests-failed", JSON.stringify(t));
   assert.equal(G(origin, "rev-parse", "refs/heads/e"), e);
 });
+
+test("--catch-up: a branch whose .gitattributes says merge=union keeps the whole changelog (git settles it; the missing conflict stages are not read as empty files)", () => {
+  const {origin, repo} = world();
+  const a = pr(repo, "a", "src/a.txt", "a2\n");
+  G(repo, "checkout", "-q", "-b", "b", "origin/main");
+  write(repo, ".gitattributes", "CHANGELOG.md merge=union\n");
+  write(repo, "src/b.txt", "b2\n");
+  write(repo, "CHANGELOG.md", readFileSync(path.join(repo, "CHANGELOG.md"), "utf8").replace("## Unreleased\n\n", "## Unreleased\n\n- b entry\n"));
+  execFileSync("sh", ["gen.sh"], {cwd: repo});
+  G(repo, "add", "-A"); G(repo, "commit", "-q", "-m", "b"); G(repo, "push", "-q", "origin", "b"); G(repo, "checkout", "-q", "main");
+  G(repo, "push", "-q", "origin", a + ":refs/heads/main");
+  const r = catchUp(repo, "b");
+  assert.equal(r.state, "pushed", JSON.stringify(r));
+  const log = G(origin, "show", "b:CHANGELOG.md");
+  for (const e of ["- a entry", "- b entry", "- old entry", "- first"]) assert.equal(log.split(e).length, 2, `${e} once in ${JSON.stringify(log)}`);
+  assert.equal(G(origin, "show", "b:gen/out.txt"), expectedGen(origin, "b"));
+});

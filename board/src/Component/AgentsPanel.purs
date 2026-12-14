@@ -16,6 +16,7 @@ import Bridge.Types.Change (Change)
 import Bridge.Types.Todo (Todo)
 import Bridge.Types.Watcher (Watcher)
 import Component.WatchersHelpers (watcherBit, watcherStatus, watchersFoldTone, watchersShown)
+import Component.AgentsHelpers (pillKinds)
 import Component.Markdown as Markdown
 import Component.Refs (RefCtx, refChips, refsHtml)
 import Data.Map (Map)
@@ -24,7 +25,7 @@ import CSS.Class (cls, clsIf)
 import Component.Action (Action(..))
 import Component.RowActions (agentBar)
 import Component.RowActions as RowActions
-import Component.AgentsHelpers (StartedBy(..), WorkView, finishedRows, foldTitle, groups, hiddenRows, hideable, icon, isHidden, isJob, jobAbout, jobFailLine, jobStatus, kept, stepLine, times, kindCount, kindName, line, pillKinds, links, nowRows, startedBy, tree, treeIds, visibleRows, workerTag, wrongable)
+import Component.AgentsHelpers (StartedBy(..), WorkView, finishedRows, foldTitle, groups, hiddenRows, hideable, icon, isHidden, isJob, jobAbout, jobFailLine, jobStatus, kept, stepLine, times, kindCount, kindName, kinds, line, links, nowRows, startedBy, tree, treeIds, visibleRows, workerTag, wrongable)
 import Component.View (button, domId, empty, picture, testId)
 import Data.Array (catMaybes, concatMap, elem, filter, length, null)
 import Data.Int (round)
@@ -117,7 +118,7 @@ render ws p =
   kindChip k =
     let
       on = not (elem k p.work.kindsOff)
-      n = if k == "watcher" then length (watchersShown ws) else kindCount p.work k tabRows
+      n = if elem k kinds then kindCount p.work k tabRows else length (watchersShown ws)
       dot = if k == "watcher" then maybe [] (\t -> [ HH.span [ cls [ "watcher-dot", "watchers-fold-" <> t ], testId ("ai.agents.watchers.dot." <> t), HP.title (if t == "error" then "A watcher is failing" else "A watcher is late") ] [] ]) (watchersFoldTone ws) else []
     in
       HH.button

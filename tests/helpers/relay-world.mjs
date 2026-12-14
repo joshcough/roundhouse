@@ -43,7 +43,7 @@ export async function relayServer(t) {
     res.writeHead(r.status, Object.fromEntries(r.headers)); res.end(Buffer.from(await r.arrayBuffer()));
   });
   srv.on("upgrade", async (req, socket) => {
-    hits.push("WS " + req.url); socks.add(socket);
+    hits.push("WS " + req.url); socks.add(socket); socket.on("error", () => {}); // a peer that resets a refused socket is not an uncaught error
     const r = await worker.fetch(new Request("http://127.0.0.1" + req.url, {method: "GET", headers: req.headers}), env);
     if (r.status !== 101) { socket.end("HTTP/1.1 " + r.status + " No\r\n\r\n"); return; }
     const name = new URL(req.url, "http://x").pathname.split("/")[1], obj = env.TOPICS.get(name), server = obj.st.last;

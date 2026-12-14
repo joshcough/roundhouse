@@ -58,7 +58,7 @@ async function fakeRelay(t, {down = false, ws = false} = {}) {
     res.writeHead(404); res.end();
   });
   srv.on("upgrade", (req, socket) => {
-    hits.push("WS " + req.url); socks.add(socket);
+    hits.push("WS " + req.url); socks.add(socket); socket.on("error", () => {}); // a peer that resets a refused socket is not an uncaught error
     const parts = new URL(req.url, "http://x").pathname.split("/").filter(Boolean);
     if (!ws || relay.down || parts.length !== 2 || parts[1] !== "ws") return void socket.end("HTTP/1.1 404 Not Found\r\n\r\n");
     // "ping" is answered "pong", as Cloudflare's auto-response does (the bridge's heartbeat, to-do #402)

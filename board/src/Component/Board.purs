@@ -675,7 +675,7 @@ panesView s =
         )
         []
   body = case _ of
-    Agents -> AgentsPanel.render (agentsProps s)
+    Agents -> AgentsPanel.render s.watchers (agentsProps s)
     Todos | graphOn LTodos s.layout -> HH.div [ cls [ "panel-body" ] ] [ TodosPanel.strip (todosProps s), GraphPanel.render (graphProps s LTodos (laneRoom s LTodos)) ]
     Todos -> TodosPanel.render (todosProps s)
     Changes | graphOn LMrs s.layout -> GraphPanel.render (graphProps s LMrs (laneRoom s LMrs))
@@ -797,7 +797,7 @@ refsOf :: State -> RefCtx
 refsOf s = refCtx s.todosLoaded s.todos s.changesLoaded s.changes
 
 agentsProps :: State -> AgentsPanel.Props
-agentsProps s = { refs: refsOf s, agents: workRows s.showSystem s.agents.agents, work: s.work { reveal = s.work.reveal && not (null (hiddenRows s.work (workRows s.showSystem s.agents.agents))) }, tab: s.agentsTab, finished: finishedOf s, olderMore: s.olderMore, now: s.now, tz: s.tz, filter: if s.tab == Agents then s.filter else "", cursor: s.cursor, flash: s.flash, loaded: s.agentsLoaded, open: s.openAgents, images: s.images, zoomed: s.zoomed, changes: s.changes, todos: s.todos, wrongAsk: s.wrongAsk, wrongSending: s.wrongSending, wrongNote: s.wrongNote, watchers: s.watchers }
+agentsProps s = { refs: refsOf s, agents: workRows s.showSystem s.agents.agents, work: s.work { reveal = s.work.reveal && not (null (hiddenRows s.work (workRows s.showSystem s.agents.agents))) }, tab: s.agentsTab, finished: finishedOf s, olderMore: s.olderMore, now: s.now, tz: s.tz, filter: if s.tab == Agents then s.filter else "", cursor: s.cursor, flash: s.flash, loaded: s.agentsLoaded, open: s.openAgents, images: s.images, zoomed: s.zoomed, changes: s.changes, todos: s.todos, wrongAsk: s.wrongAsk, wrongSending: s.wrongSending, wrongNote: s.wrongNote }
 
 -- | The Finished tab's number: the bridge's count (without system jobs unless they are shown), else an older bridge's total.
 finishedOf :: State -> Maybe Int

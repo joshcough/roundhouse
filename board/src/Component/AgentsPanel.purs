@@ -55,7 +55,6 @@ type Props =
   , wrongAsk :: Maybe String
   , wrongSending :: Array String
   , wrongNote :: Maybe { id :: String, text :: String }
-  , watchers :: Array Watcher -- to-do #480: the jobs that run on a schedule (GET /v1/watchers); none: no line
   }
 
 -- | The Watchers line (to-do #480): "Watchers" and each job's label, last run, next due, in its tone (ok, late, failing).
@@ -86,15 +85,17 @@ vis p = visibleRows p.work p.agents
 rowIds :: Props -> Array String
 rowIds p = map (\id -> "agent:" <> id) (if p.tab == "finished" then map _.id (shown p (finishedRows (vis p))) else treeIds (shown p (nowRows (vis p))))
 
-render :: forall w. Props -> HH.HTML w Action
-render p =
+-- | The panel; the Watchers line (to-do #480: the jobs that run on a schedule, GET /v1/watchers; none: no line) comes
+-- | apart from Props.
+render :: forall w. Array Watcher -> Props -> HH.HTML w Action
+render ws p =
   HH.div [ cls [ "panel-body" ], testId "ai.agents.panel" ]
     [ HH.div [ cls [ "subtabs", "work-bar" ] ]
         [ button [ "subtab", clsIf (p.tab /= "finished") "on" ] "ai.agents.tab.running" (AgentsTab "now") ("Now " <> show (length (nowRows (vis p))))
         , button [ "subtab", clsIf (p.tab == "finished") "on" ] "ai.agents.tab.finished" (AgentsTab "finished") ("Finished " <> show finishedCount)
         , HH.span [ cls [ "kinds" ], HP.attr (HH.AttrName "role") "group", HP.attr (HH.AttrName "aria-label") "Show kinds" ] (map kindChip kinds)
         ]
-    , watchersLine p.now p.watchers
+    , watchersLine p.now ws
     , if p.tab == "finished" then finished else now
     , hiddenLine
     ]

@@ -11,6 +11,7 @@ module Bridge.Types.Watcher
   , MinutesSettings
   , RelaySettings
   , DiskSettings
+  , WorktreesSettings
   , GhLine
   , decodeWatcher
   , decodeWatchers
@@ -89,6 +90,10 @@ type RelaySettings = { on :: Boolean, everySec :: Number, threshold :: Number }
 
 type DiskSettings = { on :: Boolean, everySec :: Number, minFreePct :: Number, minFreeGB :: Number }
 
+-- | Worktree cleanup (to-do #501): dryRun decides and reports only; stuckDays before a kept merged worktree is a row;
+-- | repos and roots: the folders it looks in beyond the live merger's registry.
+type WorktreesSettings = { on :: Boolean, everySec :: Number, dryRun :: Boolean, stuckDays :: Number, minIdleHours :: Number, repos :: Array String, roots :: Array String }
+
 -- | Who `gh` is signed in as and the owners that login can see; or why it cannot be asked.
 type GhLine = { login :: Maybe String, owners :: Array String, error :: Maybe String }
 
@@ -100,6 +105,7 @@ type WatchersPage =
   , minutes :: Maybe MinutesSettings
   , relay :: Maybe RelaySettings
   , disk :: Maybe DiskSettings
+  , worktrees :: Maybe WorktreesSettings
   , gh :: Maybe GhLine
   , editable :: Boolean
   , bad :: Maybe String
@@ -124,5 +130,6 @@ decodeWatchersPage j = do
     minutes = part "minutes" <#> \c -> { on: boolOr false c "on", everySec: every c, threshold: numOr 80.0 c "threshold", owners: strs c "owners", watched: strs c "watched" }
     relay = part "relay" <#> \c -> { on: boolOr false c "on", everySec: every c, threshold: numOr 80.0 c "threshold" }
     disk = part "disk" <#> \c -> { on: boolOr false c "on", everySec: every c, minFreePct: numOr 10.0 c "minFreePct", minFreeGB: numOr 20.0 c "minFreeGB" }
+    worktrees = part "worktrees" <#> \c -> { on: boolOr false c "on", everySec: every c, dryRun: boolOr false c "dryRun", stuckDays: numOr 7.0 c "stuckDays", minIdleHours: numOr 2.0 c "minIdleHours", repos: strs c "repos", roots: strs c "roots" }
     gh = field o "gh" >>= obj <#> \g -> { login: str g "login", owners: strs g "owners", error: str g "error" }
-  pure { watchers: mapMaybe decodeWatcher (arr o "watchers"), ci, issues, minutes, relay, disk, gh, editable: boolOr false o "editable", bad: str o "bad" }
+  pure { watchers: mapMaybe decodeWatcher (arr o "watchers"), ci, issues, minutes, relay, disk, worktrees, gh, editable: boolOr false o "editable", bad: str o "bad" }

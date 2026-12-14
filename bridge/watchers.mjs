@@ -14,7 +14,7 @@
 // Bounded: WATCHERS_MAX watchers (a new id past it drops the one heard from longest ago); id, label and error are capped;
 // every is 10 s to 7 days (default 300 s). A bad field refuses the beat (400) and changes nothing.
 // Phase 3, the bridge runs them (watcherScheduler below): the built-in watchers (WATCHER_TABLE: CI failures, issues and
-// plans; Actions minutes, relay usage and disk space, the row watchers of to-do #485) are turned on in <state>/watchers.json (the board's Settings > Watchers, POST /v1/watchers/<id>), and the
+// plans; Actions minutes, relay usage and disk space, the row watchers of to-do #485; worktree cleanup, to-do #501) are turned on in <state>/watchers.json (the board's Settings > Watchers, POST /v1/watchers/<id>), and the
 // bridge runs each one's `--once` pass on its interval. Their entries in watchers-state.json are the bridge's own
 // (by "bridge"); a beat under their id is refused.
 import fs from "node:fs";
@@ -133,13 +133,18 @@ export const WATCHER_TABLE = [
   {id: "minutes", label: "Actions minutes", script: "watch-minutes.mjs", everySec: 3600, timeoutSec: 300, rows: true, defaultOn: "configured"},
   {id: "relay", label: "Relay usage", script: "watch-relay.mjs", everySec: 900, timeoutSec: 120, rows: true, defaultOn: "configured"},
   {id: "disk", label: "Disk space", script: "watch-disk.mjs", everySec: 900, timeoutSec: 300, rows: true, defaultOn: true},
+  {id: "worktrees", label: "Worktree cleanup", script: "watch-worktrees.mjs", everySec: 3600, timeoutSec: 900, rows: true, defaultOn: true},
 ];
 // The settings of the row watchers, beyond on and every: [key, min, max, default] (whole numbers).
 export const WATCHER_NUMBERS = {
   minutes: [["threshold", 1, 100, 80]],
   relay: [["threshold", 1, 100, 80]],
   disk: [["minFreePct", 1, 50, 10], ["minFreeGB", 1, 10000, 20]],
+  worktrees: [["stuckDays", 1, 90, 7], ["minIdleHours", 0, 168, 2]],
 };
+// The worktree cleanup watcher's folders (to-do #501): absolute or ~/ paths, at most WATCHER_PATHS_MAX each.
+export const WATCHER_PATHS_MAX = 100;
+const FOLDER = /^(~|~\/[^\0\n]{1,299}|\/[^\0\n]{1,299})$/;
 export const WATCHER_ROWS_MAX = 20, WATCHER_NOTE_MAX = 200, WATCHER_ROW_TITLE_MAX = 200, WATCHER_ROW_DETAIL_MAX = 2000;
 export const WATCHER_RESULT_PREFIX = "WATCHER-RESULT ";
 const ROW_KEY = /^[A-Za-z0-9][A-Za-z0-9._:@\/-]{0,99}$/;
@@ -214,6 +219,15 @@ export function watcherConfigCheck(id, c, ctx = {}) {
       const n = +c[k];
       if (!Number.isInteger(n) || n < lo || n > hi) throw fail(400, `${id}: ${k} is a whole number, ${lo} to ${hi}`);
       out[k] = n;
+    }
+    if (id === "worktrees") {
+      if (c.dryRun != null && typeof c.dryRun !== "boolean") throw fail(400, "worktrees: dryRun is true or false");
+      out.dryRun = c.dryRun === true;
+      for (const k of ["repos", "roots"]) {
+        const v = c[k] == null ? [] : c[k];
+        if (!Array.isArray(v) || v.length > WATCHER_PATHS_MAX || v.some(x => typeof x !== "string" || !FOLDER.test(x) || x.split("/").includes(".."))) throw fail(400, "worktrees: " + k + " is a list of folders (absolute or ~/...)");
+        out[k] = [...new Set(v)];
+      }
     }
     if (id === "minutes") {
       const v = c.owners == null ? [] : c.owners;
@@ -311,7 +325,7 @@ export function watchersConfigPatch(dir, id, patch, ctx = {}) {
   const cfg = watchersConfigLoad(dir, ctx);
   if (!tableOf(id)) throw fail(404, "no watcher " + JSON.stringify(String(id).slice(0, 40)));
   const allowed = id === "ci" ? ["on", "everySec", "owners", "repos", "exclude", "branches", "errorLines"]
-    : ["on", "everySec", ...(WATCHER_NUMBERS[id] || []).map(x => x[0]), ...(id === "minutes" ? ["owners"] : [])];
+    : ["on", "everySec", ...(WATCHER_NUMBERS[id] || []).map(x => x[0]), ...(id === "minutes" ? ["owners"] : []), ...(id === "worktrees" ? ["dryRun", "repos", "roots"] : [])];
   for (const k of Object.keys(patch)) if (!allowed.includes(k)) throw fail(400, id + ": " + JSON.stringify(k.slice(0, 40)) + " is not a setting here (" + allowed.join(", ") + ")");
   const {auto, ...was} = cfg[id];
   if (auto) delete was.on; // still the default unless this change names it

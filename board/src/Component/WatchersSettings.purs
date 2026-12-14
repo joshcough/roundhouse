@@ -2,7 +2,8 @@
 -- | (CI failures; issues and plans), each with its on / off switch, how often it runs, how its last pass went and Run
 -- | now. CI failures also has its GitHub line (who `gh` is signed in as), the owners that login can see as tick boxes,
 -- | which branches, and whether a row carries the failed log's first lines. The row watchers (to-do #485: Actions minutes,
--- | relay usage, disk space) each have their threshold and the line their last pass left (the note). Everything comes from GET
+-- | relay usage, disk space) each have their threshold and the line their last pass left (the note); Worktree cleanup
+-- | (to-do #501) its dry run switch, its stuck days and the folders it looks in. Everything comes from GET
 -- | /v1/watchers?settings=1 and goes back as POST /v1/watchers/<id> {one setting} (the Mac's keyed board only: on the
 -- | app's board it is read-only, `editable` false).
 module Component.WatchersSettings
@@ -13,7 +14,7 @@ module Component.WatchersSettings
 
 import Prelude
 
-import Bridge.Types.Watcher (CiSettings, DiskSettings, IssuesSettings, MinutesSettings, RelaySettings, Watcher, WatchersPage)
+import Bridge.Types.Watcher (CiSettings, DiskSettings, IssuesSettings, MinutesSettings, RelaySettings, Watcher, WatchersPage, WorktreesSettings)
 import CSS.Class (cls)
 import Component.Action (Action(..))
 import Component.View (testId)
@@ -43,7 +44,7 @@ watchersBody :: forall w. Maybe WatchersPage -> Maybe String -> Number -> Array 
 watchersBody page err now = case page of
   Nothing -> [ HH.p [ cls [ "dim" ], testId "board.watchersNone" ] [ HH.text "Reading the watchers…" ] ] <> errLine
   Just p ->
-    [ HH.p [ cls [ "dim" ] ] [ HH.text "Watchers run on this Mac, with no AI, and turn what happens elsewhere into To do rows. They only read; they never change anything on GitHub." ] ]
+    [ HH.p [ cls [ "dim" ] ] [ HH.text "Watchers run on this Mac, with no AI, and turn what happens elsewhere into To do rows. They never change anything on GitHub; only Worktree cleanup changes this Mac (it removes merged worktrees)." ] ]
       <> maybe [] (\b -> [ HH.p [ cls [ "settings-error" ], HP.attr (HH.AttrName "role") "alert" ] [ HH.text b ] ]) p.bad
       <> errLine
       <> maybe [] (\c -> ciBlock p c (find (\w -> w.id == "ci") p.watchers)) p.ci
@@ -51,6 +52,7 @@ watchersBody page err now = case page of
       <> maybe [] (\c -> minutesBlock p c (find (\w -> w.id == "minutes") p.watchers)) p.minutes
       <> maybe [] (\c -> relayBlock p c (find (\w -> w.id == "relay") p.watchers)) p.relay
       <> maybe [] (\c -> diskBlock p c (find (\w -> w.id == "disk") p.watchers)) p.disk
+      <> maybe [] (\c -> worktreesBlock p c (find (\w -> w.id == "worktrees") p.watchers)) p.worktrees
       <> (if p.editable then [] else [ HH.p [ cls [ "dim" ], testId "board.watchersReadOnly" ] [ HH.text "Turn watchers on or off on the Mac's own board." ] ])
   where
   errLine = maybe [] (\e -> [ HH.p [ cls [ "settings-error" ], HP.attr (HH.AttrName "role") "alert", testId "board.watchersError" ] [ HH.text e ] ]) err
@@ -213,5 +215,22 @@ watchersBody page err now = case page of
               , pick p "disk" "minFreeGB" "and below" c.minFreeGB [ 5.0, 10.0, 20.0, 50.0, 100.0 ] (\x -> show (Int.round x) <> " GB")
               ]
             <> noteLine "disk" w
+        )
+    ]
+
+  worktreesBlock :: WatchersPage -> WorktreesSettings -> Maybe Watcher -> Array (HH.HTML w Action)
+  worktreesBlock p c w =
+    [ HH.div [ cls [ "watcher-block" ], testId "board.watcher.worktrees" ]
+        ( head p "worktrees" "Worktree cleanup" c.on c.everySec w
+            <> [ HH.p [ cls [ "dim" ] ] [ HH.text "Removes a git worktree once its branch is merged (git first, then GitHub's or GitLab's merged or closed request), only when it has no changed or untracked file, no commit that is on no remote, no process working in it and no running agent, with `git worktree remove` (never forced). The main checkout is never touched; a branch goes only when git sees it merged. One For You row when a merged worktree has been kept longer than the days below." ] ]
+            <>
+              [ HH.label [ cls [ "bridge-row", "bridge-bool" ] ]
+                  [ HH.input [ HP.type_ HP.InputCheckbox, HP.checked c.dryRun, HP.disabled (not p.editable), HE.onChecked (\b -> WatcherSet "worktrees" (ciPatch "dryRun" (fromBoolean b))), testId "board.watcherDryRun.worktrees" ]
+                  , HH.span [ cls [ "bridge-label" ] ] [ HH.text "Dry run: report what it would remove, remove nothing" ]
+                  ]
+              , pick p "worktrees" "stuckDays" "Row when kept for" c.stuckDays [ 3.0, 7.0, 14.0, 30.0 ] (\x -> show (Int.round x) <> " days")
+              , HH.p [ cls [ "dim" ], testId "board.watcherWorktreesRepos" ] [ HH.text ("Looks in: the repos the live merger knows" <> (if null c.repos then "" else ", " <> joinWith ", " c.repos) <> (if null c.roots then "" else "; repos with worktrees under " <> joinWith ", " c.roots) <> ". More: \"repos\" and \"roots\" in the \"worktrees\" part of watchers.json (docs/setup.md).") ]
+              ]
+            <> noteLine "worktrees" w
         )
     ]

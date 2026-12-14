@@ -3119,6 +3119,15 @@
      "on": true
     },
     {
+     "id": "worktrees",
+     "label": "Worktree cleanup",
+     "everySec": 3600,
+     "nextAt": 1800000000000,
+     "state": "new",
+     "by": "bridge",
+     "on": true
+    },
+    {
      "id": "live-merge",
      "label": "Live merger",
      "at": 1799999880000,
@@ -3161,6 +3170,11 @@
    },
    {
     "id": "disk",
+    "tone": "new",
+    "error": null
+   },
+   {
+    "id": "worktrees",
     "tone": "new",
     "error": null
    },

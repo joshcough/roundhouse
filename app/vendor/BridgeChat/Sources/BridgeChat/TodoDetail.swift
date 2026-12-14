@@ -156,8 +156,8 @@ struct TodoDetailView: View {
             }
             .buttonStyle(.plain)
             .disabled(waiting)
-            .accessibilityLabel(st.done ? "Un-tick step \(n)" : "Tick step \(n)")
-            .accessibilityValue(st.done ? "ticked" : "not ticked")
+            .accessibilityLabel(st.done ? "Mark step \(n) not done" : "Mark step \(n) done")
+            .accessibilityValue(st.done ? "done" : "not done")
             .accessibilityIdentifier(TodoDetailID.stepTick(t.id, n))
             VStack(alignment: .leading, spacing: 4) {
                 HStack(alignment: .firstTextBaseline, spacing: 6) {

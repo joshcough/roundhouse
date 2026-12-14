@@ -42,7 +42,7 @@ extension TodoItem {
     }
 
     /// A done question row's status chip: how it ended ("Answered", "Timed out", "Withdrawn", "Closed", "Superseded"; a newer
-    /// bridge's word as it comes), "Ticked" when he ticked it by hand (an older row with no outcome: "Answered" when it was a
+    /// bridge's word as it comes), "Done" when he marked it done by hand (an older row with no outcome: "Answered" when it was a
     /// card or its note says so). nil on an open row and on every other row.
     public var questionStatus: String? {
         if let s = status { return s.text }   // the bridge's words (todoStatus; to-do #179): every client says the same
@@ -56,12 +56,12 @@ extension TodoItem {
         case "superseded": return "Superseded"
         case "decided by Claude": return "Claude decided"
         case let o?: return o
-        case nil: return ask != nil || doneNote == "answered in the chat" ? "Answered" : "Ticked"
+        case nil: return ask != nil || doneNote == "answered in the chat" ? "Answered" : "Done"
         }
     }
 
-    /// The status chip is green (Answered, Ticked); the others are orange.
-    public static func statusIsGood(_ s: String) -> Bool { s == "Answered" || s == "Ticked" }
+    /// The status chip is green (Answered, Done; "Ticked" is an older bridge's word for Done); the others are orange.
+    public static func statusIsGood(_ s: String) -> Bool { s == "Answered" || s == "Done" || s == "Ticked" }
 
     /// A row's repo: an issue or plan row's own; a quick row's where-it-came-from repo, when it names one.
     public var sourceRepo: String? { repo ?? from?.repo }

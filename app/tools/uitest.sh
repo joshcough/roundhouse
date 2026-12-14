@@ -2,11 +2,11 @@
 # The UI tests (App/UITests) on a simulator, against BridgeChat's in-process StubBridge: never the real bridge, no audio (-uitest).
 #   tools/uitest.sh                    every test in RoundhouseChatUITests
 #   tools/uitest.sh <Class>[/<test>]   one class or test
-#   SIM=<udid> tools/uitest.sh         another simulator (default: an iPhone 17 Pro)
+#   SIM=<udid> tools/uitest.sh         another simulator (default: a booted iPhone, else the first available one; tools/pick-sim.sh)
 # Screenshots are XCTest attachments in the printed .xcresult.
 set -eo pipefail
 cd "$(dirname "$0")/../App"
-SIM="${SIM:-$(xcrun simctl list devices available | grep -m1 'iPhone 17 Pro (' | grep -oE '[0-9A-F-]{36}')}"
+source ../tools/pick-sim.sh   # sets SIM and prints the simulator it chose
 DD="${DERIVED:-build/uitest}"
 ONLY="RoundhouseChatUITests${1:+/$1}"
 [ -f Sources/Secrets.swift ] || printf 'enum Secrets {\n    static let bridgeURL: String? = nil\n}\n' > Sources/Secrets.swift

@@ -651,6 +651,28 @@ test("rpc ON: a picture and a long message go through the relay in pieces, to th
 });
 const readdirCount = d => { try { return readdirSync(d).length; } catch { return 0; } };
 
+test("rpc ON: the app's own native calls go through the relay too (to-do #305): push registration, the dictation probe and clip; never from the board's page", async t => {
+  const relay = await fakeRelay(t), phone = fakePhone();
+  const b = await bridge(t, {env: {BRIDGE_PHONE_RELAY: "on", BRIDGE_PHONE_RELAY_BOARD: "on", BRIDGE_PHONE_RELAY_URL: relay.url, BRIDGE_PHONE_IDLE_MS: "100", BRIDGE_PHONE_FAST_MS: "100", BRIDGE_BOARD: "on"}, before: plantPairing(phone)});
+  const r1 = await rpcCall(relay, phone, {method: "GET", path: "/v1/jobs"});
+  const jobs = await until(() => rpcReply(relay, phone, r1));
+  assert.equal(jobs.status, 200, JSON.stringify(jobs.json)); assert.equal(typeof jobs.json.transcribe, "boolean");
+  const r2 = await rpcCall(relay, phone, {method: "POST", path: "/v1/apns/register", body: JSON.stringify({app: "chat", bundleId: "com.example.app", token: "ab".repeat(32), env: "development"})});
+  const reg = await until(() => rpcReply(relay, phone, r2));
+  assert.equal(reg.status, 200, JSON.stringify(reg.json)); assert.equal(typeof reg.json.push, "boolean");
+  // a dictation clip, in pieces, reaches the Whisper route itself (no engine on a test Mac: its own answer, never a relay refusal)
+  const clip = Buffer.concat([Buffer.from(JSON.stringify({words: [], apple: "hi", app: "chat", seconds: 1}) + "\n"), crypto.randomBytes(6000)]);
+  const r3 = await rpcLongCall(relay, phone, "POST", "/v1/transcribe", clip, "application/x-nr-dictation");
+  const tr = await until(() => rpcReply(relay, phone, r3));
+  assert.notEqual(tr.json && tr.json.error && tr.json.error.code, "app-board", JSON.stringify(tr.json));
+  assert.ok([200, 400, 415, 503].includes(tr.status) && tr.status !== 415, tr.status + " " + JSON.stringify(tr.json));
+  // the board's page never reaches them: the same header without the process's own secret is refused, as before
+  for (const [m, p] of [["GET", "/v1/jobs"], ["POST", "/v1/apns/register"]]) assert.equal((await b.req(m, p, {"x-nr-board": "app", "x-nr-app": "chat"}, m === "POST" ? {app: "chat"} : undefined)).status, 403, p);
+  // pairing an app key still never goes this way
+  const r4 = await rpcCall(relay, phone, {method: "POST", path: "/v1/app-key", body: "{}"});
+  assert.equal((await until(() => rpcReply(relay, phone, r4))).status, 403);
+});
+
 test("rpc vectors (tests/fixtures/phone-relay-rpc-vectors.json, read by the Swift tests too): node's pieces join back to the body", () => {
   const v = JSON.parse(readFileSync(new URL("./fixtures/phone-relay-rpc-vectors.json", import.meta.url), "utf8"));
   assert.equal(R.rpcJoin(v.parts).toString("utf8"), v.body);

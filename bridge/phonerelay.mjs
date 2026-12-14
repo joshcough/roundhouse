@@ -11,7 +11,7 @@
 import crypto from "node:crypto";
 import fs from "node:fs";
 import zlib from "node:zlib";
-import {appBoardRouteOk, appBoardAppOf, BOARD_BODY_MAX} from "./board.mjs";
+import {appBoardRouteOk, appNativeRelayRouteOk, appBoardAppOf, BOARD_BODY_MAX} from "./board.mjs";
 
 export const PREFIX = "rh1.";
 export const MAX_BODY = 4000;            // relay message bytes (ntfy.sh keeps a text message up to 4096 bytes)
@@ -254,7 +254,12 @@ export const RPC_QUERY_RE = /^[A-Za-z0-9._~%&=+:,-]*$/;
 // for a short call. A picture is POST /v1/shot, image/png or image/jpeg, at most RPC_UPLOAD_MAX (the phone shrinks a
 // bigger one); a long JSON body is at most the board's own BOARD_BODY_MAX.
 export const RPC_PART_CHUNK = 2400, RPC_UPLOAD_MAX = 1024 * 1024, RPC_OPEN_MAX = 2, RPC_PART_MS = 3 * 60 * 1000;
-export const RPC_LONG_TYPES = Object.freeze({"application/json": BOARD_BODY_MAX, "image/png": RPC_UPLOAD_MAX, "image/jpeg": RPC_UPLOAD_MAX});
+// A dictation clip (to-do #305) is POST /v1/transcribe, application/x-nr-dictation (one JSON line, then 16 kHz AAC: about
+// 240 KB a minute), at most RPC_UPLOAD_MAX too (about 4 minutes; a longer one keeps the phone's own words).
+export const RPC_DICTATION_TYPE = "application/x-nr-dictation";
+export const RPC_LONG_TYPES = Object.freeze({"application/json": BOARD_BODY_MAX, "image/png": RPC_UPLOAD_MAX, "image/jpeg": RPC_UPLOAD_MAX, [RPC_DICTATION_TYPE]: RPC_UPLOAD_MAX});
+// The routes whose body is not JSON, and the types each takes (only in pieces).
+const RPC_RAW_ROUTES = Object.freeze({"/v1/shot": ["image/png", "image/jpeg"], "/v1/transcribe": [RPC_DICTATION_TYPE]});
 export const rpcPartsFor = size => Math.max(1, Math.ceil(Math.ceil(size * 4 / 3) / RPC_PART_CHUNK)); // unpadded base64url
 export const RPC_PARTS_MAX = rpcPartsFor(RPC_UPLOAD_MAX);
 // Why a JSON body may not go (a short call's body, or a long one once joined), or "".
@@ -278,22 +283,26 @@ export function rpcCheck(b, {min = PROTOCOL_MIN} = {}) {
   let parsed; try { parsed = new URL(pathname, "http://x").pathname; } catch { return fail("the app's board may not do this"); }
   if (parsed !== pathname || /(^|\/)\.\.?(\/|$)/.test(pathname)) return fail("the app's board may not do this"); // nothing the URL parser would fold
   if (RPC_ADMIN_PATHS.has(pathname) && b.method === "POST") return fail("bridge settings and restart need Face ID: the app's Bridge settings send them signed (admin), never as a board call");
-  if (!appBoardRouteOk(b.method, pathname)) return fail("the app's board may not do this");
+  if (!appBoardRouteOk(b.method, pathname) && !appNativeRelayRouteOk(b.method, pathname)) return fail("the app's board may not do this");
   const app = appBoardAppOf(b.app);
   if (app.error) return fail(app.error);
   if (b.etag != null && (typeof b.etag !== "string" || !/^[A-Za-z0-9_-]{1,64}$/.test(b.etag))) return fail("bad etag");
-  const shot = pathname === "/v1/shot", ok = {rid: b.rid, method: b.method, path: b.path, pathname, app: app.app, body: null, etag: b.etag || "", pv};
+  const shot = pathname === "/v1/shot", raw = Object.prototype.hasOwnProperty.call(RPC_RAW_ROUTES, pathname) ? RPC_RAW_ROUTES[pathname] : null, ok = {rid: b.rid, method: b.method, path: b.path, pathname, app: app.app, body: null, etag: b.etag || "", pv};
   if (b.parts != null) { // a long request's head: the body follows in pieces
     if (b.method !== "POST" || b.body != null) return fail("only a send comes in pieces, and its body is in the pieces");
     const max = Object.prototype.hasOwnProperty.call(RPC_LONG_TYPES, b.type) ? RPC_LONG_TYPES[b.type] : 0;
-    if (!max) return fail("a long request is JSON, or a picture as image/png or image/jpeg");
-    if (shot !== (b.type !== "application/json")) return fail(shot ? "a picture is image/png or image/jpeg" : "only POST /v1/shot takes a picture");
+    if (!max) return fail("a long request is JSON, a picture as image/png or image/jpeg, or a dictation clip");
+    if (raw ? !raw.includes(b.type) : b.type !== "application/json") {
+      if (pathname === "/v1/transcribe") return fail("a dictation clip is " + RPC_DICTATION_TYPE);
+      return fail(shot ? "a picture is image/png or image/jpeg" : b.type === RPC_DICTATION_TYPE ? "only POST /v1/transcribe takes a dictation clip" : "only POST /v1/shot takes a picture");
+    }
     if (!Number.isInteger(b.size) || b.size < 1 || b.size > max) return fail(shot ? "too big to send through the relay (at most 1 MB)" : "too long to send through the relay");
     if (b.parts !== rpcPartsFor(b.size)) return fail("the pieces do not add up to the size");
     if (typeof b.sha !== "string" || !/^[A-Za-z0-9_-]{43}$/.test(b.sha)) return fail("bad sha");
     return {...ok, long: {n: b.parts, size: b.size, sha: b.sha, type: b.type}};
   }
   if (shot) return fail("a picture comes in pieces through the relay");
+  if (raw) return fail("a dictation clip comes in pieces through the relay");
   if (b.method === "GET") { if (b.body != null) return fail("a read carries no body"); }
   else if (b.body != null) {
     if (typeof b.body !== "string" || Buffer.byteLength(b.body) > RPC_BODY_MAX) return fail("too long to send in one message: send it in pieces");

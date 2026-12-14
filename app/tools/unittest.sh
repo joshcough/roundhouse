@@ -2,10 +2,10 @@
 # The unit tests (App/Tests) on a simulator, against BridgeChat's in-process StubBridge: never the real bridge.
 #   tools/unittest.sh                  every test in RoundhouseChatTests
 #   tools/unittest.sh <Class>[/<test>]   one class or test
-#   SIM=<udid> tools/unittest.sh         another simulator (default: an iPhone 17 Pro)
+#   SIM=<udid> tools/unittest.sh         another simulator (default: a booted iPhone, else the first available one; tools/pick-sim.sh)
 set -eo pipefail
 cd "$(dirname "$0")/../App"
-SIM="${SIM:-$(xcrun simctl list devices available | grep -m1 'iPhone 17 Pro (' | grep -oE '[0-9A-F-]{36}')}"
+source ../tools/pick-sim.sh   # sets SIM and prints the simulator it chose
 DD="${DERIVED:-build/unittest}"
 ONLY="RoundhouseChatTests${1:+/$1}"
 [ -f Sources/Secrets.swift ] || printf 'enum Secrets {\n    static let bridgeURL: String? = nil\n}\n' > Sources/Secrets.swift

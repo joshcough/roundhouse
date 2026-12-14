@@ -78,3 +78,21 @@ test("the unit-test bundle links no BridgeChat package product", () => {
   assert.doesNotMatch(t, /package: BridgeChat/);
   assert.match(t, /- \.\.\/vendor\/BridgeChat\/Sources\/BridgeChatTestSupport$/m);
 });
+
+// The privacy manifest (App Store Connect warns ITMS-91053 on every upload without it): each required-reason API the
+// app's Swift uses is declared, so a new use cannot ship undeclared. tools/check-release.sh checks the bundle has it.
+test("the privacy manifest declares every required-reason API the app's Swift uses", () => {
+  const manifest = read("app/App/Sources/PrivacyInfo.xcprivacy");
+  const sources = [...swiftFiles("swift/Sources"), ...swiftFiles("app/App/Sources"), ...swiftFiles("app/vendor/RoundhouseUI/Sources")].map(f => [f, read(f)]);
+  const apis = [
+    { cat: "NSPrivacyAccessedAPICategoryUserDefaults", uses: /\bUserDefaults\b|@AppStorage\b/ },
+    { cat: "NSPrivacyAccessedAPICategorySystemBootTime", uses: /\bsystemUptime\b|\bmach_absolute_time\b/ },
+    { cat: "NSPrivacyAccessedAPICategoryDiskSpace", uses: /volumeAvailableCapacity|NSFileSystemFreeSize|systemFreeSize/ },
+    { cat: "NSPrivacyAccessedAPICategoryFileTimestamp", uses: /\.(creationDate|modificationDate|contentModificationDate)Key?\b|\bNSFileModificationDate\b|\bNSFileCreationDate\b/ },
+  ];
+  for (const { cat, uses } of apis) {
+    const users = sources.filter(([, s]) => uses.test(s)).map(([f]) => f);
+    if (users.length) assert.ok(manifest.includes(`<string>${cat}</string>`), `${cat} missing from PrivacyInfo.xcprivacy (used by ${users.join(", ")})`);
+  }
+  assert.match(read("app/tools/check-release.sh"), /PrivacyInfo\.xcprivacy/);
+});

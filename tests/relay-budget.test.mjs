@@ -17,7 +17,7 @@ function relayOn(clock) {
   const objects = new Map();
   rt.pair = () => { const server = {out: [], closed: false, send(t) { server.out.push(t); }, close() { server.closed = true; }}; return [{}, server]; };
   rt.upgraded = client => ({status: 101, client});
-  const state = () => { const m = new Map(), st = {sockets: [], storage: {get: async k => m.get(k), put: async (k, v) => { m.set(k, v); }, deleteAll: async () => m.clear(), setAlarm: async () => {}},
+  const state = () => { const m = new Map(), st = {sockets: [], storage: {get: async k => m.get(k), put: async (k, v) => { m.set(k, v); }, deleteAll: async () => m.clear(), setAlarm: async () => {}, getAlarm: async () => null},
     acceptWebSocket: ws => { st.sockets.push(ws); st.last = ws; }, getWebSockets: () => st.sockets.filter(w => !w.closed)}; return st; };
   const env = {TOPICS: {idFromName: n => n, get: id => { if (!objects.has(id)) { const st = state(), o = new Topic(st); o.st = st; objects.set(id, o); } return objects.get(id); }}};
   const call = (method, path, body) => worker.fetch(new Request("https://relay.test" + path, {method, body, headers: path.endsWith("/ws") || path.includes("/ws?") ? {upgrade: "websocket"} : {}}), env);
@@ -115,7 +115,7 @@ test("budget: the old way's cost and the new way's, an hour each, counted by the
 
 test("budget: usageSummary adds the channel's topics for today and warns at 80%, alarms at 95%", () => {
   const day = utcDay(Date.now());
-  assert.deepEqual(usageSummary([{day, requests: 30000}, {day, requests: 10000}]), {today: 40000, limit: FREE_DAILY, pct: 40, level: "ok", day});
+  assert.deepEqual(usageSummary([{day, requests: 30000}, {day, requests: 10000}]), {today: 40000, limit: FREE_DAILY, pct: 40, level: "ok", day, source: "relay"});
   assert.equal(usageSummary([{day, requests: 79999}, null]).level, "ok");
   assert.equal(usageSummary([{day, requests: 80000}]).level, "warn");
   assert.equal(usageSummary([{day, requests: 95000}]).level, "error");

@@ -488,6 +488,7 @@ header s =
             Just st | not (null st.holds) -> HH.span [ cls [ "cards" ], testId "board.cards" ] [ HH.text (show (length st.holds) <> (if length st.holds == 1 then " card waiting in the app" else " cards waiting in the app")) ]
             _ -> HH.text ""
         ]
+    , Settings.usageGauge (settingsView s)
     , Settings.profileChip (settingsView s)
     , Settings.gearButton (settingsView s)
     , HH.button [ cls [ "help-btn" ], HP.type_ HP.ButtonButton, HE.onClick \_ -> ToggleKeys, testId "board.keys", HP.title "Keys (?)" ] [ HH.text "?" ]

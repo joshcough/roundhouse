@@ -18,7 +18,6 @@
 export const TOPIC_RE = /^rh-[A-Za-z0-9_-]{22}$/;
 export const MAX_MESSAGE = 4096, KEEP_MS = 12 * 3600e3, KEEP_COUNT = 300, POSTS_PER_MIN = 600, POLL_MAX = 200;
 export const MAX_SOCKETS = 4;          // listeners per topic (the bridge or the phone, plus a reconnect or two)
-export const USAGE_FLUSH_MS = 60000;   // the day's count is written to storage at most once a minute (storage writes are metered too)
 
 // What a request asks for: {kind: "post"|"poll"|"ws"|"usage"|"home", topic, since} or {error: [status, message]}.
 export function route(method, pathname, searchParams) {
@@ -93,22 +92,21 @@ export const ndjson = list => list.map(m => JSON.stringify(m)).join("\n") + (lis
 // The UTC day of a time, as Cloudflare resets its free plan's daily limits (00:00 UTC).
 export const utcDay = ms => new Date(ms).toISOString().slice(0, 10);
 export const FREE_DAILY = 100000;
-// One topic's usage today. store: {load(): Promise<{day, http, ws, alarms}|undefined>, save(v)}. Counts in memory and
-// writes at most every USAGE_FLUSH_MS (and on read), so counting costs no storage write per request; a count not yet
-// written when Cloudflare evicts the object is lost (a minute's worth at most).
+// One topic's usage today. store: {load(): Promise<{day, http, ws, alarms}|undefined>, save(v)}. Every count is written
+// at once (to-do #359): Cloudflare evicts a hibernating topic about 10 s after its last request, and a count held in
+// memory until a later write was lost with it (measured: the board showed 55 of 1,336 requests). One row written per
+// counted request; the Topic sets its alarm only every few hours, so a post still costs two rows as before.
 export function createUsage(store, {now = () => Date.now()} = {}) {
-  let u = null, savedAt = 0, dirty = false;
+  let u = null;
   const cur = async () => {
-    if (!u) { u = (await store.load()) || null; savedAt = now(); }
+    if (!u) u = (await store.load()) || null;
     const day = utcDay(now());
-    if (!u || u.day !== day) { u = {day, http: 0, ws: 0, alarms: 0}; dirty = true; }
+    if (!u || u.day !== day) u = {day, http: 0, ws: 0, alarms: 0};
     return u;
   };
-  const flush = async (force) => { if (dirty && (force || now() - savedAt >= USAGE_FLUSH_MS)) { savedAt = now(); dirty = false; await store.save({...u}); } };
   const units = v => v.http + v.alarms + Math.ceil(v.ws / 20);
   return {
-    async add(kind, n = 1) { const v = await cur(); v[kind] += n; dirty = true; await flush(false); },
-    async read() { const v = await cur(); await flush(true); return {day: v.day, requests: units(v), http: v.http, ws: v.ws, alarms: v.alarms}; },
-    flush: () => flush(true),
+    async add(kind, n = 1) { const v = await cur(); v[kind] += n; await store.save({...v}); },
+    async read() { const v = await cur(); return {day: v.day, requests: units(v), http: v.http, ws: v.ws, alarms: v.alarms}; },
   };
 }

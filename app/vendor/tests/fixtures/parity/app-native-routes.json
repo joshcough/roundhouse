@@ -1,12 +1,17 @@
 {
-  "about": "The app's own native calls that may come through the phone relay (to-do #305): bridge/board.mjs APP_NATIVE_RELAY_ROUTES and APP_NATIVE_RELAY_ID_ROUTES, and their Swift copy NativeRelay.routes / idRoutes. Read by tests/relay-parity.test.mjs and swift NativeRelayTests. [method, path, allowed].",
+  "about": "The app's own native calls that may come through the phone relay (to-dos #305, #349): bridge/board.mjs APP_NATIVE_RELAY_ROUTES and APP_NATIVE_RELAY_ID_ROUTES, and their Swift copy NativeRelay.routes / idRoutes. Read by tests/relay-parity.test.mjs and swift NativeRelayTests. [method, path, allowed].",
   "routes": [
     ["GET", "/v1/jobs", true],
     ["POST", "/v1/apns/register", true],
     ["POST", "/v1/transcribe", true],
     ["POST", "/v1/transcribe/20261214-101010-ab12/sent", true],
+    ["POST", "/v1/chat/completions", true],
+    ["GET", "/v1/models", true],
+    ["GET", "/v1/inbox", true],
+    ["GET", "/v1/desk", true],
+    ["GET", "/v1/jobs/1", true],
+    ["GET", "/v1/jobs/nr-1734-abc_d.r1", true],
     ["POST", "/v1/jobs", false],
-    ["GET", "/v1/jobs/1", false],
     ["DELETE", "/v1/jobs/1", false],
     ["GET", "/v1/apns/register", false],
     ["GET", "/v1/transcribe", false],
@@ -16,8 +21,16 @@
     ["POST", "/v1/transcribe/20261214-101010-ab1/sent", false],
     ["GET", "/v1/transcribe/20261214-101010-ab12/sent", false],
     ["POST", "/v1/app-key", false],
-    ["POST", "/v1/chat/completions", false],
     ["POST", "/v1/Transcribe", false],
-    ["POST", "/v1/transcribe/", false]
+    ["POST", "/v1/transcribe/", false],
+    ["GET", "/v1/chat/completions", false],
+    ["POST", "/v1/models", false],
+    ["POST", "/v1/inbox", false],
+    ["POST", "/v1/desk", false],
+    ["GET", "/v1/jobs/", false],
+    ["GET", "/v1/jobs/.x", false],
+    ["GET", "/v1/jobs/a/b", false],
+    ["GET", "/v1/jobs/aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa", false],
+    ["GET", "/v1/sessions/s1", false]
   ]
 }

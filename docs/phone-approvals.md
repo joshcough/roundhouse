@@ -163,10 +163,28 @@ that may not go is answered 403 on the phone and sent nowhere):
 
 These native routes (`APP_NATIVE_RELAY_ROUTES` in `bridge/board.mjs`, the Swift copy in `NativeRelay.swift`) are open
 only to the paired phone's rpc: the bridge's app-board gate takes them only with its own `x-nr-rpc` secret, so the
-board's page never reaches them. Everything else the BridgeChat package can call (the native chat window, Agents and
-Changes panels, app-key pairing, notices) is named in `APP_NATIVE_DIRECT_ONLY` with why: none of it is in the
+board's page never reaches them. Everything else the BridgeChat package can call (a session's usage and compact, the
+Agents and Changes panels, app-key pairing, notices) is named in `APP_NATIVE_DIRECT_ONLY` with why: none of it is in the
 Roundhouse app. `tests/relay-parity.test.mjs` reads every `/v1/...` in the Swift code and fails on any call that is in
 neither list, and on any file but a named few that opens its own URLSession.
+
+### Every app over the relay (to-do #349)
+
+The other apps built on BridgeChat use the same relay with their own pairing: `AppRelay` (BridgeChat) holds the app's
+PhoneLink (its own Keychain entry, so each app on a device is its own paired device) and its profiles, `AppRelay.install()`
+at launch puts every `BridgeClient` call on the relay while a relay profile is live and paired, and `BridgeConnectionView`
+is the one settings block every app shows: the profiles, **Add profile** → **Pair through relay (scan QR)** or **Direct
+address**, and for a live relay profile its pairing line and the scan sheet. Their native chat window goes through the
+relay too:
+
+- **A chat turn** (`POST /v1/chat/completions`). The relay carries no stream, so through it the bridge answers at once,
+  202 `{job}`, and the app reads `GET /v1/jobs/<id>` every 1.5 s until the job ends, showing the new text as it comes
+  and running the tool calls at the end, as on the streamed road. The chat's session key and job id ride the call as the
+  rpc's `song` and `job` fields (the bridge's own `x-nr-song` / `x-nr-job` rules; only a chat turn may carry them), and
+  its JSON (the whole conversation and the tool list) may be up to 1 MB, in pieces. Stop does not reach the Mac through
+  the relay (a DELETE): the turn ends on the phone and the Mac finishes the answer, which is kept as usual.
+- **The model list** (`GET /v1/models`), **the Worker inbox** (`GET /v1/inbox`) and **the Front Desk's window**
+  (`GET /v1/desk`).
 
 ### Push notifications on the relay
 
@@ -266,12 +284,39 @@ its usage count, on a fake clock, one hour each):
 | Now, active use: something on the Mac changes every 20 s | 1,289 (77 hours a day) |
 | Now, busy: a change every 5 s (the most the bridge pushes), 2 paths each | 6,509 (15 hours a day) |
 
-So 6 hours of active use is about 8,000 requests, and even 6 busy hours fit. The board shows the count: **Settings >
-Phone** says "Relay today: N requests (P% of the free daily limit)", read from the relay every 10 minutes (it counts
-your channel's two topics, in Cloudflare's units: each HTTP request 1, each incoming WebSocket message 1/20). At 80% it
-adds a warning and the gear gets an amber dot; at 95% the words turn red and so does the dot. If the day's requests do
-run out, Cloudflare refuses the relay's requests until 00:00 UTC: the app's board stops answering, and prompts stay on
-the Mac.
+So 6 hours of active use is about 8,000 requests, and even 6 busy hours fit. If the day's requests do run out,
+Cloudflare refuses the relay's requests until 00:00 UTC: the app's board stops answering, and prompts stay on the Mac.
+
+### The relay meter
+
+**Settings > Devices** (on the Mac's board and in the app) shows today's count as a bar: "24,680 of 100,000 today".
+From 50% a small gauge with the percent sits in the header left of the gear; at 80% the bar, the gauge and the gear's
+dot turn amber with a warning, at 95% red. The bridge reads the count every 10 minutes, from one of two places:
+
+- **Cloudflare's own count (exact), with a read-only token.** The free limit is for the whole Cloudflare account: every
+  Worker request (the relay's and any other Worker's, a 404 from a stranger included) and, as a second limit of its
+  own, every Durable Object request. Only Cloudflare's GraphQL Analytics API knows those numbers. To use it:
+  1. In the Cloudflare dashboard: **Manage account > Account API tokens > Create Token > Custom token**. Name it
+     "Roundhouse meter"; one permission: **Account | Account Analytics | Read**; Account Resources: your account.
+     Create it and copy the token.
+  2. Your account id: the dashboard's **Workers & Pages** overview shows it (32 hex characters), as does the URL
+     `dash.cloudflare.com/<account id>/...`.
+  3. On the Mac, in the bridge's state folder (Settings > Bridge > The rest shows it):
+     ```sh
+     umask 077; printf '{"accountId": "%s", "token": "%s"}\n' <account id> <token> > <state folder>/cloudflare-analytics.json
+     ```
+     (or `BRIDGE_CF_ACCOUNT_ID` and `BRIDGE_CF_ANALYTICS_TOKEN` in the launch agent's environment). No restart: the
+     next reading uses it. The token can only read analytics; it is sent only to api.cloudflare.com and never shown.
+     The meter then shows Worker requests and Durable Object requests, each against its 100,000.
+- **The relay's own count, otherwise.** The relay counts each request, alarm and incoming WebSocket message (1/20) that
+  reaches your channel's two topics, and the board says so under the bar. It is lower than Cloudflare's: it leaves out
+  requests the Worker answers itself (its home page, a wrong address), the pairing topic and older pairings' topics,
+  and the account's other Workers. (Before to-do #359 it also lost every count a sleeping topic had not yet written when
+  Cloudflare evicted it, about 10 s after its last request: the board showed 504 while Cloudflare counted thousands.
+  Redeploy `relay/` to get the fix.)
+
+Cloudflare's dashboard shows the **last 24 hours**; the free limit, the relay and the meter count the **UTC day** from
+00:00 UTC, so the two differ in the morning.
 
 To remove it: `npx wrangler@latest delete` in `relay/`, and put the bridge back on ntfy.sh (remove the URL setting).
 The tests run the Worker's code in node (`tests/relay-worker.test.mjs`, `tests/relay-budget.test.mjs`); nothing is

@@ -223,13 +223,16 @@ export function relayClient(base, {fetchImpl = globalThis.fetch, timeoutMs = 300
 
 // Cloudflare's free plan: 100,000 requests a day, reset at 00:00 UTC. The board warns at 80% and alarms at 95%.
 export const FREE_DAILY = 100000, USAGE_WARN = 80, USAGE_ERROR = 95;
-// The bridge's view of the relay's count for today: {today, limit, pct, level, day}.
+export const usageLevel = pct => pct >= USAGE_ERROR ? "error" : pct >= USAGE_WARN ? "warn" : "ok";
+// The bridge's view of the relay's count for today: {today, limit, pct, level, day, source: "relay"}. Only this bridge's
+// device topics, as the relay counted them: Cloudflare's own number (bridge/cfusage.mjs, source "cloudflare") is higher
+// (the account's other requests, old pairings' topics, requests the Worker answers itself).
 export function usageSummary(parts, limit = FREE_DAILY) {
   const ok = parts.filter(Boolean);
   if (!ok.length) return null;
   const day = ok.map(p => p.day).sort().pop(), today = ok.filter(p => p.day === day).reduce((n, p) => n + p.requests, 0);
   const raw = today / limit * 100, pct = Math.round(raw * 10) / 10;
-  return {today, limit, pct, level: raw >= USAGE_ERROR ? "error" : raw >= USAGE_WARN ? "warn" : "ok", day};
+  return {today, limit, pct, level: usageLevel(raw), day, source: "relay"};
 }
 
 // ---- the bridge's side: pairing, the pairing file, sending, polling, dispatch. Built only when the setting is on.
@@ -252,12 +255,19 @@ export const RPC_QUERY_RE = /^[A-Za-z0-9._~%&=+:,-]*$/;
 // envelope, signed by the device key, fresh and unseen like any other. The bridge runs the call only when every piece
 // came and the bytes' length and sha256 are the head's (rpcAssembler); then the same route, checks and caps apply as
 // for a short call. A picture is POST /v1/shot, image/png or image/jpeg, at most RPC_UPLOAD_MAX (the phone shrinks a
-// bigger one); a long JSON body is at most the board's own BOARD_BODY_MAX.
+// bigger one); a long JSON body is at most the board's own BOARD_BODY_MAX (a chat turn's, RPC_CHAT_MAX).
 export const RPC_PART_CHUNK = 2400, RPC_UPLOAD_MAX = 1024 * 1024, RPC_OPEN_MAX = 2, RPC_PART_MS = 3 * 60 * 1000;
 // A dictation clip (to-do #305) is POST /v1/transcribe, application/x-nr-dictation (one JSON line, then 16 kHz AAC: about
 // 240 KB a minute), at most RPC_UPLOAD_MAX too (about 4 minutes; a longer one keeps the phone's own words).
 export const RPC_DICTATION_TYPE = "application/x-nr-dictation";
 export const RPC_LONG_TYPES = Object.freeze({"application/json": BOARD_BODY_MAX, "image/png": RPC_UPLOAD_MAX, "image/jpeg": RPC_UPLOAD_MAX, [RPC_DICTATION_TYPE]: RPC_UPLOAD_MAX});
+// A chat turn (POST /v1/chat/completions, to-do #349) carries the whole conversation and the app's tool list: its JSON
+// may be longer than the board's, up to RPC_UPLOAD_MAX like a picture.
+export const RPC_CHAT_PATH = "/v1/chat/completions", RPC_CHAT_MAX = RPC_UPLOAD_MAX;
+// A chat turn's two headers, carried in the rpc as fields (the bridge sets them on its own call): song (x-nr-song, the
+// chat's session key; the bridge's sanitizeSongKey characters) and job (x-nr-job, the bridge's job id rule). Only a chat
+// turn carries them.
+export const RPC_SONG_RE = /^[\w./:@ -]{1,160}$/, RPC_JOB_RE = /^[A-Za-z0-9_-][A-Za-z0-9_.-]{0,63}$/;
 // The routes whose body is not JSON, and the types each takes (only in pieces).
 const RPC_RAW_ROUTES = Object.freeze({"/v1/shot": ["image/png", "image/jpeg"], "/v1/transcribe": [RPC_DICTATION_TYPE]});
 export const rpcPartsFor = size => Math.max(1, Math.ceil(Math.ceil(size * 4 / 3) / RPC_PART_CHUNK)); // unpadded base64url
@@ -287,10 +297,14 @@ export function rpcCheck(b, {min = PROTOCOL_MIN} = {}) {
   const app = appBoardAppOf(b.app);
   if (app.error) return fail(app.error);
   if (b.etag != null && (typeof b.etag !== "string" || !/^[A-Za-z0-9_-]{1,64}$/.test(b.etag))) return fail("bad etag");
+  const chat = pathname === RPC_CHAT_PATH && b.method === "POST";
+  if (b.song != null && (!chat || typeof b.song !== "string" || !RPC_SONG_RE.test(b.song))) return fail(chat ? "bad song" : "only a chat turn names a song");
+  if (b.job != null && (!chat || typeof b.job !== "string" || !RPC_JOB_RE.test(b.job))) return fail(chat ? "bad job" : "only a chat turn names a job");
   const shot = pathname === "/v1/shot", raw = Object.prototype.hasOwnProperty.call(RPC_RAW_ROUTES, pathname) ? RPC_RAW_ROUTES[pathname] : null, ok = {rid: b.rid, method: b.method, path: b.path, pathname, app: app.app, body: null, etag: b.etag || "", pv};
+  if (chat) { if (b.song != null) ok.song = b.song; if (b.job != null) ok.job = b.job; }
   if (b.parts != null) { // a long request's head: the body follows in pieces
     if (b.method !== "POST" || b.body != null) return fail("only a send comes in pieces, and its body is in the pieces");
-    const max = Object.prototype.hasOwnProperty.call(RPC_LONG_TYPES, b.type) ? RPC_LONG_TYPES[b.type] : 0;
+    const max = chat && b.type === "application/json" ? RPC_CHAT_MAX : Object.prototype.hasOwnProperty.call(RPC_LONG_TYPES, b.type) ? RPC_LONG_TYPES[b.type] : 0;
     if (!max) return fail("a long request is JSON, a picture as image/png or image/jpeg, or a dictation clip");
     if (raw ? !raw.includes(b.type) : b.type !== "application/json") {
       if (pathname === "/v1/transcribe") return fail("a dictation clip is " + RPC_DICTATION_TYPE);
@@ -464,7 +478,7 @@ function deviceFrom(j, log, where) {
 }
 const plainOf = d => { const {keyBuf, devicePub, approvePub, rt, ...plain} = d; return plain; };
 
-export function createPhoneRelay({url, dir, codeDialog, hasWork = () => false, log = () => {}, fetchImpl, WebSocketImpl = globalThis.WebSocket, live, now = () => Date.now(), pollMs = POLL_MS, board = false, idleMs, fastMs, usageEveryMs = USAGE_EVERY_MS, retryMs = POST_RETRY_MS, paceMax = PACE_LONG_MAX, sleep = ms => new Promise(r => setTimeout(r, ms))}) {
+export function createPhoneRelay({url, dir, codeDialog, hasWork = () => false, log = () => {}, fetchImpl, WebSocketImpl = globalThis.WebSocket, live, now = () => Date.now(), pollMs = POLL_MS, board = false, idleMs, fastMs, usageEveryMs = USAGE_EVERY_MS, cfUsage = null, retryMs = POST_RETRY_MS, paceMax = PACE_LONG_MAX, sleep = ms => new Promise(r => setTimeout(r, ms))}) {
   const cad = pollCadence(url);
   idleMs = idleMs || cad.idleMs; fastMs = fastMs || cad.fastMs;
   if (live == null) live = !isNtfy(url) && typeof WebSocketImpl === "function";
@@ -638,13 +652,21 @@ export function createPhoneRelay({url, dir, codeDialog, hasWork = () => false, l
     });
   }
   function dropSocket(d) { const rt = d.rt; if (rt.sock) { const s = rt.sock; rt.sock = null; rt.sockOpen = false; s.close(); } }
-  // ---- the relay's count for today (live only): every device's two channel topics, added up.
+  // ---- today's count (live only). cfUsage (bridge/cfusage.mjs): an async reader of Cloudflare's own number for the
+  // account, exact; it answers null while no Analytics token is set up. Otherwise, or when Cloudflare cannot be read, the relay's: every device's two
+  // channel topics, added up (cloudflareError says why Cloudflare's was not used).
   let usage = null, usageAt = 0, usageReading = false;
   async function readUsage() {
-    if (!live || !devices.length || usageReading) return usage;
+    if (!live || usageReading) return usage;
     usageReading = true; usageAt = now();
-    try { usage = usageSummary(await Promise.all(devices.flatMap(d => [relay.usage(d.toBridge), relay.usage(d.toPhone)]).map(p => p.catch(() => null)))) || usage; }
-    finally { usageReading = false; }
+    try {
+      const cf = cfUsage ? await cfUsage().catch(err => ({error: String(err && err.message || err)})) : null;
+      if (cf && !cf.error) usage = cf;
+      else if (devices.length) {
+        const r = usageSummary(await Promise.all(devices.flatMap(d => [relay.usage(d.toBridge), relay.usage(d.toPhone)]).map(p => p.catch(() => null))));
+        usage = r ? {...r, ...(cf ? {cloudflareError: cf.error} : {})} : usage;
+      }
+    } finally { usageReading = false; }
     return usage;
   }
   async function pollDevice(d) {
@@ -684,7 +706,7 @@ export function createPhoneRelay({url, dir, codeDialog, hasWork = () => false, l
       ensureSocket(d);
       if (d.rt.sockOpen && now() - d.rt.sockPingAt >= SOCKET_PING_MS) { d.rt.sockPingAt = now(); d.rt.sock.send("ping"); }
     }
-    if (live && devices.length && now() - usageAt >= usageEveryMs) readUsage().catch(() => {});
+    if (live && (devices.length || cfUsage) && now() - usageAt >= usageEveryMs) readUsage().catch(() => {});
     if ((pairing && !pairing.done) || (devices.length && hasWork() && devices.some(d => !d.rt.sockOpen))) return void tick();
     if (board) {
       const due = devices.filter(d => !d.rt.sockOpen && now() - d.rt.lastBoardPoll >= (now() - d.rt.activeAt < ACTIVE_MS ? fastMs : idleMs) - 5);
@@ -710,7 +732,7 @@ export function createPhoneRelay({url, dir, codeDialog, hasWork = () => false, l
     forget(pid) {
       const gone = pid ? devices.filter(d => d.pid === pid) : devices;
       for (const d of gone) dropDevice(d);
-      if (!devices.length) usage = null;
+      if (!devices.length && !(usage && usage.source === "cloudflare")) usage = null;
       try { save(); } catch (err) { log("phone relay: " + err.message); }
       saveResume();
       for (const d of gone) log(`phone relay: "${printable(d.name, 32)}" forgotten`);

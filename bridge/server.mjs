@@ -391,6 +391,7 @@ import {runTermBoard} from "./termboard.mjs";
 import {queueLiveWorkers, queueLiveIds, queueLimitOf, queueReadyRows, queueText, queueStill, queueStep, QUEUE_LIMIT_DEFAULT, QUEUE_REMIND_MS, QUEUE_GRACE_MS, QUEUE_IDS_MAX} from "./queue.mjs";
 import {inputHash, grantShown} from "../tools/call-hash.mjs";
 import {usageRead} from "./usage.mjs";
+import {CF_FILE, cfCredentials, cfUsage} from "./cfusage.mjs";
 import {peerConfig, peerWrite, peerDrain, peerLabel, hourLimit, PEER_TEXT_MAX, PEER_PER_HOUR, PEER_POLL_MS} from "./peer.mjs";
 import {USER_REF, cap} from "./user-name.mjs";
 import {agentsLoad, agentsSave, agentsApply, agentsAuto, agentsView, agentsRequest, agentsSweep, agentsFinishedPage, agentsArchiveRead, agentsAsk, agentsSeen, agentsShown, agentsDirty, agentsDirtyStart, agentsDirtyStop, agentsDirtyRepos, agentsDirtyNeeds, agentsFind, agentsDupHint, agentsSettleChanges, agentsWorktreeCleanup, agentsChangeOwners, agentsReconcile, agentsReconcileNeeds, agentsJobsCleanup, agentTranscriptEnd, claudeDirs, agentsWrongDetail, agentsWrongClose, agentsPromptNotes, agentsStalls, stallLine, worktreeCommitAt, AGENT_STALL_PROMPT_MS, AGENT_STALL_SILENT_MS, agentsLabelOf, agentReportLinks, AGENT_PROMPT_NOTE_MS, PROMPT_WHY, REFUSED_WHY, AGENT_SHIP_STATES, AGENT_FINISHED_STATES, finishTime} from "./agents.mjs";
@@ -2114,6 +2115,18 @@ const ASK_STALE_MS = +process.env.BRIDGE_ASK_STALE_MS || 90 * 1000;
 // moment), allowable}. Every paired device gets each card (to-do #341); the first good answer decides it and the
 // others get `closed` (with who answered) like any card that closed.
 const phoneSent = new Map(), phonePairOk = rateGate(3);
+// Today's count from Cloudflare's Analytics API (to-do #359), or null when no token is set up: <state>/cloudflare-analytics.json
+// (or BRIDGE_CF_ACCOUNT_ID + BRIDGE_CF_ANALYTICS_TOKEN), read on each call so adding it needs no restart. A token set up
+// wrongly answers {error}, and the board shows the relay's own count with the reason. BRIDGE_CF_GRAPHQL_URL: tests only.
+function cfUsageReader() {
+  const file = path.join(STATE_DIR, CF_FILE), base = process.env.BRIDGE_CF_GRAPHQL_URL;
+  const fetchImpl = base ? (u, o) => fetch(base, o) : undefined;
+  return async () => {
+    const c = cfCredentials(file);
+    if (!c) return null;
+    return c.error ? c : cfUsage(c, fetchImpl ? {fetchImpl} : {});
+  };
+}
 const PHONE = (() => {
   if (!opts.PHONE_RELAY) return null;
   if (!BOARD_ON) { console.error("phone relay: off (it needs the board, where a phone is paired)"); return null; }
@@ -2126,6 +2139,7 @@ const PHONE = (() => {
   return createPhoneRelay({url: u.url, board: boardOk, idleMs: +process.env.BRIDGE_PHONE_IDLE_MS || undefined, fastMs: +process.env.BRIDGE_PHONE_FAST_MS || undefined, dir: path.join(STATE_DIR, "phone-relay"), log: m => console.log(m),
     codeDialog: text => runCodeEntry(text, "Roundhouse: pair a device?", {runner: CONFIRM_RUNNER}),
     hasWork: () => [...phoneSent].some(([id, x]) => asks.get(id) && asks.get(id).status === "open" && Date.now() <= x.until + 30000), // only while an answer could still count
+    cfUsage: cfUsageReader(), // to-do #359: Cloudflare's own count when a read-only Analytics token is set up (bridge/cfusage.mjs)
     pollMs: +process.env.BRIDGE_PHONE_POLL_MS || undefined, paceMax: +process.env.BRIDGE_PHONE_PACE_MAX || undefined}); // BRIDGE_PHONE_POLL_MS, BRIDGE_PHONE_PACE_MAX: tests only
 })();
 const phoneOn = () => !!PHONE && PHONE.paired();
@@ -2206,7 +2220,8 @@ function rpcLoopback(c) {
   const data = c.bodyBuf || (c.body == null ? null : Buffer.from(c.body, "utf8")); // bodyBuf: a long request, joined
   // x-nr-rpc-device: which paired device sent it (its pid; trusted only with x-nr-rpc), so a chat message records its name
   const headers = {host: hostHeader, [APP_BOARD_HEADER]: "app", "x-nr-app": c.app, "x-nr-rpc": RPC_SECRET, ...(c.to ? {"x-nr-rpc-device": c.to} : {}), ...(TOKEN ? {authorization: "Bearer " + TOKEN} : {}),
-    ...(data ? {"content-type": c.type || "application/json", "content-length": data.length} : {})};
+    ...(data ? {"content-type": c.type || "application/json", "content-length": data.length} : {}),
+    ...(c.song ? {"x-nr-song": c.song} : {}), ...(c.job ? {"x-nr-job": c.job} : {})}; // a chat turn's (rpcCheck: only there)
   return new Promise((resolve, reject) => {
     // a dictation clip gets the Whisper pass's own time (a cold start loads the model); everything else 15 s
     const r = http.request({host, port: a.port, method: c.method, path: c.path, headers, timeout: c.pathname === "/v1/transcribe" ? 120000 : 15000}, res => {
@@ -2273,7 +2288,7 @@ function bridgeSettingsRead() {
   const settings = settingsView(resolved, running);
   // devices (to-do #341): the paired iPhones and iPads, for the app's Settings (it marks itself by its pid and forgets
   // one with Face ID: admin op "forget"); the Mac's board reads the same list from GET /v1/status's phone
-  return {settings, restartNeeded: settings.some(x => x.pending), precedence: PRECEDENCE, file: SETTINGS_PATH, ...(PHONE ? {devices: PHONE.devices()} : {}),
+  return {settings, restartNeeded: settings.some(x => x.pending), precedence: PRECEDENCE, file: SETTINGS_PATH, ...(PHONE ? {devices: PHONE.devices()} : {}), ...(PHONE && PHONE.status().usage ? {usage: PHONE.status().usage} : {}), // usage: the app's usage bars (to-do #359)
     restart: {supervised: !!SUPERVISOR, by: SUPERVISOR, ...(restarting ? {at: restarting} : {})},
     readOnly: [
       ["Address", HOST + ":" + PORT], ["State folder", STATE_DIR], ["Board page", BOARD_ON ? "on" : "off"], ["Web pages", WEB],
@@ -4431,6 +4446,9 @@ const server = http.createServer(async (req, res) => {
       const deskRow = +req.headers["x-nr-desk"]; if (deskRow > 0) job.desk = deskRow; // the Front Desk queue row this one-off answers
       if (target.claude) runClaude(job, body, songKey, target.model, req.headers["x-nr-ctx-parts"]); else runUpstream(job, body, target);
     }
+    // the paired phone's chat turn through the relay (to-do #349): its id at once, never the held-open answer (the relay
+    // call would time out first); the app reads GET /v1/jobs/<id> through the relay until the job ends
+    if (req.phoneRpc) return json(res, 202, {job: id, status: job.status});
     const cid = "chatcmpl-" + id;
     const finalMessage = () => job.result && job.result.tool_calls ? {role: "assistant", content: null, tool_calls: job.result.tool_calls} : {role: "assistant", content: job.text};
     if (!body.stream) {

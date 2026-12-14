@@ -96,6 +96,8 @@ test("two devices (iPad on f0545b47, iPhone on this app): each is answered on it
   await b.start();
   await until(() => relay.listeners(ipad.ch.toBridge) === 1 && relay.listeners(iphone.ch.toBridge) === 1, 15000, "a socket per device");
   const posts = () => [relay.posts.get(ipad.ch.toPhone) || 0, relay.posts.get(iphone.ch.toPhone) || 0];
+  // the bridge's start-up `changed` ["*"] goes to every device 1 s after it starts: counted before, never inside, a call
+  await until(() => posts().every(n => n >= 1), 15000, "the start-up changed to each device");
   const p0 = posts();
   assert.equal((await ipad.call("GET", "/v1/status")).status, 200);
   const p1 = posts();

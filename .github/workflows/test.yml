@@ -170,7 +170,8 @@ jobs:
           [ -f Sources/Secrets.swift ] || printf 'enum Secrets {\n    static let bridgeURL: String? = nil\n}\n' > Sources/Secrets.swift
           xcodegen generate
       - env:
-          BUILD_ARGS: COMPILER_INDEX_STORE_ENABLE=NO COMPILATION_CACHE_ENABLE_CACHING=YES -showBuildTimingSummary
+          BUILD_ARGS: COMPILER_INDEX_STORE_ENABLE=NO COMPILATION_CACHE_ENABLE_CACHING=YES ARCHS=arm64 -showBuildTimingSummary
+          BUILD_DEST: generic/platform=iOS Simulator
         run: |
           xcodebuild -version
           mkdir -p build/ci; : > build/ci/build.log

@@ -4,6 +4,8 @@
 #   tools/unittest.sh <Class>[/<test>]   one class or test
 #   SIM=<udid> tools/unittest.sh         another simulator (default: a booted iPhone, else the first available one; tools/pick-sim.sh)
 #   BUILD_ARGS="K=V ..." tools/unittest.sh   extra xcodebuild arguments for the build (CI: no index store, compilation caching)
+#   BUILD_DEST="generic/platform=iOS Simulator" tools/unittest.sh   build for that destination, not the simulator itself (CI: a
+#                                     build for the booting simulator sat ~3 minutes before it began; with ARCHS=arm64 in BUILD_ARGS)
 set -eo pipefail
 cd "$(dirname "$0")/../App"
 source ../tools/pick-sim.sh   # sets SIM and prints the simulator it chose
@@ -12,19 +14,19 @@ ONLY="RoundhouseChatTests${1:+/$1}"
 [ -f Sources/Secrets.swift ] || printf 'enum Secrets {\n    static let bridgeURL: String? = nil\n}\n' > Sources/Secrets.swift
 xcodegen generate >/dev/null
 # The simulator boots while the app builds (to-do #363: a cold boot took 3 minutes on a CI runner, before the build began).
-xcrun simctl boot "$SIM" >/dev/null 2>&1 & booting=$!
+xcrun simctl bootstatus "$SIM" -b >/dev/null 2>&1 & booting=$!
 # Exit status (code review of #2006: this used to be 0 whatever happened): non-zero when the build fails, a test fails,
 # or no test ran (a misspelt class). The full logs stay in $DD.
 mkdir -p "$DD"; LOGS="$(cd "$DD" && pwd)"
 read -ra EXTRA <<<"${BUILD_ARGS:-}"
 started=$SECONDS
-if ! nice -n 10 xcodebuild -project RoundhouseChat.xcodeproj -scheme RoundhouseChat -destination "id=$SIM" -derivedDataPath "$DD" \
+if ! nice -n 10 xcodebuild -project RoundhouseChat.xcodeproj -scheme RoundhouseChat -destination "${BUILD_DEST:-id=$SIM}" -derivedDataPath "$DD" \
   build-for-testing CODE_SIGNING_ALLOWED=NO ${EXTRA[@]+"${EXTRA[@]}"} >"$LOGS/build.log" 2>&1; then
   grep -E "error:" "$LOGS/build.log" | head -40 || true
   echo "TEST BUILD FAILED (log: $LOGS/build.log)"; exit 1
 fi
 echo "TEST BUILD SUCCEEDED in $((SECONDS - started))s"
-waited=$SECONDS; wait "$booting" || true   # already booted is fine; xcodebuild boots it itself if this failed
+waited=$SECONDS; wait "$booting" || true   # bootstatus -b boots it and returns once it is ready; on failure xcodebuild boots it itself
 echo "simulator ready ($((SECONDS - waited))s after the build)"
 status=0
 started=$SECONDS

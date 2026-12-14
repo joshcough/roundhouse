@@ -9,6 +9,8 @@
 # served-rows contract, tests/contract/served.json).
 # After a --ref sync it runs `swift test` in vendor/BridgeChat (nice -n 15, --jobs 2, 20 min limit) and exits non-zero
 # if the tests fail: the vendored code only changes here, so this is the one gate for those tests (not per push, not CI).
+# Both --ref and --check run vendor/BridgeChat/check-usage-keys.sh on App/project.yml: a Face ID, camera, microphone or
+# speech API used with no usage string fails here instead of crashing the app (other apps run the same vendored script).
 # Reads via git archive only; never touches the working tree.
 set -euo pipefail
 cd "$(dirname "$0")/.."
@@ -70,6 +72,8 @@ case "${1:-}" in
     printf 'content %s\n%s\nfrom %s\n' "$(content_hash)" "$(date +%Y-%m-%d)" "$sha" > "$DEST/VERSION"
     cp "$DEST/VERSION" "$BOARD/VERSION"
     echo "vendored BridgeChat and Board from $sha ($(head -1 "$DEST/VERSION"))"
+    # a privacy-gated API in the vendored or app Swift with no usage string in the app crashes it (msg #462, #538)
+    "$DEST/check-usage-keys.sh" App/project.yml -- App/Sources
     if [ "$run_tests" = 1 ]; then run_swift_tests; else echo "WARNING: --no-test: swift tests skipped" >&2; fi
     ;;
   --check)
@@ -98,6 +102,8 @@ case "${1:-}" in
     else
       echo "MISMATCH: vendor/Board/board.js does not carry nr-board-build:<vendor/Board/SOURCE>" >&2; fail=1
     fi
+    # copies vendored before swift/check-usage-keys.sh existed lack it; every --ref sync since brings and runs it
+    if [ -f "$DEST/check-usage-keys.sh" ]; then "$DEST/check-usage-keys.sh" App/project.yml -- App/Sources || fail=1; fi
     exit $fail
     ;;
   *) echo "usage: $0 --ref <sha|branch> [--no-test] | --check" >&2; exit 2 ;;

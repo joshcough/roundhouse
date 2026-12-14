@@ -390,7 +390,8 @@ export function plistInfo(text) {
 // The poll that fills THIS bridge, as {changes, from: "coordinator.md"}, or null. agentsDir: ~/Library/LaunchAgents;
 // port and stateDir: this bridge's; ownConfigDir: the bridge's own profile folder, used only when ownIsThis (that profile
 // names this bridge). A plist names this bridge by its BRIDGE_URL or BRIDGE_PORT (this port) or NR_HOOK_STATE (this folder).
-export function changesMigrateFind({agentsDir, home, port, stateDir, ownConfigDir = null, ownIsThis = false}) {
+// profileDir(env): the config folder a plist's environment names (tools/bridge-target.mjs configDir, handed in).
+export function changesMigrateFind({agentsDir, home, port, stateDir, profileDir, ownConfigDir = null, ownIsThis = false}) {
   const read = f => { try { return fs.readFileSync(f, "utf8"); } catch { return null; } };
   const tilde = v => String(v).replace(/^~(?=\/|$)/, home);
   const portOf = u => { try { const x = new URL(u); return +x.port || (x.protocol === "https:" ? 443 : 80); } catch { return 0; } };
@@ -400,7 +401,7 @@ export function changesMigrateFind({agentsDir, home, port, stateDir, ownConfigDi
     const e = p.env;
     const ours = (e.BRIDGE_URL && portOf(e.BRIDGE_URL) === port) || (e.BRIDGE_PORT && +e.BRIDGE_PORT === port) || (e.NR_HOOK_STATE && path.resolve(tilde(e.NR_HOOK_STATE)) === path.resolve(stateDir));
     if (!ours) continue;
-    const cfgDir = e.CLAUDE_CONFIG_DIR ? path.resolve(tilde(e.CLAUDE_CONFIG_DIR)) : path.join(home, ".claude");
+    const cfgDir = profileDir({...e, HOME: home});
     const c = changesFromPoll(read(path.join(cfgDir, "coordinator.md")) || "", p.args.slice(1), e);
     if (c) return {changes: c, from: "coordinator.md"};
   }

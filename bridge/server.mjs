@@ -2163,7 +2163,7 @@ let changesFound;
 const changesFrom = () => {
   if (changesFound !== undefined) return changesFound;
   let own = false; try { const t = resolveBridge({need: []}); own = t.port === PORT || (!!t.stateDir && path.resolve(t.stateDir) === path.resolve(STATE_DIR)); } catch { own = false; }
-  try { changesFound = changesMigrateFind({agentsDir: process.env.BRIDGE_WATCHERS_LAUNCH_AGENTS || path.join(os.homedir(), "Library", "LaunchAgents"), home: os.homedir(), port: PORT, stateDir: STATE_DIR, ownConfigDir: configDir(), ownIsThis: own}); } catch { changesFound = null; }
+  try { changesFound = changesMigrateFind({agentsDir: process.env.BRIDGE_WATCHERS_LAUNCH_AGENTS || path.join(os.homedir(), "Library", "LaunchAgents"), home: os.homedir(), port: PORT, stateDir: STATE_DIR, profileDir: env => configDir({env}), ownConfigDir: configDir(), ownIsThis: own}); } catch { changesFound = null; }
   if (changesFound) console.log("watcher changes: took over the Changes poll's settings from " + changesFound.from);
   return changesFound;
 };

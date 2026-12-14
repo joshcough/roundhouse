@@ -14,6 +14,7 @@ import {fileURLToPath} from "node:url";
 import {watchersConfigLoad, watchersConfigPatch, watcherSettingsView, watchersLoad, changesFromPoll, changesMigrateFind, plistInfo, WATCHER_TABLE} from "../bridge/watchers.mjs";
 import {pollArgs} from "../tools/watch-changes.mjs";
 import {boardRouteOk} from "../bridge/board.mjs";
+import {configDir} from "../tools/bridge-target.mjs";
 import {testPort} from "./helpers/port.mjs";
 import {bridgeUp} from "./helpers/bridge-proc.mjs";
 
@@ -80,7 +81,7 @@ test("migration: found through the old launch agent that names THIS bridge (its 
   writeFileSync(path.join(prof, "coordinator.md"), COORD);
   writeFileSync(path.join(other, "coordinator.md"), "## Changes\n- poll: node /o/github-changes-poll.mjs\n- forge: gitlab\n");
   const state = path.join(home, "state");
-  const find = o => changesMigrateFind({agentsDir: agents, home, port: 4321, stateDir: state, ...o});
+  const find = o => changesMigrateFind({agentsDir: agents, home, port: 4321, stateDir: state, profileDir: env => configDir({env}), ...o});
   assert.equal(find(), null, "no agent, no own profile");
   writeFileSync(path.join(agents, "com.nrchat.changes.plist"), plist({BRIDGE_PORT: "9999"}, ["/n/node", "/o/github-changes-poll.mjs"]));
   assert.equal(find(), null, "another bridge's poll is not ours");

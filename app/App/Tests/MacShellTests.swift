@@ -50,8 +50,13 @@ final class MacShellTests: XCTestCase {
         let kind = try await web.evaluateJavaScript("typeof window.Notification + ',' + window.nrNativeShell") as? String
         XCTAssertEqual(kind, "undefined,true")
         _ = try await web.evaluateJavaScript(MacShell.todoScript(7) + ";0")
-        try await Task.sleep(for: .milliseconds(300))
-        let hash = try await web.evaluateJavaScript("location.hash + ',' + document.getElementById('row-todo-7').style.outlineStyle") as? String
+        // Polled, not one fixed 300 ms: on CI's slower simulator the hash change had not landed yet (to-do #316).
+        var hash: String?
+        for _ in 0..<40 {
+            hash = try await web.evaluateJavaScript("location.hash + ',' + document.getElementById('row-todo-7').style.outlineStyle") as? String
+            if hash == "#/todos,solid" { break }
+            try await Task.sleep(for: .milliseconds(50))
+        }
         XCTAssertEqual(hash, "#/todos,solid")
         _ = try await web.evaluateJavaScript(MacShell.refreshScript + ";0")
     }

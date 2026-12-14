@@ -288,7 +288,7 @@ async function pairedBridge(t, {phone = fakePhone(), typed, env = {}} = {}) {
   const p = await b.keyed("POST", "/v1/phone/pair", {});
   assert.equal(p.status, 200);
   assert.ok(p.json.rows.length >= 21 && p.json.expiresAt > Date.now());
-  assert.equal(p.text.includes("rhpair1"), false, "the board gets the picture, not the text");
+  assert.match(p.json.text, /^rhpair1:/, "the same code as text, for a browser board (to-do #351): the keyed board could read it from the picture anyway");
   return {relay, b, phone, rows: p.json.rows};
 }
 // The pairing payload as the phone's camera reads it from the QR code: BRIDGE_PHONE_TEST_PAYLOAD_FILE (tests only) makes

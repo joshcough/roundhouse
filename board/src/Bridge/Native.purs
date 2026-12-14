@@ -3,6 +3,8 @@
 -- | mean are Bridge.NativeHelpers'. No new dependency: makeAff's EffectFnAff around the handler's promise.
 module Bridge.Native
   ( available
+  , inApp
+  , shellAvailable
   , markApp
   , guardMs
   , shotGuardMs
@@ -32,6 +34,8 @@ import Web.Event.Event (Event)
 type Wire = { v :: Int, method :: String, path :: String, want :: String, hasBody :: Boolean, body :: String, bodyType :: String, bodyBase64 :: Boolean }
 
 foreign import availableImpl :: Effect Boolean
+foreign import inAppImpl :: Effect Boolean
+foreign import shellImpl :: Effect Boolean
 foreign import markApp :: Effect Unit
 foreign import callImpl :: Number -> Wire -> EffectFnAff NativeReply
 foreign import base64Of :: ArrayBuffer -> String
@@ -53,6 +57,14 @@ post = postImpl
 -- | True only in the app's bundled board: the nr-board: scheme and the handler. The Mac shell has neither.
 available :: Effect Boolean
 available = availableImpl
+
+-- | The app's bundled board only (a browser board on another bridge's profile is `available` but not this).
+inApp :: Effect Boolean
+inApp = inAppImpl
+
+-- | Settings' shell answers `nrNative` profile messages: the app's, or a browser's own (Bridge.Link, to-do #351).
+shellAvailable :: Effect Boolean
+shellAvailable = shellImpl
 
 -- | The page's own guard: the native side times out at 15 s (JSON) and 60 s (a picture); no reply in 75 s is Unreachable.
 guardMs :: Number

@@ -7,7 +7,7 @@ module Test.ShellSpec where
 import Prelude
 
 import Bridge.Types.BridgeSettings (BridgeSettings, decodeBridgeSettings)
-import Bridge.Types.Shell (Shell, adminMessage, browserShell, chipName, closedMessage, decodeAdminEvent, decodeShellEvent, helloMessage, prefMessage, profileMessage, validUrl)
+import Bridge.Types.Shell (Shell, adminMessage, browserShell, chipName, closedMessage, decodeAdminEvent, decodeShellEvent, helloMessage, prefMessage, profileMessage, validPairing, validUrl)
 import Component.Settings (SettingsView, profileChip, sections, sheet)
 import Data.Argonaut.Core (fromBoolean, stringify)
 import Data.Array (elem, length)
@@ -66,14 +66,38 @@ spec = describe "Settings: Profiles and This device (to-do #352)" do
     has "aria=Delete Work" f `shouldEqual` false
     has "testid=board.profileTest" f `shouldEqual` true
     has "testid=board.profileAdd" f `shouldEqual` true
-    let c = settingsFacts (sheet ((view appShell true) { profileForm = Just { mode: "choose", id: "", name: "", url: "", token: Nothing } }))
+    let c = settingsFacts (sheet ((view appShell true) { profileForm = Just { mode: "choose", id: "", name: "", url: "", token: Nothing, pairing: "" } }))
     has "text=Relay (scan QR)" c `shouldEqual` true
     has "text=Direct address" c `shouldEqual` true
-    let e = settingsFacts (sheet ((view appShell true) { profileForm = Just { mode: "edit", id: "B", name: "Home", url: "https://home.tail.ts.net:8787", token: Nothing } }))
+    let e = settingsFacts (sheet ((view appShell true) { profileForm = Just { mode: "edit", id: "B", name: "Home", url: "https://home.tail.ts.net:8787", token: Nothing, pairing: "" } }))
     has "testid=board.profileUrl" e `shouldEqual` true
-    let r = settingsFacts (sheet ((view appShell true) { profileForm = Just { mode: "edit", id: "A", name: "Work", url: "", token: Nothing } }))
+    let r = settingsFacts (sheet ((view appShell true) { profileForm = Just { mode: "edit", id: "A", name: "Work", url: "", token: Nothing, pairing: "" } }))
     has "text=Pair again (scan QR)" r `shouldEqual` true
     has "testid=board.profileUrl" r `shouldEqual` false
+  it "a browser's own shell (to-do #351): This Mac and its paired bridges; Add pastes the pairing text; no Edit or Delete on This Mac" do
+    let
+      ev = """{"kind": "shell", "paste": true, "admin": false, "prefs": [], "note": "", "active": "this",
+        "profiles": [{"id": "this", "name": "This Mac", "kind": "this", "summary": "The bridge that served this page", "url": "", "hasToken": false, "paired": false},
+                     {"id": "p1", "name": "Bridge B", "kind": "direct", "summary": "Direct · 127.0.0.1:24632", "url": "http://127.0.0.1:24632", "hasToken": false, "paired": true}]}"""
+      sh = fromMaybe browserShell (parse ev >>= decodeShellEvent)
+      blank = { mode: "choose", id: "", name: "", url: "", token: Nothing, pairing: "" }
+      f = settingsFacts (sheet (view sh false))
+    sh.paste `shouldEqual` true
+    map _.kind sh.profiles `shouldEqual` [ "this", "direct" ]
+    has "aria=Use Bridge B" f `shouldEqual` true
+    has "aria=Edit This Mac" f `shouldEqual` false
+    has "aria=Delete This Mac" f `shouldEqual` false
+    has "testid=board.profileAdd" f `shouldEqual` true
+    has "text=Relay (paste its code)" (settingsFacts (sheet ((view sh false) { profileForm = Just blank }))) `shouldEqual` true
+    let r = settingsFacts (sheet ((view sh false) { profileForm = Just (blank { mode = "relay" }) }))
+    has "testid=board.profilePairing" r `shouldEqual` true
+    let d = settingsFacts (sheet ((view sh false) { profileForm = Just (blank { mode = "direct" }) }))
+    has "testid=board.profilePairing" d `shouldEqual` true
+    has "testid=board.profileUrl" d `shouldEqual` true
+    has "testid=board.profileToken" d `shouldEqual` false
+    validPairing "rhpair1:AAAA:BBBB:https://r.example" `shouldEqual` true
+    validPairing "hello" `shouldEqual` false
+    stringify (profileMessage "addRelay" { id: "", name: "Work", url: "", token: Nothing, pairing: " rhpair1:x " }) `shouldEqual` "{\"v\":1,\"op\":\"profile\",\"action\":\"addRelay\",\"id\":\"\",\"name\":\"Work\",\"url\":\"\",\"pairing\":\"rhpair1:x\"}"
   it "This device: each switch the app sends, with its status" do
     let f = settingsFacts (sheet (view appShell true))
     has "testid=board.prefToggle.notifications" f `shouldEqual` true
@@ -97,8 +121,8 @@ spec = describe "Settings: Profiles and This device (to-do #352)" do
     validUrl "https://a b" `shouldEqual` false
   it "the messages the page sends" do
     stringify helloMessage `shouldEqual` "{\"v\":1,\"op\":\"shell\",\"action\":\"hello\"}"
-    stringify (profileMessage "switch" { id: "B", name: "", url: "", token: Nothing }) `shouldEqual` "{\"v\":1,\"op\":\"profile\",\"action\":\"switch\",\"id\":\"B\",\"name\":\"\",\"url\":\"\"}"
-    stringify (profileMessage "addDirect" { id: "", name: " Home ", url: "https://h:1 ", token: Just "t" }) `shouldEqual` "{\"v\":1,\"op\":\"profile\",\"action\":\"addDirect\",\"id\":\"\",\"name\":\"Home\",\"url\":\"https://h:1\",\"token\":\"t\"}"
+    stringify (profileMessage "switch" { id: "B", name: "", url: "", token: Nothing, pairing: "" }) `shouldEqual` "{\"v\":1,\"op\":\"profile\",\"action\":\"switch\",\"id\":\"B\",\"name\":\"\",\"url\":\"\"}"
+    stringify (profileMessage "addDirect" { id: "", name: " Home ", url: "https://h:1 ", token: Just "t", pairing: "" }) `shouldEqual` "{\"v\":1,\"op\":\"profile\",\"action\":\"addDirect\",\"id\":\"\",\"name\":\"Home\",\"url\":\"https://h:1\",\"token\":\"t\"}"
     stringify (prefMessage "notifications" false) `shouldEqual` "{\"v\":1,\"op\":\"pref\",\"key\":\"notifications\",\"on\":false}"
     stringify (adminMessage "set" { key: "phoneRelay", value: Just (fromBoolean false), id: "" }) `shouldEqual` "{\"v\":1,\"op\":\"admin\",\"action\":\"set\",\"key\":\"phoneRelay\",\"value\":false}"
     stringify (adminMessage "forget" { key: "", value: Nothing, id: "p1" }) `shouldEqual` "{\"v\":1,\"op\":\"admin\",\"action\":\"forget\",\"id\":\"p1\"}"

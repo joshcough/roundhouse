@@ -4,7 +4,10 @@
 // end to end by the bridge and the phone.
 import {route, createTopic, createUsage, ndjson, utcDay, KEEP_MS, MAX_SOCKETS} from "./core.mjs";
 
-const headers = type => ({"content-type": type, "cache-control": "no-store", "x-content-type-options": "nosniff"});
+// CORS (to-do #351): a browser board talks to the relay too. Everything here is sealed end to end and no request carries
+// a credential, so any page may read what it could read anyway: "*", never with credentials.
+export const CORS = Object.freeze({"access-control-allow-origin": "*", "access-control-allow-methods": "GET, POST, OPTIONS", "access-control-allow-headers": "content-type, firebase", "access-control-max-age": "600"});
+const headers = type => ({"content-type": type, "cache-control": "no-store", "x-content-type-options": "nosniff", ...CORS});
 const answer = (status, body, type = "application/json") => new Response(typeof body === "string" ? body : JSON.stringify(body), {status, headers: headers(type)});
 
 // The body as text, or null past max bytes (read no further than that, with or without a Content-Length).
@@ -33,6 +36,7 @@ export const rt = {
 
 export default {
   async fetch(request, env) {
+    if (request.method === "OPTIONS") return new Response(null, {status: 204, headers: CORS}); // a browser's preflight: the Worker answers it, no topic woken
     const url = new URL(request.url), r = route(request.method, url.pathname, url.searchParams);
     if (r.error) return answer(r.error[0], {error: r.error[1]});
     if (r.kind === "home") return answer(200, "Roundhouse relay: it stores and forwards sealed messages, and reads none.\n", "text/plain; charset=utf-8");

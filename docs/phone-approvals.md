@@ -209,6 +209,46 @@ Options looked at and left:
 for approvals and far too slow for the board: with the relay left at ntfy.sh, the bridge ignores `--phone-relay-board`
 and says so in its log, so the board's traffic can never starve the approvals.
 
+## A browser board on another bridge (to-do #351)
+
+A board open in a browser can use another bridge, the same way the app does: **Settings › Profiles › Add profile**.
+The browser uses the app's own code path: Settings' profile messages go to a shell in the page
+(`board/src/Bridge/Link.js`), and while a remote profile is live, every board call is a signed `rpc` through the channel,
+checked first against the app's route list (`BoardRelay.refusal`, ported; held to `tests/fixtures/parity/app-board-routes.json`).
+
+- **Pair.** On the other Mac's board: Settings › Devices › **Pair a device**. Under the QR code is the same code as
+  text, with **Copy**. In the browser, choose **Relay (paste its code)** (a name and the pairing text) or **Direct
+  address** (a name, that bridge's address, for example `http://127.0.0.1:8788` for another bridge on this Mac, and the
+  pairing text). The browser shows its 8-character code, and that Mac's dialog asks for it ("A browser named …").
+  Only an exact match pairs. Then press **Use**. Switching reloads the page, as it does in the app.
+- **What the other bridge needs.** It needs **Approve Claude's requests from my device** and **Use the whole app from my
+  device** on (the same two switches as the app over the relay). A relay profile also needs your own relay (on ntfy.sh
+  the board's traffic is refused, as for the app). Redeploy `relay/` so the relay answers browsers (CORS). Until you do,
+  the browser still works: it posts without reading the answer and hears replies on the WebSocket.
+- **Direct address.** The other bridge serves its own small relay at `<address>/relay/` (`bridge/localrelay.mjs`, in
+  memory), only for the pairing open on its board and the browsers paired through it. Every other topic is 404.
+  Messages are sealed and signed exactly as through the relay, so the address can be any network, and the relay
+  setting can stay ntfy.sh. The rule that only this Mac's own page gets the board key is unchanged: a page from
+  another origin never gets the key.
+- **What a browser can do:** exactly what the app's board can (read the board, chat, send pictures, tick to-dos,
+  answer question cards, read the bridge's settings). **What it cannot do:** approve. It keeps no approve key: the pair
+  message's approve key signs that message and is dropped. The bridge marks the device `kind: "browser"`, sends it no
+  prompts, and refuses any approve signature from it, so Allow/Deny, settings, restart and Forget never come from a
+  browser. A WebAuthn key could do this later, but WebAuthn does not work on the board's IP-literal origin
+  (`http://127.0.0.1:<port>`).
+- **Keys** are kept in IndexedDB on the board's origin as non-extractable `CryptoKey`s: the device key and the channel
+  key. localStorage holds only which profile is live and its origin, which is not secret.
+- **CSP.** A remote profile's page is loaded as `/board/?link=<origin>`. The bridge adds exactly that origin (http or
+  https, scheme, host and port only) and its ws/wss twin to `connect-src`. Without `?link`, nothing changes.
+- **Remove.** **Delete** in the browser forgets the keys there. To end the pairing on the other Mac too, use **Forget**
+  on that device in its board's Settings › Devices, where a browser is marked "browser".
+
+| Who | Can | Cannot |
+|---|---|---|
+| A web page anywhere | Post sealed garbage to an open `/relay/` topic (dropped and logged, within the relay's caps: 4 KB a message, 600 a minute) | Read the browser's keys (another origin), reach a board route, approve |
+| A script on the board's own origin | Make board calls with the stored device key | Export the keys; approve anything |
+| Someone who saw the pairing text | Try to pair within 5 minutes | Finish without the code typed at that Mac; a second answer cancels the pairing |
+
 ## Bridge settings from the board or the app
 
 The board's Settings (the gear) has a **Bridge** section, and the app's Settings has the same: **Approve Claude's

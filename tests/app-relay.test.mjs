@@ -17,6 +17,7 @@ import {relayServer, bridgeOn} from "./helpers/relay-world.mjs";
 const NATIVE = JSON.parse(readFileSync(new URL("./fixtures/parity/app-native-routes.json", import.meta.url), "utf8"));
 const BOARD = JSON.parse(readFileSync(new URL("./fixtures/parity/app-board-routes.json", import.meta.url), "utf8"));
 const CODE_ENTRY = new URL("./helpers/fake-code-entry.mjs", import.meta.url).pathname;
+const FAKE_PARTS = new URL("./helpers/fake-parts.mjs", import.meta.url).pathname;
 const enc = new TextEncoder();
 
 test("routes: the native list is bridge/board.mjs's, row for row of the parity table; the board's own routes go too", () => {
@@ -28,13 +29,17 @@ test("routes: the native list is bridge/board.mjs's, row for row of the parity t
     if (ok) assert.ok(L.routeOk(m, pathname), m + " " + p);
     if (ok && m === "GET") assert.equal(A.appRefusal({method: m, path: p}), null, m + " " + p);
   }
-  for (const [m, p] of [["GET", "/v1/sessions/s1"], ["POST", "/v1/app-key"], ["DELETE", "/v1/jobs/1"]]) assert.ok(!appBoardRouteOk(m, p) && !appNativeRelayRouteOk(m, p) && A.appRefusal({method: m, path: p}), m + " " + p);
+  for (const [m, p] of [["DELETE", "/v1/sessions/s1"], ["POST", "/v1/sessions/s1/compact"], ["POST", "/v1/app-key"], ["PUT", "/v1/jobs/1"]]) assert.ok(!appBoardRouteOk(m, p) && !appNativeRelayRouteOk(m, p) && A.appRefusal({method: m, path: p}), m + " " + p);
 });
 
 test("appRefusal: what never goes, and why", () => {
   const no = c => A.appRefusal({method: "GET", body: null, type: "application/json", ...c});
-  assert.match(no({method: "DELETE", path: "/v1/jobs/j1"}), /only reads/);
-  assert.match(no({path: "/v1/sessions/song"}), /may not/);
+  assert.match(no({method: "PUT", path: "/v1/jobs/j1"}), /only reads/);
+  assert.equal(no({method: "DELETE", path: "/v1/jobs/j1"}), null, "Stop on a chat job (to-do #369)");
+  assert.match(no({method: "DELETE", path: "/v1/jobs/j1", body: enc.encode("{}")}), /no body/);
+  assert.match(no({method: "DELETE", path: "/v1/sessions/song"}), /may not/, "Clear stays direct-only");
+  assert.equal(no({path: "/v1/sessions/Song:%20Waltz.mid?turns=1"}), null, "a chat's usage line (to-do #369)");
+  assert.match(no({path: "/v1/sessions/song/compact"}), /may not/);
   assert.match(no({path: "/v1/status?x=<"}), /may not/);
   assert.match(no({path: "/v1/status", body: enc.encode("{}")}), /no body/);
   assert.equal(no({path: "/v1/status?app=night"}), null);
@@ -45,6 +50,20 @@ test("appRefusal: what never goes, and why", () => {
   assert.equal(no({method: "POST", path: A.CHAT_PATH, body: enc.encode('{"messages":[]}'), song: "a song", job: "j-1"}), null);
   assert.match(no({method: "POST", path: A.CHAT_PATH, body: enc.encode("{}"), job: "../x"}), /bad job/);
   assert.match(no({method: "POST", path: "/v1/shot", body: enc.encode("x"), type: "text/plain"}), /PNG or a JPEG/);
+  // Write part (to-do #443): the list, a job's start / read / cancel / kept; a start's JSON up to 256 KB, never more
+  const PART = "/v1/parts/20261204-141502-a1b2";
+  assert.equal(no({path: "/v1/parts"}), null);
+  assert.equal(no({path: PART}), null);
+  assert.equal(no({path: PART + "?wait=10"}), null);
+  assert.equal(no({method: "DELETE", path: PART}), null);
+  assert.equal(no({method: "POST", path: PART + "/kept", body: enc.encode('{"take":1}')}), null);
+  const big = enc.encode(JSON.stringify({pad: "x".repeat(200 * 1024)}));
+  assert.equal(no({method: "POST", path: PART, body: big}), null, "a start longer than 64 KB goes (in pieces)");
+  assert.match(no({method: "POST", path: PART, body: enc.encode(JSON.stringify({pad: "x".repeat(256 * 1024)}))}), /at most 256 KB/);
+  assert.match(no({method: "POST", path: "/v1/parts/20261204-141502-a1b2/kept", body: big}), /64 KB/, "only a start is long");
+  assert.match(no({method: "POST", path: "/v1/parts"}), /may not/);
+  assert.match(no({method: "DELETE", path: PART, body: enc.encode("{}")}), /no body/);
+  assert.match(no({path: "/v1/parts/../x"}), /may not/);
 });
 
 test("songKey: the bridge's sanitizeSongKey, and always what rpcCheck takes", () => {
@@ -64,6 +83,7 @@ function fakeLink(jobReads, {chatStatus = 202} = {}) {
     async rpc(method, path, app, body, fields) {
       sent.push({method, path, app, body, fields});
       if (path === A.CHAT_PATH) return answer(chatStatus, {job: fields.job || "job_x", status: "running"});
+      if (method === "DELETE") return answer(200, {ok: true});
       if (path.startsWith("/v1/jobs/")) { const r = jobReads.shift(); if (r instanceof Error) throw r; return r ? answer(200, r) : answer(404, {error: {message: "no such job"}}); }
       if (path.startsWith("/v1/status")) return answer(200, {aiState: "idle"});
       return answer(200, {});
@@ -86,7 +106,7 @@ test("relayFetch: a read is the bridge's answer as a Response; the app comes fro
 
 test("relayFetch: a refused call is 403 here and nothing is sent", async () => {
   const link = fakeLink([]), f = A.relayFetch(link, {base: BASE});
-  for (const [u, init] of [["/v1/sessions/x", {}], ["/v1/jobs/j1", {method: "DELETE"}], ["/v1/stems/x", {method: "POST", body: "{}"}]]) {
+  for (const [u, init] of [["/v1/sessions/x", {method: "DELETE"}], ["/v1/sessions/x/compact", {method: "POST", body: "{}"}], ["/v1/stems/x", {method: "POST", body: "{}"}]]) {
     const r = await f(BASE + u, init);
     assert.equal(r.status, 403); assert.equal((await r.json()).error.code, "app-board");
   }
@@ -135,6 +155,16 @@ test("relayFetch: stream false answers the finished completion; a silent relay i
   await assert.rejects(f(BASE + "/v1/status", {signal: ctl.signal}), {name: "AbortError"});
 });
 
+test("relayFetch: Stop on a chat job and a chat's usage line go through the relay (to-do #369)", async () => {
+  const link = fakeLink([]), f = A.relayFetch(link, {base: BASE, app: "my-app"});
+  assert.equal((await f(BASE + "/v1/jobs/nr-1-abc", {method: "DELETE"})).status, 200);
+  assert.equal((await f(BASE + "/v1/sessions/" + encodeURIComponent("albums/a/b.mid"), {cache: "no-store"})).status, 200);
+  assert.deepEqual(link.sent, [
+    {method: "DELETE", path: "/v1/jobs/nr-1-abc", app: "my-app", body: null, fields: {}},
+    {method: "GET", path: "/v1/sessions/albums%2Fa%2Fb.mid", app: "my-app", body: null, fields: {}},
+  ]);
+});
+
 test("relayFetch: bytes go in pieces with their type (a picture)", async () => {
   const link = fakeLink([]), f = A.relayFetch(link, {base: BASE});
   const r = await f(BASE + "/v1/shot", {method: "POST", headers: {"content-type": "image/png"}, body: new Uint8Array(5000)});
@@ -148,8 +178,10 @@ async function fakeModel(t) {
   const srv = http.createServer(async (req, res) => {
     if (req.url === "/v1/models") { res.writeHead(200, {"content-type": "application/json"}); return res.end(JSON.stringify({data: [{id: "fake-model"}]})); }
     const chunks = []; for await (const c of req) chunks.push(c);
-    asked.push(JSON.parse(Buffer.concat(chunks).toString()));
+    const body = JSON.parse(Buffer.concat(chunks).toString());
+    asked.push(body);
     res.writeHead(200, {"content-type": "text/event-stream"});
+    if (body.messages.at(-1).content === "slow") { res.write("data: " + JSON.stringify({choices: [{delta: {content: "thinking"}}]}) + "\n\n"); const t = setTimeout(() => res.end("data: [DONE]\n\n"), 20000); res.on("close", () => clearTimeout(t)); return; }
     for (const w of ["Hello ", "from ", "the Mac"]) res.write("data: " + JSON.stringify({choices: [{delta: {content: w}}]}) + "\n\n");
     res.end("data: [DONE]\n\n");
   });
@@ -181,6 +213,68 @@ test("a real bridge: paired by address, a chat turn goes through its /relay and 
   assert.equal(model.asked.length, 1); assert.equal(model.asked[0].messages.at(-1).content, "hi");
   const job = JSON.parse((await b.get("/v1/jobs/web-1")).text);
   assert.equal(job.status, "done");
-  const refused = await f("http://unreachable.invalid:1/v1/sessions/a", {});
+  // a chat's usage line (to-do #369): the bridge's own session row, through the relay
+  const usage = await f("http://unreachable.invalid:1/v1/sessions/" + encodeURIComponent("a song"), {cache: "no-store"});
+  assert.equal(usage.status, 200);
+  assert.equal(typeof (await usage.json()).turns, "number");
+  // Stop (to-do #369): a running turn ends on the Mac too
+  const slow = await f("http://unreachable.invalid:1" + A.CHAT_PATH, {method: "POST", headers: {"content-type": "application/json", "x-nr-job": "web-2"},
+    body: JSON.stringify({model: "fake-model", stream: true, messages: [{role: "user", content: "slow"}]})});
+  assert.equal(JSON.parse((await b.get("/v1/jobs/web-2")).text).status, "running");
+  const stop = await f("http://unreachable.invalid:1/v1/jobs/web-2", {method: "DELETE"});
+  assert.equal(stop.status, 200);
+  assert.deepEqual(await stop.json(), {ok: true});
+  let after; for (let i = 0; i < 50; i++) { after = JSON.parse((await b.get("/v1/jobs/web-2")).text); if (after.status !== "running") break; await new Promise(r => setTimeout(r, 100)); }
+  assert.equal(after.status, "error"); assert.match(JSON.stringify(after.error), /stopped/);
+  assert.match(JSON.stringify(events(await slow.text())), /stopped/, "the caller's stream ends with the Mac's own word");
+  const refused = await f("http://unreachable.invalid:1/v1/sessions/a", {method: "DELETE"});
   assert.equal(refused.status, 403);
+});
+
+test("a real bridge: Write part through its /relay (to-do #443) — the list, a long start in pieces, progress, takes, kept, cancel", async t => {
+  const relay = await relayServer(t);
+  const dir = mkdtempSync(path.join(tmpdir(), "rh-apprelay-parts-"));
+  t.after(() => rmSync(dir, {recursive: true, force: true, maxRetries: 10}));
+  const codeFile = path.join(dir, "code.txt");
+  const b = await bridgeOn(t, {dir, relayUrl: relay.url, env: {BRIDGE_MAC_CONFIRM_RUNNER: CODE_ENTRY, FAKE_CODE_FILE: codeFile, FAKE_CONFIRM_LOG: path.join(dir, "dialogs.jsonl"), BRIDGE_PHONE_POLL_MS: "100",
+    BRIDGE_PARTS_DIR: path.join(dir, "parts"), BRIDGE_PARTS_PY: "node", BRIDGE_PARTS_SCRIPT: FAKE_PARTS, BRIDGE_PARTS_NO_TASKPOLICY: "1"}}).start();
+  t.after(() => { for (const id of ["20261204-141502-hang"]) { try { const j = JSON.parse(readFileSync(path.join(dir, "parts", id, "job.json"), "utf8")); if (j.pgid) process.kill(-j.pgid, "SIGKILL"); } catch { /* gone */ } } });
+  const origin = "http://127.0.0.1:" + b.port;
+  const key = (/name="board-key" content="([^"]*)"/.exec((await b.get("/board/")).text) || [])[1];
+  const pairing = JSON.parse((await b.post("/v1/phone/pair", {}, {"x-board-key": key, "sec-fetch-site": "same-origin", origin})).text).text;
+  relay.refuse = () => true; // only the bridge's own /relay
+  const p = await L.pair({text: pairing, name: "Web app", via: {kind: "direct", address: origin}, onCode: code => writeFileSync(codeFile, code)});
+  const link = L.createLink(p);
+  t.after(() => link.stop());
+  const BASE = "http://unreachable.invalid:1", H = {"x-nr-app": "music"};
+  const f = A.relayFetch(link, {base: BASE, app: "music"});
+  const list = await f(BASE + "/v1/parts", {headers: H, cache: "no-store"});
+  assert.equal(list.status, 200);
+  assert.deepEqual(await list.json(), {installed: true, claude: false, writers: ["amt", "claude-sonnet", "claude-opus", "claude-fable"], running: []});
+  // a start longer than one message (and than the board's 64 KB): the other parts' notes, in pieces
+  const notes = Array.from({length: 3990}, (_, i) => [+(10 + i * 0.0213).toFixed(3), 0.125, 60 + (i % 12)]);
+  const req = {writer: "amt", takes: 2, seed: 0, name: "triangle, bars 5 through 8", song: "Test", system: "nes", span: {start: 2, end: 6, bars: 4}, barStarts: [0, 1, 2, 3, 4, 5, 6],
+    target: {index: 1, lo: 40, hi: 80}, tracks: [{name: "pulse1", chip: "pulse", voice: "square", notes}, {name: "triangle", chip: "triangle", voice: "triangle", notes: [[0, 0.5, 45]]}]};
+  const bodyText = JSON.stringify(req);
+  assert.ok(bodyText.length > 64 * 1024, String(bodyText.length));
+  const ID = "20261204-141502-a1b2";
+  const start = await f(BASE + "/v1/parts/" + ID, {method: "POST", headers: {...H, "content-type": "application/json"}, body: bodyText});
+  assert.equal(start.status, 200);
+  assert.deepEqual(await start.json(), {id: ID, status: "running"});
+  let j; for (let i = 0; i < 300; i++) { j = await (await f(BASE + "/v1/parts/" + ID + "?wait=5", {headers: H, cache: "no-store"})).json(); if (j.status !== "running") break; await new Promise(r => setTimeout(r, 100)); }
+  assert.equal(j.status, "done", JSON.stringify(j).slice(0, 300)); assert.equal(j.app, "music"); assert.equal(j.done.length, 2); assert.equal(j.done[0].notes.length, 8);
+  const stored = JSON.parse(readFileSync(path.join(dir, "parts", ID, "request.json"), "utf8"));
+  assert.equal(stored.tracks[0].notes.length, 3990, "the long start arrived whole");
+  const kept = await f(BASE + "/v1/parts/" + ID + "/kept", {method: "POST", headers: {...H, "content-type": "application/json"}, body: JSON.stringify({take: 2})});
+  assert.deepEqual(await kept.json(), {ok: true, id: ID, take: 2});
+  assert.deepEqual(JSON.parse(readFileSync(path.join(dir, "parts", ID, "job.json"), "utf8")).done.map(x => x.kept), [false, true]);
+  // cancel through the relay: DELETE, no body
+  const HANG = "20261204-141502-hang";
+  assert.equal((await f(BASE + "/v1/parts/" + HANG, {method: "POST", headers: {...H, "content-type": "application/json"}, body: JSON.stringify({...req, name: "hang part", tracks: req.tracks.map(x => ({...x, notes: x.notes.slice(0, 5)}))})})).status, 200);
+  const del = await f(BASE + "/v1/parts/" + HANG, {method: "DELETE", headers: H});
+  assert.equal(del.status, 200); assert.equal((await del.json()).ok, true);
+  let h; for (let i = 0; i < 100; i++) { h = JSON.parse((await b.get("/v1/parts/" + HANG, H)).text); if (h.status !== "running") break; await new Promise(r => setTimeout(r, 100)); }
+  assert.equal(h.status, "cancelled");
+  // the same routes answer the same on the direct road (the token alone)
+  assert.equal(JSON.parse((await b.get("/v1/parts/" + ID, H)).text).status, "done");
 });

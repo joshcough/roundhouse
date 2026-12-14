@@ -11,7 +11,7 @@
 import crypto from "node:crypto";
 import fs from "node:fs";
 import zlib from "node:zlib";
-import {appBoardRouteOk, appNativeRelayRouteOk, appBoardAppOf, BOARD_BODY_MAX} from "./board.mjs";
+import {appBoardRouteOk, appNativeRelayRouteOk, appBoardAppOf, BOARD_BODY_MAX, PARTS_JOB_RE} from "./board.mjs";
 import {createLocalRelay} from "./localrelay.mjs";
 
 export const PREFIX = "rh1.";
@@ -253,7 +253,8 @@ export const POLL_MS = 6000;               // ntfy.sh allows about one request p
 const printable = (v, n) => String(v == null ? "" : v).replace(/[^\x20-\x7e]/g, "").trim().slice(0, n);
 
 // ---- the app's board over the channel (docs/phone-approvals.md "The app over the relay"). The phone sends
-// rpc {rid, method, path, app, body, etag}, signed by its device key (no Face ID), so the allowlist is the app's board's
+// rpc {rid, method, path, app, body, etag}, signed by its device key (no Face ID; method GET, POST, or DELETE only on the
+// native routes that name it: a chat job's Stop, a Write part job's cancel), so the allowlist is the app's board's
 // list exactly (bridge/board.mjs APP_BOARD_ROUTES and BOARD_ID_ROUTES): never a decision (Allow / Deny), pairing, forget,
 // notices or anything else. The server then runs the call through its own app-board gate, so the board's narrowing and
 // caps apply again. The answer is rpc-reply {rid, i, n, status, type, etag, z, data}: the response bytes, raw-deflated,
@@ -267,7 +268,8 @@ export const RPC_QUERY_RE = /^[A-Za-z0-9._~%&=+:,-]*$/;
 // envelope, signed by the device key, fresh and unseen like any other. The bridge runs the call only when every piece
 // came and the bytes' length and sha256 are the head's (rpcAssembler); then the same route, checks and caps apply as
 // for a short call. A picture is POST /v1/shot, image/png or image/jpeg, at most RPC_UPLOAD_MAX (the phone shrinks a
-// bigger one); a long JSON body is at most the board's own BOARD_BODY_MAX (a chat turn's, RPC_CHAT_MAX).
+// bigger one); a long JSON body is at most the board's own BOARD_BODY_MAX (a chat turn's, RPC_CHAT_MAX; a Write part
+// start's, RPC_WRITE_PART_MAX).
 export const RPC_PART_CHUNK = 2400, RPC_UPLOAD_MAX = 1024 * 1024, RPC_OPEN_MAX = 2, RPC_PART_MS = 3 * 60 * 1000;
 // A dictation clip (to-do #305) is POST /v1/transcribe, application/x-nr-dictation (one JSON line, then 16 kHz AAC: about
 // 240 KB a minute), at most RPC_UPLOAD_MAX too (about 4 minutes; a longer one keeps the phone's own words).
@@ -276,6 +278,9 @@ export const RPC_LONG_TYPES = Object.freeze({"application/json": BOARD_BODY_MAX,
 // A chat turn (POST /v1/chat/completions, to-do #349) carries the whole conversation and the app's tool list: its JSON
 // may be longer than the board's, up to RPC_UPLOAD_MAX like a picture.
 export const RPC_CHAT_PATH = "/v1/chat/completions", RPC_CHAT_MAX = RPC_UPLOAD_MAX;
+// A Write part start (POST /v1/parts/<id>, to-do #443) carries the other parts' notes and, for a Claude writer, the bars
+// as text: its JSON may be longer than the board's, up to the parts route's own cap (bridge/parts.mjs BODY_MAX).
+export const RPC_WRITE_PART_MAX = 256 * 1024;
 // A chat turn's two headers, carried in the rpc as fields (the bridge sets them on its own call): song (x-nr-song, the
 // chat's session key; the bridge's sanitizeSongKey characters) and job (x-nr-job, the bridge's job id rule). Only a chat
 // turn carries them.
@@ -298,7 +303,7 @@ export function rpcCheck(b, {min = PROTOCOL_MIN} = {}) {
   const fail = error => ({rid: b.rid, error});
   const pv = rpcProtocolOf(b);
   if (pv < min) return {rid: b.rid, error: UPDATE_APP + " (the app's protocol " + pv + ", this bridge's at least " + min + ")", code: "update-app", status: 426, pv};
-  if (b.method !== "GET" && b.method !== "POST") return fail("the app's board only reads (GET) and sends (POST)");
+  if (b.method !== "GET" && b.method !== "POST" && b.method !== "DELETE") return fail("the app's board only reads (GET) and sends (POST); DELETE only stops a chat job or a Write part job");
   if (typeof b.path !== "string" || b.path.length > 1024 || !b.path.startsWith("/") || b.path.includes("#")) return fail("the app's board may not do this");
   const q = b.path.indexOf("?"), pathname = q < 0 ? b.path : b.path.slice(0, q), query = q < 0 ? "" : b.path.slice(q + 1);
   if (!RPC_QUERY_RE.test(query)) return fail("the app's board may not do this");
@@ -316,7 +321,8 @@ export function rpcCheck(b, {min = PROTOCOL_MIN} = {}) {
   if (chat) { if (b.song != null) ok.song = b.song; if (b.job != null) ok.job = b.job; }
   if (b.parts != null) { // a long request's head: the body follows in pieces
     if (b.method !== "POST" || b.body != null) return fail("only a send comes in pieces, and its body is in the pieces");
-    const max = chat && b.type === "application/json" ? RPC_CHAT_MAX : Object.prototype.hasOwnProperty.call(RPC_LONG_TYPES, b.type) ? RPC_LONG_TYPES[b.type] : 0;
+    const partsStart = PARTS_JOB_RE.test(pathname) && b.type === "application/json";
+    const max = chat && b.type === "application/json" ? RPC_CHAT_MAX : partsStart ? RPC_WRITE_PART_MAX : Object.prototype.hasOwnProperty.call(RPC_LONG_TYPES, b.type) ? RPC_LONG_TYPES[b.type] : 0;
     if (!max) return fail("a long request is JSON, a picture as image/png or image/jpeg, or a dictation clip");
     if (raw ? !raw.includes(b.type) : b.type !== "application/json") {
       if (pathname === "/v1/transcribe") return fail("a dictation clip is " + RPC_DICTATION_TYPE);
@@ -329,7 +335,7 @@ export function rpcCheck(b, {min = PROTOCOL_MIN} = {}) {
   }
   if (shot) return fail("a picture comes in pieces through the relay");
   if (raw) return fail("a dictation clip comes in pieces through the relay");
-  if (b.method === "GET") { if (b.body != null) return fail("a read carries no body"); }
+  if (b.method !== "POST") { if (b.body != null) return fail(b.method === "GET" ? "a read carries no body" : "a stop carries no body"); }
   else if (b.body != null) {
     if (typeof b.body !== "string" || Buffer.byteLength(b.body) > RPC_BODY_MAX) return fail("too long to send in one message: send it in pieces");
     const e = rpcJsonError(pathname, b.body);

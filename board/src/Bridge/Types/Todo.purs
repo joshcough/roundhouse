@@ -10,6 +10,7 @@ import Data.Array (elem, filter, index, length, mapMaybe, null)
 import Data.Maybe (Maybe(..), fromMaybe)
 import Data.String (Pattern(..), stripPrefix, take)
 import Utils.Json (Many, arr, bool, boolOr, field, int, intOr, ints, many, num, obj, str, strOr, strs)
+import Utils.Time (span)
 
 -- | One thing a row waits on: a to-do, an agent, a change, or a kind a newer bridge adds (its label only).
 data Wait
@@ -154,7 +155,7 @@ type TodoCounts = { forYou :: Int, forClaude :: Int, open :: Int, catchUp :: Int
 
 type Ended = { change :: String, label :: String, state :: String }
 
-type Work = { agent :: String, label :: String, st :: Maybe String }
+type Work = { agent :: String, label :: String, st :: Maybe String, stuck :: Maybe { what :: String, since :: Number } }
 
 type TodosPage = { last :: Int, unchanged :: Boolean, todos :: Many Todo, changes :: Maybe Int, counts :: Maybe TodoCounts }
 
@@ -299,7 +300,7 @@ decodeWork :: Json -> Maybe Work
 decodeWork j = do
   o <- obj j
   agent <- str o "agent"
-  pure { agent, label: strOr agent o "label", st: nonEmpty (str o "st") }
+  pure { agent, label: strOr agent o "label", st: nonEmpty (str o "st"), stuck: field o "stuck" >>= obj >>= \k -> { what: _, since: _ } <$> str k "what" <*> num k "since" }
   where
   nonEmpty = case _ of
     Just "" -> Nothing
@@ -307,8 +308,9 @@ decodeWork j = do
 
 -- | The row's worker chip (item 1): "In progress · <label>" while started ("· waiting for merge", "· needs your answer"),
 -- | and why it is open again when its worker did not finish ("Worker failed · <label>"). `problem` draws it orange.
-workChip :: Todo -> Maybe { text :: String, problem :: Boolean, agent :: String }
-workChip t = case t.work of
+-- | A worker with no sign of life for 20 minutes (to-do #405): "Stuck: <the last thing it did>, <how long> · <label>".
+workChip :: Number -> Todo -> Maybe { text :: String, problem :: Boolean, agent :: String }
+workChip now t = case t.work of
   Just w | not t.done ->
     let
       tail = case w.st of
@@ -316,7 +318,9 @@ workChip t = case t.work of
         Just "decision" -> " · needs your answer"
         _ -> ""
     in
-      if t.started then Just { text: "In progress · " <> w.label <> tail, problem: w.st == Just "decision", agent: w.agent }
+      if t.started then case w.st, w.stuck of
+        Just "stuck", Just k -> Just { text: "Stuck: " <> k.what <> ", " <> span (now - k.since) <> " · " <> w.label, problem: true, agent: w.agent }
+        _, _ -> Just { text: "In progress · " <> w.label <> tail, problem: w.st == Just "decision", agent: w.agent }
       else Just { text: "Worker " <> fromMaybe "stopped" w.st <> " · " <> w.label, problem: true, agent: w.agent }
   _ -> Nothing
 

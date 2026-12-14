@@ -347,7 +347,7 @@ render p =
         n = length t.images
       in
         [ HH.button [ cls [ "chip", "pics-chip" ], HP.type_ HP.ButtonButton, HE.onClick \_ -> ToggleTodo t.id, HP.title "Show the pictures (opens the detail)", testId ("ai.todos.pics." <> show t.id) ] [ HH.text (show n <> (if n == 1 then " picture" else " pictures")) ] ]
-  workChipHtml t = case workChip t of
+  workChipHtml t = case workChip p.now t of
     Just w -> [ HH.button [ cls [ "chip", "work", clsIf w.problem "problem" ], HP.type_ HP.ButtonButton, HE.onClick \_ -> Jump ("agent:" <> w.agent), HP.title "The worker on this row: it closes by itself when that work lands", testId ("ai.todos.work." <> show t.id) ] [ HH.text w.text ] ]
     Nothing -> []
   chip t i c =

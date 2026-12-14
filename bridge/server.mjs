@@ -373,7 +373,7 @@ import {createTranscribe} from "./transcribe.mjs";
 import {createAwake, awakeSetting, awakeRowCounts} from "./awake.mjs";
 import {boardKeyAt, rotateBoardKeySetting, keyEquals, BOARD_FILES, boardFileHeaders, staticError, isForeignNavigation, OPEN_PAGE, isDocumentLoad, fillKey, boardRouteOk, keyedHeaderError, boardAppOf, BOARD_BODY_MAX, boardMessage, rateGate, boardThread, isIpHost, boardLocalRedirect, tickText, boardTodoAction, boardAnswer, boardReact, buildReader, BOARD_SHOT_MAX, BOARD_SHOTS_PER_MIN, boardShotType, BOARD_TICKS_PER_MIN, BOARD_ANSWERS_PER_MIN, BOARD_REACTS_PER_MIN, INBOX_REACTS_PER_MIN, APP_BOARD_HEADER, appBoardHeaderError, appBoardRouteOk, appBoardAppOf, servedQuote} from "./board.mjs";
 import {confirmText, runConfirm, boardDecision, CONFIRMS_PER_MIN, runCodeEntry} from "./macconfirm.mjs";
-import {relayUrl, createPhoneRelay, adminCheck, answerSigText, promptHash, PHONE_TTL_MS, rpcCheck, rpcReplies, rpcAssembler, RPC_RESPONSE_MAX, changeWatch} from "./phonerelay.mjs";
+import {relayUrl, createPhoneRelay, adminCheck, answerSigText, promptHash, PHONE_TTL_MS, rpcCheck, rpcReplies, rpcAssembler, RPC_RESPONSE_MAX, RPC_MAX_CHUNKS, RPC_LONG_CHUNKS, rpcLongAnswerOk, changeWatch} from "./phonerelay.mjs";
 import {qrMatrix} from "./qr.mjs";
 import {SETTINGS_FILE, SETTINGS_BODY_MAX, RESTART_EXIT, PRECEDENCE, readSettingsFile, writeSettingsFile, flagValues, resolveSettings, settingsChange, settingsView, supervisor} from "./settings.mjs";
 import {actorOf, allows, APP_KEY_HEADER, PAIR_DENY_MS, appKeysLoad, appKeysSave, appKeyMatches, appKeyIssue, validDevice, pairText} from "./actor.mjs";
@@ -1297,6 +1297,33 @@ const SHOT_MAX = 25 * 1024 * 1024;
 const IMAGES_DIR = path.join(STATE_DIR, "images"); // pictures the AI sends (POST /v1/images), served by GET /v1/images/<id>
 const IMAGE_SIDE = 2048; // long edge after the upload's downscale
 const IMAGE_ID = /^img_[a-z0-9]{6,40}$/;
+// ?thumb=1 on GET /v1/shots/<name> and /v1/images/<id> (to-do #321): a JPEG at most THUMB_SIDE on the long edge, made
+// once by sips (macOS) into <state>/thumbs (not shots/, which Claude reads) and kept while the picture is unchanged. The
+// app asks for it through the phone relay, where every 1.8 KB is one relay message. A picture already small, a thumbnail
+// no smaller, or no sips (not macOS): the picture itself. BRIDGE_THUMB_MIN: tests only.
+const THUMBS_DIR = path.join(STATE_DIR, "thumbs"), THUMB_SIDE = 1024, THUMB_QUALITY = 50, THUMB_MIN = +process.env.BRIDGE_THUMB_MIN || 96 * 1024;
+const execFileAsync = promisify(execFile);
+async function thumbOf(f) {
+  let st; try { st = fs.statSync(f); } catch { return f; }
+  if (st.size <= THUMB_MIN) return f;
+  const t = path.join(THUMBS_DIR, path.basename(f).replace(/\.(png|jpg)$/, "") + ".t" + THUMB_SIDE + ".jpg");
+  try { if (fs.statSync(t).mtimeMs >= st.mtimeMs) return fs.statSync(t).size < st.size ? t : f; } catch { /* not made yet */ }
+  const tmp = t + "." + process.pid + "." + crypto.randomBytes(4).toString("hex") + ".tmp.jpg";
+  try {
+    fs.mkdirSync(THUMBS_DIR, {recursive: true});
+    await execFileAsync("sips", ["-Z", String(THUMB_SIDE), "-s", "format", "jpeg", "-s", "formatOptions", String(THUMB_QUALITY), f, "--out", tmp], {timeout: 20000});
+    const b = fs.readFileSync(tmp);
+    if (b[0] !== 0xFF || b[1] !== 0xD8) throw new Error("not a JPEG");
+    fs.renameSync(tmp, t);
+    return b.length < st.size ? t : f;
+  } catch { try { fs.rmSync(tmp, {force: true}); } catch { /* gone */ } return f; }
+}
+async function sendPicture(req, res, url, f) { // one stored picture, or its thumbnail (?thumb=1)
+  const g = url.searchParams.get("thumb") === "1" ? await thumbOf(f) : f;
+  cors(res);
+  res.writeHead(200, {"content-type": g.endsWith(".png") ? "image/png" : "image/jpeg", "content-length": fs.statSync(g).size, "cache-control": req.board ? "no-store" : "private, max-age=31536000, immutable", ...(req.board ? {"x-content-type-options": "nosniff"} : {})}); // the board's keyed answers are never cached
+  return fs.createReadStream(g).pipe(res);
+}
 // off-device backups: one folder per key (/ -> __), newest 300 kept +
 // anything younger than 7 days past that — see POST /v1/backup
 const BACKUPS_DIR = path.join(STATE_DIR, "backups");
@@ -2133,9 +2160,16 @@ const RPC_SECRET = PHONE && opts.PHONE_RELAY_BOARD && relayUrl(opts.PHONE_RELAY_
 const rpcOk = rateGate(240), rpcBusyNoteOk = rateGate(6); // a flood gets a few "slow down" answers a minute, not one each
 let rpcRunning = 0;
 const deflateRawAsync = promisify(zlib.deflateRaw);
-async function rpcAnswer(rid, status, type, buf, etag) {
-  const parts = rpcReplies(rid, status, type, buf, etag, await deflateRawAsync(buf)) || rpcReplies(rid, 413, "application/json", Buffer.from(JSON.stringify({error: {message: "too large to send through the relay", code: "relay-size"}})));
-  for (let i = 0; i < parts.length; i += 4) await Promise.all(parts.slice(i, i + 4).map(p => PHONE.send("rpc-reply", p)));
+// long: a picture's answer may take up to RPC_LONG_CHUNKS pieces (bridge/phonerelay.mjs rpcLongAnswerOk); such an answer
+// goes out one at a time (rpcLongTurn), so two pictures never post 400+ messages at once onto the relay's per-topic cap.
+let rpcLongTurn = Promise.resolve();
+async function rpcAnswer(rid, status, type, buf, etag, {long = false} = {}) {
+  const parts = rpcReplies(rid, status, type, buf, etag, await deflateRawAsync(buf), long ? RPC_LONG_CHUNKS : undefined) || rpcReplies(rid, 413, "application/json", Buffer.from(JSON.stringify({error: {message: "too large to send through the relay", code: "relay-size"}})));
+  const post = async () => { for (let i = 0; i < parts.length; i += 4) await Promise.all(parts.slice(i, i + 4).map(p => PHONE.send("rpc-reply", p))); };
+  if (parts.length <= RPC_MAX_CHUNKS) return post();
+  const turn = rpcLongTurn.then(post);
+  rpcLongTurn = turn.catch(() => {});
+  return turn;
 }
 const rpcRefused = (rid, why) => rpcAnswer(rid, 403, "application/json", Buffer.from(JSON.stringify({error: {message: why, code: "app-board"}}))).catch(err => console.log("phone relay: rpc reply not sent: " + err.message));
 function rpcLoopback(c) {
@@ -2168,7 +2202,7 @@ function rpcRun(c, {first = false} = {}) { // not awaited: a slow call never hol
     return rpcRefused(c.rid, "slow down: too many calls through the relay");
   }
   rpcRunning++;
-  rpcLoopback(c).then(r => rpcAnswer(c.rid, r.status, r.type, r.buf, c.etag), err => rpcAnswer(c.rid, 502, "application/json", Buffer.from(JSON.stringify({error: {message: "the bridge did not answer itself: " + err.message}}))))
+  rpcLoopback(c).then(r => rpcAnswer(c.rid, r.status, r.type, r.buf, c.etag, {long: rpcLongAnswerOk(c.method, c.pathname)}), err => rpcAnswer(c.rid, 502, "application/json", Buffer.from(JSON.stringify({error: {message: "the bridge did not answer itself: " + err.message}}))))
     .catch(err => console.log("phone relay: rpc reply not sent: " + err.message)).finally(() => { rpcRunning--; const next = rpcQueue.shift(); if (next) rpcRun(next); });
 }
 // A long request (a picture, a long message) comes as a head and pieces (bridge/phonerelay.mjs rpcAssembler): the head is
@@ -4276,18 +4310,14 @@ const server = http.createServer(async (req, res) => {
   if (imgm) { // one stored picture; ids never change content, so a client may cache it for good
     const f = imageFile(decodeURIComponent(imgm[1]));
     if (!f) return json(res, 404, {error: {message: "no such image"}});
-    cors(res);
-    res.writeHead(200, {"content-type": f.endsWith(".png") ? "image/png" : "image/jpeg", "content-length": fs.statSync(f).size, "cache-control": req.board ? "no-store" : "private, max-age=31536000, immutable", ...(req.board ? {"x-content-type-options": "nosniff"} : {})}); // the board's keyed answers are never cached
-    return fs.createReadStream(f).pipe(res);
+    return sendPicture(req, res, url, f);
   }
   const shotm = req.method === "GET" && url.pathname.match(/^\/v1\/shots\/([^/]+)$/);
   if (shotm) { // a screenshot a client sent (#1542), by its file name; names only, never paths
     let name = ""; try { name = decodeURIComponent(shotm[1]); } catch (err) { /* bad escape */ }
     const f = /^[\w-][\w.-]*\.(png|jpg)$/.test(name) ? path.join(SHOTS_DIR, name) : null;
     if (!f || !fs.existsSync(f)) return json(res, 404, {error: {message: "no such screenshot"}});
-    cors(res);
-    res.writeHead(200, {"content-type": f.endsWith(".png") ? "image/png" : "image/jpeg", "content-length": fs.statSync(f).size, "cache-control": req.board ? "no-store" : "private, max-age=31536000, immutable", ...(req.board ? {"x-content-type-options": "nosniff"} : {})}); // the board's keyed answers are never cached
-    return fs.createReadStream(f).pipe(res);
+    return sendPicture(req, res, url, f);
   }
   if (req.method === "POST" && url.pathname === "/v1/shot") { // raw PNG/JPEG bytes → a file Claude can Read; answers its path
     const max = boardish(req) ? BOARD_SHOT_MAX : SHOT_MAX; // the web board (docs/plans/2026-12-11-board-send-pictures.md): image/png or image/jpeg only, 10 MB, 20 a minute

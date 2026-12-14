@@ -139,6 +139,8 @@ struct OldBridgeView: View {
     @State private var settings = false
     @State private var cards = false
     @State private var relay = false
+    @State private var pairAfterSettings = false
+    @ObservedObject private var profiles = AppProfiles.shared
 
     var body: some View {
         ZStack(alignment: .bottomLeading) {
@@ -166,6 +168,7 @@ struct OldBridgeView: View {
                                 .overlay(RoundedRectangle(cornerRadius: 10).stroke(RoundhouseTheme.grid, lineWidth: 1)))
                     }
                     .accessibilityIdentifier("shell.oldBridge.relay")
+                    ProfileChip { retry() }   // to-do #307: another profile's bridge may serve the board
                 }
             }
             .padding(16)
@@ -210,12 +213,20 @@ struct OldBridgeView: View {
             .environment(\.bridgeChatTheme, ChatScreen.theme)
             .roundhouseTheme(forceDark: true)
         }
-        .sheet(isPresented: $relay, onDismiss: retry) { RelaySheet(link: RelayBoard.link) { relay = false } }
-        .sheet(isPresented: $settings, onDismiss: retry) {
+        .sheet(isPresented: $relay, onDismiss: { AppProfiles.shared.capture(); retry() }) { RelaySheet(link: RelayBoard.link) { relay = false } }
+        .sheet(isPresented: $settings, onDismiss: {
+            if pairAfterSettings { pairAfterSettings = false; relay = true }
+            AppProfiles.shared.capture(); retry()
+        }) {
             NavigationStack {
                 ScrollView {
+                    // to-do #307: which bridge is live; a switch decides the window again when Settings close
+                    ProfilesView(profiles: profiles, switched: {}, pairRelay: { pairAfterSettings = true; settings = false })
+                        .padding([.horizontal, .top])
                     BridgeSettingsView(sessionKey: ChatAppHost.sessionKey, defaultURL: ChatAppHost.defaultBridgeURL).padding()
+                        .id(profiles.activeID)
                     BridgeAdminView(link: RelayBoard.link).padding()   // to-do #290: the bridge's own settings and Restart (Face ID)
+                        .id(profiles.activeID)
                 }
                     .toolbar { ToolbarItem(placement: .confirmationAction) { Button("Done") { settings = false } } }
             }

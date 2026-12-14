@@ -1,0 +1,275 @@
+import Foundation
+import Security
+import SwiftUI
+
+/// One bridge the app can talk to (to-do #307): one Mac through the relay, another straight over Tailscale.
+/// A profile holds everything that says which bridge and how: the address and token (Settings' bridgeURL and
+/// bridgeToken), whether the board goes through the relay, and the relay pairing with its own device and approve keys.
+public struct BridgeProfile: Codable, Equatable, Identifiable {
+    public var id: UUID
+    public var name: String
+    public var url: String
+    public var token: String
+    public var viaRelay: Bool
+    public var pairing: PhoneLink.Stored?
+
+    public init(id: UUID = UUID(), name: String, url: String = "", token: String = "", viaRelay: Bool = false, pairing: PhoneLink.Stored? = nil) {
+        self.id = id; self.name = name; self.url = url; self.token = token; self.viaRelay = viaRelay; self.pairing = pairing
+    }
+
+    /// How the board reaches this bridge, in his words: "Relay · ntfy.sh", "Direct · mac.tail1234.ts.net", "Relay · not paired yet".
+    public var summary: String {
+        if viaRelay { return "Relay · " + (pairing.flatMap { URL(string: $0.relay)?.host } ?? "not paired yet") }
+        let host = URL(string: url)?.host ?? (url.isEmpty ? "built-in address" : url)
+        return "Direct · " + host + (pairing != nil ? " · approvals by relay" : "")
+    }
+}
+
+/// Every profile and which one is live.
+public struct BridgeProfileList: Codable, Equatable {
+    public var profiles: [BridgeProfile]
+    public var active: UUID
+    public init(profiles: [BridgeProfile], active: UUID) { self.profiles = profiles; self.active = active }
+}
+
+public protocol BridgeProfileStore {
+    func load() -> BridgeProfileList?
+    func save(_ l: BridgeProfileList) throws
+}
+
+/// The profiles in the Keychain (tokens and pairing keys are secrets): this device only, readable while unlocked, never
+/// in a backup. The live profile's pairing also sits where PhoneLink reads it (KeychainPhoneLinkStore).
+public struct KeychainBridgeProfileStore: BridgeProfileStore {
+    let service = "roundhouse.profiles", account = "profiles"
+    public init() {}
+    var query: [String: Any] { [kSecClass as String: kSecClassGenericPassword, kSecAttrService as String: service, kSecAttrAccount as String: account] }
+    public func load() -> BridgeProfileList? {
+        var q = query; q[kSecReturnData as String] = true
+        var out: CFTypeRef?
+        guard SecItemCopyMatching(q as CFDictionary, &out) == errSecSuccess, let d = out as? Data else { return nil }
+        return try? JSONDecoder().decode(BridgeProfileList.self, from: d)
+    }
+    public func save(_ l: BridgeProfileList) throws {
+        SecItemDelete(query as CFDictionary)
+        var q = query; q[kSecValueData as String] = try JSONEncoder().encode(l); q[kSecAttrAccessible as String] = kSecAttrAccessibleWhenUnlockedThisDeviceOnly
+        let st = SecItemAdd(q as CFDictionary, nil)
+        guard st == errSecSuccess else { throw NSError(domain: NSOSStatusErrorDomain, code: Int(st)) }
+    }
+    public func clear() { SecItemDelete(query as CFDictionary) }
+}
+
+/// The app's profiles (to-do #307). The live profile's settings are where the rest of the app already reads them
+/// (UserDefaults bridgeURL, bridgeToken and the relay switch; the PhoneLink's pairing), so nothing else changes: those are
+/// the truth for the live profile, and the list keeps a copy that `capture()` refreshes. A switch keeps the live
+/// settings in the profile it leaves, then puts the other profile's in their place; the caller reloads its page.
+/// The first run makes one profile from what was there (migration), so nothing he set up is lost.
+@MainActor
+public final class BridgeProfiles: ObservableObject {
+    @Published public private(set) var list: BridgeProfileList
+    @Published public private(set) var error: String?
+
+    let store: BridgeProfileStore
+    let defaults: UserDefaults
+    let link: PhoneLink
+    let relayKey: String
+    public static let urlKey = "bridgeURL", tokenKey = "bridgeToken"
+
+    /// `relayKey`: the app's "Use the relay for the board" switch (UserDefaults bool).
+    public init(store: BridgeProfileStore = KeychainBridgeProfileStore(), defaults: UserDefaults = .standard, link: PhoneLink, relayKey: String = "boardViaRelay") {
+        self.store = store; self.defaults = defaults; self.link = link; self.relayKey = relayKey
+        if let l = store.load(), l.profiles.contains(where: { $0.id == l.active }) {
+            list = l
+        } else {   // migration: the one connection and pairing there was become the first profile
+            let first = BridgeProfile(name: Self.firstName(url: defaults.string(forKey: Self.urlKey) ?? "", paired: link.paired != nil), url: "")
+            list = BridgeProfileList(profiles: [first], active: first.id)
+        }
+        capture()
+    }
+
+    /// The migrated profile's name: the Mac's short host name ("mac" of mac.tail1234.ts.net), else Relay or My Mac.
+    static func firstName(url: String, paired: Bool) -> String {
+        if let h = URL(string: url.trimmingCharacters(in: .whitespaces))?.host, let first = h.split(separator: ".").first, !first.isEmpty,
+           Double(String(first)) == nil { return String(first) }
+        return paired && url.isEmpty ? "Relay" : "My Mac"
+    }
+
+    public var profiles: [BridgeProfile] { list.profiles }
+    public var activeID: UUID { list.active }
+    public var active: BridgeProfile { list.profiles.first { $0.id == list.active } ?? list.profiles[0] }
+
+    /// The live settings into the live profile's copy (and the Keychain). Call it whenever Settings or the relay sheet may
+    /// have changed them; a switch calls it first.
+    public func capture() {
+        guard let i = list.profiles.firstIndex(where: { $0.id == list.active }) else { return }
+        var p = list.profiles[i]
+        p.url = (defaults.string(forKey: Self.urlKey) ?? "").trimmingCharacters(in: .whitespacesAndNewlines)
+        p.token = (defaults.string(forKey: Self.tokenKey) ?? "").trimmingCharacters(in: .whitespacesAndNewlines)
+        p.viaRelay = defaults.bool(forKey: relayKey)
+        p.pairing = link.paired
+        if p != list.profiles[i] || store.load() != list { list.profiles[i] = p; persist() }
+    }
+
+    /// Makes `id` live: the address, token, relay switch and pairing in place of the old ones. No restart: the caller
+    /// reloads its page and decides its window again. Returns whether the live profile changed.
+    @discardableResult
+    public func switchTo(_ id: UUID) -> Bool {
+        guard id != list.active, let p = list.profiles.first(where: { $0.id == id }) else { return false }
+        capture()
+        do { try link.adopt(p.pairing) } catch { self.error = "The pairing for \(p.name) could not be read: pair again."; try? link.adopt(nil) }
+        set(Self.urlKey, p.url); set(Self.tokenKey, p.token)
+        defaults.set(p.viaRelay, forKey: relayKey)
+        list.active = id
+        persist()
+        return true
+    }
+
+    /// A profile that talks to the bridge at this address; it becomes live.
+    @discardableResult
+    public func addDirect(name: String, url: String, token: String = "") -> BridgeProfile {
+        let p = BridgeProfile(name: uniqueName(name, fallback: "Mac"), url: url.trimmingCharacters(in: .whitespacesAndNewlines),
+                              token: token.trimmingCharacters(in: .whitespacesAndNewlines))
+        capture(); list.profiles.append(p); persist(); switchTo(p.id)
+        return p
+    }
+
+    /// A profile for a bridge reached through the relay; it becomes live with no pairing yet, so the relay sheet's Scan
+    /// pairs it (the other profiles keep their own pairings).
+    @discardableResult
+    public func addRelay(name: String) -> BridgeProfile {
+        let p = BridgeProfile(name: uniqueName(name, fallback: "Relay"), viaRelay: true)
+        capture(); list.profiles.append(p); persist(); switchTo(p.id)
+        return p
+    }
+
+    public func rename(_ id: UUID, to name: String) {
+        guard let i = list.profiles.firstIndex(where: { $0.id == id }) else { return }
+        let n = name.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !n.isEmpty, n != list.profiles[i].name else { return }
+        list.profiles[i].name = uniqueName(n, fallback: n, except: id); persist()
+    }
+
+    /// Deletes a profile that is not live (switch first); its pairing keys go with it.
+    public func remove(_ id: UUID) {
+        guard id != list.active else { return }
+        list.profiles.removeAll { $0.id == id }; persist()
+    }
+
+    func uniqueName(_ name: String, fallback: String, except: UUID? = nil) -> String {
+        let base = name.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty ? fallback : name.trimmingCharacters(in: .whitespacesAndNewlines)
+        let taken = Set(list.profiles.filter { $0.id != except }.map { $0.name.lowercased() })
+        var n = base, k = 2
+        while taken.contains(n.lowercased()) { n = "\(base) \(k)"; k += 1 }
+        return n
+    }
+
+    private func set(_ key: String, _ v: String) { if v.isEmpty { defaults.removeObject(forKey: key) } else { defaults.set(v, forKey: key) } }
+    private func persist() {
+        do { try store.save(list); error = nil } catch { self.error = "Profiles not saved to the Keychain (\((error as NSError).code)): they last until the app quits." }
+    }
+}
+
+/// Settings › Profiles (to-do #307): which bridge is live, a tap to switch, Add (relay pairing or a direct address),
+/// rename and delete from a row's menu. `switched` runs after the live profile changed (the app reloads its page);
+/// `pairRelay` opens the app's relay sheet for a new relay profile's Scan.
+public struct ProfilesView: View {
+    @ObservedObject var profiles: BridgeProfiles
+    let switched: () -> Void
+    let pairRelay: () -> Void
+    enum Adding: Equatable { case none, choose, direct, relay }
+    @State private var adding = Adding.none
+    @State private var name = ""
+    @State private var url = ""
+    @State private var token = ""
+    @State private var renaming: UUID?
+
+    public init(profiles: BridgeProfiles, switched: @escaping () -> Void, pairRelay: @escaping () -> Void) {
+        self.profiles = profiles; self.switched = switched; self.pairRelay = pairRelay
+    }
+
+    public var body: some View {
+        VStack(alignment: .leading, spacing: 8) {
+            Text("Profiles").font(.headline)
+            ForEach(profiles.profiles) { p in row(p) }
+            addSection
+            if let e = profiles.error { Text(e).font(.footnote).foregroundStyle(.red) }
+        }
+        .padding(.bottom, 8)
+    }
+
+    @ViewBuilder private func row(_ p: BridgeProfile) -> some View {
+        let live = p.id == profiles.activeID
+        if renaming == p.id {
+            HStack {
+                TextField("Name", text: $name).textFieldStyle(.roundedBorder).autocorrectionDisabled()
+                    .accessibilityIdentifier(BridgeChatID.profileRename)
+                    .onSubmit { profiles.rename(p.id, to: name); renaming = nil }
+                Button("Save") { profiles.rename(p.id, to: name); renaming = nil }.buttonStyle(.bordered)
+            }
+        } else {
+            Button {
+                if profiles.switchTo(p.id) { switched() }
+            } label: {
+                HStack(spacing: 10) {
+                    Image(systemName: live ? "checkmark.circle.fill" : "circle").foregroundStyle(live ? Color.accentColor : .secondary)
+                    VStack(alignment: .leading, spacing: 2) {
+                        Text(p.name).font(.body.weight(live ? .semibold : .regular))
+                        Text(live ? "Live · " + p.summary : p.summary).font(.footnote).foregroundStyle(.secondary)
+                    }
+                    Spacer(minLength: 0)
+                }
+                .frame(minHeight: 44).contentShape(Rectangle())
+            }
+            .buttonStyle(.plain)
+            .accessibilityIdentifier(BridgeChatID.profileRow(p.name))
+            .accessibilityValue(live ? "live" : "")
+            .contextMenu {
+                Button("Rename") { name = p.name; renaming = p.id }
+                if !live { Button("Delete", role: .destructive) { profiles.remove(p.id) } }
+            }
+        }
+    }
+
+    @ViewBuilder private var addSection: some View {
+        switch adding {
+        case .none:
+            Button("Add profile") { name = ""; url = ""; token = ""; adding = .choose }
+                .buttonStyle(.bordered).accessibilityIdentifier(BridgeChatID.profileAdd)
+        case .choose:
+            HStack {
+                Button("Pair through relay (scan QR)") { adding = .relay }.buttonStyle(.bordered)
+                    .accessibilityIdentifier(BridgeChatID.profileAddRelay)
+                Button("Direct address") { adding = .direct }.buttonStyle(.bordered)
+                    .accessibilityIdentifier(BridgeChatID.profileAddDirect)
+                Button("Cancel") { adding = .none }
+            }
+            Text("Long-press a profile to rename or delete it.").font(.caption).foregroundStyle(.secondary)
+        case .direct, .relay:
+            TextField(adding == .relay ? "Name (e.g. Work)" : "Name (e.g. Home)", text: $name)
+                .textFieldStyle(.roundedBorder).autocorrectionDisabled()
+                .accessibilityIdentifier(BridgeChatID.profileName)
+            if adding == .direct {
+                TextField("https://your-mac.tailnet.ts.net:8787", text: $url)
+                    .textFieldStyle(.roundedBorder).autocorrectionDisabled()
+                    #if os(iOS)
+                    .textInputAutocapitalization(.never).keyboardType(.URL)
+                    #endif
+                    .accessibilityIdentifier(BridgeChatID.profileURL)
+                SecureField("Token (optional)", text: $token).textFieldStyle(.roundedBorder)
+                    .accessibilityIdentifier(BridgeChatID.profileToken)
+            } else {
+                Text("Then press \"Pair a phone\" on that Mac's board and scan its code. Your other profiles keep their pairings.")
+                    .font(.footnote).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
+            }
+            HStack {
+                Button(adding == .relay ? "Add and scan" : "Add and switch") {
+                    if adding == .relay { profiles.addRelay(name: name); adding = .none; switched(); pairRelay() }
+                    else { profiles.addDirect(name: name, url: url, token: token); adding = .none; switched() }
+                }
+                .buttonStyle(.borderedProminent)
+                .disabled(adding == .direct && URL(string: url.trimmingCharacters(in: .whitespaces))?.host == nil)
+                .accessibilityIdentifier(BridgeChatID.profileSave)
+                Button("Cancel") { adding = .none }
+            }
+        }
+    }
+}

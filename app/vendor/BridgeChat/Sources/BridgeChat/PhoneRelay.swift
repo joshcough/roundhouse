@@ -141,8 +141,18 @@ public enum PhoneRelay {
         public let etag: String
         public let same: Bool
         public let data: String
+        /// A long answer's (more than `rpcMaxParts` pieces) whole size and sha256 (base64url), on every piece; nil otherwise.
+        public let size: Int?
+        public let sha: String?
+        public init(rid: String, i: Int, n: Int, status: Int, type: String, etag: String, same: Bool, data: String, size: Int? = nil, sha: String? = nil) {
+            self.rid = rid; self.i = i; self.n = n; self.status = status; self.type = type; self.etag = etag; self.same = same; self.data = data
+            self.size = size; self.sha = sha
+        }
     }
+    /// The bridge's RPC_MAX_CHUNKS (any answer) and RPC_LONG_CHUNKS (a picture's answer, to-do #321: GET /v1/shots/… or
+    /// /v1/images/…). A long answer's pieces carry its size and sha256, checked after joining.
     public static let rpcMaxParts = 96
+    public static let rpcLongMaxParts = 240
     public enum Incoming: Equatable { case prompt(Prompt), closed(String), paired(code: String, pid: String), rpcReply(RpcPart), changed([String]), other(String) }
     public static func read(_ key: SymmetricKey, _ body: String) -> Incoming? {
         guard let plain = open(key, .toPhone, body),
@@ -163,19 +173,27 @@ public enum PhoneRelay {
         case "paired": return .paired(code: s("code"), pid: s("pid"))
         case "rpc-reply":
             guard let i = (b["i"] as? NSNumber)?.intValue, let n = (b["n"] as? NSNumber)?.intValue, let st = (b["status"] as? NSNumber)?.intValue,
-                  !s("rid").isEmpty, n >= 1, n <= rpcMaxParts, i >= 0, i < n else { return nil }
+                  !s("rid").isEmpty, n >= 1, n <= rpcLongMaxParts, i >= 0, i < n else { return nil }
             let same = (b["same"] as? Bool) == true
             guard same || s("z") == "deflate-raw" else { return nil }
-            return .rpcReply(RpcPart(rid: s("rid"), i: i, n: n, status: st, type: s("type"), etag: s("etag"), same: same, data: s("data")))
+            let size = (b["size"] as? NSNumber)?.intValue, sha = b["sha"] as? String
+            if n > rpcMaxParts { guard let size, size >= 0, let sha, sha.count == 43 else { return nil } }
+            return .rpcReply(RpcPart(rid: s("rid"), i: i, n: n, status: st, type: s("type"), etag: s("etag"), same: same, data: s("data"), size: size, sha: sha))
         default: return .other(type)
         }
     }
-    /// The bytes of an rpc answer from all its pieces (any order); nil when a piece is missing or the data is bad.
+    /// The bytes of an rpc answer from all its pieces (any order); nil when a piece is missing, the pieces disagree, the
+    /// data is bad, or a long answer is not the size and sha256 its pieces name.
     public static func rpcJoin(_ parts: [RpcPart]) -> Data? {
-        guard let n = parts.first?.n, parts.count == n, Set(parts.map(\.i)) == Set(0..<n) else { return nil }
+        guard let first = parts.first, parts.count == first.n, Set(parts.map(\.i)) == Set(0..<first.n),
+              parts.allSatisfy({ $0.n == first.n && $0.size == first.size && $0.sha == first.sha }) else { return nil }
+        if first.n > rpcMaxParts, first.size == nil || first.sha == nil { return nil }
         guard let z = unb64u(parts.sorted { $0.i < $1.i }.map(\.data).joined()) else { return nil }
-        if z.isEmpty || z == Data([0x03, 0x00]) { return Data() }   // an empty answer, deflated
-        return inflateRaw(z)
+        let out: Data
+        if z.isEmpty || z == Data([0x03, 0x00]) { out = Data() }   // an empty answer, deflated
+        else { guard let d = inflateRaw(z) else { return nil }; out = d }
+        if let size = first.size, let sha = first.sha { guard out.count == size, b64u(sha256(out)) == sha else { return nil } }
+        return out
     }
     // ---- a long request (bridge/phonerelay.mjs rpcCheck, rpcAssembler, rpcSplit): a body too big for one envelope (a
     // picture, a long message) goes as a head {parts, size, sha, type} on the rpc, then `parts` rpc-part envelopes

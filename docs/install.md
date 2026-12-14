@@ -234,23 +234,9 @@ the device build, or set the bridge URL in the app's Settings.
 
 ### GitHub issues and CI failures as To do rows
 
-`tools/todo-sources-poll.mjs` asks GitHub (with your `gh` login) every 5 minutes and sends the results to
-the bridge. No AI, no tokens. Write `<state>/todo-sources.json`, for example:
-
-```json
-{"github": ["owner/repo"], "ci": ["owner/repo"]}
-```
-
-`github`: repos whose open issues assigned to you become rows. `ci`: repos whose red CI runs become rows (`"all"`
-with `"ciOrg": "<owner>"` means every unarchived repo of that GitHub owner). Try one round, then run it in the background (ask Claude to keep it running):
-
-```sh
-node "$SRC/roundhouse/tools/todo-sources-poll.mjs" <state>/todo-sources.json \
-  --bridge "node $SRC/roundhouse/tools/bridge.mjs --port <port>" --once
-```
-
-It is silent when it works. Jira and plan files are also possible; see the header of `todo-sources-poll.mjs` and the
-README's "Jira" section.
+These are **watchers**: the bridge runs them itself, on a schedule, with your `gh` login (no AI, no tokens, nothing to
+install or keep running). Run `gh auth login` once, then turn them on in the board: Settings, Watchers. See
+docs/setup.md, "Watchers".
 
 ### Your phone or iPad (Tailscale)
 

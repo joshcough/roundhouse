@@ -11,14 +11,20 @@ public enum AppRelay {
     public static let link = PhoneLink()
     public static let profiles = BridgeProfiles(link: link, relayKey: key)
 
-    /// Whether every bridge call goes through the relay now: the live profile is a relay one and it is paired.
+    /// The live profile's road (to-do #477): his choice, else automatic when it is paired and has an address.
+    nonisolated public static func mode(defaults: UserDefaults = .standard) -> RoadMode {
+        RoadMode.live(defaults: defaults, relayKey: key, paired: KeychainPhoneLinkStore().load() != nil)
+    }
+    /// Whether bridge calls go through the relay now (without waiting: "auto" says what the address did last).
     nonisolated public static func on(defaults: UserDefaults = .standard) -> Bool {
-        defaults.bool(forKey: key) && KeychainPhoneLinkStore().load() != nil
+        let paired = KeychainPhoneLinkStore().load() != nil
+        return NativeRelay.shared.road.guess(RoadMode.live(defaults: defaults, relayKey: key, paired: paired), paired: paired) == .relay
     }
 
-    /// Once at launch: with the relay on, every BridgeClient call goes through it (NativeRelay), never to the address.
+    /// Once at launch: every BridgeClient call takes the live profile's road (NativeRelay, BridgeRoad): the address, the
+    /// relay, or (auto) the address while this network reaches it, else the relay.
     public static func install() {
-        NativeRelay.shared.install(link: link, on: { on() })
+        NativeRelay.shared.install(link: link, mode: { mode() }, paired: { KeychainPhoneLinkStore().load() != nil })
     }
 }
 
@@ -29,6 +35,7 @@ public enum AppRelay {
 public struct BridgeConnectionView: View {
     @ObservedObject var profiles: BridgeProfiles
     @ObservedObject var link: PhoneLink
+    @ObservedObject var roads = RoadWatch.shared
     let switched: () -> Void
     @State private var pairing = false
 
@@ -43,7 +50,8 @@ public struct BridgeConnectionView: View {
     public var body: some View {
         VStack(alignment: .leading, spacing: 8) {
             ProfilesView(profiles: profiles, switched: switched, pairRelay: { pairing = true })
-            if profiles.active.viaRelay { relayLine }
+            if link.paired != nil { roadLine }
+            if profiles.active.viaRelay || (link.paired != nil && profiles.liveMode != .direct) { relayLine }
         }
         .onChange(of: link.paired) { _, _ in profiles.capture() }
         #if canImport(UIKit)
@@ -54,6 +62,20 @@ public struct BridgeConnectionView: View {
             }
         }
         #endif
+    }
+
+    /// The live profile's road (to-do #477): Automatic, Address only or Relay only, and the one in use now.
+    private var roadLine: some View {
+        VStack(alignment: .leading, spacing: 4) {
+            Picker("Road", selection: Binding(get: { profiles.liveMode }, set: { m in profiles.setRoad(m); NativeRelay.shared.road.reset() })) {
+                ForEach(RoadMode.allCases, id: \.self) { Text($0.label).tag($0) }
+            }
+            .pickerStyle(.segmented)
+            .accessibilityIdentifier(BridgeChatID.roadPicker)
+            Text(RoadWatch.words(roads.road, mode: profiles.liveMode)).font(.footnote).foregroundStyle(.secondary)
+                .fixedSize(horizontal: false, vertical: true)
+                .accessibilityIdentifier(BridgeChatID.roadInUse)
+        }
     }
 
     /// The live relay profile: paired or not, and the button that scans (or shows the pairing and approvals).
@@ -76,6 +98,6 @@ public struct BridgeConnectionView: View {
         guard let p = paired else {
             return "Not paired yet: press \"Pair a device\" on your Mac's board, then scan its code. Until then nothing goes to the bridge."
         }
-        return "Paired (code \(p.code)) through \(URL(string: p.relay)?.host ?? p.relay). Every call to the bridge goes through the relay, end-to-end encrypted."
+        return "Paired (code \(p.code)) through \(URL(string: p.relay)?.host ?? p.relay). What goes through the relay is end-to-end encrypted."
     }
 }

@@ -85,8 +85,35 @@ public final class BridgeClient: Sendable {
             let (status, lines) = try await transport.send(req)
             var out: [String] = []
             for try await l in lines { out.append(l) }
+            directAnswered()
             return (status, out.joined(separator: "\n"))
-        } catch { throw Self.mapError(error) }
+        } catch {
+            let e = Self.mapError(error)
+            // to-do #477: the address did not answer on this network: the next calls take the relay, and a read (or a
+            // chat turn, keyed by its job) goes again through it at once; any other send is its caller's to check
+            if directDropped(e), Self.resendable(req), let a = try await relayed(req) { return (a.status, String(decoding: a.body, as: UTF8.self)) }
+            throw e
+        }
+    }
+
+    /// An auto road (to-do #477) is told the address answered.
+    func directAnswered() {
+        if !direct, NativeRelay.shared.isAuto { NativeRelay.shared.road.directWorked(config) }
+    }
+    /// An auto road is told the address did not answer (a network failure, not his Stop); true when it was. A time-out
+    /// may be a slow Mac, not a dead address: the address is probed again behind it instead.
+    func directDropped(_ e: Error) -> Bool {
+        guard !direct, NativeRelay.shared.isAuto, let b = e as? BridgeError else { return false }
+        if b == .timeout { NativeRelay.shared.road.reset(); return false }
+        guard b == .unreachable else { return false }
+        NativeRelay.shared.road.directFailed(config)
+        return true
+    }
+    /// A call that may be sent twice: a read, or a chat turn (the bridge keys it by its x-nr-job, so a second send is the same turn).
+    static func resendable(_ req: URLRequest) -> Bool {
+        let m = req.httpMethod ?? "GET"
+        if m == "GET" { return true }
+        return m == "POST" && req.url?.path.hasSuffix(NativeRelay.chatPath) == true && req.value(forHTTPHeaderField: "x-nr-job") != nil
     }
 
     /// POST /v1/apns/register: hand the bridge this device's push token. `ok` when it took it; `push` is the bridge's
@@ -113,12 +140,42 @@ public final class BridgeClient: Sendable {
     public func stream(body: JSONValue, job: String) -> AsyncThrowingStream<BridgeEvent, Error> {
         let data = (try? JSONEncoder().encode(body)) ?? Data()
         let req = request("POST", "/v1/chat/completions", body: data, job: job)
+        if !direct, NativeRelay.shared.isAuto { return autoStream(req, job: job) }   // to-do #477: the address, else the relay
         if !direct, NativeRelay.shared.isOn { return relayStream(req, job: job) }   // the app on the phone relay: no stream there (to-do #349)
+        return directStream(req)
+    }
+
+    /// The auto road's chat turn (to-do #477): the relay's job reads when the address does not answer on this network,
+    /// else the address's stream; an address that fails before its first event hands the turn to the relay (the same
+    /// job, so never two turns).
+    func autoStream(_ req: URLRequest, job: String) -> AsyncThrowingStream<BridgeEvent, Error> {
+        AsyncThrowingStream { cont in
+            let t = Task {
+                let relay = await NativeRelay.shared.via(for: self.config) != nil
+                var any = false
+                do {
+                    for try await e in relay ? self.relayStream(req, job: job) : self.directStream(req) { any = true; cont.yield(e) }
+                    cont.finish()
+                } catch {
+                    guard !relay, !any, self.directDropped(error) else { cont.finish(throwing: error); return }
+                    do {
+                        for try await e in self.relayStream(req, job: job) { cont.yield(e) }
+                        cont.finish()
+                    } catch { cont.finish(throwing: error) }
+                }
+            }
+            cont.onTermination = { _ in t.cancel() }
+        }
+    }
+
+    /// The chat turn's stream from the bridge's address.
+    func directStream(_ req: URLRequest) -> AsyncThrowingStream<BridgeEvent, Error> {
         let transport = self.transport
         return AsyncThrowingStream { cont in
             let t = Task {
                 do {
                     let (status, lines) = try await transport.send(req)
+                    self.directAnswered()
                     if status != 200 {
                         var text: [String] = []
                         for try await l in lines { text.append(l) }

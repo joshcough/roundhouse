@@ -300,6 +300,18 @@ checked first against the app's route list (`BoardRelay.refusal`, ported; held t
 - **Remove.** **Delete** in the browser forgets the keys there. To end the pairing on the other Mac too, use **Forget**
   on that device in its board's Settings › Devices, where a browser is marked "browser".
 
+### A web app over the relay
+
+A web app that calls its bridge with `fetch` (a chat page, a tool's own AI panel) can take the same road without the
+board: vendor `board/src/Bridge/Link.js` and `board/src/Bridge/AppRelay.js`, pair with `pair()` exactly as above (a
+browser device, no approve key), and hand the calls under the bridge's address to `relayFetch(createLink(profile),
+{base, app})`. It is the JS twin of `NativeRelay.swift`: the same route check (`appRefusal`: the board's routes and the
+app's native ones, `tests/fixtures/parity/app-native-routes.json`; anything else is answered 403 in the page and sent
+nowhere), and a chat turn goes as the bridge wants it through the relay (202 with its job, then the job read every
+1.5 s) but comes back to the caller as the SSE stream the direct road sends, so the app's streaming code is unchanged.
+The chat turn's `x-nr-song` and `x-nr-job` ride in the rpc as fields (`rpc(..., fields)`). Tested in
+`tests/app-relay.test.mjs`.
+
 | Who | Can | Cannot |
 |---|---|---|
 | A web page anywhere | Post sealed garbage to an open `/relay/` topic (dropped and logged, within the relay's caps: 4 KB a message, 600 a minute) | Read the browser's keys (another origin), reach a board route, approve |

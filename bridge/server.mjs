@@ -384,6 +384,7 @@ import {notifySetting, notifyChanges, agentNotice, cardNotice, runNotify, notice
 import {todosLoad, todosSave, todosAdd, todosAct, todosView, todosText, todosSettle, todosGraph, todosNeedAgents, todosNeedChanges, todosRow, TODO_LOCAL_ACTIONS, todosWaitedChanges, todosReadable, TODO_NO_DETAIL_MSG, parseWaits, todoSplitDetail, todoRunOn, TODO_RUNON_MIN, TODO_PARTS_HINT, todosClosingChanges, closeText, todosSync, todosQuestionCards, todosNoteQuestions, todosQuestionsAnswered, todosQuestionsExpire, todosSweepResults, QUESTION_EXPIRES_MIN_MS, todosSeen, todoIsExternal, TODO_PRIORITIES, todosStart, todoStarted, todoFacts, todosForYouCount, waitsLine, parseNotBefore, notBeforeText, todosNoteImages, questionRefusal, questionNote} from "./todos.mjs";
 import {parseAttention, CATCH_UP_REASONS, catchUpDigest} from "./catchup.mjs";
 import {resultHashes, handoffWho} from "../tools/report-result.mjs";
+import {selfAgentId} from "../tools/self-agent.mjs";
 import {DEFAULT_APP, DEFAULT_APPS, currentApp} from "../tools/apps.mjs";
 import {migrateState, TOKEN_SERVICE, LEGACY_TOKEN_SERVICE, sayOnce} from "../tools/legacy.mjs";
 import {resolveOrExit, configDir, LEGACY_PORT} from "../tools/bridge-target.mjs";
@@ -418,7 +419,7 @@ function has(argv, name) { return argv.includes(name); }
 //   --agent-progress <id> <done> <total> ["<last item>"] [--unit songs]   a batch job's count after each item (#1786; total 0 = unknown)
 //   --agent-steps <id> "<step>" ["<step>"...]     a worker's ordered steps (to-do #301; "none" clears them). Without it a
 //                                                 brief's numbered list is the steps (the hook at the spawn, --agent-start)
-//   --agent-step <id> <n> [--undo]                ticks step n (--undo unticks it); --self for the id: "." (to-do #400). For both, the id may be a worktree path
+//   --agent-step <id> <n> [--undo]                ticks step n (--undo unticks it); --self for the id: the calling agent's row (to-do #439), else "." (to-do #400). For both, the id may be a worktree path
 //                                                 ("/abs/path" or "."): the live row working there, so a worker ticks its own
 //                                                 (to-do #313: the hook appends the exact command, absolute paths, to every
 //                                                 Agent brief with a numbered list and a Worktree line)
@@ -438,7 +439,8 @@ export function agentArgs(argv, cmd) {
   if (cmd === "--agent-steps" || cmd === "--agent-step") {
     const real = p => { try { return fs.realpathSync.native(p); } catch { return p; } };
     const who = id.startsWith("/") || id === "." || id.startsWith("./") ? {worktree: real(path.resolve(id))} : {id}; // a worktree: the live row working there (realpath: to-do #400; the bridge also compares realpaths)
-    if (cmd === "--agent-step") return {...who, event: "step", n: +String(P.list[1]).replace("#", ""), ...(has("--undo") ? {undo: true} : {})};
+    const n = +String(P.list[1]).replace("#", ""), me = has("--self") && cmd === "--agent-step" ? selfAgentId(n) : ""; // --self: the calling agent's row first, its worktree second (to-do #439)
+    if (cmd === "--agent-step") return {...who, ...(me ? {agentId: me} : {}), event: "step", n, ...(has("--undo") ? {undo: true} : {})};
     const steps = P.list.slice(1).map(w => String(w).trim()).filter(Boolean);
     return {...who, event: "steps", steps: steps.length === 1 && steps[0] === "none" ? [] : steps};
   }

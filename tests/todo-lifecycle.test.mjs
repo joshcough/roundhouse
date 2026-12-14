@@ -83,6 +83,18 @@ test("lifecycle: a linked row is started, not done; the row waiting on it stays 
   assert.equal(todosAct(box, t.id, "undo", T0 + 4).todo.work, undefined, "an un-tick drops the worker");
 });
 
+test("lifecycle: its worker stuck (no sign of life 20 min) → the row says so, still started; a sign of life clears it (to-do #405)", () => {
+  const {box, t} = started();
+  const stuckAgent = agent({auto: true, act: {text: "Wait for main CI run", at: T0}, stall: {reason: "silent", since: T0 + 2, at: T0 + 20 * 60000}});
+  const s = todosSettle(box, [stuckAgent], T0 + 21 * 60000);
+  assert.equal(s.changed, true);
+  assert.equal(row(box, t.id).stage, "started", "stuck is still started: never back in the ready queue");
+  assert.deepEqual(row(box, t.id).work, {agent: "ag1", label: "Build it", st: "stuck", stuck: {what: "Wait for main CI run", since: T0 + 2}});
+  assert.equal(todosSettle(box, [stuckAgent], T0 + 22 * 60000).changed, false, "the same stuck: no change");
+  todosSettle(box, [agent()], T0 + 23 * 60000);
+  assert.deepEqual(row(box, t.id).work, {agent: "ag1", label: "Build it"});
+});
+
 test("lifecycle: report done with no change → ticked (auto, Catch up), and the waiting row turns ready", () => {
   const {box, t, w} = started();
   const s = todosSettle(box, [agent({state: "done", result: {status: "done"}})], T0 + 5);

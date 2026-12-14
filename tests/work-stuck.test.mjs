@@ -28,7 +28,9 @@ test("stuck 1: a job far past its usual time shows 'may be stuck' under Needs a 
   job(b, "wt", t0, {label: "Waiting for GitHub CI", auto: true});
   job(b, "oth", t0, {label: "Shipping", auto: true});
   job(b, "svc", t0, {label: "Dev server on port 24555", auto: true, service: true});
-  const at = (id, dt) => served(b, id, t0 + dt).show;
+  // each job keeps printing new lines (a silent one is stuck after 20 min: tests/agents-stuck.test.mjs, to-do #405)
+  const fresh = (id, dt) => { writeFileSync(outOf(id), "working " + dt + "\n"); utimesSync(outOf(id), new Date(t0 + dt), new Date(t0 + dt)); };
+  const at = (id, dt) => { fresh(id, dt); return served(b, id, t0 + dt).show; };
   assert.equal(at("tst", 29 * MIN).group, "working");
   const s = at("tst", 31 * MIN);
   assert.deepEqual([s.group, s.kind, s.tone], ["look", "long", "orange"]);
@@ -40,7 +42,7 @@ test("stuck 1: a job far past its usual time shows 'may be stuck' under Needs a 
   assert.equal(at("svc", 5 * H).group, "working", "a service runs until stopped");
   // the sweep bumps the row's rev when time alone moves it
   const c = box(); job(c, "x1", t0, {label: "Running tests", auto: true});
-  agentsSweep(c, t0 + 2 * MIN); agentsSweep(c, t0 + 29 * MIN);
+  fresh("x1", 2 * MIN); agentsSweep(c, t0 + 2 * MIN); fresh("x1", 15 * MIN); agentsSweep(c, t0 + 15 * MIN); fresh("x1", 29 * MIN); agentsSweep(c, t0 + 29 * MIN);
   const rev = find(c, "x1").rev;
   agentsSweep(c, t0 + 31 * MIN);
   assert.ok(find(c, "x1").rev > rev, "crossing its usual time bumps the rev (the board polls ?since)");

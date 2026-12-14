@@ -9,11 +9,18 @@
 // --build: fetch origin; start from origin/main; for each record, oldest first, ask gh for the branch's PR: merged or closed
 // drops the record (main has it, or it is gone); open with that head sha merges it in (git merge-tree, no working tree
 // touched); any other head, no PR, or a conflict skips it and says why. Then refs/heads/live points at the result.
+// --build never touches a checkout (to-do #405): no checkout, no reset, no index; HEAD, the index and the files of every
+// worktree of the repo are left as they were (a person's main checkout included), and it refuses while any worktree has
+// `live` checked out. Only refs/heads/live (and origin's remote-tracking refs, by the fetch) move.
+// The registry (to-do #405): every repo that records a pass (or is listed or built with records) is written to
+// <bridge state>/live-repos.json, so tools/live-merge.mjs --recorded covers every repo a PR was recorded in, not only the
+// ones its launch agent names. LIVE_REPOS_FILE overrides the file (tests).
 import fs from "node:fs";
 import path from "node:path";
 import {resolveMerge, settledNote} from "./live-regen.mjs";
 import {spawnSync} from "node:child_process";
 import {fileURLToPath} from "node:url";
+import {resolveBridge} from "./bridge-target.mjs";
 
 const run = (cmd, args, cwd) => {
   const r = spawnSync(cmd, args, {cwd, encoding: "utf8"});
@@ -38,15 +45,54 @@ export function writeRecords(repo, branches) {
 // Oldest pass first: the order --build merges in.
 export const recordList = repo => Object.entries(readRecords(repo)).map(([branch, r]) => ({branch, ...r})).sort((a, b) => String(a.at).localeCompare(String(b.at)));
 
+// The repo's main folder (the parent of its common .git dir), so a pass recorded from a worktree registers the repo once.
+export function repoRoot(repo) {
+  const common = must(git(repo, "rev-parse", "--path-format=absolute", "--git-common-dir"), "not a git repo " + repo);
+  return path.basename(common) === ".git" ? path.dirname(common) : common;
+}
+// <bridge state>/live-repos.json ({"repos": {"<abs path>": {"at"}}}), or null when this process names no bridge state.
+export function registryFile(env = process.env) {
+  if (env.LIVE_REPOS_FILE) return path.resolve(env.LIVE_REPOS_FILE);
+  try { const t = resolveBridge({env, need: ["state"]}); return t.stateDir ? path.join(t.stateDir, "live-repos.json") : null; } catch { return null; }
+}
+export function registeredRepos(file = registryFile()) {
+  if (!file) return [];
+  try { const j = JSON.parse(fs.readFileSync(file, "utf8")); return Object.keys(j && j.repos || {}).filter(p => path.isAbsolute(p) && fs.existsSync(p)); } catch { return []; }
+}
+export function registerRepo(repo, {file = registryFile(), now = new Date()} = {}) {
+  if (!file) return false;
+  const root = repoRoot(repo);
+  let j = {repos: {}};
+  try { const x = JSON.parse(fs.readFileSync(file, "utf8")); if (x && typeof x.repos === "object" && x.repos) j = x; } catch { /* new */ }
+  if (j.repos[root]) return false;
+  j.repos[root] = {at: now.toISOString()};
+  fs.mkdirSync(path.dirname(file), {recursive: true});
+  fs.writeFileSync(file + ".tmp", JSON.stringify(j, null, 2) + "\n");
+  fs.renameSync(file + ".tmp", file);
+  return true;
+}
+
+// A repo whose commit carries tools/test-clean-home.sh (Roundhouse) records a pass only for a commit that script ran the
+// whole suite on: it stamps <git common dir>/live/tested/<sha>. So --passed cannot claim a run that skipped a test CI runs
+// (to-do #419: a CHANGELOG line failed CI's scrub test after a "passed locally"). Repos without the script are trusted.
+export const STAMPER = "tools/test-clean-home.sh";
+export const testedFile = (repo, sha) => path.join(path.dirname(liveFile(repo)), "tested", sha);
+export function testedStamp(repo, sha) {
+  if (!git(repo, "cat-file", "-e", `${sha}:${STAMPER}`).ok) return true;
+  return fs.existsSync(testedFile(repo, sha));
+}
+
 export function livePassed(repo, branch, sha, {worktree, step, now = new Date()} = {}) {
   if (!branch || !sha) throw new Error("--passed needs <branch> <sha>");
   const full = must(git(repo, "rev-parse", "--verify", sha + "^{commit}"), "no commit " + sha);
+  if (!testedStamp(repo, full)) throw new Error(`no whole-suite pass recorded for ${full.slice(0, 9)}: run ${STAMPER} on that commit, with no uncommitted change, then --passed again (a hand-run or partial suite is not what CI runs)`);
   const rec = {sha: full, at: now.toISOString()};
   if (worktree) rec.worktree = worktree;
   if (step != null) { const n = Number(step); if (!Number.isInteger(n) || n < 1) throw new Error("--step needs a step number from 1"); rec.step = n; }
   const all = readRecords(repo);
   all[branch] = rec;
   writeRecords(repo, all);
+  try { registerRepo(repo, {now}); } catch { /* the record stands; live-merge's own args still cover it */ }
   return rec;
 }
 export function liveDrop(repo, branch) {
@@ -57,9 +103,9 @@ export function liveDrop(repo, branch) {
   return had;
 }
 
-// The branch's PR as gh sees it: {number, state: OPEN|MERGED|CLOSED, headRefOid} or {error}.
+// The branch's PR as gh sees it: {number, state: OPEN|MERGED|CLOSED, headRefOid, baseRefName?} or {error}.
 export function prOf(repo, branch) {
-  const r = run("gh", ["pr", "view", branch, "--json", "number,state,headRefOid"], repo);
+  const r = run("gh", ["pr", "view", branch, "--json", "number,state,headRefOid,baseRefName"], repo);
   if (!r.ok) return {error: (r.err || r.out || "gh failed").split("\n")[0]};
   try { return JSON.parse(r.out); } catch { return {error: "gh gave no JSON"}; }
 }
@@ -67,7 +113,8 @@ export function prOf(repo, branch) {
 export function liveBuild(repo, {fetch = true, base = "origin/main", log = () => {}} = {}) {
   if (fetch) must(git(repo, "fetch", "-q", "origin"), "git fetch origin");
   const held = git(repo, "worktree", "list", "--porcelain").out.split("\n").includes("branch refs/heads/live");
-  if (held) throw new Error("live is checked out in a worktree of " + repo + "; check it out nowhere here (the bridge checkout fetches it instead)");
+  if (held) throw new Error("live is checked out in a worktree of " + repo + "; check it out nowhere here (the bridge checkout fetches it instead; to build or install from live, use a detached worktree: git worktree add --detach <path> live)");
+  if (base === "origin/main" && !git(repo, "rev-parse", "-q", "--verify", "refs/remotes/origin/main").ok && git(repo, "rev-parse", "-q", "--verify", "refs/remotes/origin/HEAD").ok) base = "origin/HEAD"; // a repo whose default branch is not main
   let cur = must(git(repo, "rev-parse", "--verify", base + "^{commit}"), "no " + base);
   const merged = [], skipped = [], dropped = [];
   for (const rec of recordList(repo)) {
@@ -93,7 +140,7 @@ export function liveBuild(repo, {fetch = true, base = "origin/main", log = () =>
     say(merged, `PR #${pr.number} at ${rec.sha.slice(0, 9)}${note ? " (" + note + ")" : ""}`);
   }
   must(git(repo, "update-ref", "-m", "live --build", "refs/heads/live", cur), "update-ref live");
-  log(`live is ${cur.slice(0, 9)}: ${base} + ${merged.length} branch${merged.length === 1 ? "" : "es"}`);
+  log(`live is ${cur.slice(0, 9)}: ${base} + ${merged.length} branch${merged.length === 1 ? "" : "es"} (only refs/heads/live moved; no checkout touched)`);
   return {live: cur, merged, skipped, dropped};
 }
 
@@ -112,8 +159,10 @@ export function main(argv) {
       if (!pos[0]) throw new Error("--drop needs <branch>");
       console.log(liveDrop(repo, pos[0]) ? `dropped ${pos[0]}` : `${pos[0]} was not recorded`);
     } else if (cmd === "--build") {
+      if (recordList(repo).length) registerRepo(repo);
       liveBuild(repo, {fetch: !rest.includes("--no-fetch"), log: s => console.log(s)});
     } else if (cmd === "--list") {
+      if (recordList(repo).length) registerRepo(repo);
       for (const r of recordList(repo)) console.log(`${r.at}  ${r.branch}  ${r.sha.slice(0, 9)}${r.worktree ? "  " + r.worktree : ""}${r.step ? "  step " + r.step : ""}`);
     } else { console.error(USAGE); return 2; }
     return 0;

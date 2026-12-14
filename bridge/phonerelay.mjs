@@ -255,12 +255,19 @@ export const RPC_QUERY_RE = /^[A-Za-z0-9._~%&=+:,-]*$/;
 // envelope, signed by the device key, fresh and unseen like any other. The bridge runs the call only when every piece
 // came and the bytes' length and sha256 are the head's (rpcAssembler); then the same route, checks and caps apply as
 // for a short call. A picture is POST /v1/shot, image/png or image/jpeg, at most RPC_UPLOAD_MAX (the phone shrinks a
-// bigger one); a long JSON body is at most the board's own BOARD_BODY_MAX.
+// bigger one); a long JSON body is at most the board's own BOARD_BODY_MAX (a chat turn's, RPC_CHAT_MAX).
 export const RPC_PART_CHUNK = 2400, RPC_UPLOAD_MAX = 1024 * 1024, RPC_OPEN_MAX = 2, RPC_PART_MS = 3 * 60 * 1000;
 // A dictation clip (to-do #305) is POST /v1/transcribe, application/x-nr-dictation (one JSON line, then 16 kHz AAC: about
 // 240 KB a minute), at most RPC_UPLOAD_MAX too (about 4 minutes; a longer one keeps the phone's own words).
 export const RPC_DICTATION_TYPE = "application/x-nr-dictation";
 export const RPC_LONG_TYPES = Object.freeze({"application/json": BOARD_BODY_MAX, "image/png": RPC_UPLOAD_MAX, "image/jpeg": RPC_UPLOAD_MAX, [RPC_DICTATION_TYPE]: RPC_UPLOAD_MAX});
+// A chat turn (POST /v1/chat/completions, to-do #349) carries the whole conversation and the app's tool list: its JSON
+// may be longer than the board's, up to RPC_UPLOAD_MAX like a picture.
+export const RPC_CHAT_PATH = "/v1/chat/completions", RPC_CHAT_MAX = RPC_UPLOAD_MAX;
+// A chat turn's two headers, carried in the rpc as fields (the bridge sets them on its own call): song (x-nr-song, the
+// chat's session key; the bridge's sanitizeSongKey characters) and job (x-nr-job, the bridge's job id rule). Only a chat
+// turn carries them.
+export const RPC_SONG_RE = /^[\w./:@ -]{1,160}$/, RPC_JOB_RE = /^[A-Za-z0-9_-][A-Za-z0-9_.-]{0,63}$/;
 // The routes whose body is not JSON, and the types each takes (only in pieces).
 const RPC_RAW_ROUTES = Object.freeze({"/v1/shot": ["image/png", "image/jpeg"], "/v1/transcribe": [RPC_DICTATION_TYPE]});
 export const rpcPartsFor = size => Math.max(1, Math.ceil(Math.ceil(size * 4 / 3) / RPC_PART_CHUNK)); // unpadded base64url
@@ -290,10 +297,14 @@ export function rpcCheck(b, {min = PROTOCOL_MIN} = {}) {
   const app = appBoardAppOf(b.app);
   if (app.error) return fail(app.error);
   if (b.etag != null && (typeof b.etag !== "string" || !/^[A-Za-z0-9_-]{1,64}$/.test(b.etag))) return fail("bad etag");
+  const chat = pathname === RPC_CHAT_PATH && b.method === "POST";
+  if (b.song != null && (!chat || typeof b.song !== "string" || !RPC_SONG_RE.test(b.song))) return fail(chat ? "bad song" : "only a chat turn names a song");
+  if (b.job != null && (!chat || typeof b.job !== "string" || !RPC_JOB_RE.test(b.job))) return fail(chat ? "bad job" : "only a chat turn names a job");
   const shot = pathname === "/v1/shot", raw = Object.prototype.hasOwnProperty.call(RPC_RAW_ROUTES, pathname) ? RPC_RAW_ROUTES[pathname] : null, ok = {rid: b.rid, method: b.method, path: b.path, pathname, app: app.app, body: null, etag: b.etag || "", pv};
+  if (chat) { if (b.song != null) ok.song = b.song; if (b.job != null) ok.job = b.job; }
   if (b.parts != null) { // a long request's head: the body follows in pieces
     if (b.method !== "POST" || b.body != null) return fail("only a send comes in pieces, and its body is in the pieces");
-    const max = Object.prototype.hasOwnProperty.call(RPC_LONG_TYPES, b.type) ? RPC_LONG_TYPES[b.type] : 0;
+    const max = chat && b.type === "application/json" ? RPC_CHAT_MAX : Object.prototype.hasOwnProperty.call(RPC_LONG_TYPES, b.type) ? RPC_LONG_TYPES[b.type] : 0;
     if (!max) return fail("a long request is JSON, a picture as image/png or image/jpeg, or a dictation clip");
     if (raw ? !raw.includes(b.type) : b.type !== "application/json") {
       if (pathname === "/v1/transcribe") return fail("a dictation clip is " + RPC_DICTATION_TYPE);

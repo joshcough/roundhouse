@@ -1,0 +1,78 @@
+import SwiftUI
+
+/// Every app's one way to its bridge over the relay (to-do #349): the pairing (Keychain, this app on this device only)
+/// and the profiles, and the relay road for every BridgeClient call. Roundhouse's own app keeps its RelayBoard (it adds
+/// the board's relay switch); the other apps call `install()` once at launch and put
+/// BridgeConnectionView in their AI settings.
+@MainActor
+public enum AppRelay {
+    /// The relay switch (UserDefaults bool), the same key as Roundhouse's: a relay profile turns it on (BridgeProfiles).
+    nonisolated public static let key = "boardViaRelay"
+    public static let link = PhoneLink()
+    public static let profiles = BridgeProfiles(link: link, relayKey: key)
+
+    /// Whether every bridge call goes through the relay now: the live profile is a relay one and it is paired.
+    nonisolated public static func on(defaults: UserDefaults = .standard) -> Bool {
+        defaults.bool(forKey: key) && KeychainPhoneLinkStore().load() != nil
+    }
+
+    /// Once at launch: with the relay on, every BridgeClient call goes through it (NativeRelay), never to the address.
+    public static func install() {
+        NativeRelay.shared.install(link: link, on: { on() })
+    }
+}
+
+/// Settings › the AI's bridge, the same in every app (msg #522): the profiles (ProfilesView) with "Add profile" →
+/// "Pair through relay (scan QR)" or "Direct address", and for a live relay profile its pairing line and the scan sheet
+/// (PhoneApprovalsView: the code to type at the Mac, then Device approvals). `switched` runs after the live profile
+/// changed (the app reloads whatever it holds from the old bridge).
+public struct BridgeConnectionView: View {
+    @ObservedObject var profiles: BridgeProfiles
+    @ObservedObject var link: PhoneLink
+    let switched: () -> Void
+    @State private var pairing = false
+
+    public init(profiles: BridgeProfiles, link: PhoneLink, switched: @escaping () -> Void = {}) {
+        self.profiles = profiles; self.link = link; self.switched = switched
+    }
+    /// The app's own (AppRelay): its profiles and its pairing.
+    @MainActor public init(switched: @escaping () -> Void = {}) {
+        self.init(profiles: AppRelay.profiles, link: AppRelay.link, switched: switched)
+    }
+
+    public var body: some View {
+        VStack(alignment: .leading, spacing: 8) {
+            ProfilesView(profiles: profiles, switched: switched, pairRelay: { pairing = true })
+            if profiles.active.viaRelay { relayLine }
+        }
+        .onChange(of: link.paired) { _, _ in profiles.capture() }
+        #if canImport(UIKit)
+        .sheet(isPresented: $pairing, onDismiss: { profiles.capture() }) {
+            NavigationStack {
+                PhoneApprovalsView(link: link)
+                    .toolbar { ToolbarItem(placement: .confirmationAction) { Button("Done") { pairing = false }.accessibilityIdentifier(BridgeChatID.relayPairDone) } }
+            }
+        }
+        #endif
+    }
+
+    /// The live relay profile: paired or not, and the button that scans (or shows the pairing and approvals).
+    private var relayLine: some View {
+        VStack(alignment: .leading, spacing: 4) {
+            Text(Self.relayWords(link.paired)).font(.footnote).foregroundStyle(.secondary)
+                .fixedSize(horizontal: false, vertical: true)
+                .accessibilityIdentifier(BridgeChatID.relayPairStatus)
+            Button(link.paired == nil ? "Scan the pairing code" : "Pairing and approvals") { pairing = true }
+                .buttonStyle(.bordered)
+                .accessibilityIdentifier(BridgeChatID.relayPairOpen)
+        }
+    }
+
+    /// What the live relay profile's line says.
+    public static func relayWords(_ paired: PhoneLink.Stored?) -> String {
+        guard let p = paired else {
+            return "Not paired yet: press \"Pair a device\" on your Mac's board, then scan its code. Until then nothing goes to the bridge."
+        }
+        return "Paired (code \(p.code)) through \(URL(string: p.relay)?.host ?? p.relay). Every call to the bridge goes through the relay, end-to-end encrypted."
+    }
+}

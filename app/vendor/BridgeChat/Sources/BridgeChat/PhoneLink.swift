@@ -204,9 +204,10 @@ public final class PhoneLink: ObservableObject {
     /// One board call through the relay: signed by the device key (no Face ID: the bridge never takes a decision this way),
     /// answered in pieces on the phone's topic. A read sends the etag of the copy it holds; "same" answers that copy. A
     /// body too long for one message (a long chat message) goes in pieces (`rpc(…, bytes:type:)`).
-    public func rpc(method: String, path: String, app: String, body: String?) async throws -> RpcAnswer {
+    /// `fields`: a chat turn's song and job (NativeRelayCall.fields; the bridge takes them on POST /v1/chat/completions only).
+    public func rpc(method: String, path: String, app: String, body: String?, fields: [String: String] = [:]) async throws -> RpcAnswer {
         if let body, body.utf8.count > PhoneRelay.rpcInlineMax {
-            return try await rpc(method: method, path: path, app: app, bytes: Data(body.utf8), type: "application/json")
+            return try await rpc(method: method, path: path, app: app, bytes: Data(body.utf8), type: "application/json", fields: fields)
         }
         guard let s = paired else { throw PhoneRelay.Failure.notPaired }
         if deviceSigner == nil { deviceSigner = try loadSigner(s.deviceKey) }
@@ -223,6 +224,7 @@ public final class PhoneLink: ObservableObject {
         sentCalls += 1
         let rid = PhoneRelay.randomId()
         var b: [String: Any] = ["rid": rid, "method": method, "path": path, "app": app, "pv": PhoneRelay.protocolVersion]
+        for (k, v) in fields { b[k] = v }
         if let body { b["body"] = body }
         if method == "GET", let c = rpcCache[path] { b["etag"] = c.etag }
         let env = try PhoneRelay.envelope(SymmetricKey(data: s.channel.key), type: "rpc", body: b, device: deviceSigner!)
@@ -233,11 +235,12 @@ public final class PhoneLink: ObservableObject {
     /// A long request (a picture, a long message; bridge/phonerelay.mjs rpcAssembler): the call with the body's size,
     /// sha256 and type, then the body in pieces under 3 KB, each its own envelope signed by the device key, one after
     /// another (a relay that says "slow down" is waited out). The bridge runs it once every piece has come.
-    public func rpc(method: String, path: String, app: String, bytes: Data, type: String) async throws -> RpcAnswer {
+    public func rpc(method: String, path: String, app: String, bytes: Data, type: String, fields: [String: String] = [:]) async throws -> RpcAnswer {
         guard let s = paired else { throw PhoneRelay.Failure.notPaired }
         if deviceSigner == nil { deviceSigner = try loadSigner(s.deviceKey) }
         let rid = PhoneRelay.randomId(), split = PhoneRelay.rpcSplit(rid: rid, data: bytes, type: type)
         var b: [String: Any] = ["rid": rid, "method": method, "path": path, "app": app, "pv": PhoneRelay.protocolVersion]
+        for (k, v) in fields { b[k] = v }
         b.merge(split.head) { _, new in new }
         let key = SymmetricKey(data: s.channel.key), relay = transport(s.relay)
         try await postPatiently(relay, s.channel.toBridge, try PhoneRelay.envelope(key, type: "rpc", body: b, device: deviceSigner!))

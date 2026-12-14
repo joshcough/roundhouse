@@ -30,7 +30,9 @@ public final class BridgeClient: Sendable {
         return URL(string: s + path) ?? config.baseURL
     }
 
-    func request(_ method: String, _ path: String, body: Data? = nil, job: String? = nil,
+    /// A request to this bridge with the app's headers. Public, with `exchange`, `mapError` and `message`, for an app's own
+    /// routes (an app's own uploads): an exchange goes through the relay when the app is on it, as BridgeChat's own calls do.
+    public func request(_ method: String, _ path: String, body: Data? = nil, job: String? = nil,
                  timeout: TimeInterval? = nil, contentType: String = "application/json") -> URLRequest {
         var r = URLRequest(url: url(path))
         r.httpMethod = method
@@ -61,7 +63,7 @@ public final class BridgeClient: Sendable {
         return n.domain == NSURLErrorDomain && n.code == NSURLErrorCancelled
     }
 
-    static func mapError(_ e: Error) -> Error {
+    public static func mapError(_ e: Error) -> Error {
         if e is CancellationError || e is BridgeError { return e }
         if let u = e as? URLError {
             if u.code == .cancelled { return CancellationError() }
@@ -73,7 +75,7 @@ public final class BridgeClient: Sendable {
     }
 
     /// One whole (non-stream) exchange: status and the body text.
-    func exchange(_ req: URLRequest) async throws -> (Int, String) {
+    public func exchange(_ req: URLRequest) async throws -> (Int, String) {
         if let a = try await relayed(req) { return (a.status, String(decoding: a.body, as: UTF8.self)) }   // the app on the phone relay (NativeRelay)
         do {
             let (status, lines) = try await transport.send(req)
@@ -91,7 +93,7 @@ public final class BridgeClient: Sendable {
         return (true, JSONValue.parse(text)?["push"]?.bool)
     }
 
-    static func message(_ text: String) -> String? {
+    public static func message(_ text: String) -> String? {
         JSONValue.parse(text)?["error"]?["message"]?.string
     }
     /// The error's code word (to-do #195: every bridge error carries one; "already-open", "bad-reply", "slow-down", …).
@@ -107,6 +109,7 @@ public final class BridgeClient: Sendable {
     public func stream(body: JSONValue, job: String) -> AsyncThrowingStream<BridgeEvent, Error> {
         let data = (try? JSONEncoder().encode(body)) ?? Data()
         let req = request("POST", "/v1/chat/completions", body: data, job: job)
+        if NativeRelay.shared.isOn { return relayStream(req, job: job) }   // the app on the phone relay: no stream there (to-do #349)
         let transport = self.transport
         return AsyncThrowingStream { cont in
             let t = Task {
@@ -133,9 +136,19 @@ public final class BridgeClient: Sendable {
 
     public func job(_ id: String) async throws -> JobStatus {
         let (status, text) = try await exchange(request("GET", "/v1/jobs/\(id)", timeout: 15))
-        if status == 404 { return .notFound }
+        return try Self.jobRead(status: status, text: text).status
+    }
+
+    /// GET /v1/jobs/:id's answer: the job's state, and its newest progress note (jobView's `notes`, last one).
+    static func jobRead(status: Int, text: String) throws -> (status: JobStatus, note: String?) {
+        if status == 404 { return (.notFound, nil) }
         guard status == 200 else { throw BridgeError.http(status, Self.message(text)) }
         guard let j = JSONValue.parse(text) else { throw BridgeError.badResponse }
+        let note = j["notes"]?.array?.last.flatMap { $0.string ?? $0["text"]?.string }
+        return (try jobStatus(j), note)
+    }
+
+    static func jobStatus(_ j: JSONValue) throws -> JobStatus {
         let t = j["text"]?.string ?? ""
         switch j["status"]?.string {
         case "running": return .running(text: t)

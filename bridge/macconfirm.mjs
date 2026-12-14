@@ -85,9 +85,17 @@ export function boardDecision(contentType, raw) {
 // and title reach AppleScript only as arguments. Answers the typed text for his Pair, else null (Cancel, the give-up,
 // a crash, no GUI). `runner`: the tests' stand-in, as runConfirm's.
 export const CODE_TIMEOUT_S = 120;
+// The bridge runs as a launch agent, so osascript is a background-only process and AppleScript's plain `activate` is
+// refused by macOS's cooperative activation: the dialog opened behind the front app with no key window, no cursor in the
+// field, and typing went elsewhere (to-do #302). Making osascript an accessory app and activating it ignoring other apps
+// brings the dialog to the front with the field focused; tried from a launchd job on macOS 26 (front app became osascript).
 export const CODE_SCRIPT = [
+  'use framework "AppKit"',
+  "use scripting additions",
   "on run argv",
-  "activate",
+  "set nsApp to current application's NSApplication's sharedApplication()",
+  "nsApp's setActivationPolicy:1", // NSApplicationActivationPolicyAccessory: may own a key window, no Dock icon
+  "nsApp's activateIgnoringOtherApps:true",
   `display dialog (item 1 of argv) with title (item 2 of argv) default answer "" buttons {"Cancel", "Pair"} default button "Pair" cancel button "Cancel" giving up after ${CODE_TIMEOUT_S} with icon caution`,
   "end run",
 ];

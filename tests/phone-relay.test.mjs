@@ -12,7 +12,7 @@ import {tmpdir} from "node:os";
 import path from "node:path";
 import * as R from "../bridge/phonerelay.mjs";
 import {qrMatrix} from "../bridge/qr.mjs";
-import {codeEntered} from "../bridge/macconfirm.mjs";
+import {codeEntered, CODE_SCRIPT} from "../bridge/macconfirm.mjs";
 import {BOARD_PHONE_ROUTES, APP_BOARD_ROUTES, appBoardRouteOk, boardRouteOk} from "../bridge/board.mjs";
 import {testPort} from "./helpers/port.mjs";
 import {bridgeUp} from "./helpers/bridge-proc.mjs";
@@ -219,6 +219,16 @@ test("pairing dialog: only Pair with typed text and no give-up counts", () => {
   assert.equal(codeEntered(0, "button returned:Pair, text returned:x, gave up:true\n"), null);
   assert.equal(codeEntered(1, "execution error: User canceled. (-128)"), null);
   assert.equal(codeEntered(0, "button returned:Cancel, text returned:x, gave up:false"), null);
+});
+
+test("pairing dialog: comes to the front with the field focused (a launch agent's plain activate is refused), text only as argv", () => {
+  const src = CODE_SCRIPT.join("\n");
+  assert.equal(CODE_SCRIPT[0], 'use framework "AppKit"', "the AppKit bridge is declared first");
+  assert.ok(CODE_SCRIPT.includes("use scripting additions"), "display dialog still needs the standard additions");
+  const activate = CODE_SCRIPT.findIndex(l => /activateIgnoringOtherApps:true/.test(l)), dialog = CODE_SCRIPT.findIndex(l => /^display dialog/.test(l));
+  assert.ok(CODE_SCRIPT.findIndex(l => /setActivationPolicy:1/.test(l)) >= 0 && activate >= 0 && activate < dialog, "accessory policy, then activate, then the dialog");
+  assert.ok(!CODE_SCRIPT.includes("activate"), "the plain activate that macOS refuses is gone");
+  assert.ok(/default answer ""/.test(src) && /default button "Pair"/.test(src) && /item 1 of argv/.test(src) && /item 2 of argv/.test(src));
 });
 
 test("board routes: the phone routes are the Mac's keyed board's only, never the app's board", () => {

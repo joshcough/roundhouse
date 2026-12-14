@@ -407,10 +407,11 @@ private final class ListeningRelay: FakeRelay {
     override func poll(_ topic: String, since: String) async throws -> [(id: String, message: String)] { polls += 1; return try await super.poll(topic, since: since) }
     override func listen(_ topic: String, since: String, onMessage: @escaping @Sendable (String, String) -> Void, onClose: @escaping @Sendable () -> Void) -> RelayListener? {
         guard !closedOnce else { return nil }
-        self.onMessage = onMessage; self.onClose = onClose; open = true
+        self.onMessage = onMessage; self.onClose = onClose; open = true; onListen?()
         return L()
     }
     var closedOnce = false
+    var onListen: (() -> Void)?
     func push(_ id: String, _ body: String) { onMessage?(id, body) }
     func close() { open = false; closedOnce = true; onClose?() }
 }
@@ -504,5 +505,70 @@ extension PhoneRelayTests {
         do { _ = try await link.rpc(method: "GET", path: "/v1/status", app: "chat", body: nil); XCTFail("a long answer to /v1/status") }
         catch { XCTAssertEqual(error as? PhoneRelay.Failure, .badReply) }
         XCTAssertEqual(BoardRelay.relayRequest(BoardRequest(id: "2", method: "GET", path: "/v1/status")).path, "/v1/status", "only a picture's read")
+    }
+}
+
+extension PhoneRelayTests {
+    /// To-do #333: every board call says the app's relay protocol (`pv`, bridge/phonerelay.mjs PROTOCOL); a bridge that
+    /// no longer speaks it answers 426 "update-app", and an answer in a newer protocol than this app reads is answered
+    /// "Update the app" at once: both set `updateNeeded` (the shell's "Update the app"), never a 25 s "not answering".
+    /// And a listener that says it is open but hears nothing (it died quietly, e.g. across a bridge restart and an iPad
+    /// sleep) is opened again after the first call that times out, so the next call is answered.
+    @MainActor
+    func testProtocolHandshakeUpdateAppAndDeafListener() async throws {
+        let relay = ListeningRelay(), dev = SoftwareSigner(), store = MemoryStore()
+        let ch = PhoneRelay.channelKeys(shared: Data((0..<32).map { UInt8($0) }), secret: Data(repeating: 9, count: 32)), key = SymmetricKey(data: ch.key)
+        store.saved = PhoneLink.Stored(relay: "https://relay.test", channel: ch, code: "ABCD-1234", deviceKey: Data([1]), approveKey: Data([2]), pairedAt: Date())
+        let link = PhoneLink(store: store, makeSigner: { _ in throw PhoneRelay.Failure.signing }, loadSigner: { _ in dev }, transport: { _ in relay })
+        link.rpcPollEvery = 0.01; link.rpcTimeout = 0.3
+        let sealed = { (b: [String: Any]) in try! PhoneRelay.seal(key, .toPhone, Data(PhoneRelay.json(["v": 1, "type": "rpc-reply", "id": PhoneRelay.randomId(), "t": PhoneRelay.nowMs(), "body": b]).utf8)) }
+        var mode = "ok", pvs: [Int] = [], listens = 0
+        relay.onListen = { listens += 1 }
+        relay.onPost = { topic, body in
+            guard topic == ch.toBridge, let plain = PhoneRelay.open(key, .toBridge, body),
+                  let env = try? JSONSerialization.jsonObject(with: plain) as? [String: Any], env["type"] as? String == "rpc", let bj = env["bodyJson"] as? String,
+                  let b = try? JSONSerialization.jsonObject(with: Data(bj.utf8)) as? [String: Any], let rid = b["rid"] as? String else { return }
+            pvs.append(b["pv"] as? Int ?? -1)
+            let piece: String
+            switch mode {
+            case "deaf": return   // the listener hears nothing, and nothing is kept to poll either
+            case "426": piece = sealed(["rid": rid, "i": 0, "n": 1, "status": 426, "type": "application/json", "etag": "e", "z": "deflate-raw", "pv": 9,
+                                        "data": PhoneRelay.b64u(try! (PhoneRelay.updateAppBody as NSData).compressed(using: .zlib) as Data)])
+            case "newer": piece = sealed(["rid": rid, "i": 0, "n": 1, "status": 200, "type": "application/json", "etag": "e", "z": "zstd", "pv": PhoneRelay.protocolVersion + 1, "data": "AA"])
+            default: piece = sealed(["rid": rid, "i": 0, "n": 1, "status": 200, "type": "application/json", "etag": "E" + rid, "z": "deflate-raw", "data": "q1YqSS0uUbIyrAUA", "pv": 2])
+            }
+            if relay.open { relay.push("p\(pvs.count)", piece) } else { relay.add(ch.toPhone, piece) }
+        }
+        let a = try await link.rpc(method: "POST", path: "/v1/terminal", app: "chat", body: "{\"text\":\"hi\"}")
+        XCTAssertEqual(a.status, 200); XCTAssertEqual(pvs, [PhoneRelay.protocolVersion], "the call says the app's protocol")
+        XCTAssertFalse(link.updateNeeded)
+
+        // deaf: the first call times out, the listener is opened again, and the next call is answered
+        mode = "deaf"
+        do { _ = try await link.rpc(method: "POST", path: "/v1/terminal", app: "chat", body: "{}"); XCTFail("answered by a deaf listener") }
+        catch { XCTAssertEqual(error as? PhoneRelay.Failure, .timedOut) }
+        try await Task.sleep(nanoseconds: 50_000_000)
+        XCTAssertEqual(listens, 2, "the deaf listener was replaced")
+        mode = "ok"
+        let again = try await link.rpc(method: "POST", path: "/v1/terminal", app: "chat", body: "{}")
+        XCTAssertEqual(again.status, 200)
+
+        // a bridge that no longer speaks this protocol: its 426 says so
+        mode = "426"
+        let u = try await link.rpc(method: "POST", path: "/v1/terminal", app: "chat", body: "{}")
+        XCTAssertEqual(u.status, 426); XCTAssertTrue(String(decoding: u.body, as: UTF8.self).contains("update-app"))
+        XCTAssertTrue(link.updateNeeded)
+        link.reopenListener()
+        // an answer in a newer protocol the app cannot read: "Update the app" at once, not a timeout
+        try link.adopt(store.saved)
+        XCTAssertFalse(link.updateNeeded)
+        mode = "newer"
+        let started = Date()
+        let n = try await link.rpc(method: "POST", path: "/v1/terminal", app: "chat", body: "{}")
+        XCTAssertEqual(n.status, 426); XCTAssertTrue(link.updateNeeded)
+        XCTAssertLessThan(Date().timeIntervalSince(started), 0.25, "answered at once, not at the deadline")
+        // an unreadable piece from a bridge of this protocol or older is still just dropped
+        XCTAssertNil(PhoneRelay.read(key, sealed(["rid": "R", "i": 0, "n": 1, "status": 200, "type": "t", "etag": "e", "z": "zstd", "data": "AA", "pv": 2])))
+        XCTAssertEqual(PhoneRelay.read(key, sealed(["rid": "R", "i": 0, "n": 1, "status": 200, "type": "t", "etag": "e", "z": "zstd", "data": "AA", "pv": 3])), .rpcTooNew("R"))
     }
 }

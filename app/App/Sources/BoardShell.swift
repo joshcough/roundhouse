@@ -502,6 +502,15 @@ struct BoardShellView: View {
                     }
                     .accessibilityIdentifier("shell.cards")
                 }
+                if link.updateNeeded {   // to-do #333: the bridge is newer than this app's relay protocol
+                    Button { relay = true } label: {
+                        Label("Update the app", systemImage: "arrow.down.app").font(.subheadline.weight(.semibold))
+                            .foregroundStyle(.white)
+                            .padding(.horizontal, 14).frame(minHeight: 44)
+                            .background(RoundhouseTheme.accent, in: RoundedRectangle(cornerRadius: 10))
+                    }
+                    .accessibilityIdentifier("shell.updateApp")
+                }
                 if !link.prompts.isEmpty {   // the relay's prompts waiting for Allow / Deny (Face ID)
                     Button { relay = true } label: {
                         HStack(spacing: 6) {

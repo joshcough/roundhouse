@@ -15,6 +15,9 @@ function setup(swiftExit) {
   const bridge = join(root, "bridge-src");
   for (const d of ["swift", "bridge/board", "tests/fixtures", "tests/contract"]) mkdirSync(join(bridge, d), { recursive: true });
   writeFileSync(join(bridge, "swift/Package.swift"), "// stub\n");
+  copyFileSync(join(dirname(script), "..", "..", "swift", "check-usage-keys.sh"), join(bridge, "swift/check-usage-keys.sh"));
+  mkdirSync(join(bridge, "swift/Sources/BridgeChat"), { recursive: true });
+  writeFileSync(join(bridge, "swift/Sources/BridgeChat/Relay.swift"), "let f: SecAccessControlCreateFlags = [.biometryCurrentSet]\n");
   writeFileSync(join(bridge, "bridge/board/board.js"), "x // nr-board-build:0123456789abcdef\n");
   writeFileSync(join(bridge, "bridge/board/SOURCE"), "0123456789abcdef\n");
   writeFileSync(join(bridge, "tests/fixtures/f.json"), "{}\n");
@@ -24,6 +27,8 @@ function setup(swiftExit) {
   git(bridge, "-c", "user.email=t@t", "-c", "user.name=t", "commit", "-qm", "x");
   const repo = join(root, "repo");
   mkdirSync(join(repo, "tools"), { recursive: true });
+  mkdirSync(join(repo, "App/Sources"), { recursive: true });
+  writeFileSync(join(repo, "App/project.yml"), "        NSFaceIDUsageDescription: Face ID signs the pairing.\n");
   copyFileSync(script, join(repo, "tools/bridgechat-sync.sh"));
   const bin = join(root, "bin"); mkdirSync(bin);
   const log = join(root, "swift.log");
@@ -36,7 +41,7 @@ function setup(swiftExit) {
       encoding: "utf8", env: { ...process.env, PATH: `${bin}:${process.env.PATH}`, CLAUDE_BRIDGE: bridge },
     });
   };
-  return { run, log, repo, bridge };
+  return { run, log, repo, bridge, root };
 }
 
 test("sync runs swift test with --jobs 2 after vendoring", () => {
@@ -89,4 +94,40 @@ test("a fresh clone of this repo passes --check (the vendored copy matches the V
   const r = spawnSync("bash", [join(dir, "app", "tools", "bridgechat-sync.sh"), "--check"], { encoding: "utf8" });
   assert.equal(r.status, 0, r.stderr + r.stdout);
   assert.match(r.stdout, /ok: vendor\/BridgeChat, vendor\/Board, vendor\/tests\/fixtures and vendor\/tests\/contract match their VERSION/);
+});
+
+// msg #462 / #538: the vendored relay signs with a Face ID key; an app with no NSFaceIDUsageDescription is killed by iOS at
+// the first pairing. The vendored swift/check-usage-keys.sh refuses the sync (and --check) instead.
+test("a vendored Face ID use with no NSFaceIDUsageDescription in the app fails --ref and --check", () => {
+  const { run, repo } = setup(0);
+  assert.equal(run("--ref", "HEAD").status, 0);
+  assert.equal(run("--check").status, 0);
+  writeFileSync(join(repo, "App/project.yml"), "        NSCameraUsageDescription: scan\n");
+  const bad = run("--check");
+  assert.notEqual(bad.status, 0);
+  assert.match(bad.stderr, /MISSING NSFaceIDUsageDescription/);
+  assert.match(bad.stderr, /Relay\.swift/);
+  const sync = run("--ref", "HEAD", "--no-test");
+  assert.notEqual(sync.status, 0);
+  assert.match(sync.stderr, /MISSING NSFaceIDUsageDescription/);
+});
+
+test("check-usage-keys.sh reads a plist and the app's own sources after --", () => {
+  const root = mkdtempSync(join(tmpdir(), "usagekeys-"));
+  // a copy beside a stub package's Sources (the script always scans the Sources next to it)
+  const pkg = join(root, "BridgeChat"); mkdirSync(join(pkg, "Sources/BridgeChat"), { recursive: true });
+  const chk = join(pkg, "check-usage-keys.sh");
+  copyFileSync(join(dirname(script), "..", "..", "swift", "check-usage-keys.sh"), chk);
+  writeFileSync(join(pkg, "Sources/BridgeChat/Relay.swift"), "let f: SecAccessControlCreateFlags = [.biometryCurrentSet]\n");
+  const src = join(root, "Sources"); mkdirSync(src);
+  writeFileSync(join(src, "Scan.swift"), "let d = AVCaptureDevice.default(for: .video)\n");
+  const plist = join(root, "Info.plist");
+  writeFileSync(plist, "<dict>\n\t<key>NSFaceIDUsageDescription</key>\n\t<string>Face ID signs.</string>\n</dict>\n");
+  const r = (...a) => spawnSync("bash", [chk, ...a], { encoding: "utf8" });
+  assert.equal(r(plist).status, 0, "the package's own Face ID use is covered");
+  const miss = r(plist, "--", src);
+  assert.notEqual(miss.status, 0);
+  assert.match(miss.stderr, /MISSING NSCameraUsageDescription[\s\S]*Scan\.swift/);
+  writeFileSync(plist, "<dict>\n\t<key>NSFaceIDUsageDescription</key>\n\t<string></string>\n</dict>\n");
+  assert.notEqual(r(plist).status, 0, "an empty string does not count");
 });

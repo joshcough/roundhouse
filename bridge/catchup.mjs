@@ -15,7 +15,7 @@
 //   rows, CI rows going green, issue / plan rows closed at their source, and a question that timed out on its default or
 //   that Claude closed with its pick (unless flagged against-pref).
 export const CATCH_UP_REASONS = ["money", "data", "others", "irreversible", "against-pref", "failure"];
-export const CATCH_UP_WORDS = {money: "money", data: "your data", others: "sent to others", irreversible: "can't be undone", "against-pref": "against your preference", failure: "failed", yours: "your to-do, ticked by Claude"};
+export const CATCH_UP_WORDS = {money: "money", data: "your data", others: "sent to others", irreversible: "can't be undone", "against-pref": "against your preference", failure: "failed", yours: "your to-do, done by Claude"};
 
 // --attention / body.attention: one of CATCH_UP_REASONS (any case, spaces trimmed), "" / null = none. Anything else throws
 // {code: 400}.

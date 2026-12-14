@@ -105,7 +105,7 @@ enum BoardSettings {
     /// The `shell` event's detail: every profile (the live one as the app reads it now), the switches, whether a Bridge
     /// change can be signed here (a relay pairing), and the last words. A token never goes to the page, only whether
     /// there is one.
-    static func state(_ profiles: BridgeProfiles, prefs: [Pref], admin: Bool, note: String) -> [String: Any] {
+    @MainActor static func state(_ profiles: BridgeProfiles, prefs: [Pref], admin: Bool, note: String) -> [String: Any] {
         ["kind": "shell", "active": profiles.activeID.uuidString, "admin": admin, "note": note,
          "profiles": profiles.profiles.map { p -> [String: Any] in
              ["id": p.id.uuidString, "name": p.name, "kind": p.viaRelay ? "relay" : "direct", "summary": p.summary,

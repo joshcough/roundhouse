@@ -53,7 +53,7 @@ export async function relayServer(t) {
     for (const m of server.out.splice(0)) server.real.send(m);
   });
   await new Promise(r => srv.listen(0, "127.0.0.1", r));
-  t.after(() => { for (const s of socks) s.destroy(); srv.close(); });
+  t.after(() => { for (const s of socks) s.destroy(); srv.close(); srv.closeAllConnections(); });
   Object.assign(relay, {url: "http://127.0.0.1:" + srv.address().port, hits, env, listeners: name => objects.has(name) ? objects.get(name).st.getWebSockets().length : 0,
     // the topic's listeners go deaf: the relay forgets them, but their connections stay open (no close reaches them),
     // as a socket the relay or the network lost without a word
@@ -62,6 +62,12 @@ export async function relayServer(t) {
 }
 
 // ---- a bridge on a state folder that outlives it: start(), stop() (SIGKILL, as launchd's kickstart -k), start() again
+// Never a hang (a relay test file once sat at 0% CPU until the hard limit): each bridge is killed at the test's end even
+// when it never came up, in its own process group (its children go with it); every request to it has a deadline.
+const REQ_MS = 15000;
+const bridges = new Set();
+const killGroup = c => { try { process.kill(-c.pid, "SIGKILL"); } catch { /* gone */ } try { c.kill("SIGKILL"); } catch { /* gone */ } };
+process.on("exit", () => { for (const c of bridges) killGroup(c); });
 const RUN = new URL("./run-bridge-profile.mjs", import.meta.url).pathname;
 export function bridgeOn(t, {dir, relayUrl, env = {}}) {
   let child = null, out = "", port = 0;
@@ -69,24 +75,26 @@ export function bridgeOn(t, {dir, relayUrl, env = {}}) {
   b.start = async () => {
     port = port || testPort();
     child = spawn(process.execPath, [RUN, "--port", String(port), "--jobs-dir", path.join(dir, "jobs"), "--no-claude", "--web", "none"],
-      {env: {...process.env, BRIDGE_UPSTREAMS: "none=http://127.0.0.1:9", BRIDGE_DECIDE_ADDR: "", BRIDGE_MAC_CONFIRM: "", BRIDGE_PHONE_RELAY: "on", BRIDGE_PHONE_RELAY_BOARD: "on",
+      {detached: true, env: {...process.env, BRIDGE_UPSTREAMS: "none=http://127.0.0.1:9", BRIDGE_DECIDE_ADDR: "", BRIDGE_MAC_CONFIRM: "", BRIDGE_PHONE_RELAY: "on", BRIDGE_PHONE_RELAY_BOARD: "on",
         BRIDGE_PHONE_RELAY_URL: relayUrl, BRIDGE_BOARD: "on", NR_TEST_PROFILE: "{}", ...env}, stdio: ["ignore", "pipe", "pipe"]});
     const mine = child, from = out.length;
+    bridges.add(mine); mine.once("exit", () => bridges.delete(mine));
+    t.after(() => killGroup(mine));
     child.stdout.on("data", d => { out += d; }); child.stderr.on("data", d => { out += d; });
     await bridgeUp(child, () => out.slice(from));
-    t.after(() => { try { mine.kill("SIGKILL"); } catch { /* gone */ } });
     b.port = port;
     return b;
   };
   b.signal = sig => { if (child) child.kill(sig); };   // SIGSTOP / SIGCONT: the Mac asleep and awake again
-  b.stop = async () => { if (!child) return; const c = child; child = null; const gone = new Promise(r => c.once("exit", r)); c.kill("SIGKILL"); await gone; };
+  b.stop = async () => { if (!child) return; const c = child; child = null; if (c.exitCode !== null || c.signalCode !== null) return; const gone = new Promise(r => c.once("exit", r)); killGroup(c); await gone; };
   b.get = (p, headers = {}) => new Promise((resolve, reject) => {
-    http.get({host: "127.0.0.1", port, path: p, headers: {host: "127.0.0.1:" + port, ...headers}}, res => { let s = ""; res.on("data", d => { s += d; }); res.on("end", () => resolve({status: res.statusCode, text: s})); }).on("error", reject);
+    http.get({host: "127.0.0.1", port, path: p, timeout: REQ_MS, headers: {host: "127.0.0.1:" + port, ...headers}}, res => { let s = ""; res.on("data", d => { s += d; }); res.on("end", () => resolve({status: res.statusCode, text: s})); })
+      .on("timeout", function () { this.destroy(new Error(`GET ${p}: no answer from the bridge in ${REQ_MS} ms`)); }).on("error", reject);
   });
   b.post = (p, body, headers = {}) => new Promise((resolve, reject) => {
     const data = JSON.stringify(body);
-    const r = http.request({host: "127.0.0.1", port, method: "POST", path: p, headers: {host: "127.0.0.1:" + port, "content-type": "application/json", "content-length": Buffer.byteLength(data), ...headers}}, res => { let s = ""; res.on("data", d => { s += d; }); res.on("end", () => resolve({status: res.statusCode, text: s})); });
-    r.on("error", reject); r.end(data);
+    const r = http.request({host: "127.0.0.1", port, method: "POST", path: p, timeout: REQ_MS, headers: {host: "127.0.0.1:" + port, "content-type": "application/json", "content-length": Buffer.byteLength(data), ...headers}}, res => { let s = ""; res.on("data", d => { s += d; }); res.on("end", () => resolve({status: res.statusCode, text: s})); });
+    r.on("timeout", () => r.destroy(new Error(`POST ${p}: no answer from the bridge in ${REQ_MS} ms`))); r.on("error", reject); r.end(data);
   });
   return b;
 }
@@ -171,7 +179,7 @@ export function phoneApp(relayUrl, {release = "current", timeoutMs = 25000, reco
   };
   const tick = setInterval(() => { beat(); ph.listen(); }, 100);
   ph.stop = () => { stopped = true; clearInterval(tick); ph.dropListener(); for (const w of waiting.values()) clearTimeout(w.timer); };
-  ph.post = async body => { const r = await fetch(relayUrl + "/" + ph.ch.toBridge, {method: "POST", body}); if (!r.ok) throw new Error("relay answered " + r.status); };
+  ph.post = async body => { const r = await fetch(relayUrl + "/" + ph.ch.toBridge, {method: "POST", body, signal: AbortSignal.timeout(15000)}); if (!r.ok) throw new Error("relay answered " + r.status); };
   // One board call; rejects on the deadline (the board then says "not answering").
   ph.call = async (method, p, body = null) => {
     ph.listen();

@@ -74,13 +74,20 @@ public final class NativeRelay: @unchecked Sendable {
     /// bridge/board.mjs APP_NATIVE_RELAY_ROUTES, written out (tests/fixtures/parity/app-native-routes.json holds both to it).
     /// The native chat window's (to-do #349): a chat turn, its job's reads, the model list, the Worker inbox, the Front Desk.
     static let routes: Set<String> = ["GET /v1/jobs", "POST /v1/apns/register", "POST /v1/transcribe",
-                                      "POST /v1/chat/completions", "GET /v1/models", "GET /v1/inbox", "GET /v1/desk"]
+                                      "POST /v1/chat/completions", "GET /v1/models", "GET /v1/inbox", "GET /v1/desk", "GET /v1/parts"]
     /// bridge/board.mjs APP_NATIVE_RELAY_ID_ROUTES, whole-string, ASCII only (as BoardRelay.idRoutes).
     static let idRoutes: [(method: String, re: NSRegularExpression)] = [
         ("POST", #"\A/v1/transcribe/[0-9]{8}-[0-9]{6}-[a-z0-9]{4}/sent\z"#),
         ("GET", #"\A/v1/jobs/[A-Za-z0-9_-][A-Za-z0-9_.-]{0,63}\z"#),
+        ("DELETE", #"\A/v1/jobs/[A-Za-z0-9_-][A-Za-z0-9_.-]{0,63}\z"#),     // Stop: the chat job ends on the Mac too (to-do #369)
+        ("GET", #"\A/v1/sessions/(?!\.\.?\z)[A-Za-z0-9._~%!$&'()*+,;=:@-]{1,480}\z"#),   // a chat's usage line (to-do #369)
+        ("GET", partsJob), ("POST", partsJob), ("DELETE", partsJob),          // Write part (to-do #443): a job's read, start, cancel
+        ("POST", #"\A/v1/parts/[0-9]{8}-[0-9]{6}-[a-z0-9]{4}/kept\z"#),       // and the take kept from a finished job
     ].map { ($0.0, try! NSRegularExpression(pattern: $0.1)) }
 
+    static let partsJob = #"\A/v1/parts/[0-9]{8}-[0-9]{6}-[a-z0-9]{4}\z"#
+    /// bridge/phonerelay.mjs RPC_WRITE_PART_MAX: a Write part start's JSON (the other parts' notes, the bars as text).
+    public static let partBodyMax = 256 * 1024
     public static let chatPath = "/v1/chat/completions"
     /// bridge/phonerelay.mjs RPC_CHAT_MAX: a chat turn's JSON (the whole conversation and the tool list).
     public static let chatBodyMax = PhoneRelay.rpcUploadMax
@@ -127,7 +134,7 @@ public final class NativeRelay: @unchecked Sendable {
 
     /// Why this call may not go through the relay, or nil when it may. Pure: nothing is sent either way.
     public static func refusal(_ c: NativeRelayCall) -> String? {
-        guard c.method == "GET" || c.method == "POST" else { return "only reads (GET) and sends (POST) go through the relay" }
+        guard c.method == "GET" || c.method == "POST" || c.method == "DELETE" else { return "only reads (GET), sends (POST) and a job's Stop (DELETE) go through the relay" }
         guard let path = c.path, path.hasPrefix("/"), !path.contains("#"), let pathname = c.pathname else {
             return "this call goes to another address, which the relay never reaches"
         }
@@ -138,7 +145,7 @@ public final class NativeRelay: @unchecked Sendable {
         guard BoardRelay.routeOk(method: c.method, pathname: pathname) || nativeRouteOk(method: c.method, pathname: pathname) else {
             return "the app may not do this through the relay"
         }
-        if c.method == "GET" { return c.body == nil ? nil : "a read carries no body" }
+        if c.method != "POST" { return c.body?.isEmpty ?? true ? nil : c.method == "GET" ? "a read carries no body" : "a stop carries no body" }
         let type = c.contentType.split(separator: ";").first.map { $0.trimmingCharacters(in: .whitespaces).lowercased() } ?? ""
         switch pathname {
         case "/v1/transcribe":
@@ -152,8 +159,10 @@ public final class NativeRelay: @unchecked Sendable {
             if (c.song != nil || c.job != nil) && pathname != chatPath { return "only a chat turn names a song or a job" }
             guard let b = c.body else { return nil }
             guard type == "application/json" else { return "the app sends JSON through the relay" }
-            guard b.count <= (pathname == chatPath ? chatBodyMax : BoardRelay.jsonBodyMax) else {
-                return pathname == chatPath ? "this conversation is too long to send through the relay: start a new chat" : "a message is at most 64 KB"
+            let part = pathname.range(of: partsJob, options: .regularExpression) != nil
+            guard b.count <= (pathname == chatPath ? chatBodyMax : part ? partBodyMax : BoardRelay.jsonBodyMax) else {
+                return pathname == chatPath ? "this conversation is too long to send through the relay: start a new chat"
+                    : part ? "this part's request is too long to send through the relay (at most 256 KB): pick fewer bars" : "a message is at most 64 KB"
             }
             guard let o = (try? JSONSerialization.jsonObject(with: b)) as? [String: Any] else { return "the app sends a JSON object" }
             if pathname.hasPrefix("/v1/asks/"), o["decision"] != nil { return "Allow / Deny through the relay is Phone approvals' (Face ID)" }

@@ -436,7 +436,7 @@ test("rpc chat turns (to-do #349): only POST /v1/chat/completions names a song a
   assert.equal(ok("POST", "/v1/chat/completions", {body: "{}"}).song, undefined, "no song: the bridge's own default");
   for (const [m, p] of [["GET", "/v1/models"], ["GET", "/v1/inbox?since=3&app=music"], ["GET", "/v1/desk?since=0"], ["GET", "/v1/jobs/nr-1734-abc-r1"], ["GET", "/v1/jobs/job_1.2"]])
     assert.equal(ok(m, p).error, undefined, p);
-  for (const [m, p] of [["GET", "/v1/jobs/"], ["GET", "/v1/jobs/.."], ["GET", "/v1/jobs/.x"], ["GET", "/v1/jobs/a b"], ["DELETE", "/v1/jobs/x"], ["POST", "/v1/jobs/x"], ["GET", "/v1/jobs/" + "a".repeat(65)]])
+  for (const [m, p] of [["GET", "/v1/jobs/"], ["GET", "/v1/jobs/.."], ["GET", "/v1/jobs/.x"], ["GET", "/v1/jobs/a b"], ["DELETE", "/v1/jobs/.."], ["DELETE", "/v1/jobs/x/y"], ["POST", "/v1/jobs/x"], ["GET", "/v1/jobs/" + "a".repeat(65)]])
     assert.ok(ok(m, p).error, m + " " + p);
   assert.match(ok("POST", "/v1/terminal", {body: "{}", song: "x"}).error, /only a chat turn/);
   assert.match(ok("GET", "/v1/models", {job: "x"}).error, /only a chat turn/);
@@ -721,9 +721,18 @@ test("rpc ON: a chat turn through the relay (to-do #349): answered at once with 
   // the same id again: the finished job, never a second run
   const again = await ask({model: "fake-7b", stream: true, messages: [{role: "user", content: "hi"}]}, {job: "nr-relay-1"});
   assert.equal(again.status, 202); assert.equal(again.json.status, "done"); assert.equal(up.seen().length, 1);
-  // the job's stop is not a relay call (DELETE): refused before it is sent
+  // the job's Stop goes through the relay too (to-do #369): DELETE, no body; a finished job just says ok
   const r = await rpcCall(relay, phone, {app: "music", method: "DELETE", path: "/v1/jobs/nr-relay-1"});
-  assert.equal((await until(() => rpcReply(relay, phone, r))).status, 403);
+  const stopped = await until(() => rpcReply(relay, phone, r));
+  assert.equal(stopped.status, 200, JSON.stringify(stopped.json)); assert.deepEqual(stopped.json, {ok: true});
+  // a chat's usage line (to-do #369); Clear stays direct-only
+  const u = await rpcCall(relay, phone, {app: "music", method: "GET", path: "/v1/sessions/" + encodeURIComponent("Song: Test")});
+  const usage = await until(() => rpcReply(relay, phone, u));
+  assert.equal(usage.status, 200, JSON.stringify(usage.json)); assert.equal(typeof usage.json.turns, "number");
+  const clear = await rpcCall(relay, phone, {app: "music", method: "DELETE", path: "/v1/sessions/" + encodeURIComponent("Song: Test")});
+  assert.equal((await until(() => rpcReply(relay, phone, clear))).status, 403);
+  // the board's page never stops a job: the header without the process's secret is refused, as before
+  assert.equal((await b.req("DELETE", "/v1/jobs/nr-relay-1", {"x-nr-board": "app", "x-nr-app": "music"})).status, 403);
   // the board's page never starts a chat turn: the header without the process's secret is refused, as before
   assert.equal((await b.req("POST", "/v1/chat/completions", {"x-nr-board": "app", "x-nr-app": "music", "content-type": "application/json"}, {model: "fake-7b", messages: []})).status, 403);
 });

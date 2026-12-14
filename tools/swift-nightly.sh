@@ -4,6 +4,8 @@
 # unrunnable run it files ONE for-claude to-do on the bridge (bridge.mjs --todo-add), and none when a to-do with the
 # same title is already open. The to-do's detail starts with the failing tests and the compiler's `error:` lines, then
 # the log's tail. Green: files nothing. Exit: 0 green, 1 when the run was red, 2 when the swift folder is missing.
+# Every run that reaches swift test ends with one beat to the board's Watchers line (bridge.mjs --service-beat
+# swift-nightly; --error when it was red); a beat that fails never changes the exit.
 # Settings, all optional:
 #   SWIFT_NIGHTLY_DIR           the swift package (default: this checkout's swift/)
 #   SWIFT_NIGHTLY_CLI           the bridge CLI (default: this checkout's tools/bridge.mjs)
@@ -15,7 +17,14 @@ DIR="${SWIFT_NIGHTLY_DIR:-$HERE/../swift}"
 CLI="${SWIFT_NIGHTLY_CLI:-$HERE/bridge.mjs}"
 TITLE="Swift nightly tests red"
 [ -d "$DIR" ] || { echo "swift-nightly: no folder $DIR" >&2; exit 2; }
-log=$(mktemp "${TMPDIR:-/tmp}/swift-nightly.XXXXXX"); trap 'rm -f "$log"' EXIT
+rc=""
+beat() { # the board's Watchers line (bridge/watchers.mjs, to-do #480): once, at the end
+  [ -n "$rc" ] || return 0
+  if [ "$rc" = 0 ]; then node "$CLI" --service-beat swift-nightly --label "Swift nightly tests" --every 86400 >/dev/null 2>&1
+  else node "$CLI" --service-beat swift-nightly --label "Swift nightly tests" --every 86400 "--error=swift test exited $rc" >/dev/null 2>&1; fi
+  return 0
+}
+log=$(mktemp "${TMPDIR:-/tmp}/swift-nightly.XXXXXX"); trap 'rm -f "$log"; beat' EXIT
 echo "swift-nightly: $(date '+%F %T') swift test in $DIR"
 cd "$DIR" || exit 2
 LIGHT_TIMEOUT_SECS="${SWIFT_NIGHTLY_TIMEOUT_SECS:-3600}" "$HERE/light.sh" swift test >"$log" 2>&1

@@ -28,6 +28,7 @@ const TODO_FROM = {"--from-msg": V({arg: "n"}), "--from-agent": V({arg: "agents 
 
 const AGENT_MSG_NEED = "--agent-msg needs --from main|agent and the text: --agent-msg <id> --from main \"text\"";
 const PROGRESS_NEED = "--agent-progress needs whole numbers: --agent-progress <id> <done> <total> \"<last item>\"";
+const BEAT_NEED = "--service-beat needs the watcher's id and --label: --service-beat ci-watch --label \"CI failures\" [--every 300] [--error \"gh: HTTP 502\"]";
 const NAMES_NEED = "--changes-names needs --one and --many: --changes-names --one <word> --many <words>";
 
 // The server's own flags (parseOpts), for --serve and the no-command form.
@@ -73,6 +74,7 @@ export const COMMANDS = {
   "--agent-link-change": {pos: [ID("row id"), {name: "change id|none", required: true, need: "--agent-link-change needs the change id: --agent-link-change <row id> <change id> (none clears it)"}], flags: {}},
   // the To-do panel (todoArgs)
   "--todo-add": {pos: [{name: "title", required: true, need: "--todo-add needs the title: --todo-add \"Sign in to Xcode\" [--why \"...\" --step \"...\" --step \"...\" --done-when \"...\"] [--kind for-you|result|for-claude|open]"}], flags: {"--why": V({arg: "one line"}), "--step": V({arg: "step (a leading ! tells Claude when ticked)", repeat: true}), "--step-input": V({arg: "label of the value the step before asks for", repeat: true}), "--done-when": V({arg: "one line"}), "--detail": V({arg: "text"}), "--detail-file": V({arg: "path"}), "--no-detail": B, "--kind": V({arg: "for-you|result|for-claude|open"}), "--app": V({arg: "id"}), "--note": V({arg: "n"}), "--waits-on": V({arg: "list"}), "--closes-on": V({arg: "list"}), "--order": V({arg: "n"}), "--priority": V({arg: "high|normal|low"}), "--not-before": V({arg: "ISO time|48h"}), "--attention": V({arg: "money|data|others|irreversible|against-pref|failure"}), "--image": V({arg: "path", repeat: true}), ...TODO_FROM}},
+  "--todo-append": {pos: [TODO_ID, {name: "text", required: true, need: "--todo-append needs the text: --todo-append <to-do> \"ran red again: <link>\""}], flags: {}},
   "--todo-image": {pos: [TODO_ID, {name: "png|jpg", required: true, rest: true, need: "--todo-image needs a picture: --todo-image <to-do> shot.png"}], flags: {}},
   "--todo-done": {pos: [TODO_ID], flags: {"--force": B, "--attention": V({arg: "money|data|others|irreversible|against-pref|failure"})}},
   "--todo-undo": {pos: [TODO_ID], flags: {}},
@@ -101,6 +103,8 @@ export const COMMANDS = {
   // the Jira lane (jiraArgs)
   "--jira-sync-file": {pos: [{name: "path", required: true, need: "--jira-sync-file needs a file: --jira-sync-file lists.json"}], flags: {}},
   "--jira-clear": {pos: [], flags: {}},
+  // Watchers (bridge/watchers.mjs, to-do #480): a job that runs on a schedule reports the end of each pass
+  "--service-beat": {pos: [{name: "id", required: true, need: BEAT_NEED}], flags: {"--label": V({arg: "words", required: true, need: BEAT_NEED}), "--every": V({arg: "seconds", int: true}), "--error": V({arg: "text"})}},
   // no bridge request of their own: the terminal board (termboard.mjs) and feedback as a GitHub issue (feedback.mjs)
   "--board": {pos: [], flags: {"--once": B}},
   "--feedback": {pos: [{name: "text", required: true}], flags: {"--area": V({arg: "area"}), "--title": V({arg: "title"}), "--state-dir": V({arg: "dir"})}},

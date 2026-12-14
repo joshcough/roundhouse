@@ -24,6 +24,7 @@ import {cardText, cardHead, cardButtons} from "../bridge/cardtext.mjs";
 import {AI_STATES, AI_TEXT_UNKNOWN, aiText, replyWho, spanText, agoText, secondsAgoText, TIME_CASES_MS, ERROR_CODES, ERROR_CODES_NAMED, withErrorCode, shownText, SHOWN_TEXT_CASES, noticesOf} from "../bridge/served.mjs";
 import {BOARD_TEXT_MAX} from "../bridge/board.mjs";
 import {changesView, changesFiltersDryRun} from "../bridge/changes.mjs";
+import {watcherBeat, watchersView} from "../bridge/watchers.mjs";
 
 export const NOW = 1_800_000_000_000;
 const MIN = 60 * 1000;
@@ -162,6 +163,15 @@ export const NOTICE_CASES = [
   {aiState: "dreaming"},
 ];
 
+// Watchers (to-do #480): one ok, one late (no beat for two intervals), one failing, as GET /v1/watchers serves them at NOW.
+export function watcherSeed() {
+  const box = {watchers: {}};
+  watcherBeat(box, {id: "todo-sources", label: "To-do sources", everySec: 300}, NOW - 40 * MIN);
+  watcherBeat(box, {id: "ci-watch", label: "CI failures", everySec: 300}, NOW - 3 * MIN);
+  watcherBeat(box, {id: "live-merge", label: "Live merger", everySec: 120, error: "gh pr view: HTTP 502"}, NOW - 2 * MIN);
+  return box;
+}
+
 export function servedContract() {
   const todos = todosView(todoSeed(), null, {changes: changeSeed(), now: NOW});
   const agents = agentsView(agentSeed(), 0, NOW);
@@ -184,6 +194,8 @@ export function servedContract() {
     changes: {served: changes, expect: changes.changes.map(c => ({id: c.id, role: c.role, state: c.state, fix: c.fix ? c.fix.text : null}))},
     // The filters' dry run against the shared match table: the app shows `served.leave`.
     changeFilters: filterDryRuns(),
+    // GET /v1/watchers (to-do #480): the state is the bridge's; every client draws it in that tone, the error as served.
+    watchers: (() => { const v = watchersView(watcherSeed(), NOW); return {served: v, expect: v.watchers.map(w => ({id: w.id, tone: w.state, error: w.error || null}))}; })(),
     // B3 (to-do #195): the one time spec every client's formatter matches (the bridge serves times; clients format them).
     times: TIME_CASES_MS.map(ms => ({ms, span: spanText(ms), ago: agoText(ms), secondsAgo: secondsAgoText(ms)})),
     // His words as served on the thread and tick rows: the app's <context> block and [App] tag already off (shownText).
@@ -226,6 +238,9 @@ export function servedContract() {
       expectAgentsNoState: [{id: "x2", state: "unknown", kind: "unknown", group: "idle"}],
       // a row with a state but no show: placed by its state, its sentence "Unknown state", never a client's own (B3)
       agentsNoShow: {last: 1, agents: [{id: "x3", label: "No show", state: "waiting", startedAt: NOW}, {id: "x4", label: "No show", state: "running", startedAt: NOW, lastAt: NOW}]},
+      // a watcher state this client does not know: unknown, never ok
+      watchers: {watchers: [{id: "x5", label: "New", at: NOW, everySec: 60, nextAt: NOW + MIN, state: "paused"}]},
+      expectWatchers: [{id: "x5", tone: "unknown"}],
       expectAgentsNoShow: [{id: "x3", kind: "waiting", group: "working", line: "Unknown state"}, {id: "x4", kind: "working", group: "working", line: "Unknown state"}],
     },
   };

@@ -50,6 +50,7 @@ const GROUPS = [
   ["The To-do panel", c => c.startsWith("--todo-") || c.startsWith("--question-")],
   ["The Changes panel", c => c.startsWith("--change")],
   ["The Jira lane", c => c.startsWith("--jira-")],
+  ["Watchers", ["--service-beat"]],
   ["Other", () => true],
 ];
 export function cliReference() {

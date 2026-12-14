@@ -251,7 +251,8 @@ test("watcher --stream: a 409 still refuses (exit 3, WATCH REFUSED) and leaves w
   const first = spawnWatcher(["--stream"], {env, stdio: ["ignore", "pipe", "pipe"]});
   t.after(() => killWatcher(first));
   assert.ok(await waitFor(() => existsSync(path.join(dir, "term-watch.lock")) && readFileSync(path.join(dir, "term-watch.lock"), "utf8").startsWith(first.pid + " ")));
-  assert.ok(!existsSync(path.join(dir, "watch-refused")), "a watcher that starts clears the old refusal");
+  // the lock comes first and the refusal is cleared a few lines later (tools/term-watch.sh): wait for it, do not race it
+  assert.ok(await waitFor(() => !existsSync(path.join(dir, "watch-refused"))), "a watcher that starts clears the old refusal");
   const dup = await runWatch(ok, dir, ["--stream"], {CLAUDE_CODE_SESSION_ID: "sess-a"});
   assert.equal(dup.code, 3, dup.out); assert.match(dup.out, /^WATCH DUPLICATE/);
   assert.equal(first.exitCode, null, "the first one keeps streaming");

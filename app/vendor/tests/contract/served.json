@@ -572,7 +572,7 @@
      "tab": "catchUp",
      "blocked": false,
      "status": {
-      "text": "Claude ticked",
+      "text": "Done by Claude",
       "tone": "info"
      }
     },
@@ -676,7 +676,7 @@
      "tab": "catchUp",
      "blocked": false,
      "status": {
-      "text": "Plan ticked",
+      "text": "Plan done",
       "tone": "info"
      }
     },
@@ -1127,7 +1127,7 @@
      "tab": "catchUp",
      "blocked": false,
      "status": {
-      "text": "Claude ticked",
+      "text": "Done by Claude",
       "tone": "info"
      }
     },
@@ -1187,7 +1187,7 @@
      "tab": "catchUp",
      "blocked": false,
      "status": {
-      "text": "Plan ticked",
+      "text": "Plan done",
       "tone": "info"
      }
     },
@@ -1343,12 +1343,11 @@
      },
      "worker": "agent",
      "show": {
-      "group": "working",
+      "group": "look",
       "kind": "stalled",
       "tone": "orange",
-      "line": "stalled: silent since {stall} · last step {last-ago}",
-      "step": false,
-      "rank": 1
+      "line": "Stuck: nothing since it started, {last}",
+      "step": false
      },
      "actions": [
       "pause"
@@ -1904,7 +1903,7 @@
     {
      "id": "stalled",
      "kind": "stalled",
-     "group": "working",
+     "group": "look",
      "actions": [
       "pause"
      ],

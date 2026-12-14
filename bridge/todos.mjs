@@ -240,7 +240,7 @@ export const todoTag = t => t.source === "issue" && String(t.ext || "").startsWi
 // The one check of a hand action (tick, un-tick, delete, Move to For you): the refusal sentence, or "" when it is allowed.
 export function todoHandRefusal(t, action) {
   if (!TODO_HAND_ACTIONS.includes(action)) return "";
-  if (action === "dismiss") return todoIsExternal(t) ? "" : "#" + t.id + " is not from a source (issue, plan, ci); only a source's row is dismissed: tick it instead";
+  if (action === "dismiss") return todoIsExternal(t) ? "" : "#" + t.id + " is not from a source (issue, plan, ci); only a source's row is dismissed: mark it done instead";
   if (todoIsExternal(t) && action === "undo" && t.dismissedAt) return "";
   if (todoIsExternal(t) && !(t.source === "ci" && action === "delete")) return "#" + t.id + " comes from its " + t.source + " (" + (t.repo || "?") + "); it is done when the " + t.source + " says so, not by hand (dismiss it to hide it until the " + t.source + " reports something new: --todo-dismiss " + t.id + ")";
   if (todoIsCardQuestion(t)) return "#" + t.id + " is a question card: answer it in the chat card (or on the row); it leaves the list when the card closes";
@@ -268,14 +268,14 @@ export function todoStatus(t) {
   if (t.dismissedAt) return st("Dismissed", t.dismissedBy === "user" ? "ok" : "claude");
   if (t.source === "question") {
     if (t.outcome) return QUESTION_STATUS[t.outcome] ? st(...QUESTION_STATUS[t.outcome]) : st(String(t.outcome), "miss");
-    return t.ask || t.doneNote === "answered in the chat" ? st("Answered", "ok") : st("Ticked", "ok"); // a row ticked before `outcome` existed: a card row was only ever ticked by its answer
+    return t.ask || t.doneNote === "answered in the chat" ? st("Answered", "ok") : st("Done", "ok"); // a row ticked before `outcome` existed: a card row was only ever ticked by its answer
   }
   if (!t.unseen) return null;
   switch (t.doneBy) {
-    case undefined: case null: case "": return st("Ticked", "ok");
+    case undefined: case null: case "": return st("Done", "ok");
     case "auto": return st("Auto-closed", "info");
-    case "claude": return st("Claude ticked", "info");
-    case "source": return t.source === "plan" ? st("Plan ticked", "info") : t.source === "ci" ? st("CI green", "info") : st("Issue closed", "info");
+    case "claude": return st("Done by Claude", "info");
+    case "source": return t.source === "plan" ? st("Plan done", "info") : t.source === "ci" ? st("CI green", "info") : st("Issue closed", "info");
     default: return st(String(t.doneBy), "miss");
   }
 }
@@ -457,7 +457,7 @@ export function todosAdd(box, b, now = Date.now(), findAgent = () => null, findC
     const dup = todoDup(box, kind, title, b.from, now, findAgent);
     if (dup) { opts.dup = dup.id; return dup; }
   }
-  if (kind !== "result" && openCount(box) >= TODOS_OPEN_MAX) throw fail(409, "already " + TODOS_OPEN_MAX + " open to-dos; tick some done first");
+  if (kind !== "result" && openCount(box) >= TODOS_OPEN_MAX) throw fail(409, "already " + TODOS_OPEN_MAX + " open to-dos; mark some done first");
   const waits = b.blockedBy == null || kind === "result" ? [] : checkWaits(box, null, parseWaits(b.blockedBy), findAgent, findChange);
   const closes = b.closesOn == null || kind === "result" ? [] : checkCloses(null, parseClosesOn(b.closesOn), findAgent, findChange);
   const noDetail = !detail && TODO_NEEDS_DETAIL.includes(kind) && (opts.posted || b.noDetail === true);
@@ -587,7 +587,7 @@ export function todosAct(box, id, action, now = Date.now(), body = {}, findAgent
   }
   if (t.source === "question" && !["done", "undo", "delete"].includes(action)) throw fail(400, "#" + t.id + " is a question to him: only he ticks, un-ticks or deletes it (no waits, order or closes-on)");
   if (action === "notbefore") { // to-do #211: body.notBefore a time or span, or "none" to clear it
-    if (t.done) throw fail(400, "#" + t.id + " is done; un-tick it first");
+    if (t.done) throw fail(400, "#" + t.id + " is done; mark it not done first");
     if (t.kind === "result") throw fail(400, "#" + t.id + " is a result: a record, never waiting");
     const v = parseNotBefore(body ? body.notBefore : null, now);
     if ((+t.notBefore || 0) === v) return {todo: t, changed: false};
@@ -598,7 +598,7 @@ export function todosAct(box, id, action, now = Date.now(), body = {}, findAgent
   if (action === "delete") { box.todos.splice(i, 1); box.last++; return {todo: null, changed: true}; }
   if (action === "step") return stepSet(box, t, now, body, findAgent, findChange, mine);
   if (action === "block") { // body.waitsOn and/or body.closesOn (#2012: --todo-block --closes-on)
-    if (t.done) throw fail(400, "#" + t.id + " is done; un-tick it first");
+    if (t.done) throw fail(400, "#" + t.id + " is done; mark it not done first");
     const hasCloses = body && body.closesOn != null;
     const add = !hasCloses || body.waitsOn != null ? checkWaits(box, t, parseWaits(body && body.waitsOn), findAgent, findChange) : [];
     const addC = hasCloses ? checkCloses(t, parseClosesOn(body.closesOn), findAgent, findChange) : [];
@@ -609,7 +609,7 @@ export function todosAct(box, id, action, now = Date.now(), body = {}, findAgent
     return {todo: t, changed: true};
   }
   if (action === "closes") { // set the row's conditions (#2012): body.closesOn a list, or "none" / [] / null to clear them
-    if (t.done) throw fail(400, "#" + t.id + " is done; un-tick it first");
+    if (t.done) throw fail(400, "#" + t.id + " is done; mark it not done first");
     const v = body ? body.closesOn : null;
     const clear = v == null || (Array.isArray(v) && !v.length) || String(v).trim().toLowerCase() === "none";
     const next = clear ? [] : checkCloses({}, parseClosesOn(v), findAgent, findChange);
@@ -702,7 +702,7 @@ function workSet(box, t, body, findAgent, now) {
   const v = String(body && body.agent != null ? body.agent : "").trim();
   if (!v) throw fail(400, "start needs the agent: --todo-start " + t.id + " --agent <agent id> (or none)");
   if (v.toLowerCase() === "none") { if (!t.work) return {todo: t, changed: false}; delete t.work; t.rev = ++box.last; return {todo: t, changed: true}; }
-  if (t.done) throw fail(400, "#" + t.id + " is done; un-tick it first");
+  if (t.done) throw fail(400, "#" + t.id + " is done; mark it not done first");
   if (!TODO_WORK_KINDS.includes(t.kind) || todoIsExternal(t) || t.source === "question") throw fail(400, "#" + t.id + " is a " + (t.source || t.kind) + " row: only a for-claude or open row is worked by an agent (his rows are his to tick)");
   const a = findAgent(v);
   if (!a) throw fail(400, "no agent " + v.slice(0, 64) + ": start it first");

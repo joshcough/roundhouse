@@ -178,7 +178,8 @@ final class LanesStoreTests: XCTestCase {
         try await Task.sleep(nanoseconds: 3_000_000_000)
         XCTAssertEqual(polls(), 3, "then every 3 s")
         s.laneVisible = false
-        try await Task.sleep(nanoseconds: 3_200_000_000)
+        // The poll already due lands up to 3 s from here; 5 s leaves a loaded CI runner room (it once landed after 3.2 s, to-do #363).
+        try await Task.sleep(nanoseconds: 5_000_000_000)
         let after = polls()
         XCTAssertLessThanOrEqual(after, 4, "at most the one already due")
         try await Task.sleep(nanoseconds: 3_600_000_000)

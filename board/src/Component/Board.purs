@@ -35,7 +35,7 @@ import Component.JiraPanel as JiraPanel
 import Bridge.Types.Status (Hold, QuestionCard, Status, decodeStatus)
 import Bridge.Types.Phone (decodeQr)
 import Bridge.Types.BridgeSettings (BridgeSettings, decodeBridgeSettings)
-import Bridge.Types.Shell (Shell, adminMessage, browserShell, closedMessage, decodeAdminEvent, decodeShellEvent, helloMessage, prefMessage, profileMessage)
+import Bridge.Types.Shell (Shell, adminMessage, browserShell, closedMessage, decodeAdminEvent, decodeShellEvent, helloMessage, prefMessage, profileMessage, profilePushMessage)
 import Bridge.Types.Thread (ThreadRow, decodeThread)
 import Bridge.Types.Todo (Todo, TodoCounts, canTick, decodeTodo, decodeTodosPage, handActions, stepAt)
 import CSS.Class (cls, clsIf)
@@ -1486,10 +1486,11 @@ handleAction = case _ of
   ProfileSave -> do
     f0 <- H.gets _.profileForm
     for_ f0 \f -> do
-      let action = case f.mode of
-            "direct" -> "addDirect"
-            "relay" -> "addRelay"
-            _ -> "edit"
+      let
+        action = case f.mode of
+          "direct" -> "addDirect"
+          "relay" -> "addRelay"
+          _ -> "edit"
       liftEffect (Native.post (profileMessage action { id: f.id, name: f.name, url: f.url, token: f.token, pairing: f.pairing }))
       H.modify_ _ { profileForm = Nothing }
   ProfileRemoveAsk id -> H.modify_ _ { removing = if id == "" then Nothing else Just id }
@@ -1501,6 +1502,7 @@ handleAction = case _ of
     H.modify_ _ { profileForm = Nothing }
   ProfileTest -> liftEffect (Native.post (profileMessage "test" { id: "", name: "", url: "", token: Nothing, pairing: "" }))
   PrefToggle key on -> liftEffect (Native.post (prefMessage key on))
+  ProfilePush id on -> liftEffect (Native.post (profilePushMessage id on))
   HoldDecide id allow -> do
     s <- H.get
     when (s.status <#> _.macConfirm # fromMaybe false) $ for_ (find (\h -> h.id == id) (openHolds s)) \_ -> decide id allow

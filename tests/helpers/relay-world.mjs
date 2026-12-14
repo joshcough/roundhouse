@@ -47,7 +47,9 @@ export async function relayServer(t) {
     const r = await worker.fetch(new Request("http://127.0.0.1" + req.url, {method: "GET", headers: req.headers}), env);
     if (r.status !== 101) { socket.end("HTTP/1.1 " + r.status + " No\r\n\r\n"); return; }
     const name = new URL(req.url, "http://x").pathname.split("/")[1], obj = env.TOPICS.get(name), server = obj.st.last;
-    server.real = wsAccept(req, socket, {onMessage: m => { if (m !== "ping") obj.webSocketMessage(server, m); }, onClose: () => { server.closed = true; }});
+    // "ping" is answered "pong" by Cloudflare itself (setWebSocketAutoResponse), without waking the topic; a muted socket
+    // (the relay lost it) answers nothing
+    server.real = wsAccept(req, socket, {onMessage: m => { if (m === "ping") { if (!server.closed) server.real.send("pong"); return; } obj.webSocketMessage(server, m); }, onClose: () => { server.closed = true; }});
     for (const m of server.out.splice(0)) server.real.send(m);
   });
   await new Promise(r => srv.listen(0, "127.0.0.1", r));
@@ -76,6 +78,7 @@ export function bridgeOn(t, {dir, relayUrl, env = {}}) {
     b.port = port;
     return b;
   };
+  b.signal = sig => { if (child) child.kill(sig); };   // SIGSTOP / SIGCONT: the Mac asleep and awake again
   b.stop = async () => { if (!child) return; const c = child; child = null; const gone = new Promise(r => c.once("exit", r)); c.kill("SIGKILL"); await gone; };
   b.get = (p, headers = {}) => new Promise((resolve, reject) => {
     http.get({host: "127.0.0.1", port, path: p, headers: {host: "127.0.0.1:" + port, ...headers}}, res => { let s = ""; res.on("data", d => { s += d; }); res.on("end", () => resolve({status: res.statusCode, text: s})); }).on("error", reject);
@@ -150,13 +153,23 @@ export function phoneApp(relayUrl, {release = "current", timeoutMs = 25000, reco
     if (stopped || ws || Date.now() < retryAt) return;
     const since = cursor || String(Math.floor(Date.now() / 1000) - 600);
     const s = new WebSocket(relayUrl.replace(/^http/, "ws") + "/" + ph.ch.toPhone + "/ws?since=" + encodeURIComponent(since));
-    ws = s; ph.live = true;
-    s.onmessage = e => { if (ws !== s) return; fails = 0; let m; try { m = JSON.parse(e.data); } catch { return; } if (m.event === "message") handle(m.id, m.message); };
+    ws = s; ph.live = true; hb.pingAt = hb.heard = Date.now();
+    s.onmessage = e => { if (ws !== s) return; fails = 0; hb.heard = Date.now(); if (e.data === "pong") return; let m; try { m = JSON.parse(e.data); } catch { return; } if (m.event === "message") handle(m.id, m.message); };
     const lost = () => { if (ws !== s) return; ws = null; ph.live = false; fails++; retryAt = Date.now() + Math.min(60000, 1000 * 2 ** Math.min(6, fails - 1)); };
     s.onclose = lost; s.onerror = lost;
   };
   ph.dropListener = () => { if (ws) { const s = ws; ws = null; ph.live = false; try { s.close(); } catch { /* gone */ } } };
-  const tick = setInterval(() => ph.listen(), 100);
+  // PhoneLink's heartbeat (RelayHeartbeat in swift/): off until heartbeat(pingMs, pongMs); then a "ping" every pingMs, and
+  // a listener that heard nothing (no pong, no message) pongMs after a ping is closed and opened again at once
+  const hb = {on: false, ping: 0, pong: 0, pingAt: 0, heard: 0};
+  ph.heartbeat = (pingMs, pongMs) => Object.assign(hb, {on: true, ping: pingMs, pong: pongMs});
+  const beat = () => {
+    if (!hb.on || !ws || ws.readyState !== 1) return;
+    const now = Date.now();
+    if (hb.pingAt > hb.heard && now - hb.pingAt >= hb.pong) { ph.dropListener(); retryAt = 0; return ph.listen(); }
+    if (now - hb.pingAt >= hb.ping) { hb.pingAt = now; try { ws.send("ping"); } catch { /* closing */ } }
+  };
+  const tick = setInterval(() => { beat(); ph.listen(); }, 100);
   ph.stop = () => { stopped = true; clearInterval(tick); ph.dropListener(); for (const w of waiting.values()) clearTimeout(w.timer); };
   ph.post = async body => { const r = await fetch(relayUrl + "/" + ph.ch.toBridge, {method: "POST", body}); if (!r.ok) throw new Error("relay answered " + r.status); };
   // One board call; rejects on the deadline (the board then says "not answering").

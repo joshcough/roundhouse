@@ -5,6 +5,7 @@
 // main(process.argv, profile)) — see bridge/server.mjs's "profile shape".
 import { main } from "../../bridge/server.mjs";
 import { testProfile } from "./test-profile.mjs";
+import "./die-with-parent.mjs";
 
 delete process.env.BRIDGE_MAC_NOTIFY; // an inherited setting never pops a real Mac notification from the suite (tests use --mac-notify)
 

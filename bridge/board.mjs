@@ -131,7 +131,7 @@ export const fillKey = (html, key) => html.replace('<meta name="board-key" conte
 // board's own thread).
 export const BOARD_ROUTES = new Set([
   "GET /v1/agents", "GET /v1/todos", "GET /v1/todos/graph", "GET /v1/changes", "GET /v1/jira", "GET /v1/status", "GET /v1/board/thread", "GET /v1/board/notices",
-  "POST /v1/terminal", "POST /v1/inbox/react", "POST /v1/shot", "POST /v1/todos/seen", "GET /v1/bridge/settings",
+  "POST /v1/terminal", "POST /v1/inbox/react", "POST /v1/shot", "POST /v1/todos/seen", "GET /v1/bridge/settings", "GET /v1/watchers",
 ]);
 // Batch 2 (plan steps 13-15): the three routes with an id in the path. Still method + the WHOLE pathname: each pattern is
 // anchored at both ends and its id part is the route's own id syntax (a to-do number, an ask id, an image id), so no
@@ -150,10 +150,11 @@ export const BOARD_PHONE_ROUTES = new Set(["GET /v1/phone", "POST /v1/phone/pair
 // Bridge settings and restart (to-do #290, bridge/settings.mjs): saving and restarting are the Mac's keyed board's only
 // (the app sends them through the relay signed with Face ID, never as a board call); reading them is on both lists.
 export const BOARD_ADMIN_ROUTES = new Set(["POST /v1/bridge/settings", "POST /v1/bridge/restart"]);
-// Reads the Mac's keyed board alone makes (not on the app's list yet; APP_BOARD_MAC_ONLY says why): the Watchers line (to-do #480).
-export const BOARD_MAC_ROUTES = new Set(["GET /v1/watchers"]);
-export const boardRouteOk = (method, pathname) => BOARD_ROUTES.has(String(method) + " " + String(pathname)) || BOARD_PHONE_ROUTES.has(String(method) + " " + String(pathname)) || BOARD_ADMIN_ROUTES.has(String(method) + " " + String(pathname)) || BOARD_MAC_ROUTES.has(String(method) + " " + String(pathname)) ||
-  BOARD_ID_ROUTES.some(([m, re]) => m === String(method) && re.test(String(pathname)));
+// Watchers (bridge/watchers.mjs, to-do #483): turning one on or off, its settings and Run now are the Mac's keyed board's
+// only (the app's board shows them read-only). The id is one of the bridge's own watchers.
+export const BOARD_ADMIN_ID_ROUTES = [["POST", /^\/v1\/watchers\/(ci|issues)(\/run)?$/]];
+export const boardRouteOk = (method, pathname) => BOARD_ROUTES.has(String(method) + " " + String(pathname)) || BOARD_PHONE_ROUTES.has(String(method) + " " + String(pathname)) || BOARD_ADMIN_ROUTES.has(String(method) + " " + String(pathname)) ||
+  [...BOARD_ID_ROUTES, ...BOARD_ADMIN_ID_ROUTES].some(([m, re]) => m === String(method) && re.test(String(pathname)));
 
 // The app's board (docs/plans/2026-12-11-native-shell.md, step 2, D1): the bundled board inside the iPad app sends every
 // request through native code, which adds `x-nr-board: app` (plus x-nr-app, x-nr-device and the token when there is one).
@@ -165,7 +166,7 @@ export const APP_BOARD_HEADER = "x-nr-board", APP_BOARD_VALUE = "app";
 // board later is a choice made here). The id routes are BOARD_ID_ROUTES, all five.
 export const APP_BOARD_ROUTES = new Set([
   "GET /v1/agents", "GET /v1/todos", "GET /v1/todos/graph", "GET /v1/changes", "GET /v1/jira", "GET /v1/status", "GET /v1/board/thread",
-  "POST /v1/terminal", "POST /v1/inbox/react", "POST /v1/shot", "POST /v1/todos/seen", "GET /v1/bridge/settings",
+  "POST /v1/terminal", "POST /v1/inbox/react", "POST /v1/shot", "POST /v1/todos/seen", "GET /v1/bridge/settings", "GET /v1/watchers",
 ]);
 // What the board's page fetches that the app's board never may, by path, each with why (to-do #321, the seed of #305's
 // parity test): tests/relay-parity.test.mjs reads every "../v1/..." the board's source fetches and holds each one to
@@ -174,7 +175,7 @@ export const APP_BOARD_ROUTES = new Set([
 export const APP_BOARD_MAC_ONLY = Object.freeze({
   "/v1/phone/pair": "pairing shows its QR code on the Mac's own board: the phone scans it, it never pairs itself",
   "/v1/phone/forget": "forgetting a device is the Mac's board's, or the app's with Face ID (an admin envelope, op forget: bridge/phonerelay.mjs adminCheck), never a board call",
-  "/v1/watchers": "Watchers phase 1 (to-do #480): the line is on the Mac's board only; the app's relay list (BoardRelay) gains it with the Settings part in a later phase",
+  "/v1/watchers/ci": "a watcher is turned on or off, set up and run now (…/run) from the Mac's own board (Settings > Watchers); the app's board shows it read-only",
   "/v1/bridge/restart": "the app restarts the bridge with a Face ID-signed admin envelope (bridge/phonerelay.mjs adminCheck), never a board call",
 });
 export const appBoardRouteOk = (method, pathname) => APP_BOARD_ROUTES.has(String(method) + " " + String(pathname)) ||

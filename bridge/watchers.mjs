@@ -270,9 +270,9 @@ export function watcherSettingsView(cfg) {
 // twice: a pass still running when the bridge stopped (its pid in the file) is killed at start and tried a minute on.
 // Everything outside is injected (spawn, kill, the clock, the files), so the tests drive it with fakes.
 //   deps: {stateFile, configDir, toolsDir, node, env, spawn, kill, now, log, onFailing(id, label, error) → todo id,
-//          onRecovered(id, todoId)}
+//          onRecovered(id, todoId), setTimer, clearTimer}
 export function watcherScheduler(deps) {
-  const {stateFile, configDir, toolsDir, node = process.execPath, env = {}, spawn, kill, now = Date.now, log = () => {}, onFailing = () => 0, onRecovered = () => {}} = deps;
+  const {stateFile, configDir, toolsDir, node = process.execPath, env = {}, spawn, kill, now = Date.now, log = () => {}, onFailing = () => 0, onRecovered = () => {}, setTimer = setTimeout, clearTimer = clearTimeout} = deps;
   let running = null; // {id, pid, timer, killTimer, out, err, startedAt}
   const load = () => watchersLoad(stateFile), save = box => watchersSave(stateFile, box);
   const entryOf = (box, t) => box.watchers[t.id] || (box.watchers[t.id] = {label: t.label, everySec: t.everySec, by: "bridge"});
@@ -324,9 +324,9 @@ export function watcherScheduler(deps) {
     if (child.stdout) child.stdout.on("data", d => running && keep("out", String(d)));
     if (child.stderr) child.stderr.on("data", d => running && keep("err", String(d)));
     const me = running;
-    me.timer = setTimeout(() => {
+    me.timer = setTimer(() => {
       me.timedOut = true; killGroup(me.pid, "SIGTERM");
-      me.killTimer = setTimeout(() => killGroup(me.pid, "SIGKILL"), WATCHER_KILL_GRACE_MS);
+      me.killTimer = setTimer(() => killGroup(me.pid, "SIGKILL"), WATCHER_KILL_GRACE_MS);
     }, (t.timeoutSec || 600) * 1000);
     child.on("error", err => { if (running === me) end(t, me, -1, "could not start: " + err.message); });
     child.on("exit", (code, sig) => { if (running === me) end(t, me, code == null ? -1 : code, sig && !me.timedOut ? "stopped (" + sig + ")" : ""); });
@@ -335,7 +335,7 @@ export function watcherScheduler(deps) {
   }
 
   function end(t, me, code, why) {
-    clearTimeout(me.timer); clearTimeout(me.killTimer);
+    clearTimer(me.timer); clearTimer(me.killTimer);
     running = null;
     const lastLine = s => String(s).split("\n").map(l => l.trim()).filter(Boolean).pop() || "";
     const error = me.timedOut ? `took longer than ${Math.round((t.timeoutSec || 600) / 60)} min; stopped` : code === 0 ? "" : why || lastLine(me.err).replace(/^[a-z-]+: /, "") || "exit " + code;
@@ -375,7 +375,7 @@ export function watcherScheduler(deps) {
   }
 
   // The bridge stopping: the running pass goes with it (its group), so nothing is left behind.
-  function stop() { if (running) { clearTimeout(running.timer); clearTimeout(running.killTimer); killGroup(running.pid, "SIGTERM"); } }
+  function stop() { if (running) { clearTimer(running.timer); clearTimer(running.killTimer); killGroup(running.pid, "SIGTERM"); } }
 
   return {start, tick, runNow, stop, running: () => running && running.id};
 }

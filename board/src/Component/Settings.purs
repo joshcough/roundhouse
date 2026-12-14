@@ -233,6 +233,7 @@ phoneSection v = { id: "phone", title: "Devices", body }
         <> case v.phoneQr of
           Just q | maybe true (\pg -> pg.state == "waiting") p.pairing -> [ qrView q.rows ] <> pairText q.text
           _ -> []
+
   -- one paired device: its name and code, when the bridge last heard from it, and (on the Mac's board) its own Forget
   deviceRow :: Boolean -> Device -> HH.HTML w Action
   deviceRow forget d =
@@ -297,6 +298,7 @@ profilesSection v = { id: "profiles", title: "Profiles", body }
         _ ->
           if sh.app then [ HH.div [ cls [ "settings-actions" ] ] [ HH.button [ cls [ "chip" ], HP.type_ HP.ButtonButton, HE.onClick \_ -> ProfileFormOpen "choose" "", testId "board.profileAdd" ] [ HH.text "Add profile" ] ] ]
           else [ HH.p [ cls [ "dim" ], testId "board.profileBrowser" ] [ HH.text "This browser shows the bridge that served it. Add other bridges (through the relay, or by address) in the Roundhouse app on your iPhone, iPad or Mac." ] ]
+
   row :: Profile -> HH.HTML w Action
   row p =
     let
@@ -318,8 +320,18 @@ profilesSection v = { id: "profiles", title: "Profiles", body }
                   <> (if live || p.kind == "this" then [] else removeButtons p)
               )
           ]
+            <> maybe [] pushSwitch (if sh.app then p.push else Nothing)
             <> maybe [] (editForm p) editing
         )
+    where
+    -- to-do #329: every profile's bridge keeps notifying this device, each push labelled with the profile's name
+    pushSwitch on =
+      [ HH.label [ cls [ "bridge-row", "bridge-bool" ], testId ("board.profilePush." <> p.name) ]
+          [ HH.input [ HP.type_ HP.InputCheckbox, HP.checked on, HE.onChecked (ProfilePush p.id), testId "board.profilePushToggle", HP.attr (HH.AttrName "aria-label") ("Notifications from " <> p.name) ]
+          , HH.span [ cls [ "bridge-label" ] ] [ HH.text "Notifications" ]
+          ]
+      , HH.div [ cls [ "dim", "bridge-note" ] ] [ HH.text (if on then "Its cards and notes reach this device, marked \"" <> p.name <> "\"." else "Off: nothing from " <> p.name <> " reaches this device.") ]
+      ]
   removeButtons p =
     if v.removing == Just p.id then
       [ HH.button [ cls [ "chip", "danger" ], HP.type_ HP.ButtonButton, HE.onClick \_ -> ProfileRemove p.id, testId "board.profileRemoveConfirm" ] [ HH.text ("Delete " <> p.name) ]
@@ -438,34 +450,38 @@ bridgeSection v = { id: "bridge", title: "Bridge", body }
   locked s = not canChange || s.pinned || v.restarting
 
   setting :: BridgeSettings -> Setting -> HH.HTML w Action
-  setting _ s = let url = fromMaybe s.raw v.bridgeUrl in HH.div [ cls [ "bridge-setting" ], testId ("board.bridge." <> s.key) ]
-    [ case s.kind of
-        "bool" ->
-          HH.label [ cls [ "bridge-row", "bridge-bool" ] ]
-            [ HH.input [ HP.type_ HP.InputCheckbox, HP.checked s.on, HP.disabled (locked s), HE.onChecked (BridgeToggle s.key), testId ("board.bridgeToggle." <> s.key) ]
-            , HH.span [ cls [ "bridge-label" ] ] [ HH.text s.label ]
-            ]
-        _ ->
-          HH.div [ cls [ "bridge-row", "bridge-url" ] ]
-            [ HH.label [ HP.for "bridge-url" ] [ HH.text s.label ]
-            , -- a textarea, so the whole address shows at any width (msg #495: it was cut off); it wraps, never scrolls
-              HH.textarea
-                [ HP.id "bridge-url"
-                , HP.value url
-                , HP.rows (max 1 ((SCU.length url + 37) / 38)) -- where field-sizing is missing; board.css sizes it to fit
-                , HP.placeholder s.text
-                , HP.disabled (locked s)
-                , HE.onValueInput BridgeUrlInput
-                , HP.attr (HH.AttrName "inputmode") "url"
-                , HP.attr (HH.AttrName "autocapitalize") "off"
-                , HP.attr (HH.AttrName "autocorrect") "off"
-                , HP.spellcheck false
-                , testId "board.bridgeUrl"
+  setting _ s =
+    let
+      url = fromMaybe s.raw v.bridgeUrl
+    in
+      HH.div [ cls [ "bridge-setting" ], testId ("board.bridge." <> s.key) ]
+        [ case s.kind of
+            "bool" ->
+              HH.label [ cls [ "bridge-row", "bridge-bool" ] ]
+                [ HH.input [ HP.type_ HP.InputCheckbox, HP.checked s.on, HP.disabled (locked s), HE.onChecked (BridgeToggle s.key), testId ("board.bridgeToggle." <> s.key) ]
+                , HH.span [ cls [ "bridge-label" ] ] [ HH.text s.label ]
                 ]
-            , if isJust v.bridgeUrl && not (locked s) then HH.button [ cls [ "chip" ], HP.type_ HP.ButtonButton, HE.onClick \_ -> BridgeUrlSave, testId "board.bridgeUrlSave" ] [ HH.text "Save" ] else HH.text ""
-            ]
-    , if s.help == "" then HH.text "" else HH.div [ cls [ "dim", "bridge-note" ], testId ("board.bridgeHelp." <> s.key) ] [ HH.text s.help ]
-    , case settingNote s of
-        "" -> HH.text ""
-        n -> HH.div [ cls [ "bridge-note", if s.pending then "bridge-pending" else "dim" ], testId ("board.bridgeNote." <> s.key) ] [ HH.text n ]
-    ]
+            _ ->
+              HH.div [ cls [ "bridge-row", "bridge-url" ] ]
+                [ HH.label [ HP.for "bridge-url" ] [ HH.text s.label ]
+                , -- a textarea, so the whole address shows at any width (msg #495: it was cut off); it wraps, never scrolls
+                  HH.textarea
+                    [ HP.id "bridge-url"
+                    , HP.value url
+                    , HP.rows (max 1 ((SCU.length url + 37) / 38)) -- where field-sizing is missing; board.css sizes it to fit
+                    , HP.placeholder s.text
+                    , HP.disabled (locked s)
+                    , HE.onValueInput BridgeUrlInput
+                    , HP.attr (HH.AttrName "inputmode") "url"
+                    , HP.attr (HH.AttrName "autocapitalize") "off"
+                    , HP.attr (HH.AttrName "autocorrect") "off"
+                    , HP.spellcheck false
+                    , testId "board.bridgeUrl"
+                    ]
+                , if isJust v.bridgeUrl && not (locked s) then HH.button [ cls [ "chip" ], HP.type_ HP.ButtonButton, HE.onClick \_ -> BridgeUrlSave, testId "board.bridgeUrlSave" ] [ HH.text "Save" ] else HH.text ""
+                ]
+        , if s.help == "" then HH.text "" else HH.div [ cls [ "dim", "bridge-note" ], testId ("board.bridgeHelp." <> s.key) ] [ HH.text s.help ]
+        , case settingNote s of
+            "" -> HH.text ""
+            n -> HH.div [ cls [ "bridge-note", if s.pending then "bridge-pending" else "dim" ], testId ("board.bridgeNote." <> s.key) ] [ HH.text n ]
+        ]

@@ -16,10 +16,14 @@ public enum BridgeDevice {
 public final class BridgeClient: Sendable {
     public let config: BridgeConfig
     private let transport: ChatTransport
+    /// Always this config's own address, never the phone relay the live profile may be on (to-do #329: a call to another
+    /// profile's bridge, such as Allow from its notification or its push registration).
+    public let direct: Bool
 
-    public init(config: BridgeConfig, transport: ChatTransport = URLSessionTransport()) {
+    public init(config: BridgeConfig, transport: ChatTransport = URLSessionTransport(), direct: Bool = false) {
         self.config = config
         self.transport = transport
+        self.direct = direct
     }
 
     // MARK: requests
@@ -87,7 +91,7 @@ public final class BridgeClient: Sendable {
 
     /// POST /v1/apns/register: hand the bridge this device's push token. `ok` when it took it; `push` is the bridge's
     /// own answer to "is push set up on the Mac" (nil when the reply did not say).
-    func registerPush(_ body: Data) async throws -> (ok: Bool, push: Bool?) {
+    public func registerPush(_ body: Data) async throws -> (ok: Bool, push: Bool?) {
         let (status, text) = try await exchange(request("POST", "/v1/apns/register", body: body, timeout: 15))
         guard status == 200 else { return (false, nil) }
         return (true, JSONValue.parse(text)?["push"]?.bool)
@@ -109,7 +113,7 @@ public final class BridgeClient: Sendable {
     public func stream(body: JSONValue, job: String) -> AsyncThrowingStream<BridgeEvent, Error> {
         let data = (try? JSONEncoder().encode(body)) ?? Data()
         let req = request("POST", "/v1/chat/completions", body: data, job: job)
-        if NativeRelay.shared.isOn { return relayStream(req, job: job) }   // the app on the phone relay: no stream there (to-do #349)
+        if !direct, NativeRelay.shared.isOn { return relayStream(req, job: job) }   // the app on the phone relay: no stream there (to-do #349)
         let transport = self.transport
         return AsyncThrowingStream { cont in
             let t = Task {

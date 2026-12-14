@@ -7,7 +7,7 @@ import crypto from "node:crypto";
 import {mkdtempSync, writeFileSync, readFileSync, utimesSync} from "node:fs";
 import {tmpdir} from "node:os";
 import path from "node:path";
-import {createApns, makeJwt, askAlert, askBlurb, noteAlert, todoAlert, MAX_DEVICES, JWT_RETRY_FLOOR_MS, ASK_CATEGORY, BADGE_GAP_MS} from "../bridge/apns.mjs";
+import {createApns, makeJwt, askAlert, askBlurb, noteAlert, todoAlert, MAX_DEVICES, JWT_RETRY_FLOOR_MS, ASK_CATEGORY, ASK_APP_CATEGORY, BADGE_GAP_MS, forDevice} from "../bridge/apns.mjs";
 import {rmSync} from "node:fs";
 import {testPort} from "./helpers/port.mjs";
 import {healthUp} from "./helpers/bridge-proc.mjs";
@@ -440,4 +440,58 @@ test("bridge #2012: a for-you row ticked by its closes-on lowers the badge with 
   await waitFor(() => badgeOnly(B.F).length > before);
   assert.deepEqual(badgeOnly(B.F).slice(before), [0], "the auto tick lowers the badge with a badge-only push");
   assert.equal(alerts(B.F).length, 1, "and no alert");
+});
+
+// to-do #329 / #337: an app with several bridge profiles registers with each, naming the profile and its label; a device
+// on the relay gets the card's buttons that open the app (the answer is signed there, behind Face ID).
+test("apns #329: a registration's profile and label ride every push to that device (label = subtitle); others unchanged", async t => {
+  const {dir} = dirWithKey(), F = await fakeApns(); t.after(() => F.server.close());
+  const p = createApns({dir, hosts: {development: F.url, production: F.url}, log: () => {}});
+  p.register({app: "chat", bundleId: "com.j.chat", token: TOKEN, env: "development", profile: "6F1C2D3E-AAAA-BBBB-CCCC-0123456789AB", label: "  Office\nA  "});
+  p.register({app: "chat", bundleId: "com.j.chat", token: TOKEN2, env: "development"});
+  assert.deepEqual(p.devices().map(d => [d.profile, d.label]), [["6F1C2D3E-AAAA-BBBB-CCCC-0123456789AB", "Office A"], [undefined, undefined]]);
+  await p.notifyAsk(card({app: "chat", kind: "permission"}));
+  await p.notifyNote({id: 7, app: "chat", text: "hi"});
+  await p.notifyAll({title: "Claude", body: "down"}, "o1");
+  await p.notifyTodo({id: 4, title: "Test it"}, ["chat"]);
+  const by = tok => F.seen.filter(s => s.headers[":path"].endsWith(tok)).map(s => JSON.parse(s.body));
+  const mine = by(TOKEN), other = by(TOKEN2);
+  assert.equal(mine.length, 4); assert.equal(other.length, 4);
+  assert.ok(mine.every(o => o.aps.alert.subtitle === "Office A" && o.profile === "6F1C2D3E-AAAA-BBBB-CCCC-0123456789AB"));
+  assert.ok(other.every(o => !("subtitle" in o.aps.alert) && !("profile" in o)), "a device registered without a profile: the push as before");
+  assert.deepEqual(Object.keys(other[0]).sort(), ["app", "aps", "ask"]);
+  assert.throws(() => p.register({app: "chat", bundleId: "com.j.chat", token: TOKEN, profile: "../x"}), /profile/);
+});
+
+test("apns #337: a device on the relay gets NR_ASK_APP on a card; a direct one keeps NR_ASK; a question none", async t => {
+  const {dir} = dirWithKey(), F = await fakeApns(); t.after(() => F.server.close());
+  const p = createApns({dir, hosts: {development: F.url, production: F.url}, log: () => {}});
+  p.register({app: "chat", bundleId: "com.j.chat", token: TOKEN, env: "development"}, {relay: true});
+  p.register({app: "chat", bundleId: "com.j.chat", token: TOKEN2, env: "development", road: "direct"});
+  p.register({app: "chat", bundleId: "com.j.chat", token: "ef".repeat(32), env: "development", road: "relay"});
+  assert.deepEqual(p.devices().map(d => d.road), ["relay", undefined, "relay"]);
+  await p.notifyAsk(card({id: "ask-p", app: "chat", kind: "permission"}));
+  await p.notifyAsk(card({id: "ask-q", app: "chat", kind: "question"}));
+  const cat = (tok, id) => F.seen.map(s => ({tok: s.headers[":path"], o: JSON.parse(s.body)})).find(x => x.tok.endsWith(tok) && x.o.ask === id).o.aps.category;
+  assert.equal(ASK_APP_CATEGORY, "NR_ASK_APP");
+  assert.equal(cat(TOKEN, "ask-p"), "NR_ASK_APP");
+  assert.equal(cat(TOKEN2, "ask-p"), "NR_ASK", "one device's category never leaks into another's push");
+  assert.equal(cat("ef".repeat(32), "ask-p"), "NR_ASK_APP");
+  assert.equal(cat(TOKEN, "ask-q"), undefined);
+});
+
+test("apns #329: forget drops the token; registering again without profile clears the old label", () => {
+  const dir = mkdtempSync(path.join(tmpdir(), "nr-apns-")), p = createApns({dir});
+  p.register({app: "chat", bundleId: "com.j.chat", token: TOKEN, env: "development", label: "Home", profile: "a1"});
+  p.register({app: "chat", bundleId: "com.j.chat", token: TOKEN2, env: "development"});
+  assert.equal(p.register({app: "chat", bundleId: "com.j.chat", token: TOKEN, forget: true}).forgot, true);
+  assert.deepEqual(p.devices().map(d => d.token), [TOKEN2]);
+  p.register({app: "chat", bundleId: "com.j.chat", token: TOKEN2, env: "development", label: "Home"});
+  p.register({app: "chat", bundleId: "com.j.chat", token: TOKEN2, env: "development"});
+  assert.equal(p.devices()[0].label, undefined);
+  const base = {aps: {alert: {title: "t", body: "b"}}, ask: "x"};
+  assert.equal(forDevice(base, {}), base);
+  assert.deepEqual(forDevice(base, {label: "W"}).aps.alert, {title: "t", body: "b", subtitle: "W"});
+  assert.deepEqual(base.aps.alert, {title: "t", body: "b"}, "the shared payload is never changed");
+  assert.deepEqual(forDevice({aps: {badge: 2}}, {label: "W", profile: "p"}), {aps: {badge: 2}, profile: "p"}, "a badge-only push gets no alert");
 });

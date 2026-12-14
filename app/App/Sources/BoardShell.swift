@@ -207,9 +207,10 @@ final class ShellRouter {
     func start() {
         guard observer == nil else { return }
         observer = NotificationCenter.default.addObserver(forName: BridgePush.openAINotification, object: nil, queue: .main) { n in
-            let todo = n.userInfo?["todo"] as? Int, card = n.userInfo?["ask"] != nil
+            let todo = n.userInfo?["todo"] as? Int, card = n.userInfo?["ask"] != nil, profile = n.userInfo?["profile"] as? String
             MainActor.assumeIsolated {
                 guard !ChatAppHost.hostedTests else { return }   // every window of the app is a board now (C3-6)
+                AppProfiles.adoptPushProfile(profile)   // to-do #329: a push from another profile opens on that bridge
                 ShellRouter.shared.send(todo.map { .todo($0) } ?? (card ? .cards : .chat))
             }
         }
@@ -451,6 +452,8 @@ struct BoardShellView: View {
     /// The app's dictation for the board's composer (step 4).
     @State private var dictation: BoardDictation?
     @State private var cards = false
+    /// Allow or Deny pressed on a relay card's notification (to-do #337): the cards sheet opens on it and starts it.
+    @State private var openCard: PushOpenCard?
     /// The phone relay's sheet (RelayBoard): the camera that pairs a profile (the board's "Relay (scan QR)" and "Pair"),
     /// and Phone approvals.
     @State private var relay = false
@@ -603,21 +606,24 @@ struct BoardShellView: View {
             NavigationStack {
                 // to-do #305: on the relay, Allow / Deny is Phone approvals' (signed by the approve key, Face ID); the
                 // bridge's own cards could only be decided on its address, which the relay never reaches
-                Group { if RelayBoard.on() { PhoneApprovalsView(link: link) } else { PermissionCardsView(model: model) } }
+                Group { if RelayBoard.on() || (openCard != nil && link.paired != nil) { PhoneApprovalsView(link: link, open: openCard).id(openCard?.ask ?? "") } else { PermissionCardsView(model: model) } }
                     .allowsHitTesting(!cardsLocked)
                     .navigationTitle("Cards")
                     .toolbar { ToolbarItem(placement: .confirmationAction) { Button("Done") { cards = false } } }
             }
             .environment(\.bridgeChatTheme, ChatScreen.theme)
             .roundhouseTheme(forceDark: true)
+            .onDisappear { openCard = nil }
         }
+        // to-do #329: a notification's tap made another profile live: the page loads that bridge
+        .onReceive(NotificationCenter.default.publisher(for: AppProfiles.switchedByPush)) { _ in reloadIfChanged() }
         .onAppear {
             guard page == nil else { return }
             let p = BoardShellPage(dictation: BoardDictation.offered)
             let d = BoardDictation.make(refiner: model.refiner)
             d.send = { [weak p] e in p?.send(e) }
             p.onUnload = { [weak d] in d?.cancel() }
-            p.onPushCards = { if !relay { cards = true } }   // his tap on a card's notification
+            p.onPushCards = { if !relay { openCard = BridgePush.shared.takeOpenCard(); cards = true } }   // his tap on a card's notification, or its Allow / Deny (#337)
             p.onNative = { m in
                 switch m {
                 case .cards: openCardsForPage()

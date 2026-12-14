@@ -169,10 +169,9 @@ jobs:
       - run: |
           [ -f Sources/Secrets.swift ] || printf 'enum Secrets {\n    static let bridgeURL: String? = nil\n}\n' > Sources/Secrets.swift
           xcodegen generate
-      - run: |
-          t=$SECONDS; xcodebuild -showsdks >/dev/null; echo "showsdks $((SECONDS-t))s"
-          t=$SECONDS; xcodebuild -list -project RoundhouseChat.xcodeproj >/dev/null; echo "list $((SECONDS-t))s"
-          t=$SECONDS; xcodebuild -showdestinations -project RoundhouseChat.xcodeproj -scheme RoundhouseChat >/dev/null; echo "showdestinations $((SECONDS-t))s"
+      - run: |   # (experiment) keep only the content-addressed caches from the restored DerivedData
+          [ -d build/ci ] && find build/ci -mindepth 1 -maxdepth 1 ! -name CompilationCache.noindex ! -name ModuleCache.noindex -print -exec rm -rf {} + || true
+          du -sh build/ci/* 2>/dev/null || true
       - env:
           BUILD_ARGS: COMPILER_INDEX_STORE_ENABLE=NO COMPILATION_CACHE_ENABLE_CACHING=YES ARCHS=arm64 -showBuildTimingSummary
           BUILD_DEST: generic/platform=iOS Simulator

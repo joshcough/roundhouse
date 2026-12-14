@@ -173,7 +173,12 @@ jobs:
           BUILD_ARGS: COMPILER_INDEX_STORE_ENABLE=NO COMPILATION_CACHE_ENABLE_CACHING=YES -showBuildTimingSummary
         run: |
           xcodebuild -version
-          if ! DERIVED=build/ci ../tools/unittest.sh; then
+          mkdir -p build/ci; : > build/ci/build.log
+          (tail -F build/ci/build.log 2>/dev/null | while IFS= read -r l; do echo "$(date +%T) $l"; done > "$RUNNER_TEMP/build-ts.log") &
+          if ! NSUnbufferedIO=YES DERIVED=build/ci ../tools/unittest.sh; then
             tail -40 build/ci/test.log 2>/dev/null || tail -30 build/ci/build.log; exit 1
           fi
           sed -n '/Build Timing Summary/,$p' build/ci/build.log | head -40
+      - if: always()
+        uses: actions/upload-artifact@v4
+        with: { name: ios-build-log, path: "${{ runner.temp }}/build-ts.log" }

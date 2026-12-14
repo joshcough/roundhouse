@@ -7,6 +7,7 @@ module Component.AgentsHelpers
   , order
   , nowRows
   , finishedRows
+  , finishedMatch
   , inGroup
   , line
   , atText
@@ -62,7 +63,7 @@ import Data.String as S
 import Data.Array (all, any, catMaybes, concatMap, foldl, dropWhile, elem, filter, find, findIndex, fromFoldable, last, length, mapMaybe, mapWithIndex, modifyAt, nub, null, snoc, sortBy, takeEnd, uncons)
 import Data.Map as M
 import Data.Maybe (Maybe(..), fromMaybe, maybe)
-import Data.String (Pattern(..), Replacement(..), contains, joinWith, replaceAll, split, stripPrefix)
+import Data.String (Pattern(..), Replacement(..), contains, joinWith, replaceAll, split, stripPrefix, toLower, trim)
 import Data.String.CodeUnits (toCharArray)
 import Data.String.CodeUnits as SCU
 import Data.Tuple (Tuple(..))
@@ -274,6 +275,16 @@ order = sortBy cmp
     | isFinished a /= isFinished b = if isFinished a then GT else LT
     | isFinished a = compare (install a) (install b) <> compare (finishTime b) (finishTime a) <> compare a.id b.id
     | otherwise = compare a.show.rank b.show.rank <> compare b.startedAt a.startedAt <> compare a.id b.id
+
+-- | Work › Finished's search box (to-do #343): a plain substring, any case, of the row's title, report, worktree, branch,
+-- | id or its change (its id, its ref "#41" or "!69", its title from GET /v1/changes). "" matches every row.
+finishedMatch :: Array Change -> String -> Agent -> Boolean
+finishedMatch changes q a
+  | trim q == "" = true
+  | otherwise = contains (Pattern (toLower (trim q))) (toLower (joinWith "\n" hay))
+      where
+      c = a.change >>= \id -> find (\x -> x.id == id) changes
+      hay = [ a.label, a.id ] <> catMaybes [ a.report, a.worktree, a.branch, a.change, _.ref <$> c, _.title <$> c ]
 
 nowRows :: Array Agent -> Array Agent
 nowRows = filter (not <<< isFinished)

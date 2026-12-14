@@ -1,15 +1,19 @@
 {
  "id": 1,
- "t": 1797066596279,
- "receivedAt": 1797066596279,
+ "t": 1797247302418,
+ "receivedAt": 1797247302418,
  "app": "chat",
  "acked": true,
  "device": "board",
+ "origin": {
+  "road": "web",
+  "label": "Web"
+ },
  "text": "Sent from the board",
  "shot": null,
  "now": {
   "text": "signing the Piano build",
-  "t": 1797066596108
+  "t": 1797247302230
  },
  "live": false,
  "aiState": "offline",

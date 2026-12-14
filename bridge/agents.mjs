@@ -28,7 +28,7 @@
 //                                                   steps: [{text, done}]; a live row shows "Step k of N" and show.bar.
 //                                                   Honest progress (to-dos #313, #324): a row whose last tick (or start) is
 //                                                   AGENT_TICK_LATE_MS old while the hook still sees its tool calls shows
-//                                                   "Working · last tick {tick} ago" (or "Working · no ticks yet"), never a
+//                                                   "Working · last step checked off {tick} ago" (or "Working · no steps checked off yet"; to-do #364: no "tick" on screen), never a
 //                                                   frozen "Step 1 of 5"; served tickAt (the newest tick) fills {tick}. All
 //                                                   steps ticked but no report yet: "Steps done · finishing up", or "Steps
 //                                                   done · waiting on GitHub's tests" once the hook saw it push, open a PR or
@@ -1359,7 +1359,7 @@ export function agentsSweep(box, now = Date.now()) {
     const s = agentShow(a, now), watch = s.group !== "finished" && (s.kind === "stopped-early" || s.kind === "quiet" || s.kind === "long" || (s.kind === "stalled" && !!a.task)); // time alone moves these
     if (a.grp && s.group === "finished") { a.rev = ++box.last; changed = true; }
     if (watch ? a.grp !== s.group : a.grp != null) { if (watch) a.grp = s.group; else delete a.grp; if (a.task) a.rev = ++box.last; changed = true; } // a job crossing its usual time moves group by time alone: the board must hear it
-    const tq = sameRun(a) && ticksLate(a, now); // time alone turns "Step 1 of 5" into "Working · last tick 12m ago": the board must hear it
+    const tq = sameRun(a) && ticksLate(a, now); // time alone turns "Step 1 of 5" into "Working · last step checked off 12m ago": the board must hear it
     if (tq !== !!a.tq) { if (tq) a.tq = true; else delete a.tq; a.rev = ++box.last; changed = true; }
     const r = rankHold(a, s, now);
     if (r) { if (r === "moved") a.rev = ++box.last; changed = true; }
@@ -1754,7 +1754,7 @@ export function agentShow(a, now = Date.now()) {
       return s;
     }
     const late = ticksLate(a, now); // to-do #313: still working, just not ticking
-    const s = show("working", kind, "green", late ? (tickAt(a) ? "Working \u00b7 last tick {tick} ago" : "Working \u00b7 no ticks yet") : `Step ${k + 1} of ${n}` + (a.lastAt ? " \u00b7 {last-ago}" : ""), hand);
+    const s = show("working", kind, "green", late ? (tickAt(a) ? "Working \u00b7 last step checked off {tick} ago" : "Working \u00b7 no steps checked off yet") : `Step ${k + 1} of ${n}` + (a.lastAt ? " \u00b7 {last-ago}" : ""), hand);
     s.bar = {done: k, total: n};
     return s;
   }

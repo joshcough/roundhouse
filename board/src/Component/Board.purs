@@ -186,6 +186,7 @@ type State =
   , newPill :: Boolean
   , filter :: String
   , filterOpen :: Boolean
+  , finishedSearch :: String -- to-do #343
   , cursor :: Maybe String
   , flash :: Maybe String
   , keysOpen :: Boolean
@@ -348,6 +349,7 @@ initialState i =
   , newPill: false
   , filter: ""
   , filterOpen: false
+  , finishedSearch: ""
   , cursor: Nothing
   , flash: Nothing
   , keysOpen: false
@@ -797,7 +799,7 @@ refsOf :: State -> RefCtx
 refsOf s = refCtx s.todosLoaded s.todos s.changesLoaded s.changes
 
 agentsProps :: State -> AgentsPanel.Props
-agentsProps s = { refs: refsOf s, agents: workRows s.showSystem s.agents.agents, work: s.work { reveal = s.work.reveal && not (null (hiddenRows s.work (workRows s.showSystem s.agents.agents))) }, tab: s.agentsTab, finished: finishedOf s, olderMore: s.olderMore, now: s.now, tz: s.tz, filter: if s.tab == Agents then s.filter else "", cursor: s.cursor, flash: s.flash, loaded: s.agentsLoaded, open: s.openAgents, images: s.images, zoomed: s.zoomed, changes: s.changes, todos: s.todos, wrongAsk: s.wrongAsk, wrongSending: s.wrongSending, wrongNote: s.wrongNote }
+agentsProps s = { refs: refsOf s, agents: workRows s.showSystem s.agents.agents, work: s.work { reveal = s.work.reveal && not (null (hiddenRows s.work (workRows s.showSystem s.agents.agents))) }, tab: s.agentsTab, finished: finishedOf s, olderMore: s.olderMore, now: s.now, tz: s.tz, filter: if s.tab == Agents then s.filter else "", search: s.finishedSearch, cursor: s.cursor, flash: s.flash, loaded: s.agentsLoaded, open: s.openAgents, images: s.images, zoomed: s.zoomed, changes: s.changes, todos: s.todos, wrongAsk: s.wrongAsk, wrongSending: s.wrongSending, wrongNote: s.wrongNote }
 
 -- | The Finished tab's number: the bridge's count (without system jobs unless they are shown), else an older bridge's total.
 finishedOf :: State -> Maybe Int
@@ -1159,6 +1161,7 @@ handleAction = case _ of
       s <- H.get
       let v = viewOf s
       for_ (findIndex (_ == lanePane l) v.panes >>= index v.widths) \w -> setLayout true (dragWidths s l (w + d))
+  FinishedSearch q -> H.modify_ _ { finishedSearch = q, cursor = Nothing }
   AgentsTab t -> do
     H.modify_ _ { agentsTab = t, cursor = Nothing }
     liftEffect (Prefs.set "agentsTab" t)

@@ -1661,7 +1661,7 @@
       "group": "working",
       "kind": "working",
       "tone": "green",
-      "line": "Working · last tick {tick} ago",
+      "line": "Working · last step checked off {tick} ago",
       "step": false,
       "bar": {
        "done": 1,

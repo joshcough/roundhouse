@@ -13,8 +13,8 @@
 //     a PR comment that says it went in on the local tests; otherwise (or when the rules cannot be read) one for-claude
 //     to-do, and the record stays;
 //   - a check GitHub's runners never ran to an end (to-do #431): cancelled, "not acquired by Runner", timed out waiting
-//     for a runner (macOS capacity): `gh run rerun <run> --failed`, at most MAX_RETRIES times for that head, then one
-//     for-claude to-do; the PR stays in live either way;
+//     for a runner (macOS capacity): `gh run rerun <run> --failed`, MAX_RETRIES times RETRY_WAIT_MS apart, then one
+//     for-claude to-do and a rerun every SLOW_RETRY_WAIT_MS until a runner takes it; the PR stays in live either way;
 //   - a check really failed: add a for-claude to-do "PR #n failed on GitHub: <check>; fix or drop from live" through the
 //     bridge CLI and drop the record;
 //   - merged already: tick the step and drop the record; closed: drop it;
@@ -39,6 +39,7 @@ export const MIN_EVERY_S = 120;
 export const NO_CHECKS_GRACE_MS = 15 * 60 * 1000;
 export const MAX_RETRIES = 3;
 export const RETRY_WAIT_MS = 5 * 60 * 1000; // after a rerun, a pass that still sees the old cancelled check waits this long
+export const SLOW_RETRY_WAIT_MS = 30 * 60 * 1000; // past MAX_RETRIES: one rerun this often, until a runner takes the job
 export const CATCH_UP_WAIT_MS = 30 * 60 * 1000; // a catch-up that failed for no reason of the code is tried again after this
 // gh pr merge's refusal when the merge commit cannot be made: the branch conflicts with its base.
 const NOT_MERGEABLE = /not mergeable|cannot be cleanly created|merge conflict/i;
@@ -143,23 +144,25 @@ export function mergePass(repo, {bridge = path.join(HERE, "bridge.mjs"), fetch =
     if (c.state === "pending") { if (rec.caughtUpAt) catching = true; continue; }
     if (c.state === "none" && now - new Date(rec.at) < NO_CHECKS_GRACE_MS) continue;
     if (c.state === "retry") {
+      // MAX_RETRIES reruns RETRY_WAIT_MS apart, then one to-do; after that a rerun every SLOW_RETRY_WAIT_MS, without end:
+      // a job no runner took (macOS capacity) is no fault of the code, and the PR would otherwise sit in live for good.
       const tries = rec.retries || 0;
-      if (rec.retriedAt && now - new Date(rec.retriedAt) < RETRY_WAIT_MS) continue;
-      if (tries < MAX_RETRIES) {
-        for (const id of c.runs) {
-          const rr = run("gh", ["run", "rerun", id, "--failed"], repo);
-          log(`${rec.branch}: PR #${pr.number}: ${c.failed.join(", ")} never ran to an end on GitHub (no runner or cancelled); ` +
-            (rr.ok ? `reran run ${id} (${tries + 1} of ${MAX_RETRIES})` : `gh run rerun ${id} failed: ${(rr.err || rr.out).split("\n")[0]}`));
-        }
-        markRecord(repo, rec.branch, "retries", tries + 1);
-        markRecord(repo, rec.branch, "retriedAt", now.toISOString());
-      } else if (!rec.retryTodoAt) {
+      if (tries >= MAX_RETRIES && !rec.retryTodoAt) {
         cli("--todo-add", `PR #${pr.number}: GitHub did not run ${c.failed.join(", ")} after ${MAX_RETRIES} reruns`, "--kind", "for-claude",
-          "--why", `${rec.branch} passed locally at ${rec.sha.slice(0, 9)} and is in live; its checks were cancelled or never got a runner (GitHub capacity), ${MAX_RETRIES} reruns did not help, so live-merge stopped rerunning; it is still in live`,
-          "--step", `Rerun the PR's checks on GitHub (gh run rerun <run> --failed) when runners are back, or merge it by hand`, "--done-when", `PR #${pr.number} is merged or closed`);
+          "--why", `${rec.branch} passed locally at ${rec.sha.slice(0, 9)} and is in live; its checks were cancelled or never got a runner (GitHub capacity), ${MAX_RETRIES} reruns did not help, so live-merge reruns them every ${SLOW_RETRY_WAIT_MS / 60000} minutes now; it is still in live`,
+          "--step", `Nothing, if GitHub's runners come back (live-merge keeps rerunning); or merge the PR by hand`, "--done-when", `PR #${pr.number} is merged or closed`);
         markRecord(repo, rec.branch, "retryTodoAt", now.toISOString());
-        log(`${rec.branch}: PR #${pr.number}: ${c.failed.join(", ")} still not run after ${MAX_RETRIES} reruns; to-do added, kept in live`);
+        log(`${rec.branch}: PR #${pr.number}: ${c.failed.join(", ")} still not run after ${MAX_RETRIES} reruns; to-do added, kept in live, rerunning every ${SLOW_RETRY_WAIT_MS / 60000} min`);
       }
+      const wait = tries < MAX_RETRIES ? RETRY_WAIT_MS : SLOW_RETRY_WAIT_MS;
+      if (rec.retriedAt && now - new Date(rec.retriedAt) < wait) continue;
+      for (const id of c.runs) {
+        const rr = run("gh", ["run", "rerun", id, "--failed"], repo);
+        log(`${rec.branch}: PR #${pr.number}: ${c.failed.join(", ")} never ran to an end on GitHub (no runner or cancelled); ` +
+          (rr.ok ? `reran run ${id} (${tries + 1}${tries < MAX_RETRIES ? ` of ${MAX_RETRIES}` : `, every ${SLOW_RETRY_WAIT_MS / 60000} min now`})` : `gh run rerun ${id} failed: ${(rr.err || rr.out).split("\n")[0]}`));
+      }
+      markRecord(repo, rec.branch, "retries", tries + 1);
+      markRecord(repo, rec.branch, "retriedAt", now.toISOString());
       continue;
     }
     if (c.state === "fail") {

@@ -287,8 +287,9 @@ node tools/live-merge.mjs [<repo>...] [--recorded] [--every 120]   # background 
   drop from live" and drops the PR. Then it rebuilds `live`.
 - A check that never ran to an end because of GitHub's runners (cancelled, "not acquired by Runner", timed out without
   hitting the job's time limit) is no failure: the PR stays in `live` and live-merge reruns it (`gh run rerun <run>
-  --failed`, at most 3 times for one head, 5 minutes apart at least). After 3 reruns it adds one for-claude to-do and
-  still keeps the PR in `live`. Only a real failure (or a job that ran past its time limit) drops it.
+  --failed`, 3 times for one head, 5 minutes apart at least). After 3 reruns it adds one for-claude to-do, keeps the PR
+  in `live` and reruns it every 30 minutes until a runner takes the job (macOS capacity can last hours). Only a real
+  failure (or a job that ran past its time limit) drops it.
 - Green, but GitHub says the PR is not mergeable (each merge to main makes the PRs still waiting conflict on the
   changelog and the built files): live-merge catches up one such PR a pass, the lowest number first, the way
   `tools/live-regen.mjs --catch-up` does (merge origin/main in, regenerate, the whole suite under `nice -n 15`, push a

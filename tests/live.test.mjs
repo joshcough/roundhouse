@@ -9,7 +9,7 @@ import path from "node:path";
 import {execFileSync, spawnSync} from "node:child_process";
 import {fileURLToPath} from "node:url";
 import {livePassed, liveBuild, liveFile, readRecords, recordList, registeredRepos} from "../tools/live.mjs";
-import {mergePass, checksOf, MIN_EVERY_S, NO_CHECKS_GRACE_MS, MAX_RETRIES, RETRY_WAIT_MS, CATCH_UP_WAIT_MS, reposFor} from "../tools/live-merge.mjs";
+import {mergePass, checksOf, MIN_EVERY_S, NO_CHECKS_GRACE_MS, MAX_RETRIES, RETRY_WAIT_MS, SLOW_RETRY_WAIT_MS, CATCH_UP_WAIT_MS, reposFor} from "../tools/live-merge.mjs";
 
 const ROOT = path.join(path.dirname(fileURLToPath(import.meta.url)), "..");
 const BASE = realpathSync(mkdtempSync(path.join(tmpdir(), "rh-live-")));
@@ -409,7 +409,7 @@ test("live-merge: a job cancelled, not acquired by a runner or timed out waiting
   assert.deepEqual(mergePass(repo, {bridge: FAKE_BRIDGE, now: new Date(+t0 + RETRY_WAIT_MS)}).map(d => [d.branch, d.what]), [["cancelled", "merged"]]);
 });
 
-test("live-merge: at most MAX_RETRIES reruns for one head, then one for-claude to-do, and the PR stays in live; a new head starts over", () => {
+test("live-merge: MAX_RETRIES reruns for one head, then one for-claude to-do and a slow rerun every SLOW_RETRY_WAIT_MS; the PR stays in live; a new head starts over", () => {
   const {repo} = world();
   const a = branch(repo, "a", "a.txt", "a\n");
   livePassed(repo, "a", a, {now: at(1)});
@@ -425,6 +425,14 @@ test("live-merge: at most MAX_RETRIES reruns for one head, then one for-claude t
   assert.match(todos[0][5], /it is still in live$/);
   assert.ok(!ghCalls().some(x => x[1] === "merge"));
   assert.deepEqual(recordList(repo).map(r => r.branch), ["a"]);
+  // past the cap it keeps rerunning, SLOW_RETRY_WAIT_MS apart (no runner for hours is GitHub's, not the code's), with no second to-do
+  const last = new Date(+at(10) + (MAX_RETRIES - 1) * RETRY_WAIT_MS);
+  rmSync(GH_STATE + ".log", {force: true});
+  assert.deepEqual(mergePass(repo, {bridge: FAKE_BRIDGE, now: new Date(+last + SLOW_RETRY_WAIT_MS - 1000)}), []);
+  assert.ok(!ghCalls().some(x => x[0] === "run"));
+  assert.deepEqual(mergePass(repo, {bridge: FAKE_BRIDGE, now: new Date(+last + SLOW_RETRY_WAIT_MS)}), []);
+  assert.deepEqual(ghCalls().filter(x => x[0] === "run"), [["run", "rerun", "55", "--failed"]]);
+  assert.equal(bridgeCalls().filter(c => c[0] === "--todo-add").length, 1);
   // a new --passed (a new head) starts the count again
   livePassed(repo, "a", a, {now: at(50)});
   rmSync(GH_STATE + ".log", {force: true});

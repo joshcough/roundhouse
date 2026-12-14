@@ -5,6 +5,8 @@
 module Component.WatchersHelpers
   ( WatcherBit
   , watcherBit
+  , watchersShown
+  , watchersFoldTone
   , watchersDue
   , watchersEveryMs
   , everyChoices
@@ -15,7 +17,8 @@ import Prelude
 
 import Bridge.Types.Watcher (Watcher)
 import Data.Int (round, toNumber)
-import Data.Maybe (Maybe, maybe)
+import Data.Array (any, filter)
+import Data.Maybe (Maybe(..), maybe)
 import Data.String (take)
 import Utils.Time (ago, span)
 
@@ -36,6 +39,21 @@ watcherBit now w = case w.state of
   next = if w.nextAt > now then "in " <> span (w.nextAt - now) else "due now"
   due = if w.nextAt > now then "in " <> span (w.nextAt - now) else ago (now - w.nextAt)
   err = maybe "no detail" identity w.error
+
+-- | The watchers the Work view's line names: every one but those turned off (Settings > Watchers lists them).
+watchersShown :: Array Watcher -> Array Watcher
+watchersShown = filter (\w -> w.state /= "off")
+
+-- | The folded line's dot (to-do #510): "error" when any watcher it names is failing, else "late" when any is late, else
+-- | none (the chip alone).
+watchersFoldTone :: Array Watcher -> Maybe String
+watchersFoldTone ws0 =
+  let
+    ws = watchersShown ws0
+  in
+    if any (\w -> w.state == "error") ws then Just "error"
+    else if any (\w -> w.state == "late") ws then Just "late"
+    else Nothing
 
 -- | How often the board asks (the jobs run every few minutes at most).
 watchersEveryMs :: Number

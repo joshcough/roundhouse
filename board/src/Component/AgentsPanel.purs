@@ -15,7 +15,7 @@ import Bridge.Types.Agent (Agent)
 import Bridge.Types.Change (Change)
 import Bridge.Types.Todo (Todo)
 import Bridge.Types.Watcher (Watcher)
-import Component.WatchersHelpers (watcherBit)
+import Component.WatchersHelpers (watcherBit, watchersFoldTone, watchersShown)
 import Component.Markdown as Markdown
 import Component.Refs (RefCtx, refChips, refsHtml)
 import Data.Map (Map)
@@ -58,17 +58,35 @@ type Props =
   }
 
 -- | The Watchers line (to-do #480): "Watchers" and each job's label, last run, next due, in its tone (ok, late, failing,
--- | running, new). A watcher that is off is left out (Settings > Watchers lists it).
-watchersLine :: forall w i. Number -> Array Watcher -> HH.HTML w i
-watchersLine now ws0 =
+-- | running, new). A watcher that is off is left out (Settings > Watchers lists it). Folded (to-do #510; Hide, kept per
+-- | device): one "Watchers" chip and nothing else, with a red dot when one is failing, an amber one when one is late.
+watchersLine :: forall w. Number -> Boolean -> Array Watcher -> HH.HTML w Action
+watchersLine now folded ws0 =
   if null ws then HH.text ""
+  else if folded then
+    HH.div [ cls [ "watchers-line", "folded" ], testId "ai.agents.watchers" ]
+      [ HH.button
+          ( [ cls [ "chip", "watchers-chip" ], HP.type_ HP.ButtonButton, HE.onClick \_ -> WatchersFold false, testId "ai.agents.watchers.show"
+            , HP.attr (HH.AttrName "aria-expanded") "false", HP.title (foldTitle <> " Show the watchers.")
+            ]
+          )
+          ( maybe [] (\t -> [ HH.span [ cls [ "watcher-dot", "watchers-fold-" <> t ], testId ("ai.agents.watchers.dot." <> t) ] [] ]) tone
+              <> [ HH.text "Watchers" ]
+          )
+      ]
   else
     HH.div [ cls [ "watchers-line" ], testId "ai.agents.watchers" ]
       ( [ HH.span [ cls [ "watchers-head" ] ] [ HH.text "Watchers" ] ]
           <> map item ws
+          <> [ HH.button [ cls [ "chip", "watchers-hide" ], HP.type_ HP.ButtonButton, HE.onClick \_ -> WatchersFold true, testId "ai.agents.watchers.hide", HP.attr (HH.AttrName "aria-expanded") "true", HP.title "Fold the watchers to one chip (this device remembers)" ] [ HH.text "Hide" ] ]
       )
   where
-  ws = filter (\w -> w.state /= "off") ws0
+  ws = watchersShown ws0
+  tone = watchersFoldTone ws
+  foldTitle = case tone of
+    Just "error" -> "A watcher is failing."
+    Just "late" -> "A watcher is late."
+    _ -> "Watchers are fine."
   item w =
     let
       b = watcherBit now w
@@ -89,15 +107,15 @@ rowIds p = map (\id -> "agent:" <> id) (if p.tab == "finished" then map _.id (sh
 
 -- | The panel; the Watchers line (to-do #480: the jobs that run on a schedule, GET /v1/watchers; none: no line) comes
 -- | apart from Props.
-render :: forall w. Array Watcher -> Props -> HH.HTML w Action
-render ws p =
+render :: forall w. Array Watcher -> Boolean -> Props -> HH.HTML w Action
+render ws folded p =
   HH.div [ cls [ "panel-body" ], testId "ai.agents.panel" ]
     [ HH.div [ cls [ "subtabs", "work-bar" ] ]
         [ button [ "subtab", clsIf (p.tab /= "finished") "on" ] "ai.agents.tab.running" (AgentsTab "now") ("Now " <> show (length (nowRows (vis p))))
         , button [ "subtab", clsIf (p.tab == "finished") "on" ] "ai.agents.tab.finished" (AgentsTab "finished") ("Finished " <> show finishedCount)
         , HH.span [ cls [ "kinds" ], HP.attr (HH.AttrName "role") "group", HP.attr (HH.AttrName "aria-label") "Show kinds" ] (map kindChip kinds)
         ]
-    , watchersLine p.now ws
+    , watchersLine p.now folded ws
     , if p.tab == "finished" then finished else now
     , hiddenLine
     ]

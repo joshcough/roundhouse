@@ -278,6 +278,7 @@ type State =
   , watchersAt :: Maybe Number -- when it was last asked (once a minute)
   , watcherPage :: Maybe WatchersPage -- Settings > Watchers (to-do #483): GET /v1/watchers?settings=1, read when the sheet opens
   , watcherError :: Maybe String
+  , watchersFolded :: Boolean -- to-do #510: the Watchers line folded to one chip (board.watchersFolded, per device)
   }
 
 component :: forall q o m. MonadAff m => MonadBridge m => H.Component q Input o m
@@ -429,6 +430,7 @@ initialState i =
   , watchersAt: Nothing
   , watcherPage: Nothing
   , watcherError: Nothing
+  , watchersFolded: false
   }
 
 -- ---------------------------------------------------------------- render
@@ -680,7 +682,7 @@ panesView s =
         )
         []
   body = case _ of
-    Agents -> AgentsPanel.render s.watchers (agentsProps s)
+    Agents -> AgentsPanel.render s.watchers s.watchersFolded (agentsProps s)
     Todos | graphOn LTodos s.layout -> HH.div [ cls [ "panel-body" ] ] [ TodosPanel.strip (todosProps s), GraphPanel.render (graphProps s LTodos (laneRoom s LTodos)) ]
     Todos -> TodosPanel.render (todosProps s)
     Changes | graphOn LMrs s.layout -> GraphPanel.render (graphProps s LMrs (laneRoom s LMrs))
@@ -902,6 +904,7 @@ handleAction = case _ of
     jl <- liftEffect (Prefs.get "jiraList")
     bf <- liftEffect (Prefs.get "blockedFolded")
     sysJobs <- liftEffect (Prefs.get "systemJobs")
+    wFolded <- liftEffect (Prefs.get "watchersFolded")
     kindsOff <- liftEffect (Prefs.get "workKindsOff")
     hiddenLabels <- liftEffect (Prefs.get "workHidden")
     ot <- liftEffect (Prefs.get "openTodos")
@@ -929,6 +932,7 @@ handleAction = case _ of
       , jiraPick = jl
       , blockedFolded = bf == Just "1"
       , showSystem = sysJobs == Just "1"
+      , watchersFolded = wFolded == Just "1"
       , work = { kindsOff: parseKinds (fromMaybe "" kindsOff), hidden: parseHidden (fromMaybe "" hiddenLabels), reveal: false }
       , openTodos = catMaybes (map Int.fromString (split (Pattern ",") (fromMaybe "" ot)))
       , draft = fromMaybe "" draft
@@ -1027,6 +1031,9 @@ handleAction = case _ of
     s <- H.get
     when (w == Just LTodos && isNothing s.graph) (round [ PollGraph ])
   LaneMenu l -> H.modify_ \st -> st { laneMenu = if st.laneMenu == Just l then Nothing else Just l, moveTarget = Nothing }
+  WatchersFold on -> do
+    H.modify_ _ { watchersFolded = on }
+    liftEffect (Prefs.set "watchersFolded" (if on then "1" else "0"))
   ShowSystem on -> do
     H.modify_ _ { showSystem = on }
     liftEffect (Prefs.set "systemJobs" (if on then "1" else "0"))

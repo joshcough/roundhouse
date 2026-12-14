@@ -10,7 +10,9 @@ import {closeSync, mkdirSync, openSync, statSync, unlinkSync} from "node:fs";
 import {tmpdir} from "node:os";
 import path from "node:path";
 
-const DIR = path.join(tmpdir(), "nr-bridge-test-ports");
+// One folder for every run on this machine, not the run's own TMPDIR: tools/test-clean-home.sh gives each run a fresh
+// TMPDIR, so two suites at once (two worktrees) used to hand out the same port to two bridges. NR_TEST_PORTS_DIR overrides.
+const DIR = process.env.NR_TEST_PORTS_DIR || (process.platform === "win32" ? path.join(tmpdir(), "nr-bridge-test-ports") : "/tmp/nr-bridge-test-ports");
 const LOW = 12000, HIGH = 32000, STALE_MS = 30 * 60 * 1000;
 const mine = [];
 

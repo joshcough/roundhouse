@@ -17,6 +17,7 @@
 // ones its launch agent names. LIVE_REPOS_FILE overrides the file (tests).
 import fs from "node:fs";
 import path from "node:path";
+import {resolveMerge, settledNote} from "./live-regen.mjs";
 import {spawnSync} from "node:child_process";
 import {fileURLToPath} from "node:url";
 import {resolveBridge} from "./bridge-target.mjs";
@@ -125,14 +126,18 @@ export function liveBuild(repo, {fetch = true, base = "origin/main", log = () =>
     if (!git(repo, "cat-file", "-e", rec.sha + "^{commit}").ok) git(repo, "fetch", "-q", "origin", rec.branch);
     if (git(repo, "merge-base", "--is-ancestor", rec.sha, cur).ok) { say(skipped, "already in"); continue; }
     const m = git(repo, "merge-tree", "--write-tree", "--name-only", "--no-messages", cur, rec.sha);
+    let tree = m.out.split("\n")[0], note = "";
     if (!m.ok) {
+      // Conflicts only in append-only or generated files (.live-regen.json) are settled: both changelog entries kept,
+      // the generated files rebuilt from the merged sources (tools/live-regen.mjs). Any other conflict skips the branch.
       const files = m.out.split("\n").slice(1).filter(Boolean);
-      say(skipped, files.length ? "conflicts with what is already in live: " + files.join(", ") : "merge failed: " + (m.err || "exit " + m.status));
-      continue;
+      const r = files.length ? resolveMerge(repo, cur, rec.sha, files, {log}) : {error: "merge failed: " + (m.err || "exit " + m.status)};
+      if (r.conflicts) { say(skipped, "conflicts with what is already in live: " + r.conflicts.join(", ")); continue; }
+      if (r.error) { say(skipped, r.error.startsWith("merge failed") ? r.error : "could not settle " + files.join(", ") + ": " + r.error); continue; }
+      tree = r.tree; note = settledNote(r);
     }
-    const tree = m.out.split("\n")[0];
-    cur = must(git(repo, "commit-tree", tree, "-p", cur, "-p", rec.sha, "-m", `live: merge ${rec.branch} (PR #${pr.number}) at ${rec.sha.slice(0, 9)}`), "commit-tree");
-    say(merged, `PR #${pr.number} at ${rec.sha.slice(0, 9)}`);
+    cur = must(git(repo, "commit-tree", tree, "-p", cur, "-p", rec.sha, "-m", `live: merge ${rec.branch} (PR #${pr.number}) at ${rec.sha.slice(0, 9)}${note ? "\n\n" + note : ""}`), "commit-tree");
+    say(merged, `PR #${pr.number} at ${rec.sha.slice(0, 9)}${note ? " (" + note + ")" : ""}`);
   }
   must(git(repo, "update-ref", "-m", "live --build", "refs/heads/live", cur), "update-ref live");
   log(`live is ${cur.slice(0, 9)}: ${base} + ${merged.length} branch${merged.length === 1 ? "" : "es"} (only refs/heads/live moved; no checkout touched)`);

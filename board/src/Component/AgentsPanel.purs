@@ -171,7 +171,7 @@ render p =
         -- a <progress> element, never a style attribute (the board's CSP refuses those)
         Just b | a.show.group /= "finished" ->
           HH.div [ cls [ "progress", "dim" ], testId ("ai.agents.progress." <> a.id) ]
-            ( [ HH.progress [ cls [ "pbar", "tone-" <> a.show.tone ], HP.max b.total, HP.value b.done, HP.attr (HH.AttrName "aria-label") (show (round b.done) <> " of " <> show (round b.total)) ] [] ]
+            ( [ HH.progress [ cls [ "pbar", "tone-" <> (if b.open then "grey" else a.show.tone) ], HP.max b.total, HP.value b.done, HP.attr (HH.AttrName "aria-label") (if b.open then "All steps done, waiting on its report" else show (round b.done) <> " of " <> show (round b.total)) ] [] ]
                 <> (if null a.steps then [ HH.text (show (round b.done) <> " of " <> show (round b.total)) ] else []) -- a steps row's line already says "Step k of N"
             )
         _ -> HH.text ""

@@ -1505,6 +1505,7 @@
        "done": false
       }
      ],
+     "tickAt": 1799999880000,
      "worker": "agent",
      "show": {
       "group": "working",
@@ -1515,6 +1516,43 @@
       "bar": {
        "done": 1,
        "total": 3
+      },
+      "rank": 0
+     },
+     "actions": [
+      "pause"
+     ]
+    },
+    {
+     "id": "steps-done",
+     "label": "Row steps-done",
+     "model": "",
+     "state": "running",
+     "startedAt": 1799999700000,
+     "lastAt": 1799999940000,
+     "rev": 1,
+     "steps": [
+      {
+       "text": "Parse the steps",
+       "done": true
+      },
+      {
+       "text": "Push it",
+       "done": true
+      }
+     ],
+     "tickAt": 1799999880000,
+     "worker": "agent",
+     "show": {
+      "group": "working",
+      "kind": "working",
+      "tone": "green",
+      "line": "Steps done · waiting on GitHub's tests",
+      "step": false,
+      "bar": {
+       "done": 2,
+       "total": 2,
+       "open": true
       },
       "rank": 0
      },
@@ -1598,6 +1636,42 @@
      },
      "actions": [
       "resume"
+     ]
+    },
+    {
+     "id": "steps-late",
+     "label": "Row steps-late",
+     "model": "",
+     "state": "running",
+     "startedAt": 1799998800000,
+     "lastAt": 1799999940000,
+     "rev": 1,
+     "steps": [
+      {
+       "text": "Parse the steps",
+       "done": true
+      },
+      {
+       "text": "Tick them",
+       "done": false
+      }
+     ],
+     "tickAt": 1799999280000,
+     "worker": "agent",
+     "show": {
+      "group": "working",
+      "kind": "working",
+      "tone": "green",
+      "line": "Working · last tick {tick} ago",
+      "step": false,
+      "bar": {
+       "done": 1,
+       "total": 2
+      },
+      "rank": 0
+     },
+     "actions": [
+      "pause"
      ]
     },
     {
@@ -1913,6 +1987,30 @@
      ]
     },
     {
+     "id": "steps-done",
+     "kind": "working",
+     "group": "working",
+     "actions": [
+      "pause"
+     ],
+     "system": false,
+     "bar": {
+      "done": 2,
+      "total": 2,
+      "open": true
+     },
+     "steps": [
+      {
+       "text": "Parse the steps",
+       "done": true
+      },
+      {
+       "text": "Push it",
+       "done": true
+      }
+     ]
+    },
+    {
      "id": "working",
      "kind": "working",
      "group": "working",
@@ -1943,6 +2041,29 @@
       "resume"
      ],
      "system": false
+    },
+    {
+     "id": "steps-late",
+     "kind": "working",
+     "group": "working",
+     "actions": [
+      "pause"
+     ],
+     "system": false,
+     "bar": {
+      "done": 1,
+      "total": 2
+     },
+     "steps": [
+      {
+       "text": "Parse the steps",
+       "done": true
+      },
+      {
+       "text": "Tick them",
+       "done": false
+      }
+     ]
     },
     {
      "id": "long",

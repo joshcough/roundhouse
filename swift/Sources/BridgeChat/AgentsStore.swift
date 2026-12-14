@@ -12,7 +12,7 @@ public struct AgentMessage: Codable, Equatable, Sendable {
 
 /// What a row shows (#1702): decided once on the bridge (bridge/agents.mjs agentShow) so the app and the web panel say the
 /// same words. `line` is the sentence, with time tokens the client fills because they tick ({last-ago}, {last}, {state},
-/// {when}, {ship}).
+/// {when}, {ship}, {stall}, {tick}).
 public struct AgentShow: Codable, Equatable, Sendable {
     /// look (needs a look), working, idle (not started, paused) or finished.
     public var group: String
@@ -50,7 +50,9 @@ public struct AgentShow: Codable, Equatable, Sendable {
 public struct AgentBar: Codable, Equatable, Sendable {
     public var done: Int
     public var total: Int
-    public init(done: Int, total: Int) { self.done = done; self.total = total }
+    /// Every step ticked, no report yet (to-do #324): drawn grey, never a full green bar.
+    public var open: Bool?
+    public init(done: Int, total: Int, open: Bool? = nil) { self.done = done; self.total = total; self.open = open }
     /// 0...1 (a count past the total is full).
     public var fraction: Double { total > 0 ? min(1, max(0, Double(done) / Double(total))) : 0 }
 }
@@ -138,6 +140,8 @@ public struct AgentRun: Codable, Equatable, Identifiable, Sendable {
     public var system: Bool = false
     /// Stalled since (to-do #176): nil for a row that is not.
     public var stall: AgentStall?
+    /// The newest step tick (to-do #313): the line's {tick} token.
+    public var tickAt: Double?
     /// What a tap may ask: the bridge's list; an older bridge's row: Pause on a running agent, Resume on a paused one,
     /// Seen on a row that waits to be seen; a kind the app does not know: nothing.
     public var taps: [String] {
@@ -204,6 +208,7 @@ public struct AgentRun: Codable, Equatable, Identifiable, Sendable {
             ("when", finishTime > 0 ? Self.finishedText(finishTime, now: now, calendar: calendar) : nil),
             ("ship", (ship?.at).map { Self.finishedText($0, now: now, calendar: calendar) }),
             ("stall", (stall?.since).map { Self.clockText($0, calendar: calendar) }),
+            ("tick", tickAt.map { Self.spanText(t - $0) }),
         ]
         var parts: [String] = []
         for (i, part) in shown.line.components(separatedBy: " \u{b7} ").enumerated() {
@@ -271,6 +276,7 @@ public struct AgentRun: Codable, Equatable, Identifiable, Sendable {
         actions = (try? c.decodeIfPresent([String].self, forKey: .actions)) ?? nil
         system = ((try? c.decodeIfPresent(Bool.self, forKey: .system)) ?? nil) ?? false
         stall = (try? c.decodeIfPresent(AgentStall.self, forKey: .stall)) ?? nil
+        tickAt = try? c.decodeIfPresent(Double.self, forKey: .tickAt)
     }
 
     /// Seconds from start to end, or to `now` for every row that has not ended (a waiting row too: it read "0s", #1702).

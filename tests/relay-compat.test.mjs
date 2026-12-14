@@ -17,10 +17,11 @@ const sleep = ms => new Promise(r => setTimeout(r, ms));
 const jpg = n => { const b = crypto.randomBytes(n); b[0] = 0xFF; b[1] = 0xD8; return b; }; // incompressible: ~200 pieces at 350 KB
 async function world(t, {release = "current", timeoutMs = 6000, shots = 0} = {}) {
   const relay = await relayServer(t), dir = mkdtempSync(path.join(tmpdir(), "rh-compat-"));
-  t.after(() => rmSync(dir, {recursive: true, force: true, maxRetries: 10}));
   const phone = phoneApp(relay.url, {release, timeoutMs});
   t.after(() => phone.stop());
   const b = bridgeOn(t, {dir, relayUrl: relay.url});
+  // after the bridge is gone (hooks run in the order they were added): a live bridge still writing its state fails the rm
+  t.after(async () => { await b.stop(); rmSync(dir, {recursive: true, force: true, maxRetries: 10}); });
   plantPairing(b.state, phone);
   const names = [];
   if (shots) mkdirSync(path.join(b.state, "shots"), {recursive: true});
@@ -86,10 +87,11 @@ for (const release of ["current", "f0545b47"]) test(`bridge restart mid-session 
 
 test("two devices (iPad on f0545b47, iPhone on this app): each is answered on its own topic, in its own protocol, and a restart runs nothing twice for either", async t => {
   const relay = await relayServer(t), dir = mkdtempSync(path.join(tmpdir(), "rh-compat-"));
-  t.after(() => rmSync(dir, {recursive: true, force: true, maxRetries: 10}));
   const ipad = phoneApp(relay.url, {release: "f0545b47", timeoutMs: 8000, name: "iPad"}), iphone = phoneApp(relay.url, {timeoutMs: 8000, name: "iPhone"});
   t.after(() => { ipad.stop(); iphone.stop(); });
   const b = bridgeOn(t, {dir, relayUrl: relay.url});
+  // after the bridge is gone (hooks run in the order they were added): a live bridge still writing its state fails the rm
+  t.after(async () => { await b.stop(); rmSync(dir, {recursive: true, force: true, maxRetries: 10}); });
   plantPairing(b.state, ipad, iphone);
   const shot = "2026-12-14T09-00-00-000Z.jpg";
   mkdirSync(path.join(b.state, "shots"), {recursive: true}); writeFileSync(path.join(b.state, "shots", shot), jpg(350 * 1024));

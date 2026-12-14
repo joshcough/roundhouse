@@ -8,7 +8,7 @@ import {tmpdir} from "node:os";
 import path from "node:path";
 import {execFileSync} from "node:child_process";
 import {livePassed, liveBuild, readRecords} from "../tools/live.mjs";
-import {catchUp, realConflicts, readConfig} from "../tools/live-regen.mjs";
+import {catchUp, realConflicts, readConfig, failedTests, failureSummary} from "../tools/live-regen.mjs";
 
 const BASE = realpathSync(mkdtempSync(path.join(tmpdir(), "rh-live-regen-")));
 test.after(() => rmSync(BASE, {recursive: true, force: true}));
@@ -162,10 +162,18 @@ test("--catch-up: merges origin/main into a PR whose only conflicts are settled 
   G(repo, "add", "-A"); G(repo, "commit", "-q", "-m", "e (gen not rebuilt)"); G(repo, "push", "-q", "origin", "e"); G(repo, "checkout", "-q", "main");
   const e = G(repo, "rev-parse", "e");
   G(repo, "push", "-q", "origin", pr(repo, "f", "src/b.txt", "b9\n") + ":refs/heads/main");
-  const t = catchUp(repo, "e");
+  const logDir = path.join(BASE, "logs");
+  // run by a launchd job with ProcessType Background: the suite would only fail on time, so it is not run (tried later)
+  const slow = catchUp(repo, "e", {logDir, throttled: () => true});
+  assert.equal(slow.state, "failed", JSON.stringify(slow));
+  assert.match(slow.why, /ProcessType Background/);
+  const t = catchUp(repo, "e", {logDir, throttled: () => false});
   // e changed src/ without rebuilding gen/: the changelog is settled, but the suite fails on the merge
   assert.equal(t.state, "tests-failed", JSON.stringify(t));
   assert.equal(G(origin, "rev-parse", "refs/heads/e"), e);
+  // the whole output is kept for whoever picks up the to-do
+  assert.ok(t.log && t.log.startsWith(logDir + path.sep) && existsSync(t.log), JSON.stringify(t));
+  assert.match(readFileSync(t.log, "utf8"), /exit 1, in a worktree of [0-9a-f]{40}/);
 });
 
 test("--catch-up: a branch whose .gitattributes says merge=union keeps the whole changelog (git settles it; the missing conflict stages are not read as empty files)", () => {
@@ -183,4 +191,58 @@ test("--catch-up: a branch whose .gitattributes says merge=union keeps the whole
   const log = G(origin, "show", "b:CHANGELOG.md");
   for (const e of ["- a entry", "- b entry", "- old entry", "- first"]) assert.equal(log.split(e).length, 2, `${e} once in ${JSON.stringify(log)}`);
   assert.equal(G(origin, "show", "b:gen/out.txt"), expectedGen(origin, "b"));
+});
+
+test("--catch-up: a failing suite names its failing test files and their first error lines (node --test TAP), not the summary", () => {
+  const root = "/x/wt";
+  const tap = `TAP version 13
+# Subtest: outer
+    # Subtest: inner fails
+    not ok 1 - inner fails
+      ---
+      duration_ms: 0.5
+      type: 'test'
+      location: '/x/wt/tests/a.test.mjs:2:36'
+      failureType: 'testCodeFailure'
+      error: |-
+        one is not two
+
+        1 !== 2
+      code: 'ERR_ASSERTION'
+      ...
+    1..1
+not ok 1 - outer
+  ---
+  location: '/x/wt/tests/a.test.mjs:2:1'
+  failureType: 'subtestsFailed'
+  error: '1 subtest failed'
+  ...
+# Subtest: throws
+not ok 2 - throws
+  ---
+  location: '/x/wt/tests/b.test.mjs:3:1'
+  failureType: 'testCodeFailure'
+  error: 'boom'
+  ...
+# Subtest: /x/wt/tests/c.test.mjs
+not ok 3 - /x/wt/tests/c.test.mjs
+  ---
+  failureType: 'testCodeFailure'
+  error: 'test failed'
+  ...
+ok 4 - fine
+# fail 3
+# skipped 0
+# todo 0
+# duration_ms 372375
+`;
+  const f = failedTests(tap, root);
+  assert.deepEqual(f, [
+    {file: "tests/a.test.mjs", test: "inner fails", error: "one is not two"},
+    {file: "tests/b.test.mjs", test: "throws", error: "boom"},
+    {file: "tests/c.test.mjs", test: "tests/c.test.mjs", error: "test failed"}]);
+  assert.equal(failureSummary(f, 2), "tests/a.test.mjs (1 failed): inner fails: one is not two; tests/b.test.mjs (1 failed): throws: boom; and 1 more files");
+  assert.equal(failureSummary([...f, {file: "tests/a.test.mjs", test: "two", error: "x"}]),
+    "tests/a.test.mjs (2 failed): inner fails: one is not two; tests/b.test.mjs (1 failed): throws: boom; tests/c.test.mjs (1 failed): test failed");
+  assert.deepEqual(failedTests("# skipped 0\n# todo 0\n# duration_ms 372375\n"), []);
 });

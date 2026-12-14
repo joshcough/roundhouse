@@ -22,7 +22,7 @@ public enum AppRelay {
     }
 }
 
-/// Settings › the AI's bridge, the same in every app (Josh #522): the profiles (ProfilesView) with "Add profile" →
+/// Settings › the AI's bridge, the same in every app (msg #522): the profiles (ProfilesView) with "Add profile" →
 /// "Pair through relay (scan QR)" or "Direct address", and for a live relay profile its pairing line and the scan sheet
 /// (PhoneApprovalsView: the code to type at the Mac, then Device approvals). `switched` runs after the live profile
 /// changed (the app reloads whatever it holds from the old bridge).

@@ -13,14 +13,15 @@ import {spawnWatcher, killWatcher, exited} from "./helpers/watcher.mjs";
 import {peerConfig, peerWrite, peerDrain, hourLimit, PEER_INBOX} from "../bridge/peer.mjs";
 import {formatRows} from "../tools/ear-core.mjs";
 import {profileFree} from "./helpers/profile-free.mjs";
+import {stopProc} from "./helpers/bridge-proc.mjs";
 
 const RUN = new URL("./helpers/run-bridge.mjs", import.meta.url).pathname;
 const sleep = ms => new Promise(r => setTimeout(r, ms));
-async function bridge(t, dir, peersFile) {
+async function bridge(kids, dir, peersFile) {
   const port = testPort();
   const env = {...profileFree(), BRIDGE_UPSTREAMS: "none=http://127.0.0.1:9", BRIDGE_PEERS_FILE: peersFile, BRIDGE_PEER_POLL_MS: "150"};
   const child = spawn(process.execPath, [RUN, "--port", String(port), "--jobs-dir", path.join(dir, "jobs"), "--no-claude"], {env, stdio: ["ignore", "pipe", "pipe"]});
-  t.after(() => child.kill("SIGKILL"));
+  kids.push(child);
   let out = ""; child.stdout.on("data", d => { out += d; }); child.stderr.on("data", d => { out += d; });
   await bridgeUp(child, () => out);
   const B = "http://127.0.0.1:" + port;
@@ -34,11 +35,13 @@ async function until(f, ms = 8000) { const end = Date.now() + ms; for (;;) { con
 
 async function pair(t) {
   const root = fs.mkdtempSync(path.join(tmpdir(), "nr-peer-"));
-  t.after(() => fs.rmSync(root, {recursive: true, force: true, maxRetries: 10}));
+  // one hook: both bridges gone first, then their folders (they write there every 150 ms; see stopProc)
+  const kids = [];
+  t.after(async () => { await Promise.all(kids.map(stopProc)); fs.rmSync(root, {recursive: true, force: true, maxRetries: 10}); });
   const pf = path.join(root, "peers.json");
   fs.mkdirSync(path.join(root, "h", "jobs", "state"), {recursive: true}); fs.mkdirSync(path.join(root, "w", "jobs", "state"), {recursive: true});
   fs.writeFileSync(pf, JSON.stringify({peers: {home: path.join(root, "h", "jobs", "state"), lab: path.join(root, "w", "jobs", "state")}}));
-  const home = await bridge(t, path.join(root, "h"), pf), work = await bridge(t, path.join(root, "w"), pf);
+  const home = await bridge(kids, path.join(root, "h"), pf), work = await bridge(kids, path.join(root, "w"), pf);
   return {root, pf, home, work};
 }
 

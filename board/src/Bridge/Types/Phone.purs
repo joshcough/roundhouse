@@ -67,13 +67,13 @@ qrRuns rows = concat (mapWithIndex row rows)
 -- | The one line the board shows for it.
 phoneLine :: Phone -> String
 phoneLine p = case p.paired, p.pairing of
-  _, Just { state: "confirm" } -> "A phone answered the pairing code: type the code its screen shows into the Mac's dialog."
+  _, Just { state: "confirm" } -> "A device answered the pairing code: type the code its screen shows into the Mac's dialog."
   _, Just { state: "failed", why } -> "Pairing failed: " <> why <> "."
   _, Just { state: "cancelled", why } -> "Pairing cancelled: " <> why <> "."
   _, Just { state: "expired" } -> "The pairing code expired. Pair again if you want to."
   Just ph, _ -> "Paired with " <> ph.name <> " (code " <> ph.code <> "). Claude's requests go to it."
-  Nothing, Just { state: "waiting" } -> "Scan this code with the Roundhouse app on your phone (it works for 5 minutes)."
-  Nothing, _ -> "No phone is paired yet. Pair one to answer Claude's requests from it."
+  Nothing, Just { state: "waiting" } -> "Scan this code with the Roundhouse app on your iPhone or iPad (it works for 5 minutes)."
+  Nothing, _ -> "No device is paired yet. Pair one to answer Claude's requests from it."
 
 -- | "Relay today: 12,345 requests (12.3% of the free daily limit)".
 usageLine :: Usage -> String
@@ -82,7 +82,7 @@ usageLine u = "Relay today: " <> grouped u.today <> " requests (" <> pctText u.p
 -- | The words under it at 80% and 95% (Cloudflare resets the count at 00:00 UTC); Nothing below 80%.
 usageWarning :: Usage -> Maybe String
 usageWarning u = case u.level of
-  "error" -> Just ("The relay has used " <> pctText u.pct <> "% of Cloudflare's free " <> grouped u.limit <> " requests for today. When they run out, the app's board and phone approvals stop until 00:00 UTC; prompts stay on the Mac.")
+  "error" -> Just ("The relay has used " <> pctText u.pct <> "% of Cloudflare's free " <> grouped u.limit <> " requests for today. When they run out, the app's board and device approvals stop until 00:00 UTC; prompts stay on the Mac.")
   "warn" -> Just ("The relay has used " <> pctText u.pct <> "% of Cloudflare's free " <> grouped u.limit <> " requests for today. The count resets at 00:00 UTC.")
   _ -> Nothing
 

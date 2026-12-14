@@ -163,7 +163,7 @@ struct OldBridgeView: View {
                     }
                     .accessibilityIdentifier("shell.oldBridge.settings")
                     Button { relay = true } label: {
-                        Text("Phone relay").foregroundStyle(RoundhouseTheme.text).padding(.horizontal, 16).frame(minHeight: 44)
+                        Text("Device relay").foregroundStyle(RoundhouseTheme.text).padding(.horizontal, 16).frame(minHeight: 44)
                             .background(RoundedRectangle(cornerRadius: 10).fill(RoundhouseTheme.panel)
                                 .overlay(RoundedRectangle(cornerRadius: 10).stroke(RoundhouseTheme.grid, lineWidth: 1)))
                     }
@@ -230,6 +230,7 @@ struct OldBridgeView: View {
                 }
                     .toolbar { ToolbarItem(placement: .confirmationAction) { Button("Done") { settings = false } } }
             }
+            .settingsPageSizing()
             .roundhouseTheme(forceDark: true)
         }
         // a card's push tap opens the sheet here too (C3-6)

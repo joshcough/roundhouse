@@ -13,8 +13,8 @@
   "settings": [
    {
     "key": "phoneRelay",
-    "label": "Approve Claude's requests from my phone",
-    "help": "When Claude asks to do something, your paired phone gets the question and you can answer yes or no there.",
+    "label": "Approve Claude's requests from my device",
+    "help": "When Claude asks to do something, your paired iPhone or iPad gets the question and you can answer yes or no there.",
     "type": "bool",
     "value": false,
     "source": "default",
@@ -26,8 +26,8 @@
    },
    {
     "key": "phoneRelayBoard",
-    "label": "Use the whole app from my phone (through the relay)",
-    "help": "Chat, to-dos and notes work on your phone through the relay, with no Tailscale or home network. Needs the one above and your own relay server.",
+    "label": "Use the whole app from my device (through the relay)",
+    "help": "Chat, to-dos and notes work on your iPhone or iPad through the relay, with no Tailscale or home network. Needs the one above and your own relay server.",
     "type": "bool",
     "value": false,
     "source": "default",
@@ -40,7 +40,7 @@
    {
     "key": "phoneRelayUrl",
     "label": "Relay server",
-    "help": "Your Cloudflare relay (or ntfy.sh when empty): it carries messages between this Mac and your phone. You won't need to change this.",
+    "help": "Your Cloudflare relay (or ntfy.sh when empty): it carries messages between this Mac and your device. You won't need to change this.",
     "type": "url",
     "value": "",
     "source": "default",

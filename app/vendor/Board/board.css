@@ -632,9 +632,12 @@ button.attach:disabled { opacity: .5; cursor: default; }
 .gear-btn svg { display: block; }
 .gear-dot { position: absolute; top: 2px; right: 3px; width: 8px; height: 8px; border-radius: 50%; border: 1px solid var(--panel2); background: var(--gold); }
 .gear-dot.problem, .gear-dot.budget-out { background: var(--bad); }
-.settings { position: fixed; inset: 0; z-index: 60; } /* over the page's notify button (z-index 50) */
-.settings-backdrop { position: absolute; inset: 0; background: rgba(5, 8, 16, .55); }
-.settings-panel { position: absolute; top: 0; right: 0; bottom: 0; width: 380px; max-width: 100%; background: var(--panel); border-left: 1px solid var(--grid); padding: 12px 20px 20px; overflow-y: auto; box-shadow: -8px 0 24px rgba(0, 0, 0, .4); }
+/* msg #495 (to-do #327): Settings is a full-window page over the panes (they stay mounted underneath, so Close or Esc
+   finds them as they were); the sections sit side by side when there is room, one column on a phone */
+.settings { position: fixed; inset: 0; z-index: 60; background: var(--bg); overflow-y: auto; } /* over the page's notify button (z-index 50) */
+.settings-panel { max-width: 1100px; margin: 0 auto; padding: 12px 24px 32px; }
+.settings-sections { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(360px, 100%), 1fr)); gap: 0 40px; align-items: start; }
+@media (max-width: 600px) { .settings-panel { padding: 8px 14px 24px; } }
 .settings-head { display: flex; align-items: center; justify-content: space-between; }
 .settings-head h2 { font-size: 16px; margin: 8px 0; }
 .settings-section { border-top: 1px solid var(--grid); padding: 12px 0; }
@@ -648,11 +651,17 @@ button.attach:disabled { opacity: .5; cursor: default; }
 /* to-do #290: Settings, Bridge: each setting with where its value comes from and when it applies; Restart bridge; the rest */
 .bridge-setting { margin: 0 0 10px; }
 .bridge-row { display: flex; align-items: center; gap: 6px; flex-wrap: wrap; }
-.bridge-row input[type=url] { flex: 1 1 180px; min-width: 0; background: var(--panel2); color: var(--text); border: 1px solid var(--grid); border-radius: 6px; padding: 5px 8px; font: inherit; }
-.bridge-row input:disabled { opacity: .6; }
-.bridge-note { font-size: 12px; margin: 2px 0 0 22px; }
-.bridge-row .bridge-label { flex: 1 1 0; min-width: 0; } /* a long label wraps beside its box, never under it */
-.bridge-row input[type=checkbox] { flex: none; margin: 0 4px 0 2px; }
+/* to-do #327: a grid, not a wrapping flex row, so a long label wraps beside its box at every width, never under it */
+.bridge-row.bridge-bool { display: grid; grid-template-columns: auto minmax(0, 1fr); align-items: start; gap: 0 8px; cursor: pointer; }
+.bridge-bool input[type=checkbox] { margin: 3px 0 0 2px; }
+/* the relay address: label above, the whole address below (a textarea that wraps; msg #495 had it cut off) */
+.bridge-row.bridge-url { display: block; }
+.bridge-url label { display: block; margin: 0 0 4px; }
+.bridge-url textarea { display: block; box-sizing: border-box; width: 100%; resize: none; field-sizing: content; overflow-wrap: anywhere; word-break: break-all; background: var(--panel2); color: var(--text); border: 1px solid var(--grid); border-radius: 6px; padding: 5px 8px; font: inherit; }
+.bridge-url .chip { margin: 6px 0 0; }
+.bridge-row input:disabled, .bridge-row textarea:disabled { opacity: .6; }
+.bridge-note { font-size: 12px; margin: 2px 0 0 23px; } /* under the label, not the box */
+.bridge-url ~ .bridge-note { margin-left: 0; }
 .bridge-pending { color: var(--warn); font-weight: 600; } /* a saved change waits for Restart bridge (#312) */
 .bridge-more { margin: 12px 0 0; font-size: 13px; }
 .bridge-more summary { cursor: pointer; color: var(--dim); }

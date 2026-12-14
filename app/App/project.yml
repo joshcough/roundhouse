@@ -141,13 +141,16 @@ targets:
   RoundhouseChatTests:
     type: bundle.unit-test
     platform: iOS
-    sources: [Tests]
+    # BridgeChat comes from the host app alone (to-do #316). Linking BridgeChat or BridgeChatTestSupport here made Xcode load a
+    # second BridgeChat framework next to the app's: every class twice ("implemented in both"), and the app's code read a
+    # BridgeClient the tests made with the other copy's layout, crashing the test host in DictationRefiner.begin. So the test
+    # support sources are compiled into this bundle, `import BridgeChat` resolves the app's module, and
+    # BridgeChatLinkTests fails if a second copy ever comes back. tests/app-project.test.mjs guards this list.
+    sources:
+      - Tests
+      - ../vendor/BridgeChat/Sources/BridgeChatTestSupport
     dependencies:
       - target: RoundhouseChat
-      - package: BridgeChat
-        product: BridgeChat
-      - package: BridgeChat
-        product: BridgeChatTestSupport
     settings:
       base:
         PRODUCT_BUNDLE_IDENTIFIER: com.joshcough.nightroll.chat.tests

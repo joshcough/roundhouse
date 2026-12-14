@@ -12,7 +12,7 @@ import {fileURLToPath} from "node:url";
 import {liveTry, livePassed, liveBuild, readRecords, testedFile, main as liveMain} from "../tools/live.mjs";
 import {runSuite, promote, suiteNeeded} from "../tools/live-suite.mjs";
 import {mergePass, beatLabel} from "../tools/live-merge.mjs";
-import {testsFor, buildsFor, failingTests, fastTier, fastFile, ALWAYS} from "../tools/live-fast.mjs";
+import {testsFor, buildsFor, failingTests, errorLines, fastTier, fastFile, ALWAYS} from "../tools/live-fast.mjs";
 
 const ROOT = path.join(path.dirname(fileURLToPath(import.meta.url)), "..");
 const BASE = realpathSync(mkdtempSync(path.join(tmpdir(), "rh-live-try-")));
@@ -198,6 +198,9 @@ test("the fast tier's map: changed tests, tests named for or naming a changed fi
   assert.deepEqual(buildsFor(["swift/Sources/A.swift", "app/vendor/BridgeChat/Sources/B.swift", "app/App/Sources/C.swift"]).map(b => b.name),
     ["swift build (app/vendor/BridgeChat)", "swift build (swift)", "app compile (no simulator)"]);
   assert.ok(!JSON.stringify(buildsFor(["app/App/Sources/C.swift"])).includes("test"), "no simulator test run in the tier");
+  assert.equal(errorLines("noise\n/x/A.swift:3:1: error: cannot find 'Y' in scope\nmore\n** BUILD FAILED **"), "/x/A.swift:3:1: error: cannot find 'Y' in scope");
+  assert.equal(errorLines("a\nb\nc\nd"), "b | c | d", "no error line: the last lines");
+  assert.ok(buildsFor(["app/App/Sources/C.swift"]).at(-1).args[1].includes("Secrets.swift"), "the uncommitted Secrets.swift is made as unittest.sh makes it");
   assert.deepEqual(failingTests("ok 1 - a\nnot ok 2 - b # TODO\n  not ok 3 - c\nnot ok 4 - b"), ["b", "c"]);
 });
 

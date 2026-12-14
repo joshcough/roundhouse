@@ -74,9 +74,18 @@ export function buildsFor(changed, exists = () => true) {
   }
   for (const p of [...pkgs].sort()) steps.push({name: `swift build (${p})`, cmd: "swift", args: ["build"], cwd: p});
   if (changed.some(f => f.startsWith("app/App/")) && exists("app/App/project.yml")) {
-    steps.push({name: "app compile (no simulator)", cmd: "sh", args: ["-c", "xcodegen generate >/dev/null && xcodebuild -project RoundhouseChat.xcodeproj -scheme RoundhouseChat -destination 'generic/platform=iOS Simulator' -derivedDataPath build/fast build CODE_SIGNING_ALLOWED=NO -quiet"], cwd: "app/App"});
+    // as tools/unittest.sh builds it (Secrets.swift is not committed; CI's ARCHS=arm64), but only compiled: no simulator
+    steps.push({name: "app compile (no simulator)", cmd: "sh", args: ["-c", "[ -f Sources/Secrets.swift ] || printf 'enum Secrets {\\n    static let bridgeURL: String? = nil\\n}\\n' > Sources/Secrets.swift; " +
+      "xcodegen generate >/dev/null && xcodebuild -project RoundhouseChat.xcodeproj -scheme RoundhouseChat -destination 'generic/platform=iOS Simulator' -derivedDataPath build/fast build CODE_SIGNING_ALLOWED=NO ARCHS=arm64 COMPILER_INDEX_STORE_ENABLE=NO -quiet"], cwd: "app/App"});
   }
   return steps;
+}
+
+// A failed build's first error lines (compilers' "error:"), else its last lines; short, for one line of output.
+export function errorLines(text, max = 3) {
+  const lines = String(text).split("\n").map(l => l.trim()).filter(Boolean);
+  const errs = [...new Set(lines.filter(l => /\berror\b[:\]]/i.test(l) && l.length < 400))];
+  return (errs.length ? errs.slice(0, max) : lines.slice(-max).map(l => l.slice(0, 300))).join(" | ");
 }
 
 // The failing tests named in node --test's output ("not ok N - name" lines, deepest first), at most `max`.
@@ -107,7 +116,7 @@ export function fastTier(dir, {base = "origin/main", log = () => {}, runStep, ru
     log(`fast: ${b.name}`);
     const r = runStep ? runStep(b, root) : run(NICE[0], [...NICE.slice(1), b.cmd, ...b.args], path.join(root, b.cwd));
     out.push(`== ${b.name}\n${r.out}\n${r.err}`);
-    if (!r.ok) return res(false, {failed: [b.name], why: `${b.name} failed: ${(r.err || r.out).split("\n").filter(Boolean).slice(-3).join(" | ")}`});
+    if (!r.ok) return res(false, {failed: [b.name], why: `${b.name} failed: ${errorLines(r.out + "\n" + r.err)}`});
   }
   log(`fast: ${tests.length} test file${tests.length === 1 ? "" : "s"}: ${tests.map(t => path.basename(t, ".test.mjs")).join(", ")}`);
   const r = runTests ? runTests(tests, root) : run(NICE[0], [...NICE.slice(1), "sh", "tools/test-clean-home.sh", ...tests], root);
@@ -127,7 +136,7 @@ export function main(argv) {
   try {
     const r = fastTier(path.resolve(dir), {base: i < 0 ? undefined : argv[i + 1], log: s => console.log(s)});
     console.log(r.ok ? `fast tier passed on ${r.sha.slice(0, 9)} (stamped for tools/live.sh --try)` : `fast tier failed on ${r.sha.slice(0, 9)}: ${r.why}`);
-    if (!r.ok) console.log(r.log.split("\n").slice(-60).join("\n"));
+    if (!r.ok) console.log(r.log.split("\n").filter(l => l.length < 400).slice(-40).join("\n"));
     return r.ok ? 0 : 1;
   } catch (e) { console.error("live-fast: " + e.message); return 1; }
 }

@@ -71,9 +71,20 @@ export function registerRepo(repo, {file = registryFile(), now = new Date()} = {
   return true;
 }
 
+// A repo whose commit carries tools/test-clean-home.sh (Roundhouse) records a pass only for a commit that script ran the
+// whole suite on: it stamps <git common dir>/live/tested/<sha>. So --passed cannot claim a run that skipped a test CI runs
+// (to-do #419: a CHANGELOG line failed CI's scrub test after a "passed locally"). Repos without the script are trusted.
+export const STAMPER = "tools/test-clean-home.sh";
+export const testedFile = (repo, sha) => path.join(path.dirname(liveFile(repo)), "tested", sha);
+export function testedStamp(repo, sha) {
+  if (!git(repo, "cat-file", "-e", `${sha}:${STAMPER}`).ok) return true;
+  return fs.existsSync(testedFile(repo, sha));
+}
+
 export function livePassed(repo, branch, sha, {worktree, step, now = new Date()} = {}) {
   if (!branch || !sha) throw new Error("--passed needs <branch> <sha>");
   const full = must(git(repo, "rev-parse", "--verify", sha + "^{commit}"), "no commit " + sha);
+  if (!testedStamp(repo, full)) throw new Error(`no whole-suite pass recorded for ${full.slice(0, 9)}: run ${STAMPER} on that commit, with no uncommitted change, then --passed again (a hand-run or partial suite is not what CI runs)`);
   const rec = {sha: full, at: now.toISOString()};
   if (worktree) rec.worktree = worktree;
   if (step != null) { const n = Number(step); if (!Number.isInteger(n) || n < 1) throw new Error("--step needs a step number from 1"); rec.step = n; }

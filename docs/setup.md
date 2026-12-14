@@ -268,6 +268,10 @@ tools/update-live.sh <checkout> <repo>   # point a bridge checkout at <repo>'s l
 node tools/live-merge.mjs [<repo>...] [--recorded] [--every 120]   # background loop: merge green PRs, drop red ones, rebuild live
 ```
 
+- In a repo that has `tools/test-clean-home.sh` (Roundhouse), `--passed` refuses a commit that script has not run the
+  whole suite on (no shard or name filter, no uncommitted change to a tracked file): a whole-suite pass stamps
+  `.git/live/tested/<sha>`, so "passed locally" is always the suite CI runs, on that exact commit. Repos without the
+  script are taken at their word.
 - Records sit in the repo's `.git/live/passed.json`. `--build` merges them oldest first and skips, with the reason, any
   whose PR has a newer head than the one that passed, has no PR, or conflicts with what is already in `live`. A merged
   or closed PR drops out (main has it, or it is gone). `--build` never pushes and never merges a PR, and never touches

@@ -72,6 +72,28 @@ test("--passed records the full sha in the repo's common git dir, also from a wo
   assert.throws(() => livePassed(repo, "feat", "0000000"), /no commit/);
 });
 
+test("a repo with tools/test-clean-home.sh: --passed needs that script's whole-suite pass on exactly that commit (to-do #419)", () => {
+  const {repo} = world();
+  G(repo, "checkout", "-q", "-b", "stamped", "origin/main");
+  for (const f of ["tools/test-clean-home.sh", "tests/helpers/node-on-path.mjs"]) { mkdirSync(path.dirname(path.join(repo, f)), {recursive: true}); writeFileSync(path.join(repo, f), readFileSync(path.join(ROOT, f))); }
+  chmodSync(path.join(repo, "tools/test-clean-home.sh"), 0o755);
+  writeFileSync(path.join(repo, "tests/ok.test.mjs"), 'import test from "node:test"; test("ok", () => {});\n');
+  G(repo, "add", "."); G(repo, "commit", "-q", "-m", "suite");
+  const sha = G(repo, "rev-parse", "HEAD"), clean = args => spawnSync(path.join(repo, "tools/test-clean-home.sh"), args, {encoding: "utf8"});
+  assert.throws(() => livePassed(repo, "stamped", sha), /no whole-suite pass recorded/, "a claim with no run is refused");
+  assert.equal(clean(["--test-shard=1/3"]).status, 0);
+  assert.throws(() => livePassed(repo, "stamped", sha), /no whole-suite pass recorded/, "a shard is not the whole suite");
+  writeFileSync(path.join(repo, "base.txt"), "edited, not committed\n");
+  assert.match(clean([]).stderr, /no stamp/);
+  assert.throws(() => livePassed(repo, "stamped", sha), /no whole-suite pass recorded/, "a dirty tree is not that commit");
+  G(repo, "checkout", "-q", "base.txt");
+  assert.match(clean(["--test-concurrency=1"]).stderr, /stamped/);
+  assert.equal(livePassed(repo, "stamped", sha).sha, sha);
+  const next = commit(repo, "b.txt", "b\n", "later");
+  assert.throws(() => livePassed(repo, "stamped", next), /no whole-suite pass recorded/, "a later commit needs its own run");
+  G(repo, "checkout", "-q", "main");
+});
+
 test("--build: origin/main + passed open PRs at their sha, oldest first; conflicts, moved heads and missing PRs skipped; merged ones dropped; nothing pushed", () => {
   const {origin, repo} = world();
   const a = branch(repo, "a", "a.txt", "a\n");

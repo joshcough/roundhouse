@@ -211,7 +211,7 @@ test("inside tmux: the button is greyed with the reason mid-turn, types /compact
   const r = await b.keyed("POST", "/v1/session/compact", {});
   assert.equal(r.status, 200, r.text); assert.equal(r.json.ok, true);
   assert.deepEqual(b.sends().map(a => a.slice(0, 2).concat(a.slice(3))), [["-S", "/tmp/fake-tmux-sock", "-t", "%3", "-l", "/compact"], ["-S", "/tmp/fake-tmux-sock", "-t", "%3", "Enter"]]);
-  assert.match(b.out(), /compact \(board\): typed \/compact into tmux pane %3/);
+  await until(() => /compact \(board\): typed \/compact into tmux pane %3/.test(b.out())); // stdout can trail the HTTP answer
 });
 
 test("a running worker or an open question greys it with the reason", async t => {
@@ -237,7 +237,7 @@ test("the setting: once a worker finishes and Claude has read its report, the br
   assert.deepEqual(b.sends(), [], "Claude has not had a turn since the worker finished");
   await b.hook("UserPromptSubmit"); await b.hook("Stop");
   await until(() => b.sends().length === 2);
-  assert.match(b.out(), /compact \(all work finished\)/);
+  await until(() => /compact \(all work finished\)/.test(b.out())); // the fake tmux logs Enter before the bridge prints its line
   await sleep(800);
   assert.equal(b.sends().length, 2, "once: no new work, no second compact");
 });

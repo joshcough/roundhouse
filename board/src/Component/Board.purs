@@ -57,7 +57,7 @@ import Component.ConnHelpers (connState)
 import Component.Reconnect (refetchAfter)
 import Component.ChangesHelpers (FixError, Source, fixErrorCleared, fixSendOk, hiddenText, sourceLine, visible)
 import Component.RowActions (todoReply)
-import Component.ChatHelpers (Reply, agentReply, changeReply, replyBody, ReturnKey(..), SendPlan(..), dictatedDraft, sendPlan, maxChars, keepReactions, lastNoteReply, mergeRows, newestNoteT, noteImages, noteReaction, oldestT, reactionAfter, replyChip, returnKey, setReaction, unseen)
+import Component.ChatHelpers (Reply, agentReply, changeReply, replyBody, ReturnKey(..), afterSent, SendPlan(..), dictatedDraft, sendPlan, maxChars, keepReactions, lastNoteReply, mergeRows, newestNoteT, noteImages, noteReaction, oldestT, reactionAfter, replyChip, returnKey, setReaction, unseen)
 import Component.ChatPanel as ChatPanel
 import Component.GraphPanel as GraphPanel
 import Component.RowActions as RowActions
@@ -99,7 +99,7 @@ import Halogen.HTML.Properties as HP
 import Halogen.Query.Event as HQE
 import Routing.Hash (getHash, setHash)
 import Utils.Build (buildStamp)
-import Utils.Dom (Box, boundingRect, capturePointer, copyText, focusById, inLaneMenu, onControl, pointerButton, pointerButtons, pointerX, pointerY, flashById, scrollIntoViewById, setVar)
+import Utils.Dom (Box, boundingRect, touchKeyboard, capturePointer, copyText, focusById, inLaneMenu, onControl, pointerButton, pointerButtons, pointerX, pointerY, flashById, scrollIntoViewById, setVar)
 import Utils.Keys (KeyAction(..), keyList, keyToAction)
 import Utils.Prefs as Prefs
 import Web.DOM.Element as Element
@@ -1231,11 +1231,13 @@ handleAction = case _ of
   DraftInput d -> do
     H.modify_ _ { draft = d }
     liftEffect (Prefs.set "draft" d)
-  ComposerKey e -> case returnKey { key: KE.key e, shift: KE.shiftKey e, composing: KE.isComposing e } of
-    SendIt -> do
-      liftEffect (preventDefault (KE.toEvent e))
-      handleAction Send
-    _ -> when (KE.key e == "Escape") blur
+  ComposerKey e -> do
+    touch <- liftEffect touchKeyboard
+    case returnKey { key: KE.key e, shift: KE.shiftKey e, composing: KE.isComposing e, touch } of
+      SendIt -> do
+        liftEffect (preventDefault (KE.toEvent e))
+        handleAction Send
+      _ -> when (KE.key e == "Escape") blur
   Send -> do
     s0 <- H.get
     if not s0.native || s0.sending then handleAction SendNow
@@ -1263,8 +1265,9 @@ handleAction = case _ of
       case r of
         Right _ -> do
           for_ s.shots \sh -> dropImageUrl sh.url
-          H.modify_ \st -> st { sending = false, draft = "", sendError = Nothing, atBottom = true, replying = Nothing, shots = filter (\x -> not (elem x.n (map _.n s.shots))) st.shots }
-          liftEffect (Prefs.set "draft" "")
+          -- msg #660: only what went leaves the box; words typed while it was on its way stay
+          st' <- H.modify \st -> st { sending = false, draft = afterSent s.draft st.draft, sendError = Nothing, atBottom = true, replying = Nothing, shots = filter (\x -> not (elem x.n (map _.n s.shots))) st.shots }
+          liftEffect (Prefs.set "draft" st'.draft)
           round [ PollThread ]
           toBottom
         Left e -> do

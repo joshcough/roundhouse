@@ -69,6 +69,7 @@ export function seed(port) {
     writeFileSync(file, JSON.stringify({host: fx.host, lists: fx.lists}));
     run("--jira-sync-file", file);
   } finally { rmSync(jiraDir, {recursive: true, force: true}); }
+  run("--say", "A long word that must wrap on a phone: Supercalifragilisticexpialidocious_and_more https://example.com/a/very/long/path/that/never/breaks/at/all/ever and `const aVeryLongIdentifierName = someFunctionCall(withArguments, andMoreArguments)`", "--app", "chat");
   run("--say", "Morning. Two builds are running; the Piano one needs your App Store record first. https://example.org/notes", "--app", "chat");
   run("--status", "signing the Piano build", "--app", "chat");
   // a question card, as the AskUserQuestion hook posts it (a program on this Mac: no browser headers)

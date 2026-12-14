@@ -6,7 +6,7 @@
 //   node board/tools/shots.mjs <port> --stack <out dir>  (narrow windows: the automatic arrangement; exit 1 on a failure)
 //   node board/tools/shots.mjs <port> --narrow <out dir>  (narrow lanes on a touch screen and a phone: row titles keep their width; exit 1 on a failure)
 //   node board/tools/shots.mjs <port> --composer <out dir>  (the chat box beside the app's Speak in a narrow lane; exit 1 on a failure)
-//   node board/tools/shots.mjs <port> --focus <out dir>  (a phone 320-440 px with the message box focused: 16 px text, no sideways scroll; exit 1 on a failure)
+//   node board/tools/shots.mjs <port> --focus <out dir>  (a phone 320-440 px with the message box focused: 16 px text, no sideways scroll with a long unbroken word in the box and in a note, Return a new line; exit 1 on a failure)
 //   node board/tools/shots.mjs <port> --check   (the lanes on the real page: routes, the lanes' graph mode, a narrow window; exit 1 on a failure)
 // Each state is a board.lanes value put in the throwaway profile's localStorage before the load. Prints, per picture,
 // the lanes on screen with their measured left edges and widths, so a sweep can be checked without opening every file.
@@ -516,7 +516,7 @@ async function focusRun(port, out) {
       const c = JSON.parse(await b.evalJs(`JSON.stringify(document.getElementById("composer").getBoundingClientRect())`));
       await b.send("Input.dispatchTouchEvent", {type: "touchStart", touchPoints: [{x: c.x + c.width / 2, y: c.y + c.height / 2}]});
       await b.send("Input.dispatchTouchEvent", {type: "touchEnd", touchPoints: []});
-      await b.evalJs(`(() => { const t = document.getElementById("composer"); t.value = "a long line of text that would run on and on past the right edge of a phone screen"; t.dispatchEvent(new Event("input", {bubbles: true})); })()`);
+      await b.evalJs(`(() => { const t = document.getElementById("composer"); t.value = "a long line of text that would run on and on past the right edge of a phone screen and then one word with no break https://example.com/a/very/long/path/that/never/breaks/at/all"; t.dispatchEvent(new Event("input", {bubbles: true})); })()`);
       await sleep(400);
       const m = JSON.parse(await b.evalJs(MEASURE));
       const f = path.join(out, `focus-${w}.png`);
@@ -525,6 +525,12 @@ async function focusRun(port, out) {
       say(m.coarse && m.focus === "composer" && m.font >= 16 && m.small.length === 0 && m.sideways <= 0 && inside && m.send,
         `${w} px, box focused: text ${m.font} px, no field under 16 px, sideways ${m.sideways} px, box ${m.box && m.box.w} px, Send at ${m.send && m.send.x + m.send.w}/${m.vw}`, m);
       console.log(`       picture ${f}`);
+      // msgs #657-#659: the phone keyboard's Return is a new line in the box, never a send
+      const before = await b.evalJs(`document.getElementById("composer").value`);
+      for (const type of ["keyDown", "keyUp"]) await b.send("Input.dispatchKeyEvent", {type, key: "Enter", code: "Enter", windowsVirtualKeyCode: 13, ...(type === "keyDown" ? {text: "\r"} : {})});
+      await sleep(600);
+      const after = await b.evalJs(`document.getElementById("composer").value`);
+      say(after.startsWith(before) && after.includes("\n"), `${w} px: Return on the phone keyboard made a new line and sent nothing`, {before, after});
     }
     await b.evalJs(`(() => { try { localStorage.clear(); } catch (e) {} })()`);
   } finally { await b.close(); }

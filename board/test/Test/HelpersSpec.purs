@@ -11,7 +11,7 @@ import Component.BoardHelpers (Pane(..), Poll(..), boardView, nextPolls)
 import Component.Lanes (Lane(..))
 import Component.Lanes as Lanes
 import Component.ChangesHelpers (safeUrl)
-import Component.ChatHelpers (Item(..), Piece(..), ReturnKey(..), canSend, composerHeight, composerRows, items, mergeRows, pieces, returnKey, unseen)
+import Component.ChatHelpers (Item(..), Piece(..), ReturnKey(..), afterSent, canSend, composerHeight, composerRows, items, mergeRows, pieces, returnKey, unseen)
 import Data.Argonaut.Core (fromObject, fromString, stringify)
 import Data.Array (filter, length, replicate)
 import Data.Either (Either(..))
@@ -49,9 +49,18 @@ spec = do
       pieces "see https://a.example/x." `shouldEqual` [ Text "see ", Link "https://a.example/x", Text "." ]
       pieces "javascript:alert(1) data:text/html,x" `shouldEqual` [ Text "javascript:alert(1) data:text/html,x" ]
     it "Return sends, Shift-Return makes a line, composing never sends" do
-      returnKey { key: "Enter", shift: false, composing: false } `shouldEqual` SendIt
-      returnKey { key: "Enter", shift: true, composing: false } `shouldEqual` Newline
-      returnKey { key: "Enter", shift: false, composing: true } `shouldEqual` LetBe
+      returnKey { key: "Enter", shift: false, composing: false, touch: false } `shouldEqual` SendIt
+      returnKey { key: "Enter", shift: true, composing: false, touch: false } `shouldEqual` Newline
+      returnKey { key: "Enter", shift: false, composing: true, touch: false } `shouldEqual` LetBe
+    it "msgs #657-#659: on a touch screen's keyboard Return is a new line, never a send (only Send sends)" do
+      returnKey { key: "Enter", shift: false, composing: false, touch: true } `shouldEqual` LetBe
+      returnKey { key: "Enter", shift: true, composing: false, touch: true } `shouldEqual` LetBe
+    it "msg #660: a send's answer takes only the sent words out of the box; words typed meanwhile stay" do
+      afterSent "So the next time we should pass apples" "So the next time we should pass apples security test" `shouldEqual` "security test"
+      afterSent "hi" "hi" `shouldEqual` ""
+      afterSent "hi " "hi" `shouldEqual` ""
+      afterSent "hi there" "hi the" `shouldEqual` ""
+      afterSent "hi" "hello" `shouldEqual` "hello"
     it "sends only real text under the limit, once at a time" do
       canSend { draft: "  ", sending: false } `shouldEqual` false
       canSend { draft: "hi", sending: true } `shouldEqual` false
@@ -76,10 +85,13 @@ spec = do
       stamp 0.0 now (now - 8.0 * 86400000.0) `shouldEqual` "Dec 3, 10:42 AM"
       stamp 0.0 now (now - 365.0 * 86400000.0) `shouldEqual` "Dec 11 2025, 10:42 AM"
       stamp 300.0 now now `shouldEqual` "5:42 AM" -- five hours west
-      let times = map (case _ of
-            Mine x -> x.at <> " | " <> x.full
-            Theirs x -> x.at <> " | " <> x.full
-            Separator s -> "-- " <> s <> " --")
+      let
+        times = map
+          ( case _ of
+              Mine x -> x.at <> " | " <> x.full
+              Theirs x -> x.at <> " | " <> x.full
+              Separator s -> "-- " <> s <> " --"
+          )
       times (items 0.0 now [ msg 1 (now - 3600000.0) "a", note 2 (now - 3540000.0) "b" false ])
         `shouldEqual` [ "-- Today 9:42 AM --", "9:42 AM | Fri Dec 11 2026, 9:42 AM", "9:43 AM | Fri Dec 11 2026, 9:43 AM" ]
     it "starts a new time line at midnight even inside ten minutes" do

@@ -1,5 +1,6 @@
 module Utils.Dom
   ( scrollIntoViewById
+  , touchKeyboard
   , flashById
   , focusById
   , setVar
@@ -39,6 +40,8 @@ foreign import pointerY :: Event -> Number
 foreign import boundingRect :: Element -> Effect Box
 -- | Keeps the chat box fitted to its text (the sizing rule is passed in: content height and cap to height). Once, at start.
 foreign import growComposer :: (Number -> Number -> Number) -> Effect Unit
+-- | A touch screen's own keyboard: no hover and a coarse pointer (an iPhone; an iPad with no trackpad). Read per key.
+foreign import touchKeyboard :: Effect Boolean
 foreign import onControl :: Event -> Boolean
 foreign import pointerButton :: Event -> Int
 foreign import pointerButtons :: Event -> Int

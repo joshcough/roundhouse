@@ -208,6 +208,36 @@ final class BoardShellUITests: XCTestCase {
         XCTAssertEqual(send.frame.width, sendBefore.width, accuracy: 2, "the page did not zoom when the box got focus")
     }
 
+    /// msgs #657-#660 (iPhone): typing to the box's right edge never moves the page sideways, and the keyboard's Return
+    /// is a new line, not a send: one sentence went as three messages when a thumb hit Return. Only Send sends, once.
+    func testTypingToTheEdgeKeepsThePageStillAndReturnNeverSends() throws {
+        if wide { throw XCTSkip("the phone's keyboard: an iPad keeps Return sends with a trackpad") }
+        let app = launch()
+        XCTAssertTrue(app.id("shell.board").waitForExistence(timeout: 15))
+        showChat(app)
+        let box = composer(app)
+        let send = app.webViews.buttons["Send"].firstMatch
+        XCTAssertTrue(send.waitForExistence(timeout: 10))
+        let sendBefore = send.frame
+        box.tap()
+        XCTAssertTrue(app.keyboards.firstMatch.waitForExistence(timeout: 5), "the keyboard came up")
+        box.typeText("So the next time we should pass Apple's supercalifragilisticexpialidocious\nsecurity test")
+        Thread.sleep(forTimeInterval: 1.5)
+        shot("board-shell-composer-typed-to-edge")
+        let screen = app.windows.firstMatch.frame
+        for (name, el) in [("box", box), ("Send", send)] {
+            let f = el.frame
+            XCTAssertTrue(f.minX >= screen.minX - 1 && f.maxX <= screen.maxX + 1, "\(name) inside the screen: \(f) in \(screen)")
+        }
+        XCTAssertEqual(send.frame.minX, sendBefore.minX, accuracy: 2, "the page did not move sideways while typing")
+        XCTAssertFalse(stub.requests(method: "POST", pathPrefix: "/v1/terminal").contains { $0.body.contains("Apple") }, "Return sent nothing")
+        send.tap()
+        waitFor("Send sent the whole sentence as one message") {
+            self.stub.requests(method: "POST", pathPrefix: "/v1/terminal").contains { $0.body.contains("Apple") && $0.body.contains("security test") }
+        }
+        XCTAssertEqual(stub.requests(method: "POST", pathPrefix: "/v1/terminal").filter { $0.body.contains("Apple") }.count, 1, "one message")
+    }
+
     /// Step 4: Speak in the board's composer runs the app's dictation (the scripted engine); its words fill the box, the
     /// native Listening capsule shows while it listens, and Stop (in the page or the capsule) ends it.
     func testSpeakFillsTheBoardsBox() {

@@ -5,6 +5,7 @@ Plain words, what the person sees. When a build ships, "Unreleased" becomes
 the version heading and a fresh "Unreleased" starts.
 
 ## Unreleased
+- On the iPhone the keyboard's Return in the message box makes a new line instead of sending half a sentence; tap Send to send. Words typed while a message is still sending are no longer lost.
 - Tapping the message box no longer zooms the page in and pushes Send off the right edge of the iPhone (to-do #410); the box, the clip, Speak and Send stay on screen with the keyboard up.
 - One Settings, the board's (to-do #352): the gear at the bottom left is gone. The board's own gear (top right) opens Settings with **Profiles** first (Use, Edit, Delete, and **Add profile**: "Relay (scan QR)" or "Direct address"), then Devices, Bridge and **This device** (notifications, dictation). Your profiles and pairings are the ones you had (nothing to pair again). Bridge changes and Forget are made right there, each with Face ID. The profile chip is in the board's header, and the relay button shows only while prompts wait. The page shown when a bridge is too old opens the same Settings.
 - Over the relay, the app reconnects by itself when its connection went quiet (for example after the bridge restarted while the iPad slept) instead of showing "Bridge not answering" until you reopen it, and says **Update the app** when the bridge is newer than it understands (to-do #333).

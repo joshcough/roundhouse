@@ -111,11 +111,14 @@ public final class BridgeAdminModel: ObservableObject {
 
     /// Forget one paired device (to-do #341): signed with Face ID like a setting (admin op "forget"). Forgetting this
     /// device itself also drops its own pairing here once the bridge has answered.
-    public func forget(_ d: BridgeSettingsInfo.Device) async {
+    public func forget(_ d: BridgeSettingsInfo.Device) async { await forget(id: d.id) }
+
+    /// The same by the device's pairing id (the board's Devices, to-do #352).
+    public func forget(id: String) async {
         busy = true; defer { busy = false }
-        let mine = d.id == link.paired?.channel.pid
+        let mine = id == link.paired?.channel.pid
         do {
-            let a = try await link.admin(op: "forget", args: ["id": d.id])
+            let a = try await link.admin(op: "forget", args: ["id": id])
             guard a.status == 200 else { error = Self.message(a) ?? "Not forgotten."; return }
             error = nil
             if mine { link.forget(); info = nil; return }

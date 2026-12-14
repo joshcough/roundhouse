@@ -158,6 +158,23 @@ final class ProfilesTests: XCTestCase {
         XCTAssertEqual(store.saved?.profiles.count, 3)
     }
 
+    /// The board's Edit (to-do #352): the live profile's address and token go where the app reads them; another
+    /// profile's stay in its copy; nil keeps each.
+    func testUpdateEditsTheLiveOneWhereTheAppReadsIt() {
+        let p = BridgeProfiles(store: store, defaults: defaults, link: makeLink())
+        let home = p.addDirect(name: "Home", url: "https://home.test:8787", token: "t1")
+        XCTAssertTrue(p.update(home.id, name: "House", url: "https://house.test:8787", token: nil), "the live address changed")
+        XCTAssertEqual(defaults.string(forKey: BridgeProfiles.urlKey), "https://house.test:8787")
+        XCTAssertEqual(defaults.string(forKey: BridgeProfiles.tokenKey), "t1", "nil keeps the token")
+        XCTAssertEqual(p.active.name, "House")
+        XCTAssertFalse(p.update(home.id, name: "House", url: nil, token: nil), "nothing changed")
+        let first = p.profiles[0]
+        XCTAssertFalse(p.update(first.id, name: first.name, url: "https://other.test", token: "t2"), "not the live one")
+        XCTAssertEqual(p.profiles[0].url, "https://other.test")
+        XCTAssertEqual(defaults.string(forKey: BridgeProfiles.urlKey), "https://house.test:8787", "the live address untouched")
+        XCTAssertEqual(store.saved, p.list)
+    }
+
     func testABrokenStoreFallsBackToMigration() {
         store.saved = BridgeProfileList(profiles: [], active: UUID())
         let p = BridgeProfiles(store: store, defaults: defaults, link: makeLink())

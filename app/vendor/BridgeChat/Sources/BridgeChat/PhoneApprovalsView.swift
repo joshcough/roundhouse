@@ -84,21 +84,68 @@ struct QRScanner: UIViewControllerRepresentable {
         var found: ((String) -> Void)?
         private let session = AVCaptureSession()
         private var done = false
+        private var preview: AVCaptureVideoPreviewLayer?
+        private var rotation: AVCaptureDevice.RotationCoordinator?
+        private var rotationWatch: NSKeyValueObservation?
+
+        /// The back wide-angle camera: its field of view suits a screen at arm's length (a virtual dual or triple
+        /// camera can start on another lens, the telephoto zooms far in). Then the front one, then any.
+        static func camera() -> AVCaptureDevice? {
+            AVCaptureDevice.default(.builtInWideAngleCamera, for: .video, position: .back)
+                ?? AVCaptureDevice.default(.builtInWideAngleCamera, for: .video, position: .front)
+                ?? AVCaptureDevice.default(for: .video)
+        }
+
         override func viewDidLoad() {
             super.viewDidLoad()
             view.backgroundColor = .black
-            guard let cam = AVCaptureDevice.default(for: .video), let input = try? AVCaptureDeviceInput(device: cam), session.canAddInput(input) else { return }
+            guard let cam = Self.camera(), let input = try? AVCaptureDeviceInput(device: cam), session.canAddInput(input) else { return }
+            session.beginConfiguration()
+            if session.canSetSessionPreset(.photo) { session.sessionPreset = .photo } // the whole 4:3 sensor, not a 16:9 crop
             session.addInput(input)
             let out = AVCaptureMetadataOutput()
-            guard session.canAddOutput(out) else { return }
+            guard session.canAddOutput(out) else { session.commitConfiguration(); return }
             session.addOutput(out)
+            session.commitConfiguration()
             out.setMetadataObjectsDelegate(self, queue: .main)
             out.metadataObjectTypes = [.qr]
+            if (try? cam.lockForConfiguration()) != nil { // no zoom: the lens's widest view
+                cam.videoZoomFactor = cam.minAvailableVideoZoomFactor
+                cam.unlockForConfiguration()
+            }
             let layer = AVCaptureVideoPreviewLayer(session: session)
             layer.videoGravity = .resizeAspectFill; layer.frame = view.bounds
             view.layer.addSublayer(layer)
+            preview = layer
+            // The preview follows the interface's rotation, as the coordinator reports it.
+            let coordinator = AVCaptureDevice.RotationCoordinator(device: cam, previewLayer: layer)
+            rotation = coordinator
+            rotationWatch = coordinator.observe(\.videoRotationAngleForHorizonLevelPreview, options: [.new]) { [weak self] _, _ in
+                DispatchQueue.main.async { self?.applyRotation() }
+            }
+            applyRotation()
             let s = session
             DispatchQueue.global(qos: .userInitiated).async { s.startRunning() }
+        }
+        override func viewDidLayoutSubviews() {
+            super.viewDidLayoutSubviews()
+            preview?.frame = view.bounds // the sheet's real size, and again after a rotation
+            applyRotation()
+        }
+        private func applyRotation() {
+            guard let conn = preview?.connection else { return }
+            let angle = ScannerGeometry.previewAngle(coordinator: rotation.map { Double($0.videoRotationAngleForHorizonLevelPreview) },
+                                                     orientation: Self.orientation(view.window?.windowScene?.interfaceOrientation))
+            if conn.isVideoRotationAngleSupported(CGFloat(angle)), conn.videoRotationAngle != CGFloat(angle) { conn.videoRotationAngle = CGFloat(angle) }
+        }
+        static func orientation(_ o: UIInterfaceOrientation?) -> ScannerGeometry.Orientation {
+            switch o {
+            case .portrait?: return .portrait
+            case .portraitUpsideDown?: return .portraitUpsideDown
+            case .landscapeLeft?: return .landscapeLeft
+            case .landscapeRight?: return .landscapeRight
+            default: return .unknown
+            }
         }
         override func viewWillDisappear(_ animated: Bool) { super.viewWillDisappear(animated); session.stopRunning() }
         func metadataOutput(_ output: AVCaptureMetadataOutput, didOutput objects: [AVMetadataObject], from connection: AVCaptureConnection) {

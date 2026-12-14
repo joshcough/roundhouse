@@ -8,7 +8,7 @@ import {mkdtempSync, rmSync} from "node:fs";
 import {tmpdir} from "node:os";
 import path from "node:path";
 import {briefSteps, STEPS_MAX} from "../tools/brief-steps.mjs";
-import {agentsApply, agentsAuto, agentsView} from "../bridge/agents.mjs";
+import {agentsApply, agentsAuto, agentsView, agentsSweep, AGENT_TICK_LATE_MS} from "../bridge/agents.mjs";
 import {agentArgs} from "../bridge/server.mjs";
 import {startServer, sendJson} from "./helpers/fake-server.mjs";
 import {sandbox, run, hookEnv} from "./helpers/hook-runner.mjs";
@@ -52,7 +52,7 @@ test("store: the spawn's steps land on the row; --agent-step ticks and --undo un
   agentsApply(b, {id: "ag1", event: "step", n: 2, undo: true}, T0 + 7);
   assert.deepEqual(served(b, "ag1", T0 + 8).show.bar, {done: 1, total: 3});
   for (const n of [2, 3]) agentsApply(b, {id: "ag1", event: "step", n}, T0 + 9);
-  assert.match(served(b, "ag1", T0 + 10).show.line, /^All 3 steps done/);
+  assert.equal(served(b, "ag1", T0 + 10).show.line, "Steps done \u00b7 finishing up", "never 'done' before its report (to-do #324)");
   assert.throws(() => agentsApply(b, {id: "ag1", event: "step", n: 4}), e => e.code === 409);
   assert.throws(() => agentsApply(b, {id: "ag1", event: "step", n: 0}), e => e.code === 400);
   assert.throws(() => agentsApply(b, {id: "nobody", event: "step", n: 1}), e => e.code === 404, "a typo makes no row");
@@ -134,4 +134,97 @@ test("bridge: --agent-steps then --agent-step from the worker's worktree; GET /v
   assert.deepEqual(row.steps, [{text: "Parse", done: true}, {text: "Tick", done: false}, {text: "Draw", done: false}]);
   assert.deepEqual(row.show.bar, {done: 1, total: 3});
   assert.match(row.show.line, /^Step 2 of 3/);
+});
+
+// to-dos #313 and #324: honest progress. A worker that works but does not tick says so; all steps ticked is not done.
+const MIN = 60 * 1000;
+const stepsRow = (b, wt = "/Users/x/wt/h") => {
+  agentsAuto(b, {event: "spawn", session: "s1", toolUseId: "tuh", description: "Build it", agentType: "general-purpose", prompt: BRIEF, steps: briefSteps(BRIEF), worktree: wt}, T0);
+  agentsAuto(b, {event: "start", session: "s1", agentId: "agh", agentType: "general-purpose"}, T0 + 1);
+  agentsApply(b, {id: "agh", event: "status", text: "x"}, T0 + 2);
+};
+
+test("store: a steps row active but not ticking reads 'Working · no ticks yet' / 'last tick {tick} ago'; the sweep bumps rev when time alone turns it", () => {
+  const b = box(); stepsRow(b);
+  assert.match(served(b, "agh", T0 + MIN).show.line, /^Step 1 of 3/);
+  agentsAuto(b, {event: "activity", agentId: "agh", what: "Edit a.mjs"}, T0 + 2 * MIN);
+  assert.match(served(b, "agh", T0 + 3 * MIN).show.line, /^Step 1 of 3/, "not late yet");
+  const rev = b.last;
+  assert.ok(agentsSweep(b, T0 + AGENT_TICK_LATE_MS + MIN));
+  assert.ok(b.last > rev, "time alone changed the line: the sweep bumps rev");
+  let v = served(b, "agh", T0 + AGENT_TICK_LATE_MS + MIN);
+  assert.equal(v.show.line, "Working · no ticks yet"); assert.equal(v.show.kind, "working"); assert.deepEqual(v.show.bar, {done: 0, total: 3});
+  assert.ok(!("tq" in v) && !("ciAt" in v), "store-only fields are not served");
+  agentsApply(b, {id: "agh", event: "step", n: 1}, T0 + 10 * MIN);
+  v = served(b, "agh", T0 + 11 * MIN);
+  assert.match(v.show.line, /^Step 2 of 3/, "a tick is fresh"); assert.equal(v.tickAt, T0 + 10 * MIN);
+  agentsSweep(b, T0 + 11 * MIN); assert.ok(!b.agents.find(a => a.id === "agh").tq, "the sweep clears the flag");
+  assert.match(served(b, "agh", T0 + 25 * MIN).show.line, /^Step 2 of 3/, "no tick and no activity: not 'working', the {last-ago} shows its age");
+  agentsAuto(b, {event: "activity", agentId: "agh", what: "Run the tests"}, T0 + 20 * MIN);
+  v = served(b, "agh", T0 + 22 * MIN);
+  assert.equal(v.show.line, "Working · last tick {tick} ago"); assert.equal(v.tickAt, T0 + 10 * MIN);
+});
+
+test("store: every step ticked is 'Steps done · finishing up', 'waiting on GitHub's tests' after a push, PR or CI wait; an open bar; Done only on the report", () => {
+  const b = box(); stepsRow(b);
+  for (const n of [1, 2, 3]) agentsApply(b, {id: "agh", event: "step", n}, T0 + n * MIN);
+  let v = served(b, "agh", T0 + 4 * MIN);
+  assert.equal(v.show.line, "Steps done · finishing up"); assert.equal(v.show.group, "working"); assert.equal(v.show.tone, "green");
+  assert.deepEqual(v.show.bar, {done: 3, total: 3, open: true}, "never a full green bar before the report");
+  assert.equal(v.steps.length, 3, "no synthetic step is added");
+  agentsAuto(b, {event: "activity", agentId: "agh", what: "Push the branch", ci: true}, T0 + 5 * MIN);
+  v = served(b, "agh", T0 + 6 * MIN);
+  assert.equal(v.show.line, "Steps done · waiting on GitHub's tests");
+  const rev = b.last;
+  agentsAuto(b, {event: "activity", agentId: "agh", what: "Push the branch", ci: true}, T0 + 5 * MIN + 1000);
+  assert.equal(b.last, rev, "the same CI step again inside a minute is no change");
+  agentsAuto(b, {event: "handback", agentId: "agh", phase: "post", text: "done"}, T0 + 7 * MIN);
+  v = served(b, "agh", T0 + 8 * MIN);
+  assert.equal(v.show.group, "finished"); assert.match(v.show.line, /^Done/); assert.equal(v.show.bar, undefined);
+});
+
+test("store: a CI step before the steps are all ticked changes nothing until they are", () => {
+  const b = box(); stepsRow(b);
+  agentsAuto(b, {event: "activity", agentId: "agh", what: "Push the branch", ci: true}, T0 + MIN);
+  assert.match(served(b, "agh", T0 + 2 * MIN).show.line, /^Step 1 of 3/);
+  for (const n of [1, 2, 3]) agentsApply(b, {id: "agh", event: "step", n}, T0 + 3 * MIN);
+  assert.equal(served(b, "agh", T0 + 4 * MIN).show.line, "Steps done · waiting on GitHub's tests");
+});
+
+test("hook: a worker's Bash that pushes, opens a PR or waits on CI carries ci: true; other Bash does not", async t => {
+  const sb = sandbox();
+  const srv = await startServer(async (req, res, rec) => sendJson(res, 200, rec.path === "/v1/grants" ? {granted: false} : {ok: true}));
+  t.after(() => srv.close());
+  const env = hookEnv(sb, {BRIDGE_URL: srv.url});
+  const bash = async (command, i) => {
+    await run({session_id: "sess-1", transcript_path: "/tmp/t.jsonl", cwd: sb.root + "/demo-app", hook_event_name: "PreToolUse", agent_id: "agci", tool_name: "Bash", tool_use_id: "toolu_c" + i, tool_input: {command, description: "Step " + i}}, env);
+    return srv.requests.filter(r => r.path === "/v1/agents/auto").map(r => r.json).find(x => x.what === "Step " + i);
+  };
+  const cases = [["git push -u origin feat", true], ["git -C /x/wt push", true], ["cd x; gh pr create --fill", true], ["gh pr checks 12 --watch", true], ["gh run watch 99", true], ["gh pr merge 12 --squash", true],
+    ["git commit -m 'git push later'", false], ["npm test", false], ["git status", false], ["gh pr view 12", false]];
+  for (const [i, [cmd, ci]] of cases.entries()) {
+    const body = await bash(cmd, i);
+    assert.ok(body, "an activity for " + cmd);
+    assert.equal(body.ci === true, ci, cmd);
+  }
+});
+
+test("hook: an Agent brief with steps and a Worktree line but no tick command gets a note naming the exact command (additionalContext only: no decision, the brief untouched); others get nothing", async t => {
+  const sb = sandbox();
+  const srv = await startServer(async (req, res, rec) => sendJson(res, 200, rec.path === "/v1/grants" ? {granted: false} : {ok: true}));
+  t.after(() => srv.close());
+  const cli = "/Users/x/home-bridge/roundhouse/tools/bridge.mjs";
+  const env = hookEnv(sb, {BRIDGE_URL: srv.url, NR_HOOK_CLI: cli});
+  const spawnIt = (prompt, id) => run({session_id: "sess-1", transcript_path: "/tmp/t.jsonl", cwd: sb.root + "/demo-app", permission_mode: "auto", hook_event_name: "PreToolUse", tool_name: "Agent", tool_use_id: id, tool_input: {description: "Build the new feature", prompt, subagent_type: "general-purpose", run_in_background: true}}, env);
+  const plain = BRIEF.replace("`--agent-step`", "a tick"); // BRIEF names --agent-step: that counts as spelled out
+  const withWt = plain + "Worktree: /Users/x/wt/feat Branch: feat\n";
+  const r = await spawnIt(withWt, "toolu_b1");
+  const o = r.json && r.json.hookSpecificOutput;
+  assert.ok(o, "an output: " + r.out);
+  assert.deepEqual(Object.keys(o).sort(), ["additionalContext", "hookEventName"], "a note and nothing else: " + r.out);
+  assert.equal(o.hookEventName, "PreToolUse");
+  assert.ok(o.additionalContext.includes("`node " + cli + " --agent-step /Users/x/wt/feat <n>`"), o.additionalContext);
+  assert.equal((await spawnIt(plain, "toolu_b2")).out, "", "no Worktree line: nothing");
+  assert.equal((await spawnIt("Goal: x\nWorktree: /Users/x/wt/feat\n", "toolu_b3")).out, "", "no numbered list: nothing");
+  assert.equal((await spawnIt(withWt + "Tick: node /a/bridge.mjs --agent-step /Users/x/wt/feat <n>\n", "toolu_b4")).out, "", "already spelled out: nothing");
 });

@@ -10,7 +10,7 @@ import Data.Array (elem, mapMaybe, take)
 import Data.Maybe (Maybe(..), fromMaybe)
 import Utils.Json (Many, arr, bool, boolOr, field, int, intOr, many, num, obj, str, strOr, strs)
 
-type AgentShow = { group :: String, kind :: String, tone :: String, line :: String, step :: Boolean, rank :: Int, bar :: Maybe { done :: Number, total :: Number } }
+type AgentShow = { group :: String, kind :: String, tone :: String, line :: String, step :: Boolean, rank :: Int, bar :: Maybe { done :: Number, total :: Number, open :: Boolean } }
 
 type Agent =
   { id :: String
@@ -60,6 +60,7 @@ type Agent =
   , cmd :: Maybe String
   -- | When the row stalled (to-do #176: the bridge's `stall.since`): fills the line's {stall} token ("since 14:05").
   , stallSince :: Maybe Number
+  , tickAt :: Maybe Number -- the newest step tick (to-do #313): the {tick} token
   -- | When the work reached his device (`ship.at`): fills the line's {ship} token.
   , shipAt :: Maybe Number
   -- | The last sign of life of a row the bridge calls quiet (agents.mjs `quietSince`; to-do #179): the card's "quiet since".
@@ -111,7 +112,8 @@ decodeShow j = do
         b <- field o "bar" >>= obj
         done <- num b "done"
         total <- num b "total"
-        if total > 0.0 && done >= 0.0 then pure { done: min done total, total } else Nothing
+        -- open: every step ticked, no report yet (to-do #324): drawn grey, never a full green bar
+        if total > 0.0 && done >= 0.0 then pure { done: min done total, total, open: fromMaybe false (bool b "open") } else Nothing
     }
 
 decodeAgent :: Json -> Maybe Agent
@@ -162,6 +164,7 @@ decodeAgent j = do
         Just "" -> Nothing
         c -> c
     , stallSince: field o "stall" >>= obj >>= \st -> num st "since"
+    , tickAt: num o "tickAt"
     , shipAt: field o "ship" >>= obj >>= \sh -> num sh "at"
     , quietSince: num o "quietSince"
     , steps: take 20 (mapMaybe (\x -> obj x >>= \st -> { text: _, done: fromMaybe false (bool st "done") } <$> str st "text") (arr o "steps"))

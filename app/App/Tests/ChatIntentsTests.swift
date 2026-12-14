@@ -1,6 +1,5 @@
 import XCTest
 import BridgeChat
-import BridgeChatTestSupport
 @testable import RoundhouseChat
 
 /// O4 (#2006): "Tell Claude" and "What needs me?" against BridgeChat's StubBridge (in-process; never the real bridge).

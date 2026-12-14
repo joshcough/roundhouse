@@ -1,7 +1,6 @@
 import XCTest
 import WebKit
 import BridgeChat
-import BridgeChatTestSupport
 @testable import RoundhouseChat
 
 /// The iPad's board shell (the native-shell plan, step 2, done-test 4): which window shows,

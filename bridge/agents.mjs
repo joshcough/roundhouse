@@ -26,6 +26,16 @@
 //                                                   parses it at the spawn; an --agent-start brief here) or --agent-steps;
 //                                                   --agent-step <id> <n> [--undo] ticks one (at = when). Served as
 //                                                   steps: [{text, done}]; a live row shows "Step k of N" and show.bar.
+//                                                   Honest progress (to-dos #313, #324): a row whose last tick (or start) is
+//                                                   AGENT_TICK_LATE_MS old while the hook still sees its tool calls shows
+//                                                   "Working · last tick {tick} ago" (or "Working · no ticks yet"), never a
+//                                                   frozen "Step 1 of 5"; served tickAt (the newest tick) fills {tick}. All
+//                                                   steps ticked but no report yet: "Steps done · finishing up", or "Steps
+//                                                   done · waiting on GitHub's tests" once the hook saw it push, open a PR or
+//                                                   wait on CI (activity {ci: true} → store ciAt); the bar is {done: N, total:
+//                                                   N, open: true} (drawn grey, never full green). Green "Done" only on its
+//                                                   report. Store-only: ciAt, tq (the sweep's last late flag, so time alone
+//                                                   bumps rev).
 //   {images?: [{id, w, h, at}]}                     pictures it made (#1653, to-do #20): --agent-image <id> <png>, the newest
 //                                                   AGENT_IMAGES_MAX; ids are the note store's (POST /v1/images), served by GET /v1/images/<id>
 // What a row SHOWS is decided here, once, for both clients (#1702 to #1704): agentShow answers
@@ -82,7 +92,8 @@ const HAND_STATES = ["running", "queued", "paused", "done", "failed", "stopped"]
 export const AGENT_SHIP_STATES = ["pending", "installed", "none"];
 export const AGENT_LOOK_MS = 24 * 60 * 60 * 1000; // a row that needs a look and gets none moves to Finished by itself
 export const AGENT_ACTIVE_MS = 3 * 60 * 1000;  // Working's top tier: a working row with a step this recent (#1836)
-export const AGENT_RANK_HOLD_MS = 20 * 1000;   // a Working row changes tier only after its new one has held this long
+export const AGENT_RANK_HOLD_MS = 20 * 1000;
+export const AGENT_TICK_LATE_MS = 5 * 60 * 1000; // a steps row with no tick this long, still active, says so (to-do #313)   // a Working row changes tier only after its new one has held this long
 export const AGENT_DIRTY_MAX = 200;       // changed paths kept per folder at an agent's start
 export const AGENT_DIRTY_REPOS = 4;       // folders watched per agent
 const SESSION_ENDED = "Its session ended";
@@ -944,8 +955,10 @@ function autoEvent(box, ev, now) {
   }
   if (event === "activity") {
     const what = cleanText(ev.what, 300, true) || "Working";
-    const revive = a.state === "waiting" || (finished(a) && a.stateBy !== "hand" && a.stateBy !== "board"); // a real tool call from it (PreToolUse) runs a row an event ended again (REOPENS); one ended by hand or on the board moves only by hand
-    if (!revive && a.act && a.act.text === what && !a.quietAt) {
+    const revive = a.state === "waiting" || (finished(a) && a.stateBy !== "hand" && a.stateBy !== "board");
+    const ciNew = ev.ci === true && !a.ciAt; // the hook saw a push, a PR or a CI wait (to-do #324): the steps-done line names it
+    if (ev.ci === true) a.ciAt = now; // a real tool call from it (PreToolUse) runs a row an event ended again (REOPENS); one ended by hand or on the board moves only by hand
+    if (!revive && !ciNew && a.act && a.act.text === what && !a.quietAt) {
       if (now - (+a.lastAt || 0) < 60000) return {changed: false};
       a.lastAt = now; if (unstall(a)) { a.rev = ++box.last; return {changed: true, agent: a}; } return {changed: true, quiet: true, agent: a}; // saved, no new rev: nothing the panel shows changed (unless it ends a stall)
     }
@@ -1241,6 +1254,8 @@ export function agentsSweep(box, now = Date.now()) {
     const s = agentShow(a, now), watch = s.group !== "finished" && (s.kind === "stopped-early" || s.kind === "quiet" || s.kind === "long"); // time alone moves these
     if (a.grp && s.group === "finished") { a.rev = ++box.last; changed = true; }
     if (watch ? a.grp !== s.group : a.grp != null) { if (watch) a.grp = s.group; else delete a.grp; if (a.task) a.rev = ++box.last; changed = true; } // a job crossing its usual time moves group by time alone: the board must hear it
+    const tq = sameRun(a) && ticksLate(a, now); // time alone turns "Step 1 of 5" into "Working · last tick 12m ago": the board must hear it
+    if (tq !== !!a.tq) { if (tq) a.tq = true; else delete a.tq; a.rev = ++box.last; changed = true; }
     const r = rankHold(a, s, now);
     if (r) { if (r === "moved") a.rev = ++box.last; changed = true; }
   }
@@ -1491,9 +1506,10 @@ export function agentsRequest(box, rawId, action, now = Date.now()) {
 const handStatus = a => !!a.status && (+a.statusAt || 0) >= (+a.stateAt || 0);
 const shown = (a, now = Date.now(), box = null) => {
   const v = {...a};
-  for (const k of ["hb", "bg", "resolved", "stopBy", "act", "statusAt", "toolUseId", "session", "handReport", "stateBy", "unlisted", "dirty", "grp", "rk", "changeOff", "placeOff", "placeAuto", "task", "rc", "wrongTodo", "resultNew", "okBy", "todoIds", "wt"]) delete v[k];
+  for (const k of ["hb", "bg", "resolved", "stopBy", "act", "statusAt", "toolUseId", "session", "handReport", "stateBy", "unlisted", "dirty", "grp", "rk", "changeOff", "placeOff", "placeAuto", "task", "rc", "wrongTodo", "resultNew", "okBy", "todoIds", "wt", "ciAt", "tq"]) delete v[k];
   if (a.wt && a.wt.state === "kept" && a.wt.note) v.worktreeNote = a.wt.note; // "worktree <path> kept: unpushed work" (to-do #133) // session ids stay on the Mac (F9)
   if (Array.isArray(a.steps)) v.steps = a.steps.map(x => ({text: x.text, done: !!x.at})); // to-do #301: data, never the tick times
+  if (tickAt(a)) v.tickAt = tickAt(a); // the newest tick only: the {tick} token (to-do #313)
   v.worker = a.task ? (a.task.type === "workflow" ? "workflow" : a.task.service ? "service" : "job") : "agent"; // the row's tag: Agent, Job, Service, Workflow
   if (a.task && a.task.system) v.system = true; // the Roundhouse's own plumbing: the board hides it unless "Show system jobs"
   if (a.task && Array.isArray(a.task.tail) && a.task.tail.length) v.tail = a.task.tail; // the output's last lines, as data (never the output path)
@@ -1537,6 +1553,14 @@ function rankHold(a, s, now) {
   return "moved";
 }
 
+// The newest tick of a steps row (0 for none), and whether the row has gone AGENT_TICK_LATE_MS without one (from its start
+// when none) while the hook still saw it work after that (to-do #313). All steps ticked is never late.
+const tickAt = a => Array.isArray(a.steps) ? Math.max(0, ...a.steps.map(x => +x.at || 0)) : 0;
+export function ticksLate(a, now = Date.now()) {
+  if (!Array.isArray(a.steps) || !a.steps.length || a.steps.every(x => x.at)) return false;
+  const ref = tickAt(a) || +a.startedAt || 0;
+  return ref > 0 && now - ref >= AGENT_TICK_LATE_MS && +a.lastAt > ref;
+}
 const endedText = a => a.ended ? (/^ended\b/.test(a.ended) ? " \u00b7 " : " \u00b7 ended: ") + a.ended : "";
 // How long a job of its kind usually runs (2026-12-11: jobs "running 4h" with no sign they were stuck): past it the
 // row shows "may be stuck" under Needs a look. Tests, builds, lint and installs 30 min; waits and polls 1 h; any other
@@ -1589,8 +1613,14 @@ export function agentShow(a, now = Date.now()) {
     return s;
   }
   if (sameRun(a) && a.steps && a.steps.length) { // to-do #301: the worker's ticked steps, as "Step k of N" and the bar
-    const n = a.steps.length, k = a.steps.filter(x => x.at).length;
-    const s = show("working", a.state === "waiting" ? "waiting" : "working", "green", (k >= n ? `All ${n} steps done` : `Step ${k + 1} of ${n}`) + (a.lastAt ? " \u00b7 {last-ago}" : ""), hand);
+    const n = a.steps.length, k = a.steps.filter(x => x.at).length, kind = a.state === "waiting" ? "waiting" : "working";
+    if (k >= n) { // every step ticked, no report yet (to-do #324): never "done", never a full green bar
+      const s = show("working", kind, "green", "Steps done \u00b7 " + (a.ciAt >= (+a.startedAt || 0) ? "waiting on GitHub's tests" : "finishing up"), hand);
+      s.bar = {done: n, total: n, open: true};
+      return s;
+    }
+    const late = ticksLate(a, now); // to-do #313: still working, just not ticking
+    const s = show("working", kind, "green", late ? (tickAt(a) ? "Working \u00b7 last tick {tick} ago" : "Working \u00b7 no ticks yet") : `Step ${k + 1} of ${n}` + (a.lastAt ? " \u00b7 {last-ago}" : ""), hand);
     s.bar = {done: k, total: n};
     return s;
   }

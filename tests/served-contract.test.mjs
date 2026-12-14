@@ -205,7 +205,7 @@ test("a message's length is UTF-16 units: the limit cases straddle the bridge's 
 
 test("agents: every served sentence uses only the tokens clients fill; the quiet sentences are the ones the board turns clock-first", () => {
   const c = servedContract();
-  for (const a of c.agents.served.agents) for (const m of a.show.line.matchAll(/\{([^}]*)\}/g)) assert.ok(["last-ago", "last", "state", "when", "ship", "stall"].includes(m[1]), a.id + ": " + m[0]);
+  for (const a of c.agents.served.agents) for (const m of a.show.line.matchAll(/\{([^}]*)\}/g)) assert.ok(["last-ago", "last", "state", "when", "ship", "stall", "tick"].includes(m[1]), a.id + ": " + m[0]);
   assert.deepEqual(c.agents.served.agents.filter(a => a.show.kind === "quiet").map(a => a.show.line), ["Quiet for {last}"]);
   assert.deepEqual(c.unknown.expectAgentsNoShow.map(x => x.line), ["Unknown state", "Unknown state"]);
 });

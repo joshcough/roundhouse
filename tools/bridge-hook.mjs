@@ -3,7 +3,10 @@
 //   SessionStart       registers this session with the bridge as the AI (or learns another one is live)
 //                      and injects docs/one-ai-brief.md (under 10,000 characters, or Claude Code files it away)
 //   PreToolUse         guards: the daytime full/quick test run, an unasked --release install, AskUserQuestion in the
-//                      AI session, and the self-approval text guard; then the one-time grant check
+//                      AI session, and the self-approval text guard; then the one-time grant check. An Agent brief with
+//                      a numbered list and a Worktree line but no tick command gets a note (additionalContext only) naming
+//                      the exact tick command for next time (briefTick, to-do #313). The hook never allows a call except
+//                      on the user's own one-time grant (tests/hook-no-allow.test.mjs)
 //   PermissionRequest  posts a card to the bridge and waits for the approver's Allow/Deny (fails to the Mac prompt), for
 //                      the registered AI's calls and its workers' (subagents: the same session_id). A worker's call left
 //                      to the terminal prompt (not the AI's, no decision path, or its card timed out) flags its row
@@ -337,7 +340,22 @@ async function preToolUse(ev) {
   // a one-time OK the user gave on the iPad for exactly this call, by exactly this asker (the main thread, or that one worker: see PermissionDenied)
   const q = new URLSearchParams({session: ev.session_id || "", agent: String(ev.agent_id || ""), tool: tool || "", hash: inputHash(ev.tool_input), ...(GRANT_MODE === "ask" ? {peek: "1"} : {})});
   const g = await bridge("GET", "/v1/grants?" + q, null, 2000);
-  if (g && g.status === 200 && g.json && g.json.granted === true) pre(GRANT_MODE, W.grant);
+  if (g && g.status === 200 && g.json && g.json.granted === true) return pre(GRANT_MODE, W.grant);
+  // to-do #313: a brief that should carry the tick command but does not. A note to the coordinator only: no decision and
+  // no updatedInput, so the spawn goes through the user's own permission settings untouched.
+  const tick = SPAWN.has(tool) ? briefTick(input.prompt, CLI) : "";
+  if (tick) emit({hookSpecificOutput: {hookEventName: "PreToolUse", additionalContext: tick}});
+}
+
+// The note for a brief that has a numbered list (its steps) and a Worktree line but no --agent-step (to-do #313): the exact
+// tick command, absolute paths, for the coordinator to put in its next brief (the brief itself is never changed: rewriting a
+// tool's input needs a permission decision, and the hook makes none). "" when the brief has no steps, no worktree, already
+// names --agent-step, or the CLI path is not absolute.
+function briefTick(prompt, cli) {
+  if (typeof prompt !== "string" || prompt.includes("--agent-step") || !briefSteps(prompt)) return "";
+  const place = briefPlace(prompt), wt = place && place.worktree;
+  if (!wt || !path.isAbsolute(String(cli || "")) || /\s/.test(cli)) return "";
+  return `This brief has numbered steps but no tick command, so the worker's Agents row cannot move past step 0. In every brief with steps, write this line yourself: "Tick each numbered step the moment you finish it: \`node ${cli} --agent-step ${wt} <n>\`" (the brief's own Worktree path). If this worker should tick, tell it with SendMessage.`;
 }
 
 // ---- PermissionRequest
@@ -541,6 +559,9 @@ function stepOf(tool, input) {
   if (SPAWN.has(tool)) return ("Start an agent: " + one(i.description)).trim().replace(/:$/, "");
   return "Use " + (String(tool || "").replace(/[^\w.:-]/g, "").slice(0, 80) || "a tool");
 }
+// A worker's Bash that pushes, opens or merges a PR, or waits on CI (to-do #324): its steps-done row then reads "waiting on
+// GitHub's tests", not "finishing up". A command word only (start or after a separator), never words inside a message.
+const ciWait = cmd => /(?:^|[\s;&|(])(?:git\s+(?:-C\s+\S+\s+)?push\b|gh\s+pr\s+(?:create|checks|merge)\b|gh\s+run\s+(?:watch|view)\b)/.test(String(cmd || ""));
 // at most one step per agent per 20 s; the stamps live in STATE/agent-act/ and old ones are cleared now and then
 function stepDue(agentId) {
   const dir = path.join(STATE, "agent-act"), f = path.join(dir, agentId), now = Date.now();
@@ -742,7 +763,7 @@ function agentEvent(ev) {
     if (tool !== "Bash" && !stepDue(me)) return null;
     // an edited file under the tree names the checkout the agent works in (a subagent's cwd is its session's, capture 2026-12-03)
     const file = /^(Edit|MultiEdit|Write|NotebookEdit)$/.test(tool) ? String(input.file_path || input.notebook_path || "") : "";
-    return {event: "activity", agentId: me, what: stepOf(tool, input), ...(file && rootOf(path.resolve(file)) ? {file: path.resolve(file).slice(0, 1000)} : {})};
+    return {event: "activity", agentId: me, what: stepOf(tool, input), ...(file && rootOf(path.resolve(file)) ? {file: path.resolve(file).slice(0, 1000)} : {}), ...(tool === "Bash" && ciWait(input.command) ? {ci: true} : {})};
   }
   if (e === "PostToolUse") {
     const r = ev.tool_response && typeof ev.tool_response === "object" ? ev.tool_response : {};

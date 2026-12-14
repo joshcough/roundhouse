@@ -41,17 +41,26 @@ final class MacShellTests: XCTestCase {
         // The scripts are valid JavaScript and do what they say, in a real WebKit page.
         let config = WKWebViewConfiguration()
         config.userContentController.addUserScript(WKUserScript(source: MacShell.startScript(token: "tok\"1"), injectionTime: .atDocumentStart, forMainFrameOnly: true))
+        // Served by a scheme handler, not loadHTMLString with an unreachable http base: on CI's older simulator WebKit treated
+        // the todo script's `location.hash =` there as a new load of that base (which failed), so the hash never changed (to-do #316).
+        let page = PageScheme("<!doctype html><body><div style=\"height:3000px\"></div><div id=\"row-todo-7\">x</div></body>")
+        config.setURLSchemeHandler(page, forURLScheme: "nr-test")
         let web = WKWebView(frame: CGRect(x: 0, y: 0, width: 400, height: 400), configuration: config)
         let done = expectation(description: "loaded")
         let nav = LoadWait { done.fulfill() }
         web.navigationDelegate = nav
-        web.loadHTMLString("<!doctype html><body><div style=\"height:3000px\"></div><div id=\"row-todo-7\">x</div></body>", baseURL: URL(string: "http://127.0.0.1:1/board/"))
+        web.load(URLRequest(url: URL(string: "nr-test://board/")!))
         await fulfillment(of: [done], timeout: 10)
         let kind = try await web.evaluateJavaScript("typeof window.Notification + ',' + window.nrNativeShell") as? String
         XCTAssertEqual(kind, "undefined,true")
         _ = try await web.evaluateJavaScript(MacShell.todoScript(7) + ";0")
-        try await Task.sleep(for: .milliseconds(300))
-        let hash = try await web.evaluateJavaScript("location.hash + ',' + document.getElementById('row-todo-7').style.outlineStyle") as? String
+        // Polled, not one fixed 300 ms: on CI's slower simulator the hash change had not landed yet (to-do #316).
+        var hash: String?
+        for _ in 0..<40 {
+            hash = try await web.evaluateJavaScript("location.hash + ',' + document.getElementById('row-todo-7').style.outlineStyle") as? String
+            if hash == "#/todos,solid" { break }
+            try await Task.sleep(for: .milliseconds(50))
+        }
         XCTAssertEqual(hash, "#/todos,solid")
         _ = try await web.evaluateJavaScript(MacShell.refreshScript + ";0")
     }
@@ -77,6 +86,19 @@ final class MacShellTests: XCTestCase {
         XCTAssertFalse(MacShell.sameOrigin(URL(string: "http://127.0.0.1:8788/board/")!, b))
         XCTAssertFalse(MacShell.sameOrigin(URL(string: "https://gitlab.com/x")!, b))
     }
+}
+
+/// One HTML page for any nr-test:// URL.
+private final class PageScheme: NSObject, WKURLSchemeHandler {
+    let html: Data
+    init(_ html: String) { self.html = Data(html.utf8) }
+    func webView(_ webView: WKWebView, start task: WKURLSchemeTask) {
+        guard let url = task.request.url else { return }
+        task.didReceive(URLResponse(url: url, mimeType: "text/html", expectedContentLength: html.count, textEncodingName: "utf-8"))
+        task.didReceive(html)
+        task.didFinish()
+    }
+    func webView(_ webView: WKWebView, stop task: WKURLSchemeTask) {}
 }
 
 private final class LoadWait: NSObject, WKNavigationDelegate {

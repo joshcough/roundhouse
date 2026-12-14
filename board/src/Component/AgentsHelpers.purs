@@ -271,6 +271,7 @@ line tz now a =
     , Tuple "when" (let t = finishTime a in if t > 0.0 then Just (finishedText tz now t) else Nothing)
     , Tuple "ship" (finishedText tz now <$> a.shipAt)
     , Tuple "stall" (clock tz <$> a.stallSince)
+    , Tuple "tick" ((\t -> span (now - t)) <$> a.tickAt)
     ]
 
 fill :: Boolean -> Array (Tuple String (Maybe String)) -> String -> Maybe String

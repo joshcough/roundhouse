@@ -42,9 +42,10 @@ can make that key.
 - `cd swift && swift test`: the Swift package.
 
 `unittest.sh` and `uitest.sh` pick a booted iPhone simulator, else the first available one, and print which (`SIM=<udid>` picks
-another). CI runs the Swift package tests and builds the app and its test bundles for the simulator on every push and
-pull request that touches `swift/`, `app/` or what `app/tools/bridgechat-sync.sh` vendors; the app's own tests are not
-run there yet (to-do #316).
+another). CI runs the Swift package tests and the app's unit tests (`unittest.sh`) on a simulator on every push and
+pull request that touches `swift/`, `app/` or what `app/tools/bridgechat-sync.sh` vendors; the UI tests are not run there.
+The unit-test bundle links no BridgeChat product of its own: it compiles BridgeChatTestSupport's sources and uses the
+app's BridgeChat, since a second copy in the test host crashed it (to-do #316).
 
 ## How it works
 

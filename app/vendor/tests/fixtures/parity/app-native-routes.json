@@ -1,5 +1,5 @@
 {
-  "about": "The app's own native calls that may come through the phone relay (to-dos #305, #349): bridge/board.mjs APP_NATIVE_RELAY_ROUTES and APP_NATIVE_RELAY_ID_ROUTES, and their Swift copy NativeRelay.routes / idRoutes. Read by tests/relay-parity.test.mjs and swift NativeRelayTests. [method, path, allowed].",
+  "about": "The app's own native calls that may come through the phone relay (to-dos #305, #349, #369: a chat job's Stop and a chat's usage line): bridge/board.mjs APP_NATIVE_RELAY_ROUTES and APP_NATIVE_RELAY_ID_ROUTES, and their Swift copy NativeRelay.routes / idRoutes. Read by tests/relay-parity.test.mjs and swift NativeRelayTests. [method, path, allowed].",
   "routes": [
     ["GET", "/v1/jobs", true],
     ["POST", "/v1/apns/register", true],
@@ -12,7 +12,27 @@
     ["GET", "/v1/jobs/1", true],
     ["GET", "/v1/jobs/nr-1734-abc_d.r1", true],
     ["POST", "/v1/jobs", false],
-    ["DELETE", "/v1/jobs/1", false],
+    ["DELETE", "/v1/jobs/1", true],
+    ["DELETE", "/v1/jobs/nr-1734-abc_d.r1", true],
+    ["GET", "/v1/sessions/s1", true],
+    ["GET", "/v1/sessions/Song:%20Waltz.mid", true],
+    ["GET", "/v1/sessions/song%3Aa%2Fb.mid", true],
+    ["GET", "/v1/sessions/.x", true],
+    ["DELETE", "/v1/jobs", false],
+    ["DELETE", "/v1/jobs/", false],
+    ["DELETE", "/v1/jobs/.x", false],
+    ["DELETE", "/v1/jobs/a/b", false],
+    ["DELETE", "/v1/sessions/s1", false],
+    ["POST", "/v1/sessions/s1", false],
+    ["POST", "/v1/sessions/s1/compact", false],
+    ["GET", "/v1/sessions/s1/compact", false],
+    ["GET", "/v1/sessions/", false],
+    ["GET", "/v1/sessions/.", false],
+    ["GET", "/v1/sessions/..", false],
+    ["GET", "/v1/sessions/a b", false],
+    ["GET", "/v1/sessions/a\"b", false],
+    ["GET", "/v1/sessions/a#b", false],
+    ["PUT", "/v1/jobs/1", false],
     ["GET", "/v1/apns/register", false],
     ["GET", "/v1/transcribe", false],
     ["POST", "/v1/transcribe/x/sent", false],
@@ -31,6 +51,6 @@
     ["GET", "/v1/jobs/.x", false],
     ["GET", "/v1/jobs/a/b", false],
     ["GET", "/v1/jobs/aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa", false],
-    ["GET", "/v1/sessions/s1", false]
+    ["GET", "/v1/sessions/aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa", false]
   ]
 }

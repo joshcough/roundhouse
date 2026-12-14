@@ -285,6 +285,10 @@ node tools/live-merge.mjs [<repo>...] [--recorded] [--every 120]   # background 
   tests and merge" step (`--agent-step <worktree> <step>` from the record) and removes the worker's worktree when it
   is clean and still at that sha. A check failed: it adds a for-claude to-do "PR #n failed on GitHub: <check>; fix or
   drop from live" and drops the PR. Then it rebuilds `live`.
+- A check that never ran to an end because of GitHub's runners (cancelled, "not acquired by Runner", timed out without
+  hitting the job's time limit) is no failure: the PR stays in `live` and live-merge reruns it (`gh run rerun <run>
+  --failed`, at most 3 times for one head, 5 minutes apart at least). After 3 reruns it adds one for-claude to-do and
+  still keeps the PR in `live`. Only a real failure (or a job that ran past its time limit) drops it.
 - No check will ever run (none reported 15 minutes after the pass, or every failed check is a job GitHub never started,
   as when Actions is blocked by billing): it merges on the local tests only when the base branch has no required checks
   (rulesets and branch protection both read; a private repo whose plan has neither counts as none), and says so in a

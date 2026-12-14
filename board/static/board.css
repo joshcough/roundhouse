@@ -622,6 +622,7 @@ button.attach:disabled { opacity: .5; cursor: default; }
 .row.job .jobstatus { flex: none; font-size: 12px; font-variant-numeric: tabular-nums; color: var(--dim); }
 .row.job .jobstatus.tone-red { color: var(--bad); }
 .row .tail.one { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; max-height: none; }
+.row .about { font-size: 12px; margin-top: 2px; overflow-wrap: anywhere; } /* to-do #375: who started a job, what it waits on */
 /* Step 4 of docs/plans/2026-12-11-native-shell.md: the app's dictation (Speak / Stop, the app's bundled board only) and its line */
 .speak { flex: none; height: 36px; padding: 0 10px; border: 1px solid var(--grid); border-radius: 10px; background: var(--panel2); color: var(--text); cursor: pointer; font-weight: 600; }
 .speak:hover { border-color: var(--accent); }

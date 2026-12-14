@@ -6,7 +6,7 @@ module Test.WorkFilterSpec where
 import Prelude
 
 import Bridge.Types.Agent (Agent, decodeAgent)
-import Component.AgentsHelpers (StartedBy(..), WorkView, addHidden, foldTitle, icon, hiddenRows, line, nowRows, hideKey, isHidden, kindCount, parseHidden, parseKinds, removeHidden, showHidden, showKinds, startedBy, toggleKind, tree, treeIds, visibleRows, workRows)
+import Component.AgentsHelpers (StartedBy(..), WorkView, addHidden, foldTitle, icon, hiddenRows, jobAbout, line, nowRows, hideKey, isHidden, kindCount, parseHidden, parseKinds, removeHidden, showHidden, showKinds, startedBy, toggleKind, tree, treeIds, visibleRows, workRows)
 import Data.Array (length, mapMaybe, range)
 import Data.Maybe (Maybe(..))
 import Data.Monoid (power)
@@ -70,6 +70,22 @@ spec = describe "Work lane filters" do
     map (map (\f -> map _.id f.same)) folded `shouldEqual` [ [ [ "b2", "b3" ] ], [ [] ], [] ]
     map (map foldTitle) folded `shouldEqual` [ [ "3 waits on GitHub run 4924 (o/r) — ios-app queued" ], [ "Run the tests" ], [] ]
     treeIds waits `shouldEqual` [ "s9", "w1", "b1", "w2", "t1", "m1" ]
+  it "to-do #375: a job row says who started it and what it waits on, in plain words; the wait only while it runs" do
+    let
+      pr = mapMaybe row
+        [ """{"state": "running", "id": "w1", "label": "Fix the relay", "worker": "agent"}"""
+        , """{"state": "running", "id": "c1", "label": "Waiting for GitHub CI", "worker": "job", "parent": "w1", "wait": {"key": "pr::45", "on": "GitHub checks for PR #45"}}"""
+        , """{"state": "running", "id": "c2", "label": "Waiting for GitHub CI", "worker": "job", "by": "main", "wait": {"key": "pr::45", "on": "GitHub checks for PR #45"}}"""
+        , """{"state": "running", "id": "c3", "label": "Waiting for GitHub CI", "worker": "job", "wait": {"key": "pr::45", "on": "GitHub checks for PR #45"}}"""
+        , """{"state": "done", "id": "c4", "label": "Running tests", "worker": "job", "parent": "gone", "wait": {"key": "pr::45", "on": "GitHub checks for PR #45"}, "show": {"group": "finished", "kind": "done", "tone": "green", "line": "Done", "step": false}}"""
+        , """{"state": "running", "id": "c5", "label": "Running tests", "worker": "job"}"""
+        ]
+      about id = mapMaybe (\a -> if a.id == id then jobAbout pr a else Nothing) pr
+    about "c1" `shouldEqual` [ "Started by Fix the relay · waiting on GitHub checks for PR #45" ]
+    about "c2" `shouldEqual` [ "Started by the main session · waiting on GitHub checks for PR #45" ]
+    about "c3" `shouldEqual` [ "Waiting on GitHub checks for PR #45" ]
+    about "c4" `shouldEqual` [ "Started by an agent no longer listed" ]
+    about "c5" `shouldEqual` []
   it "a job whose agent is not listed stays a top row" do
     map (\e -> e.fold.lead.id) (tree (mapMaybe row [ """{"state": "running", "id": "j9", "label": "x", "worker": "job", "parent": "gone"}""" ]) "working") `shouldEqual` [ "j9" ]
   it "all on: every row (system rows were already taken by workRows)" do

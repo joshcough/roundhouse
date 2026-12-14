@@ -41,6 +41,7 @@ module Component.AgentsHelpers
   , removeHidden
   , startedBy
   , StartedBy(..)
+  , jobAbout
   , Times
   , times
   , stepLine
@@ -184,6 +185,25 @@ startedBy rows a = case a.parent of
     Just "main" -> ByMain
     Just "session" -> BySession
     _ -> ByNobody
+
+-- | A job row's plain line about where it comes from and what it waits on (to-do #375): "Started by Fable review ·
+-- | waiting on GitHub checks for PR #45". The wait (the bridge's `wait.on`) only while it runs; Nothing when there is
+-- | neither.
+jobAbout :: Array Agent -> Agent -> Maybe String
+jobAbout rows a = case by <> waits of
+  [] -> Nothing
+  xs -> Just (capital (S.joinWith " · " xs))
+  where
+  by = case startedBy rows a of
+    ByAgent x -> [ "Started by " <> x.label ]
+    ByGoneAgent -> [ "Started by an agent no longer listed" ]
+    ByMain -> [ "Started by the main session" ]
+    BySession -> [ "Started by another session" ]
+    ByNobody -> []
+  waits = case a.wait of
+    Just w | a.show.group /= "finished" -> [ "waiting on " <> w.on ]
+    _ -> []
+  capital s = S.toUpper (S.take 1 s) <> S.drop 1 s
 
 -- | The row's worker tag (the Work panel): Agent, Job (a one-off background command), Service (one meant to run until
 -- | stopped: a server, a watcher, a poll loop, a Monitor) or Workflow.

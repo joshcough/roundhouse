@@ -88,7 +88,7 @@ test("identical waits: one key per GitHub run or PR's checks (repo included), an
   assert.deepEqual(waitKeyOf('until [ "$(gh run view 49247582925 -R joshcough/roundhouse --json status -q .status)" = completed ]; do sleep 30; done'), {key: "run:joshcough/roundhouse:49247582925", on: "GitHub run 49247582925 (joshcough/roundhouse)"});
   assert.deepEqual(waitKeyOf("until s=$(gh -R owner/app run view 49260497742 --json status)"), {key: "run:owner/app:49260497742", on: "GitHub run 49260497742 (owner/app)"});
   assert.deepEqual(waitKeyOf("gh run watch 4924758 --exit-status"), {key: "run::4924758", on: "GitHub run 4924758"});
-  assert.deepEqual(waitKeyOf("gh pr checks 40 -R joshcough/roundhouse --watch --interval 30"), {key: "pr:joshcough/roundhouse:40", on: "PR #40's checks (joshcough/roundhouse)"});
+  assert.deepEqual(waitKeyOf("gh pr checks 40 -R joshcough/roundhouse --watch --interval 30"), {key: "pr:joshcough/roundhouse:40", on: "GitHub checks for PR #40 (joshcough/roundhouse)"});
   assert.equal(waitKeyOf("npm test"), null);
   const t0 = (T += 10 * 3600e3), b = box();
   const runCmd = 'until [ "$(gh run view 49247582925 -R joshcough/roundhouse --json status -q .status)" = completed ]; do sleep 30; done';

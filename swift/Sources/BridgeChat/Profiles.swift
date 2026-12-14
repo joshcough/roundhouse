@@ -12,10 +12,26 @@ public struct BridgeProfile: Codable, Equatable, Identifiable {
     public var token: String
     public var viaRelay: Bool
     public var pairing: PhoneLink.Stored?
+    /// Notifications from this bridge on this device (to-do #329; Settings › Profiles). On unless he turned it off: every
+    /// profile's bridge keeps pushing, each push labelled with the profile's name.
+    public var push: Bool
 
-    public init(id: UUID = UUID(), name: String, url: String = "", token: String = "", viaRelay: Bool = false, pairing: PhoneLink.Stored? = nil) {
-        self.id = id; self.name = name; self.url = url; self.token = token; self.viaRelay = viaRelay; self.pairing = pairing
+    public init(id: UUID = UUID(), name: String, url: String = "", token: String = "", viaRelay: Bool = false, pairing: PhoneLink.Stored? = nil, push: Bool = true) {
+        self.id = id; self.name = name; self.url = url; self.token = token; self.viaRelay = viaRelay; self.pairing = pairing; self.push = push
     }
+
+    enum CodingKeys: String, CodingKey { case id, name, url, token, viaRelay, pairing, push }
+    /// A list saved before to-do #329 has no `push`: on.
+    public init(from d: Decoder) throws {
+        let c = try d.container(keyedBy: CodingKeys.self)
+        id = try c.decode(UUID.self, forKey: .id); name = try c.decode(String.self, forKey: .name)
+        url = try c.decode(String.self, forKey: .url); token = try c.decode(String.self, forKey: .token)
+        viaRelay = try c.decode(Bool.self, forKey: .viaRelay); pairing = try c.decodeIfPresent(PhoneLink.Stored.self, forKey: .pairing)
+        push = try c.decodeIfPresent(Bool.self, forKey: .push) ?? true
+    }
+
+    /// What push registration says about this profile (BridgePush.profile): its id, name, switch and road.
+    public var pushProfile: PushProfile { PushProfile(id: id.uuidString, label: name, on: push, relay: viaRelay) }
 
     /// How the board reaches this bridge, in his words: "Relay · ntfy.sh", "Direct · mac.tail1234.ts.net", "Relay · not paired yet".
     public var summary: String {
@@ -139,6 +155,23 @@ public final class BridgeProfiles: ObservableObject {
         let p = BridgeProfile(name: uniqueName(name, fallback: "Relay"), viaRelay: true)
         capture(); list.profiles.append(p); persist(); switchTo(p.id)
         return p
+    }
+
+    /// A profile's notifications switch (to-do #329). Returns whether it changed (the caller tells that bridge).
+    @discardableResult
+    public func setPush(_ id: UUID, on: Bool) -> Bool {
+        guard let i = list.profiles.firstIndex(where: { $0.id == id }), list.profiles[i].push != on else { return false }
+        list.profiles[i].push = on; persist()
+        return true
+    }
+
+    /// A profile's own bridge address and token, for a call to a direct profile that is not the live one (Allow from its
+    /// notification, its push registration); nil for a relay profile (only its pairing reaches it) or one with no address.
+    public func directConfig(_ id: UUID, appId: String = "chat") -> BridgeConfig? {
+        guard let p = list.profiles.first(where: { $0.id == id }), !p.viaRelay, let u = URL(string: p.url), u.host != nil else { return nil }
+        var c = BridgeConfig(baseURL: u, token: p.token.isEmpty ? nil : p.token, sessionKey: "push")
+        c.appId = appId
+        return c
     }
 
     public func rename(_ id: UUID, to name: String) {
@@ -270,7 +303,7 @@ public struct ProfilesView: View {
                 .textFieldStyle(.roundedBorder).autocorrectionDisabled()
                 .accessibilityIdentifier(BridgeChatID.profileName)
             if adding == .direct {
-                TextField("https://your-mac.tailnet.ts.net:8787", text: $url)
+                TextField("https://mac.example:8787", text: $url)
                     .textFieldStyle(.roundedBorder).autocorrectionDisabled()
                     #if os(iOS)
                     .textInputAutocapitalization(.never).keyboardType(.URL)
@@ -293,5 +326,27 @@ public struct ProfilesView: View {
                 Button("Cancel") { adding = .none }
             }
         }
+    }
+}
+
+extension BridgeProfiles {
+    /// The road to a profile's bridge for its push registration when it is not the live one (to-do #329): through its
+    /// own relay pairing (a one-off channel held in memory, closed after the call) or straight to its own address (never
+    /// the live profile's relay). nil when it has neither. The live profile registers on its own poll (BridgePush.tick).
+    public func pushRoad(_ id: UUID, app: String = "chat",
+                         makeLink: @escaping @MainActor (PhoneLink.Stored) -> PhoneLink = { PhoneLink(store: MemoryPhoneLinkStore($0)) },
+                         transport: @escaping @Sendable () -> ChatTransport = { URLSessionTransport() }) -> ((Data) async throws -> (ok: Bool, push: Bool?))? {
+        guard let p = list.profiles.first(where: { $0.id == id }) else { return nil }
+        if p.viaRelay {
+            guard let s = p.pairing else { return nil }
+            return { body in
+                let l = await makeLink(s)
+                defer { Task { @MainActor in l.forget() } }   // its listener closes; the store is memory only
+                let a = try await l.rpc(method: "POST", path: "/v1/apns/register", app: app, body: String(decoding: body, as: UTF8.self))
+                return (a.status == 200, a.status == 200 ? JSONValue.parse(String(decoding: a.body, as: UTF8.self))?["push"]?.bool : nil)
+            }
+        }
+        guard let c = directConfig(id, appId: app) else { return nil }
+        return { body in try await BridgeClient(config: c, transport: transport(), direct: true).registerPush(body) }
     }
 }

@@ -464,6 +464,16 @@ public protocol PhoneLinkStore {
     func clear()
 }
 /// The pairing in the Keychain: this device only, readable while unlocked, never in a backup.
+/// A pairing held in memory only: another profile's, for one call to its bridge through its own relay channel (to-do
+/// #329: telling a bridge that is not the live one about this device's notifications). Nothing reaches the Keychain.
+public final class MemoryPhoneLinkStore: PhoneLinkStore {
+    private var s: PhoneLink.Stored?
+    public init(_ s: PhoneLink.Stored?) { self.s = s }
+    public func load() -> PhoneLink.Stored? { s }
+    public func save(_ s: PhoneLink.Stored) throws { self.s = s }
+    public func clear() { s = nil }
+}
+
 public struct KeychainPhoneLinkStore: PhoneLinkStore {
     let service = "roundhouse.phone-relay", account = "pairing"
     public init() {}

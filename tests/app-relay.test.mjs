@@ -1,0 +1,186 @@
+// tests/app-relay.test.mjs — a web app's road to its bridge through the relay (board/src/Bridge/AppRelay.js, the JS twin
+// of NativeRelay.swift): its route check held to the bridge's lists and the shared parity table, relayFetch against a
+// fake link (a chat turn replayed as SSE, a refused call answered here, a silent relay as a network error), and one real
+// bridge paired by direct address whose model (a fake OpenAI server) answers a chat turn through the bridge's /relay.
+import test from "node:test";
+import assert from "node:assert/strict";
+import http from "node:http";
+import {mkdtempSync, readFileSync, writeFileSync, rmSync} from "node:fs";
+import {tmpdir} from "node:os";
+import path from "node:path";
+import {APP_NATIVE_RELAY_ROUTES, APP_NATIVE_RELAY_ID_ROUTES, appBoardRouteOk, appNativeRelayRouteOk} from "../bridge/board.mjs";
+import {RPC_SONG_RE} from "../bridge/phonerelay.mjs";
+import * as L from "../board/src/Bridge/Link.js";
+import * as A from "../board/src/Bridge/AppRelay.js";
+import {relayServer, bridgeOn} from "./helpers/relay-world.mjs";
+
+const NATIVE = JSON.parse(readFileSync(new URL("./fixtures/parity/app-native-routes.json", import.meta.url), "utf8"));
+const BOARD = JSON.parse(readFileSync(new URL("./fixtures/parity/app-board-routes.json", import.meta.url), "utf8"));
+const CODE_ENTRY = new URL("./helpers/fake-code-entry.mjs", import.meta.url).pathname;
+const enc = new TextEncoder();
+
+test("routes: the native list is bridge/board.mjs's, row for row of the parity table; the board's own routes go too", () => {
+  assert.deepEqual([...A.NATIVE_ROUTES].sort(), [...APP_NATIVE_RELAY_ROUTES].sort());
+  assert.equal(A.NATIVE_ID_ROUTES.length, APP_NATIVE_RELAY_ID_ROUTES.length);
+  for (const [m, p, ok] of NATIVE.routes) assert.equal(A.nativeRouteOk(m, p), ok, m + " " + p);
+  for (const [m, p, ok] of BOARD.routes) {
+    const pathname = p.split("?")[0];
+    if (ok) assert.ok(L.routeOk(m, pathname), m + " " + p);
+    if (ok && m === "GET") assert.equal(A.appRefusal({method: m, path: p}), null, m + " " + p);
+  }
+  for (const [m, p] of [["GET", "/v1/sessions/s1"], ["POST", "/v1/app-key"], ["DELETE", "/v1/jobs/1"]]) assert.ok(!appBoardRouteOk(m, p) && !appNativeRelayRouteOk(m, p) && A.appRefusal({method: m, path: p}), m + " " + p);
+});
+
+test("appRefusal: what never goes, and why", () => {
+  const no = c => A.appRefusal({method: "GET", body: null, type: "application/json", ...c});
+  assert.match(no({method: "DELETE", path: "/v1/jobs/j1"}), /only reads/);
+  assert.match(no({path: "/v1/sessions/song"}), /may not/);
+  assert.match(no({path: "/v1/status?x=<"}), /may not/);
+  assert.match(no({path: "/v1/status", body: enc.encode("{}")}), /no body/);
+  assert.equal(no({path: "/v1/status?app=night"}), null);
+  assert.match(no({method: "POST", path: "/v1/terminal", body: enc.encode("[1]")}), /JSON object/);
+  assert.match(no({method: "POST", path: "/v1/terminal", body: enc.encode("{}"), song: "s"}), /only a chat turn/);
+  assert.match(no({method: "POST", path: "/v1/asks/abcdefgh12", body: enc.encode('{"decision":"allow"}')}), /Face ID/);
+  assert.match(no({method: "POST", path: "/v1/terminal", body: new Uint8Array(64 * 1024 + 1)}), /64 KB/);
+  assert.equal(no({method: "POST", path: A.CHAT_PATH, body: enc.encode('{"messages":[]}'), song: "a song", job: "j-1"}), null);
+  assert.match(no({method: "POST", path: A.CHAT_PATH, body: enc.encode("{}"), job: "../x"}), /bad job/);
+  assert.match(no({method: "POST", path: "/v1/shot", body: enc.encode("x"), type: "text/plain"}), /PNG or a JPEG/);
+});
+
+test("songKey: the bridge's sanitizeSongKey, and always what rpcCheck takes", () => {
+  assert.equal(A.songKey("albums/x/My Song.mid#normal"), "albums/x/My Song.mid_normal");
+  assert.equal(A.songKey("  é  "), "_");
+  assert.equal(A.songKey(""), null);
+  assert.equal(A.songKey("a".repeat(200)).length, 160);
+  for (const s of ["x", "song: ü?", "a/b:c@d e.f-g"]) assert.match(A.songKey(s), RPC_SONG_RE);
+});
+
+// ---- relayFetch against a fake link: what it sent, and the job reads it answers in turn
+function fakeLink(jobReads, {chatStatus = 202} = {}) {
+  const sent = [];
+  const answer = (status, o, type = "application/json") => ({status, type, body: enc.encode(typeof o === "string" ? o : JSON.stringify(o))});
+  return {
+    sent,
+    async rpc(method, path, app, body, fields) {
+      sent.push({method, path, app, body, fields});
+      if (path === A.CHAT_PATH) return answer(chatStatus, {job: fields.job || "job_x", status: "running"});
+      if (path.startsWith("/v1/jobs/")) { const r = jobReads.shift(); if (r instanceof Error) throw r; return r ? answer(200, r) : answer(404, {error: {message: "no such job"}}); }
+      if (path.startsWith("/v1/status")) return answer(200, {aiState: "idle"});
+      return answer(200, {});
+    },
+    async rpcBytes(method, path, app, bytes, type, fields) { sent.push({method, path, app, bytes: bytes.length, type, fields}); return answer(200, {}); },
+  };
+}
+const BASE = "http://bridge.test:8788";
+const events = text => text.split("\n").filter(l => l.startsWith("data: ")).map(l => l.slice(6)).map(d => d === "[DONE]" ? d : JSON.parse(d));
+
+test("relayFetch: a read is the bridge's answer as a Response; the app comes from x-nr-app", async () => {
+  const link = fakeLink([]), f = A.relayFetch(link, {base: BASE + "/", app: "my-app"});
+  const r = await f(BASE + "/v1/status?app=my-app", {headers: {authorization: "Bearer t"}});
+  assert.equal(r.status, 200); assert.equal((await r.json()).aiState, "idle");
+  assert.deepEqual(link.sent[0], {method: "GET", path: "/v1/status?app=my-app", app: "my-app", body: null, fields: {}});
+  await f(BASE + "/v1/terminal", {method: "POST", headers: {"x-nr-app": "other"}, body: JSON.stringify({text: "hi"})});
+  assert.equal(link.sent[1].app, "other"); assert.equal(link.sent[1].body, '{"text":"hi"}');
+  await assert.rejects(f("http://elsewhere/v1/status"), TypeError);
+});
+
+test("relayFetch: a refused call is 403 here and nothing is sent", async () => {
+  const link = fakeLink([]), f = A.relayFetch(link, {base: BASE});
+  for (const [u, init] of [["/v1/sessions/x", {}], ["/v1/jobs/j1", {method: "DELETE"}], ["/v1/stems/x", {method: "POST", body: "{}"}]]) {
+    const r = await f(BASE + u, init);
+    assert.equal(r.status, 403); assert.equal((await r.json()).error.code, "app-board");
+  }
+  assert.equal(link.sent.length, 0);
+});
+
+test("relayFetch: a chat turn is started with its song and job, then its job's reads come back as an SSE stream", async () => {
+  const link = fakeLink([
+    {status: "running", text: "", notes: ["Read notes"]},
+    {status: "running", text: "Hel", notes: ["Read notes"]},
+    {status: "done", text: "Hello", result: {content: "Hello there", tool_calls: [{id: "c1", type: "function", function: {name: "act", arguments: '{"a":1}'}}]}},
+  ]);
+  const f = A.relayFetch(link, {base: BASE, jobPollMs: 1});
+  const r = await f(BASE + A.CHAT_PATH, {method: "POST", headers: {"content-type": "application/json", "x-nr-job": "nr-1-abc", "x-nr-song": "albums/a/b.mid#normal"}, body: JSON.stringify({model: "m", stream: true, messages: []})});
+  assert.equal(r.status, 200); assert.equal(r.headers.get("content-type"), "text/event-stream");
+  assert.deepEqual(link.sent[0].fields, {song: "albums/a/b.mid_normal", job: "nr-1-abc"});
+  const ev = events(await r.text());
+  const text = ev.filter(e => e !== "[DONE]" && e.choices && e.choices[0].delta.content).map(e => e.choices[0].delta.content).join("");
+  assert.equal(text, "Hello there");
+  assert.ok(ev.some(e => e.choices && e.choices[0].delta.reasoning_content === "using Read notes…"), "the note, once");
+  const calls = ev.find(e => e.choices && e.choices[0].delta.tool_calls).choices[0].delta.tool_calls;
+  assert.deepEqual(calls, [{index: 0, id: "c1", type: "function", function: {name: "act", arguments: '{"a":1}'}}]);
+  assert.equal(ev.at(-1), "[DONE]");
+  assert.deepEqual(link.sent.slice(1).map(s => s.path), ["/v1/jobs/nr-1-abc", "/v1/jobs/nr-1-abc", "/v1/jobs/nr-1-abc"]);
+  assert.ok(link.sent.slice(1).every(s => s.fields && !s.fields.job), "only the turn names its job");
+});
+
+test("relayFetch: a job that fails says so in the stream; a job the bridge lost, or a relay gone quiet, breaks the stream", async () => {
+  const f1 = A.relayFetch(fakeLink([{status: "error", error: "the model server is down"}]), {base: BASE, jobPollMs: 1});
+  const ev = events(await (await f1(BASE + A.CHAT_PATH, {method: "POST", body: "{}", headers: {"x-nr-job": "j1"}})).text());
+  assert.equal(ev[0].error.message, "the model server is down");
+  const f2 = A.relayFetch(fakeLink([]), {base: BASE, jobPollMs: 1});
+  await assert.rejects((await f2(BASE + A.CHAT_PATH, {method: "POST", body: "{}", headers: {"x-nr-job": "j2"}})).text(), /no longer has/);
+  const quiet = new Error("timed out");
+  const f3 = A.relayFetch(fakeLink([quiet, quiet, quiet]), {base: BASE, jobPollMs: 1});
+  await assert.rejects((await f3(BASE + A.CHAT_PATH, {method: "POST", body: "{}", headers: {"x-nr-job": "j3"}})).text(), /stopped answering/);
+});
+
+test("relayFetch: stream false answers the finished completion; a silent relay is a TypeError; an abort is an AbortError", async () => {
+  const f = A.relayFetch(fakeLink([{status: "done", text: "ok", result: {content: "ok"}}]), {base: BASE, jobPollMs: 1});
+  const j = await (await f(BASE + A.CHAT_PATH, {method: "POST", body: JSON.stringify({stream: false}), headers: {"x-nr-job": "j4"}})).json();
+  assert.equal(j.choices[0].message.content, "ok");
+  const dead = {rpc: async () => { throw new Error("timed out"); }, rpcBytes: async () => { throw new Error("timed out"); }};
+  await assert.rejects(A.relayFetch(dead, {base: BASE})(BASE + "/v1/status"), TypeError);
+  const ctl = new AbortController(); ctl.abort();
+  await assert.rejects(f(BASE + "/v1/status", {signal: ctl.signal}), {name: "AbortError"});
+});
+
+test("relayFetch: bytes go in pieces with their type (a picture)", async () => {
+  const link = fakeLink([]), f = A.relayFetch(link, {base: BASE});
+  const r = await f(BASE + "/v1/shot", {method: "POST", headers: {"content-type": "image/png"}, body: new Uint8Array(5000)});
+  assert.equal(r.status, 200);
+  assert.deepEqual(link.sent[0], {method: "POST", path: "/v1/shot", app: "chat", bytes: 5000, type: "image/png", fields: {}});
+});
+
+// ---- a real bridge, paired by direct address; its model is a fake OpenAI server
+async function fakeModel(t) {
+  const asked = [];
+  const srv = http.createServer(async (req, res) => {
+    if (req.url === "/v1/models") { res.writeHead(200, {"content-type": "application/json"}); return res.end(JSON.stringify({data: [{id: "fake-model"}]})); }
+    const chunks = []; for await (const c of req) chunks.push(c);
+    asked.push(JSON.parse(Buffer.concat(chunks).toString()));
+    res.writeHead(200, {"content-type": "text/event-stream"});
+    for (const w of ["Hello ", "from ", "the Mac"]) res.write("data: " + JSON.stringify({choices: [{delta: {content: w}}]}) + "\n\n");
+    res.end("data: [DONE]\n\n");
+  });
+  await new Promise(r => srv.listen(0, "127.0.0.1", r));
+  t.after(() => srv.close());
+  return {url: "http://127.0.0.1:" + srv.address().port, asked};
+}
+
+test("a real bridge: paired by address, a chat turn goes through its /relay and the model's words come back as a stream", async t => {
+  const model = await fakeModel(t), relay = await relayServer(t);
+  const dir = mkdtempSync(path.join(tmpdir(), "rh-apprelay-"));
+  t.after(() => rmSync(dir, {recursive: true, force: true, maxRetries: 10}));
+  const codeFile = path.join(dir, "code.txt");
+  const b = await bridgeOn(t, {dir, relayUrl: relay.url, env: {BRIDGE_UPSTREAMS: "fake=" + model.url, BRIDGE_MAC_CONFIRM_RUNNER: CODE_ENTRY, FAKE_CODE_FILE: codeFile, FAKE_CONFIRM_LOG: path.join(dir, "dialogs.jsonl"), BRIDGE_PHONE_POLL_MS: "100"}}).start();
+  const origin = "http://127.0.0.1:" + b.port;
+  const key = (/name="board-key" content="([^"]*)"/.exec((await b.get("/board/")).text) || [])[1];
+  const pairing = JSON.parse((await b.post("/v1/phone/pair", {}, {"x-board-key": key, "sec-fetch-site": "same-origin", origin})).text).text;
+  relay.refuse = () => true; // nothing of this goes through the relay: only the bridge's own /relay
+  const p = await L.pair({text: pairing, name: "Web app", via: {kind: "direct", address: origin}, onCode: code => writeFileSync(codeFile, code)});
+  const link = L.createLink(p);
+  t.after(() => link.stop());
+  const f = A.relayFetch(link, {base: "http://unreachable.invalid:1", app: "my-app", jobPollMs: 200});
+  const models = await (await f("http://unreachable.invalid:1/v1/models")).json();
+  assert.ok(models.data.some(m => m.id === "fake-model"));
+  const r = await f("http://unreachable.invalid:1" + A.CHAT_PATH, {method: "POST", headers: {"content-type": "application/json", "x-nr-job": "web-1", "x-nr-song": "a song"},
+    body: JSON.stringify({model: "fake-model", stream: true, messages: [{role: "user", content: "hi"}]})});
+  const text = events(await r.text()).filter(e => e !== "[DONE]" && e.choices && e.choices[0].delta.content).map(e => e.choices[0].delta.content).join("");
+  assert.equal(text, "Hello from the Mac");
+  assert.equal(model.asked.length, 1); assert.equal(model.asked[0].messages.at(-1).content, "hi");
+  const job = JSON.parse((await b.get("/v1/jobs/web-1")).text);
+  assert.equal(job.status, "done");
+  const refused = await f("http://unreachable.invalid:1/v1/sessions/a", {});
+  assert.equal(refused.status, 403);
+});

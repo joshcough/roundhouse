@@ -35,16 +35,29 @@ public enum PushStatus: Equatable, Sendable {
 
 /// Allow / Deny on a card's notification (2026-12-09 plan O1). The bridge puts `category: NR_ASK` on permission and blocked
 /// cards only; the app registers the category with these two actions (`BridgePush.askCategory`).
+/// A device that reaches the bridge through the phone relay gets `NR_ASK_APP` instead (to-do #337): there the answer must
+/// be signed by the approve key behind Face ID, which a button running in the background cannot show, so its two buttons
+/// open the app on that card (`BridgePush.askAppCategory`, `PushOpenCard`).
 public enum PushAction {
     public static let category = "NR_ASK"
     public static let allow = "NR_ALLOW"
     public static let deny = "NR_DENY"
+    public static let appCategory = "NR_ASK_APP"
+    public static let allowInApp = "NR_ALLOW_APP"
+    public static let denyInApp = "NR_DENY_APP"
 
-    /// The decision one action asks for: the card id from the push's `ask` and allow or deny. nil for any other action
-    /// (the plain tap, a dismiss) or a push without a card id.
-    public static func decision(actionId: String, userInfo: [AnyHashable: Any]) -> (id: String, allow: Bool)? {
-        guard actionId == allow || actionId == deny, let id = userInfo["ask"] as? String, !id.isEmpty else { return nil }
-        return (id, actionId == allow)
+    /// The decision one action asks for: the card id from the push's `ask`, allow or deny, and whether the app decides it
+    /// (NR_ASK_APP's buttons) or the bridge's decision listener does. nil for any other action (the plain tap, a dismiss)
+    /// or a push without a card id.
+    public static func decision(actionId: String, userInfo: [AnyHashable: Any]) -> (id: String, allow: Bool, inApp: Bool)? {
+        guard [allow, deny, allowInApp, denyInApp].contains(actionId), let id = userInfo["ask"] as? String, !id.isEmpty else { return nil }
+        return (id, actionId == allow || actionId == allowInApp, actionId == allowInApp || actionId == denyInApp)
+    }
+
+    /// The profile a push came from (the bridge echoes the id its registration named; to-do #329), nil when none.
+    public static func profile(_ userInfo: [AnyHashable: Any]) -> String? {
+        guard let p = userInfo["profile"] as? String, !p.isEmpty, p.count <= 64 else { return nil }
+        return p
     }
 
     /// A to-do id from a "Your turn" push (`todo`, a JSON number), nil otherwise.
@@ -64,6 +77,37 @@ public enum PushDecideOutcome: Equatable, Sendable {
     case settled
     /// It did not go through (no bridge saved, no decision listener, the Mac unreachable, refused): the fallback notice.
     case failed
+}
+
+/// The live profile as push needs it (to-do #329): its id and name (the bridge puts the name on every push as the alert's
+/// subtitle, and echoes the id), whether its notifications are on (Settings › Profiles), and whether the app reaches it
+/// through the phone relay (its cards' buttons then open the app, #337).
+public struct PushProfile: Equatable, Sendable {
+    public var id: String
+    public var label: String
+    public var on: Bool
+    public var relay: Bool
+    public init(id: String, label: String, on: Bool = true, relay: Bool = false) { self.id = id; self.label = label; self.on = on; self.relay = relay }
+}
+
+/// A card to open from Allow or Deny on its notification (to-do #337, NR_ASK_APP): the app shows it and starts that answer
+/// at once, signed by the approve key, so Face ID is the only step left. `profile` names the bridge it came from.
+public struct PushOpenCard: Equatable, Sendable {
+    public let ask: String
+    public let allow: Bool
+    public let profile: String?
+    public init(ask: String, allow: Bool, profile: String? = nil) { self.ask = ask; self.allow = allow; self.profile = profile }
+
+    /// What the cards sheet does with the prompts it has now: answer that card (Face ID asks), say why it cannot be
+    /// allowed here (its text was cut: only Deny, or the Mac), or wait for it to come through the relay.
+    public enum Step: Equatable { case answer(PhoneRelay.Prompt, allow: Bool), allowOnMac(PhoneRelay.Prompt), wait }
+    public func step(_ prompts: [PhoneRelay.Prompt]) -> Step {
+        guard let pr = prompts.first(where: { $0.ask == ask }) else { return .wait }
+        return allow && !pr.allowable ? .allowOnMac(pr) : .answer(pr, allow: allow)
+    }
+    /// How long the sheet waits for the card before saying it is gone (answered elsewhere, or expired).
+    public static let wait: TimeInterval = 15
+    public static let goneWords = "That card was already answered, or it expired."
 }
 
 #if canImport(UserNotifications) && canImport(UIKit)
@@ -118,6 +162,13 @@ public enum PushDecideOutcome: Equatable, Sendable {
     static let badgeAskedKey = "bridgePushBadgeAsked"
     /// A "Your turn" tap that arrived before any AI window existed (a cold launch): the first window takes it.
     public var pendingTodo: Int?
+    /// Allow or Deny pressed on a relay card's notification (#337): the cards sheet takes it once (`takeOpenCard`).
+    public private(set) var openCard: PushOpenCard?
+    /// The app's live profile (to-do #329), read at every registration; nil: an app with no profiles (no profile fields).
+    public var profile: (@MainActor () -> PushProfile?)?
+    /// A profile's own bridge, by the id a push carries, for Allow / Deny from a profile that is not the live one; nil:
+    /// the live one's (as saved by the last poll).
+    public var profileConfig: (@MainActor (String) -> BridgeConfig?)?
     /// Before the one retry of a decision sent from a notification (tests: 0).
     var decideRetryDelay: TimeInterval = 1
     private var badgeShown: Int?
@@ -157,7 +208,7 @@ public enum PushDecideOutcome: Equatable, Sendable {
         shared.enabled = true
         if let environment { shared.environment = environment }
         #if canImport(UserNotifications) && canImport(UIKit)
-        UNUserNotificationCenter.current().setNotificationCategories([askCategory])
+        UNUserNotificationCenter.current().setNotificationCategories([askCategory, askAppCategory])
         if shared.activeObserver == nil {
             shared.activeObserver = NotificationCenter.default.addObserver(forName: UIApplication.didBecomeActiveNotification, object: nil, queue: .main) { _ in
                 MainActor.assumeIsolated { shared.badgeMayBeStale() }
@@ -175,6 +226,15 @@ public enum PushDecideOutcome: Equatable, Sendable {
         let deny = UNNotificationAction(identifier: PushAction.deny, title: "Deny", options: [.destructive])
         return UNNotificationCategory(identifier: PushAction.category, actions: [allow, deny], intentIdentifiers: [], options: [])
     }
+
+    /// NR_ASK_APP (to-do #337, a device on the relay): the answer is signed in the app by the approve key behind Face ID,
+    /// which needs the app in front, so both buttons open it (on that card, the answer started); Allow also needs the
+    /// device unlocked first.
+    public nonisolated static var askAppCategory: UNNotificationCategory {
+        let allow = UNNotificationAction(identifier: PushAction.allowInApp, title: "Allow", options: [.authenticationRequired, .foreground])
+        let deny = UNNotificationAction(identifier: PushAction.denyInApp, title: "Deny", options: [.destructive, .foreground])
+        return UNNotificationCategory(identifier: PushAction.appCategory, actions: [allow, deny], intentIdentifiers: [], options: [])
+    }
     #endif
 
     /// The app delegate's `didReceive`: Allow / Deny decide the card here; a plain tap opens the card or the to-do.
@@ -185,12 +245,19 @@ public enum PushDecideOutcome: Equatable, Sendable {
     func handle(actionId: String, userInfo: [AnyHashable: Any]) async {
         badgeMayBeStale()   // the push this answers carried its own badge
         if let d = PushAction.decision(actionId: actionId, userInfo: userInfo) {
-            if await decideFromPush(id: d.id, allow: d.allow) == .failed {
-                system.notify(title: "Couldn't send", body: "Couldn't send: open \(appName)", userInfo: ["ask": d.id])
+            if d.inApp {   // #337: the app is coming to the front; the cards sheet starts this answer (Face ID)
+                openCard = PushOpenCard(ask: d.id, allow: d.allow, profile: PushAction.profile(userInfo))
+                route(userInfo)
+                return
+            }
+            if await decideFromPush(id: d.id, allow: d.allow, profile: PushAction.profile(userInfo)) == .failed {
+                var info = ["ask": d.id]
+                if let p = PushAction.profile(userInfo) { info["profile"] = p }
+                system.notify(title: "Couldn't send", body: "Couldn't send: open \(appName)", userInfo: info)
             }
             return
         }
-        if actionId == PushAction.allow || actionId == PushAction.deny { return }   // no card id: nothing to decide, nothing to open
+        if [PushAction.allow, PushAction.deny, PushAction.allowInApp, PushAction.denyInApp].contains(actionId) { return }   // no card id: nothing to decide, nothing to open
         #if canImport(UserNotifications)
         if actionId == UNNotificationDismissActionIdentifier { return }
         #endif
@@ -202,8 +269,12 @@ public enum PushDecideOutcome: Equatable, Sendable {
         var info: [String: Any] = [:]
         if let t = PushAction.todo(userInfo) { info["todo"] = t; pendingTodo = t }
         else if let a = userInfo["ask"] as? String { info["ask"] = a }
+        if let p = PushAction.profile(userInfo) { info["profile"] = p }   // a push from another profile: the app switches to it
         NotificationCenter.default.post(name: Self.openAINotification, object: nil, userInfo: info.isEmpty ? nil : info)
     }
+
+    /// The card Allow or Deny was pressed for on its notification (#337), once: the cards sheet that shows it takes it.
+    public func takeOpenCard() -> PushOpenCard? { defer { openCard = nil }; return openCard }
 
     /// The app's name in the fallback notice ("open Roundhouse").
     var appName: String {
@@ -222,9 +293,12 @@ public enum PushDecideOutcome: Equatable, Sendable {
 
     /// Allow or Deny from the notification: the status for the decision listener, then the in-app card's own path
     /// (`BridgeMonitor.decideSending`, one retry). Never decides a card the bridge no longer has open (its 409 / 404).
-    func decideFromPush(id: String, allow: Bool) async -> PushDecideOutcome {
-        guard let c = pushConfig() else { return .failed }
-        let make = { [transportFactory] in BridgeClient(config: c, transport: transportFactory()) }
+    /// `profile`: the push's (to-do #329). A direct profile's own bridge (`profileConfig`, nil for one on the relay) goes
+    /// straight to its address, never the relay road the live profile may be on; otherwise the live one's, its usual road.
+    func decideFromPush(id: String, allow: Bool, profile: String? = nil) async -> PushDecideOutcome {
+        let own = profile.flatMap { profileConfig?($0) }
+        guard let c = own ?? pushConfig() else { return .failed }
+        let make = { [transportFactory] in BridgeClient(config: c, transport: transportFactory(), direct: own != nil) }
         guard let s = try? await make().status(), let url = s.decideUrl else { return .failed }
         do {
             _ = try await BridgeMonitor.decideSending(make, id, allow: allow, url, retryDelay: decideRetryDelay)
@@ -275,11 +349,20 @@ public enum PushDecideOutcome: Equatable, Sendable {
     }
 
     private var lastConfig: BridgeConfig?
+    /// The live profile when `lastConfig` was saved: a registration never goes to one bridge with another profile's name.
+    private var lastProfileID: String?
 
     /// Settings' Notifications switch. Remembered, and told to the bridge at once (and again on every launch's registration).
     public func setNotifications(on: Bool) async {
         muted = !on; defaults.set(muted, forKey: Self.mutedKey)
         if let c = lastConfig { await post(c) }
+    }
+
+    /// The live profile changed (its switch, its name, or another profile became live, to-do #329): the next poll tells
+    /// that bridge; `now` tells the last one at once (its config is still the live one's when only the switch moved).
+    public func profileChanged(now: Bool = false) async {
+        guard now, let c = lastConfig, profile?()?.id == lastProfileID else { return }   // another profile is live: its own poll
+        await post(c)
     }
 
     /// What the status line says now.
@@ -292,7 +375,7 @@ public enum PushDecideOutcome: Equatable, Sendable {
     /// Called on every status poll (BridgeMonitor). `wanted`: a card is open or the panel is showing, so asking is fair.
     func tick(_ client: BridgeClient, wanted: Bool) async {
         guard enabled else { return }
-        lastConfig = client.config
+        lastConfig = client.config; lastProfileID = profile?()?.id
         if defaults.string(forKey: Self.baseKey) != client.config.baseURL.absoluteString { defaults.set(client.config.baseURL.absoluteString, forKey: Self.baseKey) }
         if defaults.string(forKey: Self.appKey) != client.config.appId { defaults.set(client.config.appId, forKey: Self.appKey) }
         switch await system.authorization() {
@@ -312,17 +395,36 @@ public enum PushDecideOutcome: Equatable, Sendable {
         await post(client.config)
     }
 
-    /// The bytes POSTed to /v1/apns/register.
-    func registrationBody(_ c: BridgeConfig) -> Data? {
+    /// The bytes POSTed to /v1/apns/register. `profile` (to-do #329): its id, name (the pushes' subtitle) and road; its
+    /// switch off mutes this device on that bridge. `forget`: drop this device there (a deleted profile).
+    func registrationBody(_ c: BridgeConfig, profile p: PushProfile? = nil, forget: Bool = false) -> Data? {
+        registrationBody(app: c.appId, profile: p, forget: forget)
+    }
+    func registrationBody(app: String, profile p: PushProfile?, forget: Bool = false) -> Data? {
         guard let token else { return nil }
-        var o: [String: Any] = ["app": c.appId, "bundleId": bundleId, "token": token, "env": environment]
-        if muted { o["muted"] = true }   // only when off, so an unmuted body is what it always was
+        var o: [String: Any] = ["app": app, "bundleId": bundleId, "token": token, "env": environment]
+        if forget { o["forget"] = true; return try? JSONSerialization.data(withJSONObject: o, options: [.sortedKeys]) }
+        if muted || p?.on == false { o["muted"] = true }   // only when off, so an unmuted body is what it always was
+        if let p {
+            o["profile"] = p.id; o["road"] = p.relay ? "relay" : "direct"
+            if !p.label.isEmpty { o["label"] = String(p.label.prefix(40)) }
+        }
         return try? JSONSerialization.data(withJSONObject: o, options: [.sortedKeys])
     }
 
+    /// Tells a bridge that is not the live one about this device (to-do #329): a profile's switch, its new name, or
+    /// (`forget`) that the profile is gone. `send` is that profile's own road (its address, or its relay pairing). false
+    /// when there is no token yet or the bridge did not take it.
+    public func register(elsewhere p: PushProfile, app: String = "chat", forget: Bool = false,
+                         send: (Data) async throws -> (ok: Bool, push: Bool?)) async -> Bool {
+        guard enabled, let body = registrationBody(app: app, profile: p, forget: forget) else { return false }
+        return (try? await send(body))?.ok == true
+    }
+
     private func post(_ c: BridgeConfig) async {
-        guard let body = registrationBody(c), !posting else { return }
-        let key = "\(c.baseURL.absoluteString)|\(c.appId)|\(token ?? "")|\(environment)|\(muted)"
+        let p = profile?()
+        guard let body = registrationBody(c, profile: p), !posting else { return }
+        let key = "\(c.baseURL.absoluteString)|\(c.appId)|\(token ?? "")|\(environment)|\(muted)|\(p.map { "\($0.id)|\($0.label)|\($0.on)|\($0.relay)" } ?? "")"
         guard posted != key else { return }   // already told this bridge, this launch
         posting = true; defer { posting = false }
         if let r = try? await BridgeClient(config: c, transport: transportFactory()).registerPush(body), r.ok {

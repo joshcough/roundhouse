@@ -7,8 +7,14 @@ module Bridge.Types.Phone
   , Pairing
   , Usage
   , decodePhone
-  , usageLine
+  , decodeUsage
+  , meterText
+  , meterPct
+  , usagePeak
+  , gaugeShown
+  , usageSource
   , usageWarning
+  , pctText
   , decodeQr
   , phoneLine
   , qrRuns
@@ -27,9 +33,20 @@ import Utils.Json (Obj, arr, field, num, obj, str, strOr, strs)
 
 type Pairing = { state :: String, expiresAt :: Number, why :: String }
 
--- | The relay's count for today (bridge/phonerelay.mjs usageSummary): only on the Roundhouse relay. level: "ok", "warn"
--- | (80% of the free daily limit) or "error" (95%).
-type Usage = { today :: Number, limit :: Number, pct :: Number, level :: String }
+-- | Today's count against Cloudflare's free daily limit (to-do #359): only on the Roundhouse relay. source "cloudflare":
+-- | Cloudflare's own number for the account (bridge/cfusage.mjs, a read-only Analytics token), today = Worker requests and
+-- | durableObjects = Durable Object requests (a limit of its own); source "relay": the relay's own count of this Mac's
+-- | devices' topics (bridge/phonerelay.mjs usageSummary), lower than Cloudflare's; cloudflareError: why Cloudflare's
+-- | was not read. level: "ok", "warn" (80% of either limit) or "error" (95%).
+type Usage =
+  { today :: Number
+  , limit :: Number
+  , pct :: Number
+  , level :: String
+  , source :: String
+  , durableObjects :: Maybe Number
+  , cloudflareError :: String
+  }
 
 -- | One paired iPhone or iPad (to-do #341): its id (the bridge's pairing id; Forget sends it), name, code and when the
 -- | bridge last heard from it (ms).
@@ -52,11 +69,20 @@ decodePhone j = do
   let
     paired = field o "paired" >>= obj >>= \p -> { name: _, code: _ } <$> str p "name" <*> str p "code"
     pairing = field o "pairing" >>= obj >>= \p -> { state: _, expiresAt: _, why: strOr "" p "why" } <$> str p "state" <*> num p "expiresAt"
-    usage = field o "usage" >>= obj >>= \u -> { today: _, limit: _, pct: _, level: strOr "ok" u "level" } <$> num u "today" <*> num u "limit" <*> num u "pct"
+    usage = field o "usage" >>= decodeUsage
     listed = decodeDevices o
     -- an older bridge: no list, only its one paired device (no id: Forget sends none, which that bridge takes)
     devices = if length listed > 0 then listed else maybe [] (\p -> [ { id: "", name: p.name, code: p.code, lastSeenAt: 0.0 } ]) paired
   pure { relay: strOr "" o "relay", paired, devices, pairing, usage }
+
+-- | The `usage` of /v1/status's phone, or of GET /v1/bridge/settings (the app's board reads it there).
+decodeUsage :: Json -> Maybe Usage
+decodeUsage j = do
+  u <- obj j
+  today <- num u "today"
+  limit <- num u "limit"
+  pct <- num u "pct"
+  pure { today, limit, pct, level: strOr "ok" u "level", source: strOr "relay" u "source", durableObjects: num u "durableObjects", cloudflareError: strOr "" u "cloudflareError" }
 
 -- | POST /v1/phone/pair's answer: the QR code's rows ("0"/"1", all the same length), and when the code ends.
 decodeQr :: Json -> Maybe { rows :: Array String, expiresAt :: Number }
@@ -95,17 +121,38 @@ phoneLine p = case (if length p.devices > 1 then Nothing else p.paired), p.pairi
   Nothing, _ | length p.devices > 1 -> show (length p.devices) <> " devices are paired. Claude's requests go to each; the first answer counts."
   Nothing, _ -> "No device is paired yet. Pair one to answer Claude's requests from it."
 
--- | "Relay today: 12,345 requests (12.3% of the free daily limit)".
-usageLine :: Usage -> String
-usageLine u = "Relay today: " <> grouped u.today <> " requests (" <> pctText u.pct <> "% of the free daily limit)"
+-- | The meter's words: "24,680 of 100,000 today".
+meterText :: Number -> Number -> String
+meterText n limit = grouped n <> " of " <> grouped limit <> " today"
+
+-- | How full a bar is, 0 to 100.
+meterPct :: Number -> Number -> Number
+meterPct n limit = if limit <= 0.0 then 0.0 else max 0.0 (min 100.0 (n / limit * 100.0))
+
+-- | The fuller of the two limits (Worker requests, Durable Object requests), in percent: what the warnings and the
+-- | header's gauge go by.
+usagePeak :: Usage -> Number
+usagePeak u = max (meterPct u.today u.limit) (maybe 0.0 (\d -> meterPct d u.limit) u.durableObjects)
+
+-- | The header's small gauge shows from half the free day on.
+gaugeShown :: Usage -> Boolean
+gaugeShown u = usagePeak u >= 50.0
+
+-- | The grey line under the meter: whose count it is.
+usageSource :: Usage -> String
+usageSource u = case u.source of
+  "cloudflare" -> "Cloudflare's own count for your account: every Worker request, from 00:00 UTC."
+  _ -> "Counted by the relay: this Mac's devices only, so Cloudflare's own count is higher. A read-only Cloudflare Analytics token gives the exact number (docs/phone-approvals.md, \"The relay meter\")."
+    <> (if u.cloudflareError == "" then "" else " Cloudflare's count could not be read: " <> u.cloudflareError <> ".")
 
 -- | The words under it at 80% and 95% (Cloudflare resets the count at 00:00 UTC); Nothing below 80%.
 usageWarning :: Usage -> Maybe String
 usageWarning u = case u.level of
-  "error" -> Just ("The relay has used " <> pctText u.pct <> "% of Cloudflare's free " <> grouped u.limit <> " requests for today. When they run out, the app's board and device approvals stop until 00:00 UTC; prompts stay on the Mac.")
-  "warn" -> Just ("The relay has used " <> pctText u.pct <> "% of Cloudflare's free " <> grouped u.limit <> " requests for today. The count resets at 00:00 UTC.")
+  "error" -> Just ("The relay has used " <> pctText (usagePeak u) <> "% of Cloudflare's free " <> grouped u.limit <> " requests for today. When they run out, the app's board and device approvals stop until 00:00 UTC; prompts stay on the Mac.")
+  "warn" -> Just ("The relay has used " <> pctText (usagePeak u) <> "% of Cloudflare's free " <> grouped u.limit <> " requests for today. The count resets at 00:00 UTC.")
   _ -> Nothing
 
+-- | 12.3, 40 (one decimal at most).
 pctText :: Number -> String
 pctText p =
   let

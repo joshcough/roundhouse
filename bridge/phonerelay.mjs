@@ -223,13 +223,16 @@ export function relayClient(base, {fetchImpl = globalThis.fetch, timeoutMs = 300
 
 // Cloudflare's free plan: 100,000 requests a day, reset at 00:00 UTC. The board warns at 80% and alarms at 95%.
 export const FREE_DAILY = 100000, USAGE_WARN = 80, USAGE_ERROR = 95;
-// The bridge's view of the relay's count for today: {today, limit, pct, level, day}.
+export const usageLevel = pct => pct >= USAGE_ERROR ? "error" : pct >= USAGE_WARN ? "warn" : "ok";
+// The bridge's view of the relay's count for today: {today, limit, pct, level, day, source: "relay"}. Only this bridge's
+// device topics, as the relay counted them: Cloudflare's own number (bridge/cfusage.mjs, source "cloudflare") is higher
+// (the account's other requests, old pairings' topics, requests the Worker answers itself).
 export function usageSummary(parts, limit = FREE_DAILY) {
   const ok = parts.filter(Boolean);
   if (!ok.length) return null;
   const day = ok.map(p => p.day).sort().pop(), today = ok.filter(p => p.day === day).reduce((n, p) => n + p.requests, 0);
   const raw = today / limit * 100, pct = Math.round(raw * 10) / 10;
-  return {today, limit, pct, level: raw >= USAGE_ERROR ? "error" : raw >= USAGE_WARN ? "warn" : "ok", day};
+  return {today, limit, pct, level: usageLevel(raw), day, source: "relay"};
 }
 
 // ---- the bridge's side: pairing, the pairing file, sending, polling, dispatch. Built only when the setting is on.
@@ -464,7 +467,7 @@ function deviceFrom(j, log, where) {
 }
 const plainOf = d => { const {keyBuf, devicePub, approvePub, rt, ...plain} = d; return plain; };
 
-export function createPhoneRelay({url, dir, codeDialog, hasWork = () => false, log = () => {}, fetchImpl, WebSocketImpl = globalThis.WebSocket, live, now = () => Date.now(), pollMs = POLL_MS, board = false, idleMs, fastMs, usageEveryMs = USAGE_EVERY_MS, retryMs = POST_RETRY_MS, paceMax = PACE_LONG_MAX, sleep = ms => new Promise(r => setTimeout(r, ms))}) {
+export function createPhoneRelay({url, dir, codeDialog, hasWork = () => false, log = () => {}, fetchImpl, WebSocketImpl = globalThis.WebSocket, live, now = () => Date.now(), pollMs = POLL_MS, board = false, idleMs, fastMs, usageEveryMs = USAGE_EVERY_MS, cfUsage = null, retryMs = POST_RETRY_MS, paceMax = PACE_LONG_MAX, sleep = ms => new Promise(r => setTimeout(r, ms))}) {
   const cad = pollCadence(url);
   idleMs = idleMs || cad.idleMs; fastMs = fastMs || cad.fastMs;
   if (live == null) live = !isNtfy(url) && typeof WebSocketImpl === "function";
@@ -638,13 +641,21 @@ export function createPhoneRelay({url, dir, codeDialog, hasWork = () => false, l
     });
   }
   function dropSocket(d) { const rt = d.rt; if (rt.sock) { const s = rt.sock; rt.sock = null; rt.sockOpen = false; s.close(); } }
-  // ---- the relay's count for today (live only): every device's two channel topics, added up.
+  // ---- today's count (live only). cfUsage (bridge/cfusage.mjs): an async reader of Cloudflare's own number for the
+  // account, exact; it answers null while no Analytics token is set up. Otherwise, or when Cloudflare cannot be read, the relay's: every device's two
+  // channel topics, added up (cloudflareError says why Cloudflare's was not used).
   let usage = null, usageAt = 0, usageReading = false;
   async function readUsage() {
-    if (!live || !devices.length || usageReading) return usage;
+    if (!live || usageReading) return usage;
     usageReading = true; usageAt = now();
-    try { usage = usageSummary(await Promise.all(devices.flatMap(d => [relay.usage(d.toBridge), relay.usage(d.toPhone)]).map(p => p.catch(() => null)))) || usage; }
-    finally { usageReading = false; }
+    try {
+      const cf = cfUsage ? await cfUsage().catch(err => ({error: String(err && err.message || err)})) : null;
+      if (cf && !cf.error) usage = cf;
+      else if (devices.length) {
+        const r = usageSummary(await Promise.all(devices.flatMap(d => [relay.usage(d.toBridge), relay.usage(d.toPhone)]).map(p => p.catch(() => null))));
+        usage = r ? {...r, ...(cf ? {cloudflareError: cf.error} : {})} : usage;
+      }
+    } finally { usageReading = false; }
     return usage;
   }
   async function pollDevice(d) {
@@ -684,7 +695,7 @@ export function createPhoneRelay({url, dir, codeDialog, hasWork = () => false, l
       ensureSocket(d);
       if (d.rt.sockOpen && now() - d.rt.sockPingAt >= SOCKET_PING_MS) { d.rt.sockPingAt = now(); d.rt.sock.send("ping"); }
     }
-    if (live && devices.length && now() - usageAt >= usageEveryMs) readUsage().catch(() => {});
+    if (live && (devices.length || cfUsage) && now() - usageAt >= usageEveryMs) readUsage().catch(() => {});
     if ((pairing && !pairing.done) || (devices.length && hasWork() && devices.some(d => !d.rt.sockOpen))) return void tick();
     if (board) {
       const due = devices.filter(d => !d.rt.sockOpen && now() - d.rt.lastBoardPoll >= (now() - d.rt.activeAt < ACTIVE_MS ? fastMs : idleMs) - 5);
@@ -710,7 +721,7 @@ export function createPhoneRelay({url, dir, codeDialog, hasWork = () => false, l
     forget(pid) {
       const gone = pid ? devices.filter(d => d.pid === pid) : devices;
       for (const d of gone) dropDevice(d);
-      if (!devices.length) usage = null;
+      if (!devices.length && !(usage && usage.source === "cloudflare")) usage = null;
       try { save(); } catch (err) { log("phone relay: " + err.message); }
       saveResume();
       for (const d of gone) log(`phone relay: "${printable(d.name, 32)}" forgotten`);

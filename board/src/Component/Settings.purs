@@ -25,13 +25,15 @@ module Component.Settings
   , attention
   , sections
   , gearButton
+  , usageGauge
+  , usageOf
   , sheet
   ) where
 
 import Prelude
 
 import Bridge.Types.BridgeSettings (BridgeSettings, Setting, restartLine, settingNote)
-import Bridge.Types.Phone (Device, Phone, phoneLine, qrRuns, usageLine, usageWarning)
+import Bridge.Types.Phone (Device, Phone, Usage, gaugeShown, meterPct, meterText, pctText, phoneLine, qrRuns, usagePeak, usageSource, usageWarning)
 import CSS.Class (cls, clsIf)
 import Component.Action (Action(..))
 import Component.View (testId)
@@ -85,7 +87,7 @@ instance Show Attention where
 attention :: SettingsView -> Maybe Attention
 attention v =
   let
-    level = maybe "ok" _.level (v.phone >>= _.usage)
+    level = maybe "ok" _.level (usageOf v)
     pairingWaits = case v.phone of
       Just p -> isJust v.phoneQr || maybe false (\pg -> pg.state == "waiting" || pg.state == "confirm") p.pairing
       Nothing -> false
@@ -98,6 +100,35 @@ attention v =
 
 sections :: forall w. SettingsView -> Array (Section w)
 sections v = [ phoneSection v, bridgeSection v ]
+
+-- | Today's count against Cloudflare's free day (to-do #359): the Mac's board reads it in the status's phone, the app's
+-- | bundled board in the bridge settings (the bridge sends it no phone).
+usageOf :: SettingsView -> Maybe Usage
+usageOf v = case v.phone >>= _.usage of
+  Just u -> Just u
+  Nothing -> v.bridge >>= _.usage
+
+-- | The header's small gauge (to-do #359), left of the gear, once the day is half used: a bar and its percent, amber
+-- | from 80% and red from 95% like the warnings; it opens Settings, where the meter is.
+usageGauge :: forall w. SettingsView -> HH.HTML w Action
+usageGauge v = case usageOf v of
+  Just u | gaugeShown u ->
+    let
+      p = usagePeak u
+      tip = "Relay: " <> pctText p <> "% of today's free Cloudflare requests used"
+    in
+      HH.button
+        [ cls [ "relay-gauge", u.level ], HP.type_ HP.ButtonButton, HE.onClick \_ -> ToggleSettings, testId "board.relayGauge", HP.title tip, HP.attr (HH.AttrName "aria-label") tip ]
+        [ bar "relay-gauge-bar" 36.0 p, HH.span [ cls [ "relay-gauge-pct" ] ] [ HH.text (pctText p <> "%") ] ]
+  _ -> HH.text ""
+
+-- | A meter bar drawn in SVG (the CSP allows no inline style, so no width: style): a track and its fill, pct of 100.
+bar :: forall w i. String -> Number -> Number -> HH.HTML w i
+bar c w pct =
+  SE.svg [ SA.class_ (HH.ClassName c), SA.viewBox 0.0 0.0 100.0 6.0, SA.width w, SA.height 6.0, SA.preserveAspectRatio Nothing SA.Slice, HP.attr (HH.AttrName "aria-hidden") "true" ]
+    [ SE.rect [ SA.class_ (HH.ClassName "meter-track"), SA.x 0.0, SA.y 0.0, SA.width 100.0, SA.height 6.0 ]
+    , SE.rect [ SA.class_ (HH.ClassName "meter-fill"), SA.x 0.0, SA.y 0.0, SA.width pct, SA.height 6.0 ]
+    ]
 
 gearButton :: forall w. SettingsView -> HH.HTML w Action
 gearButton v =
@@ -162,6 +193,7 @@ phoneSection v = { id: "phone", title: "Devices", body }
       [ HH.p [ cls [ "settings-line" ], testId "board.phoneLine" ] [ HH.text (if length b.devices == 1 then "1 device is paired." else show (length b.devices) <> " devices are paired. Claude's requests go to each; the first answer counts.") ] ]
         <> map (deviceRow false) b.devices
         <> [ HH.p [ cls [ "dim" ] ] [ HH.text "Forget a device in this app's Settings (it asks for Face ID), or on the Mac's board." ] ]
+        <> maybe [] usageView b.usage
     Nothing, _ -> [ HH.p [ cls [ "dim" ], testId "board.phoneOff" ] [ HH.text "Your iPhone or iPad can't reach this Mac yet. To use one, turn on \"Approve Claude's requests from my device\" under Bridge." ] ]
     Just p, _ ->
       [ HH.p [ cls [ "settings-line" ], testId "board.phoneLine", HP.attr (HH.AttrName "role") "status" ] [ HH.text (phoneLine p) ] ]
@@ -188,9 +220,24 @@ phoneSection v = { id: "phone", title: "Devices", body }
         else HH.text ""
       ]
   seenText at = if at <= 0.0 || v.now <= 0.0 then "" else "last seen " <> ago (max 0.0 (v.now - at))
+  -- the meter (to-do #359): "24,680 of 100,000 today" over its bar, the Durable Objects' own when Cloudflare sent it,
+  -- whose count it is, and the warning at 80% / 95%
   usageView u =
-    [ HH.p [ cls [ "settings-line", "dim" ], testId "board.phoneUsage" ] [ HH.text (usageLine u) ] ]
+    [ HH.div [ cls [ "relay-meter", u.level ], testId "board.phoneUsage" ]
+        ( meterRow "Relay requests" u.today u.limit "board.meter.workers"
+            <> maybe [] (\d -> meterRow "Durable Objects" d u.limit "board.meter.durableObjects") u.durableObjects
+            <> [ HH.p [ cls [ "dim", "relay-meter-source" ], testId ("board.meter.source." <> u.source) ] [ HH.text (usageSource u) ] ]
+        )
+    ]
       <> maybe [] (\w -> [ HH.p [ cls [ if u.level == "error" then "settings-error" else "settings-warn" ], HP.attr (HH.AttrName "role") "alert", testId ("board.phoneUsage." <> u.level) ] [ HH.text w ] ]) (usageWarning u)
+  meterRow label n limit tid =
+    [ HH.div [ cls [ "relay-meter-row", rowLevel (meterPct n limit) ], testId tid, HP.attr (HH.AttrName "role") "meter", HP.attr (HH.AttrName "aria-label") label, HP.attr (HH.AttrName "aria-valuemin") "0", HP.attr (HH.AttrName "aria-valuemax") (show limit), HP.attr (HH.AttrName "aria-valuenow") (show n) ]
+        [ HH.div [ cls [ "relay-meter-head" ] ] [ HH.span_ [ HH.text label ], HH.span [ cls [ "relay-meter-num" ] ] [ HH.text (meterText n limit) ] ]
+        , bar "relay-meter-bar" 240.0 (meterPct n limit)
+        ]
+    ]
+  -- each bar its own colour: the Durable Objects' 3% stays green while the Worker requests' 82% is amber
+  rowLevel p = if p >= 95.0 then "error" else if p >= 80.0 then "warn" else "ok"
   qrView rows =
     let
       n = toNumber (length rows + 8)

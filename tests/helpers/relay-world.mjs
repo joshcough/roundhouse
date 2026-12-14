@@ -28,7 +28,7 @@ export async function relayServer(t) {
   rt.pair = () => [{client: true}, fakeSocket()];
   rt.upgraded = client => ({status: 101, client});
   const objects = new Map();
-  const storage = () => { const m = new Map(); return {get: async k => structuredClone(m.get(k)), put: async (k, v) => { m.set(k, structuredClone(v)); }, deleteAll: async () => m.clear(), setAlarm: async () => {}, m}; };
+  const storage = () => { const m = new Map(); return {get: async k => structuredClone(m.get(k)), put: async (k, v) => { m.set(k, structuredClone(v)); }, deleteAll: async () => m.clear(), setAlarm: async () => {}, getAlarm: async () => null, m}; };
   const state = () => { const st = {storage: storage(), sockets: [], acceptWebSocket: ws => { st.sockets.push(ws); st.last = ws; }, getWebSockets: () => st.sockets.filter(w => !w.closed)}; return st; };
   const env = {TOPICS: {idFromName: n => n, get: id => { if (!objects.has(id)) { const st = state(), o = new Topic(st); o.st = st; objects.set(id, o); } return objects.get(id); }}};
   const hits = [], socks = new Set();

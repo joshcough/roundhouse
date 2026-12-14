@@ -189,3 +189,109 @@ public final class BridgeProfiles: ObservableObject {
         do { try store.save(list); error = nil } catch { self.error = "Profiles not saved to the Keychain (\((error as NSError).code)): they last until the app quits." }
     }
 }
+
+/// Settings › Profiles (to-do #307): which bridge is live, a tap to switch, Add (relay pairing or a direct address),
+/// rename and delete from a row's menu. `switched` runs after the live profile changed (the app reloads its page);
+/// `pairRelay` opens the app's relay sheet for a new relay profile's Scan.
+public struct ProfilesView: View {
+    @ObservedObject var profiles: BridgeProfiles
+    let switched: () -> Void
+    let pairRelay: () -> Void
+    enum Adding: Equatable { case none, choose, direct, relay }
+    @State private var adding = Adding.none
+    @State private var name = ""
+    @State private var url = ""
+    @State private var token = ""
+    @State private var renaming: UUID?
+
+    public init(profiles: BridgeProfiles, switched: @escaping () -> Void, pairRelay: @escaping () -> Void) {
+        self.profiles = profiles; self.switched = switched; self.pairRelay = pairRelay
+    }
+
+    public var body: some View {
+        VStack(alignment: .leading, spacing: 8) {
+            Text("Profiles").font(.headline)
+            ForEach(profiles.profiles) { p in row(p) }
+            addSection
+            if let e = profiles.error { Text(e).font(.footnote).foregroundStyle(.red) }
+        }
+        .padding(.bottom, 8)
+    }
+
+    @ViewBuilder private func row(_ p: BridgeProfile) -> some View {
+        let live = p.id == profiles.activeID
+        if renaming == p.id {
+            HStack {
+                TextField("Name", text: $name).textFieldStyle(.roundedBorder).autocorrectionDisabled()
+                    .accessibilityIdentifier(BridgeChatID.profileRename)
+                    .onSubmit { profiles.rename(p.id, to: name); renaming = nil }
+                Button("Save") { profiles.rename(p.id, to: name); renaming = nil }.buttonStyle(.bordered)
+            }
+        } else {
+            Button {
+                if profiles.switchTo(p.id) { switched() }
+            } label: {
+                HStack(spacing: 10) {
+                    Image(systemName: live ? "checkmark.circle.fill" : "circle").foregroundStyle(live ? Color.accentColor : .secondary)
+                    VStack(alignment: .leading, spacing: 2) {
+                        Text(p.name).font(.body.weight(live ? .semibold : .regular))
+                        Text(live ? "Live · " + p.summary : p.summary).font(.footnote).foregroundStyle(.secondary)
+                    }
+                    Spacer(minLength: 0)
+                }
+                .frame(minHeight: 44).contentShape(Rectangle())
+            }
+            .buttonStyle(.plain)
+            .accessibilityIdentifier(BridgeChatID.profileRow(p.name))
+            .accessibilityValue(live ? "live" : "")
+            .contextMenu {
+                Button("Rename") { name = p.name; renaming = p.id }
+                if !live { Button("Delete", role: .destructive) { profiles.remove(p.id) } }
+            }
+        }
+    }
+
+    @ViewBuilder private var addSection: some View {
+        switch adding {
+        case .none:
+            Button("Add profile") { name = ""; url = ""; token = ""; adding = .choose }
+                .buttonStyle(.bordered).accessibilityIdentifier(BridgeChatID.profileAdd)
+        case .choose:
+            HStack {
+                Button("Pair through relay (scan QR)") { adding = .relay }.buttonStyle(.bordered)
+                    .accessibilityIdentifier(BridgeChatID.profileAddRelay)
+                Button("Direct address") { adding = .direct }.buttonStyle(.bordered)
+                    .accessibilityIdentifier(BridgeChatID.profileAddDirect)
+                Button("Cancel") { adding = .none }
+            }
+            Text("Long-press a profile to rename or delete it.").font(.caption).foregroundStyle(.secondary)
+        case .direct, .relay:
+            TextField(adding == .relay ? "Name (e.g. Work)" : "Name (e.g. Home)", text: $name)
+                .textFieldStyle(.roundedBorder).autocorrectionDisabled()
+                .accessibilityIdentifier(BridgeChatID.profileName)
+            if adding == .direct {
+                TextField("https://your-mac.tailnet.ts.net:8787", text: $url)
+                    .textFieldStyle(.roundedBorder).autocorrectionDisabled()
+                    #if os(iOS)
+                    .textInputAutocapitalization(.never).keyboardType(.URL)
+                    #endif
+                    .accessibilityIdentifier(BridgeChatID.profileURL)
+                SecureField("Token (optional)", text: $token).textFieldStyle(.roundedBorder)
+                    .accessibilityIdentifier(BridgeChatID.profileToken)
+            } else {
+                Text("Then press \"Pair a device\" on that Mac's board and scan its code. Your other profiles keep their pairings.")
+                    .font(.footnote).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
+            }
+            HStack {
+                Button(adding == .relay ? "Add and scan" : "Add and switch") {
+                    if adding == .relay { profiles.addRelay(name: name); adding = .none; switched(); pairRelay() }
+                    else { profiles.addDirect(name: name, url: url, token: token); adding = .none; switched() }
+                }
+                .buttonStyle(.borderedProminent)
+                .disabled(adding == .direct && URL(string: url.trimmingCharacters(in: .whitespaces))?.host == nil)
+                .accessibilityIdentifier(BridgeChatID.profileSave)
+                Button("Cancel") { adding = .none }
+            }
+        }
+    }
+}

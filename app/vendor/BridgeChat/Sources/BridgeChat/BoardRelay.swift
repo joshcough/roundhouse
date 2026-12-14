@@ -229,7 +229,7 @@ public final class BoardRelay: Sendable {
             Self.log.notice("app board call refused \(r.id, privacy: .public) \(r.method, privacy: .public) \(r.path, privacy: .public): \(why, privacy: .public)")
             return .refused(r.id, why)
         }
-        if let viaRelay, let answer = await viaRelay(r) {
+        if let viaRelay, let answer = await viaRelay(Self.relayRequest(r)) {
             guard let a = answer else { return BoardReply(id: r.id, status: 0) }   // the relay did not answer
             if r.want == "bytes", a.status == 200 { return BoardReply(id: r.id, status: 200, type: a.type, body: a.body.base64EncodedString(), base64: true) }
             return BoardReply(id: r.id, status: a.status, type: a.type, body: String(decoding: a.body, as: UTF8.self))
@@ -253,6 +253,17 @@ public final class BoardRelay: Sendable {
 }
 
 extension BoardRelay {
+    /// The call as it goes through the relay (to-do #321): a picture the board shows (a GET of /v1/shots/… or
+    /// /v1/images/… as bytes, with no query of its own) asks for the bridge's thumbnail, `?thumb=1` (a JPEG at most 1024
+    /// on the long edge), since every 1.8 KB through the relay is one relay message. Anything else goes as it is.
+    public static func relayRequest(_ r: BoardRequest) -> BoardRequest {
+        guard r.method == "GET", r.want == "bytes", !r.path.contains("?"),
+              r.path.hasPrefix("/v1/shots/") || r.path.hasPrefix("/v1/images/") else { return r }
+        var t = r
+        t.path += "?thumb=1"
+        return t
+    }
+
     /// The most a picture is through the relay: the bridge takes up to 1 MB (bridge/phonerelay.mjs RPC_UPLOAD_MAX), and
     /// every 1.8 KB is one relay message (at most 10 a second on the relay), so a picture is kept well under that.
     public static let relayPictureMax = 400 * 1024

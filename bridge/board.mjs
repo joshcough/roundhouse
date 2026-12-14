@@ -150,6 +150,15 @@ export const APP_BOARD_ROUTES = new Set([
   "GET /v1/agents", "GET /v1/todos", "GET /v1/todos/graph", "GET /v1/changes", "GET /v1/jira", "GET /v1/status", "GET /v1/board/thread",
   "POST /v1/terminal", "POST /v1/inbox/react", "POST /v1/shot", "POST /v1/todos/seen", "GET /v1/bridge/settings",
 ]);
+// What the board's page fetches that the app's board never may, by path, each with why (to-do #321, the seed of #305's
+// parity test): tests/relay-parity.test.mjs reads every "../v1/..." the board's source fetches and holds each one to
+// "reachable on the app's board (so through the relay)" or "named here". A path the board starts to fetch is a choice made
+// here or in APP_BOARD_ROUTES, never a picture or button that silently fails on the iPad.
+export const APP_BOARD_MAC_ONLY = Object.freeze({
+  "/v1/phone/pair": "pairing shows its QR code on the Mac's own board: the phone scans it, it never pairs itself",
+  "/v1/phone/forget": "forgetting the phone is the Mac's: the phone it would forget cannot be the one to ask",
+  "/v1/bridge/restart": "the app restarts the bridge with a Face ID-signed admin envelope (bridge/phonerelay.mjs adminCheck), never a board call",
+});
 export const appBoardRouteOk = (method, pathname) => APP_BOARD_ROUTES.has(String(method) + " " + String(pathname)) ||
   BOARD_ID_ROUTES.some(([m, re]) => m === String(method) && re.test(String(pathname)));
 // The header half of an app's board request: exactly `app`; never with the key (a request is keyed or the app's, never

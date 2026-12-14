@@ -344,17 +344,40 @@ export function adminCheck(b, {pid, verify, nonceSeen, now = Date.now()}) {
   return {rid: b.rid, op: b.op, args};
 }
 export const rpcEtag = buf => b64u(crypto.createHash("sha256").update(buf).digest().subarray(0, 16));
+// A long answer (to-do #321): a picture he sent or the AI's (GET /v1/shots/<name>, /v1/images/<id>) may take up to
+// RPC_LONG_CHUNKS pieces instead of RPC_MAX_CHUNKS (about 430 KB of picture instead of 170 KB); every other answer keeps
+// the short cap. Every piece of a long answer also carries the whole answer's size and sha256 (the phone checks them
+// after joining, as the bridge checks a long request's head). The cap stays under the relay's KEEP_COUNT (300 kept
+// messages a topic: a phone that polls must still find every piece) and well under its POSTS_PER_MIN (600), and the
+// bridge sends one long answer at a time. ?thumb=1 on those routes answers a smaller JPEG (the app asks for it), so a
+// long answer is the exception: a picture bigger than the cap even then is answered 413 "too large".
+export const RPC_LONG_CHUNKS = 240;
+export const RPC_PICTURE_RE = /^\/v1\/(shots|images)\//;
+export const rpcLongAnswerOk = (method, pathname) => method === "GET" && RPC_PICTURE_RE.test(String(pathname));
 // The rpc-reply bodies for one answer (each is one envelope's body), or null when it is too big for the relay.
 // deflated: the raw-deflated bytes when the caller already has them (the server deflates without blocking).
-export function rpcReplies(rid, status, type, buf, etag = "", deflated = null) {
+// max: the most pieces (RPC_LONG_CHUNKS for a picture's answer); past RPC_MAX_CHUNKS each piece carries size and sha.
+export function rpcReplies(rid, status, type, buf, etag = "", deflated = null, max = RPC_MAX_CHUNKS) {
   const tag = rpcEtag(buf), head = {rid, status, type: String(type || "").slice(0, 100), etag: tag};
   if (etag && etag === tag && status === 200) return [{...head, i: 0, n: 1, same: true}];
   const data = b64u(deflated || zlib.deflateRawSync(buf)), n = Math.max(1, Math.ceil(data.length / RPC_CHUNK));
-  if (n > RPC_MAX_CHUNKS) return null;
-  return Array.from({length: n}, (_, i) => ({...head, i, n, z: "deflate-raw", data: data.slice(i * RPC_CHUNK, (i + 1) * RPC_CHUNK)}));
+  if (n > Math.min(max, RPC_LONG_CHUNKS)) return null;
+  const whole = n > RPC_MAX_CHUNKS ? {size: buf.length, sha: b64u(sha256(buf))} : {};
+  return Array.from({length: n}, (_, i) => ({...head, ...whole, i, n, z: "deflate-raw", data: data.slice(i * RPC_CHUNK, (i + 1) * RPC_CHUNK)}));
 }
-// The phone's side of rpcReplies (tests; the Swift twin is PhoneLink): the bytes, from all n pieces.
+// The phone's side of rpcReplies (tests; the Swift twin is PhoneRelay.rpcJoin): the bytes, from all n pieces.
 export const rpcJoin = parts => zlib.inflateRawSync(unb64u([...parts].sort((a, b) => a.i - b.i).map(p => p.data).join("")));
+// The phone's whole check (tests; the Swift twin is PhoneRelay.read + rpcJoin): the bytes, or null when a piece is
+// missing, out of range, or the pieces disagree; a long answer (n > RPC_MAX_CHUNKS) must carry size and sha, and match them.
+export function rpcJoinChecked(parts) {
+  if (!parts.length) return null;
+  const {n, size, sha} = parts[0];
+  if (!Number.isInteger(n) || n < 1 || n > RPC_LONG_CHUNKS || parts.length !== n || new Set(parts.map(p => p.i)).size !== n || parts.some(p => !Number.isInteger(p.i) || p.i < 0 || p.i >= n || p.n !== n || p.size !== size || p.sha !== sha)) return null;
+  if (n > RPC_MAX_CHUNKS && (!Number.isInteger(size) || typeof sha !== "string")) return null;
+  let buf; try { buf = rpcJoin(parts); } catch { return null; }
+  if (size != null && (buf.length !== size || b64u(sha256(buf)) !== sha)) return null;
+  return buf;
+}
 
 // createPhoneRelay({url, dir, codeDialog, hasWork, log, fetchImpl, now, pollMs}) — url: a checked relay URL; dir: the
 // pairing folder (<state>/phone-relay); codeDialog(text): the Mac dialog, answers the typed code or null; hasWork():

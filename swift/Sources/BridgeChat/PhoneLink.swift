@@ -40,6 +40,9 @@ public final class PhoneLink: ObservableObject {
     /// How long a board call waits for its answer, and how often the phone's topic is read meanwhile (only while no
     /// listener is open: on the Roundhouse relay the answers come over a held-open WebSocket and nothing is polled).
     public var rpcTimeout: TimeInterval = 25
+    /// A picture's read (GET /v1/shots/… or /v1/images/…) may come in up to 240 pieces (to-do #321): it waits longer.
+    public var rpcPictureTimeout: TimeInterval = 60
+    static func isPicture(_ path: String) -> Bool { path.hasPrefix("/v1/shots/") || path.hasPrefix("/v1/images/") }
     public var rpcPollEvery: TimeInterval = 0.6
 
     // MARK: the held-open listener and the bridge's push (docs/phone-approvals.md "What it costs")
@@ -242,7 +245,7 @@ public final class PhoneLink: ObservableObject {
     /// returns) are taken from `early`.
     func reply(_ rid: String, path: String) async throws -> RpcAnswer {
         try await withCheckedThrowingContinuation { cont in
-            rpcWaiting[rid] = RpcWait(cont: cont, path: path, deadline: now().addingTimeInterval(rpcTimeout))
+            rpcWaiting[rid] = RpcWait(cont: cont, path: path, deadline: now().addingTimeInterval(Self.isPicture(path) ? rpcPictureTimeout : rpcTimeout))
             for p in early.removeValue(forKey: rid) ?? [] { rpcPart(p) }
             if rpcWaiting[rid] != nil { pump() }
         }
@@ -282,9 +285,11 @@ public final class PhoneLink: ObservableObject {
     func rpcPart(_ p: PhoneRelay.RpcPart) {
         guard var w = rpcWaiting[p.rid] else {
             if early[p.rid] == nil, early.count >= 32 { early.removeAll() }
-            if (early[p.rid]?.count ?? 0) < PhoneRelay.rpcMaxParts { early[p.rid, default: []].append(p) }
+            if (early[p.rid]?.count ?? 0) < PhoneRelay.rpcLongMaxParts { early[p.rid, default: []].append(p) }
             return
         }
+        // a long answer is a picture's only, and it must be one the board asked for as a read (never a write's answer)
+        if p.n > PhoneRelay.rpcMaxParts, !Self.isPicture(w.path) { rpcWaiting[p.rid] = nil; return w.cont.resume(throwing: PhoneRelay.Failure.badReply) }
         w.parts[p.i] = p
         guard w.parts.count >= p.n else { rpcWaiting[p.rid] = w; return }
         rpcWaiting[p.rid] = nil

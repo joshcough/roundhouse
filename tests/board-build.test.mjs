@@ -151,3 +151,16 @@ test("the board build refuses an esbuild other than the one package.json pins (r
   assert.equal(r.status, 1);
   assert.match(r.stderr, /npm ci/);
 });
+
+// To-do #410 (msg #585): WebKit zooms the page in when a text field under 16 px gets focus; on his iPhone the message
+// box then ran off the right edge and Send was cut off. The served board.css keeps one floor for every text field on a
+// touch screen, and the viewport still lets him pinch-zoom. (The phone sweep: node board/tools/shots.mjs <port> --focus.)
+test("#410: on a touch screen every text field is at least 16 px (no zoom on focus); the viewport allows pinch-zoom", () => {
+  const css = read("bridge/board/board.css");
+  const m = /@media \(pointer: coarse\) \{\s*([^{}]+)\{([^}]*)\}/.exec(css);
+  assert.ok(m, "a (pointer: coarse) block opens with the text-field floor");
+  for (const sel of ["textarea", "select", "input:not("]) assert.ok(m[1].includes(sel), `the floor covers ${sel}`);
+  assert.match(m[2], /font-size:\s*max\(16px,\s*1em\)\s*!important/);
+  const vp = /<meta name="viewport" content="([^"]+)"/.exec(read("bridge/board/index.html"))[1];
+  assert.doesNotMatch(vp, /user-scalable\s*=\s*no|maximum-scale/, "pinch-zoom stays on");
+});

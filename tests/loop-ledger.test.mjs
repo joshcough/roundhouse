@@ -138,6 +138,9 @@ test("checker-start / checker-end: a checker that changes the tree has its task 
   record(r.dir, "checker-start", {task: "find"});
   r.write("scratch.txt", "the checker wrote this\n");
   assert.throws(() => record(r.dir, "checker-end", {}), /the checker changed the repo/);
+  const led = JSON.parse(fs.readFileSync(path.join(r.git("rev-parse", "--path-format=absolute", "--git-common-dir"), "roundhouse/loops/feature.review.json"), "utf8"));
+  assert.equal(led.checker, null, "the checker is closed");
+  assert.deepEqual(led.events.filter(e => e.violation).map(e => e.task), ["find"], "the violation is kept");
 });
 
 test("CLI: refusals exit 1 with the reason; bad JSON is refused; report prints JSON", t => {

@@ -250,7 +250,9 @@ export function applyRecord(led, what, o, {head, repo} = {}) {
 
 export function record(repo, what, obj, {kind} = {}) {
   const {file, led} = load(repo, kind);
-  const result = applyRecord(led, what, obj, {head: headOf(repo), repo});
+  let result;
+  try { result = applyRecord(led, what, obj, {head: headOf(repo), repo}); }
+  catch (e) { if (what === "checker-end" && e instanceof Refused) save(file, led); throw e; } // keep the violation, close the checker
   led.events.push({what, result, at: now()});
   save(file, led);
   return result;

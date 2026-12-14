@@ -43,7 +43,7 @@ import Bridge.Types.Thread (ThreadRow, decodeThread)
 import Bridge.Types.Todo (Todo, TodoCounts, canTick, decodeTodo, decodeTodosPage, handActions, stepAt)
 import CSS.Class (cls, clsIf)
 import Component.Action (Action(..))
-import Component.AgentsHelpers (WorkView, addHidden, finishedRows, hiddenRows, isHidden, kept, kindOf, merge, parseHidden, parseKinds, removeHidden, showHidden, showKinds, toggleKind, workRows)
+import Component.AgentsHelpers (WorkView, addHidden, finishedRows, hiddenRows, isHidden, kept, kindOf, merge, migrateWatchersFold, parseHidden, parseKinds, removeHidden, showHidden, showKinds, toggleKind, workRows)
 import Component.AgentsPanel as AgentsPanel
 import Component.BoardHelpers (ChatKey(..), Pane(..), Poll(..), Problem(..), View, ViewIn, boardView, chatKey, grip, gripDrag, lanePane, nextPolls, paneLane, paneName, paneSlug, parsePane, parseRoute, pastSlop, problemNotice, startProblem, tabAfterHide, tokenProblem)
 import Component.Lanes (Dir(..), Lane(..), Layout, capacity, graphLanes, graphOn, hide, keyStep, laneName, laneSlug, move, resetWidth, setGraph, showLane)
@@ -278,7 +278,6 @@ type State =
   , watchersAt :: Maybe Number -- when it was last asked (once a minute)
   , watcherPage :: Maybe WatchersPage -- Settings > Watchers (to-do #483): GET /v1/watchers?settings=1, read when the sheet opens
   , watcherError :: Maybe String
-  , watchersFolded :: Boolean -- to-do #510: the Watchers line folded to one chip (board.watchersFolded, per device)
   }
 
 component :: forall q o m. MonadAff m => MonadBridge m => H.Component q Input o m
@@ -430,7 +429,6 @@ initialState i =
   , watchersAt: Nothing
   , watcherPage: Nothing
   , watcherError: Nothing
-  , watchersFolded: false
   }
 
 -- ---------------------------------------------------------------- render
@@ -682,7 +680,7 @@ panesView s =
         )
         []
   body = case _ of
-    Agents -> AgentsPanel.render s.watchers s.watchersFolded (agentsProps s)
+    Agents -> AgentsPanel.render s.watchers (agentsProps s)
     Todos | graphOn LTodos s.layout -> HH.div [ cls [ "panel-body" ] ] [ TodosPanel.strip (todosProps s), GraphPanel.render (graphProps s LTodos (laneRoom s LTodos)) ]
     Todos -> TodosPanel.render (todosProps s)
     Changes | graphOn LMrs s.layout -> GraphPanel.render (graphProps s LMrs (laneRoom s LMrs))
@@ -907,6 +905,11 @@ handleAction = case _ of
     wFolded <- liftEffect (Prefs.get "watchersFolded")
     kindsOff <- liftEffect (Prefs.get "workKindsOff")
     hiddenLabels <- liftEffect (Prefs.get "workHidden")
+    -- msg #681: the old Watchers fold is the Watchers pill now; read once, then gone
+    let kindsOff0 = migrateWatchersFold wFolded (parseKinds (fromMaybe "" kindsOff))
+    when (isJust wFolded) do
+      liftEffect (Prefs.set "workKindsOff" (showKinds kindsOff0))
+      liftEffect (Prefs.remove "watchersFolded")
     ot <- liftEffect (Prefs.get "openTodos")
     draft <- liftEffect (Prefs.get "draft")
     appBarHidden <- liftEffect (Prefs.get "appBarHidden")
@@ -932,8 +935,7 @@ handleAction = case _ of
       , jiraPick = jl
       , blockedFolded = bf == Just "1"
       , showSystem = sysJobs == Just "1"
-      , watchersFolded = wFolded == Just "1"
-      , work = { kindsOff: parseKinds (fromMaybe "" kindsOff), hidden: parseHidden (fromMaybe "" hiddenLabels), reveal: false }
+      , work = { kindsOff: kindsOff0, hidden: parseHidden (fromMaybe "" hiddenLabels), reveal: false }
       , openTodos = catMaybes (map Int.fromString (split (Pattern ",") (fromMaybe "" ot)))
       , draft = fromMaybe "" draft
       , appBarHidden = fromMaybe "" appBarHidden
@@ -1031,9 +1033,6 @@ handleAction = case _ of
     s <- H.get
     when (w == Just LTodos && isNothing s.graph) (round [ PollGraph ])
   LaneMenu l -> H.modify_ \st -> st { laneMenu = if st.laneMenu == Just l then Nothing else Just l, moveTarget = Nothing }
-  WatchersFold on -> do
-    H.modify_ _ { watchersFolded = on }
-    liftEffect (Prefs.set "watchersFolded" (if on then "1" else "0"))
   ShowSystem on -> do
     H.modify_ _ { showSystem = on }
     liftEffect (Prefs.set "systemJobs" (if on then "1" else "0"))

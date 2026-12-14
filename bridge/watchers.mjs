@@ -36,7 +36,7 @@ function line(v, max) {
 
 // watchers-state.json → {watchers: {id: entry}}; no file or one that does not parse → none (the next beat rewrites it).
 // A beat's entry: {label, at, everySec, error?, okAt?}. A watcher the bridge runs (phase 3, by "bridge") also keeps
-// {nextAt, startedAt?, pid?, exit?, fails?, failTodo?} and may have no `at` yet (never ran).
+// {nextAt, startedAt?, pid?, exit?, fails?, failTodo?, interruptedAt? (its last pass was lost to a bridge restart)} and may have no `at` yet (never ran).
 export function watchersLoad(file) {
   let j; try { j = JSON.parse(fs.readFileSync(file, "utf8")); } catch { return {watchers: {}}; }
   const out = {};
@@ -49,7 +49,7 @@ export function watchersLoad(file) {
     const x = {label: line(e.label, WATCHER_LABEL_MAX), ...(num(e.at) || !by ? {at: +e.at} : {}), everySec: everyOf(e.everySec), ...(e.error ? {error: line(e.error, WATCHER_ERROR_MAX)} : {}), ...(num(e.okAt) ? {okAt: +e.okAt} : {})};
     if (by) {
       x.by = "bridge";
-      for (const k of ["nextAt", "startedAt", "pid", "fails", "failTodo"]) if (num(e[k])) x[k] = Math.floor(+e[k]);
+      for (const k of ["nextAt", "startedAt", "pid", "fails", "failTodo", "interruptedAt"]) if (num(e[k])) x[k] = Math.floor(+e[k]);
       if (Number.isInteger(e.exit)) x.exit = e.exit;
       if (typeof e.note === "string" && e.note) x.note = line(e.note, WATCHER_NOTE_MAX);
       if (isObj(e.rows)) { const r = Object.entries(e.rows).filter(([k, v]) => ROW_KEY.test(k) && Number.isInteger(v) && v > 0).slice(0, WATCHER_ROWS_MAX); if (r.length) x.rows = Object.fromEntries(r); }
@@ -473,13 +473,17 @@ export function watcherSettingsView(cfg) {
 // pass its entry in watchers-state.json says how it went: {at, startedAt, exit, error?, okAt?, nextAt, fails}. A failed
 // pass backs off (every, 2x, 4x, ... at most an hour); WATCHER_FAILS_ROW in a row call onFailing once (a For You row),
 // the next good pass calls onRecovered. nextAt is in the file, so a bridge restart neither runs a watcher early nor
-// twice: a pass still running when the bridge stopped (its pid in the file) is killed at start and tried a minute on.
+// twice: a pass still running when the bridge stopped (its pid in the file) is killed at start and tried a minute on,
+// as interrupted, never as failed (no error, no backoff, no fail counted).
 // Everything outside is injected (spawn, kill, the clock, the files), so the tests drive it with fakes.
 // A row watcher (table `rows`) gets its own settings as WATCHER_CONFIG (JSON) in its environment, plus envFor(id); a good
 // pass's WATCHER-RESULT goes to onRows(id, label, rows, have) → {key: todo id} (have: the same map from the last pass),
 // kept in its entry as `rows`, with the result's note. clearRows(id) ticks them all (the watcher turned off).
 //   deps: {stateFile, configDir, toolsDir, node, env, spawn, kill, now, log, onFailing(id, label, error) → todo id,
 //          onRecovered(id, todoId), onRows, envFor(id) → {env}, configCtx() → ctx (watchersConfigLoad), setTimer, clearTimer}
+// What an older bridge wrote for a pass it lost to a restart (counted as a failure then; start() undoes it).
+const RESTART_ERROR = "stopped by a bridge restart";
+
 export function watcherScheduler(deps) {
   const {stateFile, configDir, toolsDir, node = process.execPath, env = {}, spawn, kill, now = Date.now, log = () => {}, onFailing = () => 0, onRecovered = () => {}, onRows = (id, label, rows, have) => have, envFor = () => ({}), configCtx = () => ({}), setTimer = setTimeout, clearTimer = clearTimeout} = deps;
   const cfgLoad = () => watchersConfigLoad(configDir, configCtx());
@@ -497,8 +501,14 @@ export function watcherScheduler(deps) {
       const e = box.watchers[t.id];
       if (e && e.pid) {
         if (alive(e.pid)) { killGroup(e.pid, "SIGKILL"); log(`watcher ${t.id}: stopped the pass the last bridge left running`); }
-        e.at = t0; e.exit = -1; e.error = "stopped by a bridge restart"; e.nextAt = t0 + 60000;
+        // not a failure (msg #681): interrupted, run again a minute on; at, error and fails stay as the
+        // last finished pass left them
+        e.interruptedAt = t0; e.nextAt = t0 + 60000;
         delete e.pid; delete e.startedAt;
+      }
+      if (e && e.error === RESTART_ERROR) { // an older bridge counted the restart as a failed pass: undo that
+        delete e.error; e.fails = (e.fails || 1) - 1; if (!e.fails) delete e.fails;
+        e.nextAt = t0 + 60000;
       }
       if (cfg[t.id].on) { const x = entryOf(box, t); if (!x.nextAt) x.nextAt = t0 + 30000 * (i + 1); }
     });
@@ -559,7 +569,7 @@ export function watcherScheduler(deps) {
   function finish(t, {exit, error, startedAt, result = null}) {
     const box = load(), e = entryOf(box, t), cfg = cfgLoad(), at = now();
     const every = (cfg[t.id] && cfg[t.id].everySec) || t.everySec;
-    e.at = at; e.exit = exit; e.everySec = every; delete e.pid; delete e.startedAt;
+    e.at = at; e.exit = exit; e.everySec = every; delete e.pid; delete e.startedAt; delete e.interruptedAt;
     if (startedAt) e.startedAt = startedAt;
     if (!error) {
       delete e.error; e.okAt = at;
@@ -604,7 +614,8 @@ export function watcherScheduler(deps) {
   }
 
   // The bridge stopping: the running pass goes with it (its group), so nothing is left behind.
-  function stop() { if (running) { clearTimer(running.timer); clearTimer(running.killTimer); killGroup(running.pid, "SIGTERM"); } }
+  // Its exit is not read (running is let go first): the pid stays in the file, so the next start marks it interrupted.
+  function stop() { if (running) { const me = running; running = null; clearTimer(me.timer); clearTimer(me.killTimer); killGroup(me.pid, "SIGTERM"); } }
 
   return {start, tick, runNow, stop, clearRows, running: () => running && running.id};
 }

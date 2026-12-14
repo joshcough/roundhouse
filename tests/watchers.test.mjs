@@ -215,9 +215,38 @@ test("scheduler: a bridge restart neither runs a watcher twice nor early: a pass
   w2.start();
   assert.deepEqual(w.kills, [[c.pid, 0], [-c.pid, "SIGKILL"]], "the old pass's group is stopped");
   const e = watchersLoad(path.join(w.dir, "watchers-state.json")).watchers;
-  assert.deepEqual([e.ci.error, e.ci.nextAt, e.ci.pid], ["stopped by a bridge restart", T + 1000 + 60000, undefined]);
+  assert.deepEqual([e.ci.error, e.ci.fails, e.ci.nextAt, e.ci.pid, e.ci.interruptedAt], [undefined, undefined, T + 1000 + 60000, undefined, T + 1000], "interrupted, not failed (msg #681)");
+  assert.equal(watchersViewAll(watchersLoad(path.join(w.dir, "watchers-state.json")), watchersConfigLoad(w.dir), T + 2000).watchers.find(x => x.id === "ci").state, "new", "not failing on the board");
   assert.equal(e.issues.nextAt, T + 1000 + 60000, "the second watcher staggered a minute on");
   assert.equal(w2.tick(), null, "nothing runs at once");
+});
+
+test("scheduler: a pass killed by a restart is interrupted, never a failure: no error, no backoff, no fail counted; an old restart error is undone (msg #681)", t => {
+  const w = world(t);
+  // a good pass, then a failed one (fails 1), then a pass the bridge stop takes
+  w.s.runNow("ci"); w.at(T + 1000); w.kids[0].finish(0);
+  w.s.runNow("ci"); w.at(T + 2000); w.kids[1].finish(1, "boom");
+  w.s.runNow("ci"); const c = w.kids[2];
+  w.s.stop();
+  assert.deepEqual(w.kills.at(-1), [-c.pid, "SIGTERM"]);
+  c.finish(null); // its exit after the stop is not read as a failed pass
+  let e = w.state().ci;
+  assert.deepEqual([e.error, e.fails, e.at, e.pid], ["boom", 1, T + 2000, c.pid], "the last finished pass stands; the pid stays for the next start");
+  w.at(T + 5000);
+  const w2 = watcherScheduler({stateFile: path.join(w.dir, "watchers-state.json"), configDir: w.dir, toolsDir: "/tools", spawn: () => { throw new Error("must not run"); }, kill: () => { throw Object.assign(new Error("ESRCH"), {code: "ESRCH"}); }, now: () => T + 5000});
+  w2.start();
+  e = w.state().ci;
+  assert.deepEqual([e.error, e.fails, e.nextAt, e.pid, e.interruptedAt], ["boom", 1, T + 5000 + 60000, undefined, T + 5000], "no fail counted for the interrupted pass; run again a minute on");
+  // an older bridge's record: the restart counted as a failure
+  const box = watchersLoad(path.join(w.dir, "watchers-state.json"));
+  box.watchers.ci = {...box.watchers.ci, error: "stopped by a bridge restart", fails: 1, nextAt: T + 99 * MIN};
+  watchersSave(path.join(w.dir, "watchers-state.json"), box);
+  w2.start();
+  e = w.state().ci;
+  assert.deepEqual([e.error, e.fails, e.nextAt], [undefined, undefined, T + 5000 + 60000], "undone: no error, no fail, no backoff");
+  // the next pass ends well: interruptedAt goes
+  w.s.runNow("ci"); w.kids.at(-1).finish(0);
+  assert.equal(w.state().ci.interruptedAt, undefined);
 });
 
 test("scheduler: Run now starts at once, or queues behind the running one; issues gets watchers.json", t => {

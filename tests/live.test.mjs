@@ -6,9 +6,9 @@ import assert from "node:assert/strict";
 import {mkdtempSync, mkdirSync, writeFileSync, readFileSync, rmSync, existsSync, realpathSync, chmodSync} from "node:fs";
 import {tmpdir} from "node:os";
 import path from "node:path";
-import {execFileSync, spawnSync} from "node:child_process";
+import {execFileSync, spawnSync, spawn} from "node:child_process";
 import {fileURLToPath} from "node:url";
-import {livePassed, liveBuild, liveFile, readRecords, recordList, registeredRepos} from "../tools/live.mjs";
+import {livePassed, liveBuild, liveFile, lockFile, readRecords, recordList, registeredRepos} from "../tools/live.mjs";
 import {mergePass, checksOf, MIN_EVERY_S, NO_CHECKS_GRACE_MS, MAX_RETRIES, RETRY_WAIT_MS, SLOW_RETRY_WAIT_MS, CATCH_UP_WAIT_MS, reposFor} from "../tools/live-merge.mjs";
 
 const ROOT = path.join(path.dirname(fileURLToPath(import.meta.url)), "..");
@@ -150,6 +150,54 @@ test("live.sh runs from the shell: --passed, --list, --build", () => {
   assert.equal(b.status, 0, b.stderr);
   assert.match(b.stdout, /merged a: PR #1/);
   assert.equal(sh("--bogus").status, 2);
+});
+
+// To-do #542: two --build runs at once (a worker's and update-bridges.sh) raced on .git/live/regen.json.tmp and one
+// skipped good branches. Now one waits for the other; a dead holder's lock is taken over; a wait is bounded and fails loudly.
+const liveSh = (repo, args, env = {}) => new Promise(resolve => {
+  const c = spawn(path.join(ROOT, "tools", "live.sh"), [repo, ...args], {env: {...process.env, ...env}});
+  let out = "", err = "";
+  c.stdout.on("data", d => { out += d; }); c.stderr.on("data", d => { err += d; });
+  c.on("close", status => resolve({status, stdout: out, stderr: err}));
+});
+function twoPassed() {
+  const {repo} = world();
+  const a = branch(repo, "a", "a.txt", "a\n"), b = branch(repo, "b", "b.txt", "b\n");
+  livePassed(repo, "a", a, {now: at(1)}); livePassed(repo, "b", b, {now: at(2)});
+  setGh({prs: {a: {number: 1, state: "OPEN", headRefOid: a}, b: {number: 2, state: "OPEN", headRefOid: b}}});
+  return repo;
+}
+test("two --build runs at once both finish with every branch merged; neither skips (to-do #542)", async () => {
+  const repo = twoPassed();
+  const runs = await Promise.all([liveSh(repo, ["--build"]), liveSh(repo, ["--build"]), liveSh(repo, ["--passed", "a", G(repo, "rev-parse", "a")])]);
+  for (const r of runs) assert.equal(r.status, 0, r.stderr);
+  for (const r of runs.slice(0, 2)) { assert.match(r.stdout, /merged a: PR #1/); assert.match(r.stdout, /merged b: PR #2/); assert.doesNotMatch(r.stdout, /skipped/); }
+  assert.deepEqual(Object.keys(readRecords(repo)).sort(), ["a", "b"]);
+  assert.equal(G(repo, "show", "live:b.txt"), "b");
+  assert.ok(!existsSync(lockFile(repo)), "the lock is gone after both runs");
+});
+test("--build waits for a live lock held by a running process, takes over a dead one's, and gives up loudly after the wait (to-do #542)", async () => {
+  const repo = twoPassed();
+  const hold = pid => writeFileSync(lockFile(repo), JSON.stringify({pid, at: new Date().toISOString(), what: "test"}));
+  hold(process.pid);
+  const waiting = liveSh(repo, ["--build", "--no-fetch"]);
+  await new Promise(r => setTimeout(r, 1500));
+  assert.notEqual(spawnSync("git", ["-C", repo, "rev-parse", "-q", "--verify", "refs/heads/live"]).status, 0, "nothing built while the lock is held");
+  rmSync(lockFile(repo));
+  const w = await waiting;
+  assert.equal(w.status, 0, w.stderr);
+  assert.match(w.stdout, /waiting for another live run \(pid \d+, test\)/);
+  assert.match(w.stdout, /merged b: PR #2/);
+  const dead = spawnSync(process.execPath, ["-e", "0"]).pid;
+  hold(dead);
+  const s = await liveSh(repo, ["--build", "--no-fetch"]);
+  assert.equal(s.status, 0, s.stderr);
+  assert.match(s.stdout, /took over a stale live lock/);
+  hold(process.pid);
+  const t = await liveSh(repo, ["--build", "--no-fetch"], {LIVE_LOCK_WAIT_MS: "600"});
+  assert.equal(t.status, 1);
+  assert.match(t.stderr, /still holds .*nothing was skipped/);
+  rmSync(lockFile(repo));
 });
 
 test("live-merge: green checks squash-merge at the tested sha and tick the worker's step; a red check adds a to-do and drops it; pending waits", () => {

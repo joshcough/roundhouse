@@ -76,6 +76,10 @@ Flags every command takes: `--port`, `--host`, `--token`, `--claude`, `--no-clau
 - `--jira-sync-file <path>`
 - `--jira-clear`
 
+## Watchers
+
+- `--service-beat <id> --label <words> [--every <seconds>] [--error <text>]`
+
 ## Other
 
 - `--board [--once]`

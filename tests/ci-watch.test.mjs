@@ -193,8 +193,21 @@ test("--repo --since replays one past failure through the CLI, with the config a
   assert.ok(st.seen["701/1"]);
   const p2 = go();
   assert.equal(p2.status, 0, p2.stderr);
-  assert.equal(r.cliCalls().length, 1, "a normal pass after it reports nothing old");
+  assert.equal(r.cliCalls().filter(c => c[0] !== "--service-beat").length, 1, "a normal pass after it reports nothing old");
+  // a full pass ends with one beat for the board's Watchers line (bridge/watchers.mjs); the --repo replay sent none
+  assert.deepEqual(r.cliCalls().filter(c => c[0] === "--service-beat"), [["--service-beat", "ci-watch", "--label", "CI failures", "--every", "300"]]);
   assert.equal(fs.statSync(stF).mode & 0o777, 0o600);
+});
+
+test("a pass that cannot read a repo ends with a failing beat naming it (the Watchers line shows it as an error)", t => {
+  const r = rig(t, {fail: ["o/r"]});
+  const cfgF = path.join(r.root, "cfg.json"), stF = path.join(r.root, "state.json");
+  fs.writeFileSync(cfgF, JSON.stringify({owners: [], repos: ["o/r"]}));
+  fs.writeFileSync(stF, JSON.stringify({repos: {"o/r": {since: T0}}, seen: {}, rows: {}, lists: {}}));
+  const env = Object.fromEntries(Object.entries(process.env).filter(([k]) => !k.startsWith("BRIDGE_") && !k.startsWith("CI_WATCH") && k !== "NODE_TEST_CONTEXT"));
+  const p = spawnSync(process.execPath, [path.join(TOOLS, "ci-watch.mjs"), "--once", "--config", cfgF, "--state-file", stF, "--gh", "node " + r.gh, "--bridge", "node " + r.cli], {encoding: "utf8", env: {...env, LIVE_REPOS_FILE: r.liveFile}});
+  assert.equal(p.status, 1);
+  assert.deepEqual(r.cliCalls(), [["--service-beat", "ci-watch", "--label", "CI failures", "--every", "300", "--error=o/r: HTTP 502; next try in 5 min"]]);
 });
 
 test("readConfig checks owners and repos; errorLines falls back to the log's last lines", t => {

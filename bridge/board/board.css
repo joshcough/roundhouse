@@ -158,6 +158,14 @@ a { color: var(--accent); }
 .chip.kind .n { color: var(--dim); font-variant-numeric: tabular-nums; }
 @media (pointer: coarse) { .chip.kind, .row-actions .chip, .row.agent > .fix .chip, .hidden-line .linkish { min-height: 44px; padding: 0 12px; } }
 .hidden-line { font-size: 12px; padding: 8px 0; }
+/* to-do #480: the Work view's Watchers line: each scheduled job, its last run and next due; late in amber, failing in red */
+.watchers-line { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 14px; font-size: 12px; color: var(--dim); padding: 6px 0 2px; }
+.watchers-head { font-size: 11px; letter-spacing: .08em; text-transform: uppercase; font-weight: 600; }
+.watcher { display: inline-flex; align-items: center; gap: 6px; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; max-width: 100%; }
+.watcher-dot { width: 7px; height: 7px; border-radius: 50%; background: var(--dim); flex: none; }
+.watcher-ok .watcher-dot { background: var(--ok); }
+.watcher-late { color: var(--warn); } .watcher-late .watcher-dot { background: var(--warn); }
+.watcher-error { color: var(--bad); } .watcher-error .watcher-dot { background: var(--bad); }
 .row.hidden-row > .row-head, .row.hidden-row > .line, .row.hidden-row > .meta, .row.hidden-row > .details { opacity: .55; } /* Unhide stays full contrast */
 .links .cmd { overflow-wrap: anywhere; color: var(--text); }
 .row-actions { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; } /* Hide rows like this · This is wrong on one line */

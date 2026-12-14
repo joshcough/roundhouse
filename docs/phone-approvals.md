@@ -163,10 +163,28 @@ that may not go is answered 403 on the phone and sent nowhere):
 
 These native routes (`APP_NATIVE_RELAY_ROUTES` in `bridge/board.mjs`, the Swift copy in `NativeRelay.swift`) are open
 only to the paired phone's rpc: the bridge's app-board gate takes them only with its own `x-nr-rpc` secret, so the
-board's page never reaches them. Everything else the BridgeChat package can call (the native chat window, Agents and
-Changes panels, app-key pairing, notices) is named in `APP_NATIVE_DIRECT_ONLY` with why: none of it is in the
+board's page never reaches them. Everything else the BridgeChat package can call (a session's usage and compact, the
+Agents and Changes panels, app-key pairing, notices) is named in `APP_NATIVE_DIRECT_ONLY` with why: none of it is in the
 Roundhouse app. `tests/relay-parity.test.mjs` reads every `/v1/...` in the Swift code and fails on any call that is in
 neither list, and on any file but a named few that opens its own URLSession.
+
+### Every app over the relay (to-do #349)
+
+The other apps built on BridgeChat use the same relay with their own pairing: `AppRelay` (BridgeChat) holds the app's
+PhoneLink (its own Keychain entry, so each app on a device is its own paired device) and its profiles, `AppRelay.install()`
+at launch puts every `BridgeClient` call on the relay while a relay profile is live and paired, and `BridgeConnectionView`
+is the one settings block every app shows: the profiles, **Add profile** → **Pair through relay (scan QR)** or **Direct
+address**, and for a live relay profile its pairing line and the scan sheet. Their native chat window goes through the
+relay too:
+
+- **A chat turn** (`POST /v1/chat/completions`). The relay carries no stream, so through it the bridge answers at once,
+  202 `{job}`, and the app reads `GET /v1/jobs/<id>` every 1.5 s until the job ends, showing the new text as it comes
+  and running the tool calls at the end, as on the streamed road. The chat's session key and job id ride the call as the
+  rpc's `song` and `job` fields (the bridge's own `x-nr-song` / `x-nr-job` rules; only a chat turn may carry them), and
+  its JSON (the whole conversation and the tool list) may be up to 1 MB, in pieces. Stop does not reach the Mac through
+  the relay (a DELETE): the turn ends on the phone and the Mac finishes the answer, which is kept as usual.
+- **The model list** (`GET /v1/models`), **the Worker inbox** (`GET /v1/inbox`) and **the Front Desk's window**
+  (`GET /v1/desk`).
 
 ### Push notifications on the relay
 

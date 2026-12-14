@@ -416,7 +416,7 @@ test("rpc allowlist: exactly the app's board's routes; never a decision, pairing
     ["GET", "/v1/board/notices"], ["POST", "/v1/app-key"], ["GET", "/v1/asks"], ["POST", "/v1/asks"], ["GET", "/v1/asks/abcdefgh12"],
     ["POST", "/v1/terminal/"], ["PUT", "/v1/terminal"], ["DELETE", "/v1/todos"], ["GET", "/v1/status#x"], ["GET", "/v1/status?a=<b>"],
     ["POST", "/v1/agents/../wrong"], ["POST", "/v1/agents/./wrong"], ["GET", "/v1/images/img_abc123/../../status"], ["GET", "/v1/%73tatus"],
-    ["GET", "//v1/status"], ["GET", "/v1/STATUS"], ["POST", "/v1/chat/completions"], ["GET", "/health"],
+    ["GET", "//v1/status"], ["GET", "/v1/STATUS"], ["POST", "/v1/chat/completions/"], ["GET", "/v1/chat/completions"], ["GET", "/health"],
   ];
   for (const [m, p] of refused) assert.ok(ok(m, p, m === "POST" ? {body: "{}"} : {}).error, m + " " + p);
   assert.match(ok("POST", "/v1/asks/abcdefgh12", {body: JSON.stringify({decision: "allow"})}).error, /never decides/);
@@ -426,6 +426,25 @@ test("rpc allowlist: exactly the app's board's routes; never a decision, pairing
   assert.ok(ok("POST", "/v1/terminal", {body: "[1]"}).error);
   for (const app of ["all", "front-desk", "", null, "a/b"]) assert.ok(ok("GET", "/v1/status", {app}).error, String(app));
   assert.equal(R.rpcCheck({rid: "short", method: "GET", path: "/v1/status", app: "chat"}).rid, undefined, "no rid: nobody to answer");
+});
+
+test("rpc chat turns (to-do #349): only POST /v1/chat/completions names a song and a job; its JSON may be up to 1 MB", () => {
+  const ok = (method, p, extra = {}) => R.rpcCheck({rid: rid(), method, path: p, app: "music", ...extra});
+  const c = ok("POST", "/v1/chat/completions", {body: "{}", song: "Song: Waltz.mid", job: "nr-1734-abc-r1"});
+  assert.equal(c.error, undefined); assert.equal(c.song, "Song: Waltz.mid"); assert.equal(c.job, "nr-1734-abc-r1");
+  assert.equal(ok("POST", "/v1/chat/completions", {body: "{}"}).song, undefined, "no song: the bridge's own default");
+  for (const [m, p] of [["GET", "/v1/models"], ["GET", "/v1/inbox?since=3&app=music"], ["GET", "/v1/desk?since=0"], ["GET", "/v1/jobs/nr-1734-abc-r1"], ["GET", "/v1/jobs/job_1.2"]])
+    assert.equal(ok(m, p).error, undefined, p);
+  for (const [m, p] of [["GET", "/v1/jobs/"], ["GET", "/v1/jobs/.."], ["GET", "/v1/jobs/.x"], ["GET", "/v1/jobs/a b"], ["DELETE", "/v1/jobs/x"], ["POST", "/v1/jobs/x"], ["GET", "/v1/jobs/" + "a".repeat(65)]])
+    assert.ok(ok(m, p).error, m + " " + p);
+  assert.match(ok("POST", "/v1/terminal", {body: "{}", song: "x"}).error, /only a chat turn/);
+  assert.match(ok("GET", "/v1/models", {job: "x"}).error, /only a chat turn/);
+  for (const song of ["", "a\nb", "x".repeat(161), 7, "a<b"]) assert.match(ok("POST", "/v1/chat/completions", {body: "{}", song}).error, /bad song/, JSON.stringify(song));
+  for (const job of ["", ".x", "a/b", "x".repeat(65), 1]) assert.match(ok("POST", "/v1/chat/completions", {body: "{}", job}).error, /bad job/, JSON.stringify(job));
+  const sha = "A".repeat(43), head = size => ok("POST", "/v1/chat/completions", {parts: R.rpcPartsFor(size), size, sha, type: "application/json", song: "s", job: "j"});
+  assert.equal(head(300 * 1024).error, undefined, "a long conversation goes"); assert.equal(head(300 * 1024).job, "j");
+  assert.equal(head(R.RPC_CHAT_MAX).error, undefined);
+  assert.match(head(R.RPC_CHAT_MAX + 1).error, /too long/);
 });
 
 // ---- long requests: a head and pieces (a picture, a long message)
@@ -682,6 +701,42 @@ test("rpc ON: the app's own native calls go through the relay too (to-do #305): 
   const r4 = await rpcCall(relay, phone, {method: "POST", path: "/v1/app-key", body: "{}"});
   assert.equal((await until(() => rpcReply(relay, phone, r4))).status, 403);
 });
+
+test("rpc ON: a chat turn through the relay (to-do #349): answered at once with its job, which the phone then reads to its end", async t => {
+  const relay = await fakeRelay(t), phone = fakePhone();
+  const up = await fakeChatUpstream(t);
+  const b = await bridge(t, {env: {BRIDGE_PHONE_RELAY: "on", BRIDGE_PHONE_RELAY_BOARD: "on", BRIDGE_PHONE_RELAY_URL: relay.url, BRIDGE_PHONE_IDLE_MS: "100", BRIDGE_PHONE_FAST_MS: "100", BRIDGE_BOARD: "on", BRIDGE_UPSTREAMS: "fake=" + up.url}, before: plantPairing(phone)});
+  const ask = async (body, extra) => { const r = await rpcCall(relay, phone, {app: "music", method: "POST", path: "/v1/chat/completions", body: JSON.stringify(body), ...extra}); return until(() => rpcReply(relay, phone, r)); };
+  const m = await rpcCall(relay, phone, {app: "music", method: "GET", path: "/v1/models"}), models = await until(() => rpcReply(relay, phone, m));
+  assert.equal(models.status, 200, JSON.stringify(models.json)); assert.ok(models.json.data.some(m => m.id === "fake-7b"));
+  const started = await ask({model: "fake-7b", stream: true, messages: [{role: "user", content: "hi"}]}, {song: "Song: Test", job: "nr-relay-1"});
+  assert.equal(started.status, 202, JSON.stringify(started.json)); assert.equal(started.json.job, "nr-relay-1");
+  let job;
+  await until(async () => { const r = await rpcCall(relay, phone, {app: "music", method: "GET", path: "/v1/jobs/nr-relay-1"}); job = await until(() => rpcReply(relay, phone, r)); return job.json && job.json.status === "done"; });
+  assert.equal(job.json.text, "one two three");
+  // the same id again: the finished job, never a second run
+  const again = await ask({model: "fake-7b", stream: true, messages: [{role: "user", content: "hi"}]}, {job: "nr-relay-1"});
+  assert.equal(again.status, 202); assert.equal(again.json.status, "done"); assert.equal(up.seen().length, 1);
+  // the job's stop is not a relay call (DELETE): refused before it is sent
+  const r = await rpcCall(relay, phone, {app: "music", method: "DELETE", path: "/v1/jobs/nr-relay-1"});
+  assert.equal((await until(() => rpcReply(relay, phone, r))).status, 403);
+  // the board's page never starts a chat turn: the header without the process's secret is refused, as before
+  assert.equal((await b.req("POST", "/v1/chat/completions", {"x-nr-board": "app", "x-nr-app": "music", "content-type": "application/json"}, {model: "fake-7b", messages: []})).status, 403);
+});
+async function fakeChatUpstream(t) {
+  const seen = [];
+  const srv = http.createServer(async (req, res) => {
+    if (req.url === "/v1/models") { res.setHeader("content-type", "application/json"); return res.end(JSON.stringify({data: [{id: "fake-7b"}]})); }
+    let body = ""; for await (const d of req) body += d;
+    seen.push({headers: req.headers, body});
+    res.writeHead(200, {"content-type": "text/event-stream"});
+    for (const w of ["one ", "two ", "three"]) { res.write("data: " + JSON.stringify({choices: [{delta: {content: w}}]}) + "\n\n"); await sleep(150); }
+    res.write("data: " + JSON.stringify({choices: [{delta: {}, finish_reason: "stop"}]}) + "\n\ndata: [DONE]\n\n"); res.end();
+  });
+  await new Promise(r => srv.listen(0, "127.0.0.1", r));
+  t.after(() => srv.close());
+  return {url: "http://127.0.0.1:" + srv.address().port, seen: () => seen};
+}
 
 test("rpc vectors (tests/fixtures/phone-relay-rpc-vectors.json, read by the Swift tests too): node's pieces join back to the body", () => {
   const v = JSON.parse(readFileSync(new URL("./fixtures/phone-relay-rpc-vectors.json", import.meta.url), "utf8"));

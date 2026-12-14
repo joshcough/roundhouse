@@ -37,22 +37,8 @@ enum RelayBoard {
     /// BridgeClient call (the status read behind push registration and the badge, push registration, dictation's Whisper
     /// pass, Siri, a question card's answer) goes through it, checked by NativeRelay.refusal first; nothing goes to the
     /// bridge's address. Called once at launch.
-    nonisolated static func installNative() {
-        NativeRelay.shared.install(on: { on() }, via: { c in
-            let l: PhoneLink? = await MainActor.run { link.paired != nil ? link : nil }
-            guard let l, let path = c.path else { return nil }
-            guard let body = c.body, !c.contentType.lowercased().hasPrefix("application/json") else {
-                return try? await l.rpc(method: c.method, path: path, app: c.app, body: c.body.map { String(decoding: $0, as: UTF8.self) })
-            }
-            var bytes = body, type = c.contentType
-            if c.pathname == "/v1/shot" {   // a picture: shrunk to fit the relay, as the board's own (BoardRelay.relayPicture)
-                guard let pic = BoardRelay.relayPicture(body) else {
-                    return PhoneLink.RpcAnswer(status: 413, type: "application/json", body: Data(#"{"error":{"message":"that picture is too big to send through the relay"}}"#.utf8))
-                }
-                bytes = pic.data; type = pic.type
-            }
-            return try? await l.rpc(method: c.method, path: path, app: c.app, bytes: bytes, type: type)
-        })
+    static func installNative() {
+        NativeRelay.shared.install(link: link, on: { on() })   // BridgeChat's one relay road, shared with every app (to-do #349)
     }
 
     /// How often the shell's status pump reads the bridge's status through the relay (push registration, the badge):

@@ -307,7 +307,7 @@ struct TodosPanel: View {
         if store.unsupported { return "This bridge does not keep to-dos yet (update it on the Mac)." }
         if store.unreachable && !store.loaded { return "The bridge is not answering." }
         if !store.loaded { return "Loading\u{2026}" }
-        if store.tab == .done { return "Nothing done yet. A ticked to-do moves here." }
+        if store.tab == .done { return "Nothing done yet. A to-do you mark done moves here." }
         if store.tab == .later { return "No open questions. Undecided or future ones show here, apart from what you must do now." }
         if store.tab == .claude { return "Nothing owed by \(assistant) right now. Parked or waiting work shows here." }
         return "Nothing for you right now. When Claude needs you to do something by hand, it shows here."

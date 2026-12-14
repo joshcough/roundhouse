@@ -53,7 +53,7 @@ spec = describe "to-do questions" do
         , row """{"id": 9, "title": "Sign in", "kind": "for-you", "done": true, "outcome": "answered"}"""
         , row """{"id": 10, "title": "Old card", "kind": "for-you", "source": "question", "ask": "card-dddddd", "done": true, "doneNote": "answered"}"""
         ]
-    map questionStatus done `shouldEqual` [ Just "Answered", Just "Timed out", Just "Withdrawn", Just "Ticked", Nothing, Just "Answered" ]
+    map questionStatus done `shouldEqual` [ Just "Answered", Just "Timed out", Just "Withdrawn", Just "Done", Nothing, Just "Answered" ]
     map _.doneNote done `shouldEqual` [ Just "Answered: main", Just "Timed out, unanswered: Claude went on with its own default", Nothing, Nothing, Nothing, Just "answered" ]
     map questionStatus rows `shouldEqual` [ Nothing, Nothing, Nothing, Nothing ]
   -- docs/plans/2026-12-11-question-expiry.md: times on the row, the default, and "Claude decided"
@@ -85,7 +85,7 @@ spec = describe "to-do questions" do
     let
       d = catMaybes [ row """{"id": 17, "title": "Which icon?", "kind": "for-you", "source": "question", "note": 7, "done": true, "outcome": "decided by Claude", "doneNote": "Claude decided: went with blue"}""" ]
     map questionStatus d `shouldEqual` [ Just "Claude decided" ]
-    map questionStatusClass [ "Claude decided", "Answered", "Ticked", "Timed out" ] `shouldEqual` [ "q-claude", "q-ok", "q-ok", "q-miss" ]
+    map questionStatusClass [ "Claude decided", "Answered", "Done", "Ticked", "Timed out" ] `shouldEqual` [ "q-claude", "q-ok", "q-ok", "q-ok", "q-miss" ]
   it "options are buttons on an open note row with options, and on a card row only when its card answers in one tap; Submit re-checks the row" do
     let
       q = catMaybes

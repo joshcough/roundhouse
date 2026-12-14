@@ -74,12 +74,12 @@ final class TodoSourcesTests: XCTestCase {
         XCTAssertEqual(q("closed"), "Closed")
         XCTAssertEqual(q("superseded"), "Superseded")
         XCTAssertEqual(q("vanished"), "vanished", "a newer bridge's word as it comes")
-        XCTAssertEqual(q(nil), "Ticked")
+        XCTAssertEqual(q(nil), "Done")
         XCTAssertEqual(q(nil, ask: "a1"), "Answered", "an older card row was only ever ticked by its answer")
         XCTAssertEqual(q(nil, note: "answered in the chat"), "Answered")
         XCTAssertNil(q("answered", done: false), "an open row has none")
         XCTAssertNil(TodoItem(id: 1, title: "t", done: true, outcome: "answered").questionStatus, "only question rows")
-        XCTAssertTrue(TodoItem.statusIsGood("Answered")); XCTAssertTrue(TodoItem.statusIsGood("Ticked"))
+        XCTAssertTrue(TodoItem.statusIsGood("Answered")); XCTAssertTrue(TodoItem.statusIsGood("Done")); XCTAssertTrue(TodoItem.statusIsGood("Ticked"), "an older bridge's word")
         XCTAssertFalse(TodoItem.statusIsGood("Timed out")); XCTAssertFalse(TodoItem.statusIsGood("Withdrawn"))
     }
 

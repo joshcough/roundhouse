@@ -44,8 +44,8 @@ spec = describe "catch up" do
     readyCount Done rows `shouldEqual` 0
     unseenIds rows `shouldEqual` [ 2, 3, 5, 6, 7 ]
   it "says how each ended; a question keeps its own chip" do
-    map endedChip rows `shouldEqual` [ Nothing, Just "Auto-closed", Just "Claude ticked", Just "Ticked", Just "Issue closed", Just "Plan ticked", Just "Timed out", Nothing ]
-    map questionStatusClass [ "Auto-closed", "Claude ticked", "Issue closed", "Plan ticked", "Ticked", "Timed out" ] `shouldEqual` [ "q-info", "q-info", "q-info", "q-info", "q-ok", "q-miss" ]
+    map endedChip rows `shouldEqual` [ Nothing, Just "Auto-closed", Just "Done by Claude", Just "Done", Just "Issue closed", Just "Plan done", Just "Timed out", Nothing ]
+    map questionStatusClass [ "Auto-closed", "Done by Claude", "Issue closed", "Plan done", "Done", "Timed out", "Claude ticked", "Plan ticked", "Ticked" ] `shouldEqual` [ "q-info", "q-info", "q-info", "q-info", "q-ok", "q-miss", "q-info", "q-info", "q-ok" ]
   it "says why a row is worth a look (to-do #150); none on a row with no reason" do
     let
       why s = row ("{\"id\": 9, \"title\": \"W\", \"kind\": \"for-you\", \"done\": true, \"doneBy\": \"claude\", \"unseen\": true" <> s <> "}") >>= catchUpWhy

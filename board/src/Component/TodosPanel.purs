@@ -116,14 +116,14 @@ render p =
             [ HH.span [ cls [ "lead" ] ]
                 [ if catchUp then seenBox t
                   else if not (canTick t) && (isExternal t || t.source == "unknown") then srcLink t
-                  else if not (canTick t) then HH.span [ cls [ "src-link", "dim" ], HP.title (if isCardQuestion t then "A question card: it leaves the list when you answer it in Chat" else "No tick: the bridge does not take one on this row"), testId ("ai.todos.link." <> show t.id) ] [ HH.text "?" ]
+                  else if not (canTick t) then HH.span [ cls [ "src-link", "dim" ], HP.title (if isCardQuestion t then "A question card: it leaves the list when you answer it in Chat" else "No checkbox: the bridge does not let you mark this row done"), testId ("ai.todos.link." <> show t.id) ] [ HH.text "?" ]
                   else HH.button
                     [ cls [ "tick", clsIf (elem t.id p.ticking) "busy" ]
                     , HP.type_ HP.ButtonButton
                     , HP.attr (HH.AttrName "role") "checkbox"
                     , HP.attr (HH.AttrName "aria-checked") (if t.done then "true" else "false")
-                    , HP.attr (HH.AttrName "aria-label") (if t.done then "Done: un-tick #" <> show t.id else "Tick #" <> show t.id <> " done")
-                    , HP.title (if t.done then "Un-tick (x)" else "Tick done (x)")
+                    , HP.attr (HH.AttrName "aria-label") (if t.done then "Done: mark #" <> show t.id <> " not done" else "Mark #" <> show t.id <> " done")
+                    , HP.title (if t.done then "Mark not done (x)" else "Mark done (x)")
                     , HP.disabled (elem t.id p.ticking)
                     , HE.onClick \_ -> TickTodo t.id (not t.done)
                     , testId ("ai.todos.done." <> show t.id)
@@ -267,8 +267,8 @@ render p =
               , HP.type_ HP.ButtonButton
               , HP.attr (HH.AttrName "role") "checkbox"
               , HP.attr (HH.AttrName "aria-checked") (if st.done then "true" else "false")
-              , HP.attr (HH.AttrName "aria-label") ((if st.done then "Un-tick step " else "Tick step ") <> show n <> " of #" <> show r.id)
-              , HP.title (if st.done then "Un-tick this step" else if blocked then "Enter the value first" else if n == length r.steps || length (filter _.done r.stepState) == length r.steps - 1 then "Tick it: the last step closes the to-do" else if st.tell then "Tick it: Claude gets a message" else "Tick this step")
+              , HP.attr (HH.AttrName "aria-label") ((if st.done then "Mark not done: step " else "Mark done: step ") <> show n <> " of #" <> show r.id)
+              , HP.title (if st.done then "Mark this step not done" else if blocked then "Enter the value first" else if n == length r.steps || length (filter _.done r.stepState) == length r.steps - 1 then "Mark it done: the last step closes the to-do" else if st.tell then "Mark it done: Claude gets a message" else "Mark this step done")
               , HP.disabled (busy || blocked)
               , HE.onClick \_ -> TickStep r.id n (not st.done)
               , testId ("ai.todos.steptick." <> sid)
@@ -314,7 +314,7 @@ render p =
   -- an issue row's link (the forge's page) or a plan row's file mark, where a quick row has its box: never ticked by hand
   srcLink t = case t.url of
     Just u -> HH.a [ cls [ "src-link" ], HP.href u, HP.target "_blank", HP.rel "noopener noreferrer", HP.title (if isJira t then "Open the ticket in Jira; it is done when Jira says so" else "Open " <> fromMaybe "the issue" t.repo <> " on its forge; it is done when the issue closes"), testId ("ai.todos.link." <> show t.id) ] [ HH.text "↗" ]
-    Nothing -> HH.span [ cls [ "src-link", "dim" ], HP.title (fromMaybe "the plan" t.path <> ": done when the line is ticked on main"), testId ("ai.todos.link." <> show t.id) ] [ HH.text "¶" ]
+    Nothing -> HH.span [ cls [ "src-link", "dim" ], HP.title (fromMaybe "the plan" t.path <> ": done when the line is checked off on main"), testId ("ai.todos.link." <> show t.id) ] [ HH.text "¶" ]
   srcTag t =
     HH.span [ cls [ "src-tag", tagClass t, clsIf (tagOf t == "Quick") "src-quick" ], testId ("ai.todos.src." <> show t.id) ]
       ( [ HH.span [ cls [ "src-kind" ] ] [ HH.text (tagOf t) ] ]
@@ -337,7 +337,7 @@ render p =
     _ -> []
   -- to-do #295: how many of its steps are ticked; a tap opens its detail, where the checkboxes are
   stepsChip t = case stepsProgress t of
-    Just n | not t.done -> [ HH.button [ cls [ "chip", "steps-chip" ], HP.type_ HP.ButtonButton, HE.onClick \_ -> ToggleTodo t.id, HP.title "Steps ticked: open it to tick the next", testId ("ai.todos.stepsdone." <> show t.id) ] [ HH.text (n <> " steps") ] ]
+    Just n | not t.done -> [ HH.button [ cls [ "chip", "steps-chip" ], HP.type_ HP.ButtonButton, HE.onClick \_ -> ToggleTodo t.id, HP.title "Steps done: open it to check off the next", testId ("ai.todos.stepsdone." <> show t.id) ] [ HH.text (n <> " steps") ] ]
     _ -> []
   -- to-do #212: the row has pictures; a tap opens its detail, where they are
   picsChip t =

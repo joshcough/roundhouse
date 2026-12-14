@@ -634,11 +634,16 @@ public final class AgentsStore {
     /// Runs for as long as the calling task (the toolbar button's `.task`): polls on the open/closed cadence while the app is active.
     public func run() async {
         while !Task.isCancelled {
-            if isActive() && Date() >= nextPoll {
-                await poll()
-                nextPoll = Date().addingTimeInterval(isOpen || laneVisible ? Self.everyOpen : Self.everyClosed)
-            }
+            await tick(at: Date())
             try? await Task.sleep(nanoseconds: 500_000_000)
         }
+    }
+
+    /// One turn of `run`'s loop at `now`: polls when due and sets the next due time from the cadence. Tests drive it with
+    /// their own times, so the cadence is checked without sleeping (to-do #399: a timed test flaked on a loaded runner).
+    func tick(at now: Date) async {
+        guard isActive() && now >= nextPoll else { return }
+        await poll()
+        nextPoll = now.addingTimeInterval(isOpen || laneVisible ? Self.everyOpen : Self.everyClosed)
     }
 }

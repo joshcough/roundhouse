@@ -6,6 +6,7 @@ module Component.AgentsPanel
   ( Props
   , render
   , rowIds
+  , watchersLine
   ) where
 
 import Prelude
@@ -13,6 +14,8 @@ import Prelude
 import Bridge.Types.Agent (Agent)
 import Bridge.Types.Change (Change)
 import Bridge.Types.Todo (Todo)
+import Bridge.Types.Watcher (Watcher)
+import Component.WatchersHelpers (watcherBit)
 import Component.Markdown as Markdown
 import Component.Refs (RefCtx, refChips, refsHtml)
 import Data.Map (Map)
@@ -52,7 +55,25 @@ type Props =
   , wrongAsk :: Maybe String
   , wrongSending :: Array String
   , wrongNote :: Maybe { id :: String, text :: String }
+  , watchers :: Array Watcher -- to-do #480: the jobs that run on a schedule (GET /v1/watchers); none: no line
   }
+
+-- | The Watchers line (to-do #480): "Watchers" and each job's label, last run, next due, in its tone (ok, late, failing).
+watchersLine :: forall w i. Number -> Array Watcher -> HH.HTML w i
+watchersLine now ws =
+  if null ws then HH.text ""
+  else
+    HH.div [ cls [ "watchers-line" ], testId "ai.agents.watchers" ]
+      ( [ HH.span [ cls [ "watchers-head" ] ] [ HH.text "Watchers" ] ]
+          <> map item ws
+      )
+  where
+  item w =
+    let
+      b = watcherBit now w
+    in
+      HH.span [ cls [ "watcher", "watcher-" <> b.tone ], HP.title b.title, testId ("ai.agents.watcher." <> w.id) ]
+        [ HH.span [ cls [ "watcher-dot" ] ] [], HH.text b.text ]
 
 shown :: Props -> Array Agent -> Array Agent
 shown p = filter (\a -> p.filter == "" || contains (Pattern (toLower p.filter)) (toLower (a.label <> " " <> a.id)))
@@ -73,6 +94,7 @@ render p =
         , button [ "subtab", clsIf (p.tab == "finished") "on" ] "ai.agents.tab.finished" (AgentsTab "finished") ("Finished " <> show finishedCount)
         , HH.span [ cls [ "kinds" ], HP.attr (HH.AttrName "role") "group", HP.attr (HH.AttrName "aria-label") "Show kinds" ] (map kindChip kinds)
         ]
+    , watchersLine p.now p.watchers
     , if p.tab == "finished" then finished else now
     , hiddenLine
     ]

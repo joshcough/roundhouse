@@ -120,6 +120,8 @@ test("contract: each command in the table sends exactly its request, text before
     ["--change-filters", ["--change-filters", "--ignore-add", "a", "--ignore-add", "b", "--max-age-days", "30"], [["POST", "/v1/changes/filters", {ignoreAdd: ["a", "b"], maxAgeDays: 30}]]],
     ["--jira-sync-file", ["--jira-sync-file", jiraSync], [["POST", "/v1/jira", {host: "h", lists: [{name: "A", jql: "x", rows: []}]}]]],
     ["--jira-clear", ["--jira-clear"], [["POST", "/v1/jira", {clear: true}]]],
+    ["--service-beat", ["--service-beat", "--label", "CI failures", "ci-watch", "--every", "300"], [["POST", "/v1/watchers", {id: "ci-watch", label: "CI failures", everySec: 300}]]],
+    ["--service-beat", ["--service-beat", "live-merge", "--label", "Live merger", "--error=--repo: HTTP 502"], [["POST", "/v1/watchers", {id: "live-merge", label: "Live merger", error: "--repo: HTTP 502"}]]],
   ];
   const covered = new Set(CASES.map(c => c[0]));
   assert.deepEqual(Object.keys(COMMANDS).filter(c => !covered.has(c) && !NO_REQUEST.has(c)), [], "every command in the table has a contract case");

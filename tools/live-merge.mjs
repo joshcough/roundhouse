@@ -25,6 +25,7 @@ import path from "node:path";
 import {spawnSync} from "node:child_process";
 import {fileURLToPath} from "node:url";
 import {recordList, liveDrop, liveBuild, prOf, readRecords, writeRecords, registeredRepos} from "./live.mjs";
+import {serviceBeat} from "./service-beat.mjs";
 
 export const MIN_EVERY_S = 120;
 export const NO_CHECKS_GRACE_MS = 15 * 60 * 1000;
@@ -209,9 +210,12 @@ export async function main(argv) {
   const bridge = opt("--bridge") ? path.resolve(opt("--bridge")) : undefined;
   const log = s => console.log(new Date().toISOString() + " " + s);
   for (;;) {
+    let problem = "";
     for (const repo of reposFor(argv)) {
-      try { mergePass(repo, {bridge, log: s => log(path.basename(repo) + ": " + s)}); } catch (e) { log(path.basename(repo) + ": " + e.message); }
+      try { mergePass(repo, {bridge, log: s => log(path.basename(repo) + ": " + s)}); } catch (e) { log(path.basename(repo) + ": " + e.message); problem = problem || path.basename(repo) + ": " + e.message; }
     }
+    // the end of a pass, to the board's Watchers line (tools/service-beat.mjs)
+    serviceBeat([process.execPath, bridge || path.join(HERE, "bridge.mjs")], {id: "live-merge", label: "Live merger", everySec: every, error: problem});
     if (argv.includes("--once")) return 0;
     await new Promise(r => setTimeout(r, every * 1000));
   }

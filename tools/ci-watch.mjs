@@ -28,6 +28,7 @@ import path from "node:path";
 import {fileURLToPath} from "node:url";
 import {resolveBridge} from "./bridge-target.mjs";
 import {registryFile, registeredRepos, readRecords} from "./live.mjs";
+import {serviceBeat} from "./service-beat.mjs";
 
 const HERE = path.dirname(fileURLToPath(import.meta.url));
 export const RUNS_LIMIT = 30;
@@ -222,7 +223,9 @@ export function makeWatcher({gh = ["gh"], bridge = ["node", path.join(HERE, "bri
     for (const [k, v] of Object.entries(state.rows)) if (!v || now - (v.at || 0) > SEEN_KEEP_MS) delete state.rows[k];
     return res;
   }
-  return {pass, repos, facts, report};
+  // The end of a pass, to the board's Watchers line (tools/service-beat.mjs): error is the pass's first problem, or none.
+  const beat = error => dryRun ? (log("dry-run: bridge --service-beat ci-watch"), true) : serviceBeat(bridge, {id: "ci-watch", label: "CI failures", everySec: 300, error});
+  return {pass, repos, facts, report, beat};
 }
 
 function stateDir(env = process.env) {
@@ -252,10 +255,12 @@ async function main(argv) {
   const cfgFile = opt.config || path.join(dir, "ci-watch.json"), stFile = opt.stateFile || path.join(dir, "ci-watch-state.json");
   const cfg = fs.existsSync(cfgFile) ? readConfig(cfgFile) : (opt.repos.length ? {owners: [], repos: [], exclude: []} : null);
   if (!cfg) { console.error(`ci-watch: no config at ${cfgFile} ({"owners": [...], "repos": [...]}); nothing watched`); return 1; }
-  const w = makeWatcher({gh: opt.gh || (env.CI_WATCH_GH ? words(env.CI_WATCH_GH) : ["gh"]), bridge: opt.bridge || (env.CI_WATCH_BRIDGE ? words(env.CI_WATCH_BRIDGE) : undefined), dryRun: !!opt.dryRun});
+  const problems = [], warn = m => { problems.push(m); console.error(m); };
+  const w = makeWatcher({gh: opt.gh || (env.CI_WATCH_GH ? words(env.CI_WATCH_GH) : ["gh"]), bridge: opt.bridge || (env.CI_WATCH_BRIDGE ? words(env.CI_WATCH_BRIDGE) : undefined), dryRun: !!opt.dryRun, warn});
   const state = loadState(stFile);
   const res = w.pass(cfg, state, {only: opt.repos.length ? opt.repos : null, since: opt.since == null ? null : opt.since});
   if (!opt.dryRun) saveState(stFile, state);
+  if (!opt.repos.length) w.beat(res.ok ? "" : mask(String(problems[0] || "a repo could not be read")).replace(/^ci-watch: /, "")); // a --repo replay is a proof run, not a pass
   const stamp = new Date().toISOString().slice(0, 19);
   for (const l of res.filed) console.log(`${stamp} ci-watch: ${l}`);
   for (const l of res.skipped) console.log(`${stamp} ci-watch: skipped ${l}`);

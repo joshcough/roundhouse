@@ -30,6 +30,8 @@ import Bridge.Types.Agent (Agent, decodeAgentsPage, finishTime)
 import Bridge.Types.Change (Change, decodeChangesPage)
 import Bridge.Types.Graph (Graph, Node, decodeGraph)
 import Bridge.Types.Jira (decodeJiraPage)
+import Bridge.Types.Watcher (Watcher, decodeWatchers)
+import Component.WatchersHelpers (watchersDue)
 import Component.JiraHelpers (JiraState, applyPage, availableLanes, jiraAvailable, jiraDue, jiraPath, jiraTab, noJira)
 import Component.JiraPanel as JiraPanel
 import Bridge.Types.Status (Hold, QuestionCard, Status, decodeStatus)
@@ -271,6 +273,8 @@ type State =
   , jira :: JiraState -- docs/plans/2026-12-10-jira.md: GET /v1/jira (the lane is offered only when configured)
   , jiraPick :: Maybe String -- the Jira lane's list chip (Nothing: All), saved as board.jiraList
   , jiraPending :: Boolean -- #/jira asked for before the bridge said it has Jira: selected once it does
+  , watchers :: Array Watcher -- to-do #480: GET /v1/watchers, the Work view's Watchers line (the Mac's board only)
+  , watchersAt :: Maybe Number -- when it was last asked (once a minute)
   }
 
 component :: forall q o m. MonadAff m => MonadBridge m => H.Component q Input o m
@@ -418,6 +422,8 @@ initialState i =
   , jira: noJira
   , jiraPick: Nothing
   , jiraPending: false
+  , watchers: []
+  , watchersAt: Nothing
   }
 
 -- ---------------------------------------------------------------- render
@@ -791,7 +797,7 @@ refsOf :: State -> RefCtx
 refsOf s = refCtx s.todosLoaded s.todos s.changesLoaded s.changes
 
 agentsProps :: State -> AgentsPanel.Props
-agentsProps s = { refs: refsOf s, agents: workRows s.showSystem s.agents.agents, work: s.work { reveal = s.work.reveal && not (null (hiddenRows s.work (workRows s.showSystem s.agents.agents))) }, tab: s.agentsTab, finished: finishedOf s, olderMore: s.olderMore, now: s.now, tz: s.tz, filter: if s.tab == Agents then s.filter else "", cursor: s.cursor, flash: s.flash, loaded: s.agentsLoaded, open: s.openAgents, images: s.images, zoomed: s.zoomed, changes: s.changes, todos: s.todos, wrongAsk: s.wrongAsk, wrongSending: s.wrongSending, wrongNote: s.wrongNote }
+agentsProps s = { refs: refsOf s, agents: workRows s.showSystem s.agents.agents, work: s.work { reveal = s.work.reveal && not (null (hiddenRows s.work (workRows s.showSystem s.agents.agents))) }, tab: s.agentsTab, finished: finishedOf s, olderMore: s.olderMore, now: s.now, tz: s.tz, filter: if s.tab == Agents then s.filter else "", cursor: s.cursor, flash: s.flash, loaded: s.agentsLoaded, open: s.openAgents, images: s.images, zoomed: s.zoomed, changes: s.changes, todos: s.todos, wrongAsk: s.wrongAsk, wrongSending: s.wrongSending, wrongNote: s.wrongNote, watchers: s.watchers }
 
 -- | The Finished tab's number: the bridge's count (without system jobs unless they are shown), else an older bridge's total.
 finishedOf :: State -> Maybe Int
@@ -967,11 +973,11 @@ handleAction = case _ of
     s <- H.get
     when (s.problem == Nothing || s.problem == Just AppToken) do -- the app's token is fixed in its Settings: keep asking (backed off)
       let polls = nextPolls { visible: s.visible, failures: s.failures, lastRound: s.lastRound, agentsAllAt: s.agentsAllAt, todosLast: s.todosLast, changesHint: s.changesHint, changesSeen: s.changesSeen, changesAt: s.changesAt, graphOn: todoGraphOn s, graphLast: s.graphLast } s.now
-      unless (null polls) (round (polls <> (if jiraDue s.jira s.now then [ PollJira ] else [])))
+      unless (null polls) (round (polls <> (if jiraDue s.jira s.now then [ PollJira ] else []) <> (if not s.native && watchersDue s.watchersAt s.now then [ PollWatchers ] else [])))
   RefreshNow -> do
     clock
     s <- H.get
-    round ([ PollAgentsAll, PollTodos, PollStatus, PollThread, PollChanges, PollJira ] <> (if todoGraphOn s then [ PollGraph ] else []))
+    round ([ PollAgentsAll, PollTodos, PollStatus, PollThread, PollChanges, PollJira ] <> (if todoGraphOn s then [ PollGraph ] else []) <> (if s.native then [] else [ PollWatchers ]))
   Visibility -> do
     vis <- liftEffect (window >>= Window.document >>= HTMLDocument.visibilityState)
     H.modify_ _ { visible = vis == Visible }
@@ -2310,6 +2316,10 @@ roundOnce s0 polls = do
         Left e -> do
           H.modify_ \st -> st { jira = st.jira { at = st.now } }
           failed e $> false
+    PollWatchers -> do -- to-do #480: a nicety; it never counts as a failed round (an older bridge has no such route)
+      r <- getJson "../v1/watchers"
+      H.modify_ \st -> st { watchersAt = Just st.now, watchers = either (const st.watchers) decodeWatchers r }
+      pure true
   s <- H.get
   let ok = foldl (&&) true oks
   if ok then keepChatPlace $ H.modify_ \st -> st { failures = 0, lastOk = s.now, refused = 0, keyStale = false, down = false, problem = if st.problem == Just AppToken then Nothing else st.problem }

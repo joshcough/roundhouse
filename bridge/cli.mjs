@@ -28,6 +28,7 @@ const TODO_FROM = {"--from-msg": V({arg: "n"}), "--from-agent": V({arg: "agents 
 
 const AGENT_MSG_NEED = "--agent-msg needs --from main|agent and the text: --agent-msg <id> --from main \"text\"";
 const PROGRESS_NEED = "--agent-progress needs whole numbers: --agent-progress <id> <done> <total> \"<last item>\"";
+const BEAT_NEED = "--service-beat needs the watcher's id and --label: --service-beat ci-watch --label \"CI failures\" [--every 300] [--error \"gh: HTTP 502\"]";
 const NAMES_NEED = "--changes-names needs --one and --many: --changes-names --one <word> --many <words>";
 
 // The server's own flags (parseOpts), for --serve and the no-command form.
@@ -102,6 +103,8 @@ export const COMMANDS = {
   // the Jira lane (jiraArgs)
   "--jira-sync-file": {pos: [{name: "path", required: true, need: "--jira-sync-file needs a file: --jira-sync-file lists.json"}], flags: {}},
   "--jira-clear": {pos: [], flags: {}},
+  // Watchers (bridge/watchers.mjs, to-do #480): a job that runs on a schedule reports the end of each pass
+  "--service-beat": {pos: [{name: "id", required: true, need: BEAT_NEED}], flags: {"--label": V({arg: "words", required: true, need: BEAT_NEED}), "--every": V({arg: "seconds", int: true}), "--error": V({arg: "text"})}},
   // no bridge request of their own: the terminal board (termboard.mjs) and feedback as a GitHub issue (feedback.mjs)
   "--board": {pos: [], flags: {"--once": B}},
   "--feedback": {pos: [{name: "text", required: true}], flags: {"--area": V({arg: "area"}), "--title": V({arg: "title"}), "--state-dir": V({arg: "dir"})}},

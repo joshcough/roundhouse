@@ -9,6 +9,7 @@ import Prelude
 import Bridge.MockBridge (runMock, world)
 import Bridge.MonadBridge (phoneForget, phonePair)
 import Bridge.Types.Phone (Phone, decodeQr, phoneLine, qrRuns, usageLine)
+import Bridge.Types.Shell (browserShell)
 import Component.Action (Action)
 import Component.Settings (Attention(..), SettingsView, attention, gearButton, sheet)
 import Data.Array (elem, filter)
@@ -46,7 +47,7 @@ waiting :: Maybe Phone
 waiting = phoneOf """{"relay": "https://relay.invalid", "paired": null, "pairing": {"state": "waiting", "expiresAt": 5}}"""
 
 view :: Maybe Phone -> SettingsView
-view phone = { phone, phoneQr: Nothing, phoneError: Nothing, open: true, bridge: Nothing, bridgeError: Nothing, bridgeUrl: Nothing, restarting: false, native: false, now: 3600000.0 }
+view phone = { phone, phoneQr: Nothing, phoneError: Nothing, open: true, bridge: Nothing, bridgeError: Nothing, bridgeUrl: Nothing, restarting: false, native: false, now: 3600000.0, shell: browserShell, profileForm: Nothing, removing: Nothing }
 
 -- | Two paired devices (to-do #341): the bridge's list, each with its id and when it was last heard from.
 two :: Maybe Phone

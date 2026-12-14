@@ -10,6 +10,7 @@ import Prelude
 import Bridge.MockBridge (runMock, world)
 import Bridge.MonadBridge (bridgeRestart, bridgeSettingsSave)
 import Bridge.Types.BridgeSettings (BridgeSettings, decodeBridgeSettings, restartLine, settingNote)
+import Bridge.Types.Shell (browserShell)
 import Component.Settings (Attention(..), SettingsView, attention, sheet)
 import Data.Argonaut.Core (fromBoolean, jsonNull, stringify)
 import Data.Array (elem, filter, find, length)
@@ -26,7 +27,7 @@ import Test.Spec.Assertions (fail, shouldEqual)
 import Utils.Json (parse)
 
 view :: Maybe BridgeSettings -> SettingsView
-view bridge = { phone: Nothing, phoneQr: Nothing, phoneError: Nothing, open: true, bridge, bridgeError: Nothing, bridgeUrl: Nothing, restarting: false, native: false, now: 0.0 }
+view bridge = { phone: Nothing, phoneQr: Nothing, phoneError: Nothing, open: true, bridge, bridgeError: Nothing, bridgeUrl: Nothing, restarting: false, native: false, now: 0.0, shell: browserShell, profileForm: Nothing, removing: Nothing }
 
 sample :: Maybe BridgeSettings
 sample =

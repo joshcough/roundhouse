@@ -139,9 +139,6 @@ struct OldBridgeView: View {
     @Environment(\.scenePhase) private var scenePhase
     @State private var settings = false
     @State private var cards = false
-    @State private var relay = false
-    @State private var pairAfterSettings = false
-    @ObservedObject private var profiles = AppProfiles.shared
 
     var body: some View {
         ZStack(alignment: .bottomLeading) {
@@ -163,14 +160,8 @@ struct OldBridgeView: View {
                                 .overlay(RoundedRectangle(cornerRadius: 10).stroke(RoundhouseTheme.grid, lineWidth: 1)))
                     }
                     .accessibilityIdentifier("shell.oldBridge.settings")
-                    Button { relay = true } label: {
-                        Text("Device relay").foregroundStyle(RoundhouseTheme.text).padding(.horizontal, 16).frame(minHeight: 44)
-                            .background(RoundedRectangle(cornerRadius: 10).fill(RoundhouseTheme.panel)
-                                .overlay(RoundedRectangle(cornerRadius: 10).stroke(RoundhouseTheme.grid, lineWidth: 1)))
-                    }
-                    .accessibilityIdentifier("shell.oldBridge.relay")
-                    ProfileChip { retry() }   // to-do #307: another profile's bridge may serve the board
                 }
+                // to-do #352: Settings is the board's own (Profiles: another profile's bridge may serve the board)
             }
             .padding(16)
             .frame(maxWidth: 480, alignment: .leading)
@@ -214,25 +205,11 @@ struct OldBridgeView: View {
             .environment(\.bridgeChatTheme, ChatScreen.theme)
             .roundhouseTheme(forceDark: true)
         }
-        .sheet(isPresented: $relay, onDismiss: { AppProfiles.shared.capture(); retry() }) { RelaySheet(link: RelayBoard.link) { relay = false } }
-        .sheet(isPresented: $settings, onDismiss: {
-            if pairAfterSettings { pairAfterSettings = false; relay = true }
-            AppProfiles.shared.capture(); retry()
-        }) {
-            NavigationStack {
-                ScrollView {
-                    // to-do #307: which bridge is live; a switch decides the window again when Settings close
-                    ProfilesView(profiles: profiles, switched: {}, pairRelay: { pairAfterSettings = true; settings = false })
-                        .padding([.horizontal, .top])
-                    BridgeSettingsView(sessionKey: ChatAppHost.sessionKey, defaultURL: ChatAppHost.defaultBridgeURL).padding()
-                        .id(profiles.activeID)
-                    BridgeAdminView(link: RelayBoard.link).padding()   // to-do #290: the bridge's own settings and Restart (Face ID)
-                        .id(profiles.activeID)
-                }
-                    .toolbar { ToolbarItem(placement: .confirmationAction) { Button("Done") { settings = false } } }
-            }
-            .settingsPageSizing()
-            .roundhouseTheme(forceDark: true)
+        .sheet(isPresented: $settings, onDismiss: { AppProfiles.shared.capture(); retry() }) {
+            // to-do #352: the board's Settings, the same page as everywhere (its Close closes the sheet)
+            BoardSettingsSheet { settings = false }
+                .settingsPageSizing()
+                .roundhouseTheme(forceDark: true)
         }
         // a card's push tap opens the sheet here too (C3-6)
         .onAppear { ShellRouter.shared.run = { a in if a == .cards { cards = true } } }

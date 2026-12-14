@@ -7,6 +7,7 @@ import Test.AgentLinksSpec as AgentLinks
 import Test.WrongSpec as Wrong
 import Test.PhoneSpec as Phone
 import Test.BridgeSettingsSpec as BridgeSettings
+import Test.ShellSpec as Shell
 import Test.WorkFilterSpec as WorkFilter
 import Test.Batch2Spec as Batch2
 import Test.DraftBlockSpec as DraftBlock
@@ -69,6 +70,7 @@ main = runSpecAndExitProcess [ consoleReporter ] do
   Wrong.spec
   Phone.spec
   BridgeSettings.spec
+  Shell.spec
   WorkFilter.spec
   Reactions.spec
   Lanes.spec

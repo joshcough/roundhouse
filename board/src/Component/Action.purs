@@ -77,6 +77,17 @@ data Action
   | BridgeUrlInput String -- the relay address being typed
   | BridgeUrlSave
   | BridgeRestart
+  -- | Settings, Profiles and This device (to-do #352, Bridge.Types.Shell): in the app each goes to the app
+  | ProfileUse String -- switch to that profile (the app reloads the board on its bridge)
+  | ProfileFormOpen String String -- a form's mode (choose | direct | relay | edit) and the profile it edits ("" to add)
+  | ProfileField String String -- name | url | token, as he types
+  | ProfileSave
+  | ProfileCancel
+  | ProfileRemoveAsk String -- Delete asks in place ("" keeps it)
+  | ProfileRemove String
+  | ProfilePair String -- a relay profile's Pair (again): the app's camera
+  | ProfileTest -- the live profile's Test: the app reads the bridge and says what it found
+  | PrefToggle String Boolean -- one of this device's switches
   | ToggleImage String
   | ShowCards
   -- | Steps 3 to 5 (step 4 of docs/plans/2026-12-11-native-shell.md), the app's bundled board only: Speak / Stop (the

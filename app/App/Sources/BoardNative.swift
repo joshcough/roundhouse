@@ -25,6 +25,8 @@ enum BoardNative {
         case dictation(Action, draft: String)
         case cards
         case attach
+        /// to-do #352: the board's Settings (BoardSettings.op)
+        case shell(BoardSettings.Op)
     }
 
     /// `{v: 1, op: "dictation", action: start | stop | cancel, draft?}`, `{v: 1, op: "cards"}` or `{v: 1, op: "attach"}`;
@@ -40,7 +42,7 @@ enum BoardNative {
             let draft = o["draft"] as? String ?? ""
             guard draft.count <= maxDraft else { return nil }
             return .dictation(a, draft: a == .start ? draft : "")
-        default: return nil
+        default: return BoardSettings.op(body).map(Message.shell)
         }
     }
 

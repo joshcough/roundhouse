@@ -71,7 +71,7 @@ test("CI: every job on a push to main, on every pull request and by hand; each S
   assert.match(on, /workflow_dispatch:/);
   assert.match(on, /pull_request:/);
   assert.doesNotMatch(on, /schedule:/);
-  assert.match(on, /cancel-in-progress: true/, "a newer push to the same branch cancels the older run");
+  assert.match(on, /cancel-in-progress: \$\{\{ github\.ref != 'refs\/heads\/main' \}\}/, "a newer push cancels the older run on a PR branch, never on main: every merge to main is tested in full");
   assert.match(yml, /\n  board:\n/, "the board is rebuilt and compared with bridge/board/");
   assert.match(yml, /git diff --exit-code -- \.\.\/bridge\/board/);
   // Never again "only by hand": the Swift jobs hang on the changes job alone, and each output watches what its job reads

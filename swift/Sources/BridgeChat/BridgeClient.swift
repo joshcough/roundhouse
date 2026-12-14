@@ -74,6 +74,7 @@ public final class BridgeClient: Sendable {
 
     /// One whole (non-stream) exchange: status and the body text.
     func exchange(_ req: URLRequest) async throws -> (Int, String) {
+        if let a = try await relayed(req) { return (a.status, String(decoding: a.body, as: UTF8.self)) }   // the app on the phone relay (NativeRelay)
         do {
             let (status, lines) = try await transport.send(req)
             var out: [String] = []

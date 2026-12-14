@@ -165,11 +165,20 @@ export function readFromPhone(key, devicePub, body, seen, now = Date.now()) {
   if (typeof env.bodyJson !== "string") return {error: "no bodyJson"};
   let b; try { b = JSON.parse(env.bodyJson); } catch { return {error: "bodyJson is not JSON"}; }
   if (!b || typeof b !== "object" || Array.isArray(b)) return {error: "bodyJson is not an object"};
-  if (Math.abs(now - env.t) > SKEW_MS) return {error: "stale or future time"};
+  if (!(Math.abs(now - env.t) <= SKEW_MS)) return {error: "stale or future time", ageMs: now - env.t};
   if (!/^[A-Za-z0-9_-]{22}$/.test(env.id)) return {error: "bad id"};
   if (devicePub && !verifySig(devicePub, envSigText("to-bridge", env), env.sig)) return {error: "device signature does not verify"};
   if (seen("env:" + env.id)) return {error: "replayed envelope"};
   return {env, body: b};
+}
+
+// The log's words for a stale message's age (to-do #402): one signed minutes before is what a Mac that slept (or a
+// bridge that was off) reads when it wakes, never something to run late.
+export function staleWords(ageMs) {
+  if (!Number.isFinite(ageMs)) return "";
+  if (ageMs < 0) return " (dated " + Math.round(-ageMs / 1000) + " s ahead of this Mac's clock)";
+  const min = Math.round(ageMs / 60000);
+  return " (sent " + (min >= 1 ? min + " min" : Math.round(ageMs / 1000) + " s") + " ago: this Mac was asleep or the bridge was off then)";
 }
 
 // The relay's HTTP side (ntfy's API). fetchImpl is injectable for tests; every call has a timeout. socket(): the
@@ -196,13 +205,15 @@ export function relayClient(base, {fetchImpl = globalThis.fetch, timeoutMs = 300
     },
     // One WebSocket on a topic: the kept messages after `since`, then each new one, to onMessage({id, message}).
     // Answers {send, close}; onOpen / onClose(code) tell the caller (which reconnects).
-    socket(topic, since, {onMessage, onOpen = () => {}, onClose = () => {}, onUnreadable = () => {}}) {
+    // "pong" is the relay's answer to our "ping" (Cloudflare answers it without waking the topic): onPong, the heartbeat.
+    socket(topic, since, {onMessage, onOpen = () => {}, onClose = () => {}, onUnreadable = () => {}, onPong = () => {}}) {
       const ws = new WebSocketImpl(base.replace(/^http/, "ws") + "/" + topic + "/ws?since=" + encodeURIComponent(String(since)));
       let done = false;
       const end = code => { if (!done) { done = true; onClose(code); } };
       ws.onopen = () => onOpen();
       ws.onmessage = e => {
         if (typeof e.data !== "string") return onUnreadable("not text");
+        if (e.data === "pong") return onPong();
         if (e.data.length > 16384) return onUnreadable("longer than 16 KB");
         let m; try { m = JSON.parse(e.data); } catch { return onUnreadable("not JSON"); }
         if (m && m.event === "message" && typeof m.id === "string" && typeof m.message === "string") onMessage({id: m.id, message: m.message});
@@ -443,6 +454,12 @@ export function rpcJoinChecked(parts) {
 // rewritten in the list form at once: nothing to pair again.
 export const ACTIVE_MS = 2 * 60 * 1000;
 export const SOCKET_PING_MS = 45000;           // Cloudflare closes a WebSocket that is silent for about 100 s
+// A socket that has not answered a ping (nor sent anything) this long after it is dead though no close came (the Mac
+// slept, the network moved, the relay lost it; to-do #402): closed and opened again at once, and polled meanwhile.
+export const SOCKET_PONG_MS = 15000;
+// A timer tick this late means the Mac slept in between: every socket is pinged at once, so a dead one is found in
+// SOCKET_PONG_MS instead of at the next ping.
+export const WAKE_GAP_MS = 30000;
 export const USAGE_EVERY_MS = 10 * 60 * 1000;   // the relay's count for today, read this often while paired (2 requests a device)
 export const MAX_DEVICES = 8;                   // the user's few iPhones and iPads, never an open-ended list
 export const isNtfy = url => /^https:\/\/ntfy\.sh$/.test(url);
@@ -479,7 +496,7 @@ function deviceFrom(j, log, where) {
 }
 const plainOf = d => { const {keyBuf, devicePub, approvePub, rt, ...plain} = d; return plain; };
 
-export function createPhoneRelay({url, dir, codeDialog, hasWork = () => false, log = () => {}, fetchImpl, WebSocketImpl = globalThis.WebSocket, live, local = false, now = () => Date.now(), pollMs = POLL_MS, board = false, idleMs, fastMs, usageEveryMs = USAGE_EVERY_MS, cfUsage = null, retryMs = POST_RETRY_MS, paceMax = PACE_LONG_MAX, sleep = ms => new Promise(r => setTimeout(r, ms))}) {
+export function createPhoneRelay({url, dir, codeDialog, hasWork = () => false, log = () => {}, fetchImpl, WebSocketImpl = globalThis.WebSocket, live, local = false, now = () => Date.now(), pollMs = POLL_MS, board = false, idleMs, fastMs, usageEveryMs = USAGE_EVERY_MS, cfUsage = null, retryMs = POST_RETRY_MS, paceMax = PACE_LONG_MAX, pingMs = SOCKET_PING_MS, pongMs = SOCKET_PONG_MS, sleep = ms => new Promise(r => setTimeout(r, ms))}) {
   const cad = pollCadence(url);
   idleMs = idleMs || cad.idleMs; fastMs = fastMs || cad.fastMs;
   if (live == null) live = !isNtfy(url) && typeof WebSocketImpl === "function";
@@ -652,7 +669,7 @@ export function createPhoneRelay({url, dir, codeDialog, hasWork = () => false, l
     if (seenIds.size > RESUME_IDS) seenIds.delete(seenIds.values().next().value);
     resumeSoon();
     const r = readFromPhone(d.keyBuf, d.devicePub, m.message, seen, now());
-    if (r.error) { note("drop:" + r.error, `phone relay: message from "${printable(d.name, 32)}" dropped: ${r.error}`); return; }
+    if (r.error) { note("drop:" + r.error, `phone relay: message from "${printable(d.name, 32)}" dropped: ${r.error}${r.ageMs != null ? staleWords(r.ageMs) : ""}`); return; }
     touch(d); d.rt.activeAt = now();
     const h = handlers.get(r.env.type);
     if (!h) { note("type", "phone relay: message dropped: unknown type " + printable(r.env.type, 20)); return; }
@@ -669,8 +686,9 @@ export function createPhoneRelay({url, dir, codeDialog, hasWork = () => false, l
     if (!liveOf(d) || rt.sock || now() < rt.sockRetryAt) return;
     const sock = rt.sock = relayOf(d).socket(d.toBridge, rt.cursor || Math.floor(now() / 1000) - 30, {
       onUnreadable: why => note("socket:" + why, "phone relay: a message on a device's topic could not be read: " + why),
-      onOpen: () => { if (rt.sock === sock) { rt.sockOpen = true; rt.sockFails = 0; rt.sockPingAt = now(); if (lastNote) { log("phone relay: the relay answers again"); lastNote = ""; } } },
-      onMessage: m => { rt.chain = rt.chain.then(() => rt.sock === sock && byPid(d.pid) === d && m.id !== rt.cursor ? handle(d, m) : null).catch(err => log("phone relay: " + err.message)); },
+      onPong: () => { if (rt.sock === sock) rt.sockHeardAt = now(); },
+      onOpen: () => { if (rt.sock === sock) { rt.sockOpen = true; rt.sockFails = 0; rt.sockPingAt = rt.sockHeardAt = now(); if (lastNote) { log("phone relay: the relay answers again"); lastNote = ""; } } },
+      onMessage: m => { if (rt.sock === sock) rt.sockHeardAt = now(); rt.chain = rt.chain.then(() => rt.sock === sock && byPid(d.pid) === d && m.id !== rt.cursor ? handle(d, m) : null).catch(err => log("phone relay: " + err.message)); },
       onClose: () => { if (rt.sock !== sock) return; rt.sock = null; rt.sockOpen = false; rt.sockFails++; rt.sockRetryAt = now() + Math.min(600000, 1000 * 2 ** Math.min(10, rt.sockFails - 1)); },
     });
   }
@@ -724,10 +742,21 @@ export function createPhoneRelay({url, dir, codeDialog, hasWork = () => false, l
   }
   // One tick every pollMs while pairing or a card is out on the phones (approvals), as before; with board on, also each
   // device every fastMs while it is active and every idleMs otherwise. live: the sockets instead, polled only while down.
+  let tickAt = now();
   const timer = setInterval(() => {
+    const woke = now() - tickAt > WAKE_GAP_MS; // the Mac slept since the last tick: check every socket now
+    tickAt = now();
+    if (woke && devices.some(d => d.rt.sockOpen)) log("phone relay: this Mac was asleep; checking the relay sockets");
     for (const d of devices) {
       ensureSocket(d);
-      if (d.rt.sockOpen && now() - d.rt.sockPingAt >= SOCKET_PING_MS) { d.rt.sockPingAt = now(); d.rt.sock.send("ping"); }
+      const rt = d.rt;
+      if (!rt.sockOpen) continue;
+      if (rt.sockPingAt > (rt.sockHeardAt || 0) && now() - rt.sockPingAt >= pongMs) { // no pong: dead without a word
+        note("deaf:" + d.pid, `phone relay: the relay socket for "${printable(d.name, 32)}" stopped answering; opening a new one`);
+        dropSocket(d); rt.sockRetryAt = 0; ensureSocket(d);
+        continue;
+      }
+      if (woke || now() - rt.sockPingAt >= pingMs) { rt.sockPingAt = now(); rt.sock.send("ping"); }
     }
     if (live && (devices.length || cfUsage) && now() - usageAt >= usageEveryMs) readUsage().catch(() => {});
     if (localRelay) localRelay.sweep();

@@ -1,6 +1,7 @@
 import Foundation
 import CryptoKit
 import Security
+import Network
 
 /// The phone's end of the phone relay (PhoneRelay; docs/phone-approvals.md): pairing from the board's QR code, the open
 /// prompts, Allow / Deny. Stores the pairing in the Keychain (this device only, after first unlock never: when unlocked).
@@ -26,6 +27,12 @@ public final class PhoneLink: ObservableObject {
     /// A prompt this device was showing that closed elsewhere (another paired device or the Mac answered first; to-do
     /// #341): "Allowed on iPhone". Shown under the list until the next prompt comes.
     @Published public private(set) var handledElsewhere: String?
+    /// Which road failed and why, in his words (to-do #402), for the shell's strip: "Can't reach the relay
+    /// (roundhouse-relay….workers.dev): this device has no internet connection. Trying again." or "The relay answers, but
+    /// the Mac does not: …". nil while calls are answered.
+    @Published public private(set) var trouble: String?
+    /// The listener closed (or the network changed) and a new one is on its way: the strip says "Reconnecting…".
+    @Published public private(set) var reconnecting = false
 
     let store: PhoneLinkStore
     let makeSigner: (_ biometry: Bool) throws -> (PhoneSigner, Data)
@@ -142,17 +149,51 @@ public final class PhoneLink: ObservableObject {
             onMessage: { id, body in Task { @MainActor [weak self] in self?.heard(id, body, token) } },
             onClose: { Task { @MainActor [weak self] in self?.lost(token) } }) else { return }
         listener = l; listenToken = token; live = true; fresh.removeAll()
+        watchNetwork()
+        // a listener that has not closed within a few seconds is up (its heartbeat closes it if it is not)
+        if reconnecting { Task { @MainActor [weak self] in try? await Task.sleep(nanoseconds: 3_000_000_000); if let self, self.listenToken === token { self.reconnecting = false } } }
     }
+
+    // MARK: the network moving under the listener (to-do #402)
+    /// Wi-Fi to cellular (or back): the held-open socket was on the old network and may never say it died, so it is
+    /// replaced at once (one request) instead of after its heartbeat finds it dead.
+    var pathMonitor: NWPathMonitor?
+    var pathSeen: String?
+    /// Off in tests that report the network themselves (networkChanged).
+    public var watchesNetwork = true
+    func watchNetwork() {
+        guard watchesNetwork, pathMonitor == nil else { return }
+        let m = NWPathMonitor()
+        m.pathUpdateHandler = { path in
+            let sig = Self.pathSignature(path)
+            Task { @MainActor [weak self] in self?.networkChanged(sig) }
+        }
+        m.start(queue: DispatchQueue(label: "roundhouse.phone-relay.path"))
+        pathMonitor = m
+    }
+    nonisolated static func pathSignature(_ p: NWPath) -> String {
+        let kinds: [(NWInterface.InterfaceType, String)] = [(.wifi, "wifi"), (.cellular, "cell"), (.wiredEthernet, "wired"), (.other, "other")]
+        return "\(p.status)|" + kinds.filter { p.usesInterfaceType($0.0) }.map(\.1).joined(separator: ",") + "|" + p.availableInterfaces.map(\.name).joined(separator: ",")
+    }
+    /// The network's shape now; a change (never the first report) replaces the listener.
+    public func networkChanged(_ signature: String) {
+        defer { pathSeen = signature }
+        guard let was = pathSeen, was != signature, paired != nil else { return }
+        reconnecting = true
+        reopenListener()
+    }
+    /// The app came back to the front: the listener may have died while it was away; ping it now.
+    public func foreground() { listener?.probe() }
     var listenToken: ListenToken?
     final class ListenToken: @unchecked Sendable {}
     func heard(_ id: String, _ body: String, _ token: ListenToken) {
         guard token === listenToken else { return }
-        listenFails = 0
+        listenFails = 0; reconnecting = false
         handle(id, body)
     }
     func lost(_ token: ListenToken) {
         guard token === listenToken else { return }
-        listener = nil; listenToken = nil; live = false; fresh.removeAll()
+        listener = nil; listenToken = nil; live = false; fresh.removeAll(); reconnecting = true
         listenFails += 1
         listenRetryAt = now().addingTimeInterval(min(60, pow(2, Double(min(6, listenFails - 1)))))
     }
@@ -219,7 +260,7 @@ public final class PhoneLink: ObservableObject {
         if live && !watching {
             let env = try PhoneRelay.envelope(SymmetricKey(data: s.channel.key), type: "watch", body: ["app": app], device: deviceSigner!)
             watchSentAt = now()   // first, so the board's other calls of this round do not send one each
-            do { try await transport(s.relay).post(s.channel.toBridge, env) } catch { watchSentAt = .distantPast; throw error }
+            do { try await transport(s.relay).post(s.channel.toBridge, env) } catch { watchSentAt = .distantPast; throw relayFailed(s, error) }
         }
         sentCalls += 1
         let rid = PhoneRelay.randomId()
@@ -228,7 +269,7 @@ public final class PhoneLink: ObservableObject {
         if let body { b["body"] = body }
         if method == "GET", let c = rpcCache[path] { b["etag"] = c.etag }
         let env = try PhoneRelay.envelope(SymmetricKey(data: s.channel.key), type: "rpc", body: b, device: deviceSigner!)
-        try await transport(s.relay).post(s.channel.toBridge, env)
+        do { try await transport(s.relay).post(s.channel.toBridge, env) } catch { throw relayFailed(s, error) }
         return try await reply(rid, path: method == "GET" ? path : "")
     }
 
@@ -243,13 +284,44 @@ public final class PhoneLink: ObservableObject {
         for (k, v) in fields { b[k] = v }
         b.merge(split.head) { _, new in new }
         let key = SymmetricKey(data: s.channel.key), relay = transport(s.relay)
-        try await postPatiently(relay, s.channel.toBridge, try PhoneRelay.envelope(key, type: "rpc", body: b, device: deviceSigner!))
-        for p in split.pieces {
-            guard paired != nil else { throw PhoneRelay.Failure.notPaired }   // forgotten meanwhile
-            try await postPatiently(relay, s.channel.toBridge, try PhoneRelay.envelope(key, type: "rpc-part", body: p, device: deviceSigner!))
-        }
+        do {
+            // each piece is signed as it goes, so one sent after a wait (a "slow down") is never older than its send
+            try await postPatiently(relay, s.channel.toBridge, try PhoneRelay.envelope(key, type: "rpc", body: b, device: deviceSigner!))
+            for p in split.pieces {
+                guard paired != nil else { throw PhoneRelay.Failure.notPaired }   // forgotten meanwhile
+                try await postPatiently(relay, s.channel.toBridge, try PhoneRelay.envelope(key, type: "rpc-part", body: p, device: deviceSigner!))
+            }
+        } catch PhoneRelay.Failure.notPaired { throw PhoneRelay.Failure.notPaired } catch { throw relayFailed(s, error) }
         return try await reply(rid, path: "")
     }
+
+    /// A post to the relay failed: the strip says which road and why. The error goes on as it was.
+    func relayFailed(_ s: Stored, _ error: Error) -> Error {
+        trouble = Self.relayTrouble(host: URL(string: s.relay)?.host ?? s.relay, error)
+        return error
+    }
+    /// The words for a relay that could not be reached (to-do #402): the road (the relay's host) and what failed, so
+    /// "no internet", DNS, TLS and a refusal are never all "not answering".
+    nonisolated public static func relayTrouble(host: String, _ error: Error) -> String {
+        let why: String
+        if case PhoneRelay.Failure.relay(let code)? = error as? PhoneRelay.Failure {
+            why = code == 429 ? "it says slow down (429)" : "it answered \(code)"
+        } else if let u = error as? URLError {
+            switch u.code {
+            case .notConnectedToInternet, .dataNotAllowed, .internationalRoamingOff: why = "this device has no internet connection"
+            case .cannotFindHost, .dnsLookupFailed: why = "its name does not resolve on this network (DNS)"
+            case .secureConnectionFailed, .serverCertificateUntrusted, .serverCertificateHasBadDate, .serverCertificateNotYetValid,
+                 .serverCertificateHasUnknownRoot, .clientCertificateRejected, .clientCertificateRequired: why = "a secure connection could not be made (TLS)"
+            case .timedOut: why = "it did not answer in time"
+            case .networkConnectionLost: why = "the network changed while sending"
+            case .cannotConnectToHost: why = "the connection was refused"
+            default: why = u.localizedDescription
+            }
+        } else { why = String(describing: error) }
+        return "Can't reach the relay (\(host)): \(why). Trying again."
+    }
+    /// A call the relay took but nobody answered: the relay works, so the Mac's end is the trouble.
+    nonisolated public static let macSilent = "The relay answers, but the Mac does not: it may be asleep or off, or its bridge stopped."
 
     /// How long a "slow down" (429) from the relay is waited out before the same message is sent again, and how often.
     public var relayBusyWait: TimeInterval = 1.5
@@ -291,7 +363,7 @@ public final class PhoneLink: ObservableObject {
         let rid = PhoneRelay.randomId()
         let body = try PhoneRelay.adminBody(pid: s.channel.pid, rid: rid, op: op, args: PhoneRelay.json(args), approve: try loadSigner(s.approveKey))
         let env = try PhoneRelay.envelope(SymmetricKey(data: s.channel.key), type: "admin", body: body, device: deviceSigner!)
-        try await transport(s.relay).post(s.channel.toBridge, env)
+        do { try await transport(s.relay).post(s.channel.toBridge, env) } catch { throw relayFailed(s, error) }
         return try await reply(rid, path: "")
     }
 
@@ -308,6 +380,7 @@ public final class PhoneLink: ObservableObject {
                 if !live { try? await pollChannel() }
                 var expired = false
                 for (rid, w) in rpcWaiting where now() > w.deadline { rpcWaiting[rid] = nil; expired = true; w.cont.resume(throwing: PhoneRelay.Failure.timedOut) }
+                if expired { trouble = Self.macSilent }
                 if expired, live { reopenListener() }
                 if rpcWaiting.isEmpty { break }
                 try? await Task.sleep(nanoseconds: UInt64(rpcPollEvery * 1_000_000_000))
@@ -316,6 +389,7 @@ public final class PhoneLink: ObservableObject {
     }
 
     func rpcPart(_ p: PhoneRelay.RpcPart) {
+        trouble = nil   // the bridge answered through the relay: both roads work
         guard var w = rpcWaiting[p.rid] else {
             if early[p.rid] == nil, early.count >= 32 { early.removeAll() }
             if (early[p.rid]?.count ?? 0) < PhoneRelay.rpcLongMaxParts { early[p.rid, default: []].append(p) }
@@ -377,7 +451,7 @@ public final class PhoneLink: ObservableObject {
     }
 
     public func forget() {
-        stopListening(); watchSentAt = .distantPast; early = [:]
+        stopListening(); watchSentAt = .distantPast; early = [:]; trouble = nil; reconnecting = false
         store.clear(); paired = nil; pending = nil; pairingCode = nil; prompts = []; cursor = nil; rpcCache = [:]; deviceSigner = nil; updateNeeded = false
         for (_, w) in rpcWaiting { w.cont.resume(throwing: PhoneRelay.Failure.notPaired) }
         rpcWaiting = [:]

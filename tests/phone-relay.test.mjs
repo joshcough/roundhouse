@@ -61,7 +61,8 @@ async function fakeRelay(t, {down = false, ws = false} = {}) {
     hits.push("WS " + req.url); socks.add(socket);
     const parts = new URL(req.url, "http://x").pathname.split("/").filter(Boolean);
     if (!ws || relay.down || parts.length !== 2 || parts[1] !== "ws") return void socket.end("HTTP/1.1 404 Not Found\r\n\r\n");
-    const l = wsAccept(req, socket, {onMessage: m => { if (m !== "ping") hits.push("WSMSG " + m.slice(0, 20)); }, onClose: () => listeners.get(parts[0]).delete(l)});
+    // "ping" is answered "pong", as Cloudflare's auto-response does (the bridge's heartbeat, to-do #402)
+    const l = wsAccept(req, socket, {onMessage: m => { if (m === "ping") return l.send("pong"); hits.push("WSMSG " + m.slice(0, 20)); }, onClose: () => listeners.get(parts[0]).delete(l)});
     if (!listeners.has(parts[0])) listeners.set(parts[0], new Set());
     listeners.get(parts[0]).add(l);
   });
@@ -824,6 +825,8 @@ test("live: a 352,823-byte screenshot (197 pieces) goes phone → relay → brid
   const relay = await fakeRelay(t, {ws: true}), phone = fakePhone();
   const b = await bridge(t, {env: {BRIDGE_PHONE_RELAY: "on", BRIDGE_PHONE_RELAY_BOARD: "on", BRIDGE_PHONE_RELAY_URL: relay.url, BRIDGE_BOARD: "on"}, before: plantPairing(phone)});
   await until(() => (relay.listeners.get(phone.ch.toBridge) || new Set()).size === 1);
+  // the bridge's own end open too (the relay counts the socket before the bridge hears it opened; a tick between polls once)
+  await until(async () => { const st = (await b.keyed("GET", "/v1/status")).json; return st && st.phone && st.phone.live; });
   const pic = png(352823), t0 = Date.now(), polled = relay.hits.filter(h => h.startsWith("GET /" + phone.ch.toBridge + "/json")).length;
   const r = await rpcLongCall(relay, phone, "POST", "/v1/shot", pic, "image/png");
   assert.equal(R.rpcSplit("x", pic, "image/png").pieces.length, 197);

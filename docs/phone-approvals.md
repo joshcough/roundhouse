@@ -143,6 +143,28 @@ while its listener says it is open closes that listener and opens it again at on
 Every phone message the bridge drops or cannot read is logged with its reason, at most once per 10 s per reason with a
 count of the rest; the log also names the app's protocol when it changes.
 
+**Away from the Mac** (to-do #402). On 2026-12-14 the app did not connect for three hours while he was out, from cellular,
+even after a relaunch: the Mac had gone to idle sleep ten minutes after he left (the bridge kept it awake only while work
+ran), so nothing could answer from any network. Now:
+
+- **The Mac stays awake while a device is paired to use the app through the relay** (the board's relay switch on): one
+  reason for the bridge's `caffeinate -i -s` (bridge/awake.mjs), and keeping the Mac awake is on by default whenever that
+  switch is, whatever the profile. `--awake off` (or `BRIDGE_AWAKE=off`) still turns it off. A closed laptop on battery
+  sleeps anyway; on power it stays reachable.
+- **A socket that dies without a word is found.** Both ends ping their relay socket (the bridge every 45 s, the app every
+  20 s; Cloudflare answers "pong" itself, without waking the topic, so it costs nothing) and close one that heard nothing
+  15 s (bridge) or 8 s (app) after a ping, then open a new one and poll meanwhile. The bridge also pings every socket at
+  once when it sees the Mac slept (a timer tick 30 s late). The app replaces its socket at once when the network changes
+  (Wi-Fi to cellular, NWPathMonitor) and pings it when the app comes back to the front. The pong is no longer logged as
+  "could not be read: not JSON" (that was the 3 lines every 45 s, one per paired device).
+- **The app says which road failed.** The strip under the board shows "Reconnecting to the relay…" while a new socket is
+  on its way, "Can't reach the relay (<host>): <no internet / DNS / TLS / refused / its answer>" when a post fails, and
+  "The relay answers, but the Mac does not: it may be asleep or off, or its bridge stopped" when a call was taken by the
+  relay and never answered. Other apps show the same line under their relay profile (BridgeConnectionView).
+- **Nothing old is run late.** Every envelope is signed as it is sent (a "slow down" retry resends within seconds), and a
+  message older than 2 minutes is still refused, so a chat message he sent while the Mac slept never runs hours later. The
+  bridge's log now says how old it was ("sent 37 min ago: this Mac was asleep or the bridge was off then").
+
 ### The app's own calls (to-do #305)
 
 Besides the board, the app makes a few calls of its own; with the relay on they go through it too, and nothing goes to

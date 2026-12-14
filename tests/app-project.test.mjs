@@ -65,3 +65,16 @@ test("every privacy-gated API the app's Swift uses has its usage string in the C
     assert.ok(i >= 0 && targets[i + 1] === "    templates: [ChatApp]", `${t} does not use the ChatApp template`);
   }
 });
+
+// To-do #316: the unit-test bundle linking BridgeChat (or BridgeChatTestSupport, which pulls it in) made Xcode load a second
+// BridgeChat next to the host app's; the app then read a test-made BridgeClient with the other copy's layout and the test host
+// crashed in DictationRefiner.begin. The bundle gets BridgeChat from the app and compiles the test support sources itself.
+test("the unit-test bundle links no BridgeChat package product", () => {
+  const targets = block(read("app/App/project.yml"), "targets");
+  const start = targets.findIndex(l => l === "  RoundhouseChatTests:");
+  assert.ok(start >= 0, "no RoundhouseChatTests target");
+  const end = targets.findIndex((l, i) => i > start && /^ {2}\S/.test(l));
+  const t = targets.slice(start, end < 0 ? undefined : end).join("\n");
+  assert.doesNotMatch(t, /package: BridgeChat/);
+  assert.match(t, /- \.\.\/vendor\/BridgeChat\/Sources\/BridgeChatTestSupport$/m);
+});

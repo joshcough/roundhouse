@@ -39,7 +39,7 @@ async function world(t, {env = {}, timeoutMs = 2000, profile = null} = {}) {
 }
 
 // ---- cause 1, the real one: the Mac slept while he was out
-test("a paired device on the relay keeps the Mac awake, also on a Mac whose profile is generic (to-do #402)", async t => {
+test("a paired device on the relay keeps the Mac awake, also on a Mac whose profile is generic (to-do #402)", {skip: process.platform !== "darwin" && "keeping awake is a Mac's (caffeinate)"}, async t => {
   const {b} = await world(t, {profile: "generic"});
   const awake = async () => JSON.parse((await b.get("/v1/status")).text).awake;
   const s = await until(async () => { const v = await awake(); return v && v.on ? v : null; }, 8000, "caffeinate held").catch(async () => awake());

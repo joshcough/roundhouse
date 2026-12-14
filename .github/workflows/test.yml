@@ -169,6 +169,10 @@ jobs:
       - run: |
           [ -f Sources/Secrets.swift ] || printf 'enum Secrets {\n    static let bridgeURL: String? = nil\n}\n' > Sources/Secrets.swift
           xcodegen generate
+      - run: |
+          t=$SECONDS; xcodebuild -showsdks >/dev/null; echo "showsdks $((SECONDS-t))s"
+          t=$SECONDS; xcodebuild -list -project RoundhouseChat.xcodeproj >/dev/null; echo "list $((SECONDS-t))s"
+          t=$SECONDS; xcodebuild -showdestinations -project RoundhouseChat.xcodeproj -scheme RoundhouseChat >/dev/null; echo "showdestinations $((SECONDS-t))s"
       - env:
           BUILD_ARGS: COMPILER_INDEX_STORE_ENABLE=NO COMPILATION_CACHE_ENABLE_CACHING=YES ARCHS=arm64 -showBuildTimingSummary
           BUILD_DEST: generic/platform=iOS Simulator

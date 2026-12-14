@@ -99,6 +99,50 @@ per topic. The app asks for `?thumb=1`: the bridge answers a JPEG at most 1024 p
 `sips` into `<state>/thumbs`; without `sips` it answers the picture itself). A typical screenshot then takes about 60
 pieces instead of 200. A picture still too big is answered 413 ("too large to send through the relay"), never cut off.
 
+### The app's own calls (to-do #305)
+
+Besides the board, the app makes a few calls of its own; with the relay on they go through it too, and nothing goes to
+the bridge's address (`NativeRelay` in BridgeChat: every `BridgeClient` call asks it first, checks the route, and a call
+that may not go is answered 403 on the phone and sent nowhere):
+
+- **Allow / Deny cards.** The cards sheet (the board's "Allow or deny in the app", a card's push tap) shows Phone
+  approvals' prompts: Allow / Deny is signed by the approve key behind Face ID. The bridge's own card buttons decide on
+  the decision listener (`decideUrl`), which the relay cannot reach, so they are not shown. The strip's antenna button
+  counts the prompts.
+- **Question cards** are answered on the board, as on a direct connection (`POST /v1/asks/<id>`, never a decision).
+- **Dictation.** Apple's words show while he speaks, as always; the Mac's Whisper pass works too: the probe
+  (`GET /v1/jobs`), the clip (`POST /v1/transcribe`, in pieces like a picture, type `application/x-nr-dictation`, at most
+  1 MB, about 4 minutes; the bridge gives it 120 s) and the "sent" note. Uploading takes about 0.3 s per 1.8 KB piece, so the
+  app waits 10 s + 0.8 s per second of speech (at most 120 s) before it keeps Apple's words.
+- **Push registration** (`POST /v1/apns/register`), so the bridge's pushes reach the phone (next section).
+- **The status read** behind push registration and the badge, every 2 minutes (each read is relay messages).
+
+These native routes (`APP_NATIVE_RELAY_ROUTES` in `bridge/board.mjs`, the Swift copy in `NativeRelay.swift`) are open
+only to the paired phone's rpc: the bridge's app-board gate takes them only with its own `x-nr-rpc` secret, so the
+board's page never reaches them. Everything else the BridgeChat package can call (the native chat window, Agents and
+Changes panels, app-key pairing, notices) is named in `APP_NATIVE_DIRECT_ONLY` with why: none of it is in the
+Roundhouse app. `tests/relay-parity.test.mjs` reads every `/v1/...` in the Swift code and fails on any call that is in
+neither list, and on any file but a named few that opens its own URLSession.
+
+### Push notifications on the relay
+
+Push needs nothing to reach the bridge: the bridge sends to Apple (APNs) itself, outbound, with the key from
+[apns.md](apns.md). Only the phone's registration (its device token) has to reach the bridge, and it now goes through
+the relay. So with push set up on the Mac, cards and notes arrive as pushes while the app is closed, no Tailscale, no
+new key. What does not work over the relay: **Allow / Deny on the notification itself**: it decides on the decision
+listener, which the relay cannot reach, so it fails and posts "Couldn't send: open Roundhouse"; the tap opens the app on
+Phone approvals, where Face ID decides.
+
+Options looked at and left:
+
+- **The relay Worker sending a content-free APNs push** ("something waits"). It would need an APNs key (.p8) stored as
+  a Worker secret: a new key from the app's owner, and the relay would then be trusted with it. Not needed while the
+  bridge pushes itself; worth it only for a Mac without an APNs key.
+- **Local notifications from the held-open socket while the app is in the background.** iOS suspends a backgrounded
+  app within seconds and closes its sockets; no background mode keeps a WebSocket open for this. It cannot work.
+- **Allow from the notification through the relay.** The answer must be signed by the approve key, which needs Face ID
+  in the app; a notification action cannot show it reliably. Left for later.
+
 **It needs your own relay** (next section). ntfy.sh allows about one request per 5 seconds per address, which is fine
 for approvals and far too slow for the board: with the relay left at ntfy.sh, the bridge ignores `--phone-relay-board`
 and says so in its log, so the board's traffic can never starve the approvals.

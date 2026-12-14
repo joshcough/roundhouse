@@ -470,7 +470,8 @@ struct BoardShellView: View {
     }
 
     var body: some View {
-        let asks = model.monitor.asks.count
+        // on the relay the cards are Phone approvals' prompts (Face ID), counted on the antenna button: no second capsule
+        let asks = RelayBoard.on() ? 0 : model.monitor.asks.count
         // P3-R9: the native row is a strip under the board, never over its composer (attach, Speak, Send)
         VStack(spacing: 0) {
             ZStack {
@@ -596,7 +597,9 @@ struct BoardShellView: View {
         }
         .sheet(isPresented: $cards) {
             NavigationStack {
-                PermissionCardsView(model: model)
+                // to-do #305: on the relay, Allow / Deny is Phone approvals' (signed by the approve key, Face ID); the
+                // bridge's own cards could only be decided on its address, which the relay never reaches
+                Group { if RelayBoard.on() { PhoneApprovalsView(link: link) } else { PermissionCardsView(model: model) } }
                     .allowsHitTesting(!cardsLocked)
                     .navigationTitle("Cards")
                     .toolbar { ToolbarItem(placement: .confirmationAction) { Button("Done") { cards = false } } }
@@ -634,9 +637,13 @@ struct BoardShellView: View {
             guard scenePhase != .background else { return }
             let monitor = model.monitor
             monitor.panelVisible = true
+            var statusAt = Date.distantPast
             while !Task.isCancelled {
-                if RelayBoard.on() { await link.refresh() }   // the relay's prompts (Allow / Deny with Face ID), for the strip's capsule
-                else { await monitor.tick(); Shell.rememberIfCurrent(monitor.caps, for: ChatAppHost.config().baseURL) }
+                if RelayBoard.on() {
+                    await link.refresh()   // the relay's prompts (Allow / Deny with Face ID), for the strip's capsule
+                    // to-do #305: the status read (push registration, the badge) through the relay too, less often
+                    if Date().timeIntervalSince(statusAt) >= RelayBoard.statusEvery { statusAt = Date(); await monitor.tick() }
+                } else { await monitor.tick(); Shell.rememberIfCurrent(monitor.caps, for: ChatAppHost.config().baseURL) }
                 try? await Task.sleep(for: .seconds(5))
             }
         }
@@ -650,7 +657,7 @@ struct BoardShellView: View {
         let inFront = { UIApplication.shared.applicationState == .active }
         guard inFront(), !settings, !cards else { return }
         Task { @MainActor in
-            await model.monitor.tick()
+            if RelayBoard.on() { await link.refresh() } else { await model.monitor.tick() }   // the relay's prompts, or the bridge's cards
             guard inFront(), !settings, !cards else { return }
             cardsLocked = true
             cards = true

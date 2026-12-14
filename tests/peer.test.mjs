@@ -8,11 +8,12 @@ import fs from "node:fs";
 import {tmpdir} from "node:os";
 import path from "node:path";
 import {testPort} from "./helpers/port.mjs";
-import {bridgeUp, stopProc} from "./helpers/bridge-proc.mjs";
+import {bridgeUp} from "./helpers/bridge-proc.mjs";
 import {spawnWatcher, killWatcher, exited} from "./helpers/watcher.mjs";
 import {peerConfig, peerWrite, peerDrain, hourLimit, PEER_INBOX} from "../bridge/peer.mjs";
 import {formatRows} from "../tools/ear-core.mjs";
 import {profileFree} from "./helpers/profile-free.mjs";
+import {stopProc} from "./helpers/bridge-proc.mjs";
 
 const RUN = new URL("./helpers/run-bridge.mjs", import.meta.url).pathname;
 const sleep = ms => new Promise(r => setTimeout(r, ms));

@@ -185,7 +185,7 @@ export const ID_ROUTES = [
   ["POST", /^\/v1\/agents\/([A-Za-z0-9_.:-]{1,64})\/wrong$/],
   ["GET", /^\/v1\/shots\/[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}-[0-9]{2}-[0-9]{2}-[0-9]{3}Z(-[1-9][0-9]?)?\.(png|jpg)$/],
 ];
-const QUERY_RE = /^[A-Za-z0-9._~%&=+:,-]*$/;
+export const QUERY_RE = /^[A-Za-z0-9._~%&=+:,-]*$/;
 export function routeOk(method, pathname) {
   if (ROUTES.has(method + " " + pathname)) return true;
   for (const [m, re] of ID_ROUTES) {
@@ -344,6 +344,8 @@ export async function pair({text, name, via = {kind: "relay"}, onCode = () => {}
 export const PUSH_PATHS = new Set(["/v1/status", "/v1/agents", "/v1/todos", "/v1/todos/graph", "/v1/board/thread", "/v1/changes"]);
 const isPicture = path => path.startsWith("/v1/shots/") || path.startsWith("/v1/images/");
 const pathnameOf = k => k.split("?")[0];
+// Only song and job, only when given (anything else in fields is not the rpc's).
+const chatFields = f => ({...(f && typeof f.song === "string" ? {song: f.song} : {}), ...(f && typeof f.job === "string" ? {job: f.job} : {})});
 export const UPDATE_APP = {status: 426, type: "application/json", body: enc.encode(JSON.stringify({error: {message: "Update the board: the bridge speaks a newer relay protocol", code: "update-app"}}))};
 
 export function createLink(p, {transportOpts = {}, now = () => Date.now(), rpcTimeoutMs = 25000, pictureTimeoutMs = 60000, pollEveryMs = 600, watchRenewMs = 240000} = {}) {
@@ -438,8 +440,9 @@ export function createLink(p, {transportOpts = {}, now = () => Date.now(), rpcTi
     }
   }
   // One board call: answers {status, type, body: Uint8Array}; throws when the bridge did not answer.
-  L.rpc = async (method, path, app, body = null) => {
-    if (body != null && enc.encode(body).length > RPC_INLINE_MAX) return L.rpcBytes(method, path, app, enc.encode(body), "application/json");
+  // fields: a chat turn's song and job (bridge/phonerelay.mjs rpcCheck; PhoneLink.rpc's fields), carried in the rpc.
+  L.rpc = async (method, path, app, body = null, fields = {}) => {
+    if (body != null && enc.encode(body).length > RPC_INLINE_MAX) return L.rpcBytes(method, path, app, enc.encode(body), "application/json", fields);
     startListening();
     const watching = live && now() - watchSentAt < watchRenewMs;
     if (method === "GET" && watching && fresh.has(path) && cache.has(path)) { L.local++; return cache.get(path).answer; }
@@ -449,7 +452,7 @@ export function createLink(p, {transportOpts = {}, now = () => Date.now(), rpcTi
       try { await tr.post(p.toBridge, await envelope(p.key, "watch", {app}, p.device)); } catch (err) { watchSentAt = 0; throw err; }
     }
     L.sent++;
-    const rid = randomId(), b = {rid, method, path, app, pv: PROTOCOL};
+    const rid = randomId(), b = {rid, method, path, app, pv: PROTOCOL, ...chatFields(fields)};
     if (body != null) b.body = body;
     if (method === "GET" && cache.has(path)) b.etag = cache.get(path).etag;
     const answer = reply(rid, method === "GET" ? path : "");
@@ -458,12 +461,12 @@ export function createLink(p, {transportOpts = {}, now = () => Date.now(), rpcTi
     return answer;
   };
   // A long request (a picture, a long message): the head, then the pieces, each its own signed envelope.
-  L.rpcBytes = async (method, path, app, bytes, type) => {
+  L.rpcBytes = async (method, path, app, bytes, type, fields = {}) => {
     startListening();
     const rid = randomId(), split = await rpcSplit(rid, bytes, type);
     const answer = reply(rid, "");
     try {
-      await postPatiently(p.toBridge, await envelope(p.key, "rpc", {rid, method, path, app, pv: PROTOCOL, ...split.head}, p.device));
+      await postPatiently(p.toBridge, await envelope(p.key, "rpc", {rid, method, path, app, pv: PROTOCOL, ...chatFields(fields), ...split.head}, p.device));
       for (const piece of split.pieces) await postPatiently(p.toBridge, await envelope(p.key, "rpc-part", piece, p.device));
     } catch (err) { const w = waiting.get(rid); if (w) { waiting.delete(rid); w.reject(err); } }
     return answer;

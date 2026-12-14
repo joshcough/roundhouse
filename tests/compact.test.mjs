@@ -12,7 +12,7 @@ import {tmpdir} from "node:os";
 import path from "node:path";
 import * as C from "../bridge/compact.mjs";
 import {launchPlan, tmuxMode, nameForConfig, tmuxBin} from "../tools/tmux-launch.mjs";
-import {boardRouteOk, appBoardRouteOk, APP_BOARD_MAC_ONLY} from "../bridge/board.mjs";
+import {boardRouteOk, boardSessionRouteOk, appBoardRouteOk, APP_BOARD_MAC_ONLY} from "../bridge/board.mjs";
 import {testPort} from "./helpers/port.mjs";
 import {bridgeUp, stopProc} from "./helpers/bridge-proc.mjs";
 
@@ -134,8 +134,9 @@ test("bin/roundhouse-claude --roundhouse-dry-run: the tmux line with CLAUDE_CONF
 });
 
 test("the route is the Mac's keyed board's only, never the app's board", () => {
-  assert.equal(boardRouteOk("POST", "/v1/session/compact"), true);
-  assert.equal(boardRouteOk("GET", "/v1/session/compact"), false);
+  assert.equal(boardSessionRouteOk("POST", "/v1/session/compact"), true);
+  assert.equal(boardSessionRouteOk("GET", "/v1/session/compact"), false);
+  assert.equal(boardRouteOk("POST", "/v1/session/compact"), false, "its own list, checked beside boardRouteOk");
   assert.equal(appBoardRouteOk("POST", "/v1/session/compact"), false);
   assert.ok(APP_BOARD_MAC_ONLY["/v1/session/compact"]);
 });

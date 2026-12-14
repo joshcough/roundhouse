@@ -21,12 +21,12 @@ module Bridge.MonadBridge
   , answerCard
   , decideCard
   , reactNote
+  , compactSession
   , reportWrong
   , phonePair
   , phoneForget
   , bridgeSettingsSave
   , bridgeRestart
-  , compactSession
   ) where
 
 import Prelude
@@ -130,6 +130,11 @@ reportWrong id = postJson ("../v1/agents/" <> id <> "/wrong") (fromObject O.empt
 reactNote :: forall m. MonadBridge m => Int -> String -> m (Either ApiError Json)
 reactNote note emoji = postJson "../v1/inbox/react" (fromObject (O.fromFoldable [ Tuple "note" (fromNumber (toNumber note)), Tuple "emoji" (fromString emoji) ]))
 
+-- | Compact (to-do #516): POST /v1/session/compact {} types /compact into the main Claude's tmux pane when it is idle.
+-- | The Mac's keyed board only; a 409 says why not.
+compactSession :: forall m. MonadBridge m => m (Either ApiError Json)
+compactSession = postJson "../v1/session/compact" (fromObject O.empty)
+
 -- | Phone approvals (Bridge.Types.Phone): POST /v1/phone/pair {} answers a pairing QR code; POST /v1/phone/forget {id}
 -- | unpairs that device ({} for an older bridge's one device; to-do #341). The Mac's keyed board only (the bridge
 -- | refuses everyone else).
@@ -146,8 +151,3 @@ bridgeSettingsSave key v = postJson "../v1/bridge/settings" (fromObject (O.fromF
 
 bridgeRestart :: forall m. MonadBridge m => m (Either ApiError Json)
 bridgeRestart = postJson "../v1/bridge/restart" (fromObject O.empty)
-
--- | Compact (to-do #516): POST /v1/session/compact {} types /compact into the main Claude's tmux pane when it is idle.
--- | The Mac's keyed board only; a 409 says why not.
-compactSession :: forall m. MonadBridge m => m (Either ApiError Json)
-compactSession = postJson "../v1/session/compact" (fromObject O.empty)

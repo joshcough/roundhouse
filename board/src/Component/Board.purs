@@ -17,7 +17,7 @@ import Bridge.Api (ApiError(..), errorText, forgetToken)
 import Bridge.Native as Native
 import Bridge.NativeHelpers (attachMessage, cardsMessage, decodeAttachEvent, decodeNativeEvent, dictationMessage)
 import Data.Argonaut.Core (Json, fromBoolean, fromString)
-import Bridge.MonadBridge (class MonadBridge, answerCard, decideCard, dismissTodo, phoneForget, phonePair, bridgeSettingsSave, bridgeRestart, compactSession, dropImageUrl, getImageUrl, getJson, reactNote, priorityTodo, reportWrong, stepTodo, sendMessage, sendReply, sendReplyTo, seenTodo, seenTodos, tickTodo, uploadShot)
+import Bridge.MonadBridge (class MonadBridge, answerCard, decideCard, dismissTodo, phoneForget, phonePair, bridgeSettingsSave, bridgeRestart, dropImageUrl, getImageUrl, getJson, reactNote, priorityTodo, reportWrong, stepTodo, sendMessage, sendReply, sendReplyTo, seenTodo, seenTodos, tickTodo, uploadShot)
 import Component.ShotHelpers (Shot, canSendWith, outgoing, ready, room, tooMany)
 import Utils.Pictures as Pictures
 import Web.File.File (File)
@@ -35,6 +35,7 @@ import Component.WatchersHelpers (watchersDue)
 import Component.JiraHelpers (JiraState, applyPage, availableLanes, jiraAvailable, jiraDue, jiraPath, jiraTab, noJira)
 import Component.JiraPanel as JiraPanel
 import Bridge.Types.Status (Hold, QuestionCard, Status, decodeStatus)
+import Bridge.MonadBridge (compactSession) -- to-do #516
 import Bridge.Types.Phone (decodeQr)
 import Bridge.Types.BridgeSettings (BridgeSettings, decodeBridgeSettings)
 import Bridge.Types.Shell (Shell, adminMessage, browserShell, closedMessage, decodeAdminEvent, decodeShellEvent, helloMessage, prefMessage, profileMessage, profilePushMessage)
@@ -448,6 +449,24 @@ render s =
 noticesOf :: State -> Array Notice
 noticesOf s = Notices.allNotices { served: maybe [] _.notices s.status, keyStale: s.keyStale, newBuild: s.newBuild, native: s.native, appBehind: s.appBehind && s.appBarHidden /= s.served, phoneError: s.phoneError, bridgeError: s.bridgeError }
 
+-- | Compact (to-do #516, docs/compact.md): only when the bridge sends `compact` (the Mac's board, the main Claude inside
+-- | tmux); greyed with the bridge's reason while Claude is busy, workers run or a question waits. Its answer shows beside
+-- | it for 20 s.
+compactButton :: forall w. State -> HH.HTML w Action
+compactButton s = case s.status >>= _.compact of
+  Nothing -> HH.text ""
+  Just c ->
+    let
+      tip = if c.ready then "Compact Claude now: types /compact into its tmux window" else c.why
+      note = case s.compactNote of
+        Just n | s.now - n.at < 20000.0 -> [ HH.span [ cls [ "dim", "compact-note" ], testId "board.compactNote", HP.attr (HH.AttrName "role") "status" ] [ HH.text n.text ] ]
+        _ -> []
+    in
+      HH.span [ cls [ "compact" ] ]
+        ( [ HH.button [ cls [ "chip", "compact-btn" ], HP.type_ HP.ButtonButton, HE.onClick \_ -> CompactSession, HP.disabled (not c.ready), HP.title tip, HP.attr (HH.AttrName "aria-label") tip, testId "board.compact" ] [ HH.text "Compact" ] ]
+            <> note
+        )
+
 notice :: forall w i. String -> String -> HH.HTML w i
 notice title body = HH.div [ cls [ "notice" ], testId "board.notice" ] [ HH.h2_ [ HH.text title ], HH.p [ cls [ "dim" ] ] [ HH.text body ] ]
 
@@ -482,24 +501,6 @@ header s =
     , HH.button [ cls [ "help-btn" ], HP.type_ HP.ButtonButton, HE.onClick \_ -> ToggleKeys, testId "board.keys", HP.title "Keys (?)" ] [ HH.text "?" ]
     , Notices.list { notices: noticesOf s, open: s.noticesOpen, now: s.now }
     ]
-
--- | Compact (to-do #516, docs/compact.md): only when the bridge sends `compact` (the Mac's board, the main Claude inside
--- | tmux); greyed with the bridge's reason while Claude is busy, workers run or a question waits. Its answer shows beside
--- | it for 20 s.
-compactButton :: forall w. State -> HH.HTML w Action
-compactButton s = case s.status >>= _.compact of
-  Nothing -> HH.text ""
-  Just c ->
-    let
-      tip = if c.ready then "Compact Claude now: types /compact into its tmux window" else c.why
-      note = case s.compactNote of
-        Just n | s.now - n.at < 20000.0 -> [ HH.span [ cls [ "dim", "compact-note" ], testId "board.compactNote", HP.attr (HH.AttrName "role") "status" ] [ HH.text n.text ] ]
-        _ -> []
-    in
-      HH.span [ cls [ "compact" ] ]
-        ( [ HH.button [ cls [ "chip", "compact-btn" ], HP.type_ HP.ButtonButton, HE.onClick \_ -> CompactSession, HP.disabled (not c.ready), HP.title tip, HP.attr (HH.AttrName "aria-label") tip, testId "board.compact" ] [ HH.text "Compact" ] ]
-            <> note
-        )
 
 -- | The header's gear and the Settings sheet (Component.Settings): what they draw from the state.
 settingsView :: State -> Settings.SettingsView

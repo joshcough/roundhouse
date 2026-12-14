@@ -147,11 +147,14 @@ export const BOARD_ID_ROUTES = [
 // Phone pairing (bridge/phonerelay.mjs): the Mac's keyed board only, never the app's board (APP_BOARD_ROUTES has none of
 // them). The routes answer 404 while phone approvals are off.
 export const BOARD_PHONE_ROUTES = new Set(["GET /v1/phone", "POST /v1/phone/pair", "POST /v1/phone/forget"]);
+// Compact (to-do #516, bridge/compact.mjs): the Mac's keyed board only, never the app's board. The server checks it beside boardRouteOk.
+export const BOARD_SESSION_ROUTES = new Set(["POST /v1/session/compact"]);
+export const boardSessionRouteOk = (method, pathname) => BOARD_SESSION_ROUTES.has(String(method) + " " + String(pathname));
 // Bridge settings and restart (to-do #290, bridge/settings.mjs): saving and restarting are the Mac's keyed board's only
 // (the app sends them through the relay signed with Face ID, never as a board call); reading them is on both lists.
 export const BOARD_ADMIN_ROUTES = new Set(["POST /v1/bridge/settings", "POST /v1/bridge/restart"]);
 // Reads the Mac's keyed board alone makes (not on the app's list yet; APP_BOARD_MAC_ONLY says why): the Watchers line (to-do #480).
-export const BOARD_MAC_ROUTES = new Set(["GET /v1/watchers", "POST /v1/session/compact"]); // and Compact (to-do #516)
+export const BOARD_MAC_ROUTES = new Set(["GET /v1/watchers"]);
 export const boardRouteOk = (method, pathname) => BOARD_ROUTES.has(String(method) + " " + String(pathname)) || BOARD_PHONE_ROUTES.has(String(method) + " " + String(pathname)) || BOARD_ADMIN_ROUTES.has(String(method) + " " + String(pathname)) || BOARD_MAC_ROUTES.has(String(method) + " " + String(pathname)) ||
   BOARD_ID_ROUTES.some(([m, re]) => m === String(method) && re.test(String(pathname)));
 
@@ -175,8 +178,8 @@ export const APP_BOARD_MAC_ONLY = Object.freeze({
   "/v1/phone/pair": "pairing shows its QR code on the Mac's own board: the phone scans it, it never pairs itself",
   "/v1/phone/forget": "forgetting a device is the Mac's board's, or the app's with Face ID (an admin envelope, op forget: bridge/phonerelay.mjs adminCheck), never a board call",
   "/v1/watchers": "Watchers phase 1 (to-do #480): the line is on the Mac's board only; the app's relay list (BoardRelay) gains it with the Settings part in a later phase",
-  "/v1/session/compact": "Compact types /compact into the Mac's tmux window (to-do #516): pressed on the Mac's own board only",
   "/v1/bridge/restart": "the app restarts the bridge with a Face ID-signed admin envelope (bridge/phonerelay.mjs adminCheck), never a board call",
+  "/v1/session/compact": "Compact types /compact into the Mac's tmux window (to-do #516): pressed on the Mac's own board only",
 });
 export const appBoardRouteOk = (method, pathname) => APP_BOARD_ROUTES.has(String(method) + " " + String(pathname)) ||
   BOARD_ID_ROUTES.some(([m, re]) => m === String(method) && re.test(String(pathname)));

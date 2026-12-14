@@ -42,7 +42,7 @@ import CSS.Class (cls, clsIf)
 import Component.Action (Action(..))
 import Component.AgentsHelpers (WorkView, addHidden, finishedRows, hiddenRows, isHidden, kept, kindOf, merge, parseHidden, parseKinds, removeHidden, showHidden, showKinds, toggleKind, workRows)
 import Component.AgentsPanel as AgentsPanel
-import Component.BoardHelpers (ChatKey(..), Pane(..), Poll(..), Problem(..), View, ViewIn, boardView, chatKey, grip, gripDrag, lanePane, nextPolls, paneLane, paneName, paneSlug, parsePane, parseRoute, pastSlop, problemNotice, approvalsOffText, startProblem, tabAfterHide, tokenProblem)
+import Component.BoardHelpers (ChatKey(..), Pane(..), Poll(..), Problem(..), View, ViewIn, boardView, chatKey, grip, gripDrag, lanePane, nextPolls, paneLane, paneName, paneSlug, parsePane, parseRoute, pastSlop, problemNotice, startProblem, tabAfterHide, tokenProblem)
 import Component.Lanes (Dir(..), Lane(..), Layout, capacity, graphLanes, graphOn, hide, keyStep, laneName, laneSlug, move, resetWidth, setGraph, showLane)
 import Component.Lanes as Lanes
 import Component.Dock (Dock, Edge(..), Target(..), dividers, edgeName, edgeSlug, evenAt, preview, rects)
@@ -67,6 +67,8 @@ import Component.TodosHelpers (SrcFilter, Tab(..), nextTab, noFilter, parseSrc, 
 import Component.TodosPanel as TodosPanel
 import Component.View (brand, domId, testId)
 import Component.Settings as Settings
+import Component.Notices as Notices
+import Bridge.Types.Notice (Notice)
 import Data.Array ((..), catMaybes, concatMap, cons, delete, elem, filter, find, findIndex, foldl, head, index, length, mapWithIndex, nubByEq, null, take, zip)
 import Utils.Json (field, obj)
 import Data.String.CodeUnits as SCU
@@ -264,6 +266,7 @@ type State =
   , newBuild :: Boolean -- it differs from this page's: the reload bar is up
   , appBehind :: Boolean -- the app's bundled board: the bridge serves another build (no reload can fetch it)
   , appBarHidden :: String -- the served build whose "board differs" bar he closed (board.appBarHidden)
+  , noticesOpen :: Boolean -- to-do #309: the header's notice list is open
   , restoreFromBottom :: Maybe Number -- #132: the chat's place before his Reload, put back on the first thread load
   , jira :: JiraState -- docs/plans/2026-12-10-jira.md: GET /v1/jira (the lane is offered only when configured)
   , jiraPick :: Maybe String -- the Jira lane's list chip (Nothing: All), saved as board.jiraList
@@ -411,6 +414,7 @@ initialState i =
   , appBehind: false
   , restoreFromBottom: Nothing
   , appBarHidden: ""
+  , noticesOpen: false
   , jira: noJira
   , jiraPick: Nothing
   , jiraPending: false
@@ -421,7 +425,7 @@ initialState i =
 render :: forall m. State -> H.ComponentHTML Action () m
 render s =
   HH.div [ cls [ "board", "tab-" <> paneSlug s.tab, clsIf (isJust s.drag || isJust s.divDrag || maybe false _.moved s.dockDrag) "dragging" ], testId "board" ]
-    ( [ header s, buildBar s, listenBar s, approvalsBar s ]
+    ( [ header s ]
         <> case s.problem of
           Just p -> case problemNotice s.native p of
             Just n -> [ notice n.title n.body ]
@@ -432,35 +436,9 @@ render s =
         <> (if s.problem == Nothing then maybeOr [] (\l -> [ graphSheet s l ]) s.graphWide else [])
     )
 
--- | No watcher has been alive for 60 s while an AI is registered (to-do #277): the bridge's words, a line under the header
--- | until a watcher polls again.
-listenBar :: forall w i. State -> HH.HTML w i
-listenBar s = case s.status >>= _.listenNotice of
-  Just t -> HH.div [ cls [ "listen-bar" ], testId "board.notListening", HP.attr (HH.AttrName "role") "alert" ] [ HH.text t ]
-  Nothing -> HH.text ""
-
--- | Approvals are off on this bridge and a worker's refusal has no card because of it: a red line until it is fixed.
-approvalsBar :: forall w i. State -> HH.HTML w i
-approvalsBar s = case s.status of
-  Just st | st.approvals == "off" && st.approvalsOffRefusal -> HH.div [ cls [ "approvals-bar" ], testId "board.approvalsOff", HP.attr (HH.AttrName "role") "alert" ] [ HH.text approvalsOffText ]
-  _ -> HH.text ""
-
--- | #2019 / #132: a newer (or other) board is being served than this page, or the bridge restarted: one line under the
--- | header with Reload (his tap only: the page never reloads by itself); everything else works.
-buildBar :: forall w. State -> HH.HTML w Action
-buildBar s = case barText { keyStale: s.keyStale, newBuild: s.newBuild, native: s.native } of
-  Just t ->
-    HH.div [ cls [ "build-bar" ], testId "board.newBuild", HP.attr (HH.AttrName "role") "status" ]
-      [ HH.span_ [ HH.text t ]
-      , HH.button [ cls [ "send" ], HP.type_ HP.ButtonButton, HE.onClick \_ -> ReloadNow, testId "board.newBuild.reload" ] [ HH.text "Reload" ]
-      ]
-  Nothing
-    | s.appBehind && s.appBarHidden /= s.served ->
-        HH.div [ cls [ "build-bar" ], testId "board.appBehind", HP.attr (HH.AttrName "role") "status" ]
-          [ HH.span_ [ HH.text "This app's board is a different version from the bridge's: a new app build brings it up to date" ]
-          , HH.button [ cls [ "lane-btn" ], HP.type_ HP.ButtonButton, HE.onClick \_ -> HideAppBar, testId "board.appBehind.hide" ] [ HH.text "Hide" ]
-          ]
-    | otherwise -> HH.text ""
+-- | to-do #309: the bridge's notices and the board's own (Component.Notices), one list for the header.
+noticesOf :: State -> Array Notice
+noticesOf s = Notices.allNotices { served: maybe [] _.notices s.status, keyStale: s.keyStale, newBuild: s.newBuild, native: s.native, appBehind: s.appBehind && s.appBarHidden /= s.served, phoneError: s.phoneError, bridgeError: s.bridgeError }
 
 notice :: forall w i. String -> String -> HH.HTML w i
 notice title body = HH.div [ cls [ "notice" ], testId "board.notice" ] [ HH.h2_ [ HH.text title ], HH.p [ cls [ "dim" ] ] [ HH.text body ] ]
@@ -475,6 +453,7 @@ header s =
           in
             HH.span [ cls [ "conn", clsIf (st.cls == "bad") "bad", clsIf (st.cls == "reconnecting") "reconnecting" ], testId "board.conn", HP.title st.tip ]
               [ HH.span [ cls [ "dot", st.cls ] ] [], HH.text st.label ]
+        , Notices.line { notices: noticesOf s, open: s.noticesOpen }
         , let
             qs = length (openCards s)
           in
@@ -492,6 +471,7 @@ header s =
     , Settings.profileChip (settingsView s)
     , Settings.gearButton (settingsView s)
     , HH.button [ cls [ "help-btn" ], HP.type_ HP.ButtonButton, HE.onClick \_ -> ToggleKeys, testId "board.keys", HP.title "Keys (?)" ] [ HH.text "?" ]
+    , Notices.list { notices: noticesOf s, open: s.noticesOpen, now: s.now }
     ]
 
 -- | The header's gear and the Settings sheet (Component.Settings): what they draw from the state.
@@ -695,7 +675,7 @@ panesView s =
     Changes | graphOn LMrs s.layout -> GraphPanel.render (graphProps s LMrs (laneRoom s LMrs))
     Changes -> ChangesPanel.render (changesProps s)
     Jira -> JiraPanel.render { jira: s.jira, pick: s.jiraPick, filter: if s.tab == Jira then s.filter else "", now: s.now }
-    Chat -> ChatPanel.render { refs: refsOf s, rows: s.rows, more: s.threadMore, now: s.now, tz: s.tz, draft: s.draft, shots: s.shots, shotNote: _.text <$> s.shotNote, dropping: s.dropping, sending: s.sending || isJust s.sendWaiting, sendError: s.sendError, newPill: s.newPill, status: s.status, loaded: s.threadLoaded, cards: openCards s, holds: openHolds s, decide: maybe' false (_.macConfirm <$> s.status), app: s.native, speak: s.native && s.speak, attachMenu: s.native && s.attachMenu, listening: s.listening || isJust s.micPending, refining: s.refining, dictNote: s.dictNote, picks: s.picks, answering: s.answering, cardError: s.cardError, images: s.images, zoomed: s.zoomed, about: replyingChip s, reactOpen: s.reactOpen, reacting: s.reacting }
+    Chat -> ChatPanel.render { refs: refsOf s, rows: s.rows, more: s.threadMore, now: s.now, tz: s.tz, draft: s.draft, shots: s.shots, shotNote: _.text <$> s.shotNote, dropping: s.dropping, sending: s.sending || isJust s.sendWaiting, sendError: s.sendError, newPill: s.newPill, loaded: s.threadLoaded, cards: openCards s, holds: openHolds s, decide: maybe' false (_.macConfirm <$> s.status), app: s.native, speak: s.native && s.speak, attachMenu: s.native && s.attachMenu, listening: s.listening || isJust s.micPending, refining: s.refining, dictNote: s.dictNote, picks: s.picks, answering: s.answering, cardError: s.cardError, images: s.images, zoomed: s.zoomed, about: replyingChip s, reactOpen: s.reactOpen, reacting: s.reacting }
 
   maybe' :: forall a. a -> Maybe a -> a
   maybe' d = case _ of
@@ -1005,6 +985,16 @@ handleAction = case _ of
   HideAppBar -> do
     s <- H.modify \st -> st { appBarHidden = st.served }
     liftEffect (Prefs.set "appBarHidden" s.served)
+  ToggleNotices -> H.modify_ \st -> st { noticesOpen = not st.noticesOpen }
+  NoticeAct kind -> do
+    H.modify_ _ { noticesOpen = false }
+    case kind of
+      "reload" -> handleAction ReloadNow
+      "hide" -> handleAction HideAppBar
+      "settings" -> do
+        s <- H.get
+        unless s.settingsOpen (handleAction ToggleSettings)
+      _ -> pure unit
   -- a hand-typed route or Back / Forward: the same laying out as a chip (Chat coming on screen is seen, at the bottom,
   -- its pictures fetched)
   HashChanged -> do

@@ -65,7 +65,8 @@ dotOf = case _ of
   Just "busy" -> "ai-busy"
   _ -> "ai-deaf"
 
--- | The Chat lane's line over the conversation from the status: the bridge's words when it sent them, else chatWarning.
+-- | The AI state's warning words from the status: the bridge's when it sent them, else chatWarning (the served contract
+-- | checks them; to-do #309 moved the line over the chat into the header's notices, as the bridge's ai-offline / ai-deaf).
 chatWarningOf :: forall r. Maybe { aiState :: String, aiText :: Maybe AiText | r } -> Maybe String
 chatWarningOf = case _ of
   Just { aiText: Just t } -> t.warning

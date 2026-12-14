@@ -6,10 +6,9 @@ import Prelude
 
 import Bridge.MockBridge (runMock, world)
 import Bridge.MonadBridge (answerCard, decideCard, tickTodo)
-import Component.BoardHelpers (approvalsOffText)
 import Component.ChatPanel (cardTextOf, holdCmd, holdHead, holdLine, holdWhat, holdWhy)
 import Bridge.Types.Image (decodeImage, imagePath, validImageId)
-import Bridge.Types.Status (QuestionCard, decodeStatus)
+import Bridge.Types.Status (QuestionCard, approvalsOffText, decodeStatus)
 import Component.CardsHelpers (answerBody, answers, answersOnTap, complete, emptyPick, openOther, toggle, typeOther)
 import Data.Argonaut.Core (Json, fromObject, stringify)
 import Data.Either (Either(..))

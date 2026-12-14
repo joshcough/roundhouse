@@ -9,6 +9,9 @@ import Prelude
 import Bridge.Types.Agent (decodeAgentsPage)
 import Bridge.Types.Change (decodeChangesPage)
 import Bridge.Types.Status (decodeAiText, decodeHold)
+import Bridge.Types.Notice (decodeNotices)
+import Bridge.Types.Phone (decodeUsage, usageWarning)
+import Component.Notices (allNotices)
 import Bridge.Types.Thread (quoteOf)
 import Bridge.Types.Todo (decodeTodosPage, handActions, isBlocked)
 import Bridge.Api (ApiError(..), answerOf)
@@ -164,6 +167,21 @@ spec = describe "the served-rows contract (tests/contract/served.json, from the 
       want x = { label: fromMaybe "?" (obj x >>= \o -> str o "label"), warning: obj x >>= \o -> str o "warning" }
     map (\x -> let sv = at x [ "served" ] in draw (obj sv >>= \o -> str o "aiState") (obj sv >>= \o -> field o "aiText" >>= decodeAiText)) ai `shouldEqual` map (\x -> want (at x [ "expect" ])) ai
     draw (obj (at j [ "unknown", "ai" ]) >>= \o -> str o "aiState") Nothing `shouldEqual` want (at j [ "unknown", "ai", "expect" ])
+  it "notices (to-do #309): the bridge's words, level and button, errors first; a newer bridge's level is info and its action no button" do
+    j <- load
+    let
+      cases = fromMaybe [] (arr' (at j [ "notices" ]))
+      drawn sv = map (\n -> { id: n.id, level: n.level, text: n.text, action: _.kind <$> n.action }) (allNotices { served: maybe [] decodeNotices (obj sv), keyStale: false, newBuild: false, native: false, appBehind: false, phoneError: Nothing, bridgeError: Nothing })
+      want x = mapMaybe (\e -> obj e >>= \o -> { id: _, level: _, text: _, action: str o "action" } <$> str o "id" <*> str o "level" <*> str o "text") (fromMaybe [] (arr' x))
+    map (\x -> drawn (at x [ "served" ])) cases `shouldEqual` map (\x -> want (at x [ "expect" ])) cases
+    drawn (at j [ "unknown", "notices", "served" ]) `shouldEqual` want (at j [ "unknown", "notices", "expect" ])
+  it "the relay budget's notice says what the meter in Settings says under it" do
+    j <- load
+    let
+      cases = fromMaybe [] (arr' (at j [ "notices" ]))
+      budget x = find (\e -> (obj e >>= \o -> str o "id") == Just "relay-budget") (fromMaybe [] (arr' (at x [ "expect" ]))) >>= obj >>= \o -> str o "text"
+      meter x = decodeUsage (at x [ "input", "usage" ]) >>= usageWarning
+    map meter cases `shouldEqual` map budget cases
   it "a quote's strip names the bridge's who; a kind it does not know is Unknown" do
     j <- load
     map (\x -> quoteWho <$> quoteOf (FO.singleton "replyTo" x)) (list j [ "replies", "served" ]) `shouldEqual` map toString (list j [ "replies", "expect" ])

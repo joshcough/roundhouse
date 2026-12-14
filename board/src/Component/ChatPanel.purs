@@ -23,7 +23,7 @@ module Component.ChatPanel
 
 import Prelude
 
-import Bridge.Types.Status (Hold, QuestionCard, Status)
+import Bridge.Types.Status (Hold, QuestionCard)
 import Component.CardsHelpers (Pick, answersOnTap, complete, emptyPick)
 import Component.Markdown as Markdown
 import Component.Refs (RefCtx)
@@ -33,7 +33,6 @@ import Data.Set as Set
 import Bridge.Types.Thread (ThreadRow)
 import CSS.Class (cls, clsIf)
 import Component.Action (Action(..))
-import Component.ConnHelpers (chatWarningOf)
 import Bridge.NativeHelpers (maxDraft)
 import Component.ShotHelpers (Shot, canSendWith, outgoing, ready, room)
 import Web.Event.Event (EventType(..))
@@ -65,7 +64,6 @@ type Props =
   , sending :: Boolean
   , sendError :: Maybe String
   , newPill :: Boolean
-  , status :: Maybe Status
   , loaded :: Boolean
   , cards :: Array QuestionCard
   , holds :: Array Hold
@@ -100,10 +98,7 @@ render p =
     , HE.handler (EventType "dragleave") ChatDragLeave
     , HE.handler (EventType "drop") ChatDrop
     ]
-    [ case chatWarningOf p.status of
-        Just w -> HH.div [ cls [ "chat-status" ], testId "ai.chat.status" ] [ HH.text w ]
-        Nothing -> HH.text ""
-    , HH.div [ cls [ "chatlog" ], HP.ref (H.RefLabel "chatlog"), HE.onScroll \_ -> ChatScrolled, testId "ai.chat.log" ]
+    [ HH.div [ cls [ "chatlog" ], HP.ref (H.RefLabel "chatlog"), HE.onScroll \_ -> ChatScrolled, testId "ai.chat.log" ]
         ( (if p.more then [ button [ "more" ] "ai.chat.older" OlderThread "Show older" ] else [])
             <> (if null p.rows then [ HH.p [ cls [ "empty" ] ] [ HH.text (if p.loaded then "No messages yet." else "Loading…") ] ] else map item (items p.tz p.now p.rows))
             <> (if typing p.now p.rows then [ typingBubble ] else [])

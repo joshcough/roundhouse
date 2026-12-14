@@ -49,7 +49,9 @@ const check = (name, ok, got) => { console.log(`${ok ? "ok" : "FAILED"}  ${name}
 const STATE = `(() => {
   const c = document.querySelector('[data-testid="ai.chat.composer"]');
   const log = document.querySelector('[data-testid="ai.chat.log"]');
-  const bar = document.querySelector('[data-testid="board.newBuild"]');
+  // to-do #309: the reload line is a notice in the header (its id in the line's data-ids, whichever notice is first)
+  const ids = ((document.querySelector('[data-testid="board.notices"]') || {dataset: {}}).dataset.ids || "").split(" ");
+  const bar = ids.includes("bridge-restarted") ? {textContent: "The bridge restarted"} : ids.includes("new-build") ? {textContent: "A new version is available"} : null;
   const about = document.querySelector('[data-testid="ai.chat.about"]');
   const conn = document.querySelector('[data-testid="board.conn"]');
   return { marker: window.__noflash === 1, composer: c ? c.value : null, focused: document.activeElement === c,
@@ -168,7 +170,7 @@ async function main() {
     await shot("3b-after-rotate");
 
     // 4. his tap on Reload: everything of his comes back
-    await b.evalJs(`document.querySelector('[data-testid="board.newBuild.reload"]').click()`);
+    await b.evalJs(`document.querySelector('[data-testid="board.notices.action"]').click()`);
     await sleep(5000);
     const afterReload = await b.evalJs(STATE);
     console.log("after his Reload: " + JSON.stringify(afterReload));

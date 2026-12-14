@@ -21,7 +21,7 @@ import {fileURLToPath} from "node:url";
 import {todosView, todoPartsText} from "../bridge/todos.mjs";
 import {agentsView} from "../bridge/agents.mjs";
 import {cardText, cardHead, cardButtons} from "../bridge/cardtext.mjs";
-import {AI_STATES, AI_TEXT_UNKNOWN, aiText, replyWho, spanText, agoText, secondsAgoText, TIME_CASES_MS, ERROR_CODES, ERROR_CODES_NAMED, withErrorCode, shownText, SHOWN_TEXT_CASES} from "../bridge/served.mjs";
+import {AI_STATES, AI_TEXT_UNKNOWN, aiText, replyWho, spanText, agoText, secondsAgoText, TIME_CASES_MS, ERROR_CODES, ERROR_CODES_NAMED, withErrorCode, shownText, SHOWN_TEXT_CASES, noticesOf} from "../bridge/served.mjs";
 import {BOARD_TEXT_MAX} from "../bridge/board.mjs";
 import {changesView, changesFiltersDryRun} from "../bridge/changes.mjs";
 
@@ -149,6 +149,19 @@ export function filterDryRuns() {
   });
 }
 
+// GET /v1/status `notices` (to-do #309): what the bridge knows (`input`, the noticesOf arguments) and the list it serves.
+// `usage` is the relay meter's as served: a client that draws the meter's own warning under it must say the same words.
+export const NOTICE_CASES = [
+  {aiState: "live"},
+  {aiState: "offline"},
+  {aiState: "deaf"},
+  {aiState: "deaf", watcher: {notListening: true, downSince: NOW - 5 * MIN, notice: "Claude isn't listening: no watcher has run since 9:41 PM. Your messages are saved and wait until it starts again."}},
+  {aiState: "busy", usage: {today: 81234, limit: 100000, pct: 81.2, level: "warn", source: "cloudflare", durableObjects: 3100}},
+  {aiState: "offline", approvalsOffRefusal: true, usage: {today: 40000, limit: 100000, pct: 40, level: "error", source: "cloudflare", durableObjects: 96150}},
+  {aiState: "live", usage: {today: 50000, limit: 100000, pct: 50, level: "ok", source: "relay"}},
+  {aiState: "dreaming"},
+];
+
 export function servedContract() {
   const todos = todosView(todoSeed(), null, {changes: changeSeed(), now: NOW});
   const agents = agentsView(agentSeed(), 0, NOW);
@@ -162,6 +175,8 @@ export function servedContract() {
     asks: {served: asks, expect: asks.map(a => ({id: a.id, head: a.head, allow: a.allow, deny: a.deny, retry: !!a.retry}))},
     // GET /v1/status and /v1/ai-session: aiState with the words for it. Every client draws `aiText` as it comes.
     ai: AI_STATES.map(st => ({served: {aiState: st, aiText: aiText(st)}, expect: aiText(st)})),
+    // GET /v1/status `notices` (to-do #309): every client draws them in one place, errors first, with the served words.
+    notices: NOTICE_CASES.map(input => { const notices = noticesOf(input); return {input, served: {notices}, expect: notices.map(n => ({id: n.id, level: n.level, text: n.text, action: n.action ? n.action.kind : null}))}; }),
     // A quote's strip names `who` (served with every quote the bridge stores).
     replies: {served: replies, expect: replies.map(r => r.who)},
     // GET /v1/changes: each row's role and state as served (a row stored with no role is mine).
@@ -192,6 +207,10 @@ export function servedContract() {
       expectTodoTabs: [{id: 903, tab: "open"}, {id: 904, tab: "open"}],
       // an AI state this client does not know: its own unknown words, never "offline"
       ai: {aiState: "dreaming", expect: AI_TEXT_UNKNOWN},
+      // notices from a newer bridge: a level it does not know is drawn as info (never dropped); an action it does not know
+      // gets no button; one with no id or no words is not drawn
+      notices: {served: {notices: [{id: "n1", level: "critical", text: "Something new", since: NOW, action: {kind: "teleport", label: "Go"}}, {id: "", level: "error", text: "No id"}, {id: "n3", level: "error", text: ""}, {id: "n4", level: "warning", text: "Plain", action: {kind: "settings", label: "Settings"}}]},
+        expect: [{id: "n4", level: "warning", text: "Plain", action: "settings"}, {id: "n1", level: "info", text: "Something new", action: null}]},
       // a quote kind it does not know, with no who
       reply: {served: {kind: "telepathy", id: 1, snippet: "?"}, expect: "Unknown"},
       // a change with no role and no state: unknown, so it is nobody's and offers no Fix it

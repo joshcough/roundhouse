@@ -66,5 +66,12 @@ A device can be muted without being forgotten (#1475: allowed in iOS, off in the
 re-sent with every launch's registration); the line under the switch reads On / Off in this app / Off in iPhone Settings
 (with an Open Settings button) / Not set up on the Mac (the register reply's `push: false`).
 
+**Profiles (to-do #329, #337).** A registration may also carry `profile` (the app's id for this bridge), `label` (its
+name, at most 40 characters) and `road` (`relay` or `direct`); a registration that arrives through the phone relay is
+`road: relay` whatever it says. Every push to such a device carries `profile` beside `aps` and the label as
+`aps.alert.subtitle`; a card for a `relay` device carries category `NR_ASK_APP` (Allow / Deny open the app, where the
+approve key signs behind Face ID) instead of `NR_ASK`. `forget: true` drops the token. A device registered without these
+gets its pushes exactly as before. See [phone-approvals.md](phone-approvals.md#several-profiles-to-do-329).
+
 Debug/dev builds register with `env: development` and are pushed through `api.sandbox.push.apple.com`;
 TestFlight/Release builds use `production`. One key works for both.

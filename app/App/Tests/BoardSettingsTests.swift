@@ -20,9 +20,15 @@ final class BoardSettingsTests: XCTestCase {
     }
     override func tearDown() { defaults.removePersistentDomain(forName: suite) }
 
+    /// What the host told a profile's bridge (to-do #329): its name, its switch, and whether it was a forget.
+    private var told: [(name: String, on: Bool, forget: Bool)] = []
+    private var reachable = true
+
     private func host() -> (BoardSettingsHost, BridgeProfiles) {
         let p = BridgeProfiles(store: store, defaults: defaults, link: link)
-        return (BoardSettingsHost(profiles: p, link: link, defaults: defaults), p)
+        let h = BoardSettingsHost(profiles: p, link: link, defaults: defaults)
+        h.tellBridge = { [unowned self] pr, forget in told.append((pr.name, pr.push, forget)); return reachable }
+        return (h, p)
     }
 
     func testTheMessagesTheAppTakes() {
@@ -40,6 +46,9 @@ final class BoardSettingsTests: XCTestCase {
         XCTAssertEqual(BoardSettings.op(["v": 1, "op": "admin", "action": "set", "key": "phoneRelayUrl", "value": NSNull()]), .adminSet(key: "phoneRelayUrl", value: .none))
         XCTAssertEqual(BoardSettings.op(["v": 1, "op": "admin", "action": "forget", "id": "pid-1"]), .adminForget("pid-1"))
         XCTAssertEqual(BoardSettings.op(["v": 1, "op": "admin", "action": "restart"]), .adminRestart)
+        XCTAssertEqual(BoardSettings.op(["v": 1, "op": "profile", "action": "push", "id": id.uuidString, "on": false]), .push(id, on: false))
+        XCTAssertNil(BoardSettings.op(["v": 1, "op": "profile", "action": "push", "id": id.uuidString, "on": "no"]))
+        XCTAssertNil(BoardSettings.op(["v": 1, "op": "profile", "action": "push", "on": true]), "no profile")
     }
 
     func testAnythingElseIsDropped() {
@@ -68,6 +77,7 @@ final class BoardSettingsTests: XCTestCase {
         XCTAssertEqual(rows[0]["name"] as? String, "mac", "the migrated profile")
         XCTAssertEqual(rows[0]["kind"] as? String, "direct")
         XCTAssertEqual(rows[0]["hasToken"] as? Bool, true)
+        XCTAssertEqual(rows[0]["push"] as? Bool, true, "to-do #329: every profile's notifications on unless he turned them off")
         let script = BoardSettings.script(d)
         XCTAssertFalse(script.contains("secret-token"), "the page never sees a token")
         XCTAssertTrue(script.hasPrefix("window.dispatchEvent(new CustomEvent(\"nr-native\""))
@@ -99,6 +109,32 @@ final class BoardSettingsTests: XCTestCase {
         XCTAssertTrue(p.active.viaRelay)
         let r5 = await h.handle(.closed, send: send)
         XCTAssertEqual(r5, .closed)
+    }
+
+    /// to-do #329: a profile's switch, its new name and its deletion are told to that profile's bridge.
+    func testEachProfilesNotificationsSwitchIsToldToItsBridge() async throws {
+        let (h, p) = host()
+        var sent: [[String: Any]] = []
+        let send: ([String: Any]) -> Void = { sent.append($0) }
+        _ = await h.handle(.addDirect(name: "Home", url: "https://home.test:8787", token: ""), send: send)
+        let first = p.profiles[0].id, home = p.profiles[1].id
+        _ = await h.handle(.switchTo(first), send: send)
+        _ = await h.handle(.push(home, on: false), send: send)
+        XCTAssertEqual(p.profiles[1].push, false)
+        XCTAssertEqual(told.last?.name, "Home"); XCTAssertEqual(told.last?.on, false); XCTAssertEqual(told.last?.forget, false)
+        let rows = try XCTUnwrap(sent.last?["profiles"] as? [[String: Any]])
+        XCTAssertEqual(rows.map { $0["push"] as? Bool }, [true, false])
+        let n = told.count
+        _ = await h.handle(.push(home, on: false), send: send)
+        XCTAssertEqual(told.count, n, "no change: nothing to tell")
+        reachable = false
+        _ = await h.handle(.push(home, on: true), send: send)
+        XCTAssertEqual(sent.last?["note"] as? String, "Couldn't reach Home now: it hears this when you next use it.")
+        reachable = true
+        _ = await h.handle(.remove(home), send: send)
+        for _ in 0..<50 where !(told.last?.forget ?? false) { try await Task.sleep(nanoseconds: 20_000_000) }
+        XCTAssertEqual(told.last?.forget, true, "a deleted profile's bridge drops this device")
+        XCTAssertEqual(p.profiles.count, 1)
     }
 
     /// With no relay pairing nothing can be signed here: a Bridge change is dropped, and the state says so.

@@ -21,13 +21,23 @@ export const REPORT_FIELDS = [
   {name: "branch", example: "<repo>:<branch> or empty", meaning: "the branch the work is on"},
   {name: "change", example: "<change id> or empty", meaning: "a change (PR/MR) id only, e.g. \"owner/repo#12\" or its URL: never a sentence (that goes in summary)"},
   {name: "not_done", example: "what is left or unproved", meaning: "what is left or unproved"},
-  {name: "handoff", example: [{who: "", what: "", link: "", draft: ""}], meaning: "optional: one entry per thing left for another person"},
+  {name: "handoff", example: [{who: "", what: "", link: "", draft: ""}], meaning: "optional: one entry per thing left for another person; who is a real person, never the coordinator, Claude or the user"},
 ];
 // The JSON template a brief shows the worker, built from REPORT_FIELDS (one field per line group, as the skill prints it).
 export const reportTemplate = () => "{" + REPORT_FIELDS.map(f => JSON.stringify(f.name) + ":" + JSON.stringify(f.example)).join(",\n ") + "}";
 // A change id is one token: an id ("owner/repo#12", "shop!41"), "#12", or a URL. A sentence is not one.
 export const isChangeId = v => typeof v === "string" && /^[^\s]{1,300}$/.test(v.trim()) && /[#!\/]\d|^https?:\/\//.test(v.trim());
 export const RESULT_COMMITS_MAX = 20, RESULT_HANDOFF_MAX = 5;
+// Who a handoff's `who` really is: "ai" (the coordinator, Claude, a worker: work for the AI, never a "Tell ..." row for
+// the user), "user" (the user himself: his own to-do, not someone to tell) or "person" (anyone else: a "Tell <who>" row).
+const HANDOFF_AI = /^(?:the\s+|my\s+|your\s+)?(?:coordinator|claude|me|myself|self|ai|assistant|main(?:\s+session)?|main\s+claude|worker|agent|orchestrator|bridge)\b/i;
+const HANDOFF_USER = /^(?:the\s+)?(?:user|you|yourself|owner)\b/i;
+export function handoffWho(who) {
+  const w = String(who || "").trim().replace(/^[@"'`(\[]+/, "");
+  if (HANDOFF_AI.test(w)) return "ai";
+  if (HANDOFF_USER.test(w)) return "user";
+  return "person";
+}
 const HANDOFF_MAX = {who: 80, what: 200, link: 500, draft: 4000};
 
 const str = (v, max) => typeof v === "string" ? v.replace(/\r\n?/g, "\n").replace(/[\u0000-\u0008\u000b\u000c\u000e-\u001f\u007f]/g, "").trim().slice(0, max) : "";

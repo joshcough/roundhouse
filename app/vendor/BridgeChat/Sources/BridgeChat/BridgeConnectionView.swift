@@ -62,6 +62,9 @@ public struct BridgeConnectionView: View {
             Text(Self.relayWords(link.paired)).font(.footnote).foregroundStyle(.secondary)
                 .fixedSize(horizontal: false, vertical: true)
                 .accessibilityIdentifier(BridgeChatID.relayPairStatus)
+            if link.paired != nil, let t = link.trouble ?? (link.reconnecting ? "Reconnecting to the relay…" : nil) {
+                Text(t).font(.footnote).foregroundStyle(.orange).fixedSize(horizontal: false, vertical: true)   // to-do #402
+            }
             Button(link.paired == nil ? "Scan the pairing code" : "Pairing and approvals") { pairing = true }
                 .buttonStyle(.bordered)
                 .accessibilityIdentifier(BridgeChatID.relayPairOpen)

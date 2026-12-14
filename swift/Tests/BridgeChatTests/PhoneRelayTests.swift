@@ -422,7 +422,10 @@ private class FakeRelay: RelayTransport, @unchecked Sendable {
     func add(_ topic: String, _ body: String) { topics[topic, default: []].append(body) }
     /// The next `busy` posts are refused with 429 (the relay's "slow down").
     var busy = 0
+    /// An error every post throws now (no network, DNS, TLS), or nil.
+    var failPost: (() -> Error?)?
     func post(_ topic: String, _ body: String) async throws {
+        if let e = failPost?() { throw e }
         if busy > 0 { busy -= 1; throw PhoneRelay.Failure.relay(429) }
         add(topic, body); onPost?(topic, body)
     }
@@ -570,5 +573,83 @@ extension PhoneRelayTests {
         // an unreadable piece from a bridge of this protocol or older is still just dropped
         XCTAssertNil(PhoneRelay.read(key, sealed(["rid": "R", "i": 0, "n": 1, "status": 200, "type": "t", "etag": "e", "z": "zstd", "data": "AA", "pv": 2])))
         XCTAssertEqual(PhoneRelay.read(key, sealed(["rid": "R", "i": 0, "n": 1, "status": 200, "type": "t", "etag": "e", "z": "zstd", "data": "AA", "pv": 3])), .rpcTooNew("R"))
+    }
+}
+
+extension PhoneRelayTests {
+    /// To-do #402: a socket that died without a word (Wi-Fi to cellular, the phone asleep) is found by its heartbeat:
+    /// a ping every pingEvery, and nothing heard pongWait after one is dead. A pong (or any message) keeps it alive; a
+    /// network change pings at once.
+    func testRelayHeartbeatFindsADeadSocket() {
+        let t0 = Date(timeIntervalSince1970: 1_000_000)
+        var hb = RelayHeartbeat(now: t0, pingEvery: 20, pongWait: 8)
+        XCTAssertEqual(hb.step(t0.addingTimeInterval(5)), .wait)
+        XCTAssertEqual(hb.step(t0.addingTimeInterval(20)), .ping)
+        hb.heard(t0.addingTimeInterval(20.1))                        // the pong
+        XCTAssertEqual(hb.step(t0.addingTimeInterval(35)), .wait, "answered: alive")
+        XCTAssertEqual(hb.step(t0.addingTimeInterval(40)), .ping)
+        XCTAssertEqual(hb.step(t0.addingTimeInterval(47)), .wait, "still inside pongWait")
+        XCTAssertEqual(hb.step(t0.addingTimeInterval(48)), .dead, "no pong: dead, though no close ever came")
+        // a network change: a ping now, dead pongWait later if nothing answers
+        var p = RelayHeartbeat(now: t0, pingEvery: 20, pongWait: 8)
+        XCTAssertEqual(p.probe(t0.addingTimeInterval(3)), .ping)
+        XCTAssertEqual(p.probe(t0.addingTimeInterval(4)), .wait, "one ping out at a time")
+        XCTAssertEqual(p.step(t0.addingTimeInterval(11)), .dead)
+        var q = RelayHeartbeat(now: t0, pingEvery: 20, pongWait: 8)
+        _ = q.probe(t0.addingTimeInterval(3)); q.heard(t0.addingTimeInterval(3.2))
+        XCTAssertEqual(q.step(t0.addingTimeInterval(12)), .wait, "answered the probe")
+    }
+
+    /// To-do #402: the strip says which road failed and why: the relay unreachable (no internet, DNS, TLS, a refusal), or
+    /// the relay fine and the Mac silent (asleep); "Reconnecting…" while a new listener is on its way after a network
+    /// change; and nothing once an answer comes.
+    @MainActor
+    func testRouteTroubleWordsAndReconnect() async throws {
+        let relay = ListeningRelay(), dev = SoftwareSigner(), store = MemoryStore()
+        let ch = PhoneRelay.channelKeys(shared: Data((0..<32).map { UInt8($0) }), secret: Data(repeating: 9, count: 32)), key = SymmetricKey(data: ch.key)
+        store.saved = PhoneLink.Stored(relay: "https://roundhouse-relay.example.workers.dev", channel: ch, code: "ABCD-1234", deviceKey: Data([1]), approveKey: Data([2]), pairedAt: Date())
+        let link = PhoneLink(store: store, makeSigner: { _ in throw PhoneRelay.Failure.signing }, loadSigner: { _ in dev }, transport: { _ in relay })
+        link.rpcPollEvery = 0.01; link.rpcTimeout = 0.2; link.watchesNetwork = false
+        var mode = "ok", listens = 0
+        relay.onListen = { listens += 1 }
+        relay.failPost = { mode == "offline" ? URLError(.notConnectedToInternet) : mode == "dns" ? URLError(.cannotFindHost) : mode == "tls" ? URLError(.secureConnectionFailed) : nil }
+        relay.onPost = { topic, body in
+            guard mode == "ok", topic == ch.toBridge, let plain = PhoneRelay.open(key, .toBridge, body),
+                  let env = try? JSONSerialization.jsonObject(with: plain) as? [String: Any], env["type"] as? String == "rpc", let bj = env["bodyJson"] as? String,
+                  let b = try? JSONSerialization.jsonObject(with: Data(bj.utf8)) as? [String: Any], let rid = b["rid"] as? String else { return }
+            let piece = try! PhoneRelay.seal(key, .toPhone, Data(PhoneRelay.json(["v": 1, "type": "rpc-reply", "id": PhoneRelay.randomId(), "t": PhoneRelay.nowMs(),
+                "body": ["rid": rid, "i": 0, "n": 1, "status": 200, "type": "application/json", "etag": "E" + rid, "z": "deflate-raw", "data": "q1YqSS0uUbIyrAUA", "pv": 2]]).utf8))
+            relay.push(PhoneRelay.randomId(), piece)
+        }
+        _ = try await link.rpc(method: "POST", path: "/v1/terminal", app: "chat", body: "{}")
+        XCTAssertNil(link.trouble)
+        for (m, words) in [("offline", "no internet connection"), ("dns", "(DNS)"), ("tls", "(TLS)")] {
+            mode = m
+            do { _ = try await link.rpc(method: "POST", path: "/v1/terminal", app: "chat", body: "{}"); XCTFail(m) } catch {}
+            XCTAssertEqual(link.trouble?.hasPrefix("Can't reach the relay (roundhouse-relay.example.workers.dev): "), true, link.trouble ?? "nil")
+            XCTAssertTrue(link.trouble?.contains(words) == true, m + ": " + (link.trouble ?? "nil"))
+        }
+        // the relay takes the call but the Mac is asleep: the relay is fine, the Mac is the trouble
+        mode = "asleep"
+        do { _ = try await link.rpc(method: "POST", path: "/v1/terminal", app: "chat", body: "{}"); XCTFail("answered") } catch {}
+        XCTAssertEqual(link.trouble, PhoneLink.macSilent)
+        mode = "ok"
+        _ = try await link.rpc(method: "POST", path: "/v1/terminal", app: "chat", body: "{}")
+        XCTAssertNil(link.trouble, "answered: nothing to say")
+        // Wi-Fi to cellular: the listener is replaced at once (not after a timed-out call), and the strip says so meanwhile
+        let before = listens
+        link.networkChanged("satisfied|wifi|en0")
+        XCTAssertEqual(listens, before, "the first report is only remembered")
+        link.networkChanged("satisfied|cell|pdp_ip0")
+        XCTAssertEqual(listens, before + 1, "a new listener on the new network")
+        XCTAssertTrue(link.reconnecting)
+        let a = try await link.rpc(method: "POST", path: "/v1/terminal", app: "chat", body: "{}")
+        XCTAssertEqual(a.status, 200)
+        XCTAssertFalse(link.reconnecting, "heard: reconnected")
+        // a listener that closes (its heartbeat found it dead): reconnecting until the next one hears something
+        relay.closedOnce = false
+        relay.onClose?()
+        try await Task.sleep(nanoseconds: 50_000_000)
+        XCTAssertTrue(link.reconnecting); XCTAssertFalse(link.live)
     }
 }

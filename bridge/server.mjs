@@ -54,9 +54,10 @@
 // and "This is wrong", never a decision (the decision listener refuses it
 // outright) and never notices; GET /v1/status says `appBoard` to a caller
 // whose Host that gate would pass.
-// --awake on|off [BRIDGE_AWAKE, else profile.awake, else off when
-// <state-dir>/hook.json says profile "generic", else on (a Mac)]: keeps the
-// Mac awake while work runs or a card is open (bridge/awake.mjs).
+// --awake on|off [BRIDGE_AWAKE, else profile.awake, else on (a Mac) at home or
+// when the app works through the relay, else off when <state-dir>/hook.json
+// says profile "generic"]: keeps the Mac awake while work runs, a card is
+// open, or a device is paired to the relay's board (bridge/awake.mjs).
 // POST /v1/shot takes a PNG/JPEG and answers {path} under
 // <state-dir>/shots; Claude Code gets that directory via --add-dir.
 // GET /v1/shots/<file name> serves one back (#1542: a sent message's
@@ -1190,7 +1191,6 @@ function parseOpts(argv, profile) {
   // off on a second Mac (hook.json says profile "generic") and on at home. A value it does not know: off.
   const awakeRaw = [flag(argv, "--awake", ""), process.env.BRIDGE_AWAKE, profile.awake].map(awakeSetting).find(v => v != null);
   let hookProfile = "home"; try { hookProfile = JSON.parse(fs.readFileSync(path.join(STATE_DIR, "hook.json"), "utf8")).profile || "home"; } catch (err) { if (err.code !== "ENOENT") hookProfile = "unreadable"; }
-  const AWAKE = awakeRaw === "on" ? "on" : awakeRaw ? "off" : hookProfile === "home" && process.platform === "darwin" ? "on" : "off";
   // Board approvals with a Mac confirmation (bridge/macconfirm.mjs): --mac-confirm or BRIDGE_MAC_CONFIRM=1; off by default.
   // It and the phone relay's three settings below are resolved by bridge/settings.mjs: a flag, else <state>/settings.json
   // (what the board's or the app's Bridge settings saved), else the launch agent's env, else off.
@@ -1210,6 +1210,9 @@ function parseOpts(argv, profile) {
   // The app's board over that relay (rpc; docs/phone-approvals.md): --phone-relay-board on or BRIDGE_PHONE_RELAY_BOARD=on,
   // and only with --phone-relay on. Off by default.
   const PHONE_RELAY_BOARD = SETTINGS.phoneRelayBoard.value;
+  // ...and on, whatever the profile, when the app works through the relay (to-do #402): a Mac that sleeps while he is
+  // out cannot answer from any network. An explicit off (flag, env, profile) still wins.
+  const AWAKE = awakeRaw === "on" ? "on" : awakeRaw ? "off" : (hookProfile === "home" || (PHONE_RELAY && PHONE_RELAY_BOARD)) && process.platform === "darwin" ? "on" : "off";
   return {SETTING_FLAGS: flagValues(argv), PHONE_RELAY, PHONE_RELAY_URL, PHONE_RELAY_BOARD, PORT, HOST, TOKEN, REPO, JOBS_DIR, KEEP_MS, STATE_DIR, CLAUDE_MODE, CLAUDE_BIN, CLAUDE_DEFAULT_MODEL, COMPACT_AT, upstreams, WEB, WEB_NOTE, HOSTS, CLAUDE_NOTE, BOARD, BOARD_NOTE, AWAKE, MAC_CONFIRM, MAC_NOTIFY, ROTATE_BOARD_KEY};
 }
 
@@ -2144,7 +2147,8 @@ const PHONE = (() => {
     codeDialog: text => runCodeEntry(text, "Roundhouse: pair a device?", {runner: CONFIRM_RUNNER}),
     hasWork: () => [...phoneSent].some(([id, x]) => asks.get(id) && asks.get(id).status === "open" && Date.now() <= x.until + 30000), // only while an answer could still count
     cfUsage: cfUsageReader(), // to-do #359: Cloudflare's own count when a read-only Analytics token is set up (bridge/cfusage.mjs)
-    pollMs: +process.env.BRIDGE_PHONE_POLL_MS || undefined, paceMax: +process.env.BRIDGE_PHONE_PACE_MAX || undefined}); // BRIDGE_PHONE_POLL_MS, BRIDGE_PHONE_PACE_MAX: tests only
+    pollMs: +process.env.BRIDGE_PHONE_POLL_MS || undefined, paceMax: +process.env.BRIDGE_PHONE_PACE_MAX || undefined,
+    pingMs: +process.env.BRIDGE_PHONE_PING_MS || undefined, pongMs: +process.env.BRIDGE_PHONE_PONG_MS || undefined}); // BRIDGE_PHONE_POLL_MS, _PACE_MAX, _PING_MS, _PONG_MS: tests only
 })();
 const phoneOn = () => !!PHONE && PHONE.approvers(); // a device that can answer a prompt (a browser board cannot, to-do #351)
 // Send one card to the phone: a fresh envelope every time (never a stored one re-sent). Text cut to fit is never allowable.
@@ -2566,6 +2570,8 @@ const awakeReasons = () => {
   asksSweep();
   let n = [...asks.values()].filter(a => a.status === "open").length;
   try { const b = agentsLoad(AGENTS_FILE); const now = Date.now(); for (const a of [...b.agents, ...b.young]) if (awakeRowCounts(a, now)) n++; } catch (err) { /* no rows */ }
+  // to-do #402: a device paired to use the app through the relay must find the bridge awake, from anywhere and any time
+  if (PHONE && opts.PHONE_RELAY_BOARD && PHONE.devices().length) n++;
   return n;
 };
 if (opts.AWAKE === "on") { const t = setInterval(() => awake.update(awakeReasons()), +process.env.BRIDGE_AWAKE_TICK_MS || 15000); t.unref(); setImmediate(() => awake.update(awakeReasons())); process.once("exit", () => awake.stop()); queueMicrotask(() => server.once("close", () => { clearInterval(t); awake.stop(); })); }

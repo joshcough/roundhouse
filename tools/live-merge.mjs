@@ -232,8 +232,8 @@ function catchUpOldest(repo, stuck, {cli, log, now, catchUp, fetch}) {
   }
   if (r.state === "tests-failed") {
     giveUp(`PR #${pr.number}: the suite fails once main is merged in`,
-      `${rec.branch} passed locally at ${rec.sha.slice(0, 9)}; merged with origin/main (${String(r.commit).slice(0, 9)}, not pushed) the whole suite fails: ${r.why}`);
-    say("the suite failed on the merge with origin/main; nothing pushed; to-do added");
+      `${rec.branch} passed locally at ${rec.sha.slice(0, 9)}; merged with origin/main (${String(r.commit).slice(0, 9)}, not pushed) the whole suite fails: ${r.why}${r.log ? ` (whole output: ${r.log})` : ""}`);
+    say(`the suite failed on the merge with origin/main: ${r.why}${r.log ? `; whole output in ${r.log}` : ""}; nothing pushed; to-do added`);
     return false;
   }
   markRecord(repo, rec.branch, "catchUpTriedAt", now.toISOString());

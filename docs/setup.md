@@ -294,7 +294,10 @@ node tools/live-merge.mjs [<repo>...] [--recorded] [--every 120]   # background 
   changelog and the built files): live-merge catches up one such PR a pass, the lowest number first, the way
   `tools/live-regen.mjs --catch-up` does (merge origin/main in, regenerate, the whole suite under `nice -n 15`, push a
   merge commit, record the new head), and starts no other catch-up while that one's checks run on GitHub. A conflict in
-  a real source file, or a suite that fails on the merge: one for-claude to-do, and that head is not tried again.
+  a real source file, or a suite that fails on the merge: one for-claude to-do, and that head is not tried again. The
+  to-do names each failing test file, its first failing test and error line; the whole output is kept in
+  `~/Library/Logs/roundhouse-catch-up/`. Run live-merge's launch agent with `ProcessType` Standard and `Nice` 15, never
+  `ProcessType` Background: that throttles the suite until its timing tests fail, so a catch-up there refuses to run it.
   Anything else (no network, a generator, a refused push) is tried again 30 minutes later.
 - No check will ever run (none reported 15 minutes after the pass, or every failed check is a job GitHub never started,
   as when Actions is blocked by billing): it merges on the local tests only when the base branch has no required checks

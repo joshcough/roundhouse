@@ -177,9 +177,73 @@ export function resolveMerge(repo, ours, theirs, files, {log = () => {}} = {}) {
 // A line for a merge commit or a log: what was settled.
 export const settledNote = r => [r.union.length ? "kept both sides of " + r.union.join(", ") : "", r.regenerated.length ? "regenerated " + r.regenerated.join(", ") : ""].filter(Boolean).join("; ");
 
+// The failing tests in node --test's TAP output: [{file, test, error}], file relative to `root` when under it, error the
+// first line of the message. A test that failed only because a subtest did is left out (the subtest is listed).
+export function failedTests(out, root = "") {
+  const lines = String(out || "").split("\n"), found = [];
+  for (let i = 0; i < lines.length; i++) {
+    const m = lines[i].match(/^(\s*)not ok \d+ - (.*)$/);
+    if (!m) continue;
+    const f = {file: "", test: m[2].trim(), error: ""};
+    let type = "";
+    if ((lines[i + 1] || "").trim() === "---") {
+      const pad = m[1].length + 2;
+      for (let j = i + 2; j < lines.length && lines[j].trim() !== "..."; j++) {
+        if (lines[j].length - lines[j].trimStart().length !== pad) continue;
+        const kv = lines[j].trim().match(/^(\w+): ?(.*)$/);
+        if (!kv) continue;
+        const v = kv[2].replace(/^'(.*)'$/, "$1");
+        if (kv[1] === "location") f.file = v.replace(/:\d+:\d+$/, "");
+        else if (kv[1] === "failureType") type = v;
+        else if (kv[1] === "error") f.error = /^[|>]/.test(v) ? (lines.slice(j + 1).find(l => l.trim()) || "").trim() : v;
+      }
+    }
+    if (type === "subtestsFailed") continue;
+    if (root && f.file.startsWith(root + path.sep)) f.file = f.file.slice(root.length + 1);
+    // a file that failed as a whole (it threw on load, or exited non-zero): node names the test after the file
+    if (!f.file && /\.m?[jt]s$/.test(f.test)) f.file = f.test = root && f.test.startsWith(root + path.sep) ? f.test.slice(root.length + 1) : f.test;
+    found.push(f);
+  }
+  return found;
+}
+// One line a failing file, in the order they failed: "tests/x.test.mjs (2 failed): <first test>: <its first error line>".
+export function failureSummary(failures, most = 5) {
+  const byFile = new Map();
+  for (const f of failures) { const k = f.file || f.test; if (!byFile.has(k)) byFile.set(k, []); byFile.get(k).push(f); }
+  const cut = (s, n) => s.length > n ? s.slice(0, n - 1) + "…" : s;
+  const lines = [...byFile].slice(0, most).map(([file, fs]) => {
+    const first = fs[0];
+    return [`${file} (${fs.length} failed)`, first.test !== file && cut(first.test, 90), cut(first.error, 160)].filter(Boolean).join(": ");
+  });
+  return lines.join("; ") + (byFile.size > most ? `; and ${byFile.size - most} more files` : "");
+}
+
+// A launchd job with ProcessType Background (spawn type background) runs throttled: the whole suite took ~380 s instead
+// of ~100 s and 17 timing-bound tests failed (to-do #471), and a child cannot leave that clamp (taskpolicy -B does not).
+// The suite is not run there: the catch-up is tried again later, with no false to-do. Set ProcessType Standard (Nice 15
+// still keeps the Mac light).
+export function launchdBackground(env = process.env) {
+  if (process.platform !== "darwin" || !env.XPC_SERVICE_NAME || typeof process.getuid !== "function") return false;
+  const r = run("launchctl", ["print", `gui/${process.getuid()}/${env.XPC_SERVICE_NAME}`]);
+  return r.ok && /^\s*spawn type = background\b/m.test(r.out);
+}
+
+// Where a failed catch-up's whole test output is kept: ~/Library/Logs/roundhouse-catch-up on a Mac (beside the
+// launch agents' own logs), else ~/.local/state/roundhouse/catch-up.
+export const defaultLogDir = () => process.platform === "darwin"
+  ? path.join(os.homedir(), "Library", "Logs", "roundhouse-catch-up") : path.join(os.homedir(), ".local", "state", "roundhouse", "catch-up");
+function saveLog(dir, branch, commit, text) {
+  try {
+    fs.mkdirSync(dir, {recursive: true});
+    const file = path.join(dir, `${new Date().toISOString().replace(/[:.]/g, "-")}-${branch.replace(/[^\w.-]/g, "_")}-${commit.slice(0, 9)}.log`);
+    fs.writeFileSync(file, text);
+    return file;
+  } catch { return null; }
+}
+
 // Bring a PR branch up to date with origin/main when only union or generated files stand in the way (see the top).
 // Returns {state: "current"|"clean"|"conflict"|"failed"|"tests-failed"|"ready"|"pushed", ...}.
-export function catchUp(repo, branch, {push = true, base = "origin/main", fetch = true, log = () => {}} = {}) {
+export function catchUp(repo, branch, {push = true, base = "origin/main", fetch = true, log = () => {}, logDir = defaultLogDir(), throttled = launchdBackground} = {}) {
   if (fetch) must(git(repo, "fetch", "-q", "origin"), "git fetch origin");
   const head = must(git(repo, "rev-parse", "--verify", `origin/${branch}^{commit}`), `no origin/${branch}`);
   const main = must(git(repo, "rev-parse", "--verify", base + "^{commit}"), "no " + base);
@@ -194,11 +258,15 @@ export function catchUp(repo, branch, {push = true, base = "origin/main", fetch 
   const commit = must(git(repo, "commit-tree", r.tree, "-p", head, "-p", main, "-m", `Merge ${base} into ${branch}\n\n${settledNote(r)} (tools/live-regen.mjs).`), "commit-tree");
   const cfg = mergeConfig(repo, commit, commit);
   if (Array.isArray(cfg.test) && cfg.test.length) {
+    if (throttled()) return {state: "failed", commit, why: "this launchd job runs with ProcessType Background, which throttles the suite until its timing tests fail; set ProcessType Standard in its plist"};
     log(`running ${cfg.test.join(" ")} on ${commit.slice(0, 9)}`);
     const wt = tempWorktree(repo, commit);
-    let t;
-    try { t = nice(cfg.test, wt.dir, 60 * 60 * 1000); } finally { wt.remove(); }
-    if (!t.ok) return {state: "tests-failed", commit, why: tail(t.err || t.out)};
+    let t, failures;
+    try { t = nice(cfg.test, wt.dir, 60 * 60 * 1000); failures = t.ok ? [] : failedTests(t.out + "\n" + t.err, wt.dir); } finally { wt.remove(); }
+    if (!t.ok) {
+      const file = saveLog(logDir, branch, commit, `$ ${cfg.test.join(" ")}   (exit ${t.status}, in a worktree of ${commit})\n\n--- stdout\n${t.out}\n\n--- stderr\n${t.err}\n`);
+      return {state: "tests-failed", commit, why: failures.length ? failureSummary(failures) : tail(t.err || t.out), failures, log: file};
+    }
   }
   if (!push) return {state: "ready", commit};
   const p = git(repo, "push", "-q", "origin", `${commit}:refs/heads/${branch}`);   // a fast-forward of the branch: never --force

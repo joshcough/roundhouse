@@ -54,7 +54,8 @@ fi
 
 NODE="$(command -v node || true)"
 [ -n "$NODE" ] || { echo "node not found on PATH" >&2; exit 1; }
-xml() { local s="$1"; s="${s//&/&amp;}"; s="${s//</&lt;}"; s="${s//>/&gt;}"; printf '%s' "$s"; }
+# sed, not ${s//</&lt;}: bash 5.2 (Linux, Homebrew) turns & in a replacement into the match (patsub_replacement)
+xml() { printf '%s' "$1" | sed -e 's/&/\&amp;/g' -e 's/</\&lt;/g' -e 's/>/\&gt;/g'; }
 envline() { [ -n "${2:-}" ] && printf '\t\t<key>%s</key><string>%s</string>\n' "$1" "$(xml "$2")"; return 0; }
 LOG="$HOME/Library/Logs/$label.log"
 SWIFT_DIR="${SWIFT_NIGHTLY_DIR:-$CHECKOUT/swift}"

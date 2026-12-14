@@ -7,7 +7,7 @@ import assert from "node:assert/strict";
 import {readdirSync, readFileSync, statSync} from "node:fs";
 import path from "node:path";
 import {appBoardRouteOk, APP_BOARD_MAC_ONLY, appNativeRelayRouteOk, APP_NATIVE_RELAY_ROUTES, APP_NATIVE_DIRECT_ONLY} from "../bridge/board.mjs";
-import {rpcCheck, rpcLongAnswerOk, rpcPartsFor, RPC_DICTATION_TYPE} from "../bridge/phonerelay.mjs";
+import {rpcCheck, rpcLongAnswerOk, rpcPartsFor, RPC_DICTATION_TYPE, RPC_WRITE_PART_MAX} from "../bridge/phonerelay.mjs";
 
 const SRC = new URL("../board/src", import.meta.url).pathname;
 // A literal that ends where an id is added ("../v1/todos/" <> show id <> "/action"): the whole path it builds, with a
@@ -190,4 +190,13 @@ test("the native relay routes: bridge/board.mjs and its parity table (tests/fixt
   assert.ok(!rpcCheck({rid: RID, method: "GET", path: "/v1/sessions/Song:%20Waltz.mid?turns=1", app: "chat"}).error);
   for (const [m, p] of [["DELETE", "/v1/sessions/s1"], ["POST", "/v1/sessions/s1/compact"], ["DELETE", "/v1/todos/12/action"], ["DELETE", "/v1/status"], ["PUT", "/v1/jobs/1"], ["GET", "/v1/sessions/.."], ["GET", "/v1/sessions/%2e%2e"]])
     assert.ok(rpcCheck({rid: RID, method: m, path: p, app: "chat", ...(m === "POST" ? {body: "{}"} : {})}).error, m + " " + p);
+  // to-do #443: Write part, the same auth as direct; a start's JSON in pieces up to RPC_WRITE_PART_MAX, never more
+  const PART = "/v1/parts/20261204-141502-a1b2";
+  for (const [m, p] of [["GET", "/v1/parts"], ["GET", PART + "?wait=10"], ["DELETE", PART], ["POST", PART + "/kept"]])
+    assert.ok(!rpcCheck({rid: RID, method: m, path: p, app: "music", ...(m === "POST" ? {body: '{"take":1}'} : {})}).error, m + " " + p);
+  const partHead = size => ({rid: RID, method: "POST", path: PART, app: "music", parts: rpcPartsFor(size), size, sha: "A".repeat(43), type: "application/json"});
+  assert.equal(rpcCheck(partHead(RPC_WRITE_PART_MAX)).long.size, RPC_WRITE_PART_MAX);
+  assert.match(rpcCheck(partHead(RPC_WRITE_PART_MAX + 1)).error, /too long/);
+  assert.match(rpcCheck({...partHead(100 * 1024), path: PART + "/kept"}).error, /too long/, "only a start is long");
+  assert.match(rpcCheck({rid: RID, method: "DELETE", path: PART, app: "music", body: "{}"}).error, /no body/);
 });

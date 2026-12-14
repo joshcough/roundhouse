@@ -185,14 +185,20 @@ export const appBoardRouteOk = (method, pathname) => APP_BOARD_ROUTES.has(String
 // /v1/chat/completions, answered at once with its job id through the relay; the app then reads the job), the job's
 // reads, the model list, the Worker inbox and the Front Desk's window. And (to-do #369) Stop on a chat job (DELETE
 // /v1/jobs/<id>) and a chat's usage line (GET /v1/sessions/<key>): both need only the token on the direct road too.
-// Clear (DELETE /v1/sessions/<key>) and compact stay direct-only. The relay carries GET, POST and, only here, DELETE.
+// Clear (DELETE /v1/sessions/<key>) and compact stay direct-only. And (to-do #443) Write part (bridge/parts.mjs,
+// optional): the writers' list, a job's start, reads, cancel and kept vote, which need only the token on the direct road
+// too; a start's JSON goes in pieces up to the parts' own body cap (bridge/phonerelay.mjs RPC_WRITE_PART_MAX). The relay
+// carries GET, POST and, only here, DELETE.
 export const APP_NATIVE_RELAY_ROUTES = new Set(["GET /v1/jobs", "POST /v1/apns/register", "POST /v1/transcribe",
-  "POST /v1/chat/completions", "GET /v1/models", "GET /v1/inbox", "GET /v1/desk"]);
+  "POST /v1/chat/completions", "GET /v1/models", "GET /v1/inbox", "GET /v1/desk", "GET /v1/parts"]);
+export const PARTS_JOB_RE = /^\/v1\/parts\/\d{8}-\d{6}-[a-z0-9]{4}$/; // a Write part job (bridge/parts.mjs ID_RE)
 export const APP_NATIVE_RELAY_ID_ROUTES = [
   ["POST", /^\/v1\/transcribe\/\d{8}-\d{6}-[a-z0-9]{4}\/sent$/], // keep the clip of a dictation that was sent (bridge/transcribe.mjs CLIP_RE)
   ["GET", /^\/v1\/jobs\/[A-Za-z0-9_-][A-Za-z0-9_.-]{0,63}$/], // a chat job's read (the bridge's own x-nr-job rule; never "." or "..")
   ["DELETE", /^\/v1\/jobs\/[A-Za-z0-9_-][A-Za-z0-9_.-]{0,63}$/], // Stop: the chat job ends on the Mac too (to-do #369; the token alone, as direct)
   ["GET", /^\/v1\/sessions\/(?!\.\.?$)[A-Za-z0-9._~%!$&'()*+,;=:@-]{1,480}$/], // a chat's usage line (to-do #369): the key path-escaped, one segment, never "." or ".."
+  ["GET", PARTS_JOB_RE], ["POST", PARTS_JOB_RE], ["DELETE", PARTS_JOB_RE], // Write part (to-do #443): a job's read, start and cancel
+  ["POST", /^\/v1\/parts\/\d{8}-\d{6}-[a-z0-9]{4}\/kept$/], // and the take kept from a finished job
 ];
 export const appNativeRelayRouteOk = (method, pathname) => APP_NATIVE_RELAY_ROUTES.has(String(method) + " " + String(pathname)) ||
   APP_NATIVE_RELAY_ID_ROUTES.some(([m, re]) => m === String(method) && re.test(String(pathname)));

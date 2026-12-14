@@ -204,12 +204,15 @@ relay too:
   and running the tool calls at the end, as on the streamed road. The chat's session key and job id ride the call as the
   rpc's `song` and `job` fields (the bridge's own `x-nr-song` / `x-nr-job` rules; only a chat turn may carry them), and
   its JSON (the whole conversation and the tool list) may be up to 1 MB, in pieces.
-- **Stop** (`DELETE /v1/jobs/<id>`, to-do #369): the one DELETE the relay carries, with no body. The Mac's job ends too,
+- **Stop** (`DELETE /v1/jobs/<id>`, to-do #369): a DELETE the relay carries, with no body. The Mac's job ends too,
   as on the direct road, which asks for nothing more than the token either.
 - **A chat's usage line** (`GET /v1/sessions/<key>`, to-do #369): the session key path-escaped, one segment. Clear
   (`DELETE /v1/sessions/<key>`) and Compact stay direct-only.
 - **The model list** (`GET /v1/models`), **the Worker inbox** (`GET /v1/inbox`) and **the Front Desk's window**
   (`GET /v1/desk`).
+- **Write part** (`/v1/parts`, to-do #443; optional, docs/parts.md): the writers' list, a job's start (its JSON in
+  pieces, up to 256 KB), reads, cancel (`DELETE /v1/parts/<id>`, no body) and the kept take. The token alone, as on the
+  direct road. A web app gets the same through `board/src/Bridge/AppRelay.js`.
 
 ### Push notifications on the relay
 

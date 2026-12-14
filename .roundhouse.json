@@ -1,0 +1,9 @@
+{
+ "base": "main",
+ "checks": [
+  {
+   "name": "suite",
+   "command": "tools/test-clean-home.sh"
+  }
+ ]
+}

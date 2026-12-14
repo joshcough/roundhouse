@@ -17,7 +17,7 @@ import Bridge.Api (ApiError(..), errorText, forgetToken)
 import Bridge.Native as Native
 import Bridge.NativeHelpers (attachMessage, cardsMessage, decodeAttachEvent, decodeNativeEvent, dictationMessage)
 import Data.Argonaut.Core (Json, fromBoolean, fromString)
-import Bridge.MonadBridge (class MonadBridge, answerCard, decideCard, dismissTodo, phoneForget, phonePair, bridgeSettingsSave, bridgeRestart, dropImageUrl, getImageUrl, getJson, reactNote, priorityTodo, reportWrong, stepTodo, sendMessage, sendReply, sendReplyTo, seenTodo, seenTodos, tickTodo, uploadShot)
+import Bridge.MonadBridge (class MonadBridge, answerCard, decideCard, dismissTodo, phoneForget, phonePair, bridgeSettingsSave, bridgeRestart, compactSession, dropImageUrl, getImageUrl, getJson, reactNote, priorityTodo, reportWrong, stepTodo, sendMessage, sendReply, sendReplyTo, seenTodo, seenTodos, tickTodo, uploadShot)
 import Component.ShotHelpers (Shot, canSendWith, outgoing, ready, room, tooMany)
 import Utils.Pictures as Pictures
 import Web.File.File (File)
@@ -229,6 +229,7 @@ type State =
   , bridgeError :: Maybe String
   , bridgeUrl :: Maybe String
   , bridgeRestarting :: Maybe Number -- when Restart bridge was pressed
+  , compactNote :: Maybe { text :: String, at :: Number } -- Compact's answer (to-do #516), shown beside it for 20 s
   , settingsOpen :: Boolean -- the Settings sheet (the header gear, msgs #456 / #458)
   -- | Settings, Profiles and This device (to-do #352): the shell's state (the app's, or a browser's one profile), the
   -- | open profile form, and the profile whose Delete is asking
@@ -386,6 +387,7 @@ initialState i =
   , bridgeError: Nothing
   , bridgeUrl: Nothing
   , bridgeRestarting: Nothing
+  , compactNote: Nothing
   , settingsOpen: false
   , shell: browserShell
   , profileForm: Nothing
@@ -459,6 +461,7 @@ header s =
           in
             HH.span [ cls [ "conn", clsIf (st.cls == "bad") "bad", clsIf (st.cls == "reconnecting") "reconnecting" ], testId "board.conn", HP.title st.tip ]
               [ HH.span [ cls [ "dot", st.cls ] ] [], HH.text st.label ]
+        , compactButton s
         , Notices.line { notices: noticesOf s, open: s.noticesOpen }
         , let
             qs = length (openCards s)
@@ -479,6 +482,24 @@ header s =
     , HH.button [ cls [ "help-btn" ], HP.type_ HP.ButtonButton, HE.onClick \_ -> ToggleKeys, testId "board.keys", HP.title "Keys (?)" ] [ HH.text "?" ]
     , Notices.list { notices: noticesOf s, open: s.noticesOpen, now: s.now }
     ]
+
+-- | Compact (to-do #516, docs/compact.md): only when the bridge sends `compact` (the Mac's board, the main Claude inside
+-- | tmux); greyed with the bridge's reason while Claude is busy, workers run or a question waits. Its answer shows beside
+-- | it for 20 s.
+compactButton :: forall w. State -> HH.HTML w Action
+compactButton s = case s.status >>= _.compact of
+  Nothing -> HH.text ""
+  Just c ->
+    let
+      tip = if c.ready then "Compact Claude now: types /compact into its tmux window" else c.why
+      note = case s.compactNote of
+        Just n | s.now - n.at < 20000.0 -> [ HH.span [ cls [ "dim", "compact-note" ], testId "board.compactNote", HP.attr (HH.AttrName "role") "status" ] [ HH.text n.text ] ]
+        _ -> []
+    in
+      HH.span [ cls [ "compact" ] ]
+        ( [ HH.button [ cls [ "chip", "compact-btn" ], HP.type_ HP.ButtonButton, HE.onClick \_ -> CompactSession, HP.disabled (not c.ready), HP.title tip, HP.attr (HH.AttrName "aria-label") tip, testId "board.compact" ] [ HH.text "Compact" ] ]
+            <> note
+        )
 
 -- | The header's gear and the Settings sheet (Component.Settings): what they draw from the state.
 settingsView :: State -> Settings.SettingsView
@@ -1471,6 +1492,13 @@ handleAction = case _ of
   BridgeUrlSave -> do
     t <- H.gets _.bridgeUrl
     for_ t \u -> bridgeSave "phoneRelayUrl" (fromString u)
+  CompactSession -> do
+    r <- compactSession
+    let
+      text = case r of
+        Right _ -> "Sent /compact to Claude."
+        Left e -> errorText e
+    H.modify_ \st -> st { compactNote = Just { text, at: st.now } }
   BridgeRestart -> do
     nat <- H.gets _.native
     if nat then liftEffect (Native.post (adminMessage "restart" { key: "", value: Nothing, id: "" })) else bridgeRestartHere

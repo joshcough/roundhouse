@@ -1,0 +1,53 @@
+# Compact the main Claude from the board (optional, needs tmux)
+
+The board can tell the one Claude you talk to (the main session) to run `/compact`. You can press **Compact** in the
+board's header, or turn on **Compact Claude when all work is finished** in Settings › Bridge.
+
+Both need tmux. Claude Code has no documented way for another program to run `/compact` in a live session: no hook
+output, no API, and Claude cannot run `/compact` itself. So the bridge types `/compact` and Return into the tmux pane
+Claude runs in. **Without tmux nothing changes**: there is no button and no setting, and everything else works as before.
+
+## Set it up
+
+1. Install tmux: `brew install tmux`.
+2. Start Claude through a Roundhouse launcher instead of plain `claude`:
+   - `bin/agent-console` already does it: with tmux installed it runs Claude inside `tmux new-session -A -s
+     roundhouse-<profile>`. Add `tmux = off` to a profile to turn this off, or `tmux = <name>` to name the session.
+   - Or `bin/roundhouse-claude`, a drop-in for `claude` that takes the same arguments. Point your alias at it, for
+     example in `~/.zshrc`:
+
+     ```sh
+     alias claude-home='CLAUDE_CONFIG_DIR=$HOME/.claude-home ~/src/roundhouse/bin/roundhouse-claude'
+     ```
+
+     The tmux session is named after the config folder (`~/.claude-home` becomes `claude-home`, `~/.claude` becomes
+     `claude`). `ROUNDHOUSE_TMUX=off` runs Claude directly, and `ROUNDHOUSE_TMUX=<name>` names the session.
+     `bin/roundhouse-claude --roundhouse-dry-run` prints what it would run.
+3. Restart Claude that way once. The session-start hook tells the bridge which tmux pane Claude is in, and the
+   **Compact** button then shows on the Mac's board.
+
+Without tmux, or when you are already inside tmux, the launchers run `claude` directly. Running the launcher again
+(a new tab, or after closing one) attaches to the same session, so you get the same Claude back. Closing the terminal
+tab does not stop Claude: it keeps running in tmux until you quit it.
+
+## When it compacts
+
+The button is greyed out, with the reason on hover, unless all of these are true:
+
+- Claude is between turns: its last hook was Stop, at least 10 seconds ago.
+- No worker is running, waiting or queued. Background shell tasks do not count.
+- No question or permission card is waiting for you.
+- You are not at the terminal (the watcher's `ear.off` file is absent).
+- Claude was not compacted in the last minute.
+
+Before typing, the bridge checks the tmux pane again. The pane must still exist, it must still hold the registered
+Claude process, and it must not be in copy mode. If anyone has typed in an attached tmux client in the last minute, it
+sends nothing, so your half-typed words are never sent. Only the Mac's own board can press Compact
+(`POST /v1/session/compact`). The app's board does not show the button.
+
+**Compact Claude when all work is finished** (off by default; the `--compact-when-done` flag or
+`BRIDGE_COMPACT_WHEN_DONE=1` also turn it on) checks every 30 seconds. It compacts once when a worker has finished since
+the last compact, Claude has had a turn since then (it read the worker's report), and everything above has been quiet
+for a minute. After that it waits for the next batch of work. It never compacts the same quiet session over and over.
+
+The bridge finds tmux in Homebrew's folder, `/usr/local/bin` or on its PATH. `BRIDGE_TMUX=<path>` names it.

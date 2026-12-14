@@ -6,6 +6,7 @@ import {test} from "node:test";
 import assert from "node:assert/strict";
 import fs from "node:fs";
 import {fileURLToPath} from "node:url";
+import {testPort} from "./helpers/port.mjs";
 import {confirmText} from "../bridge/macconfirm.mjs";
 import {askAlert} from "../bridge/apns.mjs";
 import {cardNotice} from "../bridge/notify.mjs";
@@ -45,7 +46,7 @@ test("card text: the web board's card words come before its command in the sourc
 
 test("card text: the bridge stores a `what` on every ask, derived from the call's description or its tool when the caller sent none", async t => {
   const {spawn} = await import("node:child_process"), {mkdtempSync, rmSync} = await import("node:fs"), {tmpdir} = await import("node:os"), path = await import("node:path");
-  const port = 24600 + Math.floor(Math.random() * 300), dir = mkdtempSync(path.join(tmpdir(), "nr-cardtext-"));
+  const port = testPort(), dir = mkdtempSync(path.join(tmpdir(), "nr-cardtext-"));
   const child = spawn(process.execPath, [fileURLToPath(new URL("./helpers/run-bridge.mjs", import.meta.url)), "--port", String(port), "--jobs-dir", path.join(dir, "jobs"), "--no-claude", "--web", "none", "--mac-confirm"], {env: {...process.env, BRIDGE_UPSTREAMS: "none=http://127.0.0.1:9", BRIDGE_DECIDE_ADDR: "", NR_TEST_PROFILE: "{}"}, stdio: "ignore"});
   t.after(() => { child.kill("SIGKILL"); rmSync(dir, {recursive: true, force: true, maxRetries: 10}); });
   const post = async body => (await fetch(`http://127.0.0.1:${port}/v1/asks`, {method: "POST", headers: {"content-type": "application/json"}, body: JSON.stringify({session: "s1", app: "chat", ...body})})).json();

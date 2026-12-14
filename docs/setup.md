@@ -303,6 +303,27 @@ node tools/live-merge.mjs [<repo>...] [--recorded] [--every 120]   # background 
 - The risk you take: something in `live` can still fail on GitHub. It then leaves `live` at the next rebuild; anything
   already installed from it stays until the next install.
 
+#### Generated files and the changelog
+
+PRs that wait together all touch the same few files: the changelog and the built files (`bridge/board/board.js` and
+`SOURCE`, the vendored copies under `app/vendor/`). Those never block a branch. `.live-regen.json` at the repo root
+names them: `union` files (append-only, `CHANGELOG.md`; `.gitattributes` says `merge=union` for git too) keep both
+sides' lines, and each `generated` entry's files are never merged as text: one side is taken, then its `run` command
+rebuilds them from the merged sources (the board build, then `bridgechat-sync.sh --ref {commit} --no-test`, where
+`{commit}` is the merge so far). Only a conflict in any other file is a real one.
+
+- `live.sh --build` settles such a merge in a throwaway worktree (removed afterwards; the build reuses the board's
+  installed packages and compile cache from the repo's own checkout) and commits the result into `live`; the log line says what it settled.
+  The settled tree is cached in `.git/live/regen.json`, so a rebuild of `live` does not build again. A real conflict
+  is still skipped with its files named, and so is a rebuild that fails.
+- `node tools/live-regen.mjs <repo> --catch-up <branch>... [--no-push]` does the same for GitHub, when a PR stopped
+  merging because the one before it landed: it merges `origin/main` into the PR branch (a merge commit on top of its
+  head, never a rebase or a force-push), regenerates, runs the `test` command (`tools/test-clean-home.sh`) on that
+  commit, pushes it, and records the new head as passed when the branch was in `live`. GitHub's checks then run on it.
+  A real conflict or a failing suite pushes nothing. The worker's own worktree is left behind origin; pull before
+  more work there.
+- The vendored Swift tests are not run by these merges (`--no-test`); CI's Swift jobs run them on the PR.
+
 ## 10. Uninstalling
 
 ```sh

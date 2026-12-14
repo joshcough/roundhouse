@@ -373,7 +373,7 @@ import {createTranscribe} from "./transcribe.mjs";
 import {createAwake, awakeSetting, awakeRowCounts} from "./awake.mjs";
 import {boardKeyAt, rotateBoardKeySetting, keyEquals, BOARD_FILES, boardFileHeaders, staticError, isForeignNavigation, OPEN_PAGE, isDocumentLoad, fillKey, boardRouteOk, keyedHeaderError, boardAppOf, BOARD_BODY_MAX, boardMessage, rateGate, boardThread, isIpHost, boardLocalRedirect, tickText, boardTodoAction, boardAnswer, boardReact, buildReader, BOARD_SHOT_MAX, BOARD_SHOTS_PER_MIN, boardShotType, BOARD_TICKS_PER_MIN, BOARD_ANSWERS_PER_MIN, BOARD_REACTS_PER_MIN, INBOX_REACTS_PER_MIN, APP_BOARD_HEADER, appBoardHeaderError, appBoardRouteOk, appBoardAppOf, servedQuote} from "./board.mjs";
 import {confirmText, runConfirm, boardDecision, CONFIRMS_PER_MIN, runCodeEntry} from "./macconfirm.mjs";
-import {relayUrl, createPhoneRelay, adminCheck, answerSigText, promptHash, PHONE_TTL_MS, rpcCheck, rpcReplies, rpcAssembler, RPC_RESPONSE_MAX, RPC_MAX_CHUNKS, RPC_LONG_CHUNKS, rpcLongAnswerOk, changeWatch} from "./phonerelay.mjs";
+import {relayUrl, createPhoneRelay, adminCheck, answerSigText, promptHash, PHONE_TTL_MS, rpcCheck, rpcReplies, rpcAssembler, RPC_RESPONSE_MAX, RPC_MAX_CHUNKS, rpcAnswerMax, PROTOCOL, changeWatch} from "./phonerelay.mjs";
 import {qrMatrix} from "./qr.mjs";
 import {SETTINGS_FILE, SETTINGS_BODY_MAX, RESTART_EXIT, PRECEDENCE, readSettingsFile, writeSettingsFile, flagValues, resolveSettings, settingsChange, settingsView, supervisor} from "./settings.mjs";
 import {actorOf, allows, APP_KEY_HEADER, PAIR_DENY_MS, appKeysLoad, appKeysSave, appKeyMatches, appKeyIssue, validDevice, pairText} from "./actor.mjs";
@@ -2160,18 +2160,37 @@ const RPC_SECRET = PHONE && opts.PHONE_RELAY_BOARD && relayUrl(opts.PHONE_RELAY_
 const rpcOk = rateGate(240), rpcBusyNoteOk = rateGate(6); // a flood gets a few "slow down" answers a minute, not one each
 let rpcRunning = 0;
 const deflateRawAsync = promisify(zlib.deflateRaw);
-// long: a picture's answer may take up to RPC_LONG_CHUNKS pieces (bridge/phonerelay.mjs rpcLongAnswerOk); such an answer
-// goes out one at a time (rpcLongTurn), so two pictures never post 400+ messages at once onto the relay's per-topic cap.
-let rpcLongTurn = Promise.resolve();
-async function rpcAnswer(rid, status, type, buf, etag, {long = false} = {}) {
-  const parts = rpcReplies(rid, status, type, buf, etag, await deflateRawAsync(buf), long ? RPC_LONG_CHUNKS : undefined) || rpcReplies(rid, 413, "application/json", Buffer.from(JSON.stringify({error: {message: "too large to send through the relay", code: "relay-size"}})));
-  const post = async () => { for (let i = 0; i < parts.length; i += 4) await Promise.all(parts.slice(i, i + 4).map(p => PHONE.send("rpc-reply", p))); };
+// max: the most pieces this call's answer may take (bridge/phonerelay.mjs rpcAnswerMax: a picture's, to an app whose
+// protocol reads long answers, up to RPC_LONG_CHUNKS; anything else RPC_MAX_CHUNKS, so an app one version behind gets
+// "too large" for a big picture, never 240 pieces it cannot read). Every piece carries this bridge's PROTOCOL.
+// A long answer goes out one at a time (rpcLongTurn), paced under the relay's per-topic cap (PHONE.send paced), and
+// without holding one of the 8 call slots meanwhile: the short answers (status, the chat) never wait behind a picture.
+// At most RPC_LONG_WAITING wait their turn; one the phone has stopped waiting for (RPC_LONG_MS) is dropped.
+const RPC_LONG_WAITING = 4, RPC_LONG_MS = 60000;
+let rpcLongTurn = Promise.resolve(), rpcLongQueued = 0;
+const tooLarge = why => Buffer.from(JSON.stringify({error: {message: why, code: "relay-size"}}));
+async function rpcAnswer(rid, status, type, buf, etag, {max = RPC_MAX_CHUNKS, pv = 1} = {}) {
+  let parts = rpcReplies(rid, status, type, buf, etag, await deflateRawAsync(buf), max, {pv: PROTOCOL});
+  if (!parts) parts = rpcReplies(rid, 413, "application/json", tooLarge(pv < 2 && status === 200 && /^image\//.test(String(type)) ? "too large to send through the relay to this app: update the app to see pictures here" : "too large to send through the relay"), "", null, RPC_MAX_CHUNKS, {pv: PROTOCOL});
+  const post = (until = Infinity) => (async () => { for (let i = 0; i < parts.length; i += 4) await Promise.all(parts.slice(i, i + 4).map(p => PHONE.send("rpc-reply", p, {paced: parts.length > RPC_MAX_CHUNKS, until}))); })();
   if (parts.length <= RPC_MAX_CHUNKS) return post();
-  const turn = rpcLongTurn.then(post);
+  if (rpcLongQueued >= RPC_LONG_WAITING) return rpcAnswer(rid, 503, "application/json", Buffer.from(JSON.stringify({error: {message: "slow down: other pictures are still on their way through the relay", code: "relay-busy"}})), "", {pv});
+  const until = Date.now() + RPC_LONG_MS;
+  rpcLongQueued++;
+  const turn = rpcLongTurn.then(() => post(until)).finally(() => { rpcLongQueued--; });
   rpcLongTurn = turn.catch(() => {});
-  return turn;
+  turn.catch(err => PHONE.note("long-reply", "phone relay: a picture's answer not sent: " + err.message));
+  return {long: turn}; // not awaited by the caller's slot
 }
-const rpcRefused = (rid, why) => rpcAnswer(rid, 403, "application/json", Buffer.from(JSON.stringify({error: {message: why, code: "app-board"}}))).catch(err => console.log("phone relay: rpc reply not sent: " + err.message));
+const rpcRefused = (rid, why, {status = 403, code = "app-board"} = {}) => rpcAnswer(rid, status, "application/json", Buffer.from(JSON.stringify({error: {message: why, code}}))).catch(err => PHONE.note("reply", "phone relay: rpc reply not sent: " + err.message));
+// The app's relay protocol, as each call says it (bridge/phonerelay.mjs rpcProtocolOf): logged when it changes, so an
+// app one version behind is named in the log instead of guessed at.
+let rpcPhoneProtocol = 0;
+function rpcProtocolSeen(pv) {
+  if (pv === rpcPhoneProtocol) return;
+  rpcPhoneProtocol = pv;
+  console.log(`phone relay: the app speaks relay protocol ${pv} (this bridge ${PROTOCOL})` + (pv < PROTOCOL ? ": answered as that version (no long picture answers); update the app" : ""));
+}
 function rpcLoopback(c) {
   const a = server.address() || {}, host = !a.address || a.address === "0.0.0.0" ? "127.0.0.1" : a.address === "::" ? "::1" : a.address;
   const hostHeader = (host.includes(":") ? "[" + host + "]" : host) + ":" + a.port;
@@ -2202,15 +2221,17 @@ function rpcRun(c, {first = false} = {}) { // not awaited: a slow call never hol
     return rpcRefused(c.rid, "slow down: too many calls through the relay");
   }
   rpcRunning++;
-  rpcLoopback(c).then(r => rpcAnswer(c.rid, r.status, r.type, r.buf, c.etag, {long: rpcLongAnswerOk(c.method, c.pathname)}), err => rpcAnswer(c.rid, 502, "application/json", Buffer.from(JSON.stringify({error: {message: "the bridge did not answer itself: " + err.message}}))))
-    .catch(err => console.log("phone relay: rpc reply not sent: " + err.message)).finally(() => { rpcRunning--; const next = rpcQueue.shift(); if (next) rpcRun(next); });
+  const opt = {max: rpcAnswerMax(c.pv, c.method, c.pathname), pv: c.pv};
+  rpcLoopback(c).then(r => rpcAnswer(c.rid, r.status, r.type, r.buf, c.etag, opt), err => rpcAnswer(c.rid, 502, "application/json", Buffer.from(JSON.stringify({error: {message: "the bridge did not answer itself: " + err.message}})), "", opt))
+    .catch(err => PHONE.note("reply", "phone relay: rpc reply not sent: " + err.message)).finally(() => { rpcRunning--; const next = rpcQueue.shift(); if (next) rpcRun(next); });
 }
 // A long request (a picture, a long message) comes as a head and pieces (bridge/phonerelay.mjs rpcAssembler): the head is
 // checked and counted like any call; the call runs once every piece has come and matches it.
 const rpcLong = rpcAssembler(), rpcPieceNoteOk = rateGate(6); // the rest of a dropped call's pieces: a few lines a minute, not one each
 if (RPC_SECRET) PHONE.on("rpc", b => {
   const c = rpcCheck(b);
-  if (c.error) { console.log("phone relay: rpc refused: " + c.error); if (c.rid) rpcRefused(c.rid, c.error); return; }
+  if (c.pv != null) rpcProtocolSeen(c.pv);
+  if (c.error) { PHONE.note("rpc:" + (c.code || c.error), "phone relay: rpc refused: " + c.error); if (c.rid) rpcRefused(c.rid, c.error, c.code ? {status: c.status, code: c.code} : {}); return; }
   if (!rpcOk()) { if (rpcBusyNoteOk()) console.log("phone relay: rpc refused: too many calls"); rpcRefused(c.rid, "slow down: too many calls through the relay"); return; }
   if (!c.long) return rpcRun(c);
   const st = rpcLong.start(c);

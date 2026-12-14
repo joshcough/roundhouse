@@ -99,6 +99,23 @@ per topic. The app asks for `?thumb=1`: the bridge answers a JPEG at most 1024 p
 `sips` into `<state>/thumbs`; without `sips` it answers the picture itself). A typical screenshot then takes about 60
 pieces instead of 200. A picture still too big is answered 413 ("too large to send through the relay"), never cut off.
 
+**Versions and restarts** (to-do #333). The app says its relay protocol on every call (`pv`; `PROTOCOL` in
+`bridge/phonerelay.mjs`), and the bridge answers each call with what that version reads and puts its own on every piece.
+Protocol 1 is the app of f0545b47 and before (at most 96 pieces an answer; it sends no `pv`), protocol 2 adds the long
+picture answers above. An app one version behind therefore still works: it gets "too large: update the app" for a big
+picture instead of 240 pieces it cannot read (which once filled the relay's 600 messages a minute and turned every other
+answer into "Bridge not answering"). A version the bridge no longer speaks is answered 426 `update-app`, and an answer
+in a protocol newer than the app reads makes the app say **Update the app** at once; neither is ever a silent timeout.
+The bridge paces a long answer (it waits while it has posted 480 messages to the phone's topic in the last minute, so
+short answers always have room), never holds one of its 8 call slots for it, keeps at most 4 waiting and drops one the
+phone stopped waiting for; a relay "slow down" (429) is retried after 1, 2 and 4 s. Across a restart the bridge keeps its
+place on the phone's topic in `<state>/phone-relay/resume.json` (the last message it handled, the relay ids of the last
+500 and the envelope ids of the last 10 minutes; a call that changes something is written down before it runs), so a
+chat message is never sent twice and the relay's backlog is passed over quietly. On the phone, a call that times out
+while its listener says it is open closes that listener and opens it again at once (a socket that died without a word).
+Every phone message the bridge drops or cannot read is logged with its reason, at most once per 10 s per reason with a
+count of the rest; the log also names the app's protocol when it changes.
+
 **It needs your own relay** (next section). ntfy.sh allows about one request per 5 seconds per address, which is fine
 for approvals and far too slow for the board: with the relay left at ntfy.sh, the bridge ignores `--phone-relay-board`
 and says so in its log, so the board's traffic can never starve the approvals.

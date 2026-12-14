@@ -777,7 +777,7 @@ test("picture answers: a 350 KB screenshot he sent goes bridge → relay → pho
   const pieces = r => relay.messages(phone.ch.toPhone).map(m => R.open(phone.ch.key, "to-phone", m)).filter(o => o && o.env.type === "rpc-reply" && o.env.body.rid === r).map(o => o.env.body);
   const whole = r => { const ps = pieces(r); return ps.length && ps.length === ps[0].n ? ps : null; };
   // the full picture: more pieces than a short answer may have, joined and checked on the phone's side
-  const r1 = await rpcCall(relay, phone, {method: "GET", path: "/v1/shots/" + name});
+  const r1 = await rpcCall(relay, phone, {method: "GET", path: "/v1/shots/" + name, pv: R.PROTOCOL});
   const ps = await until(() => whole(r1), 15000);
   assert.equal(ps[0].status, 200); assert.equal(ps[0].type, "image/jpeg");
   assert.ok(ps.length > R.RPC_MAX_CHUNKS, ps.length + " pieces");
@@ -793,7 +793,12 @@ test("picture answers: a 350 KB screenshot he sent goes bridge → relay → pho
   if (existsSync("/usr/bin/sips")) assert.ok(statSync(path.join(b.state, "thumbs")).isDirectory());
   // a picture too big even for a long answer: 413, never a cut-off picture
   writeFileSync(path.join(b.state, "shots", "2026-12-13T23-39-26-000Z.jpg"), jpg(600 * 1024));
-  const r4 = await rpcCall(relay, phone, {method: "GET", path: "/v1/shots/2026-12-13T23-39-26-000Z.jpg"});
+  // an app of protocol 1 (no pv, no ?thumb=1: the f0545b47 build) cannot read a long answer: 413, never 240 pieces
+  const r0 = await rpcCall(relay, phone, {method: "GET", path: "/v1/shots/" + name});
+  const old = await until(() => rpcReply(relay, phone, r0), 15000);
+  assert.equal(old.status, 413); assert.match(old.json.error.message, /update the app/);
+  assert.equal(pieces(r0).length, 1);
+  const r4 = await rpcCall(relay, phone, {method: "GET", path: "/v1/shots/2026-12-13T23-39-26-000Z.jpg", pv: R.PROTOCOL});
   const big = await until(() => rpcReply(relay, phone, r4), 15000);
   assert.equal(big.status, 413); assert.equal(big.json.error.code, "relay-size");
 });

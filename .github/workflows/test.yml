@@ -178,6 +178,7 @@ jobs:
         run: |
           xcodebuild -version
           mkdir -p build/ci; : > build/ci/build.log
+          (sleep 70; p=$(pgrep -n xcodebuild); sample "$p" 3 -file "$RUNNER_TEMP/sample1.txt"; sleep 40; p=$(pgrep -n xcodebuild); sample "$p" 3 -file "$RUNNER_TEMP/sample2.txt"; ps axo pid,ppid,etime,pcpu,command > "$RUNNER_TEMP/ps.txt") &
           (tail -F build/ci/build.log 2>/dev/null | while IFS= read -r l; do echo "$(date +%T) $l"; done > "$RUNNER_TEMP/build-ts.log") &
           if ! NSUnbufferedIO=YES DERIVED=build/ci ../tools/unittest.sh; then
             tail -40 build/ci/test.log 2>/dev/null || tail -30 build/ci/build.log; exit 1
@@ -185,4 +186,4 @@ jobs:
           sed -n '/Build Timing Summary/,$p' build/ci/build.log | head -40
       - if: always()
         uses: actions/upload-artifact@v4
-        with: { name: ios-build-log, path: "${{ runner.temp }}/build-ts.log" }
+        with: { name: ios-build-log, path: "${{ runner.temp }}/*.txt\n${{ runner.temp }}/build-ts.log" }

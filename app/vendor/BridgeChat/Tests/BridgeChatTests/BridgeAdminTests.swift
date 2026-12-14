@@ -22,7 +22,7 @@ final class BridgeAdminTests: XCTestCase {
         XCTAssertEqual(info.settings.first { $0.key == "phoneRelayUrl" }?.raw, "")
         XCTAssertGreaterThan(info.readOnly.count, 5)
         XCTAssertFalse(info.supervised)
-        XCTAssertEqual(info.settings[0].label, "Approve Claude's requests from my phone")
+        XCTAssertEqual(info.settings[0].label, "Approve Claude's requests from my device")
         XCTAssertFalse(info.settings[0].help.isEmpty, "every setting says what it does")
         XCTAssertEqual(info.settings[0].note, "", "nothing waiting, nothing locked: no line under it")
         XCTAssertEqual(info.settings[0].from, "the default")

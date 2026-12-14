@@ -11,7 +11,8 @@ DD="${DERIVED:-build/unittest}"
 ONLY="RoundhouseChatTests${1:+/$1}"
 [ -f Sources/Secrets.swift ] || printf 'enum Secrets {\n    static let bridgeURL: String? = nil\n}\n' > Sources/Secrets.swift
 xcodegen generate >/dev/null
-xcrun simctl boot "$SIM" 2>/dev/null || true
+# The simulator boots while the app builds (to-do #363: a cold boot took 3 minutes on a CI runner, before the build began).
+xcrun simctl boot "$SIM" >/dev/null 2>&1 & booting=$!
 # Exit status (code review of #2006: this used to be 0 whatever happened): non-zero when the build fails, a test fails,
 # or no test ran (a misspelt class). The full logs stay in $DD.
 mkdir -p "$DD"; LOGS="$(cd "$DD" && pwd)"
@@ -23,6 +24,8 @@ if ! nice -n 10 xcodebuild -project RoundhouseChat.xcodeproj -scheme RoundhouseC
   echo "TEST BUILD FAILED (log: $LOGS/build.log)"; exit 1
 fi
 echo "TEST BUILD SUCCEEDED in $((SECONDS - started))s"
+waited=$SECONDS; wait "$booting" || true   # already booted is fine; xcodebuild boots it itself if this failed
+echo "simulator ready ($((SECONDS - waited))s after the build)"
 status=0
 started=$SECONDS
 nice -n 10 xcodebuild -project RoundhouseChat.xcodeproj -scheme RoundhouseChat -destination "id=$SIM" -derivedDataPath "$DD" \

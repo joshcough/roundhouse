@@ -1,0 +1,280 @@
+import Foundation
+import SwiftUI
+import BridgeChat
+import RoundhouseUI
+
+/// The board's Settings, the app's side (to-do #352: one Settings in every app, the board's). The board draws Profiles,
+/// Devices, Bridge and This device; the app keeps what a page cannot: the profiles in the Keychain (BridgeProfiles: the
+/// ones the app already had are what the board shows, nothing to migrate), the relay pairing and its camera, Face ID for
+/// a Bridge change (BridgeAdminModel), and the device's own switches. The page asks with `nrNative` messages of op
+/// `shell`, `profile`, `pref`, `admin` and `settingsClosed` (`op` checks each one); the app answers with an `nr-native`
+/// event of kind `shell` (its state) or `admin` (a signed change's result). Board side: board/src/Bridge/Types/Shell.purs.
+enum BoardSettings {
+    static let maxName = 40, maxURL = 300, maxToken = 300, maxValue = 300
+
+    /// A Bridge setting's new value: on / off, an address, or none (out of the settings file).
+    enum Value: Equatable { case bool(Bool), text(String), none }
+
+    enum Op: Equatable {
+        case hello
+        case switchTo(UUID)
+        case addDirect(name: String, url: String, token: String)
+        case addRelay(name: String)
+        case pair(UUID)
+        case edit(UUID, name: String, url: String?, token: String?)
+        case remove(UUID)
+        case test
+        case pref(key: String, on: Bool)
+        case adminSet(key: String, value: Value)
+        case adminRestart
+        case adminForget(String)
+        case closed
+    }
+
+    /// This device's switches the board may set.
+    static let prefKeys: Set<String> = ["notifications", "agentNotices", "dictationLocal", "dictationMac"]
+
+    /// An address the app can use: http or https with a host.
+    static func usableURL(_ s: String) -> Bool {
+        guard let u = URL(string: s), let scheme = u.scheme?.lowercased(), ["http", "https"].contains(scheme), let h = u.host, !h.isEmpty else { return false }
+        return !s.contains(" ")
+    }
+
+    /// The page's message, checked: v 1, a known op, every text within its limit, ids that are the app's own shape;
+    /// nil for anything else (nothing happens).
+    static func op(_ body: Any) -> Op? {
+        guard let o = body as? [String: Any], let v = o["v"] as? NSNumber, CFGetTypeID(v) != CFBooleanGetTypeID(), v.doubleValue == 1,
+              let op = o["op"] as? String else { return nil }
+        func text(_ k: String, _ max: Int) -> String? {
+            guard let s = o[k] as? String else { return nil }
+            let t = s.trimmingCharacters(in: .whitespacesAndNewlines)
+            return t.count <= max ? t : nil
+        }
+        let id = (o["id"] as? String).flatMap(UUID.init(uuidString:))
+        switch op {
+        case "shell": return o["action"] as? String == "hello" ? .hello : nil
+        case "settingsClosed": return .closed
+        case "pref":
+            guard let k = o["key"] as? String, prefKeys.contains(k), let on = o["on"] as? Bool else { return nil }
+            return .pref(key: k, on: on)
+        case "profile":
+            switch o["action"] as? String {
+            case "switch": return id.map(Op.switchTo)
+            case "pair": return id.map(Op.pair)
+            case "remove": return id.map(Op.remove)
+            case "test": return .test
+            case "addRelay":
+                guard let n = text("name", maxName) else { return nil }
+                return .addRelay(name: n)
+            case "addDirect":
+                guard let n = text("name", maxName), let u = text("url", maxURL), usableURL(u) else { return nil }
+                if o["token"] != nil, text("token", maxToken) == nil { return nil }
+                return .addDirect(name: n, url: u, token: text("token", maxToken) ?? "")
+            case "edit":
+                guard let id, let n = text("name", maxName) else { return nil }
+                let u = text("url", maxURL).flatMap { $0.isEmpty ? nil : $0 }
+                if let u, !usableURL(u) { return nil }
+                if o["token"] != nil, text("token", maxToken) == nil { return nil }
+                return .edit(id, name: n, url: u, token: o["token"] == nil ? nil : text("token", maxToken))
+            default: return nil
+            }
+        case "admin":
+            switch o["action"] as? String {
+            case "restart": return .adminRestart
+            case "forget":
+                guard let d = o["id"] as? String, (1...64).contains(d.count),
+                      d.unicodeScalars.allSatisfy({ CharacterSet.alphanumerics.contains($0) || "-_.:".unicodeScalars.contains($0) }) else { return nil }
+                return .adminForget(d)
+            case "set":
+                guard let k = o["key"] as? String, (1...40).contains(k.count), k.unicodeScalars.allSatisfy({ $0.isASCII && CharacterSet.alphanumerics.contains($0) }) else { return nil }
+                switch o["value"] {
+                case let b as NSNumber where CFGetTypeID(b) == CFBooleanGetTypeID(): return .adminSet(key: k, value: .bool(b.boolValue))
+                case let s as String where s.count <= maxValue: return .adminSet(key: k, value: s.isEmpty ? .none : .text(s))
+                case is NSNull: return .adminSet(key: k, value: .none)
+                default: return nil
+                }
+            default: return nil
+            }
+        default: return nil
+        }
+    }
+
+    /// One of this device's switches as the board draws it.
+    struct Pref: Equatable { let key: String; let label: String; let help: String; let on: Bool; let status: String }
+
+    /// The `shell` event's detail: every profile (the live one as the app reads it now), the switches, whether a Bridge
+    /// change can be signed here (a relay pairing), and the last words. A token never goes to the page, only whether
+    /// there is one.
+    @MainActor static func state(_ profiles: BridgeProfiles, prefs: [Pref], admin: Bool, note: String) -> [String: Any] {
+        ["kind": "shell", "active": profiles.activeID.uuidString, "admin": admin, "note": note,
+         "profiles": profiles.profiles.map { p -> [String: Any] in
+             ["id": p.id.uuidString, "name": p.name, "kind": p.viaRelay ? "relay" : "direct", "summary": p.summary,
+              "url": p.url, "hasToken": !p.token.isEmpty, "paired": p.pairing != nil]
+         },
+         "prefs": prefs.map { ["key": $0.key, "label": $0.label, "help": $0.help, "on": $0.on, "status": $0.status] }]
+    }
+
+    static func adminResult(error: String?, restarting: Bool) -> [String: Any] {
+        ["kind": "admin", "error": error.map { $0 as Any } ?? NSNull(), "restarting": restarting]
+    }
+
+    /// The script that hands a detail to the page (an `nr-native` event, as BoardNative.script does).
+    static func script(_ d: [String: Any]) -> String {
+        let data = (try? JSONSerialization.data(withJSONObject: d, options: [.sortedKeys])) ?? Data("{}".utf8)
+        let json = String(decoding: data, as: UTF8.self)
+            .replacingOccurrences(of: "\u{2028}", with: "\\u2028").replacingOccurrences(of: "\u{2029}", with: "\\u2029")
+        return "window.dispatchEvent(new CustomEvent(\"nr-native\", {detail: \(json)}));"
+    }
+
+    /// Opens the board's Settings (the token line's "Open Settings"): board readHash takes `#/settings`.
+    static let openScript = "location.hash = \"/settings\";"
+    /// The bundled board showing Settings (the old-bridge page's Settings, and any app that embeds them).
+    static let start = URL(string: "nr-board://app/board/#/settings")!
+}
+
+/// What the view does after an op: nothing, load the page again on the live bridge, open the relay's camera, or close a
+/// sheet that shows only Settings.
+enum BoardSettingsEffect: Equatable { case none, reload, scan, closed }
+
+/// Runs the board's Settings ops on the app's own objects and tells the page what it has now.
+@MainActor
+final class BoardSettingsHost {
+    static let shared = BoardSettingsHost()
+    let profiles: BridgeProfiles
+    let link: PhoneLink
+    let admin: BridgeAdminModel
+    let defaults: UserDefaults
+    var note = ""
+    /// The test seam for Test (the live bridge's model list).
+    var testBridge: () async -> String = {
+        do { return "Connected: \(try await BridgeClient(config: ChatAppHost.config()).models().count) models." }
+        catch let e as BridgeError { return e.words.prefix(1).uppercased() + e.words.dropFirst() + "." }
+        catch { return "The bridge is not answering." }
+    }
+
+    init(profiles: BridgeProfiles = AppProfiles.shared, link: PhoneLink = RelayBoard.link, defaults: UserDefaults = .standard) {
+        self.profiles = profiles; self.link = link; self.defaults = defaults
+        admin = BridgeAdminModel(link: link)
+    }
+
+    /// Applies `op`; `send` hands a detail to the page. The answer says what the view does next.
+    func handle(_ op: BoardSettings.Op, send: @escaping ([String: Any]) -> Void) async -> BoardSettingsEffect {
+        var effect = BoardSettingsEffect.none
+        switch op {
+        case .hello: break
+        case .closed: return .closed
+        case .switchTo(let id): note = ""; if profiles.switchTo(id) { effect = .reload }
+        case .addDirect(let name, let url, let token): note = ""; profiles.addDirect(name: name, url: url, token: token); effect = .reload
+        case .addRelay(let name): note = ""; profiles.addRelay(name: name); effect = .scan
+        case .pair(let id):
+            note = ""
+            if id != profiles.activeID { _ = profiles.switchTo(id) }
+            effect = .scan
+        case .edit(let id, let name, let url, let token):
+            let live = profiles.profiles.first { $0.id == id }.map { !$0.viaRelay } ?? false
+            if profiles.update(id, name: name, url: live ? url : nil, token: live ? token : nil) { effect = .reload }
+        case .remove(let id): profiles.remove(id)
+        case .test:
+            note = "Testing…"; send(await state())
+            note = await testBridge()
+        case .pref(let key, let on): await setPref(key, on)
+        case .adminSet(let key, let value):
+            guard link.paired != nil else { break }
+            switch value {
+            case .bool(let b): await admin.set(key, b)
+            case .text(let s): await admin.set(key, s)
+            case .none: await admin.set(key, nil)
+            }
+            send(BoardSettings.adminResult(error: admin.error, restarting: false))
+        case .adminRestart:
+            guard link.paired != nil else { break }
+            Task { await admin.restart() }   // it waits for the bridge to come back: the page hears at once
+            try? await Task.sleep(for: .milliseconds(300))
+            send(BoardSettings.adminResult(error: admin.error, restarting: admin.error == nil))
+        case .adminForget(let d):
+            guard link.paired != nil else { break }
+            await admin.forget(id: d)
+            send(BoardSettings.adminResult(error: admin.error, restarting: false))
+            profiles.capture()   // forgetting this device unpairs it here too
+        }
+        if profiles.error != nil, note.isEmpty { note = profiles.error ?? "" }
+        if effect == .none { send(await state()) }   // a reload says hello again
+        return effect
+    }
+
+    /// The state the board draws.
+    func state() async -> [String: Any] {
+        profiles.capture()
+        return BoardSettings.state(profiles, prefs: await prefs(), admin: link.paired != nil, note: note)
+    }
+
+    func prefs() async -> [BoardSettings.Pref] {
+        var out: [BoardSettings.Pref] = []
+        if BridgePush.shared.enabled {
+            let st = await BridgePush.shared.status()
+            out.append(.init(key: "notifications", label: "Notifications", help: "Claude's notes and Allow / Deny cards on this \(DictationPrivacy.deviceWord), from the bridge.",
+                             on: !BridgePush.shared.muted, status: st.words))
+        }
+        let notices = await AgentNotices.shared.refreshStatus()
+        out.append(.init(key: "agentNotices", label: "Notify me when an agent finishes or Claude asks", help: "This \(DictationPrivacy.deviceWord)'s own notification.",
+                         on: AgentNotices.shared.on, status: notices == .off ? "" : notices.words))
+        if DictationPrivacy.offered {
+            let on = DictationPrivacy.localOnly(defaults)
+            out.append(.init(key: "dictationLocal", label: "Dictation never leaves this \(DictationPrivacy.deviceWord)",
+                             help: on ? "If this \(DictationPrivacy.deviceWord) can't recognise speech by itself, dictation stays off." : "When this \(DictationPrivacy.deviceWord) can't recognise speech by itself, Apple's servers hear it.",
+                             on: on, status: ""))
+        }
+        if defaults.bool(forKey: DictationRefine.offeredKey) {
+            out.append(.init(key: "dictationMac", label: "Use my Mac for dictation", help: "Your voice is sent to your own Mac, nowhere else.",
+                             on: DictationRefine.useMac(defaults), status: ""))
+        }
+        return out
+    }
+
+    func setPref(_ key: String, _ on: Bool) async {
+        switch key {
+        case "notifications": await BridgePush.shared.setNotifications(on: on)
+        case "agentNotices": await AgentNotices.shared.setOn(on)
+        case "dictationLocal": defaults.set(on, forKey: DictationPrivacy.localOnlyKey)
+        case "dictationMac": defaults.set(on, forKey: DictationRefine.useMacKey)
+        default: break
+        }
+    }
+}
+
+/// The board's Settings alone (the bundled board at `#/settings`), for a window that has no board to open them from:
+/// the old-bridge page. Its Close (or Esc) closes the sheet; a switch or a new profile loads it again on the live
+/// profile; "Relay (scan QR)" opens the relay's camera over it.
+struct BoardSettingsSheet: View {
+    var done: () -> Void
+    @State private var page: BoardShellPage?
+    @State private var relay = false
+
+    var body: some View {
+        ZStack {
+            RoundhouseTheme.background.ignoresSafeArea()
+            if let page { BoardWebView(page: page) }
+        }
+        .onAppear {
+            guard page == nil else { return }
+            let p = BoardShellPage(dictation: false, start: BoardSettings.start)
+            p.onNative = { [weak p] m in
+                guard case .shell(let op) = m, let p else { return }
+                Task { @MainActor in
+                    switch await p.runSettings(op) {
+                    case .closed: done()
+                    case .reload: p.load()
+                    case .scan: p.load(); relay = true
+                    case .none: break
+                    }
+                }
+            }
+            page = p
+            p.load()
+        }
+        .sheet(isPresented: $relay, onDismiss: { AppProfiles.shared.capture(); page?.load() }) {
+            RelaySheet(link: RelayBoard.link) { relay = false }
+        }
+        .accessibilityIdentifier("shell.settingsPage")
+    }
+}

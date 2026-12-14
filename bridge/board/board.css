@@ -686,3 +686,14 @@ button.attach:disabled { opacity: .5; cursor: default; }
 .bridge-more { margin: 12px 0 0; font-size: 13px; }
 .bridge-more summary { cursor: pointer; color: var(--dim); }
 .bridge-ro { margin: 4px 0 0; overflow-wrap: anywhere; }
+/* to-do #352: Settings, Profiles (first): one row per bridge, the live one marked; its form under it; the header chip */
+.settings-profile { border: 1px solid var(--grid); border-radius: 8px; padding: 8px 10px; margin: 0 0 8px; }
+.settings-profile.live { border-color: var(--accent); }
+.settings-profile-head { display: flex; flex-direction: column; gap: 2px; margin: 0 0 6px; overflow-wrap: anywhere; }
+.settings-profile-name { font-weight: 600; }
+.settings-form { display: flex; flex-direction: column; gap: 8px; margin: 8px 0 0; }
+.settings-field { display: flex; flex-direction: column; gap: 4px; }
+.settings-field input { background: var(--panel2); color: var(--text); border: 1px solid var(--grid); border-radius: 6px; padding: 6px 8px; min-width: 0; }
+.chip.danger { color: var(--bad); border-color: var(--bad); }
+.profile-chip { max-width: 160px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+@media (pointer: coarse) { .settings-actions .chip, .settings-actions .send, .profile-chip, .settings-field input { min-height: 44px; } }

@@ -648,6 +648,24 @@ button.attach:disabled { opacity: .5; cursor: default; }
 .settings-device-name { font-weight: 600; }
 .settings-error { margin: 10px 0 0; color: #ffb4b4; }
 .settings-warn { margin: 10px 0 0; color: var(--gold); }
+/* to-do #359: the relay usage bars in Settings > Devices (a bar per Cloudflare limit, its numbers above it, whose count it is
+   below) and the header's small gauge left of the gear once half the free day is used. Bars are SVG (the CSP forbids
+   inline styles): green, amber from 80%, red from 95%. */
+.relay-usage { margin: 12px 0 0; max-width: 420px; }
+.relay-usage-row { margin: 0 0 8px; }
+.relay-usage-head { display: flex; justify-content: space-between; gap: 8px; font-size: 12px; color: var(--dim); margin: 0 0 4px; }
+.relay-usage-num { color: var(--text); font-variant-numeric: tabular-nums; }
+.relay-usage-bar { display: block; width: 100%; border-radius: 3px; overflow: hidden; }
+.relay-usage-source { font-size: 12px; margin: 4px 0 0; }
+.usage-track { fill: var(--grid); }
+.usage-fill { fill: var(--ok); }
+.relay-usage-row.warn .usage-fill, .relay-gauge.warn .usage-fill { fill: var(--warn); }
+.relay-usage-row.error .usage-fill, .relay-gauge.error .usage-fill { fill: var(--bad); }
+.relay-gauge { display: flex; align-items: center; gap: 6px; padding: 3px 8px; border: 1px solid var(--grid); border-radius: 999px; background: none; color: var(--dim); font-size: 11px; cursor: pointer; font-variant-numeric: tabular-nums; }
+.relay-gauge:hover { color: var(--text); }
+.relay-gauge.warn { color: var(--warn); border-color: var(--warn); }
+.relay-gauge.error { color: var(--bad); border-color: var(--bad); }
+.relay-gauge-bar { display: block; border-radius: 3px; overflow: hidden; }
 .phone-qr { padding: 12px 0 0; }
 .phone-qr svg { display: block; background: #fff; shape-rendering: crispEdges; }
 /* to-do #290: Settings, Bridge: each setting with where its value comes from and when it applies; Restart bridge; the rest */
@@ -668,3 +686,14 @@ button.attach:disabled { opacity: .5; cursor: default; }
 .bridge-more { margin: 12px 0 0; font-size: 13px; }
 .bridge-more summary { cursor: pointer; color: var(--dim); }
 .bridge-ro { margin: 4px 0 0; overflow-wrap: anywhere; }
+/* to-do #352: Settings, Profiles (first): one row per bridge, the live one marked; its form under it; the header chip */
+.settings-profile { border: 1px solid var(--grid); border-radius: 8px; padding: 8px 10px; margin: 0 0 8px; }
+.settings-profile.live { border-color: var(--accent); }
+.settings-profile-head { display: flex; flex-direction: column; gap: 2px; margin: 0 0 6px; overflow-wrap: anywhere; }
+.settings-profile-name { font-weight: 600; }
+.settings-form { display: flex; flex-direction: column; gap: 8px; margin: 8px 0 0; }
+.settings-field { display: flex; flex-direction: column; gap: 4px; }
+.settings-field input { background: var(--panel2); color: var(--text); border: 1px solid var(--grid); border-radius: 6px; padding: 6px 8px; min-width: 0; }
+.chip.danger { color: var(--bad); border-color: var(--bad); }
+.profile-chip { max-width: 160px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+@media (pointer: coarse) { .settings-actions .chip, .settings-actions .send, .profile-chip, .settings-field input { min-height: 44px; } }

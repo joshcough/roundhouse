@@ -35,6 +35,7 @@ import Component.JiraPanel as JiraPanel
 import Bridge.Types.Status (Hold, QuestionCard, Status, decodeStatus)
 import Bridge.Types.Phone (decodeQr)
 import Bridge.Types.BridgeSettings (BridgeSettings, decodeBridgeSettings)
+import Bridge.Types.Shell (Shell, adminMessage, browserShell, closedMessage, decodeAdminEvent, decodeShellEvent, helloMessage, prefMessage, profileMessage)
 import Bridge.Types.Thread (ThreadRow, decodeThread)
 import Bridge.Types.Todo (Todo, TodoCounts, canTick, decodeTodo, decodeTodosPage, handActions, stepAt)
 import CSS.Class (cls, clsIf)
@@ -225,6 +226,11 @@ type State =
   , bridgeUrl :: Maybe String
   , bridgeRestarting :: Maybe Number -- when Restart bridge was pressed
   , settingsOpen :: Boolean -- the Settings sheet (the header gear, msgs #456 / #458)
+  -- | Settings, Profiles and This device (to-do #352): the shell's state (the app's, or a browser's one profile), the
+  -- | open profile form, and the profile whose Delete is asking
+  , shell :: Shell
+  , profileForm :: Maybe Settings.ProfileForm
+  , removing :: Maybe String
   , images :: Map String String
   , zoomed :: Array String
   , drawnAt :: Map String Number
@@ -374,6 +380,9 @@ initialState i =
   , bridgeUrl: Nothing
   , bridgeRestarting: Nothing
   , settingsOpen: false
+  , shell: browserShell
+  , profileForm: Nothing
+  , removing: Nothing
   , images: M.empty
   , zoomed: []
   , drawnAt: M.empty
@@ -480,13 +489,14 @@ header s =
             _ -> HH.text ""
         ]
     , Settings.usageGauge (settingsView s)
+    , Settings.profileChip (settingsView s)
     , Settings.gearButton (settingsView s)
     , HH.button [ cls [ "help-btn" ], HP.type_ HP.ButtonButton, HE.onClick \_ -> ToggleKeys, testId "board.keys", HP.title "Keys (?)" ] [ HH.text "?" ]
     ]
 
 -- | The header's gear and the Settings sheet (Component.Settings): what they draw from the state.
 settingsView :: State -> Settings.SettingsView
-settingsView s = { phone: s.status >>= _.phone, phoneQr: s.phoneQr, phoneError: s.phoneError, open: s.settingsOpen, bridge: s.bridge, bridgeError: s.bridgeError, bridgeUrl: s.bridgeUrl, restarting: isJust s.bridgeRestarting, native: s.native, now: s.now }
+settingsView s = { phone: s.status >>= _.phone, phoneQr: s.phoneQr, phoneError: s.phoneError, open: s.settingsOpen, bridge: s.bridge, bridgeError: s.bridgeError, bridgeUrl: s.bridgeUrl, restarting: isJust s.bridgeRestarting, native: s.native, now: s.now, shell: s.shell, profileForm: s.profileForm, removing: s.removing }
 
 -- | The lane bar: one chip per lane, always all four in the same place (on = on screen). A chip SHOWS its lane
 -- | (un-hidden, and it takes the last place when not all fit). When every shown lane fits, a chip whose lane is on
@@ -947,6 +957,7 @@ handleAction = case _ of
       f <- liftEffect Native.features
       H.modify_ _ { speak = f.dictation, attachMenu = f.attach }
       void $ H.subscribe (HQE.eventListener (EventType "nr-native") (Window.toEventTarget win) (Just <<< NativeEvent))
+      liftEffect (Native.post helloMessage) -- to-do #352: the app answers with its profiles and switches (a `shell` event)
     void $ H.subscribe (HQE.eventListener (EventType "resize") (Window.toEventTarget win) (const (Just Resized)))
     liftEffect Pictures.guardDrops -- a file dropped off the chat pane never replaces the board
     applyWidths
@@ -1398,6 +1409,11 @@ handleAction = case _ of
   NativeEvent e | Just pics <- decodeAttachEvent (Native.eventDetail e) -> do -- the app's attach menu: as if picked here
     fs <- liftEffect (Pictures.nativeFiles pics)
     addShots fs
+  NativeEvent e | Just sh <- decodeShellEvent (Native.eventDetail e) -> H.modify_ _ { shell = sh } -- to-do #352: the app's profiles and switches
+  NativeEvent e | Just a <- decodeAdminEvent (Native.eventDetail e) -> do -- a signed Bridge change came back
+    H.modify_ \st -> st { bridgeError = a.error, bridgeUrl = if isNothing a.error then Nothing else st.bridgeUrl, bridgeRestarting = if a.restarting then Just st.now else st.bridgeRestarting }
+    handleAction BridgeLoad
+    round [ PollStatus ]
   NativeEvent e -> for_ (decodeNativeEvent (Native.eventDetail e)) \d -> do
     s <- H.get
     H.modify_ _ { listening = d.listening, refining = d.refining, dictNote = d.note, micPending = Nothing }
@@ -1432,15 +1448,19 @@ handleAction = case _ of
       Left e -> H.modify_ _ { phoneError = Just (errorText e) }
     round [ PollStatus ]
   PhoneForget id -> do
-    r <- phoneForget id
-    H.modify_ _ { phoneQr = Nothing, phoneError = either (Just <<< errorText) (const Nothing) r }
-    round [ PollStatus ]
+    nat <- H.gets _.native
+    if nat then liftEffect (Native.post (adminMessage "forget" { key: "", value: Nothing, id })) -- the app signs it (Face ID)
+    else do
+      r <- phoneForget id
+      H.modify_ _ { phoneQr = Nothing, phoneError = either (Just <<< errorText) (const Nothing) r }
+      round [ PollStatus ]
   PhoneHideQr -> H.modify_ _ { phoneQr = Nothing }
   ToggleSettings -> do
     open <- H.gets (not <<< _.settingsOpen)
-    H.modify_ _ { settingsOpen = open, keysOpen = false }
+    H.modify_ _ { settingsOpen = open, keysOpen = false, profileForm = Nothing, removing = Nothing }
     liftEffect (focusById (if open then "settings-close" else "settings-btn"))
     when open (handleAction BridgeLoad)
+    unless open settingsClosed
   BridgeLoad -> do
     r <- getJson "../v1/bridge/settings"
     case r <#> decodeBridgeSettings of
@@ -1454,10 +1474,40 @@ handleAction = case _ of
     t <- H.gets _.bridgeUrl
     for_ t \u -> bridgeSave "phoneRelayUrl" (fromString u)
   BridgeRestart -> do
-    r <- bridgeRestart
-    case r of
-      Right _ -> H.modify_ \st -> st { bridgeRestarting = Just st.now, bridgeError = Nothing }
-      Left e -> H.modify_ _ { bridgeError = Just (errorText e) }
+    nat <- H.gets _.native
+    if nat then liftEffect (Native.post (adminMessage "restart" { key: "", value: Nothing, id: "" })) else bridgeRestartHere
+  ProfileUse id -> do
+    liftEffect (Native.post (profileMessage "switch" { id, name: "", url: "", token: Nothing }))
+  ProfileFormOpen mode id -> H.modify_ \st ->
+    let
+      p = find (\q -> q.id == id) st.shell.profiles
+    in
+      st { removing = Nothing, profileForm = Just { mode, id, name: maybe "" _.name p, url: maybe "" _.url p, token: Nothing } }
+  ProfileField k t -> H.modify_ \st -> st
+    { profileForm = st.profileForm <#> \f -> case k of
+        "name" -> f { name = t }
+        "url" -> f { url = t }
+        _ -> f { token = Just t }
+    }
+  ProfileCancel -> H.modify_ _ { profileForm = Nothing }
+  ProfileSave -> do
+    f0 <- H.gets _.profileForm
+    for_ f0 \f -> do
+      let action = case f.mode of
+            "direct" -> "addDirect"
+            "relay" -> "addRelay"
+            _ -> "edit"
+      liftEffect (Native.post (profileMessage action { id: f.id, name: f.name, url: f.url, token: f.token }))
+      H.modify_ _ { profileForm = Nothing }
+  ProfileRemoveAsk id -> H.modify_ _ { removing = if id == "" then Nothing else Just id }
+  ProfileRemove id -> do
+    liftEffect (Native.post (profileMessage "remove" { id, name: "", url: "", token: Nothing }))
+    H.modify_ _ { removing = Nothing }
+  ProfilePair id -> do
+    liftEffect (Native.post (profileMessage "pair" { id, name: "", url: "", token: Nothing }))
+    H.modify_ _ { profileForm = Nothing }
+  ProfileTest -> liftEffect (Native.post (profileMessage "test" { id: "", name: "", url: "", token: Nothing }))
+  PrefToggle key on -> liftEffect (Native.post (prefMessage key on))
   HoldDecide id allow -> do
     s <- H.get
     when (s.status <#> _.macConfirm # fromMaybe false) $ for_ (find (\h -> h.id == id) (openHolds s)) \_ -> decide id allow
@@ -1506,8 +1556,9 @@ key = case _ of
   Escape -> do
     s <- H.get
     if s.settingsOpen && isNothing s.dockDrag then do -- the Settings sheet closes and the focus goes back to the gear
-      H.modify_ _ { settingsOpen = false }
+      H.modify_ _ { settingsOpen = false, profileForm = Nothing, removing = Nothing }
       liftEffect (focusById "settings-btn")
+      settingsClosed
     else escape s
   Filter -> do
     H.modify_ _ { filterOpen = true }
@@ -1708,8 +1759,30 @@ decide id allow = do
 
 -- | Save one bridge setting (to-do #290); the answer is the settings as they are now. A refusal (a pinned setting, a
 -- | bad address) says why in the Bridge section; the typed address stays for him to fix.
+-- | In the app the change goes to the app, which signs it (Face ID) and answers with an `admin` event (to-do #352).
 bridgeSave :: forall o m. MonadAff m => MonadBridge m => String -> Json -> H.HalogenM State Action () o m Unit
 bridgeSave key v = do
+  nat <- H.gets _.native
+  if nat then liftEffect (Native.post (adminMessage "set" { key, value: Just v, id: "" })) else bridgeSaveHere key v
+
+-- | Settings closed: in the app, a host that shows only Settings (the old-bridge page) closes its sheet; if `#/settings`
+-- | opened it, the hash goes back to the lane, so the next `#/settings` opens it again.
+settingsClosed :: forall o m. MonadAff m => H.HalogenM State Action () o m Unit
+settingsClosed = do
+  s <- H.get
+  h <- liftEffect getHash
+  when (h == "/settings") (liftEffect (setHash ("/" <> paneSlug s.tab)))
+  when s.native (liftEffect (Native.post closedMessage))
+
+bridgeRestartHere :: forall o m. MonadAff m => MonadBridge m => H.HalogenM State Action () o m Unit
+bridgeRestartHere = do
+  r <- bridgeRestart
+  case r of
+    Right _ -> H.modify_ \st -> st { bridgeRestarting = Just st.now, bridgeError = Nothing }
+    Left e -> H.modify_ _ { bridgeError = Just (errorText e) }
+
+bridgeSaveHere :: forall o m. MonadAff m => MonadBridge m => String -> Json -> H.HalogenM State Action () o m Unit
+bridgeSaveHere key v = do
   r <- bridgeSettingsSave key v
   case r of
     Right j -> H.modify_ \st -> st { bridge = maybe st.bridge Just (decodeBridgeSettings j), bridgeError = Nothing, bridgeUrl = if key == "phoneRelayUrl" then Nothing else st.bridgeUrl }
@@ -1803,7 +1876,13 @@ clock = do
 
 readHash :: forall o m. MonadAff m => MonadBridge m => H.HalogenM State Action () o m Unit
 readHash = do
-  h <- liftEffect getHash
+  h0 <- liftEffect getHash
+  -- to-do #352: #/settings opens Settings (the page an app shows for Settings alone, and the app's "open Settings");
+  -- the lane stays as it was
+  when (h0 == "/settings") do
+    open <- H.gets _.settingsOpen
+    unless open (handleAction ToggleSettings)
+  let h = if h0 == "/settings" then "" else h0
   s <- H.get
   let route = stripPrefix (Pattern "/") h >>= parseRoute
   let asked = _.pane <$> route

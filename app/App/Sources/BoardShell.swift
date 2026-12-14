@@ -11,7 +11,7 @@ import RoundhouseUI
 /// board bundled in the app (vendor/Board, the same Roundhouse commit as BridgeChat), loaded from `nr-board://app/board/`.
 /// The page has no network (CSP `connect-src 'none'`) and never sees the token (D2): every bridge call is an `nrBridge`
 /// message that BridgeChat's BoardRelay checks against the app's board route list and sends with the app's headers, the
-/// token and `x-nr-board: app`. Push, Siri, Settings and Allow / Deny stay native.
+/// token and `x-nr-board: app`. Push, Siri and Allow / Deny stay native; Settings are the board's (BoardSettings).
 enum BoardShell {
     static let scheme = "nr-board"
     static let host = "app"
@@ -279,7 +279,12 @@ final class BoardShellPage: NSObject, WKNavigationDelegate, WKUIDelegate {
     /// The page is about to load again or has gone: its dictation ends (the view sets it).
     @ObservationIgnored var onUnload: () -> Void = {}
 
-    init(relay: BoardRelay = BoardRelay(config: BoardShell.relayConfig, viaRelay: RelayBoard.viaRelay), folder: URL? = BoardShell.folder, dictation: Bool = true) {
+    /// Where the page starts: the board, or (BoardSettings.start) the board showing its Settings.
+    @ObservationIgnored let start: URL
+
+    init(relay: BoardRelay = BoardRelay(config: BoardShell.relayConfig, viaRelay: RelayBoard.viaRelay), folder: URL? = BoardShell.folder, dictation: Bool = true,
+         start: URL = BoardShell.start) {
+        self.start = start
         let config = WKWebViewConfiguration()
         config.setURLSchemeHandler(BoardSchemeHandler(folder: folder), forURLScheme: BoardShell.scheme)
         config.websiteDataStore = .default()   // the board's own prefs (lanes, tabs, draft) live in its localStorage
@@ -310,7 +315,18 @@ final class BoardShellPage: NSObject, WKNavigationDelegate, WKUIDelegate {
         onUnload()
         loaded = false
         ShellRouter.shared.run = nil
-        webView.load(URLRequest(url: BoardShell.start))
+        webView.load(URLRequest(url: start))
+    }
+
+    /// Hands Settings' state or a signed change's result to the page (BoardSettings.script). Not held to `loaded`: the
+    /// page's hello can come before didFinish, and an answer that finds no page is dropped by WebKit.
+    func sendSettings(_ d: [String: Any]) {
+        webView.evaluateJavaScript(BoardSettings.script(d), in: nil, in: .page, completionHandler: nil)
+    }
+
+    /// to-do #352: one op from the board's Settings, run by the app's host; what the view does next.
+    func runSettings(_ op: BoardSettings.Op, host: BoardSettingsHost = .shared) async -> BoardSettingsEffect {
+        await host.handle(op) { [weak self] d in self?.sendSettings(d) }
     }
 
     func evaluate(_ js: String) {
@@ -423,7 +439,7 @@ struct BoardWebView: UIViewRepresentable {
 }
 
 /// The app's window on the iPad, the iPhone and a Mac on another machine's bridge: the bundled board inside the safe area
-/// (and above the keyboard), with native pieces bottom-left: the gear (Settings), a capsule when Allow / Deny cards wait
+/// (and above the keyboard), with native pieces bottom-left (no gear: Settings are the board's, to-do #352): a capsule when Allow / Deny cards wait
 /// (opens them in a sheet, as the board's own card buttons do), the Listening capsule with Stop while the app's
 /// dictation runs (step 4), and the token line. RoundhouseUI tokens:
 /// `panel` with a 1px `grid` line, `radius-md`, no shadow; `text` words, `accent` buttons; every target at least 44 pt.
@@ -434,14 +450,11 @@ struct BoardShellView: View {
     @State private var page: BoardShellPage?
     /// The app's dictation for the board's composer (step 4).
     @State private var dictation: BoardDictation?
-    @State private var settings = false
     @State private var cards = false
-    /// The phone relay's sheet (RelayBoard): pairing, the board's switch, Phone approvals.
+    /// The phone relay's sheet (RelayBoard): the camera that pairs a profile (the board's "Relay (scan QR)" and "Pair"),
+    /// and Phone approvals.
     @State private var relay = false
     @ObservedObject private var link = RelayBoard.link
-    @ObservedObject private var profiles = AppProfiles.shared
-    /// Settings' "Add profile › Pair through relay": the relay sheet opens once Settings has closed.
-    @State private var pairAfterSettings = false
     /// P3-R8: a sheet the page asked for takes no touch for its first 0.7 s (a tap already on its way lands on nothing).
     @State private var cardsLocked = false
     /// The board's 📎 (msg #470): the app's own attach menu, with a screenshot of the app taken just before it opened.
@@ -478,16 +491,8 @@ struct BoardShellView: View {
                 RoundhouseTheme.background.ignoresSafeArea(edges: .top)
                 if let page { BoardWebView(page: page) }
             }
+            // to-do #352: no gear and no profile chip here: Settings (Profiles first) and the chip are the board's
             HStack(spacing: 8) {
-                Button { settings = true } label: {
-                    Image(systemName: "gearshape").font(.system(size: 17))
-                        .foregroundStyle(RoundhouseTheme.dim)
-                        .frame(width: 44, height: 44)
-                        .background(chip)
-                        .contentShape(Rectangle())
-                }
-                .accessibilityLabel("Bridge settings")
-                .accessibilityIdentifier("shell.settings")
                 if let words = PermissionCardsView.capsuleWords(asks) {
                     Button { cards = true } label: {
                         Label(words, systemImage: "hand.raised").font(.subheadline.weight(.semibold))
@@ -506,19 +511,20 @@ struct BoardShellView: View {
                     }
                     .accessibilityIdentifier("shell.updateApp")
                 }
-                Button { relay = true } label: {
-                    HStack(spacing: 6) {
-                        Image(systemName: "antenna.radiowaves.left.and.right").font(.system(size: 15))
-                        if !link.prompts.isEmpty { Text("\(link.prompts.count) waiting").font(.subheadline.weight(.semibold)) }
+                if !link.prompts.isEmpty {   // the relay's prompts waiting for Allow / Deny (Face ID)
+                    Button { relay = true } label: {
+                        HStack(spacing: 6) {
+                            Image(systemName: "antenna.radiowaves.left.and.right").font(.system(size: 15))
+                            Text("\(link.prompts.count) waiting").font(.subheadline.weight(.semibold))
+                        }
+                        .foregroundStyle(.white)
+                        .padding(.horizontal, 12).frame(minWidth: 44, minHeight: 44)
+                        .background(RoundedRectangle(cornerRadius: 10).fill(RoundhouseTheme.accent))
+                        .contentShape(Rectangle())
                     }
-                    .foregroundStyle(link.prompts.isEmpty ? RoundhouseTheme.dim : .white)
-                    .padding(.horizontal, 12).frame(minWidth: 44, minHeight: 44)
-                    .background(link.prompts.isEmpty ? AnyView(chip) : AnyView(RoundedRectangle(cornerRadius: 10).fill(RoundhouseTheme.accent)))
-                    .contentShape(Rectangle())
+                    .accessibilityLabel("Device relay, \(link.prompts.count) waiting for your OK")
+                    .accessibilityIdentifier("shell.relay")
                 }
-                .accessibilityLabel(link.prompts.isEmpty ? "Device relay" : "Device relay, \(link.prompts.count) waiting for your OK")
-                .accessibilityIdentifier("shell.relay")
-                ProfileChip { reloadIfChanged() }   // to-do #307: the live profile, and a switch to another
                 if dictation?.listening == true {   // the microphone is never on without a native sign he can stop
                     Button { dictation?.stop() } label: {
                         HStack(spacing: 8) {
@@ -531,8 +537,8 @@ struct BoardShellView: View {
                     .accessibilityLabel("Listening. Stop dictation")
                     .accessibilityIdentifier("shell.listening")
                 }
-                if model.monitor.halt == .token {   // the bridge refused Settings' token (or wants one)
-                    Button { settings = true } label: {
+                if model.monitor.halt == .token {   // the bridge refused the profile's token (or wants one): the board's Settings
+                    Button { page?.evaluate(BoardSettings.openScript) } label: {
                         HStack(spacing: 8) {
                             Text("The bridge wants its token.").foregroundStyle(RoundhouseTheme.text)
                             Text("Open Settings").fontWeight(.semibold).foregroundStyle(RoundhouseTheme.text)
@@ -577,29 +583,9 @@ struct BoardShellView: View {
             page?.attach(datas)
         }
         .cameraCover(isPresented: $showCamera) { d in if let d { page?.attach([d]) } }
-        .sheet(isPresented: $settings, onDismiss: {
-            // A changed address, token or profile: the page starts again (its cursors and rows were the other bridge's, NC-3).
-            if pairAfterSettings { pairAfterSettings = false; relay = true }
-            reloadIfChanged()
-        }) {
-            NavigationStack {
-                ScrollView {
-                    // to-do #307: which bridge is live; a switch reloads the page now, under the sheet
-                    ProfilesView(profiles: profiles, switched: { reloadIfChanged() },
-                                 pairRelay: { pairAfterSettings = true; settings = false }).padding([.horizontal, .top])
-                    BridgeSettingsView(sessionKey: ChatAppHost.sessionKey, defaultURL: ChatAppHost.defaultBridgeURL).padding()
-                        .id(profiles.activeID)
-                    BridgeAdminView(link: link).padding()   // to-do #290: the bridge's own settings and Restart, through the relay with Face ID
-                        .id(profiles.activeID)
-                }
-                .toolbar { ToolbarItem(placement: .confirmationAction) { Button("Done") { settings = false } } }
-            }
-            .settingsPageSizing()
-            .roundhouseTheme(forceDark: true)
-        }
         .sheet(isPresented: $relay, onDismiss: {
-            // the relay switched on or off (or a new profile paired): the page starts again on its new transport, and the
-            // window decides again
+            // a profile paired (or the relay switched on or off): the page starts again on its new transport, and the
+            // window decides again (its cursors and rows were the other bridge's, NC-3)
             reloadIfChanged()
         }) {
             RelaySheet(link: link) { relay = false }
@@ -622,12 +608,20 @@ struct BoardShellView: View {
             let d = BoardDictation.make(refiner: model.refiner)
             d.send = { [weak p] e in p?.send(e) }
             p.onUnload = { [weak d] in d?.cancel() }
-            p.onPushCards = { if !settings { cards = true } }   // his tap on a card's notification
+            p.onPushCards = { if !relay { cards = true } }   // his tap on a card's notification
             p.onNative = { m in
                 switch m {
                 case .cards: openCardsForPage()
                 case .attach: openAttachMenu()
                 case .dictation(let a, let draft): d.handle(a, draft: draft)
+                case .shell(let op):   // to-do #352: the board's Settings
+                    Task { @MainActor in
+                        switch await p.runSettings(op) {
+                        case .reload: reloadIfChanged()
+                        case .scan: reloadIfChanged(); relay = true
+                        case .none, .closed: break
+                        }
+                    }
                 }
             }
             page = p; dictation = d
@@ -635,7 +629,11 @@ struct BoardShellView: View {
         }
         .onDisappear { ShellRouter.shared.run = nil; dictation?.cancel() }
         .onChange(of: scenePhase) {
-            if scenePhase == .active { page?.evaluate(MacShell.refreshScript) }
+            if scenePhase == .active {
+                page?.evaluate(MacShell.refreshScript)
+                // back from iPhone Settings: the board's This device shows the notification permission as it is now
+                if let p = page { Task { @MainActor in _ = await p.runSettings(.hello) } }
+            }
             if scenePhase == .background { dictation?.stop() }   // the microphone never runs behind his back
         }
         // The status pump (R2 of step 1: monitor.active stays false; the board polls its own lanes): push registration, the
@@ -664,10 +662,10 @@ struct BoardShellView: View {
         // the app's own state, not this view's scenePhase: the closure that calls this holds the view from its first
         // appearance, whose environment never changes (C3-1)
         let inFront = { UIApplication.shared.applicationState == .active }
-        guard inFront(), !settings, !cards else { return }
+        guard inFront(), !relay, !cards else { return }
         Task { @MainActor in
             if RelayBoard.on() { await link.refresh() } else { await model.monitor.tick() }   // the relay's prompts, or the bridge's cards
-            guard inFront(), !settings, !cards else { return }
+            guard inFront(), !relay, !cards else { return }
             cardsLocked = true
             cards = true
             try? await Task.sleep(for: .milliseconds(700))
@@ -677,7 +675,7 @@ struct BoardShellView: View {
 
     /// The board's 📎: the screenshot is taken now, before the menu covers anything, so it shows the app as he saw it.
     private func openAttachMenu() {
-        guard UIApplication.shared.applicationState == .active, !settings, !cards, !relay, !attachMenu else { return }
+        guard UIApplication.shared.applicationState == .active, !cards, !relay, !attachMenu else { return }
         attachShot = ScreenCapture.capture()
         attachMenu = true
     }

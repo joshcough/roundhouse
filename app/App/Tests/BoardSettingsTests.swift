@@ -1,0 +1,128 @@
+import XCTest
+import BridgeChat
+@testable import RoundhouseChat
+
+/// to-do #352: the board's Settings, the app's side. The messages the app takes (and the ones it drops), the state it
+/// sends (the profiles it already keeps, never a token), and the ops on its own profiles: switch and add reload the
+/// page, a relay profile opens the camera, Edit and Delete change the list, Close closes a Settings-only sheet.
+@MainActor
+final class BoardSettingsTests: XCTestCase {
+    private var suite = ""
+    private var defaults: UserDefaults!
+    private var store: MemProfiles!
+    private var link: PhoneLink!
+
+    override func setUp() {
+        suite = "board-settings-\(UUID().uuidString)"
+        defaults = UserDefaults(suiteName: suite)
+        store = MemProfiles()
+        link = PhoneLink(store: MemLink(), transport: { _ in NoRelay() })
+    }
+    override func tearDown() { defaults.removePersistentDomain(forName: suite) }
+
+    private func host() -> (BoardSettingsHost, BridgeProfiles) {
+        let p = BridgeProfiles(store: store, defaults: defaults, link: link)
+        return (BoardSettingsHost(profiles: p, link: link, defaults: defaults), p)
+    }
+
+    func testTheMessagesTheAppTakes() {
+        let id = UUID()
+        XCTAssertEqual(BoardNative.message(["v": 1, "op": "shell", "action": "hello"]), .shell(.hello))
+        XCTAssertEqual(BoardNative.message(["v": 1, "op": "settingsClosed"]), .shell(.closed))
+        XCTAssertEqual(BoardSettings.op(["v": 1, "op": "profile", "action": "switch", "id": id.uuidString]), .switchTo(id))
+        XCTAssertEqual(BoardSettings.op(["v": 1, "op": "profile", "action": "addDirect", "name": " Home ", "url": "https://h.test:8787", "token": "t"]),
+                       .addDirect(name: "Home", url: "https://h.test:8787", token: "t"))
+        XCTAssertEqual(BoardSettings.op(["v": 1, "op": "profile", "action": "addRelay", "name": "Work"]), .addRelay(name: "Work"))
+        XCTAssertEqual(BoardSettings.op(["v": 1, "op": "profile", "action": "edit", "id": id.uuidString, "name": "W", "url": ""]),
+                       .edit(id, name: "W", url: nil, token: nil), "no token typed: kept")
+        XCTAssertEqual(BoardSettings.op(["v": 1, "op": "pref", "key": "notifications", "on": false]), .pref(key: "notifications", on: false))
+        XCTAssertEqual(BoardSettings.op(["v": 1, "op": "admin", "action": "set", "key": "phoneRelay", "value": false]), .adminSet(key: "phoneRelay", value: .bool(false)))
+        XCTAssertEqual(BoardSettings.op(["v": 1, "op": "admin", "action": "set", "key": "phoneRelayUrl", "value": NSNull()]), .adminSet(key: "phoneRelayUrl", value: .none))
+        XCTAssertEqual(BoardSettings.op(["v": 1, "op": "admin", "action": "forget", "id": "pid-1"]), .adminForget("pid-1"))
+        XCTAssertEqual(BoardSettings.op(["v": 1, "op": "admin", "action": "restart"]), .adminRestart)
+    }
+
+    func testAnythingElseIsDropped() {
+        XCTAssertNil(BoardSettings.op(["v": 2, "op": "shell", "action": "hello"]))
+        XCTAssertNil(BoardSettings.op(["v": 1, "op": "profile", "action": "switch", "id": "not-a-uuid"]))
+        XCTAssertNil(BoardSettings.op(["v": 1, "op": "profile", "action": "addDirect", "name": "H", "url": "file:///etc/passwd"]))
+        XCTAssertNil(BoardSettings.op(["v": 1, "op": "profile", "action": "addDirect", "name": "H", "url": "mac.local"]))
+        XCTAssertNil(BoardSettings.op(["v": 1, "op": "profile", "action": "addRelay", "name": String(repeating: "n", count: 41)]))
+        XCTAssertNil(BoardSettings.op(["v": 1, "op": "pref", "key": "bridgeToken", "on": true]), "only this device's switches")
+        XCTAssertNil(BoardSettings.op(["v": 1, "op": "admin", "action": "set", "key": "phone relay", "value": true]))
+        XCTAssertNil(BoardSettings.op(["v": 1, "op": "admin", "action": "set", "key": "phoneRelay", "value": ["x"]]))
+        XCTAssertNil(BoardSettings.op(["v": 1, "op": "admin", "action": "forget", "id": "a b"]))
+        XCTAssertNil(BoardSettings.op(["v": 1, "op": "admin", "action": "decide"]))
+    }
+
+    /// The state: the profiles the app already keeps (migration made the first), the live one, never a token.
+    func testTheStateTheBoardDraws() throws {
+        defaults.set("https://mac.tail.test:8787", forKey: BridgeProfiles.urlKey)
+        defaults.set("secret-token", forKey: BridgeProfiles.tokenKey)
+        let (_, p) = host()
+        let d = BoardSettings.state(p, prefs: [.init(key: "dictationMac", label: "Use my Mac", help: "", on: true, status: "")], admin: false, note: "")
+        XCTAssertEqual(d["kind"] as? String, "shell")
+        XCTAssertEqual(d["active"] as? String, p.activeID.uuidString)
+        let rows = try XCTUnwrap(d["profiles"] as? [[String: Any]])
+        XCTAssertEqual(rows.count, 1)
+        XCTAssertEqual(rows[0]["name"] as? String, "mac", "the migrated profile")
+        XCTAssertEqual(rows[0]["kind"] as? String, "direct")
+        XCTAssertEqual(rows[0]["hasToken"] as? Bool, true)
+        let script = BoardSettings.script(d)
+        XCTAssertFalse(script.contains("secret-token"), "the page never sees a token")
+        XCTAssertTrue(script.hasPrefix("window.dispatchEvent(new CustomEvent(\"nr-native\""))
+    }
+
+    func testOpsOnTheAppsProfiles() async {
+        let (h, p) = host()
+        var sent: [[String: Any]] = []
+        let send: ([String: Any]) -> Void = { sent.append($0) }
+        let r1 = await h.handle(.addDirect(name: "Home", url: "https://home.test:8787", token: "t"), send: send)
+        XCTAssertEqual(r1, .reload)
+        XCTAssertEqual(p.active.name, "Home")
+        XCTAssertEqual(defaults.string(forKey: BridgeProfiles.urlKey), "https://home.test:8787")
+        let first = p.profiles[0].id
+        let r2 = await h.handle(.switchTo(first), send: send)
+        XCTAssertEqual(r2, .reload)
+        XCTAssertEqual(p.activeID, first)
+        let r3 = await h.handle(.switchTo(first), send: send)
+        XCTAssertEqual(r3, .none, "already live")
+        XCTAssertEqual((sent.last?["kind"] as? String), "shell", "a change that needs no reload sends the state")
+        let home = p.profiles[1].id
+        _ = await h.handle(.edit(home, name: "House", url: "https://house.test", token: nil), send: send)
+        XCTAssertEqual(p.profiles[1].name, "House")
+        XCTAssertEqual(p.profiles[1].url, "https://house.test")
+        _ = await h.handle(.remove(home), send: send)
+        XCTAssertEqual(p.profiles.count, 1)
+        let r4 = await h.handle(.addRelay(name: "Work"), send: send)
+        XCTAssertEqual(r4, .scan, "a relay profile opens the camera")
+        XCTAssertTrue(p.active.viaRelay)
+        let r5 = await h.handle(.closed, send: send)
+        XCTAssertEqual(r5, .closed)
+    }
+
+    /// With no relay pairing nothing can be signed here: a Bridge change is dropped, and the state says so.
+    func testNoPairingNoAdmin() async {
+        let (h, _) = host()
+        var sent: [[String: Any]] = []
+        _ = await h.handle(.adminSet(key: "phoneRelay", value: .bool(false)), send: { sent.append($0) })
+        XCTAssertFalse(sent.contains { $0["kind"] as? String == "admin" })
+        XCTAssertEqual(sent.last?["admin"] as? Bool, false)
+    }
+}
+
+private final class MemProfiles: BridgeProfileStore {
+    var saved: BridgeProfileList?
+    func load() -> BridgeProfileList? { saved }
+    func save(_ l: BridgeProfileList) throws { saved = l }
+}
+private final class MemLink: PhoneLinkStore {
+    var saved: PhoneLink.Stored?
+    func load() -> PhoneLink.Stored? { saved }
+    func save(_ s: PhoneLink.Stored) throws { saved = s }
+    func clear() { saved = nil }
+}
+private final class NoRelay: RelayTransport, @unchecked Sendable {
+    func post(_ topic: String, _ body: String) async throws {}
+    func poll(_ topic: String, since: String) async throws -> [(id: String, message: String)] { [] }
+}

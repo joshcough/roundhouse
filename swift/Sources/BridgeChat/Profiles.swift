@@ -154,6 +154,28 @@ public final class BridgeProfiles: ObservableObject {
         list.profiles.removeAll { $0.id == id }; persist()
     }
 
+    /// The board's Edit (to-do #352): a new name, and for a direct profile a new address and token (nil keeps each).
+    /// The live profile's address and token go where the app reads them (UserDefaults), then into its copy. Returns
+    /// whether the live profile's address or token changed (the caller reloads its page).
+    @discardableResult
+    public func update(_ id: UUID, name: String?, url: String?, token: String?) -> Bool {
+        guard let i = list.profiles.firstIndex(where: { $0.id == id }) else { return false }
+        if let name { rename(id, to: name) }
+        let u = url?.trimmingCharacters(in: .whitespacesAndNewlines), t = token?.trimmingCharacters(in: .whitespacesAndNewlines)
+        if id == list.active {
+            capture()
+            let before = (list.profiles[i].url, list.profiles[i].token)
+            if let u { set(Self.urlKey, u) }
+            if let t { set(Self.tokenKey, t) }
+            capture()
+            return before != (list.profiles[i].url, list.profiles[i].token)
+        }
+        if let u { list.profiles[i].url = u }
+        if let t { list.profiles[i].token = t }
+        persist()
+        return false
+    }
+
     func uniqueName(_ name: String, fallback: String, except: UUID? = nil) -> String {
         let base = name.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty ? fallback : name.trimmingCharacters(in: .whitespacesAndNewlines)
         let taken = Set(list.profiles.filter { $0.id != except }.map { $0.name.lowercased() })

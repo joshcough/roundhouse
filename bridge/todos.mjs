@@ -58,11 +58,12 @@
 //   does not come back). Served on open rows: links [{change, label}] and ended {change, label, state}.
 // Sources (docs/plans/2026-12-10-todo-sources.md): a row is `source` "quick" (absent: every row the CLI or a person adds),
 // "issue" (an issue assigned to him on a forge) or "plan" (a `- [ ]` line in a repo's docs/plans/*.md at origin/main).
-//   "ci" (docs: tools/todo-sources-poll.mjs): a workflow whose newest finished run on main is red, ext
-//   ci:github:<owner/repo>:<workflow id>, always kind for-claude; it is done when that workflow's next finished run is green.
+//   "ci" (docs: tools/ci-watch.mjs, the CI watcher): a workflow whose newest finished run on a branch is red, ext
+//   ci:github:<owner/repo>:<workflow id>:<branch>, kind for-claude (ci:github:billing, the minutes-used-up row: for-you);
+//   it is done when that workflow's next finished run on that branch is green, or the branch is gone.
 //   It may be deleted by hand (its workflow or repo gone, so no green run will come); never ticked by hand.
 //   External rows (issue, plan, ci) are written only by todosSync (POST /v1/todos/sync, this Mac only: the CLI's
-//   --todo-sync-file, run by tools/todo-sources-poll.mjs) and carry ext (the stable key: issue:github:owner/repo#12,
+//   --todo-sync-file, run by tools/todo-sources-poll.mjs and tools/ci-watch.mjs) and carry ext (the stable key: issue:github:owner/repo#12,
 //   plan:<repo>:<path>:<hash>), repo, and url (issues) or path + line (plans). Their title is the source's; the apps show a
 //   link, not a box: done, undo, delete and foryou are refused (400). They are done when the source says so: the sync
 //   file names a row done (a `- [x]` line), or leaves out a row of a source + repo it lists (doneBy "source").
@@ -143,13 +144,12 @@ export const TODOS_OPEN_MAX = 200;
 export const TODOS_DONE_MAX = 200;
 export const TODO_TITLE_MAX = 300;
 export const TODO_DETAIL_MAX = 8 * 1024;
-export const TODO_APPEND_MAX = 2 * 1024; // one --todo-append
 export const RESULT_NOTE = "A result: a record, not a to-do";
 export const TODO_KINDS = ["for-you", "result", "for-claude", "open"];
 // A kind stored by an older bridge (state files written before the rename): read as the current one, never accepted from a client.
 const STORED_KINDS = {"for-josh": "for-you"};
 const KIND_ALIASES = {"for-me": "for-you", "for-ai": "for-claude", "undecided": "open"};
-export const TODO_ACTIONS = ["done", "undo", "delete", "foryou", "dismiss", "block", "unblock", "order", "closes", "decide", "seen", "priority", "start", "notbefore", "image", "step", "append"];
+export const TODO_ACTIONS = ["done", "undo", "delete", "foryou", "dismiss", "block", "unblock", "order", "closes", "decide", "seen", "priority", "start", "notbefore", "image", "step"];
 export const TODO_PRIORITIES = ["high", "normal", "low"];
 const PRIORITY_RANK = {high: 0, low: 2}; // absent or "normal": 1
 export const todoPriorityRank = t => t && Object.hasOwn(PRIORITY_RANK, t.priority) ? PRIORITY_RANK[t.priority] : 1;
@@ -190,7 +190,7 @@ export function notBeforeText(ms, now = Date.now()) {
 // Whether the row's not-before time is still ahead (to-do #211).
 export const todoNotYet = (t, now = Date.now()) => !!t && !t.done && +t.notBefore > now;
 export const TODO_SEEN_MAX = 250; // ids in one Mark all seen (todosSeen)
-export const TODO_LOCAL_ACTIONS = ["block", "unblock", "order", "closes", "decide", "start", "notbefore", "image", "append"]; // append: a watcher adds to its own row (--todo-append); decide: the asking Claude closes its own note question (--question-close), never a web page or an app; // this Mac only (server.mjs localCallerError); unblock is also
+export const TODO_LOCAL_ACTIONS = ["block", "unblock", "order", "closes", "decide", "start", "notbefore", "image"]; // decide: the asking Claude closes its own note question (--question-close), never a web page or an app; // this Mac only (server.mjs localCallerError); unblock is also
 // open to the apps' "Move to ready" on a bridge with a tailnet decision listener (server.mjs todoActionError)
 export const TODO_ORDER_MAX = 9999;
 export const TODO_IMAGES_MAX = 10; // pictures on one row (to-do #212)
@@ -302,12 +302,6 @@ const dotted = s => s.split("/").some(x => x === "..") || /\.\.|\/\/|^-/.test(s)
 // site (should-fix 17). One that does not parse is refused too.
 const hasUserinfo = s => { try { const u = new URL(s); return !!(u.username || u.password) || /^https?:\/\/[^/?#]*@/i.test(s); } catch (err) { return true; } };
 
-// The last bytes of s, at most max, never splitting a character.
-function tailBytes(s, max) {
-  const chars = [...s]; let out = "", n = 0;
-  for (let i = chars.length - 1; i >= 0; i--) { const b = Buffer.byteLength(chars[i]); if (n + b > max) break; out = chars[i] + out; n += b; }
-  return out;
-}
 const fail = (code, message) => Object.assign(new Error(message), {code});
 // UTF-8 bytes at most, never splitting a character; an ellipsis marks the cut.
 function clip(s, max) {
@@ -589,18 +583,6 @@ export function todosAct(box, id, action, now = Date.now(), body = {}, findAgent
     if (!fresh.length) return {todo: t, changed: false};
     if (had.length + fresh.length > TODO_IMAGES_MAX) throw fail(400, "#" + t.id + " has " + had.length + " pictures; at most " + TODO_IMAGES_MAX + " on a row");
     t.images = [...had, ...fresh];
-    t.rev = ++box.last;
-    return {todo: t, changed: true};
-  }
-  if (action === "append") { // --todo-append (tools/ci-watch.mjs): text added to an open row's detail, a blank line before it
-    if (t.done) throw fail(400, "#" + t.id + " is done; nothing is appended to a done row");
-    if (todoIsExternal(t) || t.source === "question") throw fail(400, "#" + t.id + " comes from its " + t.source + "; its detail is the source's");
-    if (t.why || t.steps || t.doneWhen) throw fail(400, "#" + t.id + " has why / steps; append goes on a row with a plain detail");
-    const text = String(body && body.text == null ? "" : body.text).replace(/\r\n?/g, "\n").replace(/^\n+|\s+$/g, "");
-    if (!text) throw fail(400, "append needs the text: --todo-append " + t.id + " \"text\"");
-    const all = (t.detail ? t.detail + "\n\n" : "") + clip(text, TODO_APPEND_MAX);
-    // too long: the start (what the row is) and the newest end stay, the middle goes
-    t.detail = Buffer.byteLength(all) <= TODO_DETAIL_MAX ? all : clip(all, TODO_DETAIL_MAX / 2) + "\n…\n" + tailBytes(all, TODO_DETAIL_MAX / 2 - 16);
     t.rev = ++box.last;
     return {todo: t, changed: true};
   }
@@ -1341,7 +1323,7 @@ export function todosSync(box, b, now = Date.now()) {
     rows.push(out);
   });
   const work = structuredClone(box), res = {added: [], updated: [], done: [], reopened: []};
-  const note = source === "issue" ? "closed in its issue" : source === "ci" ? "green again on main" : "ticked or gone in its plan";
+  const note = source === "issue" ? "closed in its issue" : source === "ci" ? "green again, or its branch is gone" : "ticked or gone in its plan";
   const byExt = new Map(work.todos.filter(t => t.ext).map(t => [t.ext, t]));
   for (const r of rows) {
     let t = byExt.get(r.ext);

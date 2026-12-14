@@ -582,10 +582,9 @@ export function watcherArgs(argv, cmd) {
 //                                                 or closed), agent:<id>:done. Any one holding
 //                                                 ticks it on the bridge's settle loop (doneBy auto). No check:<command>, on purpose.
 //   --todo-closes-on <id> <list>|none             set (replace) or clear a row's closes-on (this Mac only)
-//   --todo-append <id> "<text>"                   add text to an open row's plain detail (this Mac only; tools/ci-watch.mjs)
 //   --todo-list [--all] [--ready] [--kind <kind>] open ones, ready ones first (--all: done ones too; --ready: blocked ones
 //                                                 left out; --kind: one kind). A blocked row ends " · waits on #52, agent "…"".
-//   --todo-sync-file <path>                       {source: issue|plan|ci, repos, rows} (tools/todo-sources-poll.mjs): the
+//   --todo-sync-file <path>                       {source: issue|plan|ci, repos, rows} (tools/todo-sources-poll.mjs, tools/ci-watch.mjs): the
 //              rows of that source, upserted by ext; a row of a listed repo left out is done (todos.mjs todosSync)
 // The --step and --step-input words of a --todo-add line in the order typed (to-do #295, msg #460): [{text, input?}], an
 // input naming the value the step before it asks for. Throws on an input with no step before it, or two on one step.
@@ -669,11 +668,6 @@ export function todoArgs(argv, cmd, place = todoGitPlace, cwd = process.cwd()) {
   }
   const action = cmd.slice("--todo-".length);
   if (action === "image") return {method: "POST", path: "/v1/todos/" + id + "/action", body: {action}, uploads: P.list.slice(1)}; // to-do #212
-  if (action === "append") { // a watcher's repeat on its own open row (tools/ci-watch.mjs); this Mac only
-    const text = String(P.list[1] == null ? "" : P.list[1]).trim();
-    if (!text) throw new Error("--todo-append needs the text: --todo-append " + id + " \"ran red again: <link>\"");
-    return {method: "POST", path: "/v1/todos/" + id + "/action", body: {action, text}};
-  }
   if (action === "step") { // to-do #295: tick (or --undo un-tick) one step; the last one closes the row
     const n = String(P.list[1] == null ? "" : P.list[1]).replace(/^#/, "");
     if (!/^\d+$/.test(n) || +n < 1) throw new Error("--todo-step needs the step's number: --todo-step " + id + " 2 [--undo]");

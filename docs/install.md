@@ -65,6 +65,9 @@ The rest of this guide is the reference: what each step does by hand, and the op
 - `zsh` and `curl` (both come with macOS).
 - Optional, native app only: Xcode 27.2 or newer with the iOS platform installed, and `brew install xcodegen`.
 - Optional, phone or iPad away from home: Tailscale on the Mac and the device.
+- Optional, the board's Compact button: `brew install tmux`, then start Claude with `bin/roundhouse-claude` (or
+  `bin/agent-console`), which runs it inside tmux. Without tmux there is no button and everything else works
+  ([compact.md](compact.md)).
 
 ## 2. Clone the repo
 
@@ -209,6 +212,11 @@ mkdir -p ~/.config/agent-console
 cp "$SRC/roundhouse/bin/agent-console.example" ~/.config/agent-console/profiles   # then edit port, label, folder
 agent-console --dry-run                              # prints what it would do
 ```
+
+With tmux installed it runs `claude` inside a tmux session (`roundhouse-<profile>`), so the board can compact it
+([compact.md](compact.md)). `tmux = off` in a profile runs it directly. To keep your own alias instead, point it at
+`bin/roundhouse-claude`, which takes the same arguments as `claude`:
+`alias claude-home='CLAUDE_CONFIG_DIR=$HOME/.claude-home ~/src/roundhouse/bin/roundhouse-claude'`.
 
 ## 5. Optional extras
 

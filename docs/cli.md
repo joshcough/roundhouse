@@ -87,6 +87,6 @@ Flags every command takes: `--port`, `--host`, `--token`, `--claude`, `--no-clau
 - `--feedback-flush [--state-dir <dir>]`
 - `--worktree-sweep <repo> [--apply]`
 - `--help`
-- `--serve [--repo <dir>] [--jobs-dir <dir>] [--keep-hours <h>] [--state-dir <dir>] [--web <open|none>] [--board-page <on|off>] [--model <m>] [--compact-at <n>] [--upstream <name=url>]... [--awake <on|off>] [--mac-confirm] [--mac-notify <on|off>] [--rotate-board-key] [--agent-show-after <seconds>]`
+- `--serve [--repo <dir>] [--jobs-dir <dir>] [--keep-hours <h>] [--state-dir <dir>] [--web <open|none>] [--board-page <on|off>] [--model <m>] [--compact-at <n>] [--upstream <name=url>]... [--awake <on|off>] [--mac-confirm] [--mac-notify <on|off>] [--compact-when-done] [--rotate-board-key]`
 
 With no command at all, the line is the server's (`--serve`), as the launch agents run it.

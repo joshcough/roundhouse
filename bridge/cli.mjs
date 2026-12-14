@@ -36,8 +36,8 @@ export const SERVE_FLAGS = {
   "--repo": V({arg: "dir"}), "--jobs-dir": V({arg: "dir"}), "--keep-hours": V({arg: "h"}), "--state-dir": V({arg: "dir"}), "--web": V({arg: "open|none"}),
   "--board-page": V({arg: "on|off"}), "--model": V({arg: "m"}), "--compact-at": V({arg: "n"}), "--upstream": V({arg: "name=url", repeat: true}),
   "--awake": V({arg: "on|off"}), "--mac-confirm": B, "--mac-notify": V({arg: "on|off"}),
+  "--compact-when-done": B, // the main Claude compacts when all work is finished (bridge/compact.mjs; only inside tmux)
   "--rotate-board-key": B, // a new board key at this start (bridge/board.mjs boardKeyAt; #141)
-  "--agent-show-after": V({arg: "seconds"}), // how long a new automatic agent row stays unlisted (bridge/settings.mjs agentShowAfter; to-do #517)
 };
 
 // name → {pos: [{name, type?, required?, rest?}], flags, text?: the positional that may be left out when --image is given}

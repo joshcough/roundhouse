@@ -73,6 +73,7 @@ data Action
   | PhonePair -- phone approvals (Bridge.Types.Phone): show a pairing QR code
   | PhoneForget String -- that device's id ("" for an older bridge's one device)
   | PhoneHideQr
+  | CompactSession -- the header's Compact (to-do #516): POST /v1/session/compact
   | ToggleSettings -- the header gear opens or closes the Settings sheet (Component.Settings)
   | BridgeLoad -- Settings, Bridge (to-do #290): read GET /v1/bridge/settings
   | BridgeToggle String Boolean -- turn a bool setting on or off

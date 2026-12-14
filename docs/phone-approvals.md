@@ -353,7 +353,7 @@ The chat turn's `x-nr-song` and `x-nr-job` ride in the rpc as fields (`rpc(..., 
 The board's Settings (the gear) has a **Bridge** section, and the app's Settings has the same: **Approve Claude's
 requests from my device** (`--phone-relay`), **Use the whole app from my device (through the relay)**
 (`--phone-relay-board`), **Relay server** (`--phone-relay-url`), **Show new agents and jobs after**
-(`--agent-show-after <seconds>`, `BRIDGE_AGENT_SHOW_AFTER_S`; At once, 5, 10, 30 or 60 s, default 10: how long a new
+(`BRIDGE_AGENT_SHOW_AFTER_S`; At once, 5, 10, 30 or 60 s, default 10: how long a new
 automatic agent or background job stays off the board, so quick ones don't flash by) and **Approve requests on this
 board (a Mac pop-up double-checks each one)** (`--mac-confirm`), each with one grey line of what it does, the rest of the bridge's settings
 read-only, and **Restart bridge**. The words (label and help line) come from the bridge (`BRIDGE_SETTINGS` in

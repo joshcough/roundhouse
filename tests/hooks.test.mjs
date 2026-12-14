@@ -32,7 +32,7 @@ const noTraffic = b => b.srv.requests.length === 0;
 test("SessionStart: registers the session, injects the brief (real one < 10,000 chars), tells the AI what to do", async t => {
   const sb = sandbox(), b = await fakeBridge(t);
   assert.ok(readFileSync(BRIEF_FILE, "utf8").length < 10000, "the brief file alone is under 10,000 characters");
-  const r = await run(fixture("session-start", sb), hookEnv(sb, {BRIDGE_URL: b.srv.url, TMUX_PANE: "%7"}));
+  const r = await run(fixture("session-start", sb), hookEnv(sb, {BRIDGE_URL: b.srv.url, TMUX_PANE: "%7", TMUX: "/private/tmp/tmux-501/default,4242,0"}));
   assert.equal(r.code, 0);
   const o = hookOut(r);
   assert.equal(o.hookEventName, "SessionStart");
@@ -41,7 +41,7 @@ test("SessionStart: registers the session, injects the brief (real one < 10,000 
   assert.match(o.additionalContext, /YOU ARE THE ONE AI/);
   assert.match(o.additionalContext, /term-watch\.sh/);
   const reg = b.srv.requests.find(x => x.path === "/v1/ai-session");
-  assert.equal(reg.json.pid, process.pid, "the hook's parent (this test) is the pid the bridge checks for busy"); assert.deepEqual({...reg.json, pid: undefined}, {session: "sess-ai-1", terminal: "%7", pid: undefined}, "the tab id goes with the registration; never a takeover");
+  assert.equal(reg.json.pid, process.pid, "the hook's parent (this test) is the pid the bridge checks for busy"); assert.deepEqual({...reg.json, pid: undefined, source: undefined}, {session: "sess-ai-1", terminal: "%7", pid: undefined, source: undefined, tmux: {socket: "/private/tmp/tmux-501/default", pane: "%7"}}, "the tab id goes with the registration (and the tmux pane, for Compact: to-do #516); never a takeover");
 });
 
 test("SessionStart: clear and compact register the same way (the tab id, no takeover: the bridge decides); a 409 says do NOT start a watcher", async t => {
@@ -49,7 +49,7 @@ test("SessionStart: clear and compact register the same way (the tab id, no take
   const tab = {TMUX_PANE: "", ITERM_SESSION_ID: "w0t1p0:ABC", TERM_SESSION_ID: "w0t1p0:ABC"};
   await run(fixture("session-start", sb, {source: "clear", session_id: "sess-new"}), hookEnv(sb, {BRIDGE_URL: b.srv.url, ...tab}));
   await run(fixture("session-start", sb, {source: "compact"}), hookEnv(sb, {BRIDGE_URL: b.srv.url, ...tab, ITERM_SESSION_ID: "", TERM_SESSION_ID: ""}));
-  assert.deepEqual(b.srv.requests.filter(x => x.method === "POST").map(x => ({...x.json, pid: undefined})), [{session: "sess-new", terminal: "w0t1p0:ABC", pid: undefined}, {session: "sess-ai-1", terminal: "", pid: undefined}]);
+  assert.deepEqual(b.srv.requests.filter(x => x.method === "POST").map(x => ({...x.json, pid: undefined})), [{session: "sess-new", terminal: "w0t1p0:ABC", pid: undefined, source: "clear"}, {session: "sess-ai-1", terminal: "", pid: undefined, source: "compact"}], "the source tells the bridge a compaction happened (to-do #516); no tmux, no pane");
   b.s.register = 409;
   const r = await run(fixture("session-start", sb), hookEnv(sb, {BRIDGE_URL: b.srv.url}));
   assert.match(hookOut(r).additionalContext, /ANOTHER AI SESSION IS LIVE \(another AI session is live \(started 9:00 AM\)\)/);

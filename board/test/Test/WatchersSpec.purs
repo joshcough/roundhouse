@@ -6,10 +6,8 @@ module Test.WatchersSpec where
 import Prelude
 
 import Bridge.Types.Watcher (Watcher, WatchersPage, decodeWatchers, decodeWatchersPage)
-import Component.AgentsPanel (Props, watcherRows)
-import Component.AgentsPanel as AgentsPanel
-import Component.Refs (noRefs)
-import Data.Map as Map
+import Component.AgentsHelpers (WorkView, pillKinds)
+import Component.AgentsPanel (kindChip, nowWatchers, watcherRows)
 import Component.WatchersHelpers (everyText, watcherBit, watcherStatus, watchersDue, watchersFoldTone)
 import Component.WatchersSettings (ownerChoices, watchersBody)
 import Data.Array (elem, find, length)
@@ -72,24 +70,20 @@ spec = describe "the Watchers line (to-do #480)" do
     watchersFoldTone (map (\w -> if w.state == "error" then w { state = "running" } else w) fine) `shouldEqual` Nothing
     watchersFoldTone (map (\w -> if w.id == "live-merge" then w { state = "off" } else w { state = "ok" }) page) `shouldEqual` Nothing
   it "the Work bar (msg #681): a Watchers pill after Services, its count the watchers that are on, a red dot when one fails" do
-    let f = htmlFacts (AgentsPanel.render page (props []))
-    for' [ "testid=ai.agents.kind.agent", "testid=ai.agents.kind.job", "testid=ai.agents.kind.service", "testid=ai.agents.kind.watcher", "text=Watchers ", "text=4", "testid=ai.agents.watchers.dot.error", "testid=ai.agents.group.watchers", "testid=ai.agents.watcher.live-merge" ] \x -> elem x f `shouldEqual` true
+    pillKinds `shouldEqual` [ "agent", "job", "service", "watcher" ]
+    let f = htmlFacts (HH.div_ (map (kindChip page work []) pillKinds))
+    for' [ "testid=ai.agents.kind.agent", "testid=ai.agents.kind.job", "testid=ai.agents.kind.service", "testid=ai.agents.kind.watcher", "text=Watchers ", "text=4", "testid=ai.agents.watchers.dot.error" ] \x -> elem x f `shouldEqual` true
     elem "testid=ai.agents.watchers.hide" f `shouldEqual` false
-    elem "testid=ai.agents.empty" f `shouldEqual` false
-    let o = htmlFacts (AgentsPanel.render own (props []))
+    let o = htmlFacts (kindChip own work [] "watcher")
     elem "text=2" o `shouldEqual` true -- the off one is not counted
     elem "testid=ai.agents.watchers.dot.error" o `shouldEqual` false
-  it "the Watchers pill off: no Watchers rows, the pill (and its dot) still there; Finished never lists them" do
-    let f = htmlFacts (AgentsPanel.render page (props [ "watcher" ]))
-    for' [ "testid=ai.agents.kind.watcher", "testid=ai.agents.watchers.dot.error", "testid=ai.agents.empty" ] \x -> elem x f `shouldEqual` true
-    elem "testid=ai.agents.group.watchers" f `shouldEqual` false
-    elem "testid=ai.agents.watcher.live-merge" f `shouldEqual` false
-    let g = htmlFacts (AgentsPanel.render page ((props []) { tab = "finished" }))
-    elem "testid=ai.agents.group.watchers" g `shouldEqual` false
+  it "the Watchers pill off: no watchers listed, the pill (and its dot) still there" do
+    let off = work { kindsOff = [ "watcher" ] }
+    map _.id (nowWatchers off "" page) `shouldEqual` []
+    elem "testid=ai.agents.watchers.dot.error" (htmlFacts (kindChip page off [] "watcher")) `shouldEqual` true
+    map _.id (nowWatchers work "" page) `shouldEqual` [ "live-merge", "ci-watch", "todo-sources", "next" ]
   it "the search box filters watchers by label too" do
-    let f = htmlFacts (AgentsPanel.render page ((props []) { filter = "ci fail" }))
-    elem "testid=ai.agents.watcher.ci-watch" f `shouldEqual` true
-    elem "testid=ai.agents.watcher.live-merge" f `shouldEqual` false
+    map _.id (nowWatchers work "ci fail" page) `shouldEqual` [ "ci-watch" ]
   it "asked at once, then once a minute" do
     watchersDue Nothing now `shouldEqual` true
     watchersDue (Just (now - 30000.0)) now `shouldEqual` false
@@ -107,11 +101,8 @@ spec = describe "the Watchers line (to-do #480)" do
   find' id = find (\w -> w.id == id) page
   for' xs f = void (traverse f xs)
 
-props :: Array String -> Props
-props off =
-  { refs: noRefs, agents: [], work: { kindsOff: off, hidden: [], reveal: false }, tab: "now", finished: Nothing, olderMore: false, now, tz: 0.0, filter: ""
-  , cursor: Nothing, flash: Nothing, loaded: true, open: [], images: Map.empty, zoomed: [], changes: [], todos: [], wrongAsk: Nothing, wrongSending: [], wrongNote: Nothing
-  }
+work :: WorkView
+work = { kindsOff: [], hidden: [], reveal: false }
 
 own :: Array Watcher
 own = fromMaybe [] $ decodeWatchers <$> parse

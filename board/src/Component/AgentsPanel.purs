@@ -7,6 +7,8 @@ module Component.AgentsPanel
   , render
   , rowIds
   , watcherRows
+  , kindChip
+  , nowWatchers
   ) where
 
 import Prelude
@@ -82,6 +84,29 @@ watcherRows now ws0 =
             ]
         ]
 
+-- | The watchers the Now tab lists: none while the Watchers pill is off; the search box filters them by label too.
+nowWatchers :: WorkView -> String -> Array Watcher -> Array Watcher
+nowWatchers work q ws = if elem "watcher" work.kindsOff then [] else filter (\w -> q == "" || contains (Pattern (toLower q)) (toLower w.label)) ws
+
+-- | Agents / Jobs / Services / Watchers: a toggle chip each with its count in this tab (Watchers: the ones on; shown on
+-- | or off); never all off. Watchers has a red dot when one is failing, an amber one when one is late.
+kindChip :: forall w. Array Watcher -> WorkView -> Array Agent -> String -> HH.HTML w Action
+kindChip ws work tabRows k =
+  let
+    on = not (elem k work.kindsOff)
+    n = if elem k kinds then kindCount work k tabRows else length (watchersShown ws)
+    dot = if k == "watcher" then maybe [] (\t -> [ HH.span [ cls [ "watcher-dot", "watchers-fold-" <> t ], testId ("ai.agents.watchers.dot." <> t), HP.title (if t == "error" then "A watcher is failing" else "A watcher is late") ] [] ]) (watchersFoldTone ws) else []
+  in
+    HH.button
+      [ cls [ "chip", "kind", clsIf on "on" ]
+      , HP.type_ HP.ButtonButton
+      , HE.onClick \_ -> WorkKind k
+      , testId ("ai.agents.kind." <> k)
+      , HP.attr (HH.AttrName "aria-pressed") (if on then "true" else "false")
+      , HP.title ((if on then "Hide " else "Show ") <> toLower (kindName k) <> " in this list")
+      ]
+      (dot <> [ HH.text (kindName k <> " "), HH.span [ cls [ "n" ] ] [ HH.text (show n) ] ])
+
 shown :: Props -> Array Agent -> Array Agent
 shown p = filter (\a -> p.filter == "" || contains (Pattern (toLower p.filter)) (toLower (a.label <> " " <> a.id)))
 
@@ -100,7 +125,7 @@ render ws p =
     [ HH.div [ cls [ "subtabs", "work-bar" ] ]
         [ button [ "subtab", clsIf (p.tab /= "finished") "on" ] "ai.agents.tab.running" (AgentsTab "now") ("Now " <> show (length (nowRows (vis p))))
         , button [ "subtab", clsIf (p.tab == "finished") "on" ] "ai.agents.tab.finished" (AgentsTab "finished") ("Finished " <> show finishedCount)
-        , HH.span [ cls [ "kinds" ], HP.attr (HH.AttrName "role") "group", HP.attr (HH.AttrName "aria-label") "Show kinds" ] (map kindChip pillKinds)
+        , HH.span [ cls [ "kinds" ], HP.attr (HH.AttrName "role") "group", HP.attr (HH.AttrName "aria-label") "Show kinds" ] (map (kindChip ws p.work tabRows) pillKinds)
         ]
     , if p.tab == "finished" then finished else now
     , hiddenLine
@@ -112,24 +137,6 @@ render ws p =
     Just n -> max 0 (n - (length (finishedRows p.agents) - length (finishedRows (vis p))))
     Nothing -> length (finishedRows (vis p))
   tabRows = if p.tab == "finished" then finishedRows p.agents else nowRows p.agents
-  watchersOn = not (elem "watcher" p.work.kindsOff)
-  -- Agents / Jobs / Services / Watchers: a toggle chip each with its count in this tab (Watchers: the ones on; shown on
-  -- or off); never all off. Watchers has a red dot when one is failing, an amber one when one is late.
-  kindChip k =
-    let
-      on = not (elem k p.work.kindsOff)
-      n = if elem k kinds then kindCount p.work k tabRows else length (watchersShown ws)
-      dot = if k == "watcher" then maybe [] (\t -> [ HH.span [ cls [ "watcher-dot", "watchers-fold-" <> t ], testId ("ai.agents.watchers.dot." <> t), HP.title (if t == "error" then "A watcher is failing" else "A watcher is late") ] [] ]) (watchersFoldTone ws) else []
-    in
-      HH.button
-        [ cls [ "chip", "kind", clsIf on "on" ]
-        , HP.type_ HP.ButtonButton
-        , HE.onClick \_ -> WorkKind k
-        , testId ("ai.agents.kind." <> k)
-        , HP.attr (HH.AttrName "aria-pressed") (if on then "true" else "false")
-        , HP.title ((if on then "Hide " else "Show ") <> toLower (kindName k) <> " in this list")
-        ]
-        (dot <> [ HH.text (kindName k <> " "), HH.span [ cls [ "n" ] ] [ HH.text (show n) ] ])
   -- "3 hidden · Show": the rows "Hide rows like this" took away; Show draws them dimmed with Unhide, for now
   hiddenLine =
     let
@@ -142,7 +149,7 @@ render ws p =
           , HH.button [ cls [ "linkish" ], HP.type_ HP.ButtonButton, HE.onClick \_ -> RevealHidden (not p.work.reveal), testId "ai.agents.hidden.toggle" ] [ HH.text (if p.work.reveal then "Hide again" else "Show") ]
           ]
   -- the watchers come after the Work rows, in the Now tab only (they never finish)
-  wRows = if watchersOn then watcherRows p.now (filter (\w -> p.filter == "" || contains (Pattern (toLower p.filter)) (toLower w.label)) ws) else []
+  wRows = watcherRows p.now (nowWatchers p.work p.filter ws)
   now =
     let
       rows = shown p (nowRows (vis p))

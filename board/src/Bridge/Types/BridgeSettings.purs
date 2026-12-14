@@ -13,6 +13,7 @@ module Bridge.Types.BridgeSettings
 
 import Prelude
 
+import Bridge.Types.Phone (Device, decodeDevices)
 import Data.Argonaut.Core (Json, toBoolean)
 import Data.Array (any, mapMaybe)
 import Data.Maybe (Maybe(..), fromMaybe)
@@ -40,6 +41,7 @@ type BridgeSettings =
   , restartNeeded :: Boolean
   , supervised :: Boolean
   , precedence :: String
+  , devices :: Array Device
   }
 
 decodeBridgeSettings :: Json -> Maybe BridgeSettings
@@ -76,6 +78,7 @@ decodeBridgeSettings j = do
     , restartNeeded: boolOr (any _.pending settings) o "restartNeeded"
     , supervised: fromMaybe false (field o "restart" >>= obj >>= \r -> bool r "supervised")
     , precedence: strOr "" o "precedence"
+    , devices: decodeDevices o
     }
 
 -- | Where a value came from, in his words (an older bridge sends no `from`). Shown only in the read-only part.

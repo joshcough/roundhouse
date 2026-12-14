@@ -69,7 +69,7 @@ data Action
   | CardSend String
   | HoldDecide String Boolean -- a permission / blocked card's Allow (True) or Deny, on a --mac-confirm bridge
   | PhonePair -- phone approvals (Bridge.Types.Phone): show a pairing QR code
-  | PhoneForget
+  | PhoneForget String -- that device's id ("" for an older bridge's one device)
   | PhoneHideQr
   | ToggleSettings -- the header gear opens or closes the Settings sheet (Component.Settings)
   | BridgeLoad -- Settings, Bridge (to-do #290): read GET /v1/bridge/settings

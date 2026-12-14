@@ -81,6 +81,25 @@ final class BridgeAdminTests: XCTestCase {
         XCTAssertFalse(dev.key.publicKey.isValidSignature(sig, for: Data(text.utf8)), "not the device key")
         await model.set("phoneRelayUrl", nil)
         XCTAssertEqual(seen.last?.body["args"] as? String, "{\"phoneRelayUrl\":null}", "nil takes the key out of the file")
+
+        // Forget a device (to-do #341): an admin op too (Face ID), its id in args; another device's keeps this pairing
+        await model.forget(.init(id: "pid-of-the-ipad-000000", name: "iPad", code: "", lastSeenAt: nil))
+        XCTAssertEqual(seen.last?.type, "admin"); XCTAssertEqual(seen.last?.body["op"] as? String, "forget")
+        XCTAssertEqual(seen.last?.body["args"] as? String, "{\"id\":\"pid-of-the-ipad-000000\"}")
+        XCTAssertNotNil(link.paired)
+        // forgetting this very device unpairs it here once the bridge answered
+        await model.forget(.init(id: ch.pid, name: "me", code: "", lastSeenAt: nil))
+        XCTAssertNil(link.paired); XCTAssertNil(store.saved)
+    }
+
+    func testTheDevicesListDecodes() throws {
+        let j = #"{"settings":[],"devices":[{"id":"pid-a","name":"iPad","code":"AB12-CD34","pairedAt":1,"lastSeenAt":1700000000000},{"id":"pid-b","name":"iPhone\u001b","code":"EF56-7890","pairedAt":2},{"name":"no id"}]}"#
+        let info = try XCTUnwrap(BridgeSettingsInfo.decode(Data(j.utf8)))
+        XCTAssertEqual(info.devices.map(\.id), ["pid-a", "pid-b"])
+        XCTAssertEqual(info.devices[0].lastSeenAt, Date(timeIntervalSince1970: 1_700_000_000))
+        XCTAssertNil(info.devices[1].lastSeenAt)
+        XCTAssertEqual(info.devices[1].name, PhoneRelay.shown("iPhone\u{1B}"), "shown safely")
+        XCTAssertTrue(try XCTUnwrap(BridgeSettingsInfo.decode(Data(#"{"settings":[]}"#.utf8))).devices.isEmpty, "an older bridge: no list")
     }
 }
 

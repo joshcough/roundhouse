@@ -485,7 +485,7 @@ header s =
 
 -- | The header's gear and the Settings sheet (Component.Settings): what they draw from the state.
 settingsView :: State -> Settings.SettingsView
-settingsView s = { phone: s.status >>= _.phone, phoneQr: s.phoneQr, phoneError: s.phoneError, open: s.settingsOpen, bridge: s.bridge, bridgeError: s.bridgeError, bridgeUrl: s.bridgeUrl, restarting: isJust s.bridgeRestarting, native: s.native }
+settingsView s = { phone: s.status >>= _.phone, phoneQr: s.phoneQr, phoneError: s.phoneError, open: s.settingsOpen, bridge: s.bridge, bridgeError: s.bridgeError, bridgeUrl: s.bridgeUrl, restarting: isJust s.bridgeRestarting, native: s.native, now: s.now }
 
 -- | The lane bar: one chip per lane, always all four in the same place (on = on screen). A chip SHOWS its lane
 -- | (un-hidden, and it takes the last place when not all fit). When every shown lane fits, a chip whose lane is on
@@ -1430,8 +1430,8 @@ handleAction = case _ of
       Right Nothing -> H.modify_ _ { phoneError = Just "the bridge's pairing code was not understood" }
       Left e -> H.modify_ _ { phoneError = Just (errorText e) }
     round [ PollStatus ]
-  PhoneForget -> do
-    r <- phoneForget
+  PhoneForget id -> do
+    r <- phoneForget id
     H.modify_ _ { phoneQr = Nothing, phoneError = either (Just <<< errorText) (const Nothing) r }
     round [ PollStatus ]
   PhoneHideQr -> H.modify_ _ { phoneQr = Nothing }

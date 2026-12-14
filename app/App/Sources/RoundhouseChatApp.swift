@@ -12,6 +12,7 @@ struct RoundhouseChatApp: App {
     init() {
         UITestLaunch.prepare(sessionKey: ChatAppHost.sessionKey)   // simulator UI tests only: seeded log, stub bridge
         ShellRouter.shared.start()   // a board shell (Mac or iPad): a push tap lands in the board (before BridgePush can route one)
+        RelayBoard.installNative()   // to-do #305: with the phone relay on, the app's own bridge calls go through it too
         BridgePush.enable()   // asks for notifications the first time the chat shows; registers with the bridge every launch
         TextSize.enable()     // Settings › Text size (#1759): five steps on top of the device's own text size
         #if DEBUG

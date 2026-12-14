@@ -161,6 +161,39 @@ export const APP_BOARD_MAC_ONLY = Object.freeze({
 });
 export const appBoardRouteOk = (method, pathname) => APP_BOARD_ROUTES.has(String(method) + " " + String(pathname)) ||
   BOARD_ID_ROUTES.some(([m, re]) => m === String(method) && re.test(String(pathname)));
+// The app's own native calls (not its board's page) that also go through the phone relay (to-do #305): push
+// registration, so the bridge's APNs pushes reach a phone that cannot reach the bridge (docs/apns.md; APNs is the
+// bridge's outbound call to Apple), and dictation's Whisper pass (the probe, the clip, the "sent" note; docs/transcribe.md).
+// Only the paired phone's rpc reaches them with x-nr-board: app (appBoardGate checks x-nr-rpc first): the board's page
+// never does (the app's BoardRelay keeps its own list, and a direct board request with the header is refused as before).
+export const APP_NATIVE_RELAY_ROUTES = new Set(["GET /v1/jobs", "POST /v1/apns/register", "POST /v1/transcribe"]);
+export const APP_NATIVE_RELAY_ID_ROUTES = [
+  ["POST", /^\/v1\/transcribe\/\d{8}-\d{6}-[a-z0-9]{4}\/sent$/], // keep the clip of a dictation that was sent (bridge/transcribe.mjs CLIP_RE)
+];
+export const appNativeRelayRouteOk = (method, pathname) => APP_NATIVE_RELAY_ROUTES.has(String(method) + " " + String(pathname)) ||
+  APP_NATIVE_RELAY_ID_ROUTES.some(([m, re]) => m === String(method) && re.test(String(pathname)));
+// Every other path the app's Swift code (swift/Sources, app/App/Sources) calls on a bridge URL, by path, with why it does
+// not go through the relay (tests/relay-parity.test.mjs reads every "/v1/..." in that code and holds each one to
+// "reachable through the relay" or "named here"). A call the app starts to make is a choice made here or in a route list.
+const NATIVE_CHAT = "the native chat window (BridgeChat's other apps); Roundhouse shows the board, whose chat goes through POST /v1/terminal";
+export const APP_NATIVE_DIRECT_ONLY = Object.freeze({
+  "/v1/chat/completions": NATIVE_CHAT,
+  "/v1/jobs/1": NATIVE_CHAT + " (a chat job's poll and cancel)",
+  "/v1/desk": NATIVE_CHAT + " (the Front Desk tab)",
+  "/v1/models": NATIVE_CHAT + " (the model picker)",
+  "/v1/inbox": NATIVE_CHAT + " (the Worker inbox poll)",
+  "/v1/sessions/s1": NATIVE_CHAT + " (a session's usage, reset and compact)",
+  "/v1/sessions/s1/compact": NATIVE_CHAT + " (compact)",
+  "/v1/terminal-prefs": NATIVE_CHAT + " (the Terminal tab's settings)",
+  "/v1/app-state": NATIVE_CHAT + " (which tab is open, for the Mac's notices)",
+  "/v1/deploy": NATIVE_CHAT + " (the Deploy hold of an app that deploys)",
+  "/v1/usage": NATIVE_CHAT + " (the usage line); the board shows usage from GET /v1/status",
+  "/v1/agents/w-1/action": "the native Agents panel (BridgeChat's other apps); its pause / stop go to the decision listener (decideUrl), a tailnet address the relay cannot reach; the board's Work rows use /wrong",
+  "/v1/changes/filters": "the native Changes panel's filter editor (BridgeChat's other apps); the board does not edit filters",
+  "/v1/changes/filters/dry-run": "the native Changes panel's filter editor (BridgeChat's other apps); the board does not edit filters",
+  "/v1/app-key": "pairing an app key needs the tailnet decision listener or the Mac's dialog; through the relay the phone's device key already signs every call (actor person)",
+  "/v1/board/notices": "the 35 s long poll for agent notices (off by default): through the relay the bridge's APNs push (POST /v1/apns/register, relayed) and the board's own lanes carry them",
+});
 // The header half of an app's board request: exactly `app`; never with the key (a request is keyed or the app's, never
 // both); no Origin; none of Sec-Fetch-Site / -Mode / -Dest (URLSession sends none; every browser fetch sends them, and a
 // typed address, the one `none`, cannot carry a header). A message, or null.

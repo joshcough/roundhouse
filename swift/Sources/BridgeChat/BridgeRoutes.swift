@@ -125,6 +125,10 @@ extension BridgeClient {
 
     private func bytes(_ path: String) async throws -> Data {
         let req = request("GET", path, timeout: 60)
+        if let a = try await relayed(req) {   // the app on the phone relay (NativeRelay)
+            guard a.status == 200 else { throw BridgeError.http(a.status, a.status == 404 ? "no such image" : nil) }
+            return a.body
+        }
         let (data, resp): (Data, URLResponse)
         do { (data, resp) = try await URLSession.shared.data(for: req) } catch { throw Self.mapError(error) }
         let status = (resp as? HTTPURLResponse)?.statusCode ?? 0

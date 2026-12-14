@@ -85,8 +85,7 @@ test("CI: every job on a push to main, on every pull request and by hand; the Sw
     assert.ok(job("changes").includes(dir.replace(/\./g, "\\.")), `the changes job watches ${dir}`);
   assert.match(job("swift"), /bridgechat-sync\.sh --check/);
   assert.match(job("swift"), /run: swift test\n\s+working-directory: swift\n/);
-  assert.match(job("ios-app"), /build-for-testing/);
-  assert.doesNotMatch(job("ios-app"), /test-without-building|xcodebuild[^\n]* test\b/, "the app's tests are not run on a simulator (to-do #316)");
+  assert.match(job("ios-app"), /\.\.\/tools\/unittest\.sh/, "the app's unit tests run on a simulator (to-do #316)");
 });
 
 // board/tools/shots.mjs (code review of #2008): a "browser" that starts but never opens its DevTools port. It writes its

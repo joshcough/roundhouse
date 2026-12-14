@@ -118,8 +118,9 @@ jobs:
         run: swift test
         working-directory: app/vendor/BridgeChat
   ios-app:
-    # The iOS app and its test bundles built for the simulator (build-for-testing: a test that stops compiling fails here).
-    # The tests are not run here: to-do #316 (the app's unit tests crash on a simulator).
+    # The iOS app built for the simulator and its unit tests (App/Tests) run there with tools/unittest.sh, the same script as on
+    # a Mac (it picks an iPhone simulator, builds for testing, and fails on a build error, a failed test, or no test run).
+    # They used to crash the test host (to-do #316: a second BridgeChat copy in the test bundle). UI tests are not run here.
     needs: changes
     if: needs.changes.outputs.swift == 'true'
     runs-on: macos-26
@@ -138,9 +139,6 @@ jobs:
           xcodegen generate
       - run: |
           xcodebuild -version
-          if ! xcodebuild -project RoundhouseChat.xcodeproj -scheme RoundhouseChat -destination 'generic/platform=iOS Simulator' \
-              -derivedDataPath build/ci build-for-testing CODE_SIGNING_ALLOWED=NO > "$RUNNER_TEMP/build.log" 2>&1; then
-            grep -E "error:" "$RUNNER_TEMP/build.log" | head -60 || true
-            tail -30 "$RUNNER_TEMP/build.log"; exit 1
+          if ! DERIVED=build/ci ../tools/unittest.sh; then
+            tail -40 build/ci/test.log 2>/dev/null || tail -30 build/ci/build.log; exit 1
           fi
-          tail -3 "$RUNNER_TEMP/build.log"

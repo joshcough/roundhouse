@@ -1,7 +1,6 @@
 import XCTest
 import WebKit
 import BridgeChat
-import BridgeChatTestSupport
 @testable import RoundhouseChat
 
 /// Native shell steps 3 to 5 (the native-shell plan, "Step 4", "Step 5"): the `nrNative`

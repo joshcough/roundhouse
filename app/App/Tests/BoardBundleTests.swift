@@ -20,8 +20,9 @@ final class BoardBundleTests: XCTestCase {
         XCTAssertNotNil(stamp.wholeMatch(of: /[0-9a-f]{16}/), "SOURCE is 16 hex: \(stamp)")
         let js = try String(contentsOf: folder.appendingPathComponent("board.js"), encoding: .utf8)
         XCTAssertTrue(js.contains("nr-board-build:\(stamp)"))
-        // vendored with BridgeChat from one Roundhouse commit (D4)
-        let v = try String(contentsOf: folder.appendingPathComponent("VERSION"), encoding: .utf8).split(separator: "\n").first
-        XCTAssertNotNil(v.flatMap { String($0).wholeMatch(of: /[0-9a-f]{40}/) })
+        // vendored with BridgeChat from one Roundhouse commit (D4): "content <sha256>", the date, "from <commit>" (bridgechat-sync.sh)
+        let v = try String(contentsOf: folder.appendingPathComponent("VERSION"), encoding: .utf8).split(separator: "\n").map(String.init)
+        XCTAssertNotNil(v.first?.wholeMatch(of: /content [0-9a-f]{64}/), "VERSION line 1: \(v)")
+        XCTAssertTrue(v.contains { $0.wholeMatch(of: /from [0-9a-f]{40}/) != nil }, "VERSION names its commit: \(v)")
     }
 }

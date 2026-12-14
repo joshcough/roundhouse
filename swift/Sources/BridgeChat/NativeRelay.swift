@@ -79,6 +79,8 @@ public final class NativeRelay: @unchecked Sendable {
     static let idRoutes: [(method: String, re: NSRegularExpression)] = [
         ("POST", #"\A/v1/transcribe/[0-9]{8}-[0-9]{6}-[a-z0-9]{4}/sent\z"#),
         ("GET", #"\A/v1/jobs/[A-Za-z0-9_-][A-Za-z0-9_.-]{0,63}\z"#),
+        ("DELETE", #"\A/v1/jobs/[A-Za-z0-9_-][A-Za-z0-9_.-]{0,63}\z"#),     // Stop: the chat job ends on the Mac too (to-do #369)
+        ("GET", #"\A/v1/sessions/(?!\.\.?\z)[A-Za-z0-9._~%!$&'()*+,;=:@-]{1,480}\z"#),   // a chat's usage line (to-do #369)
     ].map { ($0.0, try! NSRegularExpression(pattern: $0.1)) }
 
     public static let chatPath = "/v1/chat/completions"
@@ -127,7 +129,7 @@ public final class NativeRelay: @unchecked Sendable {
 
     /// Why this call may not go through the relay, or nil when it may. Pure: nothing is sent either way.
     public static func refusal(_ c: NativeRelayCall) -> String? {
-        guard c.method == "GET" || c.method == "POST" else { return "only reads (GET) and sends (POST) go through the relay" }
+        guard c.method == "GET" || c.method == "POST" || c.method == "DELETE" else { return "only reads (GET), sends (POST) and a chat job's Stop (DELETE) go through the relay" }
         guard let path = c.path, path.hasPrefix("/"), !path.contains("#"), let pathname = c.pathname else {
             return "this call goes to another address, which the relay never reaches"
         }
@@ -138,7 +140,7 @@ public final class NativeRelay: @unchecked Sendable {
         guard BoardRelay.routeOk(method: c.method, pathname: pathname) || nativeRouteOk(method: c.method, pathname: pathname) else {
             return "the app may not do this through the relay"
         }
-        if c.method == "GET" { return c.body == nil ? nil : "a read carries no body" }
+        if c.method != "POST" { return c.body?.isEmpty ?? true ? nil : c.method == "GET" ? "a read carries no body" : "a stop carries no body" }
         let type = c.contentType.split(separator: ";").first.map { $0.trimmingCharacters(in: .whitespaces).lowercased() } ?? ""
         switch pathname {
         case "/v1/transcribe":

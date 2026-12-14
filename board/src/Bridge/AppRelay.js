@@ -5,7 +5,8 @@
 //
 // What may go is checked here (appRefusal) before anything is sent: the board's routes (Link.js routeOk) and the
 // app's native ones (NATIVE_ROUTES, bridge/board.mjs APP_NATIVE_RELAY_ROUTES written out; tests/app-relay.test.mjs
-// holds both to tests/fixtures/parity/app-native-routes.json). A refused call is answered 403 here and sent nowhere.
+// holds both to tests/fixtures/parity/app-native-routes.json), a chat job's Stop (DELETE /v1/jobs/<id>) and a chat's
+// usage line (GET /v1/sessions/<key>) among them. A refused call is answered 403 here and sent nowhere.
 // The bridge checks again (bridge/phonerelay.mjs rpcCheck, then its app-board gate).
 //
 // A chat turn (POST /v1/chat/completions) carries no stream through the relay: the bridge answers 202 {job} at once,
@@ -22,6 +23,8 @@ export const NATIVE_ROUTES = new Set(["GET /v1/jobs", "POST /v1/apns/register", 
 export const NATIVE_ID_ROUTES = [
   ["POST", /^\/v1\/transcribe\/[0-9]{8}-[0-9]{6}-[a-z0-9]{4}\/sent$/],
   ["GET", /^\/v1\/jobs\/[A-Za-z0-9_-][A-Za-z0-9_.-]{0,63}$/],
+  ["DELETE", /^\/v1\/jobs\/[A-Za-z0-9_-][A-Za-z0-9_.-]{0,63}$/],
+  ["GET", /^\/v1\/sessions\/(?!\.\.?$)[A-Za-z0-9._~%!$&'()*+,;=:@-]{1,480}$/],
 ];
 export const nativeRouteOk = (method, pathname) => NATIVE_ROUTES.has(method + " " + pathname) || NATIVE_ID_ROUTES.some(([m, re]) => m === method && re.test(pathname));
 
@@ -38,12 +41,12 @@ export function songKey(raw) {
 
 // Why this call may not go through the relay, or null. call: {method, path, body: Uint8Array|null, type, song, job}.
 export function appRefusal({method, path, body = null, type = "application/json", song = null, job = null}) {
-  if (method !== "GET" && method !== "POST") return "only reads (GET) and sends (POST) go through the relay";
+  if (method !== "GET" && method !== "POST" && method !== "DELETE") return "only reads (GET), sends (POST) and a chat job's Stop (DELETE) go through the relay";
   if (typeof path !== "string" || !path.startsWith("/") || path.includes("#") || /[\n\r]/.test(path)) return "this call goes to another address, which the relay never reaches";
   const q = path.indexOf("?"), pathname = q < 0 ? path : path.slice(0, q);
   if (q >= 0 && !QUERY_RE.test(path.slice(q + 1))) return "the app may not do this through the relay";
   if (!routeOk(method, pathname) && !nativeRouteOk(method, pathname)) return "the app may not do this through the relay";
-  if (method === "GET") return body == null ? null : "a read carries no body";
+  if (method !== "POST") return body == null || !body.length ? null : method === "GET" ? "a read carries no body" : "a stop carries no body";
   const t = String(type || "").split(";")[0].trim().toLowerCase();
   if (pathname === "/v1/transcribe") return t === DICTATION_TYPE && body && body.length ? (body.length <= RPC_UPLOAD_MAX ? null : "too long to send through the relay") : "a dictation clip is " + DICTATION_TYPE;
   if (pathname === "/v1/shot") return (t === "image/png" || t === "image/jpeg") && body ? (body.length <= RPC_UPLOAD_MAX ? null : "that picture is too big to send through the relay (at most 1 MB)") : "a picture is a PNG or a JPEG";

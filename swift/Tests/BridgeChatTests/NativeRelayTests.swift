@@ -39,13 +39,21 @@ final class NativeRelayTests: XCTestCase {
             .init(method: "GET", path: "/v1/models"),
             .init(method: "GET", path: "/v1/jobs/1C2B-x_y.r1"),
             .init(method: "GET", path: "/v1/inbox?since=3&app=music"),
+            .init(method: "DELETE", path: "/v1/jobs/j1"),                                              // Stop (to-do #369)
+            .init(method: "GET", path: "/v1/sessions/\(BridgeClient.escape("Song: x/y.mid"))"),       // a chat's usage line (to-do #369)
+            .init(method: "GET", path: "/v1/sessions/song:a?turns=1"),
         ]
         for c in ok { XCTAssertNil(NativeRelay.refusal(c), "\(c.method) \(c.path ?? "nil")") }
         let refused: [NativeRelayCall] = [
             .init(method: "POST", path: "/v1/asks/abcdefgh12", body: json(["decision": "allow"])),   // Allow / Deny is Phone approvals'
             .init(method: "POST", path: nil, body: json(["decision": "allow"])),                      // the decision listener's address
             .init(method: "DELETE", path: "/v1/sessions/s1"),
-            .init(method: "DELETE", path: "/v1/jobs/j1"),
+            .init(method: "DELETE", path: "/v1/jobs/j1", body: json([:])),                          // a stop carries no body
+            .init(method: "DELETE", path: "/v1/todos/12/action"),
+            .init(method: "PUT", path: "/v1/jobs/j1"),
+            .init(method: "POST", path: "/v1/sessions/s1/compact", body: json([:])),
+            .init(method: "GET", path: "/v1/sessions/.."),
+            .init(method: "GET", path: "/v1/sessions/a/b"),
             .init(method: "POST", path: "/v1/terminal", body: json(["text": "hi"]), song: "Song: x"),   // only a chat turn names a song
             .init(method: "POST", path: "/v1/chat/completions", body: json(["x": String(repeating: "a", count: NativeRelay.chatBodyMax)])),
             .init(method: "POST", path: "/v1/app-key", body: json(["name": "x"])),

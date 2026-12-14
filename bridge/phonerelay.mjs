@@ -253,7 +253,8 @@ export const POLL_MS = 6000;               // ntfy.sh allows about one request p
 const printable = (v, n) => String(v == null ? "" : v).replace(/[^\x20-\x7e]/g, "").trim().slice(0, n);
 
 // ---- the app's board over the channel (docs/phone-approvals.md "The app over the relay"). The phone sends
-// rpc {rid, method, path, app, body, etag}, signed by its device key (no Face ID), so the allowlist is the app's board's
+// rpc {rid, method, path, app, body, etag}, signed by its device key (no Face ID; method GET, POST, or DELETE only on the
+// native routes that name it: a chat job's Stop), so the allowlist is the app's board's
 // list exactly (bridge/board.mjs APP_BOARD_ROUTES and BOARD_ID_ROUTES): never a decision (Allow / Deny), pairing, forget,
 // notices or anything else. The server then runs the call through its own app-board gate, so the board's narrowing and
 // caps apply again. The answer is rpc-reply {rid, i, n, status, type, etag, z, data}: the response bytes, raw-deflated,
@@ -298,7 +299,7 @@ export function rpcCheck(b, {min = PROTOCOL_MIN} = {}) {
   const fail = error => ({rid: b.rid, error});
   const pv = rpcProtocolOf(b);
   if (pv < min) return {rid: b.rid, error: UPDATE_APP + " (the app's protocol " + pv + ", this bridge's at least " + min + ")", code: "update-app", status: 426, pv};
-  if (b.method !== "GET" && b.method !== "POST") return fail("the app's board only reads (GET) and sends (POST)");
+  if (b.method !== "GET" && b.method !== "POST" && b.method !== "DELETE") return fail("the app's board only reads (GET) and sends (POST); DELETE only stops a chat job");
   if (typeof b.path !== "string" || b.path.length > 1024 || !b.path.startsWith("/") || b.path.includes("#")) return fail("the app's board may not do this");
   const q = b.path.indexOf("?"), pathname = q < 0 ? b.path : b.path.slice(0, q), query = q < 0 ? "" : b.path.slice(q + 1);
   if (!RPC_QUERY_RE.test(query)) return fail("the app's board may not do this");
@@ -329,7 +330,7 @@ export function rpcCheck(b, {min = PROTOCOL_MIN} = {}) {
   }
   if (shot) return fail("a picture comes in pieces through the relay");
   if (raw) return fail("a dictation clip comes in pieces through the relay");
-  if (b.method === "GET") { if (b.body != null) return fail("a read carries no body"); }
+  if (b.method !== "POST") { if (b.body != null) return fail(b.method === "GET" ? "a read carries no body" : "a stop carries no body"); }
   else if (b.body != null) {
     if (typeof b.body !== "string" || Buffer.byteLength(b.body) > RPC_BODY_MAX) return fail("too long to send in one message: send it in pieces");
     const e = rpcJsonError(pathname, b.body);

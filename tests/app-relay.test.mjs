@@ -28,13 +28,17 @@ test("routes: the native list is bridge/board.mjs's, row for row of the parity t
     if (ok) assert.ok(L.routeOk(m, pathname), m + " " + p);
     if (ok && m === "GET") assert.equal(A.appRefusal({method: m, path: p}), null, m + " " + p);
   }
-  for (const [m, p] of [["GET", "/v1/sessions/s1"], ["POST", "/v1/app-key"], ["DELETE", "/v1/jobs/1"]]) assert.ok(!appBoardRouteOk(m, p) && !appNativeRelayRouteOk(m, p) && A.appRefusal({method: m, path: p}), m + " " + p);
+  for (const [m, p] of [["DELETE", "/v1/sessions/s1"], ["POST", "/v1/sessions/s1/compact"], ["POST", "/v1/app-key"], ["PUT", "/v1/jobs/1"]]) assert.ok(!appBoardRouteOk(m, p) && !appNativeRelayRouteOk(m, p) && A.appRefusal({method: m, path: p}), m + " " + p);
 });
 
 test("appRefusal: what never goes, and why", () => {
   const no = c => A.appRefusal({method: "GET", body: null, type: "application/json", ...c});
-  assert.match(no({method: "DELETE", path: "/v1/jobs/j1"}), /only reads/);
-  assert.match(no({path: "/v1/sessions/song"}), /may not/);
+  assert.match(no({method: "PUT", path: "/v1/jobs/j1"}), /only reads/);
+  assert.equal(no({method: "DELETE", path: "/v1/jobs/j1"}), null, "Stop on a chat job (to-do #369)");
+  assert.match(no({method: "DELETE", path: "/v1/jobs/j1", body: enc.encode("{}")}), /no body/);
+  assert.match(no({method: "DELETE", path: "/v1/sessions/song"}), /may not/, "Clear stays direct-only");
+  assert.equal(no({path: "/v1/sessions/Song:%20Waltz.mid?turns=1"}), null, "a chat's usage line (to-do #369)");
+  assert.match(no({path: "/v1/sessions/song/compact"}), /may not/);
   assert.match(no({path: "/v1/status?x=<"}), /may not/);
   assert.match(no({path: "/v1/status", body: enc.encode("{}")}), /no body/);
   assert.equal(no({path: "/v1/status?app=night"}), null);
@@ -64,6 +68,7 @@ function fakeLink(jobReads, {chatStatus = 202} = {}) {
     async rpc(method, path, app, body, fields) {
       sent.push({method, path, app, body, fields});
       if (path === A.CHAT_PATH) return answer(chatStatus, {job: fields.job || "job_x", status: "running"});
+      if (method === "DELETE") return answer(200, {ok: true});
       if (path.startsWith("/v1/jobs/")) { const r = jobReads.shift(); if (r instanceof Error) throw r; return r ? answer(200, r) : answer(404, {error: {message: "no such job"}}); }
       if (path.startsWith("/v1/status")) return answer(200, {aiState: "idle"});
       return answer(200, {});
@@ -86,7 +91,7 @@ test("relayFetch: a read is the bridge's answer as a Response; the app comes fro
 
 test("relayFetch: a refused call is 403 here and nothing is sent", async () => {
   const link = fakeLink([]), f = A.relayFetch(link, {base: BASE});
-  for (const [u, init] of [["/v1/sessions/x", {}], ["/v1/jobs/j1", {method: "DELETE"}], ["/v1/stems/x", {method: "POST", body: "{}"}]]) {
+  for (const [u, init] of [["/v1/sessions/x", {method: "DELETE"}], ["/v1/sessions/x/compact", {method: "POST", body: "{}"}], ["/v1/stems/x", {method: "POST", body: "{}"}]]) {
     const r = await f(BASE + u, init);
     assert.equal(r.status, 403); assert.equal((await r.json()).error.code, "app-board");
   }
@@ -135,6 +140,16 @@ test("relayFetch: stream false answers the finished completion; a silent relay i
   await assert.rejects(f(BASE + "/v1/status", {signal: ctl.signal}), {name: "AbortError"});
 });
 
+test("relayFetch: Stop on a chat job and a chat's usage line go through the relay (to-do #369)", async () => {
+  const link = fakeLink([]), f = A.relayFetch(link, {base: BASE, app: "my-app"});
+  assert.equal((await f(BASE + "/v1/jobs/nr-1-abc", {method: "DELETE"})).status, 200);
+  assert.equal((await f(BASE + "/v1/sessions/" + encodeURIComponent("albums/a/b.mid"), {cache: "no-store"})).status, 200);
+  assert.deepEqual(link.sent, [
+    {method: "DELETE", path: "/v1/jobs/nr-1-abc", app: "my-app", body: null, fields: {}},
+    {method: "GET", path: "/v1/sessions/albums%2Fa%2Fb.mid", app: "my-app", body: null, fields: {}},
+  ]);
+});
+
 test("relayFetch: bytes go in pieces with their type (a picture)", async () => {
   const link = fakeLink([]), f = A.relayFetch(link, {base: BASE});
   const r = await f(BASE + "/v1/shot", {method: "POST", headers: {"content-type": "image/png"}, body: new Uint8Array(5000)});
@@ -148,8 +163,10 @@ async function fakeModel(t) {
   const srv = http.createServer(async (req, res) => {
     if (req.url === "/v1/models") { res.writeHead(200, {"content-type": "application/json"}); return res.end(JSON.stringify({data: [{id: "fake-model"}]})); }
     const chunks = []; for await (const c of req) chunks.push(c);
-    asked.push(JSON.parse(Buffer.concat(chunks).toString()));
+    const body = JSON.parse(Buffer.concat(chunks).toString());
+    asked.push(body);
     res.writeHead(200, {"content-type": "text/event-stream"});
+    if (body.messages.at(-1).content === "slow") { res.write("data: " + JSON.stringify({choices: [{delta: {content: "thinking"}}]}) + "\n\n"); const t = setTimeout(() => res.end("data: [DONE]\n\n"), 20000); res.on("close", () => clearTimeout(t)); return; }
     for (const w of ["Hello ", "from ", "the Mac"]) res.write("data: " + JSON.stringify({choices: [{delta: {content: w}}]}) + "\n\n");
     res.end("data: [DONE]\n\n");
   });
@@ -181,6 +198,20 @@ test("a real bridge: paired by address, a chat turn goes through its /relay and 
   assert.equal(model.asked.length, 1); assert.equal(model.asked[0].messages.at(-1).content, "hi");
   const job = JSON.parse((await b.get("/v1/jobs/web-1")).text);
   assert.equal(job.status, "done");
-  const refused = await f("http://unreachable.invalid:1/v1/sessions/a", {});
+  // a chat's usage line (to-do #369): the bridge's own session row, through the relay
+  const usage = await f("http://unreachable.invalid:1/v1/sessions/" + encodeURIComponent("a song"), {cache: "no-store"});
+  assert.equal(usage.status, 200);
+  assert.equal(typeof (await usage.json()).turns, "number");
+  // Stop (to-do #369): a running turn ends on the Mac too
+  const slow = await f("http://unreachable.invalid:1" + A.CHAT_PATH, {method: "POST", headers: {"content-type": "application/json", "x-nr-job": "web-2"},
+    body: JSON.stringify({model: "fake-model", stream: true, messages: [{role: "user", content: "slow"}]})});
+  assert.equal(JSON.parse((await b.get("/v1/jobs/web-2")).text).status, "running");
+  const stop = await f("http://unreachable.invalid:1/v1/jobs/web-2", {method: "DELETE"});
+  assert.equal(stop.status, 200);
+  assert.deepEqual(await stop.json(), {ok: true});
+  let after; for (let i = 0; i < 50; i++) { after = JSON.parse((await b.get("/v1/jobs/web-2")).text); if (after.status !== "running") break; await new Promise(r => setTimeout(r, 100)); }
+  assert.equal(after.status, "error"); assert.match(JSON.stringify(after.error), /stopped/);
+  assert.match(JSON.stringify(events(await slow.text())), /stopped/, "the caller's stream ends with the Mac's own word");
+  const refused = await f("http://unreachable.invalid:1/v1/sessions/a", {method: "DELETE"});
   assert.equal(refused.status, 403);
 });

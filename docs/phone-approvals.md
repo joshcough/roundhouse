@@ -185,7 +185,7 @@ that may not go is answered 403 on the phone and sent nowhere):
 
 These native routes (`APP_NATIVE_RELAY_ROUTES` in `bridge/board.mjs`, the Swift copy in `NativeRelay.swift`) are open
 only to the paired phone's rpc: the bridge's app-board gate takes them only with its own `x-nr-rpc` secret, so the
-board's page never reaches them. Everything else the BridgeChat package can call (a session's usage and compact, the
+board's page never reaches them. Everything else the BridgeChat package can call (a session's Clear and compact, the
 Agents and Changes panels, app-key pairing, notices) is named in `APP_NATIVE_DIRECT_ONLY` with why: none of it is in the
 Roundhouse app. `tests/relay-parity.test.mjs` reads every `/v1/...` in the Swift code and fails on any call that is in
 neither list, and on any file but a named few that opens its own URLSession.
@@ -203,8 +203,11 @@ relay too:
   202 `{job}`, and the app reads `GET /v1/jobs/<id>` every 1.5 s until the job ends, showing the new text as it comes
   and running the tool calls at the end, as on the streamed road. The chat's session key and job id ride the call as the
   rpc's `song` and `job` fields (the bridge's own `x-nr-song` / `x-nr-job` rules; only a chat turn may carry them), and
-  its JSON (the whole conversation and the tool list) may be up to 1 MB, in pieces. Stop does not reach the Mac through
-  the relay (a DELETE): the turn ends on the phone and the Mac finishes the answer, which is kept as usual.
+  its JSON (the whole conversation and the tool list) may be up to 1 MB, in pieces.
+- **Stop** (`DELETE /v1/jobs/<id>`, to-do #369): the one DELETE the relay carries, with no body. The Mac's job ends too,
+  as on the direct road, which asks for nothing more than the token either.
+- **A chat's usage line** (`GET /v1/sessions/<key>`, to-do #369): the session key path-escaped, one segment. Clear
+  (`DELETE /v1/sessions/<key>`) and Compact stay direct-only.
 - **The model list** (`GET /v1/models`), **the Worker inbox** (`GET /v1/inbox`) and **the Front Desk's window**
   (`GET /v1/desk`).
 

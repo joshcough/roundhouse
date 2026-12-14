@@ -118,7 +118,7 @@ const RID = "A".repeat(22);
 function relayable(full) {
   const body = m => m !== "POST" ? {} : full === "/v1/shot" ? {parts: 1, size: 10, sha: "A".repeat(43), type: "image/png"}
     : full === "/v1/transcribe" ? {parts: rpcPartsFor(5000), size: 5000, sha: "A".repeat(43), type: RPC_DICTATION_TYPE} : {body: "{}"};
-  return ["GET", "POST"].some(m => (appBoardRouteOk(m, full) || appNativeRelayRouteOk(m, full)) && !rpcCheck({rid: RID, method: m, path: full, app: "chat", ...body(m)}).error);
+  return ["GET", "POST", "DELETE"].some(m => (appBoardRouteOk(m, full) || appNativeRelayRouteOk(m, full)) && !rpcCheck({rid: RID, method: m, path: full, app: "chat", ...body(m)}).error);
 }
 
 test("every bridge call the app's Swift code makes goes through the relay, or is named direct-only with why (to-do #305)", () => {
@@ -184,4 +184,10 @@ test("the native relay routes: bridge/board.mjs and its parity table (tests/fixt
   assert.ok(!rpcCheck({rid: RID, method: "POST", path: "/v1/apns/register", app: "chat", body: JSON.stringify({app: "chat", token: "ab"})}).error);
   assert.ok(!rpcCheck({rid: RID, method: "POST", path: "/v1/transcribe/20261214-101010-ab12/sent", app: "chat", body: "{}"}).error);
   assert.ok(rpcCheck({rid: RID, method: "POST", path: "/v1/app-key", app: "chat", body: "{}"}).error, "pairing an app key never goes this way");
+  // to-do #369: Stop on a chat job (DELETE, no body) and a chat's usage line (GET); Clear and compact stay direct-only
+  assert.ok(!rpcCheck({rid: RID, method: "DELETE", path: "/v1/jobs/nr-1734-abc_d.r1", app: "chat"}).error);
+  assert.match(rpcCheck({rid: RID, method: "DELETE", path: "/v1/jobs/1", app: "chat", body: "{}"}).error, /no body/);
+  assert.ok(!rpcCheck({rid: RID, method: "GET", path: "/v1/sessions/Song:%20Waltz.mid?turns=1", app: "chat"}).error);
+  for (const [m, p] of [["DELETE", "/v1/sessions/s1"], ["POST", "/v1/sessions/s1/compact"], ["DELETE", "/v1/todos/12/action"], ["DELETE", "/v1/status"], ["PUT", "/v1/jobs/1"], ["GET", "/v1/sessions/.."], ["GET", "/v1/sessions/%2e%2e"]])
+    assert.ok(rpcCheck({rid: RID, method: m, path: p, app: "chat", ...(m === "POST" ? {body: "{}"} : {})}).error, m + " " + p);
 });

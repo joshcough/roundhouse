@@ -44,6 +44,12 @@ module Component.AgentsHelpers
   , Times
   , times
   , stepLine
+  , Fold
+  , Entry
+  , folds
+  , tree
+  , treeIds
+  , foldTitle
   ) where
 
 import Prelude
@@ -53,7 +59,7 @@ import Bridge.Types.Change (Change)
 import Bridge.Types.Todo (Todo, Wait(..))
 import Control.Alt ((<|>))
 import Data.String as S
-import Data.Array (all, any, catMaybes, foldl, dropWhile, elem, filter, find, fromFoldable, last, length, mapMaybe, mapWithIndex, nub, sortBy, takeEnd, uncons)
+import Data.Array (all, any, catMaybes, concatMap, foldl, dropWhile, elem, filter, find, findIndex, fromFoldable, last, length, mapMaybe, mapWithIndex, modifyAt, nub, null, snoc, sortBy, takeEnd, uncons)
 import Data.Map as M
 import Data.Maybe (Maybe(..), fromMaybe, maybe)
 import Data.String (Pattern(..), Replacement(..), contains, joinWith, replaceAll, split, stripPrefix, toLower, trim)
@@ -196,7 +202,7 @@ isJob a = a.worker /= "agent"
 -- | else "done", "failed" or "stopped" with its exit code when it has one ("failed · exit 3").
 jobStatus :: Number -> Agent -> String
 jobStatus now a
-  | a.show.group /= "finished" = "running · " <> (if a.worker == "service" then "up " else "") <> span (now - a.startedAt) <> (if a.show.kind == "long" then " · may be stuck" else "")
+  | a.show.group /= "finished" = "running · " <> (if a.worker == "service" then "up " else "") <> span (now - a.startedAt) <> (if a.show.kind == "long" then " · may be stuck" else if a.show.kind == "stalled" then " · stuck" else "")
   | otherwise = word <> maybe "" (\e -> " · exit " <> show e) a.exit <> maybe "" (\w -> " · " <> w) a.ended <> maybe "" (\r -> " · ran " <> r) (times 0.0 now a).ran
       where
       word = case a.show.kind of
@@ -364,3 +370,46 @@ times tz now a
 -- | ("On the last thing · set 1h 20m ago"), so a stale claim shows. An automatic step's age is the sentence's "last step".
 stepLine :: Number -> Number -> Agent -> String -> String
 stepLine tz now a s = s <> maybe "" (\t -> " · set " <> atText tz now t) a.stepAt
+
+-- | Identical waits folded (to-do #405: ten "Wait/Block until main CI done" rows from three workers on one GitHub run):
+-- | the rows of one group whose `wait` key is the same are one Fold, led by the first in the list's order; `same` are the
+-- | others. A row with no wait key is a Fold of its own.
+type Fold = { lead :: Agent, same :: Array Agent }
+
+folds :: Array Agent -> Array Fold
+folds = foldl add []
+  where
+  add acc a = case a.wait of
+    Just w | isJob a -> case findIndex (\f -> (_.key <$> f.lead.wait) == Just w.key) acc of
+      Just i -> fromMaybe acc (modifyAt i (\f -> f { same = snoc f.same a }) acc)
+      Nothing -> snoc acc { lead: a, same: [] }
+    _ -> snoc acc { lead: a, same: [] }
+
+-- | A Now group as drawn (to-do #405: "background jobs show under the worker that started them"): each top Fold with the
+-- | job Folds its agent started right under it (`kids`). A job Fold goes under its agent when that agent is listed in Now
+-- | (any group) and the job does not need a look itself (a stuck job stays up in Needs a look). `rows`: the Now rows the
+-- | filters leave, in order.
+type Entry = { fold :: Fold, kids :: Array Fold }
+
+tree :: Array Agent -> String -> Array Entry
+tree rows g = map (\f -> { fold: f, kids: if isJob f.lead then [] else filter (\k -> map _.id (owner k) == Just f.lead.id) all }) (filter (\f -> owner f == Nothing) (byGroup g))
+  where
+  byGroup x = folds (inGroup x rows)
+  all = concatMap (\(Tuple x _) -> byGroup x) groups
+  owner f
+    | not (isJob f.lead) || f.lead.show.group == "look" = Nothing
+    | otherwise = f.lead.parent >>= \pid -> find (\x -> not (isJob x) && (x.id == pid || x.aka == Just pid)) rows
+
+-- | The row ids of a Now list in screen order (the cursor walks them): each top row, then its kids.
+treeIds :: Array Agent -> Array String
+treeIds rows = concatMap (\(Tuple g _) -> concatMap (\e -> [ e.fold.lead.id ] <> map (_.lead.id) e.kids) (tree rows g)) groups
+
+-- | A Fold's title: the row's own label, or "3 waits on GitHub run 4924… (o/r) — <its newest output line>" (none yet:
+-- | "no output yet").
+foldTitle :: Fold -> String
+foldTitle f
+  | null f.same = f.lead.label
+  | otherwise = show (1 + length f.same) <> " waits on " <> maybe "the same thing" _.on f.lead.wait <> " — " <> reason
+      where
+      newest = sortBy (\a b -> compare (fromMaybe 0.0 b.lastAt) (fromMaybe 0.0 a.lastAt)) (filter (\a -> not (null a.tail)) ([ f.lead ] <> f.same))
+      reason = fromMaybe "no output yet" (uncons newest >>= \x -> last x.head.tail)

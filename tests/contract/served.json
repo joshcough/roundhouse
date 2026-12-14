@@ -1343,12 +1343,11 @@
      },
      "worker": "agent",
      "show": {
-      "group": "working",
+      "group": "look",
       "kind": "stalled",
       "tone": "orange",
-      "line": "stalled: silent since {stall} · last step {last-ago}",
-      "step": false,
-      "rank": 1
+      "line": "Stuck: nothing since it started, {last}",
+      "step": false
      },
      "actions": [
       "pause"
@@ -1904,7 +1903,7 @@
     {
      "id": "stalled",
      "kind": "stalled",
-     "group": "working",
+     "group": "look",
      "actions": [
       "pause"
      ],

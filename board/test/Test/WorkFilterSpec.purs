@@ -6,7 +6,7 @@ module Test.WorkFilterSpec where
 import Prelude
 
 import Bridge.Types.Agent (Agent, decodeAgent)
-import Component.AgentsHelpers (StartedBy(..), WorkView, addHidden, icon, hiddenRows, line, nowRows, hideKey, isHidden, kindCount, parseHidden, parseKinds, removeHidden, showHidden, showKinds, startedBy, toggleKind, visibleRows, workRows)
+import Component.AgentsHelpers (StartedBy(..), WorkView, addHidden, foldTitle, icon, hiddenRows, line, nowRows, hideKey, isHidden, kindCount, parseHidden, parseKinds, removeHidden, showHidden, showKinds, startedBy, toggleKind, tree, treeIds, visibleRows, workRows)
 import Data.Array (length, mapMaybe, range)
 import Data.Maybe (Maybe(..))
 import Data.Monoid (power)
@@ -44,8 +44,34 @@ word = case _ of
 ids :: Array Agent -> Array String
 ids = map _.id
 
+-- to-do #405: three workers, ten waits on one GitHub run; one stuck job
+waits :: Array Agent
+waits = mapMaybe row
+  [ """{"state": "running", "id": "w1", "label": "Fix the relay", "worker": "agent"}"""
+  , """{"state": "running", "id": "w2", "label": "Retro listen", "worker": "agent"}"""
+  , """{"state": "running", "id": "b1", "label": "Wait for main CI run", "worker": "job", "parent": "w1", "lastAt": 100, "tail": ["ios-app queued"], "wait": {"key": "run:o/r:4924", "on": "GitHub run 4924 (o/r)"}}"""
+  , """{"state": "running", "id": "b2", "label": "Block until main CI done", "worker": "job", "parent": "w1", "lastAt": 50, "tail": ["in_progress"], "wait": {"key": "run:o/r:4924", "on": "GitHub run 4924 (o/r)"}}"""
+  , """{"state": "running", "id": "b3", "label": "Wait for main rerun", "worker": "job", "parent": "w2", "wait": {"key": "run:o/r:4924", "on": "GitHub run 4924 (o/r)"}}"""
+  , """{"state": "running", "id": "t1", "label": "Run the tests", "worker": "job", "parent": "w2"}"""
+  , """{"state": "running", "id": "s9", "label": "Wait for PR checks", "worker": "job", "parent": "w2", "show": {"group": "look", "kind": "stalled", "tone": "orange", "line": "Stuck: no output since it started, {last}", "step": false}}"""
+  , """{"state": "running", "id": "m1", "label": "Main's own build", "worker": "job", "by": "main"}"""
+  ]
+
 spec :: Spec Unit
 spec = describe "Work lane filters" do
+  it "to-do #405: jobs sit under the worker that started them; identical waits fold into one row with the reason; a stuck job stays up in Needs a look" do
+    let
+      look = tree waits "look"
+      working = tree waits "working"
+    map (\e -> e.fold.lead.id) look `shouldEqual` [ "s9" ]
+    map (\e -> { id: e.fold.lead.id, kids: map (_.lead.id) e.kids }) working `shouldEqual`
+      [ { id: "w1", kids: [ "b1" ] }, { id: "w2", kids: [ "t1" ] }, { id: "m1", kids: [] } ]
+    let folded = map (\e -> e.kids) working
+    map (map (\f -> map _.id f.same)) folded `shouldEqual` [ [ [ "b2", "b3" ] ], [ [] ], [] ]
+    map (map foldTitle) folded `shouldEqual` [ [ "3 waits on GitHub run 4924 (o/r) — ios-app queued" ], [ "Run the tests" ], [] ]
+    treeIds waits `shouldEqual` [ "s9", "w1", "b1", "w2", "t1", "m1" ]
+  it "a job whose agent is not listed stays a top row" do
+    map (\e -> e.fold.lead.id) (tree (mapMaybe row [ """{"state": "running", "id": "j9", "label": "x", "worker": "job", "parent": "gone"}""" ]) "working") `shouldEqual` [ "j9" ]
   it "all on: every row (system rows were already taken by workRows)" do
     ids (visibleRows view (workRows false rows)) `shouldEqual` [ "a1", "j1", "w1", "s1", "s2", "s3", "sf", "sl" ]
   it "Services off: no service rows, but one that needs a look stays; a workflow is a Job" do

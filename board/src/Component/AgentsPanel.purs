@@ -21,7 +21,7 @@ import CSS.Class (cls, clsIf)
 import Component.Action (Action(..))
 import Component.RowActions (agentBar)
 import Component.RowActions as RowActions
-import Component.AgentsHelpers (StartedBy(..), WorkView, finishedMatch, finishedRows, groups, hiddenRows, hideable, icon, inGroup, isHidden, isJob, jobFailLine, jobStatus, kept, stepLine, times, kindCount, kindName, kinds, line, links, nowRows, startedBy, visibleRows, workerTag, wrongable)
+import Component.AgentsHelpers (StartedBy(..), WorkView, finishedMatch, finishedRows, foldTitle, groups, hiddenRows, hideable, icon, isHidden, isJob, jobFailLine, jobStatus, kept, stepLine, times, kindCount, kindName, kinds, line, links, nowRows, startedBy, tree, treeIds, visibleRows, workerTag, wrongable)
 import Component.View (button, domId, empty, picture, testId)
 import Data.Array (catMaybes, concatMap, elem, filter, length, null)
 import Data.Int (round)
@@ -68,7 +68,7 @@ vis p = visibleRows p.work p.agents
 
 -- | The rows in screen order (the cursor walks them).
 rowIds :: Props -> Array String
-rowIds p = map (\a -> "agent:" <> a.id) (if p.tab == "finished" then finishedShown p else concatMap (\(Tuple g _) -> inGroup g (shown p (nowRows (vis p)))) groups)
+rowIds p = map (\id -> "agent:" <> id) (if p.tab == "finished" then map _.id (finishedShown p) else treeIds (shown p (nowRows (vis p))))
 
 render :: forall w. Props -> HH.HTML w Action
 render p =
@@ -120,12 +120,13 @@ render p =
     in
       if null rows then empty "ai.agents.empty" (if p.loaded then "Nothing working." else "Loading…")
       else HH.div [ cls [ "rows" ] ] (concatMap group groups)
+  -- to-do #405: a job under the agent that started it (indented), identical waits folded into one row
   group (Tuple g title) =
     let
-      rows = inGroup g (shown p (nowRows (vis p)))
+      entries = tree (shown p (nowRows (vis p))) g
     in
-      if null rows then []
-      else [ HH.h3 [ cls [ "group", clsIf (g == "look") "look" ], testId ("ai.agents.group." <> g) ] [ HH.text title ] ] <> map row rows
+      if null entries then []
+      else [ HH.h3 [ cls [ "group", clsIf (g == "look") "look" ], testId ("ai.agents.group." <> g) ] [ HH.text title ] ] <> concatMap (\e -> [ rowF false e.fold ] <> map (rowF true) e.kids) entries
   finished =
     let
       rows = finishedShown p
@@ -145,13 +146,15 @@ render p =
             <> (if null rows then [ empty "ai.agents.empty" (if searching then "Nothing loaded matches \"" <> trim p.search <> "\"." else "Nothing finished yet.") ] else map row rows)
             <> (if p.olderMore then [ button [ "more" ] "ai.agents.older" OlderAgents "Show older" ] else [])
         )
-  row a =
+  row a = rowF false { lead: a, same: [] }
+  rowF child f =
     let
+      a = f.lead
       id = "agent:" <> a.id
       isOpen = elem a.id p.open
       hiddenNow = isHidden p.work.hidden a
     in
-      HH.div [ cls [ "row", "agent", clsIf (isJob a) "job", clsIf hiddenNow "hidden-row", clsIf isOpen "open", clsIf (p.cursor == Just id) "cur", clsIf (p.flash == Just id) "flash" ], HP.id (domId id), testId ("ai.agents.row." <> a.id) ]
+      HH.div [ cls [ "row", "agent", clsIf (isJob a) "job", clsIf child "child", clsIf (not (null f.same)) "folded", clsIf hiddenNow "hidden-row", clsIf isOpen "open", clsIf (p.cursor == Just id) "cur", clsIf (p.flash == Just id) "flash" ], HP.id (domId id), testId ("ai.agents.row." <> a.id) ]
         ( [ HH.div [ cls [ "row-head" ] ]
               [ HH.button
                   [ cls [ "row-btn" ]
@@ -162,18 +165,19 @@ render p =
                   ]
                   [ HH.span [ cls [ "icon", "tone-" <> a.show.tone ], HP.attr (HH.AttrName "aria-hidden") "true" ] [ HH.text (icon a.show.kind) ]
                   , HH.span [ cls [ "src-tag", "worker-" <> a.worker ], testId ("ai.agents.worker." <> a.id) ] [ HH.span [ cls [ "src-kind" ] ] [ HH.text (workerTag a.worker) ] ]
-                  , HH.span [ cls [ "title" ] ] [ HH.text a.label ]
+                  , HH.span [ cls [ "title" ], testId ("ai.agents.title." <> a.id) ] [ HH.text (foldTitle f) ]
                   , if isJob a then HH.span [ cls [ "jobstatus", "tone-" <> a.show.tone ], testId ("ai.agents.jobstatus." <> a.id), HP.title (times p.tz p.now a).title ] [ HH.text (jobStatus p.now a) ]
                     else HH.span [ cls [ "mono", "dim" ] ] [ HH.text a.model ]
                   , HH.span [ cls [ "chev", "dim" ], HP.attr (HH.AttrName "aria-hidden") "true" ] [ HH.text (if isOpen then "▴" else "▾") ]
                   ]
               , RowActions.render "agents" a.id (agentBar a) -- reply everywhere: Reply on every Work row, beside its opener
               ]
-          ] <> (let c = refChips p.refs a.label in if null c then [] else [ HH.div [ cls [ "row-refs" ], testId ("ai.agents.refs." <> a.id) ] c ]) <> (if hiddenNow then [ unhide a ] else []) <> (if isJob a then jobBody a isOpen else agentBody a) <> (if isOpen then [ details a ] else [])
+          ] <> (let c = refChips p.refs a.label in if null c then [] else [ HH.div [ cls [ "row-refs" ], testId ("ai.agents.refs." <> a.id) ] c ]) <> (if hiddenNow then [ unhide a ] else []) <> (if isJob a then jobBody a isOpen else agentBody a) <> (if isOpen && not (null f.same) then [ sameWait f ] else []) <> (if isOpen then [ details a ] else [])
         )
   -- a Job or Workflow row is one line (its head) until opened; a failed one adds its last output line, cut to one line
   jobBody a isOpen =
     if isOpen then [ sentence a, meta a, if null a.tail then HH.text "" else outputLines a ]
+    else if a.show.group == "look" then [ sentence a ] -- a stuck job says so on its closed row (to-do #405)
     else case jobFailLine a of
       Just l -> [ HH.div [ cls [ "tail", "mono", "dim", "one" ], testId ("ai.agents.failline." <> a.id) ] [ HH.text l ] ]
       Nothing -> []
@@ -256,6 +260,25 @@ render p =
             )
         ]
   section t = HH.div [ cls [ "section" ] ] [ HH.text t ]
+  -- a folded row, opened: every wait in it, with who started it
+  sameWait f =
+    HH.div [ cls [ "details" ], testId ("ai.agents.same." <> f.lead.id) ]
+      [ section "The same wait"
+      , HH.ul [ cls [ "same-wait" ] ]
+          ( map
+              ( \x -> HH.li []
+                  [ HH.text (x.label <> " · " <> jobStatus p.now x <> " · ")
+                  , case startedBy p.agents x of
+                      ByAgent w -> button [ "linkish", "chip" ] ("ai.agents.same.by." <> x.id) (Jump ("agent:" <> w.id)) w.label
+                      ByGoneAgent -> HH.text "an agent no longer listed"
+                      ByMain -> HH.text "the main session"
+                      BySession -> HH.text "another session"
+                      ByNobody -> HH.text "unknown"
+                  ]
+              )
+              ([ f.lead ] <> f.same)
+          )
+      ]
   -- a job's last output lines, as text (never markup)
   outputLines a = HH.div [ cls [ "tail", "mono", "dim" ], testId ("ai.agents.tail." <> a.id) ] (map (\l -> HH.div_ [ HH.text l ]) a.tail)
   -- #2001: where its work is. The MR opens its Changes row (Jump); "Open MR" opens the forge page in a new tab (an

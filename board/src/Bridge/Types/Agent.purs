@@ -68,6 +68,10 @@ type Agent =
   , quietSince :: Maybe Number
   -- | A worker's ordered steps (to-do #301: its brief's numbered list, ticked by --agent-step), in order; [] for none.
   , steps :: Array { text :: String, done :: Boolean }
+  -- | A job that waits on something outside (to-do #405; bridge/agents.mjs waitKeyOf): the same `key` is the same wait
+  -- | (a GitHub run, a PR's checks, another job), `on` names it ("GitHub run 4924… (o/r)"). The Work lane folds rows with
+  -- | one key into one row ("3 waits on …").
+  , wait :: Maybe { key :: String, on :: String }
   }
 
 -- | One line of the thread between the main session and the agent (from "main" or "agent").
@@ -168,6 +172,7 @@ decodeAgent j = do
     , shipAt: field o "ship" >>= obj >>= \sh -> num sh "at"
     , quietSince: num o "quietSince"
     , steps: take 20 (mapMaybe (\x -> obj x >>= \st -> { text: _, done: fromMaybe false (bool st "done") } <$> str st "text") (arr o "steps"))
+    , wait: field o "wait" >>= obj >>= \w -> { key: _, on: _ } <$> str w "key" <*> pure (strOr "another job" w "on")
     }
 
 decodeMessage :: Json -> Maybe AgentMessage

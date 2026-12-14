@@ -62,7 +62,7 @@ import { AI_APPS, formatRows, readCursor, advanceCursor, setCursor } from "./ear
 import { jobLabel, jobCommand, isCommandText, NO_COMMAND_LABEL } from "./job-label.mjs";
 import { inputHash, summaryOf as summaryOfCall } from "./call-hash.mjs";
 import { reportResult } from "./report-result.mjs";
-import { briefSteps } from "./brief-steps.mjs";
+import { briefSteps, briefTodos } from "./brief-steps.mjs";
 import { resolveBridge, BridgeTargetError, configDir, LEGACY_HOSTPORT } from "./bridge-target.mjs";
 import { watchStart, withWatchStart } from "./watch-usage.mjs";
 
@@ -347,7 +347,7 @@ async function preToolUse(ev) {
   if (tick) emit({hookSpecificOutput: {hookEventName: "PreToolUse", additionalContext: tick}});
 }
 
-// The note for a brief that has a numbered list (its steps) and a Worktree line but no --agent-step (to-do #313): the exact
+// The note for a brief that has steps (tools/brief-steps.mjs) and a Worktree line but no --agent-step (to-do #313): the exact
 // tick command, absolute paths, for the coordinator to put in its next brief (the brief itself is never changed: rewriting a
 // tool's input needs a permission decision, and the hook makes none). "" when the brief has no steps, no worktree, already
 // names --agent-step, or the CLI path is not absolute.
@@ -355,7 +355,7 @@ function briefTick(prompt, cli) {
   if (typeof prompt !== "string" || prompt.includes("--agent-step") || !briefSteps(prompt)) return "";
   const place = briefPlace(prompt), wt = place && place.worktree;
   if (!wt || !path.isAbsolute(String(cli || "")) || /\s/.test(cli)) return "";
-  return `This brief has numbered steps but no tick command, so the worker's Agents row cannot move past step 0. In every brief with steps, write this line yourself: "Tick each numbered step the moment you finish it: \`node ${cli} --agent-step ${wt} <n>\`" (the brief's own Worktree path). If this worker should tick, tell it with SendMessage.`;
+  return `This brief has steps (a numbered list, to-do bullets or a To-dos line) but no tick command, so the worker's Agents row cannot move past step 0. In every brief with steps, write this line yourself: "Tick each step the moment you finish it: \`node ${cli} --agent-step ${wt} <n>\`" (the brief's own Worktree path). If this worker should tick, tell it with SendMessage.`;
 }
 
 // ---- PermissionRequest
@@ -787,29 +787,13 @@ function worktreeAdd(cmd, cwd) {
 // agent runs it, so the bridge ticks that agent's row whatever path it names (a path no row has was the bug). A row id
 // instead of a path is left to the CLI (it may be another row). {n, undo?, path?} or null.
 function stepTick(cmd, cwd) {
-  const m = /--agent-step\s+(--self|\.|\.\/|\/[^\s;&|'"`]*|["'](\/[^"']*)["'])\s+#?(\d{1,3})\b([^;&|\n]*)/.exec(String(cmd || ""));
+  const m = /--agent-step\s+(--self|\.|\.\/|\/[^\s;&|'"`]*|["'](\/[^"']*)["'])\s+#?(\d{1,3})\b([^;&|\n]*)/.exec(String(cmd || "").split(/<<-?\s*['"]?\w/)[0]); // a heredoc's text is data (a test file naming the command ticked its writer: to-do #439)
   if (!m) return null;
   const n = +m[3];
   if (!(n >= 1)) return null;
   const raw = m[2] || m[1], p = raw === "--self" || raw === "." || raw === "./" ? (typeof cwd === "string" ? cwd : "") : raw;
   const abs = p && path.isAbsolute(p) ? path.resolve(p) : "";
   return {n, ...(/(^|\s)--undo\b/.test(m[4] || "") ? {undo: true} : {}), ...(abs && placeOk("worktree", abs) ? {path: abs} : {})};
-}
-// The to-do rows a worker is on (instructions-to-code plan, item 1): one brief line "To-do: #41" or "To-do: #41, #42"
-// (also "To-dos:", "Todo:"), in the first 8 KB, holding only row numbers. Answers the numbers (at most 10), or null. A line
-// with any other words ("To-do: see below") is not one, so prose never links a row.
-function briefTodos(prompt) {
-  if (typeof prompt !== "string" || !/to-?dos?:/i.test(prompt)) return null;
-  for (const line of prompt.slice(0, 8192).split("\n")) {
-    const m = /^\s*(?:[-*]\s*)?to-?dos?:\s*(.+?)\s*$/i.exec(line);
-    // to-do #400: a closing "(and #371)" / "(also covers #350 and #351)" adds the #numbers in it; its words are ignored
-    const paren = m ? /^(.*?)\s*\(([A-Za-z#\d\s,&]{1,120})\)\.?$/.exec(m[1]) : null;
-    const head = paren ? paren[1] : m && m[1], extra = paren ? (paren[2].match(/#\d{1,9}/g) || []).join(" ") : "";
-    if (!m || !/^#?\d{1,9}(?:\s*(?:,|and|&)?\s*#?\d{1,9})*\.?$/i.test(head)) continue;
-    const ids = [...new Set(((head + " " + extra).match(/\d{1,9}/g) || []).map(Number).filter(n => n > 0))].slice(0, 10);
-    if (ids.length) return ids;
-  }
-  return null;
 }
 // The worker's result block, read from the WHOLE hand-back before the text is clipped (the block is the end of the
 // message: clipping first lost it on a long report). Only on a delivered report.

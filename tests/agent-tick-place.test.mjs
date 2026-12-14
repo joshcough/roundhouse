@@ -74,6 +74,7 @@ test("hook: a worker's git worktree add and --agent-step ride its Bash activity"
   assert.deepEqual(await bash(`cd ${R}/repo && git worktree add -q ../repo-wt/x`), {place: {worktree: R + "/repo-wt/x"}, step: undefined}, "relative to the cd");
   assert.deepEqual(await bash(`node /x/tools/bridge.mjs --agent-step ${R}/rh-wt/tick-fix 2`), {place: undefined, step: {n: 2, path: R + "/rh-wt/tick-fix"}});
   assert.deepEqual(await bash(`node /x/tools/bridge.mjs --agent-step --self 3 --undo`), {place: undefined, step: {n: 3, undo: true, path: cwd}});
+  assert.deepEqual(await bash("cat > t.mjs <<'EOF'\nrun('node bridge.mjs --agent-step --self 2')\nEOF"), {place: undefined, step: undefined}, "a heredoc's text is data (to-do #439)");
   assert.deepEqual(await bash(`node /x/tools/bridge.mjs --agent-step a5ee6b 3`), {place: undefined, step: undefined}, "a row id is the CLI's alone");
   assert.deepEqual(await bash(`git worktree add "$HOME/wt"`), {place: undefined, step: undefined}, "a path with $ is never guessed");
 });

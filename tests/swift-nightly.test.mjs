@@ -85,7 +85,7 @@ test("red with a build error: the error: line is in the detail", t => {
 });
 
 test("red with an open to-do of that title (old or new wording): none added", t => {
-  for (const open of ["#201 [for Claude] Swift nightly tests red (claude-bridge) · normal priority\n", "#202 [for Claude] Swift nightly tests red · normal\n"]) {
+  for (const open of ["#201 [for Claude] Swift nightly tests red (old-repo) · normal priority\n", "#202 [for Claude] Swift nightly tests red · normal\n"]) {
     const r = rig(t, {swiftExit: 1, open});
     const p = r.run();
     assert.equal(p.status, 1);

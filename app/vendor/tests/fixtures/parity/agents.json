@@ -918,7 +918,7 @@
    "text": "Failed: exit code 3 · Today 14:30"
   },
   {
-   "what": "stalled: silent 40 min (to-do #176)",
+   "what": "stuck: silent 40 min, under Needs a look (to-do #176, #405)",
    "stored": {
     "id": "stall-silent",
     "auto": true,
@@ -926,6 +926,10 @@
     "startedAt": 1796306400000,
     "lastAt": 1796307600000,
     "stateAt": 1796306400000,
+    "act": {
+     "text": "Wait for main CI run",
+     "at": 1796307600000
+    },
     "stall": {
      "reason": "silent",
      "since": 1796307600000,
@@ -943,17 +947,17 @@
      "since": 1796307600000
     },
     "show": {
-     "group": "working",
+     "group": "look",
      "kind": "stalled",
      "tone": "orange",
-     "line": "stalled: silent since {stall} · last step {last-ago}",
+     "line": "Stuck: Wait for main CI run, {last}",
      "step": false
     }
    },
-   "group": "working",
+   "group": "look",
    "tone": "orange",
    "kind": "stalled",
-   "text": "stalled: silent since 14:20 · last step 40m ago"
+   "text": "Stuck: Wait for main CI run, 40m"
   },
   {
    "what": "stalled: a permission open 15 min (to-do #176)",

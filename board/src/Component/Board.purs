@@ -37,7 +37,7 @@ import Component.JiraPanel as JiraPanel
 import Bridge.Types.Status (Hold, QuestionCard, Status, decodeStatus)
 import Bridge.Types.Phone (decodeQr)
 import Bridge.Types.BridgeSettings (BridgeSettings, decodeBridgeSettings)
-import Bridge.Types.Shell (Shell, adminMessage, browserShell, closedMessage, decodeAdminEvent, decodeShellEvent, helloMessage, prefMessage, profileMessage, profilePushMessage)
+import Bridge.Types.Shell (Shell, adminMessage, browserShell, closedMessage, decodeAdminEvent, decodeShellEvent, helloMessage, prefMessage, profileMessage, profilePushMessage, profileRoadMessage)
 import Bridge.Types.Thread (ThreadRow, decodeThread)
 import Bridge.Types.Todo (Todo, TodoCounts, canTick, decodeTodo, decodeTodosPage, handActions, stepAt)
 import CSS.Class (cls, clsIf)
@@ -1509,6 +1509,7 @@ handleAction = case _ of
   ProfileTest -> liftEffect (Native.post (profileMessage "test" { id: "", name: "", url: "", token: Nothing, pairing: "" }))
   PrefToggle key on -> liftEffect (Native.post (prefMessage key on))
   ProfilePush id on -> liftEffect (Native.post (profilePushMessage id on))
+  ProfileRoad id road -> liftEffect (Native.post (profileRoadMessage id road))
   HoldDecide id allow -> do
     s <- H.get
     when (s.status <#> _.macConfirm # fromMaybe false) $ for_ (find (\h -> h.id == id) (openHolds s)) \_ -> decide id allow

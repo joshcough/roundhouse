@@ -17,6 +17,13 @@ final class BoardShellTests: XCTestCase {
 
     // MARK: Shell.current (steps 3 to 5: the app is the board)
 
+    /// to-do #544: after Edit saves a new address the page comes back on Settings (its #/settings), not on the board.
+    func testAReloadCanComeBackOnSettings() {
+        XCTAssertEqual(BoardShell.inSettings(BoardShell.start).absoluteString, "nr-board://app/board/#/settings")
+        XCTAssertEqual(BoardShell.inSettings(BoardSettings.start), BoardSettings.start, "already a place: kept")
+        XCTAssertEqual(BoardShell.navigation(BoardShell.inSettings(BoardShell.start), type: .other), .allow)
+    }
+
     func testTheMacKeepsStepOne() {
         XCTAssertEqual(decide(onMac: true, macBoard: mac), .shell(.mac(url: mac.url, token: nil)))
         XCTAssertEqual(decide(onMac: true, macBoard: nil), .shell(.board), "a Mac on another machine's bridge: the bundled board (Q8)")

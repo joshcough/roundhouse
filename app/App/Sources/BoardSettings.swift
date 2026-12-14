@@ -24,6 +24,7 @@ enum BoardSettings {
         case edit(UUID, name: String, url: String?, token: String?)
         case remove(UUID)
         case push(UUID, on: Bool)
+        case road(UUID, RoadMode)
         case test
         case pref(key: String, on: Bool)
         case adminSet(key: String, value: Value)
@@ -67,6 +68,9 @@ enum BoardSettings {
                 guard let id, let on = o["on"] as? Bool else { return nil }
                 return .push(id, on: on)
             case "test": return .test
+            case "road":   // to-do #544: Connection's road for the live profile
+                guard let id, let r = (o["road"] as? String).flatMap(RoadMode.init(rawValue:)) else { return nil }
+                return .road(id, r)
             case "addRelay":
                 guard let n = text("name", maxName) else { return nil }
                 return .addRelay(name: n)
@@ -177,9 +181,14 @@ final class BoardSettingsHost {
             if id != profiles.activeID { _ = profiles.switchTo(id) }
             effect = .scan
         case .edit(let id, let name, let url, let token):
-            let live = profiles.profiles.first { $0.id == id }.map { !$0.viaRelay } ?? false
-            let before = profiles.profiles.first { $0.id == id }?.name
-            if profiles.update(id, name: name, url: live ? url : nil, token: live ? token : nil) { effect = .reload }
+            // to-do #544: a relay profile takes an address too (its Mac on this network). A relay-only profile that gets
+            // its first address goes Automatic, or the address would never be used.
+            let old = profiles.profiles.first { $0.id == id }
+            let before = old?.name
+            if profiles.update(id, name: name, url: url, token: token) { effect = .reload }
+            if let old, old.pairing != nil, old.mode == .relay, old.url.isEmpty, let url, !url.isEmpty {
+                profiles.setRoad(id, .auto); NativeRelay.shared.road.reset(); effect = .reload
+            }
             // a new name is that bridge's pushes' new subtitle (to-do #329)
             if let p = profiles.profiles.first(where: { $0.id == id }), p.name != before { Task { await tellBridge(p, false) } }
         case .remove(let id):
@@ -189,6 +198,13 @@ final class BoardSettingsHost {
         case .push(let id, let on):
             if profiles.setPush(id, on: on), let p = profiles.profiles.first(where: { $0.id == id }) {
                 note = await tellBridge(p, false) ? "" : "Couldn't reach \(p.name) now: it hears this when you next use it."
+            }
+        case .road(let id, let m):
+            note = ""
+            if profiles.profiles.first(where: { $0.id == id })?.mode != m {
+                profiles.setRoad(id, m)
+                // each call reads the road as it goes (RelayBoard.viaRelay): no reload, so Settings stays open on it
+                if id == profiles.activeID { NativeRelay.shared.road.reset() }
             }
         case .test:
             note = "Testing…"; send(await state())

@@ -137,6 +137,36 @@ final class BoardSettingsTests: XCTestCase {
         XCTAssertEqual(p.profiles.count, 1)
     }
 
+    /// to-do #544: a phone paired through the relay only, with no address. Connection's Edit takes the Mac's address on
+    /// this network (a relay profile's address was dropped before), which sets the road to Automatic; the road op sets
+    /// it back, with no reload, and the state carries it.
+    func testARelayProfileTakesAnAddressAndARoad() async throws {
+        let k = Data(repeating: 7, count: 32).base64EncodedString()
+        let json = #"{"relay":"https://relay.test","channel":{"key":"\#(k)","toPhone":"p","toBridge":"b","pid":"x"},"code":"A-1","deviceKey":"AQ==","approveKey":"Ag==","pairedAt":0}"#
+        let mem = MemLink(); mem.saved = try JSONDecoder().decode(PhoneLink.Stored.self, from: Data(json.utf8))
+        link = PhoneLink(store: mem, transport: { _ in NoRelay() })
+        defaults.set(true, forKey: "boardViaRelay"); defaults.set("relay", forKey: RoadMode.key)
+        let (h, p) = host()
+        XCTAssertEqual(p.active.mode, .relay)
+        XCTAssertEqual(BoardSettings.op(["v": 1, "op": "profile", "action": "road", "id": p.activeID.uuidString, "road": "auto"]), .road(p.activeID, .auto))
+        XCTAssertNil(BoardSettings.op(["v": 1, "op": "profile", "action": "road", "id": p.activeID.uuidString, "road": "fast"]))
+        var sent: [[String: Any]] = []
+        let send: ([String: Any]) -> Void = { sent.append($0) }
+        let r1 = await h.handle(.edit(p.activeID, name: p.active.name, url: "http://192.168.254.183:8788", token: "tok"), send: send)
+        XCTAssertEqual(r1, .reload, "the live profile's new address")
+        XCTAssertEqual(p.active.url, "http://192.168.254.183:8788")
+        XCTAssertEqual(p.active.token, "tok")
+        XCTAssertEqual(p.active.mode, .auto, "its first address: Automatic, or it would never be used")
+        XCTAssertFalse(defaults.bool(forKey: "boardViaRelay"))
+        let r2 = await h.handle(.road(p.activeID, .relay), send: send)
+        XCTAssertEqual(r2, .none, "Settings stays open: the state goes to the page")
+        XCTAssertEqual(p.active.mode, .relay)
+        let rows = try XCTUnwrap(sent.last?["profiles"] as? [[String: Any]])
+        XCTAssertEqual(rows.first?["road"] as? String, "relay")
+        _ = await h.handle(.edit(p.activeID, name: p.active.name, url: "http://192.168.254.184:8788", token: nil), send: send)
+        XCTAssertEqual(p.active.mode, .relay, "a later address keeps the road he chose")
+    }
+
     /// With no relay pairing nothing can be signed here: a Bridge change is dropped, and the state says so.
     func testNoPairingNoAdmin() async {
         let (h, _) = host()

@@ -16,6 +16,11 @@ enum BoardShell {
     static let scheme = "nr-board"
     static let host = "app"
     static let start = URL(string: "nr-board://app/board/")!
+    /// A start address with the board's Settings open (board readHash takes `#/settings`); one that names a place keeps it.
+    static func inSettings(_ start: URL) -> URL {
+        guard start.fragment == nil, let u = URL(string: start.absoluteString + "#/settings") else { return start }
+        return u
+    }
     nonisolated static let log = Logger(subsystem: "com.joshcough.nightroll.chat", category: "board-shell")
 
     /// bridge/board.mjs BOARD_FILES: served path → (file in the bundle's Board folder, content type). BoardBundleTests holds
@@ -314,11 +319,12 @@ final class BoardShellPage: NSObject, WKNavigationDelegate, WKUIDelegate {
         #endif
     }
 
-    func load() {
+    /// `settings`: the page comes back on its Settings (to-do #544: after Edit saved a new address, he sees where he was).
+    func load(settings: Bool = false) {
         onUnload()
         loaded = false
         ShellRouter.shared.run = nil
-        webView.load(URLRequest(url: start))
+        webView.load(URLRequest(url: settings ? BoardShell.inSettings(start) : start))
     }
 
     /// Hands Settings' state or a signed change's result to the page (BoardSettings.script). Not held to `loaded`: the
@@ -482,10 +488,10 @@ struct BoardShellView: View {
     }
 
     /// The page on the live bridge (after a profile switch, or Settings / the relay sheet changed it) and the window decides again.
-    private func reloadIfChanged() {
+    private func reloadIfChanged(inSettings: Bool = false) {
         AppProfiles.shared.capture()
-        if let page, loadedFor != Self.bridgeKey() { loadedFor = Self.bridgeKey(); page.load() }
-        settingsClosed()
+        if let page, loadedFor != Self.bridgeKey() { loadedFor = Self.bridgeKey(); page.load(settings: inSettings) }
+        if !inSettings { settingsClosed() }
     }
 
     var body: some View {
@@ -644,7 +650,8 @@ struct BoardShellView: View {
                 case .shell(let op):   // to-do #352: the board's Settings
                     Task { @MainActor in
                         switch await p.runSettings(op) {
-                        case .reload: reloadIfChanged()
+                        case .reload:   // an Edit comes back on Settings; a switch or a new profile on the board
+                            if case .edit = op { reloadIfChanged(inSettings: true) } else { reloadIfChanged() }
                         case .scan: reloadIfChanged(); relay = true
                         case .none, .closed: break
                         }

@@ -105,7 +105,7 @@ final class BoardShellUITests: XCTestCase {
         let gear = webButton(app, "Settings")
         XCTAssertTrue(gear.waitForExistence(timeout: 15), "the board's gear")
         gear.tap()
-        XCTAssertTrue(webText(app, "Profiles").waitForExistence(timeout: 10), "Settings opens on Profiles")
+        XCTAssertTrue(webText(app, "Connection").waitForExistence(timeout: 10), "Settings opens on Connection (to-do #544)")
         XCTAssertTrue(webText(app, "My Mac").waitForExistence(timeout: 10), "the connection there was became the first profile")
         webButton(app, "Add profile").tap()
         XCTAssertTrue(webButton(app, "Relay (scan QR)").waitForExistence(timeout: 5))

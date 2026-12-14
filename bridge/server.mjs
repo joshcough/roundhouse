@@ -371,7 +371,7 @@ import {cliParse, cliHelp, cliWords, CliError} from "./cli.mjs";
 import {worktreeCleanup, worktreeProtected, worktreeSweep, worktreeSweepText} from "./worktrees.mjs";
 import {createTranscribe} from "./transcribe.mjs";
 import {createAwake, awakeSetting, awakeRowCounts} from "./awake.mjs";
-import {boardKeyAt, rotateBoardKeySetting, keyEquals, BOARD_FILES, boardFileHeaders, staticError, isForeignNavigation, OPEN_PAGE, isDocumentLoad, fillKey, boardRouteOk, keyedHeaderError, boardAppOf, BOARD_BODY_MAX, boardMessage, rateGate, boardThread, isIpHost, boardLocalRedirect, tickText, boardTodoAction, boardAnswer, boardReact, buildReader, BOARD_SHOT_MAX, BOARD_SHOTS_PER_MIN, boardShotType, BOARD_TICKS_PER_MIN, BOARD_ANSWERS_PER_MIN, BOARD_REACTS_PER_MIN, INBOX_REACTS_PER_MIN, APP_BOARD_HEADER, appBoardHeaderError, appBoardRouteOk, appBoardAppOf, servedQuote} from "./board.mjs";
+import {boardKeyAt, rotateBoardKeySetting, keyEquals, BOARD_FILES, boardFileHeaders, staticError, isForeignNavigation, OPEN_PAGE, isDocumentLoad, fillKey, boardRouteOk, keyedHeaderError, boardAppOf, BOARD_BODY_MAX, boardMessage, rateGate, boardThread, isIpHost, boardLocalRedirect, tickText, boardTodoAction, boardAnswer, boardReact, buildReader, BOARD_SHOT_MAX, BOARD_SHOTS_PER_MIN, boardShotType, BOARD_TICKS_PER_MIN, BOARD_ANSWERS_PER_MIN, BOARD_REACTS_PER_MIN, INBOX_REACTS_PER_MIN, APP_BOARD_HEADER, appBoardHeaderError, appBoardRouteOk, appNativeRelayRouteOk, appBoardAppOf, servedQuote} from "./board.mjs";
 import {confirmText, runConfirm, boardDecision, CONFIRMS_PER_MIN, runCodeEntry} from "./macconfirm.mjs";
 import {relayUrl, createPhoneRelay, adminCheck, answerSigText, promptHash, PHONE_TTL_MS, rpcCheck, rpcReplies, rpcAssembler, RPC_RESPONSE_MAX, RPC_MAX_CHUNKS, RPC_LONG_CHUNKS, rpcLongAnswerOk, changeWatch} from "./phonerelay.mjs";
 import {qrMatrix} from "./qr.mjs";
@@ -2179,7 +2179,8 @@ function rpcLoopback(c) {
   const headers = {host: hostHeader, [APP_BOARD_HEADER]: "app", "x-nr-app": c.app, "x-nr-rpc": RPC_SECRET, ...(TOKEN ? {authorization: "Bearer " + TOKEN} : {}),
     ...(data ? {"content-type": c.type || "application/json", "content-length": data.length} : {})};
   return new Promise((resolve, reject) => {
-    const r = http.request({host, port: a.port, method: c.method, path: c.path, headers, timeout: 15000}, res => {
+    // a dictation clip gets the Whisper pass's own time (a cold start loads the model); everything else 15 s
+    const r = http.request({host, port: a.port, method: c.method, path: c.path, headers, timeout: c.pathname === "/v1/transcribe" ? 120000 : 15000}, res => {
       const bufs = []; let n = 0;
       res.on("data", d => { n += d.length; if (n > RPC_RESPONSE_MAX) { r.destroy(new Error("answer too large")); return; } bufs.push(d); });
       res.on("end", () => resolve({status: res.statusCode, type: String(res.headers["content-type"] || ""), buf: Buffer.concat(bufs)}));
@@ -3315,13 +3316,15 @@ function appBoardGate(req, res) {
   if (!BOARD_ON) return refuse(403, "the board is off on this bridge", {code: "board-off"});
   const hd = appBoardHeaderError(h); if (hd) return refuse(403, hd);
   const hw = hostError(req); if (hw) return refuse(403, hw[1]);
-  if (!appBoardRouteOk(req.method, url.pathname)) return refuse(403, "the app's board may not do this");
+  // the paired phone's call through the relay (rpc above): only with this process's own secret. Checked before the route:
+  // such a call may also be one of the app's own native calls (APP_NATIVE_RELAY_ROUTES, to-do #305), which the board's
+  // page never reaches.
+  const rpcCall = h["x-nr-rpc"] != null;
+  if (rpcCall && (!RPC_SECRET || !keyEquals(String(h["x-nr-rpc"]), RPC_SECRET))) return refuse(403, "x-nr-rpc is this bridge's own");
+  if (!appBoardRouteOk(req.method, url.pathname) && !(rpcCall && appNativeRelayRouteOk(req.method, url.pathname))) return refuse(403, "the app's board may not do this");
   const app = appBoardAppOf(h["x-nr-app"]); if (app.error) return refuse(403, app.error);
   if (!authorized(req)) return refuse(401, "this bridge wants its token", {code: "token"});
-  if (h["x-nr-rpc"] != null) { // the paired phone's call through the relay (rpc above): only with this process's own secret
-    if (!RPC_SECRET || !keyEquals(String(h["x-nr-rpc"]), RPC_SECRET)) return refuse(403, "x-nr-rpc is this bridge's own");
-    req.phoneRpc = true;
-  }
+  if (rpcCall) req.phoneRpc = true;
   req.appBoard = true; req.appBoardApp = app.app; res.boardKeyed = true; // boardKeyed: cors() adds nothing
   res.setHeader("cache-control", "no-store");
   return false;

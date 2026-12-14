@@ -9,6 +9,12 @@ public enum DictationRefine {
     /// the M1 Max: 3 s clips took 0.5 s, 49 s 2.3 s, 68 s 9.7 s, 147 s 8.8 s, 479 s 37 s). A 10 s clip gets 6.5 s, 3 minutes 32 s,
     /// 10 minutes 60 s. Send waits within the same budget (it is one race).
     public static func wait(seconds clip: Double) -> Double { min(60, 5 + 0.15 * max(0, clip)) }
+    /// The same through the phone relay (to-do #305): the clip goes up in pieces of 1.8 KB, one relay message each, one after
+    /// another (16 kHz AAC is about 2.2 pieces a second of speech), so the wait grows with the clip: 10 s + 0.8 s a second, at
+    /// most 120 s. A clip past the relay's 1 MB (about 4 minutes) is refused at once and keeps the phone's own words.
+    public static func wait(seconds clip: Double, relay: Bool) -> Double { relay ? min(120, 10 + 0.8 * max(0, clip)) : wait(seconds: clip) }
+    /// The probe's wait through the relay: a round trip there is a post and a pushed answer, not one request.
+    public static let probeSecondsRelay = 6.0
     /// The probe on Speak (`GET /v1/jobs`): a sleeping Mac is known before Stop, not after the whole wait.
     public static let probeSeconds = 2.0
     /// Shorter clips are not worth a round trip.
@@ -116,7 +122,7 @@ public enum TranscribeOutcome: Equatable, Sendable {
         guard allowed, DictationRefine.useMac(defaults) else { return false }
         let c = makeClient()
         Task { [weak self] in
-            let ok = await DictationRefine.race(DictationRefine.probeSeconds) { try await c.transcribeOffered() }
+            let ok = await DictationRefine.race(NativeRelay.shared.isOn ? DictationRefine.probeSecondsRelay : DictationRefine.probeSeconds) { try await c.transcribeOffered() }
             guard let self, let ok else { return }   // no answer in time: unknown, the upload finds out
             self.offered = ok
             self.defaults.set(ok, forKey: DictationRefine.offeredKey)
@@ -129,7 +135,7 @@ public enum TranscribeOutcome: Equatable, Sendable {
         let gen = generation
         guard let clip, clip.seconds >= DictationRefine.minClipSeconds, offered != false else { return }
         phase = .refining
-        let c = makeClient(), wait = DictationRefine.wait(seconds: clip.seconds)
+        let c = makeClient(), wait = DictationRefine.wait(seconds: clip.seconds, relay: NativeRelay.shared.isOn)
         let meta = TranscribeMeta(words: words, apple: apple, app: app, seconds: clip.seconds)
         let t = Task<TranscribeOutcome, Never> {
             let audio = await Task.detached { (try? clip.aac()) ?? clip.wav() }.value
@@ -222,7 +228,7 @@ public extension BridgeClient {
 
     /// GET /v1/jobs → its `transcribe` flag (false when absent: an older bridge).
     func transcribeOffered() async throws -> Bool {
-        let (status, t) = try await exchange(request("GET", "/v1/jobs", timeout: DictationRefine.probeSeconds))
+        let (status, t) = try await exchange(request("GET", "/v1/jobs", timeout: DictationRefine.probeSecondsRelay))
         guard status == 200 else { throw BridgeError.http(status, Self.message(t)) }
         return JSONValue.parse(t)?["transcribe"]?.bool ?? false
     }

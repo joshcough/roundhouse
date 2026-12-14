@@ -1,6 +1,6 @@
 // tests/coordinator-brief-steps.test.mjs: the worker brief shape in claude/skills/coordinator/SKILL.md ends its numbered
-// list with two steps (to-do #358, #377, #405): "Record it in live and deploy" (the worker's last step: local tests,
-// tools/live.sh --passed, install or update the bridge from live, report done, then stop: workers never wait on GitHub) and
+// list with two steps (to-do #358, #377, #405, #545): "Record it in live and deploy" (the worker's last step:
+// tools/live.sh --try (the fast tier; the full suite and CI follow in the background), install or update the bridge from live, report done, then stop: workers never wait on GitHub) and
 // "GitHub's tests and merge (done by live-merge, not by you)" (ticked by tools/live-merge.mjs), read by the same parser the
 // hook uses (tools/brief-steps.mjs).
 import test from "node:test";
@@ -18,14 +18,15 @@ test("the brief shape ends with 'record it in live and deploy' then live-merge's
   assert.ok(shape.startsWith("Goal"), "brief shape found");
   const steps = briefSteps(shape);
   assert.ok(steps && steps.length >= 4, "the shape has a numbered list");
-  assert.match(steps.at(-2), /^Record it in live and deploy: local tests, live\.sh --passed, then install on the devices or update the bridge from live$/, "fits a row without clipping");
+  assert.match(steps.at(-2), /^Record it in live and deploy: live\.sh --try, then install on the devices or update the bridge from live$/, "fits a row without clipping");
   assert.match(steps.at(-1), /^GitHub's tests and merge \(done by live-merge, not by you\)\.$/);
 });
 
-test("the worker records with live.sh --passed (and its step for live-merge to tick), reports done, and does not wait on GitHub", () => {
-  assert.match(shape, /tools\/live\.sh <repo> --passed <branch> <head sha> --worktree <worktree> --step <the next step's number>/);
+test("the worker records with live.sh --try (and its step for live-merge to tick), reports done, and does not wait on GitHub", () => {
+  assert.match(shape, /tools\/live\.sh <repo> --try <branch> <head sha> --worktree <worktree> --step <the next step's number>/);
+  assert.match(shape, /whole suite and\s+GitHub's checks follow in the background/);
   assert.match(shape, /tools\/live\.sh <repo> --build/);
-  assert.match(shape, /report done now \(proof = the local tests\)\. Then STOP: never wait on GitHub/);
+  assert.match(shape, /report done now \(proof = the fast tier's output\)\. Then STOP: never wait on GitHub/);
   assert.match(shape, /no `gh run watch`, `gh pr checks --watch`, wait loop or background wait on CI, not even for main/);
   assert.match(shape, /worktree add --detach <path> live`\), never in the main checkout/);
   assert.match(shape, /tools\/live-merge\.mjs, for every repo a pass was recorded in: merges the PR once GitHub's checks pass/);

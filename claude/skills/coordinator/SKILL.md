@@ -71,13 +71,15 @@ Tests: <test command from ## Repos>. Push: <push command> (or "do not push").
 Steps:
 1. <first step of the job>
 2. <the next steps, one per line, numbered on>
-3. Record it in live and deploy: local tests, live.sh --passed, then install on the devices or update the bridge from live
-   Push, open the PR, run <Tests> on the pushed head, then
-   `<absolute path>/roundhouse/tools/live.sh <repo> --passed <branch> <head sha> --worktree <worktree> --step <the next step's number>` and
+3. Record it in live and deploy: live.sh --try, then install on the devices or update the bridge from live
+   Push, open the PR, then
+   `<absolute path>/roundhouse/tools/live.sh <repo> --try <branch> <head sha> --worktree <worktree> --step <the next step's number>`
+   (it runs the fast tier itself: the build and the tests for the changed files, no simulator; the whole suite and
+   GitHub's checks follow in the background and drop it from live with a to-do if they fail) and
    `<absolute path>/roundhouse/tools/live.sh <repo> --build` (it moves only the `live` ref, never a checkout); install from `live`
    in a detached worktree (`git -C <repo> worktree add --detach <path> live`), never in the main checkout
    (no app: "update the bridge from live").
-   Tick this step and report done now (proof = the local tests). Then STOP: never wait on GitHub
+   Tick this step and report done now (proof = the fast tier's output). Then STOP: never wait on GitHub
    (no `gh run watch`, `gh pr checks --watch`, wait loop or background wait on CI, not even for main).
 4. GitHub's tests and merge (done by live-merge, not by you).
    (tools/live-merge.mjs, for every repo a pass was recorded in: merges the PR once GitHub's checks pass, or on the

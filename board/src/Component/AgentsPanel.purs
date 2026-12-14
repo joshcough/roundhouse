@@ -6,6 +6,7 @@ module Component.AgentsPanel
   ( Props
   , render
   , rowIds
+  , watchersLine
   ) where
 
 import Prelude
@@ -13,6 +14,8 @@ import Prelude
 import Bridge.Types.Agent (Agent)
 import Bridge.Types.Change (Change)
 import Bridge.Types.Todo (Todo)
+import Bridge.Types.Watcher (Watcher)
+import Component.WatchersHelpers (watcherBit)
 import Component.Markdown as Markdown
 import Component.Refs (RefCtx, refChips, refsHtml)
 import Data.Map (Map)
@@ -54,6 +57,23 @@ type Props =
   , wrongNote :: Maybe { id :: String, text :: String }
   }
 
+-- | The Watchers line (to-do #480): "Watchers" and each job's label, last run, next due, in its tone (ok, late, failing).
+watchersLine :: forall w i. Number -> Array Watcher -> HH.HTML w i
+watchersLine now ws =
+  if null ws then HH.text ""
+  else
+    HH.div [ cls [ "watchers-line" ], testId "ai.agents.watchers" ]
+      ( [ HH.span [ cls [ "watchers-head" ] ] [ HH.text "Watchers" ] ]
+          <> map item ws
+      )
+  where
+  item w =
+    let
+      b = watcherBit now w
+    in
+      HH.span [ cls [ "watcher", "watcher-" <> b.tone ], HP.title b.title, testId ("ai.agents.watcher." <> w.id) ]
+        [ HH.span [ cls [ "watcher-dot" ] ] [], HH.text b.text ]
+
 shown :: Props -> Array Agent -> Array Agent
 shown p = filter (\a -> p.filter == "" || contains (Pattern (toLower p.filter)) (toLower (a.label <> " " <> a.id)))
 
@@ -65,14 +85,17 @@ vis p = visibleRows p.work p.agents
 rowIds :: Props -> Array String
 rowIds p = map (\id -> "agent:" <> id) (if p.tab == "finished" then map _.id (shown p (finishedRows (vis p))) else treeIds (shown p (nowRows (vis p))))
 
-render :: forall w. Props -> HH.HTML w Action
-render p =
+-- | The panel; the Watchers line (to-do #480: the jobs that run on a schedule, GET /v1/watchers; none: no line) comes
+-- | apart from Props.
+render :: forall w. Array Watcher -> Props -> HH.HTML w Action
+render ws p =
   HH.div [ cls [ "panel-body" ], testId "ai.agents.panel" ]
     [ HH.div [ cls [ "subtabs", "work-bar" ] ]
         [ button [ "subtab", clsIf (p.tab /= "finished") "on" ] "ai.agents.tab.running" (AgentsTab "now") ("Now " <> show (length (nowRows (vis p))))
         , button [ "subtab", clsIf (p.tab == "finished") "on" ] "ai.agents.tab.finished" (AgentsTab "finished") ("Finished " <> show finishedCount)
         , HH.span [ cls [ "kinds" ], HP.attr (HH.AttrName "role") "group", HP.attr (HH.AttrName "aria-label") "Show kinds" ] (map kindChip kinds)
         ]
+    , watchersLine p.now ws
     , if p.tab == "finished" then finished else now
     , hiddenLine
     ]

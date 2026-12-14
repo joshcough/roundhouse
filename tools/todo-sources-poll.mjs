@@ -67,6 +67,7 @@ import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
 import {fileURLToPath} from "node:url";
+import {serviceBeat} from "./service-beat.mjs";
 
 export const SLEEP_MS = 5 * 60 * 1000;
 export const ROWS_MAX = 200; // the bridge's TODO_SYNC_ROWS_MAX
@@ -532,6 +533,7 @@ async function main(argv) {
   for (let n = 1; ; n++) {
     const errors = await round(cfg, bridge, opts);
     for (const e of errors) console.error("todo-sources-poll: " + e);
+    serviceBeat(words(bridge), {id: "todo-sources", label: "To-do sources", everySec: SLEEP_MS / 1000, error: errors[0] || ""}); // the board's Watchers line (tools/service-beat.mjs)
     if (rounds && n >= rounds) return errors.length && rounds === 1 ? 1 : 0;
     if (!rounds) await new Promise(r => setTimeout(r, SLEEP_MS)); // --rounds: back to back (the tests)
   }

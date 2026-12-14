@@ -273,7 +273,7 @@ test("watcher (classic): TODO READY, QUEUE READY, STALLED, PEER MSG, QUESTION EX
   rows.push({id: 1, app: "chat", kind: "todoready", todo: {id: 110, kind: "for-claude"}, text: "Ship the fix"},
     {id: 2, app: "chat", kind: "queueready", text: "#9 Other (normal)"},
     {id: 3, app: "chat", kind: "stalled", text: 'STALLED agent a1 "L": silent since 13:05'},
-    {id: 4, app: "chat", kind: "peer", peer: {from: "work"}, text: "hello from the other side"},
+    {id: 4, app: "chat", kind: "peer", peer: {from: "other"}, text: "hello from the other side"},
     {id: 5, app: "chat", kind: "qexpired", todo: {id: 7, kind: "question", default: "wait"}, text: "Merge?"},
     {id: 6, app: "chat", kind: "reaction", react: {note: 9, emoji: "❤️"}, text: "done"});
   assert.ok(await waitFor(() => srv.requests.some(x => x.path === "/v1/terminal" && x.query.get("since") === "6")), "it polls on past the notices: " + out);
@@ -285,7 +285,7 @@ test("watcher (classic): TODO READY, QUEUE READY, STALLED, PEER MSG, QUESTION EX
   await exited(c);
   assert.equal(c.exitCode, 0, out);
   const heads = out.split("\n").filter(l => /^[A-Z]/.test(l) && !l.startsWith("DICTATED")).map(l => l.replace(/[:(].*$/, "").trim());
-  assert.deepEqual(heads, ["TODO READY #110 [for-claude] Ship the fix", "QUEUE READY", "STALLED agent a1 \"L\"", "PEER MSG #4 from work Claude", "QUESTION EXPIRED #7 [chat]", "REACTION #6 [chat] ❤️ on note #9", "TERMINAL MSG #7 [chat]", "LAST 7"], out);
+  assert.deepEqual(heads, ["TODO READY #110 [for-claude] Ship the fix", "QUEUE READY", "STALLED agent a1 \"L\"", "PEER MSG #4 from other Claude", "QUESTION EXPIRED #7 [chat]", "REACTION #6 [chat] ❤️ on note #9", "TERMINAL MSG #7 [chat]", "LAST 7"], out);
   assert.equal(readFileSync(path.join(dir, "seen"), "utf8").trim(), "7");
   assert.match(readFileSync(path.join(dir, "watch-last"), "utf8"), /^[1-9]\d* classic sess-h /, "its end time, for the Stop guard and the reminder");
 });

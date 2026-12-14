@@ -28,14 +28,20 @@
 //                                                   steps: [{text, done}]; a live row shows "Step k of N" and show.bar.
 //                                                   Honest progress (to-dos #313, #324): a row whose last tick (or start) is
 //                                                   AGENT_TICK_LATE_MS old while the hook still sees its tool calls shows
-//                                                   "Working · last step checked off {tick} ago" (or "Working · no steps checked off yet"; to-do #364: no "tick" on screen), never a
+//                                                   "Working · active {last-ago} · step k of N checked off {tick} ago" (or
+//                                                   "· no steps checked off yet"; to-do #364: no "tick" on screen; to-do #532:
+//                                                   the last activity leads, the old tick is the second part), never a
 //                                                   frozen "Step 1 of 5"; served tickAt (the newest tick) fills {tick}. All
 //                                                   steps ticked but no report yet: "Steps done · finishing up", or "Steps
 //                                                   done · waiting on GitHub's tests" once the hook saw it push, open a PR or
 //                                                   wait on CI (activity {ci: true} → store ciAt); the bar is {done: N, total:
 //                                                   N, open: true} (drawn grey, never full green). Green "Done" only on its
-//                                                   report. Store-only: ciAt, tq (the sweep's last late flag, so time alone
-//                                                   bumps rev).
+//                                                   report. Store-only: ciAt, tq (the sweep's last late | quiet flags, so time
+//                                                   alone bumps rev).
+//                                                   Quiet (to-do #532): an automatic working row with no activity (lastAt) for
+//                                                   AGENT_STALL_SILENT_MS reads "Working · quiet for {last} · ..." in orange,
+//                                                   until the sweep's stall turns it into "Stuck: ...". Only then: a stale tick
+//                                                   with recent activity is never a warning.
 //   {images?: [{id, w, h, at}]}                     pictures it made (#1653, to-do #20): --agent-image <id> <png>, the newest
 //                                                   AGENT_IMAGES_MAX; ids are the note store's (POST /v1/images), served by GET /v1/images/<id>
 // What a row SHOWS is decided here, once, for both clients (#1702 to #1704): agentShow answers
@@ -144,6 +150,10 @@ export const AGENT_STALL_PROMPT_MS = 10 * 60 * 1000;
 // (todos.mjs workCheck: work.st "stuck", still started).
 export const AGENT_STALL_SILENT_MS = 20 * 60 * 1000;
 export const AGENT_STUCK_MS = AGENT_STALL_SILENT_MS;
+// A running automatic agent row (not a job; a waiting one waits on its own tests, quiet by design) whose own last
+// activity (lastAt: hook events, ticks, hand steps) is AGENT_STALL_SILENT_MS old: its Working line says "quiet for
+// {last}" in orange (to-do #532). Pure, from the row alone.
+export const activityQuiet = (a, now = Date.now()) => !!(a && a.state === "running" && (a.auto || a.aka) && !a.task && +a.lastAt > 0 && now - +a.lastAt >= AGENT_STALL_SILENT_MS);
 export const STALL_REASONS = ["waiting-permission", "silent"];
 // ---- a worker's call refused by auto mode's classifier that stands (refusal cards: no card could be offered, it went
 // unanswered, or the bridge was down). The hook sends {event: "refused", agentId, what, reason, why} (tools/bridge-hook.mjs
@@ -1064,7 +1074,7 @@ function autoEvent(box, ev, now) {
     if (ev.ci === true) a.ciAt = now; // a real tool call from it (PreToolUse) runs a row an event ended again (REOPENS); one ended by hand or on the board moves only by hand
     if (!revive && !ciNew && a.act && a.act.text === what && !a.quietAt) {
       if (now - (+a.lastAt || 0) < 60000) { if (learned) { a.rev = ++box.last; return {changed: true, agent: a}; } return {changed: false}; }
-      a.lastAt = now; if (unstall(a)) { a.rev = ++box.last; return {changed: true, agent: a}; } return {changed: true, quiet: true, agent: a}; // saved, no new rev: nothing the panel shows changed (unless it ends a stall)
+      a.lastAt = now; unstall(a); a.rev = ++box.last; return {changed: true, agent: a}; // a new rev (at most once a minute): the line leads with this activity time (to-do #532), so the board must get it
     }
     if (revive) { if (finished(a)) delete a.hb; delete a.stopBy; autoState(a, "running", what, now); } // a new turn: the hand-back mark is per turn
     else a.act = {text: what, at: now};
@@ -1359,8 +1369,8 @@ export function agentsSweep(box, now = Date.now()) {
     const s = agentShow(a, now), watch = s.group !== "finished" && (s.kind === "stopped-early" || s.kind === "quiet" || s.kind === "long" || (s.kind === "stalled" && !!a.task)); // time alone moves these
     if (a.grp && s.group === "finished") { a.rev = ++box.last; changed = true; }
     if (watch ? a.grp !== s.group : a.grp != null) { if (watch) a.grp = s.group; else delete a.grp; if (a.task) a.rev = ++box.last; changed = true; } // a job crossing its usual time moves group by time alone: the board must hear it
-    const tq = sameRun(a) && ticksLate(a, now); // time alone turns "Step 1 of 5" into "Working · last step checked off 12m ago": the board must hear it
-    if (tq !== !!a.tq) { if (tq) a.tq = true; else delete a.tq; a.rev = ++box.last; changed = true; }
+    const tq = sameRun(a) ? (ticksLate(a, now) ? 1 : 0) | (activityQuiet(a, now) ? 2 : 0) : 0; // time alone turns "Step 1 of 5" into "Working · active … · step 1 of 5 checked off 12m ago", or "active" into "quiet for": the board must hear it
+    if (tq !== (+a.tq || 0)) { if (tq) a.tq = tq; else delete a.tq; a.rev = ++box.last; changed = true; }
     const r = rankHold(a, s, now);
     if (r) { if (r === "moved") a.rev = ++box.last; changed = true; }
   }
@@ -1754,12 +1764,15 @@ export function agentShow(a, now = Date.now()) {
       return s;
     }
     const late = ticksLate(a, now); // to-do #313: still working, just not ticking
-    const s = show("working", kind, "green", late ? (tickAt(a) ? "Working \u00b7 last step checked off {tick} ago" : "Working \u00b7 no steps checked off yet") : `Step ${k + 1} of ${n}` + (a.lastAt ? " \u00b7 {last-ago}" : ""), hand);
+    const quiet = activityQuiet(a, now); // to-do #532: only no activity at all is a warning, never an old tick
+    const ticked = k && tickAt(a) ? `step ${k} of ${n} checked off {tick} ago` : "no steps checked off yet";
+    const line = quiet ? "Working \u00b7 quiet for {last} \u00b7 " + ticked : late ? "Working \u00b7 active {last-ago} \u00b7 " + ticked : `Step ${k + 1} of ${n}` + (a.lastAt ? " \u00b7 active {last-ago}" : "");
+    const s = show("working", kind, quiet ? "orange" : "green", line, hand);
     s.bar = {done: k, total: n};
     return s;
   }
-  if (a.state === "running") return show("working", "working", "green", a.lastAt ? "Working \u00b7 last step {last-ago}" : "Working");
-  if (a.state === "waiting") return show("working", "waiting", "green", "Waiting on its own tests or background work" + (a.lastAt ? " \u00b7 last step {last-ago}" : ""), hand);
+  if (a.state === "running") return activityQuiet(a, now) ? show("working", "working", "orange", "Working \u00b7 quiet for {last}") : show("working", "working", "green", a.lastAt ? "Working \u00b7 active {last-ago}" : "Working");
+  if (a.state === "waiting") return show("working", "waiting", "green", "Waiting on its own tests or background work" + (a.lastAt ? " \u00b7 active {last-ago}" : ""), hand);
   if (a.state === "queued") return show("idle", "queued", "grey", "Not started: waiting its turn");
   if (a.state === "paused") return show("idle", "paused", "grey", "Paused. Tap Resume.");
   if (a.state === "done") {

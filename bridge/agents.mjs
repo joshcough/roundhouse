@@ -515,9 +515,10 @@ export function agentsApply(box, body, now = Date.now()) {
   if (!body || typeof body !== "object") throw new AgentError("an agent event needs a JSON object");
   const event = body.event == null ? "upsert" : String(body.event);
   const wantsPlace = (event === "step" || event === "steps") && !body.id && body.worktree != null;
-  let byPlace = wantsPlace ? placeRow(box, body.worktree) : null; // a worker ticks from its worktree (to-do #301)
+  const bySelf = (event === "step" || event === "steps") && !body.id && ID_RE.test(String(body.agentId || "")) ? selfRow(box, String(body.agentId)) : null; // --self: the calling agent's own row first (to-do #439)
+  let byPlace = bySelf || (wantsPlace ? placeRow(box, body.worktree) : null); // a worker ticks from its worktree (to-do #301)
   if (wantsPlace && !byPlace && event === "step") byPlace = hookTickRow(box, Number(body.n), body.undo === true, now); // the hook already ticked it for this very command (to-do #400)
-  if (wantsPlace && !byPlace && event === "step") throw new AgentError("no live agent row has the worktree " + String(body.worktree).slice(0, 200) + " (from a worker: the hook ticks it by agent; else pass the row id: --agent-step <id> " + String(body.n).slice(0, 4) + ")", 404);
+  if (wantsPlace && !byPlace && event === "step") throw new AgentError((body.agentId ? "no live row for agent " + String(body.agentId).slice(0, 64) + " and " : "") + "no live agent row has the worktree " + String(body.worktree).slice(0, 200) + " (from a worker: the hook ticks it by agent; else pass the row id: --agent-step <id> " + String(body.n).slice(0, 4) + ")", 404);
   const id = byPlace ? byPlace.id : cleanId(body.id);
   if (!id && wantsPlace) throw new AgentError("no live agent row has the worktree " + String(body.worktree).slice(0, 200), 404);
   if (!id) throw new AgentError("an agent event needs an id");
@@ -725,6 +726,12 @@ function actPlaceStep(box, a, ev, now) {
     }
   }
   return changed;
+}
+// The live row of Claude agent `agentId` (to-do #439: --agent-step --self, read from the transcripts by the CLI): its
+// automatic row or the hand-made row that took it (aka). Never a job row. null for none.
+function selfRow(box, agentId) {
+  const a = autoFind(box, agentId) || box.agents.find(x => x.id === agentId);
+  return a && !a.task && sameRun(a) ? handFind(box, a.id) || a : null;
 }
 // The row the hook just ticked step n on (hookTick within AGENT_HOOK_TICK_MS): the one the CLI's request means when its
 // path matches no row. null when none, or when two rows could be it.

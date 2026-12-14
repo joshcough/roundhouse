@@ -412,20 +412,20 @@ export function createPhoneRelay({url, dir, codeDialog, hasWork = () => false, l
     const {env, body: b} = r, dev = p256Key(b.device), appr = p256Key(b.approve), xr = unb64u(b.x);
     if (env.type !== "pair" || !dev || !appr || !xr || xr.length !== 32 || typeof b.name !== "string") { log("phone relay: pairing message dropped: bad shape"); return; }
     if (!verifySig(dev, envSigText("to-bridge", env), env.sig) || !verifySig(appr, pairSigText(env, b), b.asig)) { log("phone relay: pairing message dropped: a signature does not verify"); return; }
-    if (p.candidate) { if (p.candidate.device !== b.device) endPairing("cancelled", "two phones answered one pairing code: start again"); return; }
+    if (p.candidate) { if (p.candidate.device !== b.device) endPairing("cancelled", "two devices answered one pairing code: start again"); return; }
     const shared = x25519Shared(p.x.privateKey, b.x);
     if (!shared) { log("phone relay: pairing message dropped: bad X25519 key"); return; }
-    const name = printable(b.name, 32) || "a phone", code = pairCode(b.x, b.device, b.approve);
+    const name = printable(b.name, 32) || "a device", code = pairCode(b.x, b.device, b.approve);
     p.candidate = {device: b.device}; p.state = "confirm";
     p.confirming = confirmPairing(p, b, name, code, shared, dev, appr); // not awaited: the poll goes on, so a second phone still cancels
   }
   async function confirmPairing(p, b, name, code, shared, dev, appr) {
-    const typed = await codeDialog(`A phone named "${name}" wants to pair with this bridge, to approve Claude's permission prompts.\n\nType the 8-character code its screen shows. If you did not just scan the code on the board, press Cancel.`);
+    const typed = await codeDialog(`A device named "${name}" wants to pair with this bridge, to approve Claude's permission prompts.\n\nType the 8-character code its screen shows. If you did not just scan the code on the board, press Cancel.`);
     if (pairing !== p || p.done) return; // cancelled or replaced meanwhile
     if (now() > p.expiresAt) return endPairing("expired", "the code was too late");
     const norm = String(typed == null ? "" : typed).toUpperCase().replace(/[^0-9A-F]/g, "");
     if (typed == null) return endPairing("failed", "cancelled at the Mac");
-    if (norm !== code.replace("-", "")) return endPairing("failed", "the typed code did not match the phone's");
+    if (norm !== code.replace("-", "")) return endPairing("failed", "the typed code did not match the device's");
     const ck = channelKeys(shared, p.secret);
     paired = {v: 1, key: b64u(ck.key), toPhone: ck.toPhone, toBridge: ck.toBridge, pid: ck.pid, device: b.device, approve: b.approve, name, code, pairedAt: now(), lastUsedAt: now(), keyBuf: ck.key, devicePub: dev, approvePub: appr};
     dropSocket(); savePairing(paired); cursor = null;
@@ -435,7 +435,7 @@ export function createPhoneRelay({url, dir, codeDialog, hasWork = () => false, l
 
   // ---- sending and polling
   async function send(type, body) {
-    if (!paired) throw new Error("no phone is paired");
+    if (!paired) throw new Error("no device is paired");
     const env = newEnvelope(type, body, now()), s = seal(paired.keyBuf, "to-phone", env);
     await relay.post(paired.toPhone, s.body);
     return {env, plain: s.plain};

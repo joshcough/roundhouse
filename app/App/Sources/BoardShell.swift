@@ -506,7 +506,7 @@ struct BoardShellView: View {
                     .background(link.prompts.isEmpty ? AnyView(chip) : AnyView(RoundedRectangle(cornerRadius: 10).fill(RoundhouseTheme.accent)))
                     .contentShape(Rectangle())
                 }
-                .accessibilityLabel(link.prompts.isEmpty ? "Phone relay" : "Phone relay, \(link.prompts.count) waiting for your OK")
+                .accessibilityLabel(link.prompts.isEmpty ? "Device relay" : "Device relay, \(link.prompts.count) waiting for your OK")
                 .accessibilityIdentifier("shell.relay")
                 ProfileChip { reloadIfChanged() }   // to-do #307: the live profile, and a switch to another
                 if dictation?.listening == true {   // the microphone is never on without a native sign he can stop
@@ -584,6 +584,7 @@ struct BoardShellView: View {
                 }
                 .toolbar { ToolbarItem(placement: .confirmationAction) { Button("Done") { settings = false } } }
             }
+            .settingsPageSizing()
             .roundhouseTheme(forceDark: true)
         }
         .sheet(isPresented: $relay, onDismiss: {
@@ -668,5 +669,13 @@ struct BoardShellView: View {
     private var chip: some View {
         RoundedRectangle(cornerRadius: 10).fill(RoundhouseTheme.panel)
             .overlay(RoundedRectangle(cornerRadius: 10).stroke(RoundhouseTheme.grid, lineWidth: 1))
+    }
+}
+
+extension View {
+    /// to-do #327 (msg #495: Settings was too narrow): on an iPad (iOS 18+) and a Mac (15+), Settings opens as a page-sized
+    /// sheet instead of the narrow form sheet; an iPhone's sheet is the full width already.
+    @ViewBuilder func settingsPageSizing() -> some View {
+        if #available(iOS 18.0, macOS 15.0, *) { self.presentationSizing(.page) } else { self }
     }
 }

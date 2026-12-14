@@ -447,7 +447,7 @@ export function noteGate(log, {now = () => Date.now(), everyMs = NOTE_EVERY_MS} 
 // answers (status, the chat) always have room; a post the relay still refuses (429) is sent again after 1, 2 and 4 s.
 export const PACE_LONG_MAX = 480, POST_RETRY_MS = [1000, 2000, 4000];
 export const pollCadence = url => isNtfy(url) ? {idleMs: 15000, fastMs: POLL_MS} : {idleMs: 5000, fastMs: 1000};
-export function createPhoneRelay({url, dir, codeDialog, hasWork = () => false, log = () => {}, fetchImpl, WebSocketImpl = globalThis.WebSocket, live, now = () => Date.now(), pollMs = POLL_MS, board = false, idleMs, fastMs, usageEveryMs = USAGE_EVERY_MS, retryMs = POST_RETRY_MS, sleep = ms => new Promise(r => setTimeout(r, ms))}) {
+export function createPhoneRelay({url, dir, codeDialog, hasWork = () => false, log = () => {}, fetchImpl, WebSocketImpl = globalThis.WebSocket, live, now = () => Date.now(), pollMs = POLL_MS, board = false, idleMs, fastMs, usageEveryMs = USAGE_EVERY_MS, retryMs = POST_RETRY_MS, paceMax = PACE_LONG_MAX, sleep = ms => new Promise(r => setTimeout(r, ms))}) {
   const cad = pollCadence(url);
   idleMs = idleMs || cad.idleMs; fastMs = fastMs || cad.fastMs;
   if (live == null) live = !isNtfy(url) && typeof WebSocketImpl === "function";
@@ -544,7 +544,7 @@ export function createPhoneRelay({url, dir, codeDialog, hasWork = () => false, l
   // (the phone stopped waiting for it). A 429 is sent again after retryMs; any other failure throws at once.
   async function send(type, body, {paced = false, until = Infinity} = {}) {
     if (!paired) throw new Error("no device is paired");
-    if (paced) while (postsLastMinute() >= PACE_LONG_MAX) { if (now() > until) throw new Error("the device stopped waiting for it"); await sleep(250); }
+    if (paced) while (postsLastMinute() >= paceMax) { if (now() > until) throw new Error("the device stopped waiting for it"); await sleep(250); }
     for (let i = 0; ; i++) {
       const env = newEnvelope(type, body, now()), s = seal(paired.keyBuf, "to-phone", env);
       posted.push(now());

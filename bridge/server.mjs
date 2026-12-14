@@ -2122,7 +2122,7 @@ const PHONE = (() => {
   return createPhoneRelay({url: u.url, board: boardOk, idleMs: +process.env.BRIDGE_PHONE_IDLE_MS || undefined, fastMs: +process.env.BRIDGE_PHONE_FAST_MS || undefined, dir: path.join(STATE_DIR, "phone-relay"), log: m => console.log(m),
     codeDialog: text => runCodeEntry(text, "Roundhouse: pair a device?", {runner: CONFIRM_RUNNER}),
     hasWork: () => [...phoneSent].some(([id, x]) => asks.get(id) && asks.get(id).status === "open" && Date.now() <= x.until + 30000), // only while an answer could still count
-    pollMs: +process.env.BRIDGE_PHONE_POLL_MS || undefined}); // BRIDGE_PHONE_POLL_MS: tests only
+    pollMs: +process.env.BRIDGE_PHONE_POLL_MS || undefined, paceMax: +process.env.BRIDGE_PHONE_PACE_MAX || undefined}); // BRIDGE_PHONE_POLL_MS, BRIDGE_PHONE_PACE_MAX: tests only
 })();
 const phoneOn = () => !!PHONE && PHONE.paired();
 // Send one card to the phone: a fresh envelope every time (never a stored one re-sent). Text cut to fit is never allowable.

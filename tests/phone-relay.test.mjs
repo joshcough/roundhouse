@@ -793,7 +793,7 @@ test("busy: with 8 board calls still answering on a slow relay, the screenshot's
 test("picture answers: a 350 KB screenshot he sent goes bridge → relay → phone intact; ?thumb=1 answers a smaller JPEG where sips is (macOS)", async t => {
   const relay = await fakeRelay(t, {ws: true}), phone = fakePhone(), pic = jpg(350 * 1024), real = noisePng(400, 300);
   const name = "2026-12-13T23-39-24-945Z.jpg", pngName = "2026-12-13T23-39-25-000Z.png";
-  const b = await bridge(t, {env: {BRIDGE_PHONE_RELAY: "on", BRIDGE_PHONE_RELAY_BOARD: "on", BRIDGE_PHONE_RELAY_URL: relay.url, BRIDGE_BOARD: "on", BRIDGE_THUMB_MIN: "1000"},
+  const b = await bridge(t, {env: {BRIDGE_PHONE_RELAY: "on", BRIDGE_PHONE_RELAY_BOARD: "on", BRIDGE_PHONE_RELAY_URL: relay.url, BRIDGE_BOARD: "on", BRIDGE_THUMB_MIN: "1000", BRIDGE_PHONE_PACE_MAX: "5000"}, // three long answers within a minute where no sips shrinks one
     before: st => { plantPairing(phone)(st); mkdirSync(path.join(st, "shots"), {recursive: true}); writeFileSync(path.join(st, "shots", name), pic); writeFileSync(path.join(st, "shots", pngName), real); }});
   await until(() => (relay.listeners.get(phone.ch.toBridge) || new Set()).size === 1);
   const pieces = r => relay.messages(phone.ch.toPhone).map(m => R.open(phone.ch.key, "to-phone", m)).filter(o => o && o.env.type === "rpc-reply" && o.env.body.rid === r).map(o => o.env.body);

@@ -149,15 +149,15 @@ spec = describe "Phone approvals (relay)" do
       meterPct 120000.0 100000.0 `shouldEqual` 100.0
       meterPct 5.0 0.0 `shouldEqual` 0.0
       let cf = settingsFacts (sheet (view cloudflareAt))
-      has "testid=board.meter.workers" cf `shouldEqual` true
+      has "testid=board.usage.workers" cf `shouldEqual` true
       has "text=24,680 of 100,000 today" cf `shouldEqual` true
-      has "testid=board.meter.durableObjects" cf `shouldEqual` true
+      has "testid=board.usage.durableObjects" cf `shouldEqual` true
       has "text=3,100 of 100,000 today" cf `shouldEqual` true
-      has "testid=board.meter.source.cloudflare" cf `shouldEqual` true
+      has "testid=board.usage.source.cloudflare" cf `shouldEqual` true
       has "text=Cloudflare's own count for your account: every Worker request, from 00:00 UTC." cf `shouldEqual` true
       let own = settingsFacts (sheet (view (usedAt 504 "ok")))
-      has "testid=board.meter.source.relay" own `shouldEqual` true
-      has "testid=board.meter.durableObjects" own `shouldEqual` false
+      has "testid=board.usage.source.relay" own `shouldEqual` true
+      has "testid=board.usage.durableObjects" own `shouldEqual` false
       A.length (filter (contains (Pattern "Counted by the relay: this Mac's devices only")) own) `shouldEqual` 1
     it "the header's gauge: only from 50% of either limit, with its percent and the level's colour; it opens Settings" do
       let gauge p = settingsFacts (usageGauge (view p))

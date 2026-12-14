@@ -1,4 +1,4 @@
-// bridge/cfusage.mjs: Cloudflare's own count of today's requests (to-do #359), for the relay meter on the board.
+// bridge/cfusage.mjs: Cloudflare's own count of today's requests (to-do #359), for the relay usage bars on the board.
 // The relay counts what reaches its topics (relay/src/core.mjs createUsage), but Cloudflare's free plan limit is for the
 // whole account: every Worker request (a 404, the home page, other Workers) and, separately, every Durable Object
 // request. Only Cloudflare's GraphQL Analytics API has that number, so with a read-only token the bridge asks it.

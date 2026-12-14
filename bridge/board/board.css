@@ -648,19 +648,19 @@ button.attach:disabled { opacity: .5; cursor: default; }
 .settings-device-name { font-weight: 600; }
 .settings-error { margin: 10px 0 0; color: #ffb4b4; }
 .settings-warn { margin: 10px 0 0; color: var(--gold); }
-/* to-do #359: the relay meter in Settings > Devices (a bar per Cloudflare limit, its numbers above it, whose count it is
+/* to-do #359: the relay usage bars in Settings > Devices (a bar per Cloudflare limit, its numbers above it, whose count it is
    below) and the header's small gauge left of the gear once half the free day is used. Bars are SVG (the CSP forbids
    inline styles): green, amber from 80%, red from 95%. */
-.relay-meter { margin: 12px 0 0; max-width: 420px; }
-.relay-meter-row { margin: 0 0 8px; }
-.relay-meter-head { display: flex; justify-content: space-between; gap: 8px; font-size: 12px; color: var(--dim); margin: 0 0 4px; }
-.relay-meter-num { color: var(--text); font-variant-numeric: tabular-nums; }
-.relay-meter-bar { display: block; width: 100%; border-radius: 3px; overflow: hidden; }
-.relay-meter-source { font-size: 12px; margin: 4px 0 0; }
-.meter-track { fill: var(--grid); }
-.meter-fill { fill: var(--ok); }
-.relay-meter-row.warn .meter-fill, .relay-gauge.warn .meter-fill { fill: var(--warn); }
-.relay-meter-row.error .meter-fill, .relay-gauge.error .meter-fill { fill: var(--bad); }
+.relay-usage { margin: 12px 0 0; max-width: 420px; }
+.relay-usage-row { margin: 0 0 8px; }
+.relay-usage-head { display: flex; justify-content: space-between; gap: 8px; font-size: 12px; color: var(--dim); margin: 0 0 4px; }
+.relay-usage-num { color: var(--text); font-variant-numeric: tabular-nums; }
+.relay-usage-bar { display: block; width: 100%; border-radius: 3px; overflow: hidden; }
+.relay-usage-source { font-size: 12px; margin: 4px 0 0; }
+.usage-track { fill: var(--grid); }
+.usage-fill { fill: var(--ok); }
+.relay-usage-row.warn .usage-fill, .relay-gauge.warn .usage-fill { fill: var(--warn); }
+.relay-usage-row.error .usage-fill, .relay-gauge.error .usage-fill { fill: var(--bad); }
 .relay-gauge { display: flex; align-items: center; gap: 6px; padding: 3px 8px; border: 1px solid var(--grid); border-radius: 999px; background: none; color: var(--dim); font-size: 11px; cursor: pointer; font-variant-numeric: tabular-nums; }
 .relay-gauge:hover { color: var(--text); }
 .relay-gauge.warn { color: var(--warn); border-color: var(--warn); }

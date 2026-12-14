@@ -2288,7 +2288,7 @@ function bridgeSettingsRead() {
   const settings = settingsView(resolved, running);
   // devices (to-do #341): the paired iPhones and iPads, for the app's Settings (it marks itself by its pid and forgets
   // one with Face ID: admin op "forget"); the Mac's board reads the same list from GET /v1/status's phone
-  return {settings, restartNeeded: settings.some(x => x.pending), precedence: PRECEDENCE, file: SETTINGS_PATH, ...(PHONE ? {devices: PHONE.devices()} : {}), ...(PHONE && PHONE.status().usage ? {usage: PHONE.status().usage} : {}), // usage: the app's meter (to-do #359)
+  return {settings, restartNeeded: settings.some(x => x.pending), precedence: PRECEDENCE, file: SETTINGS_PATH, ...(PHONE ? {devices: PHONE.devices()} : {}), ...(PHONE && PHONE.status().usage ? {usage: PHONE.status().usage} : {}), // usage: the app's usage bars (to-do #359)
     restart: {supervised: !!SUPERVISOR, by: SUPERVISOR, ...(restarting ? {at: restarting} : {})},
     readOnly: [
       ["Address", HOST + ":" + PORT], ["State folder", STATE_DIR], ["Board page", BOARD_ON ? "on" : "off"], ["Web pages", WEB],

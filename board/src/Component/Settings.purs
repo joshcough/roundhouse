@@ -126,8 +126,8 @@ usageGauge v = case usageOf v of
 bar :: forall w i. String -> Number -> Number -> HH.HTML w i
 bar c w pct =
   SE.svg [ SA.class_ (HH.ClassName c), SA.viewBox 0.0 0.0 100.0 6.0, SA.width w, SA.height 6.0, SA.preserveAspectRatio Nothing SA.Slice, HP.attr (HH.AttrName "aria-hidden") "true" ]
-    [ SE.rect [ SA.class_ (HH.ClassName "meter-track"), SA.x 0.0, SA.y 0.0, SA.width 100.0, SA.height 6.0 ]
-    , SE.rect [ SA.class_ (HH.ClassName "meter-fill"), SA.x 0.0, SA.y 0.0, SA.width pct, SA.height 6.0 ]
+    [ SE.rect [ SA.class_ (HH.ClassName "usage-track"), SA.x 0.0, SA.y 0.0, SA.width 100.0, SA.height 6.0 ]
+    , SE.rect [ SA.class_ (HH.ClassName "usage-fill"), SA.x 0.0, SA.y 0.0, SA.width pct, SA.height 6.0 ]
     ]
 
 gearButton :: forall w. SettingsView -> HH.HTML w Action
@@ -223,17 +223,17 @@ phoneSection v = { id: "phone", title: "Devices", body }
   -- the meter (to-do #359): "24,680 of 100,000 today" over its bar, the Durable Objects' own when Cloudflare sent it,
   -- whose count it is, and the warning at 80% / 95%
   usageView u =
-    [ HH.div [ cls [ "relay-meter", u.level ], testId "board.phoneUsage" ]
-        ( meterRow "Relay requests" u.today u.limit "board.meter.workers"
-            <> maybe [] (\d -> meterRow "Durable Objects" d u.limit "board.meter.durableObjects") u.durableObjects
-            <> [ HH.p [ cls [ "dim", "relay-meter-source" ], testId ("board.meter.source." <> u.source) ] [ HH.text (usageSource u) ] ]
+    [ HH.div [ cls [ "relay-usage", u.level ], testId "board.phoneUsage" ]
+        ( meterRow "Relay requests" u.today u.limit "board.usage.workers"
+            <> maybe [] (\d -> meterRow "Durable Objects" d u.limit "board.usage.durableObjects") u.durableObjects
+            <> [ HH.p [ cls [ "dim", "relay-usage-source" ], testId ("board.usage.source." <> u.source) ] [ HH.text (usageSource u) ] ]
         )
     ]
       <> maybe [] (\w -> [ HH.p [ cls [ if u.level == "error" then "settings-error" else "settings-warn" ], HP.attr (HH.AttrName "role") "alert", testId ("board.phoneUsage." <> u.level) ] [ HH.text w ] ]) (usageWarning u)
   meterRow label n limit tid =
-    [ HH.div [ cls [ "relay-meter-row", rowLevel (meterPct n limit) ], testId tid, HP.attr (HH.AttrName "role") "meter", HP.attr (HH.AttrName "aria-label") label, HP.attr (HH.AttrName "aria-valuemin") "0", HP.attr (HH.AttrName "aria-valuemax") (show limit), HP.attr (HH.AttrName "aria-valuenow") (show n) ]
-        [ HH.div [ cls [ "relay-meter-head" ] ] [ HH.span_ [ HH.text label ], HH.span [ cls [ "relay-meter-num" ] ] [ HH.text (meterText n limit) ] ]
-        , bar "relay-meter-bar" 240.0 (meterPct n limit)
+    [ HH.div [ cls [ "relay-usage-row", rowLevel (meterPct n limit) ], testId tid, HP.attr (HH.AttrName "role") "meter", HP.attr (HH.AttrName "aria-label") label, HP.attr (HH.AttrName "aria-valuemin") "0", HP.attr (HH.AttrName "aria-valuemax") (show limit), HP.attr (HH.AttrName "aria-valuenow") (show n) ]
+        [ HH.div [ cls [ "relay-usage-head" ] ] [ HH.span_ [ HH.text label ], HH.span [ cls [ "relay-usage-num" ] ] [ HH.text (meterText n limit) ] ]
+        , bar "relay-usage-bar" 240.0 (meterPct n limit)
         ]
     ]
   -- each bar its own colour: the Durable Objects' 3% stays green while the Worker requests' 82% is amber

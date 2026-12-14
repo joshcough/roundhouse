@@ -143,12 +143,13 @@ export const TODOS_OPEN_MAX = 200;
 export const TODOS_DONE_MAX = 200;
 export const TODO_TITLE_MAX = 300;
 export const TODO_DETAIL_MAX = 8 * 1024;
+export const TODO_APPEND_MAX = 2 * 1024; // one --todo-append
 export const RESULT_NOTE = "A result: a record, not a to-do";
 export const TODO_KINDS = ["for-you", "result", "for-claude", "open"];
 // A kind stored by an older bridge (state files written before the rename): read as the current one, never accepted from a client.
 const STORED_KINDS = {"for-josh": "for-you"};
 const KIND_ALIASES = {"for-me": "for-you", "for-ai": "for-claude", "undecided": "open"};
-export const TODO_ACTIONS = ["done", "undo", "delete", "foryou", "dismiss", "block", "unblock", "order", "closes", "decide", "seen", "priority", "start", "notbefore", "image", "step"];
+export const TODO_ACTIONS = ["done", "undo", "delete", "foryou", "dismiss", "block", "unblock", "order", "closes", "decide", "seen", "priority", "start", "notbefore", "image", "step", "append"];
 export const TODO_PRIORITIES = ["high", "normal", "low"];
 const PRIORITY_RANK = {high: 0, low: 2}; // absent or "normal": 1
 export const todoPriorityRank = t => t && Object.hasOwn(PRIORITY_RANK, t.priority) ? PRIORITY_RANK[t.priority] : 1;
@@ -189,7 +190,7 @@ export function notBeforeText(ms, now = Date.now()) {
 // Whether the row's not-before time is still ahead (to-do #211).
 export const todoNotYet = (t, now = Date.now()) => !!t && !t.done && +t.notBefore > now;
 export const TODO_SEEN_MAX = 250; // ids in one Mark all seen (todosSeen)
-export const TODO_LOCAL_ACTIONS = ["block", "unblock", "order", "closes", "decide", "start", "notbefore", "image"]; // decide: the asking Claude closes its own note question (--question-close), never a web page or an app; // this Mac only (server.mjs localCallerError); unblock is also
+export const TODO_LOCAL_ACTIONS = ["block", "unblock", "order", "closes", "decide", "start", "notbefore", "image", "append"]; // append: a watcher adds to its own row (--todo-append); decide: the asking Claude closes its own note question (--question-close), never a web page or an app; // this Mac only (server.mjs localCallerError); unblock is also
 // open to the apps' "Move to ready" on a bridge with a tailnet decision listener (server.mjs todoActionError)
 export const TODO_ORDER_MAX = 9999;
 export const TODO_IMAGES_MAX = 10; // pictures on one row (to-do #212)
@@ -301,6 +302,12 @@ const dotted = s => s.split("/").some(x => x === "..") || /\.\.|\/\/|^-/.test(s)
 // site (should-fix 17). One that does not parse is refused too.
 const hasUserinfo = s => { try { const u = new URL(s); return !!(u.username || u.password) || /^https?:\/\/[^/?#]*@/i.test(s); } catch (err) { return true; } };
 
+// The last bytes of s, at most max, never splitting a character.
+function tailBytes(s, max) {
+  const chars = [...s]; let out = "", n = 0;
+  for (let i = chars.length - 1; i >= 0; i--) { const b = Buffer.byteLength(chars[i]); if (n + b > max) break; out = chars[i] + out; n += b; }
+  return out;
+}
 const fail = (code, message) => Object.assign(new Error(message), {code});
 // UTF-8 bytes at most, never splitting a character; an ellipsis marks the cut.
 function clip(s, max) {
@@ -582,6 +589,18 @@ export function todosAct(box, id, action, now = Date.now(), body = {}, findAgent
     if (!fresh.length) return {todo: t, changed: false};
     if (had.length + fresh.length > TODO_IMAGES_MAX) throw fail(400, "#" + t.id + " has " + had.length + " pictures; at most " + TODO_IMAGES_MAX + " on a row");
     t.images = [...had, ...fresh];
+    t.rev = ++box.last;
+    return {todo: t, changed: true};
+  }
+  if (action === "append") { // --todo-append (tools/ci-watch.mjs): text added to an open row's detail, a blank line before it
+    if (t.done) throw fail(400, "#" + t.id + " is done; nothing is appended to a done row");
+    if (todoIsExternal(t) || t.source === "question") throw fail(400, "#" + t.id + " comes from its " + t.source + "; its detail is the source's");
+    if (t.why || t.steps || t.doneWhen) throw fail(400, "#" + t.id + " has why / steps; append goes on a row with a plain detail");
+    const text = String(body && body.text == null ? "" : body.text).replace(/\r\n?/g, "\n").replace(/^\n+|\s+$/g, "");
+    if (!text) throw fail(400, "append needs the text: --todo-append " + t.id + " \"text\"");
+    const all = (t.detail ? t.detail + "\n\n" : "") + clip(text, TODO_APPEND_MAX);
+    // too long: the start (what the row is) and the newest end stay, the middle goes
+    t.detail = Buffer.byteLength(all) <= TODO_DETAIL_MAX ? all : clip(all, TODO_DETAIL_MAX / 2) + "\n…\n" + tailBytes(all, TODO_DETAIL_MAX / 2 - 16);
     t.rev = ++box.last;
     return {todo: t, changed: true};
   }

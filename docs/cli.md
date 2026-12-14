@@ -44,6 +44,7 @@ Flags every command takes: `--port`, `--host`, `--token`, `--claude`, `--no-clau
 ## The To-do panel
 
 - `--todo-add <title> [--why <one line>] [--step <step (a leading ! tells Claude when ticked)>]... [--step-input <label of the value the step before asks for>]... [--done-when <one line>] [--detail <text>] [--detail-file <path>] [--no-detail] [--kind <for-you|result|for-claude|open>] [--app <id>] [--note <n>] [--waits-on <list>] [--closes-on <list>] [--order <n>] [--priority <high|normal|low>] [--not-before <ISO time|48h>] [--attention <money|data|others|irreversible|against-pref|failure>] [--image <path>]... [--from-msg <n>] [--from-agent <agents row id>] [--repo <name>] [--branch <name>] [--worktree <abs path>] [--change <changes id>] [--url <https link>] [--commit <sha[,sha]>] [--files <path[,path]>]`
+- `--todo-append <to-do> <text>`
 - `--todo-image <to-do> <png|jpg>...`
 - `--todo-done <to-do> [--force] [--attention <money|data|others|irreversible|against-pref|failure>]`
 - `--todo-undo <to-do>`

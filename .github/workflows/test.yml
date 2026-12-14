@@ -1,7 +1,12 @@
 name: tests
-# Every job on every push to main, on every pull request, and by hand. The Swift jobs (macOS runners) build only when the
-# change touches swift/, app/ or what app/tools/bridgechat-sync.sh vendors (job `changes` decides); otherwise they are
-# skipped, which GitHub counts as passing, so they can be required checks (to-do #317: PRs #11-#18 merged untested).
+# The Linux jobs on every push to main, on every pull request, and by hand. The macOS jobs (install, swift, swift-vendor,
+# ios-app) run only when the change touches what they read (job `changes` decides); otherwise they are skipped, which
+# GitHub counts as passing, so they can be required checks (to-do #317: PRs #11-#18 merged untested).
+# macOS runners are scarce: a job GitHub cannot place is cancelled after ~15 minutes with no steps ("The job was not acquired
+# by Runner of type hosted even after multiple attempts"), and that paints the whole run red though no test failed
+# (continue-on-error does not help: the run still ends cancelled). So ask for them as little as possible: never on a push to
+# main for a commit a pull request brought in (that PR's run already ran them on the same change), and the installer job only
+# for installer changes. The live merger (tools/live-merge.mjs) reruns a PR's checks that never got a runner.
 on:
   push: { branches: [main] }
   pull_request:
@@ -25,6 +30,8 @@ jobs:
       # Run with an empty env, an empty HOME and only the system folders on PATH (tools/test-clean-home.sh): no test may lean on a per-user install.
       - run: tools/test-clean-home.sh --test-concurrency=4 --test-shard=${{ matrix.shard }}/3
   install:
+    needs: changes
+    if: needs.changes.outputs.install == 'true'
     # The documented install (./install.sh --dry-run) on a fresh checkout with a throwaway HOME must complete
     # (tests/install-dry-run.test.mjs). The installer is macOS only, so the Linux shards skip it and this job runs it, with the
     # installer's other macOS-only tests. The docs themselves are checked against the code in every shard (tests/docs-check.test.mjs).
@@ -70,36 +77,53 @@ jobs:
   changes:
     # Which macOS jobs can this push or PR affect? Each job watches only what it reads (to-do #363: a JS-only PR runs no
     # Swift job, a swift/-only PR builds no app). By hand: all of them. A push with no usable "before" (a new branch, a force
-    # push) also says yes to all.
+    # push) also says yes to all. A push to main whose commit came from a merged pull request says no to all: that PR's run
+    # tested the change on macOS (a direct push to main is checked like a PR).
     #   swift         swift/ and what its tests read (tests/fixtures, tests/contract)
     #   swift-vendor  app/vendor/ (the vendored BridgeChat, Board and test inputs) and the sync script that checks it
     #   app           app/ (the app reads nothing outside it: project.yml, Sources, Tests, UITests, vendor/), but not *.md
-    # This workflow file counts for all three.
+    #   install       install.sh, the installer (tools/install-agent-console.*, its imports, the uninstaller) and its tests;
+    #                 and any deleted or renamed file, since the installer names files all over the checkout (tools/bridge.mjs,
+    #                 tools/term-watch.sh, the coordinator skill, ...). Edits to docs or the skill's text cannot break the
+    #                 dry run (the docs are checked against the code in every Linux shard: tests/docs-check.test.mjs).
+    # This workflow file counts for all four.
     runs-on: ubuntu-latest
     timeout-minutes: 5
+    permissions: { contents: read, pull-requests: read }
     outputs:
       swift: ${{ steps.diff.outputs.swift }}
       vendor: ${{ steps.diff.outputs.vendor }}
       app: ${{ steps.diff.outputs.app }}
+      install: ${{ steps.diff.outputs.install }}
     steps:
       - uses: actions/checkout@v4
         with: { fetch-depth: 0 }
       - id: diff
         env:
           EVENT: ${{ github.event_name }}
+          REF: ${{ github.ref }}
           BASE: ${{ github.event_name == 'pull_request' && github.event.pull_request.base.sha || github.event.before }}
+          GH_TOKEN: ${{ github.token }}
         run: |
           watch() { # output name, regex
             local hit
-            if [ "$all" = true ] || grep -qE "$2|^\.github/workflows/test\.yml$" <<<"$files"; then hit=true; else hit=false; fi
+            if [ "$none" = true ]; then hit=false
+            elif [ "$all" = true ] || grep -qE "$2|^\.github/workflows/test\.yml$" <<<"$files"; then hit=true; else hit=false; fi
             echo "$1 changes: $hit"; echo "$1=$hit" >> "$GITHUB_OUTPUT"
           }
-          all=false; files=
+          all=false; none=false; files=; gone=
+          if [ "$EVENT" = push ] && [ "$REF" = refs/heads/main ]; then
+            pr=$(gh api "repos/$GITHUB_REPOSITORY/commits/$GITHUB_SHA/pulls" --jq '[.[] | select(.merged_at != null)][0].number // empty' || true)
+            if [ -n "$pr" ]; then none=true; echo "from PR #$pr: its run tested this change on macOS"; fi
+          fi
           if [ "$EVENT" = workflow_dispatch ] || ! git cat-file -e "$BASE^{commit}" 2>/dev/null; then all=true
           else files=$(git diff --name-only "$BASE" HEAD); echo "$files"
+            gone=$(git diff --name-only --diff-filter=DR "$BASE" HEAD)
           fi
           watch swift '^(swift/|tests/fixtures/|tests/contract/)'
           watch vendor '^(app/vendor/|app/tools/bridgechat-sync\.sh$)'
+          if [ -n "$gone" ]; then files="$files"$'\n'"install.sh"; fi   # a deleted or renamed file may be one the installer names
+          watch install '^(install\.sh$|tools/(install-agent-console|uninstall-agent-console|install-lib|legacy|bridge-target|hook-entries)\.|tests/install-)'
           files=$(grep -v '\.md$' <<<"$files" || true)   # last: the app ignores notes
           watch app '^app/'
   swift:

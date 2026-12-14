@@ -85,6 +85,7 @@ const URLSESSION_OK = {
   "swift/Sources/BridgeChat/Transport.swift": "BridgeClient's transport: BridgeClient.exchange asks NativeRelay before it",
   "swift/Sources/BridgeChat/BridgeRoutes.swift": "bytes(): a picture's GET, after BridgeClient.relayed",
   "swift/Sources/BridgeChat/BoardRelay.swift": "the board page's calls, with their own relay road (BoardRelay.ViaRelay)",
+  "swift/Sources/BridgeChat/BridgeRoad.swift": "the automatic road's probe: GET /v1/status to the address itself, to learn whether it answers (to-do #477)",
   "swift/Sources/BridgeChat/PhoneRelay.swift": "the relay itself (ntfy's API on the relay server, never the bridge)",
   "app/App/Sources/MacRun.swift": "a DEBUG proof tool on the Mac, posting a screenshot to the Mac's own bridge",
 };

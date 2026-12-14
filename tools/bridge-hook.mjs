@@ -58,13 +58,13 @@ import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
 import { DEFAULT_APP } from "./apps.mjs";
-import { AI_APPS, formatRows, readCursor, advanceCursor, setCursor } from "./ear-core.mjs";
+import { AI_APPS, formatRows, readCursor, advanceCursor, setCursor, cursorFile } from "./ear-core.mjs";
 import { jobLabel, jobCommand, isCommandText, NO_COMMAND_LABEL } from "./job-label.mjs";
 import { inputHash, summaryOf as summaryOfCall } from "./call-hash.mjs";
 import { reportResult } from "./report-result.mjs";
 import { briefSteps, briefTodos } from "./brief-steps.mjs";
 import { resolveBridge, BridgeTargetError, configDir, LEGACY_HOSTPORT } from "./bridge-target.mjs";
-import { watchStart, withWatchStart } from "./watch-usage.mjs";
+import { watchStart, withWatchStart, monitorCall } from "./watch-usage.mjs";
 
 const env = process.env;
 // Which bridge and state folder: tools/bridge-target.mjs (audit A1). A profile that names neither gets a hook that does
@@ -143,7 +143,7 @@ async function bridge(method, p, body, timeoutMs = 3000) {
 // What the session is told. Home: the words it has always had. Generic: the device, never a person's name or a home device.
 const W = HOME ? {
   bridgeDown: "THE BRIDGE IS NOT ANSWERING on " + HOSTPORT + ", so this session is not registered as the AI. Do not start the watcher. Check `curl -s " + HOSTPORT + "/health`, and tell the user if the bridge is down.",
-  earOff: (s, cmd) => `The ear is off: no watcher has polled the bridge in the last ${s} s, so the user's messages are not reaching you. ${watchStart(cmd)}`,
+  earOff: (gone, restart) => `The ear is off: no watcher is running${gone}, so the user's messages are not reaching you (his app says Claude isn't listening). ${restart}`,
   handOver: "The watcher was not running, so the bridge hook hands you these messages from the user's apps (answer them as usual):\n",
   askDeny: "Don't ask on the Mac: the user is on the iPad. Ask him with `--say ... --app <app>` (or `--done <n>`), decide a sensible default and carry on.",
   selfApprove: "Approvals are the user's alone, from the iPad: a command must not call a card's /v1/asks/<id> URL.",
@@ -156,7 +156,7 @@ const W = HOME ? {
   answeredRow: n => `Answered on the iPad; the answer came as ANSWER row #${n}. Read it there and carry on with it; do not ask again.`,
 } : {
   bridgeDown: "THE BRIDGE IS NOT ANSWERING on " + HOSTPORT + ", so this session is not registered as the AI. Do not start the watcher. Check `curl -s " + HOSTPORT + "/health`, and say so if the bridge is down.",
-  earOff: (s, cmd) => `The ear is off: no watcher has polled the bridge in the last ${s} s, so messages from ${DEVICE} are not reaching you. ${watchStart(cmd)}`,
+  earOff: (gone, restart) => `The ear is off: no watcher is running${gone}, so messages from ${DEVICE} are not reaching you. ${restart}`,
   handOver: `The watcher was not running, so the bridge hook hands you these messages from ${DEVICE} (answer them as usual):\n`,
   askDeny: `Don't ask at the terminal: ${OWNER} answers in ${DEVICE}. Ask with \`--say ... --app <app>\` (or \`--done <n>\`), decide a sensible default and carry on.`,
   selfApprove: `Approvals come only from ${OWNER}, in ${DEVICE}: a command must not call a card's /v1/asks/<id> URL.`,
@@ -200,7 +200,7 @@ async function sessionStart(ev) {
     // after a compaction (or resume/clear) the old watcher may still be running: starting a second one would split the
     // messages, so say which it is, and hand back what is owed (#1753 B.4)
     const s = ev.source && ev.source !== "startup" ? await bridge("GET", "/v1/ai-session", null, left(800)) : null;
-    const running = !!(s && s.json && "earParked" in s.json && earOn(s.json));
+    const running = !!(s && s.json && "earParked" in s.json && earAlive(s.json));
     role = "YOU ARE THE ONE AI. The bridge has registered this session (" + ev.session_id + "). " + (earOffFile() ? "The ear is off on purpose (" + path.join(STATE, "ear.off") + " exists: the person is at the terminal), so do not start the watcher. Delete that file to listen to the chat again, then start it: `" + WATCH_CMD + "`." : running
       ? "The watcher is running (it polled the bridge " + Math.max(0, Math.round((nowMs() - (s.json.earAt || nowMs())) / 1000)) + " s ago): do NOT start a second one. If it ends, start it again: " + watchStart(WATCH_CMD)
       : watchStart(WATCH_CMD) + (EAR_STOP === "block" ? " A turn cannot end without it (the Stop hook checks)." : ""));
@@ -218,10 +218,46 @@ async function sessionStart(ev) {
 // ---- the ear's guard (#1753, docs/plans/2026-12-04-robust-watcher.md B). Main thread of the registered AI only; silent
 // when the bridge is down or too old to say (no earParked field), so a hook never blocks Claude Code by failing.
 const WATCH_CMD = HOME ? "zsh ~/work/night-roll/claude-bridge/tools/term-watch.sh" : "zsh " + path.join(HOOK_DIR, "term-watch.sh").replace(os.homedir() + "/", "~/"); // generic: the watcher beside this hook, wherever it was cloned
-const EAR_OFF_MS = +env.NR_EAR_OFF_MS > 0 ? +env.NR_EAR_OFF_MS : 45000; // a poll is stamped at its start and at its 25 s timeout, then the watcher sleeps 1 s (NR_EAR_OFF_MS: drills only)
+const EAR_NAG_MS = +env.NR_EAR_NAG_MS > 0 ? +env.NR_EAR_NAG_MS : 30000; // the tool-call reminder's grace: a normal relaunch takes a few seconds (NR_EAR_NAG_MS: tests only)
 const CONTEXT_MAX = 9000; // Claude Code files away a hook's context past 10,000 characters
 const watcherTask = ev => (Array.isArray(ev.background_tasks) ? ev.background_tasks : []).some(t => t && /term-watch\.sh/.test(String(t.command || "") + " " + String(t.description || "")) && !DONE_TASK.test(String(t.status || ""))); // a Bash task or a Monitor (its description names the script: watch-usage.mjs)
-const earOn = j => !!(j.earParked || (j.earAt && nowMs() - j.earAt < EAR_OFF_MS));
+// Is a watcher alive right now? Its lock (term-watch.sh: "pid session", removed when it exits) names a live term-watch
+// process, or the bridge has its long-poll parked. A recent poll alone is NOT proof (2026-12-15): the classic watcher
+// exits right after a poll, and "polled 20 s ago" let a turn end with nobody listening.
+const LOCK_DIR = () => path.dirname(cursorFile(STATE));
+function watcherProc() {
+  let pid = 0; try { pid = parseInt(fs.readFileSync(path.join(LOCK_DIR(), "term-watch.lock"), "utf8").trim().split(/\s+/)[0], 10); } catch { return false; }
+  if (!(pid > 0)) return false;
+  try { process.kill(pid, 0); } catch (e) { if (!e || e.code !== "EPERM") return false; }
+  const r = spawnSync("ps", ["-p", String(pid), "-o", "command="], {encoding: "utf8", timeout: 1000});
+  return /term-watch/.test(String(r.stdout || ""));
+}
+const earAlive = j => !!(j && j.earParked) || watcherProc();
+// <state>/watch-last (term-watch.sh, the default set): how this session last ran its watcher and when it ended.
+// {ended (ms, 0 while running), mode "stream"|"classic", session ("" when it had none), script} or null.
+function watchLast() {
+  try {
+    const f = path.join(LOCK_DIR(), "watch-last"), m = /^(\d+) (stream|classic) (\S+) (.+)$/.exec(fs.readFileSync(f, "utf8").trim());
+    if (!m) return null;
+    return {ended: +m[1] ? +m[1] * 1000 : 0, mode: m[2], session: m[3] === "-" ? "" : m[3], script: m[4], at: fs.statSync(f).mtimeMs};
+  } catch { return null; }
+}
+const homeTilde = p => String(p).startsWith(os.homedir() + "/") ? "~/" + String(p).slice(os.homedir().length + 1) : String(p);
+// The exact restart for the way THIS session ran its watcher (watch-last, else its background_tasks), else the general
+// instruction (watchStart). Named in the Stop guard's refusal and in the tool-call reminder.
+function restartText(ev) {
+  const l = watchLast(), mine = l && (!l.session || l.session === ev.session_id) ? l : null;
+  const cmd = mine && /\/term-watch\.sh$/.test(mine.script) ? "zsh " + homeTilde(mine.script) : WATCH_CMD;
+  let mode = mine ? mine.mode : "";
+  if (!mode) {
+    const t = (Array.isArray(ev.background_tasks) ? ev.background_tasks : []).filter(x => x && /term-watch\.sh/.test(String(x.command || "") + " " + String(x.description || ""))).pop();
+    if (t) mode = /monitor/i.test(String(t.type || "")) || /--stream/.test(String(t.command || "") + " " + String(t.description || "")) ? "stream" : "classic";
+  }
+  if (mode === "stream") return `Restart it now, as you ran it before (the Monitor tool): \`${monitorCall(cmd)}\`. It never exits on a message.`;
+  if (mode === "classic") return `Restart it now, as you ran it before (the Bash tool with run_in_background: true, alone in its own response): \`${cmd}\`. Start it again every time it exits; a turn cannot end while it is not running.`;
+  return watchStart(cmd);
+}
+const goneFor = () => { const l = watchLast(); const t = l ? l.ended || l.at : 0; return t ? ` (it ended ${Math.max(0, Math.round((nowMs() - t) / 1000))} s ago)` : ""; };
 // rows → lines that fit in `room` characters; {lines, last} where last is the highest id that fitted (null: none fitted)
 function fitRows(msgs, room, opts) {
   const kept = [];
@@ -245,7 +281,8 @@ async function owedText(budget) { // the owed rows that fit, as watcher lines; t
 // turn cannot end (both profiles; stopGuard "remind" or "off" in hook.json says otherwise). Loop guards: a stop that a
 // block already caused (stop_hook_active) is refused again at most STOP_BLOCK_MAX times in a row, and never once the
 // watcher's start was tried and refused (<state>/watch-refused, written by term-watch.sh, under 10 minutes old). Owed rows
-// alone follow STOP_MODE and come once per stop, as before.
+// alone follow STOP_MODE and come once per stop, as before. Every new turn end starts the count again, so each one is
+// refused while no watcher is alive (earAlive: its process or a parked poll, never a recent poll alone).
 const EAR_STOP = PROFILE.stopGuard === "remind" || STOP_MODE === "off" ? STOP_MODE : "block";
 const STOP_BLOCK_MAX = +env.NR_STOP_BLOCK_MAX > 0 ? +env.NR_STOP_BLOCK_MAX : 3, REFUSED_MS = 10 * 60000;
 const BLOCKS_FILE = () => path.join(STATE, "stop-blocks.json");
@@ -259,19 +296,37 @@ async function stopGuard(ev) {
   if (again && (EAR_STOP !== "block" || n >= STOP_BLOCK_MAX || refusedRecently())) return; // the loop guard: the bridge's ladder takes it from there
   const s = await bridge("GET", "/v1/ai-session", null, left(800));
   if (!s || s.status !== 200 || !s.json || s.json.session !== ev.session_id || !("earParked" in s.json)) return;
-  let on = watcherTask(ev) || earOn(s.json);
-  for (let waited = 0; !on && waited < 1500 && DEADLINE - Date.now() > 1600; waited += 500) { await sleep(500); const a = await bridge("GET", "/v1/ai-session", null, left(400)); on = !!(a && a.json && earOn(a.json)); } // an ear started in this same turn
+  let on = watcherTask(ev) || earAlive(s.json);
+  for (let waited = 0; !on && waited < 1500 && DEADLINE - Date.now() > 1600; waited += 500) { await sleep(500); const a = await bridge("GET", "/v1/ai-session", null, left(400)); on = earAlive(a && a.json); } // an ear started in this same turn
   if (on) blocksSet(ev.session_id, 0);
   if (on && again) return;
   const owed = !again && s.json.owed > 0 && DEADLINE - Date.now() > 300 ? await owedText(CONTEXT_MAX - 400) : "";
   if (on && !owed) return;
   const refused = !on && refusedRecently();
-  const off = on ? "" : refused ? "The watcher's start was refused (WATCH REFUSED or WATCH DUPLICATE) in the last 10 minutes, so this stop is allowed. Check its output; start it only if nothing else is listening." : W.earOff(EAR_OFF_MS / 1000, WATCH_CMD);
+  const off = on ? "" : refused ? "The watcher's start was refused (WATCH REFUSED or WATCH DUPLICATE) in the last 10 minutes, so this stop is allowed. Check its output; start it only if nothing else is listening." : W.earOff(goneFor(), restartText(ev));
   const reason = [off, owed].filter(Boolean).join("\n\n");
   const block = (!on && !refused && EAR_STOP === "block") || (owed && STOP_MODE === "block");
   if (!block) return emit({systemMessage: reason}); // a note, never a refusal
   if (!on && !refused) blocksSet(ev.session_id, n + 1);
   emit({decision: "block", reason});
+}
+// The ear reminder (2026-12-15): at the registered AI's next tool call or prompt, a watcher this session ran that ended
+// more than EAR_NAG_MS ago and is not running again gets the exact restart, every call until it runs (the Stop guard
+// then refuses the turn's end anyway). Never with ear.off, after a refused start, for a subagent or for another session.
+function earNag(ev, beat) {
+  if (!inScope(ev) || ev.agent_id || !beat || !beat.json || beat.json.ok !== true || earOffFile() || refusedRecently()) return "";
+  if (/term-watch\.sh/.test(String((ev.tool_input && ev.tool_input.command) || ""))) return ""; // the call that starts it
+  const l = watchLast();
+  if (!l || (l.session && l.session !== ev.session_id)) return "";
+  const t = l.ended || l.at; // still marked running but its lock is gone: killed hard, so the file's own time
+  if (nowMs() - t <= EAR_NAG_MS || watcherProc()) return "";
+  return "THE WATCHER IS NOT RUNNING" + goneFor() + ", so the user's messages are not reaching you and his app says Claude isn't listening. " + restartText(ev);
+}
+// PostToolUse / UserPromptSubmit: the hand-over, else the ear reminder (one context per hook: never two JSON objects)
+async function toolTurn(ev, beat) {
+  if (await handOver(ev, beat)) return;
+  const nag = earNag(ev, beat);
+  if (nag) emit({hookSpecificOutput: {hookEventName: ev.hook_event_name, additionalContext: nag}});
 }
 // B.2: rows nobody handed over for 60 s (no ear) reach the main thread at its next tool call or prompt. Never a subagent:
 // The user's words go to the main thread only. The cursor moves as far as the rows that fit, so the watcher never prints them again.
@@ -288,8 +343,9 @@ async function handOver(ev, beat) {
   const f = fitRows(msgs, CONTEXT_MAX - 600);
   if (f.last == null) return;
   const ctx = {hookSpecificOutput: {hookEventName: ev.hook_event_name, additionalContext: W.handOver + f.lines.join("\n") + `\nLAST ${f.last}` + (f.left ? `\n(${f.left} more come at your next tool call)` : "") + "\nThen start the watcher again. " + watchStart(WATCH_CMD)}};
-  if (ahead) { emit(ctx); setCursor(STATE, f.left ? msgs[f.ids.length].id - 1 : +r.json.last); return; } // back to the bridge's last (or just before the first row not shown)
+  if (ahead) { emit(ctx); setCursor(STATE, f.left ? msgs[f.ids.length].id - 1 : +r.json.last); return true; } // back to the bridge's last (or just before the first row not shown)
   emitThenAdvance(f.last, ctx);
+  return true;
 }
 function emitThenAdvance(last, obj) { emit(obj); advanceCursor(STATE, last); } // a kill between the two repeats rows (safe), never loses them
 
@@ -881,7 +937,7 @@ function capture(ev) {
   } catch {}
 }
 
-const HANDLERS = {SessionStart: sessionStart, PreToolUse: preToolUse, PermissionRequest: permissionRequest, PermissionDenied: permissionDenied, SubagentStop: askerStopped, SessionEnd: askerStopped, PostToolUse: handOver, UserPromptSubmit: handOver, Stop: stopGuard};
+const HANDLERS = {SessionStart: sessionStart, PreToolUse: preToolUse, PermissionRequest: permissionRequest, PermissionDenied: permissionDenied, SubagentStop: askerStopped, SessionEnd: askerStopped, PostToolUse: toolTurn, UserPromptSubmit: toolTurn, Stop: stopGuard};
 const HEARTBEAT = new Set(["PreToolUse", "PostToolUse", "UserPromptSubmit", "Stop"]);
 process.on("uncaughtException", () => process.exit(0));
 process.on("unhandledRejection", () => process.exit(0));

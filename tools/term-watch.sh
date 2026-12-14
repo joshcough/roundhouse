@@ -50,9 +50,16 @@
 # keeps polling after it prints, so nobody has to relaunch it after each message. Run it ONCE under Claude Code's Monitor
 # tool, where each stdout line (lines within 200 ms are one notification) wakes the session. It never prints WATCH RENEW;
 # when the bridge misses two polls in a row it prints one "WATCH bridge down: …" line, retries with backoff (2 s up to 30 s) and
-# prints one "WATCH bridge up" line when it answers again. The classic form (no --stream) is unchanged: it exits on each
-# batch. A REFUSED or DUPLICATE exit (either form) leaves <state>/watch-refused ("epoch reason"), which tells the Stop
+# prints one "WATCH bridge up" line when it answers again. The classic form (no --stream) exits on each batch that holds
+# a row that wakes (tools/ear-core.mjs wakes: the user's own message, a GRANT, a question ANSWER, an AGENT ACTION). A
+# batch of the bridge's notices alone (TODO READY, QUEUE READY, STALLED, QUESTION EXPIRED, PEER MSG, REACTION, ANSWERED)
+# never ends it (2026-12-15: a watcher that exited on TODO READY was not restarted, and the next message met "isn't
+# listening"): it polls on past them and prints them with the next row that wakes, or with WATCH RENEW. The cursor
+# file only moves when they print, so a watcher stopped meanwhile loses none. Both forms: no notice ends the watch.
+# A REFUSED or DUPLICATE exit (either form) leaves <state>/watch-refused ("epoch reason"), which tells the Stop
 # hook (tools/bridge-hook.mjs) the start was tried and refused, so it lets the turn end.
+# <state>/watch-last ("<ended epoch, 0 while running> <stream|classic> <session or -> <script path>", the default set only) tells
+# the hooks how this session ran its watcher, so the Stop guard and the tool-call reminder name the exact restart.
 #
 # The last id seen lives in the bridge's state dir (term-seen-ai for the
 # default set; the old term-seen / term-seen-<app> for --app), not a session's
@@ -76,6 +83,7 @@
 # print -r, never echo: messages carry a multi-line <context> block and zsh
 # echo turns the JSON's escaped \n into real newlines (2026-09-30: the watcher
 # looped silently for 21 minutes).
+SELF=${0:A}   # this script (inside a function zsh sets $0 to the function name)
 APPS=$(node ${0:A:h}/apps.mjs); DEFAULT_APPS=$APPS; SINGLE=""; TAKEOVER=false; STREAM=false
 while [ $# -gt 0 ]; do
   case "$1" in
@@ -149,7 +157,10 @@ if [ -z "$SINGLE" ]; then
   # that gap read no pid and took it (CI: the lock read '' just after WATCH TOOK OVER). TOOK OVER prints once it is ours.
   print -r -- "$$ $ME" > $LOCK.$$ && mv -f $LOCK.$$ $LOCK
   [ -n "$took" ] && print -r -- "$took"
-  trap '[ "$(cut -d" " -f1 $LOCK 2>/dev/null)" = "$$" ] && rm -f $LOCK; rm -f $AUTHCFG' EXIT
+  MODE=classic; [ $STREAM = true ] && MODE=stream
+  LASTF=${SEEN:h}/watch-last
+  [ -n "$EAR" ] && print -r -- "0 $MODE ${ME:--} $SELF" > $LASTF.$$ && mv -f $LASTF.$$ $LASTF
+  trap '[ "$(cut -d" " -f1 $LOCK 2>/dev/null)" = "$$" ] && { rm -f $LOCK; [ -n "$EAR" ] && print -r -- "$(date +%s) $MODE ${ME:--} $SELF" > $LASTF.$$ && mv -f $LASTF.$$ $LASTF; }; rm -f $AUTHCFG' EXIT
   trap 'exit 143' TERM HUP INT   # a Monitor timeout or TaskStop: still run the EXIT trap, so the lock goes with us
   rm -f ${SEEN:h}/watch-refused
 fi
@@ -164,16 +175,36 @@ down() {   # the bridge didn't answer: classic waits 5 s; --stream says so once 
     local d=$(( 1 << (DOWN < 5 ? DOWN : 5) )); [ $d -gt 30 ] && d=30; sleep ${WATCH_BACKOFF_S:-$d}
   else sleep 5; fi
 }
+HOLD=(); [ $STREAM = false ] && HOLD=(--hold)   # classic: a batch with no row that wakes is held, not printed (see above)
+POLL=""   # classic, while rows are held: the poll cursor, past them (the cursor file stays at the last row printed)
+flush() {   # print the held rows from the cursor file on (one plain GET); 1: the bridge did not answer; 2: nothing left to print
+  local all r
+  all=$(/usr/bin/curl ${AUTH[@]} -s -m 10 "$BRIDGE/v1/terminal?since=$(cat $SEEN)&app=$APPS$EAR" 2>/dev/null)
+  [ -n "$all" ] || return 1
+  r=$(print -r -- "$all" | node ${SELF:h}/ear-core.mjs --format $SEEN 2>/dev/null) || return 2   # nothing left (a hook handed them over)
+  [ -n "$r" ] || return 2
+  print -r -- "$r" | grep -v '^::LAST::'
+  print -r -- "$r" | grep '^::LAST::' | sed 's/^::LAST:://' > $SEEN
+}
 while true; do
   if [ ! -f $SEEN ]; then   # the default cursor starts at "now": ask the bridge for its last row id
     last=$(/usr/bin/curl ${AUTH[@]} -s -m 5 "$BRIDGE/v1/terminal?since=999999999&app=$APPS" 2>/dev/null | python3 -c "import json,sys; print(json.loads(sys.stdin.read(), strict=False)['last'])" 2>/dev/null)
     if [ -n "$last" ]; then echo $last > $SEEN; nodown; else down; continue; fi
   fi
-  out=$(/usr/bin/curl ${AUTH[@]} -s -m 30 "$BRIDGE/v1/terminal?since=$(cat $SEEN)&app=$APPS&wait=25$EAR" 2>/dev/null)
+  cur=$(cat $SEEN 2>/dev/null); since=$cur
+  if [ -n "$POLL" ] && [[ "$cur" == <-> ]] && (( POLL > cur )); then since=$POLL; else POLL=""; fi   # a hook that handed the held rows over moved the file past them
+  out=$(/usr/bin/curl ${AUTH[@]} -s -m 30 "$BRIDGE/v1/terminal?since=$since&app=$APPS&wait=25$EAR" 2>/dev/null)
   if [ -n "$out" ]; then
     nodown
-    res=$(print -r -- "$out" | node ${0:A:h}/ear-core.mjs --format $SEEN 2>/dev/null)   # the ONE formatter (ear-core.mjs): the hooks print the same lines
+    res=$(print -r -- "$out" | node ${0:A:h}/ear-core.mjs --format $SEEN ${HOLD[@]} 2>/dev/null)   # the ONE formatter (ear-core.mjs): the hooks print the same lines
     if [ $? -eq 0 ] && [ -n "$res" ]; then
+      if [[ "$res" == ::HOLD::* ]]; then POLL=${res#::HOLD::}; POLL=${POLL%%$'\n'*}; continue; fi   # notices only: poll on past them
+      if [ -n "$POLL" ]; then   # rows were held: print them with this one, all from the cursor file on
+        flush; rc=$?
+        [ $rc -eq 1 ] && { down; continue; }
+        POLL=""; [ $rc -eq 2 ] && continue
+        exit 0
+      fi
       print -r -- "$res" | grep -v '^::LAST::'
       print -r -- "$res" | grep '^::LAST::' | sed 's/^::LAST:://' > $SEEN
       [ $STREAM = true ] && continue   # --stream: printed; poll again at once (never exits on a message)
@@ -183,5 +214,5 @@ while true; do
   else
     down
   fi
-  if [ $STREAM = false ] && [ $(( $(date +%s) - START )) -gt 6300 ]; then echo "WATCH RENEW (no messages; relaunch me)"; exit 0; fi
+  if [ $STREAM = false ] && [ $(( $(date +%s) - START )) -gt ${WATCH_RENEW_S:-6300} ]; then [ -n "$POLL" ] && flush; echo "WATCH RENEW (no messages; relaunch me)"; exit 0; fi
 done

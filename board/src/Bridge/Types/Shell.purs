@@ -4,7 +4,9 @@
 -- | - In the app's bundled board the app keeps them (Keychain, the relay pairing, Face ID): the page sends `nrNative`
 -- |   messages (profileMessage, prefMessage, adminMessage) and the app answers with an `nr-native` event of kind
 -- |   `shell` (decodeShellEvent), or `admin` after a signed Bridge change (decodeAdminEvent).
--- | - In a browser there is one profile, the bridge that served the page (browserShell).
+-- | - In a browser, Bridge/Link.js answers the same messages with the same event (to-do #351): This Mac plus the other
+-- |   bridges it paired with (through the relay, or by direct address), each added by pasting the pairing text (`paste`).
+-- |   Where that cannot run (no WebCrypto or IndexedDB) there is one profile, the page's own bridge (browserShell).
 module Bridge.Types.Shell
   ( Profile
   , Pref
@@ -23,6 +25,8 @@ module Bridge.Types.Shell
   , maxName
   , maxUrl
   , maxToken
+  , maxPairing
+  , validPairing
   , validUrl
   ) where
 
@@ -46,8 +50,9 @@ type Profile = { id :: String, name :: String, kind :: String, summary :: String
 type Pref = { key :: String, label :: String, help :: String, on :: Boolean, status :: String }
 
 -- | app: the app keeps the profiles (it can add, switch and pair). admin: a Bridge change can be signed here (Face ID).
--- | note: the shell's last words (a test's answer, an error).
-type Shell = { app :: Boolean, profiles :: Array Profile, active :: String, prefs :: Array Pref, admin :: Boolean, note :: String }
+-- | note: the shell's last words (a test's answer, an error). paste: a profile is paired by pasting the pairing text (a
+-- | browser) rather than by the camera (the app).
+type Shell = { app :: Boolean, profiles :: Array Profile, active :: String, prefs :: Array Pref, admin :: Boolean, note :: String, paste :: Boolean }
 
 -- | After a signed Bridge change: its refusal's words (Nothing: done), and whether the bridge is restarting.
 type AdminResult = { error :: Maybe String, restarting :: Boolean }
@@ -70,6 +75,7 @@ browserShell =
   , prefs: []
   , admin: false
   , note: ""
+  , paste: false
   }
 
 decodeShellEvent :: Json -> Maybe Shell
@@ -81,14 +87,14 @@ decodeShellEvent j = do
     let profiles = mapMaybe profile (arr o "profiles")
     active <- str o "active"
     if length profiles == 0 then Nothing
-    else Just { app: true, profiles, active, prefs: mapMaybe pref (arr o "prefs"), admin: boolOr false o "admin", note: strOr "" o "note" }
+    else Just { app: true, profiles, active, prefs: mapMaybe pref (arr o "prefs"), admin: boolOr false o "admin", note: strOr "" o "note", paste: boolOr false o "paste" }
   where
   profile p = do
     q <- toObject p
     id <- str q "id"
     name <- str q "name"
     let kind = strOr "direct" q "kind"
-    pure { id, name, kind: if kind == "relay" then "relay" else "direct", summary: strOr "" q "summary", url: strOr "" q "url", hasToken: boolOr false q "hasToken", paired: boolOr false q "paired" }
+    pure { id, name, kind: if kind == "relay" || kind == "this" then kind else "direct", summary: strOr "" q "summary", url: strOr "" q "url", hasToken: boolOr false q "hasToken", paired: boolOr false q "paired" }
   pref p = do
     q <- toObject p
     key <- str q "key"
@@ -129,8 +135,8 @@ helloMessage :: Json
 helloMessage = msg "shell" [ Tuple "action" (fromString "hello") ]
 
 -- | {v: 1, op: "profile", action, …}: switch | addDirect | addRelay | pair | edit | remove | test. Every text is cut to
--- | its limit here, and checked again in the app.
-profileMessage :: String -> { id :: String, name :: String, url :: String, token :: Maybe String } -> Json
+-- | its limit here, and checked again in the app. pairing: the pasted pairing text (a browser's addRelay / addDirect).
+profileMessage :: String -> { id :: String, name :: String, url :: String, token :: Maybe String, pairing :: String } -> Json
 profileMessage action f = msg "profile"
   ( [ Tuple "action" (fromString action)
     , Tuple "id" (fromString f.id)
@@ -140,7 +146,18 @@ profileMessage action f = msg "profile"
       <> case f.token of
         Just t -> [ Tuple "token" (fromString (take maxToken (trim t))) ]
         Nothing -> []
+      <> (if trim f.pairing == "" then [] else [ Tuple "pairing" (fromString (take maxPairing (trim f.pairing))) ])
   )
+
+-- | The pairing text's limit: rhpair1:, two 43-character keys and a relay address of at most 100 characters.
+maxPairing :: Int
+maxPairing = 300
+
+-- | A pasted pairing text that could be one (the browser's shell checks it in full).
+validPairing :: String -> Boolean
+validPairing t = case stripPrefix (Pattern "rhpair1:") (trim t) of
+  Just rest -> rest /= "" && indexOf (Pattern " ") rest == Nothing
+  Nothing -> false
 
 -- | {v: 1, op: "pref", key, on}: one of this device's switches.
 prefMessage :: String -> Boolean -> Json

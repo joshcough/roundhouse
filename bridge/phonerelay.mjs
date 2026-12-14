@@ -12,6 +12,7 @@ import crypto from "node:crypto";
 import fs from "node:fs";
 import zlib from "node:zlib";
 import {appBoardRouteOk, appNativeRelayRouteOk, appBoardAppOf, BOARD_BODY_MAX} from "./board.mjs";
+import {createLocalRelay} from "./localrelay.mjs";
 
 export const PREFIX = "rh1.";
 export const MAX_BODY = 4000;            // relay message bytes (ntfy.sh keeps a text message up to 4096 bytes)
@@ -478,16 +479,27 @@ function deviceFrom(j, log, where) {
 }
 const plainOf = d => { const {keyBuf, devicePub, approvePub, rt, ...plain} = d; return plain; };
 
-export function createPhoneRelay({url, dir, codeDialog, hasWork = () => false, log = () => {}, fetchImpl, WebSocketImpl = globalThis.WebSocket, live, now = () => Date.now(), pollMs = POLL_MS, board = false, idleMs, fastMs, usageEveryMs = USAGE_EVERY_MS, cfUsage = null, retryMs = POST_RETRY_MS, paceMax = PACE_LONG_MAX, sleep = ms => new Promise(r => setTimeout(r, ms))}) {
+export function createPhoneRelay({url, dir, codeDialog, hasWork = () => false, log = () => {}, fetchImpl, WebSocketImpl = globalThis.WebSocket, live, local = false, now = () => Date.now(), pollMs = POLL_MS, board = false, idleMs, fastMs, usageEveryMs = USAGE_EVERY_MS, cfUsage = null, retryMs = POST_RETRY_MS, paceMax = PACE_LONG_MAX, sleep = ms => new Promise(r => setTimeout(r, ms))}) {
   const cad = pollCadence(url);
   idleMs = idleMs || cad.idleMs; fastMs = fastMs || cad.fastMs;
   if (live == null) live = !isNtfy(url) && typeof WebSocketImpl === "function";
   const relay = relayClient(url, {fetchImpl, WebSocketImpl});
+  // local (to-do #351): the bridge's own relay at /relay/ (bridge/localrelay.mjs), for a browser paired by direct
+  // address. A device paired through it has via "local": its two topics live here, in memory, and the bridge reads
+  // them in process (always "live"); everything else about it is any device's.
+  const localRelay = local ? createLocalRelay({allowed: t => localAllowed(t), now}) : null, localClient = localRelay && localRelay.client();
+  const relayOf = d => d.via === "local" && localClient ? localClient : relay;
+  const liveOf = d => d.via === "local" ? !!localClient : live;
+  function localAllowed(topic) {
+    if (pairing && topic === pairing.pk.topic && now() < pairing.expiresAt + 60000) return true; // the browser reads "paired" just after
+    return devices.some(d => d.via === "local" && (d.toBridge === topic || d.toPhone === topic));
+  }
   const file = dir + "/pairing.json", resumeFile = dir + "/" + RESUME_FILE;
   const handlers = new Map(), note = noteGate(log, {now});
   let devices = loadDevices(), pairing = null, lastNote = "", polling = false;
   const byPid = pid => devices.find(d => d.pid === pid) || null;
-  const info = d => ({pid: d.pid, name: d.name});
+  const canApprove = d => d.kind !== "browser";
+  const info = d => ({pid: d.pid, name: d.name, ...(d.kind ? {kind: d.kind} : {}), ...(d.via ? {via: d.via} : {})});
   // where the last run left off, per device (RESUME_FILE): {v: 2, devices: {<pid>: {cursor, ids}}, seen}. A device not
   // in it (just paired, or the file is gone) starts 30 s back, as before.
   const resumed = loadResume(), seen = seenSet(now, SEEN_MS, resumed.seen);
@@ -552,26 +564,34 @@ export function createPhoneRelay({url, dir, codeDialog, hasWork = () => false, l
   // ---- pairing
   function startPairing() {
     const secret = crypto.randomBytes(32), x = x25519Pair(), pk = pairKeys(secret);
-    pairing = {secret, x, pk, expiresAt: now() + PAIR_MS, since: Math.floor(now() / 1000) - 5, cursor: null, candidate: null, state: "waiting", why: ""};
+    if (pairing && pairing.localSub) pairing.localSub.close();
+    const p = pairing = {secret, x, pk, expiresAt: now() + PAIR_MS, since: Math.floor(now() / 1000) - 5, cursor: null, candidate: null, state: "waiting", why: ""};
+    // a browser pairing by direct address posts on this bridge's own relay (local): heard here at once
+    if (localClient) p.localSub = localClient.socket(pk.topic, "all", {onMessage: m => { if (pairing === p && !p.done && !p.answering) onPairMessage(p, m.message, "local").catch(err => log("phone relay: " + err.message)); }});
     log("phone relay: pairing open for 5 minutes");
     return {payload: pairPayload(secret, x.pub, url), expiresAt: pairing.expiresAt};
   }
   const endPairing = (state, why) => { if (pairing) { pairing.state = state; pairing.why = why; pairing.done = true; log(`phone relay: pairing ${state}${why ? ": " + why : ""}`); } };
-  async function onPairMessage(p, message) {
+  async function onPairMessage(p, message, via = "relay") {
     const r = readFromPhone(p.pk.key, null, message, seen, now());
     if (r.error) { note("pair", "phone relay: pairing message dropped: " + r.error); return; }
     const {env, body: b} = r, dev = p256Key(b.device), appr = p256Key(b.approve), xr = unb64u(b.x);
     if (env.type !== "pair" || !dev || !appr || !xr || xr.length !== 32 || typeof b.name !== "string") { note("pair", "phone relay: pairing message dropped: bad shape"); return; }
     if (!verifySig(dev, envSigText("to-bridge", env), env.sig) || !verifySig(appr, pairSigText(env, b), b.asig)) { note("pair", "phone relay: pairing message dropped: a signature does not verify"); return; }
     if (p.candidate) { if (p.candidate.device !== b.device) endPairing("cancelled", "two devices answered one pairing code: start again"); return; }
+    // kind "browser" (to-do #351): a browser board, which keeps no approve key: it gets no prompts, and no approve
+    // signature from it ever counts (verifyApprove)
+    const kind = b.kind === "browser" ? "browser" : "";
     const shared = x25519Shared(p.x.privateKey, b.x);
     if (!shared) { note("pair", "phone relay: pairing message dropped: bad X25519 key"); return; }
     const name = printable(b.name, 32) || "a device", code = pairCode(b.x, b.device, b.approve);
-    p.candidate = {device: b.device}; p.state = "confirm";
-    p.confirming = confirmPairing(p, b, name, code, shared, dev, appr); // not awaited: the poll goes on, so a second phone still cancels
+    p.candidate = {device: b.device, via, kind}; p.state = "confirm";
+    p.confirming = confirmPairing(p, b, name, code, shared, dev, appr, via, kind); // not awaited: the poll goes on, so a second phone still cancels
   }
-  async function confirmPairing(p, b, name, code, shared, dev, appr) {
-    const typed = await codeDialog(`A device named "${name}" wants to pair with this bridge, to approve Claude's permission prompts.\n\nType the 8-character code its screen shows. If you did not just scan the code on the board, press Cancel.`);
+  async function confirmPairing(p, b, name, code, shared, dev, appr, via = "relay", kind = "") {
+    const typed = await codeDialog(kind === "browser"
+      ? `A browser named "${name}" wants to use this bridge's board${via === "local" ? " by its address" : " through the relay"} (it can read the board and chat, never approve anything).\n\nType the 8-character code the browser shows. If you did not just copy the pairing text from this Mac's board, press Cancel.`
+      : `A device named "${name}" wants to pair with this bridge, to approve Claude's permission prompts.\n\nType the 8-character code its screen shows. If you did not just scan the code on the board, press Cancel.`);
     if (pairing !== p || p.done) return; // cancelled or replaced meanwhile
     if (now() > p.expiresAt) return endPairing("expired", "the code was too late");
     const norm = String(typed == null ? "" : typed).toUpperCase().replace(/[^0-9A-F]/g, "");
@@ -582,10 +602,11 @@ export function createPhoneRelay({url, dir, codeDialog, hasWork = () => false, l
     const old = typeof b.replaces === "string" ? byPid(b.replaces) : null;
     if (old) { dropDevice(old); log(`phone relay: "${printable(old.name, 32)}" paired again: its old pairing is gone`); }
     if (devices.length >= MAX_DEVICES) { const oldest = [...devices].sort((x, y) => (x.rt.seenAt || +x.lastUsedAt || 0) - (y.rt.seenAt || +y.lastUsedAt || 0))[0]; dropDevice(oldest); log(`phone relay: ${MAX_DEVICES} devices at most: "${printable(oldest.name, 32)}" (used longest ago) is forgotten`); }
-    const d = deviceFrom({key: b64u(ck.key), toPhone: ck.toPhone, toBridge: ck.toBridge, pid: ck.pid, device: b.device, approve: b.approve, name, code, pairedAt: now(), lastUsedAt: now()}, log, "a pairing");
+    const d = deviceFrom({key: b64u(ck.key), toPhone: ck.toPhone, toBridge: ck.toBridge, pid: ck.pid, device: b.device, approve: b.approve, name, code, pairedAt: now(), lastUsedAt: now(), ...(kind ? {kind} : {}), ...(via === "local" ? {via} : {})}, log, "a pairing");
     d.rt.seenAt = now(); resumeDevice(d);
     devices.push(d); save(); saveResume();
-    try { await relay.post(p.pk.topic, seal(p.pk.key, "to-phone", newEnvelope("paired", {code, pid: ck.pid}, now())).body); } catch (err) { log("phone relay: could not tell the phone it is paired (" + err.message + "); it will see prompts anyway"); }
+    p.answering = true; // its own "paired" on the local topic is heard by its own listener: not a pairing message
+    try { await (via === "local" && localClient ? localClient : relay).post(p.pk.topic, seal(p.pk.key, "to-phone", newEnvelope("paired", {code, pid: ck.pid}, now())).body); } catch (err) { log("phone relay: could not tell the phone it is paired (" + err.message + "); it will see prompts anyway"); }
     endPairing("paired", "");
     log(`phone relay: paired with "${name}" (code ${code}); ${devices.length} device${devices.length === 1 ? "" : "s"} now`);
   }
@@ -602,7 +623,7 @@ export function createPhoneRelay({url, dir, codeDialog, hasWork = () => false, l
     for (let i = 0; ; i++) {
       const env = newEnvelope(type, body, now()), s = seal(d.keyBuf, "to-phone", env);
       d.rt.posted.push(now());
-      try { await relay.post(d.toPhone, s.body); return {env, plain: s.plain, pid: d.pid}; }
+      try { await relayOf(d).post(d.toPhone, s.body); return {env, plain: s.plain, pid: d.pid}; }
       catch (err) {
         if (!/answered 429/.test(err.message) || i >= retryMs.length || now() + retryMs[i] > until) throw err;
         note("429", "phone relay: the relay said slow down (429): sending again in " + retryMs[i] / 1000 + " s");
@@ -612,9 +633,11 @@ export function createPhoneRelay({url, dir, codeDialog, hasWork = () => false, l
   }
   // broadcast(type, body): to every paired device, each its own envelope. Answers [{env, plain, pid}] for those the relay
   // took (in device order); throws only when none did.
-  async function broadcast(type, body) {
-    if (!devices.length) throw new Error("no device is paired");
-    const rs = await Promise.allSettled(devices.map(d => send(type, body, d.pid)));
+  // approvers: only the devices that can approve (never a browser, to-do #351): a prompt goes to these alone.
+  async function broadcast(type, body, {approvers = false} = {}) {
+    const to = approvers ? devices.filter(canApprove) : devices;
+    if (!to.length) throw new Error(devices.length ? "no paired device can approve" : "no device is paired");
+    const rs = await Promise.allSettled(to.map(d => send(type, body, d.pid)));
     const ok = rs.filter(r => r.status === "fulfilled").map(r => r.value);
     if (!ok.length) throw rs[0].reason;
     return ok;
@@ -643,8 +666,8 @@ export function createPhoneRelay({url, dir, codeDialog, hasWork = () => false, l
   // polled as before.
   function ensureSocket(d) {
     const rt = d.rt;
-    if (!live || rt.sock || now() < rt.sockRetryAt) return;
-    const sock = rt.sock = relay.socket(d.toBridge, rt.cursor || Math.floor(now() / 1000) - 30, {
+    if (!liveOf(d) || rt.sock || now() < rt.sockRetryAt) return;
+    const sock = rt.sock = relayOf(d).socket(d.toBridge, rt.cursor || Math.floor(now() / 1000) - 30, {
       onUnreadable: why => note("socket:" + why, "phone relay: a message on a device's topic could not be read: " + why),
       onOpen: () => { if (rt.sock === sock) { rt.sockOpen = true; rt.sockFails = 0; rt.sockPingAt = now(); if (lastNote) { log("phone relay: the relay answers again"); lastNote = ""; } } },
       onMessage: m => { rt.chain = rt.chain.then(() => rt.sock === sock && byPid(d.pid) === d && m.id !== rt.cursor ? handle(d, m) : null).catch(err => log("phone relay: " + err.message)); },
@@ -663,14 +686,14 @@ export function createPhoneRelay({url, dir, codeDialog, hasWork = () => false, l
       const cf = cfUsage ? await cfUsage().catch(err => ({error: String(err && err.message || err)})) : null;
       if (cf && !cf.error) usage = cf;
       else if (devices.length) {
-        const r = usageSummary(await Promise.all(devices.flatMap(d => [relay.usage(d.toBridge), relay.usage(d.toPhone)]).map(p => p.catch(() => null))));
+        const r = usageSummary(await Promise.all(devices.filter(d => d.via !== "local").flatMap(d => [relay.usage(d.toBridge), relay.usage(d.toPhone)]).map(p => p.catch(() => null))));
         usage = r ? {...r, ...(cf ? {cloudflareError: cf.error} : {})} : usage;
       }
     } finally { usageReading = false; }
     return usage;
   }
   async function pollDevice(d) {
-    const msgs = await relay.poll(d.toBridge, d.rt.cursor || Math.floor(now() / 1000) - 30);
+    const msgs = await relayOf(d).poll(d.toBridge, d.rt.cursor || Math.floor(now() / 1000) - 30);
     for (const m of msgs) { if (byPid(d.pid) !== d) return; await handle(d, m); }
   }
   // which: the devices to poll this time (default: every one whose socket is down)
@@ -707,6 +730,7 @@ export function createPhoneRelay({url, dir, codeDialog, hasWork = () => false, l
       if (d.rt.sockOpen && now() - d.rt.sockPingAt >= SOCKET_PING_MS) { d.rt.sockPingAt = now(); d.rt.sock.send("ping"); }
     }
     if (live && (devices.length || cfUsage) && now() - usageAt >= usageEveryMs) readUsage().catch(() => {});
+    if (localRelay) localRelay.sweep();
     if ((pairing && !pairing.done) || (devices.length && hasWork() && devices.some(d => !d.rt.sockOpen))) return void tick();
     if (board) {
       const due = devices.filter(d => !d.rt.sockOpen && now() - d.rt.lastBoardPoll >= (now() - d.rt.activeAt < ACTIVE_MS ? fastMs : idleMs) - 5);
@@ -715,7 +739,8 @@ export function createPhoneRelay({url, dir, codeDialog, hasWork = () => false, l
   }, board ? Math.min(pollMs, fastMs) : pollMs);
   timer.unref();
 
-  const view = d => ({id: d.pid, name: d.name, code: d.code, pairedAt: d.pairedAt, lastSeenAt: Math.max(d.rt.seenAt || 0, +d.lastUsedAt || 0, +d.pairedAt || 0), ...(live ? {live: d.rt.sockOpen} : {})});
+  const view = d => ({id: d.pid, name: d.name, code: d.code, pairedAt: d.pairedAt, lastSeenAt: Math.max(d.rt.seenAt || 0, +d.lastUsedAt || 0, +d.pairedAt || 0), ...(liveOf(d) ? {live: d.rt.sockOpen} : {}),
+    ...(d.kind === "browser" ? {kind: "browser"} : {}), ...(d.via === "local" ? {via: "local"} : {})});
   return {
     url,
     startPairing,
@@ -724,9 +749,11 @@ export function createPhoneRelay({url, dir, codeDialog, hasWork = () => false, l
     tick,
     on: (type, fn) => handlers.set(type, fn),
     paired: () => devices.length > 0,
+    approvers: () => devices.some(canApprove), // a device that can answer a prompt (never a browser)
+    local: localRelay,
     devices: () => devices.map(view),
     device: pid => { const d = byPid(pid); return d ? info(d) : null; },
-    verifyApprove: (pid, text, sig) => { const d = byPid(pid); return !!d && verifySig(d.approvePub, text, sig); },
+    verifyApprove: (pid, text, sig) => { const d = byPid(pid); return !!d && canApprove(d) && verifySig(d.approvePub, text, sig); },
     nonceSeen: n => seen("nonce:" + n),
     // forget(pid): that device; with no pid, every device. Answers the names forgotten.
     forget(pid) {
@@ -745,7 +772,7 @@ export function createPhoneRelay({url, dir, codeDialog, hasWork = () => false, l
       ...(live ? {live: devices.some(d => d.rt.sockOpen)} : {}), ...(usage ? {usage} : {})}),
     readUsage,
     live: pid => pid ? !!(byPid(pid) && byPid(pid).rt.sockOpen) : devices.some(d => d.rt.sockOpen),
-    stop: () => { clearInterval(timer); for (const d of devices) dropSocket(d); saveResume(); },
+    stop: () => { clearInterval(timer); for (const d of devices) dropSocket(d); if (pairing && pairing.localSub) pairing.localSub.close(); saveResume(); },
     note,
     postsLastMinute: pid => { const d = pid ? byPid(pid) : devices[0]; return d ? postsLastMinute(d) : 0; },
   };

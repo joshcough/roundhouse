@@ -2137,19 +2137,21 @@ const PHONE = (() => {
   const boardOk = !!opts.PHONE_RELAY_BOARD && u.url !== "https://ntfy.sh";
   if (opts.PHONE_RELAY_BOARD && !boardOk) console.error("phone relay: --phone-relay-board ignored: ntfy.sh's rate limit is too low for the board; use your own relay (docs/phone-approvals.md, \"Your own relay\")");
   console.log("phone relay: on, relay " + u.url + (boardOk ? "; the app's board rides it too (--phone-relay-board on)" : ""));
-  return createPhoneRelay({url: u.url, board: boardOk, idleMs: +process.env.BRIDGE_PHONE_IDLE_MS || undefined, fastMs: +process.env.BRIDGE_PHONE_FAST_MS || undefined, dir: path.join(STATE_DIR, "phone-relay"), log: m => console.log(m),
+  // local (to-do #351): with the app-over-relay switch on, this bridge also serves its own small relay at /relay/ for a
+  // browser board paired by direct address (bridge/localrelay.mjs); it makes no relay request, so ntfy.sh is no bar
+  return createPhoneRelay({url: u.url, board: boardOk, local: !!opts.PHONE_RELAY_BOARD, idleMs: +process.env.BRIDGE_PHONE_IDLE_MS || undefined, fastMs: +process.env.BRIDGE_PHONE_FAST_MS || undefined, dir: path.join(STATE_DIR, "phone-relay"), log: m => console.log(m),
     codeDialog: text => runCodeEntry(text, "Roundhouse: pair a device?", {runner: CONFIRM_RUNNER}),
     hasWork: () => [...phoneSent].some(([id, x]) => asks.get(id) && asks.get(id).status === "open" && Date.now() <= x.until + 30000), // only while an answer could still count
     cfUsage: cfUsageReader(), // to-do #359: Cloudflare's own count when a read-only Analytics token is set up (bridge/cfusage.mjs)
     pollMs: +process.env.BRIDGE_PHONE_POLL_MS || undefined, paceMax: +process.env.BRIDGE_PHONE_PACE_MAX || undefined}); // BRIDGE_PHONE_POLL_MS, BRIDGE_PHONE_PACE_MAX: tests only
 })();
-const phoneOn = () => !!PHONE && PHONE.paired();
+const phoneOn = () => !!PHONE && PHONE.approvers(); // a device that can answer a prompt (a browser board cannot, to-do #351)
 // Send one card to the phone: a fresh envelope every time (never a stored one re-sent). Text cut to fit is never allowable.
 async function phoneSend(a, until) {
   const cut = !!a.cut;
   let body = {ask: a.id, kind: a.kind, tool: a.tool, what: a.what, command: a.summary, reason: a.reason, repo: a.repo, worker: a.worker || "", expiresAt: until, allowable: !cut};
   if (JSON.stringify(body).length > 2600) body = {...body, command: a.summary.slice(0, 1200) + " \u2026", what: a.what.slice(0, 200), reason: a.reason.slice(0, 300), allowable: false};
-  const sentAt = Date.now(), rs = await PHONE.broadcast("prompt", body); // throws only when no device's message went out
+  const sentAt = Date.now(), rs = await PHONE.broadcast("prompt", body, {approvers: true}); // throws only when no device's message went out
   phoneSent.set(a.id, {phs: new Map(rs.map(r => [r.pid, promptHash(r.plain)])), sentAt, until, allowable: body.allowable});
 }
 // by: who closed it, for the other devices' words ("Allowed on iPad"); a device's name, "the Mac", or nothing.
@@ -2179,7 +2181,11 @@ if (PHONE) PHONE.on("answer", (b, env, dev) => { // checked in full before anyth
 // call is sent to this bridge itself as the app's board would send it (x-nr-board: app, x-nr-app, the token), so
 // appBoardGate checks the route again and every board narrowing and cap applies; x-nr-rpc carries a secret that lives
 // only in this process and marks the call as the paired phone's (actor "person": its device key signed it).
-const RPC_SECRET = PHONE && opts.PHONE_RELAY_BOARD && relayUrl(opts.PHONE_RELAY_URL).url !== "https://ntfy.sh" ? crypto.randomBytes(32).toString("base64url") : null;
+// On ntfy.sh only a browser paired by direct address (via "local": this bridge's own relay, to-do #351) rides it: the
+// relay's devices' board traffic would starve the approvals there (rpcVia).
+const RPC_SECRET = PHONE && opts.PHONE_RELAY_BOARD ? crypto.randomBytes(32).toString("base64url") : null;
+const RPC_REMOTE = !!RPC_SECRET && relayUrl(opts.PHONE_RELAY_URL).url !== "https://ntfy.sh";
+const rpcVia = dev => RPC_REMOTE || (dev && dev.via === "local");
 const rpcOk = rateGate(240), rpcBusyNoteOk = rateGate(6); // a flood gets a few "slow down" answers a minute, not one each
 let rpcRunning = 0;
 const deflateRawAsync = promisify(zlib.deflateRaw);
@@ -2256,6 +2262,7 @@ function rpcRun(c, {first = false} = {}) { // not awaited: a slow call never hol
 // checked and counted like any call; the call runs once every piece has come and matches it.
 const rpcLong = rpcAssembler(), rpcPieceNoteOk = rateGate(6); // the rest of a dropped call's pieces: a few lines a minute, not one each
 if (RPC_SECRET) PHONE.on("rpc", (b, env, dev) => {
+  if (!rpcVia(dev)) return PHONE.note("rpc:ntfy", "phone relay: rpc dropped: the board does not ride ntfy.sh (use your own relay)");
   const c = rpcCheck(b);
   if (c.pv != null) rpcProtocolSeen(c.pv, dev);
   if (c.error) { PHONE.note("rpc:" + (c.code || c.error), "phone relay: rpc refused: " + c.error); if (c.rid) rpcRefused(c.rid, c.error, dev.pid, c.code ? {status: c.status, code: c.code} : {}); return; }
@@ -2267,6 +2274,7 @@ if (RPC_SECRET) PHONE.on("rpc", (b, env, dev) => {
   console.log(`phone relay: a long request on its way (${c.method} ${c.pathname}, ${c.long.size} bytes in ${c.long.n} pieces)`);
 });
 if (RPC_SECRET) PHONE.on("rpc-part", (b, env, dev) => {
+  if (!rpcVia(dev)) return;
   const r = rpcLong.piece(b, dev.pid); // a piece from another device than the head's is no piece of that call
   if (!r) return;
   if (r.error) { if (r.rid || rpcPieceNoteOk()) console.log("phone relay: rpc piece dropped: " + r.error); if (r.rid) rpcRefused(r.rid, r.error, dev.pid); return; }
@@ -2348,6 +2356,7 @@ function phoneForgetNow(id, who) {
   console.log(`phone relay: forgot ${names.map(n => '"' + n + '"').join(", ")} (from the ${who}); ${PHONE.devices().length} paired`);
 }
 if (RPC_SECRET) PHONE.on("admin", async (b, env, dev) => { // signed by the approve key (Face ID); the answer rides rpc-reply under its rid
+  if (!rpcVia(dev)) return;
   const c = adminCheck(b, {pid: dev.pid, verify: (text, sig) => PHONE.verifyApprove(dev.pid, text, sig), nonceSeen: n => PHONE.nonceSeen(n)});
   if (c.error) { console.log("phone relay: admin refused: " + c.error); if (c.rid) rpcAnswer(c.rid, 403, "application/json", Buffer.from(JSON.stringify({error: {message: c.error, code: "admin"}})), "", {to: dev.pid}).catch(() => {}); return; }
   const who = "phone"; // the board and the log keep their words; which device is logged here
@@ -2372,8 +2381,9 @@ function pushWatchFor(pid, app) {
 }
 // Just started: whatever the phones hold may be old and nothing is watched yet. One `changed` ["*"] to each says so (a
 // phone drops its copies and watches again).
-if (RPC_SECRET) setTimeout(() => { if (PHONE.paired()) PHONE.broadcast("changed", {paths: ["*"]}).catch(err => console.log("phone relay: changed not sent: " + err.message)); }, 1000).unref();
+if (RPC_SECRET) setTimeout(() => { for (const d of PHONE.devices()) if (rpcVia(d)) PHONE.send("changed", {paths: ["*"]}, d.id).catch(err => console.log("phone relay: changed not sent: " + err.message)); }, 1000).unref();
 if (RPC_SECRET) PHONE.on("watch", (b, env, dev) => {
+  if (!rpcVia(dev)) return;
   const app = appBoardAppOf(b && b.app);
   if (app.error) return void console.log("phone relay: watch refused: " + app.error);
   return pushWatchFor(dev.pid, app.app).watch();
@@ -3378,7 +3388,7 @@ function boardGate(req, res) {
   let body;
   try { body = fs.readFileSync(path.join(BOARD_DIR, entry[0])); } catch { return text(404, "the board's built files are missing (bridge/board/)"); }
   if (isDoc) body = fillKey(body.toString("utf8"), fromThisMac(req) && isDocumentLoad(h) && isIpHost(h.host) ? BOARD_KEY : ""); // rule 3: the key only to a browser on this Mac, only in the page itself
-  return text(200, body, boardFileHeaders(entry[1], isDoc));
+  return text(200, body, boardFileHeaders(entry[1], isDoc, isDoc ? url.searchParams.get("link") : null)); // ?link: a browser profile's other bridge (to-do #351)
 }
 
 // The app's board (docs/plans/2026-12-11-native-shell.md, step 2): the bundled board inside the iPad app, whose requests
@@ -3457,6 +3467,13 @@ async function pairRoute(req, res) {
 }
 
 const server = http.createServer(async (req, res) => {
+  // this bridge's own relay for a browser paired by direct address (bridge/localrelay.mjs, to-do #351): before every
+  // gate, because it is a relay: it trusts no caller and carries only sealed, signed messages on its allowed topics
+  if (/^\/relay(\/|$)/.test(String(req.url))) {
+    if (!PHONE || !PHONE.local) { req.resume(); res.writeHead(404, {"content-type": "application/json", "access-control-allow-origin": "*"}); return res.end(JSON.stringify({error: {message: "this bridge has no relay of its own (turn on device approvals and the app over the relay)", code: "relay-off"}})); }
+    let u; try { u = new URL(req.url, "http://x"); } catch { res.writeHead(400); return res.end(); }
+    return void PHONE.local.handle(req, res, u).catch(err => { console.log("local relay: " + err.message); try { res.writeHead(500); res.end(); } catch { /* answered */ } });
+  }
   if (req.headers[APP_BOARD_HEADER] != null && appBoardGate(req, res)) return;
   if (BOARD_ON && boardGate(req, res)) return;
   if (WEB === "none" && !req.board) { const why = webPageError(req); if (why) { refusedLog(`web request refused (${why[0]}): ${req.method} ${String(req.url).slice(0, 80)}: ${why[1]}`); return json(res, why[0], {error: {message: why[1]}}); } }
@@ -3945,7 +3962,7 @@ const server = http.createServer(async (req, res) => {
       if (!phonePairOk()) return json(res, 429, {error: {message: "slow down: at most 3 pairing codes a minute"}});
       const p = PHONE.startPairing();
       if (process.env.BRIDGE_PHONE_TEST_PAYLOAD_FILE) fs.writeFileSync(process.env.BRIDGE_PHONE_TEST_PAYLOAD_FILE, p.payload, {mode: 0o600}); // tests only: the phone's camera
-      return json(res, 200, {rows: qrMatrix(p.payload), expiresAt: p.expiresAt});
+      return json(res, 200, {rows: qrMatrix(p.payload), text: p.payload, expiresAt: p.expiresAt}); // text: the same code, to paste into a browser board (to-do #351)
     }
     if (url.pathname === "/v1/phone/forget" && req.method === "POST") { // {id}: that device (to-do #341); no id: the one device, when only one is paired
       let b; try { b = JSON.parse(await readBodyCapped(req, 4096) || "{}"); } catch { return json(res, 400, {error: {message: "bad JSON"}}); }

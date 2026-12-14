@@ -57,8 +57,8 @@ view phone = { phone, phoneQr: Nothing, phoneError: Nothing, open: true, bridge:
 two :: Maybe Phone
 two = phoneOf """{"relay": "https://relay.invalid", "paired": {"name": "iPad", "code": "AB12-CD34", "pairedAt": 1}, "pairing": null, "devices": [{"id": "pid-ipad-0000000000000", "name": "iPad", "code": "AB12-CD34", "pairedAt": 1, "lastSeenAt": 3540000}, {"id": "pid-iphone-00000000000", "name": "iPhone", "code": "EF56-7890", "pairedAt": 2, "lastSeenAt": 3599000}]}"""
 
-qr21 :: { rows :: Array String, expiresAt :: Number }
-qr21 = { rows: replicate 21 (fromCharArray (replicate 21 '1')), expiresAt: 9.0 }
+qr21 :: { rows :: Array String, expiresAt :: Number, text :: String }
+qr21 = { rows: replicate 21 (fromCharArray (replicate 21 '1')), expiresAt: 9.0, text: "rhpair1:AAAA:BBBB:https://relay.example" }
 
 has :: String -> Array String -> Boolean
 has = elem

@@ -50,7 +50,8 @@ type Usage =
 
 -- | One paired iPhone or iPad (to-do #341): its id (the bridge's pairing id; Forget sends it), name, code and when the
 -- | bridge last heard from it (ms).
-type Device = { id :: String, name :: String, code :: String, lastSeenAt :: Number }
+-- | kind "browser": a browser board (to-do #351), which never approves; via "local": paired by direct address.
+type Device = { id :: String, name :: String, code :: String, lastSeenAt :: Number, kind :: String, via :: String }
 
 -- | paired: the first device (an older bridge sends only that); devices: every paired one.
 type Phone = { relay :: String, paired :: Maybe { name :: String, code :: String }, devices :: Array Device, pairing :: Maybe Pairing, usage :: Maybe Usage }
@@ -61,7 +62,7 @@ decodeDevices o = mapMaybe one (arr o "devices")
   where
   one dj = do
     d <- obj dj
-    { id: _, name: _, code: strOr "" d "code", lastSeenAt: fromMaybe 0.0 (num d "lastSeenAt") } <$> str d "id" <*> str d "name"
+    { id: _, name: _, code: strOr "" d "code", lastSeenAt: fromMaybe 0.0 (num d "lastSeenAt"), kind: strOr "" d "kind", via: strOr "" d "via" } <$> str d "id" <*> str d "name"
 
 decodePhone :: Json -> Maybe Phone
 decodePhone j = do
@@ -72,7 +73,7 @@ decodePhone j = do
     usage = field o "usage" >>= decodeUsage
     listed = decodeDevices o
     -- an older bridge: no list, only its one paired device (no id: Forget sends none, which that bridge takes)
-    devices = if length listed > 0 then listed else maybe [] (\p -> [ { id: "", name: p.name, code: p.code, lastSeenAt: 0.0 } ]) paired
+    devices = if length listed > 0 then listed else maybe [] (\p -> [ { id: "", name: p.name, code: p.code, lastSeenAt: 0.0, kind: "", via: "" } ]) paired
   pure { relay: strOr "" o "relay", paired, devices, pairing, usage }
 
 -- | The `usage` of /v1/status's phone, or of GET /v1/bridge/settings (the app's board reads it there).
@@ -84,15 +85,16 @@ decodeUsage j = do
   pct <- num u "pct"
   pure { today, limit, pct, level: strOr "ok" u "level", source: strOr "relay" u "source", durableObjects: num u "durableObjects", cloudflareError: strOr "" u "cloudflareError" }
 
--- | POST /v1/phone/pair's answer: the QR code's rows ("0"/"1", all the same length), and when the code ends.
-decodeQr :: Json -> Maybe { rows :: Array String, expiresAt :: Number }
+-- | POST /v1/phone/pair's answer: the QR code's rows ("0"/"1", all the same length), when the code ends, and the same
+-- | code as text (to paste into a browser board, to-do #351; "" from an older bridge).
+decodeQr :: Json -> Maybe { rows :: Array String, expiresAt :: Number, text :: String }
 decodeQr j = do
   o <- obj j
   let rows = strs o "rows"
   expiresAt <- num o "expiresAt"
   let n = length rows
   if n < 21 || not (all (\r -> S.length r == n && all (\c -> c == '0' || c == '1') (toCharArray r)) rows) then Nothing
-  else pure { rows, expiresAt }
+  else pure { rows, expiresAt, text: strOr "" o "text" }
 
 -- | The dark runs of each row, {x, y, w}, for drawing (one rectangle per run).
 qrRuns :: Array String -> Array { x :: Int, y :: Int, w :: Int }

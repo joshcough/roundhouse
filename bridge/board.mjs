@@ -71,10 +71,25 @@ export const BOARD_FILES = {
 };
 
 export const BOARD_CSP = "default-src 'none'; script-src 'self'; style-src 'self'; connect-src 'self'; img-src 'self' data: blob:; base-uri 'none'; form-action 'none'; frame-ancestors 'none'";
+// A browser board's live profile on another bridge (to-do #351): the page is loaded as /board/?link=<origin> (the relay's,
+// or the other bridge's address), and its connect-src gains exactly that origin and its WebSocket twin. Only a plain
+// http(s) origin (scheme, host, port; no user, path, query or fragment) is taken; anything else: null (no change).
+export function linkOriginOf(raw) {
+  const s = String(raw == null ? "" : raw).trim();
+  if (!s || s.length > 200) return null;
+  let u; try { u = new URL(s); } catch { return null; }
+  if ((u.protocol !== "https:" && u.protocol !== "http:") || u.username || u.password || u.search || u.hash || (u.pathname !== "/" && u.pathname !== "")) return null;
+  if (s.replace(/\/$/, "") !== u.origin) return null; // written exactly as its origin: nothing a CSP source could read differently
+  return u.origin;
+}
+export const boardCsp = link => {
+  const o = linkOriginOf(link);
+  return o ? BOARD_CSP.replace("connect-src 'self'", "connect-src 'self' " + o + " " + o.replace(/^http/, "ws")) : BOARD_CSP;
+};
 const FILE_HEADERS = {"cache-control": "no-store", "x-content-type-options": "nosniff", "cross-origin-resource-policy": "same-origin", "referrer-policy": "no-referrer"};
-// Every board file; the document also gets the CSP, COOP and x-frame-options (review S3).
-export function boardFileHeaders(contentType, isDocument) {
-  return {"content-type": contentType, ...FILE_HEADERS, ...(isDocument ? {"content-security-policy": BOARD_CSP, "cross-origin-opener-policy": "same-origin", "x-frame-options": "DENY"} : {})};
+// Every board file; the document also gets the CSP, COOP and x-frame-options (review S3). link: the ?link of the page (boardCsp).
+export function boardFileHeaders(contentType, isDocument, link = null) {
+  return {"content-type": contentType, ...FILE_HEADERS, ...(isDocument ? {"content-security-policy": boardCsp(link), "cross-origin-opener-policy": "same-origin", "x-frame-options": "DENY"} : {})};
 }
 
 // Rule 2: a board file is served only to the browser's own load of it: Origin absent or exactly this bridge's own

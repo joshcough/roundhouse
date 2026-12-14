@@ -13,6 +13,7 @@ import os from "node:os";
 import path from "node:path";
 import {execFileSync} from "node:child_process";
 import {fileURLToPath} from "node:url";
+import {configDir} from "./bridge-target.mjs";
 
 export const CONFIG_FILE = ".roundhouse.json";
 // Keys read now, and keys kept for later phases (accepted, not used yet). Anything else is a note, not an error.
@@ -125,8 +126,7 @@ export function defaultBase(repo) {
 }
 
 export function coordinatorFile(env = process.env) {
-  const dir = env.CLAUDE_CONFIG_DIR || path.join(os.homedir(), ".claude");
-  return env.CLAUDE_COORDINATOR_CONFIG || path.join(dir, "coordinator.md");
+  return env.CLAUDE_COORDINATOR_CONFIG || path.join(configDir({env}), "coordinator.md");
 }
 
 // The resolved config: {repo, base, checks, format, loop, criteria, extra_finders, max_rounds, source, notes}.
@@ -177,7 +177,7 @@ function main(argv) {
   try {
     const cfg = readRepoConfig(repo, opt("--coordinator") ? {coordinator: opt("--coordinator")} : undefined);
     if (opt("--pick")) {
-      const dir = opt("--skills-dir") || path.join(process.env.CLAUDE_CONFIG_DIR || path.join(os.homedir(), ".claude"), "skills");
+      const dir = opt("--skills-dir") || path.join(configDir(), "skills");
       console.log(JSON.stringify(pickLoop({kind: opt("--pick"), dispatch: opt("--dispatch"), repoConfig: cfg, installed: skillInstalled(dir)})));
     } else console.log(JSON.stringify(cfg, null, 2));
     return 0;

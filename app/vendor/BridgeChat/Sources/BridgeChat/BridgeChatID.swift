@@ -21,6 +21,10 @@ public enum BridgeChatID {
     public static let profileToken = "settings.profile.token"
     public static let profileSave = "settings.profile.save"
     public static let profileRename = "settings.profile.rename"
+    /// Settings, the live relay profile's pairing (BridgeConnectionView, to-do #349): its line, the button, the sheet's Done.
+    public static let relayPairStatus = "settings.relay.status"
+    public static let relayPairOpen = "settings.relay.pair"
+    public static let relayPairDone = "settings.relay.done"
     public static let close = "ai.close"
     public static let badge = "ai.badge"
     public static let tabAsk = "ai.tab.ask"

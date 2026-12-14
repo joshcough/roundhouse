@@ -665,7 +665,7 @@ struct AgentsPanel: View {
                     } else {
                         sentence(a, show: show)
                         if let bar = show.bar, show.group != "finished" {   // right under the count it draws (#1786)
-                            AgentProgressBar(bar: bar, tint: tint, track: theme.button ?? Color.secondary.opacity(0.2))
+                            AgentProgressBar(bar: bar, tint: bar.open == true ? Color.secondary : tint, track: theme.button ?? Color.secondary.opacity(0.2))
                                 .padding(.leading, Self.indent).padding(.vertical, 3)
                                 .accessibilityIdentifier(AgentsID.progress(a.id))
                         }

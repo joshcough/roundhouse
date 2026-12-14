@@ -43,7 +43,7 @@ test("hook: every Worktree line seen in this session's briefs gives the place (a
   const sb = sandbox(), srv = await fakeBridge(t), env = hookEnv(sb, {BRIDGE_URL: srv.url});
   const R = sb.root;
   const spawnOf = async (prompt, id) => {
-    await run({session_id: "sess-1", transcript_path: "/tmp/t.jsonl", cwd: R + "/night-roll-guitar", permission_mode: "auto", hook_event_name: "PreToolUse", tool_name: "Agent", tool_use_id: id, tool_input: {description: "Build the new thing", prompt, subagent_type: "general-purpose"}}, env);
+    await run({session_id: "sess-1", transcript_path: "/tmp/t.jsonl", cwd: R + "/demo-app", permission_mode: "auto", hook_event_name: "PreToolUse", tool_name: "Agent", tool_use_id: id, tool_input: {description: "Build the new thing", prompt, subagent_type: "general-purpose"}}, env);
     const e = autos(srv).find(x => x.toolUseId === id) || {};
     return {worktree: e.worktree, branch: e.branch, worktrees: e.worktrees, todos: e.todos};
   };
@@ -51,11 +51,11 @@ test("hook: every Worktree line seen in this session's briefs gives the place (a
     {worktree: R + "/rh-wt/tick-fix", branch: "tick-fix", worktrees: undefined, todos: [400, 371]}, "the plain line; a closing (and #n) adds the row");
   assert.deepEqual(await spawnOf(`To-do: #309\nWorktree: an old worktree ${R}/rh-wt/notices exists, clean and far behind (no work in it): remove it with git -C ${R}/rh worktree remove ${R}/rh-wt/notices, then create ${R}/rh-wt/notices2 on branch notices from origin/main.`, "toolu_p2"),
     {worktree: R + "/rh-wt/notices2", branch: "notices", worktrees: [R + "/rh-wt/notices", R + "/rh-wt/notices2"], todos: [309]}, "#309: the one to create, never the main checkout after -C");
-  assert.deepEqual(await spawnOf(`To-do: #395\nWorktrees: ${R}/nr-wt/retro-listen (branch retro-listen from origin/main) and, only if needed, ${R}/rp-wt/retro-listen. Never touch main checkouts.`, "toolu_p3"),
-    {worktree: R + "/nr-wt/retro-listen", branch: "retro-listen", worktrees: [R + "/nr-wt/retro-listen", R + "/rp-wt/retro-listen"], todos: [395]}, "#395: Worktrees:, (branch y)");
+  assert.deepEqual(await spawnOf(`To-do: #395\nWorktrees: ${R}/web-wt/listen (branch listen from origin/main) and, only if needed, ${R}/player-wt/listen. Never touch main checkouts.`, "toolu_p3"),
+    {worktree: R + "/web-wt/listen", branch: "listen", worktrees: [R + "/web-wt/listen", R + "/player-wt/listen"], todos: [395]}, "#395: Worktrees:, (branch y)");
   assert.deepEqual(await spawnOf(`To-do: #352 (also covers #350 and #351)\nWorktree: \`${R}/rh-wt/settings\`.`, "toolu_p4"),
     {worktree: R + "/rh-wt/settings", branch: undefined, worktrees: undefined, todos: [352, 350, 351]});
-  assert.deepEqual(await spawnOf(`To-do: #349\nRepos: night-roll-ipad. Work only in git worktrees under ${R}/<repo>-wt/nr-relay, branch nr-relay.`, "toolu_p5"),
+  assert.deepEqual(await spawnOf(`To-do: #349\nRepos: app-one. Work only in git worktrees under ${R}/<repo>-wt/nr-relay, branch nr-relay.`, "toolu_p5"),
     {worktree: undefined, branch: undefined, worktrees: undefined, todos: [349]}, "#349: a template is no place (its git worktree add gives it)");
   for (const bad of ["Worktree: /a$(rm)/b Branch: b", "Worktree: relative/wt", "Worktree: /a/../etc", "To-do: #41 (see below)\nWorktree: see below"])
     assert.equal((await spawnOf(bad, "toolu_b" + bad.length)).worktree, undefined, bad);
@@ -63,14 +63,14 @@ test("hook: every Worktree line seen in this session's briefs gives the place (a
 
 test("hook: a worker's git worktree add and --agent-step ride its Bash activity", async t => {
   const sb = sandbox(), srv = await fakeBridge(t), env = hookEnv(sb, {BRIDGE_URL: srv.url});
-  const R = sb.root, cwd = R + "/night-roll-guitar";
+  const R = sb.root, cwd = R + "/demo-app";
   const bash = async command => {
     const before = autos(srv).length;
     await run({session_id: "sess-1", transcript_path: "/tmp/t.jsonl", cwd, permission_mode: "auto", agent_id: "agent-a1", hook_event_name: "PreToolUse", tool_name: "Bash", tool_input: {command, description: "x"}}, env);
     const e = autos(srv).slice(before).find(x => x.event === "activity") || {};
     return {place: e.place, step: e.step};
   };
-  assert.deepEqual(await bash(`git -C ${R}/night-roll-ipad worktree add -b nr-relay ${R}/night-roll-ipad-wt/nr-relay origin/main`), {place: {worktree: R + "/night-roll-ipad-wt/nr-relay", branch: "nr-relay"}, step: undefined});
+  assert.deepEqual(await bash(`git -C ${R}/app-one worktree add -b nr-relay ${R}/app-one-wt/nr-relay origin/main`), {place: {worktree: R + "/app-one-wt/nr-relay", branch: "nr-relay"}, step: undefined});
   assert.deepEqual(await bash(`cd ${R}/repo && git worktree add -q ../repo-wt/x`), {place: {worktree: R + "/repo-wt/x"}, step: undefined}, "relative to the cd");
   assert.deepEqual(await bash(`node /x/tools/bridge.mjs --agent-step ${R}/rh-wt/tick-fix 2`), {place: undefined, step: {n: 2, path: R + "/rh-wt/tick-fix"}});
   assert.deepEqual(await bash(`node /x/tools/bridge.mjs --agent-step --self 3 --undo`), {place: undefined, step: {n: 3, undo: true, path: cwd}});

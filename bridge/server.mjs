@@ -383,7 +383,7 @@ import {actorOf, allows, APP_KEY_HEADER, PAIR_DENY_MS, appKeysLoad, appKeysSave,
 import {notifySetting, notifyChanges, agentNotice, cardNotice, runNotify, noticeUrl, notifierChoice, NOTIFY_CLICK_WARNING, NOTICES_MAX, MAC_NOTIFIES_PER_MIN} from "./notify.mjs";
 import {todosLoad, todosSave, todosAdd, todosAct, todosView, todosText, todosSettle, todosGraph, todosNeedAgents, todosNeedChanges, todosRow, TODO_LOCAL_ACTIONS, todosWaitedChanges, todosReadable, TODO_NO_DETAIL_MSG, parseWaits, todoSplitDetail, todoRunOn, TODO_RUNON_MIN, TODO_PARTS_HINT, todosClosingChanges, closeText, todosSync, todosQuestionCards, todosNoteQuestions, todosQuestionsAnswered, todosQuestionsExpire, todosSweepResults, QUESTION_EXPIRES_MIN_MS, todosSeen, todoIsExternal, TODO_PRIORITIES, todosStart, todoStarted, todoFacts, todosForYouCount, waitsLine, parseNotBefore, notBeforeText, todosNoteImages, questionRefusal, questionNote} from "./todos.mjs";
 import {parseAttention, CATCH_UP_REASONS, catchUpDigest} from "./catchup.mjs";
-import {resultHashes} from "../tools/report-result.mjs";
+import {resultHashes, handoffWho} from "../tools/report-result.mjs";
 import {DEFAULT_APP, DEFAULT_APPS, currentApp} from "../tools/apps.mjs";
 import {migrateState, TOKEN_SERVICE, LEGACY_TOKEN_SERVICE, sayOnce} from "../tools/legacy.mjs";
 import {resolveOrExit, configDir, LEGACY_PORT} from "../tools/bridge-target.mjs";
@@ -2460,7 +2460,7 @@ function todosStartFor(a, now = Date.now()) {
   } catch (err) { console.error("to-do start: " + err.message); return []; }
 }
 // A worker's delivered report (instructions-to-code plan, item 2), applied once (resultNew): the row's links from its
-// result block (commits, branch, change), a result row when it says done, one for-you row per handoff (any status). The
+// result block (commits, branch, change), a result row when it says done, one row per handoff (any status: for-you "Tell <who>" for a person, for-claude for the coordinator). The
 // to-do ticks and reopenings follow from the settle (todos.mjs workCheck). The coordinator still reads the report, checks
 // it and sends the note. Answers whether the agents box changed (always: resultNew goes).
 const REPORT_HANDOFF_ROWS_MAX = 5;
@@ -2483,9 +2483,13 @@ function reportApply(box, a, now = Date.now()) {
       try { add({title: label, kind: "result", detail, from: {agent: a.id, ...(commits.length ? {commits: commits.slice(0, 10)} : {})}}); } catch (err) { console.error(`agent ${a.id}: result row: ${err.message}`); }
     }
     for (const h of (res.handoff || []).slice(0, REPORT_HANDOFF_ROWS_MAX)) {
-      const draft = h.draft ? FENCE + "draft to=" + h.who.replace(/[`\s]+/g, "_") + "\n" + h.draft.split(FENCE).join("` ` `") + "\n" + FENCE : "no draft";
+      const who = handoffWho(h.who);
+      const draft = h.draft ? FENCE + "draft" + (who === "person" ? " to=" + h.who.replace(/[`\s]+/g, "_") : "") + "\n" + h.draft.split(FENCE).join("` ` `") + "\n" + FENCE : "no draft";
       const detail = [h.link || "", "Proof: " + (res.proof || "none given"), draft, "(from worker " + label + "'s report)"].filter(Boolean).join("\n");
-      try { add({title: "Tell " + h.who + ": " + h.what, kind: "for-you", detail, from: {agent: a.id}}); } catch (err) { console.error(`agent ${a.id}: handoff row: ${err.message}`); }
+      // Only a real person gets a for-you "Tell <who>" row; work handed to the coordinator / Claude is a for-claude row,
+      // and one the user himself must do is his own row, not "Tell you".
+      const row = who === "ai" ? {title: h.what, kind: "for-claude"} : who === "user" ? {title: h.what, kind: "for-you"} : {title: "Tell " + h.who + ": " + h.what, kind: "for-you"};
+      try { add({...row, detail, from: {agent: a.id}}); } catch (err) { console.error(`agent ${a.id}: handoff row: ${err.message}`); }
     }
     if (made.length) {
       todosSave(TODOS_FILE, tbox);

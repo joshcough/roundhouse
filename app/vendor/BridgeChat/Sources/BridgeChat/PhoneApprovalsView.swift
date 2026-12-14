@@ -26,6 +26,7 @@ public struct PhoneApprovalsView: View {
             } else if let p = link.paired {
                 Section {
                     if link.prompts.isEmpty { Text("Nothing waits for you.").foregroundStyle(.secondary) }
+                    if let h = link.handledElsewhere { Text(h).font(.footnote).foregroundStyle(.secondary).accessibilityIdentifier("phone.handledElsewhere") }
                     ForEach(link.prompts) { pr in row(pr) }
                 } header: { Text("Waiting for your OK") } footer: { Text("Paired (code \(p.code)) through \(p.relay)") }
                 Section { Button("Forget this Mac", role: .destructive) { link.forget() } }

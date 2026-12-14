@@ -57,7 +57,7 @@ export function createLocalRelay({allowed = () => false, now = () => Date.now()}
       return {
         async post(topic, body) { const r = await post(topic, body); if (r.status !== 200) throw new Error("relay answered " + r.status); return true; },
         async poll(topic, since) { return ((await poll(topic, String(since))) || []).map(m => ({id: m.id, message: m.message})); },
-        socket(topic, since, {onMessage, onOpen = () => {}, onClose = () => {}}) {
+        socket(topic, since, {onMessage, onOpen = () => {}, onClose = () => {}, onPong = () => {}}) {
           if (!allowed(topic)) { queueMicrotask(() => onClose(1008)); return {send() {}, close() {}}; }
           const x = open(topic);
           if (!x) { queueMicrotask(() => onClose(1013)); return {send() {}, close() {}}; }
@@ -65,7 +65,8 @@ export function createLocalRelay({allowed = () => false, now = () => Date.now()}
           const sub = m => { if (!done) onMessage(m); };
           x.subs.add(sub);
           queueMicrotask(async () => { if (done) return; onOpen(); for (const m of await x.t.poll(String(since))) sub({id: m.id, message: m.message}); });
-          return {send() {}, close() { if (!done) { done = true; x.subs.delete(sub); } }};
+          // in-process, it never dies without a word: a "ping" is answered at once (phonerelay.mjs's heartbeat)
+          return {send(t) { if (!done && t === "ping") queueMicrotask(() => { if (!done) onPong(); }); }, close() { if (!done) { done = true; x.subs.delete(sub); } }};
         },
         async usage() { return null; },
       };

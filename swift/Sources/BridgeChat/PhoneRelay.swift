@@ -301,7 +301,41 @@ public protocol RelayTransport {
 public extension RelayTransport {
     func listen(_ topic: String, since: String, onMessage: @escaping @Sendable (String, String) -> Void, onClose: @escaping @Sendable () -> Void) -> RelayListener? { nil }
 }
-public protocol RelayListener: AnyObject { func cancel() }
+public protocol RelayListener: AnyObject {
+    func cancel()
+    /// Ping now (the network changed, the app came back to the front): a socket that does not answer within the
+    /// heartbeat's pongWait is closed (onClose), so the caller opens a new one. Fakes need not.
+    func probe()
+}
+public extension RelayListener { func probe() {} }
+
+/// A held-open listener's heartbeat (to-do #402). A WebSocket can die without a word: Wi-Fi to cellular, the phone
+/// asleep, the relay dropping it. Nothing then arrives, not even a close, and a listener that only reads waits forever.
+/// So it says "ping" every `pingEvery` (Cloudflare answers "pong" itself, without waking the topic: free), and a socket that
+/// heard nothing, neither a pong nor a message, `pongWait` after a ping is dead.
+public struct RelayHeartbeat: Equatable, Sendable {
+    public enum Step: Equatable, Sendable { case wait, ping, dead }
+    public var pingEvery: TimeInterval
+    public var pongWait: TimeInterval
+    public private(set) var pingAt: Date
+    public private(set) var heardAt: Date
+    public init(now: Date, pingEvery: TimeInterval = 20, pongWait: TimeInterval = 8) {
+        self.pingEvery = pingEvery; self.pongWait = pongWait; pingAt = now; heardAt = now
+    }
+    /// Anything came on the socket (a pong or a message).
+    public mutating func heard(_ now: Date) { heardAt = max(heardAt, now) }
+    /// What to do now; `.ping` marks the ping as sent.
+    public mutating func step(_ now: Date) -> Step {
+        if pingAt > heardAt, now.timeIntervalSince(pingAt) >= pongWait { return .dead }
+        if now.timeIntervalSince(pingAt) >= pingEvery { pingAt = now; return .ping }
+        return .wait
+    }
+    /// A ping now, whatever the time since the last (a network change).
+    public mutating func probe(_ now: Date) -> Step {
+        if pingAt > heardAt { return now.timeIntervalSince(pingAt) >= pongWait ? .dead : .wait }   // one is already out
+        pingAt = max(now, heardAt.addingTimeInterval(0.001)); return .ping
+    }
+}
 
 /// The relay's HTTP side (ntfy's API): POST /<topic> with the text body, GET /<topic>/json?poll=1&since=… as NDJSON.
 public struct PhoneRelayClient: RelayTransport {
@@ -324,8 +358,9 @@ public struct PhoneRelayClient: RelayTransport {
         guard (200..<300).contains(code) else { throw PhoneRelay.Failure.relay(code) }
         return Self.parse(d.prefix(256 * 1024))
     }
-    /// A WebSocket on the Roundhouse relay (never ntfy.sh: there the phone polls, as before). It says "ping" every 45 s
-    /// (the relay answers without waking: Cloudflare closes a silent socket after about 100 s).
+    /// A WebSocket on the Roundhouse relay (never ntfy.sh: there the phone polls, as before). Its heartbeat
+    /// (RelayHeartbeat) pings every 20 s (the relay answers without waking: Cloudflare closes a silent socket after
+    /// about 100 s) and closes a socket that stopped answering.
     public func listen(_ topic: String, since: String, onMessage: @escaping @Sendable (String, String) -> Void, onClose: @escaping @Sendable () -> Void) -> RelayListener? {
         guard base != "https://ntfy.sh", var c = URLComponents(string: base + "/" + topic + "/ws") else { return nil }
         c.scheme = c.scheme == "https" ? "wss" : "ws"
@@ -344,7 +379,7 @@ public struct PhoneRelayClient: RelayTransport {
     }
 }
 
-/// One URLSessionWebSocketTask: reads until it fails, then calls onClose once.
+/// One URLSessionWebSocketTask: reads until it fails or its heartbeat finds it dead, then calls onClose once.
 final class SocketListener: RelayListener, @unchecked Sendable {
     let task: URLSessionWebSocketTask
     let onMessage: @Sendable (String, String) -> Void
@@ -352,6 +387,7 @@ final class SocketListener: RelayListener, @unchecked Sendable {
     private let lock = NSLock()
     private var ended = false
     private var pinger: Task<Void, Never>?
+    private var beat = RelayHeartbeat(now: Date())
     init(task: URLSessionWebSocketTask, onMessage: @escaping @Sendable (String, String) -> Void, onClose: @escaping @Sendable () -> Void) {
         self.task = task; self.onMessage = onMessage; self.onClose = onClose
     }
@@ -360,10 +396,19 @@ final class SocketListener: RelayListener, @unchecked Sendable {
         receive()
         pinger = Task { [weak self] in
             while !Task.isCancelled {
-                try? await Task.sleep(nanoseconds: 45_000_000_000)
+                try? await Task.sleep(nanoseconds: 1_000_000_000)
                 guard let self, !self.isEnded else { return }
-                self.task.send(.string("ping")) { _ in }
+                self.act(self.locked { $0.step(Date()) })
             }
+        }
+    }
+    func probe() { act(locked { $0.probe(Date()) }) }
+    private func locked(_ f: (inout RelayHeartbeat) -> RelayHeartbeat.Step) -> RelayHeartbeat.Step { lock.lock(); defer { lock.unlock() }; return f(&beat) }
+    private func act(_ s: RelayHeartbeat.Step) {
+        switch s {
+        case .wait: break
+        case .ping: task.send(.string("ping")) { _ in }
+        case .dead: end()
         }
     }
     private var isEnded: Bool { lock.lock(); defer { lock.unlock() }; return ended }
@@ -380,6 +425,7 @@ final class SocketListener: RelayListener, @unchecked Sendable {
             switch result {
             case .failure: self.end()
             case .success(let m):
+                self.lock.lock(); self.beat.heard(Date()); self.lock.unlock()
                 if case .string(let text) = m, text.utf8.count <= 16384,
                    let o = try? JSONSerialization.jsonObject(with: Data(text.utf8)) as? [String: Any], (o["event"] as? String) == "message",
                    let id = o["id"] as? String, let body = o["message"] as? String { self.onMessage(id, body) }

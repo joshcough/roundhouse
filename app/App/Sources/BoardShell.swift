@@ -511,6 +511,15 @@ struct BoardShellView: View {
                     }
                     .accessibilityIdentifier("shell.updateApp")
                 }
+                if RelayBoard.on(), let words = Self.relayWords(trouble: link.trouble, reconnecting: link.reconnecting) {
+                    // to-do #402: which road failed and why, or that a new socket is on its way; never a silent failure
+                    Button { relay = true } label: {
+                        Label(words, systemImage: "wifi.exclamationmark").font(.footnote).foregroundStyle(RoundhouseTheme.text)
+                            .lineLimit(2).multilineTextAlignment(.leading)
+                            .padding(.horizontal, 12).frame(minHeight: 44).background(chip)
+                    }
+                    .accessibilityIdentifier("shell.relayTrouble")
+                }
                 if !link.prompts.isEmpty {   // the relay's prompts waiting for Allow / Deny (Face ID)
                     Button { relay = true } label: {
                         HStack(spacing: 6) {
@@ -642,6 +651,7 @@ struct BoardShellView: View {
         // and the cards must not wait for the alert to be answered.
         .task(id: scenePhase == .background) {
             guard scenePhase != .background else { return }
+            if RelayBoard.on() { link.foreground() }   // back in front: ping the relay's listener now (to-do #402)
             let monitor = model.monitor
             monitor.panelVisible = true
             var statusAt = Date.distantPast
@@ -654,6 +664,12 @@ struct BoardShellView: View {
                 try? await Task.sleep(for: .seconds(5))
             }
         }
+    }
+
+    /// The strip's relay line (to-do #402): the trouble's own words, else "Reconnecting…" while a new listener is on its way.
+    static func relayWords(trouble: String?, reconnecting: Bool) -> String? {
+        if let t = trouble { return t }
+        return reconnecting ? "Reconnecting to the relay…" : nil
     }
 
     /// P3-R8: the board's "Allow or deny in the app" (a page message, so possibly not his tap): only while the app is in

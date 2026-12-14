@@ -278,6 +278,8 @@ node tools/live-merge.mjs [<repo>...] [--recorded] [--every 120]   # background 
   a checkout: only the `live` ref moves (HEAD, index and files of every worktree, a person's main checkout included,
   stay as they were). To build or install from `live`, use a detached worktree: `git -C <repo> worktree add --detach
   <path> live`.
+- One `--build`, `--passed` or `--drop` runs at a time per repo (`.git/live/lock`): a second waits for the first, up to
+  10 minutes (`LIVE_LOCK_WAIT_MS`), then fails saying so (it never skips a branch); a lock whose process died is taken over.
 - Every repo that records a pass is written to `<bridge state>/live-repos.json`; `live-merge.mjs --recorded` covers
   all of them (read again each pass), so one launch agent lands PRs in every repo, not only Roundhouse.
 - `tools/live-merge.mjs` checks each recorded PR at most every 2 minutes with `gh`. All checks green: it squash-merges

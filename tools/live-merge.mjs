@@ -32,7 +32,7 @@
 import path from "node:path";
 import {spawnSync} from "node:child_process";
 import {fileURLToPath} from "node:url";
-import {recordList, liveDrop, liveBuild, prOf, readRecords, writeRecords, registeredRepos} from "./live.mjs";
+import {recordList, liveDrop, liveBuild, prOf, readRecords, writeRecords, registeredRepos, withLiveLock} from "./live.mjs";
 import {catchUp as liveCatchUp} from "./live-regen.mjs";
 import {serviceBeat} from "./service-beat.mjs";
 
@@ -116,10 +116,12 @@ export function requiredChecks(repo, base = "main") {
 
 // One mark on a record (so a to-do is added once, not every pass); the record keeps it until it is dropped or re-passed.
 function markRecord(repo, branch, key, value) {
-  const all = readRecords(repo);
-  if (!all[branch]) return;
-  all[branch][key] = value;
-  writeRecords(repo, all);
+  withLiveLock(repo, "live-merge mark " + branch, () => {
+    const all = readRecords(repo);
+    if (!all[branch]) return;
+    all[branch][key] = value;
+    writeRecords(repo, all);
+  });
 }
 
 export function mergePass(repo, {bridge = path.join(HERE, "bridge.mjs"), fetch = true, log = () => {}, now = new Date(), catchUp = liveCatchUp} = {}) {

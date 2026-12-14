@@ -16,7 +16,7 @@ import Control.Alt ((<|>))
 import Bridge.Api (ApiError(..), errorText, forgetToken)
 import Bridge.Native as Native
 import Bridge.NativeHelpers (attachMessage, cardsMessage, decodeAttachEvent, decodeNativeEvent, dictationMessage)
-import Data.Argonaut.Core (Json, fromBoolean, fromString)
+import Data.Argonaut.Core (Json, fromBoolean, fromNumber, fromString)
 import Bridge.MonadBridge (class MonadBridge, answerCard, decideCard, dismissTodo, phoneForget, phonePair, bridgeSettingsSave, bridgeRestart, dropImageUrl, getImageUrl, getJson, reactNote, priorityTodo, reportWrong, stepTodo, sendMessage, sendReply, sendReplyTo, seenTodo, seenTodos, tickTodo, uploadShot)
 import Component.ShotHelpers (Shot, canSendWith, outgoing, ready, room, tooMany)
 import Utils.Pictures as Pictures
@@ -1467,6 +1467,7 @@ handleAction = case _ of
       Left Missing -> H.modify_ _ { bridge = Nothing } -- an older bridge: no Bridge settings
       Left e -> H.modify_ \st -> if isJust st.bridgeRestarting then st else st { bridgeError = Just (errorText e) }
   BridgeToggle key on -> bridgeSave key (fromBoolean on)
+  BridgeSeconds key n -> bridgeSave key (fromNumber (toNumber n))
   BridgeUrlInput t -> H.modify_ _ { bridgeUrl = Just (joinWith "" (split (Pattern "\n") t)) } -- a textarea (to-do #327, the address in full): Return adds no line
   BridgeUrlSave -> do
     t <- H.gets _.bridgeUrl

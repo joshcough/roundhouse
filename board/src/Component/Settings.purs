@@ -40,7 +40,7 @@ module Component.Settings
 
 import Prelude
 
-import Bridge.Types.BridgeSettings (BridgeSettings, Setting, restartLine, settingNote)
+import Bridge.Types.BridgeSettings (BridgeSettings, Setting, restartLine, secondsChoices, secondsText, settingNote)
 import Bridge.Types.Phone (Device, Phone, Usage, gaugeShown, meterPct, meterText, pctText, phoneLine, qrRuns, usagePeak, usageSource, usageWarning)
 import Bridge.Types.Shell (Profile, Shell, chipName, maxName, maxPairing, maxToken, maxUrl, validPairing, validUrl)
 import CSS.Class (cls, clsIf)
@@ -48,6 +48,7 @@ import Component.Action (Action(..))
 import Component.View (testId)
 import Data.Array (length, (..))
 import Data.Int (toNumber)
+import Data.Int (fromString) as Int
 import Data.Maybe (Maybe(..), fromMaybe, isJust, maybe)
 import Utils.Time (ago)
 import Data.Number (cos, pi, sin)
@@ -460,6 +461,17 @@ bridgeSection v = { id: "bridge", title: "Bridge", body }
               HH.label [ cls [ "bridge-row", "bridge-bool" ] ]
                 [ HH.input [ HP.type_ HP.InputCheckbox, HP.checked s.on, HP.disabled (locked s), HE.onChecked (BridgeToggle s.key), testId ("board.bridgeToggle." <> s.key) ]
                 , HH.span [ cls [ "bridge-label" ] ] [ HH.text s.label ]
+                ]
+            "seconds" ->
+              -- to-do #517: a few choices, the saved value among them even when it is not one of them
+              HH.label [ cls [ "bridge-row", "bridge-seconds" ] ]
+                [ HH.span [ cls [ "bridge-label" ] ] [ HH.text s.label ]
+                , HH.select
+                    [ HP.disabled (locked s)
+                    , HE.onValueChange \t -> BridgeSeconds s.key (fromMaybe s.seconds (Int.fromString t))
+                    , testId ("board.bridgeSeconds." <> s.key)
+                    ]
+                    (map (\n -> HH.option [ HP.value (show n), HP.selected (n == s.seconds) ] [ HH.text (secondsText n) ]) (secondsChoices s))
                 ]
             _ ->
               HH.div [ cls [ "bridge-row", "bridge-url" ] ]

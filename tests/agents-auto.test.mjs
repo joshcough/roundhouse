@@ -395,6 +395,16 @@ test("bridge 14b (R1, R3): the real hook gets 200 (a row is made); past 300 even
   assert.deepEqual(codes, [200, 200, 200, 200, 429, 429], "the hook's post was the first of five");
 });
 
+test("bridge 14c (to-do #517): a new row is listed when \"Show new agents and jobs after\" is up, by the bridge's own timer, not at the next minute's sweep", async t => {
+  const B = await startBridge(t, {BRIDGE_AGENT_SHOW_AFTER_S: "1"});
+  assert.equal((await raw(B.port, "/v1/agents/auto", startEv("young-1"))).status, 200);
+  const file = () => JSON.parse(readFileSync(path.join(B.state, "agents.json"), "utf8"));
+  assert.deepEqual([file().young.map(a => a.id), file().agents.map(a => a.id)], [["young-1"], []], "young at first");
+  const end = Date.now() + 5000;
+  while (!file().agents.some(a => a.id === "young-1") && Date.now() < end) await new Promise(r => setTimeout(r, 100));
+  assert.deepEqual([file().young.map(a => a.id), file().agents.map(a => a.id)], [[], ["young-1"]], "listed after 1 s with no read of /v1/agents");
+});
+
 test("bridge 15 (R2, R4): a run of every automatic event writes agents.json only: asks, grants and the state folder's other files are unchanged", async t => {
   const B = await startBridge(t);
   await raw(B.port, "/v1/agents/auto", spawnEv("tu0", "warm")); // the state folder exists

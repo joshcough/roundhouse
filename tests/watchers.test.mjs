@@ -319,7 +319,7 @@ test("bridge: the Mac's board turns CI on and the bridge runs its pass with its 
   // Run now, failing this time: the error shows on the line
   writeFileSync(path.join(st, "fail"), "");
   const rn = await raw(port, "POST", "/v1/watchers/ci/run", board, {});
-  assert.equal(rn.status, 200, rn.text); assert.equal(rn.json.run.started, true);
+  assert.equal(rn.status, 200, rn.text); assert.ok(rn.json.run.started || rn.json.run.queued, rn.text); // queued when another watcher's pass (one on by default) is running: a loaded machine
   const failed = await until(async () => { const w = await get(); return w.state === "error" && w; });
   assert.equal(failed.error, "gh: HTTP 401"); assert.equal(failed.fails, 1);
   const s = await raw(port, "GET", "/v1/watchers?settings=1", board);

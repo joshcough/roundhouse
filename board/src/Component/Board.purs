@@ -217,7 +217,7 @@ type State =
   , answered :: Array String
   , cardError :: Maybe { id :: String, text :: String }
   -- | Phone approvals: the pairing QR code on screen (POST /v1/phone/pair's answer), and a refused request's words.
-  , phoneQr :: Maybe { rows :: Array String, expiresAt :: Number }
+  , phoneQr :: Maybe { rows :: Array String, expiresAt :: Number, text :: String }
   , phoneError :: Maybe String
   -- | Settings, Bridge (to-do #290): GET /v1/bridge/settings's answer, a refused save's words, the relay address being
   -- | typed (Nothing: not edited), and Restart bridge pressed (until the first good round after the bridge came back).
@@ -956,8 +956,10 @@ handleAction = case _ of
     when s0.native do -- step 4: the app's native side (its dictation's words come back as `nr-native` events)
       f <- liftEffect Native.features
       H.modify_ _ { speak = f.dictation, attachMenu = f.attach }
+    shellOn <- liftEffect Native.shellAvailable -- the app's, or a browser's own (Bridge.Link, to-do #351)
+    when (s0.native || shellOn) do
       void $ H.subscribe (HQE.eventListener (EventType "nr-native") (Window.toEventTarget win) (Just <<< NativeEvent))
-      liftEffect (Native.post helloMessage) -- to-do #352: the app answers with its profiles and switches (a `shell` event)
+      liftEffect (Native.post helloMessage) -- to-do #352: the shell answers with its profiles and switches (a `shell` event)
     void $ H.subscribe (HQE.eventListener (EventType "resize") (Window.toEventTarget win) (const (Just Resized)))
     liftEffect Pictures.guardDrops -- a file dropped off the chat pane never replaces the board
     applyWidths
@@ -1477,16 +1479,17 @@ handleAction = case _ of
     nat <- H.gets _.native
     if nat then liftEffect (Native.post (adminMessage "restart" { key: "", value: Nothing, id: "" })) else bridgeRestartHere
   ProfileUse id -> do
-    liftEffect (Native.post (profileMessage "switch" { id, name: "", url: "", token: Nothing }))
+    liftEffect (Native.post (profileMessage "switch" { id, name: "", url: "", token: Nothing, pairing: "" }))
   ProfileFormOpen mode id -> H.modify_ \st ->
     let
       p = find (\q -> q.id == id) st.shell.profiles
     in
-      st { removing = Nothing, profileForm = Just { mode, id, name: maybe "" _.name p, url: maybe "" _.url p, token: Nothing } }
+      st { removing = Nothing, profileForm = Just { mode, id, name: maybe "" _.name p, url: maybe "" _.url p, token: Nothing, pairing: "" } }
   ProfileField k t -> H.modify_ \st -> st
     { profileForm = st.profileForm <#> \f -> case k of
         "name" -> f { name = t }
         "url" -> f { url = t }
+        "pairing" -> f { pairing = t }
         _ -> f { token = Just t }
     }
   ProfileCancel -> H.modify_ _ { profileForm = Nothing }
@@ -1497,16 +1500,16 @@ handleAction = case _ of
             "direct" -> "addDirect"
             "relay" -> "addRelay"
             _ -> "edit"
-      liftEffect (Native.post (profileMessage action { id: f.id, name: f.name, url: f.url, token: f.token }))
+      liftEffect (Native.post (profileMessage action { id: f.id, name: f.name, url: f.url, token: f.token, pairing: f.pairing }))
       H.modify_ _ { profileForm = Nothing }
   ProfileRemoveAsk id -> H.modify_ _ { removing = if id == "" then Nothing else Just id }
   ProfileRemove id -> do
-    liftEffect (Native.post (profileMessage "remove" { id, name: "", url: "", token: Nothing }))
+    liftEffect (Native.post (profileMessage "remove" { id, name: "", url: "", token: Nothing, pairing: "" }))
     H.modify_ _ { removing = Nothing }
   ProfilePair id -> do
-    liftEffect (Native.post (profileMessage "pair" { id, name: "", url: "", token: Nothing }))
+    liftEffect (Native.post (profileMessage "pair" { id, name: "", url: "", token: Nothing, pairing: "" }))
     H.modify_ _ { profileForm = Nothing }
-  ProfileTest -> liftEffect (Native.post (profileMessage "test" { id: "", name: "", url: "", token: Nothing }))
+  ProfileTest -> liftEffect (Native.post (profileMessage "test" { id: "", name: "", url: "", token: Nothing, pairing: "" }))
   PrefToggle key on -> liftEffect (Native.post (prefMessage key on))
   HoldDecide id allow -> do
     s <- H.get

@@ -7,6 +7,7 @@ module Main
 import Prelude
 
 import AppM (runAppM)
+import Bridge.Link as Link
 import Bridge.Native as Native
 import Component.Board as Board
 import Effect (Effect)
@@ -23,10 +24,12 @@ import Effect.Aff (message, runAff_)
 
 main :: Effect Unit
 main = do
+  Link.install -- to-do #351: a browser's profiles; on another bridge's profile, the app's path (Native.available)
   native <- Native.available
   key <- metaContent "board-key" -- read (and the meta removed) either way; in the app it is empty and never sent
   token <- Ref.new ""
-  when native Native.markApp
+  app <- Native.inApp
+  when app Native.markApp
   growComposer composerHeight
   runAff_ (either (showFailure <<< message) pure) do
     body <- HA.awaitBody

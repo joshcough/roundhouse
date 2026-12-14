@@ -160,7 +160,20 @@ if [ -z "$SINGLE" ]; then
   MODE=classic; [ $STREAM = true ] && MODE=stream
   LASTF=${SEEN:h}/watch-last
   [ -n "$EAR" ] && print -r -- "0 $MODE ${ME:--} $SELF" > $LASTF.$$ && mv -f $LASTF.$$ $LASTF
-  trap '[ "$(cut -d" " -f1 $LOCK 2>/dev/null)" = "$$" ] && { rm -f $LOCK; [ -n "$EAR" ] && print -r -- "$(date +%s) $MODE ${ME:--} $SELF" > $LASTF.$$ && mv -f $LASTF.$$ $LASTF; }; rm -f $AUTHCFG' EXIT
+  # on exit the lock goes only if it is still ours, and only then is the end written to watch-last. A newer watcher may
+  # have started meanwhile (a restart race, 2026-12-15): a check-then-rm deleted ITS lock and the end time overwrote its
+  # "0", so the hooks said "THE WATCHER IS NOT RUNNING" while it streamed. The lock is moved aside in one step; one that
+  # is not ours goes back (ln fails if yet another lock is already there), and the end is written only with no lock now.
+  unlock() {
+    local held=$LOCK.gone.$$ p="" rest=""
+    mv -f $LOCK $held 2>/dev/null || return 0
+    read -r p rest < $held 2>/dev/null
+    if [ "$p" != "$$" ]; then ln $held $LOCK 2>/dev/null; rm -f $held; return 0; fi
+    rm -f $held
+    [ -n "$EAR" ] && [ ! -e $LOCK ] && print -r -- "$(date +%s) $MODE ${ME:--} $SELF" > $LASTF.$$ && mv -f $LASTF.$$ $LASTF
+    return 0
+  }
+  trap 'unlock; rm -f $AUTHCFG' EXIT
   trap 'exit 143' TERM HUP INT   # a Monitor timeout or TaskStop: still run the EXIT trap, so the lock goes with us
   rm -f ${SEEN:h}/watch-refused
 fi

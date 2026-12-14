@@ -4,7 +4,7 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import {spawnSync, spawn} from "node:child_process";
-import {readFileSync, writeFileSync, existsSync, mkdtempSync, rmSync} from "node:fs";
+import {readFileSync, writeFileSync, existsSync, mkdtempSync, rmSync, utimesSync} from "node:fs";
 import {tmpdir} from "node:os";
 import path from "node:path";
 import {startServer, sendJson} from "./helpers/fake-server.mjs";
@@ -21,7 +21,7 @@ const NOW = () => Date.now();
 async function fakeBridge(t, state = {}) {
   const s = {ai: "sess-ai-1", ear: {earAt: NOW(), earParked: true}, owed: [], rows: [], pending: 0, ...state};
   const srv = await startServer((req, res, rec) => {
-    if (rec.path === "/v1/ai-session/heartbeat") return sendJson(res, 200, rec.json.session === s.ai ? {ok: true, aiState: "busy", pending: s.pending} : {ok: false});
+    if (rec.path === "/v1/ai-session/heartbeat") return sendJson(res, 200, rec.json.session === s.ai ? {ok: true, aiState: "busy", pending: s.pending, earParked: !!s.ear.earParked} : {ok: false});
     if (rec.path === "/v1/ai-session/owed") return sendJson(res, 200, {msgs: s.owed});
     if (rec.path === "/v1/ai-session" && req.method === "POST") return sendJson(res, 200, {ok: true});
     if (rec.path === "/v1/ai-session") return sendJson(res, 200, s.old ? {session: s.ai} : {session: s.ai, ...s.ear, owed: s.owed.length});
@@ -140,6 +140,44 @@ test("ear reminder: at a tool call or prompt, a watcher this session ran that en
   assert.equal((await post()).out, "", "ear.off: the person is at the terminal");
   rmSync(path.join(sb.state, "ear.off"));
   assert.equal((await post({session_id: "someone-else"})).out, "", "not the AI (the heartbeat says ok: false)");
+});
+
+// 2026-12-15 (home bridge, PR #63): the reminder said "THE WATCHER IS NOT RUNNING (it ended 624 s ago)" to a session whose
+// --stream watcher (started with the Monitor tool) was alive and streaming: watch-last read "0 stream <session>" (running,
+// so the file's own time counted) and the lock named the live watcher. Any live sign must win over the record.
+test("ear reminder: a Monitor-started --stream watcher that is alive never gets the reminder: its lock (even when ps cannot answer), its Monitor task or a parked poll", async t => {
+  const sb = sandbox(), b = await fakeBridge(t, {ear: OFF});
+  const post = (over = {}, env = {}) => run(fixture("post-tool-use", sb, {hook_event_name: "UserPromptSubmit", prompt: "hi", ...over}), hookEnv(sb, {BRIDGE_URL: b.srv.url, ...env}));
+  const lastF = path.join(sb.state, "watch-last");
+  writeFileSync(lastF, "0 stream sess-ai-1 /opt/rh/tools/term-watch.sh\n");
+  const old = new Date(Date.now() - 624000); utimesSync(lastF, old, old);
+  assert.match(out(await post()).additionalContext, /^THE WATCHER IS NOT RUNNING \(it ended 62\d s ago\)/, "nothing alive: the reminder (the setup is right)");
+  const proc = spawn("sleep", ["30"], {argv0: "term-watch.sh", stdio: "ignore"});
+  t.after(() => proc.kill("SIGKILL"));
+  writeFileSync(path.join(sb.state, "term-watch.lock"), proc.pid + " sess-ai-1\n");
+  assert.equal((await post()).out, "", "the lock names this session's live term-watch");
+  const noPs = mkdtempSync(path.join(tmpdir(), "nr-no-ps-"));
+  t.after(() => rmSync(noPs, {recursive: true, force: true}));
+  assert.equal((await post({}, {PATH: noPs})).out, "", "ps cannot answer (a loaded Mac): a live pid in the lock still counts");
+  writeFileSync(path.join(sb.state, "term-watch.lock"), proc.pid + " sess-other\n");
+  assert.ok(out(await post()), "another session's watcher is not this session's ear");
+  rmSync(path.join(sb.state, "term-watch.lock"));
+  assert.equal((await post({background_tasks: [{id: "m1", type: "monitor", status: "running", description: MONITOR_DESC}]})).out, "", "its Monitor task is running");
+  b.s.ear = {earAt: NOW() - 300000, earParked: true};
+  assert.equal((await post()).out, "", "its long-poll is parked at the bridge");
+});
+
+// The restart race: an older instance's exit wrote its end time after a newer one had started (and wrote "0").
+test("ear reminder: an older watcher's end time written after a newer one started never overrides the newer live one", async t => {
+  const sb = sandbox(), b = await fakeBridge(t, {ear: OFF});
+  const post = () => run(fixture("post-tool-use", sb), hookEnv(sb, {BRIDGE_URL: b.srv.url}));
+  writeFileSync(path.join(sb.state, "watch-last"), `${Math.floor(Date.now() / 1000) - 600} stream sess-ai-1 /opt/rh/tools/term-watch.sh\n`);
+  const proc = spawn("sleep", ["30"], {argv0: "term-watch.sh", stdio: "ignore"});
+  t.after(() => proc.kill("SIGKILL"));
+  writeFileSync(path.join(sb.state, "term-watch.lock"), proc.pid + " sess-ai-1\n");
+  assert.equal((await post()).out, "", "the newer instance holds the lock and runs");
+  proc.kill("SIGKILL"); await new Promise(r => proc.once("exit", r));
+  assert.ok(out(await post()), "once it is gone too, the reminder comes back");
 });
 
 test("Stop guard: owed rows come back once, marked (again), with the ways to clear them; the bridge is asked to stamp them", async t => {

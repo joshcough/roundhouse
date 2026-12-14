@@ -225,11 +225,16 @@ const watcherTask = ev => (Array.isArray(ev.background_tasks) ? ev.background_ta
 // process, or the bridge has its long-poll parked. A recent poll alone is NOT proof (2026-12-15): the classic watcher
 // exits right after a poll, and "polled 20 s ago" let a turn end with nobody listening.
 const LOCK_DIR = () => path.dirname(cursorFile(STATE));
-function watcherProc() {
-  let pid = 0; try { pid = parseInt(fs.readFileSync(path.join(LOCK_DIR(), "term-watch.lock"), "utf8").trim().split(/\s+/)[0], 10); } catch { return false; }
+// With `session`, a lock another session left is not this session's watcher. A ps that could not answer (a timeout on a
+// loaded Mac, 2026-12-15: "THE WATCHER IS NOT RUNNING" to a session whose --stream watcher was streaming) is no proof of
+// death: a live pid in the lock then counts. Only a ps that answered with another command is a reused pid.
+function watcherProc(session) {
+  let pid = 0, owner = ""; try { [pid, owner = ""] = fs.readFileSync(path.join(LOCK_DIR(), "term-watch.lock"), "utf8").trim().split(/\s+/); pid = parseInt(pid, 10); } catch { return false; }
   if (!(pid > 0)) return false;
+  if (session && owner && owner !== session) return false;
   try { process.kill(pid, 0); } catch (e) { if (!e || e.code !== "EPERM") return false; }
-  const r = spawnSync("ps", ["-p", String(pid), "-o", "command="], {encoding: "utf8", timeout: 1000});
+  const r = spawnSync("ps", ["-p", String(pid), "-o", "command="], {encoding: "utf8", timeout: 3000});
+  if (r.error) return true;
   return /term-watch/.test(String(r.stdout || ""));
 }
 const earAlive = j => !!(j && j.earParked) || watcherProc();
@@ -319,7 +324,10 @@ function earNag(ev, beat) {
   const l = watchLast();
   if (!l || (l.session && l.session !== ev.session_id)) return "";
   const t = l.ended || l.at; // still marked running but its lock is gone: killed hard, so the file's own time
-  if (nowMs() - t <= EAR_NAG_MS || watcherProc()) return "";
+  if (nowMs() - t <= EAR_NAG_MS) return "";
+  // any sign of a live watcher wins over the record (an older instance's end may be written after a newer one started):
+  // this session's lock naming a live term-watch, a parked poll, or a running watcher task (Bash or Monitor)
+  if (beat.json.earParked || watcherTask(ev) || watcherProc(ev.session_id)) return "";
   return "THE WATCHER IS NOT RUNNING" + goneFor() + ", so the user's messages are not reaching you and his app says Claude isn't listening. " + restartText(ev);
 }
 // PostToolUse / UserPromptSubmit: the hand-over, else the ear reminder (one context per hook: never two JSON objects)

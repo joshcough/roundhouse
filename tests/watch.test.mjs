@@ -5,7 +5,7 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import {spawnSync} from "node:child_process";
-import {mkdtempSync, rmSync, readFileSync, writeFileSync, existsSync} from "node:fs";
+import {mkdtempSync, rmSync, readFileSync, writeFileSync, existsSync, readdirSync} from "node:fs";
 import {tmpdir} from "node:os";
 import path from "node:path";
 import {startServer, sendJson} from "./helpers/fake-server.mjs";
@@ -256,6 +256,35 @@ test("watcher --stream: a 409 still refuses (exit 3, WATCH REFUSED) and leaves w
   const dup = await runWatch(ok, dir, ["--stream"], {CLAUDE_CODE_SESSION_ID: "sess-a"});
   assert.equal(dup.code, 3, dup.out); assert.match(dup.out, /^WATCH DUPLICATE/);
   assert.equal(first.exitCode, null, "the first one keeps streaming");
+});
+
+// The restart race (2026-12-15, PR #63): an older watcher that exits after a newer one took the lock must leave the
+// newer one's lock and its "0" in watch-last alone; its own lock and end time it still clears and writes.
+test("watcher: on exit it removes only its own lock and writes its end to watch-last only then; a newer watcher's lock and record stay", {skip}, async t => {
+  const dir = mkdtempSync(path.join(tmpdir(), "nr-watch-race-"));
+  const srv = await fakeBridge([]);
+  t.after(async () => { await srv.close(); rmSync(dir, {recursive: true, force: true, maxRetries: 10}); });
+  writeFileSync(path.join(dir, "seen"), "0");
+  const lock = path.join(dir, "term-watch.lock"), last = path.join(dir, "watch-last");
+  const env = {...profileFree(), HOME: dir, BRIDGE_URL: srv.url, TERM_SEEN: path.join(dir, "seen"), CLAUDE_CODE_SESSION_ID: "sess-a", TMUX_PANE: "", ITERM_SESSION_ID: "", TERM_SESSION_ID: ""};
+  const start = async () => {
+    const c = spawnWatcher(["--stream"], {env, stdio: ["ignore", "pipe", "pipe"]});
+    t.after(() => killWatcher(c));
+    assert.ok(await waitFor(() => existsSync(lock) && readFileSync(lock, "utf8").startsWith(c.pid + " ") && existsSync(last)));
+    return c;
+  };
+  const term = async c => { try { process.kill(-c.pid, "SIGTERM"); } catch {} await exited(c); };   // a TaskStop or Monitor timeout: the EXIT trap runs
+  const old = await start();
+  writeFileSync(lock, "999999 sess-a\n"); writeFileSync(last, "0 stream sess-a /newer/tools/term-watch.sh\n");   // a newer instance took over
+  await term(old);
+  assert.equal(readFileSync(lock, "utf8"), "999999 sess-a\n", "the newer watcher's lock stays");
+  assert.equal(readFileSync(last, "utf8"), "0 stream sess-a /newer/tools/term-watch.sh\n", "the older one's end never overwrites the newer record");
+  rmSync(lock);
+  const own = await start();
+  await term(own);
+  assert.equal(existsSync(lock), false, "its own lock goes with it");
+  assert.match(readFileSync(last, "utf8"), /^[1-9]\d* stream sess-a \//, "and its end time is written");
+  assert.deepEqual(readdirSync(dir).filter(f => f.includes(".gone.")), [], "no lock left aside");
 });
 
 // 2026-12-15 (work bridge): the classic watcher exited on a lone TODO READY line, the session did not relaunch it, and

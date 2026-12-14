@@ -84,8 +84,9 @@ final class BridgeAdminTests: XCTestCase {
 
         // Forget a device (to-do #341): an admin op too (Face ID), its id in args; another device's keeps this pairing
         await model.forget(.init(id: "pid-of-the-ipad-000000", name: "iPad", code: "", lastSeenAt: nil))
-        XCTAssertEqual(seen.last?.type, "admin"); XCTAssertEqual(seen.last?.body["op"] as? String, "forget")
-        XCTAssertEqual(seen.last?.body["args"] as? String, "{\"id\":\"pid-of-the-ipad-000000\"}")
+        let fg = try XCTUnwrap(seen.last { $0.type == "admin" })   // then the list is read again (an rpc)
+        XCTAssertEqual(fg.body["op"] as? String, "forget")
+        XCTAssertEqual(fg.body["args"] as? String, "{\"id\":\"pid-of-the-ipad-000000\"}")
         XCTAssertNotNil(link.paired)
         // forgetting this very device unpairs it here once the bridge answered
         await model.forget(.init(id: ch.pid, name: "me", code: "", lastSeenAt: nil))

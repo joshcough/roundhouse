@@ -3,7 +3,9 @@
 //   SessionStart       registers this session with the bridge as the AI (or learns another one is live)
 //                      and injects docs/one-ai-brief.md (under 10,000 characters, or Claude Code files it away)
 //   PreToolUse         guards: the daytime full/quick test run, an unasked --release install, AskUserQuestion in the
-//                      AI session, and the self-approval text guard; then the one-time grant check. An Agent brief with
+//                      AI session, the self-approval text guard, and a slow command in the registered AI's foreground
+//                      (tools/slow-command.mjs: refused with "rerun it with run_in_background: true"; workers are
+//                      never refused, any profile, guards.slowForeground); then the one-time grant check. An Agent brief with
 //                      a numbered list and a Worktree line but no tick command gets a note (additionalContext only) naming
 //                      the exact tick command for next time (briefTick, to-do #313). The hook never allows a call except
 //                      on the user's own one-time grant (tests/hook-no-allow.test.mjs)
@@ -41,7 +43,7 @@
 // but still refuses a stop while the ear is off, unless stopGuard is set to remind or off: to-do #277), and messages
 // name the device ("Roundhouse"), never a person or a home device. Fields: profile, roots, cli, brief (home | generic | a
 // path | none), owner, device, askUserQuestion (deny | card | terminal; card needs the --wait entry, else it is terminal),
-// stopGuard (block | remind | off), guards {daytimeTests, releaseInstall}, apps (folder -> app, "*" for the rest).
+// stopGuard (block | remind | off), guards {daytimeTests, releaseInstall, slowForeground}, apps (folder -> app, "*" for the rest).
 // The env knobs below still win. A hook.json that cannot be read as a profile makes the hook do nothing at all.
 // STATE/ear.off (any profile): the person is at the terminal, so the Stop guard is silent and SessionStart does not ask
 // for a watcher. It NEVER blocks Claude Code by crashing: any error exits 0 with no output, which on
@@ -65,6 +67,7 @@ import { reportResult } from "./report-result.mjs";
 import { briefSteps, briefTodos } from "./brief-steps.mjs";
 import { resolveBridge, BridgeTargetError, configDir, LEGACY_HOSTPORT } from "./bridge-target.mjs";
 import { watchStart, withWatchStart, monitorCall } from "./watch-usage.mjs";
+import { slowForeground, SLOW_FG_TEXT } from "./slow-command.mjs";
 
 const env = process.env;
 // Which bridge and state folder: tools/bridge-target.mjs (audit A1). A profile that names neither gets a hook that does
@@ -87,8 +90,8 @@ const PROFILE = loadProfile();
 if (!PROFILE) process.exit(0); // unreadable hook.json: nothing at all, never the home rules by accident
 const HOME = PROFILE.profile === "home";
 const PRESET = HOME
-  ? {roots: [path.join(os.homedir(), "work/night-roll")], cli: path.join(os.homedir(), "work/night-roll/night-roll-daw/tools/claude-bridge.mjs"), brief: "home", askUserQuestion: "deny", stopGuard: "block", guards: {daytimeTests: true, releaseInstall: true}}
-  : {roots: [path.join(os.homedir(), "work")], cli: path.resolve(HOOK_DIR, "bridge.mjs"), brief: "generic", owner: "the user", device: "Roundhouse", askUserQuestion: "card", stopGuard: "remind", guards: {daytimeTests: false, releaseInstall: false}};
+  ? {roots: [path.join(os.homedir(), "work/night-roll")], cli: path.join(os.homedir(), "work/night-roll/night-roll-daw/tools/claude-bridge.mjs"), brief: "home", askUserQuestion: "deny", stopGuard: "block", guards: {daytimeTests: true, releaseInstall: true, slowForeground: true}}
+  : {roots: [path.join(os.homedir(), "work")], cli: path.resolve(HOOK_DIR, "bridge.mjs"), brief: "generic", owner: "the user", device: "Roundhouse", askUserQuestion: "card", stopGuard: "remind", guards: {daytimeTests: false, releaseInstall: false, slowForeground: true}};
 const pick = (k, ok) => ok(PROFILE[k]) ? PROFILE[k] : PRESET[k];
 const ROOTS = env.NR_HOOK_ROOT ? [path.resolve(env.NR_HOOK_ROOT)] : (PROFILE.roots || PRESET.roots).map(r => path.resolve(tilde(r)));
 const ROOT = ROOTS[0];
@@ -367,7 +370,7 @@ function terminalRowFresh(n) {
   } catch { return false; }
 }
 // A background Bash job or a spawned agent shows up on the board under its description, so the description must say what
-// it does (the title is no longer guessed from the command). Foreground Bash is never refused.
+// it does (the title is no longer guessed from the command). Foreground Bash is never refused for its description.
 const GENERIC_DESC = new Set(["run command", "run a command", "run a shell command", "run shell command", "run bash command", "shell command", "bash command", "command", "background command", "background task", "background job", "task", "job", "polling", "poll", "wait", "waiting", "sleep", "running", "working", "run"]);
 const normDesc = x => String(x || "").toLowerCase().replace(/[^a-z0-9 ]+/g, " ").replace(/\s+/g, " ").trim();
 function badDescription(tool, input) {
@@ -399,6 +402,11 @@ async function preToolUse(ev) {
       const m = /--(?:user|josh)-asked\s+(\d+)/.exec(cmd); // --josh-asked is the old name of the flag
       if (!m || !terminalRowFresh(+m[1])) return pre("deny", "A --release install needs the user's ask: pass `--user-asked <n>`, where n is the terminal row (from the last 48 hours) in which the user asked for it.");
     }
+    // A slow command in the main AI's foreground holds the person's chat message until it ends (msgs #682-#683):
+    // refused for the registered AI's own thread only. A worker or subagent (agent_id) is never refused, and the
+    // bridge is asked only for a call that is slow, so an ordinary call costs nothing. With ear.off the person is at the
+    // terminal and no chat message waits, so nothing is refused.
+    if (GUARDS.slowForeground && !ev.agent_id && !earOffFile() && slowForeground(input) && await aiCheck(ev) === "yes") return pre("deny", SLOW_FG_TEXT);
   }
   if (["Write", "Edit", "MultiEdit", "NotebookEdit"].includes(tool) && /phone-relay\/pairing\.json$/.test(String(input.file_path || ""))) return pre("deny", W.selfApprove);
   // a one-time OK the user gave on the iPad for exactly this call, by exactly this asker (the main thread, or that one worker: see PermissionDenied)

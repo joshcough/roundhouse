@@ -19,6 +19,7 @@ module Bridge.Types.Shell
   , chipName
   , helloMessage
   , profileMessage
+  , profilePushMessage
   , prefMessage
   , adminMessage
   , closedMessage
@@ -39,11 +40,12 @@ import Data.Maybe (Maybe(..), fromMaybe)
 import Data.String (Pattern(..), indexOf, stripPrefix, take, trim)
 import Data.Tuple (Tuple(..))
 import Foreign.Object as O
-import Utils.Json (arr, boolOr, str, strOr)
+import Utils.Json (arr, bool, boolOr, str, strOr)
 
 -- | One bridge the board can talk to. kind: "this" (the page's own bridge, a browser), "direct" (an address) or
--- | "relay" (through the phone relay). summary: how it is reached, in his words ("Relay · ntfy.sh").
-type Profile = { id :: String, name :: String, kind :: String, summary :: String, url :: String, hasToken :: Boolean, paired :: Boolean }
+-- | "relay" (through the phone relay). summary: how it is reached, in his words ("Relay · ntfy.sh"). push: this profile's
+-- | notifications on this device (to-do #329), only from an app that keeps them (Nothing: no switch to show).
+type Profile = { id :: String, name :: String, kind :: String, summary :: String, url :: String, hasToken :: Boolean, paired :: Boolean, push :: Maybe Boolean }
 
 -- | One of this device's own switches (the app's: notifications, dictation), with its one grey line and, when the
 -- | system has something to say, a status line ("Off in iPhone Settings").
@@ -70,7 +72,7 @@ maxToken = 300
 browserShell :: Shell
 browserShell =
   { app: false
-  , profiles: [ { id: "this", name: "This Mac", kind: "this", summary: "The bridge that served this page", url: "", hasToken: false, paired: false } ]
+  , profiles: [ { id: "this", name: "This Mac", kind: "this", summary: "The bridge that served this page", url: "", hasToken: false, paired: false, push: Nothing } ]
   , active: "this"
   , prefs: []
   , admin: false
@@ -94,7 +96,7 @@ decodeShellEvent j = do
     id <- str q "id"
     name <- str q "name"
     let kind = strOr "direct" q "kind"
-    pure { id, name, kind: if kind == "relay" || kind == "this" then kind else "direct", summary: strOr "" q "summary", url: strOr "" q "url", hasToken: boolOr false q "hasToken", paired: boolOr false q "paired" }
+    pure { id, name, kind: if kind == "relay" || kind == "this" then kind else "direct", summary: strOr "" q "summary", url: strOr "" q "url", hasToken: boolOr false q "hasToken", paired: boolOr false q "paired", push: bool q "push" }
   pref p = do
     q <- toObject p
     key <- str q "key"
@@ -106,10 +108,12 @@ decodeAdminEvent j = do
   o <- toObject j
   k <- str o "kind"
   if k /= "admin" then Nothing
-  else Just { error: case str o "error" of
-      Just e | e /= "" -> Just e
-      _ -> Nothing
-    , restarting: boolOr false o "restarting" }
+  else Just
+    { error: case str o "error" of
+        Just e | e /= "" -> Just e
+        _ -> Nothing
+    , restarting: boolOr false o "restarting"
+    }
 
 liveProfile :: Shell -> Maybe Profile
 liveProfile sh = find (\p -> p.id == sh.active) sh.profiles
@@ -149,6 +153,10 @@ profileMessage action f = msg "profile"
       <> (if trim f.pairing == "" then [] else [ Tuple "pairing" (fromString (take maxPairing (trim f.pairing))) ])
   )
 
+-- | {v: 1, op: "profile", action: "push", id, on}: that profile's notifications on this device (to-do #329).
+profilePushMessage :: String -> Boolean -> Json
+profilePushMessage id on = msg "profile" [ Tuple "action" (fromString "push"), Tuple "id" (fromString id), Tuple "on" (fromBoolean on) ]
+
 -- | The pairing text's limit: rhpair1:, two 43-character keys and a relay address of at most 100 characters.
 maxPairing :: Int
 maxPairing = 300
@@ -165,10 +173,12 @@ prefMessage key on = msg "pref" [ Tuple "key" (fromString key), Tuple "on" (from
 
 -- | {v: 1, op: "admin", action: set | restart | forget, key?, value?, id?}: a Bridge change the app signs (Face ID).
 adminMessage :: String -> { key :: String, value :: Maybe Json, id :: String } -> Json
-adminMessage action a = msg "admin" ([ Tuple "action" (fromString action) ] <> case action of
-  "set" -> [ Tuple "key" (fromString a.key), Tuple "value" (fromMaybe jsonNull a.value) ]
-  "forget" -> [ Tuple "id" (fromString a.id) ]
-  _ -> [])
+adminMessage action a = msg "admin"
+  ( [ Tuple "action" (fromString action) ] <> case action of
+      "set" -> [ Tuple "key" (fromString a.key), Tuple "value" (fromMaybe jsonNull a.value) ]
+      "forget" -> [ Tuple "id" (fromString a.id) ]
+      _ -> []
+  )
 
 -- | {v: 1, op: "settingsClosed"}: Settings closed (a host that shows only Settings closes its sheet).
 closedMessage :: Json

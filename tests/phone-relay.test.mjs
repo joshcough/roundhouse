@@ -690,6 +690,9 @@ test("rpc ON: the app's own native calls go through the relay too (to-do #305): 
   const r2 = await rpcCall(relay, phone, {method: "POST", path: "/v1/apns/register", body: JSON.stringify({app: "chat", bundleId: "com.example.app", token: "ab".repeat(32), env: "development"})});
   const reg = await until(() => rpcReply(relay, phone, r2));
   assert.equal(reg.status, 200, JSON.stringify(reg.json)); assert.equal(typeof reg.json.push, "boolean");
+  // to-do #337: a registration through the relay is that device's road: its cards' Allow / Deny open the app
+  const devs = JSON.parse(readFileSync(path.join(process.env.BRIDGE_APNS_DIR || path.join(b.state, "apns"), "devices.json"), "utf8"));
+  assert.deepEqual(devs.map(d => d.road), ["relay"]);
   // a dictation clip, in pieces, reaches the Whisper route itself (no engine on a test Mac: its own answer, never a relay refusal)
   const clip = Buffer.concat([Buffer.from(JSON.stringify({words: [], apple: "hi", app: "chat", seconds: 1}) + "\n"), crypto.randomBytes(6000)]);
   const r3 = await rpcLongCall(relay, phone, "POST", "/v1/transcribe", clip, "application/x-nr-dictation");

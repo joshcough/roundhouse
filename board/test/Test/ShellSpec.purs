@@ -7,7 +7,7 @@ module Test.ShellSpec where
 import Prelude
 
 import Bridge.Types.BridgeSettings (BridgeSettings, decodeBridgeSettings)
-import Bridge.Types.Shell (Shell, adminMessage, browserShell, chipName, closedMessage, decodeAdminEvent, decodeShellEvent, helloMessage, prefMessage, profileMessage, validPairing, validUrl)
+import Bridge.Types.Shell (Shell, adminMessage, browserShell, chipName, closedMessage, decodeAdminEvent, decodeShellEvent, helloMessage, prefMessage, profileMessage, profilePushMessage, validPairing, validUrl)
 import Component.Settings (SettingsView, profileChip, sections, sheet)
 import Data.Argonaut.Core (fromBoolean, stringify)
 import Data.Array (elem, length)
@@ -21,8 +21,8 @@ appEvent :: String
 appEvent =
   """{"kind": "shell", "active": "A", "admin": true, "note": "",
      "profiles": [
-       {"id": "A", "name": "Work", "kind": "relay", "summary": "Relay · relay.example", "url": "", "hasToken": false, "paired": true},
-       {"id": "B", "name": "Home", "kind": "direct", "summary": "Direct · home.tail.ts.net", "url": "https://home.tail.ts.net:8787", "hasToken": true, "paired": false}],
+       {"id": "A", "name": "Work", "kind": "relay", "summary": "Relay · relay.example", "url": "", "hasToken": false, "paired": true, "push": true},
+       {"id": "B", "name": "Home", "kind": "direct", "summary": "Direct · home.tail.ts.net", "url": "https://home.tail.ts.net:8787", "hasToken": true, "paired": false, "push": false}],
      "prefs": [{"key": "notifications", "label": "Notifications", "help": "Claude's notes.", "on": true, "status": "On"}]}"""
 
 appShell :: Shell
@@ -76,7 +76,8 @@ spec = describe "Settings: Profiles and This device (to-do #352)" do
     has "testid=board.profileUrl" r `shouldEqual` false
   it "a browser's own shell (to-do #351): This Mac and its paired bridges; Add pastes the pairing text; no Edit or Delete on This Mac" do
     let
-      ev = """{"kind": "shell", "paste": true, "admin": false, "prefs": [], "note": "", "active": "this",
+      ev =
+        """{"kind": "shell", "paste": true, "admin": false, "prefs": [], "note": "", "active": "this",
         "profiles": [{"id": "this", "name": "This Mac", "kind": "this", "summary": "The bridge that served this page", "url": "", "hasToken": false, "paired": false},
                      {"id": "p1", "name": "Bridge B", "kind": "direct", "summary": "Direct · 127.0.0.1:24632", "url": "http://127.0.0.1:24632", "hasToken": false, "paired": true}]}"""
       sh = fromMaybe browserShell (parse ev >>= decodeShellEvent)
@@ -102,6 +103,19 @@ spec = describe "Settings: Profiles and This device (to-do #352)" do
     let f = settingsFacts (sheet (view appShell true))
     has "testid=board.prefToggle.notifications" f `shouldEqual` true
     has "testid=board.prefStatus.notifications" f `shouldEqual` true
+  it "each profile's own notifications switch (to-do #329): in the app, on every profile, live or not; never in a browser" do
+    map _.push appShell.profiles `shouldEqual` [ Just true, Just false ]
+    let f = settingsFacts (sheet (view appShell true))
+    has "testid=board.profilePush.Work" f `shouldEqual` true
+    has "testid=board.profilePush.Home" f `shouldEqual` true
+    has "aria=Notifications from Home" f `shouldEqual` true
+    has "text=Off: nothing from Home reaches this device." f `shouldEqual` true
+    let b = settingsFacts (sheet (view browserShell false))
+    has "testid=board.profilePushToggle" b `shouldEqual` false
+    let old = fromMaybe browserShell (parse """{"kind": "shell", "active": "A", "profiles": [{"id": "A", "name": "Work"}]}""" >>= decodeShellEvent)
+    map _.push old.profiles `shouldEqual` [ Nothing ]
+    has "testid=board.profilePushToggle" (settingsFacts (sheet (view old true))) `shouldEqual` false
+    stringify (profilePushMessage "B" true) `shouldEqual` "{\"v\":1,\"op\":\"profile\",\"action\":\"push\",\"id\":\"B\",\"on\":true}"
   it "the header chip: the live profile's name with more than one profile, nothing with one" do
     chipName appShell `shouldEqual` Just "Work"
     chipName browserShell `shouldEqual` Nothing

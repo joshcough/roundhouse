@@ -26,32 +26,20 @@ public struct BridgeSettingsView: View {
     private let changes: ChangesStore?
     /// Draw "Show the web board" (BoardChoice; native shell step 2). The host decides (ChatHost.offersWebBoard).
     private let offersBoard: Bool
+    /// Draw the address, token and Test (default). False where BridgeConnectionView above owns the connection (to-do #390).
+    private let showsAddress: Bool
 
-    public init(sessionKey: String, defaultURL: String? = nil, changes: ChangesStore? = nil, offersBoard: Bool = false) {
+    public init(sessionKey: String, defaultURL: String? = nil, changes: ChangesStore? = nil, offersBoard: Bool = false,
+                showsAddress: Bool = true) {
         self.sessionKey = sessionKey; self.defaultURL = defaultURL; self.changes = changes; self.offersBoard = offersBoard
+        self.showsAddress = showsAddress
         // never set: on where this device recognises speech by itself, off where it cannot (the Speak button keeps working)
         _dictationLocalOnly = AppStorage(wrappedValue: DictationPrivacy.onDeviceSupported, DictationPrivacy.localOnlyKey)
     }
 
     public var body: some View {
         VStack(alignment: .leading, spacing: 10) {
-            Text("AI bridge").font(.headline)
-            TextField(defaultURL ?? "https://", text: $url)
-                .textFieldStyle(.roundedBorder)
-                .scaledFont(size: 17)
-                .autocorrectionDisabled()
-                .accessibilityIdentifier(BridgeChatID.settingsBridgeURL)
-            SecureField("Token (optional)", text: $token)
-                .textFieldStyle(.roundedBorder)
-                .scaledFont(size: 17)
-                .accessibilityIdentifier(BridgeChatID.settingsBridgeToken)
-            HStack {
-                Button(testing ? "Testing..." : "Test") { Task { await test() } }
-                    .buttonStyle(.bordered)
-                    .disabled(testing)
-                    .accessibilityIdentifier(BridgeChatID.settingsBridgeTest)
-                if let result { Text(result).font(.footnote).foregroundStyle(.secondary).accessibilityIdentifier(BridgeChatID.settingsBridgeResult) }
-            }
+            if showsAddress { address }
             if let changes, changes.available, changes.filters != nil {   // under the bridge group, above text size (review: Swift Settings placement)
                 ChangesFiltersSection(store: changes).padding(.top, 8)
             }
@@ -72,6 +60,29 @@ public struct BridgeSettingsView: View {
             }
         }
         .task { await loadUsage() }
+    }
+
+    /// The heading, address, token and Test: one block, so `showsAddress: false` drops all of it (to-do #390).
+    private var address: some View {
+        VStack(alignment: .leading, spacing: 10) {
+            Text("AI bridge").font(.headline)
+            TextField(defaultURL ?? "https://", text: $url)
+                .textFieldStyle(.roundedBorder)
+                .scaledFont(size: 17)
+                .autocorrectionDisabled()
+                .accessibilityIdentifier(BridgeChatID.settingsBridgeURL)
+            SecureField("Token (optional)", text: $token)
+                .textFieldStyle(.roundedBorder)
+                .scaledFont(size: 17)
+                .accessibilityIdentifier(BridgeChatID.settingsBridgeToken)
+            HStack {
+                Button(testing ? "Testing..." : "Test") { Task { await test() } }
+                    .buttonStyle(.bordered)
+                    .disabled(testing)
+                    .accessibilityIdentifier(BridgeChatID.settingsBridgeTest)
+                if let result { Text(result).font(.footnote).foregroundStyle(.secondary).accessibilityIdentifier(BridgeChatID.settingsBridgeResult) }
+            }
+        }
     }
 
     /// Native shell step 2: the bundled web board in place of the app's own window, when the bridge serves it.

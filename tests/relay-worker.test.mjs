@@ -24,7 +24,7 @@ rt.pair = () => [{client: true}, fakeSocket()];
 rt.upgraded = client => ({status: 101, client});
 function fakeEnv() {
   const objects = new Map(), alarms = [];
-  const storage = () => { const m = new Map(); return {get: async k => structuredClone(m.get(k)), put: async (k, v) => { m.set(k, structuredClone(v)); }, deleteAll: async () => m.clear(), setAlarm: async t => { alarms.push(t); }, m}; };
+  const storage = () => { const m = new Map(); return {get: async k => structuredClone(m.get(k)), put: async (k, v) => { m.set(k, structuredClone(v)); }, deleteAll: async () => m.clear(), setAlarm: async t => { alarms.push(t); m.alarmAt = t; }, getAlarm: async () => m.alarmAt || null, m}; };
   const state = () => { const st = {storage: storage(), sockets: [], acceptWebSocket: ws => { st.sockets.push(ws); st.last = ws; }, getWebSockets: () => st.sockets.filter(w => !w.closed)}; return st; };
   return {alarms, objects, TOPICS: {idFromName: n => n, get: id => { if (!objects.has(id)) { const st = state(), o = new Topic(st); o.st = st; objects.set(id, o); } return objects.get(id); }}};
 }
@@ -109,7 +109,7 @@ test("the Worker end to end: the bridge's own relay client posts and polls throu
   assert.deepEqual(await relay.poll(tp, got[1].id), []);
   assert.deepEqual(await relay.poll(topic(), since), [], "another topic: its own messages only");
   assert.equal((await fetch(url + "/" + tp, {method: "POST", body: "x".repeat(5000)})).status, 413);
-  assert.ok(env.alarms.length >= 2, "each post moves the clean-up alarm");
+  assert.equal(env.alarms.length, 1, "the first post sets the clean-up alarm; the next leaves it (it is hours away)");
   // the alarm clears a topic
   const obj = env.objects.get(tp);
   obj.topic = null; await obj.alarm();
@@ -133,19 +133,48 @@ test("a body over 4096 bytes is refused before it is read in full, with or witho
   assert.equal(await cappedText(new Request("http://x/", {method: "POST", body: "x", headers: {"content-length": "9999"}}), 4096), null);
 });
 
-test("usage: counted per UTC day in Cloudflare's units (HTTP and alarms 1, incoming WebSocket messages 1/20), written at most once a minute", async () => {
+test("usage: counted per UTC day in Cloudflare's units (HTTP and alarms 1, incoming WebSocket messages 1/20), each count written at once", async () => {
   let t = Date.parse("2026-12-14T23:59:00Z"), saves = 0;
   const box = {v: undefined}, u = C.createUsage({load: async () => box.v, save: async v => { saves++; box.v = v; }}, {now: () => t});
   for (let i = 0; i < 10; i++) await u.add("http");
   for (let i = 0; i < 21; i++) await u.add("ws");
   await u.add("alarms");
-  assert.ok(saves <= 1, "no storage write per request (" + saves + ")");
+  assert.equal(saves, 32, "every count is in storage before the request ends");
   assert.deepEqual(await u.read(), {day: "2026-12-14", requests: 10 + 1 + 2, http: 10, ws: 21, alarms: 1});
+  const woken = C.createUsage({load: async () => box.v, save: async v => { box.v = v; }}, {now: () => t});
+  assert.equal((await woken.read()).requests, 13, "an evicted object, woken, has lost nothing");
   t += 61_000; // past 00:00 UTC: a new day starts at 0
   await u.add("http");
   assert.deepEqual(await u.read(), {day: "2026-12-15", requests: 1, http: 1, ws: 0, alarms: 0});
-  const again = C.createUsage({load: async () => box.v, save: async v => { box.v = v; }}, {now: () => t});
-  assert.equal((await again.read()).requests, 1, "a woken object reads the day's count back");
+});
+
+// to-do #359: Cloudflare evicts a hibernating topic about 10 s after its last request (memory gone, storage kept). The
+// relay's count must still match the requests it served: a day's traffic replayed with eviction, through the Worker.
+test("usage: a topic evicted between requests still counts every request it served; the alarm is written only every few hours", async () => {
+  let T = Date.parse("2026-12-14T00:00:00Z");
+  const realNow = Date.now; Date.now = () => T;
+  try {
+    const env = fakeEnv(), lastUse = new Map(), get = env.TOPICS.get;
+    let alarmWrites = 0;
+    env.TOPICS.get = id => {
+      if (lastUse.has(id) && T - lastUse.get(id) > 10000) { const old = env.objects.get(id); const st = old.st; const o = new Topic(st); o.st = st; env.objects.set(id, o); } // evicted: a fresh object on the same storage
+      lastUse.set(id, T);
+      const o = get(id);
+      if (!o.st.storage.counted) { o.st.storage.counted = true; const set = o.st.storage.setAlarm; o.st.storage.setAlarm = async x => { alarmWrites++; return set(x); }; }
+      return o;
+    };
+    const a = topic(), b = topic();
+    let served = 0;
+    const req = async (method, path, body) => { const u = new URL("https://relay" + path), r = C.route(method, u.pathname, u.searchParams); if (!r.error && r.kind !== "home") served++; return worker.fetch(new Request("https://relay" + path, {method, body}), env); };
+    for (let s = 0; s < 3 * 3600; s++, T += 1000) {
+      if (s % 47 === 0 || s % 83 === 0) { await req("POST", "/" + a, "x"); await req("POST", "/" + b, "y"); }
+      if (s % 600 === 0) await req("GET", "/" + a + "/json?poll=1");
+    }
+    const count = async tp => (await (await req("GET", "/" + tp + "/usage")).json()).requests;
+    const total = (await count(a)) + (await count(b));
+    assert.equal(total, served, "the relay's count is every request that reached a topic");
+    assert.ok(alarmWrites <= 4, "the clearing alarm is set about once each, not on every post (" + alarmWrites + ")");
+  } finally { Date.now = realNow; }
 });
 
 test("WebSocket: a listener gets the kept messages after since, then each post at once; idle it makes no request; the bridge's client reads it", async t => {

@@ -8,9 +8,10 @@ import Prelude
 
 import Bridge.MockBridge (runMock, world)
 import Bridge.MonadBridge (phoneForget, phonePair)
-import Bridge.Types.Phone (Phone, decodeQr, phoneLine, qrRuns, usageLine)
+import Bridge.Types.Phone (Phone, decodeQr, gaugeShown, meterPct, meterText, phoneLine, qrRuns, usagePeak)
+import Bridge.Types.BridgeSettings (decodeBridgeSettings)
 import Component.Action (Action)
-import Component.Settings (Attention(..), SettingsView, attention, gearButton, sheet)
+import Component.Settings (Attention(..), SettingsView, attention, gearButton, sheet, usageGauge)
 import Data.Array (elem, filter)
 import Data.Foldable (for_)
 import Data.String (Pattern(..), Replacement(..), contains, replaceAll)
@@ -41,6 +42,9 @@ paired = phoneOf """{"relay": "https://relay.invalid", "paired": {"name": "Test 
 
 usedAt :: Int -> String -> Maybe Phone
 usedAt today level = phoneOf ("""{"relay": "https://r.invalid", "paired": {"name": "P", "code": "AB12-CD34", "pairedAt": 1}, "pairing": null, "usage": {"today": """ <> show today <> """, "limit": 100000, "pct": """ <> show (toNumber today / 1000.0) <> """, "level": """" <> level <> """"}}""")
+
+cloudflareAt :: Maybe Phone
+cloudflareAt = phoneOf """{"relay": "https://r.invalid", "paired": {"name": "P", "code": "AB12-CD34", "pairedAt": 1}, "pairing": null, "usage": {"today": 24680, "limit": 100000, "pct": 24.7, "level": "ok", "day": "2026-12-14", "source": "cloudflare", "durableObjects": 3100}}"""
 
 waiting :: Maybe Phone
 waiting = phoneOf """{"relay": "https://relay.invalid", "paired": null, "pairing": {"state": "waiting", "expiresAt": 5}}"""
@@ -124,8 +128,11 @@ spec = describe "Phone approvals (relay)" do
       has "testid=board.phonePair" f `shouldEqual` false
     it "the relay's count for today: its line always, a warning at 80%, an alarm at 95%, and the gear's dot" do
       case usedAt 12345 "ok" >>= _.usage of
-        Just u -> usageLine u `shouldEqual` "Relay today: 12,345 requests (12.3% of the free daily limit)"
+        Just u -> do
+          meterText u.today u.limit `shouldEqual` "12,345 of 100,000 today"
+          u.source `shouldEqual` "relay"
         Nothing -> fail "usage does not decode"
+      has "text=12,345 of 100,000 today" (settingsFacts (sheet (view (usedAt 12345 "ok")))) `shouldEqual` true
       let ok = settingsFacts (sheet (view (usedAt 12345 "ok")))
       has "testid=board.phoneUsage" ok `shouldEqual` true
       has "testid=board.phoneUsage.warn" ok `shouldEqual` false
@@ -137,6 +144,39 @@ spec = describe "Phone approvals (relay)" do
       attention (view (usedAt 96000 "error")) `shouldEqual` Just BudgetOut
       has "aria=Settings (the relay has used 95% of today's free requests)" (settingsFacts (gearButton (view (usedAt 96000 "error")))) `shouldEqual` true
       isNothing (paired >>= _.usage) `shouldEqual` true
+    it "the meter (to-do #359): the bar's math, Cloudflare's count with its Durable Objects row, the relay's own says whose it is" do
+      meterPct 24680.0 100000.0 `shouldEqual` 24.68
+      meterPct 120000.0 100000.0 `shouldEqual` 100.0
+      meterPct 5.0 0.0 `shouldEqual` 0.0
+      let cf = settingsFacts (sheet (view cloudflareAt))
+      has "testid=board.usage.workers" cf `shouldEqual` true
+      has "text=24,680 of 100,000 today" cf `shouldEqual` true
+      has "testid=board.usage.durableObjects" cf `shouldEqual` true
+      has "text=3,100 of 100,000 today" cf `shouldEqual` true
+      has "testid=board.usage.source.cloudflare" cf `shouldEqual` true
+      has "text=Cloudflare's own count for your account: every Worker request, from 00:00 UTC." cf `shouldEqual` true
+      let own = settingsFacts (sheet (view (usedAt 504 "ok")))
+      has "testid=board.usage.source.relay" own `shouldEqual` true
+      has "testid=board.usage.durableObjects" own `shouldEqual` false
+      A.length (filter (contains (Pattern "Counted by the relay: this Mac's devices only")) own) `shouldEqual` 1
+    it "the header's gauge: only from 50% of either limit, with its percent and the level's colour; it opens Settings" do
+      let gauge p = settingsFacts (usageGauge (view p))
+      has "testid=board.relayGauge" (gauge (usedAt 49000 "ok")) `shouldEqual` false
+      has "testid=board.relayGauge" (gauge (usedAt 62000 "ok")) `shouldEqual` true
+      has "text=62%" (gauge (usedAt 62000 "ok")) `shouldEqual` true
+      has "class=relay-gauge warn" (gauge (usedAt 81000 "warn")) `shouldEqual` true
+      has "class=relay-gauge error" (gauge (usedAt 96000 "error")) `shouldEqual` true
+      case cloudflareAt >>= _.usage of
+        Just u -> do
+          usagePeak u `shouldEqual` 24.68
+          gaugeShown (u { durableObjects = Just 51000.0 }) `shouldEqual` true
+        Nothing -> fail "Cloudflare's usage does not decode"
+    it "the app's bundled board: the meter from the bridge settings (no phone in its status), and the gauge too" do
+      let
+        b = parse """{"settings": [], "devices": [{"id": "pid-ipad-0000000000000", "name": "iPad", "code": "AB12-CD34"}], "usage": {"today": 70000, "limit": 100000, "pct": 70, "level": "ok", "source": "cloudflare"}}""" >>= decodeBridgeSettings
+        v = (view Nothing) { native = true, bridge = b }
+      has "text=70,000 of 100,000 today" (settingsFacts (sheet v)) `shouldEqual` true
+      has "text=70%" (settingsFacts (usageGauge v)) `shouldEqual` true
     it "a refusal's words show in the section" do
       let f = settingsFacts (sheet ((view unpaired) { phoneError = Just "the relay did not answer" }))
       has "testid=board.phoneError" f `shouldEqual` true

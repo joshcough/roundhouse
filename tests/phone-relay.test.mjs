@@ -109,7 +109,7 @@ async function bridge(t, {env = {}, args = [], before = null} = {}) {
   if (before) before(path.join(dir, "jobs", "state"));
   const port = testPort();
   const child = spawn(process.execPath, [RUN, "--port", String(port), "--jobs-dir", path.join(dir, "jobs"), "--no-claude", "--web", "none", ...args],
-    {env: {...process.env, BRIDGE_UPSTREAMS: "none=http://127.0.0.1:9", BRIDGE_DECIDE_ADDR: "", BRIDGE_MAC_CONFIRM: "", BRIDGE_PHONE_RELAY: "", BRIDGE_PHONE_RELAY_URL: "", BRIDGE_MAC_CONFIRM_RUNNER: FAKE, FAKE_CONFIRM_LOG: path.join(dir, "dialogs.jsonl"), BRIDGE_PHONE_POLL_MS: "100", BRIDGE_PHONE_TEST_PAYLOAD_FILE: path.join(dir, "payload.txt"), NR_TEST_PROFILE: "{}", ...env}, stdio: ["ignore", "pipe", "pipe"]});
+    {env: {...process.env, BRIDGE_UPSTREAMS: "none=http://127.0.0.1:9", BRIDGE_DECIDE_ADDR: "", BRIDGE_MAC_CONFIRM: "", BRIDGE_PHONE_RELAY: "", BRIDGE_PHONE_RELAY_URL: "", BRIDGE_CF_ACCOUNT_ID: "", BRIDGE_CF_ANALYTICS_TOKEN: "", BRIDGE_CF_GRAPHQL_URL: "", BRIDGE_MAC_CONFIRM_RUNNER: FAKE, FAKE_CONFIRM_LOG: path.join(dir, "dialogs.jsonl"), BRIDGE_PHONE_POLL_MS: "100", BRIDGE_PHONE_TEST_PAYLOAD_FILE: path.join(dir, "payload.txt"), NR_TEST_PROFILE: "{}", ...env}, stdio: ["ignore", "pipe", "pipe"]});
   t.after(() => { child.kill("SIGKILL"); rmSync(dir, {recursive: true, force: true, maxRetries: 10}); });
   let out = ""; child.stdout.on("data", d => { out += d; }); child.stderr.on("data", d => { out += d; });
   await bridgeUp(child, () => out);
@@ -783,6 +783,32 @@ test("live: on the Roundhouse relay the bridge holds a WebSocket instead of poll
   assert.equal(st.phone.live, true);
 });
 
+// to-do #359: with a read-only Analytics token (<state>/cloudflare-analytics.json) the meter is Cloudflare's own count for
+// the account, on the Mac's board (status) and the app's (bridge settings); Cloudflare is a fake GraphQL server here.
+test("live: with a Cloudflare Analytics token the meter is Cloudflare's count, on the Mac's board and in the app's bridge settings", async t => {
+  const relay = await fakeRelay(t, {ws: true}), phone = fakePhone(), asked = [];
+  const cf = http.createServer((req, res) => {
+    let body = ""; req.on("data", d => { body += d; }); req.on("end", () => {
+      const q = JSON.parse(body).query, ds = q.includes("workersInvocationsAdaptive") ? "workersInvocationsAdaptive" : "durableObjectsInvocationsAdaptiveGroups";
+      asked.push({auth: req.headers.authorization, ds});
+      res.writeHead(200, {"content-type": "application/json"});
+      res.end(JSON.stringify({data: {viewer: {accounts: [{[ds]: [{sum: {requests: ds === "workersInvocationsAdaptive" ? 24680 : 3100}}]}]}}}));
+    });
+  });
+  await new Promise(r => cf.listen(0, "127.0.0.1", r));
+  t.after(() => cf.close());
+  const token = "AbCdEf0123456789_-AbCdEf0123456789xyzXYZ";
+  const b = await bridge(t, {env: {BRIDGE_PHONE_RELAY: "on", BRIDGE_PHONE_RELAY_BOARD: "on", BRIDGE_PHONE_RELAY_URL: relay.url, BRIDGE_BOARD: "on", BRIDGE_CF_GRAPHQL_URL: "http://127.0.0.1:" + cf.address().port + "/graphql"},
+    before: state => { plantPairing(phone)(state); writeFileSync(path.join(state, "cloudflare-analytics.json"), JSON.stringify({accountId: "0123456789abcdef0123456789abcdef", token}), {mode: 0o600}); }});
+  const st = await until(async () => { const s = (await b.keyed("GET", "/v1/status")).json; return s && s.phone && s.phone.usage ? s : null; });
+  assert.deepEqual(st.phone.usage, {today: 24680, limit: 100000, pct: 24.7, level: "ok", day: new Date().toISOString().slice(0, 10), source: "cloudflare", durableObjects: 3100});
+  assert.ok(asked.every(a => a.auth === "Bearer " + token));
+  assert.ok(!b.out().includes(token), "the token is never logged");
+  assert.equal(relay.hits.filter(h => h.includes("/usage")).length, 0, "Cloudflare's count: the relay is not asked");
+  const settings = (await b.keyed("GET", "/v1/bridge/settings")).json;
+  assert.equal(settings.usage.today, 24680, "the app's board reads the meter from the bridge settings");
+});
+
 test("live: an older relay with no WebSocket (or ntfy.sh): the bridge keeps polling, and shows no usage", async t => {
   const relay = await fakeRelay(t), phone = fakePhone();
   const b = await bridge(t, {env: {BRIDGE_PHONE_RELAY: "on", BRIDGE_PHONE_RELAY_BOARD: "on", BRIDGE_PHONE_RELAY_URL: relay.url, BRIDGE_PHONE_IDLE_MS: "100", BRIDGE_PHONE_FAST_MS: "100", BRIDGE_BOARD: "on"}, before: plantPairing(phone)});
@@ -812,7 +838,7 @@ test("live: a 352,823-byte screenshot (197 pieces) goes phone → relay → brid
 
 test("polling (a relay with no socket): the same screenshot through the relay's real code (its 200-message polls) arrives in under 15 s", async t => {
   const {default: worker} = await import("../relay/src/worker.mjs"), {Topic} = await import("../relay/src/worker.mjs");
-  const objects = new Map(), store = () => { const m = new Map(); return {get: async k => m.get(k), put: async (k, v) => { m.set(k, structuredClone(v)); }, deleteAll: async () => m.clear(), setAlarm: async () => {}}; };
+  const objects = new Map(), store = () => { const m = new Map(); return {get: async k => m.get(k), put: async (k, v) => { m.set(k, structuredClone(v)); }, deleteAll: async () => m.clear(), setAlarm: async () => {}, getAlarm: async () => null}; };
   const env = {TOPICS: {idFromName: n => n, get: id => { if (!objects.has(id)) objects.set(id, new Topic({storage: store(), getWebSockets: () => []})); return objects.get(id); }}};
   const hits = [];
   const srv = http.createServer(async (req, res) => {

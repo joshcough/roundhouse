@@ -42,7 +42,8 @@ export default {
 };
 
 // One topic. Storage: the Durable Object's own (SQLite-backed on the free plan). An alarm clears a topic nobody used for
-// KEEP_MS (today's usage count stays). Listeners hold a hibernatable WebSocket (state.acceptWebSocket): while nothing
+// KEEP_MS (today's usage count stays). Every request, alarm and incoming WebSocket message is counted and the count
+// written at once (core.mjs createUsage). Listeners hold a hibernatable WebSocket (state.acceptWebSocket): while nothing
 // is posted the object sleeps and the open sockets cost nothing; a post wakes it, and it sends the message to each
 // (outgoing WebSocket messages are free). "ping" is answered "pong" by Cloudflare itself, without waking the object.
 export class Topic {
@@ -56,6 +57,12 @@ export class Topic {
     if (!this.topic) this.topic = createTopic(name, {load: () => this.state.storage.get("msgs"), save: list => this.state.storage.put("msgs", list)});
     return this.topic;
   }
+  // The clearing alarm, moved to KEEP_MS from now only when it is due within half of that: each setAlarm is a row written
+  // (Cloudflare's free plan: 100,000 a day), so a busy topic writes it every few hours, not on every post.
+  async keep() {
+    const at = await this.state.storage.getAlarm();
+    if (!at || at < Date.now() + KEEP_MS / 2) await this.state.storage.setAlarm(Date.now() + KEEP_MS);
+  }
   async fetch(request) {
     const url = new URL(request.url), r = route(request.method, url.pathname, url.searchParams);
     await this.usage.add("http");
@@ -68,7 +75,7 @@ export class Topic {
       const [client, server] = rt.pair();
       this.state.acceptWebSocket(server);
       for (const m of await topic.poll(r.since)) server.send(JSON.stringify(m));
-      await this.state.storage.setAlarm(Date.now() + KEEP_MS);
+      await this.keep();
       return rt.upgraded(client);
     }
     if (r.kind === "post") {
@@ -78,7 +85,7 @@ export class Topic {
       if (res.status === 200) {
         const line = JSON.stringify(res.json);
         for (const ws of this.state.getWebSockets()) { try { ws.send(line); } catch { /* closing */ } }
-        await this.state.storage.setAlarm(Date.now() + KEEP_MS);
+        await this.keep();
       }
       return answer(res.status, res.json);
     }

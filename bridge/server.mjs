@@ -2179,7 +2179,8 @@ function rpcLoopback(c) {
   const hostHeader = (host.includes(":") ? "[" + host + "]" : host) + ":" + a.port;
   const data = c.bodyBuf || (c.body == null ? null : Buffer.from(c.body, "utf8")); // bodyBuf: a long request, joined
   const headers = {host: hostHeader, [APP_BOARD_HEADER]: "app", "x-nr-app": c.app, "x-nr-rpc": RPC_SECRET, ...(TOKEN ? {authorization: "Bearer " + TOKEN} : {}),
-    ...(data ? {"content-type": c.type || "application/json", "content-length": data.length} : {})};
+    ...(data ? {"content-type": c.type || "application/json", "content-length": data.length} : {}),
+    ...(c.song ? {"x-nr-song": c.song} : {}), ...(c.job ? {"x-nr-job": c.job} : {})}; // a chat turn's (rpcCheck: only there)
   return new Promise((resolve, reject) => {
     // a dictation clip gets the Whisper pass's own time (a cold start loads the model); everything else 15 s
     const r = http.request({host, port: a.port, method: c.method, path: c.path, headers, timeout: c.pathname === "/v1/transcribe" ? 120000 : 15000}, res => {
@@ -4366,6 +4367,9 @@ const server = http.createServer(async (req, res) => {
       const deskRow = +req.headers["x-nr-desk"]; if (deskRow > 0) job.desk = deskRow; // the Front Desk queue row this one-off answers
       if (target.claude) runClaude(job, body, songKey, target.model, req.headers["x-nr-ctx-parts"]); else runUpstream(job, body, target);
     }
+    // the paired phone's chat turn through the relay (to-do #349): its id at once, never the held-open answer (the relay
+    // call would time out first); the app reads GET /v1/jobs/<id> through the relay until the job ends
+    if (req.phoneRpc) return json(res, 202, {job: id, status: job.status});
     const cid = "chatcmpl-" + id;
     const finalMessage = () => job.result && job.result.tool_calls ? {role: "assistant", content: null, tool_calls: job.result.tool_calls} : {role: "assistant", content: job.text};
     if (!body.stream) {

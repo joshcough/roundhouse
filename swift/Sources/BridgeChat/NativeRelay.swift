@@ -10,9 +10,23 @@ public struct NativeRelayCall: Sendable, Equatable {
     public var contentType: String
     /// x-nr-app (BridgeConfig.appId).
     public var app: String
+    /// A chat turn's x-nr-song (the chat's session key) and x-nr-job (to-do #349): the relay carries them as fields of
+    /// the call, and only for POST /v1/chat/completions (bridge/phonerelay.mjs rpcCheck).
+    public var song: String?
+    public var job: String?
 
-    public init(method: String, path: String?, body: Data? = nil, contentType: String = "application/json", app: String = "chat") {
+    public init(method: String, path: String?, body: Data? = nil, contentType: String = "application/json", app: String = "chat",
+                song: String? = nil, job: String? = nil) {
         self.method = method; self.path = path; self.body = body; self.contentType = contentType; self.app = app
+        self.song = song; self.job = job
+    }
+
+    /// The rpc's extra fields (song, job), for PhoneLink.rpc.
+    public var fields: [String: String] {
+        var f: [String: String] = [:]
+        if let song { f["song"] = song }
+        if let job { f["job"] = job }
+        return f
     }
 
     public var pathname: String? { path.map { String($0.split(separator: "?", maxSplits: 1, omittingEmptySubsequences: false)[0]) } }
@@ -58,11 +72,20 @@ public final class NativeRelay: @unchecked Sendable {
     public var isOn: Bool { active != nil }
 
     /// bridge/board.mjs APP_NATIVE_RELAY_ROUTES, written out (tests/fixtures/parity/app-native-routes.json holds both to it).
-    static let routes: Set<String> = ["GET /v1/jobs", "POST /v1/apns/register", "POST /v1/transcribe"]
+    /// The native chat window's (to-do #349): a chat turn, its job's reads, the model list, the Worker inbox, the Front Desk.
+    static let routes: Set<String> = ["GET /v1/jobs", "POST /v1/apns/register", "POST /v1/transcribe",
+                                      "POST /v1/chat/completions", "GET /v1/models", "GET /v1/inbox", "GET /v1/desk"]
     /// bridge/board.mjs APP_NATIVE_RELAY_ID_ROUTES, whole-string, ASCII only (as BoardRelay.idRoutes).
     static let idRoutes: [(method: String, re: NSRegularExpression)] = [
         ("POST", #"\A/v1/transcribe/[0-9]{8}-[0-9]{6}-[a-z0-9]{4}/sent\z"#),
+        ("GET", #"\A/v1/jobs/[A-Za-z0-9_-][A-Za-z0-9_.-]{0,63}\z"#),
     ].map { ($0.0, try! NSRegularExpression(pattern: $0.1)) }
+
+    public static let chatPath = "/v1/chat/completions"
+    /// bridge/phonerelay.mjs RPC_CHAT_MAX: a chat turn's JSON (the whole conversation and the tool list).
+    public static let chatBodyMax = PhoneRelay.rpcUploadMax
+    /// How often a chat turn's job is read through the relay while it runs (BridgeClient.relayStream).
+    public static var jobPollEvery: TimeInterval = 1.5
 
     public static func nativeRouteOk(method: String, pathname: String) -> Bool {
         if routes.contains(method + " " + pathname) { return true }
@@ -71,6 +94,36 @@ public final class NativeRelay: @unchecked Sendable {
     }
 
     public static let dictationType = "application/x-nr-dictation"
+
+    /// x-nr-song as the bridge keys a session (server.mjs sanitizeSongKey: any other character becomes "_", trimmed, at
+    /// most 160), so a chat keeps its one session on the bridge whichever road it takes; nil when nothing is left.
+    public static func songKey(_ raw: String) -> String? {
+        let ok = Set("abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789_./:@ -")
+        let s = String(String(raw.map { ok.contains($0) ? $0 : "_" }).trimmingCharacters(in: .whitespaces).prefix(160))
+            .trimmingCharacters(in: .whitespaces)
+        return s.isEmpty ? nil : s
+    }
+
+    /// The app's relay road for every BridgeClient call, over this pairing (to-do #349: every app, not only Roundhouse).
+    /// `on`: is the app on the relay now (read at every call; the link must also be paired). A picture is shrunk to fit
+    /// the relay first (BoardRelay.relayPicture); a long body goes in pieces. Call once at launch.
+    public func install(link: PhoneLink, on: @escaping @Sendable () -> Bool) {
+        install(on: on, via: { c in
+            let l: PhoneLink? = await MainActor.run { link.paired != nil ? link : nil }
+            guard let l, let path = c.path else { return nil }
+            guard let body = c.body, !c.contentType.lowercased().hasPrefix("application/json") else {
+                return try? await l.rpc(method: c.method, path: path, app: c.app, body: c.body.map { String(decoding: $0, as: UTF8.self) }, fields: c.fields)
+            }
+            var bytes = body, type = c.contentType
+            if c.pathname == "/v1/shot" {   // a picture: shrunk to fit the relay, as the board's own (BoardRelay.relayPicture)
+                guard let pic = BoardRelay.relayPicture(body) else {
+                    return PhoneLink.RpcAnswer(status: 413, type: "application/json", body: Data(#"{"error":{"message":"that picture is too big to send through the relay"}}"#.utf8))
+                }
+                bytes = pic.data; type = pic.type
+            }
+            return try? await l.rpc(method: c.method, path: path, app: c.app, bytes: bytes, type: type, fields: c.fields)
+        })
+    }
 
     /// Why this call may not go through the relay, or nil when it may. Pure: nothing is sent either way.
     public static func refusal(_ c: NativeRelayCall) -> String? {
@@ -96,9 +149,12 @@ public final class NativeRelay: @unchecked Sendable {
             guard type == "image/png" || type == "image/jpeg", c.body != nil else { return "a picture is a PNG or a JPEG" }
             return nil
         default:
+            if (c.song != nil || c.job != nil) && pathname != chatPath { return "only a chat turn names a song or a job" }
             guard let b = c.body else { return nil }
             guard type == "application/json" else { return "the app sends JSON through the relay" }
-            guard b.count <= BoardRelay.jsonBodyMax else { return "a message is at most 64 KB" }
+            guard b.count <= (pathname == chatPath ? chatBodyMax : BoardRelay.jsonBodyMax) else {
+                return pathname == chatPath ? "this conversation is too long to send through the relay: start a new chat" : "a message is at most 64 KB"
+            }
             guard let o = (try? JSONSerialization.jsonObject(with: b)) as? [String: Any] else { return "the app sends a JSON object" }
             if pathname.hasPrefix("/v1/asks/"), o["decision"] != nil { return "Allow / Deny through the relay is Phone approvals' (Face ID)" }
             return nil
@@ -119,8 +175,52 @@ extension BridgeClient {
         while base.hasSuffix("/") { base.removeLast() }
         let u = req.url?.absoluteString ?? ""
         let path = u.hasPrefix(base + "/") ? String(u.dropFirst(base.count)) : nil
-        return NativeRelayCall(method: req.httpMethod ?? "GET", path: path, body: req.httpBody,
-                               contentType: req.value(forHTTPHeaderField: "Content-Type") ?? "application/json", app: config.appId)
+        let method = req.httpMethod ?? "GET", chat = method == "POST" && path == NativeRelay.chatPath
+        return NativeRelayCall(method: method, path: path, body: req.httpBody,
+                               contentType: req.value(forHTTPHeaderField: "Content-Type") ?? "application/json", app: config.appId,
+                               song: chat ? req.value(forHTTPHeaderField: "x-nr-song").flatMap(NativeRelay.songKey) : nil,
+                               job: chat ? req.value(forHTTPHeaderField: "x-nr-job") : nil)
+    }
+
+    /// A chat turn through the relay (to-do #349): the relay carries no stream, so the turn is started (the bridge answers
+    /// at once with its job) and its job is read every NativeRelay.jobPollEvery until it ends, the new text handed on as
+    /// deltas, the newest note as a note and the tool calls at the end: the same events as the streamed road. A relay
+    /// that stops answering mid-turn ends it `.interrupted`, as a dropped stream does (the chat then asks for the job again).
+    func relayStream(_ req: URLRequest, job: String) -> AsyncThrowingStream<BridgeEvent, Error> {
+        AsyncThrowingStream { cont in
+            let t = Task {
+                do {
+                    guard let a = try await self.relayed(req) else { throw BridgeError.unreachable }
+                    guard a.status == 202 || a.status == 200 else {
+                        throw BridgeError.http(a.status, Self.message(String(decoding: a.body, as: UTF8.self)))
+                    }
+                    var shown = "", note = "", misses = 0
+                    while true {
+                        try Task.checkCancellation()
+                        let read: (status: JobStatus, note: String?)
+                        do {
+                            let (status, text) = try await self.exchange(self.request("GET", "/v1/jobs/\(job)", timeout: 15))
+                            read = try Self.jobRead(status: status, text: text); misses = 0
+                        } catch BridgeError.unreachable where misses < 2 {   // one slow relay answer is not a drop
+                            misses += 1; continue
+                        } catch BridgeError.unreachable { throw BridgeError.interrupted }
+                        if let n = read.note, !n.isEmpty, n != note { note = n; cont.yield(.note(n)) }
+                        switch read.status {
+                        case .notFound: throw BridgeError.interrupted
+                        case .failed(let m): cont.yield(.error(m)); cont.finish(); return
+                        case .running(let text):
+                            if text.hasPrefix(shown), text.count > shown.count { cont.yield(.delta(String(text.dropFirst(shown.count)))); shown = text }
+                        case .done(let text, let calls):
+                            if text.hasPrefix(shown), text.count > shown.count { cont.yield(.delta(String(text.dropFirst(shown.count)))) }
+                            if !calls.isEmpty { cont.yield(.toolCalls(calls)) }
+                            cont.yield(.done); cont.finish(); return
+                        }
+                        try await Task.sleep(nanoseconds: UInt64(NativeRelay.jobPollEvery * 1_000_000_000))
+                    }
+                } catch { cont.finish(throwing: Self.mapError(error)) }
+            }
+            cont.onTermination = { _ in t.cancel() }
+        }
     }
 
     /// With the app on the relay (NativeRelay): the bridge's answer through it (403 here for a call that may not go),

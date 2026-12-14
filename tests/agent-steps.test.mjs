@@ -209,7 +209,7 @@ test("hook: a worker's Bash that pushes, opens a PR or waits on CI carries ci: t
   }
 });
 
-test("hook: an Agent brief with steps and a Worktree line gets the exact absolute tick command (updatedInput); others are left alone", async t => {
+test("hook: an Agent brief with steps and a Worktree line but no tick command gets a note naming the exact command (additionalContext only: no decision, the brief untouched); others get nothing", async t => {
   const sb = sandbox();
   const srv = await startServer(async (req, res, rec) => sendJson(res, 200, rec.path === "/v1/grants" ? {granted: false} : {ok: true}));
   t.after(() => srv.close());
@@ -218,15 +218,12 @@ test("hook: an Agent brief with steps and a Worktree line gets the exact absolut
   const spawnIt = (prompt, id) => run({session_id: "sess-1", transcript_path: "/tmp/t.jsonl", cwd: sb.root + "/demo-app", permission_mode: "auto", hook_event_name: "PreToolUse", tool_name: "Agent", tool_use_id: id, tool_input: {description: "Build the new feature", prompt, subagent_type: "general-purpose", run_in_background: true}}, env);
   const plain = BRIEF.replace("`--agent-step`", "a tick"); // BRIEF names --agent-step: that counts as spelled out
   const withWt = plain + "Worktree: /Users/x/wt/feat Branch: feat\n";
-  let r = await spawnIt(withWt, "toolu_b1");
+  const r = await spawnIt(withWt, "toolu_b1");
   const o = r.json && r.json.hookSpecificOutput;
   assert.ok(o, "an output: " + r.out);
-  assert.equal(o.permissionDecision, "allow");
-  assert.equal(o.updatedInput.description, "Build the new feature", "the whole input, unchanged fields kept");
-  assert.equal(o.updatedInput.run_in_background, true);
-  assert.ok(o.updatedInput.prompt.startsWith(withWt));
-  assert.ok(o.updatedInput.prompt.includes("`node " + cli + " --agent-step /Users/x/wt/feat <n>`"), o.updatedInput.prompt);
-  assert.deepEqual(briefSteps(o.updatedInput.prompt), briefSteps(withWt), "the added line is no step");
+  assert.deepEqual(Object.keys(o).sort(), ["additionalContext", "hookEventName"], "a note and nothing else: " + r.out);
+  assert.equal(o.hookEventName, "PreToolUse");
+  assert.ok(o.additionalContext.includes("`node " + cli + " --agent-step /Users/x/wt/feat <n>`"), o.additionalContext);
   assert.equal((await spawnIt(plain, "toolu_b2")).out, "", "no Worktree line: nothing");
   assert.equal((await spawnIt("Goal: x\nWorktree: /Users/x/wt/feat\n", "toolu_b3")).out, "", "no numbered list: nothing");
   assert.equal((await spawnIt(withWt + "Tick: node /a/bridge.mjs --agent-step /Users/x/wt/feat <n>\n", "toolu_b4")).out, "", "already spelled out: nothing");

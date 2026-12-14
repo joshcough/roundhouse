@@ -121,7 +121,7 @@ test("bridge: --agent-steps then --agent-step from the worker's worktree; GET /v
     let out = "", err = ""; c.stdout.on("data", d => { out += d; }); c.stderr.on("data", d => { err += d; });
     c.on("exit", code => resolve({code, out, err}));
   });
-  const wt = "/tmp/nr-steps-wt-" + port;
+  const wt = "/tmp/nr-steps-wt-" + port + "-" + process.pid; // a name no other run (another worktree's suite) can share
   let r = await cli("--agent-start", "wk", "--label", "Worker", "--worktree", wt);
   assert.equal(r.code, 0, r.err);
   r = await cli("--agent-steps", "wk", "Parse", "Tick", "Draw");

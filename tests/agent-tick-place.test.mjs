@@ -194,7 +194,7 @@ test("bridge: a tick by worktree path still lands after the bridge restarts", as
     let out = "", err = ""; c.stdout.on("data", d => { out += d; }); c.stderr.on("data", d => { err += d; });
     c.on("exit", code => resolve({code, out, err}));
   });
-  const wt = "/tmp/nr-tick-wt-" + port;
+  const wt = "/tmp/nr-tick-wt-" + port + "-" + process.pid; // a name no other run (another worktree's suite) can share
   let child = await start();
   let r = await cli("--agent-start", "wk", "--label", "Worker", "--worktree", wt);
   assert.equal(r.code, 0, r.err);

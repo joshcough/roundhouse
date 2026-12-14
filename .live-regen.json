@@ -1,0 +1,21 @@
+{
+  "union": ["CHANGELOG.md", "app/CHANGELOG.md"],
+  "generated": [
+    {
+      "name": "board build",
+      "paths": ["bridge/board/"],
+      "cwd": "board",
+      "link": ["board/node_modules"],
+      "copy": ["board/.spago", "board/output"],
+      "setup": ["npm", "ci"],
+      "run": ["npm", "run", "build"]
+    },
+    {
+      "name": "vendored BridgeChat and board",
+      "paths": ["app/vendor/"],
+      "cwd": "app",
+      "run": ["tools/bridgechat-sync.sh", "--ref", "{commit}", "--no-test"]
+    }
+  ],
+  "test": ["tools/test-clean-home.sh"]
+}

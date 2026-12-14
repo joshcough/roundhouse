@@ -285,6 +285,20 @@ node tools/live-merge.mjs [<repo>...] [--recorded] [--every 120]   # background 
   tests and merge" step (`--agent-step <worktree> <step>` from the record) and removes the worker's worktree when it
   is clean and still at that sha. A check failed: it adds a for-claude to-do "PR #n failed on GitHub: <check>; fix or
   drop from live" and drops the PR. Then it rebuilds `live`.
+- A check that never ran to an end because of GitHub's runners (cancelled, "not acquired by Runner", timed out without
+  hitting the job's time limit) is no failure: the PR stays in `live` and live-merge reruns it (`gh run rerun <run>
+  --failed`, 3 times for one head, 5 minutes apart at least). After 3 reruns it adds one for-claude to-do, keeps the PR
+  in `live` and reruns it every 30 minutes until a runner takes the job (macOS capacity can last hours). Only a real
+  failure (or a job that ran past its time limit) drops it.
+- Green, but GitHub says the PR is not mergeable (each merge to main makes the PRs still waiting conflict on the
+  changelog and the built files): live-merge catches up one such PR a pass, the lowest number first, the way
+  `tools/live-regen.mjs --catch-up` does (merge origin/main in, regenerate, the whole suite under `nice -n 15`, push a
+  merge commit, record the new head), and starts no other catch-up while that one's checks run on GitHub. A conflict in
+  a real source file, or a suite that fails on the merge: one for-claude to-do, and that head is not tried again. The
+  to-do names each failing test file, its first failing test and error line; the whole output is kept in
+  `~/Library/Logs/roundhouse-catch-up/`. Run live-merge's launch agent with `ProcessType` Standard and `Nice` 15, never
+  `ProcessType` Background: that throttles the suite until its timing tests fail, so a catch-up there refuses to run it.
+  Anything else (no network, a generator, a refused push) is tried again 30 minutes later.
 - No check will ever run (none reported 15 minutes after the pass, or every failed check is a job GitHub never started,
   as when Actions is blocked by billing): it merges on the local tests only when the base branch has no required checks
   (rulesets and branch protection both read; a private repo whose plan has neither counts as none), and says so in a

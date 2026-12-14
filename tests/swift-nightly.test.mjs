@@ -38,7 +38,9 @@ if (process.argv[2] === "--todo-list") { if (${listFails}) { console.error("brid
 `);
   const run = (extra = {}, script = path.join(TOOLS, "swift-nightly.sh")) => spawnSync("bash", [script], {encoding: "utf8", env: {...cleanEnv, HOME: home, CLAUDE_CONFIG_DIR: path.join(home, ".claude-home"), PATH: `${bin}:${process.env.PATH}`, SWIFT_NIGHTLY_DIR: pkg, SWIFT_NIGHTLY_CLI: cli, LIGHT_DIR: path.join(root, "light"), LIGHT_NICE: "5", ...extra}});
   const lines = f => (fs.existsSync(f) ? fs.readFileSync(f, "utf8").trim().split("\n") : []);
-  return {root, home, run, swift: () => lines(swiftLog), cli: () => lines(cliLog).map(l => JSON.parse(l))};
+  const all = () => lines(cliLog).map(l => JSON.parse(l));
+  // cli(): the to-do calls; beats(): the Watchers beats (bridge/watchers.mjs), one per run that reached swift test
+  return {root, home, run, swift: () => lines(swiftLog), cli: () => all().filter(c => c[0] !== "--service-beat"), beats: () => all().filter(c => c[0] === "--service-beat"), all};
 }
 
 test("green: swift test runs in the package folder under light.sh; nothing is filed", t => {
@@ -52,7 +54,8 @@ test("green: swift test runs in the package folder under light.sh; nothing is fi
   assert.equal(args, "test");
   assert.ok(Number(nice.slice(5)) >= 5, "run under light.sh's nice (LIGHT_NICE=5, more when this test is itself niced): " + nice);
   assert.match(held, /slot\.1$/, "holding a light.sh slot");
-  assert.deepEqual(r.cli(), [], "no bridge call when green");
+  assert.deepEqual(r.cli(), [], "no to-do call when green");
+  assert.deepEqual(r.beats(), [["--service-beat", "swift-nightly", "--label", "Swift nightly tests", "--every", "86400"]], "one ok beat for the Watchers line");
 });
 
 test("red: one for-claude to-do whose detail names the failing test and its error line, though they are far from the end", t => {
@@ -75,6 +78,7 @@ test("red: one for-claude to-do whose detail names the failing test and its erro
   assert.match(detail, /whole log: .*last-run\.log/);
   assert.equal(fs.readFileSync(keep, "utf8").trim(), RED_OUTPUT, "the whole output is kept");
   assert.equal(calls.length, 2);
+  assert.deepEqual(r.all().at(-1), ["--service-beat", "swift-nightly", "--label", "Swift nightly tests", "--every", "86400", "--error=swift test exited 1"], "the run ends with a failing beat");
 });
 
 test("red with a build error: the error: line is in the detail", t => {
@@ -107,6 +111,7 @@ test("a missing swift folder: exit 2, swift never runs", t => {
   const p = r.run({SWIFT_NIGHTLY_DIR: path.join(r.root, "nope")});
   assert.equal(p.status, 2);
   assert.deepEqual(r.swift(), []);
+  assert.deepEqual(r.beats(), [], "no beat: swift test never ran");
 });
 
 const plistValue = (x, key) => (x.match(new RegExp(`<key>${key}</key><string>([^<]*)</string>`)) || [])[1];

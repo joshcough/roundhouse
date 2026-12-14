@@ -45,6 +45,7 @@ import Test.TodoDismissSpec as TodoDismiss
 import Test.TodoWorkSpec as TodoWork
 import Test.TodoEndedSpec as TodoEnded
 import Test.WorkTimesSpec as WorkTimes
+import Test.WatchersSpec as Watchers
 import Test.RefsSpec as Refs
 import Test.RowLinkSpec as RowLink
 import Test.NativeSpec as Native
@@ -98,5 +99,6 @@ main = runSpecAndExitProcess [ consoleReporter ] do
   RowLink.spec
   CatchUp.spec
   WorkTimes.spec
+  Watchers.spec
   Native.spec
   NativeChat.spec

@@ -389,6 +389,7 @@ import {DEFAULT_APP, DEFAULT_APPS, currentApp} from "../tools/apps.mjs";
 import {migrateState, TOKEN_SERVICE, LEGACY_TOKEN_SERVICE, sayOnce} from "../tools/legacy.mjs";
 import {resolveOrExit, configDir, LEGACY_PORT} from "../tools/bridge-target.mjs";
 import {jiraLoad, jiraSave, jiraSync, jiraView, jiraText, JIRA_BODY_MAX} from "./jira.mjs";
+import {watchersLoad, watchersSave, watcherBeat, watchersView, watcherBeatText, WATCHERS_BODY_MAX} from "./watchers.mjs";
 import {aiText, replyWho, withErrorCode, shownText, APP_TAG_RE, noticesOf, noticeClock} from "./served.mjs";
 const stampNotices = noticeClock(); // /v1/status `notices` (to-do #309): when each was first served
 import {changesLoad, changesSave, changesUpsertMany, changesRemove, changesNames, changesPrune, changesView, changesText, changesFilters, changesFiltersPatch, changesFiltersDryRun, changeFilterMatch, changesSweep, changesHiddenSet, changesHiddenCount, changesRestore, changesSweptExpire, changeRef, CHANGE_FILTER_DEFAULTS, CHANGE_AGENT_PIN_MS} from "./changes.mjs";
@@ -516,6 +517,12 @@ export function jiraArgs(argv, cmd) {
   if (!j || typeof j !== "object" || Array.isArray(j) || !Array.isArray(j.lists)) throw new Error(arg + " must hold {host, lists}");
   return {method: "POST", path: "/v1/jira", body: {host: j.host, lists: j.lists}};
 }
+// --service-beat (Watchers, bridge/watchers.mjs; to-do #480): a scheduled job's end of a pass → POST /v1/watchers
+//   --service-beat <id> --label "<words>" [--every <seconds>] [--error "<text>"]   (no --error: the pass went fine)
+export function watcherArgs(argv, cmd) {
+  const P = parsedFor(argv, cmd);
+  return {method: "POST", path: "/v1/watchers", body: {id: String(P.pos.id).trim(), label: P.get("--label", ""), ...(P.has("--every") ? {everySec: +P.get("--every")} : {}), ...(P.has("--error") ? {error: P.get("--error", "")} : {})}};
+}
 // The --todo-* commands (#1856): the To-do panel's list of things only the person can do, and investigation results.
 //   --todo-add "<title>" [--why "<line>"] [--step "<step>"]... [--done-when "<line>"] [--kind for-you|result|for-claude|open]
 //              [--app <id>] [--note <n>]          the detail as parts (to-do #283): a short Why, numbered steps, Done when;
@@ -575,6 +582,7 @@ export function jiraArgs(argv, cmd) {
 //                                                 or closed), agent:<id>:done. Any one holding
 //                                                 ticks it on the bridge's settle loop (doneBy auto). No check:<command>, on purpose.
 //   --todo-closes-on <id> <list>|none             set (replace) or clear a row's closes-on (this Mac only)
+//   --todo-append <id> "<text>"                   add text to an open row's plain detail (this Mac only; tools/ci-watch.mjs)
 //   --todo-list [--all] [--ready] [--kind <kind>] open ones, ready ones first (--all: done ones too; --ready: blocked ones
 //                                                 left out; --kind: one kind). A blocked row ends " · waits on #52, agent "…"".
 //   --todo-sync-file <path>                       {source: issue|plan|ci, repos, rows} (tools/todo-sources-poll.mjs): the
@@ -661,6 +669,11 @@ export function todoArgs(argv, cmd, place = todoGitPlace, cwd = process.cwd()) {
   }
   const action = cmd.slice("--todo-".length);
   if (action === "image") return {method: "POST", path: "/v1/todos/" + id + "/action", body: {action}, uploads: P.list.slice(1)}; // to-do #212
+  if (action === "append") { // a watcher's repeat on its own open row (tools/ci-watch.mjs); this Mac only
+    const text = String(P.list[1] == null ? "" : P.list[1]).trim();
+    if (!text) throw new Error("--todo-append needs the text: --todo-append " + id + " \"ran red again: <link>\"");
+    return {method: "POST", path: "/v1/todos/" + id + "/action", body: {action, text}};
+  }
   if (action === "step") { // to-do #295: tick (or --undo un-tick) one step; the last one closes the row
     const n = String(P.list[1] == null ? "" : P.list[1]).replace(/^#/, "");
     if (!/^\d+$/.test(n) || +n < 1) throw new Error("--todo-step needs the step's number: --todo-step " + id + " 2 [--undo]");
@@ -990,6 +1003,18 @@ export function main(argv, profile) {
       .catch(err => { console.error("could not reach the bridge's Jira lane: " + err.message); process.exit(1); });
     return;
   }
+  if (is("--service-beat")) { // Watchers (bridge/watchers.mjs): see watcherArgs. A job's beat must never break the job: exit 1 on a failure, quietly
+    let r; try { r = watcherArgs(argv, cmd); } catch (err) { console.error(err.message); process.exit(2); }
+    fetch(base() + r.path, {method: r.method, headers: authHeaders(), body: JSON.stringify(r.body)})
+      .then(async res => {
+        const j = await res.json().catch(() => ({}));
+        if (!res.ok) throw new Error(j.error && j.error.message || "HTTP " + res.status);
+        console.log(watcherBeatText(j));
+        process.exit(0);
+      })
+      .catch(err => { console.error("could not reach the bridge's watchers: " + err.message); process.exit(1); });
+    return;
+  }
   const todoCmd = cmd.startsWith("--todo-") || is("--question-close") ? cmd : null;
   if (todoCmd) { // the To-do panel (#1856): see todoArgs
     let r; try { r = todoArgs(argv, todoCmd); } catch (err) { console.error(err.message); process.exit(2); }
@@ -1288,6 +1313,7 @@ function queueSoon() { if (queueTimer) return; queueTimer = setTimeout(() => { q
 const APP_KEYS_FILE = path.join(STATE_DIR, "app-keys.json"); // the paired apps' keys (bridge/actor.mjs): hashes only
 const TODOS_FILE = path.join(STATE_DIR, "todos.json"); // the To-do panel (#1856): bridge/todos.mjs
 const CHANGES_FILE = path.join(STATE_DIR, "changes.json"); // the Changes panel (#1977): bridge/changes.mjs. Absent until the first write
+const WATCHERS_FILE = path.join(STATE_DIR, "watchers-state.json"); // Watchers (bridge/watchers.mjs): each scheduled job's last pass. Absent until the first beat
 const JIRA_FILE = path.join(STATE_DIR, "jira.json"); // the web board's Jira lane: bridge/jira.mjs. Absent until the poll's first Jira round
 const CHANGES_BODY_MAX = 1024 * 1024; // 100 rows with their comments
 // The `changes` hint on GET /v1/todos: kept in memory so a to-do poll reads no extra file. Served while rows exist, or while
@@ -3710,6 +3736,18 @@ const server = http.createServer(async (req, res) => {
       const nSkipped = (skipped.repo || 0) + (skipped.age || 0);
       return json(res, 200, {last: box.last, changes: out.map(o => byId.get(o.row.id)).filter(Boolean), written: out.filter(o => o.changed).length, ...(nSkipped ? {skipped} : {}), ...(box.names ? {names: box.names} : {})});
     }
+  }
+  if (url.pathname === "/v1/watchers") { // Watchers (bridge/watchers.mjs): GET from the Mac's board; POST (a beat) only from a process on this Mac
+    if (req.method === "GET") return json(res, 200, watchersView(watchersLoad(WATCHERS_FILE), Date.now()));
+    if (req.method !== "POST") return json(res, 405, {error: {message: "GET or POST"}});
+    const why = localCallerError(req);
+    if (why) { console.log(`watcher beat refused (${why[0]}): ${why[1]}`); return json(res, why[0], {error: {message: why[1]}}); }
+    let b; try { b = JSON.parse(await readBodyCapped(req, WATCHERS_BODY_MAX) || "{}"); } catch (err) { return json(res, err.code === 413 ? 413 : 400, {error: {message: err.code === 413 ? "too large" : "bad JSON"}}); }
+    const box = watchersLoad(WATCHERS_FILE);
+    let w; try { w = watcherBeat(box, b, Date.now()); } catch (err) { return json(res, err.code || 400, {error: {message: err.message}}); }
+    try { watchersSave(WATCHERS_FILE, box); } catch (err) { return json(res, 500, {error: {message: err.message}}); }
+    if (w.error) console.log(`watcher ${w.id}: error`); // the id only: the error text is on the board
+    return json(res, 200, w);
   }
   if (url.pathname === "/v1/jira") { // the Jira lane (docs/plans/2026-12-10-jira.md): GET ?since=last from the board; POST only from this Mac (the poll)
     if (req.method === "GET") return json(res, 200, jiraView(jiraLoad(JIRA_FILE), url.searchParams.get("since")));

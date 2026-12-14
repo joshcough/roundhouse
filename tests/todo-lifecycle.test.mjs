@@ -10,7 +10,7 @@ import {spawn} from "node:child_process";
 import {mkdtempSync, rmSync, readFileSync} from "node:fs";
 import {tmpdir} from "node:os";
 import path from "node:path";
-import {reportResult, resultHashes, resultBranch} from "../tools/report-result.mjs";
+import {reportResult, resultHashes, resultBranch, handoffWho} from "../tools/report-result.mjs";
 import {todosAdd, todosAct, todosSettle, todosView, todosStart, agentOk, TODO_DUP_MS} from "../bridge/todos.mjs";
 import {agentsAuto, agentReportLinks, resultChange} from "../bridge/agents.mjs";
 import {cliFetch, todoReminder} from "../bridge/server.mjs";
@@ -50,6 +50,12 @@ test("reportResult: fields cut and typed; handoffs need who and what, at most 5;
   assert.deepEqual(resultHashes(r), ["abc1234"]);
   assert.deepEqual(resultBranch(r), {repo: "roundhouse", branch: "todo-lifecycle"});
   assert.deepEqual(resultBranch({branch: "main"}), {branch: "main"});
+});
+
+test("handoffWho: the coordinator / Claude / a worker is the AI, the user is the user, anyone else a person", () => {
+  for (const w of ["coordinator", "Coordinator", "the coordinator", "Claude", "me", "main session", "the main Claude", "AI", "worker", "@coordinator", "coordinator (main session)", "Claude / coordinator"]) assert.equal(handoffWho(w), "ai", w);
+  for (const w of ["user", "the user", "you", "You"]) assert.equal(handoffWho(w), "user", w);
+  for (const w of ["Ann", "the reviewer", "Sam (design)", "#ops channel", "Mel", "Claudette"]) assert.equal(handoffWho(w), "person", w);
 });
 
 // ---------------------------------------------------------------- the to-do lifecycle (pure)
@@ -329,7 +335,8 @@ test("bridge: To-do line → started; done report → links, result row, handoff
   assert.equal(tick.code, 1); assert.match(tick.err, /is started/);
 
   // its done report: Agents links, a result row, one handoff row, and row a ticked
-  const report = "Done.\n" + "proof line\n".repeat(900) + block({handoff: [{who: "Ann", what: "re-review PR 33", link: "https://github.com/o/r/pull/33", draft: "Could you look again?"}]});
+  const report = "Done.\n" + "proof line\n".repeat(900) + block({handoff: [{who: "Ann", what: "re-review PR 33", link: "https://github.com/o/r/pull/33", draft: "Could you look again?"},
+    {who: "coordinator", what: "run the update script", draft: "run it"}, {who: "Claude", what: "restart the helper"}, {who: "the user", what: "try it on the tablet"}]});
   await post("/v1/agents/auto", {event: "handback", agentId: "ag-e2e-1", phase: "post", text: report.slice(0, 8000), result: reportResult(report)});
   const ag = (await agents()).find(x => x.id === "ag-e2e-1");
   assert.deepEqual(ag.commits, ["abc1234"]); assert.equal(ag.branch, "todo-lifecycle");
@@ -341,6 +348,14 @@ test("bridge: To-do line → started; done report → links, result row, handoff
   assert.ok(res, "a result row"); assert.match(res.detail, /Proved by: tests\/x\.test\.mjs 12\/12 pass/); assert.deepEqual(res.from.commits, ["abc1234"]);
   const hand = rows.find(x => x.title === "Tell Ann: re-review PR 33");
   assert.equal(hand.kind, "for-you"); assert.match(hand.detail, /```draft to=Ann\nCould you look again\?\n```/); assert.match(hand.detail, /^https:\/\/github\.com\/o\/r\/pull\/33/);
+  // #414: a handoff to the coordinator / Claude is never a for-you "Tell" row; one for the user is his own row
+  assert.equal(rows.some(x => /^Tell (coordinator|Claude|the user)/.test(x.title)), false, rows.map(x => x.title).join(" | "));
+  const forAi = rows.filter(x => x.from && x.from.agent === "ag-e2e-1" && x.kind === "for-claude");
+  assert.deepEqual(forAi.map(x => x.title).sort(), ["restart the helper", "run the update script"]);
+  assert.match(forAi.find(x => x.title === "run the update script").detail, /```draft\nrun it\n```/);
+  const mine = rows.find(x => x.title === "try it on the tablet");
+  assert.equal(mine.kind, "for-you");
+  assert.equal(rows.filter(x => x.from && x.from.agent === "ag-e2e-1" && x.kind === "for-you").length, 2, "Ann's row and the user's own row only");
 
   // a second worker on row b asks a question: b stays open (started, "decision"); a failure sends it back to open
   await spawnEv("tu-2", b);

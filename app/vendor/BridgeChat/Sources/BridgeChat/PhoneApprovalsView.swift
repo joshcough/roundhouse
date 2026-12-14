@@ -11,8 +11,11 @@ public struct PhoneApprovalsView: View {
     @State private var scanning = false
     @State private var error: String?
     @State private var busy: Set<String> = []
+    /// Allow or Deny pressed on this card's notification (to-do #337): started as soon as the card is here (Face ID asks).
+    @State private var open: PushOpenCard?
+    @State private var openNote: String?
 
-    public init(link: PhoneLink) { self.link = link }
+    public init(link: PhoneLink, open: PushOpenCard? = nil) { self.link = link; _open = State(initialValue: open) }
 
     public var body: some View {
         List {
@@ -36,10 +39,18 @@ public struct PhoneApprovalsView: View {
                     Button("Scan the pairing code") { scanning = true }.accessibilityIdentifier("phone.scan")
                 }
             }
+            if let n = openNote { Text(n).font(.footnote).foregroundStyle(.secondary).accessibilityIdentifier("phone.openNote") }
             if let e = error ?? (link.note.isEmpty ? nil : link.note) { Text(e).foregroundStyle(.red).font(.footnote) }
         }
         .navigationTitle("Device approvals")
         .task { while !Task.isCancelled { await link.refresh(); try? await Task.sleep(nanoseconds: 5_000_000_000) } }
+        .task(id: open) {   // the notification's card: answered when it comes through the relay, or said gone
+            guard open != nil else { return }
+            takeOpen()
+            try? await Task.sleep(nanoseconds: UInt64(PushOpenCard.wait * 1_000_000_000))
+            if open != nil { open = nil; openNote = PushOpenCard.goneWords }
+        }
+        .onChange(of: link.prompts) { takeOpen() }
         .sheet(isPresented: $scanning) {
             QRScanner { text in
                 scanning = false
@@ -63,6 +74,15 @@ public struct PhoneApprovalsView: View {
                 Button("Deny", role: .destructive) { decide(pr, false) }.buttonStyle(.bordered)
                 Button("Allow") { decide(pr, true) }.buttonStyle(.borderedProminent).disabled(!pr.allowable)
             }.disabled(busy.contains(pr.ask))
+        }
+    }
+
+    private func takeOpen() {
+        guard let o = open else { return }
+        switch o.step(link.prompts) {
+        case .wait: return
+        case .answer(let pr, let allow): open = nil; decide(pr, allow)
+        case .allowOnMac: open = nil; openNote = "Too long to show in full here: allow it on the Mac, or deny it below."
         }
     }
 

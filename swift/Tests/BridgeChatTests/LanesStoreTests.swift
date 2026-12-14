@@ -162,27 +162,33 @@ final class LanesStoreTests: XCTestCase {
     }
 
     /// Plan step 3: a lane on screen polls on the open cadence (and at once when it comes on screen); a hidden lane slowly.
-    func testPollingFollowsLaneVisible() async throws {
+    func testPollingFollowsLaneVisible() async {
         let t = FakeTransport { _, _ in (200, ["{\"agents\":[],\"last\":0}"]) }
         let c = BridgeConfig(baseURL: URL(string: "https://h.example/claude")!, sessionKey: "k")
         let s = AgentsStore(makeClient: { BridgeClient(config: c, transport: t) }, defaults: defaults())
         s.mode = .closed
         let polls = { t.requests.filter { ($0.url?.path ?? "").hasSuffix("/v1/agents") }.count }
-        let run = Task { await s.run() }
-        defer { run.cancel() }
-        try await Task.sleep(nanoseconds: 1_200_000_000)
+        // Driven by tick(at:) with made-up times, as run()'s half-second loop would (to-do #399: no sleeps, no flake).
+        let t0 = Date(timeIntervalSince1970: 1_790_000_000)
+        func at(_ sec: TimeInterval) -> Date { t0.addingTimeInterval(sec) }
+        await s.tick(at: at(0))
+        await s.tick(at: at(1))
         XCTAssertEqual(polls(), 1, "closed and no lane: the first poll, then 30 s")
         s.laneVisible = true
-        try await Task.sleep(nanoseconds: 1_000_000_000)
+        await s.tick(at: at(1.5))
         XCTAssertEqual(polls(), 2, "on screen: at once")
-        try await Task.sleep(nanoseconds: 3_000_000_000)
+        await s.tick(at: at(4))
+        XCTAssertEqual(polls(), 2, "not before 3 s")
+        await s.tick(at: at(4.5))
         XCTAssertEqual(polls(), 3, "then every 3 s")
         s.laneVisible = false
-        // The poll already due lands up to 3 s from here; 5 s leaves a loaded CI runner room (it once landed after 3.2 s, to-do #363).
-        try await Task.sleep(nanoseconds: 5_000_000_000)
-        let after = polls()
-        XCTAssertLessThanOrEqual(after, 4, "at most the one already due")
-        try await Task.sleep(nanoseconds: 3_600_000_000)
-        XCTAssertEqual(polls(), after, "hidden: back to the slow rate")
+        await s.tick(at: at(5))
+        XCTAssertEqual(polls(), 3, "hiding does not poll")
+        await s.tick(at: at(7.5))
+        XCTAssertEqual(polls(), 4, "the poll already due still lands")
+        for x in stride(from: 8.0, to: 37.5, by: 0.5) { await s.tick(at: at(x)) }
+        XCTAssertEqual(polls(), 4, "hidden: back to the slow rate")
+        await s.tick(at: at(37.5))
+        XCTAssertEqual(polls(), 5, "and 30 s later the next one")
     }
 }

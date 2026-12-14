@@ -13,6 +13,7 @@ struct RoundhouseChatApp: App {
         UITestLaunch.prepare(sessionKey: ChatAppHost.sessionKey)   // simulator UI tests only: seeded log, stub bridge
         ShellRouter.shared.start()   // a board shell (Mac or iPad): a push tap lands in the board (before BridgePush can route one)
         RelayBoard.installNative()   // to-do #305: with the phone relay on, the app's own bridge calls go through it too
+        AppProfiles.installPush()   // to-do #329: each registration names its profile; a push names the one it came from
         BridgePush.enable()   // asks for notifications the first time the chat shows; registers with the bridge every launch
         TextSize.enable()     // Settings › Text size (#1759): five steps on top of the device's own text size
         #if DEBUG
@@ -40,8 +41,14 @@ final class ChatAppDelegate: NSObject, UIApplicationDelegate, UNUserNotification
     func application(_ application: UIApplication, didFailToRegisterForRemoteNotificationsWithError error: Error) {
         BridgePush.didFail(error)
     }
+    /// A note from the live profile's bridge is hidden while the app is in front (the chat shows it); one from another
+    /// profile's (to-do #329) shows, since this chat is not that bridge's.
     func userNotificationCenter(_ center: UNUserNotificationCenter, willPresent notification: UNNotification) async -> UNNotificationPresentationOptions {
-        notification.request.content.userInfo["note"] != nil ? [] : [.banner, .sound, .list]
+        let info = notification.request.content.userInfo
+        guard info["note"] != nil else { return [.banner, .sound, .list] }
+        let from = PushAction.profile(info)
+        let live = await MainActor.run { AppProfiles.shared.activeID.uuidString }
+        return from == nil || from == live ? [] : [.banner, .sound, .list]
     }
     /// Allow / Deny pressed on a card's notification (decided right there, O1), or a tap: a card opens the app, a "Your turn"
     /// to-do opens the To-do panel on that row (O3).

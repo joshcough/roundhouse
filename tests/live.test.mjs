@@ -9,7 +9,7 @@ import path from "node:path";
 import {execFileSync, spawnSync} from "node:child_process";
 import {fileURLToPath} from "node:url";
 import {livePassed, liveBuild, liveFile, readRecords, recordList, registeredRepos} from "../tools/live.mjs";
-import {mergePass, checksOf, MIN_EVERY_S, NO_CHECKS_GRACE_MS, MAX_RETRIES, RETRY_WAIT_MS, reposFor} from "../tools/live-merge.mjs";
+import {mergePass, checksOf, MIN_EVERY_S, NO_CHECKS_GRACE_MS, MAX_RETRIES, RETRY_WAIT_MS, CATCH_UP_WAIT_MS, reposFor} from "../tools/live-merge.mjs";
 
 const ROOT = path.join(path.dirname(fileURLToPath(import.meta.url)), "..");
 const BASE = realpathSync(mkdtempSync(path.join(tmpdir(), "rh-live-")));
@@ -26,6 +26,7 @@ fs.appendFileSync(f + ".log", JSON.stringify(a) + "\\n");
 const st = JSON.parse(fs.readFileSync(f, "utf8"));
 if (a[0] === "pr" && a[1] === "view") { const p = st.prs[a[2]]; if (!p) { console.error("no pull requests found for branch \\"" + a[2] + "\\""); process.exit(1); } console.log(JSON.stringify(p)); }
 else if (a[0] === "pr" && a[1] === "checks") { const c = (st.checks || {})[a[2]]; if (!c) { console.error("no checks reported on the '" + a[2] + "' branch"); process.exit(1); } console.log(JSON.stringify(c)); process.exit(c.some(x => x.bucket === "pending") ? 8 : 0); }
+else if (a[0] === "pr" && a[1] === "merge" && (st.unmergeable || []).includes(Number(a[2]))) { console.error("X Pull request o/r#" + a[2] + " is not mergeable: the merge commit cannot be cleanly created."); process.exit(1); }
 else if (a[0] === "pr" && a[1] === "merge") { for (const p of Object.values(st.prs)) if (String(p.number) === a[2]) p.state = "MERGED"; fs.writeFileSync(f, JSON.stringify(st)); }
 else if (a[0] === "pr" && a[1] === "comment") { }
 else if (a[0] === "run" && a[1] === "rerun") { if (st.rerunFails) { console.error("run 1 cannot be rerun; its workflow file may be broken"); process.exit(1); } }
@@ -429,4 +430,85 @@ test("live-merge: at most MAX_RETRIES reruns for one head, then one for-claude t
   rmSync(GH_STATE + ".log", {force: true});
   mergePass(repo, {bridge: FAKE_BRIDGE, now: at(55)});
   assert.equal(ghCalls().filter(x => x[0] === "run").length, 1);
+});
+
+test("live-merge: green PRs GitHub cannot merge are caught up one at a time, oldest first; none while a caught-up one waits on its checks; a real conflict or a failing suite gives one to-do and is not tried again", () => {
+  const {repo} = world();
+  const sha = {a: branch(repo, "a", "a.txt", "a\n"), b: branch(repo, "b", "b.txt", "b\n"), c: branch(repo, "c", "c.txt", "c\n")};
+  livePassed(repo, "a", sha.a, {now: at(1)}); livePassed(repo, "b", sha.b, {now: at(2)}); livePassed(repo, "c", sha.c, {now: at(3)});
+  const green = [{name: "test", bucket: "pass", state: "SUCCESS"}];
+  setGh({prs: {a: {number: 3, state: "OPEN", headRefOid: sha.a, baseRefName: "main"}, b: {number: 1, state: "OPEN", headRefOid: sha.b, baseRefName: "main"}, c: {number: 2, state: "OPEN", headRefOid: sha.c, baseRefName: "main"}},
+    checks: {1: green, 2: green, 3: green}, unmergeable: [1, 2, 3]});
+  rmSync(BRIDGE_LOG, {force: true});
+  const calls = [];
+  const answers = {b: () => {   // b's catch-up: a new head (a merge commit, as tools/live-regen.mjs pushes), recorded as passed
+    G(repo, "checkout", "-q", "b"); const head = commit(repo, "b2.txt", "b2\n", "merge main into b"); G(repo, "push", "-q", "origin", "b"); G(repo, "checkout", "-q", "main");
+    livePassed(repo, "b", head, {now: at(20)}); sha.b2 = head;
+    const s = JSON.parse(readFileSync(GH_STATE, "utf8")); s.prs.b.headRefOid = head; writeFileSync(GH_STATE, JSON.stringify(s));
+    return {state: "pushed", commit: head, recorded: true};
+  }, c: () => ({state: "conflict", files: ["src/x.js"]}), a: () => ({state: "tests-failed", commit: "f".repeat(40), why: "1 test failed"})};
+  const catchUp = (r, b) => { calls.push(b); return answers[b](); };
+  const pass = i => mergePass(repo, {bridge: FAKE_BRIDGE, now: at(i), catchUp});
+  assert.deepEqual(pass(20), []);
+  assert.deepEqual(calls, ["b"], "only the oldest PR (#1), one a pass");
+  assert.ok(readRecords(repo).b.caughtUpAt);
+  assert.equal(spawnSync("git", ["-C", repo, "merge-base", "--is-ancestor", sha.b2, "live"]).status, 0, "live follows the new head");
+  // its checks run on the new head: no other catch-up meanwhile (a and c would only conflict again once b lands)
+  const st = JSON.parse(readFileSync(GH_STATE, "utf8"));
+  st.prs.b.headRefOid = sha.b2; st.checks[1] = [{name: "test", bucket: "pending", state: "IN_PROGRESS"}]; st.unmergeable = [2, 3];
+  writeFileSync(GH_STATE, JSON.stringify(st));
+  assert.deepEqual(pass(25), []);
+  assert.deepEqual(calls, ["b"]);
+  // b goes green and lands; the next oldest (#2, c) is tried: a real conflict, one to-do
+  st.checks[1] = green; writeFileSync(GH_STATE, JSON.stringify(st));
+  assert.deepEqual(pass(30).map(d => [d.branch, d.what]), [["b", "merged"]]);
+  assert.deepEqual(calls, ["b", "c"]);
+  // then a (#3): the suite fails on the merge, one to-do; neither is tried again
+  pass(31); pass(32); pass(120);
+  assert.deepEqual(calls, ["b", "c", "a"]);
+  const todos = bridgeCalls().filter(c => c[0] === "--todo-add");
+  assert.deepEqual(todos.map(t => t[1]), ["PR #2 conflicts with main: src/x.js", "PR #3: the suite fails once main is merged in"]);
+  for (const t of todos) assert.deepEqual(t.slice(2, 4), ["--kind", "for-claude"]);
+  assert.deepEqual(recordList(repo).map(r => r.branch).sort(), ["a", "c"], "both stay recorded (and in live)");
+});
+
+test("live-merge: a catch-up that fails for no reason of the code (or finds nothing to merge) is tried again after CATCH_UP_WAIT_MS, with no to-do", () => {
+  const {repo} = world();
+  const a = branch(repo, "a", "a.txt", "a\n");
+  livePassed(repo, "a", a, {now: at(1)});
+  setGh({prs: {a: {number: 4, state: "OPEN", headRefOid: a, baseRefName: "main"}}, checks: {4: [{name: "test", bucket: "pass", state: "SUCCESS"}]}, unmergeable: [4]});
+  rmSync(BRIDGE_LOG, {force: true});
+  const seen = [];
+  const catchUp = () => { seen.push(1); if (seen.length === 1) throw new Error("git fetch origin: could not resolve host"); return {state: "clean"}; };
+  const t0 = at(10);
+  mergePass(repo, {bridge: FAKE_BRIDGE, now: t0, catchUp});
+  mergePass(repo, {bridge: FAKE_BRIDGE, now: new Date(+t0 + CATCH_UP_WAIT_MS - 1000), catchUp});
+  assert.equal(seen.length, 1);
+  mergePass(repo, {bridge: FAKE_BRIDGE, now: new Date(+t0 + CATCH_UP_WAIT_MS), catchUp});
+  assert.equal(seen.length, 2);
+  assert.ok(!bridgeCalls().some(c => c[0] === "--todo-add"));
+});
+
+test("live-merge: the real catch-up merges origin/main into a stuck PR, keeps both changelog lines, pushes a fast-forward and records it", () => {
+  const {origin, repo} = world();
+  writeFileSync(path.join(repo, ".live-regen.json"), JSON.stringify({union: ["CHANGELOG.md"], test: ["sh", "-c", "! grep -q '<<<<<<<' CHANGELOG.md"]}));
+  G(repo, "add", ".live-regen.json");
+  commit(repo, "CHANGELOG.md", "# Changelog\n\n## Unreleased\n\n- old\n", "changelog");
+  G(repo, "push", "-q", "origin", "main");
+  G(repo, "checkout", "-q", "-b", "x", "origin/main");
+  const x = commit(repo, "CHANGELOG.md", "# Changelog\n\n## Unreleased\n\n- x\n- old\n", "x");
+  G(repo, "push", "-q", "origin", "x"); G(repo, "checkout", "-q", "main");
+  const y = commit(repo, "CHANGELOG.md", "# Changelog\n\n## Unreleased\n\n- y\n- old\n", "y lands on main");
+  G(repo, "push", "-q", "origin", "main");
+  livePassed(repo, "x", x, {worktree: "/wt/x", step: 6, now: at(1)});
+  setGh({prs: {x: {number: 7, state: "OPEN", headRefOid: x, baseRefName: "main"}}, checks: {7: [{name: "test", bucket: "pass", state: "SUCCESS"}]}, unmergeable: [7]});
+  const lines = [];
+  assert.deepEqual(mergePass(repo, {bridge: FAKE_BRIDGE, now: at(5), log: s => lines.push(s)}), []);
+  const head = G(origin, "rev-parse", "refs/heads/x");
+  assert.notEqual(head, x);
+  assert.equal(G(origin, "rev-parse", "x^1"), x, "a merge commit on top of the branch: no rewrite");
+  assert.equal(G(origin, "rev-parse", "x^2"), y);
+  assert.match(G(origin, "show", "x:CHANGELOG.md"), /- x\n- y\n- old|- y\n- x\n- old/);
+  assert.deepEqual({...readRecords(repo).x, at: 0, caughtUpAt: 0}, {sha: head, worktree: "/wt/x", step: 6, at: 0, caughtUpAt: 0});
+  assert.ok(lines.some(l => /caught up: pushed/.test(l)), lines.join("\n"));
 });

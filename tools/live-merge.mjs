@@ -18,18 +18,30 @@
 //   - a check really failed: add a for-claude to-do "PR #n failed on GitHub: <check>; fix or drop from live" through the
 //     bridge CLI and drop the record;
 //   - merged already: tick the step and drop the record; closed: drop it;
-//   - checks still running, or the head moved: leave it for the next pass.
+//   - checks still running, or the head moved: leave it for the next pass;
+//   - green, but GitHub cannot merge it ("not mergeable": each merge to main makes the PRs still waiting conflict on
+//     CHANGELOG.md and the built board / vendored files): after the loop, catch up ONE such PR per pass, the oldest
+//     (lowest number), with tools/live-regen.mjs catchUp: merge origin/main into the branch, regenerate, run the whole
+//     suite (nice -n 15), push (a merge commit, never a force) and re-record the new head, whose checks then run. No
+//     other catch-up starts while one caught up this way still has checks running (one suite at a time, and no PR is
+//     caught up only to conflict again when the one ahead of it lands). A real source conflict or a suite that fails on
+//     the merge: one for-claude to-do, and that head is not tried again; anything else (a fetch, a generator, a refused
+//     push, GitHub's mergeable state lagging) is tried again after CATCH_UP_WAIT_MS.
 // When anything was merged or dropped, it rebuilds live (tools/live.mjs --build: only refs/heads/live moves). It never
 // pushes and never force-pushes.
 import path from "node:path";
 import {spawnSync} from "node:child_process";
 import {fileURLToPath} from "node:url";
 import {recordList, liveDrop, liveBuild, prOf, readRecords, writeRecords, registeredRepos} from "./live.mjs";
+import {catchUp as liveCatchUp} from "./live-regen.mjs";
 
 export const MIN_EVERY_S = 120;
 export const NO_CHECKS_GRACE_MS = 15 * 60 * 1000;
 export const MAX_RETRIES = 3;
 export const RETRY_WAIT_MS = 5 * 60 * 1000; // after a rerun, a pass that still sees the old cancelled check waits this long
+export const CATCH_UP_WAIT_MS = 30 * 60 * 1000; // a catch-up that failed for no reason of the code is tried again after this
+// gh pr merge's refusal when the merge commit cannot be made: the branch conflicts with its base.
+const NOT_MERGEABLE = /not mergeable|cannot be cleanly created|merge conflict/i;
 const NOT_STARTED = /\bjob was not started\b/i;
 // A job that never got a runner (GitHub capacity), not a failure of the code: worth a rerun.
 const NO_RUNNER = /not acquired by Runner|waiting for a runner|no runner (?:was )?(?:available|found)/i;
@@ -108,7 +120,7 @@ function markRecord(repo, branch, key, value) {
   writeRecords(repo, all);
 }
 
-export function mergePass(repo, {bridge = path.join(HERE, "bridge.mjs"), fetch = true, log = () => {}, now = new Date()} = {}) {
+export function mergePass(repo, {bridge = path.join(HERE, "bridge.mjs"), fetch = true, log = () => {}, now = new Date(), catchUp = liveCatchUp} = {}) {
   const cli = (...args) => { const r = run(process.execPath, [bridge, ...args]); if (!r.ok) log(`bridge ${args[0]} failed: ${r.err || r.out}`); return r.ok; };
   const tick = rec => { if (rec.worktree && rec.step) cli("--agent-step", rec.worktree, String(rec.step)); };
   const done = [];
@@ -119,14 +131,16 @@ export function mergePass(repo, {bridge = path.join(HERE, "bridge.mjs"), fetch =
     done.push({branch: rec.branch, pr: pr.number, what});
     log(`${rec.branch}: PR #${pr.number} ${what}`);
   };
+  const stuck = [];        // green PRs GitHub cannot merge: candidates for a catch-up
+  let catching = false;    // a PR caught up earlier still has checks running on its new head
   for (const rec of recordList(repo)) {
     const pr = prOf(repo, rec.branch);
     if (pr.error) { log(`${rec.branch}: ${pr.error}`); continue; }
     if (pr.state === "MERGED") { landed(rec, pr, "merged already"); continue; }
     if (pr.state === "CLOSED") { liveDrop(repo, rec.branch); done.push({branch: rec.branch, pr: pr.number, what: "closed"}); log(`${rec.branch}: PR #${pr.number} closed; dropped`); continue; }
-    if (pr.headRefOid !== rec.sha) { log(`${rec.branch}: PR #${pr.number} head moved; waiting for a new --passed`); continue; }
+    if (pr.headRefOid !== rec.sha) { if (rec.caughtUpAt) catching = true; log(`${rec.branch}: PR #${pr.number} head moved; waiting for a new --passed`); continue; }
     const c = checksOf(repo, pr.number);
-    if (c.state === "pending") continue;
+    if (c.state === "pending") { if (rec.caughtUpAt) catching = true; continue; }
     if (c.state === "none" && now - new Date(rec.at) < NO_CHECKS_GRACE_MS) continue;
     if (c.state === "retry") {
       const tries = rec.retries || 0;
@@ -173,12 +187,56 @@ export function mergePass(repo, {bridge = path.join(HERE, "bridge.mjs"), fetch =
       note = `Merged by Roundhouse live-merge without GitHub's checks: ${why}. ${pr.baseRefName || "main"} has no required checks, so this went in on the local tests that passed on this head (${rec.sha.slice(0, 9)}, recorded ${rec.at}).`;
     }
     const m = run("gh", ["pr", "merge", String(pr.number), "--squash", "--match-head-commit", rec.sha], repo);
-    if (!m.ok) { log(`${rec.branch}: gh pr merge #${pr.number} failed: ${(m.err || m.out).split("\n")[0]}`); continue; }
+    if (!m.ok) {
+      log(`${rec.branch}: gh pr merge #${pr.number} failed: ${(m.err || m.out).split("\n")[0]}`);
+      if (NOT_MERGEABLE.test(m.err + " " + m.out)) stuck.push({rec, pr});
+      continue;
+    }
     if (note) { const cm = run("gh", ["pr", "comment", String(pr.number), "--body", note], repo); if (!cm.ok) log(`${rec.branch}: gh pr comment #${pr.number} failed: ${(cm.err || cm.out).split("\n")[0]}`); }
     landed(rec, pr, note ? "merged without checks (local tests)" : "merged");
   }
-  if (done.length) liveBuild(repo, {fetch, log});
+  const moved = stuck.length > 0 && !catching && catchUpOldest(repo, stuck, {cli, log, now, catchUp, fetch});
+  if (done.length || moved) liveBuild(repo, {fetch, log});
   return done;
+}
+
+// Catch up the oldest stuck PR whose head was not given up on and was not tried within CATCH_UP_WAIT_MS (see the top).
+// Returns true when it pushed a new head (live then follows the new record).
+function catchUpOldest(repo, stuck, {cli, log, now, catchUp, fetch}) {
+  const ready = stuck.filter(({rec}) => !rec.catchUpTodoAt && !(rec.catchUpTriedAt && now - new Date(rec.catchUpTriedAt) < CATCH_UP_WAIT_MS));
+  if (!ready.length) return false;
+  const {rec, pr} = ready.sort((a, b) => a.pr.number - b.pr.number)[0];
+  const say = s => log(`${rec.branch}: PR #${pr.number}: ${s}`);
+  say("GitHub cannot merge it; catching it up with origin/main (merge, regenerate, whole suite, push)");
+  let r;
+  try { r = catchUp(repo, rec.branch, {fetch, log: say}); } catch (e) { r = {state: "failed", why: e.message}; }
+  const giveUp = (title, why) => {
+    cli("--todo-add", title, "--kind", "for-claude", "--why", why,
+      "--step", `Merge origin/main into ${rec.branch} by hand, fix it, run the whole suite, push and record it again (tools/live.sh --passed)`,
+      "--done-when", `PR #${pr.number} is merged or closed`);
+    markRecord(repo, rec.branch, "catchUpTodoAt", now.toISOString());
+  };
+  if (r.state === "pushed") {
+    if (r.recorded) markRecord(repo, rec.branch, "caughtUpAt", now.toISOString());
+    say(`caught up: pushed ${String(r.commit).slice(0, 9)}${r.recorded ? ", recorded as passed; GitHub's checks run on it now" : ""}${r.why ? "; " + r.why : ""}`);
+    return true;
+  }
+  if (r.state === "conflict") {
+    giveUp(`PR #${pr.number} conflicts with main: ${r.files.join(", ")}`,
+      `${rec.branch} passed locally at ${rec.sha.slice(0, 9)} and is green on GitHub, but main moved and it now conflicts in source files (${r.files.join(", ")}), so live-merge cannot catch it up by itself`);
+    say(`real conflicts with origin/main (${r.files.join(", ")}); to-do added`);
+    return false;
+  }
+  if (r.state === "tests-failed") {
+    giveUp(`PR #${pr.number}: the suite fails once main is merged in`,
+      `${rec.branch} passed locally at ${rec.sha.slice(0, 9)}; merged with origin/main (${String(r.commit).slice(0, 9)}, not pushed) the whole suite fails: ${r.why}`);
+    say("the suite failed on the merge with origin/main; nothing pushed; to-do added");
+    return false;
+  }
+  markRecord(repo, rec.branch, "catchUpTriedAt", now.toISOString());
+  say(r.state === "failed" ? `catch-up failed (${r.why}); trying again in ${CATCH_UP_WAIT_MS / 60000} minutes`
+    : `git sees no conflict with origin/main (${r.state}); GitHub's mergeable state may lag; trying again in ${CATCH_UP_WAIT_MS / 60000} minutes`);
+  return false;
 }
 
 // The worker's worktree goes once its PR is in ("then remove your worktree" is not the worker's: it ended at "record in

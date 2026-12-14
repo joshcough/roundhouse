@@ -289,6 +289,12 @@ node tools/live-merge.mjs [<repo>...] [--recorded] [--every 120]   # background 
   hitting the job's time limit) is no failure: the PR stays in `live` and live-merge reruns it (`gh run rerun <run>
   --failed`, at most 3 times for one head, 5 minutes apart at least). After 3 reruns it adds one for-claude to-do and
   still keeps the PR in `live`. Only a real failure (or a job that ran past its time limit) drops it.
+- Green, but GitHub says the PR is not mergeable (each merge to main makes the PRs still waiting conflict on the
+  changelog and the built files): live-merge catches up one such PR a pass, the lowest number first, the way
+  `tools/live-regen.mjs --catch-up` does (merge origin/main in, regenerate, the whole suite under `nice -n 15`, push a
+  merge commit, record the new head), and starts no other catch-up while that one's checks run on GitHub. A conflict in
+  a real source file, or a suite that fails on the merge: one for-claude to-do, and that head is not tried again.
+  Anything else (no network, a generator, a refused push) is tried again 30 minutes later.
 - No check will ever run (none reported 15 minutes after the pass, or every failed check is a job GitHub never started,
   as when Actions is blocked by billing): it merges on the local tests only when the base branch has no required checks
   (rulesets and branch protection both read; a private repo whose plan has neither counts as none), and says so in a

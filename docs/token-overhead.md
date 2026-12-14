@@ -1,0 +1,128 @@
+# Token overhead: what Roundhouse adds to a Claude Code session
+
+Roundhouse runs inside ordinary Claude Code sessions. This page counts the tokens it adds on top of plain Claude Code:
+text it puts into the context (the session-start brief, the coordinator skill, hook notes, watcher lines, CLI receipts)
+and text it makes the model write (CLI commands). The user's own words and the replies themselves are not counted: a
+plain session reads and writes those too.
+
+Rerun it any time: `node tools/token-overhead.mjs` (add `--json`, `--api`, or `--transcripts <dir>`; see the end).
+
+## Results (measured 2026-12-15)
+
+Token counts are estimates: characters / 2.7 (see Method). No API key was available, so `--api` was not used.
+
+### Fixed: once per session
+
+| Item | Characters | Tokens | When |
+|---|---:|---:|---|
+| SessionStart brief, home profile (`docs/one-ai-brief.md` + role line) | 9,499 | 3,518 | main session at start, and again after each compaction |
+| SessionStart brief, generic profile (`docs/ai-brief-generic.md` + role line) | 4,836 | 1,791 | same |
+| `coordinator` entry in the skill list | 692 | 256 | every session and worker where the skill is installed |
+| `coordinator` skill body (`claude/skills/coordinator/SKILL.md`) | 31,552 | 11,686 | main session, each time the skill loads (start, after compaction) |
+| coordinator config (`~/.claude/coordinator.md`, generic template size) | 1,403 | 520 | main session, read when the skill loads |
+| **Main session total, home profile** | | **15,980** | |
+| **Main session total, generic profile** | | **14,253** | |
+
+Roundhouse adds nothing to `CLAUDE.md`: no installer writes to it.
+
+The home brief is cut by the hook at 9,500 characters (Claude Code files away a hook's context past 10,000), so its
+last few hundred characters never reach the session.
+
+### Per event
+
+| Item | Characters | Tokens | When |
+|---|---:|---:|---|
+| Hook context per prompt, tool call or stop | 0 | 0 | every UserPromptSubmit, PreToolUse, PostToolUse, Stop while the watcher runs |
+| Watcher line per chat message (header, DICTATED line, LAST) | 120 | 44 | each chat message |
+| `--done` reply: the command around the reply text + receipt | 125 | 46 | each answered message |
+| `--say` note: the command around the text + receipt | 124 | 46 | each unprompted note |
+| `--agent-step` tick: command + receipt | 131 | 49 | each worker step |
+| Worker brief boilerplate (the skill's brief shape) | 3,942 | 1,460 | each worker, once |
+| Worker report JSON shape | 417 | 154 | each worker, once |
+| Hook hand-over (watcher was down), wrapper around one message | 772 | 286 | rare |
+| Stop refused because no watcher is alive | 625 | 231 | rare |
+| Note on a worker brief with steps but no tick line | 399 | 148 | rare |
+
+The Monitor tool's own notification wrapper around a watcher line is Claude Code's, not counted here; the transcript
+numbers below include it.
+
+### Real world: 16 main sessions and 369 worker transcripts on one machine
+
+From `--transcripts`, usage fields and sizes only. Tokens are context tokens per API call (input + cache write + cache
+read) plus output, summed over calls.
+
+| Main session (the coordinator) | |
+|---|---:|
+| API calls | 3,793 |
+| Chat messages handled (distinct TERMINAL MSG rows) | 192 |
+| API calls per chat message | 19.8 |
+| Mean context per call | 213,156 tokens |
+| Tokens per chat message (all, mostly cache reads) | 4.2 million |
+| Output tokens per chat message | 8,277 |
+| Roundhouse text re-read per chat message | ~312,000 |
+| **Roundhouse share of the main session's context reads** | **7.4%** |
+
+| Workers | |
+|---|---:|
+| API calls per job | 56 |
+| Tokens per job (all, mostly cache reads) | 7.6 million |
+| Output tokens per job | 35,380 |
+| Roundhouse text re-read per job | ~112,000 |
+| **Roundhouse share of a worker's context reads** | **1.5%** |
+
+What the main session's share is made of: the coordinator skill (11 loads, 75,688 tokens loaded), the brief (23,406
+tokens over its starts and compactions), CLI calls (1,228 calls, ~214,000 tokens of command and receipt text, the reply
+text left out), watcher wrappers (~29,000 tokens over 215 events) and hook notes (11, ~2,500 tokens). Each stays in the
+context until the next compaction, so every later call reads it again. Most of that re-reading is cache reads, which
+are billed at a tenth of the input price; cache writes cost 1.25 times the input price and output tokens more than
+input, so the share of the bill is close to the share of tokens above but not the same.
+
+So: a coordinator session carries about 16,000 tokens of Roundhouse text from the start, and in real use about 7% of
+what it reads is Roundhouse's. A worker carries about 1,700 tokens (its brief's boilerplate and the skill-list entry),
+about 1.5% of what it reads.
+
+## How sure these are
+
+- **The token estimate.** Characters / 2.7 is calibrated on this machine's transcripts: the context grew by 2.7-2.8
+  characters a token across a coordinator skill load, and by 2.3 (middle half 2.1-2.4, over 3,023 calls) across large
+  tool results, which are denser. The common rule of thumb of 4 characters a token would undercount by about a third.
+  Expect roughly ±15% on any one item; `--api` gives exact counts.
+- **Chat messages** are counted from TERMINAL MSG rows the session read. Rows read some other way (a hand-typed
+  `curl` of the bridge) are missed, which makes the per-message numbers high.
+- **The main session does more than chat.** It also spawns and tracks workers, reads their reports and runs CLI
+  commands for the board. Tokens per chat message is all of that divided by the messages, not the cost of one reply.
+- **The share is a lower bound on what Roundhouse causes** and an upper bound on what it adds as text. It counts only
+  text Roundhouse puts in the context. It does not count the work its workflow asks for (every job in its own worker,
+  proof before done), which plain Claude Code might do differently or not at all; that is a choice of workflow, not
+  overhead, and cannot be read from transcripts.
+- **One machine, a few weeks.** 16 main sessions, most of them short test sessions; one long session dominates.
+  Rerun on your own transcripts.
+
+## Method
+
+`tools/token-overhead.mjs` measures from the checkout, never from retyped copies:
+
+- The SessionStart text is what `tools/bridge-hook.mjs` prints, run as Claude Code runs it, against a stand-in bridge
+  on a random local port, in a temporary state folder (the caller's `BRIDGE_*` settings are dropped, so a real bridge
+  is never reached). The same run with the watcher marked alive checks that prompts, tool calls and stops get nothing.
+- The watcher line comes from `tools/ear-core.mjs` (`formatRows`), the report shape from `tools/report-result.mjs`,
+  the brief shape and the skill from `claude/skills/coordinator/SKILL.md`.
+- With `--transcripts <dir>` it reads every `*.jsonl` under the folder (worker transcripts are the ones under
+  `subagents/`) and prints only sums: the usage fields of each API call, and the lengths of the texts Roundhouse added
+  (recognised by fixed phrases of the hook, the TERMINAL MSG header, the coordinator skill's name, and Bash calls to
+  `tools/bridge.mjs`). It keeps a running size of the Roundhouse text in the context (reset at each compaction) and adds
+  it at every API call: that is "re-read". No message text is printed or written.
+
+`tests/token-overhead.test.mjs` fails when the main session's fixed overhead grows past 17,578 tokens (home) or
+15,678 (generic), or what every worker carries grows past 1,888: the measured sizes plus 10%. Growing past one is a
+decision: raise the budget in the test and update the table here together.
+
+## Rerun
+
+```
+node tools/token-overhead.mjs                               # fixed + per event
+node tools/token-overhead.mjs --transcripts ~/.claude/projects   # + aggregates from your transcripts
+ANTHROPIC_API_KEY=... node tools/token-overhead.mjs --api   # exact counts from the token-counting API
+```
+
+`--api` uses the token-counting endpoint (`TOKEN_MODEL` picks the model) and never prints the key.

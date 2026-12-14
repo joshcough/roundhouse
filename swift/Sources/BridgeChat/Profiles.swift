@@ -15,12 +15,19 @@ public struct BridgeProfile: Codable, Equatable, Identifiable {
     /// Notifications from this bridge on this device (to-do #329; Settings › Profiles). On unless he turned it off: every
     /// profile's bridge keeps pushing, each push labelled with the profile's name.
     public var push: Bool
+    /// The road he chose (to-do #477); nil: none chosen, `mode` is RoadMode.implied from the rest.
+    public var road: RoadMode?
 
-    public init(id: UUID = UUID(), name: String, url: String = "", token: String = "", viaRelay: Bool = false, pairing: PhoneLink.Stored? = nil, push: Bool = true) {
+    public init(id: UUID = UUID(), name: String, url: String = "", token: String = "", viaRelay: Bool = false, pairing: PhoneLink.Stored? = nil, push: Bool = true,
+                road: RoadMode? = nil) {
         self.id = id; self.name = name; self.url = url; self.token = token; self.viaRelay = viaRelay; self.pairing = pairing; self.push = push
+        self.road = road
     }
 
-    enum CodingKeys: String, CodingKey { case id, name, url, token, viaRelay, pairing, push }
+    /// The road this profile takes: his choice, else automatic for a paired profile with an address of its own (to-do #477).
+    public var mode: RoadMode { road ?? RoadMode.implied(viaRelay: viaRelay, paired: pairing != nil, hasURL: !url.isEmpty) }
+
+    enum CodingKeys: String, CodingKey { case id, name, url, token, viaRelay, pairing, push, road }
     /// A list saved before to-do #329 has no `push`: on.
     public init(from d: Decoder) throws {
         let c = try d.container(keyedBy: CodingKeys.self)
@@ -28,6 +35,7 @@ public struct BridgeProfile: Codable, Equatable, Identifiable {
         url = try c.decode(String.self, forKey: .url); token = try c.decode(String.self, forKey: .token)
         viaRelay = try c.decode(Bool.self, forKey: .viaRelay); pairing = try c.decodeIfPresent(PhoneLink.Stored.self, forKey: .pairing)
         push = try c.decodeIfPresent(Bool.self, forKey: .push) ?? true
+        road = try c.decodeIfPresent(RoadMode.self, forKey: .road)   // a list saved before to-do #477: implied
     }
 
     /// What push registration says about this profile (BridgePush.profile): its id, name, switch and road.
@@ -35,6 +43,10 @@ public struct BridgeProfile: Codable, Equatable, Identifiable {
 
     /// How the board reaches this bridge, in his words: "Relay · ntfy.sh", "Direct · mac.tail1234.ts.net", "Relay · not paired yet".
     public var summary: String {
+        if mode == .auto, let p = pairing {   // to-do #477: "Auto · mac.tail1234.ts.net, else relay ntfy.sh"
+            let host = URL(string: url)?.host ?? (url.isEmpty ? "built-in address" : url)
+            return "Auto · " + host + ", else relay " + (URL(string: p.relay)?.host ?? p.relay)
+        }
         if viaRelay { return "Relay · " + (pairing.flatMap { URL(string: $0.relay)?.host } ?? "not paired yet") }
         let host = URL(string: url)?.host ?? (url.isEmpty ? "built-in address" : url)
         return "Direct · " + host + (pairing != nil ? " · approvals by relay" : "")
@@ -122,6 +134,7 @@ public final class BridgeProfiles: ObservableObject {
         p.token = (defaults.string(forKey: Self.tokenKey) ?? "").trimmingCharacters(in: .whitespacesAndNewlines)
         p.viaRelay = defaults.bool(forKey: relayKey)
         p.pairing = link.paired
+        p.road = defaults.string(forKey: RoadMode.key).flatMap(RoadMode.init(rawValue:))
         if p != list.profiles[i] || store.load() != list { list.profiles[i] = p; persist() }
     }
 
@@ -134,6 +147,7 @@ public final class BridgeProfiles: ObservableObject {
         do { try link.adopt(p.pairing) } catch { self.error = "The pairing for \(p.name) could not be read: pair again."; try? link.adopt(nil) }
         set(Self.urlKey, p.url); set(Self.tokenKey, p.token)
         defaults.set(p.viaRelay, forKey: relayKey)
+        if let r = p.road { defaults.set(r.rawValue, forKey: RoadMode.key) } else { defaults.removeObject(forKey: RoadMode.key) }
         list.active = id
         persist()
         return true
@@ -156,6 +170,16 @@ public final class BridgeProfiles: ObservableObject {
         capture(); list.profiles.append(p); persist(); switchTo(p.id)
         return p
     }
+
+    /// The live profile's road (to-do #477): where the app reads it (UserDefaults), then into its copy. The relay switch
+    /// follows ("Relay only" is the old switch on), so code that reads only the switch still agrees.
+    public func setRoad(_ m: RoadMode) {
+        defaults.set(m.rawValue, forKey: RoadMode.key)
+        defaults.set(m == .relay, forKey: relayKey)
+        capture()
+    }
+    /// The live profile's road as every call reads it now.
+    public var liveMode: RoadMode { RoadMode.live(defaults: defaults, relayKey: relayKey, paired: link.paired != nil) }
 
     /// A profile's notifications switch (to-do #329). Returns whether it changed (the caller tells that bridge).
     @discardableResult

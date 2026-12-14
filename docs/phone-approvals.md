@@ -86,9 +86,10 @@ question cards, and phone approvals. No Tailscale, no LAN. It is off unless both
   its launch agent's environment). Then restart the bridge.
   `--phone-relay-board` alone does nothing.
 - **On the phone:** pair (above), then in the app tap the antenna button on the strip under the board (or **Device relay**
-  on the "This bridge does not serve the app's board" page) and turn on **Use the relay for the board**. With that on, the
-  app no longer reads the bridge's address: every board call goes through the relay, and a capsule on the strip shows
-  prompts waiting for Allow / Deny.
+  on the "This bridge does not serve the app's board" page) and pick the **Road**: **Relay only** (the app no longer
+  reads the bridge's address: every board call goes through the relay), **Automatic** (the address while this network
+  reaches it, else the relay; the strip says **Via relay** while it is on the relay) or **Address only**. A capsule on
+  the strip shows prompts waiting for Allow / Deny.
 
 What the phone may do this way is exactly what the app's board may do on a direct connection (`APP_BOARD_ROUTES` and the
 board's id routes in `bridge/board.mjs`), checked on the phone, again by the bridge (`rpcCheck` in
@@ -194,10 +195,10 @@ neither list, and on any file but a named few that opens its own URLSession.
 
 The other apps built on BridgeChat use the same relay with their own pairing: `AppRelay` (BridgeChat) holds the app's
 PhoneLink (its own Keychain entry, so each app on a device is its own paired device) and its profiles, `AppRelay.install()`
-at launch puts every `BridgeClient` call on the relay while a relay profile is live and paired, and `BridgeConnectionView`
-is the one settings block every app shows: the profiles, **Add profile** → **Pair through relay (scan QR)** or **Direct
-address**, and for a live relay profile its pairing line and the scan sheet. Their native chat window goes through the
-relay too:
+at launch puts every `BridgeClient` call on the live profile's road, and `BridgeConnectionView` is the one settings block
+every app shows: the profiles, **Add profile** → **Pair through relay (scan QR)** or **Direct address**, for a paired
+profile its **Road** and the road in use now, and for a relay profile its pairing line and the scan sheet. Their native
+chat window goes through the relay too:
 
 - **A chat turn** (`POST /v1/chat/completions`). The relay carries no stream, so through it the bridge answers at once,
   202 `{job}`, and the app reads `GET /v1/jobs/<id>` every 1.5 s until the job ends, showing the new text as it comes
@@ -213,6 +214,28 @@ relay too:
 - **Write part** (`/v1/parts`, to-do #443; optional, docs/parts.md): the writers' list, a job's start (its JSON in
   pieces, up to 256 KB), reads, cancel (`DELETE /v1/parts/<id>`, no body) and the kept take. The token alone, as on the
   direct road. A web app gets the same through `board/src/Bridge/AppRelay.js`.
+
+### The automatic road (to-do #477)
+
+A profile may hold both an address and a relay pairing. Its **Road** is **Automatic**, **Address only** or **Relay
+only**; a profile with no choice saved is automatic when it is paired and its address is its own (a direct profile with
+a pairing, or a relay profile with an address typed in), and keeps its one road otherwise (an unpaired profile, or a
+relay profile on the app's built-in address, which may be another Mac). Automatic takes the address while this network
+reaches it, else the relay, the same way in every app: `swift/Sources/BridgeChat/BridgeRoad.swift` for the native apps
+(`BridgeClient` and the Roundhouse app's board, `BoardRelay`) and `createRoads` in `board/src/Bridge/AppRelay.js` for a
+web app.
+
+- Nothing known (the first call, a new address, a changed network) costs one status probe (`GET /v1/status`, 3 s
+  native, 4 s web) before the call. The answer is kept 60 s; a stale answer is used at once and probed again behind it.
+- A call that fails on the address marks it down, so the next calls take the relay. A read, or a chat turn (the bridge
+  keys it by its `x-nr-job`, so a second send is the same turn), goes again through the relay at once; any other send
+  is not sent twice (its caller checks whether it arrived).
+- The native apps watch the network (`NWPathMonitor`): Wi-Fi to cellular, or another Wi-Fi, forgets the answer and
+  probes again.
+- The road in use is shown: under **Road** in `BridgeConnectionView` and the Roundhouse relay sheet, and as **Via relay**
+  on the Roundhouse strip.
+
+Tested in `swift/Tests/BridgeChatTests/BridgeRoadTests.swift` and `tests/app-roads.test.mjs`.
 
 ### Push notifications on the relay
 
@@ -316,7 +339,8 @@ app's native ones, `tests/fixtures/parity/app-native-routes.json`; anything else
 nowhere), and a chat turn goes as the bridge wants it through the relay (202 with its job, then the job read every
 1.5 s) but comes back to the caller as the SSE stream the direct road sends, so the app's streaming code is unchanged.
 The chat turn's `x-nr-song` and `x-nr-job` ride in the rpc as fields (`rpc(..., fields)`). Tested in
-`tests/app-relay.test.mjs`.
+`tests/app-relay.test.mjs`. To pick the road per call (the address at home, the relay away), hand the calls to
+`createRoads({direct, relay, mode, probeUrl})` instead (above, "The automatic road").
 
 | Who | Can | Cannot |
 |---|---|---|

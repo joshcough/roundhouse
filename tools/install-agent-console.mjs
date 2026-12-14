@@ -1,7 +1,7 @@
 #!/usr/bin/env node
 // tools/install-agent-console.mjs: Roundhouse's installer, docs/install.md as one command. Run it through tools/install-agent-console.sh (which
 // checks macOS and node first); tools/uninstall-agent-console.sh runs it with --uninstall.
-//   install:   [--src DIR] [--code DIR] [--config-dir DIR] [--port N] [--label L] [--state DIR] [--from BASE] [--token T] [--yes] [--dry-run] [--check-chat] [--with-home-bridge]
+//   install:   [--src DIR] [--code DIR] [--config-dir DIR] [--port N] [--label L] [--state DIR] [--from BASE] [--token T] [--yes] [--dry-run] [--check-chat] [--with-home-bridge] [--no-dev-skills]
 //   uninstall: --uninstall [--config-dir DIR] [--keep-state] [--yes] [--dry-run]
 // Every change is shown first and waits for a yes (--yes answers yes); --dry-run shows every step and changes nothing.
 // A second run finds what is done and changes nothing. What a run adds is written to <config-dir>/agent-console-install.json
@@ -35,7 +35,7 @@ const DOMAIN = `gui/${UID}`;
 const DEFAULT_CONFIG = configDir({env: {}, home: HOME}); // the default profile's config dir (tools/bridge-target.mjs)
 const CONFIG = flag("--config-dir") ? tilde(flag("--config-dir")) : configDir({home: HOME});
 const MANIFEST = path.join(CONFIG, "agent-console-install.json");
-const KNOWN = new Set(["--src", "--code", "--config-dir", "--port", "--label", "--state", "--from", "--token", "--yes", "--dry-run", "--check-chat", "--with-home-bridge", "--uninstall", "--keep-state", "-h", "--help"]);
+const KNOWN = new Set(["--src", "--code", "--config-dir", "--port", "--label", "--state", "--from", "--token", "--yes", "--dry-run", "--check-chat", "--with-home-bridge", "--no-dev-skills", "--uninstall", "--keep-state", "-h", "--help"]);
 
 if (has("-h") || has("--help")) { console.log(fs.readFileSync(fileURLToPath(import.meta.url), "utf8").split("\n").slice(1, 8).map(l => l.replace(/^\/\/ ?/, "")).join("\n")); process.exit(0); }
 for (const a of argv) if (a.startsWith("-") && !KNOWN.has(a)) { console.error(`unknown option ${a} (--help lists them)`); process.exit(2); }
@@ -49,7 +49,7 @@ const readJson = f => { try { return JSON.parse(fs.readFileSync(f, "utf8")); } c
 const sha = s => crypto.createHash("sha256").update(s).digest("hex");
 const fileSha = f => { try { return sha(fs.readFileSync(f)); } catch { return null; } };
 // install.sh's own checksum of a skill folder (names + contents, without its .installed-sum), so the two agree
-const dirSum = d => run("bash", ["-c", 'cd "$1" && find . -type f ! -name .installed-sum | LC_ALL=C sort | while IFS= read -r f; do shasum -a 256 "$f"; done | shasum -a 256 | cut -d" " -f1', "_", d]).stdout.trim();
+const dirSum = d => run("bash", ["-c", 'cd "$1" && find . -type f ! -name .installed-sum ! -name .installed-from | LC_ALL=C sort | while IFS= read -r f; do shasum -a 256 "$f"; done | shasum -a 256 | cut -d" " -f1', "_", d]).stdout.trim();
 const listening = port => new Promise(resolve => {
   const s = net.connect({host: "127.0.0.1", port});
   const done = v => { s.destroy(); resolve(v); };
@@ -174,6 +174,20 @@ if (UNINSTALL) {
     if (!untouched) { kept.push(`${it.path} (edited since the install; kept)`); continue; }
     if (!await change(`Delete ${it.path}`, "", async () => { fs.rmSync(it.path, {recursive: true, force: true}); delete m.created[key]; saveManifest(); })) { close(); process.exit(1); }
   }
+  // the dev skills and their agents (to-do #535), one entry each, under the same rule
+  for (const key of ["skills", "agents"]) {
+    for (const it of ((m.created && m.created[key]) || []).slice()) {
+      const drop = () => { m.created[key] = m.created[key].filter(x => x.path !== it.path); saveManifest(); };
+      if (!exists(it.path)) { if (!DRY) drop(); continue; }
+      const isDir = fs.statSync(it.path).isDirectory(), now = isDir ? dirSum(it.path) : fileSha(it.path);
+      const untouched = now === it.sum || (isDir && exists(path.join(it.path, ".installed-sum")) && fs.readFileSync(path.join(it.path, ".installed-sum"), "utf8").trim() === now);
+      if (!untouched) { kept.push(`${it.path} (edited since the install; kept)`); continue; }
+      if (!await change(`Delete ${it.path}`, "", async () => { fs.rmSync(it.path, {recursive: true, force: true}); drop(); })) { close(); process.exit(1); }
+    }
+  }
+  // install.sh's checksum list for the agents goes once no agent is left beside it
+  const agentsDir = path.join(CONFIG, "agents"), sums = path.join(agentsDir, ".roundhouse-installed");
+  if (!DRY && exists(sums) && fs.readdirSync(agentsDir).every(f => f === ".roundhouse-installed") && ((m.created && m.created.dirs) || []).includes(agentsDir)) fs.rmSync(sums);
   if (m.created && m.created.hookJsonReplaced) {
     const r = m.created.hookJsonReplaced;
     if (exists(r.path) && fileSha(r.path) === r.sum) {
@@ -214,6 +228,7 @@ if (UNINSTALL) {
   const c = m.created || {};
   const left = [m.agent && "the launch agent", m.settings && "settings.json entries",
     ...["skill", "priorities", "coordinatorMd", "hookJson", "hookJsonReplaced"].filter(k => c[k] && exists(c[k].path)).map(k => c[k].path),
+    ...["skills", "agents"].flatMap(k => (c[k] || []).filter(x => exists(x.path)).map(x => x.path)),
     ...(c.state && exists(c.state) ? [c.state] : []),
     ...(m.cloned || []).filter(n => exists(path.join(m.src, n))).map(n => path.join(m.src, n))].filter(Boolean);
   const dirs = (c.dirs || []).filter(exists).sort((a, b) => b.length - a.length);
@@ -380,31 +395,47 @@ if (!stopped) {
   }
 }
 
-// ---- 3. the coordinator skill ----
+// ---- 3. the coordinator skill, and the dev skills with their agents (to-do #535; --no-dev-skills leaves those out) ----
 if (!stopped) {
-  say("\n3. The coordinator skill");
+  const NODEV = has("--no-dev-skills");
+  say(NODEV ? "\n3. The coordinator skill" : "\n3. The coordinator skill and the dev skills (build-loop, review-loop)");
   const skillsRepo = path.join(ROOT, "claude");
+  const names = ["coordinator", ...(NODEV ? [] : ["build-loop", "review-loop", "_loop"])].filter(n => exists(path.join(skillsRepo, "skills", n)));
+  const agentFiles = NODEV || !exists(path.join(skillsRepo, "agents")) ? [] : fs.readdirSync(path.join(skillsRepo, "agents")).filter(f => f.endsWith(".md"));
   const skillDir = path.join(CONFIG, "skills/coordinator"), prio = path.join(CONFIG, "priorities.yml"), coord = path.join(CONFIG, "coordinator.md");
-  const repoSkill = path.join(skillsRepo, "skills/coordinator");
-  const sameSkill = exists(skillDir) && exists(repoSkill) && ok("diff", ["-rq", "-x", ".installed-sum", repoSkill, skillDir]);
-  if (sameSkill && exists(coord)) done(`coordinator skill and coordinator.md are in ${CONFIG}`);
+  const sameDir = n => { const d = path.join(CONFIG, "skills", n), r = path.join(skillsRepo, "skills", n); return exists(d) && ok("diff", ["-rq", "-x", ".installed-sum", "-x", ".installed-from", r, d]); };
+  const sameAgent = f => { const d = path.join(CONFIG, "agents", f); return exists(d) && fileSha(d) === fileSha(path.join(skillsRepo, "agents", f)); };
+  const differing = names.filter(n => exists(path.join(CONFIG, "skills", n)) && !sameDir(n));
+  if (names.every(sameDir) && agentFiles.every(sameAgent) && exists(coord)) done(`${names.filter(n => !n.startsWith("_")).join(", ")} ${names.length > 1 ? "skills" : "skill"}${agentFiles.length ? ", their agents" : ""} and coordinator.md are in ${CONFIG}`);
   else {
-    const notes = [`CLAUDE_CONFIG_DIR=${CONFIG} ${skillsRepo}/tools/install.sh --config generic coordinator`];
-    if (exists(skillDir) && exists(repoSkill) && !sameSkill) notes.push(`${skillDir} differs from the repo (- installed, + repo):\n` + (run("diff", ["-ru", skillDir, repoSkill]).stdout || "").trim());
+    const args = ["--config", "generic", ...(NODEV ? ["--no-dev-skills"] : []), ...names];
+    const notes = [`CLAUDE_CONFIG_DIR=${CONFIG} ${skillsRepo}/tools/install.sh ${args.join(" ")}`];
+    for (const n of differing) notes.push(`${path.join(CONFIG, "skills", n)} differs from the repo (- installed, + repo):\n` + (run("diff", ["-ru", "-x", ".installed-sum", "-x", ".installed-from", path.join(CONFIG, "skills", n), path.join(skillsRepo, "skills", n)]).stdout || "").trim());
+    if (agentFiles.length) notes.push(`copies the agents ${agentFiles.join(", ")} to ${path.join(CONFIG, "agents")}`);
     if (!exists(coord)) notes.push(`creates ${coord}, with bridge_cli: node ${CLI} --port ${PORT}; fill in its ## Repos and ## Dispatch`);
-    await change(exists(skillDir) ? "Update the coordinator skill" : "Install the coordinator skill", notes.join("\n"), async () => {
+    await change(exists(skillDir) ? "Update the coordinator skill" + (NODEV ? "" : " and the dev skills") : "Install the coordinator skill" + (NODEV ? "" : " and the dev skills"), notes.join("\n"), async () => {
       const before = {skill: exists(skillDir), prio: exists(prio), coord: exists(coord), skills: exists(path.join(CONFIG, "skills"))};
+      const had = new Set([...names.map(n => path.join(CONFIG, "skills", n)), ...agentFiles.map(f => path.join(CONFIG, "agents", f))].filter(exists));
       noteDir(path.join(CONFIG, "skills"));
+      if (agentFiles.length) noteDir(path.join(CONFIG, "agents"));
       saveManifest();
       const env = {...process.env, CLAUDE_CONFIG_DIR: CONFIG};
-      delete env.CLAUDE_SKILLS_DIR; delete env.CLAUDE_PRIORITIES; delete env.CLAUDE_COORDINATOR_CONFIG;
-      const r = run("bash", [path.join(skillsRepo, "tools/install.sh"), "--config", "generic", "coordinator"], {env, stdio: ["ignore", "inherit", "inherit"]});
-      if (r.status !== 0) fail(`install.sh stopped (exit ${r.status}). If it says ${skillDir} was edited by hand, bring that edit into the repo or move the folder away, then run again.`);
+      delete env.CLAUDE_SKILLS_DIR; delete env.CLAUDE_PRIORITIES; delete env.CLAUDE_COORDINATOR_CONFIG; delete env.CLAUDE_AGENTS_DIR;
+      const r = run("bash", [path.join(skillsRepo, "tools/install.sh"), ...args], {env, stdio: ["ignore", "inherit", "inherit"]});
+      if (r.status !== 0) fail(`install.sh stopped (exit ${r.status}). If it says a skill or agent was edited by hand, bring that edit into the repo or move it away, then run again.`);
       if (!before.coord && exists(coord)) {
         const t = fs.readFileSync(coord, "utf8");
         fs.writeFileSync(coord, /^bridge_cli:.*$/m.test(t) ? t.replace(/^bridge_cli:.*$/m, `bridge_cli: node ${CLI} --port ${PORT}`) : t);
       }
       if (!before.skill) manifest.created.skill = {path: skillDir, sum: dirSum(skillDir)};
+      for (const n of names.filter(n => n !== "coordinator")) {
+        const d = path.join(CONFIG, "skills", n);
+        if (!had.has(d) && exists(d)) (manifest.created.skills ||= []).push({path: d, sum: dirSum(d)});
+      }
+      for (const f of agentFiles) {
+        const d = path.join(CONFIG, "agents", f);
+        if (!had.has(d) && exists(d)) (manifest.created.agents ||= []).push({path: d, sum: fileSha(d)});
+      }
       if (!before.prio && exists(prio)) manifest.created.priorities = {path: prio, sum: fileSha(prio)};
       if (!before.coord && exists(coord)) manifest.created.coordinatorMd = {path: coord, sum: fileSha(coord)};
       saveManifest();

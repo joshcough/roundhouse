@@ -64,27 +64,33 @@ test("Utils/Meta.js reads the key once and removes its meta element (code review
   assert.match(read("bridge/board/board.js"), /\.remove\(\)/, "the committed bundle has the removal");
 });
 
-test("CI: every job on a push to main, on every pull request and by hand; the Swift jobs whenever Swift code changes (to-do #317)", () => {
+test("CI: every job on a push to main, on every pull request and by hand; each Swift job whenever what it reads changes (to-do #317, #363)", () => {
   const yml = read(".github/workflows/test.yml");
   const on = yml.split("jobs:")[0];
   assert.match(on, /push: \{ branches: \[main\] \}/);
   assert.match(on, /workflow_dispatch:/);
   assert.match(on, /pull_request:/);
   assert.doesNotMatch(on, /schedule:/);
+  assert.match(on, /cancel-in-progress: true/, "a newer push to the same branch cancels the older run");
   assert.match(yml, /\n  board:\n/, "the board is rebuilt and compared with bridge/board/");
   assert.match(yml, /git diff --exit-code -- \.\.\/bridge\/board/);
-  // Never again "only by hand": the Swift jobs hang on the changes job alone, and it watches swift/, app/ and the vendor
-  // sync's inputs (PRs #11-#18 changed Swift with no Swift build in CI).
+  // Never again "only by hand": the Swift jobs hang on the changes job alone, and each output watches what its job reads
+  // (PRs #11-#18 changed Swift with no Swift build in CI).
   assert.doesNotMatch(yml, /inputs\.swift/);
   const job = name => yml.split(`\n  ${name}:\n`)[1]?.split(/\n  [a-z-]+:\n/)[0] ?? "";
-  for (const name of ["swift", "ios-app"]) {
-    assert.match(job(name), /needs: changes\n\s+if: needs\.changes\.outputs\.swift == 'true'\n/, `${name} runs on every Swift change`);
+  for (const [name, out] of [["swift", "swift"], ["swift-vendor", "vendor"], ["ios-app", "app"]]) {
+    assert.match(job(name), new RegExp(`needs: changes\\n\\s+if: needs\\.changes\\.outputs\\.${out} == 'true'\\n`), `${name} runs when ${out} changes`);
     assert.match(job(name), /runs-on: macos-/);
   }
-  for (const dir of ["swift/", "app/", "bridge/board/", "tests/fixtures/", "tests/contract/"])
-    assert.ok(job("changes").includes(dir.replace(/\./g, "\\.")), `the changes job watches ${dir}`);
-  assert.match(job("swift"), /bridgechat-sync\.sh --check/);
-  assert.match(job("swift"), /run: swift test\n\s+working-directory: swift\n/);
+  const changes = job("changes");
+  for (const [out, dir] of [["swift", "swift/"], ["swift", "tests/fixtures/"], ["swift", "tests/contract/"], ["vendor", "app/vendor/"], ["app", "app/"]])
+    assert.ok(changes.split("\n").some(l => l.includes(`watch ${out} `) && l.includes(dir)), `the changes job's ${out} watches ${dir}`);
+  assert.match(changes, /workflows\/test\\\.yml/, "a change to this workflow runs every job");
+  assert.match(changes, /workflow_dispatch \] \|\| ! git cat-file/, "by hand, or with no usable base: every job");
+  assert.match(job("swift"), /run: swift test\n\s+working-directory: swift(\n|$)/);
+  assert.match(job("swift-vendor"), /bridgechat-sync\.sh --check/);
+  assert.match(job("swift-vendor"), /run: swift test\n\s+working-directory: app\/vendor\/BridgeChat(\n|$)/);
+  assert.match(job("ios-app"), /bridgechat-sync\.sh --check/, "the vendor check runs on every app change");
   assert.match(job("ios-app"), /\.\.\/tools\/unittest\.sh/, "the app's unit tests run on a simulator (to-do #316)");
 });
 

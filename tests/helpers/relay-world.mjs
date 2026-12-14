@@ -89,10 +89,12 @@ export function bridgeOn(t, {dir, relayUrl, env = {}}) {
 }
 
 // ---- the phone (software keys; the app's are in the Secure Enclave), paired by planting the bridge's pairing file
-export function plantPairing(state, phone) {
+// One phone: the single-device file of before (the bridge reads it as a list of one); several: {v: 2, devices}.
+export function plantPairing(state, ...phones) {
   mkdirSync(path.join(state, "phone-relay"), {recursive: true, mode: 0o700});
-  writeFileSync(path.join(state, "phone-relay", "pairing.json"), JSON.stringify({v: 1, key: R.b64u(phone.ch.key), toPhone: phone.ch.toPhone, toBridge: phone.ch.toBridge, pid: phone.ch.pid,
-    device: phone.device, approve: phone.approve, name: "iPad", code: phone.code, pairedAt: Date.now(), lastUsedAt: Date.now()}), {mode: 0o600});
+  const all = phones.map((phone, i) => ({v: 1, key: R.b64u(phone.ch.key), toPhone: phone.ch.toPhone, toBridge: phone.ch.toBridge, pid: phone.ch.pid,
+    device: phone.device, approve: phone.approve, name: phone.name || (i ? "iPhone" : "iPad"), code: phone.code, pairedAt: Date.now(), lastUsedAt: Date.now()}));
+  writeFileSync(path.join(state, "phone-relay", "pairing.json"), JSON.stringify(all.length === 1 ? all[0] : {...all[0], v: 2, devices: all}), {mode: 0o600});
 }
 
 // The app's PhoneLink, by release. Both: a listener on the phone's topic opened with since = cursor (or 10 minutes back),
@@ -103,12 +105,12 @@ export const RELEASES = {
   f0545b47: {pv: null, maxParts: 96, thumbs: false},
   current: {pv: R.PROTOCOL, maxParts: R.RPC_LONG_CHUNKS, thumbs: true},
 };
-export function phoneApp(relayUrl, {release = "current", timeoutMs = 25000, reconnectOnTimeout = release !== "f0545b47"} = {}) {
+export function phoneApp(relayUrl, {release = "current", timeoutMs = 25000, reconnectOnTimeout = release !== "f0545b47", name} = {}) {
   const rel = RELEASES[release];
   const dev = crypto.generateKeyPairSync("ec", {namedCurve: "P-256"}), appr = crypto.generateKeyPairSync("ec", {namedCurve: "P-256"}), x = R.x25519Pair();
   const x963 = k => { const j = k.export({format: "jwk"}); return R.b64u(Buffer.concat([Buffer.from([4]), Buffer.from(j.x, "base64url"), Buffer.from(j.y, "base64url")])); };
   const sign = (key, text) => R.b64u(crypto.sign("sha256", Buffer.from(text), {key, dsaEncoding: "ieee-p1363"}));
-  const ph = {release, device: x963(dev.publicKey), approve: x963(appr.publicKey), ch: R.channelKeys(crypto.randomBytes(32), crypto.randomBytes(32)), heard: [], live: false, timeouts: 0};
+  const ph = {release, name, device: x963(dev.publicKey), approve: x963(appr.publicKey), ch: R.channelKeys(crypto.randomBytes(32), crypto.randomBytes(32)), heard: [], live: false, timeouts: 0};
   ph.code = R.pairCode(R.b64u(x.pub), ph.device, ph.approve);
   const envelope = (type, body) => {
     const env = {v: 1, type, id: R.b64u(crypto.randomBytes(16)), t: Date.now(), body: {}, bodyJson: JSON.stringify(body)};

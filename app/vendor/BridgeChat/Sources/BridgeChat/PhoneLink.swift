@@ -20,9 +20,9 @@ public final class PhoneLink: ObservableObject {
     @Published public private(set) var prompts: [PhoneRelay.Prompt] = []
     @Published public private(set) var pairingCode: String?   // shown while the Mac waits for it to be typed
     @Published public var note: String = ""
-    /// The bridge answered "Update the app" (426 update-app, or an answer in a newer protocol than this app reads): the
-    /// shell says so, instead of "Bridge not answering" (to-do #333).
-    @Published public private(set) var updateNeeded = false
+    /// A prompt this device was showing that closed elsewhere (another paired device or the Mac answered first; to-do
+    /// #341): "Allowed on iPhone". Shown under the list until the next prompt comes.
+    @Published public private(set) var handledElsewhere: String?
 
     let store: PhoneLinkStore
     let makeSigner: (_ biometry: Bool) throws -> (PhoneSigner, Data)
@@ -97,7 +97,9 @@ public final class PhoneLink: ObservableObject {
         let nm = String(name.unicodeScalars.filter { $0.isASCII && $0.value >= 0x20 && $0.value < 0x7f }.map(Character.init).prefix(32))
         let id = PhoneRelay.randomId(), t = PhoneRelay.nowMs()
         let asig = try approve.sign(Data(PhoneRelay.pairSigText(id: id, t: t, x: xs, device: ds, approve: aps, name: nm).utf8))
-        let body: [String: Any] = ["x": xs, "device": ds, "approve": aps, "name": nm, "asig": PhoneRelay.b64u(asig)]
+        var body: [String: Any] = ["x": xs, "device": ds, "approve": aps, "name": nm, "asig": PhoneRelay.b64u(asig)]
+        // pairing again with the same bridge: the bridge drops this device's old pairing, so no stale twin stays (to-do #341)
+        if let old = paired, old.relay == p.relay { body["replaces"] = old.channel.pid }
         let since = String(Int(now().timeIntervalSince1970) - 5)
         try await transport(p.relay).post(pk.topic, try PhoneRelay.envelope(pk.key, type: "pair", body: body, device: device, t: t, id: id))
         let code = PhoneRelay.pairCode(x: x.publicKey.rawRepresentation, device: device.publicKeyX963, approve: approve.publicKeyX963)
@@ -152,12 +154,6 @@ public final class PhoneLink: ObservableObject {
         listenRetryAt = now().addingTimeInterval(min(60, pow(2, Double(min(6, listenFails - 1)))))
     }
     func stopListening() { listener?.cancel(); listener = nil; listenToken = nil; live = false; fresh.removeAll() }
-    /// The listener heard nothing for a call: closed and opened again now (no back-off: it was not refused), and every
-    /// cached read is asked again (a `changed` may have been missed while it was deaf).
-    public func reopenListener() {
-        stopListening(); watchSentAt = .distantPast; listenRetryAt = .distantPast
-        startListening()
-    }
 
     /// One read of the phone's topic: prompts, closed cards and the board's answers. One read at a time (the cursor is shared).
     func pollChannel() async throws {
@@ -173,13 +169,12 @@ public final class PhoneLink: ObservableObject {
         guard let s = paired else { return }
         cursor = id
         switch PhoneRelay.read(SymmetricKey(data: s.channel.key), body) {
-        case .prompt(let pr)?: if !closed.contains(pr.ask) && !prompts.contains(where: { $0.ask == pr.ask }) { prompts.append(pr) }
-        case .closed(let ask)?: closed.insert(ask); prompts.removeAll { $0.ask == ask }
+        case .prompt(let pr)?: if !closed.contains(pr.ask) && !prompts.contains(where: { $0.ask == pr.ask }) { prompts.append(pr); handledElsewhere = nil }
+        case .closed(let ask, let status, let by)?:
+            // still on screen here: this device did not answer it, so say who did
+            if prompts.contains(where: { $0.ask == ask }) { handledElsewhere = Self.handledText(status: status, by: by) }
+            closed.insert(ask); prompts.removeAll { $0.ask == ask }
         case .rpcReply(let part)?: rpcPart(part)
-        case .rpcTooNew(let rid)?:
-            updateNeeded = true
-            if let w = rpcWaiting.removeValue(forKey: rid) { w.cont.resume(returning: Self.updateApp) }
-            else { if tooNewEarly.count >= 32 { tooNewEarly.removeAll() }; tooNewEarly.insert(rid) }   // came before its call waits
         case .changed(let paths)? where paths.contains("*"):
             fresh.removeAll(); watchSentAt = .distantPast
         case .changed(let paths)?:
@@ -214,7 +209,7 @@ public final class PhoneLink: ObservableObject {
         }
         sentCalls += 1
         let rid = PhoneRelay.randomId()
-        var b: [String: Any] = ["rid": rid, "method": method, "path": path, "app": app, "pv": PhoneRelay.protocolVersion]
+        var b: [String: Any] = ["rid": rid, "method": method, "path": path, "app": app]
         if let body { b["body"] = body }
         if method == "GET", let c = rpcCache[path] { b["etag"] = c.etag }
         let env = try PhoneRelay.envelope(SymmetricKey(data: s.channel.key), type: "rpc", body: b, device: deviceSigner!)
@@ -229,7 +224,7 @@ public final class PhoneLink: ObservableObject {
         guard let s = paired else { throw PhoneRelay.Failure.notPaired }
         if deviceSigner == nil { deviceSigner = try loadSigner(s.deviceKey) }
         let rid = PhoneRelay.randomId(), split = PhoneRelay.rpcSplit(rid: rid, data: bytes, type: type)
-        var b: [String: Any] = ["rid": rid, "method": method, "path": path, "app": app, "pv": PhoneRelay.protocolVersion]
+        var b: [String: Any] = ["rid": rid, "method": method, "path": path, "app": app]
         b.merge(split.head) { _, new in new }
         let key = SymmetricKey(data: s.channel.key), relay = transport(s.relay)
         try await postPatiently(relay, s.channel.toBridge, try PhoneRelay.envelope(key, type: "rpc", body: b, device: deviceSigner!))
@@ -258,7 +253,6 @@ public final class PhoneLink: ObservableObject {
     /// returns) are taken from `early`.
     func reply(_ rid: String, path: String) async throws -> RpcAnswer {
         try await withCheckedThrowingContinuation { cont in
-            if tooNewEarly.remove(rid) != nil { return cont.resume(returning: Self.updateApp) }
             rpcWaiting[rid] = RpcWait(cont: cont, path: path, deadline: now().addingTimeInterval(Self.isPicture(path) ? rpcPictureTimeout : rpcTimeout))
             for p in early.removeValue(forKey: rid) ?? [] { rpcPart(p) }
             if rpcWaiting[rid] != nil { pump() }
@@ -266,9 +260,6 @@ public final class PhoneLink: ObservableObject {
     }
     /// Answers to calls not yet waiting (at most 32 calls' worth; a stray one is dropped with the rest).
     var early: [String: [PhoneRelay.RpcPart]] = [:]
-    /// Calls whose answer came in a protocol newer than this app reads, before the call waited for it.
-    var tooNewEarly = Set<String>()
-    static let updateApp = RpcAnswer(status: 426, type: "application/json", body: PhoneRelay.updateAppBody)
 
     /// Change the bridge's settings or restart it (to-do #290; bridge/phonerelay.mjs adminCheck): signed by the approve key,
     /// so Face ID asks first, never the device key alone. op "settings" with the change ({key: value | NSNull}), or
@@ -284,10 +275,7 @@ public final class PhoneLink: ObservableObject {
         return try await reply(rid, path: "")
     }
 
-    /// Reads the phone's topic often while a board call waits, and stops when none does. A call that times out while the
-    /// listener says it is open means the listener hears nothing (it died quietly: the iPad slept, the network moved, the
-    /// relay dropped it): it is closed and opened again at once, and the topic is read meanwhile (to-do #333), so the next
-    /// call is answered instead of every call timing out until the app is restarted.
+    /// Reads the phone's topic often while a board call waits, and stops when none does.
     func pump() {
         guard !pumping else { return }
         pumping = true
@@ -295,9 +283,7 @@ public final class PhoneLink: ObservableObject {
             defer { pumping = false }
             while !rpcWaiting.isEmpty {
                 if !live { try? await pollChannel() }
-                var expired = false
-                for (rid, w) in rpcWaiting where now() > w.deadline { rpcWaiting[rid] = nil; expired = true; w.cont.resume(throwing: PhoneRelay.Failure.timedOut) }
-                if expired, live { reopenListener() }
+                for (rid, w) in rpcWaiting where now() > w.deadline { rpcWaiting[rid] = nil; w.cont.resume(throwing: PhoneRelay.Failure.timedOut) }
                 if rpcWaiting.isEmpty { break }
                 try? await Task.sleep(nanoseconds: UInt64(rpcPollEvery * 1_000_000_000))
             }
@@ -325,7 +311,6 @@ public final class PhoneLink: ObservableObject {
         }
         guard let data = PhoneRelay.rpcJoin(Array(w.parts.values)) else { return w.cont.resume(throwing: PhoneRelay.Failure.badReply) }
         let a = RpcAnswer(status: p.status, type: p.type, body: data)
-        if p.status == 426 { updateNeeded = true }
         // the board's JSON reads only (never a picture), at most 32 paths
         if !w.path.isEmpty, p.status == 200, !p.etag.isEmpty, !w.path.hasPrefix("/v1/images/"), !w.path.hasPrefix("/v1/shots/") {
             if rpcCache[w.path] == nil, rpcCache.count >= 32 { rpcCache.removeAll(); fresh.removeAll() }
@@ -347,6 +332,12 @@ public final class PhoneLink: ObservableObject {
         closed.insert(prompt.ask); prompts.removeAll { $0.ask == prompt.ask }
     }
 
+    /// The words for a prompt that closed elsewhere: "Allowed on iPhone", "Denied on the Mac", "Expired".
+    nonisolated static func handledText(status: String, by: String) -> String {
+        let word = ["allowed": "Allowed", "denied": "Denied", "expired": "Expired", "gone": "Gone: Claude stopped asking"][status] ?? "Answered"
+        return by.isEmpty || status == "expired" || status == "gone" ? word : word + " on " + by
+    }
+
     /// Gives up on a pairing the Mac has not confirmed: nothing was stored, so the sheet shows "Scan" again.
     public func cancelPairing() { pending = nil; pairingCode = nil }
 
@@ -361,7 +352,7 @@ public final class PhoneLink: ObservableObject {
 
     public func forget() {
         stopListening(); watchSentAt = .distantPast; early = [:]
-        store.clear(); paired = nil; pending = nil; pairingCode = nil; prompts = []; cursor = nil; rpcCache = [:]; deviceSigner = nil; updateNeeded = false
+        store.clear(); paired = nil; pending = nil; pairingCode = nil; prompts = []; cursor = nil; rpcCache = [:]; deviceSigner = nil
         for (_, w) in rpcWaiting { w.cont.resume(throwing: PhoneRelay.Failure.notPaired) }
         rpcWaiting = [:]
     }

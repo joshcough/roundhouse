@@ -120,6 +120,27 @@ final class PhoneRelayTests: XCTestCase {
 
         let cut = PhoneRelay.Prompt(ask: "c3", kind: "", tool: "", what: "", command: "", reason: "", repo: "", worker: "", expiresAt: later, allowable: false, ph: "x")
         do { try await link.answer(cut, allow: true); XCTFail("an Allow of a cut prompt") } catch {}
+
+        // several devices (to-do #341): a card on screen here that another device answered first goes, and says who
+        relay.add(ch.toPhone, out("prompt", ["ask": "card-4", "tool": "Bash", "expiresAt": later, "allowable": true]))
+        await link.refresh()
+        XCTAssertEqual(link.prompts.map(\.ask), ["card-4"]); XCTAssertNil(link.handledElsewhere)
+        relay.add(ch.toPhone, out("closed", ["ask": "card-4", "status": "allowed", "by": "iPad"]))
+        relay.add(ch.toPhone, out("closed", ["ask": "card-1", "status": "allowed", "by": "Test"]))   // answered here: not "elsewhere"
+        await link.refresh()
+        XCTAssertTrue(link.prompts.isEmpty)
+        XCTAssertEqual(link.handledElsewhere, "Allowed on iPad")
+        XCTAssertEqual(PhoneLink.handledText(status: "denied", by: "the Mac"), "Denied on the Mac")
+        XCTAssertEqual(PhoneLink.handledText(status: "expired", by: ""), "Expired")
+        XCTAssertEqual(PhoneLink.handledText(status: "allowed", by: ""), "Allowed", "an older bridge names no one")
+        // pairing again with the same bridge names the old pairing, so the bridge keeps no stale twin
+        let secret2 = Data((0..<32).map { UInt8(255 - $0) })
+        _ = try await link.pair(scanned: "rhpair1:\(PhoneRelay.b64u(secret2)):\(PhoneRelay.b64u(bridgeX.publicKey.rawRepresentation)):https://relay.test", name: "Test")
+        let pk2 = PhoneRelay.pairKeys(secret: secret2)
+        let plain2 = try XCTUnwrap(PhoneRelay.open(pk2.key, .toBridge, relay.topics[pk2.topic]!.last!))
+        let b2 = try JSONSerialization.jsonObject(with: Data(((try JSONSerialization.jsonObject(with: plain2) as! [String: Any])["bodyJson"] as! String).utf8)) as! [String: Any]
+        XCTAssertEqual(b2["replaces"] as? String, ch.pid)
+        link.cancelPairing()
         link.forget()
         XCTAssertNil(link.paired); XCTAssertTrue(store.cleared)
     }

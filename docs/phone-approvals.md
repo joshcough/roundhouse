@@ -17,7 +17,7 @@ read an old pairing, and the board's Settings say phone approvals are off.
   start the bridge with `--phone-relay on`, or set `BRIDGE_PHONE_RELAY=on` in its launch agent's environment, and
   restart it.)
 - **Off:** untick it there and restart. Any value other than 1/on/true/yes is off. An old pairing stays on disk but is
-  not read. To remove it, use **Forget device** on the board or delete `<state>/phone-relay/`.
+  not read. To remove one, use its **Forget** button on the board, or delete `<state>/phone-relay/` to remove them all.
 - **Relay:** `https://ntfy.sh` by default (no account needed). **Relay address** under Bridge (or `--phone-relay-url`,
   or `BRIDGE_PHONE_RELAY_URL`) points it at any ntfy-compatible server, for example one you host. It must be `https://`.
 
@@ -28,6 +28,32 @@ read an old pairing, and the board's Settings say phone approvals are off.
 3. The Mac shows its own dialog. Type the phone's code there. Only an exact match pairs.
 
 The board then says "Paired with <device> (code ...)". A pairing that goes unused for 30 days stops working.
+
+## Several devices
+
+Pair your iPhone and your iPad (up to 8 devices) the same way: **Pair another device** adds one, and the ones already
+paired stay paired. Each device has its own channel (its own key exchange, key, relay topics and pairing id), so one
+device never reads another's messages and the bridge answers each device's calls on its own topic.
+
+- **Settings > Devices** on the Mac's board lists each device with its name and code, when the bridge last heard from it,
+  and its own **Forget**. The app's Settings (under Bridge) shows the same list, marks "this device", and can forget any
+  of them; that asks for Face ID, like a setting change (an `admin` message, op `forget`).
+- **Every prompt goes to every paired device.** The first good answer (Face ID) decides it. The other devices are told
+  it closed and who answered ("Allowed on iPhone"), and an answer that comes later is only logged (`late` in the
+  bridge's card log, with the device's name). Each device's answer is bound to the exact prompt *it* was sent and
+  signed by *its* approve key, so one device's answer never counts for another.
+- If one device's message cannot reach the relay, the others still get the prompt. A prompt that only the devices can
+  decide falls back to the Mac only when none of them got it.
+- **The app over the relay** works from each device on its own: each watches the board on its own (`watch` and `changed`
+  per device). Each device adds its own requests to the relay's count, and the board shows them added up.
+- **A chat message** sent from a device through the relay records the device's name (`via` on the row in
+  `<state>/terminal.json`, and "(via iPhone)" in the bridge's log).
+- **Pairing the same device again** (for example after reinstalling the app) replaces its old entry: the app sends the
+  old pairing id (`replaces`), and the bridge drops that one. An older app does not, so its old entry stays until you
+  forget it or it goes unused for 30 days. At 8 devices, pairing another forgets the one used longest ago.
+- **The pairing file** keeps the list: `<state>/phone-relay/pairing.json` is `{v: 2, devices: [...]}`. A single-device
+  file from before is read as a list of one and rewritten in the new form when the bridge starts, so a paired device stays
+  paired. The first device's fields stay at the top level too, so a bridge from before this change still reads that one.
 
 ## Using it
 
@@ -44,7 +70,7 @@ Nothing is ever allowed automatically.
 | The relay, or anyone who learns a topic name | See encrypted messages, their size and timing, and the IP addresses of the Mac and the phone. Drop or delay messages, or flood a topic: phone approvals then stop working and prompts fall back to the Mac. | Read a prompt. Forge a prompt or an answer. Replay or reflect one. Turn a dropped message into an Allow. |
 | Someone who saw the pairing QR code (a screenshot, a screen share) | Try to pair their own phone while the code is valid. They would also need you to type *their* phone's code into your Mac's dialog. If a second phone answers the same code, the pairing is cancelled. | Read anything after you have paired. The channel key comes from a key exchange, not from the QR code. |
 | A program on the Mac running as you, including Claude with an unrestricted shell | Read the channel key from `<state>/phone-relay/pairing.json`, read prompts, and send fake prompts to the phone. | Approve anything. Approvals are signed by a key in the phone's Secure Enclave behind Face ID, and each answer is bound to the exact text the bridge sent. Rewriting the pairing file and restarting the bridge takes the same access as editing the bridge's own code. The board shows the paired phone's name and code, so a swap is visible. |
-| A thief with your unlocked phone | See the prompts. | Approve. Every Allow or Deny needs Face ID or Touch ID, with the faces enrolled at pairing. Enrolling a new face voids the key. To remove the phone, use **Forget device** on the board. |
+| A thief with your unlocked phone | See the prompts. | Approve. Every Allow or Deny needs Face ID or Touch ID, with the faces enrolled at pairing. Enrolling a new face voids the key. To remove the phone, use its **Forget** on the board, or on another paired device (Face ID there). |
 | An outage of the relay | Stop phone approvals. | Approve anything. Prompts stay on the Mac. |
 
 Time Machine backs up `pairing.json` like any other file in your home folder. To leave it out, run
@@ -68,7 +94,8 @@ What the phone may do this way is exactly what the app's board may do on a direc
 board's id routes in `bridge/board.mjs`), checked on the phone, again by the bridge (`rpcCheck` in
 `bridge/phonerelay.mjs`), and a third time by the bridge's app-board gate, which runs every call with the board's
 narrowing and caps. These calls are signed by the phone's device key only (no Face ID), so **Allow / Deny, pairing and
-Forget device are never among them**: a card's decision still needs the approve key and Face ID (Device approvals). The
+Forget are never among them**: a card's decision still needs the approve key and Face ID (Device approvals), and so
+does forgetting a device from the app (an `admin` message, below). The
 phone's calls count against the same per-minute caps as the board's (for example chat sends, 20 pictures a minute), and
 the bridge takes at most 240 relay calls a minute and runs 8 at a time; the next 32 wait their turn (a picture whose
 pieces have all come goes first), and a call past those is answered "slow down", never dropped.
@@ -215,8 +242,8 @@ messages are sealed end to end. You need a free Cloudflare account; the free pla
 4. Point the bridge at it: **Relay address** under Bridge in the board's Settings (or `--phone-relay-url
    https://roundhouse-relay.<your-subdomain>.workers.dev`, or `BRIDGE_PHONE_RELAY_URL=...` in the launch agent's
    environment), then **Restart bridge**.
-5. Pair the phone again (**Forget device** in the board's Settings, then **Pair a device**): the relay's address travels in the QR
-   code, so the phone learns it from there.
+5. Pair each device again (its **Forget** in the board's Settings, then **Pair a device**): the relay's address travels in the QR
+   code, so the device learns it from there.
 
 After changing anything in `relay/` (for example after updating Roundhouse), run `npx wrangler@latest deploy` in
 `relay/` again. A relay deployed before the WebSocket and the usage count still works: both ends poll it, and the board

@@ -42,7 +42,7 @@ test("previous release (f0545b47) vs this bridge: big pictures are answered 'too
   for (const a of await Promise.all(pics)) { assert.equal(a.status, 413); assert.match(a.json.error.message, /update the app/); }
   assert.ok(relay.posts.get(phone.ch.toPhone) < 40, relay.posts.get(phone.ch.toPhone) + " posts to the phone's topic: no picture went out in pieces it cannot read");
   assert.doesNotMatch(b.out(), /429/);
-  assert.match(b.out(), /the app speaks relay protocol 1 \(this bridge 2\).*update the app/, "the log names the old app");
+  assert.match(b.out(), /the app on "iPad" speaks relay protocol 1 \(this bridge 2\).*update the app/, "the log names the old app");
   // its writes still work
   assert.equal((await phone.call("POST", "/v1/terminal", {text: "from the old app"})).status, 200);
   assert.ok((await rows(b)).includes("from the old app"));
@@ -58,8 +58,9 @@ test("this app: a picture's long answer is paced and never holds up the board's 
     assert.equal(a.status, 200); assert.equal(a.proto, R.PROTOCOL, "every piece names the bridge's protocol");
     assert.ok(Date.now() - t0 < 3000, "answered in " + (Date.now() - t0) + " ms, not behind the pictures");
   }
-  const first = await pics[0];
-  assert.equal(first, 200, "the first picture, whole");
+  // they go one at a time, in the order their answers were ready: whichever is first comes whole
+  const first = await Promise.any(pics.map(p => p.then(s => s === 200 ? s : Promise.reject(new Error(String(s))))));
+  assert.equal(first, 200, "a picture, whole");
   assert.doesNotMatch(b.out(), /relay answered 429/, "never past the relay's per-topic cap");
   assert.ok(R.PACE_LONG_MAX < 600);
 });
@@ -79,8 +80,44 @@ for (const release of ["current", "f0545b47"]) test(`bridge restart mid-session 
   assert.deepEqual((await rows(b)).filter(x => /sent once|after the restart/.test(x)), ["sent once", "after the restart"], "nothing ran twice");
   assert.doesNotMatch(b.out(), /replayed envelope/, "the relay's backlog is passed over quietly, not a wall of drops");
   assert.ok(existsSync(path.join(b.state, "phone-relay", R.RESUME_FILE)));
+  const resume = JSON.parse(readFileSync(path.join(b.state, "phone-relay", R.RESUME_FILE), "utf8")).devices[phone.ch.pid];
+  assert.ok(resume.cursor && resume.ids.length >= 3, "its place, kept per device");
+});
+
+test("two devices (iPad on f0545b47, iPhone on this app): each is answered on its own topic, in its own protocol, and a restart runs nothing twice for either", async t => {
+  const relay = await relayServer(t), dir = mkdtempSync(path.join(tmpdir(), "rh-compat-"));
+  t.after(() => rmSync(dir, {recursive: true, force: true, maxRetries: 10}));
+  const ipad = phoneApp(relay.url, {release: "f0545b47", timeoutMs: 8000, name: "iPad"}), iphone = phoneApp(relay.url, {timeoutMs: 8000, name: "iPhone"});
+  t.after(() => { ipad.stop(); iphone.stop(); });
+  const b = bridgeOn(t, {dir, relayUrl: relay.url});
+  plantPairing(b.state, ipad, iphone);
+  const shot = "2026-12-14T09-00-00-000Z.jpg";
+  mkdirSync(path.join(b.state, "shots"), {recursive: true}); writeFileSync(path.join(b.state, "shots", shot), jpg(350 * 1024));
+  await b.start();
+  await until(() => relay.listeners(ipad.ch.toBridge) === 1 && relay.listeners(iphone.ch.toBridge) === 1, 15000, "a socket per device");
+  const posts = () => [relay.posts.get(ipad.ch.toPhone) || 0, relay.posts.get(iphone.ch.toPhone) || 0];
+  const p0 = posts();
+  assert.equal((await ipad.call("GET", "/v1/status")).status, 200);
+  const p1 = posts();
+  assert.equal(p1[1], p0[1], "the iPad's answer went to the iPad's topic only");
+  assert.equal((await iphone.call("POST", "/v1/terminal", {text: "from the iPhone"})).status, 200);
+  assert.equal(posts()[0], p1[0], "the iPhone's answer went to the iPhone's topic only");
+  // the same picture: the old app gets "update the app", this app gets it whole (each in its own protocol)
+  const [old, cur] = await Promise.all([ipad.call("GET", "/v1/shots/" + shot), iphone.call("GET", "/v1/shots/" + shot)]);
+  assert.equal(old.status, 413); assert.match(old.json.error.message, /update the app/);
+  assert.equal(cur.status, 200); assert.equal(cur.buf.length, 350 * 1024);
+  assert.match(b.out(), /"iPad" speaks relay protocol 1/); assert.match(b.out(), /"iPhone" speaks relay protocol 2/);
+  assert.equal((await ipad.call("POST", "/v1/terminal", {text: "from the iPad"})).status, 200);
+  await b.stop();
+  await b.start();
+  await until(() => relay.listeners(ipad.ch.toBridge) === 1 && relay.listeners(iphone.ch.toBridge) === 1, 15000, "the new run's sockets");
+  assert.equal((await ipad.call("GET", "/v1/status")).status, 200);
+  assert.equal((await iphone.call("GET", "/v1/status")).status, 200);
+  await sleep(500);
+  assert.deepEqual((await rows(b)).filter(x => /^from the/.test(x)), ["from the iPhone", "from the iPad"], "nothing ran twice");
   const resume = JSON.parse(readFileSync(path.join(b.state, "phone-relay", R.RESUME_FILE), "utf8"));
-  assert.equal(resume.pid, phone.ch.pid); assert.ok(resume.cursor && resume.ids.length >= 3);
+  assert.deepEqual(Object.keys(resume.devices).sort(), [ipad.ch.pid, iphone.ch.pid].sort(), "a place per device");
+  assert.doesNotMatch(b.out(), /replayed envelope/);
 });
 
 test("bridge restart while the phone's listener has gone deaf: this app opens it again after one timeout; f0545b47 stayed stuck", async t => {
@@ -132,7 +169,7 @@ test("a phone's dropped or unreadable message is logged with its reason, at most
   // through the bridge: a flood of messages it cannot read is one line, not one per message
   const {phone, b} = await world(t);
   for (let i = 0; i < 20; i++) await phone.post("rh1.not-a-message-" + i);
-  await until(() => /message dropped: does not decrypt/.test(b.out()), 8000, "the drop's line");
+  await until(() => /dropped: does not decrypt/.test(b.out()), 8000, "the drop's line");
   await sleep(300);
-  assert.equal(b.out().split("\n").filter(l => /message dropped: does not decrypt/.test(l)).length, 1, b.out());
+  assert.equal(b.out().split("\n").filter(l => /dropped: does not decrypt/.test(l)).length, 1, b.out());
 });

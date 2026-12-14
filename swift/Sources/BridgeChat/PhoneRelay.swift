@@ -160,9 +160,11 @@ public enum PhoneRelay {
     /// /v1/images/…). A long answer's pieces carry its size and sha256, checked after joining.
     public static let rpcMaxParts = 96
     public static let rpcLongMaxParts = 240
+    /// closed: the card's ask, how it ended (allowed, denied, expired, gone) and who answered it ("iPhone", "the Mac";
+    /// "" from an older bridge): every paired device gets each card, and the first answer wins (to-do #341).
     /// rpcTooNew: a piece of an answer this app cannot read, from a bridge whose protocol is newer (its call is answered
     /// "Update the app" at once instead of timing out as "not answering").
-    public enum Incoming: Equatable { case prompt(Prompt), closed(String), paired(code: String, pid: String), rpcReply(RpcPart), rpcTooNew(String), changed([String]), other(String) }
+    public enum Incoming: Equatable { case prompt(Prompt), closed(String, status: String, by: String), paired(code: String, pid: String), rpcReply(RpcPart), rpcTooNew(String), changed([String]), other(String) }
     public static func read(_ key: SymmetricKey, _ body: String) -> Incoming? {
         guard let plain = open(key, .toPhone, body),
               let o = try? JSONSerialization.jsonObject(with: plain) as? [String: Any], (o["v"] as? Int) == 1,
@@ -173,7 +175,7 @@ public enum PhoneRelay {
             guard !s("ask").isEmpty, let exp = (b["expiresAt"] as? NSNumber)?.int64Value else { return nil }
             return .prompt(Prompt(ask: s("ask"), kind: s("kind"), tool: s("tool"), what: s("what"), command: s("command"), reason: s("reason"),
                                   repo: s("repo"), worker: s("worker"), expiresAt: exp, allowable: (b["allowable"] as? Bool) == true, ph: b64u(sha256(plain))))
-        case "closed": return .closed(s("ask"))
+        case "closed": return .closed(s("ask"), status: s("status"), by: shown(s("by")))
         case "changed":
             // the bridge's push (bridge/phonerelay.mjs changeWatch): the board paths whose answers moved
             guard let paths = b["paths"] as? [String], paths.count <= 16 else { return nil }

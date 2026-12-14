@@ -110,7 +110,7 @@ public struct BridgeAdminView: View {
         VStack(alignment: .leading, spacing: 10) {
             Text("Bridge").font(.headline)
             if link.paired == nil {
-                Text("Pair this phone with your Mac to change the bridge's settings from here.").font(.footnote).foregroundStyle(.secondary)
+                Text("Pair this device with your Mac to change the bridge's settings from here.").font(.footnote).foregroundStyle(.secondary)
             } else if let info = model.info {
                 ForEach(info.settings) { s in row(s) }
                 HStack {
@@ -151,7 +151,9 @@ public struct BridgeAdminView: View {
             } else {
                 Text(s.label)
                 HStack {
-                    TextField(s.text, text: $url)
+                    // to-do #327: wraps, so the whole relay address shows at any width (it was cut off)
+                    TextField(s.text, text: $url, axis: .vertical)
+                        .lineLimit(1...4)
                         .textFieldStyle(.roundedBorder)
                         .autocorrectionDisabled()
                         .disabled(s.pinned || model.busy || model.restarting)
@@ -167,7 +169,7 @@ public struct BridgeAdminView: View {
                     .foregroundStyle(s.pending ? AnyShapeStyle(.orange) : AnyShapeStyle(.secondary))
             }
             if s.key == "phoneRelay" && confirmOff {   // asked in place (no native dialogs in this package)
-                Text("After the bridge restarts, this phone can no longer reach it through the relay; only the Mac can turn it back on.")
+                Text("After the bridge restarts, this device can no longer reach it through the relay; only the Mac can turn it back on.")
                     .font(.footnote).foregroundStyle(.orange)
                 HStack {
                     Button("Turn off at the next restart", role: .destructive) { confirmOff = false; Task { await model.set("phoneRelay", false) } }

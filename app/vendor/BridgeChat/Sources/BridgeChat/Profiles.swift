@@ -257,7 +257,7 @@ public struct ProfilesView: View {
                 SecureField("Token (optional)", text: $token).textFieldStyle(.roundedBorder)
                     .accessibilityIdentifier(BridgeChatID.profileToken)
             } else {
-                Text("Then press \"Pair a phone\" on that Mac's board and scan its code. Your other profiles keep their pairings.")
+                Text("Then press \"Pair a device\" on that Mac's board and scan its code. Your other profiles keep their pairings.")
                     .font(.footnote).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
             }
             HStack {

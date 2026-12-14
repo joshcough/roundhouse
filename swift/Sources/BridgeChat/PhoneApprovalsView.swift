@@ -31,13 +31,13 @@ public struct PhoneApprovalsView: View {
                 Section { Button("Forget this Mac", role: .destructive) { link.forget() } }
             } else {
                 Section {
-                    Text("Press \"Pair a phone\" on the board on your Mac, then scan the code it shows.")
+                    Text("Press \"Pair a device\" on the board on your Mac, then scan the code it shows.")
                     Button("Scan the pairing code") { scanning = true }.accessibilityIdentifier("phone.scan")
                 }
             }
             if let e = error ?? (link.note.isEmpty ? nil : link.note) { Text(e).foregroundStyle(.red).font(.footnote) }
         }
-        .navigationTitle("Phone approvals")
+        .navigationTitle("Device approvals")
         .task { while !Task.isCancelled { await link.refresh(); try? await Task.sleep(nanoseconds: 5_000_000_000) } }
         .sheet(isPresented: $scanning) {
             QRScanner { text in

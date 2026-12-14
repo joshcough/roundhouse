@@ -1448,7 +1448,7 @@ handleAction = case _ of
       Left Missing -> H.modify_ _ { bridge = Nothing } -- an older bridge: no Bridge settings
       Left e -> H.modify_ \st -> if isJust st.bridgeRestarting then st else st { bridgeError = Just (errorText e) }
   BridgeToggle key on -> bridgeSave key (fromBoolean on)
-  BridgeUrlInput t -> H.modify_ _ { bridgeUrl = Just t }
+  BridgeUrlInput t -> H.modify_ _ { bridgeUrl = Just (joinWith "" (split (Pattern "\n") t)) } -- a textarea (to-do #327, the address in full): Return adds no line
   BridgeUrlSave -> do
     t <- H.gets _.bridgeUrl
     for_ t \u -> bridgeSave "phoneRelayUrl" (fromString u)

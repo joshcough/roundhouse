@@ -15,7 +15,7 @@ import {qrMatrix} from "../bridge/qr.mjs";
 import {codeEntered, CODE_SCRIPT} from "../bridge/macconfirm.mjs";
 import {BOARD_PHONE_ROUTES, APP_BOARD_ROUTES, appBoardRouteOk, boardRouteOk} from "../bridge/board.mjs";
 import {testPort} from "./helpers/port.mjs";
-import {bridgeUp} from "./helpers/bridge-proc.mjs";
+import {bridgeUp, stopProc} from "./helpers/bridge-proc.mjs";
 import {wsAccept} from "./helpers/ws-server.mjs";
 
 const sleep = ms => new Promise(r => setTimeout(r, ms));
@@ -58,7 +58,9 @@ async function fakeRelay(t, {down = false, ws = false} = {}) {
     res.writeHead(404); res.end();
   });
   srv.on("upgrade", (req, socket) => {
-    hits.push("WS " + req.url); socks.add(socket); socket.on("error", () => {}); // a peer that resets a refused socket is not an uncaught error
+    // a bridge killed mid-upgrade resets the socket: with no listener that ECONNRESET became an uncaught exception after
+    // the test ended (CI: "OFF with an old pairing file ... generated asynchronous activity", to-do #500)
+    hits.push("WS " + req.url); socks.add(socket); socket.on("error", () => {});
     const parts = new URL(req.url, "http://x").pathname.split("/").filter(Boolean);
     if (!ws || relay.down || parts.length !== 2 || parts[1] !== "ws") return void socket.end("HTTP/1.1 404 Not Found\r\n\r\n");
     // "ping" is answered "pong", as Cloudflare's auto-response does (the bridge's heartbeat, to-do #402)
@@ -67,7 +69,7 @@ async function fakeRelay(t, {down = false, ws = false} = {}) {
     listeners.get(parts[0]).add(l);
   });
   await new Promise(r => srv.listen(0, "127.0.0.1", r));
-  t.after(() => { for (const s of socks) s.destroy(); srv.close(); });
+  t.after(() => { for (const s of socks) s.destroy(); srv.close(); srv.closeAllConnections(); });
   const relay = {url: "http://127.0.0.1:" + srv.address().port, hits, topics, down, listeners,
     post: async (topic, body) => { const r = await fetch(relay.url + "/" + topic, {method: "POST", body}); assert.equal(r.status, 200); },
     messages: topic => (topics.get(topic) || []).map(m => m.message)};
@@ -111,7 +113,7 @@ async function bridge(t, {env = {}, args = [], before = null} = {}) {
   const port = testPort();
   const child = spawn(process.execPath, [RUN, "--port", String(port), "--jobs-dir", path.join(dir, "jobs"), "--no-claude", "--web", "none", ...args],
     {env: {...process.env, BRIDGE_UPSTREAMS: "none=http://127.0.0.1:9", BRIDGE_DECIDE_ADDR: "", BRIDGE_MAC_CONFIRM: "", BRIDGE_PHONE_RELAY: "", BRIDGE_PHONE_RELAY_URL: "", BRIDGE_CF_ACCOUNT_ID: "", BRIDGE_CF_ANALYTICS_TOKEN: "", BRIDGE_CF_GRAPHQL_URL: "", BRIDGE_MAC_CONFIRM_RUNNER: FAKE, FAKE_CONFIRM_LOG: path.join(dir, "dialogs.jsonl"), BRIDGE_PHONE_POLL_MS: "100", BRIDGE_PHONE_TEST_PAYLOAD_FILE: path.join(dir, "payload.txt"), NR_TEST_PROFILE: "{}", ...env}, stdio: ["ignore", "pipe", "pipe"]});
-  t.after(() => { child.kill("SIGKILL"); rmSync(dir, {recursive: true, force: true, maxRetries: 10}); });
+  t.after(async () => { await stopProc(child); rmSync(dir, {recursive: true, force: true, maxRetries: 10}); });
   let out = ""; child.stdout.on("data", d => { out += d; }); child.stderr.on("data", d => { out += d; });
   await bridgeUp(child, () => out);
   const b = {port, dir, state: path.join(dir, "jobs", "state"), out: () => out, origin: "http://127.0.0.1:" + port};

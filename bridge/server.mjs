@@ -2349,14 +2349,14 @@ if (RPC_SECRET) PHONE.on("rpc-part", (b, env, dev) => {
 // an "admin" envelope its approve key signed (Face ID, as an Allow; bridge/phonerelay.mjs adminCheck), never an rpc.
 // A live setting (macConfirm, agentShowAfter) applies at once; the rest are read at start (the answer says restartNeeded).
 const SETTINGS_PATH = path.join(STATE_DIR, SETTINGS_FILE), SETTING_FLAGS = opts.SETTING_FLAGS || {};
-const SETTINGS_RUNNING = {phoneRelay: !!opts.PHONE_RELAY, phoneRelayBoard: !!opts.PHONE_RELAY_BOARD, phoneRelayUrl: String(opts.PHONE_RELAY_URL || ""), macConfirm: !!opts.MAC_CONFIRM, agentShowAfter: opts.AGENT_SHOW_AFTER ?? 10};
+const SETTINGS_RUNNING = {phoneRelay: !!opts.PHONE_RELAY, phoneRelayBoard: !!opts.PHONE_RELAY_BOARD, phoneRelayUrl: String(opts.PHONE_RELAY_URL || ""), macConfirm: !!opts.MAC_CONFIRM, get agentShowAfter() { return agentYoungMs() / 1000; }}; // live: what it is now (to-do #517)
 const SUPERVISOR = supervisor();
 for (const n of readSettingsFile(SETTINGS_PATH).notes) console.error("settings: " + n);
 const settingsSaveOk = rateGate(20), restartOk = rateGate(3);
 let restarting = 0;
 function bridgeSettingsRead() {
   const file = readSettingsFile(SETTINGS_PATH).values, resolved = resolveSettings({flags: SETTING_FLAGS, file, env: process.env});
-  const running = {...SETTINGS_RUNNING, macConfirm: MAC_CONFIRM, agentShowAfter: agentYoungMs() / 1000};
+  const running = {...SETTINGS_RUNNING, macConfirm: MAC_CONFIRM};
   const settings = settingsView(resolved, running);
   // devices (to-do #341): the paired iPhones and iPads, for the app's Settings (it marks itself by its pid and forgets
   // one with Face ID: admin op "forget"); the Mac's board reads the same list from GET /v1/status's phone

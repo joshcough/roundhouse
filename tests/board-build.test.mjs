@@ -64,7 +64,7 @@ test("Utils/Meta.js reads the key once and removes its meta element (code review
   assert.match(read("bridge/board/board.js"), /\.remove\(\)/, "the committed bundle has the removal");
 });
 
-test("CI: node tests and the board on a push to main, on every pull request and by hand; the Swift job only by hand (a private repo's macOS minutes cost 10x)", () => {
+test("CI: every job on a push to main, on every pull request and by hand; the Swift jobs whenever Swift code changes (to-do #317)", () => {
   const yml = read(".github/workflows/test.yml");
   const on = yml.split("jobs:")[0];
   assert.match(on, /push: \{ branches: \[main\] \}/);
@@ -73,7 +73,20 @@ test("CI: node tests and the board on a push to main, on every pull request and 
   assert.doesNotMatch(on, /schedule:/);
   assert.match(yml, /\n  board:\n/, "the board is rebuilt and compared with bridge/board/");
   assert.match(yml, /git diff --exit-code -- \.\.\/bridge\/board/);
-  assert.match(yml, /swift:\n\s+if: github\.event_name == 'workflow_dispatch' && inputs\.swift/);
+  // Never again "only by hand": the Swift jobs hang on the changes job alone, and it watches swift/, app/ and the vendor
+  // sync's inputs (PRs #11-#18 changed Swift with no Swift build in CI).
+  assert.doesNotMatch(yml, /inputs\.swift/);
+  const job = name => yml.split(`\n  ${name}:\n`)[1]?.split(/\n  [a-z-]+:\n/)[0] ?? "";
+  for (const name of ["swift", "ios-app"]) {
+    assert.match(job(name), /needs: changes\n\s+if: needs\.changes\.outputs\.swift == 'true'\n/, `${name} runs on every Swift change`);
+    assert.match(job(name), /runs-on: macos-/);
+  }
+  for (const dir of ["swift/", "app/", "bridge/board/", "tests/fixtures/", "tests/contract/"])
+    assert.ok(job("changes").includes(dir.replace(/\./g, "\\.")), `the changes job watches ${dir}`);
+  assert.match(job("swift"), /bridgechat-sync\.sh --check/);
+  assert.match(job("swift"), /run: swift test\n\s+working-directory: swift\n/);
+  assert.match(job("ios-app"), /build-for-testing/);
+  assert.doesNotMatch(job("ios-app"), /test-without-building|xcodebuild[^\n]* test\b/, "the app's tests are not run on a simulator (to-do #316)");
 });
 
 // board/tools/shots.mjs (code review of #2008): a "browser" that starts but never opens its DevTools port. It writes its

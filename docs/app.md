@@ -41,6 +41,11 @@ can make that key.
 - `app/tools/uitest.sh [Class[/test]]`: UI tests (App/UITests) the same way.
 - `cd swift && swift test`: the Swift package.
 
+`unittest.sh` and `uitest.sh` pick a booted iPhone simulator, else the first available one, and print which (`SIM=<udid>` picks
+another). CI runs the Swift package tests and builds the app and its test bundles for the simulator on every push and
+pull request that touches `swift/`, `app/` or what `app/tools/bridgechat-sync.sh` vendors; the app's own tests are not
+run there yet (to-do #316).
+
 ## How it works
 
 On the iPhone, the iPad, and a Mac on another machine's bridge, the app shows the board bundled in the app

@@ -1,12 +1,11 @@
 name: tests
-# Node tests and the board on every push to main, on every pull request, and by hand. The Swift package (a macOS runner, which costs 10x the
-# minutes on a private repo) runs by hand only until the repo is public.
+# Every job on every push to main, on every pull request, and by hand. The Swift jobs (macOS runners) build only when the
+# change touches swift/, app/ or what app/tools/bridgechat-sync.sh vendors (job `changes` decides); otherwise they are
+# skipped, which GitHub counts as passing, so they can be required checks (to-do #317: PRs #11-#18 merged untested).
 on:
   push: { branches: [main] }
   pull_request:
   workflow_dispatch:
-    inputs:
-      swift: { description: "also run the Swift package tests", type: boolean, default: false }
 concurrency:
   group: "tests-${{ github.ref }}"
   cancel-in-progress: true
@@ -67,11 +66,81 @@ jobs:
       - run: npx spago test
       - run: npm run build
       - run: git diff --exit-code -- ../bridge/board
-  swift:
-    if: github.event_name == 'workflow_dispatch' && inputs.swift
-    runs-on: macos-latest
-    timeout-minutes: 30
-    defaults: { run: { working-directory: swift } }
+  changes:
+    # Did this push or PR touch the Swift code? swift/, app/ (the app and its vendored copies), the vendor sync's other
+    # inputs (bridge/board, tests/fixtures, tests/contract) or this file. By hand: always yes. A push with no usable
+    # "before" (a new branch, a force push) also says yes.
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    outputs:
+      swift: ${{ steps.diff.outputs.swift }}
     steps:
       - uses: actions/checkout@v4
+        with: { fetch-depth: 0 }
+      - id: diff
+        env:
+          EVENT: ${{ github.event_name }}
+          BASE: ${{ github.event_name == 'pull_request' && github.event.pull_request.base.sha || github.event.before }}
+        run: |
+          if [ "$EVENT" = workflow_dispatch ] || ! git cat-file -e "$BASE^{commit}" 2>/dev/null; then hit=true
+          else
+            files=$(git diff --name-only "$BASE" HEAD)
+            echo "$files"
+            if grep -qE '^(swift/|app/|bridge/board/|tests/fixtures/|tests/contract/|\.github/workflows/test\.yml$)' <<<"$files"; then hit=true; else hit=false; fi
+          fi
+          echo "swift changes: $hit"
+          echo "swift=$hit" >> "$GITHUB_OUTPUT"
+  swift:
+    # The Swift package (swift/) and the app's vendored copy (app/vendor/BridgeChat), which must hash to its VERSION. When
+    # the copy equals swift/ (same files, same fixtures) its tests are the ones just run, so they run again only when it differs.
+    needs: changes
+    if: needs.changes.outputs.swift == 'true'
+    runs-on: macos-26
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/cache@v4
+        with:
+          path: |
+            swift/.build
+            app/vendor/BridgeChat/.build
+          key: spm-${{ runner.os }}-${{ hashFiles('swift/**/*.swift', 'app/vendor/BridgeChat/**/*.swift') }}
+          restore-keys: spm-${{ runner.os }}-
+      - run: swift --version
+      - id: vendor
+        run: |
+          app/tools/bridgechat-sync.sh --check | tee "$RUNNER_TEMP/check.log"
+          if grep -q "the vendored copy equals this checkout's sources" "$RUNNER_TEMP/check.log"; then same=true; else same=false; fi
+          echo "same=$same" >> "$GITHUB_OUTPUT"
       - run: swift test
+        working-directory: swift
+      - if: steps.vendor.outputs.same != 'true'
+        run: swift test
+        working-directory: app/vendor/BridgeChat
+  ios-app:
+    # The iOS app and its test bundles built for the simulator (build-for-testing: a test that stops compiling fails here).
+    # The tests are not run here: to-do #316 (the app's unit tests crash on a simulator).
+    needs: changes
+    if: needs.changes.outputs.swift == 'true'
+    runs-on: macos-26
+    timeout-minutes: 30
+    defaults: { run: { working-directory: app/App } }
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/cache@v4
+        with:
+          path: app/App/build/ci
+          key: dd-${{ runner.os }}-${{ hashFiles('app/App/project.yml', 'app/App/Sources/**', 'app/App/Tests/**', 'app/App/UITests/**', 'app/vendor/BridgeChat/**/*.swift', 'app/vendor/RoundhouseUI/**/*.swift') }}
+          restore-keys: dd-${{ runner.os }}-
+      - run: command -v xcodegen || brew install xcodegen
+      - run: |
+          [ -f Sources/Secrets.swift ] || printf 'enum Secrets {\n    static let bridgeURL: String? = nil\n}\n' > Sources/Secrets.swift
+          xcodegen generate
+      - run: |
+          xcodebuild -version
+          if ! xcodebuild -project RoundhouseChat.xcodeproj -scheme RoundhouseChat -destination 'generic/platform=iOS Simulator' \
+              -derivedDataPath build/ci build-for-testing CODE_SIGNING_ALLOWED=NO > "$RUNNER_TEMP/build.log" 2>&1; then
+            grep -E "error:" "$RUNNER_TEMP/build.log" | head -60 || true
+            tail -30 "$RUNNER_TEMP/build.log"; exit 1
+          fi
+          tail -3 "$RUNNER_TEMP/build.log"

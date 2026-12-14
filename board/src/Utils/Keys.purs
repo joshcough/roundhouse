@@ -72,7 +72,7 @@ keyList =
   , Tuple "m" "write a message (shows Chat)"
   , Tuple "j k ↓ ↑" "move the row cursor"
   , Tuple "Enter" "open an agent row or a to-do (its detail, where it came from)"
-  , Tuple "x" "tick or un-tick the to-do under the cursor"
+  , Tuple "x" "mark the to-do under the cursor done or not done"
   , Tuple "q" "reply: to the to-do under the cursor, else to Claude's last note (Reply under a bubble does any message)"
   , Tuple "⋯" "under a note (hover, or a long press on a touch screen): react ❤️ 👍 👎 ‼️ ❓; the same one again takes it off"
   , Tuple "Esc" "close; leave the message box"

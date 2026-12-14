@@ -65,7 +65,7 @@ todoBar t =
   { reply:
       { label: if question then "↩ Answer" else "↩ Reply"
       , title:
-          if question then "Answer: your reply in the chat ticks this question (q)"
+          if question then "Answer: your reply in the chat marks this question done (q)"
           else if card then "Reply to Claude about this; Allow or Deny is on its card in Chat (q)"
           else "Reply to Claude about this (q)"
       , aria: "Reply to to-do #" <> show t.id

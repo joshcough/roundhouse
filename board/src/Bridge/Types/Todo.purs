@@ -333,7 +333,7 @@ decodeEnded j = do
 -- | The "MR ended: still needed?" chip (issue #52): orange, its tap ticks the row done. Its words and its tooltip.
 endedFlag :: Todo -> Maybe { text :: String, tip :: String }
 endedFlag t = case t.ended of
-  Just e | not t.done -> Just { text: "MR ended (" <> e.label <> " " <> e.state <> "): still needed? · Done", tip: "Change " <> e.change <> " " <> e.state <> " and nothing closes this row by itself. Tap to tick it done; leave it if it is still needed." }
+  Just e | not t.done -> Just { text: "MR ended (" <> e.label <> " " <> e.state <> "): still needed? · Done", tip: "Change " <> e.change <> " " <> e.state <> " and nothing closes this row by itself. Tap to mark it done; leave it if it is still needed." }
   _ -> Nothing
 
 -- | One closes-on condition (#2012; bridge/todos.mjs closeText) in words: what ticks the row by itself. A kind a newer

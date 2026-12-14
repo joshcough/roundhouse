@@ -9,7 +9,7 @@ import path from "node:path";
 import {execFileSync, spawnSync} from "node:child_process";
 import {fileURLToPath} from "node:url";
 import {livePassed, liveBuild, liveFile, readRecords, recordList, registeredRepos} from "../tools/live.mjs";
-import {mergePass, checksOf, MIN_EVERY_S, NO_CHECKS_GRACE_MS, reposFor} from "../tools/live-merge.mjs";
+import {mergePass, checksOf, MIN_EVERY_S, NO_CHECKS_GRACE_MS, MAX_RETRIES, RETRY_WAIT_MS, reposFor} from "../tools/live-merge.mjs";
 
 const ROOT = path.join(path.dirname(fileURLToPath(import.meta.url)), "..");
 const BASE = realpathSync(mkdtempSync(path.join(tmpdir(), "rh-live-")));
@@ -28,6 +28,7 @@ if (a[0] === "pr" && a[1] === "view") { const p = st.prs[a[2]]; if (!p) { consol
 else if (a[0] === "pr" && a[1] === "checks") { const c = (st.checks || {})[a[2]]; if (!c) { console.error("no checks reported on the '" + a[2] + "' branch"); process.exit(1); } console.log(JSON.stringify(c)); process.exit(c.some(x => x.bucket === "pending") ? 8 : 0); }
 else if (a[0] === "pr" && a[1] === "merge") { for (const p of Object.values(st.prs)) if (String(p.number) === a[2]) p.state = "MERGED"; fs.writeFileSync(f, JSON.stringify(st)); }
 else if (a[0] === "pr" && a[1] === "comment") { }
+else if (a[0] === "run" && a[1] === "rerun") { if (st.rerunFails) { console.error("run 1 cannot be rerun; its workflow file may be broken"); process.exit(1); } }
 else if (a[0] === "api") { const r = (st.api || {})[a[1]]; if (!r || r.code) { console.error((r && r.err) || "gh: Not Found (HTTP 404)"); process.exit(1); } console.log(JSON.stringify(r.out)); }
 else { console.error("fake gh: unknown " + a.join(" ")); process.exit(1); }
 `);
@@ -363,4 +364,69 @@ test("live-merge: a private repo whose plan has no rules or protection cannot re
   setGh({prs: {a: {number: 1, state: "OPEN", headRefOid: a, baseRefName: "master"}}, api: {"repos/{owner}/{repo}/rules/branches/master": lacks}});
   assert.deepEqual(mergePass(repo, {bridge: FAKE_BRIDGE, now: new Date(+at(1) + NO_CHECKS_GRACE_MS)}).map(d => d.what), ["merged without checks (local tests)"]);
   assert.match(ghCalls().find(x => x[1] === "comment")[4], /master has no required checks/);
+});
+
+test("live-merge: a job cancelled, not acquired by a runner or timed out waiting for one is rerun and stays in live; only a real failure drops (to-do #431)", () => {
+  const {repo} = world();
+  const job = (run, id) => `https://github.com/o/r/actions/runs/${run}/job/${id}`;
+  const names = ["cancelled", "noRunner", "queuedOut", "hung", "red", "external", "waiting"];
+  const sha = {};
+  names.forEach((b, i) => { sha[b] = branch(repo, b, b + ".txt", b + "\n"); livePassed(repo, b, sha[b], {now: at(i + 1)}); });
+  const prs = {}; names.forEach((b, i) => { prs[b] = {number: i + 1, state: "OPEN", headRefOid: sha[b], baseRefName: "main"}; });
+  setGh({prs,
+    checks: {
+      1: [{name: "ios-app", bucket: "cancel", state: "CANCELLED", link: job(101, 201)}, {name: "swift-vendor", bucket: "cancel", state: "CANCELLED", link: job(101, 202)}, {name: "test", bucket: "pass", state: "SUCCESS", link: job(100, 200)}],
+      2: [{name: "ios-app", bucket: "fail", state: "FAILURE", link: job(102, 203)}],
+      3: [{name: "ios-app", bucket: "fail", state: "TIMED_OUT", link: job(103, 204)}],
+      4: [{name: "test", bucket: "fail", state: "TIMED_OUT", link: job(104, 205)}],
+      5: [{name: "test", bucket: "fail", state: "FAILURE", link: job(105, 206)}, {name: "ios-app", bucket: "cancel", state: "CANCELLED", link: job(105, 207)}],
+      6: [{name: "vendor-check", bucket: "cancel", state: "CANCELLED", link: "https://ci.example/build/9"}],
+      7: [{name: "ios-app", bucket: "cancel", state: "CANCELLED", link: job(107, 208)}, {name: "test", bucket: "pending", state: "IN_PROGRESS", link: job(108, 209)}]},
+    api: {"repos/{owner}/{repo}/check-runs/203/annotations": {out: [{message: "The job was not acquired by Runner of type hosted even after multiple attempts"}]},
+      "repos/{owner}/{repo}/check-runs/205/annotations": {out: [{message: "The job running on runner GitHub Actions 12 has exceeded the maximum execution time of 30 minutes."}]},
+      "repos/{owner}/{repo}/check-runs/206/annotations": {out: [{message: "Process completed with exit code 1."}]}}});
+  assert.deepEqual(checksOf(repo, 1), {state: "retry", failed: ["ios-app", "swift-vendor"], runs: ["101"]});
+  assert.equal(checksOf(repo, 4).state, "fail", "a job that ran past its time limit is a real failure");
+  assert.equal(checksOf(repo, 7).state, "pending", "a cancelled job next to a running one waits for the run");
+  rmSync(BRIDGE_LOG, {force: true}); rmSync(GH_STATE + ".log", {force: true});
+  const t0 = new Date(+at(30));
+  const done = mergePass(repo, {bridge: FAKE_BRIDGE, now: t0});
+  assert.deepEqual(done.map(d => [d.branch, d.what]), [["hung", "failed: test"], ["red", "failed: test, ios-app"], ["external", "failed: vendor-check"]]);
+  assert.deepEqual(ghCalls().filter(x => x[0] === "run"), [["run", "rerun", "101", "--failed"], ["run", "rerun", "102", "--failed"], ["run", "rerun", "103", "--failed"]]);
+  assert.deepEqual(bridgeCalls().map(c => c[1]), ["PR #4 failed on GitHub: test; fix or drop from live", "PR #5 failed on GitHub: test, ios-app; fix or drop from live", "PR #6 failed on GitHub: vendor-check; fix or drop from live"]);
+  assert.deepEqual(recordList(repo).map(r => r.branch).sort(), ["cancelled", "noRunner", "queuedOut", "waiting"]);
+  for (const b of ["cancelled", "noRunner", "queuedOut", "waiting"]) assert.equal(spawnSync("git", ["-C", repo, "merge-base", "--is-ancestor", sha[b], "live"]).status, 0, b + " is still in live");
+  assert.equal(readRecords(repo).cancelled.retries, 1);
+  // the next pass inside the wait (gh may still show the old cancelled check) reruns nothing
+  rmSync(GH_STATE + ".log", {force: true});
+  assert.deepEqual(mergePass(repo, {bridge: FAKE_BRIDGE, now: new Date(+t0 + RETRY_WAIT_MS - 1000)}), []);
+  assert.ok(!ghCalls().some(x => x[0] === "run"));
+  // the rerun went green: merged as usual
+  const st = JSON.parse(readFileSync(GH_STATE, "utf8"));
+  st.checks[1] = [{name: "ios-app", bucket: "pass", state: "SUCCESS", link: job(101, 301)}, {name: "swift-vendor", bucket: "pass", state: "SUCCESS", link: job(101, 302)}];
+  writeFileSync(GH_STATE, JSON.stringify(st));
+  assert.deepEqual(mergePass(repo, {bridge: FAKE_BRIDGE, now: new Date(+t0 + RETRY_WAIT_MS)}).map(d => [d.branch, d.what]), [["cancelled", "merged"]]);
+});
+
+test("live-merge: at most MAX_RETRIES reruns for one head, then one for-claude to-do, and the PR stays in live; a new head starts over", () => {
+  const {repo} = world();
+  const a = branch(repo, "a", "a.txt", "a\n");
+  livePassed(repo, "a", a, {now: at(1)});
+  setGh({prs: {a: {number: 9, state: "OPEN", headRefOid: a, baseRefName: "main"}}, rerunFails: true,
+    checks: {9: [{name: "ios-app", bucket: "cancel", state: "CANCELLED", link: "https://github.com/o/r/actions/runs/55/job/66"}]}});
+  rmSync(BRIDGE_LOG, {force: true});
+  for (let i = 0; i < MAX_RETRIES + 3; i++) assert.deepEqual(mergePass(repo, {bridge: FAKE_BRIDGE, now: new Date(+at(10) + i * RETRY_WAIT_MS)}), []);
+  assert.equal(ghCalls().filter(x => x[0] === "run").length, MAX_RETRIES, "a rerun gh refuses still counts, so a run that cannot be rerun ends in a to-do");
+  const todos = bridgeCalls().filter(c => c[0] === "--todo-add");
+  assert.equal(todos.length, 1, "one to-do, not one a pass");
+  assert.equal(todos[0][1], `PR #9: GitHub did not run ios-app after ${MAX_RETRIES} reruns`);
+  assert.deepEqual(todos[0].slice(2, 4), ["--kind", "for-claude"]);
+  assert.match(todos[0][5], /it is still in live$/);
+  assert.ok(!ghCalls().some(x => x[1] === "merge"));
+  assert.deepEqual(recordList(repo).map(r => r.branch), ["a"]);
+  // a new --passed (a new head) starts the count again
+  livePassed(repo, "a", a, {now: at(50)});
+  rmSync(GH_STATE + ".log", {force: true});
+  mergePass(repo, {bridge: FAKE_BRIDGE, now: at(55)});
+  assert.equal(ghCalls().filter(x => x[0] === "run").length, 1);
 });

@@ -270,7 +270,7 @@ public struct ProfilesView: View {
                 .textFieldStyle(.roundedBorder).autocorrectionDisabled()
                 .accessibilityIdentifier(BridgeChatID.profileName)
             if adding == .direct {
-                TextField("https://your-mac.tailnet.ts.net:8787", text: $url)
+                TextField("https://mac.example:8787", text: $url)
                     .textFieldStyle(.roundedBorder).autocorrectionDisabled()
                     #if os(iOS)
                     .textInputAutocapitalization(.never).keyboardType(.URL)

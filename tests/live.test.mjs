@@ -454,7 +454,7 @@ test("live-merge: green PRs GitHub cannot merge are caught up one at a time, old
     livePassed(repo, "b", head, {now: at(20)}); sha.b2 = head;
     const s = JSON.parse(readFileSync(GH_STATE, "utf8")); s.prs.b.headRefOid = head; writeFileSync(GH_STATE, JSON.stringify(s));
     return {state: "pushed", commit: head, recorded: true};
-  }, c: () => ({state: "conflict", files: ["src/x.js"]}), a: () => ({state: "tests-failed", commit: "f".repeat(40), why: "1 test failed"})};
+  }, c: () => ({state: "conflict", files: ["src/x.js"]}), a: () => ({state: "tests-failed", commit: "f".repeat(40), why: "tests/x.test.mjs: t: boom", log: "/logs/a.log"})};
   const catchUp = (r, b) => { calls.push(b); return answers[b](); };
   const pass = i => mergePass(repo, {bridge: FAKE_BRIDGE, now: at(i), catchUp});
   assert.deepEqual(pass(20), []);
@@ -477,6 +477,7 @@ test("live-merge: green PRs GitHub cannot merge are caught up one at a time, old
   const todos = bridgeCalls().filter(c => c[0] === "--todo-add");
   assert.deepEqual(todos.map(t => t[1]), ["PR #2 conflicts with main: src/x.js", "PR #3: the suite fails once main is merged in"]);
   for (const t of todos) assert.deepEqual(t.slice(2, 4), ["--kind", "for-claude"]);
+  assert.match(todos[1][5], /the whole suite fails: tests\/x\.test\.mjs: t: boom \(whole output: \/logs\/a\.log\)/, "the to-do names the failing test and keeps the log");
   assert.deepEqual(recordList(repo).map(r => r.branch).sort(), ["a", "c"], "both stay recorded (and in live)");
 });
 

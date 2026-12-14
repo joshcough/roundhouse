@@ -21,14 +21,29 @@ export function fixture(name, sb, over = {}) {
 // cursorFile), so a test run from a session whose settings set it once moved the REAL watcher's cursor to a fake row id
 // (21 on a bridge whose last row was 13: #12 and #13 never reached the session). A test names its own.
 export function liveFree() { const e = {...process.env}; for (const k of ["NR_BRIDGE_CHILD", "TERM_SEEN", "BRIDGE_TERM_SEEN", "NR_HOOK_STATE", "BRIDGE_URL", "BRIDGE_PORT", "BRIDGE_TOKEN"]) delete e[k]; return e; }
+// The hook never grants a permission on the user's behalf: its only "allow" is the user's own one-time grant (W.grant in
+// tools/bridge-hook.mjs), and it never rewrites a tool's input. noSelfAllow is checked on every run of the hook in every
+// test, so a new allow anywhere fails the test that reaches it (tests/hook-no-allow.test.mjs has the source check).
+export const GRANT_REASON = /^(?:The user allowed exactly this call on the iPad|.+ allowed exactly this call in .+) \(one time\)\.$/;
+export function noSelfAllow(out) {
+  const o = out && typeof out === "object" ? out.hookSpecificOutput : null;
+  if (!o) return null;
+  if (o.updatedInput !== undefined) return "the hook rewrote a tool's input (updatedInput): " + JSON.stringify(o);
+  if (o.permissionDecision === "allow" && !GRANT_REASON.test(String(o.permissionDecisionReason || ""))) return "the hook allowed a call on its own: " + JSON.stringify(o);
+  if (o.decision && o.decision.updatedInput !== undefined) return "the hook rewrote a tool's input: " + JSON.stringify(o);
+  return null;
+}
 // run(script, stdin (object or raw string), env) → {code, out, err}
 export function run(input, env = {}, script = HOOK) {
-  return new Promise(resolve => {
+  return new Promise((resolve, reject) => {
     const base = liveFree();
     const child = spawn(process.execPath, [script], {env: {...base, ...env}, stdio: ["pipe", "pipe", "pipe"]});
     let out = "", err = "";
     child.stdout.on("data", d => { out += d; }); child.stderr.on("data", d => { err += d; });
-    child.on("close", code => resolve({code, out, err, json: out ? JSON.parse(out) : null}));
+    child.on("close", code => {
+      const json = out ? JSON.parse(out) : null, bad = script === HOOK ? noSelfAllow(json) : null;
+      if (bad) reject(new Error(bad)); else resolve({code, out, err, json});
+    });
     child.stdin.end(typeof input === "string" ? input : JSON.stringify(input));
   });
 }

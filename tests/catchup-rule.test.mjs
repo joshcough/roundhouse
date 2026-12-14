@@ -121,7 +121,7 @@ test("migration: routine rows marked seen (never deleted), worth-a-look rows kep
     const dry = spawnSync(process.execPath, [tool, f], {encoding: "utf8"});
     assert.equal(dry.status, 0, dry.stderr);
     assert.match(dry.stdout, /Catch up before: 4; after: 2/);
-    assert.match(dry.stdout, /#3 \[your to-do, ticked by Claude\]/);
+    assert.match(dry.stdout, /#3 \[your to-do, done by Claude\]/);
     assert.match(dry.stdout, /dry run: nothing written/);
     assert.equal(readFileSync(f, "utf8"), before, "dry run writes nothing");
     const run = spawnSync(process.execPath, [tool, f, "--apply"], {encoding: "utf8"});

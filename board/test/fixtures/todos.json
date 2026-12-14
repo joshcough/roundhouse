@@ -466,7 +466,7 @@
    "tab": "catchUp",
    "blocked": false,
    "status": {
-    "text": "Claude ticked",
+    "text": "Done by Claude",
     "tone": "info"
    }
   }

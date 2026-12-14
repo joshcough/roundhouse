@@ -279,7 +279,7 @@ localTag t = case t.source of
   _ -> "Unknown"
 
 -- | A done question row's status chip: how it ended ("Answered", "Timed out", "Withdrawn", "Closed", "Superseded"; a
--- | newer bridge's word as it comes), "Ticked" when he ticked it by hand (an older row with no outcome: "Answered" when
+-- | newer bridge's word as it comes), "Done" when he marked it done by hand (an older row with no outcome: "Answered" when
 -- | it was a card or its note says so). Nothing on an open row or any other row.
 questionStatus :: Todo -> Maybe String
 questionStatus t
@@ -294,22 +294,22 @@ questionStatus t
       Just o -> o
       -- a row ticked before `outcome` existed: a card row was only ever ticked by its answer
       Nothing | t.ask /= Nothing || t.doneNote == Just "answered in the chat" -> "Answered"
-      Nothing -> "Ticked"
+      Nothing -> "Done"
 
 -- | How a Catch up row ended, for one that is not a question (those use questionStatus): "Auto-closed" (closes-on),
--- | "Issue closed" / "Plan ticked" (its source), "Claude ticked" (the CLI), "Ticked" (him, or an older bridge).
+-- | "Issue closed" / "Plan done" (its source), "Done by Claude" (the CLI), "Done" (him, or an older bridge).
 endedChip :: Todo -> Maybe String
 endedChip t
   | not t.done = Nothing
   | t.source == "question" = questionStatus t
   | otherwise = Just case t.doneBy of
       Just "auto" -> "Auto-closed"
-      Just "source" | t.source == "plan" -> "Plan ticked"
+      Just "source" | t.source == "plan" -> "Plan done"
       Just "source" | t.source == "ci" -> "CI green"
       Just "source" -> "Issue closed"
-      Just "claude" -> "Claude ticked"
+      Just "claude" -> "Done by Claude"
       Just o -> o
-      Nothing -> "Ticked"
+      Nothing -> "Done"
 
 -- | Why a Catch up row is worth his look (to-do #150, bridge/catchup.mjs CATCH_UP_WORDS), in his words; an unknown word as
 -- | served; Nothing: no reason stored.
@@ -348,9 +348,9 @@ toneClass tone = if Array.elem tone [ "ok", "claude", "info", "miss" ] then "q-"
 -- | finished by someone else, neutral), q-miss (the rest).
 questionStatusClass :: String -> String
 questionStatusClass s
-  | s == "Answered" || s == "Ticked" = "q-ok"
+  | s == "Answered" || s == "Done" || s == "Ticked" = "q-ok" -- "Ticked": an older bridge's word
   | s == "Claude decided" = "q-claude"
-  | s == "Auto-closed" || s == "Issue closed" || s == "Plan ticked" || s == "Claude ticked" = "q-info" -- Catch up: finished, nothing missed
+  | s == "Auto-closed" || s == "Issue closed" || s == "Plan done" || s == "Done by Claude" || s == "Plan ticked" || s == "Claude ticked" = "q-info" -- Catch up: finished, nothing missed
   | otherwise = "q-miss"
 
 -- | A question row's times, on the row itself (docs/plans/2026-12-11-question-expiry.md): open, "asked 8:20 AM · expires

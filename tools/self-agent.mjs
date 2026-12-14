@@ -8,6 +8,7 @@
 import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
+import {configDir} from "./bridge-target.mjs";
 
 const ID_RE = /^[\w.:-]{1,64}$/;
 const SESSION_RE = /^[\w-]{8,64}$/;
@@ -37,11 +38,11 @@ function tailOf(file, size) {
     return buf.toString("utf8");
   } finally { fs.closeSync(fd); }
 }
-export function selfAgentId(n, {env = process.env, home = os.homedir(), now = Date.now()} = {}) {
+export function selfAgentId(n, {env = process.env, home = env.HOME || os.homedir(), now = Date.now()} = {}) {
   for (const k of ["CLAUDE_CODE_AGENT_ID", "CLAUDE_AGENT_ID"]) if (ID_RE.test(String(env[k] || ""))) return String(env[k]);
   const session = String(env.CLAUDE_CODE_SESSION_ID || "");
   if (!SESSION_RE.test(session) || !(Number.isInteger(+n) && +n >= 1)) return "";
-  const projects = path.join(env.CLAUDE_CONFIG_DIR || path.join(home, ".claude"), "projects");
+  const projects = path.join(configDir({env, home}), "projects");
   let dirs; try { dirs = fs.readdirSync(projects); } catch { return ""; }
   const rx = tickRx(+n), hits = new Set();
   for (const d of dirs) {

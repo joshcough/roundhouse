@@ -99,10 +99,14 @@ final class NativeRelayTests: XCTestCase {
         do { _ = try await client.decide("abcdefgh12", allow: true, decideUrl: stub.url); XCTFail("a decision never goes this way") }
         catch BridgeError.http(let s, _) { XCTAssertEqual(s, 403) }
         _ = try? await client.models()   // the model list goes through the relay too (to-do #349)
-        do { _ = try await client.session("s1"); XCTFail("a session's usage stays on the address") }
+        _ = try? await client.session("Song: s1")   // a chat's usage line goes through the relay too (to-do #369)
+        await client.stop(job: "j1")                // and Stop (to-do #369)
+        do { _ = try await client.compact("s1", model: nil); XCTFail("compact stays on the address") }
         catch BridgeError.http(let s, _) { XCTAssertEqual(s, 403) }
         got = await calls.list
-        XCTAssertEqual(got.count, 2)
+        XCTAssertEqual(got.count, 4)
+        XCTAssertEqual(got[2].method + " " + (got[2].path ?? ""), "GET /v1/sessions/Song:%20s1")
+        XCTAssertEqual(got[3].method + " " + (got[3].path ?? ""), "DELETE /v1/jobs/j1")
         // no answer from the relay: unreachable, not the address
         do { _ = try await client.transcribeOffered(); XCTFail("no answer") } catch { XCTAssertEqual(error as? BridgeError, .unreachable) }
         XCTAssertEqual(stub.requests.count, before, "nothing went to the bridge's address while the relay was on")
@@ -111,7 +115,7 @@ final class NativeRelayTests: XCTestCase {
         _ = try? await client.status()
         XCTAssertEqual(stub.requests.count, before + 1)
         got = await calls.list
-        XCTAssertEqual(got.count, 3)
+        XCTAssertEqual(got.count, 5)
     }
 
     func testTheRelayLineSaysWhetherItIsPaired() {

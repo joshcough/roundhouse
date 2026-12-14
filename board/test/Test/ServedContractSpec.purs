@@ -14,6 +14,8 @@ import Bridge.Types.Phone (decodeUsage, usageWarning)
 import Component.Notices (allNotices)
 import Bridge.Types.Thread (quoteOf)
 import Bridge.Types.Todo (decodeTodosPage, handActions, isBlocked)
+import Bridge.Types.Watcher (decodeWatchers)
+import Component.WatchersHelpers (watcherBit)
 import Bridge.Api (ApiError(..), answerOf)
 import Component.AgentsHelpers (clockFirst, icon, line)
 import Data.Either (Either(..))
@@ -186,6 +188,11 @@ spec = describe "the served-rows contract (tests/contract/served.json, from the 
     j <- load
     map (\x -> quoteWho <$> quoteOf (FO.singleton "replyTo" x)) (list j [ "replies", "served" ]) `shouldEqual` map toString (list j [ "replies", "expect" ])
     (quoteWho <$> quoteOf (FO.singleton "replyTo" (at j [ "unknown", "reply", "served" ]))) `shouldEqual` (obj (at j [ "unknown", "reply" ]) >>= \o -> str o "expect")
+  it "watchers (to-do #480): the tone is the bridge's state (late and failing too) and the error as served; a state it does not know is unknown" do
+    j <- load
+    let want k = mapMaybe (\x -> obj x >>= \o -> { id: _, tone: _, error: str o "error" } <$> str o "id" <*> str o "tone") (list j k)
+    map (\w -> { id: w.id, tone: (watcherBit 1800000000000.0 w).tone, error: w.error }) (decodeWatchers (at j [ "watchers", "served" ])) `shouldEqual` want [ "watchers", "expect" ]
+    map (\w -> { id: w.id, tone: (watcherBit 1800000000000.0 w).tone, error: Nothing }) (decodeWatchers (at j [ "unknown", "watchers" ])) `shouldEqual` want [ "unknown", "expectWatchers" ]
   it "changes: role and state as served; none sent is unknown (nobody's), never mine or open" do
     j <- load
     let rows k = mapMaybe (\x -> obj x >>= \o -> { id: _, role: _, state: _ } <$> str o "id" <*> str o "role" <*> str o "state") (list j k)

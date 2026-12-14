@@ -207,7 +207,7 @@ export function relayFetch(link, {base, app = "chat", jobPollMs = 1500, jobMisse
 //     so a second send is the same turn), that fails on the network goes again through the relay at once; any other
 //     send that fails is not (its caller asks the bridge whether it arrived), but the next call takes the relay.
 // opts: {direct(input, init): the page's own fetch; relay(): a fetch-shaped function for the relay (relayFetch over a
-//   link), or a promise of one, made on first use; mode(): "auto" | "direct" | "relay", read at every call;
+//   link), or a promise of one, asked for at each relayed call (the app keeps its own link); mode(): "auto" | "direct" | "relay", read at every call;
 //   probeUrl(): the address's GET /v1/status (with the app's query); probeInit(): its headers; ttlMs, probeMs;
 //   onRoad(road): the road in use changed ("direct" | "relay"); clock: {now, setTimeout, clearTimeout} (a test's own)}.
 // Answers {fetch, probe, mark(up, at), reset(), state(): {road, up, at}}.
@@ -221,14 +221,12 @@ export function createRoads({direct, relay, mode = () => "auto", probeUrl, probe
   const now = clock.now || (() => Date.now());
   const setT = clock.setTimeout || ((f, ms) => setTimeout(f, ms)), clearT = clock.clearTimeout || (t => clearTimeout(t));
   const st = {road: null, up: null, at: 0};
-  let probing = null, relayFn = null;
+  let probing = null;
   const use = road => { if (st.road !== road) { st.road = road; try { onRoad(road); } catch (_) { /* the app's own */ } } };
   const mark = (up, at = now()) => { st.up = up; st.at = at; use(up ? "direct" : "relay"); };
   const fresh = () => st.at > 0 && now() - st.at < ttlMs;
   async function viaRelay(input, init) {
-    if (!relayFn) relayFn = Promise.resolve(relay());
-    let f;
-    try { f = await relayFn; } catch (err) { relayFn = null; throw err; }
+    const f = await relay();
     use("relay");
     return f(input, init);
   }
@@ -278,7 +276,7 @@ export function createRoads({direct, relay, mode = () => "auto", probeUrl, probe
   }
   return {
     fetch: roadFetch, probe, mark,
-    reset() { st.up = null; st.at = 0; relayFn = null; },
+    reset() { st.up = null; st.at = 0; },
     state: () => ({...st}),
   };
 }

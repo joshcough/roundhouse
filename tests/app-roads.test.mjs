@@ -32,7 +32,7 @@ test("auto: the address while it answers, and the road in use is reported once",
   assert.equal(await via("/v1/inbox"), "direct");
   assert.deepEqual(log.roads, ["direct"]);
   assert.equal(roads.state().road, "direct");
-  assert.equal(made(), 0, "the relay is not even made while the address answers");
+  assert.equal(made(), 0, "the relay is not even asked for while the address answers");
 });
 
 test("auto: the address down → a read goes through the relay at once, the next calls skip the address until the answer is stale", async () => {

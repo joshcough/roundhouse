@@ -156,7 +156,7 @@ export const APP_BOARD_ROUTES = new Set([
 // here or in APP_BOARD_ROUTES, never a picture or button that silently fails on the iPad.
 export const APP_BOARD_MAC_ONLY = Object.freeze({
   "/v1/phone/pair": "pairing shows its QR code on the Mac's own board: the phone scans it, it never pairs itself",
-  "/v1/phone/forget": "forgetting the phone is the Mac's: the phone it would forget cannot be the one to ask",
+  "/v1/phone/forget": "forgetting a device is the Mac's board's, or the app's with Face ID (an admin envelope, op forget: bridge/phonerelay.mjs adminCheck), never a board call",
   "/v1/bridge/restart": "the app restarts the bridge with a Face ID-signed admin envelope (bridge/phonerelay.mjs adminCheck), never a board call",
 });
 export const appBoardRouteOk = (method, pathname) => APP_BOARD_ROUTES.has(String(method) + " " + String(pathname)) ||

@@ -1852,7 +1852,7 @@ const terminalWaiters = new Set(); // long-polls parked on GET /v1/terminal?wait
 const terminalReachable = app => [...terminalPolledAt].some(([id, t]) => (app == null || id === appIdOf(app)) && Date.now() - t < 90000); // no app = any watcher
 function terminalAll() { const j = readJSON(TERMINAL_FILE, {last: 0, msgs: []}); return j && Array.isArray(j.msgs) ? j : {last: 0, msgs: []}; }
 // src/label: which app a Front Desk message came from and one line of its context; oneoff: the Front Desk was not being read, so the app asks for a one-off answer instead
-function terminalAdd(text, shot, app, fwd, extra) { const box = terminalAll(); const e = extra || {}; const nowT = Date.now(); const m = {id: ++box.last, t: nowT, receivedAt: nowT, app: appIdOf(app), ...(fwd ? {fwd: appIdOf(fwd)} : {}), ...(e.src ? {src: String(e.src).slice(0, 40)} : {}), ...(e.label ? {label: String(e.label).slice(0, 80)} : {}), ...(e.oneoff ? {oneoff: true} : {}), ...(e.acked ? {acked: true} : {}), ...(e.quick ? {quick: true} : {}), ...(e.hold ? {hold: e.hold} : {}), ...(e.kind ? {kind: String(e.kind).slice(0, 20)} : {}), ...(e.ask ? {ask: String(e.ask).slice(0, 64)} : {}), ...(e.device ? {device: String(e.device).replace(/[^\w.-]/g, "").slice(0, 64)} : {}), ...(e.replyTo ? {replyTo: e.replyTo} : {}), ...(e.react ? {react: e.react} : {}), ...(e.peer ? {peer: e.peer} : {}), ...(Array.isArray(e.queue) ? {queue: e.queue.slice(0, QUEUE_IDS_MAX).map(Number)} : {}), ...(e.todo ? {todo: {id: +e.todo.id, kind: String(e.todo.kind || "").slice(0, 20), ...(e.todo.default ? {default: String(e.todo.default).slice(0, 120)} : {})}} : {}), text: String(text || "").slice(0, 8000), shot: shot ? String(shot).slice(0, 500) : null}; box.msgs.push(m); archiveRows("terminal", box.msgs.slice(0, -200)); box.msgs = box.msgs.slice(-200); writeJSON(TERMINAL_FILE, box); return m; }
+function terminalAdd(text, shot, app, fwd, extra) { const box = terminalAll(); const e = extra || {}; const nowT = Date.now(); const m = {id: ++box.last, t: nowT, receivedAt: nowT, app: appIdOf(app), ...(fwd ? {fwd: appIdOf(fwd)} : {}), ...(e.src ? {src: String(e.src).slice(0, 40)} : {}), ...(e.label ? {label: String(e.label).slice(0, 80)} : {}), ...(e.oneoff ? {oneoff: true} : {}), ...(e.acked ? {acked: true} : {}), ...(e.quick ? {quick: true} : {}), ...(e.hold ? {hold: e.hold} : {}), ...(e.kind ? {kind: String(e.kind).slice(0, 20)} : {}), ...(e.ask ? {ask: String(e.ask).slice(0, 64)} : {}), ...(e.device ? {device: String(e.device).replace(/[^\w.-]/g, "").slice(0, 64)} : {}), ...(e.via ? {via: String(e.via).replace(/[^\x20-\x7e]/g, "").slice(0, 40)} : {}), ...(e.replyTo ? {replyTo: e.replyTo} : {}), ...(e.react ? {react: e.react} : {}), ...(e.peer ? {peer: e.peer} : {}), ...(Array.isArray(e.queue) ? {queue: e.queue.slice(0, QUEUE_IDS_MAX).map(Number)} : {}), ...(e.todo ? {todo: {id: +e.todo.id, kind: String(e.todo.kind || "").slice(0, 20), ...(e.todo.default ? {default: String(e.todo.default).slice(0, 120)} : {})}} : {}), text: String(text || "").slice(0, 8000), shot: shot ? String(shot).slice(0, 500) : null}; box.msgs.push(m); archiveRows("terminal", box.msgs.slice(0, -200)); box.msgs = box.msgs.slice(-200); writeJSON(TERMINAL_FILE, box); return m; }
 const FRONT_DESK = "front-desk", WORKERS = ["guitar", "tuner", "chat", "piano"], workerName = id => id.split("-").map(w => w.charAt(0).toUpperCase() + w.slice(1)).join(" "); // "guitar" -> "Guitar", a hyphenated id -> two capitalised words
 function terminalMark(id, patch) { const box = terminalAll(); const m = box.msgs.find(x => x.id === id); if (m) { Object.assign(m, patch); writeJSON(TERMINAL_FILE, box); } }
 // Ticks (WhatsApp style): receivedAt = the row is stored (set in terminalAdd), deliveredAt = the AI watcher printed it, readAt = the AI acted on it (--status --msg, --done, a helper ANSWERED). Additive; the first value wins; read implies delivered.
@@ -2110,7 +2110,9 @@ function asksLog(o) { try { fs.mkdirSync(STATE_DIR, {recursive: true}); fs.appen
 const ASK_STALE_MS = +process.env.BRIDGE_ASK_STALE_MS || 90 * 1000;
 // ---- phone approvals through a relay (bridge/phonerelay.mjs). PHONE is null unless the setting is on (and the board,
 // where pairing starts, is on): then no relay request, key, file read or timer exists. phoneSent: the cards out on the
-// phone, id → {ph (hash of the exact prompt the phone saw), sentAt, until (the phone's last moment), allowable}.
+// paired devices, id → {phs (device pid → hash of the exact prompt that device saw), sentAt, until (the devices' last
+// moment), allowable}. Every paired device gets each card (to-do #341); the first good answer decides it and the
+// others get `closed` (with who answered) like any card that closed.
 const phoneSent = new Map(), phonePairOk = rateGate(3);
 const PHONE = (() => {
   if (!opts.PHONE_RELAY) return null;
@@ -2132,26 +2134,30 @@ async function phoneSend(a, until) {
   const cut = !!a.cut;
   let body = {ask: a.id, kind: a.kind, tool: a.tool, what: a.what, command: a.summary, reason: a.reason, repo: a.repo, worker: a.worker || "", expiresAt: until, allowable: !cut};
   if (JSON.stringify(body).length > 2600) body = {...body, command: a.summary.slice(0, 1200) + " \u2026", what: a.what.slice(0, 200), reason: a.reason.slice(0, 300), allowable: false};
-  const sentAt = Date.now(), r = await PHONE.send("prompt", body);
-  phoneSent.set(a.id, {ph: promptHash(r.plain), sentAt, until, allowable: body.allowable});
+  const sentAt = Date.now(), rs = await PHONE.broadcast("prompt", body); // throws only when no device's message went out
+  phoneSent.set(a.id, {phs: new Map(rs.map(r => [r.pid, promptHash(r.plain)])), sentAt, until, allowable: body.allowable});
 }
+// by: who closed it, for the other devices' words ("Allowed on iPad"); a device's name, "the Mac", or nothing.
 function phoneClosed(a) {
   if (!PHONE || !phoneSent.has(a.id) || a.status === "open") return;
+  const sent = phoneSent.get(a.id);
   phoneSent.delete(a.id);
-  PHONE.send("closed", {ask: a.id, status: a.status}).catch(err => console.log("phone relay: closed not sent: " + err.message));
+  for (const pid of sent.phs.keys()) PHONE.send("closed", {ask: a.id, status: a.status, ...(a.decidedBy ? {by: a.decidedBy} : {})}, pid).catch(err => console.log("phone relay: closed not sent: " + err.message));
 }
-if (PHONE) PHONE.on("answer", (b, env) => { // checked in full before anything is decided; any failure leaves the card alone
-  const drop = why => { asksLog({ev: "phone-dropped", id: String(b && b.ask || "").slice(0, 64), why}); console.log("phone relay: answer dropped: " + why); };
+if (PHONE) PHONE.on("answer", (b, env, dev) => { // checked in full before anything is decided; any failure leaves the card alone
+  const drop = why => { asksLog({ev: "phone-dropped", id: String(b && b.ask || "").slice(0, 64), why, device: dev.name}); console.log("phone relay: answer from \"" + dev.name + "\" dropped: " + why); };
   const id = typeof b.ask === "string" ? b.ask : "", sent = phoneSent.get(id), a = asks.get(id), now = Date.now();
-  if (!sent || !a) return drop("not a card sent to the phone");
+  if (!a || (!sent && a.status === "open")) return drop("not a card sent to the phone");
+  if (!sent) { asksLog({ev: "late", id, status: a.status, source: "phone", device: dev.name}); return; } // another device (or the Mac) answered first
   if (b.decision !== "allow" && b.decision !== "deny") return drop("decision is not allow or deny");
-  if (typeof b.ph !== "string" || b.ph !== sent.ph) return drop("not the prompt the bridge sent");
+  if (typeof b.ph !== "string" || b.ph !== sent.phs.get(dev.pid)) return drop("not the prompt the bridge sent");
   if (!Number.isFinite(b.t) || b.t < sent.sentAt - 30000 || b.t > sent.until || now > sent.until + 30000) return drop("outside the prompt's time");
   if (typeof b.n !== "string" || !/^[A-Za-z0-9_-]{22}$/.test(b.n) || PHONE.nonceSeen(b.n)) return drop("bad or replayed nonce");
-  if (!PHONE.verifyApprove(answerSigText(PHONE.pid(), b), b.asig)) return drop("approve signature does not verify");
+  if (!PHONE.verifyApprove(dev.pid, answerSigText(dev.pid, b), b.asig)) return drop("approve signature does not verify");
   if (b.decision === "allow" && !sent.allowable) return drop("an Allow for a prompt the phone could not show in full");
   asksSweep();
-  if (a.status !== "open") { asksLog({ev: "late", id, status: a.status, source: "phone"}); return; }
+  if (a.status !== "open") { asksLog({ev: "late", id, status: a.status, source: "phone", device: dev.name}); return; }
+  a.decidedBy = dev.name; // the first good answer wins; the other devices are told who answered (phoneClosed)
   decideAsk(a, b.decision, a.app, "phone");
 });
 // ---- the app's board over the relay (rpc; bridge/phonerelay.mjs rpcCheck). Only with --phone-relay-board on. A checked
@@ -2165,20 +2171,22 @@ const deflateRawAsync = promisify(zlib.deflateRaw);
 // long: a picture's answer may take up to RPC_LONG_CHUNKS pieces (bridge/phonerelay.mjs rpcLongAnswerOk); such an answer
 // goes out one at a time (rpcLongTurn), so two pictures never post 400+ messages at once onto the relay's per-topic cap.
 let rpcLongTurn = Promise.resolve();
-async function rpcAnswer(rid, status, type, buf, etag, {long = false} = {}) {
+// to: the pid of the device that asked: every answer goes back to it alone (each device has its own channel, to-do #341).
+async function rpcAnswer(rid, status, type, buf, etag, {long = false, to} = {}) {
   const parts = rpcReplies(rid, status, type, buf, etag, await deflateRawAsync(buf), long ? RPC_LONG_CHUNKS : undefined) || rpcReplies(rid, 413, "application/json", Buffer.from(JSON.stringify({error: {message: "too large to send through the relay", code: "relay-size"}})));
-  const post = async () => { for (let i = 0; i < parts.length; i += 4) await Promise.all(parts.slice(i, i + 4).map(p => PHONE.send("rpc-reply", p))); };
+  const post = async () => { for (let i = 0; i < parts.length; i += 4) await Promise.all(parts.slice(i, i + 4).map(p => PHONE.send("rpc-reply", p, to))); };
   if (parts.length <= RPC_MAX_CHUNKS) return post();
   const turn = rpcLongTurn.then(post);
   rpcLongTurn = turn.catch(() => {});
   return turn;
 }
-const rpcRefused = (rid, why) => rpcAnswer(rid, 403, "application/json", Buffer.from(JSON.stringify({error: {message: why, code: "app-board"}}))).catch(err => console.log("phone relay: rpc reply not sent: " + err.message));
+const rpcRefused = (rid, why, to) => rpcAnswer(rid, 403, "application/json", Buffer.from(JSON.stringify({error: {message: why, code: "app-board"}})), "", {to}).catch(err => console.log("phone relay: rpc reply not sent: " + err.message));
 function rpcLoopback(c) {
   const a = server.address() || {}, host = !a.address || a.address === "0.0.0.0" ? "127.0.0.1" : a.address === "::" ? "::1" : a.address;
   const hostHeader = (host.includes(":") ? "[" + host + "]" : host) + ":" + a.port;
   const data = c.bodyBuf || (c.body == null ? null : Buffer.from(c.body, "utf8")); // bodyBuf: a long request, joined
-  const headers = {host: hostHeader, [APP_BOARD_HEADER]: "app", "x-nr-app": c.app, "x-nr-rpc": RPC_SECRET, ...(TOKEN ? {authorization: "Bearer " + TOKEN} : {}),
+  // x-nr-rpc-device: which paired device sent it (its pid; trusted only with x-nr-rpc), so a chat message records its name
+  const headers = {host: hostHeader, [APP_BOARD_HEADER]: "app", "x-nr-app": c.app, "x-nr-rpc": RPC_SECRET, ...(c.to ? {"x-nr-rpc-device": c.to} : {}), ...(TOKEN ? {authorization: "Bearer " + TOKEN} : {}),
     ...(data ? {"content-type": c.type || "application/json", "content-length": data.length} : {}),
     ...(c.song ? {"x-nr-song": c.song} : {}), ...(c.job ? {"x-nr-job": c.job} : {})}; // a chat turn's (rpcCheck: only there)
   return new Promise((resolve, reject) => {
@@ -2203,28 +2211,29 @@ function rpcRun(c, {first = false} = {}) { // not awaited: a slow call never hol
   if (rpcRunning >= 8) {
     if (rpcQueue.length < RPC_QUEUE_MAX) return void (first ? rpcQueue.unshift(c) : rpcQueue.push(c));
     if (rpcBusyNoteOk()) console.log("phone relay: rpc refused: too many calls");
-    return rpcRefused(c.rid, "slow down: too many calls through the relay");
+    return rpcRefused(c.rid, "slow down: too many calls through the relay", c.to);
   }
   rpcRunning++;
-  rpcLoopback(c).then(r => rpcAnswer(c.rid, r.status, r.type, r.buf, c.etag, {long: rpcLongAnswerOk(c.method, c.pathname)}), err => rpcAnswer(c.rid, 502, "application/json", Buffer.from(JSON.stringify({error: {message: "the bridge did not answer itself: " + err.message}}))))
+  rpcLoopback(c).then(r => rpcAnswer(c.rid, r.status, r.type, r.buf, c.etag, {long: rpcLongAnswerOk(c.method, c.pathname), to: c.to}), err => rpcAnswer(c.rid, 502, "application/json", Buffer.from(JSON.stringify({error: {message: "the bridge did not answer itself: " + err.message}})), "", {to: c.to}))
     .catch(err => console.log("phone relay: rpc reply not sent: " + err.message)).finally(() => { rpcRunning--; const next = rpcQueue.shift(); if (next) rpcRun(next); });
 }
 // A long request (a picture, a long message) comes as a head and pieces (bridge/phonerelay.mjs rpcAssembler): the head is
 // checked and counted like any call; the call runs once every piece has come and matches it.
 const rpcLong = rpcAssembler(), rpcPieceNoteOk = rateGate(6); // the rest of a dropped call's pieces: a few lines a minute, not one each
-if (RPC_SECRET) PHONE.on("rpc", b => {
+if (RPC_SECRET) PHONE.on("rpc", (b, env, dev) => {
   const c = rpcCheck(b);
-  if (c.error) { console.log("phone relay: rpc refused: " + c.error); if (c.rid) rpcRefused(c.rid, c.error); return; }
-  if (!rpcOk()) { if (rpcBusyNoteOk()) console.log("phone relay: rpc refused: too many calls"); rpcRefused(c.rid, "slow down: too many calls through the relay"); return; }
+  if (c.error) { console.log("phone relay: rpc refused: " + c.error); if (c.rid) rpcRefused(c.rid, c.error, dev.pid); return; }
+  c.to = dev.pid;
+  if (!rpcOk()) { if (rpcBusyNoteOk()) console.log("phone relay: rpc refused: too many calls"); rpcRefused(c.rid, "slow down: too many calls through the relay", c.to); return; }
   if (!c.long) return rpcRun(c);
   const st = rpcLong.start(c);
-  if (st.error) { console.log("phone relay: rpc refused: " + st.error); rpcRefused(c.rid, st.error); return; }
+  if (st.error) { console.log("phone relay: rpc refused: " + st.error); rpcRefused(c.rid, st.error, c.to); return; }
   console.log(`phone relay: a long request on its way (${c.method} ${c.pathname}, ${c.long.size} bytes in ${c.long.n} pieces)`);
 });
-if (RPC_SECRET) PHONE.on("rpc-part", b => {
-  const r = rpcLong.piece(b);
+if (RPC_SECRET) PHONE.on("rpc-part", (b, env, dev) => {
+  const r = rpcLong.piece(b, dev.pid); // a piece from another device than the head's is no piece of that call
   if (!r) return;
-  if (r.error) { if (r.rid || rpcPieceNoteOk()) console.log("phone relay: rpc piece dropped: " + r.error); if (r.rid) rpcRefused(r.rid, r.error); return; }
+  if (r.error) { if (r.rid || rpcPieceNoteOk()) console.log("phone relay: rpc piece dropped: " + r.error); if (r.rid) rpcRefused(r.rid, r.error, dev.pid); return; }
   rpcRun(r.call, {first: true});
 });
 
@@ -2242,13 +2251,15 @@ function bridgeSettingsRead() {
   const file = readSettingsFile(SETTINGS_PATH).values, resolved = resolveSettings({flags: SETTING_FLAGS, file, env: process.env});
   const running = {...SETTINGS_RUNNING, macConfirm: MAC_CONFIRM};
   const settings = settingsView(resolved, running);
-  return {settings, restartNeeded: settings.some(x => x.pending), precedence: PRECEDENCE, file: SETTINGS_PATH,
+  // devices (to-do #341): the paired iPhones and iPads, for the app's Settings (it marks itself by its pid and forgets
+  // one with Face ID: admin op "forget"); the Mac's board reads the same list from GET /v1/status's phone
+  return {settings, restartNeeded: settings.some(x => x.pending), precedence: PRECEDENCE, file: SETTINGS_PATH, ...(PHONE ? {devices: PHONE.devices()} : {}),
     restart: {supervised: !!SUPERVISOR, by: SUPERVISOR, ...(restarting ? {at: restarting} : {})},
     readOnly: [
       ["Address", HOST + ":" + PORT], ["State folder", STATE_DIR], ["Board page", BOARD_ON ? "on" : "off"], ["Web pages", WEB],
       ["Claude helper", CLAUDE_MODE], ["Model", CLAUDE_DEFAULT_MODEL], ["Keep the Mac awake", opts.AWAKE === "on" ? "on" : "off"],
       ["Mac notifications", MAC_NOTIFY ? "on" : "off"], ["Tailnet decisions", DECIDE_ADDR ? DECIDE_ADDR[1] + ":" + DECIDE_ADDR[2] : "off"],
-      ["Token", TOKEN ? "set" : "none"], ["Device", PHONE ? (PHONE.paired() ? "paired" : "not paired") : "relay off"],
+      ["Token", TOKEN ? "set" : "none"], ["Devices", PHONE ? (PHONE.paired() ? PHONE.devices().length + " paired" : "not paired") : "relay off"],
       ["Running since", STARTED_AT], ["Code", (RUN_BRANCH ? RUN_BRANCH + " " : "") + String(RUN_COMMIT || "").slice(0, 12)],
     ].map(([label, value]) => ({label, value: String(value)}))};
 }
@@ -2284,27 +2295,52 @@ function bridgeRestart(who) {
     process.exit(RESTART_EXIT);
   }, +process.env.BRIDGE_RESTART_DELAY_MS || 400)};
 }
-if (RPC_SECRET) PHONE.on("admin", async b => { // signed by the approve key (Face ID); the answer rides rpc-reply under its rid
-  const c = adminCheck(b, {pid: PHONE.pid(), verify: (text, sig) => PHONE.verifyApprove(text, sig), nonceSeen: n => PHONE.nonceSeen(n)});
-  if (c.error) { console.log("phone relay: admin refused: " + c.error); if (c.rid) rpcAnswer(c.rid, 403, "application/json", Buffer.from(JSON.stringify({error: {message: c.error, code: "admin"}}))).catch(() => {}); return; }
-  const r = c.op === "settings" ? bridgeSettingsSave(c.args, "phone") : bridgeRestart("phone");
-  try { await rpcAnswer(c.rid, r.status, "application/json", Buffer.from(JSON.stringify(r.body))); } catch (err) { console.log("phone relay: admin reply not sent: " + err.message); }
-  if (r.after) r.after(); // a restart: only once the phone has its answer (and a relay setting changes only at the restart)
+// forget (to-do #341): a paired device forgets one device (itself or another), with Face ID like a setting. The answer
+// goes first, so a device forgetting itself still hears it.
+function phoneForgetFrom(args, who) {
+  const id = String(args && args.id || "");
+  const d = PHONE.devices().find(x => x.id === id);
+  if (!d) return {status: 404, body: {error: {message: "no such device is paired", code: "no-device"}}};
+  return {status: 200, body: {forgotten: d.name, devices: PHONE.devices().filter(x => x.id !== id)}, after: () => phoneForgetNow(id, who)};
+}
+function phoneForgetNow(id, who) {
+  const names = PHONE.forget(id);
+  if (!names.length) return;
+  for (const [aid, x] of phoneSent) { x.phs.delete(id); if (!x.phs.size) phoneSent.delete(aid); }
+  const w = pushWatches.get(id); if (w) { w.stop(); pushWatches.delete(id); }
+  asksLog({ev: "device-forgotten", who, device: names.join(", ")});
+  console.log(`phone relay: forgot ${names.map(n => '"' + n + '"').join(", ")} (from the ${who}); ${PHONE.devices().length} paired`);
+}
+if (RPC_SECRET) PHONE.on("admin", async (b, env, dev) => { // signed by the approve key (Face ID); the answer rides rpc-reply under its rid
+  const c = adminCheck(b, {pid: dev.pid, verify: (text, sig) => PHONE.verifyApprove(dev.pid, text, sig), nonceSeen: n => PHONE.nonceSeen(n)});
+  if (c.error) { console.log("phone relay: admin refused: " + c.error); if (c.rid) rpcAnswer(c.rid, 403, "application/json", Buffer.from(JSON.stringify({error: {message: c.error, code: "admin"}})), "", {to: dev.pid}).catch(() => {}); return; }
+  const who = "phone"; // the board and the log keep their words; which device is logged here
+  console.log(`phone relay: admin ${c.op} from "${dev.name}"`);
+  const r = c.op === "settings" ? bridgeSettingsSave(c.args, who) : c.op === "forget" ? phoneForgetFrom(c.args, who) : bridgeRestart(who);
+  try { await rpcAnswer(c.rid, r.status, "application/json", Buffer.from(JSON.stringify(r.body)), "", {to: dev.pid}); } catch (err) { console.log("phone relay: admin reply not sent: " + err.message); }
+  if (r.after) r.after(); // a restart or a forget: only once the phone has its answer (and a relay setting changes only at the restart)
 });
 // The phone's board watches instead of polling (bridge/phonerelay.mjs changeWatch): while it does, this bridge reads the
 // board's paths itself every 2 s and sends one `changed` when any moved. BRIDGE_PHONE_PUSH_MS: tests only.
-let watchApp = "chat";
-const pushWatch = RPC_SECRET ? changeWatch({checkMs: +process.env.BRIDGE_PHONE_PUSH_MS || undefined, minMs: process.env.BRIDGE_PHONE_PUSH_MS ? 0 : undefined, log: m => console.log(m),
-  read: p => rpcLoopback({method: "GET", path: p, app: watchApp, body: null}).then(r => r.status === 200 ? r.buf : null),
-  send: b => PHONE.send("changed", b)}) : null;
-// Just started: whatever the phone holds may be old and nothing is watched yet. One `changed` ["*"] says so (the phone
-// drops its copies and watches again).
-if (RPC_SECRET) setTimeout(() => { if (PHONE.paired()) PHONE.send("changed", {paths: ["*"]}).catch(err => console.log("phone relay: changed not sent: " + err.message)); }, 1000).unref();
-if (RPC_SECRET) PHONE.on("watch", b => {
+// Each device watches on its own (to-do #341): one changeWatch per device pid, with that device's app, sending to it alone.
+const pushWatches = new Map(); // pid → {w, app}
+function pushWatchFor(pid, app) {
+  const had = pushWatches.get(pid);
+  if (had && had.app === app) return had.w;
+  if (had) had.w.stop();
+  const w = changeWatch({checkMs: +process.env.BRIDGE_PHONE_PUSH_MS || undefined, minMs: process.env.BRIDGE_PHONE_PUSH_MS ? 0 : undefined, log: m => console.log(m),
+    read: p => rpcLoopback({method: "GET", path: p, app, body: null}).then(r => r.status === 200 ? r.buf : null),
+    send: b => PHONE.send("changed", b, pid)});
+  pushWatches.set(pid, {w, app});
+  return w;
+}
+// Just started: whatever the phones hold may be old and nothing is watched yet. One `changed` ["*"] to each says so (a
+// phone drops its copies and watches again).
+if (RPC_SECRET) setTimeout(() => { if (PHONE.paired()) PHONE.broadcast("changed", {paths: ["*"]}).catch(err => console.log("phone relay: changed not sent: " + err.message)); }, 1000).unref();
+if (RPC_SECRET) PHONE.on("watch", (b, env, dev) => {
   const app = appBoardAppOf(b && b.app);
   if (app.error) return void console.log("phone relay: watch refused: " + app.error);
-  if (app.app !== watchApp) { pushWatch.stop(); watchApp = app.app; }
-  return pushWatch.watch();
+  return pushWatchFor(dev.pid, app.app).watch();
 });
 
 // The Agents panel's "Waiting for your OK" (#1702): the row of the agent that asked carries its open card (a permission
@@ -2491,6 +2527,7 @@ if (opts.AWAKE === "on") { const t = setInterval(() => awake.update(awakeReasons
 function decideAsk(a, decision, tapped, source) {
   const id = a.id;
   a.status = decision === "allow" ? "allowed" : "denied"; a.decision = decision;
+  if (!a.decidedBy) a.decidedBy = source === "phone" ? "a paired device" : source ? "the Mac" : "the app"; // the paired devices' "closed" says who (phoneClosed)
   askJoin(a.agent_id);
   let grantRow;
   if (decision === "allow" && a.kind === "blocked" && a.waits) { // a worker's refusal card: its waiting hook tells the worker to retry; the grant is that worker's (GET /v1/grants ?agent=)
@@ -3327,7 +3364,7 @@ function appBoardGate(req, res) {
   if (!appBoardRouteOk(req.method, url.pathname) && !(rpcCall && appNativeRelayRouteOk(req.method, url.pathname))) return refuse(403, "the app's board may not do this");
   const app = appBoardAppOf(h["x-nr-app"]); if (app.error) return refuse(403, app.error);
   if (!authorized(req)) return refuse(401, "this bridge wants its token", {code: "token"});
-  if (rpcCall) req.phoneRpc = true;
+  if (rpcCall) { req.phoneRpc = true; const dv = PHONE && PHONE.device(String(h["x-nr-rpc-device"] || "")); if (dv) req.phoneDevice = dv; } // which paired device (to-do #341)
   req.appBoard = true; req.appBoardApp = app.app; res.boardKeyed = true; // boardKeyed: cors() adds nothing
   res.setHeader("cache-control", "no-store");
   return false;
@@ -3874,7 +3911,14 @@ const server = http.createServer(async (req, res) => {
       if (process.env.BRIDGE_PHONE_TEST_PAYLOAD_FILE) fs.writeFileSync(process.env.BRIDGE_PHONE_TEST_PAYLOAD_FILE, p.payload, {mode: 0o600}); // tests only: the phone's camera
       return json(res, 200, {rows: qrMatrix(p.payload), expiresAt: p.expiresAt});
     }
-    if (url.pathname === "/v1/phone/forget" && req.method === "POST") { PHONE.forget(); phoneSent.clear(); if (pushWatch) pushWatch.stop(); return json(res, 200, PHONE.status()); }
+    if (url.pathname === "/v1/phone/forget" && req.method === "POST") { // {id}: that device (to-do #341); no id: the one device, when only one is paired
+      let b; try { b = JSON.parse(await readBodyCapped(req, 4096) || "{}"); } catch { return json(res, 400, {error: {message: "bad JSON"}}); }
+      const list = PHONE.devices(), id = b && typeof b.id === "string" && b.id ? b.id : list.length === 1 ? list[0].id : "";
+      if (!id) return json(res, list.length ? 400 : 404, {error: {message: list.length ? "which device? send its id" : "no device is paired", code: list.length ? "which-device" : "no-device"}});
+      if (!list.some(d => d.id === id)) return json(res, 404, {error: {message: "no such device is paired", code: "no-device"}});
+      phoneForgetNow(id, "board");
+      return json(res, 200, PHONE.status());
+    }
     return json(res, 404, {error: {message: "no such device route"}});
   }
   if (url.pathname === "/v1/asks" || url.pathname.startsWith("/v1/asks/")) { // permission cards: the hook POSTs one, long-polls it; the approver's device decides
@@ -3928,7 +3972,7 @@ const server = http.createServer(async (req, res) => {
         const until = Math.min(a.expiresAt, now + PHONE_TTL_MS);
         if (phoneOnly) { // the only way to decide it: it must reach the relay now, else the prompt stays at the Mac's terminal
           a.expiresAt = until;
-          try { await phoneSend(a, until); } catch (err) { asksLog({ev: "undecidable", id: aid, kind: b.kind, why: "relay: " + String(err.message).slice(0, 80)}); console.log("phone relay: card not sent (" + err.message + "): the prompt stays at the Mac"); PHONE.send("closed", {ask: aid, status: "gone"}).catch(() => {}); return json(res, 200, {id: aid, decidable: false}); }
+          try { await phoneSend(a, until); } catch (err) { asksLog({ev: "undecidable", id: aid, kind: b.kind, why: "relay: " + String(err.message).slice(0, 80)}); console.log("phone relay: card not sent (" + err.message + "): the prompt stays at the Mac"); PHONE.broadcast("closed", {ask: aid, status: "gone"}).catch(() => {}); return json(res, 200, {id: aid, decidable: false}); }
         } else phoneSend(a, until).catch(err => console.log("phone relay: card not sent: " + err.message));
       }
       asks.set(aid, a);
@@ -4127,7 +4171,7 @@ const server = http.createServer(async (req, res) => {
       const state = quiet ? (terminalReachable(null) ? "live" : aiStateOf()) : to === FRONT_DESK || fromApp ? aiStateOf(to) : undefined, live = state === undefined ? undefined : aiListening(state); // busy routes like live, deaf like offline // decided here, once, so a message is answered exactly once
       const quick = fromApp && live === false && claudeOk; // nobody is watching: the bridge answers read-only itself
       const route = fromApp && live === true && claudeOk && !quiet; // the AI is live: the read-only helper first judges question vs work (#681)
-      const m = terminalAdd(b.text, b.shot, to, b.fwd, {src: b.src, label: b.label, oneoff: to === FRONT_DESK && live === false, acked: fromApp, quick, hold: route ? Date.now() + ROUTE_MS + 5000 : 0, device: req.board ? "board" : fromApp ? req.headers["x-nr-device"] || b.device : undefined, replyTo: withTodoFacts(replyRef(b.replyTo))}); // device (#1189): the sending device's own id, so a hand-off to a song chat runs on that device alone
+      const m = terminalAdd(b.text, b.shot, to, b.fwd, {src: b.src, label: b.label, oneoff: to === FRONT_DESK && live === false, acked: fromApp, quick, hold: route ? Date.now() + ROUTE_MS + 5000 : 0, device: req.board ? "board" : fromApp ? req.headers["x-nr-device"] || b.device : undefined, via: req.phoneDevice ? req.phoneDevice.name : undefined, replyTo: withTodoFacts(replyRef(b.replyTo))}); // device (#1189): the sending device's own id, so a hand-off to a song chat runs on that device alone
       if (fromApp && m.replyTo && allows("reply-answers", actor(req))) questionReplied(m.replyTo, m.text); // his own reply to a note's question (or to its To do row) answers that row
       if (fromApp && /^restart claude$/i.test(String(b.text || "").trim())) { try { writeJSON(path.join(STATE_DIR, "keeper.restart"), {id: m.id, app: m.app, at: Date.now()}); } catch (err) { console.error("keeper.restart: " + err.message); } } // the keeper (tools/keeper.mjs) replaces a claude that stopped listening on its next pass; never while the AI is live; the row still queues as usual
       let ack;
@@ -4136,7 +4180,7 @@ const server = http.createServer(async (req, res) => {
       if (quick) startQuickAnswer(m);
       if (route) startRouter(m);
       if (fromDesk && to !== FRONT_DESK) inboxAdd("\u2192 handed to the " + workerName(to) + " Worker: " + m.text.slice(0, 120), FRONT_DESK, FRONT_DESK);
-      console.log(`terminal #${m.id} [${m.app}]${req.board ? " (board)" : req.appBoard ? " (app board)" : ""}${m.fwd ? " (forwarded from " + m.fwd + ")" : ""}${m.src ? " (from " + m.src + (m.label ? " \u00b7 " + m.label : "") + ")" : ""}${m.oneoff ? " (one-off)" : ""}${fromApp ? live ? " (" + state + ")" : " (" + (state || "offline") + (quick ? ", quick answer" : "") + ")" : ""}: ${m.text.slice(0, 80)}`);
+      console.log(`terminal #${m.id} [${m.app}]${req.board ? " (board)" : req.appBoard ? " (app board)" + (m.via ? " (via " + m.via + ")" : "") : ""}${m.fwd ? " (forwarded from " + m.fwd + ")" : ""}${m.src ? " (from " + m.src + (m.label ? " \u00b7 " + m.label : "") + ")" : ""}${m.oneoff ? " (one-off)" : ""}${fromApp ? live ? " (" + state + ")" : " (" + (state || "offline") + (quick ? ", quick answer" : "") + ")" : ""}: ${m.text.slice(0, 80)}`);
       terminalNotify();
       return json(res, 200, {...m, now: statusAll(m.app).now, ...(live === undefined ? {} : {live, aiState: state, aiText: aiText(state)}), ...(ack ? {ack} : {})});
     }

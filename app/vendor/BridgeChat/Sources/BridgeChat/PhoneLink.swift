@@ -20,6 +20,9 @@ public final class PhoneLink: ObservableObject {
     @Published public private(set) var prompts: [PhoneRelay.Prompt] = []
     @Published public private(set) var pairingCode: String?   // shown while the Mac waits for it to be typed
     @Published public var note: String = ""
+    /// A prompt this device was showing that closed elsewhere (another paired device or the Mac answered first; to-do
+    /// #341): "Allowed on iPhone". Shown under the list until the next prompt comes.
+    @Published public private(set) var handledElsewhere: String?
 
     let store: PhoneLinkStore
     let makeSigner: (_ biometry: Bool) throws -> (PhoneSigner, Data)
@@ -94,7 +97,9 @@ public final class PhoneLink: ObservableObject {
         let nm = String(name.unicodeScalars.filter { $0.isASCII && $0.value >= 0x20 && $0.value < 0x7f }.map(Character.init).prefix(32))
         let id = PhoneRelay.randomId(), t = PhoneRelay.nowMs()
         let asig = try approve.sign(Data(PhoneRelay.pairSigText(id: id, t: t, x: xs, device: ds, approve: aps, name: nm).utf8))
-        let body: [String: Any] = ["x": xs, "device": ds, "approve": aps, "name": nm, "asig": PhoneRelay.b64u(asig)]
+        var body: [String: Any] = ["x": xs, "device": ds, "approve": aps, "name": nm, "asig": PhoneRelay.b64u(asig)]
+        // pairing again with the same bridge: the bridge drops this device's old pairing, so no stale twin stays (to-do #341)
+        if let old = paired, old.relay == p.relay { body["replaces"] = old.channel.pid }
         let since = String(Int(now().timeIntervalSince1970) - 5)
         try await transport(p.relay).post(pk.topic, try PhoneRelay.envelope(pk.key, type: "pair", body: body, device: device, t: t, id: id))
         let code = PhoneRelay.pairCode(x: x.publicKey.rawRepresentation, device: device.publicKeyX963, approve: approve.publicKeyX963)
@@ -164,8 +169,11 @@ public final class PhoneLink: ObservableObject {
         guard let s = paired else { return }
         cursor = id
         switch PhoneRelay.read(SymmetricKey(data: s.channel.key), body) {
-        case .prompt(let pr)?: if !closed.contains(pr.ask) && !prompts.contains(where: { $0.ask == pr.ask }) { prompts.append(pr) }
-        case .closed(let ask)?: closed.insert(ask); prompts.removeAll { $0.ask == ask }
+        case .prompt(let pr)?: if !closed.contains(pr.ask) && !prompts.contains(where: { $0.ask == pr.ask }) { prompts.append(pr); handledElsewhere = nil }
+        case .closed(let ask, let status, let by)?:
+            // still on screen here: this device did not answer it, so say who did
+            if prompts.contains(where: { $0.ask == ask }) { handledElsewhere = Self.handledText(status: status, by: by) }
+            closed.insert(ask); prompts.removeAll { $0.ask == ask }
         case .rpcReply(let part)?: rpcPart(part)
         case .changed(let paths)? where paths.contains("*"):
             fresh.removeAll(); watchSentAt = .distantPast
@@ -325,6 +333,12 @@ public final class PhoneLink: ObservableObject {
         let env = try PhoneRelay.envelope(SymmetricKey(data: s.channel.key), type: "answer", body: body, device: try loadSigner(s.deviceKey))
         try await transport(s.relay).post(s.channel.toBridge, env)
         closed.insert(prompt.ask); prompts.removeAll { $0.ask == prompt.ask }
+    }
+
+    /// The words for a prompt that closed elsewhere: "Allowed on iPhone", "Denied on the Mac", "Expired".
+    nonisolated static func handledText(status: String, by: String) -> String {
+        let word = ["allowed": "Allowed", "denied": "Denied", "expired": "Expired", "gone": "Gone: Claude stopped asking"][status] ?? "Answered"
+        return by.isEmpty || status == "expired" || status == "gone" ? word : word + " on " + by
     }
 
     /// Gives up on a pairing the Mac has not confirmed: nothing was stored, so the sheet shows "Scan" again.

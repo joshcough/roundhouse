@@ -11,8 +11,11 @@
 -- | bridge's settings and where each value comes from, read-only; Restart bridge. On the app's bundled
 -- | board the same, read-only: the app changes them itself, signed with Face ID.
 -- |
--- | Devices (docs/phone-approvals.md; "device", not "phone", msg #496: he pairs iPads too): the relay's one line, Pair a
--- | device / Pair another device / Forget device, the pairing QR code while one is open, and a refusal's words. With the bridge's setting off (no `phone` in its status) the
+-- | Devices (docs/phone-approvals.md; "device", not "phone", msg #496: he pairs iPads too): the relay's one line, each
+-- | paired device on its own row (name, code, when the bridge last heard from it, its own Forget; to-do #341), Pair a
+-- | device / Pair another device, the pairing QR code while one is open, and a refusal's words. On the app's bundled
+-- | board the bridge sends no `phone`: the rows come from the Bridge settings' list, read-only (the app forgets one in
+-- | its own Settings, with Face ID). With the bridge's setting off (no `phone` in its status) the
 -- | section says so and offers nothing.
 module Component.Settings
   ( SettingsView
@@ -28,13 +31,14 @@ module Component.Settings
 import Prelude
 
 import Bridge.Types.BridgeSettings (BridgeSettings, Setting, restartLine, settingNote)
-import Bridge.Types.Phone (Phone, phoneLine, qrRuns, usageLine, usageWarning)
+import Bridge.Types.Phone (Device, Phone, phoneLine, qrRuns, usageLine, usageWarning)
 import CSS.Class (cls, clsIf)
 import Component.Action (Action(..))
 import Component.View (testId)
 import Data.Array (length, (..))
 import Data.Int (toNumber)
 import Data.Maybe (Maybe(..), fromMaybe, isJust, maybe)
+import Utils.Time (ago)
 import Data.Number (cos, pi, sin)
 import Data.String.CodeUnits as SCU
 import Halogen.HTML as HH
@@ -59,6 +63,7 @@ type SettingsView =
   , bridgeUrl :: Maybe String
   , restarting :: Boolean
   , native :: Boolean
+  , now :: Number
   }
 
 -- | One section of the sheet: its id (data-testid "board.settings.<id>"), title and body.
@@ -152,24 +157,37 @@ sheet v =
 phoneSection :: forall w. SettingsView -> Section w
 phoneSection v = { id: "phone", title: "Devices", body }
   where
-  body = case v.phone of
-    Nothing -> [ HH.p [ cls [ "dim" ], testId "board.phoneOff" ] [ HH.text "Your iPhone or iPad can't reach this Mac yet. To use one, turn on \"Approve Claude's requests from my device\" under Bridge." ] ]
-    Just p ->
-      [ HH.p [ cls [ "settings-line" ], testId "board.phoneLine", HP.attr (HH.AttrName "role") "status" ] [ HH.text (phoneLine p) ]
-      , HH.div [ cls [ "settings-actions" ] ]
-          [ case v.phoneQr of
-              Just _ -> HH.button [ cls [ "chip" ], HP.type_ HP.ButtonButton, HE.onClick \_ -> PhoneHideQr, testId "board.phoneHide" ] [ HH.text "Hide code" ]
-              Nothing -> HH.button [ cls [ "send" ], HP.type_ HP.ButtonButton, HE.onClick \_ -> PhonePair, testId "board.phonePair" ] [ HH.text (if isJust p.paired then "Pair another device" else "Pair a device") ]
-          , case p.paired of
-              Just _ -> HH.button [ cls [ "chip" ], HP.type_ HP.ButtonButton, HE.onClick \_ -> PhoneForget, testId "board.phoneForget" ] [ HH.text "Forget device" ]
-              Nothing -> HH.text ""
+  body = case v.phone, v.bridge of
+    Nothing, Just b | v.native && length b.devices > 0 ->
+      [ HH.p [ cls [ "settings-line" ], testId "board.phoneLine" ] [ HH.text (if length b.devices == 1 then "1 device is paired." else show (length b.devices) <> " devices are paired. Claude's requests go to each; the first answer counts.") ] ]
+        <> map (deviceRow false) b.devices
+        <> [ HH.p [ cls [ "dim" ] ] [ HH.text "Forget a device in this app's Settings (it asks for Face ID), or on the Mac's board." ] ]
+    Nothing, _ -> [ HH.p [ cls [ "dim" ], testId "board.phoneOff" ] [ HH.text "Your iPhone or iPad can't reach this Mac yet. To use one, turn on \"Approve Claude's requests from my device\" under Bridge." ] ]
+    Just p, _ ->
+      [ HH.p [ cls [ "settings-line" ], testId "board.phoneLine", HP.attr (HH.AttrName "role") "status" ] [ HH.text (phoneLine p) ] ]
+        <> map (deviceRow true) p.devices
+        <>
+          [ HH.div [ cls [ "settings-actions" ] ]
+              [ case v.phoneQr of
+                  Just _ -> HH.button [ cls [ "chip" ], HP.type_ HP.ButtonButton, HE.onClick \_ -> PhoneHideQr, testId "board.phoneHide" ] [ HH.text "Hide code" ]
+                  Nothing -> HH.button [ cls [ "send" ], HP.type_ HP.ButtonButton, HE.onClick \_ -> PhonePair, testId "board.phonePair" ] [ HH.text (if length p.devices > 0 then "Pair another device" else "Pair a device") ]
+              ]
           ]
-      ]
         <> maybe [] (\e -> [ HH.p [ cls [ "settings-error" ], HP.attr (HH.AttrName "role") "alert", testId "board.phoneError" ] [ HH.text e ] ]) v.phoneError
         <> maybe [] usageView p.usage
         <> case v.phoneQr of
           Just q | maybe true (\pg -> pg.state == "waiting") p.pairing -> [ qrView q.rows ]
           _ -> []
+  -- one paired device: its name and code, when the bridge last heard from it, and (on the Mac's board) its own Forget
+  deviceRow :: Boolean -> Device -> HH.HTML w Action
+  deviceRow forget d =
+    HH.div [ cls [ "settings-device" ], testId "board.device" ]
+      [ HH.span [ cls [ "settings-device-name" ] ] [ HH.text (d.name <> (if d.code == "" then "" else " (code " <> d.code <> ")")) ]
+      , HH.span [ cls [ "dim" ], testId "board.deviceSeen" ] [ HH.text (seenText d.lastSeenAt) ]
+      , if forget then HH.button [ cls [ "chip" ], HP.type_ HP.ButtonButton, HE.onClick \_ -> PhoneForget d.id, testId "board.phoneForget", HP.attr (HH.AttrName "aria-label") ("Forget " <> d.name) ] [ HH.text "Forget" ]
+        else HH.text ""
+      ]
+  seenText at = if at <= 0.0 || v.now <= 0.0 then "" else "last seen " <> ago (max 0.0 (v.now - at))
   usageView u =
     [ HH.p [ cls [ "settings-line", "dim" ], testId "board.phoneUsage" ] [ HH.text (usageLine u) ] ]
       <> maybe [] (\w -> [ HH.p [ cls [ if u.level == "error" then "settings-error" else "settings-warn" ], HP.attr (HH.AttrName "role") "alert", testId ("board.phoneUsage." <> u.level) ] [ HH.text w ] ]) (usageWarning u)

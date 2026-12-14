@@ -374,7 +374,7 @@ import {worktreeCleanup, worktreeProtected, worktreeSweep, worktreeSweepText} fr
 import {createTranscribe} from "./transcribe.mjs";
 import {createParts} from "./parts.mjs";
 import {createAwake, awakeSetting, awakeRowCounts} from "./awake.mjs";
-import {boardKeyAt, rotateBoardKeySetting, keyEquals, BOARD_FILES, boardFileHeaders, staticError, isForeignNavigation, OPEN_PAGE, isDocumentLoad, fillKey, boardRouteOk, keyedHeaderError, boardAppOf, BOARD_BODY_MAX, boardMessage, rateGate, boardThread, isIpHost, boardLocalRedirect, tickText, boardTodoAction, boardAnswer, boardReact, buildReader, BOARD_SHOT_MAX, BOARD_SHOTS_PER_MIN, boardShotType, BOARD_TICKS_PER_MIN, BOARD_ANSWERS_PER_MIN, BOARD_REACTS_PER_MIN, INBOX_REACTS_PER_MIN, APP_BOARD_HEADER, appBoardHeaderError, appBoardRouteOk, appNativeRelayRouteOk, appBoardAppOf, servedQuote, boardSessionRouteOk} from "./board.mjs";
+import {boardKeyAt, rotateBoardKeySetting, keyEquals, BOARD_FILES, boardFileHeaders, staticError, isForeignNavigation, OPEN_PAGE, isDocumentLoad, fillKey, boardRouteOk, keyedHeaderError, boardAppOf, BOARD_BODY_MAX, boardMessage, rateGate, boardThread, isIpHost, boardLocalRedirect, tickText, boardTodoAction, boardAnswer, boardReact, buildReader, BOARD_SHOT_MAX, BOARD_SHOTS_PER_MIN, boardShotType, BOARD_TICKS_PER_MIN, BOARD_ANSWERS_PER_MIN, BOARD_REACTS_PER_MIN, INBOX_REACTS_PER_MIN, APP_BOARD_HEADER, appBoardHeaderError, appBoardRouteOk, appNativeRelayRouteOk, appBoardAppOf, servedQuote} from "./board.mjs";
 import {confirmText, runConfirm, boardDecision, CONFIRMS_PER_MIN, runCodeEntry} from "./macconfirm.mjs";
 import {relayUrl, createPhoneRelay, adminCheck, answerSigText, promptHash, PHONE_TTL_MS, rpcCheck, rpcReplies, rpcAssembler, RPC_RESPONSE_MAX, RPC_MAX_CHUNKS, rpcAnswerMax, PROTOCOL, changeWatch} from "./phonerelay.mjs";
 import {qrMatrix} from "./qr.mjs";
@@ -398,6 +398,7 @@ import {queueLiveWorkers, queueLiveIds, queueLimitOf, queueReadyRows, queueText,
 import {inputHash, grantShown} from "../tools/call-hash.mjs";
 import {usageRead} from "./usage.mjs";
 import {compactBlockers, autoCompactDue, sendCompact, findTmux, validTarget} from "./compact.mjs";
+import {boardSessionRouteOk} from "./board.mjs"; // Compact's route (to-do #516)
 import {CF_FILE, cfCredentials, cfUsage} from "./cfusage.mjs";
 import {peerConfig, peerWrite, peerDrain, peerLabel, hourLimit, PEER_TEXT_MAX, PEER_PER_HOUR, PEER_POLL_MS} from "./peer.mjs";
 import {USER_REF, cap} from "./user-name.mjs";

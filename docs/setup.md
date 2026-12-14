@@ -293,8 +293,8 @@ sides' lines, and each `generated` entry's files are never merged as text: one s
 rebuilds them from the merged sources (the board build, then `bridgechat-sync.sh --ref {commit} --no-test`, where
 `{commit}` is the merge so far). Only a conflict in any other file is a real one.
 
-- `live.sh --build` settles such a merge in a throwaway worktree (removed afterwards; the build reuses the checkout's
-  `board/node_modules`, `.spago` and `output`) and commits the result into `live`; the log line says what it settled.
+- `live.sh --build` settles such a merge in a throwaway worktree (removed afterwards; the build reuses the board's
+  installed packages and compile cache from the repo's own checkout) and commits the result into `live`; the log line says what it settled.
   The settled tree is cached in `.git/live/regen.json`, so a rebuild of `live` does not build again. A real conflict
   is still skipped with its files named, and so is a rebuild that fails.
 - `node tools/live-regen.mjs <repo> --catch-up <branch>... [--no-push]` does the same for GitHub, when a PR stopped

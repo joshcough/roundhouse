@@ -9,10 +9,10 @@ import Prelude
 
 import Bridge.MockBridge (runMock, world)
 import Bridge.MonadBridge (bridgeRestart, bridgeSettingsSave)
-import Bridge.Types.BridgeSettings (BridgeSettings, decodeBridgeSettings, restartLine, settingNote)
+import Bridge.Types.BridgeSettings (BridgeSettings, decodeBridgeSettings, restartLine, secondsChoices, secondsText, settingNote)
 import Bridge.Types.Shell (browserShell)
 import Component.Settings (Attention(..), SettingsView, attention, sheet)
-import Data.Argonaut.Core (fromBoolean, jsonNull, stringify)
+import Data.Argonaut.Core (fromBoolean, fromNumber, jsonNull, stringify)
 import Data.Array (elem, filter, find, length)
 import Data.Array as A
 import Data.Foldable (for_)
@@ -46,11 +46,12 @@ has = elem
 
 spec :: Spec Unit
 spec = describe "Settings, Bridge (to-do #290)" do
-  it "the real bridge's answer decodes: four settings, the read-only rest, not supervised" do
+  it "the real bridge's answer decodes: five settings, the read-only rest, not supervised" do
     t <- liftEffect (readTextFile UTF8 "test/fixtures/bridgeSettings.json")
     case parse t >>= decodeBridgeSettings of
       Just b -> do
-        map _.key b.settings `shouldEqual` [ "phoneRelay", "phoneRelayBoard", "phoneRelayUrl", "macConfirm" ]
+        map _.key b.settings `shouldEqual` [ "phoneRelay", "phoneRelayBoard", "phoneRelayUrl", "agentShowAfter", "macConfirm" ]
+        (find (\s -> s.key == "agentShowAfter") b.settings <#> \s -> { kind: s.kind, seconds: s.seconds, choices: s.choices }) `shouldEqual` Just { kind: "seconds", seconds: 10, choices: [ 0, 5, 10, 30, 60 ] }
         (find (\s -> s.key == "phoneRelayUrl") b.settings <#> _.text) `shouldEqual` Just "https://ntfy.sh"
         (length b.readOnly > 5) `shouldEqual` true
         b.supervised `shouldEqual` false
@@ -105,6 +106,22 @@ spec = describe "Settings, Bridge (to-do #290)" do
     has "testid=board.bridgeError" (settingsFacts (sheet refused)) `shouldEqual` true
     attention refused `shouldEqual` Just Problem
     isJust (attention (view sample)) `shouldEqual` false
+  it "Show new agents and jobs after (to-do #517): a choice of seconds, 0 reads At once; a value set elsewhere is among them; it posts a number" do
+    t <- liftEffect (readTextFile UTF8 "test/fixtures/bridgeSettings.json")
+    case parse t >>= decodeBridgeSettings of
+      Just b -> do
+        let f = settingsFacts (sheet (view (Just b)))
+        has "testid=board.bridgeSeconds.agentShowAfter" f `shouldEqual` true
+        has "text=At once" f `shouldEqual` true
+        has "text=10 s" f `shouldEqual` true
+        has "testid=board.bridgeHelp.agentShowAfter" f `shouldEqual` true
+        for_ (find (\s -> s.key == "agentShowAfter") b.settings) \s -> do
+          secondsChoices s `shouldEqual` [ 0, 5, 10, 30, 60 ]
+          secondsChoices (s { seconds = 20 }) `shouldEqual` [ 0, 5, 10, 20, 30, 60 ]
+          secondsText 0 `shouldEqual` "At once"
+      Nothing -> fail "bridgeSettings.json does not decode"
+    let w = snd (runMock (world []) (bridgeSettingsSave "agentShowAfter" (fromNumber 0.0)))
+    map stringify w.posted `shouldEqual` [ "{\"agentShowAfter\":0}" ]
   it "a switch posts {key: value}; Restart posts {}" do
     let w1 = snd (runMock (world []) (bridgeSettingsSave "phoneRelay" (fromBoolean false)))
     w1.calls `shouldEqual` [ "POST ../v1/bridge/settings" ]

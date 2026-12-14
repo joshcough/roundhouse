@@ -76,6 +76,7 @@ data Action
   | ToggleSettings -- the header gear opens or closes the Settings sheet (Component.Settings)
   | BridgeLoad -- Settings, Bridge (to-do #290): read GET /v1/bridge/settings
   | BridgeToggle String Boolean -- turn a bool setting on or off
+  | BridgeSeconds String Int -- a seconds setting's new value (to-do #517)
   | BridgeUrlInput String -- the relay address being typed
   | BridgeUrlSave
   | BridgeRestart

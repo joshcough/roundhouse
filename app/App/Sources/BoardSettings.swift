@@ -12,8 +12,8 @@ import RoundhouseUI
 enum BoardSettings {
     static let maxName = 40, maxURL = 300, maxToken = 300, maxValue = 300
 
-    /// A Bridge setting's new value: on / off, an address, or none (out of the settings file).
-    enum Value: Equatable { case bool(Bool), text(String), none }
+    /// A Bridge setting's new value: on / off, an address, a number of seconds (to-do #517), or none (out of the settings file).
+    enum Value: Equatable { case bool(Bool), text(String), int(Int), none }
 
     enum Op: Equatable {
         case hello
@@ -93,6 +93,7 @@ enum BoardSettings {
                 guard let k = o["key"] as? String, (1...40).contains(k.count), k.unicodeScalars.allSatisfy({ $0.isASCII && CharacterSet.alphanumerics.contains($0) }) else { return nil }
                 switch o["value"] {
                 case let b as NSNumber where CFGetTypeID(b) == CFBooleanGetTypeID(): return .adminSet(key: k, value: .bool(b.boolValue))
+                case let n as NSNumber where n.doubleValue == n.doubleValue.rounded() && (0...600).contains(n.doubleValue): return .adminSet(key: k, value: .int(n.intValue))
                 case let s as String where s.count <= maxValue: return .adminSet(key: k, value: s.isEmpty ? .none : .text(s))
                 case is NSNull: return .adminSet(key: k, value: .none)
                 default: return nil
@@ -199,6 +200,7 @@ final class BoardSettingsHost {
             switch value {
             case .bool(let b): await admin.set(key, b)
             case .text(let s): await admin.set(key, s)
+            case .int(let n): await admin.set(key, n)
             case .none: await admin.set(key, nil)
             }
             send(BoardSettings.adminResult(error: admin.error, restarting: false))

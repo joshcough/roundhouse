@@ -27,7 +27,7 @@ const rid = () => R.b64u(crypto.randomBytes(16));
 test("precedence: a flag, then the settings file, then the launch agent's env, then the default (off, ntfy.sh)", () => {
   const env = {BRIDGE_PHONE_RELAY: "on", BRIDGE_PHONE_RELAY_URL: "https://env.example", BRIDGE_MAC_CONFIRM: "1"};
   const all = S.resolveSettings({flags: {}, file: {}, env: {}});
-  assert.deepEqual(Object.fromEntries(Object.entries(all).map(([k, v]) => [k, [v.value, v.source]])), {phoneRelay: [false, "default"], phoneRelayBoard: [false, "default"], phoneRelayUrl: ["", "default"], macConfirm: [false, "default"]});
+  assert.deepEqual(Object.fromEntries(Object.entries(all).map(([k, v]) => [k, [v.value, v.source]])), {phoneRelay: [false, "default"], phoneRelayBoard: [false, "default"], phoneRelayUrl: ["", "default"], agentShowAfter: [10, "default"], macConfirm: [false, "default"]});
   const e = S.resolveSettings({flags: {}, file: {}, env});
   assert.deepEqual([e.phoneRelay.value, e.phoneRelay.source, e.phoneRelayUrl.value, e.macConfirm.value], [true, "env", "https://env.example", true]);
   const f = S.resolveSettings({flags: {}, file: {phoneRelay: false, phoneRelayUrl: "https://file.example"}, env});
@@ -86,7 +86,22 @@ test("the words (#312): every setting has a plain label and one help line of wha
     assert.ok(x.help && x.help.length < 160, x.key + ": one short help line");
     assert.doesNotMatch(x.label + " " + x.help, /settings file|launch agent|--|BRIDGE_|env/, x.key + ": says what it does, not where it is stored");
   }
-  assert.deepEqual(v.map(x => x.from), ["saved from the board or the app", "from the launch agent's setup", "the default", "set by a flag when the bridge starts (change it there)"]);
+  assert.deepEqual(v.map(x => x.from), ["saved from the board or the app", "from the launch agent's setup", "the default", "the default", "set by a flag when the bridge starts (change it there)"]);
+});
+
+test("Show new agents and jobs after (to-do #517): seconds, default 10, 0 = at once; flag, file and env; whole seconds 0..600 only", () => {
+  const d = S.resolveSettings({});
+  assert.deepEqual([d.agentShowAfter.value, d.agentShowAfter.source], [10, "default"]);
+  assert.deepEqual(S.flagValues(["--agent-show-after", "0"]), {agentShowAfter: 0});
+  assert.deepEqual(S.flagValues(["--agent-show-after", "soon"]), {}, "not a number: the flag says nothing");
+  assert.equal(S.resolveSettings({env: {BRIDGE_AGENT_SHOW_AFTER_S: "30"}}).agentShowAfter.value, 30);
+  assert.equal(S.resolveSettings({env: {BRIDGE_AGENT_SHOW_AFTER_S: "-1"}}).agentShowAfter.source, "default");
+  assert.equal(S.resolveSettings({file: {agentShowAfter: 0}, env: {BRIDGE_AGENT_SHOW_AFTER_S: "30"}}).agentShowAfter.value, 0, "0 from the file is a value, not nothing");
+  assert.deepEqual(S.settingsChange({}, {agentShowAfter: 5}), {values: {agentShowAfter: 5}, changed: ["agentShowAfter"]});
+  assert.deepEqual(S.settingsChange({agentShowAfter: 5}, {agentShowAfter: null}), {values: {}, changed: ["agentShowAfter"]});
+  for (const bad of [-1, 601, 2.5, "10", true]) assert.equal(S.settingsChange({}, {agentShowAfter: bad}).status, 400, JSON.stringify(bad));
+  const v = S.settingsView(S.resolveSettings({file: {agentShowAfter: 30}}), {agentShowAfter: 30}).find(x => x.key === "agentShowAfter");
+  assert.deepEqual([v.type, v.value, v.live, v.pending, v.choices], ["seconds", 30, true, false, [0, 5, 10, 30, 60]]);
 });
 
 test("supervisor: launchd's job label, or BRIDGE_SUPERVISED; a Terminal window is not one", () => {
@@ -211,7 +226,7 @@ test("the keyed board: reads, saves (0600), a live setting applies at once, the 
   const b = await bridge(t);
   const g = await b.keyed("GET", "/v1/bridge/settings");
   assert.equal(g.status, 200);
-  assert.deepEqual(g.json.settings.map(s => s.key), ["phoneRelay", "phoneRelayBoard", "phoneRelayUrl", "macConfirm"]);
+  assert.deepEqual(g.json.settings.map(s => s.key), ["phoneRelay", "phoneRelayBoard", "phoneRelayUrl", "agentShowAfter", "macConfirm"]);
   assert.equal(g.json.restart.supervised, false); assert.equal(g.json.restartNeeded, false);
   assert.ok(g.json.readOnly.some(r => r.label === "Token" && r.value === "none"));
   assert.ok(!g.text.includes(b.key), "never the board key");
@@ -221,11 +236,16 @@ test("the keyed board: reads, saves (0600), a live setting applies at once, the 
   assert.equal(s1.status, 200, s1.text); assert.deepEqual(s1.json.changed, ["macConfirm"]); assert.equal(s1.json.restartNeeded, false);
   assert.equal((await b.keyed("GET", "/v1/status")).json.macConfirm, true);
   assert.equal(statSync(path.join(b.state, "settings.json")).mode & 0o777, 0o600);
+  // live: new agents shown at once (to-do #517)
+  const s0 = await b.keyed("POST", "/v1/bridge/settings", {agentShowAfter: 0});
+  assert.equal(s0.status, 200, s0.text); assert.equal(s0.json.restartNeeded, false);
+  assert.deepEqual((({value, pending, choices}) => ({value, pending, choices}))(s0.json.settings.find(s => s.key === "agentShowAfter")), {value: 0, pending: false, choices: [0, 5, 10, 30, 60]});
+  await until(() => /agents: new rows shown after 0 s \(settings\)/.test(b.out()));
   // after a restart: the relay
   const s2 = await b.keyed("POST", "/v1/bridge/settings", {phoneRelay: true, phoneRelayUrl: "https://relay.example"});
   assert.equal(s2.status, 200); assert.equal(s2.json.restartNeeded, true);
   assert.equal(s2.json.settings.find(s => s.key === "phoneRelay").pending, true);
-  assert.deepEqual(JSON.parse(readFileSync(path.join(b.state, "settings.json"), "utf8")), {macConfirm: true, phoneRelay: true, phoneRelayUrl: "https://relay.example"});
+  assert.deepEqual(JSON.parse(readFileSync(path.join(b.state, "settings.json"), "utf8")), {macConfirm: true, agentShowAfter: 0, phoneRelay: true, phoneRelayUrl: "https://relay.example"});
   assert.doesNotMatch(b.out(), /phone relay: on/, "nothing about the relay runs before the restart");
   await until(() => /settings: phoneRelay null -> true.*\(from the board\)/.test(b.out())); // the log line can land just after the answer
   // refused: a bad value, from outside the keyed board, from the app's board

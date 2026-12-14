@@ -44,6 +44,8 @@ final class BoardSettingsTests: XCTestCase {
         XCTAssertEqual(BoardSettings.op(["v": 1, "op": "pref", "key": "notifications", "on": false]), .pref(key: "notifications", on: false))
         XCTAssertEqual(BoardSettings.op(["v": 1, "op": "admin", "action": "set", "key": "phoneRelay", "value": false]), .adminSet(key: "phoneRelay", value: .bool(false)))
         XCTAssertEqual(BoardSettings.op(["v": 1, "op": "admin", "action": "set", "key": "phoneRelayUrl", "value": NSNull()]), .adminSet(key: "phoneRelayUrl", value: .none))
+        XCTAssertEqual(BoardSettings.op(["v": 1, "op": "admin", "action": "set", "key": "agentShowAfter", "value": 0]), .adminSet(key: "agentShowAfter", value: .int(0)))
+        XCTAssertNil(BoardSettings.op(["v": 1, "op": "admin", "action": "set", "key": "agentShowAfter", "value": 2.5]), "a number is whole seconds only")
         XCTAssertEqual(BoardSettings.op(["v": 1, "op": "admin", "action": "forget", "id": "pid-1"]), .adminForget("pid-1"))
         XCTAssertEqual(BoardSettings.op(["v": 1, "op": "admin", "action": "restart"]), .adminRestart)
         XCTAssertEqual(BoardSettings.op(["v": 1, "op": "profile", "action": "push", "id": id.uuidString, "on": false]), .push(id, on: false))

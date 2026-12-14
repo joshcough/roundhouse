@@ -89,7 +89,9 @@ test("a fresh clone of this repo passes --check (the vendored copy matches the V
   const root = join(dirname(script), "..", "..");
   const tmp = mkdtempSync(join(tmpdir(), "bcsync-clone-"));
   const dir = join(tmp, "repo");
-  const clone = spawnSync("git", ["clone", "--quiet", "--no-hardlinks", root, dir], { encoding: "utf8" });
+  // file:// clones through git's pack protocol: a plain-path clone copies the object folder file by file and failed when
+  // another git process (a commit in another worktree of the same repo) wrote and renamed a temp object meanwhile
+  const clone = spawnSync("git", ["clone", "--quiet", "file://" + root, dir], { encoding: "utf8" });
   assert.equal(clone.status, 0, clone.stderr);
   const r = spawnSync("bash", [join(dir, "app", "tools", "bridgechat-sync.sh"), "--check"], { encoding: "utf8" });
   assert.equal(r.status, 0, r.stderr + r.stdout);

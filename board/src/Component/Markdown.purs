@@ -1,5 +1,5 @@
 -- | Draws Utils.Markdown's tree as Halogen elements: every string a text node (HH.text), never HTML, never a style
--- | attribute; a link only for an http(s) address, in a new tab with rel noopener noreferrer. A ```draft fence (a message
+-- | attribute; a link only for a web address (Utils.Links), in a new tab with rel noopener noreferrer. A ```draft fence (a message
 -- | for him to pass on) is a card headed "To <who>" or "Draft to send"; it and every code block have a Copy button
 -- | that copies exactly the fence's lines (Utils.Markdown.copyText).
 module Component.Markdown

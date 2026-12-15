@@ -98,6 +98,7 @@ test("contract: each command in the table sends exactly its request, text before
     ["--todo-done", ["--todo-done", "3", "--force"], [["POST", "/v1/todos/3/action", {action: "done", force: true}]]],
     ["--todo-undo", ["--todo-undo", "#3"], [["POST", "/v1/todos/3/action", {action: "undo"}]]],
     ["--todo-step", ["--todo-step", "3", "2", "--value", "sam"], [["POST", "/v1/todos/3/action", {action: "step", step: 2, done: true, value: "sam"}]]], // to-do #295
+    ["--todo-pass", ["--todo-pass", "3", "Do you use the note model here?", "--step-options", "Yes|No"], [["POST", "/v1/todos/3/action", {action: "pass", to: "user", step: "Do you use the note model here?", options: ["Yes", "No"]}]]], // lanes
     ["--todo-dismiss", ["--todo-dismiss", "3"], [["POST", "/v1/todos/3/action", {action: "dismiss"}]]],
     ["--todo-delete", ["--todo-delete", "3"], [["POST", "/v1/todos/3/action", {action: "delete"}]]],
     ["--todo-start", ["--todo-start", "3", "--agent", "w1"], [["POST", "/v1/todos/3/action", {action: "start", agent: "w1"}]]],

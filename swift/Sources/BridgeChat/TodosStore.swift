@@ -538,10 +538,11 @@ public final class TodosStore {
     }
     /// The page's counts (todosView): nil from an older bridge.
     @ObservationIgnored public private(set) var counts: TodoCounts?
-    public var openTitle: String { "For you" + (forYouCount == 0 ? "" : " \(forYouCount)") }
+    /// Lanes: the tabs are named for whose move it is, as on the board ("Needs you", "Claude's work", "Later").
+    public var openTitle: String { "Needs you" + (forYouCount == 0 ? "" : " \(forYouCount)") }
     /// The tab's label: the host's assistant name (BridgeChatTheme.assistantName), "Claude" by default. Ready rows only.
-    public func claudeTitle(_ name: String = "Claude") -> String { let n = ready(.claude).count; return "For \(name)" + (n == 0 ? "" : " \(n)") }
-    public var laterTitle: String { let n = ready(.later).count; return "Open" + (n == 0 ? "" : " \(n)") }
+    public func claudeTitle(_ name: String = "Claude") -> String { let n = ready(.claude).count; return "\(name)'s work" + (n == 0 ? "" : " \(n)") }
+    public var laterTitle: String { let n = ready(.later).count; return "Later" + (n == 0 ? "" : " \(n)") }
     public var doneTitle: String { "Done" + (doneTodos.isEmpty ? "" : " \(doneTodos.count)") }
 
     /// The header button: show, or hide.

@@ -28,12 +28,12 @@ import CSS.Class (cls, clsIf)
 import Component.Action (Action(..))
 import Component.RowActions (todoBar)
 import Component.RowActions as RowActions
-import Component.TodosHelpers (SrcFilter, noFilter, Tab(..), changeLink, chipsOf, detailLines, fileName, kindName, passes, readyCount, reposOf, rowsOf, srcId, srcName, srcs, tabId, tabName, tabs, tagClass, tagOf, isJira, statusChip, toneClass, questionTimes, optionsClickable, unseenIds, catchUpWhy, optionLabel, isRecommended, recommendedChip)
+import Component.TodosHelpers (SrcFilter, noFilter, Tab(..), changeLink, chipsOf, detailLines, fileName, kindName, passes, readyCount, reposOf, rowsOf, srcId, srcName, srcs, tabId, tabName, tabs, tagClass, tagOf, isJira, statusChip, toneClass, questionTimes, optionsClickable, unseenIds, catchUpWhy, optionLabel, isRecommended, recommendedChip, tabCaption, ownerOf, moveText)
 import Component.View (button, domId, empty, picture, testId)
 import Data.Array (catMaybes, elem, filter, length, mapWithIndex, null)
 import Data.Map (Map)
 import Data.Map as M
-import Data.Maybe (Maybe(..), fromMaybe, isJust, maybe)
+import Data.Maybe (Maybe(..), fromMaybe, isJust, isNothing, maybe)
 import Data.String (joinWith, trim)
 import Halogen.HTML as HH
 import Halogen.HTML.Events as HE
@@ -84,6 +84,9 @@ render p =
   HH.div [ cls [ "panel-body" ], testId "ai.todos.panel" ]
     [ sources p
     , strip p
+    , case tabCaption p.tab of
+        Just c -> HH.div [ cls [ "tab-caption", "dim" ], testId "ai.todos.caption" ] [ HH.text c ]
+        Nothing -> HH.text ""
     , catchUpBar
     , HH.div [ cls [ "rows" ] ] body
     ]
@@ -144,6 +147,12 @@ render p =
             , HH.span [ cls [ "row-meta" ] ]
                 ( mapWithIndex (chip t) (chipsOf t) <> refChips p.refs t.title <> workChipHtml t <> endedChipHtml t <> picsChip t <> stepsChip t <>
                     [ srcTag t
+                    , case t.yourStep of
+                        Just y | not t.done -> HH.span [ cls [ "q-status", "your-step-tag" ], HP.title "The next move is yours: Claude waits for it", testId ("ai.todos.yourstep.tag." <> show t.id) ] [ HH.text ("Your step " <> show y.n <> " of " <> show y.of) ]
+                        _ -> HH.text ""
+                    , case ownerOf t of
+                        Just o -> HH.span [ cls [ "owner", "owner-" <> o.key ], HP.title (if o.key == "claude" then "Claude's row: Claude owns the outcome" else "Your row: you own the outcome"), testId ("ai.todos.owner." <> show t.id) ] [ HH.text o.text ]
+                        Nothing -> HH.text ""
                     , case statusChip catchUp t of
                         Just s -> HH.span [ cls [ "q-status", toneClass s.tone ], HP.title (fromMaybe s.text t.doneNote), testId ("ai.todos.status." <> show t.id) ] [ HH.text s.text ]
                         Nothing -> HH.text ""
@@ -194,6 +203,9 @@ render p =
             HH.div [ cls [ "q-options" ], testId ("ai.todos.options." <> show t.id) ]
               (map (\o -> HH.span [ cls [ "chip", "q-option" ] ] ([ HH.text (optionLabel o) ] <> recBadge t o)) t.options) -- "Answer in Chat" is in the row's bar
           else HH.text ""
+        , case t.yourStep of
+            Just y | not t.done -> yourStep t y
+            _ -> HH.text ""
         , case questionTimes p.tz p.now t of
             Just q -> HH.div [ cls [ "q-times", "dim" ], HP.title q.tip, testId ("ai.todos.qtimes." <> show t.id) ] [ HH.text q.text ]
             Nothing -> HH.text ""
@@ -209,6 +221,46 @@ render p =
             _ -> HH.text ""
         , if elem t.id p.open then detail t else HH.text ""
         ]
+  -- lanes: his step on the closed row. The step is the headline; one tap on a choice (or a value and Send) ticks it and
+  -- the row goes back to Claude; "Then Claude:" says what happens next; "Not yours?" sends it back with a reason.
+  yourStep t y =
+    let
+      sid = show t.id <> "." <> show y.n
+      busy = elem t.id p.ticking
+      draft = fromMaybe "" (M.lookup (show t.id <> ":" <> show y.n) p.stepDrafts)
+      why = fromMaybe "" (M.lookup (show t.id <> ":0") p.stepDrafts)
+    in
+      HH.div [ cls [ "your-step" ], testId ("ai.todos.yourstep." <> show t.id) ]
+        ( [ HH.div [ cls [ "your-step-text" ], testId ("ai.todos.yourstep.text." <> show t.id) ] [ Markdown.renderRefs p.refs y.text ] ]
+            <>
+              ( if not (null y.options) then
+                  [ HH.div [ cls [ "q-options", "your-step-options" ], HP.attr (HH.AttrName "role") "group", HP.attr (HH.AttrName "aria-label") ("Answer step " <> show y.n <> " of #" <> show t.id) ]
+                      (mapWithIndex (\i o -> HH.button [ cls [ "chip", "q-option", "your-step-option" ], HP.type_ HP.ButtonButton, HP.disabled busy, HE.onClick \_ -> PickStep t.id y.n o, HP.title ("Answer \"" <> o <> "\": Claude carries on"), testId ("ai.todos.yourstep.option." <> sid <> "." <> show i) ] [ HH.text o ]) y.options)
+                  ]
+                else case y.input of
+                  Just label ->
+                    [ HH.div [ cls [ "your-step-input" ] ]
+                        [ HH.input [ cls [ "step-input" ], HP.type_ HP.InputText, HP.value draft, HP.placeholder (label <> " (not for passwords or keys)"), HP.attr (HH.AttrName "aria-label") (label <> " for step " <> show y.n <> " of #" <> show t.id), HP.attr (HH.AttrName "autocomplete") "off", HP.disabled busy, HE.onValueInput (StepDraft t.id y.n), testId ("ai.todos.yourstep.input." <> sid) ]
+                        , HH.button [ cls [ "q-submit" ], HP.type_ HP.ButtonButton, HP.disabled (busy || trim draft == ""), HE.onClick \_ -> TickStep t.id y.n true, testId ("ai.todos.yourstep.send." <> sid) ] [ HH.text "Send to Claude" ]
+                        ]
+                    ]
+                  Nothing ->
+                    [ HH.button [ cls [ "q-submit", "your-step-done" ], HP.type_ HP.ButtonButton, HP.disabled busy, HE.onClick \_ -> TickStep t.id y.n true, HP.title "Mark your step done: Claude carries on", testId ("ai.todos.yourstep.done." <> sid) ] [ HH.text "Done, back to Claude" ] ]
+              )
+            <> (if null y.next then [] else [ HH.div [ cls [ "your-step-then", "dim" ], testId ("ai.todos.yourstep.then." <> show t.id) ] [ HH.text ("Then Claude: " <> joinWith ", " y.next) ] ])
+            <>
+              ( if not y.back then []
+                else
+                  [ HH.element (HH.ElemName "details") [ cls [ "your-step-back" ], testId ("ai.todos.yourstep.back." <> show t.id) ]
+                      [ HH.element (HH.ElemName "summary") [ cls [ "linkish" ] ] [ HH.text "Not yours?" ]
+                      , HH.div [ cls [ "your-step-input" ] ]
+                          [ HH.input [ cls [ "step-input" ], HP.type_ HP.InputText, HP.value why, HP.placeholder "Why (optional, one line)", HP.attr (HH.AttrName "aria-label") ("Why #" <> show t.id <> " goes back to Claude"), HP.attr (HH.AttrName "autocomplete") "off", HP.disabled busy, HE.onValueInput (StepDraft t.id 0), testId ("ai.todos.yourstep.why." <> show t.id) ]
+                          , HH.button [ cls [ "chip" ], HP.type_ HP.ButtonButton, HP.disabled busy, HE.onClick \_ -> PassBack t.id, HP.title "Send this row back to Claude with your reason", testId ("ai.todos.yourstep.passback." <> show t.id) ] [ HH.text "Back to Claude" ]
+                          ]
+                      ]
+                  ]
+              )
+        )
   -- to-do #242: the badge on the option Claude recommends
   recBadge t o = if isRecommended t o then [ HH.span [ cls [ "q-rec-badge" ], testId ("ai.todos.recbadge." <> show t.id) ] [ HH.text "Recommended" ] ] else []
   detail t =
@@ -238,6 +290,7 @@ render p =
             , t.from >>= _.url <#> \u -> fact "Link" "link" [ HH.a [ HP.href u, HP.target "_blank", HP.rel "noopener noreferrer" ] [ HH.text u ] ]
             , t.from >>= \f -> if null f.commits then Nothing else Just (fact (if length f.commits == 1 then "Commit" else "Commits") "commits" (map (\c -> HH.code [ HP.title c ] [ HH.text (shortSha c <> " ") ]) f.commits))
             , t.from >>= \f -> if null f.files then Nothing else Just (fact "Files" "files" [ HH.div_ (map (\x -> HH.div_ [ HH.code_ [ HH.text x ] ]) f.files) ])
+            , if null t.moves then Nothing else Just (fact "Moves" "moves" (map (\m -> HH.div_ [ HH.text (moveText m <> ", " <> finishedText p.tz p.now m.at) ]) t.moves))
             , (\n -> fact "Note" "note" [ HH.button [ cls [ "chip" ], HP.type_ HP.ButtonButton, HE.onClick \_ -> Jump ("note:" <> show n), HP.title "Show this note in Chat", testId ("ai.todos.info.notelink." <> show t.id) ] [ HH.text ("note #" <> show n) ] ]) <$> t.note
             ]
       )
@@ -259,7 +312,7 @@ render p =
         sid = show r.id <> "." <> show n
         busy = elem r.id p.ticking
         draft = fromMaybe "" (M.lookup (show r.id <> ":" <> show n) p.stepDrafts)
-        blocked = not st.done && isJust st.input && trim draft == ""
+        blocked = not st.done && (isJust st.input && trim draft == "" || not (null st.options))
       in
         HH.li [ cls [ "step", clsIf st.done "step-done" ], testId ("ai.todos.step." <> sid) ]
           [ HH.button
@@ -268,7 +321,7 @@ render p =
               , HP.attr (HH.AttrName "role") "checkbox"
               , HP.attr (HH.AttrName "aria-checked") (if st.done then "true" else "false")
               , HP.attr (HH.AttrName "aria-label") ((if st.done then "Mark not done: step " else "Mark done: step ") <> show n <> " of #" <> show r.id)
-              , HP.title (if st.done then "Mark this step not done" else if blocked then "Enter the value first" else if n == length r.steps || length (filter _.done r.stepState) == length r.steps - 1 then "Mark it done: the last step closes the to-do" else if st.tell then "Mark it done: Claude gets a message" else "Mark this step done")
+              , HP.title (if st.done then "Mark this step not done" else if not (null st.options) then "Pick one of its answers on the row" else if blocked then "Enter the value first" else if n == length r.steps || length (filter _.done r.stepState) == length r.steps - 1 then "Mark it done: the last step closes the to-do" else if st.tell then "Mark it done: Claude gets a message" else "Mark this step done")
               , HP.disabled (busy || blocked)
               , HE.onClick \_ -> TickStep r.id n (not st.done)
               , testId ("ai.todos.steptick." <> sid)
@@ -276,6 +329,11 @@ render p =
               [ HH.text (if st.done then "☑" else "☐") ]
           , HH.div [ cls [ "step-body" ] ]
               ( [ HH.span [ cls [ "step-n", "dim" ] ] [ HH.text (show n <> ".") ], Markdown.renderRefs p.refs x ]
+                  <> (case st.who of
+                    Just "user" -> [ HH.span [ cls [ "owner", "owner-you" ], testId ("ai.todos.stepwho." <> sid) ] [ HH.text "You" ] ]
+                    Just "claude" -> [ HH.span [ cls [ "owner", "owner-claude" ], HP.title (if st.back then "You sent this step back to Claude" else "Claude's step"), testId ("ai.todos.stepwho." <> sid) ] [ HH.text (if st.back then "Claude (sent back)" else "Claude") ] ]
+                    _ -> [])
+                  <> (if isJust st.value && isNothing st.input && st.done then [ HH.span [ cls [ "step-value" ], testId ("ai.todos.stepvalue." <> sid) ] [ HH.code_ [ HH.text (fromMaybe "" st.value) ] ] ] else [])
                   <> (if st.tell then [ HH.span [ cls [ "step-tell", "dim" ], HP.title "Ticking this step sends Claude a message", testId ("ai.todos.steptell." <> sid) ] [ HH.text "tells Claude" ] ] else [])
                   <> case st.input of
                     Just label | st.done -> [ HH.div [ cls [ "step-value" ], testId ("ai.todos.stepvalue." <> sid) ] [ HH.span [ cls [ "dim" ] ] [ HH.text (label <> ": ") ], HH.code_ [ HH.text (fromMaybe "" st.value) ] ] ]

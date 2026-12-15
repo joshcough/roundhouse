@@ -53,7 +53,7 @@ final class TodosTests: XCTestCase {
         XCTAssertEqual(s.ready(.open).map(\.id), [4, 2, 1]); XCTAssertEqual(s.blocked(.open).map(\.id), [6, 5])
         XCTAssertEqual(s.doneTodos.map(\.id), [3])
         XCTAssertEqual(s.forYouCount, 3, "a result to read is for you too; a blocked row is not counted")
-        XCTAssertEqual(s.openTitle, "For you 3"); XCTAssertEqual(s.doneTitle, "Done 1")
+        XCTAssertEqual(s.openTitle, "Needs you 3"); XCTAssertEqual(s.doneTitle, "Done 1")
         s.apply(TodosPage(last: 3, unchanged: true))
         XCTAssertEqual(s.todos.count, 6, "an unchanged answer keeps the list")
     }
@@ -86,7 +86,7 @@ final class TodosTests: XCTestCase {
             TodoItem(id: 1, title: "owed", kind: "for-claude", created: 1, waits: [TodoWait(agent: "a", label: "A")], depth: 1),
             TodoItem(id: 2, title: "his", created: 2, waits: [TodoWait(todo: 1, title: "owed")], depth: 2),
         ]))
-        XCTAssertEqual(s.claudeTitle(), "For Claude"); XCTAssertEqual(s.openTitle, "For you"); XCTAssertEqual(s.forYouCount, 0)
+        XCTAssertEqual(s.claudeTitle(), "Claude's work"); XCTAssertEqual(s.openTitle, "Needs you"); XCTAssertEqual(s.forYouCount, 0)
         XCTAssertEqual(s.blocked(.open).map(\.id), [2])
     }
 
@@ -105,7 +105,7 @@ final class TodosTests: XCTestCase {
         let s = TodosStore(makeClient: { self.client(stub.url) }, defaults: defaults())
         await s.poll()
         XCTAssertEqual(s.openTodos.map(\.id), [2, 1, 4, 3])
-        XCTAssertEqual(s.forYouCount, 2); XCTAssertEqual(s.openTitle, "For you 2")
+        XCTAssertEqual(s.forYouCount, 2); XCTAssertEqual(s.openTitle, "Needs you 2")
         await s.act(.done, 2)
         XCTAssertEqual(s.openTodos.map(\.id), [1, 4, 3], "a local tick keeps blocked rows below ready ones")
         await s.act(.undo, 2)
@@ -114,7 +114,7 @@ final class TodosTests: XCTestCase {
         XCTAssertEqual(s.ready(.open).map(\.id), [3, 2], "the waiter is ready, newest first")
         XCTAssertEqual(s.blocked(.open).map(\.id), [4])
         XCTAssertTrue(s.todos.first { $0.id == 3 }?.nowReady() ?? false, "Now ready")
-        XCTAssertEqual(s.forYouCount, 2); XCTAssertEqual(s.openTitle, "For you \(s.forYouCount)")
+        XCTAssertEqual(s.forYouCount, 2); XCTAssertEqual(s.openTitle, "Needs you \(s.forYouCount)")
     }
 
     func testRevealSetsTheRowToScrollTo() {
@@ -138,7 +138,7 @@ final class TodosTests: XCTestCase {
             TodoItem(id: 6, title: "blocked", created: 6, waits: [TodoWait(todo: 1, title: "by hand")], depth: 1),
         ]))
         XCTAssertEqual(s.forYouCount, s.ready(.open).count, "header and badge count the ready rows the For you tab shows")
-        XCTAssertEqual(s.openTitle, "For you \(s.forYouCount)", "the chip says the same number")
+        XCTAssertEqual(s.openTitle, "Needs you \(s.forYouCount)", "the chip says the same number")
         XCTAssertEqual(s.forYouCount, 2, "a blocked row is not counted (#1953)")
     }
 
@@ -151,7 +151,7 @@ final class TodosTests: XCTestCase {
         XCTAssertEqual(s.openTodos.map(\.id), [1], "For you leaves out what the assistant owes")
         XCTAssertEqual(s.claudeTodos.map(\.id), [2]); XCTAssertEqual(s.doneTodos.map(\.id), [3], "Done holds both")
         XCTAssertEqual(s.forYouCount, 1, "the button counts only the person's")
-        XCTAssertEqual(s.claudeTitle(), "For Claude 1"); XCTAssertEqual(s.claudeTitle("Ada"), "For Ada 1")
+        XCTAssertEqual(s.claudeTitle(), "Claude's work 1"); XCTAssertEqual(s.claudeTitle("Ada"), "Ada's work 1")
         s.reveal(2); XCTAssertEqual(s.tab, .claude)
         let old = try? JSONDecoder().decode(TodoItem.self, from: Data(#"{"id": 1, "kind": "for-you"}"#.utf8))
         XCTAssertEqual(old?.isForClaude, false, "old items keep working")
@@ -167,7 +167,7 @@ final class TodosTests: XCTestCase {
         let s = TodosStore(makeClient: { self.client(stub.url) }, defaults: defaults())
         await s.poll()
         XCTAssertEqual(s.openTodos.map(\.id), [1], "For you leaves out open questions and a kind this app does not know (to-do #179)")
-        XCTAssertEqual(s.laterTodos.map(\.id), [2, 3]); XCTAssertEqual(s.laterTitle, "Open 2")
+        XCTAssertEqual(s.laterTodos.map(\.id), [2, 3]); XCTAssertEqual(s.laterTitle, "Later 2")
         XCTAssertEqual(s.forYouCount, 1, "the button counts only what is for you")
         s.reveal(2); XCTAssertEqual(s.tab, .later)
         await s.act(.foryou, 2)

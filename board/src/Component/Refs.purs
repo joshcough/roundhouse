@@ -20,11 +20,12 @@ import Bridge.Types.Todo (Todo)
 import CSS.Class (cls)
 import Component.Action (Action(..))
 import Component.View (testId)
-import Data.Array (concatMap, filter, find, length, nubByEq, null)
-import Data.Maybe (Maybe(..))
+import Data.Array (concatMap, filter, find, mapMaybe, nub, nubByEq, null)
+import Data.Maybe (Maybe(..), isJust)
 import Halogen.HTML as HH
 import Halogen.HTML.Events as HE
 import Halogen.HTML.Properties as HP
+import Utils.Links as Links
 import Utils.Refs (Piece(..), isRef, pieces)
 
 type RefCtx =
@@ -69,8 +70,12 @@ target ctx = case _ of
     Nothing -> if ctx.changesLoaded then Missing raw else Plain
   _ -> Plain
 
+-- | Web addresses first (Utils.Links: a link in a new tab), then the references in the rest: a `#5` inside an address
+-- | is part of the address.
 refsHtml :: forall w. RefCtx -> String -> Array (HH.HTML w Action)
-refsHtml ctx s = map one (pieces s)
+refsHtml ctx s = Links.cut s >>= \l -> case l.href of
+  Just u -> [ webLink u l.text ]
+  Nothing -> map one (pieces l.text)
   where
   one p = case p of
     Txt t -> HH.text t
@@ -84,15 +89,21 @@ refsHtml ctx s = map one (pieces s)
     Plain -> HH.text raw
   link to tid tip raw = HH.button [ cls [ "ref" ], HP.type_ HP.ButtonButton, HP.title tip, HE.onClick \_ -> Jump to, testId tid ] [ HH.text raw ]
 
--- | The references of a text that is drawn inside a button (a row's title): links beside it, never inside it (a button
--- | in a button is not allowed). Each reference once; none: nothing.
+webLink :: forall w i. String -> String -> HH.HTML w i
+webLink u t = HH.a [ HP.href u, HP.target "_blank", HP.rel "noopener noreferrer" ] [ HH.text t ]
+
+-- | The references and web addresses of a text that is drawn inside a button (a row's title): links beside it, never
+-- | inside it (a button in a button is not allowed). Each once; none: nothing. An address shows as its host ("github.com
+-- | ↗"), the whole address on hover.
 refChips :: forall w. RefCtx -> String -> Array (HH.HTML w Action)
 refChips ctx s =
   let
-    rs = nubByEq (\a b -> a == b) (filter isRef (pieces s))
+    parts = Links.cut s
+    rs = nubByEq (\a b -> a == b) (filter isRef (parts >>= \l -> if isJust l.href then [] else pieces l.text))
     drawn = concatMap (\p -> if target ctx p == Plain then [] else refsHtml ctx (raw p)) rs
+    webs = nub (mapMaybe _.href parts) <#> \u -> HH.a [ cls [ "ref-link" ], HP.href u, HP.target "_blank", HP.rel "noopener noreferrer", HP.title u, testId "ai.ref.link" ] [ HH.text (Links.host u <> " ↗") ]
   in
-    if null drawn || length rs == 0 then [] else [ HH.span [ cls [ "ref-chips" ] ] drawn ]
+    if null drawn && null webs then [] else [ HH.span [ cls [ "ref-chips" ] ] (drawn <> webs) ]
   where
   raw = case _ of
     Todo _ r -> r

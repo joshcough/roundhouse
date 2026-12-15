@@ -32,12 +32,12 @@ rows = catMaybes
 spec :: Spec Unit
 spec = describe "catch up" do
   it "is a tab between Open and Done, saved as catchup" do
-    map tabName tabs `shouldEqual` [ "For you", "For Claude", "Open", "Catch up", "Done" ]
+    map tabName tabs `shouldEqual` [ "Needs you", "Claude's work", "Later", "Catch up", "Done" ]
     map tabName (parseTab (tabId CatchUp)) `shouldEqual` Just "Catch up"
     tabName (nextTab Open) `shouldEqual` "Catch up"
     tabName (nextTab CatchUp) `shouldEqual` "Done"
   it "holds the unseen done rows (newest first, as served); Done keeps the seen ones; an open row is never unseen" do
-    map (tabName <<< tabOf) rows `shouldEqual` [ "For you", "Catch up", "Catch up", "Done", "Catch up", "Catch up", "Catch up", "For you" ]
+    map (tabName <<< tabOf) rows `shouldEqual` [ "Needs you", "Catch up", "Catch up", "Done", "Catch up", "Catch up", "Catch up", "Needs you" ]
     map _.id (rowsOf CatchUp "" rows).ready `shouldEqual` [ 2, 3, 5, 6, 7 ]
     map _.id (rowsOf Done "" rows).ready `shouldEqual` [ 4 ]
     readyCount CatchUp rows `shouldEqual` 5

@@ -1,0 +1,2 @@
+- On the iPhone the keyboard's Return in the message box makes a new line instead of sending half a sentence; tap Send to send. Words typed while a message is still sending are no longer lost.
+- Tapping the message box no longer zooms the page in and pushes Send off the right edge of the iPhone (to-do #410); the box, the clip, Speak and Send stay on screen with the keyboard up.

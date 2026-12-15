@@ -8,8 +8,6 @@ Plain words, what the person sees. When a build ships,
 and the entry files into the version heading and a fresh "Unreleased" starts.
 
 ## Unreleased
-- On the iPhone the keyboard's Return in the message box makes a new line instead of sending half a sentence; tap Send to send. Words typed while a message is still sending are no longer lost.
-- Tapping the message box no longer zooms the page in and pushes Send off the right edge of the iPhone (to-do #410); the box, the clip, Speak and Send stay on screen with the keyboard up.
 - The header says how you're connected: the dot by the gear now reads **Direct**, **Direct · VPN** (Tailscale), **Relay** or **Offline**, on the same row as the gear and ? on an iPhone; tap it for Settings › Connection.
 - Adding this Mac's address to a relay profile on Automatic now uses the address on the very next message (it kept the relay until you switched Road by hand).
 - Settings is shorter and in a clear order (to-do #544): **Connection** first (your Macs, how each is reached, and the live one's **Road**: Automatic, Address only or Relay only, right there), then **Notifications** (this device's, and each Mac's), **Devices**, **Dictation**, and **Advanced** (the bridge's own settings) last. A Mac paired through the relay can now have an address too: its row says **Add this Mac's address**, Edit takes it (like http://192.168.1.20:8788) and its token, and saving the first one sets Road to Automatic, so at home the app talks to the Mac directly and uses the relay only away from home.

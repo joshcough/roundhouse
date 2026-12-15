@@ -58,7 +58,7 @@ final class ChatAppHost: ChatHost {
          "bar line", "bar lines", "meter", "downbeat", "Final Fantasy", "Waltz", "triangle", "note model",
          "TestFlight retro", "TestFlight piano", "TestFlight kubernetes"]
     }
-    /// The Mac's Whisper pass on every finished dictation (#1869); Settings › Use my Mac for dictation turns it off.
+    /// The Mac's Whisper pass on every finished dictation (#1869); Settings › Dictation decides (DictationSetting: "This iPad only" turns it off).
     var dictationUsesMac: Bool { true }
     /// The on-device custom language model trains on these (all of them fixed: Roundhouse has no open song).
     var dictationModelWords: [String] { dictationWords() }

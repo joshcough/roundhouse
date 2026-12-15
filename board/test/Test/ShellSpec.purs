@@ -25,7 +25,9 @@ appEvent =
        {"id": "A", "name": "Work", "kind": "relay", "summary": "Relay · relay.example", "url": "", "hasToken": false, "paired": true, "push": true, "road": "relay"},
        {"id": "B", "name": "Home", "kind": "direct", "summary": "Direct · home.tail.ts.net", "url": "https://home.tail.ts.net:8787", "hasToken": true, "paired": false, "push": false}],
      "prefs": [{"key": "notifications", "label": "Notifications", "help": "Claude's notes.", "on": true, "status": "On"},
-               {"key": "dictationLocal", "label": "Dictation never leaves this iPhone", "help": "", "on": false, "status": ""}]}"""
+               {"key": "dictationWhere", "kind": "note", "label": "Where your voice goes when you tap Speak"},
+               {"key": "dictationWhere.device", "kind": "choice", "label": "This iPhone only", "help": "Your voice is sent nowhere.", "on": false},
+               {"key": "dictationWhere.mac", "kind": "choice", "label": "This iPhone, then your Mac", "help": "Mac step not working yet: your Mac needs the Dictation add-on.", "on": true, "warn": true}]}"""
 
 appShell :: Shell
 appShell = fromMaybe browserShell (parse appEvent >>= decodeShellEvent)
@@ -50,6 +52,25 @@ spec = describe "Settings: Profiles and This device (to-do #352)" do
     (parse """{"kind": "shell", "active": "A", "profiles": []}""" >>= decodeShellEvent) `shouldEqual` Nothing
     (parse """{"kind": "admin", "error": "Not saved.", "restarting": false}""" >>= decodeAdminEvent) `shouldEqual` Just { error: Just "Not saved.", restarting: false }
     (parse """{"kind": "admin", "error": null, "restarting": true}""" >>= decodeAdminEvent) `shouldEqual` Just { error: Nothing, restarting: true }
+  it "to-do #836: Dictation is one choice: a line that asks, then the options as radio rows, the picked one marked" do
+    map (\p -> { key: p.key, kind: p.kind, on: p.on }) appShell.prefs `shouldEqual`
+      [ { key: "notifications", kind: "switch", on: true } -- an app that names no kind: a switch
+      , { key: "dictationWhere", kind: "note", on: false }
+      , { key: "dictationWhere.device", kind: "choice", on: false }
+      , { key: "dictationWhere.mac", kind: "choice", on: true }
+      ]
+    (parse """{"kind": "shell", "active": "A", "profiles": [{"id": "A", "name": "X"}], "prefs": [{"key": "k", "label": "L", "kind": "slider"}]}""" >>= decodeShellEvent <#> \s -> map _.kind s.prefs) `shouldEqual` Just [ "switch" ]
+    let f = settingsFacts (sheet ((view appShell true) { tab = General }))
+    has "text=Where your voice goes when you tap Speak" f `shouldEqual` true
+    has "class=bridge-setting bridge-lead" f `shouldEqual` true
+    has "class=bridge-setting bridge-choice" f `shouldEqual` true -- This iPhone only: not picked
+    has "class=bridge-setting bridge-choice bridge-picked bridge-warn" f `shouldEqual` true -- then your Mac: picked, and not working yet
+    map _.warn appShell.prefs `shouldEqual` [ false, false, false, true ]
+    has "testid=board.prefToggle.dictationWhere.mac" f `shouldEqual` true
+    has "testid=board.prefHelp.dictationWhere.device" f `shouldEqual` true
+    has "text=Mac step not working yet: your Mac needs the Dictation add-on." f `shouldEqual` true
+    has "testid=board.prefToggle.dictationWhere" f `shouldEqual` false -- the line that asks is not a control
+    stringify (prefMessage "dictationWhere.device" true) `shouldEqual` "{\"v\":1,\"op\":\"pref\",\"key\":\"dictationWhere.device\",\"on\":true}"
   it "to-do #544: Connection first, Advanced (the bridge) last; Notifications and Dictation only in the app" do
     map _.id (sections (view browserShell false)) `shouldEqual` [ "display", "connection", "phone", "watchers", "addons", "bridge" ]
     map _.id (sections (view appShell true)) `shouldEqual` [ "display", "connection", "notifications", "phone", "dictation", "watchers", "addons", "bridge" ]

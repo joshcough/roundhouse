@@ -61,7 +61,7 @@ public protocol ChatHost: AnyObject {
     var dictationModelWords: [String] { get }
     /// How the app's own names are said (X-SAMPA), for that model ("Kubernetes" → f r E t w 3` k s). Default: none.
     var dictationPronunciations: [DictationPronunciation] { get }
-    /// Offer the Mac's Whisper pass at all (#1869; the "Use my Mac for dictation" setting, on by default, still decides). Default true
+    /// Offer the Mac's Whisper pass at all (#1869; the settings still decide: `DictationRefine.macRuns`). Default true
     /// (#723: every app's Speak uses it on an iPhone or iPad); a host returns false only to keep its voice off the Mac. On a Mac the
     /// pass never runs, whatever this says (`DictationRefine.runsOnMac`).
     var dictationUsesMac: Bool { get }

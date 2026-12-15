@@ -503,6 +503,12 @@ export function agentArgs(argv, cmd) {
   if (!["done", "failed", "stopped"].includes(state)) throw new Error("--state takes done, failed or stopped");
   return {id, event: "done", state, ...(report != null ? {report} : {})};
 }
+// --agent-done's warning (msgs #761-#762): a row marked done whose steps were not all ticked. The served row's
+// steps carry missed: true (agents.mjs shown). "" when none.
+export function agentStepsWarning(agent) {
+  const steps = agent && Array.isArray(agent.steps) ? agent.steps : [], missed = steps.filter(s => s && s.missed).length;
+  return missed ? `warning: ${missed} of ${steps.length} step${steps.length === 1 ? "" : "s"} ${missed === 1 ? "was" : "were"} not reported (never ticked with --agent-step); the board shows ${missed === 1 ? "it" : "them"} as not reported.` : "";
+}
 // --agent-start's warning (#2009): the hook already made a row for the worker this session just spawned.
 export function agentDupWarning(id, dup) {
   return `warning: this session started agent ${dup.id}${dup.label ? ` ("${String(dup.label).slice(0, 80)}")` : ""} ${dup.ago || 0}s ago and the hook already shows it as a row; ` +
@@ -1064,7 +1070,7 @@ export function main(argv, profile) {
     const session = String(process.env.CLAUDE_CODE_SESSION_ID || "");
     if (body.event === "start" && /^[\w.:-]{1,64}$/.test(session)) body.session = session; // only for the duplicate warning (#2009)
     fetch(base() + "/v1/agents", {method: "POST", headers: authHeaders(), body: JSON.stringify(body)})
-      .then(async r => { const j = await r.json().catch(() => ({})); if (!r.ok) throw new Error(j.error && j.error.message || "HTTP " + r.status); if (j.dup) console.error(agentDupWarning(body.id, j.dup)); console.log("agent " + j.agent.id + ": " + j.agent.state + (body.event === "msg" ? ", " + j.agent.messages.length + " messages" : body.event === "progress" ? ", " + body.done + (body.total ? " of " + body.total : "") : body.event === "step" || body.event === "steps" ? ", " + (j.agent.steps || []).filter(x => x.done).length + " of " + (j.agent.steps || []).length + " steps done" : "")); process.exit(agentCmd === "--agent-done" ? await afterNote() : 0); })
+      .then(async r => { const j = await r.json().catch(() => ({})); if (!r.ok) throw new Error(j.error && j.error.message || "HTTP " + r.status); if (j.dup) console.error(agentDupWarning(body.id, j.dup)); if (body.event === "done" && agentStepsWarning(j.agent)) console.error(agentStepsWarning(j.agent)); console.log("agent " + j.agent.id + ": " + j.agent.state + (body.event === "msg" ? ", " + j.agent.messages.length + " messages" : body.event === "progress" ? ", " + body.done + (body.total ? " of " + body.total : "") : body.event === "step" || body.event === "steps" ? ", " + (j.agent.steps || []).filter(x => x.done).length + " of " + (j.agent.steps || []).length + " steps done" : "")); process.exit(agentCmd === "--agent-done" ? await afterNote() : 0); })
       .catch(err => { console.error("could not report agent " + (body.id || body.worktree) + ": " + err.message); process.exit(1); });
     return;
   }

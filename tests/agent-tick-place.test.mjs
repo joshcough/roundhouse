@@ -43,7 +43,7 @@ test("hook: every Worktree line seen in this session's briefs gives the place (a
   const sb = sandbox(), srv = await fakeBridge(t), env = hookEnv(sb, {BRIDGE_URL: srv.url});
   const R = sb.root;
   const spawnOf = async (prompt, id) => {
-    await run({session_id: "sess-1", transcript_path: "/tmp/t.jsonl", cwd: R + "/demo-app", permission_mode: "auto", hook_event_name: "PreToolUse", tool_name: "Agent", tool_use_id: id, tool_input: {description: "Build the new thing", prompt, subagent_type: "general-purpose"}}, env);
+    await run({session_id: "sess-1", transcript_path: "/tmp/t.jsonl", cwd: R + "/demo-app", permission_mode: "auto", hook_event_name: "PreToolUse", tool_name: "Agent", tool_use_id: id, tool_input: {description: "Build the new thing", prompt: prompt + "\nTick each step: `node /a/bridge.mjs --agent-step --self <n>`", subagent_type: "general-purpose"}}, env); // a brief with steps carries its tick line (msgs #761-#762)
     const e = autos(srv).find(x => x.toolUseId === id) || {};
     return {worktree: e.worktree, branch: e.branch, worktrees: e.worktrees, todos: e.todos};
   };

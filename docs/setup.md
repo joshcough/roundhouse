@@ -163,7 +163,9 @@ The board only comes in a dark theme.
 ### Watchers
 
 Watchers run on the Mac, inside the bridge, on a schedule, with no AI. Each turns something that happens elsewhere
-into To do rows. They are off until you turn them on in the board: **Settings, Watchers** (the gear at the top right).
+into To do rows. You turn them on or off in the board: **Settings, Watchers** (the gear at the top right). CI failures
+and Issues and plans are off until you turn them on; Disk space and Worktree cleanup are on from the start; Actions minutes and Relay usage
+turn on by themselves once what they watch is set up (GitHub owners ticked under CI failures; the phone relay on).
 
 - **CI failures (GitHub Actions).** Tick the GitHub owners whose repos to watch. A red workflow on any branch becomes
   one For Claude row ("CI failed: owner/repo tests on my-branch (PR #12)") with the failed jobs, the first error lines
@@ -175,6 +177,43 @@ into To do rows. They are off until you turn them on in the board: **Settings, W
   sources are the `"issues"` part of `<state>/watchers.json`, for example
   `{"issues": {"on": true, "github": ["owner/repo"], "plans": [{"name": "app", "path": "~/dev/app"}]}}`; the header of
   `tools/todo-sources-poll.mjs` lists every key, Jira's included.
+
+- **Actions minutes (GitHub Actions).** Once an hour, for each owner (the CI watcher's owners, or its own list), this
+  month's Actions minutes from GitHub's billing API. At the threshold (80% by default) or when the minutes are used up,
+  one For You row per owner ("GitHub Actions minutes at 85% (owner)"); it ticks itself when back under (the 1st of the
+  month, or the spending limit raised). Runs GitHub refused to start for billing, as the CI watcher sees them, count as
+  used up, so this is the one row about it: while it is on, the CI watcher's own "minutes are used up" row is not filed.
+  Reading billing may need more than `gh`'s default login (`gh auth refresh -s user` for your own account; an org's
+  needs an owner or billing manager). When GitHub says no, the Settings part says "not available for <owner>: ..."
+  once, the owner is not asked again for a day, and it is never a failed pass.
+- **Relay usage.** Every 15 minutes, the phone relay's request count for today (the number the usage bars show:
+  Cloudflare's own with an Analytics token, else the relay's) against the free plan's 100,000 a day. At the threshold
+  (80% by default) one For You row; it ticks itself when the day resets at 00:00 UTC. It makes no request of its own.
+- **Disk space.** Every 15 minutes, the free space on the disk that holds the bridge's state folder. Below both
+  thresholds (10% of the disk and 20 GB by default; a big disk is not nagged at 10%, a small one not at 20 GB), one For
+  You row with the biggest folders Roundhouse keeps (the state folder and its parts, the bridge's logs, this repo's
+  worktrees and build folders) as hints; it ticks itself when there is room again. It deletes nothing.
+- **Worktree cleanup.** Once an hour, every linked git worktree (never a repo's main checkout) of the repos the live
+  merger knows (`<state>/live-repos.json`), plus the `"repos"` listed and every repo with worktrees right under one of
+  the `"roots"` (`{"worktrees": {"roots": ["~/dev"], "repos": ["/abs/repo"]}}` in `<state>/watchers.json`). After a
+  `git fetch --all --prune`, a branch counts as merged when its tip is in the remote's default branch or its remote
+  branch is gone; else the forge is asked, when one answers: `gh pr list --head <branch>` (GitHub), else `glab mr list
+  --source-branch <branch>` (GitLab), and a merged or closed request at this very tip counts (squash merges and closed
+  requests), an open one never. No host name is assumed: gh is asked first, glab when gh does not know the remote.
+  A merged worktree is removed only when all of these hold: `git status --porcelain` is empty (untracked files count);
+  `git log HEAD --not --remotes` is empty, or the forge reports a merged request whose head is exactly this tip (a
+  squash merge whose branch was deleted); no process works in it (`lsof`); it is not a running agent's worktree; no
+  hook or launch agent runs from it; no commit or checkout in it for 2 hours. Then `git worktree remove` (never
+  forced), `git worktree prune`, and `git branch -d` (never `-D`: git keeps a branch it does not see as merged). Each
+  pass says what it removed and what it skipped and why: the note ("removed 2 (a, b); skipped 5; 3 repos"), the whole
+  list in `<state>/watch-worktrees-state.json`, and `node tools/watch-worktrees.mjs --once --dry-run [--root <dir>]`
+  prints it. One For You row only when a merged worktree has been kept for over 7 days (a dirty one, say), listing
+  them; it ticks itself when none is left. **Dry run** (Settings) decides and reports and removes nothing.
+
+These four file their rows through the bridge: a pass prints one `WATCHER-RESULT {"rows": [...], "note": "..."}` line,
+and the bridge adds a new row, updates the one it filed, and ticks a row the pass no longer names (a row you ticked
+stays ticked while it is still true). Turning one off ticks what it filed. The note (how much is free, "not available
+for ...") shows under the watcher in Settings and on its Watchers line.
 
 What you need: the `gh` command, signed in (`gh auth login` in a terminal). The Watchers part shows "Signed in to GitHub
 as <you>", or what to run. No token is stored by the bridge, shown or sent anywhere: `gh` keeps it.
@@ -191,12 +230,14 @@ hour ago, so a quiet account costs tens of calls an hour. If GitHub says the lim
 says "GitHub rate limit; next try at <time>". With CI failures on, you can turn off GitHub's own Actions emails
 (GitHub: Settings, Notifications).
 
-Privacy: everything stays on the Mac. Watchers only read GitHub; they never write to it. A row holds up to 12 lines of a
+Privacy: everything stays on the Mac. Watchers only read GitHub and GitLab; they never write to them. A row holds up to 12 lines of a
 failed log; common secret shapes (GitHub tokens, `sk-...` keys, AWS key ids, Slack tokens, bearer headers) are masked,
 and "Put the failed log's first lines in the row" can be turned off.
 
-Settings live in `<state>/watchers.json` (the board writes it); each watcher's last pass is in
-`<state>/watchers-state.json`. From an older setup, `<state>/ci-watch.json` and `<state>/todo-sources.json` are read
+Settings live in `<state>/watchers.json` (the board writes it; a watcher's default "on" is left out of the file, so it
+keeps following the setup until you choose); each watcher's last pass, its note and the rows it filed are in
+`<state>/watchers-state.json`. The minutes watcher keeps the owners GitHub would not answer for in
+`<state>/watch-minutes-state.json`. From an older setup, `<state>/ci-watch.json` and `<state>/todo-sources.json` are read
 once, the first time the bridge starts, and folded in (turned on, as they were running); the old launch agents
 (`com.nrchat.ci-watch*`, `com.nrchat.todo-sources*`) then step aside on their own and can be unloaded:
 `launchctl bootout gui/$(id -u)/<label>`.

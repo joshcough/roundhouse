@@ -1,7 +1,9 @@
 -- | Settings > Watchers (docs/plans/2026-12-15-watchers.md phase 4, to-do #483): the watchers the bridge runs itself
 -- | (CI failures; issues and plans), each with its on / off switch, how often it runs, how its last pass went and Run
 -- | now. CI failures also has its GitHub line (who `gh` is signed in as), the owners that login can see as tick boxes,
--- | which branches, and whether a row carries the failed log's first lines. Everything comes from GET
+-- | which branches, and whether a row carries the failed log's first lines. The row watchers (to-do #485: Actions minutes,
+-- | relay usage, disk space) each have their threshold and the line their last pass left (the note); Worktree cleanup
+-- | (to-do #501) its dry run switch, its stuck days and the folders it looks in. Everything comes from GET
 -- | /v1/watchers?settings=1 and goes back as POST /v1/watchers/<id> {one setting} (the Mac's keyed board only: on the
 -- | app's board it is read-only, `editable` false).
 module Component.WatchersSettings
@@ -12,7 +14,7 @@ module Component.WatchersSettings
 
 import Prelude
 
-import Bridge.Types.Watcher (CiSettings, IssuesSettings, Watcher, WatchersPage)
+import Bridge.Types.Watcher (CiSettings, DiskSettings, IssuesSettings, MinutesSettings, RelaySettings, Watcher, WatchersPage, WorktreesSettings)
 import CSS.Class (cls)
 import Component.Action (Action(..))
 import Component.View (testId)
@@ -20,6 +22,7 @@ import Component.WatchersHelpers (everyChoices, everyText, watcherBit)
 import Data.Argonaut.Core (Json, fromArray, fromBoolean, fromNumber, fromObject, fromString)
 import Data.Array (elem, filter, find, nub, null, sort)
 import Data.Maybe (Maybe(..), maybe)
+import Data.Int as Int
 import Data.Number as Number
 import Data.String (joinWith)
 import Data.Tuple (Tuple(..))
@@ -41,11 +44,15 @@ watchersBody :: forall w. Maybe WatchersPage -> Maybe String -> Number -> Array 
 watchersBody page err now = case page of
   Nothing -> [ HH.p [ cls [ "dim" ], testId "board.watchersNone" ] [ HH.text "Reading the watchers…" ] ] <> errLine
   Just p ->
-    [ HH.p [ cls [ "dim" ] ] [ HH.text "Watchers run on this Mac, with no AI, and turn what happens elsewhere into To do rows. They only read; they never change anything on GitHub." ] ]
+    [ HH.p [ cls [ "dim" ] ] [ HH.text "Watchers run on this Mac, with no AI, and turn what happens elsewhere into To do rows. They never change anything on GitHub; only Worktree cleanup changes this Mac (it removes merged worktrees)." ] ]
       <> maybe [] (\b -> [ HH.p [ cls [ "settings-error" ], HP.attr (HH.AttrName "role") "alert" ] [ HH.text b ] ]) p.bad
       <> errLine
       <> maybe [] (\c -> ciBlock p c (find (\w -> w.id == "ci") p.watchers)) p.ci
       <> maybe [] (\c -> issuesBlock p c (find (\w -> w.id == "issues") p.watchers)) p.issues
+      <> maybe [] (\c -> minutesBlock p c (find (\w -> w.id == "minutes") p.watchers)) p.minutes
+      <> maybe [] (\c -> relayBlock p c (find (\w -> w.id == "relay") p.watchers)) p.relay
+      <> maybe [] (\c -> diskBlock p c (find (\w -> w.id == "disk") p.watchers)) p.disk
+      <> maybe [] (\c -> worktreesBlock p c (find (\w -> w.id == "worktrees") p.watchers)) p.worktrees
       <> (if p.editable then [] else [ HH.p [ cls [ "dim" ], testId "board.watchersReadOnly" ] [ HH.text "Turn watchers on or off on the Mac's own board." ] ])
   where
   errLine = maybe [] (\e -> [ HH.p [ cls [ "settings-error" ], HP.attr (HH.AttrName "role") "alert", testId "board.watchersError" ] [ HH.text e ] ]) err
@@ -139,3 +146,91 @@ watchersBody page err now = case page of
       in
         if null bits then "none yet" else joinWith ", " bits
     s n = if n == 1 then "" else "s"
+
+  -- A whole-number setting as a choice list (the bridge checks the range); the current value is always offered.
+  pick :: WatchersPage -> String -> String -> String -> Number -> Array Number -> (Number -> String) -> HH.HTML w Action
+  pick p id k label v choices txt =
+    HH.label [ cls [ "watcher-every" ] ]
+      [ HH.span [ cls [ "dim" ] ] [ HH.text (label <> " ") ]
+      , HH.select [ HP.disabled (not p.editable), HE.onValueChange (\s -> WatcherSet id (ciPatch k (fromNumber (maybe v identity (Number.fromString s))))), testId ("board.watcherSet." <> id <> "." <> k) ]
+          (map (\x -> HH.option [ HP.value (show x), HP.selected (x == v) ] [ HH.text (txt x) ]) (sort (nub (choices <> [ v ]))))
+      ]
+
+  pct :: Number -> String
+  pct x = show (Int.round x) <> "%"
+
+  noteLine :: String -> Maybe Watcher -> Array (HH.HTML w Action)
+  noteLine id w = case w >>= _.note of
+    Just n | maybe false _.on w -> [ HH.p [ cls [ "dim" ], testId ("board.watcherNote." <> id) ] [ HH.text n ] ]
+    _ -> []
+
+  minutesBlock :: WatchersPage -> MinutesSettings -> Maybe Watcher -> Array (HH.HTML w Action)
+  minutesBlock p c w =
+    [ HH.div [ cls [ "watcher-block" ], testId "board.watcher.minutes" ]
+        ( head p "minutes" "GitHub Actions minutes" c.on c.everySec w
+            <> [ HH.p [ cls [ "dim" ] ] [ HH.text "One For You row per owner when this month's Actions minutes pass the threshold or are used up (GitHub refused to start a run for billing); it ticks itself when back under. Reading billing may need more of gh: the line below says so once, it is never a failure." ] ]
+            <> [ pick p "minutes" "threshold" "Warn at" c.threshold [ 50.0, 60.0, 70.0, 80.0, 90.0, 95.0 ] pct ]
+            <> [ HH.p [ cls [ "dim" ], testId "board.watcherMinutesOwners" ] [ HH.text (if null c.watched then "No owners yet: tick them under CI failures, or here." else "Watching: " <> joinWith ", " c.watched <> (if null c.owners then " (the CI watcher's owners)" else "")) ] ]
+            <> owners
+            <> noteLine "minutes" w
+        )
+    ]
+    where
+    seen = maybe [] _.owners p.gh
+    choices = nub (seen <> sort c.owners)
+    owners =
+      if null choices then []
+      else
+        [ HH.div [ cls [ "watcher-owners" ], HP.attr (HH.AttrName "role") "group", HP.attr (HH.AttrName "aria-label") "Watch the minutes of" ]
+            ( [ HH.span [ cls [ "dim" ] ] [ HH.text "Its own owners (none: the CI watcher's):" ] ]
+                <> map owner choices
+            )
+        ]
+    owner o =
+      let
+        next b = if b then nub (c.owners <> [ o ]) else filter (_ /= o) c.owners
+      in
+        HH.label [ cls [ "bridge-row", "bridge-bool" ], testId ("board.watcherMinutesOwner." <> o) ]
+          [ HH.input [ HP.type_ HP.InputCheckbox, HP.checked (elem o c.owners), HP.disabled (not p.editable), HE.onChecked (\b -> WatcherSet "minutes" (ciPatch "owners" (fromArray (map fromString (next b))))) ]
+          , HH.span [ cls [ "bridge-label" ] ] [ HH.text o ]
+          ]
+
+  relayBlock :: WatchersPage -> RelaySettings -> Maybe Watcher -> Array (HH.HTML w Action)
+  relayBlock p c w =
+    [ HH.div [ cls [ "watcher-block" ], testId "board.watcher.relay" ]
+        ( head p "relay" "Relay usage" c.on c.everySec w
+            <> [ HH.p [ cls [ "dim" ] ] [ HH.text "One For You row when the phone relay passes the threshold of today's free requests (100,000 a day; it resets at 00:00 UTC); it ticks itself when the day resets. It uses the count the usage bars show, with no request of its own." ] ]
+            <> [ pick p "relay" "threshold" "Warn at" c.threshold [ 50.0, 60.0, 70.0, 80.0, 90.0, 95.0 ] pct ]
+            <> noteLine "relay" w
+        )
+    ]
+
+  diskBlock :: WatchersPage -> DiskSettings -> Maybe Watcher -> Array (HH.HTML w Action)
+  diskBlock p c w =
+    [ HH.div [ cls [ "watcher-block" ], testId "board.watcher.disk" ]
+        ( head p "disk" "Disk space" c.on c.everySec w
+            <> [ HH.p [ cls [ "dim" ] ] [ HH.text "One For You row when the disk that holds the bridge's state is below both thresholds, with the biggest folders Roundhouse keeps (state, logs, worktrees, build folders) as hints; it ticks itself when there is room again. It deletes nothing." ] ]
+            <>
+              [ pick p "disk" "minFreePct" "Below" c.minFreePct [ 5.0, 10.0, 15.0, 20.0, 25.0 ] pct
+              , pick p "disk" "minFreeGB" "and below" c.minFreeGB [ 5.0, 10.0, 20.0, 50.0, 100.0 ] (\x -> show (Int.round x) <> " GB")
+              ]
+            <> noteLine "disk" w
+        )
+    ]
+
+  worktreesBlock :: WatchersPage -> WorktreesSettings -> Maybe Watcher -> Array (HH.HTML w Action)
+  worktreesBlock p c w =
+    [ HH.div [ cls [ "watcher-block" ], testId "board.watcher.worktrees" ]
+        ( head p "worktrees" "Worktree cleanup" c.on c.everySec w
+            <> [ HH.p [ cls [ "dim" ] ] [ HH.text "Removes a git worktree once its branch is merged (git first, then GitHub's or GitLab's merged or closed request), only when it has no changed or untracked file, no commit that is on no remote, no process working in it and no running agent, with `git worktree remove` (never forced). The main checkout is never touched; a branch goes only when git sees it merged. One For You row when a merged worktree has been kept longer than the days below." ] ]
+            <>
+              [ HH.label [ cls [ "bridge-row", "bridge-bool" ] ]
+                  [ HH.input [ HP.type_ HP.InputCheckbox, HP.checked c.dryRun, HP.disabled (not p.editable), HE.onChecked (\b -> WatcherSet "worktrees" (ciPatch "dryRun" (fromBoolean b))), testId "board.watcherDryRun.worktrees" ]
+                  , HH.span [ cls [ "bridge-label" ] ] [ HH.text "Dry run: report what it would remove, remove nothing" ]
+                  ]
+              , pick p "worktrees" "stuckDays" "Row when kept for" c.stuckDays [ 3.0, 7.0, 14.0, 30.0 ] (\x -> show (Int.round x) <> " days")
+              , HH.p [ cls [ "dim" ], testId "board.watcherWorktreesRepos" ] [ HH.text ("Looks in: the repos the live merger knows" <> (if null c.repos then "" else ", " <> joinWith ", " c.repos) <> (if null c.roots then "" else "; repos with worktrees under " <> joinWith ", " c.roots) <> ". More: \"repos\" and \"roots\" in the \"worktrees\" part of watchers.json (docs/setup.md).") ]
+              ]
+            <> noteLine "worktrees" w
+        )
+    ]

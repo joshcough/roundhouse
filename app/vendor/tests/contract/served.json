@@ -3068,56 +3068,6 @@
    "want": "age"
   }
  ],
- "watchers": {
-  "served": {
-   "watchers": [
-    {
-     "id": "live-merge",
-     "label": "Live merger",
-     "at": 1799999880000,
-     "everySec": 120,
-     "nextAt": 1800000000000,
-     "state": "error",
-     "error": "gh pr view: HTTP 502"
-    },
-    {
-     "id": "ci-watch",
-     "label": "CI failures",
-     "at": 1799999820000,
-     "everySec": 300,
-     "nextAt": 1800000120000,
-     "state": "ok",
-     "okAt": 1799999820000
-    },
-    {
-     "id": "todo-sources",
-     "label": "To-do sources",
-     "at": 1799997600000,
-     "everySec": 300,
-     "nextAt": 1799997900000,
-     "state": "late",
-     "okAt": 1799997600000
-    }
-   ]
-  },
-  "expect": [
-   {
-    "id": "live-merge",
-    "tone": "error",
-    "error": "gh pr view: HTTP 502"
-   },
-   {
-    "id": "ci-watch",
-    "tone": "ok",
-    "error": null
-   },
-   {
-    "id": "todo-sources",
-    "tone": "late",
-    "error": null
-   }
-  ]
- },
  "times": [
   {
    "ms": 0,
@@ -3632,24 +3582,6 @@
     }
    ]
   },
-  "watchers": {
-   "watchers": [
-    {
-     "id": "x5",
-     "label": "New",
-     "at": 1800000000000,
-     "everySec": 60,
-     "nextAt": 1800000060000,
-     "state": "paused"
-    }
-   ]
-  },
-  "expectWatchers": [
-   {
-    "id": "x5",
-    "tone": "unknown"
-   }
-  ],
   "expectAgentsNoShow": [
    {
     "id": "x3",

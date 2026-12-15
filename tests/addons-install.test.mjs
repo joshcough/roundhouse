@@ -102,8 +102,11 @@ test("a failed install says why: the script's own error line, or its last line a
   x.mode("error"); x.jobs.start("echo", "install"); await until(() => x.echo().last.error === "no network" && !x.jobs.running());
   x = await mk(t, {quietMs: 400, killAfterMs: 200});
   x.mode("silent"); x.jobs.start("echo", "install");
+  // the pid the job itself saved when it started the script, not the file the script writes: on a loaded Mac the
+  // script can be ended for its silence before it has got as far as writing one
+  const pid = JSON.parse(readFileSync(path.join(x.stateDir, ADDONS_STATE_FILE), "utf8")).job.pid;
+  assert.ok(pid > 1 && alive(pid));
   await until(() => /no output for 1 minute: stopped/.test((x.echo().last || {}).error || "") && !x.jobs.running());
-  const pid = +readFileSync(path.join(x.dataDir, "pid"), "utf8");
   await until(() => !alive(pid));
 });
 

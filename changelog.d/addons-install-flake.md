@@ -1,0 +1,1 @@
+- Tests: the add-on install test "a failed install says why" no longer fails on a loaded Mac (it read a pid file the script might not have written yet).

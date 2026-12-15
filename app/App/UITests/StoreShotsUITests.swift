@@ -5,7 +5,7 @@ import BridgeChatTestSupport
 
 /// The App Store screenshots (docs/app-store/screenshots), taken from the demo a reviewer sees: a fresh store install,
 /// Try the demo, then each tab. Runs only when asked: TEST_RUNNER_STORE_SHOT_DIR=<folder> app/tools/uitest.sh StoreShotsUITests
-/// on an iPhone 17 Pro Max (1320 x 2868) and an iPad Pro 13-inch (2064 x 2752) simulator, status bar set to 9:41
+/// on a 6.9-inch iPhone (an iPhone Pro Max: 1320 x 2868) and an iPad Pro 13-inch (2064 x 2752) simulator, status bar set to 9:41
 /// (docs/app-store/checklist.md, step 1.4).
 final class StoreShotsUITests: XCTestCase {
     var wide: Bool { UIDevice.current.userInterfaceIdiom == .pad }
@@ -24,13 +24,13 @@ final class StoreShotsUITests: XCTestCase {
     /// A lane's tab (a phone shows one lane at a time; a wide board has them all, the tab brings it on screen). The tab
     /// is a toggle whose label may carry a count ("Chat3").
     private func lane(_ app: XCUIApplication, _ name: String) {
-        let tab = app.webViews.switches.matching(NSPredicate(format: "label == %@ OR label MATCHES %@", name, name + "[0-9]+")).firstMatch
+        let tab = app.webViews.switches.matching(NSPredicate(format: "label == %@ OR label MATCHES %@", name, name + " ?[0-9]+")).firstMatch
         let b = tab.waitForExistence(timeout: 5) ? tab : any(app).matching(NSPredicate(format: "label == %@", name)).firstMatch
         if b.waitForExistence(timeout: 5), b.isHittable { b.tap() }
     }
     /// A wide board: that lane shown or hidden (its tab is a toggle; value "1" while it is on screen).
     private func setLane(_ app: XCUIApplication, _ name: String, on: Bool) {
-        let tab = app.webViews.switches.matching(NSPredicate(format: "label == %@ OR label MATCHES %@", name, name + "[0-9]+")).firstMatch
+        let tab = app.webViews.switches.matching(NSPredicate(format: "label == %@ OR label MATCHES %@", name, name + " ?[0-9]+")).firstMatch
         guard tab.waitForExistence(timeout: 5) else { return }
         if ((tab.value as? String) == "1") != on { tab.tap(); sleep(1) }
     }

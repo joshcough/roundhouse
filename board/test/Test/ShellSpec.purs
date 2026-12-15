@@ -153,6 +153,11 @@ spec = describe "Settings: Profiles and This device (to-do #352)" do
     chipName browserShell `shouldEqual` Nothing
     has "testid=board.profileChip" (settingsFacts (profileChip (view appShell true))) `shouldEqual` true
     has "testid=board.profileChip" (settingsFacts (profileChip (view browserShell false))) `shouldEqual` false
+  it "the header chip: none in the demo (the connection label says Demo once)" do
+    let demo = appShell { demo = "live" }
+    chipName demo `shouldEqual` Nothing
+    has "testid=board.profileChip" (settingsFacts (profileChip (view demo true))) `shouldEqual` false
+    chipName (appShell { demo = "offered" }) `shouldEqual` Just "Work"
   it "the app's Bridge section: changeable (with Restart) when the app can sign, read-only otherwise" do
     let signer = settingsFacts (sheet ((view appShell true) { tab = Advanced }))
     has "testid=board.bridgeRestart" signer `shouldEqual` true

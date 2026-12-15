@@ -1,0 +1,2 @@
+- Try the demo: Work says "Now · 3 agents" like the web board (it said "Now 3", "Agents 3", "Jobs 0"), and the header says Demo once, not twice.
+- The demo's UI tests find a lane tab that carries a count ("Chat 3") and Settings' Connection tab; the leave-the-demo test had failed since Settings got tabs.

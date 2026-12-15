@@ -766,40 +766,51 @@ function callRow(box, body, now) {
 }
 // --self (to-do #737): the row of the agent that runs this command, or a refusal. Never a guess: not the folder (a
 // worker's cwd is its session's), not the row the hook ticked last (that ticked another worker's steps on 2026-12-15).
-//   an agent id from the environment (Claude Code sets none today)   -> that agent's live row
-//   one agent's hook noted this call in this session                 -> its live row (the note is used up)
-//   several did (two workers ticking the same step at once)          -> {note}: nothing to change when each of their rows
-//                                                                       already shows the step as asked (the hook ticked
-//                                                                       them); else refused
+// Every answer is keyed by an agent id: the environment's, or the one a hook noted with the call.
+//   an agent id from the environment (Claude Code sets none today)   -> that agent's row
+//   one agent's hook noted this call in this session                 -> its row (the note is used up)
+//   several did (workers ticking the same step number at once)       -> a tick: {note}, and one note is used up. Each
+//                                                                       worker's hook has already ticked its own row
+//                                                                       (actPlaceStep, by its agent id), so the request
+//                                                                       has nothing left to change whichever of them
+//                                                                       sent it; the note names any row that could not
+//                                                                       be ticked. Never refused (to-do #869: a worker
+//                                                                       whose row was closed left its note behind, and
+//                                                                       every other worker's tick of that number was
+//                                                                       refused for 11 minutes). A steps list, which
+//                                                                       no hook can apply: refused
 //   none                                                             -> refused
-// Answers {id} (the row to apply the event to) or {note} (say it, change nothing). Throws AgentError to refuse.
+// The agent's row may be closed (to-do #869: the coordinator closed it at an interim hand-back and the worker went on):
+// it is still that agent's own row, so it takes the tick and stays closed, and the answer says so.
+// Answers {id, note?} (the row to apply the event to) or {note} (say it, change nothing). Throws AgentError to refuse.
 export function agentsSelf(box, body, now = Date.now()) {
   ensure(box);
   const event = String(body && body.event), n = Number(body && body.n), undo = !!(body && body.undo === true);
   if (event !== "step" && event !== "steps") throw new AgentError("--self goes with --agent-step and --agent-steps only");
   const again = event === "step" ? "--agent-step <id> " + String(body.n).slice(0, 4) + (undo ? " --undo" : "") : "--agent-steps <id> \"<step>\"...";
+  const own = agentId => {
+    const row = selfRow(box, agentId) || ownRow(box, agentId);
+    if (!row) throw new AgentError("--self: no row for agent " + String(agentId).slice(0, 64) + " (it was never listed, or its row is in the archive); nothing was changed", 404);
+    return sameRun(row) ? {id: row.id} : {id: row.id, note: "this row is closed (" + row.state + "): it keeps the change and stays closed"};
+  };
   const env = body.agentId == null ? "" : String(body.agentId);
-  if (env) {
-    const row = ID_RE.test(env) ? selfRow(box, env) : null;
-    if (!row) throw new AgentError("--self: no live row for agent " + env.slice(0, 64) + "; nothing was changed", 404);
-    return {id: row.id};
-  }
+  if (env) return own(ID_RE.test(env) ? env : "");
   if (!ID_RE.test(String(body.session == null ? "" : body.session))) throw new AgentError("--self works only in a worker's own Bash (no CLAUDE_CODE_SESSION_ID here); nothing was changed. Pass the row id: " + again, 409);
   const cs = callsFor(box, body, now);
   if (!cs.length) throw new AgentError("--self cannot tell which agent is calling: the hook noted no such call by a worker of this session, so nothing was changed (never a guess). Only a worker's own Bash can use --self, with the words written out in the command itself (node <path>/bridge.mjs " + (event === "step" ? "--agent-step --self " + String(body.n).slice(0, 4) : "--agent-steps --self ...") + "; anywhere in the command, but the number not from a variable, a loop or a script). Run it once more; if it is refused again, skip it and say so in your report (or pass the row id: " + again + ")", 409);
   if (cs.length === 1) {
-    const row = selfRow(box, cs[0].agentId);
     callUse(box, cs[0]);
-    if (!row) throw new AgentError("--self: no live row for agent " + cs[0].agentId + " (its row is finished or was never listed); nothing was changed", 404);
-    return {id: row.id};
+    return own(cs[0].agentId);
   }
-  const rows = cs.map(c => selfRow(box, c.agentId));
+  if (event !== "step") throw new AgentError("--self cannot tell which agent is calling: " + cs.length + " workers of this session made this same call at the same moment, so nothing was changed (never a guess). Run it again in a few seconds", 409);
+  const rows = cs.map(c => ownRow(box, c.agentId));
   const asAsked = a => !!(a && a.steps && n >= 1 && n <= a.steps.length && !!a.steps[n - 1].at === !undo);
-  if (event === "step" && rows.every(asAsked)) {
-    callUse(box, cs.slice().sort((p, q) => p.at - q.at)[0]); // one of them was this request
-    return {note: "step " + n + (undo ? " is unticked" : " is ticked") + " on your row (" + cs.length + " workers made this call at the same moment; the hook already did each one's own)"};
-  }
-  throw new AgentError("--self cannot tell which agent is calling: " + cs.length + " workers of this session made this same call at the same moment, so nothing was changed (never a guess). Run it again in a few seconds", 409);
+  callUse(box, cs.slice().sort((p, q) => p.at - q.at)[0]); // one of them was this request
+  const word = undo ? "unticked" : "ticked", name = a => clip(a.label || a.id, 40);
+  if (rows.every(asAsked)) return {note: "step " + n + " is " + word + " on your row (" + cs.length + " workers made this call at the same moment; the hook already did each one's own)"};
+  const did = rows.filter(asAsked).map(name);
+  const not = rows.map((a, k) => asAsked(a) ? "" : !a ? "agent " + cs[k].agentId + " (it has no row)" : name(a) + (a.steps && a.steps.length ? " (it has " + a.steps.length + " steps)" : " (it has no steps)")).filter(Boolean);
+  return {note: cs.length + " workers of this session made this call at the same moment, and each one's hook did its own row: step " + n + " is " + word + (did.length ? " on " + did.join(", ") : " on none") + "; not on " + not.join(", ") + ". If yours is one it was not done on, give the row its steps (--agent-steps --self \"<step>\"...) or pass the row id: " + again};
 }
 function actPlaceStep(box, a, ev, now) {
   let changed = false;
@@ -833,6 +844,11 @@ function actPlaceStep(box, a, ev, now) {
 function selfRow(box, agentId) {
   const a = autoFind(box, agentId) || box.agents.find(x => x.id === agentId);
   return a && !a.task && sameRun(a) ? handFind(box, a.id) || a : null;
+}
+// That agent's row in any state (to-do #869: closed by hand while the worker goes on). Reads only: a young row stays young.
+function ownRow(box, agentId) {
+  const a = autoFind(box, agentId) || box.agents.find(x => x.id === agentId);
+  return a && !a.task ? a : null;
 }
 // The row a to-do wait names (#1953): by `aka` (the Claude agent id a hand-made row took) or its own id, listed or young.
 // Reads only: nothing moves, nothing is listed.

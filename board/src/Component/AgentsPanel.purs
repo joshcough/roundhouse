@@ -27,7 +27,7 @@ import CSS.Class (cls, clsIf)
 import Component.Action (Action(..))
 import Component.RowActions (agentBar)
 import Component.RowActions as RowActions
-import Component.AgentsHelpers (StartedBy(..), WorkView, finishedMatch, finishedRows, foldTitle, groups, hiddenRows, hideable, icon, isHidden, isJob, jobAbout, jobFailLine, jobStatus, kept, stepLine, times, kindCount, kindName, kinds, line, links, nowRows, startedBy, tree, treeIds, visibleRows, workerTag, wrongable)
+import Component.AgentsHelpers (StartedBy(..), WorkView, finishedMatch, finishedRows, foldTitle, groups, hiddenRows, hideable, icon, isHidden, isJob, jobAbout, jobFailLine, jobStatus, kept, stepLine, stepMark, times, kindCount, kindName, kinds, line, links, nowRows, startedBy, tree, treeIds, visibleRows, workerTag, wrongable)
 import Component.View (button, domId, empty, picture, testId)
 import Data.Array (catMaybes, concatMap, elem, filter, length, null)
 import Data.Int (round)
@@ -254,10 +254,18 @@ render ws p =
           ( [ HH.text ((if a.state == "queued" then "added " else "started ") <> t.started <> maybe "" (\r -> " · ran " <> r) t.ran) ]
               <> maybe [] (\q -> [ HH.text " · ", HH.span [ cls [ "quiet" ], testId ("ai.agents.quiet." <> a.id) ] [ HH.text ("quiet " <> q) ] ]) t.quiet
           )
+  stepItem st =
+    let
+      m = stepMark st
+    in
+      HH.li [ cls [ m.cls ] ]
+        ( [ HH.span [ cls [ "tick" ], HP.attr (HH.AttrName "aria-label") m.label ] [ HH.text m.glyph ], HH.text (" " <> st.text) ]
+            <> (if m.cls == "missed" then [ HH.span [ cls [ "missed-tag" ] ] [ HH.text " · not reported" ] ] else [])
+        )
   details a =
     HH.div [ cls [ "details" ], testId ("ai.agents.details." <> a.id) ]
       ( where_ a
-          <> (if null a.steps then [] else [ section "Steps", HH.ol [ cls [ "agent-steps" ], testId ("ai.agents.steps." <> a.id) ] (map (\st -> HH.li [ cls [ clsIf st.done "done" ] ] [ HH.span [ cls [ "tick" ], HP.attr (HH.AttrName "aria-label") (if st.done then "done" else "not done") ] [ HH.text (if st.done then "✓" else "○") ], HH.text (" " <> st.text) ]) a.steps) ])
+          <> (if null a.steps then [] else [ section "Steps", HH.ol [ cls [ "agent-steps" ], testId ("ai.agents.steps." <> a.id) ] (map stepItem a.steps) ])
           <> (if a.brief == "" then [] else [ section "Brief", HH.div [ cls [ "brief" ], testId ("ai.agents.brief." <> a.id) ] [ HH.text a.brief ] ])
           <>
             ( if null a.messages then []

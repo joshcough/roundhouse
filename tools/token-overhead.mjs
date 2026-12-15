@@ -110,7 +110,7 @@ export async function eventItems() {
     {id: "worker-report", what: "worker report JSON shape (tools/report-result.mjs)", when: "each worker, once (written by it, read by the coordinator)", text: reportTemplate()},
     {id: "handover", what: "hook hand-over when the watcher was down (wrapper around one message)", when: "rare: a message waited 60 s with no watcher", text: await hookText({profile: "generic", ev: {hook_event_name: "PostToolUse", tool_name: "Read", tool_input: {}, tool_response: {}}, st: {ear: false, rows: [{id: ROW, app: "chat", text: ""}]}})},
     {id: "stop-block", what: "Stop refused because no watcher is alive", when: "rare: the watcher died", text: await hookText({profile: "generic", ev: {hook_event_name: "Stop", stop_hook_active: false}, st: {ear: false, rows: []}})},
-    {id: "tick-note", what: "note on a worker brief with steps but no tick line", when: "rare: a brief without its tick command", text: await hookText({profile: "generic", ev: {hook_event_name: "PreToolUse", tool_name: "Agent", tool_input: {description: "Build the feature now", prompt: steps}}})},
+    {id: "tick-note", what: "refusal of a worker brief with steps but no tick line (names the line to add)", when: "rare: a brief without its tick command", text: await hookText({profile: "generic", ev: {hook_event_name: "PreToolUse", tool_name: "Agent", tool_input: {description: "Build the feature now", prompt: steps}}})},
   ];
 }
 
@@ -126,7 +126,7 @@ async function apiCount(text, key) {
 }
 
 // ---- transcripts: aggregates only. Nothing read from a message's text leaves this function except lengths and counts.
-const RH_CONTEXT = /YOU ARE THE ONE AI|ANOTHER AI SESSION IS LIVE|THE BRIDGE IS NOT ANSWERING|The bridge refused to register|bridge hook hands you these messages|The ear is off|This brief has steps .* but no tick command/;
+const RH_CONTEXT = /YOU ARE THE ONE AI|ANOTHER AI SESSION IS LIVE|THE BRIDGE IS NOT ANSWERING|The bridge refused to register|bridge hook hands you these messages|The ear is off|[Tt]his brief has steps .* but no tick command/;
 const HEADER = /^(TERMINAL MSG|GRANT|ANSWER|AGENT ACTION|TODO READY|QUEUE READY|STALLED|QUESTION EXPIRED|PEER MSG|REACTION|BRIDGE ROW) /;
 const lenOf = c => typeof c === "string" ? c.length : Array.isArray(c) ? c.reduce((s, x) => s + (typeof x === "string" ? x.length : x && x.type === "text" ? String(x.text).length : x && x.type === "tool_result" ? lenOf(x.content) : 0), 0) : 0;
 function listFiles(dir) {

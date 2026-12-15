@@ -25,7 +25,9 @@
 //   {steps?: [{text, at?}]}                         a worker's ordered steps (to-do #301): the brief's numbered list (the hook
 //                                                   parses it at the spawn; an --agent-start brief here) or --agent-steps;
 //                                                   --agent-step <id> <n> [--undo] ticks one (at = when). Served as
-//                                                   steps: [{text, done}]; a live row shows "Step k of N" and show.bar.
+//                                                   steps: [{text, done, missed?}]; a live row shows "Step k of N" and show.bar.
+//                                                   missed: true on an unticked step of a row in state done (msgs
+//                                                   #761-#762): the board marks it "not reported", never an empty circle.
 //                                                   Honest progress (to-dos #313, #324): a row whose last tick (or start) is
 //                                                   AGENT_TICK_LATE_MS old while the hook still sees its tool calls shows
 //                                                   "Working · active {last-ago} · step k of N checked off {tick} ago" (or
@@ -1660,7 +1662,7 @@ const shown = (a, now = Date.now(), box = null) => {
   const v = {...a};
   for (const k of ["hb", "bg", "resolved", "stopBy", "act", "statusAt", "toolUseId", "session", "handReport", "stateBy", "unlisted", "dirty", "grp", "rk", "changeOff", "placeOff", "placeAuto", "wtAlt", "hookTick", "task", "rc", "wrongTodo", "resultNew", "okBy", "todoIds", "wt", "ciAt", "tq"]) delete v[k];
   if (a.wt && a.wt.state === "kept" && a.wt.note) v.worktreeNote = a.wt.note; // "worktree <path> kept: unpushed work" (to-do #133) // session ids stay on the Mac (F9)
-  if (Array.isArray(a.steps)) v.steps = a.steps.map(x => ({text: x.text, done: !!x.at})); // to-do #301: data, never the tick times
+  if (Array.isArray(a.steps)) v.steps = a.steps.map(x => ({text: x.text, done: !!x.at, ...(!x.at && a.state === "done" ? {missed: true} : {})})); // to-do #301: data, never the tick times; missed: the row is done and this step was never ticked (msgs #761-#762: "not reported")
   if (tickAt(a)) v.tickAt = tickAt(a); // the newest tick only: the {tick} token (to-do #313)
   v.worker = a.task ? (a.task.type === "workflow" ? "workflow" : a.task.service ? "service" : "job") : "agent"; // the row's tag: Agent, Job, Service, Workflow
   if (a.task && a.task.system) v.system = true; // the Roundhouse's own plumbing: the board hides it unless "Show system jobs"

@@ -59,7 +59,7 @@ so it reads a different total). The worker brief shape grew with the new coordin
 | Worker report JSON shape | 417 | 154 | each worker, once |
 | Hook hand-over (watcher was down), wrapper around one message | 760 | 281 | rare |
 | Stop refused because no watcher is alive | 585 | 217 | rare |
-| Note on a worker brief with steps but no tick line | 399 | 148 | rare |
+| Refusal of a worker brief with steps but no tick line (names the line to add) | 366 | 136 | rare |
 
 The Monitor tool's own notification wrapper around a watcher line is Claude Code's, not counted here; the transcript
 numbers below include it.

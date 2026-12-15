@@ -87,7 +87,7 @@ More in [docs/architecture.md](docs/architecture.md).
 ```sh
 npm test                                         # the node tests (tests/docs-check.test.mjs checks the docs against the code)
 node tools/docs-check.mjs --write                # regenerate docs/cli.md after a CLI flag change
-cd board && npm ci && npx spago test && npm run build   # the board; the build must equal bridge/board/
+cd board && npm ci && npx spago test && npm run build   # the board; on a branch, do not commit bridge/board/ (main's CI builds it)
 cd swift && swift test                           # the Swift package
 ```
 

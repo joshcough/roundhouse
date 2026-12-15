@@ -102,20 +102,25 @@ struct LaneBar: View {
     private func button(_ l: Lane, on: Bool) -> some View {
         let accent = theme.accent ?? .accentColor
         let hidden = model.lanes.layout.isHidden(l)
+        let ink: Color = on ? Color.white : (theme.text ?? .primary)
+        let fill: Color = on ? accent : Color.clear
+        let edge: Color = on ? Color.clear : (theme.border ?? Color.secondary.opacity(0.5))
+        let label: String = l == .chat ? (on ? "Chat" : "Show chat") : l.title
+        let value: String = on ? "on screen" : hidden ? "hidden" : "no room"
         return Button { withAnimation(.easeOut(duration: 0.2)) { model.lanes.show(l) } } label: {
             Image(systemName: l.symbol).font(.system(size: 18))
                 .frame(width: 40, height: 36)
-                .foregroundStyle(on ? Color.white : (theme.text ?? .primary))
-                .background(on ? accent : Color.clear, in: RoundedRectangle(cornerRadius: 8))
-                .overlay(RoundedRectangle(cornerRadius: 8).stroke(on ? Color.clear : (theme.border ?? Color.secondary.opacity(0.5)), lineWidth: 1))
+                .foregroundStyle(ink)
+                .background(fill, in: RoundedRectangle(cornerRadius: 8))
+                .overlay(RoundedRectangle(cornerRadius: 8).stroke(edge, lineWidth: 1))
                 .overlay(alignment: .topTrailing) { badge(l).offset(x: 6, y: -6) }
                 .frame(width: 44, height: 44)
                 .contentShape(Rectangle())
         }
         .buttonStyle(.plain)
         .accessibilityIdentifier(LanesID.bar(l))
-        .accessibilityLabel(l == .chat ? (on ? "Chat" : "Show chat") : l.title)
-        .accessibilityValue(on ? "on screen" : hidden ? "hidden" : "no room")
+        .accessibilityLabel(label)
+        .accessibilityValue(value)
     }
 
     @ViewBuilder private func badge(_ l: Lane) -> some View {

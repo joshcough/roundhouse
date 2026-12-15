@@ -29,8 +29,9 @@
 //     caught up only to conflict again when the one ahead of it lands). A real source conflict or a suite that fails on
 //     the merge: one for-claude to-do, and that head is not tried again; anything else (a fetch, a generator, a refused
 //     push, GitHub's mergeable state lagging) is tried again after CATCH_UP_WAIT_MS.
-// When anything was merged or dropped, it rebuilds live (tools/live.mjs --build: only refs/heads/live moves). It never
-// pushes and never force-pushes.
+// When anything was merged or dropped, it rebuilds live (tools/live.mjs --build: only refs/heads/live moves); a branch
+// that rebuild skips for a conflict is caught up in the background (tools/live-catchup.mjs, to-do #563). This loop never
+// pushes and never force-pushes (the catch-up pushes a merge commit, a fast-forward).
 import path from "node:path";
 import {spawnSync} from "node:child_process";
 import {fileURLToPath} from "node:url";
@@ -38,6 +39,7 @@ import {recordList, liveDrop, liveBuild, prOf, readRecords, writeRecords, regist
 import {catchUp as liveCatchUp} from "./live-regen.mjs";
 import {spawnSuite, suiteNeeded} from "./live-suite.mjs";
 import {serviceBeat} from "./service-beat.mjs";
+import {spawnAutoCatchUp} from "./live-catchup.mjs";
 
 export const MIN_EVERY_S = 120;
 export const NO_CHECKS_GRACE_MS = 15 * 60 * 1000;
@@ -127,7 +129,9 @@ function markRecord(repo, branch, key, value) {
   });
 }
 
-export function mergePass(repo, {bridge = path.join(HERE, "bridge.mjs"), fetch = true, log = () => {}, now = new Date(), catchUp = liveCatchUp, startSuite = (r, b, s) => spawnSuite(r, b, s, {bridge})} = {}) {
+// onConflict: for the rebuild of live after a merge (tools/live.mjs liveBuild): main() passes spawnAutoCatchUp, so a branch
+// the merge made conflict (a stacked branch after the squash of the one under it) is caught up in the background.
+export function mergePass(repo, {bridge = path.join(HERE, "bridge.mjs"), fetch = true, log = () => {}, now = new Date(), catchUp = liveCatchUp, startSuite = (r, b, s) => spawnSuite(r, b, s, {bridge}), onConflict} = {}) {
   const cli = (...args) => { const r = run(process.execPath, [bridge, ...args]); if (!r.ok) log(`bridge ${args[0]} failed: ${r.err || r.out}`); return r.ok; };
   const tick = rec => { if (rec.worktree && rec.step) cli("--agent-step", rec.worktree, String(rec.step)); };
   const done = [];
@@ -210,7 +214,7 @@ export function mergePass(repo, {bridge = path.join(HERE, "bridge.mjs"), fetch =
     landed(rec, pr, note ? "merged without checks (local tests)" : "merged");
   }
   const moved = stuck.length > 0 && !catching && catchUpOldest(repo, stuck, {cli, log, now, catchUp, fetch});
-  if (done.length || moved) liveBuild(repo, {fetch, log});
+  if (done.length || moved) liveBuild(repo, {fetch, log, onConflict});
   return done;
 }
 
@@ -286,7 +290,8 @@ export async function main(argv) {
     let problem = "";
     const count = {trying: 0, passed: 0};
     for (const repo of reposFor(argv)) {
-      try { mergePass(repo, {bridge, log: s => log(path.basename(repo) + ": " + s)}); } catch (e) { log(path.basename(repo) + ": " + e.message); problem = problem || path.basename(repo) + ": " + e.message; }
+      const say = s => log(path.basename(repo) + ": " + s);
+      try { mergePass(repo, {bridge, log: say, onConflict: list => spawnAutoCatchUp(repo, list, {bridge, log: say})}); } catch (e) { log(path.basename(repo) + ": " + e.message); problem = problem || path.basename(repo) + ": " + e.message; }
       try { for (const r of recordList(repo)) count[r.state === "trying" ? "trying" : "passed"]++; } catch { /* not a repo any more */ }
     }
     // the end of a pass, to the board's Watchers line (tools/service-beat.mjs), with what is in live waiting to land

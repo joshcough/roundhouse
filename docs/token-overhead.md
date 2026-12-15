@@ -16,12 +16,12 @@ Token counts are estimates: characters / 2.7 (see Method). No API key was availa
 | Item | Characters | Tokens | When |
 |---|---:|---:|---|
 | SessionStart brief, home profile (`docs/one-ai-brief.md` + role line) | 8,119 | 3,007 | main session at start, and again after each compaction |
-| SessionStart brief, generic profile (`docs/ai-brief-generic.md` + role line) | 4,791 | 1,774 | same |
-| `coordinator` entry in the skill list | 695 | 257 | every session and worker where the skill is installed |
-| `coordinator` skill body (as installed, `skills/coordinator/SKILL.md`) | 30,506 | 11,299 | main session, each time the skill loads (start, after compaction) |
-| coordinator config (`~/.claude/coordinator.md`, generic template size) | 1,779 | 659 | main session, read when the skill loads |
-| **Main session total, home profile** | | **15,222** | |
-| **Main session total, generic profile** | | **13,989** | |
+| SessionStart brief, generic profile (`docs/ai-brief-generic.md` + role line) | 4,819 | 1,785 | same |
+| `coordinator` entry in the skill list | 692 | 256 | every session and worker where the skill is installed |
+| `coordinator` skill body (`claude/skills/coordinator/SKILL.md`, the one copy every install takes) | 25,955 | 9,613 | main session, each time the skill loads (start, after compaction) |
+| coordinator config (`~/.claude/coordinator.md`, generic template size) | 1,839 | 681 | main session, read when the skill loads |
+| **Main session total, home profile** | | **13,557** | |
+| **Main session total, generic profile** | | **12,335** | |
 
 Roundhouse adds nothing to `CLAUDE.md`: no installer writes to it.
 
@@ -33,18 +33,24 @@ either profile's brief is cut. The briefs have their own budgets in `tests/token
 ### Before and after (2026-12-15)
 
 Same method, same machine. Before is the first measurement (the real-world rows below are from then and were not
-rerun). The skill was measured as installed, after its 25% trim (`TOKEN_SKILL=<file>` points the tool at it).
+rerun). After is this checkout's skill, which since to-do #570 is the only copy: the trimmed text and the improve
+loop's changes were ported into it, and every installer copies it from here.
+
+An earlier version of this table said 11,299 tokens (30,506 characters) for the skill "as installed". That read the
+installed file a minute before the trimmed copy (22,662 characters, 8,393 tokens) was installed: the size was of the
+copy before the trim. The tool now prints the file it measured, its size and when it last changed, so a stale read
+shows.
 
 | Item | Before (tokens) | After (tokens) |
 |---|---:|---:|
-| Main session start, home profile | 16,540 | 15,222 |
-| Coordinator skill body | 12,107 | 11,299 |
+| Main session start, home profile | 16,540 | 13,557 |
+| Coordinator skill body | 12,107 | 9,613 |
 | Start-up brief, home profile | 3,518 | 3,007 |
 | Per chat message (watcher line + reply command) | 90 | 90 |
-| Per worker brief (boilerplate + skill-list entry) | 1,717 | 1,856 |
+| Per worker brief (boilerplate + skill-list entry) | 1,717 | 1,753 |
 
-The start-up cost fell about 8%. The skill fell less than the 25% its own count shows (this tool counts characters,
-so it reads a different total). The worker brief shape grew with the new coordinator rules. Chat messages are unchanged.
+The start-up cost fell about 18% and the skill body about 21%. The worker brief shape grew a little with the new
+coordinator rules (one command per call, keep output small, the fast tier). Chat messages are unchanged.
 
 ### Per event
 
@@ -55,10 +61,10 @@ so it reads a different total). The worker brief shape grew with the new coordin
 | `--done` reply: the command around the reply text + receipt | 125 | 46 | each answered message |
 | `--say` note: the command around the text + receipt | 124 | 46 | each unprompted note |
 | `--agent-step` tick: command + receipt | 131 | 49 | each worker step |
-| Worker brief boilerplate (the skill's brief shape) | 4,317 | 1,599 | each worker, once |
+| Worker brief boilerplate (the skill's brief shape) | 4,041 | 1,497 | each worker, once |
 | Worker report JSON shape | 417 | 154 | each worker, once |
-| Hook hand-over (watcher was down), wrapper around one message | 760 | 281 | rare |
-| Stop refused because no watcher is alive | 585 | 217 | rare |
+| Hook hand-over (watcher was down), wrapper around one message | 774 | 287 | rare |
+| Stop refused because no watcher is alive | 599 | 222 | rare |
 | Refusal of a worker brief with steps but no tick line (names the line to add) | 366 | 136 | rare |
 
 The Monitor tool's own notification wrapper around a watcher line is Claude Code's, not counted here; the transcript
@@ -95,8 +101,8 @@ context until the next compaction, so every later call reads it again. Most of t
 are billed at a tenth of the input price; cache writes cost 1.25 times the input price and output tokens more than
 input, so the share of the bill is close to the share of tokens above but not the same.
 
-So: a coordinator session carries about 15,000 tokens of Roundhouse text from the start, and in real use about 7% of
-what it reads is Roundhouse's. A worker carries about 1,900 tokens (its brief's boilerplate and the skill-list entry),
+So: a coordinator session carries about 13,000 tokens of Roundhouse text from the start, and in real use about 7% of
+what it reads is Roundhouse's. A worker carries about 1,800 tokens (its brief's boilerplate and the skill-list entry),
 about 1.5% of what it reads.
 
 ## How sure these are
@@ -131,8 +137,8 @@ about 1.5% of what it reads.
   `tools/bridge.mjs`). It keeps a running size of the Roundhouse text in the context (reset at each compaction) and adds
   it at every API call: that is "re-read". No message text is printed or written.
 
-`tests/token-overhead.test.mjs` fails when the main session's fixed overhead grows past 16,744 tokens (home) or
-15,388 (generic), or what every worker carries grows past 2,042: the measured sizes plus 10%. Growing past one is a
+`tests/token-overhead.test.mjs` fails when the main session's fixed overhead grows past 14,913 tokens (home) or
+13,569 (generic), or what every worker carries grows past 1,928: the measured sizes plus 10%. Growing past one is a
 decision: raise the budget in the test and update the table here together.
 
 ## Rerun

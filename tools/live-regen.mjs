@@ -75,7 +75,7 @@ function cachePut(repo, key, tree) {
 }
 
 // The folder the repo's own checkout sits in (the parent of its common .git dir): where link/copy find the caches.
-function checkoutOf(repo) {
+export function checkoutOf(repo) {
   const common = must(git(repo, "rev-parse", "--path-format=absolute", "--git-common-dir"), "not a git repo " + repo);
   return path.basename(common) === ".git" ? path.dirname(common) : repo;
 }
@@ -87,7 +87,7 @@ export function tempWorktree(repo, rev) {
   return {dir, remove: () => { git(repo, "worktree", "remove", "--force", dir); git(repo, "worktree", "prune"); fs.rmSync(path.dirname(dir), {recursive: true, force: true}); }};
 }
 
-function prepare(step, wt, home) {
+export function prepare(step, wt, home) {
   let missing = false;
   for (const p of step.link || []) {
     const src = path.join(home, p), dst = path.join(wt, p);
@@ -104,21 +104,69 @@ function prepare(step, wt, home) {
 }
 const nice = (argv, cwd, timeout = STEP_TIMEOUT_MS) => run("nice", ["-n", "15", ...argv], cwd, {timeout});
 
+// Add-only conflicts (to-do #563, tools/live-catchup.mjs): a conflict hunk where both sides kept the base lines as they
+// were and only added lines at the same place (two entries added at the end of one list: a test list, an index, a
+// table). Keeping both is safe there: ours' added lines, then theirs' (a line theirs added that ours added too is kept
+// once: a stacked branch and the squash of the branch under it carry the same entry), the base lines where they stood.
+// Any hunk that changes or removes a base line, or adds on both ends, is a real conflict. base, ours, theirs: the file's
+// three versions (strings; base "" when there is none). Returns the merged text, or null.
+const MARK = 31;
+export function addOnlyMerge(base, ours, theirs) {
+  if ([base, ours, theirs].some(t => t && !t.endsWith("\n"))) return null;   // a last line with no newline: not worth guessing
+  if ([base, ours, theirs].some(t => t.includes("\0"))) return null;          // binary
+  const tmp = fs.mkdtempSync(path.join(os.tmpdir(), "live-addonly-"));
+  let out;
+  try {
+    const [o, b, t] = [ours, base, theirs].map((text, i) => { const p = path.join(tmp, String(i)); fs.writeFileSync(p, text); return p; });
+    const m = gitRaw(tmp, "merge-file", "-p", "--diff3", `--marker-size=${MARK}`, "-L", "ours", "-L", "base", "-L", "theirs", o, b, t);
+    if (m.status == null || m.status < 0) return null;
+    out = String(m.out);
+  } finally { fs.rmSync(tmp, {recursive: true, force: true}); }
+  const lines = out.split(/(?<=\n)/);
+  const is = (l, c) => l.startsWith(c.repeat(MARK) + (c === "=" ? "" : " ")) && (c !== "=" || l.trimEnd() === c.repeat(MARK));
+  const res = [];
+  for (let i = 0; i < lines.length; i++) {
+    if (!is(lines[i], "<")) { res.push(lines[i]); continue; }
+    const h = {o: [], b: [], t: []};
+    let part = "o";
+    for (i++; i < lines.length && !is(lines[i], ">"); i++) {
+      if (is(lines[i], "|")) part = "b"; else if (is(lines[i], "=")) part = "t"; else h[part].push(lines[i]);
+    }
+    if (i >= lines.length) return null;
+    const merged = addOnlyHunk(h.o, h.b, h.t);
+    if (!merged) return null;
+    res.push(...merged);
+  }
+  return res.join("");
+}
+function addOnlyHunk(o, b, t) {
+  const eq = (a, x, at) => x.every((l, k) => a[at + k] === l);
+  const keep = (x, y) => [...x, ...y.filter(l => !l.trim() || !x.includes(l))];
+  if (o.length < b.length || t.length < b.length) return null;
+  if (eq(o, b, 0) && eq(t, b, 0)) { const x = o.slice(b.length), y = t.slice(b.length); return [...b, ...keep(x, y)]; }
+  if (eq(o, b, o.length - b.length) && eq(t, b, t.length - b.length)) { const x = o.slice(0, o.length - b.length), y = t.slice(0, t.length - b.length); return [...keep(x, y), ...b]; }
+  return null;
+}
+
 // Settle a merge of `theirs` into `ours` whose conflicted files (from git merge-tree) are `files`.
-// Returns {tree, union: [files], regenerated: [step names], cached} or {conflicts: [real files]} or {error}.
-export function resolveMerge(repo, ours, theirs, files, {log = () => {}} = {}) {
+// Returns {tree, union: [files], regenerated: [step names], added: [files], cached} or {conflicts: [real files]} or {error}.
+// addOnly (to-do #563, the auto catch-up only): a conflict in any other file is settled too when every hunk of it is
+// add-only (addOnlyMerge); the rest are the real conflicts. --build never sets it: what goes into live unchecked stays
+// the changelog and the generated files; an add-only merge is checked by the fast tier before it is pushed.
+export function resolveMerge(repo, ours, theirs, files, {log = () => {}, addOnly = false} = {}) {
   const cfg = mergeConfig(repo, ours, theirs);
   const real = realConflicts(cfg, files);
-  if (real.length) return {conflicts: real};
+  if (real.length && !addOnly) return {conflicts: real};
   const union = files.filter(f => isUnion(cfg, f));
   const steps = (cfg.generated || []).filter(g => files.some(f => stepOf(cfg, f) === g));
-  const key = must(git(repo, "rev-parse", ours + "^{tree}"), "tree of " + ours) + " " + must(git(repo, "rev-parse", theirs + "^{commit}"), "no " + theirs);
+  const key = must(git(repo, "rev-parse", ours + "^{tree}"), "tree of " + ours) + " " + must(git(repo, "rev-parse", theirs + "^{commit}"), "no " + theirs) + (real.length ? " add-only" : "");
   const hit = cacheGet(repo, key);
-  if (hit) return {tree: hit, union, regenerated: steps.map(s => s.name), cached: true};
+  if (hit) return {tree: hit, union, regenerated: steps.map(s => s.name), added: real, cached: true};
   const wt = tempWorktree(repo, ours);
   try {
     const W = (...a) => git(wt.dir, ...a);
     W("-c", "rerere.enabled=false", "merge", "--no-ff", "--no-commit", "-q", theirs);   // exits 1 on the conflicts we settle below
+    const hard = [];
     for (const f of files) {
       // git merge itself may have settled the file already: a "merge=union" line in the merged side's .gitattributes
       // (git merge-tree, run from the repo, did not see it). Then it has no conflict stages: keep git's result as it is
@@ -134,6 +182,13 @@ export function resolveMerge(repo, ours, theirs, files, {log = () => {}} = {}) {
           fs.writeFileSync(path.join(wt.dir, f), m.out);
         } finally { fs.rmSync(tmp, {recursive: true, force: true}); }
         must(W("add", "--", f), "git add " + f);
+      } else if (!stepOf(cfg, f)) {
+        // addOnly only (a real file otherwise returned above): every hunk add-only, or it stays a conflict
+        const [b, o, t] = [1, 2, 3].map(stage);
+        const text = o.ok && t.ok ? addOnlyMerge(b.ok ? String(b.out) : "", String(o.out), String(t.out)) : null;
+        if (text == null) { hard.push(f); continue; }
+        fs.writeFileSync(path.join(wt.dir, f), text);
+        must(W("add", "--", f), "git add " + f);
       } else if (stage(2).ok || stage(3).ok) {
         must(W("checkout", stage(2).ok ? "--ours" : "--theirs", "--", f), "take a side of " + f);
         must(W("add", "--", f), "git add " + f);
@@ -141,6 +196,7 @@ export function resolveMerge(repo, ours, theirs, files, {log = () => {}} = {}) {
         must(W("rm", "-q", "--cached", "--ignore-unmatch", "--", f), "git rm " + f);
       }
     }
+    if (hard.length) return {conflicts: hard};
     const left = W("diff", "--name-only", "--diff-filter=U").out.split("\n").filter(Boolean);
     if (left.length) return {conflicts: left};
     const home = checkoutOf(repo);
@@ -164,7 +220,7 @@ export function resolveMerge(repo, ours, theirs, files, {log = () => {}} = {}) {
     }
     const tree = must(W("write-tree"), "write-tree");
     cachePut(repo, key, tree);
-    return {tree, union, regenerated: steps.map(s => s.name), cached: false};
+    return {tree, union, regenerated: steps.map(s => s.name), added: real, cached: false};
   } catch (e) {
     return {error: e.message};
   } finally {
@@ -173,7 +229,7 @@ export function resolveMerge(repo, ours, theirs, files, {log = () => {}} = {}) {
 }
 
 // A line for a merge commit or a log: what was settled.
-export const settledNote = r => [r.union.length ? "kept both sides of " + r.union.join(", ") : "", r.regenerated.length ? "regenerated " + r.regenerated.join(", ") : ""].filter(Boolean).join("; ");
+export const settledNote = r => [r.union.length ? "kept both sides of " + r.union.join(", ") : "", (r.added || []).length ? "kept both sides' added lines in " + r.added.join(", ") : "", r.regenerated.length ? "regenerated " + r.regenerated.join(", ") : ""].filter(Boolean).join("; ");
 
 // The failing tests in node --test's TAP output: [{file, test, error}], file relative to `root` when under it, error the
 // first line of the message. A test that failed only because a subtest did is left out (the subtest is listed).

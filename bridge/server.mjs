@@ -1180,7 +1180,6 @@ function parseOpts(argv, profile) {
   const PORT = +(flag(argv, "--port", process.env.BRIDGE_PORT || LEGACY_PORT)); // the server itself: the launch agent names its port; LEGACY_PORT keeps the default profile's old start line working
   const HOST = flag(argv, "--host", process.env.BRIDGE_HOST || "127.0.0.1");
   const TOKEN = flag(argv, "--token", process.env.BRIDGE_TOKEN || "");
-  const TOKEN_SCOPE = String(process.env.BRIDGE_TOKEN_SCOPE || "").trim().toLowerCase() === "remote" ? "remote" : "all"; // a typo never drops the token
   const repoFlag = flag(argv, "--repo", profile.repo);
   if (!repoFlag) { console.error("bridge: --repo is required (pass --repo, or have the profile set one)"); process.exit(2); }
   const REPO = path.resolve(repoFlag);
@@ -1240,7 +1239,7 @@ function parseOpts(argv, profile) {
   // ...and on, whatever the profile, when the app works through the relay (to-do #402): a Mac that sleeps while he is
   // out cannot answer from any network. An explicit off (flag, env, profile) still wins.
   const AWAKE = awakeRaw === "on" ? "on" : awakeRaw ? "off" : (hookProfile === "home" || (PHONE_RELAY && PHONE_RELAY_BOARD)) && process.platform === "darwin" ? "on" : "off";
-  return {SETTING_FLAGS: flagValues(argv), PHONE_RELAY, PHONE_RELAY_URL, PHONE_RELAY_BOARD, PORT, HOST, TOKEN, TOKEN_SCOPE, REPO, JOBS_DIR, KEEP_MS, STATE_DIR, CLAUDE_MODE, CLAUDE_BIN, CLAUDE_DEFAULT_MODEL, COMPACT_AT, upstreams, WEB, WEB_NOTE, HOSTS, CLAUDE_NOTE, BOARD, BOARD_NOTE, AWAKE, MAC_CONFIRM, MAC_NOTIFY, ROTATE_BOARD_KEY};
+  return {SETTING_FLAGS: flagValues(argv), PHONE_RELAY, PHONE_RELAY_URL, PHONE_RELAY_BOARD, PORT, HOST, TOKEN, REPO, JOBS_DIR, KEEP_MS, STATE_DIR, CLAUDE_MODE, CLAUDE_BIN, CLAUDE_DEFAULT_MODEL, COMPACT_AT, upstreams, WEB, WEB_NOTE, HOSTS, CLAUDE_NOTE, BOARD, BOARD_NOTE, AWAKE, MAC_CONFIRM, MAC_NOTIFY, ROTATE_BOARD_KEY};
 }
 
 // startBridge(opts, profile): builds and starts the HTTP server. Returns
@@ -1248,8 +1247,9 @@ function parseOpts(argv, profile) {
 // know when it's up can watch its own "listening" event, or just read the
 // console banner the way the CLI's callers always have).
 export function startBridge(opts, profile) {
-const {PORT, HOST, TOKEN, TOKEN_SCOPE, REPO, JOBS_DIR, KEEP_MS, STATE_DIR, CLAUDE_MODE, CLAUDE_BIN, CLAUDE_DEFAULT_MODEL, COMPACT_AT, upstreams} = opts;
+const {PORT, HOST, TOKEN, REPO, JOBS_DIR, KEEP_MS, STATE_DIR, CLAUDE_MODE, CLAUDE_BIN, CLAUDE_DEFAULT_MODEL, COMPACT_AT, upstreams} = opts;
 const CLAUDE_NOTE = opts.CLAUDE_NOTE || "";
+const TOKEN_SCOPE = String(opts.TOKEN_SCOPE || process.env.BRIDGE_TOKEN_SCOPE || "").trim().toLowerCase() === "remote" ? "remote" : "all"; // to-do #587; a typo never drops the token
 const WEB = opts.WEB === "none" ? "none" : "open", WEB_NOTE = opts.WEB_NOTE || "", HOSTS = opts.HOSTS || []; // a caller that builds its own opts keeps today's open bridge
 // The web board: the key is kept in <state-dir>/board-key (0600) and reused at every start, so an open board reconnects
 // by itself (review S1 as revised by 2026-12-12 msg 262); --rotate-board-key makes a new one (open boards then show

@@ -14,7 +14,7 @@
 // Bounded: WATCHERS_MAX watchers (a new id past it drops the one heard from longest ago); id, label and error are capped;
 // every is 10 s to 7 days (default 300 s). A bad field refuses the beat (400) and changes nothing.
 // Phase 3, the bridge runs them (watcherScheduler below): the built-in watchers (WATCHER_TABLE: CI failures, issues and
-// plans; Actions minutes, relay usage and disk space, the row watchers of to-do #485; worktree cleanup, to-do #501) are turned on in <state>/watchers.json (the board's Settings > Watchers, POST /v1/watchers/<id>), and the
+// plans; Changes, the pull and merge requests of the Changes panel, to-do #510; Actions minutes, relay usage and disk space, the row watchers of to-do #485; worktree cleanup, to-do #501) are turned on in <state>/watchers.json (the board's Settings > Watchers, POST /v1/watchers/<id>), and the
 // bridge runs each one's `--once` pass on its interval. Their entries in watchers-state.json are the bridge's own
 // (by "bridge"); a beat under their id is refused.
 import fs from "node:fs";
@@ -36,7 +36,7 @@ function line(v, max) {
 
 // watchers-state.json → {watchers: {id: entry}}; no file or one that does not parse → none (the next beat rewrites it).
 // A beat's entry: {label, at, everySec, error?, okAt?}. A watcher the bridge runs (phase 3, by "bridge") also keeps
-// {nextAt, startedAt?, pid?, exit?, fails?, failTodo?} and may have no `at` yet (never ran).
+// {nextAt, startedAt?, pid?, exit?, fails?, failTodo?, interruptedAt? (its last pass was lost to a bridge restart)} and may have no `at` yet (never ran).
 export function watchersLoad(file) {
   let j; try { j = JSON.parse(fs.readFileSync(file, "utf8")); } catch { return {watchers: {}}; }
   const out = {};
@@ -49,7 +49,7 @@ export function watchersLoad(file) {
     const x = {label: line(e.label, WATCHER_LABEL_MAX), ...(num(e.at) || !by ? {at: +e.at} : {}), everySec: everyOf(e.everySec), ...(e.error ? {error: line(e.error, WATCHER_ERROR_MAX)} : {}), ...(num(e.okAt) ? {okAt: +e.okAt} : {})};
     if (by) {
       x.by = "bridge";
-      for (const k of ["nextAt", "startedAt", "pid", "fails", "failTodo"]) if (num(e[k])) x[k] = Math.floor(+e[k]);
+      for (const k of ["nextAt", "startedAt", "pid", "fails", "failTodo", "interruptedAt"]) if (num(e[k])) x[k] = Math.floor(+e[k]);
       if (Number.isInteger(e.exit)) x.exit = e.exit;
       if (typeof e.note === "string" && e.note) x.note = line(e.note, WATCHER_NOTE_MAX);
       if (isObj(e.rows)) { const r = Object.entries(e.rows).filter(([k, v]) => ROW_KEY.test(k) && Number.isInteger(v) && v > 0).slice(0, WATCHER_ROWS_MAX); if (r.length) x.rows = Object.fromEntries(r); }
@@ -126,10 +126,12 @@ export const watcherBeatText = w => "watcher " + (w && w.id) + ": " + (w && w.er
 // `rows`: the pass ends with one WATCHER-RESULT line (watcherResultLine) naming the rows that should be open now; the bridge
 // files a new key as a For You row, updates one it has, and ticks one the result leaves out (onRows). `defaultOn`: on
 // until he turns it off (true), or on when the thing it watches is set up ("configured": minutes when GitHub owners are
-// named, relay when the phone relay is on); a watcher with neither is off until turned on.
+// named, relay when the phone relay is on); a watcher with neither is off until turned on. `config`: it gets its settings as
+// WATCHER_CONFIG like a row watcher, but reports through the bridge CLI itself (Changes: --change-sync-file).
 export const WATCHER_TABLE = [
   {id: "ci", label: "CI failures", script: "ci-watch.mjs", everySec: 300, timeoutSec: 600, legacy: "ci-watch"},
   {id: "issues", label: "Issues and plans", script: "todo-sources-poll.mjs", everySec: 300, timeoutSec: 600, legacy: "todo-sources"},
+  {id: "changes", label: "Changes", script: "watch-changes.mjs", everySec: 300, timeoutSec: 600, config: true},
   {id: "minutes", label: "Actions minutes", script: "watch-minutes.mjs", everySec: 3600, timeoutSec: 300, rows: true, defaultOn: "configured"},
   {id: "relay", label: "Relay usage", script: "watch-relay.mjs", everySec: 900, timeoutSec: 120, rows: true, defaultOn: "configured"},
   {id: "disk", label: "Disk space", script: "watch-disk.mjs", everySec: 900, timeoutSec: 300, rows: true, defaultOn: true},
@@ -157,6 +159,10 @@ export const WATCHERS_CONFIG_BODY_MAX = 64 * 1024;
 const tableOf = id => WATCHER_TABLE.find(w => w.id === id);
 const OWNER = /^[A-Za-z0-9_][A-Za-z0-9_.-]{0,99}$/;
 const REPO = /^[A-Za-z0-9_][A-Za-z0-9_.-]{0,99}\/[A-Za-z0-9_][A-Za-z0-9_.-]{0,99}$/;
+// A watched repo of the Changes watcher: owner/repo, or group/sub/repo on GitLab (the poll's own check).
+export const CHANGES_REPO = /^[A-Za-z0-9_][A-Za-z0-9_.-]{0,99}(\/[A-Za-z0-9_][A-Za-z0-9_.-]{0,99}){1,4}$/;
+const HOST = /^[A-Za-z0-9]([A-Za-z0-9-]{0,62})(\.[A-Za-z0-9]([A-Za-z0-9-]{0,62}))*(:[0-9]{1,5})?$/;
+export const CHANGES_WATCH_MAX = 50, CHANGES_RECENT_MAX = 90;
 function isObj(v) { return !!v && typeof v === "object" && !Array.isArray(v); }
 
 // A row watcher's result, as its last stdout line: {rows: [{key, title, detail?}], note?}. note: one line the Settings part
@@ -234,6 +240,18 @@ export function watcherConfigCheck(id, c, ctx = {}) {
       if (!Array.isArray(v) || v.length > 100 || v.some(x => typeof x !== "string" || !OWNER.test(x) || x.includes(".."))) throw fail(400, "minutes: owners is a list of GitHub owners");
       out.owners = [...new Set(v)];
     }
+  } else if (id === "changes") {
+    if (c.forge != null && c.forge !== "github" && c.forge !== "gitlab") throw fail(400, "changes: forge is \"github\" or \"gitlab\"");
+    out.forge = c.forge || "github";
+    if (c.review != null && typeof c.review !== "boolean") throw fail(400, "changes: review is true or false");
+    out.review = c.review !== false;
+    if (c.recentDays != null && (!Number.isInteger(+c.recentDays) || +c.recentDays < 0 || +c.recentDays > CHANGES_RECENT_MAX)) throw fail(400, `changes: recentDays is a whole number, 0 to ${CHANGES_RECENT_MAX}`);
+    out.recentDays = c.recentDays == null ? 14 : +c.recentDays;
+    const w = c.watch == null ? [] : c.watch;
+    if (!Array.isArray(w) || w.length > CHANGES_WATCH_MAX || w.some(x => typeof x !== "string" || !CHANGES_REPO.test(x) || x.includes(".."))) throw fail(400, `changes: watch is a list of at most ${CHANGES_WATCH_MAX} repos (owner/repo, or group/sub/repo)`);
+    out.watch = [...new Set(w)];
+    if (c.gitlabHost != null && c.gitlabHost !== "" && (typeof c.gitlabHost !== "string" || !HOST.test(c.gitlabHost))) throw fail(400, "changes: gitlabHost is a host name (gitlab.example.com), or empty for glab's own default");
+    out.gitlabHost = c.gitlabHost || "";
   } else {
     for (const k of ["github", "gitlab", "plans"]) {
       if (c[k] == null) continue;
@@ -291,19 +309,107 @@ export function watchersMigrate(dir) {
 }
 
 // <state>/watchers.json, read; absent → the one-time migration (written at once, so it runs once), else every watcher off.
-// A file that does not parse or check is read as all off (and left for him to see), never a crash.
+// A file that does not parse or check is read as all off (and left for him to see), never a crash. A file (or a migration)
+// with no "changes" part gets the Changes poll's settings once, when ctx.changesFrom() finds that poll (changesMigrateFind).
 export function watchersConfigLoad(dir, ctx = {}) {
   const f = path.join(dir, WATCHERS_CONFIG_FILE);
-  let raw; try { raw = fs.readFileSync(f, "utf8"); } catch {
-    const m = watchersMigrate(dir);
-    if (m) { const file = watchersConfigFile(m); try { watchersSave(f, file); } catch { /* read-only: asked again next time */ } return watchersConfigCheck(file, ctx); }
+  const found = () => { try { return typeof ctx.changesFrom === "function" ? ctx.changesFrom() : null; } catch { return null; } };
+  const save = j => { try { watchersSave(f, j); } catch { /* read-only: asked again next time */ } };
+  let raw; try { raw = fs.readFileSync(f, "utf8"); } catch { raw = null; }
+  if (raw == null) {
+    const m = watchersMigrate(dir), ch = found();
+    if (m || ch) { const file = withChanges(m ? watchersConfigFile(m) : {}, ch); save(file); return watchersConfigCheck(file, ctx); }
     return watchersConfigCheck({}, ctx);
   }
-  try { return watchersConfigCheck(JSON.parse(raw), ctx); } catch {
+  let j;
+  try { j = JSON.parse(raw); watchersConfigCheck(j, ctx); } catch {
     const off = watchersConfigCheck({}, ctx);
     for (const t of WATCHER_TABLE) { off[t.id].on = false; delete off[t.id].auto; }
     return {...off, bad: true};
   }
+  if (isObj(j) && !("changes" in j)) { const ch = found(); if (ch) { j = withChanges(j, ch); save(j); } }
+  return watchersConfigCheck(j, ctx);
+}
+function withChanges(j, ch) {
+  if (!ch) return j;
+  const was = isObj(j.migrated) && Array.isArray(j.migrated.from) ? j.migrated.from : [];
+  return {...j, changes: ch.changes, migrated: {from: [...was, ch.from], at: Date.now()}};
+}
+
+// ---------------------------------------------------------------- phase 5: the Changes poll, found once (to-do #510)
+// Before the Changes watcher, the Changes panel was filled by a poll that a launch agent kept running
+// (claude/tools/install-changes-poll.sh, gone: com.roundhouse.changes[.x], before the rename com.nrchat.changes[.x]) or
+// that the coordinator started from the `poll:` line under `## Changes` in coordinator.md. Found here, its settings become
+// the "changes" part of watchers.json, on (it was running): the forge, the `watch:` repos, the recent days, the review list.
+// Only the ready-made poll (github-changes-poll.mjs, or changes-poll.example.mjs run as it is) is taken over; a poll with
+// commands of its own (--list, --lookup, --watch-cmd, --recent-list, a --review-list command) is left alone (null).
+// The old agent and the `poll:` line are left as they are: a poll of this version steps aside by itself while the bridge
+// runs the watcher (GET /v1/changes says so); an older copy has to be stopped by hand (docs/setup.md).
+
+// The lines of a coordinator.md's `## Changes` section.
+export function changesSection(text) {
+  const out = []; let on = false;
+  for (const l of String(text || "").split("\n")) { if (/^#{1,6}\s/.test(l)) { on = /^##\s+Changes\s*$/.test(l); continue; } if (on) out.push(l); }
+  return out;
+}
+const words = s => [...String(s).matchAll(/"([^"]*)"|'([^']*)'|(\S+)/g)].map(m => m[1] ?? m[2] ?? m[3]);
+const POLL_SCRIPT = /(^|\/)(github-changes-poll|changes-poll\.example)\.mjs$/;
+
+// The poll's settings as the watcher's: from coordinator.md's text and the poll's argument list (a launch agent's, after
+// node; none: the `poll:` line's). null: no poll, or one with commands of its own.
+export function changesFromPoll(text, args = null, env = {}) {
+  const lines = changesSection(text);
+  const vals = k => lines.map(l => new RegExp("^\\s*[-*]?\\s*" + k + ":\\s*(.*)$", "i").exec(l)).filter(Boolean).map(m => m[1].replace(/\s+#.*$/, "").trim());
+  const a = args || words(vals("poll")[0] || "");
+  const script = a.find(x => POLL_SCRIPT.test(x));
+  if (!script) return null;
+  if (["--list", "--lookup", "--watch-cmd", "--recent-list"].some(x => a.includes(x))) return null;
+  const flag = n => { const i = a.lastIndexOf(n); return i >= 0 ? a[i + 1] : undefined; };
+  const rl = flag("--review-list");
+  if (rl != null && rl !== "none") return null;
+  const forge = String(flag("--forge") || env.FORGE || vals("forge")[0] || "github").toLowerCase();
+  if (forge !== "github" && forge !== "gitlab") return null;
+  const rd = flag("--recent-days");
+  const recentDays = rd != null && Number.isInteger(+rd) ? Math.min(CHANGES_RECENT_MAX, Math.max(0, +rd)) : /github-changes-poll/.test(script) ? 14 : 0;
+  const watch = [];
+  a.forEach((x, i) => { if (x === "--watch" && a[i + 1]) watch.push(a[i + 1]); });
+  for (const v of vals("watch")) if (!/^none$/i.test(v)) watch.push(...v.split(/[\s,]+/).filter(Boolean));
+  const host = String(env.GITLAB_HOST || "");
+  return {on: true, forge, review: rl !== "none", recentDays, watch: [...new Set(watch.filter(r => CHANGES_REPO.test(r) && !r.includes("..")))].slice(0, CHANGES_WATCH_MAX), ...(forge === "gitlab" && HOST.test(host) ? {gitlabHost: host} : {})};
+}
+
+// A launch agent's plist: its environment and its program arguments (plain plist XML, as the installers wrote it).
+export function plistInfo(text) {
+  const dec = v => v.replace(/&lt;/g, "<").replace(/&gt;/g, ">").replace(/&quot;/g, "\"").replace(/&apos;/g, "'").replace(/&amp;/g, "&");
+  const env = {}, em = /<key>EnvironmentVariables<\/key>\s*<dict>([\s\S]*?)<\/dict>/.exec(String(text));
+  if (em) for (const m of em[1].matchAll(/<key>([^<]*)<\/key>\s*<string>([^<]*)<\/string>/g)) env[dec(m[1])] = dec(m[2]);
+  const pm = /<key>ProgramArguments<\/key>\s*<array>([\s\S]*?)<\/array>/.exec(String(text));
+  return {env, args: pm ? [...pm[1].matchAll(/<string>([^<]*)<\/string>/g)].map(m => dec(m[1])) : []};
+}
+
+// The poll that fills THIS bridge, as {changes, from: "coordinator.md"}, or null. agentsDir: ~/Library/LaunchAgents;
+// port and stateDir: this bridge's; ownConfigDir: the bridge's own profile folder, used only when ownIsThis (that profile
+// names this bridge). A plist names this bridge by its BRIDGE_URL or BRIDGE_PORT (this port) or NR_HOOK_STATE (this folder).
+// profileDir(env): the config folder a plist's environment names (tools/bridge-target.mjs configDir, handed in).
+export function changesMigrateFind({agentsDir, home, port, stateDir, profileDir, ownConfigDir = null, ownIsThis = false}) {
+  const read = f => { try { return fs.readFileSync(f, "utf8"); } catch { return null; } };
+  const tilde = v => String(v).replace(/^~(?=\/|$)/, home);
+  const portOf = u => { try { const x = new URL(u); return +x.port || (x.protocol === "https:" ? 443 : 80); } catch { return 0; } };
+  let names = []; try { names = fs.readdirSync(agentsDir).filter(n => /^com\.(roundhouse|nrchat)\.changes(\.[A-Za-z0-9_-]+)?\.plist$/.test(n)).sort(); } catch { names = []; }
+  for (const n of names) {
+    const p = plistInfo(read(path.join(agentsDir, n)) || "");
+    const e = p.env;
+    const ours = (e.BRIDGE_URL && portOf(e.BRIDGE_URL) === port) || (e.BRIDGE_PORT && +e.BRIDGE_PORT === port) || (e.NR_HOOK_STATE && path.resolve(tilde(e.NR_HOOK_STATE)) === path.resolve(stateDir));
+    if (!ours) continue;
+    const cfgDir = profileDir({...e, HOME: home});
+    const c = changesFromPoll(read(path.join(cfgDir, "coordinator.md")) || "", p.args.slice(1), e);
+    if (c) return {changes: c, from: "coordinator.md"};
+  }
+  if (ownConfigDir && ownIsThis) {
+    const c = changesFromPoll(read(path.join(ownConfigDir, "coordinator.md")) || "");
+    if (c) return {changes: c, from: "coordinator.md"};
+  }
+  return null;
 }
 
 // The config as written: a default `on` (auto) is left out, so it keeps following the setup.
@@ -325,6 +431,7 @@ export function watchersConfigPatch(dir, id, patch, ctx = {}) {
   const cfg = watchersConfigLoad(dir, ctx);
   if (!tableOf(id)) throw fail(404, "no watcher " + JSON.stringify(String(id).slice(0, 40)));
   const allowed = id === "ci" ? ["on", "everySec", "owners", "repos", "exclude", "branches", "errorLines"]
+    : id === "changes" ? ["on", "everySec", "forge", "review", "recentDays", "watch", "gitlabHost"]
     : ["on", "everySec", ...(WATCHER_NUMBERS[id] || []).map(x => x[0]), ...(id === "minutes" ? ["owners"] : []), ...(id === "worktrees" ? ["dryRun", "repos", "roots"] : [])];
   for (const k of Object.keys(patch)) if (!allowed.includes(k)) throw fail(400, id + ": " + JSON.stringify(k.slice(0, 40)) + " is not a setting here (" + allowed.join(", ") + ")");
   const {auto, ...was} = cfg[id];
@@ -366,13 +473,17 @@ export function watcherSettingsView(cfg) {
 // pass its entry in watchers-state.json says how it went: {at, startedAt, exit, error?, okAt?, nextAt, fails}. A failed
 // pass backs off (every, 2x, 4x, ... at most an hour); WATCHER_FAILS_ROW in a row call onFailing once (a For You row),
 // the next good pass calls onRecovered. nextAt is in the file, so a bridge restart neither runs a watcher early nor
-// twice: a pass still running when the bridge stopped (its pid in the file) is killed at start and tried a minute on.
+// twice: a pass still running when the bridge stopped (its pid in the file) is killed at start and tried a minute on,
+// as interrupted, never as failed (no error, no backoff, no fail counted).
 // Everything outside is injected (spawn, kill, the clock, the files), so the tests drive it with fakes.
 // A row watcher (table `rows`) gets its own settings as WATCHER_CONFIG (JSON) in its environment, plus envFor(id); a good
 // pass's WATCHER-RESULT goes to onRows(id, label, rows, have) → {key: todo id} (have: the same map from the last pass),
 // kept in its entry as `rows`, with the result's note. clearRows(id) ticks them all (the watcher turned off).
 //   deps: {stateFile, configDir, toolsDir, node, env, spawn, kill, now, log, onFailing(id, label, error) → todo id,
 //          onRecovered(id, todoId), onRows, envFor(id) → {env}, configCtx() → ctx (watchersConfigLoad), setTimer, clearTimer}
+// What an older bridge wrote for a pass it lost to a restart (counted as a failure then; start() undoes it).
+const RESTART_ERROR = "stopped by a bridge restart";
+
 export function watcherScheduler(deps) {
   const {stateFile, configDir, toolsDir, node = process.execPath, env = {}, spawn, kill, now = Date.now, log = () => {}, onFailing = () => 0, onRecovered = () => {}, onRows = (id, label, rows, have) => have, envFor = () => ({}), configCtx = () => ({}), setTimer = setTimeout, clearTimer = clearTimeout} = deps;
   const cfgLoad = () => watchersConfigLoad(configDir, configCtx());
@@ -390,8 +501,14 @@ export function watcherScheduler(deps) {
       const e = box.watchers[t.id];
       if (e && e.pid) {
         if (alive(e.pid)) { killGroup(e.pid, "SIGKILL"); log(`watcher ${t.id}: stopped the pass the last bridge left running`); }
-        e.at = t0; e.exit = -1; e.error = "stopped by a bridge restart"; e.nextAt = t0 + 60000;
+        // not a failure (msg #681): interrupted, run again a minute on; at, error and fails stay as the
+        // last finished pass left them
+        e.interruptedAt = t0; e.nextAt = t0 + 60000;
         delete e.pid; delete e.startedAt;
+      }
+      if (e && e.error === RESTART_ERROR) { // an older bridge counted the restart as a failed pass: undo that
+        delete e.error; e.fails = (e.fails || 1) - 1; if (!e.fails) delete e.fails;
+        e.nextAt = t0 + 60000;
       }
       if (cfg[t.id].on) { const x = entryOf(box, t); if (!x.nextAt) x.nextAt = t0 + 30000 * (i + 1); }
     });
@@ -418,7 +535,7 @@ export function watcherScheduler(deps) {
     const e = entryOf(box, t);
     let child;
     try {
-      const own = t.rows ? (() => { const {auto, ...c} = cfg[t.id]; return {WATCHER_CONFIG: JSON.stringify(t.id === "minutes" ? {...c, owners: minutesOwners(cfg)} : c), ...envFor(t.id)}; })() : {}; // eslint-disable-line no-unused-vars
+      const own = t.rows || t.config ? (() => { const {auto, ...c} = cfg[t.id]; return {WATCHER_CONFIG: JSON.stringify(t.id === "minutes" ? {...c, owners: minutesOwners(cfg)} : c), ...envFor(t.id)}; })() : {}; // eslint-disable-line no-unused-vars
       child = spawn("/usr/bin/nice", ["-n", "15", node, ...argsOf(t)], {detached: true, stdio: ["ignore", "pipe", "pipe"], env: {...env, ...own, WATCHER_BY_BRIDGE: "1"}});
     } catch (err) { finish(t, {exit: -1, error: "could not start: " + err.message}); return null; }
     running = {id: t.id, pid: child.pid, out: "", err: "", startedAt: at};
@@ -452,7 +569,7 @@ export function watcherScheduler(deps) {
   function finish(t, {exit, error, startedAt, result = null}) {
     const box = load(), e = entryOf(box, t), cfg = cfgLoad(), at = now();
     const every = (cfg[t.id] && cfg[t.id].everySec) || t.everySec;
-    e.at = at; e.exit = exit; e.everySec = every; delete e.pid; delete e.startedAt;
+    e.at = at; e.exit = exit; e.everySec = every; delete e.pid; delete e.startedAt; delete e.interruptedAt;
     if (startedAt) e.startedAt = startedAt;
     if (!error) {
       delete e.error; e.okAt = at;
@@ -497,7 +614,8 @@ export function watcherScheduler(deps) {
   }
 
   // The bridge stopping: the running pass goes with it (its group), so nothing is left behind.
-  function stop() { if (running) { clearTimer(running.timer); clearTimer(running.killTimer); killGroup(running.pid, "SIGTERM"); } }
+  // Its exit is not read (running is let go first): the pid stays in the file, so the next start marks it interrupted.
+  function stop() { if (running) { const me = running; running = null; clearTimer(me.timer); clearTimer(me.killTimer); killGroup(me.pid, "SIGTERM"); } }
 
   return {start, tick, runNow, stop, clearRows, running: () => running && running.id};
 }

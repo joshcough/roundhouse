@@ -6,7 +6,8 @@
 //   node board/tools/shots.mjs <port> --stack <out dir>  (narrow windows: the automatic arrangement; exit 1 on a failure)
 //   node board/tools/shots.mjs <port> --narrow <out dir>  (narrow lanes on a touch screen and a phone: row titles keep their width; exit 1 on a failure)
 //   node board/tools/shots.mjs <port> --composer <out dir>  (the chat box beside the app's Speak in a narrow lane; exit 1 on a failure)
-//   node board/tools/shots.mjs <port> --check    (the lanes on the real page: routes, the lanes' graph mode, a narrow window; exit 1 on a failure)
+//   node board/tools/shots.mjs <port> --focus <out dir>  (a phone 320-440 px with the message box focused: 16 px text, no sideways scroll with a long unbroken word in the box and in a note, Return a new line; exit 1 on a failure)
+//   node board/tools/shots.mjs <port> --check   (the lanes on the real page: routes, the lanes' graph mode, a narrow window; exit 1 on a failure)
 // Each state is a board.lanes value put in the throwaway profile's localStorage before the load. Prints, per picture,
 // the lanes on screen with their measured left edges and widths, so a sweep can be checked without opening every file.
 import {spawn} from "node:child_process";
@@ -479,6 +480,63 @@ async function composerRun(port, out) {
   return failed;
 }
 
+// To-do #410 (msg #585, iPhone): focusing the message box zoomed the page (WebKit zooms in on a text field under 16 px),
+// so the box and Send ran off the right edge. On a phone (320-440 px, touch, a keyboard taking the bottom half) with the
+// app's Speak in the row and the box focused: every text field is at least 16 px, the page never scrolls sideways, and
+// the box, the clip, Speak and Send are all inside the window. (Headless Chrome does not zoom on focus; the 16 px floor
+// is what stops WebKit's zoom, and the app's UI test BoardShellUITests/testFocusingTheBoxKeepsSendOnScreen proves it.)
+//   node board/tools/shots.mjs <port> --focus <out dir>
+export const PHONE_WIDTHS = [320, 360, 375, 390, 402, 430, 440];
+async function focusRun(port, out) {
+  fs.mkdirSync(out, {recursive: true});
+  const b = await launch();
+  const url = `http://127.0.0.1:${port}/board/`;
+  let failed = 0;
+  const say = (ok, what, got) => { if (!ok) failed++; console.log(`${ok ? "ok    " : "FAILED"} ${what}${ok ? "" : ": " + JSON.stringify(got)}`); };
+  const SPEAK = `(() => { document.documentElement.classList.add("nr-app"); const row = document.querySelector(".compose-row"); if (!row.querySelector(".speak")) { const s = document.createElement("button"); s.className = "speak"; s.type = "button"; s.textContent = "Speak"; row.insertBefore(s, row.querySelector("textarea")); } })()`;
+  const MEASURE = `JSON.stringify((() => { const r = e => { const n = document.querySelector(e); if (!n) return null; const x = n.getBoundingClientRect(); return {x: Math.round(x.left), w: Math.round(x.width)}; };
+    const small = [...document.querySelectorAll("textarea, select, input")].filter(n => !/^(checkbox|radio|file|range|button|submit|hidden)$/.test(n.type)).map(n => [n.className || n.tagName, parseFloat(getComputedStyle(n).fontSize)]).filter(([, s]) => s < 16);
+    const se = document.scrollingElement;
+    return {coarse: matchMedia("(pointer: coarse)").matches, focus: document.activeElement && document.activeElement.id, font: parseFloat(getComputedStyle(document.getElementById("composer")).fontSize), small,
+      sideways: Math.max(se.scrollWidth, document.body.scrollWidth) - innerWidth, vw: innerWidth, box: r(".compose-row textarea"), attach: r(".compose-row .attach"), speak: r(".compose-row .speak"), send: r(".compose-row .send")}; })())`;
+  try {
+    for (const w of PHONE_WIDTHS) {
+      const h = 900, kb = 380;   // a phone with the keyboard up: the page gets the top part
+      await b.send("Emulation.setDeviceMetricsOverride", {width: w, height: h, deviceScaleFactor: 2, mobile: true});
+      await b.send("Emulation.setTouchEmulationEnabled", {enabled: true, maxTouchPoints: 5});
+      await b.send("Emulation.setEmitTouchEventsForMouse", {enabled: true, configuration: "mobile"});
+      await b.send("Emulation.setFocusEmulationEnabled", {enabled: true});   // headless: a focused field acts as on a real screen
+      await b.send("Page.navigate", {url}); await sleep(600);
+      await b.evalJs(`(() => { localStorage.clear(); localStorage.setItem("board.chat", "1"); })()`);
+      await b.send("Page.reload", {ignoreCache: true}); await sleep(2500);
+      await b.evalJs(`(() => { const t = document.querySelector(".tab-chat"); if (t) t.click(); })()`); await sleep(300);
+      await b.evalJs(SPEAK);
+      await b.send("Emulation.setDeviceMetricsOverride", {width: w, height: h - kb, deviceScaleFactor: 2, mobile: true});
+      // a tap on the box (as his finger: a script's focus() does not take in a headless page), then a long line typed
+      const c = JSON.parse(await b.evalJs(`JSON.stringify(document.getElementById("composer").getBoundingClientRect())`));
+      await b.send("Input.dispatchTouchEvent", {type: "touchStart", touchPoints: [{x: c.x + c.width / 2, y: c.y + c.height / 2}]});
+      await b.send("Input.dispatchTouchEvent", {type: "touchEnd", touchPoints: []});
+      await b.evalJs(`(() => { const t = document.getElementById("composer"); t.value = "a long line of text that would run on and on past the right edge of a phone screen and then one word with no break https://example.com/a/very/long/path/that/never/breaks/at/all"; t.dispatchEvent(new Event("input", {bubbles: true})); })()`);
+      await sleep(400);
+      const m = JSON.parse(await b.evalJs(MEASURE));
+      const f = path.join(out, `focus-${w}.png`);
+      fs.writeFileSync(f, Buffer.from((await b.send("Page.captureScreenshot", {format: "png"})).data, "base64"));
+      const inside = [m.box, m.attach, m.speak, m.send].filter(Boolean).every(r => r.x >= 0 && r.x + r.w <= m.vw + 1);
+      say(m.coarse && m.focus === "composer" && m.font >= 16 && m.small.length === 0 && m.sideways <= 0 && inside && m.send,
+        `${w} px, box focused: text ${m.font} px, no field under 16 px, sideways ${m.sideways} px, box ${m.box && m.box.w} px, Send at ${m.send && m.send.x + m.send.w}/${m.vw}`, m);
+      console.log(`       picture ${f}`);
+      // msgs #657-#659: the phone keyboard's Return is a new line in the box, never a send
+      const before = await b.evalJs(`document.getElementById("composer").value`);
+      for (const type of ["keyDown", "keyUp"]) await b.send("Input.dispatchKeyEvent", {type, key: "Enter", code: "Enter", windowsVirtualKeyCode: 13, ...(type === "keyDown" ? {text: "\r"} : {})});
+      await sleep(600);
+      const after = await b.evalJs(`document.getElementById("composer").value`);
+      say(after.startsWith(before) && after.includes("\n"), `${w} px: Return on the phone keyboard made a new line and sent nothing`, {before, after});
+    }
+    await b.evalJs(`(() => { try { localStorage.clear(); } catch (e) {} })()`);
+  } finally { await b.close(); }
+  return failed;
+}
+
 if (process.argv[1] && path.resolve(process.argv[1]) === new URL(import.meta.url).pathname) {
   const port = +process.argv[2];
   if (!port || port === 8787) { console.error("shots.mjs needs a throwaway bridge's port (never 8787)"); process.exit(1); }
@@ -486,6 +544,7 @@ if (process.argv[1] && path.resolve(process.argv[1]) === new URL(import.meta.url
   else if (process.argv[3] === "--check") process.exit(await check(port) ? 1 : 0);
   else if (process.argv[3] === "--stack") process.exit(await stackRun(port, process.argv[4] || "shots") ? 1 : 0);
   else if (process.argv[3] === "--narrow") process.exit(await narrowRun(port, process.argv[4] || "shots") ? 1 : 0);
+  else if (process.argv[3] === "--focus") process.exit(await focusRun(port, process.argv[4] || "shots") ? 1 : 0);
   else if (process.argv[3] === "--composer") process.exit(await composerRun(port, process.argv[4] || "shots") ? 1 : 0);
   else if (process.argv[3] === "--dock") process.exit(await dockRun(port, process.argv[4] || "shots") ? 1 : 0);
   else await shots(port, process.argv[3] || "shots", (process.argv[4] || WIDTHS.join(",")).split(",").map(Number), (process.argv[5] || Object.keys(STATES).slice(0, 4).join(",")).split(","));

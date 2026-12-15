@@ -39,7 +39,7 @@ async function serve(t, env = fakeEnv()) {
   });
   const socks = new Set();
   srv.on("upgrade", async (req, socket) => {
-    requests++; socks.add(socket);
+    requests++; socks.add(socket); socket.on("error", () => {}); // a peer that resets a refused socket is not an uncaught error
     const r = await worker.fetch(new Request("http://127.0.0.1" + req.url, {method: "GET", headers: req.headers}), env);
     if (r.status !== 101) { socket.end("HTTP/1.1 " + r.status + " No\r\n\r\n"); return; }
     const topicName = new URL(req.url, "http://x").pathname.split("/")[1], obj = env.objects.get(topicName), server = obj.st.last;

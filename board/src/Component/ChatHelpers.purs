@@ -16,6 +16,7 @@ module Component.ChatHelpers
   , canSend
   , ReturnKey(..)
   , returnKey
+  , afterSent
   , unseen
   , composerRows
   , composerHeight
@@ -183,12 +184,26 @@ instance Show ReturnKey where
   show = genericShow
 
 -- | Return sends; Shift-Return makes a new line; Return while an input method is composing never sends.
-returnKey :: { key :: String, shift :: Boolean, composing :: Boolean } -> ReturnKey
+-- | msgs #657-#660 (iPhone): on a touch screen's own keyboard (`touch`: no hover, a coarse pointer) Return is a new
+-- | line and only Send sends: its Return sits beside the space bar, and a thumb that hit it mid-sentence sent half a
+-- | thought (one sentence arrived as three messages). A Mac, or an iPad with a trackpad, keeps Return sends.
+returnKey :: { key :: String, shift :: Boolean, composing :: Boolean, touch :: Boolean } -> ReturnKey
 returnKey k
   | k.key /= "Enter" = LetBe
   | k.composing = LetBe
+  | k.touch = LetBe
   | k.shift = Newline
   | otherwise = SendIt
+
+-- | What stays in the box once a send is answered: `sent` (the draft as it went) out, every word typed while it was on
+-- | its way kept. msg #660: the box was emptied on the answer, so words typed meanwhile were lost. A box that only lost
+-- | letters off its end is empty (all of it went); one he changed some other way is left as it is.
+afterSent :: String -> String -> String
+afterSent sent now = case S.stripPrefix (Pattern sent) now of
+  Just rest -> S.trim rest
+  Nothing
+    | isJust (S.stripPrefix (Pattern (S.trim now)) sent) -> ""
+    | otherwise -> now
 
 -- | The hidden pane's count: the AI's real notes newer than the last one he saw.
 unseen :: Number -> Array ThreadRow -> Int

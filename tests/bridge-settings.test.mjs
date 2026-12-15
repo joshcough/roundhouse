@@ -27,7 +27,7 @@ const rid = () => R.b64u(crypto.randomBytes(16));
 test("precedence: a flag, then the settings file, then the launch agent's env, then the default (off, ntfy.sh)", () => {
   const env = {BRIDGE_PHONE_RELAY: "on", BRIDGE_PHONE_RELAY_URL: "https://env.example", BRIDGE_MAC_CONFIRM: "1"};
   const all = S.resolveSettings({flags: {}, file: {}, env: {}});
-  assert.deepEqual(Object.fromEntries(Object.entries(all).map(([k, v]) => [k, [v.value, v.source]])), {phoneRelay: [false, "default"], phoneRelayBoard: [false, "default"], phoneRelayUrl: ["", "default"], macConfirm: [false, "default"]});
+  assert.deepEqual(Object.fromEntries(Object.entries(all).map(([k, v]) => [k, [v.value, v.source]])), {phoneRelay: [false, "default"], phoneRelayBoard: [false, "default"], phoneRelayUrl: ["", "default"], macConfirm: [false, "default"], compactWhenDone: [false, "default"]});
   const e = S.resolveSettings({flags: {}, file: {}, env});
   assert.deepEqual([e.phoneRelay.value, e.phoneRelay.source, e.phoneRelayUrl.value, e.macConfirm.value], [true, "env", "https://env.example", true]);
   const f = S.resolveSettings({flags: {}, file: {phoneRelay: false, phoneRelayUrl: "https://file.example"}, env});
@@ -86,7 +86,7 @@ test("the words (#312): every setting has a plain label and one help line of wha
     assert.ok(x.help && x.help.length < 160, x.key + ": one short help line");
     assert.doesNotMatch(x.label + " " + x.help, /settings file|launch agent|--|BRIDGE_|env/, x.key + ": says what it does, not where it is stored");
   }
-  assert.deepEqual(v.map(x => x.from), ["saved from the board or the app", "from the launch agent's setup", "the default", "set by a flag when the bridge starts (change it there)"]);
+  assert.deepEqual(v.map(x => x.from), ["saved from the board or the app", "from the launch agent's setup", "the default", "set by a flag when the bridge starts (change it there)", "the default"]);
 });
 
 test("supervisor: launchd's job label, or BRIDGE_SUPERVISED; a Terminal window is not one", () => {

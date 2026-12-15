@@ -42,6 +42,8 @@ import Prelude
 
 import Bridge.Types.BridgeSettings (BridgeSettings, Setting, restartLine, settingNote)
 import Bridge.Types.Phone (Device, Phone, Usage, gaugeShown, meterPct, meterText, pctText, phoneLine, qrRuns, usagePeak, usageSource, usageWarning)
+import Bridge.Types.Watcher (WatchersPage)
+import Component.WatchersSettings (watchersBody)
 import Bridge.Types.Shell (Profile, Shell, chipName, maxName, maxPairing, maxToken, maxUrl, validPairing, validUrl)
 import CSS.Class (cls, clsIf)
 import Component.Action (Action(..))
@@ -83,6 +85,8 @@ type SettingsView =
   , shell :: Shell
   , profileForm :: Maybe ProfileForm
   , removing :: Maybe String
+  , watchers :: Maybe WatchersPage
+  , watchersError :: Maybe String
   }
 
 -- | One section of the sheet: its id (data-testid "board.settings.<id>"), title and body.
@@ -116,7 +120,7 @@ attention v =
     else Nothing
 
 sections :: forall w. SettingsView -> Array (Section w)
-sections v = [ profilesSection v, phoneSection v, bridgeSection v ] <> (if v.shell.app && length v.shell.prefs > 0 then [ deviceSection v ] else [])
+sections v = [ profilesSection v, phoneSection v, bridgeSection v, watchersSection v ] <> (if v.shell.app && length v.shell.prefs > 0 then [ deviceSection v ] else [])
 
 -- | The header's profile chip (to-do #352): the live profile's name when there is more than one; it opens Settings.
 profileChip :: forall w. SettingsView -> HH.HTML w Action
@@ -415,6 +419,10 @@ deviceSection v = { id: "device", title: "This device", body: map pref v.shell.p
       , if p.help == "" then HH.text "" else HH.div [ cls [ "dim", "bridge-note" ] ] [ HH.text p.help ]
       , if p.status == "" then HH.text "" else HH.div [ cls [ "dim", "bridge-note" ], testId ("board.prefStatus." <> p.key) ] [ HH.text p.status ]
       ]
+
+-- | Watchers (to-do #483, Component.WatchersSettings): the bridge's own watchers, on or off, their settings and Run now.
+watchersSection :: forall w. SettingsView -> Section w
+watchersSection v = { id: "watchers", title: "Watchers", body: watchersBody v.watchers v.watchersError v.now }
 
 bridgeSection :: forall w. SettingsView -> Section w
 bridgeSection v = { id: "bridge", title: "Bridge", body }

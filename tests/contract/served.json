@@ -3072,6 +3072,62 @@
   "served": {
    "watchers": [
     {
+     "id": "ci",
+     "label": "CI failures",
+     "at": 1799999880000,
+     "everySec": 300,
+     "nextAt": 1800000180000,
+     "state": "ok",
+     "okAt": 1799999880000,
+     "by": "bridge",
+     "on": true
+    },
+    {
+     "id": "issues",
+     "label": "Issues and plans",
+     "everySec": 300,
+     "nextAt": 1800000000000,
+     "state": "off",
+     "by": "bridge",
+     "on": false
+    },
+    {
+     "id": "minutes",
+     "label": "Actions minutes",
+     "everySec": 3600,
+     "nextAt": 1800000000000,
+     "state": "new",
+     "by": "bridge",
+     "on": true
+    },
+    {
+     "id": "relay",
+     "label": "Relay usage",
+     "everySec": 900,
+     "nextAt": 1800000000000,
+     "state": "off",
+     "by": "bridge",
+     "on": false
+    },
+    {
+     "id": "disk",
+     "label": "Disk space",
+     "everySec": 900,
+     "nextAt": 1800000000000,
+     "state": "new",
+     "by": "bridge",
+     "on": true
+    },
+    {
+     "id": "worktrees",
+     "label": "Worktree cleanup",
+     "everySec": 3600,
+     "nextAt": 1800000000000,
+     "state": "new",
+     "by": "bridge",
+     "on": true
+    },
+    {
      "id": "live-merge",
      "label": "Live merger",
      "at": 1799999880000,
@@ -3079,15 +3135,6 @@
      "nextAt": 1800000000000,
      "state": "error",
      "error": "gh pr view: HTTP 502"
-    },
-    {
-     "id": "ci-watch",
-     "label": "CI failures",
-     "at": 1799999820000,
-     "everySec": 300,
-     "nextAt": 1800000120000,
-     "state": "ok",
-     "okAt": 1799999820000
     },
     {
      "id": "todo-sources",
@@ -3102,14 +3149,39 @@
   },
   "expect": [
    {
+    "id": "ci",
+    "tone": "ok",
+    "error": null
+   },
+   {
+    "id": "issues",
+    "tone": "off",
+    "error": null
+   },
+   {
+    "id": "minutes",
+    "tone": "new",
+    "error": null
+   },
+   {
+    "id": "relay",
+    "tone": "off",
+    "error": null
+   },
+   {
+    "id": "disk",
+    "tone": "new",
+    "error": null
+   },
+   {
+    "id": "worktrees",
+    "tone": "new",
+    "error": null
+   },
+   {
     "id": "live-merge",
     "tone": "error",
     "error": "gh pr view: HTTP 502"
-   },
-   {
-    "id": "ci-watch",
-    "tone": "ok",
-    "error": null
    },
    {
     "id": "todo-sources",

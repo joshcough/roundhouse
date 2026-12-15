@@ -57,9 +57,10 @@ type Props =
   , wrongNote :: Maybe { id :: String, text :: String }
   }
 
--- | The Watchers line (to-do #480): "Watchers" and each job's label, last run, next due, in its tone (ok, late, failing).
+-- | The Watchers line (to-do #480): "Watchers" and each job's label, last run, next due, in its tone (ok, late, failing,
+-- | running, new). A watcher that is off is left out (Settings > Watchers lists it).
 watchersLine :: forall w i. Number -> Array Watcher -> HH.HTML w i
-watchersLine now ws =
+watchersLine now ws0 =
   if null ws then HH.text ""
   else
     HH.div [ cls [ "watchers-line" ], testId "ai.agents.watchers" ]
@@ -67,6 +68,7 @@ watchersLine now ws =
           <> map item ws
       )
   where
+  ws = filter (\w -> w.state /= "off") ws0
   item w =
     let
       b = watcherBit now w

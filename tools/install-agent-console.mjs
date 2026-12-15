@@ -288,6 +288,9 @@ say(`Roundhouse install (${DRY ? "dry run: nothing is changed" : YES ? "--yes: e
   if (!has("--with-home-bridge") && homeHere) missing.push(`a Mac without the home bridge: this Mac runs ${homeHere}, which is the bridge here, and this installer would put a second bridge beside it. To do that anyway, run again with --with-home-bridge: it picks its own port and launch agent and never touches ${homeHere}. Add --config-dir DIR (a separate Claude profile) so its hooks do not replace the home bridge's.`);
   if (missing.length) fail(`missing:\n${missing.map(m => "  - " + m).join("\n")}\nNothing was changed.`);
   say("  ok: macOS, node " + process.version + ", git, curl, claude");
+  // optional (to-do #516, docs/compact.md): with tmux, bin/roundhouse-claude runs Claude inside it and the board can compact it
+  say(ok("tmux", ["-V"]) ? "  ok: tmux (optional): start Claude with bin/roundhouse-claude and the board gets a Compact button"
+    : "  optional: tmux is not installed. With it (brew install tmux) the board gets a Compact button; everything else works without it.");
 }
 
 // ---- the values (a second run reuses the first run's) ----
@@ -523,6 +526,8 @@ ${DRY ? `Dry run: ${changes} change(s) shown, nothing changed.` : changes ? "Don
 Next (docs/install.md, "Check it works", steps 3-5):
   - Restart Claude Code${CONFIG !== DEFAULT_CONFIG ? ` (with CLAUDE_CONFIG_DIR=${CONFIG})` : ""} in ${CODE}; the hook's brief asks it to run the watcher:
       zsh ${path.join(ROOT, "tools/term-watch.sh")}
+    Start it with ${path.join(ROOT, "bin/roundhouse-claude")} instead of claude (same arguments) to run it inside tmux when
+    tmux is installed: the board's Compact button needs that (docs/compact.md). Without tmux it is plain claude.
   - Fill in ${path.join(CONFIG, "coordinator.md")} (## Repos, ## Dispatch).
   - On the board, open Chat and send "hello"; the answer comes within a minute.
   - Ask for a small job; a worker row shows on Work while it runs.`);

@@ -65,6 +65,9 @@ The rest of this guide is the reference: what each step does by hand, and the op
 - `zsh` and `curl` (both come with macOS).
 - Optional, native app only: Xcode 27.2 or newer with the iOS platform installed, and `brew install xcodegen`.
 - Optional, phone or iPad away from home: Tailscale on the Mac and the device.
+- Optional, the board's Compact button: `brew install tmux`, then start Claude with `bin/roundhouse-claude` (or
+  `bin/agent-console`), which runs it inside tmux. Without tmux there is no button and everything else works
+  ([compact.md](compact.md)).
 
 ## 2. Clone the repo
 
@@ -210,6 +213,11 @@ cp "$SRC/roundhouse/bin/agent-console.example" ~/.config/agent-console/profiles 
 agent-console --dry-run                              # prints what it would do
 ```
 
+With tmux installed it runs `claude` inside a tmux session (`roundhouse-<profile>`), so the board can compact it
+([compact.md](compact.md)). `tmux = off` in a profile runs it directly. To keep your own alias instead, point it at
+`bin/roundhouse-claude`, which takes the same arguments as `claude`:
+`alias claude-home='CLAUDE_CONFIG_DIR=$HOME/.claude-home ~/src/roundhouse/bin/roundhouse-claude'`.
+
 ## 5. Optional extras
 
 ### The native app (Roundhouse on Mac, iPhone, iPad)
@@ -236,23 +244,9 @@ the device build, or set the bridge URL in the app's Settings.
 
 ### GitHub issues and CI failures as To do rows
 
-`tools/todo-sources-poll.mjs` asks GitHub (with your `gh` login) every 5 minutes and sends the results to
-the bridge. No AI, no tokens. Write `<state>/todo-sources.json`, for example:
-
-```json
-{"github": ["owner/repo"], "ci": ["owner/repo"]}
-```
-
-`github`: repos whose open issues assigned to you become rows. `ci`: repos whose red CI runs become rows (`"all"`
-with `"ciOrg": "<owner>"` means every unarchived repo of that GitHub owner). Try one round, then run it in the background (ask Claude to keep it running):
-
-```sh
-node "$SRC/roundhouse/tools/todo-sources-poll.mjs" <state>/todo-sources.json \
-  --bridge "node $SRC/roundhouse/tools/bridge.mjs --port <port>" --once
-```
-
-It is silent when it works. Jira and plan files are also possible; see the header of `todo-sources-poll.mjs` and the
-README's "Jira" section.
+These are **watchers**: the bridge runs them itself, on a schedule, with your `gh` login (no AI, no tokens, nothing to
+install or keep running). Run `gh auth login` once, then turn them on in the board: Settings, Watchers. See
+docs/setup.md, "Watchers".
 
 ### Your phone or iPad (Tailscale)
 

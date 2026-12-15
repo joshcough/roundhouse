@@ -30,6 +30,7 @@ import {fileURLToPath} from "node:url";
 import {resolveBridge} from "./bridge-target.mjs";
 import {fastTier, fastFile} from "./live-fast.mjs";
 import {spawnSuite} from "./live-suite.mjs";
+import {acquireLock} from "./file-lock.mjs";
 
 const run = (cmd, args, cwd) => {
   const r = spawnSync(cmd, args, {cwd, encoding: "utf8"});
@@ -63,46 +64,15 @@ export function writeRecords(repo, branches) {
 export const LOCK_WAIT_MS = 10 * 60 * 1000;
 export const lockFile = repo => path.join(path.dirname(liveFile(repo)), "lock");
 const held = new Map();
-const sleepMs = ms => Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, ms);
-const alive = pid => { try { process.kill(pid, 0); return true; } catch (e) { return e.code === "EPERM"; } };
-const readLock = f => { try { return JSON.parse(fs.readFileSync(f, "utf8")); } catch { return null; } };
-function takeLock(f, what) {
-  const tmp = `${f}.${process.pid}.new`;
-  fs.writeFileSync(tmp, JSON.stringify({pid: process.pid, at: new Date().toISOString(), what}) + "\n");
-  try { fs.linkSync(tmp, f); return true; } catch (e) { if (e.code === "EEXIST") return false; throw e; } finally { fs.rmSync(tmp, {force: true}); }
-}
-// A lock whose holder is dead: moved aside (atomic), and removed only if the one moved is still that dead holder's.
-function clearStale(f) {
-  const cur = readLock(f);
-  if (!cur || !Number.isInteger(cur.pid) || alive(cur.pid)) return false;
-  const aside = `${f}.${process.pid}.stale`;
-  try { fs.renameSync(f, aside); } catch { return false; }
-  const moved = readLock(aside);
-  if (moved && moved.pid === cur.pid && moved.at === cur.at) { fs.rmSync(aside, {force: true}); return true; }
-  try { fs.linkSync(aside, f); } catch { /* someone took the lock meanwhile; theirs stands */ }
-  fs.rmSync(aside, {force: true});
-  return false;
-}
-// file: another lock with the same rules (tools/live-suite.mjs: one full suite at a time).
+// file: another lock with the same rules (tools/live-suite.mjs: one full suite at a time). The lock code: tools/file-lock.mjs.
 export function withLiveLock(repo, what, fn, {waitMs = Number(process.env.LIVE_LOCK_WAIT_MS) || LOCK_WAIT_MS, log = () => {}, file} = {}) {
   const f = file || lockFile(repo);
   if (held.get(f)) { held.set(f, held.get(f) + 1); try { return fn(); } finally { held.set(f, held.get(f) - 1); } }
-  fs.mkdirSync(path.dirname(f), {recursive: true});
-  const until = Date.now() + waitMs;
-  let told = false;
-  while (!takeLock(f, what)) {
-    if (clearStale(f)) { log(`took over a stale live lock (its holder had died)`); continue; }
-    const cur = readLock(f);
-    if (Date.now() >= until) throw new Error(`another live run (${cur ? `pid ${cur.pid}, ${cur.what}, since ${cur.at}` : "unknown"}) still holds ${f} after ${Math.round(waitMs / 1000)} s; nothing was skipped: run this again`);
-    if (!told) { log(`waiting for another live run (${cur ? `pid ${cur.pid}, ${cur.what}` : "starting"}) to finish`); told = true; }
-    sleepMs(250);
-  }
+  const release = acquireLock(f, what, {waitMs, log, name: "live lock",
+    waiting: cur => `waiting for another live run (pid ${cur.pid}, ${cur.what}) to finish`,
+    timedOut: cur => `another live run (${cur ? `pid ${cur.pid}, ${cur.what}, since ${cur.at}` : "unknown"}) still holds ${f} after ${Math.round(waitMs / 1000)} s; nothing was skipped: run this again`});
   held.set(f, 1);
-  try { return fn(); } finally {
-    held.delete(f);
-    const cur = readLock(f);
-    if (cur && cur.pid === process.pid) fs.rmSync(f, {force: true});
-  }
+  try { return fn(); } finally { held.delete(f); release(); }
 }
 // Oldest pass first: the order --build merges in.
 export const recordList = repo => Object.entries(readRecords(repo)).map(([branch, r]) => ({branch, ...r})).sort((a, b) => String(a.at).localeCompare(String(b.at)));

@@ -394,6 +394,12 @@ node tools/live-merge.mjs [<repo>...] [--recorded] [--every 120]   # background 
   whole suite on (no shard or name filter, no uncommitted change to a tracked file): a whole-suite pass stamps
   `.git/live/tested/<sha>`, so "passed locally" is always the suite CI runs, on that exact commit. Repos without the
   script are taken at their word.
+- One test suite at a time per repo (to-do #562): every `tools/test-clean-home.sh` run takes a lock in the repo's git
+  common dir, shared by all its worktrees (`tools/suite-lock.mjs`). A run not limited to named files (the whole suite,
+  a shard, a name filter) takes `.git/live/suite.lock`, the same lock as the background full suite below; a run limited
+  to named test files (the fast tier) takes `.git/live/suite-files.lock`, its own limit of one, so `--try` never queues
+  behind a whole suite. A second run prints `waiting for the other test suite (pid N)` and waits, up to 60 minutes
+  (`RH_SUITE_LOCK_WAIT_MS`), then fails with exit 75 and runs nothing; a lock whose holder died is taken over.
 - `--try` (to-do #545) is the fast way in: no simulator and not the whole suite. It runs the fast tier
   (`tools/live-fast.mjs`) in the worktree at that head, unless the head already has its stamp: the board build and its
   stamp check when `board/` changed, `swift build` for a changed Swift package (an `xcodebuild` compile, no simulator,

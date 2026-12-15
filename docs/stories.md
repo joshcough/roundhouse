@@ -12,7 +12,7 @@ node tools/stories.mjs <command> [arguments] [flags]
 
 The `stories` skill (`claude/skills/stories/SKILL.md`, installed with the coordinator skill) tells Claude when an ask
 is a story and when it is a to-do, and how to write a good one. The design, with the parts that are not built yet (the
-bridge's snapshot, the board's Plan lane, the hooks in the build skills), is in
+board's Plan lane, the hooks in the build skills), is in
 [plans/2026-12-16-stories.md](plans/2026-12-16-stories.md).
 
 ## What a story is
@@ -117,14 +117,57 @@ last `unticked` one, and say "ticked without proof" otherwise.
 
 **State.** From what GitHub shows, first match wins: `not-trusted`; `done` (closed as completed); `dropped` (closed
 as not planned); `blocked` (a blocker is open); `doing` (a trusted pull request that closes it is open); `ready`.
-"Who is on it" (which agent, which to-do) is the bridge's knowledge and prints as unknown until the bridge serves
-stories.
+"Who is on it" (which agent, which to-do) is the bridge's knowledge: this tool prints it as unknown, and the bridge's
+list (below) names them.
+
+## The bridge's list
+
+The boards must show stories without holding a GitHub token, so a watcher on the Mac reads them and hands the bridge a
+snapshot. The bridge stores and serves it; it makes no call to GitHub and holds no token (`bridge/stories-store.mjs`).
+
+- **The Stories watcher** (`tools/stories-poll.mjs`, off until turned on) runs every 5 minutes with `gh` and the same
+  code as this tool. Its settings are the `stories` part of `watchers.json`: `on`, `repos`, `order`, `doneDays`. They
+  are set through the bridge's watcher settings, from this Mac:
+  `POST /v1/watchers/stories {"on": true, "repos": ["owner/app", "owner/tools"], "order": "owner/tools"}`. It cannot be
+  turned on with no repos.
+- **`GET /v1/stories`** (`?since=<last>` answers `unchanged` while nothing moved) gives `repos`, `order`, `errors`,
+  `next` and `stories` in rank order: ranked, then unranked oldest first, then the ones closed in the last `doneDays`.
+  Each story has its title, why, criteria (`id`, `text`, `done`, `dropped`), notes, `blockedBy` and `blocks`, `prs` (a
+  pull request that closes it, or one whose text says `Part of` it: `part`), `on` and one `state`.
+- **`on`** is who is on it: the open to-dos that carry the story and the live agents on those to-dos, plus a hand-made
+  agent row that carries it. A to-do gets its story with `--todo-add ... --story owner/repo#12` or
+  `--todo-story <to-do> owner/repo#12` (`none` clears it); a hand-made agent row with
+  `--agent-start <id> --story owner/repo#12`. The bridge checks the shape only.
+- **`state`**, first match wins: `not-trusted` (title only), `done`, `dropped`, `blocked` (a blocker is open; `worked`
+  when someone is on it anyway), `doing` (an agent on it is running or queued, or a trusted pull request is open),
+  `ready`. `next` is the first ready story nobody is on.
+- A repo that could not be read is listed with its `error` and keeps the stories it had: a failed read never empties
+  the list or reads as "all closed". When the order issue could not be read, the stories keep their ranks.
+- `POST /v1/stories` is taken only from a process on this Mac (the watcher's `--stories-sync-file`), never from a web
+  page, the board or the app. At most 20 repos and 300 stories; a bad field refuses the whole post.
+- The "Issues and plans" watcher leaves out an issue labelled `story` or `story-order`, so a story assigned to you is
+  not a second time in To do.
+
+## Asking a question on a story
+
+Write a comment on a story (or on the order issue) and Claude answers under it.
+
+- On its next pass the Stories watcher hands the bridge each new comment by an owner, a member or a collaborator, and
+  the bridge shows it in chat as one message: `[re story owner/repo#12] <your comment>`. Each comment is a message
+  once, also across a bridge restart; comments from before the watcher was first on are history.
+- Anyone else's comment is never read. Claude's answers are posted with your own `gh` login, so they are told apart
+  by their text: every one starts with `(Claude)`. Those, and this tool's own notes (a proof line, `Criteria changed:`,
+  `Not planned:`), are not questions.
+- Claude answers the message like any other (`--done <row> "<answer>"`). The answer goes to chat, and the bridge asks
+  the watcher to run: it posts `(Claude) <answer>` as a comment on that story. If GitHub refuses, the next pass tries
+  again, for a day. An answer is posted once.
 
 ## Setting it up
 
 1. Say which repos hold stories and which holds the order issue. The tool reads
    `{"repos": ["owner/app", "owner/tools"], "order": "owner/tools", "doneDays": 14}` from `--config <file>`, else from
-   the `stories` part of `watchers.json` in the bridge's state folder (`--watchers <file>` names another), else from
+   the `stories` part of `watchers.json` in the bridge's state folder (the Stories watcher's settings, above;
+   `--watchers <file>` names another), else from
    `stories-config.json` in that folder. `--repos <a,b>`, `--order <owner/repo>` and `--done-days <n>` replace a key
    for one run. At most 20 repos; `doneDays` is 1 to 90.
 2. `node tools/stories.mjs init --repo <owner/repo>` once per repo. In the order repo it also makes the order issue.

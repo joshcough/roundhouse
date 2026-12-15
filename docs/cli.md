@@ -23,7 +23,7 @@ Flags every command takes: `--port`, `--host`, `--token`, `--claude`, `--no-clau
 
 ## The Agents panel
 
-- `--agent-start <id> [--label <short>] [--model <m>] [--app <id>] [--repo <name>] [--branch <name>] [--worktree <abs path>] [--change <changes id>] [--commits <sha[,sha]>] [--commit <sha[,sha]>] [--from-msg <n>] [--brief <text>] [--brief-file <path>]`
+- `--agent-start <id> [--label <short>] [--model <m>] [--app <id>] [--story <owner/repo#n|none>] [--repo <name>] [--branch <name>] [--worktree <abs path>] [--change <changes id>] [--commits <sha[,sha]>] [--commit <sha[,sha]>] [--from-msg <n>] [--brief <text>] [--brief-file <path>]`
 - `--agent-msg <id> <text> --from <main|agent>`
 - `--agent-status <id> [<step>]`
 - `--agent-done <id> [--state <done|failed|stopped>] [--report <text>] [--report-file <path>] [--closes <to-do[,to-do]>]`
@@ -31,18 +31,19 @@ Flags every command takes: `--port`, `--host`, `--token`, `--claude`, `--no-clau
 - `--agent-resumed <id>`
 - `--agent-label <id> <text>`
 - `--agent-link <row id> <claude agent id>`
-- `--agent-queued <id> [--label <short>] [--model <m>] [--app <id>] [--repo <name>] [--branch <name>] [--worktree <abs path>] [--change <changes id>] [--commits <sha[,sha]>] [--commit <sha[,sha]>] [--from-msg <n>]`
+- `--agent-queued <id> [--label <short>] [--model <m>] [--app <id>] [--story <owner/repo#n|none>] [--repo <name>] [--branch <name>] [--worktree <abs path>] [--change <changes id>] [--commits <sha[,sha]>] [--commit <sha[,sha]>] [--from-msg <n>]`
 - `--agent-ship <id> <pending|installed|none> [<where>]`
 - `--agent-progress <id> <done> [<total>] [<last item>] [--unit <word>]`
 - `--agent-steps <id|worktree> <step>... [--self]`
 - `--agent-step <id|worktree> <n> [--undo] [--self]`
 - `--agent-image <row id> <png|jpg>...`
-- `--agent-update <id> [--label <short>] [--model <m>] [--app <id>] [--repo <name>] [--branch <name>] [--worktree <abs path>] [--change <changes id>] [--commits <sha[,sha]>] [--commit <sha[,sha]>] [--from-msg <n>]`
+- `--agent-update <id> [--label <short>] [--model <m>] [--app <id>] [--story <owner/repo#n|none>] [--repo <name>] [--branch <name>] [--worktree <abs path>] [--change <changes id>] [--commits <sha[,sha]>] [--commit <sha[,sha]>] [--from-msg <n>]`
 - `--agent-link-change <row id> <change id|none>`
 
 ## The To-do panel
 
-- `--todo-add <title> [--why <one line>] [--step <step (a leading ! tells Claude when ticked)>]... [--step-input <label of the value the step before asks for>]... [--step-you <a step the user does or answers>]... [--step-claude <a step Claude does>]... [--step-options <Yes|No: the choices of the --step-you before it>]... [--done-when <one line>] [--detail <text>] [--detail-file <path>] [--no-detail] [--kind <for-you|result|for-claude|open>] [--app <id>] [--note <n>] [--waits-on <list>] [--closes-on <list>] [--order <n>] [--priority <high|normal|low>] [--not-before <ISO time|48h>] [--attention <money|data|others|irreversible|against-pref|failure>] [--image <path>]... [--reply <msg n>] [--reply-app <app id>] [--reply-text <the note, with {row} where the new row's number goes>] [--from-msg <n>] [--from-agent <agents row id>] [--repo <name>] [--branch <name>] [--worktree <abs path>] [--change <changes id>] [--url <https link>] [--commit <sha[,sha]>] [--files <path[,path]>]`
+- `--todo-add <title> [--why <one line>] [--step <step (a leading ! tells Claude when ticked)>]... [--step-input <label of the value the step before asks for>]... [--step-you <a step the user does or answers>]... [--step-claude <a step Claude does>]... [--step-options <Yes|No: the choices of the --step-you before it>]... [--done-when <one line>] [--detail <text>] [--detail-file <path>] [--no-detail] [--kind <for-you|result|for-claude|open>] [--app <id>] [--note <n>] [--waits-on <list>] [--closes-on <list>] [--order <n>] [--priority <high|normal|low>] [--not-before <ISO time|48h>] [--attention <money|data|others|irreversible|against-pref|failure>] [--image <path>]... [--reply <msg n>] [--reply-app <app id>] [--reply-text <the note, with {row} where the new row's number goes>] [--story <owner/repo#n>] [--from-msg <n>] [--from-agent <agents row id>] [--repo <name>] [--branch <name>] [--worktree <abs path>] [--change <changes id>] [--url <https link>] [--commit <sha[,sha]>] [--files <path[,path]>]`
+- `--todo-story <to-do> <owner/repo#n|none>`
 - `--todo-image <to-do> <png|jpg>...`
 - `--todo-done <to-do> [--force] [--attention <money|data|others|irreversible|against-pref|failure>]`
 - `--todo-undo <to-do>`
@@ -81,6 +82,7 @@ Flags every command takes: `--port`, `--host`, `--token`, `--claude`, `--no-clau
 
 ## Other
 
+- `--stories-sync-file <path> [--json]`
 - `--board [--once]`
 - `--feedback <text> [--area <area>] [--title <title>] [--state-dir <dir>]`
 - `--feedback-flush [--state-dir <dir>]`

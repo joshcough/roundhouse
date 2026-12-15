@@ -88,7 +88,7 @@ public final class BoardRelay: Sendable {
     /// bridge/board.mjs APP_BOARD_ROUTES, written out (BOARD_ROUTES without GET /v1/board/notices). Exact strings: a
     /// trailing slash, another case or a line break matches nothing.
     static let routes: Set<String> = [
-        "GET /v1/agents", "GET /v1/todos", "GET /v1/todos/graph", "GET /v1/changes", "GET /v1/jira", "GET /v1/status", "GET /v1/board/thread",
+        "GET /v1/agents", "GET /v1/todos", "GET /v1/todos/graph", "GET /v1/changes", "GET /v1/jira", "GET /v1/stories", "GET /v1/status", "GET /v1/board/thread",
         "POST /v1/terminal", "POST /v1/inbox/react", "POST /v1/shot", "POST /v1/todos/seen", "GET /v1/bridge/settings", "GET /v1/watchers", "GET /v1/addons",
     ]
     /// bridge/board.mjs BOARD_ID_ROUTES, all six, matched against the whole string (`\A…\z`: NSRegularExpression's `$`

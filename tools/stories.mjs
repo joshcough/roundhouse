@@ -41,7 +41,7 @@ import * as F from "./stories-format.mjs";
 
 const {StoryError, parseRef, refText, refKey, oneLine} = F;
 class UsageError extends Error {}
-class GhError extends Error {}
+export class GhError extends Error {}
 const fail = msg => { throw new StoryError(msg); };
 
 const GLOBAL = {"--gh": "v", "--config": "v", "--watchers": "v", "--state-dir": "v", "--repos": "v", "--order": "v", "--done-days": "v", "--lock-wait": "v", "--json": "b", "--help": "b"};
@@ -99,7 +99,7 @@ export function parseArgs(argv) {
 // "node /path/fake.mjs" → its words (quotes group; no shell ever sees it)
 const words = s => [...String(s).matchAll(/"([^"]*)"|'([^']*)'|(\S+)/g)].map(m => m[1] ?? m[2] ?? m[3]);
 
-function makeGh(command) {
+export function makeGh(command) {
   const argv0 = command ? words(command) : ["gh"];
   if (!argv0.length) throw new UsageError("--gh needs a command");
   return (args, input) => {
@@ -118,13 +118,22 @@ function makeGh(command) {
 const DEP = "id databaseId number title state authorAssociation repository{nameWithOwner isPrivate} labels(first:10){nodes{name}}";
 const FIELDS = `id databaseId number title body state stateReason url createdAt updatedAt closedAt authorAssociation repository{nameWithOwner isPrivate} labels(first:20){nodes{name}} blockedBy(first:20){nodes{${DEP}}} blocking(first:20){nodes{${DEP}}} closedByPullRequestsReferences(first:10,includeClosedPrs:true){nodes{number url state headRefName authorAssociation}}`;
 const Q = {
+  // the poll's list (tools/stories-poll.mjs): each issue also with its newest comments (questions, to-do 876) and the
+  // pull requests that mention it (a "Part of" one counts toward the story)
+  feed: `query StoriesFeed($owner:String!,$name:String!,$label:String!,$after:String){repository(owner:$owner,name:$name){nameWithOwner isPrivate issues(first:50,after:$after,labels:[$label],orderBy:{field:CREATED_AT,direction:ASC}){pageInfo{hasNextPage endCursor} nodes{${FIELDS} comments(last:30){nodes{databaseId url body createdAt authorAssociation author{login}}} timelineItems(last:20,itemTypes:[CROSS_REFERENCED_EVENT]){nodes{... on CrossReferencedEvent{source{... on PullRequest{number url state headRefName authorAssociation body repository{nameWithOwner}}}}}}}}}}`,
   list: `query StoriesList($owner:String!,$name:String!,$label:String!,$after:String){repository(owner:$owner,name:$name){nameWithOwner isPrivate issues(first:100,after:$after,labels:[$label],orderBy:{field:CREATED_AT,direction:ASC}){pageInfo{hasNextPage endCursor} nodes{${FIELDS}}}}}`,
   one: `query StoryOne($owner:String!,$name:String!,$number:Int!){repository(owner:$owner,name:$name){nameWithOwner isPrivate issue(number:$number){${FIELDS} comments(last:100){nodes{body createdAt authorAssociation}}}}}`,
   repo: `query StoryRepo($owner:String!,$name:String!){repository(owner:$owner,name:$name){nameWithOwner isPrivate}}`,
   pin: `mutation StoryPin($id:ID!){pinIssue(input:{issueId:$id}){issue{number}}}`,
 };
 
-function hub(gh) {
+// Does this pull request's text say "Part of #n" (its own repo) or "Part of owner/repo#n" for this story?
+function partOf(pr, repo, number) {
+  const home = pr.repository && pr.repository.nameWithOwner || repo;
+  for (const m of String(pr.body || "").matchAll(/\bpart of[ \t]+(\S+)/gi)) { const r = parseRef(m[1].replace(/[.,;:)]+$/, ""), home); if (r && F.sameRef(r, {repo, number})) return true; }
+  return false;
+}
+export function hub(gh) {
   const graphql = (query, vars) => {
     const args = ["api", "graphql", "-f", "query=" + query];
     for (const [k, v] of Object.entries(vars)) if (v != null) args.push(typeof v === "number" ? "-F" : "-f", k + "=" + v);
@@ -147,7 +156,9 @@ function hub(gh) {
       api: (n.blockedBy?.nodes || []).map(dep), blocking: (n.blocking?.nodes || []).map(dep),
       // a pull request counts only from a trusted author; a branch name is cut to one line of 100 characters
       prs: (n.closedByPullRequestsReferences?.nodes || []).filter(p => p && F.trusted(p.authorAssociation)).map(p => ({number: p.number, url: p.url, state: String(p.state || "").toLowerCase(), branch: oneLine(p.headRefName, 100)})),
-      comments: n.comments ? n.comments.nodes.map(c => ({body: c.body || "", createdAt: c.createdAt, association: c.authorAssociation})) : null,
+      comments: n.comments ? n.comments.nodes.filter(Boolean).map(c => ({body: c.body || "", createdAt: c.createdAt, association: c.authorAssociation, ...(c.databaseId ? {id: c.databaseId, url: c.url || "", login: c.author && c.author.login || ""} : {})})) : null,
+      // trusted pull requests whose text says "Part of <this story>" (the feed's query only)
+      parts: (n.timelineItems?.nodes || []).map(e => e && e.source).filter(p => p && p.number && F.trusted(p.authorAssociation) && partOf(p, repo, n.number)).map(p => ({number: p.number, url: p.url, state: String(p.state || "").toLowerCase(), branch: oneLine(p.headRefName, 100)})),
       parsed: F.parseStory(n.body || "", repo),
     };
   };
@@ -155,10 +166,10 @@ function hub(gh) {
   return {
     rest,
     // every issue of a repo with this label, any state → {private, issues}
-    list(repo, label) {
+    list(repo, label, {feed = false} = {}) {
       const out = []; let after = null, priv = false;
       for (let page = 0; page < 20; page++) {
-        const d = graphql(Q.list, {...names(repo), label, after});
+        const d = graphql(feed ? Q.feed : Q.list, {...names(repo), label, after});
         if (!d || !d.repository) throw new GhError("cannot read " + repo);
         priv = !!d.repository.isPrivate;
         out.push(...d.repository.issues.nodes.map(model));
@@ -216,21 +227,21 @@ const NO_CONFIG = 'no story repos are configured: give --repos <owner/repo,...> 
 
 // ---- what the CLI knows about every story ----
 // → {stories: Map key → story, repos: Map repo → {private}, errors: [text], order: {issue, refs, open: [refs]} | null}
-function world(H, cfg, warn) {
+export function world(H, cfg, warn, opts = {}) {
   if (!cfg.repos.length) fail(NO_CONFIG);
   const stories = new Map(), repos = new Map(), errors = [];
   for (const repo of cfg.repos) {
-    try { const r = H.list(repo, F.STORY_LABEL); repos.set(repo, {private: r.private}); for (const s of r.issues) stories.set(refKey(s), s); }
+    try { const r = H.list(repo, F.STORY_LABEL, opts); repos.set(repo, {private: r.private}); for (const s of r.issues) stories.set(refKey(s), s); }
     catch (err) { if (!(err instanceof GhError)) throw err; errors.push(`${repo}: ${err.message}`); }
   }
   const w = {stories, repos, errors, order: null};
-  if (cfg.order) { try { w.order = findOrder(H, cfg, warn); } catch (err) { if (!(err instanceof GhError)) throw err; errors.push(`the order (${cfg.order}): ${err.message}`); } }
+  if (cfg.order) { try { w.order = findOrder(H, cfg, warn, opts); } catch (err) { if (!(err instanceof GhError)) throw err; errors.push(`the order (${cfg.order}): ${err.message}`); } }
   if (w.order) w.order.open = w.order.refs.filter(r => { const s = stories.get(refKey(parseRef(r))); return !s || s.open; });
   return w;
 }
 // The order issue: the open one with the label, by a trusted author; with more than one, the lowest number.
-function findOrder(H, cfg, warn = () => {}) {
-  const all = H.list(cfg.order, F.ORDER_LABEL).issues;
+export function findOrder(H, cfg, warn = () => {}, opts = {}) {
+  const all = H.list(cfg.order, F.ORDER_LABEL, opts).issues;
   const good = all.filter(i => i.open && i.trusted).sort((a, b) => a.number - b.number);
   for (const i of all.filter(i => i.open && !i.trusted)) warn(`${i.ref} has the ${F.ORDER_LABEL} label but its author is not trusted: ignored`);
   for (const i of good.slice(1)) warn(`${i.ref} is a second order issue: ignored (${good[0].ref} is the order)`);
@@ -242,7 +253,7 @@ function findOrder(H, cfg, warn = () => {}) {
 const rankOf = (w, ref) => w && w.order ? w.order.open.findIndex(r => refKey(parseRef(r)) === refKey(parseRef(ref))) + 1 : 0;
 
 // A story's blockers: GitHub's dependencies and the body's fallback line, each once.
-function blockers(H, s, w = null) {
+export function blockers(H, s, w = null) {
   const out = s.api.map(d => ({...d, via: "api"}));
   for (const ref of s.parsed.blockedBy) {
     if (out.some(b => refKey(parseRef(b.ref)) === refKey(parseRef(ref)))) continue;
@@ -254,7 +265,7 @@ function blockers(H, s, w = null) {
   return out;
 }
 // The state GitHub alone shows (docs/stories.md): first match wins.
-function stateOf(s, by) {
+export function stateOf(s, by) {
   if (!s.trusted) return "not-trusted";
   if (!s.open) return s.reason === "COMPLETED" ? "done" : "dropped";
   if (by.some(b => b.open)) return "blocked";
@@ -262,13 +273,13 @@ function stateOf(s, by) {
   return "ready";
 }
 // Open stories in rank order, then the unranked ones, oldest first. → [{s, rank, by, state}]
-function ordered(H, w) {
+export function ordered(H, w) {
   const open = [...w.stories.values()].filter(s => s.open && s.isStory);
   const row = s => { const by = s.trusted ? blockers(H, s, w) : []; return {s, rank: rankOf(w, s.ref), by, state: stateOf(s, by)}; };
   const rows = open.map(row);
   return [...rows.filter(r => r.rank).sort((a, b) => a.rank - b.rank), ...rows.filter(r => !r.rank).sort((a, b) => String(a.s.createdAt).localeCompare(String(b.s.createdAt)) || a.s.number - b.s.number)];
 }
-const ON_UNKNOWN = "unknown (the bridge does not serve stories yet)";
+const ON_UNKNOWN = "unknown here (the bridge knows: GET /v1/stories names the to-dos and agents on each story)";
 const blockerJson = b => ({ref: b.ref, open: b.open, ...(b.title ? {title: b.title} : {}), via: b.via, ...(b.unknown ? {unknown: true} : {})});
 const blockerText = b => `${b.ref} (${b.unknown ? "cannot be read" : b.open ? "open" : "closed"})${b.title ? " " + b.title : ""}`;
 function rowJson({s, rank, by, state}) {

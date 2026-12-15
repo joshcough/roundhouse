@@ -16,7 +16,8 @@
 //
 // Every round:
 //   1. Issues: for each repo, the open issues assigned to you, with the forge's own CLI and its own stored login:
-//        gh issue list -R <owner/repo> --assignee @me --state open --json number,title,url,updatedAt --limit 200
+//        gh issue list -R <owner/repo> --assignee @me --state open --json number,title,url,updatedAt,labels --limit 200
+//      (an issue labelled `story` or `story-order` is left out: the Stories watcher lists it, docs/stories.md)
 //        glab issue list -R <group/repo> --assignee=@me --output json --per-page 100   (GITLAB_HOST=<host> in its env)
 //      Each is a row {ext: issue:github:owner/repo#12, title, repo, url, event?: its updatedAt (updated_at on GitLab): a row
 //      he dismissed comes back when the issue is updated after (todos.mjs todoSourceSig)}. A repo whose list fails is left out of the
@@ -304,15 +305,18 @@ const argvOf = b => Array.isArray(b) ? b : words(b); // the bridge CLI: an argv,
 const one = v => String(v == null ? "" : v).replace(/[\u0000-\u001f\u007f-\u009f]/g, " ").replace(/\s+/g, " ").trim();
 const isLink = u => typeof u === "string" && /^https?:\/\/\S+$/.test(u);
 
+const STORY_LABELS = ["story", "story-order"]; // tools/stories-format.mjs STORY_LABEL and ORDER_LABEL (tests/stories-feed.test.mjs holds them equal)
+const isStory = x => Array.isArray(x.labels) && x.labels.some(l => STORY_LABELS.includes(String(l && typeof l === "object" ? l.name : l).toLowerCase()));
 // One round's issue rows: {repos (the ones listed fine), rows, errors}.
 export function issueRows(cfg, opts = {}) {
   const repos = [], rows = [], errors = [];
   for (const repo of cfg.github) {
     try {
-      const argv = opts.listGithub ? [...words(opts.listGithub), repo] : ["gh", "issue", "list", "-R", repo, "--assignee", "@me", "--state", "open", "--json", "number,title,url,updatedAt", "--limit", "200"];
+      const argv = opts.listGithub ? [...words(opts.listGithub), repo] : ["gh", "issue", "list", "-R", repo, "--assignee", "@me", "--state", "open", "--json", "number,title,url,updatedAt,labels", "--limit", "200"];
       const list = JSON.parse(run(argv));
       if (!Array.isArray(list)) throw new Error("not a JSON list");
-      for (const x of list) if (x && Number.isInteger(x.number) && x.title) rows.push({ext: "issue:github:" + repo + "#" + x.number, title: String(x.title), repo, ...(isLink(x.url) ? {url: x.url} : {}), ...(typeof x.updatedAt === "string" && x.updatedAt ? {event: x.updatedAt.slice(0, 40)} : {})});
+      // a story (docs/stories.md) or the order issue is in the stories list (GET /v1/stories), not a second time in To do
+      for (const x of list) if (x && Number.isInteger(x.number) && x.title && !isStory(x)) rows.push({ext: "issue:github:" + repo + "#" + x.number, title: String(x.title), repo, ...(isLink(x.url) ? {url: x.url} : {}), ...(typeof x.updatedAt === "string" && x.updatedAt ? {event: x.updatedAt.slice(0, 40)} : {})});
       repos.push(repo);
     } catch (err) { errors.push("github " + repo + ": " + err.message); }
   }

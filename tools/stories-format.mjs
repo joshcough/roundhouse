@@ -281,6 +281,20 @@ export function gate(parsed, comments) {
   return {ok: !parsed.format && !open.length && !unproven.length, open, unproven, format: parsed.format};
 }
 
+// ---- comments that are questions (to-do 876) ----
+// A trusted author's comment on a story or on the order issue is a question for Claude: the poll hands it to the bridge,
+// which shows it in chat, and Claude's answer is posted back under it. The login that posts Claude's answers is the
+// owner's own, so the answers are told apart by their text: every one starts with CLAUDE_COMMENT. The CLI's own
+// comments (a proof line, an untick, a criteria change, a "not planned" reason) are not questions either.
+export const CLAUDE_COMMENT = "(Claude";
+export const COMMENT_MAX = 4000;
+export const claudeComment = text => CLAUDE_COMMENT + ") " + String(text == null ? "" : text).trim();
+const TOOL_COMMENT = /^(?:AC[1-9][0-9]{0,3} (?:met|unticked)\b|Criteria changed:|Not planned:)/;
+export function isQuestion(body) {
+  const s = String(body == null ? "" : body).trim();
+  return !!s && !s.startsWith(CLAUDE_COMMENT) && !TOOL_COMMENT.test(s);
+}
+
 // ---- the order ----
 const ORDER_LINE = /^[ \t]*(?:[0-9]+[.)]|[-*])[ \t]+(\S+)/;
 // The order issue's body → {lines, entries: [{ref, key, line}] (the first line of each story, top first), dups: [{ref,

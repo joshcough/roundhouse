@@ -132,6 +132,8 @@ export const WATCHER_TABLE = [
   {id: "ci", label: "CI failures", script: "ci-watch.mjs", everySec: 300, timeoutSec: 600, legacy: "ci-watch"},
   {id: "issues", label: "Issues and plans", script: "todo-sources-poll.mjs", everySec: 300, timeoutSec: 600, legacy: "todo-sources"},
   {id: "changes", label: "Changes", script: "watch-changes.mjs", everySec: 300, timeoutSec: 600, config: true},
+  // Stories (docs/stories.md): the ranked list of stories for GET /v1/stories, and the questions asked in their comments
+  {id: "stories", label: "Stories", script: "stories-poll.mjs", everySec: 300, timeoutSec: 600},
   {id: "minutes", label: "Actions minutes", script: "watch-minutes.mjs", everySec: 3600, timeoutSec: 300, rows: true, defaultOn: "configured"},
   {id: "relay", label: "Relay usage", script: "watch-relay.mjs", everySec: 900, timeoutSec: 120, rows: true, defaultOn: "configured"},
   {id: "disk", label: "Disk space", script: "watch-disk.mjs", everySec: 900, timeoutSec: 300, rows: true, defaultOn: true},
@@ -165,6 +167,7 @@ const REPO = /^[A-Za-z0-9_][A-Za-z0-9_.-]{0,99}\/[A-Za-z0-9_][A-Za-z0-9_.-]{0,99
 export const CHANGES_REPO = /^[A-Za-z0-9_][A-Za-z0-9_.-]{0,99}(\/[A-Za-z0-9_][A-Za-z0-9_.-]{0,99}){1,4}$/;
 const HOST = /^[A-Za-z0-9]([A-Za-z0-9-]{0,62})(\.[A-Za-z0-9]([A-Za-z0-9-]{0,62}))*(:[0-9]{1,5})?$/;
 export const CHANGES_WATCH_MAX = 50, CHANGES_RECENT_MAX = 90;
+export const STORIES_REPOS_MAX = 20, STORIES_DONE_DAYS = 14, STORIES_DONE_DAYS_MAX = 90;
 function isObj(v) { return !!v && typeof v === "object" && !Array.isArray(v); }
 
 // A row watcher's result, as its last stdout line: {rows: [{key, title, detail?, period?}], note?}. period (the minutes
@@ -260,6 +263,16 @@ export function watcherConfigCheck(id, c, ctx = {}) {
     out.watch = [...new Set(w)];
     if (c.gitlabHost != null && c.gitlabHost !== "" && (typeof c.gitlabHost !== "string" || !HOST.test(c.gitlabHost))) throw fail(400, "changes: gitlabHost is a host name (gitlab.example.com), or empty for glab's own default");
     out.gitlabHost = c.gitlabHost || "";
+  } else if (id === "stories") {
+    // the repos that hold stories and the repo of the order issue (tools/stories.mjs reads the same part)
+    const v = c.repos == null ? [] : c.repos;
+    if (!Array.isArray(v) || v.length > STORIES_REPOS_MAX || v.some(x => typeof x !== "string" || !REPO.test(x) || x.includes(".."))) throw fail(400, `stories: repos is a list of at most ${STORIES_REPOS_MAX} repos (owner/repo)`);
+    out.repos = [...new Set(v)];
+    if (c.order != null && c.order !== "" && (typeof c.order !== "string" || !REPO.test(c.order) || c.order.includes(".."))) throw fail(400, "stories: order is the repo that holds the order issue (owner/repo)");
+    out.order = c.order || "";
+    if (c.doneDays != null && (!Number.isInteger(+c.doneDays) || +c.doneDays < 1 || +c.doneDays > STORIES_DONE_DAYS_MAX)) throw fail(400, `stories: doneDays is a whole number, 1 to ${STORIES_DONE_DAYS_MAX}`);
+    out.doneDays = c.doneDays == null ? STORIES_DONE_DAYS : +c.doneDays;
+    if (out.on && !out.repos.length) throw fail(400, "stories: name the repos that hold stories before turning it on (repos: [owner/repo, ...], order: owner/repo)");
   } else {
     for (const k of ["github", "gitlab", "plans"]) {
       if (c[k] == null) continue;
@@ -440,6 +453,7 @@ export function watchersConfigPatch(dir, id, patch, ctx = {}) {
   if (!tableOf(id)) throw fail(404, "no watcher " + JSON.stringify(String(id).slice(0, 40)));
   const allowed = id === "ci" ? ["on", "everySec", "owners", "repos", "exclude", "branches", "errorLines"]
     : id === "changes" ? ["on", "everySec", "forge", "review", "recentDays", "watch", "gitlabHost"]
+    : id === "stories" ? ["on", "everySec", "repos", "order", "doneDays"]
     : ["on", "everySec", ...(WATCHER_NUMBERS[id] || []).map(x => x[0]), ...(id === "minutes" ? ["owners", "pause"] : []), ...(id === "worktrees" ? ["dryRun", "repos", "roots"] : [])];
   for (const k of Object.keys(patch)) if (!allowed.includes(k)) throw fail(400, id + ": " + JSON.stringify(k.slice(0, 40)) + " is not a setting here (" + allowed.join(", ") + ")");
   const {auto, ...was} = cfg[id];
@@ -542,7 +556,7 @@ export function watcherScheduler(deps) {
 
   function argsOf(t) {
     const script = path.join(toolsDir, t.script);
-    return t.id === "issues" ? [script, "--once", "--watchers", path.join(configDir, WATCHERS_CONFIG_FILE)] : [script, "--once"];
+    return t.id === "issues" || t.id === "stories" ? [script, "--once", "--watchers", path.join(configDir, WATCHERS_CONFIG_FILE)] : [script, "--once"];
   }
 
   function runOne(t, cfg, box, at) {
@@ -770,6 +784,8 @@ export function watcherAbout(id, cfg) {
       if ((c.watch || []).length) s.push("every open one in " + names(c.watch));
       return {about: "Fills the Changes panel with pull and merge requests", next: s.join("; ")};
     }
+    case "stories": return {about: "Reads the stories (issues labelled story) and their order for the plan; a question you write in a story's comments comes to chat, and Claude's answer is posted under it",
+      next: (c.repos || []).length ? "the stories of " + names(c.repos) + (c.order ? "; the order issue in " + c.order : "; no order repo yet") : "no repos yet (its repos and its order repo)"};
     case "minutes": { const o = cfg ? minutesOwners(cfg) : []; return {about: "GitHub Actions minutes used this month; a For You row at " + (c.threshold || 80) + "%", next: o.length ? "the Actions minutes of " + names(o) : "no owners yet (its own, or the CI watcher's)"}; }
     case "relay": return {about: "The phone relay's free requests today; a For You row at " + (c.threshold || 80) + "%", next: "the relay's own count for today"};
     case "disk": return {about: "Free space on this Mac's disk; a For You row under " + (c.minFreePct || 10) + "% and " + (c.minFreeGB || 20) + " GB free", next: "the free space of the disk the bridge runs on"};

@@ -3284,6 +3284,15 @@
      "on": false
     },
     {
+     "id": "stories",
+     "label": "Stories",
+     "everySec": 300,
+     "nextAt": 1800000000000,
+     "state": "off",
+     "by": "bridge",
+     "on": false
+    },
+    {
      "id": "minutes",
      "label": "Actions minutes",
      "everySec": 3600,
@@ -3352,6 +3361,11 @@
    },
    {
     "id": "changes",
+    "tone": "off",
+    "error": null
+   },
+   {
+    "id": "stories",
     "tone": "off",
     "error": null
    },

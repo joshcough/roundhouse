@@ -31,7 +31,7 @@ export const LOCAL_ADDONS_DIR = "local-addons";
 // reads server.mjs and fails when a core route is missing here).
 // States: ready · not-installed · installing · update · off · error (bridge/addon-jobs.mjs adds the middle two).
 export const CORE_ROUTES = ["addons", "agents", "ai-session", "apns", "app-key", "app-state", "asks", "asks-gone", "backup", "backups", "board", "bridge", "changes", "chat",
-  "deploy", "desk", "doctor", "grants", "images", "inbox", "jira", "jobs", "models", "peer", "phone", "questions", "session", "sessions", "shot", "status", "stems", "takes",
+  "deploy", "desk", "doctor", "grants", "images", "inbox", "jira", "jobs", "models", "peer", "phone", "questions", "session", "sessions", "shot", "status", "stems", "stories", "takes",
   "terminal", "terminal-prefs", "todos", "usage", "watchers"];
 const ACTIONS = ["install", "update", "uninstall", "check"];
 const SETTING_TYPES = ["bool", "seconds", "choice"];

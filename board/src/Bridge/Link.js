@@ -175,7 +175,7 @@ export function addressOf(raw) {
 // ---- the app's route check (BoardRelay.refusal; bridge/board.mjs APP_BOARD_ROUTES + BOARD_ID_ROUTES): a call the
 // board may not make is refused here and sent nowhere. Held to tests/fixtures/parity/app-board-routes.json.
 export const ROUTES = new Set([
-  "GET /v1/agents", "GET /v1/todos", "GET /v1/todos/graph", "GET /v1/changes", "GET /v1/jira", "GET /v1/status", "GET /v1/board/thread",
+  "GET /v1/agents", "GET /v1/todos", "GET /v1/todos/graph", "GET /v1/changes", "GET /v1/jira", "GET /v1/stories", "GET /v1/status", "GET /v1/board/thread",
   "POST /v1/terminal", "POST /v1/inbox/react", "POST /v1/shot", "POST /v1/todos/seen", "GET /v1/bridge/settings", "GET /v1/watchers", "GET /v1/addons",
 ]);
 export const ID_ROUTES = [

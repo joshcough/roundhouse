@@ -11,7 +11,10 @@
 //   editOnRead: {ref, at, body}   someone else edits that issue: just before its `at`-th single read is answered, its body is `body`
 //   loseWrites: n           the next n body writes are answered but not kept
 //   pageSize: n             issues per page of a list (default 100)
-//   pinFails: true}
+//   pinFails: true
+//   refuseComments: true    a new comment is refused (502)}
+// The poll's list (StoriesFeed) also carries each issue's comments (a comment with an `id` gets a databaseId, a url and an
+// author) and `mentions`: the pull requests that mention the issue ([{number, url, state, headRefName, authorAssociation, body}]).
 // seedState() builds a state from tests/fixtures/stories-seed.json.
 import fs from "node:fs";
 import path from "node:path";
@@ -63,7 +66,8 @@ function main(argv) {
     const blocking = state.issues.filter(x => x.blockedBy.some(r => r.toLowerCase() === key(i.repo, i.number)));
     return {...dep(i), body: i.body, stateReason: i.stateReason, url: `https://github.com/${i.repo}/issues/${i.number}`, createdAt: i.createdAt, updatedAt: i.createdAt, closedAt: i.closedAt,
       blockedBy: {nodes: by.map(dep)}, blocking: {nodes: blocking.map(dep)}, closedByPullRequestsReferences: {nodes: i.prs},
-      ...(withComments ? {comments: {nodes: i.comments}} : {})};
+      ...(withComments ? {comments: {nodes: i.comments.map(c => ({...c, ...(c.id ? {databaseId: c.id, url: `https://github.com/${i.repo}/issues/${i.number}#issuecomment-${c.id}`, author: {login: c.login || "owner"}} : {})}))}} : {}),
+      ...(withComments === "feed" ? {timelineItems: {nodes: (i.mentions || []).map(source => ({source}))}} : {})};
   };
   if (args[0] !== "api") refuse(400, "the fake gh only knows `gh api`");
 
@@ -76,10 +80,10 @@ function main(argv) {
     if (!repo) refuse(404, `Could not resolve to a Repository with the name '${vars.owner}/${vars.name}'.`);
     const head = {nameWithOwner: repo, isPrivate: !!state.repos[repo].private};
     if (name === "StoryRepo") out({data: {repository: head}});
-    if (name === "StoriesList") {
+    if (name === "StoriesList" || name === "StoriesFeed") {
       const all = state.issues.filter(i => i.repo === repo && i.labels.includes(vars.label)).sort((a, b) => a.createdAt.localeCompare(b.createdAt) || a.number - b.number);
       const size = state.pageSize || 100, from = vars.after ? +vars.after : 0, page = all.slice(from, from + size);
-      out({data: {repository: {...head, issues: {pageInfo: {hasNextPage: from + size < all.length, endCursor: String(from + size)}, nodes: page.map(i => node(i, false))}}}});
+      out({data: {repository: {...head, issues: {pageInfo: {hasNextPage: from + size < all.length, endCursor: String(from + size)}, nodes: page.map(i => node(i, name === "StoriesFeed" ? "feed" : false))}}}});
     }
     if (name === "StoryOne") {
       const i = find(repo, +vars.number);
@@ -118,7 +122,7 @@ function main(argv) {
       if (body.state === "closed") { i.state = "CLOSED"; i.stateReason = body.state_reason === "not_planned" ? "NOT_PLANNED" : "COMPLETED"; i.closedAt = now(); }
       out({number: i.number});
     }
-    if (sub === "comments" && method === "POST") { i.comments.push({body: body.body, createdAt: now(), authorAssociation: state.commentAs || "OWNER"}); out({id: 1}); }
+    if (sub === "comments" && method === "POST") { if (state.refuseComments) refuse(502, "Bad Gateway"); const id = 9000 + (state.commentSeq = (state.commentSeq || 0) + 1); i.comments.push({id, body: body.body, createdAt: now(), authorAssociation: state.commentAs || "OWNER"}); out({id}); }
     if (sub === "dependencies/blocked_by" && method === "POST") {
       const b = state.issues.find(q => q.id === body.issue_id);
       if (state.refuseDeps || !b) refuse(state.refuseDeps ? 404 : 422, state.refuseDeps ? "Not Found" : "Validation Failed");

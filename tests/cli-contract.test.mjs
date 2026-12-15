@@ -56,6 +56,7 @@ test("contract: each command in the table sends exactly its request, text before
   const png = file("shot.png", Buffer.from("89504e470d0a1a0a", "hex"));
   const todoSync = file("todos.json", JSON.stringify({source: "issue", repos: ["r"], rows: []}));
   const changeSync = file("changes.json", JSON.stringify([{id: "r!1", state: "open"}]));
+  const storiesSync = file("stories.json", JSON.stringify({repos: [{repo: "o/r"}], order: null, stories: [], errors: []}));
   const jiraSync = file("jira.json", JSON.stringify({host: "h", lists: [{name: "A", jql: "x", rows: []}]}));
   const REMIND = ["GET", "/v1/todos", null]; // --say / --done / --agent-done without --closes print the open for-claude rows
   const tick = id => ["POST", "/v1/todos/" + id + "/action", {action: "done", force: true}];
@@ -117,6 +118,8 @@ test("contract: each command in the table sends exactly its request, text before
     ["--changes-names", ["--changes-names", "--one", "PR", "--many", "PRs"], [["POST", "/v1/changes", {names: {one: "PR", many: "PRs"}}]]],
     ["--change-filters", ["--change-filters", "--json", "--change-list"], [["GET", "/v1/changes", null]]], // the poll's read (should-fix 3)
     ["--change-filters", ["--change-filters", "--ignore-add", "a", "--ignore-add", "b", "--max-age-days", "30"], [["POST", "/v1/changes/filters", {ignoreAdd: ["a", "b"], maxAgeDays: 30}]]],
+    ["--todo-story", ["--todo-story", "3", "o/r#12"], [["POST", "/v1/todos/3/action", {action: "story", story: "o/r#12"}]]],
+    ["--stories-sync-file", ["--stories-sync-file", storiesSync, "--json"], [["POST", "/v1/stories", {repos: [{repo: "o/r"}], order: null, stories: [], errors: []}]]],
     ["--jira-sync-file", ["--jira-sync-file", jiraSync], [["POST", "/v1/jira", {host: "h", lists: [{name: "A", jql: "x", rows: []}]}]]],
     ["--jira-clear", ["--jira-clear"], [["POST", "/v1/jira", {clear: true}]]],
     ["--service-beat", ["--service-beat", "--label", "CI failures", "ci-watch", "--every", "300"], [["POST", "/v1/watchers", {id: "ci-watch", label: "CI failures", everySec: 300}]]],

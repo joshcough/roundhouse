@@ -2,7 +2,7 @@
 
 An app records the dictation it already taps, uploads the clip when the user stops, and gets Whisper's text back.
 This replaces Apple's on-device text. The engine is whisper.cpp's `whisper-server` with `ggml-large-v3-turbo` and
-Silero voice detection, running on the Mac that runs the bridge. Code: `bridge/transcribe.mjs`.
+Silero voice detection, running on the Mac that runs the bridge. Code: `bridge/addons/dictation/` (an add-on: docs/add-ons.md).
 
 **Privacy:** the voice goes only to your own Mac, over the same tailnet/token gate as every other bridge route.
 Nothing is sent anywhere else. Clips are not kept unless you turn that on (see below).
@@ -25,7 +25,8 @@ It then downloads into `~/.roundhouse-bridge/transcribe/` (folder mode 0700):
 | `ggml-silero-v5.1.2.bin` (huggingface.co/ggml-org/whisper-vad) | 885,098 B | `29940d98…a2cf` |
 
 The `--q5` model's sha256 is not pinned. It is read from the Hugging Face file listing and checked against that.
-The script also creates `words.txt` if it is missing. Then restart the bridge. Without the install, `/v1/jobs` says
+The script also creates `words.txt` if it is missing. The bridge finds the engine on the next request (no restart).
+Without the install, `/v1/jobs` says
 `transcribe: false`, the route answers 503, and apps keep Apple's text.
 
 `installed()` is true when the binary, the model and the VAD model all exist. With no `BRIDGE_TRANSCRIBE_*` env set,
@@ -99,7 +100,9 @@ is the real measurement.
 
 ## Clips (off by default)
 
-Set `BRIDGE_TRANSCRIBE_KEEP=<n>` (for example 50, in the bridge's launchd plist) to keep clips for the bench. Other
+To keep clips for the bench, change the Dictation add-on's "Clips kept for the bench" setting
+(`POST /v1/addons/dictation {"keep": 50}`, docs/add-ons.md; it applies at once), or set `BRIDGE_TRANSCRIBE_KEEP=<n>` in the
+bridge's launchd plist, which wins and locks the setting. Other
 people's bridges keep nothing.
 
 - After a transcription, the clip waits in `<dir>/clips/pending/<id>.wav` + `.json`. The JSON holds Apple's text,

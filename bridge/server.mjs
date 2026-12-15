@@ -373,7 +373,6 @@ import {stripReceipt} from "./receipt.mjs";
 import {runFeedback} from "./feedback.mjs";
 import {cliParse, cliHelp, cliWords, CliError} from "./cli.mjs";
 import {worktreeCleanup, worktreeProtected, worktreeSweep, worktreeSweepText} from "./worktrees.mjs";
-import {createTranscribe} from "./transcribe.mjs";
 import {createParts} from "./parts.mjs";
 import {createAwake, awakeSetting, awakeRowCounts} from "./awake.mjs";
 import {boardKeyAt, rotateBoardKeySetting, keyEquals, BOARD_FILES, boardFileHeaders, staticError, isForeignNavigation, OPEN_PAGE, isDocumentLoad, fillKey, boardRouteOk, keyedHeaderError, boardAppOf, BOARD_BODY_MAX, boardMessage, rateGate, boardThread, originOf, isIpHost, boardLocalRedirect, tickText, boardTodoAction, boardAnswer, boardReact, buildReader, BOARD_SHOT_MAX, BOARD_SHOTS_PER_MIN, boardShotType, BOARD_TICKS_PER_MIN, BOARD_ANSWERS_PER_MIN, BOARD_REACTS_PER_MIN, INBOX_REACTS_PER_MIN, APP_BOARD_HEADER, appBoardHeaderError, appBoardRouteOk, appNativeRelayRouteOk, appBoardAppOf, servedQuote} from "./board.mjs";
@@ -2153,16 +2152,6 @@ const asksWaiters = new Set(); // long-polls parked on GET /v1/asks/:id?wait=N: 
 const APNS_REGISTER_MAX = 4 * 1024; // a registration is four short strings; 413 past this
 const apns = createApns({dir: process.env.BRIDGE_APNS_DIR || path.join(STATE_DIR, "apns"), hosts: process.env.BRIDGE_APNS_TEST_HOST ? {development: process.env.BRIDGE_APNS_TEST_HOST, production: process.env.BRIDGE_APNS_TEST_HOST} : undefined, badge: () => pushBadge(), badgeGapMs: +process.env.BRIDGE_BADGE_GAP_MS || undefined}); // BRIDGE_BADGE_GAP_MS: tests only // push for new cards; key in <state>/apns/ (docs/apns.md)
 const ASKS_LOG = path.join(STATE_DIR, "asks.jsonl"); // a log only, never read back
-// Dictation on the Mac (bridge/transcribe.mjs, docs/transcribe.md): whisper.cpp's whisper-server + models from
-// bridge/transcribe/install.sh under <state>/transcribe/. BRIDGE_TRANSCRIBE_BIN=node + _SCRIPT is the tests' fake.
-const TRANSCRIBE_DIR = process.env.BRIDGE_TRANSCRIBE_DIR || path.join(STATE_DIR, "transcribe");
-const transcribe = createTranscribe({dir: TRANSCRIBE_DIR, bin: process.env.BRIDGE_TRANSCRIBE_BIN === "node" ? process.execPath : process.env.BRIDGE_TRANSCRIBE_BIN || undefined,
-  script: process.env.BRIDGE_TRANSCRIBE_SCRIPT || null, model: process.env.BRIDGE_TRANSCRIBE_MODEL || undefined, vadModel: process.env.BRIDGE_TRANSCRIBE_VAD || undefined,
-  keep: +process.env.BRIDGE_TRANSCRIBE_KEEP || 0, idleMs: +process.env.BRIDGE_TRANSCRIBE_IDLE_MS || undefined, timeoutMs: +process.env.BRIDGE_TRANSCRIBE_TIMEOUT_MS || 0,
-  max: +process.env.BRIDGE_TRANSCRIBE_MAX || undefined, convert: process.env.BRIDGE_TRANSCRIBE_CONVERT || undefined, policy: process.env.BRIDGE_TRANSCRIBE_POLICY || null});
-transcribe.startupCleanup(); setInterval(() => transcribe.sweep(), 3600e3).unref();
-process.once("exit", () => transcribe.stop("bridge exit")); // the warm engine holds 1.6 GB; never leave it behind
-for (const sig of ["SIGTERM", "SIGINT", "SIGHUP"]) if (!process.listenerCount(sig)) process.once(sig, () => { transcribe.stop("bridge " + sig); process.exit(128 + os.constants.signals[sig]); });
 // Write part (optional; bridge/parts.mjs, docs/parts.md): the note model (bridge/parts/note_model.py, engine from
 // bridge/parts/install.sh → <state>/parts/engine.json) or a one-shot Claude child writes takes of one part.
 // BRIDGE_PARTS_DIR/_PY/_SCRIPT point elsewhere (tests: node + a fake runner); the Agents row is applied in process.
@@ -2175,7 +2164,7 @@ const parts = createParts({dir: PARTS_DIR, engineFile: path.join(PARTS_DIR, "eng
   amtTakeMs: +process.env.BRIDGE_PARTS_TAKE_MS || undefined, claudeMs: partsClaudeMs ? {sonnet: partsClaudeMs, opus: partsClaudeMs, fable: partsClaudeMs} : undefined});
 parts.startupCleanup(); parts.sweep(); setInterval(() => parts.sweep(), 3600e3).unref();
 // Add-ons (bridge/addons.mjs, docs/add-ons.md): optional features, each a folder with addon.json + addon.mjs under
-// bridge/addons/, loaded into this process and listed at GET /v1/addons. BRIDGE_ADDONS_DIRS (folders of add-on folders,
+// bridge/addons/ (Dictation: bridge/addons/dictation/), loaded into this process and listed at GET /v1/addons. BRIDGE_ADDONS_DIRS (folders of add-on folders,
 // ":" between them) adds more: the tests' fixture add-on. The code is imported, so the list is ready a moment after start:
 // every request waits for addonsReady.
 const addons = createAddons({stateDir: STATE_DIR, log: m => console.log(m),
@@ -2183,7 +2172,10 @@ const addons = createAddons({stateDir: STATE_DIR, log: m => console.log(m),
   base: {json, claude: {bin: CLAUDE_BIN, ok: () => claudeOk, childEnv}, agentEvent: body => { const box = agentsLoad(AGENTS_FILE); agentsSweep(box); agentsApply(box, body); saveAgents(box); }, sysOf: id => profile.sys && profile.sys[id] || undefined}});
 const addonsReady = addons.load().then(() => { addons.startupCleanup(); addons.sweep(); }).catch(err => console.error("add-ons: " + (err.stack || err.message)));
 setInterval(() => addons.sweep(), 3600e3).unref();
-process.once("exit", () => addons.stop("bridge exit"));
+process.once("exit", () => addons.stop("bridge exit")); // Dictation's warm engine holds 1.6 GB; never leave it behind
+for (const sig of ["SIGTERM", "SIGINT", "SIGHUP"]) if (!process.listenerCount(sig)) process.once(sig, () => { addons.stop("bridge " + sig); process.exit(128 + os.constants.signals[sig]); });
+// Dictation (bridge/addons/dictation/, docs/transcribe.md) is an add-on; GET /v1/status keeps its `transcribe` field.
+const transcribeStatus = () => ({installed: false, warm: false, busy: 0, queued: 0, keep: 0, ...(addons.extra("dictation") || {}), ...(addons.installed("dictation") ? {} : {installed: false})});
 // Watchers (bridge/watchers.mjs, phase 3): the bridge runs each watcher that is on in <state>/watchers.json (CI failures,
 // issues and plans) as one niced `--once` pass on its interval, one at a time. The child gets this bridge's address and
 // state folder in its environment (nothing copied from a shell). Three failed passes in a row → one For You row, ticked
@@ -2544,7 +2536,7 @@ function bridgeRestart(who) {
   console.log(`bridge: restarting (from the ${who}); ${SUPERVISOR} starts it again`);
   asksLog({ev: "restart", who});
   return {status: 200, body: {restarting: true, by: SUPERVISOR}, after: () => setTimeout(() => {
-    try { transcribe.stop("bridge restart"); } catch { /* going anyway */ }
+    try { addons.stop("bridge restart"); } catch { /* going anyway */ }
     try { server.close(); } catch { /* going anyway */ }
     process.exit(RESTART_EXIT);
   }, +process.env.BRIDGE_RESTART_DELAY_MS || 400)};
@@ -3732,8 +3724,7 @@ const server = http.createServer(async (req, res) => {
   if (!authorized(req)) return json(res, 401, {error: {message: "this bridge wants its token"}});
   if (req.method === "GET" && url.pathname === "/v1/models") { const {models} = await listModels(); return json(res, 200, {object: "list", data: models}); }
   await addonsReady;
-  if (req.method === "GET" && url.pathname === "/v1/jobs") return json(res, 200, {ok: true, running: [...jobs.values()].filter(j => j.status === "running").length, inbox: true, terminal: true, terminalLive: terminalReachable(), desk: true, sessions: true, transcribe: transcribe.installed(), parts: parts.installed(), addons: addons.states()});
-  if (url.pathname.startsWith("/v1/transcribe") && await transcribe.handle(req, res, url, {json})) return; // POST /v1/transcribe, /v1/transcribe/:id/sent
+  if (req.method === "GET" && url.pathname === "/v1/jobs") return json(res, 200, {ok: true, running: [...jobs.values()].filter(j => j.status === "running").length, inbox: true, terminal: true, terminalLive: terminalReachable(), desk: true, sessions: true, transcribe: addons.installed("dictation"), parts: parts.installed(), addons: addons.states()});
   if ((url.pathname === "/v1/parts" || url.pathname.startsWith("/v1/parts/")) && await parts.handle(req, res, url, {json, waitMax: req.phoneRpc ? 10 : 30})) return; // Write part: /v1/parts, /v1/parts/:id[/kept]
   if (await addons.handle(req, res, url, {json, waitMax: req.phoneRpc ? 10 : 30})) return; // an add-on's own routes (bridge/addons.mjs)
   if (url.pathname === "/v1/addons") { // Settings > Add-ons: the list, for the boards and any caller with the bridge's token
@@ -4591,7 +4582,7 @@ const server = http.createServer(async (req, res) => {
       if (deployHold && Date.now() - deployHoldAt > 60 * 60 * 1000) { deployHold = false; deployHoldAt = 0; } // a hold nobody released: report it over on its own after 60 min
       const deployInMs = Math.max(0, deployUntil - Date.now()), deployMine = !deployApp || deployApp === app; // another app's install: not this one's countdown
       const watcher = watcherInfo(), offRefusal = approvalsOffRefusal(), phoneSt = PHONE ? PHONE.status() : null;
-      return json(res, 200, {now: box.now, recent: box.recent, terminal: true, terminalLive: terminalReachable(app), desk: true, deskLive: terminalReachable(FRONT_DESK), aiLive: aiListening(aiStateOf()), aiState: aiStateOf(), aiText: aiText(aiStateOf()), aiSeenAt: aiSeenAt || null, watcher, notices: stampNotices(noticesOf({aiState: aiStateOf(), watcher, approvalsOffRefusal: offRefusal, usage: phoneSt && phoneSt.usage})), asks: openAsks(), cards: openCards(), badge: pushBadge(), decisions: DECIDE_ADDR ? "tailnet" : "off", approvals: approvalsSetting(), ...(offRefusal ? {approvalsOffRefusal: true} : {}), ...(MAC_CONFIRM && !req.appBoard ? {macConfirm: true} : {}), ...(phoneSt && req.board ? {phone: phoneSt} : {}), ...(req.board && compactStatus() ? {compact: compactStatus()} : {}), appBoard: BOARD_ON && !hostError(req), ...(DECIDE_ADDR ? {decideUrl: `http://${DECIDE_ADDR[1]}:${DECIDE_ADDR[2]}`} : {}), sessions: true, quota: lastQuota, transcribe: transcribe.statusField(), awake: awake.status(), ...(deployMine && deployInMs ? {deployInMs} : {}), ...(deployMine && deployHold ? {deployHold: true} : {})});
+      return json(res, 200, {now: box.now, recent: box.recent, terminal: true, terminalLive: terminalReachable(app), desk: true, deskLive: terminalReachable(FRONT_DESK), aiLive: aiListening(aiStateOf()), aiState: aiStateOf(), aiText: aiText(aiStateOf()), aiSeenAt: aiSeenAt || null, watcher, notices: stampNotices(noticesOf({aiState: aiStateOf(), watcher, approvalsOffRefusal: offRefusal, usage: phoneSt && phoneSt.usage})), asks: openAsks(), cards: openCards(), badge: pushBadge(), decisions: DECIDE_ADDR ? "tailnet" : "off", approvals: approvalsSetting(), ...(offRefusal ? {approvalsOffRefusal: true} : {}), ...(MAC_CONFIRM && !req.appBoard ? {macConfirm: true} : {}), ...(phoneSt && req.board ? {phone: phoneSt} : {}), ...(req.board && compactStatus() ? {compact: compactStatus()} : {}), appBoard: BOARD_ON && !hostError(req), ...(DECIDE_ADDR ? {decideUrl: `http://${DECIDE_ADDR[1]}:${DECIDE_ADDR[2]}`} : {}), sessions: true, quota: lastQuota, transcribe: transcribeStatus(), awake: awake.status(), ...(deployMine && deployInMs ? {deployInMs} : {}), ...(deployMine && deployHold ? {deployHold: true} : {})});
     } // terminal/sessions/quota: gates a client's Terminal UI, Compact button, usage line, and plan-quota chip
     if (req.method === "POST") {
       let b; try { b = JSON.parse(await readBody(req)); } catch (err) { return json(res, 400, {error: {message: "bad JSON"}}); }
@@ -4832,6 +4823,7 @@ else if (opts.MAC_CONFIRM) console.log("decisions: --mac-confirm ignored: the we
 
 if (PEER_HEADER) console.error(`WARNING: BRIDGE_TESTS_PEER_HEADER=${PEER_HEADER}: every caller's address (decisions, "this Mac", the board) comes from a header any client can send. Tests only: unset it.`);
 server.listen(PORT, HOST, async () => {
+  await addonsReady;
   todosStartupSweep();
   const {models} = await listModels();
   console.log(`${profile.label || "roundhouse"}: http://${HOST}:${PORT}` + (TOKEN ? (TOKEN_SCOPE === "remote" ? " (token required from other machines)" : " (token required)") : "") +
@@ -4844,7 +4836,7 @@ server.listen(PORT, HOST, async () => {
     `\n  jobs:        ${JOBS_DIR}, kept ${KEEP_MS / 3600000}h after fetch` +
     `\n  takes:       ${TAKES_DIR} (PUT /v1/takes/<app>/<id>/<name>, never pruned)` +
     `\n  parts:       ${PARTS_DIR} (note model ${parts.installed() ? "installed" : "NOT installed: bridge/parts/install.sh"}; Claude writers ${claudeOk ? "yes" : "no"})` +
-    `\n  transcribe:  ${TRANSCRIBE_DIR} (${transcribe.installed() ? "engine installed" + (transcribe.statusField().keep ? ", keeps " + transcribe.statusField().keep + " clips" : "") : "NOT installed: bridge/transcribe/install.sh"})` +
+    addons.list().map(e => { try { const b = e.inst && typeof e.inst.banner === "function" && e.inst.banner(); return b ? `\n  ${(b[0] + ":").padEnd(12)} ${b[1]}` : ""; } catch { return ""; } }).join("") +
     `\n  sessions:    ${SESSIONS_FILE} (one Claude Code session per chat) · inbox: ${INBOX_FILE} (--say "text")`);
 });
 return server;

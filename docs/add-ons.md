@@ -58,12 +58,13 @@ What `create` returns:
 | `handle(req, res, url, {json, waitMax})` | Required. Answers a request under one of its routes; resolves `true` when it answered. The bridge has already checked its token. A throw is answered as 500. |
 | `status()` | Required, cheap (called per request). `{installed, assets: [{id, label, path, present}], extra}`. |
 | `startupCleanup()`, `sweep()`, `stop(why)` | Optional: once at start, once an hour, and when the bridge exits or the add-on is turned off. |
+| `banner()` | Optional: `[label, text]`, one line of the bridge's startup text. |
 
 ## Where things live
 
 | What | Where |
 |---|---|
-| Built-in add-ons | `bridge/addons/<id>/` |
+| Built-in add-ons | `bridge/addons/<id>/`. Today: Dictation, `bridge/addons/dictation/` (docs/transcribe.md). |
 | Which are on, and their settings | `<state>/addons.json` (mode 0600): `{"addons": {"echo": {"on": true, "settings": {"loud": true}}}}` |
 | An add-on's own data | `<state>/<dataDir>/` |
 

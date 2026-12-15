@@ -45,3 +45,21 @@ test("a broken add-on leaves the bridge up: state error with the reason, its rou
   const no = await b.keyed("POST", "/v1/addons/echo", {loud: false});
   assert.deepEqual([no.status, /BRIDGE_ECHO_LOUD/.test(no.json.error.message)], [409, true]);
 });
+
+test("Dictation is a built-in add-on: listed, its route mounted, off answers 503 like not installed, and its keep setting is live (BRIDGE_TRANSCRIBE_KEEP locks it)", async t => {
+  const b = await addonsBridge(t, {dirs: []});
+  const d = await b.addon("dictation", b.keyed);
+  assert.deepEqual([d.name, d.source, d.state, d.routes, d.loaded], ["Dictation", "builtin", "not-installed", ["/v1/transcribe"], true]);
+  assert.deepEqual(d.assets.map(a => a.id), ["engine", "model", "vad"]);
+  assert.deepEqual(d.settings.map(s => [s.key, s.value, s.locked]), [["keep", 0, false]]);
+  assert.ok(d.dataDir.endsWith("/state/transcribe"), d.dataDir);
+  const H = {"x-nr-app": "chat", "content-type": "application/x-nr-dictation"};
+  assert.equal((await b.req("POST", "/v1/transcribe", H)).status, 503);
+  assert.equal((await b.keyed("POST", "/v1/addons/dictation", {keep: 50})).json.addon.settings[0].value, 50);
+  assert.equal((await b.req("GET", "/v1/status?app=chat")).json.transcribe.keep, 50, "applied without a restart");
+  assert.equal((await b.keyed("POST", "/v1/addons/dictation", {on: false})).json.addon.state, "off");
+  const off = await b.req("POST", "/v1/transcribe", H);
+  assert.deepEqual([off.status, off.json.install], [503, true]);
+  const locked = await addonsBridge(t, {dirs: [], env: {BRIDGE_TRANSCRIBE_KEEP: "20"}});
+  assert.deepEqual((await locked.addon("dictation")).settings.map(s => [s.value, s.locked]), [[20, true]]);
+});

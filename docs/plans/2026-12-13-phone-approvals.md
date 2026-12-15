@@ -1,6 +1,6 @@
 # Plan: phone approvals over an internet relay (and a channel for more)
 
-Status: reviewed (one security reviewer, 2026-12-13); the review's changes are folded in and listed at the end. Goal: answer a worker's permission prompt from the iPhone when the Mac cannot run
+Status: done (built 2026-12-13 and 2026-12-14, the app over the relay included). The reference is docs/phone-approvals.md; this file is the design record. Goal: answer a worker's permission prompt from the iPhone when the Mac cannot run
 Tailscale (it is already on another VPN), so phone and bridge cannot reach each other directly. Both talk OUT to a
 relay on the internet. Approvals ship first; the same channel must later carry chat, notes and to-dos, because for a
 Mac like that the relay is the phone's ONLY way to the bridge.

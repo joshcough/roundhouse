@@ -89,7 +89,7 @@ final class MacShellTests: XCTestCase {
 }
 
 /// One HTML page for any nr-test:// URL.
-private final class PageScheme: NSObject, WKURLSchemeHandler {
+final class PageScheme: NSObject, WKURLSchemeHandler {
     let html: Data
     init(_ html: String) { self.html = Data(html.utf8) }
     func webView(_ webView: WKWebView, start task: WKURLSchemeTask) {
@@ -101,7 +101,7 @@ private final class PageScheme: NSObject, WKURLSchemeHandler {
     func webView(_ webView: WKWebView, stop task: WKURLSchemeTask) {}
 }
 
-private final class LoadWait: NSObject, WKNavigationDelegate {
+final class LoadWait: NSObject, WKNavigationDelegate {
     let done: () -> Void
     init(_ done: @escaping () -> Void) { self.done = done }
     func webView(_ webView: WKWebView, didFinish navigation: WKNavigation!) { done() }

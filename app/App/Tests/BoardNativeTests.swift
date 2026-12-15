@@ -260,11 +260,24 @@ final class BoardNativeTests: XCTestCase {
     }
 
     func testTheLaneScriptsMoveARealPage() async throws {
-        let web = WKWebView(frame: CGRect(x: 0, y: 0, width: 200, height: 200))
-        web.loadHTMLString("<html><body></body></html>", baseURL: URL(string: "https://example.invalid/board/"))
-        for _ in 0..<50 where web.isLoading { try await Task.sleep(for: .milliseconds(100)) }
+        // As MacShellTests.testScriptsRunInAPage (to-do #316): the page comes from a scheme handler, the test waits for the
+        // load to finish, and the hash is polled. It used to be loadHTMLString with an unreachable https base and at most
+        // 5 s of isLoading: on a slow CI simulator the script ran before the page was there, and the hash stayed "".
+        let config = WKWebViewConfiguration()
+        config.setURLSchemeHandler(PageScheme("<!doctype html><body></body>"), forURLScheme: "nr-test")
+        let web = WKWebView(frame: CGRect(x: 0, y: 0, width: 200, height: 200), configuration: config)
+        let done = expectation(description: "loaded")
+        let nav = LoadWait { done.fulfill() }
+        web.navigationDelegate = nav
+        web.load(URLRequest(url: URL(string: "nr-test://board/")!))
+        await fulfillment(of: [done], timeout: 60)
         _ = try await web.evaluateJavaScript(ShellRouter.script(.lane("mrs")) + ";0")
-        let hash = try await web.evaluateJavaScript("location.hash") as? String
+        var hash: String?
+        for _ in 0..<40 {
+            hash = try await web.evaluateJavaScript("location.hash") as? String
+            if hash == "#/mrs" { break }
+            try await Task.sleep(for: .milliseconds(50))
+        }
         XCTAssertEqual(hash, "#/mrs")
     }
 }

@@ -1,0 +1,1 @@
+- The app's lane-script test (BoardNativeTests) waits for its page to load and polls the hash, like the to-do script's test, instead of giving a blank page 5 seconds: it failed on a slow CI simulator.

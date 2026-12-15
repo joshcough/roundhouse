@@ -733,8 +733,10 @@ function placeRow(box, dir) {
 // --agent-step / --agent-steps the hook sees in a worker's Bash is noted here {agentId, session, kind, n, undo, at}, and
 // the CLI's own request (which knows only its session) is matched to it: one agent made that call -> its row, and the
 // note is used up; none -> refused; several -> never a guess (agentsSelf). Kept AGENT_HOOK_TICK_MS (a tick at the end of a
-// long command); a steps list, which the hook cannot apply itself, only AGENT_CALL_STEPS_MS.
-export const AGENT_HOOK_TICK_MS = 2 * 60 * 1000;
+// long command); a steps list, which the hook cannot apply itself, only AGENT_CALL_STEPS_MS. A command with several
+// ticks has one note for each (to-do #819: only the first was noted, so the others were refused).
+export const AGENT_HOOK_TICK_MS = 11 * 60 * 1000; // a tick chained after a whole test run: a foreground command may run 10 minutes (to-do #819; was 2)
+const AGENT_TICKS_MAX = 20;
 export const AGENT_CALL_STEPS_MS = 20 * 1000;
 const AGENT_CALLS_MAX = 60;
 const callLife = c => c.kind === "steps" ? AGENT_CALL_STEPS_MS : AGENT_HOOK_TICK_MS;
@@ -784,7 +786,7 @@ export function agentsSelf(box, body, now = Date.now()) {
   }
   if (!ID_RE.test(String(body.session == null ? "" : body.session))) throw new AgentError("--self works only in a worker's own Bash (no CLAUDE_CODE_SESSION_ID here); nothing was changed. Pass the row id: " + again, 409);
   const cs = callsFor(box, body, now);
-  if (!cs.length) throw new AgentError("--self cannot tell which agent is calling: the hook noted no such call by a worker of this session, so nothing was changed (never a guess). Only a worker's own Bash can use --self, as a plain command (node <path>/bridge.mjs " + (event === "step" ? "--agent-step --self " + String(body.n).slice(0, 4) : "--agent-steps --self ...") + "). Run it once more; if it is refused again, skip it and say so in your report (or pass the row id: " + again + ")", 409);
+  if (!cs.length) throw new AgentError("--self cannot tell which agent is calling: the hook noted no such call by a worker of this session, so nothing was changed (never a guess). Only a worker's own Bash can use --self, with the words written out in the command itself (node <path>/bridge.mjs " + (event === "step" ? "--agent-step --self " + String(body.n).slice(0, 4) : "--agent-steps --self ...") + "; anywhere in the command, but the number not from a variable, a loop or a script). Run it once more; if it is refused again, skip it and say so in your report (or pass the row id: " + again + ")", 409);
   if (cs.length === 1) {
     const row = selfRow(box, cs[0].agentId);
     callUse(box, cs[0]);
@@ -807,10 +809,12 @@ function actPlaceStep(box, a, ev, now) {
     if (!a.worktree && !a.placeOff) changed = setPlace(a, {worktree: w, ...(pl.branch ? {branch: String(pl.branch)} : {})}) || changed;
     else changed = addAlt(a, w) || changed;
   }
-  const st = ev.step && typeof ev.step === "object" ? ev.step : null;
-  const n = st ? Number(st.n) : 0;
   const me = String(ev.agentId == null ? "" : ev.agentId), session = ID_RE.test(String(ev.session || "")) ? String(ev.session) : String(a.session || "");
-  if (st && Number.isInteger(n) && n >= 1 && n <= STEPS_MAX && !a.task) {
+  // every tick the hook found in the command (to-do #819): `step`, then `moreSteps` for a command that makes several
+  const sts = [ev.step, ...(Array.isArray(ev.moreSteps) ? ev.moreSteps.slice(0, AGENT_TICKS_MAX) : [])].filter(x => x && typeof x === "object");
+  for (const st of sts) {
+    const n = Number(st.n);
+    if (!(Number.isInteger(n) && n >= 1 && n <= STEPS_MAX && !a.task)) continue;
     const self = st.self === true; // --self names no path: the cwd it ran in says nothing about whose row it is
     const p = cleanWt(st.path), other = !self && p ? placeRow(box, p) : null;
     if (!(other && other !== a && other.id !== a.id) && a.steps && n <= a.steps.length) {

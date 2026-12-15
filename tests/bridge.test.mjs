@@ -2022,7 +2022,10 @@ test("bridge changes privacy: the sentinel word is only in changes.json and GET 
       const body = await (await fetch(B.base + p)).text();
       assert.ok(!body.includes(S), when + ": " + p + " holds the sentinel");
     }
-    for (const f of [...walk(B.jobs), ...walk(apnsDir)]) if (path.basename(f) !== "changes.json") assert.ok(!readFileSync(f).toString("utf8").includes(S), when + ": " + f + " holds the sentinel");
+    for (const f of [...walk(B.jobs), ...walk(apnsDir)]) if (path.basename(f) !== "changes.json") {
+      let text = ""; try { text = readFileSync(f).toString("utf8"); } catch (err) { if (err.code !== "ENOENT") throw err; } // a write's <name>.<pid>.tmp renamed away since the walk
+      assert.ok(!text.includes(S), when + ": " + f + " holds the sentinel");
+    }
     assert.ok(!B.out.includes(S), when + ": the server's output holds the sentinel");
   };
   await check("while waiting");

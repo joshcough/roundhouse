@@ -13,6 +13,11 @@ and `tests/helpers/fake-claude-parts.mjs` (the CLI) — `npm test` needs no Pyth
 
 ## Install (once, on the Mac)
 
+On the Mac's board: **Settings > Add-ons > Write part > Install**. The button says the download size first (about
+3 GB), then shows progress; Cancel stops it and a second Install goes on from where it stopped. The music app can
+start the same install from its own Write part screen when it has the bridge's token (docs/add-ons.md, "Who may start
+an install"). By hand, the same script:
+
 ```sh
 bridge/parts/install.sh --link DIR # point at an existing setup (DIR/venv, DIR/anticipation, DIR/weights/...):
                                    # writes ~/.roundhouse-bridge/parts/engine.json, selftest

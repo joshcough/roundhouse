@@ -1,0 +1,2 @@
+- Settings > Add-ons on the board: each add-on with its switch, whether it is installed, its size on this Mac, and an Install button that says the download size first, then shows a progress bar with Cancel. Check, Update and Remove downloads are there too, a failed install shows its reason and log, and the add-on's settings sit under it. On the app's board the section is read-only with live progress.
+- Dictation and Write part are installed from there (docs/transcribe.md and docs/parts.md say so); the hand scripts still work.

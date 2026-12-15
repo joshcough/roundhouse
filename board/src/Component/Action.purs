@@ -10,6 +10,7 @@ import Component.Dock (Edge, Target)
 import Component.Lanes (Dir, Lane)
 import Component.TodosHelpers (Src, Tab)
 import Data.Maybe (Maybe)
+import Utils.TextSize (TextSize)
 import Web.Event.Event (Event)
 import Web.UIEvent.KeyboardEvent (KeyboardEvent)
 
@@ -95,6 +96,14 @@ data Action
   | WatcherOpen String
   | WatcherClose
   | WatcherCardLoad
+  -- | Settings, Add-ons (to-do #733, docs/add-ons.md): read GET /v1/addons; change one setting of an add-on (its id and
+  -- | {key: value}); start one of its jobs (install | update | check | uninstall | cancel); show or hide a failed
+  -- | job's log; ask before "Remove downloads" (Just the add-on) or take the question away (Nothing)
+  | AddonsLoad
+  | AddonSet String Json
+  | AddonDo String String
+  | AddonLog String
+  | AddonRemoveAsk (Maybe String)
   -- | Settings, Profiles and This device (to-do #352, Bridge.Types.Shell): in the app each goes to the app
   | ProfileUse String -- switch to that profile (the app reloads the board on its bridge)
   | ProfileFormOpen String String -- a form's mode (choose | direct | relay | edit) and the profile it edits ("" to add)
@@ -109,6 +118,7 @@ data Action
   | ProfilePush String Boolean -- a profile's notifications on this device (to-do #329): the app tells that bridge
   | ProfileRoad String String -- a profile's road (to-do #544): auto | direct | relay
   | PrefToggle String Boolean -- one of this device's switches
+  | TextSizePick TextSize -- Settings' Text size (to-do #760)
   | ToggleImage String
   | ShowCards
   -- | Steps 3 to 5 (step 4 of docs/plans/2026-12-11-native-shell.md), the app's bundled board only: Speak / Stop (the

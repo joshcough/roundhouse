@@ -196,6 +196,14 @@ turn on by themselves once what they watch is set up (GitHub owners ticked under
   Reading billing may need more than `gh`'s default login (`gh auth refresh -s user` for your own account; an org's
   needs an owner or billing manager). When GitHub says no, the Settings part says "not available for <owner>: ..."
   once, the owner is not asked again for a day, and it is never a failed pass.
+  **Pause CI while the minutes are used up** (off unless you tick it): a job GitHub refuses to start for billing is a
+  red run and a failure email, though nothing failed. With this on, the watcher sets the Actions variable `CI_PAUSED`
+  to `true` on each private repo of an owner whose minutes are used up (public repos' minutes are free), and back to
+  `false` when they are not (the 1st of the month; a block of an earlier month does not count). It is the one thing
+  this watcher writes to GitHub, with the `repo` scope `gh` already has. Give each workflow job
+  `if: vars.CI_PAUSED != 'true'` (a job that has an `if` already: `vars.CI_PAUSED != 'true' && (...)`): a job skipped
+  that way takes no runner and no minutes, shows grey rather than red and sends no email, and a PR whose checks are
+  all skipped merges on its local tests as before.
 - **Relay usage.** Every 15 minutes, the phone relay's request count for today (the number the usage bars show:
   Cloudflare's own with an Analytics token, else the relay's) against the free plan's 100,000 a day. At the threshold
   (80% by default) one For You row; it ticks itself when the day resets at 00:00 UTC. It makes no request of its own.

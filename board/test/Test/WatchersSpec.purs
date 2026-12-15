@@ -135,7 +135,7 @@ rowPage = parse body >>= decodeWatchersPage
       {"id": "relay", "label": "Relay usage", "everySec": 900, "nextAt": 1800000030000, "state": "off", "by": "bridge", "on": false, "note": "stale"},
       {"id": "disk", "label": "Disk space", "at": 1799999000000, "everySec": 900, "nextAt": 1800000300000, "state": "ok", "by": "bridge", "on": true, "note": "40 GB free (20%)", "open": 0},
       {"id": "worktrees", "label": "Worktree cleanup", "at": 1799999000000, "everySec": 3600, "nextAt": 1800002600000, "state": "ok", "by": "bridge", "on": true, "note": "dry run: would remove 2 (a, b); skipped 3; 2 repos", "open": 0}],
-    "settings": {"minutes": {"on": true, "everySec": 3600, "threshold": 90, "owners": [], "watched": ["me"]},
+    "settings": {"minutes": {"on": true, "everySec": 3600, "threshold": 90, "owners": [], "watched": ["me"], "pause": true},
                  "relay": {"on": false, "everySec": 900, "threshold": 80},
                  "disk": {"on": true, "everySec": 900, "minFreePct": 10, "minFreeGB": 30},
                  "worktrees": {"on": true, "everySec": 3600, "dryRun": true, "stuckDays": 14, "minIdleHours": 2, "repos": [], "roots": ["~/dev"]}},
@@ -165,10 +165,11 @@ settingsSpec = describe "Settings > Watchers (to-do #483)" do
     let p = rowPage
     map (\x -> map _.threshold x.minutes) p `shouldEqual` Just (Just 90.0)
     map (\x -> map _.watched x.minutes) p `shouldEqual` Just (Just [ "me" ])
+    map (\x -> map _.pause x.minutes) p `shouldEqual` Just (Just true)
     map (\x -> map _.minFreeGB x.disk) p `shouldEqual` Just (Just 30.0)
     map (\x -> map _.on x.relay) p `shouldEqual` Just (Just false)
     let f = facts p
-    for' [ "testid=board.watcher.minutes", "testid=board.watcher.relay", "testid=board.watcher.disk", "testid=board.watcherToggle.disk", "testid=board.watcherSet.minutes.threshold", "testid=board.watcherSet.relay.threshold", "testid=board.watcherSet.disk.minFreePct", "testid=board.watcherSet.disk.minFreeGB", "testid=board.watcherMinutesOwner.team", "text=Watching: me (the CI watcher's owners)", "text=not available for me: gh needs the user scope (gh auth refresh -s user)", "text=40 GB free (20%)" ] \x -> elem x f `shouldEqual` true
+    for' [ "testid=board.watcher.minutes", "testid=board.watcher.relay", "testid=board.watcher.disk", "testid=board.watcherToggle.disk", "testid=board.watcherSet.minutes.threshold", "testid=board.watcherPause.minutes", "testid=board.watcherSet.relay.threshold", "testid=board.watcherSet.disk.minFreePct", "testid=board.watcherSet.disk.minFreeGB", "testid=board.watcherMinutesOwner.team", "text=Watching: me (the CI watcher's owners)", "text=not available for me: gh needs the user scope (gh auth refresh -s user)", "text=40 GB free (20%)" ] \x -> elem x f `shouldEqual` true
     elem "testid=board.watcherNote.relay" f `shouldEqual` false
   it "worktree cleanup (to-do #501): the dry run switch, stuck days, where it looks, its last note" do
     let p = rowPage

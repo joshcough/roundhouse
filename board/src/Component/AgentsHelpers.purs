@@ -344,9 +344,11 @@ isJob :: Agent -> Boolean
 isJob a = a.worker /= "agent"
 
 -- | A Job or Workflow row's short status, on its one line: "running · 4m" (elapsed; a Service: "running · up 1h 10m"),
--- | else "done", "failed" or "stopped" with its exit code when it has one ("failed · exit 3").
+-- | else "done", "failed" or "stopped" with its exit code when it has one ("failed · exit 3"). A job at work that
+-- | prints nothing (to-do #750: the bridge serves its `quietSince`): "running · quiet 28m".
 jobStatus :: Number -> Agent -> String
 jobStatus now a
+  | a.show.group == "working", Just q <- a.quietSince = "running · quiet " <> span (now - q)
   | a.show.group /= "finished" = "running · " <> (if a.worker == "service" then "up " else "") <> span (now - a.startedAt) <> (if a.show.kind == "long" then " · may be stuck" else if a.show.kind == "stalled" then " · stuck" else "")
   | otherwise = word <> maybe "" (\e -> " · exit " <> show e) a.exit <> maybe "" (\w -> " · " <> w) a.ended <> maybe "" (\r -> " · ran " <> r) (times 0.0 now a).ran
       where

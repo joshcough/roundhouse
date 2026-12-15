@@ -919,7 +919,59 @@ function lifeOf(box, a, facts) {
 }
 // A job's last sign of life: its start, or the last time its output's last lines changed (task.outAt, agentsTasksPoll);
 // a row from before outAt existed takes its output file's time.
-export const jobLife = a => Math.max(+a.startedAt || 0, a.task ? (a.task.outAt != null ? +a.task.outAt || 0 : +a.task.mtime || 0) : 0);
+export const jobOutLife = a => Math.max(+a.startedAt || 0, a.task ? (a.task.outAt != null ? +a.task.outAt || 0 : +a.task.mtime || 0) : 0);
+// Busy (to-do #750, msg #887: an xcodebuild test run that wrote to its own log showed "Stuck: no output since it started,
+// 28m"): a job that prints nothing but whose processes use the CPU, or write to files of their own, is at work. The
+// reconcile marks it (task.busyAt, from the server's one ps a pass: jobBusy below); the mark counts as a sign of life,
+// so the job is stuck only AGENT_STUCK_MS after both its last new output and its last busy mark. While the mark is
+// fresh (AGENT_BUSY_FRESH_MS) a job with no new output for AGENT_STUCK_MS reads "Running · quiet {last}" under Working.
+export const AGENT_BUSY_FRESH_MS = 2 * 60 * 1000;
+export const AGENT_BUSY_CPU = 0.01; // CPU seconds per second of wall time, summed over the job's processes: under it is idle (a sleep loop)
+export const jobLife = a => Math.max(jobOutLife(a), a.task ? +a.task.busyAt || 0 : 0);
+const jobBusyNow = (a, now) => !!(a && a.task && +a.task.busyAt > 0 && now - +a.task.busyAt < AGENT_BUSY_FRESH_MS);
+// Since when a busy job has been quiet (its last new output, else its start), or 0: not busy now, or not quiet that long.
+export function jobQuietSince(a, now = Date.now()) {
+  if (!a || !a.task || !sameRun(a) || a.task.service || a.task.type === "monitor" || !jobBusyNow(a, now)) return 0;
+  const out = jobOutLife(a);
+  return out && now - out >= AGENT_STUCK_MS ? out : 0;
+}
+// A job that waits on something outside (a CI run, another job) polls: its CPU says nothing (to-do #405 stays as it was).
+const jobWaits = a => !!(a.task && (waitKeyOf(a.task.cmd) || /^(?:Wait|Poll|Block)/i.test(String(a.label || ""))));
+// ps -axo pid=,ppid=,time= as Map pid → {ppid, cpu (seconds)}. time: macOS "12:34.56", Linux "[D-]HH:MM:SS".
+export function psParse(text) {
+  const m = new Map();
+  for (const l of String(text || "").split("\n")) {
+    const x = /^\s*(\d+)\s+(\d+)\s+(?:(\d+)-)?([\d:.]+)\s*$/.exec(l);
+    if (!x) continue;
+    let cpu = 0; for (const p of x[4].split(":")) cpu = cpu * 60 + (+p || 0);
+    m.set(+x[1], {ppid: +x[2], cpu: cpu + (+x[3] || 0) * 86400});
+  }
+  return m;
+}
+// Each key's processes: its roots and all their descendants, Map key → Map pid → cpu. procs: psParse's; roots: Map key →
+// [pid]. One index of children for all keys; at most 500 processes a key.
+export function procTrees(procs, roots) {
+  const kids = new Map();
+  for (const [pid, p] of procs) { if (!kids.has(p.ppid)) kids.set(p.ppid, []); kids.get(p.ppid).push(pid); }
+  const out = new Map();
+  for (const [key, pids] of roots) {
+    const tree = new Map(), todo = [...pids];
+    while (todo.length && tree.size < 500) { const pid = todo.pop(); if (tree.has(pid) || !procs.has(pid)) continue; tree.set(pid, procs.get(pid).cpu); for (const k of kids.get(pid) || []) todo.push(k); }
+    out.set(key, tree);
+  }
+  return out;
+}
+// Did a job work between two samples {at, cpu: Map pid → seconds, sizes: Map file → bytes}? true: its processes (those
+// in both samples: a short-lived child of a poll loop is in one) used AGENT_BUSY_CPU of the time between, or a file one
+// of them writes grew. false: neither. null: no earlier sample, or no process known.
+export function jobBusy(prev, cur) {
+  if (!prev || !cur || !cur.cpu || !cur.cpu.size || !(cur.at > prev.at)) return null;
+  let used = 0;
+  for (const [pid, c] of cur.cpu) if (prev.cpu && prev.cpu.has(pid)) used += Math.max(0, c - prev.cpu.get(pid));
+  if (used >= AGENT_BUSY_CPU * (cur.at - prev.at) / 1000) return true;
+  if (cur.sizes && prev.sizes) for (const [file, n] of cur.sizes) if (prev.sizes.has(file) && n > prev.sizes.get(file)) return true;
+  return false;
+}
 // What a stuck row last did, one short line: an agent's own last step (its hand status, else the hook's last tool call
 // description), a job's last output line. Display only.
 export function stuckWhat(a) {
@@ -928,8 +980,8 @@ export function stuckWhat(a) {
   return t && t !== "Started" ? clip(t, 80) : "nothing since it started";
 }
 // The stuck facts of a live row at `now`, or null: {what, since}. An agent: its silent stall (agentsStalls stores it). A
-// job: AGENT_STUCK_MS with no new output, unless it is a service or a Monitor (they are quiet by design) or he tapped
-// Seen since its last output.
+// job: AGENT_STUCK_MS with no new output and no busy mark (jobLife), unless it is a service or a Monitor (they are quiet
+// by design) or he tapped Seen since.
 export function agentStuck(a, now = Date.now()) {
   if (!a || !sameRun(a)) return null;
   if (!a.task) return a.stall && a.stall.reason === "silent" ? {what: stuckWhat(a), since: +a.stall.since || 0} : null;
@@ -1465,6 +1517,7 @@ export function agentsSweep(box, now = Date.now()) {
     const s = agentShow(a, now), watch = s.group !== "finished" && (s.kind === "stopped-early" || s.kind === "quiet" || s.kind === "long" || (s.kind === "stalled" && !!a.task)); // time alone moves these
     if (a.grp && s.group === "finished") { a.rev = ++box.last; changed = true; }
     if (watch ? a.grp !== s.group : a.grp != null) { if (watch) a.grp = s.group; else delete a.grp; if (a.task) a.rev = ++box.last; changed = true; } // a job crossing its usual time moves group by time alone: the board must hear it
+    if (a.task && sameRun(a)) { const bq = !!jobQuietSince(a, now) && s.kind === "working"; if (bq !== !!a.task.bq) { if (bq) a.task.bq = true; else delete a.task.bq; a.rev = ++box.last; changed = true; } } // "Running · quiet" comes and goes by the busy mark and by time: the board must hear it
     const tq = sameRun(a) ? (ticksLate(a, now) ? 1 : 0) | (activityQuiet(a, now) ? 2 : 0) : 0; // time alone turns "Step 1 of 5" into "Working · active … · step 1 of 5 checked off 12m ago", or "active" into "quiet for": the board must hear it
     if (tq !== (+a.tq || 0)) { if (tq) a.tq = tq; else delete a.tq; a.rev = ++box.last; changed = true; }
     const r = rankHold(a, s, now);
@@ -1617,7 +1670,8 @@ export function claudeDirs() {
   return names.map(n => path.join(h, n));
 }
 // One pass. facts: {held: out path => true | false | null (some process holds it open / none does / unknown: not
-// checked or lsof failed), sessionAlive: session => true | false | null}. Unknown never ends a row; a miss ends it only
+// checked or lsof failed), busy: out path => true | false | null (jobBusy: the processes holding it used the CPU or
+// wrote to their own files since the last pass), sessionAlive: session => true | false | null}. Unknown never ends a row; a miss ends it only
 // on its AGENT_RECONCILE_MISSES-th pass in a row (a.rc, store-only). Answers {changed (save), ended: [{id, why}]}.
 export function agentsReconcile(box, facts, now = Date.now()) {
   ensure(box);
@@ -1643,6 +1697,7 @@ export function agentsReconcile(box, facts, now = Date.now()) {
         continue;
       }
     }
+    if (a.task && !jobWaits(a) && ask("busy", a.task.out) === true) { a.task.busyAt = now; changed = true; } // at work, whatever it prints (to-do #750)
     if (a.task && ask("held", a.task.out) === true) { a.task.held = true; a.task.heldAt = now; changed = true; if (a.rc) delete a.rc; continue; } // a live writer: running, whatever its session or its quiet output; heldAt: the 6 h rule spares it (review F3)
     if (now - (+a.startedAt || now) < AGENT_RECONCILE_GRACE_MS) continue;
     const sess = alive(a.session);
@@ -1759,6 +1814,7 @@ const shown = (a, now = Date.now(), box = null) => {
   v.show = agentShow(a, now);
   v.actions = agentActions(a, v.show);
   if (v.show.kind === "stalled" && v.show.group === "look" && !(a.stall && a.stall.reason === "waiting-permission")) { const st = agentStuck(a, now); if (st && st.since) v.lastAt = st.since; } // the line's {last}: how long it has been stuck
+  if (a.task && v.show.kind === "working") { const q = jobQuietSince(a, now); if (q) { v.lastAt = q; v.quietSince = q; } } // at work but printing nothing: "quiet 28m" counts from its last new output
   if (a.task && sameRun(a)) { const w = waitOf(box, a); if (w) v.wait = w; }
   // Times decided here (convention audit B2; to-do #179): a finished row always carries finishedAt (finishTime's fallbacks,
   // once, here), and a quiet row carries quietSince (its last sign of life) only when the bridge calls it quiet. A client
@@ -1835,8 +1891,9 @@ export function agentShow(a, now = Date.now()) {
   if (a.task && sameRun(a)) {
     const stuck = agentStuck(a, now);
     if (stuck) return show("look", "stalled", "orange", `Stuck: ${stuck.what}, {last}`, false);
-    const limit = taskLimit(a);
+    const limit = taskLimit(a) * (jobBusyNow(a, now) ? 3 : 1); // at work: "may be stuck" only at three times its usual time
     if (limit && now - (+a.startedAt || now) >= limit && !(+a.seenAt >= (+a.startedAt || 0))) return show("look", "long", "orange", "Running {state} \u00b7 may be stuck" + (a.task.mtime ? " \u00b7 last output {last-ago}" : ""), false); // 2026-12-11: 4 h jobs gave no sign
+    if (jobQuietSince(a, now)) return show("working", "working", "green", "Running \u00b7 quiet {last}", false); // {last}: shown() serves lastAt = its last new output
     return show("working", "working", "green", "Running in the background" + (a.task.mtime ? " \u00b7 last output {last-ago}" : " \u00b7 {state}"), false);
   }
   const early = !a.task && a.state === "stopped" && a.stopBy === "auto" && (!a.report || a.hb === "pre") && !(a.act && a.act.text === SESSION_ENDED) && !a.ended; // a row the reconcile ended says why instead

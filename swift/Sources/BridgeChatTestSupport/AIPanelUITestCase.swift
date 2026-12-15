@@ -236,7 +236,12 @@ open class AIPanelUITestCase: XCTestCase {
         stub.setWorkerStatus("Reading the code")
         stub.queueWorkerReply("All done here")
         let app = launch(defaults: ["aiTab": "terminal"])
-        XCTAssertTrue(exists(app, BridgeChatID.workerStatus, timeout: 20))
+        // The status row is hidden unless it has a warning (2026-12-10): the ⋯ menu's Recent activity opens it.
+        XCTAssertTrue(exists(app, BridgeChatID.more, timeout: 20))
+        app.id(BridgeChatID.more).tap()
+        XCTAssertTrue(exists(app, BridgeChatID.recent, timeout: 10))
+        app.id(BridgeChatID.recent).tap()
+        XCTAssertTrue(exists(app, BridgeChatID.workerStatus, timeout: 10), "Recent activity brings the status row back")
         wait("the status line") { app.id(BridgeChatID.workerStatus).label.contains("Reading the code") }
         XCTAssertTrue(exists(app, BridgeChatID.message(0), timeout: 20), "the Worker's note arrives")
         XCTAssertTrue(app.id(BridgeChatID.message(0)).label.contains("All done here"))

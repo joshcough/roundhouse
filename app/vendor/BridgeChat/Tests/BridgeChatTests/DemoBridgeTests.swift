@@ -60,6 +60,48 @@ final class DemoBridgeTests: XCTestCase {
         XCTAssertTrue(got.first?.hasPrefix("Allowed") == true, "\(got)")
     }
 
+    /// The Work tab's headline in the demo ("Now · 3 agents", as the web board says for the same rows): the stub serves
+    /// the bridge's counts (to-do #799: with none the app counted every row kind itself, "Agents 3 / Jobs 0").
+    func testTheDemoServesTheWorkCounts() async throws {
+        let stub = try seeded(); defer { stub.stop() }
+        for path in ["/v1/agents", "/v1/agents?finished=1"] {
+            let page = try await get(stub, path)
+            let counts = try XCTUnwrap(page["counts"] as? [String: Any], path)
+            XCTAssertEqual(counts["finished"] as? Int, 2); XCTAssertEqual(counts["finishedAll"] as? Int, 2)
+            XCTAssertEqual(try XCTUnwrap(counts["now"] as? [String: Int]),
+                           ["agents": 3, "queued": 0, "needsYou": 0, "jobsOwn": 0, "jobsUnder": 0, "services": 0, "servicesDown": 0])
+        }
+    }
+
+    /// tests/fixtures/parity/agent-counts.json: the bridge's agentsCounts is held to the same numbers
+    /// (tests/agents-counts-parity.test.mjs), so the stub and the bridge count alike.
+    func testTheStubCountsLikeTheBridge() throws {
+        let root = URL(fileURLWithPath: #filePath).deletingLastPathComponent().deletingLastPathComponent().deletingLastPathComponent().deletingLastPathComponent()
+        let f = try XCTUnwrap(JSONSerialization.jsonObject(with: Data(contentsOf: root.appendingPathComponent("tests/fixtures/parity/agent-counts.json"))) as? [String: Any])
+        let rows = try XCTUnwrap(f["rows"] as? [[String: Any]]), want = try XCTUnwrap(f["counts"] as? [String: Any])
+        var got = StubBridge.agentCounts(rows, archived: try XCTUnwrap(f["archived"] as? Int), now: try XCTUnwrap(f["now"] as? Double))
+        XCTAssertNotNil(got.removeValue(forKey: "finishedToday"))
+        XCTAssertEqual(got as NSDictionary, want as NSDictionary)
+        XCTAssertGreaterThan(rows.count, 15)
+    }
+
+    func testFinishedTodayCountsTopLevelAgentsSinceMidnight() {
+        var cal = Calendar(identifier: .gregorian); cal.timeZone = TimeZone(identifier: "UTC")!
+        let now = 1_796_310_000_000.0, h = 3_600_000.0   // 13:40 UTC
+        let done: (String, Double, [String: Any]) -> [String: Any] = { id, at, more in ["id": id, "state": "done", "finishedAt": at].merging(more) { $1 } }
+        let rows = [done("a", now - h, [:]), done("b", now - 20 * h, [:]), done("c", now - h, ["parent": "a"]), done("d", now - h, ["worker": "job"])]
+        XCTAssertEqual(StubBridge.agentCounts(rows, now: now, calendar: cal)["finishedToday"] as? Int, 1)
+    }
+
+    /// The apps that vendor this file are sold in a store: their release checks scan every string for product and
+    /// company names (to-do #804: one such check had to exempt replies[0]).
+    func testTheRepliesNameNoProductOrCompany() {
+        let words = (DemoBridge.replies + [DemoBridge.card(1, now: 0)["what"] as? String ?? ""]).joined(separator: " ").lowercased()
+        for name in ["claude", "anthropic", "openai", "chatgpt", "codex", "copilot", "gemini", "cursor"] {
+            XCTAssertFalse(words.contains(name), name)
+        }
+    }
+
     func testTheSeedNamesNoRealHostOrPerson() {
         let words = DemoBridge.replies.joined(separator: " ")
         XCTAssertFalse(words.contains(".ts.net"))

@@ -233,6 +233,45 @@ public final class StubBridge: @unchecked Sendable {
     public func setAgents(_ rows: [[String: Any]]) {
         lock.lock(); agentsLast += 1; let rev = agentsLast; agentRows = rows.map { var r = $0; r["rev"] = rev; return r }; lock.unlock()
     }
+    /// The Work tab's counts as the bridge serves them in `GET /v1/agents` (`counts`; bridge/agents.mjs agentsCounts and
+    /// agentsNow), counted from the served rows alone: `show.group` (else the state), `worker` ("agent" when absent),
+    /// `system`, `parent` and `aka`. tests/fixtures/parity/agent-counts.json holds both to the same numbers. `now` in epoch ms.
+    public static func agentCounts(_ all: [[String: Any]], archived: Int = 0, now: Double, calendar: Calendar = .current) -> [String: Any] {
+        func num(_ a: [String: Any], _ k: String) -> Double { (a[k] as? NSNumber)?.doubleValue ?? 0 }
+        func text(_ a: [String: Any], _ k: String) -> String { a[k] as? String ?? "" }
+        func group(_ a: [String: Any]) -> String {
+            if let g = (a["show"] as? [String: Any])?["group"] as? String { return g }
+            return ["done", "failed", "stopped"].contains(text(a, "state")) ? "finished" : "working"
+        }
+        func task(_ a: [String: Any]) -> Bool { !["", "agent"].contains(text(a, "worker")) }
+        func system(_ a: [String: Any]) -> Bool { a["system"] as? Bool == true }
+        func service(_ a: [String: Any]) -> Bool { text(a, "worker") == "service" && text(a, "parent").isEmpty }   // a top-level service
+        func finishTime(_ a: [String: Any]) -> Double {
+            ["finishedAt", "endedAt", "stateAt", "lastAt", "startedAt"].lazy.map { num(a, $0) }.first { $0 > 0 } ?? 0
+        }
+        let done = all.filter { group($0) == "finished" }
+        let day = calendar.startOfDay(for: Date(timeIntervalSince1970: now / 1000)).timeIntervalSince1970 * 1000
+        let rows = all.filter { !system($0) }, open = rows.filter { group($0) != "finished" }
+        var listed = Set<String>()
+        for a in open where !task(a) { listed.insert(text(a, "id")); if !text(a, "aka").isEmpty { listed.insert(text(a, "aka")) } }
+        let jobs = open.filter { task($0) && !service($0) }
+        let under = jobs.filter { group($0) != "look" && !text($0, "parent").isEmpty && listed.contains(text($0, "parent")) }.count
+        let services = open.filter(service)
+        let failed = rows.filter { a in
+            service(a) && text(a, "state") == "failed" && now - finishTime(a) < 24 * 60 * 60 * 1000
+                && !rows.contains { b in service(b) && text(b, "id") != text(a, "id") && text(b, "label") == text(a, "label") && num(b, "startedAt") > num(a, "startedAt") }
+        }
+        let top: ([String: Any]) -> Bool = { !task($0) && text($0, "parent").isEmpty }
+        return [
+            "finished": done.filter { !system($0) }.count + archived, "finishedAll": done.count + archived,
+            "finishedToday": done.filter { top($0) && finishTime($0) >= day }.count,
+            "now": ["agents": all.filter { top($0) && ["running", "waiting", "paused"].contains(text($0, "state")) }.count,
+                    "queued": all.filter { top($0) && text($0, "state") == "queued" }.count,
+                    "needsYou": open.filter { group($0) == "look" }.count,
+                    "jobsOwn": jobs.count - under, "jobsUnder": under,
+                    "services": services.count, "servicesDown": services.filter { group($0) == "look" }.count + failed.count] as [String: Any],
+        ]
+    }
     /// Finished rows the bridge has archived (#1644): left out of `?since=` polls, served only by `?finished=1&before=` pages
     /// (with the rows from `setAgents` that are finished), and counted in every answer's `finished`.
     public func setArchivedAgents(_ rows: [[String: Any]]) { lock.lock(); archivedRows = rows; lock.unlock() }
@@ -512,13 +551,14 @@ public final class StubBridge: @unchecked Sendable {
             let isFinished: ([String: Any]) -> Bool = { ["done", "failed", "stopped"].contains($0["state"] as? String ?? "") }
             let at: ([String: Any]) -> Double = { ($0["finishedAt"] as? Double) ?? ($0["endedAt"] as? Double) ?? ($0["startedAt"] as? Double) ?? 0 }
             let total = agentRows.filter(isFinished).count + archivedRows.count
+            let counts = Self.agentCounts(agentRows, archived: archivedRows.count, now: Date().timeIntervalSince1970 * 1000)
             if param("finished") == "1" {
                 let before = Double(param("before") ?? "") ?? 0, limit = Int(param("limit") ?? "") ?? 50
                 let rows = (agentRows.filter(isFinished) + archivedRows).filter { before == 0 || at($0) < before }.sorted { at($0) > at($1) }
-                return (200, ok, Self.json(["last": agentsLast, "agents": Array(rows.prefix(limit)), "more": rows.count > limit, "finished": total]))
+                return (200, ok, Self.json(["last": agentsLast, "agents": Array(rows.prefix(limit)), "more": rows.count > limit, "finished": total, "counts": counts]))
             }
             let since = Int(param("since") ?? "") ?? 0
-            return (200, ok, Self.json(["last": agentsLast, "agents": agentRows.filter { ($0["rev"] as? Int ?? 0) > since }, "finished": total]))
+            return (200, ok, Self.json(["last": agentsLast, "agents": agentRows.filter { ($0["rev"] as? Int ?? 0) > since }, "finished": total, "counts": counts]))
         case ("GET", "/v1/todos/graph"):
             lock.lock(); defer { lock.unlock() }
             guard let g = todoGraph else { return (404, ok, Self.json(["error": ["message": "not found"]])) }

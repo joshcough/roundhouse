@@ -1,0 +1,1 @@
+- Agents: a step tick (or any other change to a row) stored while the bridge was checking background jobs is no longer lost. The check read the rows, waited for the process list, then saved what it had read, so a tick that answered "2 of 3 steps done" could be gone a moment later without a word.

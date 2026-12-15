@@ -5,7 +5,7 @@ import test from "node:test";
 import assert from "node:assert/strict";
 import http from "node:http";
 import {spawn} from "node:child_process";
-import {mkdirSync, readFileSync, writeFileSync, openSync, closeSync, realpathSync} from "node:fs";
+import {mkdirSync, readFileSync, writeFileSync, openSync, closeSync, realpathSync, chmodSync} from "node:fs";
 import path from "node:path";
 import {startBridgeProc} from "./helpers/bridge-proc.mjs";
 import {stopFirst, tempDir} from "./helpers/temp.mjs";
@@ -122,4 +122,33 @@ test("bridge 4 (to-do #750): a job that prints nothing for 30 min but writes its
   const i = await b.agent("bidle");
   assert.deepEqual([i.show.group, i.show.kind, i.show.line], ["look", "stalled", "Stuck: no output since it started, {last}"], "asleep: no CPU, no growth");
   assert.equal(b.out().includes(base), false, "the log names no path");
+});
+
+// To-do #819: a worker's tick answered "2 of 3 steps done" and the step was unticked again a moment later. The pass
+// loaded agents.json, waited for ps and lsof (seconds on a busy Mac), then saved that old box over whatever was stored
+// meanwhile. Here ps takes 1.5 s and a held job makes every pass save, so a tick made at any moment falls in a pass.
+test("bridge: a tick stored while a reconcile pass waits for ps is kept (the pass saved the box it loaded before the wait)", async t => {
+  const base = realpathSync(tempDir(t, "nr-recon-tasks-"));
+  const tasks = path.join(base, "-proj", "s1", "tasks"); mkdirSync(tasks, {recursive: true});
+  const out = path.join(tasks, "bjob1.output");
+  const fd = openSync(out, "a");
+  const job = spawn("/bin/sleep", ["120"], {stdio: ["ignore", fd, fd]});
+  closeSync(fd);
+  stopFirst(t, () => { try { job.kill("SIGKILL"); } catch {} });
+  const slowPs = path.join(base, "slow-ps.sh");
+  writeFileSync(slowPs, "#!/bin/sh\nsleep 1.5\nexec /bin/ps \"$@\"\n"); chmodSync(slowPs, 0o755);
+  const now = Date.now();
+  const worker = row("w1", {session: "s2", startedAt: now, lastAt: now, stateAt: now, steps: [{text: "one"}, {text: "two"}, {text: "three"}]});
+  const b = await bridge(t, [row("bjob1", {session: "s1", task: {type: "shell", out}}), worker], {BRIDGE_TASKS_BASE: base, BRIDGE_RECONCILE_MS: "200", BRIDGE_PS: slowPs});
+  const stored = id => { try { const j = JSON.parse(readFileSync(path.join(b.dir, "jobs", "state", "agents.json"), "utf8")); return [...j.agents, ...(j.young || [])].find(x => x.id === id); } catch { return null; } };
+  assert.ok(await waitFor(() => { const x = stored("bjob1"); return x && x.task && x.task.held === true; }, 120000), "a reconcile pass saw the writer\n" + b.out());
+  for (const n of [1, 2, 3]) {
+    const r = await b.req("POST", "/v1/agents", {"content-type": "application/json"}, {id: "w1", event: "step", n});
+    assert.equal(r.status, 200, r.text);
+    assert.equal(r.json.agent.steps[n - 1].done, true);
+    await sleep(700);
+  }
+  const first = stored("bjob1").task.heldAt;
+  assert.ok(await waitFor(() => { const x = stored("bjob1"); return x && x.task.heldAt > first + 2000; }, 120000), "passes went on saving\n" + b.out());
+  assert.deepEqual((await b.agent("w1")).steps.map(s => s.done), [true, true, true], "every tick is still there");
 });

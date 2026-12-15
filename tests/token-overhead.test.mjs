@@ -4,9 +4,9 @@
 // and the doc's table together), never an accident. Estimated tokens (characters / CHARS_PER_TOKEN), so no API key.
 import test from "node:test";
 import assert from "node:assert/strict";
-import {fixedItems, eventItems, sessionSum, estTokens} from "../tools/token-overhead.mjs";
+import {fixedItems, eventItems, sessionSum, estTokens, skillSource} from "../tools/token-overhead.mjs";
 
-const MEASURED = {home: 15222, generic: 13989, worker: 1856}; // tokens, 2026-12-15 (docs/token-overhead.md)
+const MEASURED = {home: 13157, generic: 11924, worker: 1760}; // tokens, 2026-12-15, one coordinator skill (to-do #570; docs/token-overhead.md)
 // The briefs alone, cut to their new size when the home brief was shortened to arrive whole (to-do #539): 3,518 → 3,007
 const BRIEF_MEASURED = {"brief-home": 3007, "brief-generic": 1774};
 const BUDGET = Object.fromEntries(Object.entries(MEASURED).map(([k, v]) => [k, Math.round(v * 1.1)]));
@@ -40,4 +40,12 @@ test("with the watcher running, the hook adds nothing to a prompt, a tool call o
   const events = await eventItems();
   assert.equal(events.find(i => i.id === "hook-steady").text, "");
   assert.ok(events.find(i => i.id === "stop-block").text.length > 0, "the stand-in bridge did not reach the hook (the steady-state zero would prove nothing)");
+});
+
+test("the tool names the skill file it measured, its size and when it changed (a stale installed copy shows)", async () => {
+  const src = skillSource(), body = (await fixedItems()).find(i => i.id === "skill-body");
+  assert.equal(src.path, "claude/skills/coordinator/SKILL.md");
+  assert.ok(src.bytes > body.text.length, "bytes on disk include the front matter");
+  assert.ok(!Number.isNaN(Date.parse(src.modified)));
+  assert.ok(body.what.includes(src.path));
 });

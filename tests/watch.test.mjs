@@ -5,7 +5,7 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import {spawnSync} from "node:child_process";
-import {mkdtempSync, rmSync, readFileSync, writeFileSync, existsSync, readdirSync} from "node:fs";
+import {mkdtempSync, rmSync, readFileSync, writeFileSync, existsSync, readdirSync, watch} from "node:fs";
 import {tmpdir} from "node:os";
 import path from "node:path";
 import {startServer, sendJson} from "./helpers/fake-server.mjs";
@@ -285,6 +285,30 @@ test("watcher: on exit it removes only its own lock and writes its end to watch-
   assert.equal(existsSync(lock), false, "its own lock goes with it");
   assert.match(readFileSync(last, "utf8"), /^[1-9]\d* stream sess-a \//, "and its end time is written");
   assert.deepEqual(readdirSync(dir).filter(f => f.includes(".gone.")), [], "no lock left aside");
+});
+
+// CI, 2026-12-15: a TERM that came just after the lock was written, before the traps were set, killed zsh with no EXIT
+// trap and left its own lock behind (the test above saw it now and then). Stopped the instant the lock is its own, it
+// still takes the lock with it: the traps are set before the lock is written.
+test("watcher: stopped the instant its lock is written, it still removes that lock (the traps go in first)", {skip}, async t => {
+  const dir = mkdtempSync(path.join(tmpdir(), "nr-watch-race-"));
+  const srv = await fakeBridge([]);
+  t.after(async () => { await srv.close(); rmSync(dir, {recursive: true, force: true, maxRetries: 10}); });
+  writeFileSync(path.join(dir, "seen"), "0");
+  const lock = path.join(dir, "term-watch.lock");
+  const env = {...profileFree(), HOME: dir, BRIDGE_URL: srv.url, TERM_SEEN: path.join(dir, "seen"), CLAUDE_CODE_SESSION_ID: "sess-a", TMUX_PANE: "", ITERM_SESSION_ID: "", TERM_SESSION_ID: ""};
+  for (let i = 0; i < 20; i++) {
+    const c = spawnWatcher(["--stream"], {env, stdio: "ignore"});
+    t.after(() => killWatcher(c));
+    const ours = () => { try { return readFileSync(lock, "utf8").startsWith(c.pid + " "); } catch { return false; } };
+    await new Promise(res => {   // fs.watch, not a 50 ms poll: the TERM lands within the old window
+      const stop = () => { clearInterval(cap); w.close(); try { process.kill(-c.pid, "SIGTERM"); } catch {} res(); };
+      const w = watch(dir, () => { if (ours()) stop(); });
+      const cap = setInterval(() => { if (ours() || c.exitCode !== null) stop(); }, 50);
+    });
+    await exited(c);
+    assert.equal(existsSync(lock), false, `run ${i}: its own lock goes with it`);
+  }
 });
 
 // 2026-12-15 (work bridge): the classic watcher exited on a lone TODO READY line, the session did not relaunch it, and

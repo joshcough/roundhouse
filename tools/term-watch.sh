@@ -153,13 +153,8 @@ if [ -z "$SINGLE" ]; then
       refused "duplicate"; exit 3
     fi
   fi
-  # written whole (a temp file renamed over it): a plain > empties the lock before it writes, and a watcher starting in
-  # that gap read no pid and took it (CI: the lock read '' just after WATCH TOOK OVER). TOOK OVER prints once it is ours.
-  print -r -- "$$ $ME" > $LOCK.$$ && mv -f $LOCK.$$ $LOCK
-  [ -n "$took" ] && print -r -- "$took"
   MODE=classic; [ $STREAM = true ] && MODE=stream
   LASTF=${SEEN:h}/watch-last
-  [ -n "$EAR" ] && print -r -- "0 $MODE ${ME:--} $SELF" > $LASTF.$$ && mv -f $LASTF.$$ $LASTF
   # on exit the lock goes only if it is still ours, and only then is the end written to watch-last. A newer watcher may
   # have started meanwhile (a restart race, 2026-12-15): a check-then-rm deleted ITS lock and the end time overwrote its
   # "0", so the hooks said "THE WATCHER IS NOT RUNNING" while it streamed. The lock is moved aside in one step; one that
@@ -173,8 +168,16 @@ if [ -z "$SINGLE" ]; then
     [ -n "$EAR" ] && [ ! -e $LOCK ] && print -r -- "$(date +%s) $MODE ${ME:--} $SELF" > $LASTF.$$ && mv -f $LASTF.$$ $LASTF
     return 0
   }
-  trap 'unlock; rm -f $AUTHCFG' EXIT
+  # the traps go in BEFORE the lock is ours: a TERM between the lock and the traps (CI, 2026-12-15: a stop ~ms after the
+  # start) killed zsh with no EXIT trap and left its lock behind, a "live" watcher that was gone. Before ours, unlock()
+  # finds another pid (or none) and leaves that lock as it was.
+  trap 'unlock; rm -f $AUTHCFG $LOCK.$$ $LASTF.$$' EXIT
   trap 'exit 143' TERM HUP INT   # a Monitor timeout or TaskStop: still run the EXIT trap, so the lock goes with us
+  # written whole (a temp file renamed over it): a plain > empties the lock before it writes, and a watcher starting in
+  # that gap read no pid and took it (CI: the lock read '' just after WATCH TOOK OVER). TOOK OVER prints once it is ours.
+  print -r -- "$$ $ME" > $LOCK.$$ && mv -f $LOCK.$$ $LOCK
+  [ -n "$took" ] && print -r -- "$took"
+  [ -n "$EAR" ] && print -r -- "0 $MODE ${ME:--} $SELF" > $LASTF.$$ && mv -f $LASTF.$$ $LASTF
   rm -f ${SEEN:h}/watch-refused
 fi
 

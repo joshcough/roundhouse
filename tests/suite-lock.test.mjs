@@ -8,7 +8,6 @@ import os from "node:os";
 import path from "node:path";
 import {spawn, spawnSync, execFileSync} from "node:child_process";
 import {fileURLToPath} from "node:url";
-import {acquireLock} from "../tools/file-lock.mjs";
 
 const ROOT = path.join(path.dirname(fileURLToPath(import.meta.url)), "..");
 const COPY = ["tools/test-clean-home.sh", "tools/suite-lock.mjs", "tools/file-lock.mjs", "tests/helpers/node-on-path.mjs"];
@@ -44,6 +43,8 @@ const intervals = runs => {
   return {lines, out};
 };
 const deadPid = () => { const r = spawnSync(process.execPath, ["-e", "0"]); return r.pid; };
+// A live pid that is not an ancestor of the script (a sibling): a real other holder.
+const sibling = t => { const c = spawn(process.execPath, ["-e", "setTimeout(() => {}, 120000)"], {stdio: "ignore"}); t.after(() => c.kill()); return c.pid; };
 const hold = (f, pid) => { fs.mkdirSync(path.dirname(f), {recursive: true}); fs.writeFileSync(f, JSON.stringify({pid, at: new Date().toISOString(), what: "test"}) + "\n"); };
 
 test("two whole-suite starts at once, one from a worktree of the same repo: they run one after the other, the second says it waits", async t => {
@@ -68,7 +69,7 @@ test("a lock left by a dead run is taken over; a live holder is waited for up to
   assert.equal(s.status, 0, s.err);
   assert.match(s.err, /took over a stale suite lock/);
   assert.equal(intervals(runs).out.length, 1);
-  hold(lock, process.pid);   // alive: this test process
+  hold(lock, sibling(t));   // alive, and not the script's ancestor
   const w = runSync(repo, ["--test-concurrency=1"], {RH_SUITE_LOCK_WAIT_MS: "500"});
   assert.equal(w.status, 75);
   assert.match(w.err, /waiting for the other test suite \(pid \d+\)/);
@@ -81,28 +82,40 @@ test("a lock left by a dead run is taken over; a live holder is waited for up to
 
 test("a file-limited run (the fast tier) has its own limit of one: it does not wait for a whole suite, but does for another file-limited run", t => {
   const {repo, runs, lock, filesLock} = world(t);
-  hold(lock, process.pid);
+  hold(lock, sibling(t));
   const f = runSync(repo, ["tests/slow.test.mjs"], {RH_SUITE_LOCK_WAIT_MS: "500"});
   assert.equal(f.status, 0, f.err);
   assert.equal(intervals(runs).out.length, 1);
-  hold(filesLock, process.pid);
+  hold(filesLock, sibling(t));
   const g = runSync(repo, ["tests/slow.test.mjs"], {RH_SUITE_LOCK_WAIT_MS: "500"});
   assert.equal(g.status, 75);
   assert.match(g.err, /waiting for the other file-limited test run \(pid \d+\)/);
   fs.rmSync(lock); fs.rmSync(filesLock);
 });
 
-test("the lock's holder starting the script itself (tools/live-suite.mjs) does not wait for itself; RH_SUITE_LOCK alone is not enough", t => {
-  const {repo, runs, lock} = world(t);
-  const release = acquireLock(lock, "test holder", {waitMs: 1000});
-  t.after(release);
-  const own = runSync(repo, [], {RH_SUITE_LOCK: String(process.pid), RH_SUITE_LOCK_WAIT_MS: "500"});
-  assert.equal(own.status, 0, own.err);
-  assert.equal(intervals(runs).out.length, 1);
-  const other = runSync(repo, [], {RH_SUITE_LOCK: "1", RH_SUITE_LOCK_WAIT_MS: "500"});
-  assert.equal(other.status, 75, "a made-up holder pid still waits");
-  release();
+// Exactly what tools/live-suite.mjs does (on main, with no environment variable): take suite.lock, then run
+// nice -n 15 sh tools/test-clean-home.sh in a worktree of the repo. The nested script must not wait for its own parent.
+test("the lock's holder running the script under it (tools/live-suite.mjs) does not wait for itself; another live holder is waited for", t => {
+  const {repo, runs, lock, git, base} = world(t);
+  const wt = path.join(base, "wt");
+  git("worktree", "add", "-q", "--detach", wt, "HEAD");
+  const holder = `import {acquireLock} from ${JSON.stringify(path.join(ROOT, "tools/file-lock.mjs"))};
+import {spawnSync} from "node:child_process";
+const release = acquireLock(${JSON.stringify(lock)}, "suite holder", {waitMs: 1000});
+const r = spawnSync("nice", ["-n", "15", "sh", "tools/test-clean-home.sh"], {cwd: ${JSON.stringify(wt)}, stdio: "inherit"});
+release(); process.exit(r.status ?? 1);`;
+  const env = {...process.env, RH_SUITE_LOCK_WAIT_MS: "2000"};
+  delete env.RH_SUITE_LOCK;
+  const own = spawnSync(process.execPath, ["--input-type=module", "-e", holder], {encoding: "utf8", env});
+  assert.equal(own.status, 0, own.stderr);
+  assert.doesNotMatch(own.stderr, /waiting for/);
+  assert.equal(intervals(runs).out.length, 1, "the suite ran once, at once");
   assert.ok(!fs.existsSync(lock));
+  hold(lock, sibling(t));
+  const other = runSync(wt, [], {RH_SUITE_LOCK_WAIT_MS: "500"});
+  assert.equal(other.status, 75, "a holder that is not an ancestor is still waited for");
+  assert.equal(intervals(runs).out.length, 1);
+  fs.rmSync(lock);
 });
 
 test("the whole-suite stamp still works under the lock: the script's exit status and stamp pass through", t => {

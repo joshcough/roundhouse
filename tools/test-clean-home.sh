@@ -22,12 +22,24 @@ files=no
 for a in "$@"; do
   case "$a" in --test-shard*|--test-name-pattern*|--test-skip-pattern*|--test-only) whole=no ;; *.test.mjs) whole=no; files=yes ;; esac
 done
-# The lock: run again under tools/suite-lock.mjs, unless the process that started this one holds it (RH_SUITE_LOCK is
-# its pid and the lock file names that pid). Outside a git repo there is no lock to share.
+# The lock: run again under tools/suite-lock.mjs, unless one of this process's ancestors holds it (tools/suite-lock.mjs
+# re-running this script, or tools/live-suite.mjs, which takes suite.lock and then runs this script: waiting for it would
+# wait for our own parent). No environment variable is needed, so a holder of any version is recognized.
+# Outside a git repo there is no lock to share.
+held_by_ancestor() {
+  holder=$(sed -n 's/.*"pid":\([0-9][0-9]*\).*/\1/p' "$1" 2>/dev/null | head -n 1)
+  [ -n "$holder" ] || return 1
+  p=$$
+  while [ -n "$p" ] && [ "$p" -gt 1 ]; do
+    [ "$p" = "$holder" ] && return 0
+    p=$(ps -o ppid= -p "$p" 2>/dev/null | tr -d ' ')
+  done
+  return 1
+}
 if common=$(git rev-parse --path-format=absolute --git-common-dir 2>/dev/null); then
   kind=whole lock="$common/live/suite.lock"
   [ "$files" = no ] || { kind=files lock="$common/live/suite-files.lock"; }
-  if [ "${RH_SUITE_LOCK:-}" != "$PPID" ] || ! grep -q "\"pid\":$PPID," "$lock" 2>/dev/null; then
+  if ! held_by_ancestor "$lock"; then
     exec "$node_bin" "$root/tools/suite-lock.mjs" "$kind" -- /bin/sh "$root/tools/test-clean-home.sh" "$@"
   fi
 fi

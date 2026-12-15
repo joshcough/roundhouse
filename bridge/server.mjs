@@ -403,6 +403,7 @@ import {boardSessionRouteOk} from "./board.mjs"; // Compact's route (to-do #516)
 import {CF_FILE, cfCredentials, cfUsage} from "./cfusage.mjs";
 import {peerConfig, peerWrite, peerDrain, peerLabel, hourLimit, PEER_TEXT_MAX, PEER_PER_HOUR, PEER_POLL_MS} from "./peer.mjs";
 import {USER_REF, cap} from "./user-name.mjs";
+import {blockingStdio} from "./stdio.mjs";
 import {agentYoungMsSet, agentYoungMs, agentsYoungDue, agentsLoad, agentsSave, agentsApply, agentsAuto, agentsView, agentsRequest, agentsSweep, agentsFinishedPage, agentsArchiveRead, agentsAsk, agentsSeen, agentsShown, agentsDirty, agentsDirtyStart, agentsDirtyStop, agentsDirtyRepos, agentsDirtyNeeds, agentsFind, agentsDupHint, agentsSettleChanges, agentsWorktreeCleanup, agentsChangeOwners, agentsReconcile, agentsReconcileNeeds, agentsJobsCleanup, agentTranscriptEnd, claudeDirs, agentsWrongDetail, agentsWrongClose, agentsPromptNotes, agentsStalls, stallLine, worktreeCommitAt, AGENT_STALL_PROMPT_MS, AGENT_STALL_SILENT_MS, agentsLabelOf, agentReportLinks, AGENT_PROMPT_NOTE_MS, PROMPT_WHY, REFUSED_WHY, AGENT_SHIP_STATES, AGENT_FINISHED_STATES, finishTime} from "./agents.mjs";
 
 function flag(argv, name, dflt) { const i = argv.indexOf(name); return i >= 0 && argv[i + 1] !== undefined ? argv[i + 1] : dflt; }
@@ -912,6 +913,7 @@ export function main(argv, profile) {
   // argument exits 2 with the usage line, before any request and without ever starting a server.
   let P; try { P = cliParse(argv); } catch (err) { if (!(err instanceof CliError)) throw err; console.error(err.message); process.exit(2); }
   const cmd = P.cmd, is = c => cmd === c, flag = (n, d) => P.get(n, d), has = n => P.has(n);
+  if (!P.spec.serve) blockingStdio(); // to-do #671: a command's output is written whole before any process.exit below (bridge/stdio.mjs)
   if (is("--help")) { console.log(cliHelp()); process.exit(0); }
   const fetch = cliFetch; // every request below: retried while the bridge restarts, except the install path's two (once)
   // --deploy-in and --deploy-wait sit in a build script's install step (`--deploy-in 20 && --deploy-wait || true`): a bridge

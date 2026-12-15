@@ -23,7 +23,7 @@ At session start and after a compaction read `~/.claude/coordinator.md` (fixed h
 | `## Locks` | name -> what must run one at a time | 2 |
 | `## Models` | mechanical, judgment, planner/reviewer model | 2 |
 | `## Repos` | each repo's path, test command, push command; `bridge_cli:` | 2, 6 |
-| `## Changes` | `poll: <command>`, `one:`/`many:` (panel words), `review:` (review header), `watch: owner/repo, ...` (all open changes listed; `watch: none` and a trailing `# note` are fine) | 4b |
+| `## Changes` | `poll: <command>` (only a script of your own for a forge other than GitHub or GitLab: on those the bridge's Changes watcher fills the panel), `one:` / `many:` (its words), `review:` (the header over changes to review), `watch: owner/repo, ...` (for that poll of your own: repos whose open changes are all listed; `watch: none` and a trailing `# note` are fine) | 4b |
 
 `$BRIDGE` = the `bridge_cli:` line (anywhere in the file). None: no bridge; receipts and reports go in the terminal and the panels become `QUEUE.md` (Running / Next / Waiting on the user / Results) in the main repo.
 
@@ -150,9 +150,9 @@ Then start what was waiting: `$BRIDGE --todo-list --ready --kind for-claude`, ol
 
 Only with a `## Changes` heading. The Changes panel has one row per change (comments, pipeline, target, agent); the bridge never talks to the forge: you and the poll write what you saw.
 
-At session start, with `one:`/`many:`: `$BRIDGE --changes-names --one <one> --many <many>` once (`--review "<review>"` with `review:`). With `poll: <command>`: if `pgrep -f "<command>"` finds nothing, start it `run_in_background: true`, never read its output; recheck at each queue check. It exits only after repeated failures: say so in one line, restart later. Never poll the forge yourself.
+At session start: if `## Changes` has `one:` / `many:`, run `$BRIDGE --changes-names --one <one> --many <many>` once (add `--review "<review>"` when it has `review:`). Never poll the forge in your own turns: every poll's output would land in your context.
 
-GitHub: `poll: node <absolute path>/roundhouse/claude/tools/github-changes-poll.mjs` (gh's login; open PRs, 14 days of merges/closes, review requests, `watch:` repos). Full path, never `~`, so `pgrep -f` also finds a launch agent's copy (`claude/tools/install-changes-poll.sh`).
+The poll: on GitHub and GitLab the bridge runs it itself, the Changes watcher (board: Settings > Watchers; your open changes, your merges and closes of the last 14 days, review requests, the watched repos). A `poll:` line that names `github-changes-poll.mjs` is retired: do not start it. Only a `poll: <command>` of your own (a copied template for another forge): check `pgrep -f "<command>"`; when it is not running, start it with `run_in_background: true` and do not read its output. Check the same at every queue check. It is silent while it works; it exits only after repeated failures, and then you hear it once: say so in one line and start it again later. While the Changes watcher is on, such a poll skips its rounds by itself.
 
 Write a row (`$BRIDGE --change-upsert '<id>' ...`; quote ids, they hold `!` or `#`) when:
 1. A worker that opens a change reports its url: `--agent <agent id>`, `--title`, `--state`, `--source`, `--target`, `--url`, `--parent <id>` if it targets a tracked change.
@@ -162,9 +162,9 @@ Write a row (`$BRIDGE --change-upsert '<id>' ...`; quote ids, they hold `!` or `
 5. A retarget: `--parent none --target <base>`.
 The poll writes the rest with `--change-sync-file`; never `agent` or `parent`.
 
-Roles: `mine` (his or his agents'), `review` (review requested), `watch` (open in a `watch:` repo; the poll reads that line, so a new repo needs only the line and a poll restart); mine over review over watch; the panel groups "To review" and "Watching". A hand-written row for someone else's change takes `--role review|watch`. Reviewing is a to-do like any other. `--change-list` shows the tree, `--json` full rows.
+The poll (the Changes watcher, or yours) writes everything else (state, pipeline, comments, branches) with `--change-sync-file`; it never sets `agent` or `parent`.
 
-Waits: `--todo-add "..." --why "<why>" --step "<step>"... --waits-on change:<id>`. An orange `· closed`/`· gone` chip: re-point with `--todo-block <row> --waits-on change:<new>`, then `--todo-unblock <row> --waits-on change:<old>`.
+Whose change it is: every row has a role. `mine` (the user's or his agents'), `review` (someone asked him to review it; the poll's review list) or `watch` (open in a repo the poll watches: the Changes watcher's `"watch"` list in the bridge's watchers.json, or a `watch:` line under `## Changes` for a poll of your own). One on two lists is written once: mine over review over watch. The panel shows review and watch rows under their own headers ("To review", "Watching") with a tag. A task to review a change is a for-claude or for-you row like any other; work that must wait for someone else's change to go in is `--waits-on change:<id>` on that row. A row you write by hand for someone else's change takes `--role review` or `--role watch`. `--change-list` shows the tree; `--change-list --json` the full rows.
 
 Filters (#1998: ignored repos, max age, default 1 year) are his (app Settings); matches are not stored ("3 not shown"). Read: `$BRIDGE --change-filters`; change only if he asks. Waiting on or hand-writing a change they hide (or in a repo he may ignore): upsert with `--keep yes` first. A grey "kept" row is normal. A worker's pin ends once its report is read.
 

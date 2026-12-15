@@ -163,8 +163,8 @@ The board only comes in a dark theme.
 ### Watchers
 
 Watchers run on the Mac, inside the bridge, on a schedule, with no AI. Each turns something that happens elsewhere
-into To do rows. You turn them on or off in the board: **Settings, Watchers** (the gear at the top right). CI failures
-and Issues and plans are off until you turn them on; Disk space and Worktree cleanup are on from the start; Actions minutes and Relay usage
+into To do rows. You turn them on or off in the board: **Settings, Watchers** (the gear at the top right). CI failures,
+Issues and plans and Changes are off until you turn them on (Changes turns itself on once if an older Changes poll ran); Disk space and Worktree cleanup are on from the start; Actions minutes and Relay usage
 turn on by themselves once what they watch is set up (GitHub owners ticked under CI failures; the phone relay on).
 
 - **CI failures (GitHub Actions).** Tick the GitHub owners whose repos to watch. A red workflow on any branch becomes
@@ -177,6 +177,16 @@ turn on by themselves once what they watch is set up (GitHub owners ticked under
   sources are the `"issues"` part of `<state>/watchers.json`, for example
   `{"issues": {"on": true, "github": ["owner/repo"], "plans": [{"name": "app", "path": "~/dev/app"}]}}`; the header of
   `tools/todo-sources-poll.mjs` lists every key, Jira's included.
+- **Changes (pull and merge requests).** Fills the board's Changes panel: your open pull requests in any repo, yours
+  merged or closed in the last 14 days ("Recent"), the open ones where your review is requested, and every open one in
+  the repos listed under `"watch"`. GitHub (`gh`, its own login) or GitLab (`glab`, its own login; "GitLab host" for a
+  self-managed one), set under "Forge". Every 5 minutes it runs one round of `claude/templates/changes-poll.example.mjs`
+  (`node tools/watch-changes.mjs --once`) and writes with `--change-sync-file`, like the poll a coordinator used to keep
+  running: the panel's filters (ignored repos, maximum age) apply, a change that dropped off a list is looked up once to
+  learn merged or closed, and a lookup is kept (`<state>/watch-changes-cache.json`) until the change moves again. The
+  watched repos are `{"changes": {"watch": ["owner/repo", "group/sub/repo"]}}` in `<state>/watchers.json`. For a forge
+  other than GitHub or GitLab, copy the template, edit it, and name your copy on a `poll:` line under `## Changes` in
+  coordinator.md (the coordinator keeps it running); a poll of yours steps aside while this watcher is on.
 
 - **Actions minutes (GitHub Actions).** Once an hour, for each owner (the CI watcher's owners, or its own list), this
   month's Actions minutes from GitHub's billing API. At the threshold (80% by default) or when the minutes are used up,
@@ -240,7 +250,13 @@ keeps following the setup until you choose); each watcher's last pass, its note 
 `<state>/watch-minutes-state.json`. From an older setup, `<state>/ci-watch.json` and `<state>/todo-sources.json` are read
 once, the first time the bridge starts, and folded in (turned on, as they were running); the old launch agents
 (`com.nrchat.ci-watch*`, `com.nrchat.todo-sources*`) then step aside on their own and can be unloaded:
-`launchctl bootout gui/$(id -u)/<label>`.
+`launchctl bootout gui/$(id -u)/<label>`. The same once for the Changes poll: when `watchers.json` has no `"changes"`
+part, the bridge looks for the poll that fills it (a launch agent `com.roundhouse.changes*` or `com.nrchat.changes*` that
+names this bridge, else the `poll:` line in this profile's coordinator.md), and when that is the ready-made one
+(`github-changes-poll.mjs`, or the template run as it is) it takes over its forge, `watch:` repos, recent days and review
+list, turned on. A poll of this version then skips its rounds by itself; an older copy keeps running until you stop it:
+`launchctl bootout gui/$(id -u)/<label>` and `rm ~/Library/LaunchAgents/<label>.plist`, and delete the `poll:` line
+under `## Changes` in coordinator.md so the coordinator does not start it again.
 
 Jobs outside the bridge (a merger, a nightly test run) can show on the same line by reporting each pass:
 `node tools/bridge.mjs --service-beat <id> --label "<words>" --every <seconds> [--error "<text>"]`.

@@ -178,6 +178,13 @@ public final class BridgeProfiles: ObservableObject {
         defaults.set(m == .relay, forKey: relayKey)
         capture()
     }
+    /// Any profile's road (to-do #544, Settings › Connection): the live one's as `setRoad(_:)`, another's in its copy,
+    /// its relay switch following the same way.
+    public func setRoad(_ id: UUID, _ m: RoadMode) {
+        if id == list.active { setRoad(m); return }
+        guard let i = list.profiles.firstIndex(where: { $0.id == id }) else { return }
+        list.profiles[i].road = m; list.profiles[i].viaRelay = m == .relay; persist()
+    }
     /// The live profile's road as every call reads it now.
     public var liveMode: RoadMode { RoadMode.live(defaults: defaults, relayKey: relayKey, paired: link.paired != nil) }
 

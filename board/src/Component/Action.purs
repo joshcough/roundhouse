@@ -99,6 +99,7 @@ data Action
   | ProfilePair String -- a relay profile's Pair (again): the app's camera
   | ProfileTest -- the live profile's Test: the app reads the bridge and says what it found
   | ProfilePush String Boolean -- a profile's notifications on this device (to-do #329): the app tells that bridge
+  | ProfileRoad String String -- a profile's road (to-do #544): auto | direct | relay
   | PrefToggle String Boolean -- one of this device's switches
   | ToggleImage String
   | ShowCards

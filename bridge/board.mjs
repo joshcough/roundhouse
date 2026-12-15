@@ -181,7 +181,6 @@ export const APP_BOARD_ROUTES = new Set([
 export const APP_BOARD_MAC_ONLY = Object.freeze({
   "/v1/phone/pair": "pairing shows its QR code on the Mac's own board: the phone scans it, it never pairs itself",
   "/v1/phone/forget": "forgetting a device is the Mac's board's, or the app's with Face ID (an admin envelope, op forget: bridge/phonerelay.mjs adminCheck), never a board call",
-  "/v1/watchers/ci": "a watcher is turned on or off, set up and run now (…/run) from the Mac's own board (Settings > Watchers); the app's board shows it read-only",
   "/v1/bridge/restart": "the app restarts the bridge with a Face ID-signed admin envelope (bridge/phonerelay.mjs adminCheck), never a board call",
   "/v1/session/compact": "Compact types /compact into the Mac's tmux window (to-do #516): pressed on the Mac's own board only",
 });

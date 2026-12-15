@@ -3,16 +3,15 @@
 // (a PR's head is whatever origin has) and a fake bridge CLI; nothing real is read or written.
 import test from "node:test";
 import assert from "node:assert/strict";
-import {mkdtempSync, mkdirSync, writeFileSync, readFileSync, rmSync, existsSync, realpathSync, chmodSync} from "node:fs";
-import {tmpdir} from "node:os";
+import {mkdirSync, writeFileSync, readFileSync, rmSync, existsSync, realpathSync, chmodSync} from "node:fs";
 import path from "node:path";
 import {execFileSync} from "node:child_process";
 import {livePassed, liveBuild, readRecords} from "../tools/live.mjs";
 import {addOnlyMerge} from "../tools/live-regen.mjs";
+import {tempDir} from "./helpers/temp.mjs";
 import {autoCatchUpAll, due, markTry, readState, spawnAutoCatchUp, MAX_TRIES, MAX_PER_HOUR, RETRY_WAIT_MS} from "../tools/live-catchup.mjs";
 
-const BASE = realpathSync(mkdtempSync(path.join(tmpdir(), "rh-live-catchup-")));
-test.after(() => rmSync(BASE, {recursive: true, force: true}));
+const BASE = realpathSync(tempDir(test, "rh-live-catchup-"));
 Object.assign(process.env, {GIT_AUTHOR_NAME: "t", GIT_AUTHOR_EMAIL: "t@t", GIT_COMMITTER_NAME: "t", GIT_COMMITTER_EMAIL: "t@t", GIT_CONFIG_GLOBAL: "/dev/null", GIT_CONFIG_SYSTEM: "/dev/null"});
 
 // The fake gh: `pr view <branch>` answers {number, state} from $FAKE_GH_STATE, with headRefOid read from the bare origin.

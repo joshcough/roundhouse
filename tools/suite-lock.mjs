@@ -10,8 +10,8 @@
 //          file-limited run at a time.
 // A second run prints one line ("waiting for the other test suite (pid N)") and waits, up to RH_SUITE_LOCK_WAIT_MS
 // (default 60 min), then fails (exit 75) and runs nothing. A lock whose holder died is taken over.
-// The command gets RH_SUITE_LOCK=<this pid>: test-clean-home.sh started by the lock's holder (this, or live-suite.mjs,
-// which holds suite.lock itself) runs at once instead of waiting for itself.
+// test-clean-home.sh started under the lock's holder (this, or live-suite.mjs, which holds suite.lock itself) runs at
+// once instead of waiting for itself: it checks whether the lock's pid is one of its ancestors.
 // Outside a git repo (a tarball) there is nothing to share a lock with: the command just runs.
 import path from "node:path";
 import {spawn, spawnSync} from "node:child_process";
@@ -44,7 +44,7 @@ function main(argv) {
         timedOut: cur => `gave up after ${Math.round(waitMs / 60000)} min waiting for ${what} (${cur ? `pid ${cur.pid}, since ${cur.at}` : "unknown"}; ${f}); nothing ran`});
     } catch (e) { console.error("test-clean-home: " + e.message); process.exit(75); }
   }
-  const child = spawn(cmd[0], cmd.slice(1), {stdio: "inherit", env: {...process.env, RH_SUITE_LOCK: String(process.pid)}});
+  const child = spawn(cmd[0], cmd.slice(1), {stdio: "inherit"});
   for (const sig of ["SIGINT", "SIGTERM", "SIGHUP"]) process.on(sig, () => { try { child.kill(sig); } catch { /* gone */ } });
   child.on("error", e => { release(); console.error(`test-clean-home: ${cmd[0]}: ${e.message}`); process.exit(127); });
   child.on("exit", (code, sig) => { release(); process.exit(code ?? 128 + (sig ? ({SIGHUP: 1, SIGINT: 2, SIGKILL: 9, SIGTERM: 15}[sig] || 0) : 0)); });

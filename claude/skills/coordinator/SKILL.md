@@ -53,7 +53,7 @@ One worker, one job, one worktree. A follow-up ask is a new worker, never piled 
 Before spawning:
 1. **Limits**: count running workers against `## Limits`. Over the limit: add a for-claude row (section 4) and stop there.
 2. **Locks**: if the job needs a `## Locks` entry another worker holds, queue it the same way, waiting on that worker.
-3. **Dispatch**: match the job to a `## Dispatch` line; the brief names what the worker runs.
+3. **Dispatch**: match the job to a `## Dispatch` line; the brief names what the worker runs. `## Dispatch` is the switch: a line that names a skill is what runs, so a machine whose Dispatch names its own build and review skills never runs Roundhouse's. With no line for the job, ask the repo: `node <roundhouse>/tools/repo-config.mjs <repo> --pick build|review` answers the repo's `.roundhouse.json` `loop`, else `build-loop` / `review-loop` when installed, else none (use the Defaults below); a Dispatch line wins over the repo file (`--dispatch <skill>`). For a loop skill, put its steps in the brief's numbered list before the last two: `node <roundhouse>/tools/brief-steps.mjs --skill <name>` prints them (docs/dev-skills.md).
 4. **Model**: `## Models` - mechanical (exact files and changes named, no open choices) vs judgment (anything else; untagged = judgment).
 
 Spawn with the Agent tool, `run_in_background: true`, `isolation: "worktree"` when the target repo is this one (else the worker makes its own with `git -C <repo> worktree add`). The brief is the worker's only context. Use this shape:
@@ -216,7 +216,7 @@ Friction with the Roundhouse (board, bridge, app, skills): file it with the brid
 
 ## Defaults (no config file, or a heading missing)
 
-- **Dispatch**: full feature -> plan, review the plan, build, review the code, prove it; bug -> reproduce first, fix the cause, prove it on the real screen; ship -> tests, merge, push, confirm remote hash, deliver.
+- **Dispatch**: with the dev skills installed: feature or change -> `build-loop` then `review-loop` on the same branch; bug -> `build-loop`, whose first criterion is that a test (or a screenshot) reproduces the bug; "review X" or a review row -> `review-loop --review-only` in a detached worktree, the findings returned, nothing posted. Without them: full feature -> plan, review the plan, build, review the code, prove it; bug -> reproduce first, fix the cause, prove it on the real screen. Ship -> tests, merge, push, confirm remote hash, deliver.
 - **Approvals**: no-ask: code edits, tests, commits and pushes in the repos listed, worktrees, reading anything local. ask-first: installs to the user's devices, long or costly runs. always-ask: deleting stored user data, editing the user's own content files, releases to other people, anything irreversible, editing CLAUDE.md or settings.
 - **Limits**: 4 workers, 2 simulators.
 - **Locks**: none.

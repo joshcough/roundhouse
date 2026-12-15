@@ -6,6 +6,10 @@
 //   2. its first bullet list of to-dos ("- #414 Fix the tick", "* #415 ..."), one step per bullet; 2 or more.
 //   3. its "To-dos: #375, #439" line (briefTodos): one step per to-do, "To-do #375" (1 or more).
 // Else null.
+import {readFileSync} from "node:fs";
+import {fileURLToPath} from "node:url";
+import {dirname, join, resolve} from "node:path";
+
 export const STEPS_MAX = 20;      // steps kept per row
 export const STEP_TEXT_MAX = 120; // characters per step
 
@@ -64,4 +68,25 @@ export function briefTodos(prompt) {
     if (ids.length) return ids;
   }
   return null;
+}
+
+// A skill's own numbered steps (to-do #535), so a brief that runs it can list them and the Agents row shows "Step k of N":
+// the first numbered list under the skill's "## Steps" heading, each step cut to its first sentence.
+//   node tools/brief-steps.mjs --skill build-loop [--skills-dir <dir>]   prints "1. ...", one step per line
+export function skillSteps(text) {
+  if (typeof text !== "string") return null;
+  const sec = text.split(/^## /m).find(s => /^Steps\s*\n/.test(s));
+  const steps = sec ? briefSteps(sec) : null;
+  return steps && steps.map(s => { const m = /^(.+?[.:])(?:\s|$)/.exec(s); return (m ? m[1] : s).replace(/[.:]$/, ""); });
+}
+
+if (process.argv[1] && fileURLToPath(import.meta.url) === resolve(process.argv[1])) {
+  const argv = process.argv.slice(2), at = n => { const i = argv.indexOf(n); return i >= 0 ? argv[i + 1] : undefined; };
+  const name = at("--skill");
+  if (!name || !/^[\w-]+$/.test(name)) { console.error("usage: node tools/brief-steps.mjs --skill <name> [--skills-dir <dir>]"); process.exit(2); }
+  const dir = at("--skills-dir") || join(dirname(fileURLToPath(import.meta.url)), "..", "claude", "skills");
+  let steps = null;
+  try { steps = skillSteps(readFileSync(join(dir, name, "SKILL.md"), "utf8")); } catch {}
+  if (!steps) { console.error(`no numbered "## Steps" list in ${join(dir, name, "SKILL.md")}`); process.exit(1); }
+  console.log(steps.map((s, i) => `${i + 1}. ${s}`).join("\n"));
 }

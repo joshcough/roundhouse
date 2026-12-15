@@ -1,7 +1,8 @@
-// A web app's road to its bridge through the relay: the JS twin of NativeRelay.swift (and BridgeClient.relayStream),
-// over a paired browser link (Link.js createLink). Not used by the board itself (the board's calls go through
-// Link.js installShell); a web app that calls its bridge with fetch vendors Link.js and this file and hands its bridge
-// calls to relayFetch, so every call it makes takes the relay without changing the code that makes it.
+// A web app's road to its bridge through the relay, and the choice between it and the address (createRoads, below):
+// the JS twin of NativeRelay.swift and BridgeRoad.swift (and BridgeClient.relayStream), over a paired browser link
+// (Link.js createLink). Not used by the board itself (the board's calls go through Link.js installShell); a web app
+// that calls its bridge with fetch vendors Link.js and this file and hands its bridge calls to createRoads (or straight
+// to relayFetch), so every call it makes takes the right road without changing the code that makes it.
 //
 // What may go is checked here (appRefusal) before anything is sent: the board's routes (Link.js routeOk) and the
 // app's native ones (NATIVE_ROUTES, bridge/board.mjs APP_NATIVE_RELAY_ROUTES written out; tests/app-relay.test.mjs
@@ -192,5 +193,90 @@ export function relayFetch(link, {base, app = "chat", jobPollMs = 1500, jobMisse
     if (last.status === "error") return jsonResponse(500, {error: {message: last.error}});
     const message = {role: "assistant", content: last.content != null ? last.content : last.text, ...(last.calls.length ? {tool_calls: last.calls.map(c => ({id: c.id, type: "function", function: {name: c.name, arguments: c.arguments}}))} : {})};
     return jsonResponse(200, {id, object: "chat.completion", choices: [{index: 0, message, finish_reason: last.calls.length ? "tool_calls" : "stop"}]});
+  };
+}
+
+// ---- the road: the bridge's address on this network, else the relay (the JS twin of BridgeChat's BridgeRoad.swift)
+//
+// A paired app holds two roads to one bridge: its address (a LAN or tailnet name, which answers only on some networks)
+// and the relay. createRoads picks per call, so every web app gets the same choice the same way:
+//   "direct": the address, always; "relay": the relay, always;
+//   "auto": the address while it answers (its answer kept `ttlMs`), else the relay. An unknown or stale answer is found
+//     out on the call itself (a GET, given up after `probeMs`) or by one status probe first (any other call, so a send
+//     never waits on a dead address and is never sent twice). A GET, or a chat turn (the bridge keys it by its x-nr-job,
+//     so a second send is the same turn), that fails on the network goes again through the relay at once; any other
+//     send that fails is not (its caller asks the bridge whether it arrived), but the next call takes the relay.
+// opts: {direct(input, init): the page's own fetch; relay(): a fetch-shaped function for the relay (relayFetch over a
+//   link), or a promise of one, asked for at each relayed call (the app keeps its own link); mode(): "auto" | "direct" | "relay", read at every call;
+//   probeUrl(): the address's GET /v1/status (with the app's query); probeInit(): its headers; ttlMs, probeMs;
+//   onRoad(road): the road in use changed ("direct" | "relay"); clock: {now, setTimeout, clearTimeout} (a test's own)}.
+// Answers {fetch, probe, mark(up, at), reset(), state(): {road, up, at}}.
+export const ROAD_TTL_MS = 60000, ROAD_PROBE_MS = 4000;
+export const ROAD_MODES = ["auto", "direct", "relay"];
+export const roadMode = v => ROAD_MODES.includes(v) ? v : "auto";
+const CHAT_RE = /\/v1\/chat\/completions$/;
+
+export function createRoads({direct, relay, mode = () => "auto", probeUrl, probeInit = () => ({}), ttlMs = ROAD_TTL_MS, probeMs = ROAD_PROBE_MS,
+  onRoad = () => {}, clock = {}} = {}) {
+  const now = clock.now || (() => Date.now());
+  const setT = clock.setTimeout || ((f, ms) => setTimeout(f, ms)), clearT = clock.clearTimeout || (t => clearTimeout(t));
+  const st = {road: null, up: null, at: 0};
+  let probing = null;
+  const use = road => { if (st.road !== road) { st.road = road; try { onRoad(road); } catch (_) { /* the app's own */ } } };
+  const mark = (up, at = now()) => { st.up = up; st.at = at; use(up ? "direct" : "relay"); };
+  const fresh = () => st.at > 0 && now() - st.at < ttlMs;
+  async function viaRelay(input, init) {
+    const f = await relay();
+    use("relay");
+    return f(input, init);
+  }
+  // the page's own fetch with a time limit; a time-out is a network failure, the caller's own abort stays an abort
+  async function directFetch(input, init, ms) {
+    if (!ms) return direct(input, init);
+    const own = init && init.signal, ctl = new AbortController();
+    let timedOut = false;
+    const t = setT(() => { timedOut = true; ctl.abort(); }, ms);
+    const onAbort = () => ctl.abort();
+    if (own) { if (own.aborted) ctl.abort(); else own.addEventListener("abort", onAbort, {once: true}); }
+    try { return await direct(input, {...(init || {}), signal: ctl.signal}); }
+    catch (err) { if (timedOut) throw new TypeError("no answer from the bridge's address in " + ms / 1000 + " s"); throw err; }
+    finally { clearT(t); if (own) own.removeEventListener("abort", onAbort); }
+  }
+  // one GET /v1/status to the address: any HTTP answer means it is there
+  function probe() {
+    if (probing) return probing;
+    probing = (async () => {
+      try { await directFetch(probeUrl(), {...probeInit(), cache: "no-store"}, probeMs); mark(true); }
+      catch (_) { mark(false); }
+      finally { probing = null; }
+      return st.up;
+    })();
+    return probing;
+  }
+  async function roadFetch(input, init) {
+    const m = roadMode(mode());
+    if (m === "direct") { use("direct"); return direct(input, init); }
+    if (m === "relay") return viaRelay(input, init);
+    const url = typeof input === "string" ? input : input && typeof input.url === "string" ? input.url : String(input);
+    const method = String((init && init.method) || (input && typeof input === "object" && input.method) || "GET").toUpperCase();
+    const h = init && init.headers, job = !h ? null : typeof h.get === "function" ? h.get("x-nr-job") : Object.keys(h).some(k => k.toLowerCase() === "x-nr-job");
+    const retry = method === "GET" || (method === "POST" && CHAT_RE.test(url.split("?")[0]) && !!job);
+    if (!fresh() && method !== "GET") await probe();
+    if (fresh() && st.up === false) return viaRelay(input, init);
+    try {
+      const r = await directFetch(input, init, fresh() ? 0 : probeMs);
+      mark(true);
+      return r;
+    } catch (err) {
+      if (init && init.signal && init.signal.aborted) throw err; // the caller's own Stop
+      mark(false);
+      if (retry) return viaRelay(input, init);
+      throw err;
+    }
+  }
+  return {
+    fetch: roadFetch, probe, mark,
+    reset() { st.up = null; st.at = 0; },
+    state: () => ({...st}),
   };
 }

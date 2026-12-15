@@ -4,6 +4,7 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import {spawnSync} from "node:child_process";
+import crypto from "node:crypto";
 import {mkdtempSync, readdirSync, mkdirSync, writeFileSync, readFileSync, chmodSync, existsSync, rmSync} from "node:fs";
 import {tmpdir} from "node:os";
 import path from "node:path";
@@ -186,4 +187,30 @@ test("dry run --token: reaches the launch agent args and the settings env, is ma
   assert.deepEqual(readdirSync(a.home).sort(), ["fake.log", "fakebin"], "nothing else was written to the throwaway HOME");
   const none = spawnSync(process.execPath, [SCRIPT, "--dry-run", "--port", "18998", "--label", "com.roundhouse.bridge.unittest", "--src", path.join(a.home, "src")], {encoding: "utf8", env: a.env});
   assert.doesNotMatch(none.stdout, /BRIDGE_TOKEN|--token/, "no --token, no token anywhere");
+});
+
+// to-do #535: the dev skills and their agents are recorded one by one; --uninstall takes out each that is as installed
+// and keeps an edited one.
+test("--uninstall removes recorded dev skills and agents that are untouched, keeps an edited one", () => {
+  const home = mkdtempSync(path.join(tmpdir(), "nr-iac-dev-")), cfg = path.join(home, ".claude");
+  const env = {...process.env, HOME: home, CLAUDE_CONFIG_DIR: cfg};
+  const loop = path.join(cfg, "skills/build-loop"), agents = path.join(cfg, "agents");
+  mkdirSync(loop, {recursive: true}); mkdirSync(agents, {recursive: true});
+  writeFileSync(path.join(loop, "SKILL.md"), "x\n");
+  writeFileSync(path.join(agents, "rh-builder.md"), "b\n"); writeFileSync(path.join(agents, "rh-verifier.md"), "v\n");
+  writeFileSync(path.join(agents, ".roundhouse-installed"), "rh-builder.md 0\n");
+  const sha = t => crypto.createHash("sha256").update(t).digest("hex");
+  const dirSum = d => spawnSync("bash", ["-c", 'cd "$1" && find . -type f ! -name .installed-sum ! -name .installed-from | LC_ALL=C sort | while IFS= read -r f; do shasum -a 256 "$f"; done | shasum -a 256 | cut -d" " -f1', "_", d], {encoding: "utf8"}).stdout.trim();
+  writeFileSync(path.join(cfg, "agent-console-install.json"), JSON.stringify({version: 1, cloned: [], created: {
+    dirs: [agents],
+    skills: [{path: loop, sum: dirSum(loop)}],
+    agents: [{path: path.join(agents, "rh-builder.md"), sum: sha("b\n")}, {path: path.join(agents, "rh-verifier.md"), sum: sha("edited before\n")}],
+  }}));
+  const u = spawnSync(process.execPath, [SCRIPT, "--uninstall", "--yes"], {encoding: "utf8", env});
+  assert.equal(u.status, 0, u.stdout + u.stderr);
+  assert.ok(!existsSync(loop), "the untouched skill went");
+  assert.ok(!existsSync(path.join(agents, "rh-builder.md")), "the untouched agent went");
+  assert.ok(existsSync(path.join(agents, "rh-verifier.md")), "the edited agent stayed");
+  assert.match(u.stdout, /rh-verifier\.md \(edited since the install; kept\)/);
+  rmSync(home, {recursive: true, force: true});
 });

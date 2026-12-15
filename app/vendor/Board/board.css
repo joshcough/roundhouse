@@ -152,6 +152,25 @@ a { color: var(--accent); }
 .chip.kind .n { color: var(--dim); font-variant-numeric: tabular-nums; }
 @media (pointer: coarse) { .chip.kind, .row-actions .chip, .row.agent > .fix .chip, .hidden-line .linkish { min-height: 44px; padding: 0 12px; } }
 .hidden-line { font-size: 12px; padding: 8px 0; }
+/* to-do #480: the Work view's Watchers line: each scheduled job, its last run and next due; late in amber, failing in red */
+.watchers-line { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 14px; font-size: 12px; color: var(--dim); padding: 6px 0 2px; }
+.watchers-head { font-size: 11px; letter-spacing: .08em; text-transform: uppercase; font-weight: 600; }
+.watcher { display: inline-flex; align-items: center; gap: 6px; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; max-width: 100%; }
+.watcher-dot { width: 7px; height: 7px; border-radius: 50%; background: var(--dim); flex: none; }
+.watcher-ok .watcher-dot { background: var(--ok); }
+.watcher-late { color: var(--warn); } .watcher-late .watcher-dot { background: var(--warn); }
+.watcher-error { color: var(--bad); } .watcher-error .watcher-dot { background: var(--bad); }
+.watcher-running .watcher-dot { background: var(--accent, var(--ok)); animation: watcher-pulse 1.2s ease-in-out infinite; }
+@keyframes watcher-pulse { 50% { opacity: .35; } }
+@media (prefers-reduced-motion: reduce) { .watcher-running .watcher-dot { animation: none; } }
+/* Settings > Watchers (to-do #483): one block per watcher the bridge runs */
+.watcher-block { border-top: 1px solid var(--line, rgba(127,127,127,.25)); padding: 10px 0 4px; margin-top: 8px; }
+.watcher-block:first-of-type { border-top: 0; margin-top: 0; }
+.watcher-status { font-size: 12px; margin: 4px 0 0 23px; color: var(--dim); }
+.watcher-status .watcher { white-space: normal; }
+.watcher-every { display: inline-flex; align-items: center; gap: 4px; font-size: 13px; margin: 6px 0; }
+.watcher-every select { font: inherit; }
+.watcher-owners { display: flex; flex-direction: column; gap: 4px; margin: 6px 0; }
 .row.hidden-row > .row-head, .row.hidden-row > .line, .row.hidden-row > .meta, .row.hidden-row > .details { opacity: .55; } /* Unhide stays full contrast */
 .links .cmd { overflow-wrap: anywhere; color: var(--text); }
 .row-actions { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; } /* Hide rows like this · This is wrong on one line */
@@ -619,6 +638,7 @@ button.attach:disabled { opacity: .5; cursor: default; }
 .row.job .jobstatus { flex: none; font-size: 12px; font-variant-numeric: tabular-nums; color: var(--dim); }
 .row.job .jobstatus.tone-red { color: var(--bad); }
 .row .tail.one { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; max-height: none; }
+.row .about { font-size: 12px; margin-top: 2px; overflow-wrap: anywhere; } /* to-do #375: who started a job, what it waits on */
 /* Step 4 of docs/plans/2026-12-11-native-shell.md: the app's dictation (Speak / Stop, the app's bundled board only) and its line */
 .speak { flex: none; height: 36px; padding: 0 10px; border: 1px solid var(--grid); border-radius: 10px; background: var(--panel2); color: var(--text); cursor: pointer; font-weight: 600; }
 .speak:hover { border-color: var(--accent); }
@@ -718,3 +738,9 @@ button.attach:disabled { opacity: .5; cursor: default; }
 .chip.danger { color: var(--bad); border-color: var(--bad); }
 .profile-chip { max-width: 160px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 @media (pointer: coarse) { .settings-actions .chip, .settings-actions .send, .profile-chip, .settings-field input { min-height: 44px; } }
+/* to-do #405: a job sits under the worker that started it; identical waits fold into one row */
+.row.child { margin-left: 1.4em; border-left: 2px solid var(--line, rgba(127,127,127,.3)); padding-left: .6em; }
+.row.folded .row-head .title { font-weight: 600; }
+.same-wait { margin: .25em 0 0 1.2em; padding: 0; font-size: 12px; }
+.same-wait li { margin: .15em 0; }
+.row.job.folded:not(.open) .row-head .title { white-space: normal; overflow: visible; }

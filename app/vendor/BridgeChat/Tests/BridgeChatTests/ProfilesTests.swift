@@ -142,6 +142,29 @@ final class ProfilesTests: XCTestCase {
         XCTAssertEqual(link.paired?.relay, "https://relay-one.test")
     }
 
+    /// to-do #477: a profile with both an address and a pairing takes the address on a network that reaches it, else the
+    /// relay; his choice is kept per profile and follows a switch; a list from before reads as it did.
+    func testTheRoadIsPerProfileAndAPairedOneIsAutomatic() throws {
+        defaults.set("https://home.tail1.ts.net:8787", forKey: "bridgeURL")
+        linkStore.saved = stored(1)
+        let p = BridgeProfiles(store: store, defaults: defaults, link: makeLink())
+        XCTAssertEqual(p.active.mode, .auto); XCTAssertEqual(p.liveMode, .auto)
+        XCTAssertEqual(p.active.summary, "Auto · home.tail1.ts.net, else relay relay1.test")
+        p.setRoad(.relay)
+        XCTAssertEqual(defaults.string(forKey: RoadMode.key), "relay"); XCTAssertTrue(defaults.bool(forKey: "boardViaRelay"))
+        XCTAssertEqual(p.active.road, .relay); XCTAssertEqual(p.active.summary, "Relay · relay1.test")
+        let home = p.activeID
+        let other = p.addDirect(name: "Lab", url: "https://lab.test")
+        XCTAssertNil(defaults.string(forKey: RoadMode.key), "a profile with no choice: none where the app reads it")
+        XCTAssertEqual(p.profiles.first { $0.id == other.id }?.mode, .direct, "no pairing: its one road")
+        p.switchTo(home)
+        XCTAssertEqual(defaults.string(forKey: RoadMode.key), "relay", "his choice came back with the profile")
+        // a list saved before to-do #477 has no road: implied
+        let old = #"{"id":"\#(UUID().uuidString)","name":"Old","url":"","token":"","viaRelay":true,"push":true}"#
+        let decoded = try JSONDecoder().decode(BridgeProfile.self, from: Data(old.utf8))
+        XCTAssertNil(decoded.road); XCTAssertEqual(decoded.mode, .relay)
+    }
+
     func testNamesRenameAndDelete() {
         let p = BridgeProfiles(store: store, defaults: defaults, link: makeLink())
         let a = p.activeID

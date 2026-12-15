@@ -8,6 +8,8 @@ module Bridge.Types.Status
   , QuestionCard
   , CardQuestion
   , Hold
+  , Compact
+  , decodeCompact
   , decodeStatus
   , decodeCard
   , decodeHold
@@ -44,6 +46,15 @@ decodeAiText j = do
   tip <- str o "tip"
   pure { label: strOr "" o "label", tip, warning: str o "warning" }
 
+-- | Compact (to-do #516, bridge/compact.mjs): sent only to the Mac's board, and only while the main Claude runs inside
+-- | tmux (no field: no button). ready: it is idle, so Compact types /compact now; why: the first reason it is not.
+type Compact = { ready :: Boolean, why :: String }
+
+decodeCompact :: Json -> Maybe Compact
+decodeCompact j = do
+  o <- obj j
+  pure { ready: boolOr false o "ready", why: strOr "" o "why" }
+
 type Status =
   { now :: Maybe String
   , nowAt :: Maybe Number
@@ -65,6 +76,7 @@ type Status =
   , listenNotice :: Maybe String
   -- | The bridge's notices (to-do #309, bridge/served.mjs noticesOf): the header's line. [] from an older bridge.
   , notices :: Array Notice
+  , compact :: Maybe Compact
   }
 
 decodeQuestion :: Json -> Maybe CardQuestion
@@ -136,4 +148,5 @@ decodeStatus j = do
     , notices: case field o "notices" of
         Just _ -> decodeNotices o
         Nothing -> legacyNotices o
+    , compact: field o "compact" >>= decodeCompact
     }

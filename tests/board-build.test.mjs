@@ -16,8 +16,10 @@ import {testPort} from "./helpers/port.mjs";
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..");
 const read = p => fs.readFileSync(path.join(ROOT, p), "utf8");
 
-test("bridge/board was built from the board/ sources in this commit (cd board && npm run build)", () => {
-  assert.equal(read("bridge/board/SOURCE").trim(), sourceHash());
+test("bridge/board was built from the board/ sources in this commit (cd board && npm run build)", t => {
+  // Branches never commit bridge/board (tools/built-files.mjs): a branch that changed board/ carries main's build until
+  // CI's board job rebuilds it on main after the merge (tools/regen-main.sh, which checks this same stamp before it pushes).
+  if (read("bridge/board/SOURCE").trim() !== sourceHash()) return t.skip("board/ changed since main's build: main's CI rebuilds bridge/board after the merge");
   const bytes = p => fs.readFileSync(path.join(ROOT, p));
   assert.deepEqual(fs.readdirSync(path.join(ROOT, "board/static")).sort(), [...STATIC].sort(), "the build copies every static file");
   for (const f of STATIC) assert.ok(bytes("bridge/board/" + f).equals(bytes("board/static/" + f)), f + " is a copy of board/static/" + f);
@@ -72,8 +74,8 @@ test("CI: every job on a push to main, on every pull request and by hand; each S
   assert.match(on, /pull_request:/);
   assert.doesNotMatch(on, /schedule:/);
   assert.match(on, /cancel-in-progress: \$\{\{ github\.ref != 'refs\/heads\/main' \}\}/, "a newer push cancels the older run on a PR branch, never on main: every merge to main is tested in full");
-  assert.match(yml, /\n  board:\n/, "the board is rebuilt and compared with bridge/board/");
-  assert.match(yml, /git diff --exit-code -- \.\.\/bridge\/board/);
+  assert.match(yml, /\n  board:\n/, "the board is built on every run");
+  assert.doesNotMatch(yml, /git diff --exit-code -- \.\.\/bridge\/board/, "branches carry main's build: no PR is failed for a stale bridge/board");
   // Never again "only by hand": the Swift jobs hang on the changes job alone, and each output watches what its job reads
   // (PRs #11-#18 changed Swift with no Swift build in CI).
   assert.doesNotMatch(yml, /inputs\.swift/);

@@ -15,6 +15,12 @@
 * { box-sizing: border-box; }
 html, body { margin: 0; height: 100%; background: var(--bg); color: var(--text); font: 14px/1.4 var(--sans); }
 button, input, textarea { font: inherit; color: inherit; }
+/* To-do #410 (msg #585): on a phone or iPad, WebKit zooms the whole page in when a text field under 16 px gets focus,
+   so the message box ran off the right edge and Send was cut off. On a touch screen every text field is at least 16 px
+   (!important: one floor for every field, whatever its own rule says). The viewport still lets him pinch-zoom. */
+@media (pointer: coarse) {
+  textarea, select, input:not([type=checkbox], [type=radio], [type=file], [type=range], [type=button], [type=submit]) { font-size: max(16px, 1em) !important; }
+}
 a { color: var(--accent); }
 .mono { font-family: var(--mono); font-size: 12px; }
 .dim { color: var(--dim); }
@@ -31,6 +37,10 @@ a { color: var(--accent); }
 .brand .word { margin-left: 10px; color: var(--text); font-weight: 500; letter-spacing: .04em; }
 .status { flex: 1; min-width: 0; display: flex; align-items: center; gap: 8px; overflow: hidden; }
 .cards { color: var(--gold); white-space: nowrap; font-size: 12px; }
+/* Compact (to-do #516): beside the connection dot, only while the main Claude runs inside tmux */
+.compact { display: flex; align-items: center; gap: 6px; white-space: nowrap; font-size: 12px; }
+.compact-btn { font-size: 12px; }
+.compact-btn:disabled { opacity: .5; cursor: default; }
 .conn { font-size: 12px; color: var(--dim); display: flex; align-items: center; gap: 6px; white-space: nowrap; }
 .conn.bad { color: var(--bad); }
 /* #141: a restart is only a gap: a small dim chip while the board retries (no bar, nothing else moves) */
@@ -71,6 +81,8 @@ a { color: var(--accent); }
 .tab { background: none; border: 0; border-bottom: 2px solid transparent; padding: 6px 10px; cursor: pointer; color: var(--dim); white-space: nowrap; }
 .tab.on { color: var(--text); border-bottom-color: var(--gold); }
 .filter { margin-left: auto; background: var(--panel); border: 1px solid var(--grid); border-radius: 6px; padding: 4px 8px; min-width: 0; width: 200px; }
+.finished-search { display: block; width: 100%; box-sizing: border-box; margin: 0 0 8px; background: var(--panel2); color: var(--text); border: 1px solid var(--grid); border-radius: 10px; padding: 8px 10px; font: inherit; font-size: 14px; min-height: 40px; } /* to-do #343: Work › Finished */
+.finished-search:focus { outline: none; border-color: var(--accent); }
 .skipped { padding: 4px 16px; font-size: 12px; color: var(--warn); }
 
 /* lanes */
@@ -303,6 +315,7 @@ svg.graph { overflow: visible; }
 .bubble.mine .meta { opacity: 1; align-items: center; }
 .bubble.mine .meta .mono { color: var(--dim); }
 .bubble .meta .time { color: var(--dim); font-variant-numeric: tabular-nums; } /* each bubble's own time; the full date on hover */
+.bubble .meta .origin { color: var(--dim); border: 1px solid var(--mine-edge); border-radius: 6px; padding: 0 5px; line-height: 15px; } /* to-do #340: the device he sent it from */
 .tick { font-size: 13px; font-weight: 700; letter-spacing: -.18em; padding-right: .18em; color: var(--tick); }
 .tick.read { color: var(--tick-read); }
 /* Roundhouse's TypingBubble: three dots rising in turn, in an incoming bubble */

@@ -193,7 +193,9 @@ test("parts: DELETE kills the whole process group → cancelled; the timeout doe
   const del = await b.req("DELETE", "/v1/parts/" + ID("hang"));
   assert.equal(del.status, 200); assert.equal(del.body.status, "cancelling");
   assert.equal((await b.poll(ID("hang"), x => x.status !== "running")).status, "cancelled");
-  await sleep(100);
+  // The group got its signal before "cancelled"; the leader's pipes close first, so the grandchild may still be exiting
+  // (or not yet reaped after it was reparented) on a busy Mac: wait for it to go rather than a fixed sleep.
+  await waitUntil(() => !alive(rec.pid) && !alive(kid));
   assert.ok(!alive(rec.pid)); assert.ok(!alive(kid), "grandchild gone with the group");
   const row = (await (await fetch(b.B + "/v1/agents")).json()).agents.find(a => a.id === "part-" + ID("hang"));
   assert.equal(row.state, "stopped", "no row reads Working after a cancel");
@@ -311,7 +313,7 @@ test("parts: a bridge restart kills a running job's group and marks it 'bridge r
   const port = testPort();
   const {child} = await startBridge(["--no-claude", "--port", String(port), "--jobs-dir", path.join(dir, "jobs")], {BRIDGE_PARTS_DIR: partsDir, BRIDGE_PARTS_PY: "node", BRIDGE_PARTS_SCRIPT: FAKE, BRIDGE_PARTS_NO_TASKPOLICY: "1"});
   t.after(() => child.kill("SIGKILL"));
-  await sleep(100);
+  await waitUntil(() => !alive(orphan.pid)); // startBridge returns once it listens; the kill and the reap may land just after
   assert.ok(!alive(orphan.pid), "the recorded group was killed at startup");
   assert.ok(alive(stranger.pid), "a pgid whose command is not this job's is left alone");
   assert.equal((await (await fetch(`http://127.0.0.1:${port}/v1/parts/${ID("strg")}`, {headers: {"x-nr-app": "t"}})).json()).error, RESTARTED);

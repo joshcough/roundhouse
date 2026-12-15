@@ -27,7 +27,7 @@ import CSS.Class (cls, clsIf)
 import Component.Action (Action(..))
 import Component.RowActions (agentBar)
 import Component.RowActions as RowActions
-import Component.AgentsHelpers (StartedBy(..), WorkView, finishedMatch, finishedRows, foldTitle, groups, hiddenRows, hideable, icon, isHidden, isJob, jobAbout, jobFailLine, jobStatus, kept, stepLine, stepMark, times, kindCount, kindName, kinds, line, links, nowRows, startedBy, tree, treeIds, visibleRows, workerTag, wrongable)
+import Component.AgentsHelpers (Entry, StartedBy(..), WorkView, finishedMatch, finishedRows, foldTitle, groups, hiddenRows, hideable, icon, isHidden, isJob, jobAbout, jobFailLine, jobStatus, jobsFold, jobsFolded, kept, stepLine, stepMark, times, kindCount, kindName, kinds, line, links, nowRows, startedBy, tree, treeIds, visibleRows, workerTag, wrongable)
 import Component.View (button, domId, empty, picture, testId)
 import Data.Array (catMaybes, concatMap, elem, filter, length, null)
 import Data.Int (round)
@@ -121,7 +121,7 @@ vis p = visibleRows p.work p.agents
 
 -- | The rows in screen order (the cursor walks them).
 rowIds :: Props -> Array String
-rowIds p = map (\id -> "agent:" <> id) (if p.tab == "finished" then map _.id (finishedShown p) else treeIds (shown p (nowRows (vis p))))
+rowIds p = map (\id -> "agent:" <> id) (if p.tab == "finished" then map _.id (finishedShown p) else treeIds p.work (shown p (nowRows (vis p))))
 
 -- | The panel; the watchers (to-do #480: the jobs that run on a schedule, GET /v1/watchers) come apart from Props.
 render :: forall w. Array Watcher -> Props -> HH.HTML w Action
@@ -167,7 +167,34 @@ render ws p =
       entries = tree (shown p (nowRows (vis p))) g
     in
       if null entries then []
-      else [ HH.h3 [ cls [ "group", clsIf (g == "look") "look" ], testId ("ai.agents.group." <> g) ] [ HH.text title ] ] <> concatMap (\e -> [ rowF false e.fold ] <> map (rowF true) e.kids) entries
+      else [ HH.h3 [ cls [ "group", clsIf (g == "look") "look" ], testId ("ai.agents.group." <> g) ] [ HH.text title ] ] <> concatMap entry entries
+
+  -- msg #806: an agent's Job rows fold into one line under it (its chevron; from 2 jobs up unless he chose otherwise);
+  -- a failed or stuck job is never folded away
+  entry :: Entry -> Array (HH.HTML w Action)
+  entry e
+    | null e.kids = [ rowF false e.fold ]
+    | otherwise =
+        let
+          n = length e.kids
+          shut = jobsFolded p.work e.fold.lead.id n
+          jf = jobsFold e.kids
+          lead = rowFJ (Just { shut, n }) false e.fold
+        in
+          if shut then [ lead ] <> (if null jf.quiet then [] else [ foldedLine e.fold.lead.id n jf.line ]) <> map (rowF true) jf.loud
+          else [ lead ] <> map (rowF true) e.kids
+  foldedLine id n t =
+    HH.button
+      [ cls [ "row", "agent", "job", "child", "jobs-folded" ]
+      , HP.type_ HP.ButtonButton
+      , HE.onClick \_ -> FoldJobs id n
+      , HP.attr (HH.AttrName "aria-expanded") "false"
+      , HP.title "Show these jobs"
+      , testId ("ai.agents.jobsFolded." <> id)
+      ]
+      [ HH.span [ cls [ "chev", "dim" ], HP.attr (HH.AttrName "aria-hidden") "true" ] [ HH.text "▸" ]
+      , HH.span [ cls [ "title" ] ] [ HH.text t ]
+      ]
   finished =
     let
       rows = finishedShown p
@@ -188,7 +215,8 @@ render ws p =
             <> (if p.olderMore then [ button [ "more" ] "ai.agents.older" OlderAgents "Show older" ] else [])
         )
   row a = rowF false { lead: a, same: [] }
-  rowF child f =
+  rowF = rowFJ Nothing
+  rowFJ jobs child f =
     let
       a = f.lead
       id = "agent:" <> a.id
@@ -211,6 +239,18 @@ render ws p =
                     else HH.span [ cls [ "mono", "dim" ] ] [ HH.text a.model ]
                   , HH.span [ cls [ "chev", "dim" ], HP.attr (HH.AttrName "aria-hidden") "true" ] [ HH.text (if isOpen then "▴" else "▾") ]
                   ]
+              , case jobs of
+                  Just j ->
+                    HH.button
+                      [ cls [ "jobs-chev", "chip", clsIf j.shut "shut" ]
+                      , HP.type_ HP.ButtonButton
+                      , HE.onClick \_ -> FoldJobs a.id j.n
+                      , HP.attr (HH.AttrName "aria-expanded") (if j.shut then "false" else "true")
+                      , HP.title (if j.shut then "Show its jobs" else "Fold its jobs into one line")
+                      , testId ("ai.agents.jobsChev." <> a.id)
+                      ]
+                      [ HH.text ((if j.shut then "▸ " else "▾ ") <> show j.n <> (if j.n == 1 then " job" else " jobs")) ]
+                  Nothing -> HH.text ""
               , RowActions.render "agents" a.id (agentBar a) -- reply everywhere: Reply on every Work row, beside its opener
               ]
           ] <> (let c = refChips p.refs a.label in if null c then [] else [ HH.div [ cls [ "row-refs" ], testId ("ai.agents.refs." <> a.id) ] c ]) <> (if hiddenNow then [ unhide a ] else []) <> (if isJob a then jobBody a isOpen else agentBody a) <> (if isOpen && not (null f.same) then [ sameWait f ] else []) <> (if isOpen then [ details a ] else [])

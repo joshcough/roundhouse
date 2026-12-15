@@ -9,6 +9,7 @@ import fs from "node:fs";
 import {fileURLToPath} from "node:url";
 import {resolveBridge} from "./bridge-target.mjs";
 import {watcherResultLine, watchersConfigLoad} from "../bridge/watchers.mjs";
+import {blockingStdio} from "../bridge/stdio.mjs";
 
 export function watcherStateDir(env = process.env) {
   if (env.NR_HOOK_STATE) return env.NR_HOOK_STATE;
@@ -35,6 +36,7 @@ export function watcherMain(meta, id, pass) {
     console.log(lines.slice(0, Math.max(0, lines.findIndex(l => !l.startsWith("//")))).map(l => l.replace(/^\/\/ ?/, "")).join("\n"));
     process.exit(0);
   }
+  blockingStdio(); // to-do #671: the result line is written whole before the exit (bridge/stdio.mjs)
   (async () => {
     const env = process.env, dir = watcherStateDir(env);
     const r = await pass({cfg: watcherConfig(id, env, dir), dir, env});

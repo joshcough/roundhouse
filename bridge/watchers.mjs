@@ -149,6 +149,7 @@ export const WATCHER_PATHS_MAX = 100;
 const FOLDER = /^(~|~\/[^\0\n]{1,299}|\/[^\0\n]{1,299})$/;
 export const WATCHER_ROWS_MAX = 20, WATCHER_NOTE_MAX = 200, WATCHER_ROW_TITLE_MAX = 200, WATCHER_ROW_DETAIL_MAX = 2000;
 export const WATCHER_RESULT_PREFIX = "WATCHER-RESULT ";
+export const WATCHER_OUT_KEEP = 1024 * 1024; // the tail of a row watcher's stdout kept for its result line (to-do #671: a 64 KB tail could cut a long line)
 const ROW_KEY = /^[A-Za-z0-9][A-Za-z0-9._:@\/-]{0,99}$/;
 export const WATCHER_RUN_EVERY_MIN_S = 120, WATCHER_RUN_EVERY_MAX_S = 24 * 3600;
 export const WATCHER_FAILS_ROW = 3; // failed passes in a row → one For You row (ticked by the next good pass)
@@ -541,7 +542,7 @@ export function watcherScheduler(deps) {
     running = {id: t.id, pid: child.pid, out: "", err: "", startedAt: at};
     e.startedAt = at; e.pid = child.pid; e.label = t.label; e.everySec = cfg[t.id].everySec;
     save(box);
-    const keep = (k, d) => { running[k] = (running[k] + d).slice(k === "out" && t.rows ? -65536 : -4096); };
+    const keep = (k, d) => { running[k] = (running[k] + d).slice(k === "out" && t.rows ? -WATCHER_OUT_KEEP : -4096); };
     if (child.stdout) child.stdout.on("data", d => running && keep("out", String(d)));
     if (child.stderr) child.stderr.on("data", d => running && keep("err", String(d)));
     const me = running;

@@ -15,6 +15,12 @@
 * { box-sizing: border-box; }
 html, body { margin: 0; height: 100%; background: var(--bg); color: var(--text); font: 14px/1.4 var(--sans); }
 button, input, textarea { font: inherit; color: inherit; }
+/* To-do #410 (msg #585): on a phone or iPad, WebKit zooms the whole page in when a text field under 16 px gets focus,
+   so the message box ran off the right edge and Send was cut off. On a touch screen every text field is at least 16 px
+   (!important: one floor for every field, whatever its own rule says). The viewport still lets him pinch-zoom. */
+@media (pointer: coarse) {
+  textarea, select, input:not([type=checkbox], [type=radio], [type=file], [type=range], [type=button], [type=submit]) { font-size: max(16px, 1em) !important; }
+}
 a { color: var(--accent); }
 .mono { font-family: var(--mono); font-size: 12px; }
 .dim { color: var(--dim); }

@@ -218,6 +218,59 @@ final class BoardShellUITests: XCTestCase {
         waitFor("his Allow reached the decision listener") { self.stub.askDecisions.contains { $0.id == "ask-web" && $0.decision == "allow" } }
     }
 
+    /// To-do #410 (msg #585, iPhone): tapping the message box zoomed the page (WebKit zooms in on a text field under
+    /// 16 px), so the box ran off the right edge and Send was cut off. After the tap with the keyboard up, the box, Speak
+    /// and Send are all inside the screen, and the page is not zoomed (Send's on-screen width is its CSS width).
+    func testFocusingTheBoxKeepsSendOnScreen() {
+        let app = launch(dictation: ["partials": ["hello"], "every": 0.4, "seconds": 3])   // Speak in the row, as on his phone
+        XCTAssertTrue(app.id("shell.board").waitForExistence(timeout: 15))
+        showChat(app)
+        let box = composer(app)
+        let send = app.webViews.buttons["Send"].firstMatch
+        XCTAssertTrue(send.waitForExistence(timeout: 10))
+        let sendBefore = send.frame
+        box.tap()
+        XCTAssertTrue(app.keyboards.firstMatch.waitForExistence(timeout: 5), "the keyboard came up")
+        Thread.sleep(forTimeInterval: 1.5)   // let any zoom animation finish
+        shot("board-shell-composer-focused")
+        let screen = app.windows.firstMatch.frame
+        for (name, el) in [("box", box), ("Speak", mic(app, "Speak")), ("Send", send)] {
+            let f = el.frame
+            XCTAssertTrue(f.minX >= screen.minX - 1 && f.maxX <= screen.maxX + 1, "\(name) inside the screen: \(f) in \(screen)")
+        }
+        XCTAssertEqual(send.frame.width, sendBefore.width, accuracy: 2, "the page did not zoom when the box got focus")
+    }
+
+    /// msgs #657-#660 (iPhone): typing to the box's right edge never moves the page sideways, and the keyboard's Return
+    /// is a new line, not a send: one sentence went as three messages when a thumb hit Return. Only Send sends, once.
+    func testTypingToTheEdgeKeepsThePageStillAndReturnNeverSends() throws {
+        if wide { throw XCTSkip("the phone's keyboard: an iPad keeps Return sends with a trackpad") }
+        let app = launch()
+        XCTAssertTrue(app.id("shell.board").waitForExistence(timeout: 15))
+        showChat(app)
+        let box = composer(app)
+        let send = app.webViews.buttons["Send"].firstMatch
+        XCTAssertTrue(send.waitForExistence(timeout: 10))
+        let sendBefore = send.frame
+        box.tap()
+        XCTAssertTrue(app.keyboards.firstMatch.waitForExistence(timeout: 5), "the keyboard came up")
+        box.typeText("So the next time we should pass Apple's supercalifragilisticexpialidocious\nsecurity test")
+        Thread.sleep(forTimeInterval: 1.5)
+        shot("board-shell-composer-typed-to-edge")
+        let screen = app.windows.firstMatch.frame
+        for (name, el) in [("box", box), ("Send", send)] {
+            let f = el.frame
+            XCTAssertTrue(f.minX >= screen.minX - 1 && f.maxX <= screen.maxX + 1, "\(name) inside the screen: \(f) in \(screen)")
+        }
+        XCTAssertEqual(send.frame.minX, sendBefore.minX, accuracy: 2, "the page did not move sideways while typing")
+        XCTAssertFalse(stub.requests(method: "POST", pathPrefix: "/v1/terminal").contains { $0.body.contains("Apple") }, "Return sent nothing")
+        send.tap()
+        waitFor("Send sent the whole sentence as one message") {
+            self.stub.requests(method: "POST", pathPrefix: "/v1/terminal").contains { $0.body.contains("Apple") && $0.body.contains("security test") }
+        }
+        XCTAssertEqual(stub.requests(method: "POST", pathPrefix: "/v1/terminal").filter { $0.body.contains("Apple") }.count, 1, "one message")
+    }
+
     /// Step 4: Speak in the board's composer runs the app's dictation (the scripted engine); its words fill the box, the
     /// native Listening capsule shows while it listens, and Stop (in the page or the capsule) ends it.
     func testSpeakFillsTheBoardsBox() {

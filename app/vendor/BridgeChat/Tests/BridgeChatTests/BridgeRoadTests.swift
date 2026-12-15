@@ -151,15 +151,31 @@ final class BridgeRoadTests: XCTestCase {
     func testAnAddressAddedAfterTheRelayWasPickedIsTriedFirst() async {
         let old = BridgeConfig(baseURL: URL(string: "http://old.invalid:8788")!, token: nil, sessionKey: "k")
         let mac = BridgeConfig(baseURL: URL(string: "http://192.168.1.20:8788")!, token: "t", sessionKey: "k")
+        /// Every probe's host, and the old address's second probe held open until the test lets it end, so "still out"
+        /// is a fact here and not a guess about when a background task runs.
         final class Asked: @unchecked Sendable {   // two probes run at once here
             private let l = NSLock(); private var list: [String] = []
-            func add(_ h: String) { l.withLock { list.append(h) } }
+            private var opened = false, held: CheckedContinuation<Void, Never>?, ended = false
+            func add(_ h: String) -> Int { l.withLock { list.append(h); return list.filter { $0 == h }.count } }
             var hosts: [String] { l.withLock { list } }
+            var oldEnded: Bool { l.withLock { ended } }
+            func hold() async {
+                await withCheckedContinuation { c in
+                    let now = l.withLock { () -> Bool in if opened { return true }; held = c; return false }
+                    if now { c.resume() }
+                }
+                l.withLock { ended = true }
+            }
+            func open() { let c = l.withLock { () -> CheckedContinuation<Void, Never>? in opened = true; defer { held = nil }; return held }; c?.resume() }
+        }
+        func until(_ what: String, _ ok: () -> Bool) async {   // a condition, not a time: fails only if it never comes
+            for _ in 0..<10_000 where !ok() { try? await Task.sleep(nanoseconds: 1_000_000) }
+            XCTAssertTrue(ok(), what)
         }
         let asked = Asked(), c = Clock()
         let r = BridgeRoad(probe: { cfg, _ in
-            asked.add(cfg.baseURL.host ?? "")
-            if cfg.baseURL.host == "old.invalid" { try? await Task.sleep(nanoseconds: 300_000_000); return false }   // times out
+            let n = asked.add(cfg.baseURL.host ?? "")
+            if cfg.baseURL.host == "old.invalid" { if n > 1 { await asked.hold() }; return false }   // times out
             return true
         }, now: { c.t })
         var got = await r.choose(.auto, paired: true, config: old)
@@ -167,11 +183,17 @@ final class BridgeRoadTests: XCTestCase {
         c.t += 61
         got = await r.choose(.auto, paired: true, config: old)   // stale: the old address is probed again behind it
         XCTAssertEqual(got, .relay)
-        // he adds the address now, while that probe is still out
+        await until("the old address's probe is out") { asked.hosts.count == 2 }
+        // he adds the address now, while that probe is still out (the guard only ends a regression that waits on it,
+        // which would otherwise hang here; then the asserts below fail)
+        let guardHang = Task { if (try? await Task.sleep(nanoseconds: 5_000_000_000)) != nil { asked.open() } }
         got = await r.choose(.auto, paired: true, config: mac)
+        guardHang.cancel()
         XCTAssertEqual(got, .direct, "the new address is asked itself, not answered for by the old one's probe")
-        XCTAssertEqual(asked.hosts.last, "192.168.1.20")
-        try? await Task.sleep(nanoseconds: 400_000_000)          // the old probe ends: it says nothing about the new address
+        XCTAssertEqual(asked.hosts, ["old.invalid", "old.invalid", "192.168.1.20"])
+        XCTAssertFalse(asked.oldEnded, "the old probe was still out")
+        asked.open()                                              // the old probe ends: it says nothing about the new address
+        await until("the old probe ended") { asked.oldEnded }
         XCTAssertEqual(r.directUp, true)
         got = await r.choose(.auto, paired: true, config: mac)
         XCTAssertEqual(got, .direct)

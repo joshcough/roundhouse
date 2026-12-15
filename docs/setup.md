@@ -292,6 +292,26 @@ To turn it off, `plutil -remove EnvironmentVariables.BRIDGE_MAC_CONFIRM <plist>`
 
 ![The board at phone width](images/phone.png)
 
+### With a TestFlight invite (no Xcode, no Tailscale)
+
+If the project's owner has invited you to the TestFlight build (the app is listed there as **Roundhouse AI**):
+
+1. Install Roundhouse on your Mac (section 2) and check the board opens (section 4).
+2. On the iPhone or iPad, install Apple's **TestFlight** app, open the invite (the email, or the public link you were
+   sent) and install Roundhouse.
+3. On the Mac's board, press the gear (Settings) and under **Bridge** tick **Approve Claude's requests from my device**
+   and **Use the whole app from my device (through the relay)**, then press **Restart bridge**.
+4. Pair: under **Devices** press **Pair a device**. In the app, open Settings (the gear), **Add profile** → **Relay
+   (scan QR)**, then **Pair (scan QR)**; scan the Mac's code and type the 8-character code the device shows into the
+   Mac's dialog.
+5. If the board still does not load, check **Use the relay for the board** is on in the app's Device relay sheet.
+
+The relay ([phone-approvals.md](phone-approvals.md)) is end-to-end encrypted and needs no account. Push notifications
+need an Apple Push key for the app's bundle id, which only its owner holds ([apns.md](apns.md)), so on your own bridge
+the TestFlight app gets no pushes: open it to see what is waiting.
+
+### Building the app yourself, over Tailscale
+
 The bridge listens on `127.0.0.1` only, so a phone cannot reach it directly. The way in is the native app over
 Tailscale:
 

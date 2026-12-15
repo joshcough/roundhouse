@@ -49,27 +49,49 @@ public final class NativeRelay: @unchecked Sendable {
     public static let shared = NativeRelay()
 
     private let lock = NSLock()
-    private var on: (@Sendable () -> Bool)?
+    private var mode: (@Sendable () -> RoadMode)?
+    private var paired: (@Sendable () -> Bool)?
     private var via: Via?
+    /// The choice between the address and the relay (to-do #477): the app's one BridgeRoad; a test sets its own.
+    public var road = BridgeRoad.shared
 
     public init() {}
 
-    /// `on`: is the app on the relay now (read at every call); `via`: sends a checked call.
+    /// `on`: is the app on the relay now (read at every call); `via`: sends a checked call. One road or the other, never
+    /// automatic: the form from before to-do #477 (tests, an app that keeps its own switch).
     public func install(on: @escaping @Sendable () -> Bool, via: @escaping Via) {
+        install(mode: { on() ? .relay : .direct }, paired: { true }, via: via)
+    }
+    /// `mode`: the live profile's road (read at every call); `paired`: whether the app has a pairing now; `via`: sends a
+    /// checked call. With "auto", BridgeRoad picks per call.
+    public func install(mode: @escaping @Sendable () -> RoadMode, paired: @escaping @Sendable () -> Bool, via: @escaping Via) {
         lock.lock(); defer { lock.unlock() }
-        self.on = on; self.via = via
+        self.mode = mode; self.paired = paired; self.via = via
     }
     public func uninstall() {
         lock.lock(); defer { lock.unlock() }
-        on = nil; via = nil
+        mode = nil; paired = nil; via = nil
     }
-    /// The closure that sends, when the app is on the relay now; nil: the bridge's address.
+    private var parts: (mode: RoadMode, paired: Bool, via: Via)? {
+        lock.lock(); let m = mode, p = paired, v = via; lock.unlock()
+        guard let m, let p, let v else { return nil }
+        return (m(), p(), v)
+    }
+    /// The closure that sends, when the app is on the relay now (without waiting: what the address did last); nil: the
+    /// bridge's address.
     public var active: Via? {
-        lock.lock(); let o = on, v = via; lock.unlock()
-        guard let o, let v, o() else { return nil }
-        return v
+        guard let p = parts, road.guess(p.mode, paired: p.paired) == .relay else { return nil }
+        return p.via
     }
     public var isOn: Bool { active != nil }
+    /// The live profile picks its road per call (auto, with a pairing): a call that fails on the address may go again
+    /// through the relay.
+    public var isAuto: Bool { parts.map { $0.mode == .auto && $0.paired } ?? false }
+    /// The closure that sends, when a call to `config` takes the relay now (auto: one short probe when nothing is known).
+    public func via(for config: BridgeConfig) async -> Via? {
+        guard let p = parts else { return nil }
+        return await road.choose(p.mode, paired: p.paired, config: config) == .relay ? p.via : nil
+    }
 
     /// bridge/board.mjs APP_NATIVE_RELAY_ROUTES, written out (tests/fixtures/parity/app-native-routes.json holds both to it).
     /// The native chat window's (to-do #349): a chat turn, its job's reads, the model list, the Worker inbox, the Front Desk.
@@ -115,7 +137,13 @@ public final class NativeRelay: @unchecked Sendable {
     /// `on`: is the app on the relay now (read at every call; the link must also be paired). A picture is shrunk to fit
     /// the relay first (BoardRelay.relayPicture); a long body goes in pieces. Call once at launch.
     public func install(link: PhoneLink, on: @escaping @Sendable () -> Bool) {
-        install(on: on, via: { c in
+        install(link: link, mode: { on() ? .relay : .direct }, paired: { true })
+    }
+    /// The same with the live profile's road (to-do #477): `mode` and `paired` read at every call; "auto" takes the
+    /// address while this network reaches it, else the relay, and the network is watched so a change is found out.
+    public func install(link: PhoneLink, mode: @escaping @Sendable () -> RoadMode, paired: @escaping @Sendable () -> Bool) {
+        road.watchNetwork()
+        install(mode: mode, paired: paired, via: { c in
             let l: PhoneLink? = await MainActor.run { link.paired != nil ? link : nil }
             guard let l, let path = c.path else { return nil }
             guard let body = c.body, !c.contentType.lowercased().hasPrefix("application/json") else {
@@ -235,7 +263,7 @@ extension BridgeClient {
     /// With the app on the relay (NativeRelay): the bridge's answer through it (403 here for a call that may not go),
     /// else nil and the caller goes to the bridge's address. Throws unreachable when the relay did not answer.
     func relayed(_ req: URLRequest) async throws -> PhoneLink.RpcAnswer? {
-        guard !direct, let via = NativeRelay.shared.active else { return nil }
+        guard !direct, let via = await NativeRelay.shared.via(for: config) else { return nil }
         let call = relayCall(req)
         if let why = NativeRelay.refusal(call) { return NativeRelay.refused(why) }
         guard let a = await via(call) else { throw BridgeError.unreachable }

@@ -6,6 +6,8 @@
 #   config_dir  CLAUDE_CONFIG_DIR for claude (leave out for the default ~/.claude)
 #   folder      where claude runs when you are not already inside the profile's folders
 #   prefixes    more folders (space-separated) whose sub-folders also select this profile
+#   tmux        on (the default when tmux is installed), off, or a session name: claude runs inside
+#               `tmux new-session -A -s roundhouse-<profile>` so the board can compact it (docs/compact.md)
 
 default = main
 

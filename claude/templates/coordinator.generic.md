@@ -6,8 +6,12 @@ bridge_cli: node <absolute path>/roundhouse/tools/bridge.mjs
 
 ## Dispatch
 
-- new feature or change across several files -> `<planning skill or checklist>`
-- bug report -> `<bug-fix skill or checklist>`
+This section is the switch for which skills workers run. The lines below use Roundhouse's dev skills (installed
+unless the installer ran with `--no-dev-skills`); name your own skills instead and Roundhouse's are never run.
+
+- new feature or change -> `build-loop`, then `review-loop` on the same branch
+- bug report -> `build-loop` (first criterion: a failing test or a screenshot reproduces the bug)
+- review a branch or change -> `review-loop --review-only`, in a detached worktree; nothing is posted
 - finished work ready to merge -> `<shipping skill or checklist>`
 
 ## Approvals

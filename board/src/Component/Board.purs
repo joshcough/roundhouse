@@ -36,6 +36,7 @@ import Component.WatchersHelpers (watchersDue)
 import Component.JiraHelpers (JiraState, applyPage, availableLanes, jiraAvailable, jiraDue, jiraPath, jiraTab, noJira)
 import Component.JiraPanel as JiraPanel
 import Bridge.Types.Status (Hold, QuestionCard, Status, decodeStatus)
+import Bridge.MonadBridge (compactSession) -- to-do #516
 import Bridge.Types.Phone (decodeQr)
 import Bridge.Types.BridgeSettings (BridgeSettings, decodeBridgeSettings)
 import Bridge.Types.Shell (Shell, adminMessage, browserShell, closedMessage, decodeAdminEvent, decodeShellEvent, helloMessage, prefMessage, profileMessage, profilePushMessage)
@@ -230,6 +231,7 @@ type State =
   , bridgeError :: Maybe String
   , bridgeUrl :: Maybe String
   , bridgeRestarting :: Maybe Number -- when Restart bridge was pressed
+  , compactNote :: Maybe { text :: String, at :: Number } -- Compact's answer (to-do #516), shown beside it for 20 s
   , settingsOpen :: Boolean -- the Settings sheet (the header gear, msgs #456 / #458)
   -- | Settings, Profiles and This device (to-do #352): the shell's state (the app's, or a browser's one profile), the
   -- | open profile form, and the profile whose Delete is asking
@@ -389,6 +391,7 @@ initialState i =
   , bridgeError: Nothing
   , bridgeUrl: Nothing
   , bridgeRestarting: Nothing
+  , compactNote: Nothing
   , settingsOpen: false
   , shell: browserShell
   , profileForm: Nothing
@@ -451,6 +454,24 @@ render s =
 noticesOf :: State -> Array Notice
 noticesOf s = Notices.allNotices { served: maybe [] _.notices s.status, keyStale: s.keyStale, newBuild: s.newBuild, native: s.native, appBehind: s.appBehind && s.appBarHidden /= s.served, phoneError: s.phoneError, bridgeError: s.bridgeError }
 
+-- | Compact (to-do #516, docs/compact.md): only when the bridge sends `compact` (the Mac's board, the main Claude inside
+-- | tmux); greyed with the bridge's reason while Claude is busy, workers run or a question waits. Its answer shows beside
+-- | it for 20 s.
+compactButton :: forall w. State -> HH.HTML w Action
+compactButton s = case s.status >>= _.compact of
+  Nothing -> HH.text ""
+  Just c ->
+    let
+      tip = if c.ready then "Compact Claude now: types /compact into its tmux window" else c.why
+      note = case s.compactNote of
+        Just n | s.now - n.at < 20000.0 -> [ HH.span [ cls [ "dim", "compact-note" ], testId "board.compactNote", HP.attr (HH.AttrName "role") "status" ] [ HH.text n.text ] ]
+        _ -> []
+    in
+      HH.span [ cls [ "compact" ] ]
+        ( [ HH.button [ cls [ "chip", "compact-btn" ], HP.type_ HP.ButtonButton, HE.onClick \_ -> CompactSession, HP.disabled (not c.ready), HP.title tip, HP.attr (HH.AttrName "aria-label") tip, testId "board.compact" ] [ HH.text "Compact" ] ]
+            <> note
+        )
+
 notice :: forall w i. String -> String -> HH.HTML w i
 notice title body = HH.div [ cls [ "notice" ], testId "board.notice" ] [ HH.h2_ [ HH.text title ], HH.p [ cls [ "dim" ] ] [ HH.text body ] ]
 
@@ -464,6 +485,7 @@ header s =
           in
             HH.span [ cls [ "conn", clsIf (st.cls == "bad") "bad", clsIf (st.cls == "reconnecting") "reconnecting" ], testId "board.conn", HP.title st.tip ]
               [ HH.span [ cls [ "dot", st.cls ] ] [], HH.text st.label ]
+        , compactButton s
         , Notices.line { notices: noticesOf s, open: s.noticesOpen }
         , let
             qs = length (openCards s)
@@ -1497,6 +1519,13 @@ handleAction = case _ of
   BridgeUrlSave -> do
     t <- H.gets _.bridgeUrl
     for_ t \u -> bridgeSave "phoneRelayUrl" (fromString u)
+  CompactSession -> do
+    r <- compactSession
+    let
+      text = case r of
+        Right _ -> "Sent /compact to Claude."
+        Left e -> errorText e
+    H.modify_ \st -> st { compactNote = Just { text, at: st.now } }
   BridgeRestart -> do
     nat <- H.gets _.native
     if nat then liftEffect (Native.post (adminMessage "restart" { key: "", value: Nothing, id: "" })) else bridgeRestartHere

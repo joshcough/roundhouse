@@ -11,7 +11,8 @@
 # skill's per-machine config), only if that file is missing; it never overwrites one.
 # The dev skills (build-loop, review-loop and their shared _loop folder) come with two agents, agents/*.md, copied to
 # ~/.claude/agents/ under the same hand-edit rule (checksums in agents/.roundhouse-installed). --no-dev-skills leaves the
-# dev skills and the agents out. _loop/.installed-from records this checkout's path, so the skills find tools/loop-ledger.mjs.
+# dev skills and the agents out. _loop/.installed-from records this checkout's path, so the skills find tools/loop-ledger.mjs;
+# stories/.installed-from does the same for the stories skill and tools/stories.mjs.
 set -euo pipefail
 
 REPO="$(cd "$(dirname "$0")/.." && pwd)"
@@ -117,8 +118,10 @@ for n in "${names[@]}"; do
   fi
 done
 
-# 2b. where these skills came from (the dev skills find tools/loop-ledger.mjs through it)
-if [ -d "$DEST/_loop" ]; then (cd "$REPO/.." && pwd) > "$DEST/_loop/$FROMFILE"; fi
+# 2b. where these skills came from (the dev skills find tools/loop-ledger.mjs through it, the stories skill tools/stories.mjs)
+for n in _loop stories; do
+  if [ -d "$DEST/$n" ] && [ -d "$REPO/skills/$n" ]; then (cd "$REPO/.." && pwd) > "$DEST/$n/$FROMFILE"; fi
+done
 
 # 2c. the dev skills' agents
 if [ "$want_agents" -eq 1 ]; then

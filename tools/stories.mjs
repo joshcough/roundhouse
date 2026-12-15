@@ -1,0 +1,625 @@
+#!/usr/bin/env node
+// tools/stories.mjs: stories with acceptance criteria, blocked-by links and an order, kept in GitHub Issues
+// (docs/stories.md; the plan is docs/plans/2026-12-16-stories.md). Plain Node, no packages, no AI. Every read and write
+// goes through `gh` and its stored login; the text of a story is read and written only by tools/stories-format.mjs.
+//
+//   node tools/stories.mjs <command> [arguments] [flags]
+//
+//   new --repo <owner/repo> --title <t> --why <w> --ac <criterion>... [--blocked-by <ref>]...
+//       [--top | --before <ref> | --after <ref> | --to <n>] [--plan <path>] [--todo <n>] [--note <text>]
+//   show <ref> [--json]                     what a worker reads: why, criteria with ids, ticks and proof, blockers, rank
+//   list [--ready] [--repo <owner/repo>] [--json]      open stories in rank order, unranked last
+//   next [--json]                           the first ready story
+//   update <ref> [--title <t>] [--why <w>] [--ac-add <c>]... [--ac-edit <id> <c>]... [--ac-drop <id>]... [--note <text>]
+//   block <ref> --by <ref>                  GitHub's issue dependency first, the body's "Blocked by" line when refused
+//   unblock <ref> --by <ref>
+//   rank <ref> --top | --before <ref> | --after <ref> | --to <n>       moves one line of the order issue
+//   tick <ref> <id> --proof <text>          ticks one criterion and records the proof in a comment
+//   untick <ref> <id> [--reason <text>]
+//   check <ref> [--ready] [--json]          exit 0 when every live criterion is ticked with proof; --ready: exit 0 when
+//                                           no blocker is open (may work start?)
+//   close <ref> [--not-planned --reason <text>]        refuses while a criterion is open, unless not planned
+//   init --repo <owner/repo>                the labels and, in the order repo, the order issue (pinned)
+//
+// A <ref> is owner/repo#12, an issue's URL, or #12 when --repo is given or only one repo is configured.
+// Which repos hold stories and which holds the order issue: {"repos": ["owner/app"], "order": "owner/app", "doneDays": 14},
+// read from --config <file>, else the "stories" part of --watchers <file> (default: watchers.json in the bridge's state
+// folder), else stories-config.json in that folder. --repos <a,b>, --order <owner/repo> and --done-days <n> replace a key.
+// --state-dir <dir> names the folder (it also holds the lock every write takes; --lock-wait <seconds>, default 60, is how
+// long a write waits for another one). --gh "<command>" replaces `gh` (the
+// tests' fake forge): it is run with no shell and gets the same arguments.
+// Exit: 0 done, 1 refused or failed (the reason on stderr), 2 a command line this tool does not take.
+// Shell safety: nothing runs through a shell. A story's text is data: it is printed and sent to `gh` on stdin, never run.
+import {spawnSync} from "node:child_process";
+import fs from "node:fs";
+import os from "node:os";
+import path from "node:path";
+import {fileURLToPath} from "node:url";
+import {acquireLock} from "./file-lock.mjs";
+import {resolveBridge} from "./bridge-target.mjs";
+import * as F from "./stories-format.mjs";
+
+const {StoryError, parseRef, refText, refKey, oneLine} = F;
+class UsageError extends Error {}
+class GhError extends Error {}
+const fail = msg => { throw new StoryError(msg); };
+
+const GLOBAL = {"--gh": "v", "--config": "v", "--watchers": "v", "--state-dir": "v", "--repos": "v", "--order": "v", "--done-days": "v", "--lock-wait": "v", "--json": "b", "--help": "b"};
+const PLACE = {"--top": "b", "--before": "v", "--after": "v", "--to": "v"};
+export const COMMANDS = {
+  new: {args: [], flags: {"--repo": "v", "--title": "v", "--why": "v", "--ac": "m", "--blocked-by": "m", ...PLACE, "--plan": "v", "--todo": "v", "--note": "v"}},
+  show: {args: ["ref"], flags: {"--repo": "v"}},
+  list: {args: [], flags: {"--ready": "b", "--repo": "v"}},
+  next: {args: [], flags: {}},
+  update: {args: ["ref"], flags: {"--repo": "v", "--title": "v", "--why": "v", "--ac-add": "m", "--ac-edit": "p", "--ac-drop": "m", "--note": "v"}},
+  block: {args: ["ref"], flags: {"--repo": "v", "--by": "v"}},
+  unblock: {args: ["ref"], flags: {"--repo": "v", "--by": "v"}},
+  rank: {args: ["ref"], flags: {"--repo": "v", ...PLACE}},
+  tick: {args: ["ref", "id"], flags: {"--repo": "v", "--proof": "v"}},
+  untick: {args: ["ref", "id"], flags: {"--repo": "v", "--reason": "v"}},
+  check: {args: ["ref"], flags: {"--repo": "v", "--ready": "b"}},
+  close: {args: ["ref"], flags: {"--repo": "v", "--not-planned": "b", "--reason": "v"}},
+  init: {args: [], flags: {"--repo": "v"}},
+};
+export function usage() {
+  const src = fs.readFileSync(fileURLToPath(import.meta.url), "utf8").split("\n");
+  const from = src.findIndex(l => l.includes("node tools/stories.mjs <command>")), to = src.findIndex(l => l.startsWith("// Exit:"));
+  return src.slice(from, to + 1).map(l => l.replace(/^\/\/ ?/, "")).join("\n");
+}
+
+// argv → {cmd, args, o}. o: a flag's value, true, a list (repeatable) or a list of pairs (--ac-edit <id> <text>).
+export function parseArgs(argv) {
+  // the command is the first word that is not a flag or a flag's value (the flags that may come before it are GLOBAL's)
+  let at = -1;
+  for (let i = 0; i < argv.length && at < 0; i++) { if (!argv[i].startsWith("-")) at = i; else if (GLOBAL[argv[i]] === "v") i++; }
+  const cmd = at < 0 ? "" : argv[at];
+  if (argv.includes("--help") || argv.includes("-h") || !cmd) return {cmd: "help"};
+  const spec = COMMANDS[cmd];
+  if (!spec) throw new UsageError("no such command: " + cmd);
+  const flags = {...GLOBAL, ...spec.flags}, args = [], o = {};
+  for (let i = 0; i < argv.length; i++) {
+    let a = argv[i], inline = null;
+    if (i === at) continue;
+    if (a === "--") { args.push(...argv.slice(i + 1)); break; }
+    if (!a.startsWith("--")) { args.push(a); continue; }
+    const eq = a.indexOf("=");
+    if (eq > 0) { inline = a.slice(eq + 1); a = a.slice(0, eq); }
+    const kind = flags[a];
+    if (!kind) throw new UsageError(`${cmd} takes no ${a}`);
+    const value = () => { if (inline != null) { const v = inline; inline = null; return v; } if (i + 1 >= argv.length) throw new UsageError(a + " needs a value"); return argv[++i]; };
+    if (kind === "b") o[a] = true;
+    else if (kind === "v") o[a] = value();
+    else if (kind === "m") (o[a] ||= []).push(value());
+    else (o[a] ||= []).push([value(), value()]);
+  }
+  if (args.length !== spec.args.length) throw new UsageError(`${cmd} takes ${spec.args.length ? spec.args.map(a => "<" + a + ">").join(" ") : "no argument"}${args.length > spec.args.length ? ", not also " + JSON.stringify(args[spec.args.length]) : ""}`);
+  return {cmd, args, o};
+}
+
+// "node /path/fake.mjs" → its words (quotes group; no shell ever sees it)
+const words = s => [...String(s).matchAll(/"([^"]*)"|'([^']*)'|(\S+)/g)].map(m => m[1] ?? m[2] ?? m[3]);
+
+function makeGh(command) {
+  const argv0 = command ? words(command) : ["gh"];
+  if (!argv0.length) throw new UsageError("--gh needs a command");
+  return (args, input) => {
+    const r = spawnSync(argv0[0], [...argv0.slice(1), ...args], {encoding: "utf8", input: input == null ? undefined : input, timeout: 60000, maxBuffer: 64 * 1024 * 1024});
+    if (r.error) throw new GhError(r.error.code === "ENOENT" ? "gh (the GitHub CLI) is not installed or not on PATH" : "cannot run gh: " + r.error.message);
+    if (r.status !== 0) {
+      let msg = String(r.stderr || "").trim();
+      try { const j = JSON.parse(r.stdout); if (j && j.message) msg = j.message + (msg ? " (" + msg.split("\n")[0] + ")" : ""); } catch { /* not JSON */ }
+      throw new GhError(oneLine(msg || "gh exit " + r.status, 300));
+    }
+    return r.stdout;
+  };
+}
+
+// ---- GitHub ----
+const DEP = "id databaseId number title state authorAssociation repository{nameWithOwner isPrivate} labels(first:10){nodes{name}}";
+const FIELDS = `id databaseId number title body state stateReason url createdAt updatedAt closedAt authorAssociation repository{nameWithOwner isPrivate} labels(first:20){nodes{name}} blockedBy(first:20){nodes{${DEP}}} blocking(first:20){nodes{${DEP}}} closedByPullRequestsReferences(first:10,includeClosedPrs:true){nodes{number url state headRefName authorAssociation}}`;
+const Q = {
+  list: `query StoriesList($owner:String!,$name:String!,$label:String!,$after:String){repository(owner:$owner,name:$name){nameWithOwner isPrivate issues(first:100,after:$after,labels:[$label],orderBy:{field:CREATED_AT,direction:ASC}){pageInfo{hasNextPage endCursor} nodes{${FIELDS}}}}}`,
+  one: `query StoryOne($owner:String!,$name:String!,$number:Int!){repository(owner:$owner,name:$name){nameWithOwner isPrivate issue(number:$number){${FIELDS} comments(last:100){nodes{body createdAt authorAssociation}}}}}`,
+  repo: `query StoryRepo($owner:String!,$name:String!){repository(owner:$owner,name:$name){nameWithOwner isPrivate}}`,
+  pin: `mutation StoryPin($id:ID!){pinIssue(input:{issueId:$id}){issue{number}}}`,
+};
+
+function hub(gh) {
+  const graphql = (query, vars) => {
+    const args = ["api", "graphql", "-f", "query=" + query];
+    for (const [k, v] of Object.entries(vars)) if (v != null) args.push(typeof v === "number" ? "-F" : "-f", k + "=" + v);
+    const j = JSON.parse(gh(args));
+    if (j.errors && j.errors.length) throw new GhError(oneLine(j.errors[0].message, 300));
+    return j.data;
+  };
+  const rest = (method, p, body) => { const out = gh(["api", "-X", method, p, ...(body ? ["--input", "-"] : [])], body ? JSON.stringify(body) : null); try { return out.trim() ? JSON.parse(out) : null; } catch { return null; } };
+  const names = repo => { if (!F.REPO_RX.test(repo) || repo.includes("..")) fail("a repo is owner/repo, not " + JSON.stringify(repo)); const [owner, name] = repo.split("/"); return {owner, name}; };
+  const dep = d => {
+    const labels = (d.labels?.nodes || []).map(l => l.name), isStory = labels.includes(F.STORY_LABEL), ok = F.trusted(d.authorAssociation);
+    return {ref: d.repository.nameWithOwner + "#" + d.number, dbId: d.databaseId, open: d.state === "OPEN", private: !!d.repository.isPrivate, story: isStory, trusted: ok, title: isStory && ok ? oneLine(d.title) : ""};
+  };
+  const model = n => {
+    const repo = n.repository.nameWithOwner, labels = (n.labels?.nodes || []).map(l => l.name);
+    return {
+      ref: repo + "#" + n.number, repo, number: n.number, nodeId: n.id, dbId: n.databaseId, title: oneLine(n.title), body: n.body || "", open: n.state === "OPEN",
+      reason: n.stateReason || "", url: n.url, createdAt: n.createdAt, closedAt: n.closedAt || "", trusted: F.trusted(n.authorAssociation), private: !!n.repository.isPrivate,
+      isStory: labels.includes(F.STORY_LABEL), isOrder: labels.includes(F.ORDER_LABEL),
+      api: (n.blockedBy?.nodes || []).map(dep), blocking: (n.blocking?.nodes || []).map(dep),
+      // a pull request counts only from a trusted author; a branch name is cut to one line of 100 characters
+      prs: (n.closedByPullRequestsReferences?.nodes || []).filter(p => p && F.trusted(p.authorAssociation)).map(p => ({number: p.number, url: p.url, state: String(p.state || "").toLowerCase(), branch: oneLine(p.headRefName, 100)})),
+      comments: n.comments ? n.comments.nodes.map(c => ({body: c.body || "", createdAt: c.createdAt, association: c.authorAssociation})) : null,
+      parsed: F.parseStory(n.body || "", repo),
+    };
+  };
+  const cache = new Map();
+  return {
+    rest,
+    // every issue of a repo with this label, any state → {private, issues}
+    list(repo, label) {
+      const out = []; let after = null, priv = false;
+      for (let page = 0; page < 20; page++) {
+        const d = graphql(Q.list, {...names(repo), label, after});
+        if (!d || !d.repository) throw new GhError("cannot read " + repo);
+        priv = !!d.repository.isPrivate;
+        out.push(...d.repository.issues.nodes.map(model));
+        if (!d.repository.issues.pageInfo.hasNextPage) break;
+        after = d.repository.issues.pageInfo.endCursor;
+      }
+      return {private: priv, issues: out};
+    },
+    one(ref, {fresh = false} = {}) {
+      const r = typeof ref === "string" ? parseRef(ref) : ref, key = refKey(r);
+      if (!fresh && cache.has(key)) return cache.get(key);
+      const d = graphql(Q.one, {...names(r.repo), number: r.number});
+      if (!d || !d.repository || !d.repository.issue) throw new GhError("no issue " + refText(r));
+      const s = model(d.repository.issue);
+      cache.set(key, s);
+      return s;
+    },
+    isPrivate(repo) { const d = graphql(Q.repo, names(repo)); if (!d || !d.repository) throw new GhError("cannot read " + repo); return !!d.repository.isPrivate; },
+    pin: id => graphql(Q.pin, {id}),
+  };
+}
+
+// ---- the config ----
+function readJson(file) { try { return JSON.parse(fs.readFileSync(file, "utf8")); } catch (err) { if (err.code === "ENOENT") return null; fail("cannot read " + file + ": " + err.message); } }
+function stateDir(o) {
+  if (o["--state-dir"]) return path.resolve(o["--state-dir"]);
+  try { const t = resolveBridge({need: []}); if (t.stateDir) return t.stateDir; } catch { /* no profile: the lock goes in the temp folder */ }
+  return null;
+}
+export function readConfig(o) {
+  const state = stateDir(o);
+  let c = null;
+  if (o["--config"]) c = readJson(o["--config"]) || fail("no config file " + o["--config"]);
+  else {
+    const w = o["--watchers"] || (state ? path.join(state, "watchers.json") : "");
+    const j = w ? readJson(w) : null;
+    if (o["--watchers"] && !j) fail("no file " + w);
+    if (j && j.stories && typeof j.stories === "object") c = j.stories;
+    else if (state) c = readJson(path.join(state, "stories-config.json"));
+  }
+  if (c != null && (typeof c !== "object" || Array.isArray(c))) fail('the stories config is {"repos": ["owner/repo"], "order": "owner/repo", "doneDays": 14}');
+  c = c || {};
+  const repos = o["--repos"] != null ? o["--repos"].split(",").map(s => s.trim()).filter(Boolean) : (c.repos || []);
+  const order = o["--order"] != null ? o["--order"] : (c.order || "");
+  const doneDays = o["--done-days"] != null ? +o["--done-days"] : (c.doneDays == null ? F.DONE_DAYS : c.doneDays);
+  if (!Array.isArray(repos) || repos.length > 20) fail("repos is a list of at most 20 repos");
+  for (const r of repos) if (typeof r !== "string" || !F.REPO_RX.test(r) || r.includes("..")) fail("a repo is owner/repo, not " + JSON.stringify(r));
+  if (order && (typeof order !== "string" || !F.REPO_RX.test(order) || order.includes(".."))) fail("order is the repo that holds the order issue (owner/repo), not " + JSON.stringify(order));
+  if (!Number.isInteger(doneDays) || doneDays < 1 || doneDays > 90) fail("doneDays is 1 to 90");
+  const lockWaitMs = o["--lock-wait"] != null ? +o["--lock-wait"] * 1000 : 60000;
+  if (!(lockWaitMs >= 0 && lockWaitMs <= 600000)) fail("--lock-wait is 0 to 600 seconds");
+  return {repos, order, doneDays, lockWaitMs, lockFile: path.join(state || path.join(os.tmpdir(), "roundhouse-stories"), "stories.lock")};
+}
+const NO_CONFIG = 'no story repos are configured: give --repos <owner/repo,...> and --order <owner/repo>, or write {"repos": [...], "order": "owner/repo"} to stories-config.json in the bridge\'s state folder';
+
+// ---- what the CLI knows about every story ----
+// → {stories: Map key → story, repos: Map repo → {private}, errors: [text], order: {issue, refs, open: [refs]} | null}
+function world(H, cfg, warn) {
+  if (!cfg.repos.length) fail(NO_CONFIG);
+  const stories = new Map(), repos = new Map(), errors = [];
+  for (const repo of cfg.repos) {
+    try { const r = H.list(repo, F.STORY_LABEL); repos.set(repo, {private: r.private}); for (const s of r.issues) stories.set(refKey(s), s); }
+    catch (err) { if (!(err instanceof GhError)) throw err; errors.push(`${repo}: ${err.message}`); }
+  }
+  const w = {stories, repos, errors, order: null};
+  if (cfg.order) { try { w.order = findOrder(H, cfg, warn); } catch (err) { if (!(err instanceof GhError)) throw err; errors.push(`the order (${cfg.order}): ${err.message}`); } }
+  if (w.order) w.order.open = w.order.refs.filter(r => { const s = stories.get(refKey(parseRef(r))); return !s || s.open; });
+  return w;
+}
+// The order issue: the open one with the label, by a trusted author; with more than one, the lowest number.
+function findOrder(H, cfg, warn = () => {}) {
+  const all = H.list(cfg.order, F.ORDER_LABEL).issues;
+  const good = all.filter(i => i.open && i.trusted).sort((a, b) => a.number - b.number);
+  for (const i of all.filter(i => i.open && !i.trusted)) warn(`${i.ref} has the ${F.ORDER_LABEL} label but its author is not trusted: ignored`);
+  for (const i of good.slice(1)) warn(`${i.ref} is a second order issue: ignored (${good[0].ref} is the order)`);
+  if (!good.length) { if (all.some(i => !i.open)) warn(`the order issue of ${cfg.order} is closed: ignored`); return null; }
+  const p = F.parseOrder(good[0].body, cfg.order);
+  for (const d of p.dups) warn(`${d.ref} is in the order twice: its first line counts`);
+  return {issue: good[0], refs: p.entries.map(e => e.ref)};
+}
+const rankOf = (w, ref) => w && w.order ? w.order.open.findIndex(r => refKey(parseRef(r)) === refKey(parseRef(ref))) + 1 : 0;
+
+// A story's blockers: GitHub's dependencies and the body's fallback line, each once.
+function blockers(H, s, w = null) {
+  const out = s.api.map(d => ({...d, via: "api"}));
+  for (const ref of s.parsed.blockedBy) {
+    if (out.some(b => refKey(parseRef(b.ref)) === refKey(parseRef(ref)))) continue;
+    let t = w && w.stories.get(refKey(parseRef(ref)));
+    if (!t) { try { t = H.one(ref); } catch (err) { if (!(err instanceof GhError)) throw err; } }
+    out.push(t ? {ref: t.ref, dbId: t.dbId, open: t.open, private: t.private, story: t.isStory, trusted: t.trusted, title: t.isStory && t.trusted ? t.title : "", via: "body"}
+      : {ref, open: true, unknown: true, story: false, trusted: false, title: "", via: "body"});
+  }
+  return out;
+}
+// The state GitHub alone shows (docs/stories.md): first match wins.
+function stateOf(s, by) {
+  if (!s.trusted) return "not-trusted";
+  if (!s.open) return s.reason === "COMPLETED" ? "done" : "dropped";
+  if (by.some(b => b.open)) return "blocked";
+  if (s.prs.some(p => p.state === "open")) return "doing";
+  return "ready";
+}
+// Open stories in rank order, then the unranked ones, oldest first. → [{s, rank, by, state}]
+function ordered(H, w) {
+  const open = [...w.stories.values()].filter(s => s.open && s.isStory);
+  const row = s => { const by = s.trusted ? blockers(H, s, w) : []; return {s, rank: rankOf(w, s.ref), by, state: stateOf(s, by)}; };
+  const rows = open.map(row);
+  return [...rows.filter(r => r.rank).sort((a, b) => a.rank - b.rank), ...rows.filter(r => !r.rank).sort((a, b) => String(a.s.createdAt).localeCompare(String(b.s.createdAt)) || a.s.number - b.s.number)];
+}
+const ON_UNKNOWN = "unknown (the bridge does not serve stories yet)";
+const blockerJson = b => ({ref: b.ref, open: b.open, ...(b.title ? {title: b.title} : {}), via: b.via, ...(b.unknown ? {unknown: true} : {})});
+const blockerText = b => `${b.ref} (${b.unknown ? "cannot be read" : b.open ? "open" : "closed"})${b.title ? " " + b.title : ""}`;
+function rowJson({s, rank, by, state}) {
+  if (!s.trusted) return {ref: s.ref, title: s.title, url: s.url, state, rank: rank || null, trusted: false};
+  const live = F.liveCriteria(s.parsed);
+  return {ref: s.ref, title: s.title, url: s.url, state, rank: rank || null, trusted: true, criteria: {done: live.filter(c => c.done).length, total: live.length},
+    blockedBy: by.map(blockerJson), prs: s.prs, on: null, flags: s.parsed.flags, format: s.parsed.format};
+}
+function rowText(r) {
+  const {s, rank, by, state} = r, live = F.liveCriteria(s.parsed);
+  const head = `${rank ? String(rank).padStart(3) + "." : "   -"} ${s.ref}  ${state}`;
+  if (!s.trusted) return `${head}  ${s.title}\n       not trusted: its author is not an owner, member or collaborator; its text is not read`;
+  const lines = [`${head}  ${live.filter(c => c.done).length}/${live.length}  ${s.title}`];
+  const openBy = by.filter(b => b.open);
+  if (openBy.length) lines.push("       blocked by: " + openBy.map(blockerText).join("; "));
+  if (s.parsed.format) lines.push("       format: " + s.parsed.flags.join(", "));
+  return lines.join("\n");
+}
+
+// ---- writes ----
+function locked(cfg, what, fn) {
+  let release;
+  try { release = acquireLock(cfg.lockFile, "stories " + what, {waitMs: cfg.lockWaitMs, name: "stories lock", log: m => console.error("stories: " + m), waiting: cur => `waiting for another stories write (pid ${cur ? cur.pid : "?"})`, timedOut: cur => `another stories write (pid ${cur ? cur.pid : "?"}) still holds ${cfg.lockFile}: nothing was written`}); }
+  catch (err) { fail(err.message); }
+  try { return fn(); } finally { release(); }
+}
+const repoPath = s => `repos/${s.repo}/issues/${s.number}`;
+function writable(s) {
+  if (!s.isStory) fail(`${s.ref} is not a story (it has no ${F.STORY_LABEL} label)`);
+  if (!s.trusted) fail(`${s.ref} is not trusted (its author is not an owner, member or collaborator): it is not read or changed`);
+  return s;
+}
+// Read the story now, change its body, write it: under the lock, so two workers on one Mac do not undo each other.
+function editBody(H, cfg, ref, what, fn) {
+  return locked(cfg, what, () => {
+    const s = writable(H.one(ref, {fresh: true})), res = fn(s), body = typeof res === "string" ? res : res.body;
+    if (body !== s.body) H.rest("PATCH", repoPath(s), {body});
+    return {s, res, changed: body !== s.body};
+  });
+}
+// A private repo's reference is never written into a public issue's body.
+function noPrivateRefs(H, repo, isPrivate, text, what) {
+  if (isPrivate) return;
+  for (const r of F.refsIn(text)) {
+    if (r.repo.toLowerCase() === repo.toLowerCase()) continue;
+    let priv = true;
+    try { priv = H.isPrivate(r.repo); } catch (err) { if (!(err instanceof GhError)) throw err; }
+    if (priv) fail(`${what} names ${refText(r)}, which is in a private repo (or one that cannot be read): a public story never names a private one`);
+  }
+}
+const same = (a, b) => String(a).replace(/\r\n/g, "\n").trimEnd() === String(b).replace(/\r\n/g, "\n").trimEnd();
+// One write of the order issue: under the lock; refused when the issue changed between the read and the write; read
+// again after the write and tried once more when the change is not there. Every write also drops a story's second
+// line and the lines of stories closed more than doneDays ago.
+function writeOrder(H, cfg, w, change, warn) {
+  if (!cfg.order) fail("no order repo is configured (--order <owner/repo>)");
+  return locked(cfg, "order", () => {
+    for (let attempt = 0; attempt < 2; attempt++) {
+      const order = findOrder(H, cfg, attempt ? () => {} : warn);
+      if (!order) fail(`${cfg.order} has no open order issue: run init --repo ${cfg.order} --order ${cfg.order}`);
+      if (!order.issue.private) {
+        const priv = [...(w ? [...w.stories.values()] : []), ...(change.story ? [change.story] : [])].find(s => s.private);
+        if (priv) fail(`the order issue ${order.issue.ref} is in a public repo and ${priv.ref} is in a private one: keep the order in a private repo`);
+      }
+      const old = Date.now() - cfg.doneDays * 86400000;
+      const known = r => w && w.stories.get(refKey(parseRef(r)));
+      const prune = order.refs.filter(r => { const s = known(r); return s && !s.open && s.closedAt && Date.parse(s.closedAt) < old; });
+      const res = F.editOrder(order.issue.body, cfg.order, {move: change.move, place: change.place, remove: change.remove, prune, isOpen: r => { const s = known(r); return !s || s.open; }});
+      if (res.body === order.issue.body) return {...res, order: order.issue.ref, written: false};
+      if (H.one(order.issue.ref, {fresh: true}).body !== order.issue.body) fail(`the order issue ${order.issue.ref} changed since it was read: nothing was written. Run the command again.`);
+      H.rest("PATCH", repoPath(order.issue), {body: res.body});
+      if (same(H.one(order.issue.ref, {fresh: true}).body, res.body)) return {...res, order: order.issue.ref, written: true};
+    }
+    fail("the order issue does not show the change after two tries: look at it on GitHub");
+  });
+}
+function placeOf(o) {
+  const given = Object.keys(PLACE).filter(k => o[k] != null);
+  if (given.length > 1) throw new UsageError("give one of --top, --before, --after, --to");
+  if (!given.length) return null;
+  const k = given[0];
+  if (k === "--top") return {top: true};
+  if (k === "--to") { if (!/^[1-9][0-9]{0,3}$/.test(o[k])) throw new UsageError("--to takes a rank (1, 2, ...)"); return {to: +o[k]}; }
+  const r = parseRef(o[k], o["--repo"] || "") || fail("not a story reference: " + o[k]);
+  return {[k.slice(2)]: refText(r)};
+}
+// Would "a is blocked by b" close a loop: is b blocked, through any chain, by a?
+function loopThrough(H, a, b) {
+  const seen = new Set(), todo = [b.ref];
+  while (todo.length && seen.size < 200) {
+    const ref = todo.shift(), key = refKey(parseRef(ref));
+    if (seen.has(key)) continue;
+    seen.add(key);
+    if (key === refKey(a)) return true;
+    let s; try { s = H.one(ref); } catch (err) { if (!(err instanceof GhError)) throw err; continue; }
+    todo.push(...s.api.map(d => d.ref), ...s.parsed.blockedBy);
+  }
+  return false;
+}
+// → "api" | "body" | "already"
+function link(H, cfg, a, b) {
+  if (refKey(a) === refKey(b)) fail("a story cannot block itself");
+  if (blockers(H, a).some(x => refKey(parseRef(x.ref)) === refKey(b))) return "already";
+  if (loopThrough(H, a, b)) fail(`${b.ref} is already blocked (directly or through others) by ${a.ref}: this link would close a loop`);
+  try { H.rest("POST", repoPath(a) + "/dependencies/blocked_by", {issue_id: b.dbId}); return "api"; }
+  catch (err) {
+    if (!(err instanceof GhError)) throw err;
+    if (!a.private && b.private) fail(`GitHub refused the link (${err.message}), and ${b.ref} is in a private repo: its reference is never written into a public issue's body. Not linked.`);
+    editBody(H, cfg, a, "block", s => F.setBlockedBy(s.body, [...s.parsed.blockedBy, b.ref]));
+    return "body";
+  }
+}
+function aboveBlocker(H, w, s) {
+  const mine = rankOf(w, s.ref);
+  if (!mine) return [];
+  return blockers(H, s, w).filter(b => b.open && rankOf(w, b.ref) > mine).map(b => `${s.ref} is ranked above its blocker ${b.ref}; to fix: rank ${s.ref} --after ${b.ref}`);
+}
+
+// ---- the commands ----
+export function run(argv, io = {out: s => process.stdout.write(s + "\n"), err: s => process.stderr.write(s + "\n")}) {
+  const {cmd, args, o} = parseArgs(argv);
+  if (cmd === "help") { io.out(usage()); return 0; }
+  const cfg = readConfig(o), H = hub(makeGh(o["--gh"]));
+  const warn = m => io.err("stories: " + m), json = x => io.out(JSON.stringify(x, null, 1));
+  const defaultRepo = o["--repo"] || (cfg.repos.length === 1 ? cfg.repos[0] : "");
+  const ref = text => parseRef(text, defaultRepo) || fail(`not a story reference: ${text} (owner/repo#12, an issue's URL, or #12 with --repo)`);
+  const need = (flag, what) => { const v = o[flag]; if (v == null || (typeof v === "string" && !v.trim())) throw new UsageError(`${cmd} needs ${flag} <${what}>`); return v; };
+  // the world when repos are configured, else only what the one story shows
+  const maybeWorld = r => { const c = cfg.repos.length ? cfg : {...cfg, repos: [r.repo]}; try { return world(H, c, warn); } catch (err) { if (err instanceof GhError) { warn(err.message); return null; } throw err; } };
+  const view = (s, w, by) => {
+    const p = F.proofs(s.comments), g = F.gate(s.parsed, s.comments);
+    return {ref: s.ref, title: s.title, url: s.url, state: stateOf(s, by), rank: rankOf(w, s.ref) || null, trusted: true, why: s.parsed.why,
+      criteria: s.parsed.criteria.map(c => ({id: c.id, text: c.text, done: c.done, dropped: c.dropped, proof: c.id && c.done && p[c.id] ? p[c.id].proof : null})),
+      notes: s.parsed.notes, other: s.parsed.other, blockedBy: by.map(blockerJson), blocks: s.blocking.map(b => ({ref: b.ref, open: b.open, ...(b.title ? {title: b.title} : {})})),
+      prs: s.prs, on: null, flags: s.parsed.flags, format: s.parsed.format, gate: g};
+  };
+
+  if (cmd === "list" || cmd === "next") {
+    const w = world(H, cfg, warn);
+    for (const e of w.errors) warn("could not read " + e);
+    let rows = ordered(H, w);
+    if (o["--repo"]) rows = rows.filter(r => r.s.repo.toLowerCase() === o["--repo"].toLowerCase());
+    if (cmd === "next") {
+      const r = rows.find(r => r.state === "ready");
+      if (o["--json"]) json(r ? rowJson(r) : null);
+      else if (!r) io.out("no ready story");
+      else io.out(rowText(r) + "\n       who is on it: " + ON_UNKNOWN + "\n       " + r.s.url);
+      return w.errors.length ? 1 : 0;
+    }
+    if (o["--ready"]) rows = rows.filter(r => r.state === "ready");
+    if (o["--json"]) json({stories: rows.map(rowJson), order: w.order ? w.order.issue.ref : null, errors: w.errors});
+    else {
+      if (!rows.length) io.out(o["--ready"] ? "no ready story" : "no open story");
+      let unranked = false;
+      for (const r of rows) { if (!r.rank && !unranked && w.order) { unranked = true; io.out("Not ranked yet:"); } io.out(rowText(r)); }
+    }
+    return w.errors.length ? 1 : 0;
+  }
+
+  if (cmd === "show") {
+    const s = H.one(ref(args[0]));
+    if (!s.isStory) fail(`${s.ref} is not a story (it has no ${F.STORY_LABEL} label)`);
+    if (!s.trusted) {
+      if (o["--json"]) json({ref: s.ref, title: s.title, url: s.url, state: "not-trusted", trusted: false});
+      fail(`${s.ref} is not trusted: its author is not an owner, member or collaborator, so its text is not shown`);
+    }
+    const w = maybeWorld(s), by = blockers(H, s, w), v = view(s, w, by);
+    if (o["--json"]) { json(v); return 0; }
+    const out = [`${v.ref}  ${v.title}`, `state: ${v.state}   rank: ${v.rank || "not ranked"}   ${v.url}`, "who is on it: " + ON_UNKNOWN, "", "## Why", v.why || "(none)", "", "## Acceptance criteria"];
+    for (const c of v.criteria) out.push(c.dropped ? `(dropped) ${c.id || "(no id)"}: ${c.text}` : `[${c.done ? "x" : " "}] ${c.id || "(no id)"}: ${c.text}` + (c.done ? (c.proof ? `\n      proof: ${c.proof}` : "\n      TICKED WITHOUT PROOF") : ""));
+    if (!v.criteria.length) out.push("(none)");
+    if (v.format) out.push("format: " + v.flags.join(", "));
+    if (v.blockedBy.length) out.push("", "Blocked by:", ...by.map(b => "  " + blockerText(b)));
+    if (v.blocks.length) out.push("", "Blocks:", ...v.blocks.map(b => `  ${b.ref} (${b.open ? "open" : "closed"})${b.title ? " " + b.title : ""}`));
+    if (v.prs.length) out.push("", "Pull requests:", ...v.prs.map(p => `  #${p.number} ${p.state} ${p.branch} ${p.url}`));
+    if (v.notes) out.push("", "## Notes", v.notes);
+    for (const x of v.other) out.push("", "## " + oneLine(x.heading), x.text);
+    io.out(out.join("\n"));
+    return 0;
+  }
+
+  if (cmd === "check") {
+    const s = H.one(ref(args[0]));
+    if (!s.isStory) fail(`${s.ref} is not a story (it has no ${F.STORY_LABEL} label)`);
+    if (!s.trusted) fail(`${s.ref} is not trusted: it cannot pass a check`);
+    const by = blockers(H, s), openBy = by.filter(b => b.open), g = F.gate(s.parsed, s.comments);
+    if (o["--ready"]) {
+      const ok = s.open && !openBy.length;
+      if (o["--json"]) json({ref: s.ref, ready: ok, open: s.open, blockedBy: openBy.map(blockerJson)});
+      else if (ok) io.out(`${s.ref} may start: no blocker is open`);
+      else io.out(!s.open ? `${s.ref} is closed` : `${s.ref} waits for:\n` + openBy.map(b => "  " + blockerText(b)).join("\n"));
+      return ok ? 0 : 1;
+    }
+    if (o["--json"]) json({ref: s.ref, ...g, blockedBy: openBy.map(blockerJson)});
+    else {
+      if (g.ok) io.out(`${s.ref}: every criterion is ticked with proof`);
+      if (g.format) io.out(`${s.ref}: format: ${s.parsed.flags.join(", ")}`);
+      for (const id of g.open) io.out(`open: ${id}: ${(s.parsed.criteria.find(c => c.id === id) || {text: ""}).text}`);
+      for (const id of g.unproven) io.out(`ticked without proof: ${id} (tick ${s.ref} ${id} --proof <text> records it)`);
+    }
+    for (const b of openBy) warn(`warning: blocker still open: ${blockerText(b)}`);
+    return g.ok ? 0 : 1;
+  }
+
+  if (cmd === "new") {
+    const repo = need("--repo", "owner/repo"), title = F.checkTitle(need("--title", "the outcome"));
+    const notes = [o["--note"], o["--plan"] ? "Plan: " + oneLine(o["--plan"]) : "", o["--todo"] ? "To-do " + String(o["--todo"]).replace(/^#/, "") : ""].filter(Boolean).join("\n");
+    const built = F.buildStory({why: o["--why"], criteria: o["--ac"] || [], notes});
+    const place = placeOf(o);
+    if (place && !cfg.order) fail("no order repo is configured (--order <owner/repo>), so the story cannot be placed");
+    const priv = H.isPrivate(repo);
+    noPrivateRefs(H, repo, priv, [title, built.body].join("\n"), "the story");
+    const by = (o["--blocked-by"] || []).map(b => H.one(parseRef(b, repo) || fail("not a reference: " + b)));
+    let w = null;
+    if (cfg.order) {
+      w = maybeWorld({repo});
+      const order = findOrder(H, cfg);
+      if (!order) fail(`${cfg.order} has no open order issue: run init --repo ${cfg.order} --order ${cfg.order}`);
+      if (!order.issue.private && priv) fail(`the order issue ${order.issue.ref} is in a public repo and ${repo} is private: keep the order in a private repo`);
+      // a place that cannot be used is found now, before the issue exists
+      const anchor = place && (place.before || place.after);
+      if (anchor && !order.refs.some(r => refKey(parseRef(r)) === refKey(parseRef(anchor)))) fail(`${anchor} is not in the order, so nothing can be ranked against it`);
+    }
+    try { H.rest("GET", `repos/${repo}/labels/${F.STORY_LABEL}`); } catch (err) { if (!(err instanceof GhError)) throw err; H.rest("POST", `repos/${repo}/labels`, {name: F.STORY_LABEL, color: "1d76db", description: "An outcome with acceptance criteria"}); }
+    const made = H.rest("POST", `repos/${repo}/issues`, {title, body: built.body, labels: [F.STORY_LABEL]});
+    if (!made || !made.number) fail("GitHub did not say which issue it made");
+    const s = H.one({repo, number: made.number}, {fresh: true});
+    if (built.warning) warn(built.warning);
+    for (const b of by) {
+      try { const how = link(H, cfg, s, b); if (how === "body") warn(`GitHub refused the link to ${b.ref}; it is written in the body's Blocked by line`); }
+      catch (err) { if (!(err instanceof StoryError)) throw err; warn(err.message); }
+    }
+    if (cfg.order) {
+      const res = writeOrder(H, cfg, w, {move: s.ref, place: place || {end: true}, story: s}, warn);
+      io.out(`${s.ref} ${s.url}\nrank ${res.rank} in ${res.order}`);
+    } else { io.out(`${s.ref} ${s.url}`); warn("no order repo is configured: the story is not ranked"); }
+    return 0;
+  }
+
+  if (cmd === "update") {
+    const r = ref(args[0]), changes = [], text = [o["--title"], o["--why"], o["--note"], ...(o["--ac-add"] || []), ...(o["--ac-edit"] || []).map(p => p[1])].filter(x => x != null);
+    if (!text.length && !(o["--ac-drop"] || []).length) throw new UsageError("update needs something to change (--title, --why, --ac-add, --ac-edit, --ac-drop, --note)");
+    const title = o["--title"] != null ? F.checkTitle(o["--title"]) : null;
+    const first = writable(H.one(r));
+    noPrivateRefs(H, first.repo, first.private, text.join("\n"), "the new text");
+    const warnings = [];
+    const {s, changed} = editBody(H, cfg, r, "update", s => {
+      let body = s.body;
+      const take = res => { body = res.body; for (const g of res.given) changes.push(`${g.id} is the id of: ${g.text}`); if (res.warning) warnings.push(res.warning); return res; };
+      if (o["--why"] != null) body = F.setWhy(body, o["--why"]);
+      for (const [id, t] of o["--ac-edit"] || []) { const res = take(F.editCriterion(body, id, t)); changes.push(`${res.id} changed. It was: ${res.was}`); }
+      for (const id of o["--ac-drop"] || []) { const res = take(F.dropCriterion(body, id)); changes.push(`${res.id} dropped: ${res.was}`); }
+      for (const t of o["--ac-add"] || []) { const res = take(F.addCriterion(body, t)); changes.push(`${res.id} added: ${F.checkCriterion(t)}`); }
+      if (o["--note"] != null) body = F.setNotes(body, o["--note"]);
+      return body;
+    });
+    if (title != null && title !== s.title) H.rest("PATCH", repoPath(s), {title});
+    if (changes.length) H.rest("POST", repoPath(s) + "/comments", {body: "Criteria changed:\n" + changes.map(c => "- " + c).join("\n")});
+    for (const m of warnings) warn(m);
+    io.out(`${s.ref} ${changed || (title != null && title !== s.title) ? "updated" : "unchanged"}${changes.length ? ": " + changes.join("; ") : ""}`);
+    return 0;
+  }
+
+  if (cmd === "block" || cmd === "unblock") {
+    const a = writable(H.one(ref(args[0]), {fresh: true})), b = H.one(parseRef(need("--by", "ref"), a.repo) || fail("not a reference: " + o["--by"]), {fresh: true});
+    if (cmd === "block") {
+      const how = link(H, cfg, a, b);
+      io.out(how === "already" ? `${a.ref} is already blocked by ${b.ref}` : `${a.ref} is blocked by ${b.ref}` + (how === "body" ? " (GitHub refused the link; it is written in the body's Blocked by line)" : ""));
+      if (cfg.order && how !== "already") { const w = maybeWorld(a); if (w) for (const m of aboveBlocker(H, w, H.one(a.ref, {fresh: true}))) warn(m); }
+      return 0;
+    }
+    let did = false;
+    if (a.api.some(d => refKey(parseRef(d.ref)) === refKey(b))) { H.rest("DELETE", `${repoPath(a)}/dependencies/blocked_by/${b.dbId}`); did = true; }
+    if (a.parsed.blockedBy.some(x => refKey(parseRef(x)) === refKey(b))) { editBody(H, cfg, a, "unblock", s => F.setBlockedBy(s.body, s.parsed.blockedBy.filter(x => refKey(parseRef(x)) !== refKey(b)))); did = true; }
+    if (!did) fail(`${a.ref} is not blocked by ${b.ref}`);
+    io.out(`${a.ref} is no longer blocked by ${b.ref}`);
+    return 0;
+  }
+
+  if (cmd === "rank") {
+    const r = ref(args[0]), place = placeOf(o);
+    if (!place) throw new UsageError("rank needs one of --top, --before <ref>, --after <ref>, --to <n>");
+    if (!cfg.order) fail("no order repo is configured (--order <owner/repo>)");
+    const s = writable(H.one(r));
+    if (!s.open) fail(`${s.ref} is closed: a closed story has no rank`);
+    const c = cfg.repos.length ? cfg : {...cfg, repos: [s.repo]};
+    const res = writeOrder(H, c, world(H, c, () => {}), {move: s.ref, place, story: s}, warn);
+    io.out(`${s.ref} is rank ${res.rank} in ${res.order}` + (res.written ? "" : " (it was already there)") + (res.removed.length ? `; removed closed: ${res.removed.join(", ")}` : ""));
+    for (const m of aboveBlocker(H, world(H, c, () => {}), s)) warn(m);
+    return 0;
+  }
+
+  if (cmd === "tick" || cmd === "untick") {
+    const r = ref(args[0]), done = cmd === "tick", proof = done ? oneLine(need("--proof", "a test name, a commit, a screenshot link"), 1000) : oneLine(o["--reason"] || "", 1000);
+    const {s, res} = editBody(H, cfg, r, cmd, s => F.tickCriterion(s.body, args[1], done));
+    H.rest("POST", repoPath(s) + "/comments", {body: done ? F.proofLine(res.id, proof) : F.untickLine(res.id, proof)});
+    io.out(`${s.ref} ${res.id} ${done ? "ticked" : "unticked"}: ${res.text}`);
+    return 0;
+  }
+
+  if (cmd === "close") {
+    const s = writable(H.one(ref(args[0]), {fresh: true})), dropped = !!o["--not-planned"];
+    if (dropped) need("--reason", "why it will not be done");
+    else if (o["--reason"] != null) throw new UsageError("--reason goes with --not-planned");
+    if (!dropped) {
+      const g = F.gate(s.parsed, s.comments);
+      if (!g.ok) fail(`${s.ref} is not done: ${[g.format ? "format: " + s.parsed.flags.join(", ") : "", g.open.length ? "open: " + g.open.join(", ") : "", g.unproven.length ? "ticked without proof: " + g.unproven.join(", ") : ""].filter(Boolean).join("; ")}. Tick them with proof, or close it with --not-planned --reason <text>.`);
+    }
+    if (s.open) {
+      if (dropped) H.rest("POST", repoPath(s) + "/comments", {body: "Not planned: " + oneLine(o["--reason"], 1000)});
+      H.rest("PATCH", repoPath(s), {state: "closed", state_reason: dropped ? "not_planned" : "completed"});
+    }
+    let tail = "";
+    if (cfg.order) {
+      // the story is closed by now: an order that cannot be written is said, not a failure of the close
+      try { const res = writeOrder(H, cfg, maybeWorld(s), {remove: s.ref}, warn); tail = res.removed.length ? `; removed from the order ${res.order}` : ""; }
+      catch (err) { if (!(err instanceof StoryError || err instanceof GhError)) throw err; warn("the order was not changed: " + err.message); }
+    }
+    io.out(`${s.ref} ${s.open ? "closed" : "was already closed"} as ${dropped ? "not planned" : "completed"}${tail}`);
+    return 0;
+  }
+
+  if (cmd === "init") {
+    const repo = need("--repo", "owner/repo");
+    const label = (name, color, description) => { try { H.rest("GET", `repos/${repo}/labels/${name}`); return false; } catch (err) { if (!(err instanceof GhError)) throw err; H.rest("POST", `repos/${repo}/labels`, {name, color, description}); return true; } };
+    const priv = H.isPrivate(repo), did = [];
+    if (label(F.STORY_LABEL, "1d76db", "An outcome with acceptance criteria")) did.push(`made the ${F.STORY_LABEL} label`);
+    if (cfg.order && cfg.order.toLowerCase() === repo.toLowerCase()) {
+      if (label(F.ORDER_LABEL, "5319e7", "The order stories are planned in")) did.push(`made the ${F.ORDER_LABEL} label`);
+      const order = findOrder(H, cfg, warn);
+      if (order) did.push(`the order issue is ${order.issue.ref}`);
+      else {
+        if (!priv) for (const r of cfg.repos) if (r.toLowerCase() !== repo.toLowerCase() && H.isPrivate(r)) fail(`${repo} is public and ${r} is private: keep the order issue in a private repo`);
+        const made = H.rest("POST", `repos/${repo}/issues`, {title: "Story order", body: F.newOrderBody(), labels: [F.ORDER_LABEL]});
+        did.push(`made the order issue ${repo}#${made.number}`);
+        try { H.pin(made.node_id); did.push("pinned it"); } catch (err) { if (!(err instanceof GhError)) throw err; warn("could not pin the order issue: " + err.message); }
+      }
+    }
+    io.out(`${repo}: ${did.length ? did.join("; ") : "nothing to do"}`);
+    return 0;
+  }
+  throw new UsageError("no such command: " + cmd);
+}
+
+if (process.argv[1] && path.resolve(process.argv[1]) === fileURLToPath(import.meta.url)) {
+  let code;
+  try { code = run(process.argv.slice(2)); }
+  catch (err) {
+    if (err instanceof UsageError) { console.error("stories: " + err.message + "\n(--help lists the commands)"); code = 2; }
+    else if (err instanceof StoryError || err instanceof GhError) { console.error("stories: " + err.message); code = 1; }
+    else throw err;
+  }
+  process.exitCode = code;
+}

@@ -67,6 +67,8 @@ The app on an iPhone and an iPad, in its demo mode (Settings, Connection, **Try 
 - **Checked builds and reviews.** Workers can run `build-loop` and `review-loop`: a builder agent writes, a separate
   read-only checker agent judges from the diff and the logs, and a ledger on disk gates the push
   ([docs/dev-skills.md](docs/dev-skills.md)).
+- **Stories.** Outcomes with acceptance criteria, blocked-by links and one planned order, kept in GitHub Issues by one
+  command line and a skill, so a pull request that says `Closes #12` closes its story ([docs/stories.md](docs/stories.md)).
 - **Approvals where you are.** Permission prompts can be answered from the board (with a Mac confirmation) or from the
   phone app (behind Face ID).
 - **Watchers.** Small scheduled checks on the Mac, with no AI, that turn CI failures, issues, pull requests, a full
@@ -101,7 +103,7 @@ More in [docs/architecture.md](docs/architecture.md).
 | `board/` | The board's source (PureScript) |
 | `relay/` | The optional relay for phones away from the Mac (a Cloudflare Worker) |
 | `tools/` | Launcher and CLI, launch agent, hook, watcher, doctor, installer |
-| `claude/` | The coordinator skill, the dev skills (build-loop, review-loop) and their agents, Claude Code hooks |
+| `claude/` | The coordinator skill, the stories skill, the dev skills (build-loop, review-loop) and their agents, Claude Code hooks |
 | `app/`, `swift/` | The native app (iPhone, iPad, Apple Silicon Mac) |
 | `tests/` | The node tests |
 | `docs/` | Setup, install, CLI, architecture, add-ons, the app |

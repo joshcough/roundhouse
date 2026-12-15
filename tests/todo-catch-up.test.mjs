@@ -5,13 +5,12 @@ import test from "node:test";
 import assert from "node:assert/strict";
 import http from "node:http";
 import {spawn} from "node:child_process";
-import {mkdtempSync, rmSync, writeFileSync, mkdirSync} from "node:fs";
-import {tmpdir} from "node:os";
 import path from "node:path";
 import {testPort} from "./helpers/port.mjs";
 import {todosAdd, todosAct, todosView, todosSettle, todosSync, todosQuestionCards, todosNoteQuestions, todosQuestionsAnswered, todosQuestionsExpire, todosSeen, todosGraph, todosText, TODOS_DONE_MAX, TODO_SEEN_MAX} from "../bridge/todos.mjs";
 import {bridgeUp} from "./helpers/bridge-proc.mjs";
 import {pairedApp} from "./helpers/app-key.mjs";
+import {stopFirst, tempDir} from "./helpers/temp.mjs";
 
 const box = () => ({last: 0, next: 0, todos: []});
 const row = (b, id) => b.todos.find(t => t.id === id);
@@ -136,11 +135,11 @@ function raw(port, method, p, headers, body) {
   });
 }
 async function bridge(t) {
-  const dir = mkdtempSync(path.join(tmpdir(), "nr-catchup-"));
+  const dir = tempDir(t, "nr-catchup-");
   const port = testPort();
   const child = spawn(process.execPath, [RUN, "--port", String(port), "--jobs-dir", path.join(dir, "jobs"), "--no-claude", "--web", "none"],
     {env: {...process.env, BRIDGE_UPSTREAMS: "none=http://127.0.0.1:9", BRIDGE_TESTS_PEER_HEADER: "x-test-peer", NR_TEST_PROFILE: "{}"}, stdio: ["ignore", "pipe", "pipe"]});
-  t.after(() => { child.kill("SIGKILL"); rmSync(dir, {recursive: true, force: true, maxRetries: 10}); });
+  stopFirst(t, child);
   let out = ""; child.stdout.on("data", d => { out += d; }); child.stderr.on("data", d => { out += d; });
   await bridgeUp(child, () => out);
   const b = {port, state: path.join(dir, "jobs", "state")};

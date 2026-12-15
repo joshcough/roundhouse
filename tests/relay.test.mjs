@@ -3,14 +3,14 @@
 // stripped from what the user sees, and "→ passed to the Worker (#n)" is appended.
 import test from "node:test";
 import assert from "node:assert/strict";
-import {mkdtempSync, rmSync, writeFileSync, chmodSync, readFileSync} from "node:fs";
-import {tmpdir} from "node:os";
+import {writeFileSync, chmodSync, readFileSync} from "node:fs";
 import path from "node:path";
 import {startBridgeProc} from "./helpers/bridge-proc.mjs";
+import {tempDir} from "./helpers/temp.mjs";
 
 // a bridge whose claude prints the contents of <dir>/reply as its answer (streamed text_delta + result)
 async function relayBridge(t) {
-  const dir = mkdtempSync(path.join(tmpdir(), "nr-bridge-relay-")), bin = path.join(dir, "fake-claude");
+  const dir = tempDir(t, "nr-bridge-relay-"), bin = path.join(dir, "fake-claude");
   writeFileSync(bin, `#!/usr/bin/env node
 if (process.argv[2] === "--version") process.exit(0);
 const fs = require("fs"); const text = fs.readFileSync(${JSON.stringify(path.join(dir, "reply"))}, "utf8");
@@ -23,7 +23,6 @@ process.stdin.resume(); process.stdin.on("end", () => {
 `);
   chmodSync(bin, 0o755);
   const {port} = await startBridgeProc(t, {args: ["--jobs-dir", path.join(dir, "jobs")], env: {CLAUDE_BIN: bin, BRIDGE_UPSTREAMS: "none=http://127.0.0.1:9"}});
-  t.after(() => rmSync(dir, {recursive: true, force: true, maxRetries: 10})); // after the bridge's own kill (registered first)
   const B = "http://127.0.0.1:" + port, H = {"content-type": "application/json"};
   let n = 0;
   const ask = async (reply, {app = "chat", stream = false} = {}) => {

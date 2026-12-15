@@ -5,12 +5,12 @@ import test from "node:test";
 import assert from "node:assert/strict";
 import {EventEmitter} from "node:events";
 import {spawn} from "node:child_process";
-import {mkdtempSync, rmSync, readFileSync, existsSync, mkdirSync, writeFileSync} from "node:fs";
-import {tmpdir} from "node:os";
+import {readFileSync, existsSync, mkdirSync, writeFileSync} from "node:fs";
 import path from "node:path";
 import {createAwake, awakeSetting, awakeRowCounts, AWAKE_ROW_STALE_MS, AWAKE_LINGER_MS, AWAKE_RESPAWN_MS, CAFFEINATE} from "../bridge/awake.mjs";
 import {testPort} from "./helpers/port.mjs";
 import {BRIDGE_START_MS} from "./helpers/bridge-proc.mjs";
+import {stopFirst, stopProc, tempDir} from "./helpers/temp.mjs";
 
 function fakes() {
   const clock = {t: 1_000_000}, spawned = [];
@@ -124,13 +124,13 @@ const FAKE = new URL("./helpers/fake-caffeinate.mjs", import.meta.url).pathname;
 const alive = pid => { try { process.kill(pid, 0); return true; } catch { return false; } };
 const until = async (fn, ms = 5000) => { const end = Date.now() + ms; for (;;) { const v = await fn(); if (v || Date.now() > end) return v; await new Promise(r => setTimeout(r, 50)); } };
 function bridge(t, args, env = {}) {
-  const jobs = mkdtempSync(path.join(tmpdir(), "nr-awake-")), port = testPort(), log = path.join(jobs, "caff.log");
+  const jobs = tempDir(t, "nr-awake-"), port = testPort(), log = path.join(jobs, "caff.log");
   return new Promise((resolve, reject) => {
     const child = spawn(process.execPath, [RUN, "--no-claude", "--port", String(port), "--jobs-dir", jobs, ...args],
       {stdio: ["ignore", "pipe", "pipe"], env: {...process.env, BRIDGE_DECIDE_ADDR: "", BRIDGE_AWAKE: "", BRIDGE_AWAKE_BIN: FAKE, BRIDGE_AWAKE_TICK_MS: "100", FAKE_CAFFEINATE_LOG: log, NR_TEST_PROFILE: JSON.stringify({awake: null}), ...env}});
     let out = "";
     const fakesOf = () => existsSync(log) ? readFileSync(log, "utf8").trim().split("\n").filter(Boolean).map(l => JSON.parse(l)) : [];
-    t.after(() => { child.kill("SIGKILL"); for (const c of fakesOf()) { try { process.kill(c.pid, "SIGKILL"); } catch {} } rmSync(jobs, {recursive: true, force: true, maxRetries: 10}); });
+    stopFirst(t, async () => { await stopProc(child); for (const c of fakesOf()) { try { process.kill(c.pid, "SIGKILL"); } catch {} } });
     child.stdout.on("data", d => { out += d; if (/jobs:/.test(out)) resolve({child, jobs, base: "http://127.0.0.1:" + port, fakes: fakesOf, out: () => out}); });
     child.stderr.on("data", d => { out += d; });
     child.on("exit", code => reject(new Error("bridge exited " + code + "\n" + out)));
@@ -181,9 +181,8 @@ test("bridge: on by default at home (no hook.json); an open card is a reason too
 
 test("bridge: off by flag, by BRIDGE_AWAKE=off, and by default on a second Mac (hook.json profile generic): never a child", async t => {
   for (const [args, env, pre] of [[["--awake", "off"], {}, null], [[], {BRIDGE_AWAKE: "off"}, null], [[], {}, "generic"], [["--awake", "bogus"], {}, null]]) {
-    const jobs = mkdtempSync(path.join(tmpdir(), "nr-awake-state-")), stateDir = path.join(jobs, "state");
+    const jobs = tempDir(t, "nr-awake-state-"), stateDir = path.join(jobs, "state");
     if (pre) { mkdirSync(stateDir, {recursive: true}); writeFileSync(path.join(stateDir, "hook.json"), JSON.stringify({profile: pre, roots: ["/tmp"]})); }
-    t.after(() => rmSync(jobs, {recursive: true, force: true, maxRetries: 10}));
     const B = await bridge(t, [...args, "--state-dir", stateDir], env);
     await agent(B, {id: "r1", event: "start", label: "r1"});
     await new Promise(r => setTimeout(r, 400));
@@ -195,7 +194,7 @@ test("bridge: off by flag, by BRIDGE_AWAKE=off, and by default on a second Mac (
 });
 
 test("bridge: a hand-made running row left for 7 h is no reason; a fresh one is; an unreadable hook.json means off", async t => {
-  const mk = () => { const jobs = mkdtempSync(path.join(tmpdir(), "nr-awake-state-")), stateDir = path.join(jobs, "state"); mkdirSync(stateDir, {recursive: true}); t.after(() => rmSync(jobs, {recursive: true, force: true, maxRetries: 10})); return stateDir; };
+  const mk = () => { const jobs = tempDir(t, "nr-awake-state-"), stateDir = path.join(jobs, "state"); mkdirSync(stateDir, {recursive: true}); return stateDir; };
   const row = (id, at) => ({id, label: id, model: "", state: "running", startedAt: at, brief: "", messages: []});
   const stale = mk(), now = Date.now();
   writeFileSync(path.join(stale, "agents.json"), JSON.stringify({last: 2, agents: [row("old-hand-row", now - 7 * 3600000)], young: []}));

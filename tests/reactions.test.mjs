@@ -4,20 +4,19 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import {spawn} from "node:child_process";
-import {mkdtempSync, rmSync} from "node:fs";
-import {tmpdir} from "node:os";
 import path from "node:path";
 import {testPort} from "./helpers/port.mjs";
 import {bridgeUp} from "./helpers/bridge-proc.mjs";
+import {stopFirst, tempDir} from "./helpers/temp.mjs";
 
 const sleep = ms => new Promise(r => setTimeout(r, ms));
 const RUN = new URL("./helpers/run-bridge.mjs", import.meta.url).pathname;
 async function bridge(t) {
-  const dir = mkdtempSync(path.join(tmpdir(), "nr-bridge-react-"));
+  const dir = tempDir(t, "nr-bridge-react-");
   const port = testPort();
   const child = spawn(process.execPath, [RUN, "--port", String(port), "--jobs-dir", path.join(dir, "jobs"), "--no-claude"],
     {env: {...process.env, BRIDGE_UPSTREAMS: "none=http://127.0.0.1:9"}, stdio: ["ignore", "pipe", "pipe"]});
-  t.after(() => { child.kill("SIGKILL"); rmSync(dir, {recursive: true, force: true, maxRetries: 10}); });
+  stopFirst(t, child);
   let out = ""; child.stdout.on("data", d => { out += d; }); child.stderr.on("data", d => { out += d; });
   await bridgeUp(child, () => out);
   const B = "http://127.0.0.1:" + port, H = {"content-type": "application/json"};

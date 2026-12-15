@@ -9,6 +9,7 @@ import http from "node:http";
 import {decide, decideLogin, loginBad, claudeCandidates, sessionEnv, startArgs, pass, stopPids, CFG, PROMPT, STUCK_SAY} from "../tools/keeper.mjs";
 import {testPort} from "./helpers/port.mjs";
 import {bridgeUp} from "./helpers/bridge-proc.mjs";
+import {stopFirst, tempDir} from "./helpers/temp.mjs";
 
 const MIN = 60000, T0 = 1_800_000_000_000;
 const offline = (earAgo) => ({aiState: "offline", earAt: earAgo == null ? null : T0 - earAgo});
@@ -218,11 +219,11 @@ test("dry run with a restart file and a deaf claude elsewhere: nothing is killed
 
 test("bridge: an exact 'restart claude' message writes keeper.restart and still queues; anything else does not", async t => {
   const {spawn} = await import("node:child_process");
-  const dir = fs.mkdtempSync(path.join(os.tmpdir(), "keeper-bridge-")), state = path.join(dir, "state");
+  const dir = tempDir(t, "keeper-bridge-"), state = path.join(dir, "state");
   const port = testPort();
   const child = spawn(process.execPath, [new URL("./helpers/run-bridge.mjs", import.meta.url).pathname, "--port", String(port), "--jobs-dir", path.join(dir, "jobs"), "--state-dir", state, "--no-claude"],
     {env: {...process.env, BRIDGE_KEYCHAIN_TOKEN: "off", BRIDGE_UPSTREAMS: "none=http://127.0.0.1:9"}, stdio: ["ignore", "pipe", "pipe"]});
-  t.after(() => { child.kill("SIGKILL"); fs.rmSync(dir, {recursive: true, force: true, maxRetries: 10}); });
+  stopFirst(t, child);
   let out = ""; child.stdout.on("data", d => { out += d; }); child.stderr.on("data", d => { out += d; });
   await bridgeUp(child, () => out);
   const B = "http://127.0.0.1:" + port, file = path.join(state, "keeper.restart");
@@ -240,11 +241,11 @@ test("bridge: an exact 'restart claude' message writes keeper.restart and still 
 
 test("bridge, no keeper here (work-ready plan B4): 'restart claude' still writes keeper.restart, and a note says to start Claude in the terminal; a fresh keeper.json means no note", async t => {
   const {spawn} = await import("node:child_process");
-  const dir = fs.mkdtempSync(path.join(os.tmpdir(), "keeper-note-")), state = path.join(dir, "state");
+  const dir = tempDir(t, "keeper-note-"), state = path.join(dir, "state");
   const port = testPort();
   const child = spawn(process.execPath, [new URL("./helpers/run-bridge.mjs", import.meta.url).pathname, "--port", String(port), "--jobs-dir", path.join(dir, "jobs"), "--state-dir", state, "--no-claude"],
     {env: {...process.env, BRIDGE_KEYCHAIN_TOKEN: "off", BRIDGE_UPSTREAMS: "none=http://127.0.0.1:9"}, stdio: ["ignore", "pipe", "pipe"]});
-  t.after(() => { child.kill("SIGKILL"); fs.rmSync(dir, {recursive: true, force: true, maxRetries: 10}); });
+  stopFirst(t, child);
   let out = ""; child.stdout.on("data", d => { out += d; }); child.stderr.on("data", d => { out += d; });
   await bridgeUp(child, () => out);
   const B = "http://127.0.0.1:" + port, file = path.join(state, "keeper.restart"), NOTE = "No auto-restart on this Mac: start Claude in the terminal";

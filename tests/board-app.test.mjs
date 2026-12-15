@@ -6,13 +6,13 @@ import test from "node:test";
 import assert from "node:assert/strict";
 import http from "node:http";
 import {spawn} from "node:child_process";
-import {mkdtempSync, mkdirSync, rmSync, readFileSync, writeFileSync, existsSync} from "node:fs";
-import {tmpdir} from "node:os";
+import {mkdirSync, readFileSync, writeFileSync, existsSync} from "node:fs";
 import path from "node:path";
 import {APP_BOARD_HEADER, APP_BOARD_ROUTES, BOARD_ROUTES, BOARD_ID_ROUTES, appBoardRouteOk, appBoardHeaderError, appBoardAppOf, boardRouteOk} from "../bridge/board.mjs";
 import {testPort} from "./helpers/port.mjs";
 import {pairedApp} from "./helpers/app-key.mjs";
 import {bridgeUp} from "./helpers/bridge-proc.mjs";
+import {stopFirst, tempDir} from "./helpers/temp.mjs";
 
 const sleep = ms => new Promise(r => setTimeout(r, ms));
 const RUN = new URL("./helpers/run-bridge-profile.mjs", import.meta.url).pathname;
@@ -25,7 +25,7 @@ const HEART = "❤️";
 // A bridge on testPort() ports. opts: args, env, profile, agents (agents.json rows seeded before start), decide (a
 // decision listener with the approver set up as in asks.test.mjs), macConfirm (--mac-confirm with the fake runner).
 async function bridge(t, opts = {}) {
-  const dir = mkdtempSync(path.join(tmpdir(), "nr-board-app-"));
+  const dir = tempDir(t, "nr-board-app-");
   if (opts.agents) { mkdirSync(path.join(dir, "jobs", "state"), {recursive: true}); writeFileSync(path.join(dir, "jobs", "state", "agents.json"), JSON.stringify({last: 10, agents: opts.agents})); }
   const port = testPort(), dport = opts.decide ? testPort() : 0;
   const env = {
@@ -35,7 +35,7 @@ async function bridge(t, opts = {}) {
     ...(opts.env || {}),
   };
   const child = spawn(process.execPath, [RUN, "--port", String(port), "--jobs-dir", path.join(dir, "jobs"), "--no-claude", ...(opts.macConfirm ? ["--mac-confirm"] : []), ...(opts.args || [])], {env, stdio: ["ignore", "pipe", "pipe"]});
-  t.after(() => { child.kill("SIGKILL"); rmSync(dir, {recursive: true, force: true, maxRetries: 10}); });
+  stopFirst(t, child);
   let out = ""; child.stdout.on("data", d => { out += d; }); child.stderr.on("data", d => { out += d; });
   await bridgeUp(child, () => out, {ready: opts.decide ? /decisions: http/ : null});
   const b = {port, dport, dir, out: () => out, origin: "http://127.0.0.1:" + port, token: (opts.args || []).includes("--token") ? opts.args[opts.args.indexOf("--token") + 1] : ""};

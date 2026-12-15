@@ -4,10 +4,10 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import {execFile} from "node:child_process";
-import {mkdtempSync, mkdirSync, realpathSync, rmSync, writeFileSync} from "node:fs";
+import {mkdirSync, realpathSync, writeFileSync} from "node:fs";
 import {createServer} from "node:http";
-import {tmpdir} from "node:os";
 import path from "node:path";
+import {stopFirst, tempDir} from "./helpers/temp.mjs";
 
 const BIN = new URL("../bin/agent-console", import.meta.url).pathname;
 
@@ -19,11 +19,11 @@ function run(args, {cwd, config, extraEnv = {}}) {
 }
 
 async function setup(t) {
-  const root = realpathSync(mkdtempSync(path.join(tmpdir(), "agent-console-")));
+  const root = realpathSync(tempDir(t, "agent-console-"));
   for (const d of ["a", "a/inner", "a/inner/deep", "b", "other", "extra/x"]) mkdirSync(path.join(root, d), {recursive: true});
   const srv = createServer((req, res) => { res.statusCode = req.url === "/health" ? 401 : 404; res.end(); });
   const up = await listen(srv), down = await freePort();
-  t.after(() => { srv.close(); rmSync(root, {recursive: true, force: true, maxRetries: 10}); });
+  stopFirst(t, async () => { srv.close(); });
   const config = path.join(root, "profiles");
   writeFileSync(config, `# test profiles
 default = alpha

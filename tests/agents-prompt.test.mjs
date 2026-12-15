@@ -5,14 +5,14 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import {spawn} from "node:child_process";
-import {mkdtempSync, rmSync, existsSync, utimesSync, writeFileSync, readFileSync} from "node:fs";
-import {tmpdir} from "node:os";
+import {existsSync, utimesSync, writeFileSync, readFileSync} from "node:fs";
 import path from "node:path";
 import {agentsAuto, agentsSweep, agentsView, agentShow, agentsPromptNotes, AGENT_LOOK_MS, AGENT_PROMPT_NOTE_MS} from "../bridge/agents.mjs";
 import {startServer, sendJson} from "./helpers/fake-server.mjs";
 import {sandbox, run, hookEnv, fixture} from "./helpers/hook-runner.mjs";
 import {testPort} from "./helpers/port.mjs";
 import {BRIDGE_START_MS} from "./helpers/bridge-proc.mjs";
+import {stopFirst, tempDir} from "./helpers/temp.mjs";
 
 const T = 10_000_000, DOT = "·";
 const box = () => ({last: 0, agents: [], young: [], spawns: [], made: []});
@@ -180,11 +180,11 @@ test("hook prompt 3: the row line names the tool and, for a shell call, its mask
 // ---- end to end on a real bridge (no decision path: the card is undecidable, so the prompt goes to the terminal)
 const RUN = new URL("./helpers/run-bridge.mjs", import.meta.url).pathname;
 function startBridge(t) {
-  const jobs = mkdtempSync(path.join(tmpdir(), "nr-prompt-")), port = testPort();
+  const jobs = tempDir(t, "nr-prompt-"), port = testPort();
   return new Promise((resolve, reject) => {
     const child = spawn(process.execPath, [RUN, "--no-claude", "--port", String(port), "--jobs-dir", jobs], {stdio: ["ignore", "pipe", "pipe"], env: {...process.env, BRIDGE_DECIDE_ADDR: "", BRIDGE_MAC_CONFIRM: "", BRIDGE_WHOIS: "", BRIDGE_PROMPT_NOTE_MS: "300", BRIDGE_AGENTS_SWEEP_MS: "200"}});
     let out = "";
-    t.after(() => { child.kill("SIGKILL"); rmSync(jobs, {recursive: true, force: true, maxRetries: 10}); });
+    stopFirst(t, child);
     child.stdout.on("data", d => { out += d; if (/jobs:/.test(out)) resolve({base: "http://127.0.0.1:" + port}); });
     child.stderr.on("data", d => { out += d; });
     child.on("exit", code => reject(new Error("bridge exited " + code + "\n" + out)));

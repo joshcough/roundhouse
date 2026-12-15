@@ -3,17 +3,15 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import {spawn} from "node:child_process";
-import {mkdtempSync, rmSync} from "node:fs";
-import {tmpdir} from "node:os";
 import path from "node:path";
 import {testPort} from "./helpers/port.mjs";
+import {stopFirst, tempDir} from "./helpers/temp.mjs";
 
 const RUN = new URL("./helpers/run-bridge.mjs", import.meta.url).pathname;
 const alive = pid => { try { process.kill(pid, 0); return true; } catch { return false; } };
 
 test("a test bridge exits within seconds when the process that started it is killed with SIGKILL", async t => {
-  const dir = mkdtempSync(path.join(tmpdir(), "rh-orphan-")), port = testPort();
-  t.after(() => rmSync(dir, {recursive: true, force: true, maxRetries: 10}));
+  const dir = tempDir(t, "rh-orphan-"), port = testPort();
   // the middle process plays the test file: it starts a bridge, prints its pid once the bridge is up, then waits
   const mid = `const {spawn} = require("node:child_process");
     const c = spawn(process.execPath, [${JSON.stringify(RUN)}, "--port", "${port}", "--jobs-dir", ${JSON.stringify(path.join(dir, "jobs"))}, "--no-claude", "--web", "none"],
@@ -25,7 +23,7 @@ test("a test bridge exits within seconds when the process that started it is kil
   const end = Date.now() + 60000;
   while (!/BRIDGE (\d+)/.test(text)) { assert.ok(Date.now() < end, "bridge never came up: " + text); await new Promise(r => setTimeout(r, 50)); }
   const pid = Number(/BRIDGE (\d+)/.exec(text)[1]);
-  t.after(() => { try { process.kill(pid, "SIGKILL"); } catch { /* gone */ } });
+  stopFirst(t, () => { try { process.kill(pid, "SIGKILL"); } catch { /* gone */ } });
   assert.ok(alive(pid));
   m.kill("SIGKILL");
   const gone = Date.now() + 10000;

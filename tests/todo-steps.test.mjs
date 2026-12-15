@@ -5,8 +5,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import {spawn} from "node:child_process";
-import {mkdtempSync, rmSync} from "node:fs";
-import {tmpdir} from "node:os";
 import path from "node:path";
 import {todosAdd, todosAct, todosView, todoParts, todoStepState} from "../bridge/todos.mjs";
 import {todoArgs, stepWords} from "../bridge/server.mjs";
@@ -15,6 +13,7 @@ import {formatRows} from "../tools/ear-core.mjs";
 import {testPort} from "./helpers/port.mjs";
 import {BRIDGE_START_MS} from "./helpers/bridge-proc.mjs";
 import {pairedApp} from "./helpers/app-key.mjs";
+import {stopFirst, tempDir} from "./helpers/temp.mjs";
 
 const box = () => ({last: 0, next: 0, todos: []});
 const add = (b, more = {}) => todosAdd(b, {title: "T", kind: "for-claude", steps: ["a", "!b", {text: "c", input: "Account username"}], ...more}, 1, undefined, undefined, {posted: true});
@@ -112,11 +111,11 @@ test("watcher: a step tick prints [re to-do #n step k/m \"<step>\"] and its fact
 
 // ---------------------------------------------------------------- a real bridge
 function startBridge(t) {
-  const jobs = mkdtempSync(path.join(tmpdir(), "nr-todostep-")), port = testPort();
+  const jobs = tempDir(t, "nr-todostep-"), port = testPort();
   return new Promise((resolve, reject) => {
     const child = spawn(process.execPath, [new URL("./helpers/run-bridge.mjs", import.meta.url).pathname, "--no-claude", "--port", String(port), "--jobs-dir", jobs], {stdio: ["ignore", "pipe", "pipe"], env: {...process.env, BRIDGE_DECIDE_ADDR: ""}});
     let out = "";
-    t.after(() => { child.kill("SIGKILL"); rmSync(jobs, {recursive: true, force: true, maxRetries: 10}); });
+    stopFirst(t, child);
     child.stdout.on("data", d => { out += d; if (/jobs:/.test(out)) resolve({base: "http://127.0.0.1:" + port, jobs}); });
     child.stderr.on("data", d => { out += d; });
     child.on("exit", code => reject(new Error("bridge exited " + code + "\n" + out)));

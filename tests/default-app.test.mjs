@@ -2,14 +2,12 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import {spawn, spawnSync} from "node:child_process";
-import {mkdtempSync, rmSync} from "node:fs";
-import {tmpdir} from "node:os";
 import path from "node:path";
 import {startBridgeProc, RUN_BRIDGE_PROFILE} from "./helpers/bridge-proc.mjs";
+import {tempDir} from "./helpers/temp.mjs";
 
 async function bridge(t, profile) {
-  const dir = mkdtempSync(path.join(tmpdir(), "nr-defapp-"));
-  t.after(() => rmSync(dir, {recursive: true, force: true, maxRetries: 10}));
+  const dir = tempDir(t, "nr-defapp-");
   const b = await startBridgeProc(t, {script: RUN_BRIDGE_PROFILE, args: ["--no-claude", "--web", "none", "--jobs-dir", path.join(dir, "jobs")], env: {NR_TEST_PROFILE: JSON.stringify(profile), BRIDGE_UPSTREAMS: "none=http://127.0.0.1:9", BRIDGE_TOKEN: "", BRIDGE_DECIDE_ADDR: ""}});
   b.base = "http://127.0.0.1:" + b.port;
   b.cli = (...a) => new Promise(r => { const c = spawn(process.execPath, [RUN_BRIDGE_PROFILE, ...a, "--port", String(b.port)], {env: {...process.env, NR_TEST_PROFILE: JSON.stringify(profile), BRIDGE_TOKEN: ""}, stdio: ["ignore", "pipe", "pipe"]}); let o = ""; c.stdout.on("data", d => { o += d; }); c.stderr.on("data", d => { o += d; }); c.on("exit", code => r({code, out: o})); });

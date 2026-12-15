@@ -4,8 +4,7 @@
 // bare origin, a fake gh and a fake bridge CLI; the fast tier and the suite are injected. Nothing real is touched.
 import test from "node:test";
 import assert from "node:assert/strict";
-import {mkdtempSync, mkdirSync, writeFileSync, readFileSync, rmSync, existsSync, realpathSync, chmodSync} from "node:fs";
-import {tmpdir} from "node:os";
+import {mkdirSync, writeFileSync, readFileSync, rmSync, existsSync, realpathSync, chmodSync} from "node:fs";
 import path from "node:path";
 import {execFileSync, spawnSync} from "node:child_process";
 import {fileURLToPath} from "node:url";
@@ -13,10 +12,10 @@ import {liveTry, livePassed, liveBuild, readRecords, testedFile, main as liveMai
 import {runSuite, promote, suiteNeeded} from "../tools/live-suite.mjs";
 import {mergePass, beatLabel} from "../tools/live-merge.mjs";
 import {testsFor, buildsFor, failingTests, errorLines, fastTier, fastFile, ALWAYS} from "../tools/live-fast.mjs";
+import {tempDir} from "./helpers/temp.mjs";
 
 const ROOT = path.join(path.dirname(fileURLToPath(import.meta.url)), "..");
-const BASE = realpathSync(mkdtempSync(path.join(tmpdir(), "rh-live-try-")));
-test.after(() => rmSync(BASE, {recursive: true, force: true}));
+const BASE = realpathSync(tempDir(test, "rh-live-try-"));
 Object.assign(process.env, {GIT_AUTHOR_NAME: "t", GIT_AUTHOR_EMAIL: "t@t", GIT_COMMITTER_NAME: "t", GIT_COMMITTER_EMAIL: "t@t", GIT_CONFIG_GLOBAL: "/dev/null", GIT_CONFIG_SYSTEM: "/dev/null"});
 
 const BIN = path.join(BASE, "bin"), GH_STATE = path.join(BASE, "gh.json"), BRIDGE_LOG = path.join(BASE, "bridge.log");

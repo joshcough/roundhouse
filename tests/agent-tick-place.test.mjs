@@ -16,6 +16,7 @@ import {startServer, sendJson} from "./helpers/fake-server.mjs";
 import {sandbox, run, hookEnv} from "./helpers/hook-runner.mjs";
 import {BRIDGE_START_MS} from "./helpers/bridge-proc.mjs";
 import {testPort} from "./helpers/port.mjs";
+import {stopFirst, stopProc, tempDir} from "./helpers/temp.mjs";
 
 const RUN = new URL("./helpers/run-bridge.mjs", import.meta.url).pathname;
 const T0 = 1_700_000_000_000;
@@ -178,9 +179,9 @@ test("#371: a started row stays started while its agent was only guessed quiet, 
 });
 
 test("bridge: a tick by worktree path still lands after the bridge restarts", async t => {
-  const jobs = mkdtempSync(path.join(tmpdir(), "nr-tick-jobs-")), state = mkdtempSync(path.join(tmpdir(), "nr-tick-state-")), port = testPort();
+  const jobs = tempDir(t, "nr-tick-jobs-"), state = tempDir(t, "nr-tick-state-"), port = testPort();
   const kids = [];
-  t.after(() => { for (const c of kids) c.kill("SIGKILL"); rmSync(jobs, {recursive: true, force: true, maxRetries: 10}); rmSync(state, {recursive: true, force: true, maxRetries: 10}); });
+  stopFirst(t, () => Promise.all(kids.map(stopProc)));
   const start = () => new Promise((resolve, reject) => {
     const child = spawn(process.execPath, [RUN, "--no-claude", "--port", String(port), "--jobs-dir", jobs, "--state-dir", state], {stdio: ["ignore", "pipe", "pipe"]});
     kids.push(child);

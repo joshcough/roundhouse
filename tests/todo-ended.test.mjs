@@ -4,12 +4,12 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import {spawn} from "node:child_process";
-import {mkdtempSync, rmSync} from "node:fs";
 import {tmpdir} from "node:os";
 import path from "node:path";
 import {todosAdd, todosAct, todosSettle, todosRow, todosText, todosView, todosNeedChanges, todoNamedChanges} from "../bridge/todos.mjs";
 import {BRIDGE_START_MS} from "./helpers/bridge-proc.mjs";
 import {testPort} from "./helpers/port.mjs";
+import {stopFirst, tempDir} from "./helpers/temp.mjs";
 
 const RUN = new URL("./helpers/run-bridge.mjs", import.meta.url).pathname;
 const box = () => ({last: 0, next: 0, todos: []});
@@ -92,11 +92,11 @@ test("settle: a row with a closing rule closes by it; a rule that can no longer 
 
 // ---------------------------------------------------------------- end to end on a throwaway bridge
 function startBridge(t) {
-  const jobs = mkdtempSync(path.join(tmpdir(), "nr-ended-")), port = testPort();
+  const jobs = tempDir(t, "nr-ended-"), port = testPort();
   return new Promise((resolve, reject) => {
     const child = spawn(process.execPath, [RUN, "--no-claude", "--port", String(port), "--jobs-dir", jobs], {stdio: ["ignore", "pipe", "pipe"]});
     let out = "";
-    t.after(() => { child.kill("SIGKILL"); rmSync(jobs, {recursive: true, force: true, maxRetries: 10}); });
+    stopFirst(t, child);
     child.stdout.on("data", d => { out += d; if (/jobs:/.test(out)) resolve({port, base: "http://127.0.0.1:" + port, log: () => out}); });
     child.stderr.on("data", d => { out += d; });
     child.on("exit", code => reject(new Error("bridge exited " + code + "\n" + out)));

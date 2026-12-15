@@ -7,8 +7,7 @@ import http from "node:http";
 import crypto from "node:crypto";
 import zlib from "node:zlib";
 import {spawn} from "node:child_process";
-import {mkdtempSync, mkdirSync, writeFileSync, rmSync, existsSync, readFileSync, statSync, readdirSync} from "node:fs";
-import {tmpdir} from "node:os";
+import {mkdirSync, writeFileSync, existsSync, readFileSync, statSync, readdirSync} from "node:fs";
 import path from "node:path";
 import * as R from "../bridge/phonerelay.mjs";
 import {qrMatrix} from "../bridge/qr.mjs";
@@ -17,6 +16,7 @@ import {BOARD_PHONE_ROUTES, APP_BOARD_ROUTES, appBoardRouteOk, boardRouteOk} fro
 import {testPort} from "./helpers/port.mjs";
 import {bridgeUp, stopProc} from "./helpers/bridge-proc.mjs";
 import {wsAccept} from "./helpers/ws-server.mjs";
+import {stopFirst, tempDir} from "./helpers/temp.mjs";
 
 const sleep = ms => new Promise(r => setTimeout(r, ms));
 const RUN = new URL("./helpers/run-bridge-profile.mjs", import.meta.url).pathname;
@@ -108,12 +108,12 @@ function fakePhone(name = "Test iPhone") {
 }
 
 async function bridge(t, {env = {}, args = [], before = null} = {}) {
-  const dir = mkdtempSync(path.join(tmpdir(), "nr-phonerelay-"));
+  const dir = tempDir(t, "nr-phonerelay-");
   if (before) before(path.join(dir, "jobs", "state"));
   const port = testPort();
   const child = spawn(process.execPath, [RUN, "--port", String(port), "--jobs-dir", path.join(dir, "jobs"), "--no-claude", "--web", "none", ...args],
     {env: {...process.env, BRIDGE_UPSTREAMS: "none=http://127.0.0.1:9", BRIDGE_DECIDE_ADDR: "", BRIDGE_MAC_CONFIRM: "", BRIDGE_PHONE_RELAY: "", BRIDGE_PHONE_RELAY_URL: "", BRIDGE_CF_ACCOUNT_ID: "", BRIDGE_CF_ANALYTICS_TOKEN: "", BRIDGE_CF_GRAPHQL_URL: "", BRIDGE_MAC_CONFIRM_RUNNER: FAKE, FAKE_CONFIRM_LOG: path.join(dir, "dialogs.jsonl"), BRIDGE_PHONE_POLL_MS: "100", BRIDGE_PHONE_TEST_PAYLOAD_FILE: path.join(dir, "payload.txt"), NR_TEST_PROFILE: "{}", ...env}, stdio: ["ignore", "pipe", "pipe"]});
-  t.after(async () => { await stopProc(child); rmSync(dir, {recursive: true, force: true, maxRetries: 10}); });
+  stopFirst(t, child);
   let out = ""; child.stdout.on("data", d => { out += d; }); child.stderr.on("data", d => { out += d; });
   await bridgeUp(child, () => out);
   const b = {port, dir, state: path.join(dir, "jobs", "state"), out: () => out, origin: "http://127.0.0.1:" + port};

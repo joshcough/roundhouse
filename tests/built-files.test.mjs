@@ -3,16 +3,15 @@
 // the changelog"). Throwaway git repos with a bare "origin" and a tiny generator; nothing real is read or written.
 import test from "node:test";
 import assert from "node:assert/strict";
-import {mkdtempSync, mkdirSync, writeFileSync, readFileSync, rmSync, realpathSync, chmodSync, existsSync} from "node:fs";
-import {tmpdir} from "node:os";
+import {mkdirSync, writeFileSync, readFileSync, realpathSync, chmodSync, existsSync} from "node:fs";
 import path from "node:path";
 import {execFileSync, spawnSync} from "node:child_process";
 import {fileURLToPath} from "node:url";
 import {BUILT, GUARD_HELP, builtChanges, restore, dropBuilt, rebuildOnTop, regenBuilt, main} from "../tools/built-files.mjs";
+import {tempDir} from "./helpers/temp.mjs";
 
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..");
-const BASE = realpathSync(mkdtempSync(path.join(tmpdir(), "rh-built-files-")));
-test.after(() => rmSync(BASE, {recursive: true, force: true}));
+const BASE = realpathSync(tempDir(test, "rh-built-files-"));
 const ENV = {GIT_AUTHOR_NAME: "t", GIT_AUTHOR_EMAIL: "t@t", GIT_COMMITTER_NAME: "t", GIT_COMMITTER_EMAIL: "t@t", GIT_CONFIG_GLOBAL: "/dev/null", GIT_CONFIG_SYSTEM: "/dev/null"};
 Object.assign(process.env, ENV);
 const G = (cwd, ...a) => execFileSync("git", a, {cwd, encoding: "utf8"}).trim();

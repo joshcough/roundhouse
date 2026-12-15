@@ -5,7 +5,7 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import {spawn, spawnSync} from "node:child_process";
-import {mkdtempSync, rmSync, writeFileSync, mkdirSync, chmodSync, symlinkSync, readFileSync} from "node:fs";
+import {rmSync, writeFileSync, mkdirSync, chmodSync, symlinkSync, readFileSync} from "node:fs";
 import http from "node:http";
 import {tmpdir} from "node:os";
 import path from "node:path";
@@ -14,6 +14,7 @@ import {todoArgs as todoArgsAt} from "../bridge/server.mjs";
 import {parsePlan, readConfig, planRows, issueRows, jiraToken, jiraSearch, jiraRound} from "../tools/todo-sources-poll.mjs";
 import {testPort} from "./helpers/port.mjs";
 import {BRIDGE_START_MS} from "./helpers/bridge-proc.mjs";
+import {stopFirst, tempDir} from "./helpers/temp.mjs";
 
 const RUN = new URL("./helpers/run-bridge.mjs", import.meta.url).pathname;
 const POLL = new URL("../tools/todo-sources-poll.mjs", import.meta.url).pathname;
@@ -156,8 +157,8 @@ test("dismiss: undo brings it back; a quick row refuses it; --todo-done --force 
   assert.ok(b.todos.some(t => t.id === 1 && t.dismissedAt), "the 200-done cap never drops a dismissed row (it would come back as a new one)");
 });
 
-test("--todo-sync-file parses {source, repos, rows}", () => {
-  const dir = mkdtempSync(path.join(tmpdir(), "todo-src-"));
+test("--todo-sync-file parses {source, repos, rows}", t => {
+  const dir = tempDir(t, "todo-src-");
   const f = path.join(dir, "rows.json");
   writeFileSync(f, JSON.stringify({source: "issue", repos: ["o/r"], rows: [iss(1, "One")]}));
   assert.deepEqual(todoArgsAt(["--todo-sync-file", f], "--todo-sync-file", () => null), {method: "POST", path: "/v1/todos/sync", body: {source: "issue", repos: ["o/r"], rows: [iss(1, "One")]}});
@@ -179,8 +180,8 @@ test("parsePlan: a plan with a Status: backlog line at the top gives no rows", (
   assert.equal(parsePlan("# Plan\n\n- [ ] Which icon?\n").length, 1);
 });
 
-test("readConfig refuses a repo name a command could misread", () => {
-  const dir = mkdtempSync(path.join(tmpdir(), "todo-src-"));
+test("readConfig refuses a repo name a command could misread", t => {
+  const dir = tempDir(t, "todo-src-");
   const f = path.join(dir, "c.json");
   for (const c of [{plans: [{name: "x", path: "/tmp", dirs: ["../up"]}]}, {plans: [{name: "x", path: "/tmp", dirs: ["-x"]}]}, {plans: [{name: "x", path: "/tmp", dirs: []}]}, {github: ["-R evil"]}, {github: ["o/../x"]}, {gitlab: [{host: "h;rm", project: "g/r"}]}, {plans: [{name: "../x", path: "/tmp"}]}]) {
     writeFileSync(f, JSON.stringify(c));
@@ -194,11 +195,11 @@ test("readConfig refuses a repo name a command could misread", () => {
 
 // ---------------------------------------------------------------- a real bridge, a fake forge, a real git repo
 function startBridge(t) {
-  const jobs = mkdtempSync(path.join(tmpdir(), "nr-todosrc-")), port = testPort();
+  const jobs = tempDir(t, "nr-todosrc-"), port = testPort();
   return new Promise((resolve, reject) => {
     const child = spawn(process.execPath, [RUN, "--no-claude", "--port", String(port), "--jobs-dir", jobs], {stdio: ["ignore", "pipe", "pipe"]});
     let out = "";
-    t.after(() => { child.kill("SIGKILL"); rmSync(jobs, {recursive: true, force: true, maxRetries: 10}); });
+    stopFirst(t, child);
     child.stdout.on("data", d => { out += d; if (/jobs:/.test(out)) resolve({port, base: "http://127.0.0.1:" + port, jobs}); });
     child.stderr.on("data", d => { out += d; });
     child.on("exit", code => reject(new Error("bridge exited " + code + "\n" + out)));
@@ -228,7 +229,7 @@ function planRepo(dir) {
 
 test("bridge: POST /v1/todos/sync from the CLI; a web page's sync is 403; a board tick on an issue row is refused", async t => {
   const B = await startBridge(t);
-  const dir = mkdtempSync(path.join(tmpdir(), "todo-src-")); t.after(() => rmSync(dir, {recursive: true, force: true, maxRetries: 10}));
+  const dir = tempDir(t, "todo-src-");
   const f = path.join(dir, "rows.json");
   writeFileSync(f, JSON.stringify({source: "issue", repos: ["o/r"], rows: [iss(1, "One"), iss(2, "Two")]}));
   const r = await runNode([RUN, "--port", String(B.port), "--todo-sync-file", f]);
@@ -260,7 +261,7 @@ test("bridge: POST /v1/todos/sync from the CLI; a web page's sync is 403; a boar
 
 test("poll: one round with a fake forge and a real git repo writes issue and plan rows; a failed list ticks nothing", async t => {
   const B = await startBridge(t);
-  const dir = mkdtempSync(path.join(tmpdir(), "todo-src-")); t.after(() => rmSync(dir, {recursive: true, force: true, maxRetries: 10}));
+  const dir = tempDir(t, "todo-src-");
   const {work, clone} = planRepo(dir);
   const fake = path.join(dir, "fake-forge.mjs");
   writeFileSync(fake, `const [repo] = process.argv.slice(-1); if (repo === "o/broken") { console.error("rate limited"); process.exit(1); }
@@ -296,8 +297,8 @@ console.log(JSON.stringify([{number: 7, title: "Crash on $(whoami) start", url: 
   assert.equal(git(clone, "status", "--porcelain"), "", "the clone's working tree is never touched");
 });
 
-test("poll: planRows and issueRows answer rows without a bridge", () => {
-  const dir = mkdtempSync(path.join(tmpdir(), "todo-src-"));
+test("poll: planRows and issueRows answer rows without a bridge", t => {
+  const dir = tempDir(t, "todo-src-");
   const {clone} = planRepo(dir);
   const p = planRows({github: [], gitlab: [], plans: [{name: "demo", path: clone, ref: "origin/main"}]});
   assert.deepEqual(p.errors, []);
@@ -341,8 +342,8 @@ const ticket = (n, summary, status = "To Do", cat = "new", who = "the user") => 
 function tokenFile(dir, mode = 0o600, text = "tok-123\n") { const f = path.join(dir, "jira-token"); writeFileSync(f, text); chmodSync(f, mode); return f; }
 const basic = (email, tok) => "Basic " + Buffer.from(email + ":" + tok).toString("base64");
 
-test("readConfig: a jira entry is checked; the token is never the config's", () => {
-  const dir = mkdtempSync(path.join(tmpdir(), "todo-src-")), f = path.join(dir, "c.json");
+test("readConfig: a jira entry is checked; the token is never the config's", t => {
+  const dir = tempDir(t, "todo-src-"), f = path.join(dir, "c.json");
   const ok = {host: "acme.atlassian.net", email: "j@acme.com", token: {keychain: "roundhouse-jira"}, lists: [{name: "Ready", jql: "status = Ready", group: "status"}]};
   writeFileSync(f, JSON.stringify({jira: ok}));
   const c = readConfig(f).jira;
@@ -358,8 +359,8 @@ test("readConfig: a jira entry is checked; the token is never the config's", () 
   rmSync(dir, {recursive: true, force: true, maxRetries: 10});
 });
 
-test("jiraToken: a mode-600 file only (not 644, not a link); the keychain read passes no token in argv", () => {
-  const dir = mkdtempSync(path.join(tmpdir(), "todo-src-"));
+test("jiraToken: a mode-600 file only (not 644, not a link); the keychain read passes no token in argv", t => {
+  const dir = tempDir(t, "todo-src-");
   const f = tokenFile(dir);
   assert.equal(jiraToken({token: {file: f}}), "tok-123");
   chmodSync(f, 0o644);
@@ -415,7 +416,7 @@ test("jiraSearch: a 200 that is not a real answer is a failure (HTML sign-in pag
 
 test("poll: Jira tickets become To do rows and the lists reach GET /v1/jira; a bad token or a failed list ticks nothing", async t => {
   const B = await startBridge(t);
-  const dir = mkdtempSync(path.join(tmpdir(), "todo-src-")); t.after(() => rmSync(dir, {recursive: true, force: true, maxRetries: 10}));
+  const dir = tempDir(t, "todo-src-");
   const MINE = "assignee = currentUser() AND statusCategory != Done ORDER BY updated DESC";
   const state = {auth: basic("j@acme.com", "tok-123"), lists: {
     [MINE]: [ticket(1, "Fix $(whoami) login", "In Progress", "indeterminate"), ticket(2, "Write docs")],
@@ -470,7 +471,7 @@ test("poll: Jira tickets become To do rows and the lists reach GET /v1/jira; a b
 });
 
 test("jiraRound: mine is not synced when a ticket could not be read, when Cloud stops paging early, or when Server gives no total", async t => {
-  const dir = mkdtempSync(path.join(tmpdir(), "todo-src-")); t.after(() => rmSync(dir, {recursive: true, force: true, maxRetries: 10}));
+  const dir = tempDir(t, "todo-src-");
   const MINE = "assignee = currentUser() AND statusCategory != Done ORDER BY updated DESC";
   const state = {lists: {[MINE]: [ticket(1, "One"), {key: "abc-2", fields: {summary: "lower-case key"}}]}};
   const J = await fakeJira(t, state);

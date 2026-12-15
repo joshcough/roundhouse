@@ -6,13 +6,13 @@ import test from "node:test";
 import assert from "node:assert/strict";
 import {spawnSync} from "node:child_process";
 import fs from "node:fs";
-import os from "node:os";
 import path from "node:path";
 import {fileURLToPath} from "node:url";
+import {tempDir} from "./helpers/temp.mjs";
 
 const TOOLS = path.join(path.dirname(fileURLToPath(import.meta.url)), "..", "tools");
 const cleanEnv = Object.fromEntries(Object.entries(process.env).filter(([k]) => !k.startsWith("BRIDGE_") && !k.startsWith("LIGHT_") && !k.startsWith("SWIFT_NIGHTLY") && k !== "CLAUDE_CONFIG_DIR" && k !== "NODE_TEST_CONTEXT"));
-const tmp = t => { const d = fs.mkdtempSync(path.join(os.tmpdir(), "swift-nightly-test-")); t.after(() => fs.rmSync(d, {recursive: true, force: true})); return d; };
+const tmp = t => { const d = tempDir(t, "swift-nightly-test-"); return d; };
 
 // A red run's output the way swift test prints it: the failure is far from the end, under many passing lines.
 const RED_OUTPUT = [

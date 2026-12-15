@@ -7,16 +7,16 @@ import test from "node:test";
 import assert from "node:assert/strict";
 import {spawn, spawnSync} from "node:child_process";
 import fs from "node:fs";
-import os from "node:os";
 import path from "node:path";
 import {fileURLToPath} from "node:url";
 import {makeWatcher, emptyState, errorLines, readConfig, loadState, mask, extOf, ciRow, syncParts, RATE_WAIT_MS, SWEEP_MS} from "../tools/ci-watch.mjs";
 import {watchersMigrate, watchersConfigLoad} from "../bridge/watchers.mjs";
 import {bridgeUp} from "./helpers/bridge-proc.mjs";
 import {testPort} from "./helpers/port.mjs";
+import {stopFirst, tempDir} from "./helpers/temp.mjs";
 
 const TOOLS = path.join(path.dirname(fileURLToPath(import.meta.url)), "..", "tools");
-const tmp = t => { const d = fs.mkdtempSync(path.join(os.tmpdir(), "ci-watch-test-")); t.after(() => fs.rmSync(d, {recursive: true, force: true, maxRetries: 10})); return d; };
+const tmp = t => { const d = tempDir(t, "ci-watch-test-"); return d; };
 const T0 = Date.parse("2026-01-10T12:00:00Z"), MIN = 60000, HOUR = 60 * MIN;
 const iso = ms => new Date(ms).toISOString().replace(/\.\d+Z$/, "Z");
 const FAKE_TOKEN = "ghp_" + "A".repeat(36);
@@ -297,7 +297,7 @@ async function realBridge(t) {
   const dir = tmp(t), port = testPort();
   const child = spawn(process.execPath, [RUN, "--port", String(port), "--jobs-dir", path.join(dir, "jobs"), "--no-claude"],
     {env: {...process.env, BRIDGE_UPSTREAMS: "none=http://127.0.0.1:9", NR_TEST_PROFILE: "{}"}, stdio: ["ignore", "pipe", "pipe"]});
-  t.after(() => child.kill("SIGKILL"));
+  stopFirst(t, child);
   let out = ""; child.stdout.on("data", d => { out += d; }); child.stderr.on("data", d => { out += d; });
   await bridgeUp(child, () => out);
   const todos = async () => (await (await fetch(`http://127.0.0.1:${port}/v1/todos`)).json()).todos.filter(x => x.source === "ci");

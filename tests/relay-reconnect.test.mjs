@@ -16,11 +16,11 @@
 //     in swift/Tests (RelayHeartbeatTests, PhoneLinkRouteTests).
 import test from "node:test";
 import assert from "node:assert/strict";
-import {mkdtempSync, rmSync, mkdirSync, writeFileSync} from "node:fs";
-import {tmpdir} from "node:os";
+import {writeFileSync} from "node:fs";
 import path from "node:path";
 import * as R from "../bridge/phonerelay.mjs";
 import {relayServer, bridgeOn, plantPairing, phoneApp, until} from "./helpers/relay-world.mjs";
+import {stopFirst, tempDir} from "./helpers/temp.mjs";
 
 const sleep = ms => new Promise(r => setTimeout(r, ms));
 // Each test has its own deadline: one that waits on something that never comes fails by name, its after hooks stop the
@@ -29,12 +29,12 @@ const T = {timeout: 60000};
 const FAKE_CAFF = new URL("./helpers/fake-caffeinate.mjs", import.meta.url).pathname;
 
 async function world(t, {env = {}, timeoutMs = 2000, profile = null} = {}) {
-  const relay = await relayServer(t), dir = mkdtempSync(path.join(tmpdir(), "rh-reconnect-"));
+  const relay = await relayServer(t), dir = tempDir(t, "rh-reconnect-");
   const phone = phoneApp(relay.url, {timeoutMs, name: "iPhone"});
   t.after(() => phone.stop());
   const b = bridgeOn(t, {dir, relayUrl: relay.url, env: {BRIDGE_AWAKE: "", BRIDGE_AWAKE_BIN: FAKE_CAFF, BRIDGE_AWAKE_TICK_MS: "100", FAKE_CAFFEINATE_LOG: path.join(dir, "caff.log"), NR_TEST_PROFILE: JSON.stringify({awake: null}), ...env}});
   // after the bridge is gone (hooks run in the order they were added): a live bridge still writing its state fails the rm
-  t.after(async () => { await b.stop(); rmSync(dir, {recursive: true, force: true, maxRetries: 10}); });
+  stopFirst(t, () => b.stop());
   plantPairing(b.state, phone);
   if (profile) writeFileSync(path.join(b.state, "hook.json"), JSON.stringify({profile, roots: ["/tmp"]}));
   await b.start();

@@ -5,13 +5,13 @@ import test from "node:test";
 import assert from "node:assert/strict";
 import http from "node:http";
 import {spawn} from "node:child_process";
-import {mkdtempSync, rmSync, readFileSync} from "node:fs";
-import {tmpdir} from "node:os";
+import {readFileSync} from "node:fs";
 import path from "node:path";
 import {boardLines, fit, fetchBoard, ROUTES} from "../bridge/termboard.mjs";
 import {seed} from "../board/tools/seed.mjs";
 import {testPort} from "./helpers/port.mjs";
 import {bridgeUp} from "./helpers/bridge-proc.mjs";
+import {stopFirst, tempDir} from "./helpers/temp.mjs";
 
 const sleep = ms => new Promise(r => setTimeout(r, ms));
 const RUN = new URL("./helpers/run-bridge.mjs", import.meta.url).pathname;
@@ -20,11 +20,11 @@ const FIX = n => JSON.parse(readFileSync(new URL(`../board/test/fixtures/${n}.js
 const plain = s => s.replace(/\x1b\[[0-9;?]*[A-Za-z]/g, "");
 
 async function bridge(t, args) {
-  const dir = mkdtempSync(path.join(tmpdir(), "nr-termboard-"));
+  const dir = tempDir(t, "nr-termboard-");
   const port = testPort();
   const child = spawn(process.execPath, [RUN, "--port", String(port), "--jobs-dir", path.join(dir, "jobs"), "--no-claude", ...(args || [])],
     {env: {...process.env, BRIDGE_UPSTREAMS: "none=http://127.0.0.1:9", BRIDGE_TOKEN: ""}, stdio: ["ignore", "pipe", "pipe"]});
-  t.after(() => { child.kill("SIGKILL"); rmSync(dir, {recursive: true, force: true, maxRetries: 10}); });
+  stopFirst(t, child);
   let out = ""; child.stdout.on("data", d => { out += d; }); child.stderr.on("data", d => { out += d; });
   await bridgeUp(child, () => out);
   return {port, dir, out: () => out};
@@ -141,7 +141,7 @@ test("--once with no bridge on the port: exit 1 with a plain reason", async () =
 test("live: redraws in place every 3 s (cursor home, each line cleared), picks up a new to-do, and leaves the screen as it was on SIGTERM", async t => {
   const b = await bridge(t, ["--web", "none"]);
   const c = spawn(process.execPath, [TB, "--port", String(b.port)], {env: {...process.env, BRIDGE_TOKEN: ""}, stdio: ["ignore", "pipe", "pipe"]});
-  t.after(() => c.kill("SIGKILL"));
+  stopFirst(t, c);
   let out = ""; c.stdout.on("data", d => { out += d; });
   for (let i = 0; i < 50 && !/nothing to do/.test(out); i++) await sleep(100);
   assert.match(out, /^\x1b\[\?1049h\x1b\[\?25l/, "the alternate screen, cursor hidden");

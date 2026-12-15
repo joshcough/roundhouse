@@ -7,8 +7,7 @@ import test from "node:test";
 import assert from "node:assert/strict";
 import {spawn, spawnSync} from "node:child_process";
 import http from "node:http";
-import {mkdtempSync, mkdirSync, rmSync, writeFileSync, readFileSync, existsSync, chmodSync} from "node:fs";
-import {tmpdir} from "node:os";
+import {mkdirSync, rmSync, writeFileSync, readFileSync, existsSync, chmodSync} from "node:fs";
 import path from "node:path";
 import {fileURLToPath} from "node:url";
 import {watchersConfigLoad, watchersConfigPatch, watcherSettingsView, watchersLoad, changesFromPoll, changesMigrateFind, plistInfo, WATCHER_TABLE} from "../bridge/watchers.mjs";
@@ -17,10 +16,11 @@ import {boardRouteOk} from "../bridge/board.mjs";
 import {configDir} from "../tools/bridge-target.mjs";
 import {testPort} from "./helpers/port.mjs";
 import {bridgeUp} from "./helpers/bridge-proc.mjs";
+import {stopFirst, tempDir} from "./helpers/temp.mjs";
 
 const ROOT = path.join(path.dirname(fileURLToPath(import.meta.url)), "..");
 const TOOLS = path.join(ROOT, "tools");
-const tmp = t => { const d = mkdtempSync(path.join(tmpdir(), "nr-wc-")); t.after(() => rmSync(d, {recursive: true, force: true, maxRetries: 10})); return d; };
+const tmp = t => { const d = tempDir(t, "nr-wc-"); return d; };
 
 test("settings: Changes is off by default (GitHub, review on, 14 days, nothing watched); a bad setting is refused by name", t => {
   const dir = tmp(t);
@@ -177,7 +177,7 @@ test("bridge: the Changes watcher fills the panel with a fake gh, keeps a lookup
   delete env.WATCHER_BY_BRIDGE;
   const child = spawn(process.execPath, [new URL("./helpers/run-bridge-profile.mjs", import.meta.url).pathname, "--port", String(port), "--jobs-dir", path.join(dir, "jobs"), "--no-claude"], {env, stdio: ["ignore", "pipe", "pipe"]});
   let out = ""; child.stdout.on("data", d => { out += d; }); child.stderr.on("data", d => { out += d; });
-  t.after(() => child.kill("SIGKILL"));
+  stopFirst(t, child);
   await bridgeUp(child, () => out);
   const page = await raw(port, "GET", "/board/");
   const key = (/name="board-key" content="([^"]*)"/.exec(page.text) || [])[1];

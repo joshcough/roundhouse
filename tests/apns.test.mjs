@@ -8,11 +8,11 @@ import {mkdtempSync, writeFileSync, readFileSync, utimesSync} from "node:fs";
 import {tmpdir} from "node:os";
 import path from "node:path";
 import {createApns, makeJwt, askAlert, askBlurb, noteAlert, todoAlert, MAX_DEVICES, JWT_RETRY_FLOOR_MS, ASK_CATEGORY, ASK_APP_CATEGORY, BADGE_GAP_MS, forDevice} from "../bridge/apns.mjs";
-import {rmSync} from "node:fs";
 import {testPort} from "./helpers/port.mjs";
 import {healthUp} from "./helpers/bridge-proc.mjs";
 import {waitFor} from "./helpers/watcher.mjs";
 import {pairedApp} from "./helpers/app-key.mjs"; // a push on a loaded runner can take seconds
+import {stopFirst, tempDir} from "./helpers/temp.mjs";
 
 const TOKEN = "ab".repeat(32), TOKEN2 = "cd".repeat(32);
 const card = (over = {}) => ({id: "ask-abc12345", app: "guitar", tool: "Bash", summary: "gh pr merge 12", expiresAt: Date.now() + 600000, ...over});
@@ -128,7 +128,7 @@ test("apns: bridge endpoint registers a device, and a new card pushes to it (rea
   const {dir} = dirWithKey(), {spawn} = await import("node:child_process"), port = testPort(), jobs = mkdtempSync(path.join(tmpdir(), "nr-apnsb-"));
   const child = spawn(process.execPath, [new URL("./helpers/run-bridge.mjs", import.meta.url).pathname, "--no-claude", "--port", String(port), "--jobs-dir", jobs],
     {stdio: "ignore", env: {...process.env, BRIDGE_APNS_DIR: dir, BRIDGE_APNS_TEST_HOST: F.url, BRIDGE_DECIDE_ADDR: "127.0.0.1:" + testPort()}}); // a card someone can decide (work-ready plan A1)
-  t.after(() => child.kill("SIGKILL"));
+  stopFirst(t, child);
   const base = "http://127.0.0.1:" + port, post = (p, b, headers = {"x-nr-app": "guitar"}) => fetch(base + p, {method: "POST", headers, body: typeof b === "string" ? b : JSON.stringify(b)}).then(async r => ({status: r.status, body: await r.json()}));
   await healthUp(base);
   const reg = {app: "guitar", bundleId: "com.j.guitar", token: TOKEN, env: "development"};
@@ -151,7 +151,7 @@ test("apns: on a bridge with no decision listener (work-ready plan A1) a permiss
   const {dir} = dirWithKey(), {spawn} = await import("node:child_process"), port = testPort(), jobs = mkdtempSync(path.join(tmpdir(), "nr-apnsb-"));
   const child = spawn(process.execPath, [new URL("./helpers/run-bridge.mjs", import.meta.url).pathname, "--no-claude", "--port", String(port), "--jobs-dir", jobs],
     {stdio: "ignore", env: {...process.env, BRIDGE_APNS_DIR: dir, BRIDGE_APNS_TEST_HOST: F.url, BRIDGE_DECIDE_ADDR: ""}});
-  t.after(() => child.kill("SIGKILL"));
+  stopFirst(t, child);
   const base = "http://127.0.0.1:" + port, post = (p, b) => fetch(base + p, {method: "POST", headers: {"x-nr-app": "guitar"}, body: JSON.stringify(b)}).then(async r => ({status: r.status, body: await r.json()}));
   await healthUp(base);
   assert.deepEqual((await post("/v1/apns/register", {app: "guitar", bundleId: "com.j.guitar", token: TOKEN, env: "development"})).body, {ok: true, push: true});
@@ -262,10 +262,10 @@ test("apns O3: notifyTodo — Your turn + the title (cut to 110), thread todos, 
 async function pushBridge(t, {key = true, gap = 0} = {}) {
   const F = await fakeApns(); t.after(() => F.server.close());
   const dir = key ? dirWithKey().dir : mkdtempSync(path.join(tmpdir(), "nr-apns-nokey-"));
-  const {spawn} = await import("node:child_process"), port = testPort(), jobs = mkdtempSync(path.join(tmpdir(), "nr-apnsb-"));
+  const {spawn} = await import("node:child_process"), port = testPort(), jobs = tempDir(t, "nr-apnsb-");
   const child = spawn(process.execPath, [new URL("./helpers/run-bridge.mjs", import.meta.url).pathname, "--no-claude", "--port", String(port), "--jobs-dir", jobs],
     {stdio: "ignore", env: {...process.env, BRIDGE_APNS_DIR: dir, BRIDGE_APNS_TEST_HOST: F.url, BRIDGE_DECIDE_ADDR: "127.0.0.1:" + testPort(), ...(gap ? {BRIDGE_BADGE_GAP_MS: String(gap)} : {})}});
-  t.after(() => { child.kill("SIGKILL"); rmSync(jobs, {recursive: true, force: true, maxRetries: 10}); });
+  stopFirst(t, child);
   const base = "http://127.0.0.1:" + port, H = {"content-type": "application/json"};
   await healthUp(base);
   const post = (p, b, h = H) => fetch(base + p, {method: "POST", headers: h, body: JSON.stringify(b)}).then(async r => ({status: r.status, body: await r.json()}));

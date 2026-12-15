@@ -3,23 +3,24 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import {spawn, spawnSync} from "node:child_process";
-import {mkdtempSync, mkdirSync, rmSync, writeFileSync, readdirSync, readFileSync} from "node:fs";
+import {mkdtempSync, mkdirSync, writeFileSync, readdirSync, readFileSync} from "node:fs";
 import {tmpdir} from "node:os";
 import path from "node:path";
 import {profileFree} from "./helpers/profile-free.mjs";
 import {testPort} from "./helpers/port.mjs";
 import {BRIDGE_START_MS} from "./helpers/bridge-proc.mjs";
+import {stopFirst, tempDir} from "./helpers/temp.mjs";
 
 const DOCTOR = new URL("../tools/bridge-doctor.mjs", import.meta.url).pathname;
 const HOOK = new URL("../tools/bridge-hook.mjs", import.meta.url).pathname;
 
 function startBridge(t, args = [], env = {}) {
-  const jobs = mkdtempSync(path.join(tmpdir(), "nr-doc-")), port = testPort();
+  const jobs = tempDir(t, "nr-doc-"), port = testPort();
   return new Promise((resolve, reject) => {
     const child = spawn(process.execPath, [new URL("./helpers/run-bridge.mjs", import.meta.url).pathname, "--port", String(port), "--jobs-dir", jobs, ...args],
       {stdio: ["ignore", "pipe", "pipe"], env: {...process.env, BRIDGE_DECIDE_ADDR: "", ...env}});
     let out = "";
-    t.after(() => { child.kill("SIGKILL"); rmSync(jobs, {recursive: true, force: true, maxRetries: 10}); });
+    stopFirst(t, child);
     child.stdout.on("data", d => { out += d; if (/jobs:/.test(out)) resolve({url: "http://127.0.0.1:" + port, jobs}); });
     child.stderr.on("data", d => { out += d; });
     child.on("exit", code => reject(new Error("bridge exited " + code + "\n" + out)));

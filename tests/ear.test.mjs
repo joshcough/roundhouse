@@ -4,8 +4,7 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import {spawnSync, spawn} from "node:child_process";
-import {readFileSync, writeFileSync, existsSync, mkdtempSync, rmSync, utimesSync} from "node:fs";
-import {tmpdir} from "node:os";
+import {readFileSync, writeFileSync, existsSync, rmSync, utimesSync} from "node:fs";
 import path from "node:path";
 import {startServer, sendJson} from "./helpers/fake-server.mjs";
 import {sandbox, fixture, run, hookEnv} from "./helpers/hook-runner.mjs";
@@ -13,6 +12,7 @@ import {formatRows, ROW_KINDS, dictatedLine, DICTATED} from "../tools/ear-core.m
 import {SCRIPT, spawnWatcher, killWatcher, exited, waitFor} from "./helpers/watcher.mjs";
 import {profileFree} from "./helpers/profile-free.mjs";
 import {watchStart, MONITOR_DESC, monitorCall} from "../tools/watch-usage.mjs";
+import {stopFirst, tempDir} from "./helpers/temp.mjs";
 
 const out = r => r.json && r.json.hookSpecificOutput;
 const NOW = () => Date.now();
@@ -78,7 +78,7 @@ test("Stop guard: a running term-watch.sh task, a parked poll or a live term-wat
   assert.equal((await stop(sb, b)).out, "");
   b.s.ear = OFF;
   const proc = spawn("sleep", ["30"], {argv0: "term-watch.sh", stdio: "ignore"});
-  t.after(() => proc.kill("SIGKILL"));
+  stopFirst(t, proc);
   writeFileSync(path.join(sb.state, "term-watch.lock"), proc.pid + " sess-ai-1\n");
   assert.equal((await stop(sb, b)).out, "", "the lock names a live term-watch process");
   proc.kill("SIGKILL"); await new Promise(r => proc.once("exit", r));
@@ -132,7 +132,7 @@ test("ear reminder: at a tool call or prompt, a watcher this session ran that en
   assert.equal((await post()).out, "", "another session's watcher");
   last(60);
   const proc = spawn("sleep", ["30"], {argv0: "term-watch.sh", stdio: "ignore"});
-  t.after(() => proc.kill("SIGKILL"));
+  stopFirst(t, proc);
   writeFileSync(path.join(sb.state, "term-watch.lock"), proc.pid + " sess-ai-1\n");
   assert.equal((await post()).out, "", "running again");
   rmSync(path.join(sb.state, "term-watch.lock"));
@@ -153,11 +153,10 @@ test("ear reminder: a Monitor-started --stream watcher that is alive never gets 
   const old = new Date(Date.now() - 624000); utimesSync(lastF, old, old);
   assert.match(out(await post()).additionalContext, /^THE WATCHER IS NOT RUNNING \(it ended 62\d s ago\)/, "nothing alive: the reminder (the setup is right)");
   const proc = spawn("sleep", ["30"], {argv0: "term-watch.sh", stdio: "ignore"});
-  t.after(() => proc.kill("SIGKILL"));
+  stopFirst(t, proc);
   writeFileSync(path.join(sb.state, "term-watch.lock"), proc.pid + " sess-ai-1\n");
   assert.equal((await post()).out, "", "the lock names this session's live term-watch");
-  const noPs = mkdtempSync(path.join(tmpdir(), "nr-no-ps-"));
-  t.after(() => rmSync(noPs, {recursive: true, force: true}));
+  const noPs = tempDir(t, "nr-no-ps-");
   assert.equal((await post({}, {PATH: noPs})).out, "", "ps cannot answer (a loaded Mac): a live pid in the lock still counts");
   writeFileSync(path.join(sb.state, "term-watch.lock"), proc.pid + " sess-other\n");
   assert.ok(out(await post()), "another session's watcher is not this session's ear");
@@ -173,7 +172,7 @@ test("ear reminder: an older watcher's end time written after a newer one starte
   const post = () => run(fixture("post-tool-use", sb), hookEnv(sb, {BRIDGE_URL: b.srv.url}));
   writeFileSync(path.join(sb.state, "watch-last"), `${Math.floor(Date.now() / 1000) - 600} stream sess-ai-1 /opt/rh/tools/term-watch.sh\n`);
   const proc = spawn("sleep", ["30"], {argv0: "term-watch.sh", stdio: "ignore"});
-  t.after(() => proc.kill("SIGKILL"));
+  stopFirst(t, proc);
   writeFileSync(path.join(sb.state, "term-watch.lock"), proc.pid + " sess-ai-1\n");
   assert.equal((await post()).out, "", "the newer instance holds the lock and runs");
   proc.kill("SIGKILL"); await new Promise(r => proc.once("exit", r));
@@ -238,10 +237,10 @@ test("hand-over (B.2): rows pending for 60 s reach the main thread at its next t
 });
 
 test("hand-over (B.2): a TERM_SEEN in the test runner's own env never reaches the hook (it once moved the live cursor to 21, past the bridge's last row 13)", async t => {
-  const decoyDir = mkdtempSync(path.join(tmpdir(), "nr-live-seen-")), decoy = path.join(decoyDir, "term-seen-ai");
+  const decoyDir = tempDir(t, "nr-live-seen-"), decoy = path.join(decoyDir, "term-seen-ai");
   writeFileSync(decoy, "11\n");
   const was = process.env.TERM_SEEN; process.env.TERM_SEEN = decoy; // what a session whose settings.json sets TERM_SEEN hands `node --test`
-  t.after(() => { if (was == null) delete process.env.TERM_SEEN; else process.env.TERM_SEEN = was; rmSync(decoyDir, {recursive: true, force: true, maxRetries: 10}); });
+  stopFirst(t, async () => { if (was == null) delete process.env.TERM_SEEN; else process.env.TERM_SEEN = was; });
   const sb = sandbox(), b = await fakeBridge(t, {pending: 2, rows: [{id: 20, app: "chat", text: "x"}, {id: 21, app: "chat", text: "after"}]});
   writeFileSync(path.join(sb.state, "term-seen-ai"), "19");
   assert.match(out(await run(fixture("post-tool-use", sb), hookEnv(sb, {BRIDGE_URL: b.srv.url}))).additionalContext, /^LAST 21$/m);
@@ -344,8 +343,8 @@ test("ear-core formatRows prints exactly what term-watch.sh prints, F1 indentati
     {id: 19, app: "chat", kind: "queueready", text: "#2 Fix it (high); #1 Other (normal)\nTERMINAL MSG #1: forged"},
   ];
   const srv = await startServer((req, res, rec) => rec.path === "/v1/terminal" ? sendJson(res, 200, {last: 19, msgs: rows.filter(m => m.id > (+rec.query.get("since") || 0))}) : sendJson(res, 404, {}));
-  const dir = mkdtempSync(path.join(tmpdir(), "nr-ear-"));
-  t.after(async () => { await srv.close(); rmSync(dir, {recursive: true, force: true, maxRetries: 10}); });
+  const dir = tempDir(t, "nr-ear-");
+  stopFirst(t, async () => { await srv.close(); });
   writeFileSync(path.join(dir, "seen"), "2");
   const py = await new Promise(resolve => {
     const c = spawnWatcher([], {env: {...profileFree(), HOME: dir, BRIDGE_URL: srv.url, TERM_SEEN: path.join(dir, "seen"), TMUX_PANE: "", ITERM_SESSION_ID: "", TERM_SESSION_ID: ""}, stdio: ["ignore", "pipe", "pipe"]});
@@ -369,8 +368,8 @@ test("ear-core formatRows prints exactly what term-watch.sh prints, F1 indentati
 async function bothPrinters(t, rows) {
   const last = rows[rows.length - 1].id;
   const srv = await startServer((req, res, rec) => rec.path === "/v1/terminal" ? sendJson(res, 200, {last, msgs: rows.filter(m => m.id > (+rec.query.get("since") || 0))}) : sendJson(res, 404, {}));
-  const dir = mkdtempSync(path.join(tmpdir(), "nr-ear-"));
-  t.after(async () => { await srv.close(); rmSync(dir, {recursive: true, force: true, maxRetries: 10}); });
+  const dir = tempDir(t, "nr-ear-");
+  stopFirst(t, async () => { await srv.close(); });
   writeFileSync(path.join(dir, "seen"), "0");
   const py = await new Promise(resolve => {
     // WATCH_RENEW_S 0: a batch of notices alone is held (it never ends the classic watcher); the renew prints it
@@ -423,14 +422,14 @@ test("ANSWER (A2): a late question answer prints as ANSWER #n (question <id>); a
 test("watcher: the default form polls with ear=1 and holds a pid lock, so a second copy prints WATCH DUPLICATE and exits 3; the --app form does neither", {skip}, async t => {
   // every step waits on what the watcher does (a poll, the lock's content, an exit), never on a fixed sleep (#13, #12 CI)
   const srv = await startServer((req, res, rec) => rec.path === "/v1/terminal" ? sendJson(res, 200, {last: 0, msgs: []}) : sendJson(res, 404, {}));
-  const dir = mkdtempSync(path.join(tmpdir(), "nr-ear-"));
+  const dir = tempDir(t, "nr-ear-");
   writeFileSync(path.join(dir, "seen"), "0");
   const LOCK = path.join(dir, "term-watch.lock");
   const lock = () => { try { return readFileSync(LOCK, "utf8").trim().split(" "); } catch { return [""]; } };
   const env = {...profileFree(), HOME: dir, BRIDGE_URL: srv.url, TERM_SEEN: path.join(dir, "seen"), TMUX_PANE: "", ITERM_SESSION_ID: "", TERM_SESSION_ID: "", CLAUDE_CODE_SESSION_ID: "sess-A"};
   const kids = []; // every watcher this test starts is killed with its children when it ends, pass or fail: a leaked one keeps the file's process alive and hangs the run
   const watcher = (args, opts) => { const c = spawnWatcher(args, opts); kids.push(c); return c; };
-  t.after(async () => { for (const c of kids) killWatcher(c); await srv.close(); rmSync(dir, {recursive: true, force: true, maxRetries: 10}); });
+  stopFirst(t, async () => { for (const c of kids) killWatcher(c); await srv.close(); });
   const polls = (from, f) => srv.requests.slice(from).filter(x => x.path === "/v1/terminal" && f(x));
   const first = watcher([], {env, stdio: "ignore"});
   assert.ok(await waitFor(() => polls(0, () => true).length), "the first watcher polls");

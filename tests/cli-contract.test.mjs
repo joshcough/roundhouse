@@ -8,10 +8,10 @@ import test from "node:test";
 import assert from "node:assert/strict";
 import http from "node:http";
 import {spawn} from "node:child_process";
-import {mkdtempSync, rmSync, writeFileSync} from "node:fs";
-import {tmpdir} from "node:os";
+import {writeFileSync} from "node:fs";
 import path from "node:path";
 import {COMMANDS, cliParse} from "../bridge/cli.mjs";
+import {stopFirst, tempDir} from "./helpers/temp.mjs";
 
 const RUN = new URL("./helpers/run-bridge.mjs", import.meta.url).pathname;
 // Commands that make no request of their own to check here: --help prints; --serve is the server; --board reads the
@@ -49,9 +49,9 @@ function cli(port, args, cwd) {
 }
 
 test("contract: each command in the table sends exactly its request, text before or after the flags", async t => {
-  const dir = mkdtempSync(path.join(tmpdir(), "nr-cli-contract-")); // not a git checkout: --todo-add fills no repo/branch
+  const dir = tempDir(t, "nr-cli-contract-"); // not a git checkout: --todo-add fills no repo/branch
   const fake = await fakeBridge();
-  t.after(() => { fake.server.close(); rmSync(dir, {recursive: true, force: true}); });
+  stopFirst(t, async () => { fake.server.close(); });
   const file = (name, body) => { const p = path.join(dir, name); writeFileSync(p, body); return p; };
   const png = file("shot.png", Buffer.from("89504e470d0a1a0a", "hex"));
   const todoSync = file("todos.json", JSON.stringify({source: "issue", repos: ["r"], rows: []}));

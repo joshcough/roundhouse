@@ -5,13 +5,14 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import {spawn, spawnSync} from "node:child_process";
-import {mkdtempSync, rmSync, mkdirSync, writeFileSync, readFileSync, existsSync, readdirSync, statSync, utimesSync} from "node:fs";
+import {mkdtempSync, rmSync, mkdirSync, writeFileSync, readFileSync, existsSync, readdirSync, statSync} from "node:fs";
 import {tmpdir} from "node:os";
 import path from "node:path";
 import {createTranscribe, promptOf, isSilence, timeoutFor, parseBody, CLIP_RE, CONTENT_TYPE, PENDING_MS, KEEP_MS} from "../bridge/transcribe.mjs";
 import {wer, vocabHits} from "../tools/dictation-bench.mjs";
 import {testPort} from "./helpers/port.mjs";
 import {BRIDGE_START_MS} from "./helpers/bridge-proc.mjs";
+import {stopFirst, stopProc, tempDir} from "./helpers/temp.mjs";
 
 const sleep = ms => new Promise(r => setTimeout(r, ms));
 const FAKE = new URL("./helpers/fake-whisper-server.mjs", import.meta.url).pathname;
@@ -39,7 +40,7 @@ function startBridge(args, env) {
 }
 // A bridge with the fake engine installed (models = any existing file). `setup(dir)` runs before it starts.
 async function bridge(t, extraEnv = {}, {installed = true, setup} = {}) {
-  const dir = mkdtempSync(path.join(tmpdir(), "nr-tr-")), port = testPort(), tdir = path.join(dir, "transcribe"), logFile = path.join(dir, "fake.log");
+  const dir = tempDir(t, "nr-tr-"), port = testPort(), tdir = path.join(dir, "transcribe"), logFile = path.join(dir, "fake.log");
   mkdirSync(tdir, {recursive: true});
   writeFileSync(path.join(dir, "model.bin"), "fake model"); writeFileSync(path.join(dir, "vad.bin"), "fake vad");
   writeFileSync(path.join(tdir, "words.txt"), "# setup words\nFront Desk\nWorker\nkubernetes\nTailscale\n");
@@ -47,7 +48,7 @@ async function bridge(t, extraEnv = {}, {installed = true, setup} = {}) {
   const {child, out} = await startBridge(["--no-claude", "--port", String(port), "--jobs-dir", path.join(dir, "jobs")], {
     BRIDGE_TRANSCRIBE_DIR: tdir, BRIDGE_TRANSCRIBE_BIN: "node", BRIDGE_TRANSCRIBE_SCRIPT: FAKE, BRIDGE_TRANSCRIBE_CONVERT: CONVERT,
     BRIDGE_TRANSCRIBE_MODEL: path.join(dir, installed ? "model.bin" : "missing.bin"), BRIDGE_TRANSCRIBE_VAD: path.join(dir, "vad.bin"), FAKE_WHISPER_LOG: logFile, ...extraEnv});
-  t.after(async () => { child.kill("SIGTERM"); await sleep(300); child.kill("SIGKILL"); for (const p of fakePids()) try { process.kill(p, "SIGKILL"); } catch (err) { /* gone */ } rmSync(dir, {recursive: true, force: true, maxRetries: 10}); });
+  stopFirst(t, async () => { child.kill("SIGTERM"); await sleep(300); await stopProc(child); for (const p of fakePids()) try { process.kill(p, "SIGKILL"); } catch (err) { /* gone */ } });
   const B = "http://127.0.0.1:" + port, H = {"x-nr-app": "test-app"};
   const req = async (method, p, b, headers = {}) => { const r = await fetch(B + p, {method, headers: {...H, ...headers}, body: b}); const ct = r.headers.get("content-type") || ""; return {status: r.status, body: ct.includes("json") ? await r.json() : await r.text()}; };
   const post = (b, headers = {}) => req("POST", "/v1/transcribe", b, {"content-type": CONTENT_TYPE, ...headers});
@@ -252,13 +253,13 @@ test("transcribe: the sweep runs at bridge start (old clips, stale pending and t
 });
 
 test("transcribe: an engine a dead bridge left behind is killed at the next start", async t => {
-  const dir = mkdtempSync(path.join(tmpdir(), "nr-tr-orphan-")), model = path.join(dir, "model.bin");
+  const dir = tempDir(t, "nr-tr-orphan-"), model = path.join(dir, "model.bin");
   writeFileSync(model, "m");
   const orphan = spawn(process.execPath, ["-e", "setInterval(() => {}, 1000)", "--", "-m", model], {detached: true, stdio: "ignore"});
-  t.after(() => { try { process.kill(orphan.pid, "SIGKILL"); } catch (err) { /* gone */ } rmSync(dir, {recursive: true, force: true, maxRetries: 10}); });
+  stopFirst(t, () => { try { process.kill(orphan.pid, "SIGKILL"); } catch (err) { /* gone */ } });
   writeFileSync(path.join(dir, "server.json"), JSON.stringify({pid: orphan.pid, model}));
   const stranger = spawn(process.execPath, ["-e", "setInterval(() => {}, 1000)"], {detached: true, stdio: "ignore"});
-  t.after(() => { try { process.kill(stranger.pid, "SIGKILL"); } catch (err) { /* gone */ } });
+  stopFirst(t, () => { try { process.kill(stranger.pid, "SIGKILL"); } catch (err) { /* gone */ } });
   const tr = createTranscribe({dir, bin: null, model, vadModel: model, log: () => {}});
   tr.startupCleanup();
   await sleep(200);
@@ -270,8 +271,7 @@ test("transcribe: an engine a dead bridge left behind is killed at the next star
 });
 
 test("transcribe: the real /usr/bin/afconvert turns a silent m4a into WAV for the engine (no sound)", {skip: !existsSync("/usr/bin/afconvert") && "no afconvert"}, async t => {
-  const dir = mkdtempSync(path.join(tmpdir(), "nr-tr-afc-"));
-  t.after(() => rmSync(dir, {recursive: true, force: true, maxRetries: 10}));
+  const dir = tempDir(t, "nr-tr-afc-");
   const silent = Buffer.concat([wav().subarray(0, 40), Buffer.alloc(4), Buffer.alloc(16000 * 2)]); // 1 s of 16 kHz mono silence
   silent.writeUInt32LE(36 + 32000, 4); silent.writeUInt32LE(32000, 40);
   writeFileSync(path.join(dir, "s.wav"), silent);

@@ -1,0 +1,5 @@
+{"id": "write-part", "name": "Write part", "about": "Writes one part of a piece of music on this Mac, with a note model or Claude.",
+ "version": "1.0.0", "api": 1,
+ "routes": ["/v1/parts"],
+ "dataDir": "parts", "dataDirEnv": "BRIDGE_PARTS_DIR",
+ "download": {"bytes": 3000000000, "words": "a Python environment and the note model"}}

@@ -64,7 +64,7 @@ What `create` returns:
 
 | What | Where |
 |---|---|
-| Built-in add-ons | `bridge/addons/<id>/`. Today: Dictation, `bridge/addons/dictation/` (docs/transcribe.md). |
+| Built-in add-ons | `bridge/addons/<id>/`. Today: Dictation, `bridge/addons/dictation/` (docs/transcribe.md), and Write part, `bridge/addons/write-part/` (docs/parts.md). |
 | Which are on, and their settings | `<state>/addons.json` (mode 0600): `{"addons": {"echo": {"on": true, "settings": {"loud": true}}}}` |
 | An add-on's own data | `<state>/<dataDir>/` |
 

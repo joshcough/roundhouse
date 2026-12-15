@@ -1,6 +1,6 @@
-// bridge/parts.mjs — Write part (optional): takes of ONE part of a piece of music, written on the Mac by the note model
-// (bridge/parts/note_model.py) or by a one-shot Claude child, as bridge jobs (docs/parts.md). Routes under /v1/parts/*
-// (mounted by server.mjs next to /v1/transcribe): an app POSTs one request for ONE writer, polls the job, and reads the
+// bridge/addons/write-part/addon.mjs — the Write part add-on (docs/add-ons.md, docs/parts.md): takes of ONE part of a piece of music, written on the Mac by the note model
+// (note_model.py beside this file) or by a one-shot Claude child, as bridge jobs (docs/parts.md). Routes under /v1/parts/*
+// (mounted by the add-on loader, bridge/addons.mjs): an app POSTs one request for ONE writer, polls the job, and reads the
 // finished takes inline; "Both" is two POSTs. A bridge without the note model still answers: GET says installed: false,
 // a note-model POST is 503 {install: true}, and the Claude writers work whenever Claude Code does.
 //
@@ -447,4 +447,26 @@ export function createParts({dir, engineFile, py: pyOverride, script, claudeBin 
   }
 
   return {handle, installed, statusField, sweep, startupCleanup, running: () => amtRunning(), jobsDir: dir};
+}
+
+// The add-on (docs/add-ons.md). ctx.dataDir is <state>/parts (BRIDGE_PARTS_DIR moves it: the manifest's dataDirEnv);
+// BRIDGE_PARTS_PY=node + BRIDGE_PARTS_SCRIPT is the tests' fake runner. The Claude program, the child env, the Work
+// rows, the heavy slot and the host's own writer text (ctx.sys) all come from ctx.
+export default function create(ctx, env = process.env) {
+  const dir = ctx.dataDir, engineFile = path.join(dir, "engine.json"), claudeMs = +env.BRIDGE_PARTS_CLAUDE_MS || 0;
+  const script = env.BRIDGE_PARTS_SCRIPT || path.join(ctx.dir, "note_model.py"), pyOverride = env.BRIDGE_PARTS_PY === "node" ? process.execPath : env.BRIDGE_PARTS_PY || null;
+  const parts = createParts({dir, engineFile, py: pyOverride, script, claudeBin: ctx.claude.bin, childEnv: ctx.claude.childEnv, claudeOk: ctx.claude.ok, busyOther: () => ctx.heavy.busy(),
+    agentEvent: ctx.agentEvent, writerSys: ctx.sys || undefined, noTaskpolicy: !!env.BRIDGE_PARTS_NO_TASKPOLICY, amtTakeMs: +env.BRIDGE_PARTS_TAKE_MS || undefined,
+    claudeMs: claudeMs ? {sonnet: claudeMs, opus: claudeMs, fable: claudeMs} : undefined});
+  const readJson = f => { try { return JSON.parse(fs.readFileSync(f, "utf8")); } catch (err) { return null; } };
+  const asset = (id, label, f, linked) => ({id, label, path: f || "", present: !!f && fs.existsSync(f), ...(linked ? {linked: true} : {})});
+  const under = f => !!f && path.resolve(f).startsWith(path.resolve(dir) + path.sep);
+  return {handle: parts.handle, startupCleanup: parts.startupCleanup, sweep: () => parts.sweep(),
+    status() {
+      const e = (!pyOverride && readJson(engineFile)) || {};
+      const venv = e.py ? path.dirname(path.dirname(e.py)) : "";
+      return {installed: parts.installed(), assets: pyOverride ? [asset("engine", "Python environment", pyOverride)]
+        : [asset("model", "Note model", e.weights, !!e.weights && !under(e.weights)), asset("engine", "Python environment", venv, !!venv && !under(venv)), asset("code", "Model code", e.repo, !!e.repo && !under(e.repo))], extra: parts.statusField()};
+    },
+    banner: () => ["parts", `${dir} (note model ${parts.installed() ? "installed" : "NOT installed: bridge/parts/install.sh"}; Claude writers ${ctx.claude.ok() ? "yes" : "no"})`]};
 }

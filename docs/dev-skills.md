@@ -95,10 +95,20 @@ Rules it enforces (a broken rule is refused with exit 1 and the reason):
 After both loops ran on a branch, the review's final pass covers HEAD for both; the build's criteria must still be
 met. The report's `status` is `done`, `needs-decision`, `failed` or `in-progress` (keep going).
 
+## Landing: `live.sh --try`
+
+Both loops end, once the gate passes, by landing the branch the fast way (to-do #545; `claude/skills/_loop/rules.md`
+"Landing"): push, open the PR, `tools/live.sh <repo> --try <branch> <sha> --worktree <worktree>`, `--build`, then
+finish. `--try` runs only the fast tier (the build and the tests for the changed files, no simulator) and puts the
+branch in `live` as "trying"; the whole suite then runs queued in the background and GitHub's checks run as usual.
+Either failing drops the branch from `live` and files a to-do; the merger lands it only once both passed.
+build-loop leaves the landing to review-loop when that runs next on the branch; `--review-only` never lands.
+docs/setup.md "The live branch" has the details.
+
 ## Not in this phase
 
 Reworking an open change after review comments, proving a change in the running app, per-worktree port slots, named
-locks in `tools/light.sh`, a check-log summariser, and wiring the gate into `tools/live.sh --passed` come later.
+locks in `tools/light.sh`, a check-log summariser, and wiring the gate into `tools/live.sh` itself come later.
 Workers never post to a forge from these skills; a review of someone else's branch returns draft comments in
 `handoff`.
 

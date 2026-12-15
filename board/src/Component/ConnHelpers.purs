@@ -15,6 +15,12 @@ module Component.ConnHelpers
   , chatWarning
   , chatWarningOf
   , dotOf
+  , offline
+  , RoadIn
+  , roadWord
+  , vpnHost
+  , hostOf
+  , liveRoad
   ) where
 
 import Prelude
@@ -22,7 +28,11 @@ import Prelude
 import Bridge.Types.Status (AiText)
 import Component.BoardHelpers (Problem(..))
 import Component.Reconnect (reconnecting)
-import Data.Maybe (Maybe(..))
+import Data.Array (all, length)
+import Data.Array as Data.Array
+import Data.Int as Int
+import Data.Maybe (Maybe(..), fromMaybe, isNothing)
+import Data.String (Pattern(..), split, stripPrefix, stripSuffix, toLower, trim)
 import Utils.Time (secondsAgo)
 
 -- | problem: what stops the board (BoardHelpers.Problem); keyStale: the last answer said this page's key is old (the
@@ -57,6 +67,71 @@ connState c
           Just "offline", _ -> { cls: "ai-deaf", label: "Claude not running", tip: "Connected · Claude is not running on the Mac; messages wait for it" <> checked }
           Nothing, _ -> { cls: "ai-deaf", label: "Claude not running", tip: "Connected · Claude is not running on the Mac; messages wait for it" <> checked }
           _, _ -> { cls: "ai-deaf", label: "Claude: state unknown", tip: "Connected · Claude is not running on the Mac; messages wait for it" <> checked }
+
+-- | The bridge is not answering at all (connState's red "Bridge not answering"): not a refusal, not the first minute's
+-- | "Reconnecting…".
+offline :: ConnIn -> Boolean
+offline c =
+  (c.down || isNothing (refused c))
+    && not (reconnecting { failures: c.failures, lastOk: c.lastOk, now: c.now, keyStale: c.keyStale, native: c.native })
+    && c.failures >= 3
+
+-- | msg #750: the header's connection label beside the dot, in one word or two. road: the road in use ("relay", else
+-- | the address; the app says which, BridgeRoad), host: the address's host.
+type RoadIn = { offline :: Boolean, road :: String, host :: String }
+
+roadWord :: RoadIn -> String
+roadWord r
+  | r.offline = "Offline"
+  | r.road == "relay" = "Relay"
+  | vpnHost r.host = "Direct · VPN"
+  | otherwise = "Direct"
+
+-- | The road and host for the label: the app's (its `road` event) when it sent one, else from the live profile (a
+-- | browser's: a relay profile is the relay, an address profile its address, "this" the page's own host).
+liveRoad :: Maybe { road :: String, host :: String } -> Maybe { kind :: String, url :: String } -> String -> { road :: String, host :: String }
+liveRoad app prof pageHost = case app, prof of
+  Just r, _ -> r
+  _, Just p | p.kind == "relay" -> { road: "relay", host: "" }
+  _, Just p | p.kind == "direct" -> { road: "direct", host: hostOf p.url }
+  _, _ -> { road: "direct", host: pageHost }
+
+-- | An address's host: "http://100.101.1.2:8788/x" is "100.101.1.2", "[fd7a::1]:8788" keeps its brackets.
+hostOf :: String -> String
+hostOf u =
+  let
+    t = trim u
+    rest = case split (Pattern "://") t of
+      [ _, r ] -> r
+      _ -> t
+    hostPort = fromMaybe "" (head' (split (Pattern "/") rest))
+  in
+    case stripPrefix (Pattern "[") hostPort of
+      Just v6 -> "[" <> fromMaybe v6 (head' (split (Pattern "]") v6)) <> "]"
+      Nothing -> fromMaybe hostPort (head' (split (Pattern ":") hostPort))
+  where
+  head' :: Array String -> Maybe String
+  head' = Data.Array.head
+
+-- | A Tailscale or other VPN address: a *.ts.net name, an IPv4 address in 100.64.0.0/10 (the CGNAT range Tailscale
+-- | hands out) or Tailscale's IPv6 prefix fd7a:115c:a1e0::/48.
+vpnHost :: String -> Boolean
+vpnHost raw =
+  let
+    h0 = toLower (trim raw)
+    h1 = fromMaybe h0 (stripPrefix (Pattern "[") h0 >>= stripSuffix (Pattern "]"))
+    h = fromMaybe h1 (stripSuffix (Pattern ".") h1)
+    parts = split (Pattern ".") h
+    octets = map Int.fromString parts
+  in
+    isJust' (stripSuffix (Pattern ".ts.net") h)
+      || isJust' (stripPrefix (Pattern "fd7a:115c:a1e0:") h)
+      || (length parts == 4 && all isJust' octets && case octets of
+            [ Just 100, Just b, _, _ ] -> b >= 64 && b <= 127
+            _ -> false)
+  where
+  isJust' :: forall a. Maybe a -> Boolean
+  isJust' = not <<< isNothing
 
 -- | The dot's colour for an AI state: green listening, amber busy, red for the rest (a state it does not know included).
 dotOf :: Maybe String -> String

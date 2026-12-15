@@ -40,9 +40,13 @@ Read `~/.claude/skills/_loop/rules.md` first; it holds the tools, roles and stop
    and triage any new findings as in steps 2-3.
 6. Final pass: `rh-verifier` task `final` over base..HEAD. Reopen what it names and go back to step 5; otherwise
    `LEDGER record final` and `LEDGER gate`. Any commit after this fails the gate.
-7. Report: `LEDGER report` (`LEDGER` here carries `--kind review`; after build-loop, run `report` without `--kind`
+7. Land: once the gate passes, push, open the PR, then `live.sh --try` and `--build` (see "Landing" in the rules
+   file). Skip it with `--review-only`, for someone else's branch, when the brief says "do not push", or when the
+   status is not done.
+8. Report: `LEDGER report` (`LEDGER` here carries `--kind review`; after build-loop, run `report` without `--kind`
    once to get both ledgers in one line) gives `proof`, `not_done`
-   and the status; copy them into your JSON report.
+   and the status; copy them into your JSON report, with the `--try` output (the fast tier) in `proof`. Then
+   finish: never wait for the full suite or GitHub.
 
 ## Stops
 

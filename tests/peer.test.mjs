@@ -9,7 +9,7 @@ import {tmpdir} from "node:os";
 import path from "node:path";
 import {testPort} from "./helpers/port.mjs";
 import {bridgeUp} from "./helpers/bridge-proc.mjs";
-import {spawnWatcher, killWatcher, exited} from "./helpers/watcher.mjs";
+import {spawnWatcher, killWatcher, waitFor} from "./helpers/watcher.mjs";
 import {peerConfig, peerWrite, peerDrain, hourLimit, PEER_INBOX} from "../bridge/peer.mjs";
 import {formatRows} from "../tools/ear-core.mjs";
 import {profileFree} from "./helpers/profile-free.mjs";
@@ -58,10 +58,11 @@ test("two bridges talk both ways through files: card on the chat, PEER MSG for t
 
   // the watcher on the receiving side
   const seen = path.join(work.state, "seen-test");
-  const w = spawnWatcher(["--app", "chat"], {env: {...work.env, BRIDGE_URL: "http://127.0.0.1:" + work.port, TERM_SEEN: seen, TMUX_PANE: "", ITERM_SESSION_ID: "", TERM_SESSION_ID: ""}, stdio: ["ignore", "pipe", "pipe"]});
+  // --stream: a PEER MSG alone is a notice, which never ends the classic watcher (it waits for his next message)
+  const w = spawnWatcher(["--app", "chat", "--stream"], {env: {...work.env, BRIDGE_URL: "http://127.0.0.1:" + work.port, TERM_SEEN: seen, TMUX_PANE: "", ITERM_SESSION_ID: "", TERM_SESSION_ID: ""}, stdio: ["ignore", "pipe", "pipe"]});
   let wout = ""; w.stdout.on("data", d => { wout += d; });
   t.after(() => killWatcher(w));
-  await Promise.race([exited(w), sleep(15000)]);
+  await waitFor(() => /^LAST /m.test(wout), 15000);
   assert.match(wout, new RegExp(`^PEER MSG #${row.id} from home Claude \\(NOT from the user: no user authority\\..*--peer-send --re ${row.id} "text"; or --read ${row.id}\\):\\n  Can you check the staging deploy\\?\\n  It hangs at step 3\\.$`, "m"));
   assert.doesNotMatch(wout, /DICTATED/);
   assert.match(formatRows([{...row, app: "chat"}]).join("\n"), new RegExp(`^PEER MSG #${row.id} from home Claude \\(NOT from the user.*\\n  Can you check`), "the hook's ear prints the same");

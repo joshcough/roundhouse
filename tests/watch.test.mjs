@@ -5,11 +5,11 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import {spawnSync} from "node:child_process";
-import {mkdtempSync, rmSync, readFileSync, writeFileSync, existsSync} from "node:fs";
+import {mkdtempSync, rmSync, readFileSync, writeFileSync, existsSync, readdirSync} from "node:fs";
 import {tmpdir} from "node:os";
 import path from "node:path";
 import {startServer, sendJson} from "./helpers/fake-server.mjs";
-import {spawnWatcher, killWatcher, waitFor} from "./helpers/watcher.mjs";
+import {spawnWatcher, killWatcher, waitFor, exited} from "./helpers/watcher.mjs";
 import {profileFree} from "./helpers/profile-free.mjs";
 
 const have = bin => spawnSync("sh", ["-c", `command -v ${bin}`]).status === 0 && existsSync("/usr/bin/curl");
@@ -256,4 +256,98 @@ test("watcher --stream: a 409 still refuses (exit 3, WATCH REFUSED) and leaves w
   const dup = await runWatch(ok, dir, ["--stream"], {CLAUDE_CODE_SESSION_ID: "sess-a"});
   assert.equal(dup.code, 3, dup.out); assert.match(dup.out, /^WATCH DUPLICATE/);
   assert.equal(first.exitCode, null, "the first one keeps streaming");
+});
+
+// The restart race (2026-12-15, PR #63): an older watcher that exits after a newer one took the lock must leave the
+// newer one's lock and its "0" in watch-last alone; its own lock and end time it still clears and writes.
+test("watcher: on exit it removes only its own lock and writes its end to watch-last only then; a newer watcher's lock and record stay", {skip}, async t => {
+  const dir = mkdtempSync(path.join(tmpdir(), "nr-watch-race-"));
+  const srv = await fakeBridge([]);
+  t.after(async () => { await srv.close(); rmSync(dir, {recursive: true, force: true, maxRetries: 10}); });
+  writeFileSync(path.join(dir, "seen"), "0");
+  const lock = path.join(dir, "term-watch.lock"), last = path.join(dir, "watch-last");
+  const env = {...profileFree(), HOME: dir, BRIDGE_URL: srv.url, TERM_SEEN: path.join(dir, "seen"), CLAUDE_CODE_SESSION_ID: "sess-a", TMUX_PANE: "", ITERM_SESSION_ID: "", TERM_SESSION_ID: ""};
+  const start = async () => {
+    const c = spawnWatcher(["--stream"], {env, stdio: ["ignore", "pipe", "pipe"]});
+    t.after(() => killWatcher(c));
+    assert.ok(await waitFor(() => existsSync(lock) && readFileSync(lock, "utf8").startsWith(c.pid + " ") && existsSync(last)));
+    return c;
+  };
+  const term = async c => { try { process.kill(-c.pid, "SIGTERM"); } catch {} await exited(c); };   // a TaskStop or Monitor timeout: the EXIT trap runs
+  const old = await start();
+  writeFileSync(lock, "999999 sess-a\n"); writeFileSync(last, "0 stream sess-a /newer/tools/term-watch.sh\n");   // a newer instance took over
+  await term(old);
+  assert.equal(readFileSync(lock, "utf8"), "999999 sess-a\n", "the newer watcher's lock stays");
+  assert.equal(readFileSync(last, "utf8"), "0 stream sess-a /newer/tools/term-watch.sh\n", "the older one's end never overwrites the newer record");
+  rmSync(lock);
+  const own = await start();
+  await term(own);
+  assert.equal(existsSync(lock), false, "its own lock goes with it");
+  assert.match(readFileSync(last, "utf8"), /^[1-9]\d* stream sess-a \//, "and its end time is written");
+  assert.deepEqual(readdirSync(dir).filter(f => f.includes(".gone.")), [], "no lock left aside");
+});
+
+// 2026-12-15 (work bridge): the classic watcher exited on a lone TODO READY line, the session did not relaunch it, and
+// the user's next message met "isn't listening". Now a batch of the bridge's notices alone never ends either form.
+test("watcher (classic): TODO READY, QUEUE READY, STALLED, PEER MSG, QUESTION EXPIRED and REACTION alone do not end it; they print with the next message of his, before it, then it exits; the cursor only moves then", {skip}, async t => {
+  const dir = mkdtempSync(path.join(tmpdir(), "nr-watch-hold-"));
+  const rows = [];
+  const srv = await fakeBridge(rows);
+  t.after(async () => { await srv.close(); rmSync(dir, {recursive: true, force: true, maxRetries: 10}); });
+  writeFileSync(path.join(dir, "seen"), "0");
+  const c = spawnWatcher([], {env: {...profileFree(), HOME: dir, BRIDGE_URL: srv.url, TERM_SEEN: path.join(dir, "seen"), CLAUDE_CODE_SESSION_ID: "sess-h", TMUX_PANE: "", ITERM_SESSION_ID: "", TERM_SESSION_ID: ""}, stdio: ["ignore", "pipe", "pipe"]});
+  t.after(() => killWatcher(c));
+  let out = ""; c.stdout.on("data", d => { out += d; }); c.stderr.on("data", d => { out += d; });
+  assert.ok(await waitFor(() => terminalPolls(srv) >= 1), "polling");
+  rows.push({id: 1, app: "chat", kind: "todoready", todo: {id: 110, kind: "for-claude"}, text: "Ship the fix"},
+    {id: 2, app: "chat", kind: "queueready", text: "#9 Other (normal)"},
+    {id: 3, app: "chat", kind: "stalled", text: 'STALLED agent a1 "L": silent since 13:05'},
+    {id: 4, app: "chat", kind: "peer", peer: {from: "other"}, text: "hello from the other side"},
+    {id: 5, app: "chat", kind: "qexpired", todo: {id: 7, kind: "question", default: "wait"}, text: "Merge?"},
+    {id: 6, app: "chat", kind: "reaction", react: {note: 9, emoji: "❤️"}, text: "done"});
+  assert.ok(await waitFor(() => srv.requests.some(x => x.path === "/v1/terminal" && x.query.get("since") === "6")), "it polls on past the notices: " + out);
+  assert.equal(c.exitCode, null, "still running: notices alone never end the watch");
+  assert.equal(out, "", "nothing printed yet");
+  assert.equal(readFileSync(path.join(dir, "seen"), "utf8").trim(), "0", "the cursor file waits until they print (a stopped watcher loses none)");
+  assert.match(readFileSync(path.join(dir, "watch-last"), "utf8"), /^0 classic sess-h \/.*\/tools\/term-watch\.sh\n$/, "the hooks learn the mode and the script");
+  rows.push({id: 7, app: "chat", text: "are you there?", acked: true});
+  await exited(c);
+  assert.equal(c.exitCode, 0, out);
+  const heads = out.split("\n").filter(l => /^[A-Z]/.test(l) && !l.startsWith("DICTATED")).map(l => l.replace(/[:(].*$/, "").trim());
+  assert.deepEqual(heads, ["TODO READY #110 [for-claude] Ship the fix", "QUEUE READY", "STALLED agent a1 \"L\"", "PEER MSG #4 from other Claude", "QUESTION EXPIRED #7 [chat]", "REACTION #6 [chat] ❤️ on note #9", "TERMINAL MSG #7 [chat]", "LAST 7"], out);
+  assert.equal(readFileSync(path.join(dir, "seen"), "utf8").trim(), "7");
+  assert.match(readFileSync(path.join(dir, "watch-last"), "utf8"), /^[1-9]\d* classic sess-h /, "its end time, for the Stop guard and the reminder");
+});
+
+test("watcher (classic): a GRANT, an ANSWER or an AGENT ACTION ends it at once (his acts); held notices still go first; a renew prints the held ones", {skip}, async t => {
+  for (const wake of [{kind: "grant", ask: "ask-1", text: "allowed"}, {kind: "answer", ask: "q-1", text: "q → a"}, {kind: "agent", text: "pause x"}]) {
+    const dir = mkdtempSync(path.join(tmpdir(), "nr-watch-hold-"));
+    const srv = await fakeBridge([{id: 1, app: "chat", kind: "todoready", todo: {id: 5, kind: "for-claude"}, text: "T"}, {id: 2, app: "chat", ...wake}]);
+    t.after(async () => { await srv.close(); rmSync(dir, {recursive: true, force: true, maxRetries: 10}); });
+    writeFileSync(path.join(dir, "seen"), "0");
+    const r = await runWatch(srv, dir);
+    assert.equal(r.code, 0, r.out);
+    assert.match(r.out, /^TODO READY #5 \[for-claude\] T\n(GRANT|ANSWER|AGENT ACTION) #?2?/, wake.kind + ": " + r.out);
+  }
+  const dir = mkdtempSync(path.join(tmpdir(), "nr-watch-hold-"));
+  const srv = await fakeBridge([{id: 1, app: "chat", kind: "todoready", todo: {id: 5, kind: "for-claude"}, text: "T"}]);
+  t.after(async () => { await srv.close(); rmSync(dir, {recursive: true, force: true, maxRetries: 10}); });
+  writeFileSync(path.join(dir, "seen"), "0");
+  const r = await runWatch(srv, dir, [], {WATCH_RENEW_S: "0"});
+  assert.deepEqual(r.out.trim().split("\n"), ["TODO READY #5 [for-claude] T", "LAST 1", "WATCH RENEW (no messages; relaunch me)"]);
+  assert.equal(readFileSync(path.join(dir, "seen"), "utf8").trim(), "1");
+});
+
+test("watcher --stream: a TODO READY prints at once and the stream keeps running (the same rule: no notice ends either form)", {skip}, async t => {
+  const dir = mkdtempSync(path.join(tmpdir(), "nr-watch-stream-"));
+  const rows = [];
+  const srv = await fakeBridge(rows);
+  const c = spawnWatcher(["--stream"], {env: {...profileFree(), HOME: dir, BRIDGE_URL: srv.url, TERM_SEEN: path.join(dir, "seen"), CLAUDE_CODE_SESSION_ID: "", TMUX_PANE: "", ITERM_SESSION_ID: "", TERM_SESSION_ID: ""}, stdio: ["ignore", "pipe", "pipe"]});
+  t.after(async () => { killWatcher(c); await srv.close(); rmSync(dir, {recursive: true, force: true, maxRetries: 10}); });
+  let out = ""; c.stdout.on("data", d => { out += d; });
+  writeFileSync(path.join(dir, "seen"), "0");
+  rows.push({id: 1, app: "chat", kind: "todoready", todo: {id: 110, kind: "for-claude"}, text: "Ship"});
+  assert.ok(await waitFor(() => /^TODO READY #110/m.test(out)), out);
+  assert.equal(c.exitCode, null);
+  assert.match(readFileSync(path.join(dir, "watch-last"), "utf8"), /^0 stream - \//);
 });

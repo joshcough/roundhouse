@@ -61,7 +61,7 @@ function api(base, dbase, jobs, port) {
     return raw(method, p, {"x-board-key": B.key, "sec-fetch-site": "same-origin", ...(method === "POST" ? {origin: base, "content-type": "application/json"} : {})}, body);
   };
   B.dialogs = () => { const f = path.join(jobs, "dialogs.jsonl"); return existsSync(f) ? readFileSync(f, "utf8").trim().split("\n").filter(Boolean).map(l => JSON.parse(l)) : []; };
-  B.notes = async () => (await B.get("/v1/inbox?app=chat")).body.notes.map(n => n.text);
+  B.notes = async (app = "chat") => (await B.get("/v1/inbox?app=" + app)).body.notes.map(n => n.text);
   return B;
 }
 // the hook as Claude Code runs its PermissionDenied entry: the command hookBlock writes (with --retry-cards), unless `args`
@@ -89,6 +89,53 @@ const refusedEv = (sb, over = {}) => ({session_id: AI, transcript_path: "/tmp/t.
 const preEv = (sb, over = {}) => fixture("pre-tool-use-bash", sb, {session_id: AI, agent_id: WORKER, agent_type: "general-purpose", tool_input: {command: CMD}, ...over});
 const allowed = r => !!(r.json && r.json.hookSpecificOutput && r.json.hookSpecificOutput.permissionDecision === "allow");
 const row = async (B, id = WORKER) => (await B.get("/v1/agents")).body.agents.find(a => a.id === id);
+
+// ---- to-do #704 (msgs #815-#816, #825-#828): an Allow (or Retry) on a refusal usually gets the retry through, so the first
+// refusal keeps its card. But a hook's allow cannot override the classifier: a call he allowed that is refused again gets
+// no second card in that session, only a plain note naming the command (the ~/.zshrc edit made three cards in a row).
+const ZSH = "sed -i '' \"516s#.*#alias claude-home='x'#\" ~/.zshrc";
+const AGAIN = `Claude's safety check refused this again after your Allow ([Undermining Oversight]); it can't be allowed from here. Do it yourself if you want it: ${ZSH}`;
+const mainEv = (sb, over = {}) => refusedEv(sb, {agent_id: undefined, agent_type: undefined, tool_input: {command: ZSH}, reason: "[Undermining Oversight]", ...over});
+async function waitNote(B, text, app, ms = 5000) { const end = Date.now() + ms; while (Date.now() < end) { const n = (await B.notes(app)).filter(x => x === text).length; if (n) return n; await sleep(50); } return 0; }
+
+test("the main session: the first refusal is an Allow card; the same call refused again after his Allow is no card, one plain note with the whole command, and stays so (no third card); another call still gets its card", async t => {
+  const B = await startBridge(t), sb = sandbox();
+  await register(B);
+  assert.deepEqual((await run(mainEv(sb), benv(sb, B))).out, "");
+  const card = await nextCard(B);
+  assert.equal(card.kind, "blocked"); assert.equal(card.summary, ZSH);
+  assert.equal((await B.decide(card.id, "allow")).status, 200);
+  assert.equal((await B.get("/v1/asks")).body.asks.length, 0);
+  const r2 = await run(mainEv(sb), benv(sb, B)); // the retry, refused again by the classifier
+  assert.deepEqual([r2.code, r2.out], [0, ""]);
+  assert.equal(await waitNote(B, AGAIN, "guitar"), 1, JSON.stringify(await B.notes("guitar")));
+  assert.deepEqual((await B.get("/v1/asks")).body.asks, [], "no second card");
+  await run(mainEv(sb), benv(sb, B)); await sleep(300);
+  assert.deepEqual((await B.get("/v1/asks")).body.asks, [], "no third card");
+  assert.equal((await B.notes("guitar")).filter(x => x === AGAIN).length, 1, "one note");
+  assert.equal((await B.get("/v1/terminal?app=guitar&since=0")).body.msgs.filter(m => m.kind === "grant").length, 1, "the one GRANT from his Allow, no more");
+  await run(mainEv(sb, {tool_input: {command: "ls ~/.zshrc"}}), benv(sb, B));
+  assert.equal((await nextCard(B)).summary, "ls ~/.zshrc", "another call: its first refusal still has a card");
+  const log = readFileSync(path.join(B.jobs, "state", "asks.jsonl"), "utf8").trim().split("\n").map(l => JSON.parse(l)).map(l => l.ev);
+  assert.deepEqual(log.filter(e => e === "refused-again").length, 2);
+});
+
+test("a worker: Retry, then the same call refused again: no second card, the hook leaves at once with no retry, the row says why, and the chat note says it can't be allowed from here", async t => {
+  const B = await startBridge(t), sb = sandbox();
+  await register(B); await workerRow(B);
+  const h1 = run(refusedEv(sb), benv(sb, B));
+  assert.equal((await B.decide((await nextCard(B)).id, "allow")).status, 200);
+  assert.deepEqual((await h1).json, RETRY);
+  const t0 = Date.now(), r = await run(refusedEv(sb), benv(sb, B, {NR_ASK_DEADLINE_MS: "600000"}));
+  assert.deepEqual([r.code, r.out], [0, ""]); assert.ok(Date.now() - t0 < 30000, "left at once: " + (Date.now() - t0));
+  assert.deepEqual((await B.get("/v1/asks")).body.asks, [], "no second card");
+  const w = await row(B);
+  assert.equal(w.show.group, "look"); assert.equal(w.show.line, `Refused: Bash: ${CMD} (${REFUSED_WHY.again})`);
+  assert.ok((await B.notes()).some(n => n.startsWith('Worker "Push the fix" was refused by auto mode: Bash: git push --force origin main') && /can't be allowed from here/.test(n)), JSON.stringify(await B.notes()));
+  const other = run(refusedEv(sb, {agent_id: OTHER_WORKER}), benv(sb, B, {NR_ASK_DEADLINE_MS: "3000"}));
+  assert.equal((await nextCard(B)).summary, CMD, "another worker's first refusal of it still has its card");
+  await other;
+});
 
 test("the settings entry: PermissionDenied runs the hook with --retry-cards and waits up to 660 s (as PermissionRequest)", () => {
   const e = hookBlock("home", HOOK).hooks.PermissionDenied[0].hooks[0];

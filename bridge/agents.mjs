@@ -179,6 +179,7 @@ export const REFUSED_WHY = {
   "not-ai": "no card: not a worker of the main AI",
   "down": "no card: the bridge did not take it",
   "timeout": "its Retry card went unanswered",
+  "again": "refused again after your Retry; it can't be allowed from here, so do it yourself if you want it",
 };
 // ---- background work as rows (the Work panel, docs/plans/2026-12-11-session-bg-tasks.md): a background Bash, Monitor or
 // Workflow run that any session starts (the main session's included) is a row of its own, id = Claude Code's task id,

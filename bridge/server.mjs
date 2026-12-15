@@ -220,6 +220,8 @@
 // his Allow in the bridge's Mac dialog (--mac-confirm) or the approver's device on the decision listener; → {key, device},
 // which the app sends as x-nr-app-key from then on. GET /v1/app-key → {paired, pairing}: is this device's key good here.
 //
+// A blocked call the user already allowed and auto mode refused again is never carded a second time in that session: a
+// note instead, {decidable: false, refusedAgain: true} (refusedAgain, to-do #704).
 // Permission cards (#644 Phase 3): POST /v1/asks {id, kind: permission|blocked,
 // session, tool, summary, detail, repo, agent_type, app, hash, expiresAt} opens a
 // card (same id again = no second card); GET /v1/asks/:id?wait=N (<=25) long-polls
@@ -2851,6 +2853,27 @@ const awakeReasons = () => {
   return n;
 };
 if (opts.AWAKE === "on") { const t = setInterval(() => awake.update(awakeReasons()), +process.env.BRIDGE_AWAKE_TICK_MS || 15000); t.unref(); setImmediate(() => awake.update(awakeReasons())); process.once("exit", () => awake.stop()); queueMicrotask(() => server.once("close", () => { clearInterval(t); awake.stop(); })); }
+// Refused again after the user's Allow (to-do #704, msgs #825-#828). An Allow on a blocked card usually gets the retry
+// through (msgs #815-#816), but a hook's allow cannot override the classifier: Claude Code 2.1.347 refused a ~/.zshrc edit
+// again right after his Allow, three cards in a row. So once a call (this session, this asker, this input) was allowed and
+// is refused again, it never gets another card in this session: the main session's refusal becomes one plain note (at most
+// one per call every 10 minutes), and a worker's hook ({wait: true}) is told refusedAgain, flags its row and sends the
+// worker note itself. → the reply for POST /v1/asks, or null for a call that never had an Allow (its card as before).
+const grantedCalls = new Set(), refusedAgainNoted = new Map(); // session|agent|hash
+const grantedKey = (session, agent, hash) => String(session || "") + "|" + String(agent || "") + "|" + String(hash || "");
+function refusedAgain(b, input) {
+  const tool = String(b.tool == null ? "" : b.tool).slice(0, 80), key = grantedKey(String(b.session || "").slice(0, 80), String(b.agent_id || "").slice(0, 80), inputHash(input));
+  if (!grantedCalls.has(key)) return null;
+  const id = String(b.id), reason = String(b.reason != null ? b.reason : b.detail || "").slice(0, 200).replace(/\s+/g, " ").trim(), now = Date.now();
+  asksLog({ev: "refused-again", id, kind: "blocked", tool, agent: b.agent_id ? 1 : 0, reason});
+  if (b.wait === true && b.agent_id) return {id, decidable: false, refusedAgain: true};
+  if (now - (refusedAgainNoted.get(key) || 0) >= 10 * 60 * 1000) {
+    refusedAgainNoted.set(key, now); if (refusedAgainNoted.size > 500) refusedAgainNoted.clear();
+    const shown = grantShown(tool, input), app = appIdOf(b.app);
+    inboxAdd(`Claude's safety check refused this again after your Allow${reason ? " (" + reason + ")" : ""}; it can't be allowed from here. Do it yourself if you want it: ${shown.length <= 3000 ? shown : shown.slice(0, 3000) + " \u2026"}`, "bridge", b.app && WORKERS.includes(app) ? app : BOARD_APP, {auto: true});
+  }
+  return {id, decidable: false, refusedAgain: true};
+}
 // Record a decision on an open permission / blocked card: the tailnet approver's (source unset) or the board's ("board"
 // for a Deny, "board+mac-confirm" for anything the Mac dialog decided). Only these two gated paths call it.
 function decideAsk(a, decision, tapped, source) {
@@ -2859,6 +2882,7 @@ function decideAsk(a, decision, tapped, source) {
   if (!a.decidedBy) a.decidedBy = source === "phone" ? "a paired device" : source ? "the Mac" : "the app"; // the paired devices' "closed" says who (phoneClosed)
   askJoin(a.agent_id);
   let grantRow;
+  if (decision === "allow" && a.kind === "blocked" && a.hash) grantedCalls.add(grantedKey(a.session, a.agent_id, a.hash)); // refused again after this Allow: a note, never another card (refusedAgain)
   if (decision === "allow" && a.kind === "blocked" && a.waits) { // a worker's refusal card: its waiting hook tells the worker to retry; the grant is that worker's (GET /v1/grants ?agent=)
     if (a.hash) grants.push({session: a.session, agent: a.agent_id, tool: a.tool, hash: a.hash, expires: Date.now() + GRANT_MS});
   } else if (decision === "allow" && a.kind === "blocked") { // the asker's own grant: a worker's card (an older hook entry, no wait) is never the main thread's
@@ -4460,6 +4484,7 @@ const server = http.createServer(async (req, res) => {
         questionRowsNow(); // its To do row
         return json(res, 200, {...askReply(a), decidable: true});
       }
+      if (b.kind === "blocked" && b.input && typeof b.input === "object" && !Array.isArray(b.input)) { const again = refusedAgain(b, b.input); if (again) return json(res, 200, again); } // allowed once, refused again: no second card
       // A card nobody can decide is never posted (work-ready plan A1): with no decision path every decision is 403, so the
       // hook would wait out its 10 minutes and deny. It answers decidable:false and the hook leaves the prompt to the Mac.
       const phoneOnly = !DECIDE_ADDR && !MAC_CONFIRM && phoneOn();

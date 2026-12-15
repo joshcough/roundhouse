@@ -183,7 +183,7 @@ test("grants: allowing a blocked card makes a grant for that session+tool+input 
   await B.post("/v1/asks", p); await decide(B, p.id, "allow");
   assert.equal((await B.get(`/v1/grants?session=${p.session}&tool=Bash&hash=${p.hash}`)).body.granted, false);
   // "Leave it" on a blocked card: no grant, a note
-  const c = ask({kind: "blocked", hash: "c".repeat(64)});
+  const c = ask({kind: "blocked", summary: "gh pr merge 13"}); // another call: the same one allowed before would be refused again, never carded (to-do #704)
   await B.post("/v1/asks", c); await decide(B, c.id, "deny");
   assert.equal((await B.get(`/v1/grants?session=${c.session}&tool=Bash&hash=${c.hash}`)).body.granted, false);
   assert.match((await B.get("/v1/inbox?app=guitar")).body.notes.pop().text, /^The user left blocked: Bash/);

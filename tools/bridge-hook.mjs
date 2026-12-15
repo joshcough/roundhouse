@@ -19,7 +19,8 @@
 //                      hook never waits on a question.
 //   PermissionDenied   posts a "blocked" card and exits at once (the grant wakes the AI through the watcher); with
 //                      --retry-cards a worker's refusal waits on its card and, on the person's Retry, lets the worker retry
-//                      (refusal cards, below); a refusal that stands flags the worker's row (refusedFlag)
+//                      (refusal cards, below); a refusal that stands flags the worker's row (refusedFlag). A call the
+//                      user already allowed that is refused again gets no second card: a note instead (to-do #704)
 //   SubagentStop, SessionEnd   tell the bridge that asker stopped: a stopped subagent's open `permission` cards close
 //                      as "gone" (a `blocked` card stays for the user's Allow); SessionEnd closes the session's, none on /clear
 //   PostToolUse, UserPromptSubmit   hand-over check; Stop: the stop guard. (The old status-line refresh is gone: the
@@ -440,6 +441,7 @@ async function awaitCard(card, deadline) {
   const WAIT = env.NR_ASK_WAIT == null ? 25 : Math.max(0, +env.NR_ASK_WAIT || 0), RETRY = Math.max(50, +env.NR_ASK_RETRY_MS || 1000);
   const first = await bridge("POST", "/v1/asks", card, 5000);
   if (!first || first.status >= 300) return null; // the bridge is down or refuses (an older bridge: 400 on a question)
+  if (first.json && first.json.refusedAgain === true) return "refused-again"; // allowed once and refused again: no second card (to-do #704)
   if (first.json && first.json.decidable === false) return "undecidable"; // no decision path on this bridge (loopback, work-ready plan A1): nobody could press the card
   while (Date.now() < deadline) {
     const left = deadline - Date.now(), wait = Math.min(WAIT, Math.floor(left / 1000));
@@ -582,6 +584,7 @@ async function permissionDenied(ev) {
   if (!(worker && RETRY_CARDS)) { await bridge("POST", "/v1/asks", {...card, expiresAt: Date.now() + 30 * 60 * 1000}, 5000); return; } // the main session: the grant wakes it through the watcher
   const DEADLINE = Math.max(500, +env.NR_ASK_DEADLINE_MS || 600000), deadline = Date.now() + DEADLINE;
   const j = await awaitCard({...card, wait: true, expiresAt: deadline - Math.min(3000, Math.floor(DEADLINE / 4))}, deadline); // ends on the bridge first: a late Retry is 409, never a grant nobody uses
+  if (j === "refused-again") return refusedFlag(ev, "again"); // his Retry did not get it through: the row and a note say so, no card
   if (j === null || j === "undecidable") return refusedFlag(ev, j ? "no-path" : "down");
   if (j === "timeout" || j === "unreadable" || j.status === "expired") return refusedFlag(ev, "timeout");
   if (j.decision === "allow") return emit({hookSpecificOutput: {hookEventName: "PermissionDenied", retry: true}}); // the grant is the bridge's; this only tells the worker it may make the call again

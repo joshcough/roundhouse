@@ -372,7 +372,7 @@ import {createAddonJobs, ADDON_ACTIONS} from "./addon-jobs.mjs";
 import {SETTINGS_FILE, SETTINGS_BODY_MAX, RESTART_EXIT, PRECEDENCE, readSettingsFile, writeSettingsFile, flagValues, resolveSettings, settingsChange, settingsView, supervisor} from "./settings.mjs";
 import {actorOf, allows, APP_KEY_HEADER, PAIR_DENY_MS, appKeysLoad, appKeysSave, appKeyMatches, appKeyIssue, validDevice, pairText} from "./actor.mjs";
 import {notifySetting, notifyChanges, agentNotice, cardNotice, runNotify, noticeUrl, notifierChoice, NOTIFY_CLICK_WARNING, NOTICES_MAX, MAC_NOTIFIES_PER_MIN} from "./notify.mjs";
-import {todosLoad, todosSave, todosAdd, todosAct, watcherRowsApply, todosView, todosText, todosSettle, todosGraph, todosNeedAgents, todosNeedChanges, todosRow, TODO_LOCAL_ACTIONS, todosWaitedChanges, todosReadable, TODO_NO_DETAIL_MSG, parseWaits, todoSplitDetail, todoRunOn, TODO_RUNON_MIN, TODO_PARTS_HINT, todosClosingChanges, closeText, todosSync, todosQuestionCards, todosNoteQuestions, todosQuestionsAnswered, todosQuestionsExpire, todosSweepResults, QUESTION_EXPIRES_MIN_MS, todosSeen, todoIsExternal, TODO_PRIORITIES, todosStart, todoStarted, todoFacts, todosForYouCount, waitsLine, parseNotBefore, notBeforeText, todosNoteImages, questionRefusal, questionNote, questionReopenable, todoTurn, todosLanesPass, todosIdleSettle, todoIdleLine, todosIdleRows, TODO_IDLE_SAY_MS, TODO_IDLE_HOLD_MS} from "./todos.mjs";
+import {todosLoad, todosSave, todosAdd, todosAct, parseStory, watcherRowsApply, todosView, todosText, todosSettle, todosGraph, todosNeedAgents, todosNeedChanges, todosRow, TODO_LOCAL_ACTIONS, todosWaitedChanges, todosReadable, TODO_NO_DETAIL_MSG, parseWaits, todoSplitDetail, todoRunOn, TODO_RUNON_MIN, TODO_PARTS_HINT, todosClosingChanges, closeText, todosSync, todosQuestionCards, todosNoteQuestions, todosQuestionsAnswered, todosQuestionsExpire, todosSweepResults, QUESTION_EXPIRES_MIN_MS, todosSeen, todoIsExternal, TODO_PRIORITIES, todosStart, todoStarted, todoFacts, todosForYouCount, waitsLine, parseNotBefore, notBeforeText, todosNoteImages, questionRefusal, questionNote, questionReopenable, todoTurn, todosLanesPass, todosIdleSettle, todoIdleLine, todosIdleRows, TODO_IDLE_SAY_MS, TODO_IDLE_HOLD_MS} from "./todos.mjs";
 import {parseAttention, CATCH_UP_REASONS, catchUpDigest} from "./catchup.mjs";
 import {resultHashes, handoffWho} from "../tools/report-result.mjs";
 import {DEFAULT_APP, DEFAULT_APPS, currentApp} from "../tools/apps.mjs";
@@ -380,6 +380,7 @@ import {lockWaits, readWaits, readSlot, testSlotDirs} from "./lockwaits.mjs";
 import {migrateState, TOKEN_SERVICE, LEGACY_TOKEN_SERVICE, sayOnce} from "../tools/legacy.mjs";
 import {resolveOrExit, resolveBridge, configDir, LEGACY_PORT} from "../tools/bridge-target.mjs";
 import {jiraLoad, jiraSave, jiraSync, jiraView, jiraText, JIRA_BODY_MAX} from "./jira.mjs";
+import {storiesLoad, storiesSave, storiesSync, storiesView, storiesText, storiesTalkLoad, storiesTalkSave, storiesComments, storyMessageText, storiesReplyAdd, storiesReplies, storiesPosted, STORIES_BODY_MAX} from "./stories-store.mjs";
 import {changesMigrateFind, watchersLoad, watchersSave, watcherBeat, watcherBeatText, WATCHERS_BODY_MAX, watchersViewAll, watchersConfigLoad, watchersConfigPatch, watcherSettingsView, watcherScheduler, WATCHER_TABLE, WATCHERS_CONFIG_BODY_MAX, WATCHER_HISTORY_FILE, watcherHistoryAdd, watcherHistoryLoad, watcherSummaryCheck, watcherAbout, WATCHER_ID} from "./watchers.mjs";
 import {aiText, replyWho, withErrorCode, shownText, APP_TAG_RE, noticesOf, noticeClock} from "./served.mjs";
 const stampNotices = noticeClock(); // /v1/status `notices` (to-do #309): when each was first served
@@ -431,7 +432,7 @@ function has(argv, name) { return argv.includes(name); }
 //   links (#2001), on --agent-start, --agent-queued and --agent-update, each checked (agents.mjs agentLinks), never run:
 //     [--repo <name>] [--branch <name>] [--worktree <abs path>] [--change <changes id>] [--commits <sha>[,<sha>]]
 //     [--from-msg <n>]   (commits are added to the row's; "none" clears a field)
-const AGENT_LINK_FLAGS = [["--repo", "repo"], ["--branch", "branch"], ["--worktree", "worktree"], ["--change", "change"], ["--commits", "commits"], ["--commit", "commits"], ["--from-msg", "fromMsg"]];
+const AGENT_LINK_FLAGS = [["--story", "story"], ["--repo", "repo"], ["--branch", "branch"], ["--worktree", "worktree"], ["--change", "change"], ["--commits", "commits"], ["--commit", "commits"], ["--from-msg", "fromMsg"]];
 // Each builder below reads the line through the one command table (bridge/cli.mjs cliParse): the positionals by name,
 // flags by name, in any order; an unknown flag or a missing argument throws before anything is built.
 const parsedFor = (argv, cmd) => { const P = cliParse(argv); if (P.cmd !== cmd) throw new CliError("expected " + cmd + ", got " + P.cmd); return P; };
@@ -598,6 +599,11 @@ export function watcherArgs(argv, cmd) {
 //                                                 --todo-list --ready, the queue or its reminder) and turns ready by itself
 //                                                 on the bridge's settle loop once the time passes
 //   --todo-not-before <id> <ISO time | 48h>|none  set or clear a row's start time (this Mac only)
+//   --story <owner/repo#n> (on --todo-add, and on --agent-start / --agent-queued / --agent-update for a hand-made row)
+//                                                 the story the row works on (docs/stories.md): the shape only is
+//                                                 checked, the bridge never calls the forge. GET /v1/stories names the
+//                                                 open to-dos and live agents on each story
+//   --todo-story <id> <owner/repo#n>|none         set or clear a row's story (this Mac only)
 //   --todo-priority <id> high|normal|low [--force] set its priority; one the user set on the board or an app is refused
 //                                                 unless --force (his choice wins)
 //   --closes-on <list> (on --todo-add and --todo-block; #2012)  what finishes the row: change:<id>:merged,
@@ -672,6 +678,7 @@ export function todoArgs(argv, cmd, place = todoGitPlace, cwd = process.cwd()) {
     if (has("--priority")) body.priority = priorityArg(flag("--priority", ""), "--priority");
     if (has("--attention")) body.attention = attentionArg(flag("--attention", ""));
     if (has("--not-before")) body.notBefore = notBeforeArg(flag("--not-before", ""), "--not-before");
+    if (has("--story")) body.story = storyArg(flag("--story", ""), "--story");
     const kind = String(body.kind || "for-you");
     if (!String(detail || "").trim() && !body.why && !body.steps && !body.doneWhen && ["for-you", "for-me", "for-claude", "for-ai"].includes(kind)) {
       if (!has("--no-detail")) throw new Error("--todo-add: a " + kind + " to-do needs a detail: " + TODO_NO_DETAIL_MSG);
@@ -727,6 +734,7 @@ export function todoArgs(argv, cmd, place = todoGitPlace, cwd = process.cwd()) {
     if (!v || v.startsWith("--")) throw new Error("--todo-closes-on needs the list or none: --todo-closes-on " + id + " change:<id>:merged,agent:<id>:done");
     return {method: "POST", path: "/v1/todos/" + id + "/action", body: {action: "closes", closesOn: v.toLowerCase() === "none" ? "none" : v.split(",").map(x => x.trim()).filter(Boolean)}};
   }
+  if (action === "story") return {method: "POST", path: "/v1/todos/" + id + "/action", body: {action, story: storyArg(P.list[1], "--todo-story " + id) || "none"}}; // docs/stories.md
   if (action === "not-before") { // to-do #211: the server parses it again with its own clock
     const v = notBeforeArg(P.list[1], "--todo-not-before " + id);
     return {method: "POST", path: "/v1/todos/" + id + "/action", body: {action: "notbefore", notBefore: v === "" ? "none" : v}};
@@ -743,6 +751,19 @@ export function todoArgs(argv, cmd, place = todoGitPlace, cwd = process.cwd()) {
 // --attention (bridge/catchup.mjs): why a row Claude closes is worth the user's look; anything else throws naming the flag.
 function attentionArg(v) {
   try { return parseAttention(v) || (() => { throw new Error(""); })(); } catch (err) { throw new Error("--attention takes " + CATCH_UP_REASONS.join(", ")); }
+}
+// --story / --todo-story (docs/stories.md): the shape is checked here (todos.mjs parseStory), so a typo never reaches the bridge.
+function storyArg(v, what) {
+  try { return parseStory(String(v == null ? "" : v).trim()); } catch (err) { throw new Error(what + " takes a story's reference (owner/repo#12)" + (what === "--story" ? "" : " or none")); }
+}
+// --stories-sync-file <path> [--json] (docs/stories.md): the Stories watcher's snapshot (tools/stories-poll.mjs) → POST
+// /v1/stories. --json prints the bridge's whole answer (the watcher reads the answers it has to post from it).
+export function storiesArgs(argv, cmd) {
+  const P = parsedFor(argv, cmd), arg = P.pos.path;
+  let raw; try { raw = fs.readFileSync(arg, "utf8"); } catch (err) { throw new Error("cannot read " + arg + ": " + err.message); }
+  let j; try { j = JSON.parse(raw); } catch (err) { throw new Error(arg + " is not JSON: " + err.message); }
+  if (!j || typeof j !== "object" || Array.isArray(j) || !(Array.isArray(j.stories) || Array.isArray(j.posted))) throw new Error(arg + " must hold {repos, order, stories} or {posted}");
+  return {method: "POST", path: "/v1/stories", body: j};
 }
 // --not-before / --todo-not-before (to-do #211): checked here (todos.mjs parseNotBefore) so a typo never reaches the bridge;
 // sent as typed ("48h" counts from the bridge's clock). none: "".
@@ -1031,6 +1052,18 @@ export function main(argv, profile) {
       .catch(err => { console.error("could not reach the bridge's Jira lane: " + err.message); process.exit(1); });
     return;
   }
+  if (is("--stories-sync-file")) { // the stories list (bridge/stories-store.mjs): see storiesArgs
+    let r; try { r = storiesArgs(argv, cmd); } catch (err) { console.error(err.message); process.exit(2); }
+    fetch(base() + r.path, {method: r.method, headers: authHeaders(), body: JSON.stringify(r.body)})
+      .then(async res => {
+        const j = await res.json().catch(() => ({}));
+        if (!res.ok) throw new Error(j.error && j.error.message || "HTTP " + res.status);
+        console.log(has("--json") ? JSON.stringify(j) : storiesText(j));
+        process.exit(0);
+      })
+      .catch(err => { console.error("could not reach the bridge's stories: " + err.message); process.exit(1); });
+    return;
+  }
   if (is("--service-beat")) { // Watchers (bridge/watchers.mjs): see watcherArgs. A job's beat must never break the job: exit 1 on a failure, quietly
     let r; try { r = watcherArgs(argv, cmd); } catch (err) { console.error(err.message); process.exit(2); }
     fetch(base() + r.path, {method: r.method, headers: authHeaders(), body: JSON.stringify(r.body)})
@@ -1079,6 +1112,7 @@ export function main(argv, profile) {
         else if (todoCmd === "--todo-not-before") console.log("to-do #" + r.path.split("/")[3] + ": " + (j.todo && j.todo.notBefore ? "not before " + notBeforeText(j.todo.notBefore) : "no start time" + (j.todo && j.todo.waits && j.todo.waits.length ? "" : " (ready)")));
         else if (todoCmd === "--todo-step") { const t = j.todo || {}, st = t.stepState || [], k = r.body.step; console.log("to-do #" + r.path.split("/")[3] + " step " + k + "/" + st.length + ": " + (st[k - 1] && st[k - 1].done ? "ticked" : "not ticked") + " · " + st.filter(x => x.done).length + " of " + st.length + " ticked" + (t.done ? " · the to-do is done" : "")); }
         else if (todoCmd === "--todo-pass") { const t = j.todo || {}, y = t.yourStep; console.log("to-do #" + r.path.split("/")[3] + ": " + (t.turn === "you" ? "his move" + (y ? " (his step " + y.n + " of " + y.of + ": " + y.text + ")" : "") : "still " + (t.turn || "open"))); }
+        else if (todoCmd === "--todo-story") console.log("to-do #" + r.path.split("/")[3] + ": " + (j.todo && j.todo.story ? "story " + j.todo.story : "no story"));
         else if (todoCmd === "--todo-order") console.log("to-do #" + r.path.split("/")[3] + ": " + (j.todo && j.todo.order ? "step " + j.todo.order : "no step"));
         else if (todoCmd === "--todo-block" || todoCmd === "--todo-unblock") console.log("to-do #" + r.path.split("/")[3] + ": " + (j.todo && j.todo.done ? "done" + (j.todo.doneNote ? " (" + j.todo.doneNote + ")" : "") : (waitsText(j.todo).slice(3) || "ready") + closesText(j.todo)));
         else if (todoCmd === "--todo-closes-on") console.log("to-do #" + r.path.split("/")[3] + ": " + (j.todo && j.todo.done ? "done" + (j.todo.doneNote ? " (" + j.todo.doneNote + ")" : "") : (closesText(j.todo).slice(3) || "closes on nothing")));
@@ -1152,7 +1186,7 @@ export function main(argv, profile) {
     const id = row(), text = String(P.pos.text || "").trim();
     if (!(id > 0)) { console.error("--done needs a row number: --done 12 \"text\""); process.exit(2); }
     uploadImages().then(images => fetch(base() + "/v1/terminal/done", {method: "POST", headers: authHeaders(), body: JSON.stringify({id, text, from: flag("--from", "terminal"), ...(images.length ? {images} : {}), ...(replyTo ? {replyTo} : {})})}))
-      .then(async r => { const j = await r.json().catch(() => ({})); if (!r.ok) throw new Error(j.error && j.error.message || "HTTP " + r.status); console.log("#" + j.id + " done" + (j.note ? ", note #" + j.note + " delivered to " + j.app : "")); process.exit(await afterNote()); })
+      .then(async r => { const j = await r.json().catch(() => ({})); if (!r.ok) throw new Error(j.error && j.error.message || "HTTP " + r.status); console.log("#" + j.id + " done" + (j.note ? ", note #" + j.note + " delivered to " + j.app : "") + (j.story ? "; the Stories watcher posts the answer on " + j.story : "")); process.exit(await afterNote()); })
       .catch(err => { console.error(/^note refused: /.test(err.message) ? err.message + " Row #" + id + " is still open." : "could not finish #" + id + ": " + err.message); process.exit(1); });
     return;
   }
@@ -1379,6 +1413,8 @@ process.on("exit", boardDeltasSave);
 const CHANGES_FILE = path.join(STATE_DIR, "changes.json"); // the Changes panel (#1977): bridge/changes.mjs. Absent until the first write
 const WATCHERS_HISTORY = path.join(STATE_DIR, WATCHER_HISTORY_FILE); // to-do #710: each watcher's last passes (GET /v1/watchers/<id>)
 const WATCHERS_FILE = path.join(STATE_DIR, "watchers-state.json"); // Watchers (bridge/watchers.mjs): each scheduled job's last pass. Absent until the first beat
+const STORIES_FILE = path.join(STATE_DIR, "stories.json"); // the stories list: bridge/stories-store.mjs. Absent until the Stories watcher's first pass
+const STORIES_TALK_FILE = path.join(STATE_DIR, "stories-talk.json"); // the story comments already shown in chat, and Claude's answers still to post
 const JIRA_FILE = path.join(STATE_DIR, "jira.json"); // the web board's Jira lane: bridge/jira.mjs. Absent until the poll's first Jira round
 const CHANGES_BODY_MAX = 1024 * 1024; // 100 rows with their comments
 // The `changes` hint on GET /v1/todos: kept in memory so a to-do poll reads no extra file. Served while rows exist, or while
@@ -1961,7 +1997,7 @@ const terminalWaiters = new Set(); // long-polls parked on GET /v1/terminal?wait
 const terminalReachable = app => [...terminalPolledAt].some(([id, t]) => (app == null || id === appIdOf(app)) && Date.now() - t < 90000); // no app = any watcher
 function terminalAll() { const j = readJSON(TERMINAL_FILE, {last: 0, msgs: []}); return j && Array.isArray(j.msgs) ? j : {last: 0, msgs: []}; }
 // src/label: which app a Front Desk message came from and one line of its context; oneoff: the Front Desk was not being read, so the app asks for a one-off answer instead
-function terminalAdd(text, shot, app, fwd, extra) { const box = terminalAll(); const e = extra || {}; const nowT = Date.now(); const m = {id: ++box.last, t: nowT, receivedAt: nowT, app: appIdOf(app), ...(fwd ? {fwd: appIdOf(fwd)} : {}), ...(e.src ? {src: String(e.src).slice(0, 40)} : {}), ...(e.label ? {label: String(e.label).slice(0, 80)} : {}), ...(e.oneoff ? {oneoff: true} : {}), ...(e.acked ? {acked: true} : {}), ...(e.quick ? {quick: true} : {}), ...(e.hold ? {hold: e.hold} : {}), ...(e.kind ? {kind: String(e.kind).slice(0, 20)} : {}), ...(e.ask ? {ask: String(e.ask).slice(0, 64)} : {}), ...(e.device ? {device: String(e.device).replace(/[^\w.-]/g, "").slice(0, 64)} : {}), ...(e.via ? {via: String(e.via).replace(/[^\x20-\x7e]/g, "").slice(0, 40)} : {}), ...(e.origin ? {origin: e.origin} : {}), ...(e.replyTo ? {replyTo: e.replyTo} : {}), ...(e.react ? {react: e.react} : {}), ...(e.peer ? {peer: e.peer} : {}), ...(Array.isArray(e.queue) ? {queue: e.queue.slice(0, QUEUE_IDS_MAX).map(Number)} : {}), ...(e.todo ? {todo: {id: +e.todo.id, kind: String(e.todo.kind || "").slice(0, 20), ...(e.todo.default ? {default: String(e.todo.default).slice(0, 120)} : {})}} : {}), text: String(text || "").slice(0, 8000), shot: shot ? String(shot).slice(0, 500) : null}; box.msgs.push(m); archiveRows("terminal", box.msgs.slice(0, -200)); box.msgs = box.msgs.slice(-200); writeJSON(TERMINAL_FILE, box); return m; }
+function terminalAdd(text, shot, app, fwd, extra) { const box = terminalAll(); const e = extra || {}; const nowT = Date.now(); const m = {id: ++box.last, t: nowT, receivedAt: nowT, app: appIdOf(app), ...(fwd ? {fwd: appIdOf(fwd)} : {}), ...(e.src ? {src: String(e.src).slice(0, 40)} : {}), ...(e.label ? {label: String(e.label).slice(0, 80)} : {}), ...(e.oneoff ? {oneoff: true} : {}), ...(e.acked ? {acked: true} : {}), ...(e.quick ? {quick: true} : {}), ...(e.hold ? {hold: e.hold} : {}), ...(e.kind ? {kind: String(e.kind).slice(0, 20)} : {}), ...(e.ask ? {ask: String(e.ask).slice(0, 64)} : {}), ...(e.device ? {device: String(e.device).replace(/[^\w.-]/g, "").slice(0, 64)} : {}), ...(e.via ? {via: String(e.via).replace(/[^\x20-\x7e]/g, "").slice(0, 40)} : {}), ...(e.origin ? {origin: e.origin} : {}), ...(e.story ? {story: e.story} : {}), ...(e.replyTo ? {replyTo: e.replyTo} : {}), ...(e.react ? {react: e.react} : {}), ...(e.peer ? {peer: e.peer} : {}), ...(Array.isArray(e.queue) ? {queue: e.queue.slice(0, QUEUE_IDS_MAX).map(Number)} : {}), ...(e.todo ? {todo: {id: +e.todo.id, kind: String(e.todo.kind || "").slice(0, 20), ...(e.todo.default ? {default: String(e.todo.default).slice(0, 120)} : {})}} : {}), text: String(text || "").slice(0, 8000), shot: shot ? String(shot).slice(0, 500) : null}; box.msgs.push(m); archiveRows("terminal", box.msgs.slice(0, -200)); box.msgs = box.msgs.slice(-200); writeJSON(TERMINAL_FILE, box); return m; }
 const FRONT_DESK = "front-desk", WORKERS = ["guitar", "tuner", "chat", "piano"], workerName = id => id.split("-").map(w => w.charAt(0).toUpperCase() + w.slice(1)).join(" "); // "guitar" -> "Guitar", a hyphenated id -> two capitalised words
 function terminalMark(id, patch) { const box = terminalAll(); const m = box.msgs.find(x => x.id === id); if (m) { Object.assign(m, patch); writeJSON(TERMINAL_FILE, box); } }
 // Ticks (WhatsApp style): receivedAt = the row is stored (set in terminalAdd), deliveredAt = the AI watcher printed it, readAt = the AI acted on it (--status --msg, --done, a helper ANSWERED). Additive; the first value wins; read implies delivered.
@@ -4180,6 +4216,38 @@ const server = http.createServer(async (req, res) => {
     const v = watchersViewAll(watchersLoad(WATCHERS_FILE), cfg, Date.now(), {running: watchers.running()});
     return json(res, 200, {watcher: v.watchers.find(w => w.id === id), settings: watcherSettingsView(cfg)[id], ...(run ? {run} : {})});
   }
+  if (url.pathname === "/v1/stories") { // the stories list (docs/stories.md): GET ?since=last from the boards; POST only from this Mac (the Stories watcher)
+    const joined = box => storiesView(box, null, {todos: todosLoad(TODOS_FILE).todos, agents: agentsLoad(AGENTS_FILE).agents});
+    if (req.method === "GET") return json(res, 200, storiesView(storiesLoad(STORIES_FILE), url.searchParams.get("since"), {todos: todosLoad(TODOS_FILE).todos, agents: agentsLoad(AGENTS_FILE).agents}));
+    if (req.method === "POST") {
+      const why = localCallerError(req);
+      if (why) { console.log(`stories sync refused (${why[0]}): ${why[1]}`); return json(res, why[0], {error: {message: why[1]}}); }
+      let b; try { b = JSON.parse(await readBodyCapped(req, STORIES_BODY_MAX) || "{}"); } catch (err) { return json(res, err.code === 413 ? 413 : 400, {error: {message: err.code === 413 ? "too large (2 MB at most)" : "bad JSON"}}); }
+      if (!b || typeof b !== "object" || Array.isArray(b)) return json(res, 400, {error: {message: "a stories sync is {repos, order, stories, errors} or {posted}"}});
+      const now = Date.now(), talk = storiesTalkLoad(STORIES_TALK_FILE, now);
+      const gone = storiesPosted(talk, b.posted); // the answers the watcher has posted under their stories
+      if (gone) console.log(`stories: ${gone} answer${gone === 1 ? "" : "s"} posted`);
+      let changed = false, fresh = [];
+      const old = storiesLoad(STORIES_FILE);
+      const box = old && !old.bad ? old : {last: Math.floor(now / 1000), repos: [], stories: [], errors: []}; // a new box starts its last from the clock, so it never repeats one a board holds
+      if (b.stories !== undefined || b.repos !== undefined) {
+        try { changed = storiesSync(box, b, now); } catch (err) { return json(res, err.code || 400, {error: {message: err.message}}); }
+        storiesSave(STORIES_FILE, box);
+        if (changed) console.log(`stories: ${box.stories.length} in ${box.repos.length} repo${box.repos.length === 1 ? "" : "s"}${box.repos.some(r => r.error) ? ", " + box.repos.filter(r => r.error).length + " not updated" : ""}`); // counts only: never a story's text
+        // to-do 876: each new comment by a trusted author is one chat message, tagged with its story
+        fresh = storiesComments(talk, b.comments);
+        for (const c of fresh) {
+          const m = terminalAdd(storyMessageText(c), null, DEFAULT_APP, null, {src: "story comment", label: (c.login ? c.login + " on " : "") + c.ref, story: {ref: c.ref, comment: c.id, ...(c.url ? {url: c.url} : {})}});
+          console.log(`terminal #${m.id} [${m.app}] (a comment on story ${c.ref})`);
+        }
+        if (fresh.length) terminalNotify();
+        const said = `${box.stories.length} ${box.stories.length === 1 ? "story" : "stories"}${fresh.length ? ", " + fresh.length + " new comment" + (fresh.length === 1 ? "" : "s") : ""}`;
+        watchers.report("stories", {found: said, actions: fresh.map(c => ({did: "asked", text: "a comment on " + c.ref, ...(c.url ? {url: c.url} : {})}))});
+      }
+      storiesTalkSave(STORIES_TALK_FILE, talk);
+      return json(res, 200, {...joined(box), changed, comments: fresh.length, replies: storiesReplies(talk, now)});
+    }
+  }
   if (url.pathname === "/v1/jira") { // the Jira lane (docs/plans/2026-12-10-jira.md): GET ?since=last from the board; POST only from this Mac (the poll)
     if (req.method === "GET") return json(res, 200, jiraView(jiraLoad(JIRA_FILE), url.searchParams.get("since")));
     if (req.method === "POST") {
@@ -4468,8 +4536,18 @@ const server = http.createServer(async (req, res) => {
     const note = text || images.length ? inboxAdd(text, b.from || "terminal", row.app, images.length || replyTo ? {...(images.length ? {images} : {}), ...(replyTo ? {replyTo} : {})} : undefined) : null;
     terminalMark(row.id, {done: Date.now(), ...(note ? {answered: note.id} : {})}); terminalRead(row.id);
     noteQuestionRows(note);
-    console.log(`terminal #${row.id} [${appIdOf(row.app)}] done${note ? ", note #" + note.id : ""}`);
-    return json(res, 200, {id: row.id, app: appIdOf(row.app), ...(note ? {note: note.id} : {})});
+    // to-do 876: the row was a comment on a story, so the answer is also posted under that story. The bridge never
+    // calls the forge: the answer waits in stories-talk.json and the Stories watcher (asked to run now) posts it.
+    let story = "";
+    if (row.story && row.story.ref && text) {
+      try {
+        const talk = storiesTalkLoad(STORIES_TALK_FILE);
+        const e = storiesReplyAdd(talk, {msg: row.id, ref: row.story.ref, text});
+        if (e) { storiesTalkSave(STORIES_TALK_FILE, talk); story = e.ref; setImmediate(() => { try { if (watchersConfigLoad(STATE_DIR, watchersCtx()).stories.on) watchers.runNow("stories"); } catch (err) { console.error("watchers: " + err.message); } }); }
+      } catch (err) { console.error("stories: the answer to #" + row.id + " was not kept for its story: " + err.message); }
+    }
+    console.log(`terminal #${row.id} [${appIdOf(row.app)}] done${note ? ", note #" + note.id : ""}${story ? ", to post on " + story : ""}`);
+    return json(res, 200, {id: row.id, app: appIdOf(row.app), ...(note ? {note: note.id} : {}), ...(story ? {story} : {})});
   }
   if (url.pathname === "/v1/app-key") return pairRoute(req, res);
   if (url.pathname === "/v1/apns/register" && req.method === "POST") { // {app, bundleId, token, env, muted?, profile?, label?, road?, forget?}: an app hands over its APNs device token (BridgeChat does this)

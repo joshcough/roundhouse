@@ -131,7 +131,7 @@ export const fillKey = (html, key) => html.replace('<meta name="board-key" conte
 // Batch 2 adds BOARD_ID_ROUTES below. #2002 adds his tapback on a note (narrowed by boardReact; only a note in the
 // board's own thread).
 export const BOARD_ROUTES = new Set([
-  "GET /v1/agents", "GET /v1/todos", "GET /v1/todos/graph", "GET /v1/changes", "GET /v1/jira", "GET /v1/status", "GET /v1/board/thread", "GET /v1/board/notices",
+  "GET /v1/agents", "GET /v1/todos", "GET /v1/todos/graph", "GET /v1/changes", "GET /v1/jira", "GET /v1/stories", "GET /v1/status", "GET /v1/board/thread", "GET /v1/board/notices",
   "POST /v1/terminal", "POST /v1/inbox/react", "POST /v1/shot", "POST /v1/todos/seen", "GET /v1/bridge/settings", "GET /v1/watchers", "GET /v1/addons",
 ]);
 // Batch 2 (plan steps 13-15): the routes with an id in the path. Still method + the WHOLE pathname: each pattern is
@@ -175,7 +175,7 @@ export const APP_BOARD_HEADER = "x-nr-board", APP_BOARD_VALUE = "app";
 // Written out, not derived: BOARD_ROUTES without GET /v1/board/notices (a test pins the equality, so a route added to the
 // board later is a choice made here). The id routes are BOARD_ID_ROUTES, all five.
 export const APP_BOARD_ROUTES = new Set([
-  "GET /v1/agents", "GET /v1/todos", "GET /v1/todos/graph", "GET /v1/changes", "GET /v1/jira", "GET /v1/status", "GET /v1/board/thread",
+  "GET /v1/agents", "GET /v1/todos", "GET /v1/todos/graph", "GET /v1/changes", "GET /v1/jira", "GET /v1/stories", "GET /v1/status", "GET /v1/board/thread",
   "POST /v1/terminal", "POST /v1/inbox/react", "POST /v1/shot", "POST /v1/todos/seen", "GET /v1/bridge/settings", "GET /v1/watchers", "GET /v1/addons",
 ]);
 // What the board's page fetches that the app's board never may, by path, each with why (to-do #321, the seed of #305's

@@ -138,6 +138,7 @@ import {catchUpReason, parseAttention} from "./catchup.mjs";
 import {USER_NAME, USER_REF} from "./user-name.mjs";
 import {DEFAULT_APP} from "../tools/apps.mjs";
 import {agentStuck} from "./agents.mjs";
+import {storyRef} from "./stories-store.mjs";
 // prioBy is "user"; "josh" is what state files written before the rename carry, so it still reads as the user's.
 const isUserBy = by => by === "user" || by === "josh";
 
@@ -150,7 +151,7 @@ export const TODO_KINDS = ["for-you", "result", "for-claude", "open"];
 // A kind stored by an older bridge (state files written before the rename): read as the current one, never accepted from a client.
 const STORED_KINDS = {"for-josh": "for-you"};
 const KIND_ALIASES = {"for-me": "for-you", "for-ai": "for-claude", "undecided": "open"};
-export const TODO_ACTIONS = ["done", "undo", "delete", "foryou", "dismiss", "block", "unblock", "order", "closes", "decide", "seen", "priority", "start", "notbefore", "image", "step", "pass", "stale"];
+export const TODO_ACTIONS = ["done", "undo", "delete", "foryou", "dismiss", "block", "unblock", "order", "closes", "decide", "seen", "priority", "start", "notbefore", "image", "step", "pass", "stale", "story"];
 export const TODO_PRIORITIES = ["high", "normal", "low"];
 const PRIORITY_RANK = {high: 0, low: 2}; // absent or "normal": 1
 export const todoPriorityRank = t => t && Object.hasOwn(PRIORITY_RANK, t.priority) ? PRIORITY_RANK[t.priority] : 1;
@@ -191,7 +192,7 @@ export function notBeforeText(ms, now = Date.now()) {
 // Whether the row's not-before time is still ahead (to-do #211).
 export const todoNotYet = (t, now = Date.now()) => !!t && !t.done && +t.notBefore > now;
 export const TODO_SEEN_MAX = 250; // ids in one Mark all seen (todosSeen)
-export const TODO_LOCAL_ACTIONS = ["block", "unblock", "order", "closes", "decide", "start", "notbefore", "image"]; // decide: the asking Claude closes its own note question (--question-close), never a web page or an app; // this Mac only (server.mjs localCallerError); unblock is also
+export const TODO_LOCAL_ACTIONS = ["block", "unblock", "order", "closes", "decide", "start", "notbefore", "image", "story"]; // decide: the asking Claude closes its own note question (--question-close), never a web page or an app; // this Mac only (server.mjs localCallerError); unblock is also
 // open to the apps' "Move to ready" on a bridge with a tailnet decision listener (server.mjs todoActionError)
 export const TODO_ORDER_MAX = 9999;
 export const TODO_IMAGES_MAX = 10; // pictures on one row (to-do #212)
@@ -651,6 +652,14 @@ export function todosSave(file, box) {
 // answers the agents row (own id or aka) or null; findChange(id) the changes row or null. Throws {code: 400} on a bad body or wait, {code: 409} past 200 open.
 // opts.posted (the POST route, so every real row): `from` is always stored and a for-you / for-claude row needs a detail
 // (or noDetail: true). Without it (the store's own tests) `from` is stored only when the body has one.
+// A row's story (docs/stories.md): "owner/repo#12", kept as written. The shape only is checked here: the bridge makes no
+// call to the forge. "" / null / "none" → "" (no story).
+export function parseStory(v) {
+  if (v == null || v === "" || String(v).trim().toLowerCase() === "none") return "";
+  const ref = storyRef(v);
+  if (!ref) throw fail(400, "story is a story's reference (owner/repo#12) or none; not " + JSON.stringify(String(v).slice(0, 60)));
+  return ref;
+}
 export function todosAdd(box, b, now = Date.now(), findAgent = () => null, findChange = () => null, opts = {}) {
   if (!b || typeof b !== "object") throw fail(400, "a to-do needs a title");
   const title = String(b.title == null ? "" : b.title).replace(/\s+/g, " ").trim();
@@ -670,6 +679,7 @@ export function todosAdd(box, b, now = Date.now(), findAgent = () => null, findC
   const attention = parseAttention(b.attention);
   const notBefore = kind === "result" ? 0 : parseNotBefore(b.notBefore, now);
   const images = todoImages(b.images);
+  const story = parseStory(b.story);
   if (opts.posted) { // a retry or a second add of the same row (item 4): the first one answers
     const dup = todoDup(box, kind, title, b.from, now, findAgent);
     if (dup) { opts.dup = dup.id; return dup; }
@@ -692,6 +702,7 @@ export function todosAdd(box, b, now = Date.now(), findAgent = () => null, findC
   if (attention) t.attention = attention;
   if (waits.length) { t.blockedBy = waits; t.blk = true; }
   if (notBefore) { t.notBefore = notBefore; t.blk = true; }
+  if (story) t.story = story;
   if (closes.length) t.closesOn = closes;
   if (from) t.from = from;
   if (Array.isArray(opts.changes) && kind !== "result") { // issue #52: the changes it names, and the ones it closes on
@@ -859,6 +870,13 @@ function todosActOne(box, id, action, now, body, findAgent, findChange, mine) {
     const keep = had.filter(w => !gone(w));
     if (keep.length === had.length) { if (time) t.rev = ++box.last; return {todo: t, changed: time}; }
     if (keep.length) t.blockedBy = keep; else delete t.blockedBy;
+    t.rev = ++box.last;
+    return {todo: t, changed: true};
+  }
+  if (action === "story") { // docs/stories.md: the story this row works on (body.story a reference, or "none")
+    const v = parseStory(body ? body.story : null);
+    if ((t.story || "") === v) return {todo: t, changed: false};
+    if (v) t.story = v; else delete t.story;
     t.rev = ++box.last;
     return {todo: t, changed: true};
   }
@@ -2046,6 +2064,7 @@ export function todosText(rows, {all = false, ready = false, kind = "", idle = f
     (!t.done && t.stage === "started" && t.work ? ` · started (agent "${t.work.label || t.work.agent}")` + (t.work.stuck ? ` · STUCK: ${t.work.stuck.what}, since ${new Date(+t.work.stuck.since || 0).toTimeString().slice(0, 5)}` : "") : "") +
     waitsLine(t.waits) +
     (!t.done && t.closesOn && t.closesOn.length ? " · closes when " + t.closesOn.map(closeText).join(" or ") : "") +
+    (t.story ? " · story " + t.story : "") +
     (!t.done && t.ended ? " · MR ended: still needed? (change " + t.ended.change + " " + t.ended.state + ")" : "") +
     (!t.done && t.source === "question" && t.expiresAt > 0 ? " · expires " + new Date(t.expiresAt).toTimeString().slice(0, 5) + (t.default ? ", default: " + t.default : "") : "") +
     (!t.done && t.idle ? " · " + t.idle.text : "") +

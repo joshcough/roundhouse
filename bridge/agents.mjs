@@ -80,6 +80,7 @@ import {jobCommand, jobLabel, isCommandText, isBadLabel, taskOutputOf, NO_COMMAN
 import {USER_NAME, USER_REF, cap} from "./user-name.mjs";
 import {reportResult, reportProblem, resultHashes, resultBranch} from "../tools/report-result.mjs";
 import {briefSteps, STEPS_MAX, STEP_TEXT_MAX} from "../tools/brief-steps.mjs";
+import {storyRef} from "./stories-store.mjs";
 
 export const AGENTS_MAX = 50;            // live rows (running, waiting, paused); finished rows are not counted
 export const AGENTS_AUTO_MAX = 30;        // live untouched automatic rows inside the 50
@@ -329,7 +330,7 @@ class AgentError extends Error { constructor(m, code = 400) { super(m); this.cod
 // same shapes as a to-do's `from`, todos.mjs) and is only ever shown or matched, never run. Forge text never lands here:
 // `change` is the Changes row's id; the clients join its ref, title and url from GET /v1/changes.
 export const AGENT_COMMITS_MAX = 20;
-export const AGENT_LINK_KEYS = ["repo", "branch", "worktree", "change", "commits", "fromMsg"];
+export const AGENT_LINK_KEYS = ["repo", "branch", "worktree", "change", "commits", "fromMsg", "story"]; // story (docs/stories.md): the story a hand-made row works on, "owner/repo#12"; the shape only is checked
 const LINK_RX = {
   repo: /^[A-Za-z0-9_][A-Za-z0-9._\/-]{0,99}$/,
   branch: /^[A-Za-z0-9_][A-Za-z0-9._\/-]{0,199}$/,
@@ -358,6 +359,10 @@ export function agentLinks(b) {
       for (const v of items) if (!LINK_RX.commit.test(v)) throw new AgentError("commits has a bad entry: " + JSON.stringify(v.slice(0, 80)) + " (a commit hash, 7 to 40 hex)");
       out.commits = items;
     }
+  }
+  if (given("story")) {
+    if (b.story === null || b.story === "" || b.story === "none") out.story = null;
+    else { const ref = storyRef(b.story); if (!ref) throw new AgentError("story is a story's reference (owner/repo#12): " + JSON.stringify(String(b.story).slice(0, 80))); out.story = ref; }
   }
   if (given("fromMsg")) {
     if (b.fromMsg === null || b.fromMsg === "") out.fromMsg = null;

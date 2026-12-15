@@ -818,7 +818,7 @@ button.attach:disabled { opacity: .5; cursor: default; }
 @media (max-width: 600px) { .settings-panel { padding: 8px 14px 24px; } }
 .settings-head { display: flex; align-items: center; justify-content: space-between; }
 .settings-head h2 { font-size: 16px; margin: 8px 0; }
-/* to-do #761: the tabs under the title (Component.SettingsTab), like the other Night Roll apps' Settings: one chip per
+/* to-do #761: the tabs under the title (Component.SettingsTab), like his other apps' Settings: one chip per
    tab, the open one filled; they wrap onto a second row when they do not fit (a phone, the larger text sizes), so
    every tab is always in sight. A tab with one section keeps a readable width rather than stretching across the page */
 .settings-tabs { display: flex; flex-wrap: wrap; gap: 8px; margin: 4px 0 12px; }

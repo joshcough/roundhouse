@@ -1,4 +1,4 @@
--- | Settings' tabs (to-do #761, msg #900: "too much crammed into one"; the other Night Roll apps' Settings have tabs):
+-- | Settings' tabs (to-do #761, msg #900: "too much crammed into one"; his other apps' Settings have tabs):
 -- | a row of tab chips under the title and one short page per tab. Each section of Component.Settings belongs to one
 -- | tab (`sectionTab`); a tab with no section on this device (Notifications in a browser) is not drawn. The tab open
 -- | last comes back (localStorage `board.settingsTab`).

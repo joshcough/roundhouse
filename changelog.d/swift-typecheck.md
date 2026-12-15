@@ -1,0 +1,1 @@
+- Swift builds are faster: the To-do graph's box (about 11 s to type-check), a To-do row (1.1 s), the text-size buttons, the lanes bar buttons and the Agents tabs are split into smaller typed pieces, so no view body takes over 200 ms to type-check (to-do #286). Nothing on screen changes.

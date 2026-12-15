@@ -328,32 +328,63 @@ struct TodoGraphBox: View {
         return node.problem ?? node.status ?? ""
     }
 
+    /// Ready to start: bright with the accent edge.
+    private var ready: Bool { node.isTodo && !node.isBlocked && !node.isDone }
+    private var symbolColor: Color {
+        if problem { return Color.orange }
+        if ready { return theme.accent ?? .accentColor }
+        return dim
+    }
+    private var backdrop: AnyShapeStyle { theme.background.map { AnyShapeStyle($0) } ?? AnyShapeStyle(.background) }
+    private var stroke: StrokeStyle {
+        let width: CGFloat = problem || ready ? 1.5 : 1
+        let dash: [CGFloat] = node.isBlocked ? [4, 3] : []
+        return StrokeStyle(lineWidth: width, dash: dash)
+    }
+    private var boxOpacity: Double {
+        if node.isDone { return 0.45 }
+        if node.isBlocked { return 0.62 }
+        return 1
+    }
+    private var label: String {
+        let id: String = node.todo.map { " #\($0)" } ?? ""
+        return kind + id + ", " + title
+    }
+
+    private var header: some View {
+        HStack(spacing: 4) {
+            Image(systemName: symbol).font(.system(size: 11, weight: .semibold)).foregroundStyle(symbolColor)
+            Text(kind).font(.system(size: 11, weight: .semibold)).lineLimit(1)
+            Spacer(minLength: 2)
+            Text(right).font(.system(size: 11).monospacedDigit()).foregroundStyle(problem ? Color.orange : dim).lineLimit(1)
+        }
+    }
+
+    private var content: some View {
+        VStack(alignment: .leading, spacing: 3) {
+            header
+            Text(title).font(.system(size: 13)).lineLimit(2).multilineTextAlignment(.leading)
+                .strikethrough(node.isDone, color: dim)
+                .frame(maxWidth: .infinity, alignment: .leading)
+            Spacer(minLength: 0)
+        }
+    }
+
     var body: some View {
-        Button(action: tap) {
-            VStack(alignment: .leading, spacing: 3) {
-                HStack(spacing: 4) {
-                    Image(systemName: symbol).font(.system(size: 11, weight: .semibold))
-                        .foregroundStyle(problem ? Color.orange : node.isTodo && !node.isBlocked && !node.isDone ? (theme.accent ?? .accentColor) : dim)
-                    Text(kind).font(.system(size: 11, weight: .semibold)).lineLimit(1)
-                    Spacer(minLength: 2)
-                    Text(right).font(.system(size: 11).monospacedDigit()).foregroundStyle(problem ? Color.orange : dim).lineLimit(1)
-                }
-                Text(title).font(.system(size: 13)).lineLimit(2).multilineTextAlignment(.leading)
-                    .strikethrough(node.isDone, color: dim)
-                    .frame(maxWidth: .infinity, alignment: .leading)
-                Spacer(minLength: 0)
-            }
-            .padding(.horizontal, 9).padding(.vertical, 7)
-            .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
-            .background(theme.background.map { AnyShapeStyle($0) } ?? AnyShapeStyle(.background), in: RoundedRectangle(cornerRadius: 10))
-            .background(fill, in: RoundedRectangle(cornerRadius: 10))
-            .overlay(RoundedRectangle(cornerRadius: 10).stroke(edge, style: StrokeStyle(lineWidth: problem || (node.isTodo && !node.isBlocked && !node.isDone) ? 1.5 : 1, dash: node.isBlocked ? [4, 3] : [])))
-            .opacity(node.isDone ? 0.45 : node.isBlocked ? 0.62 : 1)
-            .contentShape(RoundedRectangle(cornerRadius: 10))
+        let shape = RoundedRectangle(cornerRadius: 10)
+        return Button(action: tap) {
+            content
+                .padding(.horizontal, 9).padding(.vertical, 7)
+                .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
+                .background(backdrop, in: shape)
+                .background(fill, in: shape)
+                .overlay(shape.stroke(edge, style: stroke))
+                .opacity(boxOpacity)
+                .contentShape(shape)
         }
         .buttonStyle(.plain)
         .accessibilityIdentifier(TodoGraphID.node(node.id))
-        .accessibilityLabel(kind + (node.todo.map { " #\($0)" } ?? "") + ", " + title)
+        .accessibilityLabel(label)
         .accessibilityValue(status)
     }
 }

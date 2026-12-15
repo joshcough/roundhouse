@@ -187,13 +187,19 @@ render p =
     Mine x ->
       HH.div [ cls [ "bubble", "mine" ], testId ("ai.chat.msg." <> show x.id) ]
         [ quote ("ai.chat.msg." <> show x.id) x.replyTo
-        , if x.text == "" then HH.text "" else HH.div [ cls [ "text" ] ] (segments x.text >>= \sg -> case sg of
-              Words w -> map piece (pieces w)
-              Data d -> [ Markdown.dataBlock d ])
+        , if x.text == "" then HH.text ""
+          else HH.div [ cls [ "text" ] ]
+            ( segments x.text >>= \sg -> case sg of
+                Words w -> map piece (pieces w)
+                Data d -> [ Markdown.dataBlock d ]
+            )
         , if null x.shots then HH.text "" else HH.div [ cls [ "pics" ], testId ("ai.chat.msg." <> show x.id <> ".pics") ] (map (picture p.images p.zoomed "Your picture") x.shots)
         , HH.div [ cls [ "meta" ] ]
             [ replyBtn ("ai.chat.msg." <> show x.id) "Reply to your message" (Mine x)
             , time ("ai.chat.msg." <> show x.id) x.at x.full
+            , case x.origin of -- to-do #340: where he sent it from (iPad, iPhone, Web, Mac app, Mac terminal); none on an older row
+                Just o | o /= "" -> HH.span [ cls [ "origin" ], HP.title ("Sent from " <> o), testId ("ai.chat.msg." <> show x.id <> ".origin") ] [ HH.text o ]
+                _ -> HH.text ""
             , HH.span [ cls [ "mono" ] ] [ HH.text ("#" <> show x.id) ]
             , case x.tick of
                 Just t -> let k = tickLook t in HH.span [ cls [ "tick", k.cls ], HP.attr (HH.AttrName "aria-label") k.label, HP.title k.label, testId ("ai.chat.tick." <> show x.id) ] [ HH.text k.text ]

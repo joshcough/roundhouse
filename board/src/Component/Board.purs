@@ -16,8 +16,9 @@ import Control.Alt ((<|>))
 import Bridge.Api (ApiError(..), errorText, forgetToken)
 import Bridge.Native as Native
 import Bridge.NativeHelpers (attachMessage, cardsMessage, decodeAttachEvent, decodeNativeEvent, dictationMessage)
-import Data.Argonaut.Core (Json, fromBoolean, fromString)
-import Bridge.MonadBridge (class MonadBridge, answerCard, decideCard, dismissTodo, phoneForget, phonePair, bridgeSettingsSave, bridgeRestart, dropImageUrl, getImageUrl, getJson, reactNote, priorityTodo, reportWrong, stepTodo, sendMessage, sendReply, sendReplyTo, seenTodo, seenTodos, tickTodo, uploadShot)
+import Data.Argonaut.Core (Json, fromBoolean, fromObject, fromString)
+import Foreign.Object as O
+import Bridge.MonadBridge (class MonadBridge, watcherPost, answerCard, decideCard, dismissTodo, phoneForget, phonePair, bridgeSettingsSave, bridgeRestart, dropImageUrl, getImageUrl, getJson, reactNote, priorityTodo, reportWrong, stepTodo, sendMessage, sendReply, sendReplyTo, seenTodo, seenTodos, tickTodo, uploadShot)
 import Component.ShotHelpers (Shot, canSendWith, outgoing, ready, room, tooMany)
 import Utils.Pictures as Pictures
 import Web.File.File (File)
@@ -30,7 +31,7 @@ import Bridge.Types.Agent (Agent, decodeAgentsPage, finishTime)
 import Bridge.Types.Change (Change, decodeChangesPage)
 import Bridge.Types.Graph (Graph, Node, decodeGraph)
 import Bridge.Types.Jira (decodeJiraPage)
-import Bridge.Types.Watcher (Watcher, decodeWatchers)
+import Bridge.Types.Watcher (Watcher, WatchersPage, decodeWatchers, decodeWatchersPage)
 import Component.WatchersHelpers (watchersDue)
 import Component.JiraHelpers (JiraState, applyPage, availableLanes, jiraAvailable, jiraDue, jiraPath, jiraTab, noJira)
 import Component.JiraPanel as JiraPanel
@@ -43,7 +44,7 @@ import Bridge.Types.Thread (ThreadRow, decodeThread)
 import Bridge.Types.Todo (Todo, TodoCounts, canTick, decodeTodo, decodeTodosPage, handActions, stepAt)
 import CSS.Class (cls, clsIf)
 import Component.Action (Action(..))
-import Component.AgentsHelpers (WorkView, addHidden, finishedRows, hiddenRows, isHidden, kept, kindOf, merge, parseHidden, parseKinds, removeHidden, showHidden, showKinds, toggleKind, workRows)
+import Component.AgentsHelpers (WorkView, addHidden, finishedRows, hiddenRows, isHidden, kept, kindOf, merge, migrateWatchersFold, parseHidden, parseKinds, removeHidden, showHidden, showKinds, toggleKind, workRows)
 import Component.AgentsPanel as AgentsPanel
 import Component.BoardHelpers (ChatKey(..), Pane(..), Poll(..), Problem(..), View, ViewIn, boardView, chatKey, grip, gripDrag, lanePane, nextPolls, paneLane, paneName, paneSlug, parsePane, parseRoute, pastSlop, problemNotice, startProblem, tabAfterHide, tokenProblem)
 import Component.Lanes (Dir(..), Lane(..), Layout, capacity, graphLanes, graphOn, hide, keyStep, laneName, laneSlug, move, resetWidth, setGraph, showLane)
@@ -188,6 +189,7 @@ type State =
   , newPill :: Boolean
   , filter :: String
   , filterOpen :: Boolean
+  , finishedSearch :: String -- to-do #343
   , cursor :: Maybe String
   , flash :: Maybe String
   , keysOpen :: Boolean
@@ -276,8 +278,10 @@ type State =
   , jira :: JiraState -- docs/plans/2026-12-10-jira.md: GET /v1/jira (the lane is offered only when configured)
   , jiraPick :: Maybe String -- the Jira lane's list chip (Nothing: All), saved as board.jiraList
   , jiraPending :: Boolean -- #/jira asked for before the bridge said it has Jira: selected once it does
-  , watchers :: Array Watcher -- to-do #480: GET /v1/watchers, the Work view's Watchers line (the Mac's board only)
+  , watchers :: Array Watcher -- to-do #480: GET /v1/watchers, the Work view's Watchers line (both boards)
   , watchersAt :: Maybe Number -- when it was last asked (once a minute)
+  , watcherPage :: Maybe WatchersPage -- Settings > Watchers (to-do #483): GET /v1/watchers?settings=1, read when the sheet opens
+  , watcherError :: Maybe String
   }
 
 component :: forall q o m. MonadAff m => MonadBridge m => H.Component q Input o m
@@ -351,6 +355,7 @@ initialState i =
   , newPill: false
   , filter: ""
   , filterOpen: false
+  , finishedSearch: ""
   , cursor: Nothing
   , flash: Nothing
   , keysOpen: false
@@ -428,6 +433,8 @@ initialState i =
   , jiraPending: false
   , watchers: []
   , watchersAt: Nothing
+  , watcherPage: Nothing
+  , watcherError: Nothing
   }
 
 -- ---------------------------------------------------------------- render
@@ -505,7 +512,7 @@ header s =
 
 -- | The header's gear and the Settings sheet (Component.Settings): what they draw from the state.
 settingsView :: State -> Settings.SettingsView
-settingsView s = { phone: s.status >>= _.phone, phoneQr: s.phoneQr, phoneError: s.phoneError, open: s.settingsOpen, bridge: s.bridge, bridgeError: s.bridgeError, bridgeUrl: s.bridgeUrl, restarting: isJust s.bridgeRestarting, native: s.native, now: s.now, shell: s.shell, profileForm: s.profileForm, removing: s.removing }
+settingsView s = { phone: s.status >>= _.phone, phoneQr: s.phoneQr, phoneError: s.phoneError, open: s.settingsOpen, bridge: s.bridge, bridgeError: s.bridgeError, bridgeUrl: s.bridgeUrl, restarting: isJust s.bridgeRestarting, native: s.native, now: s.now, shell: s.shell, profileForm: s.profileForm, removing: s.removing, watchers: s.watcherPage, watchersError: s.watcherError }
 
 -- | The lane bar: one chip per lane, always all four in the same place (on = on screen). A chip SHOWS its lane
 -- | (un-hidden, and it takes the last place when not all fit). When every shown lane fits, a chip whose lane is on
@@ -820,7 +827,7 @@ refsOf :: State -> RefCtx
 refsOf s = refCtx s.todosLoaded s.todos s.changesLoaded s.changes
 
 agentsProps :: State -> AgentsPanel.Props
-agentsProps s = { refs: refsOf s, agents: workRows s.showSystem s.agents.agents, work: s.work { reveal = s.work.reveal && not (null (hiddenRows s.work (workRows s.showSystem s.agents.agents))) }, tab: s.agentsTab, finished: finishedOf s, olderMore: s.olderMore, now: s.now, tz: s.tz, filter: if s.tab == Agents then s.filter else "", cursor: s.cursor, flash: s.flash, loaded: s.agentsLoaded, open: s.openAgents, images: s.images, zoomed: s.zoomed, changes: s.changes, todos: s.todos, wrongAsk: s.wrongAsk, wrongSending: s.wrongSending, wrongNote: s.wrongNote }
+agentsProps s = { refs: refsOf s, agents: workRows s.showSystem s.agents.agents, work: s.work { reveal = s.work.reveal && not (null (hiddenRows s.work (workRows s.showSystem s.agents.agents))) }, tab: s.agentsTab, finished: finishedOf s, olderMore: s.olderMore, now: s.now, tz: s.tz, filter: if s.tab == Agents then s.filter else "", search: s.finishedSearch, cursor: s.cursor, flash: s.flash, loaded: s.agentsLoaded, open: s.openAgents, images: s.images, zoomed: s.zoomed, changes: s.changes, todos: s.todos, wrongAsk: s.wrongAsk, wrongSending: s.wrongSending, wrongNote: s.wrongNote }
 
 -- | The Finished tab's number: the bridge's count (without system jobs unless they are shown), else an older bridge's total.
 finishedOf :: State -> Maybe Int
@@ -920,8 +927,14 @@ handleAction = case _ of
     jl <- liftEffect (Prefs.get "jiraList")
     bf <- liftEffect (Prefs.get "blockedFolded")
     sysJobs <- liftEffect (Prefs.get "systemJobs")
+    wFolded <- liftEffect (Prefs.get "watchersFolded")
     kindsOff <- liftEffect (Prefs.get "workKindsOff")
     hiddenLabels <- liftEffect (Prefs.get "workHidden")
+    -- msg #681: the old Watchers fold is the Watchers pill now; read once, then gone
+    let kindsOff0 = migrateWatchersFold wFolded (parseKinds (fromMaybe "" kindsOff))
+    when (isJust wFolded) do
+      liftEffect (Prefs.set "workKindsOff" (showKinds kindsOff0))
+      liftEffect (Prefs.remove "watchersFolded")
     ot <- liftEffect (Prefs.get "openTodos")
     draft <- liftEffect (Prefs.get "draft")
     appBarHidden <- liftEffect (Prefs.get "appBarHidden")
@@ -947,7 +960,7 @@ handleAction = case _ of
       , jiraPick = jl
       , blockedFolded = bf == Just "1"
       , showSystem = sysJobs == Just "1"
-      , work = { kindsOff: parseKinds (fromMaybe "" kindsOff), hidden: parseHidden (fromMaybe "" hiddenLabels), reveal: false }
+      , work = { kindsOff: kindsOff0, hidden: parseHidden (fromMaybe "" hiddenLabels), reveal: false }
       , openTodos = catMaybes (map Int.fromString (split (Pattern ",") (fromMaybe "" ot)))
       , draft = fromMaybe "" draft
       , appBarHidden = fromMaybe "" appBarHidden
@@ -996,11 +1009,11 @@ handleAction = case _ of
     s <- H.get
     when (s.problem == Nothing || s.problem == Just AppToken) do -- the app's token is fixed in its Settings: keep asking (backed off)
       let polls = nextPolls { visible: s.visible, failures: s.failures, lastRound: s.lastRound, agentsAllAt: s.agentsAllAt, todosLast: s.todosLast, changesHint: s.changesHint, changesSeen: s.changesSeen, changesAt: s.changesAt, graphOn: todoGraphOn s, graphLast: s.graphLast } s.now
-      unless (null polls) (round (polls <> (if jiraDue s.jira s.now then [ PollJira ] else []) <> (if not s.native && watchersDue s.watchersAt s.now then [ PollWatchers ] else [])))
+      unless (null polls) (round (polls <> (if jiraDue s.jira s.now then [ PollJira ] else []) <> (if watchersDue s.watchersAt s.now then [ PollWatchers ] else [])))
   RefreshNow -> do
     clock
     s <- H.get
-    round ([ PollAgentsAll, PollTodos, PollStatus, PollThread, PollChanges, PollJira ] <> (if todoGraphOn s then [ PollGraph ] else []) <> (if s.native then [] else [ PollWatchers ]))
+    round ([ PollAgentsAll, PollTodos, PollStatus, PollThread, PollChanges, PollJira ] <> (if todoGraphOn s then [ PollGraph ] else []) <> [ PollWatchers ])
   Visibility -> do
     vis <- liftEffect (window >>= Window.document >>= HTMLDocument.visibilityState)
     H.modify_ _ { visible = vis == Visible }
@@ -1182,6 +1195,7 @@ handleAction = case _ of
       s <- H.get
       let v = viewOf s
       for_ (findIndex (_ == lanePane l) v.panes >>= index v.widths) \w -> setLayout true (dragWidths s l (w + d))
+  FinishedSearch q -> H.modify_ _ { finishedSearch = q, cursor = Nothing }
   AgentsTab t -> do
     H.modify_ _ { agentsTab = t, cursor = Nothing }
     liftEffect (Prefs.set "agentsTab" t)
@@ -1480,7 +1494,7 @@ handleAction = case _ of
     open <- H.gets (not <<< _.settingsOpen)
     H.modify_ _ { settingsOpen = open, keysOpen = false, profileForm = Nothing, removing = Nothing }
     liftEffect (focusById (if open then "settings-close" else "settings-btn"))
-    when open (handleAction BridgeLoad)
+    when open (handleAction BridgeLoad *> handleAction WatchersLoad)
     unless open settingsClosed
   BridgeLoad -> do
     r <- getJson "../v1/bridge/settings"
@@ -1489,6 +1503,21 @@ handleAction = case _ of
       Right Nothing -> H.modify_ _ { bridgeError = Just "the bridge's settings were not understood" }
       Left Missing -> H.modify_ _ { bridge = Nothing } -- an older bridge: no Bridge settings
       Left e -> H.modify_ \st -> if isJust st.bridgeRestarting then st else st { bridgeError = Just (errorText e) }
+  WatchersLoad -> do
+    r <- getJson "../v1/watchers?settings=1"
+    case r <#> decodeWatchersPage of
+      Right (Just p) -> H.modify_ _ { watcherPage = Just p, watchers = p.watchers }
+      Right Nothing -> H.modify_ _ { watcherError = Just "the bridge's watchers were not understood" }
+      Left Missing -> H.modify_ _ { watcherPage = Nothing } -- an older bridge: no Watchers settings
+      Left e -> H.modify_ _ { watcherError = Just (errorText e) }
+  WatcherSet id patch -> do
+    r <- watcherPost id false patch
+    H.modify_ _ { watcherError = either (Just <<< errorText) (const Nothing) r }
+    handleAction WatchersLoad
+  WatcherRun id -> do
+    r <- watcherPost id true (fromObject O.empty)
+    H.modify_ _ { watcherError = either (Just <<< errorText) (const Nothing) r }
+    handleAction WatchersLoad
   BridgeToggle key on -> bridgeSave key (fromBoolean on)
   BridgeSeconds key n -> bridgeSave key (J.fromNumber (toNumber n))
   BridgeUrlInput t -> H.modify_ _ { bridgeUrl = Just (joinWith "" (split (Pattern "\n") t)) } -- a textarea (to-do #327, the address in full): Return adds no line

@@ -151,7 +151,6 @@ test("worktreeCommitAt reads the worktree's reflog time (a linked worktree's git
 
 test("bridge: a worker silent past the limit gets ONE STALLED watcher row of the bridge's own kind", async t => {
   const dir = mkdtempSync(path.join(tmpdir(), "nr-stall-"));
-  t.after(() => rmSync(dir, {recursive: true, force: true, maxRetries: 10}));
   const st = path.join(dir, "jobs", "state");
   mkdirSync(st, {recursive: true});
   const old = Date.now() - 10 * MIN;
@@ -162,6 +161,9 @@ test("bridge: a worker silent past the limit gets ONE STALLED watcher row of the
   writeFileSync(path.join(st, "todos.json"), JSON.stringify({last: 1, next: 2, todos: []}));
   await startBridgeProc(t, {args: ["--jobs-dir", path.join(dir, "jobs"), "--no-claude"],
     env: {BRIDGE_UPSTREAMS: "none=http://127.0.0.1:9", BRIDGE_AGENTS_SWEEP_MS: "200", BRIDGE_STALL_SILENT_MS: "60000", BRIDGE_RECONCILE_MS: "3600000"}});
+  // after hooks run in the order they were added: the bridge (sweeping every 200 ms) is killed before its folder goes,
+  // or the removal races its writes (ENOTEMPTY)
+  t.after(() => rmSync(dir, {recursive: true, force: true, maxRetries: 10}));
   const rows = () => { try { return JSON.parse(readFileSync(path.join(st, "terminal.json"), "utf8")).msgs.filter(m => m.kind === "stalled"); } catch { return []; } };
   for (let i = 0; i < 50 && !rows().length; i++) await new Promise(r => setTimeout(r, 100));
   await new Promise(r => setTimeout(r, 1000)); // five more sweeps

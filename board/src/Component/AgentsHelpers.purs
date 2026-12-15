@@ -7,6 +7,7 @@ module Component.AgentsHelpers
   , order
   , nowRows
   , finishedRows
+  , finishedMatch
   , inGroup
   , line
   , atText
@@ -32,6 +33,8 @@ module Component.AgentsHelpers
   , hiddenRows
   , kindCount
   , toggleKind
+  , pillKinds
+  , migrateWatchersFold
   , parseKinds
   , showKinds
   , parseHidden
@@ -62,7 +65,7 @@ import Data.String as S
 import Data.Array (all, any, catMaybes, concatMap, foldl, dropWhile, elem, filter, find, findIndex, fromFoldable, last, length, mapMaybe, mapWithIndex, modifyAt, nub, null, snoc, sortBy, takeEnd, uncons)
 import Data.Map as M
 import Data.Maybe (Maybe(..), fromMaybe, maybe)
-import Data.String (Pattern(..), Replacement(..), contains, joinWith, replaceAll, split, stripPrefix)
+import Data.String (Pattern(..), Replacement(..), contains, joinWith, replaceAll, split, stripPrefix, toLower, trim)
 import Data.String.CodeUnits (toCharArray)
 import Data.String.CodeUnits as SCU
 import Data.Tuple (Tuple(..))
@@ -86,6 +89,11 @@ type WorkView = { kindsOff :: Array String, hidden :: Array String, reveal :: Bo
 kinds :: Array String
 kinds = [ "agent", "job", "service" ]
 
+-- | The Work bar's pills, in order: the row kinds, then Watchers (msg #681: the scheduled jobs, toggled and kept in
+-- | board.workKindsOff like the rest; no Work row is ever of this kind).
+pillKinds :: Array String
+pillKinds = kinds <> [ "watcher" ]
+
 kindOf :: Agent -> String
 kindOf a = if a.worker == "workflow" then "job" else a.worker
 
@@ -93,6 +101,7 @@ kindName :: String -> String
 kindName = case _ of
   "job" -> "Jobs"
   "service" -> "Services"
+  "watcher" -> "Watchers"
   _ -> "Agents"
 
 -- | A hide rule's key: the label lowercased and trimmed, every run of digits one "#" ("Waiting 30 s" hides
@@ -145,15 +154,19 @@ toggleKind k off =
   let
     next = if elem k off then filter (_ /= k) off else nub (off <> [ k ])
   in
-    if all (\x -> elem x next) kinds then [] else filter (\x -> elem x next) kinds
+    if all (\x -> elem x next) pillKinds then [] else filter (\x -> elem x next) pillKinds
 
--- | board.workKindsOff: a comma list of the kinds turned off; unknown words dropped, all three read as none.
+-- | board.workKindsOff: a comma list of the pills turned off; unknown words dropped, all four read as none.
 parseKinds :: String -> Array String
 parseKinds t =
   let
-    off = filter (\k -> elem k (split (Pattern ",") t)) kinds
+    off = filter (\k -> elem k (split (Pattern ",") t)) pillKinds
   in
-    if length off == length kinds then [] else off
+    if length off == length pillKinds then [] else off
+
+-- | The old Watchers fold (board.watchersFolded, to-do #510) read into the pills once: folded is the Watchers pill off.
+migrateWatchersFold :: Maybe String -> Array String -> Array String
+migrateWatchersFold folded off = if folded == Just "1" && not (elem "watcher" off) then toggleKind "watcher" off else off
 
 showKinds :: Array String -> String
 showKinds = joinWith ","
@@ -274,6 +287,16 @@ order = sortBy cmp
     | isFinished a /= isFinished b = if isFinished a then GT else LT
     | isFinished a = compare (install a) (install b) <> compare (finishTime b) (finishTime a) <> compare a.id b.id
     | otherwise = compare a.show.rank b.show.rank <> compare b.startedAt a.startedAt <> compare a.id b.id
+
+-- | Work › Finished's search box (to-do #343): a plain substring, any case, of the row's title, report, worktree, branch,
+-- | id or its change (its id, its ref "#41" or "!69", its title from GET /v1/changes). "" matches every row.
+finishedMatch :: Array Change -> String -> Agent -> Boolean
+finishedMatch changes q a
+  | trim q == "" = true
+  | otherwise = contains (Pattern (toLower (trim q))) (toLower (joinWith "\n" hay))
+      where
+      c = a.change >>= \id -> find (\x -> x.id == id) changes
+      hay = [ a.label, a.id ] <> catMaybes [ a.report, a.worktree, a.branch, a.change, _.ref <$> c, _.title <$> c ]
 
 nowRows :: Array Agent -> Array Agent
 nowRows = filter (not <<< isFinished)

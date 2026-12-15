@@ -155,14 +155,18 @@ final class BoardShellUITests: XCTestCase {
                       "Settings opens on Connection (to-do #544)")
         XCTAssertTrue(webText(app, "My Mac").waitForExistence(timeout: 10), "the connection there was became the first profile")
         webButton(app, "Add profile").tap()
-        XCTAssertTrue(webButton(app, "Relay (scan QR)").waitForExistence(timeout: 5))
-        webButton(app, "Direct address").tap()
-        let name = webField(app, "Home"), url = webField(app, "https://your-mac.tailnet.ts.net:8787")
+        // to-do #837: one sheet, the relay ticked by default; off, it is a profile by address alone
+        XCTAssertTrue(webButton(app, "Add and scan the code").waitForExistence(timeout: 5))
+        let name = webField(app, "Like Home or Work"), url = webField(app, "http://192.168.1.20:8788")
         XCTAssertTrue(name.waitForExistence(timeout: 5))
         name.tap(); name.typeText("Home")
         url.tap(); url.typeText(stub.url)
+        let relay = app.webViews.staticTexts.matching(NSPredicate(format: "label == %@", "Pair through the relay")).firstMatch
+        XCTAssertTrue(relay.exists, "Pair through the relay")
+        relay.tap()   // its label: the tick goes off
+        XCTAssertTrue(webButton(app, "Add").waitForExistence(timeout: 5), "no relay: Add alone")
         save("profiles-settings")
-        webButton(app, "Add and use").tap()
+        webButton(app, "Add").tap()
         let chip = webButton(app, "Profile Home. Switch in Settings")
         XCTAssertTrue(chip.waitForExistence(timeout: 20), "two profiles: the board's chip names the live one")
         chip.tap()

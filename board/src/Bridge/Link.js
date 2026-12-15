@@ -527,7 +527,7 @@ export function installShell({win = globalThis, store = null, storage = globalTh
     const list = (await st.all().catch(() => [])).sort((a, b) => a.pairedAt - b.pairedAt);
     emit({kind: "shell", paste: true, admin: false, prefs: [], note, active: active ? active.id : "this",
       profiles: [{id: "this", name: "This Mac", kind: "this", summary: "The bridge that served this page", url: "", hasToken: false, paired: false},
-        ...list.map(p => ({id: p.id, name: p.name, kind: p.kind, summary: (p.kind === "direct" ? "Direct · " + host(p.address) : "Relay · " + host(p.relay)) + " · code " + p.code, url: p.kind === "direct" ? p.address : "", hasToken: false, paired: true}))]});
+        ...list.map(p => ({id: p.id, name: p.name, kind: p.kind, summary: (p.kind === "direct" ? "Direct · " + host(p.address) : "Relay · " + host(p.relay)) + " · code " + p.code, url: p.kind === "direct" ? p.address : "", hasToken: false, paired: true, relay: p.kind === "direct" ? "" : host(p.relay)}))]});
   }
   const say = t => { note = t; return shell(); };
   // a new page load always (the same address with only its hash changed would not reload)

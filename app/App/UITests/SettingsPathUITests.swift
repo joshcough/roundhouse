@@ -54,8 +54,8 @@ final class SettingsPathUITests: XCTestCase {
         return UITestSupport.launch(seed, orientation: UIDevice.current.userInterfaceIdiom == .pad ? .landscapeLeft : .portrait)
     }
 
-    /// The path after the tidy: the gear, Connection's "Add this Mac's address", the address and Save; Road is then
-    /// Automatic on the same screen, with the address in the profile's line.
+    /// The path (to-do #837): the gear, Connection's profile card (Address: Not set, Relay: Paired), Edit, the address
+    /// and Save in the one sheet; the card then shows the address and says Automatic.
     func testARelayOnlyPhoneGetsItsMacsAddressAndGoesAutomatic() {
         let app = launchRelayOnly()
         XCTAssertTrue(app.id("shell.board").waitForExistence(timeout: 15), "the board shell")
@@ -66,26 +66,24 @@ final class SettingsPathUITests: XCTestCase {
         shot("after-1-main-screen")
         g.tap()
         XCTAssertTrue(webText(app, "CONNECTION").waitForExistence(timeout: 10) || webText(app, "Connection").exists, "Settings opens on Connection")
-        let relayOnly = webButton(app, "Relay only")
-        XCTAssertTrue(relayOnly.waitForExistence(timeout: 10), "the live profile's road, in Connection")
-        XCTAssertEqual(relayOnly.value as? String, "1", "Relay only is the road now")
-        let add = webButton(app, "Add this Mac's address")
-        XCTAssertTrue(add.exists, "a relay profile with no address offers one")
+        XCTAssertTrue(webText(app, "Not set").waitForExistence(timeout: 10), "the card says the address is not set")
+        XCTAssertTrue(webText(app, "The relay").exists, "and that its route is the relay")
+        XCTAssertFalse(webButton(app, "Relay only").exists, "no road picker on the page")
+        let edit = app.webViews.buttons.matching(NSPredicate(format: "label BEGINSWITH %@", "Edit ")).firstMatch
+        XCTAssertTrue(edit.exists, "the profile's Edit")
         shot("after-2-settings")
-        add.tap()
+        edit.tap()
         let field = app.webViews.descendants(matching: .any).matching(NSPredicate(format: "placeholderValue == %@", "http://192.168.1.20:8788")).firstMatch
         XCTAssertTrue(field.waitForExistence(timeout: 10), "the address field")
         field.tap()
         field.typeText(stub.url)
         shot("after-3-address")
         webButton(app, "Save").tap()
-        let line = webText(app, "Auto · 127.0.0.1")
+        let line = app.webViews.staticTexts.matching(NSPredicate(format: "label BEGINSWITH %@", "Automatic: the address when it answers")).firstMatch
         if !line.waitForExistence(timeout: 20) { shot("after-failed") }
-        XCTAssertTrue(line.exists, "the profile's line says Automatic, with the address")
-        let auto = webButton(app, "Automatic")
-        XCTAssertTrue(auto.waitForExistence(timeout: 10))
-        XCTAssertEqual(auto.value as? String, "1", "saving the first address set Road to Automatic")
-        XCTAssertFalse(webButton(app, "Add this Mac's address").exists, "no second offer")
+        XCTAssertTrue(line.exists, "saving the first address made it Automatic, and the card says so")
+        XCTAssertTrue(webText(app, stub.url).exists, "the card shows the address")
+        XCTAssertFalse(webText(app, "Not set").exists, "both are set")
         shot("after-4-automatic")
     }
 }

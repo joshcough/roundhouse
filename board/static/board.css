@@ -839,7 +839,7 @@ button.attach:disabled { opacity: .5; cursor: default; }
 .settings-tab { position: relative; font-size: 13px; font-weight: 600; border-radius: 10px; padding: 6px 14px; color: var(--text); white-space: nowrap; }
 .settings-tab.on { border-color: var(--accent); background: var(--accent); color: #fff; }
 .settings-tab .tab-dot { top: -3px; right: -3px; border-color: var(--bg); }
-@media (pointer: coarse) { .settings-tab { min-height: 44px; } }
+@media (pointer: coarse) { .settings-tab, .settings-head .chip { min-height: 44px; } }
 .settings-section:only-child { max-width: 720px; }
 /* to-do #760: Text size, the first thing on General. Every px text size in this file is multiplied by --ts in the served copy
    (board/tools/text-scale.mjs; <html> carries --ts, Utils.TextSize), so text grows and px boxes stay; the graph's
@@ -916,23 +916,49 @@ svg.graph { zoom: var(--ts, 1); }
 .bridge-more { margin: 12px 0 0; font-size: 13px; }
 .bridge-more summary { cursor: pointer; color: var(--dim); }
 .bridge-ro { margin: 4px 0 0; overflow-wrap: anywhere; }
-/* to-do #352: Settings, Profiles (first): one row per bridge, the live one marked; its form under it; the header chip */
-.settings-profile { border: 1px solid var(--grid); border-radius: 8px; padding: 8px 10px; margin: 0 0 8px; }
+/* to-do #352, #837: Settings, Connection: one card per profile (a Mac), the live one edged in accent and badged; each
+   says its address, its relay and which one it uses in the same three rows (label left, value right, wrapping) */
+.settings-profile { background: var(--panel); border: 1px solid var(--grid); border-radius: 10px; padding: 12px; margin: 0 0 12px; }
 .settings-profile.live { border-color: var(--accent); }
-/* to-do #544: the live profile's road, three buttons; the chosen one in accent (a control, not the brand) */
-.settings-road { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; margin: 4px 0 2px; }
+.profile-badge { font-size: 12px; font-weight: 600; color: var(--gold); border: 1px solid var(--gold); border-radius: 999px; padding: 1px 8px; white-space: nowrap; }
+.profile-facts { display: grid; grid-template-columns: max-content minmax(0, 1fr); gap: 4px 12px; margin: 0 0 12px; }
+.profile-fact { display: contents; }
+.profile-fact dt { color: var(--dim); }
+.profile-fact dd { margin: 0; min-width: 0; overflow-wrap: anywhere; }
+.profile-plain { margin: 0 0 12px; }
+/* the one sheet that adds or edits a profile: over the Settings page, scrolling by itself when it is taller than the
+   window (a phone with the keyboard up, the larger text sizes) */
+.profile-sheet-back { position: fixed; inset: 0; z-index: 70; background: rgba(13, 17, 32, .8); overflow-y: auto; display: flex; align-items: flex-start; justify-content: center; padding: 24px 12px; }
+.profile-sheet { width: min(560px, 100%); background: var(--panel); border: 1px solid var(--grid); border-radius: 12px; padding: 16px; display: flex; flex-direction: column; gap: 12px; }
+.settings-section .profile-sheet h3 { margin: 0; font-size: 17px; color: var(--text); letter-spacing: 0; text-transform: none; }
+.profile-sheet > p { margin: 0; }
+.profile-group { border-top: 1px solid var(--grid); padding-top: 12px; display: flex; flex-direction: column; gap: 8px; }
+.profile-group h4 { margin: 0; font-size: 14px; font-weight: 600; }
+.profile-group .settings-line, .profile-help { margin: 0; }
+.profile-help { font-size: 13px; }
+.profile-sheet .profile-problem { margin: 0; }
+.profile-sheet input[type=checkbox] { accent-color: var(--accent); }
+.settings-profile .profile-note { margin: 12px 0 0; }
+.profile-sheet-actions { border-top: 1px solid var(--grid); padding-top: 12px; }
+/* which one to use, folded away: three buttons, the chosen one in accent (a control, not the brand) */
+.profile-road { border-top: 1px solid var(--grid); padding-top: 12px; }
+.profile-road summary { cursor: pointer; }
+.profile-road[open] summary { margin: 0 0 8px; }
+.settings-road { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; margin: 0 0 8px; }
 .settings-road .chip.on { border-color: var(--accent); background: var(--accent); color: #fff; }
+/* the Mac's paired devices on another device (to-do #837): one line that opens */
+.settings-devices summary { cursor: pointer; margin: 0 0 8px; }
+@media (pointer: coarse) { .profile-road summary, .settings-devices summary { min-height: 44px; display: flex; align-items: center; } .profile-road summary::before, .settings-devices summary::before { content: "▸"; margin-right: 8px; color: var(--dim); } .profile-road[open] summary::before, .settings-devices[open] summary::before { content: "▾"; } }
 /* the pairing code as text under the QR (to-do #351): selectable, wraps anywhere, Copy beside it */
 .settings-pairtext { display: flex; gap: 8px; align-items: flex-start; margin: 8px 0 4px; max-width: 420px; }
 .settings-pairtext-code { flex: 1; min-width: 0; font-size: 12px; word-break: break-all; user-select: all; padding: 6px 8px; border: 1px solid var(--grid); border-radius: 6px; }
-.settings-profile-head { display: flex; flex-direction: column; gap: 2px; margin: 0 0 6px; overflow-wrap: anywhere; }
-.settings-profile-name { font-weight: 600; }
-.settings-form { display: flex; flex-direction: column; gap: 8px; margin: 8px 0 0; }
+.settings-profile-head { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; margin: 0 0 8px; overflow-wrap: anywhere; }
+.settings-profile-name { font-weight: 600; font-size: 15px; }
 .settings-field { display: flex; flex-direction: column; gap: 4px; }
 .settings-field input { background: var(--panel2); color: var(--text); border: 1px solid var(--grid); border-radius: 6px; padding: 6px 8px; min-width: 0; }
 .chip.danger { color: var(--bad); border-color: var(--bad); }
 .profile-chip { max-width: 160px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-@media (pointer: coarse) { .settings-actions .chip, .settings-actions .send, .settings-road .chip, .profile-chip, .settings-field input { min-height: 44px; } }
+@media (pointer: coarse) { .settings-actions .chip, .settings-actions .send, .settings-road .chip, .settings-device .chip, .profile-chip, .settings-field input { min-height: 44px; } .profile-sheet .bridge-bool { min-height: 44px; align-items: center; } }
 /* to-do #405: a job sits under the worker that started it; identical waits fold into one row */
 .row.child { margin-left: 1.4em; border-left: 2px solid var(--line, rgba(127,127,127,.3)); padding-left: .6em; }
 .row.folded .row-head .title { font-weight: 600; }

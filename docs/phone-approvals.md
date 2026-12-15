@@ -197,7 +197,9 @@ The other apps built on BridgeChat use the same relay with their own pairing: `A
 PhoneLink (its own Keychain entry, so each app on a device is its own paired device) and its profiles, `AppRelay.install()`
 at launch puts every `BridgeClient` call on the live profile's road, and `BridgeConnectionView` is the one settings block
 every app shows: the profiles, **Add profile** → **Pair through relay (scan QR)** or **Direct address**, for a paired
-profile its **Road** and the road in use now, and for a relay profile its pairing line and the scan sheet. Their native
+profile its **Road** and the road in use now, and for a relay profile its pairing line and the scan sheet. (Roundhouse
+itself shows the board's Settings instead: a card per profile with its address and its relay, and one sheet to add or
+edit one.) Their native
 chat window goes through the relay too:
 
 - **A chat turn** (`POST /v1/chat/completions`). The relay carries no stream, so through it the bridge answers at once,

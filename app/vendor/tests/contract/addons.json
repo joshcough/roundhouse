@@ -1,0 +1,553 @@
+{
+ "note": "GET /v1/addons in each state, made by tests/addons-install.test.mjs from the fixture add-on (ADDONS_CONTRACT_WRITE=1 rewrites it); read by board/test/Test/AddonsSpec.purs. sizes: [bytes, the words for them].",
+ "sizes": [
+  [
+   3000000000,
+   "3 GB"
+  ],
+  [
+   1240000000,
+   "1.2 GB"
+  ],
+  [
+   16000000000,
+   "16 GB"
+  ],
+  [
+   550000000,
+   "550 MB"
+  ],
+  [
+   2300000000,
+   "2.3 GB"
+  ],
+  [
+   1000,
+   "1 KB"
+  ],
+  [
+   0,
+   "0 KB"
+  ]
+ ],
+ "pages": {
+  "notInstalled": {
+   "editable": true,
+   "addons": [
+    {
+     "id": "echo",
+     "name": "Echo",
+     "about": "The tests' add-on: answers what it was sent.",
+     "version": "1.0.0",
+     "source": "path",
+     "state": "not-installed",
+     "on": true,
+     "loaded": true,
+     "routes": [
+      "/v1/echo"
+     ],
+     "download": {
+      "bytes": 4096,
+      "words": "one small file"
+     },
+     "assets": [
+      {
+       "id": "model",
+       "label": "Echo model",
+       "present": false,
+       "bytes": 0
+      }
+     ],
+     "bytes": 0,
+     "freeBytes": 212000000000,
+     "settings": [
+      {
+       "key": "loud",
+       "label": "Answer in capitals",
+       "help": "The echo comes back in capital letters.",
+       "type": "bool",
+       "value": false,
+       "locked": false
+      },
+      {
+       "key": "keep",
+       "label": "Echoes kept",
+       "help": "",
+       "type": "choice",
+       "choices": [
+        0,
+        50
+       ],
+       "value": 0,
+       "locked": false
+      }
+     ],
+     "actions": [
+      "install"
+     ],
+     "error": null
+    }
+   ]
+  },
+  "installing": {
+   "editable": true,
+   "addons": [
+    {
+     "id": "echo",
+     "name": "Echo",
+     "about": "The tests' add-on: answers what it was sent.",
+     "version": "1.0.0",
+     "source": "path",
+     "state": "installing",
+     "on": true,
+     "loaded": true,
+     "routes": [
+      "/v1/echo"
+     ],
+     "download": {
+      "bytes": 4096,
+      "words": "one small file"
+     },
+     "assets": [
+      {
+       "id": "model",
+       "label": "Echo model",
+       "present": false,
+       "bytes": 0
+      }
+     ],
+     "bytes": 0,
+     "freeBytes": 212000000000,
+     "job": {
+      "action": "install",
+      "status": "running",
+      "step": "Downloading the model",
+      "pct": 0.25,
+      "started": 1797350000000
+     },
+     "settings": [
+      {
+       "key": "loud",
+       "label": "Answer in capitals",
+       "help": "The echo comes back in capital letters.",
+       "type": "bool",
+       "value": false,
+       "locked": false
+      },
+      {
+       "key": "keep",
+       "label": "Echoes kept",
+       "help": "",
+       "type": "choice",
+       "choices": [
+        0,
+        50
+       ],
+       "value": 0,
+       "locked": false
+      }
+     ],
+     "actions": [
+      "cancel"
+     ],
+     "error": null
+    }
+   ]
+  },
+  "cancelled": {
+   "editable": true,
+   "addons": [
+    {
+     "id": "echo",
+     "name": "Echo",
+     "about": "The tests' add-on: answers what it was sent.",
+     "version": "1.0.0",
+     "source": "path",
+     "state": "not-installed",
+     "on": true,
+     "loaded": true,
+     "routes": [
+      "/v1/echo"
+     ],
+     "download": {
+      "bytes": 4096,
+      "words": "one small file"
+     },
+     "assets": [
+      {
+       "id": "model",
+       "label": "Echo model",
+       "present": false,
+       "bytes": 0
+      }
+     ],
+     "bytes": 0,
+     "freeBytes": 212000000000,
+     "last": {
+      "action": "install",
+      "status": "cancelled",
+      "ended": 1797350000000,
+      "log": []
+     },
+     "settings": [
+      {
+       "key": "loud",
+       "label": "Answer in capitals",
+       "help": "The echo comes back in capital letters.",
+       "type": "bool",
+       "value": false,
+       "locked": false
+      },
+      {
+       "key": "keep",
+       "label": "Echoes kept",
+       "help": "",
+       "type": "choice",
+       "choices": [
+        0,
+        50
+       ],
+       "value": 0,
+       "locked": false
+      }
+     ],
+     "actions": [
+      "install"
+     ],
+     "error": null
+    }
+   ]
+  },
+  "failed": {
+   "editable": true,
+   "addons": [
+    {
+     "id": "echo",
+     "name": "Echo",
+     "about": "The tests' add-on: answers what it was sent.",
+     "version": "1.0.0",
+     "source": "path",
+     "state": "not-installed",
+     "on": true,
+     "loaded": true,
+     "routes": [
+      "/v1/echo"
+     ],
+     "download": {
+      "bytes": 4096,
+      "words": "one small file"
+     },
+     "assets": [
+      {
+       "id": "model",
+       "label": "Echo model",
+       "present": false,
+       "bytes": 0
+      }
+     ],
+     "bytes": 0,
+     "freeBytes": 212000000000,
+     "last": {
+      "action": "install",
+      "status": "error",
+      "error": "boom: the download broke (exit 3)",
+      "ended": 1797350000000,
+      "log": [
+       "starting",
+       "boom: the download broke"
+      ]
+     },
+     "settings": [
+      {
+       "key": "loud",
+       "label": "Answer in capitals",
+       "help": "The echo comes back in capital letters.",
+       "type": "bool",
+       "value": false,
+       "locked": false
+      },
+      {
+       "key": "keep",
+       "label": "Echoes kept",
+       "help": "",
+       "type": "choice",
+       "choices": [
+        0,
+        50
+       ],
+       "value": 0,
+       "locked": false
+      }
+     ],
+     "actions": [
+      "install"
+     ],
+     "error": null
+    }
+   ]
+  },
+  "ready": {
+   "editable": true,
+   "addons": [
+    {
+     "id": "echo",
+     "name": "Echo",
+     "about": "The tests' add-on: answers what it was sent.",
+     "version": "1.0.0",
+     "source": "path",
+     "state": "ready",
+     "on": true,
+     "loaded": true,
+     "routes": [
+      "/v1/echo"
+     ],
+     "download": {
+      "bytes": 4096,
+      "words": "one small file"
+     },
+     "assets": [
+      {
+       "id": "model",
+       "label": "Echo model",
+       "present": true,
+       "bytes": 4096
+      }
+     ],
+     "bytes": 4096,
+     "freeBytes": 212000000000,
+     "last": {
+      "action": "install",
+      "status": "done",
+      "ended": 1797350000000,
+      "log": [
+       "a plain line of output"
+      ]
+     },
+     "settings": [
+      {
+       "key": "loud",
+       "label": "Answer in capitals",
+       "help": "The echo comes back in capital letters.",
+       "type": "bool",
+       "value": false,
+       "locked": false
+      },
+      {
+       "key": "keep",
+       "label": "Echoes kept",
+       "help": "",
+       "type": "choice",
+       "choices": [
+        0,
+        50
+       ],
+       "value": 0,
+       "locked": false
+      }
+     ],
+     "actions": [
+      "check",
+      "uninstall"
+     ],
+     "error": null
+    }
+   ]
+  },
+  "readOnly": {
+   "editable": false,
+   "addons": [
+    {
+     "id": "echo",
+     "name": "Echo",
+     "about": "The tests' add-on: answers what it was sent.",
+     "version": "1.0.0",
+     "source": "path",
+     "state": "ready",
+     "on": true,
+     "loaded": true,
+     "routes": [
+      "/v1/echo"
+     ],
+     "download": {
+      "bytes": 4096,
+      "words": "one small file"
+     },
+     "assets": [
+      {
+       "id": "model",
+       "label": "Echo model",
+       "present": true,
+       "bytes": 4096
+      }
+     ],
+     "bytes": 4096,
+     "freeBytes": 212000000000,
+     "last": {
+      "action": "install",
+      "status": "done",
+      "ended": 1797350000000,
+      "log": [
+       "a plain line of output"
+      ]
+     },
+     "settings": [
+      {
+       "key": "loud",
+       "label": "Answer in capitals",
+       "help": "The echo comes back in capital letters.",
+       "type": "bool",
+       "value": false,
+       "locked": false
+      },
+      {
+       "key": "keep",
+       "label": "Echoes kept",
+       "help": "",
+       "type": "choice",
+       "choices": [
+        0,
+        50
+       ],
+       "value": 0,
+       "locked": false
+      }
+     ],
+     "actions": [],
+     "error": null
+    }
+   ]
+  },
+  "update": {
+   "editable": true,
+   "addons": [
+    {
+     "id": "echo",
+     "name": "Echo",
+     "about": "The tests' add-on: answers what it was sent.",
+     "version": "1.0.0",
+     "source": "path",
+     "state": "update",
+     "on": true,
+     "loaded": true,
+     "routes": [
+      "/v1/echo"
+     ],
+     "download": {
+      "bytes": 4096,
+      "words": "one small file"
+     },
+     "assets": [
+      {
+       "id": "model",
+       "label": "Echo model",
+       "present": true,
+       "bytes": 4096
+      }
+     ],
+     "bytes": 4096,
+     "freeBytes": 212000000000,
+     "last": {
+      "action": "install",
+      "status": "done",
+      "ended": 1797350000000,
+      "log": [
+       "a plain line of output"
+      ]
+     },
+     "settings": [
+      {
+       "key": "loud",
+       "label": "Answer in capitals",
+       "help": "The echo comes back in capital letters.",
+       "type": "bool",
+       "value": false,
+       "locked": false
+      },
+      {
+       "key": "keep",
+       "label": "Echoes kept",
+       "help": "",
+       "type": "choice",
+       "choices": [
+        0,
+        50
+       ],
+       "value": 0,
+       "locked": false
+      }
+     ],
+     "actions": [
+      "update",
+      "check",
+      "uninstall"
+     ],
+     "error": null
+    }
+   ]
+  },
+  "off": {
+   "editable": true,
+   "addons": [
+    {
+     "id": "echo",
+     "name": "Echo",
+     "about": "The tests' add-on: answers what it was sent.",
+     "version": "1.0.0",
+     "source": "path",
+     "state": "off",
+     "on": false,
+     "loaded": true,
+     "routes": [
+      "/v1/echo"
+     ],
+     "download": {
+      "bytes": 4096,
+      "words": "one small file"
+     },
+     "assets": [
+      {
+       "id": "model",
+       "label": "Echo model",
+       "present": true,
+       "bytes": 4096
+      }
+     ],
+     "bytes": 4096,
+     "freeBytes": 212000000000,
+     "last": {
+      "action": "install",
+      "status": "done",
+      "ended": 1797350000000,
+      "log": [
+       "a plain line of output"
+      ]
+     },
+     "settings": [
+      {
+       "key": "loud",
+       "label": "Answer in capitals",
+       "help": "The echo comes back in capital letters.",
+       "type": "bool",
+       "value": true,
+       "locked": false
+      },
+      {
+       "key": "keep",
+       "label": "Echoes kept",
+       "help": "",
+       "type": "choice",
+       "choices": [
+        0,
+        50
+       ],
+       "value": 0,
+       "locked": false
+      }
+     ],
+     "actions": [],
+     "error": null
+    }
+   ]
+  }
+ }
+}

@@ -32,7 +32,7 @@ test("task 1: a main-session background Bash is a row of its own: worker job, yo
   assert.equal("task" in a || "session" in a, false);
 });
 
-test("task 2: the exit line ends it: 0 done, else failed with the code; a short job (ended inside 60 s) is never listed", () => {
+test("task 2: the exit line ends it: 0 done, else failed with the code; a short job (ended inside its young time, 10 s by default) is never listed", () => {
   const t0 = (T += 10 * 3600e3), b = box();
   writeFileSync(outOf("bt2"), "ok\n");
   writeFileSync(outOf("bt3"), "boom\n");
@@ -45,10 +45,10 @@ test("task 2: the exit line ends it: 0 done, else failed with the code; a short 
   const two = rows.find(a => a.id === "bt2"), three = rows.find(a => a.id === "bt3");
   assert.deepEqual([two.state, two.exit, two.tail], ["done", 0, ["ok", "all good"]]);
   assert.deepEqual([three.state, three.exit, three.show.tone, three.show.line], ["failed", 3, "red", "Failed: exit code 3 · {when}"]);
-  // short: started and done before the 60 s listing
+  // short: started and done before the 10 s listing, found by a sweep 20 s in (its end is its output's last change)
   const t1 = t0 + 10 * MIN;
   writeFileSync(outOf("bt4"), "quick\n[exited with code 0]\n");
-  utimesSync(outOf("bt4"), new Date(t1 / 1000 + 5), new Date((t1 + 5000) / 1000));
+  utimesSync(outOf("bt4"), (t1 + 5000) / 1000, (t1 + 5000) / 1000); // seconds: its last change 5 s after the start
   agentsAuto(b, task("bt4", {out: outOf("bt4")}), t1);
   agentsSweep(b, t1 + 20000);
   assert.equal(listed(b, t1 + 2 * MIN).some(a => a.id === "bt4"), false, "a 5 s job never shows");

@@ -13,6 +13,7 @@ import Foundation
 ///                        Ask chat, `<key>-terminal` for the Worker tab. A row may carry `images: [{id, w, h}]`, `rowId`, `noteId` and `replyTo: {kind, id, snippet}` (#1779). `<key>-desk` takes Front Desk rows
 ///                        `[ {kind, id, t, text, src?, label?, fwd?, from?, oneoff?, answered?} ]`
 ///   NR_BRIDGE_URL        written as `bridgeURL`
+///   NR_SEED_PAIRING      a relay address: a stand-in relay pairing is saved (its keys sign nothing), as a paired phone has
 ///   NR_STUB_CAMERA       the attach menu's Take Photo attaches a stand-in picture instead of opening the camera
 ///   NR_FAKE_DICTATION    JSON `{partials, every, seconds}`: Speak runs ScriptedDictation (fixed words, a silent clip), no microphone
 ///   NR_PUSH_TAP          JSON userInfo of a tapped push (`{"todo": 7}`): BridgePush.enable routes it as a real tap (O3)
@@ -57,6 +58,11 @@ public enum UITestLaunch {
             for (k, v) in obj { defaults.set(v, forKey: k) }
         }
         if let url = env["NR_BRIDGE_URL"] { defaults.set(url, forKey: "bridgeURL") }
+        if let relay = env["NR_SEED_PAIRING"] {
+            let ch = PhoneRelay.Channel(key: Data(repeating: 7, count: 32), toPhone: "uitest-phone", toBridge: "uitest-bridge", pid: "uitest")
+            try? KeychainPhoneLinkStore().save(PhoneLink.Stored(relay: relay, channel: ch, code: "TEST-0001", deviceKey: Data([1]),
+                                                                approveKey: Data([2]), pairedAt: Date(timeIntervalSince1970: 1_790_000_000)))
+        }
         let base = Date(timeIntervalSince1970: 1_790_000_000)
         if let json = env["NR_SEED_CHAT"], let obj = parse(json) as? [String: Any] {
             for (key, value) in obj {

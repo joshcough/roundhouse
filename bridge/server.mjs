@@ -402,7 +402,7 @@ import {boardSessionRouteOk} from "./board.mjs"; // Compact's route (to-do #516)
 import {CF_FILE, cfCredentials, cfUsage} from "./cfusage.mjs";
 import {peerConfig, peerWrite, peerDrain, peerLabel, hourLimit, PEER_TEXT_MAX, PEER_PER_HOUR, PEER_POLL_MS} from "./peer.mjs";
 import {USER_REF, cap} from "./user-name.mjs";
-import {agentsLoad, agentsSave, agentsApply, agentsAuto, agentsView, agentsRequest, agentsSweep, agentsFinishedPage, agentsArchiveRead, agentsAsk, agentsSeen, agentsShown, agentsDirty, agentsDirtyStart, agentsDirtyStop, agentsDirtyRepos, agentsDirtyNeeds, agentsFind, agentsDupHint, agentsSettleChanges, agentsWorktreeCleanup, agentsChangeOwners, agentsReconcile, agentsReconcileNeeds, agentsJobsCleanup, agentTranscriptEnd, claudeDirs, agentsWrongDetail, agentsWrongClose, agentsPromptNotes, agentsStalls, stallLine, worktreeCommitAt, AGENT_STALL_PROMPT_MS, AGENT_STALL_SILENT_MS, agentsLabelOf, agentReportLinks, AGENT_PROMPT_NOTE_MS, PROMPT_WHY, REFUSED_WHY, AGENT_SHIP_STATES, AGENT_FINISHED_STATES, finishTime} from "./agents.mjs";
+import {agentYoungMsSet, agentYoungMs, agentsYoungDue, agentsLoad, agentsSave, agentsApply, agentsAuto, agentsView, agentsRequest, agentsSweep, agentsFinishedPage, agentsArchiveRead, agentsAsk, agentsSeen, agentsShown, agentsDirty, agentsDirtyStart, agentsDirtyStop, agentsDirtyRepos, agentsDirtyNeeds, agentsFind, agentsDupHint, agentsSettleChanges, agentsWorktreeCleanup, agentsChangeOwners, agentsReconcile, agentsReconcileNeeds, agentsJobsCleanup, agentTranscriptEnd, claudeDirs, agentsWrongDetail, agentsWrongClose, agentsPromptNotes, agentsStalls, stallLine, worktreeCommitAt, AGENT_STALL_PROMPT_MS, AGENT_STALL_SILENT_MS, agentsLabelOf, agentReportLinks, AGENT_PROMPT_NOTE_MS, PROMPT_WHY, REFUSED_WHY, AGENT_SHIP_STATES, AGENT_FINISHED_STATES, finishTime} from "./agents.mjs";
 
 function flag(argv, name, dflt) { const i = argv.indexOf(name); return i >= 0 && argv[i + 1] !== undefined ? argv[i + 1] : dflt; }
 function has(argv, name) { return argv.includes(name); }
@@ -1222,6 +1222,7 @@ function parseOpts(argv, profile) {
   // (what the board's or the app's Bridge settings saved), else the launch agent's env, else off.
   const SETTINGS = resolveSettings({flags: flagValues(argv), file: readSettingsFile(path.join(STATE_DIR, SETTINGS_FILE)).values, env: process.env});
   const MAC_CONFIRM = SETTINGS.macConfirm.value;
+  const AGENT_SHOW_AFTER = SETTINGS.agentShowAfter.value; // seconds a new automatic agent row stays unlisted (to-do #517)
   // A native Mac notification when an agent finishes and no board tab will show it (bridge/notify.mjs): --mac-notify
   // on|off, else BRIDGE_MAC_NOTIFY, else profile.macNotify, else on (on a Mac). A value it does not know: the default.
   const notifyRaw = [flag(argv, "--mac-notify", ""), process.env.BRIDGE_MAC_NOTIFY, profile.macNotify].map(notifySetting).find(v => v != null);
@@ -1239,7 +1240,7 @@ function parseOpts(argv, profile) {
   // ...and on, whatever the profile, when the app works through the relay (to-do #402): a Mac that sleeps while he is
   // out cannot answer from any network. An explicit off (flag, env, profile) still wins.
   const AWAKE = awakeRaw === "on" ? "on" : awakeRaw ? "off" : (hookProfile === "home" || (PHONE_RELAY && PHONE_RELAY_BOARD)) && process.platform === "darwin" ? "on" : "off";
-  return {SETTING_FLAGS: flagValues(argv), PHONE_RELAY, PHONE_RELAY_URL, PHONE_RELAY_BOARD, PORT, HOST, TOKEN, REPO, JOBS_DIR, KEEP_MS, STATE_DIR, CLAUDE_MODE, CLAUDE_BIN, CLAUDE_DEFAULT_MODEL, COMPACT_AT, upstreams, WEB, WEB_NOTE, HOSTS, CLAUDE_NOTE, BOARD, BOARD_NOTE, AWAKE, MAC_CONFIRM, MAC_NOTIFY, ROTATE_BOARD_KEY};
+  return {SETTING_FLAGS: flagValues(argv), PHONE_RELAY, PHONE_RELAY_URL, PHONE_RELAY_BOARD, PORT, HOST, TOKEN, REPO, JOBS_DIR, KEEP_MS, STATE_DIR, CLAUDE_MODE, CLAUDE_BIN, CLAUDE_DEFAULT_MODEL, COMPACT_AT, upstreams, WEB, WEB_NOTE, HOSTS, CLAUDE_NOTE, BOARD, BOARD_NOTE, AWAKE, MAC_CONFIRM, AGENT_SHOW_AFTER, MAC_NOTIFY, ROTATE_BOARD_KEY};
 }
 
 // startBridge(opts, profile): builds and starts the HTTP server. Returns
@@ -1260,6 +1261,7 @@ const BOARD_KEY_AT = BOARD_ON ? boardKeyAt(path.join(STATE_DIR, "board-key"), {r
 const BOARD_KEY = BOARD_KEY_AT.key, BOARD_DIR = new URL("./board/", import.meta.url).pathname, boardBuild = buildReader(path.join(new URL("./board/", import.meta.url).pathname, "SOURCE"), fs), boardSendOk = rateGate(), boardTickOk = rateGate(BOARD_TICKS_PER_MIN), boardAnswerOk = rateGate(BOARD_ANSWERS_PER_MIN), boardReactOk = rateGate(BOARD_REACTS_PER_MIN), boardShotOk = rateGate(BOARD_SHOTS_PER_MIN), inboxReactOk = rateGate(INBOX_REACTS_PER_MIN);
 // Board approvals (bridge/macconfirm.mjs): permission and blocked cards are decidable with no tailnet listener, and the
 // board's Allow counts only after the bridge's own Mac dialog. Needs the board on. One dialog at a time.
+agentYoungMsSet((opts.AGENT_SHOW_AFTER ?? 10) * 1000); // "Show new agents and jobs after" (to-do #517): live, bridgeSettingsSave sets it again
 let MAC_CONFIRM = !!opts.MAC_CONFIRM && BOARD_ON; // let: the board's or the app's Bridge settings change it live (bridgeSettingsSave)
 const CONFIRM_RUNNER = process.env.BRIDGE_MAC_CONFIRM_RUNNER || "", confirmOk = rateGate(CONFIRMS_PER_MIN);
 let confirmOpen = null; // the ask id whose dialog is on screen
@@ -1304,6 +1306,21 @@ function saveAgents(box) {
   agentsSave(AGENTS_FILE, box);
   try { const r = notifyChanges(notifySeen, [...(box.agents || []), ...(box.young || []).filter(a => a.state === "failed")]); notifySeen = r.seen; for (const a of r.fire) notice(agentNotice(a)); } catch (err) { console.error("notify: " + err.message); }
   queueSoon(); // a worker that just left the Work column may free a slot (QUEUE READY)
+  youngSoon(box);
+}
+// A young row is listed when its young time is up (to-do #517), not at the next minute's sweep: one timer, set for the
+// earliest row due, sweeps and saves then (the save sets the next one).
+let youngTimer = null, youngAt = 0;
+function youngSoon(box) {
+  const due = agentsYoungDue(box);
+  if (due === null || (youngTimer && youngAt <= due)) return;
+  if (youngTimer) clearTimeout(youngTimer);
+  youngAt = due;
+  youngTimer = setTimeout(() => {
+    youngTimer = null;
+    try { const b = agentsLoad(AGENTS_FILE); if (agentsSweep(b)) saveAgents(b); else youngSoon(b); } catch (err) { console.error("agents young: " + err.message); }
+  }, Math.max(0, due - Date.now()) + 50);
+  youngTimer.unref();
 }
 let queueTimer = null; // QUEUE READY (bridge/queue.mjs): one check shortly after agents.json changes, after the request's own to-do settle
 function queueSoon() { if (queueTimer) return; queueTimer = setTimeout(() => { queueTimer = null; queueReadyCheck(null); }, envMs("BRIDGE_QUEUE_SOON_MS", 1500)); queueTimer.unref(); }
@@ -2456,9 +2473,9 @@ setInterval(() => {
 // ---- bridge settings and restart (bridge/settings.mjs, to-do #290). GET /v1/bridge/settings: the keyed board and the
 // app's board (the paired phone's rpc included). Saving and restarting: the Mac's keyed board, or the paired phone with
 // an "admin" envelope its approve key signed (Face ID, as an Allow; bridge/phonerelay.mjs adminCheck), never an rpc.
-// A live setting (macConfirm) applies at once; the rest are read at start (the answer says restartNeeded).
+// A live setting (macConfirm, agentShowAfter) applies at once; the rest are read at start (the answer says restartNeeded).
 const SETTINGS_PATH = path.join(STATE_DIR, SETTINGS_FILE), SETTING_FLAGS = opts.SETTING_FLAGS || {};
-const SETTINGS_RUNNING = {phoneRelay: !!opts.PHONE_RELAY, phoneRelayBoard: !!opts.PHONE_RELAY_BOARD, phoneRelayUrl: String(opts.PHONE_RELAY_URL || ""), macConfirm: !!opts.MAC_CONFIRM};
+const SETTINGS_RUNNING = {phoneRelay: !!opts.PHONE_RELAY, phoneRelayBoard: !!opts.PHONE_RELAY_BOARD, phoneRelayUrl: String(opts.PHONE_RELAY_URL || ""), macConfirm: !!opts.MAC_CONFIRM, get agentShowAfter() { return agentYoungMs() / 1000; }}; // live: what it is now (to-do #517)
 const SUPERVISOR = supervisor();
 for (const n of readSettingsFile(SETTINGS_PATH).notes) console.error("settings: " + n);
 const settingsSaveOk = rateGate(20), restartOk = rateGate(3);
@@ -2494,6 +2511,11 @@ function bridgeSettingsSave(change, who) {
     const was = MAC_CONFIRM;
     MAC_CONFIRM = !!now.macConfirm.value && BOARD_ON;
     if (was !== MAC_CONFIRM) console.log("decisions: Mac-confirmed board approvals " + (MAC_CONFIRM ? "on" : "off") + " (settings)");
+  }
+  if (now.agentShowAfter.value * 1000 !== agentYoungMs()) { // live (to-do #517)
+    agentYoungMsSet(now.agentShowAfter.value * 1000);
+    console.log(`agents: new rows shown after ${now.agentShowAfter.value} s (settings)`);
+    try { const b = agentsLoad(AGENTS_FILE); if (agentsSweep(b)) saveAgents(b); else youngSoon(b); } catch (err) { console.error("agents young: " + err.message); }
   }
   return {status: 200, body: {...bridgeSettingsRead(), changed: r.changed}};
 }

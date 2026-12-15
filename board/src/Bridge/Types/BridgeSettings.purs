@@ -9,17 +9,20 @@ module Bridge.Types.BridgeSettings
   , sourceText
   , settingNote
   , restartLine
+  , secondsChoices
+  , secondsText
   ) where
 
 import Prelude
 
 import Bridge.Types.Phone (Device, Usage, decodeDevices, decodeUsage)
 import Data.Argonaut.Core (Json, toBoolean)
-import Data.Array (any, mapMaybe)
+import Data.Array (any, elem, mapMaybe, sort, snoc)
 import Data.Maybe (Maybe(..), fromMaybe)
-import Utils.Json (arr, bool, boolOr, field, obj, str, strOr)
+import Utils.Json (arr, bool, boolOr, field, intOr, ints, obj, str, strOr)
 
--- | kind "bool" (on) or "url" (text: the address in effect, ntfy.sh when none is set; raw: what is saved, "" for none).
+-- | kind "bool" (on), "url" (text: the address in effect, ntfy.sh when none is set; raw: what is saved, "" for none) or
+-- | "seconds" (seconds: the value; choices: what the board offers, to-do #517).
 type Setting =
   { key :: String
   , label :: String
@@ -28,6 +31,8 @@ type Setting =
   , on :: Boolean
   , text :: String
   , raw :: String
+  , seconds :: Int
+  , choices :: Array Int
   , source :: String
   , from :: String
   , pinned :: Boolean
@@ -63,6 +68,8 @@ decodeBridgeSettings j = do
         , on: fromMaybe false (v >>= toBoolean)
         , text: strOr (strOr "" s "value") s "shown"
         , raw: strOr "" s "value"
+        , seconds: intOr 0 s "value"
+        , choices: ints s "choices"
         , source: strOr "" s "source"
         , from: strOr (sourceText (strOr "" s "source")) s "from"
         , pinned: boolOr false s "pinned"
@@ -106,3 +113,13 @@ restartLine b restarting
   | b.restartNeeded && not b.supervised = "Restart needed: restart the bridge on the Mac to use your saved changes."
   | b.restartNeeded = "Restart needed: your saved changes start working after a restart."
   | otherwise = ""
+
+-- | A seconds setting's choices (to-do #517): the bridge's, with the value in effect added when it is not one of them
+-- | (set by a flag or the launch agent), in order.
+secondsChoices :: Setting -> Array Int
+secondsChoices s = if elem s.seconds s.choices then s.choices else sort (snoc s.choices s.seconds)
+
+-- | How a choice reads: 0 is "At once", the rest "10 s".
+secondsText :: Int -> String
+secondsText 0 = "At once"
+secondsText n = show n <> " s"

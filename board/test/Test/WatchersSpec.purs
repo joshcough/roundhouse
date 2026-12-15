@@ -69,18 +69,20 @@ spec = describe "the Watchers line (to-do #480)" do
     let fine = map (\w -> w { state = if w.id == "todo-sources" then "off" else if w.id == "live-merge" then "error" else "ok" }) page
     watchersFoldTone (map (\w -> if w.state == "error" then w { state = "running" } else w) fine) `shouldEqual` Nothing
     watchersFoldTone (map (\w -> if w.id == "live-merge" then w { state = "off" } else w { state = "ok" }) page) `shouldEqual` Nothing
-  it "the Work bar (msg #681): a Watchers pill after Services, its count the watchers that are on, a red dot when one fails" do
+  it "the Work bar (msg #681): a Watchers pill after Services; no count, \"1 failing\" and a red dot when one fails" do
     pillKinds `shouldEqual` [ "agent", "job", "service", "watcher" ]
-    let f = htmlFacts (HH.div_ (map (kindChip page work []) pillKinds))
-    for' [ "testid=ai.agents.kind.agent", "testid=ai.agents.kind.job", "testid=ai.agents.kind.service", "testid=ai.agents.kind.watcher", "text=Watchers ", "text=4", "testid=ai.agents.watchers.dot.error" ] \x -> elem x f `shouldEqual` true
+    let f = htmlFacts (HH.div_ (map (kindChip Nothing page work []) pillKinds))
+    for' [ "testid=ai.agents.kind.agent", "testid=ai.agents.kind.job", "testid=ai.agents.kind.service", "testid=ai.agents.kind.watcher", "text=Watchers", "text=1 failing", "testid=ai.agents.watchers.dot.error" ] \x -> elem x f `shouldEqual` true
+    elem "text=4" f `shouldEqual` false -- how many watchers there are is not news
     elem "testid=ai.agents.watchers.hide" f `shouldEqual` false
-    let o = htmlFacts (kindChip own work [] "watcher")
-    elem "text=2" o `shouldEqual` true -- the off one is not counted
+    let o = htmlFacts (kindChip Nothing own work [] "watcher")
+    elem "testid=ai.agents.kind.watcher.n" o `shouldEqual` false -- all fine: the green dot alone
+    elem "testid=ai.agents.watchers.dot.ok" o `shouldEqual` true
     elem "testid=ai.agents.watchers.dot.error" o `shouldEqual` false
   it "the Watchers pill off: no watchers listed, the pill (and its dot) still there" do
     let off = work { kindsOff = [ "watcher" ] }
     map _.id (nowWatchers off "" page) `shouldEqual` []
-    elem "testid=ai.agents.watchers.dot.error" (htmlFacts (kindChip page off [] "watcher")) `shouldEqual` true
+    elem "testid=ai.agents.watchers.dot.error" (htmlFacts (kindChip Nothing page off [] "watcher")) `shouldEqual` true
     map _.id (nowWatchers work "" page) `shouldEqual` [ "live-merge", "ci-watch", "todo-sources", "next" ]
   it "the search box filters watchers by label too" do
     map _.id (nowWatchers work "ci fail" page) `shouldEqual` [ "ci-watch" ]

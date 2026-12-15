@@ -194,7 +194,7 @@ test("bridge: /v1/agents — the CLI reports from this Mac, GET ?since= reads; a
   const post = (body, headers = {}) => fetch(B.base + "/v1/agents", {method: "POST", headers: {"content-type": "application/json", ...headers}, body: typeof body === "string" ? body : JSON.stringify(body)});
   const get = async q => (await fetch(B.base + "/v1/agents" + (q || ""))).json();
 
-  assert.deepEqual(await get(), {last: 0, agents: [], finished: 0, counts: {finished: 0, finishedAll: 0}});
+  assert.deepEqual(await get(), {last: 0, agents: [], finished: 0, counts: {finished: 0, finishedAll: 0, finishedToday: 0, now: {agents: 0, queued: 0, needsYou: 0, jobsOwn: 0, jobsUnder: 0, services: 0, servicesDown: 0}}});
   const brief = path.join(B.jobs, "brief.md"); writeFileSync(brief, "Fix the scroll.");
   assert.equal((await cli(B.port, "--agent-start", "w1", "--label", "Scroll fix", "--model", "sonnet", "--brief-file", brief)).code, 0);
   assert.equal((await cli(B.port, "--agent-msg", "w1", "--from", "main", "status?")).code, 0);
@@ -202,7 +202,7 @@ test("bridge: /v1/agents — the CLI reports from this Mac, GET ?since= reads; a
   const all = await get("?since=0");
   assert.equal(all.last, 3);
   assert.deepEqual(all.agents.map(a => [a.id, a.label, a.model, a.state, a.brief, a.status, a.messages.length]), [["w1", "Scroll fix", "sonnet", "running", "Fix the scroll.", "running swift test", 1]]);
-  assert.deepEqual(await get("?since=3"), {last: 3, agents: [], finished: 0, counts: {finished: 0, finishedAll: 0}});
+  assert.deepEqual(await get("?since=3"), {last: 3, agents: [], finished: 0, counts: {finished: 0, finishedAll: 0, finishedToday: 0, now: {agents: 1, queued: 0, needsYou: 0, jobsOwn: 0, jobsUnder: 0, services: 0, servicesDown: 0}}});
   const done = await cli(B.port, "--agent-done", "w1", "--state", "done", "--report", "Pushed.");
   assert.equal(done.code, 0, done.out);
   const after = await get("?since=3");

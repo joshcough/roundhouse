@@ -169,6 +169,16 @@ a { color: var(--accent); }
 .chip.kind { color: var(--dim); }
 .chip.kind.on { color: var(--text); border-color: var(--accent); }
 .chip.kind .n { color: var(--dim); font-variant-numeric: tabular-nums; }
+/* the Work bar's counts (docs/plans/2026-12-15-lanes-and-counts.md): "Now · 4 agents · 1 needs you", then "Show:" and the
+   filter pills. A pill carries a number only when it says something; "1 down" / "1 failing" take their dot's colour. */
+.subtab.now-tab { white-space: nowrap; }
+.subtab .now-part.tone-orange { color: var(--warn); font-weight: 600; }
+.work-bar .kinds { align-items: center; }
+.kinds-label { font-size: 12px; margin-right: 2px; }
+.chip.kind .n.n-error { color: var(--bad); } .chip.kind .n.n-late { color: var(--warn); }
+.chip.kind .n + .watcher-dot, .chip.kind .watcher-dot:last-child { margin-right: 0; margin-left: 5px; }
+.finished-line { font-size: 12px; margin: 0 0 8px; }
+@media (max-width: 600px) { .work-bar .kinds { margin-left: 0; flex-basis: 100%; } } /* a phone: the pills take the second line */
 @media (pointer: coarse) { .chip.kind, .row-actions .chip, .row.agent > .fix .chip, .hidden-line .linkish { min-height: 44px; padding: 0 12px; } }
 .hidden-line { font-size: 12px; padding: 8px 0; }
 /* to-do #480, msg #681: the watchers (each scheduled job) as Work rows under the Watchers pill; late in amber, failing in red */
@@ -185,7 +195,7 @@ a { color: var(--accent); }
 .row .src-tag.worker-watcher .src-kind { color: var(--gold); border-color: color-mix(in srgb, var(--gold) 45%, var(--grid)); }
 /* the Watchers pill's dot: red when one is failing, amber when one is late, none when fine */
 .chip.kind .watcher-dot { margin-right: 5px; vertical-align: 1px; }
-.watchers-fold-error { background: var(--bad); } .watchers-fold-late { background: var(--warn); }
+.watchers-fold-error { background: var(--bad); } .watchers-fold-late { background: var(--warn); } .watchers-fold-ok { background: var(--ok); }
 /* Settings > Watchers (to-do #483): one block per watcher the bridge runs */
 .watcher-block { border-top: 1px solid var(--line, rgba(127,127,127,.25)); padding: 10px 0 4px; margin-top: 8px; }
 .watcher-block:first-of-type { border-top: 0; margin-top: 0; }
@@ -681,6 +691,13 @@ a.jira-key:hover { text-decoration: underline; }
 .nr-notify:hover { opacity: 1; color: #eee; }
 .nr-notify.on { border-color: #3a7; color: #8d8; }
 .nr-notify.blocked { color: #c88; cursor: default; }
+/* A phone or a touch screen: the chip floated over the bottom of the last card. There it is a line of its own under the
+   board instead. */
+@media (max-width: 600px), (pointer: coarse) {
+  body { display: flex; flex-direction: column; height: 100vh; height: 100dvh; }
+  body > .board { flex: 1 1 auto; height: auto; min-height: 0; }
+  .nr-notify { position: static; order: 9; flex: none; align-self: center; margin: 4px 0 calc(4px + env(safe-area-inset-bottom, 0px)); }
+}
 /* his pictures for the next message (docs/plans/2026-12-11-board-send-pictures.md): the tray over the box, 📎, a drop */
 .chat.dropping { outline: 2px dashed var(--accent); outline-offset: -4px; }
 .shot-tray { display: flex; flex-wrap: wrap; gap: 8px; margin-bottom: 8px; }

@@ -89,7 +89,7 @@ public final class BoardRelay: Sendable {
     /// trailing slash, another case or a line break matches nothing.
     static let routes: Set<String> = [
         "GET /v1/agents", "GET /v1/todos", "GET /v1/todos/graph", "GET /v1/changes", "GET /v1/jira", "GET /v1/status", "GET /v1/board/thread",
-        "POST /v1/terminal", "POST /v1/inbox/react", "POST /v1/shot", "POST /v1/todos/seen", "GET /v1/bridge/settings",
+        "POST /v1/terminal", "POST /v1/inbox/react", "POST /v1/shot", "POST /v1/todos/seen", "GET /v1/bridge/settings", "GET /v1/watchers",
     ]
     /// bridge/board.mjs BOARD_ID_ROUTES, all five, matched against the whole string (`\A…\z`: NSRegularExpression's `$`
     /// also matches before a last line break), ASCII classes only (ICU's `\w` and `\d` take every script's letters and
@@ -229,26 +229,36 @@ public final class BoardRelay: Sendable {
             Self.log.notice("app board call refused \(r.id, privacy: .public) \(r.method, privacy: .public) \(r.path, privacy: .public): \(why, privacy: .public)")
             return .refused(r.id, why)
         }
-        if let viaRelay, let answer = await viaRelay(Self.relayRequest(r)) {
-            guard let a = answer else { return BoardReply(id: r.id, status: 0) }   // the relay did not answer
-            if r.want == "bytes", a.status == 200 { return BoardReply(id: r.id, status: 200, type: a.type, body: a.body.base64EncodedString(), base64: true) }
-            return BoardReply(id: r.id, status: a.status, type: a.type, body: String(decoding: a.body, as: UTF8.self))
-        }
+        if let viaRelay, let answer = await viaRelay(Self.relayRequest(r)) { return Self.reply(r, answer) }
         guard let q = urlRequest(r) else {
             Self.log.notice("app board call refused \(r.id, privacy: .public): the address does not parse")
             return .refused(r.id, "the app's board may not do this")
         }
+        let auto = viaRelay != nil && NativeRelay.shared.isAuto, cfg = config()
         do {
             let (data, resp) = try await session.data(for: q)
             guard let http = resp as? HTTPURLResponse else { return BoardReply(id: r.id, status: 0) }
+            if auto { NativeRelay.shared.road.directWorked(cfg) }
             let type = http.value(forHTTPHeaderField: "Content-Type") ?? ""
             if r.want == "bytes", http.statusCode == 200 {
                 return BoardReply(id: r.id, status: 200, type: type, body: data.base64EncodedString(), base64: true)
             }
             return BoardReply(id: r.id, status: http.statusCode, type: type, body: String(decoding: data, as: UTF8.self))
         } catch {
+            // to-do #477: the address did not answer on this network: the next calls take the relay, and a read goes
+            // again through it at once (a send is the page's to check, as on any dropped call)
+            guard auto, BridgeClient.mapError(error) as? BridgeError == .unreachable else { return BoardReply(id: r.id, status: 0) }
+            NativeRelay.shared.road.directFailed(cfg)
+            if r.method == "GET", let viaRelay, let answer = await viaRelay(Self.relayRequest(r)) { return Self.reply(r, answer) }
             return BoardReply(id: r.id, status: 0)
         }
+    }
+
+    /// The relay's answer to the page (nil: the relay did not answer, status 0).
+    static func reply(_ r: BoardRequest, _ answer: PhoneLink.RpcAnswer?) -> BoardReply {
+        guard let a = answer else { return BoardReply(id: r.id, status: 0) }
+        if r.want == "bytes", a.status == 200 { return BoardReply(id: r.id, status: 200, type: a.type, body: a.body.base64EncodedString(), base64: true) }
+        return BoardReply(id: r.id, status: a.status, type: a.type, body: String(decoding: a.body, as: UTF8.self))
     }
 }
 

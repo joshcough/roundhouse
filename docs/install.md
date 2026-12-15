@@ -26,13 +26,15 @@ the installer into a temporary folder and lets it ask before it clones into `$RO
 - **What it does**: checks the prerequisites (and says how to get any that is missing); clones or updates the repo in
   `--src` (the folder that holds `roundhouse/`; default the folder your clone is in); picks a free port (8787 if free, else the next free one up to 8799, never one another
   bridge or launch agent uses), a launch agent label and a state folder; installs the bridge's launch agent; installs
-  the coordinator skill into your Claude config folder; writes the hook's `hook.json`; adds the hook entries and the
+  the coordinator skill, and the dev skills `build-loop` and `review-loop` with their two agents
+  ([dev-skills.md](dev-skills.md)), into your Claude config folder; writes the hook's `hook.json`; adds the hook entries and the
   `env` block to that folder's `settings.json`; then checks the bridge (`--status`, the doctor, a test message through
   the chat) and prints the board's address and what to do next.
 - **Options**: `--src DIR`, `--code DIR` (the folder your code lives in; default the `--src` folder), `--config-dir DIR`
   (default `$CLAUDE_CONFIG_DIR`, else `~/.claude`), `--port N`, `--label L`, `--state DIR`, `--yes` (answer yes to
   every change; each is still shown), `--dry-run`, `--check-chat` (send the test message again on a later run),
-  `--from BASE` (`git clone BASE/roundhouse` instead of GitHub).
+  `--from BASE` (`git clone BASE/roundhouse` instead of GitHub), `--no-dev-skills` (leave the dev skills and their
+  agents out of this profile, for a machine that runs its own build and review skills).
 - **Safe to run again**: it finds what is done and changes only what is not. Its choices are kept in
   `<config-dir>/agent-console-install.json`, so a second run uses the same port, label and state folder.
 - **settings.json**: other hooks and keys stay as they are. The change is shown as a diff first, a key that already has
@@ -63,6 +65,9 @@ The rest of this guide is the reference: what each step does by hand, and the op
 - `zsh` and `curl` (both come with macOS).
 - Optional, native app only: Xcode 27.2 or newer with the iOS platform installed, and `brew install xcodegen`.
 - Optional, phone or iPad away from home: Tailscale on the Mac and the device.
+- Optional, the board's Compact button: `brew install tmux`, then start Claude with `bin/roundhouse-claude` (or
+  `bin/agent-console`), which runs it inside tmux. Without tmux there is no button and everything else works
+  ([compact.md](compact.md)).
 
 ## 2. Clone the repo
 
@@ -208,6 +213,11 @@ cp "$SRC/roundhouse/bin/agent-console.example" ~/.config/agent-console/profiles 
 agent-console --dry-run                              # prints what it would do
 ```
 
+With tmux installed it runs `claude` inside a tmux session (`roundhouse-<profile>`), so the board can compact it
+([compact.md](compact.md)). `tmux = off` in a profile runs it directly. To keep your own alias instead, point it at
+`bin/roundhouse-claude`, which takes the same arguments as `claude`:
+`alias claude-home='CLAUDE_CONFIG_DIR=$HOME/.claude-home ~/src/roundhouse/bin/roundhouse-claude'`.
+
 ## 5. Optional extras
 
 ### The native app (Roundhouse on Mac, iPhone, iPad)
@@ -232,25 +242,11 @@ app by the owner's bundle id, so after a bundle id change open it by hand. It wr
 `App/Sources/Secrets.swift` only when that file is missing, and `build-mac.sh` makes it without one: delete it before
 the device build, or set the bridge URL in the app's Settings.
 
-### GitHub issues and CI failures as To do rows
+### GitHub issues, CI failures and pull requests
 
-`tools/todo-sources-poll.mjs` asks GitHub (with your `gh` login) every 5 minutes and sends the results to
-the bridge. No AI, no tokens. Write `<state>/todo-sources.json`, for example:
-
-```json
-{"github": ["owner/repo"], "ci": ["owner/repo"]}
-```
-
-`github`: repos whose open issues assigned to you become rows. `ci`: repos whose red CI runs become rows (`"all"`
-with `"ciOrg": "<owner>"` means every unarchived repo of that GitHub owner). Try one round, then run it in the background (ask Claude to keep it running):
-
-```sh
-node "$SRC/roundhouse/tools/todo-sources-poll.mjs" <state>/todo-sources.json \
-  --bridge "node $SRC/roundhouse/tools/bridge.mjs --port <port>" --once
-```
-
-It is silent when it works. Jira and plan files are also possible; see the header of `todo-sources-poll.mjs` and the
-README's "Jira" section.
+These are **watchers**: the bridge runs them itself, on a schedule, with your `gh` login (or `glab`'s, for GitLab pull
+requests in the Changes panel; no AI, no tokens, nothing to install or keep running). Run `gh auth login` once, then turn them on in the board: Settings, Watchers. See
+docs/setup.md, "Watchers".
 
 ### Your phone or iPad (Tailscale)
 

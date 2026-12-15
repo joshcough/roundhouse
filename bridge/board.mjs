@@ -13,6 +13,7 @@ import nodeFs from "node:fs";
 import nodePath from "node:path";
 import {DEFAULT_APP, currentApp} from "../tools/apps.mjs";
 import {shownText, replyWho} from "./served.mjs";
+import {WATCHER_TABLE} from "./watchers.mjs";
 // A quote as served: `who` filled for one stored before the bridge named it (to-do #195: the clients name none themselves).
 export const servedQuote = q => q && typeof q === "object" && !q.who ? {...q, who: replyWho(q)} : q;
 
@@ -131,7 +132,7 @@ export const fillKey = (html, key) => html.replace('<meta name="board-key" conte
 // board's own thread).
 export const BOARD_ROUTES = new Set([
   "GET /v1/agents", "GET /v1/todos", "GET /v1/todos/graph", "GET /v1/changes", "GET /v1/jira", "GET /v1/status", "GET /v1/board/thread", "GET /v1/board/notices",
-  "POST /v1/terminal", "POST /v1/inbox/react", "POST /v1/shot", "POST /v1/todos/seen", "GET /v1/bridge/settings",
+  "POST /v1/terminal", "POST /v1/inbox/react", "POST /v1/shot", "POST /v1/todos/seen", "GET /v1/bridge/settings", "GET /v1/watchers",
 ]);
 // Batch 2 (plan steps 13-15): the three routes with an id in the path. Still method + the WHOLE pathname: each pattern is
 // anchored at both ends and its id part is the route's own id syntax (a to-do number, an ask id, an image id), so no
@@ -147,13 +148,18 @@ export const BOARD_ID_ROUTES = [
 // Phone pairing (bridge/phonerelay.mjs): the Mac's keyed board only, never the app's board (APP_BOARD_ROUTES has none of
 // them). The routes answer 404 while phone approvals are off.
 export const BOARD_PHONE_ROUTES = new Set(["GET /v1/phone", "POST /v1/phone/pair", "POST /v1/phone/forget"]);
+// Compact (to-do #516, bridge/compact.mjs): the Mac's keyed board only, never the app's board. The server checks it beside boardRouteOk.
+export const BOARD_SESSION_ROUTES = new Set(["POST /v1/session/compact"]);
+export const boardSessionRouteOk = (method, pathname) => BOARD_SESSION_ROUTES.has(String(method) + " " + String(pathname));
 // Bridge settings and restart (to-do #290, bridge/settings.mjs): saving and restarting are the Mac's keyed board's only
 // (the app sends them through the relay signed with Face ID, never as a board call); reading them is on both lists.
 export const BOARD_ADMIN_ROUTES = new Set(["POST /v1/bridge/settings", "POST /v1/bridge/restart"]);
-// Reads the Mac's keyed board alone makes (not on the app's list yet; APP_BOARD_MAC_ONLY says why): the Watchers line (to-do #480).
-export const BOARD_MAC_ROUTES = new Set(["GET /v1/watchers"]);
-export const boardRouteOk = (method, pathname) => BOARD_ROUTES.has(String(method) + " " + String(pathname)) || BOARD_PHONE_ROUTES.has(String(method) + " " + String(pathname)) || BOARD_ADMIN_ROUTES.has(String(method) + " " + String(pathname)) || BOARD_MAC_ROUTES.has(String(method) + " " + String(pathname)) ||
-  BOARD_ID_ROUTES.some(([m, re]) => m === String(method) && re.test(String(pathname)));
+// Watchers (bridge/watchers.mjs, to-do #483): turning one on or off, its settings and Run now are the Mac's keyed board's
+// only (the app's board shows them read-only). The id is one of the bridge's own watchers: made from WATCHER_TABLE, so a new
+// watcher's switch works on the board without a second list (worktrees was missing from a hand-written one).
+export const BOARD_ADMIN_ID_ROUTES = [["POST", new RegExp("^/v1/watchers/(" + WATCHER_TABLE.map(w => w.id).join("|") + ")(/run)?$")]];
+export const boardRouteOk = (method, pathname) => BOARD_ROUTES.has(String(method) + " " + String(pathname)) || BOARD_PHONE_ROUTES.has(String(method) + " " + String(pathname)) || BOARD_ADMIN_ROUTES.has(String(method) + " " + String(pathname)) ||
+  [...BOARD_ID_ROUTES, ...BOARD_ADMIN_ID_ROUTES].some(([m, re]) => m === String(method) && re.test(String(pathname)));
 
 // The app's board (docs/plans/2026-12-11-native-shell.md, step 2, D1): the bundled board inside the iPad app sends every
 // request through native code, which adds `x-nr-board: app` (plus x-nr-app, x-nr-device and the token when there is one).
@@ -165,7 +171,7 @@ export const APP_BOARD_HEADER = "x-nr-board", APP_BOARD_VALUE = "app";
 // board later is a choice made here). The id routes are BOARD_ID_ROUTES, all five.
 export const APP_BOARD_ROUTES = new Set([
   "GET /v1/agents", "GET /v1/todos", "GET /v1/todos/graph", "GET /v1/changes", "GET /v1/jira", "GET /v1/status", "GET /v1/board/thread",
-  "POST /v1/terminal", "POST /v1/inbox/react", "POST /v1/shot", "POST /v1/todos/seen", "GET /v1/bridge/settings",
+  "POST /v1/terminal", "POST /v1/inbox/react", "POST /v1/shot", "POST /v1/todos/seen", "GET /v1/bridge/settings", "GET /v1/watchers",
 ]);
 // What the board's page fetches that the app's board never may, by path, each with why (to-do #321, the seed of #305's
 // parity test): tests/relay-parity.test.mjs reads every "../v1/..." the board's source fetches and holds each one to
@@ -174,8 +180,9 @@ export const APP_BOARD_ROUTES = new Set([
 export const APP_BOARD_MAC_ONLY = Object.freeze({
   "/v1/phone/pair": "pairing shows its QR code on the Mac's own board: the phone scans it, it never pairs itself",
   "/v1/phone/forget": "forgetting a device is the Mac's board's, or the app's with Face ID (an admin envelope, op forget: bridge/phonerelay.mjs adminCheck), never a board call",
-  "/v1/watchers": "Watchers phase 1 (to-do #480): the line is on the Mac's board only; the app's relay list (BoardRelay) gains it with the Settings part in a later phase",
+  "/v1/watchers/ci": "a watcher is turned on or off, set up and run now (…/run) from the Mac's own board (Settings > Watchers); the app's board shows it read-only",
   "/v1/bridge/restart": "the app restarts the bridge with a Face ID-signed admin envelope (bridge/phonerelay.mjs adminCheck), never a board call",
+  "/v1/session/compact": "Compact types /compact into the Mac's tmux window (to-do #516): pressed on the Mac's own board only",
 });
 export const appBoardRouteOk = (method, pathname) => APP_BOARD_ROUTES.has(String(method) + " " + String(pathname)) ||
   BOARD_ID_ROUTES.some(([m, re]) => m === String(method) && re.test(String(pathname)));
@@ -272,7 +279,7 @@ export function boardMessage(contentType, raw) {
   const text = typeof b.text === "string" ? b.text.trim() : "";
   if (!text) return {error: [400, "a message needs text"]};
   if (text.length > BOARD_TEXT_MAX) return {error: [400, `a message is at most ${BOARD_TEXT_MAX} characters (this one is ${text.length})`]};
-  return {text, replyTo: b.replyTo};
+  return {text, replyTo: b.replyTo, ...(b.shell === "mac" ? {shell: "mac"} : {})}; // shell (to-do #340): the Mac app's window, a label only
 }
 // The board's to-do write (batch 2, plan step 13): {action: "done" | "undo" | "seen"}, or {action: "priority", priority}
 // (his priority chip: high | normal | low, checked here), and nothing else is read (no force: his tap is his choice).
@@ -335,6 +342,7 @@ export function boardThread(terminalBox, inboxBox, app, opts) {
   const msgs = ((terminalBox && terminalBox.msgs) || []).filter(m => m && appOf(m.app) === app && m.acked && !m.fwd).map(m => ({
     kind: "msg", id: m.id, t: m.t, text: shownText(m.text, m.device), ...(m.replyTo ? {replyTo: servedQuote(m.replyTo)} : {}), ...(m.device ? {device: m.device} : {}),
     receivedAt: m.receivedAt || null, deliveredAt: m.deliveredAt || null, readAt: m.readAt || null, ...(m.reaction ? {reaction: m.reaction} : {}),
+    ...(m.origin && m.origin.label ? {origin: String(m.origin.label)} : {}), // to-do #340: where he sent it from; an older row has none
   }));
   const notes = ((inboxBox && inboxBox.notes) || []).filter(n => n && appOf(n.app) === app).map(n => ({
     kind: "note", id: n.id, t: n.t, from: String(n.from || "terminal"), text: String(n.text || ""), ...(n.routine ? {routine: true} : {}), ...(n.auto ? {auto: true} : {}),
@@ -346,6 +354,31 @@ export function boardThread(terminalBox, inboxBox, app, opts) {
   rows = rows.slice(-limit);
   const rev = crypto.createHash("sha256").update(JSON.stringify(rows)).digest("base64url").slice(0, 22);
   return {rev, rows, more};
+}
+
+// To-do #340: where one of his chat messages came from, stored on the row (`origin`) and shown by its time. One builder:
+// the web board ("Web"; "Mac app" when the page runs in the Mac app's window and says so), a paired device through the relay (its kind browser: "Web"; else its name read as iPad, iPhone
+// or Mac), an app talking to the bridge itself (the name it paired its key under, else "Mac app" on this Mac, else
+// "App"), and a program on this Mac with no app headers ("Mac terminal"). null: nothing known, nothing shown.
+// road: web | relay | app | terminal; name: the device's own name when there is one.
+export function deviceLabel(name) {
+  const n = String(name == null ? "" : name);
+  if (/ipad/i.test(n)) return "iPad";
+  if (/iphone/i.test(n)) return "iPhone";
+  if (/\bmac/i.test(n)) return "Mac app";
+  return "";
+}
+export function originOf({board = false, shell = "", relay = null, app = false, thisMac = false, name = ""} = {}) {
+  const nm = String(name == null ? "" : name).replace(/[^\x20-\x7e]/g, "").trim().slice(0, 60);
+  const named = n => n ? {name: n} : {};
+  if (board) return shell === "mac" ? {road: "web", label: "Mac app"} : {road: "web", label: "Web"};
+  if (relay) {
+    const rn = String(relay.name == null ? "" : relay.name).replace(/[^\x20-\x7e]/g, "").trim().slice(0, 60);
+    return {road: "relay", label: relay.kind === "browser" ? "Web" : deviceLabel(rn) || "App", ...named(rn)};
+  }
+  if (app) return {road: "app", label: deviceLabel(nm) || (thisMac ? "Mac app" : "App"), ...named(nm)};
+  if (thisMac) return {road: "terminal", label: "Mac terminal"};
+  return null;
 }
 
 // GET /v1/inbox ticks (web board review R3, code review should-fix 3): a row's words go only to a client that did not

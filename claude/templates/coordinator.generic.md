@@ -6,8 +6,12 @@ bridge_cli: node <absolute path>/roundhouse/tools/bridge.mjs
 
 ## Dispatch
 
-- new feature or change across several files -> `<planning skill or checklist>`
-- bug report -> `<bug-fix skill or checklist>`
+This section is the switch for which skills workers run. The lines below use Roundhouse's dev skills (installed
+unless the installer ran with `--no-dev-skills`); name your own skills instead and Roundhouse's are never run.
+
+- new feature or change -> `build-loop`, then `review-loop` on the same branch
+- bug report -> `build-loop` (first criterion: a failing test or a screenshot reproduces the bug)
+- review a branch or change -> `review-loop --review-only`, in a detached worktree; nothing is posted
 - finished work ready to merge -> `<shipping skill or checklist>`
 
 ## Approvals
@@ -38,7 +42,7 @@ always-ask:
 
 ## Changes
 
-Optional: only if you track merge requests / pull requests in the Changes panel (coordinator skill, section 4b). Delete this heading if you don't. On GitHub, `poll:` can be `node <absolute path>/roundhouse/claude/tools/github-changes-poll.mjs`.
+Optional: only if you track merge requests / pull requests in the Changes panel (coordinator skill, section 4b). Delete this heading if you don't. On GitHub and GitLab the bridge fills the panel itself (board: Settings > Watchers > Changes); leave `poll:` empty unless you wrote a poll for another forge.
 
 - poll: 
 - one: Change

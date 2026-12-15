@@ -196,7 +196,9 @@ async function sessionStart(ev) {
   // The terminal tab's id (iTerm/Terminal.app/tmux set one per tab, and it survives /clear, which gives the session a new
   // id): the bridge lets the same tab re-register over its own live watcher, and refuses any other tab (409).
   const terminal = env.TMUX_PANE || env.ITERM_SESSION_ID || env.TERM_SESSION_ID || "";
-  const r = await bridge("POST", "/v1/ai-session", {session: ev.session_id, terminal, pid: process.ppid}, 2000);
+  // Inside tmux: the pane, so the board's Compact can type /compact there (bridge/compact.mjs; the bridge checks it again)
+  const tmux = env.TMUX && env.TMUX_PANE ? {socket: String(env.TMUX).split(",")[0], pane: String(env.TMUX_PANE)} : null;
+  const r = await bridge("POST", "/v1/ai-session", {session: ev.session_id, terminal, pid: process.ppid, ...(tmux ? {tmux} : {}), ...(ev.source ? {source: String(ev.source)} : {})}, 2000);
   let role;
   if (!r) role = W.bridgeDown;
   else if (r.status === 200) {

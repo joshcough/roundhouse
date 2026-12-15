@@ -1343,12 +1343,11 @@
      },
      "worker": "agent",
      "show": {
-      "group": "working",
+      "group": "look",
       "kind": "stalled",
       "tone": "orange",
-      "line": "stalled: silent since {stall} · last step {last-ago}",
-      "step": false,
-      "rank": 1
+      "line": "Stuck: nothing since it started, {last}",
+      "step": false
      },
      "actions": [
       "pause"
@@ -1904,7 +1903,7 @@
     {
      "id": "stalled",
      "kind": "stalled",
-     "group": "working",
+     "group": "look",
      "actions": [
       "pause"
      ],
@@ -3069,6 +3068,142 @@
    "want": "age"
   }
  ],
+ "watchers": {
+  "served": {
+   "watchers": [
+    {
+     "id": "ci",
+     "label": "CI failures",
+     "at": 1799999880000,
+     "everySec": 300,
+     "nextAt": 1800000180000,
+     "state": "ok",
+     "okAt": 1799999880000,
+     "by": "bridge",
+     "on": true
+    },
+    {
+     "id": "issues",
+     "label": "Issues and plans",
+     "everySec": 300,
+     "nextAt": 1800000000000,
+     "state": "off",
+     "by": "bridge",
+     "on": false
+    },
+    {
+     "id": "changes",
+     "label": "Changes",
+     "everySec": 300,
+     "nextAt": 1800000000000,
+     "state": "off",
+     "by": "bridge",
+     "on": false
+    },
+    {
+     "id": "minutes",
+     "label": "Actions minutes",
+     "everySec": 3600,
+     "nextAt": 1800000000000,
+     "state": "new",
+     "by": "bridge",
+     "on": true
+    },
+    {
+     "id": "relay",
+     "label": "Relay usage",
+     "everySec": 900,
+     "nextAt": 1800000000000,
+     "state": "off",
+     "by": "bridge",
+     "on": false
+    },
+    {
+     "id": "disk",
+     "label": "Disk space",
+     "everySec": 900,
+     "nextAt": 1800000000000,
+     "state": "new",
+     "by": "bridge",
+     "on": true
+    },
+    {
+     "id": "worktrees",
+     "label": "Worktree cleanup",
+     "everySec": 3600,
+     "nextAt": 1800000000000,
+     "state": "new",
+     "by": "bridge",
+     "on": true
+    },
+    {
+     "id": "live-merge",
+     "label": "Live merger",
+     "at": 1799999880000,
+     "everySec": 120,
+     "nextAt": 1800000000000,
+     "state": "error",
+     "error": "gh pr view: HTTP 502"
+    },
+    {
+     "id": "todo-sources",
+     "label": "To-do sources",
+     "at": 1799997600000,
+     "everySec": 300,
+     "nextAt": 1799997900000,
+     "state": "late",
+     "okAt": 1799997600000
+    }
+   ]
+  },
+  "expect": [
+   {
+    "id": "ci",
+    "tone": "ok",
+    "error": null
+   },
+   {
+    "id": "issues",
+    "tone": "off",
+    "error": null
+   },
+   {
+    "id": "changes",
+    "tone": "off",
+    "error": null
+   },
+   {
+    "id": "minutes",
+    "tone": "new",
+    "error": null
+   },
+   {
+    "id": "relay",
+    "tone": "off",
+    "error": null
+   },
+   {
+    "id": "disk",
+    "tone": "new",
+    "error": null
+   },
+   {
+    "id": "worktrees",
+    "tone": "new",
+    "error": null
+   },
+   {
+    "id": "live-merge",
+    "tone": "error",
+    "error": "gh pr view: HTTP 502"
+   },
+   {
+    "id": "todo-sources",
+    "tone": "late",
+    "error": null
+   }
+  ]
+ },
  "times": [
   {
    "ms": 0,
@@ -3583,6 +3718,24 @@
     }
    ]
   },
+  "watchers": {
+   "watchers": [
+    {
+     "id": "x5",
+     "label": "New",
+     "at": 1800000000000,
+     "everySec": 60,
+     "nextAt": 1800000060000,
+     "state": "paused"
+    }
+   ]
+  },
+  "expectWatchers": [
+   {
+    "id": "x5",
+    "tone": "unknown"
+   }
+  ],
   "expectAgentsNoShow": [
    {
     "id": "x3",

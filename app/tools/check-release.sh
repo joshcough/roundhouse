@@ -61,6 +61,8 @@ pb() { /usr/libexec/PlistBuddy -c "Print :$1" "$PL" 2>/dev/null; }
 [[ "$(pb CFBundleShortVersionString)" =~ ^[0-9]+(\.[0-9]+)*$ ]] || bad "version is \"$(pb CFBundleShortVersionString)\""
 [[ "$(pb CFBundleVersion)" =~ ^[0-9]+$ ]] || bad "build number is \"$(pb CFBundleVersion)\""
 [ -n "$(pb CFBundleIcons:CFBundlePrimaryIcon:CFBundleIconName)" ] || bad "no app icon"
+# The privacy manifest (App/Sources/PrivacyInfo.xcprivacy): without it App Store Connect warns ITMS-91053 on every upload.
+[ -f "$APPDIR/PrivacyInfo.xcprivacy" ] || bad "no PrivacyInfo.xcprivacy in the bundle"
 for k in NSMicrophoneUsageDescription NSSpeechRecognitionUsageDescription NSLocalNetworkUsageDescription NSCameraUsageDescription; do
   pb "$k" >/dev/null || bad "Info.plist has no $k"
 done

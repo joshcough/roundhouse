@@ -48,6 +48,9 @@ All with made-up data. More, with what each panel does, in [docs/setup.md](docs/
 - **To do with waits.** Rows can wait on a pull request or a worker and tick themselves when that finishes.
 - **Questions with a default.** When Claude needs you, it asks on the board with options and a default it takes if you
   do not answer in time.
+- **Checked builds and reviews.** Workers can run `build-loop` and `review-loop`: a builder agent writes, a separate
+  read-only checker agent judges from the diff and the logs, and a ledger on disk gates the push
+  ([docs/dev-skills.md](docs/dev-skills.md)).
 - **Approvals where you are.** Permission prompts can be answered from the board (with a Mac confirmation) or from the
   phone app (behind Face ID).
 
@@ -68,7 +71,7 @@ More in [docs/architecture.md](docs/architecture.md).
 | `bridge/` | The server (Node, no dependencies) and the built board |
 | `board/` | The board's source (PureScript) |
 | `tools/` | Launcher and CLI, launch agent, hook, watcher, doctor, installer |
-| `claude/` | The coordinator skill and Claude Code hooks |
+| `claude/` | The coordinator skill, the dev skills (build-loop, review-loop) and their agents, Claude Code hooks |
 | `app/`, `swift/` | The native app (iPhone, iPad, Apple Silicon Mac) |
 | `tests/` | `npm test` |
 
@@ -80,6 +83,13 @@ node tools/docs-check.mjs --write                # regenerate docs/cli.md after 
 cd board && npm ci && npx spago test && npm run build   # the board; the build must equal bridge/board/
 cd swift && swift test                           # the Swift package
 ```
+
+## Acknowledgements
+
+The review method in the review loop (finding kept apart from triage, intent and standards reviewed separately, a
+self-audit on every finding, evidence for every claim) is adapted from
+[oh-my-claudecode](https://github.com/Yeachan-Heo/oh-my-claudecode) (MIT); see
+[THIRD-PARTY-NOTICES.md](THIRD-PARTY-NOTICES.md).
 
 ## Licence
 

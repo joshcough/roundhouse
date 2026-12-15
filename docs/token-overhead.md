@@ -15,18 +15,18 @@ Token counts are estimates: characters / 2.7 (see Method). No API key was availa
 
 | Item | Characters | Tokens | When |
 |---|---:|---:|---|
-| SessionStart brief, home profile (`docs/one-ai-brief.md` + role line) | 8,073 | 2,990 | main session at start, and again after each compaction |
-| SessionStart brief, generic profile (`docs/ai-brief-generic.md` + role line) | 4,816 | 1,784 | same |
+| SessionStart brief, home profile (`docs/one-ai-brief.md` + role line) | 8,119 | 3,007 | main session at start, and again after each compaction |
+| SessionStart brief, generic profile (`docs/ai-brief-generic.md` + role line) | 4,795 | 1,776 | same |
 | `coordinator` entry in the skill list | 692 | 256 | every session and worker where the skill is installed |
 | `coordinator` skill body (`claude/skills/coordinator/SKILL.md`) | 32,689 | 12,107 | main session, each time the skill loads (start, after compaction) |
 | coordinator config (`~/.claude/coordinator.md`, generic template size) | 1,779 | 659 | main session, read when the skill loads |
-| **Main session total, home profile** | | **16,012** | |
-| **Main session total, generic profile** | | **14,806** | |
+| **Main session total, home profile** | | **16,029** | |
+| **Main session total, generic profile** | | **14,798** | |
 
 Roundhouse adds nothing to `CLAUDE.md`: no installer writes to it.
 
 The hook caps brief + role line at 9,500 characters (Claude Code files away a hook's context past 10,000). The home
-brief once ran past that and lost its last section; it was shortened from 9,499 to 8,073 characters delivered (to-do
+brief once ran past that and lost its last section; it was shortened from 9,499 to 8,119 characters delivered (to-do
 #539), owed rows after a compaction now get only the room the brief leaves, and `tests/brief-fit.test.mjs` fails if
 either profile's brief is cut. The briefs have their own budgets in `tests/token-overhead.test.mjs`.
 

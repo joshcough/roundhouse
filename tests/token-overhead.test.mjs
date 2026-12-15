@@ -6,9 +6,9 @@ import test from "node:test";
 import assert from "node:assert/strict";
 import {fixedItems, eventItems, sessionSum, estTokens} from "../tools/token-overhead.mjs";
 
-const MEASURED = {home: 16012, generic: 14806, worker: 1716}; // tokens, 2026-12-15 (docs/token-overhead.md)
-// The briefs alone, cut to their new size when the home brief was shortened to arrive whole (to-do #539): 3,518 → 2,990
-const BRIEF_MEASURED = {"brief-home": 2990, "brief-generic": 1784};
+const MEASURED = {home: 16029, generic: 14798, worker: 1716}; // tokens, 2026-12-15 (docs/token-overhead.md)
+// The briefs alone, cut to their new size when the home brief was shortened to arrive whole (to-do #539): 3,518 → 3,007
+const BRIEF_MEASURED = {"brief-home": 3007, "brief-generic": 1776};
 const BUDGET = Object.fromEntries(Object.entries(MEASURED).map(([k, v]) => [k, Math.round(v * 1.1)]));
 
 test("the fixed overhead of a main session (brief + coordinator skill + config) stays inside its budget", async () => {

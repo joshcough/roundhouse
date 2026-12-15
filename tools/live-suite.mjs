@@ -52,8 +52,7 @@ function wholeSuite(repo, sha, logFile) {
   if (!add.ok) return {ok: false, out: "git worktree add failed: " + add.err};
   try {
     const fd = fs.openSync(logFile, "a");
-    // this process holds the suite lock (runSuite): RH_SUITE_LOCK tells the script not to wait for it (tools/suite-lock.mjs)
-    const r = spawnSync(NICE[0], [...NICE.slice(1), "sh", STAMPER], {cwd: wt, stdio: ["ignore", fd, fd], env: {...process.env, RH_SUITE_LOCK: String(process.pid)}});
+    const r = spawnSync(NICE[0], [...NICE.slice(1), "sh", STAMPER], {cwd: wt, stdio: ["ignore", fd, fd]});
     fs.closeSync(fd);
     return {ok: r.status === 0, out: fs.readFileSync(logFile, "utf8")};
   } finally {

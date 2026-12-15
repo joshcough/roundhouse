@@ -66,7 +66,7 @@ spec = describe "Settings: tabs (to-do #761)" do
     sectionsDrawn (facts (app Notifications)) `shouldEqual` [ "testid=board.settings.notifications" ]
     for_ all \t -> do
       let f = facts (app t)
-      length (filter (_ == "class=chip settings-tab on") f) `shouldEqual` 1
+      length (filter (_ == "class=settings-tab on") f) `shouldEqual` 1
       elem ("testid=board.settingsPage." <> key t) f `shouldEqual` true
 
   it "Text size is on General and nowhere else; the bridge's switches only on Advanced" do

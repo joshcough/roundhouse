@@ -44,7 +44,7 @@ module Component.Settings
 
 import Prelude
 
-import Bridge.Types.BridgeSettings (BridgeSettings, Setting, restartLine, secondsChoices, secondsText, settingNote)
+import Bridge.Types.BridgeSettings (BridgeSettings, Setting, restartLine, secondsChoices, secondsText, settingGroups, settingNote)
 import Bridge.Types.Phone (Device, Phone, Usage, gaugeShown, meterPct, meterText, pctText, phoneLine, qrRuns, usagePeak, usageSource, usageWarning)
 import Bridge.Types.Watcher (WatchersPage)
 import Component.WatchersSettings (watchersBody)
@@ -57,7 +57,7 @@ import Component.Action (Action(..))
 import Component.SettingsTab (Tab(..))
 import Component.SettingsTab as Tab
 import Component.View (testId)
-import Data.Array (elem, filter, length, (..))
+import Data.Array (concatMap, elem, filter, find, length, null, (..))
 import Data.Int (toNumber)
 import Data.Int (fromString) as Int
 import Data.Maybe (Maybe(..), fromMaybe, isJust, isNothing, maybe)
@@ -95,6 +95,7 @@ type SettingsView =
   , removing :: Maybe String
   , watchers :: Maybe WatchersPage
   , watchersError :: Maybe String
+  , watcher :: Maybe String -- Settings > Watchers: the watcher whose own page is open (Nothing: the list; to-do #838)
   , addons :: Maybe AddonsPage
   , addonsError :: Maybe String
   , addonLog :: Maybe String
@@ -234,15 +235,18 @@ gearButton v =
     in
       SE.line [ SA.x1 (8.0 + 4.6 * cos t), SA.y1 (8.0 + 4.6 * sin t), SA.x2 (8.0 + 6.8 * cos t), SA.y2 (8.0 + 6.8 * sin t), SA.stroke (SA.Named "currentColor"), SA.strokeWidth 2.2 ]
 
--- | The full-window page (msg #495): its head (Settings, Close), the tabs (to-do #761) and the open tab's sections in a
--- | grid that puts them side by side when there is room (board.css .settings-sections), one column on a phone.
+-- | The full-window page (msg #495): its head (Settings, Close), the tabs (to-do #761) and the open tab's sections in
+-- | one column (to-do #838: one bounded column on every tab, so a wide window has no split hairline and no empty half).
+-- | The tabs are one row of plain words, the open one underlined in gold (the style guide's selected tab); on a phone
+-- | or at a large Text size the row scrolls sideways instead of wrapping. A section whose title would only repeat its
+-- | tab's name has none.
 sheet :: forall w. SettingsView -> HH.HTML w Action
 sheet v =
   HH.div [ cls [ "settings" ], testId "board.settings", HP.attr (HH.AttrName "role") "dialog", HP.attr (HH.AttrName "aria-modal") "true", HP.attr (HH.AttrName "aria-label") "Settings" ]
     [ HH.div [ cls [ "settings-panel" ] ]
-        [ HH.div [ cls [ "settings-head" ] ]
+        [ HH.div [ cls [ "settings-head" ], HP.id "settings-top" ]
             [ HH.h2_ [ HH.text "Settings" ]
-            , HH.button [ HP.id "settings-close", cls [ "chip" ], HP.type_ HP.ButtonButton, HE.onClick \_ -> ToggleSettings, testId "board.settingsClose", HP.attr (HH.AttrName "aria-label") "Close settings" ] [ HH.text "Close" ]
+            , HH.button [ HP.id "settings-close", cls [ "chip", "settings-close" ], HP.type_ HP.ButtonButton, HE.onClick \_ -> ToggleSettings, testId "board.settingsClose", HP.attr (HH.AttrName "aria-label") "Close settings" ] [ HH.text "Close" ]
             ]
         , HH.div [ cls [ "settings-tabs" ], testId "board.settingsTabs", HP.attr (HH.AttrName "role") "tablist", HP.attr (HH.AttrName "aria-label") "Settings" ] (map tabButton (Tab.shown ids))
         , HH.div [ cls [ "settings-sections" ], HP.id "settings-page", testId ("board.settingsPage." <> Tab.key open), HP.attr (HH.AttrName "role") "tabpanel", HP.attr (HH.AttrName "aria-labelledby") (tabId open) ]
@@ -256,7 +260,7 @@ sheet v =
   tabId t = "settings-tab-" <> Tab.key t
   tabButton t =
     HH.button
-      [ cls [ "chip", "settings-tab", clsIf (t == open) "on" ]
+      [ cls [ "settings-tab", clsIf (t == open) "on" ]
       , HP.id (tabId t)
       , HP.type_ HP.ButtonButton
       , HE.onClick \_ -> SettingsTabPick t
@@ -268,25 +272,28 @@ sheet v =
       [ HH.text (Tab.label t)
       , maybe (HH.text "") (\at -> HH.span [ cls [ "gear-dot", "tab-dot", show at ], testId ("board.settingsTabDot." <> Tab.key t <> "." <> show at) ] []) (tabAttention v t)
       ]
-  section sc = HH.section [ cls [ "settings-section" ], testId ("board.settings." <> sc.id) ] ([ HH.h3_ [ HH.text sc.title ] ] <> sc.body)
+  section sc = HH.section [ cls [ "settings-section" ], testId ("board.settings." <> sc.id) ] ((if sc.title == "" then [] else [ HH.h3_ [ HH.text sc.title ] ]) <> sc.body)
 
--- | Display (General's first section): Text size.
+-- | Display (General's first section): Text size, in a card.
 displaySection :: forall w. SettingsView -> Section w
-displaySection v = { id: "display", title: "Display", body: [ textSizeRow (fromMaybe Default v.shell.textSize) ] }
+displaySection v = { id: "display", title: "", body: [ textSizeRow (fromMaybe Default v.shell.textSize) ] }
 
--- | Text size (to-do #760, msg #899), the first thing on General (the first tab): five steps, the chosen
--- | one pressed; a press applies at once (every panel's text grows) and is kept on this device.
+-- | Text size (to-do #760, msg #899), the first thing on General (the first tab): one connected control of five
+-- | steps, each an "A" of its own size, so it never wraps and stays one row at any size (to-do #838); the chosen step is
+-- | filled and named in words under it. A press applies at once (every panel's text grows) and is kept on this device.
 textSizeRow :: forall w. TextSize -> HH.HTML w Action
 textSizeRow now =
-  HH.div [ cls [ "settings-textsize" ], testId "board.textSize", HP.attr (HH.AttrName "role") "group", HP.attr (HH.AttrName "aria-label") "Text size" ]
-    ( [ HH.span [ cls [ "settings-textsize-label" ] ] [ HH.text "Text size" ] ]
-        <> map choice TextSize.all
-    )
+  HH.div [ cls [ "settings-card", "settings-textsize" ], testId "board.textSize" ]
+    [ HH.h4 [ cls [ "settings-card-title" ], HP.id "textsize-label" ] [ HH.text "Text size" ]
+    , HH.div [ cls [ "settings-seg" ], HP.attr (HH.AttrName "role") "group", HP.attr (HH.AttrName "aria-labelledby") "textsize-label" ] (map choice TextSize.all)
+    , HH.p [ cls [ "settings-textsize-now" ], testId "board.textSizeNow", HP.attr (HH.AttrName "role") "status" ] [ HH.text ("Now: " <> TextSize.label now <> ".") ]
+    , HH.p [ cls [ "dim", "settings-note" ] ] [ HH.text "Changes the text everywhere on this device, as soon as you pick a size." ]
+    ]
   where
   choice t =
     HH.button
-      [ cls [ "chip", clsIf (t == now) "on" ], HP.type_ HP.ButtonButton, HE.onClick \_ -> TextSizePick t, HP.attr (HH.AttrName "aria-pressed") (if t == now then "true" else "false"), testId ("board.textSize." <> TextSize.key t) ]
-      [ HH.text (TextSize.label t) ]
+      [ cls [ "settings-seg-btn", "ts-" <> TextSize.key t, clsIf (t == now) "on" ], HP.type_ HP.ButtonButton, HE.onClick \_ -> TextSizePick t, HP.attr (HH.AttrName "aria-pressed") (if t == now then "true" else "false"), HP.attr (HH.AttrName "aria-label") (TextSize.label t), HP.title (TextSize.label t), testId ("board.textSize." <> TextSize.key t) ]
+      [ HH.text "A" ]
 
 -- | To-do #837 (msg #949: "it says three devices paired. Do I need to know that on the settings for my iPad?"): on the
 -- | Mac's own board this is where a device is paired, so it stays open under the profiles. On another device (the app,
@@ -307,7 +314,7 @@ phoneSection v = { id: "phone", title: if folded then "Devices paired with " <> 
           )
       ]
         <> (if maybe false warned b.usage then maybe [] usageView b.usage else [])
-    Nothing, _ -> [ HH.p [ cls [ "dim" ], testId "board.phoneOff" ] [ HH.text "Your iPhone or iPad can't reach this Mac yet. To use one, turn on \"Approve Claude's requests from my device\" under Advanced." ] ]
+    Nothing, _ -> [ HH.p [ cls [ "dim" ], testId "board.phoneOff" ] [ HH.text "Your iPhone or iPad can't reach this Mac yet. To use one, turn on \"Approve Claude's requests from your iPhone or iPad\" under Advanced." ] ]
     Just p, _ ->
       [ HH.p [ cls [ "settings-line" ], testId "board.phoneLine", HP.attr (HH.AttrName "role") "status" ] [ HH.text (phoneLine p) ] ]
         <> map (deviceRow true) p.devices
@@ -382,19 +389,45 @@ phoneSection v = { id: "phone", title: if folded then "Devices paired with " <> 
 connectionSection :: forall w. SettingsView -> Section w
 connectionSection v = { id: "connection", title: "Profiles", body: connectionBody { shell: v.shell, form: v.profileForm, removing: v.removing, liveRoad: v.liveRoad } }
 
--- | Notifications (the app only): this device's own switches for them, then each profile's (to-do #329: every
--- | profile's bridge keeps notifying this device, each push marked with the profile's name).
+-- | Notifications (the app only), in two cards (to-do #838): "What to notify" holds this device's own switches (the
+-- | app's words; a switch's status from the system is marked "Status:" so it is not read as help), and "From which
+-- | Macs" holds one switch per profile (to-do #329: every profile's bridge keeps notifying this device, each push
+-- | marked with the profile's name). While the app's own Notifications switch is off, the Macs card says so.
 notificationsSection :: forall w. SettingsView -> Section w
-notificationsSection v = { id: "notifications", title: "Notifications", body: map prefRow (filter (\p -> elem p.key notificationKeys) v.shell.prefs) <> pushes }
+notificationsSection v = { id: "notifications", title: "", body }
   where
-  pushes = v.shell.profiles >>= \p -> maybe [] (pushSwitch p) p.push
+  prefs = filter (\p -> elem p.key notificationKeys) v.shell.prefs
+  pushes = filter (isJust <<< _.push) v.shell.profiles
+  muted = maybe false (not <<< _.on) (find (\p -> p.key == "notifications") prefs)
+  body =
+    [ HH.p [ cls [ "settings-intro" ] ] [ HH.text "Choose what you are told about here, and from which Macs." ] ]
+      <>
+        ( if null prefs then []
+          else
+            [ HH.div [ cls [ "settings-card" ], testId "board.notifyKinds" ]
+                ( [ HH.h4 [ cls [ "settings-card-title" ] ] [ HH.text "What to notify" ] ]
+                    <> (if length prefs > 1 then [ HH.p [ cls [ "dim", "settings-note" ] ] [ HH.text "Two kinds: the first is sent by your Mac, the second is made here by the app itself. Use either or both." ] ] else [])
+                    <> map prefRow prefs
+                )
+            ]
+        )
+      <>
+        ( if null pushes then []
+          else
+            [ HH.div [ cls [ "settings-card", clsIf muted "gated" ], testId "board.notifyMacs" ]
+                ( [ HH.h4 [ cls [ "settings-card-title" ] ] [ HH.text "From which Macs" ] ]
+                    <> [ HH.p [ cls [ if muted then "settings-warn" else "dim", "settings-note" ], testId "board.notifyMacsNote" ] [ HH.text (if muted then "Paused: nothing sent by a Mac arrives while \"Notifications\" above is off. Your choices here are kept." else "Only the Macs switched on here send their notes and questions.") ] ]
+                    <> concatMap (\p -> maybe [] (pushSwitch p) p.push) pushes
+                )
+            ]
+        )
   pushSwitch p on =
     [ HH.div [ cls [ "bridge-setting" ] ]
         [ HH.label [ cls [ "bridge-row", "bridge-bool" ], testId ("board.profilePush." <> p.name) ]
             [ HH.input [ HP.type_ HP.InputCheckbox, HP.checked on, HE.onChecked (ProfilePush p.id), testId "board.profilePushToggle", HP.attr (HH.AttrName "aria-label") ("Notifications from " <> p.name) ]
-            , HH.span [ cls [ "bridge-label" ] ] [ HH.text ("From " <> p.name) ]
+            , HH.span [ cls [ "bridge-label" ] ] [ HH.text p.name ]
+            , HH.span [ cls [ "dim", "bridge-note" ] ] [ HH.text (if on then "On: shown with the name \"" <> p.name <> "\"." else "Off: nothing from " <> p.name <> ".") ]
             ]
-        , HH.div [ cls [ "dim", "bridge-note" ] ] [ HH.text (if on then "Its cards and notes reach this device, marked \"" <> p.name <> "\"." else "Off: nothing from " <> p.name <> " reaches this device.") ]
         ]
     ]
 
@@ -428,70 +461,86 @@ prefSwitch p =
     [ HH.label [ cls [ "bridge-row", "bridge-bool" ] ]
         [ HH.input [ HP.type_ HP.InputCheckbox, HP.checked p.on, HE.onChecked (PrefToggle p.key), testId ("board.prefToggle." <> p.key) ]
         , HH.span [ cls [ "bridge-label" ] ] [ HH.text p.label ]
+        , if p.help == "" then HH.text "" else HH.span [ cls [ "dim", "bridge-note" ] ] [ HH.text p.help ]
         ]
-    , if p.help == "" then HH.text "" else HH.div [ cls [ "dim", "bridge-note" ] ] [ HH.text p.help ]
-    , if p.status == "" then HH.text "" else HH.div [ cls [ "dim", "bridge-note" ], testId ("board.prefStatus." <> p.key) ] [ HH.text p.status ]
+    , if p.status == "" then HH.text "" else HH.div [ cls [ "bridge-note", "pref-status" ], testId ("board.prefStatus." <> p.key) ] [ HH.span [ cls [ "pref-status-word" ] ] [ HH.text "Status: " ], HH.text p.status ]
     ]
 
 -- | Watchers (to-do #483, Component.WatchersSettings): the bridge's own watchers, on or off, their settings and Run now.
 watchersSection :: forall w. SettingsView -> Section w
-watchersSection v = { id: "watchers", title: "Watchers", body: watchersBody v.watchers v.watchersError v.now }
+watchersSection v = { id: "watchers", title: "", body: watchersBody v.watchers v.watchersError v.watcher v.now }
 
 -- | Add-ons (to-do #733, Component.AddonsSettings): the bridge's optional features, installed or not, and their settings.
 addonsSection :: forall w. SettingsView -> Section w
-addonsSection v = { id: "addons", title: "Add-ons", body: addonsBody v.addons v.addonsError v.addonLog v.addonRemoving }
+addonsSection v = { id: "addons", title: "", body: addonsBody v.addons v.addonsError v.addonLog v.addonRemoving }
 
+-- | Advanced: the bridge's own settings in cards by what they are about (to-do #838; BridgeSettings.settingGroups), then
+-- | the Bridge card: whether a restart is needed, what one does, Restart bridge (only where the bridge can restart
+-- | itself; else what to do on the Mac), and the read-only rest behind a fold.
 bridgeSection :: forall w. SettingsView -> Section w
-bridgeSection v = { id: "bridge", title: "This Mac's bridge", body }
+bridgeSection v = { id: "bridge", title: "", body }
   where
   body = case v.bridge of
     Nothing ->
       [ HH.p [ cls [ "dim" ], testId "board.bridgeNone" ] [ HH.text (if v.restarting then "Restarting… the board reconnects by itself." else "Reading the bridge's settings…") ] ]
         <> err
     Just b ->
-      map (setting b) b.settings
+      [ HH.p [ cls [ "settings-intro" ] ] [ HH.text "Settings of the bridge: the small server on your Mac that this board talks to." ] ]
+        <> map (\g -> HH.div [ cls [ "settings-card" ], testId ("board.bridgeGroup." <> g.id) ] ([ HH.h4 [ cls [ "settings-card-title" ] ] [ HH.text g.title ] ] <> map (setting b) g.settings)) (settingGroups b.settings)
         <> err
         <>
-          [ HH.div [ cls [ "settings-actions" ] ]
-              [ if not canChange then HH.text ""
-                else HH.button
-                  [ cls [ if b.restartNeeded then "send" else "chip" ], HP.type_ HP.ButtonButton, HE.onClick \_ -> BridgeRestart, HP.disabled (v.restarting || not b.supervised), HP.title (if b.supervised then "" else "This bridge was started by hand: restart it on the Mac."), testId "board.bridgeRestart" ]
-                  [ HH.text "Restart bridge" ]
-              , HH.span [ cls (if b.restartNeeded && not v.restarting then [ "bridge-pending" ] else [ "dim" ]), testId "board.bridgeRestartLine", HP.attr (HH.AttrName "role") "status" ] [ HH.text (restartLine b v.restarting) ]
-              ]
-          ]
-        <> (if v.native then [ HH.p [ cls [ "dim" ], testId "board.bridgeNative" ] [ HH.text (if canChange then "Each change asks for Face ID." else if v.shell.paste then "A browser changes none of these: change them on that Mac's own board." else "To change these here, pair this device with the Mac through the relay (Connection); or change them on the Mac's board.") ] ] else [])
-        <>
-          [ HH.details [ cls [ "bridge-more" ], testId "board.bridgeMore" ]
-              ( [ HH.summary_ [ HH.text "The rest (read-only)" ] ]
+          [ HH.div [ cls [ "settings-card" ], testId "board.bridgeGroup.bridge" ]
+              ( [ HH.h4 [ cls [ "settings-card-title" ] ] [ HH.text "Restart" ]
+                , HH.p [ cls [ if b.restartNeeded && not v.restarting then "bridge-pending" else "settings-fact" ], testId "board.bridgeRestartLine", HP.attr (HH.AttrName "role") "status" ] [ HH.text (restartLine b v.restarting) ]
+                ]
+                  <>
+                    ( if not canChange then []
+                      else if b.supervised then
+                        [ HH.div [ cls [ "settings-actions" ] ]
+                            [ HH.button [ cls [ if b.restartNeeded then "send" else "chip" ], HP.type_ HP.ButtonButton, HE.onClick \_ -> BridgeRestart, HP.disabled v.restarting, testId "board.bridgeRestart" ] [ HH.text "Restart bridge" ] ]
+                        , HH.p [ cls [ "dim", "settings-note" ] ] [ HH.text "A restart takes a few seconds; the board reconnects by itself." ]
+                        ]
+                      else [ HH.p [ cls [ "dim", "settings-note" ], testId "board.bridgeByHand" ] [ HH.text "This bridge was started by hand, so it cannot restart itself: stop it and start it again on the Mac." ] ]
+                    )
+                  <> (if v.native then [ HH.p [ cls [ "dim", "settings-note" ], testId "board.bridgeNative" ] [ HH.text (if canChange then "Each change asks for Face ID." else if v.shell.paste then "A browser changes none of these: change them on that Mac's own board." else "To change these here, pair this device with the Mac through the relay (Connection); or change them on the Mac's board.") ] ] else [])
+              )
+          , HH.details [ cls [ "settings-more", "bridge-more" ], testId "board.bridgeMore" ]
+              ( [ HH.summary_ [ HH.text "Other bridge settings (read-only)" ]
+                , HH.p [ cls [ "settings-more-line" ] ] [ HH.text "These are set when the bridge starts, on the Mac (docs/setup.md)." ]
+                ]
                   <> map (\r -> HH.div [ cls [ "bridge-ro" ] ] [ HH.span [ cls [ "dim" ] ] [ HH.text (r.label <> ": ") ], HH.text r.value ]) b.readOnly
-                  <> [ HH.p [ cls [ "dim" ] ] [ HH.text "Where each setting above comes from:" ] ]
+                  <> [ HH.p [ cls [ "settings-more-line" ] ] [ HH.text "Where each setting above comes from:" ] ]
                   <> map (\s -> HH.div [ cls [ "bridge-ro" ], testId ("board.bridgeFrom." <> s.key) ] [ HH.span [ cls [ "dim" ] ] [ HH.text (s.label <> ": ") ], HH.text s.from ]) b.settings
-                  <> (if b.precedence == "" then [] else [ HH.p [ cls [ "dim" ] ] [ HH.text ("Where a value comes from, first match: " <> b.precedence <> ".") ] ])
+                  <> (if b.precedence == "" then [] else [ HH.p [ cls [ "settings-more-line" ] ] [ HH.text ("Where a value comes from, first match: " <> b.precedence <> ".") ] ])
               )
           ]
   err = maybe [] (\e -> [ HH.p [ cls [ "settings-error" ], HP.attr (HH.AttrName "role") "alert", testId "board.bridgeError" ] [ HH.text e ] ]) v.bridgeError
   canChange = not v.native || v.shell.admin
-  locked s = not canChange || s.pinned || v.restarting
+  -- a switch that needs another one on first (the whole app through the relay needs device approvals) is not offered
+  -- until that one is on; turning it off is always possible
+  needs b s = if s.key == "phoneRelayBoard" && not s.on then find (\x -> x.key == "phoneRelay" && not x.on) b.settings else Nothing
+  locked b s = not canChange || s.pinned || v.restarting || isJust (needs b s)
 
   setting :: BridgeSettings -> Setting -> HH.HTML w Action
-  setting _ s =
+  setting b s =
     let
       url = fromMaybe s.raw v.bridgeUrl
+      help = if s.help == "" then HH.text "" else HH.span [ cls [ "dim", "bridge-note" ], testId ("board.bridgeHelp." <> s.key) ] [ HH.text s.help ]
     in
       HH.div [ cls [ "bridge-setting" ], testId ("board.bridge." <> s.key) ]
         [ case s.kind of
             "bool" ->
               HH.label [ cls [ "bridge-row", "bridge-bool" ] ]
-                [ HH.input [ HP.type_ HP.InputCheckbox, HP.checked s.on, HP.disabled (locked s), HE.onChecked (BridgeToggle s.key), testId ("board.bridgeToggle." <> s.key) ]
+                [ HH.input [ HP.type_ HP.InputCheckbox, HP.checked s.on, HP.disabled (locked b s), HE.onChecked (BridgeToggle s.key), testId ("board.bridgeToggle." <> s.key) ]
                 , HH.span [ cls [ "bridge-label" ] ] [ HH.text s.label ]
+                , help -- inside the label: a tap anywhere on the row, its help line too, flips the switch
                 ]
             "seconds" ->
               -- to-do #517: a few choices, the saved value among them even when it is not one of them
-              HH.label [ cls [ "bridge-row", "bridge-seconds" ] ]
-                [ HH.span [ cls [ "bridge-label" ] ] [ HH.text s.label ]
+              HH.label [ cls [ "settings-pick" ] ]
+                [ HH.span [ cls [ "settings-pick-label" ] ] [ HH.text s.label ]
                 , HH.select
-                    [ HP.disabled (locked s)
+                    [ HP.disabled (locked b s)
                     , HE.onValueChange \t -> BridgeSeconds s.key (fromMaybe s.seconds (Int.fromString t))
                     , testId ("board.bridgeSeconds." <> s.key)
                     ]
@@ -505,8 +554,8 @@ bridgeSection v = { id: "bridge", title: "This Mac's bridge", body }
                     [ HP.id "bridge-url"
                     , HP.value url
                     , HP.rows (max 1 ((SCU.length url + 37) / 38)) -- where field-sizing is missing; board.css sizes it to fit
-                    , HP.placeholder s.text
-                    , HP.disabled (locked s)
+                    , HP.placeholder "https://…"
+                    , HP.disabled (locked b s)
                     , HE.onValueInput BridgeUrlInput
                     , HP.attr (HH.AttrName "inputmode") "url"
                     , HP.attr (HH.AttrName "autocapitalize") "off"
@@ -514,9 +563,13 @@ bridgeSection v = { id: "bridge", title: "This Mac's bridge", body }
                     , HP.spellcheck false
                     , testId "board.bridgeUrl"
                     ]
-                , if isJust v.bridgeUrl && not (locked s) then HH.button [ cls [ "chip" ], HP.type_ HP.ButtonButton, HE.onClick \_ -> BridgeUrlSave, testId "board.bridgeUrlSave" ] [ HH.text "Save" ] else HH.text ""
+                , if isJust v.bridgeUrl && not (locked b s) then HH.button [ cls [ "chip" ], HP.type_ HP.ButtonButton, HE.onClick \_ -> BridgeUrlSave, testId "board.bridgeUrlSave" ] [ HH.text "Save" ] else HH.text ""
+                , if url == "" && s.text /= "" then HH.div [ cls [ "settings-fact", "bridge-url-now" ], testId "board.bridgeUrlNow" ] [ HH.text ("In use now: " <> s.text <> " (the default).") ] else HH.text ""
                 ]
-        , if s.help == "" then HH.text "" else HH.div [ cls [ "dim", "bridge-note" ], testId ("board.bridgeHelp." <> s.key) ] [ HH.text s.help ]
+        , if s.kind == "bool" then HH.text "" else help
+        , case needs b s of
+            Just x -> HH.div [ cls [ "bridge-note", "settings-needs" ], testId ("board.bridgeNeeds." <> s.key) ] [ HH.text ("Turn on \"" <> x.label <> "\" first.") ]
+            Nothing -> HH.text ""
         , case settingNote s of
             "" -> HH.text ""
             n -> HH.div [ cls [ "bridge-note", if s.pending then "bridge-pending" else "dim" ], testId ("board.bridgeNote." <> s.key) ] [ HH.text n ]

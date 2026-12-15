@@ -91,23 +91,27 @@ one app's own (which keys, which apps, the words of the context line and of the 
 
 ## On the board
 
-**Settings > Add-ons** (`board/src/Component/AddonsSettings.purs`), its own tab between Watchers and Advanced. One block per add-on:
+**Settings > Add-ons** (`board/src/Component/AddonsSettings.purs`), its own tab between Watchers and Advanced. One card per add-on:
 
 ```
-[x] Write part
-    Writes one part of a piece of music on this Mac, with a note model or Claude.
-Not installed · built in · version 1.0.0
-  Note model           not downloaded
-  Python environment   not downloaded
-[ Install (downloads about 3 GB) ]
+Write part                                   ○ Not installed
+Writes one part of a piece of music on your Mac, with a note model or Claude.
+Not installed yet.
+[ Download and install ]
+Downloads about 3 GB to your Mac.
+› Details
 ```
 
-- Installed: "Ready · 3.1 GB on this Mac", each part "downloaded, 2.3 GB", and the buttons Check, Update (only in
-  state `update`) and Remove downloads (it asks once; the add-on's own data stays).
+- The badge is the add-on's one state, a word with its colour: Not installed, Installing, On, Update ready, Off,
+  Problem.
+- Not installed: no switch yet, only Download and install with the download's size under it.
+- Installed: "Installed · 3.1 GB on your Mac", its On switch, and its settings while it is on.
+- Details (a fold): where it comes from and its version, what an install fetches, each part ("Downloaded, 2.3 GB", "Not downloaded"; "Already on your Mac" before the install), Check it
+  works and Remove downloads (it asks once; the add-on's own data stays). Update (only in state `update`) stays outside.
 - Installing: a progress bar, the step's words and Cancel. The board asks `GET /v1/addons` again every 2 s, only while
   a job runs.
 - A job that failed: its last line in the error colour, "Show log", and Install again.
-- The add-on's settings sit under it. One that the launch agent's env var sets is shown locked.
+- One of its settings that the launch agent's env var sets is shown locked.
 - On the app's board the section is read-only, with the same live progress: "Install add-ons on the Mac's own board."
 
 The board draws the bridge's state and offers the bridge's `actions`; it decides nothing itself.

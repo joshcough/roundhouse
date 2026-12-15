@@ -5,6 +5,7 @@ module Test.TextSizeSpec where
 
 import Prelude
 
+import Data.String (Pattern(..), contains)
 import Bridge.Types.Shell (browserShell, decodeShellEvent, textSizeMessage)
 import Component.Settings (sheet, textSizeRow)
 import Component.SettingsTab (Tab(..))
@@ -28,7 +29,7 @@ spec = describe "Settings: Text size (to-do #760)" do
     all `shouldEqual` [ Small, Default, Large, ExtraLarge, Huge ]
     scale Default `shouldEqual` 1.0
     map scale all `shouldEqual` [ 0.9, 1.0, 1.15, 1.3, 1.5 ]
-    map label all `shouldEqual` [ "Small", "Default", "Large", "Extra Large", "Huge" ]
+    map label all `shouldEqual` [ "Small", "Default", "Large", "Extra large", "Huge" ]
 
   it "the saved key reads back as the same step; anything else is no choice" do
     for_ all \t -> fromKey (key t) `shouldEqual` Just t
@@ -58,13 +59,15 @@ spec = describe "Settings: Text size (to-do #760)" do
     elem "testid=board.textSize" f `shouldEqual` true
     elem "text=Text size" f `shouldEqual` true
     for_ all \t -> elem ("testid=board.textSize." <> key t) f `shouldEqual` true
-    for_ all \t -> elem ("text=" <> label t) f `shouldEqual` true
+    for_ all \t -> elem ("aria=" <> label t) f `shouldEqual` true -- each step is an A of its size, named for a screen reader
+    elem "text=Now: Default." f `shouldEqual` true -- the chosen step in words, not by colour alone (to-do #838)
     pressed (textSizeRow Default) `shouldEqual` 1
-    elem "class=chip on" (settingsFacts (sheet ((view browserShell false) { tab = General }))) `shouldEqual` true
+    elem "class=settings-seg-btn ts-default on" f `shouldEqual` true
 
   it "the chosen step is the one pressed" do
     let f = settingsFacts (sheet ((view (browserShell { textSize = Just Huge }) false) { tab = General }))
-    length (filter (_ == "class=chip on") f) `shouldEqual` 1
+    length (filter (contains (Pattern "settings-seg-btn") && contains (Pattern " on")) f) `shouldEqual` 1
+    elem "text=Now: Huge." f `shouldEqual` true
     for_ all \t -> pressed (textSizeRow t) `shouldEqual` 1
   where
-  pressed h = length (filter (_ == "class=chip on") (settingsFacts h))
+  pressed h = length (filter (contains (Pattern "settings-seg-btn") && contains (Pattern " on")) (settingsFacts h))

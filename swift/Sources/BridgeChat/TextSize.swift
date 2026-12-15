@@ -21,7 +21,7 @@ public enum TextSize: Int, CaseIterable, Identifiable, Sendable {
         case .small: "Small"
         case .standard: "Default"
         case .large: "Large"
-        case .extraLarge: "Extra Large"
+        case .extraLarge: "Extra large"
         case .huge: "Huge"
         }
     }
@@ -152,7 +152,7 @@ struct TextSizePicker: View {
 }
 
 /// One row of size choices as buttons that wrap (#1773): a segmented picker is UIKit's and kept its labels at the device size,
-/// so they did not grow with the setting and "Extra Large" was cut off on a phone. These are SwiftUI text, scaled like the rest.
+/// so they did not grow with the setting and "Extra large" was cut off on a phone. These are SwiftUI text, scaled like the rest.
 private struct SizeChoices: View {
     let title: String
     let choices: [(words: String, tag: Int)]

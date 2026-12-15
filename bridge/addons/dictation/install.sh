@@ -15,7 +15,7 @@
 #                                          `ADDON {"done": true}` or `ADDON {"error": "…"}`
 #
 # The bridge finds the engine at the next request: no restart. Keeping clips for the bench is a separate opt-in: the
-# add-on's "Clips kept for the bench" setting (or BRIDGE_TRANSCRIBE_KEEP=50 in the bridge's launchd plist).
+# add-on's "Recordings kept for accuracy tests" setting (or BRIDGE_TRANSCRIBE_KEEP=50 in the bridge's launchd plist).
 set -euo pipefail
 STATE="${BRIDGE_STATE_DIR:-$HOME/.roundhouse-bridge}"
 # the state folder under its name before the rename: moved once when the new one is missing (and said)

@@ -37,7 +37,7 @@ bridgeSample :: Maybe BridgeSettings
 bridgeSample = parse """{"settings": [{"key": "phoneRelay", "label": "Approve", "help": "", "type": "bool", "value": true, "source": "file", "pinned": false, "live": true, "running": true, "pending": false}], "readOnly": [], "restartNeeded": false, "restart": {"supervised": true}}""" >>= decodeBridgeSettings
 
 view :: Shell -> Boolean -> SettingsView
-view shell native = { phone: Nothing, phoneQr: Nothing, phoneError: Nothing, open: true, bridge: bridgeSample, bridgeError: Nothing, bridgeUrl: Nothing, restarting: false, native, now: 0.0, shell, profileForm: Nothing, removing: Nothing, watchers: Nothing, watchersError: Nothing, addons: Nothing, addonsError: Nothing, addonLog: Nothing, addonRemoving: Nothing, tab: Connection, liveRoad: "" }
+view shell native = { phone: Nothing, phoneQr: Nothing, phoneError: Nothing, open: true, bridge: bridgeSample, bridgeError: Nothing, bridgeUrl: Nothing, restarting: false, native, now: 0.0, shell, profileForm: Nothing, removing: Nothing, watchers: Nothing, watchersError: Nothing, watcher: Nothing, addons: Nothing, addonsError: Nothing, addonLog: Nothing, addonRemoving: Nothing, tab: Connection, liveRoad: "" }
 
 has :: String -> Array String -> Boolean
 has = elem
@@ -85,7 +85,7 @@ spec = describe "Settings: Profiles and This device (to-do #352)" do
   it "to-do #544: Connection first, Advanced (the bridge) last; Notifications and Dictation only in the app" do
     map _.id (sections (view browserShell false)) `shouldEqual` [ "display", "connection", "phone", "watchers", "addons", "bridge" ]
     map _.id (sections (view appShell true)) `shouldEqual` [ "display", "connection", "notifications", "phone", "dictation", "watchers", "addons", "bridge" ]
-    map _.title (sections (view appShell true)) `shouldEqual` [ "Display", "Profiles", "Notifications", "Devices paired with Work", "Dictation", "Watchers", "Add-ons", "This Mac's bridge" ]
+    map _.title (sections (view appShell true)) `shouldEqual` [ "", "Profiles", "", "Devices paired with Work", "Dictation", "", "", "" ]
   it "to-do #837: each profile's card says its address and its relay, set or not, and which one it uses" do
     let f = settingsFacts (sheet (view appShell true))
     -- Work: paired through the relay, no address. Home: an address with a token, no relay.
@@ -274,7 +274,15 @@ spec = describe "Settings: Profiles and This device (to-do #352)" do
     has "testid=board.profilePush.Work" f `shouldEqual` true
     has "testid=board.profilePush.Home" f `shouldEqual` true
     has "aria=Notifications from Home" f `shouldEqual` true
-    has "text=Off: nothing from Home reaches this device." f `shouldEqual` true
+    has "text=Off: nothing from Home." f `shouldEqual` true
+    -- to-do #838: two cards; with the app's own Notifications switch off, the Macs card says nothing arrives
+    has "testid=board.notifyKinds" f `shouldEqual` true
+    has "testid=board.notifyMacs" f `shouldEqual` true
+    has "text=Status: " f `shouldEqual` true
+    has "text=Only the Macs switched on here send their notes and questions." f `shouldEqual` true
+    let muted = settingsFacts (sheet ((view (appShell { prefs = map (\p -> if p.key == "notifications" then p { on = false } else p) appShell.prefs }) true) { tab = Notifications }))
+    has "text=Paused: nothing sent by a Mac arrives while \"Notifications\" above is off. Your choices here are kept." muted `shouldEqual` true
+    has "class=settings-card gated" muted `shouldEqual` true
     let b = settingsFacts (sheet ((view browserShell false) { tab = Notifications }))
     has "testid=board.profilePushToggle" b `shouldEqual` false
     let old = fromMaybe browserShell (parse """{"kind": "shell", "active": "A", "profiles": [{"id": "A", "name": "Work"}]}""" >>= decodeShellEvent)

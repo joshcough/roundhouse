@@ -24,7 +24,7 @@ import {cardText, cardHead, cardButtons} from "../bridge/cardtext.mjs";
 import {AI_STATES, AI_TEXT_UNKNOWN, aiText, replyWho, spanText, agoText, secondsAgoText, TIME_CASES_MS, ERROR_CODES, ERROR_CODES_NAMED, withErrorCode, shownText, SHOWN_TEXT_CASES, noticesOf} from "../bridge/served.mjs";
 import {BOARD_TEXT_MAX} from "../bridge/board.mjs";
 import {changesView, changesFiltersDryRun} from "../bridge/changes.mjs";
-import {watcherBeat, watchersView} from "../bridge/watchers.mjs";
+import {watcherBeat, watchersViewAll, watchersConfigCheck} from "../bridge/watchers.mjs";
 
 export const NOW = 1_800_000_000_000;
 const MIN = 60 * 1000;
@@ -163,9 +163,11 @@ export const NOTICE_CASES = [
   {aiState: "dreaming"},
 ];
 
-// Watchers (to-do #480): one ok, one late (no beat for two intervals), one failing, as GET /v1/watchers serves them at NOW.
+// Watchers (to-dos #480, #483): the bridge's own (CI on and ok, issues off and never run), then the beats of jobs
+// outside it: one ok, one late (no beat for two intervals), one failing, as GET /v1/watchers serves them at NOW.
+export const watcherConfigSeed = () => watchersConfigCheck({ci: {on: true, owners: ["example-org"]}});
 export function watcherSeed() {
-  const box = {watchers: {}};
+  const box = {watchers: {ci: {label: "CI failures", at: NOW - 2 * MIN, everySec: 300, okAt: NOW - 2 * MIN, nextAt: NOW + 3 * MIN, by: "bridge"}}};
   watcherBeat(box, {id: "todo-sources", label: "To-do sources", everySec: 300}, NOW - 40 * MIN);
   watcherBeat(box, {id: "ci-watch", label: "CI failures", everySec: 300}, NOW - 3 * MIN);
   watcherBeat(box, {id: "live-merge", label: "Live merger", everySec: 120, error: "gh pr view: HTTP 502"}, NOW - 2 * MIN);
@@ -195,7 +197,7 @@ export function servedContract() {
     // The filters' dry run against the shared match table: the app shows `served.leave`.
     changeFilters: filterDryRuns(),
     // GET /v1/watchers (to-do #480): the state is the bridge's; every client draws it in that tone, the error as served.
-    watchers: (() => { const v = watchersView(watcherSeed(), NOW); return {served: v, expect: v.watchers.map(w => ({id: w.id, tone: w.state, error: w.error || null}))}; })(),
+    watchers: (() => { const v = watchersViewAll(watcherSeed(), watcherConfigSeed(), NOW); return {served: v, expect: v.watchers.map(w => ({id: w.id, tone: w.state, error: w.error || null}))}; })(),
     // B3 (to-do #195): the one time spec every client's formatter matches (the bridge serves times; clients format them).
     times: TIME_CASES_MS.map(ms => ({ms, span: spanText(ms), ago: agoText(ms), secondsAgo: secondsAgoText(ms)})),
     // His words as served on the thread and tick rows: the app's <context> block and [App] tag already off (shownText).

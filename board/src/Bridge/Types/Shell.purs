@@ -20,6 +20,8 @@ module Bridge.Types.Shell
   , helloMessage
   , profileMessage
   , profilePushMessage
+  , profileRoadMessage
+  , roads
   , prefMessage
   , adminMessage
   , closedMessage
@@ -44,8 +46,9 @@ import Utils.Json (arr, bool, boolOr, str, strOr)
 
 -- | One bridge the board can talk to. kind: "this" (the page's own bridge, a browser), "direct" (an address) or
 -- | "relay" (through the phone relay). summary: how it is reached, in his words ("Relay · ntfy.sh"). push: this profile's
--- | notifications on this device (to-do #329), only from an app that keeps them (Nothing: no switch to show).
-type Profile = { id :: String, name :: String, kind :: String, summary :: String, url :: String, hasToken :: Boolean, paired :: Boolean, push :: Maybe Boolean }
+-- | notifications on this device (to-do #329), only from an app that keeps them (Nothing: no switch to show). road: the
+-- | app's road for it (to-do #477: "auto", "direct" or "relay"; "" from a browser, which has none to choose).
+type Profile = { id :: String, name :: String, kind :: String, summary :: String, url :: String, hasToken :: Boolean, paired :: Boolean, push :: Maybe Boolean, road :: String }
 
 -- | One of this device's own switches (the app's: notifications, dictation), with its one grey line and, when the
 -- | system has something to say, a status line ("Off in iPhone Settings").
@@ -72,7 +75,7 @@ maxToken = 300
 browserShell :: Shell
 browserShell =
   { app: false
-  , profiles: [ { id: "this", name: "This Mac", kind: "this", summary: "The bridge that served this page", url: "", hasToken: false, paired: false, push: Nothing } ]
+  , profiles: [ { id: "this", name: "This Mac", kind: "this", summary: "The bridge that served this page", url: "", hasToken: false, paired: false, push: Nothing, road: "" } ]
   , active: "this"
   , prefs: []
   , admin: false
@@ -96,7 +99,8 @@ decodeShellEvent j = do
     id <- str q "id"
     name <- str q "name"
     let kind = strOr "direct" q "kind"
-    pure { id, name, kind: if kind == "relay" || kind == "this" then kind else "direct", summary: strOr "" q "summary", url: strOr "" q "url", hasToken: boolOr false q "hasToken", paired: boolOr false q "paired", push: bool q "push" }
+    pure { id, name, kind: if kind == "relay" || kind == "this" then kind else "direct", summary: strOr "" q "summary", url: strOr "" q "url", hasToken: boolOr false q "hasToken", paired: boolOr false q "paired", push: bool q "push", road: roadOf (strOr "" q "road") }
+  roadOf r = if r == "auto" || r == "direct" || r == "relay" then r else ""
   pref p = do
     q <- toObject p
     key <- str q "key"
@@ -156,6 +160,14 @@ profileMessage action f = msg "profile"
 -- | {v: 1, op: "profile", action: "push", id, on}: that profile's notifications on this device (to-do #329).
 profilePushMessage :: String -> Boolean -> Json
 profilePushMessage id on = msg "profile" [ Tuple "action" (fromString "push"), Tuple "id" (fromString id), Tuple "on" (fromBoolean on) ]
+
+-- | {v: 1, op: "profile", action: "road", id, road}: the road that profile takes (to-do #544): auto | direct | relay.
+profileRoadMessage :: String -> String -> Json
+profileRoadMessage id road = msg "profile" [ Tuple "action" (fromString "road"), Tuple "id" (fromString id), Tuple "road" (fromString road) ]
+
+-- | The three roads, in his words (BridgeChat RoadMode.label).
+roads :: Array { key :: String, label :: String }
+roads = [ { key: "auto", label: "Automatic" }, { key: "direct", label: "Address only" }, { key: "relay", label: "Relay only" } ]
 
 -- | The pairing text's limit: rhpair1:, two 43-character keys and a relay address of at most 100 characters.
 maxPairing :: Int

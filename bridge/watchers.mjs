@@ -244,6 +244,9 @@ export function watcherConfigCheck(id, c, ctx = {}) {
       const v = c.owners == null ? [] : c.owners;
       if (!Array.isArray(v) || v.length > 100 || v.some(x => typeof x !== "string" || !OWNER.test(x) || x.includes(".."))) throw fail(400, "minutes: owners is a list of GitHub owners");
       out.owners = [...new Set(v)];
+      // to-do #705: while an owner's minutes are used up, set the Actions variable CI_PAUSED on its private repos
+      if (c.pause != null && typeof c.pause !== "boolean") throw fail(400, "minutes: pause is true or false");
+      out.pause = c.pause === true;
     }
   } else if (id === "changes") {
     if (c.forge != null && c.forge !== "github" && c.forge !== "gitlab") throw fail(400, "changes: forge is \"github\" or \"gitlab\"");
@@ -437,7 +440,7 @@ export function watchersConfigPatch(dir, id, patch, ctx = {}) {
   if (!tableOf(id)) throw fail(404, "no watcher " + JSON.stringify(String(id).slice(0, 40)));
   const allowed = id === "ci" ? ["on", "everySec", "owners", "repos", "exclude", "branches", "errorLines"]
     : id === "changes" ? ["on", "everySec", "forge", "review", "recentDays", "watch", "gitlabHost"]
-    : ["on", "everySec", ...(WATCHER_NUMBERS[id] || []).map(x => x[0]), ...(id === "minutes" ? ["owners"] : []), ...(id === "worktrees" ? ["dryRun", "repos", "roots"] : [])];
+    : ["on", "everySec", ...(WATCHER_NUMBERS[id] || []).map(x => x[0]), ...(id === "minutes" ? ["owners", "pause"] : []), ...(id === "worktrees" ? ["dryRun", "repos", "roots"] : [])];
   for (const k of Object.keys(patch)) if (!allowed.includes(k)) throw fail(400, id + ": " + JSON.stringify(k.slice(0, 40)) + " is not a setting here (" + allowed.join(", ") + ")");
   const {auto, ...was} = cfg[id];
   if (auto) delete was.on; // still the default unless this change names it

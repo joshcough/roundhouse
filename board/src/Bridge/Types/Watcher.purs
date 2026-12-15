@@ -94,7 +94,7 @@ type IssuesSettings =
 
 -- | The row watchers (to-do #485). threshold: a percent; watched: the owners the minutes watcher asks about (its own,
 -- | else the CI watcher's).
-type MinutesSettings = { on :: Boolean, everySec :: Number, threshold :: Number, owners :: Array String, watched :: Array String }
+type MinutesSettings = { on :: Boolean, everySec :: Number, threshold :: Number, owners :: Array String, watched :: Array String, pause :: Boolean }
 
 type RelaySettings = { on :: Boolean, everySec :: Number, threshold :: Number }
 
@@ -143,7 +143,7 @@ decodeWatchersPage j = do
         { on: boolOr false c "on", everySec: every c, github: n "github", gitlab: n "gitlab", plans: n "plans", jira: maybe false (\x -> boolOr false x "jira") src }
     part k = settings >>= \s -> field s k >>= obj
     numOr d c k = maybe d identity (num c k)
-    minutes = part "minutes" <#> \c -> { on: boolOr false c "on", everySec: every c, threshold: numOr 80.0 c "threshold", owners: strs c "owners", watched: strs c "watched" }
+    minutes = part "minutes" <#> \c -> { on: boolOr false c "on", everySec: every c, threshold: numOr 80.0 c "threshold", owners: strs c "owners", watched: strs c "watched", pause: boolOr false c "pause" }
     relay = part "relay" <#> \c -> { on: boolOr false c "on", everySec: every c, threshold: numOr 80.0 c "threshold" }
     disk = part "disk" <#> \c -> { on: boolOr false c "on", everySec: every c, minFreePct: numOr 10.0 c "minFreePct", minFreeGB: numOr 20.0 c "minFreeGB" }
     worktrees = part "worktrees" <#> \c -> { on: boolOr false c "on", everySec: every c, dryRun: boolOr false c "dryRun", stuckDays: numOr 7.0 c "stuckDays", minIdleHours: numOr 2.0 c "minIdleHours", repos: strs c "repos", roots: strs c "roots" }

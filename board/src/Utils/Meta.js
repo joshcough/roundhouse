@@ -14,3 +14,5 @@ export const showFailure = text => () => {
   p.textContent = "The board could not start: " + text;
   document.body.appendChild(p);
 };
+// The Mac app's window sets window.nrNativeShell at document start (app/App/Sources/MacShell.swift startScript).
+export const nativeShell = () => typeof window !== "undefined" && window.nrNativeShell === true;

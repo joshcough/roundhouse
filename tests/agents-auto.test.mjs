@@ -7,7 +7,7 @@ import http from "node:http";
 import {mkdtempSync, rmSync, readFileSync, readdirSync, existsSync, writeFileSync} from "node:fs";
 import {tmpdir} from "node:os";
 import path from "node:path";
-import {agentsAuto, agentsApply, agentsSweep, agentsView, agentsRequest, cleanText, AGENT_YOUNG_MS, AGENT_QUIET_MS, AGENT_SPAWN_MS, AGENTS_MAX, AGENTS_AUTO_MAX, AGENTS_YOUNG_MAX, agentShow, agentsAsk, agentsSeen, agentsDirtyStart, agentsDirtyStop, agentsDirtyRepos, AGENT_LOOK_MS} from "../bridge/agents.mjs";
+import {agentsAuto, agentsApply, agentsSweep, agentsView, agentsRequest, cleanText, AGENT_YOUNG_MS, AGENT_QUIET_MS, AGENT_SPAWN_MS, AGENTS_MAX, AGENTS_AUTO_MAX, AGENTS_YOUNG_MAX, agentShow, agentsAsk, agentsSeen, agentsDirtyStart, agentsDirtyStop, agentsDirtyRepos, AGENT_LOOK_MS, AGENT_STALL_SILENT_MS} from "../bridge/agents.mjs";
 import {agentArgs} from "../bridge/server.mjs";
 import {sandbox, run, hookEnv} from "./helpers/hook-runner.mjs";
 import {testPort} from "./helpers/port.mjs";
@@ -159,6 +159,7 @@ test("auto 10: 30 minutes without an event sets quietAt and bumps rev once; an e
   const b = box();
   agentsAuto(b, startEv("a1"), T);
   agentsSweep(b, T + AGENT_YOUNG_MS + 1);
+  agentsSweep(b, T + AGENT_STALL_SILENT_MS + 1); // its line turns "quiet for" (orange) by time alone (to-do #532): one rev
   const rev0 = b.last;
   agentsSweep(b, T + AGENT_QUIET_MS - 1);
   assert.equal(b.last, rev0);
@@ -514,7 +515,7 @@ test("show: a waiting row goes quiet after 30 minutes like a running one; any ev
   listedRow(b, "a1");
   agentsAuto(b, {event: "bg", agentId: "a1", taskId: "bash_1"}, T + 2 * MIN);
   agentsAuto(b, {event: "stop", agentId: "a1", inFlight: ["bash_1"]}, T + 3 * MIN);
-  assert.deepEqual(showAt(b, "a1", T + 4 * MIN), {group: "working", kind: "waiting", tone: "green", line: "Waiting on its own tests or background work · last step {last-ago}", step: false, rank: 1});
+  assert.deepEqual(showAt(b, "a1", T + 4 * MIN), {group: "working", kind: "waiting", tone: "green", line: "Waiting on its own tests or background work · active {last-ago}", step: false, rank: 1});
   const row = agentsView(b, 0, T + 4 * MIN).agents[0];
   assert.deepEqual([row.lastAt, row.stateAt], [T + 3 * MIN, T + 3 * MIN], "served for the clients' clocks");
   agentsSweep(b, T + 3 * MIN + AGENT_QUIET_MS - 1);
@@ -575,7 +576,7 @@ test("show #1784: a stop while its own moved-to-background run, Monitor or backg
   agentsAuto(b, {event: "bg", agentId: "a1", taskId: "byhneh8dt"}, T + MIN);
   agentsAuto(b, {event: "stop", agentId: "a1", inFlight: ["bvcm266ky", "bn3ets7nr", "bu33j8kzc", "a1a41b649c7f10802"], own: ["byhneh8dt", "bvcm266ky", "bn3ets7nr", "a1a41b649c7f10802"]}, T + 2 * MIN);
   assert.equal(find(b, "a1").state, "waiting");
-  assert.deepEqual(showAt(b, "a1", T + 3 * MIN), {group: "working", kind: "waiting", tone: "green", line: "Waiting on its own tests or background work · last step {last-ago}", step: false, rank: 1});
+  assert.deepEqual(showAt(b, "a1", T + 3 * MIN), {group: "working", kind: "waiting", tone: "green", line: "Waiting on its own tests or background work · active {last-ago}", step: false, rank: 1});
   // a background agent it launched counts even when no transcript named it
   listedRow(b, "p1");
   agentsAuto(b, spawnEv("tu9", "Review", {parent: "p1"}), T + MIN);

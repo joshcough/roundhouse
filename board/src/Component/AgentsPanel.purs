@@ -27,12 +27,12 @@ import CSS.Class (cls, clsIf)
 import Component.Action (Action(..))
 import Component.RowActions (agentBar)
 import Component.RowActions as RowActions
-import Component.AgentsHelpers (StartedBy(..), WorkView, finishedRows, foldTitle, groups, hiddenRows, hideable, icon, isHidden, isJob, jobAbout, jobFailLine, jobStatus, kept, stepLine, times, kindCount, kindName, kinds, line, links, nowRows, startedBy, tree, treeIds, visibleRows, workerTag, wrongable)
+import Component.AgentsHelpers (StartedBy(..), WorkView, finishedMatch, finishedRows, foldTitle, groups, hiddenRows, hideable, icon, isHidden, isJob, jobAbout, jobFailLine, jobStatus, kept, stepLine, times, kindCount, kindName, kinds, line, links, nowRows, startedBy, tree, treeIds, visibleRows, workerTag, wrongable)
 import Component.View (button, domId, empty, picture, testId)
 import Data.Array (catMaybes, concatMap, elem, filter, length, null)
 import Data.Int (round)
 import Data.Maybe (Maybe(..), maybe)
-import Data.String (Pattern(..), contains, joinWith, take, toLower)
+import Data.String (Pattern(..), contains, joinWith, take, toLower, trim)
 import Data.Tuple (Tuple(..))
 import Halogen.HTML as HH
 import Halogen.HTML.Properties as HP
@@ -47,6 +47,7 @@ type Props =
   , now :: Number
   , tz :: Number
   , filter :: String
+  , search :: String -- to-do #343: Finished's search box
   , cursor :: Maybe String
   , flash :: Maybe String
   , loaded :: Boolean
@@ -110,13 +111,17 @@ kindChip ws work tabRows k =
 shown :: Props -> Array Agent -> Array Agent
 shown p = filter (\a -> p.filter == "" || contains (Pattern (toLower p.filter)) (toLower (a.label <> " " <> a.id)))
 
+-- | Finished's rows: the kind chips, hide rules and panel filter, then the search box (to-do #343).
+finishedShown :: Props -> Array Agent
+finishedShown p = filter (finishedMatch p.changes p.search) (shown p (finishedRows (vis p)))
+
 -- | The rows the kind chips and hide rules leave.
 vis :: Props -> Array Agent
 vis p = visibleRows p.work p.agents
 
 -- | The rows in screen order (the cursor walks them).
 rowIds :: Props -> Array String
-rowIds p = map (\id -> "agent:" <> id) (if p.tab == "finished" then map _.id (shown p (finishedRows (vis p))) else treeIds (shown p (nowRows (vis p))))
+rowIds p = map (\id -> "agent:" <> id) (if p.tab == "finished" then map _.id (finishedShown p) else treeIds (shown p (nowRows (vis p))))
 
 -- | The panel; the watchers (to-do #480: the jobs that run on a schedule, GET /v1/watchers) come apart from Props.
 render :: forall w. Array Watcher -> Props -> HH.HTML w Action
@@ -165,10 +170,21 @@ render ws p =
       else [ HH.h3 [ cls [ "group", clsIf (g == "look") "look" ], testId ("ai.agents.group." <> g) ] [ HH.text title ] ] <> concatMap (\e -> [ rowF false e.fold ] <> map (rowF true) e.kids) entries
   finished =
     let
-      rows = shown p (finishedRows (vis p))
+      rows = finishedShown p
+      searching = trim p.search /= ""
     in
       HH.div [ cls [ "rows" ] ]
-        ( (if null rows then [ empty "ai.agents.empty" "Nothing finished yet." ] else map row rows)
+        ( [ HH.input
+              [ cls [ "finished-search" ]
+              , HP.type_ HP.InputSearch
+              , HP.value p.search
+              , HP.placeholder "Search finished: title, report, branch, worktree, PR number"
+              , HP.attr (HH.AttrName "aria-label") "Search finished work"
+              , HE.onValueInput FinishedSearch
+              , testId "ai.agents.search"
+              ]
+          ]
+            <> (if null rows then [ empty "ai.agents.empty" (if searching then "Nothing loaded matches \"" <> trim p.search <> "\"." else "Nothing finished yet.") ] else map row rows)
             <> (if p.olderMore then [ button [ "more" ] "ai.agents.older" OlderAgents "Show older" ] else [])
         )
   row a = rowF false { lead: a, same: [] }

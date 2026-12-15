@@ -29,6 +29,7 @@ if [ -f "$HOME/.appstoreconnect/upload.env" ]; then
   source "$HOME/.appstoreconnect/upload.env"
   AUTH=(-authenticationKeyPath "$HOME/.appstoreconnect/private_keys/AuthKey_$ASC_KEY_ID.p8" -authenticationKeyID "$ASC_KEY_ID" -authenticationKeyIssuerID "$ASC_ISSUER_ID")
 fi
+../tools/bridgechat-sync.sh --ensure   # a branch's swift/ or board changes are vendored by main's CI only after the merge
 xcodegen generate
 # a no-change build keeps the old embedded profile: drop the bundle so every build re-signs
 rm -rf build/Build/Products/Debug-iphoneos/RoundhouseChat.app

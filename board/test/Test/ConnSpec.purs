@@ -5,7 +5,7 @@ module Test.ConnSpec where
 import Prelude
 
 import Component.BoardHelpers (Problem(..))
-import Component.ConnHelpers (ConnIn, chatWarning, connState)
+import Component.ConnHelpers (ConnIn, chatWarning, connState, hostOf, liveRoad, offline, roadWord, vpnHost)
 import Data.Maybe (Maybe(..), isJust)
 import Test.Spec (Spec, describe, it)
 import Test.Spec.Assertions (shouldEqual)
@@ -62,3 +62,24 @@ spec = describe "the header's one status light" do
     chatWarning Nothing `shouldEqual` Nothing
     isJust (chatWarning (Just "deaf")) `shouldEqual` true
     chatWarning (Just "offline") `shouldEqual` Just "Claude is not running on the Mac; your message waits for it"
+  -- msg #750: the header's label says how this device reaches the bridge, beside the gear
+  it "says Direct, Direct · VPN, Relay or Offline" do
+    roadWord { offline: false, road: "direct", host: "192.168.254.183" } `shouldEqual` "Direct"
+    roadWord { offline: false, road: "direct", host: "100.101.2.3" } `shouldEqual` "Direct · VPN"
+    roadWord { offline: false, road: "direct", host: "mac.tail1234.ts.net" } `shouldEqual` "Direct · VPN"
+    roadWord { offline: false, road: "relay", host: "100.101.2.3" } `shouldEqual` "Relay"
+    roadWord { offline: true, road: "relay", host: "" } `shouldEqual` "Offline"
+  it "knows a Tailscale or VPN address" do
+    map vpnHost [ "100.64.0.1", "100.127.255.255", "MAC.tail1.TS.NET.", "[fd7a:115c:a1e0::1]" ] `shouldEqual` [ true, true, true, true ]
+    map vpnHost [ "100.63.0.1", "100.128.0.1", "192.168.1.2", "localhost", "", "ts.net.example.com" ] `shouldEqual` [ false, false, false, false, false, false ]
+  it "takes the app's road when it sent one, else the live profile's" do
+    liveRoad (Just { road: "relay", host: "h" }) Nothing "page" `shouldEqual` { road: "relay", host: "h" }
+    liveRoad Nothing (Just { kind: "relay", url: "" }) "page" `shouldEqual` { road: "relay", host: "" }
+    liveRoad Nothing (Just { kind: "direct", url: "http://100.100.1.2:8788/" }) "page" `shouldEqual` { road: "direct", host: "100.100.1.2" }
+    liveRoad Nothing (Just { kind: "this", url: "" }) "mac.tail1.ts.net" `shouldEqual` { road: "direct", host: "mac.tail1.ts.net" }
+    hostOf "https://[fd7a:115c:a1e0::1]:8788" `shouldEqual` "[fd7a:115c:a1e0::1]"
+  it "is offline only when the bridge does not answer at all" do
+    offline up `shouldEqual` false
+    offline away { failures = 3 } `shouldEqual` true
+    offline (up { failures = 1, now = 2000.0 }) `shouldEqual` false
+    offline away { failures = 3, problem = Just AppToken } `shouldEqual` false

@@ -24,6 +24,16 @@ account.
      from `xcrun devicectl list devices`). It writes the gitignored `App/Sources/Secrets.swift` with this Mac's
      Tailscale name, so Settings come pre-filled.
 
+## Settings
+
+The board's gear opens Settings: **Connection** first (each Mac, how it is reached, and the live one's **Road**:
+Automatic, Address only or Relay only), then Notifications, Devices, Dictation and Advanced (the bridge's own settings).
+A Mac paired through the relay can also have an address on your network: **Add this Mac's address** (or Edit) takes it,
+like `http://192.168.1.20:8788`, and the first one sets Road to Automatic, so the app talks to the Mac directly at home
+and through the relay elsewhere. The bridge must listen on the network for that (`--host 0.0.0.0` with a token).
+
+![Settings, Connection first](images/settings-after.png) ![After adding the Mac's address](images/settings-after-automatic.png)
+
 ## Reaching the bridge from a phone
 
 The bridge listens on `127.0.0.1` only. From a phone, use Tailscale on both ends and `tailscale serve` on the Mac
@@ -45,7 +55,7 @@ can make that key.
 another; `BUILD_ARGS="K=V ..."` adds xcodebuild arguments to the build). CI runs each macOS job only when what it reads
 changes: the Swift package tests for `swift/`, `tests/fixtures/` or `tests/contract/`; the vendored copy's check and tests
 for `app/vendor/`; the vendor check and the app's unit tests (`unittest.sh`, on a simulator, with compilation caching and
-no index store) for `app/`. The UI tests are built there, not run.
+no index store) for `app/`, `swift/` and the test inputs (it re-vendors them first). The UI tests are built there, not run.
 The unit-test bundle links no BridgeChat product of its own: it compiles BridgeChatTestSupport's sources and uses the
 app's BridgeChat, since a second copy in the test host crashed it (to-do #316).
 
@@ -62,5 +72,7 @@ in Roundhouse" counts open cards, ready To do rows and working helpers.
 ## Vendored code
 
 - `app/vendor/BridgeChat`, `app/vendor/Board`: `swift/` and `bridge/board/` from one commit of this repo
-  (`app/tools/bridgechat-sync.sh --ref <sha>`; `--check` verifies them).
+  (`app/tools/bridgechat-sync.sh --ref <sha>`; `--check` verifies them). Made on main only, by CI after each merge
+  (`tools/regen-main.sh`); a branch never commits them. The app's build and test scripts run `--ensure` first, which
+  re-vendors from HEAD when a branch changed `swift/` or the test inputs (docs/setup.md, "Generated files and the changelog").
 - `app/vendor/RoundhouseUI`: the palette and header, a frozen copy.

@@ -42,7 +42,7 @@ always-ask:
 
 ## Changes
 
-Optional: only if you track merge requests / pull requests in the Changes panel (coordinator skill, section 4b). Delete this heading if you don't. On GitHub, `poll:` can be `node <absolute path>/roundhouse/claude/tools/github-changes-poll.mjs`.
+Optional: only if you track merge requests / pull requests in the Changes panel (coordinator skill, section 4b). Delete this heading if you don't. On GitHub and GitLab the bridge fills the panel itself (board: Settings > Watchers > Changes); leave `poll:` empty unless you wrote a poll for another forge.
 
 - poll: 
 - one: Change

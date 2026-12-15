@@ -56,9 +56,13 @@ jobs:
         env:
           SCRUB_BASE: ${{ github.event_name == 'pull_request' && format('origin/{0}', github.base_ref) || (github.event_name == 'push' && !startsWith(github.event.before, '0000000') && github.event.before) || 'origin/main' }}
   board:
-    # The web board's PureScript: specs, then a rebuild that must equal the committed bridge/board/.
+    # The web board's PureScript: specs, then the build. Branches never commit the built files (bridge/board/, app/vendor/:
+    # tools/built-files.mjs); on a push to main this job is the one place they are made: tools/regen-main.sh commits the
+    # rebuilt board and the re-vendored copies as github-actions[bot] (a plain push, never forced; nothing when nothing
+    # changed; never for its own commit, and a push with GITHUB_TOKEN starts no workflow, so it cannot loop).
     runs-on: ubuntu-latest
     timeout-minutes: 15
+    permissions: { contents: write }
     defaults: { run: { working-directory: board } }
     steps:
       - uses: actions/checkout@v4
@@ -73,7 +77,17 @@ jobs:
       - run: npm ci
       - run: npx spago test
       - run: npm run build
-      - run: git diff --exit-code -- ../bridge/board
+      - if: github.event_name == 'push' && github.ref == 'refs/heads/main' && github.actor != 'github-actions[bot]'
+        run: ../tools/regen-main.sh
+  built-files:
+    # A pull request leaves the built files as main has them (tools/built-files.mjs --guard says what to run when it does not).
+    if: github.event_name == 'pull_request'
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v4
+        with: { fetch-depth: 0 }
+      - run: node tools/built-files.mjs --guard origin/${{ github.base_ref }}
   changes:
     # Which macOS jobs can this push or PR affect? Each job watches only what it reads (to-do #363: a JS-only PR runs no
     # Swift job, a swift/-only PR builds no app). By hand: all of them. A push with no usable "before" (a new branch, a force
@@ -81,7 +95,8 @@ jobs:
     # tested the change on macOS (a direct push to main is checked like a PR).
     #   swift         swift/ and what its tests read (tests/fixtures, tests/contract)
     #   swift-vendor  app/vendor/ (the vendored BridgeChat, Board and test inputs) and the sync script that checks it
-    #   app           app/ (the app reads nothing outside it: project.yml, Sources, Tests, UITests, vendor/), but not *.md
+    #   app           app/ (project.yml, Sources, Tests, UITests, vendor/) and what --ensure vendors into it (swift/, the
+    #                 test inputs), but not *.md
     #   install       install.sh, the installer (tools/install-agent-console.*, its imports, the uninstaller) and its tests;
     #                 and any deleted or renamed file, since the installer names files all over the checkout (tools/bridge.mjs,
     #                 tools/term-watch.sh, the coordinator skill, ...). Edits to docs or the skill's text cannot break the
@@ -125,7 +140,7 @@ jobs:
           if [ -n "$gone" ]; then files="$files"$'\n'"install.sh"; fi   # a deleted or renamed file may be one the installer names
           watch install '^(install\.sh$|tools/(install-agent-console|uninstall-agent-console|install-lib|legacy|bridge-target|hook-entries)\.|tests/install-)'
           files=$(grep -v '\.md$' <<<"$files" || true)   # last: the app ignores notes
-          watch app '^app/'
+          watch app '^(app/|swift/|tests/fixtures/|tests/contract/)'   # the app job re-vendors swift/ and the test inputs (--ensure)
   swift:
     # The Swift package (swift/): build and test.
     needs: changes
@@ -183,7 +198,8 @@ jobs:
     defaults: { run: { working-directory: app/App } }
     steps:
       - uses: actions/checkout@v4
-      - run: ../tools/bridgechat-sync.sh --check
+      # a branch's swift/ changes reach app/vendor only after the merge (main's board job): vendor them for this build
+      - run: ../tools/bridgechat-sync.sh --ensure && ../tools/bridgechat-sync.sh --check
       - id: xcode
         run: echo "version=$(xcodebuild -version | tr -s ' \n' '-')" >> "$GITHUB_OUTPUT"
       # Only the content-addressed caches (compilation outputs, modules): the build itself starts clean every time.

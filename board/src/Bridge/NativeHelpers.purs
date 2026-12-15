@@ -19,6 +19,7 @@ module Bridge.NativeHelpers
   , attachMessage
   , NativePicture
   , decodeAttachEvent
+  , decodeRoadEvent
   , maxDraft
   ) where
 
@@ -129,6 +130,14 @@ cardsMessage = fromObject (O.fromFoldable [ Tuple "v" (fromNumber 1.0), Tuple "o
 -- | the camera, files) and hands back what he picks as an `nr-native` event (decodeAttachEvent).
 attachMessage :: Json
 attachMessage = fromObject (O.fromFoldable [ Tuple "v" (fromNumber 1.0), Tuple "op" (fromString "attach") ])
+
+-- | {kind: "road", road: "direct" | "relay" | "", host}: the road the app's calls take now and the address's host
+-- | (msg #750, the header's connection label; BoardSettings.road). Nothing for any other event.
+decodeRoadEvent :: Json -> Maybe { road :: String, host :: String }
+decodeRoadEvent j = do
+  o <- toObject j
+  k <- str o "kind"
+  if k /= "road" then Nothing else Just { road: strOr "" o "road", host: strOr "" o "host" }
 
 -- | One picture from the app's attach menu: its bytes base64, as a PNG or a JPEG.
 type NativePicture = { mime :: String, base64 :: String }

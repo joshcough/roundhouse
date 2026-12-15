@@ -22,6 +22,7 @@
 // <bridge state>/live-repos.json, so tools/live-merge.mjs --recorded covers every repo a PR was recorded in, not only the
 // ones its launch agent names. LIVE_REPOS_FILE overrides the file (tests).
 import fs from "node:fs";
+import {regenBuilt} from "./built-files.mjs";
 import path from "node:path";
 import {resolveMerge, settledNote} from "./live-regen.mjs";
 import {spawnSync} from "node:child_process";
@@ -230,9 +231,13 @@ function buildLive(repo, {fetch = true, base = "origin/main", log = () => {}} = 
     cur = must(git(repo, "commit-tree", tree, "-p", cur, "-p", rec.sha, "-m", `live: merge ${rec.branch} (PR #${pr.number}) at ${rec.sha.slice(0, 9)}${note ? "\n\n" + note : ""}`), "commit-tree");
     say(merged, `PR #${pr.number} at ${rec.sha.slice(0, 9)}${note ? " (" + note + ")" : ""}`);
   }
+  // Branches carry sources only: the board and the vendored copies are rebuilt on top (tools/built-files.mjs); a failed
+  // rebuild is said loudly (log line and a for-claude to-do), and live keeps main's built files.
+  const built = regenBuilt(repo, cur, {log});
+  cur = built.commit;
   must(git(repo, "update-ref", "-m", "live --build", "refs/heads/live", cur), "update-ref live");
   log(`live is ${cur.slice(0, 9)}: ${base} + ${merged.length} branch${merged.length === 1 ? "" : "es"} (only refs/heads/live moved; no checkout touched)`);
-  return {live: cur, merged, skipped, dropped};
+  return {live: cur, merged, skipped, dropped, built};
 }
 
 const USAGE = "usage: live.sh <repo> --passed|--try <branch> <sha> [--worktree <path>] [--step <n>] | --drop <branch> | --build [--no-fetch] | --list";

@@ -27,6 +27,7 @@ module Bridge.MonadBridge
   , phoneForget
   , bridgeSettingsSave
   , bridgeRestart
+  , watcherPost
   ) where
 
 import Prelude
@@ -151,3 +152,7 @@ bridgeSettingsSave key v = postJson "../v1/bridge/settings" (fromObject (O.fromF
 
 bridgeRestart :: forall m. MonadBridge m => m (Either ApiError Json)
 bridgeRestart = postJson "../v1/bridge/restart" (fromObject O.empty)
+
+-- | Settings > Watchers (to-do #483): one change to a watcher ({key: value}), or Run now. The Mac's keyed board only.
+watcherPost :: forall m. MonadBridge m => String -> Boolean -> Json -> m (Either ApiError Json)
+watcherPost id run body = postJson ("../v1/watchers/" <> id <> (if run then "/run" else "")) body

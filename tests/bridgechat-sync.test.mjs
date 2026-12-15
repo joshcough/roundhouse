@@ -133,3 +133,23 @@ test("check-usage-keys.sh reads a plist and the app's own sources after --", () 
   writeFileSync(plist, "<dict>\n\t<key>NSFaceIDUsageDescription</key>\n\t<string></string>\n</dict>\n");
   assert.notEqual(r(plist).status, 0, "an empty string does not count");
 });
+
+// Branches never commit app/vendor (tools/built-files.mjs): --fresh tells live's rebuild whether the copy is behind the
+// sources, and --ensure (unittest.sh, build-ipad.sh, CI's ios-app) re-vendors from HEAD, with no fetch and no swift test.
+test("--fresh says whether the copy equals the sources; --ensure re-vendors from HEAD only when it does not", () => {
+  const { run, repo, bridge, log } = setup(0);
+  assert.equal(run("--ref", "HEAD", "--no-test").status, 0);
+  assert.equal(run("--fresh").status, 0, "just vendored");
+  assert.match(run("--ensure").stdout, /ok: the vendored copy equals this checkout's sources/);
+  writeFileSync(join(bridge, "swift/Sources/BridgeChat/New.swift"), "let x = 1\n");
+  git(bridge, "-c", "user.email=t@t", "-c", "user.name=t", "add", "-A");
+  git(bridge, "-c", "user.email=t@t", "-c", "user.name=t", "commit", "-qm", "branch change");
+  assert.equal(run("--fresh").status, 1, "the branch changed swift/");
+  const e = run("--ensure");
+  assert.equal(e.status, 0, e.stderr + e.stdout);
+  assert.match(e.stdout, /re-vendored from HEAD for this build; do not commit it on a branch/);
+  assert.ok(existsSync(join(repo, "vendor/BridgeChat/Sources/BridgeChat/New.swift")));
+  assert.equal(run("--fresh").status, 0);
+  assert.equal(run("--check").status, 0);
+  assert.ok(!existsSync(log), "no swift test ran");
+});

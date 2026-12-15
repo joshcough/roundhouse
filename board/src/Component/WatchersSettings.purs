@@ -3,7 +3,8 @@
 -- | now. CI failures also has its GitHub line (who `gh` is signed in as), the owners that login can see as tick boxes,
 -- | which branches, and whether a row carries the failed log's first lines. The row watchers (to-do #485: Actions minutes,
 -- | relay usage, disk space) each have their threshold and the line their last pass left (the note); Worktree cleanup
--- | (to-do #501) its dry run switch, its stuck days and the folders it looks in. Everything comes from GET
+-- | (to-do #501) its dry run switch, its stuck days and the folders it looks in; Changes (to-do #510) its forge, the
+-- | review list, how many days of your merged or closed ones, and the watched repos. Everything comes from GET
 -- | /v1/watchers?settings=1 and goes back as POST /v1/watchers/<id> {one setting} (the Mac's keyed board only: on the
 -- | app's board it is read-only, `editable` false).
 module Component.WatchersSettings
@@ -14,7 +15,7 @@ module Component.WatchersSettings
 
 import Prelude
 
-import Bridge.Types.Watcher (CiSettings, DiskSettings, IssuesSettings, MinutesSettings, RelaySettings, Watcher, WatchersPage, WorktreesSettings)
+import Bridge.Types.Watcher (ChangesSettings, CiSettings, DiskSettings, IssuesSettings, MinutesSettings, RelaySettings, Watcher, WatchersPage, WorktreesSettings)
 import CSS.Class (cls)
 import Component.Action (Action(..))
 import Component.View (testId)
@@ -49,6 +50,7 @@ watchersBody page err now = case page of
       <> errLine
       <> maybe [] (\c -> ciBlock p c (find (\w -> w.id == "ci") p.watchers)) p.ci
       <> maybe [] (\c -> issuesBlock p c (find (\w -> w.id == "issues") p.watchers)) p.issues
+      <> maybe [] (\c -> changesBlock p c (find (\w -> w.id == "changes") p.watchers)) p.changes
       <> maybe [] (\c -> minutesBlock p c (find (\w -> w.id == "minutes") p.watchers)) p.minutes
       <> maybe [] (\c -> relayBlock p c (find (\w -> w.id == "relay") p.watchers)) p.relay
       <> maybe [] (\c -> diskBlock p c (find (\w -> w.id == "disk") p.watchers)) p.disk
@@ -146,6 +148,39 @@ watchersBody page err now = case page of
       in
         if null bits then "none yet" else joinWith ", " bits
     s n = if n == 1 then "" else "s"
+
+  changesBlock :: WatchersPage -> ChangesSettings -> Maybe Watcher -> Array (HH.HTML w Action)
+  changesBlock p c w =
+    [ HH.div [ cls [ "watcher-block" ], testId "board.watcher.changes" ]
+        ( head p "changes" "Changes (pull and merge requests)" c.on c.everySec w
+            <> [ HH.p [ cls [ "dim" ] ] [ HH.text "Fills the Changes panel: your open pull requests in any repo, yours merged or closed lately, the ones where your review is requested, and every open one in the watched repos. It only reads, with the forge CLI's own login." ] ]
+            <>
+              [ HH.label [ cls [ "watcher-every" ] ]
+                  [ HH.span [ cls [ "dim" ] ] [ HH.text "Forge " ]
+                  , HH.select [ HP.disabled (not p.editable), HE.onValueChange (\s -> WatcherSet "changes" (ciPatch "forge" (fromString s))), testId "board.watcherSet.changes.forge" ]
+                      [ HH.option [ HP.value "github", HP.selected (c.forge /= "gitlab") ] [ HH.text "GitHub (gh)" ]
+                      , HH.option [ HP.value "gitlab", HP.selected (c.forge == "gitlab") ] [ HH.text "GitLab (glab)" ]
+                      ]
+                  ]
+              ]
+            <> loginLine
+            <>
+              [ HH.label [ cls [ "bridge-row", "bridge-bool" ] ]
+                  [ HH.input [ HP.type_ HP.InputCheckbox, HP.checked c.review, HP.disabled (not p.editable), HE.onChecked (\b -> WatcherSet "changes" (ciPatch "review" (fromBoolean b))), testId "board.watcherSet.changes.review" ]
+                  , HH.span [ cls [ "bridge-label" ] ] [ HH.text "List the ones where my review is requested" ]
+                  ]
+              , pick p "changes" "recentDays" "Merged or closed in the last" c.recentDays [ 0.0, 7.0, 14.0, 30.0 ] (\x -> if x == 0.0 then "(off)" else show (Int.round x) <> " days")
+              , HH.p [ cls [ "dim" ], testId "board.watcherChangesWatch" ] [ HH.text ((if null c.watch then "Watched repos: none" else "Watched repos: " <> joinWith ", " c.watch) <> ". Set them as \"watch\" in the \"changes\" part of watchers.json (docs/setup.md).") ]
+              ]
+        )
+    ]
+    where
+    loginLine =
+      if c.forge == "gitlab" then [ HH.p [ cls [ "dim" ], testId "board.watcherChangesLogin" ] [ HH.text ("Uses glab's own login (`glab auth login`)" <> (if c.gitlabHost == "" then "" else " on " <> c.gitlabHost) <> ".") ] ]
+      else case p.gh of
+        Just g | Just l <- g.login -> [ HH.p [ cls [ "settings-line" ], testId "board.watcherChangesLogin" ] [ HH.text ("Signed in to GitHub as " <> l <> " (gh).") ] ]
+        Just g -> [ HH.p [ cls [ "settings-warn" ], testId "board.watcherChangesLogin" ] [ HH.text ("Run `gh auth login` in a terminal: " <> maybe "gh is not signed in" identity g.error <> ".") ] ]
+        Nothing -> []
 
   -- A whole-number setting as a choice list (the bridge checks the range); the current value is always offered.
   pick :: WatchersPage -> String -> String -> String -> Number -> Array Number -> (Number -> String) -> HH.HTML w Action

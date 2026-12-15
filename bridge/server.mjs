@@ -387,9 +387,9 @@ import {resultHashes, handoffWho} from "../tools/report-result.mjs";
 import {selfAgentId} from "../tools/self-agent.mjs";
 import {DEFAULT_APP, DEFAULT_APPS, currentApp} from "../tools/apps.mjs";
 import {migrateState, TOKEN_SERVICE, LEGACY_TOKEN_SERVICE, sayOnce} from "../tools/legacy.mjs";
-import {resolveOrExit, configDir, LEGACY_PORT} from "../tools/bridge-target.mjs";
+import {resolveOrExit, resolveBridge, configDir, LEGACY_PORT} from "../tools/bridge-target.mjs";
 import {jiraLoad, jiraSave, jiraSync, jiraView, jiraText, JIRA_BODY_MAX} from "./jira.mjs";
-import {watchersLoad, watchersSave, watcherBeat, watcherBeatText, WATCHERS_BODY_MAX, watchersViewAll, watchersConfigLoad, watchersConfigPatch, watcherSettingsView, watcherScheduler, WATCHER_TABLE, WATCHERS_CONFIG_BODY_MAX} from "./watchers.mjs";
+import {changesMigrateFind, watchersLoad, watchersSave, watcherBeat, watcherBeatText, WATCHERS_BODY_MAX, watchersViewAll, watchersConfigLoad, watchersConfigPatch, watcherSettingsView, watcherScheduler, WATCHER_TABLE, WATCHERS_CONFIG_BODY_MAX} from "./watchers.mjs";
 import {aiText, replyWho, withErrorCode, shownText, APP_TAG_RE, noticesOf, noticeClock} from "./served.mjs";
 const stampNotices = noticeClock(); // /v1/status `notices` (to-do #309): when each was first served
 import {changesLoad, changesSave, changesUpsertMany, changesRemove, changesNames, changesPrune, changesView, changesText, changesFilters, changesFiltersPatch, changesFiltersDryRun, changeFilterMatch, changesSweep, changesHiddenSet, changesHiddenCount, changesRestore, changesSweptExpire, changeRef, CHANGE_FILTER_DEFAULTS, CHANGE_AGENT_PIN_MS} from "./changes.mjs";
@@ -825,10 +825,11 @@ export function changeArgs(argv, cmd) {
   return {method: "POST", path: "/v1/changes", body};
 }
 // --change-filters --json (the poll's read each round): the effective filters and the ids the bridge stores. A bridge that
-// serves no filters (no rows, none set) answers the defaults.
+// serves no filters (no rows, none set) answers the defaults. bridgeRuns: the bridge runs the Changes watcher itself (to-do
+// #510), so a poll started by hand or by an old launch agent skips its round.
 export function filtersForPoll(j) {
   const f = j && j.filters ? j.filters : CHANGE_FILTER_DEFAULTS;
-  return {ignoreRepos: [...(f.ignoreRepos || [])], maxAgeDays: f.maxAgeDays == null ? CHANGE_FILTER_DEFAULTS.maxAgeDays : f.maxAgeDays, held: ((j && j.changes) || []).map(c => c.id)};
+  return {ignoreRepos: [...(f.ignoreRepos || [])], maxAgeDays: f.maxAgeDays == null ? CHANGE_FILTER_DEFAULTS.maxAgeDays : f.maxAgeDays, held: ((j && j.changes) || []).map(c => c.id), ...(j && j.polledBy === "bridge" ? {bridgeRuns: true} : {})};
 }
 export function filtersText(j) {
   const f = filtersForPoll(j), h = (j && j.hidden) || {}, kept = ((j && j.changes) || []).filter(c => c.pin);
@@ -2174,7 +2175,19 @@ const watcherEnv = () => {
 // The row watchers (Actions minutes, relay usage, disk space; to-do #485): "configured" defaults read the bridge's own
 // setup (the phone relay on); the relay watcher gets the relay's count in its environment; their rows are filed, updated
 // and ticked here (onRows), For You, each with its watcher's words.
-const watchersCtx = () => ({relay: !!opts.PHONE_RELAY});
+// The Changes watcher (to-do #510): the first read of a watchers.json with no "changes" part takes over the old Changes
+// poll that fills this bridge, once (bridge/watchers.mjs changesMigrateFind; looked for once per bridge start).
+// BRIDGE_WATCHERS_LAUNCH_AGENTS: the tests' launch agents folder.
+let changesFound;
+const changesFrom = () => {
+  if (changesFound !== undefined) return changesFound;
+  let own = false; try { const t = resolveBridge({need: []}); own = t.port === PORT || (!!t.stateDir && path.resolve(t.stateDir) === path.resolve(STATE_DIR)); } catch { own = false; }
+  try { changesFound = changesMigrateFind({agentsDir: process.env.BRIDGE_WATCHERS_LAUNCH_AGENTS || path.join(os.homedir(), "Library", "LaunchAgents"), home: os.homedir(), port: PORT, stateDir: STATE_DIR, profileDir: env => configDir({env}), ownConfigDir: configDir(), ownIsThis: own}); } catch { changesFound = null; }
+  if (changesFound) console.log("watcher changes: took over the Changes poll's settings from " + changesFound.from);
+  return changesFound;
+};
+const watchersCtx = () => ({relay: !!opts.PHONE_RELAY, changesFrom});
+const changesWatcherOn = () => { try { return !!watchersConfigLoad(STATE_DIR, watchersCtx()).changes.on; } catch { return false; } };
 const watcherRowsNote = label => `Filed by the ${label} watcher (Settings > Watchers); it ticks itself when this is no longer true.`;
 const watchers = watcherScheduler({stateFile: WATCHERS_FILE, configDir: STATE_DIR, toolsDir: WATCHERS_TOOLS, env: watcherEnv(), spawn, kill: (pid, sig) => process.kill(pid, sig), log: m => console.log(m),
   configCtx: watchersCtx,
@@ -3831,7 +3844,7 @@ const server = http.createServer(async (req, res) => {
     return json(res, 200, changesView(box, null, {waited, agentHolds: changeAgentHolds()}));
   }
   if (url.pathname === "/v1/changes") { // the Changes panel (#1977): GET ?since=last from the apps; POST (one row, {changes: [rows]} or {names}) only from this Mac
-    if (req.method === "GET") { const box = changesLoad(CHANGES_FILE); return json(res, 200, changesView(box || {last: changesHint.last, changes: []}, url.searchParams.get("since"), {...(box && changesAnyFiltered(box) ? {waited: changesWaited(), agentHolds: changeAgentHolds()} : {})})); } // the to-dos are read only when some row matches a filter
+    if (req.method === "GET") { const box = changesLoad(CHANGES_FILE); return json(res, 200, {...changesView(box || {last: changesHint.last, changes: []}, url.searchParams.get("since"), {...(box && changesAnyFiltered(box) ? {waited: changesWaited(), agentHolds: changeAgentHolds()} : {})}), ...(changesWatcherOn() ? {polledBy: "bridge"} : {})}); } // the to-dos are read only when some row matches a filter; polledBy: the bridge runs the Changes watcher (a poll of its own steps aside)
     if (req.method === "POST") {
       const why = localCallerError(req);
       if (why) { console.log(`change refused (${why[0]}): ${why[1]}`); return json(res, why[0], {error: {message: why[1]}}); }

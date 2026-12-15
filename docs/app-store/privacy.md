@@ -12,7 +12,7 @@ https://github.com/joshcough/roundhouse/blob/main/docs/app-store/privacy-policy.
 It works as soon as this file is on `main` (the repo is public) and needs no setup. Apple only needs a public page.
 
 A nicer address, optional: turn on GitHub Pages for the repo (Settings > Pages > Deploy from a branch > `main`, folder
-`/docs`). The same file is then also at `https://joshcough.github.io/roundhouse/app-store/privacy-policy.html`. That
+`/docs`). The same file is then also at `https://<github-user>.github.io/roundhouse/app-store/privacy-policy.html` (the repo owner's GitHub name). That
 publishes every page under `docs/` as a site, so the GitHub address above is the default.
 
 ## Data collection

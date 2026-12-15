@@ -1,6 +1,6 @@
 # Publishing Roundhouse AI: the checklist
 
-In order. **Josh** = in App Store Connect (or on developer.apple.com), signed in as the account holder.
+In order. **Owner** = the account holder, in App Store Connect (or on developer.apple.com).
 **Claude** = a worker in this repo. The text to paste is in [listing.md](listing.md), [privacy.md](privacy.md) and
 [review-notes.md](review-notes.md); the screenshots are in [screenshots/](screenshots/).
 
@@ -26,7 +26,7 @@ In order. **Josh** = in App Store Connect (or on developer.apple.com), signed in
 Optional tidying before a public build: `ChatAppHost.dictationWords()` (the recognizer's hint words) and the
 `INAlternativeAppNames` of `RoundhouseChatProd` still list names from earlier projects and old app names.
 
-## 2. Josh: account and agreements (once)
+## 2. Owner: account and agreements (once)
 
 1. **Business > Agreements**: the Free Apps agreement is active, and the latest Apple Developer Program License
    Agreement is accepted (a banner says so if not). A free app needs no paid-apps agreement, tax or banking forms.
@@ -34,7 +34,7 @@ Optional tidying before a public build: `ChatAppHost.dictationWords()` (the reco
    can be "not a trader"; a trader's address, phone and email are shown on the EU store page. If unsure, leave the EU
    out in step 5 for now.
 
-## 3. Josh: App Information page
+## 3. Owner: App Information page
 
 The app record "Roundhouse AI" (bundle id `com.joshcough.nightroll`) already exists from TestFlight; the same record
 goes to the store.
@@ -44,33 +44,33 @@ goes to the store.
 - Content Rights: "contains, shows or accesses third-party content": No.
 - Age Rating: Edit, answer as in [listing.md](listing.md), "Age rating".
 
-## 4. Josh: App Privacy page
+## 4. Owner: App Privacy page
 
 - Privacy Policy URL: `https://github.com/joshcough/roundhouse/blob/main/docs/app-store/privacy-policy.md` (live once
   this pull request is merged).
 - Get Started > "Do you or your third-party partners collect data from this app?" **No** > Save > **Publish**.
 
-## 5. Josh: Pricing and Availability
+## 5. Owner: Pricing and Availability
 
 - Price: Free (USD 0, tier 0).
 - Availability: all countries, or all but the EU until step 2.2 is settled.
 - Leave "Make this app available on Apple Silicon Macs" and Apple Vision Pro off: the Mac has its own board, and the
   app was not tested there.
 
-## 6. Josh: the version page ("iOS App 1.0 Prepare for Submission")
+## 6. Owner: the version page ("iOS App 1.0 Prepare for Submission")
 
 - **Previews and Screenshots**: iPhone 6.9" display: drag in the five `screenshots/iphone-*.png` (1320 x 2868; chat,
   Work, To do, MRs, Allow / Deny), in their numbered order. iPad 13" display: the three `screenshots/ipad-*.png`
   (2064 x 2752; chat, the whole board, Allow / Deny). Apple scales them for the smaller sizes.
 - **Promotional Text, Description, Keywords, Support URL, Marketing URL**: [listing.md](listing.md).
-- **Version**: 1.0. **Copyright**: `2026 Josh Cough`.
+- **Version**: 1.0. **Copyright**: `2026` and the holder named in NOTICE.
 - **Build**: "Add Build", pick the one from step 1.5. No export compliance question: the build already says it uses
   only exempt encryption ([listing.md](listing.md), "Export compliance").
 - **App Review Information**: untick "Sign-in required". Contact: your name, phone and email (only Apple sees them).
   Notes: paste from [review-notes.md](review-notes.md). Attachment: the demo video only if there is no demo mode.
 - **App Store Version Release**: "Manually release this version".
 
-## 7. Josh: submit
+## 7. Owner: submit
 
 Save, **Add for Review**, then **Submit to App Review**. Review usually takes a day or two. A rejection arrives in
 App Store Connect's Resolution Center: paste it to Claude, who answers it (from [review-notes.md](review-notes.md),

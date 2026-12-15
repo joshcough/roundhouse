@@ -77,7 +77,7 @@ agents,coding,developer,terminal,approvals,pull requests,to-do,remote,companion,
 | Field | Value |
 |---|---|
 | Version | `1.0` (`MARKETING_VERSION` of `RoundhouseChatProd`) |
-| Copyright | `2026 Josh Cough` (as in NOTICE; Apple adds the ©) |
+| Copyright | `2026` followed by the holder named in the repo's NOTICE file (Apple adds the ©) |
 | Routing app coverage file | none (not a routing app) |
 | Sign-in required | No (App Review Information: untick "Sign-in required") |
 | Version release | "Manually release this version" for the first one, so it goes live when you choose |

@@ -91,7 +91,7 @@ public final class AIWindowModel {
 
     public init(host: ChatHost, sessionKey: String, config: @escaping () -> BridgeConfig,
                 transport: ChatTransport? = nil, directory: URL? = nil,
-                defaults: UserDefaults = .standard, clock: @escaping () -> Date = Date.init) {
+                defaults: UserDefaults = .standard, clock: @escaping () -> Date = Date.init, onMac: Bool = DictationRefine.runsOnMac) {
         self.host = host; self.sessionKey = sessionKey; self.defaults = defaults; self.clock = clock
         configNow = config
         let appId = host.appId
@@ -130,7 +130,7 @@ public final class AIWindowModel {
         changes = ChangesStore(makeClient: make, defaults: defaults, isActive: { [weak mon] in (mon?.active ?? false) && !(mon?.neverPolls ?? true) })
         forwards = ChatForwards(host: host, sessionKey: sessionKey, defaults: defaults)
         askShots = Attachments(makeClient: make)
-        refiner = DictationRefiner(makeClient: make, defaults: defaults)
+        refiner = DictationRefiner(makeClient: make, defaults: defaults, onMac: onMac)   // on a Mac no clip ever goes up (#723)
         termShots = Attachments(makeClient: make)
         drafts = DraftStore(sessionKey: sessionKey, defaults: defaults)
         savedTab = defaults.string(forKey: Self.tabKey) ?? AITab.ask.rawValue

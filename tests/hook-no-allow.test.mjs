@@ -76,8 +76,8 @@ test("outputs: with no grant, no PreToolUse case the hook tests use ever comes b
       if (!o) continue;
       assert.notEqual(o.permissionDecision, "allow", JSON.stringify(ev.tool_input) + " → " + r.out);
       assert.equal(o.updatedInput, undefined, r.out);
-      if (o.additionalContext && /--agent-step/.test(o.additionalContext)) notes++;
+      if (o.permissionDecision === "deny" && /--agent-step --self/.test(o.permissionDecisionReason)) notes++;
     }
   }
-  assert.ok(notes > 0, "the brief without a tick line got its note (and nothing more)");
+  assert.ok(notes > 0, "the brief without a tick line was refused with its line (a deny, never a rewrite)");
 });

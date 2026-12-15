@@ -93,6 +93,7 @@ export function agentSeed() {
     a("to-install", {state: "done", report: "r", ship: {state: "pending", at: NOW - MIN}, ...done}),
     a("installed", {state: "done", report: "r", ship: {state: "installed", text: "iPad", at: NOW - MIN}, ...done}),
     a("done", {state: "done", report: "r", ...done}),
+    a("steps-missed", {state: "done", report: "r", steps: [{text: "Parse the steps", at: NOW - 3 * MIN}, {text: "Tick them"}, {text: "Draw the bar"}], ...done}), // done, two never ticked: missed, "not reported" (msgs #761-#762)
     a("failed", {state: "failed", ...done}),
     a("stopped", {state: "stopped", report: "r", ...done}),
     a("system-done", {state: "done", task: {type: "shell", system: true}, ...done}),

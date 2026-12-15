@@ -5,10 +5,10 @@
 //   PreToolUse         guards: the daytime full/quick test run, an unasked --release install, AskUserQuestion in the
 //                      AI session, the self-approval text guard, and a slow command in the registered AI's foreground
 //                      (tools/slow-command.mjs: refused with "rerun it with run_in_background: true"; workers are
-//                      never refused, any profile, guards.slowForeground); then the one-time grant check. An Agent brief with
-//                      a numbered list and a Worktree line but no tick command gets a note (additionalContext only) naming
-//                      the exact tick command for next time (briefTick, to-do #313). The hook never allows a call except
-//                      on the user's own one-time grant (tests/hook-no-allow.test.mjs)
+//                      never refused, any profile, guards.slowForeground); an Agent brief with steps but no tick command
+//                      is refused with the exact line to add (briefTick, to-dos #313, msgs #761-#762); then the one-time
+//                      grant check. The hook never allows a call except on the user's own one-time grant, and never
+//                      rewrites a tool's input (tests/hook-no-allow.test.mjs)
 //   PermissionRequest  posts a card to the bridge and waits for the approver's Allow/Deny (fails to the Mac prompt), for
 //                      the registered AI's calls and its workers' (subagents: the same session_id). A worker's call left
 //                      to the terminal prompt (not the AI's, no decision path, or its card timed out) flags its row
@@ -387,6 +387,7 @@ async function preToolUse(ev) {
   if (!inScope(ev)) return;
   const tool = ev.tool_name, input = ev.tool_input || {};
   if (badDescription(tool, input)) return pre("deny", "Add a plain description saying what this does and what it waits for, e.g. 'Wait for the CI run to finish'. It needs at least 3 words, not a generic one like 'Run command' or 'Polling', and not the command text.");
+  if (SPAWN.has(tool) && untickedBrief(input.prompt)) return pre("deny", briefTick(CLI)); // a brief with steps carries its tick line, or no worker starts (msgs #761-#762)
   if (tool === "AskUserQuestion") { if (ASK_MODE === "deny" && await isAI(ev)) pre("deny", W.askDeny); return; } // terminal: the hook stays out and the question shows there; card: the --wait entry takes it
   if (tool === "Bash") {
     const cmd = String(input.command || "");
@@ -418,21 +419,16 @@ async function preToolUse(ev) {
   const q = new URLSearchParams({session: ev.session_id || "", agent: String(ev.agent_id || ""), tool: tool || "", hash: inputHash(ev.tool_input), ...(GRANT_MODE === "ask" ? {peek: "1"} : {})});
   const g = await bridge("GET", "/v1/grants?" + q, null, 2000);
   if (g && g.status === 200 && g.json && g.json.granted === true) return pre(GRANT_MODE, W.grant);
-  // to-do #313: a brief that should carry the tick command but does not. A note to the coordinator only: no decision and
-  // no updatedInput, so the spawn goes through the user's own permission settings untouched.
-  const tick = SPAWN.has(tool) ? briefTick(input.prompt, CLI) : "";
-  if (tick) emit({hookSpecificOutput: {hookEventName: "PreToolUse", additionalContext: tick}});
 }
 
-// The note for a brief that has steps (tools/brief-steps.mjs) and a Worktree line but no --agent-step (to-do #313): the exact
-// tick command, absolute paths, for the coordinator to put in its next brief (the brief itself is never changed: rewriting a
-// tool's input needs a permission decision, and the hook makes none). "" when the brief has no steps, no worktree, already
-// names --agent-step, or the CLI path is not absolute.
-function briefTick(prompt, cli) {
-  if (typeof prompt !== "string" || prompt.includes("--agent-step") || !briefSteps(prompt)) return "";
-  const place = briefPlace(prompt), wt = place && place.worktree;
-  if (!wt || !path.isAbsolute(String(cli || "")) || /\s/.test(cli)) return "";
-  return `This brief has steps (a numbered list, to-do bullets or a To-dos line) but no tick command, so the worker's Agents row cannot move past step 0. In every brief with steps, write this line yourself: "Tick each step the moment you finish it: \`node ${cli} --agent-step ${wt} <n>\`" (the brief's own Worktree path). If this worker should tick, tell it with SendMessage.`;
+// A brief with steps (tools/brief-steps.mjs) and no --agent-step (to-dos #313, msgs #761-#762): its worker's Agents row would
+// never move past step 0, so the spawn is refused with the exact line to add. Refused, not fixed: rewriting the brief
+// (updatedInput) needs a permission decision, and the hook makes none (tests/hook-no-allow.test.mjs). The agentEvent
+// spawn skips it too, so a refused spawn leaves no row behind.
+const untickedBrief = prompt => typeof prompt === "string" && !prompt.includes("--agent-step") && !!briefSteps(prompt);
+const TICK_LINE = cli => `Tick each step the moment you finish it: \`node ${path.isAbsolute(String(cli || "")) && !/\s/.test(cli) ? cli : "<absolute path>/roundhouse/tools/bridge.mjs"} --agent-step --self <n>\``;
+function briefTick(cli) {
+  return `Refused: this brief has steps (its first numbered list, to-do bullets or a To-dos line) but no tick command, so the worker's Agents row would stay at step 0 and the steps would show as not reported. Add this line to the brief, word for word, and spawn it again:\n${TICK_LINE(cli)}`;
 }
 
 // ---- PermissionRequest
@@ -892,7 +888,7 @@ function agentEvent(ev) {
   if (e === "SessionEnd") return session && {event: "session-end", session, reason: String(ev.reason || "").slice(0, 40)};
   if (e === "PostToolUseFailure") return SPAWN.has(tool) && okId(ev.tool_use_id) && {event: "failed", toolUseId: ev.tool_use_id, error: String(ev.error || "").slice(0, 300)};
   if (e === "PreToolUse") {
-    if (SPAWN.has(tool)) return session && okId(ev.tool_use_id) && !badDescription(tool, input) && {event: "spawn", session, toolUseId: ev.tool_use_id, description: String(input.description || "").replace(/\s+/g, " ").trim().slice(0, 80), model: String(input.model || "").slice(0, 40), agentType: String(input.subagent_type || "").slice(0, 40), prompt: clipB(input.prompt, 8192), ...(me ? {parent: me} : {}), ...(briefPlace(input.prompt) || {}), ...(briefTodos(input.prompt) ? {todos: briefTodos(input.prompt)} : {}), ...(briefSteps(input.prompt) ? {steps: briefSteps(input.prompt)} : {})}; // the brief's numbered list: the row's steps (to-do #301)
+    if (SPAWN.has(tool)) return session && okId(ev.tool_use_id) && !badDescription(tool, input) && !untickedBrief(input.prompt) && {event: "spawn", session, toolUseId: ev.tool_use_id, description: String(input.description || "").replace(/\s+/g, " ").trim().slice(0, 80), model: String(input.model || "").slice(0, 40), agentType: String(input.subagent_type || "").slice(0, 40), prompt: clipB(input.prompt, 8192), ...(me ? {parent: me} : {}), ...(briefPlace(input.prompt) || {}), ...(briefTodos(input.prompt) ? {todos: briefTodos(input.prompt)} : {}), ...(briefSteps(input.prompt) ? {steps: briefSteps(input.prompt)} : {})}; // the brief's numbered list: the row's steps (to-do #301)
     if (!me) return null;
     if (tool === "SubagentHandback") return {event: "handback", agentId: me, phase: "pre", text: clipB(textOf(input.message), 8192)};
     if (tool !== "Bash" && !stepDue(me)) return null;

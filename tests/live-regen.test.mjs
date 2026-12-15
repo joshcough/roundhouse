@@ -3,15 +3,14 @@
 // fake gh and a tiny generator; nothing real is read or written.
 import test from "node:test";
 import assert from "node:assert/strict";
-import {mkdtempSync, mkdirSync, writeFileSync, readFileSync, rmSync, existsSync, realpathSync, chmodSync} from "node:fs";
-import {tmpdir} from "node:os";
+import {mkdirSync, writeFileSync, readFileSync, existsSync, realpathSync, chmodSync} from "node:fs";
 import path from "node:path";
 import {execFileSync} from "node:child_process";
 import {livePassed, liveBuild, readRecords} from "../tools/live.mjs";
 import {catchUp, realConflicts, readConfig, failedTests, failureSummary} from "../tools/live-regen.mjs";
+import {tempDir} from "./helpers/temp.mjs";
 
-const BASE = realpathSync(mkdtempSync(path.join(tmpdir(), "rh-live-regen-")));
-test.after(() => rmSync(BASE, {recursive: true, force: true}));
+const BASE = realpathSync(tempDir(test, "rh-live-regen-"));
 Object.assign(process.env, {GIT_AUTHOR_NAME: "t", GIT_AUTHOR_EMAIL: "t@t", GIT_COMMITTER_NAME: "t", GIT_COMMITTER_EMAIL: "t@t", GIT_CONFIG_GLOBAL: "/dev/null", GIT_CONFIG_SYSTEM: "/dev/null"});
 
 const BIN = path.join(BASE, "bin"), GH_STATE = path.join(BASE, "gh.json");

@@ -6,8 +6,7 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import {spawn, execFileSync} from "node:child_process";
-import {mkdtempSync, rmSync, writeFileSync, readFileSync, realpathSync, mkdirSync, chmodSync, existsSync} from "node:fs";
-import {tmpdir} from "node:os";
+import {writeFileSync, readFileSync, realpathSync, mkdirSync, chmodSync, existsSync} from "node:fs";
 import path from "node:path";
 import {agentsApply, agentsAuto, agentsView, agentsSweep, agentLinks, agentChangeFor, agentsSettleChanges, agentsChangeOwners, agentsDirty, agentsDirtyStart, agentsDirtyStop, agentsDupHint, AGENT_COMMITS_MAX, AGENT_YOUNG_MS, AGENT_DUP_MS} from "../bridge/agents.mjs";
 import {agentArgs} from "../bridge/server.mjs";
@@ -16,6 +15,7 @@ import {startServer, sendJson} from "./helpers/fake-server.mjs";
 import {sandbox, run, hookEnv} from "./helpers/hook-runner.mjs";
 import {testPort} from "./helpers/port.mjs";
 import {BRIDGE_START_MS} from "./helpers/bridge-proc.mjs";
+import {stopFirst, tempDir} from "./helpers/temp.mjs";
 
 const RUN = new URL("./helpers/run-bridge.mjs", import.meta.url).pathname;
 // agentsDirty's git cap is 3 s; on a loaded runner a real `git status` can take longer, and then the folder is (rightly)
@@ -153,8 +153,7 @@ test("links: the hook's stop place lands on a row with none (any state), never o
 });
 
 test("links: agentsDirty reads a linked worktree's branch and main folder; agentsDirtyStop records it when that is the one checkout it edited", async t => {
-  const root = realpathSync(mkdtempSync(path.join(tmpdir(), "nr-links-git-")));
-  t.after(() => rmSync(root, {recursive: true, force: true, maxRetries: 10}));
+  const root = realpathSync(tempDir(t, "nr-links-git-"));
   const main = path.join(root, "roundhouse"), wt = path.join(root, "wt", "cb-links");
   const git = (...a) => execFileSync("git", a, {stdio: "ignore", env: {...process.env, GIT_AUTHOR_NAME: "t", GIT_AUTHOR_EMAIL: "t@t", GIT_COMMITTER_NAME: "t", GIT_COMMITTER_EMAIL: "t@t"}});
   git("init", "-q", "-b", "main", main);
@@ -207,11 +206,11 @@ test("links CLI: --agent-start / --agent-queued / --agent-update take the link f
 });
 
 function startBridge(t) {
-  const jobs = mkdtempSync(path.join(tmpdir(), "nr-agent-links-")), port = testPort();
+  const jobs = tempDir(t, "nr-agent-links-"), port = testPort();
   return new Promise((resolve, reject) => {
     const child = spawn(process.execPath, [RUN, "--no-claude", "--port", String(port), "--jobs-dir", jobs], {stdio: ["ignore", "pipe", "pipe"], env: {...process.env}});
     let out = "";
-    t.after(() => { child.kill("SIGKILL"); rmSync(jobs, {recursive: true, force: true, maxRetries: 10}); });
+    stopFirst(t, child);
     child.stdout.on("data", d => { out += d; if (/jobs:/.test(out)) resolve({port, base: "http://127.0.0.1:" + port, jobs, out: () => out}); });
     child.stderr.on("data", d => { out += d; });
     child.on("exit", code => reject(new Error("bridge exited " + code + "\n" + out)));
@@ -305,7 +304,7 @@ test("hook (#2001): SubagentStop from a linked git worktree posts its repo, bran
   // 60 s sleep, so a hook back with no mark did not wait; and its own process is gone (SIGKILL, past the TERM trap).
   const slow = path.join(sb.state, "slowbin"), gitPid = path.join(sb.state, "git.pid"), gitSleep = path.join(sb.state, "git-sleep.pid"), gitDone = path.join(sb.state, "git-finished"); mkdirSync(slow);
   writeFileSync(path.join(slow, "git"), `#!/bin/sh\necho $$ > ${gitPid}\ntrap '' TERM\nsleep 60 &\necho $! > ${gitSleep}\nwait\necho x > ${gitDone}\n`); chmodSync(path.join(slow, "git"), 0o755);
-  t.after(() => { try { process.kill(+readFileSync(gitSleep, "utf8"), "SIGKILL"); } catch { /* gone */ } });
+  stopFirst(t, () => { try { process.kill(+readFileSync(gitSleep, "utf8"), "SIGKILL"); } catch { /* gone */ } });
   const hookEnvSlow = {...env, PATH: slow + ":/usr/bin:/bin"}; delete hookEnvSlow.NR_GIT_PLACE_MS;
   const t0 = Date.now(), r = await run(stop(wt), hookEnvSlow);
   assert.equal(existsSync(gitDone), false, "the hook did not wait for git: " + (Date.now() - t0) + " ms");

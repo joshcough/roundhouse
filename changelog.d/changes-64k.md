@@ -1,0 +1,1 @@
+- The Changes watcher no longer fails with "Unterminated string in JSON at position 65536": a bridge command's output, and a row watcher's result line, is written whole before it exits (on macOS a pipe took only the first 64 KB), and the bridge keeps up to 1 MB of a row watcher's output (to-do #671).

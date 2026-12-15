@@ -7,7 +7,7 @@ import test from "node:test";
 import assert from "node:assert/strict";
 import http from "node:http";
 import {spawn, execFile} from "node:child_process";
-import {mkdtempSync, mkdirSync, writeFileSync, readFileSync, rmSync, chmodSync, existsSync} from "node:fs";
+import {mkdirSync, writeFileSync, readFileSync, chmodSync, existsSync} from "node:fs";
 import {tmpdir} from "node:os";
 import path from "node:path";
 import * as C from "../bridge/compact.mjs";
@@ -15,6 +15,7 @@ import {launchPlan, tmuxMode, nameForConfig, tmuxBin} from "../tools/tmux-launch
 import {boardRouteOk, boardSessionRouteOk, appBoardRouteOk, APP_BOARD_MAC_ONLY} from "../bridge/board.mjs";
 import {testPort} from "./helpers/port.mjs";
 import {bridgeUp, stopProc} from "./helpers/bridge-proc.mjs";
+import {stopFirst, tempDir} from "./helpers/temp.mjs";
 
 const sleep = ms => new Promise(r => setTimeout(r, ms));
 const until = async (f, ms = 8000) => { const end = Date.now() + ms; for (;;) { const v = await f(); if (v) return v; if (Date.now() > end) throw new Error("timed out"); await sleep(50); } };
@@ -154,13 +155,13 @@ if (a[2] === "display-message") process.stdout.write(${JSON.stringify(String(pro
   return {bin, log, calls: () => existsSync(log) ? readFileSync(log, "utf8").trim().split("\n").filter(Boolean).map(l => JSON.parse(l)) : []};
 }
 async function bridge(t, {env = {}, settings = null} = {}) {
-  const dir = mkdtempSync(path.join(tmpdir(), "nr-compact-")), state = path.join(dir, "jobs", "state");
+  const dir = tempDir(t, "nr-compact-"), state = path.join(dir, "jobs", "state");
   if (settings) { mkdirSync(state, {recursive: true}); writeFileSync(path.join(state, "settings.json"), JSON.stringify(settings), {mode: 0o600}); }
   const tm = fakeTmux(dir), port = testPort();
   const child = spawn(process.execPath, [RUN, "--port", String(port), "--jobs-dir", path.join(dir, "jobs"), "--no-claude", "--web", "none"],
     {env: {...process.env, BRIDGE_UPSTREAMS: "none=http://127.0.0.1:9", BRIDGE_DECIDE_ADDR: "", BRIDGE_MAC_CONFIRM: "", BRIDGE_PHONE_RELAY: "", BRIDGE_SUPERVISED: "0", NR_TEST_PROFILE: "{}",
       BRIDGE_TMUX: tm.bin, BRIDGE_COMPACT_IDLE_MS: "300", BRIDGE_COMPACT_AUTO_IDLE_MS: "300", BRIDGE_COMPACT_TICK_MS: "150", BRIDGE_COMPACT_GAP_MS: "1", BRIDGE_COMPACT_RECENT_MS: "1", BRIDGE_COMPACT_WHEN_DONE: "", ...env}, stdio: ["ignore", "pipe", "pipe"]});
-  t.after(async () => { await stopProc(child); rmSync(dir, {recursive: true, force: true, maxRetries: 10}); });
+  stopFirst(t, child);
   let out = ""; child.stdout.on("data", d => { out += d; }); child.stderr.on("data", d => { out += d; });
   await bridgeUp(child, () => out);
   const b = {port, state, tm, out: () => out, origin: "http://127.0.0.1:" + port};

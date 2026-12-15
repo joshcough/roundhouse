@@ -6,8 +6,8 @@ module Test.WorkFilterSpec where
 import Prelude
 
 import Bridge.Types.Agent (Agent, decodeAgent)
-import Component.AgentsHelpers (StartedBy(..), WorkView, addHidden, foldTitle, icon, hiddenRows, jobAbout, line, nowRows, hideKey, isHidden, kindCount, migrateWatchersFold, parseHidden, parseKinds, removeHidden, showHidden, showKinds, startedBy, toggleKind, tree, treeIds, visibleRows, workRows)
-import Data.Array (length, mapMaybe, range)
+import Component.AgentsHelpers (StartedBy(..), WorkView, addHidden, foldTitle, icon, hiddenRows, jobAbout, line, nowRows, hideKey, isHidden, kindCount, migrateWatchersFold, parseHidden, parseKinds, removeHidden, showHidden, showKinds, startedBy, toggleKind, toggleJobsFold, jobsFold, jobsFolded, parseJobFolds, showJobFolds, tree, treeIds, visibleRows, workRows)
+import Data.Array (concatMap, length, mapMaybe, range)
 import Data.Maybe (Maybe(..))
 import Data.Monoid (power)
 import Test.Spec (Spec, describe, it)
@@ -34,7 +34,7 @@ watchers :: Array Agent -> Int
 watchers = kindCount view "watcher"
 
 view :: WorkView
-view = { kindsOff: [], hidden: [], reveal: false }
+view = { kindsOff: [], hidden: [], reveal: false, jobFolds: [] }
 
 word :: StartedBy -> String
 word = case _ of
@@ -72,7 +72,32 @@ spec = describe "Work lane filters" do
     let folded = map (\e -> e.kids) working
     map (map (\f -> map _.id f.same)) folded `shouldEqual` [ [ [ "b2", "b3" ] ], [ [] ], [] ]
     map (map foldTitle) folded `shouldEqual` [ [ "3 waits on GitHub run 4924 (o/r) — ios-app queued" ], [ "Run the tests" ], [] ]
-    treeIds waits `shouldEqual` [ "s9", "w1", "b1", "w2", "t1", "m1" ]
+    treeIds view waits `shouldEqual` [ "s9", "w1", "b1", "w2", "t1", "m1" ]
+  it "msg #806: an agent's jobs fold into one line from 2 up, his choice kept per agent; a failed or stuck job never folds away" do
+    let
+      rs = mapMaybe row
+        [ """{"state": "running", "id": "w1", "label": "Re-vendor BridgeChat", "worker": "agent"}"""
+        , """{"state": "running", "id": "j1", "label": "Run failing test", "worker": "job", "parent": "w1", "startedAt": 100}"""
+        , """{"state": "running", "id": "j2", "label": "Wait for baseline", "worker": "job", "parent": "w1", "startedAt": 200}"""
+        , """{"state": "running", "id": "j3", "label": "Build the app", "worker": "job", "parent": "w1", "startedAt": 300, "show": {"group": "working", "kind": "long", "tone": "orange", "line": "Running", "step": false}}"""
+        , """{"state": "running", "id": "w2", "label": "Fix the relay", "worker": "agent"}"""
+        , """{"state": "running", "id": "k1", "label": "Run the tests", "worker": "job", "parent": "w2"}"""
+        ]
+      kids id = concatMap (\e -> if e.fold.lead.id == id then e.kids else []) (tree rs "working")
+      jf = jobsFold (kids "w1")
+    jobsFolded view "w1" 3 `shouldEqual` true
+    jobsFolded view "w2" 1 `shouldEqual` false
+    jf.line `shouldEqual` "2 jobs running · newest: Wait for baseline"
+    map (_.lead.id) jf.loud `shouldEqual` [ "j3" ]
+    treeIds view rs `shouldEqual` [ "w1", "j3", "w2", "k1" ]
+    let
+      v1 = view { jobFolds = toggleJobsFold "w1" 3 view }
+      v2 = v1 { jobFolds = toggleJobsFold "w2" 1 v1 }
+    jobsFolded v2 "w1" 3 `shouldEqual` false
+    jobsFolded v2 "w2" 1 `shouldEqual` true
+    treeIds v2 rs `shouldEqual` [ "w1", "j1", "j2", "j3", "w2" ]
+    parseJobFolds (showJobFolds v2.jobFolds) `shouldEqual` [ "+w1", "-w2" ]
+    (jobsFold (kids "w2")).line `shouldEqual` "1 job running · Run the tests"
   it "to-do #375: a job row says who started it and what it waits on, in plain words; the wait only while it runs" do
     let
       pr = mapMaybe row

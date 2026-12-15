@@ -5,13 +5,12 @@ import test from "node:test";
 import assert from "node:assert/strict";
 import http from "node:http";
 import {spawn} from "node:child_process";
-import {mkdtempSync, rmSync, writeFileSync, mkdirSync} from "node:fs";
-import {tmpdir} from "node:os";
 import path from "node:path";
 import {testPort} from "./helpers/port.mjs";
 import {todosAdd, todosAct, todosView, todosSettle, todosSync, todosQuestionCards, todosNoteQuestions, todosQuestionsAnswered, todosQuestionsExpire, todosSeen, todosGraph, todosText, TODOS_DONE_MAX, TODO_SEEN_MAX} from "../bridge/todos.mjs";
 import {bridgeUp} from "./helpers/bridge-proc.mjs";
 import {pairedApp} from "./helpers/app-key.mjs";
+import {stopFirst, tempDir} from "./helpers/temp.mjs";
 
 const box = () => ({last: 0, next: 0, todos: []});
 const row = (b, id) => b.todos.find(t => t.id === id);
@@ -59,11 +58,11 @@ test("catch up: question outcomes — answered, timed out and Claude decided are
   todosQuestionCards(b, [card("card-cccc3")], 3);
   assert.equal(byAsk("card-cccc3").unseen, undefined, "reopened card"); assert.equal(byAsk("card-cccc3").catchUp, undefined);
 
-  todosNoteQuestions(b, {id: 7, text: "QUESTION: Ship? [expires: 10m]\nQUESTION: Name it? [expires: never]"}, 10);
+  todosNoteQuestions(b, {id: 7, text: "QUESTION: Ship? Options: yes (recommended) | no [expires: 10m]\nQUESTION: Name it? [expires: never]"}, 10);
   const [n1, n2] = b.todos.filter(t => t.note === 7);
   todosQuestionsExpire(b, 10 + 11 * 60000);
   assert.equal(row(b, n1.id).outcome, "timed out"); assert.equal(row(b, n1.id).unseen, undefined);
-  todosQuestionsAnswered(b, {todo: n1.id}, 20 * 60000);
+  todosQuestionsAnswered(b, {todo: n1.id}, 20 * 60000, "no");
   assert.equal(row(b, n1.id).outcome, "answered"); assert.equal(row(b, n1.id).unseen, undefined, "his late answer: seen");
   todosNoteQuestions(b, {id: 8, text: "QUESTION: Colour?"}, 30 * 60000);
   const n3 = b.todos.find(t => t.note === 8);
@@ -136,11 +135,11 @@ function raw(port, method, p, headers, body) {
   });
 }
 async function bridge(t) {
-  const dir = mkdtempSync(path.join(tmpdir(), "nr-catchup-"));
+  const dir = tempDir(t, "nr-catchup-");
   const port = testPort();
   const child = spawn(process.execPath, [RUN, "--port", String(port), "--jobs-dir", path.join(dir, "jobs"), "--no-claude", "--web", "none"],
     {env: {...process.env, BRIDGE_UPSTREAMS: "none=http://127.0.0.1:9", BRIDGE_TESTS_PEER_HEADER: "x-test-peer", NR_TEST_PROFILE: "{}"}, stdio: ["ignore", "pipe", "pipe"]});
-  t.after(() => { child.kill("SIGKILL"); rmSync(dir, {recursive: true, force: true, maxRetries: 10}); });
+  stopFirst(t, child);
   let out = ""; child.stdout.on("data", d => { out += d; }); child.stderr.on("data", d => { out += d; });
   await bridgeUp(child, () => out);
   const b = {port, state: path.join(dir, "jobs", "state")};

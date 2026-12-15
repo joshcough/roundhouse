@@ -60,22 +60,32 @@ test("light.sh takes over a slot whose job is gone (even kill -9: nothing to cle
   } finally { fs.rmSync(dir, {recursive: true, force: true}); }
 });
 
-test("light.sh waits its turn: a second job starts once the first one's sleep ends", async () => {
+test("light.sh waits its turn: a second job starts once the first one ends", async () => {
+  // no timed sleeps: the first job (cat) holds its slot until the test closes its stdin, which it does only once the
+  // second job has said it is waiting, so a loaded Mac cannot let the first job end before the second one looks
   const dir = lockDir();
+  const first = spawn("bash", [LIGHT, "cat"], {env: envFor(dir, {LIGHT_MAX: "1"}), stdio: ["pipe", "ignore", "pipe"]});
+  const firstDone = new Promise(r => first.on("exit", r));
+  let second;
   try {
-    const first = spawn("bash", [LIGHT, "sleep", "2"], {env: envFor(dir, {LIGHT_MAX: "1"})});
     const t0 = Date.now();
-    while (!fs.existsSync(path.join(dir, "slot.1", "pid")) && Date.now() - t0 < 5000) await new Promise(r => setTimeout(r, 50));
-    const second = await new Promise(resolve => {
-      const c = spawn("bash", [LIGHT, "echo", "second"], {env: envFor(dir, {LIGHT_MAX: "1", LIGHT_WAIT_SECS: "15"})});
-      let out = "", err = ""; c.stdout.on("data", d => { out += d; }); c.stderr.on("data", d => { err += d; });
-      c.on("exit", code => resolve({code, out, err, ms: Date.now() - t0}));
-    });
-    assert.equal(second.code, 0, second.err); assert.equal(second.out.trim(), "second");
-    assert.match(second.err, /waiting for a slot/); assert.match(second.err, /got slot\.1 after/);
-    assert.ok(second.ms >= 1500, "it ran only after the first job: " + second.ms);
-    await new Promise(r => first.exitCode != null ? r() : first.on("exit", r));
-  } finally { fs.rmSync(dir, {recursive: true, force: true}); }
+    while (!fs.existsSync(path.join(dir, "slot.1", "pid")) && Date.now() - t0 < 15000) await new Promise(r => setTimeout(r, 50));
+    assert.ok(fs.existsSync(path.join(dir, "slot.1", "pid")), "the first job took slot.1");
+    let out = "", err = "", released = false, outBeforeRelease = "";
+    const c = second = spawn("bash", [LIGHT, "echo", "second"], {env: envFor(dir, {LIGHT_MAX: "1", LIGHT_WAIT_SECS: "30"})});
+    const done = new Promise(resolve => c.on("close", code => resolve(code)));
+    c.stdout.on("data", d => { out += d; if (!released) outBeforeRelease += d; });
+    c.stderr.on("data", d => { err += d; if (!released && /waiting for a slot/.test(err)) { released = true; first.stdin.end(); } });
+    const code = await done;
+    assert.equal(code, 0, err); assert.equal(out.trim(), "second");
+    assert.match(err, /waiting for a slot/); assert.match(err, /got slot\.1 after/);
+    assert.equal(outBeforeRelease, "", "it ran only after the first job let go");
+  } finally {
+    if (second && second.exitCode == null) second.kill();
+    if (first.exitCode == null) { first.stdin.end(); first.kill(); }
+    await firstDone;
+    fs.rmSync(dir, {recursive: true, force: true});
+  }
 });
 
 test("light.sh inside a held slot (LIGHT_HELD) runs at once, taking no second slot; LIGHT_TIMEOUT_SECS kills a job that runs too long (124)", () => {

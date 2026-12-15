@@ -14,6 +14,7 @@ import {boardRouteOk, appBoardRouteOk} from "../bridge/board.mjs";
 import {beatArgs, serviceBeat} from "../tools/service-beat.mjs";
 import {testPort} from "./helpers/port.mjs";
 import {bridgeUp} from "./helpers/bridge-proc.mjs";
+import {stopFirst, tempDir} from "./helpers/temp.mjs";
 
 const T = 1_800_000_000_000, MIN = 60000;
 
@@ -83,11 +84,11 @@ test("--service-beat parses; tools/service-beat.mjs sends the same words and nev
 // ---------------------------------------------------------------- a real bridge
 const RUN = new URL("./helpers/run-bridge-profile.mjs", import.meta.url).pathname;
 async function bridge(t) {
-  const dir = mkdtempSync(path.join(tmpdir(), "nr-watchers-"));
+  const dir = tempDir(t, "nr-watchers-");
   const port = testPort();
   const child = spawn(process.execPath, [RUN, "--port", String(port), "--jobs-dir", path.join(dir, "jobs"), "--no-claude"],
     {env: {...process.env, BRIDGE_UPSTREAMS: "none=http://127.0.0.1:9", NR_TEST_PROFILE: "{}"}, stdio: ["ignore", "pipe", "pipe"]});
-  t.after(() => { child.kill("SIGKILL"); rmSync(dir, {recursive: true, force: true, maxRetries: 10}); });
+  stopFirst(t, child);
   let out = ""; child.stdout.on("data", d => { out += d; }); child.stderr.on("data", d => { out += d; });
   await bridgeUp(child, () => out);
   return {port, dir, out: () => out};
@@ -139,7 +140,7 @@ import {watcherScheduler, watchersConfigLoad, watchersConfigPatch, watchersViewA
 
 // A fake world: a clock, children that exit when told, kill() that records its calls, timers fired by hand.
 function world(t, cfg = {ci: {on: true, owners: ["me"]}, minutes: {on: false}, disk: {on: false}, worktrees: {on: false}}) {
-  const dir = mkdtempSync(path.join(tmpdir(), "nr-sched-")); t.after(() => rmSync(dir, {recursive: true, force: true}));
+  const dir = tempDir(t, "nr-sched-");
   writeFileSync(path.join(dir, "watchers.json"), JSON.stringify(cfg));
   let clock = T; const kids = [], kills = [], timers = [], alive = new Set(), failing = [], recovered = [];
   const spawn = (cmd, args, opts) => {
@@ -261,7 +262,7 @@ test("scheduler: Run now starts at once, or queues behind the running one; issue
 });
 
 test("config: watchers.json is checked; a change is merged and refused when bad; the view hides a launch agent's beat while the bridge runs that watcher", t => {
-  const dir = mkdtempSync(path.join(tmpdir(), "nr-wcfg-")); t.after(() => rmSync(dir, {recursive: true, force: true}));
+  const dir = tempDir(t, "nr-wcfg-");
   assert.deepEqual(watchersConfigLoad(dir).ci, {on: false, everySec: 300, owners: [], repos: [], exclude: [], branches: "all", errorLines: true}, "no file: every watcher off");
   let c = watchersConfigPatch(dir, "ci", {on: true, owners: ["me"], everySec: 600});
   assert.deepEqual([c.ci.on, c.ci.owners, c.ci.everySec], [true, ["me"], 600]);
@@ -290,12 +291,12 @@ if (fs.existsSync(process.env.NR_HOOK_STATE + "/fail")) { console.error("ci-watc
 `;
 
 test("bridge: the Mac's board turns CI on and the bridge runs its pass with its own address; Run now; failing shows; a web page, the app's board and a bad change are refused", async t => {
-  const tools = mkdtempSync(path.join(tmpdir(), "nr-wtools-")); t.after(() => rmSync(tools, {recursive: true, force: true}));
+  const tools = tempDir(t, "nr-wtools-");
   writeFileSync(path.join(tools, "ci-watch.mjs"), FAKE_TOOL); writeFileSync(path.join(tools, "todo-sources-poll.mjs"), FAKE_TOOL);
-  const dir = mkdtempSync(path.join(tmpdir(), "nr-watchers-")), port = testPort();
+  const dir = tempDir(t, "nr-watchers-"), port = testPort();
   const child = spawn(process.execPath, [RUN, "--port", String(port), "--jobs-dir", path.join(dir, "jobs"), "--no-claude"],
     {env: {...process.env, BRIDGE_UPSTREAMS: "none=http://127.0.0.1:9", NR_TEST_PROFILE: "{}", BRIDGE_WATCHERS_TOOLS: tools, BRIDGE_WATCHERS_TICK_MS: "200", BRIDGE_WATCHERS_GH: path.join(tools, "no-such-gh")}, stdio: ["ignore", "pipe", "pipe"]});
-  t.after(() => { child.kill("SIGKILL"); rmSync(dir, {recursive: true, force: true, maxRetries: 10}); });
+  stopFirst(t, child);
   let out = ""; child.stdout.on("data", d => { out += d; }); child.stderr.on("data", d => { out += d; });
   await bridgeUp(child, () => out);
   const st = path.join(dir, "jobs", "state");

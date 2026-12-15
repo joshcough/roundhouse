@@ -382,7 +382,7 @@ import {qrMatrix} from "./qr.mjs";
 import {SETTINGS_FILE, SETTINGS_BODY_MAX, RESTART_EXIT, PRECEDENCE, readSettingsFile, writeSettingsFile, flagValues, resolveSettings, settingsChange, settingsView, supervisor} from "./settings.mjs";
 import {actorOf, allows, APP_KEY_HEADER, PAIR_DENY_MS, appKeysLoad, appKeysSave, appKeyMatches, appKeyIssue, validDevice, pairText} from "./actor.mjs";
 import {notifySetting, notifyChanges, agentNotice, cardNotice, runNotify, noticeUrl, notifierChoice, NOTIFY_CLICK_WARNING, NOTICES_MAX, MAC_NOTIFIES_PER_MIN} from "./notify.mjs";
-import {todosLoad, todosSave, todosAdd, todosAct, todoAutoTick, todoRefresh, todosView, todosText, todosSettle, todosGraph, todosNeedAgents, todosNeedChanges, todosRow, TODO_LOCAL_ACTIONS, todosWaitedChanges, todosReadable, TODO_NO_DETAIL_MSG, parseWaits, todoSplitDetail, todoRunOn, TODO_RUNON_MIN, TODO_PARTS_HINT, todosClosingChanges, closeText, todosSync, todosQuestionCards, todosNoteQuestions, todosQuestionsAnswered, todosQuestionsExpire, todosSweepResults, QUESTION_EXPIRES_MIN_MS, todosSeen, todoIsExternal, TODO_PRIORITIES, todosStart, todoStarted, todoFacts, todosForYouCount, waitsLine, parseNotBefore, notBeforeText, todosNoteImages, questionRefusal, questionNote} from "./todos.mjs";
+import {todosLoad, todosSave, todosAdd, todosAct, watcherRowsApply, todosView, todosText, todosSettle, todosGraph, todosNeedAgents, todosNeedChanges, todosRow, TODO_LOCAL_ACTIONS, todosWaitedChanges, todosReadable, TODO_NO_DETAIL_MSG, parseWaits, todoSplitDetail, todoRunOn, TODO_RUNON_MIN, TODO_PARTS_HINT, todosClosingChanges, closeText, todosSync, todosQuestionCards, todosNoteQuestions, todosQuestionsAnswered, todosQuestionsExpire, todosSweepResults, QUESTION_EXPIRES_MIN_MS, todosSeen, todoIsExternal, TODO_PRIORITIES, todosStart, todoStarted, todoFacts, todosForYouCount, waitsLine, parseNotBefore, notBeforeText, todosNoteImages, questionRefusal, questionNote, questionReopenable} from "./todos.mjs";
 import {parseAttention, CATCH_UP_REASONS, catchUpDigest} from "./catchup.mjs";
 import {resultHashes, handoffWho} from "../tools/report-result.mjs";
 import {selfAgentId} from "../tools/self-agent.mjs";
@@ -403,6 +403,7 @@ import {boardSessionRouteOk} from "./board.mjs"; // Compact's route (to-do #516)
 import {CF_FILE, cfCredentials, cfUsage} from "./cfusage.mjs";
 import {peerConfig, peerWrite, peerDrain, peerLabel, hourLimit, PEER_TEXT_MAX, PEER_PER_HOUR, PEER_POLL_MS} from "./peer.mjs";
 import {USER_REF, cap} from "./user-name.mjs";
+import {blockingStdio} from "./stdio.mjs";
 import {agentYoungMsSet, agentYoungMs, agentsYoungDue, agentsLoad, agentsSave, agentsApply, agentsAuto, agentsView, agentsRequest, agentsSweep, agentsFinishedPage, agentsArchiveRead, agentsAsk, agentsSeen, agentsShown, agentsDirty, agentsDirtyStart, agentsDirtyStop, agentsDirtyRepos, agentsDirtyNeeds, agentsFind, agentsDupHint, agentsSettleChanges, agentsWorktreeCleanup, agentsChangeOwners, agentsReconcile, agentsReconcileNeeds, agentsJobsCleanup, agentTranscriptEnd, claudeDirs, agentsWrongDetail, agentsWrongClose, agentsPromptNotes, agentsStalls, stallLine, worktreeCommitAt, AGENT_STALL_PROMPT_MS, AGENT_STALL_SILENT_MS, agentsLabelOf, agentReportLinks, AGENT_PROMPT_NOTE_MS, PROMPT_WHY, REFUSED_WHY, AGENT_SHIP_STATES, AGENT_FINISHED_STATES, finishTime} from "./agents.mjs";
 
 function flag(argv, name, dflt) { const i = argv.indexOf(name); return i >= 0 && argv[i + 1] !== undefined ? argv[i + 1] : dflt; }
@@ -502,6 +503,12 @@ export function agentArgs(argv, cmd) {
   const report = fileOr("--report-file", "--report"), state = flag("--state", "done");
   if (!["done", "failed", "stopped"].includes(state)) throw new Error("--state takes done, failed or stopped");
   return {id, event: "done", state, ...(report != null ? {report} : {})};
+}
+// --agent-done's warning (msgs #761-#762): a row marked done whose steps were not all ticked. The served row's
+// steps carry missed: true (agents.mjs shown). "" when none.
+export function agentStepsWarning(agent) {
+  const steps = agent && Array.isArray(agent.steps) ? agent.steps : [], missed = steps.filter(s => s && s.missed).length;
+  return missed ? `warning: ${missed} of ${steps.length} step${steps.length === 1 ? "" : "s"} ${missed === 1 ? "was" : "were"} not reported (never ticked with --agent-step); the board shows ${missed === 1 ? "it" : "them"} as not reported.` : "";
 }
 // --agent-start's warning (#2009): the hook already made a row for the worker this session just spawned.
 export function agentDupWarning(id, dup) {
@@ -906,6 +913,7 @@ export function main(argv, profile) {
   // argument exits 2 with the usage line, before any request and without ever starting a server.
   let P; try { P = cliParse(argv); } catch (err) { if (!(err instanceof CliError)) throw err; console.error(err.message); process.exit(2); }
   const cmd = P.cmd, is = c => cmd === c, flag = (n, d) => P.get(n, d), has = n => P.has(n);
+  if (!P.spec.serve) blockingStdio(); // to-do #671: a command's output is written whole before any process.exit below (bridge/stdio.mjs)
   if (is("--help")) { console.log(cliHelp()); process.exit(0); }
   const fetch = cliFetch; // every request below: retried while the bridge restarts, except the install path's two (once)
   // --deploy-in and --deploy-wait sit in a build script's install step (`--deploy-in 20 && --deploy-wait || true`): a bridge
@@ -1064,7 +1072,7 @@ export function main(argv, profile) {
     const session = String(process.env.CLAUDE_CODE_SESSION_ID || "");
     if (body.event === "start" && /^[\w.:-]{1,64}$/.test(session)) body.session = session; // only for the duplicate warning (#2009)
     fetch(base() + "/v1/agents", {method: "POST", headers: authHeaders(), body: JSON.stringify(body)})
-      .then(async r => { const j = await r.json().catch(() => ({})); if (!r.ok) throw new Error(j.error && j.error.message || "HTTP " + r.status); if (j.dup) console.error(agentDupWarning(body.id, j.dup)); console.log("agent " + j.agent.id + ": " + j.agent.state + (body.event === "msg" ? ", " + j.agent.messages.length + " messages" : body.event === "progress" ? ", " + body.done + (body.total ? " of " + body.total : "") : body.event === "step" || body.event === "steps" ? ", " + (j.agent.steps || []).filter(x => x.done).length + " of " + (j.agent.steps || []).length + " steps done" : "")); process.exit(agentCmd === "--agent-done" ? await afterNote() : 0); })
+      .then(async r => { const j = await r.json().catch(() => ({})); if (!r.ok) throw new Error(j.error && j.error.message || "HTTP " + r.status); if (j.dup) console.error(agentDupWarning(body.id, j.dup)); if (body.event === "done" && agentStepsWarning(j.agent)) console.error(agentStepsWarning(j.agent)); console.log("agent " + j.agent.id + ": " + j.agent.state + (body.event === "msg" ? ", " + j.agent.messages.length + " messages" : body.event === "progress" ? ", " + body.done + (body.total ? " of " + body.total : "") : body.event === "step" || body.event === "steps" ? ", " + (j.agent.steps || []).filter(x => x.done).length + " of " + (j.agent.steps || []).length + " steps done" : "")); process.exit(agentCmd === "--agent-done" ? await afterNote() : 0); })
       .catch(err => { console.error("could not report agent " + (body.id || body.worktree) + ": " + err.message); process.exit(1); });
     return;
   }
@@ -2200,18 +2208,12 @@ const watchers = watcherScheduler({stateFile: WATCHERS_FILE, configDir: STATE_DI
   },
   onRows: (id, label, rows, have) => {
     if (!todosReadable(TODOS_FILE)) throw new Error("the to-do list cannot be read");
-    const box = todosLoad(TODOS_FILE), now = Date.now(), out = {};
-    let changed = false;
-    for (const r of rows) {
-      const old = have[r.key] && box.todos.find(x => x.id === have[r.key]);
-      if (old) { out[r.key] = old.id; if (old.title !== r.title && todoRefresh(box, old.id, r.title, r.detail || watcherRowsNote(label))) changed = true; continue; } // a row he ticked stays ticked while it is still true
-      const t = todosAdd(box, {title: r.title, kind: "for-you", detail: r.detail || watcherRowsNote(label)}, now);
-      out[r.key] = t.id; changed = true;
-      console.log(`to-do #${t.id}: watcher ${id} filed ${r.key}`);
-    }
-    for (const [k, tid] of Object.entries(have)) if (!(k in out) && todoAutoTick(box, tid, `no longer true (the ${label} watcher)`, now)) { changed = true; console.log(`to-do #${tid}: watcher ${id} ticked ${k}`); }
-    if (changed) todosSave(TODOS_FILE, box);
-    return out;
+    const box = todosLoad(TODOS_FILE);
+    const r = watcherRowsApply(box, id, label, rows, have, watcherRowsNote(label), Date.now()); // found again by its tag, not only `have` (to-do #692)
+    if (r.changed) todosSave(TODOS_FILE, box);
+    for (const [tid, k] of r.filed) console.log(`to-do #${tid}: watcher ${id} filed ${k}`);
+    for (const [tid, k] of r.ticked) console.log(`to-do #${tid}: watcher ${id} ticked ${k}`);
+    return r.out;
   },
   onFailing: (id, label, error) => {
     if (!todosReadable(TODOS_FILE)) return 0;
@@ -2895,12 +2897,13 @@ function noteQuestionRows(note) {
     if (r.added.length + r.updated.length + r.removed.length) { todosSave(TODOS_FILE, box); console.log(`to-do: note #${note.id} questions: ${r.added.length} added, ${r.updated.length} asked again, ${r.removed.length} superseded`); }
   } catch (err) { console.error("question rows: " + err.message); }
 }
-// His own message (an app's or the board's send) replying to a note or to a question row: those note rows are answered.
+// His own message (an app's or the board's send) replying to a note or to a question row: a row is answered only when the
+// message picks one of its options (to-do #683); any other reply just links to the row.
 function questionReplied(replyTo, text = "") {
   if (!replyTo || !(replyTo.id > 0) || (replyTo.kind !== "note" && replyTo.kind !== "todo") || !todosReadable(TODOS_FILE)) return;
   try {
     const box = todosLoad(TODOS_FILE), ids = todosQuestionsAnswered(box, replyTo.kind === "note" ? {note: replyTo.id} : {todo: replyTo.id}, Date.now(), text);
-    if (ids.length) { todosSave(TODOS_FILE, box); console.log(`to-do #${ids.join(", #")} [question] answered in the chat`); }
+    if (ids.length) { todosSave(TODOS_FILE, box); console.log(`to-do #${ids.join(", #")} [question] answered: an option picked`); }
   } catch (err) { console.error("question rows: " + err.message); }
 }
 // One sweep at startup: a result row an older bridge left open is ticked (results are records, born done), and the question
@@ -4006,7 +4009,7 @@ const server = http.createServer(async (req, res) => {
     const who = actor(req);
     const tapped = allows("tap-no-turn", who) && !!b && (b.action === "done" || b.action === "delete");
     const waitedOnIt = tapped ? box.todos.filter(x => (x.blockedBy || []).some(w => w.todo === actId)).map(x => x.id) : [];
-    if (before && before.source === "question" && b && ["done", "undo", "delete"].includes(b.action) && !allows("question-tick", who)) { // a question row is his: only his own tap (an app or the board) ticks it, never the CLI
+    if (before && before.source === "question" && b && ["done", "undo", "delete"].includes(b.action) && !allows("question-tick", who) && !(b.action === "undo" && allows("question-decide", who) && questionReopenable(before))) { // a question row is his: only his own tap (an app or the board) ticks it, never the CLI; the CLI may reopen one that his pick or tick did not close (to-do #683)
       console.log(`to-do #${actId} ${b.action} refused (403): a question row is ticked only by his own tap`);
       return personRefused(res, "#" + actId + " is a question to the user: only their own tap in a paired app or the board ticks it");
     }
@@ -4489,7 +4492,7 @@ const server = http.createServer(async (req, res) => {
       const quick = fromApp && live === false && claudeOk; // nobody is watching: the bridge answers read-only itself
       const route = fromApp && live === true && claudeOk && !quiet; // the AI is live: the read-only helper first judges question vs work (#681)
       const m = terminalAdd(b.text, b.shot, to, b.fwd, {src: b.src, label: b.label, oneoff: to === FRONT_DESK && live === false, acked: fromApp, quick, hold: route ? Date.now() + ROUTE_MS + 5000 : 0, device: req.board ? "board" : fromApp ? req.headers["x-nr-device"] || b.device : undefined, via: req.phoneDevice ? req.phoneDevice.name : undefined, origin: fromApp ? messageOrigin(req) : undefined, replyTo: withTodoFacts(replyRef(b.replyTo))}); // device (#1189): the sending device's own id, so a hand-off to a song chat runs on that device alone
-      if (fromApp && m.replyTo && allows("reply-answers", actor(req))) questionReplied(m.replyTo, m.text); // his own reply to a note's question (or to its To do row) answers that row
+      if (fromApp && m.replyTo && allows("reply-answers", actor(req))) questionReplied(m.replyTo, m.text); // his own reply to a note's question (or to its To do row) answers that row only when it picks an option (to-do #683)
       if (fromApp && /^restart claude$/i.test(String(b.text || "").trim())) { try { writeJSON(path.join(STATE_DIR, "keeper.restart"), {id: m.id, app: m.app, at: Date.now()}); } catch (err) { console.error("keeper.restart: " + err.message); } } // the keeper (tools/keeper.mjs) replaces a claude that stopped listening on its next pass; never while the AI is live; the row still queues as usual
       let ack;
       if (fromApp) { ack = ackText(m.id, state, quick); inboxAdd(ack, "terminal", m.app, {auto: true, ...(state === "live" || (quiet && state === "busy") ? {routine: true} : {})}); } // BEFORE anything slow, in the row's own app, from "terminal": every build already shows it in the Worker tab

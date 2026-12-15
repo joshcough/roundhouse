@@ -1,0 +1,2 @@
+- A worker brief with steps but no `--agent-step` tick line is refused at the spawn, and the refusal names the exact line to add (`--agent-step --self <n>`), so a job can no longer run with its steps never ticked.
+- A worker marked done with steps it never ticked shows them as "not reported" on the board (an orange dash and the words, not an empty circle), and `--agent-done` warns how many steps were not reported.

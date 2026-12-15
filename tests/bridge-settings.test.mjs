@@ -8,14 +8,14 @@ import assert from "node:assert/strict";
 import http from "node:http";
 import crypto from "node:crypto";
 import {spawn} from "node:child_process";
-import {mkdtempSync, mkdirSync, writeFileSync, rmSync, readFileSync, statSync, chmodSync} from "node:fs";
-import {tmpdir} from "node:os";
+import {mkdirSync, writeFileSync, readFileSync, statSync, chmodSync} from "node:fs";
 import path from "node:path";
 import * as R from "../bridge/phonerelay.mjs";
 import * as S from "../bridge/settings.mjs";
 import {APP_BOARD_ROUTES, BOARD_ROUTES, BOARD_ADMIN_ROUTES, appBoardRouteOk, boardRouteOk} from "../bridge/board.mjs";
 import {testPort} from "./helpers/port.mjs";
 import {bridgeUp, stopProc} from "./helpers/bridge-proc.mjs";
+import {stopFirst, tempDir} from "./helpers/temp.mjs";
 
 const sleep = ms => new Promise(r => setTimeout(r, ms));
 const RUN = new URL("./helpers/run-bridge-profile.mjs", import.meta.url).pathname;
@@ -40,8 +40,7 @@ test("precedence: a flag, then the settings file, then the launch agent's env, t
 });
 
 test("the file: missing is empty; only known keys of the right type; a bad URL, a writable-by-others file or bad JSON is ignored with a note", t => {
-  const dir = mkdtempSync(path.join(tmpdir(), "nr-settings-pure-")), file = path.join(dir, "settings.json");
-  t.after(() => rmSync(dir, {recursive: true, force: true}));
+  const dir = tempDir(t, "nr-settings-pure-"), file = path.join(dir, "settings.json");
   assert.deepEqual(S.readSettingsFile(file), {values: {}, notes: []});
   writeFileSync(file, JSON.stringify({phoneRelay: true, macConfirm: "yes", phoneRelayUrl: "http://relay.example", other: 1}), {mode: 0o600});
   const r = S.readSettingsFile(file);
@@ -188,13 +187,13 @@ const plantPairing = ph => st => { mkdirSync(path.join(st, "phone-relay"), {recu
 const plantSettings = values => st => { mkdirSync(st, {recursive: true}); writeFileSync(path.join(st, "settings.json"), JSON.stringify(values), {mode: 0o600}); };
 
 async function bridge(t, {env = {}, args = [], before = []} = {}) {
-  const dir = mkdtempSync(path.join(tmpdir(), "nr-bridge-settings-")), state = path.join(dir, "jobs", "state");
+  const dir = tempDir(t, "nr-bridge-settings-"), state = path.join(dir, "jobs", "state");
   for (const f of [].concat(before)) f(state);
   const port = testPort();
   const child = spawn(process.execPath, [RUN, "--port", String(port), "--jobs-dir", path.join(dir, "jobs"), "--no-claude", "--web", "none", ...args],
     {env: {...process.env, BRIDGE_UPSTREAMS: "none=http://127.0.0.1:9", BRIDGE_DECIDE_ADDR: "", BRIDGE_MAC_CONFIRM: "", BRIDGE_PHONE_RELAY: "", BRIDGE_PHONE_RELAY_BOARD: "", BRIDGE_PHONE_RELAY_URL: "", BRIDGE_SUPERVISED: "0", BRIDGE_MAC_CONFIRM_RUNNER: FAKE, BRIDGE_PHONE_POLL_MS: "100", BRIDGE_PHONE_IDLE_MS: "100", BRIDGE_PHONE_FAST_MS: "100", BRIDGE_RESTART_DELAY_MS: "150", NR_TEST_PROFILE: "{}", ...env}, stdio: ["ignore", "pipe", "pipe"]});
   const exited = new Promise(r => child.once("exit", code => r(code)));
-  t.after(async () => { await stopProc(child); rmSync(dir, {recursive: true, force: true, maxRetries: 10}); });
+  stopFirst(t, child);
   let out = ""; child.stdout.on("data", d => { out += d; }); child.stderr.on("data", d => { out += d; });
   await bridgeUp(child, () => out);
   const b = {port, dir, state, exited, out: () => out, origin: "http://127.0.0.1:" + port};

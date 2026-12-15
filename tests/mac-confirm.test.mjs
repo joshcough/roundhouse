@@ -4,13 +4,13 @@ import test from "node:test";
 import assert from "node:assert/strict";
 import http from "node:http";
 import {spawn} from "node:child_process";
-import {mkdtempSync, rmSync, readFileSync, existsSync} from "node:fs";
-import {tmpdir} from "node:os";
+import {readFileSync, existsSync} from "node:fs";
 import path from "node:path";
 import {macConfirmSetting, confirmText, dialogAllowed, boardDecision, DIALOG_SCRIPT} from "../bridge/macconfirm.mjs";
 import {testPort} from "./helpers/port.mjs";
 import {bridgeUp} from "./helpers/bridge-proc.mjs";
 import {inputHash} from "../tools/call-hash.mjs";
+import {stopFirst, tempDir} from "./helpers/temp.mjs";
 
 const sleep = ms => new Promise(r => setTimeout(r, ms));
 const RUN = new URL("./helpers/run-bridge-profile.mjs", import.meta.url).pathname;
@@ -27,11 +27,11 @@ function raw(port, method, p, headers, body) {
   });
 }
 async function bridge(t, args, env) {
-  const dir = mkdtempSync(path.join(tmpdir(), "nr-macconfirm-"));
+  const dir = tempDir(t, "nr-macconfirm-");
   const port = testPort();
   const child = spawn(process.execPath, [RUN, "--port", String(port), "--jobs-dir", path.join(dir, "jobs"), "--no-claude", "--web", "none", ...(args || [])],
     {env: {...process.env, BRIDGE_UPSTREAMS: "none=http://127.0.0.1:9", BRIDGE_DECIDE_ADDR: "", BRIDGE_MAC_CONFIRM: "", BRIDGE_MAC_CONFIRM_RUNNER: FAKE, FAKE_CONFIRM_LOG: path.join(dir, "dialogs.jsonl"), NR_TEST_PROFILE: "{}", ...(env || {})}, stdio: ["ignore", "pipe", "pipe"]});
-  t.after(() => { child.kill("SIGKILL"); rmSync(dir, {recursive: true, force: true, maxRetries: 10}); });
+  stopFirst(t, child);
   let out = ""; child.stdout.on("data", d => { out += d; }); child.stderr.on("data", d => { out += d; });
   await bridgeUp(child, () => out);
   const b = {port, dir, out: () => out, origin: "http://127.0.0.1:" + port};

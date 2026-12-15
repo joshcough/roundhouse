@@ -63,7 +63,7 @@ export function buildsFor(changed, exists = () => true) {
   if (changed.some(f => f.startsWith("board/"))) {
     if (!exists("board/node_modules")) steps.push({name: "board npm ci", cmd: "npm", args: ["ci", "--no-audit", "--no-fund"], cwd: "board"});
     steps.push({name: "board build", cmd: "npm", args: ["run", "build"], cwd: "board"});
-    steps.push({name: "board built files committed", cmd: "git", args: ["diff", "--exit-code", "--stat", "--", "bridge/board"], cwd: "."});
+    // no "built files committed" check: since #89 a branch never commits bridge/board (main's CI and live.sh --build make it)
     steps.push({name: "board stamp", cmd: "node", args: ["tools/stamp.mjs", "--check"], cwd: "board"});
   }
   const pkgs = new Set();
@@ -112,6 +112,11 @@ export function fastTier(dir, {base = "origin/main", log = () => {}, runStep, ru
   const tests = testsFor(changed, all, t => fs.readFileSync(path.join(root, t), "utf8"));
   const out = [];
   const res = (ok, extra = {}) => ({ok, sha, changed, builds: builds.map(b => b.name), tests, log: out.join("\n"), ...extra});
+  // the board build rewrites bridge/board/, which a branch never commits (built files are made on main only, #89): the
+  // tests run on the fresh build, then the checkout gets the committed copy back, so the run leaves it as it found it
+  const built = builds.some(b => b.name === "board build");
+  try { return tier(); } finally { if (built) git(root, "checkout", "HEAD", "--", "bridge/board"); }
+  function tier() {
   for (const b of builds) {
     log(`fast: ${b.name}`);
     const r = runStep ? runStep(b, root) : run(NICE[0], [...NICE.slice(1), b.cmd, ...b.args], path.join(root, b.cwd));
@@ -122,11 +127,13 @@ export function fastTier(dir, {base = "origin/main", log = () => {}, runStep, ru
   const r = runTests ? runTests(tests, root) : run(NICE[0], [...NICE.slice(1), "sh", "tools/test-clean-home.sh", ...tests], root);
   out.push(`== tests\n${r.out}\n${r.err}`);
   if (!r.ok) { const failed = failingTests(r.out + "\n" + r.err); return res(false, {failed: failed.length ? failed : tests, why: `tests failed: ${failed.join(", ") || "see the log"}`}); }
+  if (built) git(root, "checkout", "HEAD", "--", "bridge/board");
   if (state(root) !== before) return res(false, {why: "a tracked file changed during the run: no stamp"});
   const f = fastFile(commonDir(root), sha);
   fs.mkdirSync(path.dirname(f), {recursive: true});
   fs.writeFileSync(f, "");
   return res(true);
+  }
 }
 
 export function main(argv) {

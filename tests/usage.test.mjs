@@ -9,6 +9,7 @@ import path from "node:path";
 import {usageFromHistory, usageRead, usageDay, USAGE_MAX_BYTES} from "../bridge/usage.mjs";
 import {testPort} from "./helpers/port.mjs";
 import {bridgeUp} from "./helpers/bridge-proc.mjs";
+import {stopFirst, stopProc, tempDir} from "./helpers/temp.mjs";
 
 const sleep = ms => new Promise(r => setTimeout(r, ms));
 const u = (input, output, cw5, cw1, cr) => ({input, output, cache_write_5m: cw5, cache_write_1h: cw1, cache_read: cr, replies: 3});
@@ -79,7 +80,7 @@ test("usageDay is the local calendar day", () => {
 });
 
 test("route: GET /v1/usage serves the file's counts, reads it without changing it, refuses POST; a missing file is not available", async t => {
-  const dir = mkdtempSync(path.join(tmpdir(), "nr-bridge-usage-")), file = path.join(dir, "history.jsonl");
+  const dir = tempDir(t, "nr-bridge-usage-"), file = path.join(dir, "history.jsonl");
   const ROUTE_HISTORY = HISTORY + line(usageDay(new Date()), {"claude-opus-5-5": u(1, 2, 3, 4, 5)}) + "\n"; // the route counts the real week: a row dated today (the fixed dates aged out on 2026-12-14)
   writeFileSync(file, ROUTE_HISTORY);
   const before = statSync(file).mtimeMs;
@@ -91,7 +92,7 @@ test("route: GET /v1/usage serves the file's counts, reads it without changing i
     return {child, ready: async () => { await bridgeUp(child, () => out); }};
   };
   const a = boot(file, port, ["--web", "open"]), b = boot(path.join(dir, "missing.jsonl"), portB), c = boot(file, portC, ["--web", "none", "--token", "s3cret"]);
-  t.after(() => { a.child.kill("SIGKILL"); b.child.kill("SIGKILL"); c.child.kill("SIGKILL"); rmSync(dir, {recursive: true, force: true, maxRetries: 10}); });
+  stopFirst(t, async () => { await stopProc(a.child); await stopProc(b.child); await stopProc(c.child); });
   await a.ready(); await b.ready(); await c.ready();
   const r = await fetch(`http://127.0.0.1:${port}/v1/usage`);
   assert.equal(r.status, 200);

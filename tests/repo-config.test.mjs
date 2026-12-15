@@ -7,6 +7,7 @@ import path from "node:path";
 import {spawnSync} from "node:child_process";
 import {readRepoConfig, validateConfig, reposFromCoordinator, pickLoop, discoverChecks} from "../tools/repo-config.mjs";
 import {gitRepo} from "./helpers/git-repo.mjs";
+import {removeAfter} from "./helpers/temp.mjs";
 
 const NO_COORD = "/nonexistent/coordinator.md";
 
@@ -37,7 +38,7 @@ test("no config file: the coordinator's ## Repos test command for this repo is t
   const r = gitRepo(t, {"package.json": JSON.stringify({scripts: {test: "node t.js"}})});
   const coord = path.join(r.dir, "..", path.basename(r.dir) + "-coord.md");
   fs.writeFileSync(coord, `# c\n\n## Repos\n\n- other: /x/other - test \`make\`\n- mine: ${r.dir} - test \`npm run ci\` - push \`git push\`\n\n## Models\n`);
-  t.after(() => fs.rmSync(coord, {force: true}));
+  removeAfter(t, coord);
   const c = readRepoConfig(r.dir, {coordinator: coord});
   assert.equal(c.source, "## Repos");
   assert.deepEqual(c.checks, [{name: "test", command: "npm run ci"}]);
@@ -49,7 +50,7 @@ test("## Repos lines parse; a command with <placeholders> is not used as a check
   const r = gitRepo(t, {"Makefile": "test:\n\techo ok\n"});
   const coord = path.join(r.dir, "..", path.basename(r.dir) + "-coord2.md");
   fs.writeFileSync(coord, `## Repos\n- ${path.basename(r.dir)}: /elsewhere - test \`tools/test.sh <names>\`\n`);
-  t.after(() => fs.rmSync(coord, {force: true}));
+  removeAfter(t, coord);
   const c = readRepoConfig(r.dir, {coordinator: coord});
   assert.deepEqual(c.checks, [{name: "test", command: "make test"}], "fell through to discovery");
   assert.ok(c.notes.some(n => /placeholders/.test(n)));

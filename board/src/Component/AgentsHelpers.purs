@@ -47,12 +47,20 @@ module Component.AgentsHelpers
   , Times
   , times
   , stepLine
+  , stepMark
   , Fold
   , Entry
   , folds
   , tree
   , treeIds
+  , shownKids
   , foldTitle
+  , JobsFold
+  , jobsFold
+  , jobsFolded
+  , toggleJobsFold
+  , parseJobFolds
+  , showJobFolds
   ) where
 
 import Prelude
@@ -83,7 +91,8 @@ workRows showSystem = if showSystem then identity else filter (not <<< _.system)
 -- | What the Work lane shows (2026-12-11, "I should be able to hide services"; designed by Fable): the kinds turned
 -- | off (board.workKindsOff; none: all shown), the hidden labels (board.workHidden: "Hide rows like this", keyed by
 -- | hideKey) and whether the hidden rows are shown for now (not kept).
-type WorkView = { kindsOff :: Array String, hidden :: Array String, reveal :: Boolean }
+-- | `jobFolds` (msg #806, board.workJobFolds): the agents whose Job rows he folded ("-id") or unfolded ("+id") by hand.
+type WorkView = { kindsOff :: Array String, hidden :: Array String, reveal :: Boolean, jobFolds :: Array String }
 
 -- | The filter's kinds, in chip order: a Workflow counts as a Job (its tag still says Workflow).
 kinds :: Array String
@@ -184,6 +193,40 @@ addHidden l hs = let k = hideKey l in if k == "" then hs else takeEnd 50 (filter
 
 removeHidden :: String -> Array String -> Array String
 removeHidden l = filter (_ /= hideKey l)
+
+-- | board.workJobFolds: "+id" / "-id" a line, at most 200, oldest first.
+parseJobFolds :: String -> Array String
+parseJobFolds t = takeEnd 200 (filter (\x -> S.take 1 x == "+" || S.take 1 x == "-") (map S.trim (split (Pattern "\n") t)))
+
+showJobFolds :: Array String -> String
+showJobFolds = joinWith "\n"
+
+-- | Msg #806 ("it would be nice if I could collapse these sub jobs"): are an agent's Job rows folded into one line? His
+-- | own choice for that agent when he made one, else folded from 2 jobs up.
+jobsFolded :: WorkView -> String -> Int -> Boolean
+jobsFolded v id n
+  | elem ("-" <> id) v.jobFolds = true
+  | elem ("+" <> id) v.jobFolds = false
+  | otherwise = n >= 2
+
+-- | The chevron tapped: the other way from now, remembered for that agent (the newest last; past 200 the oldest goes).
+toggleJobsFold :: String -> Int -> WorkView -> Array String
+toggleJobsFold id n v = takeEnd 200 (filter (\x -> x /= "+" <> id && x /= "-" <> id) v.jobFolds <> [ (if jobsFolded v id n then "+" else "-") <> id ])
+
+-- | A folded agent's Job rows: the quiet ones go into one line ("2 jobs running · newest: <label>"); a failed, stuck,
+-- | may-be-stuck or needs-a-look one is never folded away (`loud`, still drawn as its own row).
+type JobsFold = { quiet :: Array Fold, loud :: Array Fold, line :: String }
+
+jobsFold :: Array Fold -> JobsFold
+jobsFold kids = { quiet, loud, line: summary }
+  where
+  noisy a = kept a || failedJob a || a.show.kind == "long" || a.show.tone == "red" || a.show.tone == "orange"
+  loud = filter (\f -> any noisy ([ f.lead ] <> f.same)) kids
+  quiet = filter (\f -> not (any noisy ([ f.lead ] <> f.same))) kids
+  rows = concatMap (\f -> [ f.lead ] <> f.same) quiet
+  n = length rows
+  newest = uncons (sortBy (\a b -> compare b.startedAt a.startedAt) rows)
+  summary = show n <> (if n == 1 then " job running" else " jobs running") <> maybe "" (\x -> (if n == 1 then " · " else " · newest: ") <> x.head.label) newest
 
 -- | Who started a job: its agent (the row, when listed), an agent no longer listed, the main session, another session.
 data StartedBy = ByAgent Agent | ByGoneAgent | ByMain | BySession | ByNobody
@@ -400,6 +443,14 @@ times tz now a
 
 -- | The card's step line: the agent's own last words, with how long ago it said them when it set them by hand
 -- | ("On the last thing · set 1h 20m ago"), so a stale claim shows. An automatic step's age is the sentence's "last step".
+-- | A step's mark in the opened card's Steps list: ticked ✓ (green), never ticked on a finished row "not reported" (a warn
+-- | dash with the words, msgs #761-#762), else an open circle (still to do).
+stepMark :: forall r. { done :: Boolean, missed :: Boolean | r } -> { glyph :: String, label :: String, cls :: String }
+stepMark st
+  | st.done = { glyph: "✓", label: "done", cls: "done" }
+  | st.missed = { glyph: "–", label: "not reported", cls: "missed" }
+  | otherwise = { glyph: "○", label: "not done", cls: "" }
+
 stepLine :: Number -> Number -> Agent -> String -> String
 stepLine tz now a s = s <> maybe "" (\t -> " · set " <> atText tz now t) a.stepAt
 
@@ -433,8 +484,13 @@ tree rows g = map (\f -> { fold: f, kids: if isJob f.lead then [] else filter (\
     | otherwise = f.lead.parent >>= \pid -> find (\x -> not (isJob x) && (x.id == pid || x.aka == Just pid)) rows
 
 -- | The row ids of a Now list in screen order (the cursor walks them): each top row, then its kids.
-treeIds :: Array Agent -> Array String
-treeIds rows = concatMap (\(Tuple g _) -> concatMap (\e -> [ e.fold.lead.id ] <> map (_.lead.id) e.kids) (tree rows g)) groups
+-- | A folded agent's quiet jobs are left out (msg #806); its loud ones stay.
+treeIds :: WorkView -> Array Agent -> Array String
+treeIds v rows = concatMap (\(Tuple g _) -> concatMap (\e -> [ e.fold.lead.id ] <> map (_.lead.id) (shownKids v e)) (tree rows g)) groups
+
+-- | An entry's job rows as drawn: all of them, or only the loud ones while its fold is shut.
+shownKids :: WorkView -> Entry -> Array Fold
+shownKids v e = if not (null e.kids) && jobsFolded v e.fold.lead.id (length e.kids) then (jobsFold e.kids).loud else e.kids
 
 -- | A Fold's title: the row's own label, or "3 waits on GitHub run 4924… (o/r) — <its newest output line>" (none yet:
 -- | "no output yet").

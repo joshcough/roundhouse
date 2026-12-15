@@ -6,11 +6,10 @@ import test from "node:test";
 import assert from "node:assert/strict";
 import http from "node:http";
 import {spawn} from "node:child_process";
-import {mkdtempSync, rmSync} from "node:fs";
-import {tmpdir} from "node:os";
 import path from "node:path";
 import {startBridgeProc, RUN_BRIDGE_PROFILE} from "./helpers/bridge-proc.mjs";
 import {profileFree} from "./helpers/profile-free.mjs";
+import {tempDir} from "./helpers/temp.mjs";
 
 const TOK = "tok-lan-587", LAN = "192.168.1.50";
 
@@ -24,8 +23,7 @@ function raw(port, method, p, headers, body) {
   });
 }
 async function bridge(t, scope, web = "none") {
-  const dir = mkdtempSync(path.join(tmpdir(), "nr-tokscope-"));
-  t.after(() => rmSync(dir, {recursive: true, force: true, maxRetries: 10}));
+  const dir = tempDir(t, "nr-tokscope-");
   const env = profileFree({NR_TEST_PROFILE: "{}", BRIDGE_UPSTREAMS: "none=http://127.0.0.1:9", BRIDGE_TESTS_PEER_HEADER: "x-test-peer", BRIDGE_HOSTS: "", BRIDGE_TOKEN: TOK, ...(scope != null ? {BRIDGE_TOKEN_SCOPE: scope} : {})});
   const b = await startBridgeProc(t, {script: RUN_BRIDGE_PROFILE, args: ["--no-claude", "--web", web, "--jobs-dir", path.join(dir, "jobs")], env});
   b.req = (p, headers) => raw(b.port, "GET", p, headers);

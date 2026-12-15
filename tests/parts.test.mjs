@@ -13,6 +13,7 @@ import {createParts, partRowLabel, cleanRequest, claudeNotes, claudeArgs, claude
 import http from "node:http";
 import {testPort} from "./helpers/port.mjs";
 import {BRIDGE_START_MS} from "./helpers/bridge-proc.mjs";
+import {stopFirst, stopProc, tempDir} from "./helpers/temp.mjs";
 
 const sleep = ms => new Promise(r => setTimeout(r, ms));
 const FAKE = new URL("./helpers/fake-parts.mjs", import.meta.url).pathname;
@@ -53,11 +54,11 @@ function killJobs(dir, sub = "parts") {
   }
 }
 async function bridge(t, extraEnv = {}, {claude = true} = {}) {
-  const dir = mkdtempSync(path.join(tmpdir(), "nr-parts-")), port = testPort();
+  const dir = tempDir(t, "nr-parts-"), port = testPort();
   const {child, out} = await startBridge([...(claude ? [] : ["--no-claude"]), "--port", String(port), "--jobs-dir", path.join(dir, "jobs")],
     {BRIDGE_PARTS_DIR: path.join(dir, "parts"), BRIDGE_PARTS_PY: "node", BRIDGE_PARTS_SCRIPT: FAKE, BRIDGE_PARTS_NO_TASKPOLICY: "1", BRIDGE_PARTS_TAKE_MS: "4000", BRIDGE_PARTS_CLAUDE_MS: "3000",
       CLAUDE_BIN: FAKE_CLAUDE, BRIDGE_UPSTREAMS: "none=http://127.0.0.1:9", ...extraEnv});
-  t.after(() => { child.kill("SIGKILL"); killJobs(dir); rmSync(dir, {recursive: true, force: true, maxRetries: 10}); });
+  stopFirst(t, async () => { await stopProc(child); killJobs(dir); });
   const B = "http://127.0.0.1:" + port, H = {"x-nr-app": "music"};
   const req = async (method, p, body, headers = {}) => { const r = await fetch(B + p, {method, headers: {...H, ...(body ? {"content-type": "application/json"} : {}), ...headers}, body: body == null ? undefined : typeof body === "string" ? body : JSON.stringify(body)}); return {status: r.status, body: await r.json()}; };
   const poll = async (id, until, ms = WAIT_MS) => { const end = Date.now() + ms; for (;;) { const j = (await req("GET", "/v1/parts/" + id)).body; if (until(j) || Date.now() > end) return j; await sleep(50); } };
@@ -161,12 +162,12 @@ test("parts: a note-model job — progress, takes land one by one, the Agents ro
 
 // busyOther (the server's other heavy job, if it names one) and waitMax (the relay's shorter long-poll), in process
 async function inProcess(t, opts) {
-  const dir = mkdtempSync(path.join(tmpdir(), "nr-parts-ip-"));
+  const dir = tempDir(t, "nr-parts-ip-");
   const p = createParts({dir, py: process.execPath, script: FAKE, noTaskpolicy: true, log: () => {}, ...opts});
   const json = (res, code, o) => { res.writeHead(code, {"content-type": "application/json"}); res.end(JSON.stringify(o)); };
   const srv = http.createServer(async (req, res) => { const url = new URL(req.url, "http://x"); if (!await p.handle(req, res, url, {json, waitMax: 1})) json(res, 404, {}); });
   await new Promise(r => srv.listen(0, "127.0.0.1", r));
-  t.after(() => { srv.close(); killJobs(path.dirname(dir), path.basename(dir)); rmSync(dir, {recursive: true, force: true, maxRetries: 10}); });
+  stopFirst(t, async () => { srv.close(); killJobs(path.dirname(dir), path.basename(dir)); });
   const B = "http://127.0.0.1:" + srv.address().port;
   return async (method, p2, body) => { const r = await fetch(B + p2, {method, headers: {"x-nr-app": "music", ...(body ? {"content-type": "application/json"} : {})}, body: body == null ? undefined : JSON.stringify(body)}); return {status: r.status, body: await r.json()}; };
 }
@@ -193,7 +194,9 @@ test("parts: DELETE kills the whole process group → cancelled; the timeout doe
   const del = await b.req("DELETE", "/v1/parts/" + ID("hang"));
   assert.equal(del.status, 200); assert.equal(del.body.status, "cancelling");
   assert.equal((await b.poll(ID("hang"), x => x.status !== "running")).status, "cancelled");
-  await sleep(100);
+  // The group got its signal before "cancelled"; the leader's pipes close first, so the grandchild may still be exiting
+  // (or not yet reaped after it was reparented) on a busy Mac: wait for it to go rather than a fixed sleep.
+  await waitUntil(() => !alive(rec.pid) && !alive(kid));
   assert.ok(!alive(rec.pid)); assert.ok(!alive(kid), "grandchild gone with the group");
   const row = (await (await fetch(b.B + "/v1/agents")).json()).agents.find(a => a.id === "part-" + ID("hang"));
   assert.equal(row.state, "stopped", "no row reads Working after a cancel");
@@ -299,19 +302,18 @@ test("parts: kept — the vote is written on each take in job.json", async t => 
 });
 
 test("parts: a bridge restart kills a running job's group and marks it 'bridge restarted'", async t => {
-  const dir = mkdtempSync(path.join(tmpdir(), "nr-parts-rs-")), partsDir = path.join(dir, "parts"), id = ID("rest");
-  t.after(() => rmSync(dir, {recursive: true, force: true, maxRetries: 10}));
+  const dir = tempDir(t, "nr-parts-rs-"), partsDir = path.join(dir, "parts"), id = ID("rest");
   const orphan = spawn(process.execPath, ["-e", "setInterval(() => {}, 1000)", path.join(partsDir, id, "request.json")], {detached: true, stdio: "ignore"}); orphan.unref(); // its command line carries the job folder, as the runner's does
   const stranger = spawn(process.execPath, ["-e", "setInterval(() => {}, 1000)"], {detached: true, stdio: "ignore"}); stranger.unref(); // a pgid reused by someone else after a reboot
-  t.after(() => { for (const p of [orphan, stranger]) try { process.kill(-p.pid, "SIGKILL"); } catch (err) { /* gone */ } });
+  stopFirst(t, () => { for (const p of [orphan, stranger]) try { process.kill(-p.pid, "SIGKILL"); } catch (err) { /* gone */ } });
   mkdirSync(path.join(partsDir, id), {recursive: true});
   writeFileSync(path.join(partsDir, id, "job.json"), JSON.stringify({id, writer: "amt", name: "left running", status: "running", started: Date.now() - 60000, done: [], pid: orphan.pid, pgid: orphan.pid}));
   mkdirSync(path.join(partsDir, ID("strg")), {recursive: true});
   writeFileSync(path.join(partsDir, ID("strg"), "job.json"), JSON.stringify({id: ID("strg"), writer: "amt", name: "reused pgid", status: "running", started: 1, done: [], pid: stranger.pid, pgid: stranger.pid}));
   const port = testPort();
   const {child} = await startBridge(["--no-claude", "--port", String(port), "--jobs-dir", path.join(dir, "jobs")], {BRIDGE_PARTS_DIR: partsDir, BRIDGE_PARTS_PY: "node", BRIDGE_PARTS_SCRIPT: FAKE, BRIDGE_PARTS_NO_TASKPOLICY: "1"});
-  t.after(() => child.kill("SIGKILL"));
-  await sleep(100);
+  stopFirst(t, child);
+  await waitUntil(() => !alive(orphan.pid)); // startBridge returns once it listens; the kill and the reap may land just after
   assert.ok(!alive(orphan.pid), "the recorded group was killed at startup");
   assert.ok(alive(stranger.pid), "a pgid whose command is not this job's is left alone");
   assert.equal((await (await fetch(`http://127.0.0.1:${port}/v1/parts/${ID("strg")}`, {headers: {"x-nr-app": "t"}})).json()).error, RESTARTED);

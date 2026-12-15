@@ -14,14 +14,14 @@ import {testPort} from "./helpers/port.mjs";
 import {startBridgeProc} from "./helpers/bridge-proc.mjs";
 import {waitFor} from "./helpers/watcher.mjs";
 import {profileFree} from "./helpers/profile-free.mjs";
+import {tempDir} from "./helpers/temp.mjs";
 
 const RUN = new URL("./helpers/run-bridge-profile.mjs", import.meta.url).pathname;
 
 async function bridge(t, args, env, profile) {
-  const dir = mkdtempSync(path.join(tmpdir(), "nr-board-"));
+  const dir = tempDir(t, "nr-board-");
   const {port, out} = await startBridgeProc(t, {script: RUN, args: ["--jobs-dir", path.join(dir, "jobs"), ...(args || ["--no-claude"])],
     env: {BRIDGE_UPSTREAMS: "none=http://127.0.0.1:9", BRIDGE_TESTS_PEER_HEADER: "x-test-peer", NR_TEST_PROFILE: JSON.stringify(profile || {}), ...(env || {})}});
-  t.after(() => rmSync(dir, {recursive: true, force: true, maxRetries: 10})); // after the bridge's own kill (registered first)
   const b = {port, dir, out, host: "127.0.0.1:" + port, origin: "http://127.0.0.1:" + port};
   b.req = (method, p, headers, body) => raw(port, method, p, headers, body);
   b.page = async () => { const r = await b.req("GET", "/board/"); return (/name="board-key" content="([^"]*)"/.exec(r.text) || [])[1]; };
@@ -127,8 +127,7 @@ test("board page under --web none: 200 HTML with the CSP and no-store, no CORS; 
 });
 
 test("board key file (#141): kept across a restart (0600, reused), a drifted mode put back, rotated only on --rotate-board-key or BRIDGE_ROTATE_BOARD_KEY", async t => {
-  const dir = mkdtempSync(path.join(tmpdir(), "nr-boardkey-"));
-  t.after(() => rmSync(dir, {recursive: true, force: true, maxRetries: 10}));
+  const dir = tempDir(t, "nr-boardkey-");
   const kf = path.join(dir, "jobs", "state", "board-key");
   const start = async (args, env) => {
     const {port, out, kill, child} = await startBridgeProc(t, {script: RUN, args: ["--jobs-dir", path.join(dir, "jobs"), "--no-claude", "--web", "none", ...(args || [])],
@@ -299,9 +298,8 @@ test("profile.boardApp moves the board's conversation; all / front-desk / a bad 
 });
 
 test("R6a: a board message is answered like any Roundhouse message: routine ack while a watcher is live; with nobody listening the read-only helper answers", async t => {
-  const dir = mkdtempSync(path.join(tmpdir(), "nr-board-claude-")), bin = path.join(dir, "fake-claude");
+  const dir = tempDir(t, "nr-board-claude-"), bin = path.join(dir, "fake-claude");
   writeFileSync(bin, `#!/bin/sh\n[ "$1" = "--version" ] && exit 0\ncat > /dev/null\necho '{"type":"result","subtype":"success","result":"the quick answer","is_error":false,"total_cost_usd":0}'\n`); chmodSync(bin, 0o755);
-  t.after(() => rmSync(dir, {recursive: true, force: true, maxRetries: 10}));
   const b = await bridge(t, ["--web", "none"], {CLAUDE_BIN: bin});
   const off = JSON.parse((await b.keyed("POST", "/v1/terminal", {text: "anyone there?"})).text);
   assert.equal(off.live, false); assert.match(off.ack, /A quick read-only answer is coming\./);
@@ -918,7 +916,7 @@ test("end to end: a picture pasted on the board and sent reaches the AI's watche
   const text = "what is wrong here?\n(screenshot: " + up + ")"; // ShotHelpers.outgoing, as the board sends it
   const s = await b.keyed("POST", "/v1/terminal", {text});
   assert.equal(s.status, 200, s.text);
-  const home = mkdtempSync(path.join(tmpdir(), "nr-board-watch-")); t.after(() => rmSync(home, {recursive: true, force: true, maxRetries: 10}));
+  const home = tempDir(t, "nr-board-watch-");
   writeFileSync(path.join(home, "seen"), "0"); // the watcher's cursor: before the row
   const w = spawnSync("zsh", [new URL("../tools/term-watch.sh", import.meta.url).pathname, "--apps", "chat"], {env: {...profileFree(), HOME: home, BRIDGE_URL: "http://127.0.0.1:" + b.port, TERM_SEEN: path.join(home, "seen"), CLAUDE_CODE_SESSION_ID: "", TMUX_PANE: "", ITERM_SESSION_ID: "", TERM_SESSION_ID: "", BRIDGE_TOKEN: ""}, encoding: "utf8", timeout: 20000});
   const out = w.stdout + w.stderr;

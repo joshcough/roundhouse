@@ -24,7 +24,11 @@ import {reportTemplate} from "./report-result.mjs";
 
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..");
 const HOOK = path.join(ROOT, "tools/bridge-hook.mjs");
-const SKILL = process.env.TOKEN_SKILL || path.join(ROOT, "claude/skills/coordinator/SKILL.md"); // TOKEN_SKILL=<file> measures an installed copy
+// TOKEN_SKILL=<file> measures another copy (an installed one). The output names the file measured, its size and when it
+// last changed: a copy read before an install finished is the cause of a wrong number (2026-12-15: 30,506 characters
+// reported for an install that a minute later held 22,662). The installed coordinator skill is copied from this file.
+const SKILL = process.env.TOKEN_SKILL || path.join(ROOT, "claude/skills/coordinator/SKILL.md");
+export const skillSource = () => { const st = fs.statSync(SKILL); return {path: path.relative(ROOT, SKILL).startsWith("..") ? SKILL : path.relative(ROOT, SKILL), bytes: st.size, modified: st.mtime.toISOString()}; };
 const CONFIG = path.join(ROOT, "claude/templates/coordinator.generic.md");
 
 // Characters per token for this kind of text (English prose with code spans) on current Claude models, measured from
@@ -83,7 +87,7 @@ export async function fixedItems() {
     {id: "brief-home", what: "SessionStart brief, home profile (docs/one-ai-brief.md + the role line)", when: "main session, once; re-injected after each compaction", text: await hookText({profile: "home", ev: {hook_event_name: "SessionStart", source: "startup"}})},
     {id: "brief-generic", what: "SessionStart brief, generic profile (docs/ai-brief-generic.md + the role line)", when: "main session, once; re-injected after each compaction", text: await hookText({profile: "generic", ev: {hook_event_name: "SessionStart", source: "startup"}})},
     {id: "skill-listing", what: "coordinator entry in the skill list (name + description)", when: "every session and worker where the skill is installed", text: "- coordinator: " + desc},
-    {id: "skill-body", what: "coordinator skill body, when loaded (claude/skills/coordinator/SKILL.md)", when: "main session, once per load (start, after compaction)", text: body},
+    {id: "skill-body", what: `coordinator skill body, when loaded (${skillSource().path}, front matter left out)`, when: "main session, once per load (start, after compaction)", text: body},
     {id: "skill-config", what: "coordinator config (~/.claude/coordinator.md, generic template size)", when: "main session, read when the skill loads", text: fs.readFileSync(CONFIG, "utf8")},
   ];
 }
@@ -110,7 +114,7 @@ export async function eventItems() {
     {id: "worker-report", what: "worker report JSON shape (tools/report-result.mjs)", when: "each worker, once (written by it, read by the coordinator)", text: reportTemplate()},
     {id: "handover", what: "hook hand-over when the watcher was down (wrapper around one message)", when: "rare: a message waited 60 s with no watcher", text: await hookText({profile: "generic", ev: {hook_event_name: "PostToolUse", tool_name: "Read", tool_input: {}, tool_response: {}}, st: {ear: false, rows: [{id: ROW, app: "chat", text: ""}]}})},
     {id: "stop-block", what: "Stop refused because no watcher is alive", when: "rare: the watcher died", text: await hookText({profile: "generic", ev: {hook_event_name: "Stop", stop_hook_active: false}, st: {ear: false, rows: []}})},
-    {id: "tick-note", what: "note on a worker brief with steps but no tick line", when: "rare: a brief without its tick command", text: await hookText({profile: "generic", ev: {hook_event_name: "PreToolUse", tool_name: "Agent", tool_input: {description: "Build the feature now", prompt: steps}}})},
+    {id: "tick-note", what: "refusal of a worker brief with steps but no tick line (names the line to add)", when: "rare: a brief without its tick command", text: await hookText({profile: "generic", ev: {hook_event_name: "PreToolUse", tool_name: "Agent", tool_input: {description: "Build the feature now", prompt: steps}}})},
   ];
 }
 
@@ -126,7 +130,7 @@ async function apiCount(text, key) {
 }
 
 // ---- transcripts: aggregates only. Nothing read from a message's text leaves this function except lengths and counts.
-const RH_CONTEXT = /YOU ARE THE ONE AI|ANOTHER AI SESSION IS LIVE|THE BRIDGE IS NOT ANSWERING|The bridge refused to register|bridge hook hands you these messages|The ear is off|This brief has steps .* but no tick command/;
+const RH_CONTEXT = /YOU ARE THE ONE AI|ANOTHER AI SESSION IS LIVE|THE BRIDGE IS NOT ANSWERING|The bridge refused to register|bridge hook hands you these messages|The ear is off|[Tt]his brief has steps .* but no tick command/;
 const HEADER = /^(TERMINAL MSG|GRANT|ANSWER|AGENT ACTION|TODO READY|QUEUE READY|STALLED|QUESTION EXPIRED|PEER MSG|REACTION|BRIDGE ROW) /;
 const lenOf = c => typeof c === "string" ? c.length : Array.isArray(c) ? c.reduce((s, x) => s + (typeof x === "string" ? x.length : x && x.type === "text" ? String(x.text).length : x && x.type === "tool_result" ? lenOf(x.content) : 0), 0) : 0;
 function listFiles(dir) {
@@ -223,7 +227,7 @@ async function main(argv) {
   const count = async items => { for (const i of items) { i.chars = i.text.length; i.tokens = key ? await apiCount(i.text, key) : estTokens(i.text); } return items; };
   const fixed = await count(await fixedItems()), events = await count(await eventItems());
   const sums = {home: sessionSum(fixed, "brief-home"), generic: sessionSum(fixed, "brief-generic")};
-  const out = {method: key ? "token-counting API" : `estimate: characters / ${CHARS_PER_TOKEN}`, fixed: fixed.map(({text, ...r}) => r), events: events.map(({text, ...r}) => r),
+  const out = {method: key ? "token-counting API" : `estimate: characters / ${CHARS_PER_TOKEN}`, skill: skillSource(), fixed: fixed.map(({text, ...r}) => r), events: events.map(({text, ...r}) => r),
     session: {homeChars: sums.home, homeTokens: key ? fixed.filter(i => i.id === "brief-home" || i.id.startsWith("skill-")).reduce((s, i) => s + i.tokens, 0) : estTokens("x".repeat(sums.home)), genericChars: sums.generic, genericTokens: key ? fixed.filter(i => i.id === "brief-generic" || i.id.startsWith("skill-")).reduce((s, i) => s + i.tokens, 0) : estTokens("x".repeat(sums.generic))}};
   if (ti >= 0) {
     const dir = argv[ti + 1];
@@ -246,7 +250,7 @@ async function main(argv) {
     };
   }
   if (json) { console.log(JSON.stringify(out, null, 2)); return; }
-  console.log(`Roundhouse token overhead (${out.method})\n\nFixed, per session:`);
+  console.log(`Roundhouse token overhead (${out.method})\nSkill measured: ${out.skill.path} (${fmt(out.skill.bytes)} bytes on disk, changed ${out.skill.modified})\n\nFixed, per session:`);
   console.log(table(out.fixed.map(i => ({item: i.id, chars: fmt(i.chars), tokens: fmt(i.tokens), when: i.when})), ["item", "chars", "tokens", "when"]));
   console.log(`\nMain session total (brief + skill entry + skill + config): home ${fmt(out.session.homeTokens)} tokens, generic ${fmt(out.session.genericTokens)} tokens`);
   console.log("\nPer event:");

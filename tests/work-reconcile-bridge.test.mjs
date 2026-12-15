@@ -5,10 +5,10 @@ import test from "node:test";
 import assert from "node:assert/strict";
 import http from "node:http";
 import {spawn} from "node:child_process";
-import {mkdtempSync, mkdirSync, rmSync, readFileSync, writeFileSync, openSync, closeSync, realpathSync} from "node:fs";
-import {tmpdir} from "node:os";
+import {mkdirSync, readFileSync, writeFileSync, openSync, closeSync, realpathSync} from "node:fs";
 import path from "node:path";
 import {startBridgeProc} from "./helpers/bridge-proc.mjs";
+import {stopFirst, tempDir} from "./helpers/temp.mjs";
 
 const sleep = ms => new Promise(r => setTimeout(r, ms));
 const RUN = new URL("./helpers/run-bridge-profile.mjs", import.meta.url).pathname;
@@ -24,12 +24,11 @@ function raw(port, method, p, headers, body) {
 }
 // A bridge on a spare port whose agents.json is seeded before it starts.
 async function bridge(t, rows, env) {
-  const dir = mkdtempSync(path.join(tmpdir(), "nr-recon-b-"));
+  const dir = tempDir(t, "nr-recon-b-");
   mkdirSync(path.join(dir, "jobs", "state"), {recursive: true});
   writeFileSync(path.join(dir, "jobs", "state", "agents.json"), JSON.stringify({last: 10, agents: rows}));
   const {port, out} = await startBridgeProc(t, {script: RUN, args: ["--jobs-dir", path.join(dir, "jobs"), "--no-claude"],
     env: {BRIDGE_UPSTREAMS: "none=http://127.0.0.1:9", NR_TEST_PROFILE: "{}", ...(env || {})}});
-  t.after(() => rmSync(dir, {recursive: true, force: true, maxRetries: 10})); // after the bridge's own kill (registered first)
   const b = {port, dir, out, origin: "http://127.0.0.1:" + port};
   b.req = (method, p, headers, body) => raw(port, method, p, headers, body);
   b.keyed = async (method, p, body) => { b.key = b.key || (/name="board-key" content="([^"]*)"/.exec((await b.req("GET", "/board/")).text) || [])[1]; return b.req(method, p, {"x-board-key": b.key, "sec-fetch-site": "same-origin", origin: b.origin, "content-type": "application/json"}, body); };
@@ -42,14 +41,13 @@ const old = Date.now() - 5 * 60 * 1000;
 const row = (id, over = {}) => ({id, auto: true, label: "Run " + id, model: "", state: "running", startedAt: old, lastAt: old, stateAt: old, brief: "SECRET-BRIEF", messages: [{at: old, from: "agent", text: "SECRET-MSG"}], session: "sess-secret", rev: 5, act: {text: "Running", at: old}, ...over});
 
 test("bridge 1: a real background job: its row stays running while `sleep` holds the output file, and ends 'process gone' soon after the sleep is killed", async t => {
-  const base = realpathSync(mkdtempSync(path.join(tmpdir(), "nr-recon-tasks-")));
-  t.after(() => rmSync(base, {recursive: true, force: true, maxRetries: 10}));
+  const base = realpathSync(tempDir(t, "nr-recon-tasks-"));
   const tasks = path.join(base, "-proj", "s1", "tasks"); mkdirSync(tasks, {recursive: true});
   const out = path.join(tasks, "bjob1.output");
   const fd = openSync(out, "a");
   const job = spawn("/bin/sleep", ["60"], {stdio: ["ignore", fd, fd]}); // holds the file open, like a background Bash's shell
   closeSync(fd);
-  t.after(() => { try { job.kill("SIGKILL"); } catch {} });
+  stopFirst(t, () => { try { job.kill("SIGKILL"); } catch {} });
   const b = await bridge(t, [row("bjob1", {session: "s1", task: {type: "shell", out}})], {BRIDGE_TASKS_BASE: base, BRIDGE_RECONCILE_MS: "300"});
   await sleep(1500);
   assert.equal((await b.agent("bjob1")).state, "running", "a live writer: still running");
@@ -85,8 +83,7 @@ test("bridge 2: 'This is wrong' from the board closes the row, files one for-cla
 });
 
 test("bridge 3 (code review 3): lsof missing or failing (exit 2) is unknown: a job whose writer is gone stays running", async t => {
-  const base = realpathSync(mkdtempSync(path.join(tmpdir(), "nr-recon-tasks-")));
-  t.after(() => rmSync(base, {recursive: true, force: true, maxRetries: 10}));
+  const base = realpathSync(tempDir(t, "nr-recon-tasks-"));
   const tasks = path.join(base, "-proj", "s1", "tasks"); mkdirSync(tasks, {recursive: true});
   const out = path.join(tasks, "bjob3.output"); writeFileSync(out, "x\n");
   const bad = path.join(base, "lsof-fails.sh"); writeFileSync(bad, "#!/bin/sh\nexit 2\n", {mode: 0o755});

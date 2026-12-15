@@ -2,15 +2,14 @@
 // conflict on CHANGELOG.md on GitHub (which ignores merge=union). docs/setup.md, "Generated files and the changelog".
 import test from "node:test";
 import assert from "node:assert/strict";
-import {mkdtempSync, mkdirSync, writeFileSync, readFileSync, rmSync, existsSync, readdirSync} from "node:fs";
-import {tmpdir} from "node:os";
+import {mkdirSync, writeFileSync, readFileSync, existsSync, readdirSync} from "node:fs";
 import path from "node:path";
 import {execFileSync} from "node:child_process";
 import {ROOT, DIRS, checkEntries, unreleased, release} from "../tools/changelog.mjs";
 import {docFiles} from "../tools/docs-check.mjs";
+import {tempDir} from "./helpers/temp.mjs";
 
-const BASE = mkdtempSync(path.join(tmpdir(), "rh-changelog-"));
-test.after(() => rmSync(BASE, {recursive: true, force: true}));
+const BASE = tempDir(test, "rh-changelog-");
 let n = 0;
 function repo(entries = {}) {
   const d = path.join(BASE, String(n++));

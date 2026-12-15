@@ -15,6 +15,7 @@ import worker, {Topic, rt} from "../../relay/src/worker.mjs";
 import {wsAccept} from "./ws-server.mjs";
 import {testPort} from "./port.mjs";
 import {bridgeUp} from "./bridge-proc.mjs";
+import {stopFirst} from "./temp.mjs";
 
 const sleep = ms => new Promise(r => setTimeout(r, ms));
 export const until = async (f, ms = 8000, what = "condition") => { const end = Date.now() + ms; for (;;) { const v = await f(); if (v) return v; if (Date.now() > end) throw new Error("timed out waiting for " + what); await sleep(25); } };
@@ -80,7 +81,7 @@ export function bridgeOn(t, {dir, relayUrl, env = {}}) {
         BRIDGE_PHONE_RELAY_URL: relayUrl, BRIDGE_BOARD: "on", NR_TEST_PROFILE: "{}", ...env}, stdio: ["ignore", "pipe", "pipe"]});
     const mine = child, from = out.length;
     bridges.add(mine); mine.once("exit", () => bridges.delete(mine));
-    t.after(() => killGroup(mine));
+    stopFirst(t, mine); // gone before the test's temp folders are (helpers/temp.mjs)
     child.stdout.on("data", d => { out += d; }); child.stderr.on("data", d => { out += d; });
     await bridgeUp(child, () => out.slice(from));
     b.port = port;

@@ -79,8 +79,9 @@
 //   every open card and ticks the row when its card is no longer open (answered, expired, withdrawn). Hand done / undo /
 //   delete / foryou are refused: a tick must never stand in for an answer, which goes through the card (POST /v1/asks/<id>).
 //   A note row (ext question:note:<note id>:<k>, note) is a `QUESTION:` line of a note Claude sent (--say, --done):
-//   todosNoteQuestions adds them; todosQuestionsAnswered ticks them when his own message replies to the note or the row.
-//   He may tick or delete one by hand (answered out loud).
+//   todosNoteQuestions adds them; todosQuestionsAnswered ticks one when his own message on the note or the row picks one of
+//   its options (any other reply only links to it, to-do #683). He may tick or delete one by hand (answered out loud);
+//   the coordinator may --todo-undo one that something other than his pick or tick closed (questionReopenable).
 // Results: a kind `result` row is a record, born done (doneBy "claude"; routine, so Done, unless flagged: Catch up); never open, never waiting.
 //   todosSweepResults ticks the open ones an older bridge left (server.mjs runs it once at startup, then settles question rows).
 // Catch up (docs/plans/2026-12-11-todo-catch-up.md): a done row he did not finish himself carries `unseen: true` until he
@@ -651,7 +652,7 @@ export function todosAct(box, id, action, now = Date.now(), body = {}, findAgent
   t.done = false;
   if (t.closedByStep) { const x = (t.stepState || [])[t.closedByStep - 1]; if (x) { delete x.done; delete x.by; delete x.at; delete x.value; } delete t.closedByStep; } // to-do #295: the row's Undo after its last step closed it
   delete t.work; // his un-tick overrules a worker's: the row is open again, linked to nobody
-  delete t.doneAt; delete t.doneBy; delete t.doneNote; delete t.outcome; delete t.unseen; delete t.catchUp;
+  delete t.doneAt; delete t.doneBy; delete t.doneNote; delete t.outcome; delete t.unseen; delete t.catchUp; delete t.picked;
   undismiss(t);
   delete t.ended; // issue #52: he un-ticked it, so it is still needed
   if (t.source === "question") delete t.expiresAt; // his un-tick: it stays open until he answers (never expires again at once)
@@ -762,10 +763,50 @@ export function todoRefresh(box, id, title, detail) {
   t.rev = ++box.last;
   return true;
 }
+// A row watcher's pass (bridge/watchers.mjs onRows; to-do #692): rows [{key, title, detail?, period?}] are the rows that
+// should be open now; have {key: todo id} is the map the last pass answered. Each row it files carries
+// `watch: {id, key, period?}`, so the row is found again from the to-do list itself when `have` is lost (a bridge restart
+// into a build that dropped it filed "GitHub Actions minutes are used up" twice, #505 and #595). A row with a period (the
+// minutes watcher: the month) is ONE row per key and period: found again open or done; one the watcher ticked itself is
+// reopened, one he ticked stays ticked; a new period files a new row and ticks the old one. A row without one is found
+// again while open (or through `have`). An id in `have` whose row is gone (pruned) stays answered: nothing is filed.
+// Rows the result leaves out are ticked, and so is any other open row of this watcher (an older period, a duplicate). Answers {out: {key: todo id}, changed, filed: [[id, key]], ticked: [[id, key]]}.
+export function watcherRowsApply(box, wid, label, rows, have, note, now = Date.now()) {
+  const out = {}, filed = [], ticked = [];
+  let changed = false;
+  const tagged = (t, key) => t.watch && t.watch.id === wid && t.watch.key === key;
+  const per = r => r.period ? String(r.period) : "";
+  const latest = list => list.reduce((a, t) => !a || t.id > a.id ? t : a, null);
+  for (const r of rows) {
+    const p = per(r), d = r.detail || note;
+    let old = have[r.key] ? box.todos.find(x => x.id === have[r.key]) : null;
+    if (old && p && old.watch && (old.watch.period || "") !== p) { // a new period: the old row closes, a new one is filed
+      if (todoAutoTick(box, old.id, `a new period (${p}; the ${label} watcher)`, now)) { changed = true; ticked.push([old.id, r.key]); }
+      old = null;
+    } else if (!old && have[r.key]) { out[r.key] = have[r.key]; continue; } // ticked and since pruned: still answered
+    if (!old) old = latest(box.todos.filter(t => tagged(t, r.key) && (p ? (t.watch.period || "") === p : !t.done)));
+    if (old) {
+      out[r.key] = old.id;
+      const tag = {id: wid, key: r.key, ...(p ? {period: p} : {})};
+      if (JSON.stringify(old.watch) !== JSON.stringify(tag)) { old.watch = tag; old.rev = ++box.last; changed = true; }
+      if (old.done && p && old.doneBy === "auto") { old.done = false; delete old.doneAt; delete old.doneBy; delete old.doneNote; delete old.unseen; delete old.catchUp; old.rev = ++box.last; changed = true; }
+      if (!old.done && todoRefresh(box, old.id, r.title, d)) changed = true; // a row he ticked stays ticked while it is still true
+      continue;
+    }
+    const t = todosAdd(box, {title: r.title, kind: "for-you", detail: d}, now);
+    t.watch = {id: wid, key: r.key, ...(p ? {period: p} : {})};
+    out[r.key] = t.id; changed = true; filed.push([t.id, r.key]);
+  }
+  const gone = Object.entries(have).filter(([k]) => !(k in out));
+  for (const t of box.todos) if (!t.done && t.watch && t.watch.id === wid && out[t.watch.key] !== t.id) gone.push([t.watch.key, t.id]); // lost from `have`, or an older period
+  for (const [k, tid] of gone) if (todoAutoTick(box, tid, `no longer true (the ${label} watcher)`, now)) { changed = true; ticked.push([tid, k]); }
+  return {out, changed, filed, ticked};
+}
 function todoTick(box, t, now, by = null) {
   t.done = true;
   t.doneAt = now;
   delete t.closedByStep; // to-do #295: set again by the step tick that called this
+  delete t.picked; // to-do #683: set again by the option pick that called this
   if (by) { t.doneBy = by.doneBy; if (by.doneNote) t.doneNote = by.doneNote; else delete t.doneNote; } else { delete t.doneBy; delete t.doneNote; }
   if (by && by.outcome) t.outcome = by.outcome; else delete t.outcome;
   catchUpMark(t);
@@ -1632,20 +1673,32 @@ export function todosNoteImages(box, findNote) {
   }
   return ids;
 }
-// His own message answered: every open note row of note `note`, or the note row `todo` (a reply on the row). A card row
-// is never ticked here (only its card's answer closes it). Pure. Answers the ticked ids.
+// His own message picked an option (to-do #683): a reply on the note question row `todo`, or to its note `note`, whose
+// words are one of that row's options (case, spacing and a trailing " (recommended)" aside: the board's option tap sends
+// the option itself). Any other reply only links to the row (it is shown as a reply on it); the row stays open until an
+// option pick, his tick, --question-close or its expiry. A card row is never ticked here (only its card's answer closes
+// it). The ticked row keeps `picked` (the option), so the coordinator's --todo-undo can tell his pick (refused) from any
+// other close (allowed: questionReopenable). Pure. Answers the ticked ids.
+const optionKey = s => String(s || "").replace(/\s+/g, " ").trim().replace(/\s*\(recommended\)$/i, "").toLowerCase();
+export const questionPick = (t, text) => { const k = optionKey(text); return k ? (t.options || []).find(o => optionKey(o) === k) || "" : ""; };
 export function todosQuestionsAnswered(box, {note = 0, todo = 0} = {}, now = Date.now(), text = "") {
-  const said = String(text || "").replace(/\s+/g, " ").trim();
   const out = [];
   for (const t of [...box.todos]) {
-    const late = t.done && QUESTION_LATE_OUTCOMES.includes(t.outcome); // his reply after it timed out or Claude closed it: it is his answer now
+    const late = t.done && QUESTION_LATE_OUTCOMES.includes(t.outcome); // his pick after it timed out or Claude closed it: it is his answer now
     if ((t.done && !late) || t.source !== "question" || t.ask || !box.todos.includes(t)) continue;
     if (!((note > 0 && t.note === note) || (todo > 0 && t.id === todo))) continue;
-    todoTick(box, t, now, {doneBy: "source", outcome: "answered", doneNote: clip((said ? "Answered: " + said : "Answered in the chat") + (late ? " (after: " + (t.doneNote || t.outcome) + ")" : ""), TODO_TITLE_MAX)});
+    const pick = questionPick(t, text);
+    if (!pick) continue; // a reply, not a pick: linked only
+    todoTick(box, t, now, {doneBy: "source", outcome: "answered", doneNote: clip("Answered: " + pick + (late ? " (after: " + (t.doneNote || t.outcome) + ")" : ""), TODO_TITLE_MAX)});
+    t.picked = pick;
     out.push(t.id);
   }
   return out;
 }
+// The coordinator's --todo-undo on a question row (to-do #683): a done note row closed by anything but his own option pick
+// or his own tick (a reply taken for an answer before #683, a timeout, Claude's --question-close, superseded) may be
+// opened again from this Mac. Card rows: never (the card closed it; the row mirrors the card).
+export const questionReopenable = t => !!t && t.source === "question" && !t.ask && !!t.done && !t.dismissedAt && !!t.doneBy && !t.picked;
 // The startup sweep: result rows are records (born done now), so one an older bridge left open is ticked. Pure. Answers the ticked ids.
 export function todosSweepResults(box, now = Date.now()) {
   const out = [];

@@ -7,12 +7,12 @@ import test from "node:test";
 import assert from "node:assert/strict";
 import http from "node:http";
 import {spawn} from "node:child_process";
-import {mkdtempSync, rmSync, readFileSync, existsSync, statSync} from "node:fs";
-import {tmpdir} from "node:os";
+import {readFileSync, existsSync, statSync} from "node:fs";
 import path from "node:path";
 import {actorOf, allows, RULES, ACTORS, appKeyIssue, appKeyMatches, hashKey, pairText, APP_KEYS_MAX} from "../bridge/actor.mjs";
 import {testPort} from "./helpers/port.mjs";
 import {bridgeUp} from "./helpers/bridge-proc.mjs";
+import {stopFirst, tempDir} from "./helpers/temp.mjs";
 
 const RUN = new URL("./helpers/run-bridge-profile.mjs", import.meta.url).pathname;
 const FAKE_CONFIRM = new URL("./helpers/fake-confirm.mjs", import.meta.url).pathname;
@@ -67,7 +67,7 @@ function raw(port, method, p, headers, body) {
   });
 }
 async function bridge(t, opts = {}) {
-  const dir = mkdtempSync(path.join(tmpdir(), "nr-actor-"));
+  const dir = tempDir(t, "nr-actor-");
   const port = testPort(), dport = opts.decide ? testPort() : 0;
   const env = {
     ...process.env, BRIDGE_UPSTREAMS: "none=http://127.0.0.1:9", BRIDGE_TESTS_PEER_HEADER: "x-test-peer", NR_TEST_PROFILE: "{}", BRIDGE_HOSTS: "",
@@ -76,7 +76,7 @@ async function bridge(t, opts = {}) {
     ...(opts.env || {}),
   };
   const child = spawn(process.execPath, [RUN, "--port", String(port), "--jobs-dir", path.join(dir, "jobs"), "--no-claude", "--web", "none", ...(opts.macConfirm ? ["--mac-confirm"] : [])], {env, stdio: ["ignore", "pipe", "pipe"]});
-  t.after(() => { child.kill("SIGKILL"); rmSync(dir, {recursive: true, force: true, maxRetries: 10}); });
+  stopFirst(t, child);
   let out = ""; child.stdout.on("data", d => { out += d; }); child.stderr.on("data", d => { out += d; });
   await bridgeUp(child, () => out, {ready: opts.decide ? /decisions: http/ : null});
   const b = {port, dport, dir, out: () => out, origin: "http://127.0.0.1:" + port};
@@ -145,7 +145,7 @@ test("the table, on a real bridge: each endpoint × the board, a paired app, the
     "row-seen": async c => { const x = await b.done("seen me"); const r = await c.send("POST", `/v1/todos/${x.id}/action`, {action: "seen"}); return ok(r.status) && !(await b.row(x.id)).unseen; },
     "rows-seen": async c => { const x = await b.done("seen us"); const r = await c.send("POST", "/v1/todos/seen", {ids: [x.id]}); return ok(r.status) && !(await b.row(x.id)).unseen; },
     "question-decide": async c => { const q = await b.question(); const r = await c.send("POST", `/v1/todos/${q.id}/action`, {action: "decide", decided: "blue"}); return ok(r.status) && (await b.row(q.id)).outcome === "decided by Claude"; },
-    "reply-answers": async c => { const q = await b.question(); await c.send("POST", "/v1/terminal", {text: "blue", app: "chat", replyTo: {kind: "todo", id: q.id}}); return !!(await b.row(q.id)).done; },
+    "reply-answers": async c => { await b.req("POST", "/v1/inbox", b.local(), {text: "QUESTION: pick" + (++b.n) + "? Options: blue (recommended) | red", app: "chat"}); const q = (await b.req("GET", "/v1/todos", b.local())).json.todos.find(x => x.source === "question" && x.title.startsWith("pick" + b.n + "?")); await c.send("POST", "/v1/terminal", {text: "blue", app: "chat", replyTo: {kind: "todo", id: q.id}}); return !!(await b.row(q.id)).done; }, // his option pick (to-do #683: a reply that picks nothing ticks nothing)
     "notices": async c => ok((await c.send("GET", "/v1/board/notices")).status),
   };
   for (const [rule, run] of Object.entries(endpoints)) for (const [name, c] of Object.entries(callers)) {

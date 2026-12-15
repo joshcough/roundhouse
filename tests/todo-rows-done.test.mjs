@@ -3,11 +3,11 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import {spawn} from "node:child_process";
-import {mkdtempSync, mkdirSync, writeFileSync, rmSync} from "node:fs";
-import {tmpdir} from "node:os";
+import {mkdirSync, writeFileSync} from "node:fs";
 import path from "node:path";
 import {todosAdd, todosAct, todosView, todosNoteQuestions, todosQuestionsAnswered, todosQuestionsExpire, todosQuestionCards, todosSweepResults, RESULT_NOTE} from "../bridge/todos.mjs";
 import {testPort} from "./helpers/port.mjs";
+import {stopFirst, tempDir} from "./helpers/temp.mjs";
 
 const RUN = new URL("./helpers/run-bridge.mjs", import.meta.url).pathname;
 const box = () => ({last: 0, next: 0, todos: []});
@@ -40,7 +40,7 @@ test("todosSweepResults: an open result row (an older bridge's) is ticked; other
 
 test("an answered note question is ticked and keeps the answer text on the row; an expired one keeps its default", () => {
   const b = box();
-  todosNoteQuestions(b, {id: 7, app: "chat", text: "QUESTION: ship it? [default: wait; expires: 30m]\nQUESTION: which icon?"}, 1000);
+  todosNoteQuestions(b, {id: 7, app: "chat", text: "QUESTION: ship it? Options: the blue one (recommended) | wait [default: wait; expires: 30m]\nQUESTION: which icon? Options: the blue one (recommended) | red"}, 1000);
   assert.deepEqual(todosQuestionsAnswered(b, {note: 7}, 2000, "the   blue\none"), [1, 2]);
   assert.deepEqual([b.todos[0].done, b.todos[0].outcome, b.todos[0].doneNote], [true, "answered", "Answered: the blue one"]);
   const c = box();
@@ -58,13 +58,13 @@ test("a card answer (the board's Submit) ticks the card row with the answers kep
 });
 
 function startSeeded(t, rows) {
-  const jobs = mkdtempSync(path.join(tmpdir(), "nr-rowsdone-")), port = testPort();
+  const jobs = tempDir(t, "nr-rowsdone-"), port = testPort();
   mkdirSync(path.join(jobs, "state"), {recursive: true});
   writeFileSync(path.join(jobs, "state", "todos.json"), JSON.stringify({last: rows.length, next: rows.length, todos: rows}));
   return new Promise((resolve, reject) => {
     const child = spawn(process.execPath, [RUN, "--no-claude", "--port", String(port), "--jobs-dir", jobs], {stdio: ["ignore", "pipe", "pipe"], env: {...process.env, BRIDGE_DECIDE_ADDR: ""}});
     let out = "";
-    t.after(() => { child.kill("SIGKILL"); rmSync(jobs, {recursive: true, force: true}); });
+    stopFirst(t, child);
     child.stdout.on("data", d => { out += d; if (/jobs:/.test(out)) resolve({base: "http://127.0.0.1:" + port, out: () => out}); });
     child.stderr.on("data", d => { out += d; });
     child.on("exit", code => reject(new Error("bridge exited " + code + "\n" + out)));

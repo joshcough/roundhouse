@@ -11,6 +11,7 @@ import {confirmText} from "../bridge/macconfirm.mjs";
 import {askAlert} from "../bridge/apns.mjs";
 import {cardNotice} from "../bridge/notify.mjs";
 import {cardText} from "../bridge/cardtext.mjs";
+import {stopFirst, tempDir} from "./helpers/temp.mjs";
 
 const WHAT = "Close merge request !68 on GitLab";
 const CMD = "glab api -X PUT projects/1/merge_requests/68 -f state_event=close | node -e 'process.stdin.on(\"data\", d => console.log(d))'";
@@ -46,9 +47,9 @@ test("card text: the web board's card words come before its command in the sourc
 
 test("card text: the bridge stores a `what` on every ask, derived from the call's description or its tool when the caller sent none", async t => {
   const {spawn} = await import("node:child_process"), {mkdtempSync, rmSync} = await import("node:fs"), {tmpdir} = await import("node:os"), path = await import("node:path");
-  const port = testPort(), dir = mkdtempSync(path.join(tmpdir(), "nr-cardtext-"));
+  const port = testPort(), dir = tempDir(t, "nr-cardtext-");
   const child = spawn(process.execPath, [fileURLToPath(new URL("./helpers/run-bridge.mjs", import.meta.url)), "--port", String(port), "--jobs-dir", path.join(dir, "jobs"), "--no-claude", "--web", "none", "--mac-confirm"], {env: {...process.env, BRIDGE_UPSTREAMS: "none=http://127.0.0.1:9", BRIDGE_DECIDE_ADDR: "", NR_TEST_PROFILE: "{}"}, stdio: "ignore"});
-  t.after(() => { child.kill("SIGKILL"); rmSync(dir, {recursive: true, force: true, maxRetries: 10}); });
+  stopFirst(t, child);
   const post = async body => (await fetch(`http://127.0.0.1:${port}/v1/asks`, {method: "POST", headers: {"content-type": "application/json"}, body: JSON.stringify({session: "s1", app: "chat", ...body})})).json();
   for (let i = 0; i < 60; i++) { try { await fetch(`http://127.0.0.1:${port}/v1/asks`); break; } catch { await new Promise(r => setTimeout(r, 250)); } }
   await post({id: "ask-aaaa-0001", kind: "blocked", tool: "Bash", input: {command: "ls -la", description: "List the files"}});

@@ -4,8 +4,7 @@
 // bare origin, a fake gh and a fake bridge CLI; the fast tier and the suite are injected. Nothing real is touched.
 import test from "node:test";
 import assert from "node:assert/strict";
-import {mkdtempSync, mkdirSync, writeFileSync, readFileSync, rmSync, existsSync, realpathSync, chmodSync} from "node:fs";
-import {tmpdir} from "node:os";
+import {mkdirSync, writeFileSync, readFileSync, rmSync, existsSync, realpathSync, chmodSync} from "node:fs";
 import path from "node:path";
 import {execFileSync, spawnSync} from "node:child_process";
 import {fileURLToPath} from "node:url";
@@ -13,10 +12,10 @@ import {liveTry, livePassed, liveBuild, readRecords, testedFile, main as liveMai
 import {runSuite, promote, suiteNeeded} from "../tools/live-suite.mjs";
 import {mergePass, beatLabel} from "../tools/live-merge.mjs";
 import {testsFor, buildsFor, failingTests, errorLines, fastTier, fastFile, ALWAYS} from "../tools/live-fast.mjs";
+import {tempDir} from "./helpers/temp.mjs";
 
 const ROOT = path.join(path.dirname(fileURLToPath(import.meta.url)), "..");
-const BASE = realpathSync(mkdtempSync(path.join(tmpdir(), "rh-live-try-")));
-test.after(() => rmSync(BASE, {recursive: true, force: true}));
+const BASE = realpathSync(tempDir(test, "rh-live-try-"));
 Object.assign(process.env, {GIT_AUTHOR_NAME: "t", GIT_AUTHOR_EMAIL: "t@t", GIT_COMMITTER_NAME: "t", GIT_COMMITTER_EMAIL: "t@t", GIT_CONFIG_GLOBAL: "/dev/null", GIT_CONFIG_SYSTEM: "/dev/null"});
 
 const BIN = path.join(BASE, "bin"), GH_STATE = path.join(BASE, "gh.json"), BRIDGE_LOG = path.join(BASE, "bridge.log");
@@ -194,7 +193,7 @@ test("the fast tier's map: changed tests, tests named for or naming a changed fi
   assert.ok(testsFor(["board/src/Main.purs"], tests, read).includes("tests/board-build.test.mjs"));
   assert.deepEqual(testsFor([], tests, read), [...ALWAYS].sort());
   assert.deepEqual(buildsFor(["tools/x.mjs"]), []);
-  assert.deepEqual(buildsFor(["board/src/A.purs"], f => f !== "board/node_modules").map(b => b.name), ["board npm ci", "board build", "board built files committed", "board stamp"]);
+  assert.deepEqual(buildsFor(["board/src/A.purs"], f => f !== "board/node_modules").map(b => b.name), ["board npm ci", "board build", "board stamp"]);
   assert.deepEqual(buildsFor(["swift/Sources/A.swift", "app/vendor/BridgeChat/Sources/B.swift", "app/App/Sources/C.swift"]).map(b => b.name),
     ["swift build (app/vendor/BridgeChat)", "swift build (swift)", "app compile (no simulator)"]);
   assert.ok(!JSON.stringify(buildsFor(["app/App/Sources/C.swift"])).includes("test"), "no simulator test run in the tier");
@@ -219,6 +218,27 @@ test("fastTier on a real checkout: runs builds then tests, stamps the head on a 
   assert.ok(existsSync(fastFile(path.join(repo, ".git"), sha)));
   writeFileSync(path.join(wt, "tools/thing.mjs"), "changed\n");
   assert.throws(() => fastTier(wt, {runTests: () => ({ok: true})}), /uncommitted changes/);
+});
+
+test("fastTier on a board change: the build rewrites bridge/board/ (never committed on a branch), the tests see it, and the checkout gets the committed copy back", () => {
+  const {dir, repo} = world();
+  commit(repo, "bridge/board/board.js", "main's build\n", "main's built board");
+  G(repo, "push", "-q", "origin", "main");
+  const {sha, wt} = feature(dir, repo, "b", "board/src/A.purs");
+  mkdirSync(path.join(wt, "tests"));
+  mkdirSync(path.join(wt, "board/node_modules"), {recursive: true});
+  const built = path.join(wt, "bridge/board/board.js");
+  const seen = [];
+  const ok = fastTier(wt, {runStep: b => { if (b.name === "board build") writeFileSync(built, "fresh build\n"); return {ok: true, out: "", err: ""}; },
+    runTests: () => { seen.push(readFileSync(built, "utf8")); return {ok: true, out: ""}; }});
+  assert.equal(ok.ok, true, ok.why);
+  assert.deepEqual(seen, ["fresh build\n"], "the tests ran on the fresh build");
+  assert.equal(readFileSync(built, "utf8"), "main's build\n", "the committed copy is back");
+  assert.equal(G(wt, "status", "--porcelain", "--untracked-files=no"), "");
+  assert.ok(existsSync(fastFile(path.join(repo, ".git"), sha)));
+  const fail = fastTier(wt, {runStep: b => { if (b.name === "board build") writeFileSync(built, "fresh build\n"); return {ok: b.name !== "board stamp", out: "", err: "stale"}; }, runTests: () => ({ok: true})});
+  assert.equal(fail.ok, false);
+  assert.equal(readFileSync(built, "utf8"), "main's build\n", "put back after a failed step too");
 });
 
 test("tools/live.sh --try is wired: usage names it", () => {

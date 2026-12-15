@@ -3,18 +3,17 @@
 // one; agents.mjs agentsWorktreeCleanup; the CLI's dry run. HOME and CLAUDE_CONFIG_DIR are throwaway: nothing real is read.
 import test from "node:test";
 import assert from "node:assert/strict";
-import {mkdtempSync, mkdirSync, writeFileSync, rmSync, existsSync, realpathSync} from "node:fs";
-import {tmpdir} from "node:os";
+import {mkdirSync, writeFileSync, existsSync, realpathSync} from "node:fs";
 import path from "node:path";
 import {execFileSync, spawnSync} from "node:child_process";
 import {worktreeList, worktreeProtected, worktreeSweep, worktreeSweepText, worktreeCleanup, worktreeWork} from "../bridge/worktrees.mjs";
 import {agentsWorktreeCleanup, agentsView} from "../bridge/agents.mjs";
+import {tempDir} from "./helpers/temp.mjs";
 
-const BASE = realpathSync(mkdtempSync(path.join(tmpdir(), "nr-wt-")));
+const BASE = realpathSync(tempDir(test, "nr-wt-"));
 const HOME = path.join(BASE, "home"), CONF = path.join(HOME, ".claude-test"), LAUNCH = path.join(HOME, "Library", "LaunchAgents");
 mkdirSync(CONF, {recursive: true}); mkdirSync(LAUNCH, {recursive: true});
 process.env.HOME = HOME; process.env.CLAUDE_CONFIG_DIR = CONF;
-test.after(() => rmSync(BASE, {recursive: true, force: true}));
 
 const G = (cwd, ...args) => execFileSync("git", ["-C", cwd, ...args], {encoding: "utf8", env: {...process.env, GIT_AUTHOR_NAME: "t", GIT_AUTHOR_EMAIL: "t@t", GIT_COMMITTER_NAME: "t", GIT_COMMITTER_EMAIL: "t@t", GIT_CONFIG_GLOBAL: "/dev/null", GIT_CONFIG_SYSTEM: "/dev/null"}}).trim();
 const commit = (dir, file, text, msg) => { writeFileSync(path.join(dir, file), text); G(dir, "add", file); G(dir, "commit", "-q", "-m", msg); };

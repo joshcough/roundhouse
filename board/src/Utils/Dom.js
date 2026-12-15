@@ -100,3 +100,5 @@ export const growComposer = rule => () => {
   // Halogen draws the box after the page starts; fit it when it appears (and after a send empties it)
   new MutationObserver(() => { const el = comp(); if (el && !el.dataset.fitted) { el.dataset.fitted = "1"; fit(el); } }).observe(document.body, {childList: true, subtree: true});
 };
+
+export const touchKeyboard = () => typeof matchMedia === "function" && matchMedia("(hover: none) and (pointer: coarse)").matches;

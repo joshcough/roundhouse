@@ -3,17 +3,16 @@
 // bridge CLI that only logs its arguments. Nothing real is read or written; nothing is pushed.
 import test from "node:test";
 import assert from "node:assert/strict";
-import {mkdtempSync, mkdirSync, writeFileSync, readFileSync, rmSync, existsSync, realpathSync, chmodSync} from "node:fs";
-import {tmpdir} from "node:os";
+import {mkdirSync, writeFileSync, readFileSync, rmSync, existsSync, realpathSync, chmodSync} from "node:fs";
 import path from "node:path";
 import {execFileSync, spawnSync, spawn} from "node:child_process";
 import {fileURLToPath} from "node:url";
 import {livePassed, liveBuild, liveFile, lockFile, readRecords, recordList, registeredRepos} from "../tools/live.mjs";
 import {mergePass, checksOf, MIN_EVERY_S, NO_CHECKS_GRACE_MS, MAX_RETRIES, RETRY_WAIT_MS, SLOW_RETRY_WAIT_MS, CATCH_UP_WAIT_MS, reposFor} from "../tools/live-merge.mjs";
+import {tempDir} from "./helpers/temp.mjs";
 
 const ROOT = path.join(path.dirname(fileURLToPath(import.meta.url)), "..");
-const BASE = realpathSync(mkdtempSync(path.join(tmpdir(), "rh-live-")));
-test.after(() => rmSync(BASE, {recursive: true, force: true}));
+const BASE = realpathSync(tempDir(test, "rh-live-"));
 const ENV = {GIT_AUTHOR_NAME: "t", GIT_AUTHOR_EMAIL: "t@t", GIT_COMMITTER_NAME: "t", GIT_COMMITTER_EMAIL: "t@t", GIT_CONFIG_GLOBAL: "/dev/null", GIT_CONFIG_SYSTEM: "/dev/null"};
 Object.assign(process.env, ENV);
 
@@ -77,7 +76,7 @@ test("--passed records the full sha in the repo's common git dir, also from a wo
 test("a repo with tools/test-clean-home.sh: --passed needs that script's whole-suite pass on exactly that commit (to-do #419)", () => {
   const {repo} = world();
   G(repo, "checkout", "-q", "-b", "stamped", "origin/main");
-  for (const f of ["tools/test-clean-home.sh", "tests/helpers/node-on-path.mjs"]) { mkdirSync(path.dirname(path.join(repo, f)), {recursive: true}); writeFileSync(path.join(repo, f), readFileSync(path.join(ROOT, f))); }
+  for (const f of ["tools/test-clean-home.sh", "tools/suite-lock.mjs", "tools/file-lock.mjs", "tests/helpers/node-on-path.mjs"]) { mkdirSync(path.dirname(path.join(repo, f)), {recursive: true}); writeFileSync(path.join(repo, f), readFileSync(path.join(ROOT, f))); }
   chmodSync(path.join(repo, "tools/test-clean-home.sh"), 0o755);
   writeFileSync(path.join(repo, "tests/ok.test.mjs"), 'import test from "node:test"; test("ok", () => {});\n');
   G(repo, "add", "."); G(repo, "commit", "-q", "-m", "suite");

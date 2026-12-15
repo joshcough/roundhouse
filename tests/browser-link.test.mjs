@@ -8,14 +8,14 @@ import assert from "node:assert/strict";
 import crypto from "node:crypto";
 import http from "node:http";
 import zlib from "node:zlib";
-import {mkdtempSync, readFileSync, writeFileSync, mkdirSync, rmSync} from "node:fs";
-import {tmpdir} from "node:os";
+import {readFileSync, writeFileSync, mkdirSync} from "node:fs";
 import path from "node:path";
 import * as R from "../bridge/phonerelay.mjs";
 import {createLocalRelay} from "../bridge/localrelay.mjs";
 import {linkOriginOf, boardCsp, BOARD_CSP} from "../bridge/board.mjs";
 import * as L from "../board/src/Bridge/Link.js";
 import {relayServer, bridgeOn, until} from "./helpers/relay-world.mjs";
+import {stopFirst, tempDir} from "./helpers/temp.mjs";
 
 const VECTORS = JSON.parse(readFileSync(new URL("./fixtures/phone-relay-vectors.json", import.meta.url), "utf8"));
 const PARITY = JSON.parse(readFileSync(new URL("./fixtures/parity/app-board-routes.json", import.meta.url), "utf8"));
@@ -115,8 +115,7 @@ test("CSP: ?link adds exactly that origin (and its WebSocket twin) to connect-sr
 });
 
 test("a browser device: no prompt is sent to it, and no approve signature from it counts", async t => {
-  const dir = mkdtempSync(path.join(tmpdir(), "nr-browserlink-")), state = path.join(dir, "phone-relay");
-  t.after(() => rmSync(dir, {recursive: true, force: true}));
+  const dir = tempDir(t, "nr-browserlink-"), state = path.join(dir, "phone-relay");
   mkdirSync(state, {recursive: true, mode: 0o700});
   const keys = () => crypto.generateKeyPairSync("ec", {namedCurve: "P-256"});
   const x963 = k => { const j = k.export({format: "jwk"}); return R.b64u(Buffer.concat([Buffer.from([4]), Buffer.from(j.x, "base64url"), Buffer.from(j.y, "base64url")])); };
@@ -145,11 +144,11 @@ test("a browser device: no prompt is sent to it, and no approve signature from i
 // ================================================================ a real bridge, paired the way he pairs
 async function world(t, extraEnv = {}) {
   const relay = await relayServer(t);
-  const dir = mkdtempSync(path.join(tmpdir(), "nr-browserlink-"));
+  const dir = tempDir(t, "nr-browserlink-");
   const codeFile = path.join(dir, "code.txt"), dialogs = path.join(dir, "dialogs.jsonl");
   const b = bridgeOn(t, {dir, relayUrl: relay.url, env: {BRIDGE_MAC_CONFIRM_RUNNER: CODE_ENTRY, FAKE_CODE_FILE: codeFile, FAKE_CONFIRM_LOG: dialogs, BRIDGE_PHONE_POLL_MS: "100", ...extraEnv}});
   // the bridge is stopped (and gone) before its folder goes: its pollers write there (helpers/bridge-proc.mjs stopProc)
-  t.after(async () => { await b.stop(); rmSync(dir, {recursive: true, force: true, maxRetries: 10}); });
+  stopFirst(t, () => b.stop());
   await b.start();
   const origin = "http://127.0.0.1:" + b.port;
   let key = null;

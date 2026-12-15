@@ -8,14 +8,14 @@ import test from "node:test";
 import assert from "node:assert/strict";
 import http from "node:http";
 import {spawn} from "node:child_process";
-import {mkdtempSync, rmSync, readFileSync, existsSync} from "node:fs";
-import {tmpdir} from "node:os";
+import {readFileSync, existsSync} from "node:fs";
 import path from "node:path";
 import {sandbox, fixture, hookEnv, liveFree, HOOK} from "./helpers/hook-runner.mjs";
 import {testPort} from "./helpers/port.mjs";
 import {inputHash} from "../tools/call-hash.mjs";
 import {hookBlock} from "../tools/hook-entries.mjs";
 import {agentsAuto, agentsView, REFUSED_WHY} from "../bridge/agents.mjs";
+import {stopFirst, tempDir} from "./helpers/temp.mjs";
 
 const sleep = ms => new Promise(r => setTimeout(r, ms));
 const LOGIN = "user@example.test", IPAD = "100.64.0.20", MAC = "100.64.0.10", GOOD = {"x-test-peer": IPAD};
@@ -27,7 +27,7 @@ const CMD = "git push --force origin main";
 
 // A bridge: the tailnet decision listener (the app's path), the board + a fake Mac dialog (`mac`), or no decision path (`none`).
 function startBridge(t, {mac = false, none = false, confirm = "button returned:Allow, gave up:false"} = {}) {
-  const jobs = mkdtempSync(path.join(tmpdir(), "nr-refuse-")), port = testPort(), dport = testPort();
+  const jobs = tempDir(t, "nr-refuse-"), port = testPort(), dport = testPort();
   const env = none ? {BRIDGE_MAC_CONFIRM: "", BRIDGE_DECIDE_ADDR: ""}
     : mac ? {NR_TEST_PROFILE: "{}", BRIDGE_DECIDE_ADDR: "", BRIDGE_MAC_CONFIRM: "1", BRIDGE_MAC_CONFIRM_RUNNER: FAKE_CONFIRM, FAKE_CONFIRM_LOG: path.join(jobs, "dialogs.jsonl"), FAKE_CONFIRM_OUT: confirm}
     : {BRIDGE_MAC_CONFIRM: "", BRIDGE_APPROVER: LOGIN, BRIDGE_APPROVER_IPS: IPAD, BRIDGE_SELF_IPS: MAC, BRIDGE_DECIDE_ADDR: "127.0.0.1:" + dport,
@@ -36,7 +36,7 @@ function startBridge(t, {mac = false, none = false, confirm = "button returned:A
     const child = spawn(process.execPath, [mac ? RUN_BOARD : RUN, "--no-claude", "--port", String(port), "--jobs-dir", jobs, ...(mac ? ["--web", "none"] : [])],
       {stdio: ["ignore", "pipe", "pipe"], env: {...process.env, BRIDGE_UPSTREAMS: "none=http://127.0.0.1:9", ...env}});
     let out = "";
-    t.after(() => { child.kill("SIGKILL"); rmSync(jobs, {recursive: true, force: true}); });
+    stopFirst(t, child);
     child.stdout.on("data", d => { out += d; if (/jobs:/.test(out) && /decisions:/.test(out)) resolve(api("http://127.0.0.1:" + port, "http://127.0.0.1:" + dport, jobs, port)); });
     child.stderr.on("data", d => { out += d; });
     child.on("exit", code => reject(new Error("bridge exited " + code + "\n" + out)));

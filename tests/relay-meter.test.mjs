@@ -5,12 +5,12 @@ import test from "node:test";
 import assert from "node:assert/strict";
 import fs from "node:fs";
 import path from "node:path";
-import {tmpdir} from "node:os";
 import {cfCredentials, cfUsage, cfSum, CF_GRAPHQL} from "../bridge/cfusage.mjs";
 import {createPhoneRelay, usageSummary, usageLevel} from "../bridge/phonerelay.mjs";
+import {tempDir} from "./helpers/temp.mjs";
 
 const ACCT = "0123456789abcdef0123456789abcdef", TOKEN = "AbCdEf0123456789_-AbCdEf0123456789xyzXYZ";
-const tmp = t => { const d = fs.mkdtempSync(path.join(tmpdir(), "rh-meter-")); t.after(() => fs.rmSync(d, {recursive: true, force: true})); return d; };
+const tmp = t => { const d = tempDir(t, "rh-meter-"); return d; };
 const rows = (dataset, ...ns) => ({data: {viewer: {accounts: [{[dataset]: ns.map(n => ({sum: {requests: n}}))}]}}});
 
 // A fake api.cloudflare.com: answers each query by its dataset; records what was asked.

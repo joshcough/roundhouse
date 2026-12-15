@@ -5,9 +5,11 @@
 // server ("404 no such row" from a bridge with other rows). Here the wait is on the banner itself (printed only after
 // the listen succeeded) with a generous cap; a bridge that exits first fails the test with its output, and one that
 // lost its port (EADDRINUSE: a program outside testPort()'s locks held it) is started again on a fresh port.
-// Each bridge runs in its own process group, killed at the test's end (and at exit), so its children go with it.
+// Each bridge runs in its own process group, killed at the test's end (and at exit), so its children go with it; a
+// test's own temp folders (helpers/temp.mjs tempDir) are removed only after it has exited.
 import {spawn} from "node:child_process";
 import {testPort} from "./port.mjs";
+import {stopFirst, stopProc} from "./temp.mjs";
 
 export const RUN_BRIDGE = new URL("./run-bridge.mjs", import.meta.url).pathname;
 export const RUN_BRIDGE_PROFILE = new URL("./run-bridge-profile.mjs", import.meta.url).pathname;
@@ -15,16 +17,8 @@ const live = new Set();
 const killGroup = c => { try { process.kill(-c.pid, "SIGKILL"); } catch { /* gone */ } try { c.kill("SIGKILL"); } catch { /* gone */ } };
 process.on("exit", () => { for (const c of live) killGroup(c); });
 
-// stopProc(child): SIGKILL it (its process group too, when it has one) and resolve once it has exited. A test that
-// removes the bridge's folder must await this first: node runs t.after hooks in the order they were added, so a folder
-// removal added before the bridge's kill ran while the bridge was still writing there (its 100-150 ms pollers make
-// jobs/state again faster than rmSync's retries clear it), and failed with ENOTEMPTY (CI, to-do #500).
-export function stopProc(c) {
-  if (!c || c.exitCode !== null || c.signalCode !== null) return Promise.resolve();
-  const gone = new Promise(r => c.once("exit", r));
-  killGroup(c);
-  return gone;
-}
+// stopProc moved to helpers/temp.mjs (to-do #506); re-exported here for the files that import it from here.
+export {stopProc};
 
 // startBridgeProc(t, {script, args(port) | args, env(port) | env, ready, ms}) → {child, port, out(), kill()}
 // args/env may be functions of the port (for a flag or setting that names it). ready: what stdout must show besides
@@ -36,7 +30,8 @@ export async function startBridgeProc(t, {script = RUN_BRIDGE, args = [], env = 
     const child = spawn(process.execPath, [script, "--port", String(port), ...a], {env: {...process.env, ...e}, stdio: ["ignore", "pipe", "pipe"], detached: true});
     live.add(child); child.once("exit", () => live.delete(child));
     const kill = () => killGroup(child);
-    if (t) t.after(kill);
+    // stopped (and waited for) before any of the test's temp folders go (helpers/temp.mjs)
+    if (t) stopFirst(t, child);
     let out = "";
     const up = await new Promise(resolve => {
       const check = () => { if (/jobs:/.test(out) && (!ready || ready.test(out))) done(true); };

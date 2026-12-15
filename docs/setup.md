@@ -394,6 +394,12 @@ node tools/live-merge.mjs [<repo>...] [--recorded] [--every 120]   # background 
   whole suite on (no shard or name filter, no uncommitted change to a tracked file): a whole-suite pass stamps
   `.git/live/tested/<sha>`, so "passed locally" is always the suite CI runs, on that exact commit. Repos without the
   script are taken at their word.
+- One test suite at a time per repo (to-do #562): every `tools/test-clean-home.sh` run takes a lock in the repo's git
+  common dir, shared by all its worktrees (`tools/suite-lock.mjs`). A run not limited to named files (the whole suite,
+  a shard, a name filter) takes `.git/live/suite.lock`, the same lock as the background full suite below; a run limited
+  to named test files (the fast tier) takes `.git/live/suite-files.lock`, its own limit of one, so `--try` never queues
+  behind a whole suite. A second run prints `waiting for the other test suite (pid N)` and waits, up to 60 minutes
+  (`RH_SUITE_LOCK_WAIT_MS`), then fails with exit 75 and runs nothing; a lock whose holder died is taken over.
 - `--try` (to-do #545) is the fast way in: no simulator and not the whole suite. It runs the fast tier
   (`tools/live-fast.mjs`) in the worktree at that head, unless the head already has its stamp: the board build and its
   stamp check when `board/` changed, `swift build` for a changed Swift package (an `xcodebuild` compile, no simulator,
@@ -435,6 +441,21 @@ node tools/live-merge.mjs [<repo>...] [--recorded] [--every 120]   # background 
   `~/Library/Logs/roundhouse-catch-up/`. Run live-merge's launch agent with `ProcessType` Standard and `Nice` 15, never
   `ProcessType` Background: that throttles the suite until its timing tests fail, so a catch-up there refuses to run it.
   Anything else (no network, a generator, a refused push) is tried again 30 minutes later.
+- A branch `--build` skips for a conflict catches up by itself (to-do #563). Each squash-merge to main makes a branch
+  still in `live` that carried the merged branch's commits (one stacked on it) conflict; it used to drop out of `live`
+  until someone merged main into it by hand. Now `live.sh --build` (and live-merge's rebuild after a merge) starts
+  `tools/live-catchup.mjs` in the background for every branch it skipped that way (output in
+  `.git/live/catchup-logs/runner.log`). In a throwaway worktree it merges `origin/main` into the branch (a merge commit
+  on its head, never a rebase) and settles only what is mechanical: the changelog (both sides), the generated files
+  (rebuilt: the board build and its stamp, the vendored copies) and add-only conflicts, where both sides only added
+  lines at the same place and kept every base line (two entries at the end of one list: both kept, a line both added
+  once). It runs the fast tier on the merge, pushes it (a fast-forward, never `--force`) and re-lands it with `--try`
+  (the record keeps the worker's worktree and step; the full suite runs behind), then rebuilds `live`. A real code
+  conflict, a conflict with another branch in `live` (the branch already has main), or a fast tier that fails pushes
+  nothing and adds one for-claude to-do whose detail names the branch, the files and the PR. Limits: a head is tried
+  once (never in a loop); a try that failed for no reason of the code is tried again after 30 minutes, at most 3 times;
+  at most 6 new heads caught up an hour per repo (those retries do not count); one run at a time (`.git/live/catchup.lock`; state in
+  `.git/live/catchup.json`). `LIVE_AUTO_CATCHUP=0` turns it off. The worker's own worktree is left behind origin.
 - No check will ever run (none reported 15 minutes after the pass, or every failed check is a job GitHub never started,
   as when Actions is blocked by billing): it merges on the local tests only when the base branch has no required checks
   (rulesets and branch protection both read; a private repo whose plan has neither counts as none), and says so in a

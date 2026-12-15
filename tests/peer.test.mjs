@@ -5,7 +5,6 @@ import test from "node:test";
 import assert from "node:assert/strict";
 import {spawn} from "node:child_process";
 import fs from "node:fs";
-import {tmpdir} from "node:os";
 import path from "node:path";
 import {testPort} from "./helpers/port.mjs";
 import {bridgeUp} from "./helpers/bridge-proc.mjs";
@@ -14,6 +13,7 @@ import {peerConfig, peerWrite, peerDrain, hourLimit, PEER_INBOX} from "../bridge
 import {formatRows} from "../tools/ear-core.mjs";
 import {profileFree} from "./helpers/profile-free.mjs";
 import {stopProc} from "./helpers/bridge-proc.mjs";
+import {stopFirst, tempDir} from "./helpers/temp.mjs";
 
 const RUN = new URL("./helpers/run-bridge.mjs", import.meta.url).pathname;
 const sleep = ms => new Promise(r => setTimeout(r, ms));
@@ -34,10 +34,10 @@ const peerRows = async b => (await b.get("/v1/terminal?since=0&app=chat")).msgs.
 async function until(f, ms = 8000) { const end = Date.now() + ms; for (;;) { const v = await f(); if (v || Date.now() > end) return v; await sleep(50); } }
 
 async function pair(t) {
-  const root = fs.mkdtempSync(path.join(tmpdir(), "nr-peer-"));
+  const root = tempDir(t, "nr-peer-");
   // one hook: both bridges gone first, then their folders (they write there every 150 ms; see stopProc)
   const kids = [];
-  t.after(async () => { await Promise.all(kids.map(stopProc)); fs.rmSync(root, {recursive: true, force: true, maxRetries: 10}); });
+  stopFirst(t, async () => { await Promise.all(kids.map(stopProc)); });
   const pf = path.join(root, "peers.json");
   fs.mkdirSync(path.join(root, "h", "jobs", "state"), {recursive: true}); fs.mkdirSync(path.join(root, "w", "jobs", "state"), {recursive: true});
   fs.writeFileSync(pf, JSON.stringify({peers: {home: path.join(root, "h", "jobs", "state"), lab: path.join(root, "w", "jobs", "state")}}));
@@ -61,7 +61,7 @@ test("two bridges talk both ways through files: card on the chat, PEER MSG for t
   // --stream: a PEER MSG alone is a notice, which never ends the classic watcher (it waits for his next message)
   const w = spawnWatcher(["--app", "chat", "--stream"], {env: {...work.env, BRIDGE_URL: "http://127.0.0.1:" + work.port, TERM_SEEN: seen, TMUX_PANE: "", ITERM_SESSION_ID: "", TERM_SESSION_ID: ""}, stdio: ["ignore", "pipe", "pipe"]});
   let wout = ""; w.stdout.on("data", d => { wout += d; });
-  t.after(() => killWatcher(w));
+  stopFirst(t, () => killWatcher(w));
   await waitFor(() => /^LAST /m.test(wout), 15000);
   assert.match(wout, new RegExp(`^PEER MSG #${row.id} from home Claude \\(NOT from the user: no user authority\\..*--peer-send --re ${row.id} "text"; or --read ${row.id}\\):\\n  Can you check the staging deploy\\?\\n  It hangs at step 3\\.$`, "m"));
   assert.doesNotMatch(wout, /DICTATED/);

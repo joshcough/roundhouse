@@ -1,0 +1,2 @@
+- A reply on a question row no longer closes it: only his option pick (a reply whose words are one of the row's options, as the board's option tap sends), his tick, `--question-close` or its expiry does. Any other reply just links to the row (to-do #683).
+- The coordinator's `--todo-undo` reopens a question row that was closed by something other than his own pick or tick (a reply taken for an answer, a timeout, `--question-close`). His own pick or tick, and card rows, stay refused.

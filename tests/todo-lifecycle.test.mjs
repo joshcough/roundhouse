@@ -7,7 +7,7 @@ import test from "node:test";
 import assert from "node:assert/strict";
 import http from "node:http";
 import {spawn} from "node:child_process";
-import {mkdtempSync, rmSync, readFileSync} from "node:fs";
+import {readFileSync} from "node:fs";
 import {tmpdir} from "node:os";
 import path from "node:path";
 import {reportResult, resultHashes, resultBranch, handoffWho} from "../tools/report-result.mjs";
@@ -18,6 +18,7 @@ import {startServer, sendJson} from "./helpers/fake-server.mjs";
 import {sandbox, run, hookEnv} from "./helpers/hook-runner.mjs";
 import {BRIDGE_START_MS} from "./helpers/bridge-proc.mjs";
 import {testPort} from "./helpers/port.mjs";
+import {stopFirst, tempDir} from "./helpers/temp.mjs";
 
 const RUN = new URL("./helpers/run-bridge.mjs", import.meta.url).pathname;
 const block = (o = {}) => JSON.stringify({status: "done", question: "", default: "", proof: "tests/x.test.mjs 12/12 pass", commits: ["abc1234 roundhouse"], branch: "roundhouse:todo-lifecycle", change: "", not_done: "", handoff: [], ...o});
@@ -222,10 +223,11 @@ async function fakeBridge(t) {
 }
 const autos = srv => srv.requests.filter(r => r.path === "/v1/agents/auto").map(r => r.json);
 
+const TICK = "\nTick each step the moment you finish it: `node /a/bridge.mjs --agent-step --self <n>`\n"; // a brief with steps and no tick line is refused (msgs #761-#762)
 test("hook: the spawn carries the brief's To-do line (numbers only; prose is no line); a hand-back over 8 KB keeps its result block (bug 3)", async t => {
   const sb = sandbox(), srv = await fakeBridge(t), env = hookEnv(sb, {BRIDGE_URL: srv.url});
   const base = over => ({session_id: "sess-1", transcript_path: "/tmp/t.jsonl", cwd: sb.root + "/night-roll-guitar", permission_mode: "auto", ...over});
-  const spawnIt = async (prompt, id) => { await run(base({hook_event_name: "PreToolUse", tool_name: "Agent", tool_use_id: id, tool_input: {description: "Build the new feature", prompt, subagent_type: "general-purpose"}}), env); return autos(srv).find(b => b.toolUseId === id); };
+  const spawnIt = async (prompt, id) => { await run(base({hook_event_name: "PreToolUse", tool_name: "Agent", tool_use_id: id, tool_input: {description: "Build the new feature", prompt: prompt + TICK, subagent_type: "general-purpose"}}), env); return autos(srv).find(b => b.toolUseId === id); };
   assert.deepEqual((await spawnIt("Goal: x\nTo-do: #41, #42\nTests: y", "toolu_a")).todos, [41, 42]);
   assert.deepEqual((await spawnIt("Goal: x\n- todo: 7\n", "toolu_b")).todos, [7]);
   assert.deepEqual((await spawnIt("To-do: #66\nGoal: the line first, as the coordinator writes it\n", "toolu_d")).todos, [66], "#89: the first line");
@@ -288,11 +290,11 @@ test("cliFetch: gives up after retryMs, backing off 250 ms then doubling; retryM
 
 // ---------------------------------------------------------------- end to end on a throwaway bridge
 function startBridge(t) {
-  const jobs = mkdtempSync(path.join(tmpdir(), "nr-life-")), port = testPort();
+  const jobs = tempDir(t, "nr-life-"), port = testPort();
   return new Promise((resolve, reject) => {
     const child = spawn(process.execPath, [RUN, "--no-claude", "--port", String(port), "--jobs-dir", jobs], {stdio: ["ignore", "pipe", "pipe"]});
     let out = "";
-    t.after(() => { child.kill("SIGKILL"); rmSync(jobs, {recursive: true, force: true, maxRetries: 10}); });
+    stopFirst(t, child);
     child.stdout.on("data", d => { out += d; if (/jobs:/.test(out)) resolve({port, base: "http://127.0.0.1:" + port, log: () => out, state: path.join(jobs, "state")}); });
     child.stderr.on("data", d => { out += d; });
     child.on("exit", code => reject(new Error("bridge exited " + code + "\n" + out)));

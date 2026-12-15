@@ -4,16 +4,16 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import {spawn} from "node:child_process";
-import {mkdtempSync, rmSync} from "node:fs";
 import {tmpdir} from "node:os";
 import path from "node:path";
 import {briefSteps, STEPS_MAX} from "../tools/brief-steps.mjs";
 import {agentsApply, agentsAuto, agentsView, agentsSweep, activityQuiet, AGENT_TICK_LATE_MS, AGENT_STALL_SILENT_MS} from "../bridge/agents.mjs";
-import {agentArgs} from "../bridge/server.mjs";
+import {agentArgs, agentStepsWarning} from "../bridge/server.mjs";
 import {startServer, sendJson} from "./helpers/fake-server.mjs";
 import {sandbox, run, hookEnv} from "./helpers/hook-runner.mjs";
 import {BRIDGE_START_MS} from "./helpers/bridge-proc.mjs";
 import {testPort} from "./helpers/port.mjs";
+import {stopFirst, tempDir} from "./helpers/temp.mjs";
 
 const RUN = new URL("./helpers/run-bridge.mjs", import.meta.url).pathname;
 const T0 = 1_700_000_000_000;
@@ -106,9 +106,9 @@ test("hook: the Agent spawn carries the brief's numbered list as steps; a brief 
 });
 
 test("bridge: --agent-steps then --agent-step from the worker's worktree; GET /v1/agents serves the steps and the bar", async t => {
-  const jobs = mkdtempSync(path.join(tmpdir(), "nr-steps-")), port = testPort(), base = "http://127.0.0.1:" + port;
+  const jobs = tempDir(t, "nr-steps-"), port = testPort(), base = "http://127.0.0.1:" + port;
   const child = spawn(process.execPath, [RUN, "--no-claude", "--port", String(port), "--jobs-dir", jobs], {stdio: ["ignore", "pipe", "pipe"]});
-  t.after(() => { child.kill("SIGKILL"); rmSync(jobs, {recursive: true, force: true, maxRetries: 10}); });
+  stopFirst(t, child);
   await new Promise((resolve, reject) => {
     let out = "";
     child.stdout.on("data", d => { out += d; if (/jobs:/.test(out)) resolve(); });
@@ -134,6 +134,33 @@ test("bridge: --agent-steps then --agent-step from the worker's worktree; GET /v
   assert.deepEqual(row.steps, [{text: "Parse", done: true}, {text: "Tick", done: false}, {text: "Draw", done: false}]);
   assert.deepEqual(row.show.bar, {done: 1, total: 3});
   assert.match(row.show.line, /^Step 2 of 3/);
+  // msgs #761-#762: done with 2 steps unticked → served missed, and --agent-done names how many were not reported
+  r = await cli("--agent-done", "wk", "--state", "done", "--report", "ok");
+  assert.equal(r.code, 0, r.err);
+  assert.match(r.err, /warning: 2 of 3 steps were not reported \(never ticked with --agent-step\)/);
+  const fin = (await (await fetch(base + "/v1/agents")).json()).agents.find(a => a.id === "wk");
+  assert.deepEqual(fin.steps, [{text: "Parse", done: true}, {text: "Tick", done: false, missed: true}, {text: "Draw", done: false, missed: true}]);
+  // every step ticked: no warning
+  await cli("--agent-start", "wk2", "--label", "Worker 2");
+  await cli("--agent-steps", "wk2", "One", "Two");
+  await cli("--agent-step", "wk2", "1"); await cli("--agent-step", "wk2", "2");
+  r = await cli("--agent-done", "wk2", "--report", "ok");
+  assert.equal(r.code, 0, r.err); assert.doesNotMatch(r.err, /not reported/);
+});
+
+test("served: only a row in state done marks its unticked steps missed (failed, stopped and running rows do not); agentStepsWarning counts them", () => {
+  const b = box();
+  for (const [id, state] of [["d", "done"], ["f", "failed"], ["s", "stopped"], ["r", null]]) {
+    agentsApply(b, {id, event: "start", label: id}, T0);
+    agentsApply(b, {id, event: "steps", steps: ["A", "B"]}, T0);
+    agentsApply(b, {id, event: "step", n: 1}, T0 + 1);
+    if (state) agentsApply(b, {id, event: "done", state}, T0 + 2);
+  }
+  assert.deepEqual(served(b, "d", T0 + 3).steps, [{text: "A", done: true}, {text: "B", done: false, missed: true}]);
+  for (const id of ["f", "s", "r"]) assert.ok(served(b, id, T0 + 3).steps.every(x => !x.missed), id);
+  assert.equal(agentStepsWarning(served(b, "d", T0 + 3)), "warning: 1 of 2 steps was not reported (never ticked with --agent-step); the board shows it as not reported.");
+  assert.equal(agentStepsWarning(served(b, "f", T0 + 3)), "");
+  assert.equal(agentStepsWarning({}), "");
 });
 
 // to-dos #313 and #324: honest progress. A worker that works but does not tick says so; all steps ticked is not done.
@@ -265,22 +292,31 @@ test("hook: a worker's Bash that pushes, opens a PR or waits on CI carries ci: t
   }
 });
 
-test("hook: an Agent brief with steps and a Worktree line but no tick command gets a note naming the exact command (additionalContext only: no decision, the brief untouched); others get nothing", async t => {
+test("hook: an Agent brief with steps but no tick command is refused with the exact line to add (msgs #761-#762: a deny, never a rewrite), and leaves no row; others go through", async t => {
   const sb = sandbox();
   const srv = await startServer(async (req, res, rec) => sendJson(res, 200, rec.path === "/v1/grants" ? {granted: false} : {ok: true}));
   t.after(() => srv.close());
   const cli = "/Users/x/home-bridge/roundhouse/tools/bridge.mjs";
   const env = hookEnv(sb, {BRIDGE_URL: srv.url, NR_HOOK_CLI: cli});
   const spawnIt = (prompt, id) => run({session_id: "sess-1", transcript_path: "/tmp/t.jsonl", cwd: sb.root + "/demo-app", permission_mode: "auto", hook_event_name: "PreToolUse", tool_name: "Agent", tool_use_id: id, tool_input: {description: "Build the new feature", prompt, subagent_type: "general-purpose", run_in_background: true}}, env);
+  const spawned = id => srv.requests.some(r => r.path === "/v1/agents/auto" && r.json && r.json.event === "spawn" && r.json.toolUseId === id);
   const plain = BRIEF.replace("`--agent-step`", "a tick"); // BRIEF names --agent-step: that counts as spelled out
-  const withWt = plain + "Worktree: /Users/x/wt/feat Branch: feat\n";
-  const r = await spawnIt(withWt, "toolu_b1");
-  const o = r.json && r.json.hookSpecificOutput;
-  assert.ok(o, "an output: " + r.out);
-  assert.deepEqual(Object.keys(o).sort(), ["additionalContext", "hookEventName"], "a note and nothing else: " + r.out);
-  assert.equal(o.hookEventName, "PreToolUse");
-  assert.ok(o.additionalContext.includes("`node " + cli + " --agent-step /Users/x/wt/feat <n>`"), o.additionalContext);
-  assert.equal((await spawnIt(plain, "toolu_b2")).out, "", "no Worktree line: nothing");
-  assert.equal((await spawnIt("Goal: x\nWorktree: /Users/x/wt/feat\n", "toolu_b3")).out, "", "no numbered list: nothing");
-  assert.equal((await spawnIt(withWt + "Tick: node /a/bridge.mjs --agent-step /Users/x/wt/feat <n>\n", "toolu_b4")).out, "", "already spelled out: nothing");
+  const line = "Tick each step the moment you finish it: `node " + cli + " --agent-step --self <n>`";
+  for (const [prompt, id] of [[plain + "Worktree: /Users/x/wt/feat Branch: feat\n", "toolu_b1"], [plain, "toolu_b2"], ["Goal: x\nTo-dos: #41, #42\n", "toolu_b5"]]) {
+    const r = await spawnIt(prompt, id);
+    const o = r.json && r.json.hookSpecificOutput;
+    assert.ok(o, "an output: " + r.out);
+    assert.equal(o.permissionDecision, "deny", r.out);
+    assert.equal(o.updatedInput, undefined, "never a rewrite");
+    assert.ok(o.permissionDecisionReason.includes(line), o.permissionDecisionReason);
+    assert.equal(spawned(id), false, "a refused spawn makes no row");
+  }
+  // with the line added, word for word, it goes through (and its row is made)
+  assert.equal((await spawnIt(plain + line + "\n", "toolu_b6")).out, "", "the refusal's own line: through");
+  assert.ok(spawned("toolu_b6"));
+  assert.equal((await spawnIt("Goal: x\nWorktree: /Users/x/wt/feat\n", "toolu_b3")).out, "", "no steps: nothing");
+  assert.equal((await spawnIt(plain + "Tick: node /a/bridge.mjs --agent-step /Users/x/wt/feat <n>\n", "toolu_b4")).out, "", "a worktree tick line: through");
+  // a CLI path the hook cannot name: still refused, with a placeholder to fill
+  const r = await run({session_id: "sess-1", transcript_path: "/tmp/t.jsonl", cwd: sb.root + "/demo-app", hook_event_name: "PreToolUse", tool_name: "Task", tool_use_id: "toolu_b7", tool_input: {description: "Build the new feature", prompt: plain}}, hookEnv(sb, {BRIDGE_URL: srv.url, NR_HOOK_CLI: "bridge.mjs"}));
+  assert.match(r.json.hookSpecificOutput.permissionDecisionReason, /`node <absolute path>\/roundhouse\/tools\/bridge\.mjs --agent-step --self <n>`/);
 });

@@ -7,13 +7,13 @@ import test from "node:test";
 import assert from "node:assert/strict";
 import http from "node:http";
 import {spawn, spawnSync} from "node:child_process";
-import {mkdtempSync, rmSync, mkdirSync, writeFileSync, readdirSync, readFileSync, existsSync} from "node:fs";
-import {tmpdir} from "node:os";
+import {rmSync, mkdirSync, writeFileSync, readdirSync, readFileSync, existsSync} from "node:fs";
 import path from "node:path";
 import {chatTargetOf} from "../bridge/server.mjs";
 import zlibSync from "node:zlib";
 import {spawnWatcher, killWatcher} from "./helpers/watcher.mjs";
 import {bridgeUp, startBridgeProc, BRIDGE_START_MS} from "./helpers/bridge-proc.mjs";
+import {stopFirst, stopProc, tempDir} from "./helpers/temp.mjs";
 
 const sleep = ms => new Promise(r => setTimeout(r, ms));
 
@@ -59,10 +59,10 @@ async function sse(url, opts) { // collect an SSE body into chunks
 
 test("bridge: models merge from upstreams, jobs survive a dropped client, replay, fetch, kill, token", async t => {
   const up1 = await fakeUpstream(), up2 = await fakeUpstream();
-  const jobsDir = mkdtempSync(path.join(tmpdir(), "nr-bridge-"));
+  const jobsDir = tempDir(t, "nr-bridge-");
   const port = testPort();
   const {child, out} = await startBridge(["--no-claude", "--port", String(port), "--upstream", "alpha=" + up1.url, "--upstream", "beta=" + up2.url, "--jobs-dir", jobsDir, "--token", "t0k"]);
-  t.after(() => { child.kill("SIGKILL"); up1.srv.close(); up2.srv.close(); rmSync(jobsDir, {recursive: true, force: true, maxRetries: 10}); });
+  stopFirst(t, async () => { await stopProc(child); up1.srv.close(); up2.srv.close(); });
   const B = "http://127.0.0.1:" + port, H = {authorization: "Bearer t0k", "content-type": "application/json"};
   assert.match(out, /claude code: off/);
   // token gate
@@ -150,7 +150,7 @@ test("bridge: models merge from upstreams, jobs survive a dropped client, replay
 
 test("bridge: Claude Code always gets a model — claude-code runs the default (opus), claude-code-<m> runs <m>", async t => {
   const {writeFileSync, readFileSync, existsSync, chmodSync} = await import("node:fs");
-  const dir = mkdtempSync(path.join(tmpdir(), "nr-bridge-claude-"));
+  const dir = tempDir(t, "nr-bridge-claude-");
   const argsLog = path.join(dir, "args.log"), bin = path.join(dir, "fake-claude");
   // a stand-in claude: --version succeeds; a -p turn records its argv and prints one result line
   // (with usage + total_cost_usd, the real field names read off a live turn); a "/compact" turn
@@ -173,7 +173,7 @@ esac
   const port = testPort();
   const child = spawn(process.execPath, [new URL("./helpers/run-bridge.mjs", import.meta.url).pathname, "--port", String(port), "--jobs-dir", path.join(dir, "jobs")],
     {env: {...process.env, CLAUDE_BIN: bin, BRIDGE_UPSTREAMS: "none=http://127.0.0.1:9"}, stdio: ["ignore", "pipe", "pipe"]});
-  t.after(() => { child.kill("SIGKILL"); rmSync(dir, {recursive: true, force: true, maxRetries: 10}); });
+  stopFirst(t, child);
   let out = ""; child.stdout.on("data", d => { out += d; }); child.stderr.on("data", d => { out += d; });
   await bridgeUp(child, () => out);
   const base = "http://127.0.0.1:" + port;
@@ -216,7 +216,7 @@ esac
 
 test("bridge: ask-token-plan.md step 0 (cost delta, per-turn ring, x-nr-ctx-parts) and step 1 (flattenTail stops duplicating the context on a tool round)", async t => {
   const {writeFileSync, readFileSync, existsSync, chmodSync} = await import("node:fs");
-  const dir = mkdtempSync(path.join(tmpdir(), "nr-bridge-ring-"));
+  const dir = tempDir(t, "nr-bridge-ring-");
   const argsLog = path.join(dir, "args.log"), promptLog = path.join(dir, "prompt.log"), counter = path.join(dir, "n"), bin = path.join(dir, "fake-claude");
   // a stand-in claude: logs argv (args.log) and the WHOLE prompt it was sent
   // on stdin (prompt.log, "-----END-----"-separated — step 1 checks this);
@@ -247,7 +247,7 @@ esac
   const port = testPort();
   const child = spawn(process.execPath, [new URL("./helpers/run-bridge.mjs", import.meta.url).pathname, "--port", String(port), "--jobs-dir", path.join(dir, "jobs")],
     {env: {...process.env, CLAUDE_BIN: bin, BRIDGE_UPSTREAMS: "none=http://127.0.0.1:9"}, stdio: ["ignore", "pipe", "pipe"]});
-  t.after(() => { child.kill("SIGKILL"); rmSync(dir, {recursive: true, force: true, maxRetries: 10}); });
+  stopFirst(t, child);
   let out = ""; child.stdout.on("data", d => { out += d; }); child.stderr.on("data", d => { out += d; });
   await bridgeUp(child, () => out);
   const base = "http://127.0.0.1:" + port;
@@ -346,7 +346,7 @@ async function startFakeBridge(t, {argsLog, extraArgs}) {
   const port = testPort();
   const child = spawn(process.execPath, [new URL("./helpers/run-bridge.mjs", import.meta.url).pathname, "--port", String(port), "--jobs-dir", path.join(dir, "jobs"), ...extraArgs],
     {env: {...process.env, CLAUDE_BIN: bin, BRIDGE_UPSTREAMS: "none=http://127.0.0.1:9"}, stdio: ["ignore", "pipe", "pipe"]});
-  t.after(() => { child.kill("SIGKILL"); });
+  stopFirst(t, child);
   let out = ""; child.stdout.on("data", d => { out += d; }); child.stderr.on("data", d => { out += d; });
   await bridgeUp(child, () => out);
   if (!/jobs:/.test(out)) throw new Error("fake bridge did not start\n" + out);
@@ -355,8 +355,7 @@ async function startFakeBridge(t, {argsLog, extraArgs}) {
 
 test("bridge: ask-token-plan.md step 7 — warm auto-Compact fires over --compact-at, never overlaps, and changes x-nr-session-epoch", async t => {
   const {readFileSync, existsSync} = await import("node:fs");
-  const dir = mkdtempSync(path.join(tmpdir(), "nr-bridge-autocompact-"));
-  t.after(() => rmSync(dir, {recursive: true, force: true, maxRetries: 10}));
+  const dir = tempDir(t, "nr-bridge-autocompact-");
   const argsLog = path.join(dir, "args.log");
   const base = await startFakeBridge(t, {argsLog, extraArgs: ["--compact-at", "50000"]});
   const askRaw = (song, content) => fetch(base + "/v1/chat/completions", {method: "POST", headers: {"content-type": "application/json", "x-nr-song": song}, body: JSON.stringify({model: "claude-code", messages: [{role: "user", content}]})});
@@ -411,8 +410,7 @@ test("bridge: ask-token-plan.md step 7 — warm auto-Compact fires over --compac
   assert.equal((await (await fetch(base + "/v1/sessions/below-song")).json()).lastCompact, null);
 
   // --compact-at 0 disables it outright, even with huge ctxTokens
-  const dir0 = mkdtempSync(path.join(tmpdir(), "nr-bridge-autocompact-off-"));
-  t.after(() => rmSync(dir0, {recursive: true, force: true, maxRetries: 10}));
+  const dir0 = tempDir(t, "nr-bridge-autocompact-off-");
   const argsLog0 = path.join(dir0, "args.log");
   const base0 = await startFakeBridge(t, {argsLog: argsLog0, extraArgs: ["--compact-at", "0"]});
   await (await fetch(base0 + "/v1/chat/completions", {method: "POST", headers: {"content-type": "application/json", "x-nr-song": "never-song"}, body: JSON.stringify({model: "claude-code", messages: [{role: "user", content: "hi CTRL_IN_HIGH CTRL_COST_1"}]})})).json();
@@ -422,10 +420,10 @@ test("bridge: ask-token-plan.md step 7 — warm auto-Compact fires over --compac
 });
 
 test("bridge: --deploy-in warns the app — GET /v1/status carries deployInMs until it runs out; 0 cancels (2026-10-02)", async t => {
-  const jobsDir = mkdtempSync(path.join(tmpdir(), "nr-bridge-"));
+  const jobsDir = tempDir(t, "nr-bridge-");
   const port = testPort();
   const {child} = await startBridge(["--no-claude", "--port", String(port), "--jobs-dir", jobsDir]);
-  t.after(() => { child.kill("SIGKILL"); rmSync(jobsDir, {recursive: true, force: true, maxRetries: 10}); });
+  stopFirst(t, child);
   const B = "http://127.0.0.1:" + port, H = {"content-type": "application/json"};
   assert.equal((await (await fetch(B + "/v1/status")).json()).deployInMs, undefined, "no warning before one is sent");
   const cli = spawn(process.execPath, [new URL("./helpers/run-bridge.mjs", import.meta.url).pathname, "--port", String(port), "--deploy-in", "15"], {stdio: ["ignore", "pipe", "pipe"]});
@@ -438,7 +436,7 @@ test("bridge: --deploy-in warns the app — GET /v1/status carries deployInMs un
 
 test("bridge: a long tool call that comes back one '}' short still runs as a tool call, not raw JSON (2026-10-02: a 130-note write_notes)", async t => {
   const {writeFileSync, chmodSync} = await import("node:fs");
-  const dir = mkdtempSync(path.join(tmpdir(), "nr-bridge-short-"));
+  const dir = tempDir(t, "nr-bridge-short-");
   const bin = path.join(dir, "fake-claude");
   const broken = '{"tool_call":{"name":"write_notes","arguments":{"track":"triangle","notes":[{"pitch":"C3","bar":7,"beat":1,"dur_beats":0.5}]}}'; // one } short
   writeFileSync(path.join(dir, "result.json"), JSON.stringify({type: "result", subtype: "success", result: broken, is_error: false, total_cost_usd: 0}) + "\n");
@@ -447,7 +445,7 @@ test("bridge: a long tool call that comes back one '}' short still runs as a too
   const port = testPort();
   const child = spawn(process.execPath, [new URL("./helpers/run-bridge.mjs", import.meta.url).pathname, "--port", String(port), "--jobs-dir", path.join(dir, "jobs")],
     {env: {...process.env, CLAUDE_BIN: bin, BRIDGE_UPSTREAMS: "none=http://127.0.0.1:9"}, stdio: ["ignore", "pipe", "pipe"]});
-  t.after(() => { child.kill("SIGKILL"); rmSync(dir, {recursive: true, force: true, maxRetries: 10}); });
+  stopFirst(t, child);
   let out = ""; child.stdout.on("data", d => { out += d; }); child.stderr.on("data", d => { out += d; });
   await bridgeUp(child, () => out);
   const r = await (await fetch("http://127.0.0.1:" + port + "/v1/chat/completions", {method: "POST", headers: {"content-type": "application/json", "x-nr-song": "s"},
@@ -460,7 +458,7 @@ test("bridge: a long tool call that comes back one '}' short still runs as a too
 
 test("bridge: a tool call with one '}' too many (a '}' where a ']' is open) still runs as a tool call, not raw JSON (2026-10-11: a write_notes with replace)", async t => {
   const {writeFileSync, chmodSync} = await import("node:fs");
-  const dir = mkdtempSync(path.join(tmpdir(), "nr-bridge-extra-"));
+  const dir = tempDir(t, "nr-bridge-extra-");
   const bin = path.join(dir, "fake-claude");
   const broken = '{"tool_call":{"name":"act","arguments":{"do":[{"action":"write_notes","track":"triangle","notes":[{"pitch":67,"bar":2,"beat":3.3125,"dur_beats":0.125}],"replace":{"from_bar":2,"from_beat":3,"to_bar":2,"to_beat":5}}}]}}}'; // the 2026-10-11 reply: "}}}]" — one } too many
   writeFileSync(path.join(dir, "result.json"), JSON.stringify({type: "result", subtype: "success", result: broken, is_error: false, total_cost_usd: 0}) + "\n");
@@ -469,7 +467,7 @@ test("bridge: a tool call with one '}' too many (a '}' where a ']' is open) stil
   const port = testPort();
   const child = spawn(process.execPath, [new URL("./helpers/run-bridge.mjs", import.meta.url).pathname, "--port", String(port), "--jobs-dir", path.join(dir, "jobs")],
     {env: {...process.env, CLAUDE_BIN: bin, BRIDGE_UPSTREAMS: "none=http://127.0.0.1:9"}, stdio: ["ignore", "pipe", "pipe"]});
-  t.after(() => { child.kill("SIGKILL"); rmSync(dir, {recursive: true, force: true, maxRetries: 10}); });
+  stopFirst(t, child);
   let out = ""; child.stdout.on("data", d => { out += d; }); child.stderr.on("data", d => { out += d; });
   await bridgeUp(child, () => out);
   const r = await (await fetch("http://127.0.0.1:" + port + "/v1/chat/completions", {method: "POST", headers: {"content-type": "application/json", "x-nr-song": "s"},
@@ -484,7 +482,7 @@ test("bridge: a tool call with one '}' too many (a '}' where a ']' is open) stil
 
 test("bridge: a sentence before the tool-call line still runs the tool, and the JSON never streams as chat text (2026-10-05: a section on chaos-temple)", async t => {
   const {writeFileSync, chmodSync} = await import("node:fs");
-  const dir = mkdtempSync(path.join(tmpdir(), "nr-bridge-prose-"));
+  const dir = tempDir(t, "nr-bridge-prose-");
   const bin = path.join(dir, "fake-claude");
   const reply = 'Adding the section now.\n{"tool_call":{"name":"add_annotation","arguments":{"kind":"section","text":"Turn","bar":14,"end_bar":16}}}';
   writeFileSync(path.join(dir, "result.json"), JSON.stringify({type: "result", subtype: "success", result: reply, is_error: false, total_cost_usd: 0}) + "\n");
@@ -493,7 +491,7 @@ test("bridge: a sentence before the tool-call line still runs the tool, and the 
   const port = testPort();
   const child = spawn(process.execPath, [new URL("./helpers/run-bridge.mjs", import.meta.url).pathname, "--port", String(port), "--jobs-dir", path.join(dir, "jobs")],
     {env: {...process.env, CLAUDE_BIN: bin, BRIDGE_UPSTREAMS: "none=http://127.0.0.1:9"}, stdio: ["ignore", "pipe", "pipe"]});
-  t.after(() => { child.kill("SIGKILL"); rmSync(dir, {recursive: true, force: true, maxRetries: 10}); });
+  stopFirst(t, child);
   let out = ""; child.stdout.on("data", d => { out += d; }); child.stderr.on("data", d => { out += d; });
   await bridgeUp(child, () => out);
   const body = JSON.stringify({model: "claude-code", stream: true, messages: [{role: "user", content: "add it"}], tools: [{type: "function", function: {name: "add_annotation", parameters: {type: "object"}}}]});
@@ -513,7 +511,7 @@ test("bridge: a sentence before the tool-call line still runs the tool, and the 
 
 test("bridge: trailing junk after the tool-call JSON (</parameter></invoke>) still runs the tool and never streams the JSON (2026-10-05, Terminal #149)", async t => {
   const {writeFileSync, chmodSync} = await import("node:fs");
-  const dir = mkdtempSync(path.join(tmpdir(), "nr-bridge-prose-"));
+  const dir = tempDir(t, "nr-bridge-prose-");
   const bin = path.join(dir, "fake-claude");
   const reply = '{"tool_call":{"name":"add_annotation","arguments":{"kind":"section","text":"Turn","bar":14,"end_bar":16}}}</parameter>\n</invoke>';
   writeFileSync(path.join(dir, "result.json"), JSON.stringify({type: "result", subtype: "success", result: reply, is_error: false, total_cost_usd: 0}) + "\n");
@@ -522,7 +520,7 @@ test("bridge: trailing junk after the tool-call JSON (</parameter></invoke>) sti
   const port = testPort();
   const child = spawn(process.execPath, [new URL("./helpers/run-bridge.mjs", import.meta.url).pathname, "--port", String(port), "--jobs-dir", path.join(dir, "jobs")],
     {env: {...process.env, CLAUDE_BIN: bin, BRIDGE_UPSTREAMS: "none=http://127.0.0.1:9"}, stdio: ["ignore", "pipe", "pipe"]});
-  t.after(() => { child.kill("SIGKILL"); rmSync(dir, {recursive: true, force: true, maxRetries: 10}); });
+  stopFirst(t, child);
   let out = ""; child.stdout.on("data", d => { out += d; }); child.stderr.on("data", d => { out += d; });
   await bridgeUp(child, () => out);
   const body = JSON.stringify({model: "claude-code", stream: true, messages: [{role: "user", content: "add it"}], tools: [{type: "function", function: {name: "add_annotation", parameters: {type: "object"}}}]});
@@ -541,7 +539,7 @@ test("bridge: trailing junk after the tool-call JSON (</parameter></invoke>) sti
 // is gonna happen" — a bad build wiped notes in his Untitled song).
 test("bridge: prose, then the tool-call JSON, then junk — the tool runs, the prose streams, the JSON does not (Terminal #149)", async t => {
   const {writeFileSync, chmodSync} = await import("node:fs");
-  const dir = mkdtempSync(path.join(tmpdir(), "nr-bridge-prose-"));
+  const dir = tempDir(t, "nr-bridge-prose-");
   const bin = path.join(dir, "fake-claude");
   const reply = 'Adding the section now.\n{"tool_call":{"name":"add_annotation","arguments":{"kind":"section","text":"Turn","bar":14,"end_bar":16}}}</parameter>\n</invoke>';
   writeFileSync(path.join(dir, "result.json"), JSON.stringify({type: "result", subtype: "success", result: reply, is_error: false, total_cost_usd: 0}) + "\n");
@@ -550,7 +548,7 @@ test("bridge: prose, then the tool-call JSON, then junk — the tool runs, the p
   const port = testPort();
   const child = spawn(process.execPath, [new URL("./helpers/run-bridge.mjs", import.meta.url).pathname, "--port", String(port), "--jobs-dir", path.join(dir, "jobs")],
     {env: {...process.env, CLAUDE_BIN: bin, BRIDGE_UPSTREAMS: "none=http://127.0.0.1:9"}, stdio: ["ignore", "pipe", "pipe"]});
-  t.after(() => { child.kill("SIGKILL"); rmSync(dir, {recursive: true, force: true, maxRetries: 10}); });
+  stopFirst(t, child);
   let out = ""; child.stdout.on("data", d => { out += d; }); child.stderr.on("data", d => { out += d; });
   await bridgeUp(child, () => out);
   const body = JSON.stringify({model: "claude-code", stream: true, messages: [{role: "user", content: "add it"}], tools: [{type: "function", function: {name: "add_annotation", parameters: {type: "object"}}}]});
@@ -569,10 +567,10 @@ test("bridge: prose, then the tool-call JSON, then junk — the tool runs, the p
 // is gonna happen" — a bad build wiped notes in his Untitled song).
 
 test("bridge: POST /v1/backup writes/lists/reads an off-device copy of a song's draft, skips a byte-identical write, 400s on a bad body, 404s an unknown file, 413s past the ~20MB cap", async t => {
-  const jobsDir = mkdtempSync(path.join(tmpdir(), "nr-bridge-backup-"));
+  const jobsDir = tempDir(t, "nr-bridge-backup-");
   const port = testPort();
   const {child} = await startBridge(["--no-claude", "--port", String(port), "--jobs-dir", jobsDir]);
-  t.after(() => { child.kill("SIGKILL"); rmSync(jobsDir, {recursive: true, force: true, maxRetries: 10}); });
+  stopFirst(t, child);
   const B = "http://127.0.0.1:" + port, H = {"content-type": "application/json"};
   const key = "albums/compositions/demo/backup-test.mid";
   const dirName = key.replace(/\//g, "__"); // same rule the bridge applies (sanitizeSongKey leaves every char of this key alone)
@@ -611,10 +609,10 @@ test("bridge: POST /v1/backup writes/lists/reads an off-device copy of a song's 
 });
 
 test("bridge: backup retention — newest 300 kept, but nothing younger than 7 days is ever pruned past that (2026-10-02)", async t => {
-  const jobsDir = mkdtempSync(path.join(tmpdir(), "nr-bridge-retain-"));
+  const jobsDir = tempDir(t, "nr-bridge-retain-");
   const port = testPort();
   const {child} = await startBridge(["--no-claude", "--port", String(port), "--jobs-dir", jobsDir]);
-  t.after(() => { child.kill("SIGKILL"); rmSync(jobsDir, {recursive: true, force: true, maxRetries: 10}); });
+  stopFirst(t, child);
   const B = "http://127.0.0.1:" + port, H = {"content-type": "application/json"};
   const key = "albums/compositions/demo/retain.mid";
   const dirName = key.replace(/\//g, "__");
@@ -633,10 +631,10 @@ test("bridge: backup retention — newest 300 kept, but nothing younger than 7 d
 });
 
 test('bridge: "Not now" — POST /v1/deploy {hold:true} blocks --deploy-wait until released; GET /v1/status carries deployHold (2026-10-02)', async t => {
-  const jobsDir = mkdtempSync(path.join(tmpdir(), "nr-bridge-hold-"));
+  const jobsDir = tempDir(t, "nr-bridge-hold-");
   const port = testPort();
   const {child} = await startBridge(["--no-claude", "--port", String(port), "--jobs-dir", jobsDir]);
-  t.after(() => { child.kill("SIGKILL"); rmSync(jobsDir, {recursive: true, force: true, maxRetries: 10}); });
+  stopFirst(t, child);
   const B = "http://127.0.0.1:" + port, H = {"content-type": "application/json"};
   await fetch(B + "/v1/deploy", {method: "POST", headers: H, body: JSON.stringify({hold: true})});
   const st1 = await (await fetch(B + "/v1/status")).json();
@@ -646,7 +644,7 @@ test('bridge: "Not now" — POST /v1/deploy {hold:true} blocks --deploy-wait unt
   let waitExited = false, waitCode = null;
   const waiter = spawn(process.execPath, [new URL("./helpers/run-bridge.mjs", import.meta.url).pathname, "--port", String(port), "--deploy-wait"], {stdio: ["ignore", "pipe", "pipe"]});
   waiter.on("exit", code => { waitExited = true; waitCode = code; });
-  t.after(() => { if (!waitExited) waiter.kill("SIGKILL"); });
+  stopFirst(t, () => { if (!waitExited) waiter.kill("SIGKILL"); });
   await sleep(2500); // one 2s poll cycle has had time to run
   assert.equal(waitExited, false, "still held — --deploy-wait must not have exited");
 
@@ -658,10 +656,10 @@ test('bridge: "Not now" — POST /v1/deploy {hold:true} blocks --deploy-wait unt
 });
 
 test("bridge: --deploy-wait also waits out a plain countdown with no hold, and exits immediately if the bridge is unreachable", async t => {
-  const jobsDir = mkdtempSync(path.join(tmpdir(), "nr-bridge-wait-"));
+  const jobsDir = tempDir(t, "nr-bridge-wait-");
   const port = testPort();
   const {child} = await startBridge(["--no-claude", "--port", String(port), "--jobs-dir", jobsDir]);
-  t.after(() => { child.kill("SIGKILL"); rmSync(jobsDir, {recursive: true, force: true, maxRetries: 10}); });
+  stopFirst(t, child);
   const H = {"content-type": "application/json"};
   const B = "http://127.0.0.1:" + port;
   await fetch(B + "/v1/deploy", {method: "POST", headers: H, body: JSON.stringify({inSec: 3})});
@@ -701,10 +699,10 @@ test("bridge: --deploy-wait also waits out a plain countdown with no hold, and e
 });
 
 test("bridge: a countdown names its app — --deploy-in --app guitar shows in ?app=guitar only; --deploy-wait --app guitar waits for it, --deploy-wait (chat) does not", async t => {
-  const jobsDir = mkdtempSync(path.join(tmpdir(), "nr-bridge-app-"));
+  const jobsDir = tempDir(t, "nr-bridge-app-");
   const port = testPort();
   const {child} = await startBridge(["--no-claude", "--port", String(port), "--jobs-dir", jobsDir]);
-  t.after(() => { child.kill("SIGKILL"); rmSync(jobsDir, {recursive: true, force: true, maxRetries: 10}); });
+  stopFirst(t, child);
   const B = "http://127.0.0.1:" + port, H = {"content-type": "application/json"}, cli = new URL("./helpers/run-bridge.mjs", import.meta.url).pathname;
   const warn = spawn(process.execPath, [cli, "--port", String(port), "--deploy-in", "3", "--app", "guitar"], {stdio: ["ignore", "pipe", "pipe"]});
   assert.equal(await new Promise(r => warn.on("exit", r)), 0);
@@ -717,13 +715,13 @@ test("bridge: a countdown names its app — --deploy-in --app guitar shows in ?a
   // The guitar's hold stands until it is lifted below, so a Blue Moon --deploy-wait that exits at all was not held by it
   // (read from the CLI, not the clock: a node start alone can take over a second on a loaded runner).
   const other = spawn(process.execPath, [cli, "--port", String(port), "--deploy-wait"], {stdio: ["ignore", "pipe", "pipe"]});
-  t.after(() => { try { other.kill("SIGKILL"); } catch { /* gone */ } });
+  stopFirst(t, () => { try { other.kill("SIGKILL"); } catch { /* gone */ } });
   const otherCode = await Promise.race([new Promise(r => other.on("exit", r)), new Promise(r => setTimeout(r, 30000, "still waiting after 30 s").unref())]);
   assert.equal(otherCode, 0, "Blue Moon's --deploy-wait is clear: the hold is the guitar's");
   let waitExited = false;
   const waiter = spawn(process.execPath, [cli, "--port", String(port), "--deploy-wait", "--app", "guitar"], {stdio: ["ignore", "pipe", "pipe"]});
   waiter.on("exit", () => { waitExited = true; });
-  t.after(() => { if (!waitExited) waiter.kill("SIGKILL"); });
+  stopFirst(t, () => { if (!waitExited) waiter.kill("SIGKILL"); });
   await sleep(2500);
   assert.equal(waitExited, false, "the guitar's --deploy-wait is held");
   await fetch(B + "/v1/deploy", {method: "POST", headers: H, body: JSON.stringify({hold: false, inSec: 0, app: "guitar"})});
@@ -735,9 +733,8 @@ test("bridge: a countdown names its app — --deploy-in --app guitar shows in ?a
 // ---- Front Desk (Fable amendments §E/§F, 2026-10-13): the shared session's queue, thread window, hand-offs, one-offs and archives
 
 async function plainBridge(t, extraEnv, extraArgs) {
-  const dir = mkdtempSync(path.join(tmpdir(), "nr-bridge-desk-"));
+  const dir = tempDir(t, "nr-bridge-desk-");
   const {port, out} = await startBridgeProc(t, {args: ["--jobs-dir", path.join(dir, "jobs"), ...(extraArgs || ["--no-claude"])], env: {BRIDGE_UPSTREAMS: "none=http://127.0.0.1:9", ...(extraEnv || {})}});
-  t.after(() => rmSync(dir, {recursive: true, force: true, maxRetries: 10})); // after the bridge's own kill (registered first)
   const B = "http://127.0.0.1:" + port, H = {"content-type": "application/json"};
   return {dir, port, B, H, state: path.join(dir, "jobs", "state"), out,
     post: (p, o, h) => fetch(B + p, {method: "POST", headers: {...H, ...(h || {})}, body: JSON.stringify(o)}).then(r => r.json()),
@@ -801,12 +798,11 @@ test("front desk: rows trimmed past 200 go to archive/<file>-YYYY-MM.jsonl, neve
 
 test("front desk: a completion carrying x-nr-desk makes the bridge itself write the one-off answer into the thread and mark the row answered", async t => {
   const {writeFileSync, chmodSync} = await import("node:fs");
-  const dir = mkdtempSync(path.join(tmpdir(), "nr-bridge-oneoff-"));
+  const dir = tempDir(t, "nr-bridge-oneoff-");
   const bin = path.join(dir, "fake-claude");
   writeFileSync(path.join(dir, "result.json"), JSON.stringify({type: "result", subtype: "success", result: "A quick answer from the bridge.", is_error: false, total_cost_usd: 0}) + "\n");
   writeFileSync(bin, `#!/bin/sh\n[ "$1" = "--version" ] && exit 0\ncat >/dev/null\ncat "${path.join(dir, "result.json")}"\n`);
   chmodSync(bin, 0o755);
-  t.after(() => rmSync(dir, {recursive: true, force: true, maxRetries: 10}));
   const b = await plainBridge(t, {CLAUDE_BIN: bin}, []);
   const row = await b.post("/v1/terminal", {app: "front-desk", src: "chat", label: "Terra · bar 12", text: "[Demo] hi"});
   assert.equal(row.live, false);
@@ -822,10 +818,10 @@ test("front desk: a completion carrying x-nr-desk makes the bridge itself write 
 // ---- Performance takes (2026-10-18): an app's recorded run, PUT one file at a time.
 
 async function takesBridge(t) {
-  const jobsDir = mkdtempSync(path.join(tmpdir(), "nr-bridge-takes-"));
+  const jobsDir = tempDir(t, "nr-bridge-takes-");
   const port = testPort();
   const {child} = await startBridge(["--no-claude", "--port", String(port), "--jobs-dir", jobsDir]);
-  t.after(() => { child.kill("SIGKILL"); rmSync(jobsDir, {recursive: true, force: true, maxRetries: 10}); });
+  stopFirst(t, child);
   return {B: "http://127.0.0.1:" + port, jobsDir};
 }
 
@@ -904,7 +900,7 @@ test("bridge: PUT /v1/takes same file twice is skipped; a different size is 409 
 
 async function oneAiBridge(t, extraArgs, env) { // a bridge whose claude is a stand-in that logs argv + env (args.log) and the prompt (prompt.log)
   const {writeFileSync, chmodSync} = await import("node:fs");
-  const dir = mkdtempSync(path.join(tmpdir(), "nr-bridge-oneai-"));
+  const dir = tempDir(t, "nr-bridge-oneai-");
   const argsLog = path.join(dir, "args.log"), promptLog = path.join(dir, "prompt.log"), bin = path.join(dir, "fake-claude");
   writeFileSync(bin, `#!/bin/sh
 [ "$1" = "--version" ] && exit 0
@@ -921,7 +917,6 @@ esac
 `);
   chmodSync(bin, 0o755);
   const b = await plainBridge(t, {CLAUDE_BIN: bin, ...(env || {})}, extraArgs || []);
-  t.after(() => rmSync(dir, {recursive: true, force: true, maxRetries: 10})); // after hooks run in order: the bridge is killed first
   const lines = () => existsSync(argsLog) ? readFileSync(argsLog, "utf8").trim().split("\n").filter(Boolean) : [];
   const prompts = () => existsSync(promptLog) ? readFileSync(promptLog, "utf8").split("\n-----END-----\n").filter(x => x.trim()) : [];
   return {...b, dir, lines, prompts, fake: (k, v) => writeFileSync(path.join(dir, k), v)};
@@ -1100,12 +1095,12 @@ test("one AI: POST /v1/ai-session — a second session gets 409 while the first 
 });
 
 test("one AI: a GRANT row passes through GET /v1/terminal untouched and draws no 'Claude has' note", async t => {
-  const jobsDir = mkdtempSync(path.join(tmpdir(), "nr-bridge-grant-"));
+  const jobsDir = tempDir(t, "nr-bridge-grant-");
   mkdirSync(path.join(jobsDir, "state"), {recursive: true});
   writeFileSync(path.join(jobsDir, "state", "terminal.json"), JSON.stringify({last: 7, msgs: [{id: 7, t: Date.now(), app: "guitar", kind: "grant", text: "the user allowed on the iPad: git push. Retry it exactly as before.", shot: null}]}));
   const port = testPort();
   const {child} = await startBridge(["--no-claude", "--port", String(port), "--jobs-dir", jobsDir]);
-  t.after(() => { child.kill("SIGKILL"); rmSync(jobsDir, {recursive: true, force: true, maxRetries: 10}); });
+  stopFirst(t, child);
   const B = "http://127.0.0.1:" + port;
   const r = await (await fetch(B + "/v1/terminal?since=0&app=guitar")).json();
   assert.deepEqual(r.msgs.map(m => [m.id, m.kind, m.app]), [[7, "grant", "guitar"]]);
@@ -1492,7 +1487,7 @@ test("ticks: a --say reply to an app marks its delivered, undone rows read; unde
 
 test("bridge: a resumed session Claude Code no longer has (cleaned up after 30 days) restarts the chat once instead of failing (#1195)", async t => {
   const {writeFileSync, readFileSync, existsSync, chmodSync} = await import("node:fs");
-  const dir = mkdtempSync(path.join(tmpdir(), "nr-bridge-lost-"));
+  const dir = tempDir(t, "nr-bridge-lost-");
   const argsLog = path.join(dir, "args.log"), bin = path.join(dir, "fake-claude");
   // the real CLI's shape, read off a live run: stderr says "No conversation found…" FIRST, then a
   // result line with is_error and an empty result — the stderr text is what the retry must see
@@ -1517,7 +1512,7 @@ esac
   const jobs = path.join(dir, "jobs");
   const child = spawn(process.execPath, [new URL("./helpers/run-bridge.mjs", import.meta.url).pathname, "--port", String(port), "--jobs-dir", jobs],
     {env: {...process.env, CLAUDE_BIN: bin, BRIDGE_UPSTREAMS: "none=http://127.0.0.1:9"}, stdio: ["ignore", "pipe", "pipe"]});
-  t.after(() => { child.kill("SIGKILL"); rmSync(dir, {recursive: true, force: true, maxRetries: 10}); });
+  stopFirst(t, child);
   let out = ""; child.stdout.on("data", d => { out += d; }); child.stderr.on("data", d => { out += d; });
   await bridgeUp(child, () => out);
   const base = "http://127.0.0.1:" + port;
@@ -1568,7 +1563,7 @@ test("shots (#1542): POST /v1/shot stores the picture, GET /v1/shots/<name> serv
 
 test("images (#1442): --say --image and --done --image upload, the note carries {id, w, h}, GET serves the bytes; bad ids and non-images refused", async t => {
   const b = await plainBridge(t);
-  const dir = mkdtempSync(path.join(tmpdir(), "nr-img-")); t.after(() => rmSync(dir, {recursive: true, force: true, maxRetries: 10}));
+  const dir = tempDir(t, "nr-img-");
   const small = path.join(dir, "small.png"), big = path.join(dir, "big.png");
   writeFileSync(small, pngOf(40, 30)); writeFileSync(big, pngOf(3000, 20));
   const cli = (...args) => new Promise(res => { const c = spawn(process.execPath, [new URL("./helpers/run-bridge.mjs", import.meta.url).pathname, "--port", String(b.port), ...args], {stdio: ["ignore", "pipe", "pipe"]}); let o = ""; c.stdout.on("data", d => { o += d; }); c.stderr.on("data", d => { o += d; }); c.on("exit", code => res({code, o})); });
@@ -1598,14 +1593,13 @@ test("images (#1442): --say --image and --done --image upload, the note carries 
 
 // ---- the ear's truth (#1753, docs/plans/2026-12-04-robust-watcher.md C and 8b)
 test("ear: the AI registration survives a bridge restart (ai-session.json), so the hooks still know the AI", async t => {
-  const dir = mkdtempSync(path.join(tmpdir(), "nr-bridge-ear-")), port = testPort();
-  t.after(() => rmSync(dir, {recursive: true, force: true, maxRetries: 10}));
+  const dir = tempDir(t, "nr-bridge-ear-"), port = testPort();
   const up = async () => { const c = spawn(process.execPath, [new URL("./helpers/run-bridge.mjs", import.meta.url).pathname, "--port", String(port), "--jobs-dir", path.join(dir, "jobs"), "--no-claude"], {env: {...process.env, BRIDGE_UPSTREAMS: "none=http://127.0.0.1:9"}, stdio: ["ignore", "pipe", "pipe"]}); let o = ""; c.stdout.on("data", d => { o += d; }); for (let i = 0; i < 80 && !/jobs:/.test(o); i++) await sleep(100); return c; };
   const B = "http://127.0.0.1:" + port;
   const a = await up();
   await fetch(B + "/v1/ai-session", {method: "POST", headers: {"content-type": "application/json"}, body: JSON.stringify({session: "sess-keep", terminal: "tab-9", pid: process.pid})});
   a.kill("SIGKILL"); await new Promise(r => a.on("exit", r));
-  const b = await up(); t.after(() => b.kill("SIGKILL"));
+  const b = await up(); stopFirst(t, b);
   const s = await (await fetch(B + "/v1/ai-session")).json();
   assert.equal(s.session, "sess-keep");
   assert.equal(s.aiState, "deaf", "alive (this pid), no ear, no hook since the restart: not listening — never 'offline' for a live session");
@@ -1613,8 +1607,7 @@ test("ear: the AI registration survives a bridge restart (ai-session.json), so t
 });
 
 test("ear: owed rows (an app's own message, past 60 s and never handed over, or handed over 10 min ago and unanswered), pending for B.2, the hook's hand-over (no ear stamp), shown once, --read", async t => {
-  const seenDir = mkdtempSync(path.join(tmpdir(), "nr-ear-seen-")), seen = path.join(seenDir, "term-seen-ai");
-  t.after(() => rmSync(seenDir, {recursive: true, force: true, maxRetries: 10}));
+  const seenDir = tempDir(t, "nr-ear-seen-"), seen = path.join(seenDir, "term-seen-ai");
   const b = await plainBridge(t, {BRIDGE_OWED_NEW_MS: "200", BRIDGE_OWED_PRINTED_MS: "500", BRIDGE_TERM_SEEN: seen});
   await fetch(b.B + "/v1/ai-session", {method: "POST", headers: b.H, body: JSON.stringify({session: "sess-1", pid: process.pid})});
   writeFileSync(seen, "0");
@@ -1650,8 +1643,7 @@ test("ear: owed rows (an app's own message, past 60 s and never handed over, or 
 // The real watcher is a zsh script: skipped like ear/watch.test.mjs where zsh, python3 or curl is missing.
 const haveWatcher = ["zsh", "python3"].every(x => spawnSync("sh", ["-c", "command -v " + x]).status === 0) && existsSync("/usr/bin/curl");
 test("ear: a cursor past the bridge's last row (a test run once wrote 21 on a bridge whose last was 13) never swallows messages: the real watcher prints the undelivered ones, says CURSOR RESET and sets it back to last", {skip: !haveWatcher && "needs zsh, python3 and curl"}, async t => {
-  const seenDir = mkdtempSync(path.join(tmpdir(), "nr-ear-ahead-")), seen = path.join(seenDir, "term-seen-ai");
-  t.after(() => rmSync(seenDir, {recursive: true, force: true, maxRetries: 10}));
+  const seenDir = tempDir(t, "nr-ear-ahead-"), seen = path.join(seenDir, "term-seen-ai");
   const b = await plainBridge(t, {BRIDGE_OWED_NEW_MS: "100", BRIDGE_TERM_SEEN: seen});
   const APPS = "chat";
   const r1 = await b.post("/v1/terminal", {text: "delivered already", app: "chat"});
@@ -1790,9 +1782,8 @@ test("browser lock: open (the default, home) is unchanged: preflight 204 with to
 // CLI) counts every call the bridge makes, --version included.
 const FAKE_CLAUDE_LOG = new URL("./helpers/fake-claude-log.sh", import.meta.url).pathname;
 async function helperCalls(t, env, args) {
-  const dir = mkdtempSync(path.join(tmpdir(), "nr-helper-off-")), log = path.join(dir, "calls.log");
+  const dir = tempDir(t, "nr-helper-off-"), log = path.join(dir, "calls.log");
   const b = await plainBridge(t, {CLAUDE_BIN: FAKE_CLAUDE_LOG, FAKE_CLAUDE_LOG: log, ...env}, args);
-  t.after(() => rmSync(dir, {recursive: true, force: true, maxRetries: 10})); // after hooks run in order: the bridge is killed first
   const post = (p, o, h) => fetch(b.B + p, {method: "POST", headers: {...b.H, ...(h || {})}, body: JSON.stringify(o)});
   await post("/v1/terminal", {app: "chat", text: "what does the README say?"});
   await post("/v1/terminal", {app: "front-desk", src: "chat", text: "[Chat] a front desk question"});
@@ -1833,11 +1824,11 @@ import crypto from "node:crypto";
 import {testPort} from "./helpers/port.mjs";
 import {profileFree} from "./helpers/profile-free.mjs";
 function changesBridge(t, env = {}) {
-  const jobs = mkdtempSync(path.join(tmpdir(), "nr-changes-")), port = testPort();
+  const jobs = tempDir(t, "nr-changes-"), port = testPort();
   return new Promise((resolve, reject) => {
     const child = spawn(process.execPath, [new URL("./helpers/run-bridge.mjs", import.meta.url).pathname, "--no-claude", "--port", String(port), "--jobs-dir", jobs], {stdio: ["ignore", "pipe", "pipe"], env: {...process.env, ...env}});
     const B = {port, base: "http://127.0.0.1:" + port, jobs, state: path.join(jobs, "state"), out: ""};
-    t.after(() => { child.kill("SIGKILL"); rmSync(jobs, {recursive: true, force: true, maxRetries: 10}); });
+    stopFirst(t, child);
     child.stdout.on("data", d => { B.out += d; if (/jobs:/.test(B.out)) resolve(B); });
     child.stderr.on("data", d => { B.out += d; });
     child.on("exit", code => reject(new Error("bridge exited " + code + "\n" + B.out)));
@@ -1943,7 +1934,7 @@ test("bridge changes privacy: the sentinel word is only in changes.json and GET 
   const seen = [], h2 = http2.createServer();
   h2.on("stream", (stream, headers) => { let body = ""; stream.on("data", c => { body += c; }); stream.on("end", () => { seen.push({headers, body}); stream.respond({":status": 200}); stream.end(""); }); });
   await new Promise(r => h2.listen(0, "127.0.0.1", r)); t.after(() => h2.close());
-  const apnsDir = mkdtempSync(path.join(tmpdir(), "nr-changes-apns-")); t.after(() => rmSync(apnsDir, {recursive: true, force: true, maxRetries: 10}));
+  const apnsDir = tempDir(t, "nr-changes-apns-");
   const {privateKey} = crypto.generateKeyPairSync("ec", {namedCurve: "P-256"});
   writeFileSync(path.join(apnsDir, "AuthKey_KEY1234567.p8"), privateKey.export({type: "pkcs8", format: "pem"}));
   writeFileSync(path.join(apnsDir, "config.json"), JSON.stringify({keyId: "KEY1234567", teamId: "TEAM123456"}));
@@ -2246,7 +2237,7 @@ test("bridge change filters privacy: the ignored name only where the filters liv
   const seen = [], h2 = http2.createServer();
   h2.on("stream", (stream, headers) => { let body = ""; stream.on("data", c => { body += c; }); stream.on("end", () => { seen.push({headers, body}); stream.respond({":status": 200}); stream.end(""); }); });
   await new Promise(r => h2.listen(0, "127.0.0.1", r)); t.after(() => h2.close());
-  const apnsDir = mkdtempSync(path.join(tmpdir(), "nr-filters-apns-")); t.after(() => rmSync(apnsDir, {recursive: true, force: true, maxRetries: 10}));
+  const apnsDir = tempDir(t, "nr-filters-apns-");
   const {privateKey} = crypto.generateKeyPairSync("ec", {namedCurve: "P-256"});
   writeFileSync(path.join(apnsDir, "AuthKey_KEY1234567.p8"), privateKey.export({type: "pkcs8", format: "pem"}));
   writeFileSync(path.join(apnsDir, "config.json"), JSON.stringify({keyId: "KEY1234567", teamId: "TEAM123456"}));
@@ -2257,7 +2248,7 @@ test("bridge change filters privacy: the ignored name only where the filters liv
   assert.equal((await changesCli(B.port, "--change-filters", "--ignore-add", "repo-" + S1)).code, 0);
   const row = k => ({id: "repo-" + S1 + "!" + k, title: "Title " + S2, state: "open", url: "https://forge.example/" + S2 + "/" + k, repo: "repo-" + S1, source: "src-" + S2, target: "tgt-" + S2,
     author: "author-" + S2, pipeline: "failed", role: "review", comments: {open: 1, total: 1, latest: [{author: "a-" + S2, text: "text " + S2, where: "file-" + S2 + ":1"}]}});
-  const dir = mkdtempSync(path.join(tmpdir(), "nr-filters-sync-")); t.after(() => rmSync(dir, {recursive: true, force: true, maxRetries: 10}));
+  const dir = tempDir(t, "nr-filters-sync-");
   writeFileSync(path.join(dir, "rows.json"), JSON.stringify({changes: [row(1), row(2), {...row(3), state: "bad-" + S2}], skipped: {repo: 4}}));
   const sync = await changesCli(B.port, "--change-sync-file", path.join(dir, "rows.json"));
   assert.equal(sync.code, 0, sync.out); assert.ok(!sync.out.includes(S2), "the CLI's answer: counts only"); assert.match(sync.out, /0 of 3 changes written, 3 not stored/);

@@ -7,12 +7,12 @@ import {mkdtempSync, mkdirSync, writeFileSync, rmSync, utimesSync, realpathSync,
 import {tmpdir} from "node:os";
 import path from "node:path";
 import {agentsAuto, agentsSweep, agentsLoad, agentsSave, AGENT_TASK_OWNER_QUIET_MS, AGENTS_FINISHED_HOT, WHY} from "../bridge/agents.mjs";
+import {tempDir} from "./helpers/temp.mjs";
 
-const BASE = realpathSync(mkdtempSync(path.join(tmpdir(), "nr-owner-")));
+const BASE = realpathSync(tempDir(test, "nr-owner-"));
 process.env.BRIDGE_TASKS_BASE = BASE;
 const DIR = path.join(BASE, "-proj", "s1", "tasks");
 mkdirSync(DIR, {recursive: true});
-test.after(() => rmSync(BASE, {recursive: true, force: true}));
 const FIX = JSON.parse(readFileSync(new URL("./fixtures/owner-ended.json", import.meta.url), "utf8"));
 const MIN = 60 * 1000;
 let T = 80_000_000;

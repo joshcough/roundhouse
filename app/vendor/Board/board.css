@@ -15,6 +15,12 @@
 * { box-sizing: border-box; }
 html, body { margin: 0; height: 100%; background: var(--bg); color: var(--text); font: 14px/1.4 var(--sans); }
 button, input, textarea { font: inherit; color: inherit; }
+/* To-do #410 (msg #585): on a phone or iPad, WebKit zooms the whole page in when a text field under 16 px gets focus,
+   so the message box ran off the right edge and Send was cut off. On a touch screen every text field is at least 16 px
+   (!important: one floor for every field, whatever its own rule says). The viewport still lets him pinch-zoom. */
+@media (pointer: coarse) {
+  textarea, select, input:not([type=checkbox], [type=radio], [type=file], [type=range], [type=button], [type=submit]) { font-size: max(16px, 1em) !important; }
+}
 a { color: var(--accent); }
 .mono { font-family: var(--mono); font-size: 12px; }
 .dim { color: var(--dim); }
@@ -217,6 +223,7 @@ button.group { cursor: pointer; }
 .details ol.agent-steps li .tick { display: inline-block; width: 1.2em; color: var(--dim); }
 .details ol.agent-steps li.done { color: var(--dim); }
 .details ol.agent-steps li.done .tick { color: var(--ok); }
+.details ol.agent-steps li.missed .tick, .details ol.agent-steps li.missed .missed-tag { color: var(--warn); } /* done, never ticked: "not reported" (msgs #761-#762) */
 .row .meta .quiet { color: var(--warn); } /* quiet 15 min or more: the time a stale claim has been sitting */
 .icon { width: 16px; text-align: center; flex: none; }
 .tone-green { color: var(--ok); } .tone-orange { color: var(--warn); } .tone-red { color: var(--bad); }
@@ -772,3 +779,10 @@ button.attach:disabled { opacity: .5; cursor: default; }
 .same-wait { margin: .25em 0 0 1.2em; padding: 0; font-size: 12px; }
 .same-wait li { margin: .15em 0; }
 .row.job.folded:not(.open) .row-head .title { white-space: normal; overflow: visible; }
+/* msg #806: an agent's Job rows fold into one line under it; the chevron chip on its card folds and unfolds them */
+.row-head > .jobs-chev { color: var(--dim); white-space: nowrap; cursor: pointer; align-self: center; }
+.row-head > .jobs-chev:hover { color: var(--text); border-color: var(--accent); }
+button.row.jobs-folded { display: flex; align-items: baseline; gap: 8px; width: auto; text-align: left; font: inherit; color: var(--dim); cursor: pointer; padding: 6px 12px 6px .6em; }
+button.row.jobs-folded:hover { color: var(--text); }
+button.row.jobs-folded .title { flex: 1 1 0; min-width: 0; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; font-size: 13px; }
+@media (pointer: coarse) { .row-head > .jobs-chev { min-height: 44px; padding: 0 12px; } button.row.jobs-folded { min-height: 44px; align-items: center; } }

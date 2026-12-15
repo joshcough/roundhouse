@@ -399,67 +399,88 @@ struct TodosPanel: View {
         VStack(alignment: .leading, spacing: 6) {
             HStack(alignment: .top, spacing: 4) {
                 tick(t)
-                VStack(alignment: .leading, spacing: 3) {
-                    HStack(alignment: .firstTextBaseline, spacing: 6) {
-                        if let n = store.step(t, in: store.tab) {
-                            Text("\(n)").font(.caption.weight(.bold)).monospacedDigit()
-                                .foregroundStyle(.white)
-                                .frame(minWidth: 20, minHeight: 20)
-                                .background(theme.accent ?? .accentColor, in: Circle())
-                                .accessibilityLabel("Step \(n)")
-                                .accessibilityIdentifier(TodosID.step(t.id))
-                        }
-                        Text(t.title).scaledFont(size: 15, weight: .semibold)
-                            .strikethrough(t.done, color: dim)
-                            .foregroundStyle(t.done || t.isBlocked ? dim : (theme.text ?? .primary))
-                            .lineLimit(open ? nil : 2).fixedSize(horizontal: false, vertical: true)
-                            .multilineTextAlignment(.leading)
-                        Spacer(minLength: 4)
-                        // every row opens (#1999): its detail, or what is known about where it came from
-                        Image(systemName: !wide ? "chevron.right" : open ? "chevron.up" : "chevron.down").font(.system(size: 11, weight: .semibold)).foregroundStyle(dim)
-                    }
-                    tags(t)
-                    if let c = t.closesLine {
-                        Text(c).font(.caption).foregroundStyle(dim).fixedSize(horizontal: false, vertical: true)
-                            .accessibilityIdentifier(TodosID.closes(t.id))
-                    }
-                }
-                .padding(.top, 10)
-                .frame(maxWidth: .infinity, alignment: .leading)
-                .contentShape(Rectangle())
-                .onTapGesture { if wide { store.setExpanded(t.id, !open) } else { store.sheetRow = t.id } }
-                .contextMenu {
-                    if let onAsk = store.onAsk {
-                        Button { onAsk(t); if !wide { store.isOpen = false } } label: { Label("Reply", systemImage: "arrowshape.turn.up.left") }
-                            .accessibilityIdentifier(TodosID.askAbout)
-                    }
-                    if t.isBlocked {
-                        Button { Task { await store.act(.unblock, t.id) } } label: { Label("Move to ready", systemImage: "arrow.up.to.line") }
-                            .accessibilityIdentifier(TodosID.moveToReady)
-                    }
-                    if t.isOpenItem && t.handActions.contains("foryou") {
-                        Button { Task { await store.act(.foryou, t.id) } } label: { Label("Move to For you", systemImage: "arrow.up.circle") }
-                            .accessibilityIdentifier(TodosID.moveToYou)
-                    }
-                    if t.handActions.contains("delete") {
-                        Button(role: .destructive) { Task { await store.act(.delete, t.id) } } label: { Label("Delete", systemImage: "trash") }
-                            .accessibilityIdentifier(TodosID.delete)
-                    }
-                }
-                .accessibilityElement(children: .combine)
-                .accessibilityIdentifier(TodosID.row(t.id))
-                .accessibilityValue(wide ? (open ? "expanded" : "collapsed") : (store.sheetRow == t.id ? "expanded" : "collapsed"))
-                .accessibilityAddTraits(.isButton)
-                .accessibilityAction(named: "Reply") { store.onAsk?(t) }
-                .accessibilityAction(named: "Move to ready") { if t.isBlocked { Task { await store.act(.unblock, t.id) } } }
-                .accessibilityAction(named: "Move to For you") { if t.isOpenItem && t.handActions.contains("foryou") { Task { await store.act(.foryou, t.id) } } }
-                .accessibilityAction(named: "Delete") { if t.handActions.contains("delete") { Task { await store.act(.delete, t.id) } } }
+                rowMain(t, open: open)
             }
             if t.isBlocked { waitsLine(t) }
             else if !t.done && !t.blocks.isEmpty { unblocksLine(t) }
             if wide && open { TodoDetailView(store: store, t: t, wide: true).padding(.leading, Self.indent + 10) }
         }
         .padding(.trailing, 14).padding(.bottom, 10)
+    }
+
+    /// The row's step number in the accent circle.
+    private func stepBadge(_ t: TodoItem, _ n: Int) -> some View {
+        Text("\(n)").font(.caption.weight(.bold)).monospacedDigit()
+            .foregroundStyle(.white)
+            .frame(minWidth: 20, minHeight: 20)
+            .background(theme.accent ?? .accentColor, in: Circle())
+            .accessibilityLabel("Step \(n)")
+            .accessibilityIdentifier(TodosID.step(t.id))
+    }
+
+    /// The row's top line: step, title, chevron.
+    private func rowTitle(_ t: TodoItem, open: Bool) -> some View {
+        let color: Color = t.done || t.isBlocked ? dim : (theme.text ?? .primary)
+        let chevron: String = !wide ? "chevron.right" : open ? "chevron.up" : "chevron.down"
+        return HStack(alignment: .firstTextBaseline, spacing: 6) {
+            if let n = store.step(t, in: store.tab) { stepBadge(t, n) }
+            Text(t.title).scaledFont(size: 15, weight: .semibold)
+                .strikethrough(t.done, color: dim)
+                .foregroundStyle(color)
+                .lineLimit(open ? nil : 2).fixedSize(horizontal: false, vertical: true)
+                .multilineTextAlignment(.leading)
+            Spacer(minLength: 4)
+            // every row opens (#1999): its detail, or what is known about where it came from
+            Image(systemName: chevron).font(.system(size: 11, weight: .semibold)).foregroundStyle(dim)
+        }
+    }
+
+    /// The row's long-press menu.
+    @ViewBuilder private func rowMenu(_ t: TodoItem) -> some View {
+        if let onAsk = store.onAsk {
+            Button { onAsk(t); if !wide { store.isOpen = false } } label: { Label("Reply", systemImage: "arrowshape.turn.up.left") }
+                .accessibilityIdentifier(TodosID.askAbout)
+        }
+        if t.isBlocked {
+            Button { Task { await store.act(.unblock, t.id) } } label: { Label("Move to ready", systemImage: "arrow.up.to.line") }
+                .accessibilityIdentifier(TodosID.moveToReady)
+        }
+        if t.isOpenItem && t.handActions.contains("foryou") {
+            Button { Task { await store.act(.foryou, t.id) } } label: { Label("Move to For you", systemImage: "arrow.up.circle") }
+                .accessibilityIdentifier(TodosID.moveToYou)
+        }
+        if t.handActions.contains("delete") {
+            Button(role: .destructive) { Task { await store.act(.delete, t.id) } } label: { Label("Delete", systemImage: "trash") }
+                .accessibilityIdentifier(TodosID.delete)
+        }
+    }
+
+    /// The row's text block: title line, tags, the "closes" line; tap opens it.
+    private func rowMain(_ t: TodoItem, open: Bool) -> some View {
+        let shown: Bool = wide ? open : store.sheetRow == t.id
+        let canForYou: Bool = t.isOpenItem && t.handActions.contains("foryou")
+        let canDelete: Bool = t.handActions.contains("delete")
+        return VStack(alignment: .leading, spacing: 3) {
+            rowTitle(t, open: open)
+            tags(t)
+            if let c = t.closesLine {
+                Text(c).font(.caption).foregroundStyle(dim).fixedSize(horizontal: false, vertical: true)
+                    .accessibilityIdentifier(TodosID.closes(t.id))
+            }
+        }
+        .padding(.top, 10)
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .contentShape(Rectangle())
+        .onTapGesture { if wide { store.setExpanded(t.id, !open) } else { store.sheetRow = t.id } }
+        .contextMenu { rowMenu(t) }
+        .accessibilityElement(children: .combine)
+        .accessibilityIdentifier(TodosID.row(t.id))
+        .accessibilityValue(shown ? "expanded" : "collapsed")
+        .accessibilityAddTraits(.isButton)
+        .accessibilityAction(named: "Reply") { store.onAsk?(t) }
+        .accessibilityAction(named: "Move to ready") { if t.isBlocked { Task { await store.act(.unblock, t.id) } } }
+        .accessibilityAction(named: "Move to For you") { if canForYou { Task { await store.act(.foryou, t.id) } } }
+        .accessibilityAction(named: "Delete") { if canDelete { Task { await store.act(.delete, t.id) } } }
     }
 
     /// A blocked row's "waits on" line (#1953): one chip per wait, 34 pt (at least 32 pt on screen). A to-do chip opens that row (its tab, open,

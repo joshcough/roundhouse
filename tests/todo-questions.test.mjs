@@ -5,13 +5,12 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import {spawn} from "node:child_process";
-import {mkdtempSync, rmSync} from "node:fs";
-import {tmpdir} from "node:os";
 import path from "node:path";
-import {todosAdd, todosAct, todosView, todosText, todosSync, todosQuestionCards, todosNoteQuestions, todosQuestionsAnswered, todosQuestionsExpire, noteQuestions, noteQuestion, noteQuestionsFull, questionContext, questionRefusal, questionNote, QUESTION_CONTEXT_MAX, questionOutcome, TODOS_OPEN_MAX, TODOS_DONE_MAX, TODO_QUESTION_NOTE_MAX, TODO_QUESTION_CARDS_MAX, TODO_QUESTION_DONE_MAX} from "../bridge/todos.mjs";
+import {todosAdd, todosAct, todosView, todosText, todosSync, todosQuestionCards, todosNoteQuestions, todosQuestionsAnswered, todosQuestionsExpire, noteQuestions, noteQuestion, noteQuestionsFull, questionContext, questionRefusal, questionNote, QUESTION_CONTEXT_MAX, questionOutcome, TODOS_OPEN_MAX, TODOS_DONE_MAX, TODO_QUESTION_NOTE_MAX, TODO_QUESTION_CARDS_MAX, TODO_QUESTION_DONE_MAX, questionReopenable} from "../bridge/todos.mjs";
 import {testPort} from "./helpers/port.mjs";
 import {BRIDGE_START_MS} from "./helpers/bridge-proc.mjs";
 import {pairedApp} from "./helpers/app-key.mjs";
+import {stopFirst, tempDir} from "./helpers/temp.mjs";
 
 const RUN = new URL("./helpers/run-bridge.mjs", import.meta.url).pathname;
 const box = () => ({last: 0, next: 0, todos: []});
@@ -71,21 +70,25 @@ test("card rows: hand actions are refused; --todo-list says [question]; not coun
   assert.doesNotThrow(() => todosSync(c, {source: "issue", repos: ["o/r"], rows: [{ext: "issue:github:o/r#1", title: "x", repo: "o/r"}]}, 2), "question rows never block a sync");
 });
 
-test("todosNoteQuestions: a row per line; the same words again point at the newer note; past 50 the oldest go; a reply ticks", () => {
+test("todosNoteQuestions: a row per line; the same words again point at the newer note; past 50 the oldest go; only an option pick ticks", () => {
   const b = box();
-  const r = todosNoteQuestions(b, {id: 7, app: "chat", text: "done\nQUESTION: ship it?\nQUESTION: which icon?"}, 1);
+  const r = todosNoteQuestions(b, {id: 7, app: "chat", text: "done\nQUESTION: ship it? Options: yes (recommended) | no\nQUESTION: which icon? Options: red | blue (recommended)"}, 1);
   assert.deepEqual(r.added, [1, 2]);
-  assert.deepEqual(b.todos.map(t => [t.ext, t.note, t.title, t.app, t.ask]), [["question:note:7:0", 7, "ship it?", "chat", undefined], ["question:note:7:1", 7, "which icon?", "chat", undefined]]);
-  assert.deepEqual(todosNoteQuestions(b, {id: 7, app: "chat", text: "QUESTION: ship it?"}, 2), {added: [], updated: [], removed: []}, "the same note again: nothing");
-  assert.deepEqual(todosNoteQuestions(b, {id: 9, app: "chat", text: "QUESTION: ship it?"}, 3).updated, [1], "asked again: the open row points at note 9");
+  assert.deepEqual(b.todos.map(t => [t.ext, t.note, t.title, t.app, t.ask]), [["question:note:7:0", 7, "ship it? Options: yes (recommended) | no", "chat", undefined], ["question:note:7:1", 7, "which icon? Options: red | blue (recommended)", "chat", undefined]]);
+  assert.deepEqual(todosNoteQuestions(b, {id: 7, app: "chat", text: "QUESTION: ship it? Options: yes (recommended) | no"}, 2), {added: [], updated: [], removed: []}, "the same note again: nothing");
+  assert.deepEqual(todosNoteQuestions(b, {id: 9, app: "chat", text: "QUESTION: ship it? Options: yes (recommended) | no"}, 3).updated, [1], "asked again: the open row points at note 9");
   assert.equal(b.todos.find(t => t.id === 1).note, 9);
-  assert.deepEqual(todosNoteQuestions(b, {id: 10, app: "other", text: "QUESTION: ship it?"}, 4).added, [3], "another app: its own row");
-  assert.deepEqual(todosQuestionsAnswered(b, {note: 7}, 5), [2], "a reply to note 7: its rows (row 1 now belongs to note 9)");
-  assert.deepEqual([b.todos.find(t => t.id === 2).doneNote, b.todos.find(t => t.id === 2).outcome], ["Answered in the chat", "answered"]);
-  assert.deepEqual(todosQuestionsAnswered(b, {todo: 1}, 6), [1], "a reply on the row");
+  assert.deepEqual(todosNoteQuestions(b, {id: 10, app: "other", text: "QUESTION: ship it? Options: yes (recommended) | no"}, 4).added, [3], "another app: its own row");
+  assert.deepEqual(todosQuestionsAnswered(b, {note: 7}, 5), [], "to-do #683: a reply with no words picks nothing");
+  assert.deepEqual(todosQuestionsAnswered(b, {note: 7}, 5, "hmm, not sure, tell me more about blue"), [], "to-do #683: a reply that is not an option only links to the row");
+  assert.deepEqual(todosQuestionsAnswered(b, {note: 7}, 5, "  Blue (Recommended) "), [2], "a pick on note 7: its row with that option (row 1 now belongs to note 9)");
+  assert.deepEqual([b.todos.find(t => t.id === 2).doneNote, b.todos.find(t => t.id === 2).outcome, b.todos.find(t => t.id === 2).picked], ["Answered: blue", "answered", "blue"]);
+  assert.deepEqual(todosQuestionsAnswered(b, {todo: 1}, 6, "why do you ask?"), [], "to-do #683: a reply on the row is not its answer");
+  assert.equal(b.todos.find(t => t.id === 1).done, false);
+  assert.deepEqual(todosQuestionsAnswered(b, {todo: 1}, 6, "yes"), [1], "an option picked on the row");
   todosQuestionCards(b, [card("card-aaaaaa")], 7);
-  assert.deepEqual(todosQuestionsAnswered(b, {todo: 4}, 8), [], "a card row is never ticked by a chat reply");
-  assert.deepEqual(todosQuestionsAnswered(b, {todo: 3}, 8), [3]);
+  assert.deepEqual(todosQuestionsAnswered(b, {todo: 4}, 8, "main"), [], "a card row is never ticked by a chat reply");
+  assert.deepEqual(todosQuestionsAnswered(b, {todo: 3}, 8, "no"), [3]);
   assert.doesNotThrow(() => todosAct(b, 3, "undo", 9), "a note row may be un-ticked by hand");
   assert.equal(b.todos.find(t => t.id === 3).outcome, undefined, "un-ticked: its status goes");
   const c = box();
@@ -143,7 +146,7 @@ test("noteQuestion: the bracket, Options:, defaults and expiry", () => {
   assert.deepEqual(noteQuestions("QUESTION: a? [default: x]\nQUESTION: b?"), ["a?", "b?"]);
 });
 
-test("note rows carry expiresAt/default; expiry ticks once with what Claude went with; a late reply answers it; undo clears expiry", () => {
+test("note rows carry expiresAt/default; expiry ticks once with what Claude went with; a late pick answers it; undo clears expiry", () => {
   const b = box();
   todosNoteQuestions(b, {id: 7, app: "chat", text: "QUESTION: Merge now? [default: wait; expires: 30m]\nQUESTION: Icon? Options: red | blue\nQUESTION: Ship? [expires: never]"}, 1000);
   const [m, i, s] = b.todos;
@@ -153,8 +156,10 @@ test("note rows carry expiresAt/default; expiry ticks once with what Claude went
   assert.deepEqual([m.done, m.outcome, m.doneNote, m.doneBy], [true, "timed out", "Claude went with: wait", "source"]);
   assert.deepEqual(todosQuestionsExpire(b, 1e12).map(x => x.id), [i.id], "once only; never-expiring rows stay");
   assert.equal(s.done, false);
-  assert.deepEqual(todosQuestionsAnswered(b, {todo: m.id}, 5e12), [m.id], "his late reply turns it into his answer");
-  assert.deepEqual([m.outcome, m.doneNote], ["answered", "Answered in the chat (after: Claude went with: wait)"]);
+  assert.deepEqual(todosQuestionsAnswered(b, {todo: i.id}, 5e12, "what does blue look like?"), [], "to-do #683: a late reply that picks nothing leaves it timed out");
+  assert.equal(i.outcome, "timed out");
+  assert.deepEqual(todosQuestionsAnswered(b, {todo: i.id}, 5e12, "blue"), [i.id], "his late pick turns it into his answer");
+  assert.deepEqual([i.outcome, i.doneNote], ["answered", "Answered: blue (after: Claude went with: red)"]);
   todosAct(b, i.id, "undo", 6e12);
   assert.deepEqual([i.done, i.expiresAt, i.outcome], [false, undefined, undefined], "his un-tick: open, no expiry");
   assert.deepEqual(todosQuestionsExpire(b, 9e12), []);
@@ -277,11 +282,11 @@ test("questionNote: every field is checked and a bad one names itself; a good on
 
 // ---------------------------------------------------------------- a real bridge
 function startBridge(t, env = {}) {
-  const jobs = mkdtempSync(path.join(tmpdir(), "nr-todoq-")), port = testPort();
+  const jobs = tempDir(t, "nr-todoq-"), port = testPort();
   return new Promise((resolve, reject) => {
     const child = spawn(process.execPath, [RUN, "--no-claude", "--port", String(port), "--jobs-dir", jobs], {stdio: ["ignore", "pipe", "pipe"], env: {...process.env, BRIDGE_DECIDE_ADDR: "", ...env}});
     let out = "";
-    t.after(() => { child.kill("SIGKILL"); rmSync(jobs, {recursive: true, force: true, maxRetries: 10}); });
+    stopFirst(t, child);
     child.stdout.on("data", d => { out += d; if (/jobs:/.test(out)) resolve({port, base: "http://127.0.0.1:" + port, jobs}); });
     child.stderr.on("data", d => { out += d; });
     child.on("exit", code => reject(new Error("bridge exited " + code + "\n" + out)));
@@ -320,24 +325,77 @@ test("bridge: a withdrawn question card's row moves to Done, saying so", async t
   assert.match(rows[0].doneNote, /^Withdrawn/);
 });
 
-test("bridge: a --say note's QUESTION: lines are rows; his reply from an app ticks them; the CLI cannot", async t => {
+test("bridge: a --say note's QUESTION: lines are rows; his option pick from an app ticks them; a plain reply or the CLI cannot", async t => {
   const B = await startBridge(t);
-  const n = (await call(B, "POST", "/v1/inbox", {text: "built it\nQUESTION: ship it?\nQUESTION: which icon?", app: "chat"})).body;
+  const n = (await call(B, "POST", "/v1/inbox", {text: "built it\nQUESTION: ship it? Options: yes ship (recommended) | wait\nQUESTION: which icon? Options: the blue one (recommended) | red", app: "chat"})).body;
   let rows = await qrows(B);
-  assert.deepEqual(rows.map(r => [r.title, r.note]).sort(), [["ship it?", n.id], ["which icon?", n.id]]);
-  const one = rows.find(r => r.title === "which icon?");
+  assert.deepEqual(rows.map(r => [r.title.replace(/ Options:.*/, ""), r.note]).sort(), [["ship it?", n.id], ["which icon?", n.id]]);
+  const one = rows.find(r => r.title.startsWith("which icon?"));
   assert.equal((await call(B, "POST", "/v1/todos/" + one.id + "/action", {action: "done"})).status, 403, "the CLI's --todo-done is not his tap");
   await call(B, "POST", "/v1/terminal", {text: "the blue one", app: "chat", replyTo: {kind: "note", id: n.id}}); // no x-nr-app: a local process, not his app
   assert.equal((await qrows(B)).filter(r => !r.done).length, 2, "a send without an app's header ticks nothing");
   await call(B, "POST", "/v1/terminal", {text: "the blue one", app: "chat", replyTo: {kind: "todo", id: one.id}}, {"x-nr-app": "chat", "x-nr-device": "ipad-1"});
   assert.equal((await qrows(B)).filter(r => !r.done).length, 2, "an app's headers without its key tick nothing");
   const APP = pairedApp(path.join(B.jobs, "state"));
+  await call(B, "POST", "/v1/terminal", {text: "is blue the one on the left?", app: "chat", replyTo: {kind: "todo", id: one.id}}, APP);
+  assert.equal((await qrows(B)).filter(r => !r.done).length, 2, "to-do #683: his reply on the row that picks no option only links to it");
   await call(B, "POST", "/v1/terminal", {text: "the blue one", app: "chat", replyTo: {kind: "todo", id: one.id}}, APP);
   rows = await qrows(B);
-  assert.equal(rows.find(r => r.id === one.id).done, true);
-  assert.equal(rows.find(r => r.title === "ship it?").done, false, "a reply on one row ticks that row only");
+  assert.deepEqual([rows.find(r => r.id === one.id).done, rows.find(r => r.id === one.id).doneNote], [true, "Answered: the blue one"]);
+  assert.equal(rows.find(r => r.title.startsWith("ship it?")).done, false, "a pick on one row ticks that row only");
   await call(B, "POST", "/v1/terminal", {text: "yes ship", app: "chat", replyTo: {kind: "note", id: n.id}}, APP);
-  assert.equal((await qrows(B)).filter(r => !r.done).length, 0, "a reply to the note answers its questions");
+  assert.equal((await qrows(B)).filter(r => !r.done).length, 0, "a pick on the note answers its question with that option");
+});
+
+test("bridge: to-do #683: a reply on a row (and --done on that reply) never closes it; the coordinator reopens a question row nothing of his closed", async t => {
+  const B = await startBridge(t);
+  const APP = pairedApp(path.join(B.jobs, "state"));
+  const asked = await call(B, "POST", "/v1/questions", {...ASK, app: "chat"}); // bridge.mjs --ask
+  assert.equal(asked.status, 200, JSON.stringify(asked.body));
+  const q = asked.body.todo.id;
+  const plain = (await call(B, "POST", "/v1/todos", {title: "Sign in to Xcode", kind: "for-you", detail: "why + steps"})).body.todo.id;
+  const tasks = (await call(B, "POST", "/v1/todos", {title: "Fix the login", kind: "for-claude", detail: "why + steps"})).body.todo.id;
+  const row = async id => (await call(B, "GET", "/v1/todos")).body.todos.find(x => x.id === id);
+  for (const id of [q, plain, tasks]) {
+    const m = (await call(B, "POST", "/v1/terminal", {text: "what about the other way? and the tests?", app: "chat", replyTo: {kind: "todo", id}}, APP)).body;
+    assert.equal(m.replyTo.id, id, "the reply is linked to #" + id);
+    assert.equal((await row(id)).done, false, "his reply leaves #" + id + " open");
+    const d = await call(B, "POST", "/v1/terminal/done", {id: m.id, text: "Looking into it."}); // the coordinator's --done on his reply
+    assert.equal(d.status, 200);
+    assert.equal((await row(id)).done, false, "--done on his reply leaves #" + id + " open");
+  }
+  await call(B, "POST", "/v1/terminal", {text: "retry loop", app: "chat", replyTo: {kind: "todo", id: q}}, APP); // the option pick
+  assert.deepEqual([(await row(q)).done, (await row(q)).outcome, (await row(q)).doneNote], [true, "answered", "Answered: retry loop"]);
+  const undo = await call(B, "POST", "/v1/todos/" + q + "/action", {action: "undo"});
+  assert.equal(undo.status, 403, "his own pick: the CLI's --todo-undo is refused");
+  assert.equal((await row(q)).done, true);
+  const q2 = (await call(B, "POST", "/v1/questions", {...ASK, text: "Which fix now?", app: "chat"})).body.todo.id;
+  assert.equal((await call(B, "POST", "/v1/todos/" + q2 + "/action", {action: "decide", decided: "went with retry loop"})).status, 200);
+  assert.equal((await call(B, "POST", "/v1/todos/" + q2 + "/action", {action: "undo"}, APP)).status, 200, "his tap may un-tick it too");
+  assert.equal((await call(B, "POST", "/v1/todos/" + q2 + "/action", {action: "decide", decided: "went with retry loop"})).status, 200);
+  const r2 = await call(B, "POST", "/v1/todos/" + q2 + "/action", {action: "undo"});
+  assert.equal(r2.status, 200, "closed by Claude, not by him: the coordinator's --todo-undo reopens it");
+  assert.deepEqual([r2.body.todo.done, r2.body.todo.outcome], [false, undefined]);
+  assert.equal((await call(B, "POST", "/v1/todos/" + q2 + "/action", {action: "done"})).status, 403, "the CLI still never ticks a question row");
+  assert.equal((await call(B, "POST", "/v1/todos/" + q2 + "/action", {action: "delete"})).status, 403, "nor deletes one");
+});
+
+test("questionReopenable: a note row closed by anything but his pick or his tick; never a card row", () => {
+  const b = box();
+  todosNoteQuestions(b, {id: 7, app: "chat", text: "QUESTION: a? Options: x (recommended) | y\nQUESTION: b? Options: x (recommended) | y\nQUESTION: c? [default: x; expires: 30m]"}, 1);
+  const [a, bb, c] = b.todos;
+  todosQuestionsAnswered(b, {todo: a.id}, 2, "x");
+  todosAct(b, bb.id, "done", 2, {}, undefined, undefined, true); // his tap
+  todosQuestionsExpire(b, 1e12);
+  assert.deepEqual([a, bb, c].map(questionReopenable), [false, false, true]);
+  const legacy = {id: 9, title: "old", kind: "for-you", source: "question", note: 1, done: true, doneBy: "source", outcome: "answered", doneNote: "Answered: what about it?"};
+  assert.equal(questionReopenable(legacy), true, "a reply taken for an answer before #683 (no pick kept): the coordinator may reopen it");
+  todosQuestionCards(b, [card("card-aaaaaa")], 3);
+  todosQuestionCards(b, [], 4);
+  const cr = b.todos.find(t => t.ask);
+  assert.equal(cr.done, true); assert.equal(questionReopenable(cr), false, "a card row mirrors its card");
+  todosAct(b, c.id, "undo", 5);
+  assert.equal(questionReopenable(c), false, "open again");
 });
 
 test("bridge: an expired note question moves to Done and tells the asking Claude through the watcher's queue", async t => {

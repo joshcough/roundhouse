@@ -1,0 +1,1 @@
+- The Actions minutes watcher files at most one row per owner and month, even across bridge restarts; a row you ticked stays ticked that month (it had filed "GitHub Actions minutes are used up" twice).

@@ -1,0 +1,154 @@
+import XCTest
+@testable import BridgeChat
+import BridgeChatTestSupport
+
+/// The automatic road (to-do #477; BridgeRoad): the bridge's address while this network reaches it, else the relay, in
+/// every app. A fake probe and a fake clock; a real StubBridge for the address that answers and a closed port for one
+/// that does not.
+final class BridgeRoadTests: XCTestCase {
+    final class Clock: @unchecked Sendable { var t = Date(timeIntervalSince1970: 1000) }
+    final class Probe: @unchecked Sendable { var up = true; var n = 0 }
+    private actor Calls { var list: [NativeRelayCall] = []; func add(_ c: NativeRelayCall) { list.append(c) } }
+
+    private let dead = BridgeConfig(baseURL: URL(string: "http://127.0.0.1:9")!, token: nil, sessionKey: "k")   // nothing listens on 9
+    private var saved: BridgeRoad!
+
+    override func setUp() { super.setUp(); saved = NativeRelay.shared.road }
+    override func tearDown() { NativeRelay.shared.uninstall(); NativeRelay.shared.road = saved; super.tearDown() }
+
+    private func road(_ p: Probe, _ c: Clock) -> BridgeRoad {
+        BridgeRoad(probe: { _, _ in p.n += 1; return p.up }, now: { c.t })
+    }
+
+    func testImpliedModeKeepsSingleRoadProfilesAndMakesPairedOnesAutomatic() {
+        XCTAssertEqual(RoadMode.implied(viaRelay: false, paired: false, hasURL: true), .direct)
+        XCTAssertEqual(RoadMode.implied(viaRelay: true, paired: false, hasURL: false), .relay)
+        XCTAssertEqual(RoadMode.implied(viaRelay: false, paired: true, hasURL: false), .auto, "a direct profile with a pairing")
+        XCTAssertEqual(RoadMode.implied(viaRelay: true, paired: true, hasURL: true), .auto, "a relay profile with its own address")
+        XCTAssertEqual(RoadMode.implied(viaRelay: true, paired: true, hasURL: false), .relay, "the built-in address may be another Mac")
+        let d = UserDefaults(suiteName: "road-\(UUID())")!
+        d.set(true, forKey: "boardViaRelay")
+        XCTAssertEqual(RoadMode.live(defaults: d, paired: true), .relay)
+        d.set("https://mac.test", forKey: "bridgeURL")
+        XCTAssertEqual(RoadMode.live(defaults: d, paired: true), .auto)
+        d.set("direct", forKey: RoadMode.key)
+        XCTAssertEqual(RoadMode.live(defaults: d, paired: true), .direct, "his choice wins")
+    }
+
+    func testAutoProbesOnceThenKeepsTheAnswerAndFindsOutAgainWhenStale() async {
+        let p = Probe(), c = Clock(), r = road(p, c)
+        final class Seen: @unchecked Sendable { var roads: [Road] = [] }
+        let seen = Seen()
+        r.watch { seen.roads.append($0) }
+        var got = await r.choose(.auto, paired: true, config: dead)
+        XCTAssertEqual(got, .direct); XCTAssertEqual(p.n, 1)
+        got = await r.choose(.auto, paired: true, config: dead)
+        XCTAssertEqual(p.n, 1, "a fresh answer is kept")
+        p.up = false; c.t += 61
+        got = await r.choose(.auto, paired: true, config: dead)
+        XCTAssertEqual(got, .direct, "a stale answer is used at once")
+        for _ in 0..<50 where r.directUp != false { await Task.yield(); try? await Task.sleep(nanoseconds: 1_000_000) }
+        XCTAssertEqual(p.n, 2, "and found out again behind it")
+        got = await r.choose(.auto, paired: true, config: dead)
+        XCTAssertEqual(got, .relay)
+        XCTAssertEqual(seen.roads, [.direct, .relay], "the road in use is told when it changes")
+        XCTAssertEqual(r.road, .relay)
+    }
+
+    func testFailuresNetworkChangesAndOtherModes() async {
+        let p = Probe(), c = Clock(), r = road(p, c)
+        r.directFailed(dead)
+        XCTAssertEqual(r.guess(.auto, paired: true), .relay)
+        XCTAssertEqual(r.guess(.auto, paired: false), .direct, "no pairing: the address is the only road")
+        XCTAssertEqual(r.guess(.direct, paired: true), .direct)
+        XCTAssertEqual(r.guess(.relay, paired: true), .relay)
+        r.networkChanged("wifi-a")      // the first report is only remembered
+        XCTAssertEqual(r.directUp, false)
+        r.networkChanged("cell")        // another network: forgotten, probed again
+        for _ in 0..<50 where r.directUp != true { try? await Task.sleep(nanoseconds: 1_000_000) }
+        XCTAssertEqual(r.directUp, true)
+        XCTAssertEqual(p.n, 1)
+        // another address: what the old one did says nothing
+        r.directFailed(dead)
+        let other = await r.choose(.auto, paired: true, config: BridgeConfig(baseURL: URL(string: "http://127.0.0.1:10")!, token: nil, sessionKey: "k"))
+        XCTAssertEqual(other, .direct); XCTAssertEqual(p.n, 2)
+        let relayOnly = await r.choose(.relay, paired: true, config: dead)
+        XCTAssertEqual(relayOnly, .relay)
+        XCTAssertEqual(p.n, 2, "one road only: never probed")
+    }
+
+    /// The address answers: every call goes there, the relay is never asked.
+    func testAutoUsesTheAddressWhileItAnswers() async throws {
+        let stub = StubBridge(); try stub.start(); defer { stub.stop() }
+        let cfg = BridgeConfig(baseURL: URL(string: stub.url)!, token: nil, sessionKey: "k")
+        let p = Probe(), calls = Calls()
+        NativeRelay.shared.road = road(p, Clock())
+        NativeRelay.shared.install(mode: { .auto }, paired: { true }, via: { c in await calls.add(c); return nil })
+        let before = stub.requests.count
+        _ = try await BridgeClient(config: cfg).models()
+        XCTAssertEqual(stub.requests.count, before + 1)
+        let relayed = await calls.list
+        XCTAssertTrue(relayed.isEmpty)
+        XCTAssertEqual(NativeRelay.shared.road.road, .direct)
+    }
+
+    /// The address does not answer on this network: a read goes again through the relay at once and the next calls go
+    /// straight there; a send other than a chat turn is not sent twice.
+    func testAutoFallsBackToTheRelayWhenTheAddressDoesNotAnswer() async throws {
+        let p = Probe(), calls = Calls()
+        NativeRelay.shared.road = road(p, Clock())   // the probe says "up": only the call itself finds the address dead
+        NativeRelay.shared.install(mode: { .auto }, paired: { true }, via: { c in
+            await calls.add(c)
+            return PhoneLink.RpcAnswer(status: 200, type: "application/json", body: Data(#"{"data":[{"id":"m1"}]}"#.utf8))
+        })
+        let client = BridgeClient(config: dead)
+        let models = try await client.models()
+        XCTAssertEqual(models, ["m1"], "the read came back through the relay")
+        XCTAssertEqual(NativeRelay.shared.road.road, .relay)
+        _ = try await client.postTerminal("hi")
+        let got = await calls.list
+        XCTAssertEqual(got.map { $0.method + " " + ($0.path ?? "") }, ["GET /v1/models", "POST /v1/terminal"], "the send went straight to the relay")
+    }
+
+    func testASendThatFailsOnTheAddressIsNotSentTwice() async throws {
+        let p = Probe(), calls = Calls()
+        NativeRelay.shared.road = road(p, Clock())
+        NativeRelay.shared.install(mode: { .auto }, paired: { true }, via: { c in
+            await calls.add(c)
+            return PhoneLink.RpcAnswer(status: 200, type: "application/json", body: Data("{}".utf8))
+        })
+        let client = BridgeClient(config: dead)
+        do { _ = try await client.postTerminal("hi"); XCTFail("the address is dead") } catch { XCTAssertEqual(error as? BridgeError, .unreachable) }
+        var got = await calls.list
+        XCTAssertTrue(got.isEmpty, "a send is its caller's to check, never sent twice")
+        _ = try await client.postTerminal("again")
+        got = await calls.list
+        XCTAssertEqual(got.map(\.path), ["/v1/terminal"], "the next call takes the relay")
+    }
+
+    /// A chat turn (keyed by its job) that cannot reach the address is the relay's: started there, read to the end.
+    func testAutoChatTurnFallsBackToTheRelaysJobReads() async throws {
+        let p = Probe(), calls = Calls()
+        NativeRelay.shared.road = road(p, Clock())
+        NativeRelay.jobPollEvery = 0.01
+        defer { NativeRelay.jobPollEvery = 1.5 }
+        NativeRelay.shared.install(mode: { .auto }, paired: { true }, via: { c in
+            await calls.add(c)
+            if c.method == "POST" { return PhoneLink.RpcAnswer(status: 202, type: "application/json", body: Data(#"{"job":"j9","status":"running"}"#.utf8)) }
+            return PhoneLink.RpcAnswer(status: 200, type: "application/json", body: Data(#"{"status":"done","text":"hello","result":{"content":"hello"}}"#.utf8))
+        })
+        var events: [BridgeEvent] = []
+        for try await e in BridgeClient(config: dead).stream(body: .object([:]), job: "j9") { events.append(e) }
+        XCTAssertEqual(events, [.delta("hello"), .done])
+        let got = await calls.list
+        XCTAssertEqual(got.first?.path, "/v1/chat/completions"); XCTAssertEqual(got.first?.job, "j9")
+        XCTAssertEqual(got.filter { $0.method == "POST" }.count, 1, "one turn, never two")
+    }
+
+    func testTheRoadInUseInHisWords() {
+        XCTAssertTrue(RoadWatch.words(.relay, mode: .auto).contains("does not answer on this network"))
+        XCTAssertTrue(RoadWatch.words(.direct, mode: .auto).contains("this network reaches it"))
+        XCTAssertEqual(RoadWatch.words(.direct, mode: .relay), "Using the relay.")
+        XCTAssertEqual(RoadMode.allCases.map(\.label), ["Automatic", "Address only", "Relay only"])
+    }
+}

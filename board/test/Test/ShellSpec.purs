@@ -32,7 +32,7 @@ bridgeSample :: Maybe BridgeSettings
 bridgeSample = parse """{"settings": [{"key": "phoneRelay", "label": "Approve", "help": "", "type": "bool", "value": true, "source": "file", "pinned": false, "live": true, "running": true, "pending": false}], "readOnly": [], "restartNeeded": false, "restart": {"supervised": true}}""" >>= decodeBridgeSettings
 
 view :: Shell -> Boolean -> SettingsView
-view shell native = { phone: Nothing, phoneQr: Nothing, phoneError: Nothing, open: true, bridge: bridgeSample, bridgeError: Nothing, bridgeUrl: Nothing, restarting: false, native, now: 0.0, shell, profileForm: Nothing, removing: Nothing }
+view shell native = { phone: Nothing, phoneQr: Nothing, phoneError: Nothing, open: true, bridge: bridgeSample, bridgeError: Nothing, bridgeUrl: Nothing, restarting: false, native, now: 0.0, shell, profileForm: Nothing, removing: Nothing, watchers: Nothing, watchersError: Nothing }
 
 has :: String -> Array String -> Boolean
 has = elem
@@ -49,8 +49,8 @@ spec = describe "Settings: Profiles and This device (to-do #352)" do
     (parse """{"kind": "admin", "error": "Not saved.", "restarting": false}""" >>= decodeAdminEvent) `shouldEqual` Just { error: Just "Not saved.", restarting: false }
     (parse """{"kind": "admin", "error": null, "restarting": true}""" >>= decodeAdminEvent) `shouldEqual` Just { error: Nothing, restarting: true }
   it "Profiles comes first, This device only in the app" do
-    map _.id (sections (view browserShell false)) `shouldEqual` [ "profiles", "phone", "bridge" ]
-    map _.id (sections (view appShell true)) `shouldEqual` [ "profiles", "phone", "bridge", "device" ]
+    map _.id (sections (view browserShell false)) `shouldEqual` [ "profiles", "phone", "bridge", "watchers" ]
+    map _.id (sections (view appShell true)) `shouldEqual` [ "profiles", "phone", "bridge", "watchers", "device" ]
   it "a browser: This Mac, live, and no Add (says where to add one)" do
     let f = settingsFacts (sheet (view browserShell false))
     has "testid=board.profile.This Mac" f `shouldEqual` true

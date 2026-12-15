@@ -97,3 +97,58 @@ test("CLAUDE_CONFIG_DIR (a second profile): skills, priorities and coordinator c
   assert.ok(fs.existsSync(path.join(cdir, "coordinator.md")));
   assert.ok(!fs.existsSync(path.join(r.home, ".claude")));
 });
+
+// The dev skills (to-do #535): this repo's real claude/ folder, installed into a temp config dir.
+function devRig(t) {
+  const root = fs.mkdtempSync(path.join(os.tmpdir(), "install-dev-"));
+  t.after(() => fs.rmSync(root, {recursive: true, force: true}));
+  const cdir = path.join(root, "claude");
+  const run = (...args) => {
+    const env = {...process.env, HOME: root, CLAUDE_CONFIG_DIR: cdir};
+    for (const k of ["CLAUDE_SKILLS_DIR", "CLAUDE_PRIORITIES", "CLAUDE_COORDINATOR_CONFIG", "CLAUDE_AGENTS_DIR"]) delete env[k];
+    return spawnSync("bash", [SCRIPT, ...args], {env, encoding: "utf8"});
+  };
+  return {cdir, run};
+}
+
+test("dev skills: a plain install brings build-loop, review-loop, _loop (with where it came from) and both agents", t => {
+  const r = devRig(t);
+  const o = r.run();
+  assert.equal(o.status, 0, o.stderr);
+  for (const s of ["coordinator", "build-loop", "review-loop"]) assert.ok(fs.existsSync(path.join(r.cdir, "skills", s, "SKILL.md")), s);
+  assert.ok(fs.existsSync(path.join(r.cdir, "skills/_loop/rules.md")));
+  const from = fs.readFileSync(path.join(r.cdir, "skills/_loop/.installed-from"), "utf8").trim();
+  assert.ok(fs.existsSync(path.join(from, "tools/loop-ledger.mjs")), from);
+  for (const a of ["rh-builder.md", "rh-verifier.md"]) assert.ok(fs.existsSync(path.join(r.cdir, "agents", a)), a);
+  const again = r.run();
+  assert.equal(again.status, 0, again.stderr);
+  assert.match(again.stdout, /unchanged: _loop/);
+  assert.match(again.stdout, /unchanged: agent rh-verifier\.md/);
+});
+
+test("dev skills: a hand-edited agent stops the install; --force puts the repo's back", t => {
+  const r = devRig(t);
+  assert.equal(r.run().status, 0);
+  const a = path.join(r.cdir, "agents/rh-builder.md");
+  fs.appendFileSync(a, "my edit\n");
+  const o = r.run();
+  assert.equal(o.status, 1);
+  assert.match(o.stdout, /rh-builder\.md differs from the repo/);
+  assert.match(fs.readFileSync(a, "utf8"), /my edit/);
+  assert.equal(r.run("--force").status, 0);
+  assert.doesNotMatch(fs.readFileSync(a, "utf8"), /my edit/);
+});
+
+test("dev skills: --no-dev-skills leaves the loops and the agents out; naming one with it is refused; naming one brings _loop", t => {
+  const r = devRig(t);
+  const o = r.run("--no-dev-skills");
+  assert.equal(o.status, 0, o.stderr);
+  assert.ok(fs.existsSync(path.join(r.cdir, "skills/coordinator/SKILL.md")));
+  for (const s of ["build-loop", "review-loop", "_loop"]) assert.ok(!fs.existsSync(path.join(r.cdir, "skills", s)), s);
+  assert.ok(!fs.existsSync(path.join(r.cdir, "agents")));
+  assert.equal(r.run("--no-dev-skills", "build-loop").status, 2);
+  const one = r.run("review-loop");
+  assert.equal(one.status, 0, one.stderr);
+  assert.ok(fs.existsSync(path.join(r.cdir, "skills/_loop/rules.md")));
+  assert.ok(fs.existsSync(path.join(r.cdir, "agents/rh-verifier.md")));
+});

@@ -13,8 +13,8 @@ const BIN = new URL("../bin/agent-console", import.meta.url).pathname;
 
 const listen = srv => new Promise(r => srv.listen(0, "127.0.0.1", () => r(srv.address().port)));
 async function freePort() { const s = createServer(); const p = await listen(s); await new Promise(r => s.close(r)); return p; }
-function run(args, {cwd, config}) {
-  return new Promise(resolve => execFile(process.execPath, [BIN, ...args], {cwd, encoding: "utf8", env: {...process.env, AGENT_CONSOLE_CONFIG: config}},
+function run(args, {cwd, config, extraEnv = {}}) {
+  return new Promise(resolve => execFile(process.execPath, [BIN, ...args], {cwd, encoding: "utf8", env: {...process.env, ROUNDHOUSE_TMUX_BIN: "none", AGENT_CONSOLE_CONFIG: config, ...extraEnv}},
     (err, stdout, stderr) => resolve({code: err ? err.code : 0, stdout, stderr})));
 }
 
@@ -106,4 +106,22 @@ test("unknown profile, missing config and unknown option fail with a message", a
   assert.equal(r.code, 1); assert.match(r.stderr, /no config at/);
   r = await run(["--bogus"], {cwd: root, config});
   assert.equal(r.code, 1); assert.match(r.stderr, /unknown option --bogus/);
+});
+
+// to-do #516 (docs/compact.md): with tmux installed claude runs inside `tmux new-session -A` (the board's Compact needs
+// it); `tmux = off` or no tmux runs it directly as before. ROUNDHOUSE_TMUX_BIN stands in for an installed tmux.
+test("tmux installed: claude runs inside tmux new-session -A -s roundhouse-<profile>; tmux = off or = <name> in the profile", async t => {
+  const {root, config, up} = await setup(t);
+  const tm = {ROUNDHOUSE_TMUX_BIN: "/fake/bin/tmux", PATH: "/usr/bin:/bin"};
+  let r = await run(["alpha", "--dry-run", "--no-browser", "--", "--model", "opus"], {cwd: path.join(root, "a"), config, extraEnv: tm});
+  assert.equal(r.code, 0, r.stderr);
+  assert.match(r.stdout, new RegExp(`would run \\(inside tmux session roundhouse-alpha\\): /fake/bin/tmux new-session -A -s roundhouse-alpha -c ${root}/a 'exec env PATH=/usr/bin:/bin CLAUDE_CONFIG_DIR=${root}/cfg-alpha claude --model opus'\n`));
+  r = await run(["alpha", "--dry-run", "--no-browser"], {cwd: path.join(root, "a"), config, extraEnv: {...tm, TMUX: "/tmp/tmux-1/default,1,0"}});
+  assert.match(r.stdout, /would run: cd .* claude\n/, "already inside tmux: directly");
+  const cfg = path.join(root, "profiles3");
+  writeFileSync(cfg, `[off]\nport = ${up}\nfolder = ${root}/b\ntmux = off\n[named]\nport = ${up}\nfolder = ${root}/b\ntmux = main.one\n`);
+  r = await run(["off", "--dry-run", "--no-browser"], {cwd: root, config: cfg, extraEnv: tm});
+  assert.match(r.stdout, new RegExp(`would run: cd ${root}/b && claude\n`));
+  r = await run(["named", "--dry-run", "--no-browser"], {cwd: root, config: cfg, extraEnv: tm});
+  assert.match(r.stdout, /new-session -A -s main-one /, "a tmux session name has no dots");
 });

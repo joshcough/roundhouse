@@ -15,12 +15,6 @@
 * { box-sizing: border-box; }
 html, body { margin: 0; height: 100%; background: var(--bg); color: var(--text); font: 14px/1.4 var(--sans); }
 button, input, textarea { font: inherit; color: inherit; }
-/* To-do #410 (msg #585): on a phone or iPad, WebKit zooms the whole page in when a text field under 16 px gets focus,
-   so the message box ran off the right edge and Send was cut off. On a touch screen every text field is at least 16 px
-   (!important: one floor for every field, whatever its own rule says). The viewport still lets him pinch-zoom. */
-@media (pointer: coarse) {
-  textarea, select, input:not([type=checkbox], [type=radio], [type=file], [type=range], [type=button], [type=submit]) { font-size: max(16px, 1em) !important; }
-}
 a { color: var(--accent); }
 .mono { font-family: var(--mono); font-size: 12px; }
 .dim { color: var(--dim); }
@@ -166,6 +160,17 @@ a { color: var(--accent); }
 .watcher-ok .watcher-dot { background: var(--ok); }
 .watcher-late { color: var(--warn); } .watcher-late .watcher-dot { background: var(--warn); }
 .watcher-error { color: var(--bad); } .watcher-error .watcher-dot { background: var(--bad); }
+.watcher-running .watcher-dot { background: var(--accent, var(--ok)); animation: watcher-pulse 1.2s ease-in-out infinite; }
+@keyframes watcher-pulse { 50% { opacity: .35; } }
+@media (prefers-reduced-motion: reduce) { .watcher-running .watcher-dot { animation: none; } }
+/* Settings > Watchers (to-do #483): one block per watcher the bridge runs */
+.watcher-block { border-top: 1px solid var(--line, rgba(127,127,127,.25)); padding: 10px 0 4px; margin-top: 8px; }
+.watcher-block:first-of-type { border-top: 0; margin-top: 0; }
+.watcher-status { font-size: 12px; margin: 4px 0 0 23px; color: var(--dim); }
+.watcher-status .watcher { white-space: normal; }
+.watcher-every { display: inline-flex; align-items: center; gap: 4px; font-size: 13px; margin: 6px 0; }
+.watcher-every select { font: inherit; }
+.watcher-owners { display: flex; flex-direction: column; gap: 4px; margin: 6px 0; }
 .row.hidden-row > .row-head, .row.hidden-row > .line, .row.hidden-row > .meta, .row.hidden-row > .details { opacity: .55; } /* Unhide stays full contrast */
 .links .cmd { overflow-wrap: anywhere; color: var(--text); }
 .row-actions { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; } /* Hide rows like this · This is wrong on one line */

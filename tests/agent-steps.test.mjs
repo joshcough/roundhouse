@@ -8,7 +8,7 @@ import {mkdtempSync, rmSync} from "node:fs";
 import {tmpdir} from "node:os";
 import path from "node:path";
 import {briefSteps, STEPS_MAX} from "../tools/brief-steps.mjs";
-import {agentsApply, agentsAuto, agentsView, agentsSweep, AGENT_TICK_LATE_MS} from "../bridge/agents.mjs";
+import {agentsApply, agentsAuto, agentsView, agentsSweep, activityQuiet, AGENT_TICK_LATE_MS, AGENT_STALL_SILENT_MS} from "../bridge/agents.mjs";
 import {agentArgs} from "../bridge/server.mjs";
 import {startServer, sendJson} from "./helpers/fake-server.mjs";
 import {sandbox, run, hookEnv} from "./helpers/hook-runner.mjs";
@@ -144,7 +144,7 @@ const stepsRow = (b, wt = "/Users/x/wt/h") => {
   agentsApply(b, {id: "agh", event: "status", text: "x"}, T0 + 2);
 };
 
-test("store: a steps row active but not ticking reads 'Working · no ticks yet' / 'last tick {tick} ago'; the sweep bumps rev when time alone turns it", () => {
+test("store: a steps row active but not ticking reads 'Working · active {last-ago} · no steps checked off yet' / '· step k of N checked off {tick} ago'; the sweep bumps rev when time alone turns it", () => {
   const b = box(); stepsRow(b);
   assert.match(served(b, "agh", T0 + MIN).show.line, /^Step 1 of 3/);
   agentsAuto(b, {event: "activity", agentId: "agh", what: "Edit a.mjs"}, T0 + 2 * MIN);
@@ -153,7 +153,7 @@ test("store: a steps row active but not ticking reads 'Working · no ticks yet' 
   assert.ok(agentsSweep(b, T0 + AGENT_TICK_LATE_MS + MIN));
   assert.ok(b.last > rev, "time alone changed the line: the sweep bumps rev");
   let v = served(b, "agh", T0 + AGENT_TICK_LATE_MS + MIN);
-  assert.equal(v.show.line, "Working · no ticks yet"); assert.equal(v.show.kind, "working"); assert.deepEqual(v.show.bar, {done: 0, total: 3});
+  assert.equal(v.show.line, "Working · active {last-ago} · no steps checked off yet"); assert.equal(v.show.kind, "working"); assert.deepEqual(v.show.bar, {done: 0, total: 3});
   assert.ok(!("tq" in v) && !("ciAt" in v), "store-only fields are not served");
   agentsApply(b, {id: "agh", event: "step", n: 1}, T0 + 10 * MIN);
   v = served(b, "agh", T0 + 11 * MIN);
@@ -162,7 +162,63 @@ test("store: a steps row active but not ticking reads 'Working · no ticks yet' 
   assert.match(served(b, "agh", T0 + 25 * MIN).show.line, /^Step 2 of 3/, "no tick and no activity: not 'working', the {last-ago} shows its age");
   agentsAuto(b, {event: "activity", agentId: "agh", what: "Run the tests"}, T0 + 20 * MIN);
   v = served(b, "agh", T0 + 22 * MIN);
-  assert.equal(v.show.line, "Working · last tick {tick} ago"); assert.equal(v.tickAt, T0 + 10 * MIN);
+  assert.equal(v.show.line, "Working · active {last-ago} · step 1 of 3 checked off {tick} ago"); assert.equal(v.tickAt, T0 + 10 * MIN);
+});
+
+// To-do #532 (msg #692): "Working · last step checked off 24m ago" while the worker had acted 2 minutes earlier looked
+// stalled. The line leads with the last activity; the old tick is the second part; only no activity at all warns.
+test("activity line: recent activity leads the line, green; the served lastAt is that activity", () => {
+  const b = box(); stepsRow(b);
+  agentsAuto(b, {event: "activity", agentId: "agh", what: "Edit a.mjs"}, T0 + 2 * MIN);
+  const v = served(b, "agh", T0 + 2 * MIN + 40000);
+  assert.equal(v.show.line, "Step 1 of 3 · active {last-ago}");
+  assert.equal(v.show.tone, "green");
+  assert.equal(v.lastAt, T0 + 2 * MIN, "the activity time the clients fill {last-ago} from");
+});
+
+test("activity line: a step checked off 24m ago with activity 2m ago is 'Working · active …', green, no warning", () => {
+  const b = box(); stepsRow(b);
+  agentsApply(b, {id: "agh", event: "step", n: 1}, T0 + MIN);
+  agentsApply(b, {id: "agh", event: "step", n: 2}, T0 + 2 * MIN);
+  for (let m = 3; m <= 24; m += 3) agentsAuto(b, {event: "activity", agentId: "agh", what: "Edit " + m + ".mjs"}, T0 + m * MIN);
+  const v = served(b, "agh", T0 + 26 * MIN);
+  assert.equal(v.show.line, "Working · active {last-ago} · step 2 of 3 checked off {tick} ago");
+  assert.equal(v.show.tone, "green"); assert.equal(v.show.group, "working");
+  assert.equal(v.lastAt, T0 + 24 * MIN); assert.equal(v.tickAt, T0 + 2 * MIN);
+  assert.deepEqual(v.show.bar, {done: 2, total: 3});
+});
+
+test("activity line: the same tool call again after a minute moves lastAt and bumps rev, so a board polling ?since= gets the new time", () => {
+  const b = box(); stepsRow(b);
+  agentsAuto(b, {event: "activity", agentId: "agh", what: "Run the tests"}, T0 + MIN);
+  const rev = b.last;
+  assert.equal(agentsAuto(b, {event: "activity", agentId: "agh", what: "Run the tests"}, T0 + MIN + 30000).changed, false, "inside a minute: nothing to save");
+  assert.equal(agentsAuto(b, {event: "activity", agentId: "agh", what: "Run the tests"}, T0 + 3 * MIN).changed, true);
+  assert.ok(b.last > rev, "a new rev");
+  assert.deepEqual(agentsView(b, rev, T0 + 3 * MIN).agents.map(a => [a.id, a.lastAt]), [["agh", T0 + 3 * MIN]]);
+});
+
+test("activity line: no activity for AGENT_STALL_SILENT_MS warns 'Working · quiet for {last}' in orange; the sweep bumps rev; activity clears it", () => {
+  const b = box(); stepsRow(b);
+  agentsApply(b, {id: "agh", event: "step", n: 1}, T0 + MIN);
+  agentsAuto(b, {event: "activity", agentId: "agh", what: "Edit a.mjs"}, T0 + 2 * MIN);
+  agentsSweep(b, T0 + 2 * MIN + AGENT_STALL_SILENT_MS - 1000);
+  assert.equal(served(b, "agh", T0 + 2 * MIN + AGENT_STALL_SILENT_MS - 1000).show.tone, "green", "not yet: just under the threshold");
+  const rev = b.last;
+  assert.ok(agentsSweep(b, T0 + 2 * MIN + AGENT_STALL_SILENT_MS));
+  assert.ok(b.last > rev, "time alone turned the line: the board must hear it");
+  let v = served(b, "agh", T0 + 2 * MIN + AGENT_STALL_SILENT_MS);
+  assert.equal(v.show.line, "Working · quiet for {last} · step 1 of 3 checked off {tick} ago");
+  assert.equal(v.show.tone, "orange"); assert.equal(v.show.group, "working");
+  agentsAuto(b, {event: "activity", agentId: "agh", what: "Edit b.mjs"}, T0 + 30 * MIN);
+  v = served(b, "agh", T0 + 30 * MIN);
+  assert.equal(v.show.tone, "green"); assert.match(v.show.line, /^Working · active \{last-ago\} · step 1 of 3/);
+  // a waiting row (its own tests or background work) is quiet by design: never this warning
+  const w = {id: "w1", auto: true, state: "waiting", startedAt: T0, lastAt: T0, steps: [{text: "a"}, {text: "b"}]};
+  assert.equal(activityQuiet(w, T0 + AGENT_STALL_SILENT_MS + MIN), false);
+  assert.equal(activityQuiet({...w, state: "running"}, T0 + AGENT_STALL_SILENT_MS + MIN), true);
+  assert.equal(activityQuiet({...w, state: "running"}, T0 + AGENT_STALL_SILENT_MS - MIN), false);
+  assert.equal(activityQuiet({...w, state: "running", auto: false}, T0 + AGENT_STALL_SILENT_MS + MIN), false, "a hand-made row: the main session's, no hook to hear it");
 });
 
 test("store: every step ticked is 'Steps done · finishing up', 'waiting on GitHub's tests' after a push, PR or CI wait; an open bar; Done only on the report", () => {

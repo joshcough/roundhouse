@@ -147,8 +147,10 @@ enum Shell: Equatable {
 
     static func decision(defaults: UserDefaults = .standard) -> Decision {
         // the board through the phone relay: no status read of the bridge's address (it may not be reachable at all)
-        if !MacRun.onMac, !ChatAppHost.hostedTests, RelayBoard.on(defaults: defaults) { return .shell(.board) }
+        // (to-do #477: automatic too, which may not reach the address here: the board, unless that address is an old bridge)
         let base = ChatAppHost.config(defaults: defaults).baseURL
+        if !MacRun.onMac, !ChatAppHost.hostedTests, RelayBoard.ready(defaults: defaults),
+           RelayBoard.mode(defaults: defaults) == .relay || seen(base, defaults: defaults) != false { return .shell(.board) }
         return decide(onMac: MacRun.onMac, hostedTests: ChatAppHost.hostedTests, macBoard: MacShell.current(defaults: defaults),
                       seen: seen(base, defaults: defaults))
     }
@@ -458,6 +460,7 @@ struct BoardShellView: View {
     /// and Phone approvals.
     @State private var relay = false
     @ObservedObject private var link = RelayBoard.link
+    @ObservedObject private var roads = RoadWatch.shared
     /// P3-R8: a sheet the page asked for takes no touch for its first 0.7 s (a tap already on its way lands on nothing).
     @State private var cardsLocked = false
     /// The board's 📎 (msg #470): the app's own attach menu, with a screenshot of the app taken just before it opened.
@@ -522,6 +525,15 @@ struct BoardShellView: View {
                             .padding(.horizontal, 12).frame(minHeight: 44).background(chip)
                     }
                     .accessibilityIdentifier("shell.relayTrouble")
+                }
+                if RelayBoard.mode() == .auto, roads.road == .relay, link.trouble == nil, !link.reconnecting {
+                    // to-do #477: the automatic road took the relay (the Mac's address does not answer on this network)
+                    Button { relay = true } label: {
+                        Label("Via relay", systemImage: "antenna.radiowaves.left.and.right").font(.footnote).foregroundStyle(RoundhouseTheme.text)
+                            .padding(.horizontal, 12).frame(minHeight: 44).background(chip)
+                    }
+                    .accessibilityLabel("Using the relay: the Mac's address does not answer on this network")
+                    .accessibilityIdentifier("shell.road")
                 }
                 if !link.prompts.isEmpty {   // the relay's prompts waiting for Allow / Deny (Face ID)
                     Button { relay = true } label: {

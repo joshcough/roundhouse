@@ -114,7 +114,7 @@ typing now rows = case last (filter (not <<< routineRow) rows) of
 
 data Item
   = Separator String
-  | Mine { key :: String, id :: Int, at :: String, full :: String, text :: String, shots :: Array Image, tick :: Maybe Tick, reaction :: Maybe String, fromBoard :: Boolean, replyTo :: Maybe Quote }
+  | Mine { key :: String, id :: Int, at :: String, full :: String, text :: String, shots :: Array Image, tick :: Maybe Tick, reaction :: Maybe String, fromBoard :: Boolean, replyTo :: Maybe Quote, origin :: Maybe String }
   | Theirs { key :: String, id :: Int, at :: String, full :: String, from :: String, text :: String, reaction :: Maybe String, images :: Array Image, replyTo :: Maybe Quote }
 
 derive instance Eq Item
@@ -138,7 +138,7 @@ items tz now rows = (foldl step { out: [], last: Nothing } (filter (not <<< rout
         Just l | t - l < 600000.0 && sameDay tz l t -> []
         _ -> [ Separator (dayText tz now t <> " " <> clock tz t) ]
       item = case r of
-        Msg m -> Mine { key: rowKey r, id: m.id, at: stamp tz now t, full: fullText tz t, text: shotWords (trim m.text), shots: msgShots m.text, tick: tickOf m, reaction: m.reaction, fromBoard: m.device == Just "board", replyTo: m.replyTo }
+        Msg m -> Mine { key: rowKey r, id: m.id, at: stamp tz now t, full: fullText tz t, text: shotWords (trim m.text), shots: msgShots m.text, tick: tickOf m, reaction: m.reaction, fromBoard: m.device == Just "board", replyTo: m.replyTo, origin: m.origin }
         Note n -> Theirs { key: rowKey r, id: n.id, at: stamp tz now t, full: fullText tz t, from: n.from, text: n.text, reaction: n.reaction, images: n.images, replyTo: n.replyTo }
     in
       { out: acc.out <> sep <> [ item ], last: Just t }

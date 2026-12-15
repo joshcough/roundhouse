@@ -5,9 +5,9 @@ module Test.WrongSpec where
 import Prelude
 
 import Bridge.MockBridge (runMock, world)
-import Bridge.MonadBridge (reportWrong)
+import Bridge.MonadBridge (reportWrong, stopOrphan)
 import Bridge.Types.Agent (decodeAgent)
-import Component.AgentsHelpers (jobStatus, wrongable)
+import Component.AgentsHelpers (icon, jobStatus, stoppable, wrongable)
 import Data.Argonaut.Core (stringify)
 import Data.Maybe (Maybe(..))
 import Data.Tuple (snd)
@@ -34,3 +34,19 @@ spec = describe "This is wrong (work reconcile)" do
       Just a -> do
         a.show.line `shouldEqual` "Stopped · ended: process gone · {when}"
         jobStatus 0.0 a `shouldEqual` "stopped · process gone" -- the closed job row says why too
+  -- to-do #832 (msg #943): jobs queued on the test slot read as Stuck; a wait loop that could never end sat for 6 hours
+  it "a job queued on a lock says what it waits for and who holds it, never 'stuck'" do
+    case parse """{"id": "bjob2", "label": "Run the UI tests", "state": "running", "worker": "job", "startedAt": 0, "lock": {"name": "test slot", "by": "Other app gate", "since": 240000}, "show": {"group": "working", "kind": "waiting", "tone": "grey", "line": "Waiting for test slot · held by Other app gate · {last}", "step": false}}""" >>= decodeAgent of
+      Nothing -> fail "the row does not decode"
+      Just a -> do
+        jobStatus 1440000.0 a `shouldEqual` "waiting for test slot · held by Other app gate · 20m"
+        stoppable a `shouldEqual` false
+  it "Stop is offered only on a job the bridge flags orphaned, and posts {stop: true} once" do
+    let
+      rowOf id kind = parse ("""{"id": """ <> show id <> """, "label": "Waiting for another job", "state": "running", "worker": "job", "startedAt": 0, "show": {"group": "look", "kind": """ <> show kind <> """, "tone": "orange", "line": "x", "step": false}}""") >>= decodeAgent
+    map (map stoppable) [ rowOf "bjob3" "orphaned", rowOf "bjob3" "stalled", rowOf "bjob3" "long", rowOf "a/b" "orphaned" ] `shouldEqual` [ Just true, Just false, Just false, Just false ]
+    map (map (jobStatus 21600000.0)) [ rowOf "bjob3" "orphaned" ] `shouldEqual` [ Just "orphaned · 6h 00m" ]
+    icon "orphaned" `shouldEqual` "⚠"
+    let w = snd (runMock (world []) (stopOrphan "bjob3"))
+    w.calls `shouldEqual` [ "POST ../v1/agents/bjob3/wrong" ]
+    map stringify w.posted `shouldEqual` [ "{\"stop\":true}" ]

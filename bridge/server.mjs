@@ -376,6 +376,7 @@ import {todosLoad, todosSave, todosAdd, todosAct, watcherRowsApply, todosView, t
 import {parseAttention, CATCH_UP_REASONS, catchUpDigest} from "./catchup.mjs";
 import {resultHashes, handoffWho} from "../tools/report-result.mjs";
 import {DEFAULT_APP, DEFAULT_APPS, currentApp} from "../tools/apps.mjs";
+import {lockWaits, readWaits, readSlot, testSlotDirs} from "./lockwaits.mjs";
 import {migrateState, TOKEN_SERVICE, LEGACY_TOKEN_SERVICE, sayOnce} from "../tools/legacy.mjs";
 import {resolveOrExit, resolveBridge, configDir, LEGACY_PORT} from "../tools/bridge-target.mjs";
 import {jiraLoad, jiraSave, jiraSync, jiraView, jiraText, JIRA_BODY_MAX} from "./jira.mjs";
@@ -394,7 +395,7 @@ import {peerConfig, peerWrite, peerDrain, peerLabel, hourLimit, PEER_TEXT_MAX, P
 import {USER_REF, cap} from "./user-name.mjs";
 import {blockingStdio} from "./stdio.mjs";
 import {createDeltas} from "./delta.mjs";
-import {agentYoungMsSet, agentYoungMs, agentsYoungDue, agentsLoad, agentsSave, agentsApply, agentsSelf, agentsAuto, agentsView, agentsRequest, agentsSweep, agentsFinishedPage, agentsArchiveRead, agentsAsk, agentsSeen, agentsShown, agentsDirty, agentsDirtyStart, agentsDirtyStop, agentsDirtyRepos, agentsDirtyNeeds, agentsFind, agentsDupHint, agentsSettleChanges, agentsWorktreeCleanup, agentsChangeOwners, agentsReconcile, psParse, procTrees, jobBusy, agentsReconcileNeeds, agentsJobsCleanup, agentTranscriptEnd, claudeDirs, agentsWrongDetail, agentsWrongClose, agentsPromptNotes, agentsStalls, stallLine, worktreeCommitAt, AGENT_STALL_PROMPT_MS, AGENT_STALL_SILENT_MS, agentsLabelOf, agentReportLinks, AGENT_PROMPT_NOTE_MS, PROMPT_WHY, REFUSED_WHY, AGENT_SHIP_STATES, AGENT_FINISHED_STATES, finishTime} from "./agents.mjs";
+import {agentYoungMsSet, agentYoungMs, agentsYoungDue, agentsLoad, agentsSave, agentsApply, agentsSelf, agentsAuto, agentsView, agentsRequest, agentsSweep, agentsFinishedPage, agentsArchiveRead, agentsAsk, agentsSeen, agentsStopCheck, agentsStopClose, agentsShown, agentsDirty, agentsDirtyStart, agentsDirtyStop, agentsDirtyRepos, agentsDirtyNeeds, agentsFind, agentsDupHint, agentsSettleChanges, agentsWorktreeCleanup, agentsChangeOwners, agentsReconcile, psParse, procTrees, jobBusy, agentsReconcileNeeds, agentsJobsCleanup, agentTranscriptEnd, claudeDirs, agentsWrongDetail, agentsWrongClose, agentsPromptNotes, agentsStalls, stallLine, worktreeCommitAt, AGENT_STALL_PROMPT_MS, AGENT_STALL_SILENT_MS, agentsLabelOf, agentReportLinks, AGENT_PROMPT_NOTE_MS, PROMPT_WHY, REFUSED_WHY, AGENT_SHIP_STATES, AGENT_FINISHED_STATES, finishTime} from "./agents.mjs";
 
 function flag(argv, name, dflt) { const i = argv.indexOf(name); return i >= 0 && argv[i + 1] !== undefined ? argv[i + 1] : dflt; }
 function has(argv, name) { return argv.includes(name); }
@@ -3111,7 +3112,7 @@ function lsofHeld(outs) {
 // Busy jobs (to-do #750): one ps for every job a pass (pid, parent, CPU time), and one lsof over the jobs' own processes
 // for the files they write. Answers Map out → true | false | null (bridge/agents.mjs jobBusy), against the pass before.
 const busySamples = new Map(); // out → {at, cpu, sizes}
-const psAll = () => new Promise(resolve => niced(execFile(PS, ["-axo", "pid=,ppid=,time="], {timeout: 5000, maxBuffer: 4 << 20, env: TOOL_ENV}, (err, stdout) => resolve(err ? null : psParse(stdout)))));
+const psAll = () => new Promise(resolve => niced(execFile(PS, ["-axo", "pid=,ppid=,time=,command="], {timeout: 5000, maxBuffer: 16 << 20, env: TOOL_ENV}, (err, stdout) => resolve(err ? null : psParse(stdout)))));
 // The regular files those processes have open for writing: Map pid → [path]. Unknown (lsof failed) = none.
 const lsofWrites = pids => new Promise(resolve => {
   if (!pids.length) return resolve(new Map());
@@ -3128,7 +3129,10 @@ const lsofWrites = pids => new Promise(resolve => {
     resolve(m);
   }));
 });
+// lastTrees: the pass's process facts for the lock waits (bridge/lockwaits.mjs), null when ps gave nothing.
+let lastTrees = null;
 async function jobsBusy(held, sessionPids) {
+  lastTrees = null;
   const out = new Map(), roots = new Map(), skip = new Set([process.pid, ...sessionPids]); // a session or the bridge holding the file is not the job
   for (const [o, h] of held || []) { const pids = h.pids.filter(p => !skip.has(p)); if (pids.length) roots.set(o, pids); }
   for (const o of busySamples.keys()) if (!roots.has(o)) busySamples.delete(o);
@@ -3136,6 +3140,7 @@ async function jobsBusy(held, sessionPids) {
   const procs = await psAll();
   if (!procs) return out;
   const trees = procTrees(procs, roots), at = Date.now();
+  lastTrees = {trees, procs};
   const idle = [...trees].filter(([o, cpu]) => jobBusy(busySamples.get(o), {at, cpu}) !== true); // the second lsof only for jobs whose CPU does not already say busy
   const writes = await lsofWrites([...new Set(idle.flatMap(([, t]) => [...t.keys()]))]);
   for (const [o, cpu] of trees) {
@@ -3148,6 +3153,19 @@ async function jobsBusy(held, sessionPids) {
   }
   return out;
 }
+// Ends one job's processes (SIGTERM): those holding its output file open, and their descendants; never the bridge or a
+// Claude Code session. Answers how many were signalled (0: already gone, or lsof / ps gave nothing).
+async function jobStop(out, sessionPids) {
+  if (!out) return 0;
+  const held = await lsofHeld([out]), skip = new Set([process.pid, ...sessionPids]);
+  const roots = held && held.has(out) ? held.get(out).pids.filter(p => !skip.has(p)) : [];
+  if (!roots.length) return 0;
+  const procs = await psAll();
+  const pids = procs ? [...procTrees(procs, new Map([[out, roots]])).get(out).keys()].filter(p => !skip.has(p)) : roots;
+  let n = 0;
+  for (const pid of pids) { try { process.kill(pid, "SIGTERM"); n++; } catch (e) { /* gone */ } }
+  return n;
+}
 let reconciling = false;
 const transcriptPaths = new Map(); // agent → its transcript file, found once
 async function workReconcile() {
@@ -3155,16 +3173,20 @@ async function workReconcile() {
   reconciling = true;
   try {
     const needs = agentsReconcileNeeds(agentsLoad(AGENTS_FILE));
-    const held = await lsofHeld(needs.outs);
+    const held = await lsofHeld([...new Set([...needs.outs, ...needs.awaits])]);
     const alive = new Map(Object.entries(needs.pids).map(([s, pid]) => [s, pidAlive(pid)]));
     const dirs = claudeDirs(), ends = new Map();
     for (const x of needs.agents || []) { const e = agentTranscriptEnd(dirs, x.session, x.agentId, transcriptPaths); if (e) ends.set(x.id, e); } // an agent's own end (API error, finished)
-    const busy = await jobsBusy(held, Object.values(needs.pids)).catch(() => new Map());
+    const busy = await jobsBusy(held && new Map([...held].filter(([o]) => needs.outs.includes(o))), Object.values(needs.pids)).catch(() => new Map());
+    // who waits on which lock (to-do #832): known only when ps answered; a wait loop's watched file: empty, and held by nobody
+    let locks = null;
+    try { if (lastTrees) locks = lockWaits({...lastTrees, waits: readWaits(), slots: testSlotDirs().map(d => readSlot(d)), busy: o => busy.has(o) ? busy.get(o) : null}); } catch (err) { console.error("lock waits: " + err.message); }
+    const awaited = o => { if (!held || !held.has(o)) return null; try { return {empty: fs.statSync(o).size === 0, held: held.get(o).held}; } catch { return null; } };
     // Loaded only now, after the last await: from here to the save nothing else can write. Loaded before the ps and lsof
     // of jobsBusy (seconds on a busy Mac), the pass saved a box that old, and every tick or event stored meanwhile was
     // lost without a word (to-do #819: "2 of 3 steps done", then the step was unticked again).
     const box = agentsLoad(AGENTS_FILE);
-    const r = agentsReconcile(box, {held: o => held && held.has(o) ? held.get(o).held : null, busy: o => busy.has(o) ? busy.get(o) : null, sessionAlive: s => alive.has(s) ? alive.get(s) : null, agentEnd: a => ends.get(a.id) || null}, Date.now());
+    const r = agentsReconcile(box, {held: o => held && held.has(o) ? held.get(o).held : null, busy: o => busy.has(o) ? busy.get(o) : null, ...(locks ? {lock: o => locks.get(o) || null} : {}), awaited, sessionAlive: s => alive.has(s) ? alive.get(s) : null, agentEnd: a => ends.get(a.id) || null}, Date.now());
     if (r.changed) saveAgents(box);
     for (const e of r.ended) console.log(`work reconcile: ${e.id} ended (${e.why})`);
   } catch (err) { console.error("work reconcile: " + err.message); } finally { reconciling = false; }
@@ -4300,10 +4322,20 @@ const server = http.createServer(async (req, res) => {
   if (agentWrong && req.method === "POST") { // "This is wrong" (docs/plans/2026-12-11-work-reconcile.md): the board only. Closes the row ("closed by you") and files a for-claude to-do with its non-sensitive fields; nothing in the body is read
     if (!boardish(req)) return json(res, 403, {error: {message: "only the board's own page reports a wrong row"}});
     if (!/^application\/json\s*(;|$)/i.test(String(req.headers["content-type"] || "").trim())) return json(res, 415, {error: {message: "the board sends application/json"}});
-    try { await readBodyCapped(req, 1024); } catch (err) { return json(res, err.code === 413 ? 413 : 400, {error: {message: err.code === 413 ? "too large" : "upload broke off"}}); }
+    let wb = ""; try { wb = await readBodyCapped(req, 1024); } catch (err) { return json(res, err.code === 413 ? 413 : 400, {error: {message: err.code === 413 ? "too large" : "upload broke off"}}); }
     const id = agentWrong[1], now = Date.now();
     const box = agentsLoad(AGENTS_FILE);
     agentsSweep(box, now);
+    let stop = false; try { const j = JSON.parse(String(wb || "{}")); stop = !!(j && j.stop === true); } catch { /* the body is otherwise not read */ }
+    if (stop) { // Stop (to-do #832): {stop: true}, only for a job the bridge itself flags orphaned (agentsStopCheck: 409 for any other row; no to-do is filed). The board asked "Stop it?" first. Ends the processes that hold its output file, and theirs
+      let a; try { a = agentsStopCheck(box, id, now); } catch (err) { return json(res, err.code || 400, {error: {message: err.message}}); }
+      const n = await jobStop(a.task.out, Object.values(box.sessions || {}).map(x => +x.pid || 0));
+      const box2 = agentsLoad(AGENTS_FILE), a2 = box2.agents.find(x => x.id === a.id); // loaded again after the awaits: nothing stored meanwhile is lost
+      if (!a2) return json(res, 404, {error: {message: "no such row"}});
+      if (agentsStopClose(box2, a2, Date.now())) saveAgents(box2);
+      console.log(`work row ${a2.id} stopped from the ${req.appBoard ? "app's " : ""}board (${n} process${n === 1 ? "" : "es"} signalled)`);
+      return json(res, 200, {last: box2.last, agent: agentsShown(box2, a2, Date.now()), stopped: true});
+    }
     const a = box.agents.find(x => x.id === id);
     if (!a) return json(res, 404, {error: {message: "no such row"}});
     const tbox = todosLoad(TODOS_FILE);

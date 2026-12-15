@@ -12,7 +12,7 @@ import {changesFiltersDryRun} from "../bridge/changes.mjs";
 import {todosAct, todosForYouCount, TODO_SOURCE_TAGS, TODO_HAND_ACTIONS, TODO_TABS, TODO_STATUS_TONES} from "../bridge/todos.mjs";
 import {AI_STATES} from "../bridge/served.mjs";
 import {queueLiveWorkers} from "../bridge/queue.mjs";
-import {agentsSeen, agentsRequest, AGENT_SHOW_KINDS, AGENT_ACTIONS} from "../bridge/agents.mjs";
+import {agentsSeen, agentsRequest, agentsStopCheck, AGENT_SHOW_KINDS, AGENT_ACTIONS} from "../bridge/agents.mjs";
 
 const clone = x => JSON.parse(JSON.stringify(x));
 
@@ -60,10 +60,10 @@ test("counts.forYou is the badge's to-do part; ord follows the served order", ()
 
 test("every served agent action is accepted; every other tap is refused", () => {
   const c = servedContract();
-  for (const r of c.agents.expect.rows) for (const act of ["seen", ...AGENT_ACTIONS]) {
+  for (const r of c.agents.expect.rows) for (const act of ["seen", "stop", ...AGENT_ACTIONS]) {
     const box = clone(agentSeed());
     let err = null;
-    try { if (act === "seen") agentsSeen(box, r.id, NOW); else agentsRequest(box, r.id, act, NOW); } catch (e) { err = e; }
+    try { if (act === "seen") agentsSeen(box, r.id, NOW); else if (act === "stop") agentsStopCheck(box, r.id, NOW); else agentsRequest(box, r.id, act, NOW); } catch (e) { err = e; }
     if (r.actions.includes(act)) assert.ok(!err, `${r.id} ${act} is served but refused: ${err && err.message}`);
     else assert.ok(err, `${r.id} ${act} is accepted but not served`);
   }

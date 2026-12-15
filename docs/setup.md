@@ -433,6 +433,10 @@ node tools/live-merge.mjs [<repo>...] [--recorded] [--every 120]   # background 
   to named test files (the fast tier) takes `.git/live/suite-files.lock`, its own limit of one, so `--try` never queues
   behind a whole suite. A second run prints `waiting for the other test suite (pid N)` and waits, up to 60 minutes
   (`RH_SUITE_LOCK_WAIT_MS`), then fails with exit 75 and runs nothing; a lock whose holder died is taken over.
+  While a run waits it keeps a wait record, `~/.roundhouse-locks/waits/<pid>.json` (who it waits for, since when), so
+  the board shows its job as "Waiting for test slot · held by <who>" instead of Stuck. The bridge reads the machine's
+  test slot the same way: a folder `test.lock` in the bridge's state folder, made with `mkdir` by a repo's test script,
+  holding `pid` (the holder's) and `repo` (a word for what it tests).
 - `--try` (to-do #545) is the fast way in: no simulator and not the whole suite. It runs the fast tier
   (`tools/live-fast.mjs`) in the worktree at that head, unless the head already has its stamp: the board build and its
   stamp check when `board/` changed, `swift build` for a changed Swift package (an `xcodebuild` compile, no simulator,

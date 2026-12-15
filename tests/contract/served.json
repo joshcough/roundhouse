@@ -1714,6 +1714,30 @@
      ]
     },
     {
+     "id": "lock-wait",
+     "label": "Running the app tests",
+     "model": "",
+     "state": "running",
+     "startedAt": 1799998500000,
+     "lastAt": 1799998560000,
+     "rev": 1,
+     "worker": "job",
+     "show": {
+      "group": "working",
+      "kind": "waiting",
+      "tone": "grey",
+      "line": "Waiting for test slot · held by Other worker · {last}",
+      "step": false,
+      "rank": 2
+     },
+     "actions": [],
+     "lock": {
+      "name": "test slot",
+      "by": "Other worker",
+      "since": 1799998560000
+     }
+    },
+    {
      "id": "long",
      "label": "Running unit tests",
      "model": "",
@@ -1731,6 +1755,26 @@
      },
      "actions": [
       "seen"
+     ]
+    },
+    {
+     "id": "orphaned",
+     "label": "Waiting for another job",
+     "model": "",
+     "state": "running",
+     "startedAt": 1799978400000,
+     "lastAt": 1799999940000,
+     "rev": 1,
+     "worker": "job",
+     "show": {
+      "group": "look",
+      "kind": "orphaned",
+      "tone": "orange",
+      "line": "Orphaned: waits for output from Running unit tests that ended and wrote none · running {state}",
+      "step": false
+     },
+     "actions": [
+      "stop"
      ]
     },
     {
@@ -1945,8 +1989,8 @@
     "now": {
      "agents": 14,
      "queued": 1,
-     "needsYou": 7,
-     "jobsOwn": 2,
+     "needsYou": 8,
+     "jobsOwn": 4,
      "jobsUnder": 0,
      "services": 0,
      "servicesDown": 0
@@ -2154,11 +2198,27 @@
      ]
     },
     {
+     "id": "lock-wait",
+     "kind": "waiting",
+     "group": "working",
+     "actions": [],
+     "system": false
+    },
+    {
      "id": "long",
      "kind": "long",
      "group": "look",
      "actions": [
       "seen"
+     ],
+     "system": false
+    },
+    {
+     "id": "orphaned",
+     "kind": "orphaned",
+     "group": "look",
+     "actions": [
+      "stop"
      ],
      "system": false
     },
@@ -2252,8 +2312,8 @@
     "now": {
      "agents": 14,
      "queued": 1,
-     "needsYou": 7,
-     "jobsOwn": 2,
+     "needsYou": 8,
+     "jobsOwn": 4,
      "jobsUnder": 0,
      "services": 0,
      "servicesDown": 0

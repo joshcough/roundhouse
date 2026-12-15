@@ -66,6 +66,9 @@ type Agent =
   -- | The last sign of life of a row the bridge calls quiet (agents.mjs `quietSince`; to-do #179): the card's "quiet since".
   -- | Nothing: not quiet (the board has no quiet rule of its own).
   , quietSince :: Maybe Number
+  -- | A job (or an agent whose jobs all do) that waits on a lock (to-do #832; agents.mjs `lock`): what the lock is
+  -- | called ("test slot"), who holds it (a label) and since when this row waits. Nothing: not waiting on a lock.
+  , lock :: Maybe { name :: String, by :: String, since :: Number }
   -- | A worker's ordered steps (to-do #301: its brief's numbered list, ticked by --agent-step), in order; [] for none.
   -- | missed: the row is done and this step was never ticked (msgs #761-#762): shown "not reported".
   , steps :: Array { text :: String, done :: Boolean, missed :: Boolean }
@@ -181,6 +184,12 @@ decodeAgent j = do
     , tickAt: num o "tickAt"
     , shipAt: field o "ship" >>= obj >>= \sh -> num sh "at"
     , quietSince: num o "quietSince"
+    , lock: do
+        l <- field o "lock" >>= obj
+        name <- str l "name"
+        by <- str l "by"
+        since <- num l "since"
+        pure { name, by, since }
     , steps: take 20 (mapMaybe (\x -> obj x >>= \st -> { text: _, done: fromMaybe false (bool st "done"), missed: fromMaybe false (bool st "missed") } <$> str st "text") (arr o "steps"))
     , wait: field o "wait" >>= obj >>= \w -> { key: _, on: _ } <$> str w "key" <*> pure (strOr "another job" w "on")
     }

@@ -26,7 +26,7 @@ the installer into a temporary folder and lets it ask before it clones into `$RO
 - **What it does**: checks the prerequisites (and says how to get any that is missing); clones or updates the repo in
   `--src` (the folder that holds `roundhouse/`; default the folder your clone is in); picks a free port (8787 if free, else the next free one up to 8799, never one another
   bridge or launch agent uses), a launch agent label and a state folder; installs the bridge's launch agent; installs
-  the coordinator skill, and the dev skills `build-loop` and `review-loop` with their two agents
+  the coordinator and stories skills, and the dev skills `build-loop` and `review-loop` with their two agents
   ([dev-skills.md](dev-skills.md)), into your Claude config folder; writes the hook's `hook.json`; adds the hook entries and the
   `env` block to that folder's `settings.json`; then checks the bridge (`--status`, the doctor, a test message through
   the chat) and prints the board's address and what to do next.

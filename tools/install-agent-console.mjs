@@ -398,12 +398,12 @@ if (!stopped) {
   }
 }
 
-// ---- 3. the coordinator skill, and the dev skills with their agents (to-do #535; --no-dev-skills leaves those out) ----
+// ---- 3. the coordinator and stories skills, and the dev skills with their agents (to-do #535; --no-dev-skills leaves those out) ----
 if (!stopped) {
   const NODEV = has("--no-dev-skills");
-  say(NODEV ? "\n3. The coordinator skill" : "\n3. The coordinator skill and the dev skills (build-loop, review-loop)");
+  say(NODEV ? "\n3. The coordinator and stories skills" : "\n3. The coordinator and stories skills and the dev skills (build-loop, review-loop)");
   const skillsRepo = path.join(ROOT, "claude");
-  const names = ["coordinator", ...(NODEV ? [] : ["build-loop", "review-loop", "_loop"])].filter(n => exists(path.join(skillsRepo, "skills", n)));
+  const names = ["coordinator", "stories", ...(NODEV ? [] : ["build-loop", "review-loop", "_loop"])].filter(n => exists(path.join(skillsRepo, "skills", n)));
   const agentFiles = NODEV || !exists(path.join(skillsRepo, "agents")) ? [] : fs.readdirSync(path.join(skillsRepo, "agents")).filter(f => f.endsWith(".md"));
   const skillDir = path.join(CONFIG, "skills/coordinator"), prio = path.join(CONFIG, "priorities.yml"), coord = path.join(CONFIG, "coordinator.md");
   const sameDir = n => { const d = path.join(CONFIG, "skills", n), r = path.join(skillsRepo, "skills", n); return exists(d) && ok("diff", ["-rq", "-x", ".installed-sum", "-x", ".installed-from", r, d]); };
@@ -416,7 +416,7 @@ if (!stopped) {
     for (const n of differing) notes.push(`${path.join(CONFIG, "skills", n)} differs from the repo (- installed, + repo):\n` + (run("diff", ["-ru", "-x", ".installed-sum", "-x", ".installed-from", path.join(CONFIG, "skills", n), path.join(skillsRepo, "skills", n)]).stdout || "").trim());
     if (agentFiles.length) notes.push(`copies the agents ${agentFiles.join(", ")} to ${path.join(CONFIG, "agents")}`);
     if (!exists(coord)) notes.push(`creates ${coord}, with bridge_cli: node ${CLI} --port ${PORT}; fill in its ## Repos and ## Dispatch`);
-    await change(exists(skillDir) ? "Update the coordinator skill" + (NODEV ? "" : " and the dev skills") : "Install the coordinator skill" + (NODEV ? "" : " and the dev skills"), notes.join("\n"), async () => {
+    await change((exists(skillDir) ? "Update" : "Install") + " the coordinator and stories skills" + (NODEV ? "" : " and the dev skills"), notes.join("\n"), async () => {
       const before = {skill: exists(skillDir), prio: exists(prio), coord: exists(coord), skills: exists(path.join(CONFIG, "skills"))};
       const had = new Set([...names.map(n => path.join(CONFIG, "skills", n)), ...agentFiles.map(f => path.join(CONFIG, "agents", f))].filter(exists));
       noteDir(path.join(CONFIG, "skills"));

@@ -118,6 +118,11 @@ test("dev skills: a plain install brings build-loop, review-loop, _loop (with wh
   const from = fs.readFileSync(path.join(r.cdir, "skills/_loop/.installed-from"), "utf8").trim();
   assert.ok(fs.existsSync(path.join(from, "tools/loop-ledger.mjs")), from);
   for (const a of ["rh-builder.md", "rh-verifier.md"]) assert.ok(fs.existsSync(path.join(r.cdir, "agents", a)), a);
+  // the stories skill comes with every install and knows where tools/stories.mjs is
+  const skill = fs.readFileSync(path.join(r.cdir, "skills/stories/SKILL.md"), "utf8");
+  assert.match(skill, /^---\nname: stories\ndescription: .{100,}\n---\n/);
+  assert.match(skill, /## Story or to-do\?\n\n- \*\*A story\*\*: one outcome the user would notice[\s\S]*- \*\*A to-do only\*\*: a chore/);
+  assert.ok(fs.existsSync(path.join(fs.readFileSync(path.join(r.cdir, "skills/stories/.installed-from"), "utf8").trim(), "tools/stories.mjs")));
   const again = r.run();
   assert.equal(again.status, 0, again.stderr);
   assert.match(again.stdout, /unchanged: _loop/);
@@ -142,6 +147,7 @@ test("dev skills: --no-dev-skills leaves the loops and the agents out; naming on
   const o = r.run("--no-dev-skills");
   assert.equal(o.status, 0, o.stderr);
   assert.ok(fs.existsSync(path.join(r.cdir, "skills/coordinator/SKILL.md")));
+  assert.ok(fs.existsSync(path.join(r.cdir, "skills/stories/SKILL.md")), "stories is not a dev skill");
   for (const s of ["build-loop", "review-loop", "_loop"]) assert.ok(!fs.existsSync(path.join(r.cdir, "skills", s)), s);
   assert.ok(!fs.existsSync(path.join(r.cdir, "agents")));
   assert.equal(r.run("--no-dev-skills", "build-loop").status, 2);

@@ -92,7 +92,7 @@ Nothing outside this list. Each item is shown, as a command or a diff, before it
    - It runs `tools/bridge.mjs --no-claude --web none --host 127.0.0.1`: this Mac only, no Claude started by the
      bridge, requests from other web pages refused (the board still works).
    - The state folder (the chat, the To do list, the board key) is made on first start.
-3. **The coordinator skill** in `<config-dir>/skills/coordinator/`, and `<config-dir>/coordinator.md` if you have
+3. **The coordinator skill** in `<config-dir>/skills/coordinator/`, the stories skill beside it ([stories.md](stories.md)), and `<config-dir>/coordinator.md` if you have
    none (it is never overwritten). Skills of your own are left alone; a skill you edited by hand is not overwritten.
 4. **The hook's profile**, `<state>/hook.json`: which code folders count and where the bridge's command line is.
    Optional fields for a Mac with several apps: `apps` (the first folder under a root → the app its cards belong to;
@@ -567,7 +567,7 @@ It removes exactly what the installer recorded in `<config-dir>/agent-console-in
 
 - the launch agent (stopped) and its log;
 - its entries in `settings.json` (a value it replaced comes back; a settings file it created is deleted);
-- the coordinator skill and `coordinator.md` it created, unless you edited them;
+- the coordinator and stories skills and `coordinator.md` it created, unless you edited them;
 - the state folder it created (the chat and the To do list; `--keep-state` keeps it);
 - the clone it made, unless it holds changes or commits that are not pushed.
 

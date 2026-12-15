@@ -10,7 +10,8 @@ import {skillSteps} from "../tools/brief-steps.mjs";
 
 const ROOT = path.join(path.dirname(fileURLToPath(import.meta.url)), "..");
 const FILES = ["claude/skills/build-loop/SKILL.md", "claude/skills/review-loop/SKILL.md", "claude/skills/_loop/rules.md",
-  "claude/agents/rh-builder.md", "claude/agents/rh-verifier.md", "tools/loop-ledger.mjs", "tools/repo-config.mjs", "docs/dev-skills.md"];
+  "claude/agents/rh-builder.md", "claude/agents/rh-verifier.md", "tools/loop-ledger.mjs", "tools/repo-config.mjs", "docs/dev-skills.md",
+  "claude/skills/stories/SKILL.md", "tools/stories.mjs", "tools/stories-format.mjs", "docs/stories.md"];
 // tests/scrub.test.mjs already keeps names of people and products out of the whole tree; this adds devices, workplace
 // tools, private paths, and any "who it came from" wording
 const BANNED = /\biPad\b|\biPhone\b|\bFable\b|\bJira\b|Confluence|Slack|GitLab\.com|\.claude-home|\/Users\/|colleague|co-?worker|teammate|\bteam'?s (?:skill|plugin|workflow)|work skill|dev-workflow|worktree plugin|ralph/i;

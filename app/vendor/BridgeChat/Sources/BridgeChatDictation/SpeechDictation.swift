@@ -93,9 +93,10 @@ final class RequestBox: @unchecked Sendable {
         guard gen == generation else { return }   // stopped while the permission sheet was up
         guard auth == .authorized else { state = .denied; return }
         guard recognizer.isAvailable else { state = .unavailable; return }
-        // "Dictation never leaves this device" (B6): no on-device recognizer, no start, and the panel says why
-        localOnly = DictationPrivacy.localOnly(supportsOnDevice: recognizer.supportsOnDeviceRecognition)
-        if let why = DictationPrivacy.refusal(recognizer, localOnly: localOnly) { state = .failed(why); return }
+        // kept on the device (B6; to-do #836: Settings' "This iPad only"): no on-device recognizer, no start, and the panel says why
+        let keep = DictationPrivacy.keepOnDevice(supportsOnDevice: recognizer.supportsOnDeviceRecognition)
+        if let why = DictationPrivacy.refusal(recognizer, keepOnDevice: keep) { state = .failed(why); return }
+        localOnly = keep || recognizer.supportsOnDeviceRecognition   // began on the device: it stays there
         let box = self.box, rec: ClipRecorder? = recordsClip ? recorder : nil
         do {
             try audio.startDictationAudio { box.append($0); rec?.append($0) }
@@ -129,7 +130,7 @@ final class RequestBox: @unchecked Sendable {
         r.shouldReportPartialResults = true
         // the switch on: every segment stays on the device, so a recognizer that loses on-device support mid-dictation fails
         // closed instead of sending the rest to Apple's servers (code review of batch 2)
-        r.requiresOnDeviceRecognition = DictationPrivacy.requiresOnDevice(recognizer, localOnly: localOnly || DictationPrivacy.localOnly(supportsOnDevice: false))
+        r.requiresOnDeviceRecognition = DictationPrivacy.requiresOnDevice(recognizer, localOnly: localOnly || DictationPrivacy.keepOnDevice())
         r.addsPunctuation = true
         // No `contextualStrings` and no `taskHint = .dictation` (#1875: words showed ~30 s late once Roundhouse's own word list made the
         // hint list twice as long). This is the request that ran live for a month before #1320; the per-partial work here measures

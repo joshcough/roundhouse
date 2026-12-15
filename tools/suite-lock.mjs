@@ -38,7 +38,7 @@ function main(argv) {
     const waitMs = Number(process.env.RH_SUITE_LOCK_WAIT_MS) || SUITE_LOCK_WAIT_MS;
     const f = suiteLockPath(common, kind), what = KINDS[kind].waiting;
     try {
-      release = acquireLock(f, `test-clean-home (${kind}) in ${process.cwd()}`, {waitMs, name: "suite lock",
+      release = acquireLock(f, `test-clean-home (${kind}) in ${process.cwd()}`, {waitMs, name: "suite lock", slot: "test slot",
         log: s => console.error("test-clean-home: " + s),
         waiting: cur => `waiting for ${what} (pid ${cur.pid})`,
         timedOut: cur => `gave up after ${Math.round(waitMs / 60000)} min waiting for ${what} (${cur ? `pid ${cur.pid}, since ${cur.at}` : "unknown"}; ${f}); nothing ran`});

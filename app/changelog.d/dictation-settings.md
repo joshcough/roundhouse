@@ -1,0 +1,1 @@
+- Settings, General, Dictation is one choice, "Where your voice goes when you tap Speak": "This iPad only" or "This iPad, then your Mac", each with a line that says what happens (to-do #836). It replaces two switches that contradicted each other. What you had chosen before carries over.

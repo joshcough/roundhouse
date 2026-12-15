@@ -1,0 +1,47 @@
+// tools/ui-brief.mjs — the UI brief check (to-do #839). A worker's brief that looks like UI work must name the style
+// guide and ask for a separate reviewer, or the spawn is refused (tools/bridge-hook.mjs, PreToolUse). A rule kept only
+// in a skill was skipped: a settings screen was built with no style guide and nobody used it before the user did.
+//
+// Off unless <state>/hook.json has a `uiBrief` object with a `styleGuide` (any profile):
+//   "uiBrief": {
+//     "styleGuide": "design/style-guide.md",   // text every UI brief must contain: the guide's path, or its tail, so
+//                                               // "~/code/design/style-guide.md" and the absolute path both count
+//     "reviewer": "UI review:",                 // text of the reviewer line (default "UI review:")
+//     "match": ["board/", ".purs", "/\\bSettings\\b/"],  // what makes a brief UI work: plain text (any case) or "/regex/"
+//                                               // (default: DEFAULT_MATCH below)
+//     "skip": "No UI change:",                  // a brief holding this line start is let through (default "No UI change:")
+//     "exemptTypes": ["Explore", "Plan"]        // agent types never checked: they cannot edit (default these two)
+//   }
+// A uiBrief that cannot be read as this (no styleGuide, a wrong type) is off, never a refusal of every spawn.
+export const DEFAULT_MATCH = ["/\\bUI\\b/", "/\\bUX\\b/", "SwiftUI", ".purs", ".css", ".tsx", ".jsx", ".vue", ".svelte", "views/", "components/"];
+export const DEFAULT_REVIEWER = "UI review:", DEFAULT_SKIP = "No UI change:", DEFAULT_EXEMPT = ["Explore", "Plan"];
+
+const text = v => typeof v === "string" && v.trim() ? v.trim() : "";
+const list = v => Array.isArray(v) && v.length && v.every(x => typeof x === "string" && x) ? v : null;
+function matcher(entry) {
+  const m = /^\/(.+)\/$/.exec(entry);
+  if (m) { try { const re = new RegExp(m[1]); return s => re.test(s); } catch { return () => false; } }
+  const low = entry.toLowerCase();
+  return s => s.toLowerCase().includes(low);
+}
+// hook.json's uiBrief -> the rule, or null (off)
+export function uiBriefRule(cfg) {
+  if (!cfg || typeof cfg !== "object" || Array.isArray(cfg) || !text(cfg.styleGuide)) return null;
+  return {styleGuide: text(cfg.styleGuide), reviewer: text(cfg.reviewer) || DEFAULT_REVIEWER, skip: text(cfg.skip) || DEFAULT_SKIP,
+    match: list(cfg.match) || DEFAULT_MATCH, exemptTypes: list(cfg.exemptTypes) || DEFAULT_EXEMPT};
+}
+// What a spawn's brief lacks: null (not UI work, exempt, skipped, or complete), else {hit, styleGuide: bool, reviewer: bool}
+// (true = missing). `hit` is the match entry that made it UI work, named in the refusal so a false alarm is easy to see.
+export function uiBriefMissing(rule, prompt, agentType = "") {
+  if (!rule || typeof prompt !== "string" || rule.exemptTypes.includes(String(agentType))) return null;
+  const hit = rule.match.find(e => matcher(e)(prompt));
+  if (!hit || prompt.includes(rule.skip)) return null;
+  const styleGuide = !prompt.includes(rule.styleGuide), reviewer = !prompt.includes(rule.reviewer);
+  return styleGuide || reviewer ? {hit, styleGuide, reviewer} : null;
+}
+export function uiBriefRefusal(rule, miss) {
+  const add = [];
+  if (miss.styleGuide) add.push(`Style guide: read ${rule.styleGuide} first (give its absolute path) and follow it; a deviation needs a reason in your report.`);
+  if (miss.reviewer) add.push(`${rule.reviewer} before you report, spawn a separate reviewer (foreground, fresh context, strongest model). It gets only the running page and screenshots, never the code or the plan. It walks the screen as a first-time user and lists every confusing point. Fix them; it looks again and signs off. Put its verdict in your report.`);
+  return `Refused: this brief looks like UI work (it mentions ${JSON.stringify(miss.hit)}) but has no ${[miss.styleGuide && "style-guide line", miss.reviewer && "reviewer line"].filter(Boolean).join(" and no ")}. UI work that nobody used as a first-time user has shipped confusing. Add to the brief and spawn it again:\n${add.join("\n")}\nA brief that IS the review carries both too (start it "${rule.reviewer}"). If nothing a person sees changes, add instead: "${rule.skip} <why>".`;
+}

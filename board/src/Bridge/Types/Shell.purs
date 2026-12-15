@@ -55,7 +55,10 @@ type Profile = { id :: String, name :: String, kind :: String, summary :: String
 
 -- | One of this device's own switches (the app's: notifications, dictation), with its one grey line and, when the
 -- | system has something to say, a status line ("Off in iPhone Settings").
-type Pref = { key :: String, label :: String, help :: String, on :: Boolean, status :: String }
+-- | `kind`: "switch" (an app that says nothing: a switch); or, for Dictation's one choice (to-do #836), "note" (a line of
+-- | words, its label) and "choice" (one option: exactly one of a run of them is on, and a tap picks it). `warn`: a
+-- | choice that cannot do what it says right now (its line says why), in the warning colour while it is picked.
+type Pref = { key :: String, label :: String, help :: String, on :: Boolean, status :: String, kind :: String, warn :: Boolean }
 
 -- | app: the app keeps the profiles (it can add, switch and pair). admin: a Bridge change can be signed here (Face ID).
 -- | note: the shell's last words (a test's answer, an error). paste: a profile is paired by pasting the pairing text (a
@@ -114,7 +117,8 @@ decodeShellEvent j = do
     q <- toObject p
     key <- str q "key"
     label <- str q "label"
-    pure { key, label, help: strOr "" q "help", on: boolOr false q "on", status: strOr "" q "status" }
+    let kind = strOr "switch" q "kind"
+    pure { key, label, help: strOr "" q "help", on: boolOr false q "on", status: strOr "" q "status", kind: if kind == "note" || kind == "choice" then kind else "switch", warn: boolOr false q "warn" }
 
 decodeAdminEvent :: Json -> Maybe AdminResult
 decodeAdminEvent j = do

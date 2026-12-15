@@ -226,6 +226,13 @@ final class DictationRefineTests: XCTestCase {
         d.set(false, forKey: DictationRefine.useMacKey)
         XCTAssertFalse(refiner(TranscribeStub(), d).begin(allowed: true))
         XCTAssertFalse(refiner(TranscribeStub()).begin(allowed: false))
+        // to-do #836: kept on the device, nothing is recorded for the Mac even with the Mac's own switch on
+        let kept = UserDefaults(suiteName: "refine-" + UUID().uuidString)!
+        kept.set(true, forKey: DictationRefine.useMacKey)
+        DictationPrivacy.setKeepOnDevice(true, kept)
+        XCTAssertFalse(refiner(TranscribeStub(), kept).begin(allowed: true))
+        DictationPrivacy.setKeepOnDevice(false, kept)
+        XCTAssertTrue(refiner(TranscribeStub(), kept).begin(allowed: true))
     }
 
     @MainActor func testAnAbandonedDictationNeverUploads() async {

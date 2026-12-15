@@ -11,6 +11,7 @@ unless the installer ran with `--no-dev-skills`); name your own skills instead a
 
 - new feature or change -> `build-loop`, then `review-loop` on the same branch
 - bug report -> `build-loop` (first criterion: a failing test or a screenshot reproduces the bug)
+- UI change -> the brief adds "Style guide: read <absolute path to your style guide> first and follow it." and the `UI review:` line (coordinator skill, section 2)
 - review a branch or change -> `review-loop --review-only`, in a detached worktree; nothing is posted
 - finished work ready to merge -> `<shipping skill or checklist>`
 

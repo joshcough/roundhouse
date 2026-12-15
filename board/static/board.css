@@ -913,6 +913,21 @@ svg.graph { zoom: var(--ts, 1); }
 .bridge-note { font-size: max(13px, calc(13px * var(--ts, 1))); margin: 0 56px 4px 0; } /* under the label; clear of the switch at the right */
 .bridge-url ~ .bridge-note, .settings-pick ~ .bridge-note { margin-right: 0; margin-top: 4px; }
 .bridge-pending { color: var(--warn); } /* a saved change waits for Restart bridge (#312) */
+/* to-do #836: a choice among the app's rows (where dictation's voice goes): a line that asks, then one block per option.
+   The whole block is the label (44px at least); the picked option's line is in the text colour, the others' dim. */
+.bridge-lead { margin: 0 0 4px; }
+.bridge-setting.bridge-choice { margin: 0; }
+.bridge-choice .bridge-row.bridge-bool { min-height: 44px; padding: 6px 0; box-sizing: border-box; align-content: center; }
+.bridge-choice input[type=radio] { appearance: none; -webkit-appearance: none; width: 18px; height: 18px; box-sizing: border-box; margin: 1px 0 0 1px; border: 2px solid var(--dim); border-radius: 50%; background: none; } /* an empty ring, not the browser's grey disc, which reads as disabled on this floor */
+.bridge-choice input[type=radio]:checked { border-color: var(--accent); background: radial-gradient(circle, var(--accent) 0 4px, transparent 5px); }
+/* the lines are what he reads to choose: #929CC2 (the style guide's lifted dim, 6.6:1 on the floor), not --dim (4.3:1) */
+.bridge-choice-note { grid-column: 2; font-size: 13px; margin: 2px 0 0; color: #929CC2; }
+.bridge-picked .bridge-choice-note { color: var(--text); }
+.bridge-picked.bridge-warn .bridge-choice-note { color: var(--warn); } /* picked, and it cannot work now: the line starts "Not working" */
+/* to-do #838 beside #836: in a choice the ring stays at the left of its words (the switch rows put theirs at the right) */
+.bridge-choice .bridge-row.bridge-bool { grid-template-columns: auto minmax(0, 1fr); }
+.bridge-choice .bridge-bool .bridge-label { grid-column: 2; }
+.bridge-choice .bridge-bool input[type=radio] { grid-column: 1; grid-row: 1; }
 .bridge-ro { margin: 4px 0 0; overflow-wrap: anywhere; }
 /* to-do #352: Settings, Profiles (first): one row per bridge, the live one marked; its form under it; the header chip */
 .settings-profile { border: 1px solid var(--grid); border-radius: 8px; padding: 8px 10px; margin: 0 0 8px; }

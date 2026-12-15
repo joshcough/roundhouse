@@ -1,0 +1,2 @@
+- UI work is reviewed before it ships. With `uiBrief` in the hook's `hook.json`, a worker's brief that looks like UI work is refused unless it names the style guide and asks for a separate reviewer; the refusal says which lines to add. Off unless you set it (docs/setup.md, "The hook's profile").
+- The coordinator skill asks for that reviewer on every UI change: a fresh agent that sees only the running page and screenshots, uses it as a first-time user, and signs off before the job counts as done. Deciding without asking never skips it.

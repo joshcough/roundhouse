@@ -558,10 +558,28 @@ notificationsSection v = { id: "notifications", title: "", body }
 prefsSection :: forall w. String -> String -> Array Pref -> Section w
 prefsSection id title ps = { id, title, body: map prefRow ps }
 
--- | One of this device's switches, with its grey line and the system's status when it has one (marked "Status:", in the
--- | text colour: a fact about now, not help).
+-- | One of this device's rows as the app sends it: a switch with its grey line and the system's status when it has one,
+-- | or a line of words, or one option of a choice (Pref's `kind`).
 prefRow :: forall w. Pref -> HH.HTML w Action
-prefRow p =
+prefRow p = case p.kind of
+  "note" -> HH.div [ cls [ "bridge-setting", "bridge-lead" ], testId ("board.pref." <> p.key) ] [ HH.text p.label ]
+  "choice" -> prefChoice p
+  _ -> prefSwitch p
+
+-- | One option of a choice (to-do #836: where dictation's voice goes). The whole block, words and all, is the thing to
+-- | tap; the picked option's line is in the text colour, the others' grey, so the screen says what happens now.
+prefChoice :: forall w. Pref -> HH.HTML w Action
+prefChoice p =
+  HH.div [ cls ([ "bridge-setting", "bridge-choice" ] <> (if p.on then [ "bridge-picked" ] else []) <> (if p.warn then [ "bridge-warn" ] else [])), testId ("board.pref." <> p.key) ]
+    [ HH.label [ cls [ "bridge-row", "bridge-bool" ] ]
+        [ HH.input [ HP.type_ HP.InputRadio, HP.name "board-pref-choice", HP.checked p.on, HE.onChecked (PrefToggle p.key), testId ("board.prefToggle." <> p.key) ]
+        , HH.span [ cls [ "bridge-label" ] ] [ HH.text p.label ]
+        , if p.help == "" then HH.text "" else HH.span [ cls [ "bridge-choice-note" ], testId ("board.prefHelp." <> p.key) ] [ HH.text p.help ]
+        ]
+    ]
+
+prefSwitch :: forall w. Pref -> HH.HTML w Action
+prefSwitch p =
   HH.div [ cls [ "bridge-setting" ], testId ("board.pref." <> p.key) ]
     [ HH.label [ cls [ "bridge-row", "bridge-bool" ] ]
         [ HH.input [ HP.type_ HP.InputCheckbox, HP.checked p.on, HE.onChecked (PrefToggle p.key), testId ("board.prefToggle." <> p.key) ]

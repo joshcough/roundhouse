@@ -42,6 +42,8 @@ import Prelude
 
 import Bridge.Types.BridgeSettings (BridgeSettings, Setting, restartLine, secondsChoices, secondsText, settingNote)
 import Bridge.Types.Phone (Device, Phone, Usage, gaugeShown, meterPct, meterText, pctText, phoneLine, qrRuns, usagePeak, usageSource, usageWarning)
+import Bridge.Types.Watcher (WatchersPage)
+import Component.WatchersSettings (watchersBody)
 import Bridge.Types.Shell (Pref, Profile, Shell, chipName, maxName, maxPairing, maxToken, maxUrl, roads, validPairing, validUrl)
 import CSS.Class (cls, clsIf)
 import Component.Action (Action(..))
@@ -84,6 +86,8 @@ type SettingsView =
   , shell :: Shell
   , profileForm :: Maybe ProfileForm
   , removing :: Maybe String
+  , watchers :: Maybe WatchersPage
+  , watchersError :: Maybe String
   }
 
 -- | One section of the sheet: its id (data-testid "board.settings.<id>"), title and body.
@@ -117,14 +121,14 @@ attention v =
     else Nothing
 
 -- | To-do #544 (Settings had grown long): Connection first (which Mac, its address, its relay pairing and its road), then
--- | Notifications, Devices, Dictation (the app's own switches), and Advanced (the bridge's settings) last.
+-- | Notifications, Devices, Dictation (the app's own switches), Watchers, and Advanced (the bridge's settings) last.
 sections :: forall w. SettingsView -> Array (Section w)
 sections v =
   [ connectionSection v ]
     <> (if v.shell.app && (length notifPrefs > 0 || length pushes > 0) then [ notificationsSection v ] else [])
     <> [ phoneSection v ]
     <> (if v.shell.app && length otherPrefs > 0 then [ prefsSection "dictation" "Dictation" otherPrefs ] else [])
-    <> [ bridgeSection v ]
+    <> [ watchersSection v, bridgeSection v ]
   where
   notifPrefs = filter (\p -> elem p.key notificationKeys) v.shell.prefs
   otherPrefs = filter (\p -> not (elem p.key notificationKeys)) v.shell.prefs
@@ -467,6 +471,10 @@ prefRow p =
     , if p.help == "" then HH.text "" else HH.div [ cls [ "dim", "bridge-note" ] ] [ HH.text p.help ]
     , if p.status == "" then HH.text "" else HH.div [ cls [ "dim", "bridge-note" ], testId ("board.prefStatus." <> p.key) ] [ HH.text p.status ]
     ]
+
+-- | Watchers (to-do #483, Component.WatchersSettings): the bridge's own watchers, on or off, their settings and Run now.
+watchersSection :: forall w. SettingsView -> Section w
+watchersSection v = { id: "watchers", title: "Watchers", body: watchersBody v.watchers v.watchersError v.now }
 
 bridgeSection :: forall w. SettingsView -> Section w
 bridgeSection v = { id: "bridge", title: "Advanced: this Mac's bridge", body }

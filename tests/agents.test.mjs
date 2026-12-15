@@ -410,12 +410,12 @@ test("bridge: a card with an agent_id shows on that agent's row (Waiting for you
   a = await rowOf(B, "ag-card");
   assert.deepEqual([a.ask, a.show.kind, a.rev > rev], [undefined, "working", true], "decided: the row works again, and a ?since= poll sees it");
 
-  assert.equal((await postLocal(B, "/v1/asks", card("ask-aaaaaaaa2", {kind: "blocked", what: "Push to main"}))).body.decidable, false, "a refusal is never a card (to-do #704)");
-  assert.equal((await rowOf(B, "ag-card")).ask, undefined);
+  await postLocal(B, "/v1/asks", card("ask-aaaaaaaa2", {kind: "blocked", what: "Push to main"}));
+  assert.equal((await rowOf(B, "ag-card")).show.line, "Asked for your OK: Push to main");
   await postLocal(B, "/v1/asks", card("ask-aaaaaaaa3"));
-  assert.equal((await rowOf(B, "ag-card")).show.line, "Waiting for your OK: Push the branch");
+  assert.equal((await rowOf(B, "ag-card")).show.line, "Waiting for your OK: Push the branch", "a card it waits on comes before one it does not");
   assert.deepEqual((await postLocal(B, "/v1/asks-gone", {session: "sess-1", agent_id: "ag-card"})).body.closed, ["ask-aaaaaaaa3"]);
-  assert.equal((await rowOf(B, "ag-card")).ask, undefined);
+  assert.equal((await rowOf(B, "ag-card")).ask.id, "ask-aaaaaaaa2", "the blocked card is still open");
 
   await autoRow(B, "ag-exp");
   await postLocal(B, "/v1/asks", card("ask-aaaaaaaa4", {agent_id: "ag-exp", expiresAt: Date.now() + 150}));

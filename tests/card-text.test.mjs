@@ -52,7 +52,7 @@ test("card text: the bridge stores a `what` on every ask, derived from the call'
   stopFirst(t, child);
   const post = async body => (await fetch(`http://127.0.0.1:${port}/v1/asks`, {method: "POST", headers: {"content-type": "application/json"}, body: JSON.stringify({session: "s1", app: "chat", ...body})})).json();
   for (let i = 0; i < 60; i++) { try { await fetch(`http://127.0.0.1:${port}/v1/asks`); break; } catch { await new Promise(r => setTimeout(r, 250)); } }
-  await post({id: "ask-aaaa-0001", kind: "permission", tool: "Bash", input: {command: "ls -la", description: "List the files"}});
+  await post({id: "ask-aaaa-0001", kind: "blocked", tool: "Bash", input: {command: "ls -la", description: "List the files"}});
   await post({id: "ask-aaaa-0002", kind: "permission", tool: "Bash", summary: "ls"});
   const st = await (await fetch(`http://127.0.0.1:${port}/v1/asks`)).json();
   const byId = Object.fromEntries(st.asks.map(a => [a.id, a]));

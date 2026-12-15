@@ -147,7 +147,7 @@ test("asks: GET ?wait=1 returns 'open' after about a second; a parked poll wakes
 });
 
 test("asks: a late allow (after expiry) is 409 and creates no grant and no GRANT row", async t => {
-  const B = await startBridge(t), a = ask({expiresAt: Date.now() + 300});
+  const B = await startBridge(t), a = ask({kind: "blocked", expiresAt: Date.now() + 300});
   await B.post("/v1/asks", a);
   await sleep(600);
   const r = await decide(B, a.id, "allow");
@@ -157,18 +157,51 @@ test("asks: a late allow (after expiry) is 409 and creates no grant and no GRANT
   assert.deepEqual((await B.get("/v1/inbox?app=guitar")).body.notes.filter(n => /the user/.test(n.text)), []);
 });
 
+test("grants: allowing a blocked card makes a grant for that session+tool+input hash only, consumed once, gone after expiry; a permission card makes none", async t => {
+  const B = await startBridge(t, {BRIDGE_GRANT_MS: "700"});
+  const a = ask({kind: "blocked", summary: "rm -rf build/"});
+  await B.post("/v1/asks", a);
+  const q = (o = {}) => new URLSearchParams({session: a.session, tool: a.tool, hash: a.hash, ...o}).toString();
+  assert.equal((await B.get("/v1/grants?" + q())).body.granted, false, "no grant before the user decides");
+  await decide(B, a.id, "allow", GOOD, {app: "tuner"});
+  for (const wrong of [{session: "other"}, {tool: "Write"}, {hash: "z".repeat(64)}, {hash: ""}]) assert.equal((await B.get("/v1/grants?" + q(wrong))).body.granted, false, JSON.stringify(wrong));
+  assert.equal((await B.get("/v1/grants?" + q({peek: "1"}))).body.granted, true, "peek does not consume");
+  assert.equal((await B.get("/v1/grants?" + q())).body.granted, true);
+  assert.equal((await B.get("/v1/grants?" + q())).body.granted, false, "exactly once");
+  // the grant row for the watcher, in the app he tapped in, plus the note there
+  const rows = (await B.get("/v1/terminal?app=tuner&since=0")).body.msgs;
+  assert.equal(rows.length, 1); assert.equal(rows[0].kind, "grant"); assert.equal(rows[0].ask, a.id, "the grant row names the ask it came from"); assert.match(rows[0].text, /The user allowed this on the iPad: rm -rf build\/\. Retry it exactly as before\./);
+  assert.match((await B.get("/v1/inbox?app=tuner")).body.notes.pop().text, /^The user allowed: Bash rm -rf build\//);
+  assert.equal((await B.get("/v1/terminal?app=guitar&since=0")).body.msgs.length, 0, "not queued for the card's own app when he tapped elsewhere");
+  // expiry
+  const b = ask({kind: "blocked", hash: "e".repeat(64)});
+  await B.post("/v1/asks", b); await decide(B, b.id, "allow");
+  await sleep(900);
+  assert.equal((await B.get(`/v1/grants?session=${b.session}&tool=Bash&hash=${b.hash}`)).body.granted, false, "expired");
+  // a plain permission card is answered through the waiting hook, never a grant
+  const p = ask({hash: "p".repeat(64)});
+  await B.post("/v1/asks", p); await decide(B, p.id, "allow");
+  assert.equal((await B.get(`/v1/grants?session=${p.session}&tool=Bash&hash=${p.hash}`)).body.granted, false);
+  // "Leave it" on a blocked card: no grant, a note
+  const c = ask({kind: "blocked", summary: "gh pr merge 13"}); // another call: the same one allowed before would be refused again, never carded (to-do #704)
+  await B.post("/v1/asks", c); await decide(B, c.id, "deny");
+  assert.equal((await B.get(`/v1/grants?session=${c.session}&tool=Bash&hash=${c.hash}`)).body.granted, false);
+  assert.match((await B.get("/v1/inbox?app=guitar")).body.notes.pop().text, /^The user left blocked: Bash/);
+});
+
 test("asks: decisions are logged to asks.jsonl and nothing about grants is written to a file", async t => {
-  const B = await startBridge(t), a = ask();
+  const B = await startBridge(t), a = ask({kind: "blocked"});
   await B.post("/v1/asks", a); await decide(B, a.id, "allow"); await decide(B, a.id, "allow", {});
   const dir = path.join(B.jobs, "state"), log = readFileSync(path.join(dir, "asks.jsonl"), "utf8").trim().split("\n").map(l => JSON.parse(l));
   assert.deepEqual(log.map(l => l.ev), ["ask", "decision", "refused"]);
-  assert.equal(log[1].id, a.id);
-  assert.equal((await B.get("/v1/asks/" + a.id)).body.status, "allowed");
+  const row = (await B.get("/v1/terminal?app=guitar&since=0")).body.msgs.find(m => m.kind === "grant");
+  assert.deepEqual([log[1].id, log[1].row], [a.id, row.id], "the decision record names the GRANT row it wrote");
+  assert.equal((await B.get("/v1/asks/" + a.id)).body.status, "allowed", "the main session can confirm a GRANT line");
   assert.equal(existsSync(path.join(dir, "grants.json")), false);
 });
 
 test("asks: the decision listener refuses a browser (Origin / Sec-Fetch-Site) and a body that is not application/json (review F2); the card stays open, no grant, no GRANT row", async t => {
-  const B = await startBridge(t), a = ask();
+  const B = await startBridge(t), a = ask({kind: "blocked"});
   await B.post("/v1/asks", a);
   const raw = (headers, body = JSON.stringify({decision: "allow"})) => fetch(B.dbase + "/v1/asks/" + a.id, {method: "POST", headers: {...GOOD, ...headers}, body})
     .then(async r => ({status: r.status, body: await r.json().catch(() => null)}));
@@ -213,6 +246,26 @@ test("end to end: a card that nobody answers expires on the bridge and the hook 
   assert.deepEqual((await B.get("/v1/asks")).body.asks, [], "the expired card is gone from status");
 });
 
+test("end to end: auto-mode block -> blocked card -> Allow -> GRANT row for the watcher -> the retry passes PreToolUse exactly once, and only for the same input", async t => {
+  const B = await startBridge(t), sb = sandbox();
+  await register(B);
+  const denied = await run(fixture("permission-denied", sb), benv(sb, B));
+  assert.equal(denied.code, 0); assert.equal(denied.out, "");
+  const card = await nextCard(B);
+  assert.equal(card.kind, "blocked"); assert.equal(card.detail, "[Destructive] auto mode blocked rm -rf");
+  const retry = over => run(fixture("pre-tool-use-bash", sb, over), benv(sb, B));
+  const same = {tool_input: {command: "rm -rf build/", description: "clean"}};
+  assert.equal((await retry(same)).out, "", "no grant yet");
+  await decide(B, card.id, "allow", GOOD, {app: "guitar"});
+  const row = (await B.get("/v1/terminal?app=guitar&since=0")).body.msgs[0];
+  assert.equal(row.kind, "grant"); assert.match(row.text, /rm -rf build\//);
+  assert.equal(
+    (await retry({tool_input: {command: "rm -rf build/ other", description: "clean"}})).out, "", "a different command is not covered");
+  const ok = await retry(same);
+  assert.equal(ok.json.hookSpecificOutput.permissionDecision, "allow");
+  assert.equal((await retry(same)).out, "", "one time only");
+});
+
 test("end to end: the hook cannot be used to approve itself -- the text guard denies the call, and the bridge would refuse it anyway", async t => {
   const B = await startBridge(t), sb = sandbox();
   await register(B);
@@ -248,20 +301,43 @@ test("gone: a hook that hangs up mid long-poll closes its permission card at onc
   assert.deepEqual((await B.get("/v1/asks")).body.asks, []);
 });
 
-test("gone: /v1/asks-gone closes only that agent's open permission cards (SubagentStop), or the whole session's (SessionEnd, none on /clear); never grants", async t => {
+test("gone: /v1/asks-gone closes only that agent's open permission cards (SubagentStop; a blocked card stays, review R6), or the whole session's (SessionEnd, none on /clear); never grants", async t => {
   const B = await startBridge(t);
-  const mine = ask({kind: "permission", agent_id: "agent-a"}), other = ask({agent_id: "agent-b"}), main = ask(), elsewhere = ask({session: "sess-other"});
-  for (const c of [mine, other, main, elsewhere]) await B.post("/v1/asks", c);
+  const mine = ask({kind: "permission", agent_id: "agent-a"}), myBlocked = ask({kind: "blocked", agent_id: "agent-a"}), other = ask({kind: "blocked", agent_id: "agent-b"}), main = ask({kind: "blocked"}), elsewhere = ask({kind: "blocked", session: "sess-other"});
+  for (const c of [mine, myBlocked, other, main, elsewhere]) await B.post("/v1/asks", c);
   assert.equal((await B.post("/v1/asks-gone", {})).status, 400);
-  assert.deepEqual((await B.post("/v1/asks-gone", {session: "sess-ai-1", agent_id: "agent-a"})).body, {closed: [mine.id]}, "only its own card");
-  assert.deepEqual((await B.get("/v1/asks")).body.asks.map(c => c.id).sort(), [other.id, main.id, elsewhere.id].sort());
+  assert.deepEqual((await B.post("/v1/asks-gone", {session: "sess-ai-1", agent_id: "agent-a"})).body, {closed: [mine.id]}, "only its permission card");
+  assert.deepEqual((await B.get("/v1/asks")).body.asks.map(c => c.id).sort(), [myBlocked.id, other.id, main.id, elsewhere.id].sort(), "its blocked card waits for the user's Allow");
   assert.deepEqual((await B.post("/v1/asks-gone", {session: "sess-ai-1", reason: "clear"})).body, {closed: []}, "SessionEnd from /clear closes nothing");
-  assert.deepEqual((await B.post("/v1/asks-gone", {session: "sess-ai-1", reason: "logout"})).body.closed.sort(), [other.id, main.id].sort());
+  assert.deepEqual((await B.post("/v1/asks-gone", {session: "sess-ai-1", reason: "logout"})).body.closed.sort(), [myBlocked.id, other.id, main.id].sort());
   assert.deepEqual((await B.get("/v1/asks")).body.asks.map(c => c.id), [elsewhere.id]);
   assert.equal((await B.get(`/v1/grants?session=sess-ai-1&tool=Bash&hash=${mine.hash}`)).body.granted, false);
   assert.equal((await B.decidePost("/v1/asks-gone", {session: "sess-other"})).status, 404, "not on the decision listener");
 });
 
+test("end to end: SubagentStop leaves a subagent's blocked card open (the user's Allow still grants, review R6); SessionEnd closes it, SessionEnd from /clear does not", async t => {
+  const B = await startBridge(t), sb = sandbox();
+  await register(B);
+  await run(fixture("permission-denied", sb, {agent_id: "agent-x", agent_type: "general-purpose"}), benv(sb, B));
+  const card = await nextCard(B);
+  const stop = await run(fixture("permission-denied", sb, {hook_event_name: "SubagentStop", agent_id: "agent-x"}), benv(sb, B));
+  assert.deepEqual([stop.code, stop.out], [0, ""]);
+  assert.equal((await B.get("/v1/asks")).body.asks.length, 1, "its own agent stopping leaves a blocked card");
+  await run(fixture("permission-denied", sb, {hook_event_name: "SessionEnd", reason: "clear"}), benv(sb, B));
+  assert.equal((await B.get("/v1/asks")).body.asks.length, 1, "/clear closes nothing");
+  await run(fixture("permission-denied", sb, {hook_event_name: "SessionEnd", reason: "prompt_input_exit"}), benv(sb, B));
+  assert.deepEqual((await B.get("/v1/asks")).body.asks, []);
+  assert.equal((await B.get("/v1/asks/" + card.id)).body.status, "gone");
+});
+
+test("asks: a blocked card keeps what (the tool's description) apart from reason, and the blurb is what", async t => {
+  const B = await startBridge(t);
+  await B.post("/v1/asks", ask({kind: "blocked", what: "Watch for the user's messages", detail: "Classifier unavailable", reason: "Classifier unavailable"}));
+  const c = (await B.get("/v1/status")).body.asks[0];
+  assert.equal(c.what, "Watch for the user's messages"); assert.equal(c.reason, "Classifier unavailable"); assert.equal(c.blurb, "Watch for the user's messages");
+});
+
+// ---------------------------------------------------------------- work-ready plan A1: no card nobody can press
 test("asks: no decision path (loopback bridge, no BRIDGE_DECIDE_ADDR) -- POST answers decidable:false, stores no card, logs one undecidable line; status says decisions off; bad input is still 400", async t => {
   const B = await startBridge(t, {BRIDGE_DECIDE_ADDR: ""});
   for (const kind of ["permission", "blocked"]) {
@@ -274,7 +350,7 @@ test("asks: no decision path (loopback bridge, no BRIDGE_DECIDE_ADDR) -- POST an
   const st = (await B.get("/v1/status?app=chat")).body;
   assert.deepEqual(st.asks, []); assert.equal(st.decisions, "off"); assert.equal(st.decideUrl, undefined);
   const log = readFileSync(path.join(B.jobs, "state", "asks.jsonl"), "utf8").trim().split("\n").map(l => JSON.parse(l));
-  assert.deepEqual(log.map(l => [l.ev, l.kind, l.tool]), [["undecidable", "permission", "Bash"], ["refused-call", "blocked", "Bash"]], "one line each, and no ask line (no card, so no push); a refused call is never a card (to-do #704)");
+  assert.deepEqual(log.map(l => [l.ev, l.kind, l.tool]), [["undecidable", "permission", "Bash"], ["undecidable", "blocked", "Bash"]], "one line each, and no ask line (no card, so no push)");
   for (const bad of [{...ask(), id: "x"}, {...ask(), kind: "other"}, "not json"]) assert.equal((await B.post("/v1/asks", bad)).status, 400);
 });
 
@@ -295,7 +371,7 @@ test("end to end (A1): on a loopback bridge the PermissionRequest hook prints no
   assert.equal(d.code, 0); assert.equal(d.out, "");
   assert.deepEqual((await B.get("/v1/asks")).body.asks, []);
   const log = readFileSync(path.join(B.jobs, "state", "asks.jsonl"), "utf8").trim().split("\n").map(l => JSON.parse(l));
-  assert.deepEqual(log.map(l => [l.ev, l.kind]), [["undecidable", "permission"], ["refused-call", "blocked"]], "the hook posted each once");
+  assert.deepEqual(log.map(l => [l.ev, l.kind]), [["undecidable", "permission"], ["undecidable", "blocked"]], "the hook posted each once");
 });
 
 // ---- question cards (work-ready plan A2): kind "question" in the store, answered on the main listener, carried in `cards`

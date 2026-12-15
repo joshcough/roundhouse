@@ -294,13 +294,13 @@ test("PermissionRequest: a live grant for the same call is allowed without a car
 });
 
 // ---------------------------------------------------------------- PermissionDenied
-test("PermissionDenied: posts the refusal (kind blocked: the bridge makes it a note, to-do #704) with the exact input and the reason, and exits 0 at once with no output", async t => {
+test("PermissionDenied: posts a blocked card (hash of the exact input, the reason, 30 min) and exits 0 at once with no output", async t => {
   const sb = sandbox(), b = await fakeBridge(t), t0 = Date.now();
   const r = await run(fixture("permission-denied", sb), hookEnv(sb, {BRIDGE_URL: b.srv.url}));
   assert.equal(r.code, 0); assert.equal(r.out, ""); assert.ok(Date.now() - t0 < 15000, "did not wait on the card (its deadline is 10 min): " + (Date.now() - t0)); // generous: only a wait fails it
   const c = b.posts()[0].json;
   assert.equal(c.kind, "blocked"); assert.equal(c.summary, "rm -rf build/"); assert.equal(c.detail, "[Destructive] auto mode blocked rm -rf"); assert.equal(c.session, "sess-ai-1");
-  assert.match(c.hash, /^[0-9a-f]{64}$/); assert.deepEqual(c.input, {command: "rm -rf build/", description: "clean"}); assert.equal(c.expiresAt, undefined, "not a card: nothing to expire");
+  assert.match(c.hash, /^[0-9a-f]{64}$/); assert.ok(c.expiresAt > Date.now() + 25 * 60000);
   // the PreToolUse retry computes the same hash
   await run(fixture("pre-tool-use-bash", sb, {tool_input: {command: "rm -rf build/", description: "clean"}}), hookEnv(sb, {BRIDGE_URL: b.srv.url}));
   assert.equal(b.srv.requests.filter(x => x.path === "/v1/grants").pop().query.get("hash"), c.hash);

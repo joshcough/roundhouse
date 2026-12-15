@@ -198,9 +198,11 @@ test("--mac-confirm: Allow with the header is 403 and the dialog never runs; sta
   assert.equal((await b.ask("perm-app-0002")).json.decidable, true);
   const r = await b.post("/v1/asks/perm-app-0002", {decision: "allow"});
   assert.equal(r.status, 403, r.text);
+  assert.equal((await b.ask("perm-app-0003", "blocked", {reason: "too risky", input: {command: "rm -rf build"}})).status, 200);
+  assert.equal((await b.post("/v1/asks/perm-app-0003", {decision: "allow"})).status, 403);
   await sleep(300);
   assert.deepEqual(b.dialogs(), [], "the fake confirm runner never ran");
-  assert.equal((await b.card("perm-app-0002")).status, "open");
+  assert.equal((await b.card("perm-app-0002")).status, "open"); assert.equal((await b.card("perm-app-0003")).status, "open");
   const st = await b.get("/v1/status");
   assert.equal(st.status, 200); assert.equal(st.json.macConfirm, undefined); assert.equal(st.json.appBoard, true);
   assert.equal((await b.keyed("GET", "/v1/status")).json.macConfirm, true, "the Mac's keyed board keeps its Allow");

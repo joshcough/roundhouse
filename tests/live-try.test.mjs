@@ -1,0 +1,228 @@
+// tests/live-try.test.mjs — the fast path into live (to-do #545): tools/live.mjs --try (the fast tier, then "trying"),
+// tools/live-suite.mjs (the queued full suite: promote or drop) and tools/live-merge.mjs with trying records (never merged,
+// dropped on red CI, a dead runner restarted), plus tools/live-fast.mjs's file-to-test map. Throwaway git repos with a
+// bare origin, a fake gh and a fake bridge CLI; the fast tier and the suite are injected. Nothing real is touched.
+import test from "node:test";
+import assert from "node:assert/strict";
+import {mkdtempSync, mkdirSync, writeFileSync, readFileSync, rmSync, existsSync, realpathSync, chmodSync} from "node:fs";
+import {tmpdir} from "node:os";
+import path from "node:path";
+import {execFileSync, spawnSync} from "node:child_process";
+import {fileURLToPath} from "node:url";
+import {liveTry, livePassed, liveBuild, readRecords, testedFile, main as liveMain} from "../tools/live.mjs";
+import {runSuite, promote, suiteNeeded} from "../tools/live-suite.mjs";
+import {mergePass, beatLabel} from "../tools/live-merge.mjs";
+import {testsFor, buildsFor, failingTests, errorLines, fastTier, fastFile, ALWAYS} from "../tools/live-fast.mjs";
+
+const ROOT = path.join(path.dirname(fileURLToPath(import.meta.url)), "..");
+const BASE = realpathSync(mkdtempSync(path.join(tmpdir(), "rh-live-try-")));
+test.after(() => rmSync(BASE, {recursive: true, force: true}));
+Object.assign(process.env, {GIT_AUTHOR_NAME: "t", GIT_AUTHOR_EMAIL: "t@t", GIT_COMMITTER_NAME: "t", GIT_COMMITTER_EMAIL: "t@t", GIT_CONFIG_GLOBAL: "/dev/null", GIT_CONFIG_SYSTEM: "/dev/null"});
+
+const BIN = path.join(BASE, "bin"), GH_STATE = path.join(BASE, "gh.json"), BRIDGE_LOG = path.join(BASE, "bridge.log");
+mkdirSync(BIN);
+writeFileSync(path.join(BIN, "gh"), `#!/usr/bin/env node
+const fs = require("fs"); const f = process.env.FAKE_GH_STATE; const a = process.argv.slice(2);
+fs.appendFileSync(f + ".log", JSON.stringify(a) + "\\n");
+const st = JSON.parse(fs.readFileSync(f, "utf8"));
+if (a[0] === "pr" && a[1] === "view") { const p = st.prs[a[2]]; if (!p) { console.error("no pull requests found"); process.exit(1); } console.log(JSON.stringify(p)); }
+else if (a[0] === "pr" && a[1] === "checks") { const c = (st.checks || {})[a[2]]; if (!c) { console.error("no checks reported on the '" + a[2] + "' branch"); process.exit(1); } console.log(JSON.stringify(c)); }
+else if (a[0] === "pr" && a[1] === "merge") { for (const p of Object.values(st.prs)) if (String(p.number) === a[2]) p.state = "MERGED"; fs.writeFileSync(f, JSON.stringify(st)); }
+else { console.error("fake gh: unknown " + a.join(" ")); process.exit(1); }
+`);
+chmodSync(path.join(BIN, "gh"), 0o755);
+const FAKE_BRIDGE = path.join(BASE, "fake-bridge.mjs");
+writeFileSync(FAKE_BRIDGE, `import fs from "node:fs"; fs.appendFileSync(${JSON.stringify(BRIDGE_LOG)}, JSON.stringify(process.argv.slice(2)) + "\\n");`);
+process.env.PATH = BIN + path.delimiter + process.env.PATH;
+process.env.FAKE_GH_STATE = GH_STATE;
+process.env.LIVE_REPOS_FILE = path.join(BASE, "live-repos.json");
+const setGh = st => { writeFileSync(GH_STATE, JSON.stringify(st)); rmSync(GH_STATE + ".log", {force: true}); };
+const ghCalls = () => existsSync(GH_STATE + ".log") ? readFileSync(GH_STATE + ".log", "utf8").trim().split("\n").map(l => JSON.parse(l)) : [];
+const bridgeCalls = () => existsSync(BRIDGE_LOG) ? readFileSync(BRIDGE_LOG, "utf8").trim().split("\n").map(l => JSON.parse(l)) : [];
+
+const G = (cwd, ...args) => execFileSync("git", ["-C", cwd, ...args], {encoding: "utf8"}).trim();
+const commit = (dir, file, text, msg) => { mkdirSync(path.dirname(path.join(dir, file)), {recursive: true}); writeFileSync(path.join(dir, file), text); G(dir, "add", file); G(dir, "commit", "-q", "-m", msg); return G(dir, "rev-parse", "HEAD"); };
+let n = 0;
+// origin + clone; main carries tools/test-clean-home.sh, so --passed needs the whole-suite stamp and --try the fast one
+function world() {
+  const dir = path.join(BASE, "w" + (++n)), origin = path.join(dir, "origin.git"), repo = path.join(dir, "repo");
+  mkdirSync(dir);
+  execFileSync("git", ["init", "-q", "--bare", "-b", "main", origin]);
+  execFileSync("git", ["clone", "-q", origin, repo], {stdio: "ignore"});
+  G(repo, "checkout", "-q", "-b", "main");
+  commit(repo, "tools/test-clean-home.sh", "#!/bin/sh\n", "base");
+  G(repo, "push", "-q", "-u", "origin", "main");
+  return {dir, repo};
+}
+// a branch in its own worktree, pushed; answers {sha, wt}
+function feature(dir, repo, name, file = name + ".txt") {
+  const wt = path.join(dir, "wt-" + name);
+  G(repo, "worktree", "add", "-q", "-b", name, wt, "origin/main");
+  const sha = commit(wt, file, name + "\n", name);
+  G(wt, "push", "-q", "origin", name);
+  return {sha, wt};
+}
+const stampFast = (repo, sha) => { const f = fastFile(path.join(repo, ".git"), sha); mkdirSync(path.dirname(f), {recursive: true}); writeFileSync(f, ""); };
+const stampWhole = (repo, sha) => { const f = testedFile(repo, sha); mkdirSync(path.dirname(f), {recursive: true}); writeFileSync(f, ""); };
+const at = i => new Date(Date.UTC(2026, 11, 15, 10, i));
+const deadPid = () => spawnSync(process.execPath, ["-e", "0"]).pid;
+
+test("--try runs the fast tier in the worktree at that head, records it trying, starts the full suite; a failed tier records nothing", () => {
+  const {dir, repo} = world();
+  const {sha, wt} = feature(dir, repo, "feat");
+  const ran = [], spawned = [];
+  assert.throws(() => liveTry(repo, "feat", sha, {worktree: wt, fast: d => { ran.push(d); return {ok: false, why: "tests failed: x"}; }, spawn: () => spawned.push(1)}),
+    /fast tier failed .*tests failed: x; nothing recorded/);
+  assert.deepEqual(readRecords(repo), {});
+  assert.deepEqual(spawned, []);
+  const {rec} = liveTry(repo, "feat", sha, {worktree: wt, step: 5, now: at(1), fast: d => { ran.push(d); stampFast(repo, sha); return {ok: true}; }, spawn: (r, b, s) => spawned.push([b, s])});
+  assert.deepEqual(ran, [wt, wt], "the tier ran where that commit is checked out");
+  assert.deepEqual(rec, {sha, at: at(1).toISOString(), state: "trying", worktree: wt, step: 5});
+  assert.deepEqual(spawned, [["feat", sha]]);
+  // a second --try on the same stamped head does not run the tier again
+  liveTry(repo, "feat", sha, {worktree: wt, fast: () => assert.fail("no second tier run"), spawn: () => {}});
+  // no checkout of the commit to run it in: refused
+  const other = commit(wt, "more.txt", "m\n", "more");
+  G(wt, "checkout", "-q", "--detach", "HEAD~1");
+  assert.throws(() => liveTry(repo, "feat", other, {fast: () => ({ok: true}), spawn: () => {}}), /neither --worktree nor .* has it checked out/);
+});
+
+test("--try on a head the whole suite already passed records it passed, with no suite run", () => {
+  const {dir, repo} = world();
+  const {sha} = feature(dir, repo, "done");
+  stampWhole(repo, sha);
+  const {rec} = liveTry(repo, "done", sha, {fast: () => assert.fail("no tier"), spawn: () => assert.fail("no suite"), now: at(2)});
+  assert.equal(rec.state, undefined);
+  assert.equal(readRecords(repo).done.state, undefined);
+});
+
+test("--build merges trying branches like passed ones; --list shows which is which", () => {
+  const {dir, repo} = world();
+  const a = feature(dir, repo, "a"), b = feature(dir, repo, "b");
+  stampWhole(repo, a.sha);
+  livePassed(repo, "a", a.sha, {now: at(1)});
+  stampFast(repo, b.sha);
+  liveTry(repo, "b", b.sha, {now: at(2), spawn: () => {}});
+  setGh({prs: {a: {number: 1, state: "OPEN", headRefOid: a.sha}, b: {number: 2, state: "OPEN", headRefOid: b.sha}}});
+  const lines = [];
+  const r = liveBuild(repo, {fetch: false, log: s => lines.push(s)});
+  assert.deepEqual(r.merged.map(m => [m.branch, !!m.trying]), [["a", false], ["b", true]]);
+  assert.ok(lines.includes(`merged b (trying): PR #2 at ${b.sha.slice(0, 9)}`), lines.join("\n"));
+  const out = [];
+  const log = console.log;
+  console.log = s => out.push(s);
+  try { assert.equal(liveMain([repo, "--list"]), 0); } finally { console.log = log; }
+  assert.match(out[0], /\spassed\s+a\s/);
+  assert.match(out[1], /\strying\s+b\s/);
+});
+
+test("the full suite: a pass makes the record passed; a failure drops it, rebuilds live and files a to-do naming the tests", () => {
+  const {dir, repo} = world();
+  const a = feature(dir, repo, "a"), b = feature(dir, repo, "b");
+  stampFast(repo, a.sha); stampFast(repo, b.sha);
+  liveTry(repo, "a", a.sha, {worktree: a.wt, step: 4, spawn: () => {}});
+  liveTry(repo, "b", b.sha, {spawn: () => {}});
+  rmSync(BRIDGE_LOG, {force: true});
+  const built = [];
+  const pass = runSuite(repo, "a", a.sha, {bridge: FAKE_BRIDGE, runSuite: (r, s) => { stampWhole(r, s); return {ok: true, out: "ok"}; }, build: r => built.push(r)});
+  assert.equal(pass, "passed");
+  assert.deepEqual(Object.keys(readRecords(repo).a).sort(), ["at", "passedAt", "sha", "step", "worktree"], "trying and runner fields gone");
+  assert.deepEqual(built, []);
+  const fail = runSuite(repo, "b", b.sha, {bridge: FAKE_BRIDGE, runSuite: () => ({ok: false, out: "ok 1 - fine\nnot ok 2 - tests/x.test.mjs\n    not ok 1 - the widget adds up\n"}), build: r => built.push(r)});
+  assert.equal(fail, "failed");
+  assert.ok(!("b" in readRecords(repo)));
+  assert.deepEqual(built, [repo], "live rebuilt without it");
+  const [todo] = bridgeCalls();
+  assert.equal(todo[0], "--todo-add");
+  assert.equal(todo[1], "b failed the full suite after --try: tests/x.test.mjs; the widget adds up");
+  assert.deepEqual(todo.slice(2, 4), ["--kind", "for-claude"]);
+  assert.match(todo[5], /out of live .*Whole output: .*suite-logs/);
+  // a record that moved on (dropped, or tried again at another head) is left alone
+  assert.equal(runSuite(repo, "b", b.sha, {bridge: FAKE_BRIDGE, runSuite: () => assert.fail("not run")}), "gone");
+  assert.equal(promote(repo, "a", a.sha), false, "only a trying record is promoted");
+});
+
+test("one full suite at a time: a second runner waits on the suite lock and gives up loudly, never runs beside it", () => {
+  const {dir, repo} = world();
+  const a = feature(dir, repo, "a");
+  stampFast(repo, a.sha);
+  liveTry(repo, "a", a.sha, {spawn: () => {}});
+  const lock = path.join(repo, ".git", "live", "suite.lock");
+  writeFileSync(lock, JSON.stringify({pid: process.ppid, at: new Date().toISOString(), what: "suite other"}));
+  try {
+    assert.throws(() => runSuite(repo, "a", a.sha, {bridge: FAKE_BRIDGE, waitMs: 400, runSuite: () => assert.fail("ran beside another")}), /still holds .*suite\.lock/);
+  } finally { rmSync(lock, {force: true}); }
+  assert.equal(readRecords(repo).a.state, "trying", "still trying; live-merge starts it again");
+});
+
+test("live-merge: a trying PR is never merged on green, is dropped on red CI with a to-do, and a dead runner is restarted", () => {
+  const {dir, repo} = world();
+  const a = feature(dir, repo, "a"), b = feature(dir, repo, "b"), c = feature(dir, repo, "c");
+  for (const x of [a, b]) stampFast(repo, x.sha);
+  liveTry(repo, "a", a.sha, {now: at(1), spawn: () => {}});
+  liveTry(repo, "b", b.sha, {now: at(2), spawn: () => {}});
+  stampWhole(repo, c.sha);
+  livePassed(repo, "c", c.sha, {now: at(3)});
+  // a's runner is dead (a reboot); b's is this process (alive)
+  const all = JSON.parse(readFileSync(path.join(repo, ".git", "live", "passed.json"), "utf8"));
+  all.branches.a.suitePid = deadPid(); all.branches.b.suitePid = process.pid;
+  writeFileSync(path.join(repo, ".git", "live", "passed.json"), JSON.stringify(all));
+  assert.equal(suiteNeeded(readRecords(repo).a), true);
+  assert.equal(suiteNeeded(readRecords(repo).b), false);
+  setGh({prs: {a: {number: 1, state: "OPEN", headRefOid: a.sha}, b: {number: 2, state: "OPEN", headRefOid: b.sha}, c: {number: 3, state: "OPEN", headRefOid: c.sha}},
+    checks: {1: [{name: "test", bucket: "pass"}], 2: [{name: "test", bucket: "fail"}], 3: [{name: "test", bucket: "pass"}]}});
+  rmSync(BRIDGE_LOG, {force: true});
+  const started = [];
+  const done = mergePass(repo, {bridge: FAKE_BRIDGE, fetch: false, startSuite: (r, br, s) => { started.push([br, s]); return 123; }});
+  assert.deepEqual(done.map(d => [d.branch, d.what]), [["b", "failed: test"], ["c", "merged"]]);
+  assert.deepEqual(ghCalls().filter(x => x[1] === "merge"), [["pr", "merge", "3", "--squash", "--match-head-commit", c.sha]], "only the passed one merged");
+  assert.deepEqual(started, [["a", a.sha]], "a's dead runner restarted; b's live one left alone");
+  assert.deepEqual(Object.keys(readRecords(repo)), ["a"], "a waits for its suite");
+  const todo = bridgeCalls().find(x => x[0] === "--todo-add");
+  assert.equal(todo[1], "PR #2 failed on GitHub: test; fix or drop from live");
+  assert.match(todo[5], /passed the fast tier \(tools\/live\.sh --try\)/);
+  assert.equal(beatLabel({trying: 1, passed: 2}), "Live merger · 1 trying, 2 passed");
+  assert.equal(beatLabel({}), "Live merger");
+});
+
+test("the fast tier's map: changed tests, tests named for or naming a changed file, always the contract and parity tests", () => {
+  const tests = ["tests/live.test.mjs", "tests/live-regen.test.mjs", "tests/other.test.mjs", "tests/board-build.test.mjs", "tests/board.test.mjs", ...ALWAYS];
+  const text = {"tests/other.test.mjs": 'import x from "../bridge/agents.mjs";', "tests/live-regen.test.mjs": 'import "../tools/live.mjs"'};
+  const read = t => text[t] || "";
+  assert.deepEqual(testsFor(["tools/live.mjs"], tests, read), [...ALWAYS, "tests/live-regen.test.mjs", "tests/live.test.mjs"].sort());
+  assert.deepEqual(testsFor(["bridge/agents.mjs", "tests/board.test.mjs"], tests, read), [...ALWAYS, "tests/board.test.mjs", "tests/other.test.mjs"].sort());
+  assert.ok(testsFor(["board/src/Main.purs"], tests, read).includes("tests/board-build.test.mjs"));
+  assert.deepEqual(testsFor([], tests, read), [...ALWAYS].sort());
+  assert.deepEqual(buildsFor(["tools/x.mjs"]), []);
+  assert.deepEqual(buildsFor(["board/src/A.purs"], f => f !== "board/node_modules").map(b => b.name), ["board npm ci", "board build", "board built files committed", "board stamp"]);
+  assert.deepEqual(buildsFor(["swift/Sources/A.swift", "app/vendor/BridgeChat/Sources/B.swift", "app/App/Sources/C.swift"]).map(b => b.name),
+    ["swift build (app/vendor/BridgeChat)", "swift build (swift)", "app compile (no simulator)"]);
+  assert.ok(!JSON.stringify(buildsFor(["app/App/Sources/C.swift"])).includes("test"), "no simulator test run in the tier");
+  assert.equal(errorLines("noise\n/x/A.swift:3:1: error: cannot find 'Y' in scope\nmore\n** BUILD FAILED **"), "/x/A.swift:3:1: error: cannot find 'Y' in scope");
+  assert.equal(errorLines("a\nb\nc\nd"), "b | c | d", "no error line: the last lines");
+  assert.ok(buildsFor(["app/App/Sources/C.swift"]).at(-1).args[1].includes("Secrets.swift"), "the uncommitted Secrets.swift is made as unittest.sh makes it");
+  assert.deepEqual(failingTests("ok 1 - a\nnot ok 2 - b # TODO\n  not ok 3 - c\nnot ok 4 - b"), ["b", "c"]);
+});
+
+test("fastTier on a real checkout: runs builds then tests, stamps the head on a pass, refuses a dirty tree, no stamp on a failure", () => {
+  const {dir, repo} = world();
+  const {sha, wt} = feature(dir, repo, "f", "tools/thing.mjs");
+  mkdirSync(path.join(wt, "tests"));
+  const runs = [];
+  const fail = fastTier(wt, {runTests: files => { runs.push(files); return {ok: false, out: "not ok 1 - thing works"}; }});
+  assert.equal(fail.ok, false);
+  assert.deepEqual(fail.failed, ["thing works"]);
+  assert.ok(!existsSync(fastFile(path.join(repo, ".git"), sha)));
+  const ok = fastTier(wt, {runTests: files => { runs.push(files); return {ok: true, out: ""}; }});
+  assert.equal(ok.ok, true);
+  assert.deepEqual(ok.changed, ["tools/thing.mjs"]);
+  assert.ok(existsSync(fastFile(path.join(repo, ".git"), sha)));
+  writeFileSync(path.join(wt, "tools/thing.mjs"), "changed\n");
+  assert.throws(() => fastTier(wt, {runTests: () => ({ok: true})}), /uncommitted changes/);
+});
+
+test("tools/live.sh --try is wired: usage names it", () => {
+  const r = spawnSync("sh", [path.join(ROOT, "tools/live.sh")], {encoding: "utf8"});
+  assert.equal(r.status, 2);
+  assert.match(r.stderr, /--passed\|--try <branch> <sha>/);
+});

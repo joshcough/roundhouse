@@ -40,10 +40,14 @@ Read `~/.claude/skills/_loop/rules.md` first; it holds the tools, roles and stop
       a needs-decision: return it with your default.
 6. Final pass: `rh-verifier` task `final` over base..HEAD. Reopen what it names (`verdict` not-met, `ruling`
    reopened) and go back to step 5; otherwise `LEDGER record final`, then `LEDGER gate`.
-7. Report: `LEDGER report` gives `proof`, `not_done` and the status. Copy them into your JSON report, and list the
-   defaults you took (the ledger's config notes, criteria you decided without the user).
+7. Land: once the gate passes, push, open the PR, then `live.sh --try` and `--build` (see "Landing" in the rules
+   file). Skip it when review-loop runs next on this branch (it lands), when the brief says "do not push", or when
+   the status is not done.
+8. Report: `LEDGER report` gives `proof`, `not_done` and the status. Copy them into your JSON report, add the
+   `--try` output (the fast tier) to `proof`, and list the defaults you took (the ledger's config notes, criteria you
+   decided without the user). Then finish: never wait for the full suite or GitHub.
 
-After build-loop the brief usually runs `review-loop` on the same branch before the push steps.
+After build-loop the brief usually runs `review-loop` on the same branch; that loop then lands the branch.
 
 ## Stops
 

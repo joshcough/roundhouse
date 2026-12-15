@@ -191,6 +191,7 @@ function whatOf(tool, input) {
 const cardFor = (ev, kind, extra) => ({kind, session: ev.session_id, agent_id: ev.agent_id || "", agent_type: ev.agent_type || "", cwd: ev.cwd, repo: String(ev.cwd).slice((rootOf(ev.cwd) || ROOT).length + 1).split("/")[0], app: appFor(ev.cwd), tool: ev.tool_name, summary: summaryOf(ev.tool_name, ev.tool_input), what: whatOf(ev.tool_name, ev.tool_input), detail: String((ev.tool_input && ev.tool_input.description) || "").slice(0, 1000), hash: inputHash(ev.tool_input), ...extra});
 
 // ---- SessionStart
+const START_MAX = 9500; // brief + role note; Claude Code files away a hook's context past 10,000 characters
 async function sessionStart(ev) {
   if (!inScope(ev) || ev.agent_id) return; // a subagent's compaction is not the AI starting: it must never register or start a watcher
   // The terminal tab's id (iTerm/Terminal.app/tmux set one per tab, and it survives /clear, which gives the session a new
@@ -199,6 +200,9 @@ async function sessionStart(ev) {
   // Inside tmux: the pane, so the board's Compact can type /compact there (bridge/compact.mjs; the bridge checks it again)
   const tmux = env.TMUX && env.TMUX_PANE ? {socket: String(env.TMUX).split(",")[0], pane: String(env.TMUX_PANE)} : null;
   const r = await bridge("POST", "/v1/ai-session", {session: ev.session_id, terminal, pid: process.ppid, ...(tmux ? {tmux} : {}), ...(ev.source ? {source: String(ev.source)} : {})}, 2000);
+  // the brief first: it must arrive whole (tests/brief-fit.test.mjs), so owed rows get only the room it leaves
+  let brief = ""; try { if (BRIEF) brief = withWatchStart(fs.readFileSync(BRIEF, "utf8").replaceAll(LEGACY_HOSTPORT, HOSTPORT), WATCH_CMD); } catch {} // the watcher's words: tools/watch-usage.mjs, the one source // the briefs name the default bridge; a second bridge (BRIDGE_URL) gets its own
+  if (!HOME) brief = brief.replaceAll("{{WATCH}}", WATCH_CMD).replaceAll("{{CLI}}", CLI).replaceAll("{{EAR_OFF}}", path.join(STATE, "ear.off"));
   let role;
   if (!r) role = W.bridgeDown;
   else if (r.status === 200) {
@@ -209,13 +213,12 @@ async function sessionStart(ev) {
     role = "YOU ARE THE ONE AI. The bridge has registered this session (" + ev.session_id + "). " + (earOffFile() ? "The ear is off on purpose (" + path.join(STATE, "ear.off") + " exists: the person is at the terminal), so do not start the watcher. Delete that file to listen to the chat again, then start it: `" + WATCH_CMD + "`." : running
       ? "The watcher is running (it polled the bridge " + Math.max(0, Math.round((nowMs() - (s.json.earAt || nowMs())) / 1000)) + " s ago): do NOT start a second one. If it ends, start it again: " + watchStart(WATCH_CMD)
       : watchStart(WATCH_CMD) + (EAR_STOP === "block" ? " A turn cannot end without it (the Stop hook checks)." : ""));
-    if (s && s.json && s.json.owed > 0 && DEADLINE - Date.now() > 300) { const owed = await owedText(3000); if (owed) role += "\n\n" + owed; }
+    const owedRoom = Math.min(3000, START_MAX - brief.length - role.length - 400); // 400: owedText's own words around the rows
+    if (s && s.json && s.json.owed > 0 && owedRoom > 300 && DEADLINE - Date.now() > 300) { const owed = await owedText(owedRoom); if (owed) role += "\n\n" + owed; }
   }
   else if (r.status === 409) role = "ANOTHER AI SESSION IS LIVE (" + ((r.json && r.json.error && r.json.error.message) || "registered with the bridge") + "). Do NOT start a watcher and do not answer the apps' messages; this session is for your own work. If that session is gone, rerun the watcher with --takeover.";
   else role = "The bridge refused to register this session (HTTP " + r.status + "). Do not start the watcher.";
-  let brief = ""; try { if (BRIEF) brief = withWatchStart(fs.readFileSync(BRIEF, "utf8").replaceAll(LEGACY_HOSTPORT, HOSTPORT), WATCH_CMD); } catch {} // the watcher's words: tools/watch-usage.mjs, the one source // the briefs name the default bridge; a second bridge (BRIDGE_URL) gets its own
-  if (!HOME) brief = brief.replaceAll("{{WATCH}}", WATCH_CMD).replaceAll("{{CLI}}", CLI).replaceAll("{{EAR_OFF}}", path.join(STATE, "ear.off"));
-  const room = 9500 - role.length - 2;
+  const room = START_MAX - role.length - 2; // a brief past this is cut: the brief-fit test keeps the shipped ones well inside
   if (brief.length > room) brief = brief.slice(0, Math.max(0, room));
   emit({hookSpecificOutput: {hookEventName: "SessionStart", additionalContext: (brief ? brief.trimEnd() + "\n\n" : "") + role}});
 }

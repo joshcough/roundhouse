@@ -381,9 +381,10 @@ apps on your devices can run `live`, so a finished change reaches you as soon as
 and the merge happen afterwards. If GitHub then fails it, the PR leaves `live` and a to-do says so.
 
 ```sh
+tools/live.sh <repo> --try <branch> <sha> [--worktree <path>] [--step <n>]      # the fast tier passed: in live now, full suite after
 tools/live.sh <repo> --passed <branch> <sha> [--worktree <path>] [--step <n>]   # this head passed the local tests
 tools/live.sh <repo> --build      # recreate live: origin/main + recorded branches whose PR is open at that sha
-tools/live.sh <repo> --list       # what is recorded
+tools/live.sh <repo> --list       # what is recorded, each "trying" or "passed"
 tools/live.sh <repo> --drop <branch>
 tools/update-live.sh <checkout> <repo>   # point a bridge checkout at <repo>'s live (or back to origin/main if none)
 node tools/live-merge.mjs [<repo>...] [--recorded] [--every 120]   # background loop: merge green PRs, drop red ones, rebuild live
@@ -393,6 +394,18 @@ node tools/live-merge.mjs [<repo>...] [--recorded] [--every 120]   # background 
   whole suite on (no shard or name filter, no uncommitted change to a tracked file): a whole-suite pass stamps
   `.git/live/tested/<sha>`, so "passed locally" is always the suite CI runs, on that exact commit. Repos without the
   script are taken at their word.
+- `--try` (to-do #545) is the fast way in: no simulator and not the whole suite. It runs the fast tier
+  (`tools/live-fast.mjs`) in the worktree at that head, unless the head already has its stamp: the board build and its
+  stamp check when `board/` changed, `swift build` for a changed Swift package (an `xcodebuild` compile, no simulator,
+  for `app/App`), and in one `tools/test-clean-home.sh` run the tests for the changed files (a changed test, tests named
+  after or naming a changed file) plus always the contract and parity tests (`cli-contract`, `served-contract`,
+  `relay-parity`, `docs-check`, `scrub`). A pass stamps `.git/live/fast/<sha>` and records the branch as "trying";
+  `--build` merges it like a passed one, so you can install and try it at once. Then the whole suite runs in the
+  background (`tools/live-suite.mjs`, under `nice -n 15`, one suite at a time per repo: `.git/live/suite.lock`; the
+  output in `.git/live/suite-logs/`). It passes: the branch becomes "passed", as `--passed` would make it. It fails:
+  the branch is dropped, `live` rebuilt without it, and a for-claude to-do names the failing tests. live-merge merges
+  only passed branches, drops a trying one whose GitHub checks fail like a passed one, and starts the suite again for a
+  trying branch whose runner died (a reboot). A head the whole suite already passed is recorded passed at once.
 - Records sit in the repo's `.git/live/passed.json`. `--build` merges them oldest first and skips, with the reason, any
   whose PR has a newer head than the one that passed, has no PR, or conflicts with what is already in `live`. A merged
   or closed PR drops out (main has it, or it is gone). `--build` never pushes and never merges a PR, and never touches
@@ -427,7 +440,7 @@ node tools/live-merge.mjs [<repo>...] [--recorded] [--every 120]   # background 
   (rulesets and branch protection both read; a private repo whose plan has neither counts as none), and says so in a
   PR comment. Required checks, or rules it cannot read: one for-claude to-do, and the PR stays in `live`.
 - The coordinator's brief ends each job that opens a PR with two steps: "Record it in live and deploy" (the worker runs
-  the tests, `--passed`, `--build`, installs or updates the bridge from `live`, reports done and stops) and "GitHub's
+  `--try` (the fast tier) or, after a whole-suite run, `--passed`, then `--build`, installs or updates the bridge from `live`, reports done and stops) and "GitHub's
   tests and merge (done by live-merge, not by you)" (ticked by `live-merge.mjs`). Workers never wait on GitHub.
 - To run a bridge from `live`, update it with `tools/update-live.sh <bridge checkout> <repo>` after `--build`, then
   restart it (`launchctl kickstart -k gui/$(id -u)/<label>`). It refuses (exit 3) the source repo itself or any

@@ -6,7 +6,9 @@ import test from "node:test";
 import assert from "node:assert/strict";
 import {fixedItems, eventItems, sessionSum, estTokens} from "../tools/token-overhead.mjs";
 
-const MEASURED = {home: 15980, generic: 14253, worker: 1716}; // tokens, 2026-12-15 (docs/token-overhead.md)
+const MEASURED = {home: 16029, generic: 14798, worker: 1716}; // tokens, 2026-12-15 (docs/token-overhead.md)
+// The briefs alone, cut to their new size when the home brief was shortened to arrive whole (to-do #539): 3,518 → 3,007
+const BRIEF_MEASURED = {"brief-home": 3007, "brief-generic": 1776};
 const BUDGET = Object.fromEntries(Object.entries(MEASURED).map(([k, v]) => [k, Math.round(v * 1.1)]));
 
 test("the fixed overhead of a main session (brief + coordinator skill + config) stays inside its budget", async () => {
@@ -16,6 +18,14 @@ test("the fixed overhead of a main session (brief + coordinator skill + config) 
   const home = estTokens("x".repeat(sessionSum(items, "brief-home"))), generic = estTokens("x".repeat(sessionSum(items, "brief-generic")));
   assert.ok(home <= BUDGET.home, `home profile: ${home} tokens, budget ${BUDGET.home}. Trim it, or raise the budget here and in docs/token-overhead.md`);
   assert.ok(generic <= BUDGET.generic, `generic profile: ${generic} tokens, budget ${BUDGET.generic}. Trim it, or raise the budget here and in docs/token-overhead.md`);
+});
+
+test("each SessionStart brief (brief + role line) stays inside its own budget", async () => {
+  const items = await fixedItems();
+  for (const [id, measured] of Object.entries(BRIEF_MEASURED)) {
+    const tokens = estTokens(items.find(i => i.id === id).text), budget = Math.round(measured * 1.1);
+    assert.ok(tokens <= budget, `${id}: ${tokens} tokens, budget ${budget}. Trim it, or raise the budget here and in docs/token-overhead.md (it must still arrive whole: tests/brief-fit.test.mjs)`);
+  }
 });
 
 test("what every worker carries (the skill-list entry + the brief boilerplate) stays inside its budget", async () => {

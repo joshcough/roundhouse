@@ -17,11 +17,11 @@
 //                      the question becomes a card in the app; the tapped answer comes back as the deny reason (path F),
 //                      30 minutes at most. Only for the registered AI and only while ear.off is absent. Without --wait the
 //                      hook never waits on a question.
-//   PermissionDenied   posts a "blocked" card and exits at once (the grant wakes the AI through the watcher); with
-//                      --retry-cards a worker's refusal waits on its card and, on the person's Retry, lets the worker retry
-//                      (refusal cards, below); a refusal that stands flags the worker's row (refusedFlag)
+//   PermissionDenied   auto mode's classifier refused a call: never an Allow card (to-do #704). The main session's
+//                      refusal becomes a plain board note naming the command; a worker's flags its row (refusedFlag),
+//                      which sends the note. Exits at once; nothing is granted
 //   SubagentStop, SessionEnd   tell the bridge that asker stopped: a stopped subagent's open `permission` cards close
-//                      as "gone" (a `blocked` card stays for the user's Allow); SessionEnd closes the session's, none on /clear
+//                      as "gone"; SessionEnd closes the session's, none on /clear
 //   PostToolUse, UserPromptSubmit   hand-over check; Stop: the stop guard. (The old status-line refresh is gone: the
 //                      Agents panel shows running work.)
 //   Agents panel rows (#1610, agentRows): subagent events (Agent/Task spawn and launch, SubagentStart/Stop, a
@@ -559,33 +559,22 @@ function firstNoVerdict(hash) { // true the first time this exact call is denied
   } catch { return false; } // cannot keep the stamp: post the card as before
   return true;
 }
-// A worker's refusal (refusal cards): with --retry-cards (the PermissionDenied entry's own flag, timeout 660 s) the hook
-// WAITS on the card, as PermissionRequest does: "Worker "<label>" was refused: <command>. Let it retry?" with Retry / Leave
-// it. Only the person's Retry through the gated paths (the app's tailnet listener, or the board + the Mac's own dialog)
-// makes the bridge store a one-time grant for exactly this session, this worker, this tool and this input (the bridge
-// hashes the input itself); then the hook answers retry: true, the worker makes the call again, and that call's
-// PreToolUse consumes the grant (proved with Claude Code 2.1.345: a background subagent's refused Bash, retried and
-// allowed). retry: true alone grants nothing: without the grant the classifier judges the retry again. No decision path,
-// the bridge down, the card unanswered (it ends on the bridge before the hook's own deadline) or Leave it: the refusal
-// stands, as before, and the worker's row says "Refused: <command>" (refusedFlag). Without --retry-cards (an older
-// settings entry with its 10 s timeout) a worker's refusal is carded and left as the main session's is.
-const RETRY_CARDS = process.argv.includes("--retry-cards");
+// No Allow for a classifier refusal (to-do #704, msgs #825-#828): a hook's "allow" does not override the classifier
+// (captured with Claude Code 2.1.347: the retry's PreToolUse answered allow with the user's grant and the classifier
+// refused the call again, three Allow cards in a row). So a refusal is never a card and never a grant: the main session's
+// goes to the bridge as kind "blocked", which the bridge turns into one plain note ("Claude's safety check refused this;
+// it can't be allowed from here. Do it yourself if you want it: <command>"); a worker's flags its row (refusedFlag), and
+// the bridge sends that note. --retry-cards (the settings entry's old flag) is accepted and changes nothing.
 async function permissionDenied(ev) {
   if (!inScope(ev) || ev.tool_name === "AskUserQuestion") return;
   const ai = await aiCheck(ev), worker = okId(String(ev.agent_id || "")) ? String(ev.agent_id) : "";
   if (ai !== "yes") return worker ? refusedFlag(ev, ai === "down" ? "down" : "not-ai") : undefined;
   const reason = String(ev.reason || ""), hash = inputHash(ev.tool_input);
   const skip = NO_VERDICT.test(reason) && firstNoVerdict(crypto.createHash("sha256").update(hash + "|" + String(ev.agent_id || "")).digest("hex"));
-  denialLog({tool: String(ev.tool_name || "").slice(0, 80), agent: ev.agent_id ? 1 : 0, reason: reason.slice(0, 200), summary: summaryOf(ev.tool_name, ev.tool_input).slice(0, 120), carded: !skip});
+  denialLog({tool: String(ev.tool_name || "").slice(0, 80), agent: ev.agent_id ? 1 : 0, reason: reason.slice(0, 200), summary: summaryOf(ev.tool_name, ev.tool_input).slice(0, 120), carded: false, noted: !skip});
   if (skip) return emit({hookSpecificOutput: {hookEventName: "PermissionDenied", retry: true}}); // Claude Code 2.1.336: tells the model it may retry the call
-  const card = {...cardFor(ev, "blocked", {detail: reason.slice(0, 1000), reason: reason.slice(0, 1000)}), input: ev.tool_input && typeof ev.tool_input === "object" ? ev.tool_input : {}, id: crypto.randomUUID()};
-  if (!(worker && RETRY_CARDS)) { await bridge("POST", "/v1/asks", {...card, expiresAt: Date.now() + 30 * 60 * 1000}, 5000); return; } // the main session: the grant wakes it through the watcher
-  const DEADLINE = Math.max(500, +env.NR_ASK_DEADLINE_MS || 600000), deadline = Date.now() + DEADLINE;
-  const j = await awaitCard({...card, wait: true, expiresAt: deadline - Math.min(3000, Math.floor(DEADLINE / 4))}, deadline); // ends on the bridge first: a late Retry is 409, never a grant nobody uses
-  if (j === null || j === "undecidable") return refusedFlag(ev, j ? "no-path" : "down");
-  if (j === "timeout" || j === "unreadable" || j.status === "expired") return refusedFlag(ev, "timeout");
-  if (j.decision === "allow") return emit({hookSpecificOutput: {hookEventName: "PermissionDenied", retry: true}}); // the grant is the bridge's; this only tells the worker it may make the call again
-  // Leave it (or the card closed as gone): the refusal stands, and the person already knows
+  if (worker) return refusedFlag(ev, "");
+  await bridge("POST", "/v1/asks", {...cardFor(ev, "blocked", {detail: reason.slice(0, 1000), reason: reason.slice(0, 1000)}), input: ev.tool_input && typeof ev.tool_input === "object" ? ev.tool_input : {}, id: crypto.randomUUID()}, 5000); // the bridge makes it a note
 }
 // A worker's refusal that stands with no Retry offered or taken: its Work row says "Refused: <tool: masked command>" under
 // Needs a look, with why, and the bridge sends one chat note (bridge/agents.mjs, event "refused"). Read-only.

@@ -315,7 +315,7 @@ test("Fix 0: a 'Classifier unavailable' denial posts no card the first time and 
   await deny("[Destructive] auto mode blocked rm -rf");
   assert.equal(posts().length, 2, "a real verdict always posts its card");
   const log = readFileSync(path.join(sb.state, "denials.jsonl"), "utf8").trim().split("\n").map(l => JSON.parse(l));
-  assert.deepEqual(log.map(l => [l.reason, l.carded]), [["Classifier unavailable", false], ["Classifier unavailable", true], ["Classifier unavailable", false], ["[Destructive] auto mode blocked rm -rf", true]]);
+  assert.deepEqual(log.map(l => [l.reason, l.noted, l.carded]), [["Classifier unavailable", false, false], ["Classifier unavailable", true, false], ["Classifier unavailable", false, false], ["[Destructive] auto mode blocked rm -rf", true, false]], "noted: posted for the bridge's note; never a card (to-do #704)");
 });
 
 // ---- the formatter matches the watcher's Python (so the hook and the watcher print the same lines)

@@ -564,9 +564,7 @@ test("batch 2 question cards: a keyed answer in Roundhouse's shape (byIndex) ans
   assert.equal(JSON.parse(perm.text).decidable, true, perm.text);
   const plan = await b.req("POST", "/v1/asks", local, {id: "plan-card-001", kind: "permission", tool: "ExitPlanMode", summary: "the plan", app: "chat"});
   assert.equal(plan.status, 200);
-  const blocked = await b.req("POST", "/v1/asks", local, {id: "blocked-0001", kind: "blocked", tool: "Bash", summary: "x", hash: "h", input: {command: "x"}, app: "chat"});
-  assert.equal(blocked.status, 200);
-  for (const id of ["permission-01", "plan-card-001", "blocked-0001"]) for (const body of [{decision: "allow"}, {answers: {x: "y"}}, {byIndex: ["allow"]}]) {
+  for (const id of ["permission-01", "plan-card-001"]) for (const body of [{decision: "allow"}, {answers: {x: "y"}}, {byIndex: ["allow"]}]) {
     const r = await b.keyed("POST", "/v1/asks/" + id, body); assert.equal(r.status, 403, id + " " + JSON.stringify(body) + " " + r.text); assert.match(r.text, /only question cards/);
     assert.equal((await cardOf(b, id)).id, id, "the card is still open");
   }
@@ -581,7 +579,7 @@ test("batch 2 question cards: a keyed answer in Roundhouse's shape (byIndex) ans
   const notes = JSON.parse((await b.keyed("GET", "/v1/board/thread")).text).rows.filter(r => r.kind === "note" && /^Answered:/.test(r.text));
   assert.equal(notes.length, 1, "the Answered note is in the card's own app (chat), not the body's guitar");
   assert.equal((await b.keyed("POST", "/v1/asks/" + ids.q, {byIndex: ["Roll", "No"]})).status, 409, "first answer wins");
-  for (const id of ["permission-01", "plan-card-001", "blocked-0001"]) assert.equal((await cardOf(b, id)).id, id, "no permission card was decided");
+  for (const id of ["permission-01", "plan-card-001"]) assert.equal((await cardOf(b, id)).id, id, "no permission card was decided");
 });
 
 test("batch 2 should-fix 1: a card from another app answered on the board puts its Answered note in that card's app thread, not the board's", async t => {

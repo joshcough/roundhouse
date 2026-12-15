@@ -105,18 +105,6 @@ test("--mac-confirm: cards are decidable; the board's Allow pops the bridge's di
   assert.equal((await b.keyed("POST", "/v1/asks/perm-allow-001", {decision: "deny"})).status, 409, "first decision wins");
 });
 
-test("--mac-confirm: a blocked card allowed through the dialog stores the one-time grant and a GRANT row", async t => {
-  const b = await bridge(t, ["--mac-confirm"]);
-  await b.ask("blocked-allow-1", "blocked", {hash: "hh", input: {command: "rm -rf build"}}); // the bridge hashes the input itself: "hh" is ignored
-  const hh = inputHash({command: "rm -rf build"});
-  assert.equal((await b.keyed("POST", "/v1/asks/blocked-allow-1", {decision: "allow"})).status, 200);
-  const rows = JSON.parse(readFileSync(path.join(b.dir, "jobs", "state", "terminal.json"), "utf8")).msgs.filter(m => m.kind === "grant");
-  assert.equal(rows.length, 1); assert.match(rows[0].text, /on the Mac \(board \+ Mac confirmation\)/);
-  assert.equal((await b.req("GET", "/v1/grants?session=s1&tool=Bash&hash=hh")).json.granted, false, "never the asker's own hash");
-  assert.equal((await b.req("GET", "/v1/grants?session=s1&tool=Bash&hash=" + hh)).json.granted, true);
-  assert.equal((await b.req("GET", "/v1/grants?session=s1&tool=Bash&hash=" + hh)).json.granted, false, "one time");
-});
-
 test("--mac-confirm: his Deny, the give-up and a failed dialog all deny; the board's Deny needs no dialog; a bad body decides nothing", async t => {
   for (const [env, why] of [[{FAKE_CONFIRM_OUT: "button returned:Deny, gave up:false"}, "Deny"], [{FAKE_CONFIRM_OUT: "button returned:, gave up:true"}, "give-up"], [{FAKE_CONFIRM_OUT: "", FAKE_CONFIRM_CODE: "1"}, "cancel error"]]) {
     const b = await bridge(t, ["--mac-confirm"], env);

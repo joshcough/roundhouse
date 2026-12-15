@@ -57,8 +57,8 @@ device never reads another's messages and the bridge answers each device's calls
 
 ## Using it
 
-A worker's permission prompt (and an auto-mode refusal card) appears in the app's Device approvals list. Allow asks for
-Face ID. You have 5 minutes to answer a prompt. If its text is too long to show in full on the phone, you can only deny
+A worker's permission prompt appears in the app's Device approvals list (an auto-mode refusal is only a note: it can't
+be allowed). Allow asks for Face ID. You have 5 minutes to answer a prompt. If its text is too long to show in full on the phone, you can only deny
 it there; allow it on the Mac instead. If the relay cannot be reached, or the phone does not answer in time, the Mac
 handles the prompt its usual way: a worker's prompt goes back to the terminal, and the main session's prompt is denied.
 Nothing is ever allowed automatically.

@@ -220,6 +220,9 @@
 // his Allow in the bridge's Mac dialog (--mac-confirm) or the approver's device on the decision listener; → {key, device},
 // which the app sends as x-nr-app-key from then on. GET /v1/app-key → {paired, pairing}: is this device's key good here.
 //
+// Refused calls (to-do #704): POST /v1/asks {kind: "blocked"} (auto mode's classifier refused a call) is never a card any
+// more: it becomes one plain note (refusedCall) and answers {decidable: false}. What follows about blocked cards, grants
+// and GRANT rows is kept for the code that still reads them; no blocked card is opened, so none is ever decided.
 // Permission cards (#644 Phase 3): POST /v1/asks {id, kind: permission|blocked,
 // session, tool, summary, detail, repo, agent_type, app, hash, expiresAt} opens a
 // card (same id again = no second card); GET /v1/asks/:id?wait=N (<=25) long-polls
@@ -2944,11 +2947,30 @@ function promptNotes(due) {
 // A worker's refusal that stands (no Retry card, or it went unanswered): one chat note, words only, as promptNotes.
 // At most one a minute per worker: any local process can send the event, and its text is the sender's (security review).
 const refusedNoted = new Map();
+// A call auto mode's classifier refused (to-do #704, msgs #825-#828): the hook posts it as kind "blocked" (so does an
+// older hook), and it is never a card: a hook's "allow" does not override the classifier (captured with Claude Code
+// 2.1.347: the retry was refused again after the user's Allow, three cards in a row), so an Allow here would only lie.
+// The main session's refusal is one plain note naming the whole command, once per session and call in 10 minutes (its
+// retries are refused again). A worker's ({wait: true}, an older hook's refusal card) gets no note here: that hook flags
+// the worker's row, which sends refusedNote. No grant, no GRANT row, no Mac dialog. → {id, decidable: false}
+const refusedCallNoted = new Map(); // session|agent|hash → time of its note
+function refusedCall(b) {
+  const id = String(b.id), str = (v, n) => String(v == null ? "" : v).slice(0, n), tool = str(b.tool, 80);
+  const input = b.input && typeof b.input === "object" && !Array.isArray(b.input) ? b.input : null;
+  asksLog({ev: "refused-call", id, kind: "blocked", tool, agent: b.agent_id ? 1 : 0, reason: str(b.reason != null ? b.reason : b.detail, 200)});
+  if (b.wait === true && b.agent_id) return {id, decidable: false};
+  const shown = input ? grantShown(tool, input) : str(b.summary, 3000), key = str(b.session, 80) + "|" + str(b.agent_id, 80) + "|" + (input ? inputHash(input) : shown), now = Date.now();
+  if (now - (refusedCallNoted.get(key) || 0) < 10 * 60 * 1000) return {id, decidable: false};
+  refusedCallNoted.set(key, now); if (refusedCallNoted.size > 500) refusedCallNoted.clear();
+  const reason = str(b.reason != null ? b.reason : b.detail, 200).replace(/\s+/g, " ").trim(), app = appIdOf(b.app);
+  inboxAdd(`Claude's safety check refused this${reason ? " (" + reason + ")" : ""}; it can't be allowed from here. Do it yourself if you want it: ${shown.length <= 3000 ? shown : shown.slice(0, 3000) + " \u2026"}`, "bridge", b.app && WORKERS.includes(app) ? app : BOARD_APP, {auto: true});
+  return {id, decidable: false};
+}
 function refusedNote(a) {
   const f = a.refused, why = REFUSED_WHY[f.why], now = Date.now();
   if (now - (refusedNoted.get(a.id) || 0) < 60000) return;
   refusedNoted.set(a.id, now); if (refusedNoted.size > 500) refusedNoted.clear();
-  inboxAdd(`Worker "${String(a.label || a.id).slice(0, 80)}" was refused by auto mode: ${f.what}${f.reason ? " (auto mode said: " + f.reason + ")" : ""}${why ? "; " + why : ""}. It goes on without it.`, "bridge", a.app && WORKERS.includes(appIdOf(a.app)) ? appIdOf(a.app) : BOARD_APP, {auto: true});
+  inboxAdd(`Claude's safety check refused worker "${String(a.label || a.id).slice(0, 80)}": ${f.what}${f.reason ? " (" + f.reason + ")" : ""}${why ? "; " + why : ""}. It can't be allowed from here; the worker goes on without it. Do it yourself if you want it.`, "bridge", a.app && WORKERS.includes(appIdOf(a.app)) ? appIdOf(a.app) : BOARD_APP, {auto: true});
 }
 // A worker's worktree goes once its linked change merged or closed (to-do #133): checked every sweep, git runs only for a
 // row that has such a change and no final answer yet. Never forced; a worktree with unpushed work or a live process in it
@@ -4266,6 +4288,7 @@ const server = http.createServer(async (req, res) => {
         questionRowsNow(); // its To do row
         return json(res, 200, {...askReply(a), decidable: true});
       }
+      if (b.kind === "blocked") return json(res, 200, refusedCall(b)); // never a card (to-do #704): a note, no Allow, no grant
       // A card nobody can decide is never posted (work-ready plan A1): with no decision path every decision is 403, so the
       // hook would wait out its 10 minutes and deny. It answers decidable:false and the hook leaves the prompt to the Mac.
       const phoneOnly = !DECIDE_ADDR && !MAC_CONFIRM && phoneOn();

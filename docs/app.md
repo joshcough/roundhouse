@@ -5,7 +5,8 @@ The app is the web board in a native shell, plus what a web page cannot do: push
 (vendored into `app/vendor/BridgeChat`, with the built board in `app/vendor/Board`). Bridge app id: `chat`.
 
 The app shows the same board as the browser; at phone width it looks like [this](images/phone.png). Screenshots of the
-app itself are still to come. Setting it up end to end: [setup.md](setup.md#7-phones-and-ipads).
+app itself, taken in its demo mode: [iPhone](images/app-iphone-chat.png), [iPad](images/app-ipad-board.png); the App Store set is in
+[app-store/screenshots](app-store/screenshots/). Setting it up end to end: [setup.md](setup.md#7-phones-and-ipads).
 
 ## Build it
 

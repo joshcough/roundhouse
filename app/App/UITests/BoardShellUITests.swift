@@ -90,6 +90,10 @@ final class BoardShellUITests: XCTestCase {
     private func webButton(_ app: XCUIApplication, _ label: String) -> XCUIElement {
         app.webViews.buttons.matching(NSPredicate(format: "label == %@", label)).firstMatch
     }
+    /// The board's gear: a popup button (XCUITest may call it Other), its label "Settings" plus a reason when it has a dot.
+    private func settingsGear(_ app: XCUIApplication) -> XCUIElement {
+        app.webViews.descendants(matching: .any).matching(NSPredicate(format: "label BEGINSWITH %@", "Settings")).firstMatch
+    }
     private func webField(_ app: XCUIApplication, _ placeholder: String) -> XCUIElement {
         app.webViews.descendants(matching: .any).matching(NSPredicate(format: "placeholderValue == %@", placeholder)).firstMatch
     }
@@ -102,10 +106,11 @@ final class BoardShellUITests: XCTestCase {
         let app = launch()
         XCTAssertTrue(app.id("shell.board").waitForExistence(timeout: 15), "the board shell")
         XCTAssertFalse(app.id("shell.settings").exists, "no native gear")
-        let gear = webButton(app, "Settings")
+        let gear = settingsGear(app)
         XCTAssertTrue(gear.waitForExistence(timeout: 15), "the board's gear")
         gear.tap()
-        XCTAssertTrue(webText(app, "Connection").waitForExistence(timeout: 10), "Settings opens on Connection (to-do #544)")
+        XCTAssertTrue(app.webViews.descendants(matching: .any).matching(NSPredicate(format: "label ==[c] %@", "Connection")).firstMatch.waitForExistence(timeout: 10),
+                      "Settings opens on Connection (to-do #544)")
         XCTAssertTrue(webText(app, "My Mac").waitForExistence(timeout: 10), "the connection there was became the first profile")
         webButton(app, "Add profile").tap()
         XCTAssertTrue(webButton(app, "Relay (scan QR)").waitForExistence(timeout: 5))
@@ -274,7 +279,8 @@ final class BoardShellUITests: XCTestCase {
         XCTAssertTrue(app.id("shell.board").waitForExistence(timeout: 15), "the board")
         waitFor("the page read the first bridge") { self.stub.requests.contains { $0.headers["x-nr-board"] == "app" } }
         XCTAssertFalse(other.requests.contains { $0.headers["x-nr-board"] == "app" }, "nothing from the page at the other bridge yet")
-        webButton(app, "Settings").tap()
+        XCTAssertTrue(settingsGear(app).waitForExistence(timeout: 15), "the board's gear")
+        settingsGear(app).tap()
         let edit = webButton(app, "Edit My Mac")
         XCTAssertTrue(edit.waitForExistence(timeout: 10), "Profiles' Edit")
         edit.tap()

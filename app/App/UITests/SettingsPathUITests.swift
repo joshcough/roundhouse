@@ -27,11 +27,6 @@ final class SettingsPathUITests: XCTestCase {
     func webButton(_ app: XCUIApplication, _ label: String) -> XCUIElement {
         app.webViews.descendants(matching: .any).matching(NSPredicate(format: "label == %@", label)).firstMatch
     }
-    func dump(_ app: XCUIApplication) {
-        if let dir = ProcessInfo.processInfo.environment["SHOT_DIR"] {
-            try? app.debugDescription.write(toFile: dir + "/tree.txt", atomically: true, encoding: .utf8)
-        }
-    }
     /// The board's gear (its label grows a reason when the gear has a dot).
     func gear(_ app: XCUIApplication) -> XCUIElement {
         app.webViews.descendants(matching: .any).matching(NSPredicate(format: "label BEGINSWITH %@", "Settings")).firstMatch
@@ -39,7 +34,9 @@ final class SettingsPathUITests: XCTestCase {
     /// An empty composer and no keyboard, as the board looks when he opens the app.
     func calm(_ app: XCUIApplication) {
         let box = app.webViews.textViews.firstMatch
-        if box.waitForExistence(timeout: 3), let t = box.value as? String, !t.isEmpty, box.hasFocus || app.keyboards.count > 0 {
+        // an earlier test's draft lives in the page's own storage (WebKit data outlives -uitest)
+        if box.waitForExistence(timeout: 3), let t = box.value as? String, !t.isEmpty, t != box.placeholderValue {
+            box.tap()
             box.typeText(String(repeating: XCUIKeyboardKey.delete.rawValue, count: t.count + 2))
         }
         let done = app.toolbars.buttons["Done"].firstMatch
@@ -82,7 +79,9 @@ final class SettingsPathUITests: XCTestCase {
         field.typeText(stub.url)
         shot("after-3-address")
         webButton(app, "Save").tap()
-        XCTAssertTrue(webText(app, "Auto · 127.0.0.1").waitForExistence(timeout: 20), "the profile's line says Automatic, with the address")
+        let line = webText(app, "Auto · 127.0.0.1")
+        if !line.waitForExistence(timeout: 20) { shot("after-failed") }
+        XCTAssertTrue(line.exists, "the profile's line says Automatic, with the address")
         let auto = webButton(app, "Automatic")
         XCTAssertTrue(auto.waitForExistence(timeout: 10))
         XCTAssertEqual(auto.value as? String, "1", "saving the first address set Road to Automatic")

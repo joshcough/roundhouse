@@ -24,6 +24,16 @@ account.
      from `xcrun devicectl list devices`). It writes the gitignored `App/Sources/Secrets.swift` with this Mac's
      Tailscale name, so Settings come pre-filled.
 
+## Settings
+
+The board's gear opens Settings: **Connection** first (each Mac, how it is reached, and the live one's **Road**:
+Automatic, Address only or Relay only), then Notifications, Devices, Dictation and Advanced (the bridge's own settings).
+A Mac paired through the relay can also have an address on your network: **Add this Mac's address** (or Edit) takes it,
+like `http://192.168.1.20:8788`, and the first one sets Road to Automatic, so the app talks to the Mac directly at home
+and through the relay elsewhere. The bridge must listen on the network for that (`--host 0.0.0.0` with a token).
+
+![Settings, Connection first](images/settings-after.png) ![After adding the Mac's address](images/settings-after-automatic.png)
+
 ## Reaching the bridge from a phone
 
 The bridge listens on `127.0.0.1` only. From a phone, use Tailscale on both ends and `tailscale serve` on the Mac

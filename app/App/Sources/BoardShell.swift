@@ -16,6 +16,10 @@ enum BoardShell {
     static let scheme = "nr-board"
     static let host = "app"
     static let start = URL(string: "nr-board://app/board/")!
+    static func withoutFragment(_ u: URL) -> URL {
+        var c = URLComponents(url: u, resolvingAgainstBaseURL: false); c?.fragment = nil
+        return c?.url ?? u
+    }
     /// A start address with the board's Settings open (board readHash takes `#/settings`); one that names a place keeps it.
     static func inSettings(_ start: URL) -> URL {
         guard start.fragment == nil, let u = URL(string: start.absoluteString + "#/settings") else { return start }
@@ -324,7 +328,13 @@ final class BoardShellPage: NSObject, WKNavigationDelegate, WKUIDelegate {
         onUnload()
         loaded = false
         ShellRouter.shared.run = nil
-        webView.load(URLRequest(url: settings ? BoardShell.inSettings(start) : start))
+        let url = settings ? BoardShell.inSettings(start) : start
+        // the page on Settings already has this address: a load that changes only the #fragment would not load it again
+        if settings, url != start, webView.url.map(BoardShell.withoutFragment) == BoardShell.withoutFragment(url) {
+            webView.evaluateJavaScript("location.hash = \"/settings\"; location.reload();", completionHandler: nil)
+        } else {
+            webView.load(URLRequest(url: url))
+        }
     }
 
     /// Hands Settings' state or a signed change's result to the page (BoardSettings.script). Not held to `loaded`: the
@@ -491,7 +501,8 @@ struct BoardShellView: View {
     private func reloadIfChanged(inSettings: Bool = false) {
         AppProfiles.shared.capture()
         if let page, loadedFor != Self.bridgeKey() { loadedFor = Self.bridgeKey(); page.load(settings: inSettings) }
-        if !inSettings { settingsClosed() }
+        else if inSettings, let page { Task { @MainActor in _ = await page.runSettings(.hello) } }   // same bridge: Settings' new state
+        settingsClosed()   // the window decides again on the live bridge (RoundhouseChatApp.decide)
     }
 
     var body: some View {

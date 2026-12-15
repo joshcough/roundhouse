@@ -1510,7 +1510,7 @@
       "group": "working",
       "kind": "working",
       "tone": "green",
-      "line": "Step 2 of 3 · {last-ago}",
+      "line": "Step 2 of 3 · active {last-ago}",
       "step": false,
       "bar": {
        "done": 1,
@@ -1572,7 +1572,7 @@
       "group": "working",
       "kind": "working",
       "tone": "green",
-      "line": "Working · last step {last-ago}",
+      "line": "Working · active {last-ago}",
       "step": true,
       "rank": 0
      },
@@ -1593,7 +1593,7 @@
       "group": "working",
       "kind": "waiting",
       "tone": "green",
-      "line": "Waiting on its own tests or background work · last step {last-ago}",
+      "line": "Waiting on its own tests or background work · active {last-ago}",
       "step": false,
       "rank": 1
      },
@@ -1661,7 +1661,7 @@
       "group": "working",
       "kind": "working",
       "tone": "green",
-      "line": "Working · last step checked off {tick} ago",
+      "line": "Working · active {last-ago} · step 1 of 2 checked off {tick} ago",
       "step": false,
       "bar": {
        "done": 1,

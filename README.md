@@ -56,8 +56,8 @@ All with made-up data. More, with what each panel does, in [docs/setup.md](docs/
 
 ## What it costs in tokens
 
-- About 15k tokens when the main session starts (and after each compaction), mostly the coordinator skill.
-- About 90 tokens per chat message, and about 1.6k per worker brief.
+- About 13k tokens when the main session starts (and after each compaction), mostly the coordinator skill.
+- About 90 tokens per chat message, and about 1.5k per worker brief.
 - In real use that is about 7% of what the main session reads and 1.5% of what a worker reads, mostly from the cache.
   Estimates, ±15%. Details and how to measure your own: [docs/token-overhead.md](docs/token-overhead.md).
 
@@ -87,7 +87,7 @@ More in [docs/architecture.md](docs/architecture.md).
 ```sh
 npm test                                         # the node tests (tests/docs-check.test.mjs checks the docs against the code)
 node tools/docs-check.mjs --write                # regenerate docs/cli.md after a CLI flag change
-cd board && npm ci && npx spago test && npm run build   # the board; the build must equal bridge/board/
+cd board && npm ci && npx spago test && npm run build   # the board; on a branch, do not commit bridge/board/ (main's CI builds it)
 cd swift && swift test                           # the Swift package
 ```
 

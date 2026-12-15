@@ -12,6 +12,7 @@ source ../tools/pick-sim.sh   # sets SIM and prints the simulator it chose
 DD="${DERIVED:-build/uitest}"
 ONLY="RoundhouseChatUITests${1:+/$1}"
 [ -f Sources/Secrets.swift ] || printf 'enum Secrets {\n    static let bridgeURL: String? = nil\n}\n' > Sources/Secrets.swift
+../tools/bridgechat-sync.sh --ensure   # a branch's swift/ or board changes are vendored by main's CI only after the merge
 xcodegen generate >/dev/null
 xcrun simctl boot "$SIM" 2>/dev/null || true
 # Exit status (code review of #2006: this used to be 0 whatever happened): non-zero when the build fails, a test fails,

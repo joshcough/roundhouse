@@ -16,12 +16,12 @@ Token counts are estimates: characters / 2.7 (see Method). No API key was availa
 | Item | Characters | Tokens | When |
 |---|---:|---:|---|
 | SessionStart brief, home profile (`docs/one-ai-brief.md` + role line) | 8,119 | 3,007 | main session at start, and again after each compaction |
-| SessionStart brief, generic profile (`docs/ai-brief-generic.md` + role line) | 4,791 | 1,774 | same |
+| SessionStart brief, generic profile (`docs/ai-brief-generic.md` + role line) | 4,819 | 1,785 | same |
 | `coordinator` entry in the skill list | 692 | 256 | every session and worker where the skill is installed |
-| `coordinator` skill body (`claude/skills/coordinator/SKILL.md`, the one copy every install takes) | 24,933 | 9,234 | main session, each time the skill loads (start, after compaction) |
-| coordinator config (`~/.claude/coordinator.md`, generic template size) | 1,779 | 659 | main session, read when the skill loads |
-| **Main session total, home profile** | | **13,157** | |
-| **Main session total, generic profile** | | **11,924** | |
+| `coordinator` skill body (`claude/skills/coordinator/SKILL.md`, the one copy every install takes) | 25,766 | 9,543 | main session, each time the skill loads (start, after compaction) |
+| coordinator config (`~/.claude/coordinator.md`, generic template size) | 1,839 | 681 | main session, read when the skill loads |
+| **Main session total, home profile** | | **13,487** | |
+| **Main session total, generic profile** | | **12,265** | |
 
 Roundhouse adds nothing to `CLAUDE.md`: no installer writes to it.
 
@@ -43,13 +43,13 @@ shows.
 
 | Item | Before (tokens) | After (tokens) |
 |---|---:|---:|
-| Main session start, home profile | 16,540 | 13,157 |
-| Coordinator skill body | 12,107 | 9,234 |
+| Main session start, home profile | 16,540 | 13,487 |
+| Coordinator skill body | 12,107 | 9,543 |
 | Start-up brief, home profile | 3,518 | 3,007 |
 | Per chat message (watcher line + reply command) | 90 | 90 |
 | Per worker brief (boilerplate + skill-list entry) | 1,717 | 1,760 |
 
-The start-up cost fell about 20% and the skill body about 24%. The worker brief shape grew a little with the new
+The start-up cost fell about 18% and the skill body about 21%. The worker brief shape grew a little with the new
 coordinator rules (one command per call, keep output small, the fast tier). Chat messages are unchanged.
 
 ### Per event
@@ -63,8 +63,8 @@ coordinator rules (one command per call, keep output small, the fast tier). Chat
 | `--agent-step` tick: command + receipt | 131 | 49 | each worker step |
 | Worker brief boilerplate (the skill's brief shape) | 4,059 | 1,503 | each worker, once |
 | Worker report JSON shape | 417 | 154 | each worker, once |
-| Hook hand-over (watcher was down), wrapper around one message | 760 | 281 | rare |
-| Stop refused because no watcher is alive | 585 | 217 | rare |
+| Hook hand-over (watcher was down), wrapper around one message | 774 | 287 | rare |
+| Stop refused because no watcher is alive | 599 | 222 | rare |
 | Note on a worker brief with steps but no tick line | 399 | 148 | rare |
 
 The Monitor tool's own notification wrapper around a watcher line is Claude Code's, not counted here; the transcript
@@ -137,8 +137,8 @@ about 1.5% of what it reads.
   `tools/bridge.mjs`). It keeps a running size of the Roundhouse text in the context (reset at each compaction) and adds
   it at every API call: that is "re-read". No message text is printed or written.
 
-`tests/token-overhead.test.mjs` fails when the main session's fixed overhead grows past 14,473 tokens (home) or
-13,116 (generic), or what every worker carries grows past 1,936: the measured sizes plus 10%. Growing past one is a
+`tests/token-overhead.test.mjs` fails when the main session's fixed overhead grows past 14,836 tokens (home) or
+13,492 (generic), or what every worker carries grows past 1,936: the measured sizes plus 10%. Growing past one is a
 decision: raise the budget in the test and update the table here together.
 
 ## Rerun

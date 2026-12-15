@@ -137,7 +137,7 @@ case "$MODE" in
     fi
     step "Installing torch and the model's packages" 0.1
     "$PARTS/venv/bin/python" -m pip install -q -U pip wheel
-    /usr/sbin/taskpolicy -b "$PARTS/venv/bin/python" -m pip install -q torch "transformers==4.57.6" tqdm numpy huggingface_hub
+    /usr/sbin/taskpolicy -c utility "$PARTS/venv/bin/python" -m pip install -q torch "transformers==4.57.6" tqdm numpy huggingface_hub
     step "Downloading the model's code" 0.42
     [ -d "$PARTS/anticipation/.git" ] || git clone -q "$REPO_URL" "$PARTS/anticipation"
     step "Downloading the note model" 0.45

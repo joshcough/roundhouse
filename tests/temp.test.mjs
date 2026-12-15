@@ -24,6 +24,8 @@ for (const order of ["folder first", "process first"]) {
     await t.test("inner", async st => {
       if (order === "folder first") { dir = tempDir(st, "rh-temp-test-"); child = stopFirst(st, await writer(dir)); }
       else { dir = mkdtempSync(path.join(tmpdir(), "rh-temp-test-")); child = stopFirst(st, await writer(dir)); removeAfter(st, dir); }
+      // unref'd, as startBridgeProc leaves its bridges: the wait for its exit must still hold the test open
+      child.unref(); child.stdout.unref?.();
       await new Promise(r => setTimeout(r, 50));
       assert.ok(existsSync(path.join(dir, "jobs", "state")));
     });

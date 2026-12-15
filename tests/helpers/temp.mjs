@@ -15,9 +15,13 @@ import path from "node:path";
 
 const killGroup = c => { try { process.kill(-c.pid, "SIGKILL"); } catch { /* gone, or not a group leader */ } try { c.kill("SIGKILL"); } catch { /* gone */ } };
 
+// A bridge from startBridgeProc is unref'd (so a file whose hooks never ran still exits): ref it again while we wait,
+// or the test runner sees an idle event loop with this promise pending and cancels the file. A child that never reports
+// its exit (it cannot ignore SIGKILL, but its 'exit' may be lost) is given up on after 10 s.
 export function stopProc(c) {
   if (!c || c.exitCode !== null || c.signalCode !== null) return Promise.resolve();
-  const gone = new Promise(r => c.once("exit", r));
+  const gone = new Promise(r => { const cap = setTimeout(r, 10000); c.once("exit", () => { clearTimeout(cap); r(); }); });
+  c.ref?.();
   killGroup(c);
   return gone;
 }

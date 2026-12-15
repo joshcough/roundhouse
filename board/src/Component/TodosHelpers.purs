@@ -13,6 +13,7 @@ module Component.TodosHelpers
   , parseTab
   , readyCount
   , rowsOf
+  , isIdle
   , Chip
   , chipsOf
   , matches
@@ -127,8 +128,14 @@ rowsOf :: Tab -> String -> Array Todo -> { ready :: Array Todo, blocked :: Array
 rowsOf tab q ts =
   let
     mine = filter (\t -> tabOf t == tab && matches q t) ts
+    ready = filter (not <<< isBlocked) mine
   in
-    { ready: filter (not <<< isBlocked) mine, blocked: filter isBlocked mine }
+    -- idle rows first (the Idle group): the order the panel draws and the keys walk
+    { ready: filter isIdle ready <> filter (not <<< isIdle) ready, blocked: filter isBlocked mine }
+
+-- | An open row the bridge calls idle (Claude's move; no worker, no wait, no date; past its time).
+isIdle :: Todo -> Boolean
+isIdle t = not t.done && isJust t.idle
 
 -- | One chip on a row: what it waits on, or what it unblocks, as the bridge served it (to-do #195). `target` is where a
 -- | tap jumps (a to-do row, an agent row, a change row; a kind this board does not know, such as a start time: nowhere);

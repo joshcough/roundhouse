@@ -150,7 +150,7 @@ export const TODO_KINDS = ["for-you", "result", "for-claude", "open"];
 // A kind stored by an older bridge (state files written before the rename): read as the current one, never accepted from a client.
 const STORED_KINDS = {"for-josh": "for-you"};
 const KIND_ALIASES = {"for-me": "for-you", "for-ai": "for-claude", "undecided": "open"};
-export const TODO_ACTIONS = ["done", "undo", "delete", "foryou", "dismiss", "block", "unblock", "order", "closes", "decide", "seen", "priority", "start", "notbefore", "image", "step", "pass"];
+export const TODO_ACTIONS = ["done", "undo", "delete", "foryou", "dismiss", "block", "unblock", "order", "closes", "decide", "seen", "priority", "start", "notbefore", "image", "step", "pass", "stale"];
 export const TODO_PRIORITIES = ["high", "normal", "low"];
 const PRIORITY_RANK = {high: 0, low: 2}; // absent or "normal": 1
 export const todoPriorityRank = t => t && Object.hasOwn(PRIORITY_RANK, t.priority) ? PRIORITY_RANK[t.priority] : 1;
@@ -338,6 +338,136 @@ export function todosLanesPass(box, now = Date.now(), opts = {}) {
     t.rev = ++box.last;
   }
   return out;
+}
+// The door rules (the plan's "Enforced at the door"): what a posted for-claude or Later row may not say in prose, each
+// refused with a 400 that names the fix, so "ask him first" and "once that lands" are facts the bridge can see.
+//   1. a step that is not his but asks the user (stepAsksUser), and a for-claude title that does while no step is his;
+//   2. a wait written in prose (once / after / when / until + a row or change reference + lands, merges, is done ...)
+//      while the row has no wait and no not-before time. Narrow on purpose: "after #96 merged, the list is wrong" is
+//      history, not a wait.
+// A for-you row is never refused: its steps are his already ("<name>: tap Allow" is fine there).
+const WAIT_PROSE = /\b(once|after|when|until)\s+(?:the\s+)?(?:(?:to-?do|row|pr|mr|change|issue|pull request)\s+)?((?:[\w.-]+)?[#!]\d+)\s+(?:lands?|merges?|is\s+merged|has\s+merged|is\s+done|is\s+closed|is\s+ticked|closes|finishes|ships|is\s+in|goes\s+in|is\s+live)\b/i;
+export const todoProseWait = text => { const m = WAIT_PROSE.exec(String(text == null ? "" : text)); return m ? m[0].replace(/\s+/g, " ") : ""; };
+export function todoDoorRefusal({kind, title, why, steps, stepState, waits, notBefore}) {
+  if (!TODO_WORK_KINDS.includes(kind)) return "";
+  const list = steps || [], st = stepState || [];
+  const k = list.findIndex((text, i) => !(st[i] && st[i].who === "user") && stepAsksUser(text));
+  if (k >= 0) return "step " + (k + 1) + " asks the user: make it his step (--step-you \"<the question>\") or ask now (--ask \"<the question>\" --todo <row>)";
+  if (kind === "for-claude" && stepAsksUser(title) && !st.some(x => x && x.who === "user")) return "the title asks the user: give the row his step (--step-you \"<the question>\") or ask now (--ask)";
+  if (!(waits && waits.length) && !notBefore) {
+    const hit = [why, ...list].map(todoProseWait).find(Boolean);
+    if (hit) return "\"" + hit + "\" is a wait written in prose: say it with --waits-on <row | change:<id> | agent:<id>> or --not-before <time>, so the row is not counted as idle";
+  }
+  return "";
+}
+
+// Idle (the plan's "stuck in Claude's lane" rule; "stuck" already means a worker with no sign of life). An open row is
+// ACCOUNTED FOR when a live worker is on it, it waits on something (a row, an agent, a change, a not-before time), it is
+// the user's move, or it sits in Later with no date behind it. Any other open row whose move is Claude's is idle once
+// it has sat that way for TODO_IDLE_MS (by priority). Sharper, TODO_IDLE_SHARP_MS: a row whose worker reported
+// needs-decision while the row waits on nothing (no question linked: --ask --todo <row> makes that wait), and one whose
+// worker ended without landing (blocked, failed, stopped, not proved). A Later row whose not-before time has passed is
+// Claude's again from that time. Only these clear it: a worker starts, a wait or a time is added, it is passed to the
+// user, it is ticked or deleted. Derived from stored fields (`work.stAt` is stamped by the settle); never stored itself.
+//   todoIdle(box, t, byId, now) → {since, why} | null
+const HOUR = 3600 * 1000;
+export const TODO_IDLE_MS = {high: 4 * HOUR, normal: 24 * HOUR, low: 72 * HOUR};
+export const TODO_IDLE_SHARP_MS = 15 * 60 * 1000;
+export const TODO_IDLE_WEEK_MS = 7 * 24 * HOUR;  // idle this long: the "Still want these?" row asks the user
+export const TODO_IDLE_HOLD_MS = 48 * HOUR;      // ... but not in the first two days after this rule went live on a bridge
+export const TODO_IDLE_SAY_MS = 24 * HOUR;       // one TODO IDLE line a day at most
+export const TODO_STALE_MAX = 30;                // rows one "Still want these?" row lists
+export function todoIdle(box, t, byId = null, now = Date.now()) {
+  if (!t || t.done || todoIsExternal(t) || t.source === "question" || t.stale) return null;
+  const turn = todoTurn(t);
+  const dated = turn === "later" && +t.notBefore > 0 && +t.notBefore <= now; // Later is no hiding place: its date passed
+  if (turn !== "claude" && !dated) return null;
+  if (todoWaits(box, t, byId, now).length || (t.closesOn && t.closesOn.length)) return null; // it waits, or it closes by itself when its change or agent lands
+  const st = t.work ? t.work.st || "" : "";
+  if (t.work && todoStarted(t) && st !== "decision") return null; // a live worker is on it
+  const idle = (since, limit, why) => now - since >= limit ? {since, why} : null;
+  if (t.work) return idle(+t.work.stAt || todoTurnAt(t), TODO_IDLE_SHARP_MS, st === "decision" ? "its worker needs a decision, no question asked" : "its worker ended: " + st);
+  return idle(dated ? Math.max(+t.notBefore, +t.turnAt || 0) : todoTurnAt(t), TODO_IDLE_MS[t.priority] || TODO_IDLE_MS.normal, dated ? "its date passed" : "no worker, no wait");
+}
+// "5 d", "7 h", "20 min": an idle age in one short word pair.
+export const todoIdleAge = ms => ms >= 48 * HOUR ? Math.floor(ms / (24 * HOUR)) + " d" : ms >= HOUR ? Math.floor(ms / HOUR) + " h" : Math.max(1, Math.floor(ms / 60000)) + " min";
+export const todoIdleText = (idle, now = Date.now()) => "Idle " + todoIdleAge(now - idle.since) + " · " + idle.why;
+// Every idle row, the longest idle first: [{t, idle}].
+export function todosIdleRows(box, now = Date.now()) {
+  const byId = new Map(box.todos.map(x => [x.id, x]));
+  return box.todos.map(t => ({t, idle: todoIdle(box, t, byId, now)})).filter(x => x.idle).sort((a, b) => a.idle.since - b.idle.since || a.t.id - b.t.id);
+}
+// The watcher's line (printed as `TODO IDLE: ...`): "#450 Install the note model (5 d, low); #645 Refresh the README (2 d).
+// Start it, pass it, date it or drop it."
+export const TODO_IDLE_LINE_MAX = 8;
+export function todoIdleLine(rows, now = Date.now()) {
+  const one = ({t, idle}) => "#" + t.id + " " + String(t.title).replace(/\s+/g, " ").slice(0, 60) + " (" + todoIdleAge(now - idle.since) + (t.priority && t.priority !== "normal" ? ", " + t.priority : "") + ")";
+  return rows.slice(0, TODO_IDLE_LINE_MAX).map(one).join("; ") + (rows.length > TODO_IDLE_LINE_MAX ? "; and " + (rows.length - TODO_IDLE_LINE_MAX) + " more (--todo-list --idle)" : "") + ". Start it, pass it, date it or drop it.";
+}
+// The settle's idle part. `clock` is {liveAt, saidAt}, kept by the caller in its own small file (todos.json is never
+// rewritten for a clock). Answers {changed, clock, say}: `changed` when a row changed, `clock` when the clock did, and
+// `say` the idle rows to print now (at most one line per TODO_IDLE_SAY_MS). It also keeps the backstop:
+// rows idle for TODO_IDLE_WEEK_MS are listed in ONE bridge-made for-you row ("Still want these? 3 rows have sat with
+// Claude over a week"; stored `stale: [ids]`), each with Do it now / Not before / Drop (todosAct "stale"). New rows join
+// the open one; a row that is no longer idle leaves it; an empty one ticks itself. A row he was asked about is not asked
+// about again for another week (`staleAsked`). Held for TODO_IDLE_HOLD_MS after the rule first ran here (`clock.liveAt`).
+export function todosIdleSettle(box, clock, now = Date.now(), opts = {}) {
+  let changed = false, ticked = false;
+  if (!(+clock.liveAt > 0)) { clock.liveAt = now; ticked = true; }
+  const rows = todosIdleRows(box, now), idleIds = new Set(rows.map(x => x.t.id));
+  const sayMs = opts.sayMs == null ? TODO_IDLE_SAY_MS : opts.sayMs;
+  let say = [];
+  if (rows.length && now - (+clock.saidAt || 0) >= sayMs) { say = rows; clock.saidAt = now; ticked = true; }
+  let row = box.todos.find(t => !t.done && Array.isArray(t.stale));
+  if (row) { // rows that were settled since leave the list
+    const keep = row.stale.filter(id => idleIds.has(id));
+    if (keep.length !== row.stale.length) { row.stale = keep; changed = true; if (keep.length) staleWords(box, row); row.rev = ++box.last; }
+    if (!row.stale.length) { todoTick(box, row, now, {doneBy: "auto", doneNote: "every row it listed was settled"}); delete row.unseen; delete row.catchUp; row = null; changed = true; } // nothing left to ask: Done, never Catch up
+  }
+  if (now - clock.liveAt >= (opts.holdMs == null ? TODO_IDLE_HOLD_MS : opts.holdMs)) {
+    const fresh = rows.filter(({t, idle}) => now - idle.since >= TODO_IDLE_WEEK_MS && now - (+t.staleAsked || 0) >= TODO_IDLE_WEEK_MS && !(row && row.stale.includes(t.id))).map(x => x.t);
+    const room = TODO_STALE_MAX - (row ? row.stale.length : 0);
+    if (fresh.length && room > 0) {
+      if (!row) { row = {id: ++box.next, title: "", kind: "for-you", created: now, done: false, rev: 0, stale: [], readyAt: now}; box.todos.push(row); }
+      for (const t of fresh.slice(0, room)) { row.stale.push(t.id); t.staleAsked = now; }
+      staleWords(box, row);
+      row.rev = ++box.last;
+      changed = true;
+    }
+  }
+  return {changed, clock: ticked, say};
+}
+// The backstop row's own words, from its list (a client that does not know `stale` still reads a whole row).
+function staleWords(box, row) {
+  const n = row.stale.length, byId = new Map(box.todos.map(x => [x.id, x]));
+  row.title = "Still want these? " + n + (n === 1 ? " row has" : " rows have") + " sat with Claude over a week";
+  row.why = "Nobody is working on " + (n === 1 ? "it" : "them") + " and nothing says what " + (n === 1 ? "it waits" : "they wait") + " for. For each: do it now, give it a date, or drop it.";
+  row.detail = clip(row.why + "\n" + row.stale.map(id => "#" + id + " " + ((byId.get(id) || {}).title || "")).join("\n"), TODO_DETAIL_MAX);
+}
+// His answer for one listed row (action "stale" on the backstop row; body {row, do: "now"|"notbefore"|"drop", notBefore?}):
+//   now        high priority and Claude's move as of now (the caller sends TODO READY);
+//   notbefore  a not-before time (required), as the `notbefore` action sets it;
+//   drop       the row is deleted.
+// The listed row leaves the list; the last one ticks the backstop row. Answers {todo: the backstop row, row, did}.
+export const TODO_STALE_DOS = ["now", "notbefore", "drop"];
+function staleSet(box, t, body, now) {
+  if (!Array.isArray(t.stale)) throw fail(400, "#" + t.id + " lists no rows to settle");
+  if (t.done) throw fail(409, "#" + t.id + " is done");
+  const id = Math.floor(+(body && body.row)), did = String((body && body.do) || "");
+  if (!TODO_STALE_DOS.includes(did)) throw fail(400, "do is " + TODO_STALE_DOS.join(", "));
+  if (!t.stale.includes(id)) throw fail(404, "#" + t.id + " does not list #" + id);
+  const x = box.todos.find(y => y.id === id);
+  if (x && !x.done) {
+    if (did === "now") { x.priority = "high"; x.turnAt = now; if (x.kind === "open") x.kind = "for-claude"; delete x.notBefore; x.rev = ++box.last; }
+    else if (did === "notbefore") {
+      const v = parseNotBefore(body.notBefore, now);
+      if (!v) throw fail(400, "give a time: notBefore \"48h\" or \"2026-12-20\"");
+      x.notBefore = v; x.blk = true; delete x.readyAt; x.rev = ++box.last;
+    } else { box.todos = box.todos.filter(y => y !== x); for (const y of box.todos) if (y.blockedBy) { y.blockedBy = y.blockedBy.filter(w => w.todo !== id); if (!y.blockedBy.length) delete y.blockedBy; } box.last++; }
+  }
+  t.stale = t.stale.filter(y => y !== id);
+  if (t.stale.length) { staleWords(box, t); t.rev = ++box.last; } else todoTick(box, t, now); // his own answers closed it: a plain tick of his, straight to Done
+  return {todo: t, changed: true, stale: {row: id, did}};
 }
 // A done row's status chip (convention audit B1; to-do #179), served as `status: {text, tone}` only where a client shows
 // one: every done question row (how it ended), and a done row of any other source while it is in Catch up. tone: ok (his
@@ -547,6 +677,7 @@ export function todosAdd(box, b, now = Date.now(), findAgent = () => null, findC
   if (kind !== "result" && openCount(box) >= TODOS_OPEN_MAX) throw fail(409, "already " + TODOS_OPEN_MAX + " open to-dos; mark some done first");
   const waits = b.blockedBy == null || kind === "result" ? [] : checkWaits(box, null, parseWaits(b.blockedBy), findAgent, findChange);
   const closes = b.closesOn == null || kind === "result" ? [] : checkCloses(null, parseClosesOn(b.closesOn), findAgent, findChange);
+  if (opts.posted) { const no = todoDoorRefusal({kind, title, why: parts && parts.why, steps: parts && parts.steps, stepState: parts && parts.stepMeta, waits, notBefore}); if (no) throw fail(400, no); }
   const noDetail = !detail && TODO_NEEDS_DETAIL.includes(kind) && (opts.posted || b.noDetail === true);
   if (noDetail && b.noDetail !== true) throw fail(400, "a " + kind + " to-do needs a detail: " + TODO_NO_DETAIL_MSG);
   const from = opts.posted || b.from != null ? todoFrom(b.from, {app, now, findAgent}) : null;
@@ -696,6 +827,7 @@ function todosActOne(box, id, action, now, body, findAgent, findChange, mine) {
   if (action === "delete") { box.todos.splice(i, 1); box.last++; return {todo: null, changed: true}; }
   if (action === "step") return stepSet(box, t, now, body, findAgent, findChange, mine);
   if (action === "pass") return passSet(box, t, now, body, mine);
+  if (action === "stale") return staleSet(box, t, body, now);
   if (action === "block") { // body.waitsOn and/or body.closesOn (#2012: --todo-block --closes-on)
     if (t.done) throw fail(400, "#" + t.id + " is done; mark it not done first");
     const hasCloses = body && body.closesOn != null;
@@ -1038,8 +1170,10 @@ export function todosView(box, since, opts = {}) {
     depths.set(id, d);
     return d;
   };
+  const idles = new Map(); // idle rows (todoIdle): served on the row and counted
+  for (const t of box.todos) { const i = todoIdle(box, t, byId, now); if (i) idles.set(t.id, i); }
   const serve = t => {
-    const {blockedBy, blk, readyAt, pushedAt, closesOn, work, links, ended, notBefore, dismissSig, event, stepState, closedByStep, turnAt, moves, ...r} = t;
+    const {blockedBy, blk, readyAt, pushedAt, closesOn, work, links, ended, notBefore, dismissSig, event, stepState, closedByStep, turnAt, moves, stale, staleAsked, ...r} = t;
     if (!r.steps && !r.why && !r.doneWhen && todoRunOn(r.detail)) { const p = todoSplitDetail(r.detail); if (p) { const {stepMeta, ...q} = p; Object.assign(r, q); } } // to-do #283: an old run-on row reads structured
     if (r.steps && r.steps.length) { r.stepState = todoStepState({steps: r.steps, stepState}); if (todoStepTickable(t)) r.stepTicks = true; } // to-do #295
     if (t.done) return r;
@@ -1051,6 +1185,9 @@ export function todosView(box, since, opts = {}) {
         const st = stepState || [], then = (t.steps || []).filter((_, k) => k >= s.n && !(st[k] && st[k].done) && !(st[k] && st[k].who === "user"));
         r.yourStep = {n: s.n, of: s.of, text: s.text, ...(s.input ? {input: s.input} : {}), ...(s.options ? {options: s.options} : {}), ...(then.length ? {then} : {}), ...(t.kind === "for-claude" ? {back: true} : {})};
       }
+      const idle = idles.get(t.id);
+      if (idle) r.idle = {since: idle.since, why: idle.why, text: todoIdleText(idle, now)};
+      if (Array.isArray(stale)) r.stale = stale.map(id => { const x = byId.get(id), i = idles.get(id); return {id, title: x ? x.title : "", ...(i ? {text: todoIdleText(i, now)} : {})}; });
       if (moves && moves.length) r.moves = moves.map(m => ({to: m.to, at: m.at, by: m.by, ...(m.step ? {step: m.step} : {})}));
     }
     if (todoNotYet(t, now)) r.notBefore = +notBefore;
@@ -1083,6 +1220,7 @@ export function todosView(box, since, opts = {}) {
     const k = tab(t);
     if (k && (t.done || !waits.has(t.id))) counts[k]++;
   }
+  counts.idle = idles.size;
   return {last: box.last, todos: rows, counts};
 }
 // The badge's to-do part: the same number as the page's counts.forYou.
@@ -1369,6 +1507,7 @@ function workCheck(t, agents, changes, swept, now) {
     else { last = a.state; const k = agentStuck(a, now); st = k ? "stuck" : ""; if (k) stuck = k; } // running, waiting, queued, paused: on it (stuck: no sign of life, to-do #405)
   }
   const moved = relabel || (w.st || "") !== st || w.last !== last || (w.change || "") !== cid || (stuck ? !w.stuck || w.stuck.what !== stuck.what || w.stuck.since !== stuck.since : !!w.stuck);
+  if ((w.st || "") !== st) w.stAt = now; // when the worker's state last changed: the idle clock of a row whose worker ended (todoIdle)
   if (st) w.st = st; else delete w.st;
   if (stuck) w.stuck = {what: stuck.what, since: stuck.since}; else delete w.stuck;
   if (last) w.last = last;
@@ -1898,7 +2037,8 @@ function questionDecide(box, t, now, body) {
 // The CLI's --todo-list lines: "#3 [for you] Sign in to Xcode (chat) · waits on #2, agent "Scroll fix", change shop-api!41" with the detail
 // indented under it. Rows come in the view's order (ready ones first). ready: blocked and started rows left out (a worker
 // is on a started one: to-do #89, the coordinator read #66 as free); kind: one kind only.
-export function todosText(rows, {all = false, ready = false, kind = ""} = {}) {
+export function todosText(rows, {all = false, ready = false, kind = "", idle = false} = {}) {
+  if (idle) { rows = rows.filter(t => !t.done && t.idle); if (!rows.length) return "no idle to-dos"; }
   const k = kind ? KIND_ALIASES[kind] || kind : "";
   const shown = rows.filter(t => (all || !t.done) && !(ready && ((t.waits && t.waits.length) || t.stage === "started")) && (!k || t.kind === k));
   if (!shown.length) return ready ? "no ready to-dos" : all ? "no to-dos" : "no open to-dos";
@@ -1908,6 +2048,7 @@ export function todosText(rows, {all = false, ready = false, kind = ""} = {}) {
     (!t.done && t.closesOn && t.closesOn.length ? " · closes when " + t.closesOn.map(closeText).join(" or ") : "") +
     (!t.done && t.ended ? " · MR ended: still needed? (change " + t.ended.change + " " + t.ended.state + ")" : "") +
     (!t.done && t.source === "question" && t.expiresAt > 0 ? " · expires " + new Date(t.expiresAt).toTimeString().slice(0, 5) + (t.default ? ", default: " + t.default : "") : "") +
+    (!t.done && t.idle ? " · " + t.idle.text : "") +
     (t.done && t.doneNote ? " · " + t.doneNote : "") +
     (t.done && t.unseen ? " · not seen yet" + (t.catchUp ? " (" + t.catchUp + ")" : "") : "") +
     (t.detail ? "\n" + t.detail.split("\n").map(l => "    " + l).join("\n") : "")).join("\n");

@@ -130,6 +130,10 @@ type Todo =
   , turn :: Maybe String
   , yourStep :: Maybe YourStep
   , moves :: Array Move
+  -- The Idle rule (bridge/todos.mjs todoIdle): Claude's move, no worker, no wait, no date, past its time. `idle` is the
+  -- chip's words; `stale` the rows a "Still want these?" row lists (each with its own idle words, "" when settled since).
+  , idle :: Maybe String
+  , stale :: Array Stale
   , blockedServed :: Maybe Boolean
   , status :: Maybe Status
   }
@@ -146,6 +150,9 @@ type YourStep = { n :: Int, of :: Int, text :: String, input :: Maybe String, op
 
 -- | One change of hands (`moves`): to "you" or "claude", when, and who did it ("user" | "claude").
 type Move = { to :: String, at :: Number, by :: String }
+
+-- | One row a "Still want these?" row asks about.
+type Stale = { id :: Int, title :: String, text :: String }
 
 decodeStepState :: Json -> Maybe StepState
 decodeStepState j = do
@@ -165,7 +172,7 @@ stepsProgress t = if t.stepTicks && not (null t.steps) then Just (show (length (
 type Status = { text :: String, tone :: String }
 
 -- | The tab counts as the bridge counted them (todosView `counts`); Nothing from an older bridge.
-type TodoCounts = { forYou :: Int, forClaude :: Int, open :: Int, catchUp :: Int }
+type TodoCounts = { forYou :: Int, forClaude :: Int, open :: Int, catchUp :: Int, idle :: Int }
 
 type Ended = { change :: String, label :: String, state :: String }
 
@@ -260,6 +267,8 @@ decodeTodo j = do
     , turn: str o "turn"
     , yourStep: field o "yourStep" >>= obj >>= \y -> { n: _, of: _, text: _, input: nonEmpty (str y "input"), options: strs y "options", next: strs y "then", back: boolOr false y "back" } <$> int y "n" <*> int y "of" <*> str y "text"
     , moves: mapMaybe (\m -> obj m >>= \x -> { to: _, at: _, by: fromMaybe "" (str x "by") } <$> str x "to" <*> num x "at") (arr o "moves")
+    , idle: field o "idle" >>= obj >>= \i -> str i "text"
+    , stale: mapMaybe (\x -> obj x >>= \y -> { id: _, title: strOr "" y "title", text: strOr "" y "text" } <$> int y "id") (arr o "stale")
     , closesOn: (many decodeClose (arr o "closesOn")).items
     , closesOnChanges: (many (\c -> obj c >>= \x -> str x "change") (arr o "closesOn")).items
     , doneNote: case str o "doneNote" of
@@ -376,7 +385,7 @@ decodeTodosPage j = do
   where
   counts c = do
     forYou <- int c "forYou"
-    pure { forYou, forClaude: intOr 0 c "forClaude", open: intOr 0 c "open", catchUp: intOr 0 c "catchUp" }
+    pure { forYou, forClaude: intOr 0 c "forClaude", open: intOr 0 c "open", catchUp: intOr 0 c "catchUp", idle: intOr 0 c "idle" }
 
 -- | The hand actions a row accepts: the bridge's list; an older bridge's row: the board's old rule; a source the board
 -- | does not know: none.

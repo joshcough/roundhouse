@@ -18,7 +18,7 @@ import Bridge.Native as Native
 import Bridge.NativeHelpers (attachMessage, cardsMessage, decodeAttachEvent, decodeNativeEvent, decodeRoadEvent, dictationMessage)
 import Data.Argonaut.Core (Json, fromBoolean, fromObject, fromString)
 import Foreign.Object as O
-import Bridge.MonadBridge (class MonadBridge, watcherPost, answerCard, decideCard, dismissTodo, passBackTodo, phoneForget, phonePair, bridgeSettingsSave, bridgeRestart, dropImageUrl, getImageUrl, getJson, reactNote, priorityTodo, reportWrong, stepTodo, sendMessage, sendReply, sendReplyTo, seenTodo, seenTodos, tickTodo, uploadShot)
+import Bridge.MonadBridge (class MonadBridge, watcherPost, answerCard, decideCard, dismissTodo, passBackTodo, staleTodo, phoneForget, phonePair, bridgeSettingsSave, bridgeRestart, dropImageUrl, getImageUrl, getJson, reactNote, priorityTodo, reportWrong, stepTodo, sendMessage, sendReply, sendReplyTo, seenTodo, seenTodos, tickTodo, uploadShot)
 import Component.ShotHelpers (Shot, canSendWith, outgoing, ready, room, tooMany)
 import Utils.Pictures as Pictures
 import Web.File.File (File)
@@ -1403,6 +1403,7 @@ handleAction = case _ of
     tickStep id n done (if v == "" then Nothing else Just v)
   PickStep id n v -> tickStep id n true (Just v)
   PassBack id -> passBack id
+  StaleDo id row what span -> unless (what == "notbefore" && span == "") (staleDo id row what span)
   StepDraft id n v -> H.modify_ \st -> st { stepDrafts = M.insert (show id <> ":" <> show n) v st.stepDrafts }
   StepCommit id n v -> do
     H.modify_ \st -> st { stepDrafts = M.insert (show id <> ":" <> show n) v st.stepDrafts }
@@ -1699,6 +1700,22 @@ tick id done = do
 
 -- | "Back to Claude" (lanes): the row's open step is not his to do. Sent with the optional reason he typed (the draft
 -- | kept under step 0); the poll then moves the row to Claude's tab. A refusal shows its reason like a tick's.
+-- | His answer for one row a "Still want these?" row lists (the bridge does it and takes the row off the list).
+staleDo :: forall o m. MonadAff m => MonadBridge m => Int -> Int -> String -> String -> H.HalogenM State Action () o m Unit
+staleDo id row what span = do
+  s0 <- H.get
+  unless (elem id s0.ticking) do
+    H.modify_ \st -> st { ticking = cons id st.ticking, tickError = Nothing }
+    r <- staleTodo id row what span
+    now <- H.gets _.now
+    case r of
+      Right _ -> do
+        H.modify_ \st -> st { ticking = delete id st.ticking }
+        round [ PollTodos ]
+      Left e -> do
+        H.modify_ \st -> st { ticking = delete id st.ticking, tickError = Just { text: errorText e, at: now } }
+        failed e
+
 passBack :: forall o m. MonadAff m => MonadBridge m => Int -> H.HalogenM State Action () o m Unit
 passBack id = do
   s0 <- H.get

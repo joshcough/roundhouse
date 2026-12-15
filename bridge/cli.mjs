@@ -46,7 +46,7 @@ export const COMMANDS = {
   "--say": {pos: [{name: "text", required: true, orFlag: "--image", need: "--say needs the text of the note (or --image <path>)"}], flags: {...NOTE, "--app": V({arg: "id"})}},
   "--done": {pos: [ROW, {name: "text", required: true, orFlag: "--image", need: "--done needs the text of the answer (or --image <path>); to mark a row seen with no answer: --read <row>"}], flags: NOTE},
   // to-do #242 (msg #384): a question to him as fields; the bridge writes the note and its To do row (POST /v1/questions)
-  "--ask": {pos: [{name: "text", required: true, need: "--ask needs the question: --ask \"Which fix?\" --option a --option b --recommend a [--default a] [--expires 2h] [--context \"why\"]"}], flags: {"--option": V({arg: "answer", repeat: true}), "--recommend": V({arg: "answer"}), "--no-recommendation": V({arg: "reason"}), "--default": V({arg: "answer"}), "--expires": V({arg: "30m|2h|1d|never"}), "--context": V({arg: "text"}), "--image": V({arg: "path", repeat: true}), "--app": V({arg: "id"}), "--from": V({arg: "who"})}},
+  "--ask": {pos: [{name: "text", required: true, need: "--ask needs the question: --ask \"Which fix?\" --option a --option b --recommend a [--default a] [--expires 2h] [--context \"why\"]"}], flags: {"--option": V({arg: "answer", repeat: true}), "--recommend": V({arg: "answer"}), "--no-recommendation": V({arg: "reason"}), "--default": V({arg: "answer"}), "--expires": V({arg: "30m|2h|1d|never"}), "--context": V({arg: "text"}), "--image": V({arg: "path", repeat: true}), "--app": V({arg: "id"}), "--from": V({arg: "who"}), "--todo": V({arg: "row"})}},
   "--react": {pos: [ROW, {name: "emoji"}], flags: {}},
   "--read": {pos: [ROW], flags: {}},
   "--to-chat": {pos: [ROW, {name: "note"}], flags: {"--song": V({arg: "path"}), "--from": V({arg: "who"}), "--app": V({arg: "id"})}},
@@ -89,7 +89,7 @@ export const COMMANDS = {
   "--todo-priority": {pos: [TODO_ID, {name: "high|normal|low", required: true, need: "--todo-priority <to-do> takes high, normal or low"}], flags: {"--force": B}},
   "--todo-closes-on": {pos: [TODO_ID, {name: "list|none", required: true, need: "--todo-closes-on needs the list or none: --todo-closes-on <to-do> change:<id>:merged,agent:<id>:done"}], flags: {}},
   "--todo-not-before": {pos: [TODO_ID, {name: "time|none", required: true, need: "--todo-not-before needs the time or none: --todo-not-before <to-do> 2026-12-14T21:00 (or 48h, or none)"}], flags: {}},
-  "--todo-list": {pos: [], flags: {"--all": B, "--ready": B, "--kind": V({arg: "kind"})}},
+  "--todo-list": {pos: [], flags: {"--all": B, "--ready": B, "--idle": B, "--kind": V({arg: "kind"})}},
   "--todo-sync-file": {pos: [{name: "path", required: true, need: "--todo-sync-file needs a file: --todo-sync-file rows.json"}], flags: {}},
   "--question-close": {pos: [TODO_ID], flags: {"--decided": V({arg: "text", required: true, need: "--question-close needs what Claude decided: --question-close <to-do> --decided \"went with blue\""}), "--attention": V({arg: "money|data|others|irreversible|against-pref|failure"})}},
   // the Changes panel (changeArgs)

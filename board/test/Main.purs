@@ -27,6 +27,7 @@ import Test.TodoDetailSpec as TodoDetail
 import Test.TodoPicturesSpec as TodoPictures
 import Test.TodoStepsSpec as TodoSteps
 import Test.TodoTurnSpec as TodoTurn
+import Test.TodoIdleSpec as TodoIdle
 import Test.TodoSourcesSpec as TodoSources
 import Test.TodoQuestionsSpec as TodoQuestions
 import Test.ShouldFixSpec as ShouldFix
@@ -69,6 +70,7 @@ main = runSpecAndExitProcess [ consoleReporter ] do
   TodoPictures.spec
   TodoSteps.spec
   TodoTurn.spec
+  TodoIdle.spec
   Brand.spec
   TodoSources.spec
   TodoQuestions.spec

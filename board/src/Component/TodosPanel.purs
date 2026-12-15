@@ -28,7 +28,7 @@ import CSS.Class (cls, clsIf)
 import Component.Action (Action(..))
 import Component.RowActions (todoBar)
 import Component.RowActions as RowActions
-import Component.TodosHelpers (SrcFilter, noFilter, Tab(..), changeLink, chipsOf, detailLines, fileName, kindName, passes, readyCount, reposOf, rowsOf, srcId, srcName, srcs, tabId, tabName, tabs, tagClass, tagOf, isJira, statusChip, toneClass, questionTimes, optionsClickable, unseenIds, catchUpWhy, optionLabel, isRecommended, recommendedChip, tabCaption, ownerOf, moveText)
+import Component.TodosHelpers (SrcFilter, noFilter, Tab(..), changeLink, chipsOf, isIdle, tabOf, detailLines, fileName, kindName, passes, readyCount, reposOf, rowsOf, srcId, srcName, srcs, tabId, tabName, tabs, tagClass, tagOf, isJira, statusChip, toneClass, questionTimes, optionsClickable, unseenIds, catchUpWhy, optionLabel, isRecommended, recommendedChip, tabCaption, ownerOf, moveText)
 import Component.View (button, domId, empty, picture, testId)
 import Data.Array (catMaybes, elem, filter, length, mapWithIndex, null)
 import Data.Map (Map)
@@ -59,7 +59,7 @@ strip p = HH.div [ cls [ "subtabs" ] ] (map tabButton tabs)
     let
       n = tabCount p t
     in
-      button [ "subtab", clsIf (t == p.tab) "on", tabKind t ] ("ai.todos.tab." <> tabId t) (TodoTab t) (tabName t <> (if t == Done then "" else " " <> show n))
+      button [ "subtab", clsIf (t == p.tab) "on", tabKind t ] ("ai.todos.tab." <> tabId t) (TodoTab t) (tabName t <> (if t == Done then "" else " " <> show n) <> (if idleCount p t > 0 then " · " <> show (idleCount p t) <> " idle" else ""))
   tabKind = case _ of
     ForYou -> "kind-you"
     ForClaude -> "kind-claude"
@@ -78,6 +78,10 @@ tabCount p t = case p.counts of
     CatchUp -> c.catchUp
     Done -> 0
   _ -> readyCount t (shown p)
+
+-- | How many of a tab's rows the bridge calls idle (Claude's work; Later too, for a row whose date has passed).
+idleCount :: Props -> Tab -> Int
+idleCount p t = if t == ForClaude || t == Open then length (filter (\x -> isIdle x && tabOf x == t) (shown p)) else 0
 
 render :: forall w. Props -> HH.HTML w Action
 render p =
@@ -102,7 +106,18 @@ render p =
         ]
   body =
     if null r.ready && null r.blocked then [ empty "ai.todos.empty" (if not p.loaded then "Loading…" else if p.filter /= "" || p.src.repo /= Nothing || srcId p.src.from /= "all" then "Nothing matches." else if p.tab == Done then "Nothing done in the list." else if catchUp then "All caught up." else "Nothing here.") ]
-    else map (row false) r.ready
+    else
+      ( let
+          idle = filter isIdle r.ready
+          rest = filter (not <<< isIdle) r.ready
+        in
+          if null idle then map (row false) r.ready
+          else
+            [ HH.div [ cls [ "group", "idle-head" ], HP.title "Claude's move, and nobody is on it: no worker, no wait, no date", testId "ai.todos.idle" ] [ HH.text ("Idle " <> show (length idle)) ] ]
+              <> map (row false) idle
+              <> (if null rest then [] else [ HH.div [ cls [ "group" ], testId "ai.todos.ready" ] [ HH.text ("Ready " <> show (length rest)) ] ])
+              <> map (row false) rest
+      )
       <>
         ( if null r.blocked then []
           else
@@ -149,6 +164,9 @@ render p =
                     [ srcTag t
                     , case t.yourStep of
                         Just y | not t.done -> HH.span [ cls [ "q-status", "your-step-tag" ], HP.title "The next move is yours: Claude waits for it", testId ("ai.todos.yourstep.tag." <> show t.id) ] [ HH.text ("Your step " <> show y.n <> " of " <> show y.of) ]
+                        _ -> HH.text ""
+                    , case t.idle of
+                        Just words | not t.done -> HH.span [ cls [ "q-status", "idle-chip" ], HP.title "Claude's move, and nobody is on it. Claude is told once a day; after a week you are asked whether you still want it.", testId ("ai.todos.idle." <> show t.id) ] [ HH.text words ]
                         _ -> HH.text ""
                     , case ownerOf t of
                         Just o -> HH.span [ cls [ "owner", "owner-" <> o.key ], HP.title (if o.key == "claude" then "Claude's row: Claude owns the outcome" else "Your row: you own the outcome"), testId ("ai.todos.owner." <> show t.id) ] [ HH.text o.text ]
@@ -205,6 +223,7 @@ render p =
           else HH.text ""
         , case t.yourStep of
             Just y | not t.done -> yourStep t y
+            _ | not t.done && not (null t.stale) -> staleList t
             _ -> HH.text ""
         , case questionTimes p.tz p.now t of
             Just q -> HH.div [ cls [ "q-times", "dim" ], HP.title q.tip, testId ("ai.todos.qtimes." <> show t.id) ] [ HH.text q.text ]
@@ -223,6 +242,30 @@ render p =
         ]
   -- lanes: his step on the closed row. The step is the headline; one tap on a choice (or a value and Send) ticks it and
   -- the row goes back to Claude; "Then Claude:" says what happens next; "Not yours?" sends it back with a reason.
+  staleList t =
+    let
+      busy = elem t.id p.ticking
+      one s =
+        HH.div [ cls [ "stale-row" ], testId ("ai.todos.stale." <> show t.id <> "." <> show s.id) ]
+          [ HH.div [ cls [ "stale-what" ] ]
+              [ HH.span [ cls [ "mono", "dim" ] ] [ HH.text ("#" <> show s.id <> " ") ]
+              , HH.span [ cls [ "stale-title" ] ] [ HH.text s.title ]
+              , if s.text == "" then HH.text "" else HH.span [ cls [ "dim", "stale-age" ] ] [ HH.text (" · " <> s.text) ]
+              ]
+          , HH.div [ cls [ "stale-acts" ], HP.attr (HH.AttrName "role") "group", HP.attr (HH.AttrName "aria-label") ("What to do with #" <> show s.id) ]
+              [ HH.button [ cls [ "chip", "stale-act" ], HP.type_ HP.ButtonButton, HP.disabled busy, HE.onClick \_ -> StaleDo t.id s.id "now" "", HP.title "High priority, and Claude is told to start it", testId ("ai.todos.stale.now." <> show s.id) ] [ HH.text "Do it now" ]
+              , HH.select [ cls [ "stale-when" ], HP.disabled busy, HP.attr (HH.AttrName "aria-label") ("Not before, for #" <> show s.id), HE.onValueChange \v -> StaleDo t.id s.id "notbefore" v, testId ("ai.todos.stale.when." <> show s.id) ]
+                  [ HH.option [ HP.value "", HP.selected true ] [ HH.text "Not before…" ]
+                  , HH.option [ HP.value "1d" ] [ HH.text "Tomorrow" ]
+                  , HH.option [ HP.value "3d" ] [ HH.text "In 3 days" ]
+                  , HH.option [ HP.value "1w" ] [ HH.text "In a week" ]
+                  , HH.option [ HP.value "4w" ] [ HH.text "In 4 weeks" ]
+                  ]
+              , HH.button [ cls [ "chip", "stale-act", "stale-drop" ], HP.type_ HP.ButtonButton, HP.disabled busy, HE.onClick \_ -> StaleDo t.id s.id "drop" "", HP.title "Delete this row", testId ("ai.todos.stale.drop." <> show s.id) ] [ HH.text "Drop" ]
+              ]
+          ]
+    in
+      HH.div [ cls [ "your-step", "stale-list" ], testId ("ai.todos.stale." <> show t.id) ] (map one t.stale)
   yourStep t y =
     let
       sid = show t.id <> "." <> show y.n

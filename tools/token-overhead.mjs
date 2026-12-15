@@ -131,7 +131,7 @@ async function apiCount(text, key) {
 
 // ---- transcripts: aggregates only. Nothing read from a message's text leaves this function except lengths and counts.
 const RH_CONTEXT = /YOU ARE THE ONE AI|ANOTHER AI SESSION IS LIVE|THE BRIDGE IS NOT ANSWERING|The bridge refused to register|bridge hook hands you these messages|The ear is off|[Tt]his brief has steps .* but no tick command/;
-const HEADER = /^(TERMINAL MSG|GRANT|ANSWER|AGENT ACTION|TODO READY|QUEUE READY|STALLED|QUESTION EXPIRED|PEER MSG|REACTION|BRIDGE ROW) /;
+const HEADER = /^(TERMINAL MSG|GRANT|ANSWER|AGENT ACTION|TODO READY|TODO IDLE|QUEUE READY|STALLED|QUESTION EXPIRED|PEER MSG|REACTION|BRIDGE ROW) /;
 const lenOf = c => typeof c === "string" ? c.length : Array.isArray(c) ? c.reduce((s, x) => s + (typeof x === "string" ? x.length : x && x.type === "text" ? String(x.text).length : x && x.type === "tool_result" ? lenOf(x.content) : 0), 0) : 0;
 function listFiles(dir) {
   const main = [], sub = [], walk = d => { for (const e of fs.readdirSync(d, {withFileTypes: true})) {

@@ -382,7 +382,7 @@ import {qrMatrix} from "./qr.mjs";
 import {SETTINGS_FILE, SETTINGS_BODY_MAX, RESTART_EXIT, PRECEDENCE, readSettingsFile, writeSettingsFile, flagValues, resolveSettings, settingsChange, settingsView, supervisor} from "./settings.mjs";
 import {actorOf, allows, APP_KEY_HEADER, PAIR_DENY_MS, appKeysLoad, appKeysSave, appKeyMatches, appKeyIssue, validDevice, pairText} from "./actor.mjs";
 import {notifySetting, notifyChanges, agentNotice, cardNotice, runNotify, noticeUrl, notifierChoice, NOTIFY_CLICK_WARNING, NOTICES_MAX, MAC_NOTIFIES_PER_MIN} from "./notify.mjs";
-import {todosLoad, todosSave, todosAdd, todosAct, watcherRowsApply, todosView, todosText, todosSettle, todosGraph, todosNeedAgents, todosNeedChanges, todosRow, TODO_LOCAL_ACTIONS, todosWaitedChanges, todosReadable, TODO_NO_DETAIL_MSG, parseWaits, todoSplitDetail, todoRunOn, TODO_RUNON_MIN, TODO_PARTS_HINT, todosClosingChanges, closeText, todosSync, todosQuestionCards, todosNoteQuestions, todosQuestionsAnswered, todosQuestionsExpire, todosSweepResults, QUESTION_EXPIRES_MIN_MS, todosSeen, todoIsExternal, TODO_PRIORITIES, todosStart, todoStarted, todoFacts, todosForYouCount, waitsLine, parseNotBefore, notBeforeText, todosNoteImages, questionRefusal, questionNote, questionReopenable, todoTurn, todosLanesPass} from "./todos.mjs";
+import {todosLoad, todosSave, todosAdd, todosAct, watcherRowsApply, todosView, todosText, todosSettle, todosGraph, todosNeedAgents, todosNeedChanges, todosRow, TODO_LOCAL_ACTIONS, todosWaitedChanges, todosReadable, TODO_NO_DETAIL_MSG, parseWaits, todoSplitDetail, todoRunOn, TODO_RUNON_MIN, TODO_PARTS_HINT, todosClosingChanges, closeText, todosSync, todosQuestionCards, todosNoteQuestions, todosQuestionsAnswered, todosQuestionsExpire, todosSweepResults, QUESTION_EXPIRES_MIN_MS, todosSeen, todoIsExternal, TODO_PRIORITIES, todosStart, todoStarted, todoFacts, todosForYouCount, waitsLine, parseNotBefore, notBeforeText, todosNoteImages, questionRefusal, questionNote, questionReopenable, todoTurn, todosLanesPass, todosIdleSettle, todoIdleLine, todosIdleRows, TODO_IDLE_SAY_MS, TODO_IDLE_HOLD_MS} from "./todos.mjs";
 import {parseAttention, CATCH_UP_REASONS, catchUpDigest} from "./catchup.mjs";
 import {resultHashes, handoffWho} from "../tools/report-result.mjs";
 import {selfAgentId} from "../tools/self-agent.mjs";
@@ -573,8 +573,9 @@ export function watcherArgs(argv, cmd) {
 //   A second --todo-add of the same row (kind, title, --from-msg / --from-agent) within 10 minutes prints "already #<id>"
 //   and makes no twin. Every CLI request but --deploy-in/--deploy-wait (asked once) is retried for up to 10 s while the bridge is down (BRIDGE_CLI_RETRY_MS).
 //   --ask "<question>" --option a --option b --recommend a [--no-recommendation "<why>"] [--default a] [--expires 2h]
-//         [--context "<text>"] [--image <path>]... [--app <id>]   a question to him as fields (POST /v1/questions, to-do #242):
-//         the bridge checks each field, writes the note and makes its To do row
+//         [--context "<text>"] [--image <path>]... [--app <id>] [--todo <row>]   a question to him as fields (POST
+//         /v1/questions, to-do #242): the bridge checks each field, writes the note and makes its To do row; --todo: the
+//         row it is about waits on the answer (so it is not counted idle meanwhile)
 //   --question-close <id> --decided "<text>"      the asking Claude closes its own note question without him: Done,
 //                                                 "decided by Claude" (never his answer; this Mac only). On a row that timed
 //                                                 out with no default it records the pick ("Claude went with: <text>").
@@ -595,6 +596,7 @@ export function watcherArgs(argv, cmd) {
 //                                                 or closed), agent:<id>:done. Any one holding
 //                                                 ticks it on the bridge's settle loop (doneBy auto). No check:<command>, on purpose.
 //   --todo-closes-on <id> <list>|none             set (replace) or clear a row's closes-on (this Mac only)
+//   --todo-list --idle                            only the idle ones (Claude's move; no worker, no wait, no date)
 //   --todo-list [--all] [--ready] [--kind <kind>] open ones, ready ones first (--all: done ones too; --ready: blocked ones
 //                                                 left out; --kind: one kind). A blocked row ends " · waits on #52, agent "…"".
 //   --todo-sync-file <path>                       {source: issue|plan|ci, repos, rows} (tools/todo-sources-poll.mjs, tools/ci-watch.mjs): the
@@ -761,9 +763,9 @@ export function closesArg(argv) {
 // that close themselves by closes-on, nor issue/plan/ci rows its source closes), newest first, at most max. "" when none.
 export const TODO_REMIND_MAX = 8;
 export function todoReminder(rows, max = TODO_REMIND_MAX) {
-  const open = (rows || []).filter(t => t && !t.done && t.kind === "for-claude" && todoTurn(t) === "claude" && !(t.closesOn && t.closesOn.length) && !t.work && !todoIsExternal(t)).sort((a, b) => b.id - a.id); // a worked row (t.work) ends by itself
+  const open = (rows || []).filter(t => t && !t.done && (t.idle || (t.kind === "for-claude" && todoTurn(t) === "claude" && !(t.closesOn && t.closesOn.length) && !t.work && !todoIsExternal(t)))).sort((a, b) => (a.idle ? 0 : 1) - (b.idle ? 0 : 1) || b.id - a.id); // a worked row (t.work) ends by itself; idle rows first (bridge/todos.mjs todoIdle)
   if (!open.length) return "";
-  return "Open for-claude to-dos — tick any this finished: --todo-done <id>\n" + open.slice(0, max).map(t => "  #" + t.id + " " + t.title).join("\n") +
+  return "Open for-claude to-dos — tick any this finished: --todo-done <id>\n" + open.slice(0, max).map(t => "  #" + t.id + " " + t.title + (t.idle ? " · " + String(t.idle.text || "Idle").replace(/^Idle/, "IDLE") + ": start it, pass it, date it or drop it" : "")).join("\n") +
     (open.length > max ? "\n  … " + (open.length - max) + " more: --todo-list --kind for-claude" : "");
 }
 // Where a to-do was made (#2000): {repo, branch, worktree} of the git checkout at `dir`, or null. linkedOnly: only a linked
@@ -1048,7 +1050,7 @@ export function main(argv, profile) {
         const waitsText = t => t ? waitsLine(t.waits) : "";
         const closesText = t => t && !t.done && t.closesOn && t.closesOn.length ? " · closes when " + t.closesOn.map(closeText).join(" or ") : "";
         if (todoCmd === "--todo-sync-file") console.log(r.body.source + " sync: " + ["added", "updated", "done", "reopened"].map(k => ((j[k] || []).length) + " " + k).join(", "));
-        else if (todoCmd === "--todo-list") console.log(todosText(j.todos || [], {all: has("--all"), ready: has("--ready"), kind: has("--kind") ? flag("--kind", "") : ""}));
+        else if (todoCmd === "--todo-list") console.log(todosText(j.todos || [], {all: has("--all"), ready: has("--ready"), idle: has("--idle"), kind: has("--kind") ? flag("--kind", "") : ""}));
         else if (todoCmd === "--todo-add" && j.dup) console.log("already #" + j.todo.id + ": " + j.todo.title + " (the same row was added " + "a moment ago; no twin made)");
         else if (todoCmd === "--todo-image") console.log("to-do #" + r.path.split("/")[3] + ": " + ((j.todo && j.todo.images) || []).length + " picture" + (((j.todo && j.todo.images) || []).length === 1 ? "" : "s") + " on the row");
         else if (todoCmd === "--todo-start") console.log("to-do #" + r.path.split("/")[3] + ": " + (j.todo && j.todo.work ? "started (agent " + j.todo.work.label + ")" : "not started"));
@@ -1103,9 +1105,11 @@ export function main(argv, profile) {
   if (is("--ask")) { // to-do #242 (msg #384): checked here with the bridge's own rule, then POST /v1/questions
     const q = {text: String(P.pos.text || "").trim(), options: P.all("--option"), ...(has("--recommend") ? {recommended: flag("--recommend", "")} : {}), ...(has("--no-recommendation") ? {noRecommendation: flag("--no-recommendation", "")} : {}),
       ...(has("--default") ? {default: flag("--default", "")} : {}), ...(has("--expires") ? {expires: flag("--expires", "")} : {}), ...(has("--context") ? {context: flag("--context", "")} : {})};
+    const askRow = has("--todo") ? String(flag("--todo", "")).replace(/^#/, "") : "";
+    if (has("--todo") && !(/^\d+$/.test(askRow) && +askRow > 0)) { console.error("--ask --todo takes a to-do number: --todo 450; nothing was sent"); process.exit(2); }
     try { questionNote(q); } catch (err) { console.error("--ask refused: " + err.message.replace(/^(recommended|noRecommendation|options|default|expires|context|text)\b/, m => ({recommended: "--recommend", noRecommendation: "--no-recommendation", options: "--option", default: "--default", expires: "--expires", context: "--context", text: "the question"})[m] || m) + "; nothing was sent"); process.exit(2); }
-    uploadImages().then(images => fetch(base() + "/v1/questions", {method: "POST", headers: authHeaders(), body: JSON.stringify({...q, from: flag("--from", "terminal"), ...(has("--app") ? {app: flag("--app", "")} : {}), ...(images.length ? {images} : {})})}))
-      .then(async r => { const j = await r.json().catch(() => ({})); if (!r.ok) throw new Error(j.error && j.error.message || "HTTP " + r.status); console.log("note #" + (j.note && j.note.id) + " delivered" + (j.todo ? "; to-do #" + j.todo.id + " [question] " + j.todo.title : "")); process.exit(0); })
+    uploadImages().then(images => fetch(base() + "/v1/questions", {method: "POST", headers: authHeaders(), body: JSON.stringify({...q, from: flag("--from", "terminal"), ...(has("--app") ? {app: flag("--app", "")} : {}), ...(images.length ? {images} : {}), ...(askRow ? {todo: +askRow} : {})})}))
+      .then(async r => { const j = await r.json().catch(() => ({})); if (!r.ok) throw new Error(j.error && j.error.message || "HTTP " + r.status); console.log("note #" + (j.note && j.note.id) + " delivered" + (j.todo ? "; to-do #" + j.todo.id + " [question] " + j.todo.title : "") + (j.waits ? "; to-do #" + j.waits + " now waits on the answer" : "")); process.exit(0); })
       .catch(err => { console.error("--ask not sent: " + err.message); process.exit(1); });
     return;
   }
@@ -2123,7 +2127,7 @@ function alarmText(kind, id) {
 function earSweep() {
   const now = Date.now(), state = aiStateOf();
   let kind = null, rows = [];
-  if (state !== "live") { rows = notHandedOver(now).filter(m => m.kind !== "fyi" && m.kind !== "todoready" && m.kind !== "qexpired" && m.kind !== "queueready" && m.kind !== "stalled"); if (rows.length) kind = state; } // a TODO READY row is the bridge's, never his: no outage
+  if (state !== "live") { rows = notHandedOver(now).filter(m => m.kind !== "fyi" && m.kind !== "todoready" && m.kind !== "qexpired" && m.kind !== "queueready" && m.kind !== "todoidle" && m.kind !== "stalled"); if (rows.length) kind = state; } // a TODO READY row is the bridge's, never his: no outage
   if (!kind) { const s = stalledRow(now); if (s) { kind = "stalled"; rows = [s]; } } // handed over and then nothing: the watcher exits on delivery, so this is checked in every state
   if (!kind) { if (outage) outageEnd(now); return; }
   if (!outage) outage = {start: now, kind, ids: new Set(), app: appIdOf(rows[0].app), alarmedAt: 0};
@@ -3063,8 +3067,28 @@ function todosSettled(rows, changeRows, sweptRows) {
   let expired = []; // note questions past their expiry (docs/plans/2026-12-11-question-expiry.md)
   if (todosReadable(TODOS_FILE)) { try { q = questionCardRows(box); expired = todosQuestionsExpire(box, Date.now()); } catch (err) { console.error("question rows: " + err.message); } }
   for (const id of s.flagged || []) { const t = box.todos.find(x => x.id === id); if (t && t.ended) console.log(`to-do #${id}: change ${t.ended.change} ${t.ended.state}; still needed?`); } // issue #52
-  if (s.changed || q || expired.length) { todosSave(TODOS_FILE, box); todosClosedRows(box, s.closed); todosReadyRows(box, s.ready); questionExpiredRows(expired); }
+  let idle = {changed: false, say: []}; // the idle rule (bridge/todos.mjs todoIdle): the TODO IDLE line and the "Still want these?" row
+  if (todosReadable(TODOS_FILE)) { try { idle = todoIdleSettled(box); } catch (err) { console.error("to-do idle: " + err.message); } }
+  if (s.changed || q || expired.length || idle.changed) { todosSave(TODOS_FILE, box); todosClosedRows(box, s.closed); todosReadyRows(box, s.ready); questionExpiredRows(expired); }
+  if (idle.changed) badgeChanged();
   return box;
+}
+// TODO IDLE (the plan's Idle rule): open rows that are Claude's move with no worker, no wait and no date, past their
+// time. One terminal row of kind "todoidle" a day at most ("TODO IDLE: #450 Install the note model (5 d, low); ...
+// Start it, pass it, date it or drop it."), the bridge's own: never owed, never an outage. The clock ({liveAt, saidAt})
+// lives in todo-idle.json beside todos.json, so a to-do file with nothing to change is never rewritten.
+const TODO_IDLE_FILE = path.join(path.dirname(TODOS_FILE), "todo-idle.json");
+const TODO_IDLE_SAY = envMs("BRIDGE_TODO_IDLE_SAY_MS", TODO_IDLE_SAY_MS), TODO_IDLE_HOLD = envMs("BRIDGE_TODO_IDLE_HOLD_MS", TODO_IDLE_HOLD_MS);
+function todoIdleSettled(box) {
+  let clock = {}; try { const j = JSON.parse(fs.readFileSync(TODO_IDLE_FILE, "utf8")); if (j && typeof j === "object") clock = {liveAt: +j.liveAt || 0, saidAt: +j.saidAt || 0}; } catch { /* none yet */ }
+  const now = Date.now(), r = todosIdleSettle(box, clock, now, {sayMs: TODO_IDLE_SAY, holdMs: TODO_IDLE_HOLD});
+  if (r.clock) { const tmp = TODO_IDLE_FILE + ".tmp"; fs.writeFileSync(tmp, JSON.stringify(clock)); fs.renameSync(tmp, TODO_IDLE_FILE); }
+  if (r.say.length) {
+    terminalAdd(todoIdleLine(r.say, now), null, DEFAULT_APP, null, {kind: "todoidle", todos: r.say.slice(0, 30).map(x => x.t.id)});
+    terminalNotify();
+    console.log("to-do idle: " + r.say.slice(0, 5).map(x => "#" + x.t.id).join(", ") + (r.say.length > 5 ? " and " + (r.say.length - 5) + " more" : ""));
+  }
+  return r;
 }
 // QUEUE READY (bridge/queue.mjs, to-do #75): when a worker leaves the Work column (or, once an hour, when nothing runs)
 // and ready for-claude rows wait, one terminal row of kind "queueready" wakes the main session through the watcher
@@ -3778,11 +3802,24 @@ const server = http.createServer(async (req, res) => {
     let b; try { b = JSON.parse(await readBody(req)); } catch (err) { return json(res, 400, {error: {message: "bad JSON"}}); }
     let text; try { text = questionNote(b); } catch (err) { return json(res, err.code || 400, {error: {message: err.message, field: String(err.message).split(":")[0]}}); }
     let images; try { images = imageRefs(b.images); } catch (err) { return json(res, 400, {error: {message: "images: " + err.message, field: "images"}}); }
+    const askRow = b.todo == null ? 0 : Math.floor(+b.todo); // --ask --todo <row>: the row it is about waits on the answer (the idle rule sees the wait)
+    if (b.todo != null) {
+      const x = askRow > 0 && todosReadable(TODOS_FILE) ? todosLoad(TODOS_FILE).todos.find(t => t.id === askRow) : null;
+      if (!x || x.done || x.source === "question") return json(res, 400, {error: {message: "todo: " + (!x ? "no to-do #" + b.todo : x.done ? "#" + askRow + " is already done" : "#" + askRow + " is itself a question"), field: "todo"}});
+    }
     const note = inboxAdd(text, b.from, appOrCliDefault(b.app), images.length ? {images} : undefined);
     console.log(`inbox #${note.id} [${note.app}] from ${note.from}: question ${String(b.text).slice(0, 80)}`);
     noteQuestionRows(note);
-    let todo = null; try { todo = todosLoad(TODOS_FILE).todos.find(t => t.source === "question" && t.note === note.id) || null; } catch { /* the note stands; its row is the to-dos' business */ }
-    return json(res, 200, {note, todo});
+    let todo = null, waits = 0;
+    try {
+      const box = todosLoad(TODOS_FILE);
+      todo = box.todos.find(t => t.source === "question" && t.note === note.id) || null;
+      if (todo && askRow) {
+        const r = todosAct(box, askRow, "block", Date.now(), {waitsOn: [String(todo.id)]}, todoFindAgent, todoFindChange, false);
+        if (r.changed) { todosSave(TODOS_FILE, box); waits = askRow; console.log(`to-do #${askRow}: waits on question #${todo.id}`); }
+      }
+    } catch (err) { console.error("question link: " + err.message); /* the note stands; its row is the to-dos' business */ }
+    return json(res, 200, {note, todo, ...(waits ? {waits} : {})});
   }
   if (url.pathname === "/v1/inbox") { // notes from the terminal: the client polls with ?since=<last id it showed>
     if (req.method === "GET") { const since = +(url.searchParams.get("since") || 0) || 0; const app = appIdOf(url.searchParams.get("app")); const box = inboxAll(), ticks = tickRows(app, req.headers["x-nr-device"]); return json(res, 200, {last: box.last, notes: box.notes.filter(n => n.id > since && forApp(n, app)), ...(ticks.length ? {ticks} : {})}); }
@@ -4022,7 +4059,7 @@ const server = http.createServer(async (req, res) => {
       const r = boardTodoAction(req.headers["content-type"], raw);
       if (r.error) { refusedLog(`board to-do refused (${r.error[0]}): #${todoAct[1]}: ${r.error[1]}`); return json(res, r.error[0], {error: {message: r.error[1]}}); }
       if (!boardTickOk()) { refusedLog(`board to-do refused (429): more than ${BOARD_TICKS_PER_MIN} a minute`); return json(res, 429, {error: {message: `slow down: at most ${BOARD_TICKS_PER_MIN} ticks a minute from the board`}}); }
-      b = {action: r.action, ...(r.priority ? {priority: r.priority} : {}), ...(r.action === "pass" ? {to: r.to, ...(r.text ? {text: r.text} : {})} : {}), ...(r.action === "step" ? {step: r.step, done: r.done, ...(r.value != null ? {value: r.value} : {})} : {})};
+      b = {action: r.action, ...(r.priority ? {priority: r.priority} : {}), ...(r.action === "pass" ? {to: r.to, ...(r.text ? {text: r.text} : {})} : {}), ...(r.action === "step" ? {step: r.step, done: r.done, ...(r.value != null ? {value: r.value} : {})} : {}), ...(r.action === "stale" ? {row: r.row, do: r.do, ...(r.notBefore ? {notBefore: r.notBefore} : {})} : {})};
     } else { try { b = JSON.parse(await readBodyCapped(req, 4 * 1024) || "{}"); } catch (err) { return json(res, err.code === 413 ? 413 : 400, {error: {message: err.code === 413 ? "too large" : "bad JSON"}}); } }
     { // block / order: only this Mac (the coordinator); unblock: this Mac, or the apps on a tailnet bridge (todoActionError)
       const why = todoActionError(req, b && b.action);
@@ -4032,6 +4069,7 @@ const server = http.createServer(async (req, res) => {
       const why = localCallerError(req);
       if (why) { console.log(`to-do pass refused (${why[0]}): ${why[1]}`); return json(res, why[0], {error: {message: why[1]}}); }
     }
+    if (b && b.action === "stale" && !allows("tick-by-him", actor(req))) return personRefused(res, "#" + todoAct[1] + ": only the user's own tap answers \"Still want these?\"");
     if (b && b.action === "block") changesRestoreFor(waitChangeIds(b.waitsOn)); // a swept change it waits on again comes back (should-fix 2)
     if (b && b.action === "image") { try { b = {...b, images: imageRefs(b.images)}; } catch (err) { return json(res, 400, {error: {message: err.message}}); } } // --todo-image (to-do #212): stored pictures' {id, w, h}
     const box = todosLoad(TODOS_FILE);
@@ -4061,6 +4099,11 @@ const server = http.createServer(async (req, res) => {
     if (r.changed && wasMine && (b.action === "done" || b.action === "delete" || (b.action === "step" && r.step && r.step.closed))) badgeChanged(); // one less waiting on him (should-fix 1)
     if (r.changed && r.step && allows("tick-by-him", who)) todoStepTold(box, r.todo, r.step);
     if (r.changed && r.passed && r.passed.to === "claude") todoPassedBack(box, r.todo, r.passed); // "Back to Claude": his reason reaches Claude
+    if (r.changed && r.stale) { // his answer on a "Still want these?" row: only his own tap decides what stays
+      console.log(`to-do #${actId}: #${r.stale.row} ${r.stale.did === "now" ? "do it now" : r.stale.did === "drop" ? "dropped" : "dated"}`);
+      if (r.stale.did === "now") todosReadyRows(box, [r.stale.row]);
+      badgeChanged();
+    }
     if (r.changed && r.turned) { // lanes: the move changed hands
       badgeChanged();
       console.log(`to-do #${actId}: now ${r.turned === "you" ? "the user's" : "Claude's"} move`);

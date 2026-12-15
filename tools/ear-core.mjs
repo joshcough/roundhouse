@@ -28,7 +28,7 @@ function flat(s) {
 }
 // every kind the bridge writes into the terminal queue; none of them is the user's words (a row of his has no kind).
 // tests/ear.test.mjs walks bridge/server.mjs and fails on a terminalAdd kind missing here.
-export const ROW_KINDS = {grant: {user: false}, answer: {user: false}, fyi: {user: false}, agent: {user: false}, todoready: {user: false}, queueready: {user: false}, stalled: {user: false}, qexpired: {user: false}, peer: {user: false}, reaction: {user: false}};
+export const ROW_KINDS = {grant: {user: false}, answer: {user: false}, fyi: {user: false}, agent: {user: false}, todoready: {user: false}, queueready: {user: false}, todoidle: {user: false}, stalled: {user: false}, qexpired: {user: false}, peer: {user: false}, reaction: {user: false}};
 // The rows that END the classic watcher (term-watch.sh without --stream): the user's own words (no kind) and the rows
 // that carry his act (a GRANT, a question ANSWER, a Pause/Resume tap). Every other kind (TODO READY, QUEUE READY, STALLED,
 // QUESTION EXPIRED, PEER MSG, REACTION, ANSWERED, an unknown kind) is the bridge's notice: alone it never ends the watch
@@ -53,6 +53,7 @@ export function formatRows(msgs, {again = false} = {}) {
     if (m.kind === "agent") { out.push(`AGENT ACTION #${m.id}${tag} ${flat(m.text)}`); continue; }
     if (m.kind === "todoready") { const td = m.todo || {}; out.push(`TODO READY #${flat(td.id == null ? "" : td.id)} [${flat(td.kind || "")}]${tag} ${flat(m.text)}`); continue; }
     if (m.kind === "queueready") { out.push(`QUEUE READY${tag}: ${flat(m.text)}`); continue; } // bridge/queue.mjs (to-do #75)
+    if (m.kind === "todoidle") { out.push(`TODO IDLE${tag}: ${flat(m.text)}`); continue; } // bridge/todos.mjs todoIdleLine: Claude's rows with no worker, no wait
     if (m.kind === "stalled") { const t = flat(m.text).split("\n")[0]; out.push(/^STALLED agent /.test(t) ? t + tag : `BRIDGE ROW #${m.id} [${app}]${tag} (kind stalled, not from the user): ${flat(m.text)}`); continue; } // bridge/agents.mjs stallLine (to-do #176): one line the bridge built
     if (m.kind === "qexpired") { const td = m.todo || {}, id = flat(td.id == null ? "" : td.id), title = flat(m.text).replace(/"/g, "'"); out.push(td.default ? `QUESTION EXPIRED #${id} [${app}]${tag}: "${title}" went with "${flat(td.default)}" (he did not answer in time; act on that default)` : `QUESTION EXPIRED #${id} [${app}]${tag}: "${title}" had no default: pick the safest, then record it: --question-close ${id} --decided "<your pick>"`); continue; } // docs/plans/2026-12-11-question-expiry.md
     if (m.kind === "peer") { const pr = m.peer || {}, rr = pr.re || {}; out.push(`PEER MSG #${m.id} from ${flat(pr.from || "?")} Claude${tag}${rr.snippet ? ` (reply to your "${flat(rr.snippet).replace(/"/g, "'")}")` : ""} (${PEER_NO_AUTHORITY} Reply: --peer-send --re ${m.id} "text"; or --read ${m.id}):`, "  " + flat(m.text)); continue; } // peer mailbox: the other bridge's AI, never the user

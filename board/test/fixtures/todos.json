@@ -5,17 +5,17 @@
    "id": 7,
    "title": "Read the sync report",
    "kind": "open",
-   "created": 1797330709663,
+   "created": 1797332307818,
    "done": false,
    "rev": 8,
    "order": 2,
    "from": {
     "app": "chat",
-    "at": 1797330709663,
+    "at": 1797332307818,
     "msg": 1902
    },
    "turn": "later",
-   "turnAt": 1797330709663,
+   "turnAt": 1797332307818,
    "tag": "Quick",
    "actions": [
     "done",
@@ -30,13 +30,13 @@
    "id": 12,
    "title": "Submit it for review tonight? Options: tonight | tomorrow morning (recommended)",
    "kind": "for-you",
-   "created": 1797330710402,
+   "created": 1797332308661,
    "done": false,
    "source": "question",
    "ext": "question:note:4:0",
    "note": 4,
    "app": "chat",
-   "expiresAt": 1797337910402,
+   "expiresAt": 1797339508661,
    "default": "tomorrow morning",
    "options": [
     "tonight",
@@ -46,7 +46,7 @@
    "detail": "The Piano build is uploaded.",
    "rev": 14,
    "turn": "you",
-   "turnAt": 1797330710402,
+   "turnAt": 1797332308661,
    "tag": "Question",
    "actions": [
     "done",
@@ -60,7 +60,7 @@
    "id": 11,
    "title": "Which icon for the Piano store listing?",
    "kind": "for-you",
-   "created": 1797330710334,
+   "created": 1797332308586,
    "done": false,
    "source": "question",
    "ext": "question:ask:seed-question-1",
@@ -70,11 +70,11 @@
     "Moon",
     "Keys"
    ],
-   "expiresAt": 1797337910333,
+   "expiresAt": 1797339508585,
    "detail": "Which icon for the Piano store listing?\n- Moon: the night-blue one\n- Keys: the white keys",
    "rev": 13,
    "turn": "you",
-   "turnAt": 1797330710334,
+   "turnAt": 1797332308586,
    "tag": "Question",
    "actions": [],
    "ord": 2,
@@ -85,16 +85,16 @@
    "id": 10,
    "title": "Publish the rate limiter docs",
    "kind": "for-claude",
-   "created": 1797330710013,
+   "created": 1797332308225,
    "done": false,
    "rev": 12,
    "detail": "Why: the docs MR is the last of the rate limiter stack.\nSteps: none; it ticks itself when !43 merges.",
    "from": {
     "app": "chat",
-    "at": 1797330710013
+    "at": 1797332308225
    },
    "turn": "claude",
-   "turnAt": 1797330710013,
+   "turnAt": 1797332308225,
    "links": [
     {
      "change": "shop-api!43",
@@ -122,16 +122,16 @@
    "id": 9,
    "title": "Pick the change for the first rework run",
    "kind": "for-you",
-   "created": 1797330709849,
+   "created": 1797332308057,
    "done": false,
    "rev": 10,
    "from": {
     "app": "chat",
-    "at": 1797330709849
+    "at": 1797332308057
    },
    "noDetail": true,
    "turn": "you",
-   "turnAt": 1797330709849,
+   "turnAt": 1797332308057,
    "tag": "Quick",
    "actions": [
     "done",
@@ -145,15 +145,15 @@
    "id": 6,
    "title": "Which icon for the store listing?",
    "kind": "open",
-   "created": 1797330709569,
+   "created": 1797332306683,
    "done": false,
    "rev": 7,
    "from": {
     "app": "chat",
-    "at": 1797330709569
+    "at": 1797332306683
    },
    "turn": "later",
-   "turnAt": 1797330709569,
+   "turnAt": 1797332306683,
    "tag": "Quick",
    "actions": [
     "done",
@@ -168,7 +168,7 @@
    "id": 1,
    "title": "Create the Piano app record in App Store Connect",
    "kind": "for-you",
-   "created": 1797330709113,
+   "created": 1797332306125,
    "done": false,
    "rev": 1,
    "detail": "Why: the store build cannot upload until the app has a record.\n\nSteps:\n1. Open https://appstoreconnect.apple.com/apps\n2. Tap + then New App; bundle id `com.roundhouse.piano`\n3. Copy the new app's Apple ID\n4. Tell Claude the record exists\n\nDone when: the Piano record shows under Apps.",
@@ -182,7 +182,7 @@
    "doneWhen": "the Piano record shows under Apps.",
    "from": {
     "app": "chat",
-    "at": 1797330709113,
+    "at": 1797332306125,
     "msg": 1890
    },
    "stepState": [
@@ -206,7 +206,7 @@
    ],
    "stepTicks": true,
    "turn": "you",
-   "turnAt": 1797330709113,
+   "turnAt": 1797332306125,
    "blocks": [
     2
    ],
@@ -232,13 +232,13 @@
    "id": 5,
    "title": "Ship the rate limiter once it merges",
    "kind": "for-claude",
-   "created": 1797330709477,
+   "created": 1797332306572,
    "done": false,
    "rev": 6,
    "detail": "Why: the limiter is reviewed but not merged.\nSteps: once !41 merges, tag a release and deploy.",
    "from": {
     "app": "chat",
-    "at": 1797330709477,
+    "at": 1797332306572,
     "repo": "shop-api",
     "branch": "rate-limit",
     "files": [
@@ -248,7 +248,7 @@
     "change": "shop-api!41"
    },
    "turn": "claude",
-   "turnAt": 1797330709477,
+   "turnAt": 1797332306572,
    "waits": [
     {
      "change": "shop-api!41",
@@ -279,13 +279,13 @@
    "id": 2,
    "title": "Upload the Piano build",
    "kind": "for-claude",
-   "created": 1797330709189,
+   "created": 1797332306215,
    "done": false,
    "rev": 2,
    "detail": "Why: build 41 is signed and waits for the record.\nSteps: run tools/testflight.sh from the worktree once #1 is ticked.",
    "from": {
     "app": "chat",
-    "at": 1797330709189,
+    "at": 1797332306215,
     "agent": "w1",
     "label": "Piano store build",
     "repo": "piano-app",
@@ -296,7 +296,7 @@
     ]
    },
    "turn": "claude",
-   "turnAt": 1797330709189,
+   "turnAt": 1797332306215,
    "waits": [
     {
      "todo": 1,
@@ -348,16 +348,16 @@
    "id": 3,
    "title": "Install the Piano build on your iPad",
    "kind": "for-claude",
-   "created": 1797330709285,
+   "created": 1797332306338,
    "done": false,
    "rev": 3,
    "detail": "Steps: nr-install piano once TestFlight has build 41.",
    "from": {
     "app": "chat",
-    "at": 1797330709285
+    "at": 1797332306338
    },
    "turn": "claude",
-   "turnAt": 1797330709285,
+   "turnAt": 1797332306338,
    "waits": [
     {
      "todo": 2,
@@ -398,16 +398,16 @@
    "id": 4,
    "title": "Test the Piano build on your iPad",
    "kind": "for-you",
-   "created": 1797330709378,
+   "created": 1797332306453,
    "done": false,
    "rev": 4,
    "detail": "Steps: open Piano, play the first lesson, check the sound.",
    "from": {
     "app": "chat",
-    "at": 1797330709378
+    "at": 1797332306453
    },
    "turn": "you",
-   "turnAt": 1797330709378,
+   "turnAt": 1797332306453,
    "waits": [
     {
      "todo": 3,
@@ -437,16 +437,16 @@
    "id": 13,
    "title": "Add the dark icon too?",
    "kind": "for-you",
-   "created": 1797330710402,
+   "created": 1797332308661,
    "done": true,
    "source": "question",
    "ext": "question:note:4:1",
    "note": 4,
    "app": "chat",
-   "expiresAt": 1797337910402,
+   "expiresAt": 1797339508661,
    "detail": "The Piano build is uploaded.",
    "rev": 16,
-   "doneAt": 1797330710475,
+   "doneAt": 1797332308742,
    "doneBy": "source",
    "doneNote": "Claude decided: kept one icon; the dark one can follow",
    "outcome": "decided by Claude",
@@ -467,15 +467,15 @@
    "id": 8,
    "title": "Turn on iCloud for Retro",
    "kind": "for-you",
-   "created": 1797330709759,
+   "created": 1797332307948,
    "done": true,
    "rev": 11,
    "detail": "Steps: Settings › your name › iCloud › Apps using iCloud › Retro: on.",
    "from": {
     "app": "chat",
-    "at": 1797330709759
+    "at": 1797332307948
    },
-   "doneAt": 1797330709918,
+   "doneAt": 1797332308128,
    "doneBy": "claude",
    "unseen": true,
    "catchUp": "yours",
@@ -497,7 +497,8 @@
   "forYou": 2,
   "forClaude": 1,
   "open": 2,
-  "catchUp": 1
+  "catchUp": 1,
+  "idle": 0
  },
  "changes": 10
 }

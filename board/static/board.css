@@ -862,3 +862,4 @@ button.row.jobs-folded { display: flex; align-items: baseline; gap: 8px; width: 
 button.row.jobs-folded:hover { color: var(--text); }
 button.row.jobs-folded .title { flex: 1 1 0; min-width: 0; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; font-size: 13px; }
 @media (pointer: coarse) { .row-head > .jobs-chev { min-height: 44px; padding: 0 12px; } button.row.jobs-folded { min-height: 44px; align-items: center; } }
+.ref-link { color: var(--accent); text-decoration: underline; text-underline-offset: 2px; white-space: nowrap; }

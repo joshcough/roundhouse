@@ -37,6 +37,7 @@ import Bridge.NativeHelpers (maxDraft)
 import Component.ShotHelpers (Shot, canSendWith, outgoing, ready, room)
 import Web.Event.Event (EventType(..))
 import Utils.DataFold (quoteText, segments, Seg(..))
+import Utils.Links as Links
 import Component.ChatHelpers (Item(..), Piece(..), items, maxChars, pieces, quoteWho, reactions, replyOf, tickLook, typing)
 
 import Component.View (button, domId, picture, testId)
@@ -382,7 +383,7 @@ render p =
       [ HH.span [] [], HH.span [] [], HH.span [] [] ]
   piece = case _ of
     Text t -> HH.text t
-    Link u -> HH.a [ HP.href u, HP.target "_blank", HP.rel "noopener noreferrer" ] [ HH.text u ]
+    Link u -> HH.a [ HP.href (Links.href u), HP.target "_blank", HP.rel "noopener noreferrer" ] [ HH.text u ]
 
 -- | A decidable card's head (--mac-confirm): the bridge's (cardtext.mjs cardHead), else these words (an older bridge).
 holdHead :: Hold -> String

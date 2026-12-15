@@ -5,15 +5,18 @@ module Test.WatchersSpec where
 
 import Prelude
 
-import Bridge.Types.Watcher (Watcher, decodeWatchers)
+import Bridge.Types.Watcher (Watcher, WatchersPage, decodeWatchers, decodeWatchersPage)
 import Component.AgentsPanel (watchersLine)
-import Component.WatchersHelpers (watcherBit, watchersDue)
-import Data.Array (elem, find)
+import Component.WatchersHelpers (everyText, watcherBit, watchersDue)
+import Component.WatchersSettings (ownerChoices, watchersBody)
+import Data.Array (elem, find, length)
 import Data.Maybe (Maybe(..), fromMaybe)
+import Halogen.HTML as HH
 import Test.Spec (Spec, describe, it)
 import Test.Spec.Assertions (shouldEqual)
 import Test.TodoPicturesSpec (htmlFacts)
 import Utils.Json (parse)
+import Data.Traversable (traverse)
 
 now :: Number
 now = 1800000000000.0
@@ -57,5 +60,62 @@ spec = describe "the Watchers line (to-do #480)" do
     watchersDue Nothing now `shouldEqual` true
     watchersDue (Just (now - 30000.0)) now `shouldEqual` false
     watchersDue (Just (now - minute)) now `shouldEqual` true
+  it "the bridge's own watchers: running, new (on, never ran), off; an off one is left out of the line" do
+    map (\w -> (watcherBit now w).text) own `shouldEqual` [ "CI failures · running now", "Issues and plans · first run in under 1m", "Old one · off" ]
+    let f = htmlFacts (watchersLine now own)
+    elem "testid=ai.agents.watcher.ci" f `shouldEqual` true
+    elem "testid=ai.agents.watcher.old" f `shouldEqual` false
+    map _.at own `shouldEqual` [ Just 1799999000000.0, Nothing, Nothing ]
+    map _.byBridge own `shouldEqual` [ true, true, false ]
+  it "intervals read as minutes or hours" do
+    map everyText [ 120.0, 300.0, 3600.0, 7200.0, 5400.0 ] `shouldEqual` [ "2 min", "5 min", "1 hour", "2 hours", "90 min" ]
   where
   find' id = find (\w -> w.id == id) page
+
+own :: Array Watcher
+own = fromMaybe [] $ decodeWatchers <$> parse
+  """{"watchers": [
+    {"id": "ci", "label": "CI failures", "at": 1799999000000, "everySec": 300, "nextAt": 1800000300000, "state": "running", "by": "bridge", "on": true},
+    {"id": "issues", "label": "Issues and plans", "everySec": 300, "nextAt": 1800000030000, "state": "new", "by": "bridge", "on": true},
+    {"id": "old", "label": "Old one", "everySec": 300, "nextAt": 1800000030000, "state": "off", "on": false}
+  ]}"""
+
+-- | GET /v1/watchers?settings=1 as the bridge serves it to the Mac's board.
+settingsPage :: Boolean -> Maybe WatchersPage
+settingsPage editable = parse body >>= decodeWatchersPage
+  where
+  body =
+    """{"watchers": [
+      {"id": "ci", "label": "CI failures", "at": 1799999000000, "everySec": 300, "nextAt": 1800000300000, "state": "error", "error": "gh: HTTP 401", "by": "bridge", "on": true},
+      {"id": "issues", "label": "Issues and plans", "everySec": 300, "nextAt": 1800000030000, "state": "off", "by": "bridge", "on": false}],
+    "settings": {"ci": {"on": true, "everySec": 300, "owners": ["me", "old-org"], "repos": [], "exclude": ["me/skip"], "branches": "default", "errorLines": false},
+                 "issues": {"on": false, "everySec": 900, "sources": {"github": 2, "gitlab": 0, "plans": 1, "jira": true}}},
+    "gh": {"login": "me", "owners": ["me", "team"]}, "editable": """ <> (if editable then "true" else "false") <> "}"
+
+settingsSpec :: Spec Unit
+settingsSpec = describe "Settings > Watchers (to-do #483)" do
+  it "decodes the settings page: each watcher's settings and the gh line" do
+    let p = settingsPage true
+    map (\x -> map _.owners x.ci) p `shouldEqual` Just (Just [ "me", "old-org" ])
+    map (\x -> map _.branches x.ci) p `shouldEqual` Just (Just "default")
+    map (\x -> map _.everySec x.issues) p `shouldEqual` Just (Just 900.0)
+    map (\x -> map _.github x.issues) p `shouldEqual` Just (Just 2)
+    map (\x -> x.gh >>= _.login) p `shouldEqual` Just (Just "me")
+    map (\x -> length x.watchers) p `shouldEqual` Just 2
+  it "owners: the ones gh sees first, then a saved one it no longer lists" do
+    ownerChoices (settingsPage true >>= _.ci) [ "me", "team" ] `shouldEqual` [ "me", "team", "old-org" ]
+  it "on the Mac's board: switches, the gh line, owners as tick boxes, Run now, the failing pass's error" do
+    let f = facts (settingsPage true)
+    for' [ "testid=board.watcherToggle.ci", "testid=board.watcherToggle.issues", "testid=board.watcherRun.ci", "testid=board.watcherOwner.me", "testid=board.watcherOwner.team", "testid=board.watcherOwner.old-org", "testid=board.watcherBranches", "testid=board.watcherErrorLines", "text=Signed in to GitHub as me (gh).", "text=CI failures · failing: gh: HTTP 401", "text=Left out: me/skip" ] \x -> elem x f `shouldEqual` true
+    elem "testid=board.watchersReadOnly" f `shouldEqual` false
+  it "on the app's board: read-only (no Run now), and says where to change it" do
+    let f = facts (settingsPage false)
+    elem "testid=board.watchersReadOnly" f `shouldEqual` true
+    elem "testid=board.watcherRun.ci" f `shouldEqual` false
+  it "not read yet: says so; a refused change shows its words" do
+    let f = htmlFacts (HH.div_ (watchersBody Nothing (Just "every is whole seconds") now))
+    elem "testid=board.watchersNone" f `shouldEqual` true
+    elem "text=every is whole seconds" f `shouldEqual` true
+  where
+  facts p = htmlFacts (HH.div_ (watchersBody p Nothing now))
+  for' xs f = void (traverse f xs)

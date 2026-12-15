@@ -160,6 +160,50 @@ at its foot puts them back. The chip at the bottom right ("Notify me when agents
 
 The board only comes in a dark theme.
 
+### Watchers
+
+Watchers run on the Mac, inside the bridge, on a schedule, with no AI. Each turns something that happens elsewhere
+into To do rows. They are off until you turn them on in the board: **Settings, Watchers** (the gear at the top right).
+
+- **CI failures (GitHub Actions).** Tick the GitHub owners whose repos to watch. A red workflow on any branch becomes
+  one For Claude row ("CI failed: owner/repo tests on my-branch (PR #12)") with the failed jobs, the first error lines
+  of the log and the run's link. A repeat updates that row; when the workflow on that branch is green again, or the
+  branch is deleted, the row ticks itself. "Default branch only" watches the default branch alone. Runs no runner
+  ever ran, cancelled runs and billing blocks are not failures (billing gets one For You row, "GitHub Actions minutes
+  are used up"). The first time a repo is read, older failures are not filed, except a red default branch.
+- **Issues and plans.** Open issues assigned to you (GitHub, GitLab), `- [ ]` lines of plan files and Jira lists. Its
+  sources are the `"issues"` part of `<state>/watchers.json`, for example
+  `{"issues": {"on": true, "github": ["owner/repo"], "plans": [{"name": "app", "path": "~/dev/app"}]}}`; the header of
+  `tools/todo-sources-poll.mjs` lists every key, Jira's included.
+
+What you need: the `gh` command, signed in (`gh auth login` in a terminal). The Watchers part shows "Signed in to GitHub
+as <you>", or what to run. No token is stored by the bridge, shown or sent anywhere: `gh` keeps it.
+
+How they run: the bridge starts one pass at a time as a low-priority child process (`node tools/ci-watch.mjs --once`),
+every 5 minutes by default ("Every" changes it), and records how it went: the Work view's Watchers line shows each
+one, when it last ran, and "failing" with the error in red when a pass failed. Run now starts a pass at once. Three
+failed passes in a row put one For You row on your list ("The CI failures watcher is failing: ..."), which ticks itself
+on the next good pass. A pass that hangs is stopped after 10 minutes.
+
+GitHub's limit is 5,000 calls an hour per login, shared with everything else you run. The CI watcher lists each owner's
+repos once a pass and reads a repo's runs only when it was pushed in the last day, has a red row, or was last read an
+hour ago, so a quiet account costs tens of calls an hour. If GitHub says the limit is reached, the watcher stops and
+says "GitHub rate limit; next try at <time>". With CI failures on, you can turn off GitHub's own Actions emails
+(GitHub: Settings, Notifications).
+
+Privacy: everything stays on the Mac. Watchers only read GitHub; they never write to it. A row holds up to 12 lines of a
+failed log; common secret shapes (GitHub tokens, `sk-...` keys, AWS key ids, Slack tokens, bearer headers) are masked,
+and "Put the failed log's first lines in the row" can be turned off.
+
+Settings live in `<state>/watchers.json` (the board writes it); each watcher's last pass is in
+`<state>/watchers-state.json`. From an older setup, `<state>/ci-watch.json` and `<state>/todo-sources.json` are read
+once, the first time the bridge starts, and folded in (turned on, as they were running); the old launch agents
+(`com.nrchat.ci-watch*`, `com.nrchat.todo-sources*`) then step aside on their own and can be unloaded:
+`launchctl bootout gui/$(id -u)/<label>`.
+
+Jobs outside the bridge (a merger, a nightly test run) can show on the same line by reporting each pass:
+`node tools/bridge.mjs --service-beat <id> --label "<words>" --every <seconds> [--error "<text>"]`.
+
 ## 6. Approvals and the Mac confirm dialog
 
 By default the bridge cannot approve anything. Claude Code's permission prompts stay in the terminal, and the board says

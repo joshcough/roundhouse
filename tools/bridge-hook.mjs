@@ -858,15 +858,34 @@ function worktreeAdd(cmd, cwd) {
 }
 // A worker's own tick (to-do #400): `--agent-step <worktree|.|--self> <n> [--undo]` in its Bash. The hook knows which
 // agent runs it, so the bridge ticks that agent's row whatever path it names (a path no row has was the bug). A row id
-// instead of a path is left to the CLI (it may be another row). {n, undo?, path?} or null.
+// instead of a path is left to the CLI (it may be another row). {n, undo?, path?, self?} or null. self (to-do #737):
+// --self names no path, so the bridge ticks this agent's row wherever the command ran, and notes the call: the CLI's own
+// request is matched to it, which is the only way the bridge learns which agent a --self comes from.
+const noHeredoc = cmd => String(cmd || "").split(/<<-?\s*['"]?\w/)[0]; // a heredoc's text is data (a test file naming the command ticked its writer: to-do #439)
 function stepTick(cmd, cwd) {
-  const m = /--agent-step\s+(--self|\.|\.\/|\/[^\s;&|'"`]*|["'](\/[^"']*)["'])\s+#?(\d{1,3})\b([^;&|\n]*)/.exec(String(cmd || "").split(/<<-?\s*['"]?\w/)[0]); // a heredoc's text is data (a test file naming the command ticked its writer: to-do #439)
-  if (!m) return null;
-  const n = +m[3];
+  const text = noHeredoc(cmd);
+  const m = /--agent-step\s+(--self|\.|\.\/|\/[^\s;&|'"`]*|["'](\/[^"']*)["'])\s+#?(\d{1,3})\b([^;&|\n]*)/.exec(text);
+  const late = m ? null : /--agent-step\s+#?(\d{1,3})\s+((?:--undo\s+)?--self\b[^;&|\n]*)/.exec(text); // the flag after the number
+  if (!m && !late) return null;
+  const n = +(m ? m[3] : late[1]), rest = m ? m[4] : late[2];
   if (!(n >= 1)) return null;
-  const raw = m[2] || m[1], p = raw === "--self" || raw === "." || raw === "./" ? (typeof cwd === "string" ? cwd : "") : raw;
+  const raw = m ? m[2] || m[1] : "--self", self = raw === "--self" || /(^|\s)--self\b/.test(rest || "");
+  const p = raw === "--self" || raw === "." || raw === "./" ? (typeof cwd === "string" ? cwd : "") : raw;
   const abs = p && path.isAbsolute(p) ? path.resolve(p) : "";
-  return {n, ...(/(^|\s)--undo\b/.test(m[4] || "") ? {undo: true} : {}), ...(abs && placeOk("worktree", abs) ? {path: abs} : {})};
+  return {n, ...(/(^|\s)--undo\b/.test(rest || "") ? {undo: true} : {}), ...(abs && placeOk("worktree", abs) ? {path: abs} : {}), ...(self ? {self: true} : {})};
+}
+// `--agent-steps ... --self` in a worker's Bash (to-do #737): only that this agent makes the call; the CLI sends the list.
+const stepsSelf = cmd => /--agent-steps\s(?:[^\n]*\s)?--self(?=\s|$)/.test(noHeredoc(cmd));
+// Which Agent call made this subagent: Claude Code writes it beside the agent's transcript (agent-<id>.meta.json,
+// {toolUseId}) a moment after the SubagentStart, so the agent's own tool calls can name their spawn exactly. "" for none.
+function spawnOf(ev) {
+  try {
+    const me = String(ev.agent_id || ""), at = typeof ev.agent_transcript_path === "string" && /\.jsonl$/.test(ev.agent_transcript_path) ? ev.agent_transcript_path.replace(/\.jsonl$/, ".meta.json")
+      : typeof ev.transcript_path === "string" && /\.jsonl$/.test(ev.transcript_path) && okId(me) ? (/^agent-/.test(path.basename(ev.transcript_path)) ? path.join(path.dirname(ev.transcript_path), "agent-" + me + ".meta.json") : path.join(ev.transcript_path.replace(/\.jsonl$/, ""), "subagents", "agent-" + me + ".meta.json")) : "";
+    if (!at || fs.statSync(at).size > 16384) return "";
+    const id = JSON.parse(fs.readFileSync(at, "utf8")).toolUseId;
+    return okId(id) ? id : "";
+  } catch { return ""; }
 }
 // The worker's result block, read from the WHOLE hand-back before the text is clipped (the block is the end of the
 // message: clipping first lost it on a long report). Only on a delivered report.
@@ -894,7 +913,8 @@ function agentEvent(ev) {
     if (tool !== "Bash" && !stepDue(me)) return null;
     // an edited file under the tree names the checkout the agent works in (a subagent's cwd is its session's, capture 2026-12-03)
     const file = /^(Edit|MultiEdit|Write|NotebookEdit)$/.test(tool) ? String(input.file_path || input.notebook_path || "") : "";
-    return {event: "activity", agentId: me, what: stepOf(tool, input), ...(file && rootOf(path.resolve(file)) ? {file: path.resolve(file).slice(0, 1000)} : {}), ...(tool === "Bash" && ciWait(input.command) ? {ci: true} : {}), ...bashPlaceStep(tool, input, ev.cwd)};
+const made = spawnOf(ev), own = bashPlaceStep(tool, input, ev.cwd);
+    return {event: "activity", agentId: me, what: stepOf(tool, input), ...(file && rootOf(path.resolve(file)) ? {file: path.resolve(file).slice(0, 1000)} : {}), ...(tool === "Bash" && ciWait(input.command) ? {ci: true} : {}), ...own, ...((own.step || own.stepsSelf) && session ? {session} : {}), ...(made ? {toolUseId: made} : {})};
   }
   if (e === "PostToolUse") {
     const r = ev.tool_response && typeof ev.tool_response === "object" ? ev.tool_response : {};
@@ -916,7 +936,7 @@ function agentEvent(ev) {
 function bashPlaceStep(tool, input, cwd) {
   if (tool !== "Bash") return {};
   const place = worktreeAdd(input.command, cwd), step = stepTick(input.command, cwd);
-  return {...(place ? {place} : {}), ...(step ? {step} : {})};
+  return {...(place ? {place} : {}), ...(step ? {step} : {}), ...(stepsSelf(input.command) ? {stepsSelf: true} : {})};
 }
 // The Claude Code process of this session: the hook's parent, but only when <config dir>/sessions/<ppid>.json names the
 // session (Claude Code writes one per running session). Else 0: the bridge then never ends rows on this session's pid.
@@ -935,7 +955,7 @@ function agentRows(ev) {
   if (ends) body = body ? {...body, promptOff: me} : {event: "prompt", agentId: me, clear: true};
   if (!body) return null;
   if (body.event !== "activity" && ev.session_id) { body.pid = claudePid(ev.session_id); body.pidSession = ev.session_id; } // pid 0: not confirmed, the bridge forgets any old pid of this session // the Work reconcile's "session alive" (docs/plans/2026-12-11-work-reconcile.md)
-  const sent = bridge("POST", "/v1/agents/auto", body, AUTO_EVENTS.has(ev.hook_event_name) || ends ? 1000 : 500); // any answer, 404 and 429 included, is dropped
+  const sent = bridge("POST", "/v1/agents/auto", body, AUTO_EVENTS.has(ev.hook_event_name) || ends || body.step || body.stepsSelf ? 1000 : 500); // any answer, 404 and 429 included, is dropped
   return ends ? sent.then(r => { if (r && r.status >= 200 && r.status < 300) try { fs.unlinkSync(promptStamp(me)); } catch {} }) : sent;
 }
 

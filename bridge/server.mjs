@@ -385,7 +385,6 @@ import {notifySetting, notifyChanges, agentNotice, cardNotice, runNotify, notice
 import {todosLoad, todosSave, todosAdd, todosAct, watcherRowsApply, todosView, todosText, todosSettle, todosGraph, todosNeedAgents, todosNeedChanges, todosRow, TODO_LOCAL_ACTIONS, todosWaitedChanges, todosReadable, TODO_NO_DETAIL_MSG, parseWaits, todoSplitDetail, todoRunOn, TODO_RUNON_MIN, TODO_PARTS_HINT, todosClosingChanges, closeText, todosSync, todosQuestionCards, todosNoteQuestions, todosQuestionsAnswered, todosQuestionsExpire, todosSweepResults, QUESTION_EXPIRES_MIN_MS, todosSeen, todoIsExternal, TODO_PRIORITIES, todosStart, todoStarted, todoFacts, todosForYouCount, waitsLine, parseNotBefore, notBeforeText, todosNoteImages, questionRefusal, questionNote, questionReopenable} from "./todos.mjs";
 import {parseAttention, CATCH_UP_REASONS, catchUpDigest} from "./catchup.mjs";
 import {resultHashes, handoffWho} from "../tools/report-result.mjs";
-import {selfAgentId} from "../tools/self-agent.mjs";
 import {DEFAULT_APP, DEFAULT_APPS, currentApp} from "../tools/apps.mjs";
 import {migrateState, TOKEN_SERVICE, LEGACY_TOKEN_SERVICE, sayOnce} from "../tools/legacy.mjs";
 import {resolveOrExit, resolveBridge, configDir, LEGACY_PORT} from "../tools/bridge-target.mjs";
@@ -404,7 +403,7 @@ import {CF_FILE, cfCredentials, cfUsage} from "./cfusage.mjs";
 import {peerConfig, peerWrite, peerDrain, peerLabel, hourLimit, PEER_TEXT_MAX, PEER_PER_HOUR, PEER_POLL_MS} from "./peer.mjs";
 import {USER_REF, cap} from "./user-name.mjs";
 import {blockingStdio} from "./stdio.mjs";
-import {agentYoungMsSet, agentYoungMs, agentsYoungDue, agentsLoad, agentsSave, agentsApply, agentsAuto, agentsView, agentsRequest, agentsSweep, agentsFinishedPage, agentsArchiveRead, agentsAsk, agentsSeen, agentsShown, agentsDirty, agentsDirtyStart, agentsDirtyStop, agentsDirtyRepos, agentsDirtyNeeds, agentsFind, agentsDupHint, agentsSettleChanges, agentsWorktreeCleanup, agentsChangeOwners, agentsReconcile, agentsReconcileNeeds, agentsJobsCleanup, agentTranscriptEnd, claudeDirs, agentsWrongDetail, agentsWrongClose, agentsPromptNotes, agentsStalls, stallLine, worktreeCommitAt, AGENT_STALL_PROMPT_MS, AGENT_STALL_SILENT_MS, agentsLabelOf, agentReportLinks, AGENT_PROMPT_NOTE_MS, PROMPT_WHY, REFUSED_WHY, AGENT_SHIP_STATES, AGENT_FINISHED_STATES, finishTime} from "./agents.mjs";
+import {agentYoungMsSet, agentYoungMs, agentsYoungDue, agentsLoad, agentsSave, agentsApply, agentsSelf, agentsAuto, agentsView, agentsRequest, agentsSweep, agentsFinishedPage, agentsArchiveRead, agentsAsk, agentsSeen, agentsShown, agentsDirty, agentsDirtyStart, agentsDirtyStop, agentsDirtyRepos, agentsDirtyNeeds, agentsFind, agentsDupHint, agentsSettleChanges, agentsWorktreeCleanup, agentsChangeOwners, agentsReconcile, agentsReconcileNeeds, agentsJobsCleanup, agentTranscriptEnd, claudeDirs, agentsWrongDetail, agentsWrongClose, agentsPromptNotes, agentsStalls, stallLine, worktreeCommitAt, AGENT_STALL_PROMPT_MS, AGENT_STALL_SILENT_MS, agentsLabelOf, agentReportLinks, AGENT_PROMPT_NOTE_MS, PROMPT_WHY, REFUSED_WHY, AGENT_SHIP_STATES, AGENT_FINISHED_STATES, finishTime} from "./agents.mjs";
 
 function flag(argv, name, dflt) { const i = argv.indexOf(name); return i >= 0 && argv[i + 1] !== undefined ? argv[i + 1] : dflt; }
 function has(argv, name) { return argv.includes(name); }
@@ -424,10 +423,12 @@ function has(argv, name) { return argv.includes(name); }
 //   --agent-progress <id> <done> <total> ["<last item>"] [--unit songs]   a batch job's count after each item (#1786; total 0 = unknown)
 //   --agent-steps <id> "<step>" ["<step>"...]     a worker's ordered steps (to-do #301; "none" clears them). Without it a
 //                                                 brief's numbered list is the steps (the hook at the spawn, --agent-start)
-//   --agent-step <id> <n> [--undo]                ticks step n (--undo unticks it); --self for the id: the calling agent's row (to-do #439), else "." (to-do #400). For both, the id may be a worktree path
-//                                                 ("/abs/path" or "."): the live row working there, so a worker ticks its own
-//                                                 (to-do #313: the hook appends the exact command, absolute paths, to every
-//                                                 Agent brief with a numbered list and a Worktree line)
+//   --agent-step <id> <n> [--undo]                ticks step n (--undo unticks it). For both, the id may be a worktree path
+//                                                 ("/abs/path" or "."): the live row working there.
+//   --agent-step --self <n> [--undo]              a worker's own row (to-do #737), and --agent-steps --self "<step>"...: the
+//                                                 CLI sends {self: true, session} and the bridge finds the one agent whose
+//                                                 hook noted this very call (agents.mjs agentsSelf). When it cannot be
+//                                                 sure it refuses and changes nothing; it never falls back to the folder
 //   --agent-image <row id> <png|jpg> [<more>...]  pictures it made, as thumbnails on its row (#1653): each is uploaded like
 //                                                 --image (POST /v1/images), then POST /v1/agents {id, event:"image", image}
 //   --agent-update <id> [--label "<short>"] [--model <m>] [--app <id>] [links]   change a row that exists (404 for a typo)
@@ -443,9 +444,13 @@ export function agentArgs(argv, cmd) {
   const P = parsedFor(argv, cmd), id = String(P.list[0]).trim(), flag = (n, d) => P.get(n, d), has = n => P.has(n);
   if (cmd === "--agent-steps" || cmd === "--agent-step") {
     const real = p => { try { return fs.realpathSync.native(p); } catch { return p; } };
-    const who = id.startsWith("/") || id === "." || id.startsWith("./") ? {worktree: real(path.resolve(id))} : {id}; // a worktree: the live row working there (realpath: to-do #400; the bridge also compares realpaths)
-    const n = +String(P.list[1]).replace("#", ""), me = has("--self") && cmd === "--agent-step" ? selfAgentId(n) : ""; // --self: the calling agent's row first, its worktree second (to-do #439)
-    if (cmd === "--agent-step") return {...who, ...(me ? {agentId: me} : {}), event: "step", n, ...(has("--undo") ? {undo: true} : {})};
+    const okId = v => /^[\w.:-]{1,64}$/.test(String(v || "")), env = process.env;
+    const session = okId(env.CLAUDE_CODE_SESSION_ID) ? {session: env.CLAUDE_CODE_SESSION_ID} : {}; // which session calls: the bridge matches it to the call the worker's hook noted
+    const me = [env.CLAUDE_CODE_AGENT_ID, env.CLAUDE_AGENT_ID].find(okId); // Claude Code sets no agent id for a subagent's Bash today; one that is set wins
+    const who = has("--self") ? {self: true, ...session, ...(me ? {agentId: me} : {})} // the caller's own row: never its folder (to-do #737)
+      : id.startsWith("/") || id === "." || id.startsWith("./") ? {worktree: real(path.resolve(id)), ...session} : {id}; // a worktree: the live row working there (realpath: to-do #400; the bridge also compares realpaths)
+    const n = +String(P.list[1]).replace("#", "");
+    if (cmd === "--agent-step") return {...who, event: "step", n, ...(has("--undo") ? {undo: true} : {})};
     const steps = P.list.slice(1).map(w => String(w).trim()).filter(Boolean);
     return {...who, event: "steps", steps: steps.length === 1 && steps[0] === "none" ? [] : steps};
   }
@@ -1077,8 +1082,8 @@ export function main(argv, profile) {
     const session = String(process.env.CLAUDE_CODE_SESSION_ID || "");
     if (body.event === "start" && /^[\w.:-]{1,64}$/.test(session)) body.session = session; // only for the duplicate warning (#2009)
     fetch(base() + "/v1/agents", {method: "POST", headers: authHeaders(), body: JSON.stringify(body)})
-      .then(async r => { const j = await r.json().catch(() => ({})); if (!r.ok) throw new Error(j.error && j.error.message || "HTTP " + r.status); if (j.dup) console.error(agentDupWarning(body.id, j.dup)); if (body.event === "done" && agentStepsWarning(j.agent)) console.error(agentStepsWarning(j.agent)); console.log("agent " + j.agent.id + ": " + j.agent.state + (body.event === "msg" ? ", " + j.agent.messages.length + " messages" : body.event === "progress" ? ", " + body.done + (body.total ? " of " + body.total : "") : body.event === "step" || body.event === "steps" ? ", " + (j.agent.steps || []).filter(x => x.done).length + " of " + (j.agent.steps || []).length + " steps done" : "")); process.exit(agentCmd === "--agent-done" ? await afterNote() : 0); })
-      .catch(err => { console.error("could not report agent " + (body.id || body.worktree) + ": " + err.message); process.exit(1); });
+      .then(async r => { const j = await r.json().catch(() => ({})); if (!r.ok) throw new Error(j.error && j.error.message || "HTTP " + r.status); if (j.dup) console.error(agentDupWarning(body.id, j.dup)); if (body.event === "done" && agentStepsWarning(j.agent)) console.error(agentStepsWarning(j.agent)); if (!j.agent && j.note) { console.log(j.note); process.exit(0); } console.log((body.self ? "your row (" + j.agent.label + "): " : "agent " + j.agent.id + ": ") + j.agent.state + (body.event === "msg" ? ", " + j.agent.messages.length + " messages" : body.event === "progress" ? ", " + body.done + (body.total ? " of " + body.total : "") : body.event === "step" || body.event === "steps" ? ", " + (j.agent.steps || []).filter(x => x.done).length + " of " + (j.agent.steps || []).length + " steps done" : "")); process.exit(agentCmd === "--agent-done" ? await afterNote() : 0); })
+      .catch(err => { console.error("could not report agent " + (body.id || body.worktree || "(--self)") + ": " + err.message); process.exit(1); });
     return;
   }
   if (is("--say")) { // a note for the chat client (and the chat session): post it to the running bridge and exit
@@ -4197,6 +4202,11 @@ const server = http.createServer(async (req, res) => {
       agentsSweep(box);
       const bid = b && b.id != null ? String(b.id).trim() : "", prev = bid ? [...box.agents, ...box.young].find(x => x.id === bid) : null, prevChange = prev && prev.change;
       const dup = b && b.event === "start" ? agentsDupHint(box, bid, b.session) : null; // a second row for a worker the hook already listed (#2009); the session id is read, never stored
+      if (b && b.self === true && !b.id) { // --self (to-do #737): the caller's own row, or a refusal; never a guess
+        let me; try { me = agentsSelf(box, b); } catch (err) { console.log("agent --self refused: " + err.message.slice(0, 160)); return json(res, err.code || 400, {error: {message: err.message}}); }
+        if (me.note) { saveAgents(box); return json(res, 200, {last: box.last, note: me.note}); }
+        const {self, session, agentId, worktree, ...rest} = b; b = {...rest, id: me.id};
+      }
       let a; try { a = agentsApply(box, b); } catch (err) { return json(res, err.code || 400, {error: {message: err.message}}); }
       if (prevChange && !a.change && a.changeOff) changeAgentClear(prevChange, [a.id, a.aka]); // cleared by hand: the Changes row stops naming it (should-fix 12)
       if (["start", "upsert", "update", "link", "link-change"].includes(b && b.event == null ? "upsert" : String(b && b.event))) agentsLinkSettle(box); // only events that can move a link read changes.json (should-fix 13)

@@ -10,7 +10,8 @@
 //   node tools/built-files.mjs --restore [<base>]    put the built files back as <base> has them (stage them; you commit)
 //   node tools/built-files.mjs <repo> --drop-built <branch>... [--no-push]
 //                                                    for PR branches made before this rule: merge origin/main in, take
-//                                                    main's copy of every built file, push the merge (never forced)
+//                                                    main's copy of every built file, push the merge (never forced);
+//                                                    a real conflict: only the built files go back to the merge base
 import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
@@ -185,7 +186,23 @@ export function dropBuilt(repo, branch, {push = true, base = "origin/main", fetc
       must(W("add", "--", f), "git add " + f);
     }
     const left = W("diff", "--name-only", "--diff-filter=U").out.split("\n").filter(Boolean);
-    if (left.length) return {state: "conflict", files: left};
+    if (left.length) {
+      // a real conflict stays for a person; still take the branch's built-file changes out (back to its merge base), so
+      // that conflict is the only one left
+      if (!before.files?.length) return {state: "conflict", files: left};
+      W("merge", "--abort"); must(W("reset", "-q", "--hard", head), "reset");
+      const mb = must(git(repo, "merge-base", main, head), "merge-base");
+      for (const f of before.files) {
+        if (git(repo, "cat-file", "-e", `${mb}:${f}`).ok) must(W("checkout", mb, "--", f), "checkout " + f);
+        else must(W("rm", "-q", "-f", "--ignore-unmatch", "--", f), "git rm " + f);
+      }
+      const c = must(git(repo, "commit-tree", must(W("write-tree"), "write-tree"), "-p", head, "-m",
+        `Built files back to the merge base\n\nBranches no longer commit bridge/board or app/vendor: main's CI builds them (tools/built-files.mjs --drop-built). Merging main still conflicts on ${left.join(", ")}.`), "commit-tree");
+      if (!push) return {state: "conflict", files: left, commit: c, dropped: before.files};
+      const p = git(repo, "push", "-q", "origin", `${c}:refs/heads/${branch}`);
+      if (!p.ok) return {state: "failed", commit: c, why: "push refused: " + tail(p.err || p.out)};
+      return {state: "conflict", files: left, commit: c, dropped: before.files, pushed: true};
+    }
     const tree = must(W("write-tree"), "write-tree");
     const msg = behind ? `Merge ${base} into ${branch}; built files as main has them\n\nBranches no longer commit bridge/board or app/vendor: main's CI builds them (tools/built-files.mjs --drop-built).`
       : `Built files as main has them\n\nBranches no longer commit bridge/board or app/vendor: main's CI builds them (tools/built-files.mjs --drop-built).`;

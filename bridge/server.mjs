@@ -4382,7 +4382,7 @@ const server = http.createServer(async (req, res) => {
     const pid = +b.pid > 0 ? +b.pid : (aiHook && aiHook.session === id ? aiHook.pid : 0);
     if (b.agent && aiHook && aiHook.session === id) aiHook.pid = pid || aiHook.pid; // a subagent's hook: the process lives, but the main thread's last hook stays what it was
     else if (!b.agent) aiHook = {at: Date.now(), event: String(b.event || "").slice(0, 40), session: id, pid};
-    return json(res, 200, {ok: true, aiState: aiStateOf(), aiText: aiText(aiStateOf()), pending: pendingRows().length}); // pending: rows the ear has not handed over for 60 s (B.2)
+    return json(res, 200, {ok: true, aiState: aiStateOf(), aiText: aiText(aiStateOf()), pending: pendingRows().length, earParked: earParked()}); // earParked: the ear reminder's proof of a live watcher; pending: rows the ear has not handed over for 60 s (B.2)
   }
   if (url.pathname === "/v1/ai-session/owed" && req.method === "GET") { // the Stop guard and the compaction note (#1753): owed rows, each shown once (?show=12,13 stamps the ones the hook printed)
     const why = localCallerError(req);

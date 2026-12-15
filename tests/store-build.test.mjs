@@ -78,6 +78,25 @@ test("check-release.sh --hosts passes loopback, public addresses and the placeho
   } finally { done(); }
 });
 
+test("check-release.sh --hosts fails on the build Mac's home folder (an unstripped binary's source paths)", () => {
+  const { d, done } = scratch();
+  try {
+    const app = join(d, "X.app");
+    mkdirSync(app);
+    writeFileSync(join(app, "X"), Buffer.from("\0/Users/somebody/dev/roundhouse/app/App/Sources/App.swift\0"));
+    const bad = sh("check-release.sh", ["--hosts", app], { STORE_PRIVATE_NAMES: "", STORE_HOME_DIR: "/Users/somebody" });
+    assert.equal(bad.status, 1, bad.stdout);
+    assert.match(bad.stdout, /home folder \(\/Users\/somebody\/\) is in the app: X/);
+    const ok = sh("check-release.sh", ["--hosts", app], { STORE_PRIVATE_NAMES: "", STORE_HOME_DIR: "/Users/other" });
+    assert.equal(ok.status, 0, ok.stdout);
+  } finally { done(); }
+});
+
+test("the store target strips a plain Release build, so the home folder scan passes on a local build", () => {
+  const prod = read("app/App/project.yml").split(/^  RoundhouseChatProd:$/m)[1].split(/^  RoundhouseChatTests:$/m)[0];
+  assert.match(prod, /configs:\n        Release:\n(?: +#.*\n)*          DEPLOYMENT_POSTPROCESSING: YES\n/);
+});
+
 test("the bundled board itself carries no private host", () => {
   const r = sh("check-release.sh", ["--hosts", join(root, "bridge", "board")], { STORE_PRIVATE_NAMES: "" });
   assert.equal(r.status, 0, r.stdout);

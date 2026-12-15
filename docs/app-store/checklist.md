@@ -10,7 +10,8 @@ In order. **Owner** = the account holder, in App Store Connect (or on developer.
 2. **No built-in bridge address in the store build: done.** `app/tools/testflight.sh --store <build>` writes
    `Secrets.swift` with `bridgeURL = nil` (the owner's own file waits in `App/build` and comes back afterwards), and
    `check-release.sh --store` fails unless it says so and fails on any private host or address in the bundle (a
-   `*.ts.net` name, a 10/8, 172.16/12, 192.168/16 or 100.64/10 address, or this Mac's own names). Plain
+   `*.ts.net` name, a 10/8, 172.16/12, 192.168/16 or 100.64/10 address, this Mac's own names, or its home folder:
+   Release is stripped, so no source path stays in the binary). Plain
    `testflight.sh <build>` is still the owner's TestFlight build with his Mac's address. Tests:
    `tests/store-build.test.mjs`.
 3. **Demo mode: done** ([review-notes.md](review-notes.md)): first-run setup offers Try the demo; `DemoUITests` covers

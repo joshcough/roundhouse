@@ -136,6 +136,12 @@ targets:
         # xcodebuild and edits nothing; this one is for local builds).
         MARKETING_VERSION: "1.0"
         CURRENT_PROJECT_VERSION: "5"
+      configs:
+        Release:
+          # Strip the Release binary on a plain `build` too, as an archive does (dsymutil runs first, so the dSYM is whole).
+          # Unstripped, its symbol table keeps the debug map: the full path of every source folder, object file and
+          # .swiftmodule on the build Mac, which tools/check-release.sh --store refuses (the home folder scan).
+          DEPLOYMENT_POSTPROCESSING: YES
   # Unit tests (O4, #2006): the Siri / Shortcuts intents against BridgeChat's in-process StubBridge, never the real bridge.
   # tools/unittest.sh runs them on a simulator.
   RoundhouseChatTests:

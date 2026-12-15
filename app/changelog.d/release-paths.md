@@ -1,0 +1,1 @@
+- No visible change: a Release build made on a Mac (not an archive) is now stripped like an archive, so the build Mac's folder names no longer sit in the app's symbol table. `tools/check-release.sh --store` now fails when the build Mac's home folder is in any file of the app.

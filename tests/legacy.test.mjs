@@ -211,40 +211,15 @@ esac`});
   } finally { clean(dir); }
 });
 
-test("install-changes-poll.sh moves a poll agent installed under the old label (com.nrchat.changes) once", () => {
-  const dir = tmp("changes"), home = path.join(dir, "home"), agents = path.join(home, "Library/LaunchAgents");
-  try {
-    mkdirSync(agents, {recursive: true});
-    writeFileSync(path.join(agents, "com.nrchat.changes.home.plist"), `<plist><dict><key>ProgramArguments</key><array><string>/n/node</string><string>${path.join(ROOT, "claude/tools/github-changes-poll.mjs")}</string></array></dict></plist>`);
-    const s = stubs(dir);
-    const run = (...a) => spawnSync("bash", [path.join(ROOT, "claude/tools/install-changes-poll.sh"), ...a], {encoding: "utf8", env: {HOME: home, PATH: s.path + ":" + path.dirname(process.execPath), CLAUDE_CONFIG_DIR: path.join(home, ".claude-home"), LAUNCH_AGENTS_DIR: agents, BRIDGE_URL: "http://127.0.0.1:9", NR_HOOK_STATE: path.join(home, "state")}});
-    const r1 = run();
-    assert.equal(r1.status, 0, r1.stderr + r1.stdout);
-    assert.match(r1.stdout, /moved the launch agent com\.nrchat\.changes\.home to com\.roundhouse\.changes\.home/);
-    assert.deepEqual(readdirSync(agents), ["com.roundhouse.changes.home.plist"]);
-    assert.doesNotMatch(run().stdout, /moved the launch agent/, "once is enough");
-  } finally { clean(dir); }
-});
-
-test("install-changes-poll.sh and keeper-install.sh never stop or remove an old-label agent that runs another checkout's code", () => {
+test("keeper-install.sh never stops or removes an old-label agent that runs another checkout's code", () => {
   const dir = tmp("foreign"), home = path.join(dir, "home"), agents = path.join(home, "Library/LaunchAgents");
   try {
     mkdirSync(agents, {recursive: true}); mkdirSync(path.join(home, "Library/Logs"), {recursive: true});
-    const other = `<plist><dict><key>ProgramArguments</key><array><string>/n/node</string><string>/elsewhere/skills/tools/github-changes-poll.mjs</string></array></dict></plist>`;
-    writeFileSync(path.join(agents, "com.nrchat.changes.home.plist"), other);
+    const other = `<plist><dict><key>ProgramArguments</key><array><string>/n/node</string><string>/elsewhere/old/tools/keeper.mjs</string></array></dict></plist>`;
     const s = stubs(dir);
-    const env = {HOME: home, PATH: s.path + ":" + path.dirname(process.execPath), CLAUDE_CONFIG_DIR: path.join(home, ".claude-home"), LAUNCH_AGENTS_DIR: agents, BRIDGE_URL: "http://127.0.0.1:9", NR_HOOK_STATE: path.join(home, "state")};
-    const r = spawnSync("bash", [path.join(ROOT, "claude/tools/install-changes-poll.sh")], {encoding: "utf8", env});
-    assert.equal(r.status, 0, r.stderr + r.stdout);
-    assert.match(r.stdout, /left the launch agent com\.nrchat\.changes\.home as it is/);
-    assert.equal(readFileSync(path.join(agents, "com.nrchat.changes.home.plist"), "utf8"), other, "the other poll's plist is untouched");
-    const un = spawnSync("bash", [path.join(ROOT, "claude/tools/install-changes-poll.sh"), "--uninstall"], {encoding: "utf8", env});
-    assert.equal(un.status, 0, un.stderr);
-    assert.ok(existsSync(path.join(agents, "com.nrchat.changes.home.plist")), "--uninstall leaves it too");
-    assert.doesNotMatch(calls(s.log), /bootout gui\/\d+\/com\.nrchat\./, "never booted out");
     // the keeper: an old-label keeper from another checkout
     const repo = path.join(dir, "repo"); mkdirSync(path.join(repo, "tools"), {recursive: true}); writeFileSync(path.join(repo, "tools/claude-bridge.mjs"), "");
-    const kp = path.join(agents, "com.nightroll.claude-keeper.plist"), kother = other.replace("skills/tools/github-changes-poll.mjs", "old/tools/keeper.mjs");
+    const kp = path.join(agents, "com.nightroll.claude-keeper.plist"), kother = other;
     writeFileSync(kp, kother);
     const k = spawnSync("sh", [path.join(ROOT, "tools/keeper-install.sh"), "--i-want-auto-restart"], {encoding: "utf8", env: {HOME: home, PATH: s.path, KEEPER_REPO: repo}});
     assert.equal(k.status, 0, k.stderr + k.stdout);

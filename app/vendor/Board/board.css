@@ -31,10 +31,21 @@ a { color: var(--accent); }
 .brand .word { margin-left: 10px; color: var(--text); font-weight: 500; letter-spacing: .04em; }
 .status { flex: 1; min-width: 0; display: flex; align-items: center; gap: 8px; overflow: hidden; }
 .cards { color: var(--gold); white-space: nowrap; font-size: 12px; }
-.conn { font-size: 12px; color: var(--dim); display: flex; align-items: center; gap: 6px; white-space: nowrap; }
+/* Compact (to-do #516): beside the connection dot, only while the main Claude runs inside tmux */
+.compact { display: flex; align-items: center; gap: 6px; white-space: nowrap; font-size: 12px; }
+.compact-btn { font-size: 12px; }
+.compact-btn:disabled { opacity: .5; cursor: default; }
+/* msg #750: the connection label beside the gear: the dot with how this device reaches the bridge ("Direct",
+   "Direct · VPN", "Relay", "Offline"; never colour alone); a tap opens Settings, Connection first */
+.conn { font-size: 12px; color: var(--text); display: flex; align-items: center; gap: 6px; white-space: nowrap; flex: none;
+  background: var(--panel2); border: 1px solid var(--grid); border-radius: 8px; padding: 5px 10px; min-height: 32px; cursor: pointer; }
 .conn.bad { color: var(--bad); }
+.conn.reconnecting { color: var(--dim); }
+/* the bridge's or Claude's words when there are any ("Claude busy", "Wrong token: check Settings") */
+.conn-words { font-size: 12px; color: var(--dim); white-space: nowrap; flex: none; }
+.conn-words.bad { color: var(--bad); }
 /* #141: a restart is only a gap: a small dim chip while the board retries (no bar, nothing else moves) */
-.conn.reconnecting { font-size: 11px; opacity: .75; padding: 0 8px; border: 1px solid var(--grid); border-radius: 999px; line-height: 18px; }
+.conn-words.reconnecting { font-size: 11px; opacity: .75; padding: 0 8px; border: 1px solid var(--grid); border-radius: 999px; line-height: 18px; }
 .dot { display: inline-block; width: 8px; height: 8px; border-radius: 50%; background: var(--dim); flex: none; }
 .dot.ok, .dot.ai-live { background: var(--ok); }
 .dot.ai-busy { background: var(--gold); }
@@ -71,6 +82,8 @@ a { color: var(--accent); }
 .tab { background: none; border: 0; border-bottom: 2px solid transparent; padding: 6px 10px; cursor: pointer; color: var(--dim); white-space: nowrap; }
 .tab.on { color: var(--text); border-bottom-color: var(--gold); }
 .filter { margin-left: auto; background: var(--panel); border: 1px solid var(--grid); border-radius: 6px; padding: 4px 8px; min-width: 0; width: 200px; }
+.finished-search { display: block; width: 100%; box-sizing: border-box; margin: 0 0 8px; background: var(--panel2); color: var(--text); border: 1px solid var(--grid); border-radius: 10px; padding: 8px 10px; font: inherit; font-size: 14px; min-height: 40px; } /* to-do #343: Work › Finished */
+.finished-search:focus { outline: none; border-color: var(--accent); }
 .skipped { padding: 4px 16px; font-size: 12px; color: var(--warn); }
 
 /* lanes */
@@ -152,17 +165,21 @@ a { color: var(--accent); }
 .chip.kind .n { color: var(--dim); font-variant-numeric: tabular-nums; }
 @media (pointer: coarse) { .chip.kind, .row-actions .chip, .row.agent > .fix .chip, .hidden-line .linkish { min-height: 44px; padding: 0 12px; } }
 .hidden-line { font-size: 12px; padding: 8px 0; }
-/* to-do #480: the Work view's Watchers line: each scheduled job, its last run and next due; late in amber, failing in red */
-.watchers-line { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 14px; font-size: 12px; color: var(--dim); padding: 6px 0 2px; }
-.watchers-head { font-size: 11px; letter-spacing: .08em; text-transform: uppercase; font-weight: 600; }
+/* to-do #480, msg #681: the watchers (each scheduled job) as Work rows under the Watchers pill; late in amber, failing in red */
 .watcher { display: inline-flex; align-items: center; gap: 6px; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; max-width: 100%; }
-.watcher-dot { width: 7px; height: 7px; border-radius: 50%; background: var(--dim); flex: none; }
+.watcher-dot { display: inline-block; width: 7px; height: 7px; border-radius: 50%; background: var(--dim); flex: none; }
 .watcher-ok .watcher-dot { background: var(--ok); }
-.watcher-late { color: var(--warn); } .watcher-late .watcher-dot { background: var(--warn); }
-.watcher-error { color: var(--bad); } .watcher-error .watcher-dot { background: var(--bad); }
+.watcher-late .watcher-dot { background: var(--warn); } .watcher.watcher-late, .watcher-row.watcher-late .jobstatus { color: var(--warn); }
+.watcher-error .watcher-dot { background: var(--bad); } .watcher.watcher-error, .watcher-row.watcher-error .jobstatus { color: var(--bad); }
 .watcher-running .watcher-dot { background: var(--accent, var(--ok)); animation: watcher-pulse 1.2s ease-in-out infinite; }
 @keyframes watcher-pulse { 50% { opacity: .35; } }
 @media (prefers-reduced-motion: reduce) { .watcher-running .watcher-dot { animation: none; } }
+.watcher-row .row-btn { cursor: default; }
+.watcher-row.watcher-error .jobstatus { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; max-width: 60%; }
+.row .src-tag.worker-watcher .src-kind { color: var(--gold); border-color: color-mix(in srgb, var(--gold) 45%, var(--grid)); }
+/* the Watchers pill's dot: red when one is failing, amber when one is late, none when fine */
+.chip.kind .watcher-dot { margin-right: 5px; vertical-align: 1px; }
+.watchers-fold-error { background: var(--bad); } .watchers-fold-late { background: var(--warn); }
 /* Settings > Watchers (to-do #483): one block per watcher the bridge runs */
 .watcher-block { border-top: 1px solid var(--line, rgba(127,127,127,.25)); padding: 10px 0 4px; margin-top: 8px; }
 .watcher-block:first-of-type { border-top: 0; margin-top: 0; }
@@ -303,6 +320,7 @@ svg.graph { overflow: visible; }
 .bubble.mine .meta { opacity: 1; align-items: center; }
 .bubble.mine .meta .mono { color: var(--dim); }
 .bubble .meta .time { color: var(--dim); font-variant-numeric: tabular-nums; } /* each bubble's own time; the full date on hover */
+.bubble .meta .origin { color: var(--dim); border: 1px solid var(--mine-edge); border-radius: 6px; padding: 0 5px; line-height: 15px; } /* to-do #340: the device he sent it from */
 .tick { font-size: 13px; font-weight: 700; letter-spacing: -.18em; padding-right: .18em; color: var(--tick); }
 .tick.read { color: var(--tick-read); }
 /* Roundhouse's TypingBubble: three dots rising in turn, in an incoming bubble */
@@ -427,6 +445,11 @@ button.tick.busy, button.tick:disabled { opacity: .5; cursor: default; }
 @media (max-width: 600px) {
   .top { gap: 8px; }
   .status { flex-basis: 100%; order: 5; }
+  /* msg #750: one header row on a phone: an empty status row is not drawn, and the title gives way (ellipsis) before
+     the connection label, the gear or ? wrap */
+  .status:not(:has(*)) { display: none; }
+  .brand { flex: 1 1 0; min-width: 0; overflow: hidden; }
+  .brand .gold { overflow: hidden; text-overflow: ellipsis; min-width: 0; }
   .brand .word { display: none; }
   .bubble { max-width: 92%; }
 }
@@ -717,9 +740,11 @@ button.attach:disabled { opacity: .5; cursor: default; }
 .bridge-url label { display: block; margin: 0 0 4px; }
 .bridge-url textarea { display: block; box-sizing: border-box; width: 100%; resize: none; field-sizing: content; overflow-wrap: anywhere; word-break: break-all; background: var(--panel2); color: var(--text); border: 1px solid var(--grid); border-radius: 6px; padding: 5px 8px; font: inherit; }
 .bridge-url .chip { margin: 6px 0 0; }
-.bridge-row input:disabled, .bridge-row textarea:disabled { opacity: .6; }
+.bridge-row input:disabled, .bridge-row textarea:disabled, .bridge-row select:disabled { opacity: .6; }
+/* to-do #517: a seconds setting, its label then a small choice beside it */
+.bridge-seconds select { background: var(--panel2); color: var(--text); border: 1px solid var(--grid); border-radius: 6px; padding: 3px 6px; font: inherit; }
 .bridge-note { font-size: 12px; margin: 2px 0 0 23px; } /* under the label, not the box */
-.bridge-url ~ .bridge-note { margin-left: 0; }
+.bridge-url ~ .bridge-note, .bridge-seconds ~ .bridge-note { margin-left: 0; }
 .bridge-pending { color: var(--warn); font-weight: 600; } /* a saved change waits for Restart bridge (#312) */
 .bridge-more { margin: 12px 0 0; font-size: 13px; }
 .bridge-more summary { cursor: pointer; color: var(--dim); }
@@ -727,6 +752,9 @@ button.attach:disabled { opacity: .5; cursor: default; }
 /* to-do #352: Settings, Profiles (first): one row per bridge, the live one marked; its form under it; the header chip */
 .settings-profile { border: 1px solid var(--grid); border-radius: 8px; padding: 8px 10px; margin: 0 0 8px; }
 .settings-profile.live { border-color: var(--accent); }
+/* to-do #544: the live profile's road, three buttons; the chosen one in accent (a control, not the brand) */
+.settings-road { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; margin: 4px 0 2px; }
+.settings-road .chip.on { border-color: var(--accent); background: var(--accent); color: #fff; }
 /* the pairing code as text under the QR (to-do #351): selectable, wraps anywhere, Copy beside it */
 .settings-pairtext { display: flex; gap: 8px; align-items: flex-start; margin: 8px 0 4px; max-width: 420px; }
 .settings-pairtext-code { flex: 1; min-width: 0; font-size: 12px; word-break: break-all; user-select: all; padding: 6px 8px; border: 1px solid var(--grid); border-radius: 6px; }
@@ -737,7 +765,7 @@ button.attach:disabled { opacity: .5; cursor: default; }
 .settings-field input { background: var(--panel2); color: var(--text); border: 1px solid var(--grid); border-radius: 6px; padding: 6px 8px; min-width: 0; }
 .chip.danger { color: var(--bad); border-color: var(--bad); }
 .profile-chip { max-width: 160px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-@media (pointer: coarse) { .settings-actions .chip, .settings-actions .send, .profile-chip, .settings-field input { min-height: 44px; } }
+@media (pointer: coarse) { .settings-actions .chip, .settings-actions .send, .settings-road .chip, .profile-chip, .settings-field input { min-height: 44px; } }
 /* to-do #405: a job sits under the worker that started it; identical waits fold into one row */
 .row.child { margin-left: 1.4em; border-left: 2px solid var(--line, rgba(127,127,127,.3)); padding-left: .6em; }
 .row.folded .row-head .title { font-weight: 600; }

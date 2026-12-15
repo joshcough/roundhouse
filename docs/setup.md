@@ -163,8 +163,8 @@ The board only comes in a dark theme.
 ### Watchers
 
 Watchers run on the Mac, inside the bridge, on a schedule, with no AI. Each turns something that happens elsewhere
-into To do rows. You turn them on or off in the board: **Settings, Watchers** (the gear at the top right). CI failures
-and Issues and plans are off until you turn them on; Disk space and Worktree cleanup are on from the start; Actions minutes and Relay usage
+into To do rows. You turn them on or off in the board: **Settings, Watchers** (the gear at the top right). CI failures,
+Issues and plans and Changes are off until you turn them on (Changes turns itself on once if an older Changes poll ran); Disk space and Worktree cleanup are on from the start; Actions minutes and Relay usage
 turn on by themselves once what they watch is set up (GitHub owners ticked under CI failures; the phone relay on).
 
 - **CI failures (GitHub Actions).** Tick the GitHub owners whose repos to watch. A red workflow on any branch becomes
@@ -177,6 +177,16 @@ turn on by themselves once what they watch is set up (GitHub owners ticked under
   sources are the `"issues"` part of `<state>/watchers.json`, for example
   `{"issues": {"on": true, "github": ["owner/repo"], "plans": [{"name": "app", "path": "~/dev/app"}]}}`; the header of
   `tools/todo-sources-poll.mjs` lists every key, Jira's included.
+- **Changes (pull and merge requests).** Fills the board's Changes panel: your open pull requests in any repo, yours
+  merged or closed in the last 14 days ("Recent"), the open ones where your review is requested, and every open one in
+  the repos listed under `"watch"`. GitHub (`gh`, its own login) or GitLab (`glab`, its own login; "GitLab host" for a
+  self-managed one), set under "Forge". Every 5 minutes it runs one round of `claude/templates/changes-poll.example.mjs`
+  (`node tools/watch-changes.mjs --once`) and writes with `--change-sync-file`, like the poll a coordinator used to keep
+  running: the panel's filters (ignored repos, maximum age) apply, a change that dropped off a list is looked up once to
+  learn merged or closed, and a lookup is kept (`<state>/watch-changes-cache.json`) until the change moves again. The
+  watched repos are `{"changes": {"watch": ["owner/repo", "group/sub/repo"]}}` in `<state>/watchers.json`. For a forge
+  other than GitHub or GitLab, copy the template, edit it, and name your copy on a `poll:` line under `## Changes` in
+  coordinator.md (the coordinator keeps it running); a poll of yours steps aside while this watcher is on.
 
 - **Actions minutes (GitHub Actions).** Once an hour, for each owner (the CI watcher's owners, or its own list), this
   month's Actions minutes from GitHub's billing API. At the threshold (80% by default) or when the minutes are used up,
@@ -240,7 +250,13 @@ keeps following the setup until you choose); each watcher's last pass, its note 
 `<state>/watch-minutes-state.json`. From an older setup, `<state>/ci-watch.json` and `<state>/todo-sources.json` are read
 once, the first time the bridge starts, and folded in (turned on, as they were running); the old launch agents
 (`com.nrchat.ci-watch*`, `com.nrchat.todo-sources*`) then step aside on their own and can be unloaded:
-`launchctl bootout gui/$(id -u)/<label>`.
+`launchctl bootout gui/$(id -u)/<label>`. The same once for the Changes poll: when `watchers.json` has no `"changes"`
+part, the bridge looks for the poll that fills it (a launch agent `com.roundhouse.changes*` or `com.nrchat.changes*` that
+names this bridge, else the `poll:` line in this profile's coordinator.md), and when that is the ready-made one
+(`github-changes-poll.mjs`, or the template run as it is) it takes over its forge, `watch:` repos, recent days and review
+list, turned on. A poll of this version then skips its rounds by itself; an older copy keeps running until you stop it:
+`launchctl bootout gui/$(id -u)/<label>` and `rm ~/Library/LaunchAgents/<label>.plist`, and delete the `poll:` line
+under `## Changes` in coordinator.md so the coordinator does not start it again.
 
 Jobs outside the bridge (a merger, a nightly test run) can show on the same line by reporting each pass:
 `node tools/bridge.mjs --service-beat <id> --label "<words>" --every <seconds> [--error "<text>"]`.
@@ -383,6 +399,8 @@ node tools/live-merge.mjs [<repo>...] [--recorded] [--every 120]   # background 
   a checkout: only the `live` ref moves (HEAD, index and files of every worktree, a person's main checkout included,
   stay as they were). To build or install from `live`, use a detached worktree: `git -C <repo> worktree add --detach
   <path> live`.
+- One `--build`, `--passed` or `--drop` runs at a time per repo (`.git/live/lock`): a second waits for the first, up to
+  10 minutes (`LIVE_LOCK_WAIT_MS`), then fails saying so (it never skips a branch); a lock whose process died is taken over.
 - Every repo that records a pass is written to `<bridge state>/live-repos.json`; `live-merge.mjs --recorded` covers
   all of them (read again each pass), so one launch agent lands PRs in every repo, not only Roundhouse.
 - `tools/live-merge.mjs` checks each recorded PR at most every 2 minutes with `gh`. All checks green: it squash-merges
@@ -396,7 +414,7 @@ node tools/live-merge.mjs [<repo>...] [--recorded] [--every 120]   # background 
   in `live` and reruns it every 30 minutes until a runner takes the job (macOS capacity can last hours). Only a real
   failure (or a job that ran past its time limit) drops it.
 - Green, but GitHub says the PR is not mergeable (each merge to main makes the PRs still waiting conflict on the
-  changelog and the built files): live-merge catches up one such PR a pass, the lowest number first, the way
+  built files, and on the changelog when they add a line to it instead of an entry file): live-merge catches up one such PR a pass, the lowest number first, the way
   `tools/live-regen.mjs --catch-up` does (merge origin/main in, regenerate, the whole suite under `nice -n 15`, push a
   merge commit, record the new head), and starts no other catch-up while that one's checks run on GitHub. A conflict in
   a real source file, or a suite that fails on the merge: one for-claude to-do, and that head is not tried again. The
@@ -421,8 +439,17 @@ node tools/live-merge.mjs [<repo>...] [--recorded] [--every 120]   # background 
 #### Generated files and the changelog
 
 PRs that wait together all touch the same few files: the changelog and the built files (`bridge/board/board.js` and
-`SOURCE`, the vendored copies under `app/vendor/`). Those never block a branch. `.live-regen.json` at the repo root
-names them: `union` files (append-only, `CHANGELOG.md`; `.gitattributes` says `merge=union` for git too) keep both
+`SOURCE`, the vendored copies under `app/vendor/`).
+
+- The changelog: a change adds its lines as a new file, `changelog.d/<branch>.md` (`app/changelog.d/<branch>.md` for
+  the app's changelog), one or more `- ` lines and no heading, never a line under "Unreleased" in `CHANGELOG.md`.
+  GitHub ignores `merge=union`, so two PRs that both added a line there conflicted on GitHub as soon as one merged; two
+  PRs never write the same entry file. `node tools/changelog.mjs` prints what is unreleased, `--check` (run by the
+  suite) refuses a malformed entry file, and at a release `--release "<version>" [--dir app]` moves Unreleased and the
+  entry files under the new version heading and deletes the files.
+
+Locally none of these block a branch. `.live-regen.json` at the repo root names them: `union` files (append-only,
+`CHANGELOG.md`, for branches that still add a line there; `.gitattributes` says `merge=union` for git too) keep both
 sides' lines, and each `generated` entry's files are never merged as text: one side is taken, then its `run` command
 rebuilds them from the merged sources (the board build, then `bridgechat-sync.sh --ref {commit} --no-test`, where
 `{commit}` is the merge so far). Only a conflict in any other file is a real one.

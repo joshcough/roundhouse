@@ -79,6 +79,7 @@ data Action
   | ToggleSettings -- the header gear opens or closes the Settings sheet (Component.Settings)
   | BridgeLoad -- Settings, Bridge (to-do #290): read GET /v1/bridge/settings
   | BridgeToggle String Boolean -- turn a bool setting on or off
+  | BridgeSeconds String Int -- a seconds setting's new value (to-do #517)
   | BridgeUrlInput String -- the relay address being typed
   | BridgeUrlSave
   | BridgeRestart
@@ -98,6 +99,7 @@ data Action
   | ProfilePair String -- a relay profile's Pair (again): the app's camera
   | ProfileTest -- the live profile's Test: the app reads the bridge and says what it found
   | ProfilePush String Boolean -- a profile's notifications on this device (to-do #329): the app tells that bridge
+  | ProfileRoad String String -- a profile's road (to-do #544): auto | direct | relay
   | PrefToggle String Boolean -- one of this device's switches
   | ToggleImage String
   | ShowCards

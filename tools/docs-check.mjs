@@ -9,7 +9,7 @@
 //   4. docs/cli.md, the one reference page for every command and flag, differs from what COMMANDS generates.
 //   node tools/docs-check.mjs            list the problems (exit 1 if any)
 //   node tools/docs-check.mjs --write    rewrite docs/cli.md from COMMANDS
-// CHANGELOG.md files are history and are not checked. An intentional mention that would fail goes in IGNORE, with why.
+// CHANGELOG.md files and their entry files (changelog.d/) are history and are not checked. An intentional mention that would fail goes in IGNORE, with why.
 import fs from "node:fs";
 import path from "node:path";
 import {execFileSync} from "node:child_process";
@@ -26,12 +26,12 @@ export const IGNORE = [
 ];
 const ignored = (file, line) => IGNORE.some(([f, t]) => f === file && line.includes(t));
 
-// The docs: every tracked .md but the changelogs, and the hook whose text each session starts with.
+// The docs: every tracked .md but the changelogs and their entries, and the hook whose text each session starts with.
 export function docFiles(root = ROOT) {
   let files;
   try { files = execFileSync("git", ["-C", root, "ls-files", "*.md"], {encoding: "utf8"}).split("\n").filter(Boolean); }
   catch { files = walk(root, root).filter(f => f.endsWith(".md")); }
-  return [...new Set([...files, CLI_DOC])].filter(f => fs.existsSync(path.join(root, f))).filter(f => !/(^|\/)CHANGELOG\.md$/.test(f) && !/(^|\/)node_modules\//.test(f) && !f.startsWith("board/.spago/")).concat("tools/bridge-hook.mjs").sort();
+  return [...new Set([...files, CLI_DOC])].filter(f => fs.existsSync(path.join(root, f))).filter(f => !/(^|\/)CHANGELOG\.md$/.test(f) && !/(^|\/)changelog\.d\//.test(f) && !/(^|\/)node_modules\//.test(f) && !f.startsWith("board/.spago/")).concat("tools/bridge-hook.mjs").sort();
 }
 function walk(dir, root) {
   const out = [];

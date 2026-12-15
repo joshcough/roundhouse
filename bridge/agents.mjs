@@ -64,12 +64,12 @@
 // sets the state itself (--agent-paused / --agent-resumed); any state the main session sets clears `pending`. Automatic
 // events never set `pending` or `paused` (review R2); an automatic move to done/failed/stopped clears `pending`.
 // Every change stamps the row with rev = ++last, so ?since=N answers only what changed after N. Bounded: 50 live rows
-// (at most 30 automatic), 20 young automatic rows (under 60 s, not listed), 20 spawn notes (10 min), brief and report 8 KB
+// (at most 30 automatic), 20 young automatic rows (under the young time, 10 s by default, not listed), 20 spawn notes (10 min), brief and report 8 KB
 // each, 30 messages per row (the newest), 4000 characters each.
 // Finished rows (done, failed, stopped) are never dropped (#1644: "I like looking at the results"). Each carries
 // finishedAt (when it last entered a finished state). The newest 100 stay in agents.json; older ones move to
 // agents-finished.jsonl beside it (appended by agentsSave, read only for GET /v1/agents?finished=1 pages), so the file
-// every request reads stays small. A short helper that ended inside its first 60 s was never listed and still is not.
+// every request reads stays small. A short helper that ended inside its young time was never listed and still is not.
 import fs from "node:fs";
 import path from "node:path";
 import {execFile} from "node:child_process";
@@ -83,8 +83,20 @@ export const AGENTS_MAX = 50;            // live rows (running, waiting, paused)
 export const AGENTS_AUTO_MAX = 30;        // live untouched automatic rows inside the 50
 export const AGENTS_FINISHED_HOT = 100;   // finished rows kept in agents.json; older ones move to the archive file
 export const AGENTS_PAGE_MAX = 200;       // rows in one ?finished=1 page
-export const AGENTS_YOUNG_MAX = 20;       // automatic rows younger than AGENT_YOUNG_MS, kept apart and not listed
-export const AGENT_YOUNG_MS = 60 * 1000;
+export const AGENTS_YOUNG_MAX = 20;       // automatic rows younger than agentYoungMs(), kept apart and not listed
+// How long a new automatic row stays unlisted (to-do #517): the bridge setting "Show new agents and jobs after"
+// (bridge/settings.mjs agentShowAfter, default 10 s, 0 = at once). The bridge sets it at start and when it is saved.
+export const AGENT_YOUNG_MS = 10 * 1000;
+let youngMs = AGENT_YOUNG_MS;
+export const agentYoungMs = () => youngMs;
+export function agentYoungMsSet(ms) { const n = Number(ms); youngMs = Number.isFinite(n) && n >= 0 ? n : AGENT_YOUNG_MS; return youngMs; }
+// When the next young row is due to be listed (ms since the epoch), or null when none waits: the bridge sweeps then, so
+// a row shows after the setting's time, not at the next minute's sweep.
+export function agentsYoungDue(box) {
+  let t = null;
+  for (const a of (box && box.young) || []) if (!a.unlisted) { const d = (a.startedAt || 0) + youngMs; if (t === null || d < t) t = d; }
+  return t;
+}
 export const AGENT_SPAWNS_MAX = 20;
 export const AGENT_SPAWN_MS = 10 * 60 * 1000;
 export const AGENT_NEW_PER_MIN = 20;      // new automatic rows a minute
@@ -174,7 +186,7 @@ export const REFUSED_WHY = {
 // from agentsSweep), by its session ending, by AGENT_TASK_GONE_MS off the list with no new output, or by
 // AGENT_TASK_STALE_MS with no sign of life, by the agent that started it finishing (agentsSweep: 'parent finished'), or by
 // the reconcile ('process gone'). Past its kind's usual time (TASK_LIMITS) a live job shows "may be stuck" under Needs a look.
-// The same young rule as agents: a job that ends inside 60 s is never listed.
+// The same young rule as agents: a job that ends inside the young time is never listed.
 export const AGENT_TASK_TYPES = ["shell", "monitor", "workflow"];
 export const AGENT_TASKS_MAX = 20;          // live task rows listed (their own cap: jobs never crowd out agents)
 export const AGENT_TASK_TAIL_LINES = 5;
@@ -478,7 +490,7 @@ function trimHand(box) {
   if (lives.length > AGENTS_MAX) { const drop = new Set(lives.slice(AGENTS_MAX)); box.agents = box.agents.filter(a => !drop.has(a)); }
   archiveOld(box);
 }
-// A young automatic row passes 60 s and joins the listed rows. A finished one always does; a live one only while the
+// A young automatic row passes its young time (agentYoungMs) and joins the listed rows. A finished one always does; a live one only while the
 // live rows are under 50 and the live untouched automatic ones under 30 (20 new rows a minute bound a flood). Answers
 // whether it was listed; a row that is not stays in `young` and is counted as `unlisted` in the view (never dropped
 // silently). Nothing is pushed out (#1644: finished rows stay).
@@ -1054,7 +1066,7 @@ function autoEvent(box, ev, now) {
     }
     a.prompt = {what, key, at: now, ...(why ? {why} : {})};
     const y = box.young.indexOf(a);
-    if (y >= 0 && promote(box, a)) { box.young.splice(y, 1); delete a.unlisted; } // listed at once: a stuck worker must not wait out its first 60 s unseen
+    if (y >= 0 && promote(box, a)) { box.young.splice(y, 1); delete a.unlisted; } // listed at once: a stuck worker must not wait out its young time unseen
     return touch(a);
   }
   if (event === "refused") {
@@ -1313,7 +1325,7 @@ export function agentsTasksPoll(box, now = Date.now()) {
 }
 
 // The 60-second sweep (and on every read and automatic event): lapses pause requests (F3), marks quiet rows (30 min
-// without an event), drops expired spawn notes, lists young rows that pass 60 s or drops them when they ended before that
+// without an event), drops expired spawn notes, lists young rows that pass their young time or drops them when they ended before that
 // untouched (review R3, 4.5). Bumps rev on each visible change. Answers whether anything changed.
 // A service whose output file is still there with no exit line: its process lives (the output poll ends it when that changes).
 const serviceLives = a => { if (!a.task.service || !a.task.out) return false; const t = taskTail(a.task.out); return !!t && !t.gone && t.exit == null && !t.stop; };
@@ -1378,8 +1390,8 @@ export function agentsSweep(box, now = Date.now()) {
   box.spawns = box.spawns.filter(s => now - s.at < AGENT_SPAWN_MS);
   if (box.spawns.length !== n) changed = true;
   for (const a of [...box.young]) {
-    if (now - (a.startedAt || 0) < AGENT_YOUNG_MS) continue;
-    if (!live(a) && (a.endedAt || 0) - (a.startedAt || 0) < AGENT_YOUNG_MS && !a.unlisted) { box.young.splice(box.young.indexOf(a), 1); changed = true; continue; } // a helper that ended inside 60 s: never listed
+    if (now - (a.startedAt || 0) < youngMs) continue;
+    if (!live(a) && (a.endedAt || 0) - (a.startedAt || 0) < youngMs && !a.unlisted) { box.young.splice(box.young.indexOf(a), 1); changed = true; continue; } // a helper that ended inside its young time: never listed
     box.young.splice(box.young.indexOf(a), 1);
     if (promote(box, a)) { delete a.unlisted; a.rev = ++box.last; changed = true; continue; }
     box.young.push(a); // no room (50 live rows): it waits here, counted as unlisted in the view, never dropped silently (F3)
@@ -1803,7 +1815,7 @@ export function agentsAsk(box, agentId, card, now = Date.now()) {
   if (a.ask && a.ask.id === ask.id && a.ask.kind === ask.kind && a.ask.what === ask.what && a.ask.expiresAt === ask.expiresAt && !!a.ask.retry === !!ask.retry) return false;
   a.ask = ask; a.rev = ++box.last;
   const y = box.young.indexOf(a);
-  if (y >= 0 && promote(box, a)) { box.young.splice(y, 1); delete a.unlisted; } // listed at once: a worker waiting on a card must not wait out its first 60 s unseen
+  if (y >= 0 && promote(box, a)) { box.young.splice(y, 1); delete a.unlisted; } // listed at once: a worker waiting on a card must not wait out its young time unseen
   return true;
 }
 

@@ -13,7 +13,7 @@ this Mac talks to ONE Claude Code session through a bridge on 127.0.0.1:8787: th
 ## Answering
 
 - Answer with `node {{CLI}} --done <n> "text"`. The note goes to row n's app and the row is marked done.
-- A note without a message: `--say "text" --app <app>`. Keep replies short; one question per `QUESTION:` line. Decide yourself first; ask with `--ask "<question>" --option a --option b --recommend a [--default a] [--expires 2h] [--context "<why>"]` (the default is normally your pick, the safe option only for an irreversible step; no pick: `--no-recommendation "<reason>"`; a hand-written `QUESTION:` line is legacy) (on `QUESTION EXPIRED #<row>` go with that default); close one you no longer need with `--question-close <row> --decided "<what you decided>"`.
+- A note without a message: `--say "text" --app <app>`. Keep replies short; slow commands run in the background (a hook refuses them in the foreground); one question per `QUESTION:` line. Decide yourself first; ask with `--ask "<question>" --option a --option b --recommend a [--default a] [--expires 2h] [--context "<why>"]` (the default is normally your pick, the safe option only for an irreversible step; no pick: `--no-recommendation "<reason>"`; a hand-written `QUESTION:` line is legacy) (on `QUESTION EXPIRED #<row>` go with that default); close one you no longer need with `--question-close <row> --decided "<what you decided>"`.
 - Each question: one plain sentence or two, any term defined in it, no IDs or links (links go in the text before it); 2-4 options, each saying one thing.
 - A message for the user to pass on to someone else goes in a draft block, the message alone inside it: ```` ```draft to=<who> ````, the message, ```` ``` ````. The board draws it as a card with a Copy button that copies exactly those lines.
 - A message that needs no answer: `--read <n>`.
@@ -27,10 +27,10 @@ this Mac talks to ONE Claude Code session through a bridge on 127.0.0.1:8787: th
 - A multiple-choice question you ask (AskUserQuestion) shows as a card in the chat; the answer comes back as the
   tool's result ("Answered in Roundhouse: …"): carry on with it. With no answer in 30 minutes, pick the safest default and
   say which; a later answer arrives as an `ANSWER #n` line. While the ear is off it shows at the terminal.
-- Permission prompts and plan approvals show at this Mac's terminal. On a bridge with no approving device the bridge
-  posts no card, so nothing waits on a button nobody can press. With `--mac-confirm` (`BRIDGE_MAC_CONFIRM=1`) they
-  wait as cards on the web board instead: Deny there is final, and Allow counts only after the person clicks Allow in
-  the Mac dialog the bridge itself shows. Clicking the board's Allow yourself only pops that dialog; never do it.
+- Permission prompts and plan approvals show at this Mac's terminal. With no approving device no card is posted.
+  With `--mac-confirm` (`BRIDGE_MAC_CONFIRM=1`) they wait as cards on the web board instead: Deny there is final, and
+  Allow counts only after the person clicks Allow in the Mac dialog the bridge itself shows. Never click the board's
+  Allow yourself.
 - Never call a card's `/v1/asks/<id>` URL yourself: decisions come only from the person, never from a command.
 
 ## Stepping away from the chat

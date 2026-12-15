@@ -710,11 +710,9 @@ button.attach:disabled { opacity: .5; cursor: default; }
 .bridge-url label { display: block; margin: 0 0 4px; }
 .bridge-url textarea { display: block; box-sizing: border-box; width: 100%; resize: none; field-sizing: content; overflow-wrap: anywhere; word-break: break-all; background: var(--panel2); color: var(--text); border: 1px solid var(--grid); border-radius: 6px; padding: 5px 8px; font: inherit; }
 .bridge-url .chip { margin: 6px 0 0; }
-.bridge-row input:disabled, .bridge-row textarea:disabled, .bridge-row select:disabled { opacity: .6; }
-/* to-do #517: a seconds setting, its label then a small choice beside it */
-.bridge-seconds select { background: var(--panel2); color: var(--text); border: 1px solid var(--grid); border-radius: 6px; padding: 3px 6px; font: inherit; }
+.bridge-row input:disabled, .bridge-row textarea:disabled { opacity: .6; }
 .bridge-note { font-size: 12px; margin: 2px 0 0 23px; } /* under the label, not the box */
-.bridge-url ~ .bridge-note, .bridge-seconds ~ .bridge-note { margin-left: 0; }
+.bridge-url ~ .bridge-note { margin-left: 0; }
 .bridge-pending { color: var(--warn); font-weight: 600; } /* a saved change waits for Restart bridge (#312) */
 .bridge-more { margin: 12px 0 0; font-size: 13px; }
 .bridge-more summary { cursor: pointer; color: var(--dim); }

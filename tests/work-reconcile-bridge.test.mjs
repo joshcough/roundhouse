@@ -9,6 +9,7 @@ import {mkdirSync, readFileSync, writeFileSync, openSync, closeSync, realpathSyn
 import path from "node:path";
 import {startBridgeProc} from "./helpers/bridge-proc.mjs";
 import {stopFirst, tempDir} from "./helpers/temp.mjs";
+import {waitFor} from "./helpers/wait.mjs";
 
 const sleep = ms => new Promise(r => setTimeout(r, ms));
 const RUN = new URL("./helpers/run-bridge-profile.mjs", import.meta.url).pathname;
@@ -49,12 +50,17 @@ test("bridge 1: a real background job: its row stays running while `sleep` holds
   closeSync(fd);
   stopFirst(t, () => { try { job.kill("SIGKILL"); } catch {} });
   const b = await bridge(t, [row("bjob1", {session: "s1", task: {type: "shell", out}})], {BRIDGE_TASKS_BASE: base, BRIDGE_RECONCILE_MS: "300"});
-  await sleep(1500);
+  // "process gone" is only ever said of a file a writer was once seen holding (task.held, store-only). A fixed 1.5 s
+  // was not always enough for the first lsof under load (it takes seconds at a load of 250, or times out = unknown):
+  // the job was then killed before any pass had seen its writer, and the row stayed running for good (to-do #702).
+  const stored = () => { try { const j = JSON.parse(readFileSync(path.join(b.dir, "jobs", "state", "agents.json"), "utf8")); return [...j.agents, ...(j.young || [])].find(x => x.id === "bjob1"); } catch { return null; } };
+  assert.ok(await waitFor(() => { const x = stored(); return x && x.task && x.task.held === true; }, 120000), "a reconcile pass saw the writer\n" + b.out());
   assert.equal((await b.agent("bjob1")).state, "running", "a live writer: still running");
   job.kill("SIGKILL");
-  let a;
-  const end = Date.now() + 30000; // generous: the wait ends as soon as the reconcile (every 0.3 s) sees it
-  for (;;) { await sleep(200); a = await b.agent("bjob1"); if (a.state !== "running" || Date.now() > end) break; }
+  await new Promise(r => job.once("exit", r));
+  // the wait ends as soon as two passes in a row (every 0.3 s) have seen no writer; a pass whose lsof timed out counts as none
+  await waitFor(async () => (await b.agent("bjob1")).state !== "running", 120000);
+  const a = await b.agent("bjob1");
   assert.deepEqual([a.state, a.ended, a.show.group], ["stopped", "process gone", "finished"], b.out());
   assert.match(a.show.line, /ended: process gone/);
   assert.match(b.out(), /work reconcile: bjob1 ended \(process gone\)/);

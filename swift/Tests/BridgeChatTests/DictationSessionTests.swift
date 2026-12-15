@@ -80,7 +80,7 @@ final class DictationSessionTests: XCTestCase {
     @MainActor func testSpeakStartsAtOnceWithTheBridgeHanging() async {
         let c = BridgeConfig(baseURL: URL(string: "https://h.example/claude")!, sessionKey: "k")
         let r = DictationRefiner(makeClient: { BridgeClient(config: c, transport: HangingTransport()) },
-                                 defaults: UserDefaults(suiteName: "session-" + UUID().uuidString)!)
+                                 defaults: UserDefaults(suiteName: "session-" + UUID().uuidString)!, onMac: false)
         let e = ScriptedDictation(script: .init(partials: ["open"], every: 0.02, seconds: 1))
         let t0 = Date()
         e.recordsClip = r.begin(allowed: true)

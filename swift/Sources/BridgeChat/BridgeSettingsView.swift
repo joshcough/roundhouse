@@ -48,7 +48,7 @@ public struct BridgeSettingsView: View {
             if BridgePush.shared.enabled { notifications }
             agentNotices
             if DictationPrivacy.offered { dictationLocal }
-            if dictationMacOffered { dictationMac }
+            if dictationMacOffered && !DictationRefine.runsOnMac { dictationMac }   // on a Mac the pass never runs (#723)
             speech
             if let line = usage?.line {   // #2006: hidden without the miner's numbers (or on an older bridge)
                 VStack(alignment: .leading, spacing: 4) {

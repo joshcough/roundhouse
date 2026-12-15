@@ -190,7 +190,8 @@ final class BoardNativeTests: XCTestCase {
         await wait("stopped at the limit") { !d.listening }
     }
 
-    func testAMacThatDoesNotAnswerLeavesApplesWordsAndSaysSo() async throws {
+    /// #723: a Mac that does not answer leaves Apple's words and says nothing.
+    func testAMacThatDoesNotAnswerLeavesApplesWordsSilently() async throws {
         stub.setTranscribe(text: "late", delay: 30)
         let (d, _) = dictation(["short words"], seconds: 0.6, defaults: try defaults())
         var events: [BoardNative.Event] = []
@@ -198,7 +199,8 @@ final class BoardNativeTests: XCTestCase {
         d.start(draft: "")
         await wait("words") { events.contains { $0.text == "short words" } }
         d.stop()
-        await wait("the fell-back line", { events.last?.note == "Mac didn\u{2019}t answer, used iPad text" }, seconds: 12)
+        await wait("the wait ran out", { events.last?.refining == false && events.contains { $0.refining } }, seconds: 12)
+        XCTAssertTrue(events.allSatisfy { $0.note.isEmpty }, "no 'didn't answer' line")
         XCTAssertEqual(apply(events, to: ""), DictationText.clean("short words", extra: ChatAppHost().dictationFixUps), "Apple's words, cleaned up, stay")
     }
 

@@ -68,6 +68,7 @@ enum AgentLook {
         "paused": ["pause.circle"], "done": ["checkmark.circle"], "to-install": ["arrow.down.circle"],
         "installed": ["checkmark.circle.fill"], "stopped": ["stop.circle"], "refused": ["nosign"], "long": ["exclamationmark.triangle.fill"],
         "stalled": ["hourglass.badge.exclamationmark", "exclamationmark.triangle.fill"],
+        "orphaned": ["exclamationmark.triangle.fill"],   // a wait loop that can never end (to-do #832); its Stop is the board's
     ]
     /// A kind this app draws; any other (a newer bridge's) shows the unknown icon and offers no tap.
     static func known(_ kind: String) -> Bool { names[kind] != nil }

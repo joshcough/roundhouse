@@ -145,6 +145,10 @@ data Action
   | WrongAsk String
   | WrongCancel
   | WrongSend String
+  -- | to-do #832: Stop on an orphaned job: ask in the row ("Stop it?"), then the bridge ends its processes
+  | StopAsk String
+  | StopCancel
+  | StopSend String
   -- | #2008 lanes: the window's width, a lane's × / ⋯ row (move, default width) a grip's drag, keys and double
   -- | click, and Reset layout
   | Resized

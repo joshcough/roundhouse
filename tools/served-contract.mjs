@@ -79,6 +79,8 @@ export function agentSeed() {
     a("refused", {refused: {what: "Bash: rm -rf build", at: NOW - MIN}}),
     a("long", {label: "Running unit tests", startedAt: NOW - 45 * MIN, task: {type: "shell", outAt: NOW - 2 * MIN}}), // still printing: past its usual time, not stuck (to-do #405)
     a("job", {label: "Building", startedAt: NOW - MIN, task: {type: "shell"}}),
+    a("lock-wait", {label: "Running the app tests", startedAt: NOW - 25 * MIN, task: {type: "shell", lock: {name: "test slot", by: "Other worker", since: NOW - 24 * MIN, at: NOW}}}), // queued on a lock: waiting, not stuck (to-do #832)
+    a("orphaned", {label: "Waiting for another job", startedAt: NOW - 6 * 60 * MIN, task: {type: "shell", orphan: {on: "Running unit tests", since: NOW - 5 * 60 * MIN, at: NOW, n: 9}}}), // a wait loop that can never end: Stop (to-do #832)
     a("system", {label: "Watching the bridge", task: {type: "monitor", system: true}}),
     a("stopped-early", {state: "stopped", stopBy: "auto", ...done}),
     a("quiet", {quietAt: NOW - 10 * MIN}),

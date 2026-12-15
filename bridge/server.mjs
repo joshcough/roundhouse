@@ -360,6 +360,7 @@ import {cardWords, cardHead, cardButtons} from "./cardtext.mjs";
 import {stripReceipt} from "./receipt.mjs";
 import {runFeedback} from "./feedback.mjs";
 import {cliParse, cliHelp, cliWords, CliError} from "./cli.mjs";
+import {todoRefRefusal, todoReplyArg, rowText} from "./todorefs.mjs";
 import {worktreeCleanup, worktreeProtected, worktreeSweep, worktreeSweepText} from "./worktrees.mjs";
 import {createAwake, awakeSetting, awakeRowCounts} from "./awake.mjs";
 import {boardKeyAt, rotateBoardKeySetting, keyEquals, BOARD_FILES, boardFileHeaders, staticError, isForeignNavigation, OPEN_PAGE, isDocumentLoad, fillKey, boardRouteOk, keyedHeaderError, boardAppOf, BOARD_BODY_MAX, boardMessage, rateGate, boardThread, originOf, isIpHost, boardLocalRedirect, tickText, boardTodoAction, boardAnswer, boardReact, buildReader, BOARD_SHOT_MAX, BOARD_SHOTS_PER_MIN, boardShotType, BOARD_TICKS_PER_MIN, BOARD_ANSWERS_PER_MIN, BOARD_REACTS_PER_MIN, INBOX_REACTS_PER_MIN, APP_BOARD_HEADER, appBoardHeaderError, appBoardRouteOk, appNativeRelayRouteOk, appBoardAppOf, servedQuote} from "./board.mjs";
@@ -375,6 +376,7 @@ import {todosLoad, todosSave, todosAdd, todosAct, watcherRowsApply, todosView, t
 import {parseAttention, CATCH_UP_REASONS, catchUpDigest} from "./catchup.mjs";
 import {resultHashes, handoffWho} from "../tools/report-result.mjs";
 import {DEFAULT_APP, DEFAULT_APPS, currentApp} from "../tools/apps.mjs";
+import {lockWaits, readWaits, readSlot, testSlotDirs} from "./lockwaits.mjs";
 import {migrateState, TOKEN_SERVICE, LEGACY_TOKEN_SERVICE, sayOnce} from "../tools/legacy.mjs";
 import {resolveOrExit, resolveBridge, configDir, LEGACY_PORT} from "../tools/bridge-target.mjs";
 import {jiraLoad, jiraSave, jiraSync, jiraView, jiraText, JIRA_BODY_MAX} from "./jira.mjs";
@@ -393,7 +395,7 @@ import {peerConfig, peerWrite, peerDrain, peerLabel, hourLimit, PEER_TEXT_MAX, P
 import {USER_REF, cap} from "./user-name.mjs";
 import {blockingStdio} from "./stdio.mjs";
 import {createDeltas} from "./delta.mjs";
-import {agentYoungMsSet, agentYoungMs, agentsYoungDue, agentsLoad, agentsSave, agentsApply, agentsSelf, agentsAuto, agentsView, agentsRequest, agentsSweep, agentsFinishedPage, agentsArchiveRead, agentsAsk, agentsSeen, agentsShown, agentsDirty, agentsDirtyStart, agentsDirtyStop, agentsDirtyRepos, agentsDirtyNeeds, agentsFind, agentsDupHint, agentsSettleChanges, agentsWorktreeCleanup, agentsChangeOwners, agentsReconcile, psParse, procTrees, jobBusy, agentsReconcileNeeds, agentsJobsCleanup, agentTranscriptEnd, claudeDirs, agentsWrongDetail, agentsWrongClose, agentsPromptNotes, agentsStalls, stallLine, worktreeCommitAt, AGENT_STALL_PROMPT_MS, AGENT_STALL_SILENT_MS, agentsLabelOf, agentReportLinks, AGENT_PROMPT_NOTE_MS, PROMPT_WHY, REFUSED_WHY, AGENT_SHIP_STATES, AGENT_FINISHED_STATES, finishTime} from "./agents.mjs";
+import {agentYoungMsSet, agentYoungMs, agentsYoungDue, agentsLoad, agentsSave, agentsApply, agentsSelf, agentsAuto, agentsView, agentsRequest, agentsSweep, agentsFinishedPage, agentsArchiveRead, agentsAsk, agentsSeen, agentsStopCheck, agentsStopClose, agentsShown, agentsDirty, agentsDirtyStart, agentsDirtyStop, agentsDirtyRepos, agentsDirtyNeeds, agentsFind, agentsDupHint, agentsSettleChanges, agentsWorktreeCleanup, agentsChangeOwners, agentsReconcile, psParse, procTrees, jobBusy, agentsReconcileNeeds, agentsJobsCleanup, agentTranscriptEnd, claudeDirs, agentsWrongDetail, agentsWrongClose, agentsPromptNotes, agentsStalls, stallLine, worktreeCommitAt, AGENT_STALL_PROMPT_MS, AGENT_STALL_SILENT_MS, agentsLabelOf, agentReportLinks, AGENT_PROMPT_NOTE_MS, PROMPT_WHY, REFUSED_WHY, AGENT_SHIP_STATES, AGENT_FINISHED_STATES, finishTime} from "./agents.mjs";
 
 function flag(argv, name, dflt) { const i = argv.indexOf(name); return i >= 0 && argv[i + 1] !== undefined ? argv[i + 1] : dflt; }
 function has(argv, name) { return argv.includes(name); }
@@ -543,6 +545,10 @@ export function watcherArgs(argv, cmd) {
 //                                                or a change: that wait ends when the change is merged, #1977)
 //              [--order <n>]                     a soft step number (1 to 9999): ready rows with one come first, ascending
 //              [--priority high|normal|low]      default normal; lists sort by priority, then step, then age
+//              [--reply <msg n> | --reply-app <app>] --reply-text "Queued ({row})."   the note that names the new row
+//                                                (to-do #835): sent after the bridge made the row, {row} filled in with
+//                                                its "#<n>"; --reply answers message n as --done would, --reply-app is a
+//                                                note as --say --app would. Never type a row's number before the add.
 //              [--image <path>]...               pictures on the row (to-do #212), uploaded like --say --image; a row
 //                                                with --note <n> also gets that note's pictures, by the bridge
 //              where it came from (#1999, #2000), all optional and each checked (todos.mjs todoFrom):
@@ -679,7 +685,9 @@ export function todoArgs(argv, cmd, place = todoGitPlace, cwd = process.cwd()) {
     if (at) for (const k of ["repo", "branch", "worktree"]) if (from[k] == null && at[k]) from[k] = at[k];
     if (Object.keys(from).length) body.from = from;
     const uploads = P.all("--image"); // to-do #212: uploaded first (POST /v1/images), then body.images names them
-    return {method: "POST", path: "/v1/todos", body, ...(uploads.length ? {uploads} : {})};
+    const reply = todoReplyArg({reply: has("--reply") ? flag("--reply", "") : null, app: has("--reply-app") ? flag("--reply-app", "") : null, text: has("--reply-text") ? flag("--reply-text", "") : null}); // to-do #835: the note that names the new row, sent by main() once the row exists
+    if (reply) { const no = questionRefusal(reply.text); if (no) throw new Error(no); }
+    return {method: "POST", path: "/v1/todos", body, ...(uploads.length ? {uploads} : {}), ...(reply ? {reply} : {})};
   }
   const id = String(arg || "").replace(/^#/, "");
   if (!/^\d+$/.test(id)) throw new Error(cmd + " needs the to-do's number: " + cmd + " 3");
@@ -1042,12 +1050,28 @@ export function main(argv, profile) {
         if (!res.ok) throw new Error(j.error && j.error.message || "HTTP " + res.status);
         const waitsText = t => t ? waitsLine(t.waits) : "";
         const closesText = t => t && !t.done && t.closesOn && t.closesOn.length ? " · closes when " + t.closesOn.map(closeText).join(" or ") : "";
+        // to-do #835: the reply that names the row goes only now, with the number the bridge assigned (a repeat of the
+        // same add answers the first row, so a retry sends the same number). A reply that fails leaves the row and exits 1.
+        const sendReply = async () => {
+          if (!r.reply) return 0;
+          const text = rowText(r.reply.text, j.todo.id), byMsg = r.reply.msg != null;
+          try {
+            const rr = await fetch(base() + (byMsg ? "/v1/terminal/done" : "/v1/inbox"), {method: "POST", headers: authHeaders(), body: JSON.stringify(byMsg ? {id: r.reply.msg, text, from: "terminal"} : {text, from: "terminal", app: r.reply.app})});
+            const k = await rr.json().catch(() => ({}));
+            if (!rr.ok) throw new Error(k.error && k.error.message || "HTTP " + rr.status);
+            console.log(byMsg ? "#" + k.id + " done" + (k.note ? ", note #" + k.note + " delivered to " + k.app : "") : "note #" + k.id + " delivered to the bridge");
+            return 0;
+          } catch (err) {
+            console.error("to-do #" + j.todo.id + " is added, but its reply was not sent: " + err.message + "\nsend it: " + (byMsg ? "--done " + r.reply.msg : "--say --app " + r.reply.app) + " " + JSON.stringify(text));
+            return 1;
+          }
+        };
         if (todoCmd === "--todo-sync-file") console.log(r.body.source + " sync: " + ["added", "updated", "done", "reopened"].map(k => ((j[k] || []).length) + " " + k).join(", "));
         else if (todoCmd === "--todo-list") console.log(todosText(j.todos || [], {all: has("--all"), ready: has("--ready"), idle: has("--idle"), kind: has("--kind") ? flag("--kind", "") : ""}));
-        else if (todoCmd === "--todo-add" && j.dup) console.log("already #" + j.todo.id + ": " + j.todo.title + " (the same row was added " + "a moment ago; no twin made)");
+        else if (todoCmd === "--todo-add" && j.dup) { console.log("already #" + j.todo.id + ": " + j.todo.title + " (the same row was added " + "a moment ago; no twin made)"); process.exit(await sendReply()); }
         else if (todoCmd === "--todo-image") console.log("to-do #" + r.path.split("/")[3] + ": " + ((j.todo && j.todo.images) || []).length + " picture" + (((j.todo && j.todo.images) || []).length === 1 ? "" : "s") + " on the row");
         else if (todoCmd === "--todo-start") console.log("to-do #" + r.path.split("/")[3] + ": " + (j.todo && j.todo.work ? "started (agent " + j.todo.work.label + ")" : "not started"));
-        else if (todoCmd === "--todo-add") { console.log("to-do #" + j.todo.id + " added: " + j.todo.title + waitsText(j.todo) + closesText(j.todo) + (j.todo.links && j.todo.links.length ? " · linked to change " + j.todo.links.map(l => l.change).join(", ") : "") + (j.todo.images && j.todo.images.length ? " · " + j.todo.images.length + " picture" + (j.todo.images.length > 1 ? "s" : "") : "") + (j.todo.done ? " · already done" + (j.todo.doneNote ? " (" + j.todo.doneNote + ")" : "") : "")); if (r.body.noDetail) console.error("warning: #" + j.todo.id + " has no detail; whoever opens it later sees only the title. Next time " + TODO_NO_DETAIL_MSG.replace(/ \(or.*$/, "") + "."); }
+        else if (todoCmd === "--todo-add") { console.log("to-do #" + j.todo.id + " added: " + j.todo.title + waitsText(j.todo) + closesText(j.todo) + (j.todo.links && j.todo.links.length ? " · linked to change " + j.todo.links.map(l => l.change).join(", ") : "") + (j.todo.images && j.todo.images.length ? " · " + j.todo.images.length + " picture" + (j.todo.images.length > 1 ? "s" : "") : "") + (j.todo.done ? " · already done" + (j.todo.doneNote ? " (" + j.todo.doneNote + ")" : "") : "")); if (r.body.noDetail) console.error("warning: #" + j.todo.id + " has no detail; whoever opens it later sees only the title. Next time " + TODO_NO_DETAIL_MSG.replace(/ \(or.*$/, "") + "."); process.exit(await sendReply()); }
         else if (todoCmd === "--todo-priority") console.log("to-do #" + r.path.split("/")[3] + ": " + ((j.todo && j.todo.priority) || "normal") + " priority");
         else if (todoCmd === "--todo-not-before") console.log("to-do #" + r.path.split("/")[3] + ": " + (j.todo && j.todo.notBefore ? "not before " + notBeforeText(j.todo.notBefore) : "no start time" + (j.todo && j.todo.waits && j.todo.waits.length ? "" : " (ready)")));
         else if (todoCmd === "--todo-step") { const t = j.todo || {}, st = t.stepState || [], k = r.body.step; console.log("to-do #" + r.path.split("/")[3] + " step " + k + "/" + st.length + ": " + (st[k - 1] && st[k - 1].done ? "ticked" : "not ticked") + " · " + st.filter(x => x.done).length + " of " + st.length + " ticked" + (t.done ? " · the to-do is done" : "")); }
@@ -1092,7 +1116,7 @@ export function main(argv, profile) {
     const text = String(P.pos.text || "").trim();
     uploadImages().then(images => fetch(base() + "/v1/inbox", {method: "POST", headers: authHeaders(), body: JSON.stringify({text, from: flag("--from", "terminal"), ...(has("--app") ? {app: flag("--app", "")} : {}), ...(images.length ? {images} : {}), ...(replyTo ? {replyTo} : {})})}))
       .then(async r => { const j = await r.json().catch(() => ({})); if (!r.ok) throw new Error(j.error && j.error.message || "HTTP " + r.status); console.log("note #" + j.id + " delivered to the bridge" + (j.images ? " with " + j.images.length + " image" + (j.images.length > 1 ? "s" : "") : "")); process.exit(await afterNote()); })
-      .catch(err => { console.error("could not reach the bridge on port " + PORT + ": " + err.message); process.exit(1); });
+      .catch(err => { console.error(/^note refused: /.test(err.message) ? err.message : "could not reach the bridge on port " + PORT + ": " + err.message); process.exit(1); }); // a refusal (todoRefRefusal, to-do #835) is the bridge's answer, not an outage
     return;
   }
   if (is("--ask")) { // to-do #242 (msg #384): checked here with the bridge's own rule, then POST /v1/questions
@@ -1126,7 +1150,7 @@ export function main(argv, profile) {
     if (!(id > 0)) { console.error("--done needs a row number: --done 12 \"text\""); process.exit(2); }
     uploadImages().then(images => fetch(base() + "/v1/terminal/done", {method: "POST", headers: authHeaders(), body: JSON.stringify({id, text, from: flag("--from", "terminal"), ...(images.length ? {images} : {}), ...(replyTo ? {replyTo} : {})})}))
       .then(async r => { const j = await r.json().catch(() => ({})); if (!r.ok) throw new Error(j.error && j.error.message || "HTTP " + r.status); console.log("#" + j.id + " done" + (j.note ? ", note #" + j.note + " delivered to " + j.app : "")); process.exit(await afterNote()); })
-      .catch(err => { console.error("could not finish #" + id + ": " + err.message); process.exit(1); });
+      .catch(err => { console.error(/^note refused: /.test(err.message) ? err.message + " Row #" + id + " is still open." : "could not finish #" + id + ": " + err.message); process.exit(1); });
     return;
   }
   if (is("--react")) { // the AI answers terminal row n with a tapback, no words (#1817): the row is done and his bubble shows it:  --react 12 ❤️  (👍 👎 ‼️ ❓; "" takes it off)
@@ -3088,7 +3112,7 @@ function lsofHeld(outs) {
 // Busy jobs (to-do #750): one ps for every job a pass (pid, parent, CPU time), and one lsof over the jobs' own processes
 // for the files they write. Answers Map out → true | false | null (bridge/agents.mjs jobBusy), against the pass before.
 const busySamples = new Map(); // out → {at, cpu, sizes}
-const psAll = () => new Promise(resolve => niced(execFile(PS, ["-axo", "pid=,ppid=,time="], {timeout: 5000, maxBuffer: 4 << 20, env: TOOL_ENV}, (err, stdout) => resolve(err ? null : psParse(stdout)))));
+const psAll = () => new Promise(resolve => niced(execFile(PS, ["-axo", "pid=,ppid=,time=,command="], {timeout: 5000, maxBuffer: 16 << 20, env: TOOL_ENV}, (err, stdout) => resolve(err ? null : psParse(stdout)))));
 // The regular files those processes have open for writing: Map pid → [path]. Unknown (lsof failed) = none.
 const lsofWrites = pids => new Promise(resolve => {
   if (!pids.length) return resolve(new Map());
@@ -3105,7 +3129,10 @@ const lsofWrites = pids => new Promise(resolve => {
     resolve(m);
   }));
 });
+// lastTrees: the pass's process facts for the lock waits (bridge/lockwaits.mjs), null when ps gave nothing.
+let lastTrees = null;
 async function jobsBusy(held, sessionPids) {
+  lastTrees = null;
   const out = new Map(), roots = new Map(), skip = new Set([process.pid, ...sessionPids]); // a session or the bridge holding the file is not the job
   for (const [o, h] of held || []) { const pids = h.pids.filter(p => !skip.has(p)); if (pids.length) roots.set(o, pids); }
   for (const o of busySamples.keys()) if (!roots.has(o)) busySamples.delete(o);
@@ -3113,6 +3140,7 @@ async function jobsBusy(held, sessionPids) {
   const procs = await psAll();
   if (!procs) return out;
   const trees = procTrees(procs, roots), at = Date.now();
+  lastTrees = {trees, procs};
   const idle = [...trees].filter(([o, cpu]) => jobBusy(busySamples.get(o), {at, cpu}) !== true); // the second lsof only for jobs whose CPU does not already say busy
   const writes = await lsofWrites([...new Set(idle.flatMap(([, t]) => [...t.keys()]))]);
   for (const [o, cpu] of trees) {
@@ -3125,6 +3153,19 @@ async function jobsBusy(held, sessionPids) {
   }
   return out;
 }
+// Ends one job's processes (SIGTERM): those holding its output file open, and their descendants; never the bridge or a
+// Claude Code session. Answers how many were signalled (0: already gone, or lsof / ps gave nothing).
+async function jobStop(out, sessionPids) {
+  if (!out) return 0;
+  const held = await lsofHeld([out]), skip = new Set([process.pid, ...sessionPids]);
+  const roots = held && held.has(out) ? held.get(out).pids.filter(p => !skip.has(p)) : [];
+  if (!roots.length) return 0;
+  const procs = await psAll();
+  const pids = procs ? [...procTrees(procs, new Map([[out, roots]])).get(out).keys()].filter(p => !skip.has(p)) : roots;
+  let n = 0;
+  for (const pid of pids) { try { process.kill(pid, "SIGTERM"); n++; } catch (e) { /* gone */ } }
+  return n;
+}
 let reconciling = false;
 const transcriptPaths = new Map(); // agent → its transcript file, found once
 async function workReconcile() {
@@ -3132,16 +3173,20 @@ async function workReconcile() {
   reconciling = true;
   try {
     const needs = agentsReconcileNeeds(agentsLoad(AGENTS_FILE));
-    const held = await lsofHeld(needs.outs);
+    const held = await lsofHeld([...new Set([...needs.outs, ...needs.awaits])]);
     const alive = new Map(Object.entries(needs.pids).map(([s, pid]) => [s, pidAlive(pid)]));
     const dirs = claudeDirs(), ends = new Map();
     for (const x of needs.agents || []) { const e = agentTranscriptEnd(dirs, x.session, x.agentId, transcriptPaths); if (e) ends.set(x.id, e); } // an agent's own end (API error, finished)
-    const busy = await jobsBusy(held, Object.values(needs.pids)).catch(() => new Map());
+    const busy = await jobsBusy(held && new Map([...held].filter(([o]) => needs.outs.includes(o))), Object.values(needs.pids)).catch(() => new Map());
+    // who waits on which lock (to-do #832): known only when ps answered; a wait loop's watched file: empty, and held by nobody
+    let locks = null;
+    try { if (lastTrees) locks = lockWaits({...lastTrees, waits: readWaits(), slots: testSlotDirs().map(d => readSlot(d)), busy: o => busy.has(o) ? busy.get(o) : null}); } catch (err) { console.error("lock waits: " + err.message); }
+    const awaited = o => { if (!held || !held.has(o)) return null; try { return {empty: fs.statSync(o).size === 0, held: held.get(o).held}; } catch { return null; } };
     // Loaded only now, after the last await: from here to the save nothing else can write. Loaded before the ps and lsof
     // of jobsBusy (seconds on a busy Mac), the pass saved a box that old, and every tick or event stored meanwhile was
     // lost without a word (to-do #819: "2 of 3 steps done", then the step was unticked again).
     const box = agentsLoad(AGENTS_FILE);
-    const r = agentsReconcile(box, {held: o => held && held.has(o) ? held.get(o).held : null, busy: o => busy.has(o) ? busy.get(o) : null, sessionAlive: s => alive.has(s) ? alive.get(s) : null, agentEnd: a => ends.get(a.id) || null}, Date.now());
+    const r = agentsReconcile(box, {held: o => held && held.has(o) ? held.get(o).held : null, busy: o => busy.has(o) ? busy.get(o) : null, ...(locks ? {lock: o => locks.get(o) || null} : {}), awaited, sessionAlive: s => alive.has(s) ? alive.get(s) : null, agentEnd: a => ends.get(a.id) || null}, Date.now());
     if (r.changed) saveAgents(box);
     for (const e of r.ended) console.log(`work reconcile: ${e.id} ended (${e.why})`);
   } catch (err) { console.error("work reconcile: " + err.message); } finally { reconciling = false; }
@@ -3948,6 +3993,8 @@ const server = http.createServer(async (req, res) => {
       if (b.replyTo != null && !replyTo) return json(res, 400, REPLY_REFUSED);
       const qNo = questionRefusal(b.text); // to-do #242: a question with options names Claude's pick, for every client
       if (qNo) return json(res, 400, {error: {message: qNo}});
+      const rNo = todoRefRefusal(b.text, {todoNext: todosLoad(TODOS_FILE).next, answers: replyTo && replyTo.kind === "msg" ? [replyTo.id] : []}); // to-do #835: no to-do number the bridge never assigned
+      if (rNo) { console.log(`inbox refused (400): ${rNo.slice(0, 90)}`); return json(res, 400, {error: {message: rNo}}); }
       const note = inboxAdd(stripReceipt(String(b.text || "").trim()), b.from, appOrCliDefault(b.app), images.length || replyTo ? {...(images.length ? {images} : {}), ...(replyTo ? {replyTo} : {})} : undefined);
       if (b.app || CLI_APP !== DEFAULT_APP) { const app = appIdOf(appOrCliDefault(b.app)); for (const m of terminalAll().msgs) if (m.acked && m.deliveredAt && !m.readAt && !m.done && appIdOf(m.app) === app) terminalRead(m.id); } // --say --app: a reply in that app means the AI read what it had picked up
       console.log(`inbox #${note.id} [${note.app}] from ${note.from}: ${note.text.slice(0, 80)}`);
@@ -4275,10 +4322,20 @@ const server = http.createServer(async (req, res) => {
   if (agentWrong && req.method === "POST") { // "This is wrong" (docs/plans/2026-12-11-work-reconcile.md): the board only. Closes the row ("closed by you") and files a for-claude to-do with its non-sensitive fields; nothing in the body is read
     if (!boardish(req)) return json(res, 403, {error: {message: "only the board's own page reports a wrong row"}});
     if (!/^application\/json\s*(;|$)/i.test(String(req.headers["content-type"] || "").trim())) return json(res, 415, {error: {message: "the board sends application/json"}});
-    try { await readBodyCapped(req, 1024); } catch (err) { return json(res, err.code === 413 ? 413 : 400, {error: {message: err.code === 413 ? "too large" : "upload broke off"}}); }
+    let wb = ""; try { wb = await readBodyCapped(req, 1024); } catch (err) { return json(res, err.code === 413 ? 413 : 400, {error: {message: err.code === 413 ? "too large" : "upload broke off"}}); }
     const id = agentWrong[1], now = Date.now();
     const box = agentsLoad(AGENTS_FILE);
     agentsSweep(box, now);
+    let stop = false; try { const j = JSON.parse(String(wb || "{}")); stop = !!(j && j.stop === true); } catch { /* the body is otherwise not read */ }
+    if (stop) { // Stop (to-do #832): {stop: true}, only for a job the bridge itself flags orphaned (agentsStopCheck: 409 for any other row; no to-do is filed). The board asked "Stop it?" first. Ends the processes that hold its output file, and theirs
+      let a; try { a = agentsStopCheck(box, id, now); } catch (err) { return json(res, err.code || 400, {error: {message: err.message}}); }
+      const n = await jobStop(a.task.out, Object.values(box.sessions || {}).map(x => +x.pid || 0));
+      const box2 = agentsLoad(AGENTS_FILE), a2 = box2.agents.find(x => x.id === a.id); // loaded again after the awaits: nothing stored meanwhile is lost
+      if (!a2) return json(res, 404, {error: {message: "no such row"}});
+      if (agentsStopClose(box2, a2, Date.now())) saveAgents(box2);
+      console.log(`work row ${a2.id} stopped from the ${req.appBoard ? "app's " : ""}board (${n} process${n === 1 ? "" : "es"} signalled)`);
+      return json(res, 200, {last: box2.last, agent: agentsShown(box2, a2, Date.now()), stopped: true});
+    }
     const a = box.agents.find(x => x.id === id);
     if (!a) return json(res, 404, {error: {message: "no such row"}});
     const tbox = todosLoad(TODOS_FILE);
@@ -4398,6 +4455,8 @@ const server = http.createServer(async (req, res) => {
     if (row.helper) return json(res, 409, {error: {message: "#" + row.id + " was already answered by the helper; nothing to do"}});
     const qNo = questionRefusal(text); // to-do #242: refused before the row is marked done
     if (qNo) return json(res, 400, {error: {message: qNo}});
+    const rNo = todoRefRefusal(text, {todoNext: todosLoad(TODOS_FILE).next, answers: [row.id, ...(replyRef(b.replyTo) && replyRef(b.replyTo).kind === "msg" ? [replyRef(b.replyTo).id] : [])]}); // to-do #835: refused before the row is marked done
+    if (rNo) { console.log(`terminal #${row.id} done refused (400): ${rNo.slice(0, 90)}`); return json(res, 400, {error: {message: rNo}}); }
     let images; try { images = imageRefs(b.images); } catch (err) { return json(res, 400, {error: {message: err.message}}); }
     if (b.replyTo != null && !replyRef(b.replyTo)) return json(res, 400, REPLY_REFUSED);
     const replyTo = replyRef(b.replyTo) || rowReply(row);

@@ -1,0 +1,86 @@
+// tests/ui-brief.test.mjs — the UI brief check (to-do #839): with hook.json `uiBrief`, a worker's brief that looks like UI
+// work is refused at the spawn unless it names the style guide and a reviewer (tools/ui-brief.mjs, tools/bridge-hook.mjs).
+import test from "node:test";
+import assert from "node:assert/strict";
+import {writeFileSync} from "node:fs";
+import path from "node:path";
+import {uiBriefRule, uiBriefMissing, uiBriefRefusal, DEFAULT_MATCH} from "../tools/ui-brief.mjs";
+import {startServer, sendJson} from "./helpers/fake-server.mjs";
+import {sandbox, run, hookEnv} from "./helpers/hook-runner.mjs";
+
+const GUIDE = "design/style-guide.md";
+const TICK = "Tick each step the moment you finish it: `node /x/roundhouse/tools/bridge.mjs --agent-step --self <n>`\n";
+const UI = "Goal: tidy the settings screen.\nRepo: /Users/x/app. Edit board/src/Settings.purs.\n";
+const GUIDE_LINE = "Style guide: read /Users/x/design/style-guide.md first and follow it.\n";
+const REVIEW_LINE = "UI review: before you report, spawn a separate reviewer.\n";
+
+test("uiBriefRule: off without a styleGuide; defaults for the rest", () => {
+  for (const off of [undefined, null, {}, [], "x", {styleGuide: ""}, {styleGuide: 3}, {reviewer: "UI review:"}]) assert.equal(uiBriefRule(off), null, JSON.stringify(off));
+  const r = uiBriefRule({styleGuide: GUIDE});
+  assert.deepEqual(r, {styleGuide: GUIDE, reviewer: "UI review:", skip: "No UI change:", match: DEFAULT_MATCH, exemptTypes: ["Explore", "Plan"]});
+  assert.deepEqual(uiBriefRule({styleGuide: GUIDE, match: ["x", 3]}).match, DEFAULT_MATCH, "a bad list falls back, it does not switch the rule off");
+  assert.equal(uiBriefRule({styleGuide: GUIDE, reviewer: "Reviewer:"}).reviewer, "Reviewer:");
+});
+
+test("uiBriefMissing: only UI work is checked; both lines, the skip line or an exempt type let it through", () => {
+  const rule = uiBriefRule({styleGuide: GUIDE, match: ["board/", ".purs", "/\\bSettings\\b/"]});
+  assert.equal(uiBriefMissing(null, UI), null, "no rule: off");
+  assert.equal(uiBriefMissing(rule, "Goal: speed up the server's poll loop.\n"), null, "not UI work");
+  assert.equal(uiBriefMissing(rule, "fix the settings file parser\n"), null, "a regex entry keeps its case");
+  assert.deepEqual(uiBriefMissing(rule, UI), {hit: "board/", styleGuide: true, reviewer: true});
+  assert.deepEqual(uiBriefMissing(rule, "Edit BOARD/x\n"), {hit: "board/", styleGuide: true, reviewer: true}, "plain entries match in any case");
+  assert.deepEqual(uiBriefMissing(rule, UI + GUIDE_LINE), {hit: "board/", styleGuide: false, reviewer: true});
+  assert.deepEqual(uiBriefMissing(rule, UI + REVIEW_LINE), {hit: "board/", styleGuide: true, reviewer: false});
+  assert.equal(uiBriefMissing(rule, UI + GUIDE_LINE + REVIEW_LINE), null);
+  assert.equal(uiBriefMissing(rule, UI + "No UI change: only the build script moves.\n"), null);
+  assert.equal(uiBriefMissing(rule, UI, "Explore"), null, "a read-only agent type");
+  assert.ok(uiBriefMissing(rule, UI, "general-purpose"));
+  assert.ok(uiBriefMissing(uiBriefRule({styleGuide: GUIDE}), "Goal: a UI pass over the page\n"), "the default list knows the word UI");
+  assert.equal(uiBriefMissing(uiBriefRule({styleGuide: GUIDE}), "Goal: build the suite\n"), null, "not inside another word");
+  assert.equal(uiBriefMissing(uiBriefRule({styleGuide: GUIDE, match: ["/(/"]}), UI), null, "a broken regex matches nothing");
+});
+
+test("uiBriefRefusal: names what set it off and exactly the lines to add", () => {
+  const rule = uiBriefRule({styleGuide: GUIDE, reviewer: "Reviewer:", skip: "Nothing visible:"});
+  const both = uiBriefRefusal(rule, {hit: ".purs", styleGuide: true, reviewer: true});
+  assert.match(both, /^Refused: this brief looks like UI work \(it mentions "\.purs"\) but has no style-guide line and no reviewer line\./);
+  assert.ok(both.includes("\nStyle guide: read " + GUIDE + " first") && both.includes("\nReviewer: before you report, spawn a separate reviewer"), both);
+  assert.ok(both.includes('"Nothing visible: <why>"'), both);
+  const one = uiBriefRefusal(rule, {hit: ".purs", styleGuide: false, reviewer: true});
+  assert.ok(/has no reviewer line\./.test(one) && !one.includes("\nStyle guide:"), one);
+  // adding the lines it names gets the brief through
+  assert.equal(uiBriefMissing(rule, "x.purs\n" + both.split("\n").slice(1, 3).join("\n")), null);
+});
+
+test("hook: with hook.json uiBrief a UI brief without the lines is refused and leaves no row; with them, or without uiBrief, it goes through", async t => {
+  const srv = await startServer(async (req, res, rec) => sendJson(res, 200, rec.path === "/v1/grants" ? {granted: false} : {ok: true}));
+  t.after(() => srv.close());
+  const spawned = id => srv.requests.some(r => r.path === "/v1/agents/auto" && r.json && r.json.event === "spawn" && r.json.toolUseId === id);
+  const box = cfg => { const sb = sandbox(); if (cfg) writeFileSync(path.join(sb.state, "hook.json"), JSON.stringify({profile: "generic", ...cfg})); return sb; };
+  const spawnIt = (sb, prompt, id, type = "general-purpose") => run({session_id: "sess-1", transcript_path: "/tmp/t.jsonl", cwd: sb.root + "/demo-app", permission_mode: "auto", hook_event_name: "PreToolUse", tool_name: "Agent", tool_use_id: id, tool_input: {description: "Tidy the settings screen", prompt, subagent_type: type, run_in_background: true}}, hookEnv(sb, {BRIDGE_URL: srv.url}));
+
+  const on = box({uiBrief: {styleGuide: GUIDE, match: ["board/", ".purs"]}});
+  const r = await spawnIt(on, UI + TICK, "toolu_u1");
+  const o = r.json && r.json.hookSpecificOutput;
+  assert.ok(o, "an output: " + r.out);
+  assert.equal(o.permissionDecision, "deny", r.out);
+  assert.equal(o.updatedInput, undefined, "never a rewrite");
+  assert.match(o.permissionDecisionReason, /looks like UI work \(it mentions "board\/"\) but has no style-guide line and no reviewer line/);
+  assert.ok(o.permissionDecisionReason.includes(GUIDE) && o.permissionDecisionReason.includes("UI review:"), o.permissionDecisionReason);
+  assert.equal(spawned("toolu_u1"), false, "a refused spawn makes no row");
+  const half = await spawnIt(on, UI + GUIDE_LINE + TICK, "toolu_u2");
+  assert.match(half.json.hookSpecificOutput.permissionDecisionReason, /has no reviewer line\./);
+  assert.equal(spawned("toolu_u2"), false);
+
+  assert.equal((await spawnIt(on, UI + GUIDE_LINE + REVIEW_LINE + TICK, "toolu_u3")).out, "", "both lines: through");
+  assert.ok(spawned("toolu_u3"));
+  assert.equal((await spawnIt(on, UI + "No UI change: build script only.\n" + TICK, "toolu_u4")).out, "", "the skip line: through");
+  assert.equal((await spawnIt(on, "Goal: speed up the poll loop in server.mjs\n", "toolu_u5")).out, "", "not UI work: through");
+  assert.equal((await spawnIt(on, UI, "toolu_u6", "Explore")).out, "", "a read-only agent type: through");
+
+  // off by default: no uiBrief in the generic profile, and no hook.json at all
+  assert.equal((await spawnIt(box({}), UI + TICK, "toolu_u7")).out, "", "generic profile without uiBrief: through");
+  assert.ok(spawned("toolu_u7"));
+  assert.equal((await spawnIt(box(null), UI + TICK, "toolu_u8")).out, "", "no hook.json: through");
+  assert.equal((await spawnIt(box({uiBrief: {match: ["board/"]}}), UI + TICK, "toolu_u9")).out, "", "uiBrief without a styleGuide: off");
+});

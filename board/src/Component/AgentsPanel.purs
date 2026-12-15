@@ -27,7 +27,7 @@ import CSS.Class (cls, clsIf)
 import Component.Action (Action(..))
 import Component.RowActions (agentBar)
 import Component.RowActions as RowActions
-import Component.AgentsHelpers (Entry, StartedBy(..), WorkView, finishedMatch, finishedRows, foldTitle, groups, hiddenRows, hideable, icon, isHidden, isJob, jobAbout, jobFailLine, jobStatus, jobsFold, jobsFolded, kept, stepLine, stepMark, times, finishedLine, kindName, kindPill, nowParts, line, links, nowRows, startedBy, tree, treeIds, visibleRows, workerTag, wrongable)
+import Component.AgentsHelpers (Entry, StartedBy(..), WorkView, finishedMatch, finishedRows, foldTitle, groups, hiddenRows, hideable, icon, isHidden, isJob, jobAbout, jobFailLine, jobStatus, jobsFold, jobsFolded, kept, stepLine, stepMark, times, finishedLine, kindName, kindPill, nowParts, line, links, nowRows, startedBy, tree, treeIds, visibleRows, workerTag, stoppable, wrongable)
 import Component.View (button, domId, empty, picture, testId)
 import Data.Array (catMaybes, concatMap, elem, filter, length, null)
 import Data.Int (round)
@@ -58,6 +58,7 @@ type Props =
   , changes :: Array Change
   , todos :: Array Todo
   , wrongAsk :: Maybe String
+  , stopAsk :: Maybe String
   , wrongSending :: Array String
   , wrongNote :: Maybe { id :: String, text :: String }
   }
@@ -333,7 +334,7 @@ render ws p =
             Nothing -> []
           <> (if null a.images then [] else [ section "Pictures", HH.div [ cls [ "pics" ], testId ("ai.agents.images." <> a.id) ] (map (picture p.images p.zoomed ("Picture from " <> a.label)) a.images) ])
           <> (if a.brief == "" && null a.messages && a.report == Nothing && null a.images && null (where_ a) && not (isJob a) then [ HH.p [ cls [ "dim" ] ] [ HH.text "No brief, messages or report yet." ] ] else [])
-          <> [ HH.div [ cls [ "row-actions" ] ] (hideLike a <> wrong a) ]
+          <> [ HH.div [ cls [ "row-actions" ] ] (stop a <> hideLike a <> wrong a) ]
       )
   -- a hidden row, shown for now: its rule can go
   unhide a =
@@ -347,6 +348,20 @@ render ws p =
     | otherwise =
         [ HH.div [ cls [ "fix" ] ]
             [ HH.button [ cls [ "chip" ], HP.type_ HP.ButtonButton, HE.onClick \_ -> HideLike a.label, testId ("ai.agents.hide." <> a.id), HP.title ("Hide \"" <> a.label <> "\" rows on this device (a failed one still shows)") ] [ HH.text "Hide rows like this" ] ]
+        ]
+  -- to-do #832: Stop on an orphaned job (a wait loop that can never end): asks in the row first, then the bridge ends it
+  stop a
+    | not (stoppable a) = []
+    | p.stopAsk == Just a.id =
+        [ HH.div [ cls [ "fix-ask" ], testId ("ai.agents.stop.ask." <> a.id) ]
+            [ HH.div [] [ HH.text "Stop this job? Its processes on the Mac are ended." ]
+            , HH.button [ cls [ "chip" ], HP.type_ HP.ButtonButton, HE.onClick \_ -> StopCancel, testId ("ai.agents.stop.cancel." <> a.id) ] [ HH.text "Cancel" ]
+            , HH.button [ cls [ "send" ], HP.type_ HP.ButtonButton, HE.onClick \_ -> StopSend a.id, testId ("ai.agents.stop.confirm." <> a.id) ] [ HH.text "Stop it" ]
+            ]
+        ]
+    | otherwise =
+        [ HH.div [ cls [ "fix" ] ]
+            [ HH.button [ cls [ "chip" ], HP.type_ HP.ButtonButton, HP.disabled (elem a.id p.wrongSending), HE.onClick \_ -> StopAsk a.id, testId ("ai.agents.stop." <> a.id) ] [ HH.text (if elem a.id p.wrongSending then "Stopping..." else "Stop") ] ]
         ]
   -- docs/plans/2026-12-11-work-reconcile.md: "This is wrong": asks in the row, then the bridge closes it and files a to-do
   wrong a

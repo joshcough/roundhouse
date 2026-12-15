@@ -43,7 +43,7 @@ import Bridge.MonadBridge (compactSession) -- to-do #516
 import Bridge.MonadBridge (staleTodo) -- "Still want these?"; its own line, so other branches that edit the long import merge
 import Bridge.Types.Phone (decodeQr)
 import Bridge.Types.BridgeSettings (BridgeSettings, decodeBridgeSettings)
-import Bridge.Types.Shell (Shell, adminMessage, browserShell, closedMessage, decodeAdminEvent, decodeShellEvent, helloMessage, liveProfile, prefMessage, textSizeMessage, profileMessage, profilePushMessage, profileRoadMessage)
+import Bridge.Types.Shell (Shell, adminMessage, browserShell, closedMessage, decodeAdminEvent, decodeShellEvent, helloMessage, liveProfile, prefMessage, textSizeMessage, profileMessage, profilePushMessage)
 import Bridge.Types.Thread (ThreadRow, decodeThread)
 import Bridge.Types.Todo (Todo, TodoCounts, canTick, decodeTodo, decodeTodosPage, handActions, stepAt)
 import CSS.Class (cls, clsIf)
@@ -74,6 +74,7 @@ import Component.TodoGraph (tabGraph)
 import Component.TodosHelpers (SrcFilter, Tab(..), nextTab, noFilter, parseSrc, parseTab, passes, pickTarget, srcId, tabId, tabOf)
 import Component.TodosPanel as TodosPanel
 import Component.View (brand, domId, testId)
+import Component.ConnectionSettings as ConnectionSettings
 import Component.Settings as Settings
 import Component.SettingsTab as SettingsTab
 import Component.Notices as Notices
@@ -249,7 +250,7 @@ type State =
   -- | Settings, Profiles and This device (to-do #352): the shell's state (the app's, or a browser's one profile), the
   -- | open profile form, and the profile whose Delete is asking
   , shell :: Shell
-  , profileForm :: Maybe Settings.ProfileForm
+  , profileForm :: Maybe ConnectionSettings.ProfileForm
   , removing :: Maybe String
   , images :: Map String String
   , zoomed :: Array String
@@ -557,7 +558,7 @@ header s =
 
 -- | The header's gear and the Settings sheet (Component.Settings): what they draw from the state.
 settingsView :: State -> Settings.SettingsView
-settingsView s = { phone: s.status >>= _.phone, phoneQr: s.phoneQr, phoneError: s.phoneError, open: s.settingsOpen, bridge: s.bridge, bridgeError: s.bridgeError, bridgeUrl: s.bridgeUrl, restarting: isJust s.bridgeRestarting, native: s.native, now: s.now, shell: s.shell, profileForm: s.profileForm, removing: s.removing, watchers: s.watcherPage, watchersError: s.watcherError, addons: s.addonsPage, addonsError: s.addonsError, addonLog: s.addonLog, addonRemoving: s.addonRemoving, tab: s.settingsTab }
+settingsView s = { phone: s.status >>= _.phone, phoneQr: s.phoneQr, phoneError: s.phoneError, open: s.settingsOpen, bridge: s.bridge, bridgeError: s.bridgeError, bridgeUrl: s.bridgeUrl, restarting: isJust s.bridgeRestarting, native: s.native, now: s.now, shell: s.shell, profileForm: s.profileForm, removing: s.removing, watchers: s.watcherPage, watchersError: s.watcherError, addons: s.addonsPage, addonsError: s.addonsError, addonLog: s.addonLog, addonRemoving: s.addonRemoving, tab: s.settingsTab, liveRoad: maybe "" _.road s.road }
 
 -- | The lane bar: one chip per lane, always all four in the same place (on = on screen). A chip SHOWS its lane
 -- | (un-hidden, and it takes the last place when not all fit). When every shown lane fits, a chip whose lane is on
@@ -1661,36 +1662,32 @@ handleAction = case _ of
     if nat then liftEffect (Native.post (adminMessage "restart" { key: "", value: Nothing, id: "" })) else bridgeRestartHere
   ProfileUse id -> do
     liftEffect (Native.post (profileMessage "switch" { id, name: "", url: "", token: Nothing, pairing: "" }))
-  ProfileFormOpen mode id -> H.modify_ \st ->
-    let
-      p = find (\q -> q.id == id) st.shell.profiles
-    in
-      st { removing = Nothing, profileForm = Just { mode, id, name: maybe "" _.name p, url: maybe "" _.url p, token: Nothing, pairing: "" } }
+  ProfileFormOpen mode id -> do
+    H.modify_ \st -> st
+      { removing = Nothing
+      , profileForm = Just case mode, find (\q -> q.id == id) st.shell.profiles of
+          "edit", Just p -> ConnectionSettings.editForm p
+          _, _ -> ConnectionSettings.addForm
+      }
+    when (mode /= "edit") (liftEffect (focusById "profileName")) -- an edit is first read: no keyboard over it
   ProfileField k t -> H.modify_ \st -> st
     { profileForm = st.profileForm <#> \f -> case k of
         "name" -> f { name = t }
         "url" -> f { url = t }
         "pairing" -> f { pairing = t }
+        "relay" -> f { relay = t /= "" }
+        "road" -> f { road = t }
         _ -> f { token = Just t }
     }
   ProfileCancel -> H.modify_ _ { profileForm = Nothing }
-  ProfileSave -> do
-    f0 <- H.gets _.profileForm
-    for_ f0 \f -> do
-      let
-        action = case f.mode of
-          "direct" -> "addDirect"
-          "relay" -> "addRelay"
-          _ -> "edit"
-      liftEffect (Native.post (profileMessage action { id: f.id, name: f.name, url: f.url, token: f.token, pairing: f.pairing }))
-      H.modify_ _ { profileForm = Nothing }
+  ProfileSave -> saveProfileForm
   ProfileRemoveAsk id -> H.modify_ _ { removing = if id == "" then Nothing else Just id }
   ProfileRemove id -> do
     liftEffect (Native.post (profileMessage "remove" { id, name: "", url: "", token: Nothing, pairing: "" }))
     H.modify_ _ { removing = Nothing }
-  ProfilePair id -> do
+  ProfilePair id -> do -- to-do #837: what he typed in the sheet is kept (saved first), then the app's camera
+    saveProfileForm
     liftEffect (Native.post (profileMessage "pair" { id, name: "", url: "", token: Nothing, pairing: "" }))
-    H.modify_ _ { profileForm = Nothing }
   ProfileTest -> liftEffect (Native.post (profileMessage "test" { id: "", name: "", url: "", token: Nothing, pairing: "" }))
   ProfileDemo -> liftEffect (Native.post (profileMessage "demo" { id: "", name: "", url: "", token: Nothing, pairing: "" }))
   PrefToggle key on -> liftEffect (Native.post (prefMessage key on))
@@ -1698,7 +1695,6 @@ handleAction = case _ of
     liftEffect (TextSize.apply t *> TextSize.save t *> Native.post (textSizeMessage t))
     H.modify_ \st -> st { shell = st.shell { textSize = Just t } }
   ProfilePush id on -> liftEffect (Native.post (profilePushMessage id on))
-  ProfileRoad id road -> liftEffect (Native.post (profileRoadMessage id road))
   HoldDecide id allow -> do
     s <- H.get
     when (s.status <#> _.macConfirm # fromMaybe false) $ for_ (find (\h -> h.id == id) (openHolds s)) \_ -> decide id allow
@@ -1715,6 +1711,15 @@ handleAction = case _ of
       unless (s.problem /= Nothing && a /= Help && a /= Escape) do
         liftEffect (preventDefault (KE.toEvent e))
         key a
+
+-- | The profile sheet's Save (to-do #837): what ConnectionSettings.saveMessages says, in order, when the sheet can be
+-- | saved; the sheet closes.
+saveProfileForm :: forall o m. MonadAff m => H.HalogenM State Action () o m Unit
+saveProfileForm = do
+  s <- H.get
+  for_ s.profileForm \f -> when (isNothing (ConnectionSettings.formProblem s.shell f)) do
+    liftEffect (for_ (ConnectionSettings.saveMessages s.shell f) Native.post)
+    H.modify_ _ { profileForm = Nothing }
 
 key :: forall o m. MonadAff m => MonadBridge m => KeyAction -> H.HalogenM State Action () o m Unit
 key = case _ of
@@ -1747,7 +1752,8 @@ key = case _ of
     for_ (s.cursor >>= stripPrefix (Pattern "todo:")) \n -> for_ (find (\t -> show t.id == n) s.todos) \t -> if s.todoTab /= CatchUp then tick t.id (not t.done) else when (tabOf t == CatchUp) (handleAction (SeenTodo t.id)) -- a row already marked seen has left the tab: x again does nothing (never an un-tick)
   Escape -> do
     s <- H.get
-    if s.settingsOpen && isNothing s.dockDrag then do -- the Settings sheet closes and the focus goes back to the gear
+    if s.settingsOpen && isJust s.profileForm then H.modify_ _ { profileForm = Nothing } -- to-do #837: the profile sheet first
+    else if s.settingsOpen && isNothing s.dockDrag then do -- the Settings sheet closes and the focus goes back to the gear
       H.modify_ _ { settingsOpen = false, profileForm = Nothing, removing = Nothing }
       liftEffect (focusById "settings-btn")
       settingsClosed

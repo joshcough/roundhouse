@@ -52,7 +52,7 @@ waiting :: Maybe Phone
 waiting = phoneOf """{"relay": "https://relay.invalid", "paired": null, "pairing": {"state": "waiting", "expiresAt": 5}}"""
 
 view :: Maybe Phone -> SettingsView
-view phone = { phone, phoneQr: Nothing, phoneError: Nothing, open: true, bridge: Nothing, bridgeError: Nothing, bridgeUrl: Nothing, restarting: false, native: false, now: 3600000.0, shell: browserShell, profileForm: Nothing, removing: Nothing, watchers: Nothing, watchersError: Nothing, addons: Nothing, addonsError: Nothing, addonLog: Nothing, addonRemoving: Nothing, tab: Connection }
+view phone = { phone, phoneQr: Nothing, phoneError: Nothing, open: true, bridge: Nothing, bridgeError: Nothing, bridgeUrl: Nothing, restarting: false, native: false, now: 3600000.0, shell: browserShell, profileForm: Nothing, removing: Nothing, watchers: Nothing, watchersError: Nothing, addons: Nothing, addonsError: Nothing, addonLog: Nothing, addonRemoving: Nothing, tab: Connection, liveRoad: "" }
 
 -- | Two paired devices (to-do #341): the bridge's list, each with its id and when it was last heard from.
 two :: Maybe Phone
@@ -90,7 +90,7 @@ spec = describe "Phone approvals (relay)" do
     it "says device, not phone (msg #496: he pairs iPads)" do
       for_ [ view Nothing, view unpaired, view paired, view waiting ] \v -> do
         let words = filter (contains (Pattern "text=")) (settingsFacts (sheet v))
-        has "text=Devices" words `shouldEqual` true
+        has "text=This Mac's devices" words `shouldEqual` true
         let bare w = replaceAll (Pattern "iPhone") (Replacement "") w -- "iPhone or iPad" is fine; "phone" alone is not
         filter (\w -> contains (Pattern "phone") (bare w) || contains (Pattern "Phone") (bare w)) words `shouldEqual` []
     it "the setting off: the Devices section says so and offers no Pair" do

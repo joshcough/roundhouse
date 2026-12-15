@@ -19,8 +19,10 @@ enum BoardSettings {
         case hello
         case switchTo(UUID)
         case addDirect(name: String, url: String, token: String)
-        case addRelay(name: String)
+        /// to-do #837: `url` and `token` when the sheet gave an address too (a profile with both from the start)
+        case addRelay(name: String, url: String = "", token: String = "")
         case pair(UUID)
+        /// `url`: nil keeps the address; "" takes a paired profile's address away (to-do #837)
         case edit(UUID, name: String, url: String?, token: String?)
         case remove(UUID)
         case push(UUID, on: Bool)
@@ -79,17 +81,22 @@ enum BoardSettings {
             case "road":   // to-do #544: Connection's road for the live profile
                 guard let id, let r = (o["road"] as? String).flatMap(RoadMode.init(rawValue:)) else { return nil }
                 return .road(id, r)
-            case "addRelay":
+            case "addRelay":   // to-do #837: an address (and its token) may come with it
                 guard let n = text("name", maxName) else { return nil }
-                return .addRelay(name: n)
+                if o["url"] != nil, text("url", maxURL) == nil { return nil }
+                if o["token"] != nil, text("token", maxToken) == nil { return nil }
+                let u = text("url", maxURL) ?? ""
+                if !u.isEmpty, !usableURL(u) { return nil }
+                return .addRelay(name: n, url: u, token: u.isEmpty ? "" : text("token", maxToken) ?? "")
             case "addDirect":
                 guard let n = text("name", maxName), let u = text("url", maxURL), usableURL(u) else { return nil }
                 if o["token"] != nil, text("token", maxToken) == nil { return nil }
                 return .addDirect(name: n, url: u, token: text("token", maxToken) ?? "")
             case "edit":
                 guard let id, let n = text("name", maxName) else { return nil }
-                let u = text("url", maxURL).flatMap { $0.isEmpty ? nil : $0 }
-                if let u, !usableURL(u) { return nil }
+                if o["url"] != nil, text("url", maxURL) == nil { return nil }
+                let u = text("url", maxURL)
+                if let u, !u.isEmpty, !usableURL(u) { return nil }
                 if o["token"] != nil, text("token", maxToken) == nil { return nil }
                 return .edit(id, name: n, url: u, token: o["token"] == nil ? nil : text("token", maxToken))
             default: return nil
@@ -129,7 +136,9 @@ enum BoardSettings {
          "textSize": textSize.map { $0.rawValue as Any } ?? NSNull(),
          "demo": demo != nil && demo == profiles.activeID ? "live" : "offered",
          "profiles": profiles.profiles.map { p -> [String: Any] in
+             // to-do #837: `relay` is the host of the relay it is paired through ("" unpaired), `demo` the demo's profile
              ["id": p.id.uuidString, "name": p.name, "kind": p.viaRelay ? "relay" : "direct", "road": p.mode.rawValue,
+              "relay": p.pairing.map { URL(string: $0.relay)?.host ?? $0.relay } ?? "", "demo": p.id == demo,
               "summary": p.id == demo ? demoSummary : p.summary,
               "url": p.url, "hasToken": !p.token.isEmpty, "paired": p.pairing != nil, "push": p.push]
          },
@@ -160,6 +169,15 @@ enum BoardSettings {
         if DemoMode.isLive() { return ["kind": "road", "road": "demo", "host": ""] }   // the header says Demo
         let mode = RelayBoard.mode(), paired = KeychainPhoneLinkStore().load() != nil, road = NativeRelay.shared.road
         return Self.road(mode: mode, paired: paired, inUse: road.road, guess: road.guess(mode, paired: paired), host: BoardShell.relayConfig().baseURL.host)
+    }
+
+    /// Test's good answer, by the road the call took.
+    nonisolated static func answered(_ road: String?) -> String {
+        switch road {
+        case "relay": return "The Mac answered through the relay."
+        case "direct": return "The Mac answered at its address."
+        default: return "The Mac answered."
+        }
     }
 
     static func adminResult(error: String?, restarting: Bool) -> [String: Any] {
@@ -195,9 +213,14 @@ final class BoardSettingsHost {
     var note = ""
     /// The seam that tells a profile's bridge about this device's notifications (AppProfiles.tellBridge; tests swap it).
     var tellBridge: (BridgeProfile, _ forget: Bool) async -> Bool = { p, forget in await AppProfiles.tellBridge(p, forget: forget) }
-    /// The test seam for Test (the live bridge's model list).
+    /// The test seam for Test (the live bridge's model list). to-do #837: the answer says which way it came, in the
+    /// card's own words (the address or the relay).
     var testBridge: () async -> String = {
-        do { return "Connected: \(try await BridgeClient(config: ChatAppHost.config()).models().count) models." }
+        do {
+            _ = try await BridgeClient(config: ChatAppHost.config()).models()
+            let road = await BoardSettings.road()["road"] as? String
+            return BoardSettings.answered(road)
+        }
         catch let e as BridgeError { return e.words.prefix(1).uppercased() + e.words.dropFirst() + "." }
         catch { return "The bridge is not answering." }
     }
@@ -215,7 +238,12 @@ final class BoardSettingsHost {
         case .closed: return .closed
         case .switchTo(let id): note = ""; if profiles.switchTo(id) { effect = .reload }
         case .addDirect(let name, let url, let token): note = ""; profiles.addDirect(name: name, url: url, token: token); effect = .reload
-        case .addRelay(let name): note = ""; profiles.addRelay(name: name); effect = .scan
+        case .addRelay(let name, let url, let token):
+            // to-do #837: with an address it is a profile by address that the camera then pairs (address and relay:
+            // Automatic); if the scan is given up, the address still works
+            note = ""
+            if url.isEmpty { profiles.addRelay(name: name) } else { profiles.addDirect(name: name, url: url, token: token) }
+            effect = .scan
         case .pair(let id):
             note = ""
             if id != profiles.activeID { _ = profiles.switchTo(id) }
@@ -223,11 +251,18 @@ final class BoardSettingsHost {
         case .edit(let id, let name, let url, let token):
             // to-do #544: a relay profile takes an address too (its Mac on this network). A relay-only profile that gets
             // its first address goes Automatic, or the address would never be used.
+            // To-do #837: an empty address takes the address away, only from a paired profile (the relay is then all it
+            // has, so its road is the relay); an unpaired one keeps its address, the one way to its Mac.
             let old = profiles.profiles.first { $0.id == id }
             let before = old?.name
+            let url = url == "" && old?.pairing == nil ? nil : url
             if profiles.update(id, name: name, url: url, token: token) { effect = .reload }
             if let old, old.pairing != nil, old.mode == .relay, old.url.isEmpty, let url, !url.isEmpty {
                 profiles.setRoad(id, .auto); effect = .reload   // update() already made the road probe the new address
+            }
+            if let old, old.pairing != nil, !old.url.isEmpty, url == "" {
+                profiles.setRoad(id, .relay)
+                if id == profiles.activeID { effect = .reload }
             }
             // a new name is that bridge's pushes' new subtitle (to-do #329)
             if let p = profiles.profiles.first(where: { $0.id == id }), p.name != before { Task { await tellBridge(p, false) } }
@@ -320,7 +355,7 @@ final class BoardSettingsHost {
 
 /// The board's Settings alone (the bundled board at `#/settings`), for a window that has no board to open them from:
 /// the old-bridge page. Its Close (or Esc) closes the sheet; a switch or a new profile loads it again on the live
-/// profile; "Relay (scan QR)" opens the relay's camera over it.
+/// profile; "Add and scan the code" (or Pair) opens the relay's camera over it.
 struct BoardSettingsSheet: View {
     var done: () -> Void
     @State private var page: BoardShellPage?

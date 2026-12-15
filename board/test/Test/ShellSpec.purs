@@ -7,8 +7,9 @@ module Test.ShellSpec where
 import Prelude
 
 import Bridge.Types.BridgeSettings (BridgeSettings, decodeBridgeSettings)
-import Bridge.Types.Shell (Shell, adminMessage, browserShell, chipName, closedMessage, decodeAdminEvent, decodeShellEvent, helloMessage, prefMessage, profileMessage, profilePushMessage, profileRoadMessage, validPairing, validUrl)
+import Bridge.Types.Shell (Profile, Shell, adminMessage, browserShell, chipName, closedMessage, decodeAdminEvent, decodeShellEvent, helloMessage, prefMessage, profileMessage, profilePushMessage, profileRoadMessage, validPairing, validUrl)
 import Component.SettingsTab (Tab(..))
+import Component.ConnectionSettings (addForm, editForm, formProblem, formRoad, relaySet, relayText, roadAfterEdit, saveMessages, usesText)
 import Component.Settings (SettingsView, profileChip, sections, sheet)
 import Data.Argonaut.Core (fromBoolean, stringify)
 import Data.Array (elem, length)
@@ -22,8 +23,8 @@ appEvent :: String
 appEvent =
   """{"kind": "shell", "active": "A", "admin": true, "note": "",
      "profiles": [
-       {"id": "A", "name": "Work", "kind": "relay", "summary": "Relay · relay.example", "url": "", "hasToken": false, "paired": true, "push": true, "road": "relay"},
-       {"id": "B", "name": "Home", "kind": "direct", "summary": "Direct · home.tail.ts.net", "url": "https://home.tail.ts.net:8787", "hasToken": true, "paired": false, "push": false}],
+       {"id": "A", "name": "Work", "kind": "relay", "summary": "Relay · relay.example", "url": "", "hasToken": false, "paired": true, "push": true, "road": "relay", "relay": "relay.example"},
+       {"id": "B", "name": "Home", "kind": "direct", "summary": "Direct · home.tail.ts.net", "url": "https://home.tail.ts.net:8787", "hasToken": true, "paired": false, "push": false, "road": "direct"}],
      "prefs": [{"key": "notifications", "label": "Notifications", "help": "Claude's notes.", "on": true, "status": "On"},
                {"key": "dictationLocal", "label": "Dictation never leaves this iPhone", "help": "", "on": false, "status": ""}]}"""
 
@@ -34,10 +35,20 @@ bridgeSample :: Maybe BridgeSettings
 bridgeSample = parse """{"settings": [{"key": "phoneRelay", "label": "Approve", "help": "", "type": "bool", "value": true, "source": "file", "pinned": false, "live": true, "running": true, "pending": false}], "readOnly": [], "restartNeeded": false, "restart": {"supervised": true}}""" >>= decodeBridgeSettings
 
 view :: Shell -> Boolean -> SettingsView
-view shell native = { phone: Nothing, phoneQr: Nothing, phoneError: Nothing, open: true, bridge: bridgeSample, bridgeError: Nothing, bridgeUrl: Nothing, restarting: false, native, now: 0.0, shell, profileForm: Nothing, removing: Nothing, watchers: Nothing, watchersError: Nothing, addons: Nothing, addonsError: Nothing, addonLog: Nothing, addonRemoving: Nothing, tab: Connection }
+view shell native = { phone: Nothing, phoneQr: Nothing, phoneError: Nothing, open: true, bridge: bridgeSample, bridgeError: Nothing, bridgeUrl: Nothing, restarting: false, native, now: 0.0, shell, profileForm: Nothing, removing: Nothing, watchers: Nothing, watchersError: Nothing, addons: Nothing, addonsError: Nothing, addonLog: Nothing, addonRemoving: Nothing, tab: Connection, liveRoad: "" }
 
 has :: String -> Array String -> Boolean
 has = elem
+
+-- | The two profiles of appEvent, and one with both an address and a relay pairing, on the given road.
+work :: Profile
+work = { id: "A", name: "Work", kind: "relay", summary: "Relay · relay.example", url: "", hasToken: false, paired: true, push: Just true, road: "relay", relay: "relay.example", demo: false }
+
+home :: Profile
+home = { id: "B", name: "Home", kind: "direct", summary: "Direct · home.tail.ts.net", url: "https://home.tail.ts.net:8787", hasToken: true, paired: false, push: Just false, road: "direct", relay: "", demo: false }
+
+both :: String -> Profile
+both road = { id: "C", name: "Both", kind: "relay", summary: "", url: "http://192.168.1.20:8788", hasToken: false, paired: true, push: Just true, road, relay: "relay.example", demo: false }
 
 spec :: Spec Unit
 spec = describe "Settings: Profiles and This device (to-do #352)" do
@@ -53,22 +64,111 @@ spec = describe "Settings: Profiles and This device (to-do #352)" do
   it "to-do #544: Connection first, Advanced (the bridge) last; Notifications and Dictation only in the app" do
     map _.id (sections (view browserShell false)) `shouldEqual` [ "display", "connection", "phone", "watchers", "addons", "bridge" ]
     map _.id (sections (view appShell true)) `shouldEqual` [ "display", "connection", "notifications", "phone", "dictation", "watchers", "addons", "bridge" ]
-    map _.title (sections (view appShell true)) `shouldEqual` [ "Display", "Connection", "Notifications", "Devices", "Dictation", "Watchers", "Add-ons", "This Mac's bridge" ]
-  it "to-do #544: a relay-paired live profile with no address shows its road and Add this Mac's address; Edit takes an address" do
+    map _.title (sections (view appShell true)) `shouldEqual` [ "Display", "Profiles", "Notifications", "Devices paired with Work", "Dictation", "Watchers", "Add-ons", "This Mac's bridge" ]
+  it "to-do #837: each profile's card says its address and its relay, set or not, and which one it uses" do
     let f = settingsFacts (sheet (view appShell true))
-    has "testid=board.profileRoad" f `shouldEqual` true
-    has "text=Automatic" f `shouldEqual` true
-    has "text=Relay only" f `shouldEqual` true
-    has "testid=board.profileAddAddress" f `shouldEqual` true
-    has "text=Add this Mac's address" f `shouldEqual` true
-    let r = settingsFacts (sheet ((view appShell true) { profileForm = Just { mode: "edit", id: "A", name: "Work", url: "", token: Nothing, pairing: "" } }))
+    -- Work: paired through the relay, no address. Home: an address with a token, no relay.
+    has "testid=board.profileAddress" f `shouldEqual` true
+    has "testid=board.profileRelay" f `shouldEqual` true
+    has "testid=board.profileUses" f `shouldEqual` true
+    has "text=Paired · relay.example" f `shouldEqual` true
+    has "text=https://home.tail.ts.net:8787 · token saved" f `shouldEqual` true
+    has "text=Not set" f `shouldEqual` true
+    has "text=Not paired" f `shouldEqual` true
+    has "text=Route" f `shouldEqual` true
+    has "text=The relay" f `shouldEqual` true
+    has "text=The address" f `shouldEqual` true
+    has "text=In use" f `shouldEqual` true
+    -- no road picker and no second way to the same form on the page itself
+    has "testid=board.profileRoad" f `shouldEqual` false
+    has "testid=board.profileForm" f `shouldEqual` false
+    map (relayText false) appShell.profiles `shouldEqual` [ "Paired · relay.example", "Not paired" ]
+    map (usesText false) appShell.profiles `shouldEqual` [ "The relay", "The address" ]
+    map (usesText false <<< both) [ "auto", "direct", "relay", "" ] `shouldEqual`
+      [ "Automatic: the address when it answers, the relay otherwise", "Address only. The relay is not used.", "Relay only. The address is not used.", "Automatic: the address when it answers, the relay otherwise" ]
+    -- an app that does not name the relay still says Paired; a browser's profile by address has no relay between
+    relayText false ((both "auto") { relay = "" }) `shouldEqual` "Paired"
+    relaySet true ((both "auto") { relay = "", kind = "direct" }) `shouldEqual` false
+    relaySet true ((both "auto") { relay = "", kind = "relay" }) `shouldEqual` true
+  it "to-do #837: with both set and Automatic, the live card says which one is in use right now" do
+    let sh = appShell { profiles = [ both "auto" ], active = "C" }
+    has "text=Automatic: the address when it answers, the relay otherwise. Right now: the relay." (settingsFacts (sheet ((view sh true) { liveRoad = "relay" }))) `shouldEqual` true
+    has "text=Automatic: the address when it answers, the relay otherwise. Right now: the address." (settingsFacts (sheet ((view sh true) { liveRoad = "direct" }))) `shouldEqual` true
+    has "text=Automatic: the address when it answers, the relay otherwise" (settingsFacts (sheet (view sh true))) `shouldEqual` true
+    let chosen = appShell { profiles = [ both "relay" ], active = "C" }
+    has "text=Relay only. The address is not used." (settingsFacts (sheet ((view chosen true) { liveRoad = "relay" }))) `shouldEqual` true
+  it "to-do #837: one sheet edits a profile, with its address, its token and its relay in it" do
+    let r = settingsFacts (sheet ((view appShell true) { profileForm = Just (editForm work) }))
+    has "testid=board.profileForm" r `shouldEqual` true
+    has "text=Edit Work" r `shouldEqual` true
+    has "testid=board.profileName" r `shouldEqual` true
     has "testid=board.profileUrl" r `shouldEqual` true
     has "testid=board.profileToken" r `shouldEqual` true
-    has "text=Pair again (scan QR)" r `shouldEqual` true
-    has "testid=board.profileAddAddress" r `shouldEqual` false
+    has "text=Paired through relay.example." r `shouldEqual` true
+    has "text=Save and pair again" r `shouldEqual` true
+    -- no address typed yet: nothing to choose between
+    has "testid=board.profileRoad" r `shouldEqual` false
+    has "testid=board.profileProblem" r `shouldEqual` false
+    let e = settingsFacts (sheet ((view appShell true) { profileForm = Just (editForm home) }))
+    has "text=Not paired." e `shouldEqual` true
+    has "text=Save and scan the code" e `shouldEqual` true
+    has "testid=board.profileRoad" e `shouldEqual` false
+    -- an address profile with no relay cannot lose its address
+    formProblem appShell ((editForm home) { url = "" }) `shouldEqual` Just "Give it an address, or pair it through the relay."
+    formProblem appShell ((editForm home) { url = "nonsense" }) `shouldEqual` Just "An address starts with http:// or https://, like http://192.168.1.20:8788."
+    formProblem appShell (editForm work) `shouldEqual` Nothing
     let b = settingsFacts (sheet (view browserShell false))
-    has "testid=board.profileRoad" b `shouldEqual` false
+    has "testid=board.profileEdit" b `shouldEqual` false
+  it "to-do #837: with both set the sheet says Automatic, and choosing one by hand is folded inside it" do
+    let sh = appShell { profiles = [ both "auto" ], active = "C" }
+    let f = settingsFacts (sheet ((view sh true) { profileForm = Just (editForm (both "auto")) }))
+    has "testid=board.profileRoad" f `shouldEqual` true
+    has "text=Route: Automatic" f `shouldEqual` true
+    has "testid=board.profileRoad.relay" f `shouldEqual` true
+    -- typing a relay-only profile's first address: Automatic, as the app will make it
+    let typed = (editForm work) { url = "http://192.168.1.20:8788" }
+    roadAfterEdit work typed `shouldEqual` "auto"
+    formRoad work typed `shouldEqual` "auto"
+    has "text=Route: Automatic" (settingsFacts (sheet ((view appShell true) { profileForm = Just typed }))) `shouldEqual` true
+    -- a road he chose earlier is kept and shown
+    let kept = appShell { profiles = [ both "relay" ], active = "C" }
+    has "text=Route: Relay only" (settingsFacts (sheet ((view kept true) { profileForm = Just (editForm (both "relay")) }))) `shouldEqual` true
+  it "to-do #837: Save sends the edit, and the road only when he pressed one the edit would not leave" do
+    let sh = appShell { profiles = [ both "auto" ], active = "C" }
+    map stringify (saveMessages sh (editForm (both "auto"))) `shouldEqual`
+      [ "{\"v\":1,\"op\":\"profile\",\"action\":\"edit\",\"id\":\"C\",\"name\":\"Both\",\"url\":\"http://192.168.1.20:8788\"}" ]
+    map stringify (saveMessages sh ((editForm (both "auto")) { road = "auto" })) `shouldEqual`
+      [ "{\"v\":1,\"op\":\"profile\",\"action\":\"edit\",\"id\":\"C\",\"name\":\"Both\",\"url\":\"http://192.168.1.20:8788\"}" ]
+    map stringify (saveMessages sh ((editForm (both "auto")) { road = "relay", token = Just "t" })) `shouldEqual`
+      [ "{\"v\":1,\"op\":\"profile\",\"action\":\"edit\",\"id\":\"C\",\"name\":\"Both\",\"url\":\"http://192.168.1.20:8788\",\"token\":\"t\"}"
+      , "{\"v\":1,\"op\":\"profile\",\"action\":\"road\",\"id\":\"C\",\"road\":\"relay\"}"
+      ]
+    -- a relay-only profile's first address with Relay only pressed: the app would go Automatic, so the road follows
+    length (saveMessages appShell ((editForm work) { url = "http://192.168.1.20:8788", road = "relay" })) `shouldEqual` 2
+    length (saveMessages appShell ((editForm work) { url = "http://192.168.1.20:8788", road = "auto" })) `shouldEqual` 1
+    -- the address taken away: an empty address goes to the app, and no road with it
+    map stringify (saveMessages sh ((editForm (both "auto")) { url = "", road = "direct" })) `shouldEqual`
+      [ "{\"v\":1,\"op\":\"profile\",\"action\":\"edit\",\"id\":\"C\",\"name\":\"Both\",\"url\":\"\"}" ]
     stringify (profileRoadMessage "A" "auto") `shouldEqual` "{\"v\":1,\"op\":\"profile\",\"action\":\"road\",\"id\":\"A\",\"road\":\"auto\"}"
+  it "to-do #837: one sheet adds a profile: a name, an address and the relay together; Add says what happens next" do
+    let c = settingsFacts (sheet ((view appShell true) { profileForm = Just addForm }))
+    has "text=Add a profile" c `shouldEqual` true
+    has "testid=board.profileUrl" c `shouldEqual` true
+    has "testid=board.profileToken" c `shouldEqual` true
+    has "testid=board.profileRelayToggle" c `shouldEqual` true
+    has "text=Add and scan the code" c `shouldEqual` true
+    has "testid=board.profileChoose" c `shouldEqual` false
+    formProblem appShell addForm `shouldEqual` Nothing
+    let direct = addForm { relay = false }
+    has "text=Add" (settingsFacts (sheet ((view appShell true) { profileForm = Just (direct { url = "http://192.168.1.20:8788" }) }))) `shouldEqual` true
+    formProblem appShell direct `shouldEqual` Just "Give it an address, or pair it through the relay."
+    has "testid=board.profileProblem" (settingsFacts (sheet ((view appShell true) { profileForm = Just direct }))) `shouldEqual` true
+    map stringify (saveMessages appShell (addForm { name = "Home", url = "http://192.168.1.20:8788", token = Just "t" })) `shouldEqual`
+      [ "{\"v\":1,\"op\":\"profile\",\"action\":\"addRelay\",\"id\":\"\",\"name\":\"Home\",\"url\":\"http://192.168.1.20:8788\",\"token\":\"t\"}" ]
+    map stringify (saveMessages appShell (addForm { name = "Away" })) `shouldEqual`
+      [ "{\"v\":1,\"op\":\"profile\",\"action\":\"addRelay\",\"id\":\"\",\"name\":\"Away\",\"url\":\"\"}" ]
+    map stringify (saveMessages appShell (direct { name = "Home", url = "http://192.168.1.20:8788" })) `shouldEqual`
+      [ "{\"v\":1,\"op\":\"profile\",\"action\":\"addDirect\",\"id\":\"\",\"name\":\"Home\",\"url\":\"http://192.168.1.20:8788\"}" ]
   it "the app's demo: Try the demo while it is offered; when live, how to leave it; never in a browser or an old app" do
     appShell.demo `shouldEqual` ""
     has "testid=board.profileDemo" (settingsFacts (sheet (view appShell true))) `shouldEqual` false
@@ -90,7 +190,7 @@ spec = describe "Settings: Profiles and This device (to-do #352)" do
     has "testid=board.profileBrowser" f `shouldEqual` true
     has "testid=board.profileAdd" f `shouldEqual` false
     has "testid=board.profileUse" f `shouldEqual` false
-  it "the app: Use on the other profile, Test on the live one, Add profile, and the two kinds to add" do
+  it "the app: Use on the other profile, Test on the live one, Edit on both, Add profile" do
     let f = settingsFacts (sheet (view appShell true))
     has "testid=board.profile.Work" f `shouldEqual` true
     has "aria=Use Home" f `shouldEqual` true
@@ -98,36 +198,48 @@ spec = describe "Settings: Profiles and This device (to-do #352)" do
     has "aria=Delete Home" f `shouldEqual` true
     has "aria=Delete Work" f `shouldEqual` false
     has "testid=board.profileTest" f `shouldEqual` true
+    has "aria=Edit Work" f `shouldEqual` true
+    has "aria=Edit Home" f `shouldEqual` true
     has "testid=board.profileAdd" f `shouldEqual` true
-    let c = settingsFacts (sheet ((view appShell true) { profileForm = Just { mode: "choose", id: "", name: "", url: "", token: Nothing, pairing: "" } }))
-    has "text=Relay (scan QR)" c `shouldEqual` true
-    has "text=Direct address" c `shouldEqual` true
-    let e = settingsFacts (sheet ((view appShell true) { profileForm = Just { mode: "edit", id: "B", name: "Home", url: "https://home.tail.ts.net:8787", token: Nothing, pairing: "" } }))
-    has "testid=board.profileUrl" e `shouldEqual` true
-    let r = settingsFacts (sheet ((view appShell true) { profileForm = Just { mode: "edit", id: "A", name: "Work", url: "", token: Nothing, pairing: "" } }))
-    has "text=Pair again (scan QR)" r `shouldEqual` true
   it "a browser's own shell (to-do #351): This Mac and its paired bridges; Add pastes the pairing text; no Edit or Delete on This Mac" do
     let
       ev =
         """{"kind": "shell", "paste": true, "admin": false, "prefs": [], "note": "", "active": "this",
         "profiles": [{"id": "this", "name": "This Mac", "kind": "this", "summary": "The bridge that served this page", "url": "", "hasToken": false, "paired": false},
-                     {"id": "p1", "name": "Bridge B", "kind": "direct", "summary": "Direct · 127.0.0.1:24632", "url": "http://127.0.0.1:24632", "hasToken": false, "paired": true}]}"""
+                     {"id": "p1", "name": "Bridge B", "kind": "direct", "summary": "Direct · 127.0.0.1:24632", "url": "http://127.0.0.1:24632", "hasToken": false, "paired": true, "relay": ""},
+                     {"id": "p2", "name": "Bridge C", "kind": "relay", "summary": "Relay · relay.example", "url": "", "hasToken": false, "paired": true, "relay": "relay.example"}]}"""
       sh = fromMaybe browserShell (parse ev >>= decodeShellEvent)
-      blank = { mode: "choose", id: "", name: "", url: "", token: Nothing, pairing: "" }
       f = settingsFacts (sheet (view sh false))
     sh.paste `shouldEqual` true
-    map _.kind sh.profiles `shouldEqual` [ "this", "direct" ]
+    map _.kind sh.profiles `shouldEqual` [ "this", "direct", "relay" ]
     has "aria=Use Bridge B" f `shouldEqual` true
     has "aria=Edit This Mac" f `shouldEqual` false
     has "aria=Delete This Mac" f `shouldEqual` false
     has "testid=board.profileAdd" f `shouldEqual` true
-    has "text=Relay (paste its code)" (settingsFacts (sheet ((view sh false) { profileForm = Just blank }))) `shouldEqual` true
-    let r = settingsFacts (sheet ((view sh false) { profileForm = Just (blank { mode = "relay" }) }))
-    has "testid=board.profilePairing" r `shouldEqual` true
-    let d = settingsFacts (sheet ((view sh false) { profileForm = Just (blank { mode = "direct" }) }))
+    -- This Mac has no address or relay rows; a bridge by address has no relay between; one through a relay names it
+    has "testid=board.profileAddress" f `shouldEqual` true
+    has "text=http://127.0.0.1:24632" f `shouldEqual` true
+    has "text=Paired · relay.example" f `shouldEqual` true
+    has "text=Not set" f `shouldEqual` true
+    has "text=Not paired" f `shouldEqual` true
+    -- one sheet: the pairing text, and an address only for a bridge reached directly; no token, no camera
+    let d = settingsFacts (sheet ((view sh false) { profileForm = Just addForm }))
     has "testid=board.profilePairing" d `shouldEqual` true
     has "testid=board.profileUrl" d `shouldEqual` true
     has "testid=board.profileToken" d `shouldEqual` false
+    has "testid=board.profileRelayToggle" d `shouldEqual` false
+    has "text=Pair" d `shouldEqual` true
+    formProblem sh addForm `shouldEqual` Just "Paste the pairing text from that Mac's board."
+    formProblem sh (addForm { pairing = "rhpair1:x" }) `shouldEqual` Nothing
+    map stringify (saveMessages sh (addForm { name = "Work", pairing = " rhpair1:x " })) `shouldEqual`
+      [ "{\"v\":1,\"op\":\"profile\",\"action\":\"addRelay\",\"id\":\"\",\"name\":\"Work\",\"url\":\"\",\"pairing\":\"rhpair1:x\"}" ]
+    map stringify (saveMessages sh (addForm { name = "B", url = "http://127.0.0.1:24632", pairing = "rhpair1:x", token = Just "never" })) `shouldEqual`
+      [ "{\"v\":1,\"op\":\"profile\",\"action\":\"addDirect\",\"id\":\"\",\"name\":\"B\",\"url\":\"http://127.0.0.1:24632\",\"pairing\":\"rhpair1:x\"}" ]
+    -- an edit there is the name; how it is reached is shown, not changed
+    let e = settingsFacts (sheet ((view sh false) { profileForm = Just { mode: "edit", id: "p1", name: "Bridge B", url: "http://127.0.0.1:24632", token: Nothing, pairing: "", relay: false, road: "" } }))
+    has "testid=board.profileName" e `shouldEqual` true
+    has "testid=board.profileUrl" e `shouldEqual` false
+    has "testid=board.profilePair" e `shouldEqual` false
     validPairing "rhpair1:AAAA:BBBB:https://r.example" `shouldEqual` true
     validPairing "hello" `shouldEqual` false
     stringify (profileMessage "addRelay" { id: "", name: "Work", url: "", token: Nothing, pairing: " rhpair1:x " }) `shouldEqual` "{\"v\":1,\"op\":\"profile\",\"action\":\"addRelay\",\"id\":\"\",\"name\":\"Work\",\"url\":\"\",\"pairing\":\"rhpair1:x\"}"

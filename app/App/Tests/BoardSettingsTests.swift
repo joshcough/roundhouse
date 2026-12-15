@@ -39,8 +39,13 @@ final class BoardSettingsTests: XCTestCase {
         XCTAssertEqual(BoardSettings.op(["v": 1, "op": "profile", "action": "addDirect", "name": " Home ", "url": "https://h.test:8787", "token": "t"]),
                        .addDirect(name: "Home", url: "https://h.test:8787", token: "t"))
         XCTAssertEqual(BoardSettings.op(["v": 1, "op": "profile", "action": "addRelay", "name": "Work"]), .addRelay(name: "Work"))
+        XCTAssertEqual(BoardSettings.op(["v": 1, "op": "profile", "action": "addRelay", "name": "Work", "url": ""]), .addRelay(name: "Work"))
+        XCTAssertEqual(BoardSettings.op(["v": 1, "op": "profile", "action": "addRelay", "name": "Home", "url": "http://192.168.1.20:8788", "token": "t"]),
+                       .addRelay(name: "Home", url: "http://192.168.1.20:8788", token: "t"), "to-do #837: an address and its token with the relay")
         XCTAssertEqual(BoardSettings.op(["v": 1, "op": "profile", "action": "edit", "id": id.uuidString, "name": "W", "url": ""]),
-                       .edit(id, name: "W", url: nil, token: nil), "no token typed: kept")
+                       .edit(id, name: "W", url: "", token: nil), "no token typed: kept; an empty address is said (to-do #837)")
+        XCTAssertEqual(BoardSettings.op(["v": 1, "op": "profile", "action": "edit", "id": id.uuidString, "name": "W"]),
+                       .edit(id, name: "W", url: nil, token: nil), "no address in the message: kept")
         XCTAssertEqual(BoardSettings.op(["v": 1, "op": "pref", "key": "notifications", "on": false]), .pref(key: "notifications", on: false))
         XCTAssertEqual(BoardSettings.op(["v": 1, "op": "admin", "action": "set", "key": "phoneRelay", "value": false]), .adminSet(key: "phoneRelay", value: .bool(false)))
         XCTAssertEqual(BoardSettings.op(["v": 1, "op": "admin", "action": "set", "key": "phoneRelayUrl", "value": NSNull()]), .adminSet(key: "phoneRelayUrl", value: .none))
@@ -59,6 +64,8 @@ final class BoardSettingsTests: XCTestCase {
         XCTAssertNil(BoardSettings.op(["v": 1, "op": "profile", "action": "addDirect", "name": "H", "url": "file:///etc/passwd"]))
         XCTAssertNil(BoardSettings.op(["v": 1, "op": "profile", "action": "addDirect", "name": "H", "url": "mac.local"]))
         XCTAssertNil(BoardSettings.op(["v": 1, "op": "profile", "action": "addRelay", "name": String(repeating: "n", count: 41)]))
+        XCTAssertNil(BoardSettings.op(["v": 1, "op": "profile", "action": "addRelay", "name": "H", "url": "mac.local"]))
+        XCTAssertNil(BoardSettings.op(["v": 1, "op": "profile", "action": "edit", "id": UUID().uuidString, "name": "H", "url": "mac.local"]))
         XCTAssertNil(BoardSettings.op(["v": 1, "op": "pref", "key": "bridgeToken", "on": true]), "only this device's switches")
         XCTAssertNil(BoardSettings.op(["v": 1, "op": "admin", "action": "set", "key": "phone relay", "value": true]))
         XCTAssertNil(BoardSettings.op(["v": 1, "op": "admin", "action": "set", "key": "phoneRelay", "value": ["x"]]))
@@ -206,6 +213,58 @@ final class BoardSettingsTests: XCTestCase {
         XCTAssertEqual(rows.first?["road"] as? String, "relay")
         _ = await h.handle(.edit(p.activeID, name: p.active.name, url: "http://192.168.254.184:8788", token: nil), send: send)
         XCTAssertEqual(p.active.mode, .relay, "a later address keeps the road he chose")
+    }
+
+    /// to-do #837 (msg #949): the card says what the relay is, the address can be taken away again (the profile is then
+    /// on its relay), and a profile with no pairing keeps the one way it has.
+    func testAPairedProfileSaysItsRelayAndCanLoseItsAddress() async throws {
+        let k = Data(repeating: 7, count: 32).base64EncodedString()
+        let json = #"{"relay":"https://relay.test","channel":{"key":"\#(k)","toPhone":"p","toBridge":"b","pid":"x"},"code":"A-1","deviceKey":"AQ==","approveKey":"Ag==","pairedAt":0}"#
+        let mem = MemLink(); mem.saved = try JSONDecoder().decode(PhoneLink.Stored.self, from: Data(json.utf8))
+        link = PhoneLink(store: mem, transport: { _ in NoRelay() })
+        defaults.set(true, forKey: "boardViaRelay"); defaults.set("relay", forKey: RoadMode.key)
+        let (h, p) = host()
+        var sent: [[String: Any]] = []
+        let send: ([String: Any]) -> Void = { sent.append($0) }
+        let state = await h.state()
+        let first = try XCTUnwrap(state["profiles"] as? [[String: Any]]).first
+        XCTAssertEqual(first?["relay"] as? String, "relay.test")
+        XCTAssertEqual(first?["demo"] as? Bool, false)
+        _ = await h.handle(.edit(p.activeID, name: p.active.name, url: "http://192.168.254.183:8788", token: nil), send: send)
+        XCTAssertEqual(p.active.mode, .auto)
+        let r = await h.handle(.edit(p.activeID, name: p.active.name, url: "", token: nil), send: send)
+        XCTAssertEqual(r, .reload, "the live profile's address went")
+        XCTAssertEqual(p.active.url, "")
+        XCTAssertEqual(p.active.mode, .relay, "the relay is all it has")
+        XCTAssertTrue(defaults.bool(forKey: "boardViaRelay"))
+        XCTAssertNil(defaults.string(forKey: BridgeProfiles.urlKey))
+    }
+
+    func testTheTestAnswerSaysWhichWayItCame() {
+        XCTAssertEqual(BoardSettings.answered("relay"), "The Mac answered through the relay.")
+        XCTAssertEqual(BoardSettings.answered("direct"), "The Mac answered at its address.")
+        XCTAssertEqual(BoardSettings.answered(""), "The Mac answered.")
+        XCTAssertEqual(BoardSettings.answered(nil), "The Mac answered.")
+    }
+
+    func testAnUnpairedProfileKeepsItsAddressAndAddTakesBoth() async throws {
+        let (h, p) = host()
+        var sent: [[String: Any]] = []
+        let send: ([String: Any]) -> Void = { sent.append($0) }
+        _ = await h.handle(.addDirect(name: "Home", url: "https://home.test:8787", token: "t"), send: send)
+        _ = await h.handle(.edit(p.activeID, name: "Home", url: "", token: nil), send: send)
+        XCTAssertEqual(p.active.url, "https://home.test:8787", "no relay pairing: the address is the one way to its Mac")
+        let state = await h.state()
+        let rows = try XCTUnwrap(state["profiles"] as? [[String: Any]])
+        XCTAssertEqual(rows.last?["relay"] as? String, "", "not paired")
+        // Add with an address and the relay together: a profile by address, then the camera
+        let r = await h.handle(.addRelay(name: "Cabin", url: "http://192.168.1.20:8788", token: "k"), send: send)
+        XCTAssertEqual(r, .scan)
+        XCTAssertEqual(p.active.name, "Cabin")
+        XCTAssertEqual(p.active.url, "http://192.168.1.20:8788")
+        XCTAssertEqual(p.active.token, "k")
+        XCTAssertFalse(p.active.viaRelay, "the scan given up: the address still works")
+        XCTAssertEqual(RoadMode.implied(viaRelay: false, paired: true, hasURL: true), .auto, "once the camera has paired it: Automatic")
     }
 
     /// With no relay pairing nothing can be signed here: a Bridge change is dropped, and the state says so.

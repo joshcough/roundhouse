@@ -50,8 +50,10 @@ import Utils.TextSize (TextSize, fromNativeStep, nativeStep)
 -- | One bridge the board can talk to. kind: "this" (the page's own bridge, a browser), "direct" (an address) or
 -- | "relay" (through the phone relay). summary: how it is reached, in his words ("Relay · ntfy.sh"). push: this profile's
 -- | notifications on this device (to-do #329), only from an app that keeps them (Nothing: no switch to show). road: the
--- | app's road for it (to-do #477: "auto", "direct" or "relay"; "" from a browser, which has none to choose).
-type Profile = { id :: String, name :: String, kind :: String, summary :: String, url :: String, hasToken :: Boolean, paired :: Boolean, push :: Maybe Boolean, road :: String }
+-- | app's road for it (to-do #477: "auto", "direct" or "relay"; "" from a browser, which has none to choose). relay: the
+-- | host of the relay it is paired through ("" when it has no relay pairing, or from an app that does not say).
+-- | demo: the app's demo profile (made-up rows, no Mac).
+type Profile = { id :: String, name :: String, kind :: String, summary :: String, url :: String, hasToken :: Boolean, paired :: Boolean, push :: Maybe Boolean, road :: String, relay :: String, demo :: Boolean }
 
 -- | One of this device's own switches (the app's: notifications, dictation), with its one grey line and, when the
 -- | system has something to say, a status line ("Off in iPhone Settings").
@@ -81,7 +83,7 @@ maxToken = 300
 browserShell :: Shell
 browserShell =
   { app: false
-  , profiles: [ { id: "this", name: "This Mac", kind: "this", summary: "The bridge that served this page", url: "", hasToken: false, paired: false, push: Nothing, road: "" } ]
+  , profiles: [ { id: "this", name: "This Mac", kind: "this", summary: "The bridge that served this page", url: "", hasToken: false, paired: false, push: Nothing, road: "", relay: "", demo: false } ]
   , active: "this"
   , prefs: []
   , admin: false
@@ -107,7 +109,7 @@ decodeShellEvent j = do
     id <- str q "id"
     name <- str q "name"
     let kind = strOr "direct" q "kind"
-    pure { id, name, kind: if kind == "relay" || kind == "this" then kind else "direct", summary: strOr "" q "summary", url: strOr "" q "url", hasToken: boolOr false q "hasToken", paired: boolOr false q "paired", push: bool q "push", road: roadOf (strOr "" q "road") }
+    pure { id, name, kind: if kind == "relay" || kind == "this" then kind else "direct", summary: strOr "" q "summary", url: strOr "" q "url", hasToken: boolOr false q "hasToken", paired: boolOr false q "paired", push: bool q "push", road: roadOf (strOr "" q "road"), relay: strOr "" q "relay", demo: boolOr false q "demo" }
   demoOf d = if d == "offered" || d == "live" then d else ""
   roadOf r = if r == "auto" || r == "direct" || r == "relay" then r else ""
   pref p = do
@@ -154,6 +156,8 @@ helloMessage = msg "shell" [ Tuple "action" (fromString "hello") ]
 
 -- | {v: 1, op: "profile", action, …}: switch | addDirect | addRelay | pair | edit | remove | test | demo (start the demo). Every text is cut to
 -- | its limit here, and checked again in the app. pairing: the pasted pairing text (a browser's addRelay / addDirect).
+-- | To-do #837: the app's addRelay takes an address and token too (a profile with both from the start), and an edit's
+-- | empty address takes a paired profile's address away.
 profileMessage :: String -> { id :: String, name :: String, url :: String, token :: Maybe String, pairing :: String } -> Json
 profileMessage action f = msg "profile"
   ( [ Tuple "action" (fromString action)

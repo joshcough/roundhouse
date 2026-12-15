@@ -485,7 +485,7 @@ struct BoardShellView: View {
     @State private var cards = false
     /// Allow or Deny pressed on a relay card's notification (to-do #337): the cards sheet opens on it and starts it.
     @State private var openCard: PushOpenCard?
-    /// The phone relay's sheet (RelayBoard): the camera that pairs a profile (the board's "Relay (scan QR)" and "Pair"),
+    /// The phone relay's sheet (RelayBoard): the camera that pairs a profile (the board's "Add and scan the code" and "Pair"),
     /// and Phone approvals.
     @State private var relay = false
     @ObservedObject private var link = RelayBoard.link

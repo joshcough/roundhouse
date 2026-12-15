@@ -107,17 +107,16 @@ data Action
   | AddonRemoveAsk (Maybe String)
   -- | Settings, Profiles and This device (to-do #352, Bridge.Types.Shell): in the app each goes to the app
   | ProfileUse String -- switch to that profile (the app reloads the board on its bridge)
-  | ProfileFormOpen String String -- a form's mode (choose | direct | relay | edit) and the profile it edits ("" to add)
-  | ProfileField String String -- name | url | token, as he types
+  | ProfileFormOpen String String -- the sheet's mode (add | edit) and the profile it edits ("" to add)
+  | ProfileField String String -- name | url | token | pairing as he types; relay ("on" or ""); road (auto | direct | relay)
   | ProfileSave
   | ProfileCancel
   | ProfileRemoveAsk String -- Delete asks in place ("" keeps it)
   | ProfileRemove String
-  | ProfilePair String -- a relay profile's Pair (again): the app's camera
+  | ProfilePair String -- the sheet's Pair (again): what the sheet holds is saved, then the app's camera
   | ProfileTest -- the live profile's Test: the app reads the bridge and says what it found
   | ProfileDemo -- Try the demo: the app starts its demo bridge and makes its profile live
   | ProfilePush String Boolean -- a profile's notifications on this device (to-do #329): the app tells that bridge
-  | ProfileRoad String String -- a profile's road (to-do #544): auto | direct | relay
   | PrefToggle String Boolean -- one of this device's switches
   | TextSizePick TextSize -- Settings' Text size (to-do #760)
   -- | Settings' tabs (to-do #761): pick one (kept on this device); open Settings on one (the header's connection chip)

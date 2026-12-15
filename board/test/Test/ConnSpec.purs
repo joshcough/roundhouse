@@ -11,7 +11,7 @@ import Test.Spec (Spec, describe, it)
 import Test.Spec.Assertions (shouldEqual)
 
 up :: ConnIn
-up = { failures: 0, lastOk: 1000.0, now: 4000.0, aiState: Just "live", aiText: Nothing, problem: Nothing, keyStale: false, native: false, down: false }
+up = { failures: 0, lastOk: 1000.0, now: 4000.0, aiState: Just "live", aiText: Nothing, problem: Nothing, keyStale: false, native: false, down: false, kept: false }
 
 -- | #141: the same, a minute and a half after the last good round (before that it is only "Reconnecting…": ReconnectSpec)
 away :: ConnIn
@@ -34,6 +34,10 @@ spec = describe "the header's one status light" do
     c.cls `shouldEqual` "bad"
     c.label `shouldEqual` "Bridge not answering (data from 1m ago)"
     (connState away { failures = 3, lastOk = 0.0 }).label `shouldEqual` "Bridge not answering"
+  it "says Updating… while the rows shown are the ones kept from last time and the first round is not back (to-do #766)" do
+    (connState up { lastOk = 0.0 }).label `shouldEqual` "Connecting…"
+    (connState up { lastOk = 0.0, kept = true }).label `shouldEqual` "Updating…"
+    (connState up { kept = true }).label `shouldEqual` ""
   it "says what is wrong when the bridge answers but refuses the board, never 'not answering' (iPad, 2026-12-11)" do
     let
       red c = do
@@ -69,6 +73,8 @@ spec = describe "the header's one status light" do
     roadWord { offline: false, road: "direct", host: "mac.tail1234.ts.net" } `shouldEqual` "Direct · VPN"
     roadWord { offline: false, road: "relay", host: "100.101.2.3" } `shouldEqual` "Relay"
     roadWord { offline: true, road: "relay", host: "" } `shouldEqual` "Offline"
+    roadWord { offline: false, road: "demo", host: "127.0.0.1" } `shouldEqual` "Demo"
+    roadWord { offline: true, road: "demo", host: "" } `shouldEqual` "Demo"
   it "knows a Tailscale or VPN address" do
     map vpnHost [ "100.64.0.1", "100.127.255.255", "MAC.tail1.TS.NET.", "[fd7a:115c:a1e0::1]" ] `shouldEqual` [ true, true, true, true ]
     map vpnHost [ "100.63.0.1", "100.128.0.1", "192.168.1.2", "localhost", "", "ts.net.example.com" ] `shouldEqual` [ false, false, false, false, false, false ]

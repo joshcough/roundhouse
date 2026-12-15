@@ -8,7 +8,10 @@ import Test.WrongSpec as Wrong
 import Test.PhoneSpec as Phone
 import Test.BridgeSettingsSpec as BridgeSettings
 import Test.ShellSpec as Shell
+import Test.TextSizeSpec as TextSize
+import Test.SettingsTabsSpec as SettingsTabs
 import Test.WorkFilterSpec as WorkFilter
+import Test.WorkCountsSpec as WorkCounts
 import Test.FinishedSearchSpec as FinishedSearch
 import Test.Batch2Spec as Batch2
 import Test.NoticeSpec as Notice
@@ -25,6 +28,7 @@ import Test.JiraSpec as Jira
 import Test.TodoDetailSpec as TodoDetail
 import Test.TodoPicturesSpec as TodoPictures
 import Test.TodoStepsSpec as TodoSteps
+import Test.TodoTurnSpec as TodoTurn
 import Test.TodoSourcesSpec as TodoSources
 import Test.TodoQuestionsSpec as TodoQuestions
 import Test.ShouldFixSpec as ShouldFix
@@ -46,7 +50,10 @@ import Test.TodoWorkSpec as TodoWork
 import Test.TodoEndedSpec as TodoEnded
 import Test.WorkTimesSpec as WorkTimes
 import Test.WatchersSpec as Watchers
+import Test.WatcherCardSpec as WatcherCard
+import Test.AddonsSpec as Addons
 import Test.RefsSpec as Refs
+import Test.LinksSpec as Links
 import Test.RowLinkSpec as RowLink
 import Test.NativeSpec as Native
 import Test.NativeChatSpec as NativeChat
@@ -66,6 +73,7 @@ main = runSpecAndExitProcess [ consoleReporter ] do
   TodoDetail.spec
   TodoPictures.spec
   TodoSteps.spec
+  TodoTurn.spec
   Brand.spec
   TodoSources.spec
   TodoQuestions.spec
@@ -75,7 +83,10 @@ main = runSpecAndExitProcess [ consoleReporter ] do
   Phone.spec
   BridgeSettings.spec
   Shell.spec
+  TextSize.spec
+  SettingsTabs.spec
   WorkFilter.spec
+  WorkCounts.spec
   FinishedSearch.spec
   Reactions.spec
   Lanes.spec
@@ -95,11 +106,14 @@ main = runSpecAndExitProcess [ consoleReporter ] do
   Reconnect.spec
   Jira.spec
   Shots.spec
+  Links.spec
   Refs.spec
   RowLink.spec
   CatchUp.spec
   WorkTimes.spec
   Watchers.spec
   Watchers.settingsSpec
+  WatcherCard.spec
+  Addons.spec
   Native.spec
   NativeChat.spec

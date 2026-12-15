@@ -140,9 +140,10 @@ final class DictationRefineTests: XCTestCase {
 
     // MARK: the refiner against a stub bridge
 
-    @MainActor private func refiner(_ t: TranscribeStub, _ d: UserDefaults = UserDefaults(suiteName: "refine-" + UUID().uuidString)!) -> DictationRefiner {
+    /// `onMac` false: the refiner acts as on an iPhone or iPad (`swift test` itself runs on a Mac).
+    @MainActor private func refiner(_ t: TranscribeStub, _ d: UserDefaults = UserDefaults(suiteName: "refine-" + UUID().uuidString)!, onMac: Bool = false) -> DictationRefiner {
         let c = BridgeConfig(baseURL: URL(string: "https://h.example/claude")!, sessionKey: "k")
-        return DictationRefiner(makeClient: { BridgeClient(config: c, transport: t) }, defaults: d)
+        return DictationRefiner(makeClient: { BridgeClient(config: c, transport: t) }, defaults: d, onMac: onMac)
     }
     private let clip = DictationClip(samples: [Int16](repeating: 0, count: 32_000))   // 2 s
 
@@ -170,16 +171,54 @@ final class DictationRefineTests: XCTestCase {
         XCTAssertFalse(r.begin(allowed: true), "a Mac without Whisper: no clip next time")
     }
 
-    @MainActor func testAHungMacFallsBackAndSaysSo() async {
+    /// #723: a Mac that hangs (asleep, off the network) leaves Apple's text and says nothing.
+    @MainActor func testAHungMacFallsBackSilently() async {
         let t = TranscribeStub(); t.hang = true
         let r = refiner(t)
+        var got: String?
+        r.onText = { _, s in got = s }
         r.begin(allowed: true)
         let short = DictationClip(samples: [Int16](repeating: 0, count: 8_000))   // 0.5 s: wait = 5.075 s
         let t0 = Date()
         r.submit(clip: short, apple: "x", words: [], app: "chat")
         for _ in 0..<800 where r.phase == .refining { try? await Task.sleep(nanoseconds: 10_000_000) }
-        XCTAssertEqual(r.phase, .fellBack)
+        XCTAssertEqual(r.phase, .idle, "no 'didn't answer' line")
+        XCTAssertNil(got, "Apple's text stays")
         XCTAssertLessThan(Date().timeIntervalSince(t0), DictationRefine.wait(seconds: 0.5) + 1.5)
+    }
+
+    /// #723: an unreachable Mac (connection refused) is the same: Apple's text, no line, and the next Speak still tries.
+    @MainActor func testAnUnreachableMacFallsBackSilently() async {
+        let d = UserDefaults(suiteName: "refine-" + UUID().uuidString)!
+        let c = BridgeConfig(baseURL: URL(string: "http://127.0.0.1:9")!, sessionKey: "k")
+        let r = DictationRefiner(makeClient: { BridgeClient(config: c) }, defaults: d, onMac: false)
+        var got: String?
+        r.onText = { _, s in got = s }
+        XCTAssertTrue(r.begin(allowed: true), "on an iPad a clip is recorded")
+        r.submit(clip: clip, apple: "x", words: [], app: "chat")
+        for _ in 0..<800 where r.phase == .refining { try? await Task.sleep(nanoseconds: 10_000_000) }
+        XCTAssertEqual(r.phase, .idle)
+        XCTAssertNil(got)
+        XCTAssertTrue(r.begin(allowed: true), "unreachable is not 'no Whisper': the next Speak tries again")
+    }
+
+    /// #723: on a Mac (Superwhisper there) nothing is recorded or uploaded, whatever the host and the setting say.
+    @MainActor func testOnAMacNothingIsRecordedOrUploaded() async {
+        let t = TranscribeStub(), r = refiner(t, onMac: true)
+        XCTAssertFalse(r.begin(allowed: true))
+        r.submit(clip: clip, apple: "x", words: [], app: "chat")
+        XCTAssertFalse(r.refining)
+        try? await Task.sleep(nanoseconds: 50_000_000)
+        XCTAssertTrue(t.bodies.isEmpty)
+    }
+
+    /// #723: on an iPhone or iPad every app's Speak uses the Mac unless its host says no; this test run itself is on a Mac.
+    @MainActor func testEveryHostUsesTheMacByDefaultAndTheMacItselfNever() {
+        let host = FakeHost()
+        XCTAssertTrue(host.dictationUsesMac, "a host that says nothing gets the Mac's pass")
+        #if os(macOS)
+        XCTAssertTrue(DictationRefine.runsOnMac)
+        #endif
     }
 
     @MainActor func testTheSettingOffOrTheHostNotAskingRecordsNothing() {
@@ -221,7 +260,7 @@ final class DictationRefineTests: XCTestCase {
         let t = TranscribeStub(); t.delay = 0.3
         let c = BridgeConfig(baseURL: URL(string: "https://h.example/claude")!, sessionKey: "app-a")
         let m = AIWindowModel(host: FakeHost(), sessionKey: "app-a", config: { c }, transport: t, directory: tmpDir(),
-                              defaults: UserDefaults(suiteName: "refine-" + UUID().uuidString)!)
+                              defaults: UserDefaults(suiteName: "refine-" + UUID().uuidString)!, onMac: false)
         m.selectTab(.terminal)
         await m.monitor.tick()
         m.draft = "open fred works"

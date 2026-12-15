@@ -262,7 +262,7 @@ export function agentsLoad(file) {
     const j = JSON.parse(fs.readFileSync(file, "utf8"));
     if (j && Array.isArray(j.agents)) {
       for (const a of j.agents) if (finished(a) && !a.finishedAt) a.finishedAt = finishTime(a); // backfill (#1644)
-      return {last: +j.last || 0, agents: j.agents, young: Array.isArray(j.young) ? j.young : [], spawns: Array.isArray(j.spawns) ? j.spawns : [], made: Array.isArray(j.made) ? j.made : [], archived: +j.archived || 0, ...(j.sessions && typeof j.sessions === "object" && !Array.isArray(j.sessions) ? {sessions: j.sessions} : {}), ...(j.ownerEnded && typeof j.ownerEnded === "object" && !Array.isArray(j.ownerEnded) ? {ownerEnded: j.ownerEnded} : {}), ...(j.jobsEnded && typeof j.jobsEnded === "object" && !Array.isArray(j.jobsEnded) ? {jobsEnded: j.jobsEnded} : {})};
+      return {last: +j.last || 0, agents: j.agents, young: Array.isArray(j.young) ? j.young : [], spawns: Array.isArray(j.spawns) ? j.spawns : [], made: Array.isArray(j.made) ? j.made : [], archived: +j.archived || 0, ...(j.sessions && typeof j.sessions === "object" && !Array.isArray(j.sessions) ? {sessions: j.sessions} : {}), ...(j.ownerEnded && typeof j.ownerEnded === "object" && !Array.isArray(j.ownerEnded) ? {ownerEnded: j.ownerEnded} : {}), ...(j.jobsEnded && typeof j.jobsEnded === "object" && !Array.isArray(j.jobsEnded) ? {jobsEnded: j.jobsEnded} : {}), ...(Array.isArray(j.calls) ? {calls: j.calls} : {})};
     }
   } catch (err) { /* none yet */ }
   return {last: 0, agents: [], young: [], spawns: [], made: [], archived: 0};
@@ -315,7 +315,7 @@ function jobsEndedAdd(box, pairs) {
   return true;
 }
 const jobEndedBefore = (box, id) => !!(box.jobsEnded && Object.hasOwn(box.jobsEnded, id));
-const ensure = box => { box.young = box.young || []; box.spawns = box.spawns || []; box.made = box.made || []; return box; };
+const ensure = box => { box.young = box.young || []; box.spawns = box.spawns || []; box.made = box.made || []; box.calls = box.calls || []; return box; };
 
 // Running, waiting and paused first (the newest start first), then the finished ones, the newest finish first (#1644).
 const live = a => a.state === "running" || a.state === "waiting" || a.state === "paused" || a.state === "queued";
@@ -540,10 +540,10 @@ export function agentsApply(box, body, now = Date.now()) {
   if (!body || typeof body !== "object") throw new AgentError("an agent event needs a JSON object");
   const event = body.event == null ? "upsert" : String(body.event);
   const wantsPlace = (event === "step" || event === "steps") && !body.id && body.worktree != null;
-  const bySelf = (event === "step" || event === "steps") && !body.id && ID_RE.test(String(body.agentId || "")) ? selfRow(box, String(body.agentId)) : null; // --self: the calling agent's own row first (to-do #439)
-  let byPlace = bySelf || (wantsPlace ? placeRow(box, body.worktree) : null); // a worker ticks from its worktree (to-do #301)
-  if (wantsPlace && !byPlace && event === "step") byPlace = hookTickRow(box, Number(body.n), body.undo === true, now); // the hook already ticked it for this very command (to-do #400)
-  if (wantsPlace && !byPlace && event === "step") throw new AgentError((body.agentId ? "no live row for agent " + String(body.agentId).slice(0, 64) + " and " : "") + "no live agent row has the worktree " + String(body.worktree).slice(0, 200) + " (from a worker: the hook ticks it by agent; else pass the row id: --agent-step <id> " + String(body.n).slice(0, 4) + ")", 404);
+  if ((event === "step" || event === "steps") && !body.id && body.self === true) throw new AgentError("--self is resolved first (agentsSelf): this event needs the row id it answered");
+  let byPlace = wantsPlace ? placeRow(box, body.worktree) : null; // a worker ticks from its worktree (to-do #301)
+  if (wantsPlace && !byPlace && event === "step") byPlace = callRow(box, body, now); // no row has that folder: the one agent whose own hook reported this very call (to-do #400; by session, used once: to-do #737)
+  if (wantsPlace && !byPlace && event === "step") throw new AgentError("no live agent row has the worktree " + String(body.worktree).slice(0, 200) + " (from a worker: --agent-step --self " + String(body.n).slice(0, 4) + "; else pass the row id: --agent-step <id> " + String(body.n).slice(0, 4) + ")", 404);
   const id = byPlace ? byPlace.id : cleanId(body.id);
   if (!id && wantsPlace) throw new AgentError("no live agent row has the worktree " + String(body.worktree).slice(0, 200), 404);
   if (!id) throw new AgentError("an agent event needs an id");
@@ -727,9 +727,78 @@ function placeRow(box, dir) {
 // A worker's own Bash, from the hook's activity event (to-do #400): `place` {worktree, branch?} from a `git worktree
 // add` (the row's place when it has none, else one more path for placeRow) and `step` {n, undo?, path?} from its own
 // --agent-step: the hook knows the agent, so its row is ticked whatever path it named, unless that path is another live
-// row's worktree (then the CLI's own request decides). The tick is remembered (hookTick) so the CLI's request for the
-// same step finds this row even when its path matches none. Answers whether the row changed.
+// row's worktree (then the CLI's own request decides; never for --self, which names no path). Answers whether the row
+// or the calls changed.
+// The calls (to-do #737): a worker's Bash has no agent id of its own, but the hook that ran just before it has. Each
+// --agent-step / --agent-steps the hook sees in a worker's Bash is noted here {agentId, session, kind, n, undo, at}, and
+// the CLI's own request (which knows only its session) is matched to it: one agent made that call -> its row, and the
+// note is used up; none -> refused; several -> never a guess (agentsSelf). Kept AGENT_HOOK_TICK_MS (a tick at the end of a
+// long command); a steps list, which the hook cannot apply itself, only AGENT_CALL_STEPS_MS.
 export const AGENT_HOOK_TICK_MS = 2 * 60 * 1000;
+export const AGENT_CALL_STEPS_MS = 20 * 1000;
+const AGENT_CALLS_MAX = 60;
+const callLife = c => c.kind === "steps" ? AGENT_CALL_STEPS_MS : AGENT_HOOK_TICK_MS;
+const sameCall = (c, x) => c.kind === x.kind && (c.kind === "steps" || (c.n === x.n && !!c.undo === !!x.undo));
+function callNote(box, c, now) {
+  if (!ID_RE.test(c.agentId) || !ID_RE.test(c.session)) return false;
+  box.calls = (box.calls || []).filter(x => now - x.at < callLife(x) && now >= x.at && !(x.agentId === c.agentId && sameCall(x, c)));
+  box.calls.push({...c, at: now});
+  box.calls = box.calls.slice(-AGENT_CALLS_MAX);
+  return true;
+}
+// The noted calls a CLI request could be: same session, same call, still fresh. One per agent.
+function callsFor(box, body, now) {
+  const session = String(body.session == null ? "" : body.session);
+  if (!ID_RE.test(session)) return [];
+  const want = {kind: body.event === "steps" ? "steps" : "step", n: Number(body.n), undo: body.undo === true};
+  return (box.calls || []).filter(c => c.session === session && sameCall(c, want) && now - c.at < callLife(c) && now >= c.at);
+}
+const callUse = (box, c) => { box.calls = (box.calls || []).filter(x => x !== c); };
+// A path that no row has (--agent-step . 2 from a folder outside every worktree): the one agent whose hook noted this call.
+function callRow(box, body, now) {
+  const cs = callsFor(box, body, now);
+  if (cs.length !== 1) return null;
+  const row = selfRow(box, cs[0].agentId);
+  if (row) callUse(box, cs[0]);
+  return row;
+}
+// --self (to-do #737): the row of the agent that runs this command, or a refusal. Never a guess: not the folder (a
+// worker's cwd is its session's), not the row the hook ticked last (that ticked another worker's steps on 2026-12-15).
+//   an agent id from the environment (Claude Code sets none today)   -> that agent's live row
+//   one agent's hook noted this call in this session                 -> its live row (the note is used up)
+//   several did (two workers ticking the same step at once)          -> {note}: nothing to change when each of their rows
+//                                                                       already shows the step as asked (the hook ticked
+//                                                                       them); else refused
+//   none                                                             -> refused
+// Answers {id} (the row to apply the event to) or {note} (say it, change nothing). Throws AgentError to refuse.
+export function agentsSelf(box, body, now = Date.now()) {
+  ensure(box);
+  const event = String(body && body.event), n = Number(body && body.n), undo = !!(body && body.undo === true);
+  if (event !== "step" && event !== "steps") throw new AgentError("--self goes with --agent-step and --agent-steps only");
+  const again = event === "step" ? "--agent-step <id> " + String(body.n).slice(0, 4) + (undo ? " --undo" : "") : "--agent-steps <id> \"<step>\"...";
+  const env = body.agentId == null ? "" : String(body.agentId);
+  if (env) {
+    const row = ID_RE.test(env) ? selfRow(box, env) : null;
+    if (!row) throw new AgentError("--self: no live row for agent " + env.slice(0, 64) + "; nothing was changed", 404);
+    return {id: row.id};
+  }
+  if (!ID_RE.test(String(body.session == null ? "" : body.session))) throw new AgentError("--self works only in a worker's own Bash (no CLAUDE_CODE_SESSION_ID here); nothing was changed. Pass the row id: " + again, 409);
+  const cs = callsFor(box, body, now);
+  if (!cs.length) throw new AgentError("--self cannot tell which agent is calling: the hook noted no such call by a worker of this session, so nothing was changed (never a guess). Only a worker's own Bash can use --self, as a plain command (node <path>/bridge.mjs " + (event === "step" ? "--agent-step --self " + String(body.n).slice(0, 4) : "--agent-steps --self ...") + "). Run it once more; if it is refused again, skip it and say so in your report (or pass the row id: " + again + ")", 409);
+  if (cs.length === 1) {
+    const row = selfRow(box, cs[0].agentId);
+    callUse(box, cs[0]);
+    if (!row) throw new AgentError("--self: no live row for agent " + cs[0].agentId + " (its row is finished or was never listed); nothing was changed", 404);
+    return {id: row.id};
+  }
+  const rows = cs.map(c => selfRow(box, c.agentId));
+  const asAsked = a => !!(a && a.steps && n >= 1 && n <= a.steps.length && !!a.steps[n - 1].at === !undo);
+  if (event === "step" && rows.every(asAsked)) {
+    callUse(box, cs.slice().sort((p, q) => p.at - q.at)[0]); // one of them was this request
+    return {note: "step " + n + (undo ? " is unticked" : " is ticked") + " on your row (" + cs.length + " workers made this call at the same moment; the hook already did each one's own)"};
+  }
+  throw new AgentError("--self cannot tell which agent is calling: " + cs.length + " workers of this session made this same call at the same moment, so nothing was changed (never a guess). Run it again in a few seconds", 409);
+}
 function actPlaceStep(box, a, ev, now) {
   let changed = false;
   const pl = ev.place && typeof ev.place === "object" ? ev.place : null;
@@ -740,29 +809,26 @@ function actPlaceStep(box, a, ev, now) {
   }
   const st = ev.step && typeof ev.step === "object" ? ev.step : null;
   const n = st ? Number(st.n) : 0;
-  if (st && Number.isInteger(n) && n >= 1 && !a.task) {
-    const p = cleanWt(st.path), other = p ? placeRow(box, p) : null;
+  const me = String(ev.agentId == null ? "" : ev.agentId), session = ID_RE.test(String(ev.session || "")) ? String(ev.session) : String(a.session || "");
+  if (st && Number.isInteger(n) && n >= 1 && n <= STEPS_MAX && !a.task) {
+    const self = st.self === true; // --self names no path: the cwd it ran in says nothing about whose row it is
+    const p = cleanWt(st.path), other = !self && p ? placeRow(box, p) : null;
     if (!(other && other !== a && other.id !== a.id) && a.steps && n <= a.steps.length) {
       const s = a.steps[n - 1];
       if (st.undo === true) { if (s.at) { delete s.at; changed = true; } } else if (!s.at) { s.at = now; changed = true; }
-      a.hookTick = {n, at: now, ...(st.undo === true ? {undo: true} : {})};
-      if (p && !(a.worktree && under(p, a.worktree.replace(/\/+$/, ""))) && linkedWorktree(p)) changed = addAlt(a, p) || changed; // learned: the CLI's own request will match too (only a linked worktree's top: never a cwd like ~/dev)
+      if (!self && p && !(a.worktree && under(p, a.worktree.replace(/\/+$/, ""))) && linkedWorktree(p)) changed = addAlt(a, p) || changed; // learned: the CLI's own request will match too (only a linked worktree's top: never a cwd like ~/dev)
       a.lastAt = Math.max(+a.lastAt || 0, now); delete a.quietAt;
     }
+    changed = callNote(box, {agentId: me, session, kind: "step", n, ...(st.undo === true ? {undo: true} : {})}, now) || changed;
   }
+  if (ev.stepsSelf === true && !a.task) changed = callNote(box, {agentId: me, session, kind: "steps"}, now) || changed; // --agent-steps --self: only who calls (the CLI sends the list)
   return changed;
 }
-// The live row of Claude agent `agentId` (to-do #439: --agent-step --self, read from the transcripts by the CLI): its
+// The live row of Claude agent `agentId` (--self: agentsSelf): its
 // automatic row or the hand-made row that took it (aka). Never a job row. null for none.
 function selfRow(box, agentId) {
   const a = autoFind(box, agentId) || box.agents.find(x => x.id === agentId);
   return a && !a.task && sameRun(a) ? handFind(box, a.id) || a : null;
-}
-// The row the hook just ticked step n on (hookTick within AGENT_HOOK_TICK_MS): the one the CLI's request means when its
-// path matches no row. null when none, or when two rows could be it.
-function hookTickRow(box, n, undo, now) {
-  const rows = [...box.agents, ...box.young].filter(a => a.hookTick && a.hookTick.n === n && !!a.hookTick.undo === !!undo && now - (+a.hookTick.at || 0) < AGENT_HOOK_TICK_MS);
-  return rows.length === 1 ? handFind(box, rows[0].id) || rows[0] : null;
 }
 // The row a to-do wait names (#1953): by `aka` (the Claude agent id a hand-made row took) or its own id, listed or young.
 // Reads only: nothing moves, nothing is listed.
@@ -854,7 +920,59 @@ function lifeOf(box, a, facts) {
 }
 // A job's last sign of life: its start, or the last time its output's last lines changed (task.outAt, agentsTasksPoll);
 // a row from before outAt existed takes its output file's time.
-export const jobLife = a => Math.max(+a.startedAt || 0, a.task ? (a.task.outAt != null ? +a.task.outAt || 0 : +a.task.mtime || 0) : 0);
+export const jobOutLife = a => Math.max(+a.startedAt || 0, a.task ? (a.task.outAt != null ? +a.task.outAt || 0 : +a.task.mtime || 0) : 0);
+// Busy (to-do #750, msg #887: an xcodebuild test run that wrote to its own log showed "Stuck: no output since it started,
+// 28m"): a job that prints nothing but whose processes use the CPU, or write to files of their own, is at work. The
+// reconcile marks it (task.busyAt, from the server's one ps a pass: jobBusy below); the mark counts as a sign of life,
+// so the job is stuck only AGENT_STUCK_MS after both its last new output and its last busy mark. While the mark is
+// fresh (AGENT_BUSY_FRESH_MS) a job with no new output for AGENT_STUCK_MS reads "Running · quiet {last}" under Working.
+export const AGENT_BUSY_FRESH_MS = 2 * 60 * 1000;
+export const AGENT_BUSY_CPU = 0.01; // CPU seconds per second of wall time, summed over the job's processes: under it is idle (a sleep loop)
+export const jobLife = a => Math.max(jobOutLife(a), a.task ? +a.task.busyAt || 0 : 0);
+const jobBusyNow = (a, now) => !!(a && a.task && +a.task.busyAt > 0 && now - +a.task.busyAt < AGENT_BUSY_FRESH_MS);
+// Since when a busy job has been quiet (its last new output, else its start), or 0: not busy now, or not quiet that long.
+export function jobQuietSince(a, now = Date.now()) {
+  if (!a || !a.task || !sameRun(a) || a.task.service || a.task.type === "monitor" || !jobBusyNow(a, now)) return 0;
+  const out = jobOutLife(a);
+  return out && now - out >= AGENT_STUCK_MS ? out : 0;
+}
+// A job that waits on something outside (a CI run, another job) polls: its CPU says nothing (to-do #405 stays as it was).
+const jobWaits = a => !!(a.task && (waitKeyOf(a.task.cmd) || /^(?:Wait|Poll|Block)/i.test(String(a.label || ""))));
+// ps -axo pid=,ppid=,time= as Map pid → {ppid, cpu (seconds)}. time: macOS "12:34.56", Linux "[D-]HH:MM:SS".
+export function psParse(text) {
+  const m = new Map();
+  for (const l of String(text || "").split("\n")) {
+    const x = /^\s*(\d+)\s+(\d+)\s+(?:(\d+)-)?([\d:.]+)\s*$/.exec(l);
+    if (!x) continue;
+    let cpu = 0; for (const p of x[4].split(":")) cpu = cpu * 60 + (+p || 0);
+    m.set(+x[1], {ppid: +x[2], cpu: cpu + (+x[3] || 0) * 86400});
+  }
+  return m;
+}
+// Each key's processes: its roots and all their descendants, Map key → Map pid → cpu. procs: psParse's; roots: Map key →
+// [pid]. One index of children for all keys; at most 500 processes a key.
+export function procTrees(procs, roots) {
+  const kids = new Map();
+  for (const [pid, p] of procs) { if (!kids.has(p.ppid)) kids.set(p.ppid, []); kids.get(p.ppid).push(pid); }
+  const out = new Map();
+  for (const [key, pids] of roots) {
+    const tree = new Map(), todo = [...pids];
+    while (todo.length && tree.size < 500) { const pid = todo.pop(); if (tree.has(pid) || !procs.has(pid)) continue; tree.set(pid, procs.get(pid).cpu); for (const k of kids.get(pid) || []) todo.push(k); }
+    out.set(key, tree);
+  }
+  return out;
+}
+// Did a job work between two samples {at, cpu: Map pid → seconds, sizes: Map file → bytes}? true: its processes (those
+// in both samples: a short-lived child of a poll loop is in one) used AGENT_BUSY_CPU of the time between, or a file one
+// of them writes grew. false: neither. null: no earlier sample, or no process known.
+export function jobBusy(prev, cur) {
+  if (!prev || !cur || !cur.cpu || !cur.cpu.size || !(cur.at > prev.at)) return null;
+  let used = 0;
+  for (const [pid, c] of cur.cpu) if (prev.cpu && prev.cpu.has(pid)) used += Math.max(0, c - prev.cpu.get(pid));
+  if (used >= AGENT_BUSY_CPU * (cur.at - prev.at) / 1000) return true;
+  if (cur.sizes && prev.sizes) for (const [file, n] of cur.sizes) if (prev.sizes.has(file) && n > prev.sizes.get(file)) return true;
+  return false;
+}
 // What a stuck row last did, one short line: an agent's own last step (its hand status, else the hook's last tool call
 // description), a job's last output line. Display only.
 export function stuckWhat(a) {
@@ -863,8 +981,8 @@ export function stuckWhat(a) {
   return t && t !== "Started" ? clip(t, 80) : "nothing since it started";
 }
 // The stuck facts of a live row at `now`, or null: {what, since}. An agent: its silent stall (agentsStalls stores it). A
-// job: AGENT_STUCK_MS with no new output, unless it is a service or a Monitor (they are quiet by design) or he tapped
-// Seen since its last output.
+// job: AGENT_STUCK_MS with no new output and no busy mark (jobLife), unless it is a service or a Monitor (they are quiet
+// by design) or he tapped Seen since.
 export function agentStuck(a, now = Date.now()) {
   if (!a || !sameRun(a)) return null;
   if (!a.task) return a.stall && a.stall.reason === "silent" ? {what: stuckWhat(a), since: +a.stall.since || 0} : null;
@@ -1006,15 +1124,27 @@ function autoEvent(box, ev, now) {
     while (box.young.length > AGENTS_YOUNG_MAX) box.young.shift();
     return row;
   };
-  const fromSpawn = (row, s) => {
+  // The spawn's note on its agent's row. Exact (the default): the note is this agent's for sure (its tool use id, or the
+  // only note it could be). A guess (to-do #737: a start with two notes it could be; only the launch result or the
+  // agent's own tool call names the spawn): the label, model and brief for the screen until the exact one replaces them,
+  // never its steps, to-dos or place (a row ran with another worker's steps), and the note stays free for its agent.
+  const fromSpawn = (row, s, guess = false) => {
     if (!s) return;
-    s.claimedBy = agentId; row.toolUseId = s.toolUseId;
-    const own = row.auto && !row.touched; // a hand-made (linked) or touched row keeps what it was given
+    const moved = !guess && (row.spawnGuess || (row.toolUseId && row.toolUseId !== s.toolUseId)); // it showed another spawn's note until now
+    if (guess) { if (row.toolUseId || row.spawnGuess) return; row.spawnGuess = s.toolUseId; }
+    else {
+      if (moved) for (const x of box.spawns) if (x !== s && x.claimedBy === agentId) delete x.claimedBy;
+      if (moved && row.steps && row.steps.every(x => !x.at) && !row.touched) delete row.steps; // the other note's list, never ticked
+      if (moved && !row.touched) delete row.todoIds;
+      delete row.spawnGuess; s.claimedBy = agentId; row.toolUseId = s.toolUseId;
+    }
+    const own = (row.auto && !row.touched) || !!moved; // a hand-made (linked) or touched row keeps what it was given
     if (s.label && row.auto && !row.handLabel) row.label = s.label;
     if (s.model && !row.resolved && (own || !row.model)) row.model = s.model;
     if (s.brief && (own || !row.brief)) row.brief = s.brief;
     if (s.parent) row.parent = s.parent;
     if (!row.session) row.session = s.session;
+    if (guess) return;
     if (s.place && s.place.alts) for (const p of s.place.alts) addAlt(row, p); // every path the brief's Worktree line named (to-do #400)
     if (s.place) setPlace(row, s.place); // never over a place set by hand, nor after --worktree none (placeOff)
     if (s.todos && !row.todoIds) row.todoIds = s.todos; // the to-do rows it works on: server.mjs marks them started
@@ -1028,7 +1158,9 @@ function autoEvent(box, ev, now) {
       if (!a) return {changed: false};
       if (session) a.session = session;
       const app = cleanId(ev.app); if (app) a.app = app;
-      fromSpawn(a, box.spawns.filter(s => !s.claimedBy && s.session === session && s.agentType === (agentType || "general-purpose") && now - s.at < AGENT_SPAWN_MS).sort((p, q) => p.at - q.at)[0]);
+      const exact = ID_RE.test(String(ev.toolUseId || "")) ? box.spawns.find(s => s.toolUseId === String(ev.toolUseId) && (!s.claimedBy || s.claimedBy === agentId)) : null;
+      const notes = exact ? [exact] : box.spawns.filter(s => !s.claimedBy && s.session === session && s.agentType === (agentType || "general-purpose") && now - s.at < AGENT_SPAWN_MS).sort((p, q) => p.at - q.at);
+      fromSpawn(a, notes[0], notes.length > 1); // two it could be: a guess for the screen only
     }
     a.turns = (+a.turns || 0) + 1;
     // a finished row is never reopened by a SubagentStart alone (to-do #187: a TaskStop after --agent-done sent one, and the
@@ -1082,7 +1214,9 @@ function autoEvent(box, ev, now) {
     return touch(a);
   }
   if (event === "activity") {
-    const learned = actPlaceStep(box, a, ev, now); // its own `git worktree add` and --agent-step (to-do #400)
+    const mine = ID_RE.test(String(ev.toolUseId || "")) && a.toolUseId !== String(ev.toolUseId) && (a.auto || a.aka) ? box.spawns.find(s => s.toolUseId === String(ev.toolUseId) && (!s.claimedBy || s.claimedBy === agentId)) : null;
+    if (mine) fromSpawn(a, mine); // the hook read which spawn made this agent (to-do #737): the row takes that note, whatever its start took
+    const learned = actPlaceStep(box, a, ev, now) || !!mine; // its own `git worktree add` and --agent-step (to-do #400)
     const what = cleanText(ev.what, 300, true) || "Working";
     const revive = a.state === "waiting" || (finished(a) && a.stateBy !== "hand" && a.stateBy !== "board");
     const ciNew = ev.ci === true && !a.ciAt; // the hook saw a push, a PR or a CI wait (to-do #324): the steps-done line names it
@@ -1384,6 +1518,7 @@ export function agentsSweep(box, now = Date.now()) {
     const s = agentShow(a, now), watch = s.group !== "finished" && (s.kind === "stopped-early" || s.kind === "quiet" || s.kind === "long" || (s.kind === "stalled" && !!a.task)); // time alone moves these
     if (a.grp && s.group === "finished") { a.rev = ++box.last; changed = true; }
     if (watch ? a.grp !== s.group : a.grp != null) { if (watch) a.grp = s.group; else delete a.grp; if (a.task) a.rev = ++box.last; changed = true; } // a job crossing its usual time moves group by time alone: the board must hear it
+    if (a.task && sameRun(a)) { const bq = !!jobQuietSince(a, now) && s.kind === "working"; if (bq !== !!a.task.bq) { if (bq) a.task.bq = true; else delete a.task.bq; a.rev = ++box.last; changed = true; } } // "Running · quiet" comes and goes by the busy mark and by time: the board must hear it
     const tq = sameRun(a) ? (ticksLate(a, now) ? 1 : 0) | (activityQuiet(a, now) ? 2 : 0) : 0; // time alone turns "Step 1 of 5" into "Working · active … · step 1 of 5 checked off 12m ago", or "active" into "quiet for": the board must hear it
     if (tq !== (+a.tq || 0)) { if (tq) a.tq = tq; else delete a.tq; a.rev = ++box.last; changed = true; }
     const r = rankHold(a, s, now);
@@ -1536,7 +1671,8 @@ export function claudeDirs() {
   return names.map(n => path.join(h, n));
 }
 // One pass. facts: {held: out path => true | false | null (some process holds it open / none does / unknown: not
-// checked or lsof failed), sessionAlive: session => true | false | null}. Unknown never ends a row; a miss ends it only
+// checked or lsof failed), busy: out path => true | false | null (jobBusy: the processes holding it used the CPU or
+// wrote to their own files since the last pass), sessionAlive: session => true | false | null}. Unknown never ends a row; a miss ends it only
 // on its AGENT_RECONCILE_MISSES-th pass in a row (a.rc, store-only). Answers {changed (save), ended: [{id, why}]}.
 export function agentsReconcile(box, facts, now = Date.now()) {
   ensure(box);
@@ -1562,6 +1698,7 @@ export function agentsReconcile(box, facts, now = Date.now()) {
         continue;
       }
     }
+    if (a.task && !jobWaits(a) && ask("busy", a.task.out) === true) { a.task.busyAt = now; changed = true; } // at work, whatever it prints (to-do #750)
     if (a.task && ask("held", a.task.out) === true) { a.task.held = true; a.task.heldAt = now; changed = true; if (a.rc) delete a.rc; continue; } // a live writer: running, whatever its session or its quiet output; heldAt: the 6 h rule spares it (review F3)
     if (now - (+a.startedAt || now) < AGENT_RECONCILE_GRACE_MS) continue;
     const sess = alive(a.session);
@@ -1661,7 +1798,7 @@ function waitOf(box, a, seen = new Set()) {
 }
 const shown = (a, now = Date.now(), box = null) => {
   const v = {...a};
-  for (const k of ["hb", "bg", "resolved", "stopBy", "act", "statusAt", "toolUseId", "session", "handReport", "stateBy", "unlisted", "dirty", "grp", "rk", "changeOff", "placeOff", "placeAuto", "wtAlt", "hookTick", "task", "rc", "wrongTodo", "resultNew", "okBy", "todoIds", "wt", "ciAt", "tq"]) delete v[k];
+  for (const k of ["hb", "bg", "resolved", "stopBy", "act", "statusAt", "toolUseId", "session", "handReport", "stateBy", "unlisted", "dirty", "grp", "rk", "changeOff", "placeOff", "placeAuto", "wtAlt", "hookTick", "spawnGuess", "task", "rc", "wrongTodo", "resultNew", "okBy", "todoIds", "wt", "ciAt", "tq"]) delete v[k];
   if (a.wt && a.wt.state === "kept" && a.wt.note) v.worktreeNote = a.wt.note; // "worktree <path> kept: unpushed work" (to-do #133) // session ids stay on the Mac (F9)
   if (Array.isArray(a.steps)) v.steps = a.steps.map(x => ({text: x.text, done: !!x.at, ...(!x.at && a.state === "done" ? {missed: true} : {})})); // to-do #301: data, never the tick times; missed: the row is done and this step was never ticked (msgs #761-#762: "not reported")
   if (tickAt(a)) v.tickAt = tickAt(a); // the newest tick only: the {tick} token (to-do #313)
@@ -1678,6 +1815,7 @@ const shown = (a, now = Date.now(), box = null) => {
   v.show = agentShow(a, now);
   v.actions = agentActions(a, v.show);
   if (v.show.kind === "stalled" && v.show.group === "look" && !(a.stall && a.stall.reason === "waiting-permission")) { const st = agentStuck(a, now); if (st && st.since) v.lastAt = st.since; } // the line's {last}: how long it has been stuck
+  if (a.task && v.show.kind === "working") { const q = jobQuietSince(a, now); if (q) { v.lastAt = q; v.quietSince = q; } } // at work but printing nothing: "quiet 28m" counts from its last new output
   if (a.task && sameRun(a)) { const w = waitOf(box, a); if (w) v.wait = w; }
   // Times decided here (convention audit B2; to-do #179): a finished row always carries finishedAt (finishTime's fallbacks,
   // once, here), and a quiet row carries quietSince (its last sign of life) only when the bridge calls it quiet. A client
@@ -1754,8 +1892,9 @@ export function agentShow(a, now = Date.now()) {
   if (a.task && sameRun(a)) {
     const stuck = agentStuck(a, now);
     if (stuck) return show("look", "stalled", "orange", `Stuck: ${stuck.what}, {last}`, false);
-    const limit = taskLimit(a);
+    const limit = taskLimit(a) * (jobBusyNow(a, now) ? 3 : 1); // at work: "may be stuck" only at three times its usual time
     if (limit && now - (+a.startedAt || now) >= limit && !(+a.seenAt >= (+a.startedAt || 0))) return show("look", "long", "orange", "Running {state} \u00b7 may be stuck" + (a.task.mtime ? " \u00b7 last output {last-ago}" : ""), false); // 2026-12-11: 4 h jobs gave no sign
+    if (jobQuietSince(a, now)) return show("working", "working", "green", "Running \u00b7 quiet {last}", false); // {last}: shown() serves lastAt = its last new output
     return show("working", "working", "green", "Running in the background" + (a.task.mtime ? " \u00b7 last output {last-ago}" : " \u00b7 {state}"), false);
   }
   const early = !a.task && a.state === "stopped" && a.stopBy === "auto" && (!a.report || a.hb === "pre") && !(a.act && a.act.text === SESSION_ENDED) && !a.ended; // a row the reconcile ended says why instead
@@ -1922,8 +2061,41 @@ const finishedCount = box => (box.agents || []).filter(finished).length + (+box.
 // still waiting on its report) plus the archived ones; `finished` without system jobs (the clients hide them by default),
 // `finishedAll` with them.
 export function agentsCounts(box, now = Date.now()) {
-  const rows = (box.agents || []).filter(a => agentShow(a, now).group === "finished"), arch = +box.archived || 0;
-  return {finished: rows.filter(a => !(a.task && a.task.system)).length + arch, finishedAll: rows.length + arch};
+  const all = box.agents || [], group = new Map(all.map(a => [a, agentShow(a, now).group]));
+  const rows = all.filter(a => group.get(a) === "finished"), arch = +box.archived || 0;
+  const day = new Date(now); day.setHours(0, 0, 0, 0);
+  return {finished: rows.filter(a => !(a.task && a.task.system)).length + arch, finishedAll: rows.length + arch,
+    finishedToday: rows.filter(a => !a.task && !a.parent && finishTime(a) >= day.getTime()).length, now: agentsNow(all, group, now)};
+}
+// Live workers: agent rows (no task: a job, service or workflow has one) that no other agent started (`parent`), running,
+// waiting or paused (queued is held back: no slot yet). ONE rule for the worker limit, QUEUE READY (bridge/queue.mjs) and
+// the Work tab's headline, so the board and the queue can never disagree.
+const WORKER_LIVE = ["running", "waiting", "paused"];
+export const liveWorkerRows = rows => (rows || []).filter(a => a && !a.task && !a.parent && WORKER_LIVE.includes(a.state));
+// The Work tab's headline and pills (docs/plans/2026-12-15-lanes-and-counts.md, part 2: "Now 20" was every unfinished
+// row, most of them the agents' own test runs). Counted here once, so every client prints the same numbers:
+//   agents: live workers (liveWorkerRows);  queued: workers not started yet;
+//   needsYou: rows of any kind under Needs a look (an open card, a permission prompt, a refusal, a stuck row);
+//   jobsUnder: unfinished jobs and workflows drawn under the listed agent that started them;  jobsOwn: the other ones
+//   (launchd jobs, the main session's own);  services: unfinished TOP-LEVEL services (launchd ones, the main session's);
+//   servicesDown: those that need a look, plus one that failed in the last day with no newer run of the same label.
+// A service an agent started (`parent`: a throwaway dev server for its screenshots) is that agent's own work: it counts
+// with the jobs, under its agent, and never as a service, up or down. (Two such servers that failed made the headline
+// say "2 down" for a day: their retries had other labels, so nothing ever cleared them.)
+// The Roundhouse's own plumbing (system jobs) is never counted: the clients hide it by default.
+function agentsNow(all, group, now) {
+  const rows = all.filter(a => !(a.task && a.task.system)), open = rows.filter(a => group.get(a) !== "finished");
+  const listed = new Set();
+  for (const a of open) if (!a.task) { listed.add(a.id); if (a.aka) listed.add(a.aka); }
+  const own = a => !!(a.task && a.task.service && !a.parent); // a top-level service
+  const jobs = open.filter(a => a.task && !own(a));
+  const under = jobs.filter(a => group.get(a) !== "look" && a.parent && listed.has(a.parent)).length;
+  const services = open.filter(own);
+  const failed = rows.filter(a => own(a) && a.state === "failed" && now - finishTime(a) < AGENT_LOOK_MS
+    && !rows.some(b => b !== a && own(b) && b.label === a.label && (+b.startedAt || 0) > (+a.startedAt || 0)));
+  return {agents: liveWorkerRows(all).length, queued: all.filter(a => !a.task && !a.parent && a.state === "queued").length,
+    needsYou: open.filter(a => group.get(a) === "look").length, jobsOwn: jobs.length - under, jobsUnder: under,
+    services: services.length, servicesDown: services.filter(a => group.get(a) === "look").length + failed.length};
 }
 export function agentsView(box, since = 0, now = Date.now()) {
   const n = +since || 0;

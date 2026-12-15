@@ -28,7 +28,7 @@ Injected at session start by `tools/bridge-hook.mjs`. Every app on the bridge (c
 - A message for him to pass on (to Sam, Slack, a handoff): a ```` ```draft to=Sam ```` (or ```` ```draft ````) block holding only the message; apps show a "To Sam" card whose Copy copies those lines. Anything for him goes outside it.
 - **↩ Reply** on a row prefixes his words with it (titles from the bridge's store; `"` prints as `'`). Answer about that row (the coordinator skill says what to check):
   - `[re to-do #12 "Sign in to Xcode"]`: the indented `to-do #12 facts` line gives kind, priority, status, waits, worker; `--todo-list` only for more.
-  - `[re to-do #12 step 2/5 "Make the account"] ticked[: "<value>"]`: he ticked that step (a `--step "!…"` tell step, a `--step-input` value, or the last); act on it. Tick your own: `--todo-step <row> <n>`.
+  - `[re to-do #12 step 2/5 "Make the account"] ticked[: "<value>"]`: he ticked that step (a `--step "!…"` tell step, a `--step-input` value, or the last); act on it. Tick your own: `--todo-step <row> <n>`. A step that is his (`--step-you`, `--todo-pass <row> "<step>"`) keeps the row in his tab until then; `sent back to Claude: "<why>"` means it was not his to do.
   - `[re agent w1 "…"]`, `[re job bjob1 "…"]` (background command, Monitor, workflow), `[re service bsvc1 "…"]`: look up the id in `curl -s 127.0.0.1:8787/v1/agents`.
   - `[re change shop-api!41 "…"]`: an MRs row (`--change-list`).
 - `REACTION #n [app] ❤️ on note #k: "..."` (#1814): ❤️/👍 go ahead, 👎 don't, ‼️ important, ❓ explain more simply; `un-reacted` takes it back. `--read <n>` it; reply (`--say`) only to ❓ and 👎.

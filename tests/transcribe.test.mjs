@@ -8,10 +8,11 @@ import {spawn, spawnSync} from "node:child_process";
 import {mkdtempSync, rmSync, mkdirSync, writeFileSync, readFileSync, existsSync, readdirSync, statSync} from "node:fs";
 import {tmpdir} from "node:os";
 import path from "node:path";
-import {createTranscribe, promptOf, isSilence, timeoutFor, parseBody, CLIP_RE, CONTENT_TYPE, PENDING_MS, KEEP_MS} from "../bridge/transcribe.mjs";
+import {createTranscribe, promptOf, isSilence, timeoutFor, parseBody, CLIP_RE, CONTENT_TYPE, PENDING_MS, KEEP_MS} from "../bridge/addons/dictation/addon.mjs";
 import {wer, vocabHits} from "../tools/dictation-bench.mjs";
 import {testPort} from "./helpers/port.mjs";
 import {BRIDGE_START_MS} from "./helpers/bridge-proc.mjs";
+import {waitFor, scaled} from "./helpers/wait.mjs";
 import {stopFirst, stopProc, tempDir} from "./helpers/temp.mjs";
 
 const sleep = ms => new Promise(r => setTimeout(r, ms));
@@ -143,15 +144,18 @@ test("transcribe: m4a through the converter; format errors 400/415; 413 past the
 });
 
 test("transcribe: engine error → 502 and timeout → 504; the temp audio is deleted either way (keep off and on)", async t => {
+  // The timeout is what this test checks, so it cannot wait on an event instead: 0.6 s on an idle machine, longer in step
+  // with the load (to-do #702: at a load of 250 the engine's instant "500" took over 0.6 s to arrive and read as a 504).
+  const ms = scaled(600);
   for (const keep of ["", "5"]) {
-    const b = await bridge(t, {BRIDGE_TRANSCRIBE_TIMEOUT_MS: "600", BRIDGE_TRANSCRIBE_KEEP: keep});
+    const b = await bridge(t, {BRIDGE_TRANSCRIBE_TIMEOUT_MS: String(ms), BRIDGE_TRANSCRIBE_KEEP: keep});
     const e = await b.post(body(META, wav("FAIL")));
     assert.equal(e.status, 502); assert.match(e.body.error.message, /engine/);
     assert.deepEqual(b.files("tmp"), [], "keep=" + keep + ": nothing in tmp after an error");
     assert.deepEqual(b.files("clips/pending"), [], "keep=" + keep + ": no pending clip after an error");
     const m = await b.post(body(META, m4a("FAIL")));
     assert.equal(m.status, 502); assert.deepEqual(b.files("tmp"), []);
-    const slow = await b.post(body(META, wav("SLEEP:3000;SAY:late")));
+    const slow = await b.post(body(META, wav(`SLEEP:${ms * 5};SAY:late`)));
     assert.equal(slow.status, 504); assert.match(slow.body.error.message, /longer than/);
     assert.deepEqual(b.files("tmp"), []); assert.deepEqual(b.files("clips/pending"), []);
     const after = await b.post(body(META, wav("SAY:back")));
@@ -167,7 +171,14 @@ test("transcribe: one at a time — concurrent clips never overlap in the engine
   const ev = b.events().filter(e => e.ev === "start" || e.ev === "end");
   assert.equal(ev.length, 6);
   for (let i = 0; i < ev.length; i += 2) { assert.equal(ev[i].ev, "start"); assert.equal(ev[i + 1].ev, "end"); assert.equal(ev[i].n, ev[i + 1].n, "each request ends before the next starts"); }
-  const six = await Promise.all([1, 2, 3, 4, 5, 6, 7].map(i => b.post(body(META, wav(`SLEEP:150;SAY:q ${i}`)))));
+  // The engine holds the first clip until every clip has its place (one running, four waiting, two turned away): with a
+  // 150 ms sleep instead, a loaded bridge could finish the first before it had read the last, and turn away fewer.
+  const gate = path.join(b.dir, "gate");
+  let busy = 0;
+  const posts = [1, 2, 3, 4, 5, 6, 7].map(i => b.post(body(META, wav(`HOLD:${gate};SAY:q ${i}`))).then(r => { if (r.status === 503) busy++; return r; }));
+  await waitFor(() => busy >= 2, 15000);
+  writeFileSync(gate, "");
+  const six = await Promise.all(posts);
   const codes = six.map(r => r.status).sort();
   assert.deepEqual(codes, [200, 200, 200, 200, 200, 503, 503], "one running + four waiting; the rest busy");
   assert.equal(six.find(r => r.status === 503).body.error.message, "busy");
@@ -177,9 +188,8 @@ test("transcribe: the warm engine stops after the idle time and starts again on 
   const b = await bridge(t, {BRIDGE_TRANSCRIBE_IDLE_MS: "400"});
   assert.equal((await b.post(body(META, wav("SAY:one")))).status, 200);
   const [pid] = b.fakePids();
-  assert.ok(alive(pid));
-  await sleep(1200);
-  assert.ok(!alive(pid), "stopped after idle");
+  assert.ok(pid > 0, "the engine ran"); // not "still alive": 0.4 s idle may be over before a loaded test process looks
+  assert.ok(await waitFor(() => !alive(pid)), "stopped after idle");
   assert.equal((await b.req("GET", "/v1/status")).body.transcribe.warm, false);
   assert.equal((await b.post(body(META, wav("SAY:two")))).body.text, "two");
   assert.equal(b.events().filter(e => e.ev === "up").length, 2, "a fresh start");
@@ -262,8 +272,7 @@ test("transcribe: an engine a dead bridge left behind is killed at the next star
   stopFirst(t, () => { try { process.kill(stranger.pid, "SIGKILL"); } catch (err) { /* gone */ } });
   const tr = createTranscribe({dir, bin: null, model, vadModel: model, log: () => {}});
   tr.startupCleanup();
-  await sleep(200);
-  assert.ok(!alive(orphan.pid) || spawnSync("/bin/ps", ["-o", "stat=", "-p", String(orphan.pid)], {encoding: "utf8"}).stdout.includes("Z"), "the orphan is gone");
+  assert.ok(await waitFor(() => !alive(orphan.pid) || spawnSync("/bin/ps", ["-o", "stat=", "-p", String(orphan.pid)], {encoding: "utf8"}).stdout.includes("Z")), "the orphan is gone");
   writeFileSync(path.join(dir, "server.json"), JSON.stringify({pid: stranger.pid, model}));
   tr.startupCleanup();
   await sleep(100);

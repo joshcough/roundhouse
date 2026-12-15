@@ -13,10 +13,12 @@
 //      watcher is on).
 // At or past the threshold (default 80%) or used up: one For You row per owner and month (its period, "2026-12": the
 // bridge files it once a month at most, even across restarts, and a row he ticked stays ticked that month; to-do #692),
-// ticked when back under (the 1st of the month, or the spending limit raised). Plain Node, no AI; it only reads GitHub.
+// ticked when back under (the 1st of the month, or the spending limit raised). Plain Node, no AI; it only reads GitHub,
+// unless "pause" is on (to-do #705, see pauseOwner): then it also writes ONE Actions variable, CI_PAUSED, on the repos of
+// an owner whose minutes are used up, so that their workflow jobs are skipped rather than refused (red, with an email).
 //   node tools/watch-minutes.mjs [--once]   (the bridge runs it; WATCHER_CONFIG {threshold, owners}; WATCH_MINUTES_GH
 //                                            replaces gh, the tests)
-// Its own state: <state>/watch-minutes-state.json {na: {<owner>: {why, at}}}. Exit 0 with one WATCHER-RESULT line;
+// Its own state: <state>/watch-minutes-state.json {na: {<owner>: {why, at}}, paused: {<owner>: {at, repos}}}. Exit 0 with one WATCHER-RESULT line;
 // 1 when GitHub could not be asked at all (gh missing or signed out, a rate limit, the network).
 import {spawnSync} from "node:child_process";
 import path from "node:path";
@@ -78,12 +80,65 @@ export function ownerMinutes(gh, owner, me, now = new Date()) {
   return {used: u.used, included, weighted: true, exhausted: u.net > 0 || (included > 0 && u.used >= included)};
 }
 
-// The owners whose repos the CI watcher found blocked for billing (its state file's billing map: "owner/repo" → since),
-// lower case → as written.
-export function billedOwners(dir) {
+// The owners whose repos the CI watcher found blocked for billing (its state file's billing map: "owner/repo" → when
+// GitHub last refused a run there), lower case → as written. Only a block of this month counts: the minutes reset on
+// the 1st, and while CI is paused no run is refused or executed, so last month's block would otherwise never clear.
+export function billedOwners(dir, now = Date.now()) {
   const st = readJson(path.join(dir, "ci-watch-state.json"));
-  const b = st.billing && typeof st.billing === "object" ? Object.keys(st.billing) : [];
+  const b = st.billing && typeof st.billing === "object" ? Object.entries(st.billing).filter(([, at]) => !Number.isFinite(+at) || sameMonth(+at, now)).map(([r]) => r) : [];
   return new Map(b.map(r => r.split("/")[0]).filter(o => OWNER.test(o)).map(o => [o.toLowerCase(), o]));
+}
+
+// ---------------------------------------------------------------- pausing CI while the minutes are used up (to-do #705)
+// A job GitHub refuses to start for billing is a red run and a failure email, though nothing failed. With "pause" on
+// (off unless set), an owner whose minutes are used up gets the Actions variable CI_PAUSED = "true" on each of its
+// repos that is not public (a public repo's minutes are free), and "false" again when they are not (the 1st of the
+// month). A workflow job that carries `if: vars.CI_PAUSED != 'true'` is then skipped (grey: no runner, no minutes, no
+// email) instead of refused. Repo variables, not one org variable: the `repo` scope every gh login has can write them,
+// and they work for a user's repos too. Written when the answer changes, and for repos new since (one list an hour).
+export const PAUSE_VAR = "CI_PAUSED";
+const sameMonth = (a, b) => new Date(a).toISOString().slice(0, 7) === new Date(b).toISOString().slice(0, 7);
+const REPO_NAME = /^[A-Za-z0-9_.-]{1,100}$/;
+
+// The variable on one repo: true when it holds `value` now. PATCH, else (no such variable yet) POST.
+function setRepoVar(gh, repo, value) {
+  const up = gh(["api", "-X", "PATCH", "repos/" + repo + "/actions/variables/" + PAUSE_VAR, "-f", "value=" + value]);
+  if (up.ok) return true;
+  if (RATE_RX.test(up.err)) throw new Error("GitHub rate limit");
+  if (up.status !== 404) return false;
+  const mk = gh(["api", "-X", "POST", "repos/" + repo + "/actions/variables", "-f", "name=" + PAUSE_VAR, "-f", "value=" + value]);
+  if (!mk.ok && RATE_RX.test(mk.err)) throw new Error("GitHub rate limit");
+  return mk.ok;
+}
+
+// An owner's repos that are not public (nor archived, nor a fork): names, or {err}. user: the signed-in login itself.
+function privateRepos(gh, owner, user) {
+  const names = [];
+  for (let page = 1; page <= 10; page++) {
+    const l = gh(["api", (user ? "user/repos?affiliation=owner&visibility=private" : "orgs/" + owner + "/repos?type=all") + "&per_page=100&page=" + page]);
+    if (!l.ok || !Array.isArray(l.j)) { if (RATE_RX.test(l.err)) throw new Error("GitHub rate limit"); return {err: l.err}; }
+    for (const x of l.j) if (x && typeof x.name === "string" && REPO_NAME.test(x.name) && x.private === true && !x.archived && !x.fork) names.push(x.name);
+    if (l.j.length < 100) break;
+  }
+  return {names};
+}
+
+// One owner. was: its entry in the state ({at, repos: [names set to "true"]}) or undefined; want: paused now?
+// Answers {entry (the new state entry, or undefined), said (words for the note, or "")}.
+export function pauseOwner(gh, owner, user, was, want, now) {
+  if (!want && !was) return {entry: undefined, said: ""};
+  if (!want) { // un-pause: every repo it was set on goes back to "false"; one that would not take it is tried again
+    const left = was.repos.filter(r => !setRepoVar(gh, owner + "/" + r, "false"));
+    return left.length ? {entry: {...was, repos: left}, said: `${owner}: could not clear ${PAUSE_VAR} on ${left.length} repo${left.length === 1 ? "" : "s"}`} : {entry: undefined, said: `${owner}: CI un-paused (${PAUSE_VAR}=false)`};
+  }
+  const l = privateRepos(gh, owner, user);
+  if (l.err) return {entry: was, said: `${owner}: could not list its repos to pause CI (${l.err})`};
+  const names = l.names;
+  const have = new Set(was ? was.repos : []);
+  const done = [...have], failed = [];
+  for (const r of names) if (!have.has(r)) (setRepoVar(gh, owner + "/" + r, "true") ? done : failed).push(r);
+  const fresh = done.length - have.size;
+  return {entry: {at: was ? was.at : now, repos: done}, said: failed.length ? `${owner}: could not set ${PAUSE_VAR} on ${failed.length} repo${failed.length === 1 ? "" : "s"}` : fresh ? `${owner}: CI paused in ${fresh} repo${fresh === 1 ? "" : "s"} (${PAUSE_VAR}=true)` : ""};
 }
 
 export function minutesRow(owner, user, m, threshold, now = new Date()) {
@@ -108,13 +163,16 @@ export function minutesRow(owner, user, m, threshold, now = new Date()) {
 export function minutesPass({cfg, dir}, {gh = ghRunner(), now = Date.now()} = {}) {
   const threshold = Number.isFinite(+cfg.threshold) ? +cfg.threshold : 80;
   const owners = [...new Set((Array.isArray(cfg.owners) ? cfg.owners : []).filter(o => typeof o === "string" && OWNER.test(o)))];
-  const blocked = billedOwners(dir);
-  if (!owners.length && !blocked.size) return {rows: [], note: "no GitHub owners (tick them under CI failures, or set this watcher's own)"};
+  const blocked = billedOwners(dir, now);
   const stFile = path.join(dir, "watch-minutes-state.json"), st = readJson(stFile);
+  st.paused = st.paused && typeof st.paused === "object" ? st.paused : {};
+  for (const [o, e] of Object.entries(st.paused)) if (!OWNER.test(o) || !e || !Array.isArray(e.repos)) delete st.paused[o];
+  const pause = cfg.pause === true;
+  if (!owners.length && !blocked.size && !Object.keys(st.paused).length) return {rows: [], note: "no GitHub owners (tick them under CI failures, or set this watcher's own)"};
   st.na = st.na && typeof st.na === "object" ? st.na : {};
   const me = gh(["api", "user"]);
   if (!me.ok || !me.j || typeof me.j.login !== "string") { if (me.missing) throw new Error("gh is not installed"); if (RATE_RX.test(me.err)) throw new Error("GitHub rate limit"); throw new Error("gh is not signed in (" + me.err + ")"); }
-  const rows = [], na = [], at = new Date(now);
+  const rows = [], na = [], at = new Date(now), state = new Map(); // state: owner → true (used up), false (known not), null (not known)
   for (const o of owners) {
     let m = null;
     const was = st.na[o];
@@ -124,16 +182,35 @@ export function minutesPass({cfg, dir}, {gh = ghRunner(), now = Date.now()} = {}
       if (r.na) { st.na[o] = {why: r.na, at: now}; na.push(o + ": " + r.na); } else { delete st.na[o]; m = r; }
     }
     const isBlocked = blocked.has(o.toLowerCase());
+    state.set(o, isBlocked || (m ? !!m.exhausted : null));
     if (!m && !isBlocked) continue;
     const mm = m ? {...m, exhausted: m.exhausted || isBlocked, blocked: isBlocked} : {used: 0, included: 0, exhausted: true, blocked: true};
     const pct = mm.included > 0 ? mm.used / mm.included * 100 : 0;
     if (mm.exhausted || pct >= threshold) rows.push(minutesRow(o, o.toLowerCase() === me.j.login.toLowerCase(), mm, threshold, at));
   }
   // a blocked repo of an owner not listed here (the CI watcher's `repos`) still gets its row
-  for (const [low, o] of blocked) if (!owners.some(x => x.toLowerCase() === low)) rows.push(minutesRow(o, low === me.j.login.toLowerCase(), {used: 0, included: 0, exhausted: true, blocked: true}, threshold, at));
+  for (const [low, o] of blocked) if (!owners.some(x => x.toLowerCase() === low)) { state.set(o, true); rows.push(minutesRow(o, low === me.j.login.toLowerCase(), {used: 0, included: 0, exhausted: true, blocked: true}, threshold, at)); }
+  // CI paused while used up ("pause"): not known (the billing API will not say, no block seen) keeps a pause of this
+  // month and ends one of an earlier month
+  const said = [];
+  for (const o of Object.keys(st.paused)) if (!state.has(o)) state.set(o, null);
+  if (pause || Object.keys(st.paused).length) { // "pause" turned off: what it paused is un-paused
+    for (const [o, used] of state) {
+      const was = st.paused[o], want = pause && (used === true || (used === null && !!was && sameMonth(was.at, now)));
+      const r = pauseOwner(gh, o, o.toLowerCase() === me.j.login.toLowerCase(), was, want, now);
+      if (r.entry) st.paused[o] = r.entry; else delete st.paused[o];
+      if (r.said) said.push(r.said);
+      if (want && rows.length) for (const row of rows) if (row.key === "minutes:" + o.toLowerCase()) row.detail += `\nCI is paused there meanwhile (${PAUSE_VAR}=true): jobs that check it are skipped, not failed.`;
+    }
+  }
   for (const k of Object.keys(st.na)) if (!owners.includes(k)) delete st.na[k];
   writeJson(stFile, st);
-  return {rows, ...(na.length ? {note: "not available for " + na.join("; ")} : {})};
+  const note = [...said, ...(na.length ? ["not available for " + na.join("; ")] : [])].join("; ");
+  return {rows, ...(note ? {note} : {})};
 }
 
-watcherMain(import.meta, "minutes", ctx => minutesPass(ctx, {gh: ghRunner(ctx.env.WATCH_MINUTES_GH ? words(ctx.env.WATCH_MINUTES_GH) : ["gh"])}));
+watcherMain(import.meta, "minutes", ctx => {
+  const r = minutesPass(ctx, {gh: ghRunner(ctx.env.WATCH_MINUTES_GH ? words(ctx.env.WATCH_MINUTES_GH) : ["gh"])});
+  const n = (ctx.cfg && Array.isArray(ctx.cfg.owners) ? ctx.cfg.owners : []).length;
+  return {...r, summary: {checked: `the Actions minutes of ${n} owner${n === 1 ? "" : "s"}`}}; // the card's words (to-do #710)
+});

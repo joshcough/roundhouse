@@ -14,6 +14,7 @@ module Bridge.MonadBridge
   , sendReplyTo
   , tickTodo
   , stepTodo
+  , passBackTodo
   , dismissTodo
   , priorityTodo
   , seenTodo
@@ -28,6 +29,7 @@ module Bridge.MonadBridge
   , bridgeSettingsSave
   , bridgeRestart
   , watcherPost
+  , addonPost
   ) where
 
 import Prelude
@@ -95,6 +97,11 @@ tickTodo id done = postJson ("../v1/todos/" <> show id <> "/action") (fromObject
 stepTodo :: forall m. MonadBridge m => Int -> Int -> Boolean -> Maybe String -> m (Either ApiError Json)
 stepTodo id n done value = postJson ("../v1/todos/" <> show id <> "/action") (fromObject (O.fromFoldable ([ Tuple "action" (fromString "step"), Tuple "step" (fromNumber (toNumber n)), Tuple "done" (fromBoolean done) ] <> maybe [] (\v -> [ Tuple "value" (fromString v) ]) value)))
 
+-- | POST /v1/todos/<id>/action {action: pass, to: claude, text?}: "Back to Claude" on a row that waits on a step of his
+-- | that is not his to do (lanes); the optional one-line reason reaches Claude.
+passBackTodo :: forall m. MonadBridge m => Int -> String -> m (Either ApiError Json)
+passBackTodo id text = postJson ("../v1/todos/" <> show id <> "/action") (fromObject (O.fromFoldable ([ Tuple "action" (fromString "pass"), Tuple "to" (fromString "claude") ] <> (if text == "" then [] else [ Tuple "text" (fromString text) ]))))
+
 -- | POST /v1/todos/<id>/action {action: dismiss}: hide a source's row (issue, plan, ci) until its source reports something
 -- | new (to-do #255); undo (tickTodo id false) brings it back.
 dismissTodo :: forall m. MonadBridge m => Int -> m (Either ApiError Json)
@@ -156,3 +163,8 @@ bridgeRestart = postJson "../v1/bridge/restart" (fromObject O.empty)
 -- | Settings > Watchers (to-do #483): one change to a watcher ({key: value}), or Run now. The Mac's keyed board only.
 watcherPost :: forall m. MonadBridge m => String -> Boolean -> Json -> m (Either ApiError Json)
 watcherPost id run body = postJson ("../v1/watchers/" <> id <> (if run then "/run" else "")) body
+
+-- | Settings > Add-ons (docs/add-ons.md): one change to an add-on ({key: value}; action ""), or one of its jobs
+-- | (install | update | check | uninstall | cancel). The Mac's keyed board only.
+addonPost :: forall m. MonadBridge m => String -> String -> Json -> m (Either ApiError Json)
+addonPost id action body = postJson ("../v1/addons/" <> id <> (if action == "" then "" else "/" <> action)) body

@@ -5,6 +5,7 @@ import crypto from "node:crypto";
 import fs from "node:fs";
 import path from "node:path";
 import {fileURLToPath} from "node:url";
+import {scaleText} from "./text-scale.mjs";
 
 const BOARD = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..");
 const OUT = path.resolve(BOARD, "../bridge/board");
@@ -19,7 +20,7 @@ export function sourceFiles(root = BOARD) {
     if (n.isDirectory()) walk(p); else out.push(p);
   } };
   for (const d of ["src", "static"]) walk(path.join(root, d));
-  for (const f of ["spago.yaml", "spago.lock", "package.json", "package-lock.json"]) out.push(path.join(root, f));
+  for (const f of ["spago.yaml", "spago.lock", "package.json", "package-lock.json", "tools/text-scale.mjs"]) out.push(path.join(root, f));
   return out;
 }
 export function sourceHash(root = BOARD) {
@@ -49,6 +50,8 @@ if (process.argv[1] && path.resolve(process.argv[1]) === fileURLToPath(import.me
     console.log("bridge/board matches its sources (" + hash + ")");
   } else {
     for (const f of STATIC) fs.copyFileSync(path.join(BOARD, "static", f), path.join(OUT, f));
+    // to-do #760: the served board.css is the source with every px text size multiplied by --ts (Settings' Text size)
+    fs.writeFileSync(path.join(OUT, "board.css"), scaleText(fs.readFileSync(path.join(BOARD, "static", "board.css"), "utf8")));
     const js = path.join(OUT, "board.js");
     fs.writeFileSync(js, embedBuild(fs.readFileSync(js, "utf8"), hash));
     fs.writeFileSync(path.join(OUT, "SOURCE"), hash + "\n");

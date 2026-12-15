@@ -1,0 +1,92 @@
+-- | Settings' tabs (to-do #761, msg #900: "too much crammed into one … look at how we do it in other apps with tabs"):
+-- | a row of tabs under the title, each section on one tab and only the open tab's sections drawn, Text size on General,
+-- | Add-ons and Watchers each on their own, a tab with nothing on this device left out, the saved key reading back, and
+-- | the gear's dot repeated on the tab that holds what it is about.
+module Test.SettingsTabsSpec where
+
+import Prelude
+
+import Bridge.Types.Shell (browserShell)
+import Component.Settings (Attention(..), sections, sheet, tabAttention)
+import Component.SettingsTab (Tab(..), all, current, fromKey, key, label, prefKey, sectionTab, shown)
+import Data.Array (elem, filter, length)
+import Data.Maybe (Maybe(..))
+import Data.String (Pattern(..), contains)
+import Data.Traversable (for_)
+import Test.PhoneSpec (settingsFacts)
+import Test.ShellSpec (appShell, view)
+import Test.Spec (Spec, describe, it)
+import Test.Spec.Assertions (shouldEqual)
+
+spec :: Spec Unit
+spec = describe "Settings: tabs (to-do #761)" do
+  let
+    browser t = (view browserShell false) { tab = t }
+    app t = (view appShell true) { tab = t }
+    facts = settingsFacts <<< sheet
+    sectionsDrawn f = filter (contains (Pattern "testid=board.settings.")) f
+
+  it "six tabs in order, with their words; the saved key reads back and anything else is no choice" do
+    all `shouldEqual` [ General, Connection, Notifications, Watchers, Addons, Advanced ]
+    map label all `shouldEqual` [ "General", "Connection", "Notifications", "Watchers", "Add-ons", "Advanced" ]
+    for_ all \t -> fromKey (key t) `shouldEqual` Just t
+    fromKey "" `shouldEqual` Nothing
+    fromKey "bridge" `shouldEqual` Nothing
+    prefKey `shouldEqual` "settingsTab"
+
+  it "every section has its tab: Text size and dictation on General, profiles and devices on Connection, the bridge on Advanced" do
+    map (\s -> { id: s.id, tab: sectionTab s.id }) (sections (app General)) `shouldEqual`
+      [ { id: "display", tab: General }
+      , { id: "connection", tab: Connection }
+      , { id: "notifications", tab: Notifications }
+      , { id: "phone", tab: Connection }
+      , { id: "dictation", tab: General }
+      , { id: "watchers", tab: Watchers }
+      , { id: "addons", tab: Addons }
+      , { id: "bridge", tab: Advanced }
+      ]
+
+  it "a browser draws five tabs (no Notifications: it has no section there); the app draws all six" do
+    shown (map _.id (sections (browser General))) `shouldEqual` [ General, Connection, Watchers, Addons, Advanced ]
+    shown (map _.id (sections (app General))) `shouldEqual` all
+    let f = facts (browser General)
+    elem "testid=board.settingsTabs" f `shouldEqual` true
+    for_ [ General, Connection, Watchers, Addons, Advanced ] \t -> elem ("testid=board.settingsTab." <> key t) f `shouldEqual` true
+    elem "testid=board.settingsTab.notifications" f `shouldEqual` false
+    elem "testid=board.settingsTab.notifications" (facts (app General)) `shouldEqual` true
+    for_ [ "General", "Connection", "Watchers", "Add-ons", "Advanced" ] \w -> elem ("text=" <> w) f `shouldEqual` true
+
+  it "only the open tab's sections are drawn, and exactly one tab is marked open" do
+    sectionsDrawn (facts (browser General)) `shouldEqual` [ "testid=board.settings.display" ]
+    sectionsDrawn (facts (browser Connection)) `shouldEqual` [ "testid=board.settings.connection", "testid=board.settings.phone" ]
+    sectionsDrawn (facts (browser Watchers)) `shouldEqual` [ "testid=board.settings.watchers" ]
+    sectionsDrawn (facts (browser Addons)) `shouldEqual` [ "testid=board.settings.addons" ]
+    sectionsDrawn (facts (browser Advanced)) `shouldEqual` [ "testid=board.settings.bridge" ]
+    sectionsDrawn (facts (app General)) `shouldEqual` [ "testid=board.settings.display", "testid=board.settings.dictation" ]
+    sectionsDrawn (facts (app Notifications)) `shouldEqual` [ "testid=board.settings.notifications" ]
+    for_ all \t -> do
+      let f = facts (app t)
+      length (filter (_ == "class=chip settings-tab on") f) `shouldEqual` 1
+      elem ("testid=board.settingsPage." <> key t) f `shouldEqual` true
+
+  it "Text size is on General and nowhere else; the bridge's switches only on Advanced" do
+    elem "testid=board.textSize" (facts (browser General)) `shouldEqual` true
+    for_ [ Connection, Watchers, Addons, Advanced ] \t -> elem "testid=board.textSize" (facts (browser t)) `shouldEqual` false
+    elem "testid=board.bridgeToggle.phoneRelay" (facts (browser Advanced)) `shouldEqual` true
+    for_ [ General, Connection, Watchers, Addons ] \t -> elem "testid=board.bridgeToggle.phoneRelay" (facts (browser t)) `shouldEqual` false
+
+  it "a kept tab this device does not draw (Notifications, in a browser) opens the first tab instead" do
+    current (map _.id (sections (browser Notifications))) Notifications `shouldEqual` General
+    current (map _.id (sections (app Notifications))) Notifications `shouldEqual` Notifications
+    sectionsDrawn (facts (browser Notifications)) `shouldEqual` [ "testid=board.settings.display" ]
+
+  it "the gear's dot is repeated on its tab: a refused pairing on Connection, a refused bridge setting on Advanced" do
+    let refusedPair = (browser General) { phoneError = Just "the relay did not answer" }
+    tabAttention refusedPair Connection `shouldEqual` Just Problem
+    tabAttention refusedPair Advanced `shouldEqual` Nothing
+    elem "testid=board.settingsTabDot.connection.problem" (facts refusedPair) `shouldEqual` true
+    let refusedSave = (browser General) { bridgeError = Just "pinned" }
+    tabAttention refusedSave Advanced `shouldEqual` Just Problem
+    tabAttention refusedSave Connection `shouldEqual` Nothing
+    elem "testid=board.settingsTabDot.advanced.problem" (facts refusedSave) `shouldEqual` true
+    length (filter (contains (Pattern "testid=board.settingsTabDot")) (facts (browser General))) `shouldEqual` 0

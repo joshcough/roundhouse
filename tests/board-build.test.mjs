@@ -12,6 +12,7 @@ import {sourceHash, embedBuild, embeddedBuild, STATIC} from "../board/tools/stam
 import {capture} from "../board/tools/fixtures.mjs";
 import {launch} from "../board/tools/shots.mjs";
 import {testPort} from "./helpers/port.mjs";
+import {scaleText} from "../board/tools/text-scale.mjs";
 
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..");
 const read = p => fs.readFileSync(path.join(ROOT, p), "utf8");
@@ -22,7 +23,9 @@ test("bridge/board was built from the board/ sources in this commit (cd board &&
   if (read("bridge/board/SOURCE").trim() !== sourceHash()) return t.skip("board/ changed since main's build: main's CI rebuilds bridge/board after the merge");
   const bytes = p => fs.readFileSync(path.join(ROOT, p));
   assert.deepEqual(fs.readdirSync(path.join(ROOT, "board/static")).sort(), [...STATIC].sort(), "the build copies every static file");
-  for (const f of STATIC) assert.ok(bytes("bridge/board/" + f).equals(bytes("board/static/" + f)), f + " is a copy of board/static/" + f);
+  // board.css is the one static file the build changes (to-do #760: every px text size multiplied by --ts)
+  for (const f of STATIC.filter(f => f !== "board.css")) assert.ok(bytes("bridge/board/" + f).equals(bytes("board/static/" + f)), f + " is a copy of board/static/" + f);
+  assert.equal(read("bridge/board/board.css"), scaleText(read("board/static/board.css")), "board.css is board/static/board.css with its text sizes scaled");
   assert.ok(fs.statSync(path.join(ROOT, "bridge/board/board.js")).size > 10000, "board.js is a real bundle");
 });
 
@@ -121,11 +124,14 @@ function fakeBrowser() {
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), "nr-shots-test-"));
   const bin = path.join(dir, "fake-browser"), seen = path.join(dir, "seen");
   fs.writeFileSync(bin, `#!/bin/sh\nfor a in "$@"; do case "$a" in --user-data-dir=*) d="\${a#--user-data-dir=}";; esac; done\necho "$$ $d" > '${seen}'\nexec sleep 60\n`, {mode: 0o755});
-  const read = async () => { for (let i = 0; i < 50 && !fs.existsSync(seen); i++) await new Promise(r => setTimeout(r, 100)); const [pid, ...d] = fs.readFileSync(seen, "utf8").trim().split(" "); return {pid: +pid, profile: d.join(" ")}; };
+  // Waits for the fake's whole line (ended by its newline), not 5 s: the second test below starts a node that imports
+  // shots.mjs before the fake even starts, and on a loaded Mac that took longer (ENOENT here, to-do #702).
+  const line = () => { try { const s = fs.readFileSync(seen, "utf8"); return s.endsWith("\n") ? s : ""; } catch { return ""; } };
+  const read = async () => { const end = Date.now() + 60000; while (!line() && Date.now() < end) await new Promise(r => setTimeout(r, 50)); const [pid, ...d] = fs.readFileSync(seen, "utf8").trim().split(" "); return {pid: +pid, profile: d.join(" ")}; };
   return {dir, bin, read};
 }
 const alive = pid => { try { process.kill(pid, 0); return true; } catch { return false; } };
-const until = async f => { for (let i = 0; i < 50 && !f(); i++) await new Promise(r => setTimeout(r, 100)); return f(); };
+const until = async f => { const end = Date.now() + 60000; while (!f() && Date.now() < end) await new Promise(r => setTimeout(r, 50)); return f(); }; // ends when f does; the cap is for a failure
 
 test("shots.mjs: a browser that never comes up is killed and its throwaway profile removed; the profile is a fresh temp dir, never a real one", async () => {
   const f = fakeBrowser();

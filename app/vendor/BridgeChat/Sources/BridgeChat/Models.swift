@@ -231,9 +231,12 @@ public struct BridgeConfig: Sendable, Equatable {
 
     /// Reads the keys BridgeSettingsView and the panel's model menu write.
     /// `defaultURL`: the host's own address (`ChatHost.bridgeDefaultURL`) when none is typed; nil: no bridge, nothing is reachable.
+    /// The host of the address used when there is none (no Settings address, none built in): it resolves nowhere.
+    public static let noBridgeHost = "no-bridge.invalid"
+
     public static func fromDefaults(sessionKey: String, defaultURL: String? = nil, defaults: UserDefaults = .standard) -> BridgeConfig {
         let raw = (defaults.string(forKey: "bridgeURL") ?? "").trimmingCharacters(in: .whitespacesAndNewlines)
-        let none = URL(string: "https://no-bridge.invalid/")!
+        let none = URL(string: "https://\(noBridgeHost)/")!
         let url = URL(string: raw.isEmpty ? (defaultURL ?? "") : raw) ?? defaultURL.flatMap { URL(string: $0) } ?? none
         let tok = (defaults.string(forKey: "bridgeToken") ?? "").trimmingCharacters(in: .whitespacesAndNewlines)
         let stored = defaults.string(forKey: "aiModel").map { $0.trimmingCharacters(in: .whitespacesAndNewlines) }.flatMap { $0.isEmpty ? nil : $0 }

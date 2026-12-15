@@ -28,7 +28,8 @@ import Component.ConnHelpers (chatWarningOf, connState)
 import Component.TodosHelpers (Tab(..), chipsOf, statusChip, tabOf, tagOf)
 import Foreign.Object as FO
 import Data.Argonaut.Core (Json, jsonNull, stringify, toArray, toBoolean, toString)
-import Data.Array (elem, filter, find, foldl, init, last, mapMaybe, replicate)
+import Data.Array (elem, filter, find, foldl, init, last, length, mapMaybe, replicate)
+import Data.Traversable (traverse)
 import Data.Maybe (Maybe(..), fromMaybe, isJust, maybe)
 import Effect.Aff (Aff)
 import Effect.Class (liftEffect)
@@ -128,6 +129,10 @@ spec = describe "the served-rows contract (tests/contract/served.json, from the 
         let c = at j [ "agents", "expect", "counts" ]
         (p.counts <#> _.finished) `shouldEqual` (obj c >>= \o -> int o "finished")
         (p.counts <#> _.finishedAll) `shouldEqual` (obj c >>= \o -> int o "finishedAll")
+        -- the Work tab's headline and pills are the bridge's too (counts.now)
+        let n = obj c >>= \o -> field o "now" >>= obj
+        (p.counts >>= _.now <#> \x -> [ x.agents, x.queued, x.needsYou, x.jobsOwn, x.jobsUnder, x.services, x.servicesDown ]) `shouldEqual` (n >>= \o -> traverse (int o) [ "agents", "queued", "needsYou", "jobsOwn", "jobsUnder", "services", "servicesDown" ])
+        (p.counts >>= _.now <#> _.needsYou) `shouldEqual` Just (length (filter (\a -> a.show.group == "look" && not a.system) p.agents.items))
     case decodeAgentsPage (at j [ "unknown", "agents" ]) of
       Nothing -> fail "the unknown agents did not decode"
       Just p -> map (\a -> icon a.show.kind) p.agents.items `shouldEqual` [ "?" ]
@@ -173,7 +178,7 @@ spec = describe "the served-rows contract (tests/contract/served.json, from the 
     j <- load
     let
       ai = fromMaybe [] (arr' (at j [ "ai" ]))
-      draw st t = { label: (connState { failures: 0, lastOk: 1.0, now: 2.0, aiState: st, aiText: t, problem: Nothing, keyStale: false, native: false, down: false }).label, warning: chatWarningOf (st <#> \s' -> { aiState: s', aiText: t }) }
+      draw st t = { label: (connState { failures: 0, lastOk: 1.0, now: 2.0, aiState: st, aiText: t, problem: Nothing, keyStale: false, native: false, down: false, kept: false }).label, warning: chatWarningOf (st <#> \s' -> { aiState: s', aiText: t }) }
       want x = { label: fromMaybe "?" (obj x >>= \o -> str o "label"), warning: obj x >>= \o -> str o "warning" }
     map (\x -> let sv = at x [ "served" ] in draw (obj sv >>= \o -> str o "aiState") (obj sv >>= \o -> field o "aiText" >>= decodeAiText)) ai `shouldEqual` map (\x -> want (at x [ "expect" ])) ai
     draw (obj (at j [ "unknown", "ai" ]) >>= \o -> str o "aiState") Nothing `shouldEqual` want (at j [ "unknown", "ai", "expect" ])

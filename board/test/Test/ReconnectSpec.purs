@@ -17,7 +17,7 @@ gap :: RetryIn
 gap = { failures: 2, lastOk: 100000.0, now: 104000.0, keyStale: false, native: false }
 
 conn :: ConnIn
-conn = { failures: 2, lastOk: 100000.0, now: 104000.0, aiState: Just "live", aiText: Nothing, problem: Nothing, keyStale: false, native: false, down: true }
+conn = { failures: 2, lastOk: 100000.0, now: 104000.0, aiState: Just "live", aiText: Nothing, problem: Nothing, keyStale: false, native: false, down: true, kept: false }
 
 spec :: Spec Unit
 spec = describe "reconnect after a bridge restart (#141)" do

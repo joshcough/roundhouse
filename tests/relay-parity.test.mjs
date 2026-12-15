@@ -19,6 +19,7 @@ const SAMPLES = {
   "/v1/images/": "/v1/images/img_abc123",
   "/v1/shots/": "/v1/shots/2026-12-13T23-39-24-945Z.jpg",
   "/v1/watchers/": "/v1/watchers/ci",
+  "/v1/addons/": "/v1/addons/echo/install",
 };
 function sources(dir) {
   return readdirSync(dir).flatMap(f => { const p = path.join(dir, f); return statSync(p).isDirectory() ? sources(p) : /\.(purs|js)$/.test(f) ? [p] : []; });
@@ -90,6 +91,10 @@ const URLSESSION_OK = {
   "swift/Sources/BridgeChat/PhoneRelay.swift": "the relay itself (ntfy's API on the relay server, never the bridge)",
   "app/App/Sources/MacRun.swift": "a DEBUG proof tool on the Mac, posting a screenshot to the Mac's own bridge",
 };
+// Files that answer the bridge's routes instead of calling them: no call to carry.
+const NOT_CALLERS = {
+  "swift/Sources/BridgeChat/StubBridge.swift": "the stand-in bridge itself (UI tests, and the app's demo mode on loopback): it serves these paths",
+};
 const interp = /\\\((?:[^()]|\([^()]*\))*\)/g;
 function swiftSources(dir) {
   return readdirSync(dir).flatMap(f => { const p = path.join(dir, f); return statSync(p).isDirectory() ? swiftSources(p) : f.endsWith(".swift") ? [p] : []; });
@@ -100,6 +105,7 @@ function swiftCalls() {
   const out = new Map();
   for (const f of SWIFT_DIRS.flatMap(swiftSources)) {
     const rel = path.relative(ROOT, f);
+    if (Object.prototype.hasOwnProperty.call(NOT_CALLERS, rel)) continue;
     for (const line of readFileSync(f, "utf8").split("\n")) {
       if (/^\s*\/\//.test(line)) continue;
       const code = line.replace(/\s\/\/.*$/, "");

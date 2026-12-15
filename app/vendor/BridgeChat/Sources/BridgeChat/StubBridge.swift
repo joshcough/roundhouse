@@ -3,7 +3,8 @@ import Network
 
 /// An in-process stand-in for the Mac's bridge: a tiny HTTP/1.1 server on 127.0.0.1 (ephemeral port) that speaks the wire
 /// shapes `BridgeClient` expects. UI tests run it inside the XCUITest runner; the simulator shares the Mac's loopback, so the
-/// app under test reaches it through a seeded `bridgeURL`. Test-only: no app target depends on this.
+/// app under test reaches it through a seeded `bridgeURL`. The app's demo mode (DemoBridge) runs the same server inside the
+/// app, seeded with made-up rows, so the UI tests and the demo share one stub. It listens on loopback only.
 ///
 /// Routes: GET /v1/status, /v1/inbox, /v1/todos, /v1/changes (`setChanges`), /v1/terminal, /v1/terminal-prefs, /v1/desk, /v1/board/notices (`queueNotice`), /v1/board/thread (the app's board), /v1/models, /v1/sessions/<key>,
 /// /v1/jobs/<id>; POST /v1/chat/completions (SSE), /v1/terminal, /v1/inbox/react, /v1/terminal-prefs, /v1/app-state, /v1/shot,
@@ -93,7 +94,25 @@ public final class StubBridge: @unchecked Sendable {
     private var sentTexts: [(id: Int, t: Double, text: String, device: String?)] = []
     private var redirects: [String: String] = [:]
 
+    /// Called (on the stub's queue) with the words of each `POST /v1/terminal`: the demo answers with a canned note.
+    public var onSend: (@Sendable (String) -> Void)? {
+        get { lock.lock(); defer { lock.unlock() }; return _onSend }
+        set { lock.lock(); _onSend = newValue; lock.unlock() }
+    }
+    private var _onSend: (@Sendable (String) -> Void)?
+    /// Called (on the stub's queue) after a permission card was decided: its id and "allow" or "deny".
+    public var onDecision: (@Sendable (String, String) -> Void)? {
+        get { lock.lock(); defer { lock.unlock() }; return _onDecision }
+        set { lock.lock(); _onDecision = newValue; lock.unlock() }
+    }
+    private var _onDecision: (@Sendable (String, String) -> Void)?
+
     public init() {}
+
+    /// A message he sent earlier (the thread's history), at `at` (epoch ms).
+    public func addSent(_ text: String, at: Double) {
+        lock.lock(); sendSeq += 1; sentTexts.append((sendSeq, at, text, nil)); lock.unlock()
+    }
 
     /// Whether the status says `appBoard: true` (the bridge serves the app's bundled board). Default off: the key is absent.
     public func setAppBoard(_ on: Bool = true) { lock.lock(); _appBoard = on; lock.unlock() }
@@ -137,7 +156,8 @@ public final class StubBridge: @unchecked Sendable {
     // MARK: lifecycle
 
     /// Starts on an ephemeral port (the first time) or on the same port again (after `goOffline()`).
-    public func start() throws {
+    public func start(port fixed: UInt16? = nil) throws {
+        if let fixed { lock.lock(); _port = fixed; lock.unlock() }
         let params = NWParameters.tcp
         params.allowLocalEndpointReuse = true
         let want = port
@@ -156,6 +176,7 @@ public final class StubBridge: @unchecked Sendable {
         l.start(queue: queue)
         guard ready.wait(timeout: .now() + 10) == .success, failure == nil, let p = l.port?.rawValue else {
             l.cancel()
+            if fixed != nil { lock.lock(); _port = 0; lock.unlock() }   // taken: the caller may try any port next
             throw failure ?? NWError.posix(.ETIMEDOUT)
         }
         lock.lock(); listener = l; _port = p; lock.unlock()
@@ -180,8 +201,9 @@ public final class StubBridge: @unchecked Sendable {
     /// A note delivered on the next inbox poll. `from` nil / "terminal" = the Worker tab.
     /// `images`: `[["id": "pic1", "w": 600, "h": 400]]`, served from `setImage`. `replyTo`: the bridge's quote (#1448/#1779),
     /// `["kind": "msg", "id": 2, "snippet": "..."]` = an answer to his row #2 (the ids POST /v1/terminal handed out, from 1).
-    public func queueNote(_ text: String, from: String? = nil, images: [[String: Any]] = [], replyTo: [String: Any]? = nil) {
-        lock.lock(); noteSeq += 1; notes.append((noteSeq, text, from, Date().timeIntervalSince1970 * 1000, false, images, replyTo)); lock.unlock()
+    /// `at`: the note's time (epoch ms), for history; now when nil.
+    public func queueNote(_ text: String, from: String? = nil, images: [[String: Any]] = [], replyTo: [String: Any]? = nil, at: Double? = nil) {
+        lock.lock(); noteSeq += 1; notes.append((noteSeq, text, from, at ?? Date().timeIntervalSince1970 * 1000, false, images, replyTo)); lock.unlock()
     }
     /// A screenshot already on the "Mac" for GET /v1/shots/<name>: an old message's picture the device has no copy of.
     public func setShot(_ name: String, _ data: Data) { lock.lock(); shots[name] = data; lock.unlock() }
@@ -431,6 +453,7 @@ public final class StubBridge: @unchecked Sendable {
             guard askCards.contains(where: { $0["id"] as? String == id }) else { return (404, ok, Self.json(["error": ["message": "no such card"]])) }
             askCards.removeAll { $0["id"] as? String == id }
             _askDecisions.append((id, d))
+            if let f = _onDecision { queue.async { f(id, d) } }
             return (200, ok, Self.json(["id": id, "status": d == "allow" ? "allowed" : "denied", "decision": d]))
         case ("POST", "/v1/deploy"):   // like the bridge: hold applies on its own, inSec 0 cancels the countdown
             lock.lock(); defer { lock.unlock() }
@@ -479,6 +502,7 @@ public final class StubBridge: @unchecked Sendable {
                 notes.append((noteSeq, "Got it (#\(sendSeq)).", "terminal", Date().timeIntervalSince1970 * 1000, true, [], nil))
                 rowTicks.append((sendSeq, Date().timeIntervalSince1970 * 1000, false, false))
             }
+            if let f = _onSend { let words = sent?["text"] as? String ?? ""; queue.async { f(words) } }
             return (200, ok, Self.json(["id": sendSeq, "now": ["text": _workerStatus, "t": Date().timeIntervalSince1970 * 1000]]))
         case (_, "/v1/terminal-prefs"):
             return (200, ok, Self.json(["advisor": "opus", "builder": "sonnet"]))

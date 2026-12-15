@@ -32,6 +32,12 @@ module Component.AgentsHelpers
   , visibleRows
   , hiddenRows
   , kindCount
+  , NowPart
+  , nowParts
+  , Pill
+  , kindPill
+  , finishedLine
+  , thousands
   , toggleKind
   , pillKinds
   , migrateWatchersFold
@@ -65,7 +71,8 @@ module Component.AgentsHelpers
 
 import Prelude
 
-import Bridge.Types.Agent (Agent, AgentsPage, finishTime, isFinished)
+import Bridge.Types.Agent (Agent, AgentCounts, AgentsPage, NowCounts, finishTime, isFinished)
+import Bridge.Types.Watcher (Watcher)
 import Bridge.Types.Change (Change)
 import Bridge.Types.Todo (Todo, Wait(..))
 import Control.Alt ((<|>))
@@ -156,6 +163,69 @@ hiddenRows v = filter (\a -> isHidden v.hidden a && kindOn v a)
 -- | A chip's count: the rows of that kind left after the hide rules, whether the chip is on or off.
 kindCount :: WorkView -> String -> Array Agent -> Int
 kindCount v k rows = length (filter (\a -> kindOf a == k && (v.reveal || not (isHidden v.hidden a))) rows)
+
+-- | The Now tab's headline after "Now" (docs/plans/2026-12-15-lanes-and-counts.md, part 2), from the bridge's counts:
+-- | "4 agents", then "1 needs you" (tone "orange": the part his eye should land on) and "2 queued", each absent at 0;
+-- | "idle" when nothing is live. Jobs are never counted here: they sit under their agent.
+type NowPart = { key :: String, text :: String, tone :: String }
+
+nowParts :: NowCounts -> Array NowPart
+nowParts c =
+  let
+    ps = (if c.agents > 0 then [ { key: "agents", text: show c.agents <> (if c.agents == 1 then " agent" else " agents"), tone: "" } ] else [])
+      <> (if c.needsYou > 0 then [ { key: "needsYou", text: show c.needsYou <> (if c.needsYou == 1 then " needs you" else " need you"), tone: "orange" } ] else [])
+      <> (if c.queued > 0 then [ { key: "queued", text: show c.queued <> " queued", tone: "" } ] else [])
+  in
+    if null ps then [ { key: "idle", text: "idle", tone: "" } ] else ps
+
+-- | A "Show:" pill as drawn: its name, a number or a few words only when they say something (`n`), a health dot
+-- | (`dot`: ok, late or error) and the tooltip's fact.
+type Pill = { name :: String, n :: Maybe String, dot :: Maybe String, fact :: String }
+
+-- | Agents: no number (it is the headline). Jobs: the jobs no listed agent started, nothing at 0. Services: a green dot
+-- | when all are up, "1 down" and a red dot otherwise. Watchers: a green dot, "1 failing" (red) or "1 late" (amber).
+-- | From an older bridge (no counts) the row kinds keep their count of this tab's rows.
+kindPill :: Maybe NowCounts -> Array Watcher -> WorkView -> Array Agent -> String -> Pill
+kindPill counts ws work tabRows k = case k, counts of
+  "watcher", _ ->
+    let
+      on = filter (\w -> w.state /= "off") ws
+      failing = length (filter (\w -> w.state == "error") on)
+      late = length (filter (\w -> w.state == "late") on)
+    in
+      if null on then pill Nothing Nothing "No watcher is on"
+      else if failing > 0 then pill (Just (show failing <> " failing")) (Just "error") (if failing == 1 then "A watcher is failing" else show failing <> " watchers are failing")
+      else if late > 0 then pill (Just (show late <> " late")) (Just "late") (if late == 1 then "A watcher is late" else show late <> " watchers are late")
+      else pill Nothing (Just "ok") "Every watcher ran on time"
+  _, Nothing -> pill (Just (show (kindCount work k tabRows))) Nothing ""
+  "job", Just c -> pill (if c.jobsOwn > 0 then Just (show c.jobsOwn) else Nothing) Nothing (show c.jobsOwn <> " running that no agent started; " <> show c.jobsUnder <> " under their agents")
+  "service", Just c ->
+    if c.servicesDown > 0 then pill (Just (show c.servicesDown <> " down")) (Just "error") (show c.servicesDown <> " of " <> show (max c.services c.servicesDown) <> " down")
+    else if c.services > 0 then pill Nothing (Just "ok") (if c.services == 1 then "1 service, up" else "All " <> show c.services <> " services are up")
+    else pill Nothing Nothing "No service is running"
+  _, Just c -> pill Nothing Nothing (show c.agents <> " live")
+  where
+  pill n dot fact = { name: kindName k, n, dot, fact }
+
+-- | Finished's one line: "12 agents today · 1,627 rows in all" (the tab itself carries no number).
+finishedLine :: Maybe AgentCounts -> Maybe Int -> Maybe String
+finishedLine counts total =
+  let
+    today = counts >>= _.finishedToday <#> \n -> show n <> (if n == 1 then " agent today" else " agents today")
+    all = total <#> \n -> thousands n <> (if n == 1 then " row in all" else " rows in all")
+  in
+    case catMaybes [ today, all ] of
+      [] -> Nothing
+      xs -> Just (joinWith " · " xs)
+
+-- | 1627 as "1,627".
+thousands :: Int -> String
+thousands n
+  | n < 0 = "-" <> thousands (negate n)
+  | n < 1000 = show n
+  | otherwise = thousands (n / 1000) <> "," <> pad (show (n `mod` 1000))
+      where
+      pad s = S.take (3 - S.length s) "00" <> s
 
 -- | One chip tapped. Never all off: turning the last one off turns them all back on.
 toggleKind :: String -> Array String -> Array String
@@ -274,9 +344,11 @@ isJob :: Agent -> Boolean
 isJob a = a.worker /= "agent"
 
 -- | A Job or Workflow row's short status, on its one line: "running · 4m" (elapsed; a Service: "running · up 1h 10m"),
--- | else "done", "failed" or "stopped" with its exit code when it has one ("failed · exit 3").
+-- | else "done", "failed" or "stopped" with its exit code when it has one ("failed · exit 3"). A job at work that
+-- | prints nothing (to-do #750: the bridge serves its `quietSince`): "running · quiet 28m".
 jobStatus :: Number -> Agent -> String
 jobStatus now a
+  | a.show.group == "working", Just q <- a.quietSince = "running · quiet " <> span (now - q)
   | a.show.group /= "finished" = "running · " <> (if a.worker == "service" then "up " else "") <> span (now - a.startedAt) <> (if a.show.kind == "long" then " · may be stuck" else if a.show.kind == "stalled" then " · stuck" else "")
   | otherwise = word <> maybe "" (\e -> " · exit " <> show e) a.exit <> maybe "" (\w -> " · " <> w) a.ended <> maybe "" (\r -> " · ran " <> r) (times 0.0 now a).ran
       where

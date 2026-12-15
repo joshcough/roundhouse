@@ -10,6 +10,8 @@ import Component.Dock (Edge, Target)
 import Component.Lanes (Dir, Lane)
 import Component.TodosHelpers (Src, Tab)
 import Data.Maybe (Maybe)
+import Utils.TextSize (TextSize)
+import Component.SettingsTab as SettingsTab
 import Web.Event.Event (Event)
 import Web.UIEvent.KeyboardEvent (KeyboardEvent)
 
@@ -60,6 +62,8 @@ data Action
   | TickTodo Int Boolean
   | TickStep Int Int Boolean -- to-do #295: a step's checkbox (row, step 1-based, ticked); an input step sends its field's value
   | StepDraft Int Int String -- an input step's field as he types
+  | PickStep Int Int String -- lanes: one of his step's choices tapped (row, step, choice): ticks the step with it
+  | PassBack Int -- lanes: "Back to Claude" on a row whose open step is his (the reason is the draft of step 0)
   | StepCommit Int Int String -- Enter in (or leaving) an input step's field: ticks the step with that value when it is not empty
   | DismissTodo Int -- a source's row (to-do #255): hidden until its source reports something new
   | PriorityTodo Int String -- his priority chip: the row's new level
@@ -88,6 +92,18 @@ data Action
   | WatchersLoad
   | WatcherSet String Json
   | WatcherRun String
+  -- | A watcher's card (to-do #710): open it (a Watchers row tapped; GET /v1/watchers/<id>), close it, read it again
+  | WatcherOpen String
+  | WatcherClose
+  | WatcherCardLoad
+  -- | Settings, Add-ons (to-do #733, docs/add-ons.md): read GET /v1/addons; change one setting of an add-on (its id and
+  -- | {key: value}); start one of its jobs (install | update | check | uninstall | cancel); show or hide a failed
+  -- | job's log; ask before "Remove downloads" (Just the add-on) or take the question away (Nothing)
+  | AddonsLoad
+  | AddonSet String Json
+  | AddonDo String String
+  | AddonLog String
+  | AddonRemoveAsk (Maybe String)
   -- | Settings, Profiles and This device (to-do #352, Bridge.Types.Shell): in the app each goes to the app
   | ProfileUse String -- switch to that profile (the app reloads the board on its bridge)
   | ProfileFormOpen String String -- a form's mode (choose | direct | relay | edit) and the profile it edits ("" to add)
@@ -98,9 +114,14 @@ data Action
   | ProfileRemove String
   | ProfilePair String -- a relay profile's Pair (again): the app's camera
   | ProfileTest -- the live profile's Test: the app reads the bridge and says what it found
+  | ProfileDemo -- Try the demo: the app starts its demo bridge and makes its profile live
   | ProfilePush String Boolean -- a profile's notifications on this device (to-do #329): the app tells that bridge
   | ProfileRoad String String -- a profile's road (to-do #544): auto | direct | relay
   | PrefToggle String Boolean -- one of this device's switches
+  | TextSizePick TextSize -- Settings' Text size (to-do #760)
+  -- | Settings' tabs (to-do #761): pick one (kept on this device); open Settings on one (the header's connection chip)
+  | SettingsTabPick SettingsTab.Tab
+  | SettingsShow SettingsTab.Tab
   | ToggleImage String
   | ShowCards
   -- | Steps 3 to 5 (step 4 of docs/plans/2026-12-11-native-shell.md), the app's bundled board only: Speak / Stop (the

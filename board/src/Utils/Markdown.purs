@@ -3,7 +3,8 @@
 -- | for http(s) addresses (a `[text](javascript:…)` stays literal text).
 -- |
 -- | Blocks: paragraphs (single line breaks kept), `#`..`######` headings, ``` fenced code, `-`/`*`/`+` and `1.` lists,
--- | `>` quotes, `---` rules. Inline: `code`, **strong**, *em*, [text](http…), bare http(s) addresses.
+-- | `>` quotes, `---` rules. Inline: `code`, **strong**, *em*, [text](http…), bare addresses
+-- | (Utils.Links: http(s) ones, and a host with a path such as github.com/x/y, opened as https).
 -- |
 -- | A draft (a message for him to pass on to someone): a fence whose info string is `draft`, optionally `to=<who>`:
 -- |
@@ -41,6 +42,7 @@ import Data.String as S
 import Data.String.CodeUnits (charAt, drop, indexOf', length, slice, take, takeWhile)
 import Data.String.CodeUnits as CU
 import Data.Tuple (Tuple(..))
+import Utils.Links (href, linkEnd)
 
 data Inline
   = Plain String
@@ -293,29 +295,10 @@ inline s = merge (go 0 0 [])
             Just k | Just u <- safeLink (slice (j + 2) k s) -> go (k + 1) (k + 1) (snoc (plain start i acc) (Link u (inline (slice (i + 1) j s))))
             _ -> go start (i + 1) acc
           _ -> go start (i + 1) acc
-        Just 'h' | wordStart i, Just e <- bareLinkEnd i -> go e e (snoc (plain start i acc) (let u = slice i e s in Link u [ Plain u ]))
+        Just _ | Just e <- linkEnd s i -> go e e (snoc (plain start i acc) (let u = slice i e s in Link (href u) [ Plain u ]))
         _ -> go start (i + 1) acc
   -- a marker's inside may not start or end with a space ("2 * 3 * 4" is not emphasis)
   tight t = t /= "" && take 1 t /= " " && CU.takeRight 1 t /= " "
-  wordStart i = i == 0 || case charAt (i - 1) s of
-    Just c -> not (c >= 'a' && c <= 'z' || c >= 'A' && c <= 'Z' || c >= '0' && c <= '9')
-    Nothing -> true
-  -- a bare http(s) address: up to white space, a quote or <>, without its trailing punctuation
-  bareLinkEnd i =
-    let
-      rest = drop i s
-      lower = toLower (take 8 rest)
-    in
-      if take 7 lower == "http://" || lower == "https://" then
-        let
-          raw = takeWhile (\c -> not (c == ' ' || c == '\n' || c == '\t' || c == '"' || c == '<' || c == '>')) rest
-          trimmed = trimEnd raw
-        in
-          if safeLink trimmed /= Nothing then Just (i + length trimmed) else Nothing
-      else Nothing
-  trimEnd t = case CU.charAt (length t - 1) t of
-    Just c | c == '.' || c == ',' || c == ';' || c == ':' || c == '!' || c == '?' || c == ')' || c == ']' || c == '\'' -> trimEnd (take (length t - 1) t)
-    _ -> t
   -- neighbouring plain pieces as one text node
   merge xs = A.foldl step [] xs
   step acc x = case A.unsnoc acc, x of

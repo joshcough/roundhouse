@@ -125,23 +125,37 @@ type Todo =
   -- catchUp, done; one the board does not know puts it on Later), whether it is blocked (its waits), and a done row's
   -- status chip {text, tone} where one is shown. Nothing from an older bridge (the board's own rule then).
   , tab :: Maybe String
+  -- Lanes (docs/plans/2026-12-15-lanes-and-counts.md): whose move it is ("you" | "claude" | "later"), his step when the
+  -- move is his by a step, and how the row changed hands. All the bridge's; Nothing / empty from an older one.
+  , turn :: Maybe String
+  , yourStep :: Maybe YourStep
+  , moves :: Array Move
   , blockedServed :: Maybe Boolean
   , status :: Maybe Status
   }
 
 -- | One step's state (to-do #295): ticked (by "user" or "claude"), a tell step, the label of the value it asks for and the
 -- | value entered.
-type StepState = { done :: Boolean, tell :: Boolean, input :: Maybe String, value :: Maybe String, by :: Maybe String }
+-- | Lanes: `who` ("user" | "claude") when the step has an owner, the choices of a step he answers with one tap, and
+-- | `back` on a step he sent back to Claude.
+type StepState = { done :: Boolean, tell :: Boolean, input :: Maybe String, value :: Maybe String, by :: Maybe String, who :: Maybe String, options :: Array String, back :: Boolean }
+
+-- | His step on a row in his lane (bridge/todos.mjs todosView `yourStep`): which step, its words, the value or choices it
+-- | asks for, what Claude does after it, and whether he may send it back to Claude.
+type YourStep = { n :: Int, of :: Int, text :: String, input :: Maybe String, options :: Array String, next :: Array String, back :: Boolean }
+
+-- | One change of hands (`moves`): to "you" or "claude", when, and who did it ("user" | "claude").
+type Move = { to :: String, at :: Number, by :: String }
 
 decodeStepState :: Json -> Maybe StepState
 decodeStepState j = do
   o <- obj j
   let some k = str o k >>= \v -> if v == "" then Nothing else Just v
-  pure { done: boolOr false o "done", tell: boolOr false o "tell", input: some "input", value: some "value", by: str o "by" }
+  pure { done: boolOr false o "done", tell: boolOr false o "tell", input: some "input", value: some "value", by: str o "by", who: some "who", options: strs o "options", back: boolOr false o "back" }
 
 -- | The state of step i (0-based): an older bridge serves none, so every step reads unticked.
 stepAt :: Todo -> Int -> StepState
-stepAt t i = fromMaybe { done: false, tell: false, input: Nothing, value: Nothing, by: Nothing } (index t.stepState i)
+stepAt t i = fromMaybe { done: false, tell: false, input: Nothing, value: Nothing, by: Nothing, who: Nothing, options: [], back: false } (index t.stepState i)
 
 -- | "2/5" on a row whose steps are ticked by hand; Nothing on any other row.
 stepsProgress :: Todo -> Maybe String
@@ -243,6 +257,9 @@ decodeTodo j = do
     , blocks: ints o "blocks"
     , depth: intOr 0 o "depth"
     , readyAt: num o "readyAt"
+    , turn: str o "turn"
+    , yourStep: field o "yourStep" >>= obj >>= \y -> { n: _, of: _, text: _, input: nonEmpty (str y "input"), options: strs y "options", next: strs y "then", back: boolOr false y "back" } <$> int y "n" <*> int y "of" <*> str y "text"
+    , moves: mapMaybe (\m -> obj m >>= \x -> { to: _, at: _, by: fromMaybe "" (str x "by") } <$> str x "to" <*> num x "at") (arr o "moves")
     , closesOn: (many decodeClose (arr o "closesOn")).items
     , closesOnChanges: (many (\c -> obj c >>= \x -> str x "change") (arr o "closesOn")).items
     , doneNote: case str o "doneNote" of

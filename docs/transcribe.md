@@ -2,12 +2,27 @@
 
 An app records the dictation it already taps, uploads the clip when the user stops, and gets Whisper's text back.
 This replaces Apple's on-device text. The engine is whisper.cpp's `whisper-server` with `ggml-large-v3-turbo` and
-Silero voice detection, running on the Mac that runs the bridge. Code: `bridge/transcribe.mjs`.
+Silero voice detection, running on the Mac that runs the bridge. Code: `bridge/addons/dictation/` (an add-on: docs/add-ons.md).
 
 **Privacy:** the voice goes only to your own Mac, over the same tailnet/token gate as every other bridge route.
 Nothing is sent anywhere else. Clips are not kept unless you turn that on (see below).
 
+## Which devices use it (#723)
+
+Every app's Speak button follows one rule, in the shared code (`DictationRefiner`, Roundhouse's `swift/` BridgeChat):
+
+- **iPhone or iPad:** the clip goes to the Mac whenever the bridge answers. Every app does this unless its host sets
+  `dictationUsesMac` to false (the default is true). Settings › "Use my Mac for dictation" turns it off.
+- **On a Mac** (native, Catalyst, or an iPad app "Designed for iPad"): never. Nothing is recorded or uploaded, and the
+  setting is hidden. Dictation on the Mac goes through Superwhisper or Apple's own.
+- **Mac asleep, unreachable, slow or failing:** Apple's text stays, silently. There is no dialog and no line.
+
+Tests: `DictationRefineTests` (iPad, on a Mac, unreachable, hung) and `BoardNativeTests`.
+
 ## Install (optional)
+
+On the Mac's board: **Settings > Add-ons > Dictation > Install**. The button says the download size first (about
+1.6 GB), then shows progress. By hand, the same script:
 
 ```
 bridge/transcribe/install.sh          # lists what it will download, with sizes, then asks y/N
@@ -15,6 +30,9 @@ bridge/transcribe/install.sh --yes    # no question
 bridge/transcribe/install.sh --q5     # the ~0.55 GB ggml-large-v3-turbo-q5_0.bin instead of the 1.62 GB model
 bridge/transcribe/install.sh --check  # what is there
 ```
+
+The bridge can run the same install as a background job with progress (`POST /v1/addons/dictation/install`,
+docs/add-ons.md "Installing"); `--update` and `--remove` are the job's other two flags.
 
 It installs the Homebrew formula `whisper.cpp` (which also pulls in `ggml`, `libomp`, `llama.cpp` and `openssl`).
 It then downloads into `~/.roundhouse-bridge/transcribe/` (folder mode 0700):
@@ -25,7 +43,8 @@ It then downloads into `~/.roundhouse-bridge/transcribe/` (folder mode 0700):
 | `ggml-silero-v5.1.2.bin` (huggingface.co/ggml-org/whisper-vad) | 885,098 B | `29940d98…a2cf` |
 
 The `--q5` model's sha256 is not pinned. It is read from the Hugging Face file listing and checked against that.
-The script also creates `words.txt` if it is missing. Then restart the bridge. Without the install, `/v1/jobs` says
+The script also creates `words.txt` if it is missing. The bridge finds the engine on the next request (no restart).
+Without the install, `/v1/jobs` says
 `transcribe: false`, the route answers 503, and apps keep Apple's text.
 
 `installed()` is true when the binary, the model and the VAD model all exist. With no `BRIDGE_TRANSCRIBE_*` env set,
@@ -99,7 +118,9 @@ is the real measurement.
 
 ## Clips (off by default)
 
-Set `BRIDGE_TRANSCRIBE_KEEP=<n>` (for example 50, in the bridge's launchd plist) to keep clips for the bench. Other
+To keep clips for the bench, change the Dictation add-on's "Clips kept for the bench" setting
+(`POST /v1/addons/dictation {"keep": 50}`, docs/add-ons.md; it applies at once), or set `BRIDGE_TRANSCRIBE_KEEP=<n>` in the
+bridge's launchd plist, which wins and locks the setting. Other
 people's bridges keep nothing.
 
 - After a transcription, the clip waits in `<dir>/clips/pending/<id>.wav` + `.json`. The JSON holds Apple's text,

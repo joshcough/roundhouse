@@ -9,33 +9,37 @@ import path from "node:path";
 import {spawn, spawnSync, execFileSync} from "node:child_process";
 import {fileURLToPath} from "node:url";
 import {removeAfter} from "./helpers/temp.mjs";
+import {waitFor} from "./helpers/wait.mjs";
 
 const ROOT = path.join(path.dirname(fileURLToPath(import.meta.url)), "..");
 const COPY = ["tools/test-clean-home.sh", "tools/suite-lock.mjs", "tools/file-lock.mjs", "tests/helpers/node-on-path.mjs"];
 const ID = ["-c", "user.name=t", "-c", "user.email=t@t", "-c", "commit.gpgsign=false", "-c", "core.hooksPath=/dev/null"];
 
-// A repo whose suite is tests/slow.test.mjs: it appends "start <ms>" and "end <ms>" to <dir>/../runs.log around a 600 ms sleep.
+// A repo whose suite is tests/slow.test.mjs: it appends "start <ms>" and "end <ms>" to <dir>/../runs.log. While
+// <dir>/../hold exists it stays between the two until <dir>/../go exists (the test decides when a run ends; the script
+// runs the suite with an empty environment, so the switch is a file).
 function world(t) {
   const base = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), "rh-suite-lock-")));
   removeAfter(t, base);
-  const repo = path.join(base, "repo"), runs = path.join(base, "runs.log");
+  const repo = path.join(base, "repo"), runs = path.join(base, "runs.log"), hold = path.join(base, "hold"), go = path.join(base, "go");
   const git = (...a) => execFileSync("git", ["-C", repo, ...ID, ...a], {encoding: "utf8"}).trim();
   fs.mkdirSync(repo);
   for (const f of COPY) { fs.mkdirSync(path.dirname(path.join(repo, f)), {recursive: true}); fs.copyFileSync(path.join(ROOT, f), path.join(repo, f)); }
   fs.chmodSync(path.join(repo, "tools/test-clean-home.sh"), 0o755);
   fs.writeFileSync(path.join(repo, "tests/slow.test.mjs"), `import test from "node:test"; import fs from "node:fs";
-test("slow", async () => { fs.appendFileSync(${JSON.stringify(runs)}, "start " + Date.now() + "\\n"); await new Promise(r => setTimeout(r, 600)); fs.appendFileSync(${JSON.stringify(runs)}, "end " + Date.now() + "\\n"); });
+test("slow", async () => { fs.appendFileSync(${JSON.stringify(runs)}, "start " + Date.now() + "\\n"); if (fs.existsSync(${JSON.stringify(hold)})) while (!fs.existsSync(${JSON.stringify(go)})) await new Promise(r => setTimeout(r, 20)); fs.appendFileSync(${JSON.stringify(runs)}, "end " + Date.now() + "\\n"); });
 `);
   git("init", "-q", "-b", "main"); git("add", "-A"); git("commit", "-q", "-m", "suite");
   const common = path.join(repo, ".git");
-  return {base, repo, runs, git, lock: path.join(common, "live", "suite.lock"), filesLock: path.join(common, "live", "suite-files.lock")};
+  return {base, repo, runs, hold, go, git, lock: path.join(common, "live", "suite.lock"), filesLock: path.join(common, "live", "suite-files.lock")};
 }
-const runAsync = (cwd, args = [], env = {}) => new Promise(resolve => {
+// → {done: a promise of {status, out, err}, err(): its stderr so far}
+const runAsync = (cwd, args = [], env = {}) => {
   const c = spawn(path.join(cwd, "tools/test-clean-home.sh"), args, {cwd, env: {...process.env, ...env}});
   let out = "", err = "";
   c.stdout.on("data", d => { out += d; }); c.stderr.on("data", d => { err += d; });
-  c.on("close", status => resolve({status, out, err}));
-});
+  return {err: () => err, done: new Promise(resolve => c.on("close", status => resolve({status, out, err})))};
+};
 const runSync = (cwd, args = [], env = {}) => { const r = spawnSync(path.join(cwd, "tools/test-clean-home.sh"), args, {cwd, encoding: "utf8", env: {...process.env, ...env}}); return {status: r.status, out: r.stdout, err: r.stderr}; };
 const intervals = runs => {
   const lines = fs.existsSync(runs) ? fs.readFileSync(runs, "utf8").trim().split("\n").filter(Boolean) : [];
@@ -49,10 +53,15 @@ const sibling = t => { const c = spawn(process.execPath, ["-e", "setTimeout(() =
 const hold = (f, pid) => { fs.mkdirSync(path.dirname(f), {recursive: true}); fs.writeFileSync(f, JSON.stringify({pid, at: new Date().toISOString(), what: "test"}) + "\n"); };
 
 test("two whole-suite starts at once, one from a worktree of the same repo: they run one after the other, the second says it waits", async t => {
-  const {repo, runs, git, lock, base} = world(t);
+  const {repo, runs, git, lock, base, hold, go} = world(t);
   const wt = path.join(base, "wt");
   git("worktree", "add", "-q", "--detach", wt, "HEAD");
-  const [a, b] = await Promise.all([runAsync(repo), runAsync(wt)]);
+  // The first suite is held open until the other run has said it waits. With a 600 ms suite instead, a loaded Mac now
+  // and then started the second script only after the first had finished: nobody waited, and "exactly one waited" failed.
+  fs.writeFileSync(hold, "");
+  const ra = runAsync(repo), rb = runAsync(wt);
+  try { await waitFor(() => /waiting for the other test suite/.test(ra.err() + rb.err()), 120000); } finally { fs.writeFileSync(go, ""); }
+  const [a, b] = await Promise.all([ra.done, rb.done]);
   assert.equal(a.status, 0, a.err); assert.equal(b.status, 0, b.err);
   const {lines, out} = intervals(runs);
   assert.deepEqual(lines.map(l => l.split(" ")[0]), ["start", "end", "start", "end"], "never two starts in a row: " + lines.join(", "));

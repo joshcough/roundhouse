@@ -23,7 +23,7 @@ import path from "node:path";
 export const WATCHERS_MAX = 20, WATCHER_LABEL_MAX = 60, WATCHER_ERROR_MAX = 200;
 export const WATCHER_EVERY_MIN_S = 10, WATCHER_EVERY_MAX_S = 7 * 24 * 3600, WATCHER_EVERY_DEFAULT_S = 300;
 export const LATE_INTERVALS = 2;
-export const WATCHERS_BODY_MAX = 4096;
+export const WATCHERS_BODY_MAX = 16384; // a beat with its actions (to-do #710)
 export const WATCHER_ID = /^[a-z0-9][a-z0-9._-]{0,39}$/;
 export const WATCHER_STATES = ["ok", "late", "error"];
 
@@ -244,6 +244,9 @@ export function watcherConfigCheck(id, c, ctx = {}) {
       const v = c.owners == null ? [] : c.owners;
       if (!Array.isArray(v) || v.length > 100 || v.some(x => typeof x !== "string" || !OWNER.test(x) || x.includes(".."))) throw fail(400, "minutes: owners is a list of GitHub owners");
       out.owners = [...new Set(v)];
+      // to-do #705: while an owner's minutes are used up, set the Actions variable CI_PAUSED on its private repos
+      if (c.pause != null && typeof c.pause !== "boolean") throw fail(400, "minutes: pause is true or false");
+      out.pause = c.pause === true;
     }
   } else if (id === "changes") {
     if (c.forge != null && c.forge !== "github" && c.forge !== "gitlab") throw fail(400, "changes: forge is \"github\" or \"gitlab\"");
@@ -437,7 +440,7 @@ export function watchersConfigPatch(dir, id, patch, ctx = {}) {
   if (!tableOf(id)) throw fail(404, "no watcher " + JSON.stringify(String(id).slice(0, 40)));
   const allowed = id === "ci" ? ["on", "everySec", "owners", "repos", "exclude", "branches", "errorLines"]
     : id === "changes" ? ["on", "everySec", "forge", "review", "recentDays", "watch", "gitlabHost"]
-    : ["on", "everySec", ...(WATCHER_NUMBERS[id] || []).map(x => x[0]), ...(id === "minutes" ? ["owners"] : []), ...(id === "worktrees" ? ["dryRun", "repos", "roots"] : [])];
+    : ["on", "everySec", ...(WATCHER_NUMBERS[id] || []).map(x => x[0]), ...(id === "minutes" ? ["owners", "pause"] : []), ...(id === "worktrees" ? ["dryRun", "repos", "roots"] : [])];
   for (const k of Object.keys(patch)) if (!allowed.includes(k)) throw fail(400, id + ": " + JSON.stringify(k.slice(0, 40)) + " is not a setting here (" + allowed.join(", ") + ")");
   const {auto, ...was} = cfg[id];
   if (auto) delete was.on; // still the default unless this change names it
@@ -485,12 +488,17 @@ export function watcherSettingsView(cfg) {
 // pass's WATCHER-RESULT goes to onRows(id, label, rows, have) → {key: todo id} (have: the same map from the last pass),
 // kept in its entry as `rows`, with the result's note. clearRows(id) ticks them all (the watcher turned off).
 //   deps: {stateFile, configDir, toolsDir, node, env, spawn, kill, now, log, onFailing(id, label, error) → todo id,
-//          onRecovered(id, todoId), onRows, envFor(id) → {env}, configCtx() → ctx (watchersConfigLoad), setTimer, clearTimer}
+//          onRecovered(id, todoId), onRows, envFor(id) → {env}, configCtx() → ctx (watchersConfigLoad), setTimer, clearTimer,
+//          historyFile (to-do #710: each pass kept there, watcherHistoryAdd; none: not kept)}
+// onRows may answer {out: <the map>, actions: [{did, text, todo}]} (the rows it filed and ticked, for the pass's history).
+// report(id, {actions?, checked?, found?}): what the bridge did for the pass running now (a --todo-sync-file it sent, the
+// changes it wrote), added to that pass; ignored when that watcher is not the one running.
 // What an older bridge wrote for a pass it lost to a restart (counted as a failure then; start() undoes it).
 const RESTART_ERROR = "stopped by a bridge restart";
 
 export function watcherScheduler(deps) {
-  const {stateFile, configDir, toolsDir, node = process.execPath, env = {}, spawn, kill, now = Date.now, log = () => {}, onFailing = () => 0, onRecovered = () => {}, onRows = (id, label, rows, have) => have, envFor = () => ({}), configCtx = () => ({}), setTimer = setTimeout, clearTimer = clearTimeout} = deps;
+  const {stateFile, configDir, toolsDir, node = process.execPath, env = {}, spawn, kill, now = Date.now, log = () => {}, onFailing = () => 0, onRecovered = () => {}, onRows = (id, label, rows, have) => have, envFor = () => ({}), configCtx = () => ({}), setTimer = setTimeout, clearTimer = clearTimeout, historyFile = null} = deps;
+  const remember = (id, p) => { if (!historyFile) return; try { watcherHistoryAdd(historyFile, id, p); } catch (err) { log("watcher " + id + ": history: " + err.message); } };
   const cfgLoad = () => watchersConfigLoad(configDir, configCtx());
   let running = null; // {id, pid, timer, killTimer, out, err, startedAt}
   const load = () => watchersLoad(stateFile), save = box => watchersSave(stateFile, box);
@@ -509,6 +517,7 @@ export function watcherScheduler(deps) {
         // not a failure (msg #681): interrupted, run again a minute on; at, error and fails stay as the
         // last finished pass left them
         e.interruptedAt = t0; e.nextAt = t0 + 60000;
+        remember(t.id, {at: t0, startedAt: e.startedAt, interrupted: true});
         delete e.pid; delete e.startedAt;
       }
       if (e && e.error === RESTART_ERROR) { // an older bridge counted the restart as a failed pass: undo that
@@ -543,10 +552,10 @@ export function watcherScheduler(deps) {
       const own = t.rows || t.config ? (() => { const {auto, ...c} = cfg[t.id]; return {WATCHER_CONFIG: JSON.stringify(t.id === "minutes" ? {...c, owners: minutesOwners(cfg)} : c), ...envFor(t.id)}; })() : {}; // eslint-disable-line no-unused-vars
       child = spawn("/usr/bin/nice", ["-n", "15", node, ...argsOf(t)], {detached: true, stdio: ["ignore", "pipe", "pipe"], env: {...env, ...own, WATCHER_BY_BRIDGE: "1"}});
     } catch (err) { finish(t, {exit: -1, error: "could not start: " + err.message}); return null; }
-    running = {id: t.id, pid: child.pid, out: "", err: "", startedAt: at};
+    running = {id: t.id, pid: child.pid, out: "", err: "", startedAt: at, acts: [], said: {}};
     e.startedAt = at; e.pid = child.pid; e.label = t.label; e.everySec = cfg[t.id].everySec;
     save(box);
-    const keep = (k, d) => { running[k] = (running[k] + d).slice(k === "out" && t.rows ? -WATCHER_OUT_KEEP : -4096); };
+    const keep = (k, d) => { running[k] = (running[k] + d).slice(k === "out" ? (t.rows ? -WATCHER_OUT_KEEP : -65536) : -4096); };
     if (child.stdout) child.stdout.on("data", d => running && keep("out", String(d)));
     if (child.stderr) child.stderr.on("data", d => running && keep("err", String(d)));
     const me = running;
@@ -568,30 +577,39 @@ export function watcherScheduler(deps) {
     let error = me.timedOut ? `took longer than ${Math.round((t.timeoutSec || 600) / 60)} min; stopped` : code === 0 ? "" : why || lastLine(me.err).replace(/^[a-z-]+: /, "") || "exit " + code;
     const result = !error && t.rows ? watcherResultParse(me.out) : null;
     if (!error && t.rows && !result) error = "the pass ended without its result line";
-    finish(t, {exit: code, error, startedAt: me.startedAt, result});
+    const sum = watcherSummaryParse(me.out);
+    finish(t, {exit: code, error, startedAt: me.startedAt, result, summary: {checked: sum.checked || me.said.checked, found: sum.found || me.said.found, actions: [...me.acts, ...(sum.actions || [])]}});
   }
 
-  function finish(t, {exit, error, startedAt, result = null}) {
+  function finish(t, {exit, error, startedAt, result = null, summary = {}}) {
     const box = load(), e = entryOf(box, t), cfg = cfgLoad(), at = now();
+    const acts = [...(summary.actions || [])];
     const every = (cfg[t.id] && cfg[t.id].everySec) || t.everySec;
     e.at = at; e.exit = exit; e.everySec = every; delete e.pid; delete e.startedAt; delete e.interruptedAt;
     if (startedAt) e.startedAt = startedAt;
     if (!error) {
       delete e.error; e.okAt = at;
-      if (e.failTodo) { try { onRecovered(t.id, e.failTodo); } catch (err) { log("watcher " + t.id + ": " + err.message); } delete e.failTodo; }
+      if (e.failTodo) { try { onRecovered(t.id, e.failTodo); acts.push({did: "ticked", text: "works again: its failing row", todo: e.failTodo}); } catch (err) { log("watcher " + t.id + ": " + err.message); } delete e.failTodo; }
       delete e.fails;
       e.nextAt = at + every * 1000;
       if (result) {
         if (result.note) e.note = result.note; else delete e.note;
-        try { const m = onRows(t.id, t.label, result.rows, e.rows || {}); if (isObj(m) && Object.keys(m).length) e.rows = m; else delete e.rows; } catch (err) { log("watcher " + t.id + ": rows: " + err.message); }
+        try {
+          const r = onRows(t.id, t.label, result.rows, e.rows || {});
+          const m = isObj(r) && Array.isArray(r.actions) ? r.out : r;
+          if (isObj(r) && Array.isArray(r.actions)) acts.push(...r.actions);
+          if (isObj(m) && Object.keys(m).length) e.rows = m; else delete e.rows;
+        } catch (err) { log("watcher " + t.id + ": rows: " + err.message); }
       }
     } else {
       e.error = line(error, WATCHER_ERROR_MAX);
       e.fails = (e.fails || 0) + 1;
       e.nextAt = at + Math.max(every, Math.min(WATCHER_BACKOFF_MAX_S, every * 2 ** (e.fails - 1))) * 1000;
-      if (e.fails >= WATCHER_FAILS_ROW && !e.failTodo) { try { const id = onFailing(t.id, t.label, e.error); if (id) e.failTodo = id; } catch (err) { log("watcher " + t.id + ": " + err.message); } }
+      if (e.fails >= WATCHER_FAILS_ROW && !e.failTodo) { try { const id = onFailing(t.id, t.label, e.error); if (id) { e.failTodo = id; acts.push({did: "filed", text: "failing " + e.fails + " passes in a row", todo: id}); } } catch (err) { log("watcher " + t.id + ": " + err.message); } }
     }
     save(box);
+    const found = summary.found || (result ? result.note || (result.rows.length ? plural(result.rows.length, "row") + " true now" : "nothing to report") : "");
+    remember(t.id, {at, startedAt, error, checked: summary.checked, found, actions: acts});
     log(`watcher ${t.id}: pass ${error ? "failed" : "ok"}`); // the id only: the error is on the board
   }
 
@@ -622,5 +640,144 @@ export function watcherScheduler(deps) {
   // Its exit is not read (running is let go first): the pid stays in the file, so the next start marks it interrupted.
   function stop() { if (running) { const me = running; running = null; clearTimer(me.timer); clearTimer(me.killTimer); killGroup(me.pid, "SIGTERM"); } }
 
-  return {start, tick, runNow, stop, clearRows, running: () => running && running.id};
+  // What the bridge did for the pass running now (see the top): added to it, or nothing when id is not running.
+  function report(id, {actions = [], checked = "", found = ""} = {}) {
+    if (!running || running.id !== id) return false;
+    running.acts.push(...actions);
+    if (checked) running.said.checked = checked;
+    if (found) running.said.found = running.said.found ? running.said.found + "; " + found : found;
+    return true;
+  }
+
+  return {start, tick, runNow, stop, clearRows, report, running: () => running && running.id};
+}
+
+// ---------------------------------------------------------------- the passes: what each watcher did (to-do #710)
+// Each watcher keeps its last WATCHER_PASSES_MAX passes in <state>/watchers-history.json, newest first, so its card on the
+// board can say what it checked, what it found and what it did. One pass: {at, startedAt?, ok, checked?, found?,
+// actions?: [{did, text, todo?, url?}], more?: <actions left out>, error?, interrupted?}.
+//   - checked and found: the pass's own words, from its WATCHER-SUMMARY line (watcherSummaryLine; any watcher may print
+//     one, the last one counts) or, for a job outside the bridge, from its beat (--checked, --found, --actions-json);
+//   - actions: what came of it, each a link where there is one: the to-dos the bridge filed, updated, ticked or reopened
+//     for it (a row watcher's rows; the CI and issues watchers' --todo-sync-file while their pass runs; the failing row),
+//     the changes it moved, a job's merged PRs.
+// GET /v1/watchers/<id> serves them (server.mjs), with the to-dos they name as they are now.
+export const WATCHER_HISTORY_FILE = "watchers-history.json";
+export const WATCHER_PASSES_MAX = 20, WATCHER_ACTIONS_MAX = 12, WATCHER_SUMMARY_MAX = 200, WATCHER_ACTION_TEXT_MAX = 160;
+export const WATCHER_SUMMARY_PREFIX = "WATCHER-SUMMARY ";
+const DID = /^[a-z][a-z -]{0,23}$/;
+const HTTPS = /^https:\/\/[^\s"<>\\]{1,500}$/;
+
+export const watcherSummaryLine = s => WATCHER_SUMMARY_PREFIX + JSON.stringify(s);
+
+// One action, checked: {did, text, todo?, url?}; null when it does not check (it is left out, never a failed pass).
+export function watcherAction(a) {
+  if (!isObj(a)) return null;
+  const did = String(a.did == null ? "" : a.did).trim().toLowerCase();
+  const text = line(a.text, WATCHER_ACTION_TEXT_MAX);
+  if (!DID.test(did) || !text) return null;
+  const out = {did, text};
+  if (a.todo != null) { const n = +a.todo; if (Number.isInteger(n) && n > 0 && n < 1e9) out.todo = n; }
+  if (typeof a.url === "string" && HTTPS.test(a.url)) out.url = a.url;
+  return out;
+}
+
+// {checked?, found?, actions?} from a body (a summary line or a beat); every part optional, a bad action left out.
+export function watcherSummaryCheck(j) {
+  if (!isObj(j)) return {};
+  const out = {};
+  for (const k of ["checked", "found"]) { const s = j[k] == null ? "" : line(j[k], WATCHER_SUMMARY_MAX); if (s) out[k] = s; }
+  if (Array.isArray(j.actions)) { const a = j.actions.slice(0, 200).map(watcherAction).filter(Boolean); if (a.length) out.actions = a; }
+  return out;
+}
+
+// A pass's summary: the last WATCHER-SUMMARY line in its stdout; none or one that does not parse → {}.
+export function watcherSummaryParse(out) {
+  const l = String(out || "").split("\n").filter(x => x.startsWith(WATCHER_SUMMARY_PREFIX)).pop();
+  if (!l) return {};
+  try { return watcherSummaryCheck(JSON.parse(l.slice(WATCHER_SUMMARY_PREFIX.length))); } catch { return {}; }
+}
+
+// One pass as stored: bounded (WATCHER_ACTIONS_MAX actions; `more` counts the rest).
+export function watcherPass(p) {
+  const s = watcherSummaryCheck(p);
+  const at = Math.floor(+p.at) || 0;
+  const out = {at, ...(Number.isFinite(+p.startedAt) && +p.startedAt > 0 && +p.startedAt <= at ? {startedAt: Math.floor(+p.startedAt)} : {}), ok: !p.error && !p.interrupted};
+  if (s.checked) out.checked = s.checked;
+  if (s.found) out.found = s.found;
+  const acts = s.actions || [], more = acts.length - WATCHER_ACTIONS_MAX + (Number.isInteger(p.more) && p.more > 0 ? p.more : 0);
+  if (acts.length) out.actions = acts.slice(0, WATCHER_ACTIONS_MAX);
+  if (more > 0) out.more = more;
+  if (p.error) out.error = line(p.error, WATCHER_ERROR_MAX);
+  if (p.interrupted) out.interrupted = true;
+  return out;
+}
+
+// <state>/watchers-history.json → {<id>: [pass, newest first]}; no file or one that does not parse → none.
+export function watcherHistoryLoad(file) {
+  let j; try { j = JSON.parse(fs.readFileSync(file, "utf8")); } catch { return {}; }
+  const out = {};
+  if (!isObj(j)) return out;
+  for (const [id, list] of Object.entries(j)) {
+    if (!WATCHER_ID.test(id) || !Array.isArray(list)) continue;
+    const ps = list.filter(isObj).map(watcherPass).filter(p => p.at > 0).slice(0, WATCHER_PASSES_MAX);
+    if (ps.length) out[id] = ps;
+  }
+  return out;
+}
+
+// One pass in front of that watcher's list (the oldest past WATCHER_PASSES_MAX goes). keep: the ids still known (a beat's
+// id the bridge no longer has goes with its entry). Answers the stored pass.
+export function watcherHistoryAdd(file, id, pass, keep = null) {
+  const h = watcherHistoryLoad(file), p = watcherPass(pass);
+  h[id] = [p, ...(h[id] || [])].slice(0, WATCHER_PASSES_MAX);
+  if (keep) for (const k of Object.keys(h)) if (k !== id && !keep.has(k)) delete h[k];
+  watchersSave(file, h);
+  return p;
+}
+
+// What a watcher watches (one line) and what its next pass will look at, in words, from its settings (no secrets).
+// A job outside the bridge: its own words when it is one Roundhouse ships, else a plain line.
+const BEAT_ABOUT = {
+  "live-merge": ["Lands what is in live: merges each PR whose tests passed here once GitHub's checks pass, then rebuilds live", "every branch recorded in live: its PR's state and checks"],
+  "swift-nightly": ["Runs the Swift package's tests each night and files a to-do when they are red", "swift test in this checkout's swift/ folder"],
+};
+const plural = (n, one, many = one + "s") => n + " " + (n === 1 ? one : many);
+const names = (list, max = 4) => list.length <= max ? list.join(", ") : list.slice(0, max).join(", ") + " and " + (list.length - max) + " more";
+export function watcherAbout(id, cfg) {
+  const c = (cfg && cfg[id]) || {};
+  switch (id) {
+    case "ci": {
+      const parts = [];
+      if ((c.owners || []).length) parts.push("the repos of " + names(c.owners));
+      if ((c.repos || []).length) parts.push(names(c.repos));
+      const what = parts.length ? parts.join(" and ") : "no repos yet (Settings > Watchers)";
+      return {about: "GitHub Actions runs that fail become For Claude to-dos; each ticks itself when its workflow is green again",
+        next: what + (c.branches === "default" ? ", default branch only" : ", every branch") + ((c.exclude || []).length ? ", less " + plural(c.exclude.length, "excluded repo") : "") + ": the runs of repos pushed in the last day, with a red run, or not read for an hour"};
+    }
+    case "issues": {
+      const s = [];
+      if ((c.github || []).length) s.push(plural(c.github.length, "GitHub repo"));
+      if ((c.gitlab || []).length) s.push(plural(c.gitlab.length, "GitLab project"));
+      if ((c.plans || []).length) s.push(plural(c.plans.length, "plans folder"));
+      if (c.jira) s.push("Jira");
+      return {about: "Open issues and unticked plan lines become to-dos; each ticks itself when its issue closes or its line is ticked", next: s.length ? s.join(", ") : "no sources yet"};
+    }
+    case "changes": {
+      const s = ["your open " + (c.forge === "gitlab" ? "merge requests on GitLab" : "pull requests on GitHub")];
+      if (c.review !== false) s.push("the ones waiting on your review");
+      if (c.recentDays) s.push("yours merged or closed in the last " + plural(c.recentDays, "day"));
+      if ((c.watch || []).length) s.push("every open one in " + names(c.watch));
+      return {about: "Fills the Changes panel with pull and merge requests", next: s.join("; ")};
+    }
+    case "minutes": { const o = cfg ? minutesOwners(cfg) : []; return {about: "GitHub Actions minutes used this month; a For You row at " + (c.threshold || 80) + "%", next: o.length ? "the Actions minutes of " + names(o) : "no owners yet (its own, or the CI watcher's)"}; }
+    case "relay": return {about: "The phone relay's free requests today; a For You row at " + (c.threshold || 80) + "%", next: "the relay's own count for today"};
+    case "disk": return {about: "Free space on this Mac's disk; a For You row under " + (c.minFreePct || 10) + "% and " + (c.minFreeGB || 20) + " GB free", next: "the free space of the disk the bridge runs on"};
+    case "worktrees": return {about: c.dryRun ? "Finds git worktrees whose work is merged (dry run: it reports, removes nothing)" : "Removes clean git worktrees whose work is merged; a row for one kept too long",
+      next: "the worktrees of the live merger's repos" + ((c.repos || []).length ? ", " + plural(c.repos.length, "repo") : "") + ((c.roots || []).length ? ", " + plural(c.roots.length, "folder") : "") + "; idle at least " + plural(c.minIdleHours == null ? 2 : c.minIdleHours, "hour")};
+    default: {
+      const b = BEAT_ABOUT[id];
+      return b ? {about: b[0], next: b[1]} : {about: "A job outside the bridge that reports each of its passes here", next: "what its own settings name"};
+    }
+  }
 }

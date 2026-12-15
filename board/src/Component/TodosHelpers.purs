@@ -5,6 +5,9 @@ module Component.TodosHelpers
   ( Tab(..)
   , tabs
   , tabName
+  , tabCaption
+  , ownerOf
+  , moveText
   , tabId
   , tabOf
   , parseTab
@@ -69,9 +72,9 @@ tabs = [ ForYou, ForClaude, Open, CatchUp, Done ]
 
 tabName :: Tab -> String
 tabName = case _ of
-  ForYou -> "For you"
-  ForClaude -> "For Claude"
-  Open -> "Open"
+  ForYou -> "Needs you"
+  ForClaude -> "Claude's work"
+  Open -> "Later"
   CatchUp -> "Catch up"
   Done -> "Done"
 
@@ -144,6 +147,25 @@ chipsOf t = map one t.chips
 
 nextTab :: Tab -> Tab
 nextTab t = fromMaybe ForYou (index tabs (((fromMaybe 0 (findIndex (_ == t) tabs)) + 1) `mod` length tabs))
+
+-- | The line under the tabs (lanes): which lane this is, so the two can never be confused.
+tabCaption :: Tab -> Maybe String
+tabCaption = case _ of
+  ForYou -> Just "Only you can do these. Claude is waiting."
+  ForClaude -> Just "Claude does these. Nothing here needs you."
+  _ -> Nothing
+
+-- | A row's owner mark (lanes): whose outcome it is, on every tab. "you" (a for-you row, a question, a result to read)
+-- | or "claude" (for-claude); Nothing on a Later row.
+ownerOf :: Todo -> Maybe { key :: String, text :: String }
+ownerOf t = case t.kind of
+  "for-claude" -> Just { key: "claude", text: "Claude" }
+  "open" -> Nothing
+  _ -> Just { key: "you", text: "You" }
+
+-- | "You → Claude" for a move to Claude, "Claude → you" for one to him.
+moveText :: forall r. { to :: String | r } -> String
+moveText m = if m.to == "claude" then "You → Claude" else "Claude → you"
 
 -- | The detail view's kind words (#1999).
 kindName :: Todo -> String

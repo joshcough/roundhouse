@@ -26,7 +26,10 @@ enum BoardSettings {
         case push(UUID, on: Bool)
         case road(UUID, RoadMode)
         case test
+        case demo
         case pref(key: String, on: Bool)
+        /// to-do #760: the board's Text size, as BridgeChat's TextSize (the app's own Text size follows the board's)
+        case textSize(TextSize)
         case adminSet(key: String, value: Value)
         case adminRestart
         case adminForget(String)
@@ -56,6 +59,10 @@ enum BoardSettings {
         switch op {
         case "shell": return o["action"] as? String == "hello" ? .hello : nil
         case "settingsClosed": return .closed
+        case "textSize":   // to-do #760: one of TextSize's five steps, a whole number
+            guard let n = o["step"] as? NSNumber, CFGetTypeID(n) != CFBooleanGetTypeID(), n.doubleValue == n.doubleValue.rounded(),
+                  let size = TextSize(rawValue: n.intValue) else { return nil }
+            return .textSize(size)
         case "pref":
             guard let k = o["key"] as? String, prefKeys.contains(k), let on = o["on"] as? Bool else { return nil }
             return .pref(key: k, on: on)
@@ -68,6 +75,7 @@ enum BoardSettings {
                 guard let id, let on = o["on"] as? Bool else { return nil }
                 return .push(id, on: on)
             case "test": return .test
+            case "demo": return .demo   // Try the demo (DemoMode)
             case "road":   // to-do #544: Connection's road for the live profile
                 guard let id, let r = (o["road"] as? String).flatMap(RoadMode.init(rawValue:)) else { return nil }
                 return .road(id, r)
@@ -114,14 +122,26 @@ enum BoardSettings {
     /// The `shell` event's detail: every profile (the live one as the app reads it now), the switches, whether a Bridge
     /// change can be signed here (a relay pairing), and the last words. A token never goes to the page, only whether
     /// there is one.
-    @MainActor static func state(_ profiles: BridgeProfiles, prefs: [Pref], admin: Bool, note: String) -> [String: Any] {
+    /// `demo`: DemoMode's profile, if there is one (its summary says what it is), and whether the demo is live.
+    /// `textSize`: the app's Text size if one was ever chosen (to-do #760: the board draws at it), else null.
+    @MainActor static func state(_ profiles: BridgeProfiles, prefs: [Pref], admin: Bool, note: String, demo: UUID? = nil, textSize: TextSize? = nil) -> [String: Any] {
         ["kind": "shell", "active": profiles.activeID.uuidString, "admin": admin, "note": note,
+         "textSize": textSize.map { $0.rawValue as Any } ?? NSNull(),
+         "demo": demo != nil && demo == profiles.activeID ? "live" : "offered",
          "profiles": profiles.profiles.map { p -> [String: Any] in
-             ["id": p.id.uuidString, "name": p.name, "kind": p.viaRelay ? "relay" : "direct", "road": p.mode.rawValue, "summary": p.summary,
+             ["id": p.id.uuidString, "name": p.name, "kind": p.viaRelay ? "relay" : "direct", "road": p.mode.rawValue,
+              "summary": p.id == demo ? demoSummary : p.summary,
               "url": p.url, "hasToken": !p.token.isEmpty, "paired": p.pairing != nil, "push": p.push]
          },
          "prefs": prefs.map { ["key": $0.key, "label": $0.label, "help": $0.help, "on": $0.on, "status": $0.status] }]
     }
+
+    /// The app's Text size, only when one was chosen (TextSize.current reads nothing as Default).
+    static func chosenTextSize(_ defaults: UserDefaults) -> TextSize? {
+        defaults.object(forKey: TextSize.key) == nil ? nil : TextSize.current(defaults)
+    }
+
+    static let demoSummary = "Demo · made-up rows on this device"
 
     /// The `road` event's detail (msg #750: the header's connection label, board ConnHelpers.roadWord): the road the
     /// live profile is on now ("direct", "relay", or "" before any call has picked) and the address's host (a Tailscale or
@@ -136,7 +156,8 @@ enum BoardSettings {
         return ["kind": "road", "road": r, "host": host ?? ""]
     }
     /// The same for the live profile now.
-    nonisolated static func road() -> [String: Any] {
+    @MainActor static func road() -> [String: Any] {
+        if DemoMode.isLive() { return ["kind": "road", "road": "demo", "host": ""] }   // the header says Demo
         let mode = RelayBoard.mode(), paired = KeychainPhoneLinkStore().load() != nil, road = NativeRelay.shared.road
         return Self.road(mode: mode, paired: paired, inUse: road.road, guess: road.guess(mode, paired: paired), host: BoardShell.relayConfig().baseURL.host)
     }
@@ -228,7 +249,9 @@ final class BoardSettingsHost {
         case .test:
             note = "Testing…"; send(await state())
             note = await testBridge()
+        case .demo: note = ""; if DemoMode.enter(profiles, defaults: defaults) { effect = .reload }
         case .pref(let key, let on): await setPref(key, on)
+        case .textSize(let size): TextSize.set(size, defaults)   // the native sheets follow; the state below says it back
         case .adminSet(let key, let value):
             guard link.paired != nil else { break }
             switch value {
@@ -257,7 +280,8 @@ final class BoardSettingsHost {
     /// The state the board draws.
     func state() async -> [String: Any] {
         profiles.capture()
-        return BoardSettings.state(profiles, prefs: await prefs(), admin: link.paired != nil, note: note)
+        return BoardSettings.state(profiles, prefs: await prefs(), admin: link.paired != nil, note: note, demo: DemoMode.profileID(profiles, defaults: defaults),
+                                   textSize: BoardSettings.chosenTextSize(defaults))
     }
 
     func prefs() async -> [BoardSettings.Pref] {
@@ -313,7 +337,9 @@ struct BoardSettingsSheet: View {
             p.onNative = { [weak p] m in
                 guard case .shell(let op) = m, let p else { return }
                 Task { @MainActor in
-                    switch await p.runSettings(op) {
+                    let effect = await p.runSettings(op)
+                    if case .demo = op, effect == .reload { done(); return }   // the demo is on: the window shows it
+                    switch effect {
                     case .closed: done()
                     case .reload: p.load()
                     case .scan: p.load(); relay = true

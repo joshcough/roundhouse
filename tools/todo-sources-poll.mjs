@@ -357,17 +357,34 @@ export function sync(bridge, source, part) {
   } finally { fs.rmSync(dir, {recursive: true, force: true}); }
 }
 
+// opts.stats (to-do #710), when given, is filled with what the round read: {issue: {repos, rows}, plan: {repos, rows}, jira}.
 export async function round(cfg, bridge, opts = {}) {
-  const errors = [];
-  const send = (source, part) => { if (!part) return; errors.push(...part.errors); try { sync(bridge, source, part); } catch (err) { errors.push(source + " sync: " + err.message); } };
+  const errors = [], stats = opts.stats || {};
+  const send = (source, part) => {
+    if (!part) return;
+    errors.push(...part.errors);
+    const st = stats[source] = stats[source] || {repos: 0, rows: 0}; st.repos += part.repos.length; st.rows += part.rows.length;
+    try { sync(bridge, source, part); } catch (err) { errors.push(source + " sync: " + err.message); }
+  };
   send("issue", cfg.github.length || cfg.gitlab.length ? issueRows(cfg, opts) : null);
   send("plan", cfg.plans.length ? planRows(cfg, opts) : null);
   // Jira last, as its own issue sync (repos: [its host] only when the fetch worked): a slow, big or failed Jira never holds up the forges' rows
   const jira = await jiraRound(cfg, opts);
   errors.push(...jira.errors);
   send("issue", jira.mine);
-  if (cfg.jira) { try { jiraSync(bridge, cfg.jira, jira.lists); } catch (err) { errors.push("jira sync: " + err.message); } }
+  if (cfg.jira) { stats.jira = jira.lists.length; try { jiraSync(bridge, cfg.jira, jira.lists); } catch (err) { errors.push("jira sync: " + err.message); } }
   return errors;
+}
+
+// One round in words, as the watcher's WATCHER-SUMMARY line (bridge/watchers.mjs; the to-dos it filed and ticked are added by
+// the bridge from the sync itself).
+export function roundSummary(stats) {
+  const n = (k, one, many = one + "s") => k + " " + (k === 1 ? one : many);
+  const checked = [], found = [];
+  if (stats.issue) { checked.push(n(stats.issue.repos, "issue source")); found.push(n(stats.issue.rows, "open issue")); }
+  if (stats.plan) { checked.push(n(stats.plan.repos, "plans folder")); found.push(n(stats.plan.rows, "open plan line")); }
+  if (stats.jira != null) checked.push(n(stats.jira, "Jira list"));
+  return "WATCHER-SUMMARY " + JSON.stringify({checked: checked.join(", ") || "no sources", found: found.join(", ") || "nothing"});
 }
 
 async function main(argv) {
@@ -389,7 +406,9 @@ async function main(argv) {
   for (let n = 1; ; n++) {
     if (bridgeRuns()) console.log("todo-sources-poll: the bridge runs this watcher now (Settings > Watchers); round skipped, this launch agent can be unloaded");
     else {
-      const errors = await round(cfg, bridge, opts);
+      const stats = {};
+      const errors = await round(cfg, bridge, {...opts, stats});
+      if (byBridge) console.log(roundSummary(stats)); // the pass's words for its card (to-do #710)
       for (const e of errors) console.error("todo-sources-poll: " + e);
       if (!byBridge) serviceBeat(bridge, {id: "todo-sources", label: "To-do sources", everySec: SLEEP_MS / 1000, error: errors[0] || ""}); // the board's Watchers line (tools/service-beat.mjs); the bridge records its own runs
       if (rounds && n >= rounds) return errors.length && rounds === 1 ? 1 : 0;

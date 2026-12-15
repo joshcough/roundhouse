@@ -10,10 +10,10 @@ import http from "node:http";
 import {writeFileSync, readFileSync, existsSync} from "node:fs";
 import path from "node:path";
 import {fileURLToPath} from "node:url";
-import {watchersConfigLoad, watchersConfigPatch, watchersConfigCheck, watcherSettingsView, watcherScheduler, watchersLoad, watchersViewAll, watcherResultLine, watcherResultParse, WATCHER_ROWS_MAX} from "../bridge/watchers.mjs";
+import {watcherConfigCheck, watchersConfigLoad, watchersConfigPatch, watchersConfigCheck, watcherSettingsView, watcherScheduler, watchersLoad, watchersViewAll, watcherResultLine, watcherResultParse, WATCHER_ROWS_MAX} from "../bridge/watchers.mjs";
 import {diskLow, diskPass, diskRow, GB} from "../tools/watch-disk.mjs";
 import {relayPass} from "../tools/watch-relay.mjs";
-import {minutesPass, fromUsageReport, NA_RETRY_MS} from "../tools/watch-minutes.mjs";
+import {minutesPass, billedOwners, fromUsageReport, NA_RETRY_MS} from "../tools/watch-minutes.mjs";
 import {makeWatcher} from "../tools/ci-watch.mjs";
 import {watcherRowsApply, todosAdd} from "../bridge/todos.mjs";
 import {testPort} from "./helpers/port.mjs";
@@ -214,6 +214,93 @@ test("minutes: the CI watcher's billing blocks make the row, readable or not, an
   w.pass({owners: [], repos: [], exclude: [], branches: "all", errorLines: true}, st, {now: T, only: ["me/app"], billingRow: false});
   const sent = readFileSync(log, "utf8").trim().split("\n").map(l => JSON.parse(l));
   assert.ok(sent.length && sent.every(p => p.rows.every(x => x.ext !== "ci:github:billing")), "no billing row from the CI watcher");
+});
+
+// to-do #705. A fake GitHub with Actions variables: vars {"org/app": "true"}; refuse: repos that take no variable.
+function pauseGh(repos, {refuse = []} = {}) {
+  const vars = {}, calls = [];
+  const gh = args => {
+    calls.push(args.join(" "));
+    const p = args.find(a => /^(user|users|orgs|organizations|repos)(\/|$|\?)/.test(a)) || "";
+    const val = (args.find(a => /^value=/.test(a)) || "").slice(6);
+    let m;
+    if (p === "user") return ok({login: "me"});
+    if (/settings\/billing/.test(p)) return {ok: false, err: "gh: Forbidden (HTTP 403)", status: 403};
+    if (/^orgs\/org\/repos\?/.test(p)) return ok(/page=1$/.test(p) ? repos : []);
+    if ((m = /^repos\/(org\/[^/]+)\/actions\/variables(\/CI_PAUSED)?$/.exec(p))) {
+      if (refuse.includes(m[1])) return {ok: false, err: "gh: Resource not accessible (HTTP 403)", status: 403};
+      if (m[2] && !(m[1] in vars)) return {ok: false, err: "gh: Not Found (HTTP 404)", status: 404};
+      vars[m[1]] = val;
+      return ok(null);
+    }
+    return {ok: false, err: "gh: Not Found (HTTP 404)", status: 404};
+  };
+  return {gh, vars, calls, writes: () => calls.filter(c => /actions\/variables/.test(c)).length};
+}
+const REPOS = [{name: "app", private: true}, {name: "site", private: false}, {name: "old", private: true, archived: true}, {name: "lib", private: true}];
+const blockAt = (dir, at) => writeFileSync(path.join(dir, "ci-watch-state.json"), JSON.stringify({v: 2, billing: {"org/app": at}}));
+
+test("minutes, pause (to-do #705): used up → CI_PAUSED=true on the owner's private repos, once; the 1st of the month → false", t => {
+  const dir = tmp(t), DEC = Date.parse("2026-12-15T12:00:00Z"), JAN = Date.parse("2027-01-01T00:30:00Z");
+  blockAt(dir, DEC - 3600e3);
+  const f = pauseGh(REPOS);
+  let r = minutesPass({cfg: {threshold: 80, owners: ["org"], pause: true}, dir}, {gh: f.gh, now: DEC});
+  assert.deepEqual(f.vars, {"org/app": "true", "org/lib": "true"}, "the private repos only: not the public one, not the archived one");
+  assert.match(r.note, /org: CI paused in 2 repos \(CI_PAUSED=true\)/);
+  assert.deepEqual(r.rows.map(x => x.key), ["minutes:org"]);
+  assert.match(r.rows[0].detail, /CI is paused there meanwhile \(CI_PAUSED=true\)/);
+  const n = f.writes();
+  r = minutesPass({cfg: {threshold: 80, owners: ["org"], pause: true}, dir}, {gh: f.gh, now: DEC + 3600e3});
+  assert.equal(f.writes(), n, "nothing written again while it stays used up");
+  assert.doesNotMatch(r.note || "", /paused in/);
+  // a repo new since gets it on the next pass
+  REPOS.push({name: "new", private: true});
+  minutesPass({cfg: {threshold: 80, owners: ["org"], pause: true}, dir}, {gh: f.gh, now: DEC + 2 * 3600e3});
+  assert.equal(f.vars["org/new"], "true");
+  REPOS.pop();
+  // the 1st: December's block no longer counts (while paused no run is refused or executed, so nothing else clears it)
+  r = minutesPass({cfg: {threshold: 80, owners: ["org"], pause: true}, dir}, {gh: f.gh, now: JAN});
+  assert.deepEqual(f.vars, {"org/app": "false", "org/lib": "false", "org/new": "false"});
+  assert.deepEqual(r.rows, [], "and the row ticks");
+  assert.match(r.note, /org: CI un-paused \(CI_PAUSED=false\)/);
+  const m = f.writes();
+  minutesPass({cfg: {threshold: 80, owners: ["org"], pause: true}, dir}, {gh: f.gh, now: JAN + 3600e3});
+  assert.equal(f.writes(), m, "un-paused once");
+  // still refused in January (a payment, not the minutes): paused again
+  blockAt(dir, JAN + 2 * 3600e3);
+  minutesPass({cfg: {threshold: 80, owners: ["org"], pause: true}, dir}, {gh: f.gh, now: JAN + 3 * 3600e3});
+  assert.equal(f.vars["org/app"], "true");
+});
+
+test("minutes, pause: off unless set (nothing is written); a repo that refuses is tried again; turning it off un-pauses", t => {
+  const dir = tmp(t), DEC = Date.parse("2026-12-15T12:00:00Z");
+  blockAt(dir, DEC);
+  const off = pauseGh(REPOS);
+  minutesPass({cfg: {threshold: 80, owners: ["org"]}, dir}, {gh: off.gh, now: DEC});
+  assert.equal(off.writes(), 0, "pause is off by default: the watcher only reads");
+  const f = pauseGh(REPOS, {refuse: ["org/lib"]});
+  let r = minutesPass({cfg: {threshold: 80, owners: ["org"], pause: true}, dir}, {gh: f.gh, now: DEC});
+  assert.deepEqual(f.vars, {"org/app": "true"});
+  assert.match(r.note, /org: could not set CI_PAUSED on 1 repo/);
+  const g = pauseGh(REPOS); g.vars["org/app"] = "true";
+  minutesPass({cfg: {threshold: 80, owners: ["org"], pause: true}, dir}, {gh: g.gh, now: DEC + 3600e3});
+  assert.deepEqual(g.vars, {"org/app": "true", "org/lib": "true"}, "only the one that failed is written");
+  assert.equal(g.writes(), 2, "PATCH (404: no such variable yet), then POST");
+  r = minutesPass({cfg: {threshold: 80, owners: ["org"], pause: false}, dir}, {gh: g.gh, now: DEC + 2 * 3600e3});
+  assert.deepEqual(g.vars, {"org/app": "false", "org/lib": "false"});
+});
+
+test("minutes: a billing block of an earlier month is not this month's (the minutes reset on the 1st)", t => {
+  const dir = tmp(t);
+  blockAt(dir, Date.parse("2026-12-31T23:00:00Z"));
+  assert.deepEqual([...billedOwners(dir, Date.parse("2026-12-31T23:30:00Z")).keys()], ["org"]);
+  assert.deepEqual([...billedOwners(dir, Date.parse("2027-01-01T00:00:01Z")).keys()], []);
+});
+
+test("minutes: pause is a setting the bridge checks (true or false)", t => {
+  assert.equal(watcherConfigCheck("minutes", {}).pause, false);
+  assert.equal(watcherConfigCheck("minutes", {pause: true}).pause, true);
+  assert.throws(() => watcherConfigCheck("minutes", {pause: "yes"}), /pause is true or false/);
 });
 
 test("each pass by hand prints its result line (the bridge's contract), and fails with one stderr line", t => {

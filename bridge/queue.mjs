@@ -13,7 +13,8 @@
 // The server adds the line as a terminal row of kind "queueready" (the bridge's own: never owed, never an outage);
 // tools/term-watch.sh and tools/ear-core.mjs print it as `QUEUE READY: #12 Title (high); #9 Other (normal)`.
 // Pure: no reads, no writes, no clock (the server passes now and the loaded stores).
-import {todoReady, todoPriorityRank} from "./todos.mjs";
+import {todoReady, todoPriorityRank, todoTurn} from "./todos.mjs";
+import {liveWorkerRows} from "./agents.mjs";
 
 export const QUEUE_LIMIT_DEFAULT = 3;
 export const QUEUE_TOP = 3;
@@ -21,10 +22,9 @@ export const QUEUE_REMIND_MS = 3600 * 1000;
 export const QUEUE_GRACE_MS = 3 * 60 * 1000;
 export const QUEUE_IDS_MAX = 20; // the ready rows a line names (stored on the row as `queue`; the text shows QUEUE_TOP)
 export const QUEUE_TITLE_MAX = 100;
-const LIVE = ["running", "waiting", "paused"]; // queued is held back (no slot); done, failed, stopped are finished
 
-// Live workers: agent rows (no task: a job, service or workflow has one) that no other agent started (`parent`).
-const liveRows = rows => (rows || []).filter(a => a && !a.task && !a.parent && LIVE.includes(a.state));
+// Live workers: agents.mjs liveWorkerRows, the rule the Work tab's "Now · N agents" counts by too.
+const liveRows = liveWorkerRows;
 export const queueLiveWorkers = rows => liveRows(rows).length;
 // Their ids (queueStep's `live`): a drop is one worker's first exit, so a finished worker that a late notice wakes and that
 // hands back again (to-do #89: a Monitor expiring, a background job's notice) frees no second slot.
@@ -47,7 +47,7 @@ export function queueLimitOf(text) {
 // ahead is a wait, to-do #211). Priority first, then oldest first. now: the clock (the server's, or a test's).
 export function queueReadyRows(box, now = Date.now()) {
   const byId = new Map(box.todos.map(x => [x.id, x]));
-  return box.todos.filter(t => t.kind === "for-claude" && todoReady(box, t, byId, now))
+  return box.todos.filter(t => todoTurn(t) === "claude" && todoReady(box, t, byId, now)) // Claude's move (lanes): never a row waiting on his step
     .sort((a, b) => todoPriorityRank(a) - todoPriorityRank(b) || (a.created || 0) - (b.created || 0) || a.id - b.id);
 }
 

@@ -23,6 +23,7 @@ module Bridge.Types.Shell
   , profileRoadMessage
   , roads
   , prefMessage
+  , textSizeMessage
   , adminMessage
   , closedMessage
   , maxName
@@ -36,13 +37,15 @@ module Bridge.Types.Shell
 import Prelude
 
 import Control.Alt ((<|>))
-import Data.Argonaut.Core (Json, fromBoolean, fromNumber, fromObject, fromString, jsonNull, toObject)
+import Data.Argonaut.Core (Json, fromBoolean, fromNumber, fromObject, fromString, jsonNull, toNumber, toObject)
+import Data.Int (fromNumber, toNumber) as Int
 import Data.Array (find, length, mapMaybe)
 import Data.Maybe (Maybe(..), fromMaybe)
 import Data.String (Pattern(..), indexOf, stripPrefix, take, trim)
 import Data.Tuple (Tuple(..))
 import Foreign.Object as O
 import Utils.Json (arr, bool, boolOr, str, strOr)
+import Utils.TextSize (TextSize, fromNativeStep, nativeStep)
 
 -- | One bridge the board can talk to. kind: "this" (the page's own bridge, a browser), "direct" (an address) or
 -- | "relay" (through the phone relay). summary: how it is reached, in his words ("Relay · ntfy.sh"). push: this profile's
@@ -56,8 +59,11 @@ type Pref = { key :: String, label :: String, help :: String, on :: Boolean, sta
 
 -- | app: the app keeps the profiles (it can add, switch and pair). admin: a Bridge change can be signed here (Face ID).
 -- | note: the shell's last words (a test's answer, an error). paste: a profile is paired by pasting the pairing text (a
--- | browser) rather than by the camera (the app).
-type Shell = { app :: Boolean, profiles :: Array Profile, active :: String, prefs :: Array Pref, admin :: Boolean, note :: String, paste :: Boolean }
+-- | browser) rather than by the camera (the app). demo: the app's demo mode (made-up rows from a stub bridge inside the
+-- | app, for someone with no Mac yet): "offered", "live" (the live profile is the demo), or "" (none: a browser, an old app).
+-- | textSize: this device's Text size (to-do #760): the one saved in this page, or the app's own when it keeps one
+-- | (Nothing: never chosen, so Default).
+type Shell = { app :: Boolean, profiles :: Array Profile, active :: String, prefs :: Array Pref, admin :: Boolean, note :: String, paste :: Boolean, demo :: String, textSize :: Maybe TextSize }
 
 -- | After a signed Bridge change: its refusal's words (Nothing: done), and whether the bridge is restarting.
 type AdminResult = { error :: Maybe String, restarting :: Boolean }
@@ -81,6 +87,8 @@ browserShell =
   , admin: false
   , note: ""
   , paste: false
+  , demo: ""
+  , textSize: Nothing
   }
 
 decodeShellEvent :: Json -> Maybe Shell
@@ -92,7 +100,7 @@ decodeShellEvent j = do
     let profiles = mapMaybe profile (arr o "profiles")
     active <- str o "active"
     if length profiles == 0 then Nothing
-    else Just { app: true, profiles, active, prefs: mapMaybe pref (arr o "prefs"), admin: boolOr false o "admin", note: strOr "" o "note", paste: boolOr false o "paste" }
+    else Just { app: true, profiles, active, prefs: mapMaybe pref (arr o "prefs"), admin: boolOr false o "admin", note: strOr "" o "note", paste: boolOr false o "paste", demo: demoOf (strOr "" o "demo"), textSize: O.lookup "textSize" o >>= toNumber >>= Int.fromNumber >>= fromNativeStep }
   where
   profile p = do
     q <- toObject p
@@ -100,6 +108,7 @@ decodeShellEvent j = do
     name <- str q "name"
     let kind = strOr "direct" q "kind"
     pure { id, name, kind: if kind == "relay" || kind == "this" then kind else "direct", summary: strOr "" q "summary", url: strOr "" q "url", hasToken: boolOr false q "hasToken", paired: boolOr false q "paired", push: bool q "push", road: roadOf (strOr "" q "road") }
+  demoOf d = if d == "offered" || d == "live" then d else ""
   roadOf r = if r == "auto" || r == "direct" || r == "relay" then r else ""
   pref p = do
     q <- toObject p
@@ -142,7 +151,7 @@ msg op rest = fromObject (O.fromFoldable ([ Tuple "v" (fromNumber 1.0), Tuple "o
 helloMessage :: Json
 helloMessage = msg "shell" [ Tuple "action" (fromString "hello") ]
 
--- | {v: 1, op: "profile", action, …}: switch | addDirect | addRelay | pair | edit | remove | test. Every text is cut to
+-- | {v: 1, op: "profile", action, …}: switch | addDirect | addRelay | pair | edit | remove | test | demo (start the demo). Every text is cut to
 -- | its limit here, and checked again in the app. pairing: the pasted pairing text (a browser's addRelay / addDirect).
 profileMessage :: String -> { id :: String, name :: String, url :: String, token :: Maybe String, pairing :: String } -> Json
 profileMessage action f = msg "profile"
@@ -182,6 +191,10 @@ validPairing t = case stripPrefix (Pattern "rhpair1:") (trim t) of
 -- | {v: 1, op: "pref", key, on}: one of this device's switches.
 prefMessage :: String -> Boolean -> Json
 prefMessage key on = msg "pref" [ Tuple "key" (fromString key), Tuple "on" (fromBoolean on) ]
+
+-- | {v: 1, op: "textSize", step}: this device's Text size, as the app's own step (to-do #760); the app keeps it.
+textSizeMessage :: TextSize -> Json
+textSizeMessage t = msg "textSize" [ Tuple "step" (fromNumber (Int.toNumber (nativeStep t))) ]
 
 -- | {v: 1, op: "admin", action: set | restart | forget, key?, value?, id?}: a Bridge change the app signs (Face ID).
 adminMessage :: String -> { key :: String, value :: Maybe Json, id :: String } -> Json

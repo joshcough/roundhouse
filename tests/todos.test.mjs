@@ -154,7 +154,7 @@ test("todos waits: add with waits; a chain A → B → C has depth 1, 2 and list
 
 // A served page without what the bridge decides for the clients (todos.mjs todoTag, todoActions, `ord`, `counts`), in the
 // served key order: what the older tests pin is every stored field, unchanged.
-const undecided = v => { const {counts, ...p} = v; return p.todos ? {...p, todos: p.todos.map(({tag, actions, ord, tab, blocked, status, ...t}) => t)} : p; };
+const undecided = v => { const {counts, ...p} = v; return p.todos ? {...p, todos: p.todos.map(({tag, actions, ord, tab, blocked, status, turn, turnAt, yourStep, ...t}) => t)} : p; };
 const undecidedText = s => JSON.stringify(undecided(JSON.parse(s)));
 test("todos waits: with no waits anywhere the view is exactly today's (no new keys)", () => {
   const b = box();

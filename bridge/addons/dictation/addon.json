@@ -1,0 +1,9 @@
+{"id": "dictation", "name": "Dictation", "about": "Speech to text on this Mac with Whisper: clips never leave it.",
+ "version": "1.0.0", "api": 1,
+ "routes": ["/v1/transcribe"],
+ "dataDir": "transcribe", "dataDirEnv": "BRIDGE_TRANSCRIBE_DIR",
+ "download": {"bytes": 1625440373, "words": "the Whisper speech model (and whisper.cpp from Homebrew when it is missing)"},
+ "installVersion": "1",
+ "install": ["install.sh", "--json"], "update": ["install.sh", "--json", "--update"],
+ "uninstall": ["install.sh", "--json", "--remove"], "check": ["install.sh", "--check"],
+ "settings": [{"key": "keep", "label": "Clips kept for the bench", "help": "Keeps the newest clips whose text was sent, for a week, so tools/dictation-bench.mjs can measure accuracy. 0: no clip is kept.", "type": "choice", "choices": [0, 50], "default": 0, "env": "BRIDGE_TRANSCRIBE_KEEP"}]}

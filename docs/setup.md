@@ -145,7 +145,7 @@ What is on it (press `?` for every key):
 | ![Chat](images/chat.png) | **Chat.** Your conversation with the coordinator. Cards for questions and approvals sit above the message box. `c` shows or hides it, `m` writes a message. |
 | ![Work, running](images/agents.png) | **Work.** One row per background worker: what it is doing, its model, when it started. |
 | ![Work, finished](images/agents-finished.png) | **Work, Finished.** A finished row opens to its PR, branch, commits, brief and report. "This is wrong" marks a row that does not match what really happened: the bridge closes it and files a To do row about it. |
-| ![To do](images/todo.png) | **To do.** For you, For Claude, Open. A row can wait on another row, a PR or a worker, and ticks itself when that finishes. Questions from Claude show here with their default and expiry. |
+| ![To do](images/todo.png) | **To do.** Needs you, Claude's work, Later. A row sits in the tab of whoever has the next move: a step of yours on one of Claude's rows ("Your step 1 of 2", with its answers one tap away) puts it under Needs you until you answer, and "Back to Claude" returns one that is not yours. A row can wait on another row, a PR or a worker, and ticks itself when that finishes. Questions from Claude show here with their default and expiry. |
 | ![Catch up](images/catch-up.png) | **Catch up.** Rows Claude finished that you should see: money, your data, anything sent to others, anything that cannot be undone, failures, or one of your own to-dos it ticked. Routine work goes straight to Done. |
 | ![To do as a graph](images/todo-graph.png) | **To do, Graph.** What waits on what. `g` switches the lane under the cursor between list and graph. |
 | ![MRs](images/changes-list.png) | **MRs.** Your open pull requests, stacked by base branch, with CI, approvals, comments and conflicts; then the ones you are asked to review, the ones you watch, and recently merged. |
@@ -154,7 +154,7 @@ What is on it (press `?` for every key):
 | ![An approval card](images/approval-card.png) | **An approval card.** A permission prompt from Claude or a worker. Shown with Allow / Deny only when approvals are on (next section). |
 
 The `?` sheet lists the keys and where the MRs rows come from. Lanes can be moved, resized and hidden; "Reset layout"
-at its foot puts them back. The chip at the bottom right ("Notify me when agents finish") turns on browser notifications.
+at its foot puts them back. The chip at the bottom right ("Notify me when agents finish"; on a phone, a line under the board) turns on browser notifications.
 
 ![The keys sheet](images/keys-and-sources.png)
 
@@ -196,6 +196,14 @@ turn on by themselves once what they watch is set up (GitHub owners ticked under
   Reading billing may need more than `gh`'s default login (`gh auth refresh -s user` for your own account; an org's
   needs an owner or billing manager). When GitHub says no, the Settings part says "not available for <owner>: ..."
   once, the owner is not asked again for a day, and it is never a failed pass.
+  **Pause CI while the minutes are used up** (off unless you tick it): a job GitHub refuses to start for billing is a
+  red run and a failure email, though nothing failed. With this on, the watcher sets the Actions variable `CI_PAUSED`
+  to `true` on each private repo of an owner whose minutes are used up (public repos' minutes are free), and back to
+  `false` when they are not (the 1st of the month; a block of an earlier month does not count). It is the one thing
+  this watcher writes to GitHub, with the `repo` scope `gh` already has. Give each workflow job
+  `if: vars.CI_PAUSED != 'true'` (a job that has an `if` already: `vars.CI_PAUSED != 'true' && (...)`): a job skipped
+  that way takes no runner and no minutes, shows grey rather than red and sends no email, and a PR whose checks are
+  all skipped merges on its local tests as before.
 - **Relay usage.** Every 15 minutes, the phone relay's request count for today (the number the usage bars show:
   Cloudflare's own with an Analytics token, else the relay's) against the free plan's 100,000 a day. At the threshold
   (80% by default) one For You row; it ticks itself when the day resets at 00:00 UTC. It makes no request of its own.
@@ -299,9 +307,9 @@ If the project's owner has invited you to the TestFlight build (the app is liste
 1. Install Roundhouse on your Mac (section 2) and check the board opens (section 4).
 2. On the iPhone or iPad, install Apple's **TestFlight** app, open the invite (the email, or the public link you were
    sent) and install Roundhouse.
-3. On the Mac's board, press the gear (Settings) and under **Bridge** tick **Approve Claude's requests from my device**
+3. On the Mac's board, press the gear (Settings) and on the **Advanced** tab tick **Approve Claude's requests from my device**
    and **Use the whole app from my device (through the relay)**, then press **Restart bridge**.
-4. Pair: under **Devices** press **Pair a device**. In the app, open Settings (the gear), **Add profile** → **Relay
+4. Pair: on the **Connection** tab, under **Devices**, press **Pair a device**. In the app, open Settings (the gear), **Add profile** → **Relay
    (scan QR)**, then **Pair (scan QR)**; scan the Mac's code and type the 8-character code the device shows into the
    Mac's dialog.
 5. If the board still does not load, check **Use the relay for the board** is on in the app's Device relay sheet.

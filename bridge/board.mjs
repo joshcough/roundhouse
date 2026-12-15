@@ -132,9 +132,9 @@ export const fillKey = (html, key) => html.replace('<meta name="board-key" conte
 // board's own thread).
 export const BOARD_ROUTES = new Set([
   "GET /v1/agents", "GET /v1/todos", "GET /v1/todos/graph", "GET /v1/changes", "GET /v1/jira", "GET /v1/status", "GET /v1/board/thread", "GET /v1/board/notices",
-  "POST /v1/terminal", "POST /v1/inbox/react", "POST /v1/shot", "POST /v1/todos/seen", "GET /v1/bridge/settings", "GET /v1/watchers",
+  "POST /v1/terminal", "POST /v1/inbox/react", "POST /v1/shot", "POST /v1/todos/seen", "GET /v1/bridge/settings", "GET /v1/watchers", "GET /v1/addons",
 ]);
-// Batch 2 (plan steps 13-15): the three routes with an id in the path. Still method + the WHOLE pathname: each pattern is
+// Batch 2 (plan steps 13-15): the routes with an id in the path. Still method + the WHOLE pathname: each pattern is
 // anchored at both ends and its id part is the route's own id syntax (a to-do number, an ask id, an image id), so no
 // prefix, no extra segment, no dot-segment and no escape can match. What each may do is narrowed again in its route
 // (boardTodoAction: done / undo / seen only; boardAnswer: a question card only).
@@ -143,6 +143,7 @@ export const BOARD_ID_ROUTES = [
   ["POST", /^\/v1\/asks\/[A-Za-z0-9_-]{8,64}$/],       // answer a question card
   ["GET", /^\/v1\/images\/img_[a-z0-9]{6,40}$/],        // a picture in a note or an agent row
   ["POST", /^\/v1\/agents\/[\w.:-]{1,64}\/wrong$/],     // "This is wrong" on a Work row (docs/plans/2026-12-11-work-reconcile.md): closes it, files a to-do
+  ["GET", /^\/v1\/watchers\/[a-z0-9][a-z0-9_-]{0,39}$/], // a watcher's card (to-do #710): what it watches, its last passes; read only
   ["GET", /^\/v1\/shots\/\d{4}-\d{2}-\d{2}T\d{2}-\d{2}-\d{2}-\d{3}Z(-[1-9]\d?)?\.(png|jpg)$/], // a picture he sent (docs/plans/2026-12-11-board-send-pictures.md): the bridge's own file names only
 ];
 // Phone pairing (bridge/phonerelay.mjs): the Mac's keyed board only, never the app's board (APP_BOARD_ROUTES has none of
@@ -158,8 +159,12 @@ export const BOARD_ADMIN_ROUTES = new Set(["POST /v1/bridge/settings", "POST /v1
 // only (the app's board shows them read-only). The id is one of the bridge's own watchers: made from WATCHER_TABLE, so a new
 // watcher's switch works on the board without a second list (worktrees was missing from a hand-written one).
 export const BOARD_ADMIN_ID_ROUTES = [["POST", new RegExp("^/v1/watchers/(" + WATCHER_TABLE.map(w => w.id).join("|") + ")(/run)?$")]];
+// Add-ons (bridge/addons.mjs, docs/add-ons.md): one add-on's switch, settings and jobs are the Mac's keyed board's only
+// (Settings > Add-ons; the list itself, GET /v1/addons, is on both boards: the app's shows it read-only). The id is the
+// add-on id syntax, the whole pathname; the route itself answers 404 for an unknown one.
+export const BOARD_ADDON_ROUTES = [["POST", /^\/v1\/addons\/[a-z][a-z0-9-]{1,30}(\/(install|update|uninstall|check|cancel))?$/], ["DELETE", /^\/v1\/addons\/[a-z][a-z0-9-]{1,30}\/job$/]];
 export const boardRouteOk = (method, pathname) => BOARD_ROUTES.has(String(method) + " " + String(pathname)) || BOARD_PHONE_ROUTES.has(String(method) + " " + String(pathname)) || BOARD_ADMIN_ROUTES.has(String(method) + " " + String(pathname)) ||
-  [...BOARD_ID_ROUTES, ...BOARD_ADMIN_ID_ROUTES].some(([m, re]) => m === String(method) && re.test(String(pathname)));
+  [...BOARD_ID_ROUTES, ...BOARD_ADMIN_ID_ROUTES, ...BOARD_ADDON_ROUTES].some(([m, re]) => m === String(method) && re.test(String(pathname)));
 
 // The app's board (docs/plans/2026-12-11-native-shell.md, step 2, D1): the bundled board inside the iPad app sends every
 // request through native code, which adds `x-nr-board: app` (plus x-nr-app, x-nr-device and the token when there is one).
@@ -171,7 +176,7 @@ export const APP_BOARD_HEADER = "x-nr-board", APP_BOARD_VALUE = "app";
 // board later is a choice made here). The id routes are BOARD_ID_ROUTES, all five.
 export const APP_BOARD_ROUTES = new Set([
   "GET /v1/agents", "GET /v1/todos", "GET /v1/todos/graph", "GET /v1/changes", "GET /v1/jira", "GET /v1/status", "GET /v1/board/thread",
-  "POST /v1/terminal", "POST /v1/inbox/react", "POST /v1/shot", "POST /v1/todos/seen", "GET /v1/bridge/settings", "GET /v1/watchers",
+  "POST /v1/terminal", "POST /v1/inbox/react", "POST /v1/shot", "POST /v1/todos/seen", "GET /v1/bridge/settings", "GET /v1/watchers", "GET /v1/addons",
 ]);
 // What the board's page fetches that the app's board never may, by path, each with why (to-do #321, the seed of #305's
 // parity test): tests/relay-parity.test.mjs reads every "../v1/..." the board's source fetches and holds each one to
@@ -180,7 +185,7 @@ export const APP_BOARD_ROUTES = new Set([
 export const APP_BOARD_MAC_ONLY = Object.freeze({
   "/v1/phone/pair": "pairing shows its QR code on the Mac's own board: the phone scans it, it never pairs itself",
   "/v1/phone/forget": "forgetting a device is the Mac's board's, or the app's with Face ID (an admin envelope, op forget: bridge/phonerelay.mjs adminCheck), never a board call",
-  "/v1/watchers/ci": "a watcher is turned on or off, set up and run now (…/run) from the Mac's own board (Settings > Watchers); the app's board shows it read-only",
+  "/v1/addons/echo/install": "an add-on is turned on or off, set up, installed, updated and removed from the Mac's own board (Settings > Add-ons): an install downloads gigabytes and runs a script; the app's board shows the list and live progress read-only",
   "/v1/bridge/restart": "the app restarts the bridge with a Face ID-signed admin envelope (bridge/phonerelay.mjs adminCheck), never a board call",
   "/v1/session/compact": "Compact types /compact into the Mac's tmux window (to-do #516): pressed on the Mac's own board only",
 });
@@ -195,15 +200,15 @@ export const appBoardRouteOk = (method, pathname) => APP_BOARD_ROUTES.has(String
 // /v1/chat/completions, answered at once with its job id through the relay; the app then reads the job), the job's
 // reads, the model list, the Worker inbox and the Front Desk's window. And (to-do #369) Stop on a chat job (DELETE
 // /v1/jobs/<id>) and a chat's usage line (GET /v1/sessions/<key>): both need only the token on the direct road too.
-// Clear (DELETE /v1/sessions/<key>) and compact stay direct-only. And (to-do #443) Write part (bridge/parts.mjs,
+// Clear (DELETE /v1/sessions/<key>) and compact stay direct-only. And (to-do #443) Write part (bridge/addons/write-part/addon.mjs,
 // optional): the writers' list, a job's start, reads, cancel and kept vote, which need only the token on the direct road
 // too; a start's JSON goes in pieces up to the parts' own body cap (bridge/phonerelay.mjs RPC_WRITE_PART_MAX). The relay
 // carries GET, POST and, only here, DELETE.
 export const APP_NATIVE_RELAY_ROUTES = new Set(["GET /v1/jobs", "POST /v1/apns/register", "POST /v1/transcribe",
   "POST /v1/chat/completions", "GET /v1/models", "GET /v1/inbox", "GET /v1/desk", "GET /v1/parts"]);
-export const PARTS_JOB_RE = /^\/v1\/parts\/\d{8}-\d{6}-[a-z0-9]{4}$/; // a Write part job (bridge/parts.mjs ID_RE)
+export const PARTS_JOB_RE = /^\/v1\/parts\/\d{8}-\d{6}-[a-z0-9]{4}$/; // a Write part job (bridge/addons/write-part/addon.mjs ID_RE)
 export const APP_NATIVE_RELAY_ID_ROUTES = [
-  ["POST", /^\/v1\/transcribe\/\d{8}-\d{6}-[a-z0-9]{4}\/sent$/], // keep the clip of a dictation that was sent (bridge/transcribe.mjs CLIP_RE)
+  ["POST", /^\/v1\/transcribe\/\d{8}-\d{6}-[a-z0-9]{4}\/sent$/], // keep the clip of a dictation that was sent (bridge/addons/dictation/addon.mjs CLIP_RE)
   ["GET", /^\/v1\/jobs\/[A-Za-z0-9_-][A-Za-z0-9_.-]{0,63}$/], // a chat job's read (the bridge's own x-nr-job rule; never "." or "..")
   ["DELETE", /^\/v1\/jobs\/[A-Za-z0-9_-][A-Za-z0-9_.-]{0,63}$/], // Stop: the chat job ends on the Mac too (to-do #369; the token alone, as direct)
   ["GET", /^\/v1\/sessions\/(?!\.\.?$)[A-Za-z0-9._~%!$&'()*+,;=:@-]{1,480}$/], // a chat's usage line (to-do #369): the key path-escaped, one segment, never "." or ".."
@@ -284,13 +289,14 @@ export function boardMessage(contentType, raw) {
 // The board's to-do write (batch 2, plan step 13): {action: "done" | "undo" | "seen"}, or {action: "priority", priority}
 // (his priority chip: high | normal | low, checked here), and nothing else is read (no force: his tap is his choice).
 // Delete, block, unblock, order (and anything new) are 403: the board never removes a row or changes what waits on what.
-export const BOARD_TODO_ACTIONS = ["done", "undo", "seen", "priority", "dismiss", "step"]; // step: a step's checkbox (to-do #295) // seen: Catch up (docs/plans/2026-12-11-todo-catch-up.md)
+export const BOARD_TODO_ACTIONS = ["done", "undo", "seen", "priority", "dismiss", "step", "pass"]; // pass: only "Back to Claude" (to: "claude") // step: a step's checkbox (to-do #295) // seen: Catch up (docs/plans/2026-12-11-todo-catch-up.md)
 export function boardTodoAction(contentType, raw) {
   if (!/^application\/json\s*(;|$)/i.test(String(contentType || "").trim())) return {error: [415, "the board sends application/json"]};
   let b; try { b = JSON.parse(raw); } catch { return {error: [400, "bad JSON"]}; }
   if (!b || typeof b !== "object" || Array.isArray(b)) return {error: [400, "bad JSON"]};
   if (!BOARD_TODO_ACTIONS.includes(b.action)) return {error: [403, "the board only ticks, un-ticks, dismisses, marks seen, ticks a step and sets the priority of a to-do"]};
   if (b.action === "priority") return ["high", "normal", "low"].includes(b.priority) ? {action: "priority", priority: b.priority} : {error: [400, "priority is high, normal or low"]};
+  if (b.action === "pass") return b.to === "claude" ? {action: "pass", to: "claude", ...(typeof b.text === "string" && b.text.trim() ? {text: b.text.slice(0, 300)} : {})} : {error: [403, "the board only sends a row back to Claude"]};
   if (b.action === "step") return Number.isInteger(b.step) && b.step >= 1 && typeof b.done === "boolean" ? {action: "step", step: b.step, done: b.done, ...(typeof b.value === "string" ? {value: b.value.slice(0, 1000)} : {})} : {error: [400, "step is {step: n, done: true|false, value?}"]};
   return {action: b.action};
 }

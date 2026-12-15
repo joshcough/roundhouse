@@ -17,14 +17,21 @@ module Bridge.Types.Watcher
   , decodeWatcher
   , decodeWatchers
   , decodeWatchersPage
+  , WatcherCard
+  , WatcherPass
+  , WatcherAction
+  , CardTodo
+  , CardWork
+  , decodeWatcherCard
   ) where
 
 import Prelude
 
 import Data.Argonaut.Core (Json)
-import Data.Array (mapMaybe)
+import Data.Array (mapMaybe, sortBy)
 import Data.Maybe (Maybe(..), maybe)
-import Utils.Json (arr, boolOr, field, int, num, obj, str, strOr, strs)
+import Foreign.Object as FO
+import Utils.Json (arr, boolOr, field, int, ints, num, obj, str, strOr, strs)
 
 type Watcher =
   { id :: String
@@ -38,6 +45,7 @@ type Watcher =
   , everySec :: Number
   , note :: Maybe String -- a row watcher's last word ("not available for <owner>: ...", "40 GB free (20%)")
   , open :: Int -- the rows it has open now (a row watcher)
+  , fails :: Int -- failed passes in a row
   }
 
 decodeWatcher :: Json -> Maybe Watcher
@@ -58,6 +66,7 @@ decodeWatcher j = do
     , everySec: maybe 300.0 identity (num o "everySec")
     , note: str o "note"
     , open: maybe 0 identity (int o "open")
+    , fails: maybe 0 identity (int o "fails")
     }
 
 -- | The page's watchers, as served; an entry that does not decode is left out.
@@ -85,7 +94,7 @@ type IssuesSettings =
 
 -- | The row watchers (to-do #485). threshold: a percent; watched: the owners the minutes watcher asks about (its own,
 -- | else the CI watcher's).
-type MinutesSettings = { on :: Boolean, everySec :: Number, threshold :: Number, owners :: Array String, watched :: Array String }
+type MinutesSettings = { on :: Boolean, everySec :: Number, threshold :: Number, owners :: Array String, watched :: Array String, pause :: Boolean }
 
 type RelaySettings = { on :: Boolean, everySec :: Number, threshold :: Number }
 
@@ -134,10 +143,79 @@ decodeWatchersPage j = do
         { on: boolOr false c "on", everySec: every c, github: n "github", gitlab: n "gitlab", plans: n "plans", jira: maybe false (\x -> boolOr false x "jira") src }
     part k = settings >>= \s -> field s k >>= obj
     numOr d c k = maybe d identity (num c k)
-    minutes = part "minutes" <#> \c -> { on: boolOr false c "on", everySec: every c, threshold: numOr 80.0 c "threshold", owners: strs c "owners", watched: strs c "watched" }
+    minutes = part "minutes" <#> \c -> { on: boolOr false c "on", everySec: every c, threshold: numOr 80.0 c "threshold", owners: strs c "owners", watched: strs c "watched", pause: boolOr false c "pause" }
     relay = part "relay" <#> \c -> { on: boolOr false c "on", everySec: every c, threshold: numOr 80.0 c "threshold" }
     disk = part "disk" <#> \c -> { on: boolOr false c "on", everySec: every c, minFreePct: numOr 10.0 c "minFreePct", minFreeGB: numOr 20.0 c "minFreeGB" }
     worktrees = part "worktrees" <#> \c -> { on: boolOr false c "on", everySec: every c, dryRun: boolOr false c "dryRun", stuckDays: numOr 7.0 c "stuckDays", minIdleHours: numOr 2.0 c "minIdleHours", repos: strs c "repos", roots: strs c "roots" }
     changes = part "changes" <#> \c -> { on: boolOr false c "on", everySec: every c, forge: strOr "github" c "forge", review: boolOr true c "review", recentDays: numOr 14.0 c "recentDays", watch: strs c "watch", gitlabHost: strOr "" c "gitlabHost" }
     gh = field o "gh" >>= obj <#> \g -> { login: str g "login", owners: strs g "owners", error: str g "error" }
   pure { watchers: mapMaybe decodeWatcher (arr o "watchers"), ci, issues, minutes, relay, disk, worktrees, changes, gh, editable: boolOr false o "editable", bad: str o "bad" }
+
+-- | GET /v1/watchers/<id> (to-do #710): one watcher's card. about: what it watches (one line); next: what its next pass
+-- | looks at; passes: its last ones, newest first; open: the to-dos it holds open now (the CI watcher's red runs, a row
+-- | watcher's rows, its failing row); todos: every to-do those name, as it is now; editable: Run now (the Mac's board).
+type WatcherCard =
+  { watcher :: Watcher
+  , about :: String
+  , next :: String
+  , passes :: Array WatcherPass
+  , open :: Array Int
+  , todos :: Array CardTodo
+  , editable :: Boolean
+  }
+
+-- | One pass: when it ended (and started), ok, its own words (checked, found), what came of it, its error.
+type WatcherPass =
+  { at :: Number
+  , startedAt :: Maybe Number
+  , ok :: Boolean
+  , checked :: Maybe String
+  , found :: Maybe String
+  , actions :: Array WatcherAction
+  , more :: Int -- actions left out (past the bridge's cap)
+  , error :: Maybe String
+  , interrupted :: Boolean -- lost to a bridge restart
+  }
+
+-- | What a pass did: did (filed, updated, ticked, reopened, merged, removed, ...), its words, its to-do and its link.
+type WatcherAction = { did :: String, text :: String, todo :: Maybe Int, url :: Maybe String }
+
+-- | A worker on a to-do: its label and its state (running, done, failed, ...); st: why its link stopped.
+type CardWork = { agent :: String, label :: String, state :: Maybe String, st :: Maybe String }
+
+type CardTodo = { id :: Int, title :: String, done :: Boolean, kind :: String, url :: Maybe String, work :: Maybe CardWork }
+
+decodeWatcherCard :: Json -> Maybe WatcherCard
+decodeWatcherCard j = do
+  o <- obj j
+  watcher <- field o "watcher" >>= decodeWatcher
+  let
+    action a = do
+      x <- obj a
+      did <- str x "did"
+      text <- str x "text"
+      pure { did, text, todo: int x "todo", url: str x "url" }
+    pass p = do
+      x <- obj p
+      at <- num x "at"
+      pure
+        { at
+        , startedAt: num x "startedAt"
+        , ok: boolOr false x "ok"
+        , checked: str x "checked"
+        , found: str x "found"
+        , actions: mapMaybe action (arr x "actions")
+        , more: maybe 0 identity (int x "more")
+        , error: str x "error"
+        , interrupted: boolOr false x "interrupted"
+        }
+    work w = do
+      x <- obj w
+      agent <- str x "agent"
+      pure { agent, label: strOr agent x "label", state: str x "state", st: str x "st" }
+    todo t = do
+      x <- obj t
+      id <- int x "id"
+      pure { id, title: strOr ("#" <> show id) x "title", done: boolOr false x "done", kind: strOr "" x "kind", url: str x "url", work: field x "work" >>= work }
+    todos = sortBy (\a b -> compare a.id b.id) (mapMaybe todo (maybe [] FO.values (field o "todos" >>= obj)))
+  pure { watcher, about: strOr "" o "about", next: strOr "" o "next", passes: mapMaybe pass (arr o "passes"), open: ints o "open", todos, editable: boolOr false o "editable" }

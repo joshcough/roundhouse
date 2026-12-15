@@ -43,11 +43,12 @@ Flags every command takes: `--port`, `--host`, `--token`, `--claude`, `--no-clau
 
 ## The To-do panel
 
-- `--todo-add <title> [--why <one line>] [--step <step (a leading ! tells Claude when ticked)>]... [--step-input <label of the value the step before asks for>]... [--done-when <one line>] [--detail <text>] [--detail-file <path>] [--no-detail] [--kind <for-you|result|for-claude|open>] [--app <id>] [--note <n>] [--waits-on <list>] [--closes-on <list>] [--order <n>] [--priority <high|normal|low>] [--not-before <ISO time|48h>] [--attention <money|data|others|irreversible|against-pref|failure>] [--image <path>]... [--from-msg <n>] [--from-agent <agents row id>] [--repo <name>] [--branch <name>] [--worktree <abs path>] [--change <changes id>] [--url <https link>] [--commit <sha[,sha]>] [--files <path[,path]>]`
+- `--todo-add <title> [--why <one line>] [--step <step (a leading ! tells Claude when ticked)>]... [--step-input <label of the value the step before asks for>]... [--step-you <a step the user does or answers>]... [--step-claude <a step Claude does>]... [--step-options <Yes|No: the choices of the --step-you before it>]... [--done-when <one line>] [--detail <text>] [--detail-file <path>] [--no-detail] [--kind <for-you|result|for-claude|open>] [--app <id>] [--note <n>] [--waits-on <list>] [--closes-on <list>] [--order <n>] [--priority <high|normal|low>] [--not-before <ISO time|48h>] [--attention <money|data|others|irreversible|against-pref|failure>] [--image <path>]... [--from-msg <n>] [--from-agent <agents row id>] [--repo <name>] [--branch <name>] [--worktree <abs path>] [--change <changes id>] [--url <https link>] [--commit <sha[,sha]>] [--files <path[,path]>]`
 - `--todo-image <to-do> <png|jpg>...`
 - `--todo-done <to-do> [--force] [--attention <money|data|others|irreversible|against-pref|failure>]`
 - `--todo-undo <to-do>`
 - `--todo-step <to-do> <step> [--value <text>] [--undo] [--force]`
+- `--todo-pass <to-do> <what he must do or answer> [--step-options <Yes|No>] [--step-input <label>]`
 - `--todo-dismiss <to-do>`
 - `--todo-delete <to-do>`
 - `--todo-start <to-do> --agent <agent id|none>`
@@ -77,7 +78,7 @@ Flags every command takes: `--port`, `--host`, `--token`, `--claude`, `--no-clau
 
 ## Watchers
 
-- `--service-beat <id> --label <words> [--every <seconds>] [--error <text>]`
+- `--service-beat <id> --label <words> [--every <seconds>] [--error <text>] [--checked <words>] [--found <words>] [--actions-json <json>]`
 
 ## Other
 

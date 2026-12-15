@@ -266,7 +266,8 @@
 // GET /v1/backups/<dir>/<file> · POST /v1/transcribe (dictation: one JSON line
 // {words, apple, app, seconds}, "\n", m4a|wav → {text, engine, ms, clip?}) ·
 // POST /v1/transcribe/<id>/sent (docs/transcribe.md) · GET /v1/parts, GET|POST|DELETE /v1/parts/<id>,
-// POST /v1/parts/<id>/kept (Write part, optional: docs/parts.md) · PUT /v1/takes/<app>/<id>/<name> (raw body,
+// POST /v1/parts/<id>/kept (Write part, optional: docs/parts.md) · GET /v1/addons, POST /v1/addons/<id>,
+// POST /v1/addons/<id>/install|update|uninstall|check, DELETE /v1/addons/<id>/job (add-ons: docs/add-ons.md) · PUT /v1/takes/<app>/<id>/<name> (raw body,
 // streamed to disk under takes/; 409 over a different-size file) ·
 // GET /v1/takes/<app> · GET|DELETE /v1/sessions/:key (usage
 // {turns, tokens, cost, lastCompact}; DELETE drops the session id so the
@@ -374,25 +375,24 @@ import {stripReceipt} from "./receipt.mjs";
 import {runFeedback} from "./feedback.mjs";
 import {cliParse, cliHelp, cliWords, CliError} from "./cli.mjs";
 import {worktreeCleanup, worktreeProtected, worktreeSweep, worktreeSweepText} from "./worktrees.mjs";
-import {createTranscribe} from "./transcribe.mjs";
-import {createParts} from "./parts.mjs";
 import {createAwake, awakeSetting, awakeRowCounts} from "./awake.mjs";
 import {boardKeyAt, rotateBoardKeySetting, keyEquals, BOARD_FILES, boardFileHeaders, staticError, isForeignNavigation, OPEN_PAGE, isDocumentLoad, fillKey, boardRouteOk, keyedHeaderError, boardAppOf, BOARD_BODY_MAX, boardMessage, rateGate, boardThread, originOf, isIpHost, boardLocalRedirect, tickText, boardTodoAction, boardAnswer, boardReact, buildReader, BOARD_SHOT_MAX, BOARD_SHOTS_PER_MIN, boardShotType, BOARD_TICKS_PER_MIN, BOARD_ANSWERS_PER_MIN, BOARD_REACTS_PER_MIN, INBOX_REACTS_PER_MIN, APP_BOARD_HEADER, appBoardHeaderError, appBoardRouteOk, appNativeRelayRouteOk, appBoardAppOf, servedQuote} from "./board.mjs";
 import {confirmText, runConfirm, boardDecision, CONFIRMS_PER_MIN, runCodeEntry} from "./macconfirm.mjs";
 import {relayUrl, createPhoneRelay, adminCheck, answerSigText, promptHash, PHONE_TTL_MS, rpcCheck, rpcReplies, rpcAssembler, RPC_RESPONSE_MAX, RPC_MAX_CHUNKS, rpcAnswerMax, PROTOCOL, changeWatch} from "./phonerelay.mjs";
 import {qrMatrix} from "./qr.mjs";
+import {createAddons, ADDONS_BODY_MAX} from "./addons.mjs";
+import {createAddonJobs, ADDON_ACTIONS} from "./addon-jobs.mjs";
 import {SETTINGS_FILE, SETTINGS_BODY_MAX, RESTART_EXIT, PRECEDENCE, readSettingsFile, writeSettingsFile, flagValues, resolveSettings, settingsChange, settingsView, supervisor} from "./settings.mjs";
 import {actorOf, allows, APP_KEY_HEADER, PAIR_DENY_MS, appKeysLoad, appKeysSave, appKeyMatches, appKeyIssue, validDevice, pairText} from "./actor.mjs";
 import {notifySetting, notifyChanges, agentNotice, cardNotice, runNotify, noticeUrl, notifierChoice, NOTIFY_CLICK_WARNING, NOTICES_MAX, MAC_NOTIFIES_PER_MIN} from "./notify.mjs";
-import {todosLoad, todosSave, todosAdd, todosAct, watcherRowsApply, todosView, todosText, todosSettle, todosGraph, todosNeedAgents, todosNeedChanges, todosRow, TODO_LOCAL_ACTIONS, todosWaitedChanges, todosReadable, TODO_NO_DETAIL_MSG, parseWaits, todoSplitDetail, todoRunOn, TODO_RUNON_MIN, TODO_PARTS_HINT, todosClosingChanges, closeText, todosSync, todosQuestionCards, todosNoteQuestions, todosQuestionsAnswered, todosQuestionsExpire, todosSweepResults, QUESTION_EXPIRES_MIN_MS, todosSeen, todoIsExternal, TODO_PRIORITIES, todosStart, todoStarted, todoFacts, todosForYouCount, waitsLine, parseNotBefore, notBeforeText, todosNoteImages, questionRefusal, questionNote, questionReopenable} from "./todos.mjs";
+import {todosLoad, todosSave, todosAdd, todosAct, watcherRowsApply, todosView, todosText, todosSettle, todosGraph, todosNeedAgents, todosNeedChanges, todosRow, TODO_LOCAL_ACTIONS, todosWaitedChanges, todosReadable, TODO_NO_DETAIL_MSG, parseWaits, todoSplitDetail, todoRunOn, TODO_RUNON_MIN, TODO_PARTS_HINT, todosClosingChanges, closeText, todosSync, todosQuestionCards, todosNoteQuestions, todosQuestionsAnswered, todosQuestionsExpire, todosSweepResults, QUESTION_EXPIRES_MIN_MS, todosSeen, todoIsExternal, TODO_PRIORITIES, todosStart, todoStarted, todoFacts, todosForYouCount, waitsLine, parseNotBefore, notBeforeText, todosNoteImages, questionRefusal, questionNote, questionReopenable, todoTurn, todosLanesPass} from "./todos.mjs";
 import {parseAttention, CATCH_UP_REASONS, catchUpDigest} from "./catchup.mjs";
 import {resultHashes, handoffWho} from "../tools/report-result.mjs";
-import {selfAgentId} from "../tools/self-agent.mjs";
 import {DEFAULT_APP, DEFAULT_APPS, currentApp} from "../tools/apps.mjs";
 import {migrateState, TOKEN_SERVICE, LEGACY_TOKEN_SERVICE, sayOnce} from "../tools/legacy.mjs";
 import {resolveOrExit, resolveBridge, configDir, LEGACY_PORT} from "../tools/bridge-target.mjs";
 import {jiraLoad, jiraSave, jiraSync, jiraView, jiraText, JIRA_BODY_MAX} from "./jira.mjs";
-import {changesMigrateFind, watchersLoad, watchersSave, watcherBeat, watcherBeatText, WATCHERS_BODY_MAX, watchersViewAll, watchersConfigLoad, watchersConfigPatch, watcherSettingsView, watcherScheduler, WATCHER_TABLE, WATCHERS_CONFIG_BODY_MAX} from "./watchers.mjs";
+import {changesMigrateFind, watchersLoad, watchersSave, watcherBeat, watcherBeatText, WATCHERS_BODY_MAX, watchersViewAll, watchersConfigLoad, watchersConfigPatch, watcherSettingsView, watcherScheduler, WATCHER_TABLE, WATCHERS_CONFIG_BODY_MAX, WATCHER_HISTORY_FILE, watcherHistoryAdd, watcherHistoryLoad, watcherSummaryCheck, watcherAbout, WATCHER_ID} from "./watchers.mjs";
 import {aiText, replyWho, withErrorCode, shownText, APP_TAG_RE, noticesOf, noticeClock} from "./served.mjs";
 const stampNotices = noticeClock(); // /v1/status `notices` (to-do #309): when each was first served
 import {changesLoad, changesSave, changesUpsertMany, changesRemove, changesNames, changesPrune, changesView, changesText, changesFilters, changesFiltersPatch, changesFiltersDryRun, changeFilterMatch, changesSweep, changesHiddenSet, changesHiddenCount, changesRestore, changesSweptExpire, changeRef, CHANGE_FILTER_DEFAULTS, CHANGE_AGENT_PIN_MS} from "./changes.mjs";
@@ -406,7 +406,8 @@ import {CF_FILE, cfCredentials, cfUsage} from "./cfusage.mjs";
 import {peerConfig, peerWrite, peerDrain, peerLabel, hourLimit, PEER_TEXT_MAX, PEER_PER_HOUR, PEER_POLL_MS} from "./peer.mjs";
 import {USER_REF, cap} from "./user-name.mjs";
 import {blockingStdio} from "./stdio.mjs";
-import {agentYoungMsSet, agentYoungMs, agentsYoungDue, agentsLoad, agentsSave, agentsApply, agentsAuto, agentsView, agentsRequest, agentsSweep, agentsFinishedPage, agentsArchiveRead, agentsAsk, agentsSeen, agentsShown, agentsDirty, agentsDirtyStart, agentsDirtyStop, agentsDirtyRepos, agentsDirtyNeeds, agentsFind, agentsDupHint, agentsSettleChanges, agentsWorktreeCleanup, agentsChangeOwners, agentsReconcile, agentsReconcileNeeds, agentsJobsCleanup, agentTranscriptEnd, claudeDirs, agentsWrongDetail, agentsWrongClose, agentsPromptNotes, agentsStalls, stallLine, worktreeCommitAt, AGENT_STALL_PROMPT_MS, AGENT_STALL_SILENT_MS, agentsLabelOf, agentReportLinks, AGENT_PROMPT_NOTE_MS, PROMPT_WHY, REFUSED_WHY, AGENT_SHIP_STATES, AGENT_FINISHED_STATES, finishTime} from "./agents.mjs";
+import {createDeltas} from "./delta.mjs";
+import {agentYoungMsSet, agentYoungMs, agentsYoungDue, agentsLoad, agentsSave, agentsApply, agentsSelf, agentsAuto, agentsView, agentsRequest, agentsSweep, agentsFinishedPage, agentsArchiveRead, agentsAsk, agentsSeen, agentsShown, agentsDirty, agentsDirtyStart, agentsDirtyStop, agentsDirtyRepos, agentsDirtyNeeds, agentsFind, agentsDupHint, agentsSettleChanges, agentsWorktreeCleanup, agentsChangeOwners, agentsReconcile, psParse, procTrees, jobBusy, agentsReconcileNeeds, agentsJobsCleanup, agentTranscriptEnd, claudeDirs, agentsWrongDetail, agentsWrongClose, agentsPromptNotes, agentsStalls, stallLine, worktreeCommitAt, AGENT_STALL_PROMPT_MS, AGENT_STALL_SILENT_MS, agentsLabelOf, agentReportLinks, AGENT_PROMPT_NOTE_MS, PROMPT_WHY, REFUSED_WHY, AGENT_SHIP_STATES, AGENT_FINISHED_STATES, finishTime} from "./agents.mjs";
 
 function flag(argv, name, dflt) { const i = argv.indexOf(name); return i >= 0 && argv[i + 1] !== undefined ? argv[i + 1] : dflt; }
 function has(argv, name) { return argv.includes(name); }
@@ -426,10 +427,12 @@ function has(argv, name) { return argv.includes(name); }
 //   --agent-progress <id> <done> <total> ["<last item>"] [--unit songs]   a batch job's count after each item (#1786; total 0 = unknown)
 //   --agent-steps <id> "<step>" ["<step>"...]     a worker's ordered steps (to-do #301; "none" clears them). Without it a
 //                                                 brief's numbered list is the steps (the hook at the spawn, --agent-start)
-//   --agent-step <id> <n> [--undo]                ticks step n (--undo unticks it); --self for the id: the calling agent's row (to-do #439), else "." (to-do #400). For both, the id may be a worktree path
-//                                                 ("/abs/path" or "."): the live row working there, so a worker ticks its own
-//                                                 (to-do #313: the hook appends the exact command, absolute paths, to every
-//                                                 Agent brief with a numbered list and a Worktree line)
+//   --agent-step <id> <n> [--undo]                ticks step n (--undo unticks it). For both, the id may be a worktree path
+//                                                 ("/abs/path" or "."): the live row working there.
+//   --agent-step --self <n> [--undo]              a worker's own row (to-do #737), and --agent-steps --self "<step>"...: the
+//                                                 CLI sends {self: true, session} and the bridge finds the one agent whose
+//                                                 hook noted this very call (agents.mjs agentsSelf). When it cannot be
+//                                                 sure it refuses and changes nothing; it never falls back to the folder
 //   --agent-image <row id> <png|jpg> [<more>...]  pictures it made, as thumbnails on its row (#1653): each is uploaded like
 //                                                 --image (POST /v1/images), then POST /v1/agents {id, event:"image", image}
 //   --agent-update <id> [--label "<short>"] [--model <m>] [--app <id>] [links]   change a row that exists (404 for a typo)
@@ -445,9 +448,13 @@ export function agentArgs(argv, cmd) {
   const P = parsedFor(argv, cmd), id = String(P.list[0]).trim(), flag = (n, d) => P.get(n, d), has = n => P.has(n);
   if (cmd === "--agent-steps" || cmd === "--agent-step") {
     const real = p => { try { return fs.realpathSync.native(p); } catch { return p; } };
-    const who = id.startsWith("/") || id === "." || id.startsWith("./") ? {worktree: real(path.resolve(id))} : {id}; // a worktree: the live row working there (realpath: to-do #400; the bridge also compares realpaths)
-    const n = +String(P.list[1]).replace("#", ""), me = has("--self") && cmd === "--agent-step" ? selfAgentId(n) : ""; // --self: the calling agent's row first, its worktree second (to-do #439)
-    if (cmd === "--agent-step") return {...who, ...(me ? {agentId: me} : {}), event: "step", n, ...(has("--undo") ? {undo: true} : {})};
+    const okId = v => /^[\w.:-]{1,64}$/.test(String(v || "")), env = process.env;
+    const session = okId(env.CLAUDE_CODE_SESSION_ID) ? {session: env.CLAUDE_CODE_SESSION_ID} : {}; // which session calls: the bridge matches it to the call the worker's hook noted
+    const me = [env.CLAUDE_CODE_AGENT_ID, env.CLAUDE_AGENT_ID].find(okId); // Claude Code sets no agent id for a subagent's Bash today; one that is set wins
+    const who = has("--self") ? {self: true, ...session, ...(me ? {agentId: me} : {})} // the caller's own row: never its folder (to-do #737)
+      : id.startsWith("/") || id === "." || id.startsWith("./") ? {worktree: real(path.resolve(id)), ...session} : {id}; // a worktree: the live row working there (realpath: to-do #400; the bridge also compares realpaths)
+    const n = +String(P.list[1]).replace("#", "");
+    if (cmd === "--agent-step") return {...who, event: "step", n, ...(has("--undo") ? {undo: true} : {})};
     const steps = P.list.slice(1).map(w => String(w).trim()).filter(Boolean);
     return {...who, event: "steps", steps: steps.length === 1 && steps[0] === "none" ? [] : steps};
   }
@@ -531,9 +538,14 @@ export function jiraArgs(argv, cmd) {
 }
 // --service-beat (Watchers, bridge/watchers.mjs; to-do #480): a scheduled job's end of a pass → POST /v1/watchers
 //   --service-beat <id> --label "<words>" [--every <seconds>] [--error "<text>"]   (no --error: the pass went fine)
+//                  [--checked "<words>"] [--found "<words>"] [--actions-json '[{"did","text","todo"?,"url"?}]']
+//   the last three (to-do #710): what the pass looked at, found and did, for the watcher's card on the board
 export function watcherArgs(argv, cmd) {
   const P = parsedFor(argv, cmd);
-  return {method: "POST", path: "/v1/watchers", body: {id: String(P.pos.id).trim(), label: P.get("--label", ""), ...(P.has("--every") ? {everySec: +P.get("--every")} : {}), ...(P.has("--error") ? {error: P.get("--error", "")} : {})}};
+  let actions;
+  if (P.has("--actions-json")) { try { actions = JSON.parse(P.get("--actions-json", "[]")); } catch { throw new Error("--actions-json is a JSON list of {did, text, todo?, url?}"); } if (!Array.isArray(actions)) throw new Error("--actions-json is a JSON list of {did, text, todo?, url?}"); }
+  return {method: "POST", path: "/v1/watchers", body: {id: String(P.pos.id).trim(), label: P.get("--label", ""), ...(P.has("--every") ? {everySec: +P.get("--every")} : {}), ...(P.has("--error") ? {error: P.get("--error", "")} : {}),
+    ...(P.has("--checked") ? {checked: P.get("--checked", "")} : {}), ...(P.has("--found") ? {found: P.get("--found", "")} : {}), ...(actions ? {actions} : {})}};
 }
 // The --todo-* commands (#1856): the To-do panel's list of things only the person can do, and investigation results.
 //   --todo-add "<title>" [--why "<line>"] [--step "<step>"]... [--done-when "<line>"] [--kind for-you|result|for-claude|open]
@@ -558,6 +570,9 @@ export function watcherArgs(argv, cmd) {
 //   --step "<step>" --step-input "<label>"         an input step (msg #460): a one-line field for a value (an account name;
 //                                                 never a password or a key: such labels and values are refused); entering
 //                                                 the value ticks it, and the value always goes to Claude
+//   --todo-pass <id> "<what he must do or answer>" [--step-options "Yes|No" | --step-input "<label>"]  lanes: puts a step of his
+//              before the row's first unticked step, so the row sits in his lane until his tick, value or pick sends it back.
+//              At add: --step-you "<text>" [--step-options "Yes|No"] and --step-claude "<text>" say whose step each is.
 //   --todo-step <id> <n> [--value "<text>"] [--undo] [--force]  tick (or un-tick) step n of a row with steps; ticking the last unticked
 //                                                 one closes the row (a started row needs --force), un-ticking one of a done
 //                                                 row opens it again. Claude ticks the steps it did itself; no message is sent
@@ -605,10 +620,17 @@ export function stepWords(words) {
   for (let i = 0; i < words.length; i++) {
     const w = words[i];
     if (w === "--") break;
-    const m = /^--(step|step-input)(?:=([\s\S]*))?$/.exec(w);
+    const m = /^--(step|step-you|step-claude|step-input|step-options)(?:=([\s\S]*))?$/.exec(w);
     if (!m) continue;
     const v = String(m[2] != null ? m[2] : words[++i] == null ? "" : words[i]).trim();
     if (m[1] === "step") { out.push({text: v}); continue; }
+    if (m[1] === "step-you" || m[1] === "step-claude") { out.push({text: v, who: m[1] === "step-you" ? "user" : "claude"}); continue; } // lanes: whose step it is
+    if (m[1] === "step-options") {
+      if (!out.length || out[out.length - 1].who !== "user") throw new Error("--step-options names the choices of the --step-you before it: --step-you \"Do you use the note model here?\" --step-options \"Yes|No\"");
+      if (out[out.length - 1].options != null) throw new Error("one --step-options per --step-you");
+      out[out.length - 1].options = v.split("|").map(x => x.trim()).filter(Boolean);
+      continue;
+    }
     if (!out.length) throw new Error("--step-input names the value the --step before it asks for: --step \"Create the account\" --step-input \"Account username\"");
     if (out[out.length - 1].input != null) throw new Error("one --step-input per --step");
     out[out.length - 1].input = v;
@@ -631,11 +653,11 @@ export function todoArgs(argv, cmd, place = todoGitPlace, cwd = process.cwd()) {
     const file = flag("--detail-file", "");
     let detail; if (file) { try { detail = fs.readFileSync(file, "utf8"); } catch (err) { throw new Error("cannot read " + file + ": " + err.message); } } else if (has("--detail")) detail = flag("--detail", "");
     const body = {title: String(arg).trim(), ...(detail != null ? {detail} : {})};
-    if (has("--why") || has("--step") || has("--done-when")) { // to-do #283: the detail as parts
+    if (has("--why") || has("--step") || has("--step-you") || has("--step-claude") || has("--done-when")) { // to-do #283: the detail as parts
       if (detail != null) throw new Error("--todo-add: give --detail or --why/--step/--done-when, not both");
       for (const [f, k] of [["--why", "why"], ["--done-when", "doneWhen"]]) if (has(f)) body[k] = String(flag(f, "")).trim();
       const steps = stepWords(cliWords(argv)).filter(x => x.text); // to-do #295: --step-input belongs to the --step before it
-      if (steps.length) body.steps = steps.map(x => x.input != null ? {text: x.text, input: x.input} : x.text);
+      if (steps.length) body.steps = steps.map(x => x.input != null || x.who || x.options ? {text: x.text, ...(x.input != null ? {input: x.input} : {}), ...(x.who ? {who: x.who} : {}), ...(x.options ? {options: x.options} : {})} : x.text);
     } else if (detail != null && todoRunOn(detail) && detail.trim().length > TODO_RUNON_MIN) { // a run-on detail: cut it, or refuse
       const parts = todoSplitDetail(detail);
       if (!parts) throw new Error("--todo-add: this detail is one long line with steps in it; " + TODO_PARTS_HINT);
@@ -680,6 +702,12 @@ export function todoArgs(argv, cmd, place = todoGitPlace, cwd = process.cwd()) {
   }
   const action = cmd.slice("--todo-".length);
   if (action === "image") return {method: "POST", path: "/v1/todos/" + id + "/action", body: {action}, uploads: P.list.slice(1)}; // to-do #212
+  if (action === "pass") { // lanes: hand the row to the user with the step he must do or answer
+    const text = String(P.list[1] == null ? "" : P.list[1]).trim();
+    if (!text || text.startsWith("--")) throw new Error("--todo-pass needs what he must do or answer: --todo-pass " + id + " \"Do you use the note model on this Mac?\" [--step-options \"Yes|No\" | --step-input \"<label>\"]");
+    if (has("--step-options") && has("--step-input")) throw new Error("--todo-pass: --step-options or --step-input, not both");
+    return {method: "POST", path: "/v1/todos/" + id + "/action", body: {action, to: "user", step: text, ...(has("--step-options") ? {options: String(flag("--step-options", "")).split("|").map(x => x.trim()).filter(Boolean)} : {}), ...(has("--step-input") ? {input: String(flag("--step-input", ""))} : {})}};
+  }
   if (action === "step") { // to-do #295: tick (or --undo un-tick) one step; the last one closes the row
     const n = String(P.list[1] == null ? "" : P.list[1]).replace(/^#/, "");
     if (!/^\d+$/.test(n) || +n < 1) throw new Error("--todo-step needs the step's number: --todo-step " + id + " 2 [--undo]");
@@ -747,7 +775,7 @@ export function closesArg(argv) {
 // that close themselves by closes-on, nor issue/plan/ci rows its source closes), newest first, at most max. "" when none.
 export const TODO_REMIND_MAX = 8;
 export function todoReminder(rows, max = TODO_REMIND_MAX) {
-  const open = (rows || []).filter(t => t && !t.done && t.kind === "for-claude" && !(t.closesOn && t.closesOn.length) && !t.work && !todoIsExternal(t)).sort((a, b) => b.id - a.id); // a worked row (t.work) ends by itself
+  const open = (rows || []).filter(t => t && !t.done && t.kind === "for-claude" && todoTurn(t) === "claude" && !(t.closesOn && t.closesOn.length) && !t.work && !todoIsExternal(t)).sort((a, b) => b.id - a.id); // a worked row (t.work) ends by itself
   if (!open.length) return "";
   return "Open for-claude to-dos — tick any this finished: --todo-done <id>\n" + open.slice(0, max).map(t => "  #" + t.id + " " + t.title).join("\n") +
     (open.length > max ? "\n  … " + (open.length - max) + " more: --todo-list --kind for-claude" : "");
@@ -1042,6 +1070,7 @@ export function main(argv, profile) {
         else if (todoCmd === "--todo-priority") console.log("to-do #" + r.path.split("/")[3] + ": " + ((j.todo && j.todo.priority) || "normal") + " priority");
         else if (todoCmd === "--todo-not-before") console.log("to-do #" + r.path.split("/")[3] + ": " + (j.todo && j.todo.notBefore ? "not before " + notBeforeText(j.todo.notBefore) : "no start time" + (j.todo && j.todo.waits && j.todo.waits.length ? "" : " (ready)")));
         else if (todoCmd === "--todo-step") { const t = j.todo || {}, st = t.stepState || [], k = r.body.step; console.log("to-do #" + r.path.split("/")[3] + " step " + k + "/" + st.length + ": " + (st[k - 1] && st[k - 1].done ? "ticked" : "not ticked") + " · " + st.filter(x => x.done).length + " of " + st.length + " ticked" + (t.done ? " · the to-do is done" : "")); }
+        else if (todoCmd === "--todo-pass") { const t = j.todo || {}, y = t.yourStep; console.log("to-do #" + r.path.split("/")[3] + ": " + (t.turn === "you" ? "his move" + (y ? " (his step " + y.n + " of " + y.of + ": " + y.text + ")" : "") : "still " + (t.turn || "open"))); }
         else if (todoCmd === "--todo-order") console.log("to-do #" + r.path.split("/")[3] + ": " + (j.todo && j.todo.order ? "step " + j.todo.order : "no step"));
         else if (todoCmd === "--todo-block" || todoCmd === "--todo-unblock") console.log("to-do #" + r.path.split("/")[3] + ": " + (j.todo && j.todo.done ? "done" + (j.todo.doneNote ? " (" + j.todo.doneNote + ")" : "") : (waitsText(j.todo).slice(3) || "ready") + closesText(j.todo)));
         else if (todoCmd === "--todo-closes-on") console.log("to-do #" + r.path.split("/")[3] + ": " + (j.todo && j.todo.done ? "done" + (j.todo.doneNote ? " (" + j.todo.doneNote + ")" : "") : (closesText(j.todo).slice(3) || "closes on nothing")));
@@ -1074,8 +1103,8 @@ export function main(argv, profile) {
     const session = String(process.env.CLAUDE_CODE_SESSION_ID || "");
     if (body.event === "start" && /^[\w.:-]{1,64}$/.test(session)) body.session = session; // only for the duplicate warning (#2009)
     fetch(base() + "/v1/agents", {method: "POST", headers: authHeaders(), body: JSON.stringify(body)})
-      .then(async r => { const j = await r.json().catch(() => ({})); if (!r.ok) throw new Error(j.error && j.error.message || "HTTP " + r.status); if (j.dup) console.error(agentDupWarning(body.id, j.dup)); if (body.event === "done" && agentStepsWarning(j.agent)) console.error(agentStepsWarning(j.agent)); console.log("agent " + j.agent.id + ": " + j.agent.state + (body.event === "msg" ? ", " + j.agent.messages.length + " messages" : body.event === "progress" ? ", " + body.done + (body.total ? " of " + body.total : "") : body.event === "step" || body.event === "steps" ? ", " + (j.agent.steps || []).filter(x => x.done).length + " of " + (j.agent.steps || []).length + " steps done" : "")); process.exit(agentCmd === "--agent-done" ? await afterNote() : 0); })
-      .catch(err => { console.error("could not report agent " + (body.id || body.worktree) + ": " + err.message); process.exit(1); });
+      .then(async r => { const j = await r.json().catch(() => ({})); if (!r.ok) throw new Error(j.error && j.error.message || "HTTP " + r.status); if (j.dup) console.error(agentDupWarning(body.id, j.dup)); if (body.event === "done" && agentStepsWarning(j.agent)) console.error(agentStepsWarning(j.agent)); if (!j.agent && j.note) { console.log(j.note); process.exit(0); } console.log((body.self ? "your row (" + j.agent.label + "): " : "agent " + j.agent.id + ": ") + j.agent.state + (body.event === "msg" ? ", " + j.agent.messages.length + " messages" : body.event === "progress" ? ", " + body.done + (body.total ? " of " + body.total : "") : body.event === "step" || body.event === "steps" ? ", " + (j.agent.steps || []).filter(x => x.done).length + " of " + (j.agent.steps || []).length + " steps done" : "")); process.exit(agentCmd === "--agent-done" ? await afterNote() : 0); })
+      .catch(err => { console.error("could not report agent " + (body.id || body.worktree || "(--self)") + ": " + err.message); process.exit(1); });
     return;
   }
   if (is("--say")) { // a note for the chat client (and the chat session): post it to the running bridge and exit
@@ -1338,7 +1367,15 @@ let queueTimer = null; // QUEUE READY (bridge/queue.mjs): one check shortly afte
 function queueSoon() { if (queueTimer) return; queueTimer = setTimeout(() => { queueTimer = null; queueReadyCheck(null); }, envMs("BRIDGE_QUEUE_SOON_MS", 1500)); queueTimer.unref(); }
 const APP_KEYS_FILE = path.join(STATE_DIR, "app-keys.json"); // the paired apps' keys (bridge/actor.mjs): hashes only
 const TODOS_FILE = path.join(STATE_DIR, "todos.json"); // the To-do panel (#1856): bridge/todos.mjs
+// to-do #766: the boards' "only what changed" logs (bridge/delta.mjs): keys, hashes and numbers, no rows. Saved at most
+// every 30 s and when the bridge stops, so a board's cursor still answers after a restart.
+const DELTAS_FILE = path.join(STATE_DIR, "board-deltas.json");
+const boardDeltas = createDeltas({saved: (() => { try { return JSON.parse(fs.readFileSync(DELTAS_FILE, "utf8")); } catch { return null; } })()});
+const boardDeltasSave = () => { if (!boardDeltas.dirty()) return; try { const tmp = DELTAS_FILE + "." + process.pid + ".tmp"; fs.writeFileSync(tmp, JSON.stringify(boardDeltas.dump()), {mode: 0o600}); fs.renameSync(tmp, DELTAS_FILE); } catch { /* the next save tries again; a board whose cursor is lost loads whole */ } };
+setInterval(boardDeltasSave, 30000).unref();
+process.on("exit", boardDeltasSave);
 const CHANGES_FILE = path.join(STATE_DIR, "changes.json"); // the Changes panel (#1977): bridge/changes.mjs. Absent until the first write
+const WATCHERS_HISTORY = path.join(STATE_DIR, WATCHER_HISTORY_FILE); // to-do #710: each watcher's last passes (GET /v1/watchers/<id>)
 const WATCHERS_FILE = path.join(STATE_DIR, "watchers-state.json"); // Watchers (bridge/watchers.mjs): each scheduled job's last pass. Absent until the first beat
 const JIRA_FILE = path.join(STATE_DIR, "jira.json"); // the web board's Jira lane: bridge/jira.mjs. Absent until the poll's first Jira round
 const CHANGES_BODY_MAX = 1024 * 1024; // 100 rows with their comments
@@ -1848,6 +1885,14 @@ function todoStepTold(box, t, s) {
   console.log(`terminal #${m.id} [${m.app}] (to-do #${t.id} step ${s.n}/${s.of} ticked${s.closed ? ", closed" : ""})`);
   terminalNotify();
 }
+// "Back to Claude" on a row (lanes: action pass, to claude): one line to the main session, as a reply on the row.
+function todoPassedBack(box, t, p) {
+  if (!t || !p) return;
+  const replyTo = withTodoFacts({kind: "todo", id: t.id, snippet: replySnippet(t.title).slice(0, 200), step: {n: p.n, of: p.of, text: replySnippet(p.text).slice(0, 200)}});
+  const m = terminalAdd("sent back to Claude" + (p.note ? ": " + JSON.stringify(p.note) : " (no reason given)"), null, DEFAULT_APP, null, {replyTo});
+  console.log(`terminal #${m.id} [${m.app}] (to-do #${t.id} step ${p.n}/${p.of} sent back to Claude)`);
+  terminalNotify();
+}
 // Apps whose notes also go out as Apple Push (Roundhouse: the chat IS the app, so a reply should reach a closed app). The canned acks
 // (auto) stay quiet; a quick answer (auto + quick) is a real reply and pushes.
 const NOTE_PUSH_APPS = ["chat"];
@@ -2153,27 +2198,28 @@ const asksWaiters = new Set(); // long-polls parked on GET /v1/asks/:id?wait=N: 
 const APNS_REGISTER_MAX = 4 * 1024; // a registration is four short strings; 413 past this
 const apns = createApns({dir: process.env.BRIDGE_APNS_DIR || path.join(STATE_DIR, "apns"), hosts: process.env.BRIDGE_APNS_TEST_HOST ? {development: process.env.BRIDGE_APNS_TEST_HOST, production: process.env.BRIDGE_APNS_TEST_HOST} : undefined, badge: () => pushBadge(), badgeGapMs: +process.env.BRIDGE_BADGE_GAP_MS || undefined}); // BRIDGE_BADGE_GAP_MS: tests only // push for new cards; key in <state>/apns/ (docs/apns.md)
 const ASKS_LOG = path.join(STATE_DIR, "asks.jsonl"); // a log only, never read back
-// Dictation on the Mac (bridge/transcribe.mjs, docs/transcribe.md): whisper.cpp's whisper-server + models from
-// bridge/transcribe/install.sh under <state>/transcribe/. BRIDGE_TRANSCRIBE_BIN=node + _SCRIPT is the tests' fake.
-const TRANSCRIBE_DIR = process.env.BRIDGE_TRANSCRIBE_DIR || path.join(STATE_DIR, "transcribe");
-const transcribe = createTranscribe({dir: TRANSCRIBE_DIR, bin: process.env.BRIDGE_TRANSCRIBE_BIN === "node" ? process.execPath : process.env.BRIDGE_TRANSCRIBE_BIN || undefined,
-  script: process.env.BRIDGE_TRANSCRIBE_SCRIPT || null, model: process.env.BRIDGE_TRANSCRIBE_MODEL || undefined, vadModel: process.env.BRIDGE_TRANSCRIBE_VAD || undefined,
-  keep: +process.env.BRIDGE_TRANSCRIBE_KEEP || 0, idleMs: +process.env.BRIDGE_TRANSCRIBE_IDLE_MS || undefined, timeoutMs: +process.env.BRIDGE_TRANSCRIBE_TIMEOUT_MS || 0,
-  max: +process.env.BRIDGE_TRANSCRIBE_MAX || undefined, convert: process.env.BRIDGE_TRANSCRIBE_CONVERT || undefined, policy: process.env.BRIDGE_TRANSCRIBE_POLICY || null});
-transcribe.startupCleanup(); setInterval(() => transcribe.sweep(), 3600e3).unref();
-process.once("exit", () => transcribe.stop("bridge exit")); // the warm engine holds 1.6 GB; never leave it behind
-for (const sig of ["SIGTERM", "SIGINT", "SIGHUP"]) if (!process.listenerCount(sig)) process.once(sig, () => { transcribe.stop("bridge " + sig); process.exit(128 + os.constants.signals[sig]); });
-// Write part (optional; bridge/parts.mjs, docs/parts.md): the note model (bridge/parts/note_model.py, engine from
-// bridge/parts/install.sh → <state>/parts/engine.json) or a one-shot Claude child writes takes of one part.
-// BRIDGE_PARTS_DIR/_PY/_SCRIPT point elsewhere (tests: node + a fake runner); the Agents row is applied in process.
-const PARTS_DIR = process.env.BRIDGE_PARTS_DIR || path.join(STATE_DIR, "parts");
-const partsAgent = body => { const box = agentsLoad(AGENTS_FILE); agentsSweep(box); agentsApply(box, body); saveAgents(box); };
-const partsClaudeMs = +process.env.BRIDGE_PARTS_CLAUDE_MS || 0;
-const parts = createParts({dir: PARTS_DIR, engineFile: path.join(PARTS_DIR, "engine.json"), py: process.env.BRIDGE_PARTS_PY === "node" ? process.execPath : process.env.BRIDGE_PARTS_PY || null,
-  script: process.env.BRIDGE_PARTS_SCRIPT || new URL("./parts/note_model.py", import.meta.url).pathname, claudeBin: CLAUDE_BIN, childEnv, claudeOk: () => claudeOk,
-  agentEvent: partsAgent, writerSys: profile.sys && profile.sys.part || undefined, noTaskpolicy: !!process.env.BRIDGE_PARTS_NO_TASKPOLICY,
-  amtTakeMs: +process.env.BRIDGE_PARTS_TAKE_MS || undefined, claudeMs: partsClaudeMs ? {sonnet: partsClaudeMs, opus: partsClaudeMs, fable: partsClaudeMs} : undefined});
-parts.startupCleanup(); parts.sweep(); setInterval(() => parts.sweep(), 3600e3).unref();
+// Add-ons (bridge/addons.mjs, docs/add-ons.md): optional features, each a folder with addon.json + addon.mjs under
+// bridge/addons/ (Dictation: bridge/addons/dictation/; Write part: bridge/addons/write-part/), loaded into this process and listed at GET /v1/addons. BRIDGE_ADDONS_DIRS (folders of add-on folders,
+// ":" between them) adds more: the tests' fixture add-on. The code is imported, so the list is ready a moment after start:
+// every request waits for addonsReady.
+const addons = createAddons({stateDir: STATE_DIR, log: m => console.log(m),
+  dirs: [{dir: new URL("./addons/", import.meta.url).pathname, source: "builtin"}, ...String(process.env.BRIDGE_ADDONS_DIRS || "").split(":").filter(Boolean).map(dir => ({dir: path.resolve(dir), source: "path"}))],
+  base: {json, claude: {bin: CLAUDE_BIN, ok: () => claudeOk, childEnv}, agentEvent: body => { const box = agentsLoad(AGENTS_FILE); agentsSweep(box); agentsApply(box, body); saveAgents(box); }, sysOf: id => profile.sys && (profile.sys[id] || (id === "write-part" && profile.sys.part)) || undefined}});
+// Install, update, uninstall and check run as background jobs (bridge/addon-jobs.mjs): one at a time, a Work row each.
+// BRIDGE_ADDONS_NO_TASKPOLICY and BRIDGE_ADDONS_QUIET_MS are the tests' (no taskpolicy; a short "no output" limit).
+const addonJobs = createAddonJobs({addons, stateDir: STATE_DIR, log: m => console.log(m), noTaskpolicy: !!process.env.BRIDGE_ADDONS_NO_TASKPOLICY, quietMs: envMs("BRIDGE_ADDONS_QUIET_MS", 15 * 60 * 1000),
+  ...(process.env.BRIDGE_ADDONS_FREE_BYTES ? {freeBytes: () => +process.env.BRIDGE_ADDONS_FREE_BYTES} : {}),
+  agentEvent: body => { const box = agentsLoad(AGENTS_FILE); agentsSweep(box); agentsApply(box, body); saveAgents(box); }});
+// Who may start an install besides the Mac's own board and programs on this Mac: a device that carries the bridge's
+// token (an app paired with it by address and token), and only when this bridge has a token. Never through the relay's
+// loopback or the app's board (they add the token themselves), and only "install": no update, uninstall or settings.
+const addonTokenCaller = req => !!TOKEN && !req.appBoard && !req.phoneRpc && String(req.headers.authorization || "") === "Bearer " + TOKEN;
+const addonsReady = addons.load().then(() => { addonJobs.startup(); addons.startupCleanup(); addons.sweep(); }).catch(err => console.error("add-ons: " + (err.stack || err.message)));
+setInterval(() => addons.sweep(), 3600e3).unref();
+process.once("exit", () => { addonJobs.shutdown(); addons.stop("bridge exit"); }); // Dictation's warm engine holds 1.6 GB; never leave it behind
+for (const sig of ["SIGTERM", "SIGINT", "SIGHUP"]) if (!process.listenerCount(sig)) process.once(sig, () => { addonJobs.shutdown(); addons.stop("bridge " + sig); process.exit(128 + os.constants.signals[sig]); });
+// Dictation (bridge/addons/dictation/, docs/transcribe.md) is an add-on; GET /v1/status keeps its `transcribe` field.
+const transcribeStatus = () => ({installed: false, warm: false, busy: 0, queued: 0, keep: 0, ...(addons.extra("dictation") || {}), ...(addons.installed("dictation") ? {} : {installed: false})});
 // Watchers (bridge/watchers.mjs, phase 3): the bridge runs each watcher that is on in <state>/watchers.json (CI failures,
 // issues and plans) as one niced `--once` pass on its interval, one at a time. The child gets this bridge's address and
 // state folder in its environment (nothing copied from a shell). Three failed passes in a row → one For You row, ticked
@@ -2201,7 +2247,7 @@ const changesFrom = () => {
 const watchersCtx = () => ({relay: !!opts.PHONE_RELAY, changesFrom});
 const changesWatcherOn = () => { try { return !!watchersConfigLoad(STATE_DIR, watchersCtx()).changes.on; } catch { return false; } };
 const watcherRowsNote = label => `Filed by the ${label} watcher (Settings > Watchers); it ticks itself when this is no longer true.`;
-const watchers = watcherScheduler({stateFile: WATCHERS_FILE, configDir: STATE_DIR, toolsDir: WATCHERS_TOOLS, env: watcherEnv(), spawn, kill: (pid, sig) => process.kill(pid, sig), log: m => console.log(m),
+const watchers = watcherScheduler({stateFile: WATCHERS_FILE, historyFile: WATCHERS_HISTORY, configDir: STATE_DIR, toolsDir: WATCHERS_TOOLS, env: watcherEnv(), spawn, kill: (pid, sig) => process.kill(pid, sig), log: m => console.log(m),
   configCtx: watchersCtx,
   envFor: id => {
     if (id !== "relay") return {};
@@ -2215,7 +2261,8 @@ const watchers = watcherScheduler({stateFile: WATCHERS_FILE, configDir: STATE_DI
     if (r.changed) todosSave(TODOS_FILE, box);
     for (const [tid, k] of r.filed) console.log(`to-do #${tid}: watcher ${id} filed ${k}`);
     for (const [tid, k] of r.ticked) console.log(`to-do #${tid}: watcher ${id} ticked ${k}`);
-    return r.out;
+    const title = tid => (box.todos.find(x => x.id === tid) || {}).title || "";
+    return {out: r.out, actions: [...r.filed.map(([tid, k]) => ({did: "filed", text: title(tid) || k, todo: tid})), ...r.ticked.map(([tid, k]) => ({did: "ticked", text: title(tid) || k, todo: tid}))]};
   },
   onFailing: (id, label, error) => {
     if (!todosReadable(TODOS_FILE)) return 0;
@@ -2238,6 +2285,38 @@ setInterval(() => { try { watchers.tick(); } catch (err) { console.error("watche
 process.once("exit", () => watchers.stop()); // a pass running when the bridge stops goes with it (its process group)
 // The Settings part's GitHub line: who `gh` is signed in as and the owners that login can see (cached 10 minutes; at
 // most 10 s each; the token never leaves gh). BRIDGE_WATCHERS_GH replaces gh (tests: a missing or fake one).
+// GET /v1/watchers/<id> (to-do #710): one watcher's card. {watcher (as in the list), about (what it watches), next (what
+// its next pass looks at), passes (its last ones, newest first: bridge/watchers.mjs watcherHistoryAdd), open (the to-dos it
+// holds open now: the CI watcher's red runs, the issues watcher's rows, a row watcher's rows, its failing row), todos
+// {<id>: {id, title, done, kind, url?, work?: {agent, label, state?, st?}}} (every to-do the passes and open name, as it is
+// now: work names the worker on it and its state), editable (Run now: the Mac's keyed board)}. Answers [status, body].
+function watcherCard(id, editable) {
+  if (!WATCHER_ID.test(String(id))) return [404, {error: {message: "no watcher"}}];
+  const cfg = watchersConfigLoad(STATE_DIR, watchersCtx()), box = watchersLoad(WATCHERS_FILE);
+  const w = watchersViewAll(box, cfg, Date.now(), {running: watchers.running()}).watchers.find(x => x.id === id);
+  if (!w) return [404, {error: {message: "no watcher " + JSON.stringify(id)}}];
+  const passes = watcherHistoryLoad(WATCHERS_HISTORY)[id] || [], e = box.watchers[id] || {};
+  let tbox = null; try { if (todosReadable(TODOS_FILE)) tbox = todosSettled(null); } catch { tbox = null; }
+  const all = tbox ? tbox.todos : [];
+  const open = !w.on && w.by === "bridge" ? [] : id === "ci" ? all.filter(t => !t.done && t.source === "ci").map(t => t.id)
+    : id === "issues" ? all.filter(t => !t.done && (t.source === "issue" || t.source === "plan")).map(t => t.id)
+    : Object.values(e.rows || {}).filter(n => all.some(t => t.id === n && !t.done));
+  if (e.failTodo && all.some(t => t.id === e.failTodo && !t.done)) open.push(e.failTodo);
+  const ids = new Set([...open, ...passes.flatMap(p => (p.actions || []).map(a => a.todo).filter(Boolean))]);
+  // who is on it: the row's work link, else the newest worker whose brief names it ("To-do: #n"; a CI row is a source's
+  // row, so it never gets a work link: todos.mjs todoIsExternal)
+  let agents = []; try { const ab = agentsLoad(AGENTS_FILE); agents = [...(ab.agents || []), ...(ab.young || [])]; } catch { agents = []; } // young: a worker just started, not yet on the Work list
+  const workerOf = n => agents.filter(a => Array.isArray(a.todoIds) && a.todoIds.includes(n)).sort((x, y) => (Date.parse(y.startedAt) || +y.startedAt || 0) - (Date.parse(x.startedAt) || +x.startedAt || 0))[0];
+  const todos = {};
+  for (const t of all) {
+    if (!ids.has(t.id)) continue;
+    const a = t.work && t.work.agent ? agents.find(x => x.id === t.work.agent) : workerOf(t.id);
+    const work = t.work && t.work.agent ? {agent: t.work.agent, label: t.work.label || t.work.agent, ...(t.work.st ? {st: t.work.st} : {}), ...(a ? {state: a.state} : {})}
+      : a ? {agent: a.id, label: String(a.label || a.id).slice(0, 80), state: a.state} : null;
+    todos[t.id] = {id: t.id, title: t.title, done: !!t.done, kind: t.kind, ...(t.url ? {url: t.url} : {}), ...(work ? {work} : {})};
+  }
+  return [200, {watcher: w, ...watcherAbout(id, {...cfg, [id]: cfg[id] || {}}), passes, open: [...new Set(open)], todos, editable}];
+}
 let ghInfoAt = 0, ghInfoVal = null;
 function ghInfo() {
   if (ghInfoVal && Date.now() - ghInfoAt < 10 * 60 * 1000) return Promise.resolve(ghInfoVal);
@@ -2534,7 +2613,7 @@ function bridgeRestart(who) {
   console.log(`bridge: restarting (from the ${who}); ${SUPERVISOR} starts it again`);
   asksLog({ev: "restart", who});
   return {status: 200, body: {restarting: true, by: SUPERVISOR}, after: () => setTimeout(() => {
-    try { transcribe.stop("bridge restart"); } catch { /* going anyway */ }
+    try { addonJobs.shutdown(); addons.stop("bridge restart"); } catch { /* going anyway */ }
     try { server.close(); } catch { /* going anyway */ }
     process.exit(RESTART_EXIT);
   }, +process.env.BRIDGE_RESTART_DELAY_MS || 400)};
@@ -2938,7 +3017,11 @@ function todosStartupSweep() {
     const box = todosLoad(TODOS_FILE), ids = todosSweepResults(box, Date.now());
     const notes = notesById(box.todos.filter(t => t.note > 0 && !(t.images && t.images.length)).map(t => t.note)); // to-do #212: rows from before it get their note's pictures
     const pics = todosNoteImages(box, id => notes.has(id) ? {images: notePictures(notes.get(id))} : null);
-    if (ids.length || pics.length) todosSave(TODOS_FILE, box);
+    // lanes: a stored Claude row's step that asks the user becomes his step (the dry run is printed first)
+    for (const x of todosLanesPass(box, Date.now(), {dry: true})) console.log(`to-do lanes (dry run): #${x.id} step ${x.step} "${String(x.text).slice(0, 80)}" would become the user's step${x.options ? " (" + x.options.join(" / ") + ")" : ""}`);
+    const laned = todosLanesPass(box, Date.now());
+    if (ids.length || pics.length || laned.length) todosSave(TODOS_FILE, box);
+    for (const x of laned) console.log(`to-do lanes: #${x.id} step ${x.step} is now the user's step: the row is in his lane`);
     if (ids.length) console.log(`to-do #${ids.join(", #")} [result] ticked at startup: results are records`);
     if (pics.length) console.log(`to-do #${pics.join(", #")}: their notes' pictures added`);
     todosSettled(null); // question rows: closed cards and timed-out notes leave the list
@@ -3018,17 +3101,66 @@ setInterval(() => {
 // Code pid is gone = its rows are over. Facts are gathered first (async), then agents.json is loaded, changed and saved in
 // one synchronous step. lsof missing or failing = unknown, which ends nothing.
 const LSOF = process.env.BRIDGE_LSOF || (fs.existsSync("/usr/sbin/lsof") ? "/usr/sbin/lsof" : "lsof");
+const PS = process.env.BRIDGE_PS || (fs.existsSync("/bin/ps") ? "/bin/ps" : "ps");
+const TOOL_ENV = {PATH: "/usr/sbin:/usr/bin:/bin"};
+const niced = child => { try { if (child.pid) os.setPriority(child.pid, 15); } catch (e) {} return child; }; // the look at the machine never competes with the work it looks at
+// Answers Map out → [pid of each process holding it open] ([] = held by nobody), or null (unknown).
 function lsofHeld(outs) {
   return new Promise(resolve => {
     if (!outs.length) return resolve(new Map());
-    execFile(LSOF, ["-F", "n", "--", ...outs], {timeout: 5000, maxBuffer: 1 << 20, env: {PATH: "/usr/sbin:/usr/bin:/bin"}}, (err, stdout) => {
+    niced(execFile(LSOF, ["-F", "pn", "--", ...outs], {timeout: 5000, maxBuffer: 1 << 20, env: TOOL_ENV}, (err, stdout) => {
       if (err && !(err.code === 1 && !err.killed && !err.signal)) return resolve(null); // exit 1 = some file held by nobody (normal)
-      const names = new Set(String(stdout || "").split("\n").filter(l => l.startsWith("n")).map(l => l.slice(1)));
+      const names = new Map();
+      let pid = 0;
+      for (const l of String(stdout || "").split("\n")) {
+        if (l[0] === "p") pid = +l.slice(1) || 0;
+        else if (l[0] === "n") { const n = l.slice(1); if (!names.has(n)) names.set(n, new Set()); if (pid) names.get(n).add(pid); }
+      }
       const m = new Map();
-      for (const o of outs) { let real = o; try { real = fs.realpathSync(o); } catch (e) {} m.set(o, names.has(o) || names.has(real)); }
+      for (const o of outs) { let real = o; try { real = fs.realpathSync(o); } catch (e) {} m.set(o, {held: names.has(o) || names.has(real), pids: [...new Set([...(names.get(o) || []), ...(names.get(real) || [])])]}); }
       resolve(m);
-    });
+    }));
   });
+}
+// Busy jobs (to-do #750): one ps for every job a pass (pid, parent, CPU time), and one lsof over the jobs' own processes
+// for the files they write. Answers Map out → true | false | null (bridge/agents.mjs jobBusy), against the pass before.
+const busySamples = new Map(); // out → {at, cpu, sizes}
+const psAll = () => new Promise(resolve => niced(execFile(PS, ["-axo", "pid=,ppid=,time="], {timeout: 5000, maxBuffer: 4 << 20, env: TOOL_ENV}, (err, stdout) => resolve(err ? null : psParse(stdout)))));
+// The regular files those processes have open for writing: Map pid → [path]. Unknown (lsof failed) = none.
+const lsofWrites = pids => new Promise(resolve => {
+  if (!pids.length) return resolve(new Map());
+  niced(execFile(LSOF, ["-a", "-p", pids.slice(0, 400).join(","), "-F", "patn"], {timeout: 5000, maxBuffer: 4 << 20, env: TOOL_ENV}, (err, stdout) => {
+    const m = new Map();
+    let pid = 0, write = false, reg = false;
+    for (const l of String(stdout || "").split("\n")) {
+      if (l[0] === "p") { pid = +l.slice(1) || 0; write = reg = false; }
+      else if (l[0] === "f") write = reg = false;
+      else if (l[0] === "a") write = l[1] === "w" || l[1] === "u";
+      else if (l[0] === "t") reg = l.slice(1) === "REG";
+      else if (l[0] === "n" && pid && write && reg) { if (!m.has(pid)) m.set(pid, []); if (m.get(pid).length < 50) m.get(pid).push(l.slice(1)); }
+    }
+    resolve(m);
+  }));
+});
+async function jobsBusy(held, sessionPids) {
+  const out = new Map(), roots = new Map(), skip = new Set([process.pid, ...sessionPids]); // a session or the bridge holding the file is not the job
+  for (const [o, h] of held || []) { const pids = h.pids.filter(p => !skip.has(p)); if (pids.length) roots.set(o, pids); }
+  for (const o of busySamples.keys()) if (!roots.has(o)) busySamples.delete(o);
+  if (!roots.size) return out;
+  const procs = await psAll();
+  if (!procs) return out;
+  const trees = procTrees(procs, roots), at = Date.now();
+  const idle = [...trees].filter(([o, cpu]) => jobBusy(busySamples.get(o), {at, cpu}) !== true); // the second lsof only for jobs whose CPU does not already say busy
+  const writes = await lsofWrites([...new Set(idle.flatMap(([, t]) => [...t.keys()]))]);
+  for (const [o, cpu] of trees) {
+    let real = o; try { real = fs.realpathSync(o); } catch (e) {}
+    const sizes = new Map();
+    for (const pid of cpu.keys()) for (const file of writes.get(pid) || []) if (file !== o && file !== real && !sizes.has(file) && sizes.size < 200) { try { sizes.set(file, fs.statSync(file).size); } catch (e) {} }
+    const cur = {at, cpu, sizes};
+    out.set(o, jobBusy(busySamples.get(o), cur));
+    busySamples.set(o, cur);
+  }
+  return out;
 }
 let reconciling = false;
 const transcriptPaths = new Map(); // agent → its transcript file, found once
@@ -3042,7 +3174,8 @@ async function workReconcile() {
     const dirs = claudeDirs(), ends = new Map();
     for (const x of needs.agents || []) { const e = agentTranscriptEnd(dirs, x.session, x.agentId, transcriptPaths); if (e) ends.set(x.id, e); } // an agent's own end (API error, finished)
     const box = agentsLoad(AGENTS_FILE);
-    const r = agentsReconcile(box, {held: o => held && held.has(o) ? held.get(o) : null, sessionAlive: s => alive.has(s) ? alive.get(s) : null, agentEnd: a => ends.get(a.id) || null}, Date.now());
+    const busy = await jobsBusy(held, Object.values(needs.pids)).catch(() => new Map());
+    const r = agentsReconcile(box, {held: o => held && held.has(o) ? held.get(o).held : null, busy: o => busy.has(o) ? busy.get(o) : null, sessionAlive: s => alive.has(s) ? alive.get(s) : null, agentEnd: a => ends.get(a.id) || null}, Date.now());
     if (r.changed) saveAgents(box);
     for (const e of r.ended) console.log(`work reconcile: ${e.id} ended (${e.why})`);
   } catch (err) { console.error("work reconcile: " + err.message); } finally { reconciling = false; }
@@ -3213,8 +3346,8 @@ function todosReadyRows(box, ids, byHand = []) {
   const turn = [];
   for (const id of ids || []) {
     const t = box.todos.find(x => x.id === id);
-    if (t && !t.done && t.kind === "for-you" && !t.pushedAt && !(byHand || []).includes(id)) turn.push(t);
-    if (!t || t.done || t.kind !== "for-claude") continue;
+    if (t && !t.done && todoTurn(t) === "you" && !t.pushedAt && !(byHand || []).includes(id)) turn.push(t);
+    if (!t || t.done || todoTurn(t) !== "claude") continue; // lanes: a row whose open step is his is not Claude's to start
     terminalAdd(t.title, null, DEFAULT_APP, null, {kind: "todoready", todo: {id: t.id, kind: t.kind}});
     console.log(`to-do #${t.id} [${t.kind}] ready`);
     added++;
@@ -3743,9 +3876,36 @@ const server = http.createServer(async (req, res) => {
   }
   if (!authorized(req)) return json(res, 401, {error: {message: "this bridge wants its token"}});
   if (req.method === "GET" && url.pathname === "/v1/models") { const {models} = await listModels(); return json(res, 200, {object: "list", data: models}); }
-  if (req.method === "GET" && url.pathname === "/v1/jobs") return json(res, 200, {ok: true, running: [...jobs.values()].filter(j => j.status === "running").length, inbox: true, terminal: true, terminalLive: terminalReachable(), desk: true, sessions: true, transcribe: transcribe.installed(), parts: parts.installed()});
-  if (url.pathname.startsWith("/v1/transcribe") && await transcribe.handle(req, res, url, {json})) return; // POST /v1/transcribe, /v1/transcribe/:id/sent
-  if ((url.pathname === "/v1/parts" || url.pathname.startsWith("/v1/parts/")) && await parts.handle(req, res, url, {json, waitMax: req.phoneRpc ? 10 : 30})) return; // Write part: /v1/parts, /v1/parts/:id[/kept]
+  await addonsReady;
+  if (req.method === "GET" && url.pathname === "/v1/jobs") return json(res, 200, {ok: true, running: [...jobs.values()].filter(j => j.status === "running").length, inbox: true, terminal: true, terminalLive: terminalReachable(), desk: true, sessions: true, transcribe: addons.installed("dictation"), parts: addons.installed("write-part"), addons: addons.states()});
+  if (await addons.handle(req, res, url, {json, waitMax: req.phoneRpc ? 10 : 30})) return; // an add-on's own routes (bridge/addons.mjs): /v1/transcribe, /v1/parts; waitMax is lower through the relay (its loopback gives up at 15 s)
+  if (url.pathname === "/v1/addons") { // Settings > Add-ons: the list, for the boards and any caller the bridge lets in
+    if (req.method !== "GET") return json(res, 405, {error: {message: "GET /v1/addons"}});
+    const mac = !!req.board || !localCallerError(req);
+    return json(res, 200, addons.view({editable: mac, local: mac, install: addonTokenCaller(req)}));
+  }
+  if (url.pathname.startsWith("/v1/addons/")) {
+    // POST /v1/addons/<id> {on?, <setting>: value} · POST /v1/addons/<id>/install|update|uninstall|check → {job} ·
+    // DELETE /v1/addons/<id>/job or POST /v1/addons/<id>/cancel (cancel the running job). The Mac's board or a program on this Mac; install alone also from a device
+    // that carries the bridge's token (addonTokenCaller).
+    const [id, sub, more] = url.pathname.slice("/v1/addons/".length).split("/");
+    const kind = more != null ? null : req.method === "POST" && sub == null ? "change" : req.method === "POST" && ADDON_ACTIONS.includes(sub) ? sub : (req.method === "DELETE" && sub === "job") || (req.method === "POST" && sub === "cancel") ? "cancel" : null;
+    if (!kind) return json(res, 405, {error: {message: "POST /v1/addons/<id>, POST /v1/addons/<id>/install|update|uninstall|check|cancel or DELETE /v1/addons/<id>/job"}});
+    if (!req.board && !(kind === "install" && addonTokenCaller(req))) {
+      const why = localCallerError(req);
+      if (why) { console.log(`add-on ${kind} refused (${why[0]}): ${why[1]}`); return json(res, 403, {error: {message: kind === "install" ? "an install is started from the board on this Mac, or from a device that has this bridge's token" : "add-ons are changed from the board on this Mac"}}); }
+    }
+    let body = {};
+    if (req.method === "POST") { try { body = JSON.parse(await readBodyCapped(req, ADDONS_BODY_MAX) || "{}"); } catch (err) { return json(res, err.code === 413 ? 413 : 400, {error: {message: err.code === 413 ? "too large" : "bad JSON"}}); } }
+    const mac = !!req.board || !localCallerError(req);
+    const one = () => addons.view({editable: mac, local: mac, install: true}).addons.find(a => a.id === id);
+    try {
+      if (kind === "change") { addons.patch(id, body); return json(res, 200, {addon: one()}); }
+      if (kind === "cancel") { addonJobs.cancel(id); return json(res, 200, {ok: true}); }
+      const job = addonJobs.start(id, kind, {data: !!(body && body.data === true)});
+      return json(res, 200, {job, addon: one()});
+    } catch (err) { return json(res, err.code || 400, {error: {message: err.message}}); }
+  }
   const sm = url.pathname.match(/^\/v1\/sessions\/([^/]+)(\/compact)?$/); // session controls: usage + Clear-really-resets + Compact
   if (sm) {
     const key = sanitizeSongKey(decodeURIComponent(sm[1])) || "default"; // the exact rule songKeyOf applies to x-nr-song, so the same chat always lands on the same row
@@ -3889,7 +4049,11 @@ const server = http.createServer(async (req, res) => {
     return json(res, 200, changesView(box, null, {waited, agentHolds: changeAgentHolds()}));
   }
   if (url.pathname === "/v1/changes") { // the Changes panel (#1977): GET ?since=last from the apps; POST (one row, {changes: [rows]} or {names}) only from this Mac
-    if (req.method === "GET") { const box = changesLoad(CHANGES_FILE); return json(res, 200, {...changesView(box || {last: changesHint.last, changes: []}, url.searchParams.get("since"), {...(box && changesAnyFiltered(box) ? {waited: changesWaited(), agentHolds: changeAgentHolds()} : {})}), ...(changesWatcherOn() ? {polledBy: "bridge"} : {})}); } // the to-dos are read only when some row matches a filter; polledBy: the bridge runs the Changes watcher (a poll of its own steps aside)
+    if (req.method === "GET") {
+      const box = changesLoad(CHANGES_FILE), whole = since => ({...changesView(box || {last: changesHint.last, changes: []}, since, {...(box && changesAnyFiltered(box) ? {waited: changesWaited(), agentHolds: changeAgentHolds()} : {})}), ...(changesWatcherOn() ? {polledBy: "bridge"} : {})});
+      if (url.searchParams.has("cur")) return json(res, 200, boardDeltas.answer("changes", "", url.searchParams.get("cur"), () => whole(null))); // to-do #766 (bridge/delta.mjs)
+      return json(res, 200, whole(url.searchParams.get("since")));
+    } // the to-dos are read only when some row matches a filter; polledBy: the bridge runs the Changes watcher (a poll of its own steps aside)
     if (req.method === "POST") {
       const why = localCallerError(req);
       if (why) { console.log(`change refused (${why[0]}): ${why[1]}`); return json(res, why[0], {error: {message: why[1]}}); }
@@ -3921,6 +4085,10 @@ const server = http.createServer(async (req, res) => {
       if (out.some(o => o.changed)) { try { const ab = agentsLoad(AGENTS_FILE); if (agentsLinkSettle(ab, box)) saveAgents(ab); } catch (err) { console.error("agent links: " + err.message); } } // an agent's MR shows on its row (#2001)
       const v = changesView(box, null, {waited, agentHolds: changeAgentHolds()}), byId = new Map(v.changes.map(c => [c.id, c]));
       const nSkipped = (skipped.repo || 0) + (skipped.age || 0);
+      if (Array.isArray(b.changes)) { // to-do #710: a whole round, on the Changes watcher's pass when it is the one running
+        const moved = out.filter(o => o.changed && byId.has(o.row.id)).map(o => byId.get(o.row.id));
+        watchers.report("changes", {found: `${b.changes.length} listed, ${moved.length} new or changed`, actions: moved.map(c => ({did: before.has(c.id) ? (before.get(c.id) === c.state ? "updated" : String(c.state || "updated")) : "new", text: c.id, url: c.url}))}); // the id, not the title: forge text stays in changes.json
+      }
       return json(res, 200, {last: box.last, changes: out.map(o => byId.get(o.row.id)).filter(Boolean), written: out.filter(o => o.changed).length, ...(nSkipped ? {skipped} : {}), ...(box.names ? {names: box.names} : {})});
     }
   }
@@ -3940,10 +4108,12 @@ const server = http.createServer(async (req, res) => {
     let w; try { w = watcherBeat(box, b, Date.now()); } catch (err) { return json(res, err.code || 400, {error: {message: err.message}}); }
     try { watchersSave(WATCHERS_FILE, box); } catch (err) { return json(res, 500, {error: {message: err.message}}); }
     if (w.error) console.log(`watcher ${w.id}: error`); // the id only: the error text is on the board
+    try { watcherHistoryAdd(WATCHERS_HISTORY, w.id, {at: w.at, error: w.error, ...watcherSummaryCheck(b)}, new Set([...Object.keys(box.watchers), ...WATCHER_TABLE.map(t => t.id)])); } catch (err) { console.error("watcher history: " + err.message); }
     return json(res, 200, w);
   }
   if (url.pathname.startsWith("/v1/watchers/")) { // POST /v1/watchers/<id> {on?, everySec?, owners?, ..., runNow?} and /v1/watchers/<id>/run: the Mac's board or a process on this Mac
     const [id, sub] = url.pathname.slice("/v1/watchers/".length).split("/");
+    if (req.method === "GET" && sub == null) return json(res, ...watcherCard(id, !!req.board)); // to-do #710: a watcher's card (both boards)
     if (req.method !== "POST" || (sub != null && sub !== "run")) return json(res, 405, {error: {message: "POST /v1/watchers/<id> or /v1/watchers/<id>/run"}});
     if (!req.board) { const why = localCallerError(req); if (why) { console.log(`watcher change refused (${why[0]}): ${why[1]}`); return json(res, why[0], {error: {message: req.appBoard ? "watchers are changed from the board on this Mac" : why[1]}}); } }
     if (!WATCHER_TABLE.some(t => t.id === id)) return json(res, 404, {error: {message: "no watcher " + JSON.stringify(String(id).slice(0, 40)) + " (" + WATCHER_TABLE.map(t => t.id).join(", ") + ")"}});
@@ -3991,6 +4161,9 @@ const server = http.createServer(async (req, res) => {
       todosClosedRows(box, settled.closed);
       todosReadyRows(box, settled.ready, []);
       console.log(`to-do sync (${b.source}): ${r.added.length} added, ${r.updated.length} updated, ${r.done.length} done, ${r.reopened.length} reopened`);
+      // to-do #710: what this sync did, on the pass of the watcher that sent it (the CI or the issues watcher)
+      const title = tid => (box.todos.find(x => x.id === tid) || {}).title || "#" + tid;
+      watchers.report(b.source === "ci" ? "ci" : "issues", {actions: [["filed", r.added], ["reopened", r.reopened], ["updated", r.updated], ["ticked", r.done]].flatMap(([did, ids]) => ids.map(tid => ({did, text: title(tid), todo: tid})))});
     }
     return json(res, 200, {last: box.last, ...r});
   }
@@ -4017,17 +4190,21 @@ const server = http.createServer(async (req, res) => {
       const r = boardTodoAction(req.headers["content-type"], raw);
       if (r.error) { refusedLog(`board to-do refused (${r.error[0]}): #${todoAct[1]}: ${r.error[1]}`); return json(res, r.error[0], {error: {message: r.error[1]}}); }
       if (!boardTickOk()) { refusedLog(`board to-do refused (429): more than ${BOARD_TICKS_PER_MIN} a minute`); return json(res, 429, {error: {message: `slow down: at most ${BOARD_TICKS_PER_MIN} ticks a minute from the board`}}); }
-      b = {action: r.action, ...(r.priority ? {priority: r.priority} : {}), ...(r.action === "step" ? {step: r.step, done: r.done, ...(r.value != null ? {value: r.value} : {})} : {})};
+      b = {action: r.action, ...(r.priority ? {priority: r.priority} : {}), ...(r.action === "pass" ? {to: r.to, ...(r.text ? {text: r.text} : {})} : {}), ...(r.action === "step" ? {step: r.step, done: r.done, ...(r.value != null ? {value: r.value} : {})} : {})};
     } else { try { b = JSON.parse(await readBodyCapped(req, 4 * 1024) || "{}"); } catch (err) { return json(res, err.code === 413 ? 413 : 400, {error: {message: err.code === 413 ? "too large" : "bad JSON"}}); } }
     { // block / order: only this Mac (the coordinator); unblock: this Mac, or the apps on a tailnet bridge (todoActionError)
       const why = todoActionError(req, b && b.action);
       if (why) { console.log(`to-do ${b.action} refused (${why[0]}): ${why[1]}`); return json(res, why[0], {error: {message: why[1]}}); }
     }
+    if (b && b.action === "pass" && b.to !== "claude") { // lanes: only this Mac (the coordinator's --todo-pass) hands a row to him
+      const why = localCallerError(req);
+      if (why) { console.log(`to-do pass refused (${why[0]}): ${why[1]}`); return json(res, why[0], {error: {message: why[1]}}); }
+    }
     if (b && b.action === "block") changesRestoreFor(waitChangeIds(b.waitsOn)); // a swept change it waits on again comes back (should-fix 2)
     if (b && b.action === "image") { try { b = {...b, images: imageRefs(b.images)}; } catch (err) { return json(res, 400, {error: {message: err.message}}); } } // --todo-image (to-do #212): stored pictures' {id, w, h}
     const box = todosLoad(TODOS_FILE);
     todoAgentBox = null;
-    const actId = +todoAct[1], before = box.todos.find(x => x.id === actId), wasMine = !!before && !before.done && before.kind === "for-you";
+    const actId = +todoAct[1], before = box.todos.find(x => x.id === actId), wasMine = !!before && !before.done && todoTurn(before) === "you";
     // His own tap (actor(req): the board's key or a paired app's key; never a header alone): a row that waited on the one he just ticked
     // or deleted is in front of him already, so no "Your turn" for it (should-fix 2), like the row he unblocks by hand.
     const who = actor(req);
@@ -4051,10 +4228,21 @@ const server = http.createServer(async (req, res) => {
     if (r.changed || settled.changed) { todosSave(TODOS_FILE, box); if (r.changed) console.log(`to-do #${todoAct[1]}: ${b.action}`); todosClosedRows(box, settled.closed); todosReadyRows(box, settled.ready, b.action === "unblock" ? [actId] : waitedOnIt); }
     if (r.changed && wasMine && (b.action === "done" || b.action === "delete" || (b.action === "step" && r.step && r.step.closed))) badgeChanged(); // one less waiting on him (should-fix 1)
     if (r.changed && r.step && allows("tick-by-him", who)) todoStepTold(box, r.todo, r.step);
+    if (r.changed && r.passed && r.passed.to === "claude") todoPassedBack(box, r.todo, r.passed); // "Back to Claude": his reason reaches Claude
+    if (r.changed && r.turned) { // lanes: the move changed hands
+      badgeChanged();
+      console.log(`to-do #${actId}: now ${r.turned === "you" ? "the user's" : "Claude's"} move`);
+      const served = todosRow(box, actId);
+      if (r.turned === "you" && served && !served.blocked && !r.todo.pushedAt && !allows("tap-no-turn", who)) todosTurnPush(box, [r.todo]);
+    }
     return json(res, 200, {last: box.last, todo: r.todo && todosRow(box, r.todo.id)});
   }
   if (url.pathname === "/v1/todos") { // the To-do panel (#1856): GET ?since=last from the apps; POST {title, detail? or why?/steps?/doneWhen?, kind?, app?, note?, from?, noDetail?} only from a process on this Mac (--todo-add)
-    if (req.method === "GET") { const v = todosView(todosSettled(null), url.searchParams.get("since"), {changes: changesHint.rows ? changesCached() : null}); if (changesHintOn()) v.changes = changesHint.last; return json(res, 200, v); } // the Changes hint (#1977): only while rows exist, or the filters hide some (#1998)
+    if (req.method === "GET") {
+      const whole = since => { const v = todosView(todosSettled(null), since, {changes: changesHint.rows ? changesCached() : null}); if (changesHintOn()) v.changes = changesHint.last; return v; };
+      if (url.searchParams.has("cur")) { const box = todosSettled(null); return json(res, 200, boardDeltas.answer("todos", "", url.searchParams.get("cur"), () => whole(null), box.last + "|" + changesHint.last + "|" + changesHintOn() + "|" + Math.floor(Date.now() / 20000))); } // to-do #766: only what changed (bridge/delta.mjs); made again when the list moved, and every 20 s for what the clock moves
+      return json(res, 200, whole(url.searchParams.get("since")));
+    } // the Changes hint (#1977): only while rows exist, or the filters hide some (#1998)
     if (req.method === "POST") {
       const why = localCallerError(req);
       if (why) { console.log(`to-do refused (${why[0]}): ${why[1]}`); return json(res, why[0], {error: {message: why[1]}}); }
@@ -4158,6 +4346,7 @@ const server = http.createServer(async (req, res) => {
     if (req.method === "GET") {
       const box = agentsLoad(AGENTS_FILE); if (agentsSweep(box)) saveAgents(box); // lapsed requests, quiet rows, young rows, old finished rows to the archive: see agentsSweep
       if (url.searchParams.get("finished") === "1") return json(res, 200, agentsFinishedPage(box, agentsArchiveRead(AGENTS_FILE), url.searchParams.get("before"), url.searchParams.get("limit"))); // the Finished tab's older pages (#1644)
+      if (url.searchParams.has("cur")) return json(res, 200, boardDeltas.answer("agents", "", url.searchParams.get("cur"), () => agentsView(box, 0))); // to-do #766 (bridge/delta.mjs)
       return json(res, 200, agentsView(box, url.searchParams.get("since")));
     }
     if (req.method === "POST") {
@@ -4173,6 +4362,11 @@ const server = http.createServer(async (req, res) => {
       agentsSweep(box);
       const bid = b && b.id != null ? String(b.id).trim() : "", prev = bid ? [...box.agents, ...box.young].find(x => x.id === bid) : null, prevChange = prev && prev.change;
       const dup = b && b.event === "start" ? agentsDupHint(box, bid, b.session) : null; // a second row for a worker the hook already listed (#2009); the session id is read, never stored
+      if (b && b.self === true && !b.id) { // --self (to-do #737): the caller's own row, or a refusal; never a guess
+        let me; try { me = agentsSelf(box, b); } catch (err) { console.log("agent --self refused: " + err.message.slice(0, 160)); return json(res, err.code || 400, {error: {message: err.message}}); }
+        if (me.note) { saveAgents(box); return json(res, 200, {last: box.last, note: me.note}); }
+        const {self, session, agentId, worktree, ...rest} = b; b = {...rest, id: me.id};
+      }
       let a; try { a = agentsApply(box, b); } catch (err) { return json(res, err.code || 400, {error: {message: err.message}}); }
       if (prevChange && !a.change && a.changeOff) changeAgentClear(prevChange, [a.id, a.aka]); // cleared by hand: the Changes row stops naming it (should-fix 12)
       if (["start", "upsert", "update", "link", "link-change"].includes(b && b.event == null ? "upsert" : String(b && b.event))) agentsLinkSettle(box); // only events that can move a link read changes.json (should-fix 13)
@@ -4557,6 +4751,10 @@ const server = http.createServer(async (req, res) => {
     const before = +(url.searchParams.get("before") || 0) || 0;
     const r = boardThread(terminalAll(), inboxAll(), boardAppFor(req), {before, limit: url.searchParams.get("limit")});
     const build = boardBuild(); // #2019: the board build served now; the page compares it with its own (a reload bar)
+    if (!before && url.searchParams.has("cur")) { // to-do #766 (bridge/delta.mjs): an unchanged answer still names the build (the reload bar)
+      const a = boardDeltas.answer("thread", boardAppFor(req), url.searchParams.get("cur"), () => ({app: boardAppFor(req), ...r, build}));
+      return json(res, 200, a.unchanged ? {...a, rev: r.rev, build} : a);
+    }
     if (!before && url.searchParams.get("since") === r.rev) return json(res, 200, {unchanged: true, rev: r.rev, build});
     return json(res, 200, {app: boardAppFor(req), ...r, build});
   }
@@ -4589,7 +4787,7 @@ const server = http.createServer(async (req, res) => {
       if (deployHold && Date.now() - deployHoldAt > 60 * 60 * 1000) { deployHold = false; deployHoldAt = 0; } // a hold nobody released: report it over on its own after 60 min
       const deployInMs = Math.max(0, deployUntil - Date.now()), deployMine = !deployApp || deployApp === app; // another app's install: not this one's countdown
       const watcher = watcherInfo(), offRefusal = approvalsOffRefusal(), phoneSt = PHONE ? PHONE.status() : null;
-      return json(res, 200, {now: box.now, recent: box.recent, terminal: true, terminalLive: terminalReachable(app), desk: true, deskLive: terminalReachable(FRONT_DESK), aiLive: aiListening(aiStateOf()), aiState: aiStateOf(), aiText: aiText(aiStateOf()), aiSeenAt: aiSeenAt || null, watcher, notices: stampNotices(noticesOf({aiState: aiStateOf(), watcher, approvalsOffRefusal: offRefusal, usage: phoneSt && phoneSt.usage})), asks: openAsks(), cards: openCards(), badge: pushBadge(), decisions: DECIDE_ADDR ? "tailnet" : "off", approvals: approvalsSetting(), ...(offRefusal ? {approvalsOffRefusal: true} : {}), ...(MAC_CONFIRM && !req.appBoard ? {macConfirm: true} : {}), ...(phoneSt && req.board ? {phone: phoneSt} : {}), ...(req.board && compactStatus() ? {compact: compactStatus()} : {}), appBoard: BOARD_ON && !hostError(req), ...(DECIDE_ADDR ? {decideUrl: `http://${DECIDE_ADDR[1]}:${DECIDE_ADDR[2]}`} : {}), sessions: true, quota: lastQuota, transcribe: transcribe.statusField(), awake: awake.status(), ...(deployMine && deployInMs ? {deployInMs} : {}), ...(deployMine && deployHold ? {deployHold: true} : {})});
+      return json(res, 200, {now: box.now, recent: box.recent, terminal: true, terminalLive: terminalReachable(app), desk: true, deskLive: terminalReachable(FRONT_DESK), aiLive: aiListening(aiStateOf()), aiState: aiStateOf(), aiText: aiText(aiStateOf()), aiSeenAt: aiSeenAt || null, watcher, notices: stampNotices(noticesOf({aiState: aiStateOf(), watcher, approvalsOffRefusal: offRefusal, usage: phoneSt && phoneSt.usage})), asks: openAsks(), cards: openCards(), badge: pushBadge(), decisions: DECIDE_ADDR ? "tailnet" : "off", approvals: approvalsSetting(), ...(offRefusal ? {approvalsOffRefusal: true} : {}), ...(MAC_CONFIRM && !req.appBoard ? {macConfirm: true} : {}), ...(phoneSt && req.board ? {phone: phoneSt} : {}), ...(req.board && compactStatus() ? {compact: compactStatus()} : {}), appBoard: BOARD_ON && !hostError(req), ...(DECIDE_ADDR ? {decideUrl: `http://${DECIDE_ADDR[1]}:${DECIDE_ADDR[2]}`} : {}), sessions: true, quota: lastQuota, transcribe: transcribeStatus(), awake: awake.status(), ...(deployMine && deployInMs ? {deployInMs} : {}), ...(deployMine && deployHold ? {deployHold: true} : {})});
     } // terminal/sessions/quota: gates a client's Terminal UI, Compact button, usage line, and plan-quota chip
     if (req.method === "POST") {
       let b; try { b = JSON.parse(await readBody(req)); } catch (err) { return json(res, 400, {error: {message: "bad JSON"}}); }
@@ -4830,6 +5028,7 @@ else if (opts.MAC_CONFIRM) console.log("decisions: --mac-confirm ignored: the we
 
 if (PEER_HEADER) console.error(`WARNING: BRIDGE_TESTS_PEER_HEADER=${PEER_HEADER}: every caller's address (decisions, "this Mac", the board) comes from a header any client can send. Tests only: unset it.`);
 server.listen(PORT, HOST, async () => {
+  await addonsReady;
   todosStartupSweep();
   const {models} = await listModels();
   console.log(`${profile.label || "roundhouse"}: http://${HOST}:${PORT}` + (TOKEN ? (TOKEN_SCOPE === "remote" ? " (token required from other machines)" : " (token required)") : "") +
@@ -4841,8 +5040,7 @@ server.listen(PORT, HOST, async () => {
     `\n  models now:  ${models.map(m => m.id).join(", ") || "(none reachable)"}` +
     `\n  jobs:        ${JOBS_DIR}, kept ${KEEP_MS / 3600000}h after fetch` +
     `\n  takes:       ${TAKES_DIR} (PUT /v1/takes/<app>/<id>/<name>, never pruned)` +
-    `\n  parts:       ${PARTS_DIR} (note model ${parts.installed() ? "installed" : "NOT installed: bridge/parts/install.sh"}; Claude writers ${claudeOk ? "yes" : "no"})` +
-    `\n  transcribe:  ${TRANSCRIBE_DIR} (${transcribe.installed() ? "engine installed" + (transcribe.statusField().keep ? ", keeps " + transcribe.statusField().keep + " clips" : "") : "NOT installed: bridge/transcribe/install.sh"})` +
+    addons.list().map(e => { try { const b = e.inst && typeof e.inst.banner === "function" && e.inst.banner(); return b ? `\n  ${(b[0] + ":").padEnd(12)} ${b[1]}` : ""; } catch { return ""; } }).join("") +
     `\n  sessions:    ${SESSIONS_FILE} (one Claude Code session per chat) · inbox: ${INBOX_FILE} (--say "text")`);
 });
 return server;

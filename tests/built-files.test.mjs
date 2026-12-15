@@ -7,7 +7,7 @@ import {mkdirSync, writeFileSync, readFileSync, realpathSync, chmodSync, existsS
 import path from "node:path";
 import {execFileSync, spawnSync} from "node:child_process";
 import {fileURLToPath} from "node:url";
-import {BUILT, GUARD_HELP, builtChanges, restore, dropBuilt, rebuildOnTop, regenBuilt, main} from "../tools/built-files.mjs";
+import {BUILT, GUARD_HELP, REGEN_MARK, REGEN_AUTHOR, builtChanges, restore, dropBuilt, rebuildOnTop, regenBuilt, main} from "../tools/built-files.mjs";
 import {tempDir} from "./helpers/temp.mjs";
 
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..");
@@ -180,6 +180,33 @@ test("regen-main.sh: nothing changed is no commit; main moved on is no push and 
   const r2 = regen(repo);
   assert.equal(r2.status, 0, r2.stderr); assert.match(r2.stdout, /main moved on/);
   assert.equal(G(origin, "rev-parse", "main"), moved, "never forced");
+});
+
+// To-do #860: a checkout whose origin/main is older than the main its branch was made from (only the branch fetched)
+// saw main's own rebuild as the branch's change: 16 built files flagged on a branch whose diff was one test file.
+test("--guard with a stale origin/main: main's regen-main.sh rebuild inside the branch is main's, not the branch's; a real change still fails", () => {
+  const {repo, origin} = regenRepo();
+  const stale = path.join(path.dirname(repo), "stale"); G(path.dirname(repo), "clone", "-q", origin, stale);
+  write(repo, "bridge/board/board.js", "rebuilt\n");
+  assert.equal(regen(repo).status, 0);   // CI rebuilds on main: two bot commits
+  G(repo, "checkout", "-q", "-b", "t", "origin/main");
+  write(repo, "tests/one.test.mjs", "x\n"); commitAll(repo, "one test file"); G(repo, "push", "-q", "origin", "t");
+  G(stale, "fetch", "-q", "origin", "t"); G(stale, "checkout", "-q", "-b", "t", "origin/t");   // origin/main here: before the rebuild
+  assert.notEqual(G(stale, "rev-parse", "origin/main"), G(origin, "rev-parse", "main"), "the stale checkout's origin/main");
+  const out = [], err = [];
+  assert.equal(main(["--guard"], {cwd: stale, out: s => out.push(s), err: s => err.push(s)}), 0, err.join("\n"));
+  assert.deepEqual(builtChanges(stale).files, []);
+  assert.deepEqual(restore(stale), [], "--restore leaves main's rebuild alone");
+  write(stale, "bridge/board/board.js", "the branch's own build\n"); commitAll(stale, "oops");
+  assert.deepEqual(builtChanges(stale).files, ["bridge/board/board.js"]);
+  assert.deepEqual(restore(stale), ["bridge/board/board.js"]);
+  assert.equal(readFileSync(path.join(stale, "bridge/board/board.js"), "utf8"), "rebuilt\n", "back to main's rebuild, not the stale origin/main's");
+});
+
+test("the guard knows regen-main.sh's commits by the line and author regen-main.sh writes", () => {
+  const src = readFileSync(path.join(ROOT, "tools/regen-main.sh"), "utf8");
+  assert.ok(src.includes(REGEN_MARK), "regen-main.sh's commit message carries REGEN_MARK");
+  assert.ok(src.includes(REGEN_AUTHOR), "and commits as REGEN_AUTHOR");
 });
 
 test("CI: the board job rebuilds on main only (regen-main.sh, contents: write, not for the bot); every PR runs the guard", () => {

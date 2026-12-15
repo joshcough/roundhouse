@@ -440,7 +440,8 @@ node tools/live-merge.mjs [<repo>...] [--recorded] [--every 120]   # background 
 - `--try` (to-do #545) is the fast way in: no simulator and not the whole suite. It runs the fast tier
   (`tools/live-fast.mjs`) in the worktree at that head, unless the head already has its stamp: the board build and its
   stamp check when `board/` changed, `swift build` for a changed Swift package (an `xcodebuild` compile, no simulator,
-  for `app/App`), and in one `tools/test-clean-home.sh` run the tests for the changed files (a changed test, tests named
+  for `app/App`, in a throwaway copy of the head's `app/` re-vendored from its own `swift/`, so a branch that changes
+  `swift/` and `app/` together compiles; the worktree is not touched), and in one `tools/test-clean-home.sh` run the tests for the changed files (a changed test, tests named
   after or naming a changed file) plus always the contract and parity tests (`cli-contract`, `served-contract`,
   `relay-parity`, `docs-check`, `scrub`). A pass stamps `.git/live/fast/<sha>` and records the branch as "trying";
   `--build` merges it like a passed one, so you can install and try it at once. Then the whole suite runs in the
@@ -523,7 +524,9 @@ PRs that wait together all touch the same few files: the changelog and the built
   `tests/fixtures`, `tests/contract`) and leaves the built files as main has them: build the board locally to try a
   change, but do not commit the output. `node tools/built-files.mjs --guard` fails (in the suite and in CI's
   `built-files` job on every PR) when a branch changes one, and `node tools/built-files.mjs --restore` puts main's copy
-  back. After each merge, CI's `board` job runs `tools/regen-main.sh` on main: it commits the rebuilt board and the
+  back. Both compare with the newest `tools/regen-main.sh` commit the branch holds when that is newer than its merge
+  base with `origin/main`, so a checkout whose `origin/main` is behind the branch's main does not count main's rebuild
+  as the branch's change. After each merge, CI's `board` job runs `tools/regen-main.sh` on main: it commits the rebuilt board and the
   re-vendored copies as `github-actions[bot]` (a noreply address), pushes without force, does nothing when nothing
   changed and never runs for its own commit. Until it lands (a few minutes), a checkout that pulls main serves the
   previous board.

@@ -241,6 +241,45 @@ test("fastTier on a board change: the build rewrites bridge/board/ (never commit
   assert.equal(readFileSync(built, "utf8"), "main's build\n", "put back after a failed step too");
 });
 
+// To-do #860: a branch never commits app/vendor, so the checkout's vendored BridgeChat is main's; a branch that changes
+// swift/ and app/ together compiled the app against main's swift/ and could not pass. The compile now runs in a throwaway
+// copy re-vendored from the branch's own commit (the real app/tools/bridgechat-sync.sh), and the checkout is untouched.
+test("fastTier on a swift/ + app/ change: the app compiles against the branch's own swift/, in a copy; the checkout keeps main's vendored copy", () => {
+  const {dir, repo} = world();
+  const put = (f, t) => { mkdirSync(path.dirname(path.join(repo, f)), {recursive: true}); writeFileSync(path.join(repo, f), t); };
+  put("app/tools/bridgechat-sync.sh", readFileSync(path.join(ROOT, "app/tools/bridgechat-sync.sh"), "utf8"));
+  chmodSync(path.join(repo, "app/tools/bridgechat-sync.sh"), 0o755);
+  put("swift/check-usage-keys.sh", readFileSync(path.join(ROOT, "swift/check-usage-keys.sh"), "utf8"));
+  chmodSync(path.join(repo, "swift/check-usage-keys.sh"), 0o755);
+  put("swift/Package.swift", "// stub\n"); put("swift/Sources/BridgeChat/Api.swift", "public func old() {}\n");
+  put("bridge/board/board.js", "x\n"); put("tests/fixtures/f.json", "{}\n"); put("tests/contract/served.json", "{}\n");
+  put("app/App/project.yml", "name: X\n"); put("app/App/Sources/App.swift", "old()\n");
+  G(repo, "add", "-A"); G(repo, "commit", "-q", "-m", "app and swift");
+  assert.equal(spawnSync("bash", [path.join(repo, "app/tools/bridgechat-sync.sh"), "--ensure"], {encoding: "utf8"}).status, 0);
+  G(repo, "add", "-A"); G(repo, "commit", "-q", "-m", "main's vendored copy"); G(repo, "push", "-q", "origin", "main");
+  const wt = path.join(dir, "wt-sa");
+  G(repo, "worktree", "add", "-q", "-b", "sa", wt, "origin/main");
+  writeFileSync(path.join(wt, "swift/Sources/BridgeChat/Api.swift"), "public func renamed() {}\n");
+  writeFileSync(path.join(wt, "app/App/Sources/App.swift"), "renamed()\n");
+  G(wt, "commit", "-q", "-am", "rename across swift/ and app/");
+  const sha = G(wt, "rev-parse", "HEAD");
+  const vendored = "app/vendor/BridgeChat/Sources/BridgeChat/Api.swift";
+  let seen = null;
+  const r = fastTier(wt, {runStep: b => {
+    if (b.name === "app compile (no simulator)") {
+      assert.notEqual(path.resolve(b.dir), path.join(wt, "app/App"), "not in the checkout");
+      seen = {api: readFileSync(path.join(b.dir, "../vendor/BridgeChat/Sources/BridgeChat/Api.swift"), "utf8"), app: readFileSync(path.join(b.dir, "Sources/App.swift"), "utf8"), dir: b.dir};
+    }
+    return {ok: true, out: "", err: ""};
+  }, runTests: () => ({ok: true, out: ""})});
+  assert.equal(r.ok, true, r.why);
+  assert.deepEqual({api: seen.api, app: seen.app}, {api: "public func renamed() {}\n", app: "renamed()\n"}, "the branch's swift/ and app/");
+  assert.ok(!existsSync(seen.dir), "the copy is removed");
+  assert.equal(readFileSync(path.join(wt, vendored), "utf8"), "public func old() {}\n", "the checkout keeps main's vendored copy");
+  assert.equal(G(wt, "status", "--porcelain"), "");
+  assert.ok(existsSync(fastFile(path.join(repo, ".git"), sha)));
+});
+
 test("tools/live.sh --try is wired: usage names it", () => {
   const r = spawnSync("sh", [path.join(ROOT, "tools/live.sh")], {encoding: "utf8"});
   assert.equal(r.status, 2);

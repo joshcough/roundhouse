@@ -6,13 +6,17 @@
 //     built files must equal the committed bridge/board/ and the SOURCE stamp must match (node board/tools/stamp.mjs
 //     --check), as CI's board job checks;
 //   - a Swift package changed (swift/, app/vendor/<pkg>/): `swift build` in it; app/App changed: an xcodebuild build for
-//     the generic simulator platform (it compiles; no simulator boots, no test runs);
+//     the generic simulator platform (it compiles; no simulator boots, no test runs), in a throwaway copy of the commit's
+//     app/ with app/vendor re-vendored from the commit's own swift/ and bridge/board (appCopy): a branch never commits
+//     app/vendor, so the checkout's copy is main's, and a branch that changes swift/ and app/ together must compile
+//     against its own swift/ (to-do #860). The checkout is never touched;
 //   - the node tests for the changed files (testsFor): a changed test file, the tests whose name starts with a changed
 //     file's base name, and the tests whose text names the changed file (an import or a path); plus ALWAYS the contract and
 //     parity tests (ALWAYS), all in one tools/test-clean-home.sh run (an empty env and HOME, as CI runs them).
 // Like the whole-suite stamp, a pass counts only on a commit with no uncommitted change to a tracked file, the same before
 // and after: it stamps <git common dir>/live/fast/<sha>. Every step runs under nice -n 15.
 import fs from "node:fs";
+import os from "node:os";
 import path from "node:path";
 import {spawnSync} from "node:child_process";
 import {fileURLToPath} from "node:url";
@@ -75,10 +79,38 @@ export function buildsFor(changed, exists = () => true) {
   for (const p of [...pkgs].sort()) steps.push({name: `swift build (${p})`, cmd: "swift", args: ["build"], cwd: p});
   if (changed.some(f => f.startsWith("app/App/")) && exists("app/App/project.yml")) {
     // as tools/unittest.sh builds it (Secrets.swift is not committed; CI's ARCHS=arm64), but only compiled: no simulator
-    steps.push({name: "app compile (no simulator)", cmd: "sh", args: ["-c", "[ -f Sources/Secrets.swift ] || printf 'enum Secrets {\\n    static let bridgeURL: String? = nil\\n}\\n' > Sources/Secrets.swift; " +
-      "xcodegen generate >/dev/null && xcodebuild -project RoundhouseChat.xcodeproj -scheme RoundhouseChat -destination 'generic/platform=iOS Simulator' -derivedDataPath build/fast build CODE_SIGNING_ALLOWED=NO ARCHS=arm64 COMPILER_INDEX_STORE_ENABLE=NO -quiet"], cwd: "app/App"});
+    // copy "app": it runs in appCopy's throwaway copy (cwd relative to it); the compile output stays in the checkout's
+    // app/App/build/fast (LIVE_FAST_DERIVED, ignored by git), so the next run reuses it
+    steps.push({name: "app compile (no simulator)", copy: "app", cmd: "sh", args: ["-c", "[ -f Sources/Secrets.swift ] || printf 'enum Secrets {\\n    static let bridgeURL: String? = nil\\n}\\n' > Sources/Secrets.swift; " +
+      "xcodegen generate >/dev/null && xcodebuild -project RoundhouseChat.xcodeproj -scheme RoundhouseChat -destination 'generic/platform=iOS Simulator' -derivedDataPath \"${LIVE_FAST_DERIVED:-build/fast}\" build CODE_SIGNING_ALLOWED=NO ARCHS=arm64 COMPILER_INDEX_STORE_ENABLE=NO -quiet"], cwd: "app/App"});
   }
   return steps;
+}
+
+// A throwaway copy of HEAD's app/ (git archive: committed files only) with app/vendor re-vendored from HEAD's own swift/,
+// bridge/board and tests inputs (app/tools/bridgechat-sync.sh --ensure, CLAUDE_BRIDGE=root: no fetch, no swift test).
+// The uncommitted Secrets.swift and Signing.local.xcconfig come along when the checkout has them. Answers {dir, remove};
+// throws when the copy or the re-vendor fails. Nothing in the checkout is written.
+export function appCopy(root, {tmp = os.tmpdir()} = {}) {
+  const dir = fs.mkdtempSync(path.join(tmp, "live-fast-app-"));
+  const remove = () => fs.rmSync(dir, {recursive: true, force: true});
+  try {
+    const tar = path.join(dir, "app.tar");
+    const a = git(root, "archive", "--format=tar", "-o", tar, "HEAD", "app");
+    if (!a.ok) throw new Error("git archive HEAD app: " + a.err);
+    const x = run("tar", ["-xf", tar, "-C", dir]);
+    if (!x.ok) throw new Error("tar: " + x.err);
+    fs.rmSync(tar);
+    for (const f of ["app/App/Sources/Secrets.swift", "app/App/Signing.local.xcconfig"]) {
+      if (fs.existsSync(path.join(root, f)) && !fs.existsSync(path.join(dir, f))) fs.copyFileSync(path.join(root, f), path.join(dir, f));
+    }
+    const sync = path.join(dir, "app/tools/bridgechat-sync.sh");
+    if (fs.existsSync(sync)) {
+      const r = run("bash", [sync, "--ensure"], path.join(dir, "app"), {env: {...process.env, CLAUDE_BRIDGE: root}});
+      if (!r.ok) throw new Error("re-vendor (bridgechat-sync.sh --ensure) failed: " + errorLines(r.out + "\n" + r.err));
+    }
+    return {dir, remove};
+  } catch (e) { remove(); throw e; }
 }
 
 // A failed build's first error lines (compilers' "error:"), else its last lines; short, for one line of output.
@@ -119,7 +151,18 @@ export function fastTier(dir, {base = "origin/main", log = () => {}, runStep, ru
   function tier() {
   for (const b of builds) {
     log(`fast: ${b.name}`);
-    const r = runStep ? runStep(b, root) : run(NICE[0], [...NICE.slice(1), b.cmd, ...b.args], path.join(root, b.cwd));
+    // runStep gets the step with dir, the folder it runs in (a throwaway copy for copy: "app")
+    let copy = null, r;
+    try {
+      if (b.copy === "app") {
+        try { copy = appCopy(root); } catch (e) { r = {ok: false, out: "", err: e.message}; }
+      }
+      if (!r) {
+        const cwd = path.join(copy ? copy.dir : root, b.cwd);
+        const env = {...process.env, LIVE_FAST_DERIVED: path.join(root, "app/App/build/fast")};
+        r = runStep ? runStep({...b, dir: cwd}, root) : run(NICE[0], [...NICE.slice(1), b.cmd, ...b.args], cwd, {env});
+      }
+    } finally { if (copy) copy.remove(); }
     out.push(`== ${b.name}\n${r.out}\n${r.err}`);
     if (!r.ok) return res(false, {failed: [b.name], why: `${b.name} failed: ${errorLines(r.out + "\n" + r.err)}`});
   }

@@ -35,19 +35,34 @@ const tail = s => String(s || "").trim().split("\n").slice(-3).join(" | ").slice
 export const GUARD_HELP = "Built files are made on main only (CI rebuilds them after the merge; live.sh --build rebuilds them in live). " +
   "Build them locally to try your change, but do not commit them: run `node tools/built-files.mjs --restore`, commit, push.";
 
-// The built files `head` changes since it left `base` ({files}), or why it cannot tell ({skipped}).
-export function builtChanges(repo, base = "origin/main", head = "HEAD") {
+// tools/regen-main.sh's commits (CI on main, the one place built files change) carry this line and this author.
+export const REGEN_MARK = "Built on main by CI (tools/regen-main.sh)";
+export const REGEN_AUTHOR = "github-actions[bot]";
+
+// The commit `head`'s built files are compared with: the merge base with `base`, or, when `head` already holds a newer
+// main than this checkout's `base` knows (a stale origin/main: the branch was made or updated from a fresher main, to-do
+// #860), the newest regen-main.sh commit in base..head, so main's own rebuild is never counted as the branch's change.
+// {base: sha} or {skipped}.
+export function builtBase(repo, base = "origin/main", head = "HEAD") {
   if (!git(repo, "rev-parse", "-q", "--verify", base + "^{commit}").ok) return {skipped: `no ${base} here`};
   const mb = git(repo, "merge-base", base, head);
   if (!mb.ok) return {skipped: `${head} has no merge base with ${base}`};
-  const d = must(git(repo, "diff", "--name-only", "--no-renames", mb.out, head), "git diff");
+  const regen = git(repo, "rev-list", "-n", "1", "--fixed-strings", `--author=${REGEN_AUTHOR}`, `--grep=${REGEN_MARK}`, `${mb.out}..${head}`);
+  return {base: regen.ok && regen.out ? regen.out : mb.out};
+}
+
+// The built files `head` changes since it left `base` ({files}), or why it cannot tell ({skipped}).
+export function builtChanges(repo, base = "origin/main", head = "HEAD") {
+  const b = builtBase(repo, base, head);
+  if (b.skipped) return b;
+  const d = must(git(repo, "diff", "--name-only", "--no-renames", b.base, head), "git diff");
   return {files: d.split("\n").filter(Boolean).filter(isBuilt)};
 }
 
 export function restore(repo, base = "origin/main") {
   const {files, skipped} = builtChanges(repo, base);
   if (skipped) throw new Error(skipped);
-  const mb = must(git(repo, "merge-base", base, "HEAD"), "merge-base");
+  const mb = builtBase(repo, base).base;
   for (const f of files) {
     if (git(repo, "cat-file", "-e", `${mb}:${f}`).ok) must(git(repo, "checkout", mb, "--", f), "checkout " + f);
     else must(git(repo, "rm", "-q", "-f", "--ignore-unmatch", "--", f), "git rm " + f);

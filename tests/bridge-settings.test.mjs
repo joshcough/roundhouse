@@ -15,7 +15,7 @@ import * as R from "../bridge/phonerelay.mjs";
 import * as S from "../bridge/settings.mjs";
 import {APP_BOARD_ROUTES, BOARD_ROUTES, BOARD_ADMIN_ROUTES, appBoardRouteOk, boardRouteOk} from "../bridge/board.mjs";
 import {testPort} from "./helpers/port.mjs";
-import {bridgeUp} from "./helpers/bridge-proc.mjs";
+import {bridgeUp, stopProc} from "./helpers/bridge-proc.mjs";
 
 const sleep = ms => new Promise(r => setTimeout(r, ms));
 const RUN = new URL("./helpers/run-bridge-profile.mjs", import.meta.url).pathname;
@@ -27,7 +27,7 @@ const rid = () => R.b64u(crypto.randomBytes(16));
 test("precedence: a flag, then the settings file, then the launch agent's env, then the default (off, ntfy.sh)", () => {
   const env = {BRIDGE_PHONE_RELAY: "on", BRIDGE_PHONE_RELAY_URL: "https://env.example", BRIDGE_MAC_CONFIRM: "1"};
   const all = S.resolveSettings({flags: {}, file: {}, env: {}});
-  assert.deepEqual(Object.fromEntries(Object.entries(all).map(([k, v]) => [k, [v.value, v.source]])), {phoneRelay: [false, "default"], phoneRelayBoard: [false, "default"], phoneRelayUrl: ["", "default"], macConfirm: [false, "default"]});
+  assert.deepEqual(Object.fromEntries(Object.entries(all).map(([k, v]) => [k, [v.value, v.source]])), {phoneRelay: [false, "default"], phoneRelayBoard: [false, "default"], phoneRelayUrl: ["", "default"], macConfirm: [false, "default"], compactWhenDone: [false, "default"]});
   const e = S.resolveSettings({flags: {}, file: {}, env});
   assert.deepEqual([e.phoneRelay.value, e.phoneRelay.source, e.phoneRelayUrl.value, e.macConfirm.value], [true, "env", "https://env.example", true]);
   const f = S.resolveSettings({flags: {}, file: {phoneRelay: false, phoneRelayUrl: "https://file.example"}, env});
@@ -86,7 +86,7 @@ test("the words (#312): every setting has a plain label and one help line of wha
     assert.ok(x.help && x.help.length < 160, x.key + ": one short help line");
     assert.doesNotMatch(x.label + " " + x.help, /settings file|launch agent|--|BRIDGE_|env/, x.key + ": says what it does, not where it is stored");
   }
-  assert.deepEqual(v.map(x => x.from), ["saved from the board or the app", "from the launch agent's setup", "the default", "set by a flag when the bridge starts (change it there)"]);
+  assert.deepEqual(v.map(x => x.from), ["saved from the board or the app", "from the launch agent's setup", "the default", "set by a flag when the bridge starts (change it there)", "the default"]);
 });
 
 test("supervisor: launchd's job label, or BRIDGE_SUPERVISED; a Terminal window is not one", () => {
@@ -179,7 +179,7 @@ async function bridge(t, {env = {}, args = [], before = []} = {}) {
   const child = spawn(process.execPath, [RUN, "--port", String(port), "--jobs-dir", path.join(dir, "jobs"), "--no-claude", "--web", "none", ...args],
     {env: {...process.env, BRIDGE_UPSTREAMS: "none=http://127.0.0.1:9", BRIDGE_DECIDE_ADDR: "", BRIDGE_MAC_CONFIRM: "", BRIDGE_PHONE_RELAY: "", BRIDGE_PHONE_RELAY_BOARD: "", BRIDGE_PHONE_RELAY_URL: "", BRIDGE_SUPERVISED: "0", BRIDGE_MAC_CONFIRM_RUNNER: FAKE, BRIDGE_PHONE_POLL_MS: "100", BRIDGE_PHONE_IDLE_MS: "100", BRIDGE_PHONE_FAST_MS: "100", BRIDGE_RESTART_DELAY_MS: "150", NR_TEST_PROFILE: "{}", ...env}, stdio: ["ignore", "pipe", "pipe"]});
   const exited = new Promise(r => child.once("exit", code => r(code)));
-  t.after(() => { child.kill("SIGKILL"); rmSync(dir, {recursive: true, force: true, maxRetries: 10}); });
+  t.after(async () => { await stopProc(child); rmSync(dir, {recursive: true, force: true, maxRetries: 10}); });
   let out = ""; child.stdout.on("data", d => { out += d; }); child.stderr.on("data", d => { out += d; });
   await bridgeUp(child, () => out);
   const b = {port, dir, state, exited, out: () => out, origin: "http://127.0.0.1:" + port};

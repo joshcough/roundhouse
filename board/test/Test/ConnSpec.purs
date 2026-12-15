@@ -69,6 +69,8 @@ spec = describe "the header's one status light" do
     roadWord { offline: false, road: "direct", host: "mac.tail1234.ts.net" } `shouldEqual` "Direct · VPN"
     roadWord { offline: false, road: "relay", host: "100.101.2.3" } `shouldEqual` "Relay"
     roadWord { offline: true, road: "relay", host: "" } `shouldEqual` "Offline"
+    roadWord { offline: false, road: "demo", host: "127.0.0.1" } `shouldEqual` "Demo"
+    roadWord { offline: true, road: "demo", host: "" } `shouldEqual` "Demo"
   it "knows a Tailscale or VPN address" do
     map vpnHost [ "100.64.0.1", "100.127.255.255", "MAC.tail1.TS.NET.", "[fd7a:115c:a1e0::1]" ] `shouldEqual` [ true, true, true, true ]
     map vpnHost [ "100.63.0.1", "100.128.0.1", "192.168.1.2", "localhost", "", "ts.net.example.com" ] `shouldEqual` [ false, false, false, false, false, false ]

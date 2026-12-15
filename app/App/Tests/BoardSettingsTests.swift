@@ -183,6 +183,56 @@ final class BoardSettingsTests: XCTestCase {
     }
 
     /// With no relay pairing nothing can be signed here: a Bridge change is dropped, and the state says so.
+    /// Try the demo (DemoMode): the board's message, a Demo profile made once and made live (the page reloads on it), its
+    /// summary and the state's "live"; switching away leaves it "offered"; a second time reuses the profile.
+    func testTryTheDemo() async throws {
+        XCTAssertEqual(BoardSettings.op(["v": 1, "op": "profile", "action": "demo"]), .demo)
+        let (h, p) = host()
+        let first = p.activeID
+        var sent: [[String: Any]] = []
+        XCTAssertEqual(DemoMode.state(p, defaults: defaults), "offered")
+        let fake = { "http://127.0.0.1:47613" }
+        XCTAssertTrue(DemoMode.enter(p, defaults: defaults, start: fake))
+        let demo = try XCTUnwrap(DemoMode.profileID(p, defaults: defaults))
+        XCTAssertEqual(p.activeID, demo)
+        XCTAssertEqual(p.active.name, "Demo")
+        XCTAssertEqual(defaults.string(forKey: "bridgeURL"), "http://127.0.0.1:47613", "the live address is the demo bridge's")
+        XCTAssertEqual(Shell.seen(URL(string: "http://127.0.0.1:47613")!, defaults: defaults), true, "the board at once, no status wait")
+        let st = BoardSettings.state(p, prefs: [], admin: false, note: "", demo: demo)
+        XCTAssertEqual(st["demo"] as? String, "live")
+        let rows = try XCTUnwrap(st["profiles"] as? [[String: Any]])
+        XCTAssertEqual(rows.first { $0["name"] as? String == "Demo" }?["summary"] as? String, BoardSettings.demoSummary)
+        // leave it: Use on the first profile
+        let left = await h.handle(.switchTo(first)) { sent.append($0) }
+        XCTAssertEqual(left, .reload)
+        XCTAssertEqual(DemoMode.state(p, defaults: defaults), "offered")
+        XCTAssertNil(defaults.string(forKey: "bridgeURL"), "back to no address: first-run setup again")
+        // again, on another port: the same profile, its address follows
+        XCTAssertTrue(DemoMode.enter(p, defaults: defaults, start: { "http://127.0.0.1:50000" }))
+        XCTAssertEqual(p.profiles.filter { $0.name.hasPrefix("Demo") }.count, 1)
+        XCTAssertEqual(p.activeID, demo)
+        XCTAssertEqual(defaults.string(forKey: "bridgeURL"), "http://127.0.0.1:50000")
+        // a demo bridge that cannot start changes nothing
+        _ = p.switchTo(first)
+        XCTAssertFalse(DemoMode.enter(p, defaults: defaults, start: { throw URLError(.cannotConnectToHost) }))
+        XCTAssertEqual(p.activeID, first)
+    }
+
+    func testResumeFollowsANewPortAndForgetsADeletedDemo() throws {
+        let (_, p) = host()
+        let first = p.activeID
+        DemoMode.enter(p, defaults: defaults, start: { "http://127.0.0.1:47613" })
+        let demo = try XCTUnwrap(DemoMode.profileID(p, defaults: defaults))
+        _ = p.switchTo(first)
+        DemoMode.resume(p, defaults: defaults, start: { "http://127.0.0.1:50001" })
+        XCTAssertEqual(p.profiles.first { $0.id == demo }?.url, "http://127.0.0.1:50001")
+        p.remove(demo)
+        var started = false
+        DemoMode.resume(p, defaults: defaults, start: { started = true; return "x" })
+        XCTAssertFalse(started, "no demo profile: no demo server")
+        XCTAssertNil(defaults.string(forKey: DemoMode.profileKey))
+    }
+
     func testNoPairingNoAdmin() async {
         let (h, _) = host()
         var sent: [[String: Any]] = []

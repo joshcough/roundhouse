@@ -1,0 +1,3 @@
+- First-run setup: an install with no bridge address (the App Store build) opens on "Connect to your Mac" and "Try the demo", not on a board that says the bridge is not answering.
+- Try the demo: the app runs a stub bridge inside itself with made-up rows (chat with scripted answers, Work, To do, MRs, an Allow / Deny card). The header says Demo; Settings, Connection leaves it (and offers it too).
+- `tools/testflight.sh --store <build>`: the App Store build, with no built-in bridge address; `tools/check-release.sh --store` refuses one whose bundle carries a private host or address.

@@ -23,7 +23,8 @@
 //   node bridge/server.mjs --repo DIR --host 0.0.0.0      # listen beyond this machine (put TLS in front: Tailscale Serve, Caddy…)
 //
 // Flags (env in brackets): --port N [BRIDGE_PORT; the client commands ask tools/bridge-target.mjs] · --host H
-// [BRIDGE_HOST, 127.0.0.1] · --token T [BRIDGE_TOKEN] · --upstream name=url
+// [BRIDGE_HOST, 127.0.0.1] · --token T [BRIDGE_TOKEN; BRIDGE_TOKEN_SCOPE=remote asks it only of other machines,
+// not of a process on this Mac; /health tells another machine only {ok}] · --upstream name=url
 // (repeatable) [BRIDGE_UPSTREAMS, comma-separated name=url] · --no-claude ·
 // --claude read|full|off [BRIDGE_CLAUDE, read; off/no/none/0/false and any
 // value it does not understand mean off, with a banner line] · --model M [BRIDGE_MODEL, opus:
@@ -374,22 +375,22 @@ import {worktreeCleanup, worktreeProtected, worktreeSweep, worktreeSweepText} fr
 import {createTranscribe} from "./transcribe.mjs";
 import {createParts} from "./parts.mjs";
 import {createAwake, awakeSetting, awakeRowCounts} from "./awake.mjs";
-import {boardKeyAt, rotateBoardKeySetting, keyEquals, BOARD_FILES, boardFileHeaders, staticError, isForeignNavigation, OPEN_PAGE, isDocumentLoad, fillKey, boardRouteOk, keyedHeaderError, boardAppOf, BOARD_BODY_MAX, boardMessage, rateGate, boardThread, isIpHost, boardLocalRedirect, tickText, boardTodoAction, boardAnswer, boardReact, buildReader, BOARD_SHOT_MAX, BOARD_SHOTS_PER_MIN, boardShotType, BOARD_TICKS_PER_MIN, BOARD_ANSWERS_PER_MIN, BOARD_REACTS_PER_MIN, INBOX_REACTS_PER_MIN, APP_BOARD_HEADER, appBoardHeaderError, appBoardRouteOk, appNativeRelayRouteOk, appBoardAppOf, servedQuote} from "./board.mjs";
+import {boardKeyAt, rotateBoardKeySetting, keyEquals, BOARD_FILES, boardFileHeaders, staticError, isForeignNavigation, OPEN_PAGE, isDocumentLoad, fillKey, boardRouteOk, keyedHeaderError, boardAppOf, BOARD_BODY_MAX, boardMessage, rateGate, boardThread, originOf, isIpHost, boardLocalRedirect, tickText, boardTodoAction, boardAnswer, boardReact, buildReader, BOARD_SHOT_MAX, BOARD_SHOTS_PER_MIN, boardShotType, BOARD_TICKS_PER_MIN, BOARD_ANSWERS_PER_MIN, BOARD_REACTS_PER_MIN, INBOX_REACTS_PER_MIN, APP_BOARD_HEADER, appBoardHeaderError, appBoardRouteOk, appNativeRelayRouteOk, appBoardAppOf, servedQuote} from "./board.mjs";
 import {confirmText, runConfirm, boardDecision, CONFIRMS_PER_MIN, runCodeEntry} from "./macconfirm.mjs";
 import {relayUrl, createPhoneRelay, adminCheck, answerSigText, promptHash, PHONE_TTL_MS, rpcCheck, rpcReplies, rpcAssembler, RPC_RESPONSE_MAX, RPC_MAX_CHUNKS, rpcAnswerMax, PROTOCOL, changeWatch} from "./phonerelay.mjs";
 import {qrMatrix} from "./qr.mjs";
 import {SETTINGS_FILE, SETTINGS_BODY_MAX, RESTART_EXIT, PRECEDENCE, readSettingsFile, writeSettingsFile, flagValues, resolveSettings, settingsChange, settingsView, supervisor} from "./settings.mjs";
 import {actorOf, allows, APP_KEY_HEADER, PAIR_DENY_MS, appKeysLoad, appKeysSave, appKeyMatches, appKeyIssue, validDevice, pairText} from "./actor.mjs";
 import {notifySetting, notifyChanges, agentNotice, cardNotice, runNotify, noticeUrl, notifierChoice, NOTIFY_CLICK_WARNING, NOTICES_MAX, MAC_NOTIFIES_PER_MIN} from "./notify.mjs";
-import {todosLoad, todosSave, todosAdd, todosAct, todosView, todosText, todosSettle, todosGraph, todosNeedAgents, todosNeedChanges, todosRow, TODO_LOCAL_ACTIONS, todosWaitedChanges, todosReadable, TODO_NO_DETAIL_MSG, parseWaits, todoSplitDetail, todoRunOn, TODO_RUNON_MIN, TODO_PARTS_HINT, todosClosingChanges, closeText, todosSync, todosQuestionCards, todosNoteQuestions, todosQuestionsAnswered, todosQuestionsExpire, todosSweepResults, QUESTION_EXPIRES_MIN_MS, todosSeen, todoIsExternal, TODO_PRIORITIES, todosStart, todoStarted, todoFacts, todosForYouCount, waitsLine, parseNotBefore, notBeforeText, todosNoteImages, questionRefusal, questionNote} from "./todos.mjs";
+import {todosLoad, todosSave, todosAdd, todosAct, todoAutoTick, todoRefresh, todosView, todosText, todosSettle, todosGraph, todosNeedAgents, todosNeedChanges, todosRow, TODO_LOCAL_ACTIONS, todosWaitedChanges, todosReadable, TODO_NO_DETAIL_MSG, parseWaits, todoSplitDetail, todoRunOn, TODO_RUNON_MIN, TODO_PARTS_HINT, todosClosingChanges, closeText, todosSync, todosQuestionCards, todosNoteQuestions, todosQuestionsAnswered, todosQuestionsExpire, todosSweepResults, QUESTION_EXPIRES_MIN_MS, todosSeen, todoIsExternal, TODO_PRIORITIES, todosStart, todoStarted, todoFacts, todosForYouCount, waitsLine, parseNotBefore, notBeforeText, todosNoteImages, questionRefusal, questionNote} from "./todos.mjs";
 import {parseAttention, CATCH_UP_REASONS, catchUpDigest} from "./catchup.mjs";
 import {resultHashes, handoffWho} from "../tools/report-result.mjs";
 import {selfAgentId} from "../tools/self-agent.mjs";
 import {DEFAULT_APP, DEFAULT_APPS, currentApp} from "../tools/apps.mjs";
 import {migrateState, TOKEN_SERVICE, LEGACY_TOKEN_SERVICE, sayOnce} from "../tools/legacy.mjs";
-import {resolveOrExit, configDir, LEGACY_PORT} from "../tools/bridge-target.mjs";
+import {resolveOrExit, resolveBridge, configDir, LEGACY_PORT} from "../tools/bridge-target.mjs";
 import {jiraLoad, jiraSave, jiraSync, jiraView, jiraText, JIRA_BODY_MAX} from "./jira.mjs";
-import {watchersLoad, watchersSave, watcherBeat, watchersView, watcherBeatText, WATCHERS_BODY_MAX} from "./watchers.mjs";
+import {changesMigrateFind, watchersLoad, watchersSave, watcherBeat, watcherBeatText, WATCHERS_BODY_MAX, watchersViewAll, watchersConfigLoad, watchersConfigPatch, watcherSettingsView, watcherScheduler, WATCHER_TABLE, WATCHERS_CONFIG_BODY_MAX} from "./watchers.mjs";
 import {aiText, replyWho, withErrorCode, shownText, APP_TAG_RE, noticesOf, noticeClock} from "./served.mjs";
 const stampNotices = noticeClock(); // /v1/status `notices` (to-do #309): when each was first served
 import {changesLoad, changesSave, changesUpsertMany, changesRemove, changesNames, changesPrune, changesView, changesText, changesFilters, changesFiltersPatch, changesFiltersDryRun, changeFilterMatch, changesSweep, changesHiddenSet, changesHiddenCount, changesRestore, changesSweptExpire, changeRef, CHANGE_FILTER_DEFAULTS, CHANGE_AGENT_PIN_MS} from "./changes.mjs";
@@ -584,10 +585,9 @@ export function watcherArgs(argv, cmd) {
 //                                                 or closed), agent:<id>:done. Any one holding
 //                                                 ticks it on the bridge's settle loop (doneBy auto). No check:<command>, on purpose.
 //   --todo-closes-on <id> <list>|none             set (replace) or clear a row's closes-on (this Mac only)
-//   --todo-append <id> "<text>"                   add text to an open row's plain detail (this Mac only; tools/ci-watch.mjs)
 //   --todo-list [--all] [--ready] [--kind <kind>] open ones, ready ones first (--all: done ones too; --ready: blocked ones
 //                                                 left out; --kind: one kind). A blocked row ends " · waits on #52, agent "…"".
-//   --todo-sync-file <path>                       {source: issue|plan|ci, repos, rows} (tools/todo-sources-poll.mjs): the
+//   --todo-sync-file <path>                       {source: issue|plan|ci, repos, rows} (tools/todo-sources-poll.mjs, tools/ci-watch.mjs): the
 //              rows of that source, upserted by ext; a row of a listed repo left out is done (todos.mjs todosSync)
 // The --step and --step-input words of a --todo-add line in the order typed (to-do #295, msg #460): [{text, input?}], an
 // input naming the value the step before it asks for. Throws on an input with no step before it, or two on one step.
@@ -671,11 +671,6 @@ export function todoArgs(argv, cmd, place = todoGitPlace, cwd = process.cwd()) {
   }
   const action = cmd.slice("--todo-".length);
   if (action === "image") return {method: "POST", path: "/v1/todos/" + id + "/action", body: {action}, uploads: P.list.slice(1)}; // to-do #212
-  if (action === "append") { // a watcher's repeat on its own open row (tools/ci-watch.mjs); this Mac only
-    const text = String(P.list[1] == null ? "" : P.list[1]).trim();
-    if (!text) throw new Error("--todo-append needs the text: --todo-append " + id + " \"ran red again: <link>\"");
-    return {method: "POST", path: "/v1/todos/" + id + "/action", body: {action, text}};
-  }
   if (action === "step") { // to-do #295: tick (or --undo un-tick) one step; the last one closes the row
     const n = String(P.list[1] == null ? "" : P.list[1]).replace(/^#/, "");
     if (!/^\d+$/.test(n) || +n < 1) throw new Error("--todo-step needs the step's number: --todo-step " + id + " 2 [--undo]");
@@ -831,10 +826,11 @@ export function changeArgs(argv, cmd) {
   return {method: "POST", path: "/v1/changes", body};
 }
 // --change-filters --json (the poll's read each round): the effective filters and the ids the bridge stores. A bridge that
-// serves no filters (no rows, none set) answers the defaults.
+// serves no filters (no rows, none set) answers the defaults. bridgeRuns: the bridge runs the Changes watcher itself (to-do
+// #510), so a poll started by hand or by an old launch agent skips its round.
 export function filtersForPoll(j) {
   const f = j && j.filters ? j.filters : CHANGE_FILTER_DEFAULTS;
-  return {ignoreRepos: [...(f.ignoreRepos || [])], maxAgeDays: f.maxAgeDays == null ? CHANGE_FILTER_DEFAULTS.maxAgeDays : f.maxAgeDays, held: ((j && j.changes) || []).map(c => c.id)};
+  return {ignoreRepos: [...(f.ignoreRepos || [])], maxAgeDays: f.maxAgeDays == null ? CHANGE_FILTER_DEFAULTS.maxAgeDays : f.maxAgeDays, held: ((j && j.changes) || []).map(c => c.id), ...(j && j.polledBy === "bridge" ? {bridgeRuns: true} : {})};
 }
 export function filtersText(j) {
   const f = filtersForPoll(j), h = (j && j.hidden) || {}, kept = ((j && j.changes) || []).filter(c => c.pin);
@@ -1255,6 +1251,7 @@ function parseOpts(argv, profile) {
 export function startBridge(opts, profile) {
 const {PORT, HOST, TOKEN, REPO, JOBS_DIR, KEEP_MS, STATE_DIR, CLAUDE_MODE, CLAUDE_BIN, CLAUDE_DEFAULT_MODEL, COMPACT_AT, upstreams} = opts;
 const CLAUDE_NOTE = opts.CLAUDE_NOTE || "";
+const TOKEN_SCOPE = String(opts.TOKEN_SCOPE || process.env.BRIDGE_TOKEN_SCOPE || "").trim().toLowerCase() === "remote" ? "remote" : "all"; // to-do #587; a typo never drops the token
 const WEB = opts.WEB === "none" ? "none" : "open", WEB_NOTE = opts.WEB_NOTE || "", HOSTS = opts.HOSTS || []; // a caller that builds its own opts keeps today's open bridge
 // The web board: the key is kept in <state-dir>/board-key (0600) and reused at every start, so an open board reconnects
 // by itself (review S1 as revised by 2026-12-12 msg 262); --rotate-board-key makes a new one (open boards then show
@@ -1907,7 +1904,7 @@ const terminalWaiters = new Set(); // long-polls parked on GET /v1/terminal?wait
 const terminalReachable = app => [...terminalPolledAt].some(([id, t]) => (app == null || id === appIdOf(app)) && Date.now() - t < 90000); // no app = any watcher
 function terminalAll() { const j = readJSON(TERMINAL_FILE, {last: 0, msgs: []}); return j && Array.isArray(j.msgs) ? j : {last: 0, msgs: []}; }
 // src/label: which app a Front Desk message came from and one line of its context; oneoff: the Front Desk was not being read, so the app asks for a one-off answer instead
-function terminalAdd(text, shot, app, fwd, extra) { const box = terminalAll(); const e = extra || {}; const nowT = Date.now(); const m = {id: ++box.last, t: nowT, receivedAt: nowT, app: appIdOf(app), ...(fwd ? {fwd: appIdOf(fwd)} : {}), ...(e.src ? {src: String(e.src).slice(0, 40)} : {}), ...(e.label ? {label: String(e.label).slice(0, 80)} : {}), ...(e.oneoff ? {oneoff: true} : {}), ...(e.acked ? {acked: true} : {}), ...(e.quick ? {quick: true} : {}), ...(e.hold ? {hold: e.hold} : {}), ...(e.kind ? {kind: String(e.kind).slice(0, 20)} : {}), ...(e.ask ? {ask: String(e.ask).slice(0, 64)} : {}), ...(e.device ? {device: String(e.device).replace(/[^\w.-]/g, "").slice(0, 64)} : {}), ...(e.via ? {via: String(e.via).replace(/[^\x20-\x7e]/g, "").slice(0, 40)} : {}), ...(e.replyTo ? {replyTo: e.replyTo} : {}), ...(e.react ? {react: e.react} : {}), ...(e.peer ? {peer: e.peer} : {}), ...(Array.isArray(e.queue) ? {queue: e.queue.slice(0, QUEUE_IDS_MAX).map(Number)} : {}), ...(e.todo ? {todo: {id: +e.todo.id, kind: String(e.todo.kind || "").slice(0, 20), ...(e.todo.default ? {default: String(e.todo.default).slice(0, 120)} : {})}} : {}), text: String(text || "").slice(0, 8000), shot: shot ? String(shot).slice(0, 500) : null}; box.msgs.push(m); archiveRows("terminal", box.msgs.slice(0, -200)); box.msgs = box.msgs.slice(-200); writeJSON(TERMINAL_FILE, box); return m; }
+function terminalAdd(text, shot, app, fwd, extra) { const box = terminalAll(); const e = extra || {}; const nowT = Date.now(); const m = {id: ++box.last, t: nowT, receivedAt: nowT, app: appIdOf(app), ...(fwd ? {fwd: appIdOf(fwd)} : {}), ...(e.src ? {src: String(e.src).slice(0, 40)} : {}), ...(e.label ? {label: String(e.label).slice(0, 80)} : {}), ...(e.oneoff ? {oneoff: true} : {}), ...(e.acked ? {acked: true} : {}), ...(e.quick ? {quick: true} : {}), ...(e.hold ? {hold: e.hold} : {}), ...(e.kind ? {kind: String(e.kind).slice(0, 20)} : {}), ...(e.ask ? {ask: String(e.ask).slice(0, 64)} : {}), ...(e.device ? {device: String(e.device).replace(/[^\w.-]/g, "").slice(0, 64)} : {}), ...(e.via ? {via: String(e.via).replace(/[^\x20-\x7e]/g, "").slice(0, 40)} : {}), ...(e.origin ? {origin: e.origin} : {}), ...(e.replyTo ? {replyTo: e.replyTo} : {}), ...(e.react ? {react: e.react} : {}), ...(e.peer ? {peer: e.peer} : {}), ...(Array.isArray(e.queue) ? {queue: e.queue.slice(0, QUEUE_IDS_MAX).map(Number)} : {}), ...(e.todo ? {todo: {id: +e.todo.id, kind: String(e.todo.kind || "").slice(0, 20), ...(e.todo.default ? {default: String(e.todo.default).slice(0, 120)} : {})}} : {}), text: String(text || "").slice(0, 8000), shot: shot ? String(shot).slice(0, 500) : null}; box.msgs.push(m); archiveRows("terminal", box.msgs.slice(0, -200)); box.msgs = box.msgs.slice(-200); writeJSON(TERMINAL_FILE, box); return m; }
 const FRONT_DESK = "front-desk", WORKERS = ["guitar", "tuner", "chat", "piano"], workerName = id => id.split("-").map(w => w.charAt(0).toUpperCase() + w.slice(1)).join(" "); // "guitar" -> "Guitar", a hyphenated id -> two capitalised words
 function terminalMark(id, patch) { const box = terminalAll(); const m = box.msgs.find(x => x.id === id); if (m) { Object.assign(m, patch); writeJSON(TERMINAL_FILE, box); } }
 // Ticks (WhatsApp style): receivedAt = the row is stored (set in terminalAdd), deliveredAt = the AI watcher printed it, readAt = the AI acted on it (--status --msg, --done, a helper ANSWERED). Additive; the first value wins; read implies delivered.
@@ -2167,6 +2164,88 @@ const parts = createParts({dir: PARTS_DIR, engineFile: path.join(PARTS_DIR, "eng
   agentEvent: partsAgent, writerSys: profile.sys && profile.sys.part || undefined, noTaskpolicy: !!process.env.BRIDGE_PARTS_NO_TASKPOLICY,
   amtTakeMs: +process.env.BRIDGE_PARTS_TAKE_MS || undefined, claudeMs: partsClaudeMs ? {sonnet: partsClaudeMs, opus: partsClaudeMs, fable: partsClaudeMs} : undefined});
 parts.startupCleanup(); parts.sweep(); setInterval(() => parts.sweep(), 3600e3).unref();
+// Watchers (bridge/watchers.mjs, phase 3): the bridge runs each watcher that is on in <state>/watchers.json (CI failures,
+// issues and plans) as one niced `--once` pass on its interval, one at a time. The child gets this bridge's address and
+// state folder in its environment (nothing copied from a shell). Three failed passes in a row → one For You row, ticked
+// by the next good pass. BRIDGE_WATCHERS_TOOLS (tests: fake watcher scripts) and BRIDGE_WATCHERS_TICK_MS change the
+// scripts' folder and how often the bridge looks.
+const WATCHERS_TOOLS = process.env.BRIDGE_WATCHERS_TOOLS || new URL("../tools/", import.meta.url).pathname;
+const watcherEnv = () => {
+  const e = Object.fromEntries(Object.entries(process.env).filter(([k]) => !/^BRIDGE_/.test(k) && k !== "NODE_TEST_CONTEXT"));
+  return {...e, BRIDGE_URL: `http://127.0.0.1:${PORT}`, NR_HOOK_STATE: STATE_DIR, ...(TOKEN ? {BRIDGE_TOKEN: TOKEN} : {})};
+};
+// The row watchers (Actions minutes, relay usage, disk space; to-do #485): "configured" defaults read the bridge's own
+// setup (the phone relay on); the relay watcher gets the relay's count in its environment; their rows are filed, updated
+// and ticked here (onRows), For You, each with its watcher's words.
+// The Changes watcher (to-do #510): the first read of a watchers.json with no "changes" part takes over the old Changes
+// poll that fills this bridge, once (bridge/watchers.mjs changesMigrateFind; looked for once per bridge start).
+// BRIDGE_WATCHERS_LAUNCH_AGENTS: the tests' launch agents folder.
+let changesFound;
+const changesFrom = () => {
+  if (changesFound !== undefined) return changesFound;
+  let own = false; try { const t = resolveBridge({need: []}); own = t.port === PORT || (!!t.stateDir && path.resolve(t.stateDir) === path.resolve(STATE_DIR)); } catch { own = false; }
+  try { changesFound = changesMigrateFind({agentsDir: process.env.BRIDGE_WATCHERS_LAUNCH_AGENTS || path.join(os.homedir(), "Library", "LaunchAgents"), home: os.homedir(), port: PORT, stateDir: STATE_DIR, profileDir: env => configDir({env}), ownConfigDir: configDir(), ownIsThis: own}); } catch { changesFound = null; }
+  if (changesFound) console.log("watcher changes: took over the Changes poll's settings from " + changesFound.from);
+  return changesFound;
+};
+const watchersCtx = () => ({relay: !!opts.PHONE_RELAY, changesFrom});
+const changesWatcherOn = () => { try { return !!watchersConfigLoad(STATE_DIR, watchersCtx()).changes.on; } catch { return false; } };
+const watcherRowsNote = label => `Filed by the ${label} watcher (Settings > Watchers); it ticks itself when this is no longer true.`;
+const watchers = watcherScheduler({stateFile: WATCHERS_FILE, configDir: STATE_DIR, toolsDir: WATCHERS_TOOLS, env: watcherEnv(), spawn, kill: (pid, sig) => process.kill(pid, sig), log: m => console.log(m),
+  configCtx: watchersCtx,
+  envFor: id => {
+    if (id !== "relay") return {};
+    let u = null; try { u = PHONE ? PHONE.status().usage || null : null; } catch { u = null; }
+    return {RELAY_ON: PHONE ? "1" : "0", RELAY_USAGE: u ? JSON.stringify(u) : ""};
+  },
+  onRows: (id, label, rows, have) => {
+    if (!todosReadable(TODOS_FILE)) throw new Error("the to-do list cannot be read");
+    const box = todosLoad(TODOS_FILE), now = Date.now(), out = {};
+    let changed = false;
+    for (const r of rows) {
+      const old = have[r.key] && box.todos.find(x => x.id === have[r.key]);
+      if (old) { out[r.key] = old.id; if (old.title !== r.title && todoRefresh(box, old.id, r.title, r.detail || watcherRowsNote(label))) changed = true; continue; } // a row he ticked stays ticked while it is still true
+      const t = todosAdd(box, {title: r.title, kind: "for-you", detail: r.detail || watcherRowsNote(label)}, now);
+      out[r.key] = t.id; changed = true;
+      console.log(`to-do #${t.id}: watcher ${id} filed ${r.key}`);
+    }
+    for (const [k, tid] of Object.entries(have)) if (!(k in out) && todoAutoTick(box, tid, `no longer true (the ${label} watcher)`, now)) { changed = true; console.log(`to-do #${tid}: watcher ${id} ticked ${k}`); }
+    if (changed) todosSave(TODOS_FILE, box);
+    return out;
+  },
+  onFailing: (id, label, error) => {
+    if (!todosReadable(TODOS_FILE)) return 0;
+    const box = todosLoad(TODOS_FILE);
+    const t = todosAdd(box, {title: `The ${label} watcher is failing: ${error}`.slice(0, 280), kind: "for-you", detail: `Its last three passes failed (board: Settings > Watchers shows each one). The newest error:\n${error}\n\nThis row ticks itself on the next good pass.`}, Date.now());
+    todosSave(TODOS_FILE, box);
+    console.log(`to-do #${t.id}: watcher ${id} failing`);
+    return t.id;
+  },
+  onRecovered: (id, todoId) => {
+    if (!todosReadable(TODOS_FILE)) return;
+    const box = todosLoad(TODOS_FILE), t = box.todos.find(x => x.id === todoId);
+    if (!t || t.done) return;
+    todosAct(box, todoId, "done", Date.now());
+    todosSave(TODOS_FILE, box);
+    console.log(`to-do #${todoId}: watcher ${id} works again`);
+  }});
+try { watchers.start(); } catch (err) { console.error("watchers: " + err.message); }
+setInterval(() => { try { watchers.tick(); } catch (err) { console.error("watchers: " + err.message); } }, envMs("BRIDGE_WATCHERS_TICK_MS", 10000)).unref();
+process.once("exit", () => watchers.stop()); // a pass running when the bridge stops goes with it (its process group)
+// The Settings part's GitHub line: who `gh` is signed in as and the owners that login can see (cached 10 minutes; at
+// most 10 s each; the token never leaves gh). BRIDGE_WATCHERS_GH replaces gh (tests: a missing or fake one).
+let ghInfoAt = 0, ghInfoVal = null;
+function ghInfo() {
+  if (ghInfoVal && Date.now() - ghInfoAt < 10 * 60 * 1000) return Promise.resolve(ghInfoVal);
+  const gh = args => new Promise(resolve => execFile(process.env.BRIDGE_WATCHERS_GH || "gh", args, {timeout: 10000, encoding: "utf8"}, (err, out, errOut) => resolve(err ? {err: String(errOut || err.message).trim().split("\n")[0].slice(0, 160)} : {out: String(out)})));
+  return gh(["api", "user", "--jq", ".login"]).then(async u => {
+    if (u.err) return {error: /ENOENT/.test(u.err) ? "gh is not installed" : "gh is not signed in (" + u.err + ")"};
+    const login = u.out.trim().slice(0, 100);
+    const o = await gh(["api", "user/orgs", "--jq", ".[].login"]);
+    const owners = [login, ...(o.err ? [] : o.out.split("\n").map(x => x.trim()).filter(x => /^[A-Za-z0-9_][A-Za-z0-9_.-]{0,99}$/.test(x)))].slice(0, 100);
+    return {login, owners};
+  }).then(v => { ghInfoVal = v; ghInfoAt = Date.now(); return v; });
+}
 const ASK_MAX_MS = 31 * 60 * 1000, GRANT_MS = +process.env.BRIDGE_GRANT_MS || 10 * 60 * 1000; // BRIDGE_GRANT_MS: tests only
 const csv = v => String(v || "").split(",").map(x => x.trim()).filter(Boolean);
 const APPROVER = process.env.BRIDGE_APPROVER || "", APPROVER_IPS = csv(process.env.BRIDGE_APPROVER_IPS); // the tailnet login and device addresses a decision must come from
@@ -3457,7 +3536,16 @@ function refusedLog(text) {
   if (now - r.at < 60000) { r.more++; return; }
   console.log(text + (r.more ? ` (and ${r.more} more like it in the last minute)` : "")); r.at = now; r.more = 0;
 }
-function authorized(req) { if (!TOKEN) return true; const h = String(req.headers.authorization || ""); return h === "Bearer " + TOKEN; }
+// BRIDGE_TOKEN_SCOPE=remote (to-do #587): the token is asked only of other machines (a phone on the home Wi-Fi with
+// --host 0.0.0.0); a process on this Mac that is not a web page passes without it, so the hook, CLI, watcher and the Mac
+// board need no copy. Anything else (unset, a typo) is "all": every caller needs it, as always (a Mac other people log in to).
+// keyed: the web board's request, whose key boardGate has already checked (a browser on this Mac, the board's own page):
+// it carries Origin and Sec-Fetch-Site like any page, so the page rule alone would refuse it.
+function authorized(req, keyed = !!req.board) {
+  if (!TOKEN) return true;
+  if (TOKEN_SCOPE === "remote" && fromThisMac(req) && (keyed || !pageError(req))) return true;
+  const h = String(req.headers.authorization || ""); return h === "Bearer " + TOKEN;
+}
 
 // The browser lock (--web none): [status, message] for a request a web page could have made, or null. A page cannot
 // leave out Origin on a cross-site POST or Sec-Fetch-Site on any fetch, and cannot send its own Host: a page that
@@ -3492,7 +3580,7 @@ function boardGate(req, res) {
     if (!fromThisMac(req)) return refuse(403, "the board works only in a browser on the Mac that runs the bridge");
     const hd = keyedHeaderError(h); if (hd) return refuse(403, hd);
     if (!boardRouteOk(req.method, url.pathname) && !boardSessionRouteOk(req.method, url.pathname)) return refuse(403, "the board may not do this");
-    if (!authorized(req)) return refuse(401, "this bridge wants its token", {code: "token"});
+    if (!authorized(req, true)) return refuse(401, "this bridge wants its token", {code: "token"});
     req.board = true; res.boardKeyed = true;
     res.setHeader("cache-control", "no-store"); res.setHeader("cross-origin-resource-policy", "same-origin");
     return false;
@@ -3558,6 +3646,12 @@ function actor(req) {
   if (!req.actorIs) req.actorIs = actorOf({board: !!req.board, appKey: !req.board && (!!req.phoneRpc || appKeyOk(req)), local: fromThisMac(req)}); // phoneRpc: the paired phone's device key signed the call
   return req.actorIs;
 }
+// To-do #340: where a chat message of his came from (bridge/board.mjs originOf). An app's own name is the one its key was
+// paired under (app-keys.json, by its x-nr-device); a relay call names its paired device.
+function messageOrigin(req) {
+  const dev = String(req.headers["x-nr-device"] || ""), keyed = dev && appKeys().devices ? appKeys().devices[dev] : null;
+  return originOf({board: !!req.board, shell: req.boardShell || "", relay: req.phoneDevice || (req.phoneRpc ? {} : null), app: !!req.appBoard || !!dev, thisMac: fromThisMac(req), name: keyed ? keyed.name : ""});
+}
 const personRefused = (res, message) => json(res, 403, {error: {message, code: "person-proof"}});
 // Pairing an app (POST /v1/app-key {name}, x-nr-app and x-nr-device required): a person proves it once, then the app sends
 // x-nr-app-key with every request. The proof: the approver's device on the tailnet decision listener, or his Allow in the
@@ -3602,6 +3696,7 @@ const server = http.createServer(async (req, res) => {
   if (WEB === "none" && !req.board) { const why = webPageError(req); if (why) { refusedLog(`web request refused (${why[0]}): ${req.method} ${String(req.url).slice(0, 80)}: ${why[1]}`); return json(res, why[0], {error: {message: why[1]}}); } }
   const url = new URL(req.url, "http://x");
   if (req.method === "OPTIONS") { cors(res); res.writeHead(204); return res.end(); }
+  if (url.pathname === "/health" && !fromThisMac(req)) return json(res, 200, {ok: true}); // another machine (the LAN, a proxy) learns only that it is up, never the commit, branch or watcher (to-do #587)
   if (url.pathname === "/health") return json(res, 200, {ok: true, commit: RUN_COMMIT, branch: RUN_BRANCH, startedAt: STARTED_AT, watcher: watcherInfo()}); // watcher (to-do #277): is the AI's ear alive, and since when // what code is running (audit D1): update-bridges compares commit with the checkout's HEAD
   // an optional extra static-file mount for an app-specific tool, entirely
   // configured via profile.shapes — omit it to disable this route.
@@ -3767,7 +3862,7 @@ const server = http.createServer(async (req, res) => {
     return json(res, 200, changesView(box, null, {waited, agentHolds: changeAgentHolds()}));
   }
   if (url.pathname === "/v1/changes") { // the Changes panel (#1977): GET ?since=last from the apps; POST (one row, {changes: [rows]} or {names}) only from this Mac
-    if (req.method === "GET") { const box = changesLoad(CHANGES_FILE); return json(res, 200, changesView(box || {last: changesHint.last, changes: []}, url.searchParams.get("since"), {...(box && changesAnyFiltered(box) ? {waited: changesWaited(), agentHolds: changeAgentHolds()} : {})})); } // the to-dos are read only when some row matches a filter
+    if (req.method === "GET") { const box = changesLoad(CHANGES_FILE); return json(res, 200, {...changesView(box || {last: changesHint.last, changes: []}, url.searchParams.get("since"), {...(box && changesAnyFiltered(box) ? {waited: changesWaited(), agentHolds: changeAgentHolds()} : {})}), ...(changesWatcherOn() ? {polledBy: "bridge"} : {})}); } // the to-dos are read only when some row matches a filter; polledBy: the bridge runs the Changes watcher (a poll of its own steps aside)
     if (req.method === "POST") {
       const why = localCallerError(req);
       if (why) { console.log(`change refused (${why[0]}): ${why[1]}`); return json(res, why[0], {error: {message: why[1]}}); }
@@ -3802,8 +3897,14 @@ const server = http.createServer(async (req, res) => {
       return json(res, 200, {last: box.last, changes: out.map(o => byId.get(o.row.id)).filter(Boolean), written: out.filter(o => o.changed).length, ...(nSkipped ? {skipped} : {}), ...(box.names ? {names: box.names} : {})});
     }
   }
-  if (url.pathname === "/v1/watchers") { // Watchers (bridge/watchers.mjs): GET from the Mac's board; POST (a beat) only from a process on this Mac
-    if (req.method === "GET") return json(res, 200, watchersView(watchersLoad(WATCHERS_FILE), Date.now()));
+  if (url.pathname === "/v1/watchers") { // Watchers (bridge/watchers.mjs): GET from the boards; POST (a beat) only from a process on this Mac
+    if (req.method === "GET") {
+      const cfg = watchersConfigLoad(STATE_DIR, watchersCtx());
+      const v = watchersViewAll(watchersLoad(WATCHERS_FILE), cfg, Date.now(), {running: watchers.running()});
+      if (url.searchParams.get("settings") !== "1") return json(res, 200, v);
+      // Settings > Watchers: each watcher's settings (no secrets) and the gh line; changed from the Mac's board only
+      return json(res, 200, {...v, settings: watcherSettingsView(cfg), gh: await ghInfo(), editable: !!req.board, ...(cfg.bad ? {bad: "watchers.json does not parse; every watcher is off until it is fixed or changed here"} : {})});
+    }
     if (req.method !== "POST") return json(res, 405, {error: {message: "GET or POST"}});
     const why = localCallerError(req);
     if (why) { console.log(`watcher beat refused (${why[0]}): ${why[1]}`); return json(res, why[0], {error: {message: why[1]}}); }
@@ -3813,6 +3914,25 @@ const server = http.createServer(async (req, res) => {
     try { watchersSave(WATCHERS_FILE, box); } catch (err) { return json(res, 500, {error: {message: err.message}}); }
     if (w.error) console.log(`watcher ${w.id}: error`); // the id only: the error text is on the board
     return json(res, 200, w);
+  }
+  if (url.pathname.startsWith("/v1/watchers/")) { // POST /v1/watchers/<id> {on?, everySec?, owners?, ..., runNow?} and /v1/watchers/<id>/run: the Mac's board or a process on this Mac
+    const [id, sub] = url.pathname.slice("/v1/watchers/".length).split("/");
+    if (req.method !== "POST" || (sub != null && sub !== "run")) return json(res, 405, {error: {message: "POST /v1/watchers/<id> or /v1/watchers/<id>/run"}});
+    if (!req.board) { const why = localCallerError(req); if (why) { console.log(`watcher change refused (${why[0]}): ${why[1]}`); return json(res, why[0], {error: {message: req.appBoard ? "watchers are changed from the board on this Mac" : why[1]}}); } }
+    if (!WATCHER_TABLE.some(t => t.id === id)) return json(res, 404, {error: {message: "no watcher " + JSON.stringify(String(id).slice(0, 40)) + " (" + WATCHER_TABLE.map(t => t.id).join(", ") + ")"}});
+    let b; try { b = JSON.parse(await readBodyCapped(req, WATCHERS_CONFIG_BODY_MAX) || "{}"); } catch (err) { return json(res, err.code === 413 ? 413 : 400, {error: {message: err.code === 413 ? "too large" : "bad JSON"}}); }
+    if (!b || typeof b !== "object" || Array.isArray(b)) return json(res, 400, {error: {message: "a change is {on?, everySec?, ...} or {runNow: true}"}});
+    const runNow = sub === "run" || b.runNow === true;
+    const patch = {...b}; delete patch.runNow;
+    let cfg;
+    try { cfg = Object.keys(patch).length ? watchersConfigPatch(STATE_DIR, id, patch, watchersCtx()) : watchersConfigLoad(STATE_DIR, watchersCtx()); } catch (err) { return json(res, err.code || 400, {error: {message: err.message}}); }
+    if (Object.keys(patch).length) console.log(`watcher ${id}: settings changed (${Object.keys(patch).join(", ")})`);
+    let run = null;
+    if (runNow) { try { run = watchers.runNow(id); } catch (err) { return json(res, err.code || 400, {error: {message: err.message}}); } }
+    else if (patch.on === true) setImmediate(() => { try { watchers.tick(); } catch (err) { console.error("watchers: " + err.message); } });
+    if (patch.on === false) watchers.clearRows(id); // nothing watches its rows now: they tick
+    const v = watchersViewAll(watchersLoad(WATCHERS_FILE), cfg, Date.now(), {running: watchers.running()});
+    return json(res, 200, {watcher: v.watchers.find(w => w.id === id), settings: watcherSettingsView(cfg)[id], ...(run ? {run} : {})});
   }
   if (url.pathname === "/v1/jira") { // the Jira lane (docs/plans/2026-12-10-jira.md): GET ?since=last from the board; POST only from this Mac (the poll)
     if (req.method === "GET") return json(res, 200, jiraView(jiraLoad(JIRA_FILE), url.searchParams.get("since")));
@@ -4274,7 +4394,7 @@ const server = http.createServer(async (req, res) => {
     const pid = +b.pid > 0 ? +b.pid : (aiHook && aiHook.session === id ? aiHook.pid : 0);
     if (b.agent && aiHook && aiHook.session === id) aiHook.pid = pid || aiHook.pid; // a subagent's hook: the process lives, but the main thread's last hook stays what it was
     else if (!b.agent) aiHook = {at: Date.now(), event: String(b.event || "").slice(0, 40), session: id, pid};
-    return json(res, 200, {ok: true, aiState: aiStateOf(), aiText: aiText(aiStateOf()), pending: pendingRows().length}); // pending: rows the ear has not handed over for 60 s (B.2)
+    return json(res, 200, {ok: true, aiState: aiStateOf(), aiText: aiText(aiStateOf()), pending: pendingRows().length, earParked: earParked()}); // earParked: the ear reminder's proof of a live watcher; pending: rows the ear has not handed over for 60 s (B.2)
   }
   if (url.pathname === "/v1/ai-session/owed" && req.method === "GET") { // the Stop guard and the compaction note (#1753): owed rows, each shown once (?show=12,13 stamps the ones the hook printed)
     const why = localCallerError(req);
@@ -4351,7 +4471,7 @@ const server = http.createServer(async (req, res) => {
         const r = boardMessage(req.headers["content-type"], raw);
         if (r.error) return json(res, r.error[0], {error: {message: r.error[1]}});
         if (!boardSendOk()) { refusedLog("board send refused (429): more than 30 a minute"); return json(res, 429, {error: {message: "slow down: at most 30 messages a minute from the board"}}); }
-        b = {text: r.text, replyTo: r.replyTo, app: boardAppFor(req)};
+        b = {text: r.text, replyTo: r.replyTo, app: boardAppFor(req)}; if (r.shell) req.boardShell = r.shell;
       } else { try { b = JSON.parse(await readBody(req)); } catch (err) { return json(res, 400, {error: {message: "bad JSON"}}); } }
       if (!b || (!String(b.text || "").trim() && !b.shot)) return json(res, 400, {error: {message: "a message needs text"}});
       if (b.replyTo != null && !replyRef(b.replyTo)) return json(res, 400, REPLY_REFUSED);
@@ -4368,7 +4488,7 @@ const server = http.createServer(async (req, res) => {
       const state = quiet ? (terminalReachable(null) ? "live" : aiStateOf()) : to === FRONT_DESK || fromApp ? aiStateOf(to) : undefined, live = state === undefined ? undefined : aiListening(state); // busy routes like live, deaf like offline // decided here, once, so a message is answered exactly once
       const quick = fromApp && live === false && claudeOk; // nobody is watching: the bridge answers read-only itself
       const route = fromApp && live === true && claudeOk && !quiet; // the AI is live: the read-only helper first judges question vs work (#681)
-      const m = terminalAdd(b.text, b.shot, to, b.fwd, {src: b.src, label: b.label, oneoff: to === FRONT_DESK && live === false, acked: fromApp, quick, hold: route ? Date.now() + ROUTE_MS + 5000 : 0, device: req.board ? "board" : fromApp ? req.headers["x-nr-device"] || b.device : undefined, via: req.phoneDevice ? req.phoneDevice.name : undefined, replyTo: withTodoFacts(replyRef(b.replyTo))}); // device (#1189): the sending device's own id, so a hand-off to a song chat runs on that device alone
+      const m = terminalAdd(b.text, b.shot, to, b.fwd, {src: b.src, label: b.label, oneoff: to === FRONT_DESK && live === false, acked: fromApp, quick, hold: route ? Date.now() + ROUTE_MS + 5000 : 0, device: req.board ? "board" : fromApp ? req.headers["x-nr-device"] || b.device : undefined, via: req.phoneDevice ? req.phoneDevice.name : undefined, origin: fromApp ? messageOrigin(req) : undefined, replyTo: withTodoFacts(replyRef(b.replyTo))}); // device (#1189): the sending device's own id, so a hand-off to a song chat runs on that device alone
       if (fromApp && m.replyTo && allows("reply-answers", actor(req))) questionReplied(m.replyTo, m.text); // his own reply to a note's question (or to its To do row) answers that row
       if (fromApp && /^restart claude$/i.test(String(b.text || "").trim())) { try { writeJSON(path.join(STATE_DIR, "keeper.restart"), {id: m.id, app: m.app, at: Date.now()}); } catch (err) { console.error("keeper.restart: " + err.message); } } // the keeper (tools/keeper.mjs) replaces a claude that stopped listening on its next pass; never while the AI is live; the row still queues as usual
       let ack;
@@ -4433,7 +4553,7 @@ const server = http.createServer(async (req, res) => {
     return json(res, 200, usageRead(USAGE_FILE));
   }
   if (url.pathname === "/v1/doctor" && req.method === "GET") { // tools/bridge-doctor.mjs (work-ready plan B5): how this bridge was started; nothing secret
-    return json(res, 200, {host: HOST, port: PORT, claude: CLAUDE_MODE, web: WEB, decisions: DECIDE_ADDR ? "tailnet" : "off", approvals: approvalsSetting(), ...(MAC_CONFIRM ? {macConfirm: true} : {}), token: !!TOKEN, push: !!apns.configured(), board: BOARD_ON, ...(MAC_NOTIFY && notifierChoice() === "osascript" ? {notifyClick: NOTIFY_CLICK_WARNING} : {}), ...(PEER_HEADER ? {testsPeerHeader: true} : {})});
+    return json(res, 200, {host: HOST, port: PORT, claude: CLAUDE_MODE, web: WEB, decisions: DECIDE_ADDR ? "tailnet" : "off", approvals: approvalsSetting(), ...(MAC_CONFIRM ? {macConfirm: true} : {}), token: !!TOKEN, ...(TOKEN && TOKEN_SCOPE === "remote" ? {tokenScope: "remote"} : {}), push: !!apns.configured(), board: BOARD_ON, ...(MAC_NOTIFY && notifierChoice() === "osascript" ? {notifyClick: NOTIFY_CLICK_WARNING} : {}), ...(PEER_HEADER ? {testsPeerHeader: true} : {})});
   }
   if (url.pathname === "/v1/status") { // "what Claude Code is doing" — GET for a client's poll, POST from --status or a session announcing a step
     if (req.method === "GET") {
@@ -4684,7 +4804,7 @@ if (PEER_HEADER) console.error(`WARNING: BRIDGE_TESTS_PEER_HEADER=${PEER_HEADER}
 server.listen(PORT, HOST, async () => {
   todosStartupSweep();
   const {models} = await listModels();
-  console.log(`${profile.label || "roundhouse"}: http://${HOST}:${PORT}` + (TOKEN ? " (token required)" : "") +
+  console.log(`${profile.label || "roundhouse"}: http://${HOST}:${PORT}` + (TOKEN ? (TOKEN_SCOPE === "remote" ? " (token required from other machines)" : " (token required)") : "") +
     `\n  web pages:   ${WEB === "open" ? "allowed (any origin)" : "refused" + (WEB_NOTE ? " (did not understand --web/BRIDGE_WEB " + WEB_NOTE.slice(0, 40) + ")" : "")}` +
     (PEER_HEADER ? `\n  WARNING:     BRIDGE_TESTS_PEER_HEADER is set (${PEER_HEADER}): callers can claim any address. Tests only.` : "") +
     `\n  board:       ${BOARD_ON ? `http://${HOST === "0.0.0.0" || HOST === "::" ? "127.0.0.1" : HOST}:${PORT}/board/ (this Mac only; chat app ${BOARD_APP}; key ${BOARD_KEY_AT.how}${BOARD_KEY_AT.note ? ": " + BOARD_KEY_AT.note : ""})` : "off" + (BOARD_NOTE ? " (" + BOARD_NOTE + ")" : "")}` +

@@ -12,6 +12,7 @@ cd "$(dirname "$0")/../App"
 source ../tools/pick-sim.sh   # sets SIM and prints the simulator it chose
 DD="${DERIVED:-build/unittest}"
 ONLY="RoundhouseChatTests${1:+/$1}"
+../tools/bridgechat-sync.sh --ensure   # a branch's swift/ or board changes are vendored by main's CI only after the merge
 [ -f Sources/Secrets.swift ] || printf 'enum Secrets {\n    static let bridgeURL: String? = nil\n}\n' > Sources/Secrets.swift
 xcodegen generate >/dev/null
 # The simulator boots while the app builds (to-do #363: a cold boot took 3 minutes on a CI runner, before the build began).

@@ -42,11 +42,13 @@ import Prelude
 
 import Bridge.Types.BridgeSettings (BridgeSettings, Setting, restartLine, secondsChoices, secondsText, settingNote)
 import Bridge.Types.Phone (Device, Phone, Usage, gaugeShown, meterPct, meterText, pctText, phoneLine, qrRuns, usagePeak, usageSource, usageWarning)
-import Bridge.Types.Shell (Profile, Shell, chipName, maxName, maxPairing, maxToken, maxUrl, validPairing, validUrl)
+import Bridge.Types.Watcher (WatchersPage)
+import Component.WatchersSettings (watchersBody)
+import Bridge.Types.Shell (Pref, Profile, Shell, chipName, maxName, maxPairing, maxToken, maxUrl, roads, validPairing, validUrl)
 import CSS.Class (cls, clsIf)
 import Component.Action (Action(..))
 import Component.View (testId)
-import Data.Array (length, (..))
+import Data.Array (elem, filter, length, (..))
 import Data.Int (toNumber)
 import Data.Int (fromString) as Int
 import Data.Maybe (Maybe(..), fromMaybe, isJust, maybe)
@@ -84,6 +86,8 @@ type SettingsView =
   , shell :: Shell
   , profileForm :: Maybe ProfileForm
   , removing :: Maybe String
+  , watchers :: Maybe WatchersPage
+  , watchersError :: Maybe String
   }
 
 -- | One section of the sheet: its id (data-testid "board.settings.<id>"), title and body.
@@ -116,8 +120,23 @@ attention v =
     else if level == "warn" then Just BudgetLow
     else Nothing
 
+-- | To-do #544 (Settings had grown long): Connection first (which Mac, its address, its relay pairing and its road), then
+-- | Notifications, Devices, Dictation (the app's own switches), Watchers, and Advanced (the bridge's settings) last.
 sections :: forall w. SettingsView -> Array (Section w)
-sections v = [ profilesSection v, phoneSection v, bridgeSection v ] <> (if v.shell.app && length v.shell.prefs > 0 then [ deviceSection v ] else [])
+sections v =
+  [ connectionSection v ]
+    <> (if v.shell.app && (length notifPrefs > 0 || length pushes > 0) then [ notificationsSection v ] else [])
+    <> [ phoneSection v ]
+    <> (if v.shell.app && length otherPrefs > 0 then [ prefsSection "dictation" "Dictation" otherPrefs ] else [])
+    <> [ watchersSection v, bridgeSection v ]
+  where
+  notifPrefs = filter (\p -> elem p.key notificationKeys) v.shell.prefs
+  otherPrefs = filter (\p -> not (elem p.key notificationKeys)) v.shell.prefs
+  pushes = filter (isJust <<< _.push) v.shell.profiles
+
+-- | This device's switches that are about notifications (the rest are dictation's).
+notificationKeys :: Array String
+notificationKeys = [ "notifications", "agentNotices" ]
 
 -- | The header's profile chip (to-do #352): the live profile's name when there is more than one; it opens Settings.
 profileChip :: forall w. SettingsView -> HH.HTML w Action
@@ -216,9 +235,9 @@ phoneSection v = { id: "phone", title: "Devices", body }
     Nothing, Just b | v.native && length b.devices > 0 ->
       [ HH.p [ cls [ "settings-line" ], testId "board.phoneLine" ] [ HH.text (if length b.devices == 1 then "1 device is paired." else show (length b.devices) <> " devices are paired. Claude's requests go to each; the first answer counts.") ] ]
         <> map (deviceRow v.shell.admin) b.devices
-        <> [ HH.p [ cls [ "dim" ] ] [ HH.text (if v.shell.admin then "Forget asks for Face ID." else if v.shell.paste then "A browser forgets nothing: Forget a device on that Mac's own board." else "Forget a device on the Mac's board, or pair this device through the relay (Profiles) to do it here.") ] ]
+        <> [ HH.p [ cls [ "dim" ] ] [ HH.text (if v.shell.admin then "Forget asks for Face ID." else if v.shell.paste then "A browser forgets nothing: Forget a device on that Mac's own board." else "Forget a device on the Mac's board, or pair this device through the relay (Connection) to do it here.") ] ]
         <> maybe [] usageView b.usage
-    Nothing, _ -> [ HH.p [ cls [ "dim" ], testId "board.phoneOff" ] [ HH.text "Your iPhone or iPad can't reach this Mac yet. To use one, turn on \"Approve Claude's requests from my device\" under Bridge." ] ]
+    Nothing, _ -> [ HH.p [ cls [ "dim" ], testId "board.phoneOff" ] [ HH.text "Your iPhone or iPad can't reach this Mac yet. To use one, turn on \"Approve Claude's requests from my device\" under Advanced." ] ]
     Just p, _ ->
       [ HH.p [ cls [ "settings-line" ], testId "board.phoneLine", HP.attr (HH.AttrName "role") "status" ] [ HH.text (phoneLine p) ] ]
         <> map (deviceRow true) p.devices
@@ -255,7 +274,7 @@ phoneSection v = { id: "phone", title: "Devices", body }
           , HH.button [ cls [ "chip", "copy-btn" ], HP.type_ HP.ButtonButton, HE.onClick \e -> CopyText t (ME.toEvent e), testId "board.phonePairCopy", HP.attr (HH.AttrName "aria-label") "Copy the pairing text" ]
               [ HH.span [ cls [ "copy-label" ] ] [ HH.text "Copy" ], HH.span [ cls [ "copy-done" ], HP.attr (HH.AttrName "aria-live") "polite" ] [ HH.text "Copied" ], HH.span [ cls [ "copy-fail" ] ] [ HH.text "Select and copy" ] ]
           ]
-      , HH.p [ cls [ "dim" ] ] [ HH.text "A browser board on another computer or port: Copy, then paste it in that board's Settings, Profiles, Add profile." ]
+      , HH.p [ cls [ "dim" ] ] [ HH.text "A browser board on another computer or port: Copy, then paste it in that board's Settings, Connection, Add profile." ]
       ]
   seenText at = if at <= 0.0 || v.now <= 0.0 then "" else "last seen " <> ago (max 0.0 (v.now - at))
   -- the meter (to-do #359): "24,680 of 100,000 today" over its bar, the Durable Objects' own when Cloudflare sent it,
@@ -287,8 +306,11 @@ phoneSection v = { id: "phone", title: "Devices", body }
             )
         ]
 
-profilesSection :: forall w. SettingsView -> Section w
-profilesSection v = { id: "profiles", title: "Profiles", body }
+-- | Connection (was Profiles): each Mac this device can reach and how. The live one carries its road (Automatic, Address
+-- | only, Relay only) and, when it is paired but has no address of its own, a plain "Add this Mac's address" (to-do #544:
+-- | at home the app can skip the relay).
+connectionSection :: forall w. SettingsView -> Section w
+connectionSection v = { id: "connection", title: "Connection", body }
   where
   sh = v.shell
   body =
@@ -321,18 +343,28 @@ profilesSection v = { id: "profiles", title: "Profiles", body }
                   <> (if live || p.kind == "this" then [] else removeButtons p)
               )
           ]
-            <> maybe [] pushSwitch (if sh.app then p.push else Nothing)
+            <> (if live && roadShown p then roadPicker p else [])
+            <> (if live && addressMissing p && editing == Nothing then addAddress p else [])
             <> maybe [] (editForm p) editing
         )
-    where
-    -- to-do #329: every profile's bridge keeps notifying this device, each push labelled with the profile's name
-    pushSwitch on =
-      [ HH.label [ cls [ "bridge-row", "bridge-bool" ], testId ("board.profilePush." <> p.name) ]
-          [ HH.input [ HP.type_ HP.InputCheckbox, HP.checked on, HE.onChecked (ProfilePush p.id), testId "board.profilePushToggle", HP.attr (HH.AttrName "aria-label") ("Notifications from " <> p.name) ]
-          , HH.span [ cls [ "bridge-label" ] ] [ HH.text "Notifications" ]
-          ]
-      , HH.div [ cls [ "dim", "bridge-note" ] ] [ HH.text (if on then "Its cards and notes reach this device, marked \"" <> p.name <> "\"." else "Off: nothing from " <> p.name <> " reaches this device.") ]
-      ]
+  -- the app's own profiles, paired through the relay: the road is his to choose (a browser has none)
+  roadShown p = sh.app && not sh.paste && p.kind /= "this" && p.paired && p.road /= ""
+  addressMissing p = roadShown p && p.url == ""
+  roadPicker p =
+    [ HH.div [ cls [ "settings-road" ], testId "board.profileRoad", HP.attr (HH.AttrName "role") "group", HP.attr (HH.AttrName "aria-label") "Road" ]
+        ( [ HH.span [ cls [ "dim" ] ] [ HH.text "Road" ] ]
+            <> map (\r -> HH.button [ cls [ "chip", clsIf (r.key == p.road) "on" ], HP.type_ HP.ButtonButton, HE.onClick \_ -> ProfileRoad p.id r.key, HP.attr (HH.AttrName "aria-pressed") (if r.key == p.road then "true" else "false"), testId ("board.profileRoad." <> r.key) ] [ HH.text r.label ]) roads
+        )
+    , HH.p [ cls [ "dim", "bridge-note" ], testId "board.profileRoadNote" ] [ HH.text (roadNote p) ]
+    ]
+  roadNote p = case p.road of
+    "auto" -> if p.url == "" then "Automatic: this Mac's address when it answers, else the relay. Add the address below so it can skip the relay at home." else "Automatic: " <> p.url <> " when it answers (at home), else the relay."
+    "direct" -> "Address only: never the relay. Away from home nothing answers."
+    _ -> "Relay only: every call goes through the relay, even at home."
+  addAddress p =
+    [ HH.div [ cls [ "settings-actions" ] ] [ HH.button [ cls [ "send" ], HP.type_ HP.ButtonButton, HE.onClick \_ -> ProfileFormOpen "edit" p.id, testId "board.profileAddAddress" ] [ HH.text "Add this Mac's address" ] ]
+    , HH.p [ cls [ "dim", "bridge-note" ] ] [ HH.text "On the same Wi-Fi as the Mac the app can talk to it directly, faster than the relay." ]
+    ]
   removeButtons p =
     if v.removing == Just p.id then
       [ HH.button [ cls [ "chip", "danger" ], HP.type_ HP.ButtonButton, HE.onClick \_ -> ProfileRemove p.id, testId "board.profileRemoveConfirm" ] [ HH.text ("Delete " <> p.name) ]
@@ -357,6 +389,7 @@ profilesSection v = { id: "profiles", title: "Profiles", body }
       ]
   nameField f ph = field "profileName" "Name" f.name ph HP.InputText maxName (ProfileField "name")
   urlField f = field "profileUrl" "Address" f.url "https://your-mac.tailnet.ts.net:8787" HP.InputUrl maxUrl (ProfileField "url")
+  lanField f = field "profileUrl" "This Mac's address (optional)" f.url "http://192.168.1.20:8788" HP.InputUrl maxUrl (ProfileField "url")
   tokenField f had = field "profileToken" "Token" (fromMaybe "" f.token) (if had then "Saved (type to change)" else "Optional") HP.InputPassword maxToken (ProfileField "token")
   pairingField f = field "profilePairing" "Pairing text" f.pairing "rhpair1:…" HP.InputText maxPairing (ProfileField "pairing")
   pasteHelp = HH.p [ cls [ "dim" ] ] [ HH.text "On that Mac's board: Settings, Pair a device, Copy. Paste it here, then type the code this page shows into the dialog on that Mac. This browser can read the board and chat there; it never approves anything." ]
@@ -394,31 +427,57 @@ profilesSection v = { id: "profiles", title: "Profiles", body }
       , HH.p [ cls [ "dim" ] ] [ HH.text "Relay: a Mac this device cannot reach on its own, end-to-end encrypted. Direct: an address this device can reach (Tailscale, your network)." ]
       ]
   editForm _ f | sh.paste = [ HH.div [ cls [ "settings-form" ], testId "board.profileForm" ] [ nameField f f.name, buttons (f.name /= "") "Save" ] ]
+  -- to-do #544: a relay profile takes an address too (its Mac on this network), so Automatic can skip the relay
   editForm p f =
     [ HH.div [ cls [ "settings-form" ], testId "board.profileForm" ]
         ( [ nameField f p.name ]
-            <> (if p.kind == "relay" then [ HH.div [ cls [ "settings-actions" ] ] [ HH.button [ cls [ "chip" ], HP.type_ HP.ButtonButton, HE.onClick \_ -> ProfilePair p.id, testId "board.profilePair" ] [ HH.text (if p.paired then "Pair again (scan QR)" else "Pair (scan QR)") ] ] ] else [ urlField f, tokenField f p.hasToken ])
-            <> [ buttons (p.kind == "relay" || validUrl f.url) "Save" ]
+            <> (if p.kind == "relay" then [ lanField f, HH.p [ cls [ "dim" ] ] [ HH.text (lanHelp p) ] ] else [ urlField f ])
+            <> [ tokenField f p.hasToken ]
+            <> [ buttons (if p.kind == "relay" then f.url == "" || validUrl f.url else validUrl f.url) "Save" ]
+            <> (if p.kind == "relay" || p.paired then [ HH.div [ cls [ "settings-actions" ] ] [ HH.button [ cls [ "chip" ], HP.type_ HP.ButtonButton, HE.onClick \_ -> ProfilePair p.id, testId "board.profilePair" ] [ HH.text (if p.paired then "Pair again (scan QR)" else "Pair (scan QR)") ] ] ] else [])
         )
     ]
+  lanHelp p = "On the Mac: its Wi-Fi address and the bridge's port, like http://192.168.1.20:8788. The token is the bridge's, if it has one."
+    <> (if p.road == "relay" then " Saving an address sets Road to Automatic: the address at home, the relay elsewhere." else "")
 
--- | This device (the app only): its own switches, as the app sends them, each with its grey line and the system's
--- | status when it has one.
-deviceSection :: forall w. SettingsView -> Section w
-deviceSection v = { id: "device", title: "This device", body: map pref v.shell.prefs }
+-- | Notifications (the app only): this device's own switches for them, then each profile's (to-do #329: every
+-- | profile's bridge keeps notifying this device, each push marked with the profile's name).
+notificationsSection :: forall w. SettingsView -> Section w
+notificationsSection v = { id: "notifications", title: "Notifications", body: map prefRow (filter (\p -> elem p.key notificationKeys) v.shell.prefs) <> pushes }
   where
-  pref p =
-    HH.div [ cls [ "bridge-setting" ], testId ("board.pref." <> p.key) ]
-      [ HH.label [ cls [ "bridge-row", "bridge-bool" ] ]
-          [ HH.input [ HP.type_ HP.InputCheckbox, HP.checked p.on, HE.onChecked (PrefToggle p.key), testId ("board.prefToggle." <> p.key) ]
-          , HH.span [ cls [ "bridge-label" ] ] [ HH.text p.label ]
-          ]
-      , if p.help == "" then HH.text "" else HH.div [ cls [ "dim", "bridge-note" ] ] [ HH.text p.help ]
-      , if p.status == "" then HH.text "" else HH.div [ cls [ "dim", "bridge-note" ], testId ("board.prefStatus." <> p.key) ] [ HH.text p.status ]
-      ]
+  pushes = v.shell.profiles >>= \p -> maybe [] (pushSwitch p) p.push
+  pushSwitch p on =
+    [ HH.div [ cls [ "bridge-setting" ] ]
+        [ HH.label [ cls [ "bridge-row", "bridge-bool" ], testId ("board.profilePush." <> p.name) ]
+            [ HH.input [ HP.type_ HP.InputCheckbox, HP.checked on, HE.onChecked (ProfilePush p.id), testId "board.profilePushToggle", HP.attr (HH.AttrName "aria-label") ("Notifications from " <> p.name) ]
+            , HH.span [ cls [ "bridge-label" ] ] [ HH.text ("From " <> p.name) ]
+            ]
+        , HH.div [ cls [ "dim", "bridge-note" ] ] [ HH.text (if on then "Its cards and notes reach this device, marked \"" <> p.name <> "\"." else "Off: nothing from " <> p.name <> " reaches this device.") ]
+        ]
+    ]
+
+-- | A section of this device's own switches (the app only), as the app sends them.
+prefsSection :: forall w. String -> String -> Array Pref -> Section w
+prefsSection id title ps = { id, title, body: map prefRow ps }
+
+-- | One of this device's switches, with its grey line and the system's status when it has one.
+prefRow :: forall w. Pref -> HH.HTML w Action
+prefRow p =
+  HH.div [ cls [ "bridge-setting" ], testId ("board.pref." <> p.key) ]
+    [ HH.label [ cls [ "bridge-row", "bridge-bool" ] ]
+        [ HH.input [ HP.type_ HP.InputCheckbox, HP.checked p.on, HE.onChecked (PrefToggle p.key), testId ("board.prefToggle." <> p.key) ]
+        , HH.span [ cls [ "bridge-label" ] ] [ HH.text p.label ]
+        ]
+    , if p.help == "" then HH.text "" else HH.div [ cls [ "dim", "bridge-note" ] ] [ HH.text p.help ]
+    , if p.status == "" then HH.text "" else HH.div [ cls [ "dim", "bridge-note" ], testId ("board.prefStatus." <> p.key) ] [ HH.text p.status ]
+    ]
+
+-- | Watchers (to-do #483, Component.WatchersSettings): the bridge's own watchers, on or off, their settings and Run now.
+watchersSection :: forall w. SettingsView -> Section w
+watchersSection v = { id: "watchers", title: "Watchers", body: watchersBody v.watchers v.watchersError v.now }
 
 bridgeSection :: forall w. SettingsView -> Section w
-bridgeSection v = { id: "bridge", title: "Bridge", body }
+bridgeSection v = { id: "bridge", title: "Advanced: this Mac's bridge", body }
   where
   body = case v.bridge of
     Nothing ->
@@ -436,7 +495,7 @@ bridgeSection v = { id: "bridge", title: "Bridge", body }
               , HH.span [ cls (if b.restartNeeded && not v.restarting then [ "bridge-pending" ] else [ "dim" ]), testId "board.bridgeRestartLine", HP.attr (HH.AttrName "role") "status" ] [ HH.text (restartLine b v.restarting) ]
               ]
           ]
-        <> (if v.native then [ HH.p [ cls [ "dim" ], testId "board.bridgeNative" ] [ HH.text (if canChange then "Each change asks for Face ID." else if v.shell.paste then "A browser changes none of these: change them on that Mac's own board." else "To change these here, pair this device with the Mac through the relay (Profiles); or change them on the Mac's board.") ] ] else [])
+        <> (if v.native then [ HH.p [ cls [ "dim" ], testId "board.bridgeNative" ] [ HH.text (if canChange then "Each change asks for Face ID." else if v.shell.paste then "A browser changes none of these: change them on that Mac's own board." else "To change these here, pair this device with the Mac through the relay (Connection); or change them on the Mac's board.") ] ] else [])
         <>
           [ HH.details [ cls [ "bridge-more" ], testId "board.bridgeMore" ]
               ( [ HH.summary_ [ HH.text "The rest (read-only)" ] ]

@@ -41,7 +41,8 @@ const texts = r => r.out ? JSON.stringify(r.json) : "";
 test("generic: the daytime full test run and a --release install are allowed (no home guards); the main entry stays out of AskUserQuestion (cards: the --wait entry takes it, tests/asks.test.mjs)", async t => {
   const sb = generic(sandbox()), b = await fakeBridge(t);
   for (const cmd of ["tools/test.sh full", "sh tools/test.sh quick", "xcodebuild test -scheme X", "tools/build-ipad.sh --release"]) {
-    const r = await run(bash(sb, cmd), genv(sb, b.srv.url));
+    // in the background: in the AI's foreground a slow command is refused under any profile (tests/slow-foreground.test.mjs)
+    const r = await run(fixture("pre-tool-use-bash", sb, {tool_input: {command: cmd, description: "Run the slow job", run_in_background: true}}), genv(sb, b.srv.url));
     assert.equal(r.code, 0); assert.equal(r.out, "", cmd + " is allowed under generic");
   }
   const q = await run(fixture("pre-tool-use-bash", sb, {tool_name: "AskUserQuestion", tool_input: {questions: [{question: "Which branch?"}]}}), genv(sb, b.srv.url));

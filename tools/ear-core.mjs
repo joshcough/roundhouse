@@ -29,6 +29,13 @@ function flat(s) {
 // every kind the bridge writes into the terminal queue; none of them is the user's words (a row of his has no kind).
 // tests/ear.test.mjs walks bridge/server.mjs and fails on a terminalAdd kind missing here.
 export const ROW_KINDS = {grant: {user: false}, answer: {user: false}, fyi: {user: false}, agent: {user: false}, todoready: {user: false}, queueready: {user: false}, stalled: {user: false}, qexpired: {user: false}, peer: {user: false}, reaction: {user: false}};
+// The rows that END the classic watcher (term-watch.sh without --stream): the user's own words (no kind) and the rows
+// that carry his act (a GRANT, a question ANSWER, a Pause/Resume tap). Every other kind (TODO READY, QUEUE READY, STALLED,
+// QUESTION EXPIRED, PEER MSG, REACTION, ANSWERED, an unknown kind) is the bridge's notice: alone it never ends the watch
+// (2026-12-15: a watcher that exited on TODO READY was not restarted, and his next message met "isn't listening"). It
+// is printed with the next row that wakes, or at WATCH RENEW. --stream prints every row at once and never exits on any.
+export const WAKE_KINDS = new Set(["grant", "answer", "agent"]);
+export const wakes = m => !m.kind || WAKE_KINDS.has(m.kind);
 const isGrant = m => m.kind === "grant" && !!m.ask;
 const isAnswer = m => m.kind === "answer" && !!m.ask;
 // a skill or command name right at the start of a message the person typed in an app (acked, no kind, not forwarded)
@@ -103,13 +110,16 @@ export function setCursor(state, last) {
 
 // The watcher's whole print step (term-watch.sh runs it): the bridge's /v1/terminal answer + the cursor file's text ->
 // {lines, last} or null when nothing new. Lines are the rows, SLASH, DICTATED, a CURSOR RESET note, then "LAST n".
-export function watchLines(d, curText) {
+// hold (the classic watcher): when no new row wakes (see wakes), {lines: [], last, hold: true}: nothing printed, the cursor
+// file untouched; the watcher polls on from `last` and prints the held rows with the next row that wakes.
+export function watchLines(d, curText, {hold = false} = {}) {
   let cur = parseInt(String(curText == null ? "" : curText).trim(), 10);
   if (!Number.isFinite(cur)) cur = -1; // a hook may have handed rows to the session while this poll was parked (#1753)
   const reset = d.ahead != null && cur >= d.ahead; // the bridge says our cursor is past its last row: bogus, go back to its last
   if (reset) cur = -1;
   const ms = (d.msgs || []).filter(m => (m.id || 0) > cur);
   if (!ms.length) return reset ? {lines: [], last: d.last, none: true} : null;
+  if (hold && !reset && !ms.some(wakes)) return {lines: [], last: Math.max(d.last, ...ms.map(m => m.id || 0)), hold: true};
   const lines = formatRows(ms);
   if (reset) lines.push(`CURSOR RESET: the cursor was ${d.ahead}, past the bridge's last row ${d.last}; these messages had not been delivered`);
   lines.push(`LAST ${d.last}`);
@@ -117,14 +127,16 @@ export function watchLines(d, curText) {
 }
 
 if (process.argv[1] && import.meta.url === new URL("file://" + path.resolve(process.argv[1])).href && process.argv[2] === "--format") {
-  // node ear-core.mjs --format <cursor file>   (JSON on stdin; exit 1 and print nothing when there is nothing new)
+  // node ear-core.mjs --format <cursor file> [--hold]   (JSON on stdin; exit 1 and print nothing when there is nothing new;
+  // with --hold, rows that do not wake print only "::HOLD::<last>": the watcher polls on from there, the file unchanged)
   let raw = ""; process.stdin.setEncoding("utf8");
   process.stdin.on("data", c => { raw += c; });
   process.stdin.on("end", () => {
     let d; try { d = JSON.parse(raw); } catch { process.exit(1); }
     let cur = ""; try { cur = fs.readFileSync(process.argv[3], "utf8"); } catch {}
-    const r = watchLines(d, cur);
+    const r = watchLines(d, cur, {hold: process.argv[4] === "--hold"});
     if (!r) process.exit(1);
+    if (r.hold) { process.stdout.write(`::HOLD::${r.last}\n`); return; }
     if (r.none) { try { fs.writeFileSync(process.argv[3], `${r.last}\n`); } catch {} process.exit(1); }
     process.stdout.write(r.lines.join("\n") + `\n::LAST::${r.last}\n`);
   });

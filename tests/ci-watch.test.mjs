@@ -40,6 +40,7 @@ if (a[0] === "api" && /branches/.test(a[1])) { const [, o, r, , b] = a[1].split(
 if (w.fail.includes(R)) { console.error("HTTP 502"); process.exit(1); }
 if (a[0] === "run" && a[1] === "list") { console.log(JSON.stringify(w.runs[R] || [])); process.exit(0); }
 if (a[0] === "run" && a[1] === "view" && a.includes("--log-failed")) { process.stdout.write(w.logs[a[2]] || ""); process.exit(0); }
+if (a[0] === "run" && a[1] === "view" && (w.noJobs || []).includes(+a[2])) { console.error("HTTP 502: Bad Gateway"); process.exit(1); }
 if (a[0] === "run" && a[1] === "view") { console.log(JSON.stringify({jobs: w.jobs[a[2]] || []})); process.exit(0); }
 if (a[0] === "pr" && a[1] === "list") { console.log(JSON.stringify([{number: 7, url: "https://github.com/" + R + "/pull/7"}])); process.exit(0); }
 console.error("fake gh: unknown " + a.join(" ")); process.exit(1);
@@ -191,6 +192,38 @@ test("billing: a run GitHub would not start is not a failure; ONE For You row ci
   r.setWorld({runs: {"o/r": [runOf(602, {headBranch: "main", conclusion: "success", updatedAt: iso(T0 + 5 * MIN)}), runOf(601, {headBranch: "main"})]}});
   r.w.pass(CFG, s, {now: T0 + 7 * MIN});
   assert.deepEqual(r.lastSync().rows, [], "a run executed: the billing row goes");
+});
+
+test("billing: a run whose jobs gh could not list is not filed on a guess; decided the pass gh answers (to-do #705)", t => {
+  const BILLING = [{message: "The job was not started because recent account payments have failed or your spending limit needs to be increased."}];
+  const world = {runs: {"o/r": [runOf(611)]}, jobs: {611: [{name: "t", conclusion: "failure", databaseId: 71, steps: []}]}, annotations: {71: BILLING}};
+  const r = rig(t, {...world, noJobs: [611]});
+  const s = started();
+  let res = r.w.pass(CFG, s, {now: T0 + 2 * MIN});
+  assert.deepEqual(r.lastSync().rows, [], "no CI-failed row for a run nobody could read");
+  assert.deepEqual(res.filed, []); assert.deepEqual(s.red, {});
+  assert.match(r.warns.join("\n"), /run 611: not decided this pass/);
+  r.setWorld(world);
+  res = r.w.pass(CFG, s, {now: T0 + 4 * MIN});
+  assert.deepEqual(r.lastSync().rows.map(x => x.ext), ["ci:github:billing"]);
+  assert.deepEqual(res.filed, []);
+  assert.equal(s.billing["o/r"], T0 + MIN, "the block's time is the refused run's, not the pass's");
+});
+
+test("billing: a CI-failed row an older version filed for a refused run closes; a real failure's row is asked once and stays (to-do #705)", t => {
+  const BILLING = [{message: "The job was not started because recent account payments have failed or your spending limit needs to be increased."}];
+  const r = rig(t, {runs: {"o/r": [runOf(621), runOf(622, {headBranch: "other", updatedAt: iso(T0)})]}, jobs: {621: [{name: "t", conclusion: "failure", databaseId: 72, steps: []}], 622: JOBS}, annotations: {72: BILLING}, logs: {622: LOG}});
+  const s = started();
+  const old = (id, branch) => ({repo: "o/r", branch, run: id + "/1", at: T0, row: ciRow("o/r", runOf(id, {headBranch: branch}), {jobs: null, errors: [], pr: null})});
+  s.red[extOf("o/r", 9, "feature-x")] = old(621, "feature-x");
+  s.red[extOf("o/r", 9, "other")] = old(622, "other");
+  const res = r.w.pass(CFG, s, {now: T0 + 2 * MIN});
+  assert.deepEqual(Object.keys(s.red), [extOf("o/r", 9, "other")], "the refused run's key is gone, the real failure's stays");
+  assert.deepEqual(r.lastSync().rows.map(x => x.ext).sort(), ["ci:github:billing", extOf("o/r", 9, "other")].sort());
+  assert.deepEqual(res.green, ["o/r tests feature-x: GitHub would not start it (billing), not a failure"]);
+  const asked = () => r.ghCalls().filter(a => a[0] === "run" && a[1] === "view" && a.includes("--json")).length, n = asked();
+  r.w.pass(CFG, s, {now: T0 + 4 * MIN});
+  assert.equal(asked(), n, "asked once: neither run is read again");
 });
 
 test("fewer calls: owners listed each pass with pushedAt; a quiet repo is read once an hour, a pushed or red one every pass", t => {

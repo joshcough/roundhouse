@@ -439,14 +439,14 @@
      "group": "working",
      "kind": "working",
      "tone": "green",
-     "line": "Working · active {last-ago}",
+     "line": "Working · last step {last-ago}",
      "step": true
     }
    },
    "group": "working",
    "tone": "green",
    "kind": "working",
-   "text": "Working · active 1m ago"
+   "text": "Working · last step 1m ago"
   },
   {
    "what": "working, a step 20 s ago",
@@ -465,14 +465,14 @@
      "group": "working",
      "kind": "working",
      "tone": "green",
-     "line": "Working · active {last-ago}",
+     "line": "Working · last step {last-ago}",
      "step": true
     }
    },
    "group": "working",
    "tone": "green",
    "kind": "working",
-   "text": "Working · active just now"
+   "text": "Working · last step just now"
   },
   {
    "what": "hand-made, no events",
@@ -521,14 +521,14 @@
      "group": "working",
      "kind": "waiting",
      "tone": "green",
-     "line": "Waiting on its own tests or background work · active {last-ago}",
+     "line": "Waiting on its own tests or background work · last step {last-ago}",
      "step": false
     }
    },
    "group": "working",
    "tone": "green",
    "kind": "waiting",
-   "text": "Waiting on its own tests or background work · active 8m ago"
+   "text": "Waiting on its own tests or background work · last step 8m ago"
   },
   {
    "what": "held back",
@@ -1103,7 +1103,7 @@
      "group": "working",
      "kind": "working",
      "tone": "green",
-     "line": "Working · active {last-ago}"
+     "line": "Working · last step {last-ago}"
     }
    },
    "group": "working",

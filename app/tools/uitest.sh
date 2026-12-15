@@ -4,19 +4,22 @@
 #   tools/uitest.sh <Class>[/<test>]   one class or test
 #   SIM=<udid> tools/uitest.sh         another simulator (default: a booted iPhone, else the first available one; tools/pick-sim.sh)
 # Screenshots are XCTest attachments in the printed .xcresult.
+# Signed ad hoc (to-do #544): an unsigned simulator app gets -34018 from the Keychain, so profiles and a seeded relay
+# pairing (Seed.pairing) would last only in memory.
 set -eo pipefail
 cd "$(dirname "$0")/../App"
 source ../tools/pick-sim.sh   # sets SIM and prints the simulator it chose
 DD="${DERIVED:-build/uitest}"
 ONLY="RoundhouseChatUITests${1:+/$1}"
 [ -f Sources/Secrets.swift ] || printf 'enum Secrets {\n    static let bridgeURL: String? = nil\n}\n' > Sources/Secrets.swift
+../tools/bridgechat-sync.sh --ensure   # a branch's swift/ or board changes are vendored by main's CI only after the merge
 xcodegen generate >/dev/null
 xcrun simctl boot "$SIM" 2>/dev/null || true
 # Exit status (code review of #2006: this used to be 0 whatever happened): non-zero when the build fails, a test fails,
 # or no test ran (a misspelt class). The full logs stay in $DD.
 mkdir -p "$DD"; LOGS="$(cd "$DD" && pwd)"
 if ! nice -n 10 xcodebuild -project RoundhouseChat.xcodeproj -scheme RoundhouseChat -destination "id=$SIM" -derivedDataPath "$DD" \
-  build-for-testing CODE_SIGNING_ALLOWED=NO >"$LOGS/build.log" 2>&1; then
+  build-for-testing CODE_SIGN_IDENTITY=- CODE_SIGN_STYLE=Manual DEVELOPMENT_TEAM= >"$LOGS/build.log" 2>&1; then
   grep -E "error:" "$LOGS/build.log" | head -40 || true
   echo "TEST BUILD FAILED (log: $LOGS/build.log)"; exit 1
 fi

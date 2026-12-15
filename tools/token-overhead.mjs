@@ -24,7 +24,7 @@ import {reportTemplate} from "./report-result.mjs";
 
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..");
 const HOOK = path.join(ROOT, "tools/bridge-hook.mjs");
-const SKILL = path.join(ROOT, "claude/skills/coordinator/SKILL.md");
+const SKILL = process.env.TOKEN_SKILL || path.join(ROOT, "claude/skills/coordinator/SKILL.md"); // TOKEN_SKILL=<file> measures an installed copy
 const CONFIG = path.join(ROOT, "claude/templates/coordinator.generic.md");
 
 // Characters per token for this kind of text (English prose with code spans) on current Claude models, measured from

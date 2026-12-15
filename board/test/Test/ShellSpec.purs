@@ -7,7 +7,7 @@ module Test.ShellSpec where
 import Prelude
 
 import Bridge.Types.BridgeSettings (BridgeSettings, decodeBridgeSettings)
-import Bridge.Types.Shell (Shell, adminMessage, browserShell, chipName, closedMessage, decodeAdminEvent, decodeShellEvent, helloMessage, prefMessage, profileMessage, profilePushMessage, validPairing, validUrl)
+import Bridge.Types.Shell (Shell, adminMessage, browserShell, chipName, closedMessage, decodeAdminEvent, decodeShellEvent, helloMessage, prefMessage, profileMessage, profilePushMessage, profileRoadMessage, validPairing, validUrl)
 import Component.Settings (SettingsView, profileChip, sections, sheet)
 import Data.Argonaut.Core (fromBoolean, stringify)
 import Data.Array (elem, length)
@@ -21,9 +21,10 @@ appEvent :: String
 appEvent =
   """{"kind": "shell", "active": "A", "admin": true, "note": "",
      "profiles": [
-       {"id": "A", "name": "Work", "kind": "relay", "summary": "Relay · relay.example", "url": "", "hasToken": false, "paired": true, "push": true},
+       {"id": "A", "name": "Work", "kind": "relay", "summary": "Relay · relay.example", "url": "", "hasToken": false, "paired": true, "push": true, "road": "relay"},
        {"id": "B", "name": "Home", "kind": "direct", "summary": "Direct · home.tail.ts.net", "url": "https://home.tail.ts.net:8787", "hasToken": true, "paired": false, "push": false}],
-     "prefs": [{"key": "notifications", "label": "Notifications", "help": "Claude's notes.", "on": true, "status": "On"}]}"""
+     "prefs": [{"key": "notifications", "label": "Notifications", "help": "Claude's notes.", "on": true, "status": "On"},
+               {"key": "dictationLocal", "label": "Dictation never leaves this iPhone", "help": "", "on": false, "status": ""}]}"""
 
 appShell :: Shell
 appShell = fromMaybe browserShell (parse appEvent >>= decodeShellEvent)
@@ -32,7 +33,7 @@ bridgeSample :: Maybe BridgeSettings
 bridgeSample = parse """{"settings": [{"key": "phoneRelay", "label": "Approve", "help": "", "type": "bool", "value": true, "source": "file", "pinned": false, "live": true, "running": true, "pending": false}], "readOnly": [], "restartNeeded": false, "restart": {"supervised": true}}""" >>= decodeBridgeSettings
 
 view :: Shell -> Boolean -> SettingsView
-view shell native = { phone: Nothing, phoneQr: Nothing, phoneError: Nothing, open: true, bridge: bridgeSample, bridgeError: Nothing, bridgeUrl: Nothing, restarting: false, native, now: 0.0, shell, profileForm: Nothing, removing: Nothing }
+view shell native = { phone: Nothing, phoneQr: Nothing, phoneError: Nothing, open: true, bridge: bridgeSample, bridgeError: Nothing, bridgeUrl: Nothing, restarting: false, native, now: 0.0, shell, profileForm: Nothing, removing: Nothing, watchers: Nothing, watchersError: Nothing }
 
 has :: String -> Array String -> Boolean
 has = elem
@@ -48,9 +49,25 @@ spec = describe "Settings: Profiles and This device (to-do #352)" do
     (parse """{"kind": "shell", "active": "A", "profiles": []}""" >>= decodeShellEvent) `shouldEqual` Nothing
     (parse """{"kind": "admin", "error": "Not saved.", "restarting": false}""" >>= decodeAdminEvent) `shouldEqual` Just { error: Just "Not saved.", restarting: false }
     (parse """{"kind": "admin", "error": null, "restarting": true}""" >>= decodeAdminEvent) `shouldEqual` Just { error: Nothing, restarting: true }
-  it "Profiles comes first, This device only in the app" do
-    map _.id (sections (view browserShell false)) `shouldEqual` [ "profiles", "phone", "bridge" ]
-    map _.id (sections (view appShell true)) `shouldEqual` [ "profiles", "phone", "bridge", "device" ]
+  it "to-do #544: Connection first, Advanced (the bridge) last; Notifications and Dictation only in the app" do
+    map _.id (sections (view browserShell false)) `shouldEqual` [ "connection", "phone", "watchers", "bridge" ]
+    map _.id (sections (view appShell true)) `shouldEqual` [ "connection", "notifications", "phone", "dictation", "watchers", "bridge" ]
+    map _.title (sections (view appShell true)) `shouldEqual` [ "Connection", "Notifications", "Devices", "Dictation", "Watchers", "Advanced: this Mac's bridge" ]
+  it "to-do #544: a relay-paired live profile with no address shows its road and Add this Mac's address; Edit takes an address" do
+    let f = settingsFacts (sheet (view appShell true))
+    has "testid=board.profileRoad" f `shouldEqual` true
+    has "text=Automatic" f `shouldEqual` true
+    has "text=Relay only" f `shouldEqual` true
+    has "testid=board.profileAddAddress" f `shouldEqual` true
+    has "text=Add this Mac's address" f `shouldEqual` true
+    let r = settingsFacts (sheet ((view appShell true) { profileForm = Just { mode: "edit", id: "A", name: "Work", url: "", token: Nothing, pairing: "" } }))
+    has "testid=board.profileUrl" r `shouldEqual` true
+    has "testid=board.profileToken" r `shouldEqual` true
+    has "text=Pair again (scan QR)" r `shouldEqual` true
+    has "testid=board.profileAddAddress" r `shouldEqual` false
+    let b = settingsFacts (sheet (view browserShell false))
+    has "testid=board.profileRoad" b `shouldEqual` false
+    stringify (profileRoadMessage "A" "auto") `shouldEqual` "{\"v\":1,\"op\":\"profile\",\"action\":\"road\",\"id\":\"A\",\"road\":\"auto\"}"
   it "a browser: This Mac, live, and no Add (says where to add one)" do
     let f = settingsFacts (sheet (view browserShell false))
     has "testid=board.profile.This Mac" f `shouldEqual` true
@@ -73,7 +90,6 @@ spec = describe "Settings: Profiles and This device (to-do #352)" do
     has "testid=board.profileUrl" e `shouldEqual` true
     let r = settingsFacts (sheet ((view appShell true) { profileForm = Just { mode: "edit", id: "A", name: "Work", url: "", token: Nothing, pairing: "" } }))
     has "text=Pair again (scan QR)" r `shouldEqual` true
-    has "testid=board.profileUrl" r `shouldEqual` false
   it "a browser's own shell (to-do #351): This Mac and its paired bridges; Add pastes the pairing text; no Edit or Delete on This Mac" do
     let
       ev =

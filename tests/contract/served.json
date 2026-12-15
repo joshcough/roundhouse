@@ -1938,7 +1938,17 @@
    "finished": 15,
    "counts": {
     "finished": 13,
-    "finishedAll": 14
+    "finishedAll": 14,
+    "finishedToday": 6,
+    "now": {
+     "agents": 14,
+     "queued": 1,
+     "needsYou": 7,
+     "jobsOwn": 2,
+     "jobsUnder": 0,
+     "services": 0,
+     "servicesDown": 0
+    }
    }
   },
   "expect": {
@@ -2235,7 +2245,17 @@
    ],
    "counts": {
     "finished": 13,
-    "finishedAll": 14
+    "finishedAll": 14,
+    "finishedToday": 6,
+    "now": {
+     "agents": 14,
+     "queued": 1,
+     "needsYou": 7,
+     "jobsOwn": 2,
+     "jobsUnder": 0,
+     "services": 0,
+     "servicesDown": 0
+    }
    }
   }
  },

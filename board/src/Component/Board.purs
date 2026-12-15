@@ -27,7 +27,7 @@ import Component.CardsHelpers (Pick, armCards, armed, answers, answersOnTap, emp
 import Component.ImagesHelpers (imagePlan, maxImages)
 import Data.Map (Map)
 import Data.Map as M
-import Bridge.Types.Agent (Agent, decodeAgentsPage, finishTime)
+import Bridge.Types.Agent (Agent, AgentCounts, decodeAgentsPage, finishTime)
 import Bridge.Types.Change (Change, decodeChangesPage)
 import Bridge.Types.Graph (Graph, Node, decodeGraph)
 import Bridge.Types.Jira (decodeJiraPage)
@@ -148,7 +148,7 @@ type State =
   , agents :: { last :: Int, agents :: Array Agent }
   , agentsLoaded :: Boolean
   , finished :: Maybe Int
-  , finishedCounts :: Maybe { finished :: Int, finishedAll :: Int }
+  , finishedCounts :: Maybe AgentCounts
   , todoCounts :: Maybe TodoCounts
   , agentsTab :: String
   , showSystem :: Boolean -- the Work lane's ⋯ "Show system jobs" (board.systemJobs, per device); off: hidden
@@ -848,7 +848,7 @@ refsOf :: State -> RefCtx
 refsOf s = refCtx s.todosLoaded s.todos s.changesLoaded s.changes
 
 agentsProps :: State -> AgentsPanel.Props
-agentsProps s = { refs: refsOf s, agents: workRows s.showSystem s.agents.agents, work: s.work { reveal = s.work.reveal && not (null (hiddenRows s.work (workRows s.showSystem s.agents.agents))) }, tab: s.agentsTab, finished: finishedOf s, olderMore: s.olderMore, now: s.now, tz: s.tz, filter: if s.tab == Agents then s.filter else "", search: s.finishedSearch, cursor: s.cursor, flash: s.flash, loaded: s.agentsLoaded, open: s.openAgents, images: s.images, zoomed: s.zoomed, changes: s.changes, todos: s.todos, wrongAsk: s.wrongAsk, wrongSending: s.wrongSending, wrongNote: s.wrongNote }
+agentsProps s = { refs: refsOf s, agents: workRows s.showSystem s.agents.agents, work: s.work { reveal = s.work.reveal && not (null (hiddenRows s.work (workRows s.showSystem s.agents.agents))) }, tab: s.agentsTab, finished: finishedOf s, counts: s.finishedCounts, olderMore: s.olderMore, now: s.now, tz: s.tz, filter: if s.tab == Agents then s.filter else "", search: s.finishedSearch, cursor: s.cursor, flash: s.flash, loaded: s.agentsLoaded, open: s.openAgents, images: s.images, zoomed: s.zoomed, changes: s.changes, todos: s.todos, wrongAsk: s.wrongAsk, wrongSending: s.wrongSending, wrongNote: s.wrongNote }
 
 -- | The Finished tab's number: the bridge's count (without system jobs unless they are shown), else an older bridge's total.
 finishedOf :: State -> Maybe Int

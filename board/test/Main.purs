@@ -9,6 +9,7 @@ import Test.PhoneSpec as Phone
 import Test.BridgeSettingsSpec as BridgeSettings
 import Test.ShellSpec as Shell
 import Test.WorkFilterSpec as WorkFilter
+import Test.WorkCountsSpec as WorkCounts
 import Test.FinishedSearchSpec as FinishedSearch
 import Test.Batch2Spec as Batch2
 import Test.NoticeSpec as Notice
@@ -78,6 +79,7 @@ main = runSpecAndExitProcess [ consoleReporter ] do
   BridgeSettings.spec
   Shell.spec
   WorkFilter.spec
+  WorkCounts.spec
   FinishedSearch.spec
   Reactions.spec
   Lanes.spec

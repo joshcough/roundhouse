@@ -80,7 +80,16 @@ type AgentMessage = { fromMain :: Boolean, text :: String, at :: Maybe Number }
 
 -- | counts (bridge/agents.mjs agentsCounts): the Finished tab's number without system jobs (`finished`) and with them
 -- | (`finishedAll`), as the bridge counted them. Nothing from an older bridge.
-type AgentsPage = { last :: Int, agents :: Many Agent, finished :: Maybe Int, more :: Boolean, counts :: Maybe { finished :: Int, finishedAll :: Int } }
+-- | `finishedToday` (top-level agents that finished since the bridge's midnight) and `now` are newer: Nothing from a
+-- | bridge without them.
+type AgentCounts = { finished :: Int, finishedAll :: Int, finishedToday :: Maybe Int, now :: Maybe NowCounts }
+
+-- | The Work tab's headline and pills as the bridge counted them (agentsCounts `now`), so the board, the app and the
+-- | queue print the same numbers: live top-level workers, workers not started, rows of any kind under Needs a look, jobs
+-- | no listed agent started, jobs drawn under their agent, services, services that are down.
+type NowCounts = { agents :: Int, queued :: Int, needsYou :: Int, jobsOwn :: Int, jobsUnder :: Int, services :: Int, servicesDown :: Int }
+
+type AgentsPage = { last :: Int, agents :: Many Agent, finished :: Maybe Int, more :: Boolean, counts :: Maybe AgentCounts }
 
 -- | A row the bridge sent no `show` for: placed by its state, but its sentence is "Unknown state", never one of the
 -- | board's own (to-do #195; the bridge always sends one). web/agents.js aiAgentFallbackShow and the app's fallbackShow
@@ -185,7 +194,9 @@ decodeMessage j = do
 decodeAgentsPage :: Json -> Maybe AgentsPage
 decodeAgentsPage j = do
   o <- obj j
-  pure { last: intOr 0 o "last", agents: many decodeAgent (arr o "agents"), finished: int o "finished", more: fromMaybe false (bool o "more"), counts: field o "counts" >>= obj >>= \c -> { finished: _, finishedAll: _ } <$> int c "finished" <*> int c "finishedAll" }
+  pure { last: intOr 0 o "last", agents: many decodeAgent (arr o "agents"), finished: int o "finished", more: fromMaybe false (bool o "more"), counts: field o "counts" >>= obj >>= \c -> { finished: _, finishedAll: _, finishedToday: int c "finishedToday", now: field c "now" >>= obj >>= nowCounts } <$> int c "finished" <*> int c "finishedAll" }
+  where
+  nowCounts n = { agents: _, queued: _, needsYou: _, jobsOwn: _, jobsUnder: _, services: _, servicesDown: _ } <$> int n "agents" <*> int n "queued" <*> int n "needsYou" <*> int n "jobsOwn" <*> int n "jobsUnder" <*> int n "services" <*> int n "servicesDown"
 
 finishTime :: Agent -> Number
 finishTime a = fromMaybe (fromMaybe a.startedAt a.endedAt) a.finishedAt

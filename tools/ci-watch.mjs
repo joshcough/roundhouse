@@ -31,7 +31,8 @@
 //      <workflow> on <branch> (PR #n)", with the failed jobs, the first error lines (unless "errorLines": false), the run's
 //      link and the steps. A repeat updates the row in place (wakes nobody); a key that left the set ticks its row.
 //      A run GitHub would not start for billing ("recent account payments have failed" / "spending limit") is not a
-//      failure: ONE For You row ci:github:billing, ticked when a run executes again.
+//      failure: ONE For You row ci:github:billing, ticked when a run executes again. While the Actions minutes watcher
+//      is on (tools/watch-minutes.mjs) that row is its: it reads the blocks from this state file, and this one is not sent.
 // A repo whose gh call fails keeps its state and is skipped for 5, 10, 20 ... up to 120 minutes. GitHub's rate limit
 // stops the whole pass: "GitHub rate limit; next try at <time>", and no call until then.
 // Exit 0 when every repo was read and the bridge took the rows, 1 otherwise (the last stderr line is the Watchers line's
@@ -332,7 +333,7 @@ export function makeWatcher({gh = ["gh"], bridge = ["node", path.join(HERE, "bri
 
   // One pass. opts.only: these repos only; opts.since: their first-read time (the proof: replay one known failure).
   // Answers {ok, filed, green, skipped, error?, parts: [sync files sent]}.
-  function pass(cfg, state, {now = Date.now(), only = null, since = null} = {}) {
+  function pass(cfg, state, {now = Date.now(), only = null, since = null, billingRow = true} = {}) {
     const res = {ok: true, filed: [], green: [], skipped: [], parts: []};
     if (!only && state.rateUntil && now < state.rateUntil) { res.ok = false; res.error = "GitHub rate limit; next try at " + hhmm(state.rateUntil); return res; }
     const merger = (() => { try { return mergerBranches(liveFile); } catch (e) { warn("ci-watch: live records: " + e.message); return {}; } })();
@@ -360,7 +361,7 @@ export function makeWatcher({gh = ["gh"], bridge = ["node", path.join(HERE, "bri
     for (const r of leaving) { for (const [ext, k] of Object.entries(state.red)) if (k.repo === r) delete state.red[ext]; delete state.billing[r]; }
     const rows = Object.values(state.red).map(k => k.row).filter(Boolean);
     const billed = Object.keys(state.billing).sort();
-    if (billed.length) rows.push(ciBillingRow(billed, new Date(now)));
+    if (billed.length && billingRow) rows.push(ciBillingRow(billed, new Date(now))); // the minutes watcher's row says it instead while it is on
     const known = Object.keys(state.repos).filter(r => state.repos[r].checkedAt);
     const parts = syncParts([...known, ...rows.map(r => r.repo)], rows);
     for (const p of parts) {
@@ -416,11 +417,11 @@ async function main(argv) {
   const env = process.env, byBridge = env.WATCHER_BY_BRIDGE === "1";
   const dir = !opt.config || !opt.stateFile ? stateDir(env) : null;
   const stFile = opt.stateFile || path.join(dir, "ci-watch-state.json");
-  let cfg;
+  let cfg, minutesOn = false;
   if (opt.config) cfg = readConfig(opt.config);
   else {
     const all = watchersConfigLoad(dir);
-    cfg = all.ci;
+    cfg = all.ci; minutesOn = all.minutes.on;
     if (!byBridge && cfg.on && !opt.repos.length) { console.log("ci-watch: the bridge runs this watcher now (Settings > Watchers); this launch agent can be unloaded"); return 0; }
     if (!cfg.on && !opt.repos.length && !byBridge) { console.error(`ci-watch: "CI failures" is off (the board's Settings > Watchers); nothing watched`); return 1; }
   }
@@ -428,7 +429,7 @@ async function main(argv) {
   const problems = [], warn = m => { problems.push(m); console.error(m); };
   const w = makeWatcher({gh: opt.gh || (env.CI_WATCH_GH ? words(env.CI_WATCH_GH) : ["gh"]), bridge: opt.bridge || (env.CI_WATCH_BRIDGE ? words(env.CI_WATCH_BRIDGE) : undefined), dryRun: !!opt.dryRun, warn});
   const state = loadState(stFile);
-  const res = w.pass(cfg, state, {only: opt.repos.length ? opt.repos : null, since: opt.since == null ? null : opt.since});
+  const res = w.pass(cfg, state, {only: opt.repos.length ? opt.repos : null, since: opt.since == null ? null : opt.since, billingRow: !minutesOn});
   if (!opt.dryRun) saveState(stFile, state);
   const error = res.ok ? "" : mask(String(res.error || problems[0] || "a repo could not be read")).replace(/^ci-watch: /, "");
   if (!opt.repos.length && !byBridge) w.beat(error); // a --repo replay is a proof run, not a pass; the bridge records its own runs

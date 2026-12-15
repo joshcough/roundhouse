@@ -744,6 +744,24 @@ function prioritySet(box, t, body, mine) {
 // Ticks open row t (a hand tick, or settle's auto tick with `by` {doneBy, doneNote, outcome?}); the oldest ticks go past
 // 200. Done question rows have their own cap (TODO_QUESTION_DONE_MAX), so closed questions never push his own done rows out.
 // Catch up: unseen unless he did it (no `by`: his hand tick; outcome "answered": his answer).
+// A watcher's row (bridge/watchers.mjs onRows) whose condition is gone: ticked by the bridge, "Auto-closed" in Catch up.
+// Answers whether it ticked (an absent or done row is left alone).
+export function todoAutoTick(box, id, note, now = Date.now()) {
+  const t = box.todos.find(x => x.id === id);
+  if (!t || t.done) return false;
+  todoTick(box, t, now, {doneBy: "auto", doneNote: note});
+  return true;
+}
+// A watcher's row that is still true: its new title and detail (an open row only). Answers whether it changed.
+export function todoRefresh(box, id, title, detail) {
+  const t = box.todos.find(x => x.id === id);
+  if (!t || t.done) return false;
+  const ti = String(title).replace(/\s+/g, " ").trim().slice(0, TODO_TITLE_MAX), d = String(detail || "");
+  if (!ti || (t.title === ti && (t.detail || "") === d)) return false;
+  t.title = ti; if (d) t.detail = d; else delete t.detail;
+  t.rev = ++box.last;
+  return true;
+}
 function todoTick(box, t, now, by = null) {
   t.done = true;
   t.doneAt = now;

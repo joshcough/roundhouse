@@ -8,16 +8,10 @@ public struct BridgeSettingsInfo: Equatable {
         public let key: String
         public let label: String
         public let help: String          // one line of what it does for him (the bridge's words, the board shows the same)
-        public let kind: String          // "bool", "url" or "seconds" (to-do #517)
+        public let kind: String          // "bool" or "url"
         public let on: Bool
         public let text: String          // a url: the address in effect (ntfy.sh when none is saved)
         public let raw: String           // a url: what is saved ("" for none)
-        public var seconds: Int = 0      // a seconds setting: its value
-        public var choices: [Int] = []   // a seconds setting: what to offer (the value in effect is added when not among them)
-        /// The choices with the value in effect among them, in order (the board's secondsChoices).
-        public var secondsChoices: [Int] { choices.contains(seconds) ? choices : (choices + [seconds]).sorted() }
-        /// How a choice reads: 0 is "At once", the rest "10 s" (the board's secondsText).
-        public static func secondsText(_ n: Int) -> String { n == 0 ? "At once" : "\(n) s" }
         public let source: String        // flag | file | env | default
         public let from: String          // where the value came from, in his words (shown only under "The rest")
         public let pinned: Bool
@@ -57,13 +51,8 @@ public struct BridgeSettingsInfo: Equatable {
         let settings: [Setting] = list.compactMap { s in
             guard let key = s["key"] as? String, let label = s["label"] as? String, let kind = s["type"] as? String else { return nil }
             let raw = s["value"] as? String ?? "", source = s["source"] as? String ?? ""
-            var x = Setting(key: key, label: label, help: s["help"] as? String ?? "", kind: kind, on: s["value"] as? Bool ?? false, text: s["shown"] as? String ?? raw, raw: raw,
-                            source: source, from: s["from"] as? String ?? Setting.fromText(source), pinned: s["pinned"] as? Bool ?? false, live: s["live"] as? Bool ?? false, pending: s["pending"] as? Bool ?? false)
-            if kind == "seconds" {
-                x.seconds = (s["value"] as? NSNumber)?.intValue ?? 0
-                x.choices = (s["choices"] as? [NSNumber] ?? []).map(\.intValue)
-            }
-            return x
+            return Setting(key: key, label: label, help: s["help"] as? String ?? "", kind: kind, on: s["value"] as? Bool ?? false, text: s["shown"] as? String ?? raw, raw: raw,
+                           source: source, from: s["from"] as? String ?? Setting.fromText(source), pinned: s["pinned"] as? Bool ?? false, live: s["live"] as? Bool ?? false, pending: s["pending"] as? Bool ?? false)
         }
         let ro = (o["readOnly"] as? [[String: Any]] ?? []).compactMap { r -> (label: String, value: String)? in
             guard let l = r["label"] as? String, let v = r["value"] as? String else { return nil }
@@ -227,12 +216,6 @@ public struct BridgeAdminView: View {
                 }))
                 .disabled(s.pinned || model.busy || model.restarting)
                 .accessibilityIdentifier(BridgeChatID.bridgeAdminToggle(s.key))
-            } else if s.kind == "seconds" {
-                Picker(s.label, selection: Binding(get: { s.seconds }, set: { v in Task { await model.set(s.key, v) } })) {
-                    ForEach(s.secondsChoices, id: \.self) { n in Text(BridgeSettingsInfo.Setting.secondsText(n)).tag(n) }
-                }
-                .disabled(s.pinned || model.busy || model.restarting)
-                .accessibilityIdentifier(BridgeChatID.bridgeAdminSeconds(s.key))
             } else {
                 Text(s.label)
                 HStack {

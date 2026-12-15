@@ -11,7 +11,6 @@ public enum BridgeChatID {
     public static let bridgeAdminURL = "settings.bridge.url"
     public static let bridgeAdminConfirmOff = "settings.bridge.confirmOff"
     public static func bridgeAdminToggle(_ key: String) -> String { "settings.bridge.toggle." + key }
-    public static func bridgeAdminSeconds(_ key: String) -> String { "settings.bridge.seconds." + key }
     public static func bridgeAdminForget(_ id: String) -> String { "settings.bridge.forget." + id }
     public static let bridgeAdminForgetConfirm = "settings.bridge.forgetConfirm"
     /// Settings, Profiles (ProfilesView, to-do #307): a row per profile (value `live` on the live one), Add, the add form.

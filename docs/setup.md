@@ -340,6 +340,21 @@ node tools/live-merge.mjs [<repo>...] [--recorded] [--every 120]   # background 
   `~/Library/Logs/roundhouse-catch-up/`. Run live-merge's launch agent with `ProcessType` Standard and `Nice` 15, never
   `ProcessType` Background: that throttles the suite until its timing tests fail, so a catch-up there refuses to run it.
   Anything else (no network, a generator, a refused push) is tried again 30 minutes later.
+- A branch `--build` skips for a conflict catches up by itself (to-do #563). Each squash-merge to main makes a branch
+  still in `live` that carried the merged branch's commits (one stacked on it) conflict; it used to drop out of `live`
+  until someone merged main into it by hand. Now `live.sh --build` (and live-merge's rebuild after a merge) starts
+  `tools/live-catchup.mjs` in the background for every branch it skipped that way (output in
+  `.git/live/catchup-logs/runner.log`). In a throwaway worktree it merges `origin/main` into the branch (a merge commit
+  on its head, never a rebase) and settles only what is mechanical: the changelog (both sides), the generated files
+  (rebuilt: the board build and its stamp, the vendored copies) and add-only conflicts, where both sides only added
+  lines at the same place and kept every base line (two entries at the end of one list: both kept, a line both added
+  once). It runs the fast tier on the merge, pushes it (a fast-forward, never `--force`) and re-lands it with `--try`
+  (the record keeps the worker's worktree and step; the full suite runs behind), then rebuilds `live`. A real code
+  conflict, a conflict with another branch in `live` (the branch already has main), or a fast tier that fails pushes
+  nothing and adds one for-claude to-do whose detail names the branch, the files and the PR. Limits: a head is tried
+  once (never in a loop); a try that failed for no reason of the code is tried again after 30 minutes, at most 3 times;
+  at most 6 catch-ups an hour per repo; one run at a time (`.git/live/catchup.lock`; state in
+  `.git/live/catchup.json`). `LIVE_AUTO_CATCHUP=0` turns it off. The worker's own worktree is left behind origin.
 - No check will ever run (none reported 15 minutes after the pass, or every failed check is a job GitHub never started,
   as when Actions is blocked by billing): it merges on the local tests only when the base branch has no required checks
   (rulesets and branch protection both read; a private repo whose plan has neither counts as none), and says so in a

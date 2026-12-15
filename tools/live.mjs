@@ -15,6 +15,9 @@
 // --build: fetch origin; start from origin/main; for each record, oldest first, ask gh for the branch's PR: merged or closed
 // drops the record (main has it, or it is gone); open with that head sha merges it in (git merge-tree, no working tree
 // touched); any other head, no PR, or a conflict skips it and says why. Then refs/heads/live points at the result.
+// A branch skipped for a conflict is caught up with origin/main in the background (to-do #563, tools/live-catchup.mjs):
+// merged, generated files rebuilt, mechanical conflicts settled, pushed and re-landed with --try; a real conflict gets
+// one for-claude to-do. LIVE_AUTO_CATCHUP=0 turns that off.
 // --build never touches a checkout (to-do #405): no checkout, no reset, no index; HEAD, the index and the files of every
 // worktree of the repo are left as they were (a person's main checkout included), and it refuses while any worktree has
 // `live` checked out. Only refs/heads/live (and origin's remote-tracking refs, by the fetch) move.
@@ -30,6 +33,7 @@ import {resolveBridge} from "./bridge-target.mjs";
 import {fastTier, fastFile} from "./live-fast.mjs";
 import {spawnSuite} from "./live-suite.mjs";
 import {acquireLock} from "./file-lock.mjs";
+import {spawnAutoCatchUp} from "./live-catchup.mjs";
 
 const run = (cmd, args, cwd) => {
   const r = spawnSync(cmd, args, {cwd, encoding: "utf8"});
@@ -168,8 +172,16 @@ export function prOf(repo, branch) {
   try { return JSON.parse(r.out); } catch { return {error: "gh gave no JSON"}; }
 }
 
+// onConflict(skipped) (to-do #563): called after the build, outside the lock, with the branches skipped for a conflict
+// ({branch, why, files, pr}); tools/live.sh --build and live-merge pass spawnAutoCatchUp (tools/live-catchup.mjs), which
+// catches them up with origin/main in the background. Its answer is returned as r.catchUp.
 export function liveBuild(repo, opts = {}) {
-  return withLiveLock(repo, "--build", () => buildLive(repo, opts), {log: opts.log});
+  const r = withLiveLock(repo, "--build", () => buildLive(repo, opts), {log: opts.log});
+  const conflicted = r.skipped.filter(x => x.files);
+  if (conflicted.length && typeof opts.onConflict === "function") {
+    try { r.catchUp = opts.onConflict(conflicted); } catch (e) { (opts.log || (() => {}))(`could not start the catch-up of ${conflicted.map(x => x.branch).join(", ")}: ${e.message}`); }
+  }
+  return r;
 }
 function buildLive(repo, {fetch = true, base = "origin/main", log = () => {}} = {}) {
   if (fetch) must(git(repo, "fetch", "-q", "origin"), "git fetch origin");
@@ -180,7 +192,7 @@ function buildLive(repo, {fetch = true, base = "origin/main", log = () => {}} = 
   const merged = [], skipped = [], dropped = [];
   for (const rec of recordList(repo)) {
     const pr = prOf(repo, rec.branch);
-    const say = (list, why) => { list.push({branch: rec.branch, why, ...(rec.state === "trying" ? {trying: true} : {})}); log(`${list === merged ? "merged" : list === dropped ? "dropped" : "skipped"} ${rec.branch}${rec.state === "trying" ? " (trying)" : ""}: ${why}`); };
+    const say = (list, why, extra = {}) => { list.push({branch: rec.branch, why, ...(rec.state === "trying" ? {trying: true} : {}), ...extra}); log(`${list === merged ? "merged" : list === dropped ? "dropped" : "skipped"} ${rec.branch}${rec.state === "trying" ? " (trying)" : ""}: ${why}`); };
     if (pr.error) { say(skipped, "no open PR (" + pr.error + ")"); continue; }
     if (pr.state === "MERGED" || pr.state === "CLOSED") { liveDrop(repo, rec.branch); say(dropped, `PR #${pr.number} ${pr.state.toLowerCase()}`); continue; }
     if (pr.headRefOid !== rec.sha) { say(skipped, `PR #${pr.number} head is ${String(pr.headRefOid).slice(0, 9)}, tests passed on ${rec.sha.slice(0, 9)}: run the tests and --passed again`); continue; }
@@ -193,8 +205,8 @@ function buildLive(repo, {fetch = true, base = "origin/main", log = () => {}} = 
       // the generated files rebuilt from the merged sources (tools/live-regen.mjs). Any other conflict skips the branch.
       const files = m.out.split("\n").slice(1).filter(Boolean);
       const r = files.length ? resolveMerge(repo, cur, rec.sha, files, {log}) : {error: "merge failed: " + (m.err || "exit " + m.status)};
-      if (r.conflicts) { say(skipped, "conflicts with what is already in live: " + r.conflicts.join(", ")); continue; }
-      if (r.error) { say(skipped, r.error.startsWith("merge failed") ? r.error : "could not settle " + files.join(", ") + ": " + r.error); continue; }
+      if (r.conflicts) { say(skipped, "conflicts with what is already in live: " + r.conflicts.join(", "), {files: r.conflicts, pr: pr.number}); continue; }
+      if (r.error) { say(skipped, r.error.startsWith("merge failed") ? r.error : "could not settle " + files.join(", ") + ": " + r.error, files.length ? {files, pr: pr.number} : {}); continue; }
       tree = r.tree; note = settledNote(r);
     }
     cur = must(git(repo, "commit-tree", tree, "-p", cur, "-p", rec.sha, "-m", `live: merge ${rec.branch} (PR #${pr.number}) at ${rec.sha.slice(0, 9)}${note ? "\n\n" + note : ""}`), "commit-tree");
@@ -226,7 +238,7 @@ export function main(argv) {
       console.log(liveDrop(repo, pos[0]) ? `dropped ${pos[0]}` : `${pos[0]} was not recorded`);
     } else if (cmd === "--build") {
       if (recordList(repo).length) registerRepo(repo);
-      liveBuild(repo, {fetch: !rest.includes("--no-fetch"), log: s => console.log(s)});
+      liveBuild(repo, {fetch: !rest.includes("--no-fetch"), log: s => console.log(s), onConflict: list => spawnAutoCatchUp(repo, list, {log: s => console.log(s)})});
     } else if (cmd === "--list") {
       if (recordList(repo).length) registerRepo(repo);
       for (const r of recordList(repo)) console.log(`${r.at}  ${r.state === "trying" ? "trying" : "passed"}  ${r.branch}  ${r.sha.slice(0, 9)}${r.worktree ? "  " + r.worktree : ""}${r.step ? "  step " + r.step : ""}`);

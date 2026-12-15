@@ -105,10 +105,11 @@ export function autoCatchUp(repo, branch, {skip = {}, bridge = path.join(HERE, "
       why, "", "Nothing was pushed; the branch is out of live until it is fixed. To fix it:",
       `  git -C <worktree of ${branch}> merge origin/main   # resolve ${files.join(", ")}; npm run build in board/ if the board changed`,
       `  push (no force), then tools/live.sh <repo> --try ${branch} <new sha> --worktree <worktree>, then --build`].join("\n");
-    cli("--todo-add", `${branch} (PR #${pr.number}) is out of live: ${result === "fast-failed" ? "its catch-up with main fails the fast tier" : "it conflicts with " + (result === "conflict-live" ? "another branch in live" : "main")}`.slice(0, 300),
-      "--kind", "for-claude", "--why", why.split("\n")[0].slice(0, 400), "--detail", detail,
-      "--step", `Merge origin/main into ${branch} by hand, resolve ${files.join(", ")}, test, push, and --try it again`,
-      "--done-when", `${branch} is back in live, or PR #${pr.number} is closed`);
+    // the bridge takes --detail or --why/--step/--done-when, not both: the detail carries all of it
+    const added = cli("--todo-add", `${branch} (PR #${pr.number}) is out of live: ${result === "fast-failed" ? "its catch-up with main fails the fast tier" : "it conflicts with " + (result === "conflict-live" ? "another branch in live" : "main")}`.slice(0, 300),
+      "--kind", "for-claude", "--detail", detail + `\n\nDone when: ${branch} is back in live, or PR #${pr.number} is closed.`);
+    // no to-do made: not a result yet, so the head is tried again later (RETRY_WAIT_MS, MAX_TRIES) instead of dropping silently
+    if (!added) { markTry(repo, branch, sha, "failed", {files, why: "the to-do could not be added"}, now); say(`${result}: ${files.join(", ")}; nothing pushed; the to-do could not be added: tried again later`); return {state: "failed", why: "to-do not added", files, pr: pr.number}; }
     markTry(repo, branch, sha, result, {files}, now);
     say(`${result}: ${files.join(", ")}; to-do added; nothing pushed`);
     return {state: result, files, pr: pr.number};

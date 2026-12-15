@@ -153,6 +153,7 @@ test("a real code conflict is never settled: one for-claude to-do naming the bra
   assert.equal(t.length, 1);
   assert.match(t[0][1], /^b \(PR #7\) is out of live: it conflicts with main$/);
   assert.equal(flag(t[0], "--kind"), "for-claude");
+  for (const k of ["--why", "--step", "--done-when"]) assert.ok(!t[0].includes(k), "the bridge takes --detail or " + k + ", not both");
   const detail = flag(t[0], "--detail");
   assert.match(detail, /Branch: b \(head [0-9a-f]{40}\)/);
   assert.match(detail, /PR: #7/);
@@ -220,4 +221,22 @@ test("spawnAutoCatchUp starts one detached run with the branches that are due an
   assert.deepEqual(args.slice(1, 3), [repo, "b"]);
   assert.deepEqual(JSON.parse(args[args.indexOf("--skipped") + 1]), [{branch: "b", files: ["list.txt"], pr: 2}]);
   assert.equal(args[args.indexOf("--bridge") + 1], FAKE_BRIDGE);
+});
+
+test("a to-do the bridge refuses is no result: the head is tried again later instead of dropping silently", () => {
+  const {repo, origin} = world();
+  const b = work(repo, "b", "origin/main", {"list.txt": t => t.replace("- x", "- xb")});
+  work(repo, "m", "origin/main", {"list.txt": t => t.replace("- x", "- xm")});
+  squash(repo, "m");
+  livePassed(repo, "b", b, {now: at(1)});
+  setGh(origin, {b: {number: 4, state: "OPEN"}});
+  const refuse = path.join(BASE, "refusing-bridge.mjs");
+  writeFileSync(refuse, 'console.error("--todo-add: refused"); process.exit(2);');
+  const [r] = autoCatchUpAll(repo, [{branch: "b"}], {...opts, bridge: refuse, now: () => at(0)});
+  assert.equal(r.state, "failed");
+  assert.equal(readState(repo).branches.b.result, "failed");
+  assert.equal(due(readState(repo), "b", b, new Date(at(0).getTime() + RETRY_WAIT_MS)).ok, true);
+  const [again] = autoCatchUpAll(repo, [{branch: "b"}], {...opts, now: () => new Date(at(0).getTime() + RETRY_WAIT_MS)});
+  assert.equal(again.state, "conflict");
+  assert.equal(todos().length, 1);
 });

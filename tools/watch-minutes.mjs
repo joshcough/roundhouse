@@ -11,8 +11,9 @@
 //   2. the CI watcher's billing blocks (<state>/ci-watch-state.json: runs GitHub refused to start for billing) count as
 //      used up too, so the minutes row is the ONE row about it (the CI watcher stops filing its own billing row while this
 //      watcher is on).
-// At or past the threshold (default 80%) or used up: one For You row per owner, ticked when back under (the 1st of the
-// month, or the spending limit raised). Plain Node, no AI; it only reads GitHub.
+// At or past the threshold (default 80%) or used up: one For You row per owner and month (its period, "2026-12": the
+// bridge files it once a month at most, even across restarts, and a row he ticked stays ticked that month; to-do #692),
+// ticked when back under (the 1st of the month, or the spending limit raised). Plain Node, no AI; it only reads GitHub.
 //   node tools/watch-minutes.mjs [--once]   (the bridge runs it; WATCHER_CONFIG {threshold, owners}; WATCH_MINUTES_GH
 //                                            replaces gh, the tests)
 // Its own state: <state>/watch-minutes-state.json {na: {<owner>: {why, at}}}. Exit 0 with one WATCHER-RESULT line;
@@ -101,7 +102,7 @@ export function minutesRow(owner, user, m, threshold, now = new Date()) {
     `2. To keep workflows running past the included minutes, raise the spending limit: ${billing}`,
     `This row ticks itself when the minutes are back under ${threshold}% (the 1st of the month, or the limit raised).`,
   ].join("\n");
-  return {key: "minutes:" + owner.toLowerCase(), title: m.exhausted ? `GitHub Actions minutes are used up (${owner})` : `GitHub Actions minutes at ${pct}% (${owner})`, detail};
+  return {key: "minutes:" + owner.toLowerCase(), period: now.toISOString().slice(0, 7), title: m.exhausted ? `GitHub Actions minutes are used up (${owner})` : `GitHub Actions minutes at ${pct}% (${owner})`, detail};
 }
 
 export function minutesPass({cfg, dir}, {gh = ghRunner(), now = Date.now()} = {}) {

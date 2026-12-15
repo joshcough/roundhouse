@@ -151,6 +151,7 @@ export const WATCHER_ROWS_MAX = 20, WATCHER_NOTE_MAX = 200, WATCHER_ROW_TITLE_MA
 export const WATCHER_RESULT_PREFIX = "WATCHER-RESULT ";
 export const WATCHER_OUT_KEEP = 1024 * 1024; // the tail of a row watcher's stdout kept for its result line (to-do #671: a 64 KB tail could cut a long line)
 const ROW_KEY = /^[A-Za-z0-9][A-Za-z0-9._:@\/-]{0,99}$/;
+const ROW_PERIOD = /^[A-Za-z0-9][A-Za-z0-9._:-]{0,19}$/;
 export const WATCHER_RUN_EVERY_MIN_S = 120, WATCHER_RUN_EVERY_MAX_S = 24 * 3600;
 export const WATCHER_FAILS_ROW = 3; // failed passes in a row → one For You row (ticked by the next good pass)
 export const WATCHER_BACKOFF_MAX_S = 3600;
@@ -166,7 +167,9 @@ const HOST = /^[A-Za-z0-9]([A-Za-z0-9-]{0,62})(\.[A-Za-z0-9]([A-Za-z0-9-]{0,62})
 export const CHANGES_WATCH_MAX = 50, CHANGES_RECENT_MAX = 90;
 function isObj(v) { return !!v && typeof v === "object" && !Array.isArray(v); }
 
-// A row watcher's result, as its last stdout line: {rows: [{key, title, detail?}], note?}. note: one line the Settings part
+// A row watcher's result, as its last stdout line: {rows: [{key, title, detail?, period?}], note?}. period (the minutes
+// watcher's month, "2026-12"): at most one row per key and period, a ticked one stays ticked (bridge/todos.mjs
+// watcherRowsApply). note: one line the Settings part
 // shows under the watcher ("not available for <owner>: ..."), kept until a later result says otherwise.
 export const watcherResultLine = r => WATCHER_RESULT_PREFIX + JSON.stringify(r);
 // The result in a pass's stdout (its last WATCHER-RESULT line), checked; null when there is none or it does not check.
@@ -181,8 +184,9 @@ export function watcherResultParse(out) {
     const title = line(r.title, WATCHER_ROW_TITLE_MAX);
     if (!title) return null;
     const detail = r.detail == null ? "" : String(r.detail).replace(/\r\n?/g, "\n").trim().slice(0, WATCHER_ROW_DETAIL_MAX);
+    if (r.period != null && (typeof r.period !== "string" || !ROW_PERIOD.test(r.period))) return null;
     keys.add(r.key);
-    rows.push({key: r.key, title, ...(detail ? {detail} : {})});
+    rows.push({key: r.key, title, ...(detail ? {detail} : {}), ...(r.period ? {period: r.period} : {})});
   }
   const note = j.note == null ? "" : line(j.note, WATCHER_NOTE_MAX);
   return {rows, ...(note ? {note} : {})};

@@ -85,14 +85,17 @@ test("--drop-built: an old-style PR gets main merged in and main's built files (
   assert.equal(dropBuilt(repo, "x").state, "current", "a second run has nothing to do");
 });
 
-test("--drop-built: a real conflict pushes nothing", () => {
+test("--drop-built: a real conflict is left for a person; only the branch's built files go back to its merge base", () => {
   const {repo, origin} = setup();
   G(repo, "checkout", "-q", "-b", "z"); write(repo, "board/src/a.txt", "z\n"); write(repo, "bridge/board/board.js", "z\n"); commitAll(repo, "z"); G(repo, "push", "-q", "origin", "z");
   G(repo, "checkout", "-q", "main"); write(repo, "board/src/a.txt", "main\n"); commitAll(repo, "m"); G(repo, "push", "-q", "origin", "main");
   const before = G(origin, "rev-parse", "z");
   const r = dropBuilt(repo, "z");
-  assert.equal(r.state, "conflict"); assert.deepEqual(r.files, ["board/src/a.txt"]);
-  assert.equal(G(origin, "rev-parse", "z"), before);
+  assert.equal(r.state, "conflict"); assert.deepEqual(r.files, ["board/src/a.txt"]); assert.equal(r.pushed, true);
+  assert.equal(G(origin, "rev-parse", "z^"), before, "one commit on top, no merge, never forced");
+  assert.equal(G(origin, "show", "z:bridge/board/board.js"), "a1");
+  assert.equal(G(origin, "show", "z:board/src/a.txt"), "z", "the real change is kept");
+  assert.deepEqual(builtChanges(repo, "origin/main", "origin/z").files, []);
 });
 
 // live: a generator whose output gen/out must equal the sources; "fresh" says whether it does.

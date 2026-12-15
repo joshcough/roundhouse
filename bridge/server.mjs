@@ -3136,8 +3136,11 @@ async function workReconcile() {
     const alive = new Map(Object.entries(needs.pids).map(([s, pid]) => [s, pidAlive(pid)]));
     const dirs = claudeDirs(), ends = new Map();
     for (const x of needs.agents || []) { const e = agentTranscriptEnd(dirs, x.session, x.agentId, transcriptPaths); if (e) ends.set(x.id, e); } // an agent's own end (API error, finished)
-    const box = agentsLoad(AGENTS_FILE);
     const busy = await jobsBusy(held, Object.values(needs.pids)).catch(() => new Map());
+    // Loaded only now, after the last await: from here to the save nothing else can write. Loaded before the ps and lsof
+    // of jobsBusy (seconds on a busy Mac), the pass saved a box that old, and every tick or event stored meanwhile was
+    // lost without a word (to-do #819: "2 of 3 steps done", then the step was unticked again).
+    const box = agentsLoad(AGENTS_FILE);
     const r = agentsReconcile(box, {held: o => held && held.has(o) ? held.get(o).held : null, busy: o => busy.has(o) ? busy.get(o) : null, sessionAlive: s => alive.has(s) ? alive.get(s) : null, agentEnd: a => ends.get(a.id) || null}, Date.now());
     if (r.changed) saveAgents(box);
     for (const e of r.ended) console.log(`work reconcile: ${e.id} ended (${e.why})`);

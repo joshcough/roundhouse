@@ -901,6 +901,17 @@ svg.graph { zoom: var(--ts, 1); }
 .bridge-seconds select { background: var(--panel2); color: var(--text); border: 1px solid var(--grid); border-radius: 6px; padding: 3px 6px; font: inherit; }
 .bridge-note { font-size: calc(12px * var(--ts, 1)); margin: 2px 0 0 23px; } /* under the label, not the box */
 .bridge-url ~ .bridge-note, .bridge-seconds ~ .bridge-note { margin-left: 0; }
+/* to-do #836: a choice among the app's rows (where dictation's voice goes): a line that asks, then one block per option.
+   The whole block is the label (44px at least); the picked option's line is in the text colour, the others' dim. */
+.bridge-lead { margin: 0 0 4px; }
+.bridge-setting.bridge-choice { margin: 0; }
+.bridge-choice .bridge-row.bridge-bool { min-height: 44px; padding: 6px 0; box-sizing: border-box; align-content: center; }
+.bridge-choice input[type=radio] { appearance: none; -webkit-appearance: none; width: 18px; height: 18px; box-sizing: border-box; margin: 1px 0 0 1px; border: 2px solid var(--dim); border-radius: 50%; background: none; } /* an empty ring, not the browser's grey disc, which reads as disabled on this floor */
+.bridge-choice input[type=radio]:checked { border-color: var(--accent); background: radial-gradient(circle, var(--accent) 0 4px, transparent 5px); }
+/* the lines are what he reads to choose: #929CC2 (the style guide's lifted dim, 6.6:1 on the floor), not --dim (4.3:1) */
+.bridge-choice-note { grid-column: 2; font-size: calc(13px * var(--ts, 1)); margin: 2px 0 0; color: #929CC2; }
+.bridge-picked .bridge-choice-note { color: var(--text); }
+.bridge-picked.bridge-warn .bridge-choice-note { color: var(--warn); } /* picked, and it cannot work now: the line starts "Not working" */
 .bridge-pending { color: var(--warn); font-weight: 600; } /* a saved change waits for Restart bridge (#312) */
 .bridge-more { margin: 12px 0 0; font-size: calc(13px * var(--ts, 1)); }
 .bridge-more summary { cursor: pointer; color: var(--dim); }

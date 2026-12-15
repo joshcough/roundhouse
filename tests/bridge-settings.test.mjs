@@ -76,11 +76,11 @@ test("the view: a saved relay setting is pending until a restart; the live one n
 test("the words (#312): every setting has a plain label and one help line of what it does; where it came from in his words", () => {
   const v = S.settingsView(S.resolveSettings({flags: {macConfirm: true}, file: {phoneRelay: true}, env: {BRIDGE_PHONE_RELAY_BOARD: "on"}}), {});
   const by = Object.fromEntries(v.map(x => [x.key, x]));
-  assert.equal(by.phoneRelay.label, "Approve Claude's requests from my device");
-  assert.equal(by.phoneRelayBoard.label, "Use the whole app from my device (through the relay)");
-  assert.equal(by.phoneRelayUrl.label, "Relay server");
-  assert.match(by.phoneRelayUrl.help, /You won't need to change this/);
-  assert.equal(by.macConfirm.label, "Approve requests on this board (a Mac pop-up double-checks each one)");
+  assert.equal(by.phoneRelay.label, "Approve Claude's requests from your iPhone or iPad");
+  assert.equal(by.phoneRelayBoard.label, "Use chat, to-dos and notes away from home");
+  assert.equal(by.phoneRelayUrl.label, "Relay address");
+  assert.match(by.phoneRelayUrl.help, /enough for approving requests/);
+  assert.equal(by.macConfirm.label, "Approve requests on the board");
   for (const x of v) {
     assert.ok(x.help && x.help.length < 160, x.key + ": one short help line");
     assert.doesNotMatch(x.label + " " + x.help, /settings file|launch agent|--|BRIDGE_|env/, x.key + ": says what it does, not where it is stored");

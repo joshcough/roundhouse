@@ -13,7 +13,7 @@ the security review that shaped it: [plans/2026-12-13-phone-approvals.md](plans/
 It is off unless you turn it on. While it is off, the bridge makes no request to any relay, creates no key, does not
 read an old pairing, and the board's Settings say phone approvals are off.
 
-- **On:** in the board's Settings (the gear), under **Bridge**, tick **Approve Claude's requests from my device** and press **Restart bridge**. (Or
+- **On:** in the board's Settings (the gear), under **Bridge**, tick **Approve Claude's requests from your iPhone or iPad** and press **Restart bridge**. (Or
   start the bridge with `--phone-relay on`, or set `BRIDGE_PHONE_RELAY=on` in its launch agent's environment, and
   restart it.)
 - **Off:** untick it there and restart. Any value other than 1/on/true/yes is off. An old pairing stays on disk but is
@@ -81,7 +81,7 @@ Time Machine backs up `pairing.json` like any other file in your home folder. To
 With this on, the whole Roundhouse app works through the relay: chat (send and receive), notes, to-dos, answers to
 question cards, and phone approvals. No Tailscale, no LAN. It is off unless both of these are on:
 
-- **On the Mac:** **Approve Claude's requests from my device** and **Use the whole app from my device (through the relay)** ticked under Bridge in the board's Settings (or
+- **On the Mac:** **Approve Claude's requests from your iPhone or iPad** and **Use chat, to-dos and notes away from home** ticked under Bridge in the board's Settings (or
   `--phone-relay on` **and** `--phone-relay-board on`, or `BRIDGE_PHONE_RELAY=on` and `BRIDGE_PHONE_RELAY_BOARD=on` in
   its launch agent's environment). Then restart the bridge.
   `--phone-relay-board` alone does nothing.
@@ -307,8 +307,8 @@ checked first against the app's route list (`BoardRelay.refusal`, ported; held t
   address** (a name, that bridge's address, for example `http://127.0.0.1:8788` for another bridge on this Mac, and the
   pairing text). The browser shows its 8-character code, and that Mac's dialog asks for it ("A browser named …").
   Only an exact match pairs. Then press **Use**. Switching reloads the page, as it does in the app.
-- **What the other bridge needs.** It needs **Approve Claude's requests from my device** and **Use the whole app from my
-  device** on (the same two switches as the app over the relay). A relay profile also needs your own relay (on ntfy.sh
+- **What the other bridge needs.** It needs **Approve Claude's requests from your iPhone or iPad** and **Use chat, to-dos and notes away
+  from home** on (the same two switches as the app over the relay). A relay profile also needs your own relay (on ntfy.sh
   the board's traffic is refused, as for the app). Redeploy `relay/` so the relay answers browsers (CORS). Until you do,
   the browser still works: it posts without reading the answer and hears replies on the WebSocket.
 - **Direct address.** The other bridge serves its own small relay at `<address>/relay/` (`bridge/localrelay.mjs`, in
@@ -351,8 +351,8 @@ The chat turn's `x-nr-song` and `x-nr-job` ride in the rpc as fields (`rpc(..., 
 ## Bridge settings from the board or the app
 
 The board's Settings (the gear) has a **Bridge** section, and the app's Settings has the same: **Approve Claude's
-requests from my device** (`--phone-relay`), **Use the whole app from my device (through the relay)**
-(`--phone-relay-board`), **Relay server** (`--phone-relay-url`), **Show new agents and jobs after**
+requests from your iPhone or iPad** (`--phone-relay`), **Use chat, to-dos and notes away from home**
+(`--phone-relay-board`), **Relay address** (`--phone-relay-url`), **Show new agents and jobs after**
 (`BRIDGE_AGENT_SHOW_AFTER_S`; At once, 5, 10, 30 or 60 s, default 10: how long a new
 automatic agent or background job stays off the board, so quick ones don't flash by) and **Approve requests on this
 board (a Mac pop-up double-checks each one)** (`--mac-confirm`), each with one grey line of what it does, the rest of the bridge's settings

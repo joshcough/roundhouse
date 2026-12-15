@@ -1,4 +1,4 @@
-{"id": "dictation", "name": "Dictation", "about": "Speech to text on this Mac with Whisper: clips never leave it.",
+{"id": "dictation", "name": "Dictation", "about": "Speech to text on your Mac with Whisper: what you say never leaves it.",
  "version": "1.0.0", "api": 1,
  "routes": ["/v1/transcribe"],
  "dataDir": "transcribe", "dataDirEnv": "BRIDGE_TRANSCRIBE_DIR",
@@ -6,4 +6,4 @@
  "installVersion": "1",
  "install": ["install.sh", "--json"], "update": ["install.sh", "--json", "--update"],
  "uninstall": ["install.sh", "--json", "--remove"], "check": ["install.sh", "--check"],
- "settings": [{"key": "keep", "label": "Clips kept for the bench", "help": "Keeps the newest clips whose text was sent, for a week, so tools/dictation-bench.mjs can measure accuracy. 0: no clip is kept.", "type": "choice", "choices": [0, 50], "default": 0, "env": "BRIDGE_TRANSCRIBE_KEEP"}]}
+ "settings": [{"key": "keep", "label": "Recordings kept for accuracy tests", "help": "Keeps the newest recordings whose text was sent, for a week, on your Mac, so a developer tool can measure accuracy. 0: none are kept.", "type": "choice", "choices": [0, 50], "default": 0, "env": "BRIDGE_TRANSCRIBE_KEEP"}]}

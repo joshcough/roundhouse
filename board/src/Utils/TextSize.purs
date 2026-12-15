@@ -54,7 +54,7 @@ label = case _ of
   Small -> "Small"
   Default -> "Default"
   Large -> "Large"
-  ExtraLarge -> "Extra Large"
+  ExtraLarge -> "Extra large"
   Huge -> "Huge"
 
 -- | What every text size is multiplied by: 14 px body text becomes 12.6, 14, 16.1, 18.2 and 21 px.

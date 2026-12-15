@@ -9,7 +9,7 @@ import Bridge.Types.Watcher (Watcher, WatchersPage, decodeWatchers, decodeWatche
 import Component.AgentsHelpers (WorkView, pillKinds)
 import Component.AgentsPanel (kindChip, nowWatchers, watcherRows)
 import Component.WatchersHelpers (everyText, watcherBit, watcherStatus, watchersDue, watchersFoldTone)
-import Component.WatchersSettings (ownerChoices, watchersBody)
+import Component.WatchersSettings (countLine, entries, ownerChoices, rowLine, rowState, watcherName, watchersBody)
 import Data.Array (elem, find, length)
 import Data.Maybe (Maybe(..), fromMaybe, maybe)
 import Halogen.HTML as HH
@@ -153,12 +153,52 @@ settingsSpec = describe "Settings > Watchers (to-do #483)" do
     map (\x -> length x.watchers) p `shouldEqual` Just 2
   it "owners: the ones gh sees first, then a saved one it no longer lists" do
     ownerChoices (settingsPage true >>= _.ci) [ "me", "team" ] `shouldEqual` [ "me", "team", "old-org" ]
-  it "on the Mac's board: switches, the gh line, owners as tick boxes, Run now, the failing pass's error" do
+  it "the list (to-do #838, msg #950): one row per watcher with its name, its state as a word and one line; no settings in it" do
     let f = facts (settingsPage true)
-    for' [ "testid=board.watcherToggle.ci", "testid=board.watcherToggle.issues", "testid=board.watcherRun.ci", "testid=board.watcherOwner.me", "testid=board.watcherOwner.team", "testid=board.watcherOwner.old-org", "testid=board.watcherBranches", "testid=board.watcherErrorLines", "text=Signed in to GitHub as me (gh).", "text=CI failures · failing: gh: HTTP 401", "text=Left out: me/skip" ] \x -> elem x f `shouldEqual` true
-    elem "testid=board.watchersReadOnly" f `shouldEqual` false
-  it "on the app's board: read-only (no Run now), and says where to change it" do
-    let f = facts (settingsPage false)
+    for' [ "testid=board.watchersList", "testid=board.watcherRow.ci", "testid=board.watcherRow.issues", "text=CI failures", "text=Issues and plans", "text=Failing", "text=Off", "text=The last check failed: gh: HTTP 401", "text=To-dos from your issues and plan files", "text=2 watchers · 1 on · 1 needs a look" ] \x -> elem x f `shouldEqual` true
+    for' [ "testid=board.watcherToggle.ci", "testid=board.watcherRun.ci", "testid=board.watcherOwner.me", "testid=board.watcherBack", "testid=board.watcher.ci" ] \x -> elem x f `shouldEqual` false
+    let r = facts rowPage
+    for' [ "testid=board.watcherRow.minutes", "testid=board.watcherRow.relay", "testid=board.watcherRow.disk", "testid=board.watcherRow.worktrees", "text=40 GB free (20%)", "text=Warns when the relay nears its free daily limit", "text=4 watchers · 3 on · 1 needs a look" ] \x -> elem x r `shouldEqual` true
+  it "a row's state is one word with its tone: Off, Needs setup (on, nothing to watch yet), Failing, Late, Checking, On" do
+    let
+      es = maybe [] entries (settingsPage true)
+      st id = map rowState (find (\e -> e.id == id) es)
+    map _.id es `shouldEqual` [ "ci", "issues" ]
+    st "ci" `shouldEqual` Just { word: "Failing", tone: "bad" }
+    st "issues" `shouldEqual` Just { word: "Off", tone: "off" }
+    let bare = maybe [] entries (settingsPage true <#> \p -> p { ci = map (_ { owners = [], repos = [] }) p.ci })
+    map (\e -> { st: rowState e, line: rowLine now e }) (find (\e -> e.id == "ci") bare) `shouldEqual` Just { st: { word: "Needs setup", tone: "warn" }, line: "No accounts picked yet" }
+    let signedOut = maybe [] entries (settingsPage true <#> \p -> p { gh = Just { login: Nothing, owners: [], error: Just "no token" } })
+    map rowState (find (\e -> e.id == "ci") signedOut) `shouldEqual` Just { word: "Needs setup", tone: "warn" }
+    let with state = maybe [] entries (rowPage <#> \p -> p { watchers = map (\w -> if w.id == "disk" then w { state = state } else w) p.watchers })
+    map rowState (find (\e -> e.id == "disk") (with "late")) `shouldEqual` Just { word: "Late", tone: "warn" }
+    map rowState (find (\e -> e.id == "disk") (with "running")) `shouldEqual` Just { word: "Checking", tone: "running" }
+    map rowState (find (\e -> e.id == "disk") (with "ok")) `shouldEqual` Just { word: "On", tone: "ok" }
+    -- a failed check's words are plain and say what to do (the list's row: the reason alone)
+    -- on, but its last check had nothing it could watch: a neutral word, never a green On
+    map rowState (find (\e -> e.id == "disk") (maybe [] entries (rowPage <#> \p -> p { watchers = map (\w -> if w.id == "disk" then w { note = Just "the phone relay is off on this bridge: nothing to watch" } else w) p.watchers }))) `shouldEqual` Just { word: "Nothing to watch", tone: "off" }
+    -- on, but GitHub would not give an account's numbers (the fixture's minutes note): a warning word, never a green On
+    map rowState (find (\e -> e.id == "minutes") (maybe [] entries rowPage)) `shouldEqual` Just { word: "Can't read", tone: "warn" }
+    map (rowLine now) (find (\e -> e.id == "disk") (maybe [] entries (rowPage <#> \p -> p { watchers = map (\w -> if w.id == "disk" then w { state = "error", error = Just "gh is not signed in (not JSON)" } else w) p.watchers }))) `shouldEqual` Just "The Mac's GitHub sign-in did not work"
+    -- on, but GitHub would not give an account's numbers (the fixture's minutes note): a warning word, never a green On
+    map rowState (find (\e -> e.id == "minutes") (maybe [] entries rowPage)) `shouldEqual` Just { word: "Can't read", tone: "warn" }
+    map (rowLine now) (find (\e -> e.id == "minutes") (with "ok")) `shouldEqual` Just "Not available for me: gh needs the user scope (gh auth refresh -s user)"
+    countLine (with "ok") `shouldEqual` "4 watchers · 3 on · 1 needs a look"
+    countLine bare `shouldEqual` "2 watchers · 1 on · 1 needs a look"
+    map watcherName [ "ci", "changes", "minutes", "new-one" ] `shouldEqual` [ "CI failures", "Pull and merge requests", "Actions minutes", "new-one" ]
+  it "a watcher's own page: Back, its switch, its status, Check now, its accounts as switches; nothing of another watcher" do
+    let f = page' "ci" (settingsPage true)
+    for' [ "testid=board.watcher.ci", "testid=board.watcherBack", "testid=board.watcherToggle.ci", "testid=board.watcherStatus.ci", "testid=board.watcherEvery.ci", "testid=board.watcherRun.ci", "testid=board.watcherOwner.me", "testid=board.watcherOwner.team", "testid=board.watcherOwner.old-org", "testid=board.watcherBranches", "testid=board.watcherErrorLines", "text=‹ Watchers", "text=Check now", "text=Signed in to GitHub as me.", "text=The last check failed: gh: HTTP 401. It tries again at the next check; \"Check now\" tries at once.", "text=Failing", "text=Left out: me/skip." ] \x -> elem x f `shouldEqual` true
+    for' [ "testid=board.watchersReadOnly", "testid=board.watchersList", "testid=board.watcherToggle.issues", "testid=board.watcherRow.issues", "text=Issues and plans" ] \x -> elem x f `shouldEqual` false
+    -- on with nothing to watch: one line of what is missing and where on this page to set it, not the failed check's words
+    let bare = page' "ci" (settingsPage true <#> \p -> p { ci = map (_ { owners = [], repos = [] }) p.ci })
+    elem "text=No accounts picked yet. Pick accounts under \"What to watch\" below." bare `shouldEqual` true
+    elem "text=The last check failed: gh: HTTP 401. It tries again at the next check; \"Check now\" tries at once." bare `shouldEqual` false
+    -- an id the page does not have: the list
+    elem "testid=board.watchersList" (page' "gone" (settingsPage true)) `shouldEqual` true
+  it "on the app's board: read-only (no Check now), and says where to change it" do
+    elem "testid=board.watchersReadOnly" (facts (settingsPage false)) `shouldEqual` true
+    let f = page' "ci" (settingsPage false)
     elem "testid=board.watchersReadOnly" f `shouldEqual` true
     elem "testid=board.watcherRun.ci" f `shouldEqual` false
   it "the row watchers (to-do #485): minutes, relay and disk, each with its threshold and its last note" do
@@ -168,35 +208,40 @@ settingsSpec = describe "Settings > Watchers (to-do #483)" do
     map (\x -> map _.pause x.minutes) p `shouldEqual` Just (Just true)
     map (\x -> map _.minFreeGB x.disk) p `shouldEqual` Just (Just 30.0)
     map (\x -> map _.on x.relay) p `shouldEqual` Just (Just false)
-    let f = facts p
-    for' [ "testid=board.watcher.minutes", "testid=board.watcher.relay", "testid=board.watcher.disk", "testid=board.watcherToggle.disk", "testid=board.watcherSet.minutes.threshold", "testid=board.watcherPause.minutes", "testid=board.watcherSet.relay.threshold", "testid=board.watcherSet.disk.minFreePct", "testid=board.watcherSet.disk.minFreeGB", "testid=board.watcherMinutesOwner.team", "text=Watching: me (the CI watcher's owners)", "text=not available for me: gh needs the user scope (gh auth refresh -s user)", "text=40 GB free (20%)" ] \x -> elem x f `shouldEqual` true
-    elem "testid=board.watcherNote.relay" f `shouldEqual` false
-  it "worktree cleanup (to-do #501): the dry run switch, stuck days, where it looks, its last note" do
+    for' [ "testid=board.watcher.minutes", "testid=board.watcherSet.minutes.threshold", "testid=board.watcherPause.minutes", "testid=board.watcherMinutesOwner.team", "text=Watching: me (the accounts CI failures watches).", "text=Last check: not available for me: gh needs the user scope (gh auth refresh -s user)" ] \x -> elem x (page' "minutes" p) `shouldEqual` true
+    for' [ "testid=board.watcher.relay", "testid=board.watcherSet.relay.threshold", "text=It checks nothing while it is off." ] \x -> elem x (page' "relay" p) `shouldEqual` true
+    elem "testid=board.watcherNote.relay" (page' "relay" p) `shouldEqual` false
+    for' [ "testid=board.watcher.disk", "testid=board.watcherToggle.disk", "testid=board.watcherSet.disk.minFreePct", "testid=board.watcherSet.disk.minFreeGB", "text=Last check: 40 GB free (20%)" ] \x -> elem x (page' "disk" p) `shouldEqual` true
+  it "worktree cleanup (to-do #501): marked as the one that removes folders; report only first; the button says what a real run does" do
     let p = rowPage
     map (\x -> map _.dryRun x.worktrees) p `shouldEqual` Just (Just true)
     map (\x -> map _.stuckDays x.worktrees) p `shouldEqual` Just (Just 14.0)
     map (\x -> map _.roots x.worktrees) p `shouldEqual` Just (Just [ "~/dev" ])
-    let f = facts p
-    for' [ "testid=board.watcher.worktrees", "testid=board.watcherToggle.worktrees", "testid=board.watcherDryRun.worktrees", "testid=board.watcherSet.worktrees.stuckDays", "testid=board.watcherWorktreesRepos", "text=dry run: would remove 2 (a, b); skipped 3; 2 repos" ] \x -> elem x f `shouldEqual` true
-  it "Changes (to-do #510): forge, the login line, review, recent days, the watched repos" do
+    let f = page' "worktrees" p
+    for' [ "testid=board.watcher.worktrees", "testid=board.watcherToggle.worktrees", "testid=board.watcherRemoves", "testid=board.watcherDryRun.worktrees", "testid=board.watcherSet.worktrees.stuckDays", "testid=board.watcherWorktreesRepos", "text=Only report, don't remove", "text=Check now", "text=Last check: dry run: would remove 2 (a, b); skipped 3; 2 repos" ] \x -> elem x f `shouldEqual` true
+    elem "text=Remove merged worktrees now" f `shouldEqual` false
+    let real = page' "worktrees" (p <#> \x -> x { worktrees = map (_ { dryRun = false }) x.worktrees })
+    elem "text=Remove merged worktrees now" real `shouldEqual` true
+    elem "text=Check now" real `shouldEqual` false
+  it "Changes (to-do #510): the service, the login line, review, recent days, the watched repos" do
     let p = changesPage "gitlab"
     map (\x -> map _.forge x.changes) p `shouldEqual` Just (Just "gitlab")
     map (\x -> map _.watch x.changes) p `shouldEqual` Just (Just [ "group/sub/api" ])
     map (\x -> map _.recentDays x.changes) p `shouldEqual` Just (Just 7.0)
     map (\x -> map _.review x.changes) p `shouldEqual` Just (Just false)
-    let f = facts p
-    for' [ "testid=board.watcher.changes", "testid=board.watcherToggle.changes", "testid=board.watcherRun.changes", "testid=board.watcherSet.changes.forge", "testid=board.watcherSet.changes.review", "testid=board.watcherSet.changes.recentDays", "testid=board.watcherChangesWatch", "text=Uses glab's own login (`glab auth login`) on git.example.com.", "text=Changes · ran 16m ago · next in 5m" ] \x -> elem x f `shouldEqual` true
-    let g = facts (changesPage "github")
-    elem "text=Signed in to GitHub as me (gh)." g `shouldEqual` true
+    let f = page' "changes" p
+    for' [ "testid=board.watcher.changes", "testid=board.watcherToggle.changes", "testid=board.watcherRun.changes", "testid=board.watcherSet.changes.forge", "testid=board.watcherSet.changes.review", "testid=board.watcherSet.changes.recentDays", "testid=board.watcherChangesWatch", "text=Uses the Mac's GitLab sign-in on git.example.com (in a terminal there: glab auth login).", "text=Checked 16m ago · next in 5m." ] \x -> elem x f `shouldEqual` true
+    elem "text=Signed in to GitHub as me." (page' "changes" (changesPage "github")) `shouldEqual` true
     map (\x -> map _.recentDays x.changes) (settingsPage true) `shouldEqual` Just Nothing
   it "a row watcher's note is on its line's title when it is ok" do
     map (\w -> (watcherBit now w).title) (find (\w -> w.id == "disk") (maybe [] _.watchers rowPage)) `shouldEqual` Just "Disk space: ok. Last run 16m ago; next in 5m. 40 GB free (20%)."
   it "not read yet: says so; a refused change shows its words" do
-    let f = htmlFacts (HH.div_ (watchersBody Nothing (Just "every is whole seconds") now))
+    let f = htmlFacts (HH.div_ (watchersBody Nothing (Just "every is whole seconds") Nothing now))
     elem "testid=board.watchersNone" f `shouldEqual` true
     elem "text=every is whole seconds" f `shouldEqual` true
   where
-  facts p = htmlFacts (HH.div_ (watchersBody p Nothing now))
+  facts p = htmlFacts (HH.div_ (watchersBody p Nothing Nothing now))
+  page' id p = htmlFacts (HH.div_ (watchersBody p Nothing (Just id) now))
   for' xs f = void (traverse f xs)
 
 changesPage :: String -> Maybe WatchersPage

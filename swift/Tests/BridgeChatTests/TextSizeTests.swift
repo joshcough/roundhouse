@@ -25,7 +25,7 @@ final class TextSizeTests: XCTestCase {
     }
 
     func testFiveStepsInOrder() {
-        XCTAssertEqual(TextSize.allCases.map(\.words), ["Small", "Default", "Large", "Extra Large", "Huge"])
+        XCTAssertEqual(TextSize.allCases.map(\.words), ["Small", "Default", "Large", "Extra large", "Huge"])
     }
 
     func testDefaultFollowsTheDevice() {

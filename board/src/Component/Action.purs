@@ -93,6 +93,8 @@ data Action
   | WatchersLoad
   | WatcherSet String Json
   | WatcherRun String
+  -- | Settings, Watchers (to-do #838): open one watcher's own page from the list (Nothing: back to the list)
+  | WatcherPick (Maybe String)
   -- | A watcher's card (to-do #710): open it (a Watchers row tapped; GET /v1/watchers/<id>), close it, read it again
   | WatcherOpen String
   | WatcherClose

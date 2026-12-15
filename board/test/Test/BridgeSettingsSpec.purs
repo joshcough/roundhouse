@@ -28,16 +28,16 @@ import Test.Spec.Assertions (fail, shouldEqual)
 import Utils.Json (parse)
 
 view :: Maybe BridgeSettings -> SettingsView
-view bridge = { phone: Nothing, phoneQr: Nothing, phoneError: Nothing, open: true, bridge, bridgeError: Nothing, bridgeUrl: Nothing, restarting: false, native: false, now: 0.0, shell: browserShell, profileForm: Nothing, removing: Nothing, watchers: Nothing, watchersError: Nothing, addons: Nothing, addonsError: Nothing, addonLog: Nothing, addonRemoving: Nothing, tab: Advanced }
+view bridge = { phone: Nothing, phoneQr: Nothing, phoneError: Nothing, open: true, bridge, bridgeError: Nothing, bridgeUrl: Nothing, restarting: false, native: false, now: 0.0, shell: browserShell, profileForm: Nothing, removing: Nothing, watchers: Nothing, watchersError: Nothing, watcher: Nothing, addons: Nothing, addonsError: Nothing, addonLog: Nothing, addonRemoving: Nothing, tab: Advanced }
 
 sample :: Maybe BridgeSettings
 sample =
   parse
     """{"settings": [
-       {"key": "phoneRelay", "label": "Approve Claude's requests from my device", "help": "Your phone answers.", "from": "saved from the board or the app", "type": "bool", "value": true, "source": "file", "pinned": false, "live": false, "running": false, "pending": true},
-       {"key": "phoneRelayBoard", "label": "Use the whole app from my device (through the relay)", "help": "The whole app.", "type": "bool", "value": false, "source": "env", "pinned": false, "live": false, "running": false, "pending": false},
-       {"key": "phoneRelayUrl", "label": "Relay server", "help": "You won't need to change this.", "type": "url", "value": "", "source": "default", "pinned": false, "live": false, "running": "", "pending": false, "shown": "https://ntfy.sh"},
-       {"key": "macConfirm", "label": "Approve requests on this board (a Mac pop-up double-checks each one)", "help": "A pop-up confirms.", "type": "bool", "value": true, "source": "flag", "pinned": true, "live": true, "running": true, "pending": false}],
+       {"key": "phoneRelay", "label": "Approve Claude's requests from your iPhone or iPad", "help": "Your phone answers.", "from": "saved from the board or the app", "type": "bool", "value": true, "source": "file", "pinned": false, "live": false, "running": false, "pending": true},
+       {"key": "phoneRelayBoard", "label": "Use chat, to-dos and notes away from home", "help": "The whole app.", "type": "bool", "value": false, "source": "env", "pinned": false, "live": false, "running": false, "pending": false},
+       {"key": "phoneRelayUrl", "label": "Relay address", "help": "You won't need to change this.", "type": "url", "value": "", "source": "default", "pinned": false, "live": false, "running": "", "pending": false, "shown": "https://ntfy.sh"},
+       {"key": "macConfirm", "label": "Approve requests on the board", "help": "A pop-up confirms.", "type": "bool", "value": true, "source": "flag", "pinned": true, "live": true, "running": true, "pending": false}],
      "readOnly": [{"label": "Token", "value": "none"}], "restartNeeded": true, "restart": {"supervised": true, "by": "launchd"},
      "precedence": "a command-line flag, then the settings file, then the launch agent's environment, then the default"}"""
     >>= decodeBridgeSettings
@@ -65,11 +65,12 @@ spec = describe "Settings, Bridge (to-do #290)" do
     has "testid=board.bridgeUrl" f `shouldEqual` true
     for_ [ "phoneRelay", "phoneRelayBoard", "phoneRelayUrl", "macConfirm" ] \k -> has ("testid=board.bridgeHelp." <> k) f `shouldEqual` true
     has "text=You won't need to change this." f `shouldEqual` true
-    has "text=Restart needed" f `shouldEqual` true
+    has "text=Saved. Restart needed." f `shouldEqual` true
     has "testid=board.bridgeNote.phoneRelay" f `shouldEqual` true
     has "text=Locked: set by a flag when the bridge starts." f `shouldEqual` true
-    has "testid=board.bridgeNote.phoneRelayBoard" f `shouldEqual` false
-    has "testid=board.bridgeNote.phoneRelayUrl" f `shouldEqual` false
+    -- before any change: a setting that is not live says a change will need a restart (to-do #838)
+    has "text=A change here starts working after a restart." f `shouldEqual` true
+    for_ [ "approve", "away", "bridge" ] \g -> has ("testid=board.bridgeGroup." <> g) f `shouldEqual` true
     has "testid=board.bridgeMore" f `shouldEqual` true
     has "text=none" f `shouldEqual` true
     has "text=saved from the board or the app" f `shouldEqual` true
@@ -79,31 +80,35 @@ spec = describe "Settings, Bridge (to-do #290)" do
     let f = settingsFacts (sheet ((view sample) { bridgeUrl = Just "https://roundhouse-relay.rh-relay-7f3a9c.workers.dev" }))
     A.length (filter (_ == "class=bridge-row bridge-bool") f) `shouldEqual` 3
     has "class=bridge-row bridge-url" f `shouldEqual` true
-    has "text=Relay server" f `shouldEqual` true
+    has "text=Relay address" f `shouldEqual` true
   it "nothing saved and waiting: no restart words anywhere" do
     let
       calm = sample <#> \b -> b { restartNeeded = false, settings = map (_ { pending = false }) b.settings }
       f = settingsFacts (sheet (view calm))
-    has "text=Restart needed" f `shouldEqual` false
-    (calm <#> \b -> restartLine b false) `shouldEqual` Just ""
+    has "text=Saved. Restart needed." f `shouldEqual` false
+    (calm <#> \b -> restartLine b false) `shouldEqual` Just "No restart needed."
+    has "text=No restart needed." f `shouldEqual` true
   it "Restart bridge: offered, and the line says saved changes wait for it; while restarting it says the board reconnects" do
     case sample of
       Just b -> do
-        restartLine b false `shouldEqual` "Restart needed: your saved changes start working after a restart."
+        restartLine b false `shouldEqual` "Restart needed: a saved change starts working after a restart."
         restartLine b true `shouldEqual` "Restarting… the board reconnects by itself."
-        restartLine (b { supervised = false }) false `shouldEqual` "Restart needed: restart the bridge on the Mac to use your saved changes."
         (find (\s -> s.key == "macConfirm") b.settings <#> settingNote) `shouldEqual` Just "Locked: set by a flag when the bridge starts."
-        (find (\s -> s.key == "phoneRelay") b.settings <#> settingNote) `shouldEqual` Just "Restart needed"
-        (find (\s -> s.key == "phoneRelayBoard") b.settings <#> settingNote) `shouldEqual` Just ""
+        (find (\s -> s.key == "phoneRelay") b.settings <#> settingNote) `shouldEqual` Just "Saved. Restart needed."
+        (find (\s -> s.key == "phoneRelayBoard") b.settings <#> settingNote) `shouldEqual` Just "A change here starts working after a restart."
       Nothing -> fail "sample does not decode"
     has "testid=board.bridgeRestart" (settingsFacts (sheet (view sample))) `shouldEqual` true
+    -- a bridge started by hand cannot restart itself: no dead button, the words of what to do instead (to-do #838)
+    let byHand = settingsFacts (sheet (view (sample <#> _ { supervised = false })))
+    has "testid=board.bridgeRestart" byHand `shouldEqual` false
+    has "testid=board.bridgeByHand" byHand `shouldEqual` true
   it "the app's bundled board: the same settings, no Restart, and where to change them" do
     let f = settingsFacts (sheet ((view sample) { native = true }))
     has "testid=board.bridgeRestart" f `shouldEqual` false
     has "testid=board.bridgeNative" f `shouldEqual` true
   it "not read yet: says so; a refusal shows its words and turns the gear's dot red" do
     has "testid=board.bridgeNone" (settingsFacts (sheet (view Nothing))) `shouldEqual` true
-    let refused = (view sample) { bridgeError = Just "Relay server: the relay URL must be https://" }
+    let refused = (view sample) { bridgeError = Just "Relay address: the relay URL must be https://" }
     has "testid=board.bridgeError" (settingsFacts (sheet refused)) `shouldEqual` true
     attention refused `shouldEqual` Just Problem
     isJust (attention (view sample)) `shouldEqual` false
@@ -114,7 +119,7 @@ spec = describe "Settings, Bridge (to-do #290)" do
         let f = settingsFacts (sheet (view (Just b)))
         has "testid=board.bridgeSeconds.agentShowAfter" f `shouldEqual` true
         has "text=At once" f `shouldEqual` true
-        has "text=10 s" f `shouldEqual` true
+        has "text=10 seconds" f `shouldEqual` true
         has "testid=board.bridgeHelp.agentShowAfter" f `shouldEqual` true
         for_ (find (\s -> s.key == "agentShowAfter") b.settings) \s -> do
           secondsChoices s `shouldEqual` [ 0, 5, 10, 30, 60 ]

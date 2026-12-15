@@ -196,28 +196,20 @@ a { color: var(--accent); }
 /* the Watchers pill's dot: red when one is failing, amber when one is late, none when fine */
 .chip.kind .watcher-dot { margin-right: 5px; vertical-align: 1px; }
 .watchers-fold-error { background: var(--bad); } .watchers-fold-late { background: var(--warn); } .watchers-fold-ok { background: var(--ok); }
-/* Settings > Watchers (to-do #483): one block per watcher the bridge runs */
-.watcher-block { border-top: 1px solid var(--line, rgba(127,127,127,.25)); padding: 10px 0 4px; margin-top: 8px; }
-.watcher-block:first-of-type { border-top: 0; margin-top: 0; }
 /* Settings > Add-ons (docs/add-ons.md): one block per add-on, in the Watchers blocks' style. Each downloaded part is a
    two-column line; a running job is a bar and its words. */
-.addon-assets { margin: 6px 0; display: grid; gap: 2px; }
-.addon-asset { display: flex; justify-content: space-between; gap: 12px; font-size: 13px; }
+.addon-assets { margin: 0 0 8px; display: grid; }
+.addon-asset { display: flex; justify-content: space-between; gap: 12px; }
 .addon-job { margin: 8px 0; }
 .addon-bar { display: block; width: 100%; height: 6px; border: 1px solid var(--grid); border-radius: 3px; background: var(--panel2); overflow: hidden; appearance: none; -webkit-appearance: none; }
 .addon-bar::-webkit-progress-bar { background: var(--panel2); }
 .addon-bar::-webkit-progress-value { background: var(--accent); }
 .addon-bar::-moz-progress-bar { background: var(--accent); }
 .addon-block .settings-actions button { min-height: 44px; }
-.addon-job .dim { font-size: 12px; margin-top: 4px; }
+.addon-job .dim { font-size: 13px; margin-top: 4px; }
 .addon-log { max-height: 180px; overflow: auto; margin: 6px 0; padding: 8px; background: var(--panel2); border: 1px solid var(--grid); border-radius: 6px; font-size: 11px; white-space: pre-wrap; overflow-wrap: anywhere; }
 .addon-block .settings-actions { margin: 8px 0; }
 .addon-block .bridge-setting { margin-top: 8px; }
-.watcher-status { font-size: 12px; margin: 4px 0 0 23px; color: var(--dim); }
-.watcher-status .watcher { white-space: normal; }
-.watcher-every { display: inline-flex; align-items: center; gap: 4px; font-size: 13px; margin: 6px 0; }
-.watcher-every select { font: inherit; }
-.watcher-owners { display: flex; flex-direction: column; gap: 4px; margin: 6px 0; }
 /* a watcher's card (to-do #710, Component.WatcherCard): what it watches, what it will do, what it did */
 .watcher-sheet { align-items: flex-start; }
 .watcher-sheet .sheet-body { max-width: 640px; padding: 14px 18px 18px; }
@@ -827,27 +819,37 @@ button.attach:disabled { opacity: .5; cursor: default; }
 /* msg #495 (to-do #327): Settings is a full-window page over the panes (they stay mounted underneath, so Close or Esc
    finds them as they were); the sections sit side by side when there is room, one column on a phone */
 .settings { position: fixed; inset: 0; z-index: 60; background: var(--bg); overflow-y: auto; } /* over the page's notify button (z-index 50) */
-.settings-panel { max-width: 1100px; margin: 0 auto; padding: 12px 24px 32px; }
-.settings-sections { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(360px, 100%), 1fr)); gap: 0 40px; align-items: start; }
+.settings-panel { max-width: 720px; margin: 0 auto; padding: 12px 24px 32px; }
+/* to-do #838: one bounded column on every tab (head, tabs and sections share its edges), so a wide window has no split
+   hairline and no empty half */
+.settings-sections { display: flex; flex-direction: column; }
 @media (max-width: 600px) { .settings-panel { padding: 8px 14px 24px; } }
 .settings-head { display: flex; align-items: center; justify-content: space-between; }
-.settings-head h2 { font-size: 16px; margin: 8px 0; }
-/* to-do #761: the tabs under the title (Component.SettingsTab), like his other apps' Settings: one chip per
-   tab, the open one filled; they wrap onto a second row when they do not fit (a phone, the larger text sizes), so
-   every tab is always in sight. A tab with one section keeps a readable width rather than stretching across the page */
-.settings-tabs { display: flex; flex-wrap: wrap; gap: 8px; margin: 4px 0 12px; }
-.settings-tab { position: relative; font-size: 13px; font-weight: 600; border-radius: 10px; padding: 6px 14px; color: var(--text); white-space: nowrap; }
-.settings-tab.on { border-color: var(--accent); background: var(--accent); color: #fff; }
-.settings-tab .tab-dot { top: -3px; right: -3px; border-color: var(--bg); }
-@media (pointer: coarse) { .settings-tab { min-height: 44px; } }
-.settings-section:only-child { max-width: 720px; }
+.settings-head h2 { font-size: 20px; font-weight: 600; margin: 8px 0; }
+.chip.settings-close, .chip.settings-back { font-size: 14px; border-radius: 10px; min-height: 44px; padding: 0 16px; cursor: pointer; color: var(--text); }
+/* to-do #761: the tabs under the title (Component.SettingsTab), like his other apps' Settings. To-do #838: plain words
+   in one row, the open one in the text colour with the style guide's gold underline (accent stays for chosen options);
+   a row that does not fit (a phone, the larger text sizes) scrolls sideways and never wraps, so a tab is always where
+   it was. One hairline under the row, as wide as the column */
+.settings-tabs { display: flex; flex-wrap: nowrap; gap: 0; margin: 4px 0 16px; overflow-x: auto; scroll-padding: 0 40px; scrollbar-width: none; border-bottom: 1px solid var(--grid); }
+.settings-tabs::-webkit-scrollbar { display: none; }
+.settings-tabs::after { content: ""; position: sticky; right: 0; flex: none; align-self: stretch; width: 32px; background: linear-gradient(to right, transparent, var(--bg) 85%); pointer-events: none; } /* more tabs to the right: the cut one fades out */
+.settings-tab { position: relative; flex: none; font-size: 15px; font-weight: 600; min-height: 44px; padding: 0 10px; color: var(--dim); white-space: nowrap; background: none; border: 0; border-bottom: 3px solid transparent; margin-bottom: -1px; cursor: pointer; }
+.settings-tab:hover { color: var(--text); }
+.settings-tab.on { color: var(--text); border-bottom-color: var(--gold); }
+.settings-tab:focus-visible { outline: 2px solid var(--accent); outline-offset: -2px; }
+.settings-tab .tab-dot { top: 6px; right: 0; border-color: var(--bg); }
 /* to-do #760: Text size, the first thing on General. Every px text size in this file is multiplied by --ts in the served copy
    (board/tools/text-scale.mjs; <html> carries --ts, Utils.TextSize), so text grows and px boxes stay; the graph's
    drawing, laid out in px, is zoomed whole instead */
-.settings-textsize { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; margin: 0 0 12px; }
-.settings-textsize-label { font-weight: 600; margin-right: 4px; }
-.settings-textsize .chip.on { border-color: var(--accent); background: var(--accent); color: #fff; }
-@media (pointer: coarse) { .settings-textsize .chip { min-height: 44px; padding: 0 14px; } }
+/* to-do #838: one connected control of five equal steps (an A of each size), the chosen one filled in accent; it never wraps and keeps its place and width when a step is pressed */
+.settings-seg { display: grid; grid-template-columns: repeat(5, minmax(0, 1fr)); border: 1px solid var(--grid); border-radius: 10px; overflow: hidden; background: var(--panel2); }
+.settings-seg-btn { height: 56px; padding: 0; background: none; border: 0; border-left: 1px solid var(--grid); color: var(--text); font-weight: 600; cursor: pointer; line-height: 1; }
+.settings-seg-btn:first-child { border-left: 0; }
+.settings-seg-btn.on { background: var(--accent); color: #fff; }
+.settings-seg-btn:focus-visible { outline: 2px solid var(--text); outline-offset: -3px; }
+.settings-seg-btn.ts-small { font-size: 13px; } .settings-seg-btn.ts-default { font-size: 16px; } .settings-seg-btn.ts-large { font-size: 20px; } .settings-seg-btn.ts-extraLarge { font-size: 24px; } .settings-seg-btn.ts-huge { font-size: 29px; }
+.settings-textsize-now { margin: 8px 0 0; font-weight: 600; }
 svg.graph { zoom: var(--ts, 1); }
 /* the larger steps (<html class="ts-big">): a job row's status goes under its title rather than off the card, and on a
    phone the header's status row wraps rather than being cut at the edge */
@@ -857,14 +859,14 @@ svg.graph { zoom: var(--ts, 1); }
   .ts-big .status .cards { white-space: normal; }
   .ts-big .notice-line { flex: 0 1 auto; max-width: 100%; }
 }
-.settings-section { border-top: 1px solid var(--grid); padding: 12px 0; }
-.settings-section h3 { margin: 0 0 8px; font-size: 13px; color: var(--gold); letter-spacing: .04em; text-transform: uppercase; }
+.settings-section { padding: 0 0 16px; }
+.settings-section h3 { margin: 0 0 8px; font-size: 15px; font-weight: 600; color: var(--text); } /* to-do #838: sentence case, text colour (gold is the brand's) */
 .settings-line { margin: 0 0 10px; }
 .settings-actions { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; }
 .settings-device { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; margin: 0 0 8px; }
 .settings-device-name { font-weight: 600; }
 .settings-error { margin: 10px 0 0; color: #ffb4b4; }
-.settings-warn { margin: 10px 0 0; color: var(--gold); }
+.settings-warn { margin: 10px 0 0; color: var(--warn); }
 /* to-do #359: the relay usage bars in Settings > Devices (a bar per Cloudflare limit, its numbers above it, whose count it is
    below) and the header's small gauge left of the gear once half the free day is used. Bars are SVG (the CSP forbids
    inline styles): green, amber from 80%, red from 95%. */
@@ -886,24 +888,31 @@ svg.graph { zoom: var(--ts, 1); }
 .phone-qr { padding: 12px 0 0; }
 .phone-qr svg { display: block; background: #fff; shape-rendering: crispEdges; }
 /* to-do #290: Settings, Bridge: each setting with where its value comes from and when it applies; Restart bridge; the rest */
-.bridge-setting { margin: 0 0 10px; }
+.bridge-setting { margin: 0; padding: 4px 0; border-top: 1px solid var(--grid-soft); }
+.settings-card-title + .bridge-setting, .settings-note + .bridge-setting, .bridge-setting:first-child, h3 + .bridge-setting { border-top: 0; }
 .bridge-row { display: flex; align-items: center; gap: 6px; flex-wrap: wrap; }
 /* to-do #327: a grid, not a wrapping flex row, so a long label wraps beside its box at every width, never under it */
-.bridge-row.bridge-bool { display: grid; grid-template-columns: auto minmax(0, 1fr); align-items: start; gap: 0 8px; cursor: pointer; }
-.bridge-bool input[type=checkbox] { margin: 3px 0 0 2px; }
+/* to-do #838: the box is a switch at the row's right edge (accent when on), the row at least 44 px and tappable
+   across its whole width; the switch's size is em, so it grows with Text size and stays on its label's first line */
+.bridge-row.bridge-bool { display: grid; grid-template-columns: minmax(0, 1fr) auto; align-items: center; gap: 0 12px; cursor: pointer; min-height: 44px; }
+.bridge-bool .bridge-label { grid-column: 1; grid-row: 1; }
+.bridge-bool .bridge-note { display: block; grid-column: 1; margin: 0 0 6px; }
+.bridge-bool input[type=checkbox] { grid-column: 2; grid-row: 1; appearance: none; -webkit-appearance: none; flex: none; position: relative; width: 3.1em; height: 1.9em; min-width: 44px; min-height: 26px; margin: 0; border-radius: 999px; background: var(--grid); border: 1px solid var(--grid); cursor: pointer; transition: background .12s; }
+.bridge-bool input[type=checkbox]::after { content: ""; position: absolute; top: 2px; bottom: 2px; left: 2px; aspect-ratio: 1; border-radius: 50%; background: var(--text); transition: left .12s, right .12s; }
+.bridge-bool input[type=checkbox]:checked { background: var(--accent); border-color: var(--accent); }
+.bridge-bool input[type=checkbox]:checked::after { left: auto; right: 2px; background: #fff; }
+.bridge-bool input[type=checkbox]:focus-visible { outline: 2px solid var(--text); outline-offset: 2px; }
+.bridge-bool input[type=checkbox]:disabled { opacity: .5; cursor: default; }
+@media (prefers-reduced-motion: reduce) { .bridge-bool input[type=checkbox], .bridge-bool input[type=checkbox]::after { transition: none; } }
 /* the relay address: label above, the whole address below (a textarea that wraps; msg #495 had it cut off) */
 .bridge-row.bridge-url { display: block; }
 .bridge-url label { display: block; margin: 0 0 4px; }
-.bridge-url textarea { display: block; box-sizing: border-box; width: 100%; resize: none; field-sizing: content; overflow-wrap: anywhere; word-break: break-all; background: var(--panel2); color: var(--text); border: 1px solid var(--grid); border-radius: 6px; padding: 5px 8px; font: inherit; }
+.bridge-url textarea { display: block; box-sizing: border-box; width: 100%; resize: none; field-sizing: content; overflow-wrap: anywhere; word-break: break-all; background: var(--panel2); color: var(--text); border: 1px solid var(--grid); border-radius: 6px; min-height: 44px; padding: 11px 8px; font: inherit; }
 .bridge-url .chip { margin: 6px 0 0; }
 .bridge-row input:disabled, .bridge-row textarea:disabled, .bridge-row select:disabled { opacity: .6; }
-/* to-do #517: a seconds setting, its label then a small choice beside it */
-.bridge-seconds select { background: var(--panel2); color: var(--text); border: 1px solid var(--grid); border-radius: 6px; padding: 3px 6px; font: inherit; }
-.bridge-note { font-size: 12px; margin: 2px 0 0 23px; } /* under the label, not the box */
-.bridge-url ~ .bridge-note, .bridge-seconds ~ .bridge-note { margin-left: 0; }
-.bridge-pending { color: var(--warn); font-weight: 600; } /* a saved change waits for Restart bridge (#312) */
-.bridge-more { margin: 12px 0 0; font-size: 13px; }
-.bridge-more summary { cursor: pointer; color: var(--dim); }
+.bridge-note { font-size: max(13px, calc(13px * var(--ts, 1))); margin: 0 56px 4px 0; } /* under the label; clear of the switch at the right */
+.bridge-url ~ .bridge-note, .settings-pick ~ .bridge-note { margin-right: 0; margin-top: 4px; }
+.bridge-pending { color: var(--warn); } /* a saved change waits for Restart bridge (#312) */
 .bridge-ro { margin: 4px 0 0; overflow-wrap: anywhere; }
 /* to-do #352: Settings, Profiles (first): one row per bridge, the live one marked; its form under it; the header chip */
 .settings-profile { border: 1px solid var(--grid); border-radius: 8px; padding: 8px 10px; margin: 0 0 8px; }
@@ -922,6 +931,74 @@ svg.graph { zoom: var(--ts, 1); }
 .chip.danger { color: var(--bad); border-color: var(--bad); }
 .profile-chip { max-width: 160px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 @media (pointer: coarse) { .settings-actions .chip, .settings-actions .send, .settings-road .chip, .profile-chip, .settings-field input { min-height: 44px; } }
+/* to-do #838 (msg #950: "a pile of stuff"; the review of every tab): the pieces every Settings tab is made of.
+   A card holds one group (panel fill, 1px grid line, radius 12, padding 16); its title is sentence case in the text
+   colour; help is dim at 13 px; a fact about now is in the text colour; a state is a word with a dot in its tone */
+.settings-card { background: var(--panel); border: 1px solid var(--grid); border-radius: 12px; padding: 12px 16px; margin: 0 0 12px; }
+.settings-card.gated .bridge-setting { opacity: .55; }
+.settings-card-title { margin: 0 0 4px; font-size: 15px; font-weight: 600; color: var(--text); }
+.settings-intro { margin: 0 0 12px; color: var(--dim); font-size: 14px; }
+.settings-about { margin: 0 0 12px; font-size: 14px; }
+.settings-note { margin: 4px 0 8px; font-size: max(13px, calc(13px * var(--ts, 1))); }
+.settings-fact { margin: 8px 0; font-size: 14px; overflow-wrap: anywhere; }
+.settings-count { margin: 0 0 8px; font-size: 14px; font-weight: 600; }
+.settings-needs { color: var(--dim); }
+.pref-status { color: var(--text); } .pref-status-word { color: var(--dim); }
+.state-word { display: inline-flex; align-items: center; gap: 6px; flex: none; font-size: 13px; font-weight: 600; white-space: nowrap; color: var(--dim); }
+.state-dot { width: 8px; height: 8px; border-radius: 50%; background: var(--dim); flex: none; }
+.state-word.tone-ok { color: var(--ok); } .tone-ok .state-dot { background: var(--ok); }
+.state-word.tone-warn { color: var(--warn); } .tone-warn .state-dot { background: var(--warn); }
+.state-word.tone-bad { color: var(--bad); } .tone-bad .state-dot { background: var(--bad); }
+.state-word.tone-running { color: var(--text); } .tone-running .state-dot { background: var(--accent); }
+.tone-off .state-dot { background: none; border: 1px solid var(--dim); }
+/* a list of things to open (Watchers): one row each, at least 56 px, the whole row a button, hairlines between */
+.settings-list { padding: 0; overflow: hidden; }
+.settings-list-row { display: flex; align-items: center; gap: 12px; width: 100%; min-height: 56px; padding: 8px 12px 8px 16px; background: none; border: 0; border-top: 1px solid var(--grid); color: var(--text); text-align: left; cursor: pointer; }
+.settings-list-row:first-child { border-top: 0; }
+.settings-list-row:hover { background: var(--panel2); }
+.settings-list-row:focus-visible { outline: 2px solid var(--accent); outline-offset: -2px; }
+.settings-list-main { display: flex; flex-direction: column; gap: 2px; flex: 1; min-width: 0; }
+.settings-list-name { font-size: 15px; font-weight: 600; }
+.settings-list-line { font-size: max(13px, calc(13px * var(--ts, 1))); color: var(--dim); overflow-wrap: anywhere; }
+.settings-list-chev { color: var(--dim); font-size: 20px; line-height: 1; flex: none; }
+/* one thing's own page (a watcher): Back, its name, then its cards */
+.settings-section h3.settings-detail-title { margin: 20px 0 12px; font-size: 20px; font-weight: 600; color: var(--text); }
+.settings-status { display: flex; flex-wrap: wrap; align-items: baseline; gap: 4px 12px; margin: 4px 0 8px; }
+.settings-status-line { font-size: 14px; overflow-wrap: anywhere; }
+.settings-run { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 8px 12px; border-top: 1px solid var(--grid-soft); padding-top: 8px; margin-top: 8px; }
+.settings-run .chip { font-size: 14px; border-radius: 10px; min-height: 44px; padding: 0 16px; cursor: pointer; }
+.settings-run .chip:disabled { opacity: .5; cursor: default; }
+.settings-pick { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 4px 12px; min-height: 44px; font-size: 14px; }
+.settings-pick + .settings-pick { margin-top: 8px; }
+.settings-run .settings-pick { justify-content: flex-start; }
+.settings-pick-label { min-width: 0; }
+.settings-pick select, .settings select { background: var(--panel2); color: var(--text); border: 1px solid var(--grid); border-radius: 6px; min-height: 44px; padding: 0 8px; font: inherit; max-width: 100%; }
+.settings select:disabled { opacity: .6; }
+.settings-group { display: flex; flex-direction: column; margin: 4px 0 8px; }
+.settings-group-label { font-size: 13px; color: var(--dim); margin: 4px 0 0; }
+.settings-group .bridge-row { border-top: 1px solid var(--grid-soft); }
+.settings-group .settings-group-label + .bridge-row { border-top: 0; }
+.settings-points { margin: 0 0 8px; padding-left: 20px; font-size: 14px; }
+.settings-removes { margin: 8px 0; font-size: 14px; }
+.settings-more { margin: 0 0 12px; font-size: 14px; border: 1px solid var(--grid); border-radius: 12px; padding: 0 16px; }
+.settings-card .settings-more { border: 0; border-top: 1px solid var(--grid-soft); border-radius: 0; padding: 0; margin: 8px 0 0; }
+.settings-more summary { cursor: pointer; color: var(--text); font-weight: 600; min-height: 44px; display: flex; align-items: center; gap: 8px; list-style: none; }
+.settings-more summary::-webkit-details-marker { display: none; }
+.settings-more summary::before { content: "›"; color: var(--dim); font-size: 18px; line-height: 1; transition: transform .12s; }
+.settings-more[open] summary::before { transform: rotate(90deg); }
+.settings-more-line { margin: 0 0 8px; font-size: max(13px, calc(13px * var(--ts, 1))); color: var(--dim); overflow-wrap: anywhere; }
+.settings-more .settings-actions { margin: 8px 0 12px; }
+.settings-more .bridge-ro { font-size: 13px; margin: 0 0 6px; }
+.settings-more > :last-child { margin-bottom: 12px; }
+.settings-card > .settings-more:last-child:not([open]) { margin-bottom: -8px; }
+.bridge-url-now { margin: 6px 0 0; font-size: max(13px, calc(13px * var(--ts, 1))); }
+.bridge-url textarea::placeholder { color: var(--dim); }
+.settings-section > .settings-actions .chip, .settings-card .settings-actions .chip, .settings-card .settings-actions .send { min-height: 44px; border-radius: 10px; font-size: 14px; padding: 0 16px; }
+.addon-head { display: flex; align-items: center; justify-content: space-between; gap: 12px; min-height: 32px; }
+.addon-name { margin: 0; font-size: 17px; }
+.addon-parts-title { color: var(--text); font-weight: 600; margin-top: 4px; }
+.addon-asset { padding: 8px 0; border-top: 1px solid var(--grid-soft); font-size: 14px; }
+.addon-asset-state { color: var(--text); text-align: right; }
 /* to-do #405: a job sits under the worker that started it; identical waits fold into one row */
 .row.child { margin-left: 1.4em; border-left: 2px solid var(--line, rgba(127,127,127,.3)); padding-left: .6em; }
 .row.folded .row-head .title { font-weight: 600; }

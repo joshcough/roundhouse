@@ -1,16 +1,23 @@
--- | Settings > Watchers (docs/plans/2026-12-15-watchers.md phase 4, to-do #483): the watchers the bridge runs itself
--- | (CI failures; issues and plans), each with its on / off switch, how often it runs, how its last pass went and Run
--- | now. CI failures also has its GitHub line (who `gh` is signed in as), the owners that login can see as tick boxes,
--- | which branches, and whether a row carries the failed log's first lines. The row watchers (to-do #485: Actions minutes,
--- | relay usage, disk space) each have their threshold and the line their last pass left (the note); Worktree cleanup
--- | (to-do #501) its dry run switch, its stuck days and the folders it looks in; Changes (to-do #510) its forge, the
--- | review list, how many days of your merged or closed ones, and the watched repos. Everything comes from GET
--- | /v1/watchers?settings=1 and goes back as POST /v1/watchers/<id> {one setting} (the Mac's keyed board only: on the
--- | app's board it is read-only, `editable` false).
+-- | Settings > Watchers (docs/plans/2026-12-15-watchers.md phase 4, to-do #483; a list and a page per watcher: to-do
+-- | #838, msg #950 "a simple list of all your watchers, and then you can click into each one of them"). The tab opens
+-- | on the list: one row per watcher the bridge runs itself (its name, On / Off / Needs setup / Failing, one line of
+-- | how it is doing) under a count ("7 watchers · 3 on · 1 needs a look"). A row opens that watcher's own page: what
+-- | it does, its switch, how its last check went, how often it checks and Check now, what it watches and its options;
+-- | Back returns to the list. Nothing of another watcher is on a watcher's page.
+-- |
+-- | Everything comes from GET /v1/watchers?settings=1 and goes back as POST /v1/watchers/<id> {one setting} (the Mac's
+-- | keyed board only: on the app's board it is read-only, `editable` false).
 module Component.WatchersSettings
   ( watchersBody
   , ownerChoices
   , ciPatch
+  , Entry
+  , RowState
+  , entries
+  , rowState
+  , rowLine
+  , countLine
+  , watcherName
   ) where
 
 import Prelude
@@ -19,20 +26,23 @@ import Bridge.Types.Watcher (ChangesSettings, CiSettings, DiskSettings, IssuesSe
 import CSS.Class (cls)
 import Component.Action (Action(..))
 import Component.View (testId)
-import Component.WatchersHelpers (everyChoices, everyText, watcherBit)
+import Component.WatchersHelpers (everyChoices, everyText)
 import Data.Argonaut.Core (Json, fromArray, fromBoolean, fromNumber, fromObject, fromString)
-import Data.Array (elem, filter, find, nub, null, sort)
-import Data.Maybe (Maybe(..), maybe)
+import Data.Array (catMaybes, elem, filter, find, length, nub, null, sort)
 import Data.Int as Int
+import Data.Maybe (Maybe(..), isJust, maybe)
 import Data.Number as Number
-import Data.String (joinWith)
+import Data.String (Pattern(..), Replacement(..), contains, joinWith, replace, take)
+import Data.String.CodeUnits as SCU
+import Data.String.Common (toUpper)
 import Data.Tuple (Tuple(..))
 import Foreign.Object as O
 import Halogen.HTML as HH
 import Halogen.HTML.Events as HE
 import Halogen.HTML.Properties as HP
+import Utils.Time (ago, span)
 
--- | The owners to offer as tick boxes: the ones `gh` can see first, then any in the settings it no longer lists.
+-- | The owners to offer as switches: the ones `gh` can see first, then any in the settings it no longer lists.
 ownerChoices :: Maybe CiSettings -> Array String -> Array String
 ownerChoices ci seen = nub (seen <> sort (maybe [] _.owners ci))
 
@@ -40,84 +50,343 @@ ownerChoices ci seen = nub (seen <> sort (maybe [] _.owners ci))
 ciPatch :: String -> Json -> Json
 ciPatch k v = fromObject (O.fromFoldable [ Tuple k v ])
 
--- | The section's body: the page (Nothing: not read yet, or an older bridge), a refused change's words, and now.
-watchersBody :: forall w. Maybe WatchersPage -> Maybe String -> Number -> Array (HH.HTML w Action)
-watchersBody page err now = case page of
+-- | One watcher of the list: its id, its name here, whether it is switched on, its served state (Nothing: the bridge
+-- | sent its settings but no row), and what it still needs before it can do anything (Nothing: nothing).
+type Entry = { id :: String, name :: String, on :: Boolean, watcher :: Maybe Watcher, setup :: Maybe String }
+
+-- | A row's word and its tone (ok, warn, bad, running, off): the colour never stands alone.
+type RowState = { word :: String, tone :: String }
+
+-- | The names the list and each page use (the Work view keeps the bridge's own labels).
+watcherName :: String -> String
+watcherName = case _ of
+  "ci" -> "CI failures"
+  "issues" -> "Issues and plans"
+  "changes" -> "Pull and merge requests"
+  "minutes" -> "Actions minutes"
+  "relay" -> "Relay usage"
+  "disk" -> "Disk space"
+  "worktrees" -> "Worktree cleanup"
+  other -> other
+
+-- | What an off watcher would do, in a few words (its row's line while it is off).
+purpose :: String -> String
+purpose = case _ of
+  "ci" -> "A to-do for Claude when a GitHub workflow fails"
+  "issues" -> "To-dos from your issues and plan files"
+  "changes" -> "Fills the Changes panel"
+  "minutes" -> "Warns when GitHub Actions minutes run low"
+  "relay" -> "Warns when the relay nears its free daily limit"
+  "disk" -> "Warns when the Mac's disk is nearly full"
+  "worktrees" -> "Removes merged git worktrees from the Mac"
+  _ -> ""
+
+-- | The watchers the page has settings for, in a fixed order (a row never moves when its state changes).
+entries :: WatchersPage -> Array Entry
+entries p = catMaybes
+  [ p.ci <#> \c -> entry "ci" c.on (if null c.owners && null c.repos then Just "No accounts picked yet" else ghMissing)
+  , p.issues <#> \c -> entry "issues" c.on (if c.github + c.gitlab + c.plans == 0 && not c.jira then Just "No sources set up yet" else Nothing)
+  , p.changes <#> \c -> entry "changes" c.on (if c.forge == "gitlab" then Nothing else ghMissing)
+  , p.minutes <#> \c -> entry "minutes" c.on (if null c.watched then Just "No accounts picked yet" else ghMissing)
+  , p.relay <#> \c -> entry "relay" c.on Nothing
+  , p.disk <#> \c -> entry "disk" c.on Nothing
+  , p.worktrees <#> \c -> entry "worktrees" c.on Nothing
+  ]
+  where
+  entry id on setup = { id, name: watcherName id, on, watcher: find (\w -> w.id == id) p.watchers, setup: if on then setup else Nothing }
+  ghMissing = case p.gh of
+    Just g | g.login == Nothing -> Just "GitHub is not signed in on the Mac"
+    _ -> Nothing
+
+rowState :: Entry -> RowState
+rowState e
+  | not e.on = { word: "Off", tone: "off" }
+  | isJust e.setup = { word: "Needs setup", tone: "warn" }
+  | otherwise = case map _.state e.watcher of
+      Just "error" -> { word: "Failing", tone: "bad" }
+      Just "late" -> { word: "Late", tone: "warn" }
+      Just "running" -> { word: "Checking", tone: "running" }
+      _ | idle e -> { word: "Nothing to watch", tone: "off" }
+      _ | blind e -> { word: "Can't read", tone: "warn" }
+      _ -> { word: "On", tone: "ok" }
+
+-- | On, and its last check found nothing it could watch (relay usage while the relay is off): never a green "On".
+idle :: Entry -> Boolean
+idle e = e.on && maybe false (contains (Pattern "nothing to watch")) (e.watcher >>= _.note)
+
+-- | On, and its last check could not read what it watches for an account (Actions minutes: "not available for me:
+-- | …"): it is not watching that, so never a green "On".
+blind :: Entry -> Boolean
+blind e = e.on && maybe false (contains (Pattern "not available for")) (e.watcher >>= _.note)
+
+-- | The same for a list row: the reason alone, short.
+failShort :: String -> String
+failShort raw
+  | contains (Pattern "not signed in") raw = "The Mac's GitHub sign-in did not work"
+  | contains (Pattern "not installed") raw = "The gh tool is not installed on the Mac"
+  | contains (Pattern "rate limit") raw = "GitHub's rate limit was reached"
+  | raw == "" = "The last check failed"
+  | otherwise = "The last check failed: " <> raw
+
+-- | A failed check's reason in plain words with what to do next (the scripts' own words name the tool, not the fix).
+failWords :: String -> String
+failWords raw
+  | contains (Pattern "not signed in") raw = "The Mac's GitHub sign-in did not work. In a terminal there, run: gh auth login"
+  | contains (Pattern "not installed") raw = "The gh tool is not installed on the Mac. Install it, then in a terminal run: gh auth login"
+  | contains (Pattern "rate limit") raw = "GitHub's rate limit was reached. It tries again at the next check."
+  | raw == "" = "The last check failed. It tries again at the next check."
+  | otherwise = "The last check failed: " <> raw <> ". It tries again at the next check; \"Check now\" tries at once."
+
+-- | The row's one line: what it would do (off), what it needs (needs setup), why it fails, else the last check's own
+-- | words when it left some ("318 GB free (34%)"), else when it last checked and when it will again.
+rowLine :: Number -> Entry -> String
+rowLine now e
+  | not e.on = purpose e.id
+  | Just s <- e.setup = s
+  | otherwise = case e.watcher of
+      Nothing -> "Not checked yet"
+      Just w -> case w.state, w.note of
+        "error", _ -> take 90 (failShort (maybe "" identity w.error))
+        "ok", Just n | idle e -> upperFirst (replace (Pattern ": nothing to watch") (Replacement "") n)
+        "ok", Just n -> upperFirst n
+        _, _ -> checkedLine now w
+
+-- | When it last checked and when it will again, in this tab's own word ("check"; the Work view's line says "ran").
+checkedLine :: Number -> Watcher -> String
+checkedLine now w = case w.state of
+  "running" -> "Checking now"
+  "new" -> "First check " <> next
+  "late" -> "Late: last checked " <> last
+  _ -> "Checked " <> last <> " · next " <> next
+  where
+  last = maybe "never" (\at -> ago (now - at)) w.at
+  next = if w.nextAt > now then "in " <> span (w.nextAt - now) else "due now"
+
+upperFirst :: String -> String
+upperFirst s = toUpper (SCU.take 1 s) <> SCU.drop 1 s
+
+-- | "7 watchers · 3 on · 1 needs a look": how many there are, how many run, how many want him.
+countLine :: Array Entry -> String
+countLine es =
+  let
+    n = length es
+    on = length (filter _.on es)
+    look = length (filter (\e -> elem (rowState e).tone [ "warn", "bad" ]) es)
+  in
+    joinWith " · " ([ show n <> (if n == 1 then " watcher" else " watchers"), show on <> " on" ] <> (if look == 0 then [] else [ show look <> (if look == 1 then " needs a look" else " need a look") ]))
+
+-- | The section's body: the page (Nothing: not read yet, or an older bridge), a refused change's words, the watcher
+-- | whose page is open (Nothing: the list), and now.
+watchersBody :: forall w. Maybe WatchersPage -> Maybe String -> Maybe String -> Number -> Array (HH.HTML w Action)
+watchersBody page err open now = case page of
   Nothing -> [ HH.p [ cls [ "dim" ], testId "board.watchersNone" ] [ HH.text "Reading the watchers…" ] ] <> errLine
-  Just p ->
-    [ HH.p [ cls [ "dim" ] ] [ HH.text "Watchers run on this Mac, with no AI, and turn what happens elsewhere into To do rows. They never change anything on GitHub; only Worktree cleanup changes this Mac (it removes merged worktrees)." ] ]
-      <> maybe [] (\b -> [ HH.p [ cls [ "settings-error" ], HP.attr (HH.AttrName "role") "alert" ] [ HH.text b ] ]) p.bad
-      <> errLine
-      <> maybe [] (\c -> ciBlock p c (find (\w -> w.id == "ci") p.watchers)) p.ci
-      <> maybe [] (\c -> issuesBlock p c (find (\w -> w.id == "issues") p.watchers)) p.issues
-      <> maybe [] (\c -> changesBlock p c (find (\w -> w.id == "changes") p.watchers)) p.changes
-      <> maybe [] (\c -> minutesBlock p c (find (\w -> w.id == "minutes") p.watchers)) p.minutes
-      <> maybe [] (\c -> relayBlock p c (find (\w -> w.id == "relay") p.watchers)) p.relay
-      <> maybe [] (\c -> diskBlock p c (find (\w -> w.id == "disk") p.watchers)) p.disk
-      <> maybe [] (\c -> worktreesBlock p c (find (\w -> w.id == "worktrees") p.watchers)) p.worktrees
-      <> (if p.editable then [] else [ HH.p [ cls [ "dim" ], testId "board.watchersReadOnly" ] [ HH.text "Turn watchers on or off on the Mac's own board." ] ])
+  Just p -> case open >>= \id -> find (\e -> e.id == id) (entries p) of
+    Just e -> detail p e
+    Nothing -> list p
   where
   errLine = maybe [] (\e -> [ HH.p [ cls [ "settings-error" ], HP.attr (HH.AttrName "role") "alert", testId "board.watchersError" ] [ HH.text e ] ]) err
 
-  head :: WatchersPage -> String -> String -> Boolean -> Number -> Maybe Watcher -> Array (HH.HTML w Action)
-  head p id label on every w =
-    [ HH.label [ cls [ "bridge-row", "bridge-bool" ] ]
-        [ HH.input [ HP.type_ HP.InputCheckbox, HP.checked on, HP.disabled (not p.editable), HE.onChecked (\b -> WatcherSet id (ciPatch "on" (fromBoolean b))), testId ("board.watcherToggle." <> id) ]
-        , HH.span [ cls [ "bridge-label" ] ] [ HH.text label ]
-        ]
-    , HH.div [ cls [ "watcher-status" ], testId ("board.watcherStatus." <> id), HP.attr (HH.AttrName "role") "status" ]
-        [ maybe (HH.text "") (\x -> let b = watcherBit now x in HH.span [ cls [ "watcher", "watcher-" <> b.tone ], HP.title b.title ] [ HH.span [ cls [ "watcher-dot" ] ] [], HH.text b.text ]) w ]
-    , HH.div [ cls [ "settings-actions" ] ]
-        [ HH.label [ cls [ "watcher-every" ] ]
-            [ HH.span [ cls [ "dim" ] ] [ HH.text "Every " ]
-            , HH.select [ HP.disabled (not p.editable), HE.onValueChange (\s -> WatcherSet id (ciPatch "everySec" (fromNumber (maybe every identity (Number.fromString s))))), testId ("board.watcherEvery." <> id) ]
-                (map (\s -> HH.option [ HP.value (show s), HP.selected (s == every) ] [ HH.text (everyText s) ]) (nub (everyChoices <> (if elem every everyChoices then [] else [ every ]))))
-            ]
-        , if p.editable then HH.button [ cls [ "chip" ], HP.type_ HP.ButtonButton, HE.onClick \_ -> WatcherRun id, HP.disabled (maybe false (\x -> x.state == "running") w), testId ("board.watcherRun." <> id) ] [ HH.text "Run now" ]
-          else HH.text ""
-        ]
-    ]
+  stateChip :: RowState -> HH.HTML w Action
+  stateChip st = HH.span [ cls [ "state-word", "tone-" <> st.tone ] ] [ HH.span [ cls [ "state-dot" ] ] [], HH.text st.word ]
 
-  ciBlock :: WatchersPage -> CiSettings -> Maybe Watcher -> Array (HH.HTML w Action)
-  ciBlock p c w =
-    [ HH.div [ cls [ "watcher-block" ], testId "board.watcher.ci" ]
-        ( head p "ci" "CI failures (GitHub Actions)" c.on c.everySec w
-            <> [ HH.p [ cls [ "dim" ] ] [ HH.text "A red workflow on any branch becomes one For Claude row; it updates on a repeat and ticks itself when the workflow is green again." ] ]
-            <> ghLine
-            <> owners
+  -- ---- the list
+  list :: WatchersPage -> Array (HH.HTML w Action)
+  list p =
+    let
+      es = entries p
+    in
+      [ HH.p [ cls [ "settings-intro" ] ] [ HH.text "Watchers check things from your Mac and add to-dos when something needs you. No AI is involved." ] ]
+        <> maybe [] (\b -> [ HH.p [ cls [ "settings-error" ], HP.attr (HH.AttrName "role") "alert" ] [ HH.text b ] ]) p.bad
+        <> errLine
+        <> [ HH.p [ cls [ "settings-count" ], testId "board.watchersCount", HP.attr (HH.AttrName "role") "status" ] [ HH.text (countLine es) ]
+          , HH.div [ cls [ "settings-card", "settings-list" ], testId "board.watchersList" ] (map row es)
+          ]
+        <> (if p.editable then [] else [ HH.p [ cls [ "settings-intro" ], testId "board.watchersReadOnly" ] [ HH.text "To change a watcher, open Settings on the Mac's own board." ] ])
+
+  row :: Entry -> HH.HTML w Action
+  row e =
+    let
+      st = rowState e
+    in
+      HH.button
+        [ cls [ "settings-list-row" ], HP.type_ HP.ButtonButton, HE.onClick \_ -> WatcherPick (Just e.id), testId ("board.watcherRow." <> e.id), HP.attr (HH.AttrName "aria-label") (e.name <> ": " <> st.word <> ". " <> rowLine now e) ]
+        [ HH.span [ cls [ "settings-list-main" ] ]
+            [ HH.span [ cls [ "settings-list-name" ] ] [ HH.text e.name ]
+            , HH.span [ cls [ "settings-list-line" ], testId ("board.watcherLine." <> e.id) ] [ HH.text (rowLine now e) ]
+            ]
+        , stateChip st
+        , HH.span [ cls [ "settings-list-chev" ], HP.attr (HH.AttrName "aria-hidden") "true" ] [ HH.text "›" ]
+        ]
+
+  -- ---- one watcher's page
+  detail :: WatchersPage -> Entry -> Array (HH.HTML w Action)
+  detail p e =
+    [ HH.div [ cls [ "settings-detail" ], testId ("board.watcher." <> e.id) ]
+        ( [ HH.button [ cls [ "chip", "settings-back" ], HP.id "watcher-back", HP.type_ HP.ButtonButton, HE.onClick \_ -> WatcherPick Nothing, testId "board.watcherBack", HP.attr (HH.AttrName "aria-label") "Back to all watchers" ] [ HH.text "‹ Watchers" ]
+          , HH.h3 [ cls [ "settings-detail-title" ] ] [ HH.text e.name ]
+          ]
+            <> errLine
+            <> body
+            <> (if p.editable then [] else [ HH.p [ cls [ "settings-intro" ], testId "board.watchersReadOnly" ] [ HH.text "To change this watcher, open Settings on the Mac's own board." ] ])
+        )
+    ]
+    where
+    body = case e.id of
+      "ci" -> maybe [] (ciPage p e) p.ci
+      "issues" -> maybe [] (issuesPage p e) p.issues
+      "changes" -> maybe [] (changesPage p e) p.changes
+      "minutes" -> maybe [] (minutesPage p e) p.minutes
+      "relay" -> maybe [] (relayPage p e) p.relay
+      "disk" -> maybe [] (diskPage p e) p.disk
+      "worktrees" -> maybe [] (worktreesPage p e) p.worktrees
+      _ -> []
+
+  about :: String -> HH.HTML w Action
+  about t = HH.p [ cls [ "settings-about" ] ] [ HH.text t ]
+
+  card :: String -> Array (HH.HTML w Action) -> HH.HTML w Action
+  card title kids = HH.div [ cls [ "settings-card" ] ] ((if title == "" then [] else [ HH.h4 [ cls [ "settings-card-title" ] ] [ HH.text title ] ]) <> kids)
+
+  fact :: String -> String -> HH.HTML w Action
+  fact tid t = HH.p ([ cls [ "settings-fact" ] ] <> (if tid == "" then [] else [ testId tid ])) [ HH.text t ]
+
+  hint :: String -> HH.HTML w Action
+  hint t = HH.div [ cls [ "dim", "bridge-note" ] ] [ HH.text t ]
+
+  switch :: WatchersPage -> String -> String -> String -> String -> Boolean -> HH.HTML w Action
+  switch p tid id k label on =
+    HH.label [ cls [ "bridge-row", "bridge-bool" ] ]
+      [ HH.input [ HP.type_ HP.InputCheckbox, HP.checked on, HP.disabled (not p.editable), HE.onChecked (\b -> WatcherSet id (ciPatch k (fromBoolean b))), testId tid ]
+      , HH.span [ cls [ "bridge-label" ] ] [ HH.text label ]
+      ]
+
+  -- A whole-number setting as a choice list (the bridge checks the range); the current value is always offered.
+  pick :: WatchersPage -> String -> String -> String -> Number -> Array Number -> (Number -> String) -> HH.HTML w Action
+  pick p id k label v choices txt =
+    HH.label [ cls [ "settings-pick" ] ]
+      [ HH.span [ cls [ "settings-pick-label" ] ] [ HH.text label ]
+      , HH.select [ HP.disabled (not p.editable), HE.onValueChange (\s -> WatcherSet id (ciPatch k (fromNumber (maybe v identity (Number.fromString s))))), testId ("board.watcherSet." <> id <> "." <> k) ]
+          (map (\x -> HH.option [ HP.value (show x), HP.selected (x == v) ] [ HH.text (txt x) ]) (sort (nub (choices <> [ v ]))))
+      ]
+
+  pct :: Number -> String
+  pct x = show (Int.round x) <> "%"
+
+  days :: Number -> String
+  days x = show (Int.round x) <> (if x == 1.0 then " day" else " days")
+
+  -- The first card of every page: its switch, how it is doing now, how often it checks and Check now.
+  top :: WatchersPage -> Entry -> Number -> String -> Array (HH.HTML w Action) -> HH.HTML w Action
+  top p e every runLabel facts =
+    let
+      st = rowState e
+      running = maybe false (\x -> x.state == "running") e.watcher
+    in
+      card ""
+        ( [ switch p ("board.watcherToggle." <> e.id) e.id "on" "On" e.on
+          , HH.div [ cls [ "settings-status" ], testId ("board.watcherStatus." <> e.id), HP.attr (HH.AttrName "role") "status" ]
+              [ stateChip st, HH.span [ cls [ "settings-status-line" ] ] [ HH.text (statusLine e) ] ]
+          ]
+            <> noteLine e
+            <> facts
             <>
-              [ HH.label [ cls [ "watcher-every" ] ]
-                  [ HH.span [ cls [ "dim" ] ] [ HH.text "Branches " ]
+              [ HH.div [ cls [ "settings-run" ] ]
+                  ( [ HH.label [ cls [ "settings-pick" ] ]
+                        [ HH.span [ cls [ "settings-pick-label" ] ] [ HH.text "Check every" ]
+                        , HH.select [ HP.disabled (not p.editable), HE.onValueChange (\s -> WatcherSet e.id (ciPatch "everySec" (fromNumber (maybe every identity (Number.fromString s))))), testId ("board.watcherEvery." <> e.id) ]
+                            (map (\s -> HH.option [ HP.value (show s), HP.selected (s == every) ] [ HH.text (everyText s) ]) (nub (everyChoices <> (if elem every everyChoices then [] else [ every ]))))
+                        ]
+                    ]
+                      <>
+                        ( if p.editable then [ HH.button [ cls [ "chip" ], HP.type_ HP.ButtonButton, HE.onClick \_ -> WatcherRun e.id, HP.disabled (running || not e.on), testId ("board.watcherRun." <> e.id) ] [ HH.text runLabel ] ]
+                          else []
+                        )
+                  )
+              ]
+            <> (if p.editable && not e.on then [ hint ("Switch it on to use \"" <> runLabel <> "\".") ] else [])
+        )
+
+  -- when it last checked and when it will again; a failing check's own words in full
+  statusLine :: Entry -> String
+  statusLine e
+    | not e.on = "It checks nothing while it is off."
+    | Just x <- e.setup = x <> ". " <> fixHint e <> "."
+    | otherwise = case e.watcher of
+        Nothing -> "Not checked yet."
+        Just w -> case w.state of
+          "error" -> failWords (maybe "" identity w.error)
+          _ | blind e -> "GitHub did not give the numbers for an account, so it is not watched. The reason is under \"Last check\" below; if it names a command, run it in a terminal on the Mac. It tries again by itself."
+          _ -> checkedLine now w <> "."
+
+  -- where on this page the missing thing is set
+  fixHint :: Entry -> String
+  fixHint e
+    | e.setup == Just "GitHub is not signed in on the Mac" = "In a terminal there, run: gh auth login"
+    | otherwise = case e.id of
+        "issues" -> "See \"More setup\" below"
+        _ -> "Pick accounts under \"What to watch\" below"
+
+  -- a row watcher's last word ("318 GB free (34%)"), only while it is on and its last check did not fail (an older
+  -- check's word beside a failure reads as the failure's reason)
+  noteLine :: Entry -> Array (HH.HTML w Action)
+  noteLine e = case e.watcher >>= _.note of
+    Just n | e.on && map _.state e.watcher /= Just "error" -> [ fact ("board.watcherNote." <> e.id) ("Last check: " <> n) ]
+    _ -> []
+
+  more :: String -> Array String -> HH.HTML w Action
+  more tid lines =
+    HH.details [ cls [ "settings-more" ], testId tid ]
+      ([ HH.summary_ [ HH.text "More setup" ] ] <> map (\l -> HH.p [ cls [ "settings-more-line" ] ] [ HH.text l ]) lines)
+
+  ghFact :: WatchersPage -> String -> Array (HH.HTML w Action)
+  ghFact p tid = case p.gh of
+    Just g | Just l <- g.login -> [ fact tid ("Signed in to GitHub as " <> l <> ".") ]
+    Just g -> [ HH.p [ cls [ "settings-warn" ], testId tid ] [ HH.text ("GitHub is not signed in on the Mac (" <> maybe "gh is not signed in" identity g.error <> "). In a terminal there, run: gh auth login") ] ]
+    Nothing -> []
+
+  ciPage :: WatchersPage -> Entry -> CiSettings -> Array (HH.HTML w Action)
+  ciPage p e c =
+    [ about "When a GitHub Actions workflow fails, this adds a to-do for Claude. The to-do clears itself when the workflow passes again."
+    , top p e c.everySec "Check now" (ghFact p "board.watcherGh")
+    , card "What to watch"
+        ( owners
+            <>
+              [ HH.label [ cls [ "settings-pick" ] ]
+                  [ HH.span [ cls [ "settings-pick-label" ] ] [ HH.text "Branches" ]
                   , HH.select [ HP.disabled (not p.editable), HE.onValueChange (\s -> WatcherSet "ci" (ciPatch "branches" (fromString s))), testId "board.watcherBranches" ]
                       [ HH.option [ HP.value "all", HP.selected (c.branches /= "default") ] [ HH.text "All branches" ]
                       , HH.option [ HP.value "default", HP.selected (c.branches == "default") ] [ HH.text "Default branch only" ]
                       ]
                   ]
-              , HH.label [ cls [ "bridge-row", "bridge-bool" ] ]
-                  [ HH.input [ HP.type_ HP.InputCheckbox, HP.checked c.errorLines, HP.disabled (not p.editable), HE.onChecked (\b -> WatcherSet "ci" (ciPatch "errorLines" (fromBoolean b))), testId "board.watcherErrorLines" ]
-                  , HH.span [ cls [ "bridge-label" ] ] [ HH.text "Put the failed log's first lines in the row" ]
-                  ]
-              , HH.div [ cls [ "dim", "bridge-note" ] ] [ HH.text (if c.errorLines then "Up to 12 lines; token-shaped text is masked. Off: the row has the run's link only." else "The row has the run's link only.") ]
               ]
-            <> (if null c.repos then [] else [ HH.p [ cls [ "dim" ] ] [ HH.text ("Also watched: " <> joinWith ", " c.repos) ] ])
-            <> (if null c.exclude then [] else [ HH.p [ cls [ "dim" ] ] [ HH.text ("Left out: " <> joinWith ", " c.exclude) ] ])
-            <> [ HH.p [ cls [ "dim" ] ] [ HH.text "With this on, you can turn off GitHub's Actions emails (GitHub: Settings, Notifications)." ] ]
         )
+    , card "Options"
+        [ switch p "board.watcherErrorLines" "ci" "errorLines" "Include the first lines of the failed log" c.errorLines
+        , hint (if c.errorLines then "Up to 12 lines in the to-do; secrets are hidden." else "The to-do has a link to the failed run only.")
+        , hint "With this watcher on, you can turn off GitHub's own Actions emails."
+        ]
     ]
+      <>
+        ( if null c.repos && null c.exclude then []
+          else
+            [ more "board.watcherMore.ci"
+                ( (if null c.repos then [] else [ "Also watched: " <> joinWith ", " c.repos <> "." ])
+                    <> (if null c.exclude then [] else [ "Left out: " <> joinWith ", " c.exclude <> "." ])
+                    <> [ "Single repos to add or leave out are set in the \"ci\" part of watchers.json on the Mac (docs/setup.md)." ]
+                )
+            ]
+        )
     where
-    ghLine = case p.gh of
-      Just g | Just l <- g.login -> [ HH.p [ cls [ "settings-line" ], testId "board.watcherGh" ] [ HH.text ("Signed in to GitHub as " <> l <> " (gh).") ] ]
-      Just g -> [ HH.p [ cls [ "settings-warn" ], testId "board.watcherGh" ] [ HH.text ("Run `gh auth login` in a terminal: " <> maybe "gh is not signed in" identity g.error <> ".") ] ]
-      Nothing -> []
     seen = maybe [] _.owners p.gh
     choices = ownerChoices (Just c) seen
     owners =
-      if null choices then [ HH.p [ cls [ "dim" ] ] [ HH.text "No GitHub owners to offer yet (sign in with gh)." ] ]
+      if null choices then [ hint "No accounts to offer yet: sign in to GitHub on the Mac first." ]
       else
-        [ HH.div [ cls [ "watcher-owners" ], testId "board.watcherOwners", HP.attr (HH.AttrName "role") "group", HP.attr (HH.AttrName "aria-label") "Watch the repos of" ]
-            ( [ HH.span [ cls [ "dim" ] ] [ HH.text "Watch every repo of:" ] ]
+        [ HH.div [ cls [ "settings-group" ], testId "board.watcherOwners", HP.attr (HH.AttrName "role") "group", HP.attr (HH.AttrName "aria-label") "Accounts to watch" ]
+            ( [ HH.span [ cls [ "settings-group-label" ] ] [ HH.text "Accounts to watch (every repo of each)" ] ]
                 <> map owner choices
             )
+        , hint "Actions minutes watches the same accounts, and switches on with them, unless you set it yourself."
         ]
     owner o =
       let
@@ -126,95 +395,61 @@ watchersBody page err now = case page of
       in
         HH.label [ cls [ "bridge-row", "bridge-bool" ], testId ("board.watcherOwner." <> o) ]
           [ HH.input [ HP.type_ HP.InputCheckbox, HP.checked on, HP.disabled (not p.editable), HE.onChecked (\b -> WatcherSet "ci" (ciPatch "owners" (fromArray (map fromString (next b))))) ]
-          , HH.span [ cls [ "bridge-label" ] ] [ HH.text (o <> if elem o seen then "" else " (gh does not list it)") ]
+          , HH.span [ cls [ "bridge-label" ] ] [ HH.text (o <> if elem o seen then "" else " (GitHub no longer lists it)") ]
           ]
 
-  issuesBlock :: WatchersPage -> IssuesSettings -> Maybe Watcher -> Array (HH.HTML w Action)
-  issuesBlock p c w =
-    [ HH.div [ cls [ "watcher-block" ], testId "board.watcher.issues" ]
-        ( head p "issues" "Issues and plans" c.on c.everySec w
-            <> [ HH.p [ cls [ "dim" ] ] [ HH.text ("Issues assigned to you, `- [ ]` lines of plan files and Jira lists become To do rows. Sources: " <> sources <> ". They are set in the \"issues\" part of watchers.json in the bridge's state folder (docs/setup.md).") ] ]
-        )
+  issuesPage :: WatchersPage -> Entry -> IssuesSettings -> Array (HH.HTML w Action)
+  issuesPage p e c =
+    [ about "Adds to-dos from issues assigned to you, unticked lines in plan files, and Jira lists."
+    , top p e c.everySec "Check now" (if null bits && e.on then [] else [ fact "board.watcherIssuesSources" (if null bits then "No sources set up yet." else "Sources: " <> joinWith ", " bits <> ".") ])
+    , more "board.watcherMore.issues" [ "Sources (repos, plan files, Jira) are set in the \"issues\" part of watchers.json, in the bridge's state folder on the Mac (docs/setup.md)." ]
     ]
     where
-    sources =
-      let
-        bits = filter (_ /= "")
-          [ if c.github > 0 then show c.github <> " GitHub repo" <> s c.github else ""
-          , if c.gitlab > 0 then show c.gitlab <> " GitLab project" <> s c.gitlab else ""
-          , if c.plans > 0 then show c.plans <> " plan repo" <> s c.plans else ""
-          , if c.jira then "Jira" else ""
-          ]
-      in
-        if null bits then "none yet" else joinWith ", " bits
+    bits = filter (_ /= "")
+      [ if c.github > 0 then show c.github <> " GitHub repo" <> s c.github else ""
+      , if c.gitlab > 0 then show c.gitlab <> " GitLab project" <> s c.gitlab else ""
+      , if c.plans > 0 then show c.plans <> " plan repo" <> s c.plans else ""
+      , if c.jira then "Jira" else ""
+      ]
     s n = if n == 1 then "" else "s"
 
-  changesBlock :: WatchersPage -> ChangesSettings -> Maybe Watcher -> Array (HH.HTML w Action)
-  changesBlock p c w =
-    [ HH.div [ cls [ "watcher-block" ], testId "board.watcher.changes" ]
-        ( head p "changes" "Changes (pull and merge requests)" c.on c.everySec w
-            <> [ HH.p [ cls [ "dim" ] ] [ HH.text "Fills the Changes panel: your open pull requests in any repo, yours merged or closed lately, the ones where your review is requested, and every open one in the watched repos. It only reads, with the forge CLI's own login." ] ]
-            <>
-              [ HH.label [ cls [ "watcher-every" ] ]
-                  [ HH.span [ cls [ "dim" ] ] [ HH.text "Forge " ]
-                  , HH.select [ HP.disabled (not p.editable), HE.onValueChange (\s -> WatcherSet "changes" (ciPatch "forge" (fromString s))), testId "board.watcherSet.changes.forge" ]
-                      [ HH.option [ HP.value "github", HP.selected (c.forge /= "gitlab") ] [ HH.text "GitHub (gh)" ]
-                      , HH.option [ HP.value "gitlab", HP.selected (c.forge == "gitlab") ] [ HH.text "GitLab (glab)" ]
-                      ]
-                  ]
-              ]
-            <> loginLine
-            <>
-              [ HH.label [ cls [ "bridge-row", "bridge-bool" ] ]
-                  [ HH.input [ HP.type_ HP.InputCheckbox, HP.checked c.review, HP.disabled (not p.editable), HE.onChecked (\b -> WatcherSet "changes" (ciPatch "review" (fromBoolean b))), testId "board.watcherSet.changes.review" ]
-                  , HH.span [ cls [ "bridge-label" ] ] [ HH.text "List the ones where my review is requested" ]
-                  ]
-              , pick p "changes" "recentDays" "Merged or closed in the last" c.recentDays [ 0.0, 7.0, 14.0, 30.0 ] (\x -> if x == 0.0 then "(off)" else show (Int.round x) <> " days")
-              , HH.p [ cls [ "dim" ], testId "board.watcherChangesWatch" ] [ HH.text ((if null c.watch then "Watched repos: none" else "Watched repos: " <> joinWith ", " c.watch) <> ". Set them as \"watch\" in the \"changes\" part of watchers.json (docs/setup.md).") ]
-              ]
-        )
+  changesPage :: WatchersPage -> Entry -> ChangesSettings -> Array (HH.HTML w Action)
+  changesPage p e c =
+    [ about "Fills the Changes panel: your open pull requests, the ones waiting for your review, and every open one in the repos you watch. It only reads."
+    , top p e c.everySec "Check now" loginLine
+    , card "What to show"
+        [ HH.label [ cls [ "settings-pick" ] ]
+            [ HH.span [ cls [ "settings-pick-label" ] ] [ HH.text "Service" ]
+            , HH.select [ HP.disabled (not p.editable), HE.onValueChange (\s -> WatcherSet "changes" (ciPatch "forge" (fromString s))), testId "board.watcherSet.changes.forge" ]
+                [ HH.option [ HP.value "github", HP.selected (c.forge /= "gitlab") ] [ HH.text "GitHub" ]
+                , HH.option [ HP.value "gitlab", HP.selected (c.forge == "gitlab") ] [ HH.text "GitLab" ]
+                ]
+            ]
+        , switch p "board.watcherSet.changes.review" "changes" "review" "Show requests waiting for my review" c.review
+        , pick p "changes" "recentDays" "Show my merged or closed ones for" c.recentDays [ 0.0, 7.0, 14.0, 30.0 ] (\x -> if x == 0.0 then "Don't show" else days x)
+        , fact "board.watcherChangesWatch" (if null c.watch then "Watched repos: none." else "Watched repos: " <> joinWith ", " c.watch <> ".")
+        ]
+    , more "board.watcherMore.changes" [ "Watched repos are set as \"watch\" in the \"changes\" part of watchers.json on the Mac (docs/setup.md)." ]
     ]
     where
     loginLine =
-      if c.forge == "gitlab" then [ HH.p [ cls [ "dim" ], testId "board.watcherChangesLogin" ] [ HH.text ("Uses glab's own login (`glab auth login`)" <> (if c.gitlabHost == "" then "" else " on " <> c.gitlabHost) <> ".") ] ]
-      else case p.gh of
-        Just g | Just l <- g.login -> [ HH.p [ cls [ "settings-line" ], testId "board.watcherChangesLogin" ] [ HH.text ("Signed in to GitHub as " <> l <> " (gh).") ] ]
-        Just g -> [ HH.p [ cls [ "settings-warn" ], testId "board.watcherChangesLogin" ] [ HH.text ("Run `gh auth login` in a terminal: " <> maybe "gh is not signed in" identity g.error <> ".") ] ]
-        Nothing -> []
+      if c.forge == "gitlab" then [ fact "board.watcherChangesLogin" ("Uses the Mac's GitLab sign-in" <> (if c.gitlabHost == "" then "" else " on " <> c.gitlabHost) <> " (in a terminal there: glab auth login).") ]
+      else ghFact p "board.watcherChangesLogin"
 
-  -- A whole-number setting as a choice list (the bridge checks the range); the current value is always offered.
-  pick :: WatchersPage -> String -> String -> String -> Number -> Array Number -> (Number -> String) -> HH.HTML w Action
-  pick p id k label v choices txt =
-    HH.label [ cls [ "watcher-every" ] ]
-      [ HH.span [ cls [ "dim" ] ] [ HH.text (label <> " ") ]
-      , HH.select [ HP.disabled (not p.editable), HE.onValueChange (\s -> WatcherSet id (ciPatch k (fromNumber (maybe v identity (Number.fromString s))))), testId ("board.watcherSet." <> id <> "." <> k) ]
-          (map (\x -> HH.option [ HP.value (show x), HP.selected (x == v) ] [ HH.text (txt x) ]) (sort (nub (choices <> [ v ]))))
-      ]
-
-  pct :: Number -> String
-  pct x = show (Int.round x) <> "%"
-
-  noteLine :: String -> Maybe Watcher -> Array (HH.HTML w Action)
-  noteLine id w = case w >>= _.note of
-    Just n | maybe false _.on w -> [ HH.p [ cls [ "dim" ], testId ("board.watcherNote." <> id) ] [ HH.text n ] ]
-    _ -> []
-
-  minutesBlock :: WatchersPage -> MinutesSettings -> Maybe Watcher -> Array (HH.HTML w Action)
-  minutesBlock p c w =
-    [ HH.div [ cls [ "watcher-block" ], testId "board.watcher.minutes" ]
-        ( head p "minutes" "GitHub Actions minutes" c.on c.everySec w
-            <> [ HH.p [ cls [ "dim" ] ] [ HH.text "One For You row per owner when this month's Actions minutes pass the threshold or are used up (GitHub refused to start a run for billing); it ticks itself when back under. Reading billing may need more of gh: the line below says so once, it is never a failure." ] ]
-            <> [ pick p "minutes" "threshold" "Warn at" c.threshold [ 50.0, 60.0, 70.0, 80.0, 90.0, 95.0 ] pct ]
-            <> [ HH.p [ cls [ "dim" ], testId "board.watcherMinutesOwners" ] [ HH.text (if null c.watched then "No owners yet: tick them under CI failures, or here." else "Watching: " <> joinWith ", " c.watched <> (if null c.owners then " (the CI watcher's owners)" else "")) ] ]
+  minutesPage :: WatchersPage -> Entry -> MinutesSettings -> Array (HH.HTML w Action)
+  minutesPage p e c =
+    [ about "Adds a to-do for you when an account's GitHub Actions minutes for the month pass the limit below, or run out. It clears itself when they are back under."
+    , top p e c.everySec "Check now" [ hint "Until you set this switch yourself, it is on whenever accounts are picked, here or under CI failures." ]
+    , card "What to watch"
+        ( [ pick p "minutes" "threshold" "Warn at" c.threshold [ 50.0, 60.0, 70.0, 80.0, 90.0, 95.0 ] pct
+          , fact "board.watcherMinutesOwners" (if null c.watched then "No accounts yet: pick them below." else "Watching: " <> joinWith ", " c.watched <> (if null c.owners then " (the accounts CI failures watches)." else "."))
+          ]
             <> owners
-            <>
-              [ HH.label [ cls [ "bridge-row", "bridge-bool" ] ]
-                  [ HH.input [ HP.type_ HP.InputCheckbox, HP.checked c.pause, HP.disabled (not p.editable), HE.onChecked (\b -> WatcherSet "minutes" (ciPatch "pause" (fromBoolean b))), testId "board.watcherPause.minutes" ]
-                  , HH.span [ cls [ "bridge-label" ] ] [ HH.text "Pause CI while the minutes are used up: set the Actions variable CI_PAUSED to true on the owner's private repos (false again when they reset). Jobs with `if: vars.CI_PAUSED != 'true'` are then skipped, not failed." ]
-                  ]
-              ]
-            <> noteLine "minutes" w
         )
+    , card "Options"
+        [ switch p "board.watcherPause.minutes" "minutes" "pause" "Pause CI when the minutes run out" c.pause
+        , hint "Sets the Actions variable CI_PAUSED to true on the account's private repos until the minutes reset. Workflows that check it are skipped, not failed."
+        ]
     ]
     where
     seen = maybe [] _.owners p.gh
@@ -222,8 +457,8 @@ watchersBody page err now = case page of
     owners =
       if null choices then []
       else
-        [ HH.div [ cls [ "watcher-owners" ], HP.attr (HH.AttrName "role") "group", HP.attr (HH.AttrName "aria-label") "Watch the minutes of" ]
-            ( [ HH.span [ cls [ "dim" ] ] [ HH.text "Its own owners (none: the CI watcher's):" ] ]
+        [ HH.div [ cls [ "settings-group" ], HP.attr (HH.AttrName "role") "group", HP.attr (HH.AttrName "aria-label") "Accounts to watch" ]
+            ( [ HH.span [ cls [ "settings-group-label" ] ] [ HH.text "Accounts (none picked: the same as CI failures)" ] ]
                 <> map owner choices
             )
         ]
@@ -236,42 +471,45 @@ watchersBody page err now = case page of
           , HH.span [ cls [ "bridge-label" ] ] [ HH.text o ]
           ]
 
-  relayBlock :: WatchersPage -> RelaySettings -> Maybe Watcher -> Array (HH.HTML w Action)
-  relayBlock p c w =
-    [ HH.div [ cls [ "watcher-block" ], testId "board.watcher.relay" ]
-        ( head p "relay" "Relay usage" c.on c.everySec w
-            <> [ HH.p [ cls [ "dim" ] ] [ HH.text "One For You row when the phone relay passes the threshold of today's free requests (100,000 a day; it resets at 00:00 UTC); it ticks itself when the day resets. It uses the count the usage bars show, with no request of its own." ] ]
-            <> [ pick p "relay" "threshold" "Warn at" c.threshold [ 50.0, 60.0, 70.0, 80.0, 90.0, 95.0 ] pct ]
-            <> noteLine "relay" w
-        )
+  relayPage :: WatchersPage -> Entry -> RelaySettings -> Array (HH.HTML w Action)
+  relayPage p e c =
+    [ about "Adds a to-do for you when the relay passes the limit below of today's free requests (100,000 a day). It clears itself when the day resets, at 00:00 UTC."
+    , top p e c.everySec "Check now" []
+    , card "Options" [ pick p "relay" "threshold" "Warn at" c.threshold [ 50.0, 60.0, 70.0, 80.0, 90.0, 95.0 ] pct ]
     ]
 
-  diskBlock :: WatchersPage -> DiskSettings -> Maybe Watcher -> Array (HH.HTML w Action)
-  diskBlock p c w =
-    [ HH.div [ cls [ "watcher-block" ], testId "board.watcher.disk" ]
-        ( head p "disk" "Disk space" c.on c.everySec w
-            <> [ HH.p [ cls [ "dim" ] ] [ HH.text "One For You row when the disk that holds the bridge's state is below both thresholds, with the biggest folders Roundhouse keeps (state, logs, worktrees, build folders) as hints; it ticks itself when there is room again. It deletes nothing." ] ]
-            <>
-              [ pick p "disk" "minFreePct" "Below" c.minFreePct [ 5.0, 10.0, 15.0, 20.0, 25.0 ] pct
-              , pick p "disk" "minFreeGB" "and below" c.minFreeGB [ 5.0, 10.0, 20.0, 50.0, 100.0 ] (\x -> show (Int.round x) <> " GB")
-              ]
-            <> noteLine "disk" w
-        )
+  diskPage :: WatchersPage -> Entry -> DiskSettings -> Array (HH.HTML w Action)
+  diskPage p e c =
+    [ about "Adds a to-do for you when the Mac's disk is low on space, naming the biggest folders Roundhouse keeps. It clears itself when there is room again. It deletes nothing."
+    , top p e c.everySec "Check now" []
+    , card "Options"
+        [ pick p "disk" "minFreePct" "Warn when free space is under" c.minFreePct [ 5.0, 10.0, 15.0, 20.0, 25.0 ] pct
+        , pick p "disk" "minFreeGB" "and also under" c.minFreeGB [ 5.0, 10.0, 20.0, 50.0, 100.0 ] (\x -> show (Int.round x) <> " GB")
+        ]
     ]
 
-  worktreesBlock :: WatchersPage -> WorktreesSettings -> Maybe Watcher -> Array (HH.HTML w Action)
-  worktreesBlock p c w =
-    [ HH.div [ cls [ "watcher-block" ], testId "board.watcher.worktrees" ]
-        ( head p "worktrees" "Worktree cleanup" c.on c.everySec w
-            <> [ HH.p [ cls [ "dim" ] ] [ HH.text "Removes a git worktree once its branch is merged (git first, then GitHub's or GitLab's merged or closed request), only when it has no changed or untracked file, no commit that is on no remote, no process working in it and no running agent, with `git worktree remove` (never forced). The main checkout is never touched; a branch goes only when git sees it merged. One For You row when a merged worktree has been kept longer than the days below." ] ]
-            <>
-              [ HH.label [ cls [ "bridge-row", "bridge-bool" ] ]
-                  [ HH.input [ HP.type_ HP.InputCheckbox, HP.checked c.dryRun, HP.disabled (not p.editable), HE.onChecked (\b -> WatcherSet "worktrees" (ciPatch "dryRun" (fromBoolean b))), testId "board.watcherDryRun.worktrees" ]
-                  , HH.span [ cls [ "bridge-label" ] ] [ HH.text "Dry run: report what it would remove, remove nothing" ]
-                  ]
-              , pick p "worktrees" "stuckDays" "Row when kept for" c.stuckDays [ 3.0, 7.0, 14.0, 30.0 ] (\x -> show (Int.round x) <> " days")
-              , HH.p [ cls [ "dim" ], testId "board.watcherWorktreesRepos" ] [ HH.text ("Looks in: the repos the live merger knows" <> (if null c.repos then "" else ", " <> joinWith ", " c.repos) <> (if null c.roots then "" else "; repos with worktrees under " <> joinWith ", " c.roots) <> ". More: \"repos\" and \"roots\" in the \"worktrees\" part of watchers.json (docs/setup.md).") ]
-              ]
-            <> noteLine "worktrees" w
-        )
+  worktreesPage :: WatchersPage -> Entry -> WorktreesSettings -> Array (HH.HTML w Action)
+  worktreesPage p e c =
+    [ HH.p [ cls [ if c.dryRun then "settings-fact" else "settings-warn", "settings-removes" ], testId "board.watcherRemoves" ] [ HH.text (if c.dryRun then "Report only: this watcher is set to remove nothing." else "⚠ This watcher removes folders from the Mac: git worktrees whose branch is merged.") ]
+    , about "Finds git worktrees whose branch is merged and removes them. It adds a to-do for you when a merged one has been kept too long."
+    , card "Safety"
+        [ switch p "board.watcherDryRun.worktrees" "worktrees" "dryRun" "Only report, don't remove" c.dryRun
+        , hint (if c.dryRun then "Each check says what it would remove, and removes nothing." else "Off: each check removes the worktrees it finds.")
+        , HH.p [ cls [ "settings-fact" ] ] [ HH.text "A worktree is removed only when all of these are true:" ]
+        , HH.ul [ cls [ "settings-points" ] ]
+            ( map (\t -> HH.li_ [ HH.text t ])
+                [ "its branch is merged"
+                , "it has no changed or untracked file"
+                , "every commit in it is on a remote"
+                , "no process and no agent is working in it"
+                ]
+            )
+        , hint "The main checkout is never touched, and nothing is forced."
+        ]
+    , top p e c.everySec (if c.dryRun then "Check now" else "Remove merged worktrees now") []
+    , card "Options" [ pick p "worktrees" "stuckDays" "Add a to-do when one is kept longer than" c.stuckDays [ 3.0, 7.0, 14.0, 30.0 ] days ]
+    , more "board.watcherWorktreesRepos"
+        [ "Looks in: the repos the live merger knows" <> (if null c.repos then "" else ", " <> joinWith ", " c.repos) <> (if null c.roots then "" else "; repos with worktrees under " <> joinWith ", " c.roots) <> "."
+        , "More places: \"repos\" and \"roots\" in the \"worktrees\" part of watchers.json on the Mac (docs/setup.md)."
+        ]
     ]

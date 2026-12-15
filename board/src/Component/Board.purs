@@ -83,7 +83,7 @@ import Utils.Json (field, obj)
 import Data.String.CodeUnits as SCU
 import Data.Foldable (for_, minimum)
 import Data.Traversable (for, traverse)
-import Data.Either (Either(..), either)
+import Data.Either (Either(..), either, isRight)
 import Data.Int (toNumber)
 import Data.Argonaut.Core (fromNumber) as J
 import Data.JSDate as JSDate
@@ -293,6 +293,7 @@ type State =
   , watchersAt :: Maybe Number -- when it was last asked (once a minute)
   , watcherPage :: Maybe WatchersPage -- Settings > Watchers (to-do #483): GET /v1/watchers?settings=1, read when the sheet opens
   , watcherError :: Maybe String
+  , watcherOpen :: Maybe String -- Settings > Watchers (to-do #838): the watcher whose own page is open (Nothing: the list)
   , watcherCard :: Maybe { id :: String, card :: Maybe WatcherCard, error :: Maybe String } -- to-do #710: a watcher row tapped (GET /v1/watchers/<id>)
   , addonsPage :: Maybe AddonsPage -- Settings > Add-ons (to-do #733): GET /v1/addons, read when the sheet opens, then every 2 s while a job runs
   , addonsError :: Maybe String
@@ -456,6 +457,7 @@ initialState i =
   , watchersAt: Nothing
   , watcherPage: Nothing
   , watcherError: Nothing
+  , watcherOpen: Nothing
   , watcherCard: Nothing
   , addonsPage: Nothing
   , addonsError: Nothing
@@ -557,7 +559,7 @@ header s =
 
 -- | The header's gear and the Settings sheet (Component.Settings): what they draw from the state.
 settingsView :: State -> Settings.SettingsView
-settingsView s = { phone: s.status >>= _.phone, phoneQr: s.phoneQr, phoneError: s.phoneError, open: s.settingsOpen, bridge: s.bridge, bridgeError: s.bridgeError, bridgeUrl: s.bridgeUrl, restarting: isJust s.bridgeRestarting, native: s.native, now: s.now, shell: s.shell, profileForm: s.profileForm, removing: s.removing, watchers: s.watcherPage, watchersError: s.watcherError, addons: s.addonsPage, addonsError: s.addonsError, addonLog: s.addonLog, addonRemoving: s.addonRemoving, tab: s.settingsTab }
+settingsView s = { phone: s.status >>= _.phone, phoneQr: s.phoneQr, phoneError: s.phoneError, open: s.settingsOpen, bridge: s.bridge, bridgeError: s.bridgeError, bridgeUrl: s.bridgeUrl, restarting: isJust s.bridgeRestarting, native: s.native, now: s.now, shell: s.shell, profileForm: s.profileForm, removing: s.removing, watchers: s.watcherPage, watchersError: s.watcherError, watcher: s.watcherOpen, addons: s.addonsPage, addonsError: s.addonsError, addonLog: s.addonLog, addonRemoving: s.addonRemoving, tab: s.settingsTab }
 
 -- | The lane bar: one chip per lane, always all four in the same place (on = on screen). A chip SHOWS its lane
 -- | (un-hidden, and it takes the last place when not all fit). When every shown lane fits, a chip whose lane is on
@@ -1563,7 +1565,8 @@ handleAction = case _ of
   -- to-do #761: one tab at a time; the picked one is kept on this device, and the forms a tab left open close
   SettingsTabPick t -> do
     liftEffect (Prefs.set SettingsTab.prefKey (SettingsTab.key t))
-    H.modify_ _ { settingsTab = t, profileForm = Nothing, removing = Nothing }
+    liftEffect (scrollIntoViewById ("settings-tab-" <> SettingsTab.key t)) -- the tabs are one row that scrolls sideways on a phone
+    H.modify_ _ { settingsTab = t, profileForm = Nothing, removing = Nothing, watcherOpen = Nothing }
   -- Settings on one tab (the header's connection chip, a notice, #/settings): open it there, the kept tab untouched
   SettingsShow t -> do
     open <- H.gets _.settingsOpen
@@ -1572,8 +1575,9 @@ handleAction = case _ of
   ToggleSettings -> do
     open <- H.gets (not <<< _.settingsOpen)
     savedTab <- liftEffect (Prefs.get SettingsTab.prefKey) -- the gear opens on the tab picked last (General the first time)
-    H.modify_ \st -> st { settingsOpen = open, keysOpen = false, profileForm = Nothing, removing = Nothing, settingsTab = if open then fromMaybe SettingsTab.General (savedTab >>= SettingsTab.fromKey) else st.settingsTab }
+    H.modify_ \st -> st { settingsOpen = open, keysOpen = false, profileForm = Nothing, removing = Nothing, watcherOpen = Nothing, settingsTab = if open then fromMaybe SettingsTab.General (savedTab >>= SettingsTab.fromKey) else st.settingsTab }
     liftEffect (focusById (if open then "settings-close" else "settings-btn"))
+    when open (H.gets _.settingsTab >>= \t -> liftEffect (scrollIntoViewById ("settings-tab-" <> SettingsTab.key t)))
     when open (handleAction BridgeLoad *> handleAction WatchersLoad *> handleAction AddonsLoad)
     unless open settingsClosed
   BridgeLoad -> do
@@ -1594,6 +1598,14 @@ handleAction = case _ of
     r <- watcherPost id false patch
     H.modify_ _ { watcherError = either (Just <<< errorText) (const Nothing) r }
     handleAction WatchersLoad
+    -- to-do #838: a change to a watcher whose last check failed checks again at once, so its page shows whether the
+    -- change fixed it (never Worktree cleanup: a check of it can remove folders, so that one is only ever pressed)
+    failing <- H.gets \st -> isRight r && id /= "worktrees" && maybe false (\p -> isJust (find (\w -> w.id == id && w.on && w.state == "error") p.watchers)) st.watcherPage
+    when failing (handleAction (WatcherRun id))
+  WatcherPick id -> do
+    H.modify_ _ { watcherOpen = id, watcherError = Nothing }
+    liftEffect (focusById (maybe "settings-tab-watchers" (const "watcher-back") id))
+    liftEffect (scrollIntoViewById "settings-top")
   WatcherRun id -> do
     r <- watcherPost id true (fromObject O.empty)
     H.modify_ \st -> st { watcherError = either (Just <<< errorText) (const Nothing) r, watcherCard = map (\c -> if c.id == id then c { error = either (Just <<< errorText) (const Nothing) r } else c) st.watcherCard }
@@ -1747,8 +1759,9 @@ key = case _ of
     for_ (s.cursor >>= stripPrefix (Pattern "todo:")) \n -> for_ (find (\t -> show t.id == n) s.todos) \t -> if s.todoTab /= CatchUp then tick t.id (not t.done) else when (tabOf t == CatchUp) (handleAction (SeenTodo t.id)) -- a row already marked seen has left the tab: x again does nothing (never an un-tick)
   Escape -> do
     s <- H.get
-    if s.settingsOpen && isNothing s.dockDrag then do -- the Settings sheet closes and the focus goes back to the gear
-      H.modify_ _ { settingsOpen = false, profileForm = Nothing, removing = Nothing }
+    if s.settingsOpen && isNothing s.dockDrag && isJust s.watcherOpen then handleAction (WatcherPick Nothing) -- a watcher's page: back to the list first
+    else if s.settingsOpen && isNothing s.dockDrag then do -- the Settings sheet closes and the focus goes back to the gear
+      H.modify_ _ { settingsOpen = false, profileForm = Nothing, removing = Nothing, watcherOpen = Nothing }
       liftEffect (focusById "settings-btn")
       settingsClosed
     else escape s

@@ -67,6 +67,19 @@ final class BoardSettingsTests: XCTestCase {
     }
 
     /// The state: the profiles the app already keeps (migration made the first), the live one, never a token.
+    /// msg #750: the header's connection label, from the road the app's calls take now.
+    func testTheRoadEventSaysWhichRoadAndTheHost() {
+        func r(_ m: RoadMode, paired: Bool = true, inUse: Road? = nil, guess: Road = .direct) -> String {
+            BoardSettings.road(mode: m, paired: paired, inUse: inUse, guess: guess, host: "mac.tail1.ts.net")["road"] as? String ?? "?"
+        }
+        XCTAssertEqual(r(.direct), "direct"); XCTAssertEqual(r(.relay), "relay")
+        XCTAssertEqual(r(.relay, paired: false), "direct", "no pairing: the address is its only road")
+        XCTAssertEqual(r(.auto, inUse: .relay), "relay"); XCTAssertEqual(r(.auto, inUse: .direct, guess: .relay), "direct")
+        XCTAssertEqual(r(.auto, guess: .relay), "relay", "before any call: what the address did last")
+        let d = BoardSettings.road(mode: .auto, paired: true, inUse: .direct, guess: .direct, host: "mac.tail1.ts.net")
+        XCTAssertEqual(d["kind"] as? String, "road"); XCTAssertEqual(d["host"] as? String, "mac.tail1.ts.net")
+    }
+
     func testTheStateTheBoardDraws() throws {
         defaults.set("https://mac.tail.test:8787", forKey: BridgeProfiles.urlKey)
         defaults.set("secret-token", forKey: BridgeProfiles.tokenKey)

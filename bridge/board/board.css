@@ -35,10 +35,17 @@ a { color: var(--accent); }
 .compact { display: flex; align-items: center; gap: 6px; white-space: nowrap; font-size: 12px; }
 .compact-btn { font-size: 12px; }
 .compact-btn:disabled { opacity: .5; cursor: default; }
-.conn { font-size: 12px; color: var(--dim); display: flex; align-items: center; gap: 6px; white-space: nowrap; }
+/* msg #750: the connection label beside the gear: the dot with how this device reaches the bridge ("Direct",
+   "Direct · VPN", "Relay", "Offline"; never colour alone); a tap opens Settings, Connection first */
+.conn { font-size: 12px; color: var(--text); display: flex; align-items: center; gap: 6px; white-space: nowrap; flex: none;
+  background: var(--panel2); border: 1px solid var(--grid); border-radius: 8px; padding: 5px 10px; min-height: 32px; cursor: pointer; }
 .conn.bad { color: var(--bad); }
+.conn.reconnecting { color: var(--dim); }
+/* the bridge's or Claude's words when there are any ("Claude busy", "Wrong token: check Settings") */
+.conn-words { font-size: 12px; color: var(--dim); white-space: nowrap; flex: none; }
+.conn-words.bad { color: var(--bad); }
 /* #141: a restart is only a gap: a small dim chip while the board retries (no bar, nothing else moves) */
-.conn.reconnecting { font-size: 11px; opacity: .75; padding: 0 8px; border: 1px solid var(--grid); border-radius: 999px; line-height: 18px; }
+.conn-words.reconnecting { font-size: 11px; opacity: .75; padding: 0 8px; border: 1px solid var(--grid); border-radius: 999px; line-height: 18px; }
 .dot { display: inline-block; width: 8px; height: 8px; border-radius: 50%; background: var(--dim); flex: none; }
 .dot.ok, .dot.ai-live { background: var(--ok); }
 .dot.ai-busy { background: var(--gold); }
@@ -438,6 +445,11 @@ button.tick.busy, button.tick:disabled { opacity: .5; cursor: default; }
 @media (max-width: 600px) {
   .top { gap: 8px; }
   .status { flex-basis: 100%; order: 5; }
+  /* msg #750: one header row on a phone: an empty status row is not drawn, and the title gives way (ellipsis) before
+     the connection label, the gear or ? wrap */
+  .status:not(:has(*)) { display: none; }
+  .brand { flex: 1 1 0; min-width: 0; overflow: hidden; }
+  .brand .gold { overflow: hidden; text-overflow: ellipsis; min-width: 0; }
   .brand .word { display: none; }
   .bubble { max-width: 92%; }
 }

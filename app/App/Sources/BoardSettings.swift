@@ -123,6 +123,24 @@ enum BoardSettings {
          "prefs": prefs.map { ["key": $0.key, "label": $0.label, "help": $0.help, "on": $0.on, "status": $0.status] }]
     }
 
+    /// The `road` event's detail (msg #750: the header's connection label, board ConnHelpers.roadWord): the road the
+    /// live profile is on now ("direct", "relay", or "" before any call has picked) and the address's host (a Tailscale or
+    /// VPN address says "Direct · VPN"). Sent on the page's hello and whenever BridgeRoad's road changes.
+    nonisolated static func road(mode: RoadMode, paired: Bool, inUse: Road?, guess: Road, host: String?) -> [String: Any] {
+        let r: String
+        switch mode {
+        case .direct: r = "direct"
+        case .relay: r = paired ? "relay" : "direct"
+        case .auto: r = paired ? (inUse ?? guess).rawValue : "direct"
+        }
+        return ["kind": "road", "road": r, "host": host ?? ""]
+    }
+    /// The same for the live profile now.
+    nonisolated static func road() -> [String: Any] {
+        let mode = RelayBoard.mode(), paired = KeychainPhoneLinkStore().load() != nil, road = NativeRelay.shared.road
+        return Self.road(mode: mode, paired: paired, inUse: road.road, guess: road.guess(mode, paired: paired), host: BoardShell.relayConfig().baseURL.host)
+    }
+
     static func adminResult(error: String?, restarting: Bool) -> [String: Any] {
         ["kind": "admin", "error": error.map { $0 as Any } ?? NSNull(), "restarting": restarting]
     }
@@ -172,7 +190,7 @@ final class BoardSettingsHost {
     func handle(_ op: BoardSettings.Op, send: @escaping ([String: Any]) -> Void) async -> BoardSettingsEffect {
         var effect = BoardSettingsEffect.none
         switch op {
-        case .hello: break
+        case .hello: send(BoardSettings.road())   // the header's connection label
         case .closed: return .closed
         case .switchTo(let id): note = ""; if profiles.switchTo(id) { effect = .reload }
         case .addDirect(let name, let url, let token): note = ""; profiles.addDirect(name: name, url: url, token: token); effect = .reload
@@ -188,7 +206,7 @@ final class BoardSettingsHost {
             let before = old?.name
             if profiles.update(id, name: name, url: url, token: token) { effect = .reload }
             if let old, old.pairing != nil, old.mode == .relay, old.url.isEmpty, let url, !url.isEmpty {
-                profiles.setRoad(id, .auto); NativeRelay.shared.road.reset(); effect = .reload
+                profiles.setRoad(id, .auto); effect = .reload   // update() already made the road probe the new address
             }
             // a new name is that bridge's pushes' new subtitle (to-do #329)
             if let p = profiles.profiles.first(where: { $0.id == id }), p.name != before { Task { await tellBridge(p, false) } }
@@ -205,7 +223,7 @@ final class BoardSettingsHost {
             if profiles.profiles.first(where: { $0.id == id })?.mode != m {
                 profiles.setRoad(id, m)
                 // each call reads the road as it goes (RelayBoard.viaRelay): no reload, so Settings stays open on it
-                if id == profiles.activeID { NativeRelay.shared.road.reset() }
+                if id == profiles.activeID { NativeRelay.shared.road.reset(); send(BoardSettings.road()) }
             }
         case .test:
             note = "Testing…"; send(await state())

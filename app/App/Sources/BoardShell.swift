@@ -293,6 +293,7 @@ final class BoardShellPage: NSObject, WKNavigationDelegate, WKUIDelegate {
 
     /// Where the page starts: the board, or (BoardSettings.start) the board showing its Settings.
     @ObservationIgnored let start: URL
+    @ObservationIgnored private var roadWatch: UUID?
 
     init(relay: BoardRelay = BoardRelay(config: BoardShell.relayConfig, viaRelay: RelayBoard.viaRelay), folder: URL? = BoardShell.folder, dictation: Bool = true,
          start: URL = BoardShell.start) {
@@ -310,6 +311,8 @@ final class BoardShellPage: NSObject, WKNavigationDelegate, WKUIDelegate {
         webView = WKWebView(frame: .zero, configuration: config)
         super.init()
         box.page = self
+        // msg #750: the header's connection label follows the road in use (BridgeRoad: the address or the relay)
+        roadWatch = NativeRelay.shared.road.watch { _ in Task { @MainActor in box.page?.sendSettings(BoardSettings.road()) } }
         webView.navigationDelegate = self
         webView.uiDelegate = self
         webView.isOpaque = false
@@ -322,6 +325,8 @@ final class BoardShellPage: NSObject, WKNavigationDelegate, WKUIDelegate {
         webView.isInspectable = true
         #endif
     }
+
+    deinit { if let w = roadWatch { NativeRelay.shared.road.unwatch(w) } }
 
     /// `settings`: the page comes back on its Settings (to-do #544: after Edit saved a new address, he sees where he was).
     func load(settings: Bool = false) {

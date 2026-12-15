@@ -1,10 +1,15 @@
 # Changelog — Roundhouse
 
-Every user-visible change gets a line under "Unreleased" in the same push.
-Plain words, what the person sees. When a build ships, "Unreleased" becomes
-the version heading and a fresh "Unreleased" starts.
+Every user-visible change adds its lines in the same push as a new file,
+app/changelog.d/<branch>.md ("- " lines, no heading), never under
+"Unreleased" here: GitHub cannot merge two PRs that both add a line here.
+Plain words, what the person sees. When a build ships,
+`node tools/changelog.mjs --release "<version>" --dir app` turns Unreleased
+and the entry files into the version heading and a fresh "Unreleased" starts.
 
 ## Unreleased
+- The header says how you're connected: the dot by the gear now reads **Direct**, **Direct · VPN** (Tailscale), **Relay** or **Offline**, on the same row as the gear and ? on an iPhone; tap it for Settings › Connection.
+- Adding this Mac's address to a relay profile on Automatic now uses the address on the very next message (it kept the relay until you switched Road by hand).
 - Settings is shorter and in a clear order (to-do #544): **Connection** first (your Macs, how each is reached, and the live one's **Road**: Automatic, Address only or Relay only, right there), then **Notifications** (this device's, and each Mac's), **Devices**, **Dictation**, and **Advanced** (the bridge's own settings) last. A Mac paired through the relay can now have an address too: its row says **Add this Mac's address**, Edit takes it (like http://192.168.1.20:8788) and its token, and saving the first one sets Road to Automatic, so at home the app talks to the Mac directly and uses the relay only away from home.
 - One Settings, the board's (to-do #352): the gear at the bottom left is gone. The board's own gear (top right) opens Settings with **Profiles** first (Use, Edit, Delete, and **Add profile**: "Relay (scan QR)" or "Direct address"), then Devices, Bridge and **This device** (notifications, dictation). Your profiles and pairings are the ones you had (nothing to pair again). Bridge changes and Forget are made right there, each with Face ID. The profile chip is in the board's header, and the relay button shows only while prompts wait. The page shown when a bridge is too old opens the same Settings.
 - Over the relay, the app reconnects by itself when its connection went quiet (for example after the bridge restarted while the iPad slept) instead of showing "Bridge not answering" until you reopen it, and says **Update the app** when the bridge is newer than it understands (to-do #333).

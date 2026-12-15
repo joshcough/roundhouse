@@ -385,12 +385,11 @@ import {notifySetting, notifyChanges, agentNotice, cardNotice, runNotify, notice
 import {todosLoad, todosSave, todosAdd, todosAct, watcherRowsApply, todosView, todosText, todosSettle, todosGraph, todosNeedAgents, todosNeedChanges, todosRow, TODO_LOCAL_ACTIONS, todosWaitedChanges, todosReadable, TODO_NO_DETAIL_MSG, parseWaits, todoSplitDetail, todoRunOn, TODO_RUNON_MIN, TODO_PARTS_HINT, todosClosingChanges, closeText, todosSync, todosQuestionCards, todosNoteQuestions, todosQuestionsAnswered, todosQuestionsExpire, todosSweepResults, QUESTION_EXPIRES_MIN_MS, todosSeen, todoIsExternal, TODO_PRIORITIES, todosStart, todoStarted, todoFacts, todosForYouCount, waitsLine, parseNotBefore, notBeforeText, todosNoteImages, questionRefusal, questionNote, questionReopenable} from "./todos.mjs";
 import {parseAttention, CATCH_UP_REASONS, catchUpDigest} from "./catchup.mjs";
 import {resultHashes, handoffWho} from "../tools/report-result.mjs";
-import {selfAgentId} from "../tools/self-agent.mjs";
 import {DEFAULT_APP, DEFAULT_APPS, currentApp} from "../tools/apps.mjs";
 import {migrateState, TOKEN_SERVICE, LEGACY_TOKEN_SERVICE, sayOnce} from "../tools/legacy.mjs";
 import {resolveOrExit, resolveBridge, configDir, LEGACY_PORT} from "../tools/bridge-target.mjs";
 import {jiraLoad, jiraSave, jiraSync, jiraView, jiraText, JIRA_BODY_MAX} from "./jira.mjs";
-import {changesMigrateFind, watchersLoad, watchersSave, watcherBeat, watcherBeatText, WATCHERS_BODY_MAX, watchersViewAll, watchersConfigLoad, watchersConfigPatch, watcherSettingsView, watcherScheduler, WATCHER_TABLE, WATCHERS_CONFIG_BODY_MAX} from "./watchers.mjs";
+import {changesMigrateFind, watchersLoad, watchersSave, watcherBeat, watcherBeatText, WATCHERS_BODY_MAX, watchersViewAll, watchersConfigLoad, watchersConfigPatch, watcherSettingsView, watcherScheduler, WATCHER_TABLE, WATCHERS_CONFIG_BODY_MAX, WATCHER_HISTORY_FILE, watcherHistoryAdd, watcherHistoryLoad, watcherSummaryCheck, watcherAbout, WATCHER_ID} from "./watchers.mjs";
 import {aiText, replyWho, withErrorCode, shownText, APP_TAG_RE, noticesOf, noticeClock} from "./served.mjs";
 const stampNotices = noticeClock(); // /v1/status `notices` (to-do #309): when each was first served
 import {changesLoad, changesSave, changesUpsertMany, changesRemove, changesNames, changesPrune, changesView, changesText, changesFilters, changesFiltersPatch, changesFiltersDryRun, changeFilterMatch, changesSweep, changesHiddenSet, changesHiddenCount, changesRestore, changesSweptExpire, changeRef, CHANGE_FILTER_DEFAULTS, CHANGE_AGENT_PIN_MS} from "./changes.mjs";
@@ -404,7 +403,7 @@ import {CF_FILE, cfCredentials, cfUsage} from "./cfusage.mjs";
 import {peerConfig, peerWrite, peerDrain, peerLabel, hourLimit, PEER_TEXT_MAX, PEER_PER_HOUR, PEER_POLL_MS} from "./peer.mjs";
 import {USER_REF, cap} from "./user-name.mjs";
 import {blockingStdio} from "./stdio.mjs";
-import {agentYoungMsSet, agentYoungMs, agentsYoungDue, agentsLoad, agentsSave, agentsApply, agentsAuto, agentsView, agentsRequest, agentsSweep, agentsFinishedPage, agentsArchiveRead, agentsAsk, agentsSeen, agentsShown, agentsDirty, agentsDirtyStart, agentsDirtyStop, agentsDirtyRepos, agentsDirtyNeeds, agentsFind, agentsDupHint, agentsSettleChanges, agentsWorktreeCleanup, agentsChangeOwners, agentsReconcile, agentsReconcileNeeds, agentsJobsCleanup, agentTranscriptEnd, claudeDirs, agentsWrongDetail, agentsWrongClose, agentsPromptNotes, agentsStalls, stallLine, worktreeCommitAt, AGENT_STALL_PROMPT_MS, AGENT_STALL_SILENT_MS, agentsLabelOf, agentReportLinks, AGENT_PROMPT_NOTE_MS, PROMPT_WHY, REFUSED_WHY, AGENT_SHIP_STATES, AGENT_FINISHED_STATES, finishTime} from "./agents.mjs";
+import {agentYoungMsSet, agentYoungMs, agentsYoungDue, agentsLoad, agentsSave, agentsApply, agentsSelf, agentsAuto, agentsView, agentsRequest, agentsSweep, agentsFinishedPage, agentsArchiveRead, agentsAsk, agentsSeen, agentsShown, agentsDirty, agentsDirtyStart, agentsDirtyStop, agentsDirtyRepos, agentsDirtyNeeds, agentsFind, agentsDupHint, agentsSettleChanges, agentsWorktreeCleanup, agentsChangeOwners, agentsReconcile, agentsReconcileNeeds, agentsJobsCleanup, agentTranscriptEnd, claudeDirs, agentsWrongDetail, agentsWrongClose, agentsPromptNotes, agentsStalls, stallLine, worktreeCommitAt, AGENT_STALL_PROMPT_MS, AGENT_STALL_SILENT_MS, agentsLabelOf, agentReportLinks, AGENT_PROMPT_NOTE_MS, PROMPT_WHY, REFUSED_WHY, AGENT_SHIP_STATES, AGENT_FINISHED_STATES, finishTime} from "./agents.mjs";
 
 function flag(argv, name, dflt) { const i = argv.indexOf(name); return i >= 0 && argv[i + 1] !== undefined ? argv[i + 1] : dflt; }
 function has(argv, name) { return argv.includes(name); }
@@ -424,10 +423,12 @@ function has(argv, name) { return argv.includes(name); }
 //   --agent-progress <id> <done> <total> ["<last item>"] [--unit songs]   a batch job's count after each item (#1786; total 0 = unknown)
 //   --agent-steps <id> "<step>" ["<step>"...]     a worker's ordered steps (to-do #301; "none" clears them). Without it a
 //                                                 brief's numbered list is the steps (the hook at the spawn, --agent-start)
-//   --agent-step <id> <n> [--undo]                ticks step n (--undo unticks it); --self for the id: the calling agent's row (to-do #439), else "." (to-do #400). For both, the id may be a worktree path
-//                                                 ("/abs/path" or "."): the live row working there, so a worker ticks its own
-//                                                 (to-do #313: the hook appends the exact command, absolute paths, to every
-//                                                 Agent brief with a numbered list and a Worktree line)
+//   --agent-step <id> <n> [--undo]                ticks step n (--undo unticks it). For both, the id may be a worktree path
+//                                                 ("/abs/path" or "."): the live row working there.
+//   --agent-step --self <n> [--undo]              a worker's own row (to-do #737), and --agent-steps --self "<step>"...: the
+//                                                 CLI sends {self: true, session} and the bridge finds the one agent whose
+//                                                 hook noted this very call (agents.mjs agentsSelf). When it cannot be
+//                                                 sure it refuses and changes nothing; it never falls back to the folder
 //   --agent-image <row id> <png|jpg> [<more>...]  pictures it made, as thumbnails on its row (#1653): each is uploaded like
 //                                                 --image (POST /v1/images), then POST /v1/agents {id, event:"image", image}
 //   --agent-update <id> [--label "<short>"] [--model <m>] [--app <id>] [links]   change a row that exists (404 for a typo)
@@ -443,9 +444,13 @@ export function agentArgs(argv, cmd) {
   const P = parsedFor(argv, cmd), id = String(P.list[0]).trim(), flag = (n, d) => P.get(n, d), has = n => P.has(n);
   if (cmd === "--agent-steps" || cmd === "--agent-step") {
     const real = p => { try { return fs.realpathSync.native(p); } catch { return p; } };
-    const who = id.startsWith("/") || id === "." || id.startsWith("./") ? {worktree: real(path.resolve(id))} : {id}; // a worktree: the live row working there (realpath: to-do #400; the bridge also compares realpaths)
-    const n = +String(P.list[1]).replace("#", ""), me = has("--self") && cmd === "--agent-step" ? selfAgentId(n) : ""; // --self: the calling agent's row first, its worktree second (to-do #439)
-    if (cmd === "--agent-step") return {...who, ...(me ? {agentId: me} : {}), event: "step", n, ...(has("--undo") ? {undo: true} : {})};
+    const okId = v => /^[\w.:-]{1,64}$/.test(String(v || "")), env = process.env;
+    const session = okId(env.CLAUDE_CODE_SESSION_ID) ? {session: env.CLAUDE_CODE_SESSION_ID} : {}; // which session calls: the bridge matches it to the call the worker's hook noted
+    const me = [env.CLAUDE_CODE_AGENT_ID, env.CLAUDE_AGENT_ID].find(okId); // Claude Code sets no agent id for a subagent's Bash today; one that is set wins
+    const who = has("--self") ? {self: true, ...session, ...(me ? {agentId: me} : {})} // the caller's own row: never its folder (to-do #737)
+      : id.startsWith("/") || id === "." || id.startsWith("./") ? {worktree: real(path.resolve(id)), ...session} : {id}; // a worktree: the live row working there (realpath: to-do #400; the bridge also compares realpaths)
+    const n = +String(P.list[1]).replace("#", "");
+    if (cmd === "--agent-step") return {...who, event: "step", n, ...(has("--undo") ? {undo: true} : {})};
     const steps = P.list.slice(1).map(w => String(w).trim()).filter(Boolean);
     return {...who, event: "steps", steps: steps.length === 1 && steps[0] === "none" ? [] : steps};
   }
@@ -529,9 +534,14 @@ export function jiraArgs(argv, cmd) {
 }
 // --service-beat (Watchers, bridge/watchers.mjs; to-do #480): a scheduled job's end of a pass → POST /v1/watchers
 //   --service-beat <id> --label "<words>" [--every <seconds>] [--error "<text>"]   (no --error: the pass went fine)
+//                  [--checked "<words>"] [--found "<words>"] [--actions-json '[{"did","text","todo"?,"url"?}]']
+//   the last three (to-do #710): what the pass looked at, found and did, for the watcher's card on the board
 export function watcherArgs(argv, cmd) {
   const P = parsedFor(argv, cmd);
-  return {method: "POST", path: "/v1/watchers", body: {id: String(P.pos.id).trim(), label: P.get("--label", ""), ...(P.has("--every") ? {everySec: +P.get("--every")} : {}), ...(P.has("--error") ? {error: P.get("--error", "")} : {})}};
+  let actions;
+  if (P.has("--actions-json")) { try { actions = JSON.parse(P.get("--actions-json", "[]")); } catch { throw new Error("--actions-json is a JSON list of {did, text, todo?, url?}"); } if (!Array.isArray(actions)) throw new Error("--actions-json is a JSON list of {did, text, todo?, url?}"); }
+  return {method: "POST", path: "/v1/watchers", body: {id: String(P.pos.id).trim(), label: P.get("--label", ""), ...(P.has("--every") ? {everySec: +P.get("--every")} : {}), ...(P.has("--error") ? {error: P.get("--error", "")} : {}),
+    ...(P.has("--checked") ? {checked: P.get("--checked", "")} : {}), ...(P.has("--found") ? {found: P.get("--found", "")} : {}), ...(actions ? {actions} : {})}};
 }
 // The --todo-* commands (#1856): the To-do panel's list of things only the person can do, and investigation results.
 //   --todo-add "<title>" [--why "<line>"] [--step "<step>"]... [--done-when "<line>"] [--kind for-you|result|for-claude|open]
@@ -1072,8 +1082,8 @@ export function main(argv, profile) {
     const session = String(process.env.CLAUDE_CODE_SESSION_ID || "");
     if (body.event === "start" && /^[\w.:-]{1,64}$/.test(session)) body.session = session; // only for the duplicate warning (#2009)
     fetch(base() + "/v1/agents", {method: "POST", headers: authHeaders(), body: JSON.stringify(body)})
-      .then(async r => { const j = await r.json().catch(() => ({})); if (!r.ok) throw new Error(j.error && j.error.message || "HTTP " + r.status); if (j.dup) console.error(agentDupWarning(body.id, j.dup)); if (body.event === "done" && agentStepsWarning(j.agent)) console.error(agentStepsWarning(j.agent)); console.log("agent " + j.agent.id + ": " + j.agent.state + (body.event === "msg" ? ", " + j.agent.messages.length + " messages" : body.event === "progress" ? ", " + body.done + (body.total ? " of " + body.total : "") : body.event === "step" || body.event === "steps" ? ", " + (j.agent.steps || []).filter(x => x.done).length + " of " + (j.agent.steps || []).length + " steps done" : "")); process.exit(agentCmd === "--agent-done" ? await afterNote() : 0); })
-      .catch(err => { console.error("could not report agent " + (body.id || body.worktree) + ": " + err.message); process.exit(1); });
+      .then(async r => { const j = await r.json().catch(() => ({})); if (!r.ok) throw new Error(j.error && j.error.message || "HTTP " + r.status); if (j.dup) console.error(agentDupWarning(body.id, j.dup)); if (body.event === "done" && agentStepsWarning(j.agent)) console.error(agentStepsWarning(j.agent)); if (!j.agent && j.note) { console.log(j.note); process.exit(0); } console.log((body.self ? "your row (" + j.agent.label + "): " : "agent " + j.agent.id + ": ") + j.agent.state + (body.event === "msg" ? ", " + j.agent.messages.length + " messages" : body.event === "progress" ? ", " + body.done + (body.total ? " of " + body.total : "") : body.event === "step" || body.event === "steps" ? ", " + (j.agent.steps || []).filter(x => x.done).length + " of " + (j.agent.steps || []).length + " steps done" : "")); process.exit(agentCmd === "--agent-done" ? await afterNote() : 0); })
+      .catch(err => { console.error("could not report agent " + (body.id || body.worktree || "(--self)") + ": " + err.message); process.exit(1); });
     return;
   }
   if (is("--say")) { // a note for the chat client (and the chat session): post it to the running bridge and exit
@@ -1337,6 +1347,7 @@ function queueSoon() { if (queueTimer) return; queueTimer = setTimeout(() => { q
 const APP_KEYS_FILE = path.join(STATE_DIR, "app-keys.json"); // the paired apps' keys (bridge/actor.mjs): hashes only
 const TODOS_FILE = path.join(STATE_DIR, "todos.json"); // the To-do panel (#1856): bridge/todos.mjs
 const CHANGES_FILE = path.join(STATE_DIR, "changes.json"); // the Changes panel (#1977): bridge/changes.mjs. Absent until the first write
+const WATCHERS_HISTORY = path.join(STATE_DIR, WATCHER_HISTORY_FILE); // to-do #710: each watcher's last passes (GET /v1/watchers/<id>)
 const WATCHERS_FILE = path.join(STATE_DIR, "watchers-state.json"); // Watchers (bridge/watchers.mjs): each scheduled job's last pass. Absent until the first beat
 const JIRA_FILE = path.join(STATE_DIR, "jira.json"); // the web board's Jira lane: bridge/jira.mjs. Absent until the poll's first Jira round
 const CHANGES_BODY_MAX = 1024 * 1024; // 100 rows with their comments
@@ -2191,7 +2202,7 @@ const changesFrom = () => {
 const watchersCtx = () => ({relay: !!opts.PHONE_RELAY, changesFrom});
 const changesWatcherOn = () => { try { return !!watchersConfigLoad(STATE_DIR, watchersCtx()).changes.on; } catch { return false; } };
 const watcherRowsNote = label => `Filed by the ${label} watcher (Settings > Watchers); it ticks itself when this is no longer true.`;
-const watchers = watcherScheduler({stateFile: WATCHERS_FILE, configDir: STATE_DIR, toolsDir: WATCHERS_TOOLS, env: watcherEnv(), spawn, kill: (pid, sig) => process.kill(pid, sig), log: m => console.log(m),
+const watchers = watcherScheduler({stateFile: WATCHERS_FILE, historyFile: WATCHERS_HISTORY, configDir: STATE_DIR, toolsDir: WATCHERS_TOOLS, env: watcherEnv(), spawn, kill: (pid, sig) => process.kill(pid, sig), log: m => console.log(m),
   configCtx: watchersCtx,
   envFor: id => {
     if (id !== "relay") return {};
@@ -2205,7 +2216,8 @@ const watchers = watcherScheduler({stateFile: WATCHERS_FILE, configDir: STATE_DI
     if (r.changed) todosSave(TODOS_FILE, box);
     for (const [tid, k] of r.filed) console.log(`to-do #${tid}: watcher ${id} filed ${k}`);
     for (const [tid, k] of r.ticked) console.log(`to-do #${tid}: watcher ${id} ticked ${k}`);
-    return r.out;
+    const title = tid => (box.todos.find(x => x.id === tid) || {}).title || "";
+    return {out: r.out, actions: [...r.filed.map(([tid, k]) => ({did: "filed", text: title(tid) || k, todo: tid})), ...r.ticked.map(([tid, k]) => ({did: "ticked", text: title(tid) || k, todo: tid}))]};
   },
   onFailing: (id, label, error) => {
     if (!todosReadable(TODOS_FILE)) return 0;
@@ -2228,6 +2240,38 @@ setInterval(() => { try { watchers.tick(); } catch (err) { console.error("watche
 process.once("exit", () => watchers.stop()); // a pass running when the bridge stops goes with it (its process group)
 // The Settings part's GitHub line: who `gh` is signed in as and the owners that login can see (cached 10 minutes; at
 // most 10 s each; the token never leaves gh). BRIDGE_WATCHERS_GH replaces gh (tests: a missing or fake one).
+// GET /v1/watchers/<id> (to-do #710): one watcher's card. {watcher (as in the list), about (what it watches), next (what
+// its next pass looks at), passes (its last ones, newest first: bridge/watchers.mjs watcherHistoryAdd), open (the to-dos it
+// holds open now: the CI watcher's red runs, the issues watcher's rows, a row watcher's rows, its failing row), todos
+// {<id>: {id, title, done, kind, url?, work?: {agent, label, state?, st?}}} (every to-do the passes and open name, as it is
+// now: work names the worker on it and its state), editable (Run now: the Mac's keyed board)}. Answers [status, body].
+function watcherCard(id, editable) {
+  if (!WATCHER_ID.test(String(id))) return [404, {error: {message: "no watcher"}}];
+  const cfg = watchersConfigLoad(STATE_DIR, watchersCtx()), box = watchersLoad(WATCHERS_FILE);
+  const w = watchersViewAll(box, cfg, Date.now(), {running: watchers.running()}).watchers.find(x => x.id === id);
+  if (!w) return [404, {error: {message: "no watcher " + JSON.stringify(id)}}];
+  const passes = watcherHistoryLoad(WATCHERS_HISTORY)[id] || [], e = box.watchers[id] || {};
+  let tbox = null; try { if (todosReadable(TODOS_FILE)) tbox = todosSettled(null); } catch { tbox = null; }
+  const all = tbox ? tbox.todos : [];
+  const open = !w.on && w.by === "bridge" ? [] : id === "ci" ? all.filter(t => !t.done && t.source === "ci").map(t => t.id)
+    : id === "issues" ? all.filter(t => !t.done && (t.source === "issue" || t.source === "plan")).map(t => t.id)
+    : Object.values(e.rows || {}).filter(n => all.some(t => t.id === n && !t.done));
+  if (e.failTodo && all.some(t => t.id === e.failTodo && !t.done)) open.push(e.failTodo);
+  const ids = new Set([...open, ...passes.flatMap(p => (p.actions || []).map(a => a.todo).filter(Boolean))]);
+  // who is on it: the row's work link, else the newest worker whose brief names it ("To-do: #n"; a CI row is a source's
+  // row, so it never gets a work link: todos.mjs todoIsExternal)
+  let agents = []; try { const ab = agentsLoad(AGENTS_FILE); agents = [...(ab.agents || []), ...(ab.young || [])]; } catch { agents = []; } // young: a worker just started, not yet on the Work list
+  const workerOf = n => agents.filter(a => Array.isArray(a.todoIds) && a.todoIds.includes(n)).sort((x, y) => (Date.parse(y.startedAt) || +y.startedAt || 0) - (Date.parse(x.startedAt) || +x.startedAt || 0))[0];
+  const todos = {};
+  for (const t of all) {
+    if (!ids.has(t.id)) continue;
+    const a = t.work && t.work.agent ? agents.find(x => x.id === t.work.agent) : workerOf(t.id);
+    const work = t.work && t.work.agent ? {agent: t.work.agent, label: t.work.label || t.work.agent, ...(t.work.st ? {st: t.work.st} : {}), ...(a ? {state: a.state} : {})}
+      : a ? {agent: a.id, label: String(a.label || a.id).slice(0, 80), state: a.state} : null;
+    todos[t.id] = {id: t.id, title: t.title, done: !!t.done, kind: t.kind, ...(t.url ? {url: t.url} : {}), ...(work ? {work} : {})};
+  }
+  return [200, {watcher: w, ...watcherAbout(id, {...cfg, [id]: cfg[id] || {}}), passes, open: [...new Set(open)], todos, editable}];
+}
 let ghInfoAt = 0, ghInfoVal = null;
 function ghInfo() {
   if (ghInfoVal && Date.now() - ghInfoAt < 10 * 60 * 1000) return Promise.resolve(ghInfoVal);
@@ -3902,6 +3946,10 @@ const server = http.createServer(async (req, res) => {
       if (out.some(o => o.changed)) { try { const ab = agentsLoad(AGENTS_FILE); if (agentsLinkSettle(ab, box)) saveAgents(ab); } catch (err) { console.error("agent links: " + err.message); } } // an agent's MR shows on its row (#2001)
       const v = changesView(box, null, {waited, agentHolds: changeAgentHolds()}), byId = new Map(v.changes.map(c => [c.id, c]));
       const nSkipped = (skipped.repo || 0) + (skipped.age || 0);
+      if (Array.isArray(b.changes)) { // to-do #710: a whole round, on the Changes watcher's pass when it is the one running
+        const moved = out.filter(o => o.changed && byId.has(o.row.id)).map(o => byId.get(o.row.id));
+        watchers.report("changes", {found: `${b.changes.length} listed, ${moved.length} new or changed`, actions: moved.map(c => ({did: before.has(c.id) ? (before.get(c.id) === c.state ? "updated" : String(c.state || "updated")) : "new", text: c.id, url: c.url}))}); // the id, not the title: forge text stays in changes.json
+      }
       return json(res, 200, {last: box.last, changes: out.map(o => byId.get(o.row.id)).filter(Boolean), written: out.filter(o => o.changed).length, ...(nSkipped ? {skipped} : {}), ...(box.names ? {names: box.names} : {})});
     }
   }
@@ -3921,10 +3969,12 @@ const server = http.createServer(async (req, res) => {
     let w; try { w = watcherBeat(box, b, Date.now()); } catch (err) { return json(res, err.code || 400, {error: {message: err.message}}); }
     try { watchersSave(WATCHERS_FILE, box); } catch (err) { return json(res, 500, {error: {message: err.message}}); }
     if (w.error) console.log(`watcher ${w.id}: error`); // the id only: the error text is on the board
+    try { watcherHistoryAdd(WATCHERS_HISTORY, w.id, {at: w.at, error: w.error, ...watcherSummaryCheck(b)}, new Set([...Object.keys(box.watchers), ...WATCHER_TABLE.map(t => t.id)])); } catch (err) { console.error("watcher history: " + err.message); }
     return json(res, 200, w);
   }
   if (url.pathname.startsWith("/v1/watchers/")) { // POST /v1/watchers/<id> {on?, everySec?, owners?, ..., runNow?} and /v1/watchers/<id>/run: the Mac's board or a process on this Mac
     const [id, sub] = url.pathname.slice("/v1/watchers/".length).split("/");
+    if (req.method === "GET" && sub == null) return json(res, ...watcherCard(id, !!req.board)); // to-do #710: a watcher's card (both boards)
     if (req.method !== "POST" || (sub != null && sub !== "run")) return json(res, 405, {error: {message: "POST /v1/watchers/<id> or /v1/watchers/<id>/run"}});
     if (!req.board) { const why = localCallerError(req); if (why) { console.log(`watcher change refused (${why[0]}): ${why[1]}`); return json(res, why[0], {error: {message: req.appBoard ? "watchers are changed from the board on this Mac" : why[1]}}); } }
     if (!WATCHER_TABLE.some(t => t.id === id)) return json(res, 404, {error: {message: "no watcher " + JSON.stringify(String(id).slice(0, 40)) + " (" + WATCHER_TABLE.map(t => t.id).join(", ") + ")"}});
@@ -3972,6 +4022,9 @@ const server = http.createServer(async (req, res) => {
       todosClosedRows(box, settled.closed);
       todosReadyRows(box, settled.ready, []);
       console.log(`to-do sync (${b.source}): ${r.added.length} added, ${r.updated.length} updated, ${r.done.length} done, ${r.reopened.length} reopened`);
+      // to-do #710: what this sync did, on the pass of the watcher that sent it (the CI or the issues watcher)
+      const title = tid => (box.todos.find(x => x.id === tid) || {}).title || "#" + tid;
+      watchers.report(b.source === "ci" ? "ci" : "issues", {actions: [["filed", r.added], ["reopened", r.reopened], ["updated", r.updated], ["ticked", r.done]].flatMap(([did, ids]) => ids.map(tid => ({did, text: title(tid), todo: tid})))});
     }
     return json(res, 200, {last: box.last, ...r});
   }
@@ -4154,6 +4207,11 @@ const server = http.createServer(async (req, res) => {
       agentsSweep(box);
       const bid = b && b.id != null ? String(b.id).trim() : "", prev = bid ? [...box.agents, ...box.young].find(x => x.id === bid) : null, prevChange = prev && prev.change;
       const dup = b && b.event === "start" ? agentsDupHint(box, bid, b.session) : null; // a second row for a worker the hook already listed (#2009); the session id is read, never stored
+      if (b && b.self === true && !b.id) { // --self (to-do #737): the caller's own row, or a refusal; never a guess
+        let me; try { me = agentsSelf(box, b); } catch (err) { console.log("agent --self refused: " + err.message.slice(0, 160)); return json(res, err.code || 400, {error: {message: err.message}}); }
+        if (me.note) { saveAgents(box); return json(res, 200, {last: box.last, note: me.note}); }
+        const {self, session, agentId, worktree, ...rest} = b; b = {...rest, id: me.id};
+      }
       let a; try { a = agentsApply(box, b); } catch (err) { return json(res, err.code || 400, {error: {message: err.message}}); }
       if (prevChange && !a.change && a.changeOff) changeAgentClear(prevChange, [a.id, a.aka]); // cleared by hand: the Changes row stops naming it (should-fix 12)
       if (["start", "upsert", "update", "link", "link-change"].includes(b && b.event == null ? "upsert" : String(b && b.event))) agentsLinkSettle(box); // only events that can move a link read changes.json (should-fix 13)

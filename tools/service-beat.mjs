@@ -7,9 +7,11 @@ import {spawnSync} from "node:child_process";
 export const BEAT_TIMEOUT_MS = 15000;
 
 // The CLI words for one beat (the tests compare them).
-export function beatArgs({id, label, everySec, error}) {
+// checked, found, actions (to-do #710): what the pass looked at, found and did, for the watcher's card on the board.
+export function beatArgs({id, label, everySec, error, checked, found, actions}) {
   const one = s => String(s).replace(/\s+/g, " ").trim().slice(0, 200);
-  return ["--service-beat", id, "--label", label, ...(everySec ? ["--every", String(Math.round(everySec))] : []), ...(error ? ["--error=" + one(error)] : [])];
+  return ["--service-beat", id, "--label", label, ...(everySec ? ["--every", String(Math.round(everySec))] : []), ...(error ? ["--error=" + one(error)] : []),
+    ...(checked ? ["--checked=" + one(checked)] : []), ...(found ? ["--found=" + one(found)] : []), ...(Array.isArray(actions) && actions.length ? ["--actions-json=" + JSON.stringify(actions.slice(0, 40))] : [])];
 }
 
 // bridge: the CLI as an argv prefix (["node", "/path/tools/bridge.mjs"], or a test's fake). Answers true when it took it.

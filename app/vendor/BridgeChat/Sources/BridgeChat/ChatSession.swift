@@ -61,8 +61,9 @@ public protocol ChatHost: AnyObject {
     var dictationModelWords: [String] { get }
     /// How the app's own names are said (X-SAMPA), for that model ("Kubernetes" → f r E t w 3` k s). Default: none.
     var dictationPronunciations: [DictationPronunciation] { get }
-    /// Offer the Mac's Whisper pass at all (#1869; the "Use my Mac for dictation" setting, on by default, still decides). A host opts
-    /// in (Roundhouse does); default false, so an app that never asked records no clip.
+    /// Offer the Mac's Whisper pass at all (#1869; the "Use my Mac for dictation" setting, on by default, still decides). Default true
+    /// (#723: every app's Speak uses it on an iPhone or iPad); a host returns false only to keep its voice off the Mac. On a Mac the
+    /// pass never runs, whatever this says (`DictationRefine.runsOnMac`).
     var dictationUsesMac: Bool { get }
     /// The `.web` window's Paste (#1451). false (default): the system PasteButton, which never prompts but draws itself (iOS sizes it,
     /// dims it while the clipboard is empty, and on an iPad it showed as an empty box). true: a plain Paste button in Speak's style that
@@ -103,7 +104,7 @@ public extension ChatHost {
     var dictationFixUps: [DictationText.FixUp] { [] }
     var dictationModelWords: [String] { [] }
     var dictationPronunciations: [DictationPronunciation] { [] }
-    var dictationUsesMac: Bool { false }
+    var dictationUsesMac: Bool { true }
     var hostPaste: Bool { false }
     var showsPasteButton: Bool { true }
     func pasteboardItems() -> [NSItemProvider] { [] }

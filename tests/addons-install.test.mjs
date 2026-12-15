@@ -93,13 +93,16 @@ test("one job at a time; cancel kills the whole process group and frees the heav
 });
 
 test("a failed install says why: the script's own error line, or its last line and exit code; no output for too long ends it", async t => {
-  const x = await mk(t, {quietMs: 400, killAfterMs: 200});
+  // the two that fail by themselves run with the usual quiet limit: on a loaded Mac a script can take longer than a
+  // short one just to start, and would be ended for its silence instead
+  let x = await mk(t, {killAfterMs: 200});
   x.mode("fail"); x.jobs.start("echo", "install"); await x.ended();
   assert.deepEqual([x.echo().last.status, x.echo().last.error, x.echo().last.log, x.echo().state], ["error", "boom: the download broke (exit 3)", ["starting", "boom: the download broke"], "not-installed"]);
   assert.deepEqual(x.events.slice(-2).map(e => e.text || e.state), ["boom: the download broke (exit 3)", "failed"]);
   x.mode("error"); x.jobs.start("echo", "install"); await until(() => x.echo().last.error === "no network" && !x.jobs.running());
+  x = await mk(t, {quietMs: 400, killAfterMs: 200});
   x.mode("silent"); x.jobs.start("echo", "install");
-  await until(() => /no output for 1 minute: stopped/.test(x.echo().last.error || "") && !x.jobs.running());
+  await until(() => /no output for 1 minute: stopped/.test((x.echo().last || {}).error || "") && !x.jobs.running());
   const pid = +readFileSync(path.join(x.dataDir, "pid"), "utf8");
   await until(() => !alive(pid));
 });
@@ -226,4 +229,35 @@ test("the built-in add-ons name their installer's scripts, and the scripts are t
     for (const a of ["install", "update", "uninstall", "check"]) { assert.equal(m[a][0], "install.sh", id + " " + a); assert.ok(statSync(path.join(ROOT, "bridge/addons", id, m[a][0])).mode & 0o100, id + ": install.sh is executable"); }
     assert.ok(m.installVersion && m.download.bytes > 0, id);
   }
+});
+
+// ================================================================ the contract with the board
+// tests/contract/addons.json: GET /v1/addons as this code serves it, one page per state, plus the size words. The
+// board's spec (board/test/Test/AddonsSpec.purs) decodes the same file, so the two cannot drift.
+// ADDONS_CONTRACT_WRITE=1 node --test tests/addons-install.test.mjs rewrites it.
+test("the contract: tests/contract/addons.json is what GET /v1/addons serves in each state", async t => {
+  const file = new URL("./contract/addons.json", import.meta.url).pathname;
+  const x = await mk(t, {killAfterMs: 200});
+  const norm = v => JSON.parse(JSON.stringify(v), (k, val) => k === "freeBytes" ? 212000000000 : k === "started" || k === "ended" ? 1797350000000 : (k === "bytes" && val > 0 && val < 1e6) ? 4096 : val);
+  const page = (opts = {editable: true}) => norm(x.addons.view(opts));
+  const pages = {};
+  pages.notInstalled = page();
+  x.mode("hang"); x.jobs.start("echo", "install");
+  await until(() => x.echo().job && x.echo().job.pct === 0.25);
+  pages.installing = page();
+  x.jobs.cancel("echo"); await x.ended(); await until(() => x.echo().last.status === "cancelled");
+  pages.cancelled = page();
+  x.mode("fail"); x.jobs.start("echo", "install"); await until(() => x.echo().last.status === "error" && !x.jobs.running());
+  pages.failed = page();
+  x.mode("ok"); x.jobs.start("echo", "install"); await until(() => x.echo().state === "ready" && x.echo().bytes > 0);
+  pages.ready = page();
+  pages.readOnly = page({editable: false});
+  writeFileSync(path.join(x.dataDir, "installed.json"), JSON.stringify({installVersion: "0"}));
+  pages.update = page();
+  x.addons.patch("echo", {on: false, loud: true});
+  pages.off = page();
+  const made = {note: "GET /v1/addons in each state, made by tests/addons-install.test.mjs from the fixture add-on (ADDONS_CONTRACT_WRITE=1 rewrites it); read by board/test/Test/AddonsSpec.purs. sizes: [bytes, the words for them].",
+    sizes: [3e9, 1.24e9, 1.6e10, 5.5e8, 2300000000, 1000, 0].map(b => [b, sizeWords(b)]), pages};
+  if (process.env.ADDONS_CONTRACT_WRITE) writeFileSync(file, JSON.stringify(made, null, 1) + "\n");
+  assert.deepEqual(made, JSON.parse(readFileSync(file, "utf8")), "tests/contract/addons.json is out of date: ADDONS_CONTRACT_WRITE=1 node --test tests/addons-install.test.mjs");
 });

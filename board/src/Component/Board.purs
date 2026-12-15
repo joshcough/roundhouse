@@ -18,7 +18,7 @@ import Bridge.Native as Native
 import Bridge.NativeHelpers (attachMessage, cardsMessage, decodeAttachEvent, decodeNativeEvent, decodeRoadEvent, dictationMessage)
 import Data.Argonaut.Core (Json, fromBoolean, fromObject, fromString)
 import Foreign.Object as O
-import Bridge.MonadBridge (class MonadBridge, watcherPost, answerCard, decideCard, dismissTodo, passBackTodo, phoneForget, phonePair, bridgeSettingsSave, bridgeRestart, dropImageUrl, getImageUrl, getJson, reactNote, priorityTodo, reportWrong, stepTodo, sendMessage, sendReply, sendReplyTo, seenTodo, seenTodos, tickTodo, uploadShot)
+import Bridge.MonadBridge (class MonadBridge, watcherPost, addonPost, answerCard, decideCard, dismissTodo, passBackTodo, phoneForget, phonePair, bridgeSettingsSave, bridgeRestart, dropImageUrl, getImageUrl, getJson, reactNote, priorityTodo, reportWrong, stepTodo, sendMessage, sendReply, sendReplyTo, seenTodo, seenTodos, tickTodo, uploadShot)
 import Component.ShotHelpers (Shot, canSendWith, outgoing, ready, room, tooMany)
 import Utils.Pictures as Pictures
 import Web.File.File (File)
@@ -34,13 +34,15 @@ import Bridge.Types.Jira (decodeJiraPage)
 import Bridge.Types.Watcher (Watcher, WatcherCard, WatchersPage, decodeWatcherCard, decodeWatchers, decodeWatchersPage)
 import Component.WatcherCard as WatcherCard
 import Component.WatchersHelpers (watchersDue)
+import Bridge.Types.Addon (AddonsPage, decodeAddonsPage)
+import Component.AddonsHelpers (addonsDue)
 import Component.JiraHelpers (JiraState, applyPage, availableLanes, jiraAvailable, jiraDue, jiraPath, jiraTab, noJira)
 import Component.JiraPanel as JiraPanel
 import Bridge.Types.Status (Hold, QuestionCard, Status, decodeStatus)
 import Bridge.MonadBridge (compactSession) -- to-do #516
 import Bridge.Types.Phone (decodeQr)
 import Bridge.Types.BridgeSettings (BridgeSettings, decodeBridgeSettings)
-import Bridge.Types.Shell (Shell, adminMessage, browserShell, closedMessage, decodeAdminEvent, decodeShellEvent, helloMessage, liveProfile, prefMessage, profileMessage, profilePushMessage, profileRoadMessage)
+import Bridge.Types.Shell (Shell, adminMessage, browserShell, closedMessage, decodeAdminEvent, decodeShellEvent, helloMessage, liveProfile, prefMessage, textSizeMessage, profileMessage, profilePushMessage, profileRoadMessage)
 import Bridge.Types.Thread (ThreadRow, decodeThread)
 import Bridge.Types.Todo (Todo, TodoCounts, canTick, decodeTodo, decodeTodosPage, handActions, stepAt)
 import CSS.Class (cls, clsIf)
@@ -107,6 +109,7 @@ import Utils.Dom (Box, boundingRect, touchKeyboard, capturePointer, copyText, fo
 import Utils.Keys (KeyAction(..), keyList, keyToAction)
 import Utils.Kept as Kept
 import Utils.Prefs as Prefs
+import Utils.TextSize as TextSize
 import Web.DOM.Element as Element
 import Web.Event.Event (EventType(..), preventDefault, target)
 import Web.HTML (window)
@@ -288,6 +291,11 @@ type State =
   , watcherPage :: Maybe WatchersPage -- Settings > Watchers (to-do #483): GET /v1/watchers?settings=1, read when the sheet opens
   , watcherError :: Maybe String
   , watcherCard :: Maybe { id :: String, card :: Maybe WatcherCard, error :: Maybe String } -- to-do #710: a watcher row tapped (GET /v1/watchers/<id>)
+  , addonsPage :: Maybe AddonsPage -- Settings > Add-ons (to-do #733): GET /v1/addons, read when the sheet opens, then every 2 s while a job runs
+  , addonsError :: Maybe String
+  , addonsAt :: Maybe Number
+  , addonLog :: Maybe String -- the add-on whose failed job's log is open
+  , addonRemoving :: Maybe String -- the add-on whose "Remove downloads" waits for its yes
   }
 
 component :: forall q o m. MonadAff m => MonadBridge m => H.Component q Input o m
@@ -445,6 +453,11 @@ initialState i =
   , watcherPage: Nothing
   , watcherError: Nothing
   , watcherCard: Nothing
+  , addonsPage: Nothing
+  , addonsError: Nothing
+  , addonsAt: Nothing
+  , addonLog: Nothing
+  , addonRemoving: Nothing
   }
 
 -- ---------------------------------------------------------------- render
@@ -540,7 +553,7 @@ header s =
 
 -- | The header's gear and the Settings sheet (Component.Settings): what they draw from the state.
 settingsView :: State -> Settings.SettingsView
-settingsView s = { phone: s.status >>= _.phone, phoneQr: s.phoneQr, phoneError: s.phoneError, open: s.settingsOpen, bridge: s.bridge, bridgeError: s.bridgeError, bridgeUrl: s.bridgeUrl, restarting: isJust s.bridgeRestarting, native: s.native, now: s.now, shell: s.shell, profileForm: s.profileForm, removing: s.removing, watchers: s.watcherPage, watchersError: s.watcherError }
+settingsView s = { phone: s.status >>= _.phone, phoneQr: s.phoneQr, phoneError: s.phoneError, open: s.settingsOpen, bridge: s.bridge, bridgeError: s.bridgeError, bridgeUrl: s.bridgeUrl, restarting: isJust s.bridgeRestarting, native: s.native, now: s.now, shell: s.shell, profileForm: s.profileForm, removing: s.removing, watchers: s.watcherPage, watchersError: s.watcherError, addons: s.addonsPage, addonsError: s.addonsError, addonLog: s.addonLog, addonRemoving: s.addonRemoving }
 
 -- | The lane bar: one chip per lane, always all four in the same place (on = on screen). A chip SHOWS its lane
 -- | (un-hidden, and it takes the last place when not all fit). When every shown lane fits, a chip whose lane is on
@@ -1009,6 +1022,8 @@ handleAction = case _ of
     when s0.native do -- step 4: the app's native side (its dictation's words come back as `nr-native` events)
       f <- liftEffect Native.features
       H.modify_ _ { speak = f.dictation, attachMenu = f.attach }
+    savedSize <- liftEffect (Prefs.get TextSize.prefKey) -- to-do #760: Main applied it; Settings shows it pressed
+    H.modify_ \st -> st { shell = st.shell { textSize = savedSize >>= TextSize.fromKey } }
     shellOn <- liftEffect Native.shellAvailable -- the app's, or a browser's own (Bridge.Link, to-do #351)
     when (s0.native || shellOn) do
       void $ H.subscribe (HQE.eventListener (EventType "nr-native") (Window.toEventTarget win) (Just <<< NativeEvent))
@@ -1037,6 +1052,8 @@ handleAction = case _ of
       now <- H.gets _.now
       when (now >= since + 5000.0) (H.modify_ _ { micPending = Nothing }) -- the app never answered Speak
     rowLinkStep
+    ad <- H.get
+    when (ad.settingsOpen && addonsDue ad.addonsPage ad.addonsAt ad.now) (handleAction AddonsLoad) -- Settings > Add-ons: every 2 s, only while a job runs
     H.modify_ \st -> st { rowNote = if maybe0 (_.at) st.rowNote + 8000.0 < st.now then Nothing else st.rowNote, undo = if maybe0 (_.at) st.undo + 8000.0 < st.now then Nothing else st.undo, tickError = if maybe0 (_.at) st.tickError + 8000.0 < st.now then Nothing else st.tickError, reactError = if maybe0 (_.at) st.reactError + 8000.0 < st.now then Nothing else st.reactError, shotNote = if maybe0 (_.at) st.shotNote + 8000.0 < st.now then Nothing else st.shotNote }
     s <- H.get
     when (s.problem == Nothing || s.problem == Just AppToken) do -- the app's token is fixed in its Settings: keep asking (backed off)
@@ -1485,9 +1502,16 @@ handleAction = case _ of
     fs <- liftEffect (Pictures.nativeFiles pics)
     addShots fs
   NativeEvent e | Just r <- decodeRoadEvent (Native.eventDetail e) -> H.modify_ _ { road = Just r } -- msg #750: the header's label
-  NativeEvent e | Just sh <- decodeShellEvent (Native.eventDetail e) -> do
+  NativeEvent e | Just sh <- decodeShellEvent (Native.eventDetail e) -> do -- to-do #352: the app's profiles and switches
     liftEffect (Kept.prune (Native.eventDetail e)) -- to-do #766: nothing stays kept of a profile that is gone
-    H.modify_ _ { shell = sh } -- to-do #352: the app's profiles and switches
+    -- to-do #760: the app's own Text size wins (it seeds a new page, and follows the app's picker); an app that has
+    -- none yet is told this page's, so the two stay in step
+    had <- H.gets _.shell.textSize
+    case sh.textSize, had of
+      Just t, _ | Just t /= had -> liftEffect (TextSize.apply t *> TextSize.save t)
+      Nothing, Just t -> liftEffect (Native.post (textSizeMessage t))
+      _, _ -> pure unit
+    H.modify_ _ { shell = sh { textSize = sh.textSize <|> had } }
   NativeEvent e | Just a <- decodeAdminEvent (Native.eventDetail e) -> do -- a signed Bridge change came back
     H.modify_ \st -> st { bridgeError = a.error, bridgeUrl = if isNothing a.error then Nothing else st.bridgeUrl, bridgeRestarting = if a.restarting then Just st.now else st.bridgeRestarting }
     handleAction BridgeLoad
@@ -1537,7 +1561,7 @@ handleAction = case _ of
     open <- H.gets (not <<< _.settingsOpen)
     H.modify_ _ { settingsOpen = open, keysOpen = false, profileForm = Nothing, removing = Nothing }
     liftEffect (focusById (if open then "settings-close" else "settings-btn"))
-    when open (handleAction BridgeLoad *> handleAction WatchersLoad)
+    when open (handleAction BridgeLoad *> handleAction WatchersLoad *> handleAction AddonsLoad)
     unless open settingsClosed
   BridgeLoad -> do
     r <- getJson "../v1/bridge/settings"
@@ -1588,6 +1612,24 @@ handleAction = case _ of
             Right (Just card) -> map (\w -> if w.id == card.watcher.id then card.watcher else w) st.watchers
             _ -> st.watchers
         }
+  AddonsLoad -> do
+    r <- getJson "../v1/addons"
+    now <- H.gets _.now
+    case r <#> decodeAddonsPage of
+      Right (Just p) -> H.modify_ _ { addonsPage = Just p, addonsAt = Just now }
+      Right Nothing -> H.modify_ _ { addonsError = Just "the bridge's add-ons were not understood", addonsAt = Just now }
+      Left Missing -> H.modify_ _ { addonsPage = Nothing, addonsAt = Just now } -- an older bridge: no add-ons
+      Left e -> H.modify_ _ { addonsError = Just (errorText e), addonsAt = Just now }
+  AddonSet id patch -> do
+    r <- addonPost id "" patch
+    H.modify_ _ { addonsError = either (Just <<< errorText) (const Nothing) r }
+    handleAction AddonsLoad
+  AddonDo id action -> do
+    r <- addonPost id action (fromObject O.empty)
+    H.modify_ _ { addonsError = either (Just <<< errorText) (const Nothing) r, addonRemoving = Nothing, addonLog = Nothing }
+    handleAction AddonsLoad
+  AddonLog id -> H.modify_ \st -> st { addonLog = if st.addonLog == Just id then Nothing else Just id }
+  AddonRemoveAsk id -> H.modify_ _ { addonRemoving = id }
   BridgeToggle key on -> bridgeSave key (fromBoolean on)
   BridgeSeconds key n -> bridgeSave key (J.fromNumber (toNumber n))
   BridgeUrlInput t -> H.modify_ _ { bridgeUrl = Just (joinWith "" (split (Pattern "\n") t)) } -- a textarea (to-do #327, the address in full): Return adds no line
@@ -1639,6 +1681,9 @@ handleAction = case _ of
   ProfileTest -> liftEffect (Native.post (profileMessage "test" { id: "", name: "", url: "", token: Nothing, pairing: "" }))
   ProfileDemo -> liftEffect (Native.post (profileMessage "demo" { id: "", name: "", url: "", token: Nothing, pairing: "" }))
   PrefToggle key on -> liftEffect (Native.post (prefMessage key on))
+  TextSizePick t -> do -- to-do #760: at once on this page, kept on this device, and the app's own Text size follows
+    liftEffect (TextSize.apply t *> TextSize.save t *> Native.post (textSizeMessage t))
+    H.modify_ \st -> st { shell = st.shell { textSize = Just t } }
   ProfilePush id on -> liftEffect (Native.post (profilePushMessage id on))
   ProfileRoad id road -> liftEffect (Native.post (profileRoadMessage id road))
   HoldDecide id allow -> do

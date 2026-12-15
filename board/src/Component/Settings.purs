@@ -36,6 +36,7 @@ module Component.Settings
   , usageGauge
   , usageOf
   , sheet
+  , textSizeRow
   ) where
 
 import Prelude
@@ -44,6 +45,8 @@ import Bridge.Types.BridgeSettings (BridgeSettings, Setting, restartLine, second
 import Bridge.Types.Phone (Device, Phone, Usage, gaugeShown, meterPct, meterText, pctText, phoneLine, qrRuns, usagePeak, usageSource, usageWarning)
 import Bridge.Types.Watcher (WatchersPage)
 import Component.WatchersSettings (watchersBody)
+import Bridge.Types.Addon (AddonsPage)
+import Component.AddonsSettings (addonsBody)
 import Bridge.Types.Shell (Pref, Profile, Shell, chipName, maxName, maxPairing, maxToken, maxUrl, roads, validPairing, validUrl)
 import CSS.Class (cls, clsIf)
 import Component.Action (Action(..))
@@ -53,6 +56,8 @@ import Data.Int (toNumber)
 import Data.Int (fromString) as Int
 import Data.Maybe (Maybe(..), fromMaybe, isJust, maybe)
 import Utils.Time (ago)
+import Utils.TextSize (TextSize(..))
+import Utils.TextSize as TextSize
 import Data.Number (cos, pi, sin)
 import Data.String.CodeUnits as SCU
 import Halogen.HTML as HH
@@ -88,6 +93,10 @@ type SettingsView =
   , removing :: Maybe String
   , watchers :: Maybe WatchersPage
   , watchersError :: Maybe String
+  , addons :: Maybe AddonsPage
+  , addonsError :: Maybe String
+  , addonLog :: Maybe String
+  , addonRemoving :: Maybe String
   }
 
 -- | One section of the sheet: its id (data-testid "board.settings.<id>"), title and body.
@@ -121,14 +130,14 @@ attention v =
     else Nothing
 
 -- | To-do #544 (Settings had grown long): Connection first (which Mac, its address, its relay pairing and its road), then
--- | Notifications, Devices, Dictation (the app's own switches), Watchers, and Advanced (the bridge's settings) last.
+-- | Notifications, Devices, Dictation (the app's own switches), Watchers, Add-ons, and Advanced (the bridge's settings) last.
 sections :: forall w. SettingsView -> Array (Section w)
 sections v =
   [ connectionSection v ]
     <> (if v.shell.app && (length notifPrefs > 0 || length pushes > 0) then [ notificationsSection v ] else [])
     <> [ phoneSection v ]
     <> (if v.shell.app && length otherPrefs > 0 then [ prefsSection "dictation" "Dictation" otherPrefs ] else [])
-    <> [ watchersSection v, bridgeSection v ]
+    <> [ watchersSection v, addonsSection v, bridgeSection v ]
   where
   notifPrefs = filter (\p -> elem p.key notificationKeys) v.shell.prefs
   otherPrefs = filter (\p -> not (elem p.key notificationKeys)) v.shell.prefs
@@ -222,11 +231,26 @@ sheet v =
             [ HH.h2_ [ HH.text "Settings" ]
             , HH.button [ HP.id "settings-close", cls [ "chip" ], HP.type_ HP.ButtonButton, HE.onClick \_ -> ToggleSettings, testId "board.settingsClose", HP.attr (HH.AttrName "aria-label") "Close settings" ] [ HH.text "Close" ]
             ]
+        , textSizeRow (fromMaybe Default v.shell.textSize)
         , HH.div [ cls [ "settings-sections" ] ] (map section (sections v))
         ]
     ]
   where
   section sc = HH.section [ cls [ "settings-section" ], testId ("board.settings." <> sc.id) ] ([ HH.h3_ [ HH.text sc.title ] ] <> sc.body)
+
+-- | Text size (to-do #760, msg #899), above the sections so it is the first thing in Settings: five steps, the chosen
+-- | one pressed; a press applies at once (every panel's text grows) and is kept on this device.
+textSizeRow :: forall w. TextSize -> HH.HTML w Action
+textSizeRow now =
+  HH.div [ cls [ "settings-textsize" ], testId "board.textSize", HP.attr (HH.AttrName "role") "group", HP.attr (HH.AttrName "aria-label") "Text size" ]
+    ( [ HH.span [ cls [ "settings-textsize-label" ] ] [ HH.text "Text size" ] ]
+        <> map choice TextSize.all
+    )
+  where
+  choice t =
+    HH.button
+      [ cls [ "chip", clsIf (t == now) "on" ], HP.type_ HP.ButtonButton, HE.onClick \_ -> TextSizePick t, HP.attr (HH.AttrName "aria-pressed") (if t == now then "true" else "false"), testId ("board.textSize." <> TextSize.key t) ]
+      [ HH.text (TextSize.label t) ]
 
 phoneSection :: forall w. SettingsView -> Section w
 phoneSection v = { id: "phone", title: "Devices", body }
@@ -478,6 +502,10 @@ prefRow p =
 -- | Watchers (to-do #483, Component.WatchersSettings): the bridge's own watchers, on or off, their settings and Run now.
 watchersSection :: forall w. SettingsView -> Section w
 watchersSection v = { id: "watchers", title: "Watchers", body: watchersBody v.watchers v.watchersError v.now }
+
+-- | Add-ons (to-do #733, Component.AddonsSettings): the bridge's optional features, installed or not, and their settings.
+addonsSection :: forall w. SettingsView -> Section w
+addonsSection v = { id: "addons", title: "Add-ons", body: addonsBody v.addons v.addonsError v.addonLog v.addonRemoving }
 
 bridgeSection :: forall w. SettingsView -> Section w
 bridgeSection v = { id: "bridge", title: "Advanced: this Mac's bridge", body }

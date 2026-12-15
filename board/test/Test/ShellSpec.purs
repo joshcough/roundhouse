@@ -33,7 +33,7 @@ bridgeSample :: Maybe BridgeSettings
 bridgeSample = parse """{"settings": [{"key": "phoneRelay", "label": "Approve", "help": "", "type": "bool", "value": true, "source": "file", "pinned": false, "live": true, "running": true, "pending": false}], "readOnly": [], "restartNeeded": false, "restart": {"supervised": true}}""" >>= decodeBridgeSettings
 
 view :: Shell -> Boolean -> SettingsView
-view shell native = { phone: Nothing, phoneQr: Nothing, phoneError: Nothing, open: true, bridge: bridgeSample, bridgeError: Nothing, bridgeUrl: Nothing, restarting: false, native, now: 0.0, shell, profileForm: Nothing, removing: Nothing, watchers: Nothing, watchersError: Nothing }
+view shell native = { phone: Nothing, phoneQr: Nothing, phoneError: Nothing, open: true, bridge: bridgeSample, bridgeError: Nothing, bridgeUrl: Nothing, restarting: false, native, now: 0.0, shell, profileForm: Nothing, removing: Nothing, watchers: Nothing, watchersError: Nothing, addons: Nothing, addonsError: Nothing, addonLog: Nothing, addonRemoving: Nothing }
 
 has :: String -> Array String -> Boolean
 has = elem
@@ -50,9 +50,9 @@ spec = describe "Settings: Profiles and This device (to-do #352)" do
     (parse """{"kind": "admin", "error": "Not saved.", "restarting": false}""" >>= decodeAdminEvent) `shouldEqual` Just { error: Just "Not saved.", restarting: false }
     (parse """{"kind": "admin", "error": null, "restarting": true}""" >>= decodeAdminEvent) `shouldEqual` Just { error: Nothing, restarting: true }
   it "to-do #544: Connection first, Advanced (the bridge) last; Notifications and Dictation only in the app" do
-    map _.id (sections (view browserShell false)) `shouldEqual` [ "connection", "phone", "watchers", "bridge" ]
-    map _.id (sections (view appShell true)) `shouldEqual` [ "connection", "notifications", "phone", "dictation", "watchers", "bridge" ]
-    map _.title (sections (view appShell true)) `shouldEqual` [ "Connection", "Notifications", "Devices", "Dictation", "Watchers", "Advanced: this Mac's bridge" ]
+    map _.id (sections (view browserShell false)) `shouldEqual` [ "connection", "phone", "watchers", "addons", "bridge" ]
+    map _.id (sections (view appShell true)) `shouldEqual` [ "connection", "notifications", "phone", "dictation", "watchers", "addons", "bridge" ]
+    map _.title (sections (view appShell true)) `shouldEqual` [ "Connection", "Notifications", "Devices", "Dictation", "Watchers", "Add-ons", "Advanced: this Mac's bridge" ]
   it "to-do #544: a relay-paired live profile with no address shows its road and Add this Mac's address; Edit takes an address" do
     let f = settingsFacts (sheet (view appShell true))
     has "testid=board.profileRoad" f `shouldEqual` true

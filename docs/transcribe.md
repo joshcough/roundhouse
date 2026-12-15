@@ -21,6 +21,9 @@ Tests: `DictationRefineTests` (iPad, on a Mac, unreachable, hung) and `BoardNati
 
 ## Install (optional)
 
+On the Mac's board: **Settings > Add-ons > Dictation > Install**. The button says the download size first (about
+1.6 GB), then shows progress. By hand, the same script:
+
 ```
 bridge/transcribe/install.sh          # lists what it will download, with sizes, then asks y/N
 bridge/transcribe/install.sh --yes    # no question

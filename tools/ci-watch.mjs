@@ -11,7 +11,7 @@
 //   --config <file> reads that object from a file of its own instead (the tests). The old <state>/ci-watch.json and the
 //   "ci" / "ciOrg" keys of todo-sources.json are folded into watchers.json once (bridge/watchers.mjs watchersMigrate).
 // Its own state: <bridge state>/ci-watch-state.json (per repo its last check; the red (repo, workflow, branch) keys and
-// their rows; the runs no runner ran; the owners' repo lists).
+// their rows; the runs no runner ran; billing: per repo, when GitHub last refused to start a run there; the owners' repo lists).
 // Each pass:
 //   1. `gh repo list <owner> --no-archived --json nameWithOwner,pushedAt,defaultBranchRef` for each owner (one call each),
 //      plus the config's repos, less exclude.
@@ -33,6 +33,8 @@
 //      A run GitHub would not start for billing ("recent account payments have failed" / "spending limit") is not a
 //      failure: ONE For You row ci:github:billing, ticked when a run executes again. While the Actions minutes watcher
 //      is on (tools/watch-minutes.mjs) that row is its: it reads the blocks from this state file, and this one is not sent.
+//      A run whose jobs gh could not list is not decided in that pass (never filed on a guess), and a red key from an
+//      older version is asked about once more: when its run turns out refused, its row ticks.
 // A repo whose gh call fails keeps its state and is skipped for 5, 10, 20 ... up to 120 minutes. GitHub's rate limit
 // stops the whole pass: "GitHub rate limit; next try at <time>", and no call until then.
 // Exit 0 when every repo was read and the bridge took the rows, 1 otherwise (the last stderr line is the Watchers line's
@@ -226,11 +228,14 @@ export function makeWatcher({gh = ["gh"], bridge = ["node", path.join(HERE, "bri
     const v = ghj(["run", "view", String(r.databaseId), "-R", repo, "--json", "jobs"]);
     if (v.rate) throw new RateLimited(v.err);
     const jobs = v.ok && Array.isArray(v.j && v.j.jobs) ? v.j.jobs : null;
+    // gh could not list the jobs: nothing says a runner ran them (a billing block looks the same from here), so the run
+    // is not filed as a failure on a guess; the next pass asks again
+    if (!jobs) return {unknown: v.err || "gh could not list the jobs"};
     const failed = jobs ? jobs.filter(j => RED.has(String(j.conclusion || "").toLowerCase())) : [];
     // Not the code's failure: every failed job got no runner (no steps: busy runners, a billing block), or no job failed
     // and the run is red only for a cancelled one (a job that waited too long for a runner).
     const noSteps = j => !Array.isArray(j.steps) || j.steps.length === 0;
-    if (jobs && r.conclusion !== "startup_failure") {
+    if (r.conclusion !== "startup_failure") {
       if (failed.length && failed.every(noSteps)) {
         const j0 = failed.find(j => Number.isInteger(j.databaseId));
         const a = j0 ? ghj(["api", "repos/" + repo + "/check-runs/" + j0.databaseId + "/annotations"]) : {ok: false};
@@ -246,7 +251,7 @@ export function makeWatcher({gh = ["gh"], bridge = ["node", path.join(HERE, "bri
       const p = ghj(["pr", "list", "-R", repo, "--head", r.headBranch, "--state", "all", "--limit", "1", "--json", "number,url"]);
       if (p.ok && Array.isArray(p.j) && p.j[0] && p.j[0].number) pr = {number: p.j[0].number, url: p.j[0].url};
     }
-    return {jobs: jobs ? failed.map(j => j.name) : null, errors, pr};
+    return {jobs: failed.map(j => j.name), errors, pr};
   }
 
   // Is the repo read this pass? Pushed lately, red or billed, never read, or not read for an hour.
@@ -298,12 +303,23 @@ export function makeWatcher({gh = ["gh"], bridge = ["node", path.join(HERE, "bri
         if (r.conclusion === "success") { decided = {green: r}; executedAt = Math.max(executedAt, Date.parse(r.updatedAt) || 0); break; }
         if (!RED.has(String(r.conclusion))) continue;
         const id = r.databaseId + "/" + (r.attempt || 1), have = state.red[ext];
-        if (have && have.run === id) { decided = {red: r, keep: true}; executedAt = Math.max(executedAt, Date.parse(r.updatedAt) || 0); break; }
+        // a red key from before `checked` (or filed when gh could not list the jobs) is asked about once more: a run
+        // GitHub refused to start (billing, no runner) was never a failure, so its row closes
+        const recheck = have && have.run === id && !have.checked ? facts(repo, r) : null;
+        if (recheck && recheck.neverRan) {
+          state.seen[id] = {at: now, neverRan: true, ...(recheck.billing ? {billing: true} : {})};
+          delete state.red[ext];
+          res.green.push(`${repo} ${r.workflowName} ${r.headBranch}: ${recheck.neverRan}, not a failure`);
+          if (recheck.billing) billedAt = Math.max(billedAt, Date.parse(r.updatedAt) || 0);
+          continue;
+        }
+        if (have && have.run === id) { if (recheck && !recheck.unknown) have.checked = true; decided = {red: r, keep: true}; executedAt = Math.max(executedAt, Date.parse(r.updatedAt) || 0); break; }
         const s = state.seen[id];
         if (s && s.neverRan) { if (s.billing) billedAt = Math.max(billedAt, Date.parse(r.updatedAt) || 0); continue; }
         const at = Date.parse(r.updatedAt) || 0;
         if (!have && at < rs.since && r.headBranch !== def) break; // an old failure on a side branch: not filed
         const f = facts(repo, r);
+        if (f.unknown) { warn(`ci-watch: ${repo} run ${r.databaseId}: not decided this pass (${f.unknown})`); decided = "hold"; break; }
         if (f.neverRan) {
           state.seen[id] = {at: now, neverRan: true, ...(f.billing ? {billing: true} : {})};
           res.skipped.push(`${repo} ${r.workflowName} ${r.headBranch} ${r.databaseId}: ${f.neverRan}`);
@@ -319,7 +335,7 @@ export function makeWatcher({gh = ["gh"], bridge = ["node", path.join(HERE, "bri
       if (decided.keep) continue;
       const r = decided.red, row = ciRow(repo, r, decided.f, cfg);
       res.filed.push(`${repo} ${r.workflowName} ${r.headBranch} ${r.databaseId}: ${state.red[ext] ? "updated" : "filed"}`);
-      state.red[ext] = {repo, branch: r.headBranch, run: r.databaseId + "/" + (r.attempt || 1), at: now, row};
+      state.red[ext] = {repo, branch: r.headBranch, run: r.databaseId + "/" + (r.attempt || 1), at: now, checked: true, row};
     }
     // red keys whose branch no longer shows: gone from GitHub → dropped (asked once an hour)
     for (const [ext, k] of Object.entries(state.red)) {
@@ -328,7 +344,8 @@ export function makeWatcher({gh = ["gh"], bridge = ["node", path.join(HERE, "bri
       const b = run(gh, ["api", "repos/" + repo + "/branches/" + encodeURIComponent(k.branch), "--jq", ".name"]);
       if (!b.ok && /HTTP 404|Not Found|Branch not found/i.test(b.err)) { delete state.red[ext]; res.green.push(`${repo} ${k.branch}: the branch is gone`); }
     }
-    if (billedAt > executedAt) state.billing[repo] = state.billing[repo] || now;
+    // the value: when GitHub last refused a run there (the minutes watcher counts a block only in the month it happened)
+    if (billedAt > executedAt) state.billing[repo] = billedAt;
     else if (executedAt) delete state.billing[repo];
   }
 

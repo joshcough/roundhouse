@@ -207,6 +207,12 @@ watchersBody page err now = case page of
             <> [ pick p "minutes" "threshold" "Warn at" c.threshold [ 50.0, 60.0, 70.0, 80.0, 90.0, 95.0 ] pct ]
             <> [ HH.p [ cls [ "dim" ], testId "board.watcherMinutesOwners" ] [ HH.text (if null c.watched then "No owners yet: tick them under CI failures, or here." else "Watching: " <> joinWith ", " c.watched <> (if null c.owners then " (the CI watcher's owners)" else "")) ] ]
             <> owners
+            <>
+              [ HH.label [ cls [ "bridge-row", "bridge-bool" ] ]
+                  [ HH.input [ HP.type_ HP.InputCheckbox, HP.checked c.pause, HP.disabled (not p.editable), HE.onChecked (\b -> WatcherSet "minutes" (ciPatch "pause" (fromBoolean b))), testId "board.watcherPause.minutes" ]
+                  , HH.span [ cls [ "bridge-label" ] ] [ HH.text "Pause CI while the minutes are used up: set the Actions variable CI_PAUSED to true on the owner's private repos (false again when they reset). Jobs with `if: vars.CI_PAUSED != 'true'` are then skipped, not failed." ]
+                  ]
+              ]
             <> noteLine "minutes" w
         )
     ]

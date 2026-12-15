@@ -29,6 +29,7 @@ module Bridge.MonadBridge
   , bridgeSettingsSave
   , bridgeRestart
   , watcherPost
+  , addonPost
   ) where
 
 import Prelude
@@ -162,3 +163,8 @@ bridgeRestart = postJson "../v1/bridge/restart" (fromObject O.empty)
 -- | Settings > Watchers (to-do #483): one change to a watcher ({key: value}), or Run now. The Mac's keyed board only.
 watcherPost :: forall m. MonadBridge m => String -> Boolean -> Json -> m (Either ApiError Json)
 watcherPost id run body = postJson ("../v1/watchers/" <> id <> (if run then "/run" else "")) body
+
+-- | Settings > Add-ons (docs/add-ons.md): one change to an add-on ({key: value}; action ""), or one of its jobs
+-- | (install | update | check | uninstall | cancel). The Mac's keyed board only.
+addonPost :: forall m. MonadBridge m => String -> String -> Json -> m (Either ApiError Json)
+addonPost id action body = postJson ("../v1/addons/" <> id <> (if action == "" then "" else "/" <> action)) body

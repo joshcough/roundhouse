@@ -199,6 +199,20 @@ a { color: var(--accent); }
 /* Settings > Watchers (to-do #483): one block per watcher the bridge runs */
 .watcher-block { border-top: 1px solid var(--line, rgba(127,127,127,.25)); padding: 10px 0 4px; margin-top: 8px; }
 .watcher-block:first-of-type { border-top: 0; margin-top: 0; }
+/* Settings > Add-ons (docs/add-ons.md): one block per add-on, in the Watchers blocks' style. Each downloaded part is a
+   two-column line; a running job is a bar and its words. */
+.addon-assets { margin: 6px 0; display: grid; gap: 2px; }
+.addon-asset { display: flex; justify-content: space-between; gap: 12px; font-size: 13px; }
+.addon-job { margin: 8px 0; }
+.addon-bar { display: block; width: 100%; height: 6px; border: 1px solid var(--grid); border-radius: 3px; background: var(--panel2); overflow: hidden; appearance: none; -webkit-appearance: none; }
+.addon-bar::-webkit-progress-bar { background: var(--panel2); }
+.addon-bar::-webkit-progress-value { background: var(--accent); }
+.addon-bar::-moz-progress-bar { background: var(--accent); }
+.addon-block .settings-actions button { min-height: 44px; }
+.addon-job .dim { font-size: 12px; margin-top: 4px; }
+.addon-log { max-height: 180px; overflow: auto; margin: 6px 0; padding: 8px; background: var(--panel2); border: 1px solid var(--grid); border-radius: 6px; font-size: 11px; white-space: pre-wrap; overflow-wrap: anywhere; }
+.addon-block .settings-actions { margin: 8px 0; }
+.addon-block .bridge-setting { margin-top: 8px; }
 .watcher-status { font-size: 12px; margin: 4px 0 0 23px; color: var(--dim); }
 .watcher-status .watcher { white-space: normal; }
 .watcher-every { display: inline-flex; align-items: center; gap: 4px; font-size: 13px; margin: 6px 0; }
@@ -804,6 +818,22 @@ button.attach:disabled { opacity: .5; cursor: default; }
 @media (max-width: 600px) { .settings-panel { padding: 8px 14px 24px; } }
 .settings-head { display: flex; align-items: center; justify-content: space-between; }
 .settings-head h2 { font-size: 16px; margin: 8px 0; }
+/* to-do #760: Text size, above the sections. Every px text size in this file is multiplied by --ts in the served copy
+   (board/tools/text-scale.mjs; <html> carries --ts, Utils.TextSize), so text grows and px boxes stay; the graph's
+   drawing, laid out in px, is zoomed whole instead */
+.settings-textsize { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; margin: 0 0 12px; }
+.settings-textsize-label { font-weight: 600; margin-right: 4px; }
+.settings-textsize .chip.on { border-color: var(--accent); background: var(--accent); color: #fff; }
+@media (pointer: coarse) { .settings-textsize .chip { min-height: 44px; padding: 0 14px; } }
+svg.graph { zoom: var(--ts, 1); }
+/* the larger steps (<html class="ts-big">): a job row's status goes under its title rather than off the card, and on a
+   phone the header's status row wraps rather than being cut at the edge */
+.ts-big .row.job:not(.open) .row-head > .row-btn { flex-wrap: wrap; }
+@media (max-width: 600px) {
+  .ts-big .status { flex-wrap: wrap; row-gap: 4px; }
+  .ts-big .status .cards { white-space: normal; }
+  .ts-big .notice-line { flex: 0 1 auto; max-width: 100%; }
+}
 .settings-section { border-top: 1px solid var(--grid); padding: 12px 0; }
 .settings-section h3 { margin: 0 0 8px; font-size: 13px; color: var(--gold); letter-spacing: .04em; text-transform: uppercase; }
 .settings-line { margin: 0 0 10px; }

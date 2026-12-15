@@ -1,0 +1,480 @@
+{
+ "note": "The Work tab's counts: the bridge's agentsCounts(stored, now) must give `counts` (finishedToday left out: it depends on the clock's zone), agentsView must serve `rows` (the fields here), and the swift StubBridge must count the same `counts` from `rows` alone. `archived` is the bridge's count of archived finished rows. Read by tests/agents-counts-parity.test.mjs and swift StubBridgeCountsTests.",
+ "now": 1796310000000,
+ "archived": 2,
+ "stored": [
+  {
+   "id": "w1",
+   "label": "w1",
+   "state": "running",
+   "startedAt": 1796308800000,
+   "lastAt": 1796309940000,
+   "stateAt": 1796308800000,
+   "rev": 1
+  },
+  {
+   "id": "w2",
+   "label": "w2",
+   "state": "waiting",
+   "startedAt": 1796308800000,
+   "lastAt": 1796309940000,
+   "stateAt": 1796308800000,
+   "rev": 1,
+   "aka": "w2-old"
+  },
+  {
+   "id": "w3",
+   "label": "w3",
+   "state": "paused",
+   "startedAt": 1796308800000,
+   "lastAt": 1796309940000,
+   "stateAt": 1796308800000,
+   "rev": 1
+  },
+  {
+   "id": "q1",
+   "label": "q1",
+   "state": "queued",
+   "startedAt": 1796308800000,
+   "lastAt": 1796309940000,
+   "stateAt": 1796308800000,
+   "rev": 1
+  },
+  {
+   "id": "c1",
+   "label": "c1",
+   "state": "running",
+   "startedAt": 1796308800000,
+   "lastAt": 1796309940000,
+   "stateAt": 1796308800000,
+   "rev": 1,
+   "ask": {
+    "id": "k1",
+    "kind": "permission",
+    "what": "Run a shell command",
+    "expiresAt": 1796310300000
+   }
+  },
+  {
+   "id": "sub1",
+   "label": "sub1",
+   "state": "running",
+   "startedAt": 1796308800000,
+   "lastAt": 1796309940000,
+   "stateAt": 1796308800000,
+   "rev": 1,
+   "parent": "w1"
+  },
+  {
+   "id": "j1",
+   "label": "j1",
+   "state": "running",
+   "startedAt": 1796308800000,
+   "lastAt": 1796309940000,
+   "stateAt": 1796308800000,
+   "rev": 1,
+   "task": {
+    "type": "shell",
+    "mtime": 1796309940000
+   },
+   "parent": "w1"
+  },
+  {
+   "id": "j2",
+   "label": "j2",
+   "state": "running",
+   "startedAt": 1796308800000,
+   "lastAt": 1796309940000,
+   "stateAt": 1796308800000,
+   "rev": 1,
+   "task": {
+    "type": "shell",
+    "mtime": 1796309940000
+   }
+  },
+  {
+   "id": "j3",
+   "label": "j3",
+   "state": "running",
+   "startedAt": 1796308800000,
+   "lastAt": 1796309940000,
+   "stateAt": 1796308800000,
+   "rev": 1,
+   "task": {
+    "type": "workflow",
+    "mtime": 1796309940000
+   },
+   "parent": "gone"
+  },
+  {
+   "id": "j4",
+   "label": "j4",
+   "state": "running",
+   "startedAt": 1796308800000,
+   "lastAt": 1796309940000,
+   "stateAt": 1796308800000,
+   "rev": 1,
+   "task": {
+    "type": "shell",
+    "mtime": 1796309940000
+   },
+   "parent": "w2-old"
+  },
+  {
+   "id": "s1",
+   "label": "site",
+   "state": "running",
+   "startedAt": 1796308800000,
+   "lastAt": 1796309940000,
+   "stateAt": 1796308800000,
+   "rev": 1,
+   "task": {
+    "type": "shell",
+    "mtime": 1796309940000,
+    "service": true
+   }
+  },
+  {
+   "id": "s2",
+   "label": "preview",
+   "state": "running",
+   "startedAt": 1796308800000,
+   "lastAt": 1796309940000,
+   "stateAt": 1796308800000,
+   "rev": 1,
+   "task": {
+    "type": "shell",
+    "mtime": 1796309940000,
+    "service": true
+   },
+   "parent": "w1"
+  },
+  {
+   "id": "s3",
+   "label": "dev server",
+   "state": "failed",
+   "startedAt": 1796308800000,
+   "lastAt": 1796309940000,
+   "stateAt": 1796306400000,
+   "rev": 1,
+   "task": {
+    "type": "shell",
+    "mtime": 1796309940000,
+    "service": true,
+    "exit": 1
+   },
+   "endedAt": 1796306400000,
+   "finishedAt": 1796306400000
+  },
+  {
+   "id": "s4",
+   "label": "db",
+   "state": "failed",
+   "startedAt": 1796298000000,
+   "lastAt": 1796309940000,
+   "stateAt": 1796302800000,
+   "rev": 1,
+   "task": {
+    "type": "shell",
+    "mtime": 1796309940000,
+    "service": true,
+    "exit": 1
+   },
+   "endedAt": 1796302800000,
+   "finishedAt": 1796302800000
+  },
+  {
+   "id": "s5",
+   "label": "db",
+   "state": "running",
+   "startedAt": 1796304000000,
+   "lastAt": 1796309940000,
+   "stateAt": 1796308800000,
+   "rev": 1,
+   "task": {
+    "type": "shell",
+    "mtime": 1796309940000,
+    "service": true
+   }
+  },
+  {
+   "id": "sys",
+   "label": "sys",
+   "state": "running",
+   "startedAt": 1796308800000,
+   "lastAt": 1796309940000,
+   "stateAt": 1796308800000,
+   "rev": 1,
+   "task": {
+    "type": "shell",
+    "mtime": 1796309940000,
+    "system": true
+   }
+  },
+  {
+   "id": "d1",
+   "label": "d1",
+   "state": "done",
+   "startedAt": 1796308800000,
+   "lastAt": 1796309940000,
+   "stateAt": 1796308800000,
+   "rev": 1,
+   "endedAt": 1796308200000,
+   "finishedAt": 1796308200000,
+   "report": "Done."
+  },
+  {
+   "id": "d2",
+   "label": "d2",
+   "state": "done",
+   "startedAt": 1796308800000,
+   "lastAt": 1796309940000,
+   "stateAt": 1796308800000,
+   "rev": 1,
+   "task": {
+    "type": "shell",
+    "mtime": 1796309940000,
+    "exit": 0
+   },
+   "parent": "w1",
+   "endedAt": 1796308200000,
+   "finishedAt": 1796308200000
+  },
+  {
+   "id": "d3",
+   "label": "d3",
+   "state": "done",
+   "startedAt": 1796308800000,
+   "lastAt": 1796309940000,
+   "stateAt": 1796308800000,
+   "rev": 1,
+   "task": {
+    "type": "shell",
+    "mtime": 1796309940000,
+    "system": true,
+    "exit": 0
+   },
+   "endedAt": 1796308200000,
+   "finishedAt": 1796308200000
+  }
+ ],
+ "rows": [
+  {
+   "id": "w1",
+   "label": "w1",
+   "state": "running",
+   "startedAt": 1796308800000,
+   "worker": "agent",
+   "show": {
+    "group": "working"
+   }
+  },
+  {
+   "id": "w2",
+   "label": "w2",
+   "state": "waiting",
+   "startedAt": 1796308800000,
+   "aka": "w2-old",
+   "worker": "agent",
+   "show": {
+    "group": "working"
+   }
+  },
+  {
+   "id": "w3",
+   "label": "w3",
+   "state": "paused",
+   "startedAt": 1796308800000,
+   "worker": "agent",
+   "show": {
+    "group": "idle"
+   }
+  },
+  {
+   "id": "q1",
+   "label": "q1",
+   "state": "queued",
+   "startedAt": 1796308800000,
+   "worker": "agent",
+   "show": {
+    "group": "idle"
+   }
+  },
+  {
+   "id": "c1",
+   "label": "c1",
+   "state": "running",
+   "startedAt": 1796308800000,
+   "worker": "agent",
+   "show": {
+    "group": "look"
+   }
+  },
+  {
+   "id": "sub1",
+   "label": "sub1",
+   "state": "running",
+   "startedAt": 1796308800000,
+   "parent": "w1",
+   "worker": "agent",
+   "show": {
+    "group": "working"
+   }
+  },
+  {
+   "id": "j1",
+   "label": "j1",
+   "state": "running",
+   "startedAt": 1796308800000,
+   "parent": "w1",
+   "worker": "job",
+   "show": {
+    "group": "working"
+   }
+  },
+  {
+   "id": "j2",
+   "label": "j2",
+   "state": "running",
+   "startedAt": 1796308800000,
+   "worker": "job",
+   "show": {
+    "group": "working"
+   }
+  },
+  {
+   "id": "j3",
+   "label": "j3",
+   "state": "running",
+   "startedAt": 1796308800000,
+   "parent": "gone",
+   "worker": "workflow",
+   "show": {
+    "group": "working"
+   }
+  },
+  {
+   "id": "j4",
+   "label": "j4",
+   "state": "running",
+   "startedAt": 1796308800000,
+   "parent": "w2-old",
+   "worker": "job",
+   "show": {
+    "group": "working"
+   }
+  },
+  {
+   "id": "s1",
+   "label": "site",
+   "state": "running",
+   "startedAt": 1796308800000,
+   "worker": "service",
+   "show": {
+    "group": "working"
+   }
+  },
+  {
+   "id": "s2",
+   "label": "preview",
+   "state": "running",
+   "startedAt": 1796308800000,
+   "parent": "w1",
+   "worker": "service",
+   "show": {
+    "group": "working"
+   }
+  },
+  {
+   "id": "sys",
+   "label": "sys",
+   "state": "running",
+   "startedAt": 1796308800000,
+   "worker": "job",
+   "system": true,
+   "show": {
+    "group": "working"
+   }
+  },
+  {
+   "id": "s5",
+   "label": "db",
+   "state": "running",
+   "startedAt": 1796304000000,
+   "worker": "service",
+   "show": {
+    "group": "working"
+   }
+  },
+  {
+   "id": "d1",
+   "label": "d1",
+   "state": "done",
+   "startedAt": 1796308800000,
+   "finishedAt": 1796308200000,
+   "worker": "agent",
+   "show": {
+    "group": "finished"
+   }
+  },
+  {
+   "id": "d2",
+   "label": "d2",
+   "state": "done",
+   "startedAt": 1796308800000,
+   "finishedAt": 1796308200000,
+   "parent": "w1",
+   "worker": "job",
+   "show": {
+    "group": "finished"
+   }
+  },
+  {
+   "id": "d3",
+   "label": "d3",
+   "state": "done",
+   "startedAt": 1796308800000,
+   "finishedAt": 1796308200000,
+   "worker": "job",
+   "system": true,
+   "show": {
+    "group": "finished"
+   }
+  },
+  {
+   "id": "s3",
+   "label": "dev server",
+   "state": "failed",
+   "startedAt": 1796308800000,
+   "finishedAt": 1796306400000,
+   "worker": "service",
+   "show": {
+    "group": "finished"
+   }
+  },
+  {
+   "id": "s4",
+   "label": "db",
+   "state": "failed",
+   "startedAt": 1796298000000,
+   "finishedAt": 1796302800000,
+   "worker": "service",
+   "show": {
+    "group": "finished"
+   }
+  }
+ ],
+ "counts": {
+  "finished": 6,
+  "finishedAll": 7,
+  "now": {
+   "agents": 4,
+   "queued": 1,
+   "needsYou": 1,
+   "jobsOwn": 2,
+   "jobsUnder": 3,
+   "services": 2,
+   "servicesDown": 1
+  }
+ }
+}

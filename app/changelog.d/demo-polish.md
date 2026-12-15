@@ -1,0 +1,1 @@
+- Try the demo: Work says "Now · 3 agents" like the web board (it said "Now 3", "Agents 3", "Jobs 0"), and the header says Demo once, not twice.

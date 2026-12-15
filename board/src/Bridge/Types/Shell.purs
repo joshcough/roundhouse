@@ -131,9 +131,10 @@ decodeAdminEvent j = do
 liveProfile :: Shell -> Maybe Profile
 liveProfile sh = find (\p -> p.id == sh.active) sh.profiles
 
--- | The header's chip: the live profile's name, only when there is more than one to choose from.
+-- | The header's chip: the live profile's name, only when there is more than one to choose from. None in the app's demo:
+-- | the connection label beside the dot already says Demo (ConnHelpers.roadWord), and two chips said it twice.
 chipName :: Shell -> Maybe String
-chipName sh = if length sh.profiles > 1 then _.name <$> liveProfile sh else Nothing
+chipName sh = if length sh.profiles > 1 && sh.demo /= "live" then _.name <$> liveProfile sh else Nothing
 
 -- | An address the app can use: http(s), a host, no spaces.
 validUrl :: String -> Boolean

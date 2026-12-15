@@ -47,6 +47,7 @@ final class DemoUITests: XCTestCase {
         app.id("shell.setup.demo").tap()
         XCTAssertTrue(app.id("shell.board").waitForExistence(timeout: 15), "the board, on the demo bridge")
         XCTAssertTrue(webText(app, "Demo").waitForExistence(timeout: 15), "the header says Demo")
+        XCTAssertFalse(any(app).matching(NSPredicate(format: "label BEGINSWITH %@", "Profile Demo")).firstMatch.exists, "Demo once: no profile chip beside the connection label")
 
         // Chat: the history, then a message and its scripted answer
         if !composer(app).waitForExistence(timeout: 5) { lane(app, "Chat") }
@@ -75,6 +76,7 @@ final class DemoUITests: XCTestCase {
         for (tab, row) in [("Work", "Rate limiter build"), ("To do", "Try the new checkout flow"), ("MRs", "Add rate limiter")] {
             lane(app, tab)
             XCTAssertTrue(webText(app, row).waitForExistence(timeout: 15), "\(tab): \(row)")
+            if tab == "Work" { XCTAssertTrue(webText(app, "3 agents").waitForExistence(timeout: 10), "the headline from the demo's counts, as the web board says it") }
             shot("demo-tab-\(tab)")
         }
     }

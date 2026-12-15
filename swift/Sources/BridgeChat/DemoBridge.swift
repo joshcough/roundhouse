@@ -29,9 +29,10 @@ public final class DemoBridge: @unchecked Sendable {
 
     public var isRunning: Bool { lock.lock(); defer { lock.unlock() }; return running }
 
-    /// What the demo's Claude says to a message, in turn.
+    /// What the demo answers to a message, in turn. No product or company is named (the store checks of the apps that
+    /// vendor this file scan these words).
     public static let replies = [
-        "This is the demo, so I am a script. On your Mac, Claude Code answers here: your messages go to its one session, and its notes come back to this chat.",
+        "This is the demo, so I am a script. On your Mac, your AI coding agent answers here: your messages go to its one session, and its notes come back to this chat.",
         "With a real Mac I could start a worker for that, add a to-do for you, or ask you to Allow a command. In the demo nothing leaves this device.",
         "Have a look at Work, To do and MRs: the agents running on the Mac, what waits for you, and the pull requests they opened.",
     ]

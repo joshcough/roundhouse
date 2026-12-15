@@ -28,8 +28,6 @@ public struct Seed {
     public var fakeDictation: [String: Any]?
     /// A tapped push's userInfo (`NR_PUSH_TAP`), handled at launch as a real tap would be: `["todo": 7]` opens the To-do panel on row 7.
     public var pushTap: [String: Any]?
-    /// A relay address: the app starts with a stand-in relay pairing to it (`NR_SEED_PAIRING`), as a paired phone does.
-    public var pairing: String?
 
     public init(defaults: [String: Any] = [:], chat: [String: [[String: Any]]] = [:], bridge: String? = "http://127.0.0.1:9",
                 keepState: Bool = false, numberedChat: Bool = false, fakeInput: String? = nil, extraArguments: [String] = [],
@@ -59,7 +57,6 @@ public enum UITestSupport {
         if seed.stubCamera { env["NR_STUB_CAMERA"] = "1" }
         if let d = seed.fakeDictation { env["NR_FAKE_DICTATION"] = json(d) }
         if let t = seed.pushTap { env["NR_PUSH_TAP"] = json(t) }
-        if let r = seed.pairing { env["NR_SEED_PAIRING"] = r }
         app.launchEnvironment = env
         app.launch()
         return app

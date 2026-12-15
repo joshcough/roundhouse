@@ -18,7 +18,7 @@ what new users hit before the store's review does.
 - **Token only from other machines**: `BRIDGE_TOKEN_SCOPE=remote` ([install.md](install.md)).
 - **Store texts written** (pull request `app-store`, not yet merged): [app-store/listing.md](app-store/listing.md),
   [app-store/privacy.md](app-store/privacy.md), [app-store/privacy-policy.md](app-store/privacy-policy.md),
-  [app-store/review-notes.md](app-store/review-notes.md), screenshots in `docs/app-store/screenshots/`, and the
+  [app-store/review-notes.md](app-store/review-notes.md), the screenshots beside them, and the
   click-by-click [app-store/checklist.md](app-store/checklist.md).
 
 ## In progress
@@ -39,7 +39,7 @@ what new users hit before the store's review does.
    with `--host 127.0.0.1`; listening wider needs a hand edit of the plist, which `--install` overwrites. The option
    should set the host and `BRIDGE_TOKEN_SCOPE=remote` together. (Not needed for the relay path.)
 6. **Claude: upload a store build** from a clean `main` (`app/tools/testflight.sh <build>`), and write the TestFlight
-   "What to Test" and beta description text into `docs/app-store/`.
+   "What to Test" and beta description text beside [app-store/listing.md](app-store/listing.md).
 7. **Owner: external TestFlight.** In App Store Connect add an external group, attach the build, paste the beta texts
    and [app-store/review-notes.md](app-store/review-notes.md), submit for beta review, then turn on the **public
    link**. Put the link in the README (Claude).

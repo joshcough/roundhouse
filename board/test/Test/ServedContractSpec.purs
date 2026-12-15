@@ -28,7 +28,8 @@ import Component.ConnHelpers (chatWarningOf, connState)
 import Component.TodosHelpers (Tab(..), chipsOf, statusChip, tabOf, tagOf)
 import Foreign.Object as FO
 import Data.Argonaut.Core (Json, jsonNull, stringify, toArray, toBoolean, toString)
-import Data.Array (elem, filter, find, foldl, init, last, mapMaybe, replicate)
+import Data.Array (elem, filter, find, foldl, init, last, length, mapMaybe, replicate)
+import Data.Traversable (traverse)
 import Data.Maybe (Maybe(..), fromMaybe, isJust, maybe)
 import Effect.Aff (Aff)
 import Effect.Class (liftEffect)
@@ -128,6 +129,10 @@ spec = describe "the served-rows contract (tests/contract/served.json, from the 
         let c = at j [ "agents", "expect", "counts" ]
         (p.counts <#> _.finished) `shouldEqual` (obj c >>= \o -> int o "finished")
         (p.counts <#> _.finishedAll) `shouldEqual` (obj c >>= \o -> int o "finishedAll")
+        -- the Work tab's headline and pills are the bridge's too (counts.now)
+        let n = obj c >>= \o -> field o "now" >>= obj
+        (p.counts >>= _.now <#> \x -> [ x.agents, x.queued, x.needsYou, x.jobsOwn, x.jobsUnder, x.services, x.servicesDown ]) `shouldEqual` (n >>= \o -> traverse (int o) [ "agents", "queued", "needsYou", "jobsOwn", "jobsUnder", "services", "servicesDown" ])
+        (p.counts >>= _.now <#> _.needsYou) `shouldEqual` Just (length (filter (\a -> a.show.group == "look" && not a.system) p.agents.items))
     case decodeAgentsPage (at j [ "unknown", "agents" ]) of
       Nothing -> fail "the unknown agents did not decode"
       Just p -> map (\a -> icon a.show.kind) p.agents.items `shouldEqual` [ "?" ]

@@ -13,11 +13,11 @@ module Component.AgentsPanel
 
 import Prelude
 
-import Bridge.Types.Agent (Agent)
+import Bridge.Types.Agent (Agent, AgentCounts, NowCounts)
 import Bridge.Types.Change (Change)
 import Bridge.Types.Todo (Todo)
 import Bridge.Types.Watcher (Watcher)
-import Component.WatchersHelpers (watcherBit, watcherStatus, watchersFoldTone, watchersShown)
+import Component.WatchersHelpers (watcherBit, watcherStatus, watchersShown)
 import Component.AgentsHelpers (pillKinds)
 import Component.Markdown as Markdown
 import Component.Refs (RefCtx, refChips, refsHtml)
@@ -27,7 +27,7 @@ import CSS.Class (cls, clsIf)
 import Component.Action (Action(..))
 import Component.RowActions (agentBar)
 import Component.RowActions as RowActions
-import Component.AgentsHelpers (Entry, StartedBy(..), WorkView, finishedMatch, finishedRows, foldTitle, groups, hiddenRows, hideable, icon, isHidden, isJob, jobAbout, jobFailLine, jobStatus, jobsFold, jobsFolded, kept, stepLine, stepMark, times, kindCount, kindName, kinds, line, links, nowRows, startedBy, tree, treeIds, visibleRows, workerTag, wrongable)
+import Component.AgentsHelpers (Entry, StartedBy(..), WorkView, finishedMatch, finishedRows, foldTitle, groups, hiddenRows, hideable, icon, isHidden, isJob, jobAbout, jobFailLine, jobStatus, jobsFold, jobsFolded, kept, stepLine, stepMark, times, finishedLine, kindName, kindPill, nowParts, line, links, nowRows, startedBy, tree, treeIds, visibleRows, workerTag, wrongable)
 import Component.View (button, domId, empty, picture, testId)
 import Data.Array (catMaybes, concatMap, elem, filter, length, null)
 import Data.Int (round)
@@ -43,6 +43,7 @@ type Props =
   , work :: WorkView
   , tab :: String
   , finished :: Maybe Int
+  , counts :: Maybe AgentCounts -- the bridge's counts (agentsCounts): the headline and the pills; Nothing from an older bridge
   , olderMore :: Boolean
   , now :: Number
   , tz :: Number
@@ -89,14 +90,15 @@ watcherRows now ws0 =
 nowWatchers :: WorkView -> String -> Array Watcher -> Array Watcher
 nowWatchers work q ws = if elem "watcher" work.kindsOff then [] else filter (\w -> q == "" || contains (Pattern (toLower q)) (toLower w.label)) ws
 
--- | Agents / Jobs / Services / Watchers: a toggle chip each with its count in this tab (Watchers: the ones on; shown on
--- | or off); never all off. Watchers has a red dot when one is failing, an amber one when one is late.
-kindChip :: forall w. Array Watcher -> WorkView -> Array Agent -> String -> HH.HTML w Action
-kindChip ws work tabRows k =
+-- | Agents / Jobs / Services / Watchers after "Show:": a toggle each (never all off), a filter and not a stat. What it
+-- | prints is AgentsHelpers.kindPill: a number only where it says something, a health dot on Services and Watchers.
+kindChip :: forall w. Maybe NowCounts -> Array Watcher -> WorkView -> Array Agent -> String -> HH.HTML w Action
+kindChip counts ws work tabRows k =
   let
     on = not (elem k work.kindsOff)
-    n = if elem k kinds then kindCount work k tabRows else length (watchersShown ws)
-    dot = if k == "watcher" then maybe [] (\t -> [ HH.span [ cls [ "watcher-dot", "watchers-fold-" <> t ], testId ("ai.agents.watchers.dot." <> t), HP.title (if t == "error" then "A watcher is failing" else "A watcher is late") ] [] ]) (watchersFoldTone ws) else []
+    pill = kindPill counts ws work tabRows k
+    dotId = if k == "watcher" then "watchers" else k <> "s"
+    dot = maybe [] (\t -> [ HH.span [ cls [ "watcher-dot", "watchers-fold-" <> t ], testId ("ai.agents." <> dotId <> ".dot." <> t), HP.title pill.fact ] [] ]) pill.dot
   in
     HH.button
       [ cls [ "chip", "kind", clsIf on "on" ]
@@ -104,9 +106,9 @@ kindChip ws work tabRows k =
       , HE.onClick \_ -> WorkKind k
       , testId ("ai.agents.kind." <> k)
       , HP.attr (HH.AttrName "aria-pressed") (if on then "true" else "false")
-      , HP.title ((if on then "Hide " else "Show ") <> toLower (kindName k) <> " in this list")
+      , HP.title ((if on then "Hide " else "Show ") <> toLower (kindName k) <> " in this list" <> (if pill.fact == "" then "" else " · " <> pill.fact))
       ]
-      (dot <> [ HH.text (kindName k <> " "), HH.span [ cls [ "n" ] ] [ HH.text (show n) ] ])
+      ([ HH.text pill.name ] <> maybe [] (\n -> [ HH.text " ", HH.span [ cls [ "n", maybe "" (\t -> "n-" <> t) pill.dot ], testId ("ai.agents.kind." <> k <> ".n") ] [ HH.text n ] ]) pill.n <> dot)
 
 shown :: Props -> Array Agent -> Array Agent
 shown p = filter (\a -> p.filter == "" || contains (Pattern (toLower p.filter)) (toLower (a.label <> " " <> a.id)))
@@ -128,14 +130,23 @@ render :: forall w. Array Watcher -> Props -> HH.HTML w Action
 render ws p =
   HH.div [ cls [ "panel-body" ], testId "ai.agents.panel" ]
     [ HH.div [ cls [ "subtabs", "work-bar" ] ]
-        [ button [ "subtab", clsIf (p.tab /= "finished") "on" ] "ai.agents.tab.running" (AgentsTab "now") ("Now " <> show (length (nowRows (vis p))))
-        , button [ "subtab", clsIf (p.tab == "finished") "on" ] "ai.agents.tab.finished" (AgentsTab "finished") ("Finished " <> show finishedCount)
-        , HH.span [ cls [ "kinds" ], HP.attr (HH.AttrName "role") "group", HP.attr (HH.AttrName "aria-label") "Show kinds" ] (map (kindChip ws p.work tabRows) pillKinds)
+        [ nowTab
+        , button [ "subtab", clsIf (p.tab == "finished") "on" ] "ai.agents.tab.finished" (AgentsTab "finished") (if nowCounts == Nothing then "Finished " <> show finishedCount else "Finished")
+        , HH.span [ cls [ "kinds" ], HP.attr (HH.AttrName "role") "group", HP.attr (HH.AttrName "aria-label") "Show kinds" ]
+            ([ HH.span [ cls [ "kinds-label", "dim" ], HP.attr (HH.AttrName "aria-hidden") "true" ] [ HH.text "Show:" ] ] <> map (kindChip nowCounts ws p.work tabRows) pillKinds)
         ]
     , if p.tab == "finished" then finished else now
     , hiddenLine
     ]
   where
+  nowCounts = p.counts >>= _.now
+  -- "Now · 4 agents · 1 needs you": the bridge's counts (agents only; jobs sit under their agent). An older bridge with
+  -- no counts keeps "Now 20", every unfinished row.
+  nowTab = case nowCounts of
+    Nothing -> button [ "subtab", clsIf (p.tab /= "finished") "on" ] "ai.agents.tab.running" (AgentsTab "now") ("Now " <> show (length (nowRows (vis p))))
+    Just c ->
+      HH.button [ cls [ "subtab", "now-tab", clsIf (p.tab /= "finished") "on" ], HP.type_ HP.ButtonButton, HE.onClick \_ -> AgentsTab "now", testId "ai.agents.tab.running" ]
+        ([ HH.text "Now" ] <> concatMap (\x -> [ HH.text " · ", HH.span [ cls [ "now-part", clsIf (x.tone /= "") ("tone-" <> x.tone) ], testId ("ai.agents.now." <> x.key) ] [ HH.text x.text ] ]) (nowParts c))
   -- the server's Finished count (agentsCounts: the rows it lists as finished, older ones too, system jobs only when shown):
   -- less the loaded rows a chip or a rule takes away
   finishedCount = case p.finished of
@@ -201,7 +212,8 @@ render ws p =
       searching = trim p.search /= ""
     in
       HH.div [ cls [ "rows" ] ]
-        ( [ HH.input
+        ( maybe [] (\t -> [ HH.div [ cls [ "finished-line", "dim" ], testId "ai.agents.finished.line" ] [ HH.text t ] ]) (if nowCounts == Nothing then Nothing else finishedLine p.counts (Just finishedCount))
+            <> [ HH.input
               [ cls [ "finished-search" ]
               , HP.type_ HP.InputSearch
               , HP.value p.search

@@ -342,7 +342,30 @@ public struct AgentsPage: Decodable, Equatable, Sendable {
 public struct AgentCounts: Decodable, Equatable, Sendable {
     public var finished: Int
     public var finishedAll: Int?
-    public init(finished: Int, finishedAll: Int? = nil) { self.finished = finished; self.finishedAll = finishedAll }
+    /// Top-level agents that finished since the bridge's midnight; nil from an older bridge.
+    public var finishedToday: Int?
+    /// The Work tab's headline and pills as the bridge counted them; nil from an older bridge.
+    public var now: AgentNowCounts?
+    public init(finished: Int, finishedAll: Int? = nil, finishedToday: Int? = nil, now: AgentNowCounts? = nil) { self.finished = finished; self.finishedAll = finishedAll; self.finishedToday = finishedToday; self.now = now }
+}
+
+/// `counts.now` on GET /v1/agents (bridge/agents.mjs agentsCounts): live top-level workers (the worker limit's own count),
+/// workers not started, rows of any kind under Needs a look, jobs no listed agent started, jobs drawn under their agent,
+/// services, services that are down. The board prints the same numbers.
+public struct AgentNowCounts: Decodable, Equatable, Sendable {
+    public var agents: Int, queued: Int, needsYou: Int, jobsOwn: Int, jobsUnder: Int, services: Int, servicesDown: Int
+    public init(agents: Int, queued: Int = 0, needsYou: Int = 0, jobsOwn: Int = 0, jobsUnder: Int = 0, services: Int = 0, servicesDown: Int = 0) {
+        self.agents = agents; self.queued = queued; self.needsYou = needsYou; self.jobsOwn = jobsOwn; self.jobsUnder = jobsUnder; self.services = services; self.servicesDown = servicesDown
+    }
+    /// "Now · 4 agents · 1 needs you · 2 queued" ("Now · 4 ⚠1" when narrow); "Now · idle" when nothing is live.
+    public func title(short: Bool = false) -> String {
+        var parts: [String] = []
+        if agents > 0 { parts.append(short ? "\(agents)" : "\(agents) \(agents == 1 ? "agent" : "agents")") }
+        if needsYou > 0 { parts.append(short ? "\u{26A0}\(needsYou)" : "\(needsYou) \(needsYou == 1 ? "needs" : "need") you") }
+        if queued > 0 && !short { parts.append("\(queued) queued") }
+        if parts.isEmpty { return "Now \u{b7} idle" }
+        return "Now \u{b7} " + parts.joined(separator: short ? " " : " \u{b7} ")
+    }
 }
 
 /// The Agents panel's two tabs (#1644). `running` is the Now tab (#1702); its raw value stays so the saved tab still opens.
@@ -454,12 +477,15 @@ public final class AgentsStore {
     }
     /// The tab titles: "Now 6 · 2 need a look" ("Now 6 ⚠2" when narrow), "Now 6", "Now"; "Finished 61".
     public func nowTitle(short: Bool = false) -> String {
+        if let c = servedNow { return c.title(short: short) }   // the bridge's counts: agents only, as the board prints them
         let n = liveAgents.count, look = lookCount
         var t = "Now" + (n > 0 ? " \(n)" : "")
         if look > 0 { t += short ? " \u{26A0}\(look)" : " \u{b7} \(look) \(look == 1 ? "needs" : "need") a look" }
         return t
     }
-    public var finishedTitle: String { "Finished \(finishedCount)" }
+    public var finishedTitle: String { servedNow == nil ? "Finished \(finishedCount)" : "Finished" }
+    /// The bridge's Work counts (nil from an older bridge: the titles then count the rows loaded here).
+    public private(set) var servedNow: AgentNowCounts?
     /// Older finished rows remain on the bridge (the "Show older" button).
     public var hasOlder: Bool { olderMore ?? (finishedCount > finishedAgents.count) }
     public private(set) var loadingOlder = false
@@ -534,6 +560,7 @@ public final class AgentsStore {
         merge(page.agents)
         if let n = page.finished { finishedTotal = n }
         if let n = page.counts?.finished { servedFinished = n }
+        if let c = page.counts { servedNow = c.now }
         last = Swift.max(last, page.last)
         loaded = true
         prune()

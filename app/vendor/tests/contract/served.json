@@ -775,7 +775,8 @@
     "forYou": 5,
     "forClaude": 3,
     "open": 1,
-    "catchUp": 2
+    "catchUp": 2,
+    "idle": 0
    }
   },
   "expect": {
@@ -1264,7 +1265,8 @@
     "forYou": 5,
     "forClaude": 3,
     "open": 1,
-    "catchUp": 2
+    "catchUp": 2,
+    "idle": 0
    }
   }
  },

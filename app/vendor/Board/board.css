@@ -329,6 +329,20 @@ button.group { cursor: pointer; }
 .your-step-input .step-input { flex: 1 1 160px; min-width: 0; }
 .your-step-then { font-size: calc(12px * var(--ts, 1)); }
 .your-step .your-step-done { align-self: flex-start; }
+/* The Idle rule: Claude's rows nobody is on (orange: a warning, always with its words), and the "Still want these?" list. */
+.q-status.idle-chip { color: var(--warn); border-color: color-mix(in srgb, var(--warn) 55%, var(--grid)); }
+.group.idle-head { color: var(--warn); }
+.stale-list { border-color: color-mix(in srgb, var(--warn) 40%, var(--grid)); gap: 10px; }
+.stale-row { display: flex; flex-wrap: wrap; gap: 6px 12px; align-items: center; justify-content: space-between; }
+.stale-what { flex: 1 1 220px; min-width: 0; overflow-wrap: anywhere; }
+.stale-title { font-weight: 600; }
+.stale-age { font-size: calc(12px * var(--ts, 1)); }
+.stale-acts { display: flex; flex-wrap: wrap; gap: 6px; align-items: center; }
+.stale-act { cursor: pointer; min-height: 32px; padding: 2px 12px; color: var(--text); border-color: var(--accent); }
+.stale-act:hover:not(:disabled) { background: color-mix(in srgb, var(--accent) 25%, var(--panel2)); }
+.stale-drop { border-color: var(--grid); color: var(--dim); }
+.stale-when { min-height: 32px; background: var(--panel2); color: var(--text); border: 1px solid var(--accent); border-radius: 16px; padding: 2px 10px; font: inherit; font-size: calc(13px * var(--ts, 1)); }
+@media (pointer: coarse) { .stale-act, .stale-when, .your-step-option { min-height: 44px; } }
 .your-step-back summary { cursor: pointer; font-size: calc(12px * var(--ts, 1)); list-style: none; display: inline-block; }
 .your-step-back summary::-webkit-details-marker { display: none; }
 .your-step-back[open] summary { margin-bottom: 6px; }

@@ -1,0 +1,10 @@
+{"leanKeys": ["\\.[dD][oO][cC](_\\w+)?$", "^draft:"],
+ "apps": ["tuner"],
+ "openLine": "open doc",
+ "pathLine": "doc path",
+ "titleStrip": "\\.docx?$",
+ "chatName": "doc chat",
+ "sentNote": "→ sent to the chat for {title}",
+ "flag": "--doc",
+ "verdictHead": "CHAT",
+ "verdictSys": "One more verdict: reply with exactly CHAT and nothing else when the message's <context> block names an open doc AND the whole message is an instruction about the text of that doc. When torn between CHAT and NEEDS_AI, say NEEDS_AI."}

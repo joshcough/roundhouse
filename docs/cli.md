@@ -27,7 +27,7 @@ Flags every command takes: `--port`, `--host`, `--token`, `--claude`, `--no-clau
 - `--agent-start <id> [--label <short>] [--model <m>] [--app <id>] [--repo <name>] [--branch <name>] [--worktree <abs path>] [--change <changes id>] [--commits <sha[,sha]>] [--commit <sha[,sha]>] [--from-msg <n>] [--brief <text>] [--brief-file <path>]`
 - `--agent-msg <id> <text> --from <main|agent>`
 - `--agent-status <id> [<step>]`
-- `--agent-done <id> [--state <done|failed|stopped>] [--report <text>] [--report-file <path>] [--closes <to-do[,to-do]>]`
+- `--agent-done <id> [--state <done|failed|stopped>] [--report <text>] [--report-file <path>] [--closes <to-do[,to-do]>]` (state done with steps never ticked: a warning names how many were not reported; the board marks them "not reported")
 - `--agent-paused <id>`
 - `--agent-resumed <id>`
 - `--agent-label <id> <text>`

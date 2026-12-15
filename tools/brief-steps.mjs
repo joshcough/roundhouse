@@ -3,8 +3,11 @@
 // --agent-step as it finishes it. In the brief's first 8 KB, the first of these that is there:
 //   1. its first numbered list ("1. ...", "2. ...", or "1) ..."): lines between two numbered lines (wrapped text,
 //      sub-bullets) are skipped; the list ends at the first number out of order. Fewer than 2 is no list.
-//   2. its first bullet list of to-dos ("- #414 Fix the tick", "* #415 ..."), one step per bullet; 2 or more.
-//   3. its "To-dos: #375, #439" line (briefTodos): one step per to-do, "To-do #375" (1 or more).
+//   2. its first line that says "step" or "steps" and then lists them in the line after a colon (to-do #737: such a brief ran
+//      with no steps): "Tick steps: `...`: 1 piano on both, 2 guitar on both, 3 confirm" or "Steps: 1. Build 2. Test";
+//      2 or more, numbered from 1 in order.
+//   3. its first bullet list of to-dos ("- #414 Fix the tick", "* #415 ..."), one step per bullet; 2 or more.
+//   4. its "To-dos: #375, #439" line (briefTodos): one step per to-do, "To-do #375" (1 or more).
 // Else null.
 import {readFileSync} from "node:fs";
 import {fileURLToPath} from "node:url";
@@ -44,10 +47,32 @@ function todoBullets(lines) {
   return steps.length >= 2 ? steps : null;
 }
 
+// Steps listed inside one line: item 1 follows a colon (or starts the line); item k follows ", " "; " ". " (or a plain
+// space when it is written "k." / "k)"). The last item runs to the end of the line.
+function inline(lines) {
+  for (const line of lines) {
+    if (!/\bsteps?\b/i.test(line)) continue;
+    let at = -1, from = 0;
+    for (const m of line.matchAll(/(?:^\s*|:\s+)\(?1[.):]?\s+(?=\S)/g)) { at = m.index; from = m.index + m[0].length; } // the last "1": a command before it may hold a colon
+    if (at < 0 || !/\bsteps?\b/i.test(line.slice(0, at + 1))) continue; // the word comes before the list ("Report: 1 every step that ..." is no step list)
+    const steps = [];
+    for (let k = 2; k <= STEPS_MAX + 1; k++) {
+      const rest = line.slice(from), m = new RegExp("(?:[,;.]\\s+\\(?" + k + "[.):]?|\\s+\\(?" + k + "[.)])\\s+(?=\\S)").exec(rest);
+      const text = clip(oneLine((m ? rest.slice(0, m.index) : rest).replace(/[.;,]\s*$/, "")));
+      if (text) steps.push(text);
+      if (!m || !text) break;
+      from += m.index + m[0].length;
+    }
+    if (steps.length >= 2) return steps.slice(0, STEPS_MAX);
+  }
+  return null;
+}
+
 export function briefSteps(prompt) {
   if (typeof prompt !== "string") return null;
   const lines = prompt.slice(0, 8192).split("\n");
   if (/\d[.)]\s/.test(prompt)) { const s = numbered(lines); if (s) return s; }
+  if (/\bsteps?\b/i.test(prompt)) { const s = inline(lines); if (s) return s; }
   if (/#\d/.test(prompt)) { const s = todoBullets(lines); if (s) return s; }
   const ids = briefTodos(prompt);
   return ids ? ids.slice(0, STEPS_MAX).map(n => "To-do #" + n) : null;

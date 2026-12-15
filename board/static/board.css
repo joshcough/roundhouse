@@ -180,7 +180,7 @@ a { color: var(--accent); }
 .watcher-running .watcher-dot { background: var(--accent, var(--ok)); animation: watcher-pulse 1.2s ease-in-out infinite; }
 @keyframes watcher-pulse { 50% { opacity: .35; } }
 @media (prefers-reduced-motion: reduce) { .watcher-running .watcher-dot { animation: none; } }
-.watcher-row .row-btn { cursor: default; }
+.watcher-row .row-btn { cursor: pointer; }
 .watcher-row.watcher-error .jobstatus { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; max-width: 60%; }
 .row .src-tag.worker-watcher .src-kind { color: var(--gold); border-color: color-mix(in srgb, var(--gold) 45%, var(--grid)); }
 /* the Watchers pill's dot: red when one is failing, amber when one is late, none when fine */
@@ -194,6 +194,43 @@ a { color: var(--accent); }
 .watcher-every { display: inline-flex; align-items: center; gap: 4px; font-size: 13px; margin: 6px 0; }
 .watcher-every select { font: inherit; }
 .watcher-owners { display: flex; flex-direction: column; gap: 4px; margin: 6px 0; }
+/* a watcher's card (to-do #710, Component.WatcherCard): what it watches, what it will do, what it did */
+.watcher-sheet { align-items: flex-start; }
+.watcher-sheet .sheet-body { max-width: 640px; padding: 14px 18px 18px; }
+.watcher-card-head { display: flex; align-items: center; justify-content: space-between; gap: 12px; position: sticky; top: -14px; background: var(--panel); padding: 2px 0 8px; margin-top: -2px; z-index: 1; }
+.watcher-card-head h2 { font-size: 16px; margin: 0; min-width: 0; overflow-wrap: anywhere; }
+.watcher-about { margin: 0 0 8px; }
+.watcher-now { display: flex; align-items: baseline; gap: 8px; font-size: 13px; margin: 0 0 6px; overflow-wrap: anywhere; }
+.watcher-now .watcher-dot { position: relative; top: -1px; }
+.watcher-now.watcher-error { color: var(--bad); } .watcher-now.watcher-late { color: var(--warn); }
+.watcher-next { font-size: 13px; display: flex; flex-direction: column; gap: 2px; padding: 8px 10px; background: var(--panel2); border: 1px solid var(--grid); border-radius: 10px; overflow-wrap: anywhere; }
+.watcher-run { align-self: flex-start; margin-top: 6px; min-height: 32px; }
+.watcher-ro { margin: 4px 0 0; font-size: 12px; }
+.watcher-card-h { font-size: 13px; margin: 16px 0 6px; color: var(--dim); font-weight: 600; }
+.watcher-open, .watcher-passes, .watcher-actions { list-style: none; margin: 0; padding: 0; }
+.watcher-open-row { padding: 8px 10px; border: 1px solid var(--grid); border-radius: 10px; margin-bottom: 6px; }
+.watcher-open-title { display: flex; flex-wrap: wrap; align-items: baseline; gap: 4px 10px; overflow-wrap: anywhere; }
+.watcher-sheet .ref { text-align: left; }
+.watcher-work { font-size: 12px; margin-top: 3px; }
+.watcher-sheet .tone-ok { color: var(--ok); } .watcher-sheet .tone-warn { color: var(--warn); } .watcher-sheet .tone-bad { color: var(--bad); }
+.watcher-pass { padding: 8px 0; border-top: 1px solid var(--grid); font-size: 13px; overflow-wrap: anywhere; }
+.watcher-pass:first-child { border-top: 0; padding-top: 2px; }
+.watcher-pass-head { display: flex; flex-wrap: wrap; align-items: baseline; gap: 4px 8px; margin-bottom: 2px; }
+.watcher-pass-tag { font-size: 11px; font-weight: 600; text-transform: uppercase; letter-spacing: .04em; }
+.watcher-pass-line { margin: 1px 0; }
+.watcher-pass-error { color: var(--bad); margin: 2px 0; }
+.watcher-actions { margin-top: 4px; display: flex; flex-direction: column; gap: 3px; }
+.watcher-action { display: grid; grid-template-columns: 64px 1fr; align-items: baseline; gap: 8px; }
+.watcher-did { font-size: 11px; font-weight: 600; }
+.watcher-action-text { min-width: 0; }
+.watcher-todo-state { font-size: 12px; }
+.watcher-out { color: var(--accent); text-decoration: none; font-size: 12px; white-space: nowrap; }
+.watcher-out:hover { text-decoration: underline; }
+@media (max-width: 600px) {
+  .watcher-sheet { padding: 8px; }
+  .watcher-sheet .sheet-body { padding: 12px 14px 16px; }
+  .watcher-card-head { top: -12px; }
+}
 .row.hidden-row > .row-head, .row.hidden-row > .line, .row.hidden-row > .meta, .row.hidden-row > .details { opacity: .55; } /* Unhide stays full contrast */
 .links .cmd { overflow-wrap: anywhere; color: var(--text); }
 .row-actions { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; } /* Hide rows like this · This is wrong on one line */

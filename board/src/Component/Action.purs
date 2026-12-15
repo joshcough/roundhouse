@@ -88,6 +88,10 @@ data Action
   | WatchersLoad
   | WatcherSet String Json
   | WatcherRun String
+  -- | A watcher's card (to-do #710): open it (a Watchers row tapped; GET /v1/watchers/<id>), close it, read it again
+  | WatcherOpen String
+  | WatcherClose
+  | WatcherCardLoad
   -- | Settings, Add-ons (to-do #733, docs/add-ons.md): read GET /v1/addons; change one setting of an add-on (its id and
   -- | {key: value}); start one of its jobs (install | update | check | uninstall | cancel); show or hide a failed
   -- | job's log; ask before "Remove downloads" (Just the add-on) or take the question away (Nothing)

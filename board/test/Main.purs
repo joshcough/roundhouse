@@ -46,6 +46,7 @@ import Test.TodoWorkSpec as TodoWork
 import Test.TodoEndedSpec as TodoEnded
 import Test.WorkTimesSpec as WorkTimes
 import Test.WatchersSpec as Watchers
+import Test.WatcherCardSpec as WatcherCard
 import Test.AddonsSpec as Addons
 import Test.RefsSpec as Refs
 import Test.RowLinkSpec as RowLink
@@ -102,6 +103,7 @@ main = runSpecAndExitProcess [ consoleReporter ] do
   WorkTimes.spec
   Watchers.spec
   Watchers.settingsSpec
+  WatcherCard.spec
   Addons.spec
   Native.spec
   NativeChat.spec

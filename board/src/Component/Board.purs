@@ -31,7 +31,8 @@ import Bridge.Types.Agent (Agent, decodeAgentsPage, finishTime)
 import Bridge.Types.Change (Change, decodeChangesPage)
 import Bridge.Types.Graph (Graph, Node, decodeGraph)
 import Bridge.Types.Jira (decodeJiraPage)
-import Bridge.Types.Watcher (Watcher, WatchersPage, decodeWatchers, decodeWatchersPage)
+import Bridge.Types.Watcher (Watcher, WatcherCard, WatchersPage, decodeWatcherCard, decodeWatchers, decodeWatchersPage)
+import Component.WatcherCard as WatcherCard
 import Component.WatchersHelpers (watchersDue)
 import Bridge.Types.Addon (AddonsPage, decodeAddonsPage)
 import Component.AddonsHelpers (addonsDue)
@@ -286,6 +287,7 @@ type State =
   , watchersAt :: Maybe Number -- when it was last asked (once a minute)
   , watcherPage :: Maybe WatchersPage -- Settings > Watchers (to-do #483): GET /v1/watchers?settings=1, read when the sheet opens
   , watcherError :: Maybe String
+  , watcherCard :: Maybe { id :: String, card :: Maybe WatcherCard, error :: Maybe String } -- to-do #710: a watcher row tapped (GET /v1/watchers/<id>)
   , addonsPage :: Maybe AddonsPage -- Settings > Add-ons (to-do #733): GET /v1/addons, read when the sheet opens, then every 2 s while a job runs
   , addonsError :: Maybe String
   , addonsAt :: Maybe Number
@@ -446,6 +448,7 @@ initialState i =
   , watchersAt: Nothing
   , watcherPage: Nothing
   , watcherError: Nothing
+  , watcherCard: Nothing
   , addonsPage: Nothing
   , addonsError: Nothing
   , addonsAt: Nothing
@@ -467,6 +470,7 @@ render s =
         <> (if s.settingsOpen then [ Settings.sheet (settingsView s) ] else [])
         <> (if s.keysOpen then [ keysSheet (paneTitle s Changes) (sourceLine s.checkedAt s.now s.changes) ] else [])
         <> (if s.problem == Nothing then maybeOr [] (\l -> [ graphSheet s l ]) s.graphWide else [])
+        <> (if s.problem == Nothing then maybeOr [] (\c -> [ WatcherCard.sheet { id: c.id, label: maybe c.id _.label (find (\w -> w.id == c.id) s.watchers), card: c.card, error: c.error, now: s.now, tz: s.tz, known: map _.id s.todos } ]) s.watcherCard else [])
     )
 
 -- | to-do #309: the bridge's notices and the board's own (Component.Notices), one list for the header.
@@ -1262,7 +1266,7 @@ handleAction = case _ of
   FoldBlocked -> do
     s <- H.modify \st -> st { blockedFolded = not st.blockedFolded }
     liftEffect (Prefs.set "blockedFolded" (if s.blockedFolded then "1" else "0"))
-  Jump t -> jump t
+  Jump t -> H.modify_ _ { watcherCard = Nothing } *> jump t
   ToggleTodo id -> do -- a tap opens a row to its detail (#1999); the open ones are kept for a reload
     s <- H.modify \st -> st { openTodos = if elem id st.openTodos then delete id st.openTodos else cons id st.openTodos, cursor = Just ("todo:" <> show id) }
     liftEffect (Prefs.set "openTodos" (joinWith "," (map show s.openTodos)))
@@ -1561,8 +1565,35 @@ handleAction = case _ of
     handleAction WatchersLoad
   WatcherRun id -> do
     r <- watcherPost id true (fromObject O.empty)
-    H.modify_ _ { watcherError = either (Just <<< errorText) (const Nothing) r }
+    H.modify_ \st -> st { watcherError = either (Just <<< errorText) (const Nothing) r, watcherCard = map (\c -> if c.id == id then c { error = either (Just <<< errorText) (const Nothing) r } else c) st.watcherCard }
     handleAction WatchersLoad
+    handleAction WatcherCardLoad
+    -- a pass takes seconds: the card reads again while it runs, until it ended (or 30 s)
+    for_ [ 2000.0, 4000.0, 8000.0, 16000.0 ] \ms -> do
+      liftAff (delay (Milliseconds ms))
+      c <- H.gets _.watcherCard
+      when (maybe false (\x -> x.id == id) c) (handleAction WatcherCardLoad)
+  WatcherOpen id -> do
+    H.modify_ _ { watcherCard = Just { id, card: Nothing, error: Nothing } }
+    handleAction WatcherCardLoad
+  WatcherClose -> H.modify_ _ { watcherCard = Nothing }
+  WatcherCardLoad -> do
+    s0 <- H.get
+    for_ s0.watcherCard \c0 -> do
+      r <- getJson ("../v1/watchers/" <> c0.id)
+      H.modify_ \st -> st
+        { watcherCard = map
+            ( \c -> if c.id /= c0.id then c else case r <#> decodeWatcherCard of
+                Right (Just card) -> c { card = Just card, error = Nothing }
+                Right Nothing -> c { error = Just "the bridge's answer was not understood" }
+                Left Missing -> c { error = Just "this bridge is older: it keeps no history for its watchers yet" }
+                Left e -> c { error = Just (errorText e) }
+            )
+            st.watcherCard
+        , watchers = case r <#> decodeWatcherCard of
+            Right (Just card) -> map (\w -> if w.id == card.watcher.id then card.watcher else w) st.watchers
+            _ -> st.watchers
+        }
   AddonsLoad -> do
     r <- getJson "../v1/addons"
     now <- H.gets _.now
@@ -1701,6 +1732,7 @@ escape :: forall o m. MonadAff m => State -> H.HalogenM State Action () o m Unit
 escape s = do
   if isJust s.dockDrag then H.modify_ _ { dockDrag = Nothing }
   else if s.keysOpen then H.modify_ _ { keysOpen = false }
+  else if isJust s.watcherCard then H.modify_ _ { watcherCard = Nothing }
   else if isJust s.graphWide then H.modify_ _ { graphWide = Nothing }
   else if isJust s.laneMenu then H.modify_ _ { laneMenu = Nothing }
   else if isJust s.reactOpen then H.modify_ _ { reactOpen = Nothing }
@@ -2444,6 +2476,8 @@ roundOnce s0 polls = do
     PollWatchers -> do -- to-do #480: a nicety; it never counts as a failed round (an older bridge has no such route)
       r <- getJson "../v1/watchers"
       H.modify_ \st -> st { watchersAt = Just st.now, watchers = either (const st.watchers) decodeWatchers r }
+      open <- H.gets _.watcherCard
+      when (isJust open) (handleAction WatcherCardLoad) -- to-do #710: an open card reads again with the line
       pure true
   s <- H.get
   let ok = foldl (&&) true oks

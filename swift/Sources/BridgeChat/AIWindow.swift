@@ -168,7 +168,6 @@ struct AIWindowContent: View {
         .onChange(of: model.ask.busy) { if !model.ask.busy { Task { await model.refreshSession() } } }
         .onChange(of: model.draft) {
             if !model.draft.isEmpty { model.composing(true, mic: dictation.state == .listening) }
-            if model.draft != dictationShown { model.refiner.clearNote() }   // he typed: the fell-back line has been seen
         }
         .onChange(of: focused) { if !focused { model.composing(false) } }
         .onChange(of: model.focusBox) {
@@ -958,17 +957,11 @@ struct AIWindowContent: View {
         }
         if let note { Text(note).font(.footnote).foregroundStyle(.secondary).padding(.horizontal, 12).padding(.top, 6)
             .frame(maxWidth: .infinity, alignment: .leading) }
-        // The Mac's Whisper pass (#1869): a small mark while it works, one grey line when it did not answer. Never a dialog.
-        switch model.refiner.phase {
-        case .refining where !dictationSent:
+        // The Mac's Whisper pass (#1869): a small mark while it works. When it did not answer, nothing is said (#723).
+        if model.refiner.phase == .refining && !dictationSent {
             Label("refining\u{2026}", systemImage: "wand.and.stars").font(.footnote).foregroundStyle(.secondary)
                 .padding(.horizontal, 12).padding(.top, 6).frame(maxWidth: .infinity, alignment: .leading)
                 .accessibilityIdentifier(BridgeChatID.dictationRefining)
-        case .fellBack:
-            Text("Mac didn\u{2019}t answer, used iPad text").font(.footnote).foregroundStyle(.secondary)
-                .padding(.horizontal, 12).padding(.top, 6).frame(maxWidth: .infinity, alignment: .leading)
-                .accessibilityIdentifier(BridgeChatID.dictationFellBack)
-        default: EmptyView()
         }
         ForEach(model.refiningSends) { r in
             Text("sending\u{2026} \u{201C}\(r.text)\u{201D}").font(.footnote).foregroundStyle(.secondary).lineLimit(3)

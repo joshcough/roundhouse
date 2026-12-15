@@ -257,7 +257,7 @@ final class BoardDictation {
         case .denied: return "Speech recognition is off. Turn it on in Settings."
         case .unavailable: return "Speech recognition is not available right now."
         case .failed(let m): return m
-        default: return refiner.phase == .fellBack && open ? "Mac didn\u{2019}t answer, used iPad text" : ""
+        default: return ""   // a Mac that did not answer leaves Apple's words without a line (#723)
         }
     }
 

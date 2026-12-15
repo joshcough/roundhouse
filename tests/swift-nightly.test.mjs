@@ -55,7 +55,7 @@ test("green: swift test runs in the package folder under light.sh; nothing is fi
   assert.ok(Number(nice.slice(5)) >= 5, "run under light.sh's nice (LIGHT_NICE=5, more when this test is itself niced): " + nice);
   assert.match(held, /slot\.1$/, "holding a light.sh slot");
   assert.deepEqual(r.cli(), [], "no to-do call when green");
-  assert.deepEqual(r.beats(), [["--service-beat", "swift-nightly", "--label", "Swift nightly tests", "--every", "86400"]], "one ok beat for the Watchers line");
+  assert.deepEqual(r.beats(), [["--service-beat", "swift-nightly", "--label", "Swift nightly tests", "--every", "86400", "--checked=swift test in " + path.join(r.root, "swift"), "--found=green"]], "one ok beat for the Watchers line, with its words for the card (to-do #710)");
 });
 
 test("red: one for-claude to-do whose detail names the failing test and its error line, though they are far from the end", t => {
@@ -78,7 +78,7 @@ test("red: one for-claude to-do whose detail names the failing test and its erro
   assert.match(detail, /whole log: .*last-run\.log/);
   assert.equal(fs.readFileSync(keep, "utf8").trim(), RED_OUTPUT, "the whole output is kept");
   assert.equal(calls.length, 2);
-  assert.deepEqual(r.all().at(-1), ["--service-beat", "swift-nightly", "--label", "Swift nightly tests", "--every", "86400", "--error=swift test exited 1"], "the run ends with a failing beat");
+  assert.deepEqual(r.all().at(-1), ["--service-beat", "swift-nightly", "--label", "Swift nightly tests", "--every", "86400", "--error=swift test exited 1", "--checked=swift test in " + path.join(r.root, "swift"), "--found=red (exit 1)"], "the run ends with a failing beat");
 });
 
 test("red with a build error: the error: line is in the detail", t => {

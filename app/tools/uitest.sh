@@ -24,8 +24,10 @@ if ! nice -n 10 xcodebuild -project RoundhouseChat.xcodeproj -scheme RoundhouseC
   echo "TEST BUILD FAILED (log: $LOGS/build.log)"; exit 1
 fi
 echo "TEST BUILD SUCCEEDED"
+xcrun simctl bootstatus "$SIM" -b >/dev/null 2>&1 || true
+source ../tools/silent-sim.sh   # sets SILENT; volume 0 on the simulator before anything launches, or no run
 status=0
-nice -n 10 xcodebuild -project RoundhouseChat.xcodeproj -scheme RoundhouseChat -destination "id=$SIM" -derivedDataPath "$DD" \
+nice -n 10 ${SILENT[@]+"${SILENT[@]}"} xcodebuild -project RoundhouseChat.xcodeproj -scheme RoundhouseChat -destination "id=$SIM" -derivedDataPath "$DD" \
   test-without-building -only-testing:"$ONLY" >"$LOGS/test.log" 2>&1 || status=$?
 grep -E "error:|Test Case .*(passed|failed)|TEST EXECUTE|\.xcresult$" "$LOGS/test.log" || true
 passed=$(grep -cE "Test Case .*passed" "$LOGS/test.log" || true)

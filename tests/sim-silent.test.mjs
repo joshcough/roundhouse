@@ -1,0 +1,89 @@
+// tools/sim-silent.sh (to-do #845): every booted simulator is set to volume 0, one that cannot be is shut down, and a
+// run whose simulator's volume came back fails. A stub `xcrun` stands in for simctl: no simulator boots, nothing plays.
+// macOS only: the script reads the simulator's settings with plutil.
+import {test} from "node:test";
+import assert from "node:assert/strict";
+import {mkdtempSync, writeFileSync, chmodSync, mkdirSync, existsSync, readFileSync} from "node:fs";
+import {tmpdir} from "node:os";
+import {join, dirname} from "node:path";
+import {fileURLToPath} from "node:url";
+import {spawnSync} from "node:child_process";
+
+const script = join(dirname(fileURLToPath(import.meta.url)), "..", "tools", "sim-silent.sh");
+const skip = process.platform !== "darwin" || !existsSync("/usr/bin/plutil");
+const A = "AAAAAAAA-0000-0000-0000-000000000001", B = "BBBBBBBB-0000-0000-0000-000000000002";
+const plist = v => `<?xml version="1.0" encoding="UTF-8"?>\n<plist version="1.0"><dict><key>sim_volume</key><integer>${v}</integer></dict></plist>\n`;
+
+// A fake Mac: `booted` simulators at volume 60; `stuck` ones ignore the volume notification.
+function mac({booted = [A], stuck = []} = {}) {
+  const dir = mkdtempSync(join(tmpdir(), "simsilent-"));
+  const devices = join(dir, "Devices"), settings = u => join(devices, u, "data/var/run/simulatoraudio/audiosettings.plist");
+  for (const u of booted) { mkdirSync(dirname(settings(u)), {recursive: true}); writeFileSync(settings(u), plist(60)); }
+  writeFileSync(join(dir, "booted"), booted.map(u => `    iPad (${u}) (Booted) \n`).join(""));
+  writeFileSync(join(dir, "stuck"), stuck.join("\n") + "\n");
+  writeFileSync(join(dir, "calls"), "");
+  writeFileSync(join(dir, "xcrun"), `#!/bin/bash
+echo "$*" >> '${dir}/calls'
+[ "$1" = simctl ] || exit 1
+case "$2" in
+  list) echo "== Devices =="; cat '${dir}/booted' ;;
+  spawn) if [ "$5" = -s ] && ! grep -q "$3" '${dir}/stuck'; then printf '%s' '${plist(0).replace(/\n/g, "")}' > '${devices}'/"$3"/data/var/run/simulatoraudio/audiosettings.plist; fi ;;
+  shutdown) grep -v "$3" '${dir}/booted' > '${dir}/booted.new'; mv '${dir}/booted.new' '${dir}/booted' ;;
+esac
+`);
+  chmodSync(join(dir, "xcrun"), 0o755);
+  const run = (...args) => spawnSync("bash", [script, ...args], {encoding: "utf8",
+    env: {PATH: `${dir}:/usr/bin:/bin`, HOME: dir, SIM_SILENT_DEVICES: devices, SIM_SILENT_WAIT: "2", SIM_SILENT_EVERY: "1"}});
+  return {dir, settings, run, calls: () => readFileSync(join(dir, "calls"), "utf8")};
+}
+
+test("sim-silent now: sets every booted simulator to volume 0 and says so", {skip}, () => {
+  const m = mac({booted: [A, B]});
+  assert.equal(m.run("check").status, 1, "volume 60 is not silent");
+  const r = m.run("now");
+  assert.equal(r.status, 0, r.stderr);
+  assert.match(r.stderr, new RegExp(`simulator ${A} is silent`));
+  assert.match(r.stderr, new RegExp(`simulator ${B} is silent`));
+  assert.match(m.calls(), new RegExp(`simctl spawn ${A} notifyutil -s com.apple.springboard.volumestate 0`));
+  const c = m.run("check");
+  assert.equal(c.status, 0);
+  assert.match(c.stdout, new RegExp(`${A} volume 0`));
+});
+
+test("sim-silent now: a simulator that will not go to volume 0 is shut down and the exit is 1", {skip}, () => {
+  const m = mac({stuck: [A]});
+  const r = m.run("now", A);
+  assert.equal(r.status, 1);
+  assert.match(r.stderr, /NOT silent.*shutting it down/);
+  assert.match(m.calls(), new RegExp(`simctl shutdown ${A}`));
+});
+
+test("sim-silent run: silences while the command runs, passes its exit status on, and gives it SIM_SILENT=1", {skip}, () => {
+  const m = mac();
+  const r = m.run("run", "--", "bash", "-c", `sleep 2; echo "env=$SIM_SILENT"; exit 3`);
+  assert.equal(r.status, 3, r.stderr);
+  assert.match(r.stdout, /env=1/);
+  assert.match(r.stderr, /silent: 1 simulator\(s\) at volume 0 in every one of \d+ checks/);
+  assert.equal(m.run("check").status, 0);
+});
+
+test("sim-silent run: a volume that comes back during the run is set to 0 again and fails the run with 70", {skip}, () => {
+  const m = mac();
+  const r = m.run("run", "--", "bash", "-c", `sleep 2; printf '%s' '${plist(60).replace(/\n/g, "")}' > '${m.settings(A)}'; sleep 3`);
+  assert.equal(r.status, 70, r.stderr);
+  assert.match(r.stderr, /volume came back \(60\)/);
+  assert.match(r.stderr, /NOT SILENT/);
+  assert.equal(m.run("check").status, 0, "and it is silent again");
+});
+
+test("sim-silent run: a simulator that cannot be silenced is shut down and the run fails with 70", {skip}, () => {
+  const m = mac({stuck: [A]});
+  const r = m.run("run", "--", "bash", "-c", "sleep 4; exit 0");
+  assert.equal(r.status, 70, r.stderr);
+  assert.match(m.calls(), new RegExp(`simctl shutdown ${A}`));
+});
+
+test("sim-silent: no command is a usage error", {skip}, () => {
+  assert.equal(mac().run("run", "--").status, 2);
+  assert.equal(mac().run().status, 2);
+});

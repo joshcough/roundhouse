@@ -7,6 +7,13 @@
 # Also checks vendor/BridgeChat and vendor/Board against their pinned commit (tools/bridgechat-sync.sh --check).
 # Never installs or launches anything.
 #   tools/check-release.sh --intents <dir>  only the App Intent wording check below, on the .swift files under <dir>
+#   tools/check-release.sh --store [--app <path>]  the App Store build (tools/testflight.sh --store): as above, and Secrets.swift
+#                                       must have no bridge address (tools/secrets.sh --check-store), and no file in the .app
+#                                       may carry a private host or address (the host scan below)
+#   tools/check-release.sh --hosts <dir>    only the host scan, on every file under <dir>
+# Host scan: a *.ts.net name, a private or Tailscale IPv4 address (10/8, 172.16/12, 192.168/16, 100.64/10), or one of this
+# Mac's own names (STORE_PRIVATE_NAMES, space separated; default: its Tailscale name and addresses and its local host name).
+# The board's and Settings' placeholder examples (STORE_HOST_EXAMPLES) are allowed. 127.0.0.1 (the demo bridge) is not private.
 # App Intent wording: Apple rejects an upload (error 90626, "Invalid Siri Support") when an intent's title or description, a
 # parameter title or dialog, an AppEnum display name or an AppShortcut phrase or short title contains "mac" (any case, even
 # inside a word). Interpolations such as \(.applicationName) are left out of the scan.
@@ -27,6 +34,36 @@ check_intents() {
     $bad = 1 if @hits;
     END { exit($bad ? 1 : 0) }' || return 1   # GNU xargs exits 123 when perl fails: say 1
 }
+# Prints a FAIL line per private host found under $1; exit 1 when any.
+STORE_HOST_EXAMPLES="192.168.1.20 mac.tail1234.ts.net your-mac.tailnet.ts.net"
+scan_hosts() {
+  local names="${STORE_PRIVATE_NAMES-__detect__}" found bad=0 h
+  if [ "$names" = "__detect__" ]; then
+    names="$( (tailscale status --json 2>/dev/null || /Applications/Tailscale.app/Contents/MacOS/Tailscale status --json 2>/dev/null) \
+      | python3 -c "import json,sys; s=json.load(sys.stdin)['Self']; print(s['DNSName'].rstrip('.'), s['DNSName'].split('.')[0], *s.get('TailscaleIPs', []))" 2>/dev/null || true)"
+    names="$names $(scutil --get LocalHostName 2>/dev/null || true)"
+  fi
+  found="$(find "$1" -type f -print0 | xargs -0 env LC_ALL=C grep -a -o -h -E \
+    '[A-Za-z0-9-]+(\.[A-Za-z0-9-]+)*\.ts\.net|(^|[^0-9.])(10\.[0-9]{1,3}|192\.168|172\.(1[6-9]|2[0-9]|3[01])|100\.(6[4-9]|[7-9][0-9]|1[01][0-9]|12[0-7]))\.[0-9]{1,3}\.[0-9]{1,3}' 2>/dev/null \
+    | sed -E 's/^[^0-9A-Za-z]//' | sort -u || true)"
+  for h in $found; do
+    case " $STORE_HOST_EXAMPLES " in *" $h "*) continue ;; esac
+    echo "FAIL: a private host or address in the app: $h"; bad=1
+  done
+  for h in $names; do
+    [ ${#h} -ge 4 ] || continue
+    if find "$1" -type f -print0 | xargs -0 env LC_ALL=C grep -a -l -F -i -- "$h" >/dev/null 2>&1; then
+      echo "FAIL: this Mac's own name or address is in the app: $h"; bad=1
+    fi
+  done
+  return $bad
+}
+if [ "${1:-}" = "--hosts" ]; then
+  [ -d "${2:-}" ] || { echo "usage: tools/check-release.sh --hosts <dir>" >&2; exit 2; }
+  scan_hosts "$2" && echo "check-release: no private host"; exit $?
+fi
+STORE=0
+if [ "${1:-}" = "--store" ]; then STORE=1; shift; fi
 if [ "${1:-}" = "--intents" ]; then
   [ -d "${2:-}" ] || { echo "usage: tools/check-release.sh --intents <dir>" >&2; exit 2; }
   check_intents "$2" && echo "check-release: intent wording OK"; exit $?
@@ -40,6 +77,7 @@ cd "$ROOT/App"
 STORE_ID="$(sed -nE 's/^ *STORE_BUNDLE_ID: *"?([^" #]+).*/\1/p' project.yml | head -1)"
 [ -n "$STORE_ID" ] || { echo "FAIL: no STORE_BUNDLE_ID in App/project.yml"; exit 1; }
 [ -f Sources/Secrets.swift ] || { echo "FAIL: no App/Sources/Secrets.swift (tools/testflight.sh or tools/build-ipad.sh writes it)"; exit 1; }
+if [ $STORE = 1 ]; then "$ROOT/tools/secrets.sh" --check-store || exit 1; fi
 if [ -z "$APPDIR" ]; then
   xcodegen generate >/dev/null || { echo "FAIL: xcodegen failed" >&2; exit 1; }
   LOG="build/check-release.log"; mkdir -p build
@@ -68,5 +106,7 @@ for k in NSMicrophoneUsageDescription NSSpeechRecognitionUsageDescription NSLoca
 done
 # BridgeChat is a static library: no separate framework or bundle for it.
 if find "$APPDIR" -iname '*BridgeChat*.framework' | grep -q .; then bad "BridgeChat is in the bundle as its own framework"; fi
-[ $fail -eq 0 ] && { echo "check-release: OK ($APPDIR)"; exit 0; }
+# A store build: no private host or address anywhere in the bundle (the binary, the board, the plists).
+if [ $STORE = 1 ]; then scan_hosts "$APPDIR" || fail=1; fi
+[ $fail -eq 0 ] && { echo "check-release: OK$([ $STORE = 1 ] && echo " (store)") ($APPDIR)"; exit 0; }
 exit 1

@@ -7,21 +7,23 @@ In order. **Owner** = the account holder, in App Store Connect (or on developer.
 ## 1. Claude: get a build that may go to the store
 
 1. **Wait for the open pull requests to merge** (to-do #508), so the store build is `main` with all of them.
-2. **No built-in bridge address in the store build.** `app/tools/testflight.sh` writes this Mac's Tailscale address
-   into the gitignored `Secrets.swift` in `app/App/Sources/`, and the app uses it as its default bridge. In a public build every user's app
-   would point at that Mac, and the binary would carry its host name. Add a store mode (for example
-   `testflight.sh --store <build>`) that writes `bridgeURL = nil`, and make `check-release.sh --store` fail on any
-   other value. About an hour, with a test.
-3. **Demo mode** ([review-notes.md](review-notes.md), option A): about 1.5 days. Without it, expect a 2.1 rejection;
-   with only a video (option C), submit and answer questions.
-4. **Retake the screenshots** from the demo once it exists (same sizes). Today's were taken on an iPhone 17 Pro Max
-   and an iPad Pro 13-inch simulator (status bar set to 9:41 with `xcrun simctl status_bar`), by a throwaway UI test
-   that seeded the `StubBridge` with made-up rows and wrote `XCUIScreen.main.screenshot()` to a folder, run with
-   `app/tools/uitest.sh`; the dev target's display name was set to "Roundhouse" for the run (the iPad's status bar
-   shows it). Neither change was committed.
-5. **Upload** from a clean `main`: `app/tools/testflight.sh <build>` with a build number above the last TestFlight
-   upload; it runs `check-release.sh` before and after the archive. The build shows in App Store Connect after
-   processing (10 to 30 minutes). Version stays `1.0`.
+2. **No built-in bridge address in the store build: done.** `app/tools/testflight.sh --store <build>` writes
+   `Secrets.swift` with `bridgeURL = nil` (the owner's own file waits in `App/build` and comes back afterwards), and
+   `check-release.sh --store` fails unless it says so and fails on any private host or address in the bundle (a
+   `*.ts.net` name, a 10/8, 172.16/12, 192.168/16 or 100.64/10 address, or this Mac's own names). Plain
+   `testflight.sh <build>` is still the owner's TestFlight build with his Mac's address. Tests:
+   `tests/store-build.test.mjs`.
+3. **Demo mode: done** ([review-notes.md](review-notes.md)): first-run setup offers Try the demo; `DemoUITests` covers
+   a fresh install through every tab.
+4. **Screenshots: retaken from the demo** (same sizes): `screenshots/` holds them. To take them again: an iPhone 17
+   Pro Max and an iPad Pro 13-inch simulator, `xcrun simctl status_bar <udid> override --time 9:41 --batteryState
+   charged --batteryLevel 100 --cellularBars 4 --wifiBars 3`, then
+   `SIM=<udid> TEST_RUNNER_STORE_SHOT_DIR=<folder> app/tools/uitest.sh StoreShotsUITests` (it skips without the
+   folder). The dev target's display name was set to "Roundhouse" for the run (not committed).
+5. **Upload** from a clean `main`: `app/tools/testflight.sh --store <build>` with a build number above the last
+   TestFlight upload; it runs `check-release.sh --store` before and after the archive. The build shows in App Store
+   Connect after processing (10 to 30 minutes). Version stays `1.0`. That build has no address for the owner's Mac
+   either: his own phone adds it once (Settings, Connection), or keeps using a `testflight.sh` build.
 
 Optional tidying before a public build: `ChatAppHost.dictationWords()` (the recognizer's hint words) and the
 `INAlternativeAppNames` of `RoundhouseChatProd` still list names from earlier projects and old app names.
@@ -64,10 +66,11 @@ goes to the store.
   (2064 x 2752; chat, the whole board, Allow / Deny). Apple scales them for the smaller sizes.
 - **Promotional Text, Description, Keywords, Support URL, Marketing URL**: [listing.md](listing.md).
 - **Version**: 1.0. **Copyright**: `2026` and the holder named in NOTICE.
-- **Build**: "Add Build", pick the one from step 1.5. No export compliance question: the build already says it uses
+- **Build**: "Add Build", pick the one from step 1.5 (the `--store` one, never a plain TestFlight build: that one
+  carries the owner's Mac's address). No export compliance question: the build already says it uses
   only exempt encryption ([listing.md](listing.md), "Export compliance").
 - **App Review Information**: untick "Sign-in required". Contact: your name, phone and email (only Apple sees them).
-  Notes: paste from [review-notes.md](review-notes.md). Attachment: the demo video only if there is no demo mode.
+  Notes: paste from [review-notes.md](review-notes.md) (reviewers tap "Try the demo"). No attachment needed.
 - **App Store Version Release**: "Manually release this version".
 
 ## 7. Owner: submit

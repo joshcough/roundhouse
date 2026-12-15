@@ -56,8 +56,9 @@ type Pref = { key :: String, label :: String, help :: String, on :: Boolean, sta
 
 -- | app: the app keeps the profiles (it can add, switch and pair). admin: a Bridge change can be signed here (Face ID).
 -- | note: the shell's last words (a test's answer, an error). paste: a profile is paired by pasting the pairing text (a
--- | browser) rather than by the camera (the app).
-type Shell = { app :: Boolean, profiles :: Array Profile, active :: String, prefs :: Array Pref, admin :: Boolean, note :: String, paste :: Boolean }
+-- | browser) rather than by the camera (the app). demo: the app's demo mode (made-up rows from a stub bridge inside the
+-- | app, for someone with no Mac yet): "offered", "live" (the live profile is the demo), or "" (none: a browser, an old app).
+type Shell = { app :: Boolean, profiles :: Array Profile, active :: String, prefs :: Array Pref, admin :: Boolean, note :: String, paste :: Boolean, demo :: String }
 
 -- | After a signed Bridge change: its refusal's words (Nothing: done), and whether the bridge is restarting.
 type AdminResult = { error :: Maybe String, restarting :: Boolean }
@@ -81,6 +82,7 @@ browserShell =
   , admin: false
   , note: ""
   , paste: false
+  , demo: ""
   }
 
 decodeShellEvent :: Json -> Maybe Shell
@@ -92,7 +94,7 @@ decodeShellEvent j = do
     let profiles = mapMaybe profile (arr o "profiles")
     active <- str o "active"
     if length profiles == 0 then Nothing
-    else Just { app: true, profiles, active, prefs: mapMaybe pref (arr o "prefs"), admin: boolOr false o "admin", note: strOr "" o "note", paste: boolOr false o "paste" }
+    else Just { app: true, profiles, active, prefs: mapMaybe pref (arr o "prefs"), admin: boolOr false o "admin", note: strOr "" o "note", paste: boolOr false o "paste", demo: demoOf (strOr "" o "demo") }
   where
   profile p = do
     q <- toObject p
@@ -100,6 +102,7 @@ decodeShellEvent j = do
     name <- str q "name"
     let kind = strOr "direct" q "kind"
     pure { id, name, kind: if kind == "relay" || kind == "this" then kind else "direct", summary: strOr "" q "summary", url: strOr "" q "url", hasToken: boolOr false q "hasToken", paired: boolOr false q "paired", push: bool q "push", road: roadOf (strOr "" q "road") }
+  demoOf d = if d == "offered" || d == "live" then d else ""
   roadOf r = if r == "auto" || r == "direct" || r == "relay" then r else ""
   pref p = do
     q <- toObject p
@@ -142,7 +145,7 @@ msg op rest = fromObject (O.fromFoldable ([ Tuple "v" (fromNumber 1.0), Tuple "o
 helloMessage :: Json
 helloMessage = msg "shell" [ Tuple "action" (fromString "hello") ]
 
--- | {v: 1, op: "profile", action, …}: switch | addDirect | addRelay | pair | edit | remove | test. Every text is cut to
+-- | {v: 1, op: "profile", action, …}: switch | addDirect | addRelay | pair | edit | remove | test | demo (start the demo). Every text is cut to
 -- | its limit here, and checked again in the app. pairing: the pasted pairing text (a browser's addRelay / addDirect).
 profileMessage :: String -> { id :: String, name :: String, url :: String, token :: Maybe String, pairing :: String } -> Json
 profileMessage action f = msg "profile"

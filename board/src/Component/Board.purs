@@ -1591,6 +1591,7 @@ handleAction = case _ of
     liftEffect (Native.post (profileMessage "pair" { id, name: "", url: "", token: Nothing, pairing: "" }))
     H.modify_ _ { profileForm = Nothing }
   ProfileTest -> liftEffect (Native.post (profileMessage "test" { id: "", name: "", url: "", token: Nothing, pairing: "" }))
+  ProfileDemo -> liftEffect (Native.post (profileMessage "demo" { id: "", name: "", url: "", token: Nothing, pairing: "" }))
   PrefToggle key on -> liftEffect (Native.post (prefMessage key on))
   ProfilePush id on -> liftEffect (Native.post (profilePushMessage id on))
   ProfileRoad id road -> liftEffect (Native.post (profileRoadMessage id road))

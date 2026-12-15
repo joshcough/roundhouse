@@ -119,7 +119,7 @@ enum Shell: Equatable {
     case mac(url: URL, token: String?)
     case board
 
-    enum Decision: Equatable { case shell(Shell), oldBridge, ask, none }
+    enum Decision: Equatable { case shell(Shell), oldBridge, ask, setup, none }
     static let seenKey = "boardSeen"
 
     static func decide(onMac: Bool, hostedTests: Bool, macBoard: (url: URL, token: String?)?, seen: Bool?) -> Decision {
@@ -154,7 +154,15 @@ enum Shell: Equatable {
         remember(appBoard, for: base, defaults: defaults)
     }
 
+    /// First-run setup (the App Store build: no built-in address): no address in Settings or built in, and no relay
+    /// pairing. The Mac on its own bridge never needs it (its own port is the default).
+    static func needsSetup(onMac: Bool, hostedTests: Bool, base: URL, relayReady: Bool) -> Bool {
+        !onMac && !hostedTests && !relayReady && base.host == BridgeConfig.noBridgeHost
+    }
+
     static func decision(defaults: UserDefaults = .standard) -> Decision {
+        if needsSetup(onMac: MacRun.onMac, hostedTests: ChatAppHost.hostedTests, base: ChatAppHost.config(defaults: defaults).baseURL,
+                      relayReady: RelayBoard.ready(defaults: defaults)) { return .setup }
         // the board through the phone relay: no status read of the bridge's address (it may not be reachable at all)
         // (to-do #477: automatic too, which may not reach the address here: the board, unless that address is an old bridge)
         let base = ChatAppHost.config(defaults: defaults).baseURL
@@ -170,7 +178,7 @@ enum Shell: Equatable {
         switch decision(defaults: defaults) {
         case .shell(let s): return s
         case .ask: return .board
-        case .oldBridge, .none: return nil
+        case .oldBridge, .setup, .none: return nil
         }
     }
 

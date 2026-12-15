@@ -319,7 +319,7 @@ connectionSection v = { id: "connection", title: "Connection", body }
       <> case v.profileForm of
         Just f | f.mode /= "edit" -> addForm f
         _ ->
-          if sh.app then [ HH.div [ cls [ "settings-actions" ] ] [ HH.button [ cls [ "chip" ], HP.type_ HP.ButtonButton, HE.onClick \_ -> ProfileFormOpen "choose" "", testId "board.profileAdd" ] [ HH.text "Add profile" ] ] ]
+          if sh.app then [ HH.div [ cls [ "settings-actions" ] ] ([ HH.button [ cls [ "chip" ], HP.type_ HP.ButtonButton, HE.onClick \_ -> ProfileFormOpen "choose" "", testId "board.profileAdd" ] [ HH.text "Add profile" ] ] <> demoButton) ] <> demoNote
           else [ HH.p [ cls [ "dim" ], testId "board.profileBrowser" ] [ HH.text "This browser shows the bridge that served it. Add other bridges (through the relay, or by address) in the Roundhouse app on your iPhone, iPad or Mac." ] ]
 
   row :: Profile -> HH.HTML w Action
@@ -347,6 +347,9 @@ connectionSection v = { id: "connection", title: "Connection", body }
             <> (if live && addressMissing p && editing == Nothing then addAddress p else [])
             <> maybe [] (editForm p) editing
         )
+  -- the app's demo (made-up rows from a stub bridge inside the app): a way in, and when it is live, the way out
+  demoButton = if sh.demo == "offered" then [ HH.button [ cls [ "chip" ], HP.type_ HP.ButtonButton, HE.onClick \_ -> ProfileDemo, testId "board.profileDemo" ] [ HH.text "Try the demo" ] ] else []
+  demoNote = if sh.demo == "live" then [ HH.p [ cls [ "dim" ], testId "board.profileDemoNote" ] [ HH.text "This is the demo: made-up rows from this device, no Mac. To leave it, press Use on another profile, or Add profile to connect your Mac." ] ] else []
   -- the app's own profiles, paired through the relay: the road is his to choose (a browser has none)
   roadShown p = sh.app && not sh.paste && p.kind /= "this" && p.paired && p.road /= ""
   addressMissing p = roadShown p && p.url == ""

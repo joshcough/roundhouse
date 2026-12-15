@@ -82,6 +82,7 @@ type RoadIn = { offline :: Boolean, road :: String, host :: String }
 
 roadWord :: RoadIn -> String
 roadWord r
+  | r.road == "demo" = "Demo" -- the app's demo mode (its in-app stub bridge, made-up rows): never mistaken for a Mac
   | r.offline = "Offline"
   | r.road == "relay" = "Relay"
   | vpnHost r.host = "Direct · VPN"

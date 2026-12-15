@@ -62,6 +62,34 @@ final class BoardShellUITests: XCTestCase {
         waitForExpectations(timeout: timeout) { e in if e != nil { XCTFail(what) } }
     }
 
+    /// msg #750: on a phone the header is one row: the title, the connection label (the dot and how this device reaches
+    /// the bridge, never a dot alone on its own row), the gear and ?; a tap on the label opens Settings on Connection.
+    func testThePhoneHeaderIsOneRowWithTheConnectionLabel() {
+        let app = launch()
+        XCTAssertTrue(app.id("shell.board").waitForExistence(timeout: 15), "the board shell")
+        let any = app.webViews.descendants(matching: .any)
+        let conn = any.matching(NSPredicate(format: "label BEGINSWITH %@", "Connection: ")).firstMatch
+        XCTAssertTrue(conn.waitForExistence(timeout: 20), "the connection label")
+        let words = ["Direct", "Direct · VPN", "Relay", "Offline"]
+        waitFor("the label says how the app reaches the bridge") { words.contains { conn.label == "Connection: \($0). Open Settings" } }
+        let gear = any.matching(NSPredicate(format: "label BEGINSWITH %@", "Settings")).firstMatch
+        let help = app.webViews.buttons["?"].firstMatch
+        XCTAssertTrue(gear.exists && help.exists, "the gear and ?")
+        shot("phone-header")
+        if !wide {
+            for (name, e) in [("the gear", gear), ("?", help)] {
+                XCTAssertEqual(e.frame.midY, conn.frame.midY, accuracy: 12, "\(name) on the connection label's row")
+            }
+            // the web view's title is not one element XCUITest can find: the label sits to its right, near the top
+            XCTAssertLessThan(conn.frame.maxY, app.frame.minY + 140, "the label is in the header's first row")
+            XCTAssertGreaterThan(conn.frame.minX, app.frame.width * 0.4, "beside the gear, right of the title")
+            XCTAssertLessThanOrEqual(conn.frame.maxX, app.frame.maxX, "the label fits on screen")
+            XCTAssertLessThanOrEqual(help.frame.maxX, app.frame.maxX, "? fits on screen")
+        }
+        conn.tap()
+        XCTAssertTrue(webText(app, "CONNECTION").waitForExistence(timeout: 10) || webText(app, "Connection").exists, "Settings opens on Connection")
+    }
+
     func testTheBoardShowsTheBridgesRowsAndSendsThroughTheRelay() {
         let app = launch()
         XCTAssertTrue(app.id("shell.board").waitForExistence(timeout: 15), "the board shell")
@@ -90,6 +118,10 @@ final class BoardShellUITests: XCTestCase {
     private func webButton(_ app: XCUIApplication, _ label: String) -> XCUIElement {
         app.webViews.buttons.matching(NSPredicate(format: "label == %@", label)).firstMatch
     }
+    /// The board's gear: a popup button (XCUITest may call it Other), its label "Settings" plus a reason when it has a dot.
+    private func settingsGear(_ app: XCUIApplication) -> XCUIElement {
+        app.webViews.descendants(matching: .any).matching(NSPredicate(format: "label BEGINSWITH %@", "Settings")).firstMatch
+    }
     private func webField(_ app: XCUIApplication, _ placeholder: String) -> XCUIElement {
         app.webViews.descendants(matching: .any).matching(NSPredicate(format: "placeholderValue == %@", placeholder)).firstMatch
     }
@@ -102,10 +134,11 @@ final class BoardShellUITests: XCTestCase {
         let app = launch()
         XCTAssertTrue(app.id("shell.board").waitForExistence(timeout: 15), "the board shell")
         XCTAssertFalse(app.id("shell.settings").exists, "no native gear")
-        let gear = webButton(app, "Settings")
+        let gear = settingsGear(app)
         XCTAssertTrue(gear.waitForExistence(timeout: 15), "the board's gear")
         gear.tap()
-        XCTAssertTrue(webText(app, "Profiles").waitForExistence(timeout: 10), "Settings opens on Profiles")
+        XCTAssertTrue(app.webViews.descendants(matching: .any).matching(NSPredicate(format: "label ==[c] %@", "Connection")).firstMatch.waitForExistence(timeout: 10),
+                      "Settings opens on Connection (to-do #544)")
         XCTAssertTrue(webText(app, "My Mac").waitForExistence(timeout: 10), "the connection there was became the first profile")
         webButton(app, "Add profile").tap()
         XCTAssertTrue(webButton(app, "Relay (scan QR)").waitForExistence(timeout: 5))
@@ -274,7 +307,8 @@ final class BoardShellUITests: XCTestCase {
         XCTAssertTrue(app.id("shell.board").waitForExistence(timeout: 15), "the board")
         waitFor("the page read the first bridge") { self.stub.requests.contains { $0.headers["x-nr-board"] == "app" } }
         XCTAssertFalse(other.requests.contains { $0.headers["x-nr-board"] == "app" }, "nothing from the page at the other bridge yet")
-        webButton(app, "Settings").tap()
+        XCTAssertTrue(settingsGear(app).waitForExistence(timeout: 15), "the board's gear")
+        settingsGear(app).tap()
         let edit = webButton(app, "Edit My Mac")
         XCTAssertTrue(edit.waitForExistence(timeout: 10), "Profiles' Edit")
         edit.tap()

@@ -135,6 +135,9 @@ public final class BridgeProfiles: ObservableObject {
         p.viaRelay = defaults.bool(forKey: relayKey)
         p.pairing = link.paired
         p.road = defaults.string(forKey: RoadMode.key).flatMap(RoadMode.init(rawValue:))
+        // a new address or token (Settings, the board's Edit): the automatic road probes it at the next call instead of
+        // keeping a relay it picked before the address existed
+        if (p.url, p.token) != (list.profiles[i].url, list.profiles[i].token) { NativeRelay.shared.road.addressChanged() }
         if p != list.profiles[i] || store.load() != list { list.profiles[i] = p; persist() }
     }
 
@@ -150,6 +153,7 @@ public final class BridgeProfiles: ObservableObject {
         if let r = p.road { defaults.set(r.rawValue, forKey: RoadMode.key) } else { defaults.removeObject(forKey: RoadMode.key) }
         list.active = id
         persist()
+        NativeRelay.shared.road.addressChanged()   // another bridge: what the old address did says nothing
         return true
     }
 
@@ -177,6 +181,13 @@ public final class BridgeProfiles: ObservableObject {
         defaults.set(m.rawValue, forKey: RoadMode.key)
         defaults.set(m == .relay, forKey: relayKey)
         capture()
+    }
+    /// Any profile's road (to-do #544, Settings › Connection): the live one's as `setRoad(_:)`, another's in its copy,
+    /// its relay switch following the same way.
+    public func setRoad(_ id: UUID, _ m: RoadMode) {
+        if id == list.active { setRoad(m); return }
+        guard let i = list.profiles.firstIndex(where: { $0.id == id }) else { return }
+        list.profiles[i].road = m; list.profiles[i].viaRelay = m == .relay; persist()
     }
     /// The live profile's road as every call reads it now.
     public var liveMode: RoadMode { RoadMode.live(defaults: defaults, relayKey: relayKey, paired: link.paired != nil) }
@@ -225,7 +236,7 @@ public final class BridgeProfiles: ObservableObject {
             if let u { set(Self.urlKey, u) }
             if let t { set(Self.tokenKey, t) }
             capture()
-            return before != (list.profiles[i].url, list.profiles[i].token)
+            return before != (list.profiles[i].url, list.profiles[i].token)   // capture() told the road
         }
         if let u { list.profiles[i].url = u }
         if let t { list.profiles[i].token = t }

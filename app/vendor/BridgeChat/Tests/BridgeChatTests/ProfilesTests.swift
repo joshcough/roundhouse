@@ -198,6 +198,32 @@ final class ProfilesTests: XCTestCase {
         XCTAssertEqual(store.saved, p.list)
     }
 
+    /// An iPhone (msgs #743-746): adding this Mac's address to a relay profile on Automatic makes the road forget the
+    /// relay it picked before (the next call probes the address); so does a switch. A rename does not.
+    func testANewLiveAddressMakesTheAutomaticRoadAskItFirst() {
+        let saved = NativeRelay.shared.road
+        defer { NativeRelay.shared.road = saved }
+        let r = BridgeRoad(probe: { _, _ in false })
+        NativeRelay.shared.road = r
+        linkStore.saved = stored(1)
+        let p = BridgeProfiles(store: store, defaults: defaults, link: makeLink())
+        p.setRoad(.auto)
+        let old = BridgeConfig(baseURL: URL(string: "http://old.invalid:8788")!, token: nil, sessionKey: "k")
+        r.directFailed(old)
+        XCTAssertFalse(p.update(p.activeID, name: "Home", url: nil, token: nil))
+        XCTAssertEqual(r.directUp, false, "a rename keeps what the road knows")
+        XCTAssertTrue(p.update(p.activeID, name: nil, url: "http://192.168.1.20:8788", token: "t"))
+        XCTAssertNil(r.directUp, "the relay picked before the address existed is forgotten")
+        XCTAssertEqual(r.guess(.auto, paired: true), .direct)
+        r.directFailed(old)
+        XCTAssertTrue(p.update(p.activeID, name: nil, url: nil, token: "t2"), "a new token")
+        XCTAssertNil(r.directUp)
+        r.directFailed(old)
+        let other = p.addDirect(name: "Lab", url: "https://lab.test")
+        XCTAssertEqual(p.activeID, other.id)
+        XCTAssertNil(r.directUp, "another profile: another address")
+    }
+
     func testABrokenStoreFallsBackToMigration() {
         store.saved = BridgeProfileList(profiles: [], active: UUID())
         let p = BridgeProfiles(store: store, defaults: defaults, link: makeLink())

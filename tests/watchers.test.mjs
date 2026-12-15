@@ -109,7 +109,7 @@ const cli = (port, ...a) => new Promise(resolve => {
 
 test("bridge: --service-beat stores a beat; GET /v1/watchers serves it with its state; a web page's and the board's POST are refused", async t => {
   const B = await bridge(t);
-  assert.deepEqual((await raw(B.port, "GET", "/v1/watchers")).json.watchers.map(w => [w.id, w.state]), [["ci", "off"], ["issues", "off"], ["minutes", "off"], ["relay", "off"], ["disk", "new"], ["worktrees", "new"]], "no beat yet: the bridge's own watchers, off (disk is on by default; minutes and relay only once set up)");
+  assert.deepEqual((await raw(B.port, "GET", "/v1/watchers")).json.watchers.map(w => [w.id, w.state]), [["ci", "off"], ["issues", "off"], ["changes", "off"], ["minutes", "off"], ["relay", "off"], ["disk", "new"], ["worktrees", "new"]], "no beat yet: the bridge's own watchers, off (disk is on by default; minutes and relay only once set up)");
   const a = await cli(B.port, "--service-beat", "ci-watch", "--label", "CI failures", "--every", "300");
   assert.equal(a.code, 0, a.out); assert.match(a.out, /watcher ci-watch: ok, next due in 5 min/);
   const e = await cli(B.port, "--service-beat", "live-merge", "--label", "Live merger", "--error", "<b>$(whoami)</b> secret-ish");
@@ -128,14 +128,14 @@ test("bridge: --service-beat stores a beat; GET /v1/watchers serves it with its 
   assert.equal((await raw(B.port, "POST", "/v1/watchers", {"x-board-key": key, "sec-fetch-site": "same-origin", origin: "http://127.0.0.1:" + B.port}, {id: "x", label: "X"})).status, 403);
   const bad = await raw(B.port, "POST", "/v1/watchers", {}, {id: "x", label: "X", everySec: 1});
   assert.equal(bad.status, 400); assert.match(bad.json.error.message, /every is/);
-  assert.equal((await raw(B.port, "GET", "/v1/watchers")).json.watchers.length, 8, "a refused beat changes nothing (6 of the bridge's own, 2 beats)");
+  assert.equal((await raw(B.port, "GET", "/v1/watchers")).json.watchers.length, WATCHER_TABLE.length + 2, "a refused beat changes nothing (WATCHER_TABLE.length of the bridge's own, 2 beats)");
   const m = await cli(B.port, "--service-beat", "x");
   assert.equal(m.code, 2); assert.match(m.out, /needs the watcher's id and --label/);
 });
 
 // ---------------------------------------------------------------- phase 3: the bridge runs the watchers (to-do #483)
 import {EventEmitter} from "node:events";
-import {watcherScheduler, watchersConfigLoad, watchersConfigPatch, watchersViewAll, watcherSettingsView, WATCHER_FAILS_ROW, WATCHER_KILL_GRACE_MS} from "../bridge/watchers.mjs";
+import {watcherScheduler, watchersConfigLoad, watchersConfigPatch, watchersViewAll, watcherSettingsView, WATCHER_FAILS_ROW, WATCHER_KILL_GRACE_MS, WATCHER_TABLE} from "../bridge/watchers.mjs";
 
 // A fake world: a clock, children that exit when told, kill() that records its calls, timers fired by hand.
 function world(t, cfg = {ci: {on: true, owners: ["me"]}, minutes: {on: false}, disk: {on: false}, worktrees: {on: false}}) {
@@ -215,9 +215,38 @@ test("scheduler: a bridge restart neither runs a watcher twice nor early: a pass
   w2.start();
   assert.deepEqual(w.kills, [[c.pid, 0], [-c.pid, "SIGKILL"]], "the old pass's group is stopped");
   const e = watchersLoad(path.join(w.dir, "watchers-state.json")).watchers;
-  assert.deepEqual([e.ci.error, e.ci.nextAt, e.ci.pid], ["stopped by a bridge restart", T + 1000 + 60000, undefined]);
+  assert.deepEqual([e.ci.error, e.ci.fails, e.ci.nextAt, e.ci.pid, e.ci.interruptedAt], [undefined, undefined, T + 1000 + 60000, undefined, T + 1000], "interrupted, not failed (msg #681)");
+  assert.equal(watchersViewAll(watchersLoad(path.join(w.dir, "watchers-state.json")), watchersConfigLoad(w.dir), T + 2000).watchers.find(x => x.id === "ci").state, "new", "not failing on the board");
   assert.equal(e.issues.nextAt, T + 1000 + 60000, "the second watcher staggered a minute on");
   assert.equal(w2.tick(), null, "nothing runs at once");
+});
+
+test("scheduler: a pass killed by a restart is interrupted, never a failure: no error, no backoff, no fail counted; an old restart error is undone (msg #681)", t => {
+  const w = world(t);
+  // a good pass, then a failed one (fails 1), then a pass the bridge stop takes
+  w.s.runNow("ci"); w.at(T + 1000); w.kids[0].finish(0);
+  w.s.runNow("ci"); w.at(T + 2000); w.kids[1].finish(1, "boom");
+  w.s.runNow("ci"); const c = w.kids[2];
+  w.s.stop();
+  assert.deepEqual(w.kills.at(-1), [-c.pid, "SIGTERM"]);
+  c.finish(null); // its exit after the stop is not read as a failed pass
+  let e = w.state().ci;
+  assert.deepEqual([e.error, e.fails, e.at, e.pid], ["boom", 1, T + 2000, c.pid], "the last finished pass stands; the pid stays for the next start");
+  w.at(T + 5000);
+  const w2 = watcherScheduler({stateFile: path.join(w.dir, "watchers-state.json"), configDir: w.dir, toolsDir: "/tools", spawn: () => { throw new Error("must not run"); }, kill: () => { throw Object.assign(new Error("ESRCH"), {code: "ESRCH"}); }, now: () => T + 5000});
+  w2.start();
+  e = w.state().ci;
+  assert.deepEqual([e.error, e.fails, e.nextAt, e.pid, e.interruptedAt], ["boom", 1, T + 5000 + 60000, undefined, T + 5000], "no fail counted for the interrupted pass; run again a minute on");
+  // an older bridge's record: the restart counted as a failure
+  const box = watchersLoad(path.join(w.dir, "watchers-state.json"));
+  box.watchers.ci = {...box.watchers.ci, error: "stopped by a bridge restart", fails: 1, nextAt: T + 99 * MIN};
+  watchersSave(path.join(w.dir, "watchers-state.json"), box);
+  w2.start();
+  e = w.state().ci;
+  assert.deepEqual([e.error, e.fails, e.nextAt], [undefined, undefined, T + 5000 + 60000], "undone: no error, no fail, no backoff");
+  // the next pass ends well: interruptedAt goes
+  w.s.runNow("ci"); w.kids.at(-1).finish(0);
+  assert.equal(w.state().ci.interruptedAt, undefined);
 });
 
 test("scheduler: Run now starts at once, or queues behind the running one; issues gets watchers.json", t => {
@@ -250,7 +279,7 @@ test("config: watchers.json is checked; a change is merged and refused when bad;
   watcherBeat(box, {id: "nightly", label: "Nightly"}, T);
   assert.throws(() => watcherBeat(box, {id: "ci", label: "x"}, T), /the bridge runs itself/);
   const v = watchersViewAll(box, watchersConfigLoad(dir), T + MIN, {running: "ci"});
-  assert.deepEqual(v.watchers.map(w => [w.id, w.state]), [["ci", "running"], ["issues", "off"], ["minutes", "new"], ["relay", "off"], ["disk", "new"], ["worktrees", "new"], ["nightly", "ok"]], "the old ci-watch beat is hidden while the bridge runs CI");
+  assert.deepEqual(v.watchers.map(w => [w.id, w.state]), [["ci", "running"], ["issues", "off"], ["changes", "off"], ["minutes", "new"], ["relay", "off"], ["disk", "new"], ["worktrees", "new"], ["nightly", "ok"]], "the old ci-watch beat is hidden while the bridge runs CI");
   assert.deepEqual(watcherSettingsView(watchersConfigLoad(dir)).issues, {on: false, everySec: 300, sources: {github: 0, gitlab: 0, plans: 0, jira: true}}, "no Jira token path on the board");
 });
 
@@ -290,7 +319,7 @@ test("bridge: the Mac's board turns CI on and the bridge runs its pass with its 
   // Run now, failing this time: the error shows on the line
   writeFileSync(path.join(st, "fail"), "");
   const rn = await raw(port, "POST", "/v1/watchers/ci/run", board, {});
-  assert.equal(rn.status, 200, rn.text); assert.equal(rn.json.run.started, true);
+  assert.equal(rn.status, 200, rn.text); assert.ok(rn.json.run.started || rn.json.run.queued, rn.text); // queued when another watcher's pass (one on by default) is running: a loaded machine
   const failed = await until(async () => { const w = await get(); return w.state === "error" && w; });
   assert.equal(failed.error, "gh: HTTP 401"); assert.equal(failed.fails, 1);
   const s = await raw(port, "GET", "/v1/watchers?settings=1", board);

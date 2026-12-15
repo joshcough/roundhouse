@@ -12,6 +12,7 @@ module Bridge.Types.Watcher
   , RelaySettings
   , DiskSettings
   , WorktreesSettings
+  , ChangesSettings
   , GhLine
   , decodeWatcher
   , decodeWatchers
@@ -94,6 +95,11 @@ type DiskSettings = { on :: Boolean, everySec :: Number, minFreePct :: Number, m
 -- | repos and roots: the folders it looks in beyond the live merger's registry.
 type WorktreesSettings = { on :: Boolean, everySec :: Number, dryRun :: Boolean, stuckDays :: Number, minIdleHours :: Number, repos :: Array String, roots :: Array String }
 
+-- | The Changes watcher (to-do #510): the Changes panel's poll, run by the bridge. forge: github | gitlab; review: the
+-- | review-requested list on; recentDays: yours merged or closed lately (0 = off); watch: repos whose open changes are all
+-- | listed; gitlabHost: a self-managed GitLab ("" = glab's default).
+type ChangesSettings = { on :: Boolean, everySec :: Number, forge :: String, review :: Boolean, recentDays :: Number, watch :: Array String, gitlabHost :: String }
+
 -- | Who `gh` is signed in as and the owners that login can see; or why it cannot be asked.
 type GhLine = { login :: Maybe String, owners :: Array String, error :: Maybe String }
 
@@ -106,6 +112,7 @@ type WatchersPage =
   , relay :: Maybe RelaySettings
   , disk :: Maybe DiskSettings
   , worktrees :: Maybe WorktreesSettings
+  , changes :: Maybe ChangesSettings
   , gh :: Maybe GhLine
   , editable :: Boolean
   , bad :: Maybe String
@@ -131,5 +138,6 @@ decodeWatchersPage j = do
     relay = part "relay" <#> \c -> { on: boolOr false c "on", everySec: every c, threshold: numOr 80.0 c "threshold" }
     disk = part "disk" <#> \c -> { on: boolOr false c "on", everySec: every c, minFreePct: numOr 10.0 c "minFreePct", minFreeGB: numOr 20.0 c "minFreeGB" }
     worktrees = part "worktrees" <#> \c -> { on: boolOr false c "on", everySec: every c, dryRun: boolOr false c "dryRun", stuckDays: numOr 7.0 c "stuckDays", minIdleHours: numOr 2.0 c "minIdleHours", repos: strs c "repos", roots: strs c "roots" }
+    changes = part "changes" <#> \c -> { on: boolOr false c "on", everySec: every c, forge: strOr "github" c "forge", review: boolOr true c "review", recentDays: numOr 14.0 c "recentDays", watch: strs c "watch", gitlabHost: strOr "" c "gitlabHost" }
     gh = field o "gh" >>= obj <#> \g -> { login: str g "login", owners: strs g "owners", error: str g "error" }
-  pure { watchers: mapMaybe decodeWatcher (arr o "watchers"), ci, issues, minutes, relay, disk, worktrees, gh, editable: boolOr false o "editable", bad: str o "bad" }
+  pure { watchers: mapMaybe decodeWatcher (arr o "watchers"), ci, issues, minutes, relay, disk, worktrees, changes, gh, editable: boolOr false o "editable", bad: str o "bad" }

@@ -247,10 +247,10 @@ app by the owner's bundle id, so after a bundle id change open it by hand. It wr
 `App/Sources/Secrets.swift` only when that file is missing, and `build-mac.sh` makes it without one: delete it before
 the device build, or set the bridge URL in the app's Settings.
 
-### GitHub issues and CI failures as To do rows
+### GitHub issues, CI failures and pull requests
 
-These are **watchers**: the bridge runs them itself, on a schedule, with your `gh` login (no AI, no tokens, nothing to
-install or keep running). Run `gh auth login` once, then turn them on in the board: Settings, Watchers. See
+These are **watchers**: the bridge runs them itself, on a schedule, with your `gh` login (or `glab`'s, for GitLab pull
+requests in the Changes panel; no AI, no tokens, nothing to install or keep running). Run `gh auth login` once, then turn them on in the board: Settings, Watchers. See
 docs/setup.md, "Watchers".
 
 ### Your phone or iPad (Tailscale)

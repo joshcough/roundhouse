@@ -61,6 +61,9 @@ public final class BridgeRoad: @unchecked Sendable {
     private var last: BridgeConfig?
     private var inUse: Road?
     private var probing: Task<Bool, Never>?
+    /// The address the probe in flight is asking (a probe of another address is never waited on for this one).
+    private var probingKey: String?
+    private var probeID = UUID()
     private var watchers: [UUID: @Sendable (Road) -> Void] = [:]
     private var pathMonitor: NWPathMonitor?
     private var pathSeen: String?
@@ -124,6 +127,16 @@ public final class BridgeRoad: @unchecked Sendable {
         if let c { _ = startProbe(c) }
     }
 
+    /// The live profile's address or token changed, or another profile is live (BridgeProfiles calls it): everything
+    /// known about the old address goes, so the next call probes the new one before it picks a road and a relay picked
+    /// before the address existed is not kept. A probe of the old address still in flight is no longer waited on, and its
+    /// answer, when it comes, says nothing about the new one.
+    public func addressChanged() {
+        lock.lock()
+        up = nil; at = nil; base = nil; last = nil; probing = nil; probingKey = nil; probeID = UUID()
+        lock.unlock()
+    }
+
     /// Re-probe whenever the network changes (never on the first report). Once per process; the app's install calls it.
     public func watchNetwork() {
         lock.lock(); defer { lock.unlock() }
@@ -141,7 +154,11 @@ public final class BridgeRoad: @unchecked Sendable {
 
     private func mark(_ ok: Bool, _ config: BridgeConfig) {
         lock.lock()
-        base = config.baseURL.absoluteString; last = config; up = ok; at = now()
+        let key = config.baseURL.absoluteString
+        // a late answer about an address the app no longer uses (a call or probe started before the address changed)
+        // says nothing about the one it uses now
+        if let b = base, b != key { lock.unlock(); return }
+        base = key; last = config; up = ok; at = now()
         lock.unlock()
         use(ok ? .direct : .relay)
     }
@@ -157,16 +174,21 @@ public final class BridgeRoad: @unchecked Sendable {
 
     private func startProbe(_ config: BridgeConfig) -> Task<Bool, Never> {
         lock.lock(); defer { lock.unlock() }
-        if let p = probing { return p }
-        let probe = self.probe, timeout = probeTimeout
+        let key = config.baseURL.absoluteString
+        if let p = probing, probingKey == key { return p }   // one probe per address: never another address's answer
+        let probe = self.probe, timeout = probeTimeout, id = UUID()
         let t = Task<Bool, Never> { [weak self] in
             let ok = await probe(config, timeout)
             guard let self else { return ok }
-            self.lock.withLock { self.probing = nil }
-            self.mark(ok, config)
+            let mine = self.lock.withLock { () -> Bool in
+                guard self.probeID == id else { return false }   // forgotten (addressChanged) or replaced meanwhile
+                self.probing = nil; self.probingKey = nil
+                return true
+            }
+            if mine { self.mark(ok, config) }
             return ok
         }
-        probing = t
+        probing = t; probingKey = key; probeID = id
         return t
     }
 

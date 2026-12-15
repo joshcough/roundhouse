@@ -37,7 +37,7 @@ import Utils.Time (secondsAgo)
 type Source = { text :: String, setUp :: Boolean, stale :: Boolean }
 
 notSetUp :: String
-notSetUp = "Not set up: no poll writes here. Start one: claude-skills tools/install-changes-poll.sh (GitHub, gh login), or a poll: line under ## Changes in coordinator.md."
+notSetUp = "Not set up: nothing writes here yet. Turn on Settings > Watchers > Changes (GitHub or GitLab)."
 
 staleMs :: Number
 staleMs = 40.0 * 60.0 * 1000.0

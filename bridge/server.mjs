@@ -388,9 +388,9 @@ import {resultHashes, handoffWho} from "../tools/report-result.mjs";
 import {selfAgentId} from "../tools/self-agent.mjs";
 import {DEFAULT_APP, DEFAULT_APPS, currentApp} from "../tools/apps.mjs";
 import {migrateState, TOKEN_SERVICE, LEGACY_TOKEN_SERVICE, sayOnce} from "../tools/legacy.mjs";
-import {resolveOrExit, configDir, LEGACY_PORT} from "../tools/bridge-target.mjs";
+import {resolveOrExit, resolveBridge, configDir, LEGACY_PORT} from "../tools/bridge-target.mjs";
 import {jiraLoad, jiraSave, jiraSync, jiraView, jiraText, JIRA_BODY_MAX} from "./jira.mjs";
-import {watchersLoad, watchersSave, watcherBeat, watcherBeatText, WATCHERS_BODY_MAX, watchersViewAll, watchersConfigLoad, watchersConfigPatch, watcherSettingsView, watcherScheduler, WATCHER_TABLE, WATCHERS_CONFIG_BODY_MAX} from "./watchers.mjs";
+import {changesMigrateFind, watchersLoad, watchersSave, watcherBeat, watcherBeatText, WATCHERS_BODY_MAX, watchersViewAll, watchersConfigLoad, watchersConfigPatch, watcherSettingsView, watcherScheduler, WATCHER_TABLE, WATCHERS_CONFIG_BODY_MAX} from "./watchers.mjs";
 import {aiText, replyWho, withErrorCode, shownText, APP_TAG_RE, noticesOf, noticeClock} from "./served.mjs";
 const stampNotices = noticeClock(); // /v1/status `notices` (to-do #309): when each was first served
 import {changesLoad, changesSave, changesUpsertMany, changesRemove, changesNames, changesPrune, changesView, changesText, changesFilters, changesFiltersPatch, changesFiltersDryRun, changeFilterMatch, changesSweep, changesHiddenSet, changesHiddenCount, changesRestore, changesSweptExpire, changeRef, CHANGE_FILTER_DEFAULTS, CHANGE_AGENT_PIN_MS} from "./changes.mjs";
@@ -403,7 +403,7 @@ import {boardSessionRouteOk} from "./board.mjs"; // Compact's route (to-do #516)
 import {CF_FILE, cfCredentials, cfUsage} from "./cfusage.mjs";
 import {peerConfig, peerWrite, peerDrain, peerLabel, hourLimit, PEER_TEXT_MAX, PEER_PER_HOUR, PEER_POLL_MS} from "./peer.mjs";
 import {USER_REF, cap} from "./user-name.mjs";
-import {agentsLoad, agentsSave, agentsApply, agentsAuto, agentsView, agentsRequest, agentsSweep, agentsFinishedPage, agentsArchiveRead, agentsAsk, agentsSeen, agentsShown, agentsDirty, agentsDirtyStart, agentsDirtyStop, agentsDirtyRepos, agentsDirtyNeeds, agentsFind, agentsDupHint, agentsSettleChanges, agentsWorktreeCleanup, agentsChangeOwners, agentsReconcile, agentsReconcileNeeds, agentsJobsCleanup, agentTranscriptEnd, claudeDirs, agentsWrongDetail, agentsWrongClose, agentsPromptNotes, agentsStalls, stallLine, worktreeCommitAt, AGENT_STALL_PROMPT_MS, AGENT_STALL_SILENT_MS, agentsLabelOf, agentReportLinks, AGENT_PROMPT_NOTE_MS, PROMPT_WHY, REFUSED_WHY, AGENT_SHIP_STATES, AGENT_FINISHED_STATES, finishTime} from "./agents.mjs";
+import {agentYoungMsSet, agentYoungMs, agentsYoungDue, agentsLoad, agentsSave, agentsApply, agentsAuto, agentsView, agentsRequest, agentsSweep, agentsFinishedPage, agentsArchiveRead, agentsAsk, agentsSeen, agentsShown, agentsDirty, agentsDirtyStart, agentsDirtyStop, agentsDirtyRepos, agentsDirtyNeeds, agentsFind, agentsDupHint, agentsSettleChanges, agentsWorktreeCleanup, agentsChangeOwners, agentsReconcile, agentsReconcileNeeds, agentsJobsCleanup, agentTranscriptEnd, claudeDirs, agentsWrongDetail, agentsWrongClose, agentsPromptNotes, agentsStalls, stallLine, worktreeCommitAt, AGENT_STALL_PROMPT_MS, AGENT_STALL_SILENT_MS, agentsLabelOf, agentReportLinks, AGENT_PROMPT_NOTE_MS, PROMPT_WHY, REFUSED_WHY, AGENT_SHIP_STATES, AGENT_FINISHED_STATES, finishTime} from "./agents.mjs";
 
 function flag(argv, name, dflt) { const i = argv.indexOf(name); return i >= 0 && argv[i + 1] !== undefined ? argv[i + 1] : dflt; }
 function has(argv, name) { return argv.includes(name); }
@@ -826,10 +826,11 @@ export function changeArgs(argv, cmd) {
   return {method: "POST", path: "/v1/changes", body};
 }
 // --change-filters --json (the poll's read each round): the effective filters and the ids the bridge stores. A bridge that
-// serves no filters (no rows, none set) answers the defaults.
+// serves no filters (no rows, none set) answers the defaults. bridgeRuns: the bridge runs the Changes watcher itself (to-do
+// #510), so a poll started by hand or by an old launch agent skips its round.
 export function filtersForPoll(j) {
   const f = j && j.filters ? j.filters : CHANGE_FILTER_DEFAULTS;
-  return {ignoreRepos: [...(f.ignoreRepos || [])], maxAgeDays: f.maxAgeDays == null ? CHANGE_FILTER_DEFAULTS.maxAgeDays : f.maxAgeDays, held: ((j && j.changes) || []).map(c => c.id)};
+  return {ignoreRepos: [...(f.ignoreRepos || [])], maxAgeDays: f.maxAgeDays == null ? CHANGE_FILTER_DEFAULTS.maxAgeDays : f.maxAgeDays, held: ((j && j.changes) || []).map(c => c.id), ...(j && j.polledBy === "bridge" ? {bridgeRuns: true} : {})};
 }
 export function filtersText(j) {
   const f = filtersForPoll(j), h = (j && j.hidden) || {}, kept = ((j && j.changes) || []).filter(c => c.pin);
@@ -1222,6 +1223,7 @@ function parseOpts(argv, profile) {
   // (what the board's or the app's Bridge settings saved), else the launch agent's env, else off.
   const SETTINGS = resolveSettings({flags: flagValues(argv), file: readSettingsFile(path.join(STATE_DIR, SETTINGS_FILE)).values, env: process.env});
   const MAC_CONFIRM = SETTINGS.macConfirm.value;
+  const AGENT_SHOW_AFTER = SETTINGS.agentShowAfter.value; // seconds a new automatic agent row stays unlisted (to-do #517)
   // A native Mac notification when an agent finishes and no board tab will show it (bridge/notify.mjs): --mac-notify
   // on|off, else BRIDGE_MAC_NOTIFY, else profile.macNotify, else on (on a Mac). A value it does not know: the default.
   const notifyRaw = [flag(argv, "--mac-notify", ""), process.env.BRIDGE_MAC_NOTIFY, profile.macNotify].map(notifySetting).find(v => v != null);
@@ -1239,7 +1241,7 @@ function parseOpts(argv, profile) {
   // ...and on, whatever the profile, when the app works through the relay (to-do #402): a Mac that sleeps while he is
   // out cannot answer from any network. An explicit off (flag, env, profile) still wins.
   const AWAKE = awakeRaw === "on" ? "on" : awakeRaw ? "off" : (hookProfile === "home" || (PHONE_RELAY && PHONE_RELAY_BOARD)) && process.platform === "darwin" ? "on" : "off";
-  return {SETTING_FLAGS: flagValues(argv), PHONE_RELAY, PHONE_RELAY_URL, PHONE_RELAY_BOARD, PORT, HOST, TOKEN, REPO, JOBS_DIR, KEEP_MS, STATE_DIR, CLAUDE_MODE, CLAUDE_BIN, CLAUDE_DEFAULT_MODEL, COMPACT_AT, upstreams, WEB, WEB_NOTE, HOSTS, CLAUDE_NOTE, BOARD, BOARD_NOTE, AWAKE, MAC_CONFIRM, MAC_NOTIFY, ROTATE_BOARD_KEY};
+  return {SETTING_FLAGS: flagValues(argv), PHONE_RELAY, PHONE_RELAY_URL, PHONE_RELAY_BOARD, PORT, HOST, TOKEN, REPO, JOBS_DIR, KEEP_MS, STATE_DIR, CLAUDE_MODE, CLAUDE_BIN, CLAUDE_DEFAULT_MODEL, COMPACT_AT, upstreams, WEB, WEB_NOTE, HOSTS, CLAUDE_NOTE, BOARD, BOARD_NOTE, AWAKE, MAC_CONFIRM, AGENT_SHOW_AFTER, MAC_NOTIFY, ROTATE_BOARD_KEY};
 }
 
 // startBridge(opts, profile): builds and starts the HTTP server. Returns
@@ -1261,6 +1263,7 @@ const BOARD_KEY_AT = BOARD_ON ? boardKeyAt(path.join(STATE_DIR, "board-key"), {r
 const BOARD_KEY = BOARD_KEY_AT.key, BOARD_DIR = new URL("./board/", import.meta.url).pathname, boardBuild = buildReader(path.join(new URL("./board/", import.meta.url).pathname, "SOURCE"), fs), boardSendOk = rateGate(), boardTickOk = rateGate(BOARD_TICKS_PER_MIN), boardAnswerOk = rateGate(BOARD_ANSWERS_PER_MIN), boardReactOk = rateGate(BOARD_REACTS_PER_MIN), boardShotOk = rateGate(BOARD_SHOTS_PER_MIN), inboxReactOk = rateGate(INBOX_REACTS_PER_MIN);
 // Board approvals (bridge/macconfirm.mjs): permission and blocked cards are decidable with no tailnet listener, and the
 // board's Allow counts only after the bridge's own Mac dialog. Needs the board on. One dialog at a time.
+agentYoungMsSet((opts.AGENT_SHOW_AFTER ?? 10) * 1000); // "Show new agents and jobs after" (to-do #517): live, bridgeSettingsSave sets it again
 let MAC_CONFIRM = !!opts.MAC_CONFIRM && BOARD_ON; // let: the board's or the app's Bridge settings change it live (bridgeSettingsSave)
 const CONFIRM_RUNNER = process.env.BRIDGE_MAC_CONFIRM_RUNNER || "", confirmOk = rateGate(CONFIRMS_PER_MIN);
 let confirmOpen = null; // the ask id whose dialog is on screen
@@ -1305,6 +1308,21 @@ function saveAgents(box) {
   agentsSave(AGENTS_FILE, box);
   try { const r = notifyChanges(notifySeen, [...(box.agents || []), ...(box.young || []).filter(a => a.state === "failed")]); notifySeen = r.seen; for (const a of r.fire) notice(agentNotice(a)); } catch (err) { console.error("notify: " + err.message); }
   queueSoon(); // a worker that just left the Work column may free a slot (QUEUE READY)
+  youngSoon(box);
+}
+// A young row is listed when its young time is up (to-do #517), not at the next minute's sweep: one timer, set for the
+// earliest row due, sweeps and saves then (the save sets the next one).
+let youngTimer = null, youngAt = 0;
+function youngSoon(box) {
+  const due = agentsYoungDue(box);
+  if (due === null || (youngTimer && youngAt <= due)) return;
+  if (youngTimer) clearTimeout(youngTimer);
+  youngAt = due;
+  youngTimer = setTimeout(() => {
+    youngTimer = null;
+    try { const b = agentsLoad(AGENTS_FILE); if (agentsSweep(b)) saveAgents(b); else youngSoon(b); } catch (err) { console.error("agents young: " + err.message); }
+  }, Math.max(0, due - Date.now()) + 50);
+  youngTimer.unref();
 }
 let queueTimer = null; // QUEUE READY (bridge/queue.mjs): one check shortly after agents.json changes, after the request's own to-do settle
 function queueSoon() { if (queueTimer) return; queueTimer = setTimeout(() => { queueTimer = null; queueReadyCheck(null); }, envMs("BRIDGE_QUEUE_SOON_MS", 1500)); queueTimer.unref(); }
@@ -2159,7 +2177,19 @@ const watcherEnv = () => {
 // The row watchers (Actions minutes, relay usage, disk space; to-do #485): "configured" defaults read the bridge's own
 // setup (the phone relay on); the relay watcher gets the relay's count in its environment; their rows are filed, updated
 // and ticked here (onRows), For You, each with its watcher's words.
-const watchersCtx = () => ({relay: !!opts.PHONE_RELAY});
+// The Changes watcher (to-do #510): the first read of a watchers.json with no "changes" part takes over the old Changes
+// poll that fills this bridge, once (bridge/watchers.mjs changesMigrateFind; looked for once per bridge start).
+// BRIDGE_WATCHERS_LAUNCH_AGENTS: the tests' launch agents folder.
+let changesFound;
+const changesFrom = () => {
+  if (changesFound !== undefined) return changesFound;
+  let own = false; try { const t = resolveBridge({need: []}); own = t.port === PORT || (!!t.stateDir && path.resolve(t.stateDir) === path.resolve(STATE_DIR)); } catch { own = false; }
+  try { changesFound = changesMigrateFind({agentsDir: process.env.BRIDGE_WATCHERS_LAUNCH_AGENTS || path.join(os.homedir(), "Library", "LaunchAgents"), home: os.homedir(), port: PORT, stateDir: STATE_DIR, profileDir: env => configDir({env}), ownConfigDir: configDir(), ownIsThis: own}); } catch { changesFound = null; }
+  if (changesFound) console.log("watcher changes: took over the Changes poll's settings from " + changesFound.from);
+  return changesFound;
+};
+const watchersCtx = () => ({relay: !!opts.PHONE_RELAY, changesFrom});
+const changesWatcherOn = () => { try { return !!watchersConfigLoad(STATE_DIR, watchersCtx()).changes.on; } catch { return false; } };
 const watcherRowsNote = label => `Filed by the ${label} watcher (Settings > Watchers); it ticks itself when this is no longer true.`;
 const watchers = watcherScheduler({stateFile: WATCHERS_FILE, configDir: STATE_DIR, toolsDir: WATCHERS_TOOLS, env: watcherEnv(), spawn, kill: (pid, sig) => process.kill(pid, sig), log: m => console.log(m),
   configCtx: watchersCtx,
@@ -2445,9 +2475,9 @@ setInterval(() => {
 // ---- bridge settings and restart (bridge/settings.mjs, to-do #290). GET /v1/bridge/settings: the keyed board and the
 // app's board (the paired phone's rpc included). Saving and restarting: the Mac's keyed board, or the paired phone with
 // an "admin" envelope its approve key signed (Face ID, as an Allow; bridge/phonerelay.mjs adminCheck), never an rpc.
-// A live setting (macConfirm) applies at once; the rest are read at start (the answer says restartNeeded).
+// A live setting (macConfirm, agentShowAfter) applies at once; the rest are read at start (the answer says restartNeeded).
 const SETTINGS_PATH = path.join(STATE_DIR, SETTINGS_FILE), SETTING_FLAGS = opts.SETTING_FLAGS || {};
-const SETTINGS_RUNNING = {phoneRelay: !!opts.PHONE_RELAY, phoneRelayBoard: !!opts.PHONE_RELAY_BOARD, phoneRelayUrl: String(opts.PHONE_RELAY_URL || ""), macConfirm: !!opts.MAC_CONFIRM};
+const SETTINGS_RUNNING = {phoneRelay: !!opts.PHONE_RELAY, phoneRelayBoard: !!opts.PHONE_RELAY_BOARD, phoneRelayUrl: String(opts.PHONE_RELAY_URL || ""), macConfirm: !!opts.MAC_CONFIRM, get agentShowAfter() { return agentYoungMs() / 1000; }}; // live: what it is now (to-do #517)
 const SUPERVISOR = supervisor();
 for (const n of readSettingsFile(SETTINGS_PATH).notes) console.error("settings: " + n);
 const settingsSaveOk = rateGate(20), restartOk = rateGate(3);
@@ -2483,6 +2513,11 @@ function bridgeSettingsSave(change, who) {
     const was = MAC_CONFIRM;
     MAC_CONFIRM = !!now.macConfirm.value && BOARD_ON;
     if (was !== MAC_CONFIRM) console.log("decisions: Mac-confirmed board approvals " + (MAC_CONFIRM ? "on" : "off") + " (settings)");
+  }
+  if (now.agentShowAfter.value * 1000 !== agentYoungMs()) { // live (to-do #517)
+    agentYoungMsSet(now.agentShowAfter.value * 1000);
+    console.log(`agents: new rows shown after ${now.agentShowAfter.value} s (settings)`);
+    try { const b = agentsLoad(AGENTS_FILE); if (agentsSweep(b)) saveAgents(b); else youngSoon(b); } catch (err) { console.error("agents young: " + err.message); }
   }
   return {status: 200, body: {...bridgeSettingsRead(), changed: r.changed}};
 }
@@ -3827,7 +3862,7 @@ const server = http.createServer(async (req, res) => {
     return json(res, 200, changesView(box, null, {waited, agentHolds: changeAgentHolds()}));
   }
   if (url.pathname === "/v1/changes") { // the Changes panel (#1977): GET ?since=last from the apps; POST (one row, {changes: [rows]} or {names}) only from this Mac
-    if (req.method === "GET") { const box = changesLoad(CHANGES_FILE); return json(res, 200, changesView(box || {last: changesHint.last, changes: []}, url.searchParams.get("since"), {...(box && changesAnyFiltered(box) ? {waited: changesWaited(), agentHolds: changeAgentHolds()} : {})})); } // the to-dos are read only when some row matches a filter
+    if (req.method === "GET") { const box = changesLoad(CHANGES_FILE); return json(res, 200, {...changesView(box || {last: changesHint.last, changes: []}, url.searchParams.get("since"), {...(box && changesAnyFiltered(box) ? {waited: changesWaited(), agentHolds: changeAgentHolds()} : {})}), ...(changesWatcherOn() ? {polledBy: "bridge"} : {})}); } // the to-dos are read only when some row matches a filter; polledBy: the bridge runs the Changes watcher (a poll of its own steps aside)
     if (req.method === "POST") {
       const why = localCallerError(req);
       if (why) { console.log(`change refused (${why[0]}): ${why[1]}`); return json(res, why[0], {error: {message: why[1]}}); }
@@ -4359,7 +4394,7 @@ const server = http.createServer(async (req, res) => {
     const pid = +b.pid > 0 ? +b.pid : (aiHook && aiHook.session === id ? aiHook.pid : 0);
     if (b.agent && aiHook && aiHook.session === id) aiHook.pid = pid || aiHook.pid; // a subagent's hook: the process lives, but the main thread's last hook stays what it was
     else if (!b.agent) aiHook = {at: Date.now(), event: String(b.event || "").slice(0, 40), session: id, pid};
-    return json(res, 200, {ok: true, aiState: aiStateOf(), aiText: aiText(aiStateOf()), pending: pendingRows().length}); // pending: rows the ear has not handed over for 60 s (B.2)
+    return json(res, 200, {ok: true, aiState: aiStateOf(), aiText: aiText(aiStateOf()), pending: pendingRows().length, earParked: earParked()}); // earParked: the ear reminder's proof of a live watcher; pending: rows the ear has not handed over for 60 s (B.2)
   }
   if (url.pathname === "/v1/ai-session/owed" && req.method === "GET") { // the Stop guard and the compaction note (#1753): owed rows, each shown once (?show=12,13 stamps the ones the hook printed)
     const why = localCallerError(req);

@@ -69,7 +69,7 @@ export const COMMANDS = {
   "--agent-ship": {pos: [ID(), {name: "pending|installed|none", required: true, need: "--agent-ship needs pending, installed or none: --agent-ship <id> installed \"iPad + iPhone\""}, {name: "where"}], flags: {}},
   "--agent-progress": {pos: [ID(), {name: "done", type: "int", required: true, need: PROGRESS_NEED}, {name: "total", type: "int", need: PROGRESS_NEED}, {name: "last item"}], flags: {"--unit": V({arg: "word"})}},
   "--agent-steps": {selfId: true, pos: [ID("id|worktree"), {name: "step", required: true, rest: true, need: "--agent-steps needs the steps: --agent-steps <id> \"Write the parser\" \"Add tests\" (none clears them)"}], flags: {"--self": B}},
-  "--agent-step": {selfId: true, pos: [ID("id|worktree"), {name: "n", type: "int", required: true, need: "--agent-step needs the step's number: --agent-step <id> 2 [--undo] (or --agent-step --self 2 from the worktree)"}], flags: {"--undo": B, "--self": B}},
+  "--agent-step": {selfId: true, pos: [ID("id|worktree"), {name: "n", type: "int", required: true, need: "--agent-step needs the step's number: --agent-step <id> 2 [--undo] (or --agent-step --self 2 in a worker's own Bash)"}], flags: {"--undo": B, "--self": B}},
   "--agent-image": {pos: [ID("row id"), {name: "png|jpg", required: true, rest: true, need: "--agent-image needs a picture: --agent-image <row id> shot.png"}], flags: {}},
   "--agent-update": {pos: [ID()], flags: AGENT_ROW},
   "--agent-link-change": {pos: [ID("row id"), {name: "change id|none", required: true, need: "--agent-link-change needs the change id: --agent-link-change <row id> <change id> (none clears it)"}], flags: {}},
@@ -104,7 +104,7 @@ export const COMMANDS = {
   "--jira-sync-file": {pos: [{name: "path", required: true, need: "--jira-sync-file needs a file: --jira-sync-file lists.json"}], flags: {}},
   "--jira-clear": {pos: [], flags: {}},
   // Watchers (bridge/watchers.mjs, to-do #480): a job that runs on a schedule reports the end of each pass
-  "--service-beat": {pos: [{name: "id", required: true, need: BEAT_NEED}], flags: {"--label": V({arg: "words", required: true, need: BEAT_NEED}), "--every": V({arg: "seconds", int: true}), "--error": V({arg: "text"})}},
+  "--service-beat": {pos: [{name: "id", required: true, need: BEAT_NEED}], flags: {"--label": V({arg: "words", required: true, need: BEAT_NEED}), "--every": V({arg: "seconds", int: true}), "--error": V({arg: "text"}), "--checked": V({arg: "words"}), "--found": V({arg: "words"}), "--actions-json": V({arg: "json"})}},
   // no bridge request of their own: the terminal board (termboard.mjs) and feedback as a GitHub issue (feedback.mjs)
   "--board": {pos: [], flags: {"--once": B}},
   "--feedback": {pos: [{name: "text", required: true}], flags: {"--area": V({arg: "area"}), "--title": V({arg: "title"}), "--state-dir": V({arg: "dir"})}},
@@ -187,7 +187,7 @@ export function cliParse(argv) {
     if (got.has(name) && !f.repeat) fail(name + " given twice", cmd);
     got.set(name, [...(got.get(name) || []), v]);
   }
-  if (spec.selfId && got.has("--self")) list.unshift("."); // --agent-step --self <n> (to-do #400): the row whose worktree holds this folder
+  if (spec.selfId && got.has("--self")) list.unshift("."); // --agent-step --self <n>: stands in for the id (the bridge finds the caller's own row: to-do #737)
   for (const [n, f] of Object.entries(flags)) if (f.required && !got.has(n)) fail(needText(f.need, cmd) || cmd + " needs " + n, cmd);
   const pos = {};
   spec.pos.forEach((p, k) => {

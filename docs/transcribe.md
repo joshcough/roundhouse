@@ -7,6 +7,18 @@ Silero voice detection, running on the Mac that runs the bridge. Code: `bridge/a
 **Privacy:** the voice goes only to your own Mac, over the same tailnet/token gate as every other bridge route.
 Nothing is sent anywhere else. Clips are not kept unless you turn that on (see below).
 
+## Which devices use it (#723)
+
+Every app's Speak button follows one rule, in the shared code (`DictationRefiner`, Roundhouse's `swift/` BridgeChat):
+
+- **iPhone or iPad:** the clip goes to the Mac whenever the bridge answers. Every app does this unless its host sets
+  `dictationUsesMac` to false (the default is true). Settings › "Use my Mac for dictation" turns it off.
+- **On a Mac** (native, Catalyst, or an iPad app "Designed for iPad"): never. Nothing is recorded or uploaded, and the
+  setting is hidden. Dictation on the Mac goes through Superwhisper or Apple's own.
+- **Mac asleep, unreachable, slow or failing:** Apple's text stays, silently. There is no dialog and no line.
+
+Tests: `DictationRefineTests` (iPad, on a Mac, unreachable, hung) and `BoardNativeTests`.
+
 ## Install (optional)
 
 ```

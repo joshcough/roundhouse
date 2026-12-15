@@ -222,10 +222,11 @@ async function fakeBridge(t) {
 }
 const autos = srv => srv.requests.filter(r => r.path === "/v1/agents/auto").map(r => r.json);
 
+const TICK = "\nTick each step the moment you finish it: `node /a/bridge.mjs --agent-step --self <n>`\n"; // a brief with steps and no tick line is refused (msgs #761-#762)
 test("hook: the spawn carries the brief's To-do line (numbers only; prose is no line); a hand-back over 8 KB keeps its result block (bug 3)", async t => {
   const sb = sandbox(), srv = await fakeBridge(t), env = hookEnv(sb, {BRIDGE_URL: srv.url});
   const base = over => ({session_id: "sess-1", transcript_path: "/tmp/t.jsonl", cwd: sb.root + "/night-roll-guitar", permission_mode: "auto", ...over});
-  const spawnIt = async (prompt, id) => { await run(base({hook_event_name: "PreToolUse", tool_name: "Agent", tool_use_id: id, tool_input: {description: "Build the new feature", prompt, subagent_type: "general-purpose"}}), env); return autos(srv).find(b => b.toolUseId === id); };
+  const spawnIt = async (prompt, id) => { await run(base({hook_event_name: "PreToolUse", tool_name: "Agent", tool_use_id: id, tool_input: {description: "Build the new feature", prompt: prompt + TICK, subagent_type: "general-purpose"}}), env); return autos(srv).find(b => b.toolUseId === id); };
   assert.deepEqual((await spawnIt("Goal: x\nTo-do: #41, #42\nTests: y", "toolu_a")).todos, [41, 42]);
   assert.deepEqual((await spawnIt("Goal: x\n- todo: 7\n", "toolu_b")).todos, [7]);
   assert.deepEqual((await spawnIt("To-do: #66\nGoal: the line first, as the coordinator writes it\n", "toolu_d")).todos, [66], "#89: the first line");

@@ -47,6 +47,7 @@ module Component.AgentsHelpers
   , Times
   , times
   , stepLine
+  , stepMark
   , Fold
   , Entry
   , folds
@@ -400,6 +401,14 @@ times tz now a
 
 -- | The card's step line: the agent's own last words, with how long ago it said them when it set them by hand
 -- | ("On the last thing · set 1h 20m ago"), so a stale claim shows. An automatic step's age is the sentence's "last step".
+-- | A step's mark in the opened card's Steps list: ticked ✓ (green), never ticked on a finished row "not reported" (a warn
+-- | dash with the words, msgs #761-#762), else an open circle (still to do).
+stepMark :: forall r. { done :: Boolean, missed :: Boolean | r } -> { glyph :: String, label :: String, cls :: String }
+stepMark st
+  | st.done = { glyph: "✓", label: "done", cls: "done" }
+  | st.missed = { glyph: "–", label: "not reported", cls: "missed" }
+  | otherwise = { glyph: "○", label: "not done", cls: "" }
+
 stepLine :: Number -> Number -> Agent -> String -> String
 stepLine tz now a s = s <> maybe "" (\t -> " · set " <> atText tz now t) a.stepAt
 

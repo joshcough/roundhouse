@@ -17,7 +17,7 @@ import Bridge.Types.Todo (decodeTodosPage, handActions, isBlocked)
 import Bridge.Types.Watcher (decodeWatchers)
 import Component.WatchersHelpers (watcherBit)
 import Bridge.Api (ApiError(..), answerOf)
-import Component.AgentsHelpers (clockFirst, icon, line)
+import Component.AgentsHelpers (clockFirst, icon, line, stepMark)
 import Data.Either (Either(..))
 import Data.String (Pattern(..), contains, trim)
 import Data.String.Common (joinWith)
@@ -151,8 +151,16 @@ spec = describe "the served-rows contract (tests/contract/served.json, from the 
       Nothing -> fail "the agents page did not decode"
       Just p -> do
         let want = list j [ "agents", "expect", "rows" ]
-        map (\a -> { id: a.id, steps: a.steps }) p.agents.items `shouldEqual` mapMaybe (\x -> obj x >>= \o -> { id: _, steps: mapMaybe (\s -> obj s >>= \st -> { text: _, done: fromMaybe false (bool st "done") } <$> str st "text") (arr o "steps") } <$> str o "id") want
+        map (\a -> { id: a.id, steps: a.steps }) p.agents.items `shouldEqual` mapMaybe (\x -> obj x >>= \o -> { id: _, steps: mapMaybe (\s -> obj s >>= \st -> { text: _, done: fromMaybe false (bool st "done"), missed: fromMaybe false (bool st "missed") } <$> str st "text") (arr o "steps") } <$> str o "id") want
         map (\a -> { id: a.id, bar: a.show.bar }) p.agents.items `shouldEqual` mapMaybe (\x -> obj x >>= \o -> { id: _, bar: field o "bar" >>= obj >>= \b -> { done: _, total: _, open: fromMaybe false (bool b "open") } <$> num b "done" <*> num b "total" } <$> str o "id") want
+  it "agents: a done row's never-ticked steps are marked not reported, never an empty circle (msgs #761-#762)" do
+    j <- load
+    case decodeAgentsPage (at j [ "agents", "served" ]) of
+      Nothing -> fail "the agents page did not decode"
+      Just p -> do
+        let marks id = map (\st -> (stepMark st).label) (maybe [] _.steps (find (\a -> a.id == id) p.agents.items))
+        marks "steps-missed" `shouldEqual` [ "done", "not reported", "not reported" ]
+        marks "steps" `shouldEqual` [ "done", "not done", "not done" ]
   it "agents: finishedAt and quietSince are the bridge's; a row with no state is unknown, never running" do
     j <- load
     case decodeAgentsPage (at j [ "agents", "served" ]) of

@@ -217,6 +217,7 @@ button.group { cursor: pointer; }
 .details ol.agent-steps li .tick { display: inline-block; width: 1.2em; color: var(--dim); }
 .details ol.agent-steps li.done { color: var(--dim); }
 .details ol.agent-steps li.done .tick { color: var(--ok); }
+.details ol.agent-steps li.missed .tick, .details ol.agent-steps li.missed .missed-tag { color: var(--warn); } /* done, never ticked: "not reported" (msgs #761-#762) */
 .row .meta .quiet { color: var(--warn); } /* quiet 15 min or more: the time a stale claim has been sitting */
 .icon { width: 16px; text-align: center; flex: none; }
 .tone-green { color: var(--ok); } .tone-orange { color: var(--warn); } .tone-red { color: var(--bad); }

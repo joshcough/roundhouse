@@ -1,4 +1,4 @@
-// bridge/transcribe.mjs — dictation on the Mac: Roundhouse uploads the clip it recorded, Whisper (whisper.cpp's
+// bridge/addons/dictation/addon.mjs — the Dictation add-on (docs/add-ons.md): dictation on the Mac: Roundhouse uploads the clip it recorded, Whisper (whisper.cpp's
 // whisper-server, large-v3-turbo + Silero VAD) answers the text (docs/transcribe.md).
 //
 // POST /v1/transcribe            body: one UTF-8 JSON line {words, apple, app, seconds}, "\n", then the audio (m4a or wav)
@@ -17,6 +17,9 @@
 // - The prompt is cut HERE (~600 chars, whole words, host words first): Whisper keeps the END of an over-long
 //   prompt, which would drop exactly the host's words. carry_initial_prompt keeps it past the first 30 s window.
 // - sweep(at) takes the clock as an argument so a test drives it without waiting.
+// - As an add-on (the default export, at the end): its data folder is <state>/transcribe, every BRIDGE_TRANSCRIBE_*
+//   knob still works, and "Clips kept for the bench" is a setting (BRIDGE_TRANSCRIBE_KEEP locks it). The model files
+//   and the engine are looked for at each use, so an install needs no bridge restart.
 import fs from "node:fs";
 import net from "node:net";
 import os from "node:os";
@@ -125,18 +128,26 @@ const sleep = ms => new Promise(r => setTimeout(r, ms));
 export function createTranscribe({dir, bin, model, vadModel, keep = 0, idleMs = IDLE_MS, timeoutMs = 0, startMs = START_MS, max = TRANSCRIBE_MAX, convert = AFCONVERT,
   noTaskpolicy = false, policy = null, script = null, queueMax = QUEUE_MAX, log = console.log, now = Date.now}) {
   dir = dir || path.join(os.homedir(), ".roundhouse-bridge", "transcribe");
-  if (!model) model = [MODEL_FILE, MODEL_Q5_FILE].map(f => path.join(dir, f)).find(f => fs.existsSync(f)) || path.join(dir, MODEL_FILE);
+  // Looked for at each use while nothing was given (an install after the bridge started is found without a restart);
+  // once found, the same one is kept.
+  const given = {model, bin};
+  const findModel = () => [MODEL_FILE, MODEL_Q5_FILE].map(f => path.join(dir, f)).find(f => fs.existsSync(f));
+  model = given.model || findModel() || path.join(dir, MODEL_FILE);
   if (!vadModel) vadModel = path.join(dir, VAD_FILE);
   if (bin === undefined) bin = findWhisperServer();
-  const engineName = /q5_0/.test(path.basename(model)) ? ENGINE + "-q5_0" : ENGINE;
-  keep = Math.max(0, Math.floor(Number(keep) || 0));
+  const refresh = () => { if (!given.model && !fs.existsSync(model)) model = findModel() || model; if (given.bin === undefined && !bin) bin = findWhisperServer(); };
+  const engineNameOf = () => /q5_0/.test(path.basename(model)) ? ENGINE + "-q5_0" : ENGINE;
+  // keep: a number, or a function read at each use (the add-on's setting, changed on the board without a restart)
+  const keepOf = typeof keep === "function" ? keep : () => keep;
+  const keepN = () => Math.max(0, Math.floor(Number(keepOf()) || 0));
   const tmpDir = path.join(dir, "tmp"), clipsDir = path.join(dir, "clips"), pendingDir = path.join(clipsDir, "pending"), serverFile = path.join(dir, "server.json");
   const private_ = d => { fs.mkdirSync(d, {recursive: true, mode: 0o700}); try { fs.chmodSync(d, 0o700); } catch (err) { /* not ours */ } };
   private_(dir);
   const writePrivate = (f, data) => { fs.writeFileSync(f, data, {mode: 0o600}); fs.chmodSync(f, 0o600); };
   const rm = f => { try { fs.unlinkSync(f); return true; } catch (err) { return false; } };
   const readJson = f => { try { return JSON.parse(fs.readFileSync(f, "utf8")); } catch (err) { return null; } };
-  const installed = () => !!(bin && model && vadModel && fs.existsSync(bin) && fs.existsSync(model) && fs.existsSync(vadModel) && (!script || fs.existsSync(script)));
+  const installed = () => { refresh(); return installedNow(); };
+  const installedNow = () => !!(bin && model && vadModel && fs.existsSync(bin) && fs.existsSync(model) && fs.existsSync(vadModel) && (!script || fs.existsSync(script)));
 
   // ---- the warm engine
   let eng = null; // {child, port, pgid, ready: Promise}
@@ -243,6 +254,7 @@ export function createTranscribe({dir, bin, model, vadModel, keep = 0, idleMs = 
     const got = slot();
     if (!got) return {status: 503, body: {error: {message: "busy"}}};
     await got;
+    const keep = keepN(), engineName = engineNameOf();
     const t0 = now(), id = clipId(t0);
     const input = path.join(tmpDir, id + "." + ext), wav = keep ? path.join(pendingDir, id + ".wav") : path.join(tmpDir, id + ".wav");
     let kept = false;
@@ -291,6 +303,7 @@ export function createTranscribe({dir, bin, model, vadModel, keep = 0, idleMs = 
 
   // Unsent clips go after 15 min; kept ones after 7 days, and only the newest `keep` stay. Leftover temp files go.
   function sweep(at = now()) {
+    const keep = keepN();
     let removed = 0;
     const del = f => { if (rm(f)) removed++; };
     const ls = d => { try { return fs.readdirSync(d); } catch (err) { return []; } };
@@ -316,7 +329,7 @@ export function createTranscribe({dir, bin, model, vadModel, keep = 0, idleMs = 
     return sweep();
   }
 
-  function statusField() { return {installed: installed(), warm: !!eng, busy: active, queued: waiting.length, keep}; }
+  function statusField() { return {installed: installed(), warm: !!eng, busy: active, queued: waiting.length, keep: keepN()}; }
 
   async function handle(req, res, url, ctx) {
     try { return await route(req, res, url, ctx); } catch (err) {
@@ -333,7 +346,7 @@ export function createTranscribe({dir, bin, model, vadModel, keep = 0, idleMs = 
     const [, id] = m;
     if (id) {
       if (!CLIP_RE.test(id)) { json(res, 400, {error: {message: "bad clip id"}}); return true; }
-      if (!keep) { json(res, 404, {error: {message: "this bridge keeps no clips"}}); return true; }
+      if (!keepN()) { json(res, 404, {error: {message: "this bridge keeps no clips"}}); return true; }
       let b; try { b = JSON.parse((await readBufferCapped(req, 256 * 1024)).toString("utf8") || "{}"); } catch (err) { json(res, err.code === 413 ? 413 : 400, {error: {message: err.code === 413 ? "too large" : "bad JSON"}}); return true; }
       const r = sent(id, b); json(res, r.status, r.body); return true;
     }
@@ -348,5 +361,18 @@ export function createTranscribe({dir, bin, model, vadModel, keep = 0, idleMs = 
     return true;
   }
 
-  return {handle, installed, statusField, sweep, startupCleanup, stop, transcribe, dir, engineName, paths: {bin, model, vadModel}};
+  return {handle, installed, statusField, sweep, startupCleanup, stop, transcribe, dir, get engineName() { return engineNameOf(); }, get paths() { refresh(); return {bin, model, vadModel}; }};
+}
+
+// The add-on (docs/add-ons.md). ctx.dataDir is <state>/transcribe (BRIDGE_TRANSCRIBE_DIR moves it: the manifest's
+// dataDirEnv). BRIDGE_TRANSCRIBE_BIN=node + BRIDGE_TRANSCRIBE_SCRIPT is the tests' fake engine.
+export default function create(ctx, env = process.env) {
+  const tr = createTranscribe({dir: ctx.dataDir, bin: env.BRIDGE_TRANSCRIBE_BIN === "node" ? process.execPath : env.BRIDGE_TRANSCRIBE_BIN || undefined,
+    script: env.BRIDGE_TRANSCRIBE_SCRIPT || null, model: env.BRIDGE_TRANSCRIBE_MODEL || undefined, vadModel: env.BRIDGE_TRANSCRIBE_VAD || undefined,
+    keep: () => ctx.settings().keep, idleMs: +env.BRIDGE_TRANSCRIBE_IDLE_MS || undefined, timeoutMs: +env.BRIDGE_TRANSCRIBE_TIMEOUT_MS || 0,
+    max: +env.BRIDGE_TRANSCRIBE_MAX || undefined, convert: env.BRIDGE_TRANSCRIBE_CONVERT || undefined, policy: env.BRIDGE_TRANSCRIBE_POLICY || null});
+  const asset = (id, label, f) => ({id, label, path: f || "", present: !!f && fs.existsSync(f)});
+  return {handle: tr.handle, startupCleanup: tr.startupCleanup, sweep: () => tr.sweep(), stop: tr.stop,
+    status() { const p = tr.paths; return {installed: tr.installed(), assets: [asset("engine", "Whisper engine", p.bin), asset("model", "Speech model", p.model), asset("vad", "Voice detection model", p.vadModel)], extra: tr.statusField()}; },
+    banner() { const s = tr.statusField(); return ["transcribe", `${tr.dir} (${s.installed ? "engine installed" + (s.keep ? ", keeps " + s.keep + " clips" : "") : "NOT installed: bridge/transcribe/install.sh"})`]; }};
 }

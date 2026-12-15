@@ -159,8 +159,11 @@ export const BOARD_ADMIN_ROUTES = new Set(["POST /v1/bridge/settings", "POST /v1
 // only (the app's board shows them read-only). The id is one of the bridge's own watchers: made from WATCHER_TABLE, so a new
 // watcher's switch works on the board without a second list (worktrees was missing from a hand-written one).
 export const BOARD_ADMIN_ID_ROUTES = [["POST", new RegExp("^/v1/watchers/(" + WATCHER_TABLE.map(w => w.id).join("|") + ")(/run)?$")]];
+// Add-ons (bridge/addons.mjs, docs/add-ons.md): the list, and one add-on's switch and settings, on the Mac's keyed board
+// (Settings > Add-ons). The id is the add-on id syntax, the whole pathname; the route itself answers 404 for an unknown one.
+export const BOARD_ADDON_ROUTES = [["GET", /^\/v1\/addons$/], ["POST", /^\/v1\/addons\/[a-z][a-z0-9-]{1,30}$/]];
 export const boardRouteOk = (method, pathname) => BOARD_ROUTES.has(String(method) + " " + String(pathname)) || BOARD_PHONE_ROUTES.has(String(method) + " " + String(pathname)) || BOARD_ADMIN_ROUTES.has(String(method) + " " + String(pathname)) ||
-  [...BOARD_ID_ROUTES, ...BOARD_ADMIN_ID_ROUTES].some(([m, re]) => m === String(method) && re.test(String(pathname)));
+  [...BOARD_ID_ROUTES, ...BOARD_ADMIN_ID_ROUTES, ...BOARD_ADDON_ROUTES].some(([m, re]) => m === String(method) && re.test(String(pathname)));
 
 // The app's board (docs/plans/2026-12-11-native-shell.md, step 2, D1): the bundled board inside the iPad app sends every
 // request through native code, which adds `x-nr-board: app` (plus x-nr-app, x-nr-device and the token when there is one).
@@ -203,7 +206,7 @@ export const APP_NATIVE_RELAY_ROUTES = new Set(["GET /v1/jobs", "POST /v1/apns/r
   "POST /v1/chat/completions", "GET /v1/models", "GET /v1/inbox", "GET /v1/desk", "GET /v1/parts"]);
 export const PARTS_JOB_RE = /^\/v1\/parts\/\d{8}-\d{6}-[a-z0-9]{4}$/; // a Write part job (bridge/parts.mjs ID_RE)
 export const APP_NATIVE_RELAY_ID_ROUTES = [
-  ["POST", /^\/v1\/transcribe\/\d{8}-\d{6}-[a-z0-9]{4}\/sent$/], // keep the clip of a dictation that was sent (bridge/transcribe.mjs CLIP_RE)
+  ["POST", /^\/v1\/transcribe\/\d{8}-\d{6}-[a-z0-9]{4}\/sent$/], // keep the clip of a dictation that was sent (bridge/addons/dictation/addon.mjs CLIP_RE)
   ["GET", /^\/v1\/jobs\/[A-Za-z0-9_-][A-Za-z0-9_.-]{0,63}$/], // a chat job's read (the bridge's own x-nr-job rule; never "." or "..")
   ["DELETE", /^\/v1\/jobs\/[A-Za-z0-9_-][A-Za-z0-9_.-]{0,63}$/], // Stop: the chat job ends on the Mac too (to-do #369; the token alone, as direct)
   ["GET", /^\/v1\/sessions\/(?!\.\.?$)[A-Za-z0-9._~%!$&'()*+,;=:@-]{1,480}$/], // a chat's usage line (to-do #369): the key path-escaped, one segment, never "." or ".."

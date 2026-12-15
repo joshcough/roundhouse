@@ -1,0 +1,1 @@
+- Add-ons, step 1: the bridge can load optional features from their own folders (`addon.json` + `addon.mjs`), mount their routes and list them at `GET /v1/addons`; `GET /v1/jobs` carries each one's state. No add-on ships yet, so nothing changes for anyone. See docs/add-ons.md.

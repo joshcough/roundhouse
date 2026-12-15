@@ -2,7 +2,7 @@
 // tools/dictation-bench.mjs — step 0 of docs/plans/2026-12-04-better-dictation.md: how well and how fast the Mac
 // transcribes. Makes a synthetic corpus with `say -o` (a file only: nothing is played), converts each clip to the
 // m4a the apps send (16 kHz mono AAC ~32 kbps, afconvert), POSTs it to a bridge's /v1/transcribe (or, with --direct,
-// to an engine this script starts itself through bridge/transcribe.mjs), and prints one row per clip: seconds,
+// to an engine this script starts itself through bridge/addons/dictation/addon.mjs), and prints one row per clip: seconds,
 // end-to-end ms, word error rate against the script, vocabulary hits and misses.
 //
 //   node tools/dictation-bench.mjs [--bridge http://127.0.0.1:<port>, default this profile's] [--token T] [--direct] [--voice Samantha]
@@ -101,7 +101,7 @@ async function main(argv) {
   let clips = corpus({long: !argv.includes("--no-long")});
   if (only) clips = clips.filter(c => only.split(",").includes(c.name));
   let tr = null;
-  if (direct) { const {createTranscribe} = await import("../bridge/transcribe.mjs"); tr = createTranscribe({log: () => {}}); if (!tr.installed()) throw new Error("--direct: engine not installed (bridge/transcribe/install.sh)"); }
+  if (direct) { const {createTranscribe} = await import("../bridge/addons/dictation/addon.mjs"); tr = createTranscribe({log: () => {}}); if (!tr.installed()) throw new Error("--direct: engine not installed (bridge/transcribe/install.sh)"); }
   const rows = [];
   try {
     for (const c of clips) {

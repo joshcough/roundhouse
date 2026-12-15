@@ -7,11 +7,11 @@
 //   init    --kind build|review [--base <ref>] [--from <sha>] [--task <file>] [--max-rounds n]
 //   status                              the ledger as JSON (what a resumed worker reads first)
 //   record  <what> --json '<object>'    one event; refused (exit 1, the reason on stderr) when it breaks a rule:
-//           criterion {text, judged_by: "diff"|"check:<name>"|"by-hand"}    build only, before freeze
+//           criterion {text, judged_by: "diff"|"check:<name>"|"by-hand", story_ac?: "owner/repo#n AC2"}   build only, before freeze
 //           freeze                       criteria are fixed from here on
 //           round                        a new commit is ready to be judged (one commit per round, clean tree)
 //           verdict {id: "C1", status: "met"|"not-met"|"regressed", evidence}
-//           finding {title, file, line, scenario, severity, confidence, axis, category, found_by}
+//           finding {title, file, line, scenario, severity, confidence, axis, category, found_by, story_ac?}
 //           triage {id: "F1", class: "blocking"|"note"|"question"|"dismissed", confidence, refutable, kind,
 //                   severity?, mitigated_by?, refuted?, reason}
 //           response {id, action: "fixed"|"disputed"|"deferred"|"blocked", commit?, note, fails_before?}
@@ -21,18 +21,22 @@
 //   check   <name>|--all [--baseline]   run checks through tools/light.sh, log to a file, record the exit code
 //   gate    [--kind k]                  exit 0 only when every ledger of this branch covers HEAD with nothing open
 //   report  [--kind k]                  {"proof", "not_done", "status", "question", "default"} for the worker's report
+//   story-ticks [--pr <url>] [--dry-run]  after the gate passes: ticks each met criterion that has a story_ac on its story
+//                                       (tools/stories.mjs tick, the ledger's evidence as proof); lists the rest
 // Common: --repo <path> (default: the current folder), --kind (default: the only ledger of the branch).
 //
 // Rules enforced here rather than in a prompt: a finding needs file:line and a failure scenario; a downgrade (lower
 // severity, or a lighter class than the severity calls for) needs mitigated_by; data-loss, security and money findings
 // are never downgraded (only refuted); low confidence, refutable or preference findings cannot block; the frozen criteria
-// cannot change; a check run belongs to the HEAD it ran on, so a later commit makes it stale.
+// cannot change; a check run belongs to the HEAD it ran on, so a later commit makes it stale; a finding that a story's
+// criterion is not met blocks or is refuted (docs/stories.md); a story criterion is ticked only from a passed gate.
 import fs from "node:fs";
 import path from "node:path";
 import os from "node:os";
 import {execFileSync, spawnSync} from "node:child_process";
 import {fileURLToPath} from "node:url";
 import {readRepoConfig} from "./repo-config.mjs";
+import {parseRef, refText, normalId} from "./stories-format.mjs";
 
 const HERE = path.dirname(fileURLToPath(import.meta.url));
 export const KINDS = ["build", "review"];
@@ -112,6 +116,13 @@ export function init(repo, {kind, base, from, task, maxRounds, coordinator} = {}
 
 // ---- record ----
 const need = (o, k, msg) => { if (o[k] === undefined || o[k] === null || o[k] === "") refuse(msg || `"${k}" is required`); return o[k]; };
+// "owner/repo#12 AC2" → the same, normalised; absent → null; any other shape is refused.
+export function storyAc(v) {
+  if (v === undefined || v === null || v === "") return null;
+  const m = /^\s*(\S+)\s+(\S+)\s*$/.exec(String(v)), ref = m && parseRef(m[1]), id = m && normalId(m[2]);
+  if (!ref || !/^[^#]+#/.test(m[1]) || !id) refuse(`"story_ac" is the story and one criterion: "owner/repo#12 AC2" (got ${JSON.stringify(String(v).slice(0, 80))})`);
+  return refText(ref) + " " + id;
+}
 const oneOf = (v, list, what) => { if (!list.includes(v)) refuse(`${what} must be one of ${list.join(", ")} (got ${JSON.stringify(v)})`); return v; };
 const byId = (list, id, what) => list.find(x => x.id === id) || refuse(`no ${what} ${JSON.stringify(id)}`);
 // The class a severity calls for when nothing mitigates it.
@@ -127,8 +138,10 @@ export function applyRecord(led, what, o, {head, repo} = {}) {
       const judged = String(need(o, "judged_by", '"judged_by" is required: diff, check:<name> or by-hand'));
       if (!/^(diff|by-hand|check:[\w.-]+)$/.test(judged)) refuse('"judged_by" is diff, check:<name> or by-hand');
       if (judged.startsWith("check:") && !led.checks.some(c => c.name === judged.slice(6))) refuse(`no check named ${judged.slice(6)} in this repo's config`);
+      const ac = storyAc(o.story_ac);
+      if (ac && led.criteria.some(c => c.story_ac === ac)) refuse(`${ac} is already a criterion of this ledger`);
       const id = "C" + (led.criteria.length + 1);
-      led.criteria.push({id, text, judged_by: judged, status: "open", evidence: null, reopened: 0, history: []});
+      led.criteria.push({id, text, judged_by: judged, status: "open", evidence: null, reopened: 0, history: [], ...(ac ? {story_ac: ac} : {})});
       return id;
     }
     case "freeze": {
@@ -171,8 +184,9 @@ export function applyRecord(led, what, o, {head, repo} = {}) {
       if (scenario.length < 15) refuse("the failure scenario is too short to check: say what happens and when");
       const severity = oneOf(o.severity, Object.keys(SEVERITY), "severity");
       const confidence = oneOf(o.confidence, CONFIDENCE, "confidence");
+      const ac = storyAc(o.story_ac);
       const id = "F" + (led.findings.length + 1);
-      led.findings.push({
+      led.findings.push({...(ac ? {story_ac: ac} : {}),
         id, title: String(o.title || scenario.slice(0, 80)), file, line, scenario, severity, confidence,
         axis: oneOf(o.axis || "other", AXES, "axis"), category: oneOf(o.category || "other", CATEGORIES, "category"),
         found_by: String(need(o, "found_by", '"found_by" is required (which finder)')), found_at: head,
@@ -187,7 +201,11 @@ export function applyRecord(led, what, o, {head, repo} = {}) {
       if (typeof o.refutable !== "boolean") refuse('"refutable" is required (true or false): could the author refute this with context the checker lacks?');
       const kind = oneOf(o.kind, ["flaw", "preference"], "kind");
       const severity = o.severity === undefined ? f.severity : oneOf(o.severity, Object.keys(SEVERITY), "severity");
-      if (cls === "dismissed") {
+      if (f.story_ac) {
+        // the story's criterion is the user's done-test: unmet, it blocks; the only way out is refuting it from the code
+        if (cls !== "blocking" && cls !== "dismissed") refuse(`${f.id} says story criterion ${f.story_ac} is not met: it blocks, or it is refuted and dismissed`);
+        if (cls === "dismissed") need(o, "refuted", `dismissing ${f.id} needs "refuted": where the diff meets ${f.story_ac} (file:line)`);
+      } else if (cls === "dismissed") {
         if (kind !== "preference") need(o, "refuted", "dismissing a flaw needs \"refuted\": why it is not real, from the code");
       } else {
         if (kind === "preference") refuse("a preference is not a finding: class must be dismissed");
@@ -354,6 +372,10 @@ export function reportOf(led, head, {laterReview = false} = {}) {
   if (led.kind === "build") {
     const met = led.criteria.filter(c => c.status === "met").length;
     parts.push(`criteria ${met}/${led.criteria.length} met` + (o.byHand.length ? `; by hand, not proved: ${o.byHand.join(", ")}` : ""));
+    const story = led.criteria.filter(c => c.story_ac);
+    if (story.length) parts.push("story criteria: " + story.map(c => `${c.story_ac} (${c.id} ${c.status}${(led.story_ticks || {})[c.story_ac] ? ", ticked" : ""})`).join(", "));
+    const unmetStory = story.filter(c => c.status !== "met");
+    if (unmetStory.length) notDone.push("story criteria not met: " + unmetStory.map(c => c.story_ac).join(", "));
   }
   const f = led.findings, cnt = cls => f.filter(x => x.class === cls).length;
   if (led.kind === "review" || f.length) {
@@ -388,12 +410,36 @@ export function report(repo, {kind} = {}) {
   return {proof: each.map(r => r.proof).join(" | "), not_done: each.map(r => r.not_done).filter(Boolean).join(" | "), status: worst, question: q.question || "", default: q.default || ""};
 }
 
+// ---- story ticks (docs/stories.md, "How the working skills use a story") ----
+// The one place a loop ticks a story's criterion: only after the gate passes, only a met criterion with a story_ac,
+// with the ledger's evidence and the commit as proof. A criterion judged by hand and left unproved is never ticked.
+export function storyTicks(repo, {pr = "", dryRun = false, storiesCli = path.join(HERE, "stories.mjs")} = {}) {
+  const g = gate(repo);
+  if (!g.ok) refuse("the gate has not passed: " + g.problems.join("; "));
+  if (!fs.existsSync(ledgerPath(repo, "build"))) return {ticked: [], not_ticked: ["no build ledger on this branch: no story criterion was recorded"]};
+  const {file, led} = load(repo, "build");
+  led.story_ticks = led.story_ticks || {};
+  const ticked = [], not_ticked = [];
+  for (const c of led.criteria.filter(c => c.story_ac)) {
+    const [ref, id] = c.story_ac.split(" ");
+    if (c.status !== "met" || !c.evidence) { not_ticked.push(`${c.story_ac}: ${c.id} ${c.judged_by === "by-hand" ? "judged by hand, no artifact" : c.status}`); continue; }
+    if (led.story_ticks[c.story_ac] === g.head) { ticked.push(c.story_ac + " (already)"); continue; }
+    const proof = `${String(c.evidence).replace(/\s+/g, " ").slice(0, 600)} (commit ${g.head.slice(0, 12)}${pr ? ", " + pr : ""})`;
+    if (dryRun) { ticked.push(`${c.story_ac} (dry run): ${proof}`); continue; }
+    const r = spawnSync(process.execPath, [storiesCli, "tick", ref, id, "--proof", proof], {encoding: "utf8"});
+    if (r.status !== 0) { not_ticked.push(`${c.story_ac}: tick failed: ${(r.stderr || r.stdout || "").trim().slice(0, 300)}`); continue; }
+    led.story_ticks[c.story_ac] = g.head; ticked.push(c.story_ac);
+  }
+  if (!dryRun) save(file, led);
+  return {ticked, not_ticked};
+}
+
 // ---- CLI ----
 function parse(argv) {
   const o = {_: []};
   for (let i = 0; i < argv.length; i++) {
     const a = argv[i];
-    if (a === "--baseline" || a === "--all") o[a.slice(2)] = true;
+    if (a === "--baseline" || a === "--all" || a === "--dry-run") o[a.slice(2)] = true;
     else if (a.startsWith("--")) o[a.slice(2)] = argv[++i];
     else o._.push(a);
   }
@@ -433,8 +479,13 @@ export function main(argv, out = s => console.log(s), err = s => console.error(s
         return g.ok ? 0 : 1;
       }
       case "report": out(JSON.stringify(report(repo, {kind: o.kind}), null, 2)); return 0;
+      case "story-ticks": {
+        const r = storyTicks(repo, {pr: o.pr || "", dryRun: !!o["dry-run"], ...(o["stories-cli"] ? {storiesCli: path.resolve(o["stories-cli"])} : {})});
+        out(JSON.stringify(r, null, 2));
+        return r.not_ticked.some(x => / tick failed: /.test(x)) ? 1 : 0;
+      }
       default:
-        out(fs.readFileSync(fileURLToPath(import.meta.url), "utf8").split("\n").slice(1, 27).map(l => l.replace(/^\/\/ ?/, "")).join("\n"));
+        out(fs.readFileSync(fileURLToPath(import.meta.url), "utf8").split("\n").slice(1, 32).map(l => l.replace(/^\/\/ ?/, "")).join("\n"));
         return cmd ? 2 : 0;
     }
   } catch (e) {

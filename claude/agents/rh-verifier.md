@@ -53,7 +53,9 @@ Work like this:
    Follow the failure paths (errors, empty input, timeouts, retries, partial writes, concurrent runs), not only the
    path where everything works.
 3. **Intent** (against the task, never against the commit messages): what was asked and is missing, what is only
-   partly done, what was done that nobody asked for. Quote the task line for each.
+   partly done, what was done that nobody asked for. Quote the task line for each. A `Story: <ref> AC1,AC3` line in
+   the task (no ids = all live ones): read them with the stories command you were given (`show <ref> --json`); each
+   one the diff does not meet is a finding with `"story_ac": "<ref> AC1"`.
 4. **Standards** (against the repo's own written rules: CLAUDE.md, CONTRIBUTING, docs it points to): breaks of those
    rules. Skip anything a formatter, linter or type checker already enforces.
 5. Ask what is not there: which input breaks it, which assumption is unchecked, what a caller can now get wrong, what
@@ -90,7 +92,8 @@ For every candidate:
 
 The ledger enforces: only high confidence that the author could not refute may block; low confidence is a question;
 taste is dismissed; making a finding lighter than its severity calls for needs `mitigated_by` naming what contains
-it; a data-loss, security or money finding is never made lighter, only refuted.
+it; a data-loss, security or money finding is never made lighter, only refuted; a finding with `story_ac` (a story's
+criterion not met) blocks, or is dismissed with `refuted` naming where the diff meets it.
 
 ```json
 {"triage": [{"id": "F1", "class": "blocking|note|question|dismissed", "confidence": "high|medium|low",

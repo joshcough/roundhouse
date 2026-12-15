@@ -25,7 +25,9 @@ Read `~/.claude/skills/_loop/rules.md` first; it holds the tools, roles and stop
 2. Find: start `rh-verifier` with task `find`, inside checker-start / checker-end. For a diff over ~400 changed
    lines, start one instance per axis (`intent`, then `standards`), each fresh. If `.roundhouse.json` lists
    `extra_finders` and one is installed, run it as one more finder; skip it with a line in the report when it is not.
-   Record every candidate as it is, with `found_by` naming the finder: `LEDGER record finding --json '{...}'`. A
+   With a `Story:` line in the task, give the intent finder the `STORIES` command: it checks each named story
+   criterion (`STORIES show <ref> --json`), and one the diff does not meet is a finding with
+   `"story_ac":"<ref> AC2"` (the ledger makes it block unless refuted). Record every candidate as it is, with `found_by` naming the finder: `LEDGER record finding --json '{...}'`. A
    refused candidate (no file:line, no failure scenario) goes back to that finder once; if it still has none, drop it
    and count it in the report.
 3. Triage: start a second, fresh `rh-verifier` with task `triage` and every candidate. Record each answer with
@@ -40,8 +42,8 @@ Read `~/.claude/skills/_loop/rules.md` first; it holds the tools, roles and stop
    and triage any new findings as in steps 2-3.
 6. Final pass: `rh-verifier` task `final` over base..HEAD. Reopen what it names and go back to step 5; otherwise
    `LEDGER record final` and `LEDGER gate`. Any commit after this fails the gate.
-7. Land: once the gate passes, push, open the PR, then `live.sh --try` and `--build` (see "Landing" in the rules
-   file). Skip it with `--review-only`, for someone else's branch, when the brief says "do not push", or when the
+7. Land: once the gate passes, push, open the PR, with a story `LEDGER story-ticks --pr <url>` (rules file, "A
+   story in the brief"), then `live.sh --try` and `--build` (see "Landing" in the rules file). Skip it with `--review-only`, for someone else's branch, when the brief says "do not push", or when the
    status is not done.
 8. Report: `LEDGER report` (`LEDGER` here carries `--kind review`; after build-loop, run `report` without `--kind`
    once to get both ledgers in one line) gives `proof`, `not_done`

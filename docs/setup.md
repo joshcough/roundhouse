@@ -445,6 +445,25 @@ PRs that wait together all touch the same few files: the changelog and the built
   PRs never write the same entry file. `node tools/changelog.mjs` prints what is unreleased, `--check` (run by the
   suite) refuses a malformed entry file, and at a release `--release "<version>" [--dir app]` moves Unreleased and the
   entry files under the new version heading and deletes the files.
+- The built files (`bridge/board/`, made by `cd board && npm run build`; `app/vendor/Board`, `BridgeChat` and `tests`,
+  made by `app/tools/bridgechat-sync.sh`) are made on main only. A branch changes the sources (`board/`, `swift/`,
+  `tests/fixtures`, `tests/contract`) and leaves the built files as main has them: build the board locally to try a
+  change, but do not commit the output. `node tools/built-files.mjs --guard` fails (in the suite and in CI's
+  `built-files` job on every PR) when a branch changes one, and `node tools/built-files.mjs --restore` puts main's copy
+  back. After each merge, CI's `board` job runs `tools/regen-main.sh` on main: it commits the rebuilt board and the
+  re-vendored copies as `github-actions[bot]` (a noreply address), pushes without force, does nothing when nothing
+  changed and never runs for its own commit. Until it lands (a few minutes), a checkout that pulls main serves the
+  previous board.
+- `live.sh --build` rebuilds them on top of everything it merged (one more commit in `live`, cached in
+  `.git/live/built.json`), so the bridge and the apps built from `live` run every branch's board and Swift code. Each
+  `generated` entry in `.live-regen.json` with a `fresh` command (exit 0 when its files are current: `stamp.mjs --check`,
+  `bridgechat-sync.sh --fresh`) is checked and rebuilt when stale. A rebuild that fails is said loudly: a `LIVE BUILT
+  FILES ARE STALE` log line and one for-claude to-do naming the error; `live` then carries main's built files.
+- The app's scripts (`unittest.sh`, `uitest.sh`, `build-ipad.sh`, `build-mac.sh`) and CI's `ios-app` job run
+  `bridgechat-sync.sh --ensure` first: it re-vendors from HEAD (no fetch, no Swift tests) when the copy differs from
+  the checkout's sources, so a branch's Swift change is built into the app. Do not commit what it writes on a branch.
+- PR branches made before this rule: `node tools/built-files.mjs <repo> --drop-built <branch>...` merges `origin/main`
+  in, takes main's copy of every built file and pushes the merge (never forced); a real conflict pushes nothing.
 
 Locally none of these block a branch. `.live-regen.json` at the repo root names them: `union` files (append-only,
 `CHANGELOG.md`, for branches that still add a line there; `.gitattributes` says `merge=union` for git too) keep both

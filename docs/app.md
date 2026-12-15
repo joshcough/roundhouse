@@ -45,7 +45,7 @@ can make that key.
 another; `BUILD_ARGS="K=V ..."` adds xcodebuild arguments to the build). CI runs each macOS job only when what it reads
 changes: the Swift package tests for `swift/`, `tests/fixtures/` or `tests/contract/`; the vendored copy's check and tests
 for `app/vendor/`; the vendor check and the app's unit tests (`unittest.sh`, on a simulator, with compilation caching and
-no index store) for `app/`. The UI tests are built there, not run.
+no index store) for `app/`, `swift/` and the test inputs (it re-vendors them first). The UI tests are built there, not run.
 The unit-test bundle links no BridgeChat product of its own: it compiles BridgeChatTestSupport's sources and uses the
 app's BridgeChat, since a second copy in the test host crashed it (to-do #316).
 
@@ -62,5 +62,7 @@ in Roundhouse" counts open cards, ready To do rows and working helpers.
 ## Vendored code
 
 - `app/vendor/BridgeChat`, `app/vendor/Board`: `swift/` and `bridge/board/` from one commit of this repo
-  (`app/tools/bridgechat-sync.sh --ref <sha>`; `--check` verifies them).
+  (`app/tools/bridgechat-sync.sh --ref <sha>`; `--check` verifies them). Made on main only, by CI after each merge
+  (`tools/regen-main.sh`); a branch never commits them. The app's build and test scripts run `--ensure` first, which
+  re-vendors from HEAD when a branch changed `swift/` or the test inputs (docs/setup.md, "Generated files and the changelog").
 - `app/vendor/RoundhouseUI`: the palette and header, a frozen copy.

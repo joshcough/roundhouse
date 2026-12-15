@@ -5,7 +5,7 @@ import Observation
 /// while he speaks; on Stop or Send the clip goes to the bridge (`POST /v1/transcribe`) and its text replaces the dictated part.
 /// Anything that goes wrong leaves Apple's text, silently: no dialog, no line (#723).
 ///
-/// The rule in every app (#723, Josh #864): on an iPhone or iPad the Mac's pass runs whenever the Mac answers; on a Mac it never
+/// The rule in every app (#723): on an iPhone or iPad the Mac's pass runs whenever the Mac answers; on a Mac it never
 /// runs (he dictates there through Superwhisper); a Mac that is asleep, unreachable or failing leaves Apple's text without a word.
 public enum DictationRefine {
     /// How long the Mac gets for a clip, upload included: 5 s + 15% of the clip, at most 60 s (review change 1, sized by step 0 on

@@ -1,7 +1,7 @@
 -- | A watcher's card (to-do #710): tapping a row of the Work view's Watchers group opens it. What the watcher watches
 -- | (one line), when it runs next and what that pass will look at, Run now (the Mac's board, a watcher the bridge runs),
 -- | the to-dos it holds open now (the CI watcher's red runs, each with whether a worker is on it), and its last passes,
--- | newest first: what each checked and found, and what came of it, each to-do a link to its row and each PR or run a
+-- | newest first, a table of one-line rows that open (the newest open): what each checked and found, and what came of it, each to-do a link to its row and each PR or run a
 -- | link out. The bridge serves it all (GET /v1/watchers/<id>); only the time words are made here.
 module Component.WatcherCard
   ( Props
@@ -9,6 +9,11 @@ module Component.WatcherCard
   , didTone
   , workText
   , passHead
+  , passWhen
+  , passTook
+  , passStatus
+  , passSummary
+  , passMark
   , openTitle
   ) where
 
@@ -19,10 +24,13 @@ import CSS.Class (cls, clsIf)
 import Component.Action (Action(..))
 import Component.View (testId)
 import Component.WatchersHelpers (watcherBit)
-import Data.Array (elem, find, mapMaybe, null)
+import Data.Array (any, elem, filter, find, length, mapMaybe, mapWithIndex, nub, null)
 import Data.Int (round)
-import Data.Maybe (Maybe(..), maybe)
+import Data.Maybe (Maybe(..), fromMaybe, isJust, maybe)
+import Data.String (joinWith)
+import Data.Tuple (Tuple(..))
 import Halogen.HTML as HH
+import Halogen.HTML.Elements.Keyed as HK
 import Halogen.HTML.Events as HE
 import Halogen.HTML.Properties as HP
 import Utils.Time (ago, clock, span)
@@ -66,7 +74,7 @@ body p c =
     <> [ HH.h3 [ cls [ "watcher-card-h" ] ] [ HH.text "Last passes" ] ]
     <>
       if null c.passes then [ HH.p [ cls [ "dim" ], testId "board.watcherCard.noPasses" ] [ HH.text (if w.byBridge && not w.on then "None yet: it is off." else "None kept yet. Each pass from now on is listed here.") ] ]
-      else [ HH.ol [ cls [ "watcher-passes" ], testId "board.watcherCard.passes" ] (map (passRow p c) c.passes) ]
+      else [ passTable p c ]
   where
   w = c.watcher
   bit = watcherBit p.now w
@@ -141,28 +149,84 @@ workTone = case _ of
     _, Just "done" -> "dim"
     _, _ -> "ok"
 
--- | "3:04 PM · 2m ago · 4 s": when a pass ended, how long ago, how long it took.
-passHead :: Number -> Number -> WatcherPass -> String
-passHead tz now ps = clock tz ps.at <> " · " <> ago (now - ps.at) <> maybe "" (\s -> if ps.at - s >= 1000.0 then " · took " <> took (ps.at - s) else "") ps.startedAt
+-- | "3:04 PM · 2m ago": when a pass ended and how long ago (a row's When cell).
+passWhen :: Number -> Number -> WatcherPass -> String
+passWhen tz now ps = clock tz ps.at <> " · " <> ago (now - ps.at)
+
+-- | "14 s", "2m": how long a pass took; Nothing when it did not say when it started (or took under a second).
+passTook :: WatcherPass -> Maybe String
+passTook ps = ps.startedAt >>= \s -> if ps.at - s >= 1000.0 then Just (took (ps.at - s)) else Nothing
   where
   took ms = if ms < 60000.0 then show (round (ms / 1000.0)) <> " s" else span ms
 
-passRow :: forall w. Props -> WatcherCard -> WatcherPass -> HH.HTML w Action
-passRow p c ps =
+-- | "3:04 PM · 2m ago · took 4 s": when a pass ended, how long ago, how long it took.
+passHead :: Number -> Number -> WatcherPass -> String
+passHead tz now ps = passWhen tz now ps <> maybe "" (\t -> " · took " <> t) (passTook ps)
+
+-- | A pass's row chip: Ok, Failed, or Interrupted (lost to a bridge restart).
+passStatus :: WatcherPass -> { words :: String, tone :: String }
+passStatus ps
+  | ps.ok = { words: "Ok", tone: "ok" }
+  | ps.interrupted = { words: "Interrupted", tone: "warn" }
+  | otherwise = { words: "Failed", tone: "bad" }
+
+-- | A pass in one line, for its folded row: its error; else what it did, counted by kind in the order they first come
+-- | ("4 new, 2 updated, 1 closed"), with the ones the bridge left out as "+3 more"; "nothing new" when it did nothing.
+passSummary :: WatcherPass -> String
+passSummary ps
+  | ps.interrupted = "stopped by a bridge restart"
+  | not ps.ok = fromMaybe "failed" ps.error
+  | null ps.actions && ps.more <= 0 = "nothing new"
+  | otherwise = joinWith ", " (map (\d -> show (count d) <> " " <> d) (nub (map _.did ps.actions)) <> (if ps.more > 0 then [ "+" <> show ps.more <> " more" ] else []))
+      where
+      count d = length (filter (\a -> a.did == d) ps.actions)
+
+-- | Whether a folded row is marked, and how: "bad" for a pass that failed or carries an error, "warn" for one that was
+-- | interrupted or did something that wants a look (filed, reopened, failing, dropped: didTone's warn); Nothing: routine.
+passMark :: WatcherPass -> Maybe String
+passMark ps
+  | (not ps.ok && not ps.interrupted) || isJust ps.error = Just "bad"
+  | ps.interrupted || any (\a -> didTone a.did == "warn") ps.actions = Just "warn"
+  | otherwise = Nothing
+
+-- | The passes as a table (msg #890): one row each, newest first: its chip, when, how long, one line, and a mark when
+-- | it failed or did something notable. A row is a <details>: the newest is open, a tap, a click, Enter or Space opens
+-- | or folds any of them (the browser's own, so what he opened stays as he left it while the card reads again). Keyed
+-- | by when the pass ended: a new pass comes in open at the top and the one it displaces folds.
+passTable :: forall w. Props -> WatcherCard -> HH.HTML w Action
+passTable p c =
+  HH.div [ cls [ "watcher-pass-table" ] ]
+    [ HH.div [ cls [ "watcher-pass-cols" ], HP.attr (HH.AttrName "aria-hidden") "true" ] (map (\t -> HH.span_ [ HH.text t ]) [ "Status", "When", "Took", "Result" ])
+    , HK.ol [ cls [ "watcher-passes" ], testId "board.watcherCard.passes" ] (mapWithIndex (\i ps -> Tuple (show ps.at) (passRow p c (i == 0) i ps)) c.passes)
+    ]
+
+passRow :: forall w. Props -> WatcherCard -> Boolean -> Int -> WatcherPass -> HH.HTML w Action
+passRow p c open i ps =
   HH.li [ cls [ "watcher-pass", clsIf (not ps.ok) (if ps.interrupted then "interrupted" else "failed") ] ]
-    ( [ HH.div [ cls [ "watcher-pass-head" ] ]
-          [ HH.span [ cls [ "watcher-pass-tag", "tone-" <> (if ps.ok then "ok" else if ps.interrupted then "dim" else "bad") ] ] [ HH.text (if ps.ok then "Ok" else if ps.interrupted then "Interrupted" else "Failed") ]
-          , HH.span [ cls [ "dim" ] ] [ HH.text (passHead p.tz p.now ps) ]
-          ]
-      ]
-        <> line "Checked" ps.checked
-        <> line "Found" ps.found
-        <> (if ps.interrupted then [ HH.div [ cls [ "dim" ] ] [ HH.text "A bridge restart stopped it; it ran again a minute later." ] ] else [])
-        <> maybe [] (\e -> [ HH.div [ cls [ "watcher-pass-error" ] ] [ HH.text e ] ]) ps.error
-        <> (if null ps.actions then (if ps.ok && not ps.interrupted then [ HH.div [ cls [ "dim" ] ] [ HH.text "Did nothing: nothing changed." ] ] else []) else [ HH.ul [ cls [ "watcher-actions" ] ] (map (actionRow p c) ps.actions) ])
-        <> (if ps.more > 0 then [ HH.div [ cls [ "dim" ] ] [ HH.text ("and " <> show ps.more <> " more") ] ] else [])
-    )
+    [ HH.element (HH.ElemName "details") ([ cls [ "watcher-pass-fold" ], testId ("board.watcherCard.pass." <> show i) ] <> (if open then [ HP.attr (HH.AttrName "open") "" ] else []))
+        [ HH.element (HH.ElemName "summary") [ cls ([ "watcher-pass-row" ] <> maybe [] (\t -> [ "marked", "mark-" <> t ]) mark), testId ("board.watcherCard.passRow." <> show i) ]
+            [ HH.span [ cls [ "watcher-pass-tag", "tone-" <> st.tone ] ] [ HH.text st.words ]
+            , HH.span [ cls [ "watcher-pass-when" ] ] [ HH.text (passWhen p.tz p.now ps) ]
+            , HH.span [ cls [ "watcher-pass-took", "dim" ] ] [ HH.text (fromMaybe "" (passTook ps)) ]
+            , HH.span [ cls [ "watcher-pass-sum" ] ]
+                ( maybe [] (\t -> [ HH.span [ cls [ "watcher-pass-mark", "tone-" <> t ], HP.title (if t == "bad" then "It failed" else "Worth a look"), testId ("board.watcherCard.passMark." <> show i) ] [ HH.text "●" ] ]) mark
+                    <> [ HH.span [ cls [ "watcher-pass-sum-text" ] ] [ HH.text (passSummary ps) ] ]
+                )
+            , HH.span [ cls [ "watcher-pass-chev", "dim" ], HP.attr (HH.AttrName "aria-hidden") "true" ] [ HH.text "›" ]
+            ]
+        , HH.div [ cls [ "watcher-pass-body" ] ]
+            ( line "Checked" ps.checked
+                <> line "Found" ps.found
+                <> (if ps.interrupted then [ HH.div [ cls [ "dim" ] ] [ HH.text "A bridge restart stopped it; it ran again a minute later." ] ] else [])
+                <> maybe [] (\e -> [ HH.div [ cls [ "watcher-pass-error" ] ] [ HH.text e ] ]) ps.error
+                <> (if null ps.actions then (if ps.ok && not ps.interrupted then [ HH.div [ cls [ "dim" ] ] [ HH.text "Did nothing: nothing changed." ] ] else []) else [ HH.ul [ cls [ "watcher-actions" ] ] (map (actionRow p c) ps.actions) ])
+                <> (if ps.more > 0 then [ HH.div [ cls [ "dim" ] ] [ HH.text ("and " <> show ps.more <> " more") ] ] else [])
+            )
+        ]
+    ]
   where
+  st = passStatus ps
+  mark = passMark ps
   line k = maybe [] (\v -> [ HH.div [ cls [ "watcher-pass-line" ] ] [ HH.span [ cls [ "dim" ] ] [ HH.text (k <> " ") ], HH.text v ] ])
 
 actionRow :: forall w. Props -> WatcherCard -> WatcherAction -> HH.HTML w Action

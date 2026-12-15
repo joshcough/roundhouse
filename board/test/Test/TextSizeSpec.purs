@@ -7,6 +7,7 @@ import Prelude
 
 import Bridge.Types.Shell (browserShell, decodeShellEvent, textSizeMessage)
 import Component.Settings (sheet, textSizeRow)
+import Component.SettingsTab (Tab(..))
 import Data.Argonaut.Core (stringify)
 import Data.Array (elem, filter, length)
 import Data.Maybe (Maybe(..))
@@ -53,16 +54,16 @@ spec = describe "Settings: Text size (to-do #760)" do
     stringify (textSizeMessage Small) `shouldEqual` """{"v":1,"op":"textSize","step":-1}"""
 
   it "Settings shows Text size with five buttons, in a browser and in the app; nothing chosen presses Default" do
-    let f = settingsFacts (sheet (view browserShell false))
+    let f = settingsFacts (sheet ((view browserShell false) { tab = General }))
     elem "testid=board.textSize" f `shouldEqual` true
     elem "text=Text size" f `shouldEqual` true
     for_ all \t -> elem ("testid=board.textSize." <> key t) f `shouldEqual` true
     for_ all \t -> elem ("text=" <> label t) f `shouldEqual` true
     pressed (textSizeRow Default) `shouldEqual` 1
-    elem "class=chip on" (settingsFacts (sheet (view browserShell false))) `shouldEqual` true
+    elem "class=chip on" (settingsFacts (sheet ((view browserShell false) { tab = General }))) `shouldEqual` true
 
   it "the chosen step is the one pressed" do
-    let f = settingsFacts (sheet (view (browserShell { textSize = Just Huge }) false))
+    let f = settingsFacts (sheet ((view (browserShell { textSize = Just Huge }) false) { tab = General }))
     length (filter (_ == "class=chip on") f) `shouldEqual` 1
     for_ all \t -> pressed (textSizeRow t) `shouldEqual` 1
   where

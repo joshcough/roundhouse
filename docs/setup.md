@@ -307,9 +307,9 @@ If the project's owner has invited you to the TestFlight build (the app is liste
 1. Install Roundhouse on your Mac (section 2) and check the board opens (section 4).
 2. On the iPhone or iPad, install Apple's **TestFlight** app, open the invite (the email, or the public link you were
    sent) and install Roundhouse.
-3. On the Mac's board, press the gear (Settings) and under **Bridge** tick **Approve Claude's requests from my device**
+3. On the Mac's board, press the gear (Settings) and on the **Advanced** tab tick **Approve Claude's requests from my device**
    and **Use the whole app from my device (through the relay)**, then press **Restart bridge**.
-4. Pair: under **Devices** press **Pair a device**. In the app, open Settings (the gear), **Add profile** → **Relay
+4. Pair: on the **Connection** tab, under **Devices**, press **Pair a device**. In the app, open Settings (the gear), **Add profile** → **Relay
    (scan QR)**, then **Pair (scan QR)**; scan the Mac's code and type the 8-character code the device shows into the
    Mac's dialog.
 5. If the board still does not load, check **Use the relay for the board** is on in the app's Device relay sheet.

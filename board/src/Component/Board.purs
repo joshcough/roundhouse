@@ -74,6 +74,7 @@ import Component.TodosHelpers (SrcFilter, Tab(..), nextTab, noFilter, parseSrc, 
 import Component.TodosPanel as TodosPanel
 import Component.View (brand, domId, testId)
 import Component.Settings as Settings
+import Component.SettingsTab as SettingsTab
 import Component.Notices as Notices
 import Bridge.Types.Notice (Notice)
 import Data.Array ((..), catMaybes, concatMap, cons, delete, elem, filter, find, findIndex, foldl, head, index, length, mapWithIndex, nubByEq, null, take, zip)
@@ -241,6 +242,7 @@ type State =
   , bridgeRestarting :: Maybe Number -- when Restart bridge was pressed
   , compactNote :: Maybe { text :: String, at :: Number } -- Compact's answer (to-do #516), shown beside it for 20 s
   , settingsOpen :: Boolean -- the Settings sheet (the header gear, msgs #456 / #458)
+  , settingsTab :: SettingsTab.Tab -- its open tab (to-do #761); the gear opens it on the one picked last
   -- | Settings, Profiles and This device (to-do #352): the shell's state (the app's, or a browser's one profile), the
   -- | open profile form, and the profile whose Delete is asking
   , shell :: Shell
@@ -410,6 +412,7 @@ initialState i =
   , bridgeRestarting: Nothing
   , compactNote: Nothing
   , settingsOpen: false
+  , settingsTab: SettingsTab.General
   , shell: browserShell
   , profileForm: Nothing
   , removing: Nothing
@@ -531,7 +534,7 @@ header s =
   cin = { failures: s.failures, lastOk: s.lastOk, now: s.now, aiState: _.aiState <$> s.status, aiText: s.status >>= _.aiText, problem: s.problem, keyStale: s.keyStale, native: s.native, down: s.down }
   st = connState cin
   -- msg #750: the dot with how this device reaches the bridge, beside the gear (one row on a phone); a tap opens
-  -- Settings, Connection first
+  -- Settings on its Connection tab
   connChip =
     let
       r = liveRoad s.road (map (\p -> { kind: p.kind, url: p.url }) (liveProfile s.shell)) s.pageHost
@@ -541,7 +544,7 @@ header s =
       HH.button
         [ cls [ "chip", "conn", clsIf (st.cls == "bad") "bad", clsIf (st.cls == "reconnecting") "reconnecting" ]
         , HP.type_ HP.ButtonButton
-        , HE.onClick \_ -> ToggleSettings
+        , HE.onClick \_ -> SettingsShow SettingsTab.Connection
         , testId "board.conn"
         , HP.title tip
         , HP.attr (HH.AttrName "aria-label") ("Connection: " <> word <> ". Open Settings")
@@ -550,7 +553,7 @@ header s =
 
 -- | The header's gear and the Settings sheet (Component.Settings): what they draw from the state.
 settingsView :: State -> Settings.SettingsView
-settingsView s = { phone: s.status >>= _.phone, phoneQr: s.phoneQr, phoneError: s.phoneError, open: s.settingsOpen, bridge: s.bridge, bridgeError: s.bridgeError, bridgeUrl: s.bridgeUrl, restarting: isJust s.bridgeRestarting, native: s.native, now: s.now, shell: s.shell, profileForm: s.profileForm, removing: s.removing, watchers: s.watcherPage, watchersError: s.watcherError, addons: s.addonsPage, addonsError: s.addonsError, addonLog: s.addonLog, addonRemoving: s.addonRemoving }
+settingsView s = { phone: s.status >>= _.phone, phoneQr: s.phoneQr, phoneError: s.phoneError, open: s.settingsOpen, bridge: s.bridge, bridgeError: s.bridgeError, bridgeUrl: s.bridgeUrl, restarting: isJust s.bridgeRestarting, native: s.native, now: s.now, shell: s.shell, profileForm: s.profileForm, removing: s.removing, watchers: s.watcherPage, watchersError: s.watcherError, addons: s.addonsPage, addonsError: s.addonsError, addonLog: s.addonLog, addonRemoving: s.addonRemoving, tab: s.settingsTab }
 
 -- | The lane bar: one chip per lane, always all four in the same place (on = on screen). A chip SHOWS its lane
 -- | (un-hidden, and it takes the last place when not all fit). When every shown lane fits, a chip whose lane is on
@@ -1080,9 +1083,7 @@ handleAction = case _ of
     case kind of
       "reload" -> handleAction ReloadNow
       "hide" -> handleAction HideAppBar
-      "settings" -> do
-        s <- H.get
-        unless s.settingsOpen (handleAction ToggleSettings)
+      "settings" -> handleAction (SettingsShow SettingsTab.Connection) -- what a notice sends him to Settings for is there
       _ -> pure unit
   -- a hand-typed route or Back / Forward: the same laying out as a chip (Chat coming on screen is seen, at the bottom,
   -- its pictures fetched)
@@ -1552,9 +1553,19 @@ handleAction = case _ of
       H.modify_ _ { phoneQr = Nothing, phoneError = either (Just <<< errorText) (const Nothing) r }
       round [ PollStatus ]
   PhoneHideQr -> H.modify_ _ { phoneQr = Nothing }
+  -- to-do #761: one tab at a time; the picked one is kept on this device, and the forms a tab left open close
+  SettingsTabPick t -> do
+    liftEffect (Prefs.set SettingsTab.prefKey (SettingsTab.key t))
+    H.modify_ _ { settingsTab = t, profileForm = Nothing, removing = Nothing }
+  -- Settings on one tab (the header's connection chip, a notice, #/settings): open it there, the kept tab untouched
+  SettingsShow t -> do
+    open <- H.gets _.settingsOpen
+    unless open (handleAction ToggleSettings)
+    H.modify_ _ { settingsTab = t }
   ToggleSettings -> do
     open <- H.gets (not <<< _.settingsOpen)
-    H.modify_ _ { settingsOpen = open, keysOpen = false, profileForm = Nothing, removing = Nothing }
+    savedTab <- liftEffect (Prefs.get SettingsTab.prefKey) -- the gear opens on the tab picked last (General the first time)
+    H.modify_ \st -> st { settingsOpen = open, keysOpen = false, profileForm = Nothing, removing = Nothing, settingsTab = if open then fromMaybe SettingsTab.General (savedTab >>= SettingsTab.fromKey) else st.settingsTab }
     liftEffect (focusById (if open then "settings-close" else "settings-btn"))
     when open (handleAction BridgeLoad *> handleAction WatchersLoad *> handleAction AddonsLoad)
     unless open settingsClosed
@@ -2074,7 +2085,7 @@ readHash = do
   -- the lane stays as it was
   when (h0 == "/settings") do
     open <- H.gets _.settingsOpen
-    unless open (handleAction ToggleSettings)
+    unless open (handleAction (SettingsShow SettingsTab.Connection)) -- the app sends him here for a token, a pairing, an old bridge
   let h = if h0 == "/settings" then "" else h0
   s <- H.get
   let route = stripPrefix (Pattern "/") h >>= parseRoute

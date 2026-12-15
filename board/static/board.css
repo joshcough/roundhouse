@@ -818,7 +818,16 @@ button.attach:disabled { opacity: .5; cursor: default; }
 @media (max-width: 600px) { .settings-panel { padding: 8px 14px 24px; } }
 .settings-head { display: flex; align-items: center; justify-content: space-between; }
 .settings-head h2 { font-size: 16px; margin: 8px 0; }
-/* to-do #760: Text size, above the sections. Every px text size in this file is multiplied by --ts in the served copy
+/* to-do #761: the tabs under the title (Component.SettingsTab), like the other Night Roll apps' Settings: one chip per
+   tab, the open one filled; they wrap onto a second row when they do not fit (a phone, the larger text sizes), so
+   every tab is always in sight. A tab with one section keeps a readable width rather than stretching across the page */
+.settings-tabs { display: flex; flex-wrap: wrap; gap: 8px; margin: 4px 0 12px; }
+.settings-tab { position: relative; font-size: 13px; font-weight: 600; border-radius: 10px; padding: 6px 14px; color: var(--text); white-space: nowrap; }
+.settings-tab.on { border-color: var(--accent); background: var(--accent); color: #fff; }
+.settings-tab .tab-dot { top: -3px; right: -3px; border-color: var(--bg); }
+@media (pointer: coarse) { .settings-tab { min-height: 44px; } }
+.settings-section:only-child { max-width: 720px; }
+/* to-do #760: Text size, the first thing on General. Every px text size in this file is multiplied by --ts in the served copy
    (board/tools/text-scale.mjs; <html> carries --ts, Utils.TextSize), so text grows and px boxes stay; the graph's
    drawing, laid out in px, is zoomed whole instead */
 .settings-textsize { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; margin: 0 0 12px; }

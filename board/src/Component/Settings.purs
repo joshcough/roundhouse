@@ -1,8 +1,10 @@
 -- | The board's Settings (msgs #456 / #458): a gear in the header, left of ?, opens Settings as a full-window page over
 -- | the panes (msg #495, to-do #327: the side sheet was too narrow); Close or Esc goes back to the panes as they were
--- | (they stay mounted underneath). Sections sit side by side when the window is wide, one column on a phone. Each
--- | section is one entry of `sections` (a title and its body), so a new one (#290: Bridge) is one more entry there and
--- | one more field in SettingsView. The gear carries a small dot when something wants him: amber while a device
+-- | (they stay mounted underneath). Under the title a row of tabs (to-do #761, Component.SettingsTab): General,
+-- | Connection, Notifications, Watchers, Add-ons, Advanced; one tab's sections show at a time, side by side when the
+-- | window is wide, one column on a phone; the tab open last comes back. Each section is one entry of `sections` (a
+-- | title and its body) and sits on the tab SettingsTab.sectionTab names, so a new one is one more entry there and one
+-- | more field in SettingsView. The gear carries a small dot when something wants him: amber while a device
 -- | pairing is waiting or the relay has used 80% of the free daily requests, red when the last Pair / Forget was refused
 -- | or the relay is at 95%.
 -- |
@@ -36,6 +38,7 @@ module Component.Settings
   , usageGauge
   , usageOf
   , sheet
+  , tabAttention
   , textSizeRow
   ) where
 
@@ -50,6 +53,8 @@ import Component.AddonsSettings (addonsBody)
 import Bridge.Types.Shell (Pref, Profile, Shell, chipName, maxName, maxPairing, maxToken, maxUrl, roads, validPairing, validUrl)
 import CSS.Class (cls, clsIf)
 import Component.Action (Action(..))
+import Component.SettingsTab (Tab(..))
+import Component.SettingsTab as Tab
 import Component.View (testId)
 import Data.Array (elem, filter, length, (..))
 import Data.Int (toNumber)
@@ -97,6 +102,7 @@ type SettingsView =
   , addonsError :: Maybe String
   , addonLog :: Maybe String
   , addonRemoving :: Maybe String
+  , tab :: Tab -- the tab that is open (to-do #761)
   }
 
 -- | One section of the sheet: its id (data-testid "board.settings.<id>"), title and body.
@@ -129,11 +135,20 @@ attention v =
     else if level == "warn" then Just BudgetLow
     else Nothing
 
+-- | The same dot on the tab that holds what the gear's dot is about (to-do #761): a refused pairing or Forget, a pairing
+-- | waiting and the relay's budget are on Connection (Devices); a refused bridge setting is on Advanced.
+tabAttention :: SettingsView -> Tab -> Maybe Attention
+tabAttention v = case _ of
+  Connection -> attention v { bridgeError = Nothing }
+  Advanced -> if isJust v.bridgeError then Just Problem else Nothing
+  _ -> Nothing
+
 -- | To-do #544 (Settings had grown long): Connection first (which Mac, its address, its relay pairing and its road), then
 -- | Notifications, Devices, Dictation (the app's own switches), Watchers, Add-ons, and Advanced (the bridge's settings) last.
+-- | To-do #761: Display (Text size) leads, and each section is drawn on its tab (SettingsTab.sectionTab).
 sections :: forall w. SettingsView -> Array (Section w)
 sections v =
-  [ connectionSection v ]
+  [ displaySection v, connectionSection v ]
     <> (if v.shell.app && (length notifPrefs > 0 || length pushes > 0) then [ notificationsSection v ] else [])
     <> [ phoneSection v ]
     <> (if v.shell.app && length otherPrefs > 0 then [ prefsSection "dictation" "Dictation" otherPrefs ] else [])
@@ -150,7 +165,7 @@ notificationKeys = [ "notifications", "agentNotices" ]
 -- | The header's profile chip (to-do #352): the live profile's name when there is more than one; it opens Settings.
 profileChip :: forall w. SettingsView -> HH.HTML w Action
 profileChip v = case chipName v.shell of
-  Just n -> HH.button [ cls [ "chip", "profile-chip" ], HP.type_ HP.ButtonButton, HE.onClick \_ -> ToggleSettings, testId "board.profileChip", HP.title "Profile: switch in Settings", HP.attr (HH.AttrName "aria-label") ("Profile " <> n <> ". Switch in Settings") ] [ HH.text n ]
+  Just n -> HH.button [ cls [ "chip", "profile-chip" ], HP.type_ HP.ButtonButton, HE.onClick \_ -> SettingsShow Connection, testId "board.profileChip", HP.title "Profile: switch in Settings", HP.attr (HH.AttrName "aria-label") ("Profile " <> n <> ". Switch in Settings") ] [ HH.text n ]
   Nothing -> HH.text ""
 
 -- | Today's count against Cloudflare's free day (to-do #359): the Mac's board reads it in the status's phone, the app's
@@ -170,7 +185,7 @@ usageGauge v = case usageOf v of
       tip = "Relay: " <> pctText p <> "% of today's free Cloudflare requests used"
     in
       HH.button
-        [ cls [ "relay-gauge", u.level ], HP.type_ HP.ButtonButton, HE.onClick \_ -> ToggleSettings, testId "board.relayGauge", HP.title tip, HP.attr (HH.AttrName "aria-label") tip ]
+        [ cls [ "relay-gauge", u.level ], HP.type_ HP.ButtonButton, HE.onClick \_ -> SettingsShow Connection, testId "board.relayGauge", HP.title tip, HP.attr (HH.AttrName "aria-label") tip ]
         [ bar "relay-gauge-bar" 36.0 p, HH.span [ cls [ "relay-gauge-pct" ] ] [ HH.text (pctText p <> "%") ] ]
   _ -> HH.text ""
 
@@ -221,8 +236,8 @@ gearButton v =
     in
       SE.line [ SA.x1 (8.0 + 4.6 * cos t), SA.y1 (8.0 + 4.6 * sin t), SA.x2 (8.0 + 6.8 * cos t), SA.y2 (8.0 + 6.8 * sin t), SA.stroke (SA.Named "currentColor"), SA.strokeWidth 2.2 ]
 
--- | The full-window page (msg #495): its head (Settings, Close) and the sections in a grid that puts them side by side
--- | when there is room (board.css .settings-sections), one column on a phone.
+-- | The full-window page (msg #495): its head (Settings, Close), the tabs (to-do #761) and the open tab's sections in a
+-- | grid that puts them side by side when there is room (board.css .settings-sections), one column on a phone.
 sheet :: forall w. SettingsView -> HH.HTML w Action
 sheet v =
   HH.div [ cls [ "settings" ], testId "board.settings", HP.attr (HH.AttrName "role") "dialog", HP.attr (HH.AttrName "aria-modal") "true", HP.attr (HH.AttrName "aria-label") "Settings" ]
@@ -231,14 +246,37 @@ sheet v =
             [ HH.h2_ [ HH.text "Settings" ]
             , HH.button [ HP.id "settings-close", cls [ "chip" ], HP.type_ HP.ButtonButton, HE.onClick \_ -> ToggleSettings, testId "board.settingsClose", HP.attr (HH.AttrName "aria-label") "Close settings" ] [ HH.text "Close" ]
             ]
-        , textSizeRow (fromMaybe Default v.shell.textSize)
-        , HH.div [ cls [ "settings-sections" ] ] (map section (sections v))
+        , HH.div [ cls [ "settings-tabs" ], testId "board.settingsTabs", HP.attr (HH.AttrName "role") "tablist", HP.attr (HH.AttrName "aria-label") "Settings" ] (map tabButton (Tab.shown ids))
+        , HH.div [ cls [ "settings-sections" ], HP.id "settings-page", testId ("board.settingsPage." <> Tab.key open), HP.attr (HH.AttrName "role") "tabpanel", HP.attr (HH.AttrName "aria-labelledby") (tabId open) ]
+            (map section (filter (\sc -> Tab.sectionTab sc.id == open) secs))
         ]
     ]
   where
+  secs = sections v
+  ids = map _.id secs
+  open = Tab.current ids v.tab
+  tabId t = "settings-tab-" <> Tab.key t
+  tabButton t =
+    HH.button
+      [ cls [ "chip", "settings-tab", clsIf (t == open) "on" ]
+      , HP.id (tabId t)
+      , HP.type_ HP.ButtonButton
+      , HE.onClick \_ -> SettingsTabPick t
+      , testId ("board.settingsTab." <> Tab.key t)
+      , HP.attr (HH.AttrName "role") "tab"
+      , HP.attr (HH.AttrName "aria-selected") (if t == open then "true" else "false")
+      , HP.attr (HH.AttrName "aria-controls") "settings-page"
+      ]
+      [ HH.text (Tab.label t)
+      , maybe (HH.text "") (\at -> HH.span [ cls [ "gear-dot", "tab-dot", show at ], testId ("board.settingsTabDot." <> Tab.key t <> "." <> show at) ] []) (tabAttention v t)
+      ]
   section sc = HH.section [ cls [ "settings-section" ], testId ("board.settings." <> sc.id) ] ([ HH.h3_ [ HH.text sc.title ] ] <> sc.body)
 
--- | Text size (to-do #760, msg #899), above the sections so it is the first thing in Settings: five steps, the chosen
+-- | Display (General's first section): Text size.
+displaySection :: forall w. SettingsView -> Section w
+displaySection v = { id: "display", title: "Display", body: [ textSizeRow (fromMaybe Default v.shell.textSize) ] }
+
+-- | Text size (to-do #760, msg #899), the first thing on General (the first tab): five steps, the chosen
 -- | one pressed; a press applies at once (every panel's text grows) and is kept on this device.
 textSizeRow :: forall w. TextSize -> HH.HTML w Action
 textSizeRow now =
@@ -419,14 +457,14 @@ connectionSection v = { id: "connection", title: "Connection", body }
   lanField f = field "profileUrl" "This Mac's address (optional)" f.url "http://192.168.1.20:8788" HP.InputUrl maxUrl (ProfileField "url")
   tokenField f had = field "profileToken" "Token" (fromMaybe "" f.token) (if had then "Saved (type to change)" else "Optional") HP.InputPassword maxToken (ProfileField "token")
   pairingField f = field "profilePairing" "Pairing text" f.pairing "rhpair1:…" HP.InputText maxPairing (ProfileField "pairing")
-  pasteHelp = HH.p [ cls [ "dim" ] ] [ HH.text "On that Mac's board: Settings, Pair a device, Copy. Paste it here, then type the code this page shows into the dialog on that Mac. This browser can read the board and chat there; it never approves anything." ]
+  pasteHelp = HH.p [ cls [ "dim" ] ] [ HH.text "On that Mac's board: Settings, Connection, Pair a device, Copy. Paste it here, then type the code this page shows into the dialog on that Mac. This browser can read the board and chat there; it never approves anything." ]
   buttons save label =
     HH.div [ cls [ "settings-actions" ] ]
       [ HH.button [ cls [ "send" ], HP.type_ HP.ButtonButton, HE.onClick \_ -> ProfileSave, HP.disabled (not save), testId "board.profileSave" ] [ HH.text label ]
       , HH.button [ cls [ "chip" ], HP.type_ HP.ButtonButton, HE.onClick \_ -> ProfileCancel, testId "board.profileCancel" ] [ HH.text "Cancel" ]
       ]
   addForm f | sh.paste = case f.mode of -- a browser (to-do #351): paired by pasting the pairing text
-    "direct" -> [ HH.div [ cls [ "settings-form" ], testId "board.profileForm" ] [ nameField f "Home", urlField f, pairingField f, pasteHelp, HH.p [ cls [ "dim" ] ] [ HH.text "That bridge must have device approvals and the app over the relay on (its Settings, Bridge)." ], buttons (validUrl f.url && validPairing f.pairing) "Pair" ] ]
+    "direct" -> [ HH.div [ cls [ "settings-form" ], testId "board.profileForm" ] [ nameField f "Home", urlField f, pairingField f, pasteHelp, HH.p [ cls [ "dim" ] ] [ HH.text "That bridge must have device approvals and the app over the relay on (its Settings, Advanced)." ], buttons (validUrl f.url && validPairing f.pairing) "Pair" ] ]
     "relay" -> [ HH.div [ cls [ "settings-form" ], testId "board.profileForm" ] [ nameField f "Work", pairingField f, pasteHelp, buttons (validPairing f.pairing) "Pair" ] ]
     _ ->
       [ HH.div [ cls [ "settings-actions" ], testId "board.profileChoose" ]
@@ -441,7 +479,7 @@ connectionSection v = { id: "connection", title: "Connection", body }
     "relay" ->
       [ HH.div [ cls [ "settings-form" ], testId "board.profileForm" ]
           [ nameField f "Work"
-          , HH.p [ cls [ "dim" ] ] [ HH.text "Then press \"Pair a device\" in Settings on that Mac's board and scan its code with this device's camera. Your other profiles keep their pairings." ]
+          , HH.p [ cls [ "dim" ] ] [ HH.text "Then press \"Pair a device\" in Settings, Connection on that Mac's board and scan its code with this device's camera. Your other profiles keep their pairings." ]
           , buttons true "Add and scan"
           ]
       ]
@@ -508,7 +546,7 @@ addonsSection :: forall w. SettingsView -> Section w
 addonsSection v = { id: "addons", title: "Add-ons", body: addonsBody v.addons v.addonsError v.addonLog v.addonRemoving }
 
 bridgeSection :: forall w. SettingsView -> Section w
-bridgeSection v = { id: "bridge", title: "Advanced: this Mac's bridge", body }
+bridgeSection v = { id: "bridge", title: "This Mac's bridge", body }
   where
   body = case v.bridge of
     Nothing ->

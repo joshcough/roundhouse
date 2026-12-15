@@ -11,7 +11,7 @@ import Test.Spec (Spec, describe, it)
 import Test.Spec.Assertions (shouldEqual)
 
 up :: ConnIn
-up = { failures: 0, lastOk: 1000.0, now: 4000.0, aiState: Just "live", aiText: Nothing, problem: Nothing, keyStale: false, native: false, down: false }
+up = { failures: 0, lastOk: 1000.0, now: 4000.0, aiState: Just "live", aiText: Nothing, problem: Nothing, keyStale: false, native: false, down: false, kept: false }
 
 -- | #141: the same, a minute and a half after the last good round (before that it is only "Reconnecting…": ReconnectSpec)
 away :: ConnIn
@@ -34,6 +34,10 @@ spec = describe "the header's one status light" do
     c.cls `shouldEqual` "bad"
     c.label `shouldEqual` "Bridge not answering (data from 1m ago)"
     (connState away { failures = 3, lastOk = 0.0 }).label `shouldEqual` "Bridge not answering"
+  it "says Updating… while the rows shown are the ones kept from last time and the first round is not back (to-do #766)" do
+    (connState up { lastOk = 0.0 }).label `shouldEqual` "Connecting…"
+    (connState up { lastOk = 0.0, kept = true }).label `shouldEqual` "Updating…"
+    (connState up { kept = true }).label `shouldEqual` ""
   it "says what is wrong when the bridge answers but refuses the board, never 'not answering' (iPad, 2026-12-11)" do
     let
       red c = do

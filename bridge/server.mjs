@@ -404,6 +404,7 @@ import {CF_FILE, cfCredentials, cfUsage} from "./cfusage.mjs";
 import {peerConfig, peerWrite, peerDrain, peerLabel, hourLimit, PEER_TEXT_MAX, PEER_PER_HOUR, PEER_POLL_MS} from "./peer.mjs";
 import {USER_REF, cap} from "./user-name.mjs";
 import {blockingStdio} from "./stdio.mjs";
+import {createDeltas} from "./delta.mjs";
 import {agentYoungMsSet, agentYoungMs, agentsYoungDue, agentsLoad, agentsSave, agentsApply, agentsSelf, agentsAuto, agentsView, agentsRequest, agentsSweep, agentsFinishedPage, agentsArchiveRead, agentsAsk, agentsSeen, agentsShown, agentsDirty, agentsDirtyStart, agentsDirtyStop, agentsDirtyRepos, agentsDirtyNeeds, agentsFind, agentsDupHint, agentsSettleChanges, agentsWorktreeCleanup, agentsChangeOwners, agentsReconcile, psParse, procTrees, jobBusy, agentsReconcileNeeds, agentsJobsCleanup, agentTranscriptEnd, claudeDirs, agentsWrongDetail, agentsWrongClose, agentsPromptNotes, agentsStalls, stallLine, worktreeCommitAt, AGENT_STALL_PROMPT_MS, AGENT_STALL_SILENT_MS, agentsLabelOf, agentReportLinks, AGENT_PROMPT_NOTE_MS, PROMPT_WHY, REFUSED_WHY, AGENT_SHIP_STATES, AGENT_FINISHED_STATES, finishTime} from "./agents.mjs";
 
 function flag(argv, name, dflt) { const i = argv.indexOf(name); return i >= 0 && argv[i + 1] !== undefined ? argv[i + 1] : dflt; }
@@ -1364,6 +1365,13 @@ let queueTimer = null; // QUEUE READY (bridge/queue.mjs): one check shortly afte
 function queueSoon() { if (queueTimer) return; queueTimer = setTimeout(() => { queueTimer = null; queueReadyCheck(null); }, envMs("BRIDGE_QUEUE_SOON_MS", 1500)); queueTimer.unref(); }
 const APP_KEYS_FILE = path.join(STATE_DIR, "app-keys.json"); // the paired apps' keys (bridge/actor.mjs): hashes only
 const TODOS_FILE = path.join(STATE_DIR, "todos.json"); // the To-do panel (#1856): bridge/todos.mjs
+// to-do #766: the boards' "only what changed" logs (bridge/delta.mjs): keys, hashes and numbers, no rows. Saved at most
+// every 30 s and when the bridge stops, so a board's cursor still answers after a restart.
+const DELTAS_FILE = path.join(STATE_DIR, "board-deltas.json");
+const boardDeltas = createDeltas({saved: (() => { try { return JSON.parse(fs.readFileSync(DELTAS_FILE, "utf8")); } catch { return null; } })()});
+const boardDeltasSave = () => { if (!boardDeltas.dirty()) return; try { const tmp = DELTAS_FILE + "." + process.pid + ".tmp"; fs.writeFileSync(tmp, JSON.stringify(boardDeltas.dump()), {mode: 0o600}); fs.renameSync(tmp, DELTAS_FILE); } catch { /* the next save tries again; a board whose cursor is lost loads whole */ } };
+setInterval(boardDeltasSave, 30000).unref();
+process.on("exit", boardDeltasSave);
 const CHANGES_FILE = path.join(STATE_DIR, "changes.json"); // the Changes panel (#1977): bridge/changes.mjs. Absent until the first write
 const WATCHERS_HISTORY = path.join(STATE_DIR, WATCHER_HISTORY_FILE); // to-do #710: each watcher's last passes (GET /v1/watchers/<id>)
 const WATCHERS_FILE = path.join(STATE_DIR, "watchers-state.json"); // Watchers (bridge/watchers.mjs): each scheduled job's last pass. Absent until the first beat
@@ -4017,7 +4025,11 @@ const server = http.createServer(async (req, res) => {
     return json(res, 200, changesView(box, null, {waited, agentHolds: changeAgentHolds()}));
   }
   if (url.pathname === "/v1/changes") { // the Changes panel (#1977): GET ?since=last from the apps; POST (one row, {changes: [rows]} or {names}) only from this Mac
-    if (req.method === "GET") { const box = changesLoad(CHANGES_FILE); return json(res, 200, {...changesView(box || {last: changesHint.last, changes: []}, url.searchParams.get("since"), {...(box && changesAnyFiltered(box) ? {waited: changesWaited(), agentHolds: changeAgentHolds()} : {})}), ...(changesWatcherOn() ? {polledBy: "bridge"} : {})}); } // the to-dos are read only when some row matches a filter; polledBy: the bridge runs the Changes watcher (a poll of its own steps aside)
+    if (req.method === "GET") {
+      const box = changesLoad(CHANGES_FILE), whole = since => ({...changesView(box || {last: changesHint.last, changes: []}, since, {...(box && changesAnyFiltered(box) ? {waited: changesWaited(), agentHolds: changeAgentHolds()} : {})}), ...(changesWatcherOn() ? {polledBy: "bridge"} : {})});
+      if (url.searchParams.has("cur")) return json(res, 200, boardDeltas.answer("changes", "", url.searchParams.get("cur"), () => whole(null))); // to-do #766 (bridge/delta.mjs)
+      return json(res, 200, whole(url.searchParams.get("since")));
+    } // the to-dos are read only when some row matches a filter; polledBy: the bridge runs the Changes watcher (a poll of its own steps aside)
     if (req.method === "POST") {
       const why = localCallerError(req);
       if (why) { console.log(`change refused (${why[0]}): ${why[1]}`); return json(res, why[0], {error: {message: why[1]}}); }
@@ -4202,7 +4214,11 @@ const server = http.createServer(async (req, res) => {
     return json(res, 200, {last: box.last, todo: r.todo && todosRow(box, r.todo.id)});
   }
   if (url.pathname === "/v1/todos") { // the To-do panel (#1856): GET ?since=last from the apps; POST {title, detail? or why?/steps?/doneWhen?, kind?, app?, note?, from?, noDetail?} only from a process on this Mac (--todo-add)
-    if (req.method === "GET") { const v = todosView(todosSettled(null), url.searchParams.get("since"), {changes: changesHint.rows ? changesCached() : null}); if (changesHintOn()) v.changes = changesHint.last; return json(res, 200, v); } // the Changes hint (#1977): only while rows exist, or the filters hide some (#1998)
+    if (req.method === "GET") {
+      const whole = since => { const v = todosView(todosSettled(null), since, {changes: changesHint.rows ? changesCached() : null}); if (changesHintOn()) v.changes = changesHint.last; return v; };
+      if (url.searchParams.has("cur")) { const box = todosSettled(null); return json(res, 200, boardDeltas.answer("todos", "", url.searchParams.get("cur"), () => whole(null), box.last + "|" + (changesHintOn() ? changesHint.last : "") + "|" + Math.floor(Date.now() / 20000))); } // to-do #766: only what changed (bridge/delta.mjs); made again when the list moved, and every 20 s for what the clock moves
+      return json(res, 200, whole(url.searchParams.get("since")));
+    } // the Changes hint (#1977): only while rows exist, or the filters hide some (#1998)
     if (req.method === "POST") {
       const why = localCallerError(req);
       if (why) { console.log(`to-do refused (${why[0]}): ${why[1]}`); return json(res, why[0], {error: {message: why[1]}}); }
@@ -4306,6 +4322,7 @@ const server = http.createServer(async (req, res) => {
     if (req.method === "GET") {
       const box = agentsLoad(AGENTS_FILE); if (agentsSweep(box)) saveAgents(box); // lapsed requests, quiet rows, young rows, old finished rows to the archive: see agentsSweep
       if (url.searchParams.get("finished") === "1") return json(res, 200, agentsFinishedPage(box, agentsArchiveRead(AGENTS_FILE), url.searchParams.get("before"), url.searchParams.get("limit"))); // the Finished tab's older pages (#1644)
+      if (url.searchParams.has("cur")) return json(res, 200, boardDeltas.answer("agents", "", url.searchParams.get("cur"), () => agentsView(box, 0))); // to-do #766 (bridge/delta.mjs)
       return json(res, 200, agentsView(box, url.searchParams.get("since")));
     }
     if (req.method === "POST") {
@@ -4709,6 +4726,10 @@ const server = http.createServer(async (req, res) => {
     const before = +(url.searchParams.get("before") || 0) || 0;
     const r = boardThread(terminalAll(), inboxAll(), boardAppFor(req), {before, limit: url.searchParams.get("limit")});
     const build = boardBuild(); // #2019: the board build served now; the page compares it with its own (a reload bar)
+    if (!before && url.searchParams.has("cur")) { // to-do #766 (bridge/delta.mjs): an unchanged answer still names the build (the reload bar)
+      const a = boardDeltas.answer("thread", boardAppFor(req), url.searchParams.get("cur"), () => ({app: boardAppFor(req), ...r, build}));
+      return json(res, 200, a.unchanged ? {...a, rev: r.rev, build} : a);
+    }
     if (!before && url.searchParams.get("since") === r.rev) return json(res, 200, {unchanged: true, rev: r.rev, build});
     return json(res, 200, {app: boardAppFor(req), ...r, build});
   }

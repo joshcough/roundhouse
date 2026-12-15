@@ -7,7 +7,7 @@
 -- |   red    the bridge is not answering (3 failed polls in a row, a minute after the last good one), or it answers but refuses this board: a missing or
 -- |          old key (browser), a wrong or missing token (browser: the form; app: its Settings), every request refused.
 -- |          Each says which, so a wrong key is never "not answering" (iPad, 2026-12-11).
--- |   grey   the first poll has not come back yet
+-- |   grey   the first poll has not come back yet ("Updating…" when the rows shown are the ones kept from last time)
 module Component.ConnHelpers
   ( Conn
   , ConnIn
@@ -37,7 +37,7 @@ import Utils.Time (secondsAgo)
 
 -- | problem: what stops the board (BoardHelpers.Problem); keyStale: the last answer said this page's key is old (the
 -- | key really changed, e.g. --rotate-board-key: the bar offers Reload; #132: never a reload by itself); native: the app's board (no key, its token in Settings).
-type ConnIn = { failures :: Int, lastOk :: Number, now :: Number, aiState :: Maybe String, aiText :: Maybe AiText, problem :: Maybe Problem, keyStale :: Boolean, native :: Boolean, down :: Boolean }
+type ConnIn = { failures :: Int, lastOk :: Number, now :: Number, aiState :: Maybe String, aiText :: Maybe AiText, problem :: Maybe Problem, keyStale :: Boolean, native :: Boolean, down :: Boolean, kept :: Boolean }
 
 -- | cls: the dot's class (ok, ai-busy, ai-deaf, bad, or "" for grey); label: the short words beside it ("" when
 -- | green); tip: the tooltip, saying both halves.
@@ -53,6 +53,8 @@ connState c
       , label: "Bridge not answering" <> (if c.lastOk > 0.0 then " (data from " <> secondsAgo (c.now - c.lastOk) <> ")" else "")
       , tip: "The bridge on the Mac is not answering"
       }
+  -- to-do #766: the rows on screen are the ones this device kept; the bridge is being asked for what changed since
+  | c.lastOk <= 0.0 && c.kept = { cls: "", label: "Updating…", tip: "Showing what this device kept from last time; asking the bridge for what changed" }
   | c.lastOk <= 0.0 = { cls: "", label: "Connecting…", tip: "Connecting to the bridge" }
   | otherwise =
       let

@@ -18,7 +18,7 @@ Two files: `addon.json` (the manifest) and `addon.mjs` (the code).
  "routes": ["/v1/echo"],
  "dataDir": "addons/echo",
  "download": {"bytes": 1000, "words": "one small file"},
- "settings": [{"key": "loud", "label": "Answer in capitals", "help": "…", "type": "bool", "env": "BRIDGE_ECHO_LOUD"}]}
+ "settings": [{"key": "loud", "label": "Answer in capitals", "help": "…", "type": "bool"}]}
 ```
 
 | Field | Meaning |

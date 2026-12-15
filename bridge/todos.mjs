@@ -763,6 +763,45 @@ export function todoRefresh(box, id, title, detail) {
   t.rev = ++box.last;
   return true;
 }
+// A row watcher's pass (bridge/watchers.mjs onRows; to-do #692): rows [{key, title, detail?, period?}] are the rows that
+// should be open now; have {key: todo id} is the map the last pass answered. Each row it files carries
+// `watch: {id, key, period?}`, so the row is found again from the to-do list itself when `have` is lost (a bridge restart
+// into a build that dropped it filed "GitHub Actions minutes are used up" twice, #505 and #595). A row with a period (the
+// minutes watcher: the month) is ONE row per key and period: found again open or done; one the watcher ticked itself is
+// reopened, one he ticked stays ticked; a new period files a new row and ticks the old one. A row without one is found
+// again while open (or through `have`). An id in `have` whose row is gone (pruned) stays answered: nothing is filed.
+// Rows the result leaves out are ticked, and so is any other open row of this watcher (an older period, a duplicate). Answers {out: {key: todo id}, changed, filed: [[id, key]], ticked: [[id, key]]}.
+export function watcherRowsApply(box, wid, label, rows, have, note, now = Date.now()) {
+  const out = {}, filed = [], ticked = [];
+  let changed = false;
+  const tagged = (t, key) => t.watch && t.watch.id === wid && t.watch.key === key;
+  const per = r => r.period ? String(r.period) : "";
+  const latest = list => list.reduce((a, t) => !a || t.id > a.id ? t : a, null);
+  for (const r of rows) {
+    const p = per(r), d = r.detail || note;
+    let old = have[r.key] ? box.todos.find(x => x.id === have[r.key]) : null;
+    if (old && p && old.watch && (old.watch.period || "") !== p) { // a new period: the old row closes, a new one is filed
+      if (todoAutoTick(box, old.id, `a new period (${p}; the ${label} watcher)`, now)) { changed = true; ticked.push([old.id, r.key]); }
+      old = null;
+    } else if (!old && have[r.key]) { out[r.key] = have[r.key]; continue; } // ticked and since pruned: still answered
+    if (!old) old = latest(box.todos.filter(t => tagged(t, r.key) && (p ? (t.watch.period || "") === p : !t.done)));
+    if (old) {
+      out[r.key] = old.id;
+      const tag = {id: wid, key: r.key, ...(p ? {period: p} : {})};
+      if (JSON.stringify(old.watch) !== JSON.stringify(tag)) { old.watch = tag; old.rev = ++box.last; changed = true; }
+      if (old.done && p && old.doneBy === "auto") { old.done = false; delete old.doneAt; delete old.doneBy; delete old.doneNote; delete old.unseen; delete old.catchUp; old.rev = ++box.last; changed = true; }
+      if (!old.done && todoRefresh(box, old.id, r.title, d)) changed = true; // a row he ticked stays ticked while it is still true
+      continue;
+    }
+    const t = todosAdd(box, {title: r.title, kind: "for-you", detail: d}, now);
+    t.watch = {id: wid, key: r.key, ...(p ? {period: p} : {})};
+    out[r.key] = t.id; changed = true; filed.push([t.id, r.key]);
+  }
+  const gone = Object.entries(have).filter(([k]) => !(k in out));
+  for (const t of box.todos) if (!t.done && t.watch && t.watch.id === wid && out[t.watch.key] !== t.id) gone.push([t.watch.key, t.id]); // lost from `have`, or an older period
+  for (const [k, tid] of gone) if (todoAutoTick(box, tid, `no longer true (the ${label} watcher)`, now)) { changed = true; ticked.push([tid, k]); }
+  return {out, changed, filed, ticked};
+}
 function todoTick(box, t, now, by = null) {
   t.done = true;
   t.doneAt = now;

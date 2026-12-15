@@ -16,6 +16,7 @@ import {diskLow, diskPass, diskRow, GB} from "../tools/watch-disk.mjs";
 import {relayPass} from "../tools/watch-relay.mjs";
 import {minutesPass, fromUsageReport, NA_RETRY_MS} from "../tools/watch-minutes.mjs";
 import {makeWatcher} from "../tools/ci-watch.mjs";
+import {watcherRowsApply, todosAdd} from "../bridge/todos.mjs";
 import {testPort} from "./helpers/port.mjs";
 import {bridgeUp} from "./helpers/bridge-proc.mjs";
 
@@ -287,4 +288,73 @@ test("bridge: the disk watcher (on by default) files a For You row, updates it, 
   assert.equal((await todos()).find(x => x.id === again.id).done, true, "turned off: its row ticks");
   assert.match(out, /watcher disk filed disk/);
   assert.equal(existsSync(path.join(st, "watchers.json")), true);
+});
+
+// to-do #692: "GitHub Actions minutes are used up (Some-Org)" was filed twice (#505 and #595): a bridge restart
+// into a build that dropped the watcher's row map, and the next pass filed the row again. One row per key and month,
+// found again from the to-do list itself, and the one he ticked stays ticked that month.
+test("bridge: a row watcher's row with a period is filed once per period, even when its row map is lost; his tick stays", async t => {
+  const tools = tmp(t);
+  writeFileSync(path.join(tools, "watch-disk.mjs"), FAKE_DISK);
+  const dir = tmp(t), port = testPort();
+  const child = spawn(process.execPath, [new URL("./helpers/run-bridge-profile.mjs", import.meta.url).pathname, "--port", String(port), "--jobs-dir", path.join(dir, "jobs"), "--no-claude"],
+    {env: {...process.env, BRIDGE_UPSTREAMS: "none=http://127.0.0.1:9", NR_TEST_PROFILE: "{}", BRIDGE_WATCHERS_TOOLS: tools, BRIDGE_WATCHERS_TICK_MS: "200", BRIDGE_WATCHERS_GH: path.join(tools, "no-such-gh")}, stdio: ["ignore", "pipe", "pipe"]});
+  let out = ""; child.stdout.on("data", d => { out += d; }); child.stderr.on("data", d => { out += d; });
+  t.after(() => child.kill("SIGKILL"));
+  await bridgeUp(child, () => out);
+  const st = path.join(dir, "jobs", "state"), sf = path.join(st, "watchers-state.json");
+  const page = await raw(port, "GET", "/board/");
+  const key = (/name="board-key" content="([^"]*)"/.exec(page.text) || [])[1];
+  const board = {"x-board-key": key, "sec-fetch-site": "same-origin"};
+  const until = async (f, ms = 15000) => { const end = Date.now() + ms; for (;;) { const v = await f(); if (v) return v; if (Date.now() > end) throw new Error("timed out:\n" + out); await new Promise(r => setTimeout(r, 100)); } };
+  const todos = async () => (await raw(port, "GET", "/v1/todos?all=1")).json.todos || [];
+  const runNow = async () => { const before = watchersLoad(sf).watchers.disk; const at = before && before.at || 0; const r = await raw(port, "POST", "/v1/watchers/disk/run", board, {}); assert.equal(r.status, 200, r.text); await until(() => { const e = watchersLoad(sf).watchers.disk; return e && e.at > at && !e.pid; }); };
+  const lose = () => { const j = JSON.parse(readFileSync(sf, "utf8")); delete j.watchers.disk.rows; writeFileSync(sf, JSON.stringify(j)); }; // what the restart did
+  const TITLE = "GitHub Actions minutes are used up (Some-Org)";
+  const rowsOf = async () => (await todos()).filter(x => x.title === TITLE);
+  const say = period => writeFileSync(path.join(st, "disk-rows.json"), JSON.stringify([{key: "minutes:some-org", period, title: TITLE, detail: "6,720 of 2,000"}]));
+
+  say("2026-12");
+  await runNow();
+  assert.equal((await rowsOf()).length, 1, "filed:\n" + out);
+  lose();
+  await runNow();
+  let rows = await rowsOf();
+  assert.equal(rows.length, 1, "the same month after the row map was lost: still the one row");
+  const first = rows[0];
+  const tick = await raw(port, "POST", `/v1/todos/${first.id}/action`, board, {action: "done"});
+  assert.equal(tick.status, 200, tick.text);
+  await runNow(); lose(); await runNow();
+  rows = await rowsOf();
+  assert.deepEqual(rows.map(x => [x.id, x.done]), [[first.id, true]], "his tick stays for the month, restart or not");
+  say("2027-01");
+  await runNow();
+  rows = await rowsOf();
+  assert.equal(rows.length, 2, "a new month: a new row");
+  assert.equal(rows.find(x => x.id !== first.id).done, false);
+});
+
+test("watcherRowsApply: one row per key and period; auto-ticked comes back reopened; a new period after a lost map ticks the old; no period → open rows only", () => {
+  const box = {last: 0, next: 0, todos: []};
+  const R = (period, title = "used up (O)") => [{key: "minutes:o", title, ...(period ? {period} : {})}];
+  let r = watcherRowsApply(box, "minutes", "Actions minutes", R("2026-12"), {}, "n", T);
+  const id = r.out["minutes:o"];
+  assert.deepEqual(r.filed, [[id, "minutes:o"]]);
+  r = watcherRowsApply(box, "minutes", "Actions minutes", [], {}, "n", T); // back under, row map already lost
+  assert.deepEqual(r.ticked, [[id, "minutes:o"]]); assert.equal(box.todos[0].doneBy, "auto");
+  r = watcherRowsApply(box, "minutes", "Actions minutes", R("2026-12", "used up again (O)"), {}, "n", T);
+  assert.deepEqual([r.out["minutes:o"], r.filed.length, box.todos[0].done, box.todos[0].title], [id, 0, false, "used up again (O)"], "the same month: reopened, not refiled");
+  r = watcherRowsApply(box, "minutes", "Actions minutes", R("2027-01"), {}, "n", T);
+  assert.notEqual(r.out["minutes:o"], id); assert.equal(box.todos.find(x => x.id === id).done, true, "the old month's row ticks");
+  assert.equal(box.todos.filter(x => !x.done).length, 1);
+  // a row without a period (disk): found again while open; once ticked, a later pass files a new one
+  const d = [{key: "disk", title: "Disk low"}];
+  const a = watcherRowsApply(box, "disk", "Disk space", d, {}, "n", T).out.disk;
+  assert.equal(watcherRowsApply(box, "disk", "Disk space", d, {}, "n", T).out.disk, a);
+  watcherRowsApply(box, "disk", "Disk space", [], {disk: a}, "n", T);
+  assert.notEqual(watcherRowsApply(box, "disk", "Disk space", d, {}, "n", T).out.disk, a);
+  // a legacy row (filed before the tag) found through the map is kept and tagged, not filed again (#595)
+  const legacy = todosAdd(box, {title: "used up (L)", kind: "for-you"}, T);
+  r = watcherRowsApply(box, "minutes", "Actions minutes", [{key: "minutes:l", title: "used up (L)", period: "2027-01"}, ...R("2027-01")], {"minutes:l": legacy.id, "minutes:o": r.out["minutes:o"]}, "n", T);
+  assert.equal(r.out["minutes:l"], legacy.id); assert.deepEqual(legacy.watch, {id: "minutes", key: "minutes:l", period: "2027-01"}); assert.equal(r.filed.length, 0);
 });

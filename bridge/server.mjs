@@ -382,7 +382,7 @@ import {qrMatrix} from "./qr.mjs";
 import {SETTINGS_FILE, SETTINGS_BODY_MAX, RESTART_EXIT, PRECEDENCE, readSettingsFile, writeSettingsFile, flagValues, resolveSettings, settingsChange, settingsView, supervisor} from "./settings.mjs";
 import {actorOf, allows, APP_KEY_HEADER, PAIR_DENY_MS, appKeysLoad, appKeysSave, appKeyMatches, appKeyIssue, validDevice, pairText} from "./actor.mjs";
 import {notifySetting, notifyChanges, agentNotice, cardNotice, runNotify, noticeUrl, notifierChoice, NOTIFY_CLICK_WARNING, NOTICES_MAX, MAC_NOTIFIES_PER_MIN} from "./notify.mjs";
-import {todosLoad, todosSave, todosAdd, todosAct, todoAutoTick, todoRefresh, todosView, todosText, todosSettle, todosGraph, todosNeedAgents, todosNeedChanges, todosRow, TODO_LOCAL_ACTIONS, todosWaitedChanges, todosReadable, TODO_NO_DETAIL_MSG, parseWaits, todoSplitDetail, todoRunOn, TODO_RUNON_MIN, TODO_PARTS_HINT, todosClosingChanges, closeText, todosSync, todosQuestionCards, todosNoteQuestions, todosQuestionsAnswered, todosQuestionsExpire, todosSweepResults, QUESTION_EXPIRES_MIN_MS, todosSeen, todoIsExternal, TODO_PRIORITIES, todosStart, todoStarted, todoFacts, todosForYouCount, waitsLine, parseNotBefore, notBeforeText, todosNoteImages, questionRefusal, questionNote, questionReopenable} from "./todos.mjs";
+import {todosLoad, todosSave, todosAdd, todosAct, watcherRowsApply, todosView, todosText, todosSettle, todosGraph, todosNeedAgents, todosNeedChanges, todosRow, TODO_LOCAL_ACTIONS, todosWaitedChanges, todosReadable, TODO_NO_DETAIL_MSG, parseWaits, todoSplitDetail, todoRunOn, TODO_RUNON_MIN, TODO_PARTS_HINT, todosClosingChanges, closeText, todosSync, todosQuestionCards, todosNoteQuestions, todosQuestionsAnswered, todosQuestionsExpire, todosSweepResults, QUESTION_EXPIRES_MIN_MS, todosSeen, todoIsExternal, TODO_PRIORITIES, todosStart, todoStarted, todoFacts, todosForYouCount, waitsLine, parseNotBefore, notBeforeText, todosNoteImages, questionRefusal, questionNote, questionReopenable} from "./todos.mjs";
 import {parseAttention, CATCH_UP_REASONS, catchUpDigest} from "./catchup.mjs";
 import {resultHashes, handoffWho} from "../tools/report-result.mjs";
 import {selfAgentId} from "../tools/self-agent.mjs";
@@ -2208,18 +2208,12 @@ const watchers = watcherScheduler({stateFile: WATCHERS_FILE, configDir: STATE_DI
   },
   onRows: (id, label, rows, have) => {
     if (!todosReadable(TODOS_FILE)) throw new Error("the to-do list cannot be read");
-    const box = todosLoad(TODOS_FILE), now = Date.now(), out = {};
-    let changed = false;
-    for (const r of rows) {
-      const old = have[r.key] && box.todos.find(x => x.id === have[r.key]);
-      if (old) { out[r.key] = old.id; if (old.title !== r.title && todoRefresh(box, old.id, r.title, r.detail || watcherRowsNote(label))) changed = true; continue; } // a row he ticked stays ticked while it is still true
-      const t = todosAdd(box, {title: r.title, kind: "for-you", detail: r.detail || watcherRowsNote(label)}, now);
-      out[r.key] = t.id; changed = true;
-      console.log(`to-do #${t.id}: watcher ${id} filed ${r.key}`);
-    }
-    for (const [k, tid] of Object.entries(have)) if (!(k in out) && todoAutoTick(box, tid, `no longer true (the ${label} watcher)`, now)) { changed = true; console.log(`to-do #${tid}: watcher ${id} ticked ${k}`); }
-    if (changed) todosSave(TODOS_FILE, box);
-    return out;
+    const box = todosLoad(TODOS_FILE);
+    const r = watcherRowsApply(box, id, label, rows, have, watcherRowsNote(label), Date.now()); // found again by its tag, not only `have` (to-do #692)
+    if (r.changed) todosSave(TODOS_FILE, box);
+    for (const [tid, k] of r.filed) console.log(`to-do #${tid}: watcher ${id} filed ${k}`);
+    for (const [tid, k] of r.ticked) console.log(`to-do #${tid}: watcher ${id} ticked ${k}`);
+    return r.out;
   },
   onFailing: (id, label, error) => {
     if (!todosReadable(TODOS_FILE)) return 0;

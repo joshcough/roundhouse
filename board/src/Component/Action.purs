@@ -25,6 +25,7 @@ data Action
   | KeyDown KeyboardEvent
   | SelectPane Pane
   | AgentsTab String
+  | FinishedSearch String -- to-do #343: Work › Finished's search box
   | OlderAgents
   | TodoTab Tab
   -- | docs/plans/2026-12-10-todo-sources.md: the To do lane's From chips and repo menu ("" = all repos)

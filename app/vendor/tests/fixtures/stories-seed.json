@@ -1,0 +1,348 @@
+{
+ "about": "The first stories of this repo, written by hand with gh before the CLI existed (docs/plans/2026-12-16-stories.md, the seed): the GraphQL nodes as GitHub returned them on 2026-12-16, bodies unchanged. The order is the seed order issue with the references to private repos renamed (acme/...). A linked story of a private repo is renamed the same way, with a made-up title and id.",
+ "order": {
+  "repo": "acme/plans",
+  "number": 3,
+  "body": "The order stories are planned in, top first. One story per line; move a line to re-rank.\n\n1. joshcough/roundhouse#146\n1. acme/plans#1\n1. joshcough/roundhouse#147\n1. joshcough/roundhouse#148\n1. joshcough/roundhouse#149\n1. joshcough/roundhouse#150\n1. acme/tablet#17\n1. acme/web#19\n1. acme/tablet#18\n1. acme/web#20\n1. acme/web#21\n1. acme/tablet#19\n1. acme/web#22\n1. joshcough/roundhouse#151\n1. acme/web#23\n1. acme/plans#2\n1. acme/web#24\n1. acme/player#5\n1. acme/strings#14\n1. acme/strings#15\n1. joshcough/roundhouse#152\n1. acme/web#25\n1. acme/player#6\n1. acme/web#26\n1. acme/web#27\n1. acme/web#28\n1. acme/web#29\n1. acme/web#30\n1. acme/web#31\n"
+ },
+ "nodes": [
+  {
+   "id": "I_kwDOWR3eo88AAAABo38IGQ",
+   "databaseId": 7037978649,
+   "number": 146,
+   "title": "Settings: Watchers is a list, with a page per watcher",
+   "body": "## Why\nSettings > Watchers stacks every watcher and all of its fields on one page, and the separators are hard to see. The user asked for a simple list and a page per watcher, and for every other Settings tab to be walked by a reviewer as a new user.\n\n## Acceptance criteria\n- [ ] AC1: Settings > Watchers shows one row per watcher: its name, on or off, and its state\n- [ ] AC2: A tap on a row opens that watcher's own page with its fields; Back returns to the list\n- [ ] AC3: It works at phone width and at tablet width, shown by screenshots of both\n- [ ] AC4: The findings of the separate UX review for General, Notifications, Add-ons and Advanced are fixed or listed as not done with a reason\n- [ ] AC5: The same reviewer signs off on the result\n- [ ] AC6: The change is merged to main and the pull request's checks are green\n\n## Notes\nPull request 143 (branch settings-ux) carries the work; it is out of the staging branch until its conflict and one failing test are fixed.\n",
+   "state": "OPEN",
+   "stateReason": null,
+   "url": "https://github.com/joshcough/roundhouse/issues/146",
+   "createdAt": "2026-12-15T21:51:21Z",
+   "updatedAt": "2026-12-15T21:51:21Z",
+   "closedAt": null,
+   "authorAssociation": "OWNER",
+   "repository": {
+    "nameWithOwner": "joshcough/roundhouse",
+    "isPrivate": false
+   },
+   "labels": {
+    "nodes": [
+     {
+      "name": "story"
+     }
+    ]
+   },
+   "blockedBy": {
+    "nodes": []
+   },
+   "blocking": {
+    "nodes": [
+     {
+      "id": "I_private1",
+      "databaseId": 9001,
+      "number": 1,
+      "title": "A story in a private repo",
+      "state": "OPEN",
+      "authorAssociation": "MEMBER",
+      "repository": {
+       "nameWithOwner": "acme/plans",
+       "isPrivate": true
+      },
+      "labels": {
+       "nodes": [
+        {
+         "name": "story"
+        }
+       ]
+      }
+     }
+    ]
+   },
+   "closedByPullRequestsReferences": {
+    "nodes": []
+   }
+  },
+  {
+   "id": "I_kwDOWR3eo88AAAABo38NOQ",
+   "databaseId": 7037979961,
+   "number": 147,
+   "title": "Stories: one CLI and a skill to write, link, rank and close stories",
+   "body": "## Why\nStories need acceptance criteria, blocked-by links and an order that stay in one format. Writing issues by hand drifts; one CLI that every skill calls keeps the format in code.\n\n## Acceptance criteria\n- [ ] AC1: `tools/stories.mjs new` creates an issue with the `story` label, the Why and Acceptance criteria headings, and refuses one with no criteria or an empty why\n- [ ] AC2: `show`, `list` and `next` print stories in rank order with criteria, blockers and state, as text and as JSON\n- [ ] AC3: `block` and `unblock` use GitHub's issue dependencies, fall back to the body line when refused, and refuse a loop\n- [ ] AC4: `rank` moves one line of the order issue and refuses to write when the issue changed since it was read\n- [ ] AC5: `tick` ticks one criterion and records the proof in a comment; `check` exits 1 while a criterion or a blocker is open\n- [ ] AC6: `close` refuses while a criterion is open unless `--not-planned`, and removes the story from the order\n- [ ] AC7: A story whose author is not an owner, member or collaborator is listed as not trusted and its text is not printed\n- [ ] AC8: The CLI reads the hand-written seed stories unchanged (they are a test fixture)\n- [ ] AC9: `claude/skills/stories/SKILL.md` is installed by `install.sh` and says when an ask is a story and when a to-do\n\n## Notes\nPlan: docs/plans/2026-12-16-stories.md, sections 3 to 5 and 10; build job 1.\n",
+   "state": "OPEN",
+   "stateReason": null,
+   "url": "https://github.com/joshcough/roundhouse/issues/147",
+   "createdAt": "2026-12-15T21:51:26Z",
+   "updatedAt": "2026-12-15T21:51:26Z",
+   "closedAt": null,
+   "authorAssociation": "OWNER",
+   "repository": {
+    "nameWithOwner": "joshcough/roundhouse",
+    "isPrivate": false
+   },
+   "labels": {
+    "nodes": [
+     {
+      "name": "story"
+     }
+    ]
+   },
+   "blockedBy": {
+    "nodes": []
+   },
+   "blocking": {
+    "nodes": [
+     {
+      "id": "I_kwDOWR3eo88AAAABo38VMg",
+      "databaseId": 7037982002,
+      "number": 150,
+      "title": "Workers start from a story and check its acceptance criteria before done",
+      "state": "OPEN",
+      "authorAssociation": "OWNER",
+      "repository": {
+       "nameWithOwner": "joshcough/roundhouse",
+       "isPrivate": false
+      },
+      "labels": {
+       "nodes": [
+        {
+         "name": "story"
+        }
+       ]
+      }
+     }
+    ]
+   },
+   "closedByPullRequestsReferences": {
+    "nodes": []
+   }
+  },
+  {
+   "id": "I_kwDOWR3eo88AAAABo38P1g",
+   "databaseId": 7037980630,
+   "number": 148,
+   "title": "Stories: the bridge serves the ranked list; to-dos and agents point at a story",
+   "body": "## Why\nThe board and the app must show stories without holding a GitHub token. A watcher on the Mac reads them with `gh` and hands the bridge a snapshot, as the Jira lane does.\n\n## Acceptance criteria\n- [ ] AC1: A Stories watcher can be turned on in Settings > Watchers with its repos and its order repo\n- [ ] AC2: `GET /v1/stories` returns the stories in rank order with criteria, blockers, pull requests and a state of ready, doing, blocked, done or dropped\n- [ ] AC3: A repo whose read failed keeps its stored stories and shows the error; it never reads as all closed\n- [ ] AC4: `POST /v1/stories` is refused from anything but a process on this Mac\n- [ ] AC5: `--todo-add --story <ref>`, `--todo-story` and `--agent-start --story <ref>` store the reference, and the snapshot names the to-dos and agents on each story\n- [ ] AC6: The Issues and plans watcher no longer makes a to-do row for an issue labelled `story` or `story-order`\n- [ ] AC7: The bridge makes no call to GitHub and stores no token (test: the module's imports are node:fs and node:path only)\n\n## Notes\nPlan: docs/plans/2026-12-16-stories.md, sections 7 and 8; build job 2.\n",
+   "state": "OPEN",
+   "stateReason": null,
+   "url": "https://github.com/joshcough/roundhouse/issues/148",
+   "createdAt": "2026-12-15T21:51:28Z",
+   "updatedAt": "2026-12-15T21:51:28Z",
+   "closedAt": null,
+   "authorAssociation": "OWNER",
+   "repository": {
+    "nameWithOwner": "joshcough/roundhouse",
+    "isPrivate": false
+   },
+   "labels": {
+    "nodes": [
+     {
+      "name": "story"
+     }
+    ]
+   },
+   "blockedBy": {
+    "nodes": []
+   },
+   "blocking": {
+    "nodes": [
+     {
+      "id": "I_kwDOWR3eo88AAAABo38Sgw",
+      "databaseId": 7037981315,
+      "number": 149,
+      "title": "Board: a Plan view shows stories in order, what blocks each, and who is on it",
+      "state": "OPEN",
+      "authorAssociation": "OWNER",
+      "repository": {
+       "nameWithOwner": "joshcough/roundhouse",
+       "isPrivate": false
+      },
+      "labels": {
+       "nodes": [
+        {
+         "name": "story"
+        }
+       ]
+      }
+     }
+    ]
+   },
+   "closedByPullRequestsReferences": {
+    "nodes": []
+   }
+  },
+  {
+   "id": "I_kwDOWR3eo88AAAABo38Sgw",
+   "databaseId": 7037981315,
+   "number": 149,
+   "title": "Board: a Plan view shows stories in order, what blocks each, and who is on it",
+   "body": "## Why\nThe user wants to see what is planned and in what order from the board, with acceptance criteria and dependencies, without opening GitHub.\n\n## Acceptance criteria\n- [ ] AC1: A Plan view lists open stories in rank order: rank, title, repo, state, and criteria progress as \"2 of 5\"\n- [ ] AC2: A blocked story says what blocks it by title; a story someone is on names the agent, to-do or pull request\n- [ ] AC3: A tap on a story opens its page: why, the criteria checklist, Blocked by and Blocks (each jumps to that story), and Open on GitHub\n- [ ] AC4: Stories not in the order show under \"Not ranked yet\"; closed ones fold under \"Done lately\"; closed with open criteria are called out\n- [ ] AC5: A to-do or agent row with a story shows a tag that opens the story\n- [ ] AC6: With no watcher on, no stories, or a failed repo, the view says what to do in words\n- [ ] AC7: It works at phone and tablet width and follows the style guide; a separate reviewer walks it as a first-time user and signs off\n\n## Notes\nPlan: docs/plans/2026-12-16-stories.md, section 9; build job 3. Read-only in this story.\n",
+   "state": "OPEN",
+   "stateReason": null,
+   "url": "https://github.com/joshcough/roundhouse/issues/149",
+   "createdAt": "2026-12-15T21:51:30Z",
+   "updatedAt": "2026-12-15T21:51:30Z",
+   "closedAt": null,
+   "authorAssociation": "OWNER",
+   "repository": {
+    "nameWithOwner": "joshcough/roundhouse",
+    "isPrivate": false
+   },
+   "labels": {
+    "nodes": [
+     {
+      "name": "story"
+     }
+    ]
+   },
+   "blockedBy": {
+    "nodes": [
+     {
+      "id": "I_kwDOWR3eo88AAAABo38P1g",
+      "databaseId": 7037980630,
+      "number": 148,
+      "title": "Stories: the bridge serves the ranked list; to-dos and agents point at a story",
+      "state": "OPEN",
+      "authorAssociation": "OWNER",
+      "repository": {
+       "nameWithOwner": "joshcough/roundhouse",
+       "isPrivate": false
+      },
+      "labels": {
+       "nodes": [
+        {
+         "name": "story"
+        }
+       ]
+      }
+     }
+    ]
+   },
+   "blocking": {
+    "nodes": []
+   },
+   "closedByPullRequestsReferences": {
+    "nodes": []
+   }
+  },
+  {
+   "id": "I_kwDOWR3eo88AAAABo38VMg",
+   "databaseId": 7037982002,
+   "number": 150,
+   "title": "Workers start from a story and check its acceptance criteria before done",
+   "body": "## Why\nAcceptance criteria only help if the skills that build and review read them. Today each job invents its own done-test from the brief.\n\n## Acceptance criteria\n- [ ] AC1: The coordinator skill finds or writes the story for an outcome-sized ask, adds the to-do with `--story`, and puts one `Story: <ref>` line in the worker's brief\n- [ ] AC2: The coordinator does not start a worker on a blocked story and says what blocks it\n- [ ] AC3: build-loop takes the story's criteria as its frozen criteria and ticks each with proof at its gate\n- [ ] AC4: review-loop reports a criterion the diff does not meet as a blocking finding\n- [ ] AC5: A worker's pull request says `Closes <ref>`, or `Part of <ref>` when a criterion is still open\n- [ ] AC6: The coordinator closes the to-do only after `stories check` passes, and names the stories the merge freed\n\n## Notes\nPlan: docs/plans/2026-12-16-stories.md, section 11; build job 4. The machine's own pipeline skills get the same lines in their own repo.\n",
+   "state": "OPEN",
+   "stateReason": null,
+   "url": "https://github.com/joshcough/roundhouse/issues/150",
+   "createdAt": "2026-12-15T21:51:33Z",
+   "updatedAt": "2026-12-15T21:51:33Z",
+   "closedAt": null,
+   "authorAssociation": "OWNER",
+   "repository": {
+    "nameWithOwner": "joshcough/roundhouse",
+    "isPrivate": false
+   },
+   "labels": {
+    "nodes": [
+     {
+      "name": "story"
+     }
+    ]
+   },
+   "blockedBy": {
+    "nodes": [
+     {
+      "id": "I_kwDOWR3eo88AAAABo38NOQ",
+      "databaseId": 7037979961,
+      "number": 147,
+      "title": "Stories: one CLI and a skill to write, link, rank and close stories",
+      "state": "OPEN",
+      "authorAssociation": "OWNER",
+      "repository": {
+       "nameWithOwner": "joshcough/roundhouse",
+       "isPrivate": false
+      },
+      "labels": {
+       "nodes": [
+        {
+         "name": "story"
+        }
+       ]
+      }
+     }
+    ]
+   },
+   "blocking": {
+    "nodes": []
+   },
+   "closedByPullRequestsReferences": {
+    "nodes": []
+   }
+  },
+  {
+   "id": "I_kwDOWR3eo88AAAABo38rKA",
+   "databaseId": 7037987624,
+   "number": 151,
+   "title": "Agents panel: a Stop button on a running job",
+   "body": "## Why\nA row can be paused and resumed from the board. Stopping a job that is doing the wrong thing still needs a typed message. Stop was part of the original ask.\n\n## Acceptance criteria\n- [ ] AC1: A running or paused agent row has a Stop action; it asks once before it sends\n- [ ] AC2: The bridge queues a stop request for the main session exactly as it does pause and resume, from an approver only\n- [ ] AC3: The main session stops the job and marks the row stopped; the row shows it\n- [ ] AC4: A stop request nobody answers lapses like a pause request and the row says so\n- [ ] AC5: It works on the web board and in the app, at phone width; separate UI reviewer signs off\n\n## Notes\nagents.mjs AGENT_ACTIONS holds pause and resume only.\n",
+   "state": "OPEN",
+   "stateReason": null,
+   "url": "https://github.com/joshcough/roundhouse/issues/151",
+   "createdAt": "2026-12-15T21:51:52Z",
+   "updatedAt": "2026-12-15T21:51:52Z",
+   "closedAt": null,
+   "authorAssociation": "OWNER",
+   "repository": {
+    "nameWithOwner": "joshcough/roundhouse",
+    "isPrivate": false
+   },
+   "labels": {
+    "nodes": [
+     {
+      "name": "story"
+     }
+    ]
+   },
+   "blockedBy": {
+    "nodes": []
+   },
+   "blocking": {
+    "nodes": []
+   },
+   "closedByPullRequestsReferences": {
+    "nodes": []
+   }
+  },
+  {
+   "id": "I_kwDOWR3eo88AAAABo38_Bg",
+   "databaseId": 7037992710,
+   "number": 152,
+   "title": "Chat: save the conversation as a file, only what is new since the last save",
+   "body": "## Why\nThe user wants to keep his chat history outside the bridge. A one-off export was made by hand; the button was agreed and never built.\n\n## Acceptance criteria\n- [ ] AC1: Settings has Save transcript; it shares a Markdown file of the user's and the AI's messages\n- [ ] AC2: A second save holds only what came after the first (the last saved message is remembered per device)\n- [ ] AC3: Context blocks and automatic notes are left out\n- [ ] AC4: The bridge route that serves it answers an approver only\n- [ ] AC5: Separate UI reviewer signs off at phone and tablet width\n\n## Notes\nNo transcript route exists in the bridge today.\n",
+   "state": "OPEN",
+   "stateReason": null,
+   "url": "https://github.com/joshcough/roundhouse/issues/152",
+   "createdAt": "2026-12-15T21:52:09Z",
+   "updatedAt": "2026-12-15T21:52:09Z",
+   "closedAt": null,
+   "authorAssociation": "OWNER",
+   "repository": {
+    "nameWithOwner": "joshcough/roundhouse",
+    "isPrivate": false
+   },
+   "labels": {
+    "nodes": [
+     {
+      "name": "story"
+     }
+    ]
+   },
+   "blockedBy": {
+    "nodes": []
+   },
+   "blocking": {
+    "nodes": []
+   },
+   "closedByPullRequestsReferences": {
+    "nodes": []
+   }
+  }
+ ]
+}

@@ -66,9 +66,8 @@ public enum BridgeChatID {
     public static let questionWait = "ai.question.wait"
     public static let offline = "ai.offline"
     public static let notice = "ai.notice"
-    /// Dictation's Mac pass (#1869): the "refining…" mark, the "Mac didn't answer" line, a sent message waiting for the Mac's words.
+    /// Dictation's Mac pass (#1869): the "refining…" mark, a sent message waiting for the Mac's words.
     public static let dictationRefining = "ai.dictation.refining"
-    public static let dictationFellBack = "ai.dictation.fellBack"
     public static let dictationSending = "ai.dictation.sending"
     /// Settings › Use my Mac for dictation.
     public static let settingsDictationMac = "settings.dictationMac"

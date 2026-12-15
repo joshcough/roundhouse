@@ -47,7 +47,7 @@ import {fileURLToPath} from "node:url";
 import {resolveBridge} from "./bridge-target.mjs";
 import {registryFile, registeredRepos, readRecords} from "./live.mjs";
 import {serviceBeat} from "./service-beat.mjs";
-import {watcherConfigCheck, watchersConfigLoad} from "../bridge/watchers.mjs";
+import {watcherConfigCheck, watchersConfigLoad, watcherSummaryLine} from "../bridge/watchers.mjs";
 
 const HERE = path.dirname(fileURLToPath(import.meta.url));
 export const RUNS_LIMIT = 30;
@@ -274,6 +274,7 @@ export function makeWatcher({gh = ["gh"], bridge = ["node", path.join(HERE, "bri
       return;
     }
     delete rs.fails; delete rs.until; rs.checkedAt = now;
+    res.read++; res.runs += lr.j.length;
     const tracked = merger[repo.toLowerCase()] || new Set();
     const groups = new Map();
     for (const r of lr.j) {
@@ -334,13 +335,14 @@ export function makeWatcher({gh = ["gh"], bridge = ["node", path.join(HERE, "bri
   // One pass. opts.only: these repos only; opts.since: their first-read time (the proof: replay one known failure).
   // Answers {ok, filed, green, skipped, error?, parts: [sync files sent]}.
   function pass(cfg, state, {now = Date.now(), only = null, since = null, billingRow = true} = {}) {
-    const res = {ok: true, filed: [], green: [], skipped: [], parts: []};
+    const res = {ok: true, filed: [], green: [], skipped: [], parts: [], repos: 0, read: 0, runs: 0};
     if (!only && state.rateUntil && now < state.rateUntil) { res.ok = false; res.error = "GitHub rate limit; next try at " + hhmm(state.rateUntil); return res; }
     const merger = (() => { try { return mergerBranches(liveFile); } catch (e) { warn("ci-watch: live records: " + e.message); return {}; } })();
     let list;
     try {
       if (only && only.length) list = only.map(r => ({repo: r}));
       else { const r = repos(cfg, state, now); list = r.list; res.ok = r.ok; }
+      res.repos = list.length;
       for (const x of list) {
         const rs = state.repos[x.repo] = state.repos[x.repo] || {};
         if (since != null) { rs.since = since; delete rs.until; delete rs.fails; }
@@ -392,6 +394,19 @@ export function makeWatcher({gh = ["gh"], bridge = ["node", path.join(HERE, "bri
   return {pass, repos, facts, beat};
 }
 
+// What one pass looked at and found, in words (the watcher's card, to-do #710; the to-dos it filed and ticked are added by
+// the bridge from the sync itself).
+export function passSummary(res, state) {
+  const n = (k, one, many = one + "s") => k + " " + (k === 1 ? one : many);
+  const red = Object.values(state.red || {}), billed = Object.keys(state.billing || {}).length;
+  const repos = [...new Set(red.map(k => k.repo))];
+  const found = [red.length ? n(red.length, "workflow") + " red" + (repos.length ? " in " + (repos.length <= 3 ? repos.join(", ") : n(repos.length, "repo")) : "") : "every workflow green"];
+  if (res.green.length) found.push(n(res.green.length, "key") + " green again or gone");
+  if (res.skipped.length) found.push(n(res.skipped.length, "run") + " no runner ran");
+  if (billed) found.push(n(billed, "repo") + " blocked by billing");
+  return {checked: res.error && !res.repos ? "nothing: " + res.error : `${n(res.repos, "repo")} watched, ${res.read} read (${n(res.runs, "run")})`, found: found.join("; ")};
+}
+
 function stateDir(env = process.env) {
   const t = resolveBridge({env, need: ["state"]});
   if (!t.stateDir) throw new Error("this profile names no bridge state folder");
@@ -437,6 +452,7 @@ async function main(argv) {
   for (const l of res.filed) console.log(`${stamp} ci-watch: ${l}`);
   for (const l of res.green) console.log(`${stamp} ci-watch: ticked ${l}`);
   for (const l of res.skipped) console.log(`${stamp} ci-watch: skipped ${l}`);
+  if (!opt.repos.length) console.log(watcherSummaryLine(passSummary(res, state))); // the pass's words for its card (to-do #710)
   if (error && res.error) console.error("ci-watch: " + error); // the last stderr line is the Watchers line's error
   return res.ok ? 0 : 1;
 }

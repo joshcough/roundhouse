@@ -74,7 +74,8 @@ test("hook: a worker's git worktree add and --agent-step ride its Bash activity"
   assert.deepEqual(await bash(`git -C ${R}/app-one worktree add -b nr-relay ${R}/app-one-wt/nr-relay origin/main`), {place: {worktree: R + "/app-one-wt/nr-relay", branch: "nr-relay"}, step: undefined});
   assert.deepEqual(await bash(`cd ${R}/repo && git worktree add -q ../repo-wt/x`), {place: {worktree: R + "/repo-wt/x"}, step: undefined}, "relative to the cd");
   assert.deepEqual(await bash(`node /x/tools/bridge.mjs --agent-step ${R}/rh-wt/tick-fix 2`), {place: undefined, step: {n: 2, path: R + "/rh-wt/tick-fix"}});
-  assert.deepEqual(await bash(`node /x/tools/bridge.mjs --agent-step --self 3 --undo`), {place: undefined, step: {n: 3, undo: true, path: cwd}});
+  assert.deepEqual(await bash(`node /x/tools/bridge.mjs --agent-step --self 3 --undo`), {place: undefined, step: {n: 3, undo: true, path: cwd, self: true}});
+  assert.deepEqual(await bash(`node /x/tools/bridge.mjs --agent-step 2 --self`), {place: undefined, step: {n: 2, path: cwd, self: true}}, "the flag after the number (to-do #737)");
   assert.deepEqual(await bash("cat > t.mjs <<'EOF'\nrun('node bridge.mjs --agent-step --self 2')\nEOF"), {place: undefined, step: undefined}, "a heredoc's text is data (to-do #439)");
   assert.deepEqual(await bash(`node /x/tools/bridge.mjs --agent-step a5ee6b 3`), {place: undefined, step: undefined}, "a row id is the CLI's alone");
   assert.deepEqual(await bash(`git worktree add "$HOME/wt"`), {place: undefined, step: undefined}, "a path with $ is never guessed");
@@ -115,9 +116,9 @@ test("store: the hook ticks the agent's own row whatever path it named; the CLI'
   spawned(b, {worktree: "/Users/x/wt/other"}, "ag2", "tu2");
   agentsAuto(b, {event: "activity", agentId: "ag1", what: "Run", step: {n: 1, path: "/Users/x/wt/typo"}}, T0 + 5);
   assert.deepEqual(ticks(b, "ag1"), [true, false, false]);
-  const r = agentsApply(b, {worktree: "/Users/x/wt/typo", event: "step", n: 1}, T0 + 6);
-  assert.equal(r.id, "ag1", "the CLI request finds the row the hook just ticked");
-  assert.throws(() => agentsApply(b, {worktree: "/Users/x/wt/typo", event: "step", n: 1}, T0 + 5 + 3 * 60 * 1000), e => e.code === 404, "only for a moment");
+  const r = agentsApply(b, {worktree: "/Users/x/wt/typo", session: "s1", event: "step", n: 1}, T0 + 6);
+  assert.equal(r.id, "ag1", "the CLI request of the same session finds the row whose hook noted this call");
+  assert.throws(() => agentsApply(b, {worktree: "/Users/x/wt/typo", session: "s1", event: "step", n: 1}, T0 + 7), e => e.code === 404, "once (to-do #737)");
   agentsAuto(b, {event: "activity", agentId: "ag1", what: "Run", step: {n: 2, path: "/Users/x/wt/other"}}, T0 + 7);
   assert.deepEqual(ticks(b, "ag1"), [true, false, false], "another live row's worktree: left to the CLI");
   agentsAuto(b, {event: "activity", agentId: "ag1", what: "Run", step: {n: 1, undo: true}}, T0 + 8);
@@ -139,9 +140,13 @@ test("store: a hook tick from a plain folder (the session's cwd) is never learne
   } finally { rmSync(dir, {recursive: true, force: true}); }
 });
 
-test("CLI: --agent-step --self <n> is the current folder (realpath); --self with an id too is refused", () => {
-  assert.deepEqual(agentArgs(["--agent-step", "--self", "2"], "--agent-step"), {worktree: realpathSync(process.cwd()), event: "step", n: 2});
-  assert.deepEqual(agentArgs(["--agent-step", "--self", "2", "--undo"], "--agent-step"), {worktree: realpathSync(process.cwd()), event: "step", n: 2, undo: true});
+test("CLI: --agent-step . <n> is the current folder (realpath); --self is never a folder (tests/agent-self.test.mjs)", t => {
+  const keep = process.env.CLAUDE_CODE_SESSION_ID;
+  t.after(() => { if (keep == null) delete process.env.CLAUDE_CODE_SESSION_ID; else process.env.CLAUDE_CODE_SESSION_ID = keep; });
+  delete process.env.CLAUDE_CODE_SESSION_ID;
+  assert.deepEqual(agentArgs(["--agent-step", ".", "2"], "--agent-step"), {worktree: realpathSync(process.cwd()), event: "step", n: 2});
+  assert.deepEqual(agentArgs(["--agent-step", ".", "2", "--undo"], "--agent-step"), {worktree: realpathSync(process.cwd()), event: "step", n: 2, undo: true});
+  assert.equal(agentArgs(["--agent-step", "--self", "2"], "--agent-step").worktree, undefined);
   assert.throws(() => agentArgs(["--agent-step", "--self", "wk", "2"], "--agent-step"));
 });
 

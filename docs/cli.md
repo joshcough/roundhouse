@@ -78,7 +78,7 @@ Flags every command takes: `--port`, `--host`, `--token`, `--claude`, `--no-clau
 
 ## Watchers
 
-- `--service-beat <id> --label <words> [--every <seconds>] [--error <text>]`
+- `--service-beat <id> --label <words> [--every <seconds>] [--error <text>] [--checked <words>] [--found <words>] [--actions-json <json>]`
 
 ## Other
 

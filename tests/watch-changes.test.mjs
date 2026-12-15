@@ -26,7 +26,7 @@ test("settings: Changes is off by default (GitHub, review on, 14 days, nothing w
   const dir = tmp(t);
   assert.ok(WATCHER_TABLE.some(w => w.id === "changes" && w.script === "watch-changes.mjs" && w.config && !w.rows));
   for (const w of WATCHER_TABLE) assert.ok(boardRouteOk("POST", "/v1/watchers/" + w.id) && boardRouteOk("POST", "/v1/watchers/" + w.id + "/run"), "the Mac's board may switch " + w.id);
-  assert.equal(boardRouteOk("POST", "/v1/watchers/nope"), false); assert.equal(boardRouteOk("GET", "/v1/watchers/changes"), false);
+  assert.equal(boardRouteOk("POST", "/v1/watchers/nope"), false); assert.equal(boardRouteOk("GET", "/v1/watchers/changes"), true, "its card (to-do #710)"); assert.equal(boardRouteOk("GET", "/v1/watchers/changes/run"), false);
   let c = watchersConfigLoad(dir).changes;
   assert.deepEqual(c, {on: false, everySec: 300, forge: "github", review: true, recentDays: 14, watch: [], gitlabHost: ""});
   c = watchersConfigPatch(dir, "changes", {on: true, forge: "gitlab", gitlabHost: "git.example.com", watch: ["grp/sub/svc", "grp/sub/svc", "me/app"], recentDays: 0, review: false}).changes;

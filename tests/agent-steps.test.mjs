@@ -81,7 +81,10 @@ test("store: --agent-steps sets the list (keeping ticks of unchanged steps; none
   assert.equal(served(b, "w3").steps.length, 3);
 });
 
-test("CLI: --agent-steps and --agent-step arguments (row id, or a worktree path)", () => {
+test("CLI: --agent-steps and --agent-step arguments (row id, or a worktree path)", t => {
+  const keep = process.env.CLAUDE_CODE_SESSION_ID; // a path sends the caller's session too (tests/agent-self.test.mjs)
+  t.after(() => { if (keep != null) process.env.CLAUDE_CODE_SESSION_ID = keep; });
+  delete process.env.CLAUDE_CODE_SESSION_ID;
   assert.deepEqual(agentArgs(["--agent-steps", "w1", "Parse", "Tick"], "--agent-steps"), {id: "w1", event: "steps", steps: ["Parse", "Tick"]});
   assert.deepEqual(agentArgs(["--agent-steps", "w1", "none"], "--agent-steps"), {id: "w1", event: "steps", steps: []});
   assert.deepEqual(agentArgs(["--agent-step", "w1", "2"], "--agent-step"), {id: "w1", event: "step", n: 2});

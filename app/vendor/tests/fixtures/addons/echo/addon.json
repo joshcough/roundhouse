@@ -1,0 +1,8 @@
+{"id": "echo", "name": "Echo", "about": "The tests' add-on: answers what it was sent.", "version": "1.0.0", "api": 1,
+ "routes": ["/v1/echo"],
+ "download": {"bytes": 1000, "words": "one small file"},
+ "installVersion": "1",
+ "install": ["install.mjs", "--json"], "update": ["install.mjs", "--json", "--update"],
+ "uninstall": ["install.mjs", "--json", "--remove"], "check": ["install.mjs", "--check"],
+ "settings": [{"key": "loud", "label": "Answer in capitals", "help": "The echo comes back in capital letters.", "type": "bool", "env": "BRIDGE_ECHO_LOUD"},
+              {"key": "keep", "label": "Echoes kept", "type": "choice", "choices": [0, 50], "default": 0}]}

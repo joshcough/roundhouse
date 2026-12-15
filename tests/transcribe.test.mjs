@@ -8,7 +8,7 @@ import {spawn, spawnSync} from "node:child_process";
 import {mkdtempSync, rmSync, mkdirSync, writeFileSync, readFileSync, existsSync, readdirSync, statSync} from "node:fs";
 import {tmpdir} from "node:os";
 import path from "node:path";
-import {createTranscribe, promptOf, isSilence, timeoutFor, parseBody, CLIP_RE, CONTENT_TYPE, PENDING_MS, KEEP_MS} from "../bridge/transcribe.mjs";
+import {createTranscribe, promptOf, isSilence, timeoutFor, parseBody, CLIP_RE, CONTENT_TYPE, PENDING_MS, KEEP_MS} from "../bridge/addons/dictation/addon.mjs";
 import {wer, vocabHits} from "../tools/dictation-bench.mjs";
 import {testPort} from "./helpers/port.mjs";
 import {BRIDGE_START_MS} from "./helpers/bridge-proc.mjs";

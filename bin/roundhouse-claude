@@ -1,0 +1,21 @@
+#!/usr/bin/env node
+// roundhouse-claude: start claude for Roundhouse, inside tmux when tmux is installed (so the board's Compact button works),
+// else directly, exactly like `claude`. Point your alias at it (docs/compact.md):
+//   alias claude-home='CLAUDE_CONFIG_DIR=$HOME/.claude-home ~/roundhouse/bin/roundhouse-claude'
+// Every argument goes to claude. ROUNDHOUSE_TMUX=off runs claude directly; ROUNDHOUSE_TMUX=<name> names the tmux session
+// (default: from CLAUDE_CONFIG_DIR, ~/.claude-home -> claude-home). Running it again attaches to the same session.
+// --roundhouse-dry-run (first) prints what it would run and runs nothing.
+import {spawnSync} from "node:child_process";
+import {launchPlan, nameForConfig} from "../tools/tmux-launch.mjs";
+
+const args = process.argv.slice(2);
+if (args[0] === "--roundhouse-dry-run") {
+  const p = launchPlan({mode: process.env.ROUNDHOUSE_TMUX, name: nameForConfig(process.env.CLAUDE_CONFIG_DIR), dir: process.cwd(), args: args.slice(1), setEnv: process.env.CLAUDE_CONFIG_DIR ? {CLAUDE_CONFIG_DIR: process.env.CLAUDE_CONFIG_DIR} : {}});
+  console.log(`roundhouse-claude: ${p.why}: ${[p.file, ...p.args].join(" ")}`);
+  process.exit(0);
+}
+const p = launchPlan({mode: process.env.ROUNDHOUSE_TMUX, name: nameForConfig(process.env.CLAUDE_CONFIG_DIR), dir: process.cwd(), args, setEnv: process.env.CLAUDE_CONFIG_DIR ? {CLAUDE_CONFIG_DIR: process.env.CLAUDE_CONFIG_DIR} : {}});
+process.on("SIGINT", () => {}); // claude (or tmux) owns Ctrl-C
+const r = spawnSync(p.file, p.args, {stdio: "inherit", env: process.env});
+if (r.error) { console.error(`roundhouse-claude: could not run ${p.file}: ${r.error.message}`); process.exit(1); }
+process.exit(r.status ?? 1);

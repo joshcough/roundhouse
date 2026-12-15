@@ -36,11 +36,63 @@ export function liveFile(repo) {
 export function readRecords(repo) {
   try { const j = JSON.parse(fs.readFileSync(liveFile(repo), "utf8")); return j && typeof j.branches === "object" && j.branches ? j.branches : {}; } catch { return {}; }
 }
+// Write a file through a temp file of this process's own, so two writers never rename each other's temp away (ENOENT).
+export function writeAtomic(file, text) {
+  fs.mkdirSync(path.dirname(file), {recursive: true});
+  const tmp = `${file}.${process.pid}.tmp`;
+  fs.writeFileSync(tmp, text);
+  fs.renameSync(tmp, file);
+}
 export function writeRecords(repo, branches) {
-  const f = liveFile(repo);
+  writeAtomic(liveFile(repo), JSON.stringify({branches}, null, 2) + "\n");
+}
+
+// The live lock (to-do #542): one --build, --passed or --drop at a time per repo. Two --build runs (a worker's and
+// update-bridges.sh) raced on .git/live/regen.json.tmp and one skipped good branches. A second run now waits for the
+// first, up to LOCK_WAIT_MS, then fails loudly (never skips). <git common dir>/live/lock holds {pid, at, what}; a lock
+// whose pid is dead is stale and taken over. Re-entrant in one process (--build drops records under its own lock).
+export const LOCK_WAIT_MS = 10 * 60 * 1000;
+export const lockFile = repo => path.join(path.dirname(liveFile(repo)), "lock");
+const held = new Map();
+const sleepMs = ms => Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, ms);
+const alive = pid => { try { process.kill(pid, 0); return true; } catch (e) { return e.code === "EPERM"; } };
+const readLock = f => { try { return JSON.parse(fs.readFileSync(f, "utf8")); } catch { return null; } };
+function takeLock(f, what) {
+  const tmp = `${f}.${process.pid}.new`;
+  fs.writeFileSync(tmp, JSON.stringify({pid: process.pid, at: new Date().toISOString(), what}) + "\n");
+  try { fs.linkSync(tmp, f); return true; } catch (e) { if (e.code === "EEXIST") return false; throw e; } finally { fs.rmSync(tmp, {force: true}); }
+}
+// A lock whose holder is dead: moved aside (atomic), and removed only if the one moved is still that dead holder's.
+function clearStale(f) {
+  const cur = readLock(f);
+  if (!cur || !Number.isInteger(cur.pid) || alive(cur.pid)) return false;
+  const aside = `${f}.${process.pid}.stale`;
+  try { fs.renameSync(f, aside); } catch { return false; }
+  const moved = readLock(aside);
+  if (moved && moved.pid === cur.pid && moved.at === cur.at) { fs.rmSync(aside, {force: true}); return true; }
+  try { fs.linkSync(aside, f); } catch { /* someone took the lock meanwhile; theirs stands */ }
+  fs.rmSync(aside, {force: true});
+  return false;
+}
+export function withLiveLock(repo, what, fn, {waitMs = Number(process.env.LIVE_LOCK_WAIT_MS) || LOCK_WAIT_MS, log = () => {}} = {}) {
+  const f = lockFile(repo);
+  if (held.get(f)) { held.set(f, held.get(f) + 1); try { return fn(); } finally { held.set(f, held.get(f) - 1); } }
   fs.mkdirSync(path.dirname(f), {recursive: true});
-  fs.writeFileSync(f + ".tmp", JSON.stringify({branches}, null, 2) + "\n");
-  fs.renameSync(f + ".tmp", f);
+  const until = Date.now() + waitMs;
+  let told = false;
+  while (!takeLock(f, what)) {
+    if (clearStale(f)) { log(`took over a stale live lock (its holder had died)`); continue; }
+    const cur = readLock(f);
+    if (Date.now() >= until) throw new Error(`another live run (${cur ? `pid ${cur.pid}, ${cur.what}, since ${cur.at}` : "unknown"}) still holds ${f} after ${Math.round(waitMs / 1000)} s; nothing was skipped: run this again`);
+    if (!told) { log(`waiting for another live run (${cur ? `pid ${cur.pid}, ${cur.what}` : "starting"}) to finish`); told = true; }
+    sleepMs(250);
+  }
+  held.set(f, 1);
+  try { return fn(); } finally {
+    held.delete(f);
+    const cur = readLock(f);
+    if (cur && cur.pid === process.pid) fs.rmSync(f, {force: true});
+  }
 }
 // Oldest pass first: the order --build merges in.
 export const recordList = repo => Object.entries(readRecords(repo)).map(([branch, r]) => ({branch, ...r})).sort((a, b) => String(a.at).localeCompare(String(b.at)));
@@ -66,9 +118,7 @@ export function registerRepo(repo, {file = registryFile(), now = new Date()} = {
   try { const x = JSON.parse(fs.readFileSync(file, "utf8")); if (x && typeof x.repos === "object" && x.repos) j = x; } catch { /* new */ }
   if (j.repos[root]) return false;
   j.repos[root] = {at: now.toISOString()};
-  fs.mkdirSync(path.dirname(file), {recursive: true});
-  fs.writeFileSync(file + ".tmp", JSON.stringify(j, null, 2) + "\n");
-  fs.renameSync(file + ".tmp", file);
+  writeAtomic(file, JSON.stringify(j, null, 2) + "\n");
   return true;
 }
 
@@ -89,18 +139,18 @@ export function livePassed(repo, branch, sha, {worktree, step, now = new Date()}
   const rec = {sha: full, at: now.toISOString()};
   if (worktree) rec.worktree = worktree;
   if (step != null) { const n = Number(step); if (!Number.isInteger(n) || n < 1) throw new Error("--step needs a step number from 1"); rec.step = n; }
-  const all = readRecords(repo);
-  all[branch] = rec;
-  writeRecords(repo, all);
+  withLiveLock(repo, "--passed " + branch, () => { const all = readRecords(repo); all[branch] = rec; writeRecords(repo, all); });
   try { registerRepo(repo, {now}); } catch { /* the record stands; live-merge's own args still cover it */ }
   return rec;
 }
 export function liveDrop(repo, branch) {
-  const all = readRecords(repo);
-  const had = branch in all;
-  delete all[branch];
-  writeRecords(repo, all);
-  return had;
+  return withLiveLock(repo, "--drop " + branch, () => {
+    const all = readRecords(repo);
+    const had = branch in all;
+    delete all[branch];
+    writeRecords(repo, all);
+    return had;
+  });
 }
 
 // The branch's PR as gh sees it: {number, state: OPEN|MERGED|CLOSED, headRefOid, baseRefName?} or {error}.
@@ -110,7 +160,10 @@ export function prOf(repo, branch) {
   try { return JSON.parse(r.out); } catch { return {error: "gh gave no JSON"}; }
 }
 
-export function liveBuild(repo, {fetch = true, base = "origin/main", log = () => {}} = {}) {
+export function liveBuild(repo, opts = {}) {
+  return withLiveLock(repo, "--build", () => buildLive(repo, opts), {log: opts.log});
+}
+function buildLive(repo, {fetch = true, base = "origin/main", log = () => {}} = {}) {
   if (fetch) must(git(repo, "fetch", "-q", "origin"), "git fetch origin");
   const held = git(repo, "worktree", "list", "--porcelain").out.split("\n").includes("branch refs/heads/live");
   if (held) throw new Error("live is checked out in a worktree of " + repo + "; check it out nowhere here (the bridge checkout fetches it instead; to build or install from live, use a detached worktree: git worktree add --detach <path> live)");

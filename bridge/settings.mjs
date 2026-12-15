@@ -6,7 +6,7 @@
 //   1. a flag on the bridge's command line (--phone-relay on, --mac-confirm, ...): pinned, the board shows it locked;
 //   2. the settings file (what the board or the app saved);
 //   3. the launch agent's environment (BRIDGE_PHONE_RELAY=on, ...: how a bridge was set up before this file existed);
-//   4. the default (everything here is off; the relay is ntfy.sh).
+//   4. the default (switches off, the relay ntfy.sh, new agents shown after 10 s).
 // A setting marked live takes effect at once; the others are read at start and take effect after a restart (the
 // board and the app say so and offer Restart bridge).
 import fs from "node:fs";
@@ -17,14 +17,17 @@ export const SETTINGS_FILE = "settings.json";
 export const SETTINGS_BODY_MAX = 4096;
 export const RESTART_EXIT = 75; // EX_TEMPFAIL: launchd's KeepAlive (true, or {SuccessfulExit: false}) starts it again
 
-// The settings the board and the app may change. type: bool | url. flag: the command-line flag ("value": --x on|off,
+// The settings the board and the app may change. type: bool | url | seconds (a whole number of seconds, 0 to SECONDS_MAX;
+// `choices` are what the board and the app offer, `default` its value when nothing sets it). flag: the command-line flag ("value": --x on|off,
 // "presence": --x alone). live: applied without a restart. label and help: the words the board and the app show (one
 // place, so both say the same; plain words: what it does for him, not where it is stored).
 export const BRIDGE_SETTINGS = [
   {key: "phoneRelay", label: "Approve Claude's requests from my device", help: "When Claude asks to do something, your paired iPhone or iPad gets the question and you can answer yes or no there.", type: "bool", flag: "--phone-relay", flagKind: "value", env: "BRIDGE_PHONE_RELAY", live: false},
   {key: "phoneRelayBoard", label: "Use the whole app from my device (through the relay)", help: "Chat, to-dos and notes work on your iPhone or iPad through the relay, with no Tailscale or home network. Needs the one above and your own relay server.", type: "bool", flag: "--phone-relay-board", flagKind: "value", env: "BRIDGE_PHONE_RELAY_BOARD", live: false},
   {key: "phoneRelayUrl", label: "Relay server", help: "Your Cloudflare relay (or ntfy.sh when empty): it carries messages between this Mac and your device. You won't need to change this.", type: "url", flag: "--phone-relay-url", flagKind: "value", env: "BRIDGE_PHONE_RELAY_URL", live: false},
+  {key: "agentShowAfter", label: "Show new agents and jobs after", help: "A new agent or background job appears on the board once it has run this long, so quick ones don't flash by. 0: at once.", type: "seconds", choices: [0, 5, 10, 30, 60], default: 10, flag: "--agent-show-after", flagKind: "value", env: "BRIDGE_AGENT_SHOW_AFTER_S", live: true},
   {key: "macConfirm", label: "Approve requests on this board (a Mac pop-up double-checks each one)", help: "Allow works here on the board too; each time, a pop-up on the Mac asks you to confirm.", type: "bool", flag: "--mac-confirm", flagKind: "presence", env: "BRIDGE_MAC_CONFIRM", live: true},
+  {key: "compactWhenDone", label: "Compact Claude when all work is finished", help: "When no worker runs, no question waits and Claude has been quiet a minute, the bridge types /compact into Claude's tmux window.", type: "bool", flag: "--compact-when-done", flagKind: "presence", env: "BRIDGE_COMPACT_WHEN_DONE", live: true},
 ];
 const DEF = Object.fromEntries(BRIDGE_SETTINGS.map(d => [d.key, d]));
 export const PRECEDENCE = "a command-line flag, then the settings file, then the launch agent's environment, then the default";
@@ -33,7 +36,10 @@ export const FROM_TEXT = {flag: "set by a flag when the bridge starts (change it
 
 // A bool's text (a flag's value or an env var): on only for 1/on/true/yes; anything else is off.
 export const onText = v => ["1", "on", "true", "yes"].includes(String(v == null ? "" : v).trim().toLowerCase());
-const dflt = d => d.type === "bool" ? false : "";
+export const SECONDS_MAX = 600;
+const dflt = d => "default" in d ? d.default : d.type === "bool" ? false : "";
+// A seconds value from text (a flag or an env var): a whole number 0..SECONDS_MAX, else undefined (nothing said).
+const secondsText = v => { const t = String(v == null ? "" : v).trim(); if (!/^\d+$/.test(t)) return undefined; const n = Number(t); return n <= SECONDS_MAX ? n : undefined; };
 
 // The file: {values} (only known keys with the right type; a URL must pass relayUrl), plus notes for what was dropped.
 // Missing: no values, no note. Not a plain file, writable by others, or not a JSON object: ignored whole, with a note.
@@ -54,6 +60,7 @@ export function readSettingsFile(file) {
 }
 function valueError(d, v) {
   if (d.type === "bool") return typeof v === "boolean" ? "" : "not true or false";
+  if (d.type === "seconds") return Number.isInteger(v) && v >= 0 && v <= SECONDS_MAX ? "" : `not a whole number of seconds from 0 to ${SECONDS_MAX}`;
   if (typeof v !== "string") return "not text";
   if (v === "") return "";
   const u = relayUrl(v);
@@ -75,6 +82,7 @@ export function flagValues(argv) {
     if (d.flagKind === "presence") { out[d.key] = true; continue; }
     const raw = argv[i + 1];
     if (raw === undefined || raw === "") continue;
+    if (d.type === "seconds") { const n = secondsText(raw); if (n !== undefined) out[d.key] = n; continue; }
     out[d.key] = d.type === "bool" ? onText(raw) : String(raw);
   }
   return out;
@@ -86,7 +94,8 @@ export function resolveSettings({flags = {}, file = {}, env = {}}) {
   for (const d of BRIDGE_SETTINGS) {
     if (Object.prototype.hasOwnProperty.call(flags, d.key)) out[d.key] = {value: flags[d.key], source: "flag"};
     else if (Object.prototype.hasOwnProperty.call(file, d.key)) out[d.key] = {value: file[d.key], source: "file"};
-    else if (env[d.env] != null && String(env[d.env]).trim() !== "") out[d.key] = {value: d.type === "bool" ? onText(env[d.env]) : String(env[d.env]).trim(), source: "env"};
+    else if (d.type === "seconds" && secondsText(env[d.env]) !== undefined) out[d.key] = {value: secondsText(env[d.env]), source: "env"};
+    else if (d.type !== "seconds" && env[d.env] != null && String(env[d.env]).trim() !== "") out[d.key] = {value: d.type === "bool" ? onText(env[d.env]) : String(env[d.env]).trim(), source: "env"};
     else out[d.key] = {value: dflt(d), source: "default"};
   }
   return out;
@@ -121,7 +130,7 @@ export function settingsView(resolved, running) {
   return BRIDGE_SETTINGS.map(d => {
     const r = resolved[d.key], run = running[d.key];
     return {key: d.key, label: d.label, help: d.help, type: d.type, value: r.value, source: r.source, from: FROM_TEXT[r.source] || FROM_TEXT.default, pinned: r.source === "flag", live: d.live,
-      running: run, pending: !d.live && run !== r.value, ...(d.type === "url" ? {shown: relayUrl(r.value).url || r.value} : {})};
+      running: run, pending: !d.live && run !== r.value, ...(d.type === "url" ? {shown: relayUrl(r.value).url || r.value} : {}), ...(d.choices ? {choices: d.choices} : {})};
   });
 }
 

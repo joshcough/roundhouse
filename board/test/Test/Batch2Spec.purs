@@ -5,7 +5,7 @@ module Test.Batch2Spec where
 import Prelude
 
 import Bridge.MockBridge (runMock, world)
-import Bridge.MonadBridge (answerCard, decideCard, tickTodo)
+import Bridge.MonadBridge (answerCard, compactSession, decideCard, tickTodo)
 import Component.ChatPanel (cardTextOf, holdCmd, holdHead, holdLine, holdWhat, holdWhy)
 import Bridge.Types.Image (decodeImage, imagePath, validImageId)
 import Bridge.Types.Status (QuestionCard, approvalsOffText, decodeStatus)
@@ -114,6 +114,15 @@ spec = do
       map _.listenNotice (decodeStatus (json """{"aiState":"live","watcher":{"alive":true,"notListening":false,"notice":null}}""")) `shouldEqual` Just Nothing
       map _.listenNotice (decodeStatus (json """{"aiState":"deaf","watcher":{"notListening":false,"notice":"stale words"}}""")) `shouldEqual` Just Nothing
       map _.listenNotice (decodeStatus (json """{"aiState":"live"}""")) `shouldEqual` Just Nothing
+  describe "Compact (to-do #516)" do
+    it "the status's compact: ready and the reason; no field (no tmux, the app's board, an older bridge) is no button" do
+      map _.compact (decodeStatus (json """{"aiState":"live","compact":{"ready":false,"why":"1 worker is still running."}}""")) `shouldEqual` Just (Just { ready: false, why: "1 worker is still running." })
+      map _.compact (decodeStatus (json """{"aiState":"live","compact":{"ready":true,"why":""}}""")) `shouldEqual` Just (Just { ready: true, why: "" })
+      map _.compact (decodeStatus (json """{"aiState":"live"}""")) `shouldEqual` Just Nothing
+    it "pressing it posts {} to ../v1/session/compact" do
+      let Tuple _ w = runMock (world [ Tuple "session/compact" (Right (fromObject O.empty)) ]) compactSession
+      w.calls `shouldEqual` [ "POST ../v1/session/compact" ]
+      map stringify w.posted `shouldEqual` [ "{}" ]
   describe "board approvals (--mac-confirm)" do
     it "the status says approvals on/off and whether a refusal has no card because of it; the banner says how to fix it" do
       let off = decodeStatus (json """{"aiState":"live","approvals":"off","approvalsOffRefusal":true}""")

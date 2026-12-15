@@ -21,7 +21,7 @@ import os from "node:os";
 import path from "node:path";
 import {spawnSync} from "node:child_process";
 import {fileURLToPath} from "node:url";
-import {liveFile, readRecords, livePassed} from "./live.mjs";
+import {liveFile, readRecords, livePassed, writeAtomic} from "./live.mjs";
 
 export const CONFIG = ".live-regen.json";
 const STEP_TIMEOUT_MS = 20 * 60 * 1000;
@@ -71,9 +71,7 @@ function cachePut(repo, key, tree) {
   j[key] = {tree, at: new Date().toISOString()};
   const keys = Object.keys(j).sort((a, b) => String(j[a].at).localeCompare(String(j[b].at)));
   for (const k of keys.slice(0, Math.max(0, keys.length - CACHE_MAX))) delete j[k];
-  fs.mkdirSync(path.dirname(cacheFile(repo)), {recursive: true});
-  fs.writeFileSync(cacheFile(repo) + ".tmp", JSON.stringify(j, null, 2) + "\n");
-  fs.renameSync(cacheFile(repo) + ".tmp", cacheFile(repo));
+  writeAtomic(cacheFile(repo), JSON.stringify(j, null, 2) + "\n");
 }
 
 // The folder the repo's own checkout sits in (the parent of its common .git dir): where link/copy find the caches.

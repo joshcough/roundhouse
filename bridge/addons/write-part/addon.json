@@ -2,4 +2,7 @@
  "version": "1.0.0", "api": 1,
  "routes": ["/v1/parts"],
  "dataDir": "parts", "dataDirEnv": "BRIDGE_PARTS_DIR",
- "download": {"bytes": 3000000000, "words": "a Python environment and the note model"}}
+ "download": {"bytes": 3000000000, "words": "a Python environment and the note model"},
+ "installVersion": "1",
+ "install": ["install.sh", "--json"], "update": ["install.sh", "--json", "--update"],
+ "uninstall": ["install.sh", "--json", "--remove"], "check": ["install.sh", "--check"]}

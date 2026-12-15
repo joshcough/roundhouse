@@ -20,6 +20,9 @@ bridge/parts/install.sh            # or build venv + clone + weights under ~/.ro
 bridge/parts/install.sh --check    # python / torch / transformers, MPS, clone + weights; exit 1 with the fix
 ```
 
+The bridge can run the same install as a background job with progress (`POST /v1/addons/write-part/install`,
+docs/add-ons.md "Installing"); `--update` and `--remove` are the job's other two flags.
+
 `engine.json` is `{py, repo, weights}`; the bridge reads it on each use (no restart needed to be seen, though the
 banner line is written at startup). `BRIDGE_STATE_DIR` moves the state dir for install.sh. Tested versions:
 python 3.13.1, torch 2.15.0, transformers 4.57.6, MPS.

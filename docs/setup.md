@@ -98,6 +98,13 @@ Nothing outside this list. Each item is shown, as a command or a diff, before it
    Optional fields for a Mac with several apps: `apps` (the first folder under a root → the app its cards belong to;
    `"*"` is the rest, and a key written `"/regex/"` is matched against the folder's name) and `watch` (the command that
    starts the watcher, when it is not the `tools/term-watch.sh` beside the hook).
+   Optional, off without it: `uiBrief`, the check that UI work is reviewed. With
+   `"uiBrief": {"styleGuide": "design/style-guide.md"}` a worker's brief that looks like UI work is refused unless it
+   contains that text (the guide's path, or the end of it) and a reviewer line (`reviewer`, default `"UI review:"`).
+   The refusal names the lines to add. `match` lists what makes a brief UI work (plain text in any case, or
+   `"/regex/"`; the default knows the words UI and UX and common front-end file types), a brief holding the `skip`
+   text (default `"No UI change:"`) is let through, and `exemptTypes` (default `["Explore", "Plan"]`) are agent types
+   never checked. See `tools/ui-brief.mjs`.
 5. **Claude Code settings**, `<config-dir>/settings.json`:
    - hook entries for `tools/bridge-hook.mjs` on 11 events (session start and end, tool use, permission prompts,
      workers starting and stopping), added beside any hooks you have;

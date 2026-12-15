@@ -7,7 +7,7 @@ import test from "node:test";
 import assert from "node:assert/strict";
 import http from "node:http";
 import {spawn} from "node:child_process";
-import {mkdtempSync, rmSync, readFileSync} from "node:fs";
+import {readFileSync} from "node:fs";
 import {tmpdir} from "node:os";
 import path from "node:path";
 import {reportResult, resultHashes, resultBranch, handoffWho} from "../tools/report-result.mjs";
@@ -18,6 +18,7 @@ import {startServer, sendJson} from "./helpers/fake-server.mjs";
 import {sandbox, run, hookEnv} from "./helpers/hook-runner.mjs";
 import {BRIDGE_START_MS} from "./helpers/bridge-proc.mjs";
 import {testPort} from "./helpers/port.mjs";
+import {stopFirst, tempDir} from "./helpers/temp.mjs";
 
 const RUN = new URL("./helpers/run-bridge.mjs", import.meta.url).pathname;
 const block = (o = {}) => JSON.stringify({status: "done", question: "", default: "", proof: "tests/x.test.mjs 12/12 pass", commits: ["abc1234 roundhouse"], branch: "roundhouse:todo-lifecycle", change: "", not_done: "", handoff: [], ...o});
@@ -289,11 +290,11 @@ test("cliFetch: gives up after retryMs, backing off 250 ms then doubling; retryM
 
 // ---------------------------------------------------------------- end to end on a throwaway bridge
 function startBridge(t) {
-  const jobs = mkdtempSync(path.join(tmpdir(), "nr-life-")), port = testPort();
+  const jobs = tempDir(t, "nr-life-"), port = testPort();
   return new Promise((resolve, reject) => {
     const child = spawn(process.execPath, [RUN, "--no-claude", "--port", String(port), "--jobs-dir", jobs], {stdio: ["ignore", "pipe", "pipe"]});
     let out = "";
-    t.after(() => { child.kill("SIGKILL"); rmSync(jobs, {recursive: true, force: true, maxRetries: 10}); });
+    stopFirst(t, child);
     child.stdout.on("data", d => { out += d; if (/jobs:/.test(out)) resolve({port, base: "http://127.0.0.1:" + port, log: () => out, state: path.join(jobs, "state")}); });
     child.stderr.on("data", d => { out += d; });
     child.on("exit", code => reject(new Error("bridge exited " + code + "\n" + out)));

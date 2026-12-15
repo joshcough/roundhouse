@@ -5,9 +5,9 @@ import assert from "node:assert/strict";
 import { spawn, spawnSync } from "node:child_process";
 import fs from "node:fs";
 import net from "node:net";
-import os from "node:os";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
+import {stopFirst, tempDir} from "./helpers/temp.mjs";
 
 const HERE = path.dirname(fileURLToPath(import.meta.url));
 const WRAPPER = path.resolve(HERE, "../tools/bridge.mjs");
@@ -16,11 +16,10 @@ const hasFeature = (() => { try { return /profile\.defaultApp/.test(fs.readFileS
 const freePort = () => new Promise(r => { const s = net.createServer().listen(0, "127.0.0.1", () => { const p = s.address().port; s.close(() => r(p)); }); });
 
 test("--say without --app goes to chat", { skip: !hasFeature && "the bridge here has no profile.defaultApp yet" }, async t => {
-  const home = fs.mkdtempSync(path.join(os.tmpdir(), "nr-defapp-home-")), port = await freePort();
-  t.after(() => fs.rmSync(home, { recursive: true, force: true }));
+  const home = tempDir(t, "nr-defapp-home-"), port = await freePort();
   const env = { ...process.env, HOME: home, CLAUDE_BRIDGE_DIR: LIB, BRIDGE_TOKEN: "", BRIDGE_UPSTREAMS: "none=http://127.0.0.1:9", BRIDGE_PORT: "", BRIDGE_URL: "" };
   const srv = spawn(process.execPath, [WRAPPER, "--port", String(port), "--jobs-dir", path.join(home, "jobs")], { env, stdio: "ignore" });
-  t.after(() => srv.kill("SIGKILL"));
+  stopFirst(t, srv);
   for (let i = 0; i < 100; i++) { try { if ((await fetch(`http://127.0.0.1:${port}/health`)).ok) break; } catch {} await new Promise(r => setTimeout(r, 100)); }
   const say = spawnSync(process.execPath, [WRAPPER, "--say", "forgot the flag", "--port", String(port)], { env, encoding: "utf8" });
   assert.equal(say.status, 0, say.stderr);

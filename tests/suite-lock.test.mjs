@@ -8,6 +8,7 @@ import os from "node:os";
 import path from "node:path";
 import {spawn, spawnSync, execFileSync} from "node:child_process";
 import {fileURLToPath} from "node:url";
+import {removeAfter} from "./helpers/temp.mjs";
 
 const ROOT = path.join(path.dirname(fileURLToPath(import.meta.url)), "..");
 const COPY = ["tools/test-clean-home.sh", "tools/suite-lock.mjs", "tools/file-lock.mjs", "tests/helpers/node-on-path.mjs"];
@@ -16,7 +17,7 @@ const ID = ["-c", "user.name=t", "-c", "user.email=t@t", "-c", "commit.gpgsign=f
 // A repo whose suite is tests/slow.test.mjs: it appends "start <ms>" and "end <ms>" to <dir>/../runs.log around a 600 ms sleep.
 function world(t) {
   const base = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), "rh-suite-lock-")));
-  t.after(() => fs.rmSync(base, {recursive: true, force: true}));
+  removeAfter(t, base);
   const repo = path.join(base, "repo"), runs = path.join(base, "runs.log");
   const git = (...a) => execFileSync("git", ["-C", repo, ...ID, ...a], {encoding: "utf8"}).trim();
   fs.mkdirSync(repo);

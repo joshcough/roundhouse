@@ -3,11 +3,10 @@
 // bridge on a free high port for what the route serves (the not-listening window shortened by env).
 import test from "node:test";
 import assert from "node:assert/strict";
-import {mkdtempSync, rmSync} from "node:fs";
-import {tmpdir} from "node:os";
 import path from "node:path";
 import {noticesOf, noticeClock, usageWarningText, pctText, groupedText, APPROVALS_OFF_TEXT, NOTICE_LEVELS, NOTICE_ACTIONS, aiText} from "../bridge/served.mjs";
 import {startBridgeProc} from "./helpers/bridge-proc.mjs";
+import {tempDir} from "./helpers/temp.mjs";
 
 const sleep = ms => new Promise(r => setTimeout(r, ms));
 
@@ -44,8 +43,7 @@ test("noticeClock: a notice keeps the time it was first served; one that goes an
 });
 
 test("GET /v1/status serves notices: Claude not running, then not listening once an AI registers with no watcher, then none while a watcher polls", async t => {
-  const dir = mkdtempSync(path.join(tmpdir(), "nr-notices-"));
-  t.after(() => rmSync(dir, {recursive: true, force: true, maxRetries: 10}));
+  const dir = tempDir(t, "nr-notices-");
   const {port} = await startBridgeProc(t, {args: ["--jobs-dir", path.join(dir, "jobs"), "--no-claude"], env: {BRIDGE_UPSTREAMS: "none=http://127.0.0.1:9", BRIDGE_WATCH_ALIVE_MS: "1500", BRIDGE_NOT_LISTENING_MS: "700"}});
   const B = "http://127.0.0.1:" + port, get = p => fetch(B + p).then(r => r.json());
   let st = await get("/v1/status");

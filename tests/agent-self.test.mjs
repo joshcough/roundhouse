@@ -3,13 +3,13 @@
 // tick), its worktree second; and a brief's steps come from a numbered list, to-do bullets, or a "To-dos:" line.
 import test from "node:test";
 import assert from "node:assert/strict";
-import {mkdtempSync, mkdirSync, writeFileSync, rmSync, utimesSync, realpathSync} from "node:fs";
-import {tmpdir} from "node:os";
+import {mkdirSync, writeFileSync, utimesSync, realpathSync} from "node:fs";
 import path from "node:path";
 import {briefSteps, briefTodos} from "../tools/brief-steps.mjs";
 import {selfAgentId, pendingBash} from "../tools/self-agent.mjs";
 import {agentsApply, agentsAuto, agentsView} from "../bridge/agents.mjs";
 import {agentArgs} from "../bridge/server.mjs";
+import {tempDir} from "./helpers/temp.mjs";
 
 const T0 = 1_700_000_000_000;
 const SESSION = "11111111-2222-3333-4444-555555555555";
@@ -17,8 +17,7 @@ const use = (id, command) => JSON.stringify({type: "assistant", message: {conten
 const result = id => JSON.stringify({type: "user", message: {content: [{type: "tool_result", tool_use_id: id, content: "ok"}]}});
 
 function fakeConfig(t, agents) {
-  const cfg = mkdtempSync(path.join(tmpdir(), "self-agent-"));
-  t.after(() => rmSync(cfg, {recursive: true, force: true}));
+  const cfg = tempDir(t, "self-agent-");
   const sub = path.join(cfg, "projects", "-some-project", SESSION, "subagents");
   mkdirSync(sub, {recursive: true});
   for (const [id, lines, ageMs] of agents) {

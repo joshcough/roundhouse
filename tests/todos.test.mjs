@@ -9,6 +9,7 @@ import path from "node:path";
 import {todosLoad, todosAdd, todosAct, todosView, todosText, todosSettle, todosNeedAgents, todoWaits, todosRow, todoFacts, TODOS_OPEN_MAX, TODOS_DONE_MAX, TODO_DETAIL_MAX} from "../bridge/todos.mjs";
 import {todoArgs as todoArgsAt} from "../bridge/server.mjs";
 import {BRIDGE_START_MS} from "./helpers/bridge-proc.mjs";
+import {removeAfter, stopFirst, tempDir} from "./helpers/temp.mjs";
 // The CLI parser with no git checkout around it (the worktree auto-fill has its own tests).
 const todoArgs = (argv, cmd) => todoArgsAt(argv, cmd, () => null);
 
@@ -302,11 +303,11 @@ test("todos settle: agent waits — running, failed/stopped/quiet, live again, d
 });
 
 function startBridge(t, env = null) {
-  const jobs = mkdtempSync(path.join(tmpdir(), "nr-todos-")), port = testPort();
+  const jobs = tempDir(t, "nr-todos-"), port = testPort();
   return new Promise((resolve, reject) => {
     const child = spawn(process.execPath, [RUN, "--no-claude", "--port", String(port), "--jobs-dir", jobs], {stdio: ["ignore", "pipe", "pipe"], ...(env ? {env: {...process.env, ...env}} : {})});
     let out = "";
-    t.after(() => { child.kill("SIGKILL"); rmSync(jobs, {recursive: true, force: true, maxRetries: 10}); });
+    stopFirst(t, child);
     child.stdout.on("data", d => { out += d; if (/jobs:/.test(out)) resolve({port, base: "http://127.0.0.1:" + port, jobs}); });
     child.stderr.on("data", d => { out += d; });
     child.on("exit", code => reject(new Error("bridge exited " + code + "\n" + out)));
@@ -790,7 +791,7 @@ function gitFixture() {
 }
 
 test("todos CLI: todoGitPlace reads a linked worktree's repo, branch and path; the main checkout counts only when named", t => {
-  const g = gitFixture(); t.after(() => rmSync(g.root, {recursive: true, force: true, maxRetries: 10}));
+  const g = gitFixture(); removeAfter(t, g.root);
   assert.deepEqual(todoGitPlace(g.wt, true), {repo: "my-repo", branch: "feat/detail", worktree: g.wt});
   assert.equal(todoGitPlace(g.main, true), null);
   assert.equal(todoGitPlace(g.main, false).branch, "main");
@@ -799,7 +800,7 @@ test("todos CLI: todoGitPlace reads a linked worktree's repo, branch and path; t
 
 test("bridge: --todo-add from an agent's worktree stores from; the bare title is refused (exit 2); --no-detail warns; a change for the branch links on GET", async t => {
   const B = await startBridge(t);
-  const g = gitFixture(); t.after(() => rmSync(g.root, {recursive: true, force: true, maxRetries: 10}));
+  const g = gitFixture(); removeAfter(t, g.root);
   const H = {"content-type": "application/json"};
   const get = async () => (await (await fetch(B.base + "/v1/todos")).json()).todos;
   const bare = await cliIn({cwd: g.wt}, B.port, "--todo-add", "Pick the change for the first rework MR run on #69");

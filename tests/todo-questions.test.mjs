@@ -5,13 +5,12 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import {spawn} from "node:child_process";
-import {mkdtempSync, rmSync} from "node:fs";
-import {tmpdir} from "node:os";
 import path from "node:path";
 import {todosAdd, todosAct, todosView, todosText, todosSync, todosQuestionCards, todosNoteQuestions, todosQuestionsAnswered, todosQuestionsExpire, noteQuestions, noteQuestion, noteQuestionsFull, questionContext, questionRefusal, questionNote, QUESTION_CONTEXT_MAX, questionOutcome, TODOS_OPEN_MAX, TODOS_DONE_MAX, TODO_QUESTION_NOTE_MAX, TODO_QUESTION_CARDS_MAX, TODO_QUESTION_DONE_MAX, questionReopenable} from "../bridge/todos.mjs";
 import {testPort} from "./helpers/port.mjs";
 import {BRIDGE_START_MS} from "./helpers/bridge-proc.mjs";
 import {pairedApp} from "./helpers/app-key.mjs";
+import {stopFirst, tempDir} from "./helpers/temp.mjs";
 
 const RUN = new URL("./helpers/run-bridge.mjs", import.meta.url).pathname;
 const box = () => ({last: 0, next: 0, todos: []});
@@ -283,11 +282,11 @@ test("questionNote: every field is checked and a bad one names itself; a good on
 
 // ---------------------------------------------------------------- a real bridge
 function startBridge(t, env = {}) {
-  const jobs = mkdtempSync(path.join(tmpdir(), "nr-todoq-")), port = testPort();
+  const jobs = tempDir(t, "nr-todoq-"), port = testPort();
   return new Promise((resolve, reject) => {
     const child = spawn(process.execPath, [RUN, "--no-claude", "--port", String(port), "--jobs-dir", jobs], {stdio: ["ignore", "pipe", "pipe"], env: {...process.env, BRIDGE_DECIDE_ADDR: "", ...env}});
     let out = "";
-    t.after(() => { child.kill("SIGKILL"); rmSync(jobs, {recursive: true, force: true, maxRetries: 10}); });
+    stopFirst(t, child);
     child.stdout.on("data", d => { out += d; if (/jobs:/.test(out)) resolve({port, base: "http://127.0.0.1:" + port, jobs}); });
     child.stderr.on("data", d => { out += d; });
     child.on("exit", code => reject(new Error("bridge exited " + code + "\n" + out)));

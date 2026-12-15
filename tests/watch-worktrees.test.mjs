@@ -4,17 +4,17 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import {spawnSync} from "node:child_process";
-import {mkdtempSync, rmSync, writeFileSync, readFileSync, existsSync, mkdirSync, chmodSync, realpathSync} from "node:fs";
-import {tmpdir} from "node:os";
+import {rmSync, writeFileSync, readFileSync, existsSync, mkdirSync, chmodSync, realpathSync} from "node:fs";
 import path from "node:path";
 import {fileURLToPath} from "node:url";
 import {worktreesPass, forgeAsk, processCwds, agentWorktrees, reposOf, runner, STATE_FILE} from "../tools/watch-worktrees.mjs";
 import {watchersConfigLoad, watchersConfigPatch, watcherSettingsView, watcherResultParse} from "../bridge/watchers.mjs";
+import {tempDir} from "./helpers/temp.mjs";
 
 const TOOLS = path.join(path.dirname(fileURLToPath(import.meta.url)), "..", "tools");
 const DAY = 24 * 3600 * 1000;
 const GIT_ENV = {GIT_AUTHOR_NAME: "T", GIT_AUTHOR_EMAIL: "t@example.com", GIT_COMMITTER_NAME: "T", GIT_COMMITTER_EMAIL: "t@example.com", GIT_CONFIG_NOSYSTEM: "1"};
-const tmp = t => { const d = realpathSync(mkdtempSync(path.join(tmpdir(), "nr-wt-"))); t.after(() => rmSync(d, {recursive: true, force: true, maxRetries: 10})); return d; };
+const tmp = t => { const d = realpathSync(tempDir(t, "nr-wt-")); return d; };
 
 // A world: <d>/remote.git, <d>/repo (main checkout), <d>/wt/<name> worktrees; fake gh / glab answer from <d>/forge.json
 // ({gh: {<branch>: [...]}, glab: {...}, ghFails: bool}); fake lsof prints <d>/lsof.txt.

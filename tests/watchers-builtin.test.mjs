@@ -7,8 +7,7 @@ import assert from "node:assert/strict";
 import {EventEmitter} from "node:events";
 import {spawn, spawnSync} from "node:child_process";
 import http from "node:http";
-import {mkdtempSync, rmSync, writeFileSync, readFileSync, existsSync} from "node:fs";
-import {tmpdir} from "node:os";
+import {writeFileSync, readFileSync, existsSync} from "node:fs";
 import path from "node:path";
 import {fileURLToPath} from "node:url";
 import {watchersConfigLoad, watchersConfigPatch, watchersConfigCheck, watcherSettingsView, watcherScheduler, watchersLoad, watchersViewAll, watcherResultLine, watcherResultParse, WATCHER_ROWS_MAX} from "../bridge/watchers.mjs";
@@ -19,10 +18,11 @@ import {makeWatcher} from "../tools/ci-watch.mjs";
 import {watcherRowsApply, todosAdd} from "../bridge/todos.mjs";
 import {testPort} from "./helpers/port.mjs";
 import {bridgeUp} from "./helpers/bridge-proc.mjs";
+import {stopFirst, tempDir} from "./helpers/temp.mjs";
 
 const T = Date.parse("2026-12-15T12:00:00Z"), MIN = 60000;
 const TOOLS = path.join(path.dirname(fileURLToPath(import.meta.url)), "..", "tools");
-const tmp = t => { const d = mkdtempSync(path.join(tmpdir(), "nr-wb-")); t.after(() => rmSync(d, {recursive: true, force: true, maxRetries: 10})); return d; };
+const tmp = t => { const d = tempDir(t, "nr-wb-"); return d; };
 
 test("settings: disk is on by default; minutes when CI watches owners (or its own); relay when the phone relay is on; a default is never written", t => {
   const dir = tmp(t);
@@ -254,7 +254,7 @@ test("bridge: the disk watcher (on by default) files a For You row, updates it, 
   const child = spawn(process.execPath, [new URL("./helpers/run-bridge-profile.mjs", import.meta.url).pathname, "--port", String(port), "--jobs-dir", path.join(dir, "jobs"), "--no-claude"],
     {env: {...process.env, BRIDGE_UPSTREAMS: "none=http://127.0.0.1:9", NR_TEST_PROFILE: "{}", BRIDGE_WATCHERS_TOOLS: tools, BRIDGE_WATCHERS_TICK_MS: "200", BRIDGE_WATCHERS_GH: path.join(tools, "no-such-gh")}, stdio: ["ignore", "pipe", "pipe"]});
   let out = ""; child.stdout.on("data", d => { out += d; }); child.stderr.on("data", d => { out += d; });
-  t.after(() => child.kill("SIGKILL"));
+  stopFirst(t, child);
   await bridgeUp(child, () => out);
   const st = path.join(dir, "jobs", "state");
   const page = await raw(port, "GET", "/board/");

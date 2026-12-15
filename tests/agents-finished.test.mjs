@@ -11,6 +11,7 @@ import {agentsApply, agentsAuto, agentsSweep, agentsView, agentsLoad, agentsSave
   AGENTS_FINISHED_HOT, AGENT_YOUNG_MS} from "../bridge/agents.mjs";
 import {testPort} from "./helpers/port.mjs";
 import {BRIDGE_START_MS} from "./helpers/bridge-proc.mjs";
+import {stopFirst, tempDir} from "./helpers/temp.mjs";
 
 const RUN = new URL("./helpers/run-bridge.mjs", import.meta.url).pathname;
 const box = () => ({last: 0, agents: [], young: [], spawns: [], made: []});
@@ -115,11 +116,11 @@ test("finished 3: no finished row is ever dropped — past 100 they move to the 
 });
 
 function startBridge(t) {
-  const jobs = mkdtempSync(path.join(tmpdir(), "nr-fin-b-")), port = testPort();
+  const jobs = tempDir(t, "nr-fin-b-"), port = testPort();
   return new Promise((resolve, reject) => {
     const child = spawn(process.execPath, [RUN, "--no-claude", "--port", String(port), "--jobs-dir", jobs], {stdio: ["ignore", "pipe", "pipe"], env: {...process.env, BRIDGE_DECIDE_ADDR: "127.0.0.1:" + testPort()}});
     let out = "";
-    t.after(() => { child.kill("SIGKILL"); rmSync(jobs, {recursive: true, force: true, maxRetries: 10}); });
+    stopFirst(t, child);
     child.stdout.on("data", d => { out += d; if (/jobs:/.test(out)) resolve({base: "http://127.0.0.1:" + port, jobs}); });
     child.stderr.on("data", d => { out += d; });
     child.on("exit", code => reject(new Error("bridge exited " + code + "\n" + out)));

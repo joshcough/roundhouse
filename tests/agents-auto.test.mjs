@@ -4,14 +4,14 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import http from "node:http";
-import {mkdtempSync, rmSync, readFileSync, readdirSync, existsSync, writeFileSync} from "node:fs";
-import {tmpdir} from "node:os";
+import {readFileSync, readdirSync, existsSync, writeFileSync} from "node:fs";
 import path from "node:path";
 import {agentsAuto, agentsApply, agentsSweep, agentsView, agentsRequest, cleanText, AGENT_YOUNG_MS, AGENT_QUIET_MS, AGENT_SPAWN_MS, AGENTS_MAX, AGENTS_AUTO_MAX, AGENTS_YOUNG_MAX, agentShow, agentsAsk, agentsSeen, agentsDirtyStart, agentsDirtyStop, agentsDirtyRepos, AGENT_LOOK_MS, AGENT_STALL_SILENT_MS} from "../bridge/agents.mjs";
 import {agentArgs} from "../bridge/server.mjs";
 import {sandbox, run, hookEnv} from "./helpers/hook-runner.mjs";
 import {testPort} from "./helpers/port.mjs";
 import {startBridgeProc} from "./helpers/bridge-proc.mjs";
+import {tempDir} from "./helpers/temp.mjs";
 
 const box = () => ({last: 0, agents: [], young: [], spawns: [], made: []});
 const T = 10_000_000;
@@ -342,10 +342,9 @@ test("auto F8, F9: tag characters and the other invisible format characters are 
 // ---------------------------------------------------------------- a real bridge
 const RUN = new URL("./helpers/run-bridge.mjs", import.meta.url).pathname;
 async function startBridge(t, env = {}) {
-  const jobs = mkdtempSync(path.join(tmpdir(), "nr-auto-")), dport = testPort();
+  const jobs = tempDir(t, "nr-auto-"), dport = testPort();
   const {port} = await startBridgeProc(t, {script: RUN, args: ["--no-claude", "--jobs-dir", jobs], ready: /decisions:/,
     env: {BRIDGE_TESTS_PEER_HEADER: "x-test-peer", BRIDGE_DECIDE_ADDR: "127.0.0.1:" + dport, BRIDGE_WHOIS: "", ...env}});
-  t.after(() => rmSync(jobs, {recursive: true, force: true, maxRetries: 10})); // after the bridge's own kill (registered first)
   return {port, base: "http://127.0.0.1:" + port, dbase: "http://127.0.0.1:" + dport, jobs, state: path.join(jobs, "state")};
 }
 // raw http, so the Host header can be anything

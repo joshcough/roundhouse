@@ -4,13 +4,13 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import http from "node:http";
-import {mkdtempSync, mkdirSync, rmSync, readFileSync, writeFileSync} from "node:fs";
-import {tmpdir} from "node:os";
+import {mkdirSync, readFileSync, writeFileSync} from "node:fs";
 import path from "node:path";
 import {startBridgeProc} from "./helpers/bridge-proc.mjs";
 import {queueStep, queueLimitOf, queueLiveWorkers, queueLiveIds, queueReadyRows, queueText, queueStill, QUEUE_LIMIT_DEFAULT} from "../bridge/queue.mjs";
 import {todosSettle, todosView, todosText} from "../bridge/todos.mjs";
 import {formatRows} from "../tools/ear-core.mjs";
+import {tempDir} from "./helpers/temp.mjs";
 
 const sleep = ms => new Promise(r => setTimeout(r, ms));
 const H = 3600e3;
@@ -156,7 +156,7 @@ const old = Date.now() - 10 * 60 * 1000;
 const worker = (id, over = {}) => ({id, label: "Worker " + id, model: "", state: "running", startedAt: old, brief: "", messages: [], rev: 5, ...over});
 const todo = (id, title, over = {}) => ({id, title, kind: "for-claude", created: old + id, done: false, rev: id, detail: "d", ...over});
 async function bridge(t, {agents, todos, env = {}, limit = "- workers: 3"}) {
-  const dir = mkdtempSync(path.join(tmpdir(), "nr-queue-"));
+  const dir = tempDir(t, "nr-queue-");
   const st = path.join(dir, "jobs", "state");
   mkdirSync(st, {recursive: true});
   writeFileSync(path.join(st, "agents.json"), JSON.stringify({last: 10, agents}));
@@ -164,7 +164,6 @@ async function bridge(t, {agents, todos, env = {}, limit = "- workers: 3"}) {
   writeFileSync(path.join(dir, "coordinator.md"), `# c\n\n## Limits\n\n${limit}\n`);
   const {port, out} = await startBridgeProc(t, {args: ["--jobs-dir", path.join(dir, "jobs"), "--no-claude"],
     env: {BRIDGE_UPSTREAMS: "none=http://127.0.0.1:9", BRIDGE_AGENTS_SWEEP_MS: "200", BRIDGE_QUEUE_SOON_MS: "100", BRIDGE_QUEUE_GRACE_MS: "1", BRIDGE_COORDINATOR_FILE: path.join(dir, "coordinator.md"), BRIDGE_RECONCILE_MS: "3600000", ...env}});
-  t.after(() => rmSync(dir, {recursive: true, force: true, maxRetries: 10}));
   const terminal = () => { try { return JSON.parse(readFileSync(path.join(st, "terminal.json"), "utf8")).msgs; } catch { return []; } };
   return {port, out, st, queue: () => terminal().filter(m => m.kind === "queueready"), done: id => raw(port, "POST", "/v1/agents", {id, event: "done", state: "done", report: "ok"})};
 }

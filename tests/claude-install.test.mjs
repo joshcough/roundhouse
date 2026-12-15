@@ -6,15 +6,14 @@ import test from "node:test";
 import assert from "node:assert/strict";
 import {spawnSync} from "node:child_process";
 import fs from "node:fs";
-import os from "node:os";
 import path from "node:path";
 import {fileURLToPath} from "node:url";
+import {tempDir} from "./helpers/temp.mjs";
 
 const SCRIPT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "../claude/tools/install.sh");
 
 function rig(t) {
-  const root = fs.mkdtempSync(path.join(os.tmpdir(), "install-test-"));
-  t.after(() => fs.rmSync(root, {recursive: true, force: true}));
+  const root = tempDir(t, "install-test-");
   const repo = path.join(root, "repo"), home = path.join(root, "home");
   fs.mkdirSync(path.join(repo, "tools"), {recursive: true});
   fs.mkdirSync(path.join(repo, "skills/foo/sub"), {recursive: true});
@@ -100,8 +99,7 @@ test("CLAUDE_CONFIG_DIR (a second profile): skills, priorities and coordinator c
 
 // The dev skills (to-do #535): this repo's real claude/ folder, installed into a temp config dir.
 function devRig(t) {
-  const root = fs.mkdtempSync(path.join(os.tmpdir(), "install-dev-"));
-  t.after(() => fs.rmSync(root, {recursive: true, force: true}));
+  const root = tempDir(t, "install-dev-");
   const cdir = path.join(root, "claude");
   const run = (...args) => {
     const env = {...process.env, HOME: root, CLAUDE_CONFIG_DIR: cdir};

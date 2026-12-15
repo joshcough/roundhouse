@@ -4,16 +4,15 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import {spawn} from "node:child_process";
-import {mkdtempSync, rmSync, writeFileSync, unlinkSync} from "node:fs";
-import {tmpdir} from "node:os";
+import {writeFileSync, unlinkSync} from "node:fs";
 import path from "node:path";
 import {startBridgeProc, RUN_BRIDGE} from "./helpers/bridge-proc.mjs";
+import {tempDir} from "./helpers/temp.mjs";
 
 const sleep = ms => new Promise(r => setTimeout(r, ms));
 async function bridge(t) {
-  const dir = mkdtempSync(path.join(tmpdir(), "nr-watch-live-"));
+  const dir = tempDir(t, "nr-watch-live-");
   const {port} = await startBridgeProc(t, {args: ["--jobs-dir", path.join(dir, "jobs"), "--no-claude"], env: {BRIDGE_UPSTREAMS: "none=http://127.0.0.1:9", BRIDGE_WATCH_ALIVE_MS: "1500", BRIDGE_NOT_LISTENING_MS: "700"}});
-  t.after(() => rmSync(dir, {recursive: true, force: true, maxRetries: 10}));
   const B = "http://127.0.0.1:" + port;
   return {port, B, state: path.join(dir, "jobs", "state"), get: p => fetch(B + p).then(r => r.json()),
     post: (p, o) => fetch(B + p, {method: "POST", headers: {"content-type": "application/json"}, body: JSON.stringify(o)}).then(r => r.json())};

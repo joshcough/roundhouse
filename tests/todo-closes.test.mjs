@@ -3,12 +3,12 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import {spawn} from "node:child_process";
-import {mkdtempSync, rmSync} from "node:fs";
 import {tmpdir} from "node:os";
 import path from "node:path";
 import {closesArg, todoReminder, TODO_REMIND_MAX} from "../bridge/server.mjs";
 import {BRIDGE_START_MS} from "./helpers/bridge-proc.mjs";
 import {testPort} from "./helpers/port.mjs";
+import {stopFirst, tempDir} from "./helpers/temp.mjs";
 
 const RUN = new URL("./helpers/run-bridge.mjs", import.meta.url).pathname;
 const HEAD = "Open for-claude to-dos — tick any this finished: --todo-done <id>";
@@ -40,11 +40,11 @@ test("todoReminder: open hand-ticked for-claude rows only, newest first, at most
 });
 
 function startBridge(t) {
-  const jobs = mkdtempSync(path.join(tmpdir(), "nr-closes-")), port = testPort();
+  const jobs = tempDir(t, "nr-closes-"), port = testPort();
   return new Promise((resolve, reject) => {
     const child = spawn(process.execPath, [RUN, "--no-claude", "--port", String(port), "--jobs-dir", jobs], {stdio: ["ignore", "pipe", "pipe"]});
     let out = "";
-    t.after(() => { child.kill("SIGKILL"); rmSync(jobs, {recursive: true, force: true, maxRetries: 10}); });
+    stopFirst(t, child);
     child.stdout.on("data", d => { out += d; if (/jobs:/.test(out)) resolve({port, base: "http://127.0.0.1:" + port}); });
     child.stderr.on("data", d => { out += d; });
     child.on("exit", code => reject(new Error("bridge exited " + code + "\n" + out)));

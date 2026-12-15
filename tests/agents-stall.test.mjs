@@ -10,6 +10,7 @@ import path from "node:path";
 import {agentsAuto, agentsSweep, agentsReconcile, agentsStalls, agentsAsk, agentsApply, agentsFind, agentsShown, agentStallOf, stallLine, stallTool, worktreeCommitAt, AGENT_STALL_PROMPT_MS, AGENT_STALL_SILENT_MS} from "../bridge/agents.mjs";
 import {formatRows} from "../tools/ear-core.mjs";
 import {startBridgeProc} from "./helpers/bridge-proc.mjs";
+import {tempDir} from "./helpers/temp.mjs";
 
 process.env.TZ = "UTC"; // the line's HH:MM is the Mac's clock; the test pins it
 const MIN = 60 * 1000, T0 = Date.UTC(2026, 11, 12, 12, 0, 0);
@@ -150,7 +151,7 @@ test("worktreeCommitAt reads the worktree's reflog time (a linked worktree's git
 });
 
 test("bridge: a worker silent past the limit gets ONE STALLED watcher row of the bridge's own kind", async t => {
-  const dir = mkdtempSync(path.join(tmpdir(), "nr-stall-"));
+  const dir = tempDir(t, "nr-stall-");
   const st = path.join(dir, "jobs", "state");
   mkdirSync(st, {recursive: true});
   const old = Date.now() - 10 * MIN;
@@ -163,7 +164,6 @@ test("bridge: a worker silent past the limit gets ONE STALLED watcher row of the
     env: {BRIDGE_UPSTREAMS: "none=http://127.0.0.1:9", BRIDGE_AGENTS_SWEEP_MS: "200", BRIDGE_STALL_SILENT_MS: "60000", BRIDGE_RECONCILE_MS: "3600000"}});
   // after hooks run in the order they were added: the bridge (sweeping every 200 ms) is killed before its folder goes,
   // or the removal races its writes (ENOTEMPTY)
-  t.after(() => rmSync(dir, {recursive: true, force: true, maxRetries: 10}));
   const rows = () => { try { return JSON.parse(readFileSync(path.join(st, "terminal.json"), "utf8")).msgs.filter(m => m.kind === "stalled"); } catch { return []; } };
   for (let i = 0; i < 50 && !rows().length; i++) await new Promise(r => setTimeout(r, 100));
   await new Promise(r => setTimeout(r, 1000)); // five more sweeps

@@ -5,14 +5,14 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import http from "node:http";
-import {mkdtempSync, readFileSync, writeFileSync, rmSync} from "node:fs";
-import {tmpdir} from "node:os";
+import {readFileSync, writeFileSync} from "node:fs";
 import path from "node:path";
 import {APP_NATIVE_RELAY_ROUTES, APP_NATIVE_RELAY_ID_ROUTES, appBoardRouteOk, appNativeRelayRouteOk} from "../bridge/board.mjs";
 import {RPC_SONG_RE} from "../bridge/phonerelay.mjs";
 import * as L from "../board/src/Bridge/Link.js";
 import * as A from "../board/src/Bridge/AppRelay.js";
 import {relayServer, bridgeOn} from "./helpers/relay-world.mjs";
+import {stopFirst, tempDir} from "./helpers/temp.mjs";
 
 const NATIVE = JSON.parse(readFileSync(new URL("./fixtures/parity/app-native-routes.json", import.meta.url), "utf8"));
 const BOARD = JSON.parse(readFileSync(new URL("./fixtures/parity/app-board-routes.json", import.meta.url), "utf8"));
@@ -192,11 +192,11 @@ async function fakeModel(t) {
 
 test("a real bridge: paired by address, a chat turn goes through its /relay and the model's words come back as a stream", async t => {
   const model = await fakeModel(t), relay = await relayServer(t);
-  const dir = mkdtempSync(path.join(tmpdir(), "rh-apprelay-"));
+  const dir = tempDir(t, "rh-apprelay-");
   const codeFile = path.join(dir, "code.txt");
   const b = bridgeOn(t, {dir, relayUrl: relay.url, env: {BRIDGE_UPSTREAMS: "fake=" + model.url, BRIDGE_MAC_CONFIRM_RUNNER: CODE_ENTRY, FAKE_CODE_FILE: codeFile, FAKE_CONFIRM_LOG: path.join(dir, "dialogs.jsonl"), BRIDGE_PHONE_POLL_MS: "100"}});
   // the bridge is stopped (and gone) before its folder goes: its pollers write there (helpers/bridge-proc.mjs stopProc)
-  t.after(async () => { await b.stop(); rmSync(dir, {recursive: true, force: true, maxRetries: 10}); });
+  stopFirst(t, () => b.stop());
   await b.start();
   const origin = "http://127.0.0.1:" + b.port;
   const key = (/name="board-key" content="([^"]*)"/.exec((await b.get("/board/")).text) || [])[1];
@@ -235,15 +235,14 @@ test("a real bridge: paired by address, a chat turn goes through its /relay and 
 
 test("a real bridge: Write part through its /relay (to-do #443) — the list, a long start in pieces, progress, takes, kept, cancel", async t => {
   const relay = await relayServer(t);
-  const dir = mkdtempSync(path.join(tmpdir(), "rh-apprelay-parts-"));
+  const dir = tempDir(t, "rh-apprelay-parts-");
   const codeFile = path.join(dir, "code.txt");
   const b = bridgeOn(t, {dir, relayUrl: relay.url, env: {BRIDGE_MAC_CONFIRM_RUNNER: CODE_ENTRY, FAKE_CODE_FILE: codeFile, FAKE_CONFIRM_LOG: path.join(dir, "dialogs.jsonl"), BRIDGE_PHONE_POLL_MS: "100",
     BRIDGE_PARTS_DIR: path.join(dir, "parts"), BRIDGE_PARTS_PY: "node", BRIDGE_PARTS_SCRIPT: FAKE_PARTS, BRIDGE_PARTS_NO_TASKPOLICY: "1"}});
-  // the bridge and its hung job are stopped before the folder goes: they write there (helpers/bridge-proc.mjs stopProc)
-  t.after(async () => {
+  // the bridge and its hung job are stopped before the folder goes: they write there (helpers/temp.mjs)
+  stopFirst(t, async () => {
     await b.stop();
     for (const id of ["20261204-141502-hang"]) { try { const j = JSON.parse(readFileSync(path.join(dir, "parts", id, "job.json"), "utf8")); if (j.pgid) process.kill(-j.pgid, "SIGKILL"); } catch { /* gone */ } }
-    rmSync(dir, {recursive: true, force: true, maxRetries: 10});
   });
   await b.start();
   const origin = "http://127.0.0.1:" + b.port;

@@ -13,6 +13,7 @@ import {jiraArgs} from "../bridge/server.mjs";
 import {boardRouteOk} from "../bridge/board.mjs";
 import {testPort} from "./helpers/port.mjs";
 import {bridgeUp} from "./helpers/bridge-proc.mjs";
+import {stopFirst, tempDir} from "./helpers/temp.mjs";
 
 const row = (n, extra = {}) => ({key: "ABC-" + n, summary: "Ticket " + n, status: "To Do", cat: "new", assignee: "Sam", type: "Story", url: "https://acme.atlassian.net/browse/ABC-" + n, ...extra});
 const snap = lists => ({host: "acme.atlassian.net", lists});
@@ -107,11 +108,11 @@ test("--jira-sync-file / --jira-clear parse; the board may read /v1/jira and nev
 const RUN = new URL("./helpers/run-bridge-profile.mjs", import.meta.url).pathname;
 const sleep = ms => new Promise(r => setTimeout(r, ms));
 async function bridge(t) {
-  const dir = mkdtempSync(path.join(tmpdir(), "nr-jira-"));
+  const dir = tempDir(t, "nr-jira-");
   const port = testPort();
   const child = spawn(process.execPath, [RUN, "--port", String(port), "--jobs-dir", path.join(dir, "jobs"), "--no-claude"],
     {env: {...process.env, BRIDGE_UPSTREAMS: "none=http://127.0.0.1:9", NR_TEST_PROFILE: "{}"}, stdio: ["ignore", "pipe", "pipe"]});
-  t.after(() => { child.kill("SIGKILL"); rmSync(dir, {recursive: true, force: true, maxRetries: 10}); });
+  stopFirst(t, child);
   let out = ""; child.stdout.on("data", d => { out += d; }); child.stderr.on("data", d => { out += d; });
   await bridgeUp(child, () => out);
   return {port, dir, out: () => out};
@@ -134,7 +135,7 @@ const cli = (port, ...a) => new Promise(resolve => {
 test("bridge: --jira-sync-file stores a snapshot; GET /v1/jira serves it and ?since; a web page's POST and a keyed board POST are refused; --jira-clear", async t => {
   const B = await bridge(t);
   assert.deepEqual((await raw(B.port, "GET", "/v1/jira")).json, {configured: false, last: 0}, "no Jira: not configured");
-  const dir = mkdtempSync(path.join(tmpdir(), "nr-jira-")); t.after(() => rmSync(dir, {recursive: true, force: true, maxRetries: 10}));
+  const dir = tempDir(t, "nr-jira-");
   const f = path.join(dir, "l.json");
   writeFileSync(f, JSON.stringify(snap([{name: "Ready", jql: "status = Ready", rows: [row(1, {summary: "<b>$(whoami)</b>"})]}, {name: "Broken", jql: "x", error: "HTTP 400: no"}])));
   const r = await cli(B.port, "--jira-sync-file", f);

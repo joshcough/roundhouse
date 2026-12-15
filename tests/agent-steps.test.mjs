@@ -4,7 +4,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import {spawn} from "node:child_process";
-import {mkdtempSync, rmSync} from "node:fs";
 import {tmpdir} from "node:os";
 import path from "node:path";
 import {briefSteps, STEPS_MAX} from "../tools/brief-steps.mjs";
@@ -14,6 +13,7 @@ import {startServer, sendJson} from "./helpers/fake-server.mjs";
 import {sandbox, run, hookEnv} from "./helpers/hook-runner.mjs";
 import {BRIDGE_START_MS} from "./helpers/bridge-proc.mjs";
 import {testPort} from "./helpers/port.mjs";
+import {stopFirst, tempDir} from "./helpers/temp.mjs";
 
 const RUN = new URL("./helpers/run-bridge.mjs", import.meta.url).pathname;
 const T0 = 1_700_000_000_000;
@@ -106,9 +106,9 @@ test("hook: the Agent spawn carries the brief's numbered list as steps; a brief 
 });
 
 test("bridge: --agent-steps then --agent-step from the worker's worktree; GET /v1/agents serves the steps and the bar", async t => {
-  const jobs = mkdtempSync(path.join(tmpdir(), "nr-steps-")), port = testPort(), base = "http://127.0.0.1:" + port;
+  const jobs = tempDir(t, "nr-steps-"), port = testPort(), base = "http://127.0.0.1:" + port;
   const child = spawn(process.execPath, [RUN, "--no-claude", "--port", String(port), "--jobs-dir", jobs], {stdio: ["ignore", "pipe", "pipe"]});
-  t.after(() => { child.kill("SIGKILL"); rmSync(jobs, {recursive: true, force: true, maxRetries: 10}); });
+  stopFirst(t, child);
   await new Promise((resolve, reject) => {
     let out = "";
     child.stdout.on("data", d => { out += d; if (/jobs:/.test(out)) resolve(); });

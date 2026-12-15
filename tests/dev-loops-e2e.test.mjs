@@ -9,6 +9,7 @@ import os from "node:os";
 import path from "node:path";
 import {spawnSync} from "node:child_process";
 import {gitRepo} from "./helpers/git-repo.mjs";
+import {tempDir} from "./helpers/temp.mjs";
 
 const CLI = new URL("../tools/loop-ledger.mjs", import.meta.url).pathname;
 const LIGHT_DIR = fs.mkdtempSync(path.join(os.tmpdir(), "rh-e2e-light-"));
@@ -29,8 +30,7 @@ test("build-loop then review-loop on one branch, with fake builder and checker a
     "test.js": "import {add} from './math.js';\nif (add(2, 3) !== 5) process.exit(1);\nconsole.log('ok');\n",
     "package.json": JSON.stringify({type: "module"}),
   });
-  const scratch = fs.mkdtempSync(path.join(os.tmpdir(), "rh-e2e-"));
-  t.after(() => fs.rmSync(scratch, {recursive: true, force: true}));
+  const scratch = tempDir(t, "rh-e2e-");
   const task = path.join(scratch, "task.md");
   fs.writeFileSync(task, "Add mul(a, b) to math.js, with a test.\n");
 

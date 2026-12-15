@@ -7,13 +7,13 @@ import test from "node:test";
 import assert from "node:assert/strict";
 import http from "node:http";
 import {spawn} from "node:child_process";
-import {mkdtempSync, rmSync, readFileSync, existsSync} from "node:fs";
-import {tmpdir} from "node:os";
+import {readFileSync, existsSync} from "node:fs";
 import path from "node:path";
 import {sandbox, fixture, run, hookEnv} from "./helpers/hook-runner.mjs";
 import {startServer, sendJson} from "./helpers/fake-server.mjs";
 import {testPort} from "./helpers/port.mjs";
 import {agentsAuto, agentsView, PROMPT_WHY} from "../bridge/agents.mjs";
+import {stopFirst, tempDir} from "./helpers/temp.mjs";
 
 const sleep = ms => new Promise(r => setTimeout(r, ms));
 const LOGIN = "user@example.test", IPAD = "100.64.0.20", MAC = "100.64.0.10";
@@ -26,7 +26,7 @@ const ALLOW = {hookSpecificOutput: {hookEventName: "PermissionRequest", decision
 
 // A real bridge: the tailnet decision listener (as the app decides) unless `mac` (the board + the fake Mac dialog only).
 function startBridge(t, {mac = false} = {}) {
-  const jobs = mkdtempSync(path.join(tmpdir(), "nr-wcards-")), port = testPort(), dport = testPort();
+  const jobs = tempDir(t, "nr-wcards-"), port = testPort(), dport = testPort();
   const env = mac ? {NR_TEST_PROFILE: "{}", BRIDGE_DECIDE_ADDR: "", BRIDGE_MAC_CONFIRM: "1", BRIDGE_MAC_CONFIRM_RUNNER: FAKE_CONFIRM, FAKE_CONFIRM_LOG: path.join(jobs, "dialogs.jsonl")}
     : {BRIDGE_MAC_CONFIRM: "", BRIDGE_APPROVER: LOGIN, BRIDGE_APPROVER_IPS: IPAD, BRIDGE_SELF_IPS: MAC, BRIDGE_DECIDE_ADDR: "127.0.0.1:" + dport,
       BRIDGE_TESTS_PEER_HEADER: "x-test-peer", BRIDGE_WHOIS: FAKE_WHOIS, BRIDGE_WHOIS_MS: "60000", FAKE_WHOIS: JSON.stringify({[IPAD]: LOGIN, [MAC]: LOGIN})};
@@ -34,7 +34,7 @@ function startBridge(t, {mac = false} = {}) {
     const child = spawn(process.execPath, [mac ? RUN_BOARD : RUN, "--no-claude", "--port", String(port), "--jobs-dir", jobs, ...(mac ? ["--web", "none"] : [])],
       {stdio: ["ignore", "pipe", "pipe"], env: {...process.env, BRIDGE_UPSTREAMS: "none=http://127.0.0.1:9", ...env}});
     let out = "";
-    t.after(() => { child.kill("SIGKILL"); rmSync(jobs, {recursive: true, force: true}); });
+    stopFirst(t, child);
     child.stdout.on("data", d => { out += d; if (/jobs:/.test(out) && /decisions:/.test(out)) resolve(api("http://127.0.0.1:" + port, "http://127.0.0.1:" + dport, jobs, port)); });
     child.stderr.on("data", d => { out += d; });
     child.on("exit", code => reject(new Error("bridge exited " + code + "\n" + out)));

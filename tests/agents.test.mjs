@@ -13,6 +13,7 @@ import {mkdirSync, realpathSync} from "node:fs";
 import {agentArgs} from "../bridge/server.mjs";
 import {testPort} from "./helpers/port.mjs";
 import {BRIDGE_START_MS} from "./helpers/bridge-proc.mjs";
+import {stopFirst, tempDir} from "./helpers/temp.mjs";
 
 const RUN = new URL("./helpers/run-bridge.mjs", import.meta.url).pathname;
 const box = () => ({last: 0, agents: []});
@@ -169,13 +170,13 @@ test("CLI: --agent-* arguments make the POST body", () => {
 const LOGIN = "user@example.test", IPAD = "100.64.0.20", IPAD2 = "100.64.0.21", MAC = "100.64.0.10";
 const FAKE_WHOIS = new URL("./helpers/fake-whois.mjs", import.meta.url).pathname;
 function startBridge(t, env = {}) {
-  const jobs = mkdtempSync(path.join(tmpdir(), "nr-agents-")), port = testPort(), dport = testPort();
+  const jobs = tempDir(t, "nr-agents-"), port = testPort(), dport = testPort();
   return new Promise((resolve, reject) => {
     const child = spawn(process.execPath, [RUN, "--no-claude", "--port", String(port), "--jobs-dir", jobs],
       {stdio: ["ignore", "pipe", "pipe"], env: {...process.env, BRIDGE_TESTS_PEER_HEADER: "x-test-peer", BRIDGE_APPROVER: LOGIN, BRIDGE_APPROVER_IPS: IPAD + "," + IPAD2, BRIDGE_SELF_IPS: MAC,
         BRIDGE_DECIDE_ADDR: "127.0.0.1:" + dport, BRIDGE_WHOIS: FAKE_WHOIS, BRIDGE_WHOIS_MS: "60000", FAKE_WHOIS: JSON.stringify({[IPAD]: LOGIN, [IPAD2]: "mallory@example.test", [MAC]: LOGIN}), ...env}});
     let out = "";
-    t.after(() => { child.kill("SIGKILL"); rmSync(jobs, {recursive: true, force: true, maxRetries: 10}); });
+    stopFirst(t, child);
     child.stdout.on("data", d => { out += d; if (/jobs:/.test(out) && /decisions:/.test(out)) resolve({port, base: "http://127.0.0.1:" + port, dbase: "http://127.0.0.1:" + dport, jobs}); });
     child.stderr.on("data", d => { out += d; });
     child.on("exit", code => reject(new Error("bridge exited " + code + "\n" + out)));
@@ -454,8 +455,7 @@ test("bridge: Seen goes through the decision listener only, queues nothing, and 
 });
 
 test("bridge: unsaved files — git status at an agent's start and at its stop counts the files changed since; an edit elsewhere adds that checkout; a missing folder leaves the row alone", async t => {
-  const root = realpathSync(mkdtempSync(path.join(tmpdir(), "nr-dirty-")));
-  t.after(() => rmSync(root, {recursive: true, force: true, maxRetries: 10}));
+  const root = realpathSync(tempDir(t, "nr-dirty-"));
   const git = (dir, ...a) => execFileSync("git", ["-C", dir, "-c", "user.name=t", "-c", "user.email=t@example.test", "-c", "commit.gpgsign=false", ...a], {stdio: "pipe"});
   for (const name of ["chat-app", "other-repo"]) {
     const d = path.join(root, name); mkdirSync(path.join(d, "src"), {recursive: true});
@@ -629,7 +629,7 @@ test("CLI: --agent-image arguments", () => {
 
 test("bridge: --agent-image uploads to the image store and the row serves {id, w, h}; GET /v1/images/<id> serves it; an unknown image id is 400, an unknown row 404", async t => {
   const B = await startBridge(t);
-  const dir = mkdtempSync(path.join(tmpdir(), "nr-agent-img-")); t.after(() => rmSync(dir, {recursive: true, force: true, maxRetries: 10}));
+  const dir = tempDir(t, "nr-agent-img-");
   const f = path.join(dir, "shot.png"); writeFileSync(f, pngOf(40, 20));
   assert.equal((await cli(B.port, "--agent-start", "w", "--label", "Wave", "--model", "opus", "--brief", "b")).code, 0);
   const r = await cli(B.port, "--agent-image", "w", f, f);

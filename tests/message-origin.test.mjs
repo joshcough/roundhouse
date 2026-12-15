@@ -6,13 +6,13 @@ import test from "node:test";
 import assert from "node:assert/strict";
 import http from "node:http";
 import {spawn} from "node:child_process";
-import {mkdtempSync, mkdirSync, rmSync, readFileSync} from "node:fs";
-import {tmpdir} from "node:os";
+import {mkdirSync, readFileSync} from "node:fs";
 import path from "node:path";
 import {originOf, deviceLabel, boardMessage, boardThread, APP_BOARD_HEADER} from "../bridge/board.mjs";
 import {appKeysLoad, appKeysSave, appKeyIssue, APP_KEY_HEADER} from "../bridge/actor.mjs";
 import {testPort} from "./helpers/port.mjs";
 import {bridgeUp} from "./helpers/bridge-proc.mjs";
+import {stopFirst, tempDir} from "./helpers/temp.mjs";
 
 test("originOf: web, the Mac app's window, a relay device by kind or name, an app by its paired name or this Mac, a program on this Mac; nothing known: null", () => {
   assert.deepEqual(originOf({board: true}), {road: "web", label: "Web"});
@@ -53,7 +53,7 @@ function raw(port, method, p, headers, body) {
 }
 
 test("a bridge records each road: Web, Mac app (window and app's board), the app's paired name, Mac terminal, an app off this Mac", async t => {
-  const dir = mkdtempSync(path.join(tmpdir(), "nr-origin-")), state = path.join(dir, "jobs", "state");
+  const dir = tempDir(t, "nr-origin-"), state = path.join(dir, "jobs", "state");
   mkdirSync(state, {recursive: true});
   const file = path.join(state, "app-keys.json"), box = appKeysLoad(file);
   const macKey = appKeyIssue(box, {device: "mac-1", app: "chat", name: "test"}, Date.now());
@@ -62,7 +62,7 @@ test("a bridge records each road: Web, Mac app (window and app's board), the app
   const port = testPort();
   const env = {...process.env, BRIDGE_UPSTREAMS: "none=http://127.0.0.1:9", BRIDGE_TESTS_PEER_HEADER: "x-test-peer", NR_TEST_PROFILE: "{}", BRIDGE_DECIDE_ADDR: "", BRIDGE_MAC_CONFIRM: "", BRIDGE_HOSTS: ""};
   const child = spawn(process.execPath, [new URL("./helpers/run-bridge-profile.mjs", import.meta.url).pathname, "--port", String(port), "--jobs-dir", path.join(dir, "jobs"), "--no-claude"], {env, stdio: ["ignore", "pipe", "pipe"]});
-  t.after(() => { child.kill("SIGKILL"); rmSync(dir, {recursive: true, force: true, maxRetries: 10}); });
+  stopFirst(t, child);
   let out = ""; child.stdout.on("data", d => { out += d; }); child.stderr.on("data", d => { out += d; });
   await bridgeUp(child, () => out);
   const req = (m, p, h, b) => raw(port, m, p, h, b);

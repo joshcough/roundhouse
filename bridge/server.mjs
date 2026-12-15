@@ -3504,9 +3504,11 @@ function refusedLog(text) {
 // BRIDGE_TOKEN_SCOPE=remote (to-do #587): the token is asked only of other machines (a phone on the home Wi-Fi with
 // --host 0.0.0.0); a process on this Mac that is not a web page passes without it, so the hook, CLI, watcher and the Mac
 // board need no copy. Anything else (unset, a typo) is "all": every caller needs it, as always (a Mac other people log in to).
-function authorized(req) {
+// keyed: the web board's request, whose key boardGate has already checked (a browser on this Mac, the board's own page):
+// it carries Origin and Sec-Fetch-Site like any page, so the page rule alone would refuse it.
+function authorized(req, keyed = !!req.board) {
   if (!TOKEN) return true;
-  if (TOKEN_SCOPE === "remote" && fromThisMac(req) && !pageError(req)) return true;
+  if (TOKEN_SCOPE === "remote" && fromThisMac(req) && (keyed || !pageError(req))) return true;
   const h = String(req.headers.authorization || ""); return h === "Bearer " + TOKEN;
 }
 
@@ -3543,7 +3545,7 @@ function boardGate(req, res) {
     if (!fromThisMac(req)) return refuse(403, "the board works only in a browser on the Mac that runs the bridge");
     const hd = keyedHeaderError(h); if (hd) return refuse(403, hd);
     if (!boardRouteOk(req.method, url.pathname) && !boardSessionRouteOk(req.method, url.pathname)) return refuse(403, "the board may not do this");
-    if (!authorized(req)) return refuse(401, "this bridge wants its token", {code: "token"});
+    if (!authorized(req, true)) return refuse(401, "this bridge wants its token", {code: "token"});
     req.board = true; res.boardKeyed = true;
     res.setHeader("cache-control", "no-store"); res.setHeader("cross-origin-resource-policy", "same-origin");
     return false;

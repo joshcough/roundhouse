@@ -14,12 +14,13 @@ import {profileFree} from "./helpers/profile-free.mjs";
 
 const TOK = "tok-lan-587", LAN = "192.168.1.50";
 
-function raw(port, method, p, headers) {
+function raw(port, method, p, headers, body) {
   return new Promise((resolve, reject) => {
-    const r = http.request({host: "127.0.0.1", port, method, path: p, headers: {host: "127.0.0.1:" + port, ...(headers || {})}}, res => {
+    const data = body == null ? null : JSON.stringify(body);
+    const r = http.request({host: "127.0.0.1", port, method, path: p, headers: {host: "127.0.0.1:" + port, ...(headers || {}), ...(data != null ? {"content-length": Buffer.byteLength(data)} : {})}}, res => {
       let text = ""; res.setEncoding("utf8"); res.on("data", d => { text += d; }); res.on("end", () => resolve({status: res.statusCode, text, json: (() => { try { return JSON.parse(text); } catch { return null; } })()}));
     });
-    r.on("error", reject); r.end();
+    r.on("error", reject); if (data != null) r.write(data); r.end();
   });
 }
 async function bridge(t, scope, web = "none") {
@@ -28,6 +29,11 @@ async function bridge(t, scope, web = "none") {
   const env = profileFree({NR_TEST_PROFILE: "{}", BRIDGE_UPSTREAMS: "none=http://127.0.0.1:9", BRIDGE_TESTS_PEER_HEADER: "x-test-peer", BRIDGE_HOSTS: "", BRIDGE_TOKEN: TOK, ...(scope != null ? {BRIDGE_TOKEN_SCOPE: scope} : {})});
   const b = await startBridgeProc(t, {script: RUN_BRIDGE_PROFILE, args: ["--no-claude", "--web", web, "--jobs-dir", path.join(dir, "jobs")], env});
   b.req = (p, headers) => raw(b.port, "GET", p, headers);
+  // the web board in a browser on this Mac: the page's key, and the headers a browser adds to the page's own fetches
+  b.keyed = async (method, p, body, extra) => {
+    b.key = b.key || (/name="board-key" content="([^"]*)"/.exec((await b.req("/board/")).text) || [])[1];
+    return raw(b.port, method, p, {"x-board-key": b.key, "sec-fetch-site": "same-origin", "sec-fetch-mode": "cors", ...(method === "POST" ? {origin: "http://127.0.0.1:" + b.port, "content-type": "application/json"} : {}), ...(extra || {})}, body);
+  };
   b.cli = (...a) => new Promise(r => { const c = spawn(process.execPath, [RUN_BRIDGE_PROFILE, ...a, "--port", String(b.port)], {env: profileFree({NR_TEST_PROFILE: "{}", HOME: dir, NR_HOOK_STATE: path.join(dir, "jobs", "state")}), stdio: ["ignore", "pipe", "pipe"]}); let o = ""; c.stdout.on("data", d => { o += d; }); c.stderr.on("data", d => { o += d; }); c.on("close", code => r({code, out: o})); });
   return b;
 }
@@ -69,4 +75,23 @@ test("/health: this Mac gets commit, branch and watcher; another machine only {o
   assert.equal(local.ok, true); assert.ok("commit" in local && "branch" in local && "watcher" in local);
   assert.deepEqual((await b.req("/health", fromLan())).json, {ok: true});
   assert.deepEqual((await b.req("/health", fromLan({authorization: "Bearer " + TOK}))).json, {ok: true});
+});
+
+test("BRIDGE_TOKEN_SCOPE=remote: the web board in a browser on this Mac never asks for the token (reads and writes with its key); without the key or from another machine it still does", async t => {
+  const b = await bridge(t, "remote");
+  assert.ok(b.key || (await b.keyed("GET", "/v1/todos")), "the page hands the key to a browser on this Mac");
+  for (const p of ["/v1/todos", "/v1/agents", "/v1/inbox?app=chat", "/v1/terminal?app=chat"]) {
+    const r = await b.keyed("GET", p);
+    assert.notEqual(r.status, 401, p + ": " + r.text);
+  }
+  const send = await b.keyed("POST", "/v1/terminal", {text: "from the Mac board, no token"});
+  assert.equal(send.status, 200, send.text);
+  assert.ok([401, 403].includes((await b.req("/v1/todos", {"sec-fetch-site": "same-origin", origin: "http://127.0.0.1:" + b.port})).status), "a page without the key is still refused");
+  assert.equal((await b.keyed("GET", "/v1/todos", null, {"x-test-peer": LAN})).status, 403, "the key is no use from another machine");
+});
+
+test("without the scope the board still needs the token with its key (today's rule)", async t => {
+  const b = await bridge(t, null);
+  assert.equal((await b.keyed("GET", "/v1/todos")).status, 401);
+  assert.equal((await b.keyed("GET", "/v1/todos", null, {authorization: "Bearer " + TOK})).status, 200);
 });

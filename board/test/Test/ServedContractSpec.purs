@@ -178,7 +178,7 @@ spec = describe "the served-rows contract (tests/contract/served.json, from the 
     j <- load
     let
       ai = fromMaybe [] (arr' (at j [ "ai" ]))
-      draw st t = { label: (connState { failures: 0, lastOk: 1.0, now: 2.0, aiState: st, aiText: t, problem: Nothing, keyStale: false, native: false, down: false }).label, warning: chatWarningOf (st <#> \s' -> { aiState: s', aiText: t }) }
+      draw st t = { label: (connState { failures: 0, lastOk: 1.0, now: 2.0, aiState: st, aiText: t, problem: Nothing, keyStale: false, native: false, down: false, kept: false }).label, warning: chatWarningOf (st <#> \s' -> { aiState: s', aiText: t }) }
       want x = { label: fromMaybe "?" (obj x >>= \o -> str o "label"), warning: obj x >>= \o -> str o "warning" }
     map (\x -> let sv = at x [ "served" ] in draw (obj sv >>= \o -> str o "aiState") (obj sv >>= \o -> field o "aiText" >>= decodeAiText)) ai `shouldEqual` map (\x -> want (at x [ "expect" ])) ai
     draw (obj (at j [ "unknown", "ai" ]) >>= \o -> str o "aiState") Nothing `shouldEqual` want (at j [ "unknown", "ai", "expect" ])

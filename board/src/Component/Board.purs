@@ -107,6 +107,7 @@ import Routing.Hash (getHash, setHash)
 import Utils.Build (buildStamp)
 import Utils.Dom (Box, boundingRect, touchKeyboard, capturePointer, copyText, focusById, inLaneMenu, onControl, pointerButton, pointerButtons, pointerX, pointerY, flashById, scrollIntoViewById, setVar)
 import Utils.Keys (KeyAction(..), keyList, keyToAction)
+import Utils.Kept as Kept
 import Utils.Prefs as Prefs
 import Utils.TextSize as TextSize
 import Web.DOM.Element as Element
@@ -201,6 +202,7 @@ type State =
   , tz :: Number
   , visible :: Boolean
   , failures :: Int
+  , fromKept :: Boolean -- to-do #766: the rows are what this device kept from last time; the first round is not back yet
   , keyStale :: Boolean -- the last answer was a 403 board-key (shown in the header while a reload is held back)
   , down :: Boolean -- the last failed call got no answer at all (the header says "not answering", not an old refusal)
   , lastOk :: Number
@@ -376,6 +378,7 @@ initialState i =
   , visible: true
   , failures: 0
   , keyStale: false
+  , fromKept: false
   , down: false
   , lastOk: 0.0
   , lastRound: 0.0
@@ -528,7 +531,7 @@ header s =
     , Notices.list { notices: noticesOf s, open: s.noticesOpen, now: s.now }
     ]
   where
-  cin = { failures: s.failures, lastOk: s.lastOk, now: s.now, aiState: _.aiState <$> s.status, aiText: s.status >>= _.aiText, problem: s.problem, keyStale: s.keyStale, native: s.native, down: s.down }
+  cin = { failures: s.failures, lastOk: s.lastOk, now: s.now, aiState: _.aiState <$> s.status, aiText: s.status >>= _.aiText, problem: s.problem, keyStale: s.keyStale, native: s.native, down: s.down, kept: s.fromKept }
   st = connState cin
   -- msg #750: the dot with how this device reaches the bridge, beside the gear (one row on a phone); a tap opens
   -- Settings, Connection first
@@ -1030,6 +1033,7 @@ handleAction = case _ of
     applyWidths
     s <- H.get
     when (s.problem == Nothing) do
+      hydrate
       handleAction Tick
       void $ H.fork $ forever do
         liftAff (delay (Milliseconds 1000.0))
@@ -1499,6 +1503,7 @@ handleAction = case _ of
     addShots fs
   NativeEvent e | Just r <- decodeRoadEvent (Native.eventDetail e) -> H.modify_ _ { road = Just r } -- msg #750: the header's label
   NativeEvent e | Just sh <- decodeShellEvent (Native.eventDetail e) -> do -- to-do #352: the app's profiles and switches
+    liftEffect (Kept.prune (Native.eventDetail e)) -- to-do #766: nothing stays kept of a profile that is gone
     -- to-do #760: the app's own Text size wins (it seeds a new page, and follows the app's picker); an app that has
     -- none yet is told this page's, so the two stay in step
     had <- H.gets _.shell.textSize
@@ -2347,6 +2352,8 @@ failed = case _ of
   WantsToken -> do
     s <- H.modify _ { down = false }
     unless s.native (liftEffect (forgetToken s.tokenRef))
+    liftEffect Kept.clear -- to-do #766: a bridge that wants a token again leaves nothing kept on this device
+    H.modify_ _ { fromKept = false }
     H.modify_ _ { problem = Just (tokenProblem s.native) }
   Refused _ -> do
     s <- H.modify \st -> st { refused = st.refused + 1 }
@@ -2461,32 +2468,30 @@ round polls = do
 roundOnce :: forall o m. MonadAff m => MonadBridge m => State -> Array Poll -> H.HalogenM State Action () o m Boolean
 roundOnce s0 polls = do
   oks <- for' polls \p -> case p of
-    PollAgents -> get' ("../v1/agents?since=" <> show s0.agents.last) \j -> for_ (decodeAgentsPage j) \page -> H.modify_ \st -> st { agents = merge st.agents page, finished = page.finished, finishedCounts = page.counts, agentsLoaded = true, skipped = page.agents.skipped }
-    PollAgentsAll -> get' "../v1/agents" \j -> for_ (decodeAgentsPage j) \page -> H.modify_ \st -> st { agents = merge { last: 0, agents: [] } page, finished = page.finished, finishedCounts = page.counts, agentsLoaded = true, agentsAllAt = st.now, skipped = page.agents.skipped }
-    PollTodos -> get' ("../v1/todos" <> (if s0.todosLoaded then "?since=" <> show s0.todosLast else "")) \j -> for_ (decodeTodosPage j) \page ->
-      if page.unchanged then H.modify_ _ { changesHint = if isJust page.changes then page.changes else s0.changesHint }
-      else H.modify_ \st -> if isJust st.qPick && st.now - st.qPickAt < 60000.0 then st else st { todos = page.todos.items, todoCounts = page.counts, todosLast = page.last, todosLoaded = true, changesHint = page.changes, skipped = st.skipped + page.todos.skipped }
+    -- to-do #766: each list is asked for with the cursor of what the board holds (Utils.Kept; ?since stays for a
+    -- bridge that knows no cursor). The whole list in 30 s rounds also drops the rows that left (an Older page too).
+    PollAgents -> kept' "agents" ("../v1/agents?since=" <> show s0.agents.last) (\_ -> H.modify_ _ { agentsLoaded = true }) \j -> applyAgents false j $> true
+    PollAgentsAll -> kept' "agents" "../v1/agents"
+      ( \_ -> do
+          k <- liftEffect (Kept.kept "agents")
+          for_ k (applyAgents true)
+          H.modify_ \st -> st { agentsLoaded = true, agentsAllAt = st.now }
+      )
+      \j -> applyAgents true j $> true
+    PollTodos -> kept' "todos" ("../v1/todos" <> (if s0.todosLoaded then "?since=" <> show s0.todosLast else ""))
+      (\j -> for_ (decodeTodosPage j) \page -> H.modify_ _ { changesHint = if isJust page.changes then page.changes else s0.changesHint })
+      applyTodos
     PollStatus -> get' "../v1/status" \j -> do
       H.modify_ _ { status = decodeStatus j }
       drawCards false
-    PollThread -> get' ("../v1/board/thread" <> (if s0.rev == "" then "" else "?since=" <> s0.rev)) \j -> for_ (decodeThread j) \th -> do
-      H.modify_ _ { served = th.build }
-      checkBuild
-      unless th.unchanged do
-        st <- H.get
-        let rows = mergeRows st.rows (keepReactions st.reacting st.rows th.rows.items)
-        let grew = length rows > length st.rows
-        H.modify_ _ { rows = rows, rev = th.rev, threadMore = st.threadMore || (th.more && not st.threadLoaded), threadLoaded = true, newPill = st.newPill || (grew && st.threadLoaded && not st.atBottom) }
-        when (chatOn st) markSeen
-        case st.restoreFromBottom of
-          Just fb | not st.threadLoaded -> restoreChat fb -- #132: back where he was before his Reload
-          _ -> when (st.atBottom || not st.threadLoaded) toBottom
-    PollChanges -> get' "../v1/changes" \j -> for_ (decodeChangesPage j) \page -> H.modify_ \st -> st { changes = page.changes.items, checkedAt = page.checkedAt, changesReview = page.reviewName, changesNames = page.names, changesHidden = page.hidden, changesLoaded = true, changesSeen = st.changesHint, changesAt = st.now }
+    PollThread -> kept' "thread" ("../v1/board/thread" <> (if s0.rev == "" then "" else "?since=" <> s0.rev)) applyThread \j -> applyThread j $> true
+    PollChanges -> kept' "changes" "../v1/changes" (\_ -> H.modify_ \st -> st { changesSeen = st.changesHint, changesAt = st.now }) \j -> applyChanges j $> true
     PollGraph -> do
       r <- getJson "../v1/todos/graph"
       case r of
         Right j -> do
           H.modify_ \st -> st { graph = decodeGraph j, graphLast = Just st.todosLast, graphMissing = false }
+          liftEffect (Kept.keep "graph" j)
           pure true
         Left Missing -> do
           H.modify_ _ { graphMissing = true, graphLast = Just s0.todosLast }
@@ -2497,7 +2502,9 @@ roundOnce s0 polls = do
       case r of
         Right j -> do
           sb <- H.get
-          for_ (decodeJiraPage j) \page -> H.modify_ \st -> st { jira = applyPage st.now page st.jira }
+          for_ (decodeJiraPage j) \page -> do
+            H.modify_ \st -> st { jira = applyPage st.now page st.jira }
+            unless page.unchanged (liftEffect (Kept.keep "jira" j))
           jiraSettled sb
           pure true
         Left Missing -> do -- an older bridge: no Jira (asked again in 5 minutes)
@@ -2511,12 +2518,13 @@ roundOnce s0 polls = do
     PollWatchers -> do -- to-do #480: a nicety; it never counts as a failed round (an older bridge has no such route)
       r <- getJson "../v1/watchers"
       H.modify_ \st -> st { watchersAt = Just st.now, watchers = either (const st.watchers) decodeWatchers r }
+      for_ r \j -> liftEffect (Kept.keep "watchers" j)
       open <- H.gets _.watcherCard
       when (isJust open) (handleAction WatcherCardLoad) -- to-do #710: an open card reads again with the line
       pure true
   s <- H.get
   let ok = foldl (&&) true oks
-  if ok then keepChatPlace $ H.modify_ \st -> st { failures = 0, lastOk = s.now, refused = 0, keyStale = false, down = false, problem = if st.problem == Just AppToken then Nothing else st.problem }
+  if ok then keepChatPlace $ H.modify_ \st -> st { fromKept = false, failures = 0, lastOk = s.now, refused = 0, keyStale = false, down = false, problem = if st.problem == Just AppToken then Nothing else st.problem }
   else H.modify_ \st -> st { failures = st.failures + 1 }
   pure ok
   where
@@ -2526,6 +2534,66 @@ roundOnce s0 polls = do
     case r of
       Right j -> ok j $> true
       Left e -> failed e $> false
+  -- a list with its cursor: `same` when nothing moved, `whole` with the whole answer as it is now (true: keep it)
+  kept' name path same whole = do
+    p <- liftEffect (Kept.withCur name path)
+    r <- getJson p
+    case r of
+      Left e -> failed e $> false
+      Right j0 -> do
+        f <- liftEffect (Kept.fold name j0)
+        case f of
+          Kept.Unchanged -> same j0
+          Kept.Whole j -> do
+            keep <- whole j
+            when keep (liftEffect (Kept.keep name j))
+          Kept.Broken -> pure unit
+        pure true
+
+-- | A whole answer of each list drawn (a poll's, or what the board kept from last time: hydrate).
+applyAgents :: forall o m. MonadAff m => Boolean -> Json -> H.HalogenM State Action () o m Unit
+applyAgents all j = for_ (decodeAgentsPage j) \page -> H.modify_ \st -> st { agents = merge (if all then { last: 0, agents: [] } else st.agents) page, finished = page.finished, finishedCounts = page.counts, agentsLoaded = true, agentsAllAt = if all then st.now else st.agentsAllAt, skipped = page.agents.skipped }
+
+-- | false: not drawn (not understood, or a question's option is selected: the rows hold still), so not kept either.
+applyTodos :: forall o m. MonadAff m => Json -> H.HalogenM State Action () o m Boolean
+applyTodos j = case decodeTodosPage j of
+  Just page | not page.unchanged -> do
+    st0 <- H.get
+    if isJust st0.qPick && st0.now - st0.qPickAt < 60000.0 then pure false
+    else H.modify_ (\st -> st { todos = page.todos.items, todoCounts = page.counts, todosLast = page.last, todosLoaded = true, changesHint = page.changes, skipped = st.skipped + page.todos.skipped }) $> true
+  _ -> pure false
+
+applyChanges :: forall o m. MonadAff m => Json -> H.HalogenM State Action () o m Unit
+applyChanges j = for_ (decodeChangesPage j) \page -> H.modify_ \st -> st { changes = page.changes.items, checkedAt = page.checkedAt, changesReview = page.reviewName, changesNames = page.names, changesHidden = page.hidden, changesLoaded = true, changesSeen = st.changesHint, changesAt = st.now }
+
+applyThread :: forall o m. MonadAff m => MonadBridge m => Json -> H.HalogenM State Action () o m Unit
+applyThread j = for_ (decodeThread j) \th -> do
+  H.modify_ _ { served = th.build }
+  checkBuild
+  unless th.unchanged do
+    st <- H.get
+    let rows = mergeRows st.rows (keepReactions st.reacting st.rows th.rows.items)
+    let grew = length rows > length st.rows
+    H.modify_ _ { rows = rows, rev = th.rev, threadMore = st.threadMore || (th.more && not st.threadLoaded), threadLoaded = true, newPill = st.newPill || (grew && st.threadLoaded && not st.atBottom) }
+    when (chatOn st) markSeen
+    case st.restoreFromBottom of
+      Just fb | not st.threadLoaded -> restoreChat fb -- #132: back where he was before his Reload
+      _ -> when (st.atBottom || not st.threadLoaded) toBottom
+
+-- | to-do #766: what this device kept of this bridge is drawn before the first round (the header says "Updating…"
+-- | until that round is back); the round then asks only for what changed since.
+hydrate :: forall o m. MonadAff m => MonadBridge m => H.HalogenM State Action () o m Unit
+hydrate = do
+  o <- liftAff Kept.open
+  for_ (O.lookup "agents" o) (applyAgents true)
+  for_ (O.lookup "todos" o) applyTodos
+  for_ (O.lookup "changes" o) applyChanges
+  for_ (O.lookup "watchers" o) \j -> H.modify_ _ { watchers = decodeWatchers j }
+  for_ (O.lookup "graph" o) \j -> H.modify_ _ { graph = decodeGraph j }
+  for_ (O.lookup "jira" o >>= decodeJiraPage) \page -> H.modify_ \st -> st { jira = (applyPage 0.0 page st.jira) { at = 0.0 } }
+  for_ (O.lookup "thread" o) applyThread
+  H.modify_ _ { fromKept = not (O.isEmpty o), agentsAllAt = 0.0, changesAt = 0.0, changesSeen = Nothing }
+  loadImages
 
 -- | A pane's and a lane's title: the MRs pane says the coordinator's word for many (to-do #195; "--changes-names"), as
 -- | the bridge serves it; the default only while the bridge serves none.

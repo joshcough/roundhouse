@@ -37,7 +37,7 @@ done
 free_gb() { df -g / | awk 'NR==2 {print $4}'; }
 field() { /usr/bin/python3 -c "import json,sys; print(json.load(open(sys.argv[1]))[sys.argv[2]])" "$ENGINE" "$1"; }
 addon() { /usr/bin/python3 -c 'import json,sys; d={sys.argv[1]: (True if sys.argv[2]=="true" else sys.argv[2])}
-if len(sys.argv) > 3: d["pct"]=float(sys.argv[3])
+if len(sys.argv) > 3 and sys.argv[3]: d["pct"]=float(sys.argv[3])
 print("ADDON " + json.dumps(d), flush=True)' "$@"; }
 step() { if [ "$JSON" = 1 ]; then addon step "$@"; else echo "parts: $1"; fi; } # words [pct]
 fail() { if [ "$JSON" = 1 ]; then addon error "$1"; else echo "parts: $1"; fi; exit 1; }
@@ -89,7 +89,7 @@ download_weights() {
   while kill -0 "$pid" 2>/dev/null; do
     sleep 5
     if [ "$JSON" = 1 ]; then
-      addon step "Downloading the note model" "$(du -sk "$w" 2>/dev/null | awk -v t="$WEIGHTS_KB" '{ p = 0.45 + 0.4 * $1 / t; if (p > 0.85) p = 0.85; printf "%.2f", p }')"
+      addon step "Downloading the note model" "$(du -sk "$w" 2>/dev/null | awk -v t="$WEIGHTS_KB" '{ k = $1 } END { p = 0.45 + 0.4 * k / t; if (p > 0.85) p = 0.85; printf "%.2f", p }')" || true # no folder yet: 0.45
     fi
   done
   wait "$pid"
@@ -137,7 +137,7 @@ case "$MODE" in
     fi
     step "Installing torch and the model's packages" 0.1
     "$PARTS/venv/bin/python" -m pip install -q -U pip wheel
-    /usr/sbin/taskpolicy -c utility "$PARTS/venv/bin/python" -m pip install -q torch "transformers==4.57.6" tqdm numpy huggingface_hub
+    /usr/sbin/taskpolicy -c utility "$PARTS/venv/bin/python" -m pip install -q torch "transformers==4.57.6" tqdm numpy huggingface_hub mido
     step "Downloading the model's code" 0.42
     [ -d "$PARTS/anticipation/.git" ] || git clone -q "$REPO_URL" "$PARTS/anticipation"
     step "Downloading the note model" 0.45

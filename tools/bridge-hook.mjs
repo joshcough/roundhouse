@@ -6,7 +6,8 @@
 //                      AI session, the self-approval text guard, and a slow command in the registered AI's foreground
 //                      (tools/slow-command.mjs: refused with "rerun it with run_in_background: true"; workers are
 //                      never refused, any profile, guards.slowForeground); an Agent brief with steps but no tick command
-//                      is refused with the exact line to add (briefTick, to-dos #313, msgs #761-#762); then the one-time
+//                      is refused with the exact line to add (briefTick, to-dos #313, msgs #761-#762), and with hook.json `uiBrief` so is
+//                      a UI brief with no style-guide or reviewer line (tools/ui-brief.mjs, to-do #839); then the one-time
 //                      grant check. The hook never allows a call except on the user's own one-time grant, and never
 //                      rewrites a tool's input (tests/hook-no-allow.test.mjs)
 //   PermissionRequest  posts a card to the bridge and waits for the approver's Allow/Deny (fails to the Mac prompt), for
@@ -46,7 +47,7 @@
 // path | none), owner, device, askUserQuestion (deny | card | terminal; card needs the --wait entry, else it is terminal),
 // stopGuard (block | remind | off), guards {daytimeTests, releaseInstall, slowForeground}, apps (folder -> app, "*" for the
 // rest; a key written "/regex/" is matched against the folder's name), watch (the command that starts the watcher; default:
-// the term-watch.sh beside this hook). Where a Mac's checkouts are, what its folders are called and which CLI answers are
+// the term-watch.sh beside this hook), uiBrief (a UI brief must name the style guide and a reviewer: tools/ui-brief.mjs). Where a Mac's checkouts are, what its folders are called and which CLI answers are
 // that Mac's own: they live in its hook.json, never here.
 // The env knobs below still win. A hook.json that cannot be read as a profile makes the hook do nothing at all.
 // STATE/ear.off (any profile): the person is at the terminal, so the Stop guard is silent and SessionStart does not ask
@@ -72,6 +73,7 @@ import { briefSteps, briefTodos } from "./brief-steps.mjs";
 import { resolveBridge, BridgeTargetError, configDir, LEGACY_HOSTPORT } from "./bridge-target.mjs";
 import { watchStart, withWatchStart, monitorCall } from "./watch-usage.mjs";
 import { slowForeground, SLOW_FG_TEXT } from "./slow-command.mjs";
+import { uiBriefRule, uiBriefMissing, uiBriefRefusal } from "./ui-brief.mjs";
 
 const env = process.env;
 // Which bridge and state folder: tools/bridge-target.mjs (audit A1). A profile that names neither gets a hook that does
@@ -395,6 +397,7 @@ async function preToolUse(ev) {
   const tool = ev.tool_name, input = ev.tool_input || {};
   if (badDescription(tool, input)) return pre("deny", "Add a plain description saying what this does and what it waits for, e.g. 'Wait for the CI run to finish'. It needs at least 3 words, not a generic one like 'Run command' or 'Polling', and not the command text.");
   if (SPAWN.has(tool) && untickedBrief(input.prompt)) return pre("deny", briefTick(CLI)); // a brief with steps carries its tick line, or no worker starts (msgs #761-#762)
+  if (SPAWN.has(tool) && uiMissing(input)) return pre("deny", uiBriefRefusal(UI_BRIEF, uiMissing(input))); // UI work names the style guide and a separate reviewer, or no worker starts (to-do #839)
   if (tool === "AskUserQuestion") { if (ASK_MODE === "deny" && await isAI(ev)) pre("deny", W.askDeny); return; } // terminal: the hook stays out and the question shows there; card: the --wait entry takes it
   if (tool === "Bash") {
     const cmd = String(input.command || "");
@@ -433,6 +436,10 @@ async function preToolUse(ev) {
 // (updatedInput) needs a permission decision, and the hook makes none (tests/hook-no-allow.test.mjs). The agentEvent
 // spawn skips it too, so a refused spawn leaves no row behind.
 const untickedBrief = prompt => typeof prompt === "string" && !prompt.includes("--agent-step") && !!briefSteps(prompt);
+// A brief that looks like UI work with no style-guide line or no reviewer line (hook.json `uiBrief`, tools/ui-brief.mjs;
+// off without it): refused the same way, and no row either.
+const UI_BRIEF = uiBriefRule(PROFILE.uiBrief);
+const uiMissing = input => uiBriefMissing(UI_BRIEF, input.prompt, input.subagent_type);
 const TICK_LINE = cli => `Tick each step the moment you finish it: \`node ${path.isAbsolute(String(cli || "")) && !/\s/.test(cli) ? cli : "<absolute path>/roundhouse/tools/bridge.mjs"} --agent-step --self <n>\``;
 function briefTick(cli) {
   return `Refused: this brief has steps (its first numbered list, to-do bullets or a To-dos line) but no tick command, so the worker's Agents row would stay at step 0 and the steps would show as not reported. Add this line to the brief, word for word, and spawn it again:\n${TICK_LINE(cli)}`;
@@ -934,7 +941,7 @@ function agentEvent(ev) {
   if (e === "SessionEnd") return session && {event: "session-end", session, reason: String(ev.reason || "").slice(0, 40)};
   if (e === "PostToolUseFailure") return SPAWN.has(tool) && okId(ev.tool_use_id) && {event: "failed", toolUseId: ev.tool_use_id, error: String(ev.error || "").slice(0, 300)};
   if (e === "PreToolUse") {
-    if (SPAWN.has(tool)) return session && okId(ev.tool_use_id) && !badDescription(tool, input) && !untickedBrief(input.prompt) && {event: "spawn", session, toolUseId: ev.tool_use_id, description: String(input.description || "").replace(/\s+/g, " ").trim().slice(0, 80), model: String(input.model || "").slice(0, 40), agentType: String(input.subagent_type || "").slice(0, 40), prompt: clipB(input.prompt, 8192), ...(me ? {parent: me} : {}), ...(briefPlace(input.prompt) || {}), ...(briefTodos(input.prompt) ? {todos: briefTodos(input.prompt)} : {}), ...(briefSteps(input.prompt) ? {steps: briefSteps(input.prompt)} : {})}; // the brief's numbered list: the row's steps (to-do #301)
+    if (SPAWN.has(tool)) return session && okId(ev.tool_use_id) && !badDescription(tool, input) && !untickedBrief(input.prompt) && !uiMissing(input) && {event: "spawn", session, toolUseId: ev.tool_use_id, description: String(input.description || "").replace(/\s+/g, " ").trim().slice(0, 80), model: String(input.model || "").slice(0, 40), agentType: String(input.subagent_type || "").slice(0, 40), prompt: clipB(input.prompt, 8192), ...(me ? {parent: me} : {}), ...(briefPlace(input.prompt) || {}), ...(briefTodos(input.prompt) ? {todos: briefTodos(input.prompt)} : {}), ...(briefSteps(input.prompt) ? {steps: briefSteps(input.prompt)} : {})}; // the brief's numbered list: the row's steps (to-do #301)
     if (!me) return null;
     if (tool === "SubagentHandback") return {event: "handback", agentId: me, phase: "pre", text: clipB(textOf(input.message), 8192)};
     if (tool !== "Bash" && !stepDue(me)) return null;

@@ -360,6 +360,7 @@ import {cardWords, cardHead, cardButtons} from "./cardtext.mjs";
 import {stripReceipt} from "./receipt.mjs";
 import {runFeedback} from "./feedback.mjs";
 import {cliParse, cliHelp, cliWords, CliError} from "./cli.mjs";
+import {todoRefRefusal, todoReplyArg, rowText} from "./todorefs.mjs";
 import {worktreeCleanup, worktreeProtected, worktreeSweep, worktreeSweepText} from "./worktrees.mjs";
 import {createAwake, awakeSetting, awakeRowCounts} from "./awake.mjs";
 import {boardKeyAt, rotateBoardKeySetting, keyEquals, BOARD_FILES, boardFileHeaders, staticError, isForeignNavigation, OPEN_PAGE, isDocumentLoad, fillKey, boardRouteOk, keyedHeaderError, boardAppOf, BOARD_BODY_MAX, boardMessage, rateGate, boardThread, originOf, isIpHost, boardLocalRedirect, tickText, boardTodoAction, boardAnswer, boardReact, buildReader, BOARD_SHOT_MAX, BOARD_SHOTS_PER_MIN, boardShotType, BOARD_TICKS_PER_MIN, BOARD_ANSWERS_PER_MIN, BOARD_REACTS_PER_MIN, INBOX_REACTS_PER_MIN, APP_BOARD_HEADER, appBoardHeaderError, appBoardRouteOk, appNativeRelayRouteOk, appBoardAppOf, servedQuote} from "./board.mjs";
@@ -543,6 +544,10 @@ export function watcherArgs(argv, cmd) {
 //                                                or a change: that wait ends when the change is merged, #1977)
 //              [--order <n>]                     a soft step number (1 to 9999): ready rows with one come first, ascending
 //              [--priority high|normal|low]      default normal; lists sort by priority, then step, then age
+//              [--reply <msg n> | --reply-app <app>] --reply-text "Queued ({row})."   the note that names the new row
+//                                                (to-do #835): sent after the bridge made the row, {row} filled in with
+//                                                its "#<n>"; --reply answers message n as --done would, --reply-app is a
+//                                                note as --say --app would. Never type a row's number before the add.
 //              [--image <path>]...               pictures on the row (to-do #212), uploaded like --say --image; a row
 //                                                with --note <n> also gets that note's pictures, by the bridge
 //              where it came from (#1999, #2000), all optional and each checked (todos.mjs todoFrom):
@@ -679,7 +684,9 @@ export function todoArgs(argv, cmd, place = todoGitPlace, cwd = process.cwd()) {
     if (at) for (const k of ["repo", "branch", "worktree"]) if (from[k] == null && at[k]) from[k] = at[k];
     if (Object.keys(from).length) body.from = from;
     const uploads = P.all("--image"); // to-do #212: uploaded first (POST /v1/images), then body.images names them
-    return {method: "POST", path: "/v1/todos", body, ...(uploads.length ? {uploads} : {})};
+    const reply = todoReplyArg({reply: has("--reply") ? flag("--reply", "") : null, app: has("--reply-app") ? flag("--reply-app", "") : null, text: has("--reply-text") ? flag("--reply-text", "") : null}); // to-do #835: the note that names the new row, sent by main() once the row exists
+    if (reply) { const no = questionRefusal(reply.text); if (no) throw new Error(no); }
+    return {method: "POST", path: "/v1/todos", body, ...(uploads.length ? {uploads} : {}), ...(reply ? {reply} : {})};
   }
   const id = String(arg || "").replace(/^#/, "");
   if (!/^\d+$/.test(id)) throw new Error(cmd + " needs the to-do's number: " + cmd + " 3");
@@ -1042,12 +1049,28 @@ export function main(argv, profile) {
         if (!res.ok) throw new Error(j.error && j.error.message || "HTTP " + res.status);
         const waitsText = t => t ? waitsLine(t.waits) : "";
         const closesText = t => t && !t.done && t.closesOn && t.closesOn.length ? " · closes when " + t.closesOn.map(closeText).join(" or ") : "";
+        // to-do #835: the reply that names the row goes only now, with the number the bridge assigned (a repeat of the
+        // same add answers the first row, so a retry sends the same number). A reply that fails leaves the row and exits 1.
+        const sendReply = async () => {
+          if (!r.reply) return 0;
+          const text = rowText(r.reply.text, j.todo.id), byMsg = r.reply.msg != null;
+          try {
+            const rr = await fetch(base() + (byMsg ? "/v1/terminal/done" : "/v1/inbox"), {method: "POST", headers: authHeaders(), body: JSON.stringify(byMsg ? {id: r.reply.msg, text, from: "terminal"} : {text, from: "terminal", app: r.reply.app})});
+            const k = await rr.json().catch(() => ({}));
+            if (!rr.ok) throw new Error(k.error && k.error.message || "HTTP " + rr.status);
+            console.log(byMsg ? "#" + k.id + " done" + (k.note ? ", note #" + k.note + " delivered to " + k.app : "") : "note #" + k.id + " delivered to the bridge");
+            return 0;
+          } catch (err) {
+            console.error("to-do #" + j.todo.id + " is added, but its reply was not sent: " + err.message + "\nsend it: " + (byMsg ? "--done " + r.reply.msg : "--say --app " + r.reply.app) + " " + JSON.stringify(text));
+            return 1;
+          }
+        };
         if (todoCmd === "--todo-sync-file") console.log(r.body.source + " sync: " + ["added", "updated", "done", "reopened"].map(k => ((j[k] || []).length) + " " + k).join(", "));
         else if (todoCmd === "--todo-list") console.log(todosText(j.todos || [], {all: has("--all"), ready: has("--ready"), idle: has("--idle"), kind: has("--kind") ? flag("--kind", "") : ""}));
-        else if (todoCmd === "--todo-add" && j.dup) console.log("already #" + j.todo.id + ": " + j.todo.title + " (the same row was added " + "a moment ago; no twin made)");
+        else if (todoCmd === "--todo-add" && j.dup) { console.log("already #" + j.todo.id + ": " + j.todo.title + " (the same row was added " + "a moment ago; no twin made)"); process.exit(await sendReply()); }
         else if (todoCmd === "--todo-image") console.log("to-do #" + r.path.split("/")[3] + ": " + ((j.todo && j.todo.images) || []).length + " picture" + (((j.todo && j.todo.images) || []).length === 1 ? "" : "s") + " on the row");
         else if (todoCmd === "--todo-start") console.log("to-do #" + r.path.split("/")[3] + ": " + (j.todo && j.todo.work ? "started (agent " + j.todo.work.label + ")" : "not started"));
-        else if (todoCmd === "--todo-add") { console.log("to-do #" + j.todo.id + " added: " + j.todo.title + waitsText(j.todo) + closesText(j.todo) + (j.todo.links && j.todo.links.length ? " · linked to change " + j.todo.links.map(l => l.change).join(", ") : "") + (j.todo.images && j.todo.images.length ? " · " + j.todo.images.length + " picture" + (j.todo.images.length > 1 ? "s" : "") : "") + (j.todo.done ? " · already done" + (j.todo.doneNote ? " (" + j.todo.doneNote + ")" : "") : "")); if (r.body.noDetail) console.error("warning: #" + j.todo.id + " has no detail; whoever opens it later sees only the title. Next time " + TODO_NO_DETAIL_MSG.replace(/ \(or.*$/, "") + "."); }
+        else if (todoCmd === "--todo-add") { console.log("to-do #" + j.todo.id + " added: " + j.todo.title + waitsText(j.todo) + closesText(j.todo) + (j.todo.links && j.todo.links.length ? " · linked to change " + j.todo.links.map(l => l.change).join(", ") : "") + (j.todo.images && j.todo.images.length ? " · " + j.todo.images.length + " picture" + (j.todo.images.length > 1 ? "s" : "") : "") + (j.todo.done ? " · already done" + (j.todo.doneNote ? " (" + j.todo.doneNote + ")" : "") : "")); if (r.body.noDetail) console.error("warning: #" + j.todo.id + " has no detail; whoever opens it later sees only the title. Next time " + TODO_NO_DETAIL_MSG.replace(/ \(or.*$/, "") + "."); process.exit(await sendReply()); }
         else if (todoCmd === "--todo-priority") console.log("to-do #" + r.path.split("/")[3] + ": " + ((j.todo && j.todo.priority) || "normal") + " priority");
         else if (todoCmd === "--todo-not-before") console.log("to-do #" + r.path.split("/")[3] + ": " + (j.todo && j.todo.notBefore ? "not before " + notBeforeText(j.todo.notBefore) : "no start time" + (j.todo && j.todo.waits && j.todo.waits.length ? "" : " (ready)")));
         else if (todoCmd === "--todo-step") { const t = j.todo || {}, st = t.stepState || [], k = r.body.step; console.log("to-do #" + r.path.split("/")[3] + " step " + k + "/" + st.length + ": " + (st[k - 1] && st[k - 1].done ? "ticked" : "not ticked") + " · " + st.filter(x => x.done).length + " of " + st.length + " ticked" + (t.done ? " · the to-do is done" : "")); }
@@ -1092,7 +1115,7 @@ export function main(argv, profile) {
     const text = String(P.pos.text || "").trim();
     uploadImages().then(images => fetch(base() + "/v1/inbox", {method: "POST", headers: authHeaders(), body: JSON.stringify({text, from: flag("--from", "terminal"), ...(has("--app") ? {app: flag("--app", "")} : {}), ...(images.length ? {images} : {}), ...(replyTo ? {replyTo} : {})})}))
       .then(async r => { const j = await r.json().catch(() => ({})); if (!r.ok) throw new Error(j.error && j.error.message || "HTTP " + r.status); console.log("note #" + j.id + " delivered to the bridge" + (j.images ? " with " + j.images.length + " image" + (j.images.length > 1 ? "s" : "") : "")); process.exit(await afterNote()); })
-      .catch(err => { console.error("could not reach the bridge on port " + PORT + ": " + err.message); process.exit(1); });
+      .catch(err => { console.error(/^note refused: /.test(err.message) ? err.message : "could not reach the bridge on port " + PORT + ": " + err.message); process.exit(1); }); // a refusal (todoRefRefusal, to-do #835) is the bridge's answer, not an outage
     return;
   }
   if (is("--ask")) { // to-do #242 (msg #384): checked here with the bridge's own rule, then POST /v1/questions
@@ -1126,7 +1149,7 @@ export function main(argv, profile) {
     if (!(id > 0)) { console.error("--done needs a row number: --done 12 \"text\""); process.exit(2); }
     uploadImages().then(images => fetch(base() + "/v1/terminal/done", {method: "POST", headers: authHeaders(), body: JSON.stringify({id, text, from: flag("--from", "terminal"), ...(images.length ? {images} : {}), ...(replyTo ? {replyTo} : {})})}))
       .then(async r => { const j = await r.json().catch(() => ({})); if (!r.ok) throw new Error(j.error && j.error.message || "HTTP " + r.status); console.log("#" + j.id + " done" + (j.note ? ", note #" + j.note + " delivered to " + j.app : "")); process.exit(await afterNote()); })
-      .catch(err => { console.error("could not finish #" + id + ": " + err.message); process.exit(1); });
+      .catch(err => { console.error(/^note refused: /.test(err.message) ? err.message + " Row #" + id + " is still open." : "could not finish #" + id + ": " + err.message); process.exit(1); });
     return;
   }
   if (is("--react")) { // the AI answers terminal row n with a tapback, no words (#1817): the row is done and his bubble shows it:  --react 12 ❤️  (👍 👎 ‼️ ❓; "" takes it off)
@@ -3948,6 +3971,8 @@ const server = http.createServer(async (req, res) => {
       if (b.replyTo != null && !replyTo) return json(res, 400, REPLY_REFUSED);
       const qNo = questionRefusal(b.text); // to-do #242: a question with options names Claude's pick, for every client
       if (qNo) return json(res, 400, {error: {message: qNo}});
+      const rNo = todoRefRefusal(b.text, {todoNext: todosLoad(TODOS_FILE).next, answers: replyTo && replyTo.kind === "msg" ? [replyTo.id] : []}); // to-do #835: no to-do number the bridge never assigned
+      if (rNo) { console.log(`inbox refused (400): ${rNo.slice(0, 90)}`); return json(res, 400, {error: {message: rNo}}); }
       const note = inboxAdd(stripReceipt(String(b.text || "").trim()), b.from, appOrCliDefault(b.app), images.length || replyTo ? {...(images.length ? {images} : {}), ...(replyTo ? {replyTo} : {})} : undefined);
       if (b.app || CLI_APP !== DEFAULT_APP) { const app = appIdOf(appOrCliDefault(b.app)); for (const m of terminalAll().msgs) if (m.acked && m.deliveredAt && !m.readAt && !m.done && appIdOf(m.app) === app) terminalRead(m.id); } // --say --app: a reply in that app means the AI read what it had picked up
       console.log(`inbox #${note.id} [${note.app}] from ${note.from}: ${note.text.slice(0, 80)}`);
@@ -4398,6 +4423,8 @@ const server = http.createServer(async (req, res) => {
     if (row.helper) return json(res, 409, {error: {message: "#" + row.id + " was already answered by the helper; nothing to do"}});
     const qNo = questionRefusal(text); // to-do #242: refused before the row is marked done
     if (qNo) return json(res, 400, {error: {message: qNo}});
+    const rNo = todoRefRefusal(text, {todoNext: todosLoad(TODOS_FILE).next, answers: [row.id, ...(replyRef(b.replyTo) && replyRef(b.replyTo).kind === "msg" ? [replyRef(b.replyTo).id] : [])]}); // to-do #835: refused before the row is marked done
+    if (rNo) { console.log(`terminal #${row.id} done refused (400): ${rNo.slice(0, 90)}`); return json(res, 400, {error: {message: rNo}}); }
     let images; try { images = imageRefs(b.images); } catch (err) { return json(res, 400, {error: {message: err.message}}); }
     if (b.replyTo != null && !replyRef(b.replyTo)) return json(res, 400, REPLY_REFUSED);
     const replyTo = replyRef(b.replyTo) || rowReply(row);

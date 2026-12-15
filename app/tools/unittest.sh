@@ -36,7 +36,6 @@ started=$SECONDS
 nice -n "${NICE:-10}" ${SILENT[@]+"${SILENT[@]}"} xcodebuild -project RoundhouseChat.xcodeproj -scheme RoundhouseChat -destination "id=$SIM" -derivedDataPath "$DD" \
   test-without-building -only-testing:"$ONLY" >"$LOGS/test.log" 2>&1 || status=$?
 grep -E "error:|Test Case .*(passed|failed)|TEST EXECUTE|\.xcresult$" "$LOGS/test.log" || true
-passed=$(grep -cE "Test Case .*passed" "$LOGS/test.log" || true)
-failed=$(grep -cE "Test Case .*failed" "$LOGS/test.log" || true)
+read -r passed failed < <(../tools/test-counts.sh "$LOGS/test.log")   # real result lines only (to-do #890)
 echo "unit tests: $passed passed, $failed failed in $((SECONDS - started))s (xcodebuild exit $status; log: $LOGS/test.log)"
 [ "$status" -eq 0 ] && [ "$failed" -eq 0 ] && [ "$passed" -gt 0 ] || exit 1

@@ -1,0 +1,1 @@
+- App CI: the unit and UI test scripts count only real XCTest result lines (and xcodebuild's own summary), so an app log line printed mid-test ("HTTP load failed") no longer turns a green run red.

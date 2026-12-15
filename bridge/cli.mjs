@@ -49,7 +49,6 @@ export const COMMANDS = {
   "--ask": {pos: [{name: "text", required: true, need: "--ask needs the question: --ask \"Which fix?\" --option a --option b --recommend a [--default a] [--expires 2h] [--context \"why\"]"}], flags: {"--option": V({arg: "answer", repeat: true}), "--recommend": V({arg: "answer"}), "--no-recommendation": V({arg: "reason"}), "--default": V({arg: "answer"}), "--expires": V({arg: "30m|2h|1d|never"}), "--context": V({arg: "text"}), "--image": V({arg: "path", repeat: true}), "--app": V({arg: "id"}), "--from": V({arg: "who"})}},
   "--react": {pos: [ROW, {name: "emoji"}], flags: {}},
   "--read": {pos: [ROW], flags: {}},
-  "--to-chat": {pos: [ROW, {name: "note"}], flags: {"--song": V({arg: "path"}), "--from": V({arg: "who"}), "--app": V({arg: "id"})}},
   "--forward": {pos: [{name: "text", required: true, need: "--forward needs --app <id> and the text: --forward --app tuner \"text\""}], flags: {"--app": V({arg: "id", required: true, need: "--forward needs --app <id> and the text: --forward --app tuner \"text\""}), "--from-app": V({arg: "id"})}},
   "--peer-send": {pos: [{name: "text", required: true, need: "--peer-send needs the text: --peer-send \"text\" [--to <peer>] [--re <n>]"}], flags: {"--to": V({arg: "peer"}), "--re": V({arg: "n", int: true})}},
   "--status": {pos: [{name: "text"}], flags: {"--app": V({arg: "id"}), "--msg": V({arg: "n", int: true})}},

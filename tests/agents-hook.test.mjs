@@ -23,7 +23,7 @@ async function fakeBridge(t) {
 const autosRaw = srv => srv.requests.filter(r => r.path === "/v1/agents/auto").map(r => r.json);
 const autos = srv => autosRaw(srv).map(({pid, pidSession, ...b}) => b); // the Work reconcile's pid fields: their own test below
 const paths = srv => srv.requests.map(r => r.method + " " + r.path);
-const base = (sb, over) => ({session_id: "sess-1", transcript_path: "/tmp/t.jsonl", cwd: sb.root + "/night-roll-guitar", permission_mode: "auto", ...over});
+const base = (sb, over) => ({session_id: "sess-1", transcript_path: "/tmp/t.jsonl", cwd: sb.root + "/guitar-app", permission_mode: "auto", ...over});
 const SUB = "agent-a1";
 
 // one input per automatic event, and the body each must post
@@ -31,11 +31,11 @@ const CASES = sb => [
   [base(sb, {hook_event_name: "PreToolUse", tool_name: "Agent", tool_use_id: "toolu_01", tool_input: {description: "Fix the scroll bug", prompt: "Do the thing", subagent_type: "general-purpose", model: "opus"}}),
     {event: "spawn", session: "sess-1", toolUseId: "toolu_01", description: "Fix the scroll bug", model: "opus", agentType: "general-purpose", prompt: "Do the thing"}],
   [base(sb, {hook_event_name: "SubagentStart", agent_id: SUB, agent_type: "general-purpose"}),
-    {event: "start", session: "sess-1", agentId: SUB, agentType: "general-purpose", app: "guitar", cwd: sb.root + "/night-roll-guitar"}],
+    {event: "start", session: "sess-1", agentId: SUB, agentType: "general-purpose", app: "guitar", cwd: sb.root + "/guitar-app"}],
   [base(sb, {hook_event_name: "PostToolUse", tool_name: "Agent", tool_use_id: "toolu_01", tool_input: {description: "Fix the scroll bug"}, tool_response: {agentId: SUB, status: "async_launched", resolvedModel: "claude-opus-5-5"}}),
     {event: "launched", agentId: SUB, toolUseId: "toolu_01", status: "async_launched", resolvedModel: "claude-opus-5-5"}],
-  [base(sb, {hook_event_name: "PreToolUse", agent_id: SUB, agent_type: "general-purpose", tool_name: "Read", tool_input: {file_path: sb.root + "/night-roll-guitar/src/a.swift"}}),
-    {event: "activity", agentId: SUB, what: "Read night-roll-guitar/src/a.swift"}],
+  [base(sb, {hook_event_name: "PreToolUse", agent_id: SUB, agent_type: "general-purpose", tool_name: "Read", tool_input: {file_path: sb.root + "/guitar-app/src/a.swift"}}),
+    {event: "activity", agentId: SUB, what: "Read guitar-app/src/a.swift"}],
   [base(sb, {hook_event_name: "PostToolUse", agent_id: SUB, tool_name: "SendMessage", tool_input: {to: "main", message: "halfway"}, tool_response: {}}),
     {event: "message", agentId: SUB, from: "agent", text: "halfway"}],
   [base(sb, {hook_event_name: "PostToolUse", tool_name: "SendMessage", tool_input: {to: SUB, message: "carry on"}, tool_response: {}}),
@@ -45,7 +45,7 @@ const CASES = sb => [
   [base(sb, {hook_event_name: "PostToolUse", agent_id: SUB, tool_name: "Bash", tool_input: {command: "sleep 45", run_in_background: true}, tool_response: {backgroundTaskId: "bash_7"}}),
     {event: "task", session: "sess-1", taskId: "bash_7", type: "shell", label: "Waiting 45 s", auto: true, cmd: "sleep 45", agentId: SUB}],
   [base(sb, {hook_event_name: "SubagentStop", agent_id: SUB, agent_type: "general-purpose", last_assistant_message: "x", background_tasks: [{id: "bash_7", type: "bash", status: "running"}, {id: "bash_1", status: "completed"}]}),
-    {event: "stop", agentId: SUB, inFlight: ["bash_7"], cwd: sb.root + "/night-roll-guitar", session: "sess-1", tasks: [{id: "bash_7", type: "shell", status: "running", label: "Shell job", auto: true}, {id: "bash_1", type: "shell", status: "completed", label: "Shell job", auto: true}]}],
+    {event: "stop", agentId: SUB, inFlight: ["bash_7"], cwd: sb.root + "/guitar-app", session: "sess-1", tasks: [{id: "bash_7", type: "shell", status: "running", label: "Shell job", auto: true}, {id: "bash_1", type: "shell", status: "completed", label: "Shell job", auto: true}]}],
   [base(sb, {hook_event_name: "SessionEnd", reason: "logout"}),
     {event: "session-end", session: "sess-1", reason: "logout"}],
   [base(sb, {hook_event_name: "PostToolUseFailure", tool_name: "Agent", tool_use_id: "toolu_09", tool_input: {}, error: "Model not found\nmore"}),
@@ -204,13 +204,13 @@ test("capture (step 0a): the flag file copies each input (strings cut to 200) to
 
 test("hook, unsaved files (#1702): start and stop carry the folder; an edit carries its file only when it is under the tree; out of scope posts nothing", async t => {
   const sb = sandbox(), srv = await fakeBridge(t), env = hookEnv(sb, {BRIDGE_URL: srv.url});
-  await run(base(sb, {hook_event_name: "SubagentStart", agent_id: SUB, agent_type: "general-purpose", cwd: sb.root + "/night-roll-chat/sub"}), env);
-  await run(base(sb, {hook_event_name: "SubagentStop", agent_id: SUB, cwd: sb.root + "/night-roll-chat/sub"}), env);
+  await run(base(sb, {hook_event_name: "SubagentStart", agent_id: SUB, agent_type: "general-purpose", cwd: sb.root + "/chat-app/sub"}), env);
+  await run(base(sb, {hook_event_name: "SubagentStop", agent_id: SUB, cwd: sb.root + "/chat-app/sub"}), env);
   await run(base(sb, {hook_event_name: "PreToolUse", agent_id: SUB, tool_name: "Edit", tool_input: {file_path: sb.root + "/roundhouse-states/bridge/agents.mjs"}}), env);
   await run(base(sb, {hook_event_name: "PreToolUse", agent_id: "agent-b2", tool_name: "Write", tool_input: {file_path: "/etc/elsewhere.txt"}}), env);
-  await run(base(sb, {hook_event_name: "PreToolUse", agent_id: "agent-c3", tool_name: "Read", tool_input: {file_path: sb.root + "/night-roll-chat/a.swift"}}), env);
+  await run(base(sb, {hook_event_name: "PreToolUse", agent_id: "agent-c3", tool_name: "Read", tool_input: {file_path: sb.root + "/chat-app/a.swift"}}), env);
   const got = autos(srv);
-  assert.deepEqual(got.map(g => [g.event, g.cwd, g.file]), [["start", sb.root + "/night-roll-chat/sub", undefined], ["stop", sb.root + "/night-roll-chat/sub", undefined],
+  assert.deepEqual(got.map(g => [g.event, g.cwd, g.file]), [["start", sb.root + "/chat-app/sub", undefined], ["stop", sb.root + "/chat-app/sub", undefined],
     ["activity", undefined, sb.root + "/roundhouse-states/bridge/agents.mjs"], ["activity", undefined, undefined], ["activity", undefined, undefined]]);
   const n = got.length;
   await run(base(sb, {hook_event_name: "SubagentStart", agent_id: "agent-d4", cwd: "/tmp/outside"}), env);
@@ -232,7 +232,7 @@ test("hook #1784: a stop while it waits on a Bash Claude Code moved to the backg
   const r = await run(fixture("agent-stop-bg", sb, {agent_transcript_path: transcript}), env);
   assert.deepEqual([r.code, r.out], [0, ""]);
   assert.deepEqual(autos(srv), [{event: "stop", agentId: "agent-cap-2", inFlight: ["bvcm266ky", "bn3ets7nr", "bu33j8kzc", "a1a41b649c7f10802", "ac7776a31522a8973"],
-    own: ["byhneh8dt", "b5288r8jx", "bvcm266ky", "bn3ets7nr", "a1a41b649c7f10802"], cwd: sb.root + "/night-roll-guitar",
+    own: ["byhneh8dt", "b5288r8jx", "bvcm266ky", "bn3ets7nr", "a1a41b649c7f10802"], cwd: sb.root + "/guitar-app",
     session: "sess-ai-1", tasks: [{id: "byhneh8dt", type: "shell", status: "completed", label: "Run baseline frame-log UI test on simulator"}, {id: "bvcm266ky", type: "shell", status: "running", label: "Run frame-log UI test on the fix"}, {id: "bn3ets7nr", type: "monitor", status: "running", label: "after-fix frame-log run finishes", service: true}]}], "the session's tasks ride along: no subagents, no watcher");
   srv.requests.length = 0;
   await run(fixture("agent-stop-bg", sb, {agent_transcript_path: "/nonexistent/x.jsonl"}), env);

@@ -5,7 +5,6 @@ export const testProfile = {
   label: "roundhouse-test",
   repo: process.cwd(),
   stateDirName: ".roundhouse-test",
-  chatApps: ["tuner"], // the one app of the suite whose clients have song chats (a router CHAT verdict may land only there; chat is a quiet app with no router at all)
   macNotify: "off", // no Mac notifications from the suite's bridges; tests/notify.test.mjs uses --mac-notify on and a fake
   awake: "off", // no caffeinate from the suite's bridges; tests/awake.test.mjs turns it on with --awake on and a fake
   sys: {
@@ -13,7 +12,7 @@ export const testProfile = {
     read: "Read-only test mode.",
     full: "Full test mode.",
     link: "No terminal to link in a test.",
-    song: "Song chat test mode.",
+    "doc-chat": "Doc chat test mode.", // the text of the tests' chat add-on (tests/fixtures/addons-chat/doc-chat: ctx.sys)
     route: "ROUTE TEST RULE: never volunteer what a file says.",
   },
 };

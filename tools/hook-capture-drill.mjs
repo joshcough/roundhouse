@@ -11,7 +11,7 @@
 //
 // reply.json: {"event": "PreToolUse", "tool": "AskUserQuestion", "sleep": 0, "output": {<the hook's JSON answer>}}
 // ("sleep" in seconds, for A0b's "is the terminal prompt up while a hook waits" look). One reply per run: change the file
-// between runs. DIR must not be under ~/work/night-roll (the home hook serves that tree); the setup refuses it.
+// between runs. DIR must not be under a folder the bridge hook serves (~/work, its root when no hook.json names another): the setup refuses it.
 import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
@@ -45,8 +45,8 @@ if (argv.includes("--hook")) {
 const setup = flag("--setup");
 if (!setup) { console.error("usage: hook-capture-drill.mjs --setup DIR   |   --hook --dir DIR"); process.exit(2); }
 const DIR = path.resolve(tilde(setup));
-const HOME_TREE = path.join(os.homedir(), "work", "night-roll");
-if (DIR === HOME_TREE || DIR.startsWith(HOME_TREE + path.sep)) { console.error(`hook-capture-drill: ${DIR} is under ${HOME_TREE}, which the home hook serves; pick a scratch folder`); process.exit(2); }
+const HOOK_TREE = path.join(os.homedir(), "work"); // the bridge hook's root when no hook.json names another
+if (DIR === HOOK_TREE || DIR.startsWith(HOOK_TREE + path.sep)) { console.error(`hook-capture-drill: ${DIR} is under ${HOOK_TREE}, which the bridge hook serves; pick a scratch folder`); process.exit(2); }
 fs.mkdirSync(path.join(DIR, ".claude"), {recursive: true});
 const command = `node ${JSON.stringify(SELF)} --hook --dir ${JSON.stringify(DIR)}`;
 const entry = timeout => [{matcher: "*", hooks: [{type: "command", command, timeout}]}];

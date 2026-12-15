@@ -41,5 +41,5 @@ test("swift library code carries no app vocabulary, native dialogs or pasteboard
 test("docs/ai-brief-generic.md names no person, home device, model pipeline or Night Roll path, and stays under 4000 characters", () => {
   const brief = readFileSync(new URL("../docs/ai-brief-generic.md", import.meta.url), "utf8");
   assert.ok(brief.length < 4000, String(brief.length));
-  assert.doesNotMatch(brief, /\bJosh\b|iPad|\bFable\b|\bSonnet\b|TestFlight|night-roll-daw|work\/night-roll|night roll/i);
+  assert.doesNotMatch(brief, /\bJosh\b|iPad|\bFable\b|\bSonnet\b|TestFlight|night roll/i);
 });

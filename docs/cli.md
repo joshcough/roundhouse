@@ -14,7 +14,6 @@ Flags every command takes: `--port`, `--host`, `--token`, `--claude`, `--no-clau
 - `--ask <text> [--option <answer>]... [--recommend <answer>] [--no-recommendation <reason>] [--default <answer>] [--expires <30m|2h|1d|never>] [--context <text>] [--image <path>]... [--app <id>] [--from <who>]`
 - `--react <row> [<emoji>]`
 - `--read <row>`
-- `--to-chat <row> [<note>] [--song <path>] [--from <who>] [--app <id>]`
 - `--forward <text> --app <id> [--from-app <id>]`
 - `--peer-send <text> [--to <peer>] [--re <n>]`
 - `--status [<text>] [--app <id>] [--msg <n>]`

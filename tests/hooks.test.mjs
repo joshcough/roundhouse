@@ -75,7 +75,7 @@ test("SessionStart: bridge down names the bridge in BRIDGE_URL (a second bridge 
   assert.doesNotMatch(ctx, /8787/);
 });
 
-test("SessionStart: outside ~/work/night-roll, and under NR_BRIDGE_CHILD, it prints nothing and never calls the bridge", async t => {
+test("SessionStart: outside the profile's root, and under NR_BRIDGE_CHILD, it prints nothing and never calls the bridge", async t => {
   const sb = sandbox(), b = await fakeBridge(t);
   const out = await run(fixture("session-start", sb, {cwd: "/Users/someone/other-repo"}), hookEnv(sb, {BRIDGE_URL: b.srv.url}));
   assert.equal(out.out, "");
@@ -223,7 +223,7 @@ test("PermissionRequest: posts the card, prints allow JSON only for an exact all
   assert.deepEqual(r.json, {hookSpecificOutput: {hookEventName: "PermissionRequest", decision: {behavior: "allow"}}});
   const card = b.posts()[0].json;
   assert.equal(card.kind, "permission"); assert.equal(card.tool, "Bash"); assert.equal(card.summary, "gh pr merge 12"); assert.equal(card.detail, "merge the PR");
-  assert.equal(card.session, "sess-ai-1"); assert.equal(card.repo, "night-roll-guitar"); assert.equal(card.app, "guitar");
+  assert.equal(card.session, "sess-ai-1"); assert.equal(card.repo, "guitar-app"); assert.equal(card.app, "guitar");
   assert.match(card.id, /^[0-9a-f-]{36}$/); assert.ok(card.expiresAt > Date.now() && card.expiresAt <= Date.now() + 3000, "the card's expiry is the hook's deadline");
   assert.equal(b.srv.requests.find(x => x.path === "/v1/asks/" + card.id).query.get("wait"), "1");
 });

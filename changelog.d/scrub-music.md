@@ -1,0 +1,4 @@
+- Nothing in the bridge names one owner's apps any more. Which chats run lean, and the hand-off of a message to a chat inside an app, are an add-on's to say (docs/add-ons.md "Chats"); the `--to-chat` command and `POST /v1/terminal/chat` are gone with them.
+- An add-on in `<state>/local-addons/<id>/` is loaded at start: a Mac's own add-on, outside the checkout.
+- The helper's per-app checkouts come from `<state>/routes.json` (docs/setup.md "The helper's checkouts"); with no file it reads the bridge's `--repo` only.
+- The hook takes a Mac's folders, command line and watcher from `hook.json` (`roots`, `cli`, `apps`, `watch`) under either profile; with none it uses `~/work` and the tools beside it. `keeper-install.sh` always needs `KEEPER_REPO` and `--i-want-auto-restart`.

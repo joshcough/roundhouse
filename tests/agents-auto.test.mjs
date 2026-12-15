@@ -386,7 +386,7 @@ test("bridge 14 (R1): POST /v1/agents/auto and POST /v1/agents take a local prog
 test("bridge 14b (R1, R3): the real hook gets 200 (a row is made); past 300 events a minute = 429", async t => {
   const B = await startBridge(t, {BRIDGE_AGENT_AUTO_MAX: "5"});
   const sb = sandbox();
-  const r = await run({hook_event_name: "SubagentStart", session_id: "sess-1", agent_id: "agent-hook-1", agent_type: "general-purpose", cwd: sb.root + "/night-roll-guitar"}, hookEnv(sb, {BRIDGE_URL: B.base}));
+  const r = await run({hook_event_name: "SubagentStart", session_id: "sess-1", agent_id: "agent-hook-1", agent_type: "general-purpose", cwd: sb.root + "/guitar-app"}, hookEnv(sb, {BRIDGE_URL: B.base}));
   assert.deepEqual([r.code, r.out], [0, ""]);
   const file = JSON.parse(readFileSync(path.join(B.state, "agents.json"), "utf8"));
   assert.deepEqual(file.young.map(a => [a.id, a.app, a.state]), [["agent-hook-1", "guitar", "running"]]);

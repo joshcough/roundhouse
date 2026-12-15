@@ -95,6 +95,9 @@ Nothing outside this list. Each item is shown, as a command or a diff, before it
 3. **The coordinator skill** in `<config-dir>/skills/coordinator/`, and `<config-dir>/coordinator.md` if you have
    none (it is never overwritten). Skills of your own are left alone; a skill you edited by hand is not overwritten.
 4. **The hook's profile**, `<state>/hook.json`: which code folders count and where the bridge's command line is.
+   Optional fields for a Mac with several apps: `apps` (the first folder under a root → the app its cards belong to;
+   `"*"` is the rest, and a key written `"/regex/"` is matched against the folder's name) and `watch` (the command that
+   starts the watcher, when it is not the `tools/term-watch.sh` beside the hook).
 5. **Claude Code settings**, `<config-dir>/settings.json`:
    - hook entries for `tools/bridge-hook.mjs` on 11 events (session start and end, tool use, permission prompts,
      workers starting and stopping), added beside any hooks you have;
@@ -106,6 +109,19 @@ Nothing outside this list. Each item is shown, as a command or a diff, before it
    with the command line. Both stay in the chat.
 
 At the end it prints the board's address, the undo command and what to do next.
+
+### The helper's checkouts
+
+With `--claude read` the bridge's read-only helper answers a plain question from an app itself. `<state>/routes.json`
+says where it may look, and which checkouts count when the board shows a worker's unsaved files:
+
+```json
+{"root": "~/code", "repos": {"tuner": "tuner-app", "chat": "main-app"}}
+```
+
+`root` is the folder your checkouts are in (`BRIDGE_ROUTE_ROOT` wins over it). `repos` names, per app, the folder under
+it whose recent commits the helper is given and where it reads. With no file the helper reads the bridge's `--repo`
+only, and no unsaved files are counted. The file is read at start.
 
 ## 4. First run
 

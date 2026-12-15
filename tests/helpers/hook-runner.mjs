@@ -3,14 +3,14 @@
 // SYNTHETIC until Phase 0 capture (built from the documented hook input shapes).
 import {spawn} from "node:child_process";
 import {readFileSync, mkdtempSync, mkdirSync} from "node:fs";
-import {tmpdir} from "node:os";
+import {tmpdir, homedir} from "node:os";
 import path from "node:path";
 
 export const HOOK = new URL("../../tools/bridge-hook.mjs", import.meta.url).pathname;
 export const STATUS_HOOK = new URL("../../tools/status-hook.mjs", import.meta.url).pathname;
 export function sandbox() {
   const root = mkdtempSync(path.join(tmpdir(), "nr-hook-root-")), state = mkdtempSync(path.join(tmpdir(), "nr-hook-state-"));
-  mkdirSync(path.join(root, "night-roll-guitar"), {recursive: true});
+  mkdirSync(path.join(root, "guitar-app"), {recursive: true});
   return {root, state};
 }
 export function fixture(name, sb, over = {}) {
@@ -47,4 +47,8 @@ export function run(input, env = {}, script = HOOK) {
     child.stdin.end(typeof input === "string" ? input : JSON.stringify(input));
   });
 }
-export const hookEnv = (sb, extra = {}) => ({NR_HOOK_ROOT: sb.root, NR_HOOK_STATE: sb.state, BRIDGE_URL: "http://127.0.0.1:9", NR_HOOK_CLI: "/nonexistent", ...extra});
+// the sandbox's folders and the apps they belong to (hook.json `apps`, here by the env knob so no hook.json is needed)
+export const HOOK_APPS = JSON.stringify({"guitar-app": "guitar", "chat-app": "chat"});
+// the watcher's command as the hook words it with no hook.json `watch`: the term-watch.sh beside the hook
+export const WATCH_CMD = "zsh " + new URL("../../tools/term-watch.sh", import.meta.url).pathname.replace(homedir() + "/", "~/");
+export const hookEnv = (sb, extra = {}) => ({NR_HOOK_APPS: HOOK_APPS, NR_HOOK_ROOT: sb.root, NR_HOOK_STATE: sb.state, BRIDGE_URL: "http://127.0.0.1:9", NR_HOOK_CLI: "/nonexistent", ...extra});

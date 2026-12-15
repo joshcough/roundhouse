@@ -1,0 +1,3 @@
+{"id": "doc-chat", "name": "Doc chat", "about": "The tests' chat add-on: lean chats, and a terminal row handed to the chat of the document its sender has open.",
+ "version": "1.0.0", "api": 1,
+ "routes": ["/v1/doc-chat"]}

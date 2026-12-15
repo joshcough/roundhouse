@@ -2160,7 +2160,7 @@ const addons = createAddons({stateDir: STATE_DIR, log: m => console.log(m),
   dirs: [{dir: new URL("./addons/", import.meta.url).pathname, source: "builtin"}, ...String(process.env.BRIDGE_ADDONS_DIRS || "").split(":").filter(Boolean).map(dir => ({dir: path.resolve(dir), source: "path"}))],
   base: {json, claude: {bin: CLAUDE_BIN, ok: () => claudeOk, childEnv}, agentEvent: body => { const box = agentsLoad(AGENTS_FILE); agentsSweep(box); agentsApply(box, body); saveAgents(box); }, sysOf: id => profile.sys && (profile.sys[id] || (id === "write-part" && profile.sys.part)) || undefined}});
 // Install, update, uninstall and check run as background jobs (bridge/addon-jobs.mjs): one at a time, a Work row each.
-// BRIDGE_ADDONS_NO_TASKPOLICY and BRIDGE_ADDONS_QUIET_MS are the tests' (no taskpolicy -b; a short "no output" limit).
+// BRIDGE_ADDONS_NO_TASKPOLICY and BRIDGE_ADDONS_QUIET_MS are the tests' (no taskpolicy; a short "no output" limit).
 const addonJobs = createAddonJobs({addons, stateDir: STATE_DIR, log: m => console.log(m), noTaskpolicy: !!process.env.BRIDGE_ADDONS_NO_TASKPOLICY, quietMs: envMs("BRIDGE_ADDONS_QUIET_MS", 15 * 60 * 1000),
   ...(process.env.BRIDGE_ADDONS_FREE_BYTES ? {freeBytes: () => +process.env.BRIDGE_ADDONS_FREE_BYTES} : {}),
   agentEvent: body => { const box = agentsLoad(AGENTS_FILE); agentsSweep(box); agentsApply(box, body); saveAgents(box); }});

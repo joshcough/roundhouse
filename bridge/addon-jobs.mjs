@@ -4,7 +4,8 @@
 //
 // Rules this file keeps:
 // - One add-on job at a time on the Mac, and it holds the add-ons' heavy slot while it runs.
-// - The script is spawned detached (its own process group), under taskpolicy -b, with a minimal env (no token, no
+// - The script is spawned detached (its own process group), under taskpolicy -c utility (it gives way to whoever is
+//   at the Mac; -b would also throttle the network, and a 3 GB download would crawl), with a minimal env (no token, no
 //   BRIDGE_* but the state folder and the add-on's data folder). Every kill is a group kill.
 // - Progress is one line per step on stdout: `ADDON {"step": "Downloading the note model", "pct": 0.42}`. The last
 //   such line is `ADDON {"done": true}` or `ADDON {"error": "…"}`; with no last line the exit code decides.
@@ -102,7 +103,7 @@ export function createAddonJobs({addons, stateDir, spawn = nodeSpawn, agentEvent
     if (!fs.existsSync(script)) { release(); throw fail(500, `${m.name}: ${argv[0]} is missing from its folder`); }
     const base = /\.m?js$/.test(script) ? [process.execPath, script] : [script];
     const full = [...base, ...argv.slice(1), ...(action === "uninstall" && data ? ["--data"] : [])];
-    const [cmd, ...args] = !noTaskpolicy && fs.existsSync(TASKPOLICY) ? [TASKPOLICY, "-b", ...full] : full;
+    const [cmd, ...args] = !noTaskpolicy && fs.existsSync(TASKPOLICY) ? [TASKPOLICY, "-c", "utility", ...full] : full;
     const childEnv = {PATH: [...new Set([...String(env.PATH || "").split(":").filter(Boolean), "/opt/homebrew/bin", "/usr/local/bin", "/usr/bin", "/bin", "/usr/sbin", "/sbin"])].join(":"),
       BRIDGE_STATE_DIR: stateDir, ADDON_DATA_DIR: e.dataDir, ADDON_ID: id, ...(m.dataDirEnv ? {[m.dataDirEnv]: e.dataDir} : {})};
     for (const k of ["HOME", "TMPDIR", "LANG", "LC_ALL", "USER", "LOGNAME"]) if (env[k]) childEnv[k] = env[k];

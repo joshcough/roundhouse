@@ -132,9 +132,11 @@ test("hook prompt 1 (real capture): a background worker's PermissionRequest in a
   srv.requests.length = 0;
   const post = {session_id: ev.session_id, cwd: ev.cwd, agent_id: me, agent_type: "general-purpose", hook_event_name: "PostToolUse", tool_name: "Bash", tool_input: ev.tool_input, tool_response: {stdout: ""}};
   await run({...post, tool_name: "Read", tool_input: {file_path: "/x"}}, env);
-  // "started with the prompt" is a PreToolUse inside 2 s of the stamp; the stamp is made fresh here, so two hook runs on a
-  // loaded runner (each a node start) cannot push it past that window (the old-stamp case is checked below).
-  utimesSync(stamp, new Date(), new Date());
+  // "started with the prompt" is a PreToolUse inside 2 s of the stamp. The hook reads the clock itself, after a node
+  // start that takes over 2 s at a load of 250 (to-do #702: a stamp made fresh here was still too old by then), so the
+  // stamp is dated a minute ahead: inside the window however late the hook looks (the old-stamp case is checked below).
+  const ahead = new Date(Date.now() + 60000);
+  utimesSync(stamp, ahead, ahead);
   await run({...post, hook_event_name: "PreToolUse", tool_name: "Read", tool_input: {file_path: "/y"}}, env);
   assert.deepEqual(offs(srv), [], "a sibling call's result, or a call started with the prompt, does not end it");
   await run(post, env);

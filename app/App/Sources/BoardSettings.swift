@@ -117,7 +117,14 @@ enum BoardSettings {
     }
 
     /// One of this device's switches as the board draws it.
-    struct Pref: Equatable { let key: String; let label: String; let help: String; let on: Bool; let status: String }
+    /// `kind`: "switch"; or, for Dictation's one choice (to-do #836, DictationSetting), "note" (a line of words) and
+    /// "choice" (one option of the run of choices it stands in: exactly one is on, and a tap picks it).
+    struct Pref: Equatable {
+        let key: String; let label: String; let help: String; let on: Bool; let status: String
+        var kind = "switch"
+        /// A choice that cannot do what it says right now: its line is drawn in the warning colour while it is picked.
+        var warn = false
+    }
 
     /// The `shell` event's detail: every profile (the live one as the app reads it now), the switches, whether a Bridge
     /// change can be signed here (a relay pairing), and the last words. A token never goes to the page, only whether
@@ -133,7 +140,7 @@ enum BoardSettings {
               "summary": p.id == demo ? demoSummary : p.summary,
               "url": p.url, "hasToken": !p.token.isEmpty, "paired": p.pairing != nil, "push": p.push]
          },
-         "prefs": prefs.map { ["key": $0.key, "label": $0.label, "help": $0.help, "on": $0.on, "status": $0.status] }]
+         "prefs": prefs.map { ["key": $0.key, "label": $0.label, "help": $0.help, "on": $0.on, "status": $0.status, "kind": $0.kind, "warn": $0.warn] }]
     }
 
     /// The app's Text size, only when one was chosen (TextSize.current reads nothing as Default).
@@ -284,6 +291,10 @@ final class BoardSettingsHost {
                                    textSize: BoardSettings.chosenTextSize(defaults))
     }
 
+    /// Does this app dictate? The recognizer says so when it is made (`DictationPrivacy.offered`); a UI test's scripted
+    /// engine stands in for it. A unit test sets this.
+    var dictationOffered: () -> Bool = { DictationPrivacy.offered || (UITestLaunch.active && BoardDictation.offered) }
+
     func prefs() async -> [BoardSettings.Pref] {
         var out: [BoardSettings.Pref] = []
         if BridgePush.shared.enabled {
@@ -294,15 +305,9 @@ final class BoardSettingsHost {
         let notices = await AgentNotices.shared.refreshStatus()
         out.append(.init(key: "agentNotices", label: "Notify me when an agent finishes or Claude asks", help: "This \(DictationPrivacy.deviceWord)'s own notification.",
                          on: AgentNotices.shared.on, status: notices == .off ? "" : notices.words))
-        if DictationPrivacy.offered {
-            let on = DictationPrivacy.localOnly(defaults)
-            out.append(.init(key: "dictationLocal", label: "Dictation never leaves this \(DictationPrivacy.deviceWord)",
-                             help: on ? "If this \(DictationPrivacy.deviceWord) can't recognise speech by itself, dictation stays off." : "When this \(DictationPrivacy.deviceWord) can't recognise speech by itself, Apple's servers hear it.",
-                             on: on, status: ""))
-        }
-        if defaults.bool(forKey: DictationRefine.offeredKey) {
-            out.append(.init(key: "dictationMac", label: "Use my Mac for dictation", help: "Your voice is sent to your own Mac, nowhere else.",
-                             on: DictationRefine.useMac(defaults), status: ""))
+        // where his voice goes (to-do #836): the shared rows, the same words as every app's own Settings
+        out += DictationSetting.rows(defaults, speech: dictationOffered()).map {
+            .init(key: $0.key, label: $0.label, help: $0.help, on: $0.on, status: "", kind: $0.kind.rawValue, warn: $0.warn)
         }
         return out
     }
@@ -311,9 +316,7 @@ final class BoardSettingsHost {
         switch key {
         case "notifications": await BridgePush.shared.setNotifications(on: on)
         case "agentNotices": await AgentNotices.shared.setOn(on)
-        case "dictationLocal": defaults.set(on, forKey: DictationPrivacy.localOnlyKey)
-        case "dictationMac": defaults.set(on, forKey: DictationRefine.useMacKey)
-        default: break
+        default: DictationSetting.set(key, on, defaults)
         }
     }
 }

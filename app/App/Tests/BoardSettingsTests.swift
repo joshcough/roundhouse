@@ -80,6 +80,38 @@ final class BoardSettingsTests: XCTestCase {
         XCTAssertEqual(d["kind"] as? String, "road"); XCTAssertEqual(d["host"] as? String, "mac.tail1.ts.net")
     }
 
+    /// To-do #836: the board gets the shared dictation rows, one choice ("note" then "choice" rows), and a pick saves
+    /// through the same code as every app's own Settings. The old switches' saved values show as the outcome they had.
+    func testTheDictationChoiceTheBoardDraws() async throws {
+        defaults.set(true, forKey: DictationRefine.offeredKey)
+        defaults.set(true, forKey: DictationPrivacy.localOnlyKey)    // the old "never leaves" switch, on
+        defaults.set(false, forKey: DictationRefine.useMacKey)       // and the old "Use my Mac", off
+        let (h, p) = host()
+        func rows() async throws -> [[String: Any]] {
+            let d = BoardSettings.state(p, prefs: await h.prefs(), admin: false, note: "")
+            return try XCTUnwrap(d["prefs"] as? [[String: Any]]).filter { ($0["key"] as? String ?? "").hasPrefix("dictationWhere") }
+        }
+        func picked(_ r: [[String: Any]]) -> [String] { r.filter { $0["kind"] as? String == "choice" && $0["on"] as? Bool == true }.compactMap { $0["key"] as? String } }
+        var r = try await rows()
+        XCTAssertEqual(r.count, 0, "an app that does not dictate draws no Dictation")
+        h.dictationOffered = { true }
+        r = try await rows()
+        XCTAssertEqual(r.compactMap { $0["kind"] as? String }, ["note", "choice", "choice"])
+        XCTAssertEqual(r.first?["label"] as? String, "Where your voice goes when you tap Speak.")
+        XCTAssertEqual(r.compactMap { $0["warn"] as? Bool }, [false, false, false])
+        XCTAssertEqual(picked(r), ["dictationWhere.device"], "the old values: kept on the device")
+        await h.setPref("dictationWhere.mac", true)
+        r = try await rows()
+        XCTAssertEqual(picked(r), ["dictationWhere.mac"])
+        XCTAssertTrue(DictationRefine.macRuns(defaults))
+        await h.setPref("dictationWhere.device", true)
+        r = try await rows()
+        XCTAssertEqual(picked(r), ["dictationWhere.device"])
+        XCTAssertFalse(DictationRefine.macRuns(defaults), "kept on the device again: no clip for the Mac")
+        let plain = BoardSettings.state(p, prefs: [.init(key: "notifications", label: "Notifications", help: "", on: true, status: "")], admin: false, note: "")
+        XCTAssertEqual((plain["prefs"] as? [[String: Any]])?.first?["kind"] as? String, "switch")
+    }
+
     func testTheStateTheBoardDraws() throws {
         defaults.set("https://mac.tail.test:8787", forKey: BridgeProfiles.urlKey)
         defaults.set("secret-token", forKey: BridgeProfiles.tokenKey)

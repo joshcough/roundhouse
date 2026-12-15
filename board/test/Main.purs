@@ -48,6 +48,7 @@ import Test.WorkTimesSpec as WorkTimes
 import Test.WatchersSpec as Watchers
 import Test.WatcherCardSpec as WatcherCard
 import Test.RefsSpec as Refs
+import Test.LinksSpec as Links
 import Test.RowLinkSpec as RowLink
 import Test.NativeSpec as Native
 import Test.NativeChatSpec as NativeChat
@@ -96,6 +97,7 @@ main = runSpecAndExitProcess [ consoleReporter ] do
   Reconnect.spec
   Jira.spec
   Shots.spec
+  Links.spec
   Refs.spec
   RowLink.spec
   CatchUp.spec

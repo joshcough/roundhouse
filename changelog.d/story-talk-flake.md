@@ -1,0 +1,1 @@
+- Watchers: "Run now" while that watcher's own pass is running is no longer lost. One more pass follows at once, so an answer that `--done` leaves for the Stories watcher is posted right away instead of after the next interval (5 min). This also fixes a flaky stories test that read before its pass had run (to-do 892).

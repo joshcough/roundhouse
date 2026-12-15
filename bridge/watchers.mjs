@@ -592,10 +592,10 @@ export function watcherScheduler(deps) {
     const result = !error && t.rows ? watcherResultParse(me.out) : null;
     if (!error && t.rows && !result) error = "the pass ended without its result line";
     const sum = watcherSummaryParse(me.out);
-    finish(t, {exit: code, error, startedAt: me.startedAt, result, summary: {checked: sum.checked || me.said.checked, found: sum.found || me.said.found, actions: [...me.acts, ...(sum.actions || [])]}});
+    finish(t, {again: !!me.again, exit: code, error, startedAt: me.startedAt, result, summary: {checked: sum.checked || me.said.checked, found: sum.found || me.said.found, actions: [...me.acts, ...(sum.actions || [])]}});
   }
 
-  function finish(t, {exit, error, startedAt, result = null, summary = {}}) {
+  function finish(t, {exit, error, startedAt, result = null, summary = {}, again = false}) {
     const box = load(), e = entryOf(box, t), cfg = cfgLoad(), at = now();
     const acts = [...(summary.actions || [])];
     const every = (cfg[t.id] && cfg[t.id].everySec) || t.everySec;
@@ -621,17 +621,19 @@ export function watcherScheduler(deps) {
       e.nextAt = at + Math.max(every, Math.min(WATCHER_BACKOFF_MAX_S, every * 2 ** (e.fails - 1))) * 1000;
       if (e.fails >= WATCHER_FAILS_ROW && !e.failTodo) { try { const id = onFailing(t.id, t.label, e.error); if (id) { e.failTodo = id; acts.push({did: "filed", text: "failing " + e.fails + " passes in a row", todo: id}); } } catch (err) { log("watcher " + t.id + ": " + err.message); } }
     }
+    if (again) e.nextAt = at; // Run now came while this pass ran: what it asked for may be newer than what the pass read
     save(box);
     const found = summary.found || (result ? result.note || (result.rows.length ? plural(result.rows.length, "row") + " true now" : "nothing to report") : "");
     remember(t.id, {at, startedAt, error, checked: summary.checked, found, actions: acts});
     log(`watcher ${t.id}: pass ${error ? "failed" : "ok"}`); // the id only: the error is on the board
   }
 
-  // Run now (the board's button): due at once; started on this call when nothing else runs.
+  // Run now (the board's button, an answer --done leaves for the Stories watcher): due at once; started on this call when
+  // nothing else runs. While that watcher's own pass runs, one more pass follows it (the pass may have read before the ask).
   function runNow(id) {
     const t = tableOf(id);
     if (!t) throw fail(404, "no watcher " + JSON.stringify(String(id).slice(0, 40)));
-    if (running && running.id === id) return {started: false, running: true};
+    if (running && running.id === id) { running.again = true; return {started: false, running: true}; }
     const box = load(), e = entryOf(box, t);
     e.nextAt = now(); save(box);
     if (running) return {started: false, queued: true};

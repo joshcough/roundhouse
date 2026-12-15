@@ -163,7 +163,9 @@ The board only comes in a dark theme.
 ### Watchers
 
 Watchers run on the Mac, inside the bridge, on a schedule, with no AI. Each turns something that happens elsewhere
-into To do rows. They are off until you turn them on in the board: **Settings, Watchers** (the gear at the top right).
+into To do rows. You turn them on or off in the board: **Settings, Watchers** (the gear at the top right). CI failures,
+Issues and plans and Changes are off until you turn them on (Changes turns itself on once if an older Changes poll ran); Disk space and Worktree cleanup are on from the start; Actions minutes and Relay usage
+turn on by themselves once what they watch is set up (GitHub owners ticked under CI failures; the phone relay on).
 
 - **CI failures (GitHub Actions).** Tick the GitHub owners whose repos to watch. A red workflow on any branch becomes
   one For Claude row ("CI failed: owner/repo tests on my-branch (PR #12)") with the failed jobs, the first error lines
@@ -175,6 +177,53 @@ into To do rows. They are off until you turn them on in the board: **Settings, W
   sources are the `"issues"` part of `<state>/watchers.json`, for example
   `{"issues": {"on": true, "github": ["owner/repo"], "plans": [{"name": "app", "path": "~/dev/app"}]}}`; the header of
   `tools/todo-sources-poll.mjs` lists every key, Jira's included.
+- **Changes (pull and merge requests).** Fills the board's Changes panel: your open pull requests in any repo, yours
+  merged or closed in the last 14 days ("Recent"), the open ones where your review is requested, and every open one in
+  the repos listed under `"watch"`. GitHub (`gh`, its own login) or GitLab (`glab`, its own login; "GitLab host" for a
+  self-managed one), set under "Forge". Every 5 minutes it runs one round of `claude/templates/changes-poll.example.mjs`
+  (`node tools/watch-changes.mjs --once`) and writes with `--change-sync-file`, like the poll a coordinator used to keep
+  running: the panel's filters (ignored repos, maximum age) apply, a change that dropped off a list is looked up once to
+  learn merged or closed, and a lookup is kept (`<state>/watch-changes-cache.json`) until the change moves again. The
+  watched repos are `{"changes": {"watch": ["owner/repo", "group/sub/repo"]}}` in `<state>/watchers.json`. For a forge
+  other than GitHub or GitLab, copy the template, edit it, and name your copy on a `poll:` line under `## Changes` in
+  coordinator.md (the coordinator keeps it running); a poll of yours steps aside while this watcher is on.
+
+- **Actions minutes (GitHub Actions).** Once an hour, for each owner (the CI watcher's owners, or its own list), this
+  month's Actions minutes from GitHub's billing API. At the threshold (80% by default) or when the minutes are used up,
+  one For You row per owner ("GitHub Actions minutes at 85% (owner)"); it ticks itself when back under (the 1st of the
+  month, or the spending limit raised). Runs GitHub refused to start for billing, as the CI watcher sees them, count as
+  used up, so this is the one row about it: while it is on, the CI watcher's own "minutes are used up" row is not filed.
+  Reading billing may need more than `gh`'s default login (`gh auth refresh -s user` for your own account; an org's
+  needs an owner or billing manager). When GitHub says no, the Settings part says "not available for <owner>: ..."
+  once, the owner is not asked again for a day, and it is never a failed pass.
+- **Relay usage.** Every 15 minutes, the phone relay's request count for today (the number the usage bars show:
+  Cloudflare's own with an Analytics token, else the relay's) against the free plan's 100,000 a day. At the threshold
+  (80% by default) one For You row; it ticks itself when the day resets at 00:00 UTC. It makes no request of its own.
+- **Disk space.** Every 15 minutes, the free space on the disk that holds the bridge's state folder. Below both
+  thresholds (10% of the disk and 20 GB by default; a big disk is not nagged at 10%, a small one not at 20 GB), one For
+  You row with the biggest folders Roundhouse keeps (the state folder and its parts, the bridge's logs, this repo's
+  worktrees and build folders) as hints; it ticks itself when there is room again. It deletes nothing.
+- **Worktree cleanup.** Once an hour, every linked git worktree (never a repo's main checkout) of the repos the live
+  merger knows (`<state>/live-repos.json`), plus the `"repos"` listed and every repo with worktrees right under one of
+  the `"roots"` (`{"worktrees": {"roots": ["~/dev"], "repos": ["/abs/repo"]}}` in `<state>/watchers.json`). After a
+  `git fetch --all --prune`, a branch counts as merged when its tip is in the remote's default branch or its remote
+  branch is gone; else the forge is asked, when one answers: `gh pr list --head <branch>` (GitHub), else `glab mr list
+  --source-branch <branch>` (GitLab), and a merged or closed request at this very tip counts (squash merges and closed
+  requests), an open one never. No host name is assumed: gh is asked first, glab when gh does not know the remote.
+  A merged worktree is removed only when all of these hold: `git status --porcelain` is empty (untracked files count);
+  `git log HEAD --not --remotes` is empty, or the forge reports a merged request whose head is exactly this tip (a
+  squash merge whose branch was deleted); no process works in it (`lsof`); it is not a running agent's worktree; no
+  hook or launch agent runs from it; no commit or checkout in it for 2 hours. Then `git worktree remove` (never
+  forced), `git worktree prune`, and `git branch -d` (never `-D`: git keeps a branch it does not see as merged). Each
+  pass says what it removed and what it skipped and why: the note ("removed 2 (a, b); skipped 5; 3 repos"), the whole
+  list in `<state>/watch-worktrees-state.json`, and `node tools/watch-worktrees.mjs --once --dry-run [--root <dir>]`
+  prints it. One For You row only when a merged worktree has been kept for over 7 days (a dirty one, say), listing
+  them; it ticks itself when none is left. **Dry run** (Settings) decides and reports and removes nothing.
+
+These four file their rows through the bridge: a pass prints one `WATCHER-RESULT {"rows": [...], "note": "..."}` line,
+and the bridge adds a new row, updates the one it filed, and ticks a row the pass no longer names (a row you ticked
+stays ticked while it is still true). Turning one off ticks what it filed. The note (how much is free, "not available
+for ...") shows under the watcher in Settings and on its Watchers line.
 
 What you need: the `gh` command, signed in (`gh auth login` in a terminal). The Watchers part shows "Signed in to GitHub
 as <you>", or what to run. No token is stored by the bridge, shown or sent anywhere: `gh` keeps it.
@@ -191,15 +240,23 @@ hour ago, so a quiet account costs tens of calls an hour. If GitHub says the lim
 says "GitHub rate limit; next try at <time>". With CI failures on, you can turn off GitHub's own Actions emails
 (GitHub: Settings, Notifications).
 
-Privacy: everything stays on the Mac. Watchers only read GitHub; they never write to it. A row holds up to 12 lines of a
+Privacy: everything stays on the Mac. Watchers only read GitHub and GitLab; they never write to them. A row holds up to 12 lines of a
 failed log; common secret shapes (GitHub tokens, `sk-...` keys, AWS key ids, Slack tokens, bearer headers) are masked,
 and "Put the failed log's first lines in the row" can be turned off.
 
-Settings live in `<state>/watchers.json` (the board writes it); each watcher's last pass is in
-`<state>/watchers-state.json`. From an older setup, `<state>/ci-watch.json` and `<state>/todo-sources.json` are read
+Settings live in `<state>/watchers.json` (the board writes it; a watcher's default "on" is left out of the file, so it
+keeps following the setup until you choose); each watcher's last pass, its note and the rows it filed are in
+`<state>/watchers-state.json`. The minutes watcher keeps the owners GitHub would not answer for in
+`<state>/watch-minutes-state.json`. From an older setup, `<state>/ci-watch.json` and `<state>/todo-sources.json` are read
 once, the first time the bridge starts, and folded in (turned on, as they were running); the old launch agents
 (`com.nrchat.ci-watch*`, `com.nrchat.todo-sources*`) then step aside on their own and can be unloaded:
-`launchctl bootout gui/$(id -u)/<label>`.
+`launchctl bootout gui/$(id -u)/<label>`. The same once for the Changes poll: when `watchers.json` has no `"changes"`
+part, the bridge looks for the poll that fills it (a launch agent `com.roundhouse.changes*` or `com.nrchat.changes*` that
+names this bridge, else the `poll:` line in this profile's coordinator.md), and when that is the ready-made one
+(`github-changes-poll.mjs`, or the template run as it is) it takes over its forge, `watch:` repos, recent days and review
+list, turned on. A poll of this version then skips its rounds by itself; an older copy keeps running until you stop it:
+`launchctl bootout gui/$(id -u)/<label>` and `rm ~/Library/LaunchAgents/<label>.plist`, and delete the `poll:` line
+under `## Changes` in coordinator.md so the coordinator does not start it again.
 
 Jobs outside the bridge (a merger, a nightly test run) can show on the same line by reporting each pass:
 `node tools/bridge.mjs --service-beat <id> --label "<words>" --every <seconds> [--error "<text>"]`.

@@ -381,15 +381,15 @@ import {qrMatrix} from "./qr.mjs";
 import {SETTINGS_FILE, SETTINGS_BODY_MAX, RESTART_EXIT, PRECEDENCE, readSettingsFile, writeSettingsFile, flagValues, resolveSettings, settingsChange, settingsView, supervisor} from "./settings.mjs";
 import {actorOf, allows, APP_KEY_HEADER, PAIR_DENY_MS, appKeysLoad, appKeysSave, appKeyMatches, appKeyIssue, validDevice, pairText} from "./actor.mjs";
 import {notifySetting, notifyChanges, agentNotice, cardNotice, runNotify, noticeUrl, notifierChoice, NOTIFY_CLICK_WARNING, NOTICES_MAX, MAC_NOTIFIES_PER_MIN} from "./notify.mjs";
-import {todosLoad, todosSave, todosAdd, todosAct, todosView, todosText, todosSettle, todosGraph, todosNeedAgents, todosNeedChanges, todosRow, TODO_LOCAL_ACTIONS, todosWaitedChanges, todosReadable, TODO_NO_DETAIL_MSG, parseWaits, todoSplitDetail, todoRunOn, TODO_RUNON_MIN, TODO_PARTS_HINT, todosClosingChanges, closeText, todosSync, todosQuestionCards, todosNoteQuestions, todosQuestionsAnswered, todosQuestionsExpire, todosSweepResults, QUESTION_EXPIRES_MIN_MS, todosSeen, todoIsExternal, TODO_PRIORITIES, todosStart, todoStarted, todoFacts, todosForYouCount, waitsLine, parseNotBefore, notBeforeText, todosNoteImages, questionRefusal, questionNote} from "./todos.mjs";
+import {todosLoad, todosSave, todosAdd, todosAct, todoAutoTick, todoRefresh, todosView, todosText, todosSettle, todosGraph, todosNeedAgents, todosNeedChanges, todosRow, TODO_LOCAL_ACTIONS, todosWaitedChanges, todosReadable, TODO_NO_DETAIL_MSG, parseWaits, todoSplitDetail, todoRunOn, TODO_RUNON_MIN, TODO_PARTS_HINT, todosClosingChanges, closeText, todosSync, todosQuestionCards, todosNoteQuestions, todosQuestionsAnswered, todosQuestionsExpire, todosSweepResults, QUESTION_EXPIRES_MIN_MS, todosSeen, todoIsExternal, TODO_PRIORITIES, todosStart, todoStarted, todoFacts, todosForYouCount, waitsLine, parseNotBefore, notBeforeText, todosNoteImages, questionRefusal, questionNote} from "./todos.mjs";
 import {parseAttention, CATCH_UP_REASONS, catchUpDigest} from "./catchup.mjs";
 import {resultHashes, handoffWho} from "../tools/report-result.mjs";
 import {selfAgentId} from "../tools/self-agent.mjs";
 import {DEFAULT_APP, DEFAULT_APPS, currentApp} from "../tools/apps.mjs";
 import {migrateState, TOKEN_SERVICE, LEGACY_TOKEN_SERVICE, sayOnce} from "../tools/legacy.mjs";
-import {resolveOrExit, configDir, LEGACY_PORT} from "../tools/bridge-target.mjs";
+import {resolveOrExit, resolveBridge, configDir, LEGACY_PORT} from "../tools/bridge-target.mjs";
 import {jiraLoad, jiraSave, jiraSync, jiraView, jiraText, JIRA_BODY_MAX} from "./jira.mjs";
-import {watchersLoad, watchersSave, watcherBeat, watcherBeatText, WATCHERS_BODY_MAX, watchersViewAll, watchersConfigLoad, watchersConfigPatch, watcherSettingsView, watcherScheduler, WATCHER_TABLE, WATCHERS_CONFIG_BODY_MAX} from "./watchers.mjs";
+import {changesMigrateFind, watchersLoad, watchersSave, watcherBeat, watcherBeatText, WATCHERS_BODY_MAX, watchersViewAll, watchersConfigLoad, watchersConfigPatch, watcherSettingsView, watcherScheduler, WATCHER_TABLE, WATCHERS_CONFIG_BODY_MAX} from "./watchers.mjs";
 import {aiText, replyWho, withErrorCode, shownText, APP_TAG_RE, noticesOf, noticeClock} from "./served.mjs";
 const stampNotices = noticeClock(); // /v1/status `notices` (to-do #309): when each was first served
 import {changesLoad, changesSave, changesUpsertMany, changesRemove, changesNames, changesPrune, changesView, changesText, changesFilters, changesFiltersPatch, changesFiltersDryRun, changeFilterMatch, changesSweep, changesHiddenSet, changesHiddenCount, changesRestore, changesSweptExpire, changeRef, CHANGE_FILTER_DEFAULTS, CHANGE_AGENT_PIN_MS} from "./changes.mjs";
@@ -825,10 +825,11 @@ export function changeArgs(argv, cmd) {
   return {method: "POST", path: "/v1/changes", body};
 }
 // --change-filters --json (the poll's read each round): the effective filters and the ids the bridge stores. A bridge that
-// serves no filters (no rows, none set) answers the defaults.
+// serves no filters (no rows, none set) answers the defaults. bridgeRuns: the bridge runs the Changes watcher itself (to-do
+// #510), so a poll started by hand or by an old launch agent skips its round.
 export function filtersForPoll(j) {
   const f = j && j.filters ? j.filters : CHANGE_FILTER_DEFAULTS;
-  return {ignoreRepos: [...(f.ignoreRepos || [])], maxAgeDays: f.maxAgeDays == null ? CHANGE_FILTER_DEFAULTS.maxAgeDays : f.maxAgeDays, held: ((j && j.changes) || []).map(c => c.id)};
+  return {ignoreRepos: [...(f.ignoreRepos || [])], maxAgeDays: f.maxAgeDays == null ? CHANGE_FILTER_DEFAULTS.maxAgeDays : f.maxAgeDays, held: ((j && j.changes) || []).map(c => c.id), ...(j && j.polledBy === "bridge" ? {bridgeRuns: true} : {})};
 }
 export function filtersText(j) {
   const f = filtersForPoll(j), h = (j && j.hidden) || {}, kept = ((j && j.changes) || []).filter(c => c.pin);
@@ -2171,7 +2172,45 @@ const watcherEnv = () => {
   const e = Object.fromEntries(Object.entries(process.env).filter(([k]) => !/^BRIDGE_/.test(k) && k !== "NODE_TEST_CONTEXT"));
   return {...e, BRIDGE_URL: `http://127.0.0.1:${PORT}`, NR_HOOK_STATE: STATE_DIR, ...(TOKEN ? {BRIDGE_TOKEN: TOKEN} : {})};
 };
+// The row watchers (Actions minutes, relay usage, disk space; to-do #485): "configured" defaults read the bridge's own
+// setup (the phone relay on); the relay watcher gets the relay's count in its environment; their rows are filed, updated
+// and ticked here (onRows), For You, each with its watcher's words.
+// The Changes watcher (to-do #510): the first read of a watchers.json with no "changes" part takes over the old Changes
+// poll that fills this bridge, once (bridge/watchers.mjs changesMigrateFind; looked for once per bridge start).
+// BRIDGE_WATCHERS_LAUNCH_AGENTS: the tests' launch agents folder.
+let changesFound;
+const changesFrom = () => {
+  if (changesFound !== undefined) return changesFound;
+  let own = false; try { const t = resolveBridge({need: []}); own = t.port === PORT || (!!t.stateDir && path.resolve(t.stateDir) === path.resolve(STATE_DIR)); } catch { own = false; }
+  try { changesFound = changesMigrateFind({agentsDir: process.env.BRIDGE_WATCHERS_LAUNCH_AGENTS || path.join(os.homedir(), "Library", "LaunchAgents"), home: os.homedir(), port: PORT, stateDir: STATE_DIR, profileDir: env => configDir({env}), ownConfigDir: configDir(), ownIsThis: own}); } catch { changesFound = null; }
+  if (changesFound) console.log("watcher changes: took over the Changes poll's settings from " + changesFound.from);
+  return changesFound;
+};
+const watchersCtx = () => ({relay: !!opts.PHONE_RELAY, changesFrom});
+const changesWatcherOn = () => { try { return !!watchersConfigLoad(STATE_DIR, watchersCtx()).changes.on; } catch { return false; } };
+const watcherRowsNote = label => `Filed by the ${label} watcher (Settings > Watchers); it ticks itself when this is no longer true.`;
 const watchers = watcherScheduler({stateFile: WATCHERS_FILE, configDir: STATE_DIR, toolsDir: WATCHERS_TOOLS, env: watcherEnv(), spawn, kill: (pid, sig) => process.kill(pid, sig), log: m => console.log(m),
+  configCtx: watchersCtx,
+  envFor: id => {
+    if (id !== "relay") return {};
+    let u = null; try { u = PHONE ? PHONE.status().usage || null : null; } catch { u = null; }
+    return {RELAY_ON: PHONE ? "1" : "0", RELAY_USAGE: u ? JSON.stringify(u) : ""};
+  },
+  onRows: (id, label, rows, have) => {
+    if (!todosReadable(TODOS_FILE)) throw new Error("the to-do list cannot be read");
+    const box = todosLoad(TODOS_FILE), now = Date.now(), out = {};
+    let changed = false;
+    for (const r of rows) {
+      const old = have[r.key] && box.todos.find(x => x.id === have[r.key]);
+      if (old) { out[r.key] = old.id; if (old.title !== r.title && todoRefresh(box, old.id, r.title, r.detail || watcherRowsNote(label))) changed = true; continue; } // a row he ticked stays ticked while it is still true
+      const t = todosAdd(box, {title: r.title, kind: "for-you", detail: r.detail || watcherRowsNote(label)}, now);
+      out[r.key] = t.id; changed = true;
+      console.log(`to-do #${t.id}: watcher ${id} filed ${r.key}`);
+    }
+    for (const [k, tid] of Object.entries(have)) if (!(k in out) && todoAutoTick(box, tid, `no longer true (the ${label} watcher)`, now)) { changed = true; console.log(`to-do #${tid}: watcher ${id} ticked ${k}`); }
+    if (changed) todosSave(TODOS_FILE, box);
+    return out;
+  },
   onFailing: (id, label, error) => {
     if (!todosReadable(TODOS_FILE)) return 0;
     const box = todosLoad(TODOS_FILE);
@@ -3805,7 +3844,7 @@ const server = http.createServer(async (req, res) => {
     return json(res, 200, changesView(box, null, {waited, agentHolds: changeAgentHolds()}));
   }
   if (url.pathname === "/v1/changes") { // the Changes panel (#1977): GET ?since=last from the apps; POST (one row, {changes: [rows]} or {names}) only from this Mac
-    if (req.method === "GET") { const box = changesLoad(CHANGES_FILE); return json(res, 200, changesView(box || {last: changesHint.last, changes: []}, url.searchParams.get("since"), {...(box && changesAnyFiltered(box) ? {waited: changesWaited(), agentHolds: changeAgentHolds()} : {})})); } // the to-dos are read only when some row matches a filter
+    if (req.method === "GET") { const box = changesLoad(CHANGES_FILE); return json(res, 200, {...changesView(box || {last: changesHint.last, changes: []}, url.searchParams.get("since"), {...(box && changesAnyFiltered(box) ? {waited: changesWaited(), agentHolds: changeAgentHolds()} : {})}), ...(changesWatcherOn() ? {polledBy: "bridge"} : {})}); } // the to-dos are read only when some row matches a filter; polledBy: the bridge runs the Changes watcher (a poll of its own steps aside)
     if (req.method === "POST") {
       const why = localCallerError(req);
       if (why) { console.log(`change refused (${why[0]}): ${why[1]}`); return json(res, why[0], {error: {message: why[1]}}); }
@@ -3842,7 +3881,7 @@ const server = http.createServer(async (req, res) => {
   }
   if (url.pathname === "/v1/watchers") { // Watchers (bridge/watchers.mjs): GET from the boards; POST (a beat) only from a process on this Mac
     if (req.method === "GET") {
-      const cfg = watchersConfigLoad(STATE_DIR);
+      const cfg = watchersConfigLoad(STATE_DIR, watchersCtx());
       const v = watchersViewAll(watchersLoad(WATCHERS_FILE), cfg, Date.now(), {running: watchers.running()});
       if (url.searchParams.get("settings") !== "1") return json(res, 200, v);
       // Settings > Watchers: each watcher's settings (no secrets) and the gh line; changed from the Mac's board only
@@ -3868,11 +3907,12 @@ const server = http.createServer(async (req, res) => {
     const runNow = sub === "run" || b.runNow === true;
     const patch = {...b}; delete patch.runNow;
     let cfg;
-    try { cfg = Object.keys(patch).length ? watchersConfigPatch(STATE_DIR, id, patch) : watchersConfigLoad(STATE_DIR); } catch (err) { return json(res, err.code || 400, {error: {message: err.message}}); }
+    try { cfg = Object.keys(patch).length ? watchersConfigPatch(STATE_DIR, id, patch, watchersCtx()) : watchersConfigLoad(STATE_DIR, watchersCtx()); } catch (err) { return json(res, err.code || 400, {error: {message: err.message}}); }
     if (Object.keys(patch).length) console.log(`watcher ${id}: settings changed (${Object.keys(patch).join(", ")})`);
     let run = null;
     if (runNow) { try { run = watchers.runNow(id); } catch (err) { return json(res, err.code || 400, {error: {message: err.message}}); } }
     else if (patch.on === true) setImmediate(() => { try { watchers.tick(); } catch (err) { console.error("watchers: " + err.message); } });
+    if (patch.on === false) watchers.clearRows(id); // nothing watches its rows now: they tick
     const v = watchersViewAll(watchersLoad(WATCHERS_FILE), cfg, Date.now(), {running: watchers.running()});
     return json(res, 200, {watcher: v.watchers.find(w => w.id === id), settings: watcherSettingsView(cfg)[id], ...(run ? {run} : {})});
   }

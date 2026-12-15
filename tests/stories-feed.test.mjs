@@ -318,9 +318,10 @@ async function bridge(t, f) {
   const state = path.join(dir, "jobs", "state");
   const until = async (what, fn, ms = 30000) => { const end = Date.now() + ms; for (;;) { const v = await fn(); if (v) return v; if (Date.now() > end) assert.fail("timed out waiting for " + what + "\n" + out); await sleep(100); } };
   const msgs = () => { try { return JSON.parse(fs.readFileSync(path.join(state, "terminal.json"), "utf8")).msgs; } catch { return []; } };
-  const passes = async () => ((await raw(port, "GET", "/v1/watchers/stories")).json.passes || []).length;
-  // run the watcher's pass now and wait until it is over
-  const runPass = async () => { const n = await passes(); const r = await raw(port, "POST", "/v1/watchers/stories/run", {}, {}); assert.equal(r.status, 200, r.text); await until("the pass", async () => (await passes()) > n); };
+  const passes = async () => (await raw(port, "GET", "/v1/watchers/stories")).json.passes || [];
+  // run the watcher's pass now and wait until a pass that started after the ask is over (one already running when we
+  // ask, such as the first pass after turning it on, may have read the forge before the test changed it)
+  const runPass = async () => { const asked = Date.now(); const r = await raw(port, "POST", "/v1/watchers/stories/run", {}, {}); assert.equal(r.status, 200, r.text); await until("a pass started after the ask", async () => (await passes()).some(p => p.startedAt >= asked)); };
   return {port, dir, state, out: () => out, until, msgs, passes, runPass, bridgeCmd};
 }
 

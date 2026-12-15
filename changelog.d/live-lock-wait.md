@@ -1,0 +1,1 @@
+- Test: the live-lock wait test now waits for the "waiting for another live run" line instead of a fixed 1.5 s sleep, so it holds under load.

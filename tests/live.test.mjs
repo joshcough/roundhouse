@@ -153,12 +153,24 @@ test("live.sh runs from the shell: --passed, --list, --build", () => {
 
 // To-do #542: two --build runs at once (a worker's and update-bridges.sh) raced on .git/live/regen.json.tmp and one
 // skipped good branches. Now one waits for the other; a dead holder's lock is taken over; a wait is bounded and fails loudly.
-const liveSh = (repo, args, env = {}) => new Promise(resolve => {
-  const c = spawn(path.join(ROOT, "tools", "live.sh"), [repo, ...args], {env: {...process.env, ...env}});
+const liveSh = (repo, args, env = {}) => {
   let out = "", err = "";
+  const p = new Promise(resolve => {
+  const c = spawn(path.join(ROOT, "tools", "live.sh"), [repo, ...args], {env: {...process.env, ...env}});
   c.stdout.on("data", d => { out += d; }); c.stderr.on("data", d => { err += d; });
   c.on("close", status => resolve({status, stdout: out, stderr: err}));
-});
+  });
+  p.output = () => out;
+  return p;
+};
+// Wait for the real event (the child printing a line), not a fixed sleep, so it holds under load.
+const untilOutput = async (p, re, ms = 60000) => {
+  const end = Date.now() + ms;
+  while (!re.test(p.output())) {
+    if (Date.now() > end) throw new Error(`timed out waiting for ${re} in: ${p.output()}`);
+    await new Promise(r => setTimeout(r, 20));
+  }
+};
 function twoPassed() {
   const {repo} = world();
   const a = branch(repo, "a", "a.txt", "a\n"), b = branch(repo, "b", "b.txt", "b\n");
@@ -180,7 +192,7 @@ test("--build waits for a live lock held by a running process, takes over a dead
   const hold = pid => writeFileSync(lockFile(repo), JSON.stringify({pid, at: new Date().toISOString(), what: "test"}));
   hold(process.pid);
   const waiting = liveSh(repo, ["--build", "--no-fetch"]);
-  await new Promise(r => setTimeout(r, 1500));
+  await untilOutput(waiting, /waiting for another live run/);
   assert.notEqual(spawnSync("git", ["-C", repo, "rev-parse", "-q", "--verify", "refs/heads/live"]).status, 0, "nothing built while the lock is held");
   rmSync(lockFile(repo));
   const w = await waiting;

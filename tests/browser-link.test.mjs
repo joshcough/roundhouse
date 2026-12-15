@@ -146,9 +146,11 @@ test("a browser device: no prompt is sent to it, and no approve signature from i
 async function world(t, extraEnv = {}) {
   const relay = await relayServer(t);
   const dir = mkdtempSync(path.join(tmpdir(), "nr-browserlink-"));
-  t.after(() => rmSync(dir, {recursive: true, force: true, maxRetries: 10}));
   const codeFile = path.join(dir, "code.txt"), dialogs = path.join(dir, "dialogs.jsonl");
-  const b = await bridgeOn(t, {dir, relayUrl: relay.url, env: {BRIDGE_MAC_CONFIRM_RUNNER: CODE_ENTRY, FAKE_CODE_FILE: codeFile, FAKE_CONFIRM_LOG: dialogs, BRIDGE_PHONE_POLL_MS: "100", ...extraEnv}}).start();
+  const b = bridgeOn(t, {dir, relayUrl: relay.url, env: {BRIDGE_MAC_CONFIRM_RUNNER: CODE_ENTRY, FAKE_CODE_FILE: codeFile, FAKE_CONFIRM_LOG: dialogs, BRIDGE_PHONE_POLL_MS: "100", ...extraEnv}});
+  // the bridge is stopped (and gone) before its folder goes: its pollers write there (helpers/bridge-proc.mjs stopProc)
+  t.after(async () => { await b.stop(); rmSync(dir, {recursive: true, force: true, maxRetries: 10}); });
+  await b.start();
   const origin = "http://127.0.0.1:" + b.port;
   let key = null;
   b.keyed = async (method, p, body) => {

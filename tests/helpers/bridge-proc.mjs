@@ -15,6 +15,17 @@ const live = new Set();
 const killGroup = c => { try { process.kill(-c.pid, "SIGKILL"); } catch { /* gone */ } try { c.kill("SIGKILL"); } catch { /* gone */ } };
 process.on("exit", () => { for (const c of live) killGroup(c); });
 
+// stopProc(child): SIGKILL it (its process group too, when it has one) and resolve once it has exited. A test that
+// removes the bridge's folder must await this first: node runs t.after hooks in the order they were added, so a folder
+// removal added before the bridge's kill ran while the bridge was still writing there (its 100-150 ms pollers make
+// jobs/state again faster than rmSync's retries clear it), and failed with ENOTEMPTY (CI, to-do #500).
+export function stopProc(c) {
+  if (!c || c.exitCode !== null || c.signalCode !== null) return Promise.resolve();
+  const gone = new Promise(r => c.once("exit", r));
+  killGroup(c);
+  return gone;
+}
+
 // startBridgeProc(t, {script, args(port) | args, env(port) | env, ready, ms}) → {child, port, out(), kill()}
 // args/env may be functions of the port (for a flag or setting that names it). ready: what stdout must show besides
 // the banner (e.g. /decisions:/). t may be null; then the caller kills it.

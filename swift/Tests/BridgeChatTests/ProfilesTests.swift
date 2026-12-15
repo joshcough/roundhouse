@@ -198,7 +198,7 @@ final class ProfilesTests: XCTestCase {
         XCTAssertEqual(store.saved, p.list)
     }
 
-    /// Josh's iPhone, msgs #743-746: adding this Mac's address to a relay profile on Automatic makes the road forget the
+    /// An iPhone (msgs #743-746): adding this Mac's address to a relay profile on Automatic makes the road forget the
     /// relay it picked before (the next call probes the address); so does a switch. A rename does not.
     func testANewLiveAddressMakesTheAutomaticRoadAskItFirst() {
         let saved = NativeRelay.shared.road
@@ -212,7 +212,7 @@ final class ProfilesTests: XCTestCase {
         r.directFailed(old)
         XCTAssertFalse(p.update(p.activeID, name: "Home", url: nil, token: nil))
         XCTAssertEqual(r.directUp, false, "a rename keeps what the road knows")
-        XCTAssertTrue(p.update(p.activeID, name: nil, url: "http://192.168.254.183:8788", token: "t"))
+        XCTAssertTrue(p.update(p.activeID, name: nil, url: "http://192.168.1.20:8788", token: "t"))
         XCTAssertNil(r.directUp, "the relay picked before the address existed is forgotten")
         XCTAssertEqual(r.guess(.auto, paired: true), .direct)
         r.directFailed(old)

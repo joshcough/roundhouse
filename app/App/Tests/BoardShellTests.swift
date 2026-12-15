@@ -43,6 +43,18 @@ final class BoardShellTests: XCTestCase {
         XCTAssertEqual(ChatScreen.screen(for: .none), .empty)
     }
 
+    /// The store build (no built-in address): first-run setup until an address, a relay pairing or the demo exists.
+    func testFirstRunSetupOnlyWithNoAddressAndNoPairing() {
+        let none = URL(string: "https://\(BridgeConfig.noBridgeHost)/")!, some = URL(string: "http://127.0.0.1:47613")!
+        XCTAssertTrue(Shell.needsSetup(onMac: false, hostedTests: false, base: none, relayReady: false))
+        XCTAssertFalse(Shell.needsSetup(onMac: false, hostedTests: false, base: some, relayReady: false), "an address (the demo's too)")
+        XCTAssertFalse(Shell.needsSetup(onMac: false, hostedTests: false, base: none, relayReady: true), "paired through the relay")
+        XCTAssertFalse(Shell.needsSetup(onMac: true, hostedTests: false, base: none, relayReady: false), "the Mac has its own port")
+        XCTAssertFalse(Shell.needsSetup(onMac: false, hostedTests: true, base: none, relayReady: false))
+        XCTAssertEqual(ChatScreen.screen(for: .setup), .setup)
+        XCTAssertEqual(ChatScreen.screen(for: .setup, asked: true), .setup)
+    }
+
     func testHostedTestsShowNothing() {
         XCTAssertEqual(decide(hosted: true), .none)
         XCTAssertNil(Shell.current())   // this process hosts the unit tests

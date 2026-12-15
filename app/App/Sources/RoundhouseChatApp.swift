@@ -11,6 +11,8 @@ struct RoundhouseChatApp: App {
 
     init() {
         UITestLaunch.prepare(sessionKey: ChatAppHost.sessionKey)   // simulator UI tests only: seeded log, stub bridge
+        // a demo profile's in-app bridge, before the board asks it anything (only then: the profiles are read later otherwise)
+        if !ChatAppHost.hostedTests, UserDefaults.standard.string(forKey: DemoMode.profileKey) != nil { DemoMode.resume() }
         ShellRouter.shared.start()   // a board shell (Mac or iPad): a push tap lands in the board (before BridgePush can route one)
         RelayBoard.installNative()   // to-do #305: with the phone relay on, the app's own bridge calls go through it too
         AppProfiles.installPush()   // to-do #329: each registration names its profile; a push names the one it came from
@@ -92,7 +94,7 @@ struct ChatScreen: View {
         brandTitle: "Roundhouse", brandImage: "Mascot", brandColor: Color(hex: 0xA5B4FC),
         brandView: { full in AnyView(BrandBar(app: "AGENT CONSOLE", mascot: "Mascot", wordmark: full)) })
 
-    enum Screen: Equatable { case deciding, shell(Shell), oldBridge, empty }
+    enum Screen: Equatable { case deciding, shell(Shell), oldBridge, setup, empty }
 
     /// Decided at launch, when Settings close and on coming to the front, never under his hands in between.
     @State private var screen: Screen = Self.screen(for: Shell.decision())
@@ -102,6 +104,7 @@ struct ChatScreen: View {
         case .shell(let s): return .shell(s)
         case .oldBridge: return .oldBridge
         case .none: return .empty
+        case .setup: return .setup
         case .ask: return asked ? .shell(.board) : .deciding   // no answer in 3 s: the board, which says so itself
         }
     }
@@ -123,6 +126,8 @@ struct ChatScreen: View {
             case .oldBridge:
                 OldBridgeView(model: ai) { Task { await decide(learn: true) } }
                     .onAppear { MacRun.limitWindow() }
+            case .setup:
+                FirstRunView { Task { await decide() } }
             }
         }
         .onChange(of: scenePhase) { if scenePhase == .active { Task { await decide() } } }
@@ -131,6 +136,7 @@ struct ChatScreen: View {
     }
 
     private func decide(learn: Bool = false) async {
+        if !ChatAppHost.hostedTests, UserDefaults.standard.string(forKey: DemoMode.profileKey) != nil { DemoMode.resume() }
         if learn || Shell.decision() == .ask { await Shell.learn() }
         let next = Self.screen(for: Shell.decision(), asked: true)
         if next != screen { screen = next }
@@ -234,6 +240,70 @@ struct OldBridgeView: View {
                 if Shell.seen(base) == true { retry(); return }
                 try? await Task.sleep(for: .seconds(5))
             }
+        }
+    }
+}
+
+/// First-run setup (the App Store build has no built-in address): what the app is for, Connect to your Mac (the board's
+/// Settings, where a relay pairing or an address is added) and Try the demo (DemoMode: made-up rows from a stub bridge
+/// inside the app, for someone with no Mac yet, an App Store reviewer among them). RoundhouseUI tokens, as the old-bridge
+/// page: `panel` with a 1px `grid` line, `accent` for the primary button, every target at least 44 pt.
+struct FirstRunView: View {
+    /// Setup is done (a profile was added or the demo started): the window decides again.
+    var done: () -> Void
+    @State private var settings = false
+    static let guide = URL(string: "https://github.com/joshcough/roundhouse#readme")!
+
+    var body: some View {
+        ZStack {
+            RoundhouseTheme.background.ignoresSafeArea()
+            ScrollView {
+                VStack(alignment: .leading, spacing: 12) {
+                    Image("Mascot").resizable().interpolation(.none).frame(width: 48, height: 48).accessibilityHidden(true)
+                    Text("Connect Roundhouse to your Mac").font(.title3.weight(.semibold)).foregroundStyle(RoundhouseTheme.text)
+                        .accessibilityAddTraits(.isHeader)
+                    Text("Roundhouse shows what Claude Code is doing on your Mac: its chat, the agents at work, your to-dos and pull requests. It asks you before a command runs.")
+                        .font(.body).foregroundStyle(RoundhouseTheme.text).fixedSize(horizontal: false, vertical: true)
+                    Text("It needs the free Roundhouse bridge on that Mac. Then pair this \(DictationPrivacy.deviceWord) with the code the Mac shows, or type its address.")
+                        .font(.body).foregroundStyle(RoundhouseTheme.text).fixedSize(horizontal: false, vertical: true)
+                    VStack(spacing: 8) {
+                        Button { settings = true } label: {
+                            Text("Connect to your Mac").fontWeight(.semibold).foregroundStyle(.white)
+                                .frame(maxWidth: .infinity, minHeight: 44)
+                                .background(RoundhouseTheme.accent, in: RoundedRectangle(cornerRadius: 10))
+                        }
+                        .accessibilityIdentifier("shell.setup.connect")
+                        Button { if DemoMode.enter() { AppProfiles.shared.capture() }; done() } label: {
+                            Text("Try the demo").foregroundStyle(RoundhouseTheme.text)
+                                .frame(maxWidth: .infinity, minHeight: 44)
+                                .background(RoundedRectangle(cornerRadius: 10).fill(ChatScreen.panel2)
+                                    .overlay(RoundedRectangle(cornerRadius: 10).stroke(RoundhouseTheme.grid, lineWidth: 1)))
+                        }
+                        .accessibilityIdentifier("shell.setup.demo")
+                    }
+                    .padding(.top, 4)
+                    Text("The demo runs on this \(DictationPrivacy.deviceWord) with made-up rows; nothing is sent anywhere. Leave it in Settings, Connection.")
+                        .font(.footnote).foregroundStyle(RoundhouseTheme.dim).fixedSize(horizontal: false, vertical: true)
+                    Link("How to set up the bridge on your Mac", destination: Self.guide)
+                        .font(.footnote).foregroundStyle(RoundhouseTheme.accent).frame(minHeight: 44)
+                        .accessibilityIdentifier("shell.setup.guide")
+                }
+                .padding(16)
+                .frame(maxWidth: 480, alignment: .leading)
+                .background(RoundedRectangle(cornerRadius: 12).fill(RoundhouseTheme.panel)
+                    .overlay(RoundedRectangle(cornerRadius: 12).stroke(RoundhouseTheme.grid, lineWidth: 1)))
+                .padding(16)
+                .frame(maxWidth: .infinity)
+            }
+            .scrollBounceBehavior(.basedOnSize)
+        }
+        .accessibilityElement(children: .contain)
+        .accessibilityIdentifier("shell.setup")
+        .sheet(isPresented: $settings, onDismiss: { AppProfiles.shared.capture(); done() }) {
+            // the board's Settings: Connection's Add profile (relay pairing or an address), and Try the demo there too
+            BoardSettingsSheet { settings = false }
+                .settingsPageSizing()
+                .roundhouseTheme(forceDark: true)
         }
     }
 }

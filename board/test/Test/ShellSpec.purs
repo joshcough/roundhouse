@@ -68,6 +68,21 @@ spec = describe "Settings: Profiles and This device (to-do #352)" do
     let b = settingsFacts (sheet (view browserShell false))
     has "testid=board.profileRoad" b `shouldEqual` false
     stringify (profileRoadMessage "A" "auto") `shouldEqual` "{\"v\":1,\"op\":\"profile\",\"action\":\"road\",\"id\":\"A\",\"road\":\"auto\"}"
+  it "the app's demo: Try the demo while it is offered; when live, how to leave it; never in a browser or an old app" do
+    appShell.demo `shouldEqual` ""
+    has "testid=board.profileDemo" (settingsFacts (sheet (view appShell true))) `shouldEqual` false
+    has "testid=board.profileDemo" (settingsFacts (sheet (view browserShell false))) `shouldEqual` false
+    let offered = fromMaybe browserShell (parse """{"kind": "shell", "active": "A", "demo": "offered", "profiles": [{"id": "A", "name": "My Mac"}]}""" >>= decodeShellEvent)
+    let o = settingsFacts (sheet (view offered true))
+    has "testid=board.profileDemo" o `shouldEqual` true
+    has "text=Try the demo" o `shouldEqual` true
+    has "testid=board.profileDemoNote" o `shouldEqual` false
+    let live = fromMaybe browserShell (parse """{"kind": "shell", "active": "D", "demo": "live", "profiles": [{"id": "A", "name": "My Mac"}, {"id": "D", "name": "Demo"}]}""" >>= decodeShellEvent)
+    let l = settingsFacts (sheet (view live true))
+    has "testid=board.profileDemo" l `shouldEqual` false
+    has "testid=board.profileDemoNote" l `shouldEqual` true
+    has "aria=Use My Mac" l `shouldEqual` true
+    (parse """{"kind": "shell", "active": "A", "demo": "nonsense", "profiles": [{"id": "A", "name": "X"}]}""" >>= decodeShellEvent <#> _.demo) `shouldEqual` Just ""
   it "a browser: This Mac, live, and no Add (says where to add one)" do
     let f = settingsFacts (sheet (view browserShell false))
     has "testid=board.profile.This Mac" f `shouldEqual` true

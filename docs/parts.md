@@ -7,8 +7,8 @@ error and cancel. The app validates every take the same way and lands it as an a
 the note model answers `installed: false` and the Claude writers still work; a bridge without Claude Code still runs
 the note model.
 
-Code: `bridge/parts.mjs` (routes, children, sweep), `bridge/parts/note_model.py` (the note-model runner),
-`bridge/parts/install.sh` (the engine). Tests: `tests/parts.test.mjs` with `tests/helpers/fake-parts.mjs` (the runner)
+Code: the Write part add-on (docs/add-ons.md), `bridge/addons/write-part/`: `addon.mjs` (routes, children, sweep), `note_model.py` (the note-model runner),
+`install.sh` (the engine; `bridge/parts/install.sh` still runs it). Tests: `tests/parts.test.mjs` with `tests/helpers/fake-parts.mjs` (the runner)
 and `tests/helpers/fake-claude-parts.mjs` (the CLI) — `npm test` needs no Python, no model and no Claude.
 
 ## Install (once, on the Mac)
@@ -127,7 +127,7 @@ variadic). `--safe-mode` drops CLAUDE.md, hooks, skills and MCP but keeps the lo
 `--no-session-persistence`: no transcript of the notes under `~/.claude/projects` (checked: none written). Take 2 and
 3 append "Write a different take from these: <the earlier takes' notes>".
 
-The system prompt: the library's default (`WRITER_SYS` in parts.mjs, app-neutral words: "name no key, time signature,
+The system prompt: the library's default (`WRITER_SYS` in addon.mjs, app-neutral words: "name no key, time signature,
 harmony, scale or other theory term") unless the app's bridge profile sets `sys.part`, which replaces it — an app
 with stricter wording puts it there.
 
@@ -141,7 +141,7 @@ Measured: an 8-bar triangle part with the other three parts as text (~4,000 char
 71 notes**; about 3,200 output tokens and ~4,700 input tokens (mostly cache write on the first call, part cache read on
 the second).
 
-## The note model — `bridge/parts/note_model.py`
+## The note model — `bridge/addons/write-part/note_model.py`
 
 `<py> -I note_model.py --request <id>/request.json --out <id>/ --json` under `taskpolicy -c utility`, env minimal (PATH,
 HOME, TMPDIR, LANG, `HF_HUB_OFFLINE=1`, `PYTORCH_ENABLE_MPS_FALLBACK=1`, `OMP_NUM_THREADS=4`, `NR_PARTS_REPO`,

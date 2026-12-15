@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 """note_model.py — the note model (Write part, optional) (Anticipatory Music Transformer, stock "music-medium-800k") writes ONE part over a
-span of bars, given the other parts. Run by bridge/parts.mjs with `python -I`, one process per job (docs/parts.md).
+span of bars, given the other parts. Run by addon.mjs (beside this file) with `python -I`, one process per job (docs/parts.md).
 
     note_model.py --request DIR/request.json --out DIR [--json] [--future|--no-future]
     note_model.py --selftest --out DIR      # a built-in two-part toy (nobody's song), one take; exit 1 unless notes came

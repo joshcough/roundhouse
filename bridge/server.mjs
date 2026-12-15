@@ -373,7 +373,6 @@ import {stripReceipt} from "./receipt.mjs";
 import {runFeedback} from "./feedback.mjs";
 import {cliParse, cliHelp, cliWords, CliError} from "./cli.mjs";
 import {worktreeCleanup, worktreeProtected, worktreeSweep, worktreeSweepText} from "./worktrees.mjs";
-import {createParts} from "./parts.mjs";
 import {createAwake, awakeSetting, awakeRowCounts} from "./awake.mjs";
 import {boardKeyAt, rotateBoardKeySetting, keyEquals, BOARD_FILES, boardFileHeaders, staticError, isForeignNavigation, OPEN_PAGE, isDocumentLoad, fillKey, boardRouteOk, keyedHeaderError, boardAppOf, BOARD_BODY_MAX, boardMessage, rateGate, boardThread, originOf, isIpHost, boardLocalRedirect, tickText, boardTodoAction, boardAnswer, boardReact, buildReader, BOARD_SHOT_MAX, BOARD_SHOTS_PER_MIN, boardShotType, BOARD_TICKS_PER_MIN, BOARD_ANSWERS_PER_MIN, BOARD_REACTS_PER_MIN, INBOX_REACTS_PER_MIN, APP_BOARD_HEADER, appBoardHeaderError, appBoardRouteOk, appNativeRelayRouteOk, appBoardAppOf, servedQuote} from "./board.mjs";
 import {confirmText, runConfirm, boardDecision, CONFIRMS_PER_MIN, runCodeEntry} from "./macconfirm.mjs";
@@ -2152,24 +2151,13 @@ const asksWaiters = new Set(); // long-polls parked on GET /v1/asks/:id?wait=N: 
 const APNS_REGISTER_MAX = 4 * 1024; // a registration is four short strings; 413 past this
 const apns = createApns({dir: process.env.BRIDGE_APNS_DIR || path.join(STATE_DIR, "apns"), hosts: process.env.BRIDGE_APNS_TEST_HOST ? {development: process.env.BRIDGE_APNS_TEST_HOST, production: process.env.BRIDGE_APNS_TEST_HOST} : undefined, badge: () => pushBadge(), badgeGapMs: +process.env.BRIDGE_BADGE_GAP_MS || undefined}); // BRIDGE_BADGE_GAP_MS: tests only // push for new cards; key in <state>/apns/ (docs/apns.md)
 const ASKS_LOG = path.join(STATE_DIR, "asks.jsonl"); // a log only, never read back
-// Write part (optional; bridge/parts.mjs, docs/parts.md): the note model (bridge/parts/note_model.py, engine from
-// bridge/parts/install.sh → <state>/parts/engine.json) or a one-shot Claude child writes takes of one part.
-// BRIDGE_PARTS_DIR/_PY/_SCRIPT point elsewhere (tests: node + a fake runner); the Agents row is applied in process.
-const PARTS_DIR = process.env.BRIDGE_PARTS_DIR || path.join(STATE_DIR, "parts");
-const partsAgent = body => { const box = agentsLoad(AGENTS_FILE); agentsSweep(box); agentsApply(box, body); saveAgents(box); };
-const partsClaudeMs = +process.env.BRIDGE_PARTS_CLAUDE_MS || 0;
-const parts = createParts({dir: PARTS_DIR, engineFile: path.join(PARTS_DIR, "engine.json"), py: process.env.BRIDGE_PARTS_PY === "node" ? process.execPath : process.env.BRIDGE_PARTS_PY || null,
-  script: process.env.BRIDGE_PARTS_SCRIPT || new URL("./parts/note_model.py", import.meta.url).pathname, claudeBin: CLAUDE_BIN, childEnv, claudeOk: () => claudeOk,
-  agentEvent: partsAgent, writerSys: profile.sys && profile.sys.part || undefined, noTaskpolicy: !!process.env.BRIDGE_PARTS_NO_TASKPOLICY,
-  amtTakeMs: +process.env.BRIDGE_PARTS_TAKE_MS || undefined, claudeMs: partsClaudeMs ? {sonnet: partsClaudeMs, opus: partsClaudeMs, fable: partsClaudeMs} : undefined});
-parts.startupCleanup(); parts.sweep(); setInterval(() => parts.sweep(), 3600e3).unref();
 // Add-ons (bridge/addons.mjs, docs/add-ons.md): optional features, each a folder with addon.json + addon.mjs under
-// bridge/addons/ (Dictation: bridge/addons/dictation/), loaded into this process and listed at GET /v1/addons. BRIDGE_ADDONS_DIRS (folders of add-on folders,
+// bridge/addons/ (Dictation: bridge/addons/dictation/; Write part: bridge/addons/write-part/), loaded into this process and listed at GET /v1/addons. BRIDGE_ADDONS_DIRS (folders of add-on folders,
 // ":" between them) adds more: the tests' fixture add-on. The code is imported, so the list is ready a moment after start:
 // every request waits for addonsReady.
 const addons = createAddons({stateDir: STATE_DIR, log: m => console.log(m),
   dirs: [{dir: new URL("./addons/", import.meta.url).pathname, source: "builtin"}, ...String(process.env.BRIDGE_ADDONS_DIRS || "").split(":").filter(Boolean).map(dir => ({dir: path.resolve(dir), source: "path"}))],
-  base: {json, claude: {bin: CLAUDE_BIN, ok: () => claudeOk, childEnv}, agentEvent: body => { const box = agentsLoad(AGENTS_FILE); agentsSweep(box); agentsApply(box, body); saveAgents(box); }, sysOf: id => profile.sys && profile.sys[id] || undefined}});
+  base: {json, claude: {bin: CLAUDE_BIN, ok: () => claudeOk, childEnv}, agentEvent: body => { const box = agentsLoad(AGENTS_FILE); agentsSweep(box); agentsApply(box, body); saveAgents(box); }, sysOf: id => profile.sys && (profile.sys[id] || (id === "write-part" && profile.sys.part)) || undefined}});
 const addonsReady = addons.load().then(() => { addons.startupCleanup(); addons.sweep(); }).catch(err => console.error("add-ons: " + (err.stack || err.message)));
 setInterval(() => addons.sweep(), 3600e3).unref();
 process.once("exit", () => addons.stop("bridge exit")); // Dictation's warm engine holds 1.6 GB; never leave it behind
@@ -3724,9 +3712,8 @@ const server = http.createServer(async (req, res) => {
   if (!authorized(req)) return json(res, 401, {error: {message: "this bridge wants its token"}});
   if (req.method === "GET" && url.pathname === "/v1/models") { const {models} = await listModels(); return json(res, 200, {object: "list", data: models}); }
   await addonsReady;
-  if (req.method === "GET" && url.pathname === "/v1/jobs") return json(res, 200, {ok: true, running: [...jobs.values()].filter(j => j.status === "running").length, inbox: true, terminal: true, terminalLive: terminalReachable(), desk: true, sessions: true, transcribe: addons.installed("dictation"), parts: parts.installed(), addons: addons.states()});
-  if ((url.pathname === "/v1/parts" || url.pathname.startsWith("/v1/parts/")) && await parts.handle(req, res, url, {json, waitMax: req.phoneRpc ? 10 : 30})) return; // Write part: /v1/parts, /v1/parts/:id[/kept]
-  if (await addons.handle(req, res, url, {json, waitMax: req.phoneRpc ? 10 : 30})) return; // an add-on's own routes (bridge/addons.mjs)
+  if (req.method === "GET" && url.pathname === "/v1/jobs") return json(res, 200, {ok: true, running: [...jobs.values()].filter(j => j.status === "running").length, inbox: true, terminal: true, terminalLive: terminalReachable(), desk: true, sessions: true, transcribe: addons.installed("dictation"), parts: addons.installed("write-part"), addons: addons.states()});
+  if (await addons.handle(req, res, url, {json, waitMax: req.phoneRpc ? 10 : 30})) return; // an add-on's own routes (bridge/addons.mjs): /v1/transcribe, /v1/parts; waitMax is lower through the relay (its loopback gives up at 15 s)
   if (url.pathname === "/v1/addons") { // Settings > Add-ons: the list, for the boards and any caller with the bridge's token
     if (req.method !== "GET") return json(res, 405, {error: {message: "GET /v1/addons"}});
     return json(res, 200, addons.view({editable: !!req.board, local: !!req.board || !localCallerError(req)}));
@@ -4835,7 +4822,6 @@ server.listen(PORT, HOST, async () => {
     `\n  models now:  ${models.map(m => m.id).join(", ") || "(none reachable)"}` +
     `\n  jobs:        ${JOBS_DIR}, kept ${KEEP_MS / 3600000}h after fetch` +
     `\n  takes:       ${TAKES_DIR} (PUT /v1/takes/<app>/<id>/<name>, never pruned)` +
-    `\n  parts:       ${PARTS_DIR} (note model ${parts.installed() ? "installed" : "NOT installed: bridge/parts/install.sh"}; Claude writers ${claudeOk ? "yes" : "no"})` +
     addons.list().map(e => { try { const b = e.inst && typeof e.inst.banner === "function" && e.inst.banner(); return b ? `\n  ${(b[0] + ":").padEnd(12)} ${b[1]}` : ""; } catch { return ""; } }).join("") +
     `\n  sessions:    ${SESSIONS_FILE} (one Claude Code session per chat) · inbox: ${INBOX_FILE} (--say "text")`);
 });

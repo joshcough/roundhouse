@@ -77,7 +77,7 @@ test("--passed records the full sha in the repo's common git dir, also from a wo
 test("a repo with tools/test-clean-home.sh: --passed needs that script's whole-suite pass on exactly that commit (to-do #419)", () => {
   const {repo} = world();
   G(repo, "checkout", "-q", "-b", "stamped", "origin/main");
-  for (const f of ["tools/test-clean-home.sh", "tests/helpers/node-on-path.mjs"]) { mkdirSync(path.dirname(path.join(repo, f)), {recursive: true}); writeFileSync(path.join(repo, f), readFileSync(path.join(ROOT, f))); }
+  for (const f of ["tools/test-clean-home.sh", "tools/suite-lock.mjs", "tools/file-lock.mjs", "tests/helpers/node-on-path.mjs"]) { mkdirSync(path.dirname(path.join(repo, f)), {recursive: true}); writeFileSync(path.join(repo, f), readFileSync(path.join(ROOT, f))); }
   chmodSync(path.join(repo, "tools/test-clean-home.sh"), 0o755);
   writeFileSync(path.join(repo, "tests/ok.test.mjs"), 'import test from "node:test"; test("ok", () => {});\n');
   G(repo, "add", "."); G(repo, "commit", "-q", "-m", "suite");

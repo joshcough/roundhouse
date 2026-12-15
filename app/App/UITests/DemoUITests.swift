@@ -26,7 +26,7 @@ final class DemoUITests: XCTestCase {
     /// A lane's tab (a phone shows one lane at a time; a wide board has them all, the tab brings it on screen). The tab
     /// is a toggle whose label may carry a count ("Chat3").
     private func lane(_ app: XCUIApplication, _ name: String) {
-        let tab = app.webViews.switches.matching(NSPredicate(format: "label == %@ OR label MATCHES %@", name, name + "[0-9]+")).firstMatch
+        let tab = app.webViews.switches.matching(NSPredicate(format: "label == %@ OR label MATCHES %@", name, name + " ?[0-9]+")).firstMatch
         let b = tab.waitForExistence(timeout: 5) ? tab : any(app).matching(NSPredicate(format: "label == %@", name)).firstMatch
         if b.waitForExistence(timeout: 5), b.isHittable { b.tap() }
     }
@@ -91,6 +91,10 @@ final class DemoUITests: XCTestCase {
         let gear = any(app).matching(NSPredicate(format: "label == %@", "Settings")).firstMatch
         XCTAssertTrue(gear.waitForExistence(timeout: 15), "the board's Settings")
         gear.tap()
+        // Settings open on General; the demo's way out is under Connection (the tabs, to-do #761)
+        let connection = any(app).matching(NSPredicate(format: "label == %@", "Connection")).firstMatch
+        XCTAssertTrue(connection.waitForExistence(timeout: 10), "Settings' Connection tab")
+        connection.tap()
         XCTAssertTrue(webText(app, "This is the demo").waitForExistence(timeout: 10), "Settings say how to leave it")
         let use = any(app).matching(NSPredicate(format: "label == %@", "Use My Mac")).firstMatch
         XCTAssertTrue(use.waitForExistence(timeout: 10))

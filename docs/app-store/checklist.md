@@ -16,8 +16,8 @@ In order. **Owner** = the account holder, in App Store Connect (or on developer.
    `tests/store-build.test.mjs`.
 3. **Demo mode: done** ([review-notes.md](review-notes.md)): first-run setup offers Try the demo; `DemoUITests` covers
    a fresh install through every tab.
-4. **Screenshots: retaken from the demo** (same sizes): `screenshots/` holds them. To take them again: an iPhone 17
-   Pro Max and an iPad Pro 13-inch simulator, `xcrun simctl status_bar <udid> override --time 9:41 --batteryState
+4. **Screenshots: retaken from the demo** (same sizes): `screenshots/` holds them. To take them again: a 6.9-inch
+   iPhone (a Pro Max) and an iPad Pro 13-inch simulator, `xcrun simctl status_bar <udid> override --time 9:41 --batteryState
    charged --batteryLevel 100 --cellularBars 4 --wifiBars 3`, then
    `SIM=<udid> TEST_RUNNER_STORE_SHOT_DIR=<folder> app/tools/uitest.sh StoreShotsUITests` (it skips without the
    folder). The dev target's display name was set to "Roundhouse" for the run (not committed).

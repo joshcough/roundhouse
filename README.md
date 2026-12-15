@@ -35,17 +35,33 @@ Tailscale, push) is [docs/install.md](docs/install.md). Every CLI command and fl
 
 All with made-up data. More, with what each panel does, in [docs/setup.md](docs/setup.md#5-the-web-board).
 
-| Chat with a question and an approval card | Work: a finished worker's report | To do: Catch up |
+| Chat with an approval and a question card | Work: agents, their steps, watchers | Work: a finished worker's report |
 |---|---|---|
-| ![Chat](docs/images/chat.png) | ![Work](docs/images/agents-finished.png) | ![Catch up](docs/images/catch-up.png) |
+| ![Chat](docs/images/chat.png) | ![Work](docs/images/agents.png) | ![Finished](docs/images/agents-finished.png) |
+| **To do: Needs you** | **To do: Claude's work, with an idle row** | **To do: Catch up** |
+| ![To do](docs/images/todo.png) | ![Claude's work](docs/images/todo-idle.png) | ![Catch up](docs/images/catch-up.png) |
 | **To do as a graph** | **MRs: stacked pull requests** | **MRs as a graph** |
 | ![To do graph](docs/images/todo-graph.png) | ![MRs](docs/images/changes-list.png) | ![MRs graph](docs/images/changes-graph.png) |
 
+Settings (the gear) has tabs: General with Text size, Connection, Watchers, Add-ons and Advanced. A watcher's row opens
+its card: what it checks, when it runs next and its last passes.
+
+| Settings, General | Settings, Add-ons | A watcher's card |
+|---|---|---|
+| ![Settings, General](docs/images/settings.png) | ![Settings, Add-ons](docs/images/settings-add-ons.png) | ![A watcher's card](docs/images/watcher.png) |
+
+The app on an iPhone and an iPad, in its demo mode (Settings, Connection, **Try the demo**: no Mac needed):
+
+| iPhone: Chat | iPhone: Work | iPhone: To do | iPad: the whole board |
+|---|---|---|---|
+| <img src="docs/images/app-iphone-chat.png" width="190" alt="iPhone, Chat"> | <img src="docs/images/app-iphone-work.png" width="190" alt="iPhone, Work"> | <img src="docs/images/app-iphone-todo.png" width="190" alt="iPhone, To do"> | <img src="docs/images/app-ipad-board.png" width="300" alt="iPad, the whole board"> |
+
 ## What it does
 
-- **One coordinator.** One Claude Code session takes your messages and sends work to background workers; each worker
-  shows as a row on the board while it runs.
-- **To do with waits.** Rows can wait on a pull request or a worker and tick themselves when that finishes.
+- **One coordinator.** One Claude Code session takes your messages and sends work to background workers. Work shows
+  each one with its steps ("Now · 4 agents · 1 needs you"); Jobs, Services and Watchers are filters beside it.
+- **To do by whose move it is.** Needs you, Claude's work and Later. Rows can wait on a pull request, a worker or
+  another row and tick themselves when that finishes. A row of Claude's that nobody is on gets an orange Idle chip.
 - **Questions with a default.** When Claude needs you, it asks on the board with options and a default it takes if you
   do not answer in time.
 - **Checked builds and reviews.** Workers can run `build-loop` and `review-loop`: a builder agent writes, a separate
@@ -53,6 +69,12 @@ All with made-up data. More, with what each panel does, in [docs/setup.md](docs/
   ([docs/dev-skills.md](docs/dev-skills.md)).
 - **Approvals where you are.** Permission prompts can be answered from the board (with a Mac confirmation) or from the
   phone app (behind Face ID).
+- **Watchers.** Small scheduled checks on the Mac, with no AI, that turn CI failures, issues, pull requests, a full
+  disk or merged worktrees into To do rows ([docs/setup.md](docs/setup.md#watchers)).
+- **Add-ons.** Optional features in their own folders, installed from Settings: dictation on the Mac is the first
+  ([docs/add-ons.md](docs/add-ons.md)).
+- **It keeps its place.** The header's chip says how the board is connected (Direct, the relay, or Demo in the app) and
+  opens Settings on Connection. A board opened again shows the rows it had at once and downloads only what changed.
 
 ## What it costs in tokens
 
@@ -75,21 +97,33 @@ More in [docs/architecture.md](docs/architecture.md).
 
 | Folder | What |
 |---|---|
-| `bridge/` | The server (Node, no dependencies) and the built board |
+| `bridge/` | The server (Node, no dependencies), its add-ons (`bridge/addons/`) and the built board |
 | `board/` | The board's source (PureScript) |
+| `relay/` | The optional relay for phones away from the Mac (a Cloudflare Worker) |
 | `tools/` | Launcher and CLI, launch agent, hook, watcher, doctor, installer |
 | `claude/` | The coordinator skill, the dev skills (build-loop, review-loop) and their agents, Claude Code hooks |
 | `app/`, `swift/` | The native app (iPhone, iPad, Apple Silicon Mac) |
-| `tests/` | `npm test` |
+| `tests/` | The node tests |
+| `docs/` | Setup, install, CLI, architecture, add-ons, the app |
+| `changelog.d/` | One file of changelog lines per branch |
 
 ## Development
 
 ```sh
-npm test                                         # the node tests (tests/docs-check.test.mjs checks the docs against the code)
+nice -n 15 tools/test-clean-home.sh              # the whole suite (one at a time per repo; it waits its turn)
+npm test                                         # the node tests alone (tests/docs-check.test.mjs checks the docs against the code)
 node tools/docs-check.mjs --write                # regenerate docs/cli.md after a CLI flag change
-cd board && npm ci && npx spago test && npm run build   # the board; on a branch, do not commit bridge/board/ (main's CI builds it)
+cd board && npm ci && npx spago test && npm run build   # the board
 cd swift && swift test                           # the Swift package
+node board/tools/readme-shots.mjs                # retake the board pictures in docs/images from made-up rows
 ```
+
+- Built files (`bridge/board/`, `app/vendor/`) are made on main only: a branch changes the sources, and CI rebuilds
+  them after the merge. `node tools/built-files.mjs --restore` puts them back after a local build.
+- A change adds its changelog lines as `changelog.d/<branch>.md` (`app/changelog.d/` for the app), never under
+  "Unreleased" in `CHANGELOG.md`.
+
+More in [docs/setup.md](docs/setup.md#generated-files-and-the-changelog).
 
 ## Acknowledgements
 

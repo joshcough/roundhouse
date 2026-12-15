@@ -162,10 +162,12 @@ What is on it (press `?` for every key):
 | ![Work, running](images/agents.png) | **Work.** One row per background worker: what it is doing, its model, when it started. |
 | ![Work, finished](images/agents-finished.png) | **Work, Finished.** A finished row opens to its PR, branch, commits, brief and report. "This is wrong" marks a row that does not match what really happened: the bridge closes it and files a To do row about it. |
 | ![To do](images/todo.png) | **To do.** Needs you, Claude's work, Later. A row sits in the tab of whoever has the next move: a step of yours on one of Claude's rows ("Your step 1 of 2", with its answers one tap away) puts it under Needs you until you answer, and "Back to Claude" returns one that is not yours. A row of Claude's that nobody is on (no worker, no wait, no date) gets an orange "Idle 5 d" chip at the top of Claude's work; after a week one "Still want these?" row asks you to pick Do it now, Not before or Drop for each. A row can wait on another row, a PR or a worker, and ticks itself when that finishes. Questions from Claude show here with their default and expiry. |
+| ![Claude's work, with an idle row](images/todo-idle.png) | **To do, Claude's work.** Idle rows first, then the ones ready to start, then the ones that wait. |
 | ![Catch up](images/catch-up.png) | **Catch up.** Rows Claude finished that you should see: money, your data, anything sent to others, anything that cannot be undone, failures, or one of your own to-dos it ticked. Routine work goes straight to Done. |
 | ![To do as a graph](images/todo-graph.png) | **To do, Graph.** What waits on what. `g` switches the lane under the cursor between list and graph. |
 | ![MRs](images/changes-list.png) | **MRs.** Your open pull requests, stacked by base branch, with CI, approvals, comments and conflicts; then the ones you are asked to review, the ones you watch, and recently merged. |
 | ![MRs as a graph](images/changes-graph.png) | **MRs, Graph.** The stacks as a tree, with the To do rows that wait on them. |
+| ![A watcher's card](images/watcher.png) | **A watcher's card.** Tap a row in Work's Watchers group: what it checks, when it runs next, and its last passes. |
 | ![A question card](images/question-card.png) | **A question card.** Claude asks with options; pick one, or "Other..." to type your own. |
 | ![An approval card](images/approval-card.png) | **An approval card.** A permission prompt from Claude or a worker. Shown with Allow / Deny only when approvals are on (next section). |
 

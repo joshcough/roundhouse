@@ -14,6 +14,8 @@
 # Host scan: a *.ts.net name, a private or Tailscale IPv4 address (10/8, 172.16/12, 192.168/16, 100.64/10), or one of this
 # Mac's own names (STORE_PRIVATE_NAMES, space separated; default: its Tailscale name and addresses and its local host name).
 # The board's and Settings' placeholder examples (STORE_HOST_EXAMPLES) are allowed. 127.0.0.1 (the demo bridge) is not private.
+# It also fails on the build Mac's home folder (STORE_HOME_DIR; default $HOME) in any file: a Release binary that is not
+# stripped keeps the path of every source file in its symbol table, user name included (App/project.yml strips Release).
 # App Intent wording: Apple rejects an upload (error 90626, "Invalid Siri Support") when an intent's title or description, a
 # parameter title or dialog, an AppEnum display name or an AppShortcut phrase or short title contains "mac" (any case, even
 # inside a word). Interpolations such as \(.applicationName) are left out of the scan.
@@ -56,6 +58,11 @@ scan_hosts() {
       echo "FAIL: this Mac's own name or address is in the app: $h"; bad=1
     fi
   done
+  h="${STORE_HOME_DIR-$HOME}"; h="${h%/}"
+  if [ ${#h} -ge 4 ]; then
+    found="$(find "$1" -type f -print0 | xargs -0 env LC_ALL=C grep -a -l -F -- "$h/" 2>/dev/null | head -3 | sed "s|^$1/||" | tr '\n' ' ' || true)"
+    if [ -n "$found" ]; then echo "FAIL: this Mac's home folder ($h/) is in the app: $found"; bad=1; fi
+  fi
   return $bad
 }
 if [ "${1:-}" = "--hosts" ]; then

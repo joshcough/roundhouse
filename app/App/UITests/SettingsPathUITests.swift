@@ -47,7 +47,7 @@ final class SettingsPathUITests: XCTestCase {
         app.webViews.descendants(matching: .any).matching(NSPredicate(format: "label CONTAINS %@ OR value CONTAINS %@", s, s)).firstMatch
     }
 
-    /// A relay-only paired profile with no address, as Josh's iPhone had it.
+    /// A relay-only paired profile with no address, as a phone paired through the relay only has it.
     func launchRelayOnly() -> XCUIApplication {
         var seed = Seed(defaults: ["boardViaRelay": true, RoadMode.key: RoadMode.relay.rawValue], bridge: nil)
         seed.pairing = "http://127.0.0.1:9"

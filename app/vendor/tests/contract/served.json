@@ -11,6 +11,8 @@
      "created": 1799999280000,
      "done": false,
      "priority": "high",
+     "turn": "you",
+     "turnAt": 1799999280000,
      "tag": "Quick",
      "actions": [
       "done",
@@ -26,6 +28,8 @@
      "kind": "for-you",
      "created": 1799999940000,
      "done": false,
+     "turn": "you",
+     "turnAt": 1799999940000,
      "blocks": [
       11
      ],
@@ -54,6 +58,8 @@
      "created": 1799999880000,
      "done": false,
      "detail": "x",
+     "turn": "claude",
+     "turnAt": 1799999880000,
      "blocks": [
       21
      ],
@@ -82,6 +88,8 @@
      "kind": "open",
      "created": 1799999820000,
      "done": false,
+     "turn": "later",
+     "turnAt": 1799999820000,
      "blocks": [
       19
      ],
@@ -110,6 +118,8 @@
      "kind": "result",
      "created": 1799999760000,
      "done": false,
+     "turn": "you",
+     "turnAt": 1799999760000,
      "tag": "Quick",
      "actions": [
       "done",
@@ -130,6 +140,8 @@
      "ext": "issue:github:o/r#12",
      "repo": "o/r",
      "url": "https://github.com/o/r/issues/12",
+     "turn": "you",
+     "turnAt": 1799999700000,
      "tag": "Issue",
      "actions": [
       "dismiss"
@@ -148,6 +160,8 @@
      "ext": "issue:jira:acme.atlassian.net/AB-3",
      "repo": "acme",
      "url": "https://acme.atlassian.net/browse/AB-3",
+     "turn": "you",
+     "turnAt": 1799999640000,
      "tag": "Jira",
      "actions": [
       "dismiss"
@@ -167,6 +181,8 @@
      "repo": "r",
      "path": "docs/plans/x.md",
      "line": 4,
+     "turn": "you",
+     "turnAt": 1799999580000,
      "tag": "Plan",
      "actions": [
       "dismiss"
@@ -185,6 +201,8 @@
      "ext": "ci:github:o/r:test",
      "repo": "o/r",
      "url": "https://github.com/o/r/actions/runs/1",
+     "turn": "claude",
+     "turnAt": 1799999520000,
      "tag": "CI",
      "actions": [
       "delete",
@@ -207,6 +225,8 @@
       "Yes",
       "No"
      ],
+     "turn": "you",
+     "turnAt": 1799999460000,
      "tag": "Question",
      "actions": [],
      "ord": 9,
@@ -241,6 +261,8 @@
      "recommended": "ship",
      "default": "wait",
      "detail": "The build is green.",
+     "turn": "you",
+     "turnAt": 1799999400000,
      "tag": "Question",
      "actions": [
       "done",
@@ -265,6 +287,8 @@
      ],
      "noRecommendation": "it is his taste",
      "default": "red",
+     "turn": "you",
+     "turnAt": 1799998620000,
      "tag": "Question",
      "actions": [
       "done",
@@ -298,6 +322,8 @@
       }
      ],
      "stepTicks": true,
+     "turn": "claude",
+     "turnAt": 1799998500000,
      "tag": "Quick",
      "actions": [
       "done",
@@ -332,6 +358,8 @@
       }
      ],
      "stepTicks": true,
+     "turn": "you",
+     "turnAt": 1799998440000,
      "tag": "Quick",
      "actions": [
       "done",
@@ -381,6 +409,8 @@
       }
      ],
      "stepTicks": true,
+     "turn": "you",
+     "turnAt": 1799998380000,
      "tag": "Quick",
      "actions": [
       "done",
@@ -396,6 +426,8 @@
      "kind": "for-you",
      "created": 1799999340000,
      "done": false,
+     "turn": "you",
+     "turnAt": 1799999340000,
      "waits": [
       {
        "todo": 1,
@@ -427,6 +459,8 @@
      "kind": "open",
      "created": 1799998860000,
      "done": false,
+     "turn": "later",
+     "turnAt": 1799998860000,
      "waits": [
       {
        "todo": 3,
@@ -459,6 +493,8 @@
      "kind": "for-you",
      "created": 1799998740000,
      "done": false,
+     "turn": "you",
+     "turnAt": 1799998740000,
      "waits": [
       {
        "todo": 2,
@@ -526,6 +562,8 @@
      "created": 1799998680000,
      "done": false,
      "detail": "x",
+     "turn": "claude",
+     "turnAt": 1799998680000,
      "notBefore": 1800172800000,
      "waits": [
       {
@@ -734,7 +772,7 @@
     }
    ],
    "counts": {
-    "forYou": 4,
+    "forYou": 5,
     "forClaude": 3,
     "open": 1,
     "catchUp": 2
@@ -1223,7 +1261,7 @@
     }
    ],
    "counts": {
-    "forYou": 4,
+    "forYou": 5,
     "forClaude": 3,
     "open": 1,
     "catchUp": 2

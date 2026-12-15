@@ -1,9 +1,11 @@
 # Changelog — Roundhouse
 
-Every user-visible change gets a line under "Unreleased" in the same push.
-Plain words, what the person sees in the apps that use the bridge. When a
-version ships, "Unreleased" becomes the version heading and a fresh
-"Unreleased" starts.
+Every user-visible change adds its lines in the same push as a new file,
+changelog.d/<branch>.md ("- " lines, no heading), never under "Unreleased"
+here: GitHub cannot merge two PRs that both add a line here. Plain words,
+what the person sees in the apps that use the bridge. When a version ships,
+`node tools/changelog.mjs --release "<version>"` turns Unreleased and the
+entry files into the version heading and a fresh "Unreleased" starts.
 
 ## Unreleased
 

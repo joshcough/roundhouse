@@ -412,7 +412,7 @@ node tools/live-merge.mjs [<repo>...] [--recorded] [--every 120]   # background 
   in `live` and reruns it every 30 minutes until a runner takes the job (macOS capacity can last hours). Only a real
   failure (or a job that ran past its time limit) drops it.
 - Green, but GitHub says the PR is not mergeable (each merge to main makes the PRs still waiting conflict on the
-  changelog and the built files): live-merge catches up one such PR a pass, the lowest number first, the way
+  built files, and on the changelog when they add a line to it instead of an entry file): live-merge catches up one such PR a pass, the lowest number first, the way
   `tools/live-regen.mjs --catch-up` does (merge origin/main in, regenerate, the whole suite under `nice -n 15`, push a
   merge commit, record the new head), and starts no other catch-up while that one's checks run on GitHub. A conflict in
   a real source file, or a suite that fails on the merge: one for-claude to-do, and that head is not tried again. The
@@ -437,8 +437,17 @@ node tools/live-merge.mjs [<repo>...] [--recorded] [--every 120]   # background 
 #### Generated files and the changelog
 
 PRs that wait together all touch the same few files: the changelog and the built files (`bridge/board/board.js` and
-`SOURCE`, the vendored copies under `app/vendor/`). Those never block a branch. `.live-regen.json` at the repo root
-names them: `union` files (append-only, `CHANGELOG.md`; `.gitattributes` says `merge=union` for git too) keep both
+`SOURCE`, the vendored copies under `app/vendor/`).
+
+- The changelog: a change adds its lines as a new file, `changelog.d/<branch>.md` (`app/changelog.d/<branch>.md` for
+  the app's changelog), one or more `- ` lines and no heading, never a line under "Unreleased" in `CHANGELOG.md`.
+  GitHub ignores `merge=union`, so two PRs that both added a line there conflicted on GitHub as soon as one merged; two
+  PRs never write the same entry file. `node tools/changelog.mjs` prints what is unreleased, `--check` (run by the
+  suite) refuses a malformed entry file, and at a release `--release "<version>" [--dir app]` moves Unreleased and the
+  entry files under the new version heading and deletes the files.
+
+Locally none of these block a branch. `.live-regen.json` at the repo root names them: `union` files (append-only,
+`CHANGELOG.md`, for branches that still add a line there; `.gitattributes` says `merge=union` for git too) keep both
 sides' lines, and each `generated` entry's files are never merged as text: one side is taken, then its `run` command
 rebuilds them from the merged sources (the board build, then `bridgechat-sync.sh --ref {commit} --no-test`, where
 `{commit}` is the merge so far). Only a conflict in any other file is a real one.

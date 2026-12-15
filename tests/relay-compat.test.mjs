@@ -42,7 +42,8 @@ test("previous release (f0545b47) vs this bridge: big pictures are answered 'too
   }
   for (const a of await Promise.all(pics)) { assert.equal(a.status, 413); assert.match(a.json.error.message, /update the app/); }
   assert.ok(relay.posts.get(phone.ch.toPhone) < 40, relay.posts.get(phone.ch.toPhone) + " posts to the phone's topic: no picture went out in pieces it cannot read");
-  assert.doesNotMatch(b.out(), /429/);
+  // the relay's refusal as the log words it: a bare /429/ also matched the test relay's random port (…:34297) and a clock's .429Z
+  assert.doesNotMatch(b.out(), /relay answered 429|slow down \(429\)/, "never refused by the relay");
   assert.match(b.out(), /the app on "iPad" speaks relay protocol 1 \(this bridge 2\).*update the app/, "the log names the old app");
   // its writes still work
   assert.equal((await phone.call("POST", "/v1/terminal", {text: "from the old app"})).status, 200);

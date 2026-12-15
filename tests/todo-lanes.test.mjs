@@ -59,7 +59,7 @@ test("served: turn, turnAt and yourStep on his move; the counts, the badge and t
   assert.deepEqual([v.turn, v.tab, v.turnAt], ["you", "forYou", 1000]);
   assert.deepEqual(v.yourStep, {n: 1, of: 3, text: "Do you use the note model on this Mac?", options: ["Yes", "No"], then: ["Run the installer", "Prove one take"], back: true});
   assert.deepEqual(v.stepState[0], {done: false, tell: true, who: "user", options: ["Yes", "No"]});
-  assert.deepEqual(todosView(b).counts, {forYou: 1, forClaude: 1, open: 0, catchUp: 0});
+  assert.deepEqual((({idle, ...c}) => c)(todosView(b).counts), {forYou: 1, forClaude: 1, open: 0, catchUp: 0});
   assert.equal(todosForYouCount(b), 1, "the badge counts it");
   assert.deepEqual(queueReadyRows(b).map(x => x.id), [other.id], "QUEUE READY never names a row waiting on him");
   assert.ok(!todoReminder(b.todos).includes("#" + t.id + " "), "nor the tick reminder");

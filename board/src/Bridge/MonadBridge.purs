@@ -15,6 +15,7 @@ module Bridge.MonadBridge
   , tickTodo
   , stepTodo
   , passBackTodo
+  , staleTodo
   , dismissTodo
   , priorityTodo
   , seenTodo
@@ -101,6 +102,11 @@ stepTodo id n done value = postJson ("../v1/todos/" <> show id <> "/action") (fr
 -- | that is not his to do (lanes); the optional one-line reason reaches Claude.
 passBackTodo :: forall m. MonadBridge m => Int -> String -> m (Either ApiError Json)
 passBackTodo id text = postJson ("../v1/todos/" <> show id <> "/action") (fromObject (O.fromFoldable ([ Tuple "action" (fromString "pass"), Tuple "to" (fromString "claude") ] <> (if text == "" then [] else [ Tuple "text" (fromString text) ]))))
+
+-- | POST /v1/todos/<id>/action {action: stale, row, do, notBefore?}: his answer for one row a "Still want these?" row
+-- | lists: "now" (do it now), "notbefore" (with a span such as "7d") or "drop".
+staleTodo :: forall m. MonadBridge m => Int -> Int -> String -> String -> m (Either ApiError Json)
+staleTodo id row what notBefore = postJson ("../v1/todos/" <> show id <> "/action") (fromObject (O.fromFoldable ([ Tuple "action" (fromString "stale"), Tuple "row" (fromNumber (toNumber row)), Tuple "do" (fromString what) ] <> (if notBefore == "" then [] else [ Tuple "notBefore" (fromString notBefore) ]))))
 
 -- | POST /v1/todos/<id>/action {action: dismiss}: hide a source's row (issue, plan, ci) until its source reports something
 -- | new (to-do #255); undo (tickTodo id false) brings it back.

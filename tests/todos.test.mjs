@@ -97,7 +97,7 @@ test("todos: --todo-list text names the kind, the app and the detail", () => {
   todosAdd(w, {title: "First"}, 1);
   todosAdd(w, {title: "Then", blockedBy: ["1", "agent:ag1"]}, 2, find);
   todosAdd(w, {title: "Mine", kind: "for-claude"}, 3);
-  const wr = todosView(w).todos;
+  const wr = todosView(w, null, {now: 4}).todos; // as of then: none of them has sat long enough to be idle
   assert.equal(todosText(wr), '#3 [for Claude] Mine\n#1 [for you] First\n#2 [for you] Then · waits on #1, agent "Scroll fix" (stopped)');
   assert.equal(todosText(wr, {ready: true}), "#3 [for Claude] Mine\n#1 [for you] First");
   assert.equal(todosText(wr, {ready: true, kind: "for-me"}), "#1 [for you] First");
@@ -154,7 +154,7 @@ test("todos waits: add with waits; a chain A → B → C has depth 1, 2 and list
 
 // A served page without what the bridge decides for the clients (todos.mjs todoTag, todoActions, `ord`, `counts`), in the
 // served key order: what the older tests pin is every stored field, unchanged.
-const undecided = v => { const {counts, ...p} = v; return p.todos ? {...p, todos: p.todos.map(({tag, actions, ord, tab, blocked, status, turn, turnAt, yourStep, ...t}) => t)} : p; };
+const undecided = v => { const {counts, ...p} = v; return p.todos ? {...p, todos: p.todos.map(({tag, actions, ord, tab, blocked, status, turn, turnAt, yourStep, idle, ...t}) => t)} : p; };
 const undecidedText = s => JSON.stringify(undecided(JSON.parse(s)));
 test("todos waits: with no waits anywhere the view is exactly today's (no new keys)", () => {
   const b = box();
@@ -326,7 +326,7 @@ test("bridge: /v1/todos — the CLI adds from this Mac, the apps read and tick; 
   const get = async q => (await fetch(B.base + "/v1/todos" + (q || ""))).json();
   const act = (id, action) => fetch(B.base + "/v1/todos/" + id + "/action", {method: "POST", headers: {"content-type": "application/json"}, body: JSON.stringify({action})});
 
-  assert.deepEqual(await get(), {last: 0, todos: [], counts: {forYou: 0, forClaude: 0, open: 0, catchUp: 0}});
+  assert.deepEqual(await get(), {last: 0, todos: [], counts: {forYou: 0, forClaude: 0, open: 0, catchUp: 0, idle: 0}});
   const add = await cli(B.port, "--todo-add", "Sign in to Xcode", "--detail", "$ xcodebuild -version", "--app", "chat");
   assert.equal(add.code, 0, add.out);
   assert.match(add.out, /to-do #1 added: Sign in to Xcode/);

@@ -32,6 +32,8 @@
 # "TODO READY #k [for-claude] <title>" is the bridge itself: to-do #k (a for-claude row) just stopped waiting on other
 # to-dos or agents (docs/plans/2026-12-08-todo-dependencies.md, build 2). Nothing to --done or --read; start it now if
 # nothing more urgent is running (--todo-list --ready --kind for-claude lists the rest).
+# "TODO IDLE: #450 <title> (5 d, low); ... Start it, pass it, date it or drop it." is the bridge too (bridge/todos.mjs
+# todoIdle): rows that are the AI's move with no worker, no wait and no date, once a day.
 # "QUEUE READY: #12 <title> (high); #9 <title> (normal)" is the bridge too (bridge/queue.mjs, to-do #75): a worker just left
 # the Work column (or nothing has run for an hour) and these ready for-claude rows wait, top 3 by priority then age. Start
 # the top one within Limits. Nothing to --done or --read.

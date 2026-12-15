@@ -63,6 +63,7 @@ data Action
   | TickStep Int Int Boolean -- to-do #295: a step's checkbox (row, step 1-based, ticked); an input step sends its field's value
   | StepDraft Int Int String -- an input step's field as he types
   | PickStep Int Int String -- lanes: one of his step's choices tapped (row, step, choice): ticks the step with it
+  | StaleDo Int Int String String -- a "Still want these?" row's answer for one listed row: (row, listed row, now | notbefore | drop, span)
   | PassBack Int -- lanes: "Back to Claude" on a row whose open step is his (the reason is the draft of step 0)
   | StepCommit Int Int String -- Enter in (or leaving) an input step's field: ticks the step with that value when it is not empty
   | DismissTodo Int -- a source's row (to-do #255): hidden until its source reports something new

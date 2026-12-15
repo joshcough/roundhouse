@@ -11,7 +11,7 @@ Flags every command takes: `--port`, `--host`, `--token`, `--claude`, `--no-clau
 
 - `--say <text> [--from <who>] [--image <path>]... [--reply-to <n|note:n>] [--closes <to-do[,to-do]>] [--app <id>]`
 - `--done <row> <text> [--from <who>] [--image <path>]... [--reply-to <n|note:n>] [--closes <to-do[,to-do]>]`
-- `--ask <text> [--option <answer>]... [--recommend <answer>] [--no-recommendation <reason>] [--default <answer>] [--expires <30m|2h|1d|never>] [--context <text>] [--image <path>]... [--app <id>] [--from <who>]`
+- `--ask <text> [--option <answer>]... [--recommend <answer>] [--no-recommendation <reason>] [--default <answer>] [--expires <30m|2h|1d|never>] [--context <text>] [--image <path>]... [--app <id>] [--from <who>] [--todo <row>]`
 - `--react <row> [<emoji>]`
 - `--read <row>`
 - `--forward <text> --app <id> [--from-app <id>]`
@@ -57,7 +57,7 @@ Flags every command takes: `--port`, `--host`, `--token`, `--claude`, `--no-clau
 - `--todo-priority <to-do> <high|normal|low> [--force]`
 - `--todo-closes-on <to-do> <list|none>`
 - `--todo-not-before <to-do> <time|none>`
-- `--todo-list [--all] [--ready] [--kind <kind>]`
+- `--todo-list [--all] [--ready] [--idle] [--kind <kind>]`
 - `--todo-sync-file <path>`
 - `--question-close <to-do> --decided <text> [--attention <money|data|others|irreversible|against-pref|failure>]`
 

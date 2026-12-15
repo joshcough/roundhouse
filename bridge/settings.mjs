@@ -25,6 +25,7 @@ export const BRIDGE_SETTINGS = [
   {key: "phoneRelayBoard", label: "Use the whole app from my device (through the relay)", help: "Chat, to-dos and notes work on your iPhone or iPad through the relay, with no Tailscale or home network. Needs the one above and your own relay server.", type: "bool", flag: "--phone-relay-board", flagKind: "value", env: "BRIDGE_PHONE_RELAY_BOARD", live: false},
   {key: "phoneRelayUrl", label: "Relay server", help: "Your Cloudflare relay (or ntfy.sh when empty): it carries messages between this Mac and your device. You won't need to change this.", type: "url", flag: "--phone-relay-url", flagKind: "value", env: "BRIDGE_PHONE_RELAY_URL", live: false},
   {key: "macConfirm", label: "Approve requests on this board (a Mac pop-up double-checks each one)", help: "Allow works here on the board too; each time, a pop-up on the Mac asks you to confirm.", type: "bool", flag: "--mac-confirm", flagKind: "presence", env: "BRIDGE_MAC_CONFIRM", live: true},
+  {key: "compactWhenDone", label: "Compact Claude when all work is finished", help: "When no worker runs, no question waits and Claude has been quiet a minute, the bridge types /compact into Claude's tmux window.", type: "bool", flag: "--compact-when-done", flagKind: "presence", env: "BRIDGE_COMPACT_WHEN_DONE", live: true},
 ];
 const DEF = Object.fromEntries(BRIDGE_SETTINGS.map(d => [d.key, d]));
 export const PRECEDENCE = "a command-line flag, then the settings file, then the launch agent's environment, then the default";

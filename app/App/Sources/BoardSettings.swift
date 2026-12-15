@@ -112,7 +112,7 @@ enum BoardSettings {
     @MainActor static func state(_ profiles: BridgeProfiles, prefs: [Pref], admin: Bool, note: String) -> [String: Any] {
         ["kind": "shell", "active": profiles.activeID.uuidString, "admin": admin, "note": note,
          "profiles": profiles.profiles.map { p -> [String: Any] in
-             ["id": p.id.uuidString, "name": p.name, "kind": p.viaRelay ? "relay" : "direct", "summary": p.summary,
+             ["id": p.id.uuidString, "name": p.name, "kind": p.viaRelay ? "relay" : "direct", "road": p.mode.rawValue, "summary": p.summary,
               "url": p.url, "hasToken": !p.token.isEmpty, "paired": p.pairing != nil, "push": p.push]
          },
          "prefs": prefs.map { ["key": $0.key, "label": $0.label, "help": $0.help, "on": $0.on, "status": $0.status] }]

@@ -16,8 +16,9 @@ import Control.Alt ((<|>))
 import Bridge.Api (ApiError(..), errorText, forgetToken)
 import Bridge.Native as Native
 import Bridge.NativeHelpers (attachMessage, cardsMessage, decodeAttachEvent, decodeNativeEvent, dictationMessage)
-import Data.Argonaut.Core (Json, fromBoolean, fromString)
-import Bridge.MonadBridge (class MonadBridge, answerCard, decideCard, dismissTodo, phoneForget, phonePair, bridgeSettingsSave, bridgeRestart, dropImageUrl, getImageUrl, getJson, reactNote, priorityTodo, reportWrong, stepTodo, sendMessage, sendReply, sendReplyTo, seenTodo, seenTodos, tickTodo, uploadShot)
+import Data.Argonaut.Core (Json, fromBoolean, fromObject, fromString)
+import Foreign.Object as O
+import Bridge.MonadBridge (class MonadBridge, watcherPost, answerCard, decideCard, dismissTodo, phoneForget, phonePair, bridgeSettingsSave, bridgeRestart, dropImageUrl, getImageUrl, getJson, reactNote, priorityTodo, reportWrong, stepTodo, sendMessage, sendReply, sendReplyTo, seenTodo, seenTodos, tickTodo, uploadShot)
 import Component.ShotHelpers (Shot, canSendWith, outgoing, ready, room, tooMany)
 import Utils.Pictures as Pictures
 import Web.File.File (File)
@@ -30,11 +31,12 @@ import Bridge.Types.Agent (Agent, decodeAgentsPage, finishTime)
 import Bridge.Types.Change (Change, decodeChangesPage)
 import Bridge.Types.Graph (Graph, Node, decodeGraph)
 import Bridge.Types.Jira (decodeJiraPage)
-import Bridge.Types.Watcher (Watcher, decodeWatchers)
+import Bridge.Types.Watcher (Watcher, WatchersPage, decodeWatchers, decodeWatchersPage)
 import Component.WatchersHelpers (watchersDue)
 import Component.JiraHelpers (JiraState, applyPage, availableLanes, jiraAvailable, jiraDue, jiraPath, jiraTab, noJira)
 import Component.JiraPanel as JiraPanel
 import Bridge.Types.Status (Hold, QuestionCard, Status, decodeStatus)
+import Bridge.MonadBridge (compactSession) -- to-do #516
 import Bridge.Types.Phone (decodeQr)
 import Bridge.Types.BridgeSettings (BridgeSettings, decodeBridgeSettings)
 import Bridge.Types.Shell (Shell, adminMessage, browserShell, closedMessage, decodeAdminEvent, decodeShellEvent, helloMessage, prefMessage, profileMessage, profilePushMessage)
@@ -230,6 +232,7 @@ type State =
   , bridgeError :: Maybe String
   , bridgeUrl :: Maybe String
   , bridgeRestarting :: Maybe Number -- when Restart bridge was pressed
+  , compactNote :: Maybe { text :: String, at :: Number } -- Compact's answer (to-do #516), shown beside it for 20 s
   , settingsOpen :: Boolean -- the Settings sheet (the header gear, msgs #456 / #458)
   -- | Settings, Profiles and This device (to-do #352): the shell's state (the app's, or a browser's one profile), the
   -- | open profile form, and the profile whose Delete is asking
@@ -274,8 +277,10 @@ type State =
   , jira :: JiraState -- docs/plans/2026-12-10-jira.md: GET /v1/jira (the lane is offered only when configured)
   , jiraPick :: Maybe String -- the Jira lane's list chip (Nothing: All), saved as board.jiraList
   , jiraPending :: Boolean -- #/jira asked for before the bridge said it has Jira: selected once it does
-  , watchers :: Array Watcher -- to-do #480: GET /v1/watchers, the Work view's Watchers line (the Mac's board only)
+  , watchers :: Array Watcher -- to-do #480: GET /v1/watchers, the Work view's Watchers line (both boards)
   , watchersAt :: Maybe Number -- when it was last asked (once a minute)
+  , watcherPage :: Maybe WatchersPage -- Settings > Watchers (to-do #483): GET /v1/watchers?settings=1, read when the sheet opens
+  , watcherError :: Maybe String
   }
 
 component :: forall q o m. MonadAff m => MonadBridge m => H.Component q Input o m
@@ -388,6 +393,7 @@ initialState i =
   , bridgeError: Nothing
   , bridgeUrl: Nothing
   , bridgeRestarting: Nothing
+  , compactNote: Nothing
   , settingsOpen: false
   , shell: browserShell
   , profileForm: Nothing
@@ -426,6 +432,8 @@ initialState i =
   , jiraPending: false
   , watchers: []
   , watchersAt: Nothing
+  , watcherPage: Nothing
+  , watcherError: Nothing
   }
 
 -- ---------------------------------------------------------------- render
@@ -448,6 +456,24 @@ render s =
 noticesOf :: State -> Array Notice
 noticesOf s = Notices.allNotices { served: maybe [] _.notices s.status, keyStale: s.keyStale, newBuild: s.newBuild, native: s.native, appBehind: s.appBehind && s.appBarHidden /= s.served, phoneError: s.phoneError, bridgeError: s.bridgeError }
 
+-- | Compact (to-do #516, docs/compact.md): only when the bridge sends `compact` (the Mac's board, the main Claude inside
+-- | tmux); greyed with the bridge's reason while Claude is busy, workers run or a question waits. Its answer shows beside
+-- | it for 20 s.
+compactButton :: forall w. State -> HH.HTML w Action
+compactButton s = case s.status >>= _.compact of
+  Nothing -> HH.text ""
+  Just c ->
+    let
+      tip = if c.ready then "Compact Claude now: types /compact into its tmux window" else c.why
+      note = case s.compactNote of
+        Just n | s.now - n.at < 20000.0 -> [ HH.span [ cls [ "dim", "compact-note" ], testId "board.compactNote", HP.attr (HH.AttrName "role") "status" ] [ HH.text n.text ] ]
+        _ -> []
+    in
+      HH.span [ cls [ "compact" ] ]
+        ( [ HH.button [ cls [ "chip", "compact-btn" ], HP.type_ HP.ButtonButton, HE.onClick \_ -> CompactSession, HP.disabled (not c.ready), HP.title tip, HP.attr (HH.AttrName "aria-label") tip, testId "board.compact" ] [ HH.text "Compact" ] ]
+            <> note
+        )
+
 notice :: forall w i. String -> String -> HH.HTML w i
 notice title body = HH.div [ cls [ "notice" ], testId "board.notice" ] [ HH.h2_ [ HH.text title ], HH.p [ cls [ "dim" ] ] [ HH.text body ] ]
 
@@ -461,6 +487,7 @@ header s =
           in
             HH.span [ cls [ "conn", clsIf (st.cls == "bad") "bad", clsIf (st.cls == "reconnecting") "reconnecting" ], testId "board.conn", HP.title st.tip ]
               [ HH.span [ cls [ "dot", st.cls ] ] [], HH.text st.label ]
+        , compactButton s
         , Notices.line { notices: noticesOf s, open: s.noticesOpen }
         , let
             qs = length (openCards s)
@@ -484,7 +511,7 @@ header s =
 
 -- | The header's gear and the Settings sheet (Component.Settings): what they draw from the state.
 settingsView :: State -> Settings.SettingsView
-settingsView s = { phone: s.status >>= _.phone, phoneQr: s.phoneQr, phoneError: s.phoneError, open: s.settingsOpen, bridge: s.bridge, bridgeError: s.bridgeError, bridgeUrl: s.bridgeUrl, restarting: isJust s.bridgeRestarting, native: s.native, now: s.now, shell: s.shell, profileForm: s.profileForm, removing: s.removing }
+settingsView s = { phone: s.status >>= _.phone, phoneQr: s.phoneQr, phoneError: s.phoneError, open: s.settingsOpen, bridge: s.bridge, bridgeError: s.bridgeError, bridgeUrl: s.bridgeUrl, restarting: isJust s.bridgeRestarting, native: s.native, now: s.now, shell: s.shell, profileForm: s.profileForm, removing: s.removing, watchers: s.watcherPage, watchersError: s.watcherError }
 
 -- | The lane bar: one chip per lane, always all four in the same place (on = on screen). A chip SHOWS its lane
 -- | (un-hidden, and it takes the last place when not all fit). When every shown lane fits, a chip whose lane is on
@@ -975,11 +1002,11 @@ handleAction = case _ of
     s <- H.get
     when (s.problem == Nothing || s.problem == Just AppToken) do -- the app's token is fixed in its Settings: keep asking (backed off)
       let polls = nextPolls { visible: s.visible, failures: s.failures, lastRound: s.lastRound, agentsAllAt: s.agentsAllAt, todosLast: s.todosLast, changesHint: s.changesHint, changesSeen: s.changesSeen, changesAt: s.changesAt, graphOn: todoGraphOn s, graphLast: s.graphLast } s.now
-      unless (null polls) (round (polls <> (if jiraDue s.jira s.now then [ PollJira ] else []) <> (if not s.native && watchersDue s.watchersAt s.now then [ PollWatchers ] else [])))
+      unless (null polls) (round (polls <> (if jiraDue s.jira s.now then [ PollJira ] else []) <> (if watchersDue s.watchersAt s.now then [ PollWatchers ] else [])))
   RefreshNow -> do
     clock
     s <- H.get
-    round ([ PollAgentsAll, PollTodos, PollStatus, PollThread, PollChanges, PollJira ] <> (if todoGraphOn s then [ PollGraph ] else []) <> (if s.native then [] else [ PollWatchers ]))
+    round ([ PollAgentsAll, PollTodos, PollStatus, PollThread, PollChanges, PollJira ] <> (if todoGraphOn s then [ PollGraph ] else []) <> [ PollWatchers ])
   Visibility -> do
     vis <- liftEffect (window >>= Window.document >>= HTMLDocument.visibilityState)
     H.modify_ _ { visible = vis == Visible }
@@ -1460,7 +1487,7 @@ handleAction = case _ of
     open <- H.gets (not <<< _.settingsOpen)
     H.modify_ _ { settingsOpen = open, keysOpen = false, profileForm = Nothing, removing = Nothing }
     liftEffect (focusById (if open then "settings-close" else "settings-btn"))
-    when open (handleAction BridgeLoad)
+    when open (handleAction BridgeLoad *> handleAction WatchersLoad)
     unless open settingsClosed
   BridgeLoad -> do
     r <- getJson "../v1/bridge/settings"
@@ -1469,11 +1496,33 @@ handleAction = case _ of
       Right Nothing -> H.modify_ _ { bridgeError = Just "the bridge's settings were not understood" }
       Left Missing -> H.modify_ _ { bridge = Nothing } -- an older bridge: no Bridge settings
       Left e -> H.modify_ \st -> if isJust st.bridgeRestarting then st else st { bridgeError = Just (errorText e) }
+  WatchersLoad -> do
+    r <- getJson "../v1/watchers?settings=1"
+    case r <#> decodeWatchersPage of
+      Right (Just p) -> H.modify_ _ { watcherPage = Just p, watchers = p.watchers }
+      Right Nothing -> H.modify_ _ { watcherError = Just "the bridge's watchers were not understood" }
+      Left Missing -> H.modify_ _ { watcherPage = Nothing } -- an older bridge: no Watchers settings
+      Left e -> H.modify_ _ { watcherError = Just (errorText e) }
+  WatcherSet id patch -> do
+    r <- watcherPost id false patch
+    H.modify_ _ { watcherError = either (Just <<< errorText) (const Nothing) r }
+    handleAction WatchersLoad
+  WatcherRun id -> do
+    r <- watcherPost id true (fromObject O.empty)
+    H.modify_ _ { watcherError = either (Just <<< errorText) (const Nothing) r }
+    handleAction WatchersLoad
   BridgeToggle key on -> bridgeSave key (fromBoolean on)
   BridgeUrlInput t -> H.modify_ _ { bridgeUrl = Just (joinWith "" (split (Pattern "\n") t)) } -- a textarea (to-do #327, the address in full): Return adds no line
   BridgeUrlSave -> do
     t <- H.gets _.bridgeUrl
     for_ t \u -> bridgeSave "phoneRelayUrl" (fromString u)
+  CompactSession -> do
+    r <- compactSession
+    let
+      text = case r of
+        Right _ -> "Sent /compact to Claude."
+        Left e -> errorText e
+    H.modify_ \st -> st { compactNote = Just { text, at: st.now } }
   BridgeRestart -> do
     nat <- H.gets _.native
     if nat then liftEffect (Native.post (adminMessage "restart" { key: "", value: Nothing, id: "" })) else bridgeRestartHere

@@ -6,7 +6,7 @@
    "label": "Tuner icons",
    "model": "sonnet",
    "state": "queued",
-   "startedAt": 1797066594539,
+   "startedAt": 1797330525602,
    "brief": "",
    "messages": [],
    "touched": true,
@@ -27,16 +27,16 @@
    "label": "Piano store build",
    "model": "opus",
    "state": "running",
-   "startedAt": 1797066593840,
+   "startedAt": 1797330524765,
    "brief": "Build and sign the Piano app for the store.",
    "messages": [
     {
-     "at": 1797066593956,
+     "at": 1797330524919,
      "from": "main",
      "text": "Sign with the store profile, then upload."
     },
     {
-     "at": 1797066594015,
+     "at": 1797330524984,
      "from": "agent",
      "text": "Signed. Uploading build 41 now."
     }
@@ -51,7 +51,7 @@
    "status": "signing the build",
    "change": "shop-api!41",
    "worker": "agent",
-   "stepAt": 1797066593899,
+   "stepAt": 1797330524849,
    "show": {
     "group": "working",
     "kind": "working",
@@ -69,21 +69,21 @@
    "label": "Docs sweep",
    "model": "sonnet",
    "state": "done",
-   "startedAt": 1797066594200,
+   "startedAt": 1797330525206,
    "brief": "Sweep the docs.",
    "messages": [],
    "touched": true,
    "handLabel": true,
    "rev": 10,
    "report": "Swept **README** and the architecture page:\n- fixed 3 dead links\n- `docs/HELP.md` rebuilt\n\nSee [the diff](https://example.org/diff).",
-   "endedAt": 1797066594261,
-   "finishedAt": 1797066594261,
+   "endedAt": 1797330525275,
+   "finishedAt": 1797330525275,
    "images": [
     {
-     "id": "img_mxk71ul06e9380aff6",
+     "id": "img_mxok6t2f2fb2db9380",
      "w": 160,
      "h": 96,
-     "at": 1797066594332
+     "at": 1797330525357
     }
    ],
    "repo": "docs",
@@ -107,15 +107,15 @@
    "label": "Retro sync build",
    "model": "sonnet",
    "state": "stopped",
-   "startedAt": 1797066594075,
+   "startedAt": 1797330525056,
    "brief": "Sync Retro saves through iCloud.",
    "messages": [],
    "touched": true,
    "handLabel": true,
    "rev": 6,
    "report": "Stopped: the iCloud container is missing.",
-   "endedAt": 1797066594137,
-   "finishedAt": 1797066594137,
+   "endedAt": 1797330525133,
+   "finishedAt": 1797330525133,
    "worker": "agent",
    "show": {
     "group": "finished",
@@ -130,6 +130,16 @@
  "finished": 2,
  "counts": {
   "finished": 2,
-  "finishedAll": 2
+  "finishedAll": 2,
+  "finishedToday": 2,
+  "now": {
+   "agents": 1,
+   "queued": 1,
+   "needsYou": 0,
+   "jobsOwn": 0,
+   "jobsUnder": 0,
+   "services": 0,
+   "servicesDown": 0
+  }
  }
 }

@@ -18,7 +18,7 @@ import Bridge.Native as Native
 import Bridge.NativeHelpers (attachMessage, cardsMessage, decodeAttachEvent, decodeNativeEvent, decodeRoadEvent, dictationMessage)
 import Data.Argonaut.Core (Json, fromBoolean, fromObject, fromString)
 import Foreign.Object as O
-import Bridge.MonadBridge (class MonadBridge, watcherPost, answerCard, decideCard, dismissTodo, passBackTodo, staleTodo, phoneForget, phonePair, bridgeSettingsSave, bridgeRestart, dropImageUrl, getImageUrl, getJson, reactNote, priorityTodo, reportWrong, stepTodo, sendMessage, sendReply, sendReplyTo, seenTodo, seenTodos, tickTodo, uploadShot)
+import Bridge.MonadBridge (class MonadBridge, watcherPost, answerCard, decideCard, dismissTodo, passBackTodo, phoneForget, phonePair, bridgeSettingsSave, bridgeRestart, dropImageUrl, getImageUrl, getJson, reactNote, priorityTodo, reportWrong, stepTodo, sendMessage, sendReply, sendReplyTo, seenTodo, seenTodos, tickTodo, uploadShot)
 import Component.ShotHelpers (Shot, canSendWith, outgoing, ready, room, tooMany)
 import Utils.Pictures as Pictures
 import Web.File.File (File)
@@ -38,6 +38,7 @@ import Component.JiraHelpers (JiraState, applyPage, availableLanes, jiraAvailabl
 import Component.JiraPanel as JiraPanel
 import Bridge.Types.Status (Hold, QuestionCard, Status, decodeStatus)
 import Bridge.MonadBridge (compactSession) -- to-do #516
+import Bridge.MonadBridge (staleTodo) -- "Still want these?"; its own line, so other branches that edit the long import merge
 import Bridge.Types.Phone (decodeQr)
 import Bridge.Types.BridgeSettings (BridgeSettings, decodeBridgeSettings)
 import Bridge.Types.Shell (Shell, adminMessage, browserShell, closedMessage, decodeAdminEvent, decodeShellEvent, helloMessage, liveProfile, prefMessage, profileMessage, profilePushMessage, profileRoadMessage)

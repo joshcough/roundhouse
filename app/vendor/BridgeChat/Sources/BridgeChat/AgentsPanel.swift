@@ -623,18 +623,22 @@ struct AgentsPanel: View {
 
     private func tabButton(_ t: AgentsTab, title: String, id: String) -> some View {
         let on = store.tab == t
+        let fill: Color = on ? (theme.button ?? Color.secondary.opacity(0.2)) : Color.clear
+        let edge: Color = on ? Color.clear : line
+        let ink: Color = t == .running && store.lookCount > 0 ? Color.orange : on ? (theme.text ?? .primary) : dim
+        let traits: AccessibilityTraits = on ? [.isButton, .isSelected] : .isButton
         return Button { store.tab = t } label: {
             Text(title).font(.footnote.weight(on ? .semibold : .regular)).monospacedDigit()
                 .lineLimit(1).fixedSize(horizontal: true, vertical: false)
                 .padding(.horizontal, 12).frame(minHeight: 32)
-                .background(on ? (theme.button ?? Color.secondary.opacity(0.2)) : Color.clear, in: Capsule())
-                .overlay(Capsule().stroke(on ? Color.clear : line, lineWidth: 1))
-                .foregroundStyle(t == .running && store.lookCount > 0 ? Color.orange : on ? (theme.text ?? .primary) : dim)
+                .background(fill, in: Capsule())
+                .overlay(Capsule().stroke(edge, lineWidth: 1))
+                .foregroundStyle(ink)
                 .contentShape(Capsule())
         }
         .buttonStyle(.plain)
         .accessibilityIdentifier(id)
-        .accessibilityAddTraits(on ? [.isButton, .isSelected] : .isButton)
+        .accessibilityAddTraits(traits)
     }
 
     private static let indent: CGFloat = 24

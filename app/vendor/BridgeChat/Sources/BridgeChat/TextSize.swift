@@ -165,25 +165,32 @@ private struct SizeChoices: View {
         VStack(alignment: .leading, spacing: 6) {
             Text(title).font(.headline)
             FlowRow(spacing: 6) {
-                ForEach(choices, id: \.tag) { c in
-                    let on = selection == c.tag || (c.tag == AgentsTextSize.same && TextSize(rawValue: selection) == nil)
-                    Button { selection = c.tag } label: {
-                        Text(c.words).font(.subheadline.weight(on ? .semibold : .regular)).lineLimit(1).fixedSize()
-                            .padding(.horizontal, 12).frame(minHeight: 34)
-                            .background(on ? (theme.accent ?? .accentColor).opacity(0.25) : Color.clear, in: Capsule())
-                            .overlay(Capsule().stroke(on ? (theme.accent ?? .accentColor) : (theme.border ?? Color.secondary.opacity(0.35)), lineWidth: 1))
-                            .contentShape(Capsule())
-                    }
-                    .buttonStyle(.plain)
-                    .accessibilityLabel(c.words)
-                    .accessibilityIdentifier("\(id).\(c.tag == AgentsTextSize.same ? "same" : String(c.tag))")
-                    .accessibilityAddTraits(on ? [.isButton, .isSelected] : .isButton)
-                }
+                ForEach(choices, id: \.tag) { c in choice(c.words, tag: c.tag) }
             }
             .accessibilityElement(children: .contain)
             .accessibilityIdentifier(id)
             Text(note).font(.footnote).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
         }
+    }
+
+    private func choice(_ words: String, tag: Int) -> some View {
+        let on: Bool = selection == tag || (tag == AgentsTextSize.same && TextSize(rawValue: selection) == nil)
+        let accent: Color = theme.accent ?? .accentColor
+        let fill: Color = on ? accent.opacity(0.25) : Color.clear
+        let edge: Color = on ? accent : (theme.border ?? Color.secondary.opacity(0.35))
+        let key: String = tag == AgentsTextSize.same ? "same" : String(tag)
+        let traits: AccessibilityTraits = on ? [.isButton, .isSelected] : .isButton
+        return Button { selection = tag } label: {
+            Text(words).font(.subheadline.weight(on ? .semibold : .regular)).lineLimit(1).fixedSize()
+                .padding(.horizontal, 12).frame(minHeight: 34)
+                .background(fill, in: Capsule())
+                .overlay(Capsule().stroke(edge, lineWidth: 1))
+                .contentShape(Capsule())
+        }
+        .buttonStyle(.plain)
+        .accessibilityLabel(words)
+        .accessibilityIdentifier("\(id).\(key)")
+        .accessibilityAddTraits(traits)
     }
 }
 

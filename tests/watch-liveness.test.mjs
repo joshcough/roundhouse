@@ -41,7 +41,12 @@ test("watcher liveness: /health says alive and since when; no AI registered is n
   const since = w.since;
   await sleep(300); await b.get("/v1/terminal?since=0&app=chat&ear=1");
   assert.equal((await b.get("/health")).watcher.since, since, "a poll inside the stretch keeps its start");
+  // The watcher's long-poll stays parked while the CLI starts: on a loaded Mac a node start took longer than the 1.5 s
+  // alive window, and --status then said "NOT alive ... last poll 2 s ago" with nothing wrong.
+  const held = new AbortController();
+  const holding = fetch(b.B + "/v1/terminal?since=999&app=chat&ear=1&wait=25", {signal: held.signal}).catch(() => {});
   const c2 = await cli(b.port, "--status");
+  held.abort(); await holding;
   assert.match(c2.o, /^watcher: alive since /);
   // a parked long-poll is alive however long it waits
   const parked = fetch(b.B + "/v1/terminal?since=999&app=chat&ear=1&wait=3").then(r => r.json());

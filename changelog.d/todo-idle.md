@@ -3,3 +3,4 @@
 - A row idle for a week goes into one "Still want these?" row in Needs you, with **Do it now**, **Not before...** and **Drop** for each listed row. One such row at a time; a row you were asked about is not asked about again for a week; none in the first 48 hours after this goes live.
 - The bridge refuses, with the fix in the message, a new Claude or Later row whose step asks the user ("Ask the user if ...": make it his step with `--step-you`, or ask with `--ask`), and one that names a wait in prose ("once #708 lands", "after PR #96 merges") without `--waits-on` or `--not-before`. A row of the user's own is never refused.
 - `--ask "<question>" --todo <row>` links the question to a row: the row waits on the answer.
+- The watcher liveness test keeps the watcher's long-poll parked while `--status` starts, so a slow start on a loaded Mac no longer reads as 'NOT alive'.

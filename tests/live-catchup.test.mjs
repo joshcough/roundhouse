@@ -202,6 +202,13 @@ test("rate limits: a head that ended in a result is never tried again; a transie
   assert.equal(due(readState(repo), "b", "2".repeat(40), new Date(at(0).getTime() + 10 * RETRY_WAIT_MS)).ok, true, "a new head is tried");
   for (let i = 0; i < MAX_PER_HOUR; i++) markTry(repo, "x" + i, "3".repeat(40), "landed", {}, now);
   assert.match(due(readState(repo), "y", "4".repeat(40), now).why, /in the last hour already/);
+  // a retry at an unchanged head is neither counted in nor held by the hourly limit
+  const st = readState(repo), runs = st.runs.length;
+  markTry(repo, "x0", "3".repeat(40), "failed", {}, now);
+  assert.equal(readState(repo).runs.length, runs, "a retry at the same head does not count");
+  markTry(repo, "r", "5".repeat(40), "failed", {}, at(0));
+  assert.equal(due(readState(repo), "r", "5".repeat(40), new Date(at(0).getTime() + RETRY_WAIT_MS)).ok, true, "a retry is due with the hour full");
+  assert.match(due(readState(repo), "r", "6".repeat(40), now).why, /in the last hour already/, "a new head of r is not");
   assert.equal(spawnAutoCatchUp(repo, [{branch: "b"}], {env: {LIVE_AUTO_CATCHUP: "0"}}).pid, undefined, "LIVE_AUTO_CATCHUP=0 starts nothing");
 });
 

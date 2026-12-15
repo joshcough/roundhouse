@@ -353,7 +353,7 @@ node tools/live-merge.mjs [<repo>...] [--recorded] [--every 120]   # background 
   conflict, a conflict with another branch in `live` (the branch already has main), or a fast tier that fails pushes
   nothing and adds one for-claude to-do whose detail names the branch, the files and the PR. Limits: a head is tried
   once (never in a loop); a try that failed for no reason of the code is tried again after 30 minutes, at most 3 times;
-  at most 6 catch-ups an hour per repo; one run at a time (`.git/live/catchup.lock`; state in
+  at most 6 new heads caught up an hour per repo (those retries do not count); one run at a time (`.git/live/catchup.lock`; state in
   `.git/live/catchup.json`). `LIVE_AUTO_CATCHUP=0` turns it off. The worker's own worktree is left behind origin.
 - No check will ever run (none reported 15 minutes after the pass, or every failed check is a job GitHub never started,
   as when Actions is blocked by billing): it merges on the local tests only when the base branch has no required checks

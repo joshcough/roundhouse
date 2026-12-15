@@ -18,7 +18,8 @@
 //     worktree and step; the full suite then runs behind, as for any --try). Then live is rebuilt.
 // Rate limits: one try per head and branch that ended in a result (landed, a to-do), so the same sha is never tried in a
 // loop; a try that failed for no reason of the code (a fetch, a refused push) again after RETRY_WAIT_MS, at most
-// MAX_TRIES times for one head; at most MAX_PER_HOUR tries per repo an hour; one run at a time per repo
+// MAX_TRIES times for one head; at most MAX_PER_HOUR new heads per repo an hour (a retry at the same head is not one,
+// nor held by it); one run at a time per repo
 // (<git common dir>/live/catchup.lock). State: <git common dir>/live/catchup.json. LIVE_AUTO_CATCHUP=0 turns it off.
 import fs from "node:fs";
 import path from "node:path";
@@ -52,12 +53,14 @@ export const runnerLog = repo => path.join(liveDir(repo), "catchup-logs", "runne
 export function readState(repo) {
   try { const j = JSON.parse(fs.readFileSync(stateFile(repo), "utf8")); return {branches: j.branches || {}, runs: Array.isArray(j.runs) ? j.runs : []}; } catch { return {branches: {}, runs: []}; }
 }
-// One try of `branch` at head `sha` ended in `result`: counted for that head and for the hourly limit.
+// One try of `branch` at head `sha` ended in `result`: counted for that head, and for the hourly limit when it was the
+// first try at that head.
 export function markTry(repo, branch, sha, result, extra = {}, now = new Date()) {
   const st = readState(repo);
   const e = st.branches[branch] && st.branches[branch].sha === sha ? st.branches[branch] : {sha, tries: 0};
   st.branches[branch] = {...e, ...extra, sha, tries: e.tries + 1, at: now.toISOString(), result};
-  st.runs = [...st.runs, now.toISOString()].slice(-50);
+  // the hourly limit counts heads, not retries: a retry at an unchanged head is bounded by MAX_TRIES and RETRY_WAIT_MS
+  if (e.tries === 0) st.runs = [...st.runs, now.toISOString()].slice(-50);
   writeAtomic(stateFile(repo), JSON.stringify(st, null, 2) + "\n");
   return st.branches[branch];
 }
@@ -68,6 +71,7 @@ export function due(st, branch, sha, now = new Date()) {
     if (FINAL.includes(e.result)) return {ok: false, why: `already ${e.result} at ${short(sha)} (${e.at}); a head is tried once`};
     if (e.tries >= MAX_TRIES) return {ok: false, why: `tried ${e.tries} times at ${short(sha)}; not again until the head moves`};
     if (now - new Date(e.at) < RETRY_WAIT_MS) return {ok: false, why: `tried at ${e.at} (${e.result}); again ${RETRY_WAIT_MS / 60000} minutes after that`};
+    return {ok: true};   // a retry at the same head: not held by, nor counted in, the hourly limit
   }
   const hour = st.runs.filter(t => now - new Date(t) < 60 * 60 * 1000).length;
   if (hour >= MAX_PER_HOUR) return {ok: false, why: `${hour} catch-ups in the last hour already (at most ${MAX_PER_HOUR})`};

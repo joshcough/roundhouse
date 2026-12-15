@@ -17,7 +17,13 @@ final class BridgeAdminTests: XCTestCase {
         let v = try vectors()
         let data = try JSONSerialization.data(withJSONObject: v["settings"]!)
         let info = try XCTUnwrap(BridgeSettingsInfo.decode(data))
-        XCTAssertEqual(info.settings.map(\.key), ["phoneRelay", "phoneRelayBoard", "phoneRelayUrl", "macConfirm"])
+        XCTAssertEqual(info.settings.map(\.key), ["phoneRelay", "phoneRelayBoard", "phoneRelayUrl", "agentShowAfter", "macConfirm"])
+        let show = try XCTUnwrap(info.settings.first { $0.key == "agentShowAfter" })   // to-do #517
+        XCTAssertEqual([show.kind, "\(show.seconds)"], ["seconds", "10"])
+        XCTAssertEqual(show.secondsChoices, [0, 5, 10, 30, 60])
+        var other = show; other.seconds = 20
+        XCTAssertEqual(other.secondsChoices, [0, 5, 10, 20, 30, 60], "a value set elsewhere is among the choices")
+        XCTAssertEqual(BridgeSettingsInfo.Setting.secondsText(0), "At once")
         XCTAssertEqual(info.settings.first { $0.key == "phoneRelayUrl" }?.text, "https://ntfy.sh")
         XCTAssertEqual(info.settings.first { $0.key == "phoneRelayUrl" }?.raw, "")
         XCTAssertGreaterThan(info.readOnly.count, 5)
@@ -70,7 +76,7 @@ final class BridgeAdminTests: XCTestCase {
         let model = BridgeAdminModel(link: link)
         await model.set("phoneRelay", false)
         XCTAssertNil(model.error)
-        XCTAssertEqual(model.info?.settings.count, 4)
+        XCTAssertEqual(model.info?.settings.count, 5)
         let (type, b) = try XCTUnwrap(seen.first)
         XCTAssertEqual(type, "admin", "never an rpc")
         XCTAssertEqual(b["op"] as? String, "settings")

@@ -867,21 +867,39 @@ function worktreeAdd(cmd, cwd) {
 }
 // A worker's own tick (to-do #400): `--agent-step <worktree|.|--self> <n> [--undo]` in its Bash. The hook knows which
 // agent runs it, so the bridge ticks that agent's row whatever path it names (a path no row has was the bug). A row id
-// instead of a path is left to the CLI (it may be another row). {n, undo?, path?, self?} or null. self (to-do #737):
+// instead of a path is left to the CLI (it may be another row). Each is {n, undo?, path?, self?}. self (to-do #737):
 // --self names no path, so the bridge ticks this agent's row wherever the command ran, and notes the call: the CLI's own
 // request is matched to it, which is the only way the bridge learns which agent a --self comes from.
-const noHeredoc = cmd => String(cmd || "").split(/<<-?\s*['"]?\w/)[0]; // a heredoc's text is data (a test file naming the command ticked its writer: to-do #439)
-function stepTick(cmd, cwd) {
-  const text = noHeredoc(cmd);
-  const m = /--agent-step\s+(--self|\.|\.\/|\/[^\s;&|'"`]*|["'](\/[^"']*)["'])\s+#?(\d{1,3})\b([^;&|\n]*)/.exec(text);
-  const late = m ? null : /--agent-step\s+#?(\d{1,3})\s+((?:--undo\s+)?--self\b[^;&|\n]*)/.exec(text); // the flag after the number
-  if (!m && !late) return null;
-  const n = +(m ? m[3] : late[1]), rest = m ? m[4] : late[2];
-  if (!(n >= 1)) return null;
-  const raw = m ? m[2] || m[1] : "--self", self = raw === "--self" || /(^|\s)--self\b/.test(rest || "");
-  const p = raw === "--self" || raw === "." || raw === "./" ? (typeof cwd === "string" ? cwd : "") : raw;
-  const abs = p && path.isAbsolute(p) ? path.resolve(p) : "";
-  return {n, ...(/(^|\s)--undo\b/.test(rest || "") ? {undo: true} : {}), ...(abs && placeOk("worktree", abs) ? {path: abs} : {}), ...(self ? {self: true} : {})};
+// Every tick in the command is found (to-do #819): after `cd x &&`, `;`, a pipe, a heredoc that has ended, or several
+// in one command. Before, only the first was noted and anything after a heredoc was not read at all, so the CLI's own
+// request for the others found no note and was refused.
+// A heredoc's text is data (a test file naming the command ticked its writer: to-do #439): its lines are dropped, up to
+// the line that ends it, and the command is read on from there. One that never ends drops the rest. `<<<` is no heredoc.
+function noHeredoc(cmd) {
+  const out = [], lines = String(cmd || "").split("\n");
+  for (let i = 0; i < lines.length; i++) {
+    const line = lines[i], ends = [];
+    for (const m of line.matchAll(/(<<<?)(-?)[ \t]*(?:'([^'\n]+)'|"([^"\n]+)"|\\?([\w.-]+))/g)) if (m[1] === "<<") ends.push({word: m[3] || m[4] || m[5], tabs: m[2] === "-"});
+    out.push(line);
+    for (const e of ends) { i++; while (i < lines.length && (e.tabs ? lines[i].replace(/^\t+/, "") : lines[i]) !== e.word) i++; }
+    if (ends.length && i < lines.length) out.push(lines[i].replace(/^.*$/, "")); // the ending line itself: what follows it on later lines is command again
+  }
+  return out.join("\n");
+}
+const TICKS_MAX = 20;
+function stepTicks(cmd, cwd) {
+  const text = noHeredoc(cmd), found = [];
+  // `--agent-step <where> <n> ...`, or the flag after the number (`--agent-step <n> [--undo] --self`)
+  for (const m of text.matchAll(/--agent-step\s+(?:(--self|\.|\.\/|\/[^\s;&|'"`]*|["'](\/[^"']*)["'])\s+#?(\d{1,3})\b([^;&|\n]*)|#?(\d{1,3})\s+((?:--undo\s+)?--self\b[^;&|\n]*))/g)) {
+    const late = m[5] != null, n = +(late ? m[5] : m[3]), rest = late ? m[6] : m[4];
+    if (!(n >= 1)) continue;
+    const raw = late ? "--self" : m[2] || m[1], self = raw === "--self" || /(^|\s)--self\b/.test(rest || "");
+    const p = raw === "--self" || raw === "." || raw === "./" ? (typeof cwd === "string" ? cwd : "") : raw;
+    const abs = p && path.isAbsolute(p) ? path.resolve(p) : "";
+    found.push({n, ...(/(^|\s)--undo\b/.test(rest || "") ? {undo: true} : {}), ...(abs && placeOk("worktree", abs) ? {path: abs} : {}), ...(self ? {self: true} : {})});
+    if (found.length >= TICKS_MAX) break;
+  }
+  return found;
 }
 // `--agent-steps ... --self` in a worker's Bash (to-do #737): only that this agent makes the call; the CLI sends the list.
 const stepsSelf = cmd => /--agent-steps\s(?:[^\n]*\s)?--self(?=\s|$)/.test(noHeredoc(cmd));
@@ -944,8 +962,8 @@ const made = spawnOf(ev), own = bashPlaceStep(tool, input, ev.cwd);
 // A worker's Bash that makes a worktree or ticks a step (to-do #400): {place?, step?} for its activity event.
 function bashPlaceStep(tool, input, cwd) {
   if (tool !== "Bash") return {};
-  const place = worktreeAdd(input.command, cwd), step = stepTick(input.command, cwd);
-  return {...(place ? {place} : {}), ...(step ? {step} : {}), ...(stepsSelf(input.command) ? {stepsSelf: true} : {})};
+  const place = worktreeAdd(input.command, cwd), [step, ...more] = stepTicks(input.command, cwd); // the first as `step` (as before), the others as `moreSteps`
+  return {...(place ? {place} : {}), ...(step ? {step} : {}), ...(more.length ? {moreSteps: more} : {}), ...(stepsSelf(input.command) ? {stepsSelf: true} : {})};
 }
 // The Claude Code process of this session: the hook's parent, but only when <config dir>/sessions/<ppid>.json names the
 // session (Claude Code writes one per running session). Else 0: the bridge then never ends rows on this session's pid.

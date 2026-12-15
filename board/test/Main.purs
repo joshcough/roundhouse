@@ -26,6 +26,7 @@ import Test.JiraSpec as Jira
 import Test.TodoDetailSpec as TodoDetail
 import Test.TodoPicturesSpec as TodoPictures
 import Test.TodoStepsSpec as TodoSteps
+import Test.TodoTurnSpec as TodoTurn
 import Test.TodoSourcesSpec as TodoSources
 import Test.TodoQuestionsSpec as TodoQuestions
 import Test.ShouldFixSpec as ShouldFix
@@ -68,6 +69,7 @@ main = runSpecAndExitProcess [ consoleReporter ] do
   TodoDetail.spec
   TodoPictures.spec
   TodoSteps.spec
+  TodoTurn.spec
   Brand.spec
   TodoSources.spec
   TodoQuestions.spec

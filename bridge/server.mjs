@@ -382,7 +382,7 @@ import {createAddons, ADDONS_BODY_MAX} from "./addons.mjs";
 import {SETTINGS_FILE, SETTINGS_BODY_MAX, RESTART_EXIT, PRECEDENCE, readSettingsFile, writeSettingsFile, flagValues, resolveSettings, settingsChange, settingsView, supervisor} from "./settings.mjs";
 import {actorOf, allows, APP_KEY_HEADER, PAIR_DENY_MS, appKeysLoad, appKeysSave, appKeyMatches, appKeyIssue, validDevice, pairText} from "./actor.mjs";
 import {notifySetting, notifyChanges, agentNotice, cardNotice, runNotify, noticeUrl, notifierChoice, NOTIFY_CLICK_WARNING, NOTICES_MAX, MAC_NOTIFIES_PER_MIN} from "./notify.mjs";
-import {todosLoad, todosSave, todosAdd, todosAct, watcherRowsApply, todosView, todosText, todosSettle, todosGraph, todosNeedAgents, todosNeedChanges, todosRow, TODO_LOCAL_ACTIONS, todosWaitedChanges, todosReadable, TODO_NO_DETAIL_MSG, parseWaits, todoSplitDetail, todoRunOn, TODO_RUNON_MIN, TODO_PARTS_HINT, todosClosingChanges, closeText, todosSync, todosQuestionCards, todosNoteQuestions, todosQuestionsAnswered, todosQuestionsExpire, todosSweepResults, QUESTION_EXPIRES_MIN_MS, todosSeen, todoIsExternal, TODO_PRIORITIES, todosStart, todoStarted, todoFacts, todosForYouCount, waitsLine, parseNotBefore, notBeforeText, todosNoteImages, questionRefusal, questionNote, questionReopenable} from "./todos.mjs";
+import {todosLoad, todosSave, todosAdd, todosAct, watcherRowsApply, todosView, todosText, todosSettle, todosGraph, todosNeedAgents, todosNeedChanges, todosRow, TODO_LOCAL_ACTIONS, todosWaitedChanges, todosReadable, TODO_NO_DETAIL_MSG, parseWaits, todoSplitDetail, todoRunOn, TODO_RUNON_MIN, TODO_PARTS_HINT, todosClosingChanges, closeText, todosSync, todosQuestionCards, todosNoteQuestions, todosQuestionsAnswered, todosQuestionsExpire, todosSweepResults, QUESTION_EXPIRES_MIN_MS, todosSeen, todoIsExternal, TODO_PRIORITIES, todosStart, todoStarted, todoFacts, todosForYouCount, waitsLine, parseNotBefore, notBeforeText, todosNoteImages, questionRefusal, questionNote, questionReopenable, todoTurn, todosLanesPass} from "./todos.mjs";
 import {parseAttention, CATCH_UP_REASONS, catchUpDigest} from "./catchup.mjs";
 import {resultHashes, handoffWho} from "../tools/report-result.mjs";
 import {DEFAULT_APP, DEFAULT_APPS, currentApp} from "../tools/apps.mjs";
@@ -566,6 +566,9 @@ export function watcherArgs(argv, cmd) {
 //   --step "<step>" --step-input "<label>"         an input step (msg #460): a one-line field for a value (an account name;
 //                                                 never a password or a key: such labels and values are refused); entering
 //                                                 the value ticks it, and the value always goes to Claude
+//   --todo-pass <id> "<what he must do or answer>" [--step-options "Yes|No" | --step-input "<label>"]  lanes: puts a step of his
+//              before the row's first unticked step, so the row sits in his lane until his tick, value or pick sends it back.
+//              At add: --step-you "<text>" [--step-options "Yes|No"] and --step-claude "<text>" say whose step each is.
 //   --todo-step <id> <n> [--value "<text>"] [--undo] [--force]  tick (or un-tick) step n of a row with steps; ticking the last unticked
 //                                                 one closes the row (a started row needs --force), un-ticking one of a done
 //                                                 row opens it again. Claude ticks the steps it did itself; no message is sent
@@ -613,10 +616,17 @@ export function stepWords(words) {
   for (let i = 0; i < words.length; i++) {
     const w = words[i];
     if (w === "--") break;
-    const m = /^--(step|step-input)(?:=([\s\S]*))?$/.exec(w);
+    const m = /^--(step|step-you|step-claude|step-input|step-options)(?:=([\s\S]*))?$/.exec(w);
     if (!m) continue;
     const v = String(m[2] != null ? m[2] : words[++i] == null ? "" : words[i]).trim();
     if (m[1] === "step") { out.push({text: v}); continue; }
+    if (m[1] === "step-you" || m[1] === "step-claude") { out.push({text: v, who: m[1] === "step-you" ? "user" : "claude"}); continue; } // lanes: whose step it is
+    if (m[1] === "step-options") {
+      if (!out.length || out[out.length - 1].who !== "user") throw new Error("--step-options names the choices of the --step-you before it: --step-you \"Do you use the note model here?\" --step-options \"Yes|No\"");
+      if (out[out.length - 1].options != null) throw new Error("one --step-options per --step-you");
+      out[out.length - 1].options = v.split("|").map(x => x.trim()).filter(Boolean);
+      continue;
+    }
     if (!out.length) throw new Error("--step-input names the value the --step before it asks for: --step \"Create the account\" --step-input \"Account username\"");
     if (out[out.length - 1].input != null) throw new Error("one --step-input per --step");
     out[out.length - 1].input = v;
@@ -639,11 +649,11 @@ export function todoArgs(argv, cmd, place = todoGitPlace, cwd = process.cwd()) {
     const file = flag("--detail-file", "");
     let detail; if (file) { try { detail = fs.readFileSync(file, "utf8"); } catch (err) { throw new Error("cannot read " + file + ": " + err.message); } } else if (has("--detail")) detail = flag("--detail", "");
     const body = {title: String(arg).trim(), ...(detail != null ? {detail} : {})};
-    if (has("--why") || has("--step") || has("--done-when")) { // to-do #283: the detail as parts
+    if (has("--why") || has("--step") || has("--step-you") || has("--step-claude") || has("--done-when")) { // to-do #283: the detail as parts
       if (detail != null) throw new Error("--todo-add: give --detail or --why/--step/--done-when, not both");
       for (const [f, k] of [["--why", "why"], ["--done-when", "doneWhen"]]) if (has(f)) body[k] = String(flag(f, "")).trim();
       const steps = stepWords(cliWords(argv)).filter(x => x.text); // to-do #295: --step-input belongs to the --step before it
-      if (steps.length) body.steps = steps.map(x => x.input != null ? {text: x.text, input: x.input} : x.text);
+      if (steps.length) body.steps = steps.map(x => x.input != null || x.who || x.options ? {text: x.text, ...(x.input != null ? {input: x.input} : {}), ...(x.who ? {who: x.who} : {}), ...(x.options ? {options: x.options} : {})} : x.text);
     } else if (detail != null && todoRunOn(detail) && detail.trim().length > TODO_RUNON_MIN) { // a run-on detail: cut it, or refuse
       const parts = todoSplitDetail(detail);
       if (!parts) throw new Error("--todo-add: this detail is one long line with steps in it; " + TODO_PARTS_HINT);
@@ -688,6 +698,12 @@ export function todoArgs(argv, cmd, place = todoGitPlace, cwd = process.cwd()) {
   }
   const action = cmd.slice("--todo-".length);
   if (action === "image") return {method: "POST", path: "/v1/todos/" + id + "/action", body: {action}, uploads: P.list.slice(1)}; // to-do #212
+  if (action === "pass") { // lanes: hand the row to the user with the step he must do or answer
+    const text = String(P.list[1] == null ? "" : P.list[1]).trim();
+    if (!text || text.startsWith("--")) throw new Error("--todo-pass needs what he must do or answer: --todo-pass " + id + " \"Do you use the note model on this Mac?\" [--step-options \"Yes|No\" | --step-input \"<label>\"]");
+    if (has("--step-options") && has("--step-input")) throw new Error("--todo-pass: --step-options or --step-input, not both");
+    return {method: "POST", path: "/v1/todos/" + id + "/action", body: {action, to: "user", step: text, ...(has("--step-options") ? {options: String(flag("--step-options", "")).split("|").map(x => x.trim()).filter(Boolean)} : {}), ...(has("--step-input") ? {input: String(flag("--step-input", ""))} : {})}};
+  }
   if (action === "step") { // to-do #295: tick (or --undo un-tick) one step; the last one closes the row
     const n = String(P.list[1] == null ? "" : P.list[1]).replace(/^#/, "");
     if (!/^\d+$/.test(n) || +n < 1) throw new Error("--todo-step needs the step's number: --todo-step " + id + " 2 [--undo]");
@@ -755,7 +771,7 @@ export function closesArg(argv) {
 // that close themselves by closes-on, nor issue/plan/ci rows its source closes), newest first, at most max. "" when none.
 export const TODO_REMIND_MAX = 8;
 export function todoReminder(rows, max = TODO_REMIND_MAX) {
-  const open = (rows || []).filter(t => t && !t.done && t.kind === "for-claude" && !(t.closesOn && t.closesOn.length) && !t.work && !todoIsExternal(t)).sort((a, b) => b.id - a.id); // a worked row (t.work) ends by itself
+  const open = (rows || []).filter(t => t && !t.done && t.kind === "for-claude" && todoTurn(t) === "claude" && !(t.closesOn && t.closesOn.length) && !t.work && !todoIsExternal(t)).sort((a, b) => b.id - a.id); // a worked row (t.work) ends by itself
   if (!open.length) return "";
   return "Open for-claude to-dos — tick any this finished: --todo-done <id>\n" + open.slice(0, max).map(t => "  #" + t.id + " " + t.title).join("\n") +
     (open.length > max ? "\n  … " + (open.length - max) + " more: --todo-list --kind for-claude" : "");
@@ -1050,6 +1066,7 @@ export function main(argv, profile) {
         else if (todoCmd === "--todo-priority") console.log("to-do #" + r.path.split("/")[3] + ": " + ((j.todo && j.todo.priority) || "normal") + " priority");
         else if (todoCmd === "--todo-not-before") console.log("to-do #" + r.path.split("/")[3] + ": " + (j.todo && j.todo.notBefore ? "not before " + notBeforeText(j.todo.notBefore) : "no start time" + (j.todo && j.todo.waits && j.todo.waits.length ? "" : " (ready)")));
         else if (todoCmd === "--todo-step") { const t = j.todo || {}, st = t.stepState || [], k = r.body.step; console.log("to-do #" + r.path.split("/")[3] + " step " + k + "/" + st.length + ": " + (st[k - 1] && st[k - 1].done ? "ticked" : "not ticked") + " · " + st.filter(x => x.done).length + " of " + st.length + " ticked" + (t.done ? " · the to-do is done" : "")); }
+        else if (todoCmd === "--todo-pass") { const t = j.todo || {}, y = t.yourStep; console.log("to-do #" + r.path.split("/")[3] + ": " + (t.turn === "you" ? "his move" + (y ? " (his step " + y.n + " of " + y.of + ": " + y.text + ")" : "") : "still " + (t.turn || "open"))); }
         else if (todoCmd === "--todo-order") console.log("to-do #" + r.path.split("/")[3] + ": " + (j.todo && j.todo.order ? "step " + j.todo.order : "no step"));
         else if (todoCmd === "--todo-block" || todoCmd === "--todo-unblock") console.log("to-do #" + r.path.split("/")[3] + ": " + (j.todo && j.todo.done ? "done" + (j.todo.doneNote ? " (" + j.todo.doneNote + ")" : "") : (waitsText(j.todo).slice(3) || "ready") + closesText(j.todo)));
         else if (todoCmd === "--todo-closes-on") console.log("to-do #" + r.path.split("/")[3] + ": " + (j.todo && j.todo.done ? "done" + (j.todo.doneNote ? " (" + j.todo.doneNote + ")" : "") : (closesText(j.todo).slice(3) || "closes on nothing")));
@@ -1855,6 +1872,14 @@ function todoStepTold(box, t, s) {
   const replyTo = withTodoFacts({kind: "todo", id: t.id, snippet: replySnippet(t.title).slice(0, 200), step: {n: s.n, of: s.of, text: replySnippet(s.text).slice(0, 200)}});
   const m = terminalAdd("ticked" + (s.value ? ": " + JSON.stringify(s.value) : "") + (s.closed ? " (the last step: the to-do is done)" : ""), null, DEFAULT_APP, null, {replyTo});
   console.log(`terminal #${m.id} [${m.app}] (to-do #${t.id} step ${s.n}/${s.of} ticked${s.closed ? ", closed" : ""})`);
+  terminalNotify();
+}
+// "Back to Claude" on a row (lanes: action pass, to claude): one line to the main session, as a reply on the row.
+function todoPassedBack(box, t, p) {
+  if (!t || !p) return;
+  const replyTo = withTodoFacts({kind: "todo", id: t.id, snippet: replySnippet(t.title).slice(0, 200), step: {n: p.n, of: p.of, text: replySnippet(p.text).slice(0, 200)}});
+  const m = terminalAdd("sent back to Claude" + (p.note ? ": " + JSON.stringify(p.note) : " (no reason given)"), null, DEFAULT_APP, null, {replyTo});
+  console.log(`terminal #${m.id} [${m.app}] (to-do #${t.id} step ${p.n}/${p.of} sent back to Claude)`);
   terminalNotify();
 }
 // Apps whose notes also go out as Apple Push (Roundhouse: the chat IS the app, so a reply should reach a closed app). The canned acks
@@ -2950,7 +2975,11 @@ function todosStartupSweep() {
     const box = todosLoad(TODOS_FILE), ids = todosSweepResults(box, Date.now());
     const notes = notesById(box.todos.filter(t => t.note > 0 && !(t.images && t.images.length)).map(t => t.note)); // to-do #212: rows from before it get their note's pictures
     const pics = todosNoteImages(box, id => notes.has(id) ? {images: notePictures(notes.get(id))} : null);
-    if (ids.length || pics.length) todosSave(TODOS_FILE, box);
+    // lanes: a stored Claude row's step that asks the user becomes his step (the dry run is printed first)
+    for (const x of todosLanesPass(box, Date.now(), {dry: true})) console.log(`to-do lanes (dry run): #${x.id} step ${x.step} "${String(x.text).slice(0, 80)}" would become the user's step${x.options ? " (" + x.options.join(" / ") + ")" : ""}`);
+    const laned = todosLanesPass(box, Date.now());
+    if (ids.length || pics.length || laned.length) todosSave(TODOS_FILE, box);
+    for (const x of laned) console.log(`to-do lanes: #${x.id} step ${x.step} is now the user's step: the row is in his lane`);
     if (ids.length) console.log(`to-do #${ids.join(", #")} [result] ticked at startup: results are records`);
     if (pics.length) console.log(`to-do #${pics.join(", #")}: their notes' pictures added`);
     todosSettled(null); // question rows: closed cards and timed-out notes leave the list
@@ -3225,8 +3254,8 @@ function todosReadyRows(box, ids, byHand = []) {
   const turn = [];
   for (const id of ids || []) {
     const t = box.todos.find(x => x.id === id);
-    if (t && !t.done && t.kind === "for-you" && !t.pushedAt && !(byHand || []).includes(id)) turn.push(t);
-    if (!t || t.done || t.kind !== "for-claude") continue;
+    if (t && !t.done && todoTurn(t) === "you" && !t.pushedAt && !(byHand || []).includes(id)) turn.push(t);
+    if (!t || t.done || todoTurn(t) !== "claude") continue; // lanes: a row whose open step is his is not Claude's to start
     terminalAdd(t.title, null, DEFAULT_APP, null, {kind: "todoready", todo: {id: t.id, kind: t.kind}});
     console.log(`to-do #${t.id} [${t.kind}] ready`);
     added++;
@@ -4051,17 +4080,21 @@ const server = http.createServer(async (req, res) => {
       const r = boardTodoAction(req.headers["content-type"], raw);
       if (r.error) { refusedLog(`board to-do refused (${r.error[0]}): #${todoAct[1]}: ${r.error[1]}`); return json(res, r.error[0], {error: {message: r.error[1]}}); }
       if (!boardTickOk()) { refusedLog(`board to-do refused (429): more than ${BOARD_TICKS_PER_MIN} a minute`); return json(res, 429, {error: {message: `slow down: at most ${BOARD_TICKS_PER_MIN} ticks a minute from the board`}}); }
-      b = {action: r.action, ...(r.priority ? {priority: r.priority} : {}), ...(r.action === "step" ? {step: r.step, done: r.done, ...(r.value != null ? {value: r.value} : {})} : {})};
+      b = {action: r.action, ...(r.priority ? {priority: r.priority} : {}), ...(r.action === "pass" ? {to: r.to, ...(r.text ? {text: r.text} : {})} : {}), ...(r.action === "step" ? {step: r.step, done: r.done, ...(r.value != null ? {value: r.value} : {})} : {})};
     } else { try { b = JSON.parse(await readBodyCapped(req, 4 * 1024) || "{}"); } catch (err) { return json(res, err.code === 413 ? 413 : 400, {error: {message: err.code === 413 ? "too large" : "bad JSON"}}); } }
     { // block / order: only this Mac (the coordinator); unblock: this Mac, or the apps on a tailnet bridge (todoActionError)
       const why = todoActionError(req, b && b.action);
       if (why) { console.log(`to-do ${b.action} refused (${why[0]}): ${why[1]}`); return json(res, why[0], {error: {message: why[1]}}); }
     }
+    if (b && b.action === "pass" && b.to !== "claude") { // lanes: only this Mac (the coordinator's --todo-pass) hands a row to him
+      const why = localCallerError(req);
+      if (why) { console.log(`to-do pass refused (${why[0]}): ${why[1]}`); return json(res, why[0], {error: {message: why[1]}}); }
+    }
     if (b && b.action === "block") changesRestoreFor(waitChangeIds(b.waitsOn)); // a swept change it waits on again comes back (should-fix 2)
     if (b && b.action === "image") { try { b = {...b, images: imageRefs(b.images)}; } catch (err) { return json(res, 400, {error: {message: err.message}}); } } // --todo-image (to-do #212): stored pictures' {id, w, h}
     const box = todosLoad(TODOS_FILE);
     todoAgentBox = null;
-    const actId = +todoAct[1], before = box.todos.find(x => x.id === actId), wasMine = !!before && !before.done && before.kind === "for-you";
+    const actId = +todoAct[1], before = box.todos.find(x => x.id === actId), wasMine = !!before && !before.done && todoTurn(before) === "you";
     // His own tap (actor(req): the board's key or a paired app's key; never a header alone): a row that waited on the one he just ticked
     // or deleted is in front of him already, so no "Your turn" for it (should-fix 2), like the row he unblocks by hand.
     const who = actor(req);
@@ -4085,6 +4118,13 @@ const server = http.createServer(async (req, res) => {
     if (r.changed || settled.changed) { todosSave(TODOS_FILE, box); if (r.changed) console.log(`to-do #${todoAct[1]}: ${b.action}`); todosClosedRows(box, settled.closed); todosReadyRows(box, settled.ready, b.action === "unblock" ? [actId] : waitedOnIt); }
     if (r.changed && wasMine && (b.action === "done" || b.action === "delete" || (b.action === "step" && r.step && r.step.closed))) badgeChanged(); // one less waiting on him (should-fix 1)
     if (r.changed && r.step && allows("tick-by-him", who)) todoStepTold(box, r.todo, r.step);
+    if (r.changed && r.passed && r.passed.to === "claude") todoPassedBack(box, r.todo, r.passed); // "Back to Claude": his reason reaches Claude
+    if (r.changed && r.turned) { // lanes: the move changed hands
+      badgeChanged();
+      console.log(`to-do #${actId}: now ${r.turned === "you" ? "the user's" : "Claude's"} move`);
+      const served = todosRow(box, actId);
+      if (r.turned === "you" && served && !served.blocked && !r.todo.pushedAt && !allows("tap-no-turn", who)) todosTurnPush(box, [r.todo]);
+    }
     return json(res, 200, {last: box.last, todo: r.todo && todosRow(box, r.todo.id)});
   }
   if (url.pathname === "/v1/todos") { // the To-do panel (#1856): GET ?since=last from the apps; POST {title, detail? or why?/steps?/doneWhen?, kind?, app?, note?, from?, noDetail?} only from a process on this Mac (--todo-add)

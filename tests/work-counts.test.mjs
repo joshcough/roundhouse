@@ -56,6 +56,18 @@ test("a job whose agent has finished is its own; the Roundhouse's own plumbing i
 
 test("services down: one that failed in the last day with no newer run of its label", () => {
   const svc = (id, more) => a(id, {label: "Dev server", task: {type: "shell", service: true}, ...more});
+
+test("a service an agent started is that agent's work: counted with its jobs, never as a service, up or down", () => {
+  const svc = (id, more) => a(id, {label: "Throwaway bridge", task: {type: "shell", service: true}, ...more});
+  // two agents' dev servers failed (each retry had another label, so no newer run of the same label ever cleared them)
+  const failed = [a("w1"), svc("s1", {parent: "w1", label: "Start a throwaway bridge", state: "failed", ...done(NOW - HOUR)}), svc("s2", {parent: "gone", label: "Start a throwaway bridge on another port", state: "failed", ...done(NOW - 2 * HOUR)})];
+  assert.deepEqual([now(failed).services, now(failed).servicesDown], [0, 0]);
+  // a running one sits under its agent like a job; the top-level ones alone are Services
+  const live = [a("w1"), svc("s3", {parent: "w1"}), svc("s4", {parent: "gone"}), svc("relay", {label: "Relay"}), svc("mine", {label: "Dev server", session: "main"})];
+  assert.deepEqual(now(live), {agents: 1, queued: 0, needsYou: 0, jobsOwn: 1, jobsUnder: 1, services: 2, servicesDown: 0});
+  // and a top-level one that fails still says so
+  assert.equal(now([...failed, svc("relay", {label: "Relay", state: "failed", ...done(NOW - MIN)})]).servicesDown, 1);
+});
   assert.equal(now([svc("up"), svc("other", {label: "Relay", state: "failed", ...done(NOW - HOUR)})]).servicesDown, 1);
   assert.equal(now([svc("old", {state: "failed", startedAt: NOW - 2 * HOUR, ...done(NOW - HOUR)}), svc("again")]).servicesDown, 0, "started again since");
   assert.equal(now([svc("stale", {state: "failed", ...done(NOW - AGENT_LOOK_MS - MIN)})]).servicesDown, 0, "a day on it is history");

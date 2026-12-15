@@ -2019,18 +2019,22 @@ export const liveWorkerRows = rows => (rows || []).filter(a => a && !a.task && !
 //   agents: live workers (liveWorkerRows);  queued: workers not started yet;
 //   needsYou: rows of any kind under Needs a look (an open card, a permission prompt, a refusal, a stuck row);
 //   jobsUnder: unfinished jobs and workflows drawn under the listed agent that started them;  jobsOwn: the other ones
-//   (launchd jobs, the main session's own);  services: unfinished services;  servicesDown: those that need a look, plus
-//   one that failed in the last day with no newer run of the same label.
+//   (launchd jobs, the main session's own);  services: unfinished TOP-LEVEL services (launchd ones, the main session's);
+//   servicesDown: those that need a look, plus one that failed in the last day with no newer run of the same label.
+// A service an agent started (`parent`: a throwaway dev server for its screenshots) is that agent's own work: it counts
+// with the jobs, under its agent, and never as a service, up or down. (Two such servers that failed made the headline
+// say "2 down" for a day: their retries had other labels, so nothing ever cleared them.)
 // The Roundhouse's own plumbing (system jobs) is never counted: the clients hide it by default.
 function agentsNow(all, group, now) {
   const rows = all.filter(a => !(a.task && a.task.system)), open = rows.filter(a => group.get(a) !== "finished");
   const listed = new Set();
   for (const a of open) if (!a.task) { listed.add(a.id); if (a.aka) listed.add(a.aka); }
-  const jobs = open.filter(a => a.task && !a.task.service);
+  const own = a => !!(a.task && a.task.service && !a.parent); // a top-level service
+  const jobs = open.filter(a => a.task && !own(a));
   const under = jobs.filter(a => group.get(a) !== "look" && a.parent && listed.has(a.parent)).length;
-  const services = open.filter(a => a.task && a.task.service);
-  const failed = rows.filter(a => a.task && a.task.service && a.state === "failed" && now - finishTime(a) < AGENT_LOOK_MS
-    && !rows.some(b => b !== a && b.task && b.task.service && b.label === a.label && (+b.startedAt || 0) > (+a.startedAt || 0)));
+  const services = open.filter(own);
+  const failed = rows.filter(a => own(a) && a.state === "failed" && now - finishTime(a) < AGENT_LOOK_MS
+    && !rows.some(b => b !== a && own(b) && b.label === a.label && (+b.startedAt || 0) > (+a.startedAt || 0)));
   return {agents: liveWorkerRows(all).length, queued: all.filter(a => !a.task && !a.parent && a.state === "queued").length,
     needsYou: open.filter(a => group.get(a) === "look").length, jobsOwn: jobs.length - under, jobsUnder: under,
     services: services.length, servicesDown: services.filter(a => group.get(a) === "look").length + failed.length};

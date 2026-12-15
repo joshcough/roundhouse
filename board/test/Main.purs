@@ -100,5 +100,6 @@ main = runSpecAndExitProcess [ consoleReporter ] do
   CatchUp.spec
   WorkTimes.spec
   Watchers.spec
+  Watchers.settingsSpec
   Native.spec
   NativeChat.spec

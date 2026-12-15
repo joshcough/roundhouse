@@ -18,6 +18,7 @@ const SAMPLES = {
   "/v1/agents/": "/v1/agents/w-1/wrong",
   "/v1/images/": "/v1/images/img_abc123",
   "/v1/shots/": "/v1/shots/2026-12-13T23-39-24-945Z.jpg",
+  "/v1/watchers/": "/v1/watchers/ci",
 };
 function sources(dir) {
   return readdirSync(dir).flatMap(f => { const p = path.join(dir, f); return statSync(p).isDirectory() ? sources(p) : /\.(purs|js)$/.test(f) ? [p] : []; });

@@ -4,6 +4,7 @@ module Component.Action
   ) where
 
 import Component.BoardHelpers (Pane)
+import Data.Argonaut.Core (Json)
 import Component.ChatHelpers (Reply)
 import Component.Dock (Edge, Target)
 import Component.Lanes (Dir, Lane)
@@ -82,6 +83,11 @@ data Action
   | BridgeUrlInput String -- the relay address being typed
   | BridgeUrlSave
   | BridgeRestart
+  -- | Settings, Watchers (to-do #483): read GET /v1/watchers?settings=1; change one setting of a watcher (its id and
+  -- | {key: value}); Run now
+  | WatchersLoad
+  | WatcherSet String Json
+  | WatcherRun String
   -- | Settings, Profiles and This device (to-do #352, Bridge.Types.Shell): in the app each goes to the app
   | ProfileUse String -- switch to that profile (the app reloads the board on its bridge)
   | ProfileFormOpen String String -- a form's mode (choose | direct | relay | edit) and the profile it edits ("" to add)

@@ -28,7 +28,7 @@ import Test.Spec.Assertions (fail, shouldEqual)
 import Utils.Json (parse)
 
 view :: Maybe BridgeSettings -> SettingsView
-view bridge = { phone: Nothing, phoneQr: Nothing, phoneError: Nothing, open: true, bridge, bridgeError: Nothing, bridgeUrl: Nothing, restarting: false, native: false, now: 0.0, shell: browserShell, profileForm: Nothing, removing: Nothing, watchers: Nothing, watchersError: Nothing, watcher: Nothing, addons: Nothing, addonsError: Nothing, addonLog: Nothing, addonRemoving: Nothing, tab: Advanced }
+view bridge = { phone: Nothing, phoneQr: Nothing, phoneError: Nothing, open: true, bridge, bridgeError: Nothing, bridgeUrl: Nothing, restarting: false, native: false, now: 0.0, shell: browserShell, profileForm: Nothing, removing: Nothing, watchers: Nothing, watchersError: Nothing, watcher: Nothing, addons: Nothing, addonsError: Nothing, addonLog: Nothing, addonRemoving: Nothing, tab: Advanced, liveRoad: "" }
 
 sample :: Maybe BridgeSettings
 sample =

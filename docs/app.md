@@ -27,13 +27,16 @@ account.
 
 ## Settings
 
-The board's gear opens Settings: **Connection** first (each Mac, how it is reached, and the live one's **Road**:
-Automatic, Address only or Relay only), then Notifications, Devices, Dictation and Advanced (the bridge's own settings).
-A Mac paired through the relay can also have an address on your network: **Add this Mac's address** (or Edit) takes it,
-like `http://192.168.1.20:8788`, and the first one sets Road to Automatic, so the app talks to the Mac directly at home
-and through the relay elsewhere. The bridge must listen on the network for that (`--host 0.0.0.0` with a token).
+The board's gear opens Settings. **Connection** lists your profiles, one card per Mac, and each card says the same
+three things: its **Address** (or "Not set"), its **Relay** (paired, and through which relay, or "Not set") and which
+one it **Uses**. **Edit** opens one sheet with both: the Mac's address on your network, like
+`http://192.168.1.20:8788`, with its token, and the relay pairing with Pair (the camera). **Add profile** is the same
+sheet. A profile with both is Automatic: the app talks to the Mac directly when the address answers and through the
+relay elsewhere; "Which one to use" in the sheet still lets you pick Address only or Relay only. The bridge must listen
+on the network for an address to work (`--host 0.0.0.0` with a token). The Mac's list of paired devices is one line
+under the profiles that opens.
 
-![Settings, Connection first](images/settings-after.png) ![After adding the Mac's address](images/settings-after-automatic.png)
+![Settings, Connection: a profile's card](images/settings-after.png) ![The sheet that edits it](images/settings-after-automatic.png)
 
 ## Reaching the bridge from a phone
 

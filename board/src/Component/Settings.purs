@@ -13,13 +13,14 @@
 -- | bridge's settings and where each value comes from, read-only; Restart bridge. On the app's bundled
 -- | board the same, read-only: the app changes them itself, signed with Face ID.
 -- |
--- | Profiles (to-do #352, first): which bridge this board talks to and how (Bridge.Types.Shell). In the app: every
--- | profile it keeps, Use to switch (the app reloads the board on that bridge), Edit, Delete, and Add profile: "Relay
--- | (scan QR)" (the app's camera pairs it) or "Direct address". In a browser: This Mac, the bridge that served the page.
+-- | Profiles (to-do #352, first; to-do #837, Component.ConnectionSettings): which bridge this board talks to and how
+-- | (Bridge.Types.Shell). In the app: a card for every profile it keeps, with its address and its relay, Use to switch
+-- | (the app reloads the board on that bridge), Edit, Delete, and Add profile: one sheet with both. In a browser: This
+-- | Mac, the bridge that served the page.
 -- | This device (the app only): its own switches (notifications, dictation), drawn from what the app sends. In the app
 -- | a Bridge change or a Forget goes to the app, which signs it with Face ID (Shell.admin: only with a relay pairing).
 -- |
--- | Devices (docs/phone-approvals.md; "device", not "phone", msg #496: he pairs iPads too): the relay's one line, each
+-- | This Mac's devices (docs/phone-approvals.md; "device", not "phone", msg #496: he pairs iPads too): the relay's one line, each
 -- | paired device on its own row (name, code, when the bridge last heard from it, its own Forget; to-do #341), Pair a
 -- | device / Pair another device, the pairing QR code while one is open, and a refusal's words. On the app's bundled
 -- | board the bridge sends no `phone`: the rows come from the Bridge settings' list, read-only (the app forgets one in
@@ -28,7 +29,6 @@
 module Component.Settings
   ( SettingsView
   , Qr
-  , ProfileForm
   , Section
   , Attention(..)
   , attention
@@ -50,7 +50,8 @@ import Bridge.Types.Watcher (WatchersPage)
 import Component.WatchersSettings (watchersBody)
 import Bridge.Types.Addon (AddonsPage)
 import Component.AddonsSettings (addonsBody)
-import Bridge.Types.Shell (Pref, Profile, Shell, chipName, maxName, maxPairing, maxToken, maxUrl, roads, validPairing, validUrl)
+import Bridge.Types.Shell (Pref, Shell, chipName, liveProfile)
+import Component.ConnectionSettings (ProfileForm, connectionBody)
 import CSS.Class (cls, clsIf)
 import Component.Action (Action(..))
 import Component.SettingsTab (Tab(..))
@@ -59,7 +60,7 @@ import Component.View (testId)
 import Data.Array (concatMap, elem, filter, find, length, null, (..))
 import Data.Int (toNumber)
 import Data.Int (fromString) as Int
-import Data.Maybe (Maybe(..), fromMaybe, isJust, maybe)
+import Data.Maybe (Maybe(..), fromMaybe, isJust, isNothing, maybe)
 import Utils.Time (ago)
 import Utils.TextSize (TextSize(..))
 import Utils.TextSize as TextSize
@@ -73,10 +74,6 @@ import Halogen.Svg.Attributes as SA
 import Halogen.Svg.Elements as SE
 
 type Qr = { rows :: Array String, expiresAt :: Number, text :: String }
-
--- | Profiles' open form. mode: "choose" (which kind to add), "direct", "relay" (adding one), "edit" (profile `id`).
--- | token: Nothing until he types one (an edit then keeps the saved token). pairing: the pasted pairing text (a browser).
-type ProfileForm = { mode :: String, id :: String, name :: String, url :: String, token :: Maybe String, pairing :: String }
 
 -- | What Settings draws from the board's state: the status's `phone` (Nothing: phone approvals are off), the open
 -- | pairing code, the last refusal's words, and whether the sheet is open.
@@ -104,6 +101,7 @@ type SettingsView =
   , addonLog :: Maybe String
   , addonRemoving :: Maybe String
   , tab :: Tab -- the tab that is open (to-do #761)
+  , liveRoad :: String -- the road the live profile is on now (the app's `road` event): direct | relay | demo | ""
   }
 
 -- | One section of the sheet: its id (data-testid "board.settings.<id>"), title and body.
@@ -297,15 +295,25 @@ textSizeRow now =
       [ cls [ "settings-seg-btn", "ts-" <> TextSize.key t, clsIf (t == now) "on" ], HP.type_ HP.ButtonButton, HE.onClick \_ -> TextSizePick t, HP.attr (HH.AttrName "aria-pressed") (if t == now then "true" else "false"), HP.attr (HH.AttrName "aria-label") (TextSize.label t), HP.title (TextSize.label t), testId ("board.textSize." <> TextSize.key t) ]
       [ HH.text "A" ]
 
+-- | To-do #837 (msg #949: "it says three devices paired. Do I need to know that on the settings for my iPad?"): on the
+-- | Mac's own board this is where a device is paired, so it stays open under the profiles. On another device (the app,
+-- | a browser on another bridge) the Mac's list is folded into one line that opens, and the relay's meter stays in view
+-- | only once it has a warning.
 phoneSection :: forall w. SettingsView -> Section w
-phoneSection v = { id: "phone", title: "Devices", body }
+phoneSection v = { id: "phone", title: if folded then "Devices paired with " <> maybe "the Mac" _.name (liveProfile v.shell) else "This Mac's devices", body }
   where
+  -- another device looking at the Mac's list (the app, a browser on another bridge)
+  folded = isNothing v.phone && v.native
   body = case v.phone, v.bridge of
     Nothing, Just b | v.native && length b.devices > 0 ->
-      [ HH.p [ cls [ "settings-line" ], testId "board.phoneLine" ] [ HH.text (if length b.devices == 1 then "1 device is paired." else show (length b.devices) <> " devices are paired. Claude's requests go to each; the first answer counts.") ] ]
-        <> map (deviceRow v.shell.admin) b.devices
-        <> [ HH.p [ cls [ "dim" ] ] [ HH.text (if v.shell.admin then "Forget asks for Face ID." else if v.shell.paste then "A browser forgets nothing: Forget a device on that Mac's own board." else "Forget a device on the Mac's board, or pair this device through the relay (Connection) to do it here.") ] ]
-        <> maybe [] usageView b.usage
+      [ HH.details [ cls [ "settings-devices" ], testId "board.phoneDevices" ]
+          ( [ HH.summary [ testId "board.phoneLine" ] [ HH.text (if length b.devices == 1 then "1 device is paired" else show (length b.devices) <> " devices are paired") ] ]
+              <> map (deviceRow v.shell.admin) b.devices
+              <> [ HH.p [ cls [ "dim" ] ] [ HH.text (if v.shell.admin then "Forget asks for Face ID." else if v.shell.paste then "A browser forgets nothing: Forget a device on that Mac's own board." else "Forget a device on the Mac's board, or pair this device through the relay (Edit, above) to do it here.") ] ]
+              <> (if maybe false warned b.usage then [] else maybe [] usageView b.usage)
+          )
+      ]
+        <> (if maybe false warned b.usage then maybe [] usageView b.usage else [])
     Nothing, _ -> [ HH.p [ cls [ "dim" ], testId "board.phoneOff" ] [ HH.text "Your iPhone or iPad can't reach this Mac yet. To use one, turn on \"Approve Claude's requests from your iPhone or iPad\" under Advanced." ] ]
     Just p, _ ->
       [ HH.p [ cls [ "settings-line" ], testId "board.phoneLine", HP.attr (HH.AttrName "role") "status" ] [ HH.text (phoneLine p) ] ]
@@ -323,6 +331,7 @@ phoneSection v = { id: "phone", title: "Devices", body }
           Just q | maybe true (\pg -> pg.state == "waiting") p.pairing -> [ qrView q.rows ] <> pairText q.text
           _ -> []
 
+  warned u = u.level == "warn" || u.level == "error"
   -- one paired device: its name and code, when the bridge last heard from it, and (on the Mac's board) its own Forget
   deviceRow :: Boolean -> Device -> HH.HTML w Action
   deviceRow forget d =
@@ -375,142 +384,10 @@ phoneSection v = { id: "phone", title: "Devices", body }
             )
         ]
 
--- | Connection (was Profiles): each Mac this device can reach and how. The live one carries its road (Automatic, Address
--- | only, Relay only) and, when it is paired but has no address of its own, a plain "Add this Mac's address" (to-do #544:
--- | at home the app can skip the relay).
+-- | Connection's profiles (Component.ConnectionSettings, to-do #837): a card for each Mac this device can reach, with
+-- | its address and its relay, and the one sheet that adds or edits one.
 connectionSection :: forall w. SettingsView -> Section w
-connectionSection v = { id: "connection", title: "Connection", body }
-  where
-  sh = v.shell
-  body =
-    map row sh.profiles
-      <> (if sh.note == "" then [] else [ HH.p [ cls [ "settings-line", "dim" ], testId "board.profileNote", HP.attr (HH.AttrName "role") "status" ] [ HH.text sh.note ] ])
-      <> case v.profileForm of
-        Just f | f.mode /= "edit" -> addForm f
-        _ ->
-          if sh.app then [ HH.div [ cls [ "settings-actions" ] ] ([ HH.button [ cls [ "chip" ], HP.type_ HP.ButtonButton, HE.onClick \_ -> ProfileFormOpen "choose" "", testId "board.profileAdd" ] [ HH.text "Add profile" ] ] <> demoButton) ] <> demoNote
-          else [ HH.p [ cls [ "dim" ], testId "board.profileBrowser" ] [ HH.text "This browser shows the bridge that served it. Add other bridges (through the relay, or by address) in the Roundhouse app on your iPhone, iPad or Mac." ] ]
-
-  row :: Profile -> HH.HTML w Action
-  row p =
-    let
-      live = p.id == sh.active
-      editing = case v.profileForm of
-        Just f | f.mode == "edit" && f.id == p.id -> Just f
-        _ -> Nothing
-    in
-      HH.div [ cls [ "settings-profile", clsIf live "live" ], testId ("board.profile." <> p.name), HP.attr (HH.AttrName "aria-current") (if live then "true" else "false") ]
-        ( [ HH.div [ cls [ "settings-profile-head" ] ]
-              [ HH.span [ cls [ "settings-profile-name" ] ] [ HH.text p.name ]
-              , HH.span [ cls [ "dim" ] ] [ HH.text ((if live then "Live · " else "") <> p.summary) ]
-              ]
-          , if not sh.app then HH.text ""
-            else HH.div [ cls [ "settings-actions" ] ]
-              ( (if live then [] else [ HH.button [ cls [ "send" ], HP.type_ HP.ButtonButton, HE.onClick \_ -> ProfileUse p.id, testId "board.profileUse", HP.attr (HH.AttrName "aria-label") ("Use " <> p.name) ] [ HH.text "Use" ] ])
-                  <> (if live then [ HH.button [ cls [ "chip" ], HP.type_ HP.ButtonButton, HE.onClick \_ -> ProfileTest, testId "board.profileTest" ] [ HH.text "Test" ] ] else [])
-                  <> (if p.kind == "this" then [] else [ HH.button [ cls [ "chip" ], HP.type_ HP.ButtonButton, HE.onClick \_ -> ProfileFormOpen "edit" p.id, testId "board.profileEdit", HP.attr (HH.AttrName "aria-label") ("Edit " <> p.name) ] [ HH.text "Edit" ] ])
-                  <> (if live || p.kind == "this" then [] else removeButtons p)
-              )
-          ]
-            <> (if live && roadShown p then roadPicker p else [])
-            <> (if live && addressMissing p && editing == Nothing then addAddress p else [])
-            <> maybe [] (editForm p) editing
-        )
-  -- the app's demo (made-up rows from a stub bridge inside the app): a way in, and when it is live, the way out
-  demoButton = if sh.demo == "offered" then [ HH.button [ cls [ "chip" ], HP.type_ HP.ButtonButton, HE.onClick \_ -> ProfileDemo, testId "board.profileDemo" ] [ HH.text "Try the demo" ] ] else []
-  demoNote = if sh.demo == "live" then [ HH.p [ cls [ "dim" ], testId "board.profileDemoNote" ] [ HH.text "This is the demo: made-up rows from this device, no Mac. To leave it, press Use on another profile, or Add profile to connect your Mac." ] ] else []
-  -- the app's own profiles, paired through the relay: the road is his to choose (a browser has none)
-  roadShown p = sh.app && not sh.paste && p.kind /= "this" && p.paired && p.road /= ""
-  addressMissing p = roadShown p && p.url == ""
-  roadPicker p =
-    [ HH.div [ cls [ "settings-road" ], testId "board.profileRoad", HP.attr (HH.AttrName "role") "group", HP.attr (HH.AttrName "aria-label") "Road" ]
-        ( [ HH.span [ cls [ "dim" ] ] [ HH.text "Road" ] ]
-            <> map (\r -> HH.button [ cls [ "chip", clsIf (r.key == p.road) "on" ], HP.type_ HP.ButtonButton, HE.onClick \_ -> ProfileRoad p.id r.key, HP.attr (HH.AttrName "aria-pressed") (if r.key == p.road then "true" else "false"), testId ("board.profileRoad." <> r.key) ] [ HH.text r.label ]) roads
-        )
-    , HH.p [ cls [ "dim", "bridge-note" ], testId "board.profileRoadNote" ] [ HH.text (roadNote p) ]
-    ]
-  roadNote p = case p.road of
-    "auto" -> if p.url == "" then "Automatic: this Mac's address when it answers, else the relay. Add the address below so it can skip the relay at home." else "Automatic: " <> p.url <> " when it answers (at home), else the relay."
-    "direct" -> "Address only: never the relay. Away from home nothing answers."
-    _ -> "Relay only: every call goes through the relay, even at home."
-  addAddress p =
-    [ HH.div [ cls [ "settings-actions" ] ] [ HH.button [ cls [ "send" ], HP.type_ HP.ButtonButton, HE.onClick \_ -> ProfileFormOpen "edit" p.id, testId "board.profileAddAddress" ] [ HH.text "Add this Mac's address" ] ]
-    , HH.p [ cls [ "dim", "bridge-note" ] ] [ HH.text "On the same Wi-Fi as the Mac the app can talk to it directly, faster than the relay." ]
-    ]
-  removeButtons p =
-    if v.removing == Just p.id then
-      [ HH.button [ cls [ "chip", "danger" ], HP.type_ HP.ButtonButton, HE.onClick \_ -> ProfileRemove p.id, testId "board.profileRemoveConfirm" ] [ HH.text ("Delete " <> p.name) ]
-      , HH.button [ cls [ "chip" ], HP.type_ HP.ButtonButton, HE.onClick \_ -> ProfileRemoveAsk "", testId "board.profileRemoveKeep" ] [ HH.text "Keep" ]
-      ]
-    else [ HH.button [ cls [ "chip" ], HP.type_ HP.ButtonButton, HE.onClick \_ -> ProfileRemoveAsk p.id, testId "board.profileRemove", HP.attr (HH.AttrName "aria-label") ("Delete " <> p.name) ] [ HH.text "Delete" ] ]
-  field id label value placeholder kind mx onInput =
-    HH.label [ cls [ "settings-field" ] ]
-      [ HH.span [ cls [ "dim" ] ] [ HH.text label ]
-      , HH.input
-          [ HP.id id
-          , HP.type_ kind
-          , HP.value value
-          , HP.placeholder placeholder
-          , HP.attr (HH.AttrName "maxlength") (show mx)
-          , HP.attr (HH.AttrName "autocapitalize") "off"
-          , HP.attr (HH.AttrName "autocorrect") "off"
-          , HP.spellcheck false
-          , HE.onValueInput onInput
-          , testId ("board." <> id)
-          ]
-      ]
-  nameField f ph = field "profileName" "Name" f.name ph HP.InputText maxName (ProfileField "name")
-  urlField f = field "profileUrl" "Address" f.url "https://your-mac.tailnet.ts.net:8787" HP.InputUrl maxUrl (ProfileField "url")
-  lanField f = field "profileUrl" "This Mac's address (optional)" f.url "http://192.168.1.20:8788" HP.InputUrl maxUrl (ProfileField "url")
-  tokenField f had = field "profileToken" "Token" (fromMaybe "" f.token) (if had then "Saved (type to change)" else "Optional") HP.InputPassword maxToken (ProfileField "token")
-  pairingField f = field "profilePairing" "Pairing text" f.pairing "rhpair1:…" HP.InputText maxPairing (ProfileField "pairing")
-  pasteHelp = HH.p [ cls [ "dim" ] ] [ HH.text "On that Mac's board: Settings, Connection, Pair a device, Copy. Paste it here, then type the code this page shows into the dialog on that Mac. This browser can read the board and chat there; it never approves anything." ]
-  buttons save label =
-    HH.div [ cls [ "settings-actions" ] ]
-      [ HH.button [ cls [ "send" ], HP.type_ HP.ButtonButton, HE.onClick \_ -> ProfileSave, HP.disabled (not save), testId "board.profileSave" ] [ HH.text label ]
-      , HH.button [ cls [ "chip" ], HP.type_ HP.ButtonButton, HE.onClick \_ -> ProfileCancel, testId "board.profileCancel" ] [ HH.text "Cancel" ]
-      ]
-  addForm f | sh.paste = case f.mode of -- a browser (to-do #351): paired by pasting the pairing text
-    "direct" -> [ HH.div [ cls [ "settings-form" ], testId "board.profileForm" ] [ nameField f "Home", urlField f, pairingField f, pasteHelp, HH.p [ cls [ "dim" ] ] [ HH.text "That bridge must have device approvals and the app over the relay on (its Settings, Advanced)." ], buttons (validUrl f.url && validPairing f.pairing) "Pair" ] ]
-    "relay" -> [ HH.div [ cls [ "settings-form" ], testId "board.profileForm" ] [ nameField f "Work", pairingField f, pasteHelp, buttons (validPairing f.pairing) "Pair" ] ]
-    _ ->
-      [ HH.div [ cls [ "settings-actions" ], testId "board.profileChoose" ]
-          [ HH.button [ cls [ "chip" ], HP.type_ HP.ButtonButton, HE.onClick \_ -> ProfileFormOpen "relay" "", testId "board.profileAddRelay" ] [ HH.text "Relay (paste its code)" ]
-          , HH.button [ cls [ "chip" ], HP.type_ HP.ButtonButton, HE.onClick \_ -> ProfileFormOpen "direct" "", testId "board.profileAddDirect" ] [ HH.text "Direct address" ]
-          , HH.button [ cls [ "chip" ], HP.type_ HP.ButtonButton, HE.onClick \_ -> ProfileCancel, testId "board.profileCancel" ] [ HH.text "Cancel" ]
-          ]
-      , HH.p [ cls [ "dim" ] ] [ HH.text "Relay: through that Mac's relay, end-to-end encrypted. Direct: an address this computer can reach (Tailscale, your network, or another port on this Mac)." ]
-      ]
-  addForm f = case f.mode of
-    "direct" -> [ HH.div [ cls [ "settings-form" ], testId "board.profileForm" ] [ nameField f "Home", urlField f, tokenField f false, buttons (validUrl f.url) "Add and use" ] ]
-    "relay" ->
-      [ HH.div [ cls [ "settings-form" ], testId "board.profileForm" ]
-          [ nameField f "Work"
-          , HH.p [ cls [ "dim" ] ] [ HH.text "Then press \"Pair a device\" in Settings, Connection on that Mac's board and scan its code with this device's camera. Your other profiles keep their pairings." ]
-          , buttons true "Add and scan"
-          ]
-      ]
-    _ ->
-      [ HH.div [ cls [ "settings-actions" ], testId "board.profileChoose" ]
-          [ HH.button [ cls [ "chip" ], HP.type_ HP.ButtonButton, HE.onClick \_ -> ProfileFormOpen "relay" "", testId "board.profileAddRelay" ] [ HH.text "Relay (scan QR)" ]
-          , HH.button [ cls [ "chip" ], HP.type_ HP.ButtonButton, HE.onClick \_ -> ProfileFormOpen "direct" "", testId "board.profileAddDirect" ] [ HH.text "Direct address" ]
-          , HH.button [ cls [ "chip" ], HP.type_ HP.ButtonButton, HE.onClick \_ -> ProfileCancel, testId "board.profileCancel" ] [ HH.text "Cancel" ]
-          ]
-      , HH.p [ cls [ "dim" ] ] [ HH.text "Relay: a Mac this device cannot reach on its own, end-to-end encrypted. Direct: an address this device can reach (Tailscale, your network)." ]
-      ]
-  editForm _ f | sh.paste = [ HH.div [ cls [ "settings-form" ], testId "board.profileForm" ] [ nameField f f.name, buttons (f.name /= "") "Save" ] ]
-  -- to-do #544: a relay profile takes an address too (its Mac on this network), so Automatic can skip the relay
-  editForm p f =
-    [ HH.div [ cls [ "settings-form" ], testId "board.profileForm" ]
-        ( [ nameField f p.name ]
-            <> (if p.kind == "relay" then [ lanField f, HH.p [ cls [ "dim" ] ] [ HH.text (lanHelp p) ] ] else [ urlField f ])
-            <> [ tokenField f p.hasToken ]
-            <> [ buttons (if p.kind == "relay" then f.url == "" || validUrl f.url else validUrl f.url) "Save" ]
-            <> (if p.kind == "relay" || p.paired then [ HH.div [ cls [ "settings-actions" ] ] [ HH.button [ cls [ "chip" ], HP.type_ HP.ButtonButton, HE.onClick \_ -> ProfilePair p.id, testId "board.profilePair" ] [ HH.text (if p.paired then "Pair again (scan QR)" else "Pair (scan QR)") ] ] ] else [])
-        )
-    ]
-  lanHelp p = "On the Mac: its Wi-Fi address and the bridge's port, like http://192.168.1.20:8788. The token is the bridge's, if it has one."
-    <> (if p.road == "relay" then " Saving an address sets Road to Automatic: the address at home, the relay elsewhere." else "")
+connectionSection v = { id: "connection", title: "Profiles", body: connectionBody { shell: v.shell, form: v.profileForm, removing: v.removing, liveRoad: v.liveRoad } }
 
 -- | Notifications (the app only), in two cards (to-do #838): "What to notify" holds this device's own switches (the
 -- | app's words; a switch's status from the system is marked "Status:" so it is not read as help), and "From which

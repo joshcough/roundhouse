@@ -124,7 +124,7 @@ One job runs at a time on the Mac, whoever started it.
 
 The bridge runs the manifest's script from the add-on's folder as a background job:
 
-- Its own process group, under `taskpolicy -b`, with a small environment: `PATH`, `HOME`, `BRIDGE_STATE_DIR`,
+- Its own process group, under `taskpolicy -c utility` (it gives way to whoever is at the Mac), with a small environment: `PATH`, `HOME`, `BRIDGE_STATE_DIR`,
   `ADDON_DATA_DIR` (the add-on's data folder), `ADDON_ID`, and the manifest's `dataDirEnv` variable. Never the token.
 - Progress is one line per step on stdout: `ADDON {"step": "Downloading the note model", "pct": 0.42}`. The last such
   line is `ADDON {"done": true}` or `ADDON {"error": "…"}`. With no last line, the exit code decides.

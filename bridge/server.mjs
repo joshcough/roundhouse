@@ -264,8 +264,8 @@
 // GET /v1/backups/<dir>/<file> · POST /v1/transcribe (dictation: one JSON line
 // {words, apple, app, seconds}, "\n", m4a|wav → {text, engine, ms, clip?}) ·
 // POST /v1/transcribe/<id>/sent (docs/transcribe.md) · GET /v1/parts, GET|POST|DELETE /v1/parts/<id>,
-// POST /v1/parts/<id>/kept (Write part, optional: docs/parts.md) · GET /v1/addons, POST /v1/addons/<id>
-// (add-ons: docs/add-ons.md) · PUT /v1/takes/<app>/<id>/<name> (raw body,
+// POST /v1/parts/<id>/kept (Write part, optional: docs/parts.md) · GET /v1/addons, POST /v1/addons/<id>,
+// POST /v1/addons/<id>/install|update|uninstall|check, DELETE /v1/addons/<id>/job (add-ons: docs/add-ons.md) · PUT /v1/takes/<app>/<id>/<name> (raw body,
 // streamed to disk under takes/; 409 over a different-size file) ·
 // GET /v1/takes/<app> · GET|DELETE /v1/sessions/:key (usage
 // {turns, tokens, cost, lastCompact}; DELETE drops the session id so the
@@ -379,6 +379,7 @@ import {confirmText, runConfirm, boardDecision, CONFIRMS_PER_MIN, runCodeEntry} 
 import {relayUrl, createPhoneRelay, adminCheck, answerSigText, promptHash, PHONE_TTL_MS, rpcCheck, rpcReplies, rpcAssembler, RPC_RESPONSE_MAX, RPC_MAX_CHUNKS, rpcAnswerMax, PROTOCOL, changeWatch} from "./phonerelay.mjs";
 import {qrMatrix} from "./qr.mjs";
 import {createAddons, ADDONS_BODY_MAX} from "./addons.mjs";
+import {createAddonJobs, ADDON_ACTIONS} from "./addon-jobs.mjs";
 import {SETTINGS_FILE, SETTINGS_BODY_MAX, RESTART_EXIT, PRECEDENCE, readSettingsFile, writeSettingsFile, flagValues, resolveSettings, settingsChange, settingsView, supervisor} from "./settings.mjs";
 import {actorOf, allows, APP_KEY_HEADER, PAIR_DENY_MS, appKeysLoad, appKeysSave, appKeyMatches, appKeyIssue, validDevice, pairText} from "./actor.mjs";
 import {notifySetting, notifyChanges, agentNotice, cardNotice, runNotify, noticeUrl, notifierChoice, NOTIFY_CLICK_WARNING, NOTICES_MAX, MAC_NOTIFIES_PER_MIN} from "./notify.mjs";
@@ -2194,10 +2195,19 @@ const ASKS_LOG = path.join(STATE_DIR, "asks.jsonl"); // a log only, never read b
 const addons = createAddons({stateDir: STATE_DIR, log: m => console.log(m),
   dirs: [{dir: new URL("./addons/", import.meta.url).pathname, source: "builtin"}, ...String(process.env.BRIDGE_ADDONS_DIRS || "").split(":").filter(Boolean).map(dir => ({dir: path.resolve(dir), source: "path"}))],
   base: {json, claude: {bin: CLAUDE_BIN, ok: () => claudeOk, childEnv}, agentEvent: body => { const box = agentsLoad(AGENTS_FILE); agentsSweep(box); agentsApply(box, body); saveAgents(box); }, sysOf: id => profile.sys && (profile.sys[id] || (id === "write-part" && profile.sys.part)) || undefined}});
-const addonsReady = addons.load().then(() => { addons.startupCleanup(); addons.sweep(); }).catch(err => console.error("add-ons: " + (err.stack || err.message)));
+// Install, update, uninstall and check run as background jobs (bridge/addon-jobs.mjs): one at a time, a Work row each.
+// BRIDGE_ADDONS_NO_TASKPOLICY and BRIDGE_ADDONS_QUIET_MS are the tests' (no taskpolicy; a short "no output" limit).
+const addonJobs = createAddonJobs({addons, stateDir: STATE_DIR, log: m => console.log(m), noTaskpolicy: !!process.env.BRIDGE_ADDONS_NO_TASKPOLICY, quietMs: envMs("BRIDGE_ADDONS_QUIET_MS", 15 * 60 * 1000),
+  ...(process.env.BRIDGE_ADDONS_FREE_BYTES ? {freeBytes: () => +process.env.BRIDGE_ADDONS_FREE_BYTES} : {}),
+  agentEvent: body => { const box = agentsLoad(AGENTS_FILE); agentsSweep(box); agentsApply(box, body); saveAgents(box); }});
+// Who may start an install besides the Mac's own board and programs on this Mac: a device that carries the bridge's
+// token (an app paired with it by address and token), and only when this bridge has a token. Never through the relay's
+// loopback or the app's board (they add the token themselves), and only "install": no update, uninstall or settings.
+const addonTokenCaller = req => !!TOKEN && !req.appBoard && !req.phoneRpc && String(req.headers.authorization || "") === "Bearer " + TOKEN;
+const addonsReady = addons.load().then(() => { addonJobs.startup(); addons.startupCleanup(); addons.sweep(); }).catch(err => console.error("add-ons: " + (err.stack || err.message)));
 setInterval(() => addons.sweep(), 3600e3).unref();
-process.once("exit", () => addons.stop("bridge exit")); // Dictation's warm engine holds 1.6 GB; never leave it behind
-for (const sig of ["SIGTERM", "SIGINT", "SIGHUP"]) if (!process.listenerCount(sig)) process.once(sig, () => { addons.stop("bridge " + sig); process.exit(128 + os.constants.signals[sig]); });
+process.once("exit", () => { addonJobs.shutdown(); addons.stop("bridge exit"); }); // Dictation's warm engine holds 1.6 GB; never leave it behind
+for (const sig of ["SIGTERM", "SIGINT", "SIGHUP"]) if (!process.listenerCount(sig)) process.once(sig, () => { addonJobs.shutdown(); addons.stop("bridge " + sig); process.exit(128 + os.constants.signals[sig]); });
 // Dictation (bridge/addons/dictation/, docs/transcribe.md) is an add-on; GET /v1/status keeps its `transcribe` field.
 const transcribeStatus = () => ({installed: false, warm: false, busy: 0, queued: 0, keep: 0, ...(addons.extra("dictation") || {}), ...(addons.installed("dictation") ? {} : {installed: false})});
 // Watchers (bridge/watchers.mjs, phase 3): the bridge runs each watcher that is on in <state>/watchers.json (CI failures,
@@ -2593,7 +2603,7 @@ function bridgeRestart(who) {
   console.log(`bridge: restarting (from the ${who}); ${SUPERVISOR} starts it again`);
   asksLog({ev: "restart", who});
   return {status: 200, body: {restarting: true, by: SUPERVISOR}, after: () => setTimeout(() => {
-    try { addons.stop("bridge restart"); } catch { /* going anyway */ }
+    try { addonJobs.shutdown(); addons.stop("bridge restart"); } catch { /* going anyway */ }
     try { server.close(); } catch { /* going anyway */ }
     process.exit(RESTART_EXIT);
   }, +process.env.BRIDGE_RESTART_DELAY_MS || 400)};
@@ -3787,18 +3797,32 @@ const server = http.createServer(async (req, res) => {
   await addonsReady;
   if (req.method === "GET" && url.pathname === "/v1/jobs") return json(res, 200, {ok: true, running: [...jobs.values()].filter(j => j.status === "running").length, inbox: true, terminal: true, terminalLive: terminalReachable(), desk: true, sessions: true, transcribe: addons.installed("dictation"), parts: addons.installed("write-part"), addons: addons.states()});
   if (await addons.handle(req, res, url, {json, waitMax: req.phoneRpc ? 10 : 30})) return; // an add-on's own routes (bridge/addons.mjs): /v1/transcribe, /v1/parts; waitMax is lower through the relay (its loopback gives up at 15 s)
-  if (url.pathname === "/v1/addons") { // Settings > Add-ons: the list, for the boards and any caller with the bridge's token
+  if (url.pathname === "/v1/addons") { // Settings > Add-ons: the list, for the boards and any caller the bridge lets in
     if (req.method !== "GET") return json(res, 405, {error: {message: "GET /v1/addons"}});
-    return json(res, 200, addons.view({editable: !!req.board, local: !!req.board || !localCallerError(req)}));
+    const mac = !!req.board || !localCallerError(req);
+    return json(res, 200, addons.view({editable: mac, local: mac, install: addonTokenCaller(req)}));
   }
-  if (url.pathname.startsWith("/v1/addons/")) { // POST /v1/addons/<id> {on?, <setting>: value}: the Mac's board or a program on this Mac
-    const [id, sub] = url.pathname.slice("/v1/addons/".length).split("/");
-    if (req.method !== "POST" || sub != null) return json(res, 405, {error: {message: "POST /v1/addons/<id>"}});
-    if (!req.board) { const why = localCallerError(req); if (why) { console.log(`add-on change refused (${why[0]}): ${why[1]}`); return json(res, 403, {error: {message: "add-ons are changed from the board on this Mac"}}); } }
-    let body;
-    try { body = JSON.parse(await readBodyCapped(req, ADDONS_BODY_MAX) || "{}"); } catch (err) { return json(res, err.code === 413 ? 413 : 400, {error: {message: err.code === 413 ? "too large" : "bad JSON"}}); }
-    try { addons.patch(id, body); } catch (err) { return json(res, err.code || 400, {error: {message: err.message}}); }
-    return json(res, 200, {addon: addons.view({editable: true, local: true}).addons.find(a => a.id === id)});
+  if (url.pathname.startsWith("/v1/addons/")) {
+    // POST /v1/addons/<id> {on?, <setting>: value} · POST /v1/addons/<id>/install|update|uninstall|check → {job} ·
+    // DELETE /v1/addons/<id>/job or POST /v1/addons/<id>/cancel (cancel the running job). The Mac's board or a program on this Mac; install alone also from a device
+    // that carries the bridge's token (addonTokenCaller).
+    const [id, sub, more] = url.pathname.slice("/v1/addons/".length).split("/");
+    const kind = more != null ? null : req.method === "POST" && sub == null ? "change" : req.method === "POST" && ADDON_ACTIONS.includes(sub) ? sub : (req.method === "DELETE" && sub === "job") || (req.method === "POST" && sub === "cancel") ? "cancel" : null;
+    if (!kind) return json(res, 405, {error: {message: "POST /v1/addons/<id>, POST /v1/addons/<id>/install|update|uninstall|check|cancel or DELETE /v1/addons/<id>/job"}});
+    if (!req.board && !(kind === "install" && addonTokenCaller(req))) {
+      const why = localCallerError(req);
+      if (why) { console.log(`add-on ${kind} refused (${why[0]}): ${why[1]}`); return json(res, 403, {error: {message: kind === "install" ? "an install is started from the board on this Mac, or from a device that has this bridge's token" : "add-ons are changed from the board on this Mac"}}); }
+    }
+    let body = {};
+    if (req.method === "POST") { try { body = JSON.parse(await readBodyCapped(req, ADDONS_BODY_MAX) || "{}"); } catch (err) { return json(res, err.code === 413 ? 413 : 400, {error: {message: err.code === 413 ? "too large" : "bad JSON"}}); } }
+    const mac = !!req.board || !localCallerError(req);
+    const one = () => addons.view({editable: mac, local: mac, install: true}).addons.find(a => a.id === id);
+    try {
+      if (kind === "change") { addons.patch(id, body); return json(res, 200, {addon: one()}); }
+      if (kind === "cancel") { addonJobs.cancel(id); return json(res, 200, {ok: true}); }
+      const job = addonJobs.start(id, kind, {data: !!(body && body.data === true)});
+      return json(res, 200, {job, addon: one()});
+    } catch (err) { return json(res, err.code || 400, {error: {message: err.message}}); }
   }
   const sm = url.pathname.match(/^\/v1\/sessions\/([^/]+)(\/compact)?$/); // session controls: usage + Clear-really-resets + Compact
   if (sm) {

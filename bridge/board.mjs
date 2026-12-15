@@ -161,7 +161,7 @@ export const BOARD_ADMIN_ROUTES = new Set(["POST /v1/bridge/settings", "POST /v1
 export const BOARD_ADMIN_ID_ROUTES = [["POST", new RegExp("^/v1/watchers/(" + WATCHER_TABLE.map(w => w.id).join("|") + ")(/run)?$")]];
 // Add-ons (bridge/addons.mjs, docs/add-ons.md): the list, and one add-on's switch and settings, on the Mac's keyed board
 // (Settings > Add-ons). The id is the add-on id syntax, the whole pathname; the route itself answers 404 for an unknown one.
-export const BOARD_ADDON_ROUTES = [["GET", /^\/v1\/addons$/], ["POST", /^\/v1\/addons\/[a-z][a-z0-9-]{1,30}$/]];
+export const BOARD_ADDON_ROUTES = [["GET", /^\/v1\/addons$/], ["POST", /^\/v1\/addons\/[a-z][a-z0-9-]{1,30}(\/(install|update|uninstall|check|cancel))?$/], ["DELETE", /^\/v1\/addons\/[a-z][a-z0-9-]{1,30}\/job$/]];
 export const boardRouteOk = (method, pathname) => BOARD_ROUTES.has(String(method) + " " + String(pathname)) || BOARD_PHONE_ROUTES.has(String(method) + " " + String(pathname)) || BOARD_ADMIN_ROUTES.has(String(method) + " " + String(pathname)) ||
   [...BOARD_ID_ROUTES, ...BOARD_ADMIN_ID_ROUTES, ...BOARD_ADDON_ROUTES].some(([m, re]) => m === String(method) && re.test(String(pathname)));
 

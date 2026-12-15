@@ -28,6 +28,9 @@ bridge/transcribe/install.sh --q5     # the ~0.55 GB ggml-large-v3-turbo-q5_0.bi
 bridge/transcribe/install.sh --check  # what is there
 ```
 
+The bridge can run the same install as a background job with progress (`POST /v1/addons/dictation/install`,
+docs/add-ons.md "Installing"); `--update` and `--remove` are the job's other two flags.
+
 It installs the Homebrew formula `whisper.cpp` (which also pulls in `ggml`, `libomp`, `llama.cpp` and `openssl`).
 It then downloads into `~/.roundhouse-bridge/transcribe/` (folder mode 0700):
 

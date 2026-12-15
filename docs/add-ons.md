@@ -4,8 +4,9 @@ An add-on is an optional bridge feature that lives in its own folder: its code, 
 needs one) its download. The bridge finds add-ons at start, loads each into its own process, and lists them at
 `GET /v1/addons`. A broken add-on never stops the bridge: it is listed with state `error` and the reason.
 
-The code is `bridge/addons.mjs`; the tests are `tests/addons.test.mjs` and `tests/addons-bridge.test.mjs`, with the
-fixture add-on `tests/fixtures/addons/echo/`.
+The code is `bridge/addons.mjs` (the loader) and `bridge/addon-jobs.mjs` (installs); the tests are
+`tests/addons.test.mjs`, `tests/addons-bridge.test.mjs` and `tests/addons-install.test.mjs`, with the fixture add-on
+`tests/fixtures/addons/echo/` and its installer `tests/helpers/fake-addon-install.mjs`.
 
 ## The folder
 
@@ -18,6 +19,9 @@ Two files: `addon.json` (the manifest) and `addon.mjs` (the code).
  "routes": ["/v1/echo"],
  "dataDir": "addons/echo",
  "download": {"bytes": 1000, "words": "one small file"},
+ "installVersion": "1",
+ "install": ["install.sh", "--json"], "update": ["install.sh", "--json", "--update"],
+ "uninstall": ["install.sh", "--json", "--remove"], "check": ["install.sh", "--check"],
  "settings": [{"key": "loud", "label": "Answer in capitals", "help": "…", "type": "bool"}]}
 ```
 
@@ -28,7 +32,9 @@ Two files: `addon.json` (the manifest) and `addon.mjs` (the code).
 | `api` | The add-on API it was written for. This page is API 1. A higher number than the bridge knows is state `error` ("needs a newer Roundhouse"). |
 | `routes` | The path prefixes it answers, each `/v1/<name>`: the prefix itself and everything under it. A prefix the bridge itself answers, or that another add-on owns, is refused. |
 | `dataDir` | Its folder under the bridge's state folder. Default `addons/<id>`. `dataDirEnv` may name a `BRIDGE_*` variable that moves it. |
-| `download` | `{bytes, words}`: how much an install downloads, and what, in a few words. |
+| `download` | `{bytes, words}`: how much an install downloads, and what, in a few words. An install is refused while the Mac has less free disk than `bytes`. |
+| `install`, `update`, `uninstall`, `check` | Each a script in the add-on's own folder (a plain file name, no path) and its flags. Never a shell string. |
+| `installVersion` | Change it when a new install is needed (a model revision or a package pin moved): an add-on installed at another value shows state `update`. |
 | `settings` | A list of `{key, label, help, type, default, choices, env}`. `type` is `bool`, `seconds` or `choice` (one of `choices`). `env` names a `BRIDGE_*` variable: when the bridge's launch agent sets it, it wins and the board shows the setting locked. |
 
 ### `addon.mjs`
@@ -66,7 +72,8 @@ What `create` returns:
 |---|---|
 | Built-in add-ons | `bridge/addons/<id>/`. Today: Dictation, `bridge/addons/dictation/` (docs/transcribe.md), and Write part, `bridge/addons/write-part/` (docs/parts.md). |
 | Which are on, and their settings | `<state>/addons.json` (mode 0600): `{"addons": {"echo": {"on": true, "settings": {"loud": true}}}}` |
-| An add-on's own data | `<state>/<dataDir>/` |
+| An add-on's own data, its downloads, `install.log`, `installed.json` | `<state>/<dataDir>/` |
+| The running job, each add-on's last result, the measured sizes | `<state>/addons-state.json` |
 
 `BRIDGE_ADDONS_DIRS` (folders of add-on folders, `:` between them) adds more places to look; the tests load their
 fixture this way. Each such folder must be an absolute path to a real folder that belongs to the bridge's user and that
@@ -77,7 +84,8 @@ settings, apply at once.
 
 ## States
 
-`ready` · `not-installed` · `off` · `error`.
+`ready` · `not-installed` · `installing` (any job is running) · `update` (installed at an older `installVersion`) ·
+`off` · `error`.
 
 While an add-on is `off` or `error`, its routes answer
 `503 {"error": {"message": "<name> is not loaded on the Mac (Settings > Add-ons)"}, "install": true}`.
@@ -89,4 +97,46 @@ While an add-on is `off` or `error`, its routes answer
 | `GET /v1/addons` | any caller the bridge lets in | `{editable, addons: [{id, name, about, version, source, state, on, loaded, routes, download, assets, bytes, freeBytes, settings, actions, error}]}` |
 | `POST /v1/addons/<id>` `{on, <setting>: value}` | the Mac's own board, or a program on the Mac | One change, checked against the manifest. `null` puts a setting back to its default. |
 
+| `POST /v1/addons/<id>/install` | the Mac's own board, a program on the Mac, or a device that carries the bridge's token | Starts the install → `{job, addon}`. 409 while any add-on job runs, or when the disk is too full. |
+| `POST /v1/addons/<id>/update`, `…/uninstall`, `…/check` | the Mac's own board, or a program on the Mac | Starts that job. `uninstall` with `{"data": true}` also removes the add-on's own data. |
+| `DELETE /v1/addons/<id>/job` (or `POST /v1/addons/<id>/cancel`) | the Mac's own board, or a program on the Mac | Cancels the running job. |
+
 `GET /v1/jobs` also carries `addons: {"<id>": "<state>"}`.
+
+Each add-on in the list has `actions`: what this caller may start now (`install`, `update`, `check`, `uninstall`,
+`cancel`). While a job runs it has `job: {action, status, step, pct, started}`; after one,
+`last: {action, status, error, ended, log}` (`status` is `done`, `error` or `cancelled`; `log` is the last lines).
+`bytes` and each asset's `bytes` are measured on disk (again after a job, and at most every 10 minutes).
+
+### Who may start an install
+
+An install downloads gigabytes and runs a script, so starting one is narrow:
+
+- the Mac's own board (Settings > Add-ons) and programs on the Mac: every action;
+- a device that carries the bridge's token (an app set up with this bridge's address and token): `install` only, and
+  only when the bridge has a token. Its list shows `actions: ["install"]` for an add-on that is not installed. An app
+  can so offer "not installed (3 GB) · Install" where the feature is used;
+- never the app's board, never through the relay, never a web page without the token.
+
+One job runs at a time on the Mac, whoever started it.
+
+## Installing
+
+The bridge runs the manifest's script from the add-on's folder as a background job:
+
+- Its own process group, under `taskpolicy -c utility` (it gives way to whoever is at the Mac), with a small environment: `PATH`, `HOME`, `BRIDGE_STATE_DIR`,
+  `ADDON_DATA_DIR` (the add-on's data folder), `ADDON_ID`, and the manifest's `dataDirEnv` variable. Never the token.
+- Progress is one line per step on stdout: `ADDON {"step": "Downloading the note model", "pct": 0.42}`. The last such
+  line is `ADDON {"done": true}` or `ADDON {"error": "…"}`. With no last line, the exit code decides.
+- All output goes to `<state>/<dataDir>/install.log` (mode 0600, its last 256 KB kept).
+- The job is a row on the board's Work view: "Installing Write part: downloading the note model, 42%".
+- No time limit, but no output for 15 minutes ends it as an error. A bridge restart ends it as "interrupted: press
+  Install again". An installer should skip what is already there, so the second run goes on from where the first stopped.
+- When it ends, `status()` is asked again: no bridge restart after an install.
+- After a good install or update the bridge writes `<state>/<dataDir>/installed.json` (`{installVersion, at}`); a good
+  uninstall removes it.
+- Cancel: SIGTERM to the group, SIGKILL 5 s later.
+
+The two built-in installers (`bridge/addons/dictation/install.sh`, `bridge/addons/write-part/install.sh`) take `--json`
+for this, plus `--update` and `--remove` (`--data` with it also deletes the add-on's own data). Without `--json` they
+behave as a hand-run script, so `bridge/transcribe/install.sh` and `bridge/parts/install.sh` still work.

@@ -14,6 +14,7 @@ module Bridge.MonadBridge
   , sendReplyTo
   , tickTodo
   , stepTodo
+  , passBackTodo
   , dismissTodo
   , priorityTodo
   , seenTodo
@@ -94,6 +95,11 @@ tickTodo id done = postJson ("../v1/todos/" <> show id <> "/action") (fromObject
 -- | an input step's. The bridge closes the row when the last step is ticked and answers the row as it is now.
 stepTodo :: forall m. MonadBridge m => Int -> Int -> Boolean -> Maybe String -> m (Either ApiError Json)
 stepTodo id n done value = postJson ("../v1/todos/" <> show id <> "/action") (fromObject (O.fromFoldable ([ Tuple "action" (fromString "step"), Tuple "step" (fromNumber (toNumber n)), Tuple "done" (fromBoolean done) ] <> maybe [] (\v -> [ Tuple "value" (fromString v) ]) value)))
+
+-- | POST /v1/todos/<id>/action {action: pass, to: claude, text?}: "Back to Claude" on a row that waits on a step of his
+-- | that is not his to do (lanes); the optional one-line reason reaches Claude.
+passBackTodo :: forall m. MonadBridge m => Int -> String -> m (Either ApiError Json)
+passBackTodo id text = postJson ("../v1/todos/" <> show id <> "/action") (fromObject (O.fromFoldable ([ Tuple "action" (fromString "pass"), Tuple "to" (fromString "claude") ] <> (if text == "" then [] else [ Tuple "text" (fromString text) ]))))
 
 -- | POST /v1/todos/<id>/action {action: dismiss}: hide a source's row (issue, plan, ci) until its source reports something
 -- | new (to-do #255); undo (tickTodo id false) brings it back.

@@ -18,7 +18,7 @@ import Bridge.Native as Native
 import Bridge.NativeHelpers (attachMessage, cardsMessage, decodeAttachEvent, decodeNativeEvent, decodeRoadEvent, dictationMessage)
 import Data.Argonaut.Core (Json, fromBoolean, fromObject, fromString)
 import Foreign.Object as O
-import Bridge.MonadBridge (class MonadBridge, watcherPost, answerCard, decideCard, dismissTodo, phoneForget, phonePair, bridgeSettingsSave, bridgeRestart, dropImageUrl, getImageUrl, getJson, reactNote, priorityTodo, reportWrong, stepTodo, sendMessage, sendReply, sendReplyTo, seenTodo, seenTodos, tickTodo, uploadShot)
+import Bridge.MonadBridge (class MonadBridge, watcherPost, answerCard, decideCard, dismissTodo, passBackTodo, phoneForget, phonePair, bridgeSettingsSave, bridgeRestart, dropImageUrl, getImageUrl, getJson, reactNote, priorityTodo, reportWrong, stepTodo, sendMessage, sendReply, sendReplyTo, seenTodo, seenTodos, tickTodo, uploadShot)
 import Component.ShotHelpers (Shot, canSendWith, outgoing, ready, room, tooMany)
 import Utils.Pictures as Pictures
 import Web.File.File (File)
@@ -1401,6 +1401,8 @@ handleAction = case _ of
     s <- H.get
     let v = trim (fromMaybe "" (M.lookup (show id <> ":" <> show n) s.stepDrafts))
     tickStep id n done (if v == "" then Nothing else Just v)
+  PickStep id n v -> tickStep id n true (Just v)
+  PassBack id -> passBack id
   StepDraft id n v -> H.modify_ \st -> st { stepDrafts = M.insert (show id <> ":" <> show n) v st.stepDrafts }
   StepCommit id n v -> do
     H.modify_ \st -> st { stepDrafts = M.insert (show id <> ":" <> show n) v st.stepDrafts }
@@ -1694,6 +1696,24 @@ tick id done = do
         Left e -> do
           H.modify_ \st -> st { ticking = delete id st.ticking, todos = map (\t -> if t.id == id then t { done = row.done } else t) st.todos, tickError = Just { text: errorText e, at: now } }
           failed e
+
+-- | "Back to Claude" (lanes): the row's open step is not his to do. Sent with the optional reason he typed (the draft
+-- | kept under step 0); the poll then moves the row to Claude's tab. A refusal shows its reason like a tick's.
+passBack :: forall o m. MonadAff m => MonadBridge m => Int -> H.HalogenM State Action () o m Unit
+passBack id = do
+  s0 <- H.get
+  unless (elem id s0.ticking) do
+    let key = show id <> ":0"
+    H.modify_ \st -> st { ticking = cons id st.ticking, tickError = Nothing }
+    r <- passBackTodo id (trim (fromMaybe "" (M.lookup key s0.stepDrafts)))
+    now <- H.gets _.now
+    case r of
+      Right _ -> do
+        H.modify_ \st -> st { ticking = delete id st.ticking, stepDrafts = M.delete key st.stepDrafts }
+        round [ PollTodos ]
+      Left e -> do
+        H.modify_ \st -> st { ticking = delete id st.ticking, tickError = Just { text: errorText e, at: now } }
+        failed e
 
 -- | A step's checkbox (to-do #295): drawn at once, sent, put back on a refusal (with the reason). An input step goes only
 -- | with its value. The bridge answers the row as it is now: when the last step closed it, the row is done and the toast's

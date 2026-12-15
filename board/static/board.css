@@ -231,6 +231,28 @@ button.group { cursor: pointer; }
 .row.blocked { opacity: .55; }
 .row.done .title { text-decoration: line-through; color: var(--dim); }
 .ready-since { font-size: 12px; color: var(--ok); margin-top: 2px; }
+/* Lanes (docs/plans/2026-12-15-lanes-and-counts.md): the caption under the tabs, a row's owner mark, and his step on a
+   row in his lane (the step as the headline, its answers, what Claude does next, "Not yours?"). */
+.tab-caption { font-size: 12px; margin: -4px 0 8px; }
+.owner { font-size: 11px; font-weight: 600; padding: 0 7px; border-radius: 9px; border: 1px solid var(--grid); white-space: nowrap; }
+.owner-you { color: var(--kind-you); border-color: color-mix(in srgb, var(--kind-you) 45%, var(--grid)); }
+.owner-claude { color: var(--kind-claude); border-color: color-mix(in srgb, var(--kind-claude) 45%, var(--grid)); }
+.q-status.your-step-tag { color: var(--kind-you); border-color: var(--kind-you); }
+.your-step { margin: 6px 0 2px 28px; padding: 8px 10px; background: var(--panel2); border: 1px solid color-mix(in srgb, var(--kind-you) 40%, var(--grid)); border-radius: 10px; display: flex; flex-direction: column; gap: 6px; }
+.your-step-text { font-size: 15px; font-weight: 600; overflow-wrap: anywhere; }
+.your-step-text .md p { margin: 0; }
+.your-step-options { margin: 0; padding: 0; }
+.your-step-option { cursor: pointer; min-height: 32px; padding: 2px 16px; color: var(--text); border-color: var(--accent); }
+.your-step-option:hover:not(:disabled) { background: color-mix(in srgb, var(--accent) 25%, var(--panel2)); }
+.your-step-input { display: flex; gap: 8px; align-items: center; flex-wrap: wrap; }
+.your-step-input .step-input { flex: 1 1 160px; min-width: 0; }
+.your-step-then { font-size: 12px; }
+.your-step .your-step-done { align-self: flex-start; }
+.your-step-back summary { cursor: pointer; font-size: 12px; list-style: none; display: inline-block; }
+.your-step-back summary::-webkit-details-marker { display: none; }
+.your-step-back[open] summary { margin-bottom: 6px; }
+@media (pointer: coarse) { .your-step-option, .your-step .q-submit, .your-step-back .chip { min-height: 44px; } .your-step-back summary { min-height: 44px; line-height: 44px; } }
+@media (max-width: 600px) { .your-step { margin-left: 0; } }
 .closes-on { font-size: 12px; margin-top: 2px; }
 .chips { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 6px; }
 .chip { font-size: 12px; background: var(--panel2); border: 1px solid var(--grid); border-radius: 12px; padding: 2px 10px; }

@@ -150,7 +150,7 @@ export const TODO_KINDS = ["for-you", "result", "for-claude", "open"];
 // A kind stored by an older bridge (state files written before the rename): read as the current one, never accepted from a client.
 const STORED_KINDS = {"for-josh": "for-you"};
 const KIND_ALIASES = {"for-me": "for-you", "for-ai": "for-claude", "undecided": "open"};
-export const TODO_ACTIONS = ["done", "undo", "delete", "foryou", "dismiss", "block", "unblock", "order", "closes", "decide", "seen", "priority", "start", "notbefore", "image", "step"];
+export const TODO_ACTIONS = ["done", "undo", "delete", "foryou", "dismiss", "block", "unblock", "order", "closes", "decide", "seen", "priority", "start", "notbefore", "image", "step", "pass"];
 export const TODO_PRIORITIES = ["high", "normal", "low"];
 const PRIORITY_RANK = {high: 0, low: 2}; // absent or "normal": 1
 export const todoPriorityRank = t => t && Object.hasOwn(PRIORITY_RANK, t.priority) ? PRIORITY_RANK[t.priority] : 1;
@@ -258,7 +258,87 @@ export function todoActions(t) {
 // The tab a row belongs to (convention audit B1/B2; to-do #179), decided here and served as `tab`: catchUp (done, unseen),
 // done, forClaude, open (Later) or forYou. A client puts the row on that tab and keeps no rule of its own.
 export const TODO_TABS = ["forYou", "forClaude", "open", "catchUp", "done"];
-export const todoTab = t => t.done ? (t.unseen ? "catchUp" : "done") : t.kind === "for-claude" ? "forClaude" : t.kind === "open" ? "open" : "forYou";
+export const todoTab = t => { const turn = todoTurn(t); return t.done ? (t.unseen ? "catchUp" : "done") : turn === "claude" ? "forClaude" : turn === "later" ? "open" : "forYou"; };
+// Lanes (docs/plans/2026-12-15-lanes-and-counts.md, part 1): a row sits in the lane of whoever has the next move. `kind`
+// is the row's home (who owns the outcome); a step may be marked as the user's or Claude's (`stepState[i].who`), and the
+// FIRST UNTICKED step decides whose move it is. Derived here, never stored:
+//   "you"     the first unticked step is the user's, or it has no owner and the row is for-you
+//   "claude"  the first unticked step is Claude's, or it has no owner and the row is for-claude
+//   "later"   an `open` row (it keeps its tab);  null: a done row
+// So every row stored before step owners reads exactly as before. The tab, the badge and For you count, the "Your turn"
+// push, TODO READY and the queue's ready rows all read this one function.
+export const TODO_STEP_WHO = ["user", "claude"];
+export function todoTurn(t) {
+  if (!t || t.done) return null;
+  if (t.kind === "open") return "later";
+  const who = (todoOpenStep(t) || {}).who;
+  return who === "user" ? "you" : who === "claude" ? "claude" : t.kind === "for-claude" ? "claude" : "you";
+}
+// The first unticked step: {n (1-based), of, text, who?, input?, options?}, or null (no steps, or all ticked).
+export function todoOpenStep(t) {
+  const steps = (t && t.steps) || [], st = (t && t.stepState) || [];
+  const i = steps.findIndex((_, k) => !(st[k] && st[k].done));
+  if (i < 0) return null;
+  const x = st[i] || {};
+  return {n: i + 1, of: steps.length, text: steps[i], ...(TODO_STEP_WHO.includes(x.who) ? {who: x.who} : {}), ...(x.input ? {input: x.input} : {}), ...(Array.isArray(x.options) && x.options.length ? {options: x.options} : {})};
+}
+// When the move last changed hands (`turnAt`, stored by turnMoved), else when the row last became ready, else its birth:
+// so a row from before lanes has an honest age from the first minute.
+export const todoTurnAt = t => +t.turnAt || +t.readyAt || +t.created || 0;
+export const TODO_MOVES_MAX = 20;
+// After a change to row `t` whose turn was `before`: when the move changed hands, stamp turnAt, keep the last
+// TODO_MOVES_MAX moves ({to: "you"|"claude", at, by: "user"|"claude", step?}) and forget the "Your turn" push once the
+// turn has left him (the next hand-over pushes again). Answers the new turn when it changed, else "".
+function turnMoved(t, before, now, mine, step = 0) {
+  const after = todoTurn(t);
+  if (!t || t.done || after === before || !["you", "claude"].includes(after) || !["you", "claude"].includes(before)) return "";
+  t.turnAt = now;
+  t.moves = [...(t.moves || []), {to: after, at: now, by: mine ? "user" : "claude", ...(step ? {step} : {})}].slice(-TODO_MOVES_MAX);
+  if (after !== "you") delete t.pushedAt;
+  return after;
+}
+// A step's options (a user step he answers with one tap): 2 to 4 short words, each a value the tick carries.
+export const TODO_STEP_OPTIONS_MAX = 4, TODO_STEP_OPTION_MAX = 40;
+export function todoStepOptions(v, what = "options") {
+  const list = (Array.isArray(v) ? v : String(v == null ? "" : v).split("|")).map(x => String(x == null ? "" : x).replace(/\s+/g, " ").trim()).filter(Boolean);
+  if (list.length < 2 || list.length > TODO_STEP_OPTIONS_MAX) throw fail(400, what + " takes 2 to " + TODO_STEP_OPTIONS_MAX + " choices: \"Yes|No\"");
+  if (list.some(x => x.length > TODO_STEP_OPTION_MAX)) throw fail(400, what + ": a choice is at most " + TODO_STEP_OPTION_MAX + " characters");
+  if (new Set(list.map(x => x.toLowerCase())).size !== list.length) throw fail(400, what + ": two choices are the same");
+  return list;
+}
+// A step text that asks the user for something (the door rule of the plan, and the one-time pass over stored rows): it
+// starts with ask / check with / confirm with / wait for, or "get ... from", followed by the user (their name, "the
+// user", "him", "her", "them", "you"), or it starts "only when/after/if/once <the user> says".
+const esc = s => String(s).replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+const HIM = "(?:" + [...new Set([USER_NAME, USER_REF, "the user", "him", "her", "them", "you"])].map(esc).join("|") + ")";
+const ASKS_USER = [new RegExp("^(?:ask|check with|confirm with|wait for)\\s+" + HIM + "(?![\\w-])", "i"), new RegExp("^get\\b.{1,80}?\\bfrom\\s+" + HIM + "(?![\\w-])", "i"), new RegExp("^only\\s+(?:when|after|if|once)\\s+" + HIM + "\\s+(?:says?|said|agrees?|oks?|okays?|approves?|confirms?|answers?|repl(?:y|ies))(?![\\w-])", "i")];
+export const stepAsksUser = text => { const s = String(text == null ? "" : text).replace(/^[\s!]+/, ""); return ASKS_USER.some(rx => rx.test(s)); };
+// The pass over stored rows at the bridge's startup (the plan's "Today's rows"): an open for-claude or Later row's
+// unticked step with no owner that asks the user becomes his step (a yes/no question gets Yes / No), so the row changes
+// lane. Nothing else is changed, and a step that already has an owner is never touched, so a second pass changes
+// nothing. opts.dry only answers what it would do. Answers [{id, title, step, text, options?}].
+export function todosLanesPass(box, now = Date.now(), opts = {}) {
+  const out = [];
+  for (const t of box.todos) {
+    if (t.done || !["for-claude", "open"].includes(t.kind) || todoIsExternal(t) || t.source === "question" || !(t.steps && t.steps.length)) continue;
+    const st = t.steps.map((_, k) => ({...((t.stepState || [])[k] || {})}));
+    const before = todoTurn(t);
+    let hit = false;
+    for (const [k, text] of t.steps.entries()) {
+      if (st[k].done || st[k].who || !stepAsksUser(text)) continue;
+      const options = !st[k].input && /^ask\b.{0,60}?\b(?:if|whether)\b/i.test(text) ? ["Yes", "No"] : null;
+      out.push({id: t.id, title: t.title, step: k + 1, text, ...(options ? {options} : {})});
+      if (opts.dry) continue;
+      Object.assign(st[k], {who: "user", tell: true, ...(options ? {options} : {})});
+      hit = true;
+    }
+    if (!hit) continue;
+    t.stepState = st;
+    turnMoved(t, before, todoTurnAt(t) || now, false); // the age stays honest: it was his move all along
+    t.rev = ++box.last;
+  }
+  return out;
+}
 // A done row's status chip (convention audit B1; to-do #179), served as `status: {text, tone}` only where a client shows
 // one: every done question row (how it ended), and a done row of any other source while it is in Catch up. tone: ok (his
 // answer or tick), claude (Claude closed it itself), info (finished by someone else; nothing missed), miss (the rest).
@@ -283,7 +363,7 @@ export function todoStatus(t) {
 }
 // Counted on the badge and the For you header: his own ready for-you rows. Issue, plan and ci rows (they carry `ext`)
 // are his backlog, not "waiting on you now".
-export const todoWaitsOnHim = (t, waits) => !t.done && t.kind === "for-you" && !t.ext && !waits;
+export const todoWaitsOnHim = (t, waits) => !t.done && todoTurn(t) === "you" && !t.ext && !waits;
 const openCount = box => box.todos.filter(t => !t.done && t.source !== "question").length;
 export const todoIsCardQuestion = t => !!t && t.source === "question" && !!t.ask; // answered only through its card
 // The `from` fields' shapes: names a shell would read as anything but a word are refused ("-x", "..", spaces, quotes, $).
@@ -365,11 +445,16 @@ export function todoParts(b) {
     if (s.startsWith("!")) s = s.slice(1).trim();
     if (!s) continue;
     const input = obj && x.input != null ? todoStepInputLabel(x.input, "step " + (i + 1) + "'s input") : "";
+    const who = obj && x.who != null && x.who !== "" ? (String(x.who) === "you" ? "user" : String(x.who)) : "";
+    if (who && !TODO_STEP_WHO.includes(who)) throw fail(400, "step " + (i + 1) + "'s who is user or claude");
+    const options = obj && x.options != null ? todoStepOptions(x.options, "step " + (i + 1) + "'s options") : null;
+    if (options && who !== "user") throw fail(400, "step " + (i + 1) + ": options are for a step the user answers (who: \"user\")");
+    if (options && input) throw fail(400, "step " + (i + 1) + ": options or an input, not both");
     steps.push(s);
-    meta.push({...(told || input ? {tell: true} : {}), ...(input ? {input} : {})});
+    meta.push({...(who ? {who} : {}), ...(told || input || who === "user" ? {tell: true} : {}), ...(input ? {input} : {}), ...(options ? {options} : {})}); // a user step is always a tell step: his tick reaches Claude
   }
   if (!why && !steps.length && !doneWhen) return null;
-  return {...(why ? {why} : {}), ...(steps.length ? {steps} : {}), ...(doneWhen ? {doneWhen} : {}), ...(meta.some(m => m.tell) ? {stepMeta: meta} : {})};
+  return {...(why ? {why} : {}), ...(steps.length ? {steps} : {}), ...(doneWhen ? {doneWhen} : {}), ...(meta.some(m => m.tell || m.who) ? {stepMeta: meta} : {})};
 }
 // Step checkboxes (to-do #295). A row with steps keeps `stepState`, a list beside `steps` (same order; a missing entry is
 // an unticked plain step): {tell?: true, input?: "<label>", value?: "<text>", done?: true, by?: "user"|"claude", at?: ms}.
@@ -387,7 +472,7 @@ export function todoParts(b) {
 export const todoStepTickable = t => !!t && !todoIsExternal(t) && t.source !== "question" && t.kind !== "result";
 export const todoStepState = t => (t.steps || []).map((_, i) => {
   const x = (t.stepState || [])[i] || {};
-  return {done: !!x.done, tell: !!x.tell, ...(x.input ? {input: x.input} : {}), ...(x.done && x.value ? {value: x.value} : {}), ...(x.done && x.by ? {by: x.by} : {}), ...(x.done && x.at ? {at: x.at} : {})};
+  return {done: !!x.done, tell: !!x.tell, ...(TODO_STEP_WHO.includes(x.who) ? {who: x.who} : {}), ...(Array.isArray(x.options) && x.options.length ? {options: x.options} : {}), ...(x.back ? {back: true} : {}), ...(x.input ? {input: x.input} : {}), ...(x.done && x.value ? {value: x.value} : {}), ...(x.done && x.by ? {by: x.by} : {}), ...(x.done && x.at ? {at: x.at} : {})};
 });
 // The detail text the parts make (stored as `detail` beside them).
 export const todoPartsText = p => [p.why ? "Why: " + p.why : "", p.steps && p.steps.length ? "Steps:\n" + p.steps.map((s, i) => (i + 1) + ". " + s).join("\n") : "", p.doneWhen ? "Done when: " + p.doneWhen : ""].filter(Boolean).join("\n\n");
@@ -554,7 +639,18 @@ export function todoBranchChange(from, changes) {
 // or nothing (every wait goes), order body.order (0 or null clears it). Answers {todo (null after delete), changed}. Throws {code: 404} for an unknown id.
 // mine (default true: the store's own callers): the server's answer to "was this his own tap" (board or app); a hand tick
 // that is not his (the CLI) leaves the row unseen with doneBy "claude" (Catch up).
+// The answer also carries `turned` ("you" | "claude") when the action changed whose move the row is (a step ticked, a
+// row passed): the server then pushes "Your turn" or wakes Claude with TODO READY.
 export function todosAct(box, id, action, now = Date.now(), body = {}, findAgent = () => null, findChange = () => null, mine = true) {
+  const row = box.todos.find(t => t.id === Math.floor(+id)), before = row ? todoTurn(row) : null;
+  const r = todosActOne(box, id, action, now, body, findAgent, findChange, mine);
+  if (r && r.changed && row && box.todos.includes(row)) {
+    const turned = turnMoved(row, before, now, mine, r.step ? r.step.n : r.passed ? r.passed.n : 0);
+    if (turned) r.turned = turned;
+  }
+  return r;
+}
+function todosActOne(box, id, action, now, body, findAgent, findChange, mine) {
   if (!TODO_ACTIONS.includes(action)) throw fail(400, "action is " + TODO_ACTIONS.join(", "));
   const n = Math.floor(+id), i = box.todos.findIndex(t => t.id === n);
   if (i < 0) throw fail(404, "no to-do #" + id);
@@ -599,6 +695,7 @@ export function todosAct(box, id, action, now = Date.now(), body = {}, findAgent
   }
   if (action === "delete") { box.todos.splice(i, 1); box.last++; return {todo: null, changed: true}; }
   if (action === "step") return stepSet(box, t, now, body, findAgent, findChange, mine);
+  if (action === "pass") return passSet(box, t, now, body, mine);
   if (action === "block") { // body.waitsOn and/or body.closesOn (#2012: --todo-block --closes-on)
     if (t.done) throw fail(400, "#" + t.id + " is done; mark it not done first");
     const hasCloses = body && body.closesOn != null;
@@ -676,9 +773,11 @@ function stepSet(box, t, now, body, findAgent, findChange, mine) {
   const done = !(body && body.done === false);
   const st = steps.map((_, k) => ({...((t.stepState || [])[k] || {})}));
   const x = st[n - 1], info = {n, of: steps.length, text: steps[n - 1], tell: !!x.tell, done, closed: false};
-  const value = done && x.input ? todoStepValue(body && body.value) : "";
+  const pick = done && x.options ? x.options.find(o => o.toLowerCase() === String(body && body.value != null ? body.value : "").replace(/\s+/g, " ").trim().toLowerCase()) : "";
+  if (done && x.options && !pick) throw fail(400, "step " + n + " of #" + t.id + " is answered with one of: " + x.options.join(", ") + " (--todo-step " + t.id + " " + n + " --value \"" + x.options[0] + "\")");
+  const value = pick || (done && x.input ? todoStepValue(body && body.value) : "");
   if (done && x.input && !value) throw fail(400, "step " + n + " of #" + t.id + " asks for " + x.input + ": enter it to tick the step (--todo-step " + t.id + " " + n + " --value \"...\")");
-  if (!!x.done === done && (!done || !x.input || x.value === value)) return {todo: t, changed: false, step: info};
+  if (!!x.done === done && (!done || !(x.input || x.options) || x.value === value)) return {todo: t, changed: false, step: info};
   if (value) info.value = value;
   if (done) {
     const last = !t.done && st.every((y, k) => k === n - 1 || y.done);
@@ -695,6 +794,53 @@ function stepSet(box, t, now, body, findAgent, findChange, mine) {
   if (t.done) { delete t.closedByStep; todosAct(box, t.id, "undo", now, {}, findAgent, findChange, mine); return {todo: t, changed: true, step: info}; } // the row opens again
   t.rev = ++box.last;
   return {todo: t, changed: true, step: info};
+}
+// The action `pass` (lanes): hand the row's next move over.
+//   {to: "user", step: "<what he must do or answer>", options?, input?}: Claude (this Mac's CLI, --todo-pass) puts a
+//     user step before the first unticked step, so the row moves to his lane; his tick, value or pick sends it back.
+//   {to: "claude", text?}: his own tap ("Back to Claude", with an optional one-line reason) on a for-claude row whose
+//     open step is his: the step becomes Claude's again (marked `back`), and the reason reaches Claude.
+// The answer's `passed` {n, of, text, to, note?} is what the server tells the other side.
+function passSet(box, t, now, body, mine) {
+  const to = String((body && body.to) || "");
+  if (t.done) throw fail(400, "#" + t.id + " is done; mark it not done first");
+  if (!todoStepTickable(t)) throw fail(400, "#" + t.id + " is a " + (t.source || t.kind) + " row: it is not passed");
+  if (to === "claude") {
+    if (!mine) throw fail(403, "#" + t.id + ": only the user's own tap sends a row back to Claude; to hand it to Claude from here, tick the step (--todo-step)");
+    if (t.kind !== "for-claude") throw fail(400, "#" + t.id + " is not Claude's row: only a for-claude row goes back to Claude");
+    const s = todoOpenStep(t);
+    if (!s || s.who !== "user") throw fail(400, "#" + t.id + " is not waiting on you");
+    const note = partText(body && body.text, "the reason").replace(/\s+/g, " ").slice(0, 300);
+    const st = t.steps.map((_, k) => ({...((t.stepState || [])[k] || {})}));
+    const x = st[s.n - 1];
+    x.who = "claude"; x.back = true; delete x.options; delete x.input; delete x.tell;
+    if (note) x.backNote = note; else delete x.backNote;
+    t.stepState = st;
+    t.rev = ++box.last;
+    return {todo: t, changed: true, passed: {n: s.n, of: s.of, text: s.text, to: "claude", ...(note ? {note} : {})}};
+  }
+  if (to !== "user" && to !== "you") throw fail(400, "pass takes to: \"user\" (with the step he must do or answer) or to: \"claude\"");
+  if (mine) throw fail(403, "#" + t.id + ": a row is handed to the user by Claude (--todo-pass), never by a tap");
+  const text = partText(body && body.step, "the step").replace(/^!\s*/, "");
+  if (!text) throw fail(400, "pass needs the step: what he must do or answer (--todo-pass " + t.id + " \"Do you use the note model on this Mac?\")");
+  const options = body.options != null ? todoStepOptions(body.options) : null;
+  const input = body.input != null ? todoStepInputLabel(body.input, "the step's input") : "";
+  if (options && input) throw fail(400, "options or an input, not both");
+  if (!t.steps && !t.why && !t.doneWhen && todoRunOn(t.detail)) { const p = todoSplitDetail(t.detail); if (p) { const {stepMeta, ...q} = p; Object.assign(t, q); } }
+  const steps = [...(t.steps || [])];
+  if (steps.length >= TODO_STEPS_MAX) throw fail(400, "#" + t.id + " already has " + TODO_STEPS_MAX + " steps");
+  const st = steps.map((_, k) => ({...((t.stepState || [])[k] || {})}));
+  const open = todoOpenStep(t), at = open ? open.n - 1 : steps.length;
+  if (open && open.who === "user" && open.text === text) return {todo: t, changed: false}; // a retry
+  const hadParts = !!(t.steps || t.why || t.doneWhen);
+  steps.splice(at, 0, text);
+  st.splice(at, 0, {who: "user", tell: true, ...(options ? {options} : {}), ...(input ? {input} : {})});
+  if (!hadParts && t.detail) t.why = clip(t.detail.replace(/\s+/g, " ").trim(), TODO_PART_MAX); // a plain detail becomes the row's why, so nothing he could read is lost
+  t.steps = steps; t.stepState = st;
+  if (t.closedByStep) delete t.closedByStep;
+  t.detail = clip(todoPartsText(t), TODO_DETAIL_MAX);
+  t.rev = ++box.last;
+  return {todo: t, changed: true, passed: {n: at + 1, of: steps.length, text, to: "user"}};
 }
 // Whether a row is started: a worker is on it (work with no st, or waiting on its merge or on his answer).
 export const todoStarted = t => !!t && !t.done && !!t.work && WORK_STARTED.includes(t.work.st || "");
@@ -893,10 +1039,20 @@ export function todosView(box, since, opts = {}) {
     return d;
   };
   const serve = t => {
-    const {blockedBy, blk, readyAt, pushedAt, closesOn, work, links, ended, notBefore, dismissSig, event, stepState, closedByStep, ...r} = t;
+    const {blockedBy, blk, readyAt, pushedAt, closesOn, work, links, ended, notBefore, dismissSig, event, stepState, closedByStep, turnAt, moves, ...r} = t;
     if (!r.steps && !r.why && !r.doneWhen && todoRunOn(r.detail)) { const p = todoSplitDetail(r.detail); if (p) { const {stepMeta, ...q} = p; Object.assign(r, q); } } // to-do #283: an old run-on row reads structured
     if (r.steps && r.steps.length) { r.stepState = todoStepState({steps: r.steps, stepState}); if (todoStepTickable(t)) r.stepTicks = true; } // to-do #295
     if (t.done) return r;
+    { // lanes: whose move it is, since when, his step when the move is his by a step, and how it changed hands
+      const turn = todoTurn(t), s = todoOpenStep(t);
+      if (turn) r.turn = turn;
+      r.turnAt = todoTurnAt(t);
+      if (turn === "you" && s && s.who === "user") {
+        const st = stepState || [], then = (t.steps || []).filter((_, k) => k >= s.n && !(st[k] && st[k].done) && !(st[k] && st[k].who === "user"));
+        r.yourStep = {n: s.n, of: s.of, text: s.text, ...(s.input ? {input: s.input} : {}), ...(s.options ? {options: s.options} : {}), ...(then.length ? {then} : {}), ...(t.kind === "for-claude" ? {back: true} : {})};
+      }
+      if (moves && moves.length) r.moves = moves.map(m => ({to: m.to, at: m.at, by: m.by, ...(m.step ? {step: m.step} : {})}));
+    }
     if (todoNotYet(t, now)) r.notBefore = +notBefore;
     if (links && links.length) r.links = links.map(l => ({change: l.change, label: l.label || l.change}));
     if (ended) r.ended = {change: ended.change, label: ended.label || ended.change, state: ended.state};

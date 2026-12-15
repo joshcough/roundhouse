@@ -41,12 +41,12 @@ test("the brief templates are generated from the schema (no drift)", () => {
   const t = reportTemplate();
   for (const f of REPORT_FIELDS) assert.ok(t.includes(JSON.stringify(f.name)));
   const files = [new URL("../docs/one-ai-brief.md", import.meta.url).pathname,
-    (process.env.CLAUDE_SKILLS_DIR || new URL("../../claude-skills", import.meta.url).pathname) + "/skills/coordinator/SKILL.md"];
+    new URL("../claude/skills/coordinator/SKILL.md", import.meta.url).pathname];
   let checked = 0;
   for (const f of files) {
-    if (!existsSync(f)) { if (f.endsWith("one-ai-brief.md")) assert.fail(f + " missing"); continue; }
+    if (!existsSync(f)) assert.fail(f + " missing");
     assert.ok(readFileSync(f, "utf8").includes(t), f + " has a report template that differs from tools/report-result.mjs --result-template");
     checked++;
   }
-  assert.ok(checked >= 1);
+  assert.equal(checked, 2);
 });

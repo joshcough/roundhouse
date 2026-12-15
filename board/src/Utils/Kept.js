@@ -160,7 +160,7 @@ const store = () => { try { return globalThis.indexedDB ? idbStore() : null; } c
 export const openImpl = (onError, onSuccess) => {
   let alive = true;
   const done = v => { if (alive) { alive = false; onSuccess(v); } };
-  const guard = setTimeout(() => done({}), 4000); // storage that never answers: the board loads everything
+  const guard = setTimeout(() => done({}), 1500); // storage that does not answer: the board loads everything, as before
   bridgeKey().then(async bridge => {
     one = createKept({store: bridge ? store() : null, bridge});
     const out = await one.open();

@@ -4216,7 +4216,7 @@ const server = http.createServer(async (req, res) => {
   if (url.pathname === "/v1/todos") { // the To-do panel (#1856): GET ?since=last from the apps; POST {title, detail? or why?/steps?/doneWhen?, kind?, app?, note?, from?, noDetail?} only from a process on this Mac (--todo-add)
     if (req.method === "GET") {
       const whole = since => { const v = todosView(todosSettled(null), since, {changes: changesHint.rows ? changesCached() : null}); if (changesHintOn()) v.changes = changesHint.last; return v; };
-      if (url.searchParams.has("cur")) { const box = todosSettled(null); return json(res, 200, boardDeltas.answer("todos", "", url.searchParams.get("cur"), () => whole(null), box.last + "|" + (changesHintOn() ? changesHint.last : "") + "|" + Math.floor(Date.now() / 20000))); } // to-do #766: only what changed (bridge/delta.mjs); made again when the list moved, and every 20 s for what the clock moves
+      if (url.searchParams.has("cur")) { const box = todosSettled(null); return json(res, 200, boardDeltas.answer("todos", "", url.searchParams.get("cur"), () => whole(null), box.last + "|" + changesHint.last + "|" + changesHintOn() + "|" + Math.floor(Date.now() / 20000))); } // to-do #766: only what changed (bridge/delta.mjs); made again when the list moved, and every 20 s for what the clock moves
       return json(res, 200, whole(url.searchParams.get("since")));
     } // the Changes hint (#1977): only while rows exist, or the filters hide some (#1998)
     if (req.method === "POST") {

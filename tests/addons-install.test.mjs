@@ -93,13 +93,16 @@ test("one job at a time; cancel kills the whole process group and frees the heav
 });
 
 test("a failed install says why: the script's own error line, or its last line and exit code; no output for too long ends it", async t => {
-  const x = await mk(t, {quietMs: 400, killAfterMs: 200});
+  // the two that fail by themselves run with the usual quiet limit: on a loaded Mac a script can take longer than a
+  // short one just to start, and would be ended for its silence instead
+  let x = await mk(t, {killAfterMs: 200});
   x.mode("fail"); x.jobs.start("echo", "install"); await x.ended();
   assert.deepEqual([x.echo().last.status, x.echo().last.error, x.echo().last.log, x.echo().state], ["error", "boom: the download broke (exit 3)", ["starting", "boom: the download broke"], "not-installed"]);
   assert.deepEqual(x.events.slice(-2).map(e => e.text || e.state), ["boom: the download broke (exit 3)", "failed"]);
   x.mode("error"); x.jobs.start("echo", "install"); await until(() => x.echo().last.error === "no network" && !x.jobs.running());
+  x = await mk(t, {quietMs: 400, killAfterMs: 200});
   x.mode("silent"); x.jobs.start("echo", "install");
-  await until(() => /no output for 1 minute: stopped/.test(x.echo().last.error || "") && !x.jobs.running());
+  await until(() => /no output for 1 minute: stopped/.test((x.echo().last || {}).error || "") && !x.jobs.running());
   const pid = +readFileSync(path.join(x.dataDir, "pid"), "utf8");
   await until(() => !alive(pid));
 });

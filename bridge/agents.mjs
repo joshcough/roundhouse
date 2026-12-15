@@ -261,7 +261,7 @@ export function agentsLoad(file) {
     const j = JSON.parse(fs.readFileSync(file, "utf8"));
     if (j && Array.isArray(j.agents)) {
       for (const a of j.agents) if (finished(a) && !a.finishedAt) a.finishedAt = finishTime(a); // backfill (#1644)
-      return {last: +j.last || 0, agents: j.agents, young: Array.isArray(j.young) ? j.young : [], spawns: Array.isArray(j.spawns) ? j.spawns : [], made: Array.isArray(j.made) ? j.made : [], archived: +j.archived || 0, ...(j.sessions && typeof j.sessions === "object" && !Array.isArray(j.sessions) ? {sessions: j.sessions} : {}), ...(j.ownerEnded && typeof j.ownerEnded === "object" && !Array.isArray(j.ownerEnded) ? {ownerEnded: j.ownerEnded} : {}), ...(j.jobsEnded && typeof j.jobsEnded === "object" && !Array.isArray(j.jobsEnded) ? {jobsEnded: j.jobsEnded} : {})};
+      return {last: +j.last || 0, agents: j.agents, young: Array.isArray(j.young) ? j.young : [], spawns: Array.isArray(j.spawns) ? j.spawns : [], made: Array.isArray(j.made) ? j.made : [], archived: +j.archived || 0, ...(j.sessions && typeof j.sessions === "object" && !Array.isArray(j.sessions) ? {sessions: j.sessions} : {}), ...(j.ownerEnded && typeof j.ownerEnded === "object" && !Array.isArray(j.ownerEnded) ? {ownerEnded: j.ownerEnded} : {}), ...(j.jobsEnded && typeof j.jobsEnded === "object" && !Array.isArray(j.jobsEnded) ? {jobsEnded: j.jobsEnded} : {}), ...(Array.isArray(j.calls) ? {calls: j.calls} : {})};
     }
   } catch (err) { /* none yet */ }
   return {last: 0, agents: [], young: [], spawns: [], made: [], archived: 0};
@@ -314,7 +314,7 @@ function jobsEndedAdd(box, pairs) {
   return true;
 }
 const jobEndedBefore = (box, id) => !!(box.jobsEnded && Object.hasOwn(box.jobsEnded, id));
-const ensure = box => { box.young = box.young || []; box.spawns = box.spawns || []; box.made = box.made || []; return box; };
+const ensure = box => { box.young = box.young || []; box.spawns = box.spawns || []; box.made = box.made || []; box.calls = box.calls || []; return box; };
 
 // Running, waiting and paused first (the newest start first), then the finished ones, the newest finish first (#1644).
 const live = a => a.state === "running" || a.state === "waiting" || a.state === "paused" || a.state === "queued";
@@ -539,10 +539,10 @@ export function agentsApply(box, body, now = Date.now()) {
   if (!body || typeof body !== "object") throw new AgentError("an agent event needs a JSON object");
   const event = body.event == null ? "upsert" : String(body.event);
   const wantsPlace = (event === "step" || event === "steps") && !body.id && body.worktree != null;
-  const bySelf = (event === "step" || event === "steps") && !body.id && ID_RE.test(String(body.agentId || "")) ? selfRow(box, String(body.agentId)) : null; // --self: the calling agent's own row first (to-do #439)
-  let byPlace = bySelf || (wantsPlace ? placeRow(box, body.worktree) : null); // a worker ticks from its worktree (to-do #301)
-  if (wantsPlace && !byPlace && event === "step") byPlace = hookTickRow(box, Number(body.n), body.undo === true, now); // the hook already ticked it for this very command (to-do #400)
-  if (wantsPlace && !byPlace && event === "step") throw new AgentError((body.agentId ? "no live row for agent " + String(body.agentId).slice(0, 64) + " and " : "") + "no live agent row has the worktree " + String(body.worktree).slice(0, 200) + " (from a worker: the hook ticks it by agent; else pass the row id: --agent-step <id> " + String(body.n).slice(0, 4) + ")", 404);
+  if ((event === "step" || event === "steps") && !body.id && body.self === true) throw new AgentError("--self is resolved first (agentsSelf): this event needs the row id it answered");
+  let byPlace = wantsPlace ? placeRow(box, body.worktree) : null; // a worker ticks from its worktree (to-do #301)
+  if (wantsPlace && !byPlace && event === "step") byPlace = callRow(box, body, now); // no row has that folder: the one agent whose own hook reported this very call (to-do #400; by session, used once: to-do #737)
+  if (wantsPlace && !byPlace && event === "step") throw new AgentError("no live agent row has the worktree " + String(body.worktree).slice(0, 200) + " (from a worker: --agent-step --self " + String(body.n).slice(0, 4) + "; else pass the row id: --agent-step <id> " + String(body.n).slice(0, 4) + ")", 404);
   const id = byPlace ? byPlace.id : cleanId(body.id);
   if (!id && wantsPlace) throw new AgentError("no live agent row has the worktree " + String(body.worktree).slice(0, 200), 404);
   if (!id) throw new AgentError("an agent event needs an id");
@@ -726,9 +726,78 @@ function placeRow(box, dir) {
 // A worker's own Bash, from the hook's activity event (to-do #400): `place` {worktree, branch?} from a `git worktree
 // add` (the row's place when it has none, else one more path for placeRow) and `step` {n, undo?, path?} from its own
 // --agent-step: the hook knows the agent, so its row is ticked whatever path it named, unless that path is another live
-// row's worktree (then the CLI's own request decides). The tick is remembered (hookTick) so the CLI's request for the
-// same step finds this row even when its path matches none. Answers whether the row changed.
+// row's worktree (then the CLI's own request decides; never for --self, which names no path). Answers whether the row
+// or the calls changed.
+// The calls (to-do #737): a worker's Bash has no agent id of its own, but the hook that ran just before it has. Each
+// --agent-step / --agent-steps the hook sees in a worker's Bash is noted here {agentId, session, kind, n, undo, at}, and
+// the CLI's own request (which knows only its session) is matched to it: one agent made that call -> its row, and the
+// note is used up; none -> refused; several -> never a guess (agentsSelf). Kept AGENT_HOOK_TICK_MS (a tick at the end of a
+// long command); a steps list, which the hook cannot apply itself, only AGENT_CALL_STEPS_MS.
 export const AGENT_HOOK_TICK_MS = 2 * 60 * 1000;
+export const AGENT_CALL_STEPS_MS = 20 * 1000;
+const AGENT_CALLS_MAX = 60;
+const callLife = c => c.kind === "steps" ? AGENT_CALL_STEPS_MS : AGENT_HOOK_TICK_MS;
+const sameCall = (c, x) => c.kind === x.kind && (c.kind === "steps" || (c.n === x.n && !!c.undo === !!x.undo));
+function callNote(box, c, now) {
+  if (!ID_RE.test(c.agentId) || !ID_RE.test(c.session)) return false;
+  box.calls = (box.calls || []).filter(x => now - x.at < callLife(x) && now >= x.at && !(x.agentId === c.agentId && sameCall(x, c)));
+  box.calls.push({...c, at: now});
+  box.calls = box.calls.slice(-AGENT_CALLS_MAX);
+  return true;
+}
+// The noted calls a CLI request could be: same session, same call, still fresh. One per agent.
+function callsFor(box, body, now) {
+  const session = String(body.session == null ? "" : body.session);
+  if (!ID_RE.test(session)) return [];
+  const want = {kind: body.event === "steps" ? "steps" : "step", n: Number(body.n), undo: body.undo === true};
+  return (box.calls || []).filter(c => c.session === session && sameCall(c, want) && now - c.at < callLife(c) && now >= c.at);
+}
+const callUse = (box, c) => { box.calls = (box.calls || []).filter(x => x !== c); };
+// A path that no row has (--agent-step . 2 from a folder outside every worktree): the one agent whose hook noted this call.
+function callRow(box, body, now) {
+  const cs = callsFor(box, body, now);
+  if (cs.length !== 1) return null;
+  const row = selfRow(box, cs[0].agentId);
+  if (row) callUse(box, cs[0]);
+  return row;
+}
+// --self (to-do #737): the row of the agent that runs this command, or a refusal. Never a guess: not the folder (a
+// worker's cwd is its session's), not the row the hook ticked last (that ticked another worker's steps on 2026-12-15).
+//   an agent id from the environment (Claude Code sets none today)   -> that agent's live row
+//   one agent's hook noted this call in this session                 -> its live row (the note is used up)
+//   several did (two workers ticking the same step at once)          -> {note}: nothing to change when each of their rows
+//                                                                       already shows the step as asked (the hook ticked
+//                                                                       them); else refused
+//   none                                                             -> refused
+// Answers {id} (the row to apply the event to) or {note} (say it, change nothing). Throws AgentError to refuse.
+export function agentsSelf(box, body, now = Date.now()) {
+  ensure(box);
+  const event = String(body && body.event), n = Number(body && body.n), undo = !!(body && body.undo === true);
+  if (event !== "step" && event !== "steps") throw new AgentError("--self goes with --agent-step and --agent-steps only");
+  const again = event === "step" ? "--agent-step <id> " + String(body.n).slice(0, 4) + (undo ? " --undo" : "") : "--agent-steps <id> \"<step>\"...";
+  const env = body.agentId == null ? "" : String(body.agentId);
+  if (env) {
+    const row = ID_RE.test(env) ? selfRow(box, env) : null;
+    if (!row) throw new AgentError("--self: no live row for agent " + env.slice(0, 64) + "; nothing was changed", 404);
+    return {id: row.id};
+  }
+  if (!ID_RE.test(String(body.session == null ? "" : body.session))) throw new AgentError("--self works only in a worker's own Bash (no CLAUDE_CODE_SESSION_ID here); nothing was changed. Pass the row id: " + again, 409);
+  const cs = callsFor(box, body, now);
+  if (!cs.length) throw new AgentError("--self cannot tell which agent is calling: the hook noted no such call by a worker of this session, so nothing was changed (never a guess). Only a worker's own Bash can use --self, as a plain command (node <path>/bridge.mjs " + (event === "step" ? "--agent-step --self " + String(body.n).slice(0, 4) : "--agent-steps --self ...") + "). Run it once more; if it is refused again, skip it and say so in your report (or pass the row id: " + again + ")", 409);
+  if (cs.length === 1) {
+    const row = selfRow(box, cs[0].agentId);
+    callUse(box, cs[0]);
+    if (!row) throw new AgentError("--self: no live row for agent " + cs[0].agentId + " (its row is finished or was never listed); nothing was changed", 404);
+    return {id: row.id};
+  }
+  const rows = cs.map(c => selfRow(box, c.agentId));
+  const asAsked = a => !!(a && a.steps && n >= 1 && n <= a.steps.length && !!a.steps[n - 1].at === !undo);
+  if (event === "step" && rows.every(asAsked)) {
+    callUse(box, cs.slice().sort((p, q) => p.at - q.at)[0]); // one of them was this request
+    return {note: "step " + n + (undo ? " is unticked" : " is ticked") + " on your row (" + cs.length + " workers made this call at the same moment; the hook already did each one's own)"};
+  }
+  throw new AgentError("--self cannot tell which agent is calling: " + cs.length + " workers of this session made this same call at the same moment, so nothing was changed (never a guess). Run it again in a few seconds", 409);
+}
 function actPlaceStep(box, a, ev, now) {
   let changed = false;
   const pl = ev.place && typeof ev.place === "object" ? ev.place : null;
@@ -739,29 +808,26 @@ function actPlaceStep(box, a, ev, now) {
   }
   const st = ev.step && typeof ev.step === "object" ? ev.step : null;
   const n = st ? Number(st.n) : 0;
-  if (st && Number.isInteger(n) && n >= 1 && !a.task) {
-    const p = cleanWt(st.path), other = p ? placeRow(box, p) : null;
+  const me = String(ev.agentId == null ? "" : ev.agentId), session = ID_RE.test(String(ev.session || "")) ? String(ev.session) : String(a.session || "");
+  if (st && Number.isInteger(n) && n >= 1 && n <= STEPS_MAX && !a.task) {
+    const self = st.self === true; // --self names no path: the cwd it ran in says nothing about whose row it is
+    const p = cleanWt(st.path), other = !self && p ? placeRow(box, p) : null;
     if (!(other && other !== a && other.id !== a.id) && a.steps && n <= a.steps.length) {
       const s = a.steps[n - 1];
       if (st.undo === true) { if (s.at) { delete s.at; changed = true; } } else if (!s.at) { s.at = now; changed = true; }
-      a.hookTick = {n, at: now, ...(st.undo === true ? {undo: true} : {})};
-      if (p && !(a.worktree && under(p, a.worktree.replace(/\/+$/, ""))) && linkedWorktree(p)) changed = addAlt(a, p) || changed; // learned: the CLI's own request will match too (only a linked worktree's top: never a cwd like ~/dev)
+      if (!self && p && !(a.worktree && under(p, a.worktree.replace(/\/+$/, ""))) && linkedWorktree(p)) changed = addAlt(a, p) || changed; // learned: the CLI's own request will match too (only a linked worktree's top: never a cwd like ~/dev)
       a.lastAt = Math.max(+a.lastAt || 0, now); delete a.quietAt;
     }
+    changed = callNote(box, {agentId: me, session, kind: "step", n, ...(st.undo === true ? {undo: true} : {})}, now) || changed;
   }
+  if (ev.stepsSelf === true && !a.task) changed = callNote(box, {agentId: me, session, kind: "steps"}, now) || changed; // --agent-steps --self: only who calls (the CLI sends the list)
   return changed;
 }
-// The live row of Claude agent `agentId` (to-do #439: --agent-step --self, read from the transcripts by the CLI): its
+// The live row of Claude agent `agentId` (--self: agentsSelf): its
 // automatic row or the hand-made row that took it (aka). Never a job row. null for none.
 function selfRow(box, agentId) {
   const a = autoFind(box, agentId) || box.agents.find(x => x.id === agentId);
   return a && !a.task && sameRun(a) ? handFind(box, a.id) || a : null;
-}
-// The row the hook just ticked step n on (hookTick within AGENT_HOOK_TICK_MS): the one the CLI's request means when its
-// path matches no row. null when none, or when two rows could be it.
-function hookTickRow(box, n, undo, now) {
-  const rows = [...box.agents, ...box.young].filter(a => a.hookTick && a.hookTick.n === n && !!a.hookTick.undo === !!undo && now - (+a.hookTick.at || 0) < AGENT_HOOK_TICK_MS);
-  return rows.length === 1 ? handFind(box, rows[0].id) || rows[0] : null;
 }
 // The row a to-do wait names (#1953): by `aka` (the Claude agent id a hand-made row took) or its own id, listed or young.
 // Reads only: nothing moves, nothing is listed.
@@ -1005,15 +1071,27 @@ function autoEvent(box, ev, now) {
     while (box.young.length > AGENTS_YOUNG_MAX) box.young.shift();
     return row;
   };
-  const fromSpawn = (row, s) => {
+  // The spawn's note on its agent's row. Exact (the default): the note is this agent's for sure (its tool use id, or the
+  // only note it could be). A guess (to-do #737: a start with two notes it could be; only the launch result or the
+  // agent's own tool call names the spawn): the label, model and brief for the screen until the exact one replaces them,
+  // never its steps, to-dos or place (a row ran with another worker's steps), and the note stays free for its agent.
+  const fromSpawn = (row, s, guess = false) => {
     if (!s) return;
-    s.claimedBy = agentId; row.toolUseId = s.toolUseId;
-    const own = row.auto && !row.touched; // a hand-made (linked) or touched row keeps what it was given
+    const moved = !guess && (row.spawnGuess || (row.toolUseId && row.toolUseId !== s.toolUseId)); // it showed another spawn's note until now
+    if (guess) { if (row.toolUseId || row.spawnGuess) return; row.spawnGuess = s.toolUseId; }
+    else {
+      if (moved) for (const x of box.spawns) if (x !== s && x.claimedBy === agentId) delete x.claimedBy;
+      if (moved && row.steps && row.steps.every(x => !x.at) && !row.touched) delete row.steps; // the other note's list, never ticked
+      if (moved && !row.touched) delete row.todoIds;
+      delete row.spawnGuess; s.claimedBy = agentId; row.toolUseId = s.toolUseId;
+    }
+    const own = (row.auto && !row.touched) || !!moved; // a hand-made (linked) or touched row keeps what it was given
     if (s.label && row.auto && !row.handLabel) row.label = s.label;
     if (s.model && !row.resolved && (own || !row.model)) row.model = s.model;
     if (s.brief && (own || !row.brief)) row.brief = s.brief;
     if (s.parent) row.parent = s.parent;
     if (!row.session) row.session = s.session;
+    if (guess) return;
     if (s.place && s.place.alts) for (const p of s.place.alts) addAlt(row, p); // every path the brief's Worktree line named (to-do #400)
     if (s.place) setPlace(row, s.place); // never over a place set by hand, nor after --worktree none (placeOff)
     if (s.todos && !row.todoIds) row.todoIds = s.todos; // the to-do rows it works on: server.mjs marks them started
@@ -1027,7 +1105,9 @@ function autoEvent(box, ev, now) {
       if (!a) return {changed: false};
       if (session) a.session = session;
       const app = cleanId(ev.app); if (app) a.app = app;
-      fromSpawn(a, box.spawns.filter(s => !s.claimedBy && s.session === session && s.agentType === (agentType || "general-purpose") && now - s.at < AGENT_SPAWN_MS).sort((p, q) => p.at - q.at)[0]);
+      const exact = ID_RE.test(String(ev.toolUseId || "")) ? box.spawns.find(s => s.toolUseId === String(ev.toolUseId) && (!s.claimedBy || s.claimedBy === agentId)) : null;
+      const notes = exact ? [exact] : box.spawns.filter(s => !s.claimedBy && s.session === session && s.agentType === (agentType || "general-purpose") && now - s.at < AGENT_SPAWN_MS).sort((p, q) => p.at - q.at);
+      fromSpawn(a, notes[0], notes.length > 1); // two it could be: a guess for the screen only
     }
     a.turns = (+a.turns || 0) + 1;
     // a finished row is never reopened by a SubagentStart alone (to-do #187: a TaskStop after --agent-done sent one, and the
@@ -1081,7 +1161,9 @@ function autoEvent(box, ev, now) {
     return touch(a);
   }
   if (event === "activity") {
-    const learned = actPlaceStep(box, a, ev, now); // its own `git worktree add` and --agent-step (to-do #400)
+    const mine = ID_RE.test(String(ev.toolUseId || "")) && a.toolUseId !== String(ev.toolUseId) && (a.auto || a.aka) ? box.spawns.find(s => s.toolUseId === String(ev.toolUseId) && (!s.claimedBy || s.claimedBy === agentId)) : null;
+    if (mine) fromSpawn(a, mine); // the hook read which spawn made this agent (to-do #737): the row takes that note, whatever its start took
+    const learned = actPlaceStep(box, a, ev, now) || !!mine; // its own `git worktree add` and --agent-step (to-do #400)
     const what = cleanText(ev.what, 300, true) || "Working";
     const revive = a.state === "waiting" || (finished(a) && a.stateBy !== "hand" && a.stateBy !== "board");
     const ciNew = ev.ci === true && !a.ciAt; // the hook saw a push, a PR or a CI wait (to-do #324): the steps-done line names it
@@ -1660,7 +1742,7 @@ function waitOf(box, a, seen = new Set()) {
 }
 const shown = (a, now = Date.now(), box = null) => {
   const v = {...a};
-  for (const k of ["hb", "bg", "resolved", "stopBy", "act", "statusAt", "toolUseId", "session", "handReport", "stateBy", "unlisted", "dirty", "grp", "rk", "changeOff", "placeOff", "placeAuto", "wtAlt", "hookTick", "task", "rc", "wrongTodo", "resultNew", "okBy", "todoIds", "wt", "ciAt", "tq"]) delete v[k];
+  for (const k of ["hb", "bg", "resolved", "stopBy", "act", "statusAt", "toolUseId", "session", "handReport", "stateBy", "unlisted", "dirty", "grp", "rk", "changeOff", "placeOff", "placeAuto", "wtAlt", "hookTick", "spawnGuess", "task", "rc", "wrongTodo", "resultNew", "okBy", "todoIds", "wt", "ciAt", "tq"]) delete v[k];
   if (a.wt && a.wt.state === "kept" && a.wt.note) v.worktreeNote = a.wt.note; // "worktree <path> kept: unpushed work" (to-do #133) // session ids stay on the Mac (F9)
   if (Array.isArray(a.steps)) v.steps = a.steps.map(x => ({text: x.text, done: !!x.at, ...(!x.at && a.state === "done" ? {missed: true} : {})})); // to-do #301: data, never the tick times; missed: the row is done and this step was never ticked (msgs #761-#762: "not reported")
   if (tickAt(a)) v.tickAt = tickAt(a); // the newest tick only: the {tick} token (to-do #313)

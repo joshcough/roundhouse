@@ -1,0 +1,3 @@
+- `--agent-step --self <n>` and `--agent-steps --self ...` now reach only the calling worker's own row. The worker's hook notes the call and the bridge matches the command to it; when it cannot be sure which worker is calling it refuses and changes nothing. Before, a worker whose row had no steps could tick another worker's steps.
+- A worker row no longer takes another worker's steps, to-dos or worktree when two workers start at the same moment: each row waits for its own spawn to be named exactly.
+- Steps written inside one line of a brief ("Steps: 1 build, 2 install, 3 confirm") are read at the spawn, so such a worker has its steps without `--agent-steps`.

@@ -258,7 +258,14 @@ export function worktreesPass({cfg, dir, env = process.env}, {run = runner(env),
   const out = stuckRows(rows, st, now, c.stuckDays, home);
   st.last = {at: now, dryRun: ctx.dryRun, rows: rows.slice(0, 200)};
   try { writeJson(sf, st); } catch { /* read-only: the stuck clock starts again next time */ }
-  return {rows: out, note: noteOf(rows, repos.length, ctx.dryRun)};
+  return {rows: out, note: noteOf(rows, repos.length, ctx.dryRun), summary: passSummary(rows, repos.length, ctx.dryRun, home)};
+}
+
+// The pass's words and what it removed, for the watcher's card (to-do #710; tools/watcher-pass.mjs prints them).
+export function passSummary(rows, repos, dryRun, home = os.homedir()) {
+  const done = rows.filter(r => r.action === (dryRun ? "would-remove" : "removed"));
+  return {checked: `${rows.length} worktree${rows.length === 1 ? "" : "s"} in ${repos} repo${repos === 1 ? "" : "s"}`,
+    actions: done.map(r => ({did: dryRun ? "would remove" : "removed", text: tilde(r.path, home) + (r.branch ? " [" + r.branch + "]" : "")}))};
 }
 
 watcherMain(import.meta, "worktrees", ctx => worktreesPass(ctx, {argv: process.argv.slice(2)}));

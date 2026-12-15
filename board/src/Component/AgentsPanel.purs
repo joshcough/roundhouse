@@ -65,6 +65,7 @@ type Props =
 -- | The Watchers group (to-do #480; msg #681: a pill like Agents / Jobs / Services, board.workKindsOff "watcher"): one
 -- | row a job that runs on a schedule, in the Work rows' style: its dot in its tone (ok, late, failing, running, new), a
 -- | Watcher tag, its label, its last run and next due. A watcher that is off is left out (Settings > Watchers lists it).
+-- | A tap opens its card (to-do #710, Component.WatcherCard): what it watches, what it did, what it will do.
 watcherRows :: forall w. Number -> Array Watcher -> Array (HH.HTML w Action)
 watcherRows now ws0 =
   if null ws then []
@@ -77,7 +78,7 @@ watcherRows now ws0 =
     in
       HH.div [ cls [ "row", "agent", "job", "watcher-row", "watcher-" <> b.tone ], HP.title b.title, testId ("ai.agents.watcher." <> w.id) ]
         [ HH.div [ cls [ "row-head" ] ]
-            [ HH.div [ cls [ "row-btn" ] ]
+            [ HH.button [ cls [ "row-btn" ], HP.type_ HP.ButtonButton, HE.onClick \_ -> WatcherOpen w.id, HP.attr (HH.AttrName "aria-haspopup") "dialog", testId ("ai.agents.watcher.open." <> w.id) ]
                 [ HH.span [ cls [ "icon" ], HP.attr (HH.AttrName "aria-hidden") "true" ] [ HH.span [ cls [ "watcher-dot" ] ] [] ]
                 , HH.span [ cls [ "src-tag", "worker-watcher" ] ] [ HH.span [ cls [ "src-kind" ] ] [ HH.text "Watcher" ] ]
                 , HH.span [ cls [ "title" ] ] [ HH.text w.label ]

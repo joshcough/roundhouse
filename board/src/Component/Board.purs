@@ -44,7 +44,7 @@ import Bridge.Types.Thread (ThreadRow, decodeThread)
 import Bridge.Types.Todo (Todo, TodoCounts, canTick, decodeTodo, decodeTodosPage, handActions, stepAt)
 import CSS.Class (cls, clsIf)
 import Component.Action (Action(..))
-import Component.AgentsHelpers (WorkView, addHidden, finishedRows, hiddenRows, isHidden, kept, kindOf, merge, migrateWatchersFold, parseHidden, parseKinds, removeHidden, showHidden, showKinds, toggleKind, workRows)
+import Component.AgentsHelpers (WorkView, addHidden, finishedRows, hiddenRows, isHidden, kept, kindOf, merge, migrateWatchersFold, parseHidden, parseJobFolds, parseKinds, removeHidden, showHidden, showJobFolds, showKinds, toggleJobsFold, toggleKind, workRows)
 import Component.AgentsPanel as AgentsPanel
 import Component.BoardHelpers (ChatKey(..), Pane(..), Poll(..), Problem(..), View, ViewIn, boardView, chatKey, grip, gripDrag, lanePane, nextPolls, paneLane, paneName, paneSlug, parsePane, parseRoute, pastSlop, problemNotice, startProblem, tabAfterHide, tokenProblem)
 import Component.Lanes (Dir(..), Lane(..), Layout, capacity, graphLanes, graphOn, hide, keyStep, laneName, laneSlug, move, resetWidth, setGraph, showLane)
@@ -320,7 +320,7 @@ initialState i =
   , todoCounts: Nothing
   , agentsTab: "now"
   , showSystem: false
-  , work: { kindsOff: [], hidden: [], reveal: false }
+  , work: { kindsOff: [], hidden: [], reveal: false, jobFolds: [] }
   , olderMore: true
   , todos: []
   , todosLast: 0
@@ -951,6 +951,7 @@ handleAction = case _ of
     wFolded <- liftEffect (Prefs.get "watchersFolded")
     kindsOff <- liftEffect (Prefs.get "workKindsOff")
     hiddenLabels <- liftEffect (Prefs.get "workHidden")
+    jobFolds <- liftEffect (Prefs.get "workJobFolds")
     -- msg #681: the old Watchers fold is the Watchers pill now; read once, then gone
     let kindsOff0 = migrateWatchersFold wFolded (parseKinds (fromMaybe "" kindsOff))
     when (isJust wFolded) do
@@ -981,7 +982,7 @@ handleAction = case _ of
       , jiraPick = jl
       , blockedFolded = bf == Just "1"
       , showSystem = sysJobs == Just "1"
-      , work = { kindsOff: kindsOff0, hidden: parseHidden (fromMaybe "" hiddenLabels), reveal: false }
+      , work = { kindsOff: kindsOff0, hidden: parseHidden (fromMaybe "" hiddenLabels), reveal: false, jobFolds: parseJobFolds (fromMaybe "" jobFolds) }
       , openTodos = catMaybes (map Int.fromString (split (Pattern ",") (fromMaybe "" ot)))
       , draft = fromMaybe "" draft
       , appBarHidden = fromMaybe "" appBarHidden
@@ -1090,6 +1091,9 @@ handleAction = case _ of
   HideLike l -> do
     s <- H.modify \st -> st { work = st.work { hidden = addHidden l st.work.hidden } }
     liftEffect (Prefs.set "workHidden" (showHidden s.work.hidden))
+  FoldJobs id n -> do
+    s <- H.modify \st -> st { work = st.work { jobFolds = toggleJobsFold id n st.work } }
+    liftEffect (Prefs.set "workJobFolds" (showJobFolds s.work.jobFolds))
   UnhideLike l -> do
     s <- H.modify \st -> st { work = st.work { hidden = removeHidden l st.work.hidden } }
     liftEffect (Prefs.set "workHidden" (showHidden s.work.hidden))

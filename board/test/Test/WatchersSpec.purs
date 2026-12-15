@@ -102,7 +102,7 @@ spec = describe "the Watchers line (to-do #480)" do
   for' xs f = void (traverse f xs)
 
 work :: WorkView
-work = { kindsOff: [], hidden: [], reveal: false }
+work = { kindsOff: [], hidden: [], reveal: false, jobFolds: [] }
 
 own :: Array Watcher
 own = fromMaybe [] $ decodeWatchers <$> parse

@@ -158,6 +158,8 @@ data Action
   | HideLike String
   | UnhideLike String
   | RevealHidden Boolean
+  -- | Msg #806: an agent's Job rows folded or unfolded under it (its id, how many; board.workJobFolds)
+  | FoldJobs String Int
   -- | #2026: a lane's List | Graph switch, and a graph opened over the board (Nothing: closed)
   | LaneGraph Lane Boolean
   | GraphWide (Maybe Lane)

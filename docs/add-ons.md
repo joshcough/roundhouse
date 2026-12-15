@@ -66,6 +66,31 @@ What `create` returns:
 | `startupCleanup()`, `sweep()`, `stop(why)` | Optional: once at start, once an hour, and when the bridge exits or the add-on is turned off. |
 | `banner()` | Optional: `[label, text]`, one line of the bridge's startup text. |
 
+## On the board
+
+**Settings > Add-ons** (`board/src/Component/AddonsSettings.purs`), between Watchers and Advanced. One block per add-on:
+
+```
+[x] Write part
+    Writes one part of a piece of music on this Mac, with a note model or Claude.
+Not installed · built in · version 1.0.0
+  Note model           not downloaded
+  Python environment   not downloaded
+[ Install (downloads about 3 GB) ]
+```
+
+- Installed: "Ready · 3.1 GB on this Mac", each part "downloaded, 2.3 GB", and the buttons Check, Update (only in
+  state `update`) and Remove downloads (it asks once; the add-on's own data stays).
+- Installing: a progress bar, the step's words and Cancel. The board asks `GET /v1/addons` again every 2 s, only while
+  a job runs.
+- A job that failed: its last line in the error colour, "Show log", and Install again.
+- The add-on's settings sit under it. One that the launch agent's env var sets is shown locked.
+- On the app's board the section is read-only, with the same live progress: "Install add-ons on the Mac's own board."
+
+The board draws the bridge's state and offers the bridge's `actions`; it decides nothing itself.
+`tests/contract/addons.json` (one served page per state, made by `tests/addons-install.test.mjs`) is decoded by the
+board's spec, so the two cannot drift.
+
 ## Where things live
 
 | What | Where |

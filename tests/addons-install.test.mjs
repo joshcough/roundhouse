@@ -227,3 +227,34 @@ test("the built-in add-ons name their installer's scripts, and the scripts are t
     assert.ok(m.installVersion && m.download.bytes > 0, id);
   }
 });
+
+// ================================================================ the contract with the board
+// tests/contract/addons.json: GET /v1/addons as this code serves it, one page per state, plus the size words. The
+// board's spec (board/test/Test/AddonsSpec.purs) decodes the same file, so the two cannot drift.
+// ADDONS_CONTRACT_WRITE=1 node --test tests/addons-install.test.mjs rewrites it.
+test("the contract: tests/contract/addons.json is what GET /v1/addons serves in each state", async t => {
+  const file = new URL("./contract/addons.json", import.meta.url).pathname;
+  const x = await mk(t, {killAfterMs: 200});
+  const norm = v => JSON.parse(JSON.stringify(v), (k, val) => k === "freeBytes" ? 212000000000 : k === "started" || k === "ended" ? 1797350000000 : (k === "bytes" && val > 0 && val < 1e6) ? 4096 : val);
+  const page = (opts = {editable: true}) => norm(x.addons.view(opts));
+  const pages = {};
+  pages.notInstalled = page();
+  x.mode("hang"); x.jobs.start("echo", "install");
+  await until(() => x.echo().job && x.echo().job.pct === 0.25);
+  pages.installing = page();
+  x.jobs.cancel("echo"); await x.ended(); await until(() => x.echo().last.status === "cancelled");
+  pages.cancelled = page();
+  x.mode("fail"); x.jobs.start("echo", "install"); await until(() => x.echo().last.status === "error" && !x.jobs.running());
+  pages.failed = page();
+  x.mode("ok"); x.jobs.start("echo", "install"); await until(() => x.echo().state === "ready" && x.echo().bytes > 0);
+  pages.ready = page();
+  pages.readOnly = page({editable: false});
+  writeFileSync(path.join(x.dataDir, "installed.json"), JSON.stringify({installVersion: "0"}));
+  pages.update = page();
+  x.addons.patch("echo", {on: false, loud: true});
+  pages.off = page();
+  const made = {note: "GET /v1/addons in each state, made by tests/addons-install.test.mjs from the fixture add-on (ADDONS_CONTRACT_WRITE=1 rewrites it); read by board/test/Test/AddonsSpec.purs. sizes: [bytes, the words for them].",
+    sizes: [3e9, 1.24e9, 1.6e10, 5.5e8, 2300000000, 1000, 0].map(b => [b, sizeWords(b)]), pages};
+  if (process.env.ADDONS_CONTRACT_WRITE) writeFileSync(file, JSON.stringify(made, null, 1) + "\n");
+  assert.deepEqual(made, JSON.parse(readFileSync(file, "utf8")), "tests/contract/addons.json is out of date: ADDONS_CONTRACT_WRITE=1 node --test tests/addons-install.test.mjs");
+});

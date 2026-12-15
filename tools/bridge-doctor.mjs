@@ -60,7 +60,7 @@ else {
   const aw = s.awake;
   if (aw) line("keep awake", !aw.enabled ? "off (--awake off, BRIDGE_AWAKE=off, or a second Mac's default)"
     : (aw.on ? `holding the Mac awake now (${aw.reasons} reason${aw.reasons === 1 ? "" : "s"})` : "on (holds the Mac awake while a worker runs or a card waits, and 10 min after)") + "; a closed laptop on battery still sleeps", "");
-  if (t) line("whisper", t.installed ? "installed (dictation stays on this Mac)" : "not installed", t.installed ? "" : "Optional: bridge/transcribe/install.sh for dictation that never leaves this Mac.");
+  if (t) line("whisper", t.installed ? "installed (dictation stays on this Mac)" : "not installed", t.installed ? "" : "Optional: Settings > Add-ons > Dictation on the board (or bridge/transcribe/install.sh) for dictation that never leaves this Mac.");
 }
 
 // ---- the keeper

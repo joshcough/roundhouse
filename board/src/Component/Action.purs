@@ -88,6 +88,14 @@ data Action
   | WatchersLoad
   | WatcherSet String Json
   | WatcherRun String
+  -- | Settings, Add-ons (to-do #733, docs/add-ons.md): read GET /v1/addons; change one setting of an add-on (its id and
+  -- | {key: value}); start one of its jobs (install | update | check | uninstall | cancel); show or hide a failed
+  -- | job's log; ask before "Remove downloads" (Just the add-on) or take the question away (Nothing)
+  | AddonsLoad
+  | AddonSet String Json
+  | AddonDo String String
+  | AddonLog String
+  | AddonRemoveAsk (Maybe String)
   -- | Settings, Profiles and This device (to-do #352, Bridge.Types.Shell): in the app each goes to the app
   | ProfileUse String -- switch to that profile (the app reloads the board on its bridge)
   | ProfileFormOpen String String -- a form's mode (choose | direct | relay | edit) and the profile it edits ("" to add)

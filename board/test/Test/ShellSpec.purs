@@ -8,6 +8,7 @@ import Prelude
 
 import Bridge.Types.BridgeSettings (BridgeSettings, decodeBridgeSettings)
 import Bridge.Types.Shell (Shell, adminMessage, browserShell, chipName, closedMessage, decodeAdminEvent, decodeShellEvent, helloMessage, prefMessage, profileMessage, profilePushMessage, profileRoadMessage, validPairing, validUrl)
+import Component.SettingsTab (Tab(..))
 import Component.Settings (SettingsView, profileChip, sections, sheet)
 import Data.Argonaut.Core (fromBoolean, stringify)
 import Data.Array (elem, length)
@@ -33,7 +34,7 @@ bridgeSample :: Maybe BridgeSettings
 bridgeSample = parse """{"settings": [{"key": "phoneRelay", "label": "Approve", "help": "", "type": "bool", "value": true, "source": "file", "pinned": false, "live": true, "running": true, "pending": false}], "readOnly": [], "restartNeeded": false, "restart": {"supervised": true}}""" >>= decodeBridgeSettings
 
 view :: Shell -> Boolean -> SettingsView
-view shell native = { phone: Nothing, phoneQr: Nothing, phoneError: Nothing, open: true, bridge: bridgeSample, bridgeError: Nothing, bridgeUrl: Nothing, restarting: false, native, now: 0.0, shell, profileForm: Nothing, removing: Nothing, watchers: Nothing, watchersError: Nothing, addons: Nothing, addonsError: Nothing, addonLog: Nothing, addonRemoving: Nothing }
+view shell native = { phone: Nothing, phoneQr: Nothing, phoneError: Nothing, open: true, bridge: bridgeSample, bridgeError: Nothing, bridgeUrl: Nothing, restarting: false, native, now: 0.0, shell, profileForm: Nothing, removing: Nothing, watchers: Nothing, watchersError: Nothing, addons: Nothing, addonsError: Nothing, addonLog: Nothing, addonRemoving: Nothing, tab: Connection }
 
 has :: String -> Array String -> Boolean
 has = elem
@@ -50,9 +51,9 @@ spec = describe "Settings: Profiles and This device (to-do #352)" do
     (parse """{"kind": "admin", "error": "Not saved.", "restarting": false}""" >>= decodeAdminEvent) `shouldEqual` Just { error: Just "Not saved.", restarting: false }
     (parse """{"kind": "admin", "error": null, "restarting": true}""" >>= decodeAdminEvent) `shouldEqual` Just { error: Nothing, restarting: true }
   it "to-do #544: Connection first, Advanced (the bridge) last; Notifications and Dictation only in the app" do
-    map _.id (sections (view browserShell false)) `shouldEqual` [ "connection", "phone", "watchers", "addons", "bridge" ]
-    map _.id (sections (view appShell true)) `shouldEqual` [ "connection", "notifications", "phone", "dictation", "watchers", "addons", "bridge" ]
-    map _.title (sections (view appShell true)) `shouldEqual` [ "Connection", "Notifications", "Devices", "Dictation", "Watchers", "Add-ons", "Advanced: this Mac's bridge" ]
+    map _.id (sections (view browserShell false)) `shouldEqual` [ "display", "connection", "phone", "watchers", "addons", "bridge" ]
+    map _.id (sections (view appShell true)) `shouldEqual` [ "display", "connection", "notifications", "phone", "dictation", "watchers", "addons", "bridge" ]
+    map _.title (sections (view appShell true)) `shouldEqual` [ "Display", "Connection", "Notifications", "Devices", "Dictation", "Watchers", "Add-ons", "This Mac's bridge" ]
   it "to-do #544: a relay-paired live profile with no address shows its road and Add this Mac's address; Edit takes an address" do
     let f = settingsFacts (sheet (view appShell true))
     has "testid=board.profileRoad" f `shouldEqual` true
@@ -131,21 +132,21 @@ spec = describe "Settings: Profiles and This device (to-do #352)" do
     validPairing "hello" `shouldEqual` false
     stringify (profileMessage "addRelay" { id: "", name: "Work", url: "", token: Nothing, pairing: " rhpair1:x " }) `shouldEqual` "{\"v\":1,\"op\":\"profile\",\"action\":\"addRelay\",\"id\":\"\",\"name\":\"Work\",\"url\":\"\",\"pairing\":\"rhpair1:x\"}"
   it "This device: each switch the app sends, with its status" do
-    let f = settingsFacts (sheet (view appShell true))
+    let f = settingsFacts (sheet ((view appShell true) { tab = Notifications }))
     has "testid=board.prefToggle.notifications" f `shouldEqual` true
     has "testid=board.prefStatus.notifications" f `shouldEqual` true
   it "each profile's own notifications switch (to-do #329): in the app, on every profile, live or not; never in a browser" do
     map _.push appShell.profiles `shouldEqual` [ Just true, Just false ]
-    let f = settingsFacts (sheet (view appShell true))
+    let f = settingsFacts (sheet ((view appShell true) { tab = Notifications }))
     has "testid=board.profilePush.Work" f `shouldEqual` true
     has "testid=board.profilePush.Home" f `shouldEqual` true
     has "aria=Notifications from Home" f `shouldEqual` true
     has "text=Off: nothing from Home reaches this device." f `shouldEqual` true
-    let b = settingsFacts (sheet (view browserShell false))
+    let b = settingsFacts (sheet ((view browserShell false) { tab = Notifications }))
     has "testid=board.profilePushToggle" b `shouldEqual` false
     let old = fromMaybe browserShell (parse """{"kind": "shell", "active": "A", "profiles": [{"id": "A", "name": "Work"}]}""" >>= decodeShellEvent)
     map _.push old.profiles `shouldEqual` [ Nothing ]
-    has "testid=board.profilePushToggle" (settingsFacts (sheet (view old true))) `shouldEqual` false
+    has "testid=board.profilePushToggle" (settingsFacts (sheet ((view old true) { tab = Notifications }))) `shouldEqual` false
     stringify (profilePushMessage "B" true) `shouldEqual` "{\"v\":1,\"op\":\"profile\",\"action\":\"push\",\"id\":\"B\",\"on\":true}"
   it "the header chip: the live profile's name with more than one profile, nothing with one" do
     chipName appShell `shouldEqual` Just "Work"
@@ -153,10 +154,10 @@ spec = describe "Settings: Profiles and This device (to-do #352)" do
     has "testid=board.profileChip" (settingsFacts (profileChip (view appShell true))) `shouldEqual` true
     has "testid=board.profileChip" (settingsFacts (profileChip (view browserShell false))) `shouldEqual` false
   it "the app's Bridge section: changeable (with Restart) when the app can sign, read-only otherwise" do
-    let signer = settingsFacts (sheet (view appShell true))
+    let signer = settingsFacts (sheet ((view appShell true) { tab = Advanced }))
     has "testid=board.bridgeRestart" signer `shouldEqual` true
     has "text=Each change asks for Face ID." signer `shouldEqual` true
-    let ro = settingsFacts (sheet (view (appShell { admin = false }) true))
+    let ro = settingsFacts (sheet ((view (appShell { admin = false }) true) { tab = Advanced }))
     has "testid=board.bridgeRestart" ro `shouldEqual` false
   it "an address: http(s) and a host" do
     validUrl "https://mac.tail.ts.net:8787" `shouldEqual` true

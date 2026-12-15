@@ -11,6 +11,7 @@ import Component.Lanes (Dir, Lane)
 import Component.TodosHelpers (Src, Tab)
 import Data.Maybe (Maybe)
 import Utils.TextSize (TextSize)
+import Component.SettingsTab as SettingsTab
 import Web.Event.Event (Event)
 import Web.UIEvent.KeyboardEvent (KeyboardEvent)
 
@@ -118,6 +119,9 @@ data Action
   | ProfileRoad String String -- a profile's road (to-do #544): auto | direct | relay
   | PrefToggle String Boolean -- one of this device's switches
   | TextSizePick TextSize -- Settings' Text size (to-do #760)
+  -- | Settings' tabs (to-do #761): pick one (kept on this device); open Settings on one (the header's connection chip)
+  | SettingsTabPick SettingsTab.Tab
+  | SettingsShow SettingsTab.Tab
   | ToggleImage String
   | ShowCards
   -- | Steps 3 to 5 (step 4 of docs/plans/2026-12-11-native-shell.md), the app's bundled board only: Speak / Stop (the

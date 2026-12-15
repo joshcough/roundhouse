@@ -1,7 +1,7 @@
 # Compact the main Claude from the board (optional, needs tmux)
 
 The board can tell the one Claude you talk to (the main session) to run `/compact`. You can press **Compact** in the
-board's header, or turn on **Compact Claude when all work is finished** in Settings › Bridge.
+board's header, or turn on **Compact Claude when all work is finished** in Settings › Advanced.
 
 Both need tmux. Claude Code has no documented way for another program to run `/compact` in a live session: no hook
 output, no API, and Claude cannot run `/compact` itself. So the bridge types `/compact` and Return into the tmux pane

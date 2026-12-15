@@ -68,7 +68,7 @@ What `create` returns:
 
 ## On the board
 
-**Settings > Add-ons** (`board/src/Component/AddonsSettings.purs`), between Watchers and Advanced. One block per add-on:
+**Settings > Add-ons** (`board/src/Component/AddonsSettings.purs`), its own tab between Watchers and Advanced. One block per add-on:
 
 ```
 [x] Write part

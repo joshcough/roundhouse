@@ -297,12 +297,12 @@ and says so in its log, so the board's traffic can never starve the approvals.
 
 ## A browser board on another bridge (to-do #351)
 
-A board open in a browser can use another bridge, the same way the app does: **Settings › Profiles › Add profile**.
+A board open in a browser can use another bridge, the same way the app does: **Settings › Connection › Add profile**.
 The browser uses the app's own code path: Settings' profile messages go to a shell in the page
 (`board/src/Bridge/Link.js`), and while a remote profile is live, every board call is a signed `rpc` through the channel,
 checked first against the app's route list (`BoardRelay.refusal`, ported; held to `tests/fixtures/parity/app-board-routes.json`).
 
-- **Pair.** On the other Mac's board: Settings › Devices › **Pair a device**. Under the QR code is the same code as
+- **Pair.** On the other Mac's board: Settings › Connection › Devices › **Pair a device**. Under the QR code is the same code as
   text, with **Copy**. In the browser, choose **Relay (paste its code)** (a name and the pairing text) or **Direct
   address** (a name, that bridge's address, for example `http://127.0.0.1:8788` for another bridge on this Mac, and the
   pairing text). The browser shows its 8-character code, and that Mac's dialog asks for it ("A browser named …").
@@ -327,7 +327,7 @@ checked first against the app's route list (`BoardRelay.refusal`, ported; held t
 - **CSP.** A remote profile's page is loaded as `/board/?link=<origin>`. The bridge adds exactly that origin (http or
   https, scheme, host and port only) and its ws/wss twin to `connect-src`. Without `?link`, nothing changes.
 - **Remove.** **Delete** in the browser forgets the keys there. To end the pairing on the other Mac too, use **Forget**
-  on that device in its board's Settings › Devices, where a browser is marked "browser".
+  on that device in its board's Settings › Connection › Devices, where a browser is marked "browser".
 
 ### A web app over the relay
 
@@ -442,7 +442,7 @@ dot turn amber with a warning, at 95% red. The bridge reads the count every 10 m
      Create it and copy the token.
   2. Your account id: the dashboard's **Workers & Pages** overview shows it (32 hex characters), as does the URL
      `dash.cloudflare.com/<account id>/...`.
-  3. On the Mac, in the bridge's state folder (Settings > Bridge > The rest shows it):
+  3. On the Mac, in the bridge's state folder (Settings > Advanced > The rest shows it):
      ```sh
      umask 077; printf '{"accountId": "%s", "token": "%s"}\n' <account id> <token> > <state folder>/cloudflare-analytics.json
      ```

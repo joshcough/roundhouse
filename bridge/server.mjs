@@ -421,6 +421,9 @@ function has(argv, name) { return argv.includes(name); }
 //                                                 CLI sends {self: true, session} and the bridge finds the one agent whose
 //                                                 hook noted this very call (agents.mjs agentsSelf). When it cannot be
 //                                                 sure it refuses and changes nothing; it never falls back to the folder
+//                                                 Several workers ticking the same step number at once are
+//                                                 each answered (their hooks ticked their own rows), and a
+//                                                 worker whose row was closed can still tick it (to-do #869)
 //   --agent-image <row id> <png|jpg> [<more>...]  pictures it made, as thumbnails on its row (#1653): each is uploaded like
 //                                                 --image (POST /v1/images), then POST /v1/agents {id, event:"image", image}
 //   --agent-update <id> [--label "<short>"] [--model <m>] [--app <id>] [links]   change a row that exists (404 for a typo)
@@ -1108,7 +1111,7 @@ export function main(argv, profile) {
     const session = String(process.env.CLAUDE_CODE_SESSION_ID || "");
     if (body.event === "start" && /^[\w.:-]{1,64}$/.test(session)) body.session = session; // only for the duplicate warning (#2009)
     fetch(base() + "/v1/agents", {method: "POST", headers: authHeaders(), body: JSON.stringify(body)})
-      .then(async r => { const j = await r.json().catch(() => ({})); if (!r.ok) throw new Error(j.error && j.error.message || "HTTP " + r.status); if (j.dup) console.error(agentDupWarning(body.id, j.dup)); if (body.event === "done" && agentStepsWarning(j.agent)) console.error(agentStepsWarning(j.agent)); if (!j.agent && j.note) { console.log(j.note); process.exit(0); } console.log((body.self ? "your row (" + j.agent.label + "): " : "agent " + j.agent.id + ": ") + j.agent.state + (body.event === "msg" ? ", " + j.agent.messages.length + " messages" : body.event === "progress" ? ", " + body.done + (body.total ? " of " + body.total : "") : body.event === "step" || body.event === "steps" ? ", " + (j.agent.steps || []).filter(x => x.done).length + " of " + (j.agent.steps || []).length + " steps done" : "")); process.exit(agentCmd === "--agent-done" ? await afterNote() : 0); })
+      .then(async r => { const j = await r.json().catch(() => ({})); if (!r.ok) throw new Error(j.error && j.error.message || "HTTP " + r.status); if (j.dup) console.error(agentDupWarning(body.id, j.dup)); if (body.event === "done" && agentStepsWarning(j.agent)) console.error(agentStepsWarning(j.agent)); if (!j.agent && j.note) { console.log(j.note); process.exit(0); } console.log((body.self ? "your row (" + j.agent.label + "): " : "agent " + j.agent.id + ": ") + j.agent.state + (body.event === "msg" ? ", " + j.agent.messages.length + " messages" : body.event === "progress" ? ", " + body.done + (body.total ? " of " + body.total : "") : body.event === "step" || body.event === "steps" ? ", " + (j.agent.steps || []).filter(x => x.done).length + " of " + (j.agent.steps || []).length + " steps done" : "") + (body.self && j.note ? " (" + j.note + ")" : "")); process.exit(agentCmd === "--agent-done" ? await afterNote() : 0); })
       .catch(err => { console.error("could not report agent " + (body.id || body.worktree || "(--self)") + ": " + err.message); process.exit(1); });
     return;
   }
@@ -4423,17 +4426,19 @@ const server = http.createServer(async (req, res) => {
       const box = agentsLoad(AGENTS_FILE);
       agentsSweep(box);
       const bid = b && b.id != null ? String(b.id).trim() : "", prev = bid ? [...box.agents, ...box.young].find(x => x.id === bid) : null, prevChange = prev && prev.change;
+      let selfNote = "";
       const dup = b && b.event === "start" ? agentsDupHint(box, bid, b.session) : null; // a second row for a worker the hook already listed (#2009); the session id is read, never stored
       if (b && b.self === true && !b.id) { // --self (to-do #737): the caller's own row, or a refusal; never a guess
         let me; try { me = agentsSelf(box, b); } catch (err) { console.log("agent --self refused: " + err.message.slice(0, 160)); return json(res, err.code || 400, {error: {message: err.message}}); }
-        if (me.note) { saveAgents(box); return json(res, 200, {last: box.last, note: me.note}); }
+        if (me.note && !me.id) { saveAgents(box); return json(res, 200, {last: box.last, note: me.note}); }
         const {self, session, agentId, worktree, ...rest} = b; b = {...rest, id: me.id};
+        selfNote = me.note || ""; // its row is closed (to-do #869): the tick is kept and the CLI says so
       }
       let a; try { a = agentsApply(box, b); } catch (err) { return json(res, err.code || 400, {error: {message: err.message}}); }
       if (prevChange && !a.change && a.changeOff) changeAgentClear(prevChange, [a.id, a.aka]); // cleared by hand: the Changes row stops naming it (should-fix 12)
       if (["start", "upsert", "update", "link", "link-change"].includes(b && b.event == null ? "upsert" : String(b && b.event))) agentsLinkSettle(box); // only events that can move a link read changes.json (should-fix 13)
       saveAgents(box);
-      return json(res, 200, {last: box.last, agent: agentsView({last: box.last, agents: [a]}).agents[0], ...(dup ? {dup} : {})});
+      return json(res, 200, {last: box.last, agent: agentsView({last: box.last, agents: [a]}).agents[0], ...(dup ? {dup} : {}), ...(selfNote ? {note: selfNote} : {})});
     }
   }
   if (url.pathname === "/v1/terminal-prefs") { // a terminal tab's model pickers: which model the terminal session gives its advisors and builders

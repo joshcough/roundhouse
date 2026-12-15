@@ -92,7 +92,7 @@ test("two workers: each --self reaches its own row; a note is used once and laps
   assert.throws(() => agentsApply(b, {self: true, session: S, event: "step", n: 3}, T0 + 41), /resolved first/, "the store never applies an unresolved --self");
 });
 
-test("two workers ticking the same step at the same moment: no row is named, nothing is guessed", () => {
+test("two workers ticking the same step at the same moment: both land, each on its own row (to-do #869)", () => {
   const b = two(["piano", "guitar", "confirm"]);
   hookTick(b, "install", 1, T0 + 10); hookTick(b, "speak", 1, T0 + 11);   // both hooks ticked their own rows
   const r = cliTick(b, 1, T0 + 12);
@@ -100,10 +100,44 @@ test("two workers ticking the same step at the same moment: no row is named, not
   assert.equal(r.id, undefined);
   assert.ok(cliTick(b, 1, T0 + 13).id, "the second request has one note left");
   assert.deepEqual([ticks(b, "install"), ticks(b, "speak")], [[true, false, false], [true, false, false]]);
-  // one of the two has no such step: the answers differ, so it is refused
+  // three at once, one of them with no steps: no request is refused, each is answered once, and the answer names the row
+  // that could not be ticked (before, all three were refused, again and again, until the notes lapsed)
   const c = two();
-  hookTick(c, "install", 1, T0 + 10); hookTick(c, "speak", 1, T0 + 11);
-  assert.throws(() => cliTick(c, 1, T0 + 12), e => e.code === 409 && /2 workers of this session made this same call/.test(e.message));
+  agentsAuto(c, {event: "spawn", session: S, toolUseId: "tuT", description: "Third", agentType: "general-purpose", prompt: "z", steps: ["a", "b"]}, T0 + 4);
+  agentsAuto(c, {event: "start", session: S, agentId: "third", agentType: "general-purpose", toolUseId: "tuT"}, T0 + 5);
+  hookTick(c, "install", 1, T0 + 10); hookTick(c, "speak", 1, T0 + 11); hookTick(c, "third", 1, T0 + 11);
+  const n1 = cliTick(c, 1, T0 + 12).note;
+  assert.match(n1, /3 workers of this session made this call at the same moment/);
+  assert.match(n1, /ticked on Speak, Third/);
+  assert.match(n1, /not on Install \(it has no steps\)/);
+  assert.match(cliTick(c, 1, T0 + 12).note, /step 1 is ticked on your row \(2 workers/);
+  assert.ok(cliTick(c, 1, T0 + 13).id, "the last request has one note left");
+  assert.throws(() => cliTick(c, 1, T0 + 14), e => e.code === 409 && /hook noted no such call/.test(e.message), "three notes, three answers");
+  assert.deepEqual([ticks(c, "speak"), ticks(c, "third"), row(c, "install").steps], [[true, false, false], [true, false], undefined]);
+});
+
+test("a worker whose row was closed does not block the others, and can still tick its own row (to-do #869)", () => {
+  // 2026-12-16: the coordinator closed a worker's row at an interim hand-back and the worker went on. Its next tick was
+  // refused ("no live row"), and its note stayed for 11 minutes: every other worker's tick of that step number was
+  // refused meanwhile ("2 workers of this session made this same call at the same moment").
+  const b = two(["piano", "guitar", "confirm"]);
+  agentsApply(b, {id: "install", event: "done", state: "done", report: "interim"}, T0 + 20);
+  hookTick(b, "install", 1, T0 + 21); hookTick(b, "speak", 1, T0 + 22);
+  assert.match(cliTick(b, 1, T0 + 23).note, /step 1 is ticked on your row/, "the other worker is not refused");
+  assert.deepEqual([ticks(b, "install"), ticks(b, "speak")], [[true, false, false], [true, false, false]]);
+  hookTick(b, "speak", 2, T0 + 30);
+  assert.equal(cliTick(b, 2, T0 + 31).id, "speak");
+  // alone: its own row takes the tick and stays closed; the answer says so
+  hookTick(b, "install", 2, T0 + 40);
+  const me = agentsSelf(b, {self: true, session: S, event: "step", n: 2}, T0 + 41);
+  assert.equal(me.id, "install");
+  assert.match(me.note, /this row is closed \(done\)/);
+  agentsApply(b, {id: me.id, event: "step", n: 2}, T0 + 41);
+  assert.deepEqual([ticks(b, "install"), row(b, "install").state, row(b, "install").stateBy], [[true, true, false], "done", "hand"]);
+  // a repeated identical call from one agent is still one call
+  hookTick(b, "speak", 3, T0 + 50); hookTick(b, "speak", 3, T0 + 51);
+  assert.equal(cliTick(b, 3, T0 + 52).id, "speak");
+  assert.throws(() => cliTick(b, 3, T0 + 53), e => e.code === 409);
 });
 
 test("--agent-steps --self gives the list to the caller's own row, or is refused", () => {
@@ -123,10 +157,10 @@ test("--agent-steps --self gives the list to the caller's own row, or is refused
   assert.throws(() => agentsSelf(b, {self: true, session: S, event: "steps", steps: ["x", "y"]}, T0 + 60_002), e => e.code === 409 && /same call at the same moment/.test(e.message), "two at once: refused, never a guess");
 });
 
-test("an agent id from the environment wins; a finished row is not ticked; a path no row has finds only the agent whose hook noted the call", () => {
+test("an agent id from the environment wins; a closed row is still its own agent's; a path no row has finds only the agent whose hook noted the call", () => {
   const b = two(["piano", "guitar", "confirm"]);
   assert.deepEqual(agentsSelf(b, {self: true, agentId: "install", event: "step", n: 1}, T0 + 5), {id: "install"});
-  assert.throws(() => agentsSelf(b, {self: true, agentId: "nobody", event: "step", n: 1}, T0 + 5), e => e.code === 404 && /no live row for agent nobody/.test(e.message));
+  assert.throws(() => agentsSelf(b, {self: true, agentId: "nobody", event: "step", n: 1}, T0 + 5), e => e.code === 404 && /no row for agent nobody/.test(e.message));
   // `--agent-step . 2` from a folder outside every worktree: the old code took the row the hook ticked last, any session's
   agentsAuto(b, {event: "activity", agentId: "speak", what: "Run", session: S, step: {n: 2, path: "/Users/x/dev"}}, T0 + 10);
   assert.throws(() => agentsApply(b, {worktree: "/Users/x/dev", event: "step", n: 2}, T0 + 11), e => e.code === 404, "no session: not matched");
@@ -136,7 +170,9 @@ test("an agent id from the environment wins; a finished row is not ticked; a pat
   agentsApply(b, {id: "install", event: "done", state: "done", report: "ok"}, T0 + 20);
   hookTick(b, "install", 2, T0 + 21);
   assert.equal(row(b, "install").state, "done", "ended by hand: its hook does not reopen it");
-  assert.throws(() => cliTick(b, 2, T0 + 22), e => e.code === 404 && /no live row for agent install/.test(e.message));
+  assert.equal(cliTick(b, 2, T0 + 22).id, "install", "its own tick still lands (to-do #869)");
+  assert.equal(row(b, "install").state, "done", "and the row stays closed");
+  assert.match(agentsSelf(b, {self: true, agentId: "install", event: "step", n: 3}, T0 + 23).note, /closed \(done\)/, "by the environment's id too");
 });
 
 test("spawn notes: a start that could be two spawns takes neither one's steps; the agent's own tool call names its spawn", () => {
@@ -239,6 +275,18 @@ test("end to end: two running workers, the real hook and CLI; --self ticks only 
   const r5 = await bash("install", 2);
   assert.match(r5.out, /your row \(Install both apps\): running, 1 of 3 steps done/);
   assert.deepEqual([await steps("install"), await steps("speak")], [[false, true, false], [true, false, false]]);
+  // to-do #869: both workers tick step 3 at the same moment (both hooks, then both commands): both land, none is refused
+  const pre = agent => hook({hook_event_name: "PreToolUse", tool_name: "Bash", agent_id: agent, tool_input: {command: tick(3), description: "Tick step 3"}});
+  await pre("speak"); await pre("install");
+  const [r6, r7] = [await cli(["--agent-step", "--self", "3"]), await cli(["--agent-step", "--self", "3"])];
+  assert.deepEqual([r6.code, r7.code], [0, 0], r6.out + r7.out);
+  assert.match(r6.out, /step 3 is ticked on your row \(2 workers made this call at the same moment/);
+  assert.deepEqual([await steps("install"), await steps("speak")], [[false, true, true], [true, false, true]]);
+  // a row the coordinator closed while its worker goes on: the worker's tick still lands, and the row stays closed
+  assert.equal((await cli(["--agent-done", "install", "--report", "interim"])).code, 0);
+  const r8 = await bash("install", 1);
+  assert.equal(r8.code, 0, r8.out);
+  assert.match(r8.out, /your row \(Install both apps\): done, 3 of 3 steps done \(this row is closed \(done\): it keeps the change and stays closed\)/);
 });
 
 test("hook: a worker's tool call names the spawn that made it (agent-<id>.meta.json beside its transcript)", async t => {

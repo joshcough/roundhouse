@@ -403,7 +403,7 @@ import {CF_FILE, cfCredentials, cfUsage} from "./cfusage.mjs";
 import {peerConfig, peerWrite, peerDrain, peerLabel, hourLimit, PEER_TEXT_MAX, PEER_PER_HOUR, PEER_POLL_MS} from "./peer.mjs";
 import {USER_REF, cap} from "./user-name.mjs";
 import {blockingStdio} from "./stdio.mjs";
-import {agentYoungMsSet, agentYoungMs, agentsYoungDue, agentsLoad, agentsSave, agentsApply, agentsSelf, agentsAuto, agentsView, agentsRequest, agentsSweep, agentsFinishedPage, agentsArchiveRead, agentsAsk, agentsSeen, agentsShown, agentsDirty, agentsDirtyStart, agentsDirtyStop, agentsDirtyRepos, agentsDirtyNeeds, agentsFind, agentsDupHint, agentsSettleChanges, agentsWorktreeCleanup, agentsChangeOwners, agentsReconcile, agentsReconcileNeeds, agentsJobsCleanup, agentTranscriptEnd, claudeDirs, agentsWrongDetail, agentsWrongClose, agentsPromptNotes, agentsStalls, stallLine, worktreeCommitAt, AGENT_STALL_PROMPT_MS, AGENT_STALL_SILENT_MS, agentsLabelOf, agentReportLinks, AGENT_PROMPT_NOTE_MS, PROMPT_WHY, REFUSED_WHY, AGENT_SHIP_STATES, AGENT_FINISHED_STATES, finishTime} from "./agents.mjs";
+import {agentYoungMsSet, agentYoungMs, agentsYoungDue, agentsLoad, agentsSave, agentsApply, agentsSelf, agentsAuto, agentsView, agentsRequest, agentsSweep, agentsFinishedPage, agentsArchiveRead, agentsAsk, agentsSeen, agentsShown, agentsDirty, agentsDirtyStart, agentsDirtyStop, agentsDirtyRepos, agentsDirtyNeeds, agentsFind, agentsDupHint, agentsSettleChanges, agentsWorktreeCleanup, agentsChangeOwners, agentsReconcile, psParse, procTrees, jobBusy, agentsReconcileNeeds, agentsJobsCleanup, agentTranscriptEnd, claudeDirs, agentsWrongDetail, agentsWrongClose, agentsPromptNotes, agentsStalls, stallLine, worktreeCommitAt, AGENT_STALL_PROMPT_MS, AGENT_STALL_SILENT_MS, agentsLabelOf, agentReportLinks, AGENT_PROMPT_NOTE_MS, PROMPT_WHY, REFUSED_WHY, AGENT_SHIP_STATES, AGENT_FINISHED_STATES, finishTime} from "./agents.mjs";
 
 function flag(argv, name, dflt) { const i = argv.indexOf(name); return i >= 0 && argv[i + 1] !== undefined ? argv[i + 1] : dflt; }
 function has(argv, name) { return argv.includes(name); }
@@ -3059,17 +3059,66 @@ setInterval(() => {
 // Code pid is gone = its rows are over. Facts are gathered first (async), then agents.json is loaded, changed and saved in
 // one synchronous step. lsof missing or failing = unknown, which ends nothing.
 const LSOF = process.env.BRIDGE_LSOF || (fs.existsSync("/usr/sbin/lsof") ? "/usr/sbin/lsof" : "lsof");
+const PS = process.env.BRIDGE_PS || (fs.existsSync("/bin/ps") ? "/bin/ps" : "ps");
+const TOOL_ENV = {PATH: "/usr/sbin:/usr/bin:/bin"};
+const niced = child => { try { if (child.pid) os.setPriority(child.pid, 15); } catch (e) {} return child; }; // the look at the machine never competes with the work it looks at
+// Answers Map out → [pid of each process holding it open] ([] = held by nobody), or null (unknown).
 function lsofHeld(outs) {
   return new Promise(resolve => {
     if (!outs.length) return resolve(new Map());
-    execFile(LSOF, ["-F", "n", "--", ...outs], {timeout: 5000, maxBuffer: 1 << 20, env: {PATH: "/usr/sbin:/usr/bin:/bin"}}, (err, stdout) => {
+    niced(execFile(LSOF, ["-F", "pn", "--", ...outs], {timeout: 5000, maxBuffer: 1 << 20, env: TOOL_ENV}, (err, stdout) => {
       if (err && !(err.code === 1 && !err.killed && !err.signal)) return resolve(null); // exit 1 = some file held by nobody (normal)
-      const names = new Set(String(stdout || "").split("\n").filter(l => l.startsWith("n")).map(l => l.slice(1)));
+      const names = new Map();
+      let pid = 0;
+      for (const l of String(stdout || "").split("\n")) {
+        if (l[0] === "p") pid = +l.slice(1) || 0;
+        else if (l[0] === "n") { const n = l.slice(1); if (!names.has(n)) names.set(n, new Set()); if (pid) names.get(n).add(pid); }
+      }
       const m = new Map();
-      for (const o of outs) { let real = o; try { real = fs.realpathSync(o); } catch (e) {} m.set(o, names.has(o) || names.has(real)); }
+      for (const o of outs) { let real = o; try { real = fs.realpathSync(o); } catch (e) {} m.set(o, {held: names.has(o) || names.has(real), pids: [...new Set([...(names.get(o) || []), ...(names.get(real) || [])])]}); }
       resolve(m);
-    });
+    }));
   });
+}
+// Busy jobs (to-do #750): one ps for every job a pass (pid, parent, CPU time), and one lsof over the jobs' own processes
+// for the files they write. Answers Map out → true | false | null (bridge/agents.mjs jobBusy), against the pass before.
+const busySamples = new Map(); // out → {at, cpu, sizes}
+const psAll = () => new Promise(resolve => niced(execFile(PS, ["-axo", "pid=,ppid=,time="], {timeout: 5000, maxBuffer: 4 << 20, env: TOOL_ENV}, (err, stdout) => resolve(err ? null : psParse(stdout)))));
+// The regular files those processes have open for writing: Map pid → [path]. Unknown (lsof failed) = none.
+const lsofWrites = pids => new Promise(resolve => {
+  if (!pids.length) return resolve(new Map());
+  niced(execFile(LSOF, ["-a", "-p", pids.slice(0, 400).join(","), "-F", "patn"], {timeout: 5000, maxBuffer: 4 << 20, env: TOOL_ENV}, (err, stdout) => {
+    const m = new Map();
+    let pid = 0, write = false, reg = false;
+    for (const l of String(stdout || "").split("\n")) {
+      if (l[0] === "p") { pid = +l.slice(1) || 0; write = reg = false; }
+      else if (l[0] === "f") write = reg = false;
+      else if (l[0] === "a") write = l[1] === "w" || l[1] === "u";
+      else if (l[0] === "t") reg = l.slice(1) === "REG";
+      else if (l[0] === "n" && pid && write && reg) { if (!m.has(pid)) m.set(pid, []); if (m.get(pid).length < 50) m.get(pid).push(l.slice(1)); }
+    }
+    resolve(m);
+  }));
+});
+async function jobsBusy(held, sessionPids) {
+  const out = new Map(), roots = new Map(), skip = new Set([process.pid, ...sessionPids]); // a session or the bridge holding the file is not the job
+  for (const [o, h] of held || []) { const pids = h.pids.filter(p => !skip.has(p)); if (pids.length) roots.set(o, pids); }
+  for (const o of busySamples.keys()) if (!roots.has(o)) busySamples.delete(o);
+  if (!roots.size) return out;
+  const procs = await psAll();
+  if (!procs) return out;
+  const trees = procTrees(procs, roots), at = Date.now();
+  const idle = [...trees].filter(([o, cpu]) => jobBusy(busySamples.get(o), {at, cpu}) !== true); // the second lsof only for jobs whose CPU does not already say busy
+  const writes = await lsofWrites([...new Set(idle.flatMap(([, t]) => [...t.keys()]))]);
+  for (const [o, cpu] of trees) {
+    let real = o; try { real = fs.realpathSync(o); } catch (e) {}
+    const sizes = new Map();
+    for (const pid of cpu.keys()) for (const file of writes.get(pid) || []) if (file !== o && file !== real && !sizes.has(file) && sizes.size < 200) { try { sizes.set(file, fs.statSync(file).size); } catch (e) {} }
+    const cur = {at, cpu, sizes};
+    out.set(o, jobBusy(busySamples.get(o), cur));
+    busySamples.set(o, cur);
+  }
+  return out;
 }
 let reconciling = false;
 const transcriptPaths = new Map(); // agent → its transcript file, found once
@@ -3083,7 +3132,8 @@ async function workReconcile() {
     const dirs = claudeDirs(), ends = new Map();
     for (const x of needs.agents || []) { const e = agentTranscriptEnd(dirs, x.session, x.agentId, transcriptPaths); if (e) ends.set(x.id, e); } // an agent's own end (API error, finished)
     const box = agentsLoad(AGENTS_FILE);
-    const r = agentsReconcile(box, {held: o => held && held.has(o) ? held.get(o) : null, sessionAlive: s => alive.has(s) ? alive.get(s) : null, agentEnd: a => ends.get(a.id) || null}, Date.now());
+    const busy = await jobsBusy(held, Object.values(needs.pids)).catch(() => new Map());
+    const r = agentsReconcile(box, {held: o => held && held.has(o) ? held.get(o).held : null, busy: o => busy.has(o) ? busy.get(o) : null, sessionAlive: s => alive.has(s) ? alive.get(s) : null, agentEnd: a => ends.get(a.id) || null}, Date.now());
     if (r.changed) saveAgents(box);
     for (const e of r.ended) console.log(`work reconcile: ${e.id} ended (${e.why})`);
   } catch (err) { console.error("work reconcile: " + err.message); } finally { reconciling = false; }

@@ -194,7 +194,7 @@ test("the fast tier's map: changed tests, tests named for or naming a changed fi
   assert.ok(testsFor(["board/src/Main.purs"], tests, read).includes("tests/board-build.test.mjs"));
   assert.deepEqual(testsFor([], tests, read), [...ALWAYS].sort());
   assert.deepEqual(buildsFor(["tools/x.mjs"]), []);
-  assert.deepEqual(buildsFor(["board/src/A.purs"], f => f !== "board/node_modules").map(b => b.name), ["board npm ci", "board build", "board built files committed", "board stamp"]);
+  assert.deepEqual(buildsFor(["board/src/A.purs"], f => f !== "board/node_modules").map(b => b.name), ["board npm ci", "board build", "board stamp"]);
   assert.deepEqual(buildsFor(["swift/Sources/A.swift", "app/vendor/BridgeChat/Sources/B.swift", "app/App/Sources/C.swift"]).map(b => b.name),
     ["swift build (app/vendor/BridgeChat)", "swift build (swift)", "app compile (no simulator)"]);
   assert.ok(!JSON.stringify(buildsFor(["app/App/Sources/C.swift"])).includes("test"), "no simulator test run in the tier");

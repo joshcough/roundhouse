@@ -1,0 +1,1 @@
+- `live.sh --try` no longer fails every branch that changes the board on "board built files committed": since built files are made on main only, the fast tier builds the board and checks its stamp but no longer expects the branch to carry the built board.

@@ -63,7 +63,7 @@ export function buildsFor(changed, exists = () => true) {
   if (changed.some(f => f.startsWith("board/"))) {
     if (!exists("board/node_modules")) steps.push({name: "board npm ci", cmd: "npm", args: ["ci", "--no-audit", "--no-fund"], cwd: "board"});
     steps.push({name: "board build", cmd: "npm", args: ["run", "build"], cwd: "board"});
-    steps.push({name: "board built files committed", cmd: "git", args: ["diff", "--exit-code", "--stat", "--", "bridge/board"], cwd: "."});
+    // no "built files committed" check: since #89 a branch never commits bridge/board (main's CI and live.sh --build make it)
     steps.push({name: "board stamp", cmd: "node", args: ["tools/stamp.mjs", "--check"], cwd: "board"});
   }
   const pkgs = new Set();

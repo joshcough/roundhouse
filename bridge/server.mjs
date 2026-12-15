@@ -264,7 +264,8 @@
 // GET /v1/backups/<dir>/<file> · POST /v1/transcribe (dictation: one JSON line
 // {words, apple, app, seconds}, "\n", m4a|wav → {text, engine, ms, clip?}) ·
 // POST /v1/transcribe/<id>/sent (docs/transcribe.md) · GET /v1/parts, GET|POST|DELETE /v1/parts/<id>,
-// POST /v1/parts/<id>/kept (Write part, optional: docs/parts.md) · PUT /v1/takes/<app>/<id>/<name> (raw body,
+// POST /v1/parts/<id>/kept (Write part, optional: docs/parts.md) · GET /v1/addons, POST /v1/addons/<id>
+// (add-ons: docs/add-ons.md) · PUT /v1/takes/<app>/<id>/<name> (raw body,
 // streamed to disk under takes/; 409 over a different-size file) ·
 // GET /v1/takes/<app> · GET|DELETE /v1/sessions/:key (usage
 // {turns, tokens, cost, lastCompact}; DELETE drops the session id so the
@@ -379,6 +380,7 @@ import {boardKeyAt, rotateBoardKeySetting, keyEquals, BOARD_FILES, boardFileHead
 import {confirmText, runConfirm, boardDecision, CONFIRMS_PER_MIN, runCodeEntry} from "./macconfirm.mjs";
 import {relayUrl, createPhoneRelay, adminCheck, answerSigText, promptHash, PHONE_TTL_MS, rpcCheck, rpcReplies, rpcAssembler, RPC_RESPONSE_MAX, RPC_MAX_CHUNKS, rpcAnswerMax, PROTOCOL, changeWatch} from "./phonerelay.mjs";
 import {qrMatrix} from "./qr.mjs";
+import {createAddons, ADDONS_BODY_MAX} from "./addons.mjs";
 import {SETTINGS_FILE, SETTINGS_BODY_MAX, RESTART_EXIT, PRECEDENCE, readSettingsFile, writeSettingsFile, flagValues, resolveSettings, settingsChange, settingsView, supervisor} from "./settings.mjs";
 import {actorOf, allows, APP_KEY_HEADER, PAIR_DENY_MS, appKeysLoad, appKeysSave, appKeyMatches, appKeyIssue, validDevice, pairText} from "./actor.mjs";
 import {notifySetting, notifyChanges, agentNotice, cardNotice, runNotify, noticeUrl, notifierChoice, NOTIFY_CLICK_WARNING, NOTICES_MAX, MAC_NOTIFIES_PER_MIN} from "./notify.mjs";
@@ -2172,6 +2174,16 @@ const parts = createParts({dir: PARTS_DIR, engineFile: path.join(PARTS_DIR, "eng
   agentEvent: partsAgent, writerSys: profile.sys && profile.sys.part || undefined, noTaskpolicy: !!process.env.BRIDGE_PARTS_NO_TASKPOLICY,
   amtTakeMs: +process.env.BRIDGE_PARTS_TAKE_MS || undefined, claudeMs: partsClaudeMs ? {sonnet: partsClaudeMs, opus: partsClaudeMs, fable: partsClaudeMs} : undefined});
 parts.startupCleanup(); parts.sweep(); setInterval(() => parts.sweep(), 3600e3).unref();
+// Add-ons (bridge/addons.mjs, docs/add-ons.md): optional features, each a folder with addon.json + addon.mjs under
+// bridge/addons/, loaded into this process and listed at GET /v1/addons. BRIDGE_ADDONS_DIRS (folders of add-on folders,
+// ":" between them) adds more: the tests' fixture add-on. The code is imported, so the list is ready a moment after start:
+// every request waits for addonsReady.
+const addons = createAddons({stateDir: STATE_DIR, log: m => console.log(m),
+  dirs: [{dir: new URL("./addons/", import.meta.url).pathname, source: "builtin"}, ...String(process.env.BRIDGE_ADDONS_DIRS || "").split(":").filter(Boolean).map(dir => ({dir: path.resolve(dir), source: "path"}))],
+  base: {json, claude: {bin: CLAUDE_BIN, ok: () => claudeOk, childEnv}, agentEvent: body => { const box = agentsLoad(AGENTS_FILE); agentsSweep(box); agentsApply(box, body); saveAgents(box); }, sysOf: id => profile.sys && profile.sys[id] || undefined}});
+const addonsReady = addons.load().then(() => { addons.startupCleanup(); addons.sweep(); }).catch(err => console.error("add-ons: " + (err.stack || err.message)));
+setInterval(() => addons.sweep(), 3600e3).unref();
+process.once("exit", () => addons.stop("bridge exit"));
 // Watchers (bridge/watchers.mjs, phase 3): the bridge runs each watcher that is on in <state>/watchers.json (CI failures,
 // issues and plans) as one niced `--once` pass on its interval, one at a time. The child gets this bridge's address and
 // state folder in its environment (nothing copied from a shell). Three failed passes in a row → one For You row, ticked
@@ -3719,9 +3731,24 @@ const server = http.createServer(async (req, res) => {
   }
   if (!authorized(req)) return json(res, 401, {error: {message: "this bridge wants its token"}});
   if (req.method === "GET" && url.pathname === "/v1/models") { const {models} = await listModels(); return json(res, 200, {object: "list", data: models}); }
-  if (req.method === "GET" && url.pathname === "/v1/jobs") return json(res, 200, {ok: true, running: [...jobs.values()].filter(j => j.status === "running").length, inbox: true, terminal: true, terminalLive: terminalReachable(), desk: true, sessions: true, transcribe: transcribe.installed(), parts: parts.installed()});
+  await addonsReady;
+  if (req.method === "GET" && url.pathname === "/v1/jobs") return json(res, 200, {ok: true, running: [...jobs.values()].filter(j => j.status === "running").length, inbox: true, terminal: true, terminalLive: terminalReachable(), desk: true, sessions: true, transcribe: transcribe.installed(), parts: parts.installed(), addons: addons.states()});
   if (url.pathname.startsWith("/v1/transcribe") && await transcribe.handle(req, res, url, {json})) return; // POST /v1/transcribe, /v1/transcribe/:id/sent
   if ((url.pathname === "/v1/parts" || url.pathname.startsWith("/v1/parts/")) && await parts.handle(req, res, url, {json, waitMax: req.phoneRpc ? 10 : 30})) return; // Write part: /v1/parts, /v1/parts/:id[/kept]
+  if (await addons.handle(req, res, url, {json, waitMax: req.phoneRpc ? 10 : 30})) return; // an add-on's own routes (bridge/addons.mjs)
+  if (url.pathname === "/v1/addons") { // Settings > Add-ons: the list, for the boards and any caller with the bridge's token
+    if (req.method !== "GET") return json(res, 405, {error: {message: "GET /v1/addons"}});
+    return json(res, 200, addons.view({editable: !!req.board, local: !!req.board || !localCallerError(req)}));
+  }
+  if (url.pathname.startsWith("/v1/addons/")) { // POST /v1/addons/<id> {on?, <setting>: value}: the Mac's board or a program on this Mac
+    const [id, sub] = url.pathname.slice("/v1/addons/".length).split("/");
+    if (req.method !== "POST" || sub != null) return json(res, 405, {error: {message: "POST /v1/addons/<id>"}});
+    if (!req.board) { const why = localCallerError(req); if (why) { console.log(`add-on change refused (${why[0]}): ${why[1]}`); return json(res, 403, {error: {message: "add-ons are changed from the board on this Mac"}}); } }
+    let body;
+    try { body = JSON.parse(await readBodyCapped(req, ADDONS_BODY_MAX) || "{}"); } catch (err) { return json(res, err.code === 413 ? 413 : 400, {error: {message: err.code === 413 ? "too large" : "bad JSON"}}); }
+    try { addons.patch(id, body); } catch (err) { return json(res, err.code || 400, {error: {message: err.message}}); }
+    return json(res, 200, {addon: addons.view({editable: true, local: true}).addons.find(a => a.id === id)});
+  }
   const sm = url.pathname.match(/^\/v1\/sessions\/([^/]+)(\/compact)?$/); // session controls: usage + Clear-really-resets + Compact
   if (sm) {
     const key = sanitizeSongKey(decodeURIComponent(sm[1])) || "default"; // the exact rule songKeyOf applies to x-nr-song, so the same chat always lands on the same row

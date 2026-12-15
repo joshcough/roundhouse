@@ -36,6 +36,7 @@ module Component.Settings
   , usageGauge
   , usageOf
   , sheet
+  , textSizeRow
   ) where
 
 import Prelude
@@ -53,6 +54,8 @@ import Data.Int (toNumber)
 import Data.Int (fromString) as Int
 import Data.Maybe (Maybe(..), fromMaybe, isJust, maybe)
 import Utils.Time (ago)
+import Utils.TextSize (TextSize(..))
+import Utils.TextSize as TextSize
 import Data.Number (cos, pi, sin)
 import Data.String.CodeUnits as SCU
 import Halogen.HTML as HH
@@ -222,11 +225,26 @@ sheet v =
             [ HH.h2_ [ HH.text "Settings" ]
             , HH.button [ HP.id "settings-close", cls [ "chip" ], HP.type_ HP.ButtonButton, HE.onClick \_ -> ToggleSettings, testId "board.settingsClose", HP.attr (HH.AttrName "aria-label") "Close settings" ] [ HH.text "Close" ]
             ]
+        , textSizeRow (fromMaybe Default v.shell.textSize)
         , HH.div [ cls [ "settings-sections" ] ] (map section (sections v))
         ]
     ]
   where
   section sc = HH.section [ cls [ "settings-section" ], testId ("board.settings." <> sc.id) ] ([ HH.h3_ [ HH.text sc.title ] ] <> sc.body)
+
+-- | Text size (to-do #760, msg #899), above the sections so it is the first thing in Settings: five steps, the chosen
+-- | one pressed; a press applies at once (every panel's text grows) and is kept on this device.
+textSizeRow :: forall w. TextSize -> HH.HTML w Action
+textSizeRow now =
+  HH.div [ cls [ "settings-textsize" ], testId "board.textSize", HP.attr (HH.AttrName "role") "group", HP.attr (HH.AttrName "aria-label") "Text size" ]
+    ( [ HH.span [ cls [ "settings-textsize-label" ] ] [ HH.text "Text size" ] ]
+        <> map choice TextSize.all
+    )
+  where
+  choice t =
+    HH.button
+      [ cls [ "chip", clsIf (t == now) "on" ], HP.type_ HP.ButtonButton, HE.onClick \_ -> TextSizePick t, HP.attr (HH.AttrName "aria-pressed") (if t == now then "true" else "false"), testId ("board.textSize." <> TextSize.key t) ]
+      [ HH.text (TextSize.label t) ]
 
 phoneSection :: forall w. SettingsView -> Section w
 phoneSection v = { id: "phone", title: "Devices", body }

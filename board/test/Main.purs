@@ -8,6 +8,7 @@ import Test.WrongSpec as Wrong
 import Test.PhoneSpec as Phone
 import Test.BridgeSettingsSpec as BridgeSettings
 import Test.ShellSpec as Shell
+import Test.TextSizeSpec as TextSize
 import Test.WorkFilterSpec as WorkFilter
 import Test.WorkCountsSpec as WorkCounts
 import Test.FinishedSearchSpec as FinishedSearch
@@ -80,6 +81,7 @@ main = runSpecAndExitProcess [ consoleReporter ] do
   Phone.spec
   BridgeSettings.spec
   Shell.spec
+  TextSize.spec
   WorkFilter.spec
   WorkCounts.spec
   FinishedSearch.spec

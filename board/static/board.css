@@ -804,6 +804,22 @@ button.attach:disabled { opacity: .5; cursor: default; }
 @media (max-width: 600px) { .settings-panel { padding: 8px 14px 24px; } }
 .settings-head { display: flex; align-items: center; justify-content: space-between; }
 .settings-head h2 { font-size: 16px; margin: 8px 0; }
+/* to-do #760: Text size, above the sections. Every px text size in this file is multiplied by --ts in the served copy
+   (board/tools/text-scale.mjs; <html> carries --ts, Utils.TextSize), so text grows and px boxes stay; the graph's
+   drawing, laid out in px, is zoomed whole instead */
+.settings-textsize { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; margin: 0 0 12px; }
+.settings-textsize-label { font-weight: 600; margin-right: 4px; }
+.settings-textsize .chip.on { border-color: var(--accent); background: var(--accent); color: #fff; }
+@media (pointer: coarse) { .settings-textsize .chip { min-height: 44px; padding: 0 14px; } }
+svg.graph { zoom: var(--ts, 1); }
+/* the larger steps (<html class="ts-big">): a job row's status goes under its title rather than off the card, and on a
+   phone the header's status row wraps rather than being cut at the edge */
+.ts-big .row.job:not(.open) .row-head > .row-btn { flex-wrap: wrap; }
+@media (max-width: 600px) {
+  .ts-big .status { flex-wrap: wrap; row-gap: 4px; }
+  .ts-big .status .cards { white-space: normal; }
+  .ts-big .notice-line { flex: 0 1 auto; max-width: 100%; }
+}
 .settings-section { border-top: 1px solid var(--grid); padding: 12px 0; }
 .settings-section h3 { margin: 0 0 8px; font-size: 13px; color: var(--gold); letter-spacing: .04em; text-transform: uppercase; }
 .settings-line { margin: 0 0 10px; }

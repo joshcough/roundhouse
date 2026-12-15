@@ -18,12 +18,14 @@ import Halogen.VDom.Driver (runUI)
 import NativeM (runNativeM)
 import Component.ChatHelpers (composerHeight)
 import Utils.Dom (growComposer)
+import Utils.TextSize as TextSize
 import Utils.Meta (metaContent, showFailure)
 import Data.Either (either)
 import Effect.Aff (message, runAff_)
 
 main :: Effect Unit
 main = do
+  void TextSize.restore -- to-do #760: the saved Text size, before anything is drawn
   Link.install -- to-do #351: a browser's profiles; on another bridge's profile, the app's path (Native.available)
   native <- Native.available
   key <- metaContent "board-key" -- read (and the meta removed) either way; in the app it is empty and never sent

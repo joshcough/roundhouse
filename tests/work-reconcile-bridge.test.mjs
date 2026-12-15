@@ -99,3 +99,27 @@ test("bridge 3 (code review 3): lsof missing or failing (exit 2) is unknown: a j
     assert.equal((await b.agent("bjob3")).state, "running", lsof);
   }
 });
+
+test("bridge 4 (to-do #750): a job that prints nothing for 30 min but writes its own log is 'Running · quiet', not Stuck; one that only sleeps is Stuck (real ps and lsof)", async t => {
+  const base = realpathSync(tempDir(t, "nr-recon-tasks-"));
+  const tasks = path.join(base, "-proj", "s1", "tasks"); mkdirSync(tasks, {recursive: true});
+  const log = path.join(base, "own.log");
+  const start = (id, script) => {
+    const out = path.join(tasks, id + ".output"), fd = openSync(out, "a");
+    const job = spawn("/bin/sh", ["-c", script], {stdio: ["ignore", fd, fd], env: {LOG: log, PATH: "/usr/bin:/bin"}}); // like `xcodebuild test > own.log`: its output file stays empty
+    closeSync(fd);
+    stopFirst(t, () => { try { job.kill("SIGKILL"); } catch {} });
+    return out;
+  };
+  const busy = start("bbusy", 'exec 3>>"$LOG"; while :; do echo line >&3; sleep 0.2; done');
+  const idle = start("bidle", "exec sleep 120");
+  const ago = Date.now() - 30 * 60 * 1000, at = {startedAt: ago, lastAt: ago, stateAt: ago};
+  const b = await bridge(t, [row("bbusy", {session: "s1", label: "Run the guitar tests", ...at, task: {type: "shell", out: busy}}), row("bidle", {session: "s1", label: "Build the app", ...at, task: {type: "shell", out: idle}})], {BRIDGE_TASKS_BASE: base, BRIDGE_RECONCILE_MS: "300"});
+  assert.equal((await b.agent("bidle")).show.kind, "stalled", "30 min with no output: stuck until the machine says otherwise");
+  assert.ok(await waitFor(async () => (await b.agent("bbusy")).show.line === "Running · quiet {last}", 120000), "two passes saw its log grow\n" + b.out());
+  const a = await b.agent("bbusy");
+  assert.deepEqual([a.show.group, a.show.kind, a.lastAt, a.quietSince], ["working", "working", ago, ago]);
+  const i = await b.agent("bidle");
+  assert.deepEqual([i.show.group, i.show.kind, i.show.line], ["look", "stalled", "Stuck: no output since it started, {last}"], "asleep: no CPU, no growth");
+  assert.equal(b.out().includes(base), false, "the log names no path");
+});

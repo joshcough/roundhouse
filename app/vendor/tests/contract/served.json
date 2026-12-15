@@ -3092,6 +3092,15 @@
      "on": false
     },
     {
+     "id": "changes",
+     "label": "Changes",
+     "everySec": 300,
+     "nextAt": 1800000000000,
+     "state": "off",
+     "by": "bridge",
+     "on": false
+    },
+    {
      "id": "minutes",
      "label": "Actions minutes",
      "everySec": 3600,
@@ -3155,6 +3164,11 @@
    },
    {
     "id": "issues",
+    "tone": "off",
+    "error": null
+   },
+   {
+    "id": "changes",
     "tone": "off",
     "error": null
    },

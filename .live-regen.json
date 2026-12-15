@@ -8,13 +8,15 @@
       "link": ["board/node_modules"],
       "copy": ["board/.spago", "board/output"],
       "setup": ["npm", "ci"],
-      "run": ["npm", "run", "build"]
+      "run": ["npm", "run", "build"],
+      "fresh": ["node", "tools/stamp.mjs", "--check"]
     },
     {
       "name": "vendored BridgeChat and board",
       "paths": ["app/vendor/"],
       "cwd": "app",
-      "run": ["tools/bridgechat-sync.sh", "--ref", "{commit}", "--no-test"]
+      "run": ["tools/bridgechat-sync.sh", "--ref", "{commit}", "--no-test"],
+      "fresh": ["tools/bridgechat-sync.sh", "--fresh"]
     }
   ],
   "test": ["tools/test-clean-home.sh"]

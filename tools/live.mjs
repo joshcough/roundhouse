@@ -2,10 +2,16 @@
 // branch whose head passed the repo's tests on this Mac. It lives only in the local repo: nothing here pushes, force-pushes
 // or merges a PR (tools/live-merge.mjs does the merging, through gh, once GitHub's checks pass).
 //   node tools/live.mjs <repo> --passed <branch> <sha> [--worktree <abs path>] [--step <n>]   record a pass
+//   node tools/live.mjs <repo> --try <branch> <sha> [--worktree <abs path>] [--step <n>]      in live on the fast tier
 //   node tools/live.mjs <repo> --drop <branch>                                                forget a branch
 //   node tools/live.mjs <repo> --build [--no-fetch]                                           rebuild live
 //   node tools/live.mjs <repo> --list                                                         show the records
-// Records: <git common dir>/live/passed.json, {"branches": {"<branch>": {sha, at, worktree?, step?}}}.
+// Records: <git common dir>/live/passed.json, {"branches": {"<branch>": {sha, at, worktree?, step?, state?}}}.
+// --try (to-do #545): the fast tier (tools/live-fast.mjs: the build and the tests for the changed files, no simulator) is
+// enough to put a head in live: its record says state "trying", --build merges it like a passed one, and the whole suite
+// then runs queued in the background (tools/live-suite.mjs): a pass makes it "passed" (no state), a failure drops it,
+// rebuilds live and adds a for-claude to-do. live-merge merges only passed records and drops either kind when GitHub's
+// checks fail. A head that already has the whole-suite stamp is recorded passed at once.
 // --build: fetch origin; start from origin/main; for each record, oldest first, ask gh for the branch's PR: merged or closed
 // drops the record (main has it, or it is gone); open with that head sha merges it in (git merge-tree, no working tree
 // touched); any other head, no PR, or a conflict skips it and says why. Then refs/heads/live points at the result.
@@ -16,11 +22,14 @@
 // <bridge state>/live-repos.json, so tools/live-merge.mjs --recorded covers every repo a PR was recorded in, not only the
 // ones its launch agent names. LIVE_REPOS_FILE overrides the file (tests).
 import fs from "node:fs";
+import {regenBuilt} from "./built-files.mjs";
 import path from "node:path";
 import {resolveMerge, settledNote} from "./live-regen.mjs";
 import {spawnSync} from "node:child_process";
 import {fileURLToPath} from "node:url";
 import {resolveBridge} from "./bridge-target.mjs";
+import {fastTier, fastFile} from "./live-fast.mjs";
+import {spawnSuite} from "./live-suite.mjs";
 
 const run = (cmd, args, cwd) => {
   const r = spawnSync(cmd, args, {cwd, encoding: "utf8"});
@@ -36,11 +45,64 @@ export function liveFile(repo) {
 export function readRecords(repo) {
   try { const j = JSON.parse(fs.readFileSync(liveFile(repo), "utf8")); return j && typeof j.branches === "object" && j.branches ? j.branches : {}; } catch { return {}; }
 }
+// Write a file through a temp file of this process's own, so two writers never rename each other's temp away (ENOENT).
+export function writeAtomic(file, text) {
+  fs.mkdirSync(path.dirname(file), {recursive: true});
+  const tmp = `${file}.${process.pid}.tmp`;
+  fs.writeFileSync(tmp, text);
+  fs.renameSync(tmp, file);
+}
 export function writeRecords(repo, branches) {
-  const f = liveFile(repo);
+  writeAtomic(liveFile(repo), JSON.stringify({branches}, null, 2) + "\n");
+}
+
+// The live lock (to-do #542): one --build, --passed or --drop at a time per repo. Two --build runs (a worker's and
+// update-bridges.sh) raced on .git/live/regen.json.tmp and one skipped good branches. A second run now waits for the
+// first, up to LOCK_WAIT_MS, then fails loudly (never skips). <git common dir>/live/lock holds {pid, at, what}; a lock
+// whose pid is dead is stale and taken over. Re-entrant in one process (--build drops records under its own lock).
+export const LOCK_WAIT_MS = 10 * 60 * 1000;
+export const lockFile = repo => path.join(path.dirname(liveFile(repo)), "lock");
+const held = new Map();
+const sleepMs = ms => Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, ms);
+const alive = pid => { try { process.kill(pid, 0); return true; } catch (e) { return e.code === "EPERM"; } };
+const readLock = f => { try { return JSON.parse(fs.readFileSync(f, "utf8")); } catch { return null; } };
+function takeLock(f, what) {
+  const tmp = `${f}.${process.pid}.new`;
+  fs.writeFileSync(tmp, JSON.stringify({pid: process.pid, at: new Date().toISOString(), what}) + "\n");
+  try { fs.linkSync(tmp, f); return true; } catch (e) { if (e.code === "EEXIST") return false; throw e; } finally { fs.rmSync(tmp, {force: true}); }
+}
+// A lock whose holder is dead: moved aside (atomic), and removed only if the one moved is still that dead holder's.
+function clearStale(f) {
+  const cur = readLock(f);
+  if (!cur || !Number.isInteger(cur.pid) || alive(cur.pid)) return false;
+  const aside = `${f}.${process.pid}.stale`;
+  try { fs.renameSync(f, aside); } catch { return false; }
+  const moved = readLock(aside);
+  if (moved && moved.pid === cur.pid && moved.at === cur.at) { fs.rmSync(aside, {force: true}); return true; }
+  try { fs.linkSync(aside, f); } catch { /* someone took the lock meanwhile; theirs stands */ }
+  fs.rmSync(aside, {force: true});
+  return false;
+}
+// file: another lock with the same rules (tools/live-suite.mjs: one full suite at a time).
+export function withLiveLock(repo, what, fn, {waitMs = Number(process.env.LIVE_LOCK_WAIT_MS) || LOCK_WAIT_MS, log = () => {}, file} = {}) {
+  const f = file || lockFile(repo);
+  if (held.get(f)) { held.set(f, held.get(f) + 1); try { return fn(); } finally { held.set(f, held.get(f) - 1); } }
   fs.mkdirSync(path.dirname(f), {recursive: true});
-  fs.writeFileSync(f + ".tmp", JSON.stringify({branches}, null, 2) + "\n");
-  fs.renameSync(f + ".tmp", f);
+  const until = Date.now() + waitMs;
+  let told = false;
+  while (!takeLock(f, what)) {
+    if (clearStale(f)) { log(`took over a stale live lock (its holder had died)`); continue; }
+    const cur = readLock(f);
+    if (Date.now() >= until) throw new Error(`another live run (${cur ? `pid ${cur.pid}, ${cur.what}, since ${cur.at}` : "unknown"}) still holds ${f} after ${Math.round(waitMs / 1000)} s; nothing was skipped: run this again`);
+    if (!told) { log(`waiting for another live run (${cur ? `pid ${cur.pid}, ${cur.what}` : "starting"}) to finish`); told = true; }
+    sleepMs(250);
+  }
+  held.set(f, 1);
+  try { return fn(); } finally {
+    held.delete(f);
+    const cur = readLock(f);
+    if (cur && cur.pid === process.pid) fs.rmSync(f, {force: true});
+  }
 }
 // Oldest pass first: the order --build merges in.
 export const recordList = repo => Object.entries(readRecords(repo)).map(([branch, r]) => ({branch, ...r})).sort((a, b) => String(a.at).localeCompare(String(b.at)));
@@ -66,9 +128,7 @@ export function registerRepo(repo, {file = registryFile(), now = new Date()} = {
   try { const x = JSON.parse(fs.readFileSync(file, "utf8")); if (x && typeof x.repos === "object" && x.repos) j = x; } catch { /* new */ }
   if (j.repos[root]) return false;
   j.repos[root] = {at: now.toISOString()};
-  fs.mkdirSync(path.dirname(file), {recursive: true});
-  fs.writeFileSync(file + ".tmp", JSON.stringify(j, null, 2) + "\n");
-  fs.renameSync(file + ".tmp", file);
+  writeAtomic(file, JSON.stringify(j, null, 2) + "\n");
   return true;
 }
 
@@ -89,18 +149,47 @@ export function livePassed(repo, branch, sha, {worktree, step, now = new Date()}
   const rec = {sha: full, at: now.toISOString()};
   if (worktree) rec.worktree = worktree;
   if (step != null) { const n = Number(step); if (!Number.isInteger(n) || n < 1) throw new Error("--step needs a step number from 1"); rec.step = n; }
-  const all = readRecords(repo);
-  all[branch] = rec;
-  writeRecords(repo, all);
+  withLiveLock(repo, "--passed " + branch, () => { const all = readRecords(repo); all[branch] = rec; writeRecords(repo, all); });
   try { registerRepo(repo, {now}); } catch { /* the record stands; live-merge's own args still cover it */ }
   return rec;
 }
+// The fast tier's stamp (tools/live-fast.mjs), or the whole suite's, which covers more.
+export function fastStamp(repo, sha) {
+  if (!git(repo, "cat-file", "-e", `${sha}:${STAMPER}`).ok) return true;
+  return fs.existsSync(fastFile(path.dirname(path.dirname(liveFile(repo))), sha)) || fs.existsSync(testedFile(repo, sha));
+}
+// --try: answers {rec, fast?} (rec.state "trying", or no state when the head needs no suite run). When the head has no fast
+// stamp yet, it runs the fast tier in the worktree (or the repo) whose HEAD is that commit, then records. fast(dir) and
+// spawn(repo, branch, sha) replace the tier and the background suite (the tests).
+export function liveTry(repo, branch, sha, {worktree, step, now = new Date(), log = () => {}, fast = dir => fastTier(dir, {log}), spawn = (r, b, s) => spawnSuite(r, b, s)} = {}) {
+  if (!branch || !sha) throw new Error("--try needs <branch> <sha>");
+  const full = must(git(repo, "rev-parse", "--verify", sha + "^{commit}"), "no commit " + sha);
+  // the whole suite already passed on it, or the repo has no suite script (trusted, as --passed): recorded passed now
+  if (testedStamp(repo, full)) return {rec: livePassed(repo, branch, full, {worktree, step, now})};
+  let tier;
+  if (!fastStamp(repo, full)) {
+    const dir = [worktree, repo].find(d => d && git(d, "rev-parse", "HEAD").out === full);
+    if (!dir) throw new Error(`no fast-tier pass for ${full.slice(0, 9)}, and neither --worktree nor ${repo} has it checked out: run tools/live-fast.mjs <checkout of it>, or pass --worktree`);
+    tier = fast(dir);
+    if (!tier.ok) throw new Error(`the fast tier failed on ${full.slice(0, 9)}: ${tier.why}; nothing recorded`);
+    if (!fastStamp(repo, full)) throw new Error(`the fast tier left no stamp for ${full.slice(0, 9)}`);
+  }
+  const rec = {sha: full, at: now.toISOString(), state: "trying"};
+  if (worktree) rec.worktree = worktree;
+  if (step != null) { const n = Number(step); if (!Number.isInteger(n) || n < 1) throw new Error("--step needs a step number from 1"); rec.step = n; }
+  withLiveLock(repo, "--try " + branch, () => { const all = readRecords(repo); all[branch] = rec; writeRecords(repo, all); });
+  try { registerRepo(repo, {now}); } catch { /* as --passed */ }
+  try { spawn(repo, branch, full); } catch (e) { log(`could not start the full suite (${e.message}); live-merge starts it on its next pass`); }
+  return {rec: readRecords(repo)[branch] || rec, fast: tier};
+}
 export function liveDrop(repo, branch) {
-  const all = readRecords(repo);
-  const had = branch in all;
-  delete all[branch];
-  writeRecords(repo, all);
-  return had;
+  return withLiveLock(repo, "--drop " + branch, () => {
+    const all = readRecords(repo);
+    const had = branch in all;
+    delete all[branch];
+    writeRecords(repo, all);
+    return had;
+  });
 }
 
 // The branch's PR as gh sees it: {number, state: OPEN|MERGED|CLOSED, headRefOid, baseRefName?} or {error}.
@@ -110,7 +199,10 @@ export function prOf(repo, branch) {
   try { return JSON.parse(r.out); } catch { return {error: "gh gave no JSON"}; }
 }
 
-export function liveBuild(repo, {fetch = true, base = "origin/main", log = () => {}} = {}) {
+export function liveBuild(repo, opts = {}) {
+  return withLiveLock(repo, "--build", () => buildLive(repo, opts), {log: opts.log});
+}
+function buildLive(repo, {fetch = true, base = "origin/main", log = () => {}} = {}) {
   if (fetch) must(git(repo, "fetch", "-q", "origin"), "git fetch origin");
   const held = git(repo, "worktree", "list", "--porcelain").out.split("\n").includes("branch refs/heads/live");
   if (held) throw new Error("live is checked out in a worktree of " + repo + "; check it out nowhere here (the bridge checkout fetches it instead; to build or install from live, use a detached worktree: git worktree add --detach <path> live)");
@@ -119,7 +211,7 @@ export function liveBuild(repo, {fetch = true, base = "origin/main", log = () =>
   const merged = [], skipped = [], dropped = [];
   for (const rec of recordList(repo)) {
     const pr = prOf(repo, rec.branch);
-    const say = (list, why) => { list.push({branch: rec.branch, why}); log(`${list === merged ? "merged" : list === dropped ? "dropped" : "skipped"} ${rec.branch}: ${why}`); };
+    const say = (list, why) => { list.push({branch: rec.branch, why, ...(rec.state === "trying" ? {trying: true} : {})}); log(`${list === merged ? "merged" : list === dropped ? "dropped" : "skipped"} ${rec.branch}${rec.state === "trying" ? " (trying)" : ""}: ${why}`); };
     if (pr.error) { say(skipped, "no open PR (" + pr.error + ")"); continue; }
     if (pr.state === "MERGED" || pr.state === "CLOSED") { liveDrop(repo, rec.branch); say(dropped, `PR #${pr.number} ${pr.state.toLowerCase()}`); continue; }
     if (pr.headRefOid !== rec.sha) { say(skipped, `PR #${pr.number} head is ${String(pr.headRefOid).slice(0, 9)}, tests passed on ${rec.sha.slice(0, 9)}: run the tests and --passed again`); continue; }
@@ -139,12 +231,16 @@ export function liveBuild(repo, {fetch = true, base = "origin/main", log = () =>
     cur = must(git(repo, "commit-tree", tree, "-p", cur, "-p", rec.sha, "-m", `live: merge ${rec.branch} (PR #${pr.number}) at ${rec.sha.slice(0, 9)}${note ? "\n\n" + note : ""}`), "commit-tree");
     say(merged, `PR #${pr.number} at ${rec.sha.slice(0, 9)}${note ? " (" + note + ")" : ""}`);
   }
+  // Branches carry sources only: the board and the vendored copies are rebuilt on top (tools/built-files.mjs); a failed
+  // rebuild is said loudly (log line and a for-claude to-do), and live keeps main's built files.
+  const built = regenBuilt(repo, cur, {log});
+  cur = built.commit;
   must(git(repo, "update-ref", "-m", "live --build", "refs/heads/live", cur), "update-ref live");
   log(`live is ${cur.slice(0, 9)}: ${base} + ${merged.length} branch${merged.length === 1 ? "" : "es"} (only refs/heads/live moved; no checkout touched)`);
-  return {live: cur, merged, skipped, dropped};
+  return {live: cur, merged, skipped, dropped, built};
 }
 
-const USAGE = "usage: live.sh <repo> --passed <branch> <sha> [--worktree <path>] [--step <n>] | --drop <branch> | --build [--no-fetch] | --list";
+const USAGE = "usage: live.sh <repo> --passed|--try <branch> <sha> [--worktree <path>] [--step <n>] | --drop <branch> | --build [--no-fetch] | --list";
 export function main(argv) {
   const [repoArg, cmd, ...rest] = argv;
   if (!repoArg || !cmd) { console.error(USAGE); return 2; }
@@ -155,6 +251,11 @@ export function main(argv) {
     if (cmd === "--passed") {
       const rec = livePassed(repo, pos[0], pos[1], {worktree: opt("--worktree"), step: opt("--step")});
       console.log(`recorded ${pos[0]} passed at ${rec.sha.slice(0, 9)}; run --build to put it in live`);
+    } else if (cmd === "--try") {
+      const {rec} = liveTry(repo, pos[0], pos[1], {worktree: opt("--worktree"), step: opt("--step"), log: s => console.log(s)});
+      console.log(rec.state === "trying"
+        ? `recorded ${pos[0]} trying at ${rec.sha.slice(0, 9)} (fast tier passed); the full suite runs queued in the background${rec.suitePid ? ` (pid ${rec.suitePid})` : ""}. Run --build to put it in live`
+        : `recorded ${pos[0]} passed at ${rec.sha.slice(0, 9)} (the whole suite had already passed on it); run --build to put it in live`);
     } else if (cmd === "--drop") {
       if (!pos[0]) throw new Error("--drop needs <branch>");
       console.log(liveDrop(repo, pos[0]) ? `dropped ${pos[0]}` : `${pos[0]} was not recorded`);
@@ -163,7 +264,7 @@ export function main(argv) {
       liveBuild(repo, {fetch: !rest.includes("--no-fetch"), log: s => console.log(s)});
     } else if (cmd === "--list") {
       if (recordList(repo).length) registerRepo(repo);
-      for (const r of recordList(repo)) console.log(`${r.at}  ${r.branch}  ${r.sha.slice(0, 9)}${r.worktree ? "  " + r.worktree : ""}${r.step ? "  step " + r.step : ""}`);
+      for (const r of recordList(repo)) console.log(`${r.at}  ${r.state === "trying" ? "trying" : "passed"}  ${r.branch}  ${r.sha.slice(0, 9)}${r.worktree ? "  " + r.worktree : ""}${r.step ? "  step " + r.step : ""}`);
     } else { console.error(USAGE); return 2; }
     return 0;
   } catch (e) { console.error("live: " + e.message); return 1; }

@@ -19,6 +19,8 @@
 //     bridge CLI and drop the record;
 //   - merged already: tick the step and drop the record; closed: drop it;
 //   - checks still running, or the head moved: leave it for the next pass;
+//   - trying (tools/live.sh --try, to-do #545): never merged, only dropped on a real failure as above; a trying record
+//     whose full-suite runner is not alive (a reboot) gets a new one (tools/live-suite.mjs). The suite makes it passed;
 //   - green, but GitHub cannot merge it ("not mergeable": each merge to main makes the PRs still waiting conflict on
 //     CHANGELOG.md and the built board / vendored files): after the loop, catch up ONE such PR per pass, the oldest
 //     (lowest number), with tools/live-regen.mjs catchUp: merge origin/main into the branch, regenerate, run the whole
@@ -32,8 +34,9 @@
 import path from "node:path";
 import {spawnSync} from "node:child_process";
 import {fileURLToPath} from "node:url";
-import {recordList, liveDrop, liveBuild, prOf, readRecords, writeRecords, registeredRepos} from "./live.mjs";
+import {recordList, liveDrop, liveBuild, prOf, readRecords, writeRecords, registeredRepos, withLiveLock} from "./live.mjs";
 import {catchUp as liveCatchUp} from "./live-regen.mjs";
+import {spawnSuite, suiteNeeded} from "./live-suite.mjs";
 import {serviceBeat} from "./service-beat.mjs";
 
 export const MIN_EVERY_S = 120;
@@ -116,13 +119,15 @@ export function requiredChecks(repo, base = "main") {
 
 // One mark on a record (so a to-do is added once, not every pass); the record keeps it until it is dropped or re-passed.
 function markRecord(repo, branch, key, value) {
-  const all = readRecords(repo);
-  if (!all[branch]) return;
-  all[branch][key] = value;
-  writeRecords(repo, all);
+  withLiveLock(repo, "live-merge mark " + branch, () => {
+    const all = readRecords(repo);
+    if (!all[branch]) return;
+    all[branch][key] = value;
+    writeRecords(repo, all);
+  });
 }
 
-export function mergePass(repo, {bridge = path.join(HERE, "bridge.mjs"), fetch = true, log = () => {}, now = new Date(), catchUp = liveCatchUp} = {}) {
+export function mergePass(repo, {bridge = path.join(HERE, "bridge.mjs"), fetch = true, log = () => {}, now = new Date(), catchUp = liveCatchUp, startSuite = (r, b, s) => spawnSuite(r, b, s, {bridge})} = {}) {
   const cli = (...args) => { const r = run(process.execPath, [bridge, ...args]); if (!r.ok) log(`bridge ${args[0]} failed: ${r.err || r.out}`); return r.ok; };
   const tick = rec => { if (rec.worktree && rec.step) cli("--agent-step", rec.worktree, String(rec.step)); };
   const done = [];
@@ -141,6 +146,9 @@ export function mergePass(repo, {bridge = path.join(HERE, "bridge.mjs"), fetch =
     if (pr.state === "MERGED") { landed(rec, pr, "merged already"); continue; }
     if (pr.state === "CLOSED") { liveDrop(repo, rec.branch); done.push({branch: rec.branch, pr: pr.number, what: "closed"}); log(`${rec.branch}: PR #${pr.number} closed; dropped`); continue; }
     if (pr.headRefOid !== rec.sha) { if (rec.caughtUpAt) catching = true; log(`${rec.branch}: PR #${pr.number} head moved; waiting for a new --passed`); continue; }
+    if (suiteNeeded(rec)) { // a trying record whose full-suite runner died (a reboot): start it again
+      try { log(`${rec.branch}: trying with no full-suite runner; started one (pid ${startSuite(repo, rec.branch, rec.sha)})`); } catch (e) { log(`${rec.branch}: could not start the full suite: ${e.message}`); }
+    }
     const c = checksOf(repo, pr.number);
     if (c.state === "pending") { if (rec.caughtUpAt) catching = true; continue; }
     if (c.state === "none" && now - new Date(rec.at) < NO_CHECKS_GRACE_MS) continue;
@@ -168,12 +176,14 @@ export function mergePass(repo, {bridge = path.join(HERE, "bridge.mjs"), fetch =
     }
     if (c.state === "fail") {
       cli("--todo-add", `PR #${pr.number} failed on GitHub: ${c.failed.join(", ")}; fix or drop from live`, "--kind", "for-claude",
-        "--why", `${rec.branch} passed locally at ${rec.sha.slice(0, 9)} and went into live, then failed on GitHub; it is out of live now`);
+        "--why", `${rec.branch} ${rec.state === "trying" ? "passed the fast tier (tools/live.sh --try)" : "passed locally"} at ${rec.sha.slice(0, 9)} and went into live, then failed on GitHub; it is out of live now`);
       liveDrop(repo, rec.branch);
       done.push({branch: rec.branch, pr: pr.number, what: "failed: " + c.failed.join(", ")});
       log(`${rec.branch}: PR #${pr.number} failed on GitHub (${c.failed.join(", ")}); dropped from live`);
       continue;
     }
+    // trying (tools/live.sh --try): in live, but merged only once the full suite made it passed
+    if (rec.state === "trying") { log(`${rec.branch}: PR #${pr.number} trying: waiting for the full suite before merging`); continue; }
     let note = "";
     if (c.state === "none" || c.state === "never-ran") {
       const why = c.state === "none" ? "no GitHub checks ran on this PR" : `GitHub never started its checks (${c.failed.join(", ")}: "The job was not started")`;
@@ -258,6 +268,8 @@ function removeWorktree(repo, rec, log) {
   log(r.ok ? `${rec.branch}: removed worktree ${wt}` : `${rec.branch}: worktree ${wt} kept: ${(r.err || r.out).split("\n")[0]}`);
 }
 
+// "Live merger · 2 trying, 1 passed": the board's Watchers line shows how many branches in live wait on the full suite.
+export const beatLabel = ({trying = 0, passed = 0} = {}) => trying || passed ? `Live merger · ${trying} trying, ${passed} passed` : "Live merger";
 const USAGE = "usage: live-merge.mjs [<repo>...] [--recorded] [--every <seconds, at least 120>] [--once] [--bridge <path to bridge.mjs>]";
 export function reposFor(argv, registered = () => registeredRepos()) {
   const given = argv.filter((a, i) => !a.startsWith("--") && !(i > 0 && /^--(every|bridge)$/.test(argv[i - 1]))).map(r => path.resolve(r));
@@ -272,11 +284,13 @@ export async function main(argv) {
   const log = s => console.log(new Date().toISOString() + " " + s);
   for (;;) {
     let problem = "";
+    const count = {trying: 0, passed: 0};
     for (const repo of reposFor(argv)) {
       try { mergePass(repo, {bridge, log: s => log(path.basename(repo) + ": " + s)}); } catch (e) { log(path.basename(repo) + ": " + e.message); problem = problem || path.basename(repo) + ": " + e.message; }
+      try { for (const r of recordList(repo)) count[r.state === "trying" ? "trying" : "passed"]++; } catch { /* not a repo any more */ }
     }
-    // the end of a pass, to the board's Watchers line (tools/service-beat.mjs)
-    serviceBeat([process.execPath, bridge || path.join(HERE, "bridge.mjs")], {id: "live-merge", label: "Live merger", everySec: every, error: problem});
+    // the end of a pass, to the board's Watchers line (tools/service-beat.mjs), with what is in live waiting to land
+    serviceBeat([process.execPath, bridge || path.join(HERE, "bridge.mjs")], {id: "live-merge", label: beatLabel(count), everySec: every, error: problem});
     if (argv.includes("--once")) return 0;
     await new Promise(r => setTimeout(r, every * 1000));
   }

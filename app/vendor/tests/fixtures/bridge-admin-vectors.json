@@ -52,6 +52,26 @@
     "shown": "https://ntfy.sh"
    },
    {
+    "key": "agentShowAfter",
+    "label": "Show new agents and jobs after",
+    "help": "A new agent or background job appears on the board once it has run this long, so quick ones don't flash by. 0: at once.",
+    "type": "seconds",
+    "value": 10,
+    "source": "default",
+    "from": "the default",
+    "pinned": false,
+    "live": true,
+    "running": 10,
+    "pending": false,
+    "choices": [
+     0,
+     5,
+     10,
+     30,
+     60
+    ]
+   },
+   {
     "key": "macConfirm",
     "label": "Approve requests on this board (a Mac pop-up double-checks each one)",
     "help": "Allow works here on the board too; each time, a pop-up on the Mac asks you to confirm.",

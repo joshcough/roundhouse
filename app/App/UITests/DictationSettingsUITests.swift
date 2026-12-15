@@ -57,12 +57,13 @@ final class DictationSettingsUITests: XCTestCase {
         XCTAssertEqual(only.value as? String, "1", "the old \"never leaves\" on and \"Use my Mac\" off: this device only")
         XCTAssertEqual(mac.value as? String, "0")
         XCTAssertTrue(webText(app, "nothing leaves it.").exists, "one line says what happens")
-        XCTAssertGreaterThanOrEqual(only.frame.height, 44, "the whole option is the thing to tap")
         shot("dictation-settings-1-this-device")
 
-        mac.tap()
+        // the whole option is the thing to tap: its line of words picks it, not only the ring
+        let macLine = app.webViews.staticTexts.matching(NSPredicate(format: "label CONTAINS %@", "the recording goes to your own Mac")).firstMatch
+        XCTAssertTrue(macLine.waitForExistence(timeout: 5), "the Mac option's line says what happens")
+        macLine.tap()
         waitFor("then your Mac is picked, and This device only is not") { mac.value as? String == "1" && only.value as? String == "0" }
-        XCTAssertTrue(webText(app, "the recording goes to your own Mac").exists)
         shot("dictation-settings-2-then-mac")
 
         only.tap()

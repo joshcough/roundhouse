@@ -390,7 +390,7 @@ import {DEFAULT_APP, DEFAULT_APPS, currentApp} from "../tools/apps.mjs";
 import {migrateState, TOKEN_SERVICE, LEGACY_TOKEN_SERVICE, sayOnce} from "../tools/legacy.mjs";
 import {resolveOrExit, resolveBridge, configDir, LEGACY_PORT} from "../tools/bridge-target.mjs";
 import {jiraLoad, jiraSave, jiraSync, jiraView, jiraText, JIRA_BODY_MAX} from "./jira.mjs";
-import {changesMigrateFind, watchersLoad, watchersSave, watcherBeat, watcherBeatText, WATCHERS_BODY_MAX, watchersViewAll, watchersConfigLoad, watchersConfigPatch, watcherSettingsView, watcherScheduler, WATCHER_TABLE, WATCHERS_CONFIG_BODY_MAX} from "./watchers.mjs";
+import {changesMigrateFind, watchersLoad, watchersSave, watcherBeat, watcherBeatText, WATCHERS_BODY_MAX, watchersViewAll, watchersConfigLoad, watchersConfigPatch, watcherSettingsView, watcherScheduler, WATCHER_TABLE, WATCHERS_CONFIG_BODY_MAX, WATCHER_HISTORY_FILE, watcherHistoryAdd, watcherHistoryLoad, watcherSummaryCheck, watcherAbout, WATCHER_ID} from "./watchers.mjs";
 import {aiText, replyWho, withErrorCode, shownText, APP_TAG_RE, noticesOf, noticeClock} from "./served.mjs";
 const stampNotices = noticeClock(); // /v1/status `notices` (to-do #309): when each was first served
 import {changesLoad, changesSave, changesUpsertMany, changesRemove, changesNames, changesPrune, changesView, changesText, changesFilters, changesFiltersPatch, changesFiltersDryRun, changeFilterMatch, changesSweep, changesHiddenSet, changesHiddenCount, changesRestore, changesSweptExpire, changeRef, CHANGE_FILTER_DEFAULTS, CHANGE_AGENT_PIN_MS} from "./changes.mjs";
@@ -529,9 +529,14 @@ export function jiraArgs(argv, cmd) {
 }
 // --service-beat (Watchers, bridge/watchers.mjs; to-do #480): a scheduled job's end of a pass → POST /v1/watchers
 //   --service-beat <id> --label "<words>" [--every <seconds>] [--error "<text>"]   (no --error: the pass went fine)
+//                  [--checked "<words>"] [--found "<words>"] [--actions-json '[{"did","text","todo"?,"url"?}]']
+//   the last three (to-do #710): what the pass looked at, found and did, for the watcher's card on the board
 export function watcherArgs(argv, cmd) {
   const P = parsedFor(argv, cmd);
-  return {method: "POST", path: "/v1/watchers", body: {id: String(P.pos.id).trim(), label: P.get("--label", ""), ...(P.has("--every") ? {everySec: +P.get("--every")} : {}), ...(P.has("--error") ? {error: P.get("--error", "")} : {})}};
+  let actions;
+  if (P.has("--actions-json")) { try { actions = JSON.parse(P.get("--actions-json", "[]")); } catch { throw new Error("--actions-json is a JSON list of {did, text, todo?, url?}"); } if (!Array.isArray(actions)) throw new Error("--actions-json is a JSON list of {did, text, todo?, url?}"); }
+  return {method: "POST", path: "/v1/watchers", body: {id: String(P.pos.id).trim(), label: P.get("--label", ""), ...(P.has("--every") ? {everySec: +P.get("--every")} : {}), ...(P.has("--error") ? {error: P.get("--error", "")} : {}),
+    ...(P.has("--checked") ? {checked: P.get("--checked", "")} : {}), ...(P.has("--found") ? {found: P.get("--found", "")} : {}), ...(actions ? {actions} : {})}};
 }
 // The --todo-* commands (#1856): the To-do panel's list of things only the person can do, and investigation results.
 //   --todo-add "<title>" [--why "<line>"] [--step "<step>"]... [--done-when "<line>"] [--kind for-you|result|for-claude|open]
@@ -1337,6 +1342,7 @@ function queueSoon() { if (queueTimer) return; queueTimer = setTimeout(() => { q
 const APP_KEYS_FILE = path.join(STATE_DIR, "app-keys.json"); // the paired apps' keys (bridge/actor.mjs): hashes only
 const TODOS_FILE = path.join(STATE_DIR, "todos.json"); // the To-do panel (#1856): bridge/todos.mjs
 const CHANGES_FILE = path.join(STATE_DIR, "changes.json"); // the Changes panel (#1977): bridge/changes.mjs. Absent until the first write
+const WATCHERS_HISTORY = path.join(STATE_DIR, WATCHER_HISTORY_FILE); // to-do #710: each watcher's last passes (GET /v1/watchers/<id>)
 const WATCHERS_FILE = path.join(STATE_DIR, "watchers-state.json"); // Watchers (bridge/watchers.mjs): each scheduled job's last pass. Absent until the first beat
 const JIRA_FILE = path.join(STATE_DIR, "jira.json"); // the web board's Jira lane: bridge/jira.mjs. Absent until the poll's first Jira round
 const CHANGES_BODY_MAX = 1024 * 1024; // 100 rows with their comments
@@ -2199,7 +2205,7 @@ const changesFrom = () => {
 const watchersCtx = () => ({relay: !!opts.PHONE_RELAY, changesFrom});
 const changesWatcherOn = () => { try { return !!watchersConfigLoad(STATE_DIR, watchersCtx()).changes.on; } catch { return false; } };
 const watcherRowsNote = label => `Filed by the ${label} watcher (Settings > Watchers); it ticks itself when this is no longer true.`;
-const watchers = watcherScheduler({stateFile: WATCHERS_FILE, configDir: STATE_DIR, toolsDir: WATCHERS_TOOLS, env: watcherEnv(), spawn, kill: (pid, sig) => process.kill(pid, sig), log: m => console.log(m),
+const watchers = watcherScheduler({stateFile: WATCHERS_FILE, historyFile: WATCHERS_HISTORY, configDir: STATE_DIR, toolsDir: WATCHERS_TOOLS, env: watcherEnv(), spawn, kill: (pid, sig) => process.kill(pid, sig), log: m => console.log(m),
   configCtx: watchersCtx,
   envFor: id => {
     if (id !== "relay") return {};
@@ -2213,7 +2219,8 @@ const watchers = watcherScheduler({stateFile: WATCHERS_FILE, configDir: STATE_DI
     if (r.changed) todosSave(TODOS_FILE, box);
     for (const [tid, k] of r.filed) console.log(`to-do #${tid}: watcher ${id} filed ${k}`);
     for (const [tid, k] of r.ticked) console.log(`to-do #${tid}: watcher ${id} ticked ${k}`);
-    return r.out;
+    const title = tid => (box.todos.find(x => x.id === tid) || {}).title || "";
+    return {out: r.out, actions: [...r.filed.map(([tid, k]) => ({did: "filed", text: title(tid) || k, todo: tid})), ...r.ticked.map(([tid, k]) => ({did: "ticked", text: title(tid) || k, todo: tid}))]};
   },
   onFailing: (id, label, error) => {
     if (!todosReadable(TODOS_FILE)) return 0;
@@ -2236,6 +2243,38 @@ setInterval(() => { try { watchers.tick(); } catch (err) { console.error("watche
 process.once("exit", () => watchers.stop()); // a pass running when the bridge stops goes with it (its process group)
 // The Settings part's GitHub line: who `gh` is signed in as and the owners that login can see (cached 10 minutes; at
 // most 10 s each; the token never leaves gh). BRIDGE_WATCHERS_GH replaces gh (tests: a missing or fake one).
+// GET /v1/watchers/<id> (to-do #710): one watcher's card. {watcher (as in the list), about (what it watches), next (what
+// its next pass looks at), passes (its last ones, newest first: bridge/watchers.mjs watcherHistoryAdd), open (the to-dos it
+// holds open now: the CI watcher's red runs, the issues watcher's rows, a row watcher's rows, its failing row), todos
+// {<id>: {id, title, done, kind, url?, work?: {agent, label, state?, st?}}} (every to-do the passes and open name, as it is
+// now: work names the worker on it and its state), editable (Run now: the Mac's keyed board)}. Answers [status, body].
+function watcherCard(id, editable) {
+  if (!WATCHER_ID.test(String(id))) return [404, {error: {message: "no watcher"}}];
+  const cfg = watchersConfigLoad(STATE_DIR, watchersCtx()), box = watchersLoad(WATCHERS_FILE);
+  const w = watchersViewAll(box, cfg, Date.now(), {running: watchers.running()}).watchers.find(x => x.id === id);
+  if (!w) return [404, {error: {message: "no watcher " + JSON.stringify(id)}}];
+  const passes = watcherHistoryLoad(WATCHERS_HISTORY)[id] || [], e = box.watchers[id] || {};
+  let tbox = null; try { if (todosReadable(TODOS_FILE)) tbox = todosSettled(null); } catch { tbox = null; }
+  const all = tbox ? tbox.todos : [];
+  const open = !w.on && w.by === "bridge" ? [] : id === "ci" ? all.filter(t => !t.done && t.source === "ci").map(t => t.id)
+    : id === "issues" ? all.filter(t => !t.done && (t.source === "issue" || t.source === "plan")).map(t => t.id)
+    : Object.values(e.rows || {}).filter(n => all.some(t => t.id === n && !t.done));
+  if (e.failTodo && all.some(t => t.id === e.failTodo && !t.done)) open.push(e.failTodo);
+  const ids = new Set([...open, ...passes.flatMap(p => (p.actions || []).map(a => a.todo).filter(Boolean))]);
+  // who is on it: the row's work link, else the newest worker whose brief names it ("To-do: #n"; a CI row is a source's
+  // row, so it never gets a work link: todos.mjs todoIsExternal)
+  let agents = []; try { const ab = agentsLoad(AGENTS_FILE); agents = [...(ab.agents || []), ...(ab.young || [])]; } catch { agents = []; } // young: a worker just started, not yet on the Work list
+  const workerOf = n => agents.filter(a => Array.isArray(a.todoIds) && a.todoIds.includes(n)).sort((x, y) => (Date.parse(y.startedAt) || +y.startedAt || 0) - (Date.parse(x.startedAt) || +x.startedAt || 0))[0];
+  const todos = {};
+  for (const t of all) {
+    if (!ids.has(t.id)) continue;
+    const a = t.work && t.work.agent ? agents.find(x => x.id === t.work.agent) : workerOf(t.id);
+    const work = t.work && t.work.agent ? {agent: t.work.agent, label: t.work.label || t.work.agent, ...(t.work.st ? {st: t.work.st} : {}), ...(a ? {state: a.state} : {})}
+      : a ? {agent: a.id, label: String(a.label || a.id).slice(0, 80), state: a.state} : null;
+    todos[t.id] = {id: t.id, title: t.title, done: !!t.done, kind: t.kind, ...(t.url ? {url: t.url} : {}), ...(work ? {work} : {})};
+  }
+  return [200, {watcher: w, ...watcherAbout(id, {...cfg, [id]: cfg[id] || {}}), passes, open: [...new Set(open)], todos, editable}];
+}
 let ghInfoAt = 0, ghInfoVal = null;
 function ghInfo() {
   if (ghInfoVal && Date.now() - ghInfoAt < 10 * 60 * 1000) return Promise.resolve(ghInfoVal);
@@ -3897,6 +3936,10 @@ const server = http.createServer(async (req, res) => {
       if (out.some(o => o.changed)) { try { const ab = agentsLoad(AGENTS_FILE); if (agentsLinkSettle(ab, box)) saveAgents(ab); } catch (err) { console.error("agent links: " + err.message); } } // an agent's MR shows on its row (#2001)
       const v = changesView(box, null, {waited, agentHolds: changeAgentHolds()}), byId = new Map(v.changes.map(c => [c.id, c]));
       const nSkipped = (skipped.repo || 0) + (skipped.age || 0);
+      if (Array.isArray(b.changes)) { // to-do #710: a whole round, on the Changes watcher's pass when it is the one running
+        const moved = out.filter(o => o.changed && byId.has(o.row.id)).map(o => byId.get(o.row.id));
+        watchers.report("changes", {found: `${b.changes.length} listed, ${moved.length} new or changed`, actions: moved.map(c => ({did: before.has(c.id) ? (before.get(c.id) === c.state ? "updated" : String(c.state || "updated")) : "new", text: c.id, url: c.url}))}); // the id, not the title: forge text stays in changes.json
+      }
       return json(res, 200, {last: box.last, changes: out.map(o => byId.get(o.row.id)).filter(Boolean), written: out.filter(o => o.changed).length, ...(nSkipped ? {skipped} : {}), ...(box.names ? {names: box.names} : {})});
     }
   }
@@ -3916,10 +3959,12 @@ const server = http.createServer(async (req, res) => {
     let w; try { w = watcherBeat(box, b, Date.now()); } catch (err) { return json(res, err.code || 400, {error: {message: err.message}}); }
     try { watchersSave(WATCHERS_FILE, box); } catch (err) { return json(res, 500, {error: {message: err.message}}); }
     if (w.error) console.log(`watcher ${w.id}: error`); // the id only: the error text is on the board
+    try { watcherHistoryAdd(WATCHERS_HISTORY, w.id, {at: w.at, error: w.error, ...watcherSummaryCheck(b)}, new Set([...Object.keys(box.watchers), ...WATCHER_TABLE.map(t => t.id)])); } catch (err) { console.error("watcher history: " + err.message); }
     return json(res, 200, w);
   }
   if (url.pathname.startsWith("/v1/watchers/")) { // POST /v1/watchers/<id> {on?, everySec?, owners?, ..., runNow?} and /v1/watchers/<id>/run: the Mac's board or a process on this Mac
     const [id, sub] = url.pathname.slice("/v1/watchers/".length).split("/");
+    if (req.method === "GET" && sub == null) return json(res, ...watcherCard(id, !!req.board)); // to-do #710: a watcher's card (both boards)
     if (req.method !== "POST" || (sub != null && sub !== "run")) return json(res, 405, {error: {message: "POST /v1/watchers/<id> or /v1/watchers/<id>/run"}});
     if (!req.board) { const why = localCallerError(req); if (why) { console.log(`watcher change refused (${why[0]}): ${why[1]}`); return json(res, why[0], {error: {message: req.appBoard ? "watchers are changed from the board on this Mac" : why[1]}}); } }
     if (!WATCHER_TABLE.some(t => t.id === id)) return json(res, 404, {error: {message: "no watcher " + JSON.stringify(String(id).slice(0, 40)) + " (" + WATCHER_TABLE.map(t => t.id).join(", ") + ")"}});
@@ -3967,6 +4012,9 @@ const server = http.createServer(async (req, res) => {
       todosClosedRows(box, settled.closed);
       todosReadyRows(box, settled.ready, []);
       console.log(`to-do sync (${b.source}): ${r.added.length} added, ${r.updated.length} updated, ${r.done.length} done, ${r.reopened.length} reopened`);
+      // to-do #710: what this sync did, on the pass of the watcher that sent it (the CI or the issues watcher)
+      const title = tid => (box.todos.find(x => x.id === tid) || {}).title || "#" + tid;
+      watchers.report(b.source === "ci" ? "ci" : "issues", {actions: [["filed", r.added], ["reopened", r.reopened], ["updated", r.updated], ["ticked", r.done]].flatMap(([did, ids]) => ids.map(tid => ({did, text: title(tid), todo: tid})))});
     }
     return json(res, 200, {last: box.last, ...r});
   }

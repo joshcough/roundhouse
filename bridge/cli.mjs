@@ -104,7 +104,7 @@ export const COMMANDS = {
   "--jira-sync-file": {pos: [{name: "path", required: true, need: "--jira-sync-file needs a file: --jira-sync-file lists.json"}], flags: {}},
   "--jira-clear": {pos: [], flags: {}},
   // Watchers (bridge/watchers.mjs, to-do #480): a job that runs on a schedule reports the end of each pass
-  "--service-beat": {pos: [{name: "id", required: true, need: BEAT_NEED}], flags: {"--label": V({arg: "words", required: true, need: BEAT_NEED}), "--every": V({arg: "seconds", int: true}), "--error": V({arg: "text"})}},
+  "--service-beat": {pos: [{name: "id", required: true, need: BEAT_NEED}], flags: {"--label": V({arg: "words", required: true, need: BEAT_NEED}), "--every": V({arg: "seconds", int: true}), "--error": V({arg: "text"}), "--checked": V({arg: "words"}), "--found": V({arg: "words"}), "--actions-json": V({arg: "json"})}},
   // no bridge request of their own: the terminal board (termboard.mjs) and feedback as a GitHub issue (feedback.mjs)
   "--board": {pos: [], flags: {"--once": B}},
   "--feedback": {pos: [{name: "text", required: true}], flags: {"--area": V({arg: "area"}), "--title": V({arg: "title"}), "--state-dir": V({arg: "dir"})}},

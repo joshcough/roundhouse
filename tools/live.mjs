@@ -168,7 +168,7 @@ export function liveDrop(repo, branch) {
 
 // The branch's PR as gh sees it: {number, state: OPEN|MERGED|CLOSED, headRefOid, baseRefName?} or {error}.
 export function prOf(repo, branch) {
-  const r = run("gh", ["pr", "view", branch, "--json", "number,state,headRefOid,baseRefName"], repo);
+  const r = run("gh", ["pr", "view", branch, "--json", "number,state,headRefOid,baseRefName,url"], repo);
   if (!r.ok) return {error: (r.err || r.out || "gh failed").split("\n")[0]};
   try { return JSON.parse(r.out); } catch { return {error: "gh gave no JSON"}; }
 }

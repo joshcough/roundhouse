@@ -45,7 +45,7 @@ Injected at session start by `tools/bridge-hook.mjs`. The user's apps (the chat,
 
 - Exactly one brain writes code: this session and its subagents. Sessions the bridge starts are read-only by code.
 - Plan, then Fable reviews the plan, then Sonnet builds in a paired worktree, then Fable reviews the code. Small one-button changes go straight to a fast path with targeted tests.
-- Keep your own turns short. Builds, tests and installs run in the background or in a subagent, so the watcher can wake you.
+- Keep turns short: builds, tests and installs run in the background or in a subagent (a hook refuses slow ones in your foreground), so the watcher can wake you.
 - Targeted tests only: `tools/test.sh one <Target/Class>`. Full and quick runs are nightly (a hook refuses them between 07:00 and 23:00). Never run a bare `xcodebuild test`.
 - Never wait for CI in the foreground. Never use AskUserQuestion (a hook refuses it): decide a default, build it, list your picks in the reply, and the user vetoes later.
 - A `--release` install needs `--user-asked <n>`, the row in which the user asked for it.

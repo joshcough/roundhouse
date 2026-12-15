@@ -221,6 +221,27 @@ test("fastTier on a real checkout: runs builds then tests, stamps the head on a 
   assert.throws(() => fastTier(wt, {runTests: () => ({ok: true})}), /uncommitted changes/);
 });
 
+test("fastTier on a board change: the build rewrites bridge/board/ (never committed on a branch), the tests see it, and the checkout gets the committed copy back", () => {
+  const {dir, repo} = world();
+  commit(repo, "bridge/board/board.js", "main's build\n", "main's built board");
+  G(repo, "push", "-q", "origin", "main");
+  const {sha, wt} = feature(dir, repo, "b", "board/src/A.purs");
+  mkdirSync(path.join(wt, "tests"));
+  mkdirSync(path.join(wt, "board/node_modules"), {recursive: true});
+  const built = path.join(wt, "bridge/board/board.js");
+  const seen = [];
+  const ok = fastTier(wt, {runStep: b => { if (b.name === "board build") writeFileSync(built, "fresh build\n"); return {ok: true, out: "", err: ""}; },
+    runTests: () => { seen.push(readFileSync(built, "utf8")); return {ok: true, out: ""}; }});
+  assert.equal(ok.ok, true, ok.why);
+  assert.deepEqual(seen, ["fresh build\n"], "the tests ran on the fresh build");
+  assert.equal(readFileSync(built, "utf8"), "main's build\n", "the committed copy is back");
+  assert.equal(G(wt, "status", "--porcelain", "--untracked-files=no"), "");
+  assert.ok(existsSync(fastFile(path.join(repo, ".git"), sha)));
+  const fail = fastTier(wt, {runStep: b => { if (b.name === "board build") writeFileSync(built, "fresh build\n"); return {ok: b.name !== "board stamp", out: "", err: "stale"}; }, runTests: () => ({ok: true})});
+  assert.equal(fail.ok, false);
+  assert.equal(readFileSync(built, "utf8"), "main's build\n", "put back after a failed step too");
+});
+
 test("tools/live.sh --try is wired: usage names it", () => {
   const r = spawnSync("sh", [path.join(ROOT, "tools/live.sh")], {encoding: "utf8"});
   assert.equal(r.status, 2);

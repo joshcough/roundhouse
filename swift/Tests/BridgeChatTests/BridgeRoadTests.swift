@@ -145,6 +145,73 @@ final class BridgeRoadTests: XCTestCase {
         XCTAssertEqual(got.filter { $0.method == "POST" }.count, 1, "one turn, never two")
     }
 
+    /// Josh's iPhone, msgs #743-746: a relay-paired profile on Automatic had settled on the relay (its old address did
+    /// not answer); he added this Mac's address in Settings and the next send still went through the relay. A probe of
+    /// the old address was in flight and the new address waited on it; the answer about the old one picked the road.
+    func testAnAddressAddedAfterTheRelayWasPickedIsTriedFirst() async {
+        let old = BridgeConfig(baseURL: URL(string: "http://old.invalid:8788")!, token: nil, sessionKey: "k")
+        let mac = BridgeConfig(baseURL: URL(string: "http://192.168.254.183:8788")!, token: "t", sessionKey: "k")
+        final class Asked: @unchecked Sendable {   // two probes run at once here
+            private let l = NSLock(); private var list: [String] = []
+            func add(_ h: String) { l.withLock { list.append(h) } }
+            var hosts: [String] { l.withLock { list } }
+        }
+        let asked = Asked(), c = Clock()
+        let r = BridgeRoad(probe: { cfg, _ in
+            asked.add(cfg.baseURL.host ?? "")
+            if cfg.baseURL.host == "old.invalid" { try? await Task.sleep(nanoseconds: 300_000_000); return false }   // times out
+            return true
+        }, now: { c.t })
+        var got = await r.choose(.auto, paired: true, config: old)
+        XCTAssertEqual(got, .relay, "settled on the relay")
+        c.t += 61
+        got = await r.choose(.auto, paired: true, config: old)   // stale: the old address is probed again behind it
+        XCTAssertEqual(got, .relay)
+        // he adds the address now, while that probe is still out
+        got = await r.choose(.auto, paired: true, config: mac)
+        XCTAssertEqual(got, .direct, "the new address is asked itself, not answered for by the old one's probe")
+        XCTAssertEqual(asked.hosts.last, "192.168.254.183")
+        try? await Task.sleep(nanoseconds: 400_000_000)          // the old probe ends: it says nothing about the new address
+        XCTAssertEqual(r.directUp, true)
+        got = await r.choose(.auto, paired: true, config: mac)
+        XCTAssertEqual(got, .direct)
+    }
+
+    /// Settings changed the live address (BridgeProfiles calls addressChanged): nothing the old address did is kept, the
+    /// window's guess is the address again, and the next call probes the new one before it picks.
+    func testAddressChangedForgetsTheRelayPickedForTheOldAddress() async {
+        let old = BridgeConfig(baseURL: URL(string: "http://old.invalid:8788")!, token: nil, sessionKey: "k")
+        let mac = BridgeConfig(baseURL: URL(string: "http://192.168.254.183:8788")!, token: "t", sessionKey: "k")
+        let p = Probe(), c = Clock(), r = road(p, c)
+        r.directFailed(old)
+        XCTAssertEqual(r.guess(.auto, paired: true), .relay)
+        r.addressChanged()
+        XCTAssertNil(r.directUp)
+        XCTAssertEqual(r.guess(.auto, paired: true), .direct, "the window loads the board on the address again")
+        let got = await r.choose(.auto, paired: true, config: mac)
+        XCTAssertEqual(got, .direct); XCTAssertEqual(p.n, 1, "probed first")
+        r.directFailed(old)   // a call to the old address that was still out fails late
+        XCTAssertEqual(r.directUp, true, "a late answer about the old address says nothing about the new one")
+    }
+
+    /// Automatic on the relay keeps asking the address: once the answer is a minute old the next call probes it behind
+    /// itself, and the calls after take the address when it answers.
+    func testAutomaticOnTheRelayTriesTheAddressAgainEveryMinute() async {
+        let p = Probe(), c = Clock(), r = road(p, c)
+        p.up = false
+        var got = await r.choose(.auto, paired: true, config: dead)
+        XCTAssertEqual(got, .relay)
+        p.up = true; c.t += 30
+        got = await r.choose(.auto, paired: true, config: dead)
+        XCTAssertEqual(got, .relay); XCTAssertEqual(p.n, 1, "a fresh answer is kept")
+        c.t += 31
+        got = await r.choose(.auto, paired: true, config: dead)
+        XCTAssertEqual(got, .relay, "used at once")
+        for _ in 0..<50 where r.directUp != true { try? await Task.sleep(nanoseconds: 1_000_000) }
+        got = await r.choose(.auto, paired: true, config: dead)
+        XCTAssertEqual(got, .direct, "the address again")
+    }
+
     func testTheRoadInUseInHisWords() {
         XCTAssertTrue(RoadWatch.words(.relay, mode: .auto).contains("does not answer on this network"))
         XCTAssertTrue(RoadWatch.words(.direct, mode: .auto).contains("this network reaches it"))

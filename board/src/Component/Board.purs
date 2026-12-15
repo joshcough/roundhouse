@@ -15,7 +15,7 @@ import Control.Alt ((<|>))
 
 import Bridge.Api (ApiError(..), errorText, forgetToken)
 import Bridge.Native as Native
-import Bridge.NativeHelpers (attachMessage, cardsMessage, decodeAttachEvent, decodeNativeEvent, dictationMessage)
+import Bridge.NativeHelpers (attachMessage, cardsMessage, decodeAttachEvent, decodeNativeEvent, decodeRoadEvent, dictationMessage)
 import Data.Argonaut.Core (Json, fromBoolean, fromObject, fromString)
 import Foreign.Object as O
 import Bridge.MonadBridge (class MonadBridge, watcherPost, answerCard, decideCard, dismissTodo, phoneForget, phonePair, bridgeSettingsSave, bridgeRestart, dropImageUrl, getImageUrl, getJson, reactNote, priorityTodo, reportWrong, stepTodo, sendMessage, sendReply, sendReplyTo, seenTodo, seenTodos, tickTodo, uploadShot)
@@ -39,7 +39,7 @@ import Bridge.Types.Status (Hold, QuestionCard, Status, decodeStatus)
 import Bridge.MonadBridge (compactSession) -- to-do #516
 import Bridge.Types.Phone (decodeQr)
 import Bridge.Types.BridgeSettings (BridgeSettings, decodeBridgeSettings)
-import Bridge.Types.Shell (Shell, adminMessage, browserShell, closedMessage, decodeAdminEvent, decodeShellEvent, helloMessage, prefMessage, profileMessage, profilePushMessage, profileRoadMessage)
+import Bridge.Types.Shell (Shell, adminMessage, browserShell, closedMessage, decodeAdminEvent, decodeShellEvent, helloMessage, liveProfile, prefMessage, profileMessage, profilePushMessage, profileRoadMessage)
 import Bridge.Types.Thread (ThreadRow, decodeThread)
 import Bridge.Types.Todo (Todo, TodoCounts, canTick, decodeTodo, decodeTodosPage, handActions, stepAt)
 import CSS.Class (cls, clsIf)
@@ -55,7 +55,7 @@ import Component.DockAuto (Autos, autoDock, autoOn, bucket, decodeAutos, encodeA
 import Data.Number.Format (fixed, toStringWith)
 import Component.BuildHelpers (BuildVerdict(..), barText, decideBuild, parseKept, showKept)
 import Component.ChangesPanel as ChangesPanel
-import Component.ConnHelpers (connState)
+import Component.ConnHelpers (connState, liveRoad, offline, roadWord)
 import Component.Reconnect (refetchAfter)
 import Component.ChangesHelpers (FixError, Source, fixErrorCleared, fixSendOk, hiddenText, sourceLine, visible)
 import Component.RowActions (todoReply)
@@ -111,7 +111,7 @@ import Web.HTML (window)
 import Web.HTML.HTMLDocument as HTMLDocument
 import Web.HTML.HTMLDocument.VisibilityState (VisibilityState(..))
 import Web.HTML.HTMLElement as HTMLElement
-import Web.HTML.Location (reload)
+import Web.HTML.Location (hostname, reload)
 import Web.HTML.Window as Window
 import Web.Storage.Storage as Storage
 import Web.UIEvent.KeyboardEvent as KE
@@ -232,6 +232,8 @@ type State =
   , bridge :: Maybe BridgeSettings
   , bridgeError :: Maybe String
   , bridgeUrl :: Maybe String
+  , road :: Maybe { road :: String, host :: String } -- msg #750: the app's road now (its `road` event), for the header's label
+  , pageHost :: String -- the page's own host (a browser's board: the bridge that served it)
   , bridgeRestarting :: Maybe Number -- when Restart bridge was pressed
   , compactNote :: Maybe { text :: String, at :: Number } -- Compact's answer (to-do #516), shown beside it for 20 s
   , settingsOpen :: Boolean -- the Settings sheet (the header gear, msgs #456 / #458)
@@ -393,6 +395,8 @@ initialState i =
   , bridge: Nothing
   , bridgeError: Nothing
   , bridgeUrl: Nothing
+  , road: Nothing
+  , pageHost: ""
   , bridgeRestarting: Nothing
   , compactNote: Nothing
   , settingsOpen: false
@@ -483,11 +487,7 @@ header s =
   HH.header [ cls [ "top" ] ]
     [ brand
     , HH.div [ cls [ "status" ], testId "board.status" ]
-        [ let
-            st = connState { failures: s.failures, lastOk: s.lastOk, now: s.now, aiState: _.aiState <$> s.status, aiText: s.status >>= _.aiText, problem: s.problem, keyStale: s.keyStale, native: s.native, down: s.down }
-          in
-            HH.span [ cls [ "conn", clsIf (st.cls == "bad") "bad", clsIf (st.cls == "reconnecting") "reconnecting" ], testId "board.conn", HP.title st.tip ]
-              [ HH.span [ cls [ "dot", st.cls ] ] [], HH.text st.label ]
+        [ if st.label == "" then HH.text "" else HH.span [ cls [ "conn-words", clsIf (st.cls == "bad") "bad", clsIf (st.cls == "reconnecting") "reconnecting" ], testId "board.connWords", HP.title st.tip ] [ HH.text st.label ]
         , compactButton s
         , Notices.line { notices: noticesOf s, open: s.noticesOpen }
         , let
@@ -503,12 +503,33 @@ header s =
             Just st | not (null st.holds) -> HH.span [ cls [ "cards" ], testId "board.cards" ] [ HH.text (show (length st.holds) <> (if length st.holds == 1 then " card waiting in the app" else " cards waiting in the app")) ]
             _ -> HH.text ""
         ]
+    , connChip
     , Settings.usageGauge (settingsView s)
     , Settings.profileChip (settingsView s)
     , Settings.gearButton (settingsView s)
     , HH.button [ cls [ "help-btn" ], HP.type_ HP.ButtonButton, HE.onClick \_ -> ToggleKeys, testId "board.keys", HP.title "Keys (?)" ] [ HH.text "?" ]
     , Notices.list { notices: noticesOf s, open: s.noticesOpen, now: s.now }
     ]
+  where
+  cin = { failures: s.failures, lastOk: s.lastOk, now: s.now, aiState: _.aiState <$> s.status, aiText: s.status >>= _.aiText, problem: s.problem, keyStale: s.keyStale, native: s.native, down: s.down }
+  st = connState cin
+  -- msg #750: the dot with how this device reaches the bridge, beside the gear (one row on a phone); a tap opens
+  -- Settings, Connection first
+  connChip =
+    let
+      r = liveRoad s.road (map (\p -> { kind: p.kind, url: p.url }) (liveProfile s.shell)) s.pageHost
+      word = roadWord { offline: offline cin, road: r.road, host: r.host }
+      tip = word <> " · " <> st.tip
+    in
+      HH.button
+        [ cls [ "chip", "conn", clsIf (st.cls == "bad") "bad", clsIf (st.cls == "reconnecting") "reconnecting" ]
+        , HP.type_ HP.ButtonButton
+        , HE.onClick \_ -> ToggleSettings
+        , testId "board.conn"
+        , HP.title tip
+        , HP.attr (HH.AttrName "aria-label") ("Connection: " <> word <> ". Open Settings")
+        ]
+        [ HH.span [ cls [ "dot", st.cls ] ] [], HH.span [ cls [ "conn-word" ], testId "board.connWord" ] [ HH.text word ] ]
 
 -- | The header's gear and the Settings sheet (Component.Settings): what they draw from the state.
 settingsView :: State -> Settings.SettingsView
@@ -972,6 +993,8 @@ handleAction = case _ of
     restoreKept
     win <- liftEffect window
     doc <- liftEffect (Window.document win)
+    host <- liftEffect (Window.location win >>= hostname)
+    H.modify_ _ { pageHost = host }
     void $ H.subscribe (HQE.eventListener (EventType "visibilitychange") (HTMLDocument.toEventTarget doc) (const (Just Visibility)))
     void $ H.subscribe (HQE.eventListener KET.keydown (HTMLDocument.toEventTarget doc) (map KeyDown <<< KE.fromEvent))
     void $ H.subscribe (HQE.eventListener (EventType "hashchange") (Window.toEventTarget win) (const (Just HashChanged)))
@@ -1444,6 +1467,7 @@ handleAction = case _ of
   NativeEvent e | Just pics <- decodeAttachEvent (Native.eventDetail e) -> do -- the app's attach menu: as if picked here
     fs <- liftEffect (Pictures.nativeFiles pics)
     addShots fs
+  NativeEvent e | Just r <- decodeRoadEvent (Native.eventDetail e) -> H.modify_ _ { road = Just r } -- msg #750: the header's label
   NativeEvent e | Just sh <- decodeShellEvent (Native.eventDetail e) -> H.modify_ _ { shell = sh } -- to-do #352: the app's profiles and switches
   NativeEvent e | Just a <- decodeAdminEvent (Native.eventDetail e) -> do -- a signed Bridge change came back
     H.modify_ \st -> st { bridgeError = a.error, bridgeUrl = if isNothing a.error then Nothing else st.bridgeUrl, bridgeRestarting = if a.restarting then Just st.now else st.bridgeRestarting }

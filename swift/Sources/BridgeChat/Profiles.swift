@@ -135,6 +135,9 @@ public final class BridgeProfiles: ObservableObject {
         p.viaRelay = defaults.bool(forKey: relayKey)
         p.pairing = link.paired
         p.road = defaults.string(forKey: RoadMode.key).flatMap(RoadMode.init(rawValue:))
+        // a new address or token (Settings, the board's Edit): the automatic road probes it at the next call instead of
+        // keeping a relay it picked before the address existed
+        if (p.url, p.token) != (list.profiles[i].url, list.profiles[i].token) { NativeRelay.shared.road.addressChanged() }
         if p != list.profiles[i] || store.load() != list { list.profiles[i] = p; persist() }
     }
 
@@ -150,6 +153,7 @@ public final class BridgeProfiles: ObservableObject {
         if let r = p.road { defaults.set(r.rawValue, forKey: RoadMode.key) } else { defaults.removeObject(forKey: RoadMode.key) }
         list.active = id
         persist()
+        NativeRelay.shared.road.addressChanged()   // another bridge: what the old address did says nothing
         return true
     }
 
@@ -232,7 +236,7 @@ public final class BridgeProfiles: ObservableObject {
             if let u { set(Self.urlKey, u) }
             if let t { set(Self.tokenKey, t) }
             capture()
-            return before != (list.profiles[i].url, list.profiles[i].token)
+            return before != (list.profiles[i].url, list.profiles[i].token)   // capture() told the road
         }
         if let u { list.profiles[i].url = u }
         if let t { list.profiles[i].token = t }

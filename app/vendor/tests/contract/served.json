@@ -1793,6 +1793,45 @@
      "actions": []
     },
     {
+     "id": "steps-missed",
+     "label": "Row steps-missed",
+     "model": "",
+     "state": "done",
+     "startedAt": 1799999700000,
+     "lastAt": 1799999940000,
+     "rev": 1,
+     "report": "r",
+     "steps": [
+      {
+       "text": "Parse the steps",
+       "done": true
+      },
+      {
+       "text": "Tick them",
+       "done": false,
+       "missed": true
+      },
+      {
+       "text": "Draw the bar",
+       "done": false,
+       "missed": true
+      }
+     ],
+     "finishedAt": 1799999880000,
+     "endedAt": 1799999880000,
+     "stateAt": 1799999880000,
+     "tickAt": 1799999820000,
+     "worker": "agent",
+     "show": {
+      "group": "finished",
+      "kind": "done",
+      "tone": "grey",
+      "line": "Done · {when}",
+      "step": false
+     },
+     "actions": []
+    },
+    {
      "id": "failed",
      "label": "Row failed",
      "model": "",
@@ -1858,10 +1897,10 @@
      "actions": []
     }
    ],
-   "finished": 14,
+   "finished": 15,
    "counts": {
-    "finished": 12,
-    "finishedAll": 13
+    "finished": 13,
+    "finishedAll": 14
    }
   },
   "expect": {
@@ -2108,6 +2147,30 @@
      "finishedAt": 1799999880000
     },
     {
+     "id": "steps-missed",
+     "kind": "done",
+     "group": "finished",
+     "actions": [],
+     "system": false,
+     "finishedAt": 1799999880000,
+     "steps": [
+      {
+       "text": "Parse the steps",
+       "done": true
+      },
+      {
+       "text": "Tick them",
+       "done": false,
+       "missed": true
+      },
+      {
+       "text": "Draw the bar",
+       "done": false,
+       "missed": true
+      }
+     ]
+    },
+    {
      "id": "failed",
      "kind": "failed",
      "group": "finished",
@@ -2133,8 +2196,8 @@
     }
    ],
    "counts": {
-    "finished": 12,
-    "finishedAll": 13
+    "finished": 13,
+    "finishedAll": 14
    }
   }
  },

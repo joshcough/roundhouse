@@ -145,12 +145,12 @@ final class BridgeRoadTests: XCTestCase {
         XCTAssertEqual(got.filter { $0.method == "POST" }.count, 1, "one turn, never two")
     }
 
-    /// Josh's iPhone, msgs #743-746: a relay-paired profile on Automatic had settled on the relay (its old address did
+    /// An iPhone (msgs #743-746): a relay-paired profile on Automatic had settled on the relay (its old address did
     /// not answer); he added this Mac's address in Settings and the next send still went through the relay. A probe of
     /// the old address was in flight and the new address waited on it; the answer about the old one picked the road.
     func testAnAddressAddedAfterTheRelayWasPickedIsTriedFirst() async {
         let old = BridgeConfig(baseURL: URL(string: "http://old.invalid:8788")!, token: nil, sessionKey: "k")
-        let mac = BridgeConfig(baseURL: URL(string: "http://192.168.254.183:8788")!, token: "t", sessionKey: "k")
+        let mac = BridgeConfig(baseURL: URL(string: "http://192.168.1.20:8788")!, token: "t", sessionKey: "k")
         final class Asked: @unchecked Sendable {   // two probes run at once here
             private let l = NSLock(); private var list: [String] = []
             func add(_ h: String) { l.withLock { list.append(h) } }
@@ -170,7 +170,7 @@ final class BridgeRoadTests: XCTestCase {
         // he adds the address now, while that probe is still out
         got = await r.choose(.auto, paired: true, config: mac)
         XCTAssertEqual(got, .direct, "the new address is asked itself, not answered for by the old one's probe")
-        XCTAssertEqual(asked.hosts.last, "192.168.254.183")
+        XCTAssertEqual(asked.hosts.last, "192.168.1.20")
         try? await Task.sleep(nanoseconds: 400_000_000)          // the old probe ends: it says nothing about the new address
         XCTAssertEqual(r.directUp, true)
         got = await r.choose(.auto, paired: true, config: mac)
@@ -181,7 +181,7 @@ final class BridgeRoadTests: XCTestCase {
     /// window's guess is the address again, and the next call probes the new one before it picks.
     func testAddressChangedForgetsTheRelayPickedForTheOldAddress() async {
         let old = BridgeConfig(baseURL: URL(string: "http://old.invalid:8788")!, token: nil, sessionKey: "k")
-        let mac = BridgeConfig(baseURL: URL(string: "http://192.168.254.183:8788")!, token: "t", sessionKey: "k")
+        let mac = BridgeConfig(baseURL: URL(string: "http://192.168.1.20:8788")!, token: "t", sessionKey: "k")
         let p = Probe(), c = Clock(), r = road(p, c)
         r.directFailed(old)
         XCTAssertEqual(r.guess(.auto, paired: true), .relay)

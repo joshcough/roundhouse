@@ -6,6 +6,7 @@
 //   node board/tools/shots.mjs <port> --stack <out dir>  (narrow windows: the automatic arrangement; exit 1 on a failure)
 //   node board/tools/shots.mjs <port> --narrow <out dir>  (narrow lanes on a touch screen and a phone: row titles keep their width; exit 1 on a failure)
 //   node board/tools/shots.mjs <port> --composer <out dir>  (the chat box beside the app's Speak in a narrow lane; exit 1 on a failure)
+//   node board/tools/shots.mjs <port> --header <out dir>  (msg #750: a phone's header is one row with the connection label; exit 1 on a failure)
 //   node board/tools/shots.mjs <port> --check    (the lanes on the real page: routes, the lanes' graph mode, a narrow window; exit 1 on a failure)
 // Each state is a board.lanes value put in the throwaway profile's localStorage before the load. Prints, per picture,
 // the lanes on screen with their measured left edges and widths, so a sweep can be checked without opening every file.
@@ -446,6 +447,42 @@ async function dockRun(port, out) {
 // page `nr-app` and puts the Speak button ChatPanel draws into the row; the CSS is the real page's. The box must keep
 // at least 240 px at 320 / 341 px (Chat's narrowest, four equal lanes), and the row stays one line in a wide lane.
 //   node board/tools/shots.mjs <port> --composer <out dir>
+// msg #750: on a phone the header is one row: the title, the connection label (dot and word, the longest "Direct · VPN"
+// sent as the app would), the gear and ?; nothing off screen.
+async function headerRun(port, out) {
+  fs.mkdirSync(out, {recursive: true});
+  const b = await launch();
+  const url = `http://127.0.0.1:${port}/board/`;
+  let failed = 0;
+  const say = (ok, what, got) => { if (!ok) failed++; console.log(`${ok ? "ok    " : "FAILED"} ${what}${ok ? "" : ": " + JSON.stringify(got)}`); };
+  const ROAD = `window.dispatchEvent(new CustomEvent("nr-native", {detail: {kind: "road", road: "direct", host: "mac.tail1234.ts.net"}}))`;
+  const MEASURE = `JSON.stringify((() => { const r = s => { const e = document.querySelector(s); if (!e) return null; const x = e.getBoundingClientRect(); return {x: Math.round(x.left), y: Math.round(x.top), w: Math.round(x.width), h: Math.round(x.height), mid: Math.round(x.top + x.height / 2)}; };
+    return {top: r(".top"), brand: r('[data-testid="board.brand"]'), conn: r('[data-testid="board.conn"]'), gear: r('[data-testid="board.settingsBtn"]'), help: r('[data-testid="board.keys"]'),
+      word: (document.querySelector('[data-testid="board.connWord"]') || {}).textContent, vw: innerWidth,
+      statusEmpty: !document.querySelector(".status").children.length, statusShown: getComputedStyle(document.querySelector(".status")).display !== "none"}; })())`;
+  try {
+    for (const w of [320, 375, 390, 430]) for (const vpn of [false, true]) {
+      await b.send("Emulation.setDeviceMetricsOverride", {width: w, height: 800, deviceScaleFactor: 2, mobile: true});
+      await b.send("Page.navigate", {url}); await sleep(3000);
+      if (vpn) { await b.evalJs(ROAD); await sleep(300); }
+      const m = JSON.parse(await b.evalJs(MEASURE));
+      const f = path.join(out, `header-${w}${vpn ? "-vpn" : ""}.png`);
+      fs.writeFileSync(f, Buffer.from((await b.send("Page.captureScreenshot", {format: "png", clip: {x: 0, y: 0, width: w, height: m.top.h + 60, scale: 1}})).data, "base64"));
+      console.log(`       ${w}${vpn ? " (VPN)" : ""}: "${m.word}" header ${m.top.h} px  picture ${f}`);
+      const items = [m.brand, m.conn, m.gear, m.help];
+      say(items.every(Boolean) && items.every(r => Math.abs(r.mid - m.conn.mid) <= 6) && items.every(r => r.x + r.w <= m.vw) && !(m.statusEmpty && m.statusShown),
+        `${w} px${vpn ? ", Direct · VPN" : ""}: one row (title, "${m.word}", gear, ?), all on screen; the status line only when it has words`, m);
+      if (!m.statusEmpty) {   // the same page with nothing to say (Claude listening, nothing waiting): one row in all
+        // emptied and measured in one go (the next render puts the words back)
+        const h = JSON.parse(await b.evalJs(`(() => { document.querySelector(".status").replaceChildren(); return ${MEASURE}; })()`)).top.h;
+        say(h <= 56, `${w} px: with nothing in the status line the header is one row (${h} px)`, h);
+      }
+      say(m.word === (vpn ? "Direct · VPN" : "Direct"), `${w} px: the label says how this device reaches the bridge`, m.word);
+    }
+  } finally { await b.close(); }
+  return failed;
+}
+
 async function composerRun(port, out) {
   fs.mkdirSync(out, {recursive: true});
   const b = await launch();
@@ -486,6 +523,7 @@ if (process.argv[1] && path.resolve(process.argv[1]) === new URL(import.meta.url
   else if (process.argv[3] === "--check") process.exit(await check(port) ? 1 : 0);
   else if (process.argv[3] === "--stack") process.exit(await stackRun(port, process.argv[4] || "shots") ? 1 : 0);
   else if (process.argv[3] === "--narrow") process.exit(await narrowRun(port, process.argv[4] || "shots") ? 1 : 0);
+  else if (process.argv[3] === "--header") process.exit(await headerRun(port, process.argv[4] || "shots") ? 1 : 0);
   else if (process.argv[3] === "--composer") process.exit(await composerRun(port, process.argv[4] || "shots") ? 1 : 0);
   else if (process.argv[3] === "--dock") process.exit(await dockRun(port, process.argv[4] || "shots") ? 1 : 0);
   else await shots(port, process.argv[3] || "shots", (process.argv[4] || WIDTHS.join(",")).split(",").map(Number), (process.argv[5] || Object.keys(STATES).slice(0, 4).join(",")).split(","));

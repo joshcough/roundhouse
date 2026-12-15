@@ -10,6 +10,7 @@ import Component.Dock (Edge, Target)
 import Component.Lanes (Dir, Lane)
 import Component.TodosHelpers (Src, Tab)
 import Data.Maybe (Maybe)
+import Utils.TextSize (TextSize)
 import Web.Event.Event (Event)
 import Web.UIEvent.KeyboardEvent (KeyboardEvent)
 
@@ -116,6 +117,7 @@ data Action
   | ProfilePush String Boolean -- a profile's notifications on this device (to-do #329): the app tells that bridge
   | ProfileRoad String String -- a profile's road (to-do #544): auto | direct | relay
   | PrefToggle String Boolean -- one of this device's switches
+  | TextSizePick TextSize -- Settings' Text size (to-do #760)
   | ToggleImage String
   | ShowCards
   -- | Steps 3 to 5 (step 4 of docs/plans/2026-12-11-native-shell.md), the app's bundled board only: Speak / Stop (the

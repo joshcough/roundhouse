@@ -42,7 +42,7 @@ import Bridge.Types.Status (Hold, QuestionCard, Status, decodeStatus)
 import Bridge.MonadBridge (compactSession) -- to-do #516
 import Bridge.Types.Phone (decodeQr)
 import Bridge.Types.BridgeSettings (BridgeSettings, decodeBridgeSettings)
-import Bridge.Types.Shell (Shell, adminMessage, browserShell, closedMessage, decodeAdminEvent, decodeShellEvent, helloMessage, liveProfile, prefMessage, profileMessage, profilePushMessage, profileRoadMessage)
+import Bridge.Types.Shell (Shell, adminMessage, browserShell, closedMessage, decodeAdminEvent, decodeShellEvent, helloMessage, liveProfile, prefMessage, textSizeMessage, profileMessage, profilePushMessage, profileRoadMessage)
 import Bridge.Types.Thread (ThreadRow, decodeThread)
 import Bridge.Types.Todo (Todo, TodoCounts, canTick, decodeTodo, decodeTodosPage, handActions, stepAt)
 import CSS.Class (cls, clsIf)
@@ -108,6 +108,7 @@ import Utils.Build (buildStamp)
 import Utils.Dom (Box, boundingRect, touchKeyboard, capturePointer, copyText, focusById, inLaneMenu, onControl, pointerButton, pointerButtons, pointerX, pointerY, flashById, scrollIntoViewById, setVar)
 import Utils.Keys (KeyAction(..), keyList, keyToAction)
 import Utils.Prefs as Prefs
+import Utils.TextSize as TextSize
 import Web.DOM.Element as Element
 import Web.Event.Event (EventType(..), preventDefault, target)
 import Web.HTML (window)
@@ -1018,6 +1019,8 @@ handleAction = case _ of
     when s0.native do -- step 4: the app's native side (its dictation's words come back as `nr-native` events)
       f <- liftEffect Native.features
       H.modify_ _ { speak = f.dictation, attachMenu = f.attach }
+    savedSize <- liftEffect (Prefs.get TextSize.prefKey) -- to-do #760: Main applied it; Settings shows it pressed
+    H.modify_ \st -> st { shell = st.shell { textSize = savedSize >>= TextSize.fromKey } }
     shellOn <- liftEffect Native.shellAvailable -- the app's, or a browser's own (Bridge.Link, to-do #351)
     when (s0.native || shellOn) do
       void $ H.subscribe (HQE.eventListener (EventType "nr-native") (Window.toEventTarget win) (Just <<< NativeEvent))
@@ -1495,7 +1498,15 @@ handleAction = case _ of
     fs <- liftEffect (Pictures.nativeFiles pics)
     addShots fs
   NativeEvent e | Just r <- decodeRoadEvent (Native.eventDetail e) -> H.modify_ _ { road = Just r } -- msg #750: the header's label
-  NativeEvent e | Just sh <- decodeShellEvent (Native.eventDetail e) -> H.modify_ _ { shell = sh } -- to-do #352: the app's profiles and switches
+  NativeEvent e | Just sh <- decodeShellEvent (Native.eventDetail e) -> do -- to-do #352: the app's profiles and switches
+    -- to-do #760: the app's own Text size wins (it seeds a new page, and follows the app's picker); an app that has
+    -- none yet is told this page's, so the two stay in step
+    had <- H.gets _.shell.textSize
+    case sh.textSize, had of
+      Just t, _ | Just t /= had -> liftEffect (TextSize.apply t *> TextSize.save t)
+      Nothing, Just t -> liftEffect (Native.post (textSizeMessage t))
+      _, _ -> pure unit
+    H.modify_ _ { shell = sh { textSize = sh.textSize <|> had } }
   NativeEvent e | Just a <- decodeAdminEvent (Native.eventDetail e) -> do -- a signed Bridge change came back
     H.modify_ \st -> st { bridgeError = a.error, bridgeUrl = if isNothing a.error then Nothing else st.bridgeUrl, bridgeRestarting = if a.restarting then Just st.now else st.bridgeRestarting }
     handleAction BridgeLoad
@@ -1665,6 +1676,9 @@ handleAction = case _ of
   ProfileTest -> liftEffect (Native.post (profileMessage "test" { id: "", name: "", url: "", token: Nothing, pairing: "" }))
   ProfileDemo -> liftEffect (Native.post (profileMessage "demo" { id: "", name: "", url: "", token: Nothing, pairing: "" }))
   PrefToggle key on -> liftEffect (Native.post (prefMessage key on))
+  TextSizePick t -> do -- to-do #760: at once on this page, kept on this device, and the app's own Text size follows
+    liftEffect (TextSize.apply t *> TextSize.save t *> Native.post (textSizeMessage t))
+    H.modify_ \st -> st { shell = st.shell { textSize = Just t } }
   ProfilePush id on -> liftEffect (Native.post (profilePushMessage id on))
   ProfileRoad id road -> liftEffect (Native.post (profileRoadMessage id road))
   HoldDecide id allow -> do

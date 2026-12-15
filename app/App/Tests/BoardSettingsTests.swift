@@ -98,6 +98,32 @@ final class BoardSettingsTests: XCTestCase {
         XCTAssertTrue(script.hasPrefix("window.dispatchEvent(new CustomEvent(\"nr-native\""))
     }
 
+    /// to-do #760 (msg #899): the board's Text size and the app's own are one value. The app says its own only when one
+    /// was chosen (the board then draws at it); the board's choice is kept as BridgeChat's TextSize and said back.
+    func testTheBoardsTextSizeIsTheAppsOwn() async {
+        XCTAssertEqual(BoardNative.message(["v": 1, "op": "textSize", "step": 4]), .shell(.textSize(.extraLarge)))
+        XCTAssertEqual(BoardSettings.op(["v": 1, "op": "textSize", "step": -1]), .textSize(.small))
+        for bad: Any in [3, 2.5, true, "4", NSNull()] { XCTAssertNil(BoardSettings.op(["v": 1, "op": "textSize", "step": bad]), "\(bad)") }
+        XCTAssertNil(BoardSettings.op(["v": 1, "op": "textSize"]))
+
+        let (h, p) = host()
+        XCTAssertNil(BoardSettings.chosenTextSize(defaults), "never chosen: the board keeps its own")
+        XCTAssertTrue(BoardSettings.state(p, prefs: [], admin: false, note: "")["textSize"] is NSNull)
+        let before = await h.state()
+        XCTAssertTrue(before["textSize"] is NSNull)
+
+        var sent: [[String: Any]] = []
+        let effect = await h.handle(.textSize(.huge)) { sent.append($0) }
+        XCTAssertEqual(effect, .none, "no reload: the page already drew it")
+        XCTAssertEqual(TextSize.current(defaults), .huge, "the app's own Text size follows the board's")
+        XCTAssertEqual(sent.last?["textSize"] as? Int, TextSize.huge.rawValue, "and the state says it back")
+
+        TextSize.set(.standard, defaults)   // Default, chosen: said as 0, not as nothing
+        XCTAssertEqual(BoardSettings.chosenTextSize(defaults), .standard)
+        let after = await h.state()
+        XCTAssertEqual(after["textSize"] as? Int, 0)
+    }
+
     func testOpsOnTheAppsProfiles() async {
         let (h, p) = host()
         var sent: [[String: Any]] = []

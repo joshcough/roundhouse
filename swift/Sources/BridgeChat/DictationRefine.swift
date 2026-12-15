@@ -3,7 +3,10 @@ import Observation
 
 /// The Mac's Whisper pass over a finished dictation (#1869, plan docs/plans/2026-12-04-better-dictation.md). Apple's live words show
 /// while he speaks; on Stop or Send the clip goes to the bridge (`POST /v1/transcribe`) and its text replaces the dictated part.
-/// Anything that goes wrong leaves Apple's text, never a dialog.
+/// Anything that goes wrong leaves Apple's text, silently: no dialog, no line (#723).
+///
+/// The rule in every app (#723, Josh #864): on an iPhone or iPad the Mac's pass runs whenever the Mac answers; on a Mac it never
+/// runs (he dictates there through Superwhisper); a Mac that is asleep, unreachable or failing leaves Apple's text without a word.
 public enum DictationRefine {
     /// How long the Mac gets for a clip, upload included: 5 s + 15% of the clip, at most 60 s (review change 1, sized by step 0 on
     /// the M1 Max: 3 s clips took 0.5 s, 49 s 2.3 s, 68 s 9.7 s, 147 s 8.8 s, 479 s 37 s). A 10 s clip gets 6.5 s, 3 minutes 32 s,
@@ -37,6 +40,15 @@ public enum DictationRefine {
     /// What the bridge last said about `transcribe` (the setting shows only once a Mac offered it).
     public static let offeredKey = "dictationMacOffered"
     public static func useMac(_ d: UserDefaults = .standard) -> Bool { d.object(forKey: useMacKey) as? Bool ?? true }
+
+    /// Is this app running on a Mac (native, Catalyst, or an iPad app "Designed for iPad")? There the Mac's pass never runs (#723).
+    public static var runsOnMac: Bool {
+        #if os(macOS)
+        true
+        #else
+        ProcessInfo.processInfo.isiOSAppOnMac || ProcessInfo.processInfo.isMacCatalystApp
+        #endif
+    }
 }
 
 /// One dictation's text in the box (review change 10), pure so every order of events is unit-tested. `base` is what was in the
@@ -89,13 +101,14 @@ public enum TranscribeOutcome: Equatable, Sendable {
     case empty
     /// No Whisper on that Mac (503): keep Apple's text quietly, and stop recording clips.
     case notOffered
-    /// Timed out, unreachable, an error: keep Apple's text and say so once.
+    /// Timed out, unreachable, an error: keep Apple's text quietly (#723).
     case failed
 }
 
 /// The upload side, one per window. `begin` on Speak, `submit` on Stop or Send, `cancel` when the dictation is abandoned.
 @MainActor @Observable public final class DictationRefiner {
-    public enum Phase: Equatable { case idle, refining, fellBack }
+    /// No "fell back" phase (#723): a Mac that did not answer leaves Apple's text and says nothing.
+    public enum Phase: Equatable { case idle, refining }
     public private(set) var phase: Phase = .idle
     /// Bumped on every Speak: an answer for an older dictation is dropped.
     public private(set) var generation = 0
@@ -105,21 +118,23 @@ public enum TranscribeOutcome: Equatable, Sendable {
     @ObservationIgnored private var offered: Bool?
     @ObservationIgnored private let makeClient: () -> BridgeClient
     @ObservationIgnored private let defaults: UserDefaults
+    /// On a Mac nothing is ever recorded for the Mac's pass (#723). Tests pass false to act as an iPad.
+    @ObservationIgnored private let onMac: Bool
     /// The Mac's raw text for this generation landed (the window cleans and applies it).
     @ObservationIgnored public var onText: ((Int, String) -> Void)?
 
-    public init(makeClient: @escaping () -> BridgeClient, defaults: UserDefaults = .standard) {
-        self.makeClient = makeClient; self.defaults = defaults
+    public init(makeClient: @escaping () -> BridgeClient, defaults: UserDefaults = .standard, onMac: Bool = DictationRefine.runsOnMac) {
+        self.makeClient = makeClient; self.defaults = defaults; self.onMac = onMac
         offered = defaults.object(forKey: DictationRefine.offeredKey) as? Bool
     }
 
-    /// Speak tapped. true: record a clip (the host and the setting allow it, and the Mac has not said no). Probes the bridge in the
-    /// background. An upload a sent message is still waiting for (`claim`) is not touched.
+    /// Speak tapped. true: record a clip (not on a Mac, the host and the setting allow it, and the Mac has not said no). Probes the
+    /// bridge in the background. An upload a sent message is still waiting for (`claim`) is not touched.
     @discardableResult
     public func begin(allowed: Bool) -> Bool {
         generation += 1
         drop()
-        guard allowed, DictationRefine.useMac(defaults) else { return false }
+        guard allowed, !onMac, DictationRefine.useMac(defaults) else { return false }
         let c = makeClient()
         Task { [weak self] in
             let ok = await DictationRefine.race(NativeRelay.shared.isOn ? DictationRefine.probeSecondsRelay : DictationRefine.probeSeconds) { try await c.transcribeOffered() }
@@ -133,7 +148,7 @@ public enum TranscribeOutcome: Equatable, Sendable {
     /// Stop or Send: the clip goes up. Apple's text stays meanwhile; `onText` gets the Mac's when it lands in time.
     public func submit(clip: DictationClip?, apple: String, words: [String], app: String) {
         let gen = generation
-        guard let clip, clip.seconds >= DictationRefine.minClipSeconds, offered != false else { return }
+        guard !onMac, let clip, clip.seconds >= DictationRefine.minClipSeconds, offered != false else { return }
         phase = .refining
         let c = makeClient(), wait = DictationRefine.wait(seconds: clip.seconds, relay: NativeRelay.shared.isOn)
         let meta = TranscribeMeta(words: words, apple: apple, app: app, seconds: clip.seconds)
@@ -150,8 +165,7 @@ public enum TranscribeOutcome: Equatable, Sendable {
             self.task = nil
             switch out {
             case .text(let s, let clip): self.clipId = clip; self.phase = .idle; self.onText?(gen, s)
-            case .empty, .notOffered: self.phase = .idle
-            case .failed: self.phase = .fellBack
+            case .empty, .notOffered, .failed: self.phase = .idle   // Apple's text stays, quietly (#723)
             }
         }
     }
@@ -183,9 +197,6 @@ public enum TranscribeOutcome: Equatable, Sendable {
         task?.cancel(); task = nil
         phase = .idle; clipId = nil
     }
-
-    /// The fell-back line was seen (he typed or spoke again).
-    public func clearNote() { if phase == .fellBack { phase = .idle } }
 
     /// The message with the Mac's text went out: the bridge keeps that clip for the corpus (only when it was told to keep any).
     public func reportSent(final: String, engine: String, clip: String? = nil) {

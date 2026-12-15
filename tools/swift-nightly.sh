@@ -20,8 +20,8 @@ TITLE="Swift nightly tests red"
 rc=""
 beat() { # the board's Watchers line (bridge/watchers.mjs, to-do #480): once, at the end
   [ -n "$rc" ] || return 0
-  if [ "$rc" = 0 ]; then node "$CLI" --service-beat swift-nightly --label "Swift nightly tests" --every 86400 >/dev/null 2>&1
-  else node "$CLI" --service-beat swift-nightly --label "Swift nightly tests" --every 86400 "--error=swift test exited $rc" >/dev/null 2>&1; fi
+  if [ "$rc" = 0 ]; then node "$CLI" --service-beat swift-nightly --label "Swift nightly tests" --every 86400 "--checked=swift test in $DIR" "--found=green" >/dev/null 2>&1
+  else node "$CLI" --service-beat swift-nightly --label "Swift nightly tests" --every 86400 "--error=swift test exited $rc" "--checked=swift test in $DIR" "--found=red (exit $rc)" >/dev/null 2>&1; fi
   return 0
 }
 log=$(mktemp "${TMPDIR:-/tmp}/swift-nightly.XXXXXX"); trap 'rm -f "$log"; beat' EXIT

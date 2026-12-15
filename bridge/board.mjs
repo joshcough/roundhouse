@@ -134,7 +134,7 @@ export const BOARD_ROUTES = new Set([
   "GET /v1/agents", "GET /v1/todos", "GET /v1/todos/graph", "GET /v1/changes", "GET /v1/jira", "GET /v1/status", "GET /v1/board/thread", "GET /v1/board/notices",
   "POST /v1/terminal", "POST /v1/inbox/react", "POST /v1/shot", "POST /v1/todos/seen", "GET /v1/bridge/settings", "GET /v1/watchers",
 ]);
-// Batch 2 (plan steps 13-15): the three routes with an id in the path. Still method + the WHOLE pathname: each pattern is
+// Batch 2 (plan steps 13-15): the routes with an id in the path. Still method + the WHOLE pathname: each pattern is
 // anchored at both ends and its id part is the route's own id syntax (a to-do number, an ask id, an image id), so no
 // prefix, no extra segment, no dot-segment and no escape can match. What each may do is narrowed again in its route
 // (boardTodoAction: done / undo / seen only; boardAnswer: a question card only).
@@ -143,6 +143,7 @@ export const BOARD_ID_ROUTES = [
   ["POST", /^\/v1\/asks\/[A-Za-z0-9_-]{8,64}$/],       // answer a question card
   ["GET", /^\/v1\/images\/img_[a-z0-9]{6,40}$/],        // a picture in a note or an agent row
   ["POST", /^\/v1\/agents\/[\w.:-]{1,64}\/wrong$/],     // "This is wrong" on a Work row (docs/plans/2026-12-11-work-reconcile.md): closes it, files a to-do
+  ["GET", /^\/v1\/watchers\/[a-z0-9][a-z0-9_-]{0,39}$/], // a watcher's card (to-do #710): what it watches, its last passes; read only
   ["GET", /^\/v1\/shots\/\d{4}-\d{2}-\d{2}T\d{2}-\d{2}-\d{2}-\d{3}Z(-[1-9]\d?)?\.(png|jpg)$/], // a picture he sent (docs/plans/2026-12-11-board-send-pictures.md): the bridge's own file names only
 ];
 // Phone pairing (bridge/phonerelay.mjs): the Mac's keyed board only, never the app's board (APP_BOARD_ROUTES has none of
@@ -180,7 +181,6 @@ export const APP_BOARD_ROUTES = new Set([
 export const APP_BOARD_MAC_ONLY = Object.freeze({
   "/v1/phone/pair": "pairing shows its QR code on the Mac's own board: the phone scans it, it never pairs itself",
   "/v1/phone/forget": "forgetting a device is the Mac's board's, or the app's with Face ID (an admin envelope, op forget: bridge/phonerelay.mjs adminCheck), never a board call",
-  "/v1/watchers/ci": "a watcher is turned on or off, set up and run now (…/run) from the Mac's own board (Settings > Watchers); the app's board shows it read-only",
   "/v1/bridge/restart": "the app restarts the bridge with a Face ID-signed admin envelope (bridge/phonerelay.mjs adminCheck), never a board call",
   "/v1/session/compact": "Compact types /compact into the Mac's tmux window (to-do #516): pressed on the Mac's own board only",
 });

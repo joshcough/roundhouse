@@ -136,4 +136,8 @@ export function minutesPass({cfg, dir}, {gh = ghRunner(), now = Date.now()} = {}
   return {rows, ...(na.length ? {note: "not available for " + na.join("; ")} : {})};
 }
 
-watcherMain(import.meta, "minutes", ctx => minutesPass(ctx, {gh: ghRunner(ctx.env.WATCH_MINUTES_GH ? words(ctx.env.WATCH_MINUTES_GH) : ["gh"])}));
+watcherMain(import.meta, "minutes", ctx => {
+  const r = minutesPass(ctx, {gh: ghRunner(ctx.env.WATCH_MINUTES_GH ? words(ctx.env.WATCH_MINUTES_GH) : ["gh"])});
+  const n = (ctx.cfg && Array.isArray(ctx.cfg.owners) ? ctx.cfg.owners : []).length;
+  return {...r, summary: {checked: `the Actions minutes of ${n} owner${n === 1 ? "" : "s"}`}}; // the card's words (to-do #710)
+});

@@ -8,7 +8,7 @@
 import fs from "node:fs";
 import {fileURLToPath} from "node:url";
 import {resolveBridge} from "./bridge-target.mjs";
-import {watcherResultLine, watchersConfigLoad} from "../bridge/watchers.mjs";
+import {watcherResultLine, watcherSummaryLine, watchersConfigLoad} from "../bridge/watchers.mjs";
 import {blockingStdio} from "../bridge/stdio.mjs";
 
 export function watcherStateDir(env = process.env) {
@@ -27,7 +27,8 @@ export function watcherConfig(id, env = process.env, dir = null) {
 export function readJson(file) { try { const j = JSON.parse(fs.readFileSync(file, "utf8")); return j && typeof j === "object" && !Array.isArray(j) ? j : {}; } catch { return {}; } }
 export function writeJson(file, j) { fs.writeFileSync(file + ".tmp", JSON.stringify(j, null, 1) + "\n", {mode: 0o600}); fs.renameSync(file + ".tmp", file); }
 
-// Run `pass({cfg, dir, env})` → {rows, note?} when this file is the script being run; print the result line.
+// Run `pass({cfg, dir, env})` → {rows, note?, summary?} when this file is the script being run; print the result line
+// (and before it the summary line, when the pass gives one).
 export function watcherMain(meta, id, pass) {
   if (!process.argv[1] || fs.realpathSync(process.argv[1]) !== fileURLToPath(meta.url)) return;
   const argv = process.argv.slice(2);
@@ -39,7 +40,8 @@ export function watcherMain(meta, id, pass) {
   blockingStdio(); // to-do #671: the result line is written whole before the exit (bridge/stdio.mjs)
   (async () => {
     const env = process.env, dir = watcherStateDir(env);
-    const r = await pass({cfg: watcherConfig(id, env, dir), dir, env});
+    const {summary, ...r} = await pass({cfg: watcherConfig(id, env, dir), dir, env});
+    if (summary) console.log(watcherSummaryLine(summary)); // {checked?, found?, actions?}: the watcher's card (to-do #710)
     console.log(watcherResultLine(r));
     return 0;
   })().then(c => process.exit(c), e => { console.error(id + ": " + String(e && e.message || e).split("\n")[0]); process.exit(1); });

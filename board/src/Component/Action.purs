@@ -88,6 +88,10 @@ data Action
   | WatchersLoad
   | WatcherSet String Json
   | WatcherRun String
+  -- | A watcher's card (to-do #710): open it (a Watchers row tapped; GET /v1/watchers/<id>), close it, read it again
+  | WatcherOpen String
+  | WatcherClose
+  | WatcherCardLoad
   -- | Settings, Profiles and This device (to-do #352, Bridge.Types.Shell): in the app each goes to the app
   | ProfileUse String -- switch to that profile (the app reloads the board on its bridge)
   | ProfileFormOpen String String -- a form's mode (choose | direct | relay | edit) and the profile it edits ("" to add)

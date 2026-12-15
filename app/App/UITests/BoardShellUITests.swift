@@ -126,6 +126,20 @@ final class BoardShellUITests: XCTestCase {
         app.webViews.descendants(matching: .any).matching(NSPredicate(format: "placeholderValue == %@", placeholder)).firstMatch
     }
 
+    /// Empties a filled web field and types `text`. A tap in the middle of a page's field may leave the caret at its start
+    /// (to-do #586: on an iPhone the deletes then removed nothing and the new address went in front of the old one, so
+    /// Save sent an address that is not one): the tap goes at the right end, and the deletes repeat until the field is empty.
+    private func replaceText(_ field: XCUIElement, with text: String) {
+        field.coordinate(withNormalizedOffset: CGVector(dx: 0.97, dy: 0.5)).tap()
+        for _ in 0..<3 {
+            let now = (field.value as? String) ?? ""
+            if now.isEmpty || now == field.placeholderValue { break }
+            field.coordinate(withNormalizedOffset: CGVector(dx: 0.97, dy: 0.5)).tap()
+            field.typeText(String(repeating: XCUIKeyboardKey.delete.rawValue, count: now.count + 4))
+        }
+        field.typeText(text)
+    }
+
     /// Profiles (to-do #307, the board's since #352): the board's Settings adds a second profile by its direct address
     /// and makes it live (the page loads again on it); the header's chip names the live profile, and Use switches back
     /// with no restart. There is no native gear. PROFILE_SHOT_DIR (TEST_RUNNER_PROFILE_SHOT_DIR to xcodebuild) also
@@ -367,13 +381,16 @@ final class BoardShellUITests: XCTestCase {
         edit.tap()
         let field = webField(app, "https://your-mac.tailnet.ts.net:8787")
         XCTAssertTrue(field.waitForExistence(timeout: 10), "the profile's address")
-        field.tap()
-        let old = (field.value as? String) ?? ""
-        field.typeText(String(repeating: XCUIKeyboardKey.delete.rawValue, count: old.count + 4))
-        field.typeText(other.url)
+        replaceText(field, with: other.url)
+        XCTAssertEqual(field.value as? String, other.url, "the new address, and nothing of the old one, in the field")
         webButton(app, "Save").tap()
         waitFor("the page loaded again against the new address") { other.requests.contains { $0.headers["x-nr-board"] == "app" } }
         XCTAssertTrue(app.id("shell.board").waitForExistence(timeout: 10), "still the board")
+        // to-do #544: the page comes back on Settings; Close shows the board under it
+        let close = webButton(app, "Close settings")
+        XCTAssertTrue(close.waitForExistence(timeout: 15), "the page came back on Settings")
+        shot("board-shell-settings-new-address-settings")
+        close.tap()
         if wide { XCTAssertTrue(webText(app, "A row from the other bridge").waitForExistence(timeout: 20), "the new bridge's row on the page") }
         shot("board-shell-settings-new-address")
     }

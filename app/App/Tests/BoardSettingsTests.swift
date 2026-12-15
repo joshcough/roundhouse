@@ -93,6 +93,9 @@ final class BoardSettingsTests: XCTestCase {
         }
         func picked(_ r: [[String: Any]]) -> [String] { r.filter { $0["kind"] as? String == "choice" && $0["on"] as? Bool == true }.compactMap { $0["key"] as? String } }
         var r = try await rows()
+        XCTAssertEqual(r.count, 0, "an app that does not dictate draws no Dictation")
+        h.dictationOffered = { true }
+        r = try await rows()
         XCTAssertEqual(r.compactMap { $0["kind"] as? String }, ["note", "choice", "choice"])
         XCTAssertEqual(r.first?["label"] as? String, "Where your voice goes when you tap Speak.")
         XCTAssertEqual(r.compactMap { $0["warn"] as? Bool }, [false, false, false])

@@ -291,6 +291,10 @@ final class BoardSettingsHost {
                                    textSize: BoardSettings.chosenTextSize(defaults))
     }
 
+    /// Does this app dictate? The recognizer says so when it is made (`DictationPrivacy.offered`); a UI test's scripted
+    /// engine stands in for it. A unit test sets this.
+    var dictationOffered: () -> Bool = { DictationPrivacy.offered || (UITestLaunch.active && BoardDictation.offered) }
+
     func prefs() async -> [BoardSettings.Pref] {
         var out: [BoardSettings.Pref] = []
         if BridgePush.shared.enabled {
@@ -302,8 +306,7 @@ final class BoardSettingsHost {
         out.append(.init(key: "agentNotices", label: "Notify me when an agent finishes or Claude asks", help: "This \(DictationPrivacy.deviceWord)'s own notification.",
                          on: AgentNotices.shared.on, status: notices == .off ? "" : notices.words))
         // where his voice goes (to-do #836): the shared rows, the same words as every app's own Settings
-        // (a UI test's scripted engine stands in for the recognizer, which alone sets `offered`)
-        out += DictationSetting.rows(defaults, speech: DictationPrivacy.offered || (UITestLaunch.active && BoardDictation.offered)).map {
+        out += DictationSetting.rows(defaults, speech: dictationOffered()).map {
             .init(key: $0.key, label: $0.label, help: $0.help, on: $0.on, status: "", kind: $0.kind.rawValue, warn: $0.warn)
         }
         return out

@@ -59,11 +59,11 @@ test("catch up: question outcomes — answered, timed out and Claude decided are
   todosQuestionCards(b, [card("card-cccc3")], 3);
   assert.equal(byAsk("card-cccc3").unseen, undefined, "reopened card"); assert.equal(byAsk("card-cccc3").catchUp, undefined);
 
-  todosNoteQuestions(b, {id: 7, text: "QUESTION: Ship? [expires: 10m]\nQUESTION: Name it? [expires: never]"}, 10);
+  todosNoteQuestions(b, {id: 7, text: "QUESTION: Ship? Options: yes (recommended) | no [expires: 10m]\nQUESTION: Name it? [expires: never]"}, 10);
   const [n1, n2] = b.todos.filter(t => t.note === 7);
   todosQuestionsExpire(b, 10 + 11 * 60000);
   assert.equal(row(b, n1.id).outcome, "timed out"); assert.equal(row(b, n1.id).unseen, undefined);
-  todosQuestionsAnswered(b, {todo: n1.id}, 20 * 60000);
+  todosQuestionsAnswered(b, {todo: n1.id}, 20 * 60000, "no");
   assert.equal(row(b, n1.id).outcome, "answered"); assert.equal(row(b, n1.id).unseen, undefined, "his late answer: seen");
   todosNoteQuestions(b, {id: 8, text: "QUESTION: Colour?"}, 30 * 60000);
   const n3 = b.todos.find(t => t.note === 8);

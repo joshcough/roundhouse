@@ -35,7 +35,7 @@ export const RULES = Object.freeze({
   "question-decide": ["claude"],   // POST /v1/todos/:id/action decide: the asking Claude's --question-close on this Mac, never his tap
   "tap-no-turn": ["person"],       // his own done/delete: rows that waited on it get no "Your turn" (he is looking at them)
   "tick-by-him": ["person"],       // todosAct's `his`: the tick is recorded as his
-  "reply-answers": ["person"],     // POST /v1/terminal with replyTo: his reply answers that question row
+  "reply-answers": ["person"],     // POST /v1/terminal with replyTo: his reply that picks an option answers that question row (to-do #683)
   "notices": ["person"],           // GET /v1/board/notices: only his board or his app takes (and acks) notices
 });
 export function allows(rule, actor) {

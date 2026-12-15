@@ -145,7 +145,7 @@ test("the table, on a real bridge: each endpoint × the board, a paired app, the
     "row-seen": async c => { const x = await b.done("seen me"); const r = await c.send("POST", `/v1/todos/${x.id}/action`, {action: "seen"}); return ok(r.status) && !(await b.row(x.id)).unseen; },
     "rows-seen": async c => { const x = await b.done("seen us"); const r = await c.send("POST", "/v1/todos/seen", {ids: [x.id]}); return ok(r.status) && !(await b.row(x.id)).unseen; },
     "question-decide": async c => { const q = await b.question(); const r = await c.send("POST", `/v1/todos/${q.id}/action`, {action: "decide", decided: "blue"}); return ok(r.status) && (await b.row(q.id)).outcome === "decided by Claude"; },
-    "reply-answers": async c => { const q = await b.question(); await c.send("POST", "/v1/terminal", {text: "blue", app: "chat", replyTo: {kind: "todo", id: q.id}}); return !!(await b.row(q.id)).done; },
+    "reply-answers": async c => { await b.req("POST", "/v1/inbox", b.local(), {text: "QUESTION: pick" + (++b.n) + "? Options: blue (recommended) | red", app: "chat"}); const q = (await b.req("GET", "/v1/todos", b.local())).json.todos.find(x => x.source === "question" && x.title.startsWith("pick" + b.n + "?")); await c.send("POST", "/v1/terminal", {text: "blue", app: "chat", replyTo: {kind: "todo", id: q.id}}); return !!(await b.row(q.id)).done; }, // his option pick (to-do #683: a reply that picks nothing ticks nothing)
     "notices": async c => ok((await c.send("GET", "/v1/board/notices")).status),
   };
   for (const [rule, run] of Object.entries(endpoints)) for (const [name, c] of Object.entries(callers)) {

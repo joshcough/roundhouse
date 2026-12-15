@@ -5,7 +5,7 @@
 -- | short of room it wraps to its own line. Reply is always shown (dim until the row is hovered, the cursor's or
 -- | focused); an extra is never faded.
 -- |
--- | Extras: a to-do question's Reply reads "↩ Answer" (his reply ticks it); a question whose card is in Chat (Allow /
+-- | Extras: a to-do question's Reply reads "↩ Answer" (his reply ticks it only when it is one of its options, to-do #683); a question whose card is in Chat (Allow /
 -- | Deny, options) adds "Answer in Chat" and its Reply only asks about it; an MR of his with something to fix adds
 -- | "Fix it". A Work row has Reply alone: "This is wrong" and "Hide rows like this" stay in its opened details.
 -- |

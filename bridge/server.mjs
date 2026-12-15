@@ -382,7 +382,7 @@ import {qrMatrix} from "./qr.mjs";
 import {SETTINGS_FILE, SETTINGS_BODY_MAX, RESTART_EXIT, PRECEDENCE, readSettingsFile, writeSettingsFile, flagValues, resolveSettings, settingsChange, settingsView, supervisor} from "./settings.mjs";
 import {actorOf, allows, APP_KEY_HEADER, PAIR_DENY_MS, appKeysLoad, appKeysSave, appKeyMatches, appKeyIssue, validDevice, pairText} from "./actor.mjs";
 import {notifySetting, notifyChanges, agentNotice, cardNotice, runNotify, noticeUrl, notifierChoice, NOTIFY_CLICK_WARNING, NOTICES_MAX, MAC_NOTIFIES_PER_MIN} from "./notify.mjs";
-import {todosLoad, todosSave, todosAdd, todosAct, todoAutoTick, todoRefresh, todosView, todosText, todosSettle, todosGraph, todosNeedAgents, todosNeedChanges, todosRow, TODO_LOCAL_ACTIONS, todosWaitedChanges, todosReadable, TODO_NO_DETAIL_MSG, parseWaits, todoSplitDetail, todoRunOn, TODO_RUNON_MIN, TODO_PARTS_HINT, todosClosingChanges, closeText, todosSync, todosQuestionCards, todosNoteQuestions, todosQuestionsAnswered, todosQuestionsExpire, todosSweepResults, QUESTION_EXPIRES_MIN_MS, todosSeen, todoIsExternal, TODO_PRIORITIES, todosStart, todoStarted, todoFacts, todosForYouCount, waitsLine, parseNotBefore, notBeforeText, todosNoteImages, questionRefusal, questionNote} from "./todos.mjs";
+import {todosLoad, todosSave, todosAdd, todosAct, todoAutoTick, todoRefresh, todosView, todosText, todosSettle, todosGraph, todosNeedAgents, todosNeedChanges, todosRow, TODO_LOCAL_ACTIONS, todosWaitedChanges, todosReadable, TODO_NO_DETAIL_MSG, parseWaits, todoSplitDetail, todoRunOn, TODO_RUNON_MIN, TODO_PARTS_HINT, todosClosingChanges, closeText, todosSync, todosQuestionCards, todosNoteQuestions, todosQuestionsAnswered, todosQuestionsExpire, todosSweepResults, QUESTION_EXPIRES_MIN_MS, todosSeen, todoIsExternal, TODO_PRIORITIES, todosStart, todoStarted, todoFacts, todosForYouCount, waitsLine, parseNotBefore, notBeforeText, todosNoteImages, questionRefusal, questionNote, questionReopenable} from "./todos.mjs";
 import {parseAttention, CATCH_UP_REASONS, catchUpDigest} from "./catchup.mjs";
 import {resultHashes, handoffWho} from "../tools/report-result.mjs";
 import {selfAgentId} from "../tools/self-agent.mjs";
@@ -2903,12 +2903,13 @@ function noteQuestionRows(note) {
     if (r.added.length + r.updated.length + r.removed.length) { todosSave(TODOS_FILE, box); console.log(`to-do: note #${note.id} questions: ${r.added.length} added, ${r.updated.length} asked again, ${r.removed.length} superseded`); }
   } catch (err) { console.error("question rows: " + err.message); }
 }
-// His own message (an app's or the board's send) replying to a note or to a question row: those note rows are answered.
+// His own message (an app's or the board's send) replying to a note or to a question row: a row is answered only when the
+// message picks one of its options (to-do #683); any other reply just links to the row.
 function questionReplied(replyTo, text = "") {
   if (!replyTo || !(replyTo.id > 0) || (replyTo.kind !== "note" && replyTo.kind !== "todo") || !todosReadable(TODOS_FILE)) return;
   try {
     const box = todosLoad(TODOS_FILE), ids = todosQuestionsAnswered(box, replyTo.kind === "note" ? {note: replyTo.id} : {todo: replyTo.id}, Date.now(), text);
-    if (ids.length) { todosSave(TODOS_FILE, box); console.log(`to-do #${ids.join(", #")} [question] answered in the chat`); }
+    if (ids.length) { todosSave(TODOS_FILE, box); console.log(`to-do #${ids.join(", #")} [question] answered: an option picked`); }
   } catch (err) { console.error("question rows: " + err.message); }
 }
 // One sweep at startup: a result row an older bridge left open is ticked (results are records, born done), and the question
@@ -4014,7 +4015,7 @@ const server = http.createServer(async (req, res) => {
     const who = actor(req);
     const tapped = allows("tap-no-turn", who) && !!b && (b.action === "done" || b.action === "delete");
     const waitedOnIt = tapped ? box.todos.filter(x => (x.blockedBy || []).some(w => w.todo === actId)).map(x => x.id) : [];
-    if (before && before.source === "question" && b && ["done", "undo", "delete"].includes(b.action) && !allows("question-tick", who)) { // a question row is his: only his own tap (an app or the board) ticks it, never the CLI
+    if (before && before.source === "question" && b && ["done", "undo", "delete"].includes(b.action) && !allows("question-tick", who) && !(b.action === "undo" && allows("question-decide", who) && questionReopenable(before))) { // a question row is his: only his own tap (an app or the board) ticks it, never the CLI; the CLI may reopen one that his pick or tick did not close (to-do #683)
       console.log(`to-do #${actId} ${b.action} refused (403): a question row is ticked only by his own tap`);
       return personRefused(res, "#" + actId + " is a question to the user: only their own tap in a paired app or the board ticks it");
     }
@@ -4497,7 +4498,7 @@ const server = http.createServer(async (req, res) => {
       const quick = fromApp && live === false && claudeOk; // nobody is watching: the bridge answers read-only itself
       const route = fromApp && live === true && claudeOk && !quiet; // the AI is live: the read-only helper first judges question vs work (#681)
       const m = terminalAdd(b.text, b.shot, to, b.fwd, {src: b.src, label: b.label, oneoff: to === FRONT_DESK && live === false, acked: fromApp, quick, hold: route ? Date.now() + ROUTE_MS + 5000 : 0, device: req.board ? "board" : fromApp ? req.headers["x-nr-device"] || b.device : undefined, via: req.phoneDevice ? req.phoneDevice.name : undefined, origin: fromApp ? messageOrigin(req) : undefined, replyTo: withTodoFacts(replyRef(b.replyTo))}); // device (#1189): the sending device's own id, so a hand-off to a song chat runs on that device alone
-      if (fromApp && m.replyTo && allows("reply-answers", actor(req))) questionReplied(m.replyTo, m.text); // his own reply to a note's question (or to its To do row) answers that row
+      if (fromApp && m.replyTo && allows("reply-answers", actor(req))) questionReplied(m.replyTo, m.text); // his own reply to a note's question (or to its To do row) answers that row only when it picks an option (to-do #683)
       if (fromApp && /^restart claude$/i.test(String(b.text || "").trim())) { try { writeJSON(path.join(STATE_DIR, "keeper.restart"), {id: m.id, app: m.app, at: Date.now()}); } catch (err) { console.error("keeper.restart: " + err.message); } } // the keeper (tools/keeper.mjs) replaces a claude that stopped listening on its next pass; never while the AI is live; the row still queues as usual
       let ack;
       if (fromApp) { ack = ackText(m.id, state, quick); inboxAdd(ack, "terminal", m.app, {auto: true, ...(state === "live" || (quiet && state === "busy") ? {routine: true} : {})}); } // BEFORE anything slow, in the row's own app, from "terminal": every build already shows it in the Worker tab

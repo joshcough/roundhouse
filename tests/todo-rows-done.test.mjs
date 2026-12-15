@@ -40,7 +40,7 @@ test("todosSweepResults: an open result row (an older bridge's) is ticked; other
 
 test("an answered note question is ticked and keeps the answer text on the row; an expired one keeps its default", () => {
   const b = box();
-  todosNoteQuestions(b, {id: 7, app: "chat", text: "QUESTION: ship it? [default: wait; expires: 30m]\nQUESTION: which icon?"}, 1000);
+  todosNoteQuestions(b, {id: 7, app: "chat", text: "QUESTION: ship it? Options: the blue one (recommended) | wait [default: wait; expires: 30m]\nQUESTION: which icon? Options: the blue one (recommended) | red"}, 1000);
   assert.deepEqual(todosQuestionsAnswered(b, {note: 7}, 2000, "the   blue\none"), [1, 2]);
   assert.deepEqual([b.todos[0].done, b.todos[0].outcome, b.todos[0].doneNote], [true, "answered", "Answered: the blue one"]);
   const c = box();

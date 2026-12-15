@@ -1272,7 +1272,7 @@ handleAction = case _ of
           ok <- H.gets \st -> elem c.id st.answered
           H.modify_ \st -> st { qPicking = delete t.id st.qPicking, qPick = if ok then Nothing else st.qPick, qPickError = if ok then Nothing else Just { id: t.id, text: maybe "Not sent" _.text st.cardError } }
           round [ PollTodos ]
-        -- a note row: his own message replying to the row (the board's send), which ticks it as answered
+        -- a note row: his own message replying to the row with the option (the board's send), which ticks it as answered
         Nothing -> do
           H.modify_ _ { qPicking = cons t.id s.qPicking, qPickError = Nothing }
           r <- sendReply pk.option "todo" t.id

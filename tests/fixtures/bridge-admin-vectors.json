@@ -13,7 +13,7 @@
   "settings": [
    {
     "key": "phoneRelay",
-    "label": "Approve Claude's requests from my device",
+    "label": "Approve Claude's requests from your iPhone or iPad",
     "help": "When Claude asks to do something, your paired iPhone or iPad gets the question and you can answer yes or no there.",
     "type": "bool",
     "value": false,
@@ -26,8 +26,8 @@
    },
    {
     "key": "phoneRelayBoard",
-    "label": "Use the whole app from my device (through the relay)",
-    "help": "Chat, to-dos and notes work on your iPhone or iPad through the relay, with no Tailscale or home network. Needs the one above and your own relay server.",
+    "label": "Use chat, to-dos and notes away from home",
+    "help": "They work on your iPhone or iPad through the relay, with no home network or VPN. Needs your own relay.",
     "type": "bool",
     "value": false,
     "source": "default",
@@ -39,8 +39,8 @@
    },
    {
     "key": "phoneRelayUrl",
-    "label": "Relay server",
-    "help": "Your Cloudflare relay (or ntfy.sh when empty): it carries messages between this Mac and your device. You won't need to change this.",
+    "label": "Relay address",
+    "help": "Carries messages between your Mac and your iPhone or iPad. Empty: ntfy.sh, enough for approving requests. Away from home needs your own relay.",
     "type": "url",
     "value": "",
     "source": "default",
@@ -54,7 +54,7 @@
    {
     "key": "agentShowAfter",
     "label": "Show new agents and jobs after",
-    "help": "A new agent or background job appears on the board once it has run this long, so quick ones don't flash by. 0: at once.",
+    "help": "A new agent or background job appears on the board once it has run this long, so quick ones don't flash by.",
     "type": "seconds",
     "value": 10,
     "source": "default",
@@ -73,8 +73,8 @@
    },
    {
     "key": "macConfirm",
-    "label": "Approve requests on this board (a Mac pop-up double-checks each one)",
-    "help": "Allow works here on the board too; each time, a pop-up on the Mac asks you to confirm.",
+    "label": "Approve requests on the board",
+    "help": "The Allow button works on the board too. Each time, a pop-up on the Mac asks you to confirm.",
     "type": "bool",
     "value": false,
     "source": "default",

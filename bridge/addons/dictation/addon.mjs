@@ -18,7 +18,7 @@
 //   prompt, which would drop exactly the host's words. carry_initial_prompt keeps it past the first 30 s window.
 // - sweep(at) takes the clock as an argument so a test drives it without waiting.
 // - As an add-on (the default export, at the end): its data folder is <state>/transcribe, every BRIDGE_TRANSCRIBE_*
-//   knob still works, and "Clips kept for the bench" is a setting (BRIDGE_TRANSCRIBE_KEEP locks it). The model files
+//   knob still works, and "Recordings kept for accuracy tests" is a setting (BRIDGE_TRANSCRIBE_KEEP locks it). The model files
 //   and the engine are looked for at each use, so an install needs no bridge restart.
 import fs from "node:fs";
 import net from "node:net";

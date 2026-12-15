@@ -13,10 +13,10 @@ import Prelude
 import Bridge.Types.Addon (Addon, AddonSetting, AddonValue(..), AddonsPage, valueJson)
 import CSS.Class (cls)
 import Component.Action (Action(..))
-import Component.AddonsHelpers (assetLine, buttons, jobLine, jobPct, lastLine, stateLine, valueText)
+import Component.AddonsHelpers (assetLine, badge, buttons, detailLine, installNote, installed, jobLine, jobPct, lastLine, sizeLine, valueText)
 import Component.View (testId)
 import Data.Argonaut.Core (Json, fromBoolean, fromObject)
-import Data.Array (find, null)
+import Data.Array (elem, filter, find, null)
 import Data.Maybe (Maybe(..), maybe)
 import Data.String (joinWith)
 import Data.Tuple (Tuple(..))
@@ -34,36 +34,79 @@ addonsBody :: forall w. Maybe AddonsPage -> Maybe String -> Maybe String -> Mayb
 addonsBody page err logOpen removing = case page of
   Nothing -> [ HH.p [ cls [ "dim" ], testId "board.addonsNone" ] [ HH.text "Reading the add-ons…" ] ] <> errLine
   Just p ->
-    [ HH.p [ cls [ "dim" ] ] [ HH.text "Add-ons are optional features that run on this Mac. Some need a download before they work." ] ]
+    [ HH.p [ cls [ "settings-intro" ] ] [ HH.text "Add-ons are extra features that run on your Mac. Some need a download first." ] ]
       <> errLine
       <> (if null p.addons then [ HH.p [ cls [ "dim" ], testId "board.addonsEmpty" ] [ HH.text "This bridge has no add-ons." ] ] else map (block p) p.addons)
-      <> (if p.editable then [] else [ HH.p [ cls [ "dim" ], testId "board.addonsReadOnly" ] [ HH.text "Install add-ons on the Mac's own board." ] ])
+      <> (if p.editable then [] else [ HH.p [ cls [ "settings-intro" ], testId "board.addonsReadOnly" ] [ HH.text "To install or change an add-on, open Settings on the Mac's own board." ] ])
   where
   errLine = maybe [] (\e -> [ HH.p [ cls [ "settings-error" ], HP.attr (HH.AttrName "role") "alert", testId "board.addonsError" ] [ HH.text e ] ]) err
 
+  -- One add-on, one card (to-do #838): its name and its one state (a word and a colour), what it is, one fact, then
+  -- the one thing to do next: Download and install while it is not installed (no switch yet), its switch once it is.
+  -- Its settings show only while it is installed and on; the parts, the version, Check and Remove are under Details.
   block :: AddonsPage -> Addon -> HH.HTML w Action
   block p a =
-    HH.div [ cls [ "watcher-block", "addon-block" ], testId ("board.addon." <> a.id) ]
-      ( [ HH.label [ cls [ "bridge-row", "bridge-bool" ] ]
-            [ HH.input [ HP.type_ HP.InputCheckbox, HP.checked a.on, HP.disabled (not p.editable || a.state == "installing"), HE.onChecked (\b -> AddonSet a.id (patch "on" (fromBoolean b))), testId ("board.addon." <> a.id <> ".on") ]
-            , HH.span [ cls [ "bridge-label" ] ] [ HH.text a.name ]
-            ]
-        ]
-          <> (if a.about == "" then [] else [ HH.div [ cls [ "dim", "bridge-note" ] ] [ HH.text a.about ] ])
-          <> [ HH.p [ cls [ "settings-line" ], testId ("board.addon." <> a.id <> ".state"), HP.attr (HH.AttrName "role") "status" ] [ HH.text (stateLine a) ] ]
-          <> maybe [] (\e -> [ HH.p [ cls [ "settings-error" ], testId ("board.addon." <> a.id <> ".error") ] [ HH.text e ] ]) a.error
-          <> (if null a.assets || a.state == "error" then [] else [ HH.div [ cls [ "addon-assets" ] ] (map (\x -> HH.div [ cls [ "addon-asset" ], testId ("board.addon." <> a.id <> ".asset." <> x.id) ] [ HH.span_ [ HH.text x.label ], HH.span [ cls [ "dim" ] ] [ HH.text (assetLine x) ] ]) a.assets) ])
-          <> maybe [] (\j ->
-              [ HH.div [ cls [ "addon-job" ], testId ("board.addon." <> a.id <> ".job") ]
-                  -- a <progress>, not a div with a width: the board's CSP takes no inline style
-                  [ HH.progress [ cls [ "addon-bar" ], HP.attr (HH.AttrName "max") "100", HP.attr (HH.AttrName "value") (show (jobPct j)), HP.attr (HH.AttrName "aria-label") (jobLine j) ] []
-                  , HH.div [ cls [ "dim" ], HP.attr (HH.AttrName "role") "status" ] [ HH.text (jobLine j) ]
+    let
+      bd = badge a
+      fresh = a.state == "not-installed" || a.state == "installing"
+      usable = a.state == "ready" || a.state == "update"
+    in
+      HH.div [ cls [ "settings-card", "addon-block" ], testId ("board.addon." <> a.id) ]
+        ( [ HH.div [ cls [ "addon-head" ] ]
+              [ HH.h4 [ cls [ "settings-card-title", "addon-name" ] ] [ HH.text a.name ]
+              , HH.span [ cls [ "state-word", "tone-" <> bd.tone ], testId ("board.addon." <> a.id <> ".state"), HP.attr (HH.AttrName "role") "status" ] [ HH.span [ cls [ "state-dot" ] ] [], HH.text bd.word ]
+              ]
+          ]
+            <> (if a.about == "" then [] else [ HH.p [ cls [ "settings-about" ] ] [ HH.text a.about ] ])
+            <> (if sizeLine a == "" then [] else [ HH.p [ cls [ "settings-fact" ], testId ("board.addon." <> a.id <> ".size") ] [ HH.text (sizeLine a) ] ])
+            <> maybe [] (\e -> [ HH.p [ cls [ "settings-error" ], testId ("board.addon." <> a.id <> ".error") ] [ HH.text e ] ]) a.error
+            <> maybe []
+              ( \j ->
+                  [ HH.div [ cls [ "addon-job" ], testId ("board.addon." <> a.id <> ".job") ]
+                      -- a <progress>, not a div with a width: the board's CSP takes no inline style
+                      [ HH.progress [ cls [ "addon-bar" ], HP.attr (HH.AttrName "max") "100", HP.attr (HH.AttrName "value") (show (jobPct j)), HP.attr (HH.AttrName "aria-label") (jobLine j) ] []
+                      , HH.div [ cls [ "dim" ], HP.attr (HH.AttrName "role") "status" ] [ HH.text (jobLine j) ]
+                      ]
                   ]
-              ]) a.job
-          <> lastBits a
-          <> actions p a
-          <> map (setting p a) a.settings
-      )
+              )
+              a.job
+            <> lastBits a
+            <> actions a mainActs
+            <> (if elem "install" a.actions && installNote a /= "" then [ HH.p [ cls [ "dim", "settings-note" ], testId ("board.addon." <> a.id <> ".installNote") ] [ HH.text (installNote a) ] ] else [])
+            <>
+              ( if fresh then []
+                else
+                  [ HH.label [ cls [ "bridge-row", "bridge-bool" ] ]
+                      [ HH.input [ HP.type_ HP.InputCheckbox, HP.checked a.on, HP.disabled (not p.editable), HE.onChecked (\b -> AddonSet a.id (patch "on" (fromBoolean b))), testId ("board.addon." <> a.id <> ".on") ]
+                      , HH.span [ cls [ "bridge-label" ] ] [ HH.text "On" ]
+                      ]
+                  ]
+                    <> (if a.state == "off" && installed a then [ HH.div [ cls [ "dim", "bridge-note" ] ] [ HH.text "Off: its downloads stay on your Mac, and nothing uses it." ] ] else [])
+              )
+            <> (if usable then map (setting p a) a.settings else [])
+            <>
+              [ HH.details [ cls [ "settings-more" ], testId ("board.addon." <> a.id <> ".details") ]
+                  ( [ HH.summary_ [ HH.text "Details" ]
+                    , HH.p [ cls [ "settings-more-line" ], testId ("board.addon." <> a.id <> ".about") ] [ HH.text (detailLine a) ]
+                    ]
+                      <>
+                        ( if null a.assets || a.state == "error" then []
+                          else
+                            [ HH.p [ cls [ "settings-more-line", "addon-parts-title" ] ] [ HH.text "What gets downloaded" ] ]
+                              <> (case a.download of
+                                Just d | d.words /= "" && not (installed a) -> [ HH.p [ cls [ "settings-more-line" ], testId ("board.addon." <> a.id <> ".fetches") ] [ HH.text ("Fetches " <> d.words <> ".") ] ]
+                                _ -> [])
+                              <> [ HH.div [ cls [ "addon-assets" ] ] (map (\x -> HH.div [ cls [ "addon-asset" ], testId ("board.addon." <> a.id <> ".asset." <> x.id) ] [ HH.span_ [ HH.text x.label ], HH.span [ cls [ "addon-asset-state" ] ] [ HH.text (assetLine (installed a) x) ] ]) a.assets)
+                            ]
+                        )
+                      <> actions a moreActs
+                  )
+              ]
+        )
+
+  -- outside Details: what gets it going (Download and install, Update, Cancel); inside: Check it works and Remove
+  mainActs = [ "install", "update", "cancel" ]
+  moreActs = [ "check", "uninstall" ]
 
   -- a job that did not end well: its reason in the error colour, and its log behind "Show log"
   lastBits :: Addon -> Array (HH.HTML w Action)
@@ -78,16 +121,16 @@ addonsBody page err logOpen removing = case page of
           )
     _, _ -> []
 
-  actions :: AddonsPage -> Addon -> Array (HH.HTML w Action)
-  actions _ a =
+  actions :: Addon -> Array String -> Array (HH.HTML w Action)
+  actions a which =
     let
-      bs = buttons a
+      bs = filter (\b -> elem b.action which) (buttons a)
     in
       if null bs then []
-      else if removing == Just a.id then
+      else if removing == Just a.id && elem "uninstall" which then
         [ HH.div [ cls [ "settings-actions" ], testId ("board.addon." <> a.id <> ".removeAsk") ]
-            [ HH.span_ [ HH.text ("Remove " <> a.name <> "'s downloads from this Mac? Its own data stays.") ]
-            , HH.button [ cls [ "chip", "danger" ], HP.type_ HP.ButtonButton, HE.onClick \_ -> AddonDo a.id "uninstall", testId ("board.addon." <> a.id <> ".removeYes") ] [ HH.text "Remove" ]
+            [ HH.span_ [ HH.text ("Remove " <> a.name <> "'s downloads from your Mac? Its own data stays.") ]
+            , HH.button [ cls [ "chip", "danger" ], HP.type_ HP.ButtonButton, HE.onClick \_ -> AddonDo a.id "uninstall", testId ("board.addon." <> a.id <> ".removeYes") ] [ HH.text "Remove downloads" ]
             , HH.button [ cls [ "chip" ], HP.type_ HP.ButtonButton, HE.onClick \_ -> AddonRemoveAsk Nothing, testId ("board.addon." <> a.id <> ".removeNo") ] [ HH.text "Keep" ]
             ]
         ]
@@ -120,8 +163,8 @@ addonsBody page err logOpen removing = case page of
                 , HH.span [ cls [ "bridge-label" ] ] [ HH.text s.label ]
                 ]
             v ->
-              HH.label [ cls [ "bridge-row", "bridge-seconds" ] ]
-                [ HH.span [ cls [ "bridge-label" ] ] [ HH.text s.label ]
+              HH.label [ cls [ "settings-pick" ] ]
+                [ HH.span [ cls [ "settings-pick-label" ] ] [ HH.text s.label ]
                 , HH.select [ HP.disabled off, HE.onValueChange (\t -> AddonSet a.id (patch s.key (valueJson (maybe v identity (find (\c -> valueText c == t) (choicesOf s v)))))), testId tid ]
                     (map (\c -> HH.option [ HP.value (valueText c), HP.selected (c == v) ] [ HH.text (valueText c) ]) (choicesOf s v))
                 ]

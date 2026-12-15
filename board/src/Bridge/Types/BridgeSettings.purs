@@ -11,13 +11,15 @@ module Bridge.Types.BridgeSettings
   , restartLine
   , secondsChoices
   , secondsText
+  , SettingGroup
+  , settingGroups
   ) where
 
 import Prelude
 
 import Bridge.Types.Phone (Device, Usage, decodeDevices, decodeUsage)
 import Data.Argonaut.Core (Json, toBoolean)
-import Data.Array (any, elem, mapMaybe, sort, snoc)
+import Data.Array (any, elem, filter, length, mapMaybe, null, sort, snoc)
 import Data.Maybe (Maybe(..), fromMaybe)
 import Utils.Json (arr, bool, boolOr, field, intOr, ints, obj, str, strOr)
 
@@ -98,28 +100,45 @@ sourceText = case _ of
   "env" -> "from the launch agent's setup"
   _ -> "the default"
 
--- | The small line under a setting, only when there is something to do or know: locked by a flag, or a saved change
--- | waiting for a restart. Otherwise nothing (what it does is its help line; where it comes from is in "The rest").
+-- | The small line under a setting, only when there is something to do or know: locked by a flag, a saved change
+-- | waiting for a restart, or (before any change, to-do #838) that a change to it will need one. Where it comes from is
+-- | in the fold.
 settingNote :: Setting -> String
 settingNote s
   | s.pinned = "Locked: set by a flag when the bridge starts."
-  | s.pending = "Restart needed"
+  | s.pending = "Saved. Restart needed."
+  | not s.live = "A change here starts working after a restart."
   | otherwise = ""
 
--- | The line beside Restart bridge: empty unless a saved change waits (or it is restarting).
+-- | The line of the Restart card: always a fact (to-do #838), never empty.
 restartLine :: BridgeSettings -> Boolean -> String
 restartLine b restarting
   | restarting = "Restarting… the board reconnects by itself."
-  | b.restartNeeded && not b.supervised = "Restart needed: restart the bridge on the Mac to use your saved changes."
-  | b.restartNeeded = "Restart needed: your saved changes start working after a restart."
-  | otherwise = ""
+  | b.restartNeeded = let n = length (filter _.pending b.settings) in "Restart needed: " <> (if n > 1 then show n <> " saved changes start" else "a saved change starts") <> " working after a restart."
+  | otherwise = "No restart needed."
+
+-- | Advanced's cards (to-do #838): the settings by what they are about, each group in a fixed order; a setting this
+-- | board does not know lands in "Other", so a new one is never lost. A group with nothing in it is not drawn.
+type SettingGroup = { id :: String, title :: String, settings :: Array Setting }
+
+settingGroups :: Array Setting -> Array SettingGroup
+settingGroups all = filter (not <<< null <<< _.settings) (map (boardOnly <<< known) groups <> [ { id: "other", title: "Other", settings: filter (\s -> not (elem s.key (groups >>= _.keys))) all } ])
+  where
+  groups =
+    [ { id: "approve", title: "Approving Claude's requests", keys: [ "phoneRelay", "macConfirm" ] }
+    , { id: "away", title: "Away from home", keys: [ "phoneRelayBoard", "phoneRelayUrl" ] }
+    , { id: "board", title: "Board and Claude", keys: [ "agentShowAfter", "compactWhenDone" ] }
+    ]
+  known g = { id: g.id, title: g.title, settings: g.keys >>= \k -> filter (\s -> s.key == k) all }
+  -- with only "show an agent after" in it, the group is about the board alone
+  boardOnly g = if g.id == "board" && map _.key g.settings == [ "agentShowAfter" ] then g { title = "Board" } else g
 
 -- | A seconds setting's choices (to-do #517): the bridge's, with the value in effect added when it is not one of them
 -- | (set by a flag or the launch agent), in order.
 secondsChoices :: Setting -> Array Int
 secondsChoices s = if elem s.seconds s.choices then s.choices else sort (snoc s.choices s.seconds)
 
--- | How a choice reads: 0 is "At once", the rest "10 s".
+-- | How a choice reads: 0 is "At once", the rest "10 seconds".
 secondsText :: Int -> String
 secondsText 0 = "At once"
-secondsText n = show n <> " s"
+secondsText n = show n <> " seconds"

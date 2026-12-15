@@ -120,7 +120,7 @@ is the real measurement.
 
 ## Clips (off by default)
 
-To keep clips for the bench, change the Dictation add-on's "Clips kept for the bench" setting
+To keep clips for the bench, change the Dictation add-on's "Recordings kept for accuracy tests" setting
 (`POST /v1/addons/dictation {"keep": 50}`, docs/add-ons.md; it applies at once), or set `BRIDGE_TRANSCRIBE_KEEP=<n>` in the
 bridge's launchd plist, which wins and locks the setting. Other
 people's bridges keep nothing.

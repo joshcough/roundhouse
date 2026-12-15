@@ -8,7 +8,7 @@ import Prelude
 import Bridge.MockBridge (runMock, world)
 import Bridge.MonadBridge (addonPost)
 import Bridge.Types.Addon (Addon, AddonValue(..), AddonsPage, decodeAddonsPage)
-import Component.AddonsHelpers (addonsBusy, addonsDue, assetLine, buttons, jobLine, jobPct, lastLine, sizeText, stateLine, valueText)
+import Component.AddonsHelpers (addonsBusy, addonsDue, assetLine, badge, buttons, detailLine, installed, jobLine, jobPct, lastLine, sizeLine, sizeText, valueText)
 import Component.AddonsSettings (addonsBody)
 import Data.Argonaut.Core (Json, fromBoolean, fromObject, jsonNull, toArray, toNumber, toString)
 import Data.Array (elem, foldl, head, index, mapMaybe)
@@ -61,19 +61,23 @@ spec = describe "Settings > Add-ons (to-do #733)" do
     map (\n -> map _.editable (pageOf j n)) [ "ready", "readOnly" ] `shouldEqual` [ Just true, Just false ]
     map (\a -> map (\s -> Tuple s.key s.value) a.settings) (echo j "off") `shouldEqual` Just [ Tuple "loud" (VBool true), Tuple "keep" (VNum 0.0) ]
     map _.on (echo j "off") `shouldEqual` Just false
-  it "not installed: the state line, each part not downloaded, and Install says the download size first" do
+  it "not installed (to-do #838): one state and nothing against it; Download and install with its size under it; no switch and no settings yet" do
     j <- load
-    map stateLine (echo j "notInstalled") `shouldEqual` Just "Not installed · from a folder on this Mac · version 1.0.0"
-    map (\a -> map assetLine a.assets) (echo j "notInstalled") `shouldEqual` Just [ "not downloaded" ]
-    map (\a -> map _.label (buttons a)) (echo j "notInstalled") `shouldEqual` Just [ "Install (downloads about 4 KB)" ]
+    map badge (echo j "notInstalled") `shouldEqual` Just { word: "Not installed", tone: "off" }
+    map sizeLine (echo j "notInstalled") `shouldEqual` Just ""
+    map installed (echo j "notInstalled") `shouldEqual` Just false
+    map detailLine (echo j "notInstalled") `shouldEqual` Just "From a folder on your Mac · version 1.0.0"
+    map (\a -> map (assetLine (installed a)) a.assets) (echo j "notInstalled") `shouldEqual` Just [ "Not downloaded" ]
+    map (\a -> map _.label (buttons a)) (echo j "notInstalled") `shouldEqual` Just [ "Download and install" ]
     let f = facts (pageOf j "notInstalled")
-    for' [ "testid=board.addon.echo", "testid=board.addon.echo.on", "testid=board.addon.echo.install", "text=Echo", "text=not downloaded", "testid=board.addon.echo.set.loud", "testid=board.addon.echo.set.keep" ] \x -> elem x f `shouldEqual` true
+    for' [ "testid=board.addon.echo", "testid=board.addon.echo.state", "testid=board.addon.echo.install", "testid=board.addon.echo.installNote", "testid=board.addon.echo.details", "text=Echo", "text=Not installed", "text=Not downloaded", "text=What gets downloaded" ] \x -> elem x f `shouldEqual` true
+    for' [ "testid=board.addon.echo.on", "testid=board.addon.echo.set.loud", "testid=board.addon.echo.set.keep" ] \x -> elem x f `shouldEqual` false
     elem "testid=board.addonsReadOnly" f `shouldEqual` false
   it "installing: a progress bar, the step's words, Cancel; and the page is asked again every 2 s only then" do
     j <- load
     map (\a -> map jobLine a.job) (echo j "installing") `shouldEqual` Just (Just "Installing: downloading the model, 25%")
     map (\a -> map jobPct a.job) (echo j "installing") `shouldEqual` Just (Just 25)
-    map stateLine (echo j "installing") `shouldEqual` Just "Installing · from a folder on this Mac · version 1.0.0"
+    map badge (echo j "installing") `shouldEqual` Just { word: "Installing", tone: "running" }
     let f = facts (pageOf j "installing")
     for' [ "testid=board.addon.echo.job", "testid=board.addon.echo.cancel", "text=Cancel", "text=Installing: downloading the model, 25%" ] \x -> elem x f `shouldEqual` true
     elem "testid=board.addon.echo.install" f `shouldEqual` false
@@ -94,27 +98,34 @@ spec = describe "Settings > Add-ons (to-do #733)" do
     for' [ "testid=board.addon.echo.log", "text=Hide log", "text=starting\nboom: the download broke" ] \x -> elem x open `shouldEqual` true
   it "ready: the size on this Mac, each part downloaded with its size, Check and Remove downloads (asked once); update adds Update" do
     j <- load
-    map stateLine (echo j "ready") `shouldEqual` Just "Ready · 4 KB on this Mac · from a folder on this Mac · version 1.0.0"
-    map (\a -> map assetLine a.assets) (echo j "ready") `shouldEqual` Just [ "downloaded, 4 KB" ]
-    map (\a -> map _.label (buttons a)) (echo j "ready") `shouldEqual` Just [ "Check", "Remove downloads" ]
-    map (\a -> map _.label (buttons a)) (echo j "update") `shouldEqual` Just [ "Update", "Check", "Remove downloads" ]
-    map stateLine (echo j "update") `shouldEqual` Just "Installed, an update is ready · 4 KB on this Mac · from a folder on this Mac · version 1.0.0"
+    map badge (echo j "ready") `shouldEqual` Just { word: "On", tone: "ok" }
+    map sizeLine (echo j "ready") `shouldEqual` Just "Installed · 4 KB on your Mac"
+    map installed (echo j "ready") `shouldEqual` Just true
+    map (\a -> map (assetLine (installed a)) a.assets) (echo j "ready") `shouldEqual` Just [ "Downloaded, 4 KB" ]
+    map (\a -> map _.label (buttons a)) (echo j "ready") `shouldEqual` Just [ "Check it works", "Remove downloads" ]
+    map (\a -> map _.label (buttons a)) (echo j "update") `shouldEqual` Just [ "Update", "Check it works", "Remove downloads" ]
+    map badge (echo j "update") `shouldEqual` Just { word: "Update ready", tone: "warn" }
+    -- switched off, its downloads still there: Off, and still "Installed"
+    map (\a -> let o = a { state = "off", on = false } in { b: badge o, line: sizeLine o }) (echo j "ready") `shouldEqual` Just { b: { word: "Off", tone: "off" }, line: "Installed · 4 KB on your Mac" }
     let f = facts (pageOf j "ready")
-    for' [ "testid=board.addon.echo.check", "testid=board.addon.echo.uninstall" ] \x -> elem x f `shouldEqual` true
+    for' [ "testid=board.addon.echo.on", "testid=board.addon.echo.check", "testid=board.addon.echo.uninstall", "testid=board.addon.echo.set.loud", "testid=board.addon.echo.set.keep", "text=On" ] \x -> elem x f `shouldEqual` true
+    elem "testid=board.addon.echo.install" f `shouldEqual` false
     elem "testid=board.addon.echo.removeAsk" f `shouldEqual` false
     let asking = htmlFacts (HH.div_ (addonsBody (pageOf j "ready") Nothing Nothing (Just "echo")))
-    for' [ "testid=board.addon.echo.removeAsk", "testid=board.addon.echo.removeYes", "testid=board.addon.echo.removeNo", "text=Remove", "text=Keep" ] \x -> elem x asking `shouldEqual` true
+    for' [ "testid=board.addon.echo.removeAsk", "testid=board.addon.echo.removeYes", "testid=board.addon.echo.removeNo", "text=Remove downloads", "text=Keep" ] \x -> elem x asking `shouldEqual` true
     elem "testid=board.addon.echo.uninstall" asking `shouldEqual` false
   it "on the app's board: read-only (no buttons), and says where to install" do
     j <- load
     let f = facts (pageOf j "readOnly")
     elem "testid=board.addonsReadOnly" f `shouldEqual` true
-    elem "text=Install add-ons on the Mac's own board." f `shouldEqual` true
+    elem "text=To install or change an add-on, open Settings on the Mac's own board." f `shouldEqual` true
     for' [ "testid=board.addon.echo.check", "testid=board.addon.echo.uninstall", "testid=board.addon.echo.install" ] \x -> elem x f `shouldEqual` false
   it "not read yet, a refusal's words, and a linked part" do
     elem "testid=board.addonsNone" (facts Nothing) `shouldEqual` true
     elem "testid=board.addonsError" (htmlFacts (HH.div_ (addonsBody Nothing (Just "needs 3 GB free; this Mac has 1.2 GB") Nothing Nothing))) `shouldEqual` true
-    assetLine { id: "model", label: "Note model", present: true, bytes: 2300000000.0, linked: true } `shouldEqual` "downloaded, 2.3 GB (kept in another folder)"
+    assetLine true { id: "model", label: "Note model", present: true, bytes: 2300000000.0, linked: true } `shouldEqual` "Downloaded, 2.3 GB (kept in another folder)"
+    -- a part that is there before the add-on is installed is not called downloaded
+    assetLine false { id: "model", label: "Note model", present: true, bytes: 2300000000.0, linked: false } `shouldEqual` "Already on your Mac, 2.3 GB"
     map valueText [ VNum 50.0, VNum 0.5, VStr "fast", VBool true ] `shouldEqual` [ "50", "0.5", "fast", "on" ]
   it "the calls: a change goes to POST /v1/addons/<id>, a job to POST /v1/addons/<id>/<action>" do
     let w = snd (runMock (world [ Tuple "addons" (Right (fromObject O.empty)) ]) (addonPost "echo" "" (fromObject (O.fromFoldable [ Tuple "on" (fromBoolean false) ])) *> addonPost "echo" "install" (fromObject O.empty) *> addonPost "echo" "cancel" (fromObject O.empty)))

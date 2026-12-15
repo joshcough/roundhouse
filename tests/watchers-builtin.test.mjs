@@ -290,7 +290,7 @@ test("bridge: the disk watcher (on by default) files a For You row, updates it, 
   assert.equal(existsSync(path.join(st, "watchers.json")), true);
 });
 
-// to-do #692: "GitHub Actions minutes are used up (Night-Roll-App)" was filed twice (#505 and #595): a bridge restart
+// to-do #692: "GitHub Actions minutes are used up (Some-Org)" was filed twice (#505 and #595): a bridge restart
 // into a build that dropped the watcher's row map, and the next pass filed the row again. One row per key and month,
 // found again from the to-do list itself, and the one he ticked stays ticked that month.
 test("bridge: a row watcher's row with a period is filed once per period, even when its row map is lost; his tick stays", async t => {
@@ -310,9 +310,9 @@ test("bridge: a row watcher's row with a period is filed once per period, even w
   const todos = async () => (await raw(port, "GET", "/v1/todos?all=1")).json.todos || [];
   const runNow = async () => { const before = watchersLoad(sf).watchers.disk; const at = before && before.at || 0; const r = await raw(port, "POST", "/v1/watchers/disk/run", board, {}); assert.equal(r.status, 200, r.text); await until(() => { const e = watchersLoad(sf).watchers.disk; return e && e.at > at && !e.pid; }); };
   const lose = () => { const j = JSON.parse(readFileSync(sf, "utf8")); delete j.watchers.disk.rows; writeFileSync(sf, JSON.stringify(j)); }; // what the restart did
-  const TITLE = "GitHub Actions minutes are used up (Night-Roll-App)";
+  const TITLE = "GitHub Actions minutes are used up (Some-Org)";
   const rowsOf = async () => (await todos()).filter(x => x.title === TITLE);
-  const say = period => writeFileSync(path.join(st, "disk-rows.json"), JSON.stringify([{key: "minutes:night-roll-app", period, title: TITLE, detail: "6,720 of 2,000"}]));
+  const say = period => writeFileSync(path.join(st, "disk-rows.json"), JSON.stringify([{key: "minutes:some-org", period, title: TITLE, detail: "6,720 of 2,000"}]));
 
   say("2026-12");
   await runNow();

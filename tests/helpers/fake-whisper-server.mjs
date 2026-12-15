@@ -4,6 +4,7 @@
 // The text comes from the uploaded audio's bytes:
 //   "SAY:<words>" (ended by a NUL or the end)  → text "<words>"
 //   "SLEEP:<ms>;"                              → waits that long first (a slow engine, for the timeout and queue tests)
+//   "HOLD:<file>;"                             → waits until that file exists (the test decides when the engine answers)
 //   "FAIL"                                     → HTTP 500
 //   nothing                                    → "Thank you." (Whisper's own words over silence: the guard drops it)
 // Extra answer fields echo what arrived (prompt, carry_initial_prompt, vad, temperature, response_format, args).
@@ -35,6 +36,7 @@ const server = http.createServer(async (req, res) => {
   const s = bytes.toString("latin1"), k = ++n;
   log({ev: "start", n: k});
   const sl = s.match(/SLEEP:(\d+);/); if (sl) await sleep(+sl[1]);
+  const hold = s.match(/HOLD:([^;]+);/); if (hold) while (!fs.existsSync(hold[1])) await sleep(20);
   log({ev: "end", n: k});
   if (s.includes("FAIL")) { res.writeHead(500, {"content-type": "application/json"}); return res.end(JSON.stringify({error: "the fake was told to fail"})); }
   const say = s.match(/SAY:([^\0]*)/);

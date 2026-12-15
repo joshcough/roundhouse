@@ -2003,8 +2003,41 @@ const finishedCount = box => (box.agents || []).filter(finished).length + (+box.
 // still waiting on its report) plus the archived ones; `finished` without system jobs (the clients hide them by default),
 // `finishedAll` with them.
 export function agentsCounts(box, now = Date.now()) {
-  const rows = (box.agents || []).filter(a => agentShow(a, now).group === "finished"), arch = +box.archived || 0;
-  return {finished: rows.filter(a => !(a.task && a.task.system)).length + arch, finishedAll: rows.length + arch};
+  const all = box.agents || [], group = new Map(all.map(a => [a, agentShow(a, now).group]));
+  const rows = all.filter(a => group.get(a) === "finished"), arch = +box.archived || 0;
+  const day = new Date(now); day.setHours(0, 0, 0, 0);
+  return {finished: rows.filter(a => !(a.task && a.task.system)).length + arch, finishedAll: rows.length + arch,
+    finishedToday: rows.filter(a => !a.task && !a.parent && finishTime(a) >= day.getTime()).length, now: agentsNow(all, group, now)};
+}
+// Live workers: agent rows (no task: a job, service or workflow has one) that no other agent started (`parent`), running,
+// waiting or paused (queued is held back: no slot yet). ONE rule for the worker limit, QUEUE READY (bridge/queue.mjs) and
+// the Work tab's headline, so the board and the queue can never disagree.
+const WORKER_LIVE = ["running", "waiting", "paused"];
+export const liveWorkerRows = rows => (rows || []).filter(a => a && !a.task && !a.parent && WORKER_LIVE.includes(a.state));
+// The Work tab's headline and pills (docs/plans/2026-12-15-lanes-and-counts.md, part 2: "Now 20" was every unfinished
+// row, most of them the agents' own test runs). Counted here once, so every client prints the same numbers:
+//   agents: live workers (liveWorkerRows);  queued: workers not started yet;
+//   needsYou: rows of any kind under Needs a look (an open card, a permission prompt, a refusal, a stuck row);
+//   jobsUnder: unfinished jobs and workflows drawn under the listed agent that started them;  jobsOwn: the other ones
+//   (launchd jobs, the main session's own);  services: unfinished TOP-LEVEL services (launchd ones, the main session's);
+//   servicesDown: those that need a look, plus one that failed in the last day with no newer run of the same label.
+// A service an agent started (`parent`: a throwaway dev server for its screenshots) is that agent's own work: it counts
+// with the jobs, under its agent, and never as a service, up or down. (Two such servers that failed made the headline
+// say "2 down" for a day: their retries had other labels, so nothing ever cleared them.)
+// The Roundhouse's own plumbing (system jobs) is never counted: the clients hide it by default.
+function agentsNow(all, group, now) {
+  const rows = all.filter(a => !(a.task && a.task.system)), open = rows.filter(a => group.get(a) !== "finished");
+  const listed = new Set();
+  for (const a of open) if (!a.task) { listed.add(a.id); if (a.aka) listed.add(a.aka); }
+  const own = a => !!(a.task && a.task.service && !a.parent); // a top-level service
+  const jobs = open.filter(a => a.task && !own(a));
+  const under = jobs.filter(a => group.get(a) !== "look" && a.parent && listed.has(a.parent)).length;
+  const services = open.filter(own);
+  const failed = rows.filter(a => own(a) && a.state === "failed" && now - finishTime(a) < AGENT_LOOK_MS
+    && !rows.some(b => b !== a && own(b) && b.label === a.label && (+b.startedAt || 0) > (+a.startedAt || 0)));
+  return {agents: liveWorkerRows(all).length, queued: all.filter(a => !a.task && !a.parent && a.state === "queued").length,
+    needsYou: open.filter(a => group.get(a) === "look").length, jobsOwn: jobs.length - under, jobsUnder: under,
+    services: services.length, servicesDown: services.filter(a => group.get(a) === "look").length + failed.length};
 }
 export function agentsView(box, since = 0, now = Date.now()) {
   const n = +since || 0;

@@ -383,6 +383,20 @@ final class AgentsTests: XCTestCase {
         XCTAssertEqual(empty.nowTitle(), "Now"); XCTAssertEqual(empty.finishedTitle, "Finished 0")
     }
 
+    /// The Work counts are the bridge's (`counts.now`): agents only, never every unfinished row; Finished has no number.
+    func testTheTitlesPrintTheBridgesCounts() throws {
+        let s = AgentsStore(makeClient: { self.client("http://127.0.0.1:9") }, defaults: defaults())
+        s.apply(AgentsPage(last: 9, agents: stateRows(), finished: 61, counts: AgentCounts(finished: 61, now: AgentNowCounts(agents: 4, queued: 2, needsYou: 1, jobsOwn: 2, jobsUnder: 11, services: 3))))
+        XCTAssertEqual(s.nowTitle(), "Now \u{b7} 4 agents \u{b7} 1 needs you \u{b7} 2 queued"); XCTAssertEqual(s.nowTitle(short: true), "Now \u{b7} 4 \u{26A0}1")
+        XCTAssertEqual(s.finishedTitle, "Finished")
+        XCTAssertEqual(AgentNowCounts(agents: 1).title(), "Now \u{b7} 1 agent"); XCTAssertEqual(AgentNowCounts(agents: 0).title(), "Now \u{b7} idle")
+        XCTAssertEqual(AgentNowCounts(agents: 3, needsYou: 2).title(), "Now \u{b7} 3 agents \u{b7} 2 need you")
+        let page = try JSONDecoder().decode(AgentsPage.self, from: Data(#"{"last":1,"agents":[],"counts":{"finished":2,"finishedAll":3,"finishedToday":1,"now":{"agents":4,"queued":1,"needsYou":2,"jobsOwn":3,"jobsUnder":5,"services":6,"servicesDown":1}}}"#.utf8))
+        XCTAssertEqual(page.counts?.now, AgentNowCounts(agents: 4, queued: 1, needsYou: 2, jobsOwn: 3, jobsUnder: 5, services: 6, servicesDown: 1)); XCTAssertEqual(page.counts?.finishedToday, 1)
+        s.apply(AgentsPage(last: 10, agents: [], finished: 61, counts: AgentCounts(finished: 61)))   // an older bridge again: the old titles
+        XCTAssertEqual(s.finishedTitle, "Finished 61")
+    }
+
     func testSeenAsksTheDecisionListenerAndTheRowMovesToFinished() async throws {
         let stub = StubBridge(); try stub.start(); defer { stub.stop() }
         stub.setDecides()

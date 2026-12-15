@@ -34,8 +34,10 @@ export function acquireLock(f, what, {waitMs, log = () => {}, name = "lock", wai
   while (!takeLock(f, what)) {
     if (clearStale(f)) { log(`took over a stale ${name} (its holder had died)`); continue; }
     const cur = readLock(f);
-    if (Date.now() >= until) throw new Error(timedOut(cur));
+    // said before the deadline is looked at: a run that gives up has always named who it waited for, even when its
+    // first look at the lock came after the deadline (a short wait on a loaded machine, to-do #702)
     if (!told && cur) { log(waiting(cur)); told = true; }
+    if (Date.now() >= until) throw new Error(timedOut(cur));
     sleepMs(250);
   }
   return () => { const cur = readLock(f); if (cur && cur.pid === process.pid) fs.rmSync(f, {force: true}); };

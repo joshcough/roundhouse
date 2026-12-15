@@ -11,6 +11,7 @@ import {servedContract, todoSeed, agentSeed, NOW, FILE, FILTER_TABLE} from "../t
 import {changesFiltersDryRun} from "../bridge/changes.mjs";
 import {todosAct, todosForYouCount, TODO_SOURCE_TAGS, TODO_HAND_ACTIONS, TODO_TABS, TODO_STATUS_TONES} from "../bridge/todos.mjs";
 import {AI_STATES} from "../bridge/served.mjs";
+import {queueLiveWorkers} from "../bridge/queue.mjs";
 import {agentsSeen, agentsRequest, AGENT_SHOW_KINDS, AGENT_ACTIONS} from "../bridge/agents.mjs";
 
 const clone = x => JSON.parse(JSON.stringify(x));
@@ -66,7 +67,13 @@ test("every served agent action is accepted; every other tap is refused", () => 
     if (r.actions.includes(act)) assert.ok(!err, `${r.id} ${act} is served but refused: ${err && err.message}`);
     else assert.ok(err, `${r.id} ${act} is accepted but not served`);
   }
-  assert.deepEqual(c.agents.served.counts, {finished: c.agents.expect.rows.filter(r => r.group === "finished" && !r.system).length + 7, finishedAll: c.agents.expect.rows.filter(r => r.group === "finished").length + 7});
+  const {finishedToday, now, ...fin} = c.agents.served.counts;
+  assert.deepEqual(fin, {finished: c.agents.expect.rows.filter(r => r.group === "finished" && !r.system).length + 7, finishedAll: c.agents.expect.rows.filter(r => r.group === "finished").length + 7});
+  // the Work tab's headline and pills (counts.now): the shape every client reads, and Needs a look as the rows say it
+  assert.deepEqual(Object.keys(now), ["agents", "queued", "needsYou", "jobsOwn", "jobsUnder", "services", "servicesDown"]);
+  assert.equal(now.needsYou, c.agents.expect.rows.filter(r => r.group === "look" && !r.system).length);
+  assert.equal(now.agents, queueLiveWorkers(agentSeed().agents), "the headline counts what the worker limit counts");
+  assert.equal(typeof finishedToday, "number");
 });
 
 test("the server's askCard serves the card text from cardtext.mjs, never its own", () => {

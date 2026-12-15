@@ -49,6 +49,16 @@ final class TodoDetailTests: XCTestCase {
         XCTAssertEqual(code, ["npm test"])
     }
 
+    /// Msg #882: a step's bare address ("github.com/…", no https://) is a link, opened as https, its comma left out.
+    func testABareAddressInAStepIsALink() {
+        let addr = "github.com/joshcough/roundhouse/blob/app-store/docs/app-store/checklist.md"
+        let a = TodoText.inline("Open \(addr), sections 2-7")
+        XCTAssertEqual(String(a.characters), "Open \(addr), sections 2-7")
+        XCTAssertEqual(a.runs.compactMap(\.link).map(\.absoluteString), ["https://" + addr])
+        XCTAssertEqual(a.runs.filter { $0.link != nil }.map { String(a[$0.range].characters) }, [addr])
+        XCTAssertEqual(BubbleText.urls(in: "see http://h.example/a, (example.com/a/b) and README.md"), ["http://h.example/a", "https://example.com/a/b"])
+    }
+
     /// To-do #295: a step's checkbox. The state decodes (an older bridge's row has none: no boxes); an input step waits for
     /// its value and sends it; a tick posts {action: step, step, done, value?} and is drawn at once.
     func testStepTicksPostTheStepAndAnInputStepWaitsForItsValue() async throws {

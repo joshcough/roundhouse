@@ -13,9 +13,10 @@ public struct BridgeSettingsView: View {
     @State private var notificationsOn = !BridgePush.shared.muted
     @State private var pushStatus: PushStatus?
     @AppStorage(AgentNotices.onKey) private var agentNoticesOn = false
+    // read so that a change to any of the three draws the rows again; the rows themselves come from DictationSetting
     @AppStorage(DictationRefine.useMacKey) private var dictationUseMac = true
     @AppStorage(DictationRefine.offeredKey) private var dictationMacOffered = false
-    @AppStorage private var dictationLocalOnly: Bool
+    @AppStorage(DictationPrivacy.keepOnDeviceKey) private var dictationKeep = false
     @AppStorage(NoteSpeaker.readAloudKey) private var readAloud = false
     @State private var usage: UsageReport?
     @AppStorage(BoardChoice.key) private var boardWindow = BoardChoice.native.rawValue
@@ -33,8 +34,6 @@ public struct BridgeSettingsView: View {
                 showsAddress: Bool = true) {
         self.sessionKey = sessionKey; self.defaultURL = defaultURL; self.changes = changes; self.offersBoard = offersBoard
         self.showsAddress = showsAddress
-        // never set: on where this device recognises speech by itself, off where it cannot (the Speak button keeps working)
-        _dictationLocalOnly = AppStorage(wrappedValue: DictationPrivacy.onDeviceSupported, DictationPrivacy.localOnlyKey)
     }
 
     public var body: some View {
@@ -47,8 +46,7 @@ public struct BridgeSettingsView: View {
             if TextSize.enabled { TextSizePicker().padding(.top, 8) }
             if BridgePush.shared.enabled { notifications }
             agentNotices
-            if DictationPrivacy.offered { dictationLocal }
-            if dictationMacOffered && !DictationRefine.runsOnMac { dictationMac }   // on a Mac the pass never runs (#723)
+            dictation
             speech
             if let line = usage?.line {   // #2006: hidden without the miner's numbers (or on an older bridge)
                 VStack(alignment: .leading, spacing: 4) {
@@ -116,27 +114,36 @@ public struct BridgeSettingsView: View {
         usage = try? await client.usage()
     }
 
-    /// Work-ready plan B6: on, a device that cannot recognise speech by itself refuses to dictate. Its default follows the device.
-    private var dictationLocal: some View {
-        VStack(alignment: .leading, spacing: 4) {
-            Toggle("Dictation never leaves this \(DictationPrivacy.deviceWord)", isOn: $dictationLocalOnly)
-                .font(.headline)
-                .accessibilityIdentifier(BridgeChatID.settingsDictationLocal)
-            Text(dictationLocalOnly ? "If this \(DictationPrivacy.deviceWord) can't recognise speech by itself, dictation stays off." : "When this \(DictationPrivacy.deviceWord) can't recognise speech by itself, Apple's servers hear it.")
-                .font(.footnote).foregroundStyle(.secondary)
+    /// Where your voice goes when you tap Speak (to-do #836): one choice. The rows and their words are DictationSetting's
+    /// (the board's Settings draws the same ones); the picked option's line is in the text colour, the others' grey.
+    private var dictation: some View {
+        let _ = (dictationUseMac, dictationMacOffered, dictationKeep)
+        let rows = DictationSetting.rows(speech: DictationPrivacy.offered)
+        return VStack(alignment: .leading, spacing: 4) {
+            if !rows.isEmpty { Text("Dictation").font(.headline) }
+            ForEach(rows, id: \.key) { row in
+                if row.kind == .note {
+                    Text(row.label).font(.subheadline).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
+                        .accessibilityIdentifier(BridgeChatID.settingsDictationNote)
+                } else {
+                    Button { DictationSetting.set(row.key, true) } label: {
+                        HStack(alignment: .firstTextBaseline, spacing: 8) {
+                            Image(systemName: row.on ? "largecircle.fill.circle" : "circle").foregroundStyle(row.on ? Color.accentColor : Color.secondary)
+                            VStack(alignment: .leading, spacing: 2) {
+                                Text(row.label).font(.body).foregroundStyle(Color.primary)
+                                Text(row.help).font(.footnote).foregroundStyle(row.on ? (row.warn ? Color.orange : Color.primary) : Color.secondary).fixedSize(horizontal: false, vertical: true)
+                            }
+                            Spacer(minLength: 0)
+                        }
+                        .frame(minHeight: 44).contentShape(Rectangle())
+                    }
+                    .buttonStyle(.plain)
+                    .accessibilityAddTraits(row.on ? .isSelected : [])
+                    .accessibilityIdentifier(BridgeChatID.settingsDictation(row.key))
+                }
+            }
         }
-        .padding(.top, 8)
-    }
-
-    /// Shown once a Mac has offered its Whisper pass (`/v1/jobs` transcribe: true; #1869, review change 9). Off: no clip is recorded.
-    private var dictationMac: some View {
-        VStack(alignment: .leading, spacing: 4) {
-            Toggle("Use my Mac for dictation", isOn: $dictationUseMac)
-                .font(.headline)
-                .accessibilityIdentifier(BridgeChatID.settingsDictationMac)
-            Text("Your voice is sent to your own Mac, nowhere else.").font(.footnote).foregroundStyle(.secondary)
-        }
-        .padding(.top, 8)
+        .padding(.top, rows.isEmpty ? 0 : 8)
     }
 
     private var notifications: some View {

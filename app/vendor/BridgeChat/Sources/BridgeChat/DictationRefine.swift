@@ -35,11 +35,17 @@ public enum DictationRefine {
         }
     }
 
-    /// The setting (BridgeSettingsView, review change 9): on unless turned off. Off, nothing is recorded into a clip at all.
+    /// The Mac's own switch (review change 9): on unless turned off. It counts only while dictation may leave the device
+    /// (`macRuns`, to-do #836).
     public static let useMacKey = "dictationUseMac"
     /// What the bridge last said about `transcribe` (the setting shows only once a Mac offered it).
     public static let offeredKey = "dictationMacOffered"
     public static func useMac(_ d: UserDefaults = .standard) -> Bool { d.object(forKey: useMacKey) as? Bool ?? true }
+    /// Does a clip go to the Mac? Not while dictation is kept on the device, else the Mac's own value. Off, nothing is
+    /// recorded into a clip at all.
+    public static func macRuns(_ d: UserDefaults = .standard, supportsOnDevice: Bool = DictationPrivacy.onDeviceSupported) -> Bool {
+        !DictationPrivacy.keepOnDevice(d, supportsOnDevice: supportsOnDevice) && useMac(d)
+    }
 
     /// Is this app running on a Mac (native, Catalyst, or an iPad app "Designed for iPad")? There the Mac's pass never runs (#723).
     public static var runsOnMac: Bool {
@@ -134,7 +140,7 @@ public enum TranscribeOutcome: Equatable, Sendable {
     public func begin(allowed: Bool) -> Bool {
         generation += 1
         drop()
-        guard allowed, !onMac, DictationRefine.useMac(defaults) else { return false }
+        guard allowed, !onMac, DictationRefine.macRuns(defaults) else { return false }
         let c = makeClient()
         Task { [weak self] in
             let ok = await DictationRefine.race(NativeRelay.shared.isOn ? DictationRefine.probeSecondsRelay : DictationRefine.probeSeconds) { try await c.transcribeOffered() }

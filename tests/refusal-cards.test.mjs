@@ -83,7 +83,7 @@ async function workerRow(B, label = "Push the fix", id = WORKER, tu = "tu-1") {
 async function nextCard(B, ms = 5000) { const end = Date.now() + ms; while (Date.now() < end) { const c = (await B.get("/v1/asks")).body.asks; if (c.length) return c[0]; await sleep(50); } throw new Error("no card appeared"); }
 const benv = (sb, B, extra = {}) => hookEnv(sb, {BRIDGE_URL: B.base, NR_ASK_WAIT: "1", NR_ASK_RETRY_MS: "100", NR_ASK_DEADLINE_MS: "20000", ...extra});
 // The real capture (Claude Code 2.1.345, a general-purpose subagent's Bash refused under an autoMode.soft_deny rule), its cwd moved into the sandbox.
-const refusedEv = (sb, over = {}) => ({session_id: AI, transcript_path: "/tmp/t.jsonl", cwd: path.join(sb.root, "night-roll-guitar"), permission_mode: "auto", agent_id: WORKER, agent_type: "general-purpose",
+const refusedEv = (sb, over = {}) => ({session_id: AI, transcript_path: "/tmp/t.jsonl", cwd: path.join(sb.root, "guitar-app"), permission_mode: "auto", agent_id: WORKER, agent_type: "general-purpose",
   hook_event_name: "PermissionDenied", tool_name: "Bash", tool_input: {command: CMD}, tool_use_id: "toolu_01B7SLeLKXfVYj388ZxSR9ec", reason: "The server-side auto mode classifier judged this action dangerous (it gave no explanation)", ...over});
 // the retry's PreToolUse (the hook's grant check), as that worker, the main thread or another worker would send it
 const preEv = (sb, over = {}) => fixture("pre-tool-use-bash", sb, {session_id: AI, agent_id: WORKER, agent_type: "general-purpose", tool_input: {command: CMD}, ...over});

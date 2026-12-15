@@ -9,7 +9,11 @@ import http from "node:http";
 import {spawn, spawnSync} from "node:child_process";
 import {rmSync, mkdirSync, writeFileSync, readdirSync, readFileSync, existsSync} from "node:fs";
 import path from "node:path";
-import {chatTargetOf} from "../bridge/server.mjs";
+import {targetOf, readConfig} from "./fixtures/addons-chat/doc-chat/addon.mjs";
+import {routesLoad} from "../bridge/server.mjs";
+import {gitRepo} from "./helpers/git-repo.mjs";
+const CHAT_ADDONS = new URL("./fixtures/addons-chat", import.meta.url).pathname; // the tests' chat add-on (doc-chat): lean chats and the hand-off
+const DOC_CFG = readConfig(path.join(CHAT_ADDONS, "doc-chat"));
 import zlibSync from "node:zlib";
 import {spawnWatcher, killWatcher} from "./helpers/watcher.mjs";
 import {bridgeUp, startBridgeProc, BRIDGE_START_MS} from "./helpers/bridge-proc.mjs";
@@ -943,29 +947,29 @@ test("one AI: every claude spawn is read-only with NR_BRIDGE_CHILD=1 — chat tu
   assert.ok(!all.some(l => /Full test mode/.test(l)) && all.some(l => /Read-only test mode/.test(l)), "the prompt matches the tools: sys.read even under --claude full");
 });
 
-test("song chat (song-chat-context step 1): a NEW song chat gets no Worker-note backlog, runs --safe-mode without auto-memory and with sys.song; other chats are unchanged", async t => {
-  const b = await oneAiBridge(t, ["--compact-at", "0"]);
+test("lean chat (an add-on's chatKind): a NEW one gets no Worker-note backlog, runs --safe-mode without auto-memory and with the add-on's sys; other chats are unchanged", async t => {
+  const b = await oneAiBridge(t, ["--compact-at", "0"], {BRIDGE_ADDONS_DIRS: CHAT_ADDONS});
   const ask = song => fetch(b.B + "/v1/chat/completions", {method: "POST", headers: {...b.H, "x-nr-song": song}, body: JSON.stringify({model: "claude-code", messages: [{role: "user", content: "hi"}]})}).then(r => r.json());
   await b.post("/v1/inbox", {text: "old worker backlog note", from: "terminal"});
-  const SONG = "albums/test/scratch.mid";
+  const SONG = "docs/test/scratch.doc";
   await ask(SONG);
   await ask("general");
-  assert.doesNotMatch(b.prompts()[0], /NOTES FROM THE TERMINAL|old worker backlog/, "a new song chat starts at the newest note");
-  assert.match(b.prompts()[1], /old worker backlog note/, "a non-song chat still gets the notes it has not seen");
+  assert.doesNotMatch(b.prompts()[0], /NOTES FROM THE TERMINAL|old worker backlog/, "a new lean chat starts at the newest note");
+  assert.match(b.prompts()[1], /old worker backlog note/, "another chat still gets the notes it has not seen");
   await b.post("/v1/inbox", {text: "a later note", from: "terminal"});
   await ask(SONG);
-  assert.match(b.prompts()[2], /a later note/, "notes after the song chat started still reach it");
+  assert.match(b.prompts()[2], /a later note/, "notes after the lean chat started still reach it");
   assert.doesNotMatch(b.prompts()[2], /old worker backlog/);
   await ask("draft:untitled");
-  await ask(SONG.replace(/\.mid$/, ".mid_normal")); // "#normal" after sanitizeSongKey
+  await ask(SONG.replace(/\.doc$/, ".doc_normal")); // "#normal" after sanitizeSongKey
   await b.post("/v1/sessions/" + encodeURIComponent(SONG) + "/compact", {});
   const [song1, general, song2, draft, normal, compact] = b.lines();
   for (const l of [song1, song2, draft, normal, compact]) {
-    assert.match(l, /--safe-mode --settings \{"autoMemoryEnabled":false\}/, "song chat spawn: " + l.slice(0, 160));
+    assert.match(l, /--safe-mode --settings \{"autoMemoryEnabled":false\}/, "lean chat spawn: " + l.slice(0, 160));
     assert.match(l, /NO_AUTO_MEMORY=1 NR_BRIDGE_CHILD=1$/);
     assert.match(l, /--tools Read[ ,]Glob[ ,]Grep[ ,]WebFetch[ ,]WebSearch\b/, "still read-only");
   }
-  for (const l of [song1, song2, draft, normal]) { assert.match(l, /Song chat test mode/); assert.doesNotMatch(l, /Read-only test mode/); }
+  for (const l of [song1, song2, draft, normal]) { assert.match(l, /Doc chat test mode/); assert.doesNotMatch(l, /Read-only test mode/); }
   assert.match(compact, / \/compact /, "the positional survives the extra flags");
   assert.doesNotMatch(general, /--safe-mode|autoMemoryEnabled/); assert.match(general, /NO_AUTO_MEMORY= NR_BRIDGE_CHILD=1$/); assert.match(general, /Read-only test mode/);
 });
@@ -1141,91 +1145,115 @@ test("one AI: a NEEDS_AI verdict forwards the row to the AI untouched, with no a
   assert.ok(!(await b.get("/v1/inbox?app=guitar")).notes.some(n => n.quick), "no answer note");
 });
 
-// ---- #1189: a message that writes the open song goes to that song's own chat — the AI's --to-chat, or the helper's CHAT verdict
-
-const WEB_ROW = "<context>\nopen song: Fight 1 (albums/snes/final-fantasy-4/fight-1.mid, Published) — bar 3 of 40\nNew since your last message:\n- x\n</context>\n\nNext harmony for two bars is A minor, then C for two bars";
-const NATIVE_ROW = "<context>\nopen song: \"Battle (Boss)\" (album: FF4), 0:12 of 2:00, stopped, speed 100%\nmeter: 4/4\n</context>\n\n[NR Native] put a C in bar 4";
-
-test("chat hand-off: chatTargetOf reads the web's open-song line (title + path), a native quoted title, a song path line, and the [App] tag", () => {
-  assert.deepEqual(chatTargetOf(WEB_ROW), {song: "albums/snes/final-fantasy-4/fight-1.mid", title: "Fight 1", tag: null, text: "Next harmony for two bars is A minor, then C for two bars"});
-  assert.deepEqual(chatTargetOf(NATIVE_ROW), {song: "Battle (Boss)", title: "Battle (Boss)", tag: "NR Native", text: "put a C in bar 4"});
-  assert.deepEqual(chatTargetOf(NATIVE_ROW.replace("meter: 4/4", "song path: albums/snes/ff4/boss.mid")), {song: "albums/snes/ff4/boss.mid", title: "Battle (Boss)", tag: "NR Native", text: "put a C in bar 4"});
-  assert.deepEqual(chatTargetOf("<context>\nopen song: Battle (Boss) (albums/x/boss.mid, Local) — bar 1\n</context>\n\nhi"), {song: "albums/x/boss.mid", title: "Battle (Boss)", tag: null, text: "hi"}, "a title with its own parentheses");
-  assert.deepEqual(chatTargetOf("no block at all"), {song: null, title: null, tag: null, text: "no block at all"});
-  assert.deepEqual(chatTargetOf("<context>\nnothing open\n</context>\n\nwords"), {song: null, title: null, tag: null, text: "words"});
+test("with no add-on that claims a key, no chat is lean: the same key runs as every chat (the notes it has not seen, no --safe-mode, sys.read)", async t => {
+  const b = await oneAiBridge(t, ["--compact-at", "0"]);
+  await b.post("/v1/inbox", {text: "old worker backlog note", from: "terminal"});
+  await fetch(b.B + "/v1/chat/completions", {method: "POST", headers: {...b.H, "x-nr-song": "docs/test/scratch.doc"}, body: JSON.stringify({model: "claude-code", messages: [{role: "user", content: "hi"}]})}).then(r => r.json());
+  await b.post("/v1/sessions/" + encodeURIComponent("docs/test/scratch.doc") + "/compact", {});
+  assert.match(b.prompts()[0], /old worker backlog note/);
+  const [turn, compact] = b.lines();
+  for (const l of [turn, compact]) { assert.doesNotMatch(l, /--safe-mode|autoMemoryEnabled/, l.slice(0, 160)); assert.match(l, /NO_AUTO_MEMORY= NR_BRIDGE_CHILD=1$/); }
+  assert.match(turn, /Read-only test mode/);
 });
 
-test("chat hand-off: --to-chat n marks the row done and writes the short note + the kind:chat note (song, title, text, row) to the row's own app; --song overrides; a second call is 409; no song is 400", async t => {
-  const b = await plainBridge(t);
-  const cli = (...args) => new Promise(res => { const c = spawn(process.execPath, [new URL("./helpers/run-bridge.mjs", import.meta.url).pathname, "--port", String(b.port), ...args], {stdio: ["ignore", "pipe", "pipe"]}); let o = ""; c.stdout.on("data", d => { o += d; }); c.stderr.on("data", d => { o += d; }); c.on("exit", code => res({code, o})); });
+// ---- the hand-off (the tests' chat add-on, tests/fixtures/addons-chat/doc-chat): a message that writes the open doc goes to that doc's own chat: the add-on's route, or the helper's CHAT verdict
+
+const WEB_ROW = "<context>\nopen doc: Fight 1 (docs/a/fight-1.doc, Published) — bar 3 of 40\nNew since your last message:\n- x\n</context>\n\nNext harmony for two bars is A minor, then C for two bars";
+const NATIVE_ROW = "<context>\nopen doc: \"Battle (Boss)\" (album: FF4), 0:12 of 2:00, stopped, speed 100%\nmeter: 4/4\n</context>\n\n[Native] put a C in bar 4";
+
+test("chat hand-off: targetOf reads the web's open-doc line (title + path), a native quoted title, a doc path line, and the [App] tag", () => {
+  assert.deepEqual(targetOf(WEB_ROW, DOC_CFG), {target: "docs/a/fight-1.doc", title: "Fight 1", tag: null, text: "Next harmony for two bars is A minor, then C for two bars"});
+  assert.deepEqual(targetOf(NATIVE_ROW, DOC_CFG), {target: "Battle (Boss)", title: "Battle (Boss)", tag: "Native", text: "put a C in bar 4"});
+  assert.deepEqual(targetOf(NATIVE_ROW.replace("meter: 4/4", "doc path: docs/b/boss.doc"), DOC_CFG), {target: "docs/b/boss.doc", title: "Battle (Boss)", tag: "Native", text: "put a C in bar 4"});
+  assert.deepEqual(targetOf("<context>\nopen doc: Battle (Boss) (docs/x/boss.doc, Local) — bar 1\n</context>\n\nhi", DOC_CFG), {target: "docs/x/boss.doc", title: "Battle (Boss)", tag: null, text: "hi"}, "a title with its own parentheses");
+  assert.deepEqual(targetOf("no block at all", DOC_CFG), {target: null, title: null, tag: null, text: "no block at all"});
+  assert.deepEqual(targetOf("<context>\nnothing open\n</context>\n\nwords", DOC_CFG), {target: null, title: null, tag: null, text: "words"});
+});
+
+test("chat hand-off: the add-on's route marks the row done and writes the short note + the kind:chat note (song, title, text, row) to the row's own app; target overrides; a second call is 409; no target is 400", async t => {
+  const b = await plainBridge(t, {BRIDGE_ADDONS_DIRS: CHAT_ADDONS});
+  const hand = body => fetch(b.B + "/v1/doc-chat", {method: "POST", headers: b.H, body: JSON.stringify(body)}).then(async r => ({status: r.status, j: await r.json()}));
   await b.post("/v1/terminal", {text: "unrelated", app: "guitar"});
   const row = await b.post("/v1/terminal", {text: WEB_ROW, app: "chat"});
-  const r = await cli("--to-chat", String(row.id));
-  assert.equal(r.code, 0, r.o); assert.match(r.o, /#2 sent to the song chat for Fight 1 \(albums\/snes\/final-fantasy-4\/fight-1\.mid\) in chat: note #\d+, chat note #\d+/);
+  const r = await hand({id: row.id});
+  assert.equal(r.status, 200, JSON.stringify(r.j));
   const notes = (await b.get("/v1/inbox?app=chat")).notes.filter(n => !n.auto);
-  assert.deepEqual(notes.map(n => [n.from, n.text, n.kind || null]), [["terminal", "→ sent to the ♪ chat for Fight 1", null], ["terminal", "Next harmony for two bars is A minor, then C for two bars", "chat"]]);
-  assert.deepEqual([notes[1].song, notes[1].songTitle, notes[1].tag, notes[1].row], ["albums/snes/final-fantasy-4/fight-1.mid", "Fight 1", undefined, row.id]);
+  assert.deepEqual(r.j, {id: 2, app: "chat", target: "docs/a/fight-1.doc", title: "Fight 1", note: notes[0].id, chat: notes[1].id});
+  assert.deepEqual(notes.map(n => [n.from, n.text, n.kind || null]), [["terminal", "→ sent to the chat for Fight 1", null], ["terminal", "Next harmony for two bars is A minor, then C for two bars", "chat"]]);
+  assert.deepEqual([notes[1].song, notes[1].songTitle, notes[1].tag, notes[1].row], ["docs/a/fight-1.doc", "Fight 1", undefined, row.id]);
   const stored = (await b.get("/v1/terminal?since=0&app=chat")).msgs[0];
   assert.ok(stored.done > 0 && stored.readAt > 0, "done and read"); assert.equal(stored.answered, notes[0].id); assert.equal(stored.chat, notes[1].id);
   assert.ok(!stored.helper, "the AI's own hand-off stays visible to the watcher");
   assert.deepEqual((await b.get("/v1/inbox?app=guitar")).notes.filter(n => !n.auto), [], "nothing lands in another app");
-  const again = await cli("--to-chat", String(row.id));
-  assert.equal(again.code, 1); assert.match(again.o, /already sent to the song chat/);
-  // --song overrides the context, the trailing text is the note, a native [App] tag travels as `tag`
+  const again = await hand({id: row.id});
+  assert.equal(again.status, 409); assert.match(again.j.error.message, /already sent to the doc chat/);
+  // target overrides the context, text is the note, a native [App] tag travels as `tag`
   const nat = await b.post("/v1/terminal", {text: NATIVE_ROW, app: "chat"});
-  const r2 = await cli("--to-chat", String(nat.id), "--song", "albums/snes/ff4/boss.mid", "running it in the Boss chat");
-  assert.equal(r2.code, 0, r2.o);
+  const r2 = await hand({id: nat.id, target: "docs/b/boss.doc", text: "running it in the Boss chat"});
+  assert.equal(r2.status, 200, JSON.stringify(r2.j));
   const n2 = (await b.get("/v1/inbox?app=chat")).notes.filter(n => !n.auto).slice(-2);
-  assert.deepEqual(n2.map(n => [n.text, n.kind || null, n.song || null, n.songTitle || null, n.tag || null]), [["running it in the Boss chat", null, null, null, null], ["put a C in bar 4", "chat", "albums/snes/ff4/boss.mid", "boss", "NR Native"]]);
-  // no open song and no --song: nothing is written
+  assert.deepEqual(n2.map(n => [n.text, n.kind || null, n.song || null, n.songTitle || null, n.tag || null]), [["running it in the Boss chat", null, null, null, null], ["put a C in bar 4", "chat", "docs/b/boss.doc", "boss", "Native"]]);
+  // no open doc and no target: nothing is written
   const bare = await b.post("/v1/terminal", {text: "no context here", app: "chat"});
-  const r3 = await cli("--to-chat", String(bare.id));
-  assert.equal(r3.code, 1); assert.match(r3.o, /names no open song/);
+  const r3 = await hand({id: bare.id});
+  assert.equal(r3.status, 400); assert.match(r3.j.error.message, /names no open doc/);
   assert.equal((await b.get("/v1/terminal?since=0&app=chat")).msgs.find(m => m.id === bare.id).done, undefined);
-  assert.equal((await cli("--to-chat", "99")).code, 1, "an unknown row is an error");
+  assert.equal((await hand({id: 99})).status, 404, "an unknown row is an error");
   assert.equal((await fetch(b.B + "/v1/terminal/done", {method: "POST", headers: b.H, body: JSON.stringify({id: row.id, text: "late"})})).status, 200, "a done after a hand-off is still allowed (the AI may add words)");
 });
 
-test("chat hand-off: the helper's CHAT verdict does the same by itself — chat note in the app, row hidden from the AI, a FORWARDED FYI row; without a song in the context the row goes to the AI", async t => {
+test("with no chat add-on the bridge has no hand-off: its route is not found, the old /v1/terminal/chat is gone, and the helper is never offered another verdict (a CHAT reply releases the row)", async t => {
   const b = await oneAiBridge(t);
+  b.fake("reply", "CHAT");
+  await b.get("/v1/terminal?since=0&app=tuner");
+  await b.post("/v1/terminal", {text: WEB_ROW, app: "tuner"});
+  const rel = await waitFor(async () => { const r = await b.get("/v1/terminal?since=0&app=tuner"); return r.msgs.length ? r : null; });
+  assert.deepEqual(rel.msgs.map(m => [m.id, m.kind || null, m.done || null]), [[1, null, null]]);
+  assert.doesNotMatch(b.lines()[0], /exactly CHAT|One more verdict/);
+  assert.deepEqual((await b.get("/v1/inbox?app=tuner")).notes.filter(n => n.kind === "chat"), []);
+  for (const p of ["/v1/doc-chat", "/v1/terminal/chat"]) assert.equal((await fetch(b.B + p, {method: "POST", headers: b.H, body: JSON.stringify({id: 1})})).status, 404, p);
+});
+
+test("chat hand-off: the helper's CHAT verdict does the same by itself — chat note in the app, row hidden from the AI, a FORWARDED FYI row; without a doc in the context the row goes to the AI", async t => {
+  const b = await oneAiBridge(t, undefined, {BRIDGE_ADDONS_DIRS: CHAT_ADDONS});
   b.fake("reply", "CHAT");
   await b.get("/v1/terminal?since=0&app=tuner");
   const a = await b.post("/v1/terminal", {text: WEB_ROW, app: "tuner"});
   assert.equal(a.ack, "Got it (#1).");
   const chat = await waitFor(async () => (await b.get("/v1/inbox?app=tuner")).notes.find(n => n.kind === "chat"));
-  assert.deepEqual([chat.text, chat.song, chat.songTitle, chat.row], ["Next harmony for two bars is A minor, then C for two bars", "albums/snes/final-fantasy-4/fight-1.mid", "Fight 1", 1]);
+  assert.deepEqual([chat.text, chat.song, chat.songTitle, chat.row], ["Next harmony for two bars is A minor, then C for two bars", "docs/a/fight-1.doc", "Fight 1", 1]);
   const notes = (await b.get("/v1/inbox?app=tuner")).notes.filter(n => !n.auto);
-  assert.deepEqual(notes.map(n => n.text), ["→ sent to the ♪ chat for Fight 1", chat.text]);
+  assert.deepEqual(notes.map(n => n.text), ["→ sent to the chat for Fight 1", chat.text]);
   const msgs = (await waitFor(async () => { const r = await b.get("/v1/terminal?since=0&app=tuner"); return r.msgs.length ? r : null; })).msgs;
   assert.deepEqual(msgs.map(m => [m.id, m.kind || null]), [[2, "fyi"]], "the message itself is not forwarded to the AI");
-  assert.equal(msgs[0].text, "FORWARDED #1 [tuner] to the song chat for Fight 1: Next harmony for two bars is A minor, then C for two bars");
+  assert.equal(msgs[0].text, "FORWARDED #1 [tuner] to the doc chat for Fight 1: Next harmony for two bars is A minor, then C for two bars");
   assert.equal((await fetch(b.B + "/v1/terminal/done", {method: "POST", headers: b.H, body: JSON.stringify({id: 1, text: "again"})})).status, 409, "a helper hand-off takes no --done");
-  assert.equal((await fetch(b.B + "/v1/terminal/chat", {method: "POST", headers: b.H, body: JSON.stringify({id: 1})})).status, 409, "nor a second --to-chat");
+  assert.equal((await fetch(b.B + "/v1/doc-chat", {method: "POST", headers: b.H, body: JSON.stringify({id: 1})})).status, 409, "nor a second hand-off");
   assert.match(b.lines()[0], /exactly CHAT/, "the router is told about the verdict");
-  // CHAT for a row whose context names no song: released to the AI untouched
+  // CHAT for a row whose context names no doc: released to the AI untouched
   await b.post("/v1/terminal", {text: "<context>\nnothing open\n</context>\n\nmake bar 3 louder", app: "tuner"});
   const rel = await waitFor(async () => { const r = await b.get("/v1/terminal?since=2&app=tuner"); return r.msgs.length ? r : null; });
   assert.deepEqual(rel.msgs.map(m => [m.id, m.text, m.kind || null]), [[3, "<context>\nnothing open\n</context>\n\nmake bar 3 louder", null]]);
   assert.equal((await b.get("/v1/inbox?app=tuner")).notes.filter(n => n.kind === "chat").length, 1, "no second chat note");
-  assert.doesNotMatch(b.lines()[1], /exactly CHAT/, "a row that names no song is never offered the verdict");
+  assert.doesNotMatch(b.lines()[1], /exactly CHAT/, "a row that names no doc is never offered the verdict");
 });
 
-test("chat hand-off is conservative: an app without song chats is never offered CHAT (a CHAT reply releases the row), CHAT with words after it releases the row, and the sender's device rides on the chat note", async t => {
-  const b = await oneAiBridge(t);
+test("chat hand-off is conservative: an app without doc chats is never offered CHAT (a CHAT reply releases the row), CHAT with words after it releases the row, and the sender's device rides on the chat note", async t => {
+  const b = await oneAiBridge(t, undefined, {BRIDGE_ADDONS_DIRS: CHAT_ADDONS});
   b.fake("reply", "CHAT");
   await b.get("/v1/terminal?since=0&app=tuner,guitar");
-  // guitar: a song-shaped context and a CHAT verdict — the row still goes to the AI, untouched, and the helper was never told about CHAT
+  // guitar: a doc-shaped context and a CHAT verdict — the row still goes to the AI, untouched, and the helper was never told about CHAT
   await b.post("/v1/terminal", {text: WEB_ROW, app: "guitar"});
   const g = await waitFor(async () => { const r = await b.get("/v1/terminal?since=0&app=guitar"); return r.msgs.length ? r : null; });
   assert.deepEqual(g.msgs.map(m => [m.id, m.kind || null, m.done || null]), [[1, null, null]]);
   assert.doesNotMatch(b.lines()[0], /exactly CHAT/);
   assert.deepEqual((await b.get("/v1/inbox?app=guitar")).notes.filter(n => n.kind === "chat"), []);
   // tuner, CHAT followed by an explanation: not the exact verdict — released
-  b.fake("reply", "CHAT — this is about the song");
+  b.fake("reply", "CHAT — this is about the doc");
   await b.post("/v1/terminal", {text: WEB_ROW, app: "tuner"});
   const n = await waitFor(async () => { const r = await b.get("/v1/terminal?since=1&app=tuner"); return r.msgs.length ? r : null; });
   assert.deepEqual(n.msgs.map(m => [m.id, m.kind || null, m.done || null]), [[2, null, null]]);
-  assert.match(b.lines()[1], /exactly CHAT/, "offered, since the row names a song");
+  assert.match(b.lines()[1], /exactly CHAT/, "offered, since the row names a doc");
   assert.deepEqual((await b.get("/v1/inbox?app=tuner")).notes.filter(n => n.kind === "chat"), []);
   // the device: the sending client's x-nr-device header is kept on the row and echoed on the chat note (both hand-offs)
   b.fake("reply", "CHAT");
@@ -1237,6 +1265,33 @@ test("chat hand-off is conservative: an app without song chats is never offered 
   assert.equal((await b.get("/v1/inbox?app=tuner")).notes.find(n => n.kind === "chat" && n.row === r4.id).device, "webxy");
   const r5 = await b.post("/v1/terminal", {text: WEB_ROW, app: "tuner", fwd: "front-desk", device: "desk-1"}); // a hand-off from the Front Desk is not a device's own message: no device, and no router
   assert.equal((await b.get("/v1/terminal?since=0&app=tuner")).msgs.find(m => m.id === r5.id).device, undefined);
+});
+
+// ---- the helper's checkouts: <state>/routes.json (bridge/server.mjs routesLoad)
+test("routesLoad: root (~ or absolute) and the app → folder table; a missing or unreadable file, a relative root, a folder with a slash are left out", t => {
+  const dir = tempDir(t, "nr-routes-"), f = path.join(dir, "routes.json");
+  assert.deepEqual(routesLoad(f), {root: "", repos: {}}, "no file");
+  writeFileSync(f, "{nope"); assert.deepEqual(routesLoad(f), {root: "", repos: {}});
+  writeFileSync(f, JSON.stringify({root: "~/code", repos: {tuner: "tuner-app", bad: "../x", worse: "a/b", "no good": "x", n: 3}}));
+  assert.deepEqual(routesLoad(f, "/Users/x"), {root: "/Users/x/code", repos: {tuner: "tuner-app"}});
+  writeFileSync(f, JSON.stringify({root: "code", repos: []})); assert.deepEqual(routesLoad(f), {root: "", repos: {}});
+  writeFileSync(f, JSON.stringify({root: dir})); assert.deepEqual(routesLoad(f), {root: dir, repos: {}});
+});
+
+test("the helper's checkout: with routes.json it gets the app's recent commits; with no file it gets none and still answers", async t => {
+  const repo = gitRepo(t), root = path.dirname(repo.dir), stateDir = tempDir(t, "nr-routes-state-");
+  writeFileSync(path.join(stateDir, "routes.json"), JSON.stringify({root, repos: {tuner: path.basename(repo.dir)}}));
+  for (const [args, want] of [[["--state-dir", stateDir], true], [[], false]]) {
+    const b = await oneAiBridge(t, args);
+    b.fake("reply", "ANSWER: a fix");
+    await b.get("/v1/terminal?since=0&app=tuner,guitar");
+    await b.post("/v1/terminal", {text: "what changed last?", app: "tuner"});
+    assert.ok(await waitFor(async () => (await b.get("/v1/inbox?app=tuner")).notes.some(n => n.quick)), "the helper answered from there");
+    await b.post("/v1/terminal", {text: "and here?", app: "guitar"}); // no folder named for this app
+    const [tuner, guitar] = await waitFor(() => b.prompts().length >= 2 ? b.prompts() : null) || [b.prompts()[0], "(no second prompt)"];
+    assert.equal(/Recent commits \(git log --oneline -20\):\n\w+ base/.test(tuner), want, tuner.slice(0, 200));
+    assert.doesNotMatch(guitar, /Recent commits|no second prompt/);
+  }
 });
 
 // busy (the session works but its watcher is not polling): the hooks' heartbeat says so

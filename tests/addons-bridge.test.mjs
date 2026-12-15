@@ -3,6 +3,7 @@
 // is taken from the Mac's board and local programs only, off answers 503, and a broken add-on leaves the bridge up.
 import test from "node:test";
 import assert from "node:assert/strict";
+import path from "node:path";
 import {addonsBridge, FIXTURES, BAD_FIXTURES} from "./helpers/addons-bridge.mjs";
 
 test("the fixture add-on on a bridge: mounted, listed, in /v1/jobs; changed from the Mac's board or a local program only; off is 503", async t => {
@@ -76,4 +77,15 @@ test("Write part is a built-in add-on: listed, its route mounted (installed: fal
   const off = await b.req("GET", "/v1/parts", H);
   assert.deepEqual([off.status, off.json.install], [503, true]);
   assert.equal((await b.req("GET", "/v1/jobs")).json.parts, false);
+});
+
+test("an add-on in <state>/local-addons/ is loaded with no setting at all (this Mac's own, outside the checkout); one in a folder others can write is refused", async t => {
+  const {cpSync, mkdirSync, chmodSync} = await import("node:fs");
+  const CHAT = new URL("./fixtures/addons-chat/doc-chat", import.meta.url).pathname;
+  const plant = state => { for (const [name, mode] of [["doc-chat", 0o755], ["open-door", 0o777]]) { const d = path.join(state, "local-addons", name); mkdirSync(path.dirname(d), {recursive: true}); cpSync(CHAT, d, {recursive: true}); chmodSync(d, mode); } };
+  const b = await addonsBridge(t, {dirs: [], before: [plant]});
+  const list = (await b.keyed("GET", "/v1/addons")).json.addons, mine = list.find(a => a.id === "doc-chat"), open = list.find(a => a.id === "open-door");
+  assert.deepEqual([mine.source, mine.state, mine.loaded, mine.routes, mine.dir], ["path", "ready", true, ["/v1/doc-chat"], path.join(b.state, "local-addons", "doc-chat")]);
+  assert.deepEqual([open.state, open.loaded, open.error], ["error", false, "the folder is writable by other users"]);
+  assert.equal((await b.local("POST", "/v1/doc-chat", {id: 1})).status, 404, "its route is mounted (no such row)");
 });

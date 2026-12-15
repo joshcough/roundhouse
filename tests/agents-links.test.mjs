@@ -315,7 +315,7 @@ test("hook (#2001): SubagentStop from a linked git worktree posts its repo, bran
   assert.deepEqual([late.event, late.agentId, late.worktree, late.branch], ["stop", "agent-w1", undefined, undefined]);
   // no git on the PATH, and a folder that is no checkout: the same
   await run(stop(wt), {...env, PATH: path.dirname(process.execPath)});
-  await run(stop(path.join(sb.root, "night-roll-guitar")), env);
+  await run(stop(path.join(sb.root, "guitar-app")), env);
   assert.deepEqual(srv.requests.filter(q => q.path === "/v1/agents/auto").slice(3).map(q => [q.json.event, q.json.worktree]), [["stop", undefined], ["stop", undefined]]);
   // only SubagentStop runs git: a subagent's tool call and its start never do
   const spy = path.join(sb.state, "spybin"), mark = path.join(sb.state, "git-ran"); mkdirSync(spy);

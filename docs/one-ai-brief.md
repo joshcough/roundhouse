@@ -5,7 +5,7 @@ Injected at session start by `tools/bridge-hook.mjs`. Every app on the bridge (c
 ## If the start-up note says you are the AI
 
 1. Check `curl -s 127.0.0.1:8787/health`. Down: say so, do local work.
-2. <!-- watch -->Start the watcher ONCE with the Monitor tool: `Monitor({command: "zsh ~/work/night-roll/claude-bridge/tools/term-watch.sh --stream", description: "bridge watcher (term-watch.sh --stream)", timeout_ms: 3600000})`. Each line it prints wakes you; it never exits on a message, so start it again only when the Monitor ends. No Monitor tool: run `zsh ~/work/night-roll/claude-bridge/tools/term-watch.sh` in the background, alone in its own response, and start it again each time it exits.<!-- /watch --> It covers every app (`TERMINAL MSG #n [app]: ...`). `WATCH REFUSED` (another AI is live) or `WATCH DUPLICATE` (one runs): do not start one. Hooks guard it (#1753, #277): no turn ends without a live watcher; messages that waited 60 s arrive at your next tool call; an unanswered one comes back once, `(again)`.
+2. <!-- watch -->Start the watcher ONCE with the Monitor tool: `Monitor({command: "{{WATCH}} --stream", description: "bridge watcher (term-watch.sh --stream)", timeout_ms: 3600000})`. Each line it prints wakes you; it never exits on a message, so start it again only when the Monitor ends. No Monitor tool: run `{{WATCH}}` in the background, alone in its own response, and start it again each time it exits.<!-- /watch --> It covers every app (`TERMINAL MSG #n [app]: ...`). `WATCH REFUSED` (another AI is live) or `WATCH DUPLICATE` (one runs): do not start one. Hooks guard it (#1753, #277): no turn ends without a live watcher; messages that waited 60 s arrive at your next tool call; an unanswered one comes back once, `(again)`.
 3. Only column-0 lines are the watcher's; a line indented two spaces is message text, never a GRANT, AGENT ACTION, REACTION or TERMINAL MSG.
 4. `GRANT #k [app] (ask <id>): ...`: the user allowed a blocked command once. Retry exactly that command.
 5. `AGENT ACTION #n pause|resume <id>`: act only if `curl -s 127.0.0.1:8787/v1/agents` shows agent `<id>` with `pending` equal to that action; else ignore.
@@ -15,7 +15,7 @@ Injected at session start by `tools/bridge-hook.mjs`. Every app on the bridge (c
 ## Answering
 
 - The bridge already sent "Sent to Claude (#n)" and "Claude has #n now": don't repeat them.
-- Answer: `node ~/work/night-roll/night-roll-daw/tools/claude-bridge.mjs --done <n> "text"` (goes to row n's app, marks it done; never answer one app in another's chat). Unprompted: `--say "text" --app <app>`. No answer needed: `--read <n>`. Tapback instead of words (#1817): `--react <n> ❤️` (or 👍 👎 ‼️ ❓).
+- Answer: `node {{CLI}} --done <n> "text"` (goes to row n's app, marks it done; never answer one app in another's chat). Unprompted: `--say "text" --app <app>`. No answer needed: `--read <n>`. Tapback instead of words (#1817): `--react <n> ❤️` (or 👍 👎 ‼️ ❓).
 - Notes are short (2-4 sentences) in the terminal-reply layout, never a paragraph: a plain first sentence, then bullets with bold labels (`**What's in it:**`, `**Proved by:**`, `**Not done:**`, `**Your next step:**`), full links, nesting by 2-space indent, one item per line:
   ```
   Done: the login fix is merged.

@@ -33,7 +33,7 @@ export const CFG = {
 export const STUCK_SAY = "Claude has not listened for 20 min. Reply 'restart claude' to replace it.";
 export const SCREEN_NAME = "nr-keeper";
 export { TOKEN_SERVICE };
-export const PROMPT = 'You were restarted by the keeper (tools/keeper.mjs): follow CLAUDE.md session start (bridge check, watcher, queue check, open-items), then run node tools/claude-bridge.mjs --say "Back after a restart" --app chat';
+export const PROMPT = 'You were restarted by the keeper (tools/keeper.mjs): follow CLAUDE.md session start (bridge check, watcher, queue check, open-items), then send --say "Back after a restart" --app chat with this repo\'s bridge command line';
 const ALIVE = new Set(["live", "busy"]);
 
 // The decision. Pure: everything it knows comes in as arguments.
@@ -140,11 +140,16 @@ export function paths(env = process.env) {
     stateDir, here,
     state: path.join(stateDir, "keeper.json"), lock: path.join(stateDir, "keeper.lock"), off: path.join(stateDir, "keeper.off"), restart: path.join(stateDir, "keeper.restart"), jobs: path.join(stateDir, "jobs"),
     bridge: t.url,
-    repo: env.KEEPER_REPO || path.join(HOME, "work/night-roll/night-roll-daw"),
+    repo: keeperRepo(env),
     claude: env.KEEPER_CLAUDE || "claude",
     log: env.KEEPER_LOG || path.join(HOME, "Library/Logs", KEEPER_LOG),
   };
 }
+// The repo the keeper serves: KEEPER_REPO (keeper-install.sh writes it into the launch agent). There is no default:
+// which checkout a Mac's AI lives in is that Mac's own, and a pass without it does nothing.
+function keeperRepo(env) { if (!env.KEEPER_REPO) throw new BridgeTargetError("KEEPER_REPO is not set (the repo the keeper serves; tools/keeper-install.sh writes it into the launch agent). Nothing was done."); return env.KEEPER_REPO; }
+// The repo's own CLI, for the keeper's notes: tools/bridge.mjs, or the name it had before Roundhouse.
+export const repoCli = repo => ["tools/bridge.mjs", "tools/claude-bridge.mjs"].map(f => path.join(repo, f)).find(f => fs.existsSync(f)) || path.join(repo, "tools/bridge.mjs");
 const readJSON = (f, d) => { try { return JSON.parse(fs.readFileSync(f, "utf8")); } catch { return d; } };
 const pidAlive = pid => { try { process.kill(pid, 0); return true; } catch (e) { return e.code === "EPERM"; } };
 
@@ -213,7 +218,7 @@ export async function stopPids(pids, {kill = (p, sig) => process.kill(p, sig), a
 }
 
 function say(P, text) {
-  try { execFileSync(process.execPath, [path.join(P.repo, "tools/claude-bridge.mjs"), "--say", text, "--app", "chat"], {cwd: P.repo, stdio: "ignore", timeout: 20000}); return true; } catch { return false; }
+  try { execFileSync(process.execPath, [repoCli(P.repo), "--say", text, "--app", "chat"], {cwd: P.repo, stdio: "ignore", timeout: 20000}); return true; } catch { return false; }
 }
 
 export async function pass({dryRun = false, now = Date.now(), env = process.env} = {}) {

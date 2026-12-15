@@ -48,7 +48,7 @@ else {
   else {
     const loop = ["127.0.0.1", "localhost", "::1"].includes(d.host);
     line("address", `listens on ${d.host}:${d.port}${loop ? " (this Mac only)" : " (reachable beyond this Mac)"}`, loop ? "" : work ? "Bind it to 127.0.0.1 (--host 127.0.0.1) unless another device must reach it." : "");
-    line("helper", d.claude === "off" ? "off (starts no Claude session)" : `on (${d.claude}: one claude -p per offline answer, Front Desk one-off, song chat)`, d.claude !== "off" && work ? "Turn it off: --no-claude (the chat launcher's default)." : "");
+    line("helper", d.claude === "off" ? "off (starts no Claude session)" : `on (${d.claude}: one claude -p per offline answer, Front Desk one-off, app chat)`, d.claude !== "off" && work ? "Turn it off: --no-claude (the chat launcher's default)." : "");
     line("decisions", d.decisions === "tailnet" ? "taken from a device on the tailnet" : d.decisions === "local" ? "taken from Roundhouse on this Mac (signed)" : d.macConfirm ? "taken on the board, an Allow only after a confirmation dialog on this Mac (BRIDGE_MAC_CONFIRM)" : "off (permission prompts stay at the terminal)", "");
     line("browser lock", d.web === "none" ? "on (web pages refused)" : "off (any web page open on this Mac can read the chat and post to the session)", d.web !== "none" && work ? "Turn it on: --web none (the chat launcher's default)." : "");
     if (d.board != null) line("board", d.board ? `on at http://127.0.0.1:${d.port}/board/ (a browser on this Mac only)` : "off (--board-page off)", "");

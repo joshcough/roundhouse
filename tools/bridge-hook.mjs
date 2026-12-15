@@ -35,7 +35,7 @@
 //                      at most once per 20 s per agent (Bash and Agent always). Off: STATE/auto-agents.off.
 //   Capture (step 0a): with STATE/hook-capture present (under 30 minutes old), every input is copied to
 //                      STATE/hook-capture.d/ (strings cut to 200 characters, 300 files at most), before the scope check.
-// Everything is scoped to sessions under the profile's roots (home: ~/work/night-roll) and skipped for the bridge's own
+// Everything is scoped to sessions under the profile's roots (hook.json `roots`; ~/work without one) and skipped for the bridge's own
 // `claude -p` children (NR_BRIDGE_CHILD).
 //
 // The profile (work-ready plan B3a): STATE/hook.json, read once per run. No file = profile `home` = the behaviour above,
@@ -44,7 +44,10 @@
 // but still refuses a stop while the ear is off, unless stopGuard is set to remind or off: to-do #277), and messages
 // name the device ("Roundhouse"), never a person or a home device. Fields: profile, roots, cli, brief (home | generic | a
 // path | none), owner, device, askUserQuestion (deny | card | terminal; card needs the --wait entry, else it is terminal),
-// stopGuard (block | remind | off), guards {daytimeTests, releaseInstall, slowForeground}, apps (folder -> app, "*" for the rest).
+// stopGuard (block | remind | off), guards {daytimeTests, releaseInstall, slowForeground}, apps (folder -> app, "*" for the
+// rest; a key written "/regex/" is matched against the folder's name), watch (the command that starts the watcher; default:
+// the term-watch.sh beside this hook). Where a Mac's checkouts are, what its folders are called and which CLI answers are
+// that Mac's own: they live in its hook.json, never here.
 // The env knobs below still win. A hook.json that cannot be read as a profile makes the hook do nothing at all.
 // STATE/ear.off (any profile): the person is at the terminal, so the Stop guard is silent and SessionStart does not ask
 // for a watcher. It NEVER blocks Claude Code by crashing: any error exits 0 with no output, which on
@@ -91,7 +94,7 @@ const PROFILE = loadProfile();
 if (!PROFILE) process.exit(0); // unreadable hook.json: nothing at all, never the home rules by accident
 const HOME = PROFILE.profile === "home";
 const PRESET = HOME
-  ? {roots: [path.join(os.homedir(), "work/night-roll")], cli: path.join(os.homedir(), "work/night-roll/night-roll-daw/tools/claude-bridge.mjs"), brief: "home", askUserQuestion: "deny", stopGuard: "block", guards: {daytimeTests: true, releaseInstall: true, slowForeground: true}}
+  ? {roots: [path.join(os.homedir(), "work")], cli: path.resolve(HOOK_DIR, "bridge.mjs"), brief: "home", askUserQuestion: "deny", stopGuard: "block", guards: {daytimeTests: true, releaseInstall: true, slowForeground: true}}
   : {roots: [path.join(os.homedir(), "work")], cli: path.resolve(HOOK_DIR, "bridge.mjs"), brief: "generic", owner: "the user", device: "Roundhouse", askUserQuestion: "card", stopGuard: "remind", guards: {daytimeTests: false, releaseInstall: false, slowForeground: true}};
 const pick = (k, ok) => ok(PROFILE[k]) ? PROFILE[k] : PRESET[k];
 const ROOTS = env.NR_HOOK_ROOT ? [path.resolve(env.NR_HOOK_ROOT)] : (PROFILE.roots || PRESET.roots).map(r => path.resolve(tilde(r)));
@@ -116,22 +119,25 @@ const under = (cwd, root) => typeof cwd === "string" && (cwd === root || cwd.sta
 const rootOf = p => ROOTS.find(r => under(p, r)) || null; // the root a path is under (home has one)
 const inScope = ev => !!rootOf(ev.cwd) && !env.NR_BRIDGE_CHILD; // our sessions only, never the bridge's own children
 
-// Same cwd→app mapping the old status hook used. The app only names a card's default home; the approver's tap decides where notes go.
-// A generic profile maps a root's folder through `apps` ("*" for the rest), else everything is "chat".
-function appFor(cwd) {
-  if (!HOME) {
-    const r = rootOf(cwd), dir = r ? String(cwd).slice(r.length + 1).split("/")[0] : "", apps = PROFILE.apps && typeof PROFILE.apps === "object" ? PROFILE.apps : {};
-    const a = (dir && apps[dir]) || apps["*"] || "chat";
-    return typeof a === "string" && /^[\w-]{1,40}$/.test(a) ? a : "chat";
+// The app a session's folder belongs to: hook.json `apps` maps the first folder under a root to an app (a "/regex/" key
+// is matched against the folder's name; "*" is the rest). The app only names a card's default home; the approver's tap
+// decides where notes go. With no match: the default app at home, "chat" on a generic profile. NR_HOOK_APPS (tests): the map as JSON.
+const APPS = (() => {
+  let m = PROFILE.apps; if (env.NR_HOOK_APPS) { try { m = JSON.parse(env.NR_HOOK_APPS); } catch { m = null; } }
+  const out = {exact: {}, rules: [], rest: ""};
+  if (!m || typeof m !== "object" || Array.isArray(m)) return out;
+  for (const [k, a] of Object.entries(m)) {
+    if (typeof a !== "string" || !/^[\w-]{1,40}$/.test(a)) continue;
+    const rx = /^\/(.+)\/$/.exec(k);
+    if (k === "*") out.rest = a; else if (rx) { try { out.rules.push([new RegExp(rx[1]), a]); } catch { /* a bad pattern names no folder */ } } else out.exact[k] = a;
   }
-  const m = new RegExp("^" + (rootOf(cwd) || ROOT).replace(/[.*+?^${}()|[\]\\]/g, "\\$&") + "/([^/]+)").exec(cwd || "");
-  if (!m) return DEFAULT_APP;
-  const dir = m[1];
-  if (dir === "night-roll-guitar" || /^g[a-z]+$/.test(dir)) return "guitar";
-  if (dir === "night-roll-tuner") return "tuner";
-  if (dir === "night-roll-chat") return "chat";
-  if (dir === "night-roll-piano") return "piano";
-  return DEFAULT_APP;
+  return out;
+})();
+function appFor(cwd) {
+  const r = rootOf(cwd) || (HOME ? ROOT : null), dir = r && under(cwd, r) ? String(cwd).slice(r.length + 1).split("/")[0] : "";
+  if (HOME && !dir) return DEFAULT_APP;
+  const rule = dir ? APPS.rules.find(([re]) => re.test(dir)) : null;
+  return (dir && Object.prototype.hasOwnProperty.call(APPS.exact, dir) && APPS.exact[dir]) || (rule && rule[1]) || APPS.rest || (HOME ? DEFAULT_APP : "chat");
 }
 
 // ---- bridge client: {status, json} or null when unreachable. Never throws.
@@ -203,7 +209,7 @@ async function sessionStart(ev) {
   const r = await bridge("POST", "/v1/ai-session", {session: ev.session_id, terminal, pid: process.ppid, ...(tmux ? {tmux} : {}), ...(ev.source ? {source: String(ev.source)} : {})}, 2000);
   // the brief first: it must arrive whole (tests/brief-fit.test.mjs), so owed rows get only the room it leaves
   let brief = ""; try { if (BRIEF) brief = withWatchStart(fs.readFileSync(BRIEF, "utf8").replaceAll(LEGACY_HOSTPORT, HOSTPORT), WATCH_CMD); } catch {} // the watcher's words: tools/watch-usage.mjs, the one source // the briefs name the default bridge; a second bridge (BRIDGE_URL) gets its own
-  if (!HOME) brief = brief.replaceAll("{{WATCH}}", WATCH_CMD).replaceAll("{{CLI}}", CLI).replaceAll("{{EAR_OFF}}", path.join(STATE, "ear.off"));
+  brief = brief.replaceAll("{{WATCH}}", WATCH_CMD).replaceAll("{{CLI}}", CLI).replaceAll("{{EAR_OFF}}", path.join(STATE, "ear.off"));
   let role;
   if (!r) role = W.bridgeDown;
   else if (r.status === 200) {
@@ -226,7 +232,7 @@ async function sessionStart(ev) {
 
 // ---- the ear's guard (#1753, docs/plans/2026-12-04-robust-watcher.md B). Main thread of the registered AI only; silent
 // when the bridge is down or too old to say (no earParked field), so a hook never blocks Claude Code by failing.
-const WATCH_CMD = HOME ? "zsh ~/work/night-roll/claude-bridge/tools/term-watch.sh" : "zsh " + path.join(HOOK_DIR, "term-watch.sh").replace(os.homedir() + "/", "~/"); // generic: the watcher beside this hook, wherever it was cloned
+const WATCH_CMD = typeof PROFILE.watch === "string" && PROFILE.watch.trim() && !/[\n`"]/.test(PROFILE.watch) ? PROFILE.watch.trim() : "zsh " + path.join(HOOK_DIR, "term-watch.sh").replace(os.homedir() + "/", "~/"); // hook.json `watch`, else the watcher beside this hook, wherever it was cloned
 const EAR_NAG_MS = +env.NR_EAR_NAG_MS > 0 ? +env.NR_EAR_NAG_MS : 30000; // the tool-call reminder's grace: a normal relaunch takes a few seconds (NR_EAR_NAG_MS: tests only)
 const CONTEXT_MAX = 9000; // Claude Code files away a hook's context past 10,000 characters
 const watcherTask = ev => (Array.isArray(ev.background_tasks) ? ev.background_tasks : []).some(t => t && /term-watch\.sh/.test(String(t.command || "") + " " + String(t.description || "")) && !DONE_TASK.test(String(t.status || ""))); // a Bash task or a Monitor (its description names the script: watch-usage.mjs)
@@ -619,7 +625,7 @@ const bgLikely = ev => ev.tool_name === "Monitor" || ev.tool_name === "Workflow"
 const bgWords = r => typeof r === "string" ? r.includes("background") : !!r && typeof r === "object" && (!!r.backgroundTaskId || [r.stdout, r.output, r.content, r.text, r.message].some(v => typeof v === "string" && v.includes("background")));
 const clipB = (s, max) => { let t = String(s == null ? "" : s); if (Buffer.byteLength(t) <= max) return t; t = Buffer.from(t).subarray(0, max - 3).toString("utf8").replace(/\uFFFD+$/, ""); return t + "..."; };
 const textOf = v => Array.isArray(v) ? v.map(p => p && typeof p === "object" ? p.text || "" : String(p)).join("\n") : v && typeof v === "object" ? String(v.text || v.content || "") : String(v == null ? "" : v);
-// A step in plain words, never the raw input (review R5): Bash's own description, a file under ~/work/night-roll (else its
+// A step in plain words, never the raw input (review R5): Bash's own description, a file under the profile's root (else its
 // name alone), a fetched page's host, else "Use <tool>".
 function stepOf(tool, input) {
   const i = input && typeof input === "object" ? input : {};

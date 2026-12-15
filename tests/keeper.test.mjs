@@ -264,7 +264,7 @@ test("bridge, no keeper here (work-ready plan B4): 'restart claude' still writes
   assert.equal(await notes(), 2, "a keeper last seen 11 min ago counts as none");
 });
 
-test("keeper-install.sh outside the home layout refuses (exit 3) and names --i-want-auto-restart and KEEPER_REPO; nothing is written", async () => {
+test("keeper-install.sh without both --i-want-auto-restart and KEEPER_REPO refuses (exit 3) and names --i-want-auto-restart and KEEPER_REPO; nothing is written", async () => {
   const {spawnSync} = await import("node:child_process");
   const home = fs.mkdtempSync(path.join(os.tmpdir(), "keeper-home-"));
   const script = new URL("../tools/keeper-install.sh", import.meta.url).pathname;

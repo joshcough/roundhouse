@@ -22,6 +22,10 @@ const FORBIDDEN = [
   ["a private machine setup", /\bwork claudes?\b/i], // a second Claude named after that machine
 ];
 const SELF = ["tests/scrub.test.mjs", "tests/scrub-allowlist.json"]; // they spell the words out to search for them
+// Built files (bridge/board/, the vendored copies under app/vendor/) are made on main only, from sources this test
+// reads: a branch cannot change them (tools/built-files.mjs --guard), so a word a branch removes from a source would
+// still stand in main's copy until the merge rebuilds it. They are skipped here; their sources are not.
+const BUILT = ["bridge/board/", "app/vendor/Board/", "app/vendor/BridgeChat/", "app/vendor/tests/"];
 const allow = JSON.parse(readFileSync(join(root, "tests", "scrub-allowlist.json"), "utf8"));
 
 const covers = (entry, file) => entry.files.some(f => f === "*" || f === file || (f.endsWith("/") && file.startsWith(f)));
@@ -38,7 +42,7 @@ test("the tree names no person or product outside tests/scrub-allowlist.json", (
   const ls = spawnSync("git", ["-C", root, "ls-files", "-z"], { encoding: "utf8", maxBuffer: 64 * 1024 * 1024 });
   assert.equal(ls.status, 0, ls.stderr);
   const used = new Set(), bad = [];
-  for (const file of ls.stdout.split("\0").filter(f => f && !SELF.includes(f))) {
+  for (const file of ls.stdout.split("\0").filter(f => f && !SELF.includes(f) && !BUILT.some(b => f.startsWith(b)))) {
     let text;
     try { text = readFileSync(join(root, file)); } catch { continue; }       // a deleted-but-tracked path, or a submodule
     if (text.includes(0)) continue;                                           // binary
@@ -82,4 +86,9 @@ test("every commit on this branch is authored and committed by an allowed addres
   const log = git("log", "--format=%ae%n%ce", base + "..HEAD");
   assert.equal(log.status, 0, log.stderr);
   assert.deepEqual(badEmails(log.stdout), [], "commits by an address other than the public one or a GitHub noreply");
+});
+
+test("the built-file folders skipped above are the ones tools/built-files.mjs names", async () => {
+  const {BUILT: theirs} = await import("../tools/built-files.mjs");
+  assert.deepEqual(BUILT, theirs);
 });

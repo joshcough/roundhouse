@@ -56,6 +56,9 @@ export default function create(ctx) { return {handle, status}; }
 | `agentEvent(body)` | Add or change a row on the board's Work view, as a hook's agent event does. |
 | `heavy` | `{busy(), claim(label)}`: one slot for heavy work on the Mac, shared by every add-on. `claim` answers a function that releases it, or null while something else holds it. |
 | `sys` | The host profile's text for this add-on (`profile.sys.<id>`), if any. |
+| `appId(app)` | The bridge's own spelling of an app id. |
+| `terminal` | `{row(id), mark(id, patch), read(id)}`: one row of the terminal (a message from an app), for an add-on that takes a row itself. |
+| `notes` | `{add(text, from, app, extra)}`: a note to an app's chat. → the note. |
 
 What `create` returns:
 
@@ -65,6 +68,26 @@ What `create` returns:
 | `status()` | Required, cheap (called per request). `{installed, assets: [{id, label, path, present}], extra}`. |
 | `startupCleanup()`, `sweep()`, `stop(why)` | Optional: once at start, once an hour, and when the bridge exits or the add-on is turned off. |
 | `banner()` | Optional: `[label, text]`, one line of the bridge's startup text. |
+| `chatKind(key)`, `routeVerdict(row)` | Optional: see "Chats". |
+
+## Chats
+
+Two optional functions let an add-on say how an app's chats run. Both are asked only of an add-on that is loaded and
+on; a throw is one log line. With no such add-on every chat runs the same way and the helper has its own verdicts only.
+
+- `chatKind(key)` → `{lean: true, sys}` or nothing. `key` is the chat's key (the request's `x-nr-song` header). A
+  **lean** chat's Claude runs without the Mac's coding setup (`--safe-mode`, no auto-memory), and a new one starts at
+  the newest note instead of the backlog. `sys`, when given, replaces the profile's `sys.read` in that chat. The first
+  add-on that claims a key decides.
+- `routeVerdict(row)` → `{head, sys, run(row)}` or nothing. The read-only helper that judges a message from an app
+  (answer it, or leave it to the main Claude) is offered one more verdict for this row: `sys` is added to its
+  instructions, and when it replies with exactly `head` (capitals; not `ANSWER` or `NEEDS_AI`) the bridge calls
+  `run(row)`. `run` does the work (`ctx.terminal`, `ctx.notes`) and returns the line the watcher shows, or nothing to
+  leave the row to the main Claude.
+
+`tests/fixtures/addons-chat/doc-chat/` is a whole one: document chats are lean, and a message about the open document
+is handed to that document's chat in the app (a note of kind `chat`, which the BridgeChat client runs there). What is
+one app's own (which keys, which apps, the words of the context line and of the verdict) is its `config.json`.
 
 ## On the board
 
@@ -96,13 +119,14 @@ board's spec, so the two cannot drift.
 | What | Where |
 |---|---|
 | Built-in add-ons | `bridge/addons/<id>/`. Today: Dictation, `bridge/addons/dictation/` (docs/transcribe.md), and Write part, `bridge/addons/write-part/` (docs/parts.md). |
+| This Mac's own add-ons | `<state>/local-addons/<id>/`: found at start like the built-in ones, never part of the checkout. |
 | Which are on, and their settings | `<state>/addons.json` (mode 0600): `{"addons": {"echo": {"on": true, "settings": {"loud": true}}}}` |
 | An add-on's own data, its downloads, `install.log`, `installed.json` | `<state>/<dataDir>/` |
 | The running job, each add-on's last result, the measured sizes | `<state>/addons-state.json` |
 
 `BRIDGE_ADDONS_DIRS` (folders of add-on folders, `:` between them) adds more places to look; the tests load their
-fixture this way. Each such folder must be an absolute path to a real folder that belongs to the bridge's user and that
-nobody else can write. A later add-on with the id of an earlier one replaces it.
+fixture this way. Each add-on folder outside the checkout must be an absolute path to a real folder that belongs to the
+bridge's user and that nobody else can write. A later add-on with the id of an earlier one replaces it.
 
 Code is read once, at start: a change to an add-on's code needs a bridge restart. Turning one on or off, and its
 settings, apply at once.

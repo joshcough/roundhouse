@@ -22,6 +22,11 @@ export const ADDONS_BODY_MAX = 4096;
 export const ADDON_ID_RE = /^[a-z][a-z0-9-]{1,30}$/;
 export const ADDON_ROUTE_RE = /^\/v1\/[a-z][a-z0-9-]{1,30}$/;
 export const ADDON_SECONDS_MAX = 86400;
+// A verdict word an add-on adds to the read-only helper's (routeVerdict): capitals, and never one of the helper's own.
+export const ROUTE_HEAD_RE = /^[A-Z][A-Z_]{1,20}$/;
+export const ROUTE_HEADS_CORE = ["ANSWER", "NEEDS_AI"];
+// Add-ons that live on this Mac only, outside the checkout: <state>/local-addons/<id>/ (docs/add-ons.md "Where things live").
+export const LOCAL_ADDONS_DIR = "local-addons";
 // The first path segments under /v1/ the bridge itself answers: an add-on may not take one (tests/addons.test.mjs
 // reads server.mjs and fails when a core route is missing here).
 // States: ready · not-installed · installing · update · off · error (bridge/addon-jobs.mjs adds the middle two).
@@ -287,8 +292,31 @@ export function createAddons({dirs = [], stateDir, base = {}, env = process.env,
     extra.json(res, 404, {error: {message: "not found"}});
     return true;
   }
+  // ---- what a loaded add-on may say about chats (docs/add-ons.md "Chats"): both optional, both asked only of an add-on
+  // that is loaded and on, and a throw is one log line, never the chat's failure.
+  const live = fn => list().filter(e => e.inst && !e.error && typeof e.inst[fn] === "function" && isOn(e.id));
+  // How the chat with this key runs: null (as every chat), or {lean: true, sys?} from the first add-on that claims it.
+  function chatKind(key) {
+    for (const e of live("chatKind")) {
+      try { const k = e.inst.chatKind(String(key || "")); if (isObj(k) && k.lean === true) return {lean: true, ...(text(k.sys, 20000) ? {sys: k.sys} : {})}; }
+      catch (err) { log(`${e.id}: chatKind: ${err.message}`); }
+    }
+    return null;
+  }
+  // The extra verdicts the read-only helper may give on one terminal row: [{id, head, sys, run(row) → the watcher's line or null}].
+  function routeVerdicts(row) {
+    const out = [];
+    for (const e of live("routeVerdict")) {
+      try {
+        const v = e.inst.routeVerdict(row);
+        if (!isObj(v) || typeof v.head !== "string" || !ROUTE_HEAD_RE.test(v.head) || ROUTE_HEADS_CORE.includes(v.head) || !text(v.sys, 4000) || typeof v.run !== "function" || out.some(x => x.head === v.head)) continue;
+        out.push({id: e.id, head: v.head, sys: v.sys.trim(), run: r => { try { const t = v.run(r); return typeof t === "string" && t ? t : null; } catch (err) { log(`${e.id}: ${v.head}: ${err.message}`); return null; } }});
+      } catch (err) { log(`${e.id}: routeVerdict: ${err.message}`); }
+    }
+    return out;
+  }
   const each = (fn, why) => { for (const e of list()) { if (!e.inst || typeof e.inst[fn] !== "function") continue; try { e.inst[fn](why); } catch (err) { log(`${e.id}: ${fn}: ${err.message}`); } } };
 
-  return {load, list, get, view, patch, handle, installed, extra, states, stateOf, statusOf, isOn, heavy, stateDir,
+  return {load, list, get, view, patch, handle, installed, extra, states, stateOf, statusOf, isOn, heavy, stateDir, chatKind, routeVerdicts,
     startupCleanup: () => each("startupCleanup"), sweep: () => each("sweep"), stop: why => each("stop", why), extend: fn => { extraOf = fn; }};
 }

@@ -155,3 +155,45 @@ test("a later folder with the same id replaces the earlier one; a second add-on 
   assert.match(by["open-one"].error, /writable by other users/);
   chmodSync(path.join(open, "open-one"), 0o700);
 });
+
+// ---- what an add-on may say about chats (docs/add-ons.md "Chats")
+const CHAT = new URL("./fixtures/addons-chat", import.meta.url).pathname;
+const chatBase = notes => ({appId: a => String(a || "chat"), terminal: {row: () => null, mark: (id, p) => notes.push(["mark", id, Object.keys(p).sort().join()]), read: id => notes.push(["read", id])}, notes: {add: (text, from, app, extra) => { notes.push(["note", text, app, extra && extra.kind || null]); return {id: notes.length}; }}});
+const DOC_ROW = {id: 7, app: "tuner", text: "<context>\nopen doc: Plan (docs/plan.doc, Local) — page 1\n</context>\n\nmake the title bold"};
+
+test("chatKind: the first add-on that claims a key says how it runs; no add-on, an add-on that is off, and one that throws say nothing", async t => {
+  const none = mk(t, [{dir: FIXTURES, source: "path"}]); await none.addons.load();
+  assert.equal(none.addons.chatKind("docs/plan.doc"), null, "an add-on with no chatKind");
+  assert.deepEqual(none.addons.routeVerdicts(DOC_ROW), []);
+  const {addons} = mk(t, [{dir: CHAT, source: "path"}], {base: chatBase([])}); await addons.load();
+  assert.deepEqual(addons.states(), {"doc-chat": "ready"});
+  assert.deepEqual([addons.chatKind("docs/plan.doc"), addons.chatKind("draft:new"), addons.chatKind("docs/plan.DOC_normal")], [{lean: true}, {lean: true}, {lean: true}]);
+  assert.deepEqual([addons.chatKind("general"), addons.chatKind(""), addons.chatKind(undefined), addons.chatKind("Draft:x")], [null, null, null, null]);
+  addons.get("doc-chat").inst.chatKind = () => { throw new Error("boom"); };
+  assert.equal(addons.chatKind("docs/plan.doc"), null, "a throw is not the chat's failure");
+  addons.get("doc-chat").inst.chatKind = () => ({lean: true, sys: "Doc rules."});
+  assert.deepEqual(addons.chatKind("x"), {lean: true, sys: "Doc rules."});
+  addons.get("doc-chat").inst.chatKind = () => ({lean: "yes", sys: "x"});
+  assert.equal(addons.chatKind("x"), null, "lean must be true");
+  addons.get("doc-chat").inst.chatKind = () => ({lean: true});
+  addons.patch("doc-chat", {on: false});
+  assert.equal(addons.chatKind("docs/plan.doc"), null, "off: not asked");
+});
+
+test("routeVerdicts: an add-on's verdict is offered only for the rows it names; a head that is not capitals or is the helper's own is dropped; run() hands the row over and its throw is null", async t => {
+  const notes = [], {addons} = mk(t, [{dir: CHAT, source: "path"}], {base: chatBase(notes)}); await addons.load();
+  const [v] = addons.routeVerdicts(DOC_ROW);
+  assert.deepEqual([v.id, v.head, /exactly CHAT/.test(v.sys)], ["doc-chat", "CHAT", true]);
+  assert.deepEqual(addons.routeVerdicts({...DOC_ROW, app: "guitar"}), [], "not one of its apps");
+  assert.deepEqual(addons.routeVerdicts({...DOC_ROW, text: "no open doc named"}), []);
+  assert.equal(v.run(DOC_ROW), "FORWARDED #7 [tuner] to the doc chat for Plan: make the title bold");
+  assert.deepEqual(notes, [["note", "→ sent to the chat for Plan", "tuner", null], ["note", "make the title bold", "tuner", "chat"], ["mark", 7, "answered,chat,done,helper,hold"], ["read", 7]]);
+  const inst = addons.get("doc-chat").inst, real = inst.routeVerdict;
+  for (const head of ["chat", "ANSWER", "NEEDS_AI", "C", "CHAT NOW", 3]) { inst.routeVerdict = r => ({...real(r), head}); assert.deepEqual(addons.routeVerdicts(DOC_ROW), [], String(head)); }
+  inst.routeVerdict = () => ({head: "CHAT", sys: "say CHAT", run: () => { throw new Error("boom"); }});
+  assert.equal(addons.routeVerdicts(DOC_ROW)[0].run(DOC_ROW), null);
+  inst.routeVerdict = () => { throw new Error("boom"); };
+  assert.deepEqual(addons.routeVerdicts(DOC_ROW), []);
+  inst.routeVerdict = real; addons.patch("doc-chat", {on: false});
+  assert.deepEqual(addons.routeVerdicts(DOC_ROW), [], "off: not asked");
+});

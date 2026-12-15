@@ -187,19 +187,9 @@
 // While the AI is live a plain question is judged by the same read-only helper
 // (#681): it answers (note + done + an "ANSWERED #n" FYI row for the watcher) or
 // says NEEDS_AI / errors / passes 60 s and the row goes to the AI as usual.
-// A message that writes the sender's OPEN SONG (#1189) belongs in that song's own
-// chat, where the app runs it with the live song and its tools: the helper's third
-// verdict CHAT, or the AI's `--to-chat <n> [--song <path>] ["note"]` (POST
-// /v1/terminal/chat {id, song?, text?}), marks row n done, writes a short note to
-// its app ("→ sent to the ♪ chat for <title>") and then the words as a note of
-// kind "chat" {text, song (the path from the <context> block), songTitle, tag (the
-// "[App]" word a native client prefixes), device (the x-nr-device header the
-// sending client put on its POST, when it sent one), row}. A client that knows
-// the kind sends the words in that song's chat — only the device that sent the
-// row (by `device`; older rows: by `tag`), since every device of an app polls
-// the same inbox; an older client shows a plain note. The router offers the
-// verdict only for a CHAT_APPS row whose <context> names an open song, and its
-// hand-off also writes a "FORWARDED #n" FYI row for the watcher.
+// An add-on may give the helper more verdicts (docs/add-ons.md "Chats": routeVerdict): the helper is offered the word
+// only for the rows the add-on names, and on exactly that word the add-on takes the row (it may answer it, or hand it
+// to a chat of the app) and says what the watcher's FYI row reads.
 // The first time the watcher's GET returns the row the bridge adds "Claude has
 // #n now." GET /v1/terminal?app=a,b,c&wait=25 watches several apps with one
 // cursor and long-polls (wait capped at 25 s). POST /v1/ai-session {session,
@@ -352,11 +342,7 @@
 //     label: "my-app bridge",            // startup banner / log prefix
 //     repo: "/default/repo/path",        // optional fallback for --repo
 //     stateDirName: ".my-app-bridge",    // under $HOME; jobs/sessions/inbox/backups/shots live here by default
-//     sys: {common, read, full, link, song, route}, // system-prompt fragments (read/full should already carry any app-specific convention baked in); song (optional) replaces read in a song chat; route (optional) is appended to every read-only helper judge/answer
-//     chatApps: ["app", ...],            // optional: the apps whose clients have song chats (default none): the only ones a ROUTER CHAT verdict may land in
-//     isSongChat: key => bool,           // optional: which chat keys are song chats (default: a .mid path or "draft:…"). A song chat runs
-//                                        // --safe-mode without auto-memory (no CLAUDE.md, MEMORY.md, plugins, hooks) and a NEW one starts
-//                                        // at the newest inbox note (no Worker backlog); later notes still reach it
+//     sys: {common, read, full, link, route, <add-on id>}, // system-prompt fragments (read/full should already carry any app-specific convention baked in); route (optional) is appended to every read-only helper judge/answer; an add-on's id: its own text (ctx.sys)
 //     shapes: {route, dirEnv, defaultDir} // optional: mounts one extra read-only static-file tree under `route`
 //   }
 // No dependencies. Node 18+.
@@ -380,7 +366,7 @@ import {boardKeyAt, rotateBoardKeySetting, keyEquals, BOARD_FILES, boardFileHead
 import {confirmText, runConfirm, boardDecision, CONFIRMS_PER_MIN, runCodeEntry} from "./macconfirm.mjs";
 import {relayUrl, createPhoneRelay, adminCheck, answerSigText, promptHash, PHONE_TTL_MS, rpcCheck, rpcReplies, rpcAssembler, RPC_RESPONSE_MAX, RPC_MAX_CHUNKS, rpcAnswerMax, PROTOCOL, changeWatch} from "./phonerelay.mjs";
 import {qrMatrix} from "./qr.mjs";
-import {createAddons, ADDONS_BODY_MAX} from "./addons.mjs";
+import {createAddons, ADDONS_BODY_MAX, LOCAL_ADDONS_DIR} from "./addons.mjs";
 import {createAddonJobs, ADDON_ACTIONS} from "./addon-jobs.mjs";
 import {SETTINGS_FILE, SETTINGS_BODY_MAX, RESTART_EXIT, PRECEDENCE, readSettingsFile, writeSettingsFile, flagValues, resolveSettings, settingsChange, settingsView, supervisor} from "./settings.mjs";
 import {actorOf, allows, APP_KEY_HEADER, PAIR_DENY_MS, appKeysLoad, appKeysSave, appKeyMatches, appKeyIssue, validDevice, pairText} from "./actor.mjs";
@@ -880,26 +866,6 @@ function replyFlag(v) { const m = String(v || "").trim().match(/^(note|n|msg|row
 
 function parseUpstream(s, countSoFar) { const m = s.match(/^([\w-]+)=(.+)$/); return m ? {name: m[1], url: m[2].replace(/\/+$/, "")} : {name: "server" + (countSoFar + 1), url: s.replace(/\/+$/, "")}; }
 
-// chatTargetOf(rowText): what a terminal row says about the song its sender had open, for the hand-off to that
-// song's own chat (--to-chat, the router's CHAT verdict). The clients write the open song into the <context> block
-// in two shapes — `open song: Title (key, where) — …` (the key is the song's path) and `open song: "Title" (album: …)`
-// (a native client, which may add a `song path: <path>` line) — and a native client prefixes its words with
-// "[App] ". Returns {song (the path when known, else the title), title, tag (the "[App]" word or null), text (the
-// words alone)}; song is null when the block names no open song.
-export function chatTargetOf(rowText) {
-  const all = String(rowText || "");
-  const m = /<context>\n?([\s\S]*?)\n?<\/context>\s*/.exec(all);
-  const ctx = m ? m[1] : "", body = (m ? all.slice(m.index + m[0].length) : all).trim();
-  const tagM = /^\[([^\]\n]{1,40})\]\s+/.exec(body);
-  const tag = tagM ? tagM[1] : null, text = tagM ? body.slice(tagM[0].length).trim() : body;
-  const pathLine = /^song path:\s*(\S+)/m.exec(ctx);
-  const quoted = /^open song:\s*"([^"\n]+)"/m.exec(ctx);
-  const plain = quoted ? null : /^open song:\s*(.+?)\s*\(([^,()\n]+),/m.exec(ctx);
-  const title = quoted ? quoted[1].trim() : plain ? plain[1].trim() : null;
-  const song = pathLine ? pathLine[1] : plain ? plain[2].trim() : title;
-  return {song: song || null, title: title || song || null, tag, text};
-}
-
 // `--status` with no text: one line about the AI's ear from /health's watcher field (watcherInfo in the server)
 function watcherLine(w) {
   if (!w || typeof w !== "object") return "watcher: unknown (this bridge does not report it; update it)";
@@ -909,6 +875,19 @@ function watcherLine(w) {
   return `watcher: NOT alive${w.downSince ? " since " + at(w.downSince) : ""}${w.lastPoll ? " (last poll " + ago(w.lastPoll) + ")" : " (no poll since the bridge started)"}` +
     (w.earOff ? "; ear.off is set (the person is at the terminal)" : !w.aiRegistered ? "; no AI session registered" : w.notListening ? "; the board says Claude isn't listening" : "");
 }
+
+// routesLoad(file): <state>/routes.json → {root: an absolute folder or "", repos: {app: folder name under root}}. A
+// missing file, one that is not JSON, a root that is not a path, a folder name with a slash or dots: left out, never a throw.
+export function routesLoad(file, home = os.homedir()) {
+  let j; try { j = JSON.parse(fs.readFileSync(file, "utf8")); } catch (err) { return {root: "", repos: {}}; }
+  if (!j || typeof j !== "object" || Array.isArray(j)) return {root: "", repos: {}};
+  const raw = typeof j.root === "string" ? j.root.trim() : "";
+  const root = raw.startsWith("~/") ? path.join(home, raw.slice(2)) : path.isAbsolute(raw) ? path.resolve(raw) : "";
+  const repos = {};
+  if (j.repos && typeof j.repos === "object" && !Array.isArray(j.repos)) for (const [app, dir] of Object.entries(j.repos)) if (/^[\w-]{1,40}$/.test(app) && typeof dir === "string" && /^[\w][\w.-]{0,80}$/.test(dir) && !dir.includes("..")) repos[app] = dir;
+  return {root, repos};
+}
+
 // ---------------------------------------------------------------- CLI entry
 // --board [--once]: the terminal board (bridge/termboard.mjs), read-only GETs, never the server.
 // main(argv, profile): the whole CLI — the quick client commands (--say,
@@ -1160,14 +1139,6 @@ export function main(argv, profile) {
     fetch(base() + "/v1/terminal/read", {method: "POST", headers: authHeaders(), body: JSON.stringify({id})})
       .then(async r => { const j = await r.json().catch(() => ({})); if (!r.ok) throw new Error(j.error && j.error.message || "HTTP " + r.status); console.log("#" + j.id + " read"); process.exit(0); })
       .catch(err => { console.error("could not mark #" + id + " read: " + err.message); process.exit(1); });
-    return;
-  }
-  if (is("--to-chat")) { // the AI hands terminal row n to the sender's song chat (#1189): the row is done, its app gets a short note and the words as a kind:"chat" note the app runs in that chat:  --to-chat 12 [--song <path>] ["note"]
-    const id = row(), text = String(P.pos.note || "").trim();
-    if (!(id > 0)) { console.error("--to-chat needs a row number: --to-chat 12 [--song albums/x/y.mid] [\"note\"]"); process.exit(2); }
-    fetch(base() + "/v1/terminal/chat", {method: "POST", headers: authHeaders(), body: JSON.stringify({id, text, song: flag("--song", ""), from: flag("--from", "terminal")})})
-      .then(async r => { const j = await r.json().catch(() => ({})); if (!r.ok) throw new Error(j.error && j.error.message || "HTTP " + r.status); console.log("#" + j.id + " sent to the song chat for " + j.songTitle + " (" + j.song + ") in " + j.app + ": note #" + j.note + ", chat note #" + j.chat); process.exit(0); })
-      .catch(err => { console.error("could not send #" + id + " to the song chat: " + err.message); process.exit(1); });
     return;
   }
   if (is("--status") && !String(P.pos.text || "").trim() && !flag("--msg", "")) { // no text (to-do #277): read the bridge's state, the watcher's liveness first; clearing is --status-clear
@@ -1453,13 +1424,13 @@ function keychainToken() {
   return keychainTok.v;
 }
 const childEnv = () => { const tok = keychainToken(); return {...process.env, CLAUDECODE: "", NR_BRIDGE_CHILD: "1", ...(tok ? {CLAUDE_CODE_OAUTH_TOKEN: tok} : {})}; }; // the hooks (Phase 2) skip a session that carries NR_BRIDGE_CHILD
-// A song chat's Claude runs without this Mac's coding setup (song-chat-context plan step 1): --safe-mode drops
-// CLAUDE.md, plugins and their hooks, skills and MCP but keeps the subscription login and --tools (--bare would
-// drop the login); auto-memory (MEMORY.md) is switched off by setting and env. The rules a song chat needs from
-// that setup live in profile.sys.song instead. Front Desk, quick answers and route judges keep the full setup.
-const SONG_CHAT_ARGS = ["--safe-mode", "--settings", '{"autoMemoryEnabled":false}'];
-const songChatEnv = () => ({...childEnv(), CLAUDE_CODE_DISABLE_AUTO_MEMORY: "1"});
-const isSongChat = profile.isSongChat || (key => /\.mid(_\w+)?$/i.test(key) || /^draft:/.test(key)); // a song path (web and native key a song's chat by it; "#normal" arrives as "_normal"), or the web's unsaved draft
+// A lean chat's Claude runs without this Mac's coding setup: --safe-mode drops CLAUDE.md, plugins, hooks and MCP servers
+// (never --bare, which would also drop the login); auto-memory (MEMORY.md) is switched off by setting and env; and a NEW
+// one starts at the newest inbox note (no Worker backlog; later notes still reach it). Which chats are lean is an
+// add-on's to say (docs/add-ons.md "Chats": chatKind(key) → {lean, sys}; its sys then replaces profile.sys.read); with
+// no such add-on none is. Front Desk, quick answers and route judges keep the full setup.
+const LEAN_CHAT_ARGS = ["--safe-mode", "--settings", '{"autoMemoryEnabled":false}'];
+const leanChatEnv = () => ({...childEnv(), CLAUDE_CODE_DISABLE_AUTO_MEMORY: "1"});
 const MODEL_CLAUDE = "claude-code";
 const CLAUDE_MODELS = ["opus", "sonnet", "haiku", "fable"];
 const AUTO_UPSTREAMS = [{name: "lmstudio", url: "http://localhost:1234"}, {name: "ollama", url: "http://localhost:11434"}];
@@ -1984,35 +1955,17 @@ function startQuickAnswer(row) { // the offline answer: one read-only one-off, w
 }
 // #681: a plain question from an app while the AI is live. The same read-only helper judges: it answers, or says NEEDS_AI.
 const ROUTE_MS = +process.env.BRIDGE_ROUTE_MS || 25000; // BRIDGE_ROUTE_MS: tests only
-const ROUTE_ROOT = process.env.BRIDGE_ROUTE_ROOT || path.join(os.homedir(), "work", "night-roll"), ROUTE_REPOS = {guitar: "night-roll-guitar", tuner: "night-roll-tuner", chat: "night-roll-daw", piano: "night-roll-piano"}; // app → the repo the helper reads (Roundhouse, a chat-only app, asks about the whole project: the main repo)
+// The helper's checkouts: <state>/routes.json {"root": "~/code", "repos": {"<app>": "<folder under root>"}} (docs/setup.md
+// "The helper's checkouts"). root (BRIDGE_ROUTE_ROOT wins) is the tree whose checkouts count for an agent's unsaved
+// files; repos names the checkout the helper reads for an app's question. No file, or one that does not read: no root
+// and no table, so the helper answers from the bridge's --repo and no unsaved files are counted.
+const ROUTES = routesLoad(path.join(STATE_DIR, "routes.json"));
+const ROUTE_ROOT = process.env.BRIDGE_ROUTE_ROOT || ROUTES.root, ROUTE_REPOS = ROUTES.repos;
 // profile.sys.route (optional): the app's own rule for every helper answer — e.g. what the helper must never volunteer from files it reads.
 // It is the app's vocabulary, so it lives in the app's profile; the profile's sys.common alone reaches no helper.
 const ROUTE_SYS = "You are a read-only helper deciding whether a message from an app can be answered right now without the main Claude session. Start your reply with exactly ANSWER: only if the message ONLY asks for information, and you can answer it confidently from files you read (Read, Glob, Grep) or from the commit list given with the message. Then answer in a few plain sentences. Questions about history (did we do X, when) are answered only from the given commit list or files you actually read; otherwise reply NEEDS_AI. Reply with exactly NEEDS_AI and nothing else when the message asks for anything to be built, changed, fixed, installed or decided, mixes a question with such a request, or you are not sure. You cannot reach the Worker, the terminal, open-items or the inbox: never say you forwarded, noted, queued or will do anything, because that is NEEDS_AI. You cannot change anything." + (profile.sys.route ? " " + profile.sys.route : "");
-// The third verdict (#1189), offered only for a row from an app with song chats whose <context> names an open song (routeChatOk): the words
-// then run in that song's chat as if typed there — so a wrong CHAT silently turns a request into a song edit, and the clause is conservative.
-const ROUTE_CHAT_SYS = " One more verdict: reply with exactly CHAT and nothing else when the message's <context> block names an open song AND the whole message is an instruction about the music of that song — the harmony, notes, bars, sections, key or tempo the user is writing, or a change to the song's own markings — the kind of thing the song's own chat in the app carries out with its tools, complete in itself. Not CHAT, ever: anything about the app itself (building, changing, fixing, testing, installing or deploying it, its code, tests, docs, builds, bugs or behaviour), anything that mentions the Worker, the terminal, a file, a repo, a commit or a push, a message that mixes a song edit with any such request, a question of any kind (even about the song), a message about another song than the open one, or a message you only partly understand. When torn between CHAT and NEEDS_AI, say NEEDS_AI.";
-const CHAT_APPS = Array.isArray(profile.chatApps) ? profile.chatApps.map(appIdOf) : []; // the apps whose clients have song chats (profile.chatApps, none by default): the only ones a CHAT verdict may ever land in
-const routeChatOk = row => CHAT_APPS.includes(appIdOf(row.app)) && !!chatTargetOf(row.text).song && !!chatTargetOf(row.text).text; // offered the CHAT verdict at all
-const routeHeads = row => routeChatOk(row) ? ["ANSWER:", "CHAT"] : ["ANSWER:"]; // the first words that keep the helper's job alive; anything else releases the row to the AI at once
-// chatForward (#1189): the Worker hands row n to its sender's own song chat, where the message runs with the live song and
-// the app's tools. The row's app gets a short note (`text`, or the default) and then the words as a kind:"chat" note carrying
-// {song, songTitle, tag, row}; an app that knows the kind sends the words in that song's chat (an older one shows them as a
-// plain note). The row is done + read; `helper` hides it from the watcher (the router's own hand-off, like ANSWERED). Returns
-// null when neither the row's <context> nor `opts.song` names a song.
-function chatForward(row, opts) {
-  const o = opts || {}, tgt = chatTargetOf(row.text);
-  const song = String(o.song || tgt.song || "").trim();
-  if (!song) return null;
-  const title = o.song && o.song !== tgt.song ? o.song.split("/").pop().replace(/\.midi?$/i, "") : tgt.title || song;
-  const from = o.from || "terminal";
-  const note = inboxAdd(o.text || ("→ sent to the ♪ chat for " + title), from, row.app);
-  const chat = inboxAdd(tgt.text || row.text, from, row.app, {kind: "chat", song, songTitle: title, ...(tgt.tag ? {tag: tgt.tag} : {}), ...(row.device ? {device: row.device} : {}), row: row.id}); // device: only the sender's own device runs it (two devices poll the same inbox)
-  terminalMark(row.id, {done: Date.now(), answered: note.id, chat: chat.id, ...(o.helper ? {helper: true, hold: 0} : {})}); terminalRead(row.id);
-  console.log(`terminal #${row.id} [${appIdOf(row.app)}] to the song chat for ${title} (${song})${o.helper ? " by helper" : ""}: note #${note.id}, chat #${chat.id}`);
-  return {song, title, note, chat, text: tgt.text || row.text};
-}
 // Ask chats cannot write (READ_TOOLS, #644): this marker is how a request reaches the Worker. runClaude adds the text, flushProse strips the lines, relayFinish turns them into terminal rows.
-const RELAY_SYS = "You cannot edit files, run commands or message anyone in this chat. When the user asks for something to be built, changed, fixed or remembered, put ONE line in your reply, alone on its line and not inside a code block: RELAY: <the user's request in his own words, plus the song/bars context you have>. Then tell him in plain words that you passed it to the Worker. Never say you could not hand it over.";
+const RELAY_SYS = "You cannot edit files, run commands or message anyone in this chat. When the user asks for something to be built, changed, fixed or remembered, put ONE line in your reply, alone on its line and not inside a code block: RELAY: <the user's request in his own words, plus the context you have>. Then tell him in plain words that you passed it to the Worker. Never say you could not hand it over.";
 // Every chat of every app (#1320): the user mostly speaks his messages. An app's own mis-hearings go in its profile's sys.common.
 const DICTATED_SYS = "The user's messages are usually dictated by voice, so expect mis-heard words (\"get hub\" = GitHub, \"cloud code\" = Claude Code, the app's own name spelled as other words) and the odd phrase repeated or out of order. Read for what he means; never act on a mis-heard word literally, and ask only when the meaning really is unclear.";
 const RELAY_MAX = 3; // rows per reply
@@ -2026,8 +1979,8 @@ function relayFinish(job) { // the Ask chat's hand-off to the Worker: one termin
 }
 function startRouter(row) {
   const job = newJob("route_" + row.id + "_" + Date.now().toString(36), MODEL_CLAUDE);
-  const dir = path.join(ROUTE_ROOT, ROUTE_REPOS[appIdOf(row.app)] || "");
-  const haveDir = ROUTE_REPOS[appIdOf(row.app)] && fs.existsSync(dir);
+  const dir = ROUTE_ROOT && ROUTE_REPOS[appIdOf(row.app)] ? path.join(ROUTE_ROOT, ROUTE_REPOS[appIdOf(row.app)]) : "";
+  const haveDir = !!dir && fs.existsSync(dir);
   let ctx = "";
   if (haveDir) {
     const g = spawnSync("git", ["log", "--oneline", "-20"], {cwd: dir, encoding: "utf8", timeout: 2000});
@@ -2036,13 +1989,14 @@ function startRouter(row) {
   }
   job.app = row.app; job.route = {row, key: "route-" + row.id + "-" + Date.now().toString(36), ...(haveDir ? {dir} : {})};
   job.routeTimer = setTimeout(() => routeStop(job, "helper took longer than " + ROUTE_MS / 1000 + " s"), ROUTE_MS);
-  const heads = routeHeads(row), chatOk = routeChatOk(row);
-  job.subs.add(ev => { // the first words decide: anything but ANSWER: (or CHAT, when offered) releases the row now, without waiting for the child to finish
+  const more = job.route.verdicts = addons.routeVerdicts(row); // an add-on's own verdicts for this row (docs/add-ons.md "Chats"); none without one
+  const heads = ["ANSWER:", ...more.map(v => v.head)];
+  job.subs.add(ev => { // the first words decide: anything but ANSWER: (or an add-on's word, when offered) releases the row now, without waiting for the child to finish
     if (ev.type !== "chunk") return;
     const t = job.text.trimStart();
     if (t && !heads.some(h => t.startsWith(h) || (t.length < h.length && h.startsWith(t)))) routeStop(job, "not an answer");
   });
-  runClaude(job, {messages: [{role: "system", content: ROUTE_SYS + (chatOk ? ROUTE_CHAT_SYS : "")}, {role: "user", content: ctx + "Message:\n" + row.text + (row.shot ? "\n(screenshot: " + row.shot + ")" : "")}]}, job.route.key, "sonnet");
+  runClaude(job, {messages: [{role: "system", content: ROUTE_SYS + more.map(v => " " + v.sys).join("")}, {role: "user", content: ctx + "Message:\n" + row.text + (row.shot ? "\n(screenshot: " + row.shot + ")" : "")}]}, job.route.key, "sonnet");
 }
 function routeStop(job, why) { if (job.status !== "running") return; try { job.child && job.child.kill("SIGKILL"); } catch (e) { /* gone */ } jobEnd(job, new Error(why)); }
 function routeEnd(job) { // ANSWER: the app gets the note, the row is done, the AI gets an FYI line. Anything else: release the row to the AI as always
@@ -2050,9 +2004,10 @@ function routeEnd(job) { // ANSWER: the app gets the note, the row is done, the 
   try { const all = readJSON(SESSIONS_FILE, {}); if (all[job.route.key]) { delete all[job.route.key]; writeJSON(SESSIONS_FILE, all); } } catch (e) { /* best effort */ }
   const raw = job.status === "done" ? String(job.text || "").trim() : "";
   const one = (x, n) => String(x).replace(/\s+/g, " ").trim().slice(0, n);
-  if (/^CHAT\.?\s*$/.test(raw)) { // exactly CHAT: the message writes the open song, it runs in that song's own chat (#1189). CHAT with words after it, or for a row the verdict was never offered (another app, no song named), goes to the AI like NEEDS_AI
-    const r = routeChatOk(row) ? chatForward(row, {helper: true}) : null;
-    if (r) { terminalAdd(`FORWARDED #${row.id} [${row.app}] to the song chat for ${r.title}: ${one(r.text, 300)}`, null, row.app, null, {kind: "fyi"}); terminalNotify(); return; }
+  const more = (job.route.verdicts || []).find(v => new RegExp("^" + v.head + "\\.?\\s*$").test(raw)); // exactly an add-on's word: the add-on takes the row. The word with more after it, or for a row it was never offered, goes to the AI like NEEDS_AI
+  if (more) {
+    const fyi = more.run(row);
+    if (fyi) { terminalAdd(fyi, null, row.app, null, {kind: "fyi"}); terminalNotify(); return; }
   }
   const m = /^ANSWER:\s*([\s\S]*\S)/.exec(raw);
   const text = m ? m[1].trim() : "";
@@ -2199,12 +2154,15 @@ const APNS_REGISTER_MAX = 4 * 1024; // a registration is four short strings; 413
 const apns = createApns({dir: process.env.BRIDGE_APNS_DIR || path.join(STATE_DIR, "apns"), hosts: process.env.BRIDGE_APNS_TEST_HOST ? {development: process.env.BRIDGE_APNS_TEST_HOST, production: process.env.BRIDGE_APNS_TEST_HOST} : undefined, badge: () => pushBadge(), badgeGapMs: +process.env.BRIDGE_BADGE_GAP_MS || undefined}); // BRIDGE_BADGE_GAP_MS: tests only // push for new cards; key in <state>/apns/ (docs/apns.md)
 const ASKS_LOG = path.join(STATE_DIR, "asks.jsonl"); // a log only, never read back
 // Add-ons (bridge/addons.mjs, docs/add-ons.md): optional features, each a folder with addon.json + addon.mjs under
-// bridge/addons/ (Dictation: bridge/addons/dictation/; Write part: bridge/addons/write-part/), loaded into this process and listed at GET /v1/addons. BRIDGE_ADDONS_DIRS (folders of add-on folders,
+// bridge/addons/ (Dictation: bridge/addons/dictation/; Write part: bridge/addons/write-part/), loaded into this process and listed at GET /v1/addons. <state>/local-addons/ holds this Mac's own; BRIDGE_ADDONS_DIRS (folders of add-on folders,
 // ":" between them) adds more: the tests' fixture add-on. The code is imported, so the list is ready a moment after start:
 // every request waits for addonsReady.
 const addons = createAddons({stateDir: STATE_DIR, log: m => console.log(m),
-  dirs: [{dir: new URL("./addons/", import.meta.url).pathname, source: "builtin"}, ...String(process.env.BRIDGE_ADDONS_DIRS || "").split(":").filter(Boolean).map(dir => ({dir: path.resolve(dir), source: "path"}))],
-  base: {json, claude: {bin: CLAUDE_BIN, ok: () => claudeOk, childEnv}, agentEvent: body => { const box = agentsLoad(AGENTS_FILE); agentsSweep(box); agentsApply(box, body); saveAgents(box); }, sysOf: id => profile.sys && (profile.sys[id] || (id === "write-part" && profile.sys.part)) || undefined}});
+  dirs: [{dir: new URL("./addons/", import.meta.url).pathname, source: "builtin"}, {dir: path.join(STATE_DIR, LOCAL_ADDONS_DIR), source: "path"}, ...String(process.env.BRIDGE_ADDONS_DIRS || "").split(":").filter(Boolean).map(dir => ({dir: path.resolve(dir), source: "path"}))],
+  base: {json, claude: {bin: CLAUDE_BIN, ok: () => claudeOk, childEnv}, agentEvent: body => { const box = agentsLoad(AGENTS_FILE); agentsSweep(box); agentsApply(box, body); saveAgents(box); },
+    // a terminal row and the app's notes, for an add-on that takes a row itself (a route verdict, or its own route)
+    appId: a => appIdOf(a), terminal: {row: id => terminalAll().msgs.find(x => x.id === +id) || null, mark: (id, patch) => terminalMark(id, patch), read: id => terminalRead(id)}, notes: {add: (text, from, app, extra) => inboxAdd(text, from, app, extra)},
+    sysOf: id => profile.sys && (profile.sys[id] || (id === "write-part" && profile.sys.part)) || undefined}});
 // Install, update, uninstall and check run as background jobs (bridge/addon-jobs.mjs): one at a time, a Work row each.
 // BRIDGE_ADDONS_NO_TASKPOLICY and BRIDGE_ADDONS_QUIET_MS are the tests' (no taskpolicy; a short "no output" limit).
 const addonJobs = createAddonJobs({addons, stateDir: STATE_DIR, log: m => console.log(m), noTaskpolicy: !!process.env.BRIDGE_ADDONS_NO_TASKPOLICY, quietMs: envMs("BRIDGE_ADDONS_QUIET_MS", 15 * 60 * 1000),
@@ -2692,6 +2650,7 @@ function agentDirt(ev) {
   const first = (dir, file) => {
     const known = dirtRepo.get(dir);
     if (known && !agentsDirtyNeeds(agentsLoad(AGENTS_FILE), id, known)) return;
+    if (!ROUTE_ROOT) return;
     agentsDirty(dir, ROUTE_ROOT, DIRTY_GIT_MS).then(info => {
       if (!info) return;
       if (dirtRepo.size > 500) dirtRepo.clear();
@@ -2704,7 +2663,7 @@ function agentDirt(ev) {
   if (ev.event === "activity" && typeof ev.file === "string" && ev.file) first(path.dirname(path.resolve(ev.file)), ev.file);
   if (["stop", "handback", "launched"].includes(ev.event)) {
     const repos = agentsDirtyRepos(agentsLoad(AGENTS_FILE), id);
-    if (repos.length) Promise.all(repos.map(r => agentsDirty(r, ROUTE_ROOT, DIRTY_GIT_MS))).then(infos => withBox(box => { const a = agentsDirtyStop(box, id, infos), b = agentsLinkSettle(box); return a || b; }));
+    if (repos.length && ROUTE_ROOT) Promise.all(repos.map(r => agentsDirty(r, ROUTE_ROOT, DIRTY_GIT_MS))).then(infos => withBox(box => { const a = agentsDirtyStop(box, id, infos), b = agentsLinkSettle(box); return a || b; }));
   }
 }
 // A worker started with "To-do: #41" in its brief (instructions-to-code plan, item 1): those rows are started (todos.mjs
@@ -3482,24 +3441,24 @@ function runClaude(job, body, songKey, model, ctxPartsHeader, retry = true) {
   const sess = sessionFor(songKey);
   const resumed = sess.turns > 0;
   const {system, prompt: tail} = resumed ? flattenTail(body.messages) : flatten(body.messages);
-  const song = !job.route && !job.desk && !job.quick && isSongChat(songKey);
+  const lean = !job.route && !job.desk && !job.quick ? addons.chatKind(songKey) : null;
   const noteLast = inboxAll().last;
-  // a new song chat starts at the newest note: the Worker's backlog is not about this song (it once cost 13,500 tokens a chat)
-  const prompt = (job.route ? "" : notesPreface(song && !resumed ? {...sess, noteSeen: Math.max(sess.noteSeen || 0, noteLast)} : sess, job.app)) + tail; // a route judge sees no inbox history
+  // a new lean chat starts at the newest note: the Worker's backlog is not about it (it once cost 13,500 tokens a chat)
+  const prompt = (job.route ? "" : notesPreface(lean && !resumed ? {...sess, noteSeen: Math.max(sess.noteSeen || 0, noteLast)} : sess, job.app)) + tail; // a route judge sees no inbox history
   // the request's optional x-nr-ctx-parts header (JSON part→chars) — stored
   // as-is in this turn's ring row, no parsing of its shape beyond valid
   // JSON (a bad/missing header just means no parts).
   let ctxParts = null;
   if (ctxPartsHeader) { try { ctxParts = JSON.parse(String(ctxPartsHeader)); } catch (err) { ctxParts = null; } }
-  const sys = (job.route ? profile.sys.common : profile.sys.common + "\n" + (song && profile.sys.song || profile.sys.read) + "\n" + profile.sys.link + "\n" + DICTATED_SYS) + (relayCanWork(job) ? "\n\n" + RELAY_SYS : "") + (system ? "\n\nTHE APP'S OWN INSTRUCTIONS:\n" + system : "") + toolInstructions(body.tools);
+  const sys = (job.route ? profile.sys.common : profile.sys.common + "\n" + (lean && lean.sys || profile.sys.read) + "\n" + profile.sys.link + "\n" + DICTATED_SYS) + (relayCanWork(job) ? "\n\n" + RELAY_SYS : "") + (system ? "\n\nTHE APP'S OWN INSTRUCTIONS:\n" + system : "") + toolInstructions(body.tools);
   const args = ["-p", "--output-format", "stream-json", "--include-partial-messages", "--verbose", resumed ? "--resume" : "--session-id", sess.id, "--model", model || CLAUDE_DEFAULT_MODEL, "--append-system-prompt", sys];
   args.push("--tools", ...(job.route ? ["Read", "Glob", "Grep"] : READ_TOOLS)); // always read-only, whatever --claude says (#644): the terminal session is the one writer
   args.push("--add-dir", SHOTS_DIR, ...(job.route && job.route.dir ? [job.route.dir] : [])); // an uploaded screenshot sits outside the repo; Read needs the directory allowed
   // a lean base: no MCP servers (browser/Gmail/Drive tool definitions) and
   // no skills list — the chat client uses neither.
   args.push("--strict-mcp-config", "--mcp-config", '{"mcpServers":{}}', "--disable-slash-commands");
-  if (song) args.push(...SONG_CHAT_ARGS);
-  const child = spawn(CLAUDE_BIN, args, {cwd: job.route && job.route.dir || REPO, stdio: ["pipe", "pipe", "pipe"], env: song ? songChatEnv() : childEnv()});
+  if (lean) args.push(...LEAN_CHAT_ARGS);
+  const child = spawn(CLAUDE_BIN, args, {cwd: job.route && job.route.dir || REPO, stdio: ["pipe", "pipe", "pipe"], env: lean ? leanChatEnv() : childEnv()});
   job.child = child;
   let buf = "", err = "", sawText = false, held = "", holding = true, pend = "", turnUsage = null, lastAssistantUsage = null, apiCalls = 0;
   const text = t => { // hold the first characters back: a one-line tool call must not stream as prose
@@ -3623,9 +3582,9 @@ function runClaude(job, body, songKey, model, ctxPartsHeader, retry = true) {
 // directly).
 function runCompact(sessionId, model, key) {
   return new Promise((resolve, reject) => {
-    const song = isSongChat(key || ""); // a song chat compacts as it runs: no CLAUDE.md/memory re-attached after the compact
-    const args = ["-p", "--resume", sessionId, "--output-format", "stream-json", "--include-partial-messages", "--verbose", "--tools", READ_TOOLS.join(","), "--model", model || CLAUDE_DEFAULT_MODEL, ...(song ? SONG_CHAT_ARGS : []), "/compact"]; // --tools is variadic: it eats every bare word after it, "/compact" included (checked on the CLI 2026-10-20: `--tools a,b Bash` lists Bash as a tool) — a flag must sit between it and the positional
-    const child = spawn(CLAUDE_BIN, args, {cwd: REPO, stdio: ["pipe", "pipe", "pipe"], env: song ? songChatEnv() : childEnv()});
+    const lean = !!addons.chatKind(key || ""); // a lean chat compacts as it runs: no CLAUDE.md/memory re-attached after the compact
+    const args = ["-p", "--resume", sessionId, "--output-format", "stream-json", "--include-partial-messages", "--verbose", "--tools", READ_TOOLS.join(","), "--model", model || CLAUDE_DEFAULT_MODEL, ...(lean ? LEAN_CHAT_ARGS : []), "/compact"]; // --tools is variadic: it eats every bare word after it, "/compact" included (checked on the CLI 2026-10-20: `--tools a,b Bash` lists Bash as a tool) — a flag must sit between it and the positional
+    const child = spawn(CLAUDE_BIN, args, {cwd: REPO, stdio: ["pipe", "pipe", "pipe"], env: lean ? leanChatEnv() : childEnv()});
     let buf = "", err = "", pre = null, post = null, cost = 0, sawResult = false;
     const timer = setTimeout(() => { child.kill("SIGKILL"); reject(new Error("compact took longer than 3 min")); }, 3 * 60 * 1000);
     child.stdout.on("data", d => {
@@ -4401,16 +4360,6 @@ const server = http.createServer(async (req, res) => {
     noteQuestionRows(note);
     console.log(`terminal #${row.id} [${appIdOf(row.app)}] done${note ? ", note #" + note.id : ""}`);
     return json(res, 200, {id: row.id, app: appIdOf(row.app), ...(note ? {note: note.id} : {})});
-  }
-  if (url.pathname === "/v1/terminal/chat" && req.method === "POST") { // {id, song?, text?, from?}: the AI hands row id to its sender's song chat (#1189) — see chatForward
-    let b; try { b = JSON.parse(await readBody(req)); } catch (err) { return json(res, 400, {error: {message: "bad JSON"}}); }
-    const row = terminalAll().msgs.find(x => x.id === +(b && b.id));
-    if (!row) return json(res, 404, {error: {message: "no terminal row #" + (b && b.id) + " (older than the last 200?)"}});
-    if (row.chat) return json(res, 409, {error: {message: "#" + row.id + " was already sent to the song chat (note #" + row.chat + ")"}});
-    if (row.helper) return json(res, 409, {error: {message: "#" + row.id + " was already answered by the helper; nothing to do"}});
-    const r = chatForward(row, {song: String(b.song || "").trim(), text: String(b.text || "").trim(), from: b.from});
-    if (!r) return json(res, 400, {error: {message: "#" + row.id + " names no open song in its <context>; pass --song <path>"}});
-    return json(res, 200, {id: row.id, app: appIdOf(row.app), song: r.song, songTitle: r.title, note: r.note.id, chat: r.chat.id});
   }
   if (url.pathname === "/v1/app-key") return pairRoute(req, res);
   if (url.pathname === "/v1/apns/register" && req.method === "POST") { // {app, bundleId, token, env, muted?, profile?, label?, road?, forget?}: an app hands over its APNs device token (BridgeChat does this)

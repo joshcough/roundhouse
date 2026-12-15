@@ -8,12 +8,12 @@ import {tmpdir} from "node:os";
 import path from "node:path";
 import {spawnSync} from "node:child_process";
 import {startServer, sendJson} from "./helpers/fake-server.mjs";
-import {sandbox, fixture, run, HOOK} from "./helpers/hook-runner.mjs";
+import {sandbox, fixture, run, HOOK, WATCH_CMD} from "./helpers/hook-runner.mjs";
 import {profileFree} from "./helpers/profile-free.mjs";
 
 const GENERIC_BRIEF = new URL("../docs/ai-brief-generic.md", import.meta.url).pathname;
 const INSTALL = new URL("../tools/hook-install.mjs", import.meta.url).pathname;
-const HOME_WORDS = /\bJosh\b|iPad|\bFable\b|TestFlight|night-roll-daw|ff1-ost|Night Roll/; // done test 7: none of these reach a generic session
+const HOME_WORDS = /\bJosh\b|iPad|\bFable\b|TestFlight|ff1-ost|Night Roll/; // done test 7: none of these reach a generic session
 const NOON = "2026-12-08T12:00:00"; // the daytime test guard's hours
 
 // A scriptable fake bridge: the registered AI, the ear's fields, grants and what an ask GET answers.
@@ -34,7 +34,7 @@ async function fakeBridge(t, state = {}) {
 // roots come from hook.json here (no NR_HOOK_ROOT): the env knob would win over the file
 const genv = (sb, url, extra = {}) => ({NR_HOOK_STATE: sb.state, BRIDGE_URL: url, NR_HOOK_CLI: "/nonexistent", NR_HOOK_NOW: NOON, ...extra});
 function generic(sb, over = {}) { writeFileSync(path.join(sb.state, "hook.json"), JSON.stringify({profile: "generic", roots: [sb.root], ...over})); return sb; }
-const stopEv = sb => ({session_id: "sess-ai-1", cwd: sb.root + "/night-roll-guitar", hook_event_name: "Stop", stop_hook_active: false});
+const stopEv = sb => ({session_id: "sess-ai-1", cwd: sb.root + "/guitar-app", hook_event_name: "Stop", stop_hook_active: false});
 const bash = (sb, command) => fixture("pre-tool-use-bash", sb, {tool_input: {command, description: "x"}});
 const texts = r => r.out ? JSON.stringify(r.json) : "";
 
@@ -170,12 +170,31 @@ test("an unreadable hook.json makes the hook do nothing at all (never the home r
 });
 
 test("generic: apps maps a root's folders (\"*\" for the rest); default is chat", async t => {
-  const sb = generic(sandbox(), {apps: {"night-roll-guitar": "guitar"}}), b = await fakeBridge(t, {askGet: () => ({status: "allowed", decision: "allow"})});
+  const sb = generic(sandbox(), {apps: {"guitar-app": "guitar"}}), b = await fakeBridge(t, {askGet: () => ({status: "allowed", decision: "allow"})});
   await run(fixture("permission-request", sb), genv(sb, b.srv.url, {NR_ASK_WAIT: "0"}));
   assert.equal(b.srv.requests.find(r => r.path === "/v1/asks").json.app, "guitar");
   generic(sb);
   await run(fixture("permission-request", sb), genv(sb, b.srv.url, {NR_ASK_WAIT: "0"}));
   assert.equal(b.srv.requests.filter(r => r.path === "/v1/asks").pop().json.app, "chat");
+});
+
+test("a Mac's own folders, CLI and watcher come from its hook.json under either profile: apps (a /regex/ key too), cli, watch; with none of them the app is chat and the brief names the CLI and watcher beside the hook", async t => {
+  const b = await fakeBridge(t, {askGet: () => ({status: "allowed", decision: "allow"})});
+  const appOf = async (sb, dir) => { await run(fixture("permission-request", sb, {cwd: path.join(sb.root, dir)}), genv(sb, b.srv.url, {NR_ASK_WAIT: "0"})); return b.srv.requests.filter(r => r.path === "/v1/asks").pop().json.app; };
+  const TOOLS = new URL("../tools/", import.meta.url).pathname;
+  for (const profile of ["home", "generic"]) {
+    const sb = sandbox(), write = over => writeFileSync(path.join(sb.state, "hook.json"), JSON.stringify({profile, roots: [sb.root], ...over}));
+    write({apps: {"guitar-app": "guitar", "/^g[a-z]+$/": "guitar", "/(/": "broken", "tuner-app": "tuner", "*": "piano"}, cli: "/opt/x/cli.mjs", watch: "zsh /opt/x/watch.sh"});
+    assert.deepEqual([await appOf(sb, "guitar-app"), await appOf(sb, "gwt/sub"), await appOf(sb, "tuner-app"), await appOf(sb, "other")], ["guitar", "guitar", "tuner", "piano"], profile);
+    const env = genv(sb, b.srv.url); delete env.NR_HOOK_CLI;
+    const mine = (await run(fixture("session-start", sb), env)).json.hookSpecificOutput.additionalContext;
+    assert.match(mine, /Monitor\(\{command: "zsh \/opt\/x\/watch\.sh --stream"/, profile); assert.match(mine, /node \/opt\/x\/cli\.mjs --done/, profile);
+    write({});
+    assert.deepEqual([await appOf(sb, "guitar-app"), await appOf(sb, "gwt")], ["chat", "chat"], profile + ": no apps named");
+    const plain = (await run(fixture("session-start", sb), env)).json.hookSpecificOutput.additionalContext;
+    assert.ok(plain.includes('command: "' + WATCH_CMD + ' --stream"') && plain.includes("node " + TOOLS + "bridge.mjs --done"), profile + ": " + plain.slice(0, 300));
+    assert.doesNotMatch(plain, /\{\{(WATCH|CLI)\}\}/, profile);
+  }
 });
 
 test("hook-install: writes hook.json into the given state dir, keeps an existing one without --force, prints the block, never touches a settings file", () => {

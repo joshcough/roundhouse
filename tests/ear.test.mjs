@@ -7,7 +7,8 @@ import {spawnSync, spawn} from "node:child_process";
 import {readFileSync, writeFileSync, existsSync, rmSync, utimesSync} from "node:fs";
 import path from "node:path";
 import {startServer, sendJson} from "./helpers/fake-server.mjs";
-import {sandbox, fixture, run, hookEnv} from "./helpers/hook-runner.mjs";
+import {sandbox, fixture, run, hookEnv, WATCH_CMD} from "./helpers/hook-runner.mjs";
+const WATCH_RX = WATCH_CMD.replace(/[.*+?^${}()|[\]\\\/]/g, "\\$&"); // the command inside a regex
 import {formatRows, ROW_KINDS, dictatedLine, DICTATED} from "../tools/ear-core.mjs";
 import {SCRIPT, spawnWatcher, killWatcher, exited, waitFor} from "./helpers/watcher.mjs";
 import {profileFree} from "./helpers/profile-free.mjs";
@@ -41,8 +42,8 @@ test("Stop guard: an ear that has not polled for 45 s (none parked, no watcher t
   const r = await stop(sb, b);
   assert.equal(r.code, 0); assert.equal(r.json.decision, "block");
   assert.match(r.json.reason, /The ear is off/);
-  assert.ok(r.json.reason.includes(watchStart("zsh ~/work/night-roll/claude-bridge/tools/term-watch.sh")), "the one source's words: " + r.json.reason);
-  assert.match(r.json.reason, /Monitor\(\{command: "zsh ~\/work\/night-roll\/claude-bridge\/tools\/term-watch\.sh --stream"/);
+  assert.ok(r.json.reason.includes(watchStart(WATCH_CMD)), "the one source's words: " + r.json.reason);
+  assert.match(r.json.reason, new RegExp('Monitor\\(\\{command: "' + WATCH_RX + ' --stream"'));
   assert.ok(b.hits("/v1/ai-session").length >= 2, "it waited a moment for an ear started in the same turn");
   assert.equal((await stop(sb, b, {stop_hook_active: true})).json.decision, "block", "a stop the block caused is refused again: the watcher still is not alive");
   assert.equal((await stop(sb, b, {stop_hook_active: true})).json.decision, "block", "third");
@@ -69,8 +70,8 @@ test("Stop guard: a Monitor task running term-watch.sh --stream (named in its de
 
 test("Stop guard: a running term-watch.sh task, a parked poll or a live term-watch process in the lock count as the ear on; a poll a few seconds ago does NOT (the watcher may have just exited)", async t => {
   const sb = sandbox(), b = await fakeBridge(t, {ear: OFF});
-  assert.equal((await stop(sb, b, {background_tasks: [{id: "b1", type: "shell", status: "running", description: "watcher", command: "zsh ~/work/night-roll/claude-bridge/tools/term-watch.sh"}]})).out, "");
-  const done = await stop(sb, b, {background_tasks: [{id: "b1", type: "shell", status: "completed", description: "w", command: "zsh ~/work/night-roll/claude-bridge/tools/term-watch.sh"}]});
+  assert.equal((await stop(sb, b, {background_tasks: [{id: "b1", type: "shell", status: "running", description: "watcher", command: WATCH_CMD}]})).out, "");
+  const done = await stop(sb, b, {background_tasks: [{id: "b1", type: "shell", status: "completed", description: "w", command: WATCH_CMD}]});
   assert.equal(done.json.decision, "block", "a finished watcher task is not an ear");
   b.s.ear = {earAt: NOW() - 30000, earParked: false};
   assert.equal((await stop(sb, b)).json.decision, "block", "polled 30 s ago, nothing parked, no live watcher: the classic watcher exited (2026-12-15), the turn cannot end");
@@ -104,10 +105,10 @@ test("Stop guard: a classic watcher that just exited (polled seconds ago) refuse
   assert.equal(m.json.decision, "block");
   assert.ok(m.json.reason.includes("`" + monitorCall("zsh /opt/rh/tools/term-watch.sh") + "`"), m.json.reason);
   writeFileSync(path.join(sb.state, "watch-last"), `0 stream someone-else /x/tools/term-watch.sh\n`);
-  assert.ok((await stop(sb, b)).json.reason.includes(watchStart("zsh ~/work/night-roll/claude-bridge/tools/term-watch.sh")), "another session's record: the general instruction");
+  assert.ok((await stop(sb, b)).json.reason.includes(watchStart(WATCH_CMD)), "another session's record: the general instruction");
   rmSync(path.join(sb.state, "watch-last"));
   const fromTasks = await stop(sb, b, {background_tasks: [{id: "b1", type: "shell", status: "completed", command: "zsh ~/rh/tools/term-watch.sh"}]});
-  assert.match(fromTasks.json.reason, /run_in_background: true.*`zsh ~\/work\/night-roll\/claude-bridge\/tools\/term-watch\.sh`/, "no record: the mode from the session's finished task");
+  assert.match(fromTasks.json.reason, new RegExp("run_in_background: true.*`" + WATCH_RX + "`"), "no record: the mode from the session's finished task");
 });
 
 test("ear reminder: at a tool call or prompt, a watcher this session ran that ended over 30 s ago gets the exact restart, every call until it runs; never inside the grace, with ear.off, a live watcher, another session's record, a subagent or the starting call", async t => {
@@ -290,7 +291,7 @@ test("hand-over (B.2): one row bigger than the whole room is cut and marked, nev
 test("hand-over (B.2): not in the tool call that starts the watcher, and not while the bridge says the ear is live", async t => {
   const sb = sandbox(), b = await fakeBridge(t, {pending: 1, rows: [{id: 30, app: "chat", text: "hi"}]});
   writeFileSync(path.join(sb.state, "term-seen-ai"), "29");
-  const w = await run(fixture("post-tool-use", sb, {tool_name: "Bash", tool_input: {command: "zsh ~/work/night-roll/claude-bridge/tools/term-watch.sh"}}), hookEnv(sb, {BRIDGE_URL: b.srv.url}));
+  const w = await run(fixture("post-tool-use", sb, {tool_name: "Bash", tool_input: {command: WATCH_CMD}}), hookEnv(sb, {BRIDGE_URL: b.srv.url}));
   assert.equal(out(w), null); assert.equal(b.hits("/v1/terminal").length, 0);
   assert.equal(readFileSync(path.join(sb.state, "term-seen-ai"), "utf8").trim(), "29", "the watcher prints it, the cursor stays");
 });

@@ -24,17 +24,17 @@ if [ "$1" = "--uninstall" ]; then
   exit 0
 fi
 HERE="$(cd "$(dirname "$0")" && pwd)"
-# The keeper starts a full Claude session by itself (work-ready plan B4): it installs as before in the home layout
-# (night-roll-daw beside it); anywhere else only with --i-want-auto-restart AND KEEPER_REPO naming the repo it serves.
-HOME_REPO="$HOME/work/night-roll/night-roll-daw"
-if [ ! -f "$HOME_REPO/tools/claude-bridge.mjs" ] && { [ "$1" != "--i-want-auto-restart" ] || [ -z "$KEEPER_REPO" ]; }; then
-  echo "keeper install: refused. The keeper starts a full Claude session by itself whenever the AI stops listening, and this is not the home layout ($HOME_REPO/tools/claude-bridge.mjs is missing). At work, leave it off. To install it anyway: KEEPER_REPO=<the repo it serves> sh tools/keeper-install.sh --i-want-auto-restart. Nothing was installed." >&2
+# The keeper starts a full Claude session by itself (work-ready plan B4), so it installs only when asked in so many
+# words: --i-want-auto-restart AND KEEPER_REPO naming the repo it serves (which Mac that is, is not this script's to know).
+if [ "$1" != "--i-want-auto-restart" ] || [ -z "$KEEPER_REPO" ]; then
+  echo "keeper install: refused. The keeper starts a full Claude session by itself whenever the AI stops listening, so it is installed only on purpose: KEEPER_REPO=<the repo it serves> sh tools/keeper-install.sh --i-want-auto-restart. On a Mac where that is not wanted, leave it off. Nothing was installed." >&2
   exit 3
 fi
 NODE="$(command -v node)"; [ -n "$NODE" ] || { echo "keeper install: node not on PATH" >&2; exit 1; }
 CLAUDE="$(command -v claude)"; [ -n "$CLAUDE" ] || { echo "keeper install: claude not on PATH" >&2; exit 1; }
-REPO="${KEEPER_REPO:-$HOME_REPO}"
-[ -f "$REPO/tools/claude-bridge.mjs" ] || { echo "keeper install: $REPO/tools/claude-bridge.mjs missing" >&2; exit 1; }
+REPO="$KEEPER_REPO"
+# the repo's own CLI: tools/bridge.mjs, or the name it had before Roundhouse
+[ -f "$REPO/tools/bridge.mjs" ] || [ -f "$REPO/tools/claude-bridge.mjs" ] || { echo "keeper install: $REPO/tools/bridge.mjs missing" >&2; exit 1; }
 x() { printf '%s' "$1" | sed 's/&/\&amp;/g; s/</\&lt;/g'; }
 # Names from before the rename, moved once when the new one is missing and the old one is there (and said).
 if [ -f "$OLD_DEST" ] && [ ! -f "$DEST" ]; then

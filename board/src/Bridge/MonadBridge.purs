@@ -25,6 +25,7 @@ module Bridge.MonadBridge
   , reactNote
   , compactSession
   , reportWrong
+  , stopOrphan
   , phonePair
   , phoneForget
   , bridgeSettingsSave
@@ -138,6 +139,11 @@ decideCard id allow = postJson ("../v1/asks/" <> fromMaybe "" (encodeURIComponen
 -- | only ids that pass AgentsHelpers.wrongable are ever sent.
 reportWrong :: forall m. MonadBridge m => String -> m (Either ApiError Json)
 reportWrong id = postJson ("../v1/agents/" <> id <> "/wrong") (fromObject O.empty)
+
+-- | POST /v1/agents/<id>/wrong {stop: true} (to-do #832): Stop on a job the bridge flags orphaned. The bridge ends the
+-- | job's processes and closes the row; no to-do is filed, and any other row is refused (409).
+stopOrphan :: forall m. MonadBridge m => String -> m (Either ApiError Json)
+stopOrphan id = postJson ("../v1/agents/" <> id <> "/wrong") (fromObject (O.fromFoldable [ Tuple "stop" (fromBoolean true) ]))
 
 -- | POST /v1/inbox/react {note, emoji} (#2002): his tapback on a note in the board's thread; "" takes it off. Roundhouse's
 -- | call; the bridge reads only these two fields and keeps it to the board's own conversation.

@@ -21,6 +21,7 @@ module Component.AgentsHelpers
   , jobFailLine
   , workRows
   , wrongable
+  , stoppable
   , WorkView
   , kinds
   , kindOf
@@ -345,9 +346,13 @@ isJob a = a.worker /= "agent"
 
 -- | A Job or Workflow row's short status, on its one line: "running · 4m" (elapsed; a Service: "running · up 1h 10m"),
 -- | else "done", "failed" or "stopped" with its exit code when it has one ("failed · exit 3"). A job at work that
--- | prints nothing (to-do #750: the bridge serves its `quietSince`): "running · quiet 28m".
+-- | prints nothing (to-do #750: the bridge serves its `quietSince`): "running · quiet 28m". A job queued on a lock
+-- | (to-do #832: the bridge serves `lock`): "waiting for test slot · held by <label> · 20m"; a wait loop that can never
+-- | end: "orphaned · 6h".
 jobStatus :: Number -> Agent -> String
 jobStatus now a
+  | a.show.group == "working", Just l <- a.lock = "waiting for " <> l.name <> " · held by " <> l.by <> " · " <> span (now - l.since)
+  | a.show.kind == "orphaned" = "orphaned · " <> span (now - a.startedAt)
   | a.show.group == "working", Just q <- a.quietSince = "running · quiet " <> span (now - q)
   | a.show.group /= "finished" = "running · " <> (if a.worker == "service" then "up " else "") <> span (now - a.startedAt) <> (if a.show.kind == "long" then " · may be stuck" else if a.show.kind == "stalled" then " · stuck" else "")
   | otherwise = word <> maybe "" (\e -> " · exit " <> show e) a.exit <> maybe "" (\w -> " · " <> w) a.ended <> maybe "" (\r -> " · ran " <> r) (times 0.0 now a).ran
@@ -366,6 +371,7 @@ jobFailLine a = if a.show.kind == "failed" then filter (_ /= "") a.tail # last e
 icon :: String -> String
 icon = case _ of
   "stalled" -> "⏳"
+  "orphaned" -> "⚠"
   "card" -> "✋"
   "prompt" -> "⌨︎"
   "refused" -> "⊘"
@@ -486,6 +492,11 @@ webUrl u = case stripPrefix (Pattern "https://") u <|> stripPrefix (Pattern "htt
 
 -- | "This is wrong" (docs/plans/2026-12-11-work-reconcile.md) only on a row whose id the bridge's route takes as it is:
 -- | 1 to 64 of [A-Za-z0-9_.:-], never "." or ".." (a dot segment would leave the path).
+-- | Stop (to-do #832): only a job the bridge flags orphaned (a wait loop on the empty output of a task that ended), and
+-- | only on an id the route takes. The bridge checks again (409 for any other row).
+stoppable :: Agent -> Boolean
+stoppable a = a.show.kind == "orphaned" && wrongable a
+
 wrongable :: Agent -> Boolean
 wrongable a = n >= 1 && n <= 64 && a.id /= "." && a.id /= ".." && not (any (not <<< ok) cs)
   where

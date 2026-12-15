@@ -34,7 +34,7 @@ watchers st = fromMaybe [] $ decodeWatchers <$> parse ("""{"watchers": [{"id": "
 
 props :: String -> Maybe AgentCounts -> AgentsPanel.Props
 props tab cs =
-  { refs: refCtx false [] false [], agents: [], work, tab, finished: Just 1627, counts: cs, olderMore: false, now: 0.0, tz: 0.0, filter: "", search: "", cursor: Nothing, flash: Nothing, loaded: true, open: [], images: M.empty, zoomed: [], changes: [], todos: [], wrongAsk: Nothing, wrongSending: [], wrongNote: Nothing }
+  { refs: refCtx false [] false [], agents: [], work, tab, finished: Just 1627, counts: cs, olderMore: false, now: 0.0, tz: 0.0, filter: "", search: "", cursor: Nothing, flash: Nothing, loaded: true, open: [], images: M.empty, zoomed: [], changes: [], todos: [], wrongAsk: Nothing, stopAsk: Nothing, wrongSending: [], wrongNote: Nothing }
 
 spec :: Spec Unit
 spec = describe "the Work tab's counts" do

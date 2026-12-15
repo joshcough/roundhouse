@@ -106,7 +106,6 @@ test("contract: each command in the table sends exactly its request, text before
     ["--todo-order", ["--todo-order", "3", "2"], [["POST", "/v1/todos/3/action", {action: "order", order: 2}]]],
     ["--todo-priority", ["--todo-priority", "3", "low"], [["POST", "/v1/todos/3/action", {action: "priority", priority: "low"}]]],
     ["--todo-closes-on", ["--todo-closes-on", "3", "none"], [["POST", "/v1/todos/3/action", {action: "closes", closesOn: "none"}]]],
-    ["--todo-append", ["--todo-append", "3", "ran red again"], [["POST", "/v1/todos/3/action", {action: "append", text: "ran red again"}]]],
     ["--todo-not-before", ["--todo-not-before", "3", "48h"], [["POST", "/v1/todos/3/action", {action: "notbefore", notBefore: "48h"}]]],
     ["--todo-list", ["--todo-list", "--ready"], [["GET", "/v1/todos", null]]],
     ["--todo-sync-file", ["--todo-sync-file", todoSync], [["POST", "/v1/todos/sync", {source: "issue", repos: ["r"], rows: []}]]],

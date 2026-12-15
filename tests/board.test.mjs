@@ -35,7 +35,9 @@ function raw(port, method, p, headers, body) {
   return new Promise((resolve, reject) => {
     const data = body == null ? null : typeof body === "string" || Buffer.isBuffer(body) ? body : JSON.stringify(body);
     const h = {host: "127.0.0.1:" + port, ...(headers || {})};
-    const r = http.request({host: "127.0.0.1", port, method, path: p, headers: {...h, ...(data != null ? {"content-length": Buffer.byteLength(data)} : {})}}, res => {
+    // agent: false: a fresh connection each time. The global agent keeps sockets alive, and a test that blocks in spawnSync
+    // past the bridge's keep-alive timeout would reuse a socket the bridge already closed (read ECONNRESET under load).
+    const r = http.request({host: "127.0.0.1", port, method, path: p, agent: false, headers: {...h, ...(data != null ? {"content-length": Buffer.byteLength(data)} : {})}}, res => {
       let text = ""; res.setEncoding("utf8"); res.on("data", d => { text += d; }); res.on("end", () => resolve({status: res.statusCode, headers: res.headers, text}));
     });
     r.on("error", reject); if (data != null) r.write(data); r.end();

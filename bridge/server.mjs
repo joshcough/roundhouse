@@ -23,7 +23,8 @@
 //   node bridge/server.mjs --repo DIR --host 0.0.0.0      # listen beyond this machine (put TLS in front: Tailscale Serve, Caddy…)
 //
 // Flags (env in brackets): --port N [BRIDGE_PORT; the client commands ask tools/bridge-target.mjs] · --host H
-// [BRIDGE_HOST, 127.0.0.1] · --token T [BRIDGE_TOKEN] · --upstream name=url
+// [BRIDGE_HOST, 127.0.0.1] · --token T [BRIDGE_TOKEN; BRIDGE_TOKEN_SCOPE=remote asks it only of other machines,
+// not of a process on this Mac; /health tells another machine only {ok}] · --upstream name=url
 // (repeatable) [BRIDGE_UPSTREAMS, comma-separated name=url] · --no-claude ·
 // --claude read|full|off [BRIDGE_CLAUDE, read; off/no/none/0/false and any
 // value it does not understand mean off, with a banner line] · --model M [BRIDGE_MODEL, opus:
@@ -1179,6 +1180,7 @@ function parseOpts(argv, profile) {
   const PORT = +(flag(argv, "--port", process.env.BRIDGE_PORT || LEGACY_PORT)); // the server itself: the launch agent names its port; LEGACY_PORT keeps the default profile's old start line working
   const HOST = flag(argv, "--host", process.env.BRIDGE_HOST || "127.0.0.1");
   const TOKEN = flag(argv, "--token", process.env.BRIDGE_TOKEN || "");
+  const TOKEN_SCOPE = String(process.env.BRIDGE_TOKEN_SCOPE || "").trim().toLowerCase() === "remote" ? "remote" : "all"; // a typo never drops the token
   const repoFlag = flag(argv, "--repo", profile.repo);
   if (!repoFlag) { console.error("bridge: --repo is required (pass --repo, or have the profile set one)"); process.exit(2); }
   const REPO = path.resolve(repoFlag);
@@ -1238,7 +1240,7 @@ function parseOpts(argv, profile) {
   // ...and on, whatever the profile, when the app works through the relay (to-do #402): a Mac that sleeps while he is
   // out cannot answer from any network. An explicit off (flag, env, profile) still wins.
   const AWAKE = awakeRaw === "on" ? "on" : awakeRaw ? "off" : (hookProfile === "home" || (PHONE_RELAY && PHONE_RELAY_BOARD)) && process.platform === "darwin" ? "on" : "off";
-  return {SETTING_FLAGS: flagValues(argv), PHONE_RELAY, PHONE_RELAY_URL, PHONE_RELAY_BOARD, PORT, HOST, TOKEN, REPO, JOBS_DIR, KEEP_MS, STATE_DIR, CLAUDE_MODE, CLAUDE_BIN, CLAUDE_DEFAULT_MODEL, COMPACT_AT, upstreams, WEB, WEB_NOTE, HOSTS, CLAUDE_NOTE, BOARD, BOARD_NOTE, AWAKE, MAC_CONFIRM, MAC_NOTIFY, ROTATE_BOARD_KEY};
+  return {SETTING_FLAGS: flagValues(argv), PHONE_RELAY, PHONE_RELAY_URL, PHONE_RELAY_BOARD, PORT, HOST, TOKEN, TOKEN_SCOPE, REPO, JOBS_DIR, KEEP_MS, STATE_DIR, CLAUDE_MODE, CLAUDE_BIN, CLAUDE_DEFAULT_MODEL, COMPACT_AT, upstreams, WEB, WEB_NOTE, HOSTS, CLAUDE_NOTE, BOARD, BOARD_NOTE, AWAKE, MAC_CONFIRM, MAC_NOTIFY, ROTATE_BOARD_KEY};
 }
 
 // startBridge(opts, profile): builds and starts the HTTP server. Returns
@@ -1246,7 +1248,7 @@ function parseOpts(argv, profile) {
 // know when it's up can watch its own "listening" event, or just read the
 // console banner the way the CLI's callers always have).
 export function startBridge(opts, profile) {
-const {PORT, HOST, TOKEN, REPO, JOBS_DIR, KEEP_MS, STATE_DIR, CLAUDE_MODE, CLAUDE_BIN, CLAUDE_DEFAULT_MODEL, COMPACT_AT, upstreams} = opts;
+const {PORT, HOST, TOKEN, TOKEN_SCOPE, REPO, JOBS_DIR, KEEP_MS, STATE_DIR, CLAUDE_MODE, CLAUDE_BIN, CLAUDE_DEFAULT_MODEL, COMPACT_AT, upstreams} = opts;
 const CLAUDE_NOTE = opts.CLAUDE_NOTE || "";
 const WEB = opts.WEB === "none" ? "none" : "open", WEB_NOTE = opts.WEB_NOTE || "", HOSTS = opts.HOSTS || []; // a caller that builds its own opts keeps today's open bridge
 // The web board: the key is kept in <state-dir>/board-key (0600) and reused at every start, so an open board reconnects
@@ -3499,7 +3501,14 @@ function refusedLog(text) {
   if (now - r.at < 60000) { r.more++; return; }
   console.log(text + (r.more ? ` (and ${r.more} more like it in the last minute)` : "")); r.at = now; r.more = 0;
 }
-function authorized(req) { if (!TOKEN) return true; const h = String(req.headers.authorization || ""); return h === "Bearer " + TOKEN; }
+// BRIDGE_TOKEN_SCOPE=remote (to-do #587): the token is asked only of other machines (a phone on the home Wi-Fi with
+// --host 0.0.0.0); a process on this Mac that is not a web page passes without it, so the hook, CLI, watcher and the Mac
+// board need no copy. Anything else (unset, a typo) is "all": every caller needs it, as always (a Mac other people log in to).
+function authorized(req) {
+  if (!TOKEN) return true;
+  if (TOKEN_SCOPE === "remote" && fromThisMac(req) && !pageError(req)) return true;
+  const h = String(req.headers.authorization || ""); return h === "Bearer " + TOKEN;
+}
 
 // The browser lock (--web none): [status, message] for a request a web page could have made, or null. A page cannot
 // leave out Origin on a cross-site POST or Sec-Fetch-Site on any fetch, and cannot send its own Host: a page that
@@ -3650,6 +3659,7 @@ const server = http.createServer(async (req, res) => {
   if (WEB === "none" && !req.board) { const why = webPageError(req); if (why) { refusedLog(`web request refused (${why[0]}): ${req.method} ${String(req.url).slice(0, 80)}: ${why[1]}`); return json(res, why[0], {error: {message: why[1]}}); } }
   const url = new URL(req.url, "http://x");
   if (req.method === "OPTIONS") { cors(res); res.writeHead(204); return res.end(); }
+  if (url.pathname === "/health" && !fromThisMac(req)) return json(res, 200, {ok: true}); // another machine (the LAN, a proxy) learns only that it is up, never the commit, branch or watcher (to-do #587)
   if (url.pathname === "/health") return json(res, 200, {ok: true, commit: RUN_COMMIT, branch: RUN_BRANCH, startedAt: STARTED_AT, watcher: watcherInfo()}); // watcher (to-do #277): is the AI's ear alive, and since when // what code is running (audit D1): update-bridges compares commit with the checkout's HEAD
   // an optional extra static-file mount for an app-specific tool, entirely
   // configured via profile.shapes — omit it to disable this route.
@@ -4506,7 +4516,7 @@ const server = http.createServer(async (req, res) => {
     return json(res, 200, usageRead(USAGE_FILE));
   }
   if (url.pathname === "/v1/doctor" && req.method === "GET") { // tools/bridge-doctor.mjs (work-ready plan B5): how this bridge was started; nothing secret
-    return json(res, 200, {host: HOST, port: PORT, claude: CLAUDE_MODE, web: WEB, decisions: DECIDE_ADDR ? "tailnet" : "off", approvals: approvalsSetting(), ...(MAC_CONFIRM ? {macConfirm: true} : {}), token: !!TOKEN, push: !!apns.configured(), board: BOARD_ON, ...(MAC_NOTIFY && notifierChoice() === "osascript" ? {notifyClick: NOTIFY_CLICK_WARNING} : {}), ...(PEER_HEADER ? {testsPeerHeader: true} : {})});
+    return json(res, 200, {host: HOST, port: PORT, claude: CLAUDE_MODE, web: WEB, decisions: DECIDE_ADDR ? "tailnet" : "off", approvals: approvalsSetting(), ...(MAC_CONFIRM ? {macConfirm: true} : {}), token: !!TOKEN, ...(TOKEN && TOKEN_SCOPE === "remote" ? {tokenScope: "remote"} : {}), push: !!apns.configured(), board: BOARD_ON, ...(MAC_NOTIFY && notifierChoice() === "osascript" ? {notifyClick: NOTIFY_CLICK_WARNING} : {}), ...(PEER_HEADER ? {testsPeerHeader: true} : {})});
   }
   if (url.pathname === "/v1/status") { // "what Claude Code is doing" — GET for a client's poll, POST from --status or a session announcing a step
     if (req.method === "GET") {
@@ -4757,7 +4767,7 @@ if (PEER_HEADER) console.error(`WARNING: BRIDGE_TESTS_PEER_HEADER=${PEER_HEADER}
 server.listen(PORT, HOST, async () => {
   todosStartupSweep();
   const {models} = await listModels();
-  console.log(`${profile.label || "roundhouse"}: http://${HOST}:${PORT}` + (TOKEN ? " (token required)" : "") +
+  console.log(`${profile.label || "roundhouse"}: http://${HOST}:${PORT}` + (TOKEN ? (TOKEN_SCOPE === "remote" ? " (token required from other machines)" : " (token required)") : "") +
     `\n  web pages:   ${WEB === "open" ? "allowed (any origin)" : "refused" + (WEB_NOTE ? " (did not understand --web/BRIDGE_WEB " + WEB_NOTE.slice(0, 40) + ")" : "")}` +
     (PEER_HEADER ? `\n  WARNING:     BRIDGE_TESTS_PEER_HEADER is set (${PEER_HEADER}): callers can claim any address. Tests only.` : "") +
     `\n  board:       ${BOARD_ON ? `http://${HOST === "0.0.0.0" || HOST === "::" ? "127.0.0.1" : HOST}:${PORT}/board/ (this Mac only; chat app ${BOARD_APP}; key ${BOARD_KEY_AT.how}${BOARD_KEY_AT.note ? ": " + BOARD_KEY_AT.note : ""})` : "off" + (BOARD_NOTE ? " (" + BOARD_NOTE + ")" : "")}` +

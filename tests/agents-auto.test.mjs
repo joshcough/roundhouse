@@ -38,7 +38,7 @@ test("auto 2: two spawns of one type, starts in the other order: launched correc
   const b = box();
   agentsAuto(b, spawnEv("tu1", "one"), T); agentsAuto(b, spawnEv("tu2", "two"), T + 1);
   agentsAuto(b, startEv("a2"), T + 10); agentsAuto(b, startEv("a1"), T + 11);
-  assert.deepEqual([find(b, "a2").label, find(b, "a1").label], ["one", "two"], "the guess");
+  assert.deepEqual([find(b, "a2").label, find(b, "a1").label], ["one", "one"], "the guess: the oldest note, for the screen only, and it stays free (to-do #737)");
   agentsAuto(b, {event: "launched", toolUseId: "tu1", agentId: "a1", status: "async_launched"}, T + 20);
   agentsAuto(b, {event: "launched", toolUseId: "tu2", agentId: "a2", status: "async_launched"}, T + 21);
   assert.deepEqual([find(b, "a1").label, find(b, "a2").label], ["one", "two"], "corrected");

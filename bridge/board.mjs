@@ -13,7 +13,6 @@ import nodeFs from "node:fs";
 import nodePath from "node:path";
 import {DEFAULT_APP, currentApp} from "../tools/apps.mjs";
 import {shownText, replyWho} from "./served.mjs";
-import {WATCHER_TABLE} from "./watchers.mjs";
 // A quote as served: `who` filled for one stored before the bridge named it (to-do #195: the clients name none themselves).
 export const servedQuote = q => q && typeof q === "object" && !q.who ? {...q, who: replyWho(q)} : q;
 
@@ -155,9 +154,8 @@ export const boardSessionRouteOk = (method, pathname) => BOARD_SESSION_ROUTES.ha
 // (the app sends them through the relay signed with Face ID, never as a board call); reading them is on both lists.
 export const BOARD_ADMIN_ROUTES = new Set(["POST /v1/bridge/settings", "POST /v1/bridge/restart"]);
 // Watchers (bridge/watchers.mjs, to-do #483): turning one on or off, its settings and Run now are the Mac's keyed board's
-// only (the app's board shows them read-only). The id is one of the bridge's own watchers: made from WATCHER_TABLE, so a new
-// watcher's switch works on the board without a second list (worktrees was missing from a hand-written one).
-export const BOARD_ADMIN_ID_ROUTES = [["POST", new RegExp("^/v1/watchers/(" + WATCHER_TABLE.map(w => w.id).join("|") + ")(/run)?$")]];
+// only (the app's board shows them read-only). The id is one of the bridge's own watchers.
+export const BOARD_ADMIN_ID_ROUTES = [["POST", /^\/v1\/watchers\/(ci|issues)(\/run)?$/]];
 export const boardRouteOk = (method, pathname) => BOARD_ROUTES.has(String(method) + " " + String(pathname)) || BOARD_PHONE_ROUTES.has(String(method) + " " + String(pathname)) || BOARD_ADMIN_ROUTES.has(String(method) + " " + String(pathname)) ||
   [...BOARD_ID_ROUTES, ...BOARD_ADMIN_ID_ROUTES].some(([m, re]) => m === String(method) && re.test(String(pathname)));
 

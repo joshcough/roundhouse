@@ -8,11 +8,6 @@ module Bridge.Types.Watcher
   , WatchersPage
   , CiSettings
   , IssuesSettings
-  , MinutesSettings
-  , RelaySettings
-  , DiskSettings
-  , WorktreesSettings
-  , ChangesSettings
   , GhLine
   , decodeWatcher
   , decodeWatchers
@@ -36,8 +31,6 @@ type Watcher =
   , byBridge :: Boolean -- one of the bridge's own watchers (Settings > Watchers turns it on)
   , on :: Boolean
   , everySec :: Number
-  , note :: Maybe String -- a row watcher's last word ("not available for <owner>: ...", "40 GB free (20%)")
-  , open :: Int -- the rows it has open now (a row watcher)
   }
 
 decodeWatcher :: Json -> Maybe Watcher
@@ -56,8 +49,6 @@ decodeWatcher j = do
     , byBridge: by
     , on: boolOr true o "on"
     , everySec: maybe 300.0 identity (num o "everySec")
-    , note: str o "note"
-    , open: maybe 0 identity (int o "open")
     }
 
 -- | The page's watchers, as served; an entry that does not decode is left out.
@@ -83,23 +74,6 @@ type IssuesSettings =
   , jira :: Boolean
   }
 
--- | The row watchers (to-do #485). threshold: a percent; watched: the owners the minutes watcher asks about (its own,
--- | else the CI watcher's).
-type MinutesSettings = { on :: Boolean, everySec :: Number, threshold :: Number, owners :: Array String, watched :: Array String }
-
-type RelaySettings = { on :: Boolean, everySec :: Number, threshold :: Number }
-
-type DiskSettings = { on :: Boolean, everySec :: Number, minFreePct :: Number, minFreeGB :: Number }
-
--- | Worktree cleanup (to-do #501): dryRun decides and reports only; stuckDays before a kept merged worktree is a row;
--- | repos and roots: the folders it looks in beyond the live merger's registry.
-type WorktreesSettings = { on :: Boolean, everySec :: Number, dryRun :: Boolean, stuckDays :: Number, minIdleHours :: Number, repos :: Array String, roots :: Array String }
-
--- | The Changes watcher (to-do #510): the Changes panel's poll, run by the bridge. forge: github | gitlab; review: the
--- | review-requested list on; recentDays: yours merged or closed lately (0 = off); watch: repos whose open changes are all
--- | listed; gitlabHost: a self-managed GitLab ("" = glab's default).
-type ChangesSettings = { on :: Boolean, everySec :: Number, forge :: String, review :: Boolean, recentDays :: Number, watch :: Array String, gitlabHost :: String }
-
 -- | Who `gh` is signed in as and the owners that login can see; or why it cannot be asked.
 type GhLine = { login :: Maybe String, owners :: Array String, error :: Maybe String }
 
@@ -108,11 +82,6 @@ type WatchersPage =
   { watchers :: Array Watcher
   , ci :: Maybe CiSettings
   , issues :: Maybe IssuesSettings
-  , minutes :: Maybe MinutesSettings
-  , relay :: Maybe RelaySettings
-  , disk :: Maybe DiskSettings
-  , worktrees :: Maybe WorktreesSettings
-  , changes :: Maybe ChangesSettings
   , gh :: Maybe GhLine
   , editable :: Boolean
   , bad :: Maybe String
@@ -132,12 +101,5 @@ decodeWatchersPage j = do
         n k = maybe 0 identity (src >>= \x -> int x k)
       in
         { on: boolOr false c "on", everySec: every c, github: n "github", gitlab: n "gitlab", plans: n "plans", jira: maybe false (\x -> boolOr false x "jira") src }
-    part k = settings >>= \s -> field s k >>= obj
-    numOr d c k = maybe d identity (num c k)
-    minutes = part "minutes" <#> \c -> { on: boolOr false c "on", everySec: every c, threshold: numOr 80.0 c "threshold", owners: strs c "owners", watched: strs c "watched" }
-    relay = part "relay" <#> \c -> { on: boolOr false c "on", everySec: every c, threshold: numOr 80.0 c "threshold" }
-    disk = part "disk" <#> \c -> { on: boolOr false c "on", everySec: every c, minFreePct: numOr 10.0 c "minFreePct", minFreeGB: numOr 20.0 c "minFreeGB" }
-    worktrees = part "worktrees" <#> \c -> { on: boolOr false c "on", everySec: every c, dryRun: boolOr false c "dryRun", stuckDays: numOr 7.0 c "stuckDays", minIdleHours: numOr 2.0 c "minIdleHours", repos: strs c "repos", roots: strs c "roots" }
-    changes = part "changes" <#> \c -> { on: boolOr false c "on", everySec: every c, forge: strOr "github" c "forge", review: boolOr true c "review", recentDays: numOr 14.0 c "recentDays", watch: strs c "watch", gitlabHost: strOr "" c "gitlabHost" }
     gh = field o "gh" >>= obj <#> \g -> { login: str g "login", owners: strs g "owners", error: str g "error" }
-  pure { watchers: mapMaybe decodeWatcher (arr o "watchers"), ci, issues, minutes, relay, disk, worktrees, changes, gh, editable: boolOr false o "editable", bad: str o "bad" }
+  pure { watchers: mapMaybe decodeWatcher (arr o "watchers"), ci, issues, gh, editable: boolOr false o "editable", bad: str o "bad" }

@@ -3092,51 +3092,6 @@
      "on": false
     },
     {
-     "id": "changes",
-     "label": "Changes",
-     "everySec": 300,
-     "nextAt": 1800000000000,
-     "state": "off",
-     "by": "bridge",
-     "on": false
-    },
-    {
-     "id": "minutes",
-     "label": "Actions minutes",
-     "everySec": 3600,
-     "nextAt": 1800000000000,
-     "state": "new",
-     "by": "bridge",
-     "on": true
-    },
-    {
-     "id": "relay",
-     "label": "Relay usage",
-     "everySec": 900,
-     "nextAt": 1800000000000,
-     "state": "off",
-     "by": "bridge",
-     "on": false
-    },
-    {
-     "id": "disk",
-     "label": "Disk space",
-     "everySec": 900,
-     "nextAt": 1800000000000,
-     "state": "new",
-     "by": "bridge",
-     "on": true
-    },
-    {
-     "id": "worktrees",
-     "label": "Worktree cleanup",
-     "everySec": 3600,
-     "nextAt": 1800000000000,
-     "state": "new",
-     "by": "bridge",
-     "on": true
-    },
-    {
      "id": "live-merge",
      "label": "Live merger",
      "at": 1799999880000,
@@ -3165,31 +3120,6 @@
    {
     "id": "issues",
     "tone": "off",
-    "error": null
-   },
-   {
-    "id": "changes",
-    "tone": "off",
-    "error": null
-   },
-   {
-    "id": "minutes",
-    "tone": "new",
-    "error": null
-   },
-   {
-    "id": "relay",
-    "tone": "off",
-    "error": null
-   },
-   {
-    "id": "disk",
-    "tone": "new",
-    "error": null
-   },
-   {
-    "id": "worktrees",
-    "tone": "new",
     "error": null
    },
    {

@@ -1,8 +1,7 @@
 #!/usr/bin/env node
-// changes-poll.example.mjs: the poll for the bridge's Changes panel (Roundhouse docs/plans/2026-12-09-changes-panel.md).
-// Plain Node, no packages, no AI: it costs no tokens. On GitHub and GitLab the bridge runs it itself: the Changes watcher
-// (board: Settings > Watchers; tools/watch-changes.mjs runs one round of this file, unchanged). Only for another forge,
-// copy it somewhere of your own, edit the places marked EDIT, and name it in ~/.claude/coordinator.md:
+// changes-poll.example.mjs: the coordinator's poll for the bridge's Changes panel (Roundhouse
+// docs/plans/2026-12-09-changes-panel.md). Plain Node, no packages, no AI: it costs no tokens. Copy it somewhere of your
+// own, edit the two places marked EDIT, and name it in ~/.claude/coordinator.md:
 //
 //   ## Changes
 //   poll: node ~/bin/changes-poll.mjs --bridge "node <path to the bridge>/tools/bridge.mjs"
@@ -40,10 +39,6 @@
 //      request); watched repos' open rows go after, as many as there is room for (the rest are left out, not an error).
 //   5. sleeps 5 minutes while any change is draft or open, 15 when nothing changed in the last hour. Taking a filter away
 //      in Settings brings its changes back on the next round (15 minutes at most).
-// While the bridge runs the Changes watcher (its --change-filters answer says bridgeRuns), a copy started by hand or by
-// an old launch agent skips each round and says so once: one poll per bridge.
-// --cache <file>: the lookups' answers kept between runs (the watcher's --once rounds), so a change is looked up again only
-// when its updatedAt moves; mode 600, the rows of the changes listed in the last round only.
 // Silent on success. A failed round writes nothing (the panel's "checked ... ago" turns orange by itself) and the next one
 // waits longer: 5, 10, 20, then 30 minutes at most, back to the normal wait after a round that works. After 6 failures in
 // a row it prints one line and exits 1, the only time the coordinator hears from it.
@@ -87,8 +82,6 @@ const opt = name => { const i = argv.lastIndexOf(name); return i >= 0 ? argv[i +
 const BRIDGE = (opt("--bridge") || "").trim();
 const ONCE = argv.includes("--once");
 const ROUNDS = Math.max(0, Math.floor(+opt("--rounds") || 0));
-const CACHE = (opt("--cache") || "").trim();
-const BY_BRIDGE = process.env.WATCHER_BY_BRIDGE === "1"; // the bridge's own Changes watcher runs this round
 if (!BRIDGE) { console.error("changes-poll: --bridge \"<bridge command>\" is required"); process.exit(2); }
 
 // ---------------------------------------------------------------- EDIT 1: your forge's CLI
@@ -275,7 +268,7 @@ function changeFilterMatch(row, filters, now = Date.now()) {
 }
 // ---- end match rule
 // This round's filters from the bridge, or null (a bridge too old to know --change-filters, or no answer): filter nothing.
-let FILTERS = null, BRIDGE_RUNS = false, saidAside = false;
+let FILTERS = null;
 const filteredOut = new Map(); // id -> "repo" | "age": the items the filters dropped this round
 function readFilters() {
   // --change-list rides along: a bridge from before the filters does not know --change-filters, and would answer it by
@@ -285,7 +278,6 @@ function readFilters() {
   if (r.status !== 0) return null;
   try {
     const j = JSON.parse(r.stdout);
-    BRIDGE_RUNS = !!(j && j.bridgeRuns === true);
     if (!j || typeof j !== "object" || !Array.isArray(j.ignoreRepos)) return null;
     return {ignoreRepos: j.ignoreRepos.map(String), maxAgeDays: Math.max(0, +j.maxAgeDays || 0), held: new Set(Array.isArray(j.held) ? j.held.map(String) : [])};
   } catch (err) { return null; }
@@ -325,14 +317,7 @@ function watchedRepos() {
 }
 const WATCH = watchedRepos();
 const isLink = u => typeof u === "string" && /^https?:\/\/\S+$/.test(u); // a lookup's one argument: a link, never an option ("-...")
-const enriched = new Map(); // id -> {at: updatedAt, detail} or {at, row} (from --cache): the lookup answer for a search item, reused until it changes
-const cacheOut = new Map(); // id -> {at, row}: what --cache keeps of this round
-if (CACHE) { try { const j = JSON.parse(fs.readFileSync(home(CACHE), "utf8")); for (const [id, v] of Object.entries(j && j.rows || {})) if (v && typeof v.at === "string" && v.row && typeof v.row === "object") enriched.set(id, {at: v.at, row: v.row}); } catch (err) { /* none yet */ } }
-function cacheSave() {
-  if (!CACHE) return;
-  const f = home(CACHE), tmp = f + ".tmp";
-  try { fs.writeFileSync(tmp, JSON.stringify({rows: Object.fromEntries(cacheOut)}), {mode: 0o600}); fs.renameSync(tmp, f); } catch (err) { /* kept nothing: the next run looks up again */ }
-}
+const enriched = new Map(); // id -> {at: updatedAt, detail} the lookup answer for a search item, reused until it changes
 const ENRICH_CAP = 40;
 const LOOKUP_FAILS_MAX = 3; // lookups that fail in one round before the rest wait for the next (a rate limit: stop asking)
 const BATCH = 100; // the bridge takes 100 rows a request and holds 100 draft or open rows
@@ -390,14 +375,8 @@ function listAll() {
 }
 
 function round() {
-  FILTERS = readFilters(); filteredOut.clear();
-  if (BRIDGE_RUNS && !BY_BRIDGE) { // one poll per bridge: the bridge's Changes watcher does this now
-    if (!saidAside) console.log("changes-poll: the bridge runs the Changes watcher now (Settings > Watchers); round skipped, this copy can be stopped");
-    saidAside = true;
-    return false;
-  }
   if (!seeded) seed();
-  cacheOut.clear();
+  FILTERS = readFilters(); filteredOut.clear();
   const items = listAll();
   let looked = 0, lookFails = 0;
   const byId = new Map(); // one row per id: the first list that named it wins (mine, then review, then watch)
@@ -409,14 +388,13 @@ function round() {
       // not (the usual) is looked up, which also brings the discussions (open comments) and the approvals
       if ((GL ? x.statusCheckRollup !== undefined : x.headRefName) || !isLink(x.url)) return toRow(x);
       const c = enriched.get(id);
-      const kept = r => { if (typeof x.updatedAt === "string") cacheOut.set(id, {at: x.updatedAt, row: r}); return r; };
-      if (c && c.at === x.updatedAt) return kept(c.detail ? toRow({...x, ...c.detail, repository: x.repository}) : {...c.row});
+      if (c && c.at === x.updatedAt) return toRow({...x, ...c.detail, repository: x.repository});
       if (looked >= ENRICH_CAP || lookFails >= LOOKUP_FAILS_MAX) return toRow(x);
       looked++;
       try {
         const detail = lookupItem(x);
         enriched.set(id, {at: x.updatedAt, detail});
-        return kept(toRow({...x, ...detail, repository: x.repository}));
+        return toRow({...x, ...detail, repository: x.repository});
       } catch (err) { lookFails++; return toRow(x); } // branches and pipeline stay empty until next round
     })();
     if (row && row.id && row.title && row.state) byId.set(id, {...row, id, role});
@@ -457,7 +435,6 @@ function round() {
   const known = watched.filter(r => seenOpen.has(r.id)), fresh = watched.filter(r => !seenOpen.has(r.id)); // seenOpen: the open rows the bridge holds
   const second = [...known, ...fresh.slice(0, Math.max(0, BATCH - seenOpen.size))].slice(0, BATCH);
   if (second.length) try { sync(second); } catch (err) { /* no room at the bridge: his own rows are in */ }
-  cacheSave();
   const sig = JSON.stringify(rows);
   if (sig !== lastSig) { lastSig = sig; lastChange = Date.now(); }
   return rows.some(r => r.state === "draft" || r.state === "open");
@@ -471,8 +448,7 @@ for (let n = 1; ; n++) {
   try { open = round(); fails = 0; }
   catch (err) {
     fails++;
-    if (ONCE) { console.error(`changes-poll: ${err.message}`); process.exit(1); } // one round: its reason is the line (the Watchers line shows it)
-    if (fails >= 6) { console.error(`changes-poll: ${fails} failed rounds in a row, stopping: ${err.message}`); process.exit(1); }
+    if (ONCE || fails >= 6) { console.error(`changes-poll: ${fails} failed round${fails > 1 ? "s" : ""} in a row, stopping: ${err.message}`); process.exit(1); }
   }
   if (ONCE || (ROUNDS && n >= ROUNDS)) process.exit(0);
   const mins = waitMinutes(fails, open, Date.now() - lastChange > 3600 * 1000);

@@ -32,8 +32,6 @@ module Component.AgentsHelpers
   , hiddenRows
   , kindCount
   , toggleKind
-  , pillKinds
-  , migrateWatchersFold
   , parseKinds
   , showKinds
   , parseHidden
@@ -88,11 +86,6 @@ type WorkView = { kindsOff :: Array String, hidden :: Array String, reveal :: Bo
 kinds :: Array String
 kinds = [ "agent", "job", "service" ]
 
--- | The Work bar's pills, in order: the row kinds, then Watchers (msg #681: the scheduled jobs, toggled and kept in
--- | board.workKindsOff like the rest; no Work row is ever of this kind).
-pillKinds :: Array String
-pillKinds = kinds <> [ "watcher" ]
-
 kindOf :: Agent -> String
 kindOf a = if a.worker == "workflow" then "job" else a.worker
 
@@ -100,7 +93,6 @@ kindName :: String -> String
 kindName = case _ of
   "job" -> "Jobs"
   "service" -> "Services"
-  "watcher" -> "Watchers"
   _ -> "Agents"
 
 -- | A hide rule's key: the label lowercased and trimmed, every run of digits one "#" ("Waiting 30 s" hides
@@ -153,19 +145,15 @@ toggleKind k off =
   let
     next = if elem k off then filter (_ /= k) off else nub (off <> [ k ])
   in
-    if all (\x -> elem x next) pillKinds then [] else filter (\x -> elem x next) pillKinds
+    if all (\x -> elem x next) kinds then [] else filter (\x -> elem x next) kinds
 
--- | board.workKindsOff: a comma list of the pills turned off; unknown words dropped, all four read as none.
+-- | board.workKindsOff: a comma list of the kinds turned off; unknown words dropped, all three read as none.
 parseKinds :: String -> Array String
 parseKinds t =
   let
-    off = filter (\k -> elem k (split (Pattern ",") t)) pillKinds
+    off = filter (\k -> elem k (split (Pattern ",") t)) kinds
   in
-    if length off == length pillKinds then [] else off
-
--- | The old Watchers fold (board.watchersFolded, to-do #510) read into the pills once: folded is the Watchers pill off.
-migrateWatchersFold :: Maybe String -> Array String -> Array String
-migrateWatchersFold folded off = if folded == Just "1" && not (elem "watcher" off) then toggleKind "watcher" off else off
+    if length off == length kinds then [] else off
 
 showKinds :: Array String -> String
 showKinds = joinWith ","

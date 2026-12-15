@@ -6,12 +6,11 @@ module Test.WatchersSpec where
 import Prelude
 
 import Bridge.Types.Watcher (Watcher, WatchersPage, decodeWatchers, decodeWatchersPage)
-import Component.AgentsHelpers (WorkView, pillKinds)
-import Component.AgentsPanel (kindChip, nowWatchers, watcherRows)
-import Component.WatchersHelpers (everyText, watcherBit, watcherStatus, watchersDue, watchersFoldTone)
+import Component.AgentsPanel (watchersLine)
+import Component.WatchersHelpers (everyText, watcherBit, watchersDue)
 import Component.WatchersSettings (ownerChoices, watchersBody)
 import Data.Array (elem, find, length)
-import Data.Maybe (Maybe(..), fromMaybe, maybe)
+import Data.Maybe (Maybe(..), fromMaybe)
 import Halogen.HTML as HH
 import Test.Spec (Spec, describe, it)
 import Test.Spec.Assertions (shouldEqual)
@@ -49,48 +48,21 @@ spec = describe "the Watchers line (to-do #480)" do
     map (watcherBit now) (find' "live-merge") `shouldEqual` Just { tone: "error", text: "Live merger · failing: roundhouse: gh pr view: HTTP 502", title: "Live merger: the last run failed (2m ago): roundhouse: gh pr view: HTTP 502" }
   it "a state this board does not know is unknown, never ok" do
     map (\w -> (watcherBit now w).tone) (find' "next") `shouldEqual` Just "unknown"
-  it "the Watchers group: one row each, in the Work rows' style, label as title, its status beside; none: no group" do
-    let f = htmlFacts (HH.div_ (watcherRows now page))
-    elem "testid=ai.agents.group.watchers" f `shouldEqual` true
+  it "the line names each watcher under its test id; none: no line" do
+    let f = htmlFacts (watchersLine now page)
+    elem "testid=ai.agents.watchers" f `shouldEqual` true
     elem "text=Watchers" f `shouldEqual` true
     elem "testid=ai.agents.watcher.todo-sources" f `shouldEqual` true
-    elem "text=To-do sources" f `shouldEqual` true
-    elem "text=late: ran 40m ago" f `shouldEqual` true
-    elem "text=failing: roundhouse: gh pr view: HTTP 502" f `shouldEqual` true
-    elem "text=Watcher" f `shouldEqual` true
-    htmlFacts (HH.div_ (watcherRows now [])) `shouldEqual` []
-    elem "testid=ai.agents.watchers.hide" f `shouldEqual` false
-  it "a watcher's status is its words without its label" do
-    map (watcherStatus now) (find' "ci-watch") `shouldEqual` Just "ran 3m ago · next in 2m"
-  it "the pill's dot: red when one is failing, amber when one is late and none fails; none when all are fine; an off one never counts" do
-    watchersFoldTone page `shouldEqual` Just "error"
-    let late = map (\w -> if w.id == "live-merge" then w { state = "ok" } else w) page
-    watchersFoldTone late `shouldEqual` Just "late"
-    let fine = map (\w -> w { state = if w.id == "todo-sources" then "off" else if w.id == "live-merge" then "error" else "ok" }) page
-    watchersFoldTone (map (\w -> if w.state == "error" then w { state = "running" } else w) fine) `shouldEqual` Nothing
-    watchersFoldTone (map (\w -> if w.id == "live-merge" then w { state = "off" } else w { state = "ok" }) page) `shouldEqual` Nothing
-  it "the Work bar (msg #681): a Watchers pill after Services, its count the watchers that are on, a red dot when one fails" do
-    pillKinds `shouldEqual` [ "agent", "job", "service", "watcher" ]
-    let f = htmlFacts (HH.div_ (map (kindChip page work []) pillKinds))
-    for' [ "testid=ai.agents.kind.agent", "testid=ai.agents.kind.job", "testid=ai.agents.kind.service", "testid=ai.agents.kind.watcher", "text=Watchers ", "text=4", "testid=ai.agents.watchers.dot.error" ] \x -> elem x f `shouldEqual` true
-    elem "testid=ai.agents.watchers.hide" f `shouldEqual` false
-    let o = htmlFacts (kindChip own work [] "watcher")
-    elem "text=2" o `shouldEqual` true -- the off one is not counted
-    elem "testid=ai.agents.watchers.dot.error" o `shouldEqual` false
-  it "the Watchers pill off: no watchers listed, the pill (and its dot) still there" do
-    let off = work { kindsOff = [ "watcher" ] }
-    map _.id (nowWatchers off "" page) `shouldEqual` []
-    elem "testid=ai.agents.watchers.dot.error" (htmlFacts (kindChip page off [] "watcher")) `shouldEqual` true
-    map _.id (nowWatchers work "" page) `shouldEqual` [ "live-merge", "ci-watch", "todo-sources", "next" ]
-  it "the search box filters watchers by label too" do
-    map _.id (nowWatchers work "ci fail" page) `shouldEqual` [ "ci-watch" ]
+    elem "text=To-do sources · late: ran 40m ago" f `shouldEqual` true
+    elem "text=Live merger · failing: roundhouse: gh pr view: HTTP 502" f `shouldEqual` true
+    htmlFacts (watchersLine now []) `shouldEqual` [ "text=" ]
   it "asked at once, then once a minute" do
     watchersDue Nothing now `shouldEqual` true
     watchersDue (Just (now - 30000.0)) now `shouldEqual` false
     watchersDue (Just (now - minute)) now `shouldEqual` true
   it "the bridge's own watchers: running, new (on, never ran), off; an off one is left out of the line" do
     map (\w -> (watcherBit now w).text) own `shouldEqual` [ "CI failures · running now", "Issues and plans · first run in under 1m", "Old one · off" ]
-    let f = htmlFacts (HH.div_ (watcherRows now own))
+    let f = htmlFacts (watchersLine now own)
     elem "testid=ai.agents.watcher.ci" f `shouldEqual` true
     elem "testid=ai.agents.watcher.old" f `shouldEqual` false
     map _.at own `shouldEqual` [ Just 1799999000000.0, Nothing, Nothing ]
@@ -99,10 +71,6 @@ spec = describe "the Watchers line (to-do #480)" do
     map everyText [ 120.0, 300.0, 3600.0, 7200.0, 5400.0 ] `shouldEqual` [ "2 min", "5 min", "1 hour", "2 hours", "90 min" ]
   where
   find' id = find (\w -> w.id == id) page
-  for' xs f = void (traverse f xs)
-
-work :: WorkView
-work = { kindsOff: [], hidden: [], reveal: false }
 
 own :: Array Watcher
 own = fromMaybe [] $ decodeWatchers <$> parse
@@ -124,21 +92,6 @@ settingsPage editable = parse body >>= decodeWatchersPage
                  "issues": {"on": false, "everySec": 900, "sources": {"github": 2, "gitlab": 0, "plans": 1, "jira": true}}},
     "gh": {"login": "me", "owners": ["me", "team"]}, "editable": """ <> (if editable then "true" else "false") <> "}"
 
-rowPage :: Maybe WatchersPage
-rowPage = parse body >>= decodeWatchersPage
-  where
-  body =
-    """{"watchers": [
-      {"id": "minutes", "label": "Actions minutes", "at": 1799999000000, "everySec": 3600, "nextAt": 1800002600000, "state": "ok", "by": "bridge", "on": true, "note": "not available for me: gh needs the user scope (gh auth refresh -s user)"},
-      {"id": "relay", "label": "Relay usage", "everySec": 900, "nextAt": 1800000030000, "state": "off", "by": "bridge", "on": false, "note": "stale"},
-      {"id": "disk", "label": "Disk space", "at": 1799999000000, "everySec": 900, "nextAt": 1800000300000, "state": "ok", "by": "bridge", "on": true, "note": "40 GB free (20%)", "open": 0},
-      {"id": "worktrees", "label": "Worktree cleanup", "at": 1799999000000, "everySec": 3600, "nextAt": 1800002600000, "state": "ok", "by": "bridge", "on": true, "note": "dry run: would remove 2 (a, b); skipped 3; 2 repos", "open": 0}],
-    "settings": {"minutes": {"on": true, "everySec": 3600, "threshold": 90, "owners": [], "watched": ["me"]},
-                 "relay": {"on": false, "everySec": 900, "threshold": 80},
-                 "disk": {"on": true, "everySec": 900, "minFreePct": 10, "minFreeGB": 30},
-                 "worktrees": {"on": true, "everySec": 3600, "dryRun": true, "stuckDays": 14, "minIdleHours": 2, "repos": [], "roots": ["~/dev"]}},
-    "gh": {"login": "me", "owners": ["me", "team"]}, "editable": true}"""
-
 settingsSpec :: Spec Unit
 settingsSpec = describe "Settings > Watchers (to-do #483)" do
   it "decodes the settings page: each watcher's settings and the gh line" do
@@ -159,35 +112,6 @@ settingsSpec = describe "Settings > Watchers (to-do #483)" do
     let f = facts (settingsPage false)
     elem "testid=board.watchersReadOnly" f `shouldEqual` true
     elem "testid=board.watcherRun.ci" f `shouldEqual` false
-  it "the row watchers (to-do #485): minutes, relay and disk, each with its threshold and its last note" do
-    let p = rowPage
-    map (\x -> map _.threshold x.minutes) p `shouldEqual` Just (Just 90.0)
-    map (\x -> map _.watched x.minutes) p `shouldEqual` Just (Just [ "me" ])
-    map (\x -> map _.minFreeGB x.disk) p `shouldEqual` Just (Just 30.0)
-    map (\x -> map _.on x.relay) p `shouldEqual` Just (Just false)
-    let f = facts p
-    for' [ "testid=board.watcher.minutes", "testid=board.watcher.relay", "testid=board.watcher.disk", "testid=board.watcherToggle.disk", "testid=board.watcherSet.minutes.threshold", "testid=board.watcherSet.relay.threshold", "testid=board.watcherSet.disk.minFreePct", "testid=board.watcherSet.disk.minFreeGB", "testid=board.watcherMinutesOwner.team", "text=Watching: me (the CI watcher's owners)", "text=not available for me: gh needs the user scope (gh auth refresh -s user)", "text=40 GB free (20%)" ] \x -> elem x f `shouldEqual` true
-    elem "testid=board.watcherNote.relay" f `shouldEqual` false
-  it "worktree cleanup (to-do #501): the dry run switch, stuck days, where it looks, its last note" do
-    let p = rowPage
-    map (\x -> map _.dryRun x.worktrees) p `shouldEqual` Just (Just true)
-    map (\x -> map _.stuckDays x.worktrees) p `shouldEqual` Just (Just 14.0)
-    map (\x -> map _.roots x.worktrees) p `shouldEqual` Just (Just [ "~/dev" ])
-    let f = facts p
-    for' [ "testid=board.watcher.worktrees", "testid=board.watcherToggle.worktrees", "testid=board.watcherDryRun.worktrees", "testid=board.watcherSet.worktrees.stuckDays", "testid=board.watcherWorktreesRepos", "text=dry run: would remove 2 (a, b); skipped 3; 2 repos" ] \x -> elem x f `shouldEqual` true
-  it "Changes (to-do #510): forge, the login line, review, recent days, the watched repos" do
-    let p = changesPage "gitlab"
-    map (\x -> map _.forge x.changes) p `shouldEqual` Just (Just "gitlab")
-    map (\x -> map _.watch x.changes) p `shouldEqual` Just (Just [ "group/sub/api" ])
-    map (\x -> map _.recentDays x.changes) p `shouldEqual` Just (Just 7.0)
-    map (\x -> map _.review x.changes) p `shouldEqual` Just (Just false)
-    let f = facts p
-    for' [ "testid=board.watcher.changes", "testid=board.watcherToggle.changes", "testid=board.watcherRun.changes", "testid=board.watcherSet.changes.forge", "testid=board.watcherSet.changes.review", "testid=board.watcherSet.changes.recentDays", "testid=board.watcherChangesWatch", "text=Uses glab's own login (`glab auth login`) on git.example.com.", "text=Changes · ran 16m ago · next in 5m" ] \x -> elem x f `shouldEqual` true
-    let g = facts (changesPage "github")
-    elem "text=Signed in to GitHub as me (gh)." g `shouldEqual` true
-    map (\x -> map _.recentDays x.changes) (settingsPage true) `shouldEqual` Just Nothing
-  it "a row watcher's note is on its line's title when it is ok" do
-    map (\w -> (watcherBit now w).title) (find (\w -> w.id == "disk") (maybe [] _.watchers rowPage)) `shouldEqual` Just "Disk space: ok. Last run 16m ago; next in 5m. 40 GB free (20%)."
   it "not read yet: says so; a refused change shows its words" do
     let f = htmlFacts (HH.div_ (watchersBody Nothing (Just "every is whole seconds") now))
     elem "testid=board.watchersNone" f `shouldEqual` true
@@ -195,12 +119,3 @@ settingsSpec = describe "Settings > Watchers (to-do #483)" do
   where
   facts p = htmlFacts (HH.div_ (watchersBody p Nothing now))
   for' xs f = void (traverse f xs)
-
-changesPage :: String -> Maybe WatchersPage
-changesPage forge = parse body >>= decodeWatchersPage
-  where
-  body =
-    """{"watchers": [
-      {"id": "changes", "label": "Changes", "at": 1799999000000, "everySec": 300, "nextAt": 1800000300000, "state": "ok", "by": "bridge", "on": true}],
-    "settings": {"changes": {"on": true, "everySec": 300, "forge": """" <> forge <> """", "review": false, "recentDays": 7, "watch": ["group/sub/api"], "gitlabHost": "git.example.com"}},
-    "gh": {"login": "me", "owners": ["me"]}, "editable": true}"""

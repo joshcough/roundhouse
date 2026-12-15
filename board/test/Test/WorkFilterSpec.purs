@@ -6,7 +6,7 @@ module Test.WorkFilterSpec where
 import Prelude
 
 import Bridge.Types.Agent (Agent, decodeAgent)
-import Component.AgentsHelpers (StartedBy(..), WorkView, addHidden, foldTitle, icon, hiddenRows, jobAbout, line, nowRows, hideKey, isHidden, kindCount, migrateWatchersFold, parseHidden, parseKinds, removeHidden, showHidden, showKinds, startedBy, toggleKind, tree, treeIds, visibleRows, workRows)
+import Component.AgentsHelpers (StartedBy(..), WorkView, addHidden, foldTitle, icon, hiddenRows, jobAbout, line, nowRows, hideKey, isHidden, kindCount, parseHidden, parseKinds, removeHidden, showHidden, showKinds, startedBy, toggleKind, tree, treeIds, visibleRows, workRows)
 import Data.Array (length, mapMaybe, range)
 import Data.Maybe (Maybe(..))
 import Data.Monoid (power)
@@ -29,9 +29,6 @@ rows = mapMaybe row
   , """{"id": "sf", "label": "Waiting for GitHub CI", "worker": "service", "exit": 1, "show": {"group": "finished", "kind": "failed", "tone": "red", "line": "Failed", "step": true}}"""
   , """{"id": "sl", "label": "Waiting for GitHub CI", "worker": "service", "show": {"group": "look", "kind": "quiet", "tone": "orange", "line": "Quiet", "step": true}}"""
   ]
-
-watchers :: Array Agent -> Int
-watchers = kindCount view "watcher"
 
 view :: WorkView
 view = { kindsOff: [], hidden: [], reveal: false }
@@ -112,19 +109,11 @@ spec = describe "Work lane filters" do
     ids (nowRows stalled) `shouldEqual` [ "st1", "st2" ]
     map (line 0.0 (1800000000000.0 + 120000.0)) stalled `shouldEqual` [ "stalled: silent since 8:00 AM · last step 8:00 AM · 2m ago", "stalled: waiting-permission since 8:00 AM · Bash: git commit" ]
     (icon "stalled" /= icon "other") `shouldEqual` true
-  it "never all off: turning the last chip off turns them all back on (Watchers is one of the four, msg #681)" do
+  it "never all off: turning the last chip off turns them all back on" do
     toggleKind "service" [] `shouldEqual` [ "service" ]
     toggleKind "agent" [ "service" ] `shouldEqual` [ "agent", "service" ]
-    toggleKind "job" [ "agent", "service" ] `shouldEqual` [ "agent", "job", "service" ]
-    toggleKind "watcher" [ "agent", "job", "service" ] `shouldEqual` []
-    toggleKind "watcher" [] `shouldEqual` [ "watcher" ]
+    toggleKind "job" [ "agent", "service" ] `shouldEqual` []
     toggleKind "service" [ "service" ] `shouldEqual` []
-  it "the old Watchers fold becomes the Watchers pill off, once; unfolded or absent changes nothing" do
-    migrateWatchersFold (Just "1") [ "job" ] `shouldEqual` [ "job", "watcher" ]
-    migrateWatchersFold (Just "1") [ "watcher" ] `shouldEqual` [ "watcher" ]
-    migrateWatchersFold (Just "0") [ "job" ] `shouldEqual` [ "job" ]
-    migrateWatchersFold Nothing [] `shouldEqual` []
-    migrateWatchersFold (Just "1") [ "agent", "job", "service" ] `shouldEqual` [] -- never all off
   it "a hide rule is by label (case and digits aside), never a failed or needs-a-look row, never an agent" do
     hideKey "  Waiting 30 s " `shouldEqual` "waiting # s"
     hideKey "Dev server on port 24555" `shouldEqual` hideKey "dev server on port 8000"
@@ -144,10 +133,7 @@ spec = describe "Work lane filters" do
   it "prefs: kinds as a comma list, hidden labels one a line, at most 50, newest last, bad input read safely" do
     parseKinds (showKinds [ "job", "service" ]) `shouldEqual` [ "job", "service" ]
     parseKinds "service,bogus" `shouldEqual` [ "service" ]
-    parseKinds "agent,job,service" `shouldEqual` [ "agent", "job", "service" ]
-    parseKinds "watcher,service" `shouldEqual` [ "service", "watcher" ]
-    parseKinds "agent,job,service,watcher" `shouldEqual` []
-    (watchers rows) `shouldEqual` 0 -- no Work row is ever of the watcher kind
+    parseKinds "agent,job,service" `shouldEqual` []
     parseKinds "" `shouldEqual` []
     parseHidden (showHidden [ "a", "b" ]) `shouldEqual` [ "a", "b" ]
     parseHidden "\n\n x \n" `shouldEqual` [ "x" ]

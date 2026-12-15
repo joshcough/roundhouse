@@ -9,7 +9,7 @@ import {spawn} from "node:child_process";
 import {mkdtempSync, rmSync, mkdirSync, writeFileSync, readFileSync, existsSync, readdirSync} from "node:fs";
 import {tmpdir} from "node:os";
 import path from "node:path";
-import {createParts, partRowLabel, cleanRequest, claudeNotes, claudeArgs, claudeFailure, modelMismatch, ID_RE, NOT_INSTALLED, NO_CLAUDE, OTHER_BUSY, CLAUDE_BUSY, RESTARTED, WRITER_SYS} from "../bridge/parts.mjs";
+import {createParts, partRowLabel, cleanRequest, claudeNotes, claudeArgs, claudeFailure, modelMismatch, ID_RE, NOT_INSTALLED, NO_CLAUDE, OTHER_BUSY, CLAUDE_BUSY, RESTARTED, WRITER_SYS} from "../bridge/addons/write-part/addon.mjs";
 import http from "node:http";
 import {testPort} from "./helpers/port.mjs";
 import {BRIDGE_START_MS} from "./helpers/bridge-proc.mjs";

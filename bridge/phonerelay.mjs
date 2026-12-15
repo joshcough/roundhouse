@@ -279,7 +279,7 @@ export const RPC_LONG_TYPES = Object.freeze({"application/json": BOARD_BODY_MAX,
 // may be longer than the board's, up to RPC_UPLOAD_MAX like a picture.
 export const RPC_CHAT_PATH = "/v1/chat/completions", RPC_CHAT_MAX = RPC_UPLOAD_MAX;
 // A Write part start (POST /v1/parts/<id>, to-do #443) carries the other parts' notes and, for a Claude writer, the bars
-// as text: its JSON may be longer than the board's, up to the parts route's own cap (bridge/parts.mjs BODY_MAX).
+// as text: its JSON may be longer than the board's, up to the parts route's own cap (bridge/addons/write-part/addon.mjs BODY_MAX).
 export const RPC_WRITE_PART_MAX = 256 * 1024;
 // A chat turn's two headers, carried in the rpc as fields (the bridge sets them on its own call): song (x-nr-song, the
 // chat's session key; the bridge's sanitizeSongKey characters) and job (x-nr-job, the bridge's job id rule). Only a chat

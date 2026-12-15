@@ -17,12 +17,12 @@ export const BAD_FIXTURES = new URL("../fixtures/addons-bad", import.meta.url).p
 export const sleep = ms => new Promise(r => setTimeout(r, ms));
 export const until = async (f, ms = 10000) => { const end = Date.now() + ms; for (;;) { const v = await f(); if (v) return v; if (Date.now() > end) throw new Error("timed out"); await sleep(40); } };
 
-export async function addonsBridge(t, {env = {}, args = [], dirs = [FIXTURES], before = [], dir = null, profile = {}} = {}) {
+export async function addonsBridge(t, {env = {}, args = [], dirs = [FIXTURES], before = [], dir = null, profile = {}, web = "none"} = {}) {
   dir = dir || tempDir(t, "rh-addons-");
   const state = path.join(dir, "jobs", "state");
   for (const f of [].concat(before)) f(state);
   const port = testPort();
-  const child = spawn(process.execPath, [RUN, "--port", String(port), "--jobs-dir", path.join(dir, "jobs"), "--no-claude", "--web", "none", ...args],
+  const child = spawn(process.execPath, [RUN, "--port", String(port), "--jobs-dir", path.join(dir, "jobs"), "--no-claude", "--web", web, ...args],
     {env: {...process.env, BRIDGE_UPSTREAMS: "none=http://127.0.0.1:9", BRIDGE_DECIDE_ADDR: "", BRIDGE_MAC_CONFIRM: "", BRIDGE_PHONE_RELAY: "", BRIDGE_PHONE_RELAY_BOARD: "", BRIDGE_SUPERVISED: "0",
       BRIDGE_ADDONS_DIRS: dirs.join(":"), BRIDGE_ADDONS_NO_TASKPOLICY: "1", NR_TEST_PROFILE: JSON.stringify(profile), ...env}, stdio: ["ignore", "pipe", "pipe"]});
   stopFirst(t, child);

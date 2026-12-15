@@ -3,7 +3,7 @@ import SwiftUI
 
 /// What a bubble shows: web addresses tappable, a note's QUESTION: lines picked out (#224).
 enum BubbleText {
-    /// http(s) addresses in the text, in order.
+    /// Web addresses in the text, in order: http(s) ones, and bare ones ("github.com/x/y") as https.
     static func urls(in text: String) -> [String] {
         spans(in: text).compactMap { $0.url }
     }
@@ -19,7 +19,10 @@ enum BubbleText {
         for m in det.matches(in: text, range: NSRange(location: 0, length: ns.length)) {
             guard let u = m.url, u.scheme == "http" || u.scheme == "https" else { continue }
             if m.range.location > at { out.append(Span(text: ns.substring(with: NSRange(location: at, length: m.range.location - at)), url: nil)) }
-            out.append(Span(text: ns.substring(with: m.range), url: u.absoluteString))
+            let shown = ns.substring(with: m.range)
+            // a bare address ("github.com/x/y", msg #882): the detector says http; open it as https, as the board does
+            let bare = u.scheme == "http" && !shown.lowercased().hasPrefix("http://")
+            out.append(Span(text: shown, url: bare ? "https://" + u.absoluteString.dropFirst("http://".count) : u.absoluteString))
             at = m.range.location + m.range.length
         }
         if at < ns.length { out.append(Span(text: ns.substring(from: at), url: nil)) }

@@ -59,9 +59,7 @@ import Component.AgentsHelpers (kindOf)
 import Data.Argonaut.Core (Json, fromNumber, fromObject, fromString)
 import Data.Int (toNumber)
 import Foreign.Object as O
-import Data.Array (elem, filter, find, foldl, fromFoldable, head, last, length, mapMaybe, null, sortBy, uncons)
-import Data.Array.NonEmpty as NEA
-import Data.Either (hush)
+import Data.Array (elem, filter, find, foldl, fromFoldable, head, last, length, mapMaybe, null, sortBy)
 import Data.Foldable (maximum)
 import Data.Map as M
 import Utils.DataFold (quoteText)
@@ -69,8 +67,7 @@ import Data.Maybe (Maybe(..), fromMaybe, isJust)
 import Data.String (Pattern(..), trim)
 import Data.String as S
 import Data.String.CodeUnits as CU
-import Data.String.Regex (Regex, match, regex, split)
-import Data.String.Regex.Flags (global)
+import Utils.Links as Links
 import Data.Tuple (Tuple(..))
 import Utils.Time (clock, dayText, fullText, sameDay, stamp)
 
@@ -150,25 +147,13 @@ derive instance Generic Piece _
 instance Show Piece where
   show = genericShow
 
-linkRe :: Maybe Regex
-linkRe = hush (regex "https?://[^\\s<>\"]+[^\\s<>\".,;:!?)\\]]" global)
-
--- | Bare http(s) links made clickable; nothing else is ever a link (javascript:, data:, a relative path stay text).
+-- | Web addresses made clickable (Utils.Links: http(s) ones, and a bare host with a path, github.com/x/y); nothing else is
+-- | ever a link (javascript:, data:, a relative path stay text). `Link` holds the address as written; Utils.Links.href
+-- | is where it goes.
 pieces :: String -> Array Piece
-pieces s = case linkRe of
-  Nothing -> [ Text s ]
-  Just re ->
-    let
-      links = fromMaybe [] (map (NEA.toArray >>> map (fromMaybe "")) (match re s))
-      texts = split re s
-    in
-      filter (_ /= Text "") (interleave texts links)
-  where
-  interleave ts ls = case uncons ts of
-    Nothing -> []
-    Just { head: t, tail } -> case uncons ls of
-      Just { head: l, tail: lt } -> [ Text t, Link l ] <> interleave tail lt
-      Nothing -> [ Text t ] <> map Text tail
+pieces s = Links.cut s <#> \p -> case p.href of
+  Just _ -> Link p.text
+  Nothing -> Text p.text
 
 maxChars :: Int
 maxChars = 20000

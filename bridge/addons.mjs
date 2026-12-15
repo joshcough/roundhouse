@@ -24,6 +24,7 @@ export const ADDON_ROUTE_RE = /^\/v1\/[a-z][a-z0-9-]{1,30}$/;
 export const ADDON_SECONDS_MAX = 86400;
 // The first path segments under /v1/ the bridge itself answers: an add-on may not take one (tests/addons.test.mjs
 // reads server.mjs and fails when a core route is missing here).
+// States: ready · not-installed · installing · update · off · error (bridge/addon-jobs.mjs adds the middle two).
 export const CORE_ROUTES = ["addons", "agents", "ai-session", "apns", "app-key", "app-state", "asks", "asks-gone", "backup", "backups", "board", "bridge", "changes", "chat",
   "deploy", "desk", "doctor", "grants", "images", "inbox", "jira", "jobs", "models", "peer", "phone", "questions", "session", "sessions", "shot", "status", "stems", "takes",
   "terminal", "terminal-prefs", "todos", "usage", "watchers"];
@@ -248,8 +249,9 @@ export function createAddons({dirs = [], stateDir, base = {}, env = process.env,
   const states = () => Object.fromEntries(list().map(e => [e.id, stateOf(e)]));
 
   function freeBytes() { try { const s = fs.statfsSync(stateDir); return Number(s.bavail) * Number(s.bsize); } catch { return null; } }
-  // The list as the boards show it. local: the caller is the Mac's own board or a program on the Mac (it may see folders).
-  function view({editable = false, local = false} = {}) {
+  // The list as the boards show it. editable: the Mac's own board or a program on the Mac (every action). local: it may
+  // see folders. install: a caller that may only start an install (a device that carries the bridge's token).
+  function view({editable = false, local = false, install = false} = {}) {
     const free = freeBytes();
     return {editable, addons: list().map(e => {
       const st = statusOf(e), m = e.manifest, x = extraOf(e, st), vals = addonSettings(m, cfgEntry(e.id), env);
@@ -258,7 +260,7 @@ export function createAddons({dirs = [], stateDir, base = {}, env = process.env,
         assets: st.assets.map(a => ({id: String(a.id), label: String(a.label || a.id), present: !!a.present, bytes: (x.assetBytes && x.assetBytes[a.id]) || 0, ...(a.linked ? {linked: true} : {})})),
         bytes: x.bytes || 0, ...(free == null ? {} : {freeBytes: free}), ...(x.job ? {job: x.job} : {}), ...(x.last ? {last: x.last} : {}),
         settings: m.settings.map(d => ({key: d.key, label: d.label, help: d.help, type: d.type, ...(d.choices ? {choices: d.choices} : {}), value: vals[d.key].value, locked: vals[d.key].locked})),
-        actions: editable && !e.error ? x.actions || [] : [], error: e.error || st.error || null, ...(local ? {dir: e.dir, dataDir: e.dataDir} : {})};
+        actions: e.error ? [] : (x.actions || []).filter(a => editable || (install && a === "install")), error: e.error || st.error || null, ...(local ? {dir: e.dir, dataDir: e.dataDir} : {})};
     })};
   }
 

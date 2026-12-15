@@ -264,8 +264,8 @@
 // GET /v1/backups/<dir>/<file> · POST /v1/transcribe (dictation: one JSON line
 // {words, apple, app, seconds}, "\n", m4a|wav → {text, engine, ms, clip?}) ·
 // POST /v1/transcribe/<id>/sent (docs/transcribe.md) · GET /v1/parts, GET|POST|DELETE /v1/parts/<id>,
-// POST /v1/parts/<id>/kept (Write part, optional: docs/parts.md) · GET /v1/addons, POST /v1/addons/<id>
-// (add-ons: docs/add-ons.md) · PUT /v1/takes/<app>/<id>/<name> (raw body,
+// POST /v1/parts/<id>/kept (Write part, optional: docs/parts.md) · GET /v1/addons, POST /v1/addons/<id>,
+// POST /v1/addons/<id>/install|update|uninstall|check, DELETE /v1/addons/<id>/job (add-ons: docs/add-ons.md) · PUT /v1/takes/<app>/<id>/<name> (raw body,
 // streamed to disk under takes/; 409 over a different-size file) ·
 // GET /v1/takes/<app> · GET|DELETE /v1/sessions/:key (usage
 // {turns, tokens, cost, lastCompact}; DELETE drops the session id so the
@@ -373,13 +373,13 @@ import {stripReceipt} from "./receipt.mjs";
 import {runFeedback} from "./feedback.mjs";
 import {cliParse, cliHelp, cliWords, CliError} from "./cli.mjs";
 import {worktreeCleanup, worktreeProtected, worktreeSweep, worktreeSweepText} from "./worktrees.mjs";
-import {createParts} from "./parts.mjs";
 import {createAwake, awakeSetting, awakeRowCounts} from "./awake.mjs";
 import {boardKeyAt, rotateBoardKeySetting, keyEquals, BOARD_FILES, boardFileHeaders, staticError, isForeignNavigation, OPEN_PAGE, isDocumentLoad, fillKey, boardRouteOk, keyedHeaderError, boardAppOf, BOARD_BODY_MAX, boardMessage, rateGate, boardThread, originOf, isIpHost, boardLocalRedirect, tickText, boardTodoAction, boardAnswer, boardReact, buildReader, BOARD_SHOT_MAX, BOARD_SHOTS_PER_MIN, boardShotType, BOARD_TICKS_PER_MIN, BOARD_ANSWERS_PER_MIN, BOARD_REACTS_PER_MIN, INBOX_REACTS_PER_MIN, APP_BOARD_HEADER, appBoardHeaderError, appBoardRouteOk, appNativeRelayRouteOk, appBoardAppOf, servedQuote} from "./board.mjs";
 import {confirmText, runConfirm, boardDecision, CONFIRMS_PER_MIN, runCodeEntry} from "./macconfirm.mjs";
 import {relayUrl, createPhoneRelay, adminCheck, answerSigText, promptHash, PHONE_TTL_MS, rpcCheck, rpcReplies, rpcAssembler, RPC_RESPONSE_MAX, RPC_MAX_CHUNKS, rpcAnswerMax, PROTOCOL, changeWatch} from "./phonerelay.mjs";
 import {qrMatrix} from "./qr.mjs";
 import {createAddons, ADDONS_BODY_MAX} from "./addons.mjs";
+import {createAddonJobs, ADDON_ACTIONS} from "./addon-jobs.mjs";
 import {SETTINGS_FILE, SETTINGS_BODY_MAX, RESTART_EXIT, PRECEDENCE, readSettingsFile, writeSettingsFile, flagValues, resolveSettings, settingsChange, settingsView, supervisor} from "./settings.mjs";
 import {actorOf, allows, APP_KEY_HEADER, PAIR_DENY_MS, appKeysLoad, appKeysSave, appKeyMatches, appKeyIssue, validDevice, pairText} from "./actor.mjs";
 import {notifySetting, notifyChanges, agentNotice, cardNotice, runNotify, noticeUrl, notifierChoice, NOTIFY_CLICK_WARNING, NOTICES_MAX, MAC_NOTIFIES_PER_MIN} from "./notify.mjs";
@@ -404,7 +404,7 @@ import {CF_FILE, cfCredentials, cfUsage} from "./cfusage.mjs";
 import {peerConfig, peerWrite, peerDrain, peerLabel, hourLimit, PEER_TEXT_MAX, PEER_PER_HOUR, PEER_POLL_MS} from "./peer.mjs";
 import {USER_REF, cap} from "./user-name.mjs";
 import {blockingStdio} from "./stdio.mjs";
-import {agentYoungMsSet, agentYoungMs, agentsYoungDue, agentsLoad, agentsSave, agentsApply, agentsSelf, agentsAuto, agentsView, agentsRequest, agentsSweep, agentsFinishedPage, agentsArchiveRead, agentsAsk, agentsSeen, agentsShown, agentsDirty, agentsDirtyStart, agentsDirtyStop, agentsDirtyRepos, agentsDirtyNeeds, agentsFind, agentsDupHint, agentsSettleChanges, agentsWorktreeCleanup, agentsChangeOwners, agentsReconcile, agentsReconcileNeeds, agentsJobsCleanup, agentTranscriptEnd, claudeDirs, agentsWrongDetail, agentsWrongClose, agentsPromptNotes, agentsStalls, stallLine, worktreeCommitAt, AGENT_STALL_PROMPT_MS, AGENT_STALL_SILENT_MS, agentsLabelOf, agentReportLinks, AGENT_PROMPT_NOTE_MS, PROMPT_WHY, REFUSED_WHY, AGENT_SHIP_STATES, AGENT_FINISHED_STATES, finishTime} from "./agents.mjs";
+import {agentYoungMsSet, agentYoungMs, agentsYoungDue, agentsLoad, agentsSave, agentsApply, agentsSelf, agentsAuto, agentsView, agentsRequest, agentsSweep, agentsFinishedPage, agentsArchiveRead, agentsAsk, agentsSeen, agentsShown, agentsDirty, agentsDirtyStart, agentsDirtyStop, agentsDirtyRepos, agentsDirtyNeeds, agentsFind, agentsDupHint, agentsSettleChanges, agentsWorktreeCleanup, agentsChangeOwners, agentsReconcile, psParse, procTrees, jobBusy, agentsReconcileNeeds, agentsJobsCleanup, agentTranscriptEnd, claudeDirs, agentsWrongDetail, agentsWrongClose, agentsPromptNotes, agentsStalls, stallLine, worktreeCommitAt, AGENT_STALL_PROMPT_MS, AGENT_STALL_SILENT_MS, agentsLabelOf, agentReportLinks, AGENT_PROMPT_NOTE_MS, PROMPT_WHY, REFUSED_WHY, AGENT_SHIP_STATES, AGENT_FINISHED_STATES, finishTime} from "./agents.mjs";
 
 function flag(argv, name, dflt) { const i = argv.indexOf(name); return i >= 0 && argv[i + 1] !== undefined ? argv[i + 1] : dflt; }
 function has(argv, name) { return argv.includes(name); }
@@ -2192,28 +2192,26 @@ const asksWaiters = new Set(); // long-polls parked on GET /v1/asks/:id?wait=N: 
 const APNS_REGISTER_MAX = 4 * 1024; // a registration is four short strings; 413 past this
 const apns = createApns({dir: process.env.BRIDGE_APNS_DIR || path.join(STATE_DIR, "apns"), hosts: process.env.BRIDGE_APNS_TEST_HOST ? {development: process.env.BRIDGE_APNS_TEST_HOST, production: process.env.BRIDGE_APNS_TEST_HOST} : undefined, badge: () => pushBadge(), badgeGapMs: +process.env.BRIDGE_BADGE_GAP_MS || undefined}); // BRIDGE_BADGE_GAP_MS: tests only // push for new cards; key in <state>/apns/ (docs/apns.md)
 const ASKS_LOG = path.join(STATE_DIR, "asks.jsonl"); // a log only, never read back
-// Write part (optional; bridge/parts.mjs, docs/parts.md): the note model (bridge/parts/note_model.py, engine from
-// bridge/parts/install.sh → <state>/parts/engine.json) or a one-shot Claude child writes takes of one part.
-// BRIDGE_PARTS_DIR/_PY/_SCRIPT point elsewhere (tests: node + a fake runner); the Agents row is applied in process.
-const PARTS_DIR = process.env.BRIDGE_PARTS_DIR || path.join(STATE_DIR, "parts");
-const partsAgent = body => { const box = agentsLoad(AGENTS_FILE); agentsSweep(box); agentsApply(box, body); saveAgents(box); };
-const partsClaudeMs = +process.env.BRIDGE_PARTS_CLAUDE_MS || 0;
-const parts = createParts({dir: PARTS_DIR, engineFile: path.join(PARTS_DIR, "engine.json"), py: process.env.BRIDGE_PARTS_PY === "node" ? process.execPath : process.env.BRIDGE_PARTS_PY || null,
-  script: process.env.BRIDGE_PARTS_SCRIPT || new URL("./parts/note_model.py", import.meta.url).pathname, claudeBin: CLAUDE_BIN, childEnv, claudeOk: () => claudeOk,
-  agentEvent: partsAgent, writerSys: profile.sys && profile.sys.part || undefined, noTaskpolicy: !!process.env.BRIDGE_PARTS_NO_TASKPOLICY,
-  amtTakeMs: +process.env.BRIDGE_PARTS_TAKE_MS || undefined, claudeMs: partsClaudeMs ? {sonnet: partsClaudeMs, opus: partsClaudeMs, fable: partsClaudeMs} : undefined});
-parts.startupCleanup(); parts.sweep(); setInterval(() => parts.sweep(), 3600e3).unref();
 // Add-ons (bridge/addons.mjs, docs/add-ons.md): optional features, each a folder with addon.json + addon.mjs under
-// bridge/addons/ (Dictation: bridge/addons/dictation/), loaded into this process and listed at GET /v1/addons. BRIDGE_ADDONS_DIRS (folders of add-on folders,
+// bridge/addons/ (Dictation: bridge/addons/dictation/; Write part: bridge/addons/write-part/), loaded into this process and listed at GET /v1/addons. BRIDGE_ADDONS_DIRS (folders of add-on folders,
 // ":" between them) adds more: the tests' fixture add-on. The code is imported, so the list is ready a moment after start:
 // every request waits for addonsReady.
 const addons = createAddons({stateDir: STATE_DIR, log: m => console.log(m),
   dirs: [{dir: new URL("./addons/", import.meta.url).pathname, source: "builtin"}, ...String(process.env.BRIDGE_ADDONS_DIRS || "").split(":").filter(Boolean).map(dir => ({dir: path.resolve(dir), source: "path"}))],
-  base: {json, claude: {bin: CLAUDE_BIN, ok: () => claudeOk, childEnv}, agentEvent: body => { const box = agentsLoad(AGENTS_FILE); agentsSweep(box); agentsApply(box, body); saveAgents(box); }, sysOf: id => profile.sys && profile.sys[id] || undefined}});
-const addonsReady = addons.load().then(() => { addons.startupCleanup(); addons.sweep(); }).catch(err => console.error("add-ons: " + (err.stack || err.message)));
+  base: {json, claude: {bin: CLAUDE_BIN, ok: () => claudeOk, childEnv}, agentEvent: body => { const box = agentsLoad(AGENTS_FILE); agentsSweep(box); agentsApply(box, body); saveAgents(box); }, sysOf: id => profile.sys && (profile.sys[id] || (id === "write-part" && profile.sys.part)) || undefined}});
+// Install, update, uninstall and check run as background jobs (bridge/addon-jobs.mjs): one at a time, a Work row each.
+// BRIDGE_ADDONS_NO_TASKPOLICY and BRIDGE_ADDONS_QUIET_MS are the tests' (no taskpolicy; a short "no output" limit).
+const addonJobs = createAddonJobs({addons, stateDir: STATE_DIR, log: m => console.log(m), noTaskpolicy: !!process.env.BRIDGE_ADDONS_NO_TASKPOLICY, quietMs: envMs("BRIDGE_ADDONS_QUIET_MS", 15 * 60 * 1000),
+  ...(process.env.BRIDGE_ADDONS_FREE_BYTES ? {freeBytes: () => +process.env.BRIDGE_ADDONS_FREE_BYTES} : {}),
+  agentEvent: body => { const box = agentsLoad(AGENTS_FILE); agentsSweep(box); agentsApply(box, body); saveAgents(box); }});
+// Who may start an install besides the Mac's own board and programs on this Mac: a device that carries the bridge's
+// token (an app paired with it by address and token), and only when this bridge has a token. Never through the relay's
+// loopback or the app's board (they add the token themselves), and only "install": no update, uninstall or settings.
+const addonTokenCaller = req => !!TOKEN && !req.appBoard && !req.phoneRpc && String(req.headers.authorization || "") === "Bearer " + TOKEN;
+const addonsReady = addons.load().then(() => { addonJobs.startup(); addons.startupCleanup(); addons.sweep(); }).catch(err => console.error("add-ons: " + (err.stack || err.message)));
 setInterval(() => addons.sweep(), 3600e3).unref();
-process.once("exit", () => addons.stop("bridge exit")); // Dictation's warm engine holds 1.6 GB; never leave it behind
-for (const sig of ["SIGTERM", "SIGINT", "SIGHUP"]) if (!process.listenerCount(sig)) process.once(sig, () => { addons.stop("bridge " + sig); process.exit(128 + os.constants.signals[sig]); });
+process.once("exit", () => { addonJobs.shutdown(); addons.stop("bridge exit"); }); // Dictation's warm engine holds 1.6 GB; never leave it behind
+for (const sig of ["SIGTERM", "SIGINT", "SIGHUP"]) if (!process.listenerCount(sig)) process.once(sig, () => { addonJobs.shutdown(); addons.stop("bridge " + sig); process.exit(128 + os.constants.signals[sig]); });
 // Dictation (bridge/addons/dictation/, docs/transcribe.md) is an add-on; GET /v1/status keeps its `transcribe` field.
 const transcribeStatus = () => ({installed: false, warm: false, busy: 0, queued: 0, keep: 0, ...(addons.extra("dictation") || {}), ...(addons.installed("dictation") ? {} : {installed: false})});
 // Watchers (bridge/watchers.mjs, phase 3): the bridge runs each watcher that is on in <state>/watchers.json (CI failures,
@@ -2609,7 +2607,7 @@ function bridgeRestart(who) {
   console.log(`bridge: restarting (from the ${who}); ${SUPERVISOR} starts it again`);
   asksLog({ev: "restart", who});
   return {status: 200, body: {restarting: true, by: SUPERVISOR}, after: () => setTimeout(() => {
-    try { addons.stop("bridge restart"); } catch { /* going anyway */ }
+    try { addonJobs.shutdown(); addons.stop("bridge restart"); } catch { /* going anyway */ }
     try { server.close(); } catch { /* going anyway */ }
     process.exit(RESTART_EXIT);
   }, +process.env.BRIDGE_RESTART_DELAY_MS || 400)};
@@ -3075,17 +3073,66 @@ setInterval(() => {
 // Code pid is gone = its rows are over. Facts are gathered first (async), then agents.json is loaded, changed and saved in
 // one synchronous step. lsof missing or failing = unknown, which ends nothing.
 const LSOF = process.env.BRIDGE_LSOF || (fs.existsSync("/usr/sbin/lsof") ? "/usr/sbin/lsof" : "lsof");
+const PS = process.env.BRIDGE_PS || (fs.existsSync("/bin/ps") ? "/bin/ps" : "ps");
+const TOOL_ENV = {PATH: "/usr/sbin:/usr/bin:/bin"};
+const niced = child => { try { if (child.pid) os.setPriority(child.pid, 15); } catch (e) {} return child; }; // the look at the machine never competes with the work it looks at
+// Answers Map out → [pid of each process holding it open] ([] = held by nobody), or null (unknown).
 function lsofHeld(outs) {
   return new Promise(resolve => {
     if (!outs.length) return resolve(new Map());
-    execFile(LSOF, ["-F", "n", "--", ...outs], {timeout: 5000, maxBuffer: 1 << 20, env: {PATH: "/usr/sbin:/usr/bin:/bin"}}, (err, stdout) => {
+    niced(execFile(LSOF, ["-F", "pn", "--", ...outs], {timeout: 5000, maxBuffer: 1 << 20, env: TOOL_ENV}, (err, stdout) => {
       if (err && !(err.code === 1 && !err.killed && !err.signal)) return resolve(null); // exit 1 = some file held by nobody (normal)
-      const names = new Set(String(stdout || "").split("\n").filter(l => l.startsWith("n")).map(l => l.slice(1)));
+      const names = new Map();
+      let pid = 0;
+      for (const l of String(stdout || "").split("\n")) {
+        if (l[0] === "p") pid = +l.slice(1) || 0;
+        else if (l[0] === "n") { const n = l.slice(1); if (!names.has(n)) names.set(n, new Set()); if (pid) names.get(n).add(pid); }
+      }
       const m = new Map();
-      for (const o of outs) { let real = o; try { real = fs.realpathSync(o); } catch (e) {} m.set(o, names.has(o) || names.has(real)); }
+      for (const o of outs) { let real = o; try { real = fs.realpathSync(o); } catch (e) {} m.set(o, {held: names.has(o) || names.has(real), pids: [...new Set([...(names.get(o) || []), ...(names.get(real) || [])])]}); }
       resolve(m);
-    });
+    }));
   });
+}
+// Busy jobs (to-do #750): one ps for every job a pass (pid, parent, CPU time), and one lsof over the jobs' own processes
+// for the files they write. Answers Map out → true | false | null (bridge/agents.mjs jobBusy), against the pass before.
+const busySamples = new Map(); // out → {at, cpu, sizes}
+const psAll = () => new Promise(resolve => niced(execFile(PS, ["-axo", "pid=,ppid=,time="], {timeout: 5000, maxBuffer: 4 << 20, env: TOOL_ENV}, (err, stdout) => resolve(err ? null : psParse(stdout)))));
+// The regular files those processes have open for writing: Map pid → [path]. Unknown (lsof failed) = none.
+const lsofWrites = pids => new Promise(resolve => {
+  if (!pids.length) return resolve(new Map());
+  niced(execFile(LSOF, ["-a", "-p", pids.slice(0, 400).join(","), "-F", "patn"], {timeout: 5000, maxBuffer: 4 << 20, env: TOOL_ENV}, (err, stdout) => {
+    const m = new Map();
+    let pid = 0, write = false, reg = false;
+    for (const l of String(stdout || "").split("\n")) {
+      if (l[0] === "p") { pid = +l.slice(1) || 0; write = reg = false; }
+      else if (l[0] === "f") write = reg = false;
+      else if (l[0] === "a") write = l[1] === "w" || l[1] === "u";
+      else if (l[0] === "t") reg = l.slice(1) === "REG";
+      else if (l[0] === "n" && pid && write && reg) { if (!m.has(pid)) m.set(pid, []); if (m.get(pid).length < 50) m.get(pid).push(l.slice(1)); }
+    }
+    resolve(m);
+  }));
+});
+async function jobsBusy(held, sessionPids) {
+  const out = new Map(), roots = new Map(), skip = new Set([process.pid, ...sessionPids]); // a session or the bridge holding the file is not the job
+  for (const [o, h] of held || []) { const pids = h.pids.filter(p => !skip.has(p)); if (pids.length) roots.set(o, pids); }
+  for (const o of busySamples.keys()) if (!roots.has(o)) busySamples.delete(o);
+  if (!roots.size) return out;
+  const procs = await psAll();
+  if (!procs) return out;
+  const trees = procTrees(procs, roots), at = Date.now();
+  const idle = [...trees].filter(([o, cpu]) => jobBusy(busySamples.get(o), {at, cpu}) !== true); // the second lsof only for jobs whose CPU does not already say busy
+  const writes = await lsofWrites([...new Set(idle.flatMap(([, t]) => [...t.keys()]))]);
+  for (const [o, cpu] of trees) {
+    let real = o; try { real = fs.realpathSync(o); } catch (e) {}
+    const sizes = new Map();
+    for (const pid of cpu.keys()) for (const file of writes.get(pid) || []) if (file !== o && file !== real && !sizes.has(file) && sizes.size < 200) { try { sizes.set(file, fs.statSync(file).size); } catch (e) {} }
+    const cur = {at, cpu, sizes};
+    out.set(o, jobBusy(busySamples.get(o), cur));
+    busySamples.set(o, cur);
+  }
+  return out;
 }
 let reconciling = false;
 const transcriptPaths = new Map(); // agent → its transcript file, found once
@@ -3099,7 +3146,8 @@ async function workReconcile() {
     const dirs = claudeDirs(), ends = new Map();
     for (const x of needs.agents || []) { const e = agentTranscriptEnd(dirs, x.session, x.agentId, transcriptPaths); if (e) ends.set(x.id, e); } // an agent's own end (API error, finished)
     const box = agentsLoad(AGENTS_FILE);
-    const r = agentsReconcile(box, {held: o => held && held.has(o) ? held.get(o) : null, sessionAlive: s => alive.has(s) ? alive.get(s) : null, agentEnd: a => ends.get(a.id) || null}, Date.now());
+    const busy = await jobsBusy(held, Object.values(needs.pids)).catch(() => new Map());
+    const r = agentsReconcile(box, {held: o => held && held.has(o) ? held.get(o).held : null, busy: o => busy.has(o) ? busy.get(o) : null, sessionAlive: s => alive.has(s) ? alive.get(s) : null, agentEnd: a => ends.get(a.id) || null}, Date.now());
     if (r.changed) saveAgents(box);
     for (const e of r.ended) console.log(`work reconcile: ${e.id} ended (${e.why})`);
   } catch (err) { console.error("work reconcile: " + err.message); } finally { reconciling = false; }
@@ -3821,21 +3869,34 @@ const server = http.createServer(async (req, res) => {
   if (!authorized(req)) return json(res, 401, {error: {message: "this bridge wants its token"}});
   if (req.method === "GET" && url.pathname === "/v1/models") { const {models} = await listModels(); return json(res, 200, {object: "list", data: models}); }
   await addonsReady;
-  if (req.method === "GET" && url.pathname === "/v1/jobs") return json(res, 200, {ok: true, running: [...jobs.values()].filter(j => j.status === "running").length, inbox: true, terminal: true, terminalLive: terminalReachable(), desk: true, sessions: true, transcribe: addons.installed("dictation"), parts: parts.installed(), addons: addons.states()});
-  if ((url.pathname === "/v1/parts" || url.pathname.startsWith("/v1/parts/")) && await parts.handle(req, res, url, {json, waitMax: req.phoneRpc ? 10 : 30})) return; // Write part: /v1/parts, /v1/parts/:id[/kept]
-  if (await addons.handle(req, res, url, {json, waitMax: req.phoneRpc ? 10 : 30})) return; // an add-on's own routes (bridge/addons.mjs)
-  if (url.pathname === "/v1/addons") { // Settings > Add-ons: the list, for the boards and any caller with the bridge's token
+  if (req.method === "GET" && url.pathname === "/v1/jobs") return json(res, 200, {ok: true, running: [...jobs.values()].filter(j => j.status === "running").length, inbox: true, terminal: true, terminalLive: terminalReachable(), desk: true, sessions: true, transcribe: addons.installed("dictation"), parts: addons.installed("write-part"), addons: addons.states()});
+  if (await addons.handle(req, res, url, {json, waitMax: req.phoneRpc ? 10 : 30})) return; // an add-on's own routes (bridge/addons.mjs): /v1/transcribe, /v1/parts; waitMax is lower through the relay (its loopback gives up at 15 s)
+  if (url.pathname === "/v1/addons") { // Settings > Add-ons: the list, for the boards and any caller the bridge lets in
     if (req.method !== "GET") return json(res, 405, {error: {message: "GET /v1/addons"}});
-    return json(res, 200, addons.view({editable: !!req.board, local: !!req.board || !localCallerError(req)}));
+    const mac = !!req.board || !localCallerError(req);
+    return json(res, 200, addons.view({editable: mac, local: mac, install: addonTokenCaller(req)}));
   }
-  if (url.pathname.startsWith("/v1/addons/")) { // POST /v1/addons/<id> {on?, <setting>: value}: the Mac's board or a program on this Mac
-    const [id, sub] = url.pathname.slice("/v1/addons/".length).split("/");
-    if (req.method !== "POST" || sub != null) return json(res, 405, {error: {message: "POST /v1/addons/<id>"}});
-    if (!req.board) { const why = localCallerError(req); if (why) { console.log(`add-on change refused (${why[0]}): ${why[1]}`); return json(res, 403, {error: {message: "add-ons are changed from the board on this Mac"}}); } }
-    let body;
-    try { body = JSON.parse(await readBodyCapped(req, ADDONS_BODY_MAX) || "{}"); } catch (err) { return json(res, err.code === 413 ? 413 : 400, {error: {message: err.code === 413 ? "too large" : "bad JSON"}}); }
-    try { addons.patch(id, body); } catch (err) { return json(res, err.code || 400, {error: {message: err.message}}); }
-    return json(res, 200, {addon: addons.view({editable: true, local: true}).addons.find(a => a.id === id)});
+  if (url.pathname.startsWith("/v1/addons/")) {
+    // POST /v1/addons/<id> {on?, <setting>: value} · POST /v1/addons/<id>/install|update|uninstall|check → {job} ·
+    // DELETE /v1/addons/<id>/job or POST /v1/addons/<id>/cancel (cancel the running job). The Mac's board or a program on this Mac; install alone also from a device
+    // that carries the bridge's token (addonTokenCaller).
+    const [id, sub, more] = url.pathname.slice("/v1/addons/".length).split("/");
+    const kind = more != null ? null : req.method === "POST" && sub == null ? "change" : req.method === "POST" && ADDON_ACTIONS.includes(sub) ? sub : (req.method === "DELETE" && sub === "job") || (req.method === "POST" && sub === "cancel") ? "cancel" : null;
+    if (!kind) return json(res, 405, {error: {message: "POST /v1/addons/<id>, POST /v1/addons/<id>/install|update|uninstall|check|cancel or DELETE /v1/addons/<id>/job"}});
+    if (!req.board && !(kind === "install" && addonTokenCaller(req))) {
+      const why = localCallerError(req);
+      if (why) { console.log(`add-on ${kind} refused (${why[0]}): ${why[1]}`); return json(res, 403, {error: {message: kind === "install" ? "an install is started from the board on this Mac, or from a device that has this bridge's token" : "add-ons are changed from the board on this Mac"}}); }
+    }
+    let body = {};
+    if (req.method === "POST") { try { body = JSON.parse(await readBodyCapped(req, ADDONS_BODY_MAX) || "{}"); } catch (err) { return json(res, err.code === 413 ? 413 : 400, {error: {message: err.code === 413 ? "too large" : "bad JSON"}}); } }
+    const mac = !!req.board || !localCallerError(req);
+    const one = () => addons.view({editable: mac, local: mac, install: true}).addons.find(a => a.id === id);
+    try {
+      if (kind === "change") { addons.patch(id, body); return json(res, 200, {addon: one()}); }
+      if (kind === "cancel") { addonJobs.cancel(id); return json(res, 200, {ok: true}); }
+      const job = addonJobs.start(id, kind, {data: !!(body && body.data === true)});
+      return json(res, 200, {job, addon: one()});
+    } catch (err) { return json(res, err.code || 400, {error: {message: err.message}}); }
   }
   const sm = url.pathname.match(/^\/v1\/sessions\/([^/]+)(\/compact)?$/); // session controls: usage + Clear-really-resets + Compact
   if (sm) {
@@ -4976,7 +5037,6 @@ server.listen(PORT, HOST, async () => {
     `\n  models now:  ${models.map(m => m.id).join(", ") || "(none reachable)"}` +
     `\n  jobs:        ${JOBS_DIR}, kept ${KEEP_MS / 3600000}h after fetch` +
     `\n  takes:       ${TAKES_DIR} (PUT /v1/takes/<app>/<id>/<name>, never pruned)` +
-    `\n  parts:       ${PARTS_DIR} (note model ${parts.installed() ? "installed" : "NOT installed: bridge/parts/install.sh"}; Claude writers ${claudeOk ? "yes" : "no"})` +
     addons.list().map(e => { try { const b = e.inst && typeof e.inst.banner === "function" && e.inst.banner(); return b ? `\n  ${(b[0] + ":").padEnd(12)} ${b[1]}` : ""; } catch { return ""; } }).join("") +
     `\n  sessions:    ${SESSIONS_FILE} (one Claude Code session per chat) · inbox: ${INBOX_FILE} (--say "text")`);
 });

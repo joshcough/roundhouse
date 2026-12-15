@@ -161,7 +161,7 @@ export const BOARD_ADMIN_ROUTES = new Set(["POST /v1/bridge/settings", "POST /v1
 export const BOARD_ADMIN_ID_ROUTES = [["POST", new RegExp("^/v1/watchers/(" + WATCHER_TABLE.map(w => w.id).join("|") + ")(/run)?$")]];
 // Add-ons (bridge/addons.mjs, docs/add-ons.md): the list, and one add-on's switch and settings, on the Mac's keyed board
 // (Settings > Add-ons). The id is the add-on id syntax, the whole pathname; the route itself answers 404 for an unknown one.
-export const BOARD_ADDON_ROUTES = [["GET", /^\/v1\/addons$/], ["POST", /^\/v1\/addons\/[a-z][a-z0-9-]{1,30}$/]];
+export const BOARD_ADDON_ROUTES = [["GET", /^\/v1\/addons$/], ["POST", /^\/v1\/addons\/[a-z][a-z0-9-]{1,30}(\/(install|update|uninstall|check|cancel))?$/], ["DELETE", /^\/v1\/addons\/[a-z][a-z0-9-]{1,30}\/job$/]];
 export const boardRouteOk = (method, pathname) => BOARD_ROUTES.has(String(method) + " " + String(pathname)) || BOARD_PHONE_ROUTES.has(String(method) + " " + String(pathname)) || BOARD_ADMIN_ROUTES.has(String(method) + " " + String(pathname)) ||
   [...BOARD_ID_ROUTES, ...BOARD_ADMIN_ID_ROUTES, ...BOARD_ADDON_ROUTES].some(([m, re]) => m === String(method) && re.test(String(pathname)));
 
@@ -198,13 +198,13 @@ export const appBoardRouteOk = (method, pathname) => APP_BOARD_ROUTES.has(String
 // /v1/chat/completions, answered at once with its job id through the relay; the app then reads the job), the job's
 // reads, the model list, the Worker inbox and the Front Desk's window. And (to-do #369) Stop on a chat job (DELETE
 // /v1/jobs/<id>) and a chat's usage line (GET /v1/sessions/<key>): both need only the token on the direct road too.
-// Clear (DELETE /v1/sessions/<key>) and compact stay direct-only. And (to-do #443) Write part (bridge/parts.mjs,
+// Clear (DELETE /v1/sessions/<key>) and compact stay direct-only. And (to-do #443) Write part (bridge/addons/write-part/addon.mjs,
 // optional): the writers' list, a job's start, reads, cancel and kept vote, which need only the token on the direct road
 // too; a start's JSON goes in pieces up to the parts' own body cap (bridge/phonerelay.mjs RPC_WRITE_PART_MAX). The relay
 // carries GET, POST and, only here, DELETE.
 export const APP_NATIVE_RELAY_ROUTES = new Set(["GET /v1/jobs", "POST /v1/apns/register", "POST /v1/transcribe",
   "POST /v1/chat/completions", "GET /v1/models", "GET /v1/inbox", "GET /v1/desk", "GET /v1/parts"]);
-export const PARTS_JOB_RE = /^\/v1\/parts\/\d{8}-\d{6}-[a-z0-9]{4}$/; // a Write part job (bridge/parts.mjs ID_RE)
+export const PARTS_JOB_RE = /^\/v1\/parts\/\d{8}-\d{6}-[a-z0-9]{4}$/; // a Write part job (bridge/addons/write-part/addon.mjs ID_RE)
 export const APP_NATIVE_RELAY_ID_ROUTES = [
   ["POST", /^\/v1\/transcribe\/\d{8}-\d{6}-[a-z0-9]{4}\/sent$/], // keep the clip of a dictation that was sent (bridge/addons/dictation/addon.mjs CLIP_RE)
   ["GET", /^\/v1\/jobs\/[A-Za-z0-9_-][A-Za-z0-9_.-]{0,63}$/], // a chat job's read (the bridge's own x-nr-job rule; never "." or "..")

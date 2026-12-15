@@ -223,10 +223,27 @@ a { color: var(--accent); }
 .watcher-sheet .ref { text-align: left; }
 .watcher-work { font-size: 12px; margin-top: 3px; }
 .watcher-sheet .tone-ok { color: var(--ok); } .watcher-sheet .tone-warn { color: var(--warn); } .watcher-sheet .tone-bad { color: var(--bad); }
-.watcher-pass { padding: 8px 0; border-top: 1px solid var(--grid); font-size: 13px; overflow-wrap: anywhere; }
-.watcher-pass:first-child { border-top: 0; padding-top: 2px; }
-.watcher-pass-head { display: flex; flex-wrap: wrap; align-items: baseline; gap: 4px 8px; margin-bottom: 2px; }
+/* its passes as a table (msg #890): one folded row each (chip, when, took, one line, a mark), the newest open */
+.watcher-pass-table { border: 1px solid var(--grid); border-radius: 10px; overflow: hidden; font-size: 13px; }
+.watcher-pass-cols, .watcher-pass-row { display: grid; grid-template-columns: 84px 138px 44px minmax(0, 1fr) 14px; align-items: baseline; gap: 0 10px; padding: 0 10px; }
+.watcher-pass-cols { padding-top: 5px; padding-bottom: 5px; background: var(--panel2); border-bottom: 1px solid var(--grid); color: var(--dim); font-size: 11px; font-weight: 600; text-transform: uppercase; letter-spacing: .04em; }
+.watcher-pass { border-top: 1px solid var(--grid); overflow-wrap: anywhere; }
+.watcher-pass:first-child { border-top: 0; }
+.watcher-pass-row { min-height: 40px; align-items: center; cursor: pointer; list-style: none; -webkit-tap-highlight-color: transparent; box-shadow: inset 3px 0 0 transparent; }
+.watcher-pass-row::-webkit-details-marker { display: none; }
+.watcher-pass-row:hover { background: var(--panel2); }
+.watcher-pass-row:focus-visible { outline: 2px solid var(--accent); outline-offset: -2px; }
+.watcher-pass-row.mark-warn { box-shadow: inset 3px 0 0 var(--warn); } .watcher-pass-row.mark-bad { box-shadow: inset 3px 0 0 var(--bad); }
 .watcher-pass-tag { font-size: 11px; font-weight: 600; text-transform: uppercase; letter-spacing: .04em; }
+.watcher-pass-when, .watcher-pass-took { white-space: nowrap; }
+.watcher-pass-sum { display: flex; align-items: baseline; gap: 6px; min-width: 0; }
+.watcher-pass-sum-text { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.watcher-pass-mark { font-size: 9px; flex: none; position: relative; top: -1px; }
+.watcher-pass-chev { justify-self: end; font-size: 15px; line-height: 1; transition: transform .12s; }
+.watcher-pass-fold[open] > .watcher-pass-row .watcher-pass-chev { transform: rotate(90deg); }
+.watcher-pass-fold[open] > .watcher-pass-row { background: var(--panel2); }
+.watcher-pass-body { padding: 8px 10px 10px 13px; border-top: 1px solid var(--grid-soft, var(--grid)); }
+@media (prefers-reduced-motion: reduce) { .watcher-pass-chev { transition: none; } }
 .watcher-pass-line { margin: 1px 0; }
 .watcher-pass-error { color: var(--bad); margin: 2px 0; }
 .watcher-actions { margin-top: 4px; display: flex; flex-direction: column; gap: 3px; }
@@ -237,6 +254,9 @@ a { color: var(--accent); }
 .watcher-out { color: var(--accent); text-decoration: none; font-size: 12px; white-space: nowrap; }
 .watcher-out:hover { text-decoration: underline; }
 @media (max-width: 600px) {
+  .watcher-pass-cols { display: none; }
+  .watcher-pass-row { grid-template-columns: auto auto minmax(0, 1fr) 14px; grid-template-areas: "tag when took chev" "sum sum sum chev"; gap: 2px 8px; padding-top: 7px; padding-bottom: 7px; }
+  .watcher-pass-tag { grid-area: tag; } .watcher-pass-when { grid-area: when; } .watcher-pass-took { grid-area: took; } .watcher-pass-sum { grid-area: sum; } .watcher-pass-chev { grid-area: chev; align-self: center; }
   .watcher-sheet { padding: 8px; }
   .watcher-sheet .sheet-body { padding: 12px 14px 16px; }
   .watcher-card-head { top: -12px; }
@@ -876,3 +896,4 @@ button.row.jobs-folded { display: flex; align-items: baseline; gap: 8px; width: 
 button.row.jobs-folded:hover { color: var(--text); }
 button.row.jobs-folded .title { flex: 1 1 0; min-width: 0; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; font-size: 13px; }
 @media (pointer: coarse) { .row-head > .jobs-chev { min-height: 44px; padding: 0 12px; } button.row.jobs-folded { min-height: 44px; align-items: center; } }
+.ref-link { color: var(--accent); text-decoration: underline; text-underline-offset: 2px; white-space: nowrap; }

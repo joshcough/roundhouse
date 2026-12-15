@@ -63,3 +63,17 @@ test("Dictation is a built-in add-on: listed, its route mounted, off answers 503
   const locked = await addonsBridge(t, {dirs: [], env: {BRIDGE_TRANSCRIBE_KEEP: "20"}});
   assert.deepEqual((await locked.addon("dictation")).settings.map(s => [s.value, s.locked]), [[20, true]]);
 });
+
+test("Write part is a built-in add-on: listed, its route mounted (installed: false without the model), off answers 503 with install: true", async t => {
+  const b = await addonsBridge(t, {dirs: []});
+  const w = await b.addon("write-part", b.keyed);
+  assert.deepEqual([w.name, w.source, w.state, w.routes, w.download.bytes], ["Write part", "builtin", "not-installed", ["/v1/parts"], 3000000000]);
+  assert.ok(w.dataDir.endsWith("/state/parts"), w.dataDir);
+  const H = {"x-nr-app": "music"};
+  const got = await b.req("GET", "/v1/parts", H);
+  assert.deepEqual([got.status, got.json.installed], [200, false]);
+  assert.equal((await b.keyed("POST", "/v1/addons/write-part", {on: false})).json.addon.state, "off");
+  const off = await b.req("GET", "/v1/parts", H);
+  assert.deepEqual([off.status, off.json.install], [503, true]);
+  assert.equal((await b.req("GET", "/v1/jobs")).json.parts, false);
+});

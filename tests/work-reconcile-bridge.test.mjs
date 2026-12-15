@@ -9,6 +9,7 @@ import {mkdirSync, readFileSync, writeFileSync, openSync, closeSync, realpathSyn
 import path from "node:path";
 import {startBridgeProc} from "./helpers/bridge-proc.mjs";
 import {stopFirst, tempDir} from "./helpers/temp.mjs";
+import {waitFor} from "./helpers/wait.mjs";
 
 const sleep = ms => new Promise(r => setTimeout(r, ms));
 const RUN = new URL("./helpers/run-bridge-profile.mjs", import.meta.url).pathname;
@@ -49,12 +50,17 @@ test("bridge 1: a real background job: its row stays running while `sleep` holds
   closeSync(fd);
   stopFirst(t, () => { try { job.kill("SIGKILL"); } catch {} });
   const b = await bridge(t, [row("bjob1", {session: "s1", task: {type: "shell", out}})], {BRIDGE_TASKS_BASE: base, BRIDGE_RECONCILE_MS: "300"});
-  await sleep(1500);
+  // "process gone" is only ever said of a file a writer was once seen holding (task.held, store-only). A fixed 1.5 s
+  // was not always enough for the first lsof under load (it takes seconds at a load of 250, or times out = unknown):
+  // the job was then killed before any pass had seen its writer, and the row stayed running for good (to-do #702).
+  const stored = () => { try { const j = JSON.parse(readFileSync(path.join(b.dir, "jobs", "state", "agents.json"), "utf8")); return [...j.agents, ...(j.young || [])].find(x => x.id === "bjob1"); } catch { return null; } };
+  assert.ok(await waitFor(() => { const x = stored(); return x && x.task && x.task.held === true; }, 120000), "a reconcile pass saw the writer\n" + b.out());
   assert.equal((await b.agent("bjob1")).state, "running", "a live writer: still running");
   job.kill("SIGKILL");
-  let a;
-  const end = Date.now() + 30000; // generous: the wait ends as soon as the reconcile (every 0.3 s) sees it
-  for (;;) { await sleep(200); a = await b.agent("bjob1"); if (a.state !== "running" || Date.now() > end) break; }
+  await new Promise(r => job.once("exit", r));
+  // the wait ends as soon as two passes in a row (every 0.3 s) have seen no writer; a pass whose lsof timed out counts as none
+  await waitFor(async () => (await b.agent("bjob1")).state !== "running", 120000);
+  const a = await b.agent("bjob1");
   assert.deepEqual([a.state, a.ended, a.show.group], ["stopped", "process gone", "finished"], b.out());
   assert.match(a.show.line, /ended: process gone/);
   assert.match(b.out(), /work reconcile: bjob1 ended \(process gone\)/);
@@ -92,4 +98,28 @@ test("bridge 3 (code review 3): lsof missing or failing (exit 2) is unknown: a j
     await sleep(2000);
     assert.equal((await b.agent("bjob3")).state, "running", lsof);
   }
+});
+
+test("bridge 4 (to-do #750): a job that prints nothing for 30 min but writes its own log is 'Running · quiet', not Stuck; one that only sleeps is Stuck (real ps and lsof)", async t => {
+  const base = realpathSync(tempDir(t, "nr-recon-tasks-"));
+  const tasks = path.join(base, "-proj", "s1", "tasks"); mkdirSync(tasks, {recursive: true});
+  const log = path.join(base, "own.log");
+  const start = (id, script) => {
+    const out = path.join(tasks, id + ".output"), fd = openSync(out, "a");
+    const job = spawn("/bin/sh", ["-c", script], {stdio: ["ignore", fd, fd], env: {LOG: log, PATH: "/usr/bin:/bin"}}); // like `xcodebuild test > own.log`: its output file stays empty
+    closeSync(fd);
+    stopFirst(t, () => { try { job.kill("SIGKILL"); } catch {} });
+    return out;
+  };
+  const busy = start("bbusy", 'exec 3>>"$LOG"; while :; do echo line >&3; sleep 0.2; done');
+  const idle = start("bidle", "exec sleep 120");
+  const ago = Date.now() - 30 * 60 * 1000, at = {startedAt: ago, lastAt: ago, stateAt: ago};
+  const b = await bridge(t, [row("bbusy", {session: "s1", label: "Run the guitar tests", ...at, task: {type: "shell", out: busy}}), row("bidle", {session: "s1", label: "Build the app", ...at, task: {type: "shell", out: idle}})], {BRIDGE_TASKS_BASE: base, BRIDGE_RECONCILE_MS: "300"});
+  assert.equal((await b.agent("bidle")).show.kind, "stalled", "30 min with no output: stuck until the machine says otherwise");
+  assert.ok(await waitFor(async () => (await b.agent("bbusy")).show.line === "Running · quiet {last}", 120000), "two passes saw its log grow\n" + b.out());
+  const a = await b.agent("bbusy");
+  assert.deepEqual([a.show.group, a.show.kind, a.lastAt, a.quietSince], ["working", "working", ago, ago]);
+  const i = await b.agent("bidle");
+  assert.deepEqual([i.show.group, i.show.kind, i.show.line], ["look", "stalled", "Stuck: no output since it started, {last}"], "asleep: no CPU, no growth");
+  assert.equal(b.out().includes(base), false, "the log names no path");
 });

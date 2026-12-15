@@ -32,9 +32,9 @@ case "$2" in
 esac
 `);
   chmodSync(join(dir, "xcrun"), 0o755);
-  const run = (...args) => spawnSync("bash", [script, ...args], {encoding: "utf8",
-    env: {PATH: `${dir}:/usr/bin:/bin`, HOME: dir, SIM_SILENT_DEVICES: devices, SIM_SILENT_WAIT: "2", SIM_SILENT_EVERY: "1"}});
-  return {dir, settings, run, calls: () => readFileSync(join(dir, "calls"), "utf8")};
+  const run = (...args) => runEnv({}, ...args), runEnv = (env, ...args) => spawnSync("bash", [script, ...args], {encoding: "utf8",
+    env: {PATH: `${dir}:/usr/bin:/bin`, HOME: dir, SIM_SILENT_DEVICES: devices, SIM_SILENT_WAIT: "2", SIM_SILENT_EVERY: "1", SIM_SILENT_BOOT: "1", ...env}});
+  return {dir, settings, run, runEnv, calls: () => readFileSync(join(dir, "calls"), "utf8")};
 }
 
 test("sim-silent now: sets every booted simulator to volume 0 and says so", {skip}, () => {
@@ -69,11 +69,18 @@ test("sim-silent run: silences while the command runs, passes its exit status on
 
 test("sim-silent run: a volume that comes back during the run is set to 0 again and fails the run with 70", {skip}, () => {
   const m = mac();
-  const r = m.run("run", "--", "bash", "-c", `sleep 2; printf '%s' '${plist(60).replace(/\n/g, "")}' > '${m.settings(A)}'; sleep 3`);
+  const r = m.run("run", "--", "bash", "-c", `sleep 4; printf '%s' '${plist(60).replace(/\n/g, "")}' > '${m.settings(A)}'; sleep 3`);
   assert.equal(r.status, 70, r.stderr);
   assert.match(r.stderr, /volume came back \(60\)/);
   assert.match(r.stderr, /NOT SILENT/);
   assert.equal(m.run("check").status, 0, "and it is silent again");
+});
+
+test("sim-silent run: a volume published during the simulator's boot is set to 0 again and does not fail the run", {skip}, () => {
+  const m = mac();
+  const r = m.runEnv({SIM_SILENT_BOOT: "30"}, "run", "--", "bash", "-c", `sleep 2; printf '%s' '${plist(60).replace(/\n/g, "")}' > '${m.settings(A)}'; sleep 3`);
+  assert.equal(r.status, 0, r.stderr);
+  assert.equal(m.run("check").status, 0);
 });
 
 test("sim-silent run: a simulator that cannot be silenced is shut down and the run fails with 70", {skip}, () => {

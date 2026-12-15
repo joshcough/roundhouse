@@ -24,11 +24,13 @@
 # Nothing here plays a sound or touches the Mac's own volume or output device.
 #   SIM_SILENT_EVERY    seconds between the watch's passes (default 2)
 #   SIM_SILENT_WAIT     seconds `now` waits for a simulator's settings to show volume 0 (default 20)
+#   SIM_SILENT_BOOT     seconds after a simulator is first silent in which a returning volume is its boot (default 30)
 #   SIM_SILENT_DEVICES  the simulators' folder (default ~/Library/Developer/CoreSimulator/Devices)
 # Inside `run` the command sees SIM_SILENT=1.
 set -u
 EVERY="${SIM_SILENT_EVERY:-2}"
 WAIT="${SIM_SILENT_WAIT:-20}"
+BOOT="${SIM_SILENT_BOOT:-30}"
 DEVICES="${SIM_SILENT_DEVICES:-$HOME/Library/Developer/CoreSimulator/Devices}"
 NOTE=com.apple.springboard.volumestate
 say() { echo "sim-silent: $*" >&2; }
@@ -80,15 +82,22 @@ cmd_check() {
   return "$bad"
 }
 
-# The watch: one pass over the booted simulators. $1 = the folder with its notes (seen/<udid>, passes, failed, back).
+# The watch: one pass over the booted simulators. $1 = the folder with its notes (seen/<udid> holds the time it was
+# first silent; passes, failed, back). A volume that returns in a simulator's first SIM_SILENT_BOOT seconds is its boot
+# (SpringBoard publishes its volume once it is up, perhaps after our first 0) and is only set to 0 again; later it
+# counts as "came back" and fails the run.
 watch_pass() {
-  local dir="$1" u v
+  local dir="$1" u v now first
   for u in $(booted); do
     v="$(volume "$u")"
-    if [ "$v" = 0 ]; then : > "$dir/seen/$u"; continue; fi
-    # Not 0: new (just booted, the usual case) or its volume came back (SpringBoard published again).
-    if [ -e "$dir/seen/$u" ]; then echo "$u $v" >> "$dir/back"; say "simulator $u: volume came back ($v); setting 0 again"; fi
-    if silence "$u"; then : > "$dir/seen/$u"; else echo "$u" >> "$dir/failed"; refuse "$u"; fi
+    if [ "$v" != 0 ]; then
+      if [ -e "$dir/seen/$u" ]; then
+        now="$(date +%s)"; first="$(cat "$dir/seen/$u")"
+        if [ $((now - first)) -gt "$BOOT" ]; then echo "$u $v" >> "$dir/back"; say "simulator $u: volume came back ($v); setting 0 again"; fi
+      fi
+      if ! silence "$u"; then echo "$u" >> "$dir/failed"; refuse "$u"; continue; fi
+    fi
+    [ -e "$dir/seen/$u" ] || date +%s > "$dir/seen/$u"
   done
   echo x >> "$dir/passes"
 }

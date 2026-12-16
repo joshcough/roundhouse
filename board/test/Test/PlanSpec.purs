@@ -49,7 +49,7 @@ watcher :: Boolean -> String -> Maybe String -> Maybe Watcher
 watcher on state error = Just { id: "stories", label: "Stories", at: Nothing, nextAt: now, state, error, byBridge: true, on, everySec: 300.0, note: Nothing, open: 0, fails: 0 }
 
 draw :: { page :: Maybe StoriesPage, open :: Maybe String, w :: Maybe Watcher, doneOpen :: Boolean } -> Array String
-draw x = htmlFacts (PlanPanel.render { plan: plan, open: x.open, back: Nothing, filter: noPlanFilter, doneOpen: x.doneOpen, watcher: x.w, now })
+draw x = htmlFacts (PlanPanel.render { plan: plan, open: x.open, back: Nothing, filter: noPlanFilter, doneOpen: x.doneOpen, watcher: x.w, now, changes: [], graph: Nothing })
   where
   plan = case x.page of
     Just pg -> applyStories now pg noPlan
@@ -77,9 +77,9 @@ spec = describe "the Plan lane (story #149)" do
   it "AC1: open stories in rank order with rank, title, repo, state and criteria progress as \"2 of 5\"" do
     pg <- load
     let g = groups noPlanFilter pg.stories
-    map _.ref g.planned `shouldEqual` [ "acme/app#12", "acme/app#14", "acme/app#16", "acme/tools#7", "acme/tools#9" ]
-    map progressText g.planned `shouldEqual` [ "2 of 5", "1 of 3", "0 of 2", "0 of 3", "No criteria" ] -- a dropped criterion does not count
-    map (_.word <<< stateWord) g.planned `shouldEqual` [ "Ready", "Doing", "Blocked, someone is on it", "Ready", "Ready" ]
+    let open = g.upNext <> g.inProgress
+    map progressText open `shouldEqual` [ "2 of 5", "0 of 2", "0 of 3", "No criteria", "0 of 2", "", "1 of 3" ] -- a dropped criterion does not count
+    map (_.word <<< stateWord) open `shouldEqual` [ "Ready", "Blocked, someone is on it", "Ready", "Ready", "Ready", "Not trusted", "Doing" ]
     let f = draw { page: Just pg, open: Nothing, w: watcher true "ok" Nothing, doneOpen: false }
     has "testid=ai.plan.row.acme/app#12" f `shouldEqual` true
     has "testid=ai.plan.rank.acme/app#12" f `shouldEqual` true
@@ -87,7 +87,7 @@ spec = describe "the Plan lane (story #149)" do
     has "text=app#12" f `shouldEqual` true
     has "text=2 of 5" f `shouldEqual` true
     has "text=Ready" f `shouldEqual` true
-    has "text=Planned 5" f `shouldEqual` true
+    has "text=Up next 6" f `shouldEqual` true
 
   it "AC2: a blocked story names its blocker by title; a story someone is on names the agent, to-do or pull request" do
     pg <- load
@@ -100,7 +100,7 @@ spec = describe "the Plan lane (story #149)" do
     (pr >>= whoLine) `shouldEqual` Just "Pull request #7"
     let f = draw { page: Just pg, open: Nothing, w: watcher true "ok" Nothing, doneOpen: false }
     has "text=Blocked by: Sign in with a passkey and 1 more" f `shouldEqual` true
-    has "text=Agent: Piano store build" f `shouldEqual` true
+    has "text=Piano store build" f `shouldEqual` true -- story #177: the work strip names the agent
 
   it "AC3: a story's page: why, the criteria with ids, Blocked by and Blocks that jump, who is on it, Open on GitHub" do
     pg <- load
@@ -129,25 +129,24 @@ spec = describe "the Plan lane (story #149)" do
     has "testid=ai.plan.format" (draw { page: Just pg, open: Just "acme/tools#9", w: Nothing, doneOpen: false }) `shouldEqual` true
     has "testid=ai.plan.cut" (draw { page: Just pg, open: Just "acme/app#5", w: Nothing, doneOpen: false }) `shouldEqual` true
 
-  it "AC4: Not ranked yet, Done lately folded, closed with open criteria called out" do
+  it "AC4: Not ranked yet, Done folded, closed with open criteria called out" do
     pg <- load
     let g = groups noPlanFilter pg.stories
-    map _.ref g.unranked `shouldEqual` [ "acme/app#21", "acme/app#23" ]
-    map _.ref g.closedOpen `shouldEqual` [ "acme/app#9" ]
-    map _.ref g.done `shouldEqual` [ "acme/app#5", "acme/tools#3" ]
-    planCount g `shouldEqual` "5 planned · 2 not ranked · 1 closed with open criteria · 2 done lately"
+    map _.ref g.done `shouldEqual` [ "acme/app#9", "acme/app#5", "acme/tools#3" ]
     let f = draw { page: Just pg, open: Nothing, w: watcher true "ok" Nothing, doneOpen: false }
-    has "text=Not ranked yet 2" f `shouldEqual` true
-    has "text=Closed with open criteria 1" f `shouldEqual` true
+    has "text=Not ranked yet" f `shouldEqual` true
     has "testid=ai.plan.doneFold" f `shouldEqual` true
     has "testid=ai.plan.row.acme/app#5" f `shouldEqual` false -- folded
-    has "testid=ai.plan.row.acme/app#5" (draw { page: Just pg, open: Nothing, w: Nothing, doneOpen: true }) `shouldEqual` true
+    let opened = draw { page: Just pg, open: Nothing, w: Nothing, doneOpen: true }
+    has "testid=ai.plan.row.acme/app#5" opened `shouldEqual` true
+    has "testid=ai.plan.closedOpen.acme/app#9" opened `shouldEqual` true
     has "testid=ai.plan.closedOpen" (draw { page: Just pg, open: Just "acme/app#9", w: Nothing, doneOpen: false }) `shouldEqual` true
-    -- Ready only: the ready open stories, no closed groups
-    map _.ref (groups noPlanFilter { ready = true } pg.stories).planned `shouldEqual` [ "acme/app#12", "acme/tools#7", "acme/tools#9" ]
+    -- Ready only: the ready open stories alone
+    map _.ref (groups noPlanFilter { ready = true } pg.stories).upNext `shouldEqual` [ "acme/app#12", "acme/tools#7", "acme/tools#9", "acme/app#21" ]
     (groups noPlanFilter { ready = true } pg.stories).done `shouldEqual` []
+    (groups noPlanFilter { ready = true } pg.stories).inProgress `shouldEqual` []
     -- one repo
-    map _.ref (groups noPlanFilter { repo = Just "acme/tools" } pg.stories).planned `shouldEqual` [ "acme/tools#7", "acme/tools#9" ]
+    map _.ref (groups noPlanFilter { repo = Just "acme/tools" } pg.stories).upNext `shouldEqual` [ "acme/tools#7", "acme/tools#9" ]
 
   it "AC5: a to-do or agent row with a story gets a tag that opens it" do
     pg <- load
@@ -178,8 +177,8 @@ spec = describe "the Plan lane (story #149)" do
     has "text=acme/site was not found on GitHub. Check its name in Stories settings, or remove it there." f `shouldEqual` true
     has "testid=ai.plan.watcherOff" f `shouldEqual` true -- stories kept, and the watcher being off said
     has "testid=ai.plan.row.acme/app#12" f `shouldEqual` true
-    has "testid=ai.plan.old" (htmlFacts (PlanPanel.render { plan: noPlan { loaded = true, missing = true }, open: Nothing, back: Nothing, filter: noPlanFilter, doneOpen: false, watcher: Nothing, now })) `shouldEqual` true
-    has "testid=ai.plan.loading" (htmlFacts (PlanPanel.render { plan: noPlan, open: Nothing, back: Nothing, filter: noPlanFilter, doneOpen: false, watcher: Nothing, now })) `shouldEqual` true
+    has "testid=ai.plan.old" (htmlFacts (PlanPanel.render { plan: noPlan { loaded = true, missing = true }, open: Nothing, back: Nothing, filter: noPlanFilter, doneOpen: false, watcher: Nothing, now, changes: [], graph: Nothing })) `shouldEqual` true
+    has "testid=ai.plan.loading" (htmlFacts (PlanPanel.render { plan: noPlan, open: Nothing, back: Nothing, filter: noPlanFilter, doneOpen: false, watcher: Nothing, now, changes: [], graph: Nothing })) `shouldEqual` true
 
   it "asks with ?since once it has a list; every round while it has one, else every 30 s" do
     pg <- load
@@ -195,7 +194,7 @@ spec = describe "the Plan lane (story #149)" do
 
   it "the Plan is a lane of its own: a chip on every bridge, saved under its own key, Jira's place kept" do
     elem LPlan (availableLanes noJira) `shouldEqual` true
-    elem LJira (availableLanes noJira) `shouldEqual` false
+    elem LJira (availableLanes noJira) `shouldEqual` true -- story #177: Jira too, with a sample until it is connected
     paneSlug Plan `shouldEqual` "plan"
     parsePane "plan" `shouldEqual` Just Plan
     paneLane Plan `shouldEqual` Just LPlan
@@ -245,7 +244,7 @@ spec = describe "the Plan lane (story #149)" do
 
   it "a jump from one story to another: Back returns to the story it came from" do
     pg <- load
-    let f = htmlFacts (PlanPanel.render { plan: applyStories now pg noPlan, open: Just "acme/app#12", back: Just "acme/app#16", filter: noPlanFilter, doneOpen: false, watcher: Nothing, now })
+    let f = htmlFacts (PlanPanel.render { plan: applyStories now pg noPlan, open: Just "acme/app#12", back: Just "acme/app#16", filter: noPlanFilter, doneOpen: false, watcher: Nothing, now, changes: [], graph: Nothing })
     has "text=‹ Back" f `shouldEqual` true
     has "text=‹ Plan" (draw { page: Just pg, open: Just "acme/app#12", w: Nothing, doneOpen: false }) `shouldEqual` true
   where

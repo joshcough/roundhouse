@@ -197,6 +197,9 @@ data Action
   | GraphWide (Maybe Lane)
   -- | docs/plans/2026-12-10-jira.md: the Jira lane's list chips (Nothing: All)
   | JiraPick (Maybe String)
+  | JiraOpen (Maybe String) -- story #177: an issue's page (Nothing: back to the list)
+  | JiraDone Boolean
+  | JiraSettings
   -- | Story #149: the Plan lane. A story's page (Nothing: the list; a tag on a Work or To do row opens it on the Plan
   -- | lane), its repo chip (Nothing: All), Ready only, Done lately unfolded, and Stories settings opened from the lane
   | PlanOpen (Maybe String)

@@ -17,7 +17,9 @@ import Bridge.Types.Story (OnIt, StoriesPage, Story, StoryLink)
 import Bridge.Types.Watcher (Watcher)
 import CSS.Class (cls, clsIf)
 import Component.Action (Action(..))
-import Component.PlanHelpers (PlanFilter, PlanState, StoryTag, blockedLine, findStory, flagWords, groups, numberOf, onLink, planCount, progress, progressText, repoOf, shortRef, stateWord, storyRepos, whoLine)
+import Component.GraphPanel as GraphPanel
+import Component.PlanHelpers (PlanFilter, PlanState, StoryTag, blockedLine, closedWithOpen, findStory, flagWords, groups, liveWork, numberOf, onLink, planCount, progress, progressText, repoOf, shortRef, stateWord, storyRepos, whoLine)
+import Component.PlanList as PL
 import Component.View (button, empty, testId)
 import Data.Array (concatMap, filter, find, length, null)
 import Data.Int (toNumber)
@@ -30,7 +32,9 @@ import Utils.Time (ago)
 
 -- | watcher: the Stories watcher as GET /v1/watchers serves it (Nothing: this bridge lists none).
 -- | back: the story a jump came from (its Back returns there; Nothing: to the list).
-type Props = { plan :: PlanState, open :: Maybe String, back :: Maybe String, filter :: PlanFilter, doneOpen :: Boolean, watcher :: Maybe Watcher, now :: Number }
+-- | changes: the board's Changes rows (an agent's change id → its ref, title and url). graph: the lane in Graph mode
+-- | (story #177 AC3): the groups give way to the story graph, the chips and notes stay.
+type Props = { plan :: PlanState, open :: Maybe String, back :: Maybe String, filter :: PlanFilter, doneOpen :: Boolean, watcher :: Maybe Watcher, now :: Number, changes :: Array { id :: String, ref :: String, title :: String, url :: Maybe String }, graph :: Maybe GraphPanel.Props }
 
 render :: forall w. Props -> HH.HTML w Action
 render p =
@@ -86,7 +90,8 @@ render p =
       g = groups p.filter pg.stories
       all = groups (p.filter { repo = Nothing, ready = false, text = "" }) pg.stories
       repos = storyRepos pg
-      nothing = null g.planned && null g.unranked && null g.closedOpen && null g.done
+      nothing = null g.upNext && null g.inProgress && null g.done
+      noRanks = null (filter (\s -> s.open && isJust s.rank) pg.stories)
     in
       problems pg
         <> [ HH.p [ cls [ "plan-count", "dim" ], testId "ai.plan.count", HP.attr (HH.AttrName "role") "status" ] [ HH.text (planCount all <> maybe "" (\t -> " · checked " <> ago (p.now - t)) pg.checkedAt) ] ]
@@ -98,13 +103,15 @@ render p =
            ]
         <>
           if null pg.stories then [ HH.div [ cls [ "plan-setup" ], testId "ai.plan.none" ] [ HH.h3 [ cls [ "plan-setup-title" ] ] [ HH.text "No stories yet" ], say "ai.plan.noneHow" "Ask Claude in chat to write the first story. It shows here after the watcher's next check." ] ]
-          else if nothing then [ empty "ai.plan.empty" (emptyWords pg) ]
-          else
-            section "planned" "Planned" g.planned (if null g.planned then Just (if pg.order == Nothing then "Nothing is ranked yet: there is no order issue. Pick its repo in Stories settings, then ask Claude in chat to rank the stories." else "Nothing is in the order yet. Ask Claude in chat to rank the stories.") else Nothing)
-              <> (if null g.planned && pg.order == Nothing then [ settingsBtn "Stories settings" ] else [])
-              <> (if null g.unranked then [] else section "unranked" "Not ranked yet" g.unranked Nothing)
-              <> (if null g.closedOpen then [] else section "closedOpen" "Closed with open criteria" g.closedOpen Nothing)
-              <> (if null g.done then [] else doneFold g.done)
+          else case p.graph of
+            Just gp -> [ HH.p [ cls [ "dim", "plan-legend" ], testId "ai.plan.graph.legend" ] [ HH.text "Each box is an open story; done ones only when an arrow joins them. An arrow goes from the story that blocks to the story that waits. Tap a box to open it." ], GraphPanel.render gp ]
+            Nothing | nothing -> [ empty "ai.plan.empty" (emptyWords pg) ]
+            Nothing ->
+              [ PL.group "ai.plan" { key: "upNext", title: "Up next", rows: map item g.upNext, note: if null g.upNext then Just (if p.filter.ready then "No story is ready." else "Nothing waiting: every open story has someone on it.") else if noRanks then Just (if pg.order == Nothing then "Nothing is ranked yet: there is no order issue. Pick its repo in Stories settings, then ask Claude in chat to rank the stories." else "Nothing is in the order yet. Ask Claude in chat to rank the stories.") else Nothing }
+                  (if noRanks && pg.order == Nothing then [ settingsBtn "Stories settings" ] else [])
+              ]
+                <> (if p.filter.ready then [] else [ PL.group "ai.plan" { key: "inProgress", title: "In progress", rows: map item g.inProgress, note: if null g.inProgress then Just "Nobody is on a story right now." else Nothing } [] ])
+                <> (if null g.done then [] else [ PL.fold "ai.plan" { title: "Done", open: p.doneOpen, toggle: PlanDone, rows: map item g.done } ])
   failedRepo pg = p.filter.repo >>= \r -> find (\x -> x.repo == r && isJust x.error) pg.repos
   emptyWords pg = case failedRepo pg of
     Just r -> r.repo <> " could not be read, so none of its stories are here."
@@ -114,63 +121,44 @@ render p =
   nextLine pg = case pg.next >>= \r -> findStory r pg.stories of
     Just s -> [ HH.p [ cls [ "plan-next" ], testId "ai.plan.next" ] [ HH.span [ cls [ "dim" ] ] [ HH.text "Next up: " ], HH.button [ cls [ "linkish" ], HP.type_ HP.ButtonButton, HE.onClick \_ -> PlanOpen (Just s.ref) ] [ HH.text s.title ] ] ]
     Nothing -> []
-  section key title rows note =
-    [ HH.section [ cls [ "plan-group" ], testId ("ai.plan.group." <> key) ]
-        ( [ HH.h3 [ cls [ "group" ] ] [ HH.text (title <> " " <> show (length rows)) ] ]
-            <> maybe [] (\n -> [ empty ("ai.plan.group." <> key <> ".empty") n ]) note
-            <> [ HH.div [ cls [ "rows" ] ] (map row rows) ]
-        )
-    ]
-  doneFold rows =
-    [ HH.section [ cls [ "plan-group" ], testId "ai.plan.group.done" ]
-        ( [ HH.button [ cls [ "group", "plan-fold" ], HP.type_ HP.ButtonButton, HE.onClick \_ -> PlanDone (not p.doneOpen), HP.attr (HH.AttrName "aria-expanded") (if p.doneOpen then "true" else "false"), testId "ai.plan.doneFold" ]
-              [ HH.text ((if p.doneOpen then "▾ " else "▸ ") <> "Done lately " <> show (length rows)) ]
-          ]
-            <> (if p.doneOpen then [ HH.div [ cls [ "rows" ] ] (map row rows) ] else [])
-        )
-    ]
-
-  row :: Story -> HH.HTML w Action
-  row s =
+  -- a story as the shared row (Component.PlanList)
+  item :: Story -> PL.Item
+  item s =
     let
-      st = stateWord s
+      work = if s.open then liveWork p.changes s else []
     in
-      HH.button
-        [ cls [ "row", "plan-row", "state-" <> s.state ], HP.type_ HP.ButtonButton, HE.onClick \_ -> PlanOpen (Just s.ref), testId ("ai.plan.row." <> s.ref), HP.attr (HH.AttrName "aria-label") (rowLabel s) ]
-        ( [ HH.span [ cls [ "row-head" ] ]
-              ( (case s.rank of
-                  Just n | s.open -> [ HH.span [ cls [ "plan-rank", "mono" ], testId ("ai.plan.rank." <> s.ref) ] [ HH.text (show n) ] ]
-                  _ -> [])
-                  <> [ HH.span [ cls [ "title" ] ] [ HH.text s.title ] ]
-              )
-          , HH.span [ cls [ "facts", "plan-facts" ] ]
-              ( [ HH.span [ cls [ "src-tag", "plan-repo" ], HP.title s.ref ] [ HH.text (shortRef s.ref) ]
-                , stateChip st
-                ]
-                  <> progressBits s
-              )
-          ]
-            <> maybe [] (\t -> [ HH.span [ cls [ "plan-line", "plan-blocked" ], testId ("ai.plan.blocked." <> s.ref) ] [ HH.text t ] ]) (if s.open then blockedLine s else Nothing)
-            <> maybe [] (\t -> [ HH.span [ cls [ "plan-line", "dim" ], testId ("ai.plan.who." <> s.ref) ] [ HH.text t ] ]) (if s.open then whoLine s else Nothing)
-            <> (if not s.trusted then [ HH.span [ cls [ "plan-line", "dim" ] ] [ HH.text "Written by someone outside the repo: title only." ] ] else [])
-        )
-  rowLabel s =
+      { key: s.ref
+      , tid: "ai.plan.row." <> s.ref
+      , rank: if s.open then s.rank else Nothing
+      , rankWord: if s.open && s.rank == Nothing && s.trusted then Just "Not ranked yet" else Nothing
+      , title: s.title
+      , tag: shortRef s.ref
+      , tagTitle: s.ref
+      , tagMono: false
+      , state: stateWord s
+      , stateCls: "state-" <> s.state
+      , progress: progress s
+      , noProgress: if s.trusted then Just "No criteria" else Nothing
+      , lines:
+          maybe [] (\t -> [ { cls: [ "plan-blocked" ], tid: "ai.plan.blocked." <> s.ref, text: t } ]) (if s.open then blockedLine s else Nothing)
+            -- with an agent on it the work strip says who; else the to-do or the pull request
+            <> maybe [] (\t -> [ { cls: [ "dim" ], tid: "ai.plan.who." <> s.ref, text: t } ]) (if s.open && null work then whoLine s else Nothing)
+            <> (if closedWithOpen s then [ { cls: [ "plan-blocked" ], tid: "ai.plan.closedOpen." <> s.ref, text: "Closed with criteria still open" } ] else [])
+            <> (if not s.trusted then [ { cls: [ "dim" ], tid: "ai.plan.untrusted." <> s.ref, text: "Written by someone outside the repo: title only." } ] else [])
+      , work
+      , open: PlanOpen (Just s.ref)
+      , label: rowLabel s work
+      }
+  rowLabel s work =
     joinWith ". "
       ( [ maybe "Not ranked" (\n -> "Rank " <> show n) (if s.open then s.rank else Nothing) <> ": " <> s.title, shortRef s.ref, (stateWord s).word ]
           <> (if progressText s == "" then [] else [ "criteria " <> progressText s ])
           <> maybe [] pure (if s.open then blockedLine s else Nothing)
-          <> maybe [] pure (if s.open then whoLine s else Nothing)
+          <> map (\w -> "Agent: " <> w.agent.label) work
+          <> maybe [] pure (if s.open && null work then whoLine s else Nothing)
       )
-  stateChip st = HH.span [ cls [ "state-word", "tone-" <> st.tone ] ] [ HH.span [ cls [ "state-dot" ], HP.attr (HH.AttrName "aria-hidden") "true" ] [], HH.text st.word ]
-  progressBits s = case progress s of
-    Just pr ->
-      [ HH.span [ cls [ "plan-progress" ], testId ("ai.plan.progress." <> s.ref) ]
-          [ HH.progress [ cls [ "plan-bar", clsIf (pr.done == pr.total) "full" ], HP.max (toN pr.total), HP.value (toN pr.done), HP.attr (HH.AttrName "aria-hidden") "true" ] []
-          , HH.text (show pr.done <> " of " <> show pr.total)
-          ]
-      ]
-    Nothing -> if s.trusted then [ HH.span [ cls [ "plan-progress", "dim" ] ] [ HH.text "No criteria" ] ] else []
-  toN = toNumber
+  stateChip = PL.stateChip
+  progressBits s = PL.progressBits ("ai.plan.progress." <> s.ref) (progress s) (if s.trusted then Just "No criteria" else Nothing)
 
   -- ---- one story's page
   storyPage :: StoriesPage -> Story -> Array (HH.HTML w Action)
@@ -205,8 +193,13 @@ render p =
       <> part "Acceptance criteria" (if null s.criteria then [ HH.p [ cls [ "dim" ] ] [ HH.text "No criteria written." ] ] else [ HH.ul [ cls [ "plan-ac" ], testId "ai.plan.criteria" ] (map criterion s.criteria) ])
       <> part "Blocked by" (links pg "blockedBy" "Nothing blocks it." s.blockedBy)
       <> part "Blocks" (links pg "blocks" "It blocks nothing." s.blocks)
-      <> part "Who is on it" (if null s.on then [ HH.p [ cls [ "dim" ] ] [ HH.text "Nobody yet." ] ] else [ HH.ul [ cls [ "plan-links" ], testId "ai.plan.on" ] (map onRow s.on) ])
-      <> (if null s.prs then [] else part "Pull requests" [ HH.ul [ cls [ "plan-links" ], testId "ai.plan.prs" ] (map prRow s.prs) ])
+      <> part "Who is on it"
+        ( if null s.on then [ HH.p [ cls [ "dim" ] ] [ HH.text "Nobody yet." ] ]
+          else
+            (if null (liveWork p.changes s) then [] else [ PL.workStrip "ai.plan.page.work" (liveWork p.changes s) ])
+              <> (let todos = filter (\o -> o.kind /= "agent") s.on in if null todos then [] else [ HH.ul [ cls [ "plan-links" ], testId "ai.plan.on" ] (map onRow todos) ])
+        )
+      <> (if null s.prs then [] else part "Pull requests linked to the story" [ HH.ul [ cls [ "plan-links" ], testId "ai.plan.prs" ] (map prRow s.prs) ])
       <> (if s.notes == "" then [] else part "Notes" [ HH.p [ cls [ "plan-text" ] ] [ HH.text s.notes ] ])
       <> concatMap (\o -> part (if o.heading == "" then "More" else o.heading) [ HH.p [ cls [ "plan-text" ] ] [ HH.text o.text ] ]) s.other
   closedOpen s = not (null (filter (\c -> not c.dropped && not c.done) s.criteria))

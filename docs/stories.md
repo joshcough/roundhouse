@@ -140,7 +140,8 @@ snapshot. The bridge stores and serves it; it makes no call to GitHub and holds 
 - **`on`** is who is on it: the open to-dos that carry the story and the live agents on those to-dos, plus a hand-made
   agent row that carries it. A to-do gets its story with `--todo-add ... --story owner/repo#12` or
   `--todo-story <to-do> owner/repo#12` (`none` clears it); a hand-made agent row with
-  `--agent-start <id> --story owner/repo#12`. The bridge checks the shape only.
+  `--agent-start <id> --story owner/repo#12`. The bridge checks the shape only. An agent in `on` also carries where its
+  work is, when its row has it (story #177): `repo`, `branch`, `worktree` and `change` (a Changes row id).
 - **`state`**, first match wins: `not-trusted` (title only), `done`, `dropped`, `blocked` (a blocker is open; `worked`
   when someone is on it anyway), `doing` (an agent on it is running or queued, or a trusted pull request is open),
   `ready`. `next` is the first ready story nobody is on.
@@ -268,13 +269,24 @@ once it is merged. The check is not a required one until the repo's branch rules
 ## The board's Plan lane
 
 The board shows the bridge's list as the **Plan** lane (a chip on every board, beside the other lanes; read-only).
-`board/src/Component/PlanPanel.purs` draws it, `board/src/Component/PlanHelpers.purs` holds its rules.
+`board/src/Component/PlanPanel.purs` draws it, `board/src/Component/PlanHelpers.purs` holds its rules, and
+`board/src/Component/PlanList.purs` holds the row, group and page drawing it shares with the issue tracker's lane (story #177).
 
-- **The list**, in rank order: each story's rank, title, repo, state (Ready, Doing, Blocked, Done, Dropped, Not
-  trusted: a word with its colour) and criteria as "2 of 5" with a thin bar. A blocked story says "Blocked by:" and the
-  first open blocker's title ("and 2 more" for the others); a story someone is on names the agent, else the to-do, else the open pull
-  request. Chips narrow it to one repo or to Ready only; the lane bar's filter matches titles and references.
-- **Groups**: Planned, Not ranked yet, Closed with open criteria (only when there are any), and Done lately (folded).
+- **The list**: each story's rank, title, repo, state (Ready, Doing, Blocked, Done, Dropped, Not trusted: a word with
+  its colour) and criteria as "2 of 5" with a thin bar. A blocked story says "Blocked by:" and the first open blocker's
+  title ("and 2 more" for the others). Chips narrow it to one repo or to Ready only; the lane bar's filter matches
+  titles and references.
+- **Groups** (story #177), each in rank order (not ranked ones last, marked "Not ranked yet"): **Up next** (open, no
+  agent on it and no open pull request), **In progress** (an agent on it, paused too, or an open pull request) and
+  **Done** (closed lately, folded; one closed with criteria still open says so). Ready only draws Up next alone.
+- **Live work** (story #177): under a story with an agent on it, one line each for the agent (opens its Work row), the
+  branch (the forge's branch page when a pull or merge request url gives the repo; never guessed), the worktree path
+  with a Copy button, and the pull request (the agent's change, else the story's open one). A story with only a to-do
+  or a pull request names that instead.
+- **Graph** (story #177): the lane header's List | Graph switch (saved like To do's and MRs') draws the stories the list
+  shows as boxes, an arrow from the story that blocks to the one that waits. A blocker the filters hide, a closed story
+  and an issue that is not a story on the list are kept for their arrow, dimmed. A tap on a story's box opens its page;
+  Back returns to the graph. Wide opens it over the board.
 - **A story's page** opens inside the lane: the why, the criteria with their ids, Blocked by and Blocks (a story on
   the list opens its page; anything else links to the forge), who is on it (each opens its Work or To do row), the pull
   requests, Open on GitHub, and "Ask in chat to change this story". Back returns to the story a jump came from, else to
@@ -283,5 +295,10 @@ The board shows the bridge's list as the **Plan** lane (a chip on every board, b
 - **When there is nothing to show** it says what to do: the watcher is off (with a button to its settings), its first
   list is not in yet, no stories yet (ask Claude to write one), a repo that could not be read (its stories stay), or a
   bridge too old to have the list.
+- **The issue tracker's lane** looks and works the same way (story #177): the issues of the lists picked, grouped Up
+  next, In progress and Done by the tracker's status category in the lists' order, each row a summary, its key, its
+  status as the state word, its type and assignee, and a page (Status, Assignee, Type, In lists, a link to the
+  issue). It is on every board: until the tracker is connected it shows made-up issues under a note that says so and
+  how to connect it.
 - **Settings > Watchers > Stories**: on or off (it waits for a first repo), the repos (add by `owner/repo`, remove),
   the repo of the order issue, and how long closed stories stay.

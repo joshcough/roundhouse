@@ -107,6 +107,17 @@ test("the store refuses a bad field whole and is bounded", () => {
   assert.equal(storyRef(" o/a#12 "), "o/a#12"); assert.equal(storyRef("o/a#012"), null); assert.equal(storyRef("o/a"), null); assert.equal(storyRef("../a#1"), null); assert.equal(storyRef("https://github.com/o/a/issues/1"), null);
 });
 
+test("story #177 AC1: an agent on a story carries where its work is: repo, branch, worktree and change", () => {
+  const box = fresh();
+  storiesSync(box, post([st("o/a#4", {rank: 1}), st("o/a#5", {rank: 2})]), 100);
+  const agents = [{id: "w1", label: "Placed", state: "running", story: "o/a#4", repo: "app", branch: "plan-live", worktree: "/Users/me/wt/plan-live", change: "gh:o/a!7"}, {id: "w2", label: "Bare", state: "running", story: "o/a#5"}];
+  const v = storiesView(box, null, {todos: [], agents});
+  assert.deepEqual(v.stories[0].on, [{kind: "agent", id: "w1", label: "Placed", state: "running", repo: "app", branch: "plan-live", worktree: "/Users/me/wt/plan-live", change: "gh:o/a!7"}]);
+  assert.deepEqual(v.stories[1].on, [{kind: "agent", id: "w2", label: "Bare", state: "running"}], "no empty keys");
+  const moved = storiesView(box, v.last, {todos: [], agents: [{...agents[0], branch: "other"}, agents[1]]});
+  assert.notEqual(moved.unchanged, true, "a new branch changes last");
+});
+
 test("AC5: the snapshot names the to-dos and agents on each story, and the state follows them; last covers the join", t => {
   const box = fresh();
   storiesSync(box, post([st("o/a#4", {rank: 1}), st("o/a#5", {rank: 2, blockedBy: [{ref: "o/a#4", open: true}]}), st("o/b#6", {rank: 3})]), 100);

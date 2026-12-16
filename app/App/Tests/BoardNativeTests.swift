@@ -14,6 +14,7 @@ final class BoardNativeTests: XCTestCase {
     func testTheMessagesTheAppTakes() {
         XCTAssertEqual(BoardNative.message(["v": 1, "op": "cards"]), .cards)
         XCTAssertEqual(BoardNative.message(["v": 1, "op": "attach"]), .attach)
+        XCTAssertEqual(BoardNative.message(["v": 1, "op": "share", "name": "roundhouse-chat-2026-12-17-1504.md", "text": "# Chat"]), .share(name: "roundhouse-chat-2026-12-17-1504.md", text: "# Chat"))
         XCTAssertEqual(BoardNative.message(["v": 1, "op": "dictation", "action": "start", "draft": "fix the"]), .dictation(.start, draft: "fix the"))
         XCTAssertEqual(BoardNative.message(["v": 1, "op": "dictation", "action": "start"]), .dictation(.start, draft: ""))
         XCTAssertEqual(BoardNative.message(["v": 1, "op": "dictation", "action": "stop", "draft": "ignored"]), .dictation(.stop, draft: ""))
@@ -29,6 +30,11 @@ final class BoardNativeTests: XCTestCase {
         XCTAssertNil(BoardNative.message(["v": 1, "op": "decide", "id": "a1", "allow": true]), "no way to decide a card")
         XCTAssertNil(BoardNative.message(["v": 1, "op": "dictation", "action": "record"]))
         XCTAssertNil(BoardNative.message(["v": 1, "op": "dictation"]))
+        XCTAssertNil(BoardNative.message(["v": 1, "op": "share", "name": "../x.md", "text": "a"]), "story #152: a file name is never a path")
+        XCTAssertNil(BoardNative.message(["v": 1, "op": "share", "name": "x.html", "text": "a"]), "only a Markdown file")
+        XCTAssertNil(BoardNative.message(["v": 1, "op": "share", "name": "x.md"]), "no text")
+        XCTAssertNil(BoardNative.message(["v": 1, "op": "share", "name": "x.md", "text": String(repeating: "a", count: BoardNative.maxShare + 1)]))
+        XCTAssertEqual(BoardNative.shareScript(ok: true), "window.dispatchEvent(new CustomEvent(\"nr-native\", {detail: {kind: \"share\", ok: true}}));")
         XCTAssertNil(BoardNative.message(["v": 1, "op": "dictation", "action": "start", "draft": String(repeating: "a", count: BoardNative.maxDraft + 1)]))
         XCTAssertEqual(BoardNative.message(["v": 1, "op": "dictation", "action": "start", "draft": String(repeating: "a", count: BoardNative.maxDraft)]),
                        .dictation(.start, draft: String(repeating: "a", count: BoardNative.maxDraft)))
@@ -42,8 +48,8 @@ final class BoardNativeTests: XCTestCase {
     }
 
     func testTheFeaturesScript() {
-        XCTAssertEqual(BoardNative.featuresScript(dictation: true), "window.nrNativeFeatures = Object.freeze({dictation: true, attach: true});")
-        XCTAssertEqual(BoardNative.featuresScript(dictation: false), "window.nrNativeFeatures = Object.freeze({dictation: false, attach: true});")
+        XCTAssertEqual(BoardNative.featuresScript(dictation: true), "window.nrNativeFeatures = Object.freeze({dictation: true, attach: true, share: true});")
+        XCTAssertEqual(BoardNative.featuresScript(dictation: false), "window.nrNativeFeatures = Object.freeze({dictation: false, attach: true, share: true});")
     }
 
     /// The attach menu's pictures (msg #470): a PNG or JPEG goes as it is, base64, in one `nr-native` attach event;

@@ -129,3 +129,42 @@ test("on a bridge: the board saves the conversation, then only what is new; the 
   assert.deepEqual([cli.status, cli.json.error.code], [403, "person-proof"], "never the CLI");
   assert.equal((await raw(port, "GET", "/v1/board/transcript", {"x-board-key": "x".repeat(43), "sec-fetch-site": "same-origin"})).status, 403, "never a page without the key");
 });
+
+// ---------------------------------------------------------------- the board's side (board/src/Utils/Transcript.js)
+const T = await import("../board/src/Utils/Transcript.js");
+const memStore = () => { const m = new Map(); return {getItem: k => m.has(k) ? m.get(k) : null, setItem: (k, v) => { m.set(k, String(v)); }, m}; };
+
+test("device mark: none until a save; per bridge (pairing again keeps it); a damaged one is none", () => {
+  const st = memStore();
+  assert.deepEqual(T.markOf("app:p1|relay|https://x|1", st), {after: "", at: 0, count: 0});
+  T.markSet("app:p1|relay|https://x|1", {after: "100:note:4", at: 5000, count: 3}, st);
+  assert.deepEqual(T.markOf("app:p1|direct|http://y|2", st), {after: "100:note:4", at: 5000, count: 3}, "the same profile, paired again");
+  assert.deepEqual(T.markOf("app:p2|relay|https://x|1", st).after, "", "another bridge has its own");
+  assert.deepEqual(T.markOf("", st).after, "", "a page with no key: its own mark");
+  st.setItem(T.PREFIX + "app:p3", "{not json");
+  assert.equal(T.markOf("app:p3", st).at, 0);
+  assert.doesNotThrow(() => T.markSet("app:p1", {after: "1:msg:1", at: 1}, {setItem: () => { throw new Error("full"); }}));
+});
+
+test("device mark line and file name", () => {
+  const now = new Date(2026, 11, 17, 15, 4).getTime();
+  assert.equal(T.markLine({after: "", at: 0}, now), "Not saved from this device yet. The first save holds the whole conversation.");
+  assert.match(T.markLine({after: "x", at: new Date(2026, 11, 17, 9, 5).getTime()}, now), /^Last saved from this device today at 9:05\sAM\. The next save holds only what came after it\.$/);
+  assert.match(T.markLine({after: "x", at: new Date(2026, 11, 2, 21, 0).getTime()}, now), /^Last saved from this device Dec 2 at 9:00\sPM\./);
+  assert.match(T.markLine({after: "x", at: new Date(2025, 0, 2, 21, 0).getTime()}, now), /Jan 2, 2025 at/);
+  assert.equal(T.fileName(now), "roundhouse-chat-2026-12-17-1504.md");
+});
+
+test("handing the file over: the app's sheet first, then the browser's share, else a download; a closed share is cancelled", async () => {
+  const calls = [];
+  const env = over => ({native: null, share: null, download: (n, t) => { calls.push(["download", n, t]); return "downloaded"; }, ...over});
+  assert.equal(await T.handOver("a.md", "x", env({native: async () => "shared", share: async () => { throw new Error("not this"); }})), "shared");
+  assert.equal(await T.handOver("a.md", "x", env({native: async () => "cancelled"})), "cancelled");
+  assert.equal(await T.handOver("a.md", "x", env({share: async () => "shared"})), "shared");
+  assert.equal(await T.handOver("a.md", "x", env({share: async () => { throw Object.assign(new Error("closed"), {name: "AbortError"}); }})), "cancelled");
+  assert.equal(await T.handOver("a.md", "x", env({share: async () => { throw Object.assign(new Error("no gesture"), {name: "NotAllowedError"}); }})), "downloaded", "a refused share downloads instead");
+  assert.equal(await T.handOver("a.md", "x", env({share: async () => "unsupported"})), "downloaded");
+  assert.equal(await T.handOver("b.md", "y", env()), "downloaded");
+  assert.deepEqual(calls.at(-1), ["download", "b.md", "y"]);
+  assert.equal(await T.handOver("b.md", "y", {native: null, share: null, download: () => { throw new Error("no document"); }}), "failed");
+});

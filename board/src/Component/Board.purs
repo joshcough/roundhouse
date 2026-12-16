@@ -95,6 +95,7 @@ import Component.Notices as Notices
 import Bridge.Types.Notice (Notice)
 import Data.Array ((..), catMaybes, concatMap, cons, delete, elem, filter, find, findIndex, foldl, head, index, init, last, length, mapWithIndex, nub, nubByEq, null, take, zip)
 import Utils.Json (field, obj)
+import Utils.Json as J
 import Data.String.CodeUnits as SCU
 import Data.Foldable (any, for_, minimum)
 import Data.Traversable (for, traverse)
@@ -126,6 +127,7 @@ import Utils.Dom (Box, boundingRect, touchKeyboard, userScrolling, watchUserScro
 import Utils.Keys (KeyAction(..), keyList, keyToAction)
 import Utils.Kept as Kept
 import Utils.History as History
+import Utils.Transcript as Transcript
 import Utils.Prefs as Prefs
 import Utils.TextSize as TextSize
 import Web.DOM.Element as Element
@@ -200,6 +202,7 @@ type State =
   , rev :: String
   , threadMore :: Boolean
   , historyLine :: String -- story #213: Settings > General's line of how much chat history this device keeps ("": not read yet)
+  , transcript :: { busy :: Boolean, line :: String, note :: Maybe { text :: String, warn :: Boolean } } -- story #152: Save transcript's state, this device's last save, and what the last press did
   , threadLoaded :: Boolean
   , draft :: String
   , shots :: Array Shot -- his pictures for the next message (docs/plans/2026-12-11-board-send-pictures.md)
@@ -406,6 +409,7 @@ initialState i =
   , rev: ""
   , threadMore: false
   , historyLine: ""
+  , transcript: { busy: false, line: "", note: Nothing }
   , threadLoaded: false
   , draft: ""
   , shots: []
@@ -631,7 +635,7 @@ header s =
 
 -- | The header's gear and the Settings sheet (Component.Settings): what they draw from the state.
 settingsView :: State -> Settings.SettingsView
-settingsView s = { phone: s.status >>= _.phone, phoneQr: s.phoneQr, phoneError: s.phoneError, open: s.settingsOpen, bridge: s.bridge, bridgeError: s.bridgeError, bridgeUrl: s.bridgeUrl, restarting: isJust s.bridgeRestarting, native: s.native, now: s.now, shell: s.shell, profileForm: s.profileForm, removing: s.removing, watchers: s.watcherPage, watchersError: s.watcherError, codeHost: s.watcherPage >>= _.codeHost, codeHostError: s.codeHostError, codeHostNote: s.codeHostNote, codeHostAsk: s.codeHostAsk, gitlabHost: s.gitlabHost, watcher: s.watcherOpen, storyRepoDraft: { text: s.storyRepoDraft, error: s.storyRepoError }, addons: s.addonsPage, addonsError: s.addonsError, tokens: s.tokensPage, tokensError: s.tokensError, addonLog: s.addonLog, addonRemoving: s.addonRemoving, tab: s.settingsTab, liveRoad: maybe "" _.road s.road, hiddenTabs: map (\l -> { lane: l, name: laneTitle s l }) (tabsOff s), tabsError: s.tabsError, shownTabs: map (\l -> { lane: l, name: laneTitle s l }) (lanesHere s), history: s.historyLine }
+settingsView s = { phone: s.status >>= _.phone, phoneQr: s.phoneQr, phoneError: s.phoneError, open: s.settingsOpen, bridge: s.bridge, bridgeError: s.bridgeError, bridgeUrl: s.bridgeUrl, restarting: isJust s.bridgeRestarting, native: s.native, now: s.now, shell: s.shell, profileForm: s.profileForm, removing: s.removing, watchers: s.watcherPage, watchersError: s.watcherError, codeHost: s.watcherPage >>= _.codeHost, codeHostError: s.codeHostError, codeHostNote: s.codeHostNote, codeHostAsk: s.codeHostAsk, gitlabHost: s.gitlabHost, watcher: s.watcherOpen, storyRepoDraft: { text: s.storyRepoDraft, error: s.storyRepoError }, addons: s.addonsPage, addonsError: s.addonsError, tokens: s.tokensPage, tokensError: s.tokensError, addonLog: s.addonLog, addonRemoving: s.addonRemoving, tab: s.settingsTab, liveRoad: maybe "" _.road s.road, hiddenTabs: map (\l -> { lane: l, name: laneTitle s l }) (tabsOff s), tabsError: s.tabsError, shownTabs: map (\l -> { lane: l, name: laneTitle s l }) (lanesHere s), history: s.historyLine, transcript: s.transcript }
 
 -- | The lane bar: one chip per lane, always all four in the same place (on = on screen). A chip SHOWS its lane
 -- | (un-hidden, and it takes the last place when not all fit). When every shown lane fits, a chip whose lane is on
@@ -1845,8 +1849,41 @@ handleAction = case _ of
     H.modify_ \st -> st { settingsOpen = open, keysOpen = false, profileForm = Nothing, removing = Nothing, watcherOpen = Nothing, settingsTab = if open then fromMaybe SettingsTab.General (savedTab >>= SettingsTab.fromKey) else st.settingsTab }
     liftEffect (focusById (if open then "settings-close" else "settings-btn"))
     when open (liftAff History.line >>= \l -> H.modify_ _ { historyLine = l }) -- story #213
+    when open (transcriptLine Nothing) -- story #152
     when open (handleAction BridgeLoad *> handleAction WatchersLoad *> handleAction AddonsLoad *> handleAction (TokensLoad false))
     unless open settingsClosed
+  -- story #152: GET /v1/board/transcript after this device's mark; the file handed over (the app's share sheet, the
+  -- browser's, or a download); the mark moves only once it was, so a cancelled share skips nothing
+  SaveTranscript -> do
+    busy <- H.gets _.transcript.busy
+    unless busy do
+      H.modify_ \st -> st { transcript = st.transcript { busy = true, note = Nothing } }
+      key <- liftEffect Kept.bridge
+      m <- liftEffect (Transcript.mark key)
+      z <- liftEffect Transcript.tz
+      r <- getJson ("../v1/board/transcript?tz=" <> show z <> (if m.after == "" then "" else "&after=" <> m.after))
+      now <- liftEffect nowMs
+      note <- case r of
+        Left e -> pure { text: "Not saved: " <> errorText e, warn: true }
+        Right j -> case transcriptAnswer j of
+          Nothing -> pure { text: "Not saved: the bridge's answer was not understood.", warn: true }
+          Just a
+            | a.count == 0 -> pure { text: if m.after == "" then "Nothing to save yet: the conversation is empty." else "Nothing new since your last save.", warn: false }
+            | otherwise -> do
+                how <- liftAff (Transcript.handOver (Transcript.fileName now) a.markdown)
+                case how of
+                  _ | how == "shared" || how == "downloaded" -> do
+                    liftEffect (Transcript.markSet key { after: a.last, at: now, count: a.count })
+                    pure
+                      { text: "Saved " <> show a.count <> (if a.count == 1 then " message" else " messages") <> "."
+                          <> (if how == "downloaded" then " The file is in your downloads." else "")
+                          <> (if a.more then " There is more: press Save transcript again for the rest." else "")
+                      , warn: false
+                      }
+                  "cancelled" -> pure { text: "Not saved: the share was closed. The next save starts from the same place.", warn: false }
+                  _ -> pure { text: "Not saved: this device could not share or download the file.", warn: true }
+      H.modify_ \st -> st { transcript = st.transcript { busy = false } }
+      transcriptLine (Just note)
   BridgeLoad -> do
     r <- getJson "../v1/bridge/settings"
     case r <#> decodeBridgeSettings of
@@ -2291,6 +2328,21 @@ star key on = do
         round [ PollThread ]
         loadStars
         failed err
+
+-- | Story #152: Save transcript's line (this device's last save) read again, with what the last press did.
+transcriptLine :: forall o m. MonadAff m => Maybe { text :: String, warn :: Boolean } -> H.HalogenM State Action () o m Unit
+transcriptLine note = do
+  key <- liftEffect Kept.bridge
+  m <- liftEffect (Transcript.mark key)
+  now <- liftEffect nowMs
+  H.modify_ \st -> st { transcript = st.transcript { line = Transcript.markLine m now, note = note } }
+
+-- | GET /v1/board/transcript's answer: {markdown, count, last, more}.
+transcriptAnswer :: Json -> Maybe { markdown :: String, count :: Int, last :: String, more :: Boolean }
+transcriptAnswer j = do
+  o <- obj j
+  count <- J.int o "count"
+  pure { markdown: J.strOr "" o "markdown", count, last: J.strOr "" o "last", more: J.boolOr false o "more" }
 
 -- | The Starred list, newest message first (GET /v1/board/stars).
 loadStars :: forall o m. MonadAff m => MonadBridge m => H.HalogenM State Action () o m Unit

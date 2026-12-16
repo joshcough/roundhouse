@@ -47,6 +47,7 @@ module Component.TodosHelpers
   , statusChip
   , toneClass
   , tagClass
+  , reviewsBadge
   , isJira
   , fileName
   ) where
@@ -54,7 +55,7 @@ module Component.TodosHelpers
 import Prelude
 
 import Bridge.Types.Change (Change)
-import Bridge.Types.Todo (Todo, isBlocked)
+import Bridge.Types.Todo (Todo, TodoCounts, isBlocked)
 import Data.Array (filter, findIndex, index, last, length, mapMaybe, nub, sort)
 import Data.Array as Array
 import Data.Maybe (Maybe(..), fromMaybe, isJust, isNothing, maybe)
@@ -219,7 +220,7 @@ detailLines d = go (split (Pattern "\n") d) false [] []
   drop1 xs = Array.drop 1 xs
 
 -- | docs/plans/2026-12-10-todo-sources.md: the "From" chips over the To do tabs. All, or one source.
-data Src = AllSrc | Quick | Issues | Plans | Questions
+data Src = AllSrc | Quick | Issues | Plans | Reviews | Questions
 
 derive instance Eq Src
 
@@ -227,7 +228,7 @@ instance Show Src where
   show = srcId
 
 srcs :: Array Src
-srcs = [ AllSrc, Quick, Issues, Plans, Questions ]
+srcs = [ AllSrc, Quick, Issues, Plans, Reviews, Questions ]
 
 srcName :: Src -> String
 srcName = case _ of
@@ -235,6 +236,7 @@ srcName = case _ of
   Quick -> "Quick"
   Issues -> "Issues"
   Plans -> "Plans"
+  Reviews -> "Reviews"
   Questions -> "Questions"
 
 -- | The saved value (board.todoFrom) and the test ids.
@@ -244,6 +246,7 @@ srcId = case _ of
   Quick -> "quick"
   Issues -> "issue"
   Plans -> "plan"
+  Reviews -> "review"
   Questions -> "question"
 
 parseSrc :: String -> Maybe Src
@@ -252,6 +255,7 @@ parseSrc = case _ of
   "quick" -> Just Quick
   "issue" -> Just Issues
   "plan" -> Just Plans
+  "review" -> Just Reviews
   "question" -> Just Questions
   _ -> Nothing
 
@@ -275,6 +279,7 @@ passes f t = srcOk && repoOk
     Quick -> t.source == "quick"
     Issues -> t.source == "issue"
     Plans -> t.source == "plan"
+    Reviews -> t.source == "review"
     Questions -> t.source == "question"
   repoOk = case f.repo of
     Nothing -> true
@@ -303,6 +308,7 @@ localTag t = case t.source of
   "issue" -> "Issue"
   "plan" -> "Plan"
   "ci" -> "CI"
+  "review" -> "Review"
   "question" -> "Question"
   "quick" -> "Quick"
   _ -> "Unknown"
@@ -335,6 +341,8 @@ endedChip t
       Just "auto" -> "Auto-closed"
       Just "source" | t.source == "plan" -> "Plan done"
       Just "source" | t.source == "ci" -> "CI green"
+      Just "source" | t.source == "review" -> "Answered"
+      Just "dismissed" | t.source == "review" -> "Handled"
       Just "source" -> "Issue closed"
       Just "claude" -> "Done by Claude"
       Just o -> o
@@ -463,3 +471,10 @@ fileName t = (\p -> fromMaybe p (last (split (Pattern "/") p)) <> maybe' t.line)
   maybe' = case _ of
     Just n -> ":" <> show n
     Nothing -> ""
+
+-- | Story #178: the PRs/MRs lane chip's red count: open Reviews to-dos as the bridge counted them, and its words; Nothing
+-- | at 0 (or from an older bridge), so no badge is drawn.
+reviewsBadge :: Maybe TodoCounts -> Maybe { n :: Int, words :: String }
+reviewsBadge = case _ of
+  Just c | c.reviews > 0 -> Just { n: c.reviews, words: show c.reviews <> (if c.reviews == 1 then " review comment" else " review comments") <> " to answer" }
+  _ -> Nothing

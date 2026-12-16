@@ -326,7 +326,7 @@ test("bridge: /v1/todos — the CLI adds from this Mac, the apps read and tick; 
   const get = async q => (await fetch(B.base + "/v1/todos" + (q || ""))).json();
   const act = (id, action) => fetch(B.base + "/v1/todos/" + id + "/action", {method: "POST", headers: {"content-type": "application/json"}, body: JSON.stringify({action})});
 
-  assert.deepEqual(await get(), {last: 0, todos: [], counts: {forYou: 0, forClaude: 0, open: 0, catchUp: 0, idle: 0}});
+  assert.deepEqual(await get(), {last: 0, todos: [], counts: {forYou: 0, forClaude: 0, open: 0, catchUp: 0, idle: 0, reviews: 0, reviewsBy: {}}});
   const add = await cli(B.port, "--todo-add", "Sign in to Xcode", "--detail", "$ xcodebuild -version", "--app", "chat");
   assert.equal(add.code, 0, add.out);
   assert.match(add.out, /to-do #1 added: Sign in to Xcode/);

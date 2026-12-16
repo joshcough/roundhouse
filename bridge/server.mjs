@@ -622,7 +622,7 @@ export function watcherArgs(argv, cmd) {
 //   --todo-list --idle                            only the idle ones (Claude's move; no worker, no wait, no date)
 //   --todo-list [--all] [--ready] [--kind <kind>] open ones, ready ones first (--all: done ones too; --ready: blocked ones
 //                                                 left out; --kind: one kind). A blocked row ends " · waits on #52, agent "…"".
-//   --todo-sync-file <path>                       {source: issue|plan|ci, repos, rows} (tools/todo-sources-poll.mjs, tools/ci-watch.mjs): the
+//   --todo-sync-file <path>                       {source: issue|plan|ci|review, repos, rows} (tools/todo-sources-poll.mjs, tools/ci-watch.mjs, tools/review-comments.mjs): the
 //              rows of that source, upserted by ext; a row of a listed repo left out is done (todos.mjs todosSync)
 // The --step and --step-input words of a --todo-add line in the order typed (to-do #295, msg #460): [{text, input?}], an
 // input naming the value the step before it asks for. Throws on an input with no step before it, or two on one step.
@@ -4397,7 +4397,7 @@ const server = http.createServer(async (req, res) => {
       console.log(`to-do sync (${b.source}): ${r.added.length} added, ${r.updated.length} updated, ${r.done.length} done, ${r.reopened.length} reopened`);
       // to-do #710: what this sync did, on the pass of the watcher that sent it (the CI or the issues watcher)
       const title = tid => (box.todos.find(x => x.id === tid) || {}).title || "#" + tid;
-      watchers.report(b.source === "ci" ? "ci" : "issues", {actions: [["filed", r.added], ["reopened", r.reopened], ["updated", r.updated], ["ticked", r.done]].flatMap(([did, ids]) => ids.map(tid => ({did, text: title(tid), todo: tid})))});
+      watchers.report(b.source === "ci" ? "ci" : b.source === "review" ? "changes" : "issues", {actions: [["filed", r.added], ["reopened", r.reopened], ["updated", r.updated], ["ticked", r.done]].flatMap(([did, ids]) => ids.map(tid => ({did, text: title(tid), todo: tid})))});
     }
     return json(res, 200, {last: box.last, ...r});
   }

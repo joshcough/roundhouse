@@ -78,7 +78,8 @@ import Component.MrGraph (mentionKey, mentions, mrGraph)
 import Component.Refs (RefCtx, refCtx)
 import Component.RowLink as RowLink
 import Component.TodoGraph (tabGraph)
-import Component.TodosHelpers (SrcFilter, Tab(..), nextTab, noFilter, parseSrc, parseTab, passes, pickTarget, srcId, tabId, tabOf)
+import Component.TodosHelpers as TH
+import Component.TodosHelpers (Src(..), SrcFilter, Tab(..), nextTab, noFilter, parseSrc, parseTab, passes, pickTarget, srcId, tabId, tabOf)
 import Component.TodosPanel as TodosPanel
 import Component.View (brand, domId, testId)
 import Component.ConnectionSettings as ConnectionSettings
@@ -629,7 +630,12 @@ laneBar s =
         _ -> SelectPane p
     in
       HH.button [ cls [ "tab", clsIf on "on", clsIf (p == s.tab) "sel", "tab-" <> paneSlug p ], HP.id ("lanetab-" <> paneSlug p), HP.type_ HP.ButtonButton, HE.onClick \_ -> tap, testId ("board.tab." <> paneSlug p), HP.attr (HH.AttrName "aria-pressed") (if on then "true" else "false") ]
-        ([ HH.text (paneTitle s p) ] <> if p == Chat && not on && n > 0 then [ HH.span [ cls [ "badge" ], testId "board.tab.chat.count" ] [ HH.text (show n) ] ] else [])
+        ([ HH.text (paneTitle s p) ] <> (if p == Chat && not on && n > 0 then [ HH.span [ cls [ "badge" ], testId "board.tab.chat.count" ] [ HH.text (show n) ] ] else []) <> reviewsBadge p)
+  -- story #178: the PRs/MRs chip's red count of open Reviews to-dos (new comments on his changes), on screen or not; the
+  -- bridge counts them (todos counts.reviews). Red, not the guide's gold badge: the story asks for red; a number and words.
+  reviewsBadge p = case p, TH.reviewsBadge s.todoCounts of
+    Changes, Just b -> [ HH.span [ cls [ "badge", "badge-reviews" ], testId "board.tab.changes.reviews", HP.title b.words, HP.attr (HH.AttrName "aria-label") b.words ] [ HH.text (show b.n) ] ]
+    _, _ -> []
 
 skippedLine :: forall w i. State -> HH.HTML w i
 skippedLine s = if s.skipped > 0 then HH.div [ cls [ "skipped" ], testId "board.skipped" ] [ HH.text (show s.skipped <> " rows not understood (a newer bridge?)") ] else HH.text ""
@@ -950,7 +956,7 @@ replyingChip :: State -> Maybe String
 replyingChip s = s.replying >>= replyChip { todos: s.todos, agents: s.agents.agents, changes: s.changes, one: if isJust s.bridgeHost then (changeWordsOf s).one else maybe "Change" _.one s.changesNames }
 
 changesProps :: State -> ChangesPanel.Props
-changesProps s = { empty: noChangesText s, changes: s.changes, checkedAt: s.checkedAt, now: s.now, filter: if s.tab == Changes then s.filter else "", cursor: s.cursor, flash: s.flash, loaded: s.changesLoaded, reviewName: s.changesReview, hidden: s.changesHidden, fixing: s.fixing, fixSent: s.fixSent, fixSending: s.fixSending, fixError: s.fixError }
+changesProps s = { empty: noChangesText s, changes: s.changes, checkedAt: s.checkedAt, now: s.now, filter: if s.tab == Changes then s.filter else "", cursor: s.cursor, flash: s.flash, loaded: s.changesLoaded, reviewName: s.changesReview, hidden: s.changesHidden, fixing: s.fixing, fixSent: s.fixSent, fixSending: s.fixSending, fixError: s.fixError, reviewsBy: maybe O.empty _.reviewsBy s.todoCounts }
 
 -- | The permission / plan cards still open (decided here: gone at once, like an answered question card).
 openHolds :: State -> Array Hold
@@ -1323,6 +1329,13 @@ handleAction = case _ of
   TodoFrom x -> do
     H.modify_ \st -> st { todoSrc = st.todoSrc { from = x }, cursor = Nothing }
     liftEffect (Prefs.set "todoFrom" (srcId x))
+  ReviewsOpen -> do
+    H.modify_ \st -> st { todoSrc = { from: Reviews, repo: Nothing }, todoTab = ForYou, cursor = Nothing }
+    liftEffect do
+      Prefs.set "todoFrom" (srcId Reviews)
+      Prefs.remove "todoRepo"
+      Prefs.set "todoTab" (tabId ForYou)
+    selectPane Todos
   PlanOpen x -> do
     s <- H.get
     let fromTag = isJust x && s.tab /= Plan -- a story tag on a Work or To do row

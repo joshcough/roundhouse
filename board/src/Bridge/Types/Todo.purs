@@ -5,9 +5,13 @@ module Bridge.Types.Todo where
 import Prelude
 
 import Bridge.Types.Image (Image, images)
-import Data.Argonaut.Core (Json, toArray, toString)
+import Data.Argonaut.Core (Json, toArray, toNumber, toString)
+import Data.Int (fromNumber)
+import Data.Tuple (Tuple(..))
+import Foreign.Object (Object)
+import Foreign.Object as FO
 import Data.Array (elem, filter, index, length, mapMaybe, null)
-import Data.Maybe (Maybe(..), fromMaybe)
+import Data.Maybe (Maybe(..), fromMaybe, maybe)
 import Data.String (Pattern(..), stripPrefix, take)
 import Utils.Json (Many, arr, bool, boolOr, field, int, intOr, ints, many, num, obj, str, strOr, strs)
 import Utils.Time (span)
@@ -172,7 +176,9 @@ stepsProgress t = if t.stepTicks && not (null t.steps) then Just (show (length (
 type Status = { text :: String, tone :: String }
 
 -- | The tab counts as the bridge counted them (todosView `counts`); Nothing from an older bridge.
-type TodoCounts = { forYou :: Int, forClaude :: Int, open :: Int, catchUp :: Int, idle :: Int }
+-- | Story #178: `reviews` the open Reviews rows (new comments on his changes), `reviewsBy` the same by change id: the
+-- | PRs/MRs lane's red count and its rows' chips. 0 and empty from an older bridge.
+type TodoCounts = { forYou :: Int, forClaude :: Int, open :: Int, catchUp :: Int, idle :: Int, reviews :: Int, reviewsBy :: Object Int }
 
 type Ended = { change :: String, label :: String, state :: String }
 
@@ -278,6 +284,7 @@ decodeTodo j = do
         Just "issue" -> "issue"
         Just "plan" -> "plan"
         Just "ci" -> "ci"
+        Just "review" -> "review"
         Just "question" -> "question"
         Just "quick" -> "quick"
         Nothing -> "quick"
@@ -385,7 +392,8 @@ decodeTodosPage j = do
   where
   counts c = do
     forYou <- int c "forYou"
-    pure { forYou, forClaude: intOr 0 c "forClaude", open: intOr 0 c "open", catchUp: intOr 0 c "catchUp", idle: intOr 0 c "idle" }
+    pure { forYou, forClaude: intOr 0 c "forClaude", open: intOr 0 c "open", catchUp: intOr 0 c "catchUp", idle: intOr 0 c "idle", reviews: intOr 0 c "reviews", reviewsBy: maybe FO.empty byChange (field c "reviewsBy" >>= obj) }
+  byChange o = FO.fromFoldable (mapMaybe (\(Tuple k v) -> Tuple k <$> (fromNumber =<< toNumber v)) (FO.toUnfoldable o :: Array (Tuple String Json)))
 
 -- | The hand actions a row accepts: the bridge's list; an older bridge's row: the board's old rule; a source the board
 -- | does not know: none.
@@ -403,7 +411,7 @@ canTick t = elem (if t.done then "undo" else "done") (handActions t)
 
 -- | An issue or plan row: done when its source says so, never by hand (the bridge refuses a tick).
 isExternal :: Todo -> Boolean
-isExternal t = t.source == "issue" || t.source == "plan" || t.source == "ci"
+isExternal t = t.source == "issue" || t.source == "plan" || t.source == "ci" || t.source == "review"
 
 -- | A question card's row: answered only through its card (the chat's), so it has no tick box.
 isCardQuestion :: Todo -> Boolean

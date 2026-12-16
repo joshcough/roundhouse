@@ -61,7 +61,7 @@ test("todosSync: bounds and refusals leave the box as it was", () => {
   todosSync(b, {source: "issue", repos: ["o/r"], rows: [iss(1, "One")]}, 1);
   const before = JSON.stringify(b);
   const bad = [
-    [{source: "quick", repos: ["o/r"], rows: []}, /source is issue, plan or ci/],
+    [{source: "quick", repos: ["o/r"], rows: []}, /source is issue, plan, ci or review/],
     [{source: "issue", repos: [], rows: []}, /repos/],
     [{source: "issue", repos: ["../x"], rows: []}, /bad repo/],
     [{source: "issue", repos: ["o/r"], rows: [iss(2, "Two"), {...iss(3, "x"), ext: "plan:o/r:x"}]}, /row 2.*ext is issue/],

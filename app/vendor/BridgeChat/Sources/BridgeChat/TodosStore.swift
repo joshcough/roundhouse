@@ -284,7 +284,7 @@ public struct TodoItem: Codable, Equatable, Identifiable, Sendable {
         closesOn = ((try? c.decodeIfPresent([TodoClose].self, forKey: .closesOn)) ?? nil) ?? []
         doneNote = ((try? c.decodeIfPresent(String.self, forKey: .doneNote)) ?? nil).flatMap { $0.isEmpty ? nil : $0 }
         func s(_ k: CodingKeys) -> String? { ((try? c.decodeIfPresent(String.self, forKey: k)) ?? nil).flatMap { $0.isEmpty ? nil : $0 } }
-        switch s(.source) { case "issue": source = "issue"; case "plan": source = "plan"; case "question": source = "question"; case "ci": source = "ci"; case nil, "quick": source = "quick"; default: source = "unknown" }
+        switch s(.source) { case "issue": source = "issue"; case "plan": source = "plan"; case "question": source = "question"; case "ci": source = "ci"; case "review": source = "review"; case nil, "quick": source = "quick"; default: source = "unknown" }
         let named = try d.container(keyedBy: NamedKey.self)   // the served key is "tag" (the app's own `tag` is the computed words)
         servedTag = (((try? named.decodeIfPresent(String.self, forKey: NamedKey("tag"))) ?? nil) ?? s(.servedTag)).flatMap { $0.isEmpty ? nil : $0 }
         actions = (try? c.decodeIfPresent([String].self, forKey: .actions)) ?? nil

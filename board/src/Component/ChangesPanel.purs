@@ -20,13 +20,15 @@ import Component.RowActions (changeBar)
 import Component.RowActions as RowActions
 import Component.View (domId, empty, testId)
 import Data.Array (concatMap, elem, filter, length, null)
-import Data.Maybe (Maybe(..), fromMaybe)
+import Data.Maybe (Maybe(..), fromMaybe, maybe)
 import Data.String (Pattern(..), contains, toLower)
+import Foreign.Object (Object)
+import Foreign.Object as O
 import Halogen.HTML as HH
 import Halogen.HTML.Events as HE
 import Halogen.HTML.Properties as HP
 
-type Props = { empty :: String, changes :: Array Change, checkedAt :: Maybe Number, now :: Number, filter :: String, cursor :: Maybe String, flash :: Maybe String, loaded :: Boolean, reviewName :: Maybe String, hidden :: Hidden, fixing :: Maybe String, fixSent :: Array { id :: String, msg :: String }, fixSending :: Array String, fixError :: Maybe FixError }
+type Props = { empty :: String, changes :: Array Change, checkedAt :: Maybe Number, now :: Number, filter :: String, cursor :: Maybe String, flash :: Maybe String, loaded :: Boolean, reviewName :: Maybe String, hidden :: Hidden, fixing :: Maybe String, fixSent :: Array { id :: String, msg :: String }, fixSending :: Array String, fixError :: Maybe FixError, reviewsBy :: Object Int }
 
 shown :: Props -> Array Change
 shown p = visible p.filter p.changes
@@ -77,10 +79,19 @@ render p =
         , HH.div [ cls [ "facts" ] ]
             ( [ HH.span [ cls [ "state", "state-" <> c.state ] ] [ HH.text c.state ] ]
                 <> fact "pipeline" ((\x -> "pipeline " <> x) <$> c.pipeline)
-                <> fact "comments" ((\x -> show x.open <> "/" <> show x.total <> " comments open") <$> c.comments)
+                -- story #178: a change with comments to answer says so below; the open/total line would be a second count
+                <> (if hasReviews c then [] else fact "comments" ((\x -> show x.open <> "/" <> show x.total <> " comments open") <$> c.comments))
                 <> fact "approvals" (approvalsText <$> c.approvals)
                 <> (if c.conflicts then fact "conflicts" (Just "conflicts") else [])
             )
+        , case O.lookup c.id p.reviewsBy of
+            -- story #178: new comments by others on this change, each a Reviews to-do; a tap opens them in To do
+            Just k | k > 0 ->
+              HH.div [ cls [ "chips" ] ]
+                [ HH.button [ cls [ "chip", "reviews-chip" ], HP.type_ HP.ButtonButton, HE.onClick \_ -> ReviewsOpen, testId ("ai.changes.reviews." <> c.id), HP.title "Open them in To do (Reviews)" ]
+                    [ HH.text (show k <> (if k == 1 then " comment" else " comments") <> " to answer") ]
+                ]
+            _ -> HH.text ""
         , if null c.look then HH.text "" else HH.div [ cls [ "chips" ], testId "ai.changes.look" ] (map (\l -> HH.span [ cls [ "chip", "problem" ] ] [ HH.text (lookText l) ]) c.look)
         , case c.orphan of
             Just o -> HH.div [ cls [ "dim" ] ] [ HH.text ("targets " <> o) ]
@@ -120,6 +131,7 @@ render p =
                   Just e -> [ HH.span [ cls [ "dim" ], testId ("ai.changes.fix.error." <> c.id) ] [ HH.text (" not sent: " <> e) ] ]
                   Nothing -> []
             )
+  hasReviews c = maybe false (_ > 0) (O.lookup c.id p.reviewsBy)
   fact k = case _ of
     Just t -> [ HH.span [ cls [ "fact", "fact-" <> k ] ] [ HH.text t ] ]
     Nothing -> []

@@ -65,12 +65,13 @@ todoReply t = Just { kind: "todo", id: t.id, ref: "", snippet: "" }
 todoBar :: Todo -> Bar
 todoBar t =
   { reply:
-      { label: if question then "↩ Answer" else "↩ Reply"
+      { label: if question then "↩ Answer" else if t.source == "review" then "↩ Ask Claude" else "↩ Reply"
       , title:
           if question then "Answer: your reply in the chat marks this question done (q)"
+          else if t.source == "review" then "Ask Claude about this comment in the chat; to answer the reviewer, open the comment (q)"
           else if card then "Reply to Claude about this; Allow or Deny is on its card in Chat (q)"
           else "Reply to Claude about this (q)"
-      , aria: "Reply to to-do #" <> show t.id
+      , aria: (if t.source == "review" then "Ask Claude about to-do #" else "Reply to to-do #") <> show t.id
       , reply: { kind: "todo", id: t.id, ref: "", snippet: "" }
       }
   , extras:

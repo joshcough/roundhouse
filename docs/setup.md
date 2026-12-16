@@ -261,6 +261,16 @@ turn on by themselves once what they watch is set up (GitHub owners ticked under
   watched repos are `{"changes": {"watch": ["owner/repo", "group/sub/repo"]}}` in `<state>/watchers.json`. For a forge
   other than GitHub or GitLab, copy the template, edit it, and name your copy on a `poll:` line under `## Changes` in
   coordinator.md (the coordinator keeps it running); a poll of yours steps aside while this watcher is on.
+  **Review comments** (story #178): after each round it reads the comments on your own open changes
+  (`tools/review-comments.mjs`). A new comment by someone else becomes a to-do with the **Review** tag (To do's
+  **Reviews** chip): who said what, on which change, and a link straight to the comment. It closes by itself when you
+  reply (in its thread, or for a comment on the conversation, anywhere on the conversation after it), when its thread is
+  resolved, or when the change merges or closes; ticking it marks it handled and the same comment never comes back. Your
+  own comments, bots and comments from before the first pass make none. The PRs/MRs chip in the lane bar shows a red
+  count of the open ones, and each change shows "2 comments to answer", which opens them in To do. GitHub: one
+  `gh api graphql` query a pass, only for the changes that moved or still have an open comment; GitLab: one
+  `glab api .../discussions` read (every page) for each of those. What it read is kept in
+  `<state>/review-comments-cache.json`.
 
 - **Actions minutes (GitHub Actions).** Once an hour, for each owner (the CI watcher's owners, or its own list), this
   month's Actions minutes from GitHub's billing API. At the threshold (80% by default) or when the minutes are used up,

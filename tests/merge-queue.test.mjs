@@ -80,6 +80,39 @@ test("queueAdd: one entry per PR, queued again on a second add; UI jobs are mark
   assert.equal(briefHasUiReview("No UI change: bridge only"), false);
 });
 
+test("a job no runner picked up is re-run once by the queue (annotation or log), not filed as CI red; a second failure on the same head files the row", () => {
+  const NOT = "The job was not acquired by Runner of type hosted even after multiple attempts";
+  for (const where of ["annotation", "log"]) {
+    const prs = {"o/r#7": {view: view(), checks: [{name: "swift", bucket: "fail", link: "https://github.com/o/r/actions/runs/11/job/22"}, {name: "test", bucket: "pass"}]}};
+    const calls = [];
+    const gh = args => {
+      calls.push(args.join(" "));
+      if (args[0] === "pr" && args[1] === "view") return {ok: true, out: JSON.stringify(prs["o/r#7"].view), err: ""};
+      if (args[0] === "pr" && args[1] === "checks") return {ok: true, out: JSON.stringify(prs["o/r#7"].checks), err: ""};
+      if (args[0] === "api") return where === "annotation" ? {ok: true, out: JSON.stringify([{message: NOT}]), err: ""} : {ok: true, out: "[]", err: ""};
+      if (args[0] === "run" && args[1] === "view") return {ok: true, out: where === "log" ? NOT : "", err: ""};
+      if (args[0] === "run" && args[1] === "rerun") return {ok: true, out: "", err: ""};
+      return {ok: false, out: "", err: "unknown"};
+    };
+    const es = [entry()];
+    const r = mergePass(es, {gh, now: T});
+    assert.deepEqual(calls.filter(c => c.startsWith("run rerun")), ["run rerun 11 -R o/r --failed"], where);
+    assert.equal(r.rows.length, 0, where); assert.match(r.lines[0], /no runner picked up swift; re-ran it once/);
+    assert.equal(es[0].status, "queued"); assert.equal(es[0].rerun.sha, "abc1234def");
+    const r2 = mergePass(es, {gh, now: T + 1});   // still red on the same head: one re-run only, now it is filed
+    assert.equal(calls.filter(c => c.startsWith("run rerun")).length, 1, "re-run once per head");
+    assert.equal(r2.rows.length, 1); assert.equal(r2.rows[0].title, "CI red: o/r#7 swift");
+  }
+});
+
+test("a real failure is never re-run", () => {
+  const prs = {"o/r#8": {view: view({number: 8}), checks: RED, log: "FAIL 1 test"}};
+  const {gh, calls} = fakeGh(prs);
+  const r = mergePass([entry({key: "o/r#8", number: 8, url: "https://github.com/o/r/pull/8"})], {gh, now: T});
+  assert.ok(!calls.some(c => c.startsWith("run rerun")));
+  assert.equal(r.rows.length, 1);
+});
+
 test("the pass: green merges (squash, pinned to the head); red files a For Claude row with the check, log tail, branch and worktree", () => {
   const prs = {"o/r#7": {view: view(), checks: GREEN}, "o/r#8": {view: view({number: 8, title: "Break it", headRefOid: "bad0000"}), checks: RED, log: "test.mjs:12 expected 1, got 2\nFAIL 1 test"}};
   const {gh, calls} = fakeGh(prs);

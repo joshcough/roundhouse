@@ -1,6 +1,6 @@
 # A finished story is the one place to read what was done (story joshcough/roundhouse#173, to-do 938)
 
-Josh #1035: #147 closed by PR #154 with no criterion ticked and no comment; the facts were only in the PR. The story,
+The owner (message #1035): #147 closed by PR #154 with no criterion ticked and no comment; the facts were only in the PR. The story,
 not the pull request, is where the finished record lives.
 
 ## Acceptance criteria (word for word, the done-test)
@@ -75,7 +75,7 @@ caller's event:
   actions: write`.
 
 Roundhouse's own caller: `.github/workflows/stories-gate.yml` with the three triggers and `uses:
-./.github/workflows/stories.yml`. A Night Roll repo later adds the same file with
+./.github/workflows/stories.yml`. Another repo later adds the same file with
 `uses: joshcough/roundhouse/.github/workflows/stories.yml@main` (docs/stories.md shows it).
 
 ### 4. `stories backfill [--repo <owner/repo>] [--post] [--json]` (AC3)
@@ -111,12 +111,12 @@ Run on #146 to #150 (and #151 if it lacks a summary): read each PR and its tests
   exactly one summary before the close; `summary --post` twice leaves one comment (edited); a bot-authored summary is
   edited, an untrusted one carrying the mark is ignored.
 - AC3: backfill lists closed stories with open criteria and no summary; `--post` posts one per story and is idempotent.
-- AC4: tests/docs-check-style assertion that the stories skill, rules.md and the coordinator name the story as the
+- AC4: an assertion that the stories skill, rules.md and the coordinator name the story as the
   record (one regex each).
 
 ## Not doing
 
-- No branch protection change (the check is visible on the PR; making it required is Josh's call).
+- No branch protection change (the check is visible on the PR; making it required is the owner's call).
 - No UI change.
 
 ## Questions (with the default used)

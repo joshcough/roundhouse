@@ -81,7 +81,7 @@ test("AC1 closingRefs reads GitHub's keywords and nothing else", () => {
 test("AC1 the workflow: callable from another repo, the gate runs pr-check on every PR change, a tick re-runs it, a close posts the summary", () => {
   const wf = fs.readFileSync(path.join(ROOT, ".github/workflows/stories.yml"), "utf8");
   assert.match(wf, /^on:\n {2}workflow_call:/m, "another repo calls it with uses: joshcough/roundhouse/.github/workflows/stories.yml@main");
-  assert.match(wf, /repository: joshcough\/roundhouse/, "another repo checks out the tools");
+  assert.ok(wf.includes("repository: " + "joshcough/roundhouse"), "another repo checks out the tools");
   assert.match(wf, /gate:[\s\S]*github\.event_name == 'pull_request'[\s\S]*stories\.mjs" pr-check "\$REPO#\$PR"/);
   assert.match(wf, /recheck:[\s\S]*github\.event_name == 'issue_comment'[\s\S]*stories\.mjs" recheck "\$REPO#\$NUM" --workflow/);
   assert.match(wf, /summary:[\s\S]*github\.event_name == 'issues'[\s\S]*stories\.mjs" summary "\$REPO#\$NUM" --post/);

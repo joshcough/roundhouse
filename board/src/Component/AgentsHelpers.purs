@@ -2,6 +2,7 @@
 -- | with its time tokens filled.
 module Component.AgentsHelpers
   ( groups
+  , chevText
   , icon
   , merge
   , order
@@ -102,6 +103,11 @@ import Utils.Time (ago, clock, dayText, fullText, span)
 -- | by its kind (groupOf). To-do #942: the queued rows' group says "Queued", as the Now tab counts them ("1 queued").
 groups :: Array (Tuple String String)
 groups = [ Tuple "look" "Needs a look", Tuple "working" "Working", Tuple "paused" "Paused", Tuple "idle" "Queued" ]
+
+-- | To-do #980 (the #187 reviewer): a Work row's opener ends in a word, not a bare ▾ nobody could read: "Details ▾"
+-- | closed, "Details ▴" open (the row's aria-expanded says the same to VoiceOver).
+chevText :: Boolean -> String
+chevText open = "Details " <> (if open then "▴" else "▾")
 
 -- | The Now group a row is drawn under: the bridge's group, except a paused row ("idle" + kind "paused") is "paused".
 groupOf :: Agent -> String

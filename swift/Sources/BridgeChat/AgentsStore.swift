@@ -470,8 +470,13 @@ public final class AgentsStore {
         let word = a.shown.kind == "stopped" ? "stopped" : a.shown.kind == "failed" ? "failed" : "done"
         return "\(word) \(AgentRun.finishedText(a.finishTime, now: now, calendar: calendar))"
     }
-    /// Now's groups (#1702): needs a look, working, paused, not started. To-do #932: a paused agent has its own group (the
-    /// bridge serves it in "idle"; it sat under Not started saying "started 9:49 AM"), as the board's AgentsHelpers.groupOf.
+    /// Now's headed groups in order, their ids and titles. To-do #980: the queued rows say "Queued", as the board's
+    /// AgentsHelpers.groups and its Now tab ("1 queued"); they said "Not started" here. tests/agents-group-titles.test.mjs
+    /// holds the two lists equal.
+    public static let nowGroups: [(id: String, title: String)] = [("look", "Needs a look"), ("working", "Working"), ("paused", "Paused"), ("idle", "Queued")]
+    public static func groupTitle(_ id: String) -> String { nowGroups.first { $0.id == id }?.title ?? id }
+    /// Now's groups (#1702): needs a look, working, paused, queued. To-do #932: a paused agent has its own group (the
+    /// bridge serves it in "idle"; it sat under the queued rows saying "started 9:49 AM"), as the board's AgentsHelpers.groupOf.
     public var lookAgents: [AgentRun] { agents.filter { $0.shown.group == "look" } }
     public var workingAgents: [AgentRun] { agents.filter { $0.shown.group == "working" } }
     public var pausedAgents: [AgentRun] { agents.filter { $0.shown.group == "idle" && $0.shown.kind == "paused" } }

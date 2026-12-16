@@ -68,8 +68,8 @@ tokensPage editable now page errLine = case page of
             , HH.text " a day · "
             , HH.span [ cls [ "tokens-count" ] ] [ HH.text (tokensText r.overhead.perDay.tokens <> " tokens") ]
             ]
-        , HH.p [ cls [ "settings-fact" ] ] [ HH.text (moneyText r.overhead.week.usd <> " this week, " <> pctText r.overhead.costShare <> " of all Claude cost here. That is: watchers waking Claude, relaying through the main session, hooks and briefs, notes, plan and UI reviews and extra review rounds.") ]
-        , HH.p [ cls [ "settings-fact" ], testId "board.tokensBaseline" ] [ HH.text ("Work you would do anyway (your asks, coding agents, first code reviews): " <> moneyText r.baseline.perDay.usd <> " a day, " <> tokensText r.baseline.perDay.tokens <> " tokens.") ]
+        , HH.p [ cls [ "settings-fact" ] ] [ HH.text (moneyText r.overhead.week.usd <> " this week, " <> pctText r.overhead.costShare <> " of all Claude cost here. That is: watchers waking Claude, relaying through the main session, hooks and briefs, notes, helpers a worker started.") ]
+        , HH.p [ cls [ "settings-fact" ], testId "board.tokensBaseline" ] [ HH.text ("Work you would do anyway (your asks, coding agents, all reviews): " <> moneyText r.baseline.perDay.usd <> " a day, " <> tokensText r.baseline.perDay.tokens <> " tokens.") ]
         , HH.p [ cls [ "dim", "settings-note" ] ] [ HH.text ("A day is the average of the " <> show r.daysUsed <> " day" <> (if r.daysUsed == 1 then "" else "s") <> " of the last " <> show r.days <> " that had use. Dollars at list prices.") ]
         , HH.div [ cls [ "settings-actions", "tokens-recount" ] ]
             [ HH.span [ cls [ "dim" ], HP.attr (HH.AttrName "role") "status", testId "board.tokensCounted" ] [ HH.text (if pg.scanning then "Counting again…" else "Counted " <> ago (now - r.at)) ]

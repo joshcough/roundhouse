@@ -15,7 +15,8 @@
 // context growth is shared between the pieces that arrived since the last call (by their length), and each carved
 // piece is read again by every later call until a compaction. Its cost: new tokens at the call's new-input rate, re-reads
 // at its cache-read rate. Items marked overhead are what Roundhouse adds beyond plain terminal Claude Code; the rest
-// (his asks, coding workers, first-round code reviews, his own skills) is baseline: work he would do anyway.
+// (his asks, coding workers, every review: code, extra rounds, plan and UI, his own skills) is baseline: work he
+// would do anyway. A review switch still cuts its review; it just cuts baseline, not overhead.
 import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
@@ -57,9 +58,9 @@ export const ITEMS = {
   "workers.chat": {part: "workers", label: "The bridge's own chat helper", overhead: true},
   "workers.cli": {part: "workers", label: "Bridge commands it ran (step ticks, receipts)", overhead: true},
   "reviewers.code": {part: "reviewers", label: "Code review, first round", overhead: false},
-  "reviewers.rounds": {part: "reviewers", label: "Extra review rounds", overhead: true, switch: "reviewRounds"},
-  "reviewers.plan": {part: "reviewers", label: "Plan reviews", overhead: true, switch: "planReview"},
-  "reviewers.ui": {part: "reviewers", label: "UI reviews", overhead: true, switch: "uiReview"},
+  "reviewers.rounds": {part: "reviewers", label: "Extra review rounds", overhead: false, switch: "reviewRounds"},
+  "reviewers.plan": {part: "reviewers", label: "Plan reviews", overhead: false, switch: "planReview"},
+  "reviewers.ui": {part: "reviewers", label: "UI reviews", overhead: false, switch: "uiReview"},
   "reviewers.cli": {part: "reviewers", label: "Bridge commands it ran (step ticks, receipts)", overhead: true},
   "watchers.ready": {part: "watchers", label: "Ready to-dos (TODO READY, QUEUE READY)", overhead: true, switch: "wakeReady", wakes: true},
   "watchers.idle": {part: "watchers", label: "Idle and stalled work (TODO IDLE, STALLED)", overhead: true, switch: "wakeIdle", wakes: true},

@@ -1,0 +1,1 @@
+- Token report: every review (plan, UI, extra rounds) now counts as work you would do anyway, not overhead; their switches stay. README and docs/token-overhead.md numbers remeasured (to-do #1035).

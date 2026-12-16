@@ -111,7 +111,8 @@ The tables above measure the text Roundhouse adds. **Settings > Tokens** (GET /v
 same in a terminal: `node tools/token-report.mjs`) measures what it all cost: every API call of the last 7 days in
 this profile's transcripts, priced per model (`bridge/token-prices.json`), each call booked once to one item of six
 parts (main session, workers, reviewers, watchers, hooks and briefs, skills). Items Roundhouse adds beyond plain
-terminal Claude Code are overhead; your asks, coding workers, first code reviews and your own skills are baseline.
+terminal Claude Code are overhead; your asks, coding workers, every review (code, extra rounds, plan, UI) and your own
+skills are baseline. The review switches still cut their reviews: they cut baseline, not overhead.
 
 - **Main session**: each call belongs to the wake that began its turn: your message (through any road: the watcher,
   the classic watcher's output, the hook handing rows over) is yours; a watcher line (TODO READY, QUEUE READY, TODO
@@ -135,9 +136,9 @@ name a non-Fable model), plan review, UI review (the UI brief rule then stops as
 rounds per job (per worker and kind, `<state>/review-rounds/`), workers may start helpers. The work check is the `work`
 watcher's own switch. A refusal says which switch and what to do instead.
 
-What it measured on one Mac (2026-12-16, one person's heavy week of home use): Roundhouse added 20% of the week's
-Claude cost, the largest items UI reviews (4.6%), helpers a worker started (4.0%), relaying worker reports (3.1%) and
-plan reviews (2.6%); a watcher wake cost 9.5-15.2 cents. Every item, with the model that runs it and the switch that
+What it measured on one Mac (2026-12-16, one person's heavy week of home use): Roundhouse added 13% of the week's
+Claude cost, the largest items helpers a worker started (4.0%), relaying worker reports (3.1%) and watcher
+restarts (2.0%); a watcher wake cost 9.5-15.2 cents. Every item, with the model that runs it and the switch that
 cuts it, is in the README's "What it costs in tokens". The token counts are exact (transcript usage); which item each
 is booked to is an estimate. The made-up projects folder (`tests/helpers/token-fixture.mjs`) is test data only: it
 feeds `tests/tokens-report.test.mjs`, which checks the report's arithmetic, and is never quoted as a measurement.

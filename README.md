@@ -83,7 +83,7 @@ The app on an iPhone and an iPad, in its demo mode (Settings, Connection, **Try 
 Every part of Roundhouse that costs tokens is counted, and the costly ones can be turned off. **Settings > Tokens** on
 the board shows where this Mac's Claude tokens went over the last 7 days, per day and per week, split into the main
 session, workers, reviewers, watchers, hooks and briefs, and skills. The headline is what Roundhouse **adds** beyond
-plain terminal Claude Code; the work you would do anyway (your asks, coding agents, first code reviews) is shown apart.
+plain terminal Claude Code; the work you would do anyway (your asks, coding agents, every review) is shown apart.
 It reads only this profile's own Claude Code transcripts on this Mac (counts, never their text; no account, key or
 other profile). `node tools/token-report.mjs` prints the same in a terminal.
 
@@ -93,10 +93,8 @@ Tokens shows it.
 
 | Added by Roundhouse | Share of total cost | Per wake | Which model runs it | Switch that cuts it |
 |---|---:|---:|---|---|
-| UI reviews | 4.6% | | Fable, or Opus with **Fable for reviewers** off | UI review |
 | Helpers a worker started | 4.0% | | the model picked for each job | Workers may start helpers |
 | Relaying worker reports and waits | 3.1% | | the main session's model | none |
-| Plan reviews | 2.6% | | Fable, or Opus with **Fable for reviewers** off | Plan review |
 | Watcher restarts (its wait ran out) | 2.0% | 10.5¢ | watcher: a script, no model; the wake: the main session's model | none |
 | Ready to-dos (TODO READY, QUEUE READY) | 1.2% | 13.1¢ | watcher: no model; the wake: the main session's model | Wake Claude when a to-do is ready |
 | Worker briefs (written and re-read) | 0.7% | | the main session's model writes, the worker's model reads | none |
@@ -109,9 +107,17 @@ Tokens shows it.
 | Idle and stalled work (TODO IDLE, STALLED) | 0.1% | 15.2¢ | watcher: no model; the wake: the main session's model | Wake Claude about idle or stalled work |
 | Messages from another bridge (PEER MSG) | 0.1% | 13.9¢ | watcher: no model; the wake: the main session's model | none |
 | Work check (WORK CHECK) | <0.1% | 9.5¢ | watcher: no model; the wake: the main session's model | Work check every 10 minutes |
-| Extra review rounds | 0% (none that week) | | Fable, or Opus with **Fable for reviewers** off | Review rounds per job |
-| **All overhead** | **20%** | | | |
-| Work you would do anyway (your asks, coding workers, first code reviews) | 80% | | | |
+| **All overhead** | **13%** | | | |
+| Work you would do anyway (your asks, coding workers, every review) | 87% | | | |
+
+Reviews are work you would do anyway, so they count as baseline, but each kind still has its switch:
+
+| Review | Share of total cost | Which model runs it | Switch that cuts it |
+|---|---:|---|---|
+| Code review, first round | 7.0% | Fable, or Opus with **Fable for reviewers** off | none |
+| UI reviews | 4.6% | Fable, or Opus with **Fable for reviewers** off | UI review |
+| Plan reviews | 2.6% | Fable, or Opus with **Fable for reviewers** off | Plan review |
+| Extra review rounds | 0% (none that week) | Fable, or Opus with **Fable for reviewers** off | Review rounds per job |
 
 A wake is one turn of the main session started by a watcher line; its cost is mostly re-reading the session's context,
 so it grows with the context. That week 78% of the reviewers' cost was Fable.

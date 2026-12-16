@@ -29,6 +29,7 @@ public final class BridgeClient: Sendable {
     // MARK: requests
 
     func url(_ path: String) -> URL {
+        if config.provider != nil { return AIProvider.apiURL(config.baseURL, path) }
         var s = config.baseURL.absoluteString
         while s.hasSuffix("/") { s.removeLast() }
         return URL(string: s + path) ?? config.baseURL
@@ -42,6 +43,16 @@ public final class BridgeClient: Sendable {
         r.httpMethod = method
         r.httpBody = body
         if body != nil { r.setValue(contentType, forHTTPHeaderField: "Content-Type") }
+        if let p = config.provider {
+            // An AI company (a pasted key, the direct road): its own auth only. No x-nr-* header (the chat's name and this
+            // device's id are the bridge's business) and no app key (that proves a tap to the bridge, nobody else).
+            if let t = config.token, !t.isEmpty {
+                if p.wire == .anthropic { r.setValue(t, forHTTPHeaderField: "x-api-key"); r.setValue(AnthropicWire.version, forHTTPHeaderField: "anthropic-version") }
+                else { r.setValue("Bearer \(t)", forHTTPHeaderField: "Authorization") }
+            }
+            if let timeout { r.timeoutInterval = timeout }
+            return r
+        }
         r.setValue(config.sessionKey, forHTTPHeaderField: "x-nr-song")
         r.setValue(config.appId, forHTTPHeaderField: "x-nr-app")
         r.setValue(BridgeDevice.id, forHTTPHeaderField: "x-nr-device")   // this install's own id: a Worker message handed to a song chat (#1189) runs on the device that sent it, alone
@@ -80,7 +91,8 @@ public final class BridgeClient: Sendable {
 
     /// One whole (non-stream) exchange: status and the body text.
     public func exchange(_ req: URLRequest) async throws -> (Int, String) {
-        if let a = try await relayed(req) { return (a.status, String(decoding: a.body, as: UTF8.self)) }   // the app on the phone relay (NativeRelay)
+        if let a = try await relayed(req) { return (a.status, String(decoding: a.body, as: UTF8.self)) }   // the app on the phone relay (NativeRelay); never for an AI company
+        if provider != nil { return try await providerExchange(req) }
         do {
             let (status, lines) = try await transport.send(req)
             var out: [String] = []
@@ -94,6 +106,22 @@ public final class BridgeClient: Sendable {
             if directDropped(e), Self.resendable(req), let a = try await relayed(req) { return (a.status, String(decoding: a.body, as: UTF8.self)) }
             throw e
         }
+    }
+
+    /// The AI company this client talks to (a pasted key), nil for the bridge or a server of the person's own.
+    public var provider: AIProvider? { config.provider }
+
+    /// The direct road to an AI company: never the relay, never the auto road (no probe, no road state). Only its model list
+    /// goes out here: the company has none of the bridge's routes (inbox, status, push, terminal, an app's own uploads), so
+    /// each answers 404 on this device without a request and every caller's "no such route" handling runs as usual.
+    private func providerExchange(_ req: URLRequest) async throws -> (Int, String) {
+        guard req.httpMethod ?? "GET" == "GET", req.url?.path.hasSuffix("/models") == true else { return (404, "") }
+        do {
+            let (status, lines) = try await transport.send(req)
+            var out: [String] = []
+            for try await l in lines { out.append(l) }
+            return (status, out.joined(separator: "\n"))
+        } catch { throw Self.mapError(error) }
     }
 
     /// An auto road (to-do #477) is told the address answered.
@@ -138,6 +166,7 @@ public final class BridgeClient: Sendable {
     /// POST /v1/chat/completions. Throws before the first event on a non-200; ends with `.done`.
     /// A stream that ends without [DONE] throws `.interrupted`.
     public func stream(body: JSONValue, job: String) -> AsyncThrowingStream<BridgeEvent, Error> {
+        if let p = provider { return providerStream(body: body, provider: p) }   // the direct road: before any relay or road check
         let data = (try? JSONEncoder().encode(body)) ?? Data()
         let req = request("POST", "/v1/chat/completions", body: data, job: job)
         if !direct, NativeRelay.shared.isAuto { return autoStream(req, job: job) }   // to-do #477: the address, else the relay
@@ -193,9 +222,52 @@ public final class BridgeClient: Sendable {
         }
     }
 
+    /// A chat turn straight to an AI company. Anthropic speaks Messages (`AnthropicWire`), the others chat-completions under
+    /// their own path. No model yet: the company's preferred one from its own list.
+    func providerStream(body: JSONValue, provider p: AIProvider) -> AsyncThrowingStream<BridgeEvent, Error> {
+        let transport = self.transport
+        return AsyncThrowingStream { cont in
+            let t = Task {
+                do {
+                    var b = body
+                    if (b["model"]?.string ?? "").isEmpty {
+                        var o = b.object ?? [:]; o["model"] = .string(p.pick(try await self.models(), saved: nil)); b = .object(o)
+                    }
+                    let anthropic = p.wire == .anthropic
+                    let wire = anthropic ? AnthropicWire.body(fromOpenAI: b) : AnthropicWire.strip(b)
+                    let data = (try? JSONEncoder().encode(wire)) ?? Data()
+                    let req = self.request("POST", anthropic ? "/v1/messages" : "/v1/chat/completions", body: data)
+                    let (status, lines) = try await transport.send(req)
+                    if status != 200 {
+                        var text: [String] = []
+                        for try await l in lines { text.append(l) }
+                        throw BridgeError.http(status, Self.message(text.joined(separator: "\n")))
+                    }
+                    if anthropic {
+                        var parser = AnthropicSSEParser()
+                        for try await l in lines {
+                            for e in parser.feed(l) { cont.yield(e) }
+                            if parser.finished { break }
+                        }
+                        if parser.finished { cont.finish() } else { cont.finish(throwing: BridgeError.interrupted) }
+                    } else {
+                        var parser = SSEParser()
+                        for try await l in lines {
+                            for e in parser.feed(l) { cont.yield(e) }
+                            if parser.finished { break }
+                        }
+                        if parser.finished { cont.finish() } else { cont.finish(throwing: BridgeError.interrupted) }
+                    }
+                } catch { cont.finish(throwing: Self.mapError(error)) }
+            }
+            cont.onTermination = { _ in t.cancel() }
+        }
+    }
+
     // MARK: jobs
 
     public func job(_ id: String) async throws -> JobStatus {
+        if provider != nil { return .notFound }   // an AI company keeps no jobs
         let (status, text) = try await exchange(request("GET", "/v1/jobs/\(id)", timeout: 15))
         return try Self.jobRead(status: status, text: text).status
     }
@@ -229,6 +301,7 @@ public final class BridgeClient: Sendable {
     }
 
     public func stop(job id: String) async {
+        if provider != nil { return }   // cancelling the stream is the whole stop
         _ = try? await exchange(request("DELETE", "/v1/jobs/\(id)", timeout: 10))
     }
 
@@ -289,6 +362,7 @@ public final class BridgeClient: Sendable {
         let (status, t) = try await exchange(request("GET", "/v1/models", timeout: 8))
         guard status == 200 else { throw BridgeError.http(status, Self.message(t)) }
         guard let j = JSONValue.parse(t), let d = j["data"]?.array else { throw BridgeError.badResponse }
-        return d.compactMap { $0["id"]?.string }
+        let ids = d.compactMap { $0["id"]?.string }
+        return provider.map { p in ids.map(p.modelId) } ?? ids
     }
 }

@@ -5,7 +5,25 @@ public struct PendingTurn: Codable, Sendable, Equatable {
     public var base: String        // first job id of the turn
     public var round: Int          // 0 for the first POST, then base-r1, base-r2 ...
     public var body: JSONValue     // the exact request body of this round
-    public init(base: String, round: Int, body: JSONValue) { self.base = base; self.round = round; self.body = body }
+    /// A turn to an AI company (a pasted key). Such a turn keeps no job anywhere, so its marker is never written; one found
+    /// (an older build) is dropped with no request. Old files decode it as false.
+    public var provider: Bool = false
+    public init(base: String, round: Int, body: JSONValue, provider: Bool = false) {
+        self.base = base; self.round = round; self.body = body; self.provider = provider
+    }
+    enum CodingKeys: String, CodingKey { case base, round, body, provider }
+    public init(from decoder: Decoder) throws {
+        let c = try decoder.container(keyedBy: CodingKeys.self)
+        base = try c.decode(String.self, forKey: .base)
+        round = try c.decode(Int.self, forKey: .round)
+        body = try c.decode(JSONValue.self, forKey: .body)
+        provider = try c.decodeIfPresent(Bool.self, forKey: .provider) ?? false
+    }
+    public func encode(to encoder: Encoder) throws {
+        var c = encoder.container(keyedBy: CodingKeys.self)
+        try c.encode(base, forKey: .base); try c.encode(round, forKey: .round); try c.encode(body, forKey: .body)
+        if provider { try c.encode(provider, forKey: .provider) }   // a bridge turn's file is as before
+    }
     public var jobId: String { round == 0 ? base : "\(base)-r\(round)" }
 }
 

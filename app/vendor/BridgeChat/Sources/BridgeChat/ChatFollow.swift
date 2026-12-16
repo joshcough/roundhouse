@@ -1,4 +1,5 @@
 import Foundation
+import SwiftUI
 
 /// Whether the chat log sticks to its end (#1483, #1484): it does, unless HE scrolled up. Only a user-driven scroll
 /// (a drag or its fling) moving toward older messages lets go; reaching the end again, Latest, a tab switch or the app
@@ -51,4 +52,17 @@ struct ChatFollow: Equatable {
 /// out over several passes, and one early scroll landed "a little bit" up (#1484).
 enum ChatFollowResume {
     static let passes: [TimeInterval] = [0, 0.15, 0.4, 0.8]
+}
+
+/// Where a chat opens: an empty one at its top (its greeting, however tall at Huge text, is read from the first line, never
+/// from under the session row), one with messages at its end.
+enum ChatAnchor {
+    static func top(empty: Bool) -> Bool { empty }
+    /// The row "follow the end" scrolls to: in an empty chat the top marker (above the greeting, the banner's twin, the
+    /// Connect line), so opening, a keyboard or a taller text size never pushes the greeting's first lines out of view.
+    static func target(empty: Bool) -> String { empty ? topId : endId }
+    /// The edge the target is lined up with.
+    static func edge(empty: Bool) -> UnitPoint { empty ? .top : .bottom }
+    static let topId = "top"
+    static let endId = "end"
 }

@@ -42,6 +42,9 @@ public enum AgentsID {
     /// States (#1702): a group's heading (look, working, idle; install and finished under Finished), a row's sentence, and
     /// the Seen button of a row that needs a look.
     public static func group(_ g: String) -> String { "ai.agents.group.\(g)" }
+    /// To-do #932: Now's "Show in Finished" on an agent that just finished.
+    public static func justFinished(_ id: String) -> String { "ai.agents.justFinished.open.\(id)" }
+    public static let justFinishedMore = "ai.agents.justFinished.all"
     public static func line(_ id: String) -> String { "ai.agents.line.\(id)" }
     public static func seen(_ id: String) -> String { "ai.agents.seen.\(id)" }
     /// A batch job's bar under the row's sentence (#1786).
@@ -445,8 +448,8 @@ private struct AgentsGrip: View {
     }
 }
 
-/// Two tabs (#1644, #1702). Now: the rows that are not finished, in up to three headed groups (empty ones hidden): Needs a
-/// look, Working, Not started. Finished: work not on his device yet first, then the newest finish. Each row has an icon and
+/// Two tabs (#1644, #1702). Now: the rows that are not finished, in headed groups (empty ones hidden): Needs a look,
+/// Working, Paused, Not started, then Just finished (to-do #932). Finished: work not on his device yet first, then the newest finish. Each row has an icon and
 /// a sentence from the bridge's `show` (AgentRun.shown), never colour alone. A row opens to the brief (four lines, a tap for
 /// all of it), the thread between the main session and the agent, and the report.
 struct AgentsPanel: View {
@@ -515,7 +518,9 @@ struct AgentsPanel: View {
                     } else {
                         group("Needs a look", id: "look", rows: store.lookAgents, alarm: true)
                         group("Working", id: "working", rows: AgentsStore.workingOrder(store.workingAgents, held: store.held))
+                        group("Paused", id: "paused", rows: store.pausedAgents)
                         group("Not started", id: "idle", rows: store.idleAgents)
+                        justFinished
                     }
                     if store.tab == .finished && store.hasOlder {
                         Button { Task { await store.loadOlder() } } label: {
@@ -559,7 +564,7 @@ struct AgentsPanel: View {
     /// The rows of the tab showing, top to bottom.
     private var shownRows: [AgentRun] {
         store.tab == .finished ? store.finishedAgents
-            : store.lookAgents + AgentsStore.workingOrder(store.workingAgents, held: store.held) + store.idleAgents
+            : store.lookAgents + AgentsStore.workingOrder(store.workingAgents, held: store.held) + store.pausedAgents + store.idleAgents
     }
 
     /// Once rows are in: back to the tab's saved top row (#441). The first row needs no scroll (the group heading above it
@@ -579,6 +584,39 @@ struct AgentsPanel: View {
         if store.tab == .finished { return "No finished agents yet. An agent moves here when it finishes." }
         if !store.finishedAgents.isEmpty { return "Nothing going on now. Finished agents are under Finished." }
         return "No agents yet. When Claude on the Mac starts a subagent, it shows here."
+    }
+
+    /// To-do #932: an agent that just left Now (stopped, done, failed) says where it went, with a way there.
+    @ViewBuilder private var justFinished: some View {
+        let ended = store.justFinished()
+        if !ended.isEmpty {
+            Text("JUST FINISHED").font(.caption2.weight(.semibold)).tracking(1).foregroundStyle(dim)
+                .padding(.horizontal, 14).padding(.top, 12).padding(.bottom, 2)
+                .accessibilityAddTraits(.isHeader)
+                .accessibilityIdentifier(AgentsID.group("justFinished"))
+            ForEach(Array(ended.prefix(3)), id: \.panelKey) { a in
+                HStack(alignment: .firstTextBaseline, spacing: 8) {
+                    VStack(alignment: .leading, spacing: 2) {
+                        Text(a.label).font(.subheadline.weight(.semibold))
+                        Text(AgentsStore.endedText(a)).font(.footnote).foregroundStyle(dim)
+                    }
+                    Spacer(minLength: 8)
+                    Button("Show in Finished") { store.reveal(a.id) }
+                        .buttonStyle(.bordered).frame(minHeight: 44)
+                        .accessibilityIdentifier(AgentsID.justFinished(a.id))
+                }
+                .padding(.horizontal, 14).padding(.vertical, 6)
+            }
+            if ended.count > 3 {
+                HStack(spacing: 8) {
+                    Text("\(ended.count - 3) more just finished").font(.footnote).foregroundStyle(dim)
+                    Spacer(minLength: 8)
+                    Button("Show Finished") { store.tab = .finished }.buttonStyle(.bordered).frame(minHeight: 44)
+                        .accessibilityIdentifier(AgentsID.justFinishedMore)
+                }
+                .padding(.horizontal, 14).padding(.vertical, 6)
+            }
+        }
     }
 
     /// One headed group of rows; nothing at all when it is empty.

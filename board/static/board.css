@@ -475,6 +475,17 @@ button.tick:hover { color: var(--accent); }
 button.tick.busy, button.tick:disabled { opacity: .5; cursor: default; }
 .row-btn { width: 100%; background: none; border: 0; padding: 0; text-align: left; cursor: pointer; }
 .row-btn .chev { flex: none; font-size: 11px; margin-left: auto; } /* stays at the right when the model wraps under the title */
+/* to-do #932: the model and its ▾ are one piece at the right that never breaks apart; a time part never breaks inside */
+.row-btn .model-chev { flex: none; margin-left: auto; display: inline-flex; align-items: baseline; gap: 8px; white-space: nowrap; }
+.row-btn .model-chev .chev { margin-left: 0; }
+.nb { white-space: nowrap; }
+/* to-do #932: an agent that just left Now says where it went (Show in Finished) */
+.row.just-finished { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 8px; }
+.row.just-finished .jf-text { flex: 1 1 12em; min-width: 0; }
+.row.just-finished .title { font-weight: 600; }
+.row.just-finished .jf-text .icon { margin-right: 2px; }
+.row.just-finished > .chip { min-height: 36px; font-size: 14px; border-radius: 10px; padding: 0 14px; } /* the style guide's Secondary button, as Stop */
+@media (pointer: coarse) { .row.just-finished > .chip { min-height: 44px; } }
 .row.agent.open { border-color: var(--grid); }
 .details { margin-top: 8px; padding-top: 8px; border-top: 1px solid var(--grid-soft); display: flex; flex-direction: column; gap: 6px; }
 .links { display: flex; flex-direction: column; gap: 4px; font-size: 12px; }

@@ -114,6 +114,33 @@ spec = describe "Work panel tidy-ups (to-do #932)" do
       Just a -> stepParts 0.0 now a "uploading build 41" `shouldEqual` { text: "uploading build 41", times: [ "set 10:41 AM", "just now" ] }
       Nothing -> fail "the row does not decode"
     textsUnderImpl "ai.agents.step.w1" (AgentsPanel.render [] (props "now" (rows [ workingRow ]))) `shouldEqual` [ "uploading build 41", " · ", "set 10:41 AM", " · ", "just now" ]
+  it "to-do #1003: a Work row's buttons end its status line (the right column), never a line of their own; started is on that line" do
+    let
+      stopRow = agent """{"id": "w1", "label": "Piano store build", "model": "claude-opus-5-5", "state": "running", "worker": "agent", "startedAt": 1796985000000, "status": "uploading build 41", "stepAt": 1796985700000, "actions": ["pause", "stop"], "show": {"group": "working", "kind": "working", "tone": "green", "line": "Working", "step": true}}"""
+      stepsRow = agent """{"id": "s1", "label": "Code host", "model": "opus", "state": "running", "worker": "agent", "startedAt": 1796985000000, "actions": ["pause", "stop"], "steps": [{"text": "a", "done": true}, {"text": "b", "done": false}, {"text": "c", "done": false}], "show": {"group": "working", "kind": "working", "tone": "green", "line": "Step 2 of 3", "step": false, "bar": {"done": 1, "total": 3, "open": false}}}"""
+      lookRow = agent """{"id": "k1", "label": "Board row actions", "model": "opus", "state": "running", "worker": "agent", "startedAt": 1796985000000, "actions": ["pause", "stop"], "show": {"group": "look", "kind": "refused", "tone": "orange", "line": "Refused: Bash: git push", "step": false}}"""
+      html = AgentsPanel.render [] (props "now" (rows [ stopRow, stepsRow, lookRow, pausedRow, queuedRow ]))
+      under id = textsUnderImpl id html
+      f = htmlFacts html
+    -- one status line: the sentence, the step, when it started, its buttons with its last word (the walk lists a shared
+    -- separator node once)
+    under "ai.agents.status.w1" `shouldEqual` [ "Working", " · ", "uploading build 41", " · ", "set 10:41 AM", " · ", "just now", "started ", "10:30 ", "AM", "Stop" ]
+    under "ai.agents.buttons.w1" `shouldEqual` [ "Stop" ]
+    under "ai.agents.buttons.p1" `shouldEqual` [ "Resume", "Stop" ]
+    under "ai.agents.buttons.k1" `shouldEqual` [ "Stop", "Ask Claude" ]
+    under "ai.agents.status.q1" `shouldEqual` [ "Waiting its turn", " · ", "added 10:30 AM" ]
+    -- a running row is three lines: its head, the status line, the progress bar
+    for_ [ "testid=ai.agents.status.s1", "testid=ai.agents.progress.s1", "testid=ai.agents.buttons.s1" ] \x -> { x, has: elem x f } `shouldEqual` { x, has: true }
+    -- each button once, inside its status line (no second, separate line of them)
+    length (filter (_ == "testid=ai.agents.stop.w1") f) `shouldEqual` 1
+  it "to-do #1003: an opened row's Hide rows like this and This is wrong end its details' first heading line" do
+    case workingRow of
+      Just a -> do
+        let
+          html = AgentsPanel.render [] ((props "now" [ a { brief = "Do it." } ]) { open = [ "w1" ] })
+        textsUnderImpl "ai.agents.detailsActions.w1" html `shouldEqual` [ "This is wrong" ]
+        textsUnderImpl "ai.agents.buttons.w1" html `shouldEqual` [ "Ask Claude" ]
+      Nothing -> fail "the row does not decode"
   it "the Finished search box's words fit a phone; what it searches is in its hover" do
     (S.length searchHint.placeholder <= 22) `shouldEqual` true
     contains (Pattern "PR") searchHint.title `shouldEqual` true

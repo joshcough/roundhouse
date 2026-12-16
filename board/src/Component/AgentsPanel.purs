@@ -35,7 +35,8 @@ import Component.View (button, domId, empty, picture, testId)
 import Data.Array (catMaybes, concatMap, elem, filter, length, mapWithIndex, null)
 import Data.Int (round)
 import Data.Maybe (Maybe(..), maybe)
-import Data.String (Pattern(..), contains, joinWith, take, toLower, trim)
+import Data.String as S
+import Data.String (Pattern(..), contains, drop, joinWith, lastIndexOf, take, toLower, trim)
 import Data.Array as A
 import Data.Tuple (Tuple(..))
 import Halogen.HTML as HH
@@ -190,18 +191,18 @@ render ws p =
       [ HH.h3 [ cls [ "group" ], testId "ai.agents.group.justFinished" ] [ HH.text "Just finished" ] ]
         <> map
           ( \a -> HH.div [ cls [ "row", "just-finished" ], testId ("ai.agents.justFinished." <> a.id) ]
-              [ HH.span [ cls [ "jf-text" ] ]
+              [ HH.button [ cls [ "chip" ], HP.type_ HP.ButtonButton, HE.onClick \_ -> OpenInFinished a.id, testId ("ai.agents.justFinished.open." <> a.id), HP.title ("Open " <> a.label <> " under Finished") ] [ HH.text "Show in Finished" ] -- to-do #1003: first and floated right, so the words run beside it (never a line of its own)
+              , HH.span [ cls [ "jf-text" ] ]
                   [ HH.span [ cls [ "icon", "tone-" <> a.show.tone ], HP.attr (HH.AttrName "aria-hidden") "true" ] [ HH.text (icon a.show.kind) ]
                   , HH.text " "
                   , HH.span [ cls [ "title" ] ] [ HH.text a.label ]
                   , HH.text " "
                   , HH.span [ cls [ "dim", "nb" ] ] [ HH.text (endedText p.tz p.now a) ]
                   ]
-              , HH.button [ cls [ "chip" ], HP.type_ HP.ButtonButton, HE.onClick \_ -> OpenInFinished a.id, testId ("ai.agents.justFinished.open." <> a.id), HP.title ("Open " <> a.label <> " under Finished") ] [ HH.text "Show in Finished" ]
               ]
           )
           (A.take 3 ended)
-        <> (if length ended > 3 then [ HH.div [ cls [ "row", "just-finished", "jf-more" ], testId "ai.agents.justFinished.more" ] [ HH.span [ cls [ "jf-text", "dim" ] ] [ HH.text (show (length ended - 3) <> " more just finished") ], button [ "chip" ] "ai.agents.justFinished.all" (AgentsTab "finished") "Show Finished" ] ] else [])
+        <> (if length ended > 3 then [ HH.div [ cls [ "row", "just-finished", "jf-more" ], testId "ai.agents.justFinished.more" ] [ button [ "chip" ] "ai.agents.justFinished.all" (AgentsTab "finished") "Show Finished", HH.span [ cls [ "jf-text", "dim" ] ] [ HH.text (show (length ended - 3) <> " more just finished") ] ] ] else [])
   -- to-do #405: a job under the agent that started it (indented), identical waits folded into one row
   group (Tuple g title) =
     let
@@ -265,10 +266,19 @@ render ws p =
       id = "agent:" <> a.id
       isOpen = elem a.id p.open
       hiddenNow = isHidden p.work.hidden a
+      side = sideItems a isOpen
+      sideEl = if null side then [] else [ HH.span [ cls [ "row-side" ], testId ("ai.agents.buttons." <> a.id) ] side ]
+      b = body a isOpen sideEl
+      statusEl = case b.status of
+        Just parts -> [ HH.div [ cls [ "status-line" ], testId ("ai.agents.status." <> a.id) ] [ HH.span [ cls [ "status-text" ] ] parts ] ]
+        Nothing -> []
+      headSide = case b.status of
+        Nothing -> sideEl
+        Just _ -> []
     in
       HH.div [ cls [ "row", "agent", clsIf (isJob a) "job", clsIf child "child", clsIf (not (null f.same)) "folded", clsIf hiddenNow "hidden-row", clsIf isOpen "open", clsIf (p.cursor == Just id) "cur", clsIf (p.flash == Just id) "flash" ], HP.id (domId id), testId ("ai.agents.row." <> a.id) ]
         ( [ HH.div [ cls [ "row-head" ] ]
-              [ HH.button
+              ( [ HH.button
                   [ cls [ "row-btn" ]
                   , HP.type_ HP.ButtonButton
                   , HE.onClick \_ -> ToggleAgent a.id
@@ -278,8 +288,6 @@ render ws p =
                   [ HH.span [ cls [ "icon", "tone-" <> a.show.tone ], HP.attr (HH.AttrName "aria-hidden") "true" ] [ HH.text (icon a.show.kind) ]
                   , HH.span [ cls [ "src-tag", "worker-" <> a.worker ], testId ("ai.agents.worker." <> a.id) ] [ HH.span [ cls [ "src-kind" ] ] [ HH.text (workerTag a.worker) ] ]
                   , HH.span [ cls [ "title" ], testId ("ai.agents.title." <> a.id) ] [ HH.text (foldTitle f) ]
-                  , if isJob a then HH.span [ cls [ "jobstatus", "tone-" <> a.show.tone ], testId ("ai.agents.jobstatus." <> a.id), HP.title (times p.tz p.now a).title ] [ HH.text (jobStatus p.now a) ]
-                    else HH.text ""
                   -- to-do #932: the model and its ▾ are one piece that never breaks apart (at 390 px Huge they wrapped apart)
                   , HH.span [ cls [ "model-chev" ], testId ("ai.agents.modelChev." <> a.id) ] ((if isJob a then [] else [ HH.span [ cls [ "mono", "dim" ] ] [ HH.text a.model ] ]) <> [ HH.span [ cls [ "chev", "dim" ], HP.attr (HH.AttrName "aria-hidden") "true" ] [ HH.text (chevText isOpen) ] ])
                   ]
@@ -295,80 +303,134 @@ render ws p =
                       ]
                       [ HH.text ((if j.shut then "▸ " else "▾ ") <> show j.n <> (if j.n == 1 then " job" else " jobs")) ]
                   Nothing -> HH.text ""
-              , RowActions.render "agents" a.id (agentBar a) -- reply everywhere: Reply on every Work row, beside its opener
               ]
-          ] <> (let c = refChips p.refs a.label <> storyChip ("ai.agents.story." <> a.id) (M.lookup ("agent:" <> a.id) p.stories) in if null c then [] else [ HH.div [ cls [ "row-refs" ], testId ("ai.agents.refs." <> a.id) ] c ]) <> (if hiddenNow then [ unhide a ] else []) <> (if isJob a then jobBody a isOpen else agentBody a) <> request a <> stop a <> ask a isOpen <> (if isOpen && not (null f.same) then [ sameWait f ] else []) <> (if isOpen then [ details a ] else [])
+                <> headSide
+                <> [ RowActions.render "agents" a.id (agentBar a) ] -- reply everywhere: Reply on every Work row, beside its opener
+              )
+          ] <> (if hiddenNow then [ unhide a ] else []) <> statusEl <> b.rest <> request a <> notes a <> asks a isOpen <> (if isOpen && not (null f.same) then [ sameWait f ] else []) <> (if isOpen then [ details a ] else [])
         )
-  -- story #170: ❓ Ask Claude on any Work row, on the row's own action line (never only on hover): on a row that needs a
-  -- look always, on any other once it is opened. Once sent, the row says so in plain text, whatever the pointer does.
-  ask a isOpen
-    | RowActions.askSent p.ask a =
-        [ HH.div [ cls [ "line" ], testId ("ai.agents.asked." <> a.id) ] [ HH.text ("❓ Asked Claude about this " <> kindOf a <> " · the answer comes in Chat") ] ]
-    | otherwise =
-        ( if a.show.group == "look" || isOpen then
-            [ HH.div [ cls [ "fix", "agent-taps" ] ]
-                [ HH.button
-                    [ cls [ "chip" ]
-                    , HP.type_ HP.ButtonButton
-                    , HE.onClick \_ -> AskRow a.id
-                    , HP.title ("One tap sends Claude: what is going on with this " <> kindOf a <> "? Claude answers in Chat.")
-                    , HP.attr (HH.AttrName "aria-label") ("Ask Claude about " <> kindOf a <> " " <> a.label)
-                    , testId ("ai.agents.ask." <> a.id)
-                    ]
-                    [ HH.text "❓ Ask Claude" ]
-                ]
+  -- to-do #1003 (msgs #1067, #1098: "It just takes up its own whole row now. Like that is the problem."): a row's buttons
+  -- never get a line of their own. They sit at the end of its status line, in the right column under the model and
+  -- Details; a row with no status line has them in its head. In order: Resume, Stop, Ask Claude. An opened row's Hide
+  -- rows like this and This is wrong end its details' first heading line. A question they ask (Stop it?, File it?) is
+  -- its own block under the status line: it has words.
+  sideItems a isOpen = refsParts a <> stopChips a <> askChip a isOpen
+  -- story #170: ❓ Ask Claude on any Work row, among its buttons (never only on hover): on a row that needs a look always,
+  -- on any other once it is opened. Once sent, the row says so in plain text, whatever the pointer does.
+  askChip a isOpen
+    | RowActions.askSent p.ask a = []
+    | a.show.group == "look" || isOpen =
+        [ HH.button
+            [ cls [ "chip" ]
+            , HP.type_ HP.ButtonButton
+            , HE.onClick \_ -> AskRow a.id
+            , HP.title ("One tap sends Claude: what is going on with this " <> kindOf a <> "? Claude answers in Chat.")
+            , HP.attr (HH.AttrName "aria-label") ("Ask Claude about " <> kindOf a <> " " <> a.label)
+            , testId ("ai.agents.ask." <> a.id)
             ]
-          else []
-        )
-          <> case p.askNote of
-            Just n | n.id == a.id -> [ HH.div [ cls [ "line", "tone-orange" ], testId ("ai.agents.ask.note." <> a.id) ] [ HH.text n.text ] ]
-            _ -> []
-  -- a Job or Workflow row is one line (its head) until opened; a failed one adds its last output line, cut to one line
-  jobBody a isOpen = about a <> jobRest a isOpen
-  -- to-do #375: who started it and what it waits on, in plain words, on the closed row too
+            [ HH.text "Ask Claude" ] -- no emoji on a control (style guide; its red ❓ sat on every row at rest)
+        ]
+    | otherwise = []
+  asks a _ =
+    (if RowActions.askSent p.ask a then [ HH.div [ cls [ "line" ], testId ("ai.agents.asked." <> a.id) ] [ HH.text ("❓ Asked Claude about this " <> kindOf a <> " · the answer comes in Chat") ] ] else [])
+      <> case p.askNote of
+        Just n | n.id == a.id -> [ HH.div [ cls [ "line", "tone-orange" ], testId ("ai.agents.ask.note." <> a.id) ] [ HH.text n.text ] ]
+        _ -> []
+  -- The line's last part and its buttons in one group (.end): on a narrow lane nothing breaks between the last word and
+  -- the buttons, so they never wrap onto a line alone (a no-break space did not hold in Chrome)
+  -- The line's last word and its buttons in one nowrap group (.end): on a narrow lane they wrap together, never leaving
+  -- the buttons on a line alone (Chrome breaks before a button after any text not in the same nowrap box, a no-break
+  -- space included). `end` is the buttons; none, the text as it is.
+  -- A short last word ("PM", "17m", "ago") takes the word before it along (.end2): a time or a length moves whole
+  -- (review of to-do #1003: "started 3:31 / PM Stop" read as a line of buttons); on a lane too narrow for both words and
+  -- the buttons (four lanes at Huge) only the last word does (CSS).
+  endText end t
+    | null end = [ HH.text t ]
+    | otherwise = case lastIndexOf (Pattern " ") t of
+        Nothing -> [ HH.span [ cls [ "end" ] ] ([ HH.text t ] <> end) ]
+        Just i ->
+          let
+            lastW = drop (i + 1) t
+            endEl = HH.span [ cls [ "end" ] ] ([ HH.text lastW ] <> end)
+          in
+            case lastIndexOf (Pattern " ") (take i t) of
+              Just j | S.length lastW <= 3 -> [ HH.text (take (j + 1) t), HH.span [ cls [ "end2" ] ] [ HH.text (drop (j + 1) (take (i + 1) t)), endEl ] ]
+              _ -> [ HH.text (take (i + 1) t), endEl ]
+  -- A row's body: its status line's parts (Nothing: it has none, and its buttons go in its head) and the blocks under it.
+  -- An agent: sentence · step · started on one line (to-do #1003: a running row is title, status, progress bar), its
+  -- story and #refs at the end. A Job or Workflow row is one line (its head) until opened, with who started it (to-do
+  -- #375) or a failed one's last output line, cut to one line; a stuck one says so (to-do #405).
+  body a isOpen end
+    | isJob a =
+        if isOpen then { status: Just (withMeta a end (\e -> [ sentence a e ])), rest: about a <> (if null a.tail then [] else [ outputLines a ]) }
+        else if a.show.group == "look" then { status: Just [ sentence a end ], rest: about a } -- its sentence says stuck: no second status (review of to-do #1003)
+        else
+          -- to-do #1003 review: "running · 2m", "up 2m" on the status line (it dropped to a line of its own in the head)
+          { status: Just case jobAbout p.agents a of
+              Just t -> [ jobStatusSpan a [], sep, HH.span [ cls [ "about", "dim" ], testId ("ai.agents.about." <> a.id) ] (endText end t) ]
+              Nothing -> [ jobStatusSpan a end ]
+          , rest: maybe [] (\l -> [ failLine a l ]) (jobFailLine a)
+          }
+    | otherwise = { status: Just (withMeta a end (\e -> [ sentence a e ] <> stepPart a)), rest: progressBar a }
+  -- the line's parts with its times last; the buttons go with the times, or with the words before when it has none
+  withMeta a end before = if null (metaParts a []) then before end else before [] <> metaParts a end
+  jobStatusSpan a end = HH.span [ cls [ "jobstatus", "tone-" <> a.show.tone ], testId ("ai.agents.jobstatus." <> a.id), HP.title (times p.tz p.now a).title ] (endText end (jobStatus p.now a))
+  -- one separator, one size and colour wherever it sits on the line
+  sep = HH.span [ cls [ "sep" ] ] [ HH.text " · " ]
+  -- to-do #375: who started it and what it waits on, in plain words
   about a = case jobAbout p.agents a of
     Just t -> [ HH.div [ cls [ "about", "dim" ], testId ("ai.agents.about." <> a.id) ] [ HH.text t ] ]
     Nothing -> []
-  jobRest a isOpen =
-    if isOpen then [ sentence a, meta a, if null a.tail then HH.text "" else outputLines a ]
-    else if a.show.group == "look" then [ sentence a ] -- a stuck job says so on its closed row (to-do #405)
-    else case jobFailLine a of
-      Just l -> [ HH.div [ cls [ "tail", "mono", "dim", "one" ], testId ("ai.agents.failline." <> a.id) ] [ HH.text l ] ]
-      Nothing -> []
-  sentence a = HH.div [ cls [ "line", "tone-" <> a.show.tone ], testId ((if a.show.group == "finished" then "ai.agents.finishedAt." else "ai.agents.line.") <> a.id) ] (sentenceHtml (line p.tz p.now a))
-  -- to-do #932: a short later part (a time) never breaks inside
-  sentenceHtml t = concatMap (\x -> (if x.i > 0 then [ HH.text " · " ] else []) <> [ if x.part.whole then HH.span [ cls [ "nb" ] ] [ HH.text x.part.text ] else HH.text x.part.text ]) (mapWithIndex (\i part -> { i, part }) (sentenceParts t))
-  agentBody a =
-    [ sentence a
-    , case a.status of
-        Just s | a.show.step && a.show.group /= "finished" ->
-          let
-            sp = stepParts p.tz p.now a s
-          in
-            HH.div [ cls [ "step", "dim" ], testId ("ai.agents.step." <> a.id) ] (refsHtml p.refs sp.text <> concatMap (\t -> [ HH.text " · ", HH.span [ cls [ "nb" ] ] [ HH.text t ] ]) sp.times)
-        _ -> HH.text ""
-    , case a.show.bar of
-        -- a <progress> element, never a style attribute (the board's CSP refuses those)
-        Just b | a.show.group /= "finished" ->
-          HH.div [ cls [ "progress", "dim" ], testId ("ai.agents.progress." <> a.id) ]
-            ( [ HH.progress [ cls [ "pbar", "tone-" <> (if b.open then "grey" else a.show.tone) ], HP.max b.total, HP.value b.done, HP.attr (HH.AttrName "aria-label") (if b.open then "All steps done, waiting on its report" else show (round b.done) <> " of " <> show (round b.total)) ] [] ]
-                <> (if null a.steps then [ HH.text (show (round b.done) <> " of " <> show (round b.total)) ] else []) -- a steps row's line already says "Step k of N"
-            )
-        _ -> HH.text ""
-    , meta a
-    ]
-  -- the card's times, one place on every card (an agent's last line; a job's when opened, its closed line has its own)
-  meta a =
+  failLine a l = HH.div [ cls [ "tail", "mono", "dim", "one" ], testId ("ai.agents.failline." <> a.id) ] [ HH.text l ]
+  -- #58 / !69 in its label and its story tag (story #149): chips, so with the row's buttons (first)
+  refsParts a =
+    let
+      c = refChips p.refs a.label <> storyChip ("ai.agents.story." <> a.id) (M.lookup ("agent:" <> a.id) p.stories)
+    in
+      if null c then [] else [ HH.span [ cls [ "row-refs" ], testId ("ai.agents.refs." <> a.id) ] c ]
+  sentence a end = HH.span [ cls [ "line", "tone-" <> a.show.tone ], testId ((if a.show.group == "finished" then "ai.agents.finishedAt." else "ai.agents.line.") <> a.id) ] (sentenceHtml end (line p.tz p.now a))
+  -- to-do #932: a short later part (a time) never breaks inside; the last part carries the buttons, if any
+  sentenceHtml end t =
+    let
+      ps = sentenceParts t
+      n = length ps
+      inner i x = if i == n - 1 then endText end x else [ HH.text x ]
+    in
+      concatMap (\x -> (if x.i > 0 then [ sep ] else []) <> (if x.part.whole then [ HH.span [ cls [ "nb" ] ] (inner x.i x.part.text) ] else inner x.i x.part.text)) (mapWithIndex (\i part -> { i, part }) ps)
+  -- the agent's own last words and when it set them, after the sentence
+  stepPart a = case a.status of
+    Just s | a.show.step && a.show.group /= "finished" ->
+      let
+        sp = stepParts p.tz p.now a s
+      in
+        [ sep, HH.span [ cls [ "step", "dim" ], testId ("ai.agents.step." <> a.id) ] (refsHtml p.refs sp.text <> concatMap (\t -> [ HH.text " · ", HH.span [ cls [ "nb" ] ] [ HH.text t ] ]) sp.times) ]
+    _ -> []
+  progressBar a = case a.show.bar of
+    -- a <progress> element, never a style attribute (the board's CSP refuses those)
+    Just b | a.show.group /= "finished" ->
+      [ HH.div [ cls [ "progress", "dim" ], testId ("ai.agents.progress." <> a.id) ]
+          ( [ HH.progress [ cls [ "pbar", "tone-" <> (if b.open then "grey" else a.show.tone) ], HP.max b.total, HP.value b.done, HP.attr (HH.AttrName "aria-label") (if b.open then "All steps done, waiting on its report" else show (round b.done) <> " of " <> show (round b.total)) ] [] ]
+              <> (if null a.steps then [ HH.text (show (round b.done) <> " of " <> show (round b.total)) ] else []) -- a steps row's line already says "Step k of N"
+          )
+      ]
+    _ -> []
+  -- the card's times, on its status line (to-do #1003: "started 3:20 PM" no longer has a line of its own; a job's when opened, its closed line has its own)
+  metaParts a end =
     let
       t = times p.tz p.now a
+      started = (if a.state == "queued" then "added " else "started ") <> t.started
+      last = if t.quiet /= Nothing then "quiet" else if t.ran /= Nothing then "ran" else "started"
+      words k x = if k == last then endText end x else [ HH.text x ]
     in
-      if t.started == "" then HH.text ""
+      if t.started == "" then []
       else
-        HH.div [ cls [ "meta", "dim" ], HP.title t.title, testId ("ai.agents.meta." <> a.id) ]
-          ( [ HH.span [ cls [ "nb" ] ] [ HH.text ((if a.state == "queued" then "added " else "started ") <> t.started) ] ]
-              <> maybe [] (\r -> [ HH.text " · ", HH.span [ cls [ "nb" ] ] [ HH.text ("ran " <> r) ] ]) t.ran
-              <> maybe [] (\q -> [ HH.text " · ", HH.span [ cls [ "quiet", "nb" ], testId ("ai.agents.quiet." <> a.id) ] [ HH.text ("quiet " <> q) ] ]) t.quiet
-          )
+        [ sep
+        , HH.span [ cls [ "meta", "dim" ], HP.title t.title, testId ("ai.agents.meta." <> a.id) ]
+            ( [ HH.span [ cls [ "nb" ] ] (words "started" started) ]
+                <> maybe [] (\r -> [ HH.text " · ", HH.span [ cls [ "nb" ] ] (words "ran" ("ran " <> r)) ]) t.ran
+                <> maybe [] (\q -> [ HH.text " · ", HH.span [ cls [ "quiet", "nb" ], testId ("ai.agents.quiet." <> a.id) ] (words "quiet" ("quiet " <> q)) ]) t.quiet
+            )
+        ]
   stepItem st =
     let
       m = stepMark st
@@ -378,8 +440,18 @@ render ws p =
             <> (if m.cls == "missed" then [ HH.span [ cls [ "missed-tag" ] ] [ HH.text " · not reported" ] ] else [])
         )
   details a =
+    let
+      acts = hideLike a <> wrongChip a
+      -- the first heading line carries the details' own buttons; with no heading at all, "This row" heads them
+      firstHead0 = if not (null a.steps) then "Steps" else if a.brief /= "" then "Brief" else if not (null a.messages) then "Messages" else if a.report /= Nothing then "Report" else if not (null a.images) then "Pictures" else ""
+      firstHead = if firstHead0 == "" then "This row" else firstHead0
+      section t =
+        if t == firstHead && not (null acts) then HH.div [ cls [ "section-line" ] ] [ HH.div [ cls [ "section" ] ] [ HH.text t ], HH.span [ cls [ "details-actions" ], testId ("ai.agents.detailsActions." <> a.id) ] acts ]
+        else HH.div [ cls [ "section" ] ] [ HH.text t ]
+    in
     HH.div [ cls [ "details" ], testId ("ai.agents.details." <> a.id) ]
       ( where_ a
+          <> (if firstHead0 == "" && not (null acts) then [ section "This row" ] else [])
           <> (if null a.steps then [] else [ section "Steps", HH.ol [ cls [ "agent-steps" ], testId ("ai.agents.steps." <> a.id) ] (map stepItem a.steps) ])
           <> (if a.brief == "" then [] else [ section "Brief", HH.div [ cls [ "brief" ], testId ("ai.agents.brief." <> a.id) ] [ HH.text a.brief ] ])
           <>
@@ -395,7 +467,6 @@ render ws p =
             Nothing -> []
           <> (if null a.images then [] else [ section "Pictures", HH.div [ cls [ "pics" ], testId ("ai.agents.images." <> a.id) ] (map (picture p.images p.zoomed ("Picture from " <> a.label)) a.images) ])
           <> (if a.brief == "" && null a.messages && a.report == Nothing && null a.images && null (where_ a) && not (isJob a) then [ HH.p [ cls [ "dim" ] ] [ HH.text "No brief, messages or report yet." ] ] else [])
-          <> [ HH.div [ cls [ "row-actions" ] ] (hideLike a <> wrong a) ]
       )
   -- a hidden row, shown for now: its rule can go
   unhide a =
@@ -406,63 +477,62 @@ render ws p =
   -- "Hide rows like this": this job and every later one with the same label (digits aside), on this device
   hideLike a
     | not (hideable a) || kept a || isHidden p.work.hidden a = []
-    | otherwise =
-        [ HH.div [ cls [ "fix" ] ]
-            [ HH.button [ cls [ "chip" ], HP.type_ HP.ButtonButton, HE.onClick \_ -> HideLike a.label, testId ("ai.agents.hide." <> a.id), HP.title ("Hide \"" <> a.label <> "\" rows on this device (a failed one still shows)") ] [ HH.text "Hide rows like this" ] ]
-        ]
+    | otherwise = [ HH.button [ cls [ "chip" ], HP.type_ HP.ButtonButton, HE.onClick \_ -> HideLike a.label, testId ("ai.agents.hide." <> a.id), HP.title ("Hide \"" <> a.label <> "\" rows on this device (a failed one still shows)") ] [ HH.text "Hide rows like this" ] ]
   -- story #151: an open or lapsed Pause/Resume/Stop request, in the bridge's words, on the closed row too
   request a = case a.request of
     Just r | a.show.group /= "finished" -> [ HH.div [ cls [ "line", if r.lapsed then "tone-orange" else "dim" ], testId ("ai.agents.request." <> a.id) ] [ HH.text r.line ] ]
     _ -> []
   -- to-do #832: Stop on an orphaned job (a wait loop that can never end), #958: or a stuck one: the bridge ends its processes. Story #151: Stop
-  -- on a running or paused agent: the bridge asks the main session to stop it. Its own line under the row (like Fix it on
-  -- a change: a touch screen has no hover bar), and it asks in the row first.
-  -- To-do #925: Resume on a paused agent row (it says "Paused until you resume it."), on the same line before Stop: one tap, the
+  -- on a running or paused agent: the bridge asks the main session to stop it. Among the row's buttons (a touch screen has
+  -- no hover bar), and it asks in the row first.
+  -- To-do #925: Resume on a paused agent row (it says "Paused until you resume it."), before Stop: one tap, the
   -- bridge asks the main session (nothing is lost, so it does not ask first).
   -- to-do #925: while a request is open its button stays, disabled ("Stopping...", "Resuming..."): shown, never hidden;
   -- the other one is disabled too (the bridge refuses a second, different request: one never silently replaces another)
-  stop a = let asked act = maybe false (\r -> r.action == act && not r.lapsed) a.request in stopLine a asked (maybe false (not <<< _.lapsed) a.request) -- an open request: the bridge's line above says it, no second note
-  stopLine a asked openRequest
-    | not (stoppable a || resumable a || openRequest && wrongable a && a.worker == "agent" && a.show.group /= "finished") = []
-    | stoppable a && p.stopAsk == Just a.id =
-        [ HH.div [ cls [ "fix-ask" ], testId ("ai.agents.stop.ask." <> a.id) ]
-            [ HH.div [] [ HH.text (if isJob a then "Stop this job? Its processes on the Mac are ended." else "Stop " <> a.label <> "? Claude is asked to end it; its unfinished work stops where it is.") ]
-            , HH.button [ cls [ "chip" ], HP.type_ HP.ButtonButton, HE.onClick \_ -> StopCancel, testId ("ai.agents.stop.cancel." <> a.id) ] [ HH.text "Cancel" ]
-            , HH.button [ cls [ "destructive" ], HP.type_ HP.ButtonButton, HE.onClick \_ -> StopSend a.id, testId ("ai.agents.stop.confirm." <> a.id) ] [ HH.text "Stop it" ] -- the style guide's Destructive button (to-do #925)
-            ]
-        ]
-    | otherwise =
-        [ HH.div [ cls [ "fix", "agent-taps" ] ]
-            ( (if resumable a || openRequest && elem "resume" a.actions then [ HH.button [ cls [ "chip" ], HP.type_ HP.ButtonButton, HP.disabled (elem a.id p.resumeSending || openRequest), HE.onClick \_ -> ResumeSend a.id, testId ("ai.agents.resume." <> a.id), HP.title "Ask Claude to resume this agent" ] [ HH.text (if elem a.id p.resumeSending || asked "resume" then "Resuming..." else "Resume") ] ] else [])
-                <> (if stoppable a || openRequest && elem "stop" a.actions then [ HH.button [ cls [ "chip" ], HP.type_ HP.ButtonButton, HP.disabled (elem a.id p.wrongSending || openRequest), HE.onClick \_ -> StopAsk a.id, testId ("ai.agents.stop." <> a.id), HP.title (if isJob a then "Stop this job (asks first)" else "Ask Claude to stop this agent (asks first)") ] [ HH.text (if elem a.id p.wrongSending || asked "stop" then "Stopping..." else "Stop") ] ] else [])
-                <> case p.wrongNote of
-                  Just n | n.id == a.id && not (elem a.id p.open) && not openRequest -> [ HH.span [ cls [ "dim" ], testId ("ai.agents.stop.note." <> a.id) ] [ HH.text (" " <> n.text) ] ] -- an opened row shows it under "This is wrong"
-                  _ -> []
-            )
-        ]
+  stopChips a =
+    let
+      asked act = maybe false (\r -> r.action == act && not r.lapsed) a.request
+      openRequest = maybe false (not <<< _.lapsed) a.request -- an open request: the bridge's line above says it, no second note
+    in
+      if not (stoppable a || resumable a || openRequest && wrongable a && a.worker == "agent" && a.show.group /= "finished") then []
+      else
+        (if resumable a || openRequest && elem "resume" a.actions then [ HH.button [ cls [ "chip" ], HP.type_ HP.ButtonButton, HP.disabled (elem a.id p.resumeSending || openRequest), HE.onClick \_ -> ResumeSend a.id, testId ("ai.agents.resume." <> a.id), HP.title "Ask Claude to resume this agent" ] [ HH.text (if elem a.id p.resumeSending || asked "resume" then "Resuming..." else "Resume") ] ] else [])
+          <> (if (stoppable a || openRequest && elem "stop" a.actions) && not (stoppable a && p.stopAsk == Just a.id) then [ HH.button [ cls [ "chip" ], HP.type_ HP.ButtonButton, HP.disabled (elem a.id p.wrongSending || openRequest), HE.onClick \_ -> StopAsk a.id, testId ("ai.agents.stop." <> a.id), HP.title (if isJob a then "Stop this job (asks first)" else "Ask Claude to stop this agent (asks first)") ] [ HH.text (if elem a.id p.wrongSending || asked "stop" then "Stopping..." else "Stop") ] ] else [])
+  -- the questions the buttons ask, and what came back: blocks with words, under the status line
+  notes a =
+    let
+      openRequest = maybe false (not <<< _.lapsed) a.request
+      isOpen = elem a.id p.open
+    in
+      ( if stoppable a && p.stopAsk == Just a.id then
+          [ HH.div [ cls [ "fix-ask" ], testId ("ai.agents.stop.ask." <> a.id) ]
+              [ HH.div [] [ HH.text (if isJob a then "Stop this job? Its processes on the Mac are ended." else "Stop " <> a.label <> "? Claude is asked to end it; its unfinished work stops where it is.") ]
+              , HH.button [ cls [ "chip" ], HP.type_ HP.ButtonButton, HE.onClick \_ -> StopCancel, testId ("ai.agents.stop.cancel." <> a.id) ] [ HH.text "Cancel" ]
+              , HH.button [ cls [ "destructive" ], HP.type_ HP.ButtonButton, HE.onClick \_ -> StopSend a.id, testId ("ai.agents.stop.confirm." <> a.id) ] [ HH.text "Stop it" ] -- the style guide's Destructive button (to-do #925)
+              ]
+          ]
+        else []
+      )
+        <> (if isOpen && wrongable a && p.wrongAsk == Just a.id then [ wrongQuestion a ] else [])
+        <> case p.wrongNote of
+          Just n | n.id == a.id && isOpen -> [ HH.div [ cls [ "line", "dim" ], testId ("ai.agents.wrong.note." <> a.id) ] [ HH.text n.text ] ]
+          Just n | n.id == a.id && not openRequest && (stoppable a || resumable a) -> [ HH.div [ cls [ "line", "dim" ], testId ("ai.agents.stop.note." <> a.id) ] [ HH.text n.text ] ] -- an opened row shows it as This is wrong's
+          _ -> []
   -- docs/plans/2026-12-11-work-reconcile.md: "This is wrong": asks in the row, then the bridge closes it and files a to-do
-  wrong a
-    | not (wrongable a) = []
-    | p.wrongAsk == Just a.id =
-        [ HH.div [ cls [ "fix-ask" ], testId ("ai.agents.wrong.ask." <> a.id) ]
-            [ HH.div [] [ HH.text (if a.show.group == "finished" then "File a to-do for Claude to check this row?" else "Close this row and file a to-do for Claude to check it?") ]
-            , HH.button [ cls [ "chip" ], HP.type_ HP.ButtonButton, HE.onClick \_ -> WrongCancel, testId ("ai.agents.wrong.cancel." <> a.id) ] [ HH.text "Cancel" ]
-            , HH.button [ cls [ "send" ], HP.type_ HP.ButtonButton, HE.onClick \_ -> WrongSend a.id, testId ("ai.agents.wrong.confirm." <> a.id) ] [ HH.text "File it" ]
-            ]
-        ]
-    | otherwise =
-        [ HH.div [ cls [ "fix" ] ]
-            ( [ HH.button [ cls [ "chip" ], HP.type_ HP.ButtonButton, HP.disabled (elem a.id p.wrongSending), HE.onClick \_ -> WrongAsk a.id, testId ("ai.agents.wrong." <> a.id) ] [ HH.text (if elem a.id p.wrongSending then "Sending..." else "This is wrong") ] ]
-                <> case p.wrongNote of
-                  Just n | n.id == a.id -> [ HH.span [ cls [ "dim" ], testId ("ai.agents.wrong.note." <> a.id) ] [ HH.text (" " <> n.text) ] ]
-                  _ -> []
-            )
-        ]
-  section t = HH.div [ cls [ "section" ] ] [ HH.text t ]
+  wrongChip a
+    | not (wrongable a) || p.wrongAsk == Just a.id = []
+    | otherwise = [ HH.button [ cls [ "chip" ], HP.type_ HP.ButtonButton, HP.disabled (elem a.id p.wrongSending), HE.onClick \_ -> WrongAsk a.id, testId ("ai.agents.wrong." <> a.id) ] [ HH.text (if elem a.id p.wrongSending then "Sending..." else "This is wrong") ] ]
+  wrongQuestion a =
+    HH.div [ cls [ "fix-ask" ], testId ("ai.agents.wrong.ask." <> a.id) ]
+      [ HH.div [] [ HH.text (if a.show.group == "finished" then "File a to-do for Claude to check this row?" else "Close this row and file a to-do for Claude to check it?") ]
+      , HH.button [ cls [ "chip" ], HP.type_ HP.ButtonButton, HE.onClick \_ -> WrongCancel, testId ("ai.agents.wrong.cancel." <> a.id) ] [ HH.text "Cancel" ]
+      , HH.button [ cls [ "send" ], HP.type_ HP.ButtonButton, HE.onClick \_ -> WrongSend a.id, testId ("ai.agents.wrong.confirm." <> a.id) ] [ HH.text "File it" ]
+      ]
+  section0 t = HH.div [ cls [ "section" ] ] [ HH.text t ]
   -- a folded row, opened: every wait in it, with who started it
   sameWait f =
     HH.div [ cls [ "details" ], testId ("ai.agents.same." <> f.lead.id) ]
-      [ section "The same wait"
+      [ section0 "The same wait"
       , HH.ul [ cls [ "same-wait" ] ]
           ( map
               ( \x -> HH.li []

@@ -1,0 +1,1 @@
+- Settings: the tabs are always whole. Where they do not fit in one row (a phone, an iPad at the larger text sizes) they fall into even rows (3 + 3, or 2 + 2 + 2 at Huge) instead of a sideways scroll that cut the last tab mid-word.

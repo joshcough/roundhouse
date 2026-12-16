@@ -830,18 +830,27 @@ button.attach:disabled { opacity: .5; cursor: default; }
 .settings-head { display: flex; align-items: center; justify-content: space-between; }
 .settings-head h2 { font-size: 20px; font-weight: 600; margin: 8px 0; }
 .chip.settings-close, .chip.settings-back { font-size: 14px; border-radius: 10px; min-height: 44px; padding: 0 16px; cursor: pointer; color: var(--text); }
-/* to-do #761: the tabs under the title (Component.SettingsTab), like his other apps' Settings. To-do #838: plain words
-   in one row, the open one in the text colour with the style guide's gold underline (accent stays for chosen options);
-   a row that does not fit (a phone, the larger text sizes) scrolls sideways and never wraps, so a tab is always where
-   it was. One hairline under the row, as wide as the column */
-.settings-tabs { display: flex; flex-wrap: nowrap; gap: 0; margin: 4px 0 16px; overflow-x: auto; scroll-padding: 0 40px; scrollbar-width: none; border-bottom: 1px solid var(--grid); }
-.settings-tabs::-webkit-scrollbar { display: none; }
-.settings-tabs::after { content: ""; position: sticky; right: 0; flex: none; align-self: stretch; width: 32px; background: linear-gradient(to right, transparent, var(--bg) 85%); pointer-events: none; } /* more tabs to the right: the cut one fades out */
-.settings-tab { position: relative; flex: none; font-size: 15px; font-weight: 600; min-height: 44px; padding: 0 10px; color: var(--dim); white-space: nowrap; background: none; border: 0; border-bottom: 3px solid transparent; margin-bottom: -1px; cursor: pointer; }
+/* to-do #761: the tabs under the title (Component.SettingsTab), like his other apps' Settings. To-do #838: plain words,
+   the open one in the text colour with the style guide's gold underline (accent stays for chosen options).
+   To-do #920: every tab is always whole and on screen (a row cut at "Watche" with a fade hinting at a sideways scroll
+   was missed). Where the tabs fit, one row; where they do not (a phone, an iPad at the larger text sizes), even rows
+   of equal tabs: 6 tabs as 3 + 3 (or 2 + 2 + 2), 5 as 3 + 2 (or 2 + 2 + 1). The bar is a size container whose font is
+   the tabs' own, so the widths below are in the tabs' em and follow Text size (measured: "Notifications" is the
+   widest at 7.5em with its padding; six tabs in one row need 37em, five 29.5em). Any other count simply wraps. Each
+   row carries its own hairline; a tab never moves when another is picked */
+.settings-tabbar { container: settings-tabs / inline-size; font-size: 15px; margin: 4px 0 16px; }
+.settings-tabs { display: flex; flex-wrap: wrap; }
+.settings-tab { position: relative; flex: 1 0 auto; font-size: 1em; font-weight: 600; min-height: 44px; padding: 0 0.67em; color: var(--dim); text-align: center; white-space: nowrap; background: none; border: 0; border-bottom: 1px solid var(--grid); cursor: pointer; }
+@container settings-tabs (max-width: 38em) { .settings-tabs.tabs-6 { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); } }
+@container settings-tabs (max-width: 23em) { .settings-tabs.tabs-6 { grid-template-columns: repeat(2, minmax(0, 1fr)); } }
+@container settings-tabs (max-width: 30.5em) { .settings-tabs.tabs-5 { display: grid; grid-template-columns: repeat(6, minmax(0, 1fr)); } .tabs-5 .settings-tab { grid-column: span 2; } .tabs-5 .settings-tab:nth-child(n+4) { grid-column: span 3; } }
+@container settings-tabs (max-width: 21em) { .settings-tabs.tabs-5 { grid-template-columns: repeat(2, minmax(0, 1fr)); } .tabs-5 .settings-tab, .tabs-5 .settings-tab:nth-child(n+4) { grid-column: auto; } .tabs-5 .settings-tab:last-child { grid-column: 1 / -1; } }
+@container settings-tabs (max-width: 15.5em) { .settings-tabs.tabs-5, .settings-tabs.tabs-6 { grid-template-columns: minmax(0, 1fr); } .tabs-5 .settings-tab, .tabs-5 .settings-tab:nth-child(n+4), .tabs-5 .settings-tab:last-child { grid-column: auto; } }
 .settings-tab:hover { color: var(--text); }
-.settings-tab.on { color: var(--text); border-bottom-color: var(--gold); }
+.settings-tab.on { color: var(--text); box-shadow: inset 0 -3px 0 var(--gold); }
 .settings-tab:focus-visible { outline: 2px solid var(--accent); outline-offset: -2px; }
-.settings-tab .tab-dot { top: 6px; right: 0; border-color: var(--bg); }
+.settings-tab-label { position: relative; }
+.settings-tab .tab-dot { top: -4px; right: -10px; border-color: var(--bg); } /* beside the word, however wide the tab has grown */
 /* to-do #760: Text size, the first thing on General. Every px text size in this file is multiplied by --ts in the served copy
    (board/tools/text-scale.mjs; <html> carries --ts, Utils.TextSize), so text grows and px boxes stay; the graph's
    drawing, laid out in px, is zoomed whole instead */

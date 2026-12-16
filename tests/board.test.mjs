@@ -474,6 +474,18 @@ test("--web open (home): preflight and CORS unchanged without the key; /board/ s
 });
 
 // ---------------------------------------------------------------- the committed page
+test("board.css, to-do #920: Settings' tabs never scroll sideways or fade out a cut tab; 5 and 6 tabs fall into even rows, sized in the tabs' em", () => {
+  const css = readFileSync(new URL("../board/static/board.css", import.meta.url), "utf8");
+  const rule = sel => (css.match(new RegExp(`(?:^|\\n)${sel.replace(/[.]/g, "\\.")} \\{([^}]*)\\}`)) || [])[1] || "";
+  assert.match(rule(".settings-tabs"), /flex-wrap: wrap/);
+  assert.doesNotMatch(rule(".settings-tabs"), /overflow|nowrap/);
+  assert.ok(!css.includes(".settings-tabs::after"), "no fade over a cut tab");
+  assert.match(rule(".settings-tabbar"), /container: settings-tabs \/ inline-size/);
+  assert.match(rule(".settings-tabbar"), /font-size: \d+px/, "the container's own font, so the queries' em follow Text size");
+  for (const n of [5, 6]) assert.match(css, new RegExp(`@container settings-tabs \\(max-width: [\\d.]+em\\) \\{ \\.settings-tabs\\.tabs-${n} \\{ display: grid`));
+  assert.doesNotMatch(css, /@container settings-tabs \([^)]*px/, "widths in em, never px");
+});
+
 test("bridge/board/index.html: the empty key meta, the wizard icon, no inline script or style, only board.js, notify.js, board.css and the icons; no innerHTML", () => {
   const dir = new URL("../bridge/board/", import.meta.url).pathname;
   const html = readFileSync(path.join(dir, "index.html"), "utf8");

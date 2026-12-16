@@ -29,7 +29,7 @@ agent id state extra = parse ("""{"id": """ <> show id <> """, "label": "Scroll 
 
 props :: Array Agent -> Maybe String -> AgentsPanel.Props
 props agents stopAsk =
-  { refs: refCtx false [] false [], agents, work, tab: "now", finished: Nothing, counts: Nothing, olderMore: false, now: 0.0, tz: 0.0, filter: "", search: "", cursor: Nothing, flash: Nothing, loaded: true, open: [], images: M.empty, zoomed: [], changes: [], todos: [], wrongAsk: Nothing, stopAsk, wrongSending: [], wrongNote: Nothing, stories: M.empty }
+  { refs: refCtx false [] false [], agents, work, tab: "now", finished: Nothing, counts: Nothing, olderMore: false, now: 0.0, tz: 0.0, filter: "", search: "", cursor: Nothing, flash: Nothing, loaded: true, open: [], images: M.empty, zoomed: [], changes: [], todos: [], wrongAsk: Nothing, stopAsk, wrongSending: [], resumeSending: [], wrongNote: Nothing, stories: M.empty }
 
 spec :: Spec Unit
 spec = describe "Stop on an agent row (story #151)" do
@@ -46,10 +46,11 @@ spec = describe "Stop on an agent row (story #151)" do
       rows = catMaybes [ agent "w1" "running" """, "actions": ["pause", "stop"]""", agent "w2" "running" """, "actions": ["stop"], "request": {"action": "stop", "lapsed": false, "line": "Stop requested · waiting for Claude"}""" ]
       f = htmlFacts (AgentsPanel.render [] (props rows Nothing))
     map (\x -> { x, has: elem x f }) [ "testid=ai.agents.stop.w1", "text=Stop", "testid=ai.agents.request.w2", "text=Stop requested · waiting for Claude", "testid=ai.agents.stop.w2", "testid=ai.agents.stop.ask.w1" ]
-      `shouldEqual` [ { x: "testid=ai.agents.stop.w1", has: true }, { x: "text=Stop", has: true }, { x: "testid=ai.agents.request.w2", has: true }, { x: "text=Stop requested · waiting for Claude", has: true }, { x: "testid=ai.agents.stop.w2", has: false }, { x: "testid=ai.agents.stop.ask.w1", has: false } ]
+      `shouldEqual` [ { x: "testid=ai.agents.stop.w1", has: true }, { x: "text=Stop", has: true }, { x: "testid=ai.agents.request.w2", has: true }, { x: "text=Stop requested · waiting for Claude", has: true }, { x: "testid=ai.agents.stop.w2", has: true }, { x: "testid=ai.agents.stop.ask.w1", has: false } ]
+    elem "text=Stopping..." f `shouldEqual` true -- to-do #925: an open request keeps its button, disabled
     let g = htmlFacts (AgentsPanel.render [] (props rows (Just "w1")))
-    map (\x -> { x, has: elem x g }) [ "testid=ai.agents.stop.ask.w1", "text=Stop this agent? Claude is asked to stop it, and the row says when it has.", "testid=ai.agents.stop.confirm.w1", "testid=ai.agents.stop.cancel.w1" ]
-      `shouldEqual` [ { x: "testid=ai.agents.stop.ask.w1", has: true }, { x: "text=Stop this agent? Claude is asked to stop it, and the row says when it has.", has: true }, { x: "testid=ai.agents.stop.confirm.w1", has: true }, { x: "testid=ai.agents.stop.cancel.w1", has: true } ]
+    map (\x -> { x, has: elem x g }) [ "testid=ai.agents.stop.ask.w1", "text=Stop Scroll fix? Claude is asked to end it; its unfinished work stops where it is.", "testid=ai.agents.stop.confirm.w1", "testid=ai.agents.stop.cancel.w1" ]
+      `shouldEqual` [ { x: "testid=ai.agents.stop.ask.w1", has: true }, { x: "text=Stop Scroll fix? Claude is asked to end it; its unfinished work stops where it is.", has: true }, { x: "testid=ai.agents.stop.confirm.w1", has: true }, { x: "testid=ai.agents.stop.cancel.w1", has: true } ]
   it "Stop it posts {stop: true} once to the row's /wrong route" do
     let w = snd (runMock (world []) (stopOrphan "w1"))
     w.calls `shouldEqual` [ "POST ../v1/agents/w1/wrong" ]

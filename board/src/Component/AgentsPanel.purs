@@ -30,7 +30,7 @@ import Component.PlanPanel (storyChip)
 import Component.Action (Action(..))
 import Component.RowActions (agentBar)
 import Component.RowActions as RowActions
-import Component.AgentsHelpers (Entry, StartedBy(..), WorkView, finishedMatch, finishedRows, foldTitle, groups, hiddenRows, hideable, icon, isHidden, isJob, jobAbout, jobFailLine, jobStatus, jobsFold, jobsFolded, kept, stepLine, stepMark, times, finishedLine, kindName, kindPill, nowParts, line, links, nowRows, startedBy, tree, treeIds, visibleRows, workerTag, stoppable, wrongable)
+import Component.AgentsHelpers (Entry, StartedBy(..), WorkView, finishedMatch, finishedRows, foldTitle, groups, hiddenRows, hideable, icon, isHidden, isJob, jobAbout, jobFailLine, jobStatus, jobsFold, jobsFolded, kept, stepLine, stepMark, times, finishedLine, kindName, kindPill, nowParts, line, links, nowRows, startedBy, tree, treeIds, visibleRows, workerTag, resumable, stoppable, wrongable)
 import Component.View (button, domId, empty, picture, testId)
 import Data.Array (catMaybes, concatMap, elem, filter, length, null)
 import Data.Int (round)
@@ -63,6 +63,7 @@ type Props =
   , wrongAsk :: Maybe String
   , stopAsk :: Maybe String
   , wrongSending :: Array String
+  , resumeSending :: Array String -- to-do #925: paused rows whose Resume is on its way
   , wrongNote :: Maybe { id :: String, text :: String }
   , stories :: Map String StoryTag -- story #149: "agent:<id>" → the story it is on (its tag opens it on the Plan)
   }
@@ -360,20 +361,26 @@ render ws p =
   -- to-do #832: Stop on an orphaned job (a wait loop that can never end): the bridge ends its processes. Story #151: Stop
   -- on a running or paused agent: the bridge asks the main session to stop it. Its own line under the row (like Fix it on
   -- a change: a touch screen has no hover bar), and it asks in the row first.
-  stop a
-    | not (stoppable a) = []
-    | p.stopAsk == Just a.id =
+  -- To-do #925: Resume on a paused agent row (it says "Paused. Tap Resume."), on the same line before Stop: one tap, the
+  -- bridge asks the main session (nothing is lost, so it does not ask first).
+  -- to-do #925: while a request is open its button stays, disabled ("Stopping...", "Resuming..."): shown, never hidden;
+  -- the other one is disabled too (the bridge refuses a second, different request: one never silently replaces another)
+  stop a = let asked act = maybe false (\r -> r.action == act && not r.lapsed) a.request in stopLine a asked (maybe false (not <<< _.lapsed) a.request) -- an open request: the bridge's line above says it, no second note
+  stopLine a asked openRequest
+    | not (stoppable a || resumable a || openRequest && wrongable a && a.worker == "agent" && a.show.group /= "finished") = []
+    | stoppable a && p.stopAsk == Just a.id =
         [ HH.div [ cls [ "fix-ask" ], testId ("ai.agents.stop.ask." <> a.id) ]
-            [ HH.div [] [ HH.text (if isJob a then "Stop this job? Its processes on the Mac are ended." else "Stop this agent? Claude is asked to stop it, and the row says when it has.") ]
+            [ HH.div [] [ HH.text (if isJob a then "Stop this job? Its processes on the Mac are ended." else "Stop " <> a.label <> "? Claude is asked to end it; its unfinished work stops where it is.") ]
             , HH.button [ cls [ "chip" ], HP.type_ HP.ButtonButton, HE.onClick \_ -> StopCancel, testId ("ai.agents.stop.cancel." <> a.id) ] [ HH.text "Cancel" ]
-            , HH.button [ cls [ "send" ], HP.type_ HP.ButtonButton, HE.onClick \_ -> StopSend a.id, testId ("ai.agents.stop.confirm." <> a.id) ] [ HH.text "Stop it" ]
+            , HH.button [ cls [ "destructive" ], HP.type_ HP.ButtonButton, HE.onClick \_ -> StopSend a.id, testId ("ai.agents.stop.confirm." <> a.id) ] [ HH.text "Stop it" ] -- the style guide's Destructive button (to-do #925)
             ]
         ]
     | otherwise =
-        [ HH.div [ cls [ "fix" ] ]
-            ( [ HH.button [ cls [ "chip" ], HP.type_ HP.ButtonButton, HP.disabled (elem a.id p.wrongSending), HE.onClick \_ -> StopAsk a.id, testId ("ai.agents.stop." <> a.id), HP.title (if isJob a then "Stop this job (asks first)" else "Ask Claude to stop this agent (asks first)") ] [ HH.text (if elem a.id p.wrongSending then "Stopping..." else "Stop") ] ]
+        [ HH.div [ cls [ "fix", "agent-taps" ] ]
+            ( (if resumable a || openRequest && elem "resume" a.actions then [ HH.button [ cls [ "chip" ], HP.type_ HP.ButtonButton, HP.disabled (elem a.id p.resumeSending || openRequest), HE.onClick \_ -> ResumeSend a.id, testId ("ai.agents.resume." <> a.id), HP.title "Ask Claude to resume this agent" ] [ HH.text (if elem a.id p.resumeSending || asked "resume" then "Resuming..." else "Resume") ] ] else [])
+                <> (if stoppable a || openRequest && elem "stop" a.actions then [ HH.button [ cls [ "chip" ], HP.type_ HP.ButtonButton, HP.disabled (elem a.id p.wrongSending || openRequest), HE.onClick \_ -> StopAsk a.id, testId ("ai.agents.stop." <> a.id), HP.title (if isJob a then "Stop this job (asks first)" else "Ask Claude to stop this agent (asks first)") ] [ HH.text (if elem a.id p.wrongSending || asked "stop" then "Stopping..." else "Stop") ] ] else [])
                 <> case p.wrongNote of
-                  Just n | n.id == a.id && not (elem a.id p.open) -> [ HH.span [ cls [ "dim" ], testId ("ai.agents.stop.note." <> a.id) ] [ HH.text (" " <> n.text) ] ] -- an opened row shows it under "This is wrong"
+                  Just n | n.id == a.id && not (elem a.id p.open) && not openRequest -> [ HH.span [ cls [ "dim" ], testId ("ai.agents.stop.note." <> a.id) ] [ HH.text (" " <> n.text) ] ] -- an opened row shows it under "This is wrong"
                   _ -> []
             )
         ]

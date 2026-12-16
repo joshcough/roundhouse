@@ -387,6 +387,7 @@ import {resolveOrExit, resolveBridge, configDir, LEGACY_PORT} from "../tools/bri
 import {jiraLoad, jiraSave, jiraSync, jiraView, jiraText, JIRA_BODY_MAX} from "./jira.mjs";
 import {storiesLoad, storiesSave, storiesSync, storiesView, storiesText, storiesTalkLoad, storiesTalkSave, storiesComments, storyMessageText, storiesReplyAdd, storiesReplies, storiesPosted, STORIES_BODY_MAX} from "./stories-store.mjs";
 import {workCheckApply, workCheckLine, checkNow} from "./workcheck.mjs";
+import {glabSignin, glabRun, pathWithBrew, gitlabHostOf, GLAB_DIRS} from "./glab.mjs";
 import {CODE_HOSTS, codeHostLoad, codeHostSave, codeHostCheck, codeHostView, codeHostLabel, CODE_HOST_BODY_MAX} from "./codehost.mjs";
 import {changesMigrateFind, codeHostPreview, watcherReady, watchersHostSwitch, codeHostStopped, watcherOnHost, offHostText, watchersLoad, watchersSave, watcherBeat, watcherBeatText, WATCHERS_BODY_MAX, watchersViewAll, watchersConfigLoad, watchersConfigPatch, watcherSettingsView, watcherScheduler, WATCHER_TABLE, WATCHERS_CONFIG_BODY_MAX, WATCHER_HISTORY_FILE, watcherHistoryAdd, watcherHistoryLoad, watcherSummaryCheck, watcherAbout, WATCHER_ID} from "./watchers.mjs";
 import {aiText, replyWho, withErrorCode, shownText, APP_TAG_RE, noticesOf, noticeClock} from "./served.mjs";
@@ -403,7 +404,7 @@ import {peerConfig, peerWrite, peerDrain, peerLabel, hourLimit, PEER_TEXT_MAX, P
 import {USER_REF, cap} from "./user-name.mjs";
 import {blockingStdio} from "./stdio.mjs";
 import {createDeltas} from "./delta.mjs";
-import {agentYoungMsSet, agentYoungMs, agentsYoungDue, agentsLoad, agentsSave, agentsApply, agentsSelf, agentsAuto, agentsView, agentsRequest, agentsSweep, agentsFinishedPage, agentsArchiveRead, agentsAsk, agentsSeen, agentsStopCheck, agentsStopClose, agentsShown, agentsDirty, agentsDirtyStart, agentsDirtyStop, agentsDirtyRepos, agentsDirtyNeeds, agentsFind, agentsDupHint, agentsSettleChanges, agentsWorktreeCleanup, agentsChangeOwners, agentsReconcile, psParse, procTrees, jobBusy, agentsReconcileNeeds, agentsJobsCleanup, agentTranscriptEnd, claudeDirs, agentsWrongDetail, agentsWrongClose, agentsPromptNotes, agentsStalls, stallLine, worktreeCommitAt, AGENT_STALL_PROMPT_MS, AGENT_STALL_SILENT_MS, agentsLabelOf, cleanText, agentReportLinks, AGENT_PROMPT_NOTE_MS, PROMPT_WHY, REFUSED_WHY, AGENT_SHIP_STATES, AGENT_FINISHED_STATES, finishTime} from "./agents.mjs";
+import {agentYoungMsSet, agentYoungMs, agentsYoungDue, agentsLoad, agentsSave, agentsApply, agentsSelf, agentsAuto, agentsView, agentsRequest, agentsSweep, agentsFinishedPage, agentsArchiveRead, agentsAsk, agentsSeen, agentsStopCheck, agentsStopClose, agentsShown, agentsDirty, agentsDirtyStart, agentsDirtyStop, agentsDirtyRepos, agentsDirtyNeeds, agentsFind, agentsDupHint, agentsSettleChanges, agentsWorktreeCleanup, agentsChangeOwners, agentsReconcile, agentsUnarchive, agentsUnarchiveWanted, psParse, procTrees, jobBusy, agentsReconcileNeeds, agentsJobsCleanup, agentTranscriptEnd, claudeDirs, agentsWrongDetail, agentsWrongClose, agentsPromptNotes, agentsStalls, stallLine, worktreeCommitAt, AGENT_STALL_PROMPT_MS, AGENT_STALL_SILENT_MS, agentsLabelOf, cleanText, agentReportLinks, AGENT_PROMPT_NOTE_MS, PROMPT_WHY, REFUSED_WHY, AGENT_SHIP_STATES, AGENT_FINISHED_STATES, finishTime} from "./agents.mjs";
 
 function flag(argv, name, dflt) { const i = argv.indexOf(name); return i >= 0 && argv[i + 1] !== undefined ? argv[i + 1] : dflt; }
 function has(argv, name) { return argv.includes(name); }
@@ -621,7 +622,7 @@ export function watcherArgs(argv, cmd) {
 //   --todo-list --idle                            only the idle ones (Claude's move; no worker, no wait, no date)
 //   --todo-list [--all] [--ready] [--kind <kind>] open ones, ready ones first (--all: done ones too; --ready: blocked ones
 //                                                 left out; --kind: one kind). A blocked row ends " · waits on #52, agent "…"".
-//   --todo-sync-file <path>                       {source: issue|plan|ci, repos, rows} (tools/todo-sources-poll.mjs, tools/ci-watch.mjs): the
+//   --todo-sync-file <path>                       {source: issue|plan|ci|review, repos, rows} (tools/todo-sources-poll.mjs, tools/ci-watch.mjs, tools/review-comments.mjs): the
 //              rows of that source, upserted by ext; a row of a listed repo left out is done (todos.mjs todosSync)
 // The --step and --step-input words of a --todo-add line in the order typed (to-do #295, msg #460): [{text, input?}], an
 // input naming the value the step before it asks for. Throws on an input with no step before it, or two on one step.
@@ -2277,7 +2278,8 @@ const transcribeStatus = () => ({installed: false, warm: false, busy: 0, queued:
 const WATCHERS_TOOLS = process.env.BRIDGE_WATCHERS_TOOLS || new URL("../tools/", import.meta.url).pathname;
 const watcherEnv = () => {
   const e = Object.fromEntries(Object.entries(process.env).filter(([k]) => !/^BRIDGE_/.test(k) && k !== "NODE_TEST_CONTEXT"));
-  return {...e, BRIDGE_URL: `http://127.0.0.1:${PORT}`, NR_HOOK_STATE: STATE_DIR, ...(TOKEN ? {BRIDGE_TOKEN: TOKEN} : {})};
+  // to-do #1069: Homebrew's folders on PATH, so a launch agent's short PATH still finds glab and gh
+  return {...e, PATH: pathWithBrew(e.PATH, process.env.BRIDGE_GLAB_DIRS != null ? process.env.BRIDGE_GLAB_DIRS.split(":").filter(Boolean) : GLAB_DIRS), BRIDGE_URL: `http://127.0.0.1:${PORT}`, NR_HOOK_STATE: STATE_DIR, ...(TOKEN ? {BRIDGE_TOKEN: TOKEN} : {})};
 };
 // The row watchers (Actions minutes, relay usage, disk space; to-do #485): "configured" defaults read the bridge's own
 // setup (the phone relay on); the relay watcher gets the relay's count in its environment; their rows are filed, updated
@@ -2310,10 +2312,12 @@ function workCheckRows(rows) {
   return {out: r.out, actions: r.fresh.map(n => ({did: "sent", text: `${n.work} ${n.id}: ${n.why}`}))};
 }
 const watcherRowsNote = label => `Filed by the ${label} watcher (Settings > Watchers); it ticks itself when this is no longer true.`;
+let glabHostUsed = ""; // to-do #1069: set by glabInfo below
 const watchers = watcherScheduler({stateFile: WATCHERS_FILE, historyFile: WATCHERS_HISTORY, configDir: STATE_DIR, toolsDir: WATCHERS_TOOLS, env: watcherEnv(), spawn, kill: (pid, sig) => process.kill(pid, sig), log: m => console.log(m),
   configCtx: watchersCtx,
   envFor: id => {
-    if (id !== "relay") return {};
+    // to-do #1069: on GitLab with no host set, the watchers ask the host the sign-in check found (glab's own choice)
+    if (id !== "relay") { let set = ""; try { set = watchersConfigLoad(STATE_DIR, watchersCtx()).changes.gitlabHost || ""; } catch { set = ""; } return glabHostUsed && !set && !process.env.GITLAB_HOST && codeHostLoad(STATE_DIR).host === "gitlab" ? {GITLAB_HOST: glabHostUsed} : {}; }
     let u = null; try { u = PHONE ? PHONE.status().usage || null : null; } catch { u = null; }
     return {RELAY_ON: PHONE ? "1" : "0", RELAY_USAGE: u ? JSON.stringify(u) : ""};
   },
@@ -2345,6 +2349,7 @@ const watchers = watcherScheduler({stateFile: WATCHERS_FILE, historyFile: WATCHE
     console.log(`to-do #${todoId}: watcher ${id} works again`);
   }});
 try { watchers.start(); } catch (err) { console.error("watchers: " + err.message); }
+setTimeout(() => { try { if (codeHostLoad(STATE_DIR).host === "gitlab") glabInfo(watchersConfigLoad(STATE_DIR, watchersCtx()).changes.gitlabHost || ""); } catch { /* the board asks again */ } }, 0); // to-do #1069: the watchers' host, found once at start
 setInterval(() => { try { watchers.tick(); } catch (err) { console.error("watchers: " + err.message); } }, envMs("BRIDGE_WATCHERS_TICK_MS", 10000)).unref();
 process.once("exit", () => watchers.stop()); // a pass running when the bridge stops goes with it (its process group)
 // The Settings part's GitHub line: who `gh` is signed in as and the owners that login can see (cached 10 minutes; at
@@ -2397,17 +2402,18 @@ function ghInfo() {
 }
 // Story #175 (UI review 2): for each other host, what a change to it would hide and turn on (the board asks first).
 const codeHostPreviews = (cfg, c) => Object.fromEntries(CODE_HOSTS.filter(h => h.id !== c.host).map(h => [h.id, codeHostPreview(cfg, h.id, c.back, c.host)]));
-// Story #175: the GitLab bridge's sign-in line: who `glab` is signed in as (GITLAB_HOST: the Changes watcher's
-// gitlabHost when set; cached 10 minutes per host; at most 10 s). BRIDGE_WATCHERS_GLAB replaces glab (tests).
+// Story #175, to-do #1069: the GitLab bridge's sign-in line (bridge/glab.mjs): who `glab` is signed in as, on which host
+// (the Changes watcher's gitlabHost, Settings > Code host; else found the way glab finds it), or why not, in plain words.
+// Cached 10 minutes per setting (fresh: the Check button); each glab call at most 10 s. BRIDGE_WATCHERS_GLAB replaces
+// glab, BRIDGE_GLAB_DIRS (":"-separated) Homebrew's folders (tests). glabHostUsed: the host the last check named, for
+// the GitLab watchers when no host is set (they then ask the same host this line names).
+const GLAB_DIRS_NOW = process.env.BRIDGE_GLAB_DIRS != null ? process.env.BRIDGE_GLAB_DIRS.split(":").filter(Boolean) : GLAB_DIRS;
 const glabInfoCache = new Map();
-function glabInfo(gitlabHost = "") {
+function glabInfo(gitlabHost = "", {fresh = false} = {}) {
   const c = glabInfoCache.get(gitlabHost);
-  if (c && Date.now() - c.at < 10 * 60 * 1000) return Promise.resolve(c.v);
-  return new Promise(resolve => execFile(process.env.BRIDGE_WATCHERS_GLAB || "glab", ["api", "user"], {timeout: 10000, encoding: "utf8", env: {...process.env, ...(gitlabHost ? {GITLAB_HOST: gitlabHost} : {})}}, (err, out, errOut) => {
-    if (err) return resolve({error: /ENOENT/.test(String(err.code || err.message)) ? "glab is not installed" : "glab is not signed in (" + String(errOut || err.message).trim().split("\n")[0].slice(0, 160) + ")"});
-    let login = ""; try { login = String(JSON.parse(out).username || "").slice(0, 100); } catch { login = ""; }
-    resolve(login ? {login} : {error: "glab is not signed in (its answer named no user)"});
-  })).then(v => { glabInfoCache.set(gitlabHost, {at: Date.now(), v}); return v; });
+  if (!fresh && c && Date.now() - c.at < (c.v.login ? 10 * 60 * 1000 : 30 * 1000)) return Promise.resolve(c.v); // a failure is asked again after 30 s (UI review 1: fixed in a terminal, it shows when Settings opens)
+  return glabSignin(gitlabHost, glabRun(process.env, GLAB_DIRS_NOW)).catch(err => ({error: "the glab check failed: " + String(err.message).split("\n")[0].slice(0, 160), why: "failed"}))
+    .then(v => { glabInfoCache.set(gitlabHost, {at: Date.now(), v}); if (!gitlabHost) glabHostUsed = v.login && v.host ? v.host : ""; if (v.error) console.log("glab sign-in: " + v.error); return v; });
 }
 // The sign-in line for the bridge's code host: {gh} on GitHub, {glab} on GitLab (never both: a GitLab bridge asks no gh).
 async function hostLogin(cfg, host) {
@@ -4243,6 +4249,12 @@ const server = http.createServer(async (req, res) => {
     if (req.method !== "POST") return json(res, 405, {error: {message: "GET or POST /v1/code-host"}});
     if (!req.board) { const why = localCallerError(req); if (why) { console.log(`code host change refused (${why[0]}): ${why[1]}`); return json(res, why[0], {error: {message: req.appBoard ? "the code host is changed from the board on this Mac" : why[1]}}); } }
     let b; try { b = JSON.parse(await readBodyCapped(req, CODE_HOST_BODY_MAX) || "{}"); } catch (err) { return json(res, err.code === 413 ? 413 : 400, {error: {message: err.code === 413 ? "too large" : "bad JSON"}}); }
+    if (b && typeof b === "object" && "gitlabHost" in b && !("host" in b)) { // to-do #1069: Settings > Code host's GitLab host field and Check
+      if (codeHostLoad(STATE_DIR).host !== "gitlab") return json(res, 409, {error: {message: "the GitLab host is set while the code host is GitLab"}});
+      const gh = gitlabHostOf(b.gitlabHost);
+      try { watchersConfigPatch(STATE_DIR, "changes", {gitlabHost: gh}, watchersCtx()); } catch (err) { return json(res, err.code === 409 ? 409 : 400, {error: {message: /gitlabHost/.test(err.message) ? "Not saved: " + JSON.stringify(String(b.gitlabHost).slice(0, 80)) + " is not a host name. Type one like gitlab.example.com, or leave it empty." : err.message}}); }
+      return json(res, 200, view({glab: await glabInfo(gh || "", {fresh: true})}));
+    }
     let host; try { host = codeHostCheck(b && b.host); } catch (err) { return json(res, 400, {error: {message: err.message}}); }
     const was = codeHostLoad(STATE_DIR), turnedOn = [], restored = [];
     if (was.host === host && was.from === "file") return json(res, 200, view({turnedOn, restored}));
@@ -4385,7 +4397,7 @@ const server = http.createServer(async (req, res) => {
       console.log(`to-do sync (${b.source}): ${r.added.length} added, ${r.updated.length} updated, ${r.done.length} done, ${r.reopened.length} reopened`);
       // to-do #710: what this sync did, on the pass of the watcher that sent it (the CI or the issues watcher)
       const title = tid => (box.todos.find(x => x.id === tid) || {}).title || "#" + tid;
-      watchers.report(b.source === "ci" ? "ci" : "issues", {actions: [["filed", r.added], ["reopened", r.reopened], ["updated", r.updated], ["ticked", r.done]].flatMap(([did, ids]) => ids.map(tid => ({did, text: title(tid), todo: tid})))});
+      watchers.report(b.source === "ci" ? "ci" : b.source === "review" ? "changes" : "issues", {actions: [["filed", r.added], ["reopened", r.reopened], ["updated", r.updated], ["ticked", r.done]].flatMap(([did, ids]) => ids.map(tid => ({did, text: title(tid), todo: tid})))});
     }
     return json(res, 200, {last: box.last, ...r});
   }
@@ -4598,6 +4610,7 @@ const server = http.createServer(async (req, res) => {
     let b; try { b = JSON.parse(await readBodyCapped(req, 64 * 1024) || "{}"); } catch (err) { return json(res, err.code === 413 ? 413 : 400, {error: {message: err.code === 413 ? "too large" : "bad JSON"}}); }
     const box = agentsLoad(AGENTS_FILE);
     const swept = agentsSweep(box, now);
+    if (agentsUnarchiveWanted(box, b)) { const old = agentsArchiveRead(AGENTS_FILE).reverse().find(x => x.id === b.agentId); if (old && agentsUnarchive(box, old)) console.log(`agent ${b.agentId} works again: its archived row is back`); } // to-do #990: an archived agent woken for real keeps its own row
     let r; try { r = agentsAuto(box, b, now); } catch (err) { if (swept) saveAgents(box); return json(res, err.code || 400, {error: {message: err.message}}); }
     const linked = r.changed && b && b.event === "stop" && (b.branch || b.worktree) ? agentsLinkSettle(box) : false; // a place the hook saw (#2001)
     const reported = !!(r.reported && r.agent && r.agent.resultNew) && reportApply(box, r.agent, now); // its result block (item 2)

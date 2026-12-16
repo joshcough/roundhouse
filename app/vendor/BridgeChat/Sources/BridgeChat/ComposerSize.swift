@@ -1,4 +1,5 @@
 import Foundation
+import SwiftUI
 
 /// The message box's size: normal (4 to 10 lines) or tall (about 60% of the panel). The choice is kept in
 /// UserDefaults `aiComposerTall`.
@@ -8,6 +9,11 @@ public enum ComposerSize {
     public static let maxLines = 10
     static let tallShare: CGFloat = 0.6
     static let normalListening: CGFloat = 180
+    /// The composer's buttons (Speak, Paste, Send/Stop) stop growing here: at accessibility sizes they overflowed a side
+    /// panel and pushed Send off the bottom. The words stay readable; the 44pt target is kept.
+    public static let buttonCap: DynamicTypeSize = .xxxLarge
+    /// The empty box's height in lines: two at accessibility sizes (four such lines filled half a side panel), else four.
+    public static func minLines(_ size: DynamicTypeSize) -> Int { size.isAccessibilitySize ? 2 : minLines }
 
     /// The fixed height of the box while listening or expanded.
     public static func height(tall: Bool, panel: CGFloat) -> CGFloat { tall ? max(200, panel * tallShare) : normalListening }

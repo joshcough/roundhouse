@@ -15,4 +15,14 @@ final class ComposerSizeTests: XCTestCase {
         XCTAssertTrue(ComposerSize.isTall(d))
         XCTAssertTrue(d.bool(forKey: "aiComposerTall"))
     }
+
+    /// At accessibility sizes the buttons stop growing and the empty box is two lines, so Send stays on screen.
+    func testAccessibilitySizesKeepSendOnScreen() {
+        XCTAssertEqual(ComposerSize.buttonCap, .xxxLarge)
+        XCTAssertFalse(ComposerSize.buttonCap.isAccessibilitySize)
+        XCTAssertEqual(ComposerSize.minLines(.large), 4)
+        XCTAssertEqual(ComposerSize.minLines(.xxxLarge), 4)
+        XCTAssertEqual(ComposerSize.minLines(.accessibility1), 2)
+        XCTAssertEqual(ComposerSize.minLines(.accessibility5), 2)
+    }
 }

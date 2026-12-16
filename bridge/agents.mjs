@@ -119,7 +119,7 @@ export const AGENT_TICK_LATE_MS = 5 * 60 * 1000; // a steps row with no tick thi
 export const AGENT_DIRTY_MAX = 200;       // changed paths kept per folder at an agent's start
 export const AGENT_DIRTY_REPOS = 4;       // folders watched per agent
 const SESSION_ENDED = "Its session ended";
-export const WHY = {asked: "asked by " + USER_NAME, session: "session closed", gone: "process gone", user: "closed by " + USER_NAME, parent: "parent finished", quiet: "no sign of life", error: "ended with an error", owner: "owner ended", again: "ended earlier"}; // a row's `ended` reasons set by the reconcile and the board
+export const WHY = {asked: "asked by " + USER_NAME, session: "session closed", gone: "process gone", user: "closed by " + USER_NAME, parent: "parent finished", quiet: "no sign of life", error: "ended with an error", owner: "owner ended", again: "ended earlier", idle: "its task ended, then idle"}; // a row's `ended` reasons set by the reconcile and the board
 export const AGENT_ACTIONS = ["pause", "resume", "stop"]; // stop (story #151): a running, waiting or paused agent; the main session stops it
 export const AGENT_EVENTS = ["start", "msg", "status", "done", "upsert", "update", "link", "link-change", "progress", "image", "steps", "step"];
 export const AGENT_IMAGES_MAX = 12;        // pictures kept per row (the newest)
@@ -174,7 +174,7 @@ export const STALL_REASONS = ["waiting-permission", "silent"];
 // ---- a worker's call refused by auto mode's classifier that stands (refusal cards: no card could be offered, it went
 // unanswered, or the bridge was down). The hook sends {event: "refused", agentId, what, reason, why} (tools/bridge-hook.mjs
 // refusedFlag); the row keeps `refused: {what, reason, why, at}` and shows "Refused: <what>" under Needs a look (kind
-// "refused", orange) until the worker finishes, another refusal replaces it, or a day passes. The bridge sends one chat note
+// "refused", orange) until the worker goes on (unrefuse) or finishes, another refusal replaces it, or a day passes. The bridge sends one chat note
 // per refusal. Read-only: nothing here retries or grants anything. The person's Retry is a card's, never this row's.
 export const REFUSED_WHY = {
   "no-path": "no card: this bridge takes no approvals (start it with --mac-confirm or a decision address)",
@@ -613,7 +613,7 @@ export function agentsApply(box, body, now = Date.now()) {
     const st = a.steps[stepN - 1];
     if (body.undo === true) delete st.at; else if (!st.at) st.at = now;
   }
-  if (event === "step" || stepList) { a.lastAt = Math.max(+a.lastAt || 0, now); delete a.quietAt; } // a sign of life
+  if (event === "step" || stepList) { a.lastAt = Math.max(+a.lastAt || 0, now); delete a.quietAt; unrefuse(a, now); } // a sign of life
   if ((event === "status" || up) && (body.text != null || body.status != null)) {
     const s = cleanText(body.status != null ? body.status : body.text, 500, true);
     if (s) { a.status = s; a.statusAt = now; } else { delete a.status; delete a.statusAt; }
@@ -882,6 +882,39 @@ export function agentsDupHint(box, rawId, session, now = Date.now()) {
   const hit = rows.filter(x => x.auto && !x.task && x.session === s && !linked.has(x.id) && now - (+x.startedAt || 0) <= AGENT_DUP_MS && now >= (+x.startedAt || 0)).sort((p, q) => q.startedAt - p.startedAt)[0];
   return hit ? {id: hit.id, label: hit.label, ago: Math.round((now - hit.startedAt) / 1000)} : null;
 }
+// A refusal stands until the worker goes on (to-do #990, msg #1081: a worker resumed after a refused Retry kept
+// "Refused" under Needs a look for an hour of real work). Its own tool call, a step tick or its start, at least
+// AGENT_REFUSED_GRACE_MS after the refusal (a sibling call sent with the refused one is not going on), clears it.
+// Answers whether it did.
+export const AGENT_REFUSED_GRACE_MS = 5000;
+function unrefuse(a, now) {
+  if (!a.refused || now - (+a.refused.at || 0) < AGENT_REFUSED_GRACE_MS) return false;
+  delete a.refused;
+  return true;
+}
+// The Agent call's description, read by the hook from the agent's meta file (to-do #990): the row's label, never over
+// one set by hand. Answers whether the label changed.
+function described(a, ev) {
+  const d = cleanText(ev && ev.description, 80, true);
+  if (!d || !a.auto || a.handLabel || a.task || a.label === d) return false;
+  a.label = d;
+  return true;
+}
+const ownerEndedAt = (box, id) => box.ownerEnded && typeof box.ownerEnded === "object" && Object.hasOwn(box.ownerEnded, id) ? box.ownerEnded[id] : null;
+// An archived agent that works again (to-do #990: its own tool call or report after a wake): its archived row `row`
+// (agentsArchiveRead's newest with its id) goes back into the hot list, so it keeps its label, report and result instead
+// of a fresh row. Answers whether it did; the server calls it before agentsAuto when an event names no live row.
+export function agentsUnarchive(box, row) {
+  ensure(box);
+  if (!row || typeof row !== "object" || !ID_RE.test(String(row.id || "")) || row.task || !finished(row) || ownerEndedAt(box, row.id) == null || [...box.agents, ...box.young].some(x => x.id === row.id || x.aka === row.id)) return false;
+  delete box.ownerEnded[row.id];
+  box.archived = Math.max(0, (+box.archived || 0) - 1);
+  row.rev = ++box.last;
+  box.agents.push(row);
+  return true;
+}
+// Whether an automatic event may bring back an archived row (agentsUnarchive): the agent's own work or report only.
+export const agentsUnarchiveWanted = (box, ev) => !!ev && typeof ev === "object" && (ev.event === "activity" || ev.event === "handback") && ID_RE.test(String(ev.agentId || "")) && !autoFind(box, String(ev.agentId)) && ownerEndedAt(box, String(ev.agentId)) != null;
 const handTaken = (box, agentId) => [...box.agents, ...box.young].some(x => x.id === agentId);
 const shortModel = m => cleanText(m, 40, true).replace(/^claude-/, "");
 const reportOf = v => cleanText(Array.isArray(v) ? v.map(p => p && typeof p === "object" ? p.text || "" : String(p)).join("\n") : v, {bytes: AGENT_TEXT_MAX});
@@ -1271,6 +1304,7 @@ function autoEvent(box, ev, now) {
 
   if (event === "start") {
     const session = idOf("session", false), agentType = cleanText(ev.agentType, 40, true);
+    if (!a && ownerEndedAt(box, agentId) != null) return {changed: false}; // to-do #990: a finished agent whose row is archived, woken (its own leftover background work, or a message): never a fresh row ('general-purpose', "Waiting on its report" for a day). Its own next tool call or report brings its old row back (agentsUnarchive).
     if (!a) {
       a = create(agentType);
       if (!a) return {changed: false};
@@ -1279,12 +1313,14 @@ function autoEvent(box, ev, now) {
       const exact = ID_RE.test(String(ev.toolUseId || "")) ? box.spawns.find(s => s.toolUseId === String(ev.toolUseId) && (!s.claimedBy || s.claimedBy === agentId)) : null;
       const notes = exact ? [exact] : box.spawns.filter(s => !s.claimedBy && s.session === session && s.agentType === (agentType || "general-purpose") && now - s.at < AGENT_SPAWN_MS).sort((p, q) => p.at - q.at);
       fromSpawn(a, notes[0], notes.length > 1); // two it could be: a guess for the screen only
+      described(a, ev); // no note (missed, or older than AGENT_SPAWN_MS): the Agent description from its meta file (to-do #990)
     }
     a.turns = (+a.turns || 0) + 1;
     // a finished row is never reopened by a SubagentStart alone (to-do #187: a TaskStop after --agent-done sent one, and the
     // row read running, then 'silent', for 3 h). Only the agent's own next tool call (activity, below) or a hand
     // --agent-resumed moves it again (REOPENS).
     if (finished(a)) return {changed: true, quiet: true, agent: a};
+    unrefuse(a, now);
     delete a.hb; delete a.stopBy;
     autoState(a, "running", a.turns > 1 ? "Resumed" : "Started", now);
     return touch(a);
@@ -1334,7 +1370,8 @@ function autoEvent(box, ev, now) {
   if (event === "activity") {
     const mine = ID_RE.test(String(ev.toolUseId || "")) && a.toolUseId !== String(ev.toolUseId) && (a.auto || a.aka) ? box.spawns.find(s => s.toolUseId === String(ev.toolUseId) && (!s.claimedBy || s.claimedBy === agentId)) : null;
     if (mine) fromSpawn(a, mine); // the hook read which spawn made this agent (to-do #737): the row takes that note, whatever its start took
-    const learned = actPlaceStep(box, a, ev, now) || !!mine; // its own `git worktree add` and --agent-step (to-do #400)
+    const relabeled = described(a, ev), moved = unrefuse(a, now); // it went on past the refusal (to-do #990, msg #1081)
+    const learned = actPlaceStep(box, a, ev, now) || !!mine || relabeled || moved; // its own `git worktree add` and --agent-step (to-do #400)
     const what = cleanText(ev.what, 300, true) || "Working";
     const revive = a.state === "waiting" || (finished(a) && a.stateBy !== "hand" && a.stateBy !== "board");
     const ciNew = ev.ci === true && !a.ciAt; // the hook saw a push, a PR or a CI wait (to-do #324): the steps-done line names it
@@ -1698,6 +1735,21 @@ export const AGENT_RECONCILE_QUIET_MS = 15 * 60 * 1000; // lsof unavailable: a j
 // quiet AGENT_ORPHAN_QUIET_MS ('no sign of life'). A helper whose parent is live, or with live helpers or jobs of its
 // own, is never ended here: it shows its quiet badge.
 export const AGENT_ORPHAN_QUIET_MS = 2 * 60 * 60 * 1000;
+export const AGENT_IDLE_DONE_MS = 30 * 60 * 1000; // the backstop (to-do #990): a row stopped with no report whose task Claude Code says ended, idle this long, is done
+// A row its own SubagentStop ended with no report ("Waiting on its report" on Now, for up to AGENT_LOOK_MS).
+const stoppedEarly = a => !a.task && (a.auto || a.aka) && a.state === "stopped" && a.stopBy === "auto" && (!a.report || a.hb === "pre") && !a.ended;
+// The backstop (to-do #990): such a row whose task Claude Code says ended (its meta file: finished, written after its
+// last sign of life) and that has been idle AGENT_IDLE_DONE_MS is done, with the reason (`ended`) and no proved result
+// (noResult: a to-do that closes on it never closes on this). Answers whether it did.
+function idleDone(box, a, facts, now) {
+  const e = facts && typeof facts.agentEnd === "function" ? facts.agentEnd(a) : null, life = lifeAt(a);
+  if (!e || !e.finished || !(+e.metaAt >= life - 1000) || now - Math.max(life, +e.mtime || 0) < AGENT_IDLE_DONE_MS) return false;
+  const at = Math.max(life, +a.endedAt || 0);
+  autoState(a, "done", "Done: its task ended, then idle for " + Math.round(AGENT_IDLE_DONE_MS / 60000) + "m", now);
+  a.ended = WHY.idle; a.endedAt = at; a.noResult = true; delete a.okBy; delete a.stopBy; delete a.rc;
+  a.rev = ++box.last;
+  return true;
+}
 const lifeAt = a => Math.max(+a.lastAt || 0, +a.startedAt || 0);
 // A helper the reconcile ended by inference (its endedAt set back to its last sign of life) that then finishes for real:
 // its real end replaces the guessed one (code review: else "ran" stops at the old guess).
@@ -1734,7 +1786,7 @@ export function agentsReconcileNeeds(box) {
   const m = box.sessions || {}, pids = {};
   for (const a of rows) if (a.session && m[a.session] && +m[a.session].pid > 1) pids[a.session] = +m[a.session].pid;
   // live agent rows (not jobs): the server reads their Claude Code transcript's end and meta file (agentEnd below)
-  const agents = rows.filter(a => !a.task && a.session && ID_RE.test(String(a.session))).map(a => ({id: a.id, agentId: a.aka || a.id, session: a.session}));
+  const agents = [...rows, ...[...(box.agents || []), ...(box.young || [])].filter(stoppedEarly)].filter(a => !a.task && a.session && ID_RE.test(String(a.session))).map(a => ({id: a.id, agentId: a.aka || a.id, session: a.session})); // stoppedEarly: the backstop (to-do #990)
   const awaits = [...new Set(rows.map(a => orphanOut(box, a)).filter(Boolean).map(w => w.out))]; // the output files wait loops watch (orphanMark)
   return {outs, pids, agents, awaits};
 }
@@ -1801,6 +1853,7 @@ export function agentsReconcile(box, facts, now = Date.now()) {
   const ended = [];
   let changed = false;
   for (const a of [...box.agents, ...box.young]) {
+    if (stoppedEarly(a)) { if (idleDone(box, a, facts, now)) { ended.push({id: a.id, why: WHY.idle}); changed = true; } continue; }
     if (!sameRun(a) || !(a.auto || a.aka)) continue;
     if (!a.task) { // the agent's own transcript: an API error as its last line, or Claude Code's "finished" with no hook event since
       const e = facts && typeof facts.agentEnd === "function" ? facts.agentEnd(a) : null;

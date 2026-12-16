@@ -33,6 +33,8 @@ data Action
   | TodoTab Tab
   -- | docs/plans/2026-12-10-todo-sources.md: the To do lane's From chips and repo menu ("" = all repos)
   | TodoFrom Src
+  -- | Story #178: a change's "comments to answer" chip: the To do lane, For you, on the Reviews chip, all repos
+  | ReviewsOpen
   | TodoRepo String
   | FoldBlocked
   | ToggleTodo Int
@@ -94,6 +96,8 @@ data Action
   | WatchersLoad
   | CodeHostAsk (Maybe String) -- the host tapped, asked about first (Nothing: Cancel)
   | CodeHostSet String -- POST /v1/code-host {host}
+  | GitlabHostInput String -- to-do #1069: the GitLab host being typed (Settings > General > Code host)
+  | GitlabHostCheck -- POST /v1/code-host {gitlabHost}: save it and check the sign-in there
   | WatcherSet String Json
   | WatcherRun String
   -- | Settings, Watchers (to-do #838): open one watcher's own page from the list (Nothing: back to the list)

@@ -46,6 +46,7 @@ import Component.PlanHelpers (PlanFilter, PlanState, applyStories, storyRepoChec
 import Component.PlanPanel as PlanPanel
 import Bridge.Types.Status (Hold, QuestionCard, Status, decodeStatus)
 import Bridge.MonadBridge (compactSession) -- to-do #516
+import Bridge.MonadBridge (gitlabHostPost) -- to-do #1069
 import Bridge.MonadBridge (staleTodo) -- "Still want these?"; its own line, so other branches that edit the long import merge
 import Bridge.Types.Phone (decodeQr)
 import Bridge.Types.BridgeSettings (BridgeSettings, decodeBridgeSettings)
@@ -77,7 +78,8 @@ import Component.MrGraph (mentionKey, mentions, mrGraph)
 import Component.Refs (RefCtx, refCtx)
 import Component.RowLink as RowLink
 import Component.TodoGraph (tabGraph)
-import Component.TodosHelpers (SrcFilter, Tab(..), nextTab, noFilter, parseSrc, parseTab, passes, pickTarget, srcId, tabId, tabOf)
+import Component.TodosHelpers as TH
+import Component.TodosHelpers (Src(..), SrcFilter, Tab(..), nextTab, noFilter, parseSrc, parseTab, passes, pickTarget, srcId, tabId, tabOf)
 import Component.TodosPanel as TodosPanel
 import Component.View (brand, domId, testId)
 import Component.ConnectionSettings as ConnectionSettings
@@ -315,6 +317,7 @@ type State =
   , watcherError :: Maybe String
   , codeHostError :: Maybe String
   , codeHostNote :: Maybe String -- what the last change did ("Now GitLab. Turned on: ...")
+  , gitlabHost :: { text :: Maybe String, error :: Maybe String, checking :: Boolean } -- to-do #1069: the GitLab host field (Nothing: untouched, the saved one shows), a refusal, Check pressed
   , codeHostAsk :: Maybe String -- the host tapped and not yet confirmed (UI review: the change is asked about first)
   , watcherOpen :: Maybe String -- Settings > Watchers (to-do #838): the watcher whose own page is open (Nothing: the list)
   , watcherCard :: Maybe { id :: String, card :: Maybe WatcherCard, error :: Maybe String } -- to-do #710: a watcher row tapped (GET /v1/watchers/<id>)
@@ -495,6 +498,7 @@ initialState i =
   , watcherError: Nothing
   , codeHostError: Nothing
   , codeHostNote: Nothing
+  , gitlabHost: { text: Nothing, error: Nothing, checking: false }
   , codeHostAsk: Nothing
   , watcherOpen: Nothing
   , watcherCard: Nothing
@@ -598,7 +602,7 @@ header s =
 
 -- | The header's gear and the Settings sheet (Component.Settings): what they draw from the state.
 settingsView :: State -> Settings.SettingsView
-settingsView s = { phone: s.status >>= _.phone, phoneQr: s.phoneQr, phoneError: s.phoneError, open: s.settingsOpen, bridge: s.bridge, bridgeError: s.bridgeError, bridgeUrl: s.bridgeUrl, restarting: isJust s.bridgeRestarting, native: s.native, now: s.now, shell: s.shell, profileForm: s.profileForm, removing: s.removing, watchers: s.watcherPage, watchersError: s.watcherError, codeHost: s.watcherPage >>= _.codeHost, codeHostError: s.codeHostError, codeHostNote: s.codeHostNote, codeHostAsk: s.codeHostAsk, watcher: s.watcherOpen, storyRepoDraft: { text: s.storyRepoDraft, error: s.storyRepoError }, addons: s.addonsPage, addonsError: s.addonsError, addonLog: s.addonLog, addonRemoving: s.addonRemoving, tab: s.settingsTab, liveRoad: maybe "" _.road s.road }
+settingsView s = { phone: s.status >>= _.phone, phoneQr: s.phoneQr, phoneError: s.phoneError, open: s.settingsOpen, bridge: s.bridge, bridgeError: s.bridgeError, bridgeUrl: s.bridgeUrl, restarting: isJust s.bridgeRestarting, native: s.native, now: s.now, shell: s.shell, profileForm: s.profileForm, removing: s.removing, watchers: s.watcherPage, watchersError: s.watcherError, codeHost: s.watcherPage >>= _.codeHost, codeHostError: s.codeHostError, codeHostNote: s.codeHostNote, codeHostAsk: s.codeHostAsk, gitlabHost: s.gitlabHost, watcher: s.watcherOpen, storyRepoDraft: { text: s.storyRepoDraft, error: s.storyRepoError }, addons: s.addonsPage, addonsError: s.addonsError, addonLog: s.addonLog, addonRemoving: s.addonRemoving, tab: s.settingsTab, liveRoad: maybe "" _.road s.road }
 
 -- | The lane bar: one chip per lane, always all four in the same place (on = on screen). A chip SHOWS its lane
 -- | (un-hidden, and it takes the last place when not all fit). When every shown lane fits, a chip whose lane is on
@@ -626,7 +630,12 @@ laneBar s =
         _ -> SelectPane p
     in
       HH.button [ cls [ "tab", clsIf on "on", clsIf (p == s.tab) "sel", "tab-" <> paneSlug p ], HP.id ("lanetab-" <> paneSlug p), HP.type_ HP.ButtonButton, HE.onClick \_ -> tap, testId ("board.tab." <> paneSlug p), HP.attr (HH.AttrName "aria-pressed") (if on then "true" else "false") ]
-        ([ HH.text (paneTitle s p) ] <> if p == Chat && not on && n > 0 then [ HH.span [ cls [ "badge" ], testId "board.tab.chat.count" ] [ HH.text (show n) ] ] else [])
+        ([ HH.text (paneTitle s p) ] <> (if p == Chat && not on && n > 0 then [ HH.span [ cls [ "badge" ], testId "board.tab.chat.count" ] [ HH.text (show n) ] ] else []) <> reviewsBadge p)
+  -- story #178: the PRs/MRs chip's red count of open Reviews to-dos (new comments on his changes), on screen or not; the
+  -- bridge counts them (todos counts.reviews). Red, not the guide's gold badge: the story asks for red; a number and words.
+  reviewsBadge p = case p, TH.reviewsBadge s.todoCounts of
+    Changes, Just b -> [ HH.span [ cls [ "badge", "badge-reviews" ], testId "board.tab.changes.reviews", HP.title b.words, HP.attr (HH.AttrName "aria-label") b.words ] [ HH.text (show b.n) ] ]
+    _, _ -> []
 
 skippedLine :: forall w i. State -> HH.HTML w i
 skippedLine s = if s.skipped > 0 then HH.div [ cls [ "skipped" ], testId "board.skipped" ] [ HH.text (show s.skipped <> " rows not understood (a newer bridge?)") ] else HH.text ""
@@ -950,7 +959,7 @@ replyingChip :: State -> Maybe String
 replyingChip s = s.replying >>= replyChip { todos: s.todos, agents: s.agents.agents, changes: s.changes, one: if isJust s.bridgeHost then (changeWordsOf s).one else maybe "Change" _.one s.changesNames }
 
 changesProps :: State -> ChangesPanel.Props
-changesProps s = { empty: noChangesText s, changes: s.changes, checkedAt: s.checkedAt, now: s.now, filter: if s.tab == Changes then s.filter else "", cursor: s.cursor, flash: s.flash, loaded: s.changesLoaded, reviewName: s.changesReview, hidden: s.changesHidden, fixing: s.fixing, fixSent: s.fixSent, fixSending: s.fixSending, fixError: s.fixError }
+changesProps s = { empty: noChangesText s, changes: s.changes, checkedAt: s.checkedAt, now: s.now, filter: if s.tab == Changes then s.filter else "", cursor: s.cursor, flash: s.flash, loaded: s.changesLoaded, reviewName: s.changesReview, hidden: s.changesHidden, fixing: s.fixing, fixSent: s.fixSent, fixSending: s.fixSending, fixError: s.fixError, reviewsBy: maybe O.empty _.reviewsBy s.todoCounts }
 
 -- | The permission / plan cards still open (decided here: gone at once, like an answered question card).
 openHolds :: State -> Array Hold
@@ -1323,6 +1332,13 @@ handleAction = case _ of
   TodoFrom x -> do
     H.modify_ \st -> st { todoSrc = st.todoSrc { from = x }, cursor = Nothing }
     liftEffect (Prefs.set "todoFrom" (srcId x))
+  ReviewsOpen -> do
+    H.modify_ \st -> st { todoSrc = { from: Reviews, repo: Nothing }, todoTab = ForYou, cursor = Nothing }
+    liftEffect do
+      Prefs.set "todoFrom" (srcId Reviews)
+      Prefs.remove "todoRepo"
+      Prefs.set "todoTab" (tabId ForYou)
+    selectPane Todos
   PlanOpen x -> do
     s <- H.get
     let fromTag = isJust x && s.tab /= Plan -- a story tag on a Work or To do row
@@ -1746,6 +1762,17 @@ handleAction = case _ of
     H.modify_ _ { watcherOpen = Nothing } -- the open watcher's page may be one the new host does not have
     handleAction WatchersLoad
     handleAction AddonsLoad
+  GitlabHostInput t -> H.modify_ _ { gitlabHost = { text: Just t, error: Nothing, checking: false } }
+  GitlabHostCheck -> do
+    st <- H.get
+    let h = trim (fromMaybe (maybe "" _.gitlabHost (st.watcherPage >>= _.changes)) st.gitlabHost.text)
+    unless st.gitlabHost.checking do
+      H.modify_ _ { gitlabHost = st.gitlabHost { checking = true, error = Nothing } }
+      r <- gitlabHostPost h
+      case r of
+        Right _ -> H.modify_ _ { gitlabHost = { text: Nothing, error: Nothing, checking: false } }
+        Left e -> H.modify_ \s -> s { gitlabHost = s.gitlabHost { error = Just (errorText e), checking = false } }
+      handleAction WatchersLoad
   WatcherSet id patch -> do
     r <- watcherPost id false patch
     H.modify_ _ { watcherError = either (Just <<< errorText) (const Nothing) r }

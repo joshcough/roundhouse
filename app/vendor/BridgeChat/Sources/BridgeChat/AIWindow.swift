@@ -50,6 +50,8 @@ struct AIWindowContent: View {
     let dictationAudio: DictationAudio?
     @AppStorage("aiModel") private var modelName = ""
     @State private var showSettings = false
+    /// "Connect your AI" (ConnectAIView), from the empty chat or the blocked line.
+    @State private var showConnect = false
     @State private var recentOpen = false
     /// Stick to the end unless he scrolled up (#1483, #1484): see ChatFollow.
     @State private var follow = ChatFollow()
@@ -95,6 +97,7 @@ struct AIWindowContent: View {
 
     private var web: Bool { style == .web }
     @Environment(\.bridgeChatTheme) private var theme
+    @Environment(\.dynamicTypeSize) private var typeSize
     #if os(iOS)
     @Environment(\.horizontalSizeClass) private var sizeClass
     private var wideWindow: Bool { sizeClass != .compact }
@@ -142,6 +145,7 @@ struct AIWindowContent: View {
             .environment(\.todoGraphCards, model.onDeviceOnly ? nil : AnyView(AskCards(model: model)))   // a cover shows them on top
             }
             if let c = model.confirm { BridgeConfirmSheet(request: c) { model.answerConfirm($0) } }
+            AIConsentCard(session: model.ask)   // the first message to an AI company: Send / Cancel, once per company
         }
     }
 
@@ -211,6 +215,13 @@ struct AIWindowContent: View {
         .background(theme.background.map { AnyShapeStyle($0) } ?? AnyShapeStyle(.background))
         // The window's size: the composer's tall box, and the lanes' capacity (#2008: the window's width, never a lane's).
         .background(GeometryReader { g in Color.clear.onChange(of: g.size, initial: true) { panelHeight = g.size.height; model.lanes.measure(g.size.width) } })
+        .connectAISheet(isPresented: $showConnect) {
+            ConnectAIView(onDevice: model.host.localBackend == nil ? nil : { modelName = BridgeConfig.onDeviceModel },
+                          onDeviceInUse: model.localSelected,
+                          otherServer: model.connectOtherServer(windowSettings: showsSettings ? { showSettings = true } : nil).map { open in
+                              { DispatchQueue.main.asyncAfter(deadline: .now() + 0.5) { open() } }   // after the sheet has gone
+                          })
+        }
         .sheet(isPresented: $showSettings) {
             ScrollView {
                 VStack(alignment: .leading, spacing: 18) {
@@ -283,22 +294,25 @@ struct AIWindowContent: View {
             if lanesOn { LaneBar(model: model, available: available) }
             if !web && !model.onDeviceOnly && (tab == .ask || (model.singleAI && model.localOffered)) {
                 Menu {
+                    if model.host.offersConnect, let p = AIConnect.saved {   // the pasted key (F3: picking anything else below stops using it, the key stays)
+                        Button { AIConnect.setInUse(true) } label: { Label("\(p.name) (your key)", systemImage: model.connectActive ? "checkmark" : "") }
+                    }
                     if model.singleAI && model.localOffered {
-                        Button { modelName = BridgeConfig.defaultModel } label: { Label("Claude on the Mac", systemImage: shownModel == BridgeConfig.onDeviceModel ? "" : "checkmark") }
+                        Button { modelName = BridgeConfig.defaultModel; if model.host.offersConnect { AIConnect.setInUse(false) } } label: { Label("Claude on the Mac", systemImage: model.connectActive || shownModel == BridgeConfig.onDeviceModel ? "" : "checkmark") }
                     } else {
                         ForEach(BridgeConfig.models, id: \.self) { m in
-                            Button { modelName = m } label: { Label(m.replacingOccurrences(of: "claude-code-", with: ""), systemImage: shownModel == m ? "checkmark" : "") }
+                            Button { modelName = m; if model.host.offersConnect { AIConnect.setInUse(false) } } label: { Label(m.replacingOccurrences(of: "claude-code-", with: ""), systemImage: !model.connectActive && shownModel == m ? "checkmark" : "") }
                         }
                     }
                     if let local = model.host.localBackend {
                         let why: String? = { if case .unavailable(let w) = local.availability { return w }; return nil }()
-                        Button { modelName = BridgeConfig.onDeviceModel } label: {
-                            Label("On this iPad" + (why.map { " \u{2014} \($0)" } ?? ""), systemImage: shownModel == BridgeConfig.onDeviceModel ? "checkmark" : "")
+                        Button { modelName = BridgeConfig.onDeviceModel; if model.host.offersConnect { AIConnect.setInUse(false) } } label: {
+                            Label("On this iPad" + (why.map { " \u{2014} \($0)" } ?? ""), systemImage: !model.connectActive && shownModel == BridgeConfig.onDeviceModel ? "checkmark" : "")
                         }
                         .disabled(why != nil)
                     }
                 } label: {
-                    Text(shownModel == BridgeConfig.onDeviceModel ? "On this iPad"
+                    Text(model.connectActive ? model.connectLabel : shownModel == BridgeConfig.onDeviceModel ? "On this iPad"
                          : model.singleAI && model.localOffered ? "Claude" : shownModel.replacingOccurrences(of: "claude-code-", with: ""))
                         .scaledFont(size: 17, weight: .semibold).lineLimit(1).fixedSize()   // never wraps: Clear chat gives way instead
                         .padding(.horizontal, 12).padding(.vertical, 6)
@@ -406,13 +420,43 @@ struct AIWindowContent: View {
 
     /// The on-device model can't answer: why, in words, where nobody can miss it.
     @ViewBuilder private var localBlockedLine: some View {
-        if let why = model.localBlocked {
-            Text(why).scaledFont(size: 17, weight: .semibold)
-                .frame(maxWidth: .infinity, alignment: .leading)
-                .padding(10).background(Color.orange.opacity(0.25), in: RoundedRectangle(cornerRadius: 8))
-                .padding(.horizontal, 10).padding(.top, 6)
-                .accessibilityIdentifier(BridgeChatID.localBlocked)
+        if let why = model.blockedLine {
+            VStack(alignment: .leading, spacing: 8) {
+                Text(why).scaledFont(size: 17, weight: .semibold)
+                    .lineLimit(nil).fixedSize(horizontal: false, vertical: true)   // wraps at any text size, never cut
+                    .frame(maxWidth: .infinity, alignment: .leading)
+                    .accessibilityIdentifier(BridgeChatID.localBlocked)
+                if model.blockedLineOffersConnect {   // the way out, also once the chat has history; not twice (the "Not sent" note carries it then)
+                    connectButton("Connect your AI\u{2026}", symbol: "key", id: BridgeChatID.connectBlockedOpen)
+                }
+            }
+            .padding(10).background(Color.orange.opacity(0.25), in: RoundedRectangle(cornerRadius: 8))
+            .padding(.horizontal, 10).padding(.top, 6)
         }
+    }
+
+    /// The one "Not sent. No AI is connected yet." note: words with a symbol, and the only Connect button on screen.
+    private func notSentRow(_ m: ChatMessage, index: Int) -> some View {
+        VStack(alignment: .leading, spacing: 8) {
+            Label(m.text, systemImage: "exclamationmark.triangle.fill").scaledFont(size: 17)
+                .lineLimit(nil).fixedSize(horizontal: false, vertical: true)
+                .accessibilityElement(children: .combine)
+                .accessibilityIdentifier(BridgeChatID.message(index)).accessibilityValue(m.role.rawValue)
+            if model.connectOffered && !model.connectActive {
+                connectButton("Connect your AI\u{2026}", symbol: "key", id: BridgeChatID.connectNotSent)
+            }
+        }
+        .frame(maxWidth: .infinity, alignment: .leading)
+    }
+
+    /// The way into "Connect your AI": the style guide's Secondary, wraps at any text size.
+    private func connectButton(_ title: String, symbol: String, id: String) -> some View {
+        Button { showConnect = true } label: {
+            Label(title, systemImage: symbol).scaledFont(size: 17, weight: .semibold)
+                .lineLimit(nil).fixedSize(horizontal: false, vertical: true)
+        }
+        .buttonStyle(NightButton())   // the style guide's Secondary: a rounded rect, not a system capsule
+        .accessibilityIdentifier(id)
     }
 
     private func tabButton(_ label: String, _ t: AITab) -> some View {
@@ -568,6 +612,8 @@ struct AIWindowContent: View {
                 clearButton
             }
             .padding(.horizontal, 14).padding(.vertical, 2)
+            .padding(.bottom, 4)
+            .overlay(alignment: .bottom) { rule }   // the row takes its own space: the chat starts under this line, never under Clear
         } else if let line = model.sessionLine {
             Text(line).font(.footnote).foregroundStyle(.secondary)
                 .padding(.horizontal, 14).padding(.vertical, 4)
@@ -669,6 +715,7 @@ struct AIWindowContent: View {
         ScrollViewReader { proxy in
             ScrollView {
                 VStack(alignment: .leading, spacing: 8) {
+                    Color.clear.frame(height: 0).id(ChatAnchor.topId)
                     let msgs = visibleMessages
                     if msgs.isEmpty || (tab == .terminal && model.earlierDeskShown && model.terminal.messages.isEmpty), let g = model.host.greeting(tab) {
                         if web {
@@ -681,8 +728,29 @@ struct AIWindowContent: View {
                                 .background(.quaternary.opacity(0.5), in: RoundedRectangle(cornerRadius: 12))
                         }
                     }
+                    if msgs.isEmpty && tab == .ask && model.showsNoKeyLine {
+                        // no key, nothing else to answer: one line and the way in
+                        VStack(alignment: .leading, spacing: 8) {
+                            Text(model.noKeyLine).scaledFont(size: 17)
+                                .lineLimit(nil).fixedSize(horizontal: false, vertical: true)
+                                .accessibilityIdentifier(BridgeChatID.connectNoKey)
+                            connectButton(model.connectLabel, symbol: "key", id: BridgeChatID.connectOpen)
+                        }
+                    } else if msgs.isEmpty && tab == .ask && model.connectActive {
+                        connectButton(model.connectLabel, symbol: "checkmark.circle", id: BridgeChatID.connectOpen)
+                    } else if msgs.isEmpty && tab == .ask, let line = model.onDeviceLine {
+                        // the on-device model answers: no warning, only the quiet way to a key
+                        VStack(alignment: .leading, spacing: 8) {
+                            Text(line).scaledFont(size: 17).foregroundStyle(.secondary)
+                                .lineLimit(nil).fixedSize(horizontal: false, vertical: true)
+                                .accessibilityIdentifier(BridgeChatID.connectOnDevice)
+                            connectButton("Connect your AI\u{2026}", symbol: "key", id: BridgeChatID.connectOpen)
+                        }
+                    }
                     ForEach(Array(msgs.enumerated()), id: \.element.id) { i, m in
-                        bubble(m, index: i)
+                        Group {
+                            if tab == .ask && m.id == ChatSession.notSentNoteId { notSentRow(m, index: i) } else { bubble(m, index: i) }
+                        }
                             .modifier(ReplyGestures(enabled: replyable && ReplyRef.to(m) != nil, flash: flashId == m.id,
                                                     reply: { model.reply(to: m); focused = true }, copy: { CopyText.put(m.text) },
                                                     react: replyable && m.role == .note && (m.noteId ?? 0) > 0 && model.terminal.messages.contains { $0.id == m.id }
@@ -707,7 +775,7 @@ struct AIWindowContent: View {
             }
             .coordinateSpace(name: "chatLog")
             .accessibilityIdentifier(BridgeChatID.transcript)
-            .defaultScrollAnchor(web && visibleMessages.isEmpty ? .top : .bottom)   // .web: the greeting card sits at the top of an empty chat
+            .defaultScrollAnchor(ChatAnchor.top(empty: visibleMessages.isEmpty) ? .top : .bottom)   // an empty chat opens at its top: the greeting is read from its first line at any text size
             .background(GeometryReader { g in
                 Color.clear.onAppear { logHeight = g.size.height }.onChange(of: g.size.height) { logHeight = g.size.height }
             })
@@ -728,7 +796,7 @@ struct AIWindowContent: View {
                 guard p == .active else { return }
                 follow.reset()
                 for d in ChatFollowResume.passes {
-                    DispatchQueue.main.asyncAfter(deadline: .now() + d) { if follow.shouldFollow() { proxy.scrollTo("end", anchor: .bottom) } }
+                    DispatchQueue.main.asyncAfter(deadline: .now() + d) { if follow.shouldFollow() { scrollToEnd(proxy) } }
                 }
             }
             .onChange(of: jumpToEnd) { _, _ in toEnd(proxy, animated: true) }
@@ -746,8 +814,14 @@ struct AIWindowContent: View {
 
     /// Now, and again on the next runloop turn: the row that triggered it may not be laid out yet.
     private func toEnd(_ proxy: ScrollViewProxy, animated: Bool = false) {
-        if animated { withAnimation { proxy.scrollTo("end", anchor: .bottom) } } else { proxy.scrollTo("end", anchor: .bottom) }
-        DispatchQueue.main.async { if follow.shouldFollow() { proxy.scrollTo("end", anchor: .bottom) } }
+        if animated { withAnimation { scrollToEnd(proxy) } } else { scrollToEnd(proxy) }
+        DispatchQueue.main.async { if follow.shouldFollow() { scrollToEnd(proxy) } }
+    }
+
+    /// The end of the log, or its top while it is empty (ChatAnchor): the greeting is never scrolled under the rows above.
+    private func scrollToEnd(_ proxy: ScrollViewProxy) {
+        let empty = visibleMessages.isEmpty
+        proxy.scrollTo(ChatAnchor.target(empty: empty), anchor: ChatAnchor.edge(empty: empty))
     }
 
     /// Everything that can grow the log: one change signal for "follow the end".
@@ -1173,6 +1247,7 @@ struct AIWindowContent: View {
                         .accessibilityIdentifier(BridgeChatID.send)
                 }
             }
+            .dynamicTypeSize(...ComposerSize.buttonCap)   // capped: at accessibility sizes Paste and Send ran off the panel
         }
         .padding(10)
     }
@@ -1249,6 +1324,7 @@ struct AIWindowContent: View {
                     .accessibilityIdentifier(BridgeChatID.send)
                 }
             }
+            .dynamicTypeSize(...ComposerSize.buttonCap)
         }
         .padding(10)
     }
@@ -1269,7 +1345,7 @@ struct AIWindowContent: View {
                 ScrollView { field.lineLimit(1...).frame(maxWidth: .infinity, minHeight: boxHeight - 16, alignment: .topLeading) }
                     .frame(height: boxHeight)
             } else {
-                field.lineLimit(ComposerSize.minLines...ComposerSize.maxLines)
+                field.lineLimit(ComposerSize.minLines(typeSize)...ComposerSize.maxLines)
             }
         }
         .padding(8)

@@ -911,16 +911,18 @@ function stepTicks(cmd, cwd) {
 }
 // `--agent-steps ... --self` in a worker's Bash (to-do #737): only that this agent makes the call; the CLI sends the list.
 const stepsSelf = cmd => /--agent-steps\s(?:[^\n]*\s)?--self(?=\s|$)/.test(noHeredoc(cmd));
-// Which Agent call made this subagent: Claude Code writes it beside the agent's transcript (agent-<id>.meta.json,
-// {toolUseId}) a moment after the SubagentStart, so the agent's own tool calls can name their spawn exactly. "" for none.
-function spawnOf(ev) {
+// Which Agent call made this subagent, and its description: Claude Code writes them beside the agent's transcript
+// (agent-<id>.meta.json, {toolUseId, description}) a moment after the first SubagentStart, so the agent's own tool calls
+// (and the start of a RESUMED agent, whose spawn note is long gone: to-do #990) can name their spawn and label exactly.
+// {} for none.
+function metaOf(ev) {
   try {
     const me = String(ev.agent_id || ""), at = typeof ev.agent_transcript_path === "string" && /\.jsonl$/.test(ev.agent_transcript_path) ? ev.agent_transcript_path.replace(/\.jsonl$/, ".meta.json")
       : typeof ev.transcript_path === "string" && /\.jsonl$/.test(ev.transcript_path) && okId(me) ? (/^agent-/.test(path.basename(ev.transcript_path)) ? path.join(path.dirname(ev.transcript_path), "agent-" + me + ".meta.json") : path.join(ev.transcript_path.replace(/\.jsonl$/, ""), "subagents", "agent-" + me + ".meta.json")) : "";
-    if (!at || fs.statSync(at).size > 16384) return "";
-    const id = JSON.parse(fs.readFileSync(at, "utf8")).toolUseId;
-    return okId(id) ? id : "";
-  } catch { return ""; }
+    if (!at || fs.statSync(at).size > 16384) return {};
+    const j = JSON.parse(fs.readFileSync(at, "utf8")) || {}, d = typeof j.description === "string" ? j.description.replace(/\s+/g, " ").trim().slice(0, 80) : "";
+    return {...(okId(j.toolUseId) ? {toolUseId: j.toolUseId} : {}), ...(d ? {description: d} : {})};
+  } catch { return {}; }
 }
 // The worker's result block, read from the WHOLE hand-back before the text is clipped (the block is the end of the
 // message: clipping first lost it on a long report). Only on a delivered report.
@@ -929,7 +931,7 @@ const resultOf = v => { const r = reportResult(textOf(v)); return r ? {result: r
 function agentEvent(ev) {
   const e = ev.hook_event_name, tool = ev.tool_name, input = ev.tool_input || {}, me = okId(ev.agent_id) ? ev.agent_id : "", session = okId(ev.session_id) ? ev.session_id : "";
   const cwd = rootOf(ev.cwd) ? {cwd: ev.cwd} : {}; // the bridge counts the files changed in it since (unsaved files, #1702); it checks the folder again
-  if (e === "SubagentStart") return me && {event: "start", session, agentId: me, agentType: String(ev.agent_type || "").slice(0, 40), app: appFor(ev.cwd), ...cwd};
+  if (e === "SubagentStart") return me && {event: "start", session, agentId: me, agentType: String(ev.agent_type || "").slice(0, 40), app: appFor(ev.cwd), ...cwd, ...metaOf(ev)};
   if (e === "SubagentStop") {
     if (!me) return null;
     const tasks = Array.isArray(ev.background_tasks) ? ev.background_tasks : [];
@@ -948,8 +950,8 @@ function agentEvent(ev) {
     if (tool !== "Bash" && !stepDue(me)) return null;
     // an edited file under the tree names the checkout the agent works in (a subagent's cwd is its session's, capture 2026-12-03)
     const file = /^(Edit|MultiEdit|Write|NotebookEdit)$/.test(tool) ? String(input.file_path || input.notebook_path || "") : "";
-const made = spawnOf(ev), own = bashPlaceStep(tool, input, ev.cwd);
-    return {event: "activity", agentId: me, what: stepOf(tool, input), ...(file && rootOf(path.resolve(file)) ? {file: path.resolve(file).slice(0, 1000)} : {}), ...(tool === "Bash" && ciWait(input.command) ? {ci: true} : {}), ...own, ...((own.step || own.stepsSelf) && session ? {session} : {}), ...(made ? {toolUseId: made} : {})};
+    const made = metaOf(ev), own = bashPlaceStep(tool, input, ev.cwd);
+    return {event: "activity", agentId: me, what: stepOf(tool, input), ...(file && rootOf(path.resolve(file)) ? {file: path.resolve(file).slice(0, 1000)} : {}), ...(tool === "Bash" && ciWait(input.command) ? {ci: true} : {}), ...own, ...((own.step || own.stepsSelf) && session ? {session} : {}), ...made};
   }
   if (e === "PostToolUse") {
     const r = ev.tool_response && typeof ev.tool_response === "object" ? ev.tool_response : {};

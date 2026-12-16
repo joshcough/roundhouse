@@ -35,7 +35,7 @@ export function todoSeed() {
   const t = (id, more) => ({id, title: "Row " + id, kind: "for-you", created: NOW - id * MIN, done: false, ...more});
   const parts = {why: "the board shows one paragraph", steps: ["run `npm test`", "open https://example.org/x"], doneWhen: "the list is numbered"};
   const checks = {steps: ["open the site", "make the account", "copy its name", "sign out"], stepState: [{done: true, by: "user", at: NOW - 3 * MIN}, {tell: true, done: true, by: "claude", at: NOW - 2 * MIN}, {tell: true, input: "Account username", done: true, by: "user", at: NOW - MIN, value: "sam_k"}, {}]};
-  return {last: 40, next: 27, todos: [
+  return {last: 40, next: 29, todos: [
     t(1, {}),
     t(2, {kind: "for-claude", detail: "x"}),
     t(3, {kind: "open"}),
@@ -63,6 +63,8 @@ export function todoSeed() {
     t(25, {kind: "for-claude", detail: todoPartsText(parts), ...parts}), // the detail as parts (to-do #283)
     t(27, {detail: todoPartsText(checks), ...checks}), // step checkboxes (to-do #295): three ticked (a tell one, an input one with its value), one not
     t(26, {detail: "Why: an old row written on one line. Steps: 1) open the board; 2) read it. Done when: it reads as a list."}), // an old run-on row: served cut into parts
+    t(28, {source: "review", ext: "review:github:r#5:c1", repo: "o/r", url: "https://github.com/o/r/pull/5#discussion_r1", change: "r#5", title: "alice on r#5: Can we rename this?", detail: "Can we rename this?"}), // a new comment on his change (story #178): one tick box
+    t(29, {source: "review", ext: "review:github:r#5:c2", repo: "o/r", url: "https://github.com/o/r/pull/5#issuecomment-2", change: "r#5", done: true, doneAt: NOW - 10 * MIN, doneBy: "dismissed", doneNote: "Marked handled by you", dismissedAt: NOW - 10 * MIN, dismissedBy: "user", dismissSig: "[]"}), // one he marked handled: Undo only
   ]};
 }
 

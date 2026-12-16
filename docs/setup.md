@@ -199,6 +199,16 @@ Changes panel. A watcher that works with the other host only is not run and not 
 when you change the host back; the Code host part names what is not running. `GET /v1/code-host` reads it,
 `POST /v1/code-host {"host": "gitlab"}` changes it (the Mac's own board, or a program on the Mac).
 
+On a GitLab bridge the Code host part also says who `glab` is signed in as and on which host, or why not: glab was not
+found (the bridge looks on its own PATH and in Homebrew's `/opt/homebrew/bin` and `/usr/local/bin`, since a launch
+agent's PATH may lack them), not signed in to that host (with glab's own first line, never a token), or signed in to
+several hosts with none chosen. The host is the **GitLab host** field there (the Changes watcher's `"gitlabHost"`;
+Check saves it and asks at once, `POST /v1/code-host {"gitlabHost": "gitlab.example.com"}`); empty, it is glab's own
+default host when glab is signed in there, else the one host `glab auth status` lists as signed in. The GitLab watchers
+ask the same host. The bridge never reads your shell profile: if glab works in a terminal only because the profile sets
+`GITLAB_TOKEN`, `GLAB_CONFIG_DIR` or `XDG_CONFIG_HOME`, sign in once with `glab auth login --hostname <host>` so glab
+keeps the sign-in itself.
+
 Which watchers work with which host:
 
 | Watcher | GitHub | GitLab |
@@ -251,6 +261,16 @@ turn on by themselves once what they watch is set up (GitHub owners ticked under
   watched repos are `{"changes": {"watch": ["owner/repo", "group/sub/repo"]}}` in `<state>/watchers.json`. For a forge
   other than GitHub or GitLab, copy the template, edit it, and name your copy on a `poll:` line under `## Changes` in
   coordinator.md (the coordinator keeps it running); a poll of yours steps aside while this watcher is on.
+  **Review comments** (story #178): after each round it reads the comments on your own open changes
+  (`tools/review-comments.mjs`). A new comment by someone else becomes a to-do with the **Review** tag (To do's
+  **Reviews** chip): who said what, on which change, and a link straight to the comment. It closes by itself when you
+  reply (in its thread, or for a comment on the conversation, anywhere on the conversation after it), when its thread is
+  resolved, or when the change merges or closes; ticking it marks it handled and the same comment never comes back. Your
+  own comments, bots and comments from before the first pass make none. The PRs/MRs chip in the lane bar shows a red
+  count of the open ones, and each change shows "2 comments to answer", which opens them in To do. GitHub: one
+  `gh api graphql` query a pass, only for the changes that moved or still have an open comment; GitLab: one
+  `glab api .../discussions` read (every page) for each of those. What it read is kept in
+  `<state>/review-comments-cache.json`.
 
 - **Actions minutes (GitHub Actions).** Once an hour, for each owner (the CI watcher's owners, or its own list), this
   month's Actions minutes from GitHub's billing API. At the threshold (80% by default) or when the minutes are used up,

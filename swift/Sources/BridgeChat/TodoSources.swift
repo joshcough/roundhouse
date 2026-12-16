@@ -6,7 +6,7 @@ extension TodoItem {
     /// A Jira ticket's row: an issue row whose ext is issue:jira:<host>/<KEY>. It stays under the Issues chip; only its tag differs.
     public var isJira: Bool { source == "issue" && (ext ?? "").hasPrefix("issue:jira:") }
     /// An issue, plan or ci row: done when its source says so, never by hand (the bridge refuses a tick).
-    public var isExternal: Bool { source == "issue" || source == "plan" || source == "ci" }
+    public var isExternal: Bool { source == "issue" || source == "plan" || source == "ci" || source == "review" } // review: a new comment on his change (story #178); its tick is served
     /// A question card's row: answered only through its card (the chat's), so it has no tick box and no Reply.
     public var isCardQuestion: Bool { source == "question" && ask != nil }
     /// The hand actions the bridge takes on this row now (its served `actions`, bridge/todos.mjs todoActions). An older
@@ -29,6 +29,7 @@ extension TodoItem {
         case "plan": return "Plan"
         case "question": return "Question"
         case "ci": return "CI"
+        case "review": return "Review"
         case "quick": return "Quick"
         default: return "Unknown"
         }

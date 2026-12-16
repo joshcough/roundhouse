@@ -62,6 +62,11 @@
 //   ci:github:<owner/repo>:<workflow id>:<branch>, kind for-claude (ci:github:billing, the minutes-used-up row: for-you);
 //   it is done when that workflow's next finished run on that branch is green, or the branch is gone.
 //   It may be deleted by hand (its workflow or repo gone, so no green run will come); never ticked by hand.
+//   "review" (story #178, tools/review-comments.mjs, the Changes watcher's review pass): a new comment by someone else on one of
+//   his own open changes, ext review:<github|gitlab>:<change id>:<comment id>, kind for-you, `change` the Changes row id, url
+//   the comment's own link. Every sync covers the whole source (an open row it leaves out is ticked: answered, resolved, or
+//   its change ended). His tick is a dismiss whose signature is the ext alone, so the same comment (edited or not) never
+//   comes back; served as one tick box ("done"). Counted as counts.reviews and counts.reviewsBy {<change id>: n}.
 //   External rows (issue, plan, ci) are written only by todosSync (POST /v1/todos/sync, this Mac only: the CLI's
 //   --todo-sync-file, run by tools/todo-sources-poll.mjs and tools/ci-watch.mjs) and carry ext (the stable key: issue:github:owner/repo#12,
 //   plan:<repo>:<path>:<hash>), repo, and url (issues) or path + line (plans). Their title is the source's; the apps show a
@@ -226,11 +231,12 @@ export const TODO_SWEPT_MS = 24 * 3600 * 1000; // a swept change's tombstone cou
 export const TODO_NEEDS_DETAIL = ["for-you", "for-claude"];
 export const TODO_NO_DETAIL_MSG = "add why it exists and the exact steps: --why \"<one line>\" --step \"<first>\" --step \"<second>\" --done-when \"<how we know>\" (or --detail \"<text>\"; --no-detail to skip it on purpose)";
 export const TODO_COMMITS_MAX = 10, TODO_FILES_MAX = 20;
-export const TODO_SOURCES = ["quick", "issue", "plan", "ci"];
+export const TODO_SOURCES = ["quick", "issue", "plan", "ci", "review"];
 export const TODO_SYNC_ROWS_MAX = 200, TODO_SYNC_REPOS_MAX = 50, TODO_SYNC_DETAIL_MAX = 2 * 1024;
-const TODO_EXT_RX = /^(issue|plan|ci|question):[A-Za-z0-9._:\/#@!+=-]{1,240}$/;
+const TODO_EXT_RX = /^(issue|plan|ci|question|review):[A-Za-z0-9._:\/#@!+=-]{1,240}$/;
+export const TODO_REVIEW_OPEN_MAX = 100; // open review rows one sync may hold (tools/review-comments.mjs ROWS_MAX)
 export const TODO_HAND_ACTIONS = ["done", "undo", "delete", "foryou", "dismiss"]; // done, undo, foryou refused on an external row (undo of a dismissed one apart); dismiss only on one
-export const todoIsExternal = t => !!t && (t.source === "issue" || t.source === "plan" || t.source === "ci");
+export const todoIsExternal = t => !!t && (t.source === "issue" || t.source === "plan" || t.source === "ci" || t.source === "review");
 // The 200-open cap counts every open row but the questions: they have their own caps (20 open cards, 50 note rows), so
 // they never block his own adds or a sync.
 // What the clients draw, decided here once (docs/plans/2026-12-12-convention-audit.md B1, B2; to-do #126). Every served
@@ -238,13 +244,14 @@ export const todoIsExternal = t => !!t && (t.source === "issue" || t.source === 
 // foryou; the bridge refuses the others) and `ord` (its place in the served order); the page carries `counts`. A client
 // draws these and works none of them out; a row with a source or tag it does not know shows "Unknown" with no action.
 // tests/served-contract.test.mjs writes tests/contract/served.json from this code; the board and the app read it.
-export const TODO_SOURCE_TAGS = {quick: "Quick", issue: "Issue", plan: "Plan", ci: "CI", question: "Question"};
+export const TODO_SOURCE_TAGS = {quick: "Quick", issue: "Issue", plan: "Plan", ci: "CI", review: "Review", question: "Question"};
 export const todoTag = t => t.source === "issue" && String(t.ext || "").startsWith("issue:jira:") ? "Jira" : TODO_SOURCE_TAGS[t.source || "quick"] || "Unknown";
 // The one check of a hand action (tick, un-tick, delete, Move to For you): the refusal sentence, or "" when it is allowed.
 export function todoHandRefusal(t, action) {
   if (!TODO_HAND_ACTIONS.includes(action)) return "";
   if (action === "dismiss") return todoIsExternal(t) ? "" : "#" + t.id + " is not from a source (issue, plan, ci); only a source's row is dismissed: mark it done instead";
   if (todoIsExternal(t) && action === "undo" && t.dismissedAt) return "";
+  if (t.source === "review" && action === "done") return ""; // story #178: his tick on a review row is a dismiss (todosActOne): the same comment never comes back
   if (todoIsExternal(t) && !(t.source === "ci" && action === "delete")) return "#" + t.id + " comes from its " + t.source + " (" + (t.repo || "?") + "); it is done when the " + t.source + " says so, not by hand (dismiss it to hide it until the " + t.source + " reports something new: --todo-dismiss " + t.id + ")";
   if (todoIsCardQuestion(t)) return "#" + t.id + " is a question card: answer it in the chat card (or on the row); it leaves the list when the card closes";
   if (!Object.hasOwn(TODO_SOURCE_TAGS, t.source || "quick")) return "#" + t.id + " comes from an unknown source (" + String(t.source).slice(0, 40) + ")";
@@ -253,7 +260,8 @@ export function todoHandRefusal(t, action) {
 // The hand actions that would change the row now (a tick on an open row, an un-tick on a done one, Move to For you on an
 // open row of another kind, delete), each one the bridge accepts.
 export function todoActions(t) {
-  const now = {done: !t.done, undo: !!t.done, delete: true, foryou: !t.done && t.kind !== "for-you", dismiss: !t.done};
+  const now = t.source === "review" ? {done: !t.done, undo: !!t.done} // story #178: one tick box (a dismiss underneath), no second button
+    : {done: !t.done, undo: !!t.done, delete: true, foryou: !t.done && t.kind !== "for-you", dismiss: !t.done};
   return TODO_HAND_ACTIONS.filter(a => now[a] && !todoHandRefusal(t, a));
 }
 // The tab a row belongs to (convention audit B1/B2; to-do #179), decided here and served as `tab`: catchUp (done, unseen),
@@ -478,7 +486,7 @@ const QUESTION_STATUS = {answered: ["Answered", "ok"], "timed out": ["Timed out"
 export function todoStatus(t) {
   if (!t.done) return null;
   const st = (text, tone) => ({text, tone});
-  if (t.dismissedAt) return st("Dismissed", t.dismissedBy === "user" ? "ok" : "claude");
+  if (t.dismissedAt) return t.source === "review" ? st("Handled", t.dismissedBy === "user" ? "ok" : "claude") : st("Dismissed", t.dismissedBy === "user" ? "ok" : "claude");
   if (t.source === "question") {
     if (t.outcome) return QUESTION_STATUS[t.outcome] ? st(...QUESTION_STATUS[t.outcome]) : st(String(t.outcome), "miss");
     return t.ask || t.doneNote === "answered in the chat" ? st("Answered", "ok") : st("Done", "ok"); // a row ticked before `outcome` existed: a card row was only ever ticked by its answer
@@ -488,13 +496,13 @@ export function todoStatus(t) {
     case undefined: case null: case "": return st("Done", "ok");
     case "auto": return st("Auto-closed", "info");
     case "claude": return st("Done by Claude", "info");
-    case "source": return t.source === "plan" ? st("Plan done", "info") : t.source === "ci" ? st("CI green", "info") : st("Issue closed", "info");
+    case "source": return t.source === "plan" ? st("Plan done", "info") : t.source === "ci" ? st("CI green", "info") : t.source === "review" ? st("Answered", "info") : st("Issue closed", "info");
     default: return st(String(t.doneBy), "miss");
   }
 }
 // Counted on the badge and the For you header: his own ready for-you rows. Issue, plan and ci rows (they carry `ext`)
-// are his backlog, not "waiting on you now".
-export const todoWaitsOnHim = (t, waits) => !t.done && todoTurn(t) === "you" && !t.ext && !waits;
+// are his backlog, not "waiting on you now". A review row (story #178: someone commented on his change) is: it waits on his reply.
+export const todoWaitsOnHim = (t, waits) => !t.done && todoTurn(t) === "you" && (!t.ext || t.source === "review") && !waits;
 const openCount = box => box.todos.filter(t => !t.done && t.source !== "question").length;
 export const todoIsCardQuestion = t => !!t && t.source === "question" && !!t.ask; // answered only through its card
 // The `from` fields' shapes: names a shell would read as anything but a word are refused ("-x", "..", spaces, quotes, $).
@@ -797,13 +805,14 @@ function todosActOne(box, id, action, now, body, findAgent, findChange, mine) {
   const n = Math.floor(+id), i = box.todos.findIndex(t => t.id === n);
   if (i < 0) throw fail(404, "no to-do #" + id);
   const t = box.todos[i];
-  if (action === "done" && body && body.force === true && todoIsExternal(t)) action = "dismiss"; // --todo-done --force on a source's row: a dismiss, never a tick
+  if (action === "dismiss" && t.source === "review") throw fail(400, "#" + t.id + " is a review comment: tick it (done) to mark it handled");
+  if (action === "done" && ((body && body.force === true && todoIsExternal(t)) || t.source === "review")) action = "dismiss"; // --todo-done --force on a source's row (any tick of a review row, story #178): a dismiss, never a tick
   const no = todoHandRefusal(t, action);
   if (no) throw fail(400, no);
   if (action === "dismiss") {
     if (t.done) return {todo: t, changed: false};
     const att = parseAttention(body && body.attention); if (att) t.attention = att;
-    todoTick(box, t, now, {doneBy: "dismissed", doneNote: "Dismissed by " + (mine ? "you" : "Claude") + ": back when its " + t.source + " reports something new"});
+    todoTick(box, t, now, {doneBy: "dismissed", doneNote: t.source === "review" ? "Marked handled by " + (mine ? "you" : "Claude") : "Dismissed by " + (mine ? "you" : "Claude") + ": back when its " + t.source + " reports something new"});
     t.dismissedAt = now; t.dismissedBy = mine ? "user" : "claude"; t.dismissSig = todoSourceSig(t);
     return {todo: t, changed: true, dismissed: true};
   }
@@ -1117,7 +1126,7 @@ function todoTick(box, t, now, by = null) {
 }
 // A source row's signature for dismiss (to-do #255): what its source says about it now. A sync whose row has another one is
 // a new event (a later CI run has another url; an issue updated has another event; a new title).
-export const todoSourceSig = t => JSON.stringify([t.title || "", t.url || "", t.event || ""]);
+export const todoSourceSig = t => t.source === "review" ? JSON.stringify([t.ext || ""]) : JSON.stringify([t.title || "", t.url || "", t.event || ""]); // a review row: its comment, so an edit is not new (story #178)
 const undismiss = t => { delete t.dismissedAt; delete t.dismissedBy; delete t.dismissSig; };
 // The Catch up rule on a just-ticked (or re-noted) row: unseen + catchUp when worth his time, else seen (catchup.mjs).
 function catchUpMark(t) {
@@ -1239,6 +1248,9 @@ export function todosView(box, since, opts = {}) {
     if (k && (t.done || !waits.has(t.id))) counts[k]++;
   }
   counts.idle = idles.size;
+  // story #178: open review rows (a new comment on one of his changes), in all and by change: the PRs/MRs lane's red count
+  counts.reviews = 0; counts.reviewsBy = {};
+  for (const t of box.todos) if (!t.done && t.source === "review") { counts.reviews++; if (t.change) counts.reviewsBy[t.change] = (counts.reviewsBy[t.change] || 0) + 1; }
   return {last: box.last, todos: rows, counts};
 }
 // The badge's to-do part: the same number as the page's counts.forYou.
@@ -1665,14 +1677,17 @@ export function todosSync(box, b, now = Date.now()) {
   const sourceDone = (t, note) => { undismiss(t); t.doneBy = "source"; t.doneNote = note; delete t.unseen; delete t.catchUp; t.rev = ++work.last; }; // a dismissed row its source closed: quietly an ordinary source-done row
   if (!b || typeof b !== "object" || Array.isArray(b)) throw fail(400, "a sync is {source, repos, rows}");
   const source = String(b.source || "");
-  if (source !== "issue" && source !== "plan" && source !== "ci") throw fail(400, "source is issue, plan or ci");
-  if (!Array.isArray(b.repos) || !b.repos.length) throw fail(400, "repos is the list of repos this sync covers");
+  if (source !== "issue" && source !== "plan" && source !== "ci" && source !== "review") throw fail(400, "source is issue, plan, ci or review");
+  // review (story #178): every sync covers the whole source (his open changes' comments); `repos` names the rows' repos
+  // and may be empty (nothing open: every open review row is ticked)
+  const whole = source === "review";
+  if (!Array.isArray(b.repos) || (!b.repos.length && !whole)) throw fail(400, "repos is the list of repos this sync covers");
   if (b.repos.length > TODO_SYNC_REPOS_MAX) throw fail(400, "at most " + TODO_SYNC_REPOS_MAX + " repos in one sync");
   const repoOk = r => typeof r === "string" && FROM_RX.repo.test(r) && !dotted(r);
   for (const r of b.repos) if (!repoOk(r)) throw fail(400, "bad repo " + JSON.stringify(String(r).slice(0, 80)));
   const repos = new Set(b.repos);
   if (!Array.isArray(b.rows)) throw fail(400, "rows is a list");
-  if (b.rows.length > TODO_SYNC_ROWS_MAX) throw fail(400, "at most " + TODO_SYNC_ROWS_MAX + " rows in one sync");
+  if (b.rows.length > (whole ? TODO_REVIEW_OPEN_MAX : TODO_SYNC_ROWS_MAX)) throw fail(400, "at most " + (whole ? TODO_REVIEW_OPEN_MAX : TODO_SYNC_ROWS_MAX) + " rows in one " + source + " sync");
   const rows = [], seen = new Set();
   b.rows.forEach((r, k) => {
     const where = "row " + (k + 1) + (r && r.ext ? " (" + String(r.ext).slice(0, 80) + ")" : "") + ": ";
@@ -1691,11 +1706,14 @@ export function todosSync(box, b, now = Date.now()) {
     const detail = r.detail == null ? "" : String(r.detail).replace(/\r\n?/g, "\n").replace(/^\n+|\s+$/g, "");
     if (detail) out.detail = clip(detail, TODO_SYNC_DETAIL_MAX);
     if (r.event != null && r.event !== "") { const e = String(r.event).replace(/[\u0000-\u001f\u007f]/g, " ").trim(); if (e) out.event = clip(e, 120); }
+    if (r.change != null && r.change !== "") { const c = String(r.change); if (!whole || !FROM_RX.change.test(c) || dotted(c)) throw fail(400, where + "change is a review row's Changes row id"); out.change = c; }
+    if (whole && !out.url) throw fail(400, where + "a review row needs the comment's link");
     out.kind = (source === "ci" && r.ext !== "ci:github:billing") || (source === "plan" && /\(for claude\)/i.test(title)) ? "for-claude" : "for-you";
     rows.push(out);
   });
   const work = structuredClone(box), res = {added: [], updated: [], done: [], reopened: []};
-  const note = source === "issue" ? "closed in its issue" : source === "ci" ? "green again, or its branch is gone" : "ticked or gone in its plan";
+  const note = source === "issue" ? "closed in its issue" : source === "ci" ? "green again, or its branch is gone" : source === "review" ? "Closed on its forge (answered, resolved, or its change ended)" : "ticked or gone in its plan";
+  const covered = t => whole || repos.has(t.repo);
   const byExt = new Map(work.todos.filter(t => t.ext).map(t => [t.ext, t]));
   for (const r of rows) {
     let t = byExt.get(r.ext);
@@ -1703,7 +1721,7 @@ export function todosSync(box, b, now = Date.now()) {
       if (r.done) continue;
       if (openCount(work) >= TODOS_OPEN_MAX) throw fail(409, "already " + TODOS_OPEN_MAX + " open to-dos; " + r.ext + " has no room");
       t = {id: ++work.next, title: r.title, kind: r.kind, created: now, done: false, source, ext: r.ext, repo: r.repo};
-      for (const k of ["url", "path", "line", "detail", "event"]) if (r[k] != null) t[k] = r[k];
+      for (const k of ["url", "path", "line", "detail", "event", "change"]) if (r[k] != null) t[k] = r[k];
       t.rev = ++work.last;
       work.todos.push(t);
       byExt.set(r.ext, t);
@@ -1711,7 +1729,7 @@ export function todosSync(box, b, now = Date.now()) {
       continue;
     }
     let moved = false;
-    for (const k of ["title", "kind", "repo", "url", "path", "line", "detail", "event"]) {
+    for (const k of ["title", "kind", "repo", "url", "path", "line", "detail", "event", "change"]) {
       if (r[k] == null) { if (k !== "title" && k !== "kind" && k !== "repo" && t[k] != null) { delete t[k]; moved = true; } continue; }
       if (t[k] !== r[k]) { t[k] = r[k]; moved = true; }
     }
@@ -1726,8 +1744,8 @@ export function todosSync(box, b, now = Date.now()) {
     if (moved) { t.rev = ++work.last; if (!res.reopened.includes(t.id)) res.updated.push(t.id); }
   }
   for (const t of [...work.todos]) {
-    if (t.done && t.dismissedAt && t.source === source && repos.has(t.repo) && !seen.has(t.ext)) { sourceDone(t, note); res.done.push(t.id); continue; }
-    if (t.done || t.source !== source || !repos.has(t.repo) || seen.has(t.ext)) continue;
+    if (t.done && t.dismissedAt && t.source === source && covered(t) && !seen.has(t.ext)) { sourceDone(t, note); res.done.push(t.id); continue; }
+    if (t.done || t.source !== source || !covered(t) || seen.has(t.ext)) continue;
     if (!work.todos.includes(t)) continue;
     todoTick(work, t, now, {doneBy: "source", doneNote: note});
     res.done.push(t.id);

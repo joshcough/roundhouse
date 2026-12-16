@@ -21,6 +21,8 @@ module Component.WatchersSettings
   , watcherNameOn
   , codeHostNoteText
   , hostLogin
+  , glabWords
+  , glabShort
   ) where
 
 import Prelude
@@ -92,6 +94,23 @@ watcherNameOn host id = case host, id of
 
 -- | The bridge's code host's sign-in line: {label, cli, line} (Nothing: the bridge sent none). An older bridge (no host)
 -- | is a GitHub one.
+-- | To-do #1069: a GitLab sign-in that failed, in the bridge's own words (the host it asked and glab's first line) and
+-- | what to do next. An older bridge's line has no `why`: the old words, with its reason.
+glabWords :: GhLine -> String
+glabWords g = case g.why of
+  Nothing -> "GitLab is not signed in on the Mac (" <> err <> "). In a terminal there, run: glab auth login"
+  Just _ -> err <> "." <> (if null g.fix then "" else " In a terminal on the Mac, run: " <> joinWith ", then " g.fix <> ".") <> maybe "" (\s -> " glab said: " <> s) g.said
+  where
+  err = maybe "glab is not signed in" identity g.error
+
+-- | The same, short, for a watcher row that needs it.
+glabShort :: GhLine -> String
+glabShort g = case g.why of
+  Just "missing" -> "glab was not found on the Mac"
+  Just "pick" -> "No GitLab host chosen"
+  Just "failed" -> "glab could not reach GitLab"
+  _ -> "GitLab is not signed in on the Mac"
+
 hostLogin :: WatchersPage -> { id :: String, label :: String, cli :: String, line :: Maybe GhLine }
 hostLogin p = case maybe "github" _.id p.host of
   "gitlab" -> { id: "gitlab", label: "GitLab", cli: "glab", line: p.glab }
@@ -129,7 +148,7 @@ entries p = catMaybes
   where
   entry id on setup = { id, name: watcherNameOn (hostLogin p).id id, on, watcher: find (\w -> w.id == id) p.watchers, setup: if on then setup else Nothing, host: (hostLogin p).label, cli: (hostLogin p).cli }
   ghMissing = let h = hostLogin p in case h.line of
-    Just g | g.login == Nothing -> Just (h.label <> " is not signed in on the Mac")
+    Just g | g.login == Nothing -> Just (if h.id == "gitlab" then glabShort g else h.label <> " is not signed in on the Mac")
     _ -> Nothing
 
 rowState :: Entry -> RowState
@@ -365,6 +384,7 @@ watchersBody page err open draft now = case page of
   -- where on this page the missing thing is set
   fixHint :: Entry -> String
   fixHint e
+    | e.cli == "glab" && isJust e.setup && e.id /= "issues" = "See Code host under General"
     | e.setup == Just (e.host <> " is not signed in on the Mac") = "In a terminal there, run: " <> e.cli <> " auth login"
     | otherwise = case e.id of
         "issues" -> "See \"Set on the Mac\" below"
@@ -385,7 +405,8 @@ watchersBody page err open draft now = case page of
 
   ghFact :: WatchersPage -> String -> Array (HH.HTML w Action)
   ghFact p tid = let h = hostLogin p in case h.line of
-    Just g | Just l <- g.login -> [ fact tid ("Signed in to " <> h.label <> " as " <> l <> ".") ]
+    Just g | Just l <- g.login -> [ fact tid ("Signed in to " <> h.label <> maybe "" (" at " <> _) g.host <> " as " <> l <> ".") ]
+    Just g | h.id == "gitlab" -> [ HH.p [ cls [ "settings-warn" ], testId tid ] [ HH.text (glabWords g <> (if g.why == Just "pick" then " Choose it under Code host in General." else "")) ] ]
     Just g -> [ HH.p [ cls [ "settings-warn" ], testId tid ] [ HH.text (h.label <> " is not signed in on the Mac (" <> maybe (h.cli <> " is not signed in") identity g.error <> "). In a terminal there, run: " <> h.cli <> " auth login") ] ]
     Nothing -> []
 

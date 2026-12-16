@@ -17,16 +17,19 @@ module Component.JiraHelpers
   , StatusGroup
   , statusGroups
   , safeLink
-  , JiraTab
-  , jiraTab
+  , Issue
+  , issues
+  , JiraGroups
+  , jiraGroups
+  , issueTone
+  , sampleLists
   ) where
 
 import Prelude
 
 import Bridge.Types.Jira (JiraList, JiraPage, JiraRow)
-import Component.BoardHelpers (Pane(..))
 import Component.Lanes (Lane(..), lanes)
-import Data.Array (elem, filter, head, length, nub, sortBy)
+import Data.Array (any, elem, filter, foldl, head, length, nub, sortBy)
 import Data.Maybe (Maybe(..), fromMaybe)
 import Data.String (Pattern(..), contains, toLower)
 import Data.String.CodeUnits as SCU
@@ -49,9 +52,10 @@ noJira = { configured: false, loaded: false, last: 0, checkedAt: Nothing, host: 
 jiraAvailable :: JiraState -> Boolean
 jiraAvailable j = j.configured
 
--- | The lanes this bridge has: the four, Plan (always: with no stories it says what to set up), Jira when it has Jira.
+-- | The lanes this bridge has: the four, Plan (always: with no stories it says what to set up) and Jira (always, story
+-- | #177: a sample until Jira is connected).
 availableLanes :: JiraState -> Array Lane
-availableLanes j = lanes <> [ LPlan ] <> (if jiraAvailable j then [ LJira ] else [])
+availableLanes _ = lanes <> [ LPlan, LJira ]
 
 -- | A poll round asks for Jira every round while the bridge has it (cheap: ?since), else every 5 minutes.
 jiraDue :: JiraState -> Number -> Boolean
@@ -122,14 +126,49 @@ safeLink = case _ of
   Just u | SCU.take 8 u == "https://" || SCU.take 7 u == "http://" -> Just u
   _ -> Nothing
 
--- | The tab after a Jira answer. A #/jira asked for before the bridge had Jira (pending) is selected once it has; a
--- | bridge that answered without Jira ends the wait. The tab on Jira while the bridge has none goes to the first lane
--- | on screen (and the hash with it). select: bring the Jira lane on screen as its chip does.
-type JiraTab = { tab :: Pane, pending :: Boolean, select :: Boolean }
+-- ---- story #177 AC4: the Jira lane in the Plan lane's shape (Component.PlanList)
 
-jiraTab :: { available :: Boolean, loaded :: Boolean, pending :: Boolean, tab :: Pane, first :: Pane } -> JiraTab
-jiraTab x
-  | x.available && x.pending = { tab: Jira, pending: false, select: true }
-  | x.available = { tab: x.tab, pending: false, select: false }
-  | x.tab == Jira = { tab: x.first, pending: x.pending && not x.loaded, select: false }
-  | otherwise = { tab: x.tab, pending: x.pending && not x.loaded, select: false }
+-- | One issue on the lane: its row and every list it is in (an issue in two lists is drawn once, the first list's row).
+type Issue = { row :: JiraRow, lists :: Array String }
+
+issues :: Array JiraList -> Array Issue
+issues ls = foldl add [] ls
+  where
+  add acc l = foldl (\a r -> if any (\i -> i.row.key == r.key) a then map (\i -> if i.row.key == r.key && not (elem l.name i.lists) then i { lists = i.lists <> [ l.name ] } else i) a else a <> [ { row: r, lists: [ l.name ] } ]) acc l.rows
+
+-- | The Plan lane's groups by Jira's status category, each in the lists' order (the JQL's: Jira's ranking): Up next (To
+-- | Do and an unknown category), In progress, Done.
+type JiraGroups = { upNext :: Array Issue, inProgress :: Array Issue, done :: Array Issue }
+
+jiraGroups :: Array Issue -> JiraGroups
+jiraGroups xs =
+  { upNext: filter (\i -> i.row.cat /= "indeterminate" && i.row.cat /= "done") xs
+  , inProgress: filter (\i -> i.row.cat == "indeterminate") xs
+  , done: filter (\i -> i.row.cat == "done") xs
+  }
+
+-- | The state word of an issue: its status, toned by its category (the colour never stands alone).
+issueTone :: String -> String
+issueTone = case _ of
+  "new" -> "ok"
+  "indeterminate" -> "running"
+  "done" -> "done"
+  _ -> "off"
+
+-- | What is shown while Jira is not connected: made-up issues (no url, so nothing links out).
+sampleLists :: Array JiraList
+sampleLists =
+  [ { name: "Sample", jql: "", group: false, total: Nothing, more: false, error: Nothing, at: Nothing
+    , rows:
+        [ r "DEMO-12" "Checkout shows the delivery date before payment" "In Progress" "indeterminate" (Just "Sam Rivera") "Story"
+        , r "DEMO-15" "Search keeps the last filters after a restart" "In Review" "indeterminate" (Just "Ana Kim") "Story"
+        , r "DEMO-18" "Export the order list as a spreadsheet" "To Do" "new" Nothing "Story"
+        , r "DEMO-21" "The receipt email lists every item's tax" "To Do" "new" (Just "Sam Rivera") "Task"
+        , r "DEMO-23" "Login fails when the password has a space at the end" "To Do" "new" Nothing "Bug"
+        , r "DEMO-9" "A saved cart survives signing out" "Done" "done" (Just "Ana Kim") "Story"
+        , r "DEMO-7" "Prices show in the shopper's currency" "Done" "done" (Just "Lee Chen") "Story"
+        ]
+    }
+  ]
+  where
+  r key summary status cat assignee kind = { key, summary, status, cat, assignee, kind: Just kind, url: Nothing }

@@ -1,15 +1,15 @@
 {
  "configured": true,
- "last": "1797378557.1si1utn",
- "checkedAt": 1797378556617,
+ "last": "1797391762.1aaetxr",
+ "checkedAt": 1797391761384,
  "repos": [
   {
    "repo": "acme/app",
-   "at": 1797378556617
+   "at": 1797391761384
   },
   {
    "repo": "acme/tools",
-   "at": 1797378556617
+   "at": 1797391761384
   },
   {
    "repo": "acme/site",
@@ -126,7 +126,11 @@
      "kind": "agent",
      "id": "w1",
      "label": "Piano store build",
-     "state": "running"
+     "state": "running",
+     "repo": "shop-api",
+     "branch": "rate-limit",
+     "worktree": "/Users/me/work/wt/shop-api-rate-limit",
+     "change": "shop-api!41"
     }
    ],
    "state": "doing"

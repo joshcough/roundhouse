@@ -134,9 +134,10 @@ type Layout =
 defaultLayout :: Layout
 defaultLayout = { order: lanes, hidden: [], widths: M.empty, last: Nothing, graph: [] }
 
--- | #2026: the lanes that have a graph mode: To do (the to-do graph) and MRs (the stack graph). Agents is flat: none.
+-- | #2026: the lanes that have a graph mode: To do (the to-do graph), MRs (the stack graph) and Plan (story #177: what
+-- | blocks what). Agents is flat: none.
 graphLanes :: Array Lane
-graphLanes = [ LTodos, LMrs ]
+graphLanes = [ LTodos, LMrs, LPlan ]
 
 graphOn :: Lane -> Layout -> Boolean
 graphOn lane l = elem lane l.graph
@@ -330,7 +331,7 @@ decode text = fromMaybe defaultLayout do
     last = case find (\x -> flag x "last") extras of
       Just x -> Just x
       Nothing -> O.lookup "last" o >>= toString >>= parseLane >>= \x -> if elem x extras then Nothing else Just x
-    graph = filter (\x -> elem x graphLanes) (canon (names "graph"))
+    graph = filter (\x -> elem x graphLanes) (canon (mapMaybe (\x -> toString x >>= parseLane) (fromMaybe [] (O.lookup "graph" o >>= toArray)))) -- not `core`: Plan has a graph
   pure { order, hidden, widths: widthsM, last, graph }
 
 -- | A browser that has no `board.lanes` yet: Chat hidden unless the old `board.chat` was "1" (Q8).

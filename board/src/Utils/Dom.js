@@ -107,3 +107,9 @@ export const scrollTopOf = slug => () => {
   const el = document.querySelector(".pane.p-" + slug);
   if (el) el.scrollTop = 0;
 };
+
+// Story #177: the lane bar scrolls sideways on a narrow screen; the selected tab is brought into sight after the next
+// render (a route at start runs before the bar is drawn).
+export const revealTab = id => () => {
+  setTimeout(() => { const el = document.getElementById(id); if (el && el.scrollIntoView) el.scrollIntoView({block: "nearest", inline: "nearest"}); }, 60);
+};

@@ -34,14 +34,13 @@ Injected at session start by `tools/bridge-hook.mjs`. Every app on the bridge ta
   - `[re change shop-api!41 "…"]`: an MRs row (`--change-list`).
 - `REACTION #n [app] ❤️ on note #k: "..."` (#1814): ❤️/👍 go ahead, 👎 don't, ‼️ important, ❓ explain more simply; `un-reacted` takes it back. `--read <n>` it; `--say` only to ❓ and 👎. `❓ on job|agent <id>`: explain that Work row.
 - `WORK CHECK job|agent <id> "<label>": <why> (started by <who>)`: a stuck row. Job yours or your agent's: stop it; agent: look first, stop only if truly stuck; another session's: `--say` him whose.
-- `MERGE QUEUE: merged <repo>#n ...`: merged on green. No reply; remove its worktree.
 
 ## Rules that hold in every repo
 
 - One brain writes code: this session and its subagents. Bridge-started sessions are read-only.
 - Plan, Fable reviews it, Sonnet builds in a paired worktree, Fable reviews the code. One-button changes: fast path, targeted tests.
 - Short turns: builds, tests, installs, CI waits run in the background or a subagent (a hook refuses slow ones in your foreground) so the watcher can wake you.
-- No model waits on CI: workers push, open the PR, `--merge-queue <PR URL> --worktree <path>`, report "merge queued", stop; red becomes a for-claude to-do. Workers wait warm (<4 min steps): `tools/warm-wait.mjs`, `--wait-agent <id> --max 240`.
+- No model waits on CI: workers push, open the PR, `--merge-queue <PR URL> --worktree <path>`, stop; red becomes a for-claude to-do. Workers wait in <4 min steps (`tools/warm-wait.mjs`, `--wait-agent`).
 - Targeted tests only: `tools/test.sh one <Target/Class>`; full/quick runs are nightly (refused 07:00-23:00); never a bare `xcodebuild test`.
 - Never AskUserQuestion (refused): pick a default, build it, list the picks; he vetoes later.
 - `--release` installs need `--user-asked <n>` (his row). Installs go to the dev app; never rebuild one he is mid-task in.

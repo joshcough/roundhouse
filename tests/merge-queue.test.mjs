@@ -1,6 +1,6 @@
 // tests/merge-queue.test.mjs — the merge queue and the warm waits (to-do #1042). A worker pushes, opens its PR, queues it
 // and stops; the bridge's "merge" watcher (tools/merge-queue.mjs) squash-merges on green, files a For Claude row on red,
-// holds drafts and wip / do-not-merge labels, keeps a UI job open until its reviewer signs off (Josh #1142), and a repo
+// holds drafts and wip / do-not-merge labels, keeps a UI job open until its reviewer signs off (msg #1142), and a repo
 // whose merges are by hand is never queued. The sub-agent guard (tools/slow-command.mjs subagentWait) and
 // tools/warm-wait.mjs keep a waiting worker's 5-minute cache warm. Last: one real throwaway bridge with a fake gh.
 import test from "node:test";
@@ -55,7 +55,7 @@ test("a repo whose merges are by hand is never queued (CLAUDE.md line or .roundh
   assert.equal(repoMergeRule(d), "");
   writeFileSync(path.join(d, "CLAUDE.md"), "# Notes\n- A rejected push = pull --no-rebase, merge, push.\n");
   assert.equal(repoMergeRule(d), "", "merge talk is not a rule");
-  writeFileSync(path.join(d, "CLAUDE.md"), "# Notes\n- Merges are by hand: Josh reviews each PR.\n");
+  writeFileSync(path.join(d, "CLAUDE.md"), "# Notes\n- Merges are by hand: the owner reviews each PR.\n");
   assert.match(repoMergeRule(d), /CLAUDE\.md says: "Merges are by hand/);
   assert.throws(() => queueAdd({entries: []}, {pr: "o/r#7", worktree: d}), e => e.code === 409 && /by hand/.test(e.message));
   const d2 = tempDir(t, "rh-mq-");
@@ -125,7 +125,7 @@ test("the pass: drafts and wip / do-not-merge labels are held; pending waits; no
   assert.deepEqual(checksState([{bucket: "cancel", name: "x"}]).state, "fail");
 });
 
-test("a UI job (Josh #1142): green but not signed off stays open with 'Reviewer did not sign off: <leftovers>'; signed off (or labelled) merges", () => {
+test("a UI job (msg #1142): green but not signed off stays open with 'Reviewer did not sign off: <leftovers>'; signed off (or labelled) merges", () => {
   const prs = {"o/r#7": {view: view(), checks: GREEN}};
   const {gh, calls} = fakeGh(prs);
   const es = [entry({ui: true})];
@@ -237,7 +237,7 @@ test("bridge: a fake worker queues PRs; the merge queue merges the green one (on
   assert.equal(q.status, 0, q.stderr); assert.match(q.stdout, /^merge queued: o\/r#1\..*Report "merge queued" and stop/);
   assert.equal(cli("--merge-queue", "o/r#2", "--worktree", wt, "--branch", "b2").status, 0);
   assert.equal(cli("--merge-queue", "o/r#3", "--ui-review").status, 0);
-  const manual = tempDir(t, "rh-mqm-"); writeFileSync(path.join(manual, "CLAUDE.md"), "- No auto-merge here: Josh merges.\n");
+  const manual = tempDir(t, "rh-mqm-"); writeFileSync(path.join(manual, "CLAUDE.md"), "- No auto-merge here: the owner merges.\n");
   q = cli("--merge-queue", "o/r#4", "--worktree", manual);
   assert.equal(q.status, 3); assert.match(q.stderr, /by hand/);
 

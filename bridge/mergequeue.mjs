@@ -64,7 +64,7 @@ export function repoMergeRule(dir) {
   return l ? `its CLAUDE.md says: "${one(l.replace(/^[\s>*-]+/, ""), 140)}"` : "";
 }
 
-// A UI job (Josh #1142): the agent's brief holds the UI reviewer line (tools/ui-brief.mjs DEFAULT_REVIEWER, or the
+// A UI job (to-do #1042, msg #1142): the agent's brief holds the UI reviewer line (tools/ui-brief.mjs DEFAULT_REVIEWER, or the
 // profile's own), so its PR merges only with the reviewer's sign-off.
 export const briefHasUiReview = (brief, reviewer = "UI review:") => typeof brief === "string" && !!reviewer && brief.includes(reviewer);
 

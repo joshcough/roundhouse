@@ -1326,23 +1326,24 @@ test("one AI busy: a work request while busy queues for the AI (router says NEED
   assert.deepEqual(r.msgs.map(m => [m.id, m.quick || false]), [[1, false]]);
 });
 
+// The AI's state after its last hook, read once it changes (to-do #902): the windows used to be 300 ms of grace inside a
+// 400 ms busy window, read after fixed sleeps, and a loaded CI runner slept past both ('offline' where 'deaf' was due).
+// Now the "deaf, heard recently" stretch is 1.8 s wide and each read waits on the state leaving the one before.
+const stateAfter = (b, from) => waitFor(async () => { const s = await b.get("/v1/status"); return s.aiState !== from ? s : null; });
+
 test("one AI states (#1753): busy ends 90 s after a Stop and after the hook window; then a live pid is deaf (not busy for ever), no pid is offline; a dead pid is offline", async t => {
-  const b = await oneAiBridge(t, [], {BRIDGE_BUSY_MS: "400", BRIDGE_STOP_GRACE_MS: "300"});
+  const b = await oneAiBridge(t, [], {BRIDGE_BUSY_MS: "2000", BRIDGE_STOP_GRACE_MS: "200"});
   await regAI(b, "sess-1");
-  await beat(b, "sess-1", "Stop");
-  assert.equal((await b.get("/v1/status")).aiState, "busy", "just after a Stop: the watcher is about to be restarted");
-  await sleep(350);
-  assert.equal((await b.get("/v1/status")).aiState, "deaf", "a Stop past its grace, heard recently, no ear: not listening");
+  assert.equal((await beat(b, "sess-1", "Stop")).aiState, "busy", "just after a Stop: the watcher is about to be restarted");
+  assert.equal((await stateAfter(b, "busy")).aiState, "deaf", "a Stop past its grace, heard recently, no ear: not listening");
   assert.equal((await beat(b, "sess-1", "UserPromptSubmit")).aiState, "busy");
-  await sleep(500);
-  assert.equal((await b.get("/v1/status")).aiState, "offline", "no hook for longer than the window and no pid to check");
+  assert.equal((await stateAfter(b, "busy")).aiState, "offline", "no hook for longer than the window and no pid to check");
   assert.equal((await beat(b, "sess-1", "PreToolUse", process.pid)).aiState, "busy", "live pid");
-  await sleep(500);
-  const st = await b.get("/v1/status");
+  const st = await stateAfter(b, "busy");
   assert.deepEqual([st.aiState, st.aiLive], ["deaf", false], "a live pid with no hook for the whole window is deaf, and old apps see it as not live");
   assert.equal((await beat(b, "sess-1", "PreToolUse", process.pid)).aiState, "busy");
-  await fetch(b.B + "/v1/ai-session/heartbeat", {method: "POST", headers: b.H, body: JSON.stringify({session: "sess-1", event: "Stop", pid: process.pid})});
-  await sleep(350);
+  assert.equal((await beat(b, "sess-1", "Stop", process.pid)).aiState, "busy", "a Stop: busy for its grace");
+  assert.equal((await stateAfter(b, "busy")).aiState, "deaf", "the Stop's grace is over");
   assert.equal((await fetch(b.B + "/v1/ai-session/heartbeat", {method: "POST", headers: b.H, body: JSON.stringify({session: "sess-1", event: "PreToolUse", pid: process.pid, agent: true})}).then(r => r.json())).aiState, "deaf", "a subagent's hook proves the process, not the main thread: still deaf");
   const da = await b.post("/v1/terminal", {text: "anyone?", app: "guitar"});
   assert.deepEqual([da.live, da.aiState], [false, "deaf"]);
@@ -1355,17 +1356,17 @@ test("one AI states (#1753): busy ends 90 s after a Stop and after the hook wind
   assert.match(a.ack, /^Claude isn't running on the Mac/);
 });
 
-test("one AI (#1753 review): a deaf session blocks a new registration only while it was heard from in the last 15 min (here 400 ms)", async t => {
-  const b = await oneAiBridge(t, [], {BRIDGE_BUSY_MS: "400", BRIDGE_STOP_GRACE_MS: "100"});
+test("one AI (#1753 review): a deaf session blocks a new registration only while it was heard from in the last 15 min (here 2 s)", async t => {
+  const b = await oneAiBridge(t, [], {BRIDGE_BUSY_MS: "2000", BRIDGE_STOP_GRACE_MS: "100"});
   await regAI(b, "sess-1");
-  await beat(b, "sess-1", "Stop", process.pid);
-  await sleep(200);
-  assert.equal((await b.get("/v1/status")).aiState, "deaf");
+  const heard = Date.now();
+  assert.equal((await beat(b, "sess-1", "Stop", process.pid)).aiState, "busy");
+  assert.equal((await stateAfter(b, "busy")).aiState, "deaf");
   const reg = s => fetch(b.B + "/v1/ai-session", {method: "POST", headers: b.H, body: JSON.stringify({session: s, terminal: "tab-other", pid: process.pid})});
-  assert.equal((await reg("sess-2")).status, 409, "heard 200 ms ago: still the AI");
-  await sleep(400);
+  assert.equal((await reg("sess-2")).status, 409, "heard moments ago: still the AI");
   assert.equal((await b.get("/v1/status")).aiState, "deaf", "the pid is alive");
-  assert.equal((await reg("sess-2")).status, 200, "deaf and silent for the whole window: a new session may take over");
+  assert.ok(await waitFor(async () => (await reg("sess-2")).status === 200), "deaf and silent for the whole window: a new session may take over");
+  assert.ok(Date.now() - heard >= 2000, "not before the window is over");
 });
 
 // The helper answers only when the test lets it (gate/go), so only the cap can release the row, and its answer comes

@@ -1,0 +1,2 @@
+- A finished story is the one place to read what was done (story #173): `stories pr-check` fails a pull request's `stories / gate` check while a story it closes has a criterion not ticked with proof; closing a story posts one summary comment (what changed, each criterion's proof, PRs and commits, screenshots, what was not done); `stories backfill` finds closed stories without one. The stories workflow (`.github/workflows/stories.yml`) is reusable from another repo.
+- A PR on a story now opens with `Part of #n` and says `Closes #n` once `stories check` passes.

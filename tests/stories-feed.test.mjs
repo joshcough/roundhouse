@@ -483,8 +483,8 @@ test("bridge (to-do 906): the stories CLI's own comments (tick, untick, criteria
   f.set(s => { s.issues[0].comments.push(comment(701, "Done, see the PR.\n\n" + F.CLAUDE_MARK, {at: new Date(Date.now() + 5000).toISOString()}), comment(702, "(Claude) An old answer.", {at: new Date(Date.now() + 5000).toISOString()}), comment(703, "Is this really done?", {at: new Date(Date.now() + 6000).toISOString()})); });
   const two = f.issue("o/a", 2);
   assert.equal(two.state, "CLOSED");
-  assert.equal(two.comments.filter(c => c.body.includes(F.CLAUDE_MARK)).length, 7, "every comment the CLI wrote carries the marker");
-  assert.equal(f.issue("o/a", 3).comments.filter(c => c.body.includes(F.CLAUDE_MARK)).length, 2);
+  assert.equal(two.comments.filter(c => c.body.includes(F.CLAUDE_MARK)).length, 8, "every comment the CLI wrote carries the marker (the close's summary too, story #173)");
+  assert.equal(f.issue("o/a", 3).comments.filter(c => c.body.includes(F.CLAUDE_MARK)).length, 3);
   await B.runPass();
   assert.deepEqual(B.msgs().map(m => m.text), ["[re story o/a#2] Is this really done?"], "only the owner's own words are a message");
 });

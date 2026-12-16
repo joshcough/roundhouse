@@ -12,7 +12,13 @@
 //   loseWrites: n           the next n body writes are answered but not kept
 //   pageSize: n             issues per page of a list (default 100)
 //   pinFails: true
-//   refuseComments: true    a new comment is refused (502)}
+//   refuseComments: true    a new comment is refused (502)
+//   pulls: [{repo, number, body, state, baseRefName, closes: ["o/r#2"], headRefOid}]   pull requests (StoryPrCheck)
+//   runs: [{id, workflow, head_sha, event}]   workflow runs (GET .../actions/workflows/<file>/runs, POST .../runs/<id>/rerun)
+//   refuseRerun: true       a re-run is refused (403)}
+// StoryRecord answers an issue with its comments, `prs` as its closing pull requests and `mentions` as its cross-references
+// (each [{number, url, title, state, merged, body, authorAssociation, headRefOid, mergeCommit, commits, repository}]).
+// PATCH repos/<o>/<r>/issues/comments/<id> edits a comment.
 // The poll's list (StoriesFeed) also carries each issue's comments (a comment with an `id` gets a databaseId, a url and an
 // author) and `mentions`: the pull requests that mention the issue ([{number, url, state, headRefName, authorAssociation, body}]).
 // seedState() builds a state from tests/fixtures/stories-seed.json.
@@ -85,6 +91,19 @@ function main(argv) {
       const size = state.pageSize || 100, from = vars.after ? +vars.after : 0, page = all.slice(from, from + size);
       out({data: {repository: {...head, issues: {pageInfo: {hasNextPage: from + size < all.length, endCursor: String(from + size)}, nodes: page.map(i => node(i, name === "StoriesFeed" ? "feed" : false))}}}});
     }
+    if (name === "StoryPrCheck") {
+      const p = (state.pulls || []).find(x => key(x.repo, x.number) === key(repo, +vars.number));
+      if (!p) refuse(404, "Could not resolve to a PullRequest with the number of " + vars.number + ".");
+      const closes = (p.closes || []).map(r => { const [cr, n] = r.split("#"); return {number: +n, repository: {nameWithOwner: cr}}; });
+      out({data: {repository: {...head, defaultBranchRef: {name: "main"}, pullRequest: {number: p.number, url: `https://github.com/${repo}/pull/${p.number}`, body: p.body || "", state: p.state || "OPEN", baseRefName: p.baseRefName || "main", closingIssuesReferences: {nodes: closes}}}}});
+    }
+    if (name === "StoryRecord") {
+      const i = find(repo, +vars.number);
+      if (!i) refuse(404, "Could not resolve to an Issue with the number of " + vars.number + ".");
+      const n = node(i, true);
+      out({data: {repository: {...head, issue: {...n, comments: {nodes: i.comments.map(c => ({...c, databaseId: c.id || null, url: c.id ? `https://github.com/${i.repo}/issues/${i.number}#issuecomment-${c.id}` : "", author: {login: c.login || "owner"}}))},
+        closing: {nodes: i.prs}, timelineItems: {nodes: (i.mentions || []).map(source => ({source}))}}}}});
+    }
     if (name === "StoryOne") {
       const i = find(repo, +vars.number);
       if (!i) refuse(404, "Could not resolve to an Issue with the number of " + vars.number + ".");
@@ -112,6 +131,21 @@ function main(argv) {
     const i = issue(repo, number, {title: body.title, body: body.body, labels: body.labels || [], createdAt: now(), id: 500000 + state.issues.length});
     state.issues.push(i);
     out({number, id: i.id, node_id: "I_" + i.id, html_url: `https://github.com/${repo}/issues/${number}`});
+  }
+  if ((x = /^issues\/comments\/(\d+)$/.exec(rest)) && method === "PATCH") {
+    const c = state.issues.flatMap(i => i.comments).find(c => c.id === +x[1]);
+    if (!c) refuse(404, "Not Found");
+    c.body = body.body;
+    out({id: c.id});
+  }
+  if ((x = /^actions\/workflows\/([^/?]+)\/runs\?(.*)$/.exec(rest)) && method === "GET") {
+    const q = new URLSearchParams(x[2]);
+    const runs = (state.runs || []).filter(r => r.workflow === x[1] && (!q.get("head_sha") || r.head_sha === q.get("head_sha")) && (!q.get("event") || r.event === q.get("event"))).sort((a, b) => b.id - a.id);
+    out({total_count: runs.length, workflow_runs: runs.slice(0, +(q.get("per_page") || 30))});
+  }
+  if ((x = /^actions\/runs\/(\d+)\/rerun$/.exec(rest)) && method === "POST") {
+    if (state.refuseRerun) refuse(403, "Resource not accessible by integration");
+    out("");
   }
   if ((x = /^issues\/(\d+)(?:\/(.*))?$/.exec(rest))) {
     const i = find(repo, +x[1]), sub = x[2] || "";

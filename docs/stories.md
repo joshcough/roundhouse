@@ -105,9 +105,13 @@ A `<ref>` is `owner/repo#12`, the issue's URL, or `#12` when `--repo` is given o
 | `untick <ref> <id>` | Clears the box and adds `AC2 unticked` (`--reason <text>`); the older proof no longer counts. |
 | `check <ref>` | Exit 0 when every live criterion is ticked **with proof**; else exit 1 and the list. An open blocker is a warning here. `check <ref> --ready` answers "may work start": exit 1 while a blocker is open. |
 | `close <ref>` | Closes as completed; refuses while a criterion is open or ticked without proof. `--not-planned --reason <text>` closes a story that will not be done. `--comment <text>` posts a closing note first (refused, and nothing closed, when it names a private story from a public one). Either way it leaves the order. |
+| `pr-check <owner/repo#pr>` | The CI gate (below): exit 1 while a story the pull request closes has a criterion not ticked with proof. |
+| `summary <ref>` | Prints the story's finished record. `--post` (a closed story only) writes it as one comment, or edits the one already there. `--not-done <text>` adds a line. |
+| `backfill` | Closed stories (`--repo <owner/repo>`, else every configured repo) with no summary or with criteria not ticked with proof, and the pull requests that closed them. `--post` writes each one's summary. |
+| `recheck <ref> --workflow <file>` | Re-runs the newest `pull_request` run of that workflow for each open pull request that closes the story (the workflow's `recheck` job). `--wait <seconds>` (default 120): how long it waits for a run still going. |
 | `init --repo <owner/repo>` | Makes the `story` label and, in the order repo, the `story-order` label and the order issue, pinned. |
 
-`show`, `list`, `next` and `check` take `--json`. Exit codes: 0 done, 1 refused or failed (the reason on stderr), 2 a
+`show`, `list`, `next`, `check`, `pr-check`, `summary` and `backfill` take `--json`. Exit codes: 0 done, 1 refused or failed (the reason on stderr), 2 a
 command line the tool does not take.
 
 **Proof.** A tick alone is not proof: anyone with write access can click a box on the website. `check` and `close`
@@ -187,8 +191,63 @@ for one run, `--lock-wait <seconds>` (default 60) how long a write waits for ano
 - A pull request that finishes a story says `Closes #12` in its body. GitHub closes the story when it merges into the
   default branch.
 - One that covers only some criteria says `Part of #12`, and the story stays open.
-- Before the merge, tick the criteria it covers with proof; `check` is the gate.
+- Before the merge, tick the criteria it covers with proof; `check` is the gate, and in a repo with the stories
+  workflow GitHub runs it too (below). Open the PR with `Part of #12` and change it to `Closes #12` once `check`
+  passes: the check then runs once, green.
 - A pull request in a public repo never names a story in a private one.
+
+## The finished record
+
+The story, not the pull request, is where the finished record lives (story #173). Someone who opens a closed story
+reads it all there: each criterion ticked with its proof, and one summary comment.
+
+- **The summary** (`summary <ref>`): `## Summary`, then how it closed, **What changed** (each merged pull request that
+  closed it or says `Part of` it, with the first paragraph of its body), **Criteria** (each with its proof, or "Not
+  met"), **Pull requests and commits** (merge commit and up to 20 commits each), **Screenshots** (every image linked or
+  named in a proof, a pull request's body or a trusted comment on the story) and **Not done** (criteria not ticked with
+  proof, dropped ones are struck through, the "Not planned" reason, `--not-done` lines). Only trusted authors' pull
+  requests count. A public story never names a private repo: a private repo's pull request is left out, and a private
+  reference is blanked.
+- **One per story.** It ends with a hidden mark, `<!-- roundhouse:story-summary -->` (`SUMMARY_MARK`). A marked comment
+  from a trusted author or from `github-actions` is edited in place; anyone else's is ignored.
+- **When it is written.** `close` writes it just before it closes the issue. A merge that closes the story fires the
+  stories workflow's `summary` job, which edits that comment or writes the first one. `backfill --post` writes it for
+  stories that closed before this existed.
+
+### The stories workflow (GitHub)
+
+`.github/workflows/stories.yml` is a reusable workflow; this repo calls it from `.github/workflows/stories-gate.yml`.
+Its jobs, by the caller's event:
+
+- **gate** (`pull_request` opened, edited, pushed, reopened): `pr-check`. It reads which issues the pull request closes
+  from GitHub (`closingIssuesReferences`, which also has links made in the sidebar) and from its body's closing
+  keywords (`close`, `closes`, `closed`, `fix`, `fixes`, `fixed`, `resolve`, `resolves`, `resolved`; never `Part of`),
+  only when it goes into the default branch. Each that is a trusted story must pass `check`'s gate; a non-story, an
+  untrusted story or one the token cannot read is skipped (the last with a warning).
+- **recheck** (a trusted comment on a story, or a story edited): a tick or an untick writes a comment, so the gate of
+  each open pull request that closes the story is re-run (`recheck`). A refused re-run is a note, not a failure.
+- **summary** (a story closed): `summary <ref> --post`.
+
+Another repo turns it on with this file (`.github/workflows/stories-gate.yml`); the tools come from this repo's `main`
+(`with: {tools-ref: <ref>}` names another):
+
+```yaml
+name: stories
+on:
+  pull_request:
+    types: [opened, edited, synchronize, reopened]
+  issue_comment:
+    types: [created, edited, deleted]
+  issues:
+    types: [closed, edited]
+permissions: { contents: read, pull-requests: read, issues: write, actions: write }
+jobs:
+  stories:
+    uses: joshcough/roundhouse/.github/workflows/stories.yml@main
+```
+
+`issue_comment` and `issues` runs use the default branch's copy of the file, so a re-run and the summary start working
+once it is merged. The check is not a required one until the repo's branch rules say so.
 
 ## Workers start from a story
 
@@ -202,7 +261,7 @@ for one run, `--lock-wait <seconds>` (default 60) how long a write waits for ano
   and the ledger lets it block or be refuted, nothing lighter.
 - Once the loop's gate passes and the PR is open, `loop-ledger.mjs story-ticks --pr <url>` ticks each met criterion
   with the ledger's evidence and the commit. A criterion judged by hand with no artifact stays open and is named in the
-  report. A `Closes` PR whose story still fails `check` is changed to `Part of`.
+  report. The PR opens with `Part of`; it is changed to `Closes` only once `check` passes.
 - When the worker reports, the coordinator accepts done only when `check` passes (`Closes`) or the brief's criteria
   are ticked with proof (`Part of`). After the merge it confirms the story closed and names the stories it freed.
 

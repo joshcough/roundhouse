@@ -366,6 +366,8 @@ button.chip:hover { border-color: var(--accent); }
 .fix { margin-top: 6px; } /* #2006: "Fix it" on a change row, and its question in the row */
 .fix-ask { margin-top: 6px; padding: 8px 10px; border: 1px solid var(--grid); border-radius: 8px; display: flex; flex-wrap: wrap; gap: 6px; align-items: center; }
 .fix-ask > div { flex-basis: 100%; font-size: calc(12px * var(--ts, 1)); }
+.fix-ask .chip, .fix-ask .send { min-height: 36px; font-size: calc(14px * var(--ts, 1)); border-radius: 10px; padding: 0 14px; } /* story #151: the question's two answers match */
+@media (pointer: coarse) { .fix-ask .chip, .fix-ask .send { min-height: 44px; } } /* a finger: Cancel and Stop it on every running agent row of a phone */
 
 /* graph */
 .graph-wrap { overflow: auto; padding: 12px 0; }
@@ -861,6 +863,7 @@ svg.graph { zoom: var(--ts, 1); }
   .ts-big .notice-line { flex: 0 1 auto; max-width: 100%; }
 }
 .settings-section { padding: 0 0 16px; }
+.settings-section-display + .settings-section-dictation { margin-top: -16px; } /* to-do #883: two cards on General, 12px apart like the other tabs' cards */
 .settings-section h3 { margin: 0 0 8px; font-size: calc(15px * var(--ts, 1)); font-weight: 600; color: var(--text); } /* to-do #838: sentence case, text colour (gold is the brand's) */
 .settings-line { margin: 0 0 10px; }
 .settings-actions { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; }

@@ -5,6 +5,7 @@ import Prelude
 import Effect (Effect)
 import Test.AgentLinksSpec as AgentLinks
 import Test.WrongSpec as Wrong
+import Test.StopSpec as Stop
 import Test.PhoneSpec as Phone
 import Test.BridgeSettingsSpec as BridgeSettings
 import Test.ShellSpec as Shell
@@ -83,6 +84,7 @@ main = runSpecAndExitProcess [ consoleReporter ] do
   ShouldFix.spec
   AgentLinks.spec
   Wrong.spec
+  Stop.spec
   Phone.spec
   BridgeSettings.spec
   Shell.spec

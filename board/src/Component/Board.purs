@@ -16,7 +16,7 @@ import Control.Alt ((<|>))
 import Bridge.Api (ApiError(..), errorText, forgetToken)
 import Bridge.Native as Native
 import Bridge.NativeHelpers (attachMessage, cardsMessage, decodeAttachEvent, decodeNativeEvent, decodeRoadEvent, dictationMessage)
-import Data.Argonaut.Core (Json, fromArray, fromBoolean, fromObject, fromString)
+import Data.Argonaut.Core (Json, fromArray, fromBoolean, fromObject, fromString, toObject)
 import Foreign.Object as O
 import Bridge.MonadBridge (class MonadBridge, stopOrphan, watcherPost, addonPost, answerCard, decideCard, dismissTodo, passBackTodo, phoneForget, phonePair, bridgeSettingsSave, bridgeRestart, dropImageUrl, getImageUrl, getJson, reactNote, priorityTodo, reportWrong, stepTodo, sendMessage, sendReply, sendReplyTo, seenTodo, seenTodos, tickTodo, uploadShot)
 import Component.ShotHelpers (Shot, canSendWith, outgoing, ready, room, tooMany)
@@ -1526,10 +1526,11 @@ handleAction = case _ of
     s <- H.get
     when (s.stopAsk == Just id && not (elem id s.wrongSending)) do
       H.modify_ \st -> st { stopAsk = Nothing, wrongSending = st.wrongSending <> [ id ] }
-      r <- stopOrphan id
+      r <- stopOrphan id -- an orphaned job: the bridge ends it; an agent (story #151): the bridge asks the main session
       case r of
-        Right _ -> do
-          H.modify_ _ { wrongNote = Just { id, text: "Stopped." } }
+        Right j -> do
+          let asked = isJust (toObject j >>= O.lookup "queued")
+          H.modify_ _ { wrongNote = Just { id, text: if asked then "Asked Claude to stop it." else "Stopped." } }
           round [ PollAgents ]
         Left e -> do
           H.modify_ _ { wrongNote = Just { id, text: "Not stopped: " <> errorText e } }

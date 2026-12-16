@@ -41,6 +41,8 @@ export function seed(port) {
   } finally { rmSync(pics, {recursive: true, force: true}); }
   run("--agent-update", "w3", "--repo", "docs", "--branch", "docs-sweep", "--commits", "1a2b3c4d,5e6f7a8b");
   run("--agent-queued", "w4", "--label", "Tuner icons", "--model", "sonnet");
+  run("--agent-start", "w5", "--label", "Metronome sound pass", "--model", "sonnet", "--brief", "Swap the metronome clicks for the new samples."); // story #151: a paused agent (Stop works on it too)
+  run("--agent-paused", "w5");
   run("--change-upsert", "shop-api!41", "--title", "Rate limiter", "--state", "open", "--url", "https://git.example/shop-api/-/merge_requests/41", "--repo", "shop-api", "--ref", "!41", "--source", "rate-limit", "--target", "main", "--pipeline", "running", "--approvals", "1/2", "--comments", "2/5", "--agent", "w1");
   run("--change-upsert", "shop-api!42", "--title", "Rate limiter: config", "--state", "draft", "--repo", "shop-api", "--ref", "!42", "--source", "rate-limit-config", "--target", "rate-limit", "--parent", "shop-api!41", "--pipeline", "failed", "--conflicts", "yes");
   run("--change-upsert", "shop-api!43", "--title", "Rate limiter: docs", "--state", "open", "--repo", "shop-api", "--ref", "!43", "--source", "rate-limit-docs", "--target", "rate-limit-config", "--parent", "shop-api!42", "--pipeline", "passed"); // #2026: a third in the stack (the MR graph)

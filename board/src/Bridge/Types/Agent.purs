@@ -76,6 +76,11 @@ type Agent =
   -- | (a GitHub run, a PR's checks, another job), `on` names it ("GitHub run 4924… (o/r)"). The Work lane folds rows with
   -- | one key into one row ("3 waits on …").
   , wait :: Maybe { key :: String, on :: String }
+  -- | The taps the bridge takes on this row now (agents.mjs agentActions: "seen", "pause", "resume", "stop"); a client
+  -- | offers these and no others. [] from an older bridge.
+  , actions :: Array String
+  -- | An open or lapsed Pause/Resume/Stop request (story #151; agents.mjs agentRequest): the bridge's words for it.
+  , request :: Maybe { action :: String, lapsed :: Boolean, line :: String }
   }
 
 -- | One line of the thread between the main session and the agent (from "main" or "agent").
@@ -192,6 +197,8 @@ decodeAgent j = do
         pure { name, by, since }
     , steps: take 20 (mapMaybe (\x -> obj x >>= \st -> { text: _, done: fromMaybe false (bool st "done"), missed: fromMaybe false (bool st "missed") } <$> str st "text") (arr o "steps"))
     , wait: field o "wait" >>= obj >>= \w -> { key: _, on: _ } <$> str w "key" <*> pure (strOr "another job" w "on")
+    , actions: strs o "actions"
+    , request: field o "request" >>= obj >>= \r -> { action: _, lapsed: fromMaybe false (bool r "lapsed"), line: _ } <$> str r "action" <*> str r "line"
     }
 
 decodeMessage :: Json -> Maybe AgentMessage

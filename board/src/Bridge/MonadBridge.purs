@@ -141,7 +141,8 @@ reportWrong :: forall m. MonadBridge m => String -> m (Either ApiError Json)
 reportWrong id = postJson ("../v1/agents/" <> id <> "/wrong") (fromObject O.empty)
 
 -- | POST /v1/agents/<id>/wrong {stop: true} (to-do #832): Stop on a job the bridge flags orphaned. The bridge ends the
--- | job's processes and closes the row; no to-do is filed, and any other row is refused (409).
+-- | job's processes and closes the row; no to-do is filed. Story #151: on a running or paused agent row the bridge asks
+-- | the main session to stop it instead (answers {queued}); any other row is refused (409).
 stopOrphan :: forall m. MonadBridge m => String -> m (Either ApiError Json)
 stopOrphan id = postJson ("../v1/agents/" <> id <> "/wrong") (fromObject (O.fromFoldable [ Tuple "stop" (fromBoolean true) ]))
 

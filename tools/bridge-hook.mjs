@@ -74,7 +74,7 @@ import { resolveBridge, BridgeTargetError, configDir, LEGACY_HOSTPORT } from "./
 import { watchStart, withWatchStart, monitorCall } from "./watch-usage.mjs";
 import { slowForeground, SLOW_FG_TEXT } from "./slow-command.mjs";
 import { uiBriefRule, uiBriefMissing, uiBriefRefusal } from "./ui-brief.mjs";
-import { tokenGate, readRounds, noteReview, noteEdit } from "./token-gate.mjs";
+import { tokenGate, readRounds, noteReview, noteEdit, liveHelpers, withHelperLock, claimHelper } from "./token-gate.mjs";
 import { helperKind } from "./helper-kind.mjs";
 import { tokenSwitchValues } from "../bridge/token-switches.mjs";
 
@@ -449,7 +449,20 @@ const untickedBrief = prompt => typeof prompt === "string" && !prompt.includes("
 // off without it): refused the same way, and no row either.
 const UI_BRIEF = uiBriefRule(PROFILE.uiBrief);
 const spawnParent = ev => okId(String(ev.agent_id || "")) ? String(ev.agent_id) : "";
-const spawnGate = (ev, input) => tokenGate({switches: tokenSwitchValues(STATE), input, parent: spawnParent(ev), rounds: readRounds(STATE, spawnParent(ev))});
+// One decision per spawn, shared by the guard and the Agents row (agentEvent asks first): taken under the worker's lock, and
+// a spawn let through is claimed in the same step, so of two spawns in one message only one passes (one helper at a time).
+let spawnSeen = null;
+const spawnGate = (ev, input) => {
+  if (spawnSeen && spawnSeen.ev === ev) return spawnSeen.g;
+  const parent = spawnParent(ev), use = String(ev.tool_use_id || "");
+  const g = withHelperLock(STATE, parent, () => {
+    const r = tokenGate({switches: tokenSwitchValues(STATE), input, parent, rounds: readRounds(STATE, parent), live: liveHelpers(STATE, parent, {except: use})});
+    if (!r.deny && parent) claimHelper(STATE, parent, use);
+    return r;
+  });
+  spawnSeen = {ev, g};
+  return g;
+};
 // UI reviews off (token switch uiReview, story #194): the brief still names the style guide, but no reviewer line
 const uiMissing = input => { const m = uiBriefMissing(UI_BRIEF, input.prompt, input.subagent_type); if (!m || tokenSwitchValues(STATE).uiReview !== false) return m; return m.styleGuide ? {...m, reviewer: false} : null; };
 const TICK_LINE = cli => `Tick each step the moment you finish it: \`node ${path.isAbsolute(String(cli || "")) && !/\s/.test(cli) ? cli : "<absolute path>/roundhouse/tools/bridge.mjs"} --agent-step --self <n>\``;

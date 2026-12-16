@@ -379,6 +379,7 @@ import {projectsDirOf} from "./tokens.mjs";
 import {SETTINGS_FILE, SETTINGS_BODY_MAX, RESTART_EXIT, PRECEDENCE, readSettingsFile, writeSettingsFile, flagValues, resolveSettings, settingsChange, settingsView, supervisor} from "./settings.mjs";
 import {actorOf, allows, APP_KEY_HEADER, PAIR_DENY_MS, appKeysLoad, appKeysSave, appKeyMatches, appKeyIssue, validDevice, pairText} from "./actor.mjs";
 import {notifySetting, notifyChanges, agentNotice, cardNotice, runNotify, noticeUrl, notifierChoice, NOTIFY_CLICK_WARNING, NOTICES_MAX, MAC_NOTIFIES_PER_MIN} from "./notify.mjs";
+import {proofRefusal} from "./proof-note.mjs";
 import {todosLoad, todosSave, todosAdd, todosAct, parseStory, watcherRowsApply, todosView, todosText, todosSettle, todosGraph, todosNeedAgents, todosNeedChanges, todosRow, TODO_LOCAL_ACTIONS, todosWaitedChanges, todosReadable, TODO_NO_DETAIL_MSG, parseWaits, todoSplitDetail, todoRunOn, TODO_RUNON_MIN, TODO_PARTS_HINT, todosClosingChanges, closeText, todosSync, todosQuestionCards, todosNoteQuestions, todosQuestionsAnswered, todosQuestionsExpire, todosSweepResults, QUESTION_EXPIRES_MIN_MS, todosSeen, todoIsExternal, TODO_PRIORITIES, todosStart, todoStarted, todoFacts, todosForYouCount, waitsLine, parseNotBefore, notBeforeText, todosNoteImages, questionRefusal, questionNote, questionReopenable, todoTurn, todosLanesPass, todosIdleSettle, todoIdleLine, todosIdleRows, TODO_IDLE_SAY_MS, TODO_IDLE_HOLD_MS} from "./todos.mjs";
 import {parseAttention, CATCH_UP_REASONS, catchUpDigest} from "./catchup.mjs";
 import {resultHashes, handoffWho} from "../tools/report-result.mjs";
@@ -1008,7 +1009,7 @@ export function main(argv, profile) {
   const noteCmd = ["--say", "--done", "--agent-done"].includes(cmd);
   let closes = null;
   if (noteCmd) { try { closes = closesArg(argv); } catch (err) { console.error(err.message); process.exit(2); } }
-  if (cmd === "--say" || cmd === "--done") { const no = questionRefusal(P.pos.text); if (no) { console.error(no); process.exit(2); } } // to-do #242: the bridge would refuse it too (400); nothing is sent
+  if (cmd === "--say" || cmd === "--done") { const no = questionRefusal(P.pos.text) || proofRefusal(P.pos.text); if (no) { console.error(no); process.exit(2); } } // to-do #242: the bridge would refuse it too (400); to-do #997: a done-note names its proof (bridge/proof-note.mjs, the CLI only); nothing is sent
   const afterNote = async () => {
     if (!closes) {
       try { const r = await fetch(base() + "/v1/todos", {headers: authHeaders()}); if (r.ok) { const t = todoReminder(((await r.json()) || {}).todos); if (t) console.log(t); } } catch { /* the reminder is a nicety */ }

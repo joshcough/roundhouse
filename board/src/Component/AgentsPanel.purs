@@ -51,6 +51,7 @@ type Props =
   , counts :: Maybe AgentCounts -- the bridge's counts (agentsCounts): the headline and the pills; Nothing from an older bridge
   , olderMore :: Boolean
   , now :: Number
+  , dismissed :: Array String -- to-do #1039: Just finished rows he dismissed (the bridge keeps them a day)
   , tz :: Number
   , filter :: String
   , search :: String -- to-do #343: Finished's search box
@@ -184,14 +185,17 @@ render ws p =
       if null rows && null wRows && null ended then empty "ai.agents.empty" (if p.loaded then "Nothing working." else "Loading…")
       else HH.div [ cls [ "rows" ] ] (concatMap group groups <> endedGroup <> wRows)
   -- to-do #932: an agent that just left Now (stopped, done, failed) says where it went, with a way there
-  ended = justFinished p.now (shown p (finishedRows (vis p)))
+  ended = justFinished p.now p.dismissed (shown p (finishedRows (vis p)))
   endedGroup =
     if null ended then []
     else
       [ HH.h3 [ cls [ "group" ], testId "ai.agents.group.justFinished" ] [ HH.text "Just finished" ] ]
         <> map
           ( \a -> HH.div [ cls [ "row", "just-finished" ], testId ("ai.agents.justFinished." <> a.id) ]
-              [ HH.button [ cls [ "chip" ], HP.type_ HP.ButtonButton, HE.onClick \_ -> OpenInFinished a.id, testId ("ai.agents.justFinished.open." <> a.id), HP.title ("Open " <> a.label <> " under Finished") ] [ HH.text "Show in Finished" ] -- to-do #1003: first and floated right, so the words run beside it (never a line of its own)
+              [ HH.span [ cls [ "jf-btns" ] ] -- to-do #1003: first and floated right, so the words run beside it (never a line of its own); to-do #1039: View and Dismiss, words, 44px tap areas
+                  [ HH.button [ cls [ "jf-act" ], HP.type_ HP.ButtonButton, HE.onClick \_ -> OpenInFinished a.id, testId ("ai.agents.justFinished.open." <> a.id), HP.title ("Open " <> a.label <> " under Finished"), HP.attr (HH.AttrName "aria-label") ("View " <> a.label <> " under Finished") ] [ HH.text "View" ]
+                  , HH.button [ cls [ "jf-act" ], HP.type_ HP.ButtonButton, HE.onClick \_ -> DismissFinished a.id, testId ("ai.agents.justFinished.dismiss." <> a.id), HP.title ("Take " <> a.label <> " off Just finished on every device (it stays under Finished)"), HP.attr (HH.AttrName "aria-label") ("Dismiss " <> a.label <> " from Just finished") ] [ HH.text "Dismiss" ]
+                  ]
               , HH.span [ cls [ "jf-text" ] ]
                   [ HH.span [ cls [ "icon", "tone-" <> a.show.tone ], HP.attr (HH.AttrName "aria-hidden") "true" ] [ HH.text (icon a.show.kind) ]
                   , HH.text " "

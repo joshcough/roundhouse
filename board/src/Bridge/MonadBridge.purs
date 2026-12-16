@@ -38,6 +38,7 @@ module Bridge.MonadBridge
   , addonPost
   , tokenSwitchPost
   , tabsPost
+  , dismissFinishedPost
   ) where
 
 import Prelude
@@ -215,3 +216,8 @@ addonPost id action body = postJson ("../v1/addons/" <> id <> (if action == "" t
 -- | board on the bridge reads it back on GET /v1/watchers (host.hiddenTabs).
 tabsPost :: forall m. MonadBridge m => Array String -> m (Either ApiError Json)
 tabsPost hidden = postJson "../v1/board/tabs" (fromObject (O.fromFoldable [ Tuple "hidden" (fromArray (map fromString hidden)) ]))
+
+-- | To-do #1039: Dismiss on a Just finished row (POST /v1/board/dismissed {id}); every board on the bridge reads the list
+-- | back on GET /v1/watchers (host.dismissedFinished).
+dismissFinishedPost :: forall m. MonadBridge m => String -> m (Either ApiError Json)
+dismissFinishedPost id = postJson "../v1/board/dismissed" (fromObject (O.singleton "id" (fromString id)))

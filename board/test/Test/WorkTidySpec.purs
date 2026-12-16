@@ -8,7 +8,8 @@ import Prelude
 
 import Bridge.Types.Agent (Agent, decodeAgent, decodeAgentsPage)
 import Component.Action (Action)
-import Component.AgentsHelpers (WorkView, chevText, endedText, sentenceParts, finishedLine, groupOf, groups, jobStatus, justFinished, line, searchHint, stepParts)
+import Bridge.Types.Watcher (decodeBridgeHost)
+import Component.AgentsHelpers (WorkView, chevText, endedText, finishedRows, sentenceParts, finishedLine, groupOf, groups, jobStatus, justFinished, line, searchHint, stepParts)
 import Component.AgentsPanel as AgentsPanel
 import Component.Refs (refCtx)
 import Data.Array (elem, filter, length, mapMaybe, zip)
@@ -59,7 +60,7 @@ workingRow = agent """{"id": "w1", "label": "Piano store build", "model": "claud
 
 props :: String -> Array Agent -> AgentsPanel.Props
 props tab agents =
-  { refs: refCtx false [] false [], agents, work, tab, finished: Just (length agents), counts: Just { finished: 3, finishedAll: 3, finishedToday: Just 3, now: Just { agents: 1, queued: 0, needsYou: 0, jobsOwn: 0, jobsUnder: 0, services: 0, servicesDown: 0 } }, olderMore: false, now, tz: 0.0, filter: "", search: "", cursor: Nothing, flash: Nothing, loaded: true, open: [], images: M.empty, zoomed: [], changes: [], todos: [], wrongAsk: Nothing, stopAsk: Nothing, wrongSending: [], resumeSending: [], wrongNote: Nothing, ask: { now: 0.0, asking: [] }, askNote: Nothing, stories: M.empty }
+  { refs: refCtx false [] false [], agents, work, tab, finished: Just (length agents), counts: Just { finished: 3, finishedAll: 3, finishedToday: Just 3, now: Just { agents: 1, queued: 0, needsYou: 0, jobsOwn: 0, jobsUnder: 0, services: 0, servicesDown: 0 } }, olderMore: false, now, dismissed: [], tz: 0.0, filter: "", search: "", cursor: Nothing, flash: Nothing, loaded: true, open: [], images: M.empty, zoomed: [], changes: [], todos: [], wrongAsk: Nothing, stopAsk: Nothing, wrongSending: [], resumeSending: [], wrongNote: Nothing, ask: { now: 0.0, asking: [] }, askNote: Nothing, stories: M.empty }
 
 rows :: Array (Maybe Agent) -> Array Agent
 rows = mapMaybe identity
@@ -100,19 +101,30 @@ spec = describe "Work panel tidy-ups (to-do #932)" do
     has base { olderMore = true, finished = Just 5 } `shouldEqual` true
     has base { olderMore = true, finished = Nothing } `shouldEqual` true
     has base { olderMore = false, finished = Just 5 } `shouldEqual` false
-  it "an agent that just left Now says where it went, with Show in Finished; an older one or a job does not" do
+  it "an agent that just left Now says where it went, with View and Dismiss; an older one or a job does not" do
     let all = rows [ stoppedRow "s1" (now - 2.0 * minute) "agent", stoppedRow "s2" (now - 20.0 * minute) "agent", stoppedRow "j1" (now - minute) "job", workingRow ]
-    map _.id (justFinished now all) `shouldEqual` [ "s1" ]
-    map (endedText 0.0 now) (justFinished now all) `shouldEqual` [ "stopped 10:40 AM" ]
+    map _.id (justFinished now [] all) `shouldEqual` [ "s1" ]
+    map (endedText 0.0 now) (justFinished now [] all) `shouldEqual` [ "stopped 10:40 AM" ]
     let f = htmlFacts (AgentsPanel.render [] (props "now" all))
-    for_ [ "testid=ai.agents.group.justFinished", "text=Just finished", "testid=ai.agents.justFinished.s1", "testid=ai.agents.justFinished.open.s1", "text=Show in Finished", "text=stopped 10:40 AM" ] \x -> { x, has: elem x f } `shouldEqual` { x, has: true }
+    for_ [ "testid=ai.agents.group.justFinished", "text=Just finished", "testid=ai.agents.justFinished.s1", "testid=ai.agents.justFinished.open.s1", "text=View", "testid=ai.agents.justFinished.dismiss.s1", "text=Dismiss", "text=stopped 10:40 AM" ] \x -> { x, has: elem x f } `shouldEqual` { x, has: true }
     for_ [ "testid=ai.agents.justFinished.s2", "testid=ai.agents.justFinished.j1" ] \x -> { x, has: elem x f } `shouldEqual` { x, has: false }
     -- nothing live left: the note still shows, not "Nothing working."
     let g = htmlFacts (AgentsPanel.render [] (props "now" (rows [ stoppedRow "s1" (now - 2.0 * minute) "agent" ])))
     { note: elem "testid=ai.agents.justFinished.s1" g, empty: elem "text=Nothing working." g } `shouldEqual` { note: true, empty: false }
+  it "a dismissed row (kept on the bridge) leaves Just finished at once; the others stay; it is still a Finished row" do
+    let all = rows [ stoppedRow "s1" (now - 2.0 * minute) "agent", stoppedRow "s2" (now - 3.0 * minute) "agent" ]
+    map _.id (justFinished now [ "s1" ] all) `shouldEqual` [ "s2" ]
+    map _.id (justFinished now [ "s1", "s2" ] all) `shouldEqual` []
+    let f = htmlFacts (AgentsPanel.render [] ((props "now" all) { dismissed = [ "s1" ] }))
+    for_ [ "testid=ai.agents.justFinished.s2", "testid=ai.agents.justFinished.dismiss.s2" ] \x -> { x, has: elem x f } `shouldEqual` { x, has: true }
+    for_ [ "testid=ai.agents.justFinished.s1", "testid=ai.agents.justFinished.dismiss.s1", "testid=ai.agents.justFinished.open.s1" ] \x -> { x, has: elem x f } `shouldEqual` { x, has: false }
+    length (finishedRows all) `shouldEqual` 2
+  it "the bridge serves the dismissed rows with its host; an older bridge: none" do
+    map _.dismissedFinished (parse """{"host": {"id": "github", "label": "GitHub", "dismissedFinished": ["a", "b"]}}""" >>= decodeBridgeHost) `shouldEqual` Just [ "a", "b" ]
+    map _.dismissedFinished (parse """{"host": {"id": "github", "label": "GitHub"}}""" >>= decodeBridgeHost) `shouldEqual` Just []
   it "more than 3 just finished: the newest 3, then how many more with Show Finished (never silently dropped)" do
     let many = rows (map (\i -> stoppedRow ("s" <> show i) (now - Int.toNumber i * minute) "agent") [ 1, 2, 3, 4, 5 ])
-    length (justFinished now many) `shouldEqual` 5
+    length (justFinished now [] many) `shouldEqual` 5
     let f = htmlFacts (AgentsPanel.render [] (props "now" many))
     for_ [ "testid=ai.agents.justFinished.s3", "testid=ai.agents.justFinished.more", "text=2 more just finished", "text=Show Finished" ] \x -> { x, has: elem x f } `shouldEqual` { x, has: true }
     elem "testid=ai.agents.justFinished.s4" f `shouldEqual` false

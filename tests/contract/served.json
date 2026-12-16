@@ -3480,6 +3480,15 @@
      "on": true
     },
     {
+     "id": "merge",
+     "label": "Merge queue",
+     "everySec": 120,
+     "nextAt": 1800000000000,
+     "state": "new",
+     "by": "bridge",
+     "on": true
+    },
+    {
      "id": "live-merge",
      "label": "Live merger",
      "at": 1799999880000,
@@ -3542,6 +3551,11 @@
    },
    {
     "id": "work",
+    "tone": "new",
+    "error": null
+   },
+   {
+    "id": "merge",
     "tone": "new",
     "error": null
    },

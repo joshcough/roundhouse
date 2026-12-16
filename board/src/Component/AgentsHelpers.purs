@@ -481,11 +481,11 @@ searchHint = { placeholder: "Search finished work", title: "Searches the title, 
 
 -- | To-do #932: an agent that leaves Now (stopped, done or failed) left no word of where it went. Now lists the agents
 -- | that finished in the last 10 minutes (newest first; the panel draws 3 and says how many more) so it can point to
--- | Finished.
-justFinished :: Number -> Array Agent -> Array Agent
-justFinished now rows = (sortBy (\a b -> compare (finishTime b) (finishTime a)) (filter recent rows))
+-- | Finished. To-do #1039: one he sent away with Dismiss (its id is in `dismissed`, kept on the bridge) is not listed.
+justFinished :: Number -> Array String -> Array Agent -> Array Agent
+justFinished now dismissed rows = (sortBy (\a b -> compare (finishTime b) (finishTime a)) (filter recent rows))
   where
-  recent a = isFinished a && a.worker == "agent" && finishTime a > 0.0 && now - finishTime a <= 600000.0
+  recent a = isFinished a && not (elem a.id dismissed) && a.worker == "agent" && finishTime a > 0.0 && now - finishTime a <= 600000.0
 
 -- | A just-finished agent's words on Now, the Finished row's own word: "stopped 10:12 AM", "failed 10:12 AM", "done 10:12 AM".
 endedText :: Number -> Number -> Agent -> String

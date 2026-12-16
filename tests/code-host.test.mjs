@@ -152,7 +152,7 @@ test("AC1 AC2 AC4: a throwaway bridge switched to GitLab turns on the Changes wa
   let w = (await b.keyed("GET", "/v1/watchers?settings=1")).json;
   assert.deepEqual([w.host.id, w.gh.login, w.glab], ["github", "hubber", undefined]);
   assert.deepEqual([w.codeHost.host, w.codeHost.editable, w.codeHost.hosts.length], ["github", true, 2], "the board reads the setting on its Watchers page");
-  assert.deepEqual(w.codeHost.preview, {gitlab: {hides: ["Stories", "Actions minutes"], turnsOn: ["changes"], shows: [], restores: {}}}, "what a change would do, said before it is made");
+  assert.deepEqual(w.codeHost.preview, {gitlab: {hides: ["Stories", "Actions minutes", "Merge queue"], turnsOn: ["changes"], shows: [], restores: {}}}, "what a change would do, said before it is made");
   assert.ok(w.settings.ci && w.settings.stories && w.settings.minutes);
   assert.equal(w.settings.changes.on, false, "off until something turns it on");
   assert.ok((await b.keyed("GET", "/v1/addons")).json.addons.some(a => a.id === "hubonly"));
@@ -172,8 +172,8 @@ test("AC1 AC2 AC4: a throwaway bridge switched to GitLab turns on the Changes wa
   assert.deepEqual([w.host.id, w.glab.login, w.gh], ["gitlab", "labber", undefined]);
   assert.deepEqual(Object.keys(w.settings).sort(), ["changes", "ci", "disk", "issues", "relay", "work", "worktrees"]);
   assert.ok(!w.watchers.some(x => ["stories", "minutes"].includes(x.id)));
-  assert.deepEqual(w.host, {id: "gitlab", label: "GitLab", plan: false, hiddenTabs: []}, "to-do #974: no Plan lane where stories cannot work");
-  assert.deepEqual((await b.keyed("GET", "/v1/watchers")).json.host, {id: "gitlab", label: "GitLab", plan: false, hiddenTabs: []}, "the plain list the boards poll says it too");
+  assert.deepEqual(w.host, {id: "gitlab", label: "GitLab", plan: false, hiddenTabs: [], dismissedFinished: []}, "to-do #974: no Plan lane where stories cannot work");
+  assert.deepEqual((await b.keyed("GET", "/v1/watchers")).json.host, {id: "gitlab", label: "GitLab", plan: false, hiddenTabs: [], dismissedFinished: []}, "the plain list the boards poll says it too");
   assert.equal((await b.keyed("POST", "/v1/watchers/stories", {on: true})).status, 409);
   assert.equal((await b.keyed("POST", "/v1/watchers/stories/run", {})).status, 409);
   assert.equal((await b.keyed("GET", "/v1/watchers/stories")).status, 404);
@@ -185,7 +185,7 @@ test("AC1 AC2 AC4: a throwaway bridge switched to GitLab turns on the Changes wa
   assert.deepEqual((await b.keyed("POST", "/v1/code-host", {host: "gitlab"})).json.turnedOn, []);
   // back to GitHub: CI as he left it, the watched repo back
   assert.deepEqual(read(path.join(b.state, "code-host.json")).back, {github: {changes: false}});
-  assert.deepEqual((await b.keyed("GET", "/v1/watchers?settings=1")).json.codeHost.preview.github, {hides: [], turnsOn: [], shows: ["Stories", "Actions minutes"], restores: {changes: false}}, "the way back says what it brings back and puts back");
+  assert.deepEqual((await b.keyed("GET", "/v1/watchers?settings=1")).json.codeHost.preview.github, {hides: [], turnsOn: [], shows: ["Stories", "Actions minutes", "Merge queue"], restores: {changes: false}}, "the way back says what it brings back and puts back");
   r = await b.keyed("POST", "/v1/code-host", {host: "github"});
   assert.equal(r.status, 200, r.text);
   assert.deepEqual([r.json.turnedOn, r.json.restored], [[], ["changes"]], "a host tried and left again leaves nothing on");

@@ -107,6 +107,11 @@ export const COMMANDS = {
   // the stories list (bridge/stories-store.mjs): the Stories watcher's snapshot (tools/stories-poll.mjs)
   "--stories-sync-file": {pos: [{name: "path", required: true, need: "--stories-sync-file needs a file: --stories-sync-file stories.json"}], flags: {"--json": B}},
   // Watchers (bridge/watchers.mjs, to-do #480): a job that runs on a schedule reports the end of each pass
+  // the merge queue and the warm waits (to-do #1042; bridge/mergequeue.mjs, docs/one-ai-brief.md "Warm waits")
+  "--merge-queue": {pos: [{name: "pr", required: true, need: "--merge-queue needs the PR: --merge-queue <PR URL> --worktree <abs path> [--branch b] [--agent <id>] [--ui-review]"}], flags: {"--worktree": V({arg: "abs path"}), "--branch": V({arg: "name"}), "--agent": V({arg: "agent id"}), "--ui-review": B, "--json": B}},
+  "--merge-queue-list": {pos: [], flags: {"--json": B}},
+  "--merge-signoff": {pos: [{name: "pr", required: true, need: "--merge-signoff needs the PR: --merge-signoff <PR URL> [--not-signed --leftovers \"<what is left>\"]"}], flags: {"--not-signed": B, "--leftovers": V({arg: "text"})}},
+  "--wait-agent": {pos: [ID()], flags: {"--max": V({arg: "seconds, at most 240", int: true})}},
   "--service-beat": {pos: [{name: "id", required: true, need: BEAT_NEED}], flags: {"--label": V({arg: "words", required: true, need: BEAT_NEED}), "--every": V({arg: "seconds", int: true}), "--error": V({arg: "text"}), "--checked": V({arg: "words"}), "--found": V({arg: "words"}), "--actions-json": V({arg: "json"})}},
   // no bridge request of their own: the terminal board (termboard.mjs) and feedback as a GitHub issue (feedback.mjs)
   "--board": {pos: [], flags: {"--once": B}},

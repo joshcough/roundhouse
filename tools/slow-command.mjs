@@ -72,3 +72,36 @@ export function slowForeground(input) {
   if (asCommand(cmd, "sleep\\s+(?:[6-9]|\\d{2,}|5\\.\\d*[1-9])")) return "sleep over 5 s";
   return "";
 }
+
+// ---- sub-agents: warm waits (to-do #1042)
+// A sub-agent's prompt cache lasts 5 minutes (Claude Code's default for everything outside the main conversation). A
+// worker that blocks longer than that, or ends its turn to wait on a background job, re-writes its whole context when it
+// goes on: about $0.95 a time, 536 times a week at home. So the hook refuses a sub-agent's Bash call that is expected to
+// block past about 4.5 minutes, in the foreground or as a background wait, and names the warm form: CI goes to the merge
+// queue (bridge.mjs --merge-queue), a slow command runs through tools/warm-wait.mjs (returns within 4 minutes, called
+// again until it says finished), a helper or reviewer is waited on with bridge.mjs --wait-agent <id> --max 240.
+export const SUBAGENT_TIMEOUT_MS = 270000, SUBAGENT_SLEEP_S = 240;
+// The slow list's long-running entries (installs are left out: they are short and rarely waited on twice).
+const SUB_SLOW = new Set(["npm test", "xcodebuild", "swift build", "cargo build", "whole test run", "bridge update", "live build", "device install", "docker"]);
+const CI_WAIT = "gh\\s+(?:run\\s+watch|pr\\s+checks\\b[^\\n;&|]*--watch)\\b|(?:\\S*/)?ci-wait\\.sh\\b";
+const WARM = /(?:^|[;&|(\s])(?:\S*\/)?warm-wait\.mjs\b|--wait-agent\b/;
+
+// "" when a sub-agent's call is fine; else {kind: "ci"|"slow", label}
+export function subagentWait(input) {
+  if (!input) return "";
+  const cmd = withoutHeredocs(input.command || "");
+  if (asCommand(cmd, CI_WAIT)) return {kind: "ci", label: "a CI wait"};
+  if (WARM.test(cmd) && !asCommand(cmd, "sleep\\s+\\d")) return ""; // the warm forms themselves
+  const t = Number(input.timeout);
+  if (input.run_in_background !== true && Number.isFinite(t) && t > SUBAGENT_TIMEOUT_MS) return {kind: "slow", label: "a timeout over 4.5 minutes"};
+  const m = /(?:^|[;&|({`\n])\s*(?:nice(?:\s+-n)?(?:\s+-?\d+)?\s+)?sleep\s+(\d+(?:\.\d+)?)\s*([smh]?)/.exec(cmd);
+  if (m) { const s = +m[1] * (m[2] === "m" ? 60 : m[2] === "h" ? 3600 : 1); if (s > SUBAGENT_SLEEP_S) return {kind: "slow", label: "a sleep over 4 minutes"}; }
+  if (/(?:^|[;&|({`\n])\s*(?:while|until)\b[\s\S]*\bsleep\b/.test(cmd)) return {kind: "slow", label: "a wait loop"};
+  for (const [label, re] of SLOW) if (SUB_SLOW.has(label) && asCommand(cmd, re) && !(label === "whole test run" && asCommand(cmd, "(?:\\S*/)?test\\.sh\\s+one\\b"))) return {kind: "slow", label}; // test.sh one <Target>: one class, short
+  return "";
+}
+export function subagentWaitText(w, {cli = "bridge.mjs", tools = "tools"} = {}) {
+  const head = `Refused for a sub-agent: ${w.label} blocks you past 4.5 minutes, and your 5-minute prompt cache then goes cold (about $0.95 to rebuild; a check-in every 4 minutes costs about $0.03).`;
+  if (w.kind === "ci") return `${head} Never wait on CI: push, open the PR, then \`node ${cli} --merge-queue <PR URL> --worktree <your worktree> --agent <your agent id if you know it>\`; report "merge queued" and stop. The bridge merges it on green and files a to-do if it goes red.`;
+  return `${head} Run it in the foreground through the warm wait instead: \`node ${tools}/warm-wait.mjs --log <abs path>.log -- <command> [args]\` (a pipeline: \`-- sh -c "<pipeline>"\`). It returns within 4 minutes; while it says "still running", call \`node ${tools}/warm-wait.mjs --log <same path>.log\` again. To wait on a helper or reviewer: \`node ${cli} --wait-agent <its agent id> --max 240\`, again until it says finished.`;
+}

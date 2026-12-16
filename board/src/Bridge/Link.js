@@ -178,6 +178,7 @@ export const ROUTES = new Set([
   "GET /v1/agents", "GET /v1/todos", "GET /v1/todos/graph", "GET /v1/changes", "GET /v1/jira", "GET /v1/stories", "GET /v1/status", "GET /v1/board/thread",
   "POST /v1/terminal", "POST /v1/inbox/react", "POST /v1/shot", "POST /v1/todos/seen", "GET /v1/bridge/settings", "GET /v1/watchers", "GET /v1/addons", "GET /v1/tokens",
   "POST /v1/board/tabs", // to-do #1007: Hide this tab / Show
+  "POST /v1/board/dismissed", // to-do #1039: Dismiss on a Just finished row
 ]);
 export const ID_ROUTES = [
   ["POST", /^\/v1\/todos\/[1-9][0-9]{0,8}\/action$/],

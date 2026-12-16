@@ -1,0 +1,81 @@
+#!/usr/bin/env node
+// tools/warm-wait.mjs: run a slow command for a sub-agent and wait on it in steps of at most 4 minutes (to-do #1042).
+// A sub-agent's prompt cache lasts 5 minutes: a worker that sits more than 5 minutes on a build, a whole test run or a
+// background job re-writes its whole context when it goes on (about $0.95 each time). A foreground call that returns
+// within 4 minutes and is then called again costs a cache read instead (about $0.03). The hook (tools/bridge-hook.mjs,
+// tools/slow-command.mjs subagentWait) refuses a sub-agent's slow Bash call that is not run through this.
+//   node tools/warm-wait.mjs --log <abs file> [--max <s, at most 240>] -- <command> [args...]
+//        starts the command (detached, no shell: use `-- sh -c "<pipeline>"` for one), its output in <file>, then waits
+//   node tools/warm-wait.mjs --log <abs file> [--max <s>]
+//        waits on the one already started with that log
+// Each call prints one of:
+//   finished: exit <n> after <time>; the last lines of the output        (exit code: the command's own)
+//   still running after <time> (pid <n>); its last line; "call again: ..." (exit code 0)
+// <file>.state.json holds {pid, cmd, startedAt, exit?, endedAt?}.
+import {spawn} from "node:child_process";
+import fs from "node:fs";
+import path from "node:path";
+import {fileURLToPath} from "node:url";
+
+export const MAX_WAIT_S = 240, POLL_MS = 1000, TAIL_LINES = 20;
+const SELF = fileURLToPath(import.meta.url);
+const alive = pid => { try { process.kill(pid, 0); return true; } catch (e) { return e.code === "EPERM"; } };
+const readState = f => { try { return JSON.parse(fs.readFileSync(f, "utf8")); } catch { return null; } };
+const writeState = (f, j) => { fs.writeFileSync(f + ".tmp", JSON.stringify(j) + "\n"); fs.renameSync(f + ".tmp", f); };
+const ago = ms => { const s = Math.round(ms / 1000); return s < 60 ? s + " s" : Math.floor(s / 60) + " min " + (s % 60) + " s"; };
+function tail(file, n) {
+  let t = ""; try { const fd = fs.openSync(file, "r"); const size = fs.fstatSync(fd).size, len = Math.min(size, 64 * 1024); const b = Buffer.alloc(len); fs.readSync(fd, b, 0, len, size - len); fs.closeSync(fd); t = b.toString("utf8"); } catch { return ""; }
+  return t.split("\n").filter(l => l.trim()).slice(-n).join("\n");
+}
+
+export function parseArgs(argv) {
+  const dd = argv.indexOf("--");
+  const own = dd >= 0 ? argv.slice(0, dd) : argv, cmd = dd >= 0 ? argv.slice(dd + 1) : [];
+  const get = k => { const i = own.indexOf(k); return i >= 0 ? own[i + 1] : undefined; };
+  const log = get("--log");
+  if (!log || !path.isAbsolute(log)) throw new Error("--log <absolute file> is required");
+  const max = get("--max") == null ? MAX_WAIT_S : +get("--max");
+  if (!Number.isFinite(max) || max < 1) throw new Error("--max is seconds, 1 to " + MAX_WAIT_S);
+  return {log, max: Math.min(MAX_WAIT_S, max), cmd, child: own.includes("--child")};
+}
+
+// The detached runner: runs the command with its output in the log, then writes its exit code.
+async function runChild({log, cmd}) {
+  const st = log + ".state.json";
+  const out = fs.openSync(log, "a");
+  const c = spawn(cmd[0], cmd.slice(1), {stdio: ["ignore", out, out]});
+  writeState(st, {...readState(st), childPid: c.pid});
+  const code = await new Promise(r => { c.on("exit", (code, sig) => r(code == null ? (sig ? 128 : 1) : code)); c.on("error", e => { fs.appendFileSync(log, "warm-wait: " + e.message + "\n"); r(127); }); });
+  writeState(st, {...readState(st), exit: code, endedAt: Date.now()});
+}
+
+export async function main(argv = process.argv.slice(2), {now = Date.now} = {}) {
+  const a = parseArgs(argv);
+  if (a.child) { await runChild(a); return 0; }
+  const st = a.log + ".state.json";
+  let s = readState(st);
+  if (a.cmd.length) {
+    if (s && s.exit == null && alive(s.pid)) { console.log(`already running (pid ${s.pid}, started ${ago(now() - s.startedAt)} ago) with this log: wait on it with --log ${a.log} and no command`); }
+    else {
+      fs.mkdirSync(path.dirname(a.log), {recursive: true});
+      fs.writeFileSync(a.log, "");
+      const c = spawn(process.execPath, [SELF, "--log", a.log, "--child", "--", ...a.cmd], {detached: true, stdio: "ignore"});
+      c.unref();
+      s = {pid: c.pid, cmd: a.cmd.join(" ").slice(0, 300), startedAt: now()};
+      writeState(st, s);
+    }
+  }
+  if (!s) { console.error(`no command was started with the log ${a.log}: start one with --log ${a.log} -- <command>`); return 2; }
+  const end = now() + a.max * 1000;
+  for (;;) {
+    s = readState(st) || s;
+    if (s.exit != null) { console.log(`finished: exit ${s.exit} after ${ago((s.endedAt || now()) - s.startedAt)} (${s.cmd})\n` + tail(a.log, TAIL_LINES)); return s.exit; }
+    if (!alive(s.pid)) { console.log(`finished: the runner (pid ${s.pid}) is gone with no exit code written (killed?) after ${ago(now() - s.startedAt)}\n` + tail(a.log, TAIL_LINES)); return 1; }
+    if (now() + POLL_MS > end) break;
+    await new Promise(r => setTimeout(r, POLL_MS));
+  }
+  console.log(`still running after ${ago(now() - s.startedAt)} (pid ${s.pid}): ${tail(a.log, 1).slice(0, 200) || "no output yet"}\ncall again now (keeps your cache warm): node ${SELF} --log ${a.log} --max ${a.max}`);
+  return 0;
+}
+
+if (process.argv[1] && fs.realpathSync(process.argv[1]) === SELF) main().then(c => process.exit(c), e => { console.error("warm-wait: " + e.message); process.exit(2); });

@@ -111,6 +111,10 @@ data Action
   -- | {key: value}); start one of its jobs (install | update | check | uninstall | cancel); show or hide a failed
   -- | job's log; ask before "Remove downloads" (Just the add-on) or take the question away (Nothing)
   | AddonsLoad
+  -- | Settings, Tokens (story #194, Bridge.Types.Tokens): read GET /v1/tokens (True: count again now); change one token
+  -- | switch ({key: value}, POST /v1/tokens/switches); the work check is its watcher's switch (WatcherSet "work")
+  | TokensLoad Boolean
+  | TokenSwitchSet String Json
   | AddonSet String Json
   | AddonDo String String
   | AddonLog String

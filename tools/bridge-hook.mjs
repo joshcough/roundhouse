@@ -74,6 +74,9 @@ import { resolveBridge, BridgeTargetError, configDir, LEGACY_HOSTPORT } from "./
 import { watchStart, withWatchStart, monitorCall } from "./watch-usage.mjs";
 import { slowForeground, SLOW_FG_TEXT } from "./slow-command.mjs";
 import { uiBriefRule, uiBriefMissing, uiBriefRefusal } from "./ui-brief.mjs";
+import { tokenGate, readRounds, noteReview, noteEdit } from "./token-gate.mjs";
+import { helperKind } from "./helper-kind.mjs";
+import { tokenSwitchValues } from "../bridge/token-switches.mjs";
 
 const env = process.env;
 // Which bridge and state folder: tools/bridge-target.mjs (audit A1). A profile that names neither gets a hook that does
@@ -208,7 +211,7 @@ async function sessionStart(ev) {
   const terminal = env.TMUX_PANE || env.ITERM_SESSION_ID || env.TERM_SESSION_ID || "";
   // Inside tmux: the pane, so the board's Compact can type /compact there (bridge/compact.mjs; the bridge checks it again)
   const tmux = env.TMUX && env.TMUX_PANE ? {socket: String(env.TMUX).split(",")[0], pane: String(env.TMUX_PANE)} : null;
-  const r = await bridge("POST", "/v1/ai-session", {session: ev.session_id, terminal, pid: process.ppid, ...(tmux ? {tmux} : {}), ...(ev.source ? {source: String(ev.source)} : {})}, 2000);
+  const r = await bridge("POST", "/v1/ai-session", {session: ev.session_id, terminal, pid: process.ppid, projects: path.join(configDir(), "projects") /* this profile's transcripts, for the token report (story #194) */, ...(tmux ? {tmux} : {}), ...(ev.source ? {source: String(ev.source)} : {})}, 2000);
   // the brief first: it must arrive whole (tests/brief-fit.test.mjs), so owed rows get only the room it leaves
   let brief = ""; try { if (BRIEF) brief = withWatchStart(fs.readFileSync(BRIEF, "utf8").replaceAll(LEGACY_HOSTPORT, HOSTPORT), WATCH_CMD); } catch {} // the watcher's words: tools/watch-usage.mjs, the one source // the briefs name the default bridge; a second bridge (BRIDGE_URL) gets its own
   brief = brief.replaceAll("{{WATCH}}", WATCH_CMD).replaceAll("{{CLI}}", CLI).replaceAll("{{EAR_OFF}}", path.join(STATE, "ear.off"));
@@ -398,6 +401,12 @@ async function preToolUse(ev) {
   if (badDescription(tool, input)) return pre("deny", "Add a plain description saying what this does and what it waits for, e.g. 'Wait for the CI run to finish'. It needs at least 3 words, not a generic one like 'Run command' or 'Polling', and not the command text.");
   if (SPAWN.has(tool) && untickedBrief(input.prompt)) return pre("deny", briefTick(CLI)); // a brief with steps carries its tick line, or no worker starts (msgs #761-#762)
   if (SPAWN.has(tool) && uiMissing(input)) return pre("deny", uiBriefRefusal(UI_BRIEF, uiMissing(input), TICK_LINE(CLI))); // UI work names the style guide and a separate reviewer, or no worker starts (to-do #839)
+  if (SPAWN.has(tool)) { // the token switches (story #194, tools/token-gate.mjs): read from the bridge's state folder, never the network
+    const g = spawnGate(ev, input);
+    if (g.deny) return pre("deny", g.deny);
+    if (g.review) noteReview(STATE, spawnParent(ev), g.review, helperKind({description: input.description, agentType: input.subagent_type}).round);
+  }
+  if (["Write", "Edit", "MultiEdit", "NotebookEdit"].includes(tool) && ev.agent_id) noteEdit(STATE, String(ev.agent_id)); // a worker that edits after a review: its next review is a new round
   if (tool === "AskUserQuestion") { if (ASK_MODE === "deny" && await isAI(ev)) pre("deny", W.askDeny); return; } // terminal: the hook stays out and the question shows there; card: the --wait entry takes it
   if (tool === "Bash") {
     const cmd = String(input.command || "");
@@ -439,7 +448,10 @@ const untickedBrief = prompt => typeof prompt === "string" && !prompt.includes("
 // A brief that looks like UI work with no style-guide line or no reviewer line (hook.json `uiBrief`, tools/ui-brief.mjs;
 // off without it): refused the same way, and no row either.
 const UI_BRIEF = uiBriefRule(PROFILE.uiBrief);
-const uiMissing = input => uiBriefMissing(UI_BRIEF, input.prompt, input.subagent_type);
+const spawnParent = ev => okId(String(ev.agent_id || "")) ? String(ev.agent_id) : "";
+const spawnGate = (ev, input) => tokenGate({switches: tokenSwitchValues(STATE), input, parent: spawnParent(ev), rounds: readRounds(STATE, spawnParent(ev))});
+// UI reviews off (token switch uiReview, story #194): the brief still names the style guide, but no reviewer line
+const uiMissing = input => { const m = uiBriefMissing(UI_BRIEF, input.prompt, input.subagent_type); if (!m || tokenSwitchValues(STATE).uiReview !== false) return m; return m.styleGuide ? {...m, reviewer: false} : null; };
 const TICK_LINE = cli => `Tick each step the moment you finish it: \`node ${path.isAbsolute(String(cli || "")) && !/\s/.test(cli) ? cli : "<absolute path>/roundhouse/tools/bridge.mjs"} --agent-step --self <n>\``;
 function briefTick(cli) {
   return `Refused: this brief has steps (its first numbered list, to-do bullets or a To-dos line) but no tick command, so the worker's Agents row would stay at step 0 and the steps would show as not reported. Add this line to the brief, word for word, and spawn it again:\n${TICK_LINE(cli)}`;
@@ -944,7 +956,7 @@ function agentEvent(ev) {
   if (e === "SessionEnd") return session && {event: "session-end", session, reason: String(ev.reason || "").slice(0, 40)};
   if (e === "PostToolUseFailure") return SPAWN.has(tool) && okId(ev.tool_use_id) && {event: "failed", toolUseId: ev.tool_use_id, error: String(ev.error || "").slice(0, 300)};
   if (e === "PreToolUse") {
-    if (SPAWN.has(tool)) return session && okId(ev.tool_use_id) && !badDescription(tool, input) && !untickedBrief(input.prompt) && !uiMissing(input) && {event: "spawn", session, toolUseId: ev.tool_use_id, description: String(input.description || "").replace(/\s+/g, " ").trim().slice(0, 80), model: String(input.model || "").slice(0, 40), agentType: String(input.subagent_type || "").slice(0, 40), prompt: clipB(input.prompt, 8192), ...(me ? {parent: me} : {}), ...(briefPlace(input.prompt) || {}), ...(briefTodos(input.prompt) ? {todos: briefTodos(input.prompt)} : {}), ...(briefSteps(input.prompt) ? {steps: briefSteps(input.prompt)} : {})}; // the brief's numbered list: the row's steps (to-do #301)
+    if (SPAWN.has(tool)) return session && okId(ev.tool_use_id) && !badDescription(tool, input) && !untickedBrief(input.prompt) && !uiMissing(input) && !spawnGate(ev, input).deny && {event: "spawn", session, toolUseId: ev.tool_use_id, description: String(input.description || "").replace(/\s+/g, " ").trim().slice(0, 80), model: String(input.model || "").slice(0, 40), agentType: String(input.subagent_type || "").slice(0, 40), prompt: clipB(input.prompt, 8192), ...(me ? {parent: me} : {}), ...(briefPlace(input.prompt) || {}), ...(briefTodos(input.prompt) ? {todos: briefTodos(input.prompt)} : {}), ...(briefSteps(input.prompt) ? {steps: briefSteps(input.prompt)} : {})}; // the brief's numbered list: the row's steps (to-do #301)
     if (!me) return null;
     if (tool === "SubagentHandback") return {event: "handback", agentId: me, phase: "pre", text: clipB(textOf(input.message), 8192)};
     if (tool !== "Bash" && !stepDue(me)) return null;

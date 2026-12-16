@@ -55,6 +55,8 @@ import Data.String (Pattern(..), joinWith, split)
 import Data.Foldable (intercalate)
 import Bridge.Types.Addon (AddonsPage)
 import Component.AddonsSettings (addonsBody)
+import Bridge.Types.Tokens (TokensPage)
+import Component.TokensSettings (tokensBody)
 import Bridge.Types.Shell (Pref, Shell, chipName, liveProfile)
 import Component.ConnectionSettings (ProfileForm, connectionBody)
 import CSS.Class (cls, clsIf)
@@ -108,6 +110,8 @@ type SettingsView =
   , gitlabHost :: GitlabHostField -- to-do #1069, #998, #1000: the GitLab host field, Save and check's result
   , watcher :: Maybe String -- Settings > Watchers: the watcher whose own page is open (Nothing: the list; to-do #838)
   , storyRepoDraft :: { text :: String, error :: Maybe String } -- Settings > Watchers > Stories: the repo being typed, and why Add refused it (story #149)
+  , tokens :: Maybe TokensPage -- Settings > Tokens (story #194)
+  , tokensError :: Maybe String
   , addons :: Maybe AddonsPage
   , addonsError :: Maybe String
   , addonLog :: Maybe String
@@ -168,7 +172,7 @@ sections v =
     <> (if v.shell.app && (length notifPrefs > 0 || length pushes > 0) then [ notificationsSection v ] else [])
     <> [ phoneSection v ]
     <> (if v.shell.app && length otherPrefs > 0 then [ dictationSection otherPrefs ] else [])
-    <> [ watchersSection v, addonsSection v, bridgeSection v ]
+    <> [ watchersSection v, tokensSection v, addonsSection v, bridgeSection v ]
   where
   notifPrefs = filter (\p -> elem p.key notificationKeys) v.shell.prefs
   otherPrefs = filter (\p -> not (elem p.key notificationKeys)) v.shell.prefs
@@ -665,6 +669,11 @@ codeHostSection v = { id: "codehost", title: "", body: [ HH.div [ cls [ "setting
 -- | Watchers (to-do #483, Component.WatchersSettings): the bridge's own watchers, on or off, their settings and Run now.
 watchersSection :: forall w. SettingsView -> Section w
 watchersSection v = { id: "watchers", title: "", body: watchersBody v.watchers v.watchersError v.watcher v.storyRepoDraft v.now }
+
+-- | Tokens (story #194, Component.TokensSettings): where the tokens went and the switches that cut them; read-only in
+-- | the app (its board cannot send them).
+tokensSection :: forall w. SettingsView -> Section w
+tokensSection v = { id: "tokens", title: "", body: tokensBody (not v.native) v.now v.tokens v.tokensError }
 
 -- | Add-ons (to-do #733, Component.AddonsSettings): the bridge's optional features, installed or not, and their settings.
 addonsSection :: forall w. SettingsView -> Section w

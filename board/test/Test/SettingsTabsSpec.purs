@@ -26,9 +26,9 @@ spec = describe "Settings: tabs (to-do #761)" do
     facts = settingsFacts <<< sheet
     sectionsDrawn f = filter (contains (Pattern "testid=board.settings.")) f
 
-  it "six tabs in order, with their words; the saved key reads back and anything else is no choice" do
-    all `shouldEqual` [ General, Connection, Notifications, Watchers, Addons, Advanced ]
-    map label all `shouldEqual` [ "General", "Connection", "Notifications", "Watchers", "Add-ons", "Advanced" ]
+  it "seven tabs in order, with their words; the saved key reads back and anything else is no choice" do
+    all `shouldEqual` [ General, Connection, Notifications, Watchers, Tokens, Addons, Advanced ]
+    map label all `shouldEqual` [ "General", "Connection", "Notifications", "Watchers", "Tokens", "Add-ons", "Advanced" ]
     for_ all \t -> fromKey (key t) `shouldEqual` Just t
     fromKey "" `shouldEqual` Nothing
     fromKey "bridge" `shouldEqual` Nothing
@@ -43,23 +43,24 @@ spec = describe "Settings: tabs (to-do #761)" do
       , { id: "phone", tab: Connection }
       , { id: "dictation", tab: General }
       , { id: "watchers", tab: Watchers }
+      , { id: "tokens", tab: Tokens }
       , { id: "addons", tab: Addons }
       , { id: "bridge", tab: Advanced }
       ]
 
-  it "a browser draws five tabs (no Notifications: it has no section there); the app draws all six" do
-    shown (map _.id (sections (browser General))) `shouldEqual` [ General, Connection, Watchers, Addons, Advanced ]
+  it "a browser draws six tabs (no Notifications: it has no section there); the app draws all seven" do
+    shown (map _.id (sections (browser General))) `shouldEqual` [ General, Connection, Watchers, Tokens, Addons, Advanced ]
     shown (map _.id (sections (app General))) `shouldEqual` all
     let f = facts (browser General)
     elem "testid=board.settingsTabs" f `shouldEqual` true
-    for_ [ General, Connection, Watchers, Addons, Advanced ] \t -> elem ("testid=board.settingsTab." <> key t) f `shouldEqual` true
+    for_ [ General, Connection, Watchers, Tokens, Addons, Advanced ] \t -> elem ("testid=board.settingsTab." <> key t) f `shouldEqual` true
     elem "testid=board.settingsTab.notifications" f `shouldEqual` false
     elem "testid=board.settingsTab.notifications" (facts (app General)) `shouldEqual` true
-    for_ [ "General", "Connection", "Watchers", "Add-ons", "Advanced" ] \w -> elem ("text=" <> w) f `shouldEqual` true
+    for_ [ "General", "Connection", "Watchers", "Tokens", "Add-ons", "Advanced" ] \w -> elem ("text=" <> w) f `shouldEqual` true
 
-  it "to-do #920: the row is marked with its count of tabs (board.css lays 5 and 6 out as even rows when they do not fit), inside a bar of its own" do
-    elem "class=settings-tabs tabs-5" (facts (browser General)) `shouldEqual` true
-    elem "class=settings-tabs tabs-6" (facts (app General)) `shouldEqual` true
+  it "to-do #920: the row is marked with its count of tabs (board.css lays 6 and 7 out as even rows when they do not fit), inside a bar of its own" do
+    elem "class=settings-tabs tabs-6" (facts (browser General)) `shouldEqual` true
+    elem "class=settings-tabs tabs-7" (facts (app General)) `shouldEqual` true
     elem "class=settings-tabbar" (facts (app General)) `shouldEqual` true
 
   it "only the open tab's sections are drawn, and exactly one tab is marked open" do

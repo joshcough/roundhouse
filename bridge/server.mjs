@@ -374,6 +374,8 @@ import {relayUrl, createPhoneRelay, adminCheck, answerSigText, promptHash, PHONE
 import {qrMatrix} from "./qr.mjs";
 import {createAddons, ADDONS_BODY_MAX, LOCAL_ADDONS_DIR} from "./addons.mjs";
 import {createAddonJobs, ADDON_ACTIONS} from "./addon-jobs.mjs";
+import {tokenSwitchValues, tokenSwitchChange, tokenSwitchView, writeTokenSwitches, TOKEN_SWITCHES_BODY_MAX} from "./token-switches.mjs";
+import {projectsDirOf} from "./tokens.mjs";
 import {SETTINGS_FILE, SETTINGS_BODY_MAX, RESTART_EXIT, PRECEDENCE, readSettingsFile, writeSettingsFile, flagValues, resolveSettings, settingsChange, settingsView, supervisor} from "./settings.mjs";
 import {actorOf, allows, APP_KEY_HEADER, PAIR_DENY_MS, appKeysLoad, appKeysSave, appKeyMatches, appKeyIssue, validDevice, pairText} from "./actor.mjs";
 import {notifySetting, notifyChanges, agentNotice, cardNotice, runNotify, noticeUrl, notifierChoice, NOTIFY_CLICK_WARNING, NOTICES_MAX, MAC_NOTIFIES_PER_MIN} from "./notify.mjs";
@@ -2146,6 +2148,36 @@ function terminalNotify() { // a row was just added: answer every parked long-po
 // default watcher's cursor (term-seen-ai: the watcher moves it when it prints, the hook when it hands rows over), or, for an
 // app's own message, deliveredAt. Only rows after the ship-time watermark count, so history is never owed.
 const AI_APPS = DEFAULT_APPS.split(","); // the one default set (tools/apps.mjs): term-watch.sh and the hook use it too
+// ---- the token report and its switches (story #194, bridge/tokens.mjs, bridge/token-switches.mjs)
+// wakeOn(key): a wake-line switch is on (no file, or not turned off). Read on every use: no restart.
+const wakeOn = k => tokenSwitchValues(STATE_DIR)[k] !== false;
+// This profile's projects folder as its own hook reported it (the hook runs in the profile's Claude Code; the bridge's
+// launch agent has no CLAUDE_CONFIG_DIR). Taken only from a local program, absolute, named "projects" (AC5).
+const TOKEN_PROFILE_FILE = path.join(STATE_DIR, "token-profile.json"), TOKENS_REPORT_FILE = path.join(STATE_DIR, "tokens-report.json"), TOKENS_CACHE_FILE = path.join(STATE_DIR, "tokens-cache.json");
+const TOKENS_STALE_MS = envMs("BRIDGE_TOKENS_STALE_MS", 10 * 60 * 1000);
+function tokenProfileSave(p) {
+  if (typeof p !== "string" || p.length > 500 || !path.isAbsolute(p) || path.basename(p) !== "projects" || p.split("/").includes("..")) return;
+  const cur = readJSON(TOKEN_PROFILE_FILE, {}); if (cur && cur.projects === p) return;
+  try { writeJSON(TOKEN_PROFILE_FILE, {projects: p, at: Date.now()}); console.log("tokens: this profile's transcripts are in " + p.replace(os.homedir(), "~")); } catch (err) { console.error("token-profile.json: " + err.message); }
+}
+const tokensProfile = () => projectsDirOf({reported: (readJSON(TOKEN_PROFILE_FILE, {}) || {}).projects || ""});
+let tokensScan = null; // the running scan (a nice'd child: 2 GB of transcripts must not stall the bridge)
+function tokensRead({fresh = false} = {}) {
+  const prof = tokensProfile();
+  const rep = readJSON(TOKENS_REPORT_FILE, null);
+  const stale = !rep || !(Date.now() - (+rep.at || 0) < TOKENS_STALE_MS) || rep.dirKey !== String(prof.dir || "");
+  if (prof.dir && (stale || fresh) && !tokensScan) {
+    const args = ["-n", "15", process.execPath, new URL("../tools/token-report.mjs", import.meta.url).pathname, "--projects", prof.dir, "--from", prof.from, "--cache", TOKENS_CACHE_FILE, "--out", TOKENS_REPORT_FILE, "--helper-sessions", SESSIONS_FILE];
+    const started = Date.now();
+    tokensScan = spawn("nice", args, {stdio: ["ignore", "ignore", "pipe"], env: {...process.env, NR_BRIDGE_CHILD: "1"}});
+    let err = ""; tokensScan.stderr.on("data", d => { err = (err + d).slice(-500); });
+    tokensScan.on("close", code => { tokensScan = null; if (code) console.error("tokens: the count failed: " + err.trim()); else { const r = readJSON(TOKENS_REPORT_FILE, null); if (r) { r.dirKey = String(prof.dir); writeJSON(TOKENS_REPORT_FILE, r); } console.log(`tokens: counted in ${Math.round((Date.now() - started) / 1000)} s`); } });
+    tokensScan.on("error", e => { tokensScan = null; console.error("tokens: " + e.message); });
+  }
+  let workOn = null; try { workOn = !!watchersConfigLoad(STATE_DIR, watchersCtx()).work.on; } catch { workOn = null; }
+  const shown = prof.dir ? prof.dir.replace(os.homedir(), "~") : "";
+  return {report: rep && rep.dirKey === String(prof.dir || "") ? rep : null, scanning: !!tokensScan, profile: {from: prof.from, dir: shown}, switches: tokenSwitchView(STATE_DIR, {watcherOn: workOn})};
+}
 const USAGE_FILE = process.env.BRIDGE_USAGE_FILE || path.join(configDir(), "improve", "history.jsonl"); // this profile's config dir (bridge-target.mjs), never another's. GET /v1/usage (bridge/usage.mjs): only ever read
 const TERM_SEEN_AI = process.env.BRIDGE_TERM_SEEN || path.join(STATE_DIR, "term-seen-ai");
 const earCursor = () => { try { const n = parseInt(fs.readFileSync(TERM_SEEN_AI, "utf8").trim(), 10); return Number.isFinite(n) && n <= terminalAll().last ? n : null; } catch (err) { return null; } }; // a cursor past the last row is bogus (see terminalPoll): count by deliveredAt instead
@@ -3172,8 +3204,9 @@ function worktreeTick() {
 const STALL_PROMPT_MS = envMs("BRIDGE_STALL_PROMPT_MS", AGENT_STALL_PROMPT_MS);
 const STALL_SILENT_MS = envMs("BRIDGE_STALL_SILENT_MS", AGENT_STALL_SILENT_MS);
 function stallRows(fresh) {
-  for (const n of fresh) { terminalAdd(stallLine(n), null, DEFAULT_APP, null, {kind: "stalled"}); console.log("stalled: " + stallLine(n)); }
-  if (fresh.length) terminalNotify();
+  const wake = wakeOn("wakeIdle"); // token switch (story #194): off, the row is still marked on the board, Claude is not woken
+  for (const n of fresh) { if (wake) terminalAdd(stallLine(n), null, DEFAULT_APP, null, {kind: "stalled"}); console.log("stalled: " + stallLine(n) + (wake ? "" : " (not told: wakeIdle off)")); }
+  if (fresh.length && wake) terminalNotify();
 }
 setInterval(() => {
   let rows = null, listed = null;
@@ -3323,7 +3356,7 @@ function todoIdleSettled(box) {
   let clock = {}; try { const j = JSON.parse(fs.readFileSync(TODO_IDLE_FILE, "utf8")); if (j && typeof j === "object") clock = {liveAt: +j.liveAt || 0, saidAt: +j.saidAt || 0}; } catch { /* none yet */ }
   const now = Date.now(), r = todosIdleSettle(box, clock, now, {sayMs: TODO_IDLE_SAY, holdMs: TODO_IDLE_HOLD});
   if (r.clock) { const tmp = TODO_IDLE_FILE + ".tmp"; fs.writeFileSync(tmp, JSON.stringify(clock)); fs.renameSync(tmp, TODO_IDLE_FILE); }
-  if (r.say.length) {
+  if (r.say.length && wakeOn("wakeIdle")) { // token switch (story #194)
     terminalAdd(todoIdleLine(r.say, now), null, DEFAULT_APP, null, {kind: "todoidle", todos: r.say.slice(0, 30).map(x => x.t.id)});
     terminalNotify();
     console.log("to-do idle: " + r.say.slice(0, 5).map(x => "#" + x.t.id).join(", ") + (r.say.length > 5 ? " and " + (r.say.length - 5) + " more" : ""));
@@ -3344,7 +3377,7 @@ function queueReadyCheck(rows, tbox) {
     if (!todosReadable(TODOS_FILE)) return;
     const now = Date.now(), box = tbox || todosSettled(null), ready = queueReadyRows(box, now);
     const why = queueStep(queueState, {running: queueLiveWorkers(rows), live: queueLiveIds(rows), limit: queueLimit(), ready: ready.length, now, remindMs: QUEUE_REMIND, graceMs: QUEUE_GRACE});
-    if (!why) return;
+    if (!why || !wakeOn("wakeReady")) return; // token switch wakeReady off (story #194): no QUEUE READY line
     const cur = earCursor();
     if (terminalAll().msgs.some(m => m.kind === "queueready" && (cur == null ? !m.deliveredAt : m.id > cur) && now - m.t < OWED_DAY_MS && queueStill(m, ready) !== "")) return; // the last one is still unread (a moot one, every row it named started since, does not count)
     const text = queueText(ready);
@@ -3484,6 +3517,7 @@ function todosReadyRows(box, ids, byHand = []) {
     const t = box.todos.find(x => x.id === id);
     if (t && !t.done && todoTurn(t) === "you" && !t.pushedAt && !(byHand || []).includes(id)) turn.push(t);
     if (!t || t.done || todoTurn(t) !== "claude") continue; // lanes: a row whose open step is his is not Claude's to start
+    if (!wakeOn("wakeReady")) { console.log(`to-do #${t.id} [${t.kind}] ready (not told: wakeReady off)`); continue; } // token switch (story #194)
     terminalAdd(t.title, null, DEFAULT_APP, null, {kind: "todoready", todo: {id: t.id, kind: t.kind}});
     console.log(`to-do #${t.id} [${t.kind}] ready`);
     added++;
@@ -4961,6 +4995,7 @@ const server = http.createServer(async (req, res) => {
       const compactAt = b && b.source === "compact" ? Date.now() : aiSession && aiSession.compactAt; // a compaction (his, auto or ours) restarts "work since the last compact"
       aiSession = {id, at: aiSession && aiSession.id === id ? aiSession.at : Date.now(), terminal: term || (aiSession && aiSession.id === id ? aiSession.terminal : ""), pid: +(b && b.pid) > 0 ? +b.pid : 0, ...(tmux ? {tmux} : {}), ...(compactAt ? {compactAt} : {})};
       aiSessionSave();
+      if (b && typeof b.projects === "string" && !localCallerError(req)) tokenProfileSave(b.projects); // story #194: only a program on this Mac names the profile's transcripts
       console.log(`ai-session ${id} registered${b && b.takeover ? " (takeover)" : sameTerm ? " (same terminal)" : ""}`);
       return json(res, 200, {ok: true, session: id, registeredAt: aiSession.at});
     }
@@ -5069,6 +5104,19 @@ const server = http.createServer(async (req, res) => {
       appState = {composing: !!(b && b.composing), mic: !!(b && b.mic), t: Date.now()};
       return json(res, 200, appState);
     }
+  }
+  if (url.pathname === "/v1/tokens" || url.pathname === "/v1/tokens/switches") { // Settings > Tokens (story #194)
+    if (req.method === "GET" && url.pathname === "/v1/tokens") {
+      if (!req.board && !req.appBoard) return json(res, 403, {error: {message: "the token report is read by the board"}});
+      return json(res, 200, tokensRead({fresh: url.searchParams.get("fresh") === "1"}));
+    }
+    if (req.method !== "POST" || url.pathname !== "/v1/tokens/switches") return json(res, 405, {error: {message: "GET /v1/tokens, or POST /v1/tokens/switches"}});
+    if (!req.board && localCallerError(req)) return json(res, 403, {error: {message: "token switches are changed from the board on this Mac", code: "settings-board"}});
+    let b; try { b = JSON.parse(await readBodyCapped(req, TOKEN_SWITCHES_BODY_MAX)); } catch { return json(res, 400, {error: {message: "bad JSON"}}); }
+    const r = tokenSwitchChange(STATE_DIR, b);
+    if (r.error) return json(res, r.status, {error: {message: r.error, code: "token-switch"}});
+    if (r.changed.length) { writeTokenSwitches(STATE_DIR, r.values); console.log(`token switches: ${r.changed.map(k => k + " " + JSON.stringify(b[k])).join(", ")} (from the ${req.board ? "board" : "Mac"})`); }
+    return json(res, 200, tokensRead());
   }
   if (url.pathname === "/v1/usage") { // the apps' Settings usage line (#2006, plan item 11): token counts per model from the improve miner's history; read-only
     if (req.method !== "GET") return json(res, 405, {error: {message: "GET only"}});

@@ -32,7 +32,7 @@ export const LOCAL_ADDONS_DIR = "local-addons";
 // States: ready · not-installed · installing · update · off · error (bridge/addon-jobs.mjs adds the middle two).
 export const CORE_ROUTES = ["addons", "agents", "ai-session", "apns", "app-key", "app-state", "asks", "asks-gone", "backup", "backups", "board", "bridge", "changes", "chat", "code-host",
   "deploy", "desk", "doctor", "grants", "images", "inbox", "jira", "jobs", "models", "peer", "phone", "questions", "session", "sessions", "shot", "status", "stems", "stories", "takes",
-  "terminal", "terminal-prefs", "todos", "usage", "watchers"];
+  "terminal", "terminal-prefs", "todos", "tokens", "usage", "watchers"];
 export const ADDON_HOSTS = ["github", "gitlab"]; // bridge/codehost.mjs CODE_HOSTS (tests/code-host.test.mjs holds them equal)
 const ACTIONS = ["install", "update", "uninstall", "check"];
 const SETTING_TYPES = ["bool", "seconds", "choice"];

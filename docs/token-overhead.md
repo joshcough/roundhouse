@@ -105,6 +105,36 @@ So: a coordinator session carries about 13,000 tokens of Roundhouse text from th
 what it reads is Roundhouse's. A worker carries about 1,800 tokens (its brief's boilerplate and the skill-list entry),
 about 1.5% of what it reads.
 
+## The token report and its switches (story #194)
+
+The tables above measure the text Roundhouse adds. **Settings > Tokens** (GET /v1/tokens, `bridge/tokens.mjs`; the
+same in a terminal: `node tools/token-report.mjs`) measures what it all cost: every API call of the last 7 days in
+this profile's transcripts, priced per model (`bridge/token-prices.json`), each call booked once to one item of six
+parts (main session, workers, reviewers, watchers, hooks and briefs, skills). Items Roundhouse adds beyond plain
+terminal Claude Code are overhead; your asks, coding workers, first code reviews and your own skills are baseline.
+
+- **Main session**: each call belongs to the wake that began its turn: your message (through any road: the watcher,
+  the classic watcher's output, the hook handing rows over) is yours; a watcher line (TODO READY, QUEUE READY, TODO
+  IDLE, STALLED, WORK CHECK, PEER MSG, the watcher restarting) is the watchers'; a worker's report or wait is relaying.
+- **Text carved out of every call**: the brief and hook notes, worker briefs (written and read), skill text by skill,
+  bridge commands and receipts, watcher lines. A turn's exact context growth is shared between the pieces that
+  arrived in it by length (at most 1.5 times a piece's estimate), and each piece is re-read by every later call until
+  a compaction (the improve miner's method).
+- **Helpers**: their meta (description, agent type, depth, parent) says worker, reviewer (code, plan, UI) or plan
+  writer. A code review is a second round when its worker edited a file after the previous review started; reviewers
+  started together (a loop's finders, its triage) are one round. Helpers a worker starts that are not reviewers are
+  overhead, and so is the bridge's own chat helper (its sessions are in `sessions.json`).
+- **Read only**: `<CLAUDE_CONFIG_DIR>/projects`, else the projects folder the profile's own hook reported to the bridge
+  (only from a program on this Mac), else nothing: never `~/.claude` by guess. Only `*.jsonl` sessions, subagent files
+  and their `.meta.json`; a message id counted once across files. Only counts are served.
+
+The switches (`bridge/token-switches.mjs`, `<state>/token-switches.json`) are read on every use: the bridge checks the
+wake switches before it adds a TODO READY, QUEUE READY, TODO IDLE or STALLED line (the rows still show on the board);
+the hook (`tools/token-gate.mjs`) checks the spawn switches before an Agent call: Fable for reviewers (a reviewer must
+name a non-Fable model), plan review, UI review (the UI brief rule then stops asking for a reviewer line), review
+rounds per job (per worker and kind, `<state>/review-rounds/`), workers may start helpers. The work check is the `work`
+watcher's own switch. A refusal says which switch and what to do instead.
+
 ## How sure these are
 
 - **The token estimate.** Characters / 2.7 is calibrated on this machine's transcripts: the context grew by 2.7-2.8

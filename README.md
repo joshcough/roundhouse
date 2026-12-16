@@ -80,10 +80,42 @@ The app on an iPhone and an iPad, in its demo mode (Settings, Connection, **Try 
 
 ## What it costs in tokens
 
-- About 13k tokens when the main session starts (and after each compaction), mostly the coordinator skill.
-- About 90 tokens per chat message, and about 1.5k per worker brief.
-- In real use that is about 7% of what the main session reads and 1.5% of what a worker reads, mostly from the cache.
-  Estimates, ±15%. Details and how to measure your own: [docs/token-overhead.md](docs/token-overhead.md).
+Every part of Roundhouse that costs tokens is counted, and the costly ones can be turned off. **Settings > Tokens** on
+the board shows where this Mac's Claude tokens went over the last 7 days, per day and per week, split into the main
+session, workers, reviewers, watchers, hooks and briefs, and skills. The headline is what Roundhouse **adds** beyond
+plain terminal Claude Code; the work you would do anyway (your asks, coding agents, first code reviews) is shown apart.
+It reads only this profile's own Claude Code transcripts on this Mac (counts, never their text; no account, key or
+other profile). `node tools/token-report.mjs` prints the same in a terminal.
+
+Measured on a made-up example (2 days of one coordinator, 6 workers, 6 reviewers; `node tools/token-report.mjs
+--projects <folder written by tests/helpers/token-fixture.mjs> --now 2026-12-15T20:00`), at list prices:
+
+| Added by Roundhouse | Per day | Per wake | Switch that cuts it |
+|---|---:|---:|---|
+| Plan writers | $0.36 | | (part of a workflow you choose) |
+| Worker briefs (written and re-read) | $0.28 | | |
+| UI reviews | $0.35 | | UI review |
+| Extra review rounds | $0.34 | | Review rounds per job |
+| Plan reviews | $0.26 | | Plan review |
+| Coordinator skill and start-up brief | $0.19 | | |
+| Helpers a worker started | $0.07 | | Workers may start helpers |
+| Relaying worker reports | $0.06 | | |
+| Watcher wakes: restarts, idle and stalled, ready to-dos, work check | $0.09 | $0.007-0.013 | Wake Claude when a to-do is ready; Wake Claude about idle or stalled work; Work check |
+| Replies, notes and step ticks through the bridge | <$0.01 | | |
+| **All overhead** | **$2.00 (51%)** | | |
+| Work you would do anyway | $1.94 | | |
+
+All reviewers in that example ran on Fable: $1.60 a day. **Fable for reviewers** off runs them on Opus.
+
+How it is measured: the tokens of every API call come from the usage Claude Code records in the transcripts (exact),
+priced per model from `bridge/token-prices.json`. Which wake a main-session call belongs to (the line or message
+before it), how a call's new tokens split between the text that arrived in it, and whether an agent is a worker,
+reviewer or plan writer are estimates, and the view says so. A wake costs one or more calls that re-read the main
+session's whole context: about context size x the cache-read price, so with a 200k-token context on Opus about $0.04
+a call; your own numbers are in Settings > Tokens. The fixed text sizes (the brief, the skill, a watcher line) are in
+[docs/token-overhead.md](docs/token-overhead.md).
+
+The switches are per bridge, saved in its state folder, and apply to the next job with no restart.
 
 ## Trust model
 

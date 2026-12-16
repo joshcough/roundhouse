@@ -61,6 +61,7 @@ import Test.WorkTimesSpec as WorkTimes
 import Test.WatchersSpec as Watchers
 import Test.WatcherCardSpec as WatcherCard
 import Test.AddonsSpec as Addons
+import Test.TokensSpec as TokensSpec
 import Test.RefsSpec as Refs
 import Test.CodeHostSpec as CodeHost
 import Test.GitlabCiSpec as GitlabCi
@@ -136,6 +137,7 @@ main = runSpecAndExitProcess [ consoleReporter ] do
   GitlabCi.spec
   WatcherCard.spec
   Addons.spec
+  TokensSpec.spec
   Native.spec
   NativeChat.spec
   HideTabs.spec

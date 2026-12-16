@@ -19,7 +19,7 @@ import Prelude
 import Data.Array (elem, filter, find, head)
 import Data.Maybe (Maybe, fromMaybe)
 
-data Tab = General | Connection | Notifications | Watchers | Addons | Advanced
+data Tab = General | Connection | Notifications | Watchers | Tokens | Addons | Advanced
 
 derive instance Eq Tab
 
@@ -28,7 +28,7 @@ instance Show Tab where
 
 -- | In the order they are drawn.
 all :: Array Tab
-all = [ General, Connection, Notifications, Watchers, Addons, Advanced ]
+all = [ General, Connection, Notifications, Watchers, Tokens, Addons, Advanced ]
 
 -- | What is saved, and the tabs' test ids ("board.settingsTab.<key>").
 key :: Tab -> String
@@ -37,6 +37,7 @@ key = case _ of
   Connection -> "connection"
   Notifications -> "notifications"
   Watchers -> "watchers"
+  Tokens -> "tokens"
   Addons -> "addons"
   Advanced -> "advanced"
 
@@ -49,6 +50,7 @@ label = case _ of
   Connection -> "Connection"
   Notifications -> "Notifications"
   Watchers -> "Watchers"
+  Tokens -> "Tokens"
   Addons -> "Add-ons"
   Advanced -> "Advanced"
 
@@ -62,6 +64,7 @@ sectionTab = case _ of
   "notifications" -> Notifications
   "codehost" -> General
   "watchers" -> Watchers
+  "tokens" -> Tokens
   "addons" -> Addons
   "bridge" -> Advanced
   _ -> General

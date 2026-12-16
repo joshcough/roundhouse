@@ -10,6 +10,8 @@
 //   node board/tools/shots.mjs <port> --touch <out dir>  (to-dos #980/#985: every lane at 390 px touch and 1194 px, Default and Huge: no control under 44 px under a finger, row buttons drawn small and on one line, no lane tab cut off, no lane title shortened, a note's Reply inside its lane with a mouse; exit 1 on a failure)
 //   node board/tools/shots.mjs <port> --rows <out dir>  (to-do #1003: Work rows at 390 touch and 1194, Default and Huge: no line of buttons alone, buttons in the right column, a running row at most 3 lines; exit 1 on a failure)
 //   node board/tools/shots.mjs <port> --tabs    (to-dos #1007/#1011: Hide this tab on Jira, Settings' Hidden tabs and Show, the last tab kept; Check now on Work check ends with its result; exit 1 on a failure)
+//   node board/tools/shots.mjs <port> --history <out dir> [marker]  (story #213: Chat at 390 touch and 1194, Default and Huge: Show older pages back to the first row with
+//                                         the marker in its words (the bridge's archive too), each once; with the bridge cut off the device's own history draws and pages; Settings > General's line; exit 1 on a failure)
 //   node board/tools/shots.mjs <port> --check  (the lanes on the real page: routes, the lanes' graph mode, a narrow window; exit 1 on a failure)
 // Each state is a board.lanes value put in the throwaway profile's localStorage before the load. Prints, per picture,
 // the lanes on screen with their measured left edges and widths, so a sweep can be checked without opening every file.
@@ -723,6 +725,70 @@ async function rowsRun(port, out) {
   return failed;
 }
 
+// Story #213: chat history past the bridge's 200. Seed the throwaway bridge with more than 200 notes whose words carry
+// `marker` first (e.g. 300 POST /v1/inbox {text: "<marker> n", app: "chat"}); this counts them as the board shows them.
+async function historyRun(port, out, marker = "Older note number", want = 0) {
+  fs.mkdirSync(out, {recursive: true});
+  const b = await launch(); const url = `http://127.0.0.1:${port}/board/`;
+  let failed = 0;
+  const say = (ok, what, got) => { if (!ok) failed++; console.log(`${ok ? "ok    " : "FAILED"} ${what}${ok ? "" : ": " + JSON.stringify(got)}`); };
+  const shot = async name => { const f = path.join(out, name + ".png"); fs.writeFileSync(f, Buffer.from((await b.send("Page.captureScreenshot", {format: "png"})).data, "base64")); console.log(`       picture ${f}`); };
+  const COUNT = `JSON.stringify((() => { const t = [...document.querySelectorAll(".bubble")].map(e => e.textContent).filter(x => x.includes(${JSON.stringify(marker)})); return {n: t.length, distinct: new Set(t.map(x => (x.match(/${marker.replace(/[^\w ]/g, "")} (\\d+)/) || [])[1])).size, more: !!document.querySelector('[data-testid="ai.chat.older"]')}; })())`;
+  const older = async () => { for (let i = 0; i < 20; i++) { const c = JSON.parse(await b.evalJs(COUNT)); if (!c.more) return c; await b.evalJs(`document.querySelector('[data-testid="ai.chat.older"]').click()`); await sleep(900); } return JSON.parse(await b.evalJs(COUNT)); };
+  const toTop = () => b.evalJs(`(() => { const m = document.querySelector('[data-testid="ai.chat.older"]') || document.querySelector(".bubble"); if (m) m.scrollIntoView({block: "start"}); })()`);
+  const open = async (w, h, touch, ts, fresh) => {
+    await b.send("Emulation.setDeviceMetricsOverride", {width: w, height: h, deviceScaleFactor: 1, mobile: w < 500});
+    await b.send("Emulation.setTouchEmulationEnabled", {enabled: touch, maxTouchPoints: touch ? 5 : 1});
+    await b.send("Page.navigate", {url}); await sleep(600);
+    await b.evalJs(`(async () => { localStorage.clear(); localStorage.setItem("board.textSize", ${JSON.stringify(ts)}); localStorage.setItem("board.lanes", ${JSON.stringify(JSON.stringify(STATES.default))}); ${fresh ? `await new Promise(r => { const d = indexedDB.deleteDatabase("roundhouse-board-history"); d.onsuccess = d.onerror = d.onblocked = () => r(); }); await new Promise(r => { const d = indexedDB.deleteDatabase("roundhouse-board-kept"); d.onsuccess = d.onerror = d.onblocked = () => r(); });` : ""} })()`);
+    await b.send("Page.reload", {ignoreCache: true}); await sleep(2800);
+    if (w < 500) { await b.evalJs(`(() => { const t = [...document.querySelectorAll(".tabs .tab")].find(x => x.textContent.trim().startsWith("Chat")); if (t) t.click(); })()`); await sleep(700); }
+  };
+  try {
+    await b.send("Network.enable");
+    let total = want;
+    for (const ts of ["default", "huge"]) for (const [w, h, touch] of [[390, 844, true], [1194, 834, false]]) {
+      const tag = `${w}-${ts}`;
+      await open(w, h, touch, ts, true); // a new device: nothing kept
+      const first = JSON.parse(await b.evalJs(COUNT));
+      say(first.more, `${tag}: a new device offers Show older`, first);
+      await toTop(); await shot(`history-${tag}-top`);
+      const all = await older();
+      if (!total) total = all.n;
+      say(all.n === total && all.distinct === total && all.n > 200, `${tag}: Show older pages back through the bridge's archive to the first, each row once (${all.n})`, all);
+      await toTop(); await shot(`history-${tag}-first`);
+      // Settings > General: how much this device keeps
+      await b.evalJs(`document.querySelector('[data-testid="board.settingsBtn"]').click()`); await sleep(500);
+      await b.evalJs(`(() => { const t = document.querySelector('[data-testid="board.settingsTab.general"]'); if (t) t.click(); })()`); await sleep(700);
+      await b.evalJs(`(() => { const e = document.querySelector('[data-testid="board.history"]'); if (e) e.scrollIntoView({block: "center"}); })()`); await sleep(200);
+      let line = "";
+      for (let i = 0; i < 25 && (!line || line.startsWith("Counting")); i++) { line = await b.evalJs(`(document.querySelector('[data-testid="board.historyLine"]') || {}).textContent || ""`); if (line.startsWith("Counting")) await sleep(200); }
+      say(/^\d[\d,]* messages kept \(\d+(\.\d)? (KB|MB)\)\. Keeps up to 20,000 messages or 50 MB; after that the oldest are removed\.$/.test(line) && +line.replace(/,/g, "").split(" ")[0] >= total, `${tag}: Settings > General says how much is kept: "${line}"`, line);
+      await shot(`history-${tag}-settings`);
+      await b.evalJs(`document.querySelector('[data-testid="board.settingsClose"]').click()`); await sleep(300);
+      // no bridge: what this device kept draws, and Show older pages through it
+      await b.send("Network.setBlockedURLs", {urls: ["*/v1/*"]});
+      await b.send("Page.reload", {ignoreCache: false}); await sleep(2800);
+      if (w < 500) { await b.evalJs(`(() => { const t = [...document.querySelectorAll(".tabs .tab")].find(x => x.textContent.trim().startsWith("Chat")); if (t) t.click(); })()`); await sleep(700); }
+      let offline = false; // the header says so once the bridge has missed its rounds
+      for (let i = 0; i < 40 && !offline; i++) { offline = await b.evalJs(`/Offline|not answering/.test(document.querySelector("header, .header, body").innerText)`); if (!offline) await sleep(500); }
+      say(offline, `${tag} with no bridge: the header says Offline`, offline);
+      const off = JSON.parse(await b.evalJs(COUNT));
+      say(off.n >= 100, `${tag} with no bridge: the newest kept rows draw (${off.n})`, off);
+      const offAll = await older();
+      say(offAll.n === total && offAll.distinct === total, `${tag} with no bridge: Show older pages through this device's own history (${offAll.n})`, offAll);
+      await toTop(); await shot(`history-${tag}-offline`);
+      await b.send("Network.setBlockedURLs", {urls: []});
+      await b.send("Page.reload", {ignoreCache: false}); await sleep(3200);
+      if (w < 500) { await b.evalJs(`(() => { const t = [...document.querySelectorAll(".tabs .tab")].find(x => x.textContent.trim().startsWith("Chat")); if (t) t.click(); })()`); await sleep(700); }
+      const back = JSON.parse(await b.evalJs(COUNT));
+      const backAll = await older();
+      say(back.n > 0 && backAll.n === total && backAll.distinct === total, `${tag} back online: the bridge's rows merge in with no duplicates (${backAll.n})`, backAll);
+    }
+  } finally { await b.close(); }
+  return failed;
+}
+
 if (process.argv[1] && path.resolve(process.argv[1]) === new URL(import.meta.url).pathname) {
   const port = +process.argv[2];
   if (!port || port === 8787) { console.error("shots.mjs needs a throwaway bridge's port (never 8787)"); process.exit(1); }
@@ -734,6 +800,7 @@ if (process.argv[1] && path.resolve(process.argv[1]) === new URL(import.meta.url
   else if (process.argv[3] === "--focus") process.exit(await focusRun(port, process.argv[4] || "shots") ? 1 : 0);
   else if (process.argv[3] === "--composer") process.exit(await composerRun(port, process.argv[4] || "shots") ? 1 : 0);
   else if (process.argv[3] === "--touch") process.exit(await touchRun(port, process.argv[4] || "shots") ? 1 : 0);
+  else if (process.argv[3] === "--history") process.exit(await historyRun(port, process.argv[4] || "shots", process.argv[5] || undefined) ? 1 : 0);
   else if (process.argv[3] === "--rows") process.exit(await rowsRun(port, process.argv[4] || "shots") ? 1 : 0);
   else if (process.argv[3] === "--dock")process.exit(await dockRun(port, process.argv[4] || "shots") ? 1 : 0);
   else await shots(port, process.argv[3] || "shots", (process.argv[4] || WIDTHS.join(",")).split(",").map(Number), (process.argv[5] || Object.keys(STATES).slice(0, 4).join(",")).split(","));

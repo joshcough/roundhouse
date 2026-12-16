@@ -121,6 +121,7 @@ type SettingsView =
   , hiddenTabs :: Array { lane :: Lane, name :: String } -- to-do #1007: the tabs hidden on this bridge (a lane's ⋯ "Hide this tab")
   , tabsError :: Maybe String -- why the last Hide or Show was refused
   , shownTabs :: Array { lane :: Lane, name :: String } -- the tabs on the lane bar now (Hide a tab, here too: a phone draws no ⋯)
+  , history :: String -- story #213: how much chat history this device keeps, and the bound ("": not read yet)
   }
 
 -- | One section of the sheet: its id (data-testid "board.settings.<id>"), title and body.
@@ -166,7 +167,7 @@ tabAttention v = case _ of
 -- | To-do #761: Display (Text size) leads, and each section is drawn on its tab (SettingsTab.sectionTab).
 sections :: forall w. SettingsView -> Array (Section w)
 sections v =
-  [ displaySection v, tabsSection v ]
+  [ displaySection v, tabsSection v, historySection v ]
     <> (if isJust v.codeHost || isJust v.codeHostError then [ codeHostSection v ] else [])
     <> [ connectionSection v ]
     <> (if v.shell.app && (length notifPrefs > 0 || length pushes > 0) then [ notificationsSection v ] else [])
@@ -302,6 +303,21 @@ sheet v =
 -- | Display (General's first section): Text size, in a card.
 displaySection :: forall w. SettingsView -> Section w
 displaySection v = { id: "display", title: "", body: [ textSizeRow (fromMaybe Default v.shell.textSize) ] }
+
+-- | Story #213: Chat history (General, under Hidden tabs): how many messages and notes this device keeps and their
+-- | size, with the bound (Utils/History.js sizeLine). Read each time Settings opens.
+historySection :: forall w. SettingsView -> Section w
+historySection v =
+  { id: "history"
+  , title: ""
+  , body:
+      [ HH.div [ cls [ "settings-card", "settings-history" ], testId "board.history" ]
+          [ HH.h4 [ cls [ "settings-card-title" ] ] [ HH.text "Chat history on this device" ]
+          , HH.p [ cls [ "settings-fact" ], testId "board.historyLine" ] [ HH.text (if v.history == "" then "Counting…" else v.history) ]
+          , HH.p [ cls [ "dim", "settings-note" ] ] [ HH.text "You can read these with no connection. Show older, at the top of Chat, loads earlier messages." ]
+          ]
+      ]
+  }
 
 -- | To-do #1007: Hidden tabs (General, under Text size): each tab hidden from a lane's ⋯ with Show, which puts it back
 -- | on the lane bar and on screen. Set for the whole bridge, on every device.

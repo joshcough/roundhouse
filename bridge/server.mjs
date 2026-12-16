@@ -394,6 +394,7 @@ import {glabSignin, glabRun, pathWithBrew, gitlabHostOf, GLAB_DIRS} from "./glab
 import {tabsLoad, tabsSave, tabsChange, TABS_BODY_MAX} from "./tabs.mjs";
 import {dismissedLoad, dismissedAdd, dismissedChange, DISMISSED_BODY_MAX} from "./dismissed.mjs";
 import {starsLoad, starChange, starSet, starKeys, starsView, STARS_BODY_MAX} from "./stars.mjs";
+import {createArchive, threadPage} from "./history.mjs"; // story #213: older chat pages from the archive
 import {CODE_HOSTS, codeHostLoad, codeHostSave, codeHostCheck, codeHostView, codeHostLabel, CODE_HOST_BODY_MAX} from "./codehost.mjs";
 import {changesMigrateFind, codeHostPreview, watcherReady, watchersHostSwitch, codeHostStopped, watcherOnHost, offHostText, watchersLoad, watchersSave, watcherBeat, watcherBeatText, WATCHERS_BODY_MAX, watchersViewAll, watchersConfigLoad, watchersConfigPatch, watcherSettingsView, watcherScheduler, WATCHER_TABLE, WATCHERS_CONFIG_BODY_MAX, WATCHER_HISTORY_FILE, watcherHistoryAdd, watcherHistoryLoad, watcherSummaryCheck, watcherAbout, WATCHER_ID} from "./watchers.mjs";
 import {aiText, replyWho, withErrorCode, shownText, APP_TAG_RE, noticesOf, noticeClock} from "./served.mjs";
@@ -1870,6 +1871,7 @@ const CLI_APP = profile.defaultApp || profile.boardApp ? appIdOf(profile.default
 const appOrCliDefault = v => v == null || v === "" ? CLI_APP : v;
 const forApp = (row, app) => appIdOf(row.app) === app;
 // rows trimmed off the live files (the last 200 stay) are appended to archive/<file>-YYYY-MM.jsonl, never dropped
+const threadArchive = createArchive(path.join(STATE_DIR, "archive")); // story #213: read by GET /v1/board/thread?before=
 function archiveRows(name, rows) { if (!rows.length) return; try { const dir = path.join(STATE_DIR, "archive"); fs.mkdirSync(dir, {recursive: true}); fs.appendFileSync(path.join(dir, name + "-" + new Date().toISOString().slice(0, 7) + ".jsonl"), rows.map(r => JSON.stringify(r)).join("\n") + "\n"); } catch (err) { console.error("archive " + name + ": " + err.message); } }
 // imageDims(buf): {w, h} from a PNG's IHDR or a JPEG's SOF marker; null when neither.
 function imageDims(buf) {
@@ -5349,7 +5351,11 @@ const server = http.createServer(async (req, res) => {
   if (url.pathname === "/v1/board/thread") { // the web board's view of its conversation (bridge/board.mjs boardThread); its own page only, in both modes. Reads two files, writes nothing
     if (!boardish(req)) return json(res, 403, {error: {message: "the conversation is read only by the board's own page"}});
     const before = +(url.searchParams.get("before") || 0) || 0;
-    const r = boardThread(terminalAll(), inboxAll(), boardAppFor(req), {before, limit: url.searchParams.get("limit"), stars: starKeys(starsLoad(STATE_DIR), boardAppFor(req))});
+    const topts = {before, limit: url.searchParams.get("limit"), stars: starKeys(starsLoad(STATE_DIR), boardAppFor(req))};
+    // story #213: a page older than `before` reads on into the archive (bridge/history.mjs); the newest window says
+    // `more` whenever the archive has rows, so a new device can page back past the live 200
+    const r = before ? threadPage(threadArchive, terminalAll(), inboxAll(), boardAppFor(req), topts) : boardThread(terminalAll(), inboxAll(), boardAppFor(req), topts);
+    if (!before && !r.more && threadArchive.has()) r.more = true;
     const build = boardBuild(); // #2019: the board build served now; the page compares it with its own (a reload bar)
     if (!before && url.searchParams.has("cur")) { // to-do #766 (bridge/delta.mjs): an unchanged answer still names the build (the reload bar)
       const a = boardDeltas.answer("thread", boardAppFor(req), url.searchParams.get("cur"), () => ({app: boardAppFor(req), ...r, build}));

@@ -13,6 +13,8 @@ module Utils.Kept
   , clear
   , prune
   , withCur
+  , bridge
+  , pruneKeys
   ) where
 
 import Prelude
@@ -33,6 +35,8 @@ foreign import keepImpl :: String -> Json -> Effect Unit
 foreign import dropImpl :: String -> Effect Unit
 foreign import clearImpl :: Effect Unit
 foreign import pruneImpl :: Json -> Effect Unit
+foreign import bridgeImpl :: Effect String
+foreign import pruneKeysImpl :: Json -> Effect Json
 
 -- | An answer against what was kept: nothing moved; the whole answer as it is now (a delta folded in, or everything);
 -- | or a delta that does not fit what is kept (the cursor is dropped and the next ask gets everything).
@@ -74,3 +78,11 @@ prune = pruneImpl
 -- | A path with the list's cursor: path?cur=<cursor> (or &cur= after a query).
 withCur :: String -> String -> Effect String
 withCur name path = cursor name <#> \c -> path <> (if contains (Pattern "?") path then "&" else "?") <> "cur=" <> c
+
+-- | Story #213: this page's bridge key ("" when nothing is kept), known once `open` is back.
+bridge :: Effect String
+bridge = bridgeImpl
+
+-- | Story #213: a `shell` event's detail as {prefix, keys} of the profiles it lists (null: not a shell event).
+pruneKeys :: Json -> Effect Json
+pruneKeys = pruneKeysImpl

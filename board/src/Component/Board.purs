@@ -57,7 +57,7 @@ import Bridge.MonadBridge (staleTodo) -- "Still want these?"; its own line, so o
 import Bridge.Types.Phone (decodeQr)
 import Bridge.Types.BridgeSettings (BridgeSettings, decodeBridgeSettings)
 import Bridge.Types.Shell (Shell, adminMessage, browserShell, closedMessage, decodeAdminEvent, decodeShellEvent, helloMessage, liveProfile, prefMessage, textSizeMessage, profileMessage, profilePushMessage)
-import Bridge.Types.Thread (Star, ThreadRow, decodeStars, decodeThread, starKey, starParts)
+import Bridge.Types.Thread (Star, ThreadRow, decodeStars, decodeThread, rowKey, starKey, starParts)
 import Bridge.Types.Todo (Todo, TodoCounts, canTick, decodeTodo, decodeTodosPage, handActions, stepAt)
 import CSS.Class (cls, clsIf)
 import Component.Action (Action(..))
@@ -125,6 +125,7 @@ import Utils.Build (buildStamp)
 import Utils.Dom (Box, boundingRect, touchKeyboard, userScrolling, watchUserScroll, capturePointer, copyText, focusById, scrollTopOf, inLaneMenu, onControl, pointerButton, pointerButtons, pointerX, pointerY, flashById, revealTab, scrollIntoViewById, setVar)
 import Utils.Keys (KeyAction(..), keyList, keyToAction)
 import Utils.Kept as Kept
+import Utils.History as History
 import Utils.Prefs as Prefs
 import Utils.TextSize as TextSize
 import Web.DOM.Element as Element
@@ -198,6 +199,7 @@ type State =
   , rows :: Array ThreadRow
   , rev :: String
   , threadMore :: Boolean
+  , historyLine :: String -- story #213: Settings > General's line of how much chat history this device keeps ("": not read yet)
   , threadLoaded :: Boolean
   , draft :: String
   , shots :: Array Shot -- his pictures for the next message (docs/plans/2026-12-11-board-send-pictures.md)
@@ -403,6 +405,7 @@ initialState i =
   , rows: []
   , rev: ""
   , threadMore: false
+  , historyLine: ""
   , threadLoaded: false
   , draft: ""
   , shots: []
@@ -628,7 +631,7 @@ header s =
 
 -- | The header's gear and the Settings sheet (Component.Settings): what they draw from the state.
 settingsView :: State -> Settings.SettingsView
-settingsView s = { phone: s.status >>= _.phone, phoneQr: s.phoneQr, phoneError: s.phoneError, open: s.settingsOpen, bridge: s.bridge, bridgeError: s.bridgeError, bridgeUrl: s.bridgeUrl, restarting: isJust s.bridgeRestarting, native: s.native, now: s.now, shell: s.shell, profileForm: s.profileForm, removing: s.removing, watchers: s.watcherPage, watchersError: s.watcherError, codeHost: s.watcherPage >>= _.codeHost, codeHostError: s.codeHostError, codeHostNote: s.codeHostNote, codeHostAsk: s.codeHostAsk, gitlabHost: s.gitlabHost, watcher: s.watcherOpen, storyRepoDraft: { text: s.storyRepoDraft, error: s.storyRepoError }, addons: s.addonsPage, addonsError: s.addonsError, tokens: s.tokensPage, tokensError: s.tokensError, addonLog: s.addonLog, addonRemoving: s.addonRemoving, tab: s.settingsTab, liveRoad: maybe "" _.road s.road, hiddenTabs: map (\l -> { lane: l, name: laneTitle s l }) (tabsOff s), tabsError: s.tabsError, shownTabs: map (\l -> { lane: l, name: laneTitle s l }) (lanesHere s) }
+settingsView s = { phone: s.status >>= _.phone, phoneQr: s.phoneQr, phoneError: s.phoneError, open: s.settingsOpen, bridge: s.bridge, bridgeError: s.bridgeError, bridgeUrl: s.bridgeUrl, restarting: isJust s.bridgeRestarting, native: s.native, now: s.now, shell: s.shell, profileForm: s.profileForm, removing: s.removing, watchers: s.watcherPage, watchersError: s.watcherError, codeHost: s.watcherPage >>= _.codeHost, codeHostError: s.codeHostError, codeHostNote: s.codeHostNote, codeHostAsk: s.codeHostAsk, gitlabHost: s.gitlabHost, watcher: s.watcherOpen, storyRepoDraft: { text: s.storyRepoDraft, error: s.storyRepoError }, addons: s.addonsPage, addonsError: s.addonsError, tokens: s.tokensPage, tokensError: s.tokensError, addonLog: s.addonLog, addonRemoving: s.addonRemoving, tab: s.settingsTab, liveRoad: maybe "" _.road s.road, hiddenTabs: map (\l -> { lane: l, name: laneTitle s l }) (tabsOff s), tabsError: s.tabsError, shownTabs: map (\l -> { lane: l, name: laneTitle s l }) (lanesHere s), history: s.historyLine }
 
 -- | The lane bar: one chip per lane, always all four in the same place (on = on screen). A chip SHOWS its lane
 -- | (un-hidden, and it takes the last place when not all fit). When every shown lane fits, a chip whose lane is on
@@ -1605,12 +1608,30 @@ handleAction = case _ of
       when (bottom /= st0.atBottom || (st0.newPill && bottom) || isJust st0.pressId) do
         H.modify_ \st -> st { atBottom = bottom, newPill = st.newPill && not bottom, pressId = Nothing }
   OlderThread -> do
+    -- story #213: the bridge's older page first (it reads on into its archive, so a device that never saw a row gets
+    -- it, and it is kept here too); when the bridge has nothing older or cannot be reached, this device's own. The time
+    -- is the oldest row's + 1 ms (rows of one ms are not skipped; mergeRows shows each once).
     s <- H.get
+    fb <- chatFromBottom -- the rows he was reading stay where they are on screen; the older ones go in above them
     for_ (oldestT s.rows) \t -> do
-      r <- getJson ("../v1/board/thread?before=" <> show t)
-      case r of
-        Right j -> for_ (decodeThread j) \th -> H.modify_ \st -> st { rows = mergeRows st.rows th.rows.items, threadMore = th.more }
-        Left e -> failed e
+      r <- getJson ("../v1/board/thread?before=" <> show (t + 1.0))
+      let shown = map rowKey s.rows
+      let fresh th = filter (\x -> not (elem (rowKey x) shown)) th.rows.items
+      let served = either (const Nothing) decodeThread r
+      case r, served of
+        Right j, Just th | not (null (fresh th)) -> do
+          liftEffect (History.add j)
+          H.modify_ \st -> st { rows = mergeRows st.rows th.rows.items, threadMore = th.more }
+          for_ fb restoreChat
+        _, _ -> do
+          local <- liftAff (History.older (t + 1.0))
+          case decodeThread local of
+            Just lt | not (null (fresh lt)) -> do
+              H.modify_ \st -> st { rows = mergeRows st.rows lt.rows.items, threadMore = lt.more || maybe false _.more served }
+              for_ fb restoreChat
+            _ -> case r of
+              Left e -> failed e
+              Right _ -> H.modify_ _ { threadMore = false }
   ToBottom -> toBottom
   ToggleKeys -> H.modify_ \st -> st { keysOpen = not st.keysOpen, settingsOpen = false }
   TokenInput t -> H.modify_ _ { tokenDraft = t }
@@ -1755,6 +1776,7 @@ handleAction = case _ of
   NativeEvent e | Just r <- decodeRoadEvent (Native.eventDetail e) -> H.modify_ _ { road = Just r } -- msg #750: the header's label
   NativeEvent e | Just sh <- decodeShellEvent (Native.eventDetail e) -> do -- to-do #352: the app's profiles and switches
     liftEffect (Kept.prune (Native.eventDetail e)) -- to-do #766: nothing stays kept of a profile that is gone
+    liftEffect (Kept.pruneKeys (Native.eventDetail e) >>= History.prune) -- story #213: nor its chat history
     -- to-do #760: the app's own Text size wins (it seeds a new page, and follows the app's picker); an app that has
     -- none yet is told this page's, so the two stay in step
     had <- H.gets _.shell.textSize
@@ -1822,6 +1844,7 @@ handleAction = case _ of
     savedTab <- liftEffect (Prefs.get SettingsTab.prefKey) -- the gear opens on the tab picked last (General the first time)
     H.modify_ \st -> st { settingsOpen = open, keysOpen = false, profileForm = Nothing, removing = Nothing, watcherOpen = Nothing, settingsTab = if open then fromMaybe SettingsTab.General (savedTab >>= SettingsTab.fromKey) else st.settingsTab }
     liftEffect (focusById (if open then "settings-close" else "settings-btn"))
+    when open (liftAff History.line >>= \l -> H.modify_ _ { historyLine = l }) -- story #213
     when open (handleAction BridgeLoad *> handleAction WatchersLoad *> handleAction AddonsLoad *> handleAction (TokensLoad false))
     unless open settingsClosed
   BridgeLoad -> do
@@ -3004,6 +3027,7 @@ applyThread j = for_ (decodeThread j) \th -> do
   H.modify_ _ { served = th.build }
   checkBuild
   unless th.unchanged do
+    liftEffect (History.add j) -- story #213: every row this device is served stays on it
     st <- H.get
     let rows = mergeRows st.rows (keepStars st.starring st.rows (keepReactions st.reacting st.rows th.rows.items))
     let grew = length rows > length st.rows
@@ -3019,6 +3043,7 @@ applyThread j = for_ (decodeThread j) \th -> do
 hydrate :: forall o m. MonadAff m => MonadBridge m => H.HalogenM State Action () o m Unit
 hydrate = do
   o <- liftAff Kept.open
+  liftEffect (Kept.bridge >>= History.use) -- story #213: the chat history is kept per the same bridge
   for_ (O.lookup "agents" o) (applyAgents true)
   for_ (O.lookup "todos" o) applyTodos
   for_ (O.lookup "changes" o) applyChanges
@@ -3027,6 +3052,12 @@ hydrate = do
   for_ (O.lookup "stories" o >>= decodeStoriesPage) \page -> H.modify_ \st -> st { plan = (applyStories 0.0 page st.plan) { at = 0.0 } }
   for_ (O.lookup "jira" o >>= decodeJiraPage) \page -> H.modify_ \st -> st { jira = (applyPage 0.0 page st.jira) { at = 0.0 } }
   for_ (O.lookup "thread" o) applyThread
+  -- story #213: the newest rows this device kept, past the window last served (and with no bridge at all)
+  local <- liftAff History.newest
+  for_ (decodeThread local) \lt -> unless (null lt.rows.items) do
+    st <- H.get
+    H.modify_ _ { rows = mergeRows st.rows lt.rows.items, threadMore = true, threadLoaded = true }
+    unless st.threadLoaded toBottom
   H.modify_ _ { fromKept = not (O.isEmpty o), agentsAllAt = 0.0, changesAt = 0.0, changesSeen = Nothing }
   loadImages
 

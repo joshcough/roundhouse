@@ -179,3 +179,7 @@ export const keepImpl = name => full => () => { one.keep(name, full); };
 export const dropImpl = name => () => { one.drop(name); };
 export const clearImpl = () => { one.clear(); };
 export const pruneImpl = detail => () => { const k = shellKeys(detail, inAppPage(globalThis)); if (k) createKept({store: store(), bridge: null}).prune(k.prefix, k.keys); };
+// story #213 (Utils/History.js keeps the chat history per the same bridge): this page's bridge key ("" for none), and a
+// `shell` event's {prefix, keys} (null: not one)
+export const bridgeImpl = () => one.bridge || "";
+export const pruneKeysImpl = detail => () => shellKeys(detail, inAppPage(globalThis)) || null;

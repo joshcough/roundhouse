@@ -304,7 +304,7 @@ test("hook: an Agent brief with steps but no tick command is refused with the ex
   const spawnIt = (prompt, id) => run({session_id: "sess-1", transcript_path: "/tmp/t.jsonl", cwd: sb.root + "/demo-app", permission_mode: "auto", hook_event_name: "PreToolUse", tool_name: "Agent", tool_use_id: id, tool_input: {description: "Build the new feature", prompt, subagent_type: "general-purpose", run_in_background: true}}, env);
   const spawned = id => srv.requests.some(r => r.path === "/v1/agents/auto" && r.json && r.json.event === "spawn" && r.json.toolUseId === id);
   const plain = BRIEF.replace("`--agent-step`", "a tick"); // BRIEF names --agent-step: that counts as spelled out
-  const line = "Tick each step the moment you finish it: `node " + cli + " --agent-step --self <n>`";
+  const line = "Tick each step in the command that finishes it: `<cmd> && node " + cli + " --agent-step --self <n>`.";
   for (const [prompt, id] of [[plain + "Worktree: /Users/x/wt/feat Branch: feat\n", "toolu_b1"], [plain, "toolu_b2"], ["Goal: x\nTo-dos: #41, #42\n", "toolu_b5"]]) {
     const r = await spawnIt(prompt, id);
     const o = r.json && r.json.hookSpecificOutput;
@@ -321,5 +321,5 @@ test("hook: an Agent brief with steps but no tick command is refused with the ex
   assert.equal((await spawnIt(plain + "Tick: node /a/bridge.mjs --agent-step /Users/x/wt/feat <n>\n", "toolu_b4")).out, "", "a worktree tick line: through");
   // a CLI path the hook cannot name: still refused, with a placeholder to fill
   const r = await run({session_id: "sess-1", transcript_path: "/tmp/t.jsonl", cwd: sb.root + "/demo-app", hook_event_name: "PreToolUse", tool_name: "Task", tool_use_id: "toolu_b7", tool_input: {description: "Build the new feature", prompt: plain}}, hookEnv(sb, {BRIDGE_URL: srv.url, NR_HOOK_CLI: "bridge.mjs"}));
-  assert.match(r.json.hookSpecificOutput.permissionDecisionReason, /`node <absolute path>\/roundhouse\/tools\/bridge\.mjs --agent-step --self <n>`/);
+  assert.match(r.json.hookSpecificOutput.permissionDecisionReason, /`<cmd> && node <absolute path>\/roundhouse\/tools\/bridge\.mjs --agent-step --self <n>`/);
 });

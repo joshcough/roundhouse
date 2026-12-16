@@ -89,7 +89,7 @@ export const COMMANDS = {
   "--todo-priority": {pos: [TODO_ID, {name: "high|normal|low", required: true, need: "--todo-priority <to-do> takes high, normal or low"}], flags: {"--force": B}},
   "--todo-closes-on": {pos: [TODO_ID, {name: "list|none", required: true, need: "--todo-closes-on needs the list or none: --todo-closes-on <to-do> change:<id>:merged,agent:<id>:done"}], flags: {}},
   "--todo-not-before": {pos: [TODO_ID, {name: "time|none", required: true, need: "--todo-not-before needs the time or none: --todo-not-before <to-do> 2026-12-14T21:00 (or 48h, or none)"}], flags: {}},
-  "--todo-list": {pos: [], flags: {"--all": B, "--ready": B, "--idle": B, "--kind": V({arg: "kind"})}},
+  "--todo-list": {pos: [], flags: {"--all": B, "--ready": B, "--idle": B, "--short": B, "--kind": V({arg: "kind"})}},
   "--todo-sync-file": {pos: [{name: "path", required: true, need: "--todo-sync-file needs a file: --todo-sync-file rows.json"}], flags: {}},
   "--question-close": {pos: [TODO_ID], flags: {"--decided": V({arg: "text", required: true, need: "--question-close needs what Claude decided: --question-close <to-do> --decided \"went with blue\""}), "--attention": V({arg: "money|data|others|irreversible|against-pref|failure"})}},
   // the Changes panel (changeArgs)

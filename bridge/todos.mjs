@@ -2073,7 +2073,9 @@ function questionDecide(box, t, now, body) {
 // The CLI's --todo-list lines: "#3 [for you] Sign in to Xcode (chat) · waits on #2, agent "Scroll fix", change shop-api!41" with the detail
 // indented under it. Rows come in the view's order (ready ones first). ready: blocked and started rows left out (a worker
 // is on a started one: to-do #89, the coordinator read #66 as free); kind: one kind only.
-export function todosText(rows, {all = false, ready = false, kind = "", idle = false} = {}) {
+// A done row prints no detail (its title and outcome are enough; --all printed 268 KB at home, to-do #1043), and short
+// prints one line a row.
+export function todosText(rows, {all = false, ready = false, kind = "", idle = false, short = false} = {}) {
   if (idle) { rows = rows.filter(t => !t.done && t.idle); if (!rows.length) return "no idle to-dos"; }
   const k = kind ? KIND_ALIASES[kind] || kind : "";
   const shown = rows.filter(t => (all || !t.done) && !(ready && ((t.waits && t.waits.length) || t.stage === "started")) && (!k || t.kind === k));
@@ -2088,7 +2090,7 @@ export function todosText(rows, {all = false, ready = false, kind = "", idle = f
     (!t.done && t.idle ? " · " + t.idle.text : "") +
     (t.done && t.doneNote ? " · " + t.doneNote : "") +
     (t.done && t.unseen ? " · not seen yet" + (t.catchUp ? " (" + t.catchUp + ")" : "") : "") +
-    (t.detail ? "\n" + t.detail.split("\n").map(l => "    " + l).join("\n") : "")).join("\n");
+    (t.detail && !t.done && !short ? "\n" + t.detail.split("\n").map(l => "    " + l).join("\n") : "")).join("\n");
 }
 // One wait in the CLI's words (--todo-list and the --todo-* answers).
 export const closeText = c => c.change != null ? "change " + c.change + " " + (c.when === "closed" ? "closed unmerged" : c.when === "ended" ? "ends" : "merged") : `agent "${c.label}" done`;

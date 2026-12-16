@@ -203,9 +203,20 @@ function whatOf(tool, input) {
 const cardFor = (ev, kind, extra) => ({kind, session: ev.session_id, agent_id: ev.agent_id || "", agent_type: ev.agent_type || "", cwd: ev.cwd, repo: String(ev.cwd).slice((rootOf(ev.cwd) || ROOT).length + 1).split("/")[0], app: appFor(ev.cwd), tool: ev.tool_name, summary: summaryOf(ev.tool_name, ev.tool_input), what: whatOf(ev.tool_name, ev.tool_input), detail: String((ev.tool_input && ev.tool_input.description) || "").slice(0, 1000), hash: inputHash(ev.tool_input), ...extra});
 
 // ---- SessionStart
+// gh prints a 700-byte "hint: ... gh event listen ..." block after every command on an open pull request when it sees
+// it runs under an agent (AI_AGENT or CLAUDECODE set); the coordinator read it 56 times in one session (to-do #1043).
+// Claude Code sources CLAUDE_ENV_FILE before each Bash command of the session (its workers' too), so a gh function there
+// clears those two for gh alone. Appended once; anything else in the file is kept. Any failure writes nothing.
+const GH_QUIET = "gh() { AI_AGENT= CLAUDECODE= command gh \"$@\"; } # Roundhouse: no agent hint from gh (to-do #1043)\n";
+function quietGh() {
+  const f = env.CLAUDE_ENV_FILE;
+  if (typeof f !== "string" || !path.isAbsolute(f)) return;
+  try { let had = ""; try { had = fs.readFileSync(f, "utf8"); } catch {} if (!had.includes(GH_QUIET)) fs.appendFileSync(f, (had && !had.endsWith("\n") ? "\n" : "") + GH_QUIET); } catch {}
+}
 const START_MAX = 9500; // brief + role note; Claude Code files away a hook's context past 10,000 characters
 async function sessionStart(ev) {
   if (!inScope(ev) || ev.agent_id) return; // a subagent's compaction is not the AI starting: it must never register or start a watcher
+  quietGh();
   // The terminal tab's id (iTerm/Terminal.app/tmux set one per tab, and it survives /clear, which gives the session a new
   // id): the bridge lets the same tab re-register over its own live watcher, and refuses any other tab (409).
   const terminal = env.TMUX_PANE || env.ITERM_SESSION_ID || env.TERM_SESSION_ID || "";
@@ -400,6 +411,7 @@ async function preToolUse(ev) {
   if (!inScope(ev)) return;
   const tool = ev.tool_name, input = ev.tool_input || {};
   if (badDescription(tool, input)) return pre("deny", "Add a plain description saying what this does and what it waits for, e.g. 'Wait for the CI run to finish'. It needs at least 3 words, not a generic one like 'Run command' or 'Polling', and not the command text.");
+  if (SPAWN.has(tool) && aloneTickBrief(input.prompt)) return pre("deny", briefAlone(CLI)); // ticks ride along (to-do #1043)
   if (SPAWN.has(tool) && untickedBrief(input.prompt)) return pre("deny", briefTick(CLI)); // a brief with steps carries its tick line, or no worker starts (msgs #761-#762)
   if (SPAWN.has(tool) && uiMissing(input)) return pre("deny", uiBriefRefusal(UI_BRIEF, uiMissing(input), TICK_LINE(CLI))); // UI work names the style guide and a separate reviewer, or no worker starts (to-do #839)
   if (SPAWN.has(tool)) { // the token switches (story #194, tools/token-gate.mjs): read from the bridge's state folder, never the network
@@ -469,10 +481,18 @@ const spawnGate = (ev, input) => {
 };
 // UI reviews off (token switch uiReview, story #194): the brief still names the style guide, but no reviewer line
 const uiMissing = input => { const m = uiBriefMissing(UI_BRIEF, input.prompt, input.subagent_type); if (!m || tokenSwitchValues(STATE).uiReview !== false) return m; return m.styleGuide ? {...m, reviewer: false} : null; };
-const TICK_LINE = cli => `Tick each step the moment you finish it: \`node ${path.isAbsolute(String(cli || "")) && !/\s/.test(cli) ? cli : "<absolute path>/roundhouse/tools/bridge.mjs"} --agent-step --self <n>\``;
+// The tick rides on the command that finishes the step (to-do #1043): a tick in a call of its own is a whole model call
+// (about 1,100 a week), while `<cmd> && <tick>` costs none and ticks only when the step's command succeeded. The hook reads
+// every tick in a command (stepTicks), so a chained one finds its row as one alone does.
+const TICK_LINE = cli => `Tick each step in the command that finishes it: \`<cmd> && node ${path.isAbsolute(String(cli || "")) && !/\s/.test(cli) ? cli : "<absolute path>/roundhouse/tools/bridge.mjs"} --agent-step --self <n>\`.`;
 function briefTick(cli) {
   return `Refused: this brief has steps (its first numbered list, to-do bullets or a To-dos line) but no tick command, so the worker's Agents row would stay at step 0 and the steps would show as not reported. Add this line to the brief, word for word, and spawn it again:\n${TICK_LINE(cli)}`;
 }
+// A brief whose tick line asks for each tick "alone", "as its own Bash command" or "in a separate call" (to-do #1043):
+// every tick would be its own model call. Refused with the ride-along line.
+const ALONE_TICK = /\balone\b|\bown\s+(?:bash\s+)?(?:command|call)\b|\bseparate\s+(?:bash\s+)?(?:command|call)\b/i;
+const aloneTickBrief = prompt => typeof prompt === "string" && !!briefSteps(prompt) && prompt.slice(0, 8192).split("\n").some(l => /--agent-step\b/.test(l) && ALONE_TICK.test(l));
+const briefAlone = cli => `Refused: this brief asks for each step tick as a call of its own, and every such tick is its own model call. Replace that line with this one, word for word, and spawn it again:\n${TICK_LINE(cli)}`;
 
 // ---- PermissionRequest
 const permission = decision => emit({hookSpecificOutput: {hookEventName: "PermissionRequest", decision}});
@@ -973,7 +993,7 @@ function agentEvent(ev) {
   if (e === "SessionEnd") return session && {event: "session-end", session, reason: String(ev.reason || "").slice(0, 40)};
   if (e === "PostToolUseFailure") return SPAWN.has(tool) && okId(ev.tool_use_id) && {event: "failed", toolUseId: ev.tool_use_id, error: String(ev.error || "").slice(0, 300)};
   if (e === "PreToolUse") {
-    if (SPAWN.has(tool)) return session && okId(ev.tool_use_id) && !badDescription(tool, input) && !untickedBrief(input.prompt) && !uiMissing(input) && !spawnGate(ev, input).deny && {event: "spawn", session, toolUseId: ev.tool_use_id, description: String(input.description || "").replace(/\s+/g, " ").trim().slice(0, 80), model: String(input.model || "").slice(0, 40), agentType: String(input.subagent_type || "").slice(0, 40), prompt: clipB(input.prompt, 8192), ...(me ? {parent: me} : {}), ...(briefPlace(input.prompt) || {}), ...(briefTodos(input.prompt) ? {todos: briefTodos(input.prompt)} : {}), ...(briefSteps(input.prompt) ? {steps: briefSteps(input.prompt)} : {})}; // the brief's numbered list: the row's steps (to-do #301)
+    if (SPAWN.has(tool)) return session && okId(ev.tool_use_id) && !badDescription(tool, input) && !untickedBrief(input.prompt) && !aloneTickBrief(input.prompt) && !uiMissing(input) && !spawnGate(ev, input).deny && {event: "spawn", session, toolUseId: ev.tool_use_id, description: String(input.description || "").replace(/\s+/g, " ").trim().slice(0, 80), model: String(input.model || "").slice(0, 40), agentType: String(input.subagent_type || "").slice(0, 40), prompt: clipB(input.prompt, 8192), ...(me ? {parent: me} : {}), ...(briefPlace(input.prompt) || {}), ...(briefTodos(input.prompt) ? {todos: briefTodos(input.prompt)} : {}), ...(briefSteps(input.prompt) ? {steps: briefSteps(input.prompt)} : {})}; // the brief's numbered list: the row's steps (to-do #301)
     if (!me) return null;
     if (tool === "SubagentHandback") return {event: "handback", agentId: me, phase: "pre", text: clipB(textOf(input.message), 8192)};
     if (tool !== "Bash" && !stepDue(me)) return null;

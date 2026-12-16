@@ -180,7 +180,7 @@ test("the hook refuses a sub-agent's CI wait and whole test run, lets the main A
 test("warm-wait: starts the command, returns within --max while it runs, then reports its exit and output", t => {
   const d = tempDir(t, "rh-ww-"), log = path.join(d, "run.log"), ww = path.join(TOOLS, "warm-wait.mjs");
   let r = spawnSync(process.execPath, [ww, "--log", log, "--max", "1", "--", "sh", "-c", "echo first; sleep 3; echo second; exit 4"], {encoding: "utf8"});
-  assert.equal(r.status, 0); assert.match(r.stdout, /still running after/); assert.match(r.stdout, /call again now/);
+  assert.equal(r.status, 75); assert.match(r.stdout, /still running after/); assert.match(r.stdout, /call again now/);
   r = spawnSync(process.execPath, [ww, "--log", log, "--max", "10"], {encoding: "utf8"});
   assert.equal(r.status, 4); assert.match(r.stdout, /finished: exit 4/); assert.match(r.stdout, /first\nsecond/);
   r = spawnSync(process.execPath, [ww, "--log", path.join(d, "none.log")], {encoding: "utf8"});

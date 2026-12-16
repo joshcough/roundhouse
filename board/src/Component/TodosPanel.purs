@@ -163,7 +163,8 @@ render p =
             -- the badges, kind, status, priority and number: beside a short title, under a long one (one line with the badges)
             , HH.span [ cls [ "row-meta" ] ]
                 ( mapWithIndex (chip t) (chipsOf t) <> refChips p.refs t.title <> workChipHtml t <> endedChipHtml t <> picsChip t <> stepsChip t <> storyChip ("ai.todos.story." <> show t.id) (M.lookup ("todo:" <> show t.id) p.stories) <>
-                    [ srcTag t
+                    [ reviewLink t
+                    , srcTag t
                     , case t.yourStep of
                         Just y | not t.done -> HH.span [ cls [ "q-status", "your-step-tag" ], HP.title "The next move is yours: Claude waits for it", testId ("ai.todos.yourstep.tag." <> show t.id) ] [ HH.text ("Your step " <> show y.n <> " of " <> show y.of) ]
                         _ -> HH.text ""
@@ -315,7 +316,7 @@ render p =
             Nothing -> HH.div [ cls [ "detail-none" ] ]
               [ HH.p [ testId ("ai.todos.info.none." <> show t.id) ] [ HH.text "No details were saved for this one." ] ]
         , HH.div [ cls [ "detail-none" ] ]
-            [ HH.button [ cls [ "ask" ], HP.type_ HP.ButtonButton, HE.onClick \_ -> AskTodo t.id, HP.title "Ask about it or say what to do (q)", testId ("ai.todos.info.ask." <> show t.id) ] [ HH.text "↩ Reply" ] ]
+            [ HH.button [ cls [ "ask" ], HP.type_ HP.ButtonButton, HE.onClick \_ -> AskTodo t.id, HP.title "Ask about it or say what to do (q)", testId ("ai.todos.info.ask." <> show t.id) ] [ HH.text (if t.source == "review" then "↩ Ask Claude" else "↩ Reply") ] ]
         ]
           <> (if null t.images then [] else [ HH.div [ cls [ "pics" ], testId ("ai.todos.images." <> show t.id) ] (map (picture p.images p.zoomed ("Picture for to-do #" <> show t.id)) t.images) ])
           <> catMaybes
@@ -418,13 +419,17 @@ render p =
   srcLink t = case t.url of
     Just u -> HH.a [ cls [ "src-link" ], HP.href u, HP.target "_blank", HP.rel "noopener noreferrer", HP.title (if isJira t then "Open the ticket in Jira; it is done when Jira says so" else "Open " <> fromMaybe "the issue" t.repo <> " on its forge; it is done when the issue closes"), testId ("ai.todos.link." <> show t.id) ] [ HH.text "↗" ]
     Nothing -> HH.span [ cls [ "src-link", "dim" ], HP.title (fromMaybe "the plan" t.path <> ": done when the line is checked off on main"), testId ("ai.todos.link." <> show t.id) ] [ HH.text "¶" ]
+  -- story #178: a review row's link straight to the comment on its forge (the tick box sits where an issue row's ↗ is)
+  reviewLink t = case t.url of
+    Just u | t.source == "review" -> HH.a [ cls [ "chip", "review-link" ], HP.href u, HP.target "_blank", HP.rel "noopener noreferrer", HP.title "Open the comment on its forge; answer it there and this closes by itself", testId ("ai.todos.comment." <> show t.id) ] [ HH.text "Open comment ↗" ]
+    _ -> HH.text ""
   srcTag t =
     HH.span [ cls [ "src-tag", tagClass t, clsIf (tagOf t == "Quick") "src-quick" ], testId ("ai.todos.src." <> show t.id) ]
       ( [ HH.span [ cls [ "src-kind" ] ] [ HH.text (tagOf t) ] ]
           <>
             ( case t.repo of
-                Just rp -> [ HH.span [ cls [ "dim" ] ] [ HH.text (" " <> rp) ] ]
-                Nothing -> []
+                Just rp | t.source /= "review" -> [ HH.span [ cls [ "dim" ] ] [ HH.text (" " <> rp) ] ] -- a review row's title names its change
+                _ -> []
             )
           <>
             ( case fileName t of

@@ -131,6 +131,7 @@ const w = JSON.parse(fs.readFileSync(path.join(dir, "world.json"), "utf8"));
 if (w.fail) { console.error(w.fail); process.exit(1); }
 const out = v => { process.stdout.write(JSON.stringify(v === undefined ? [] : v)); process.exit(0); };
 ${name === "gh" ? `
+if (a[0] === "api" && a[1] === "graphql") out({data: {viewer: {login: "me"}}}); // the review pass (story #178): no comments here
 if (a[0] === "search" && a.includes("--review-requested")) out(w.review);
 if (a[0] === "search" && a.includes("--closed")) out(w.recent);
 if (a[0] === "search") out(w.mine);
@@ -143,6 +144,8 @@ if (p.startsWith("merge_requests?scope=created_by_me&state=opened")) out(w.glMin
 if (p.startsWith("merge_requests?")) out([]);
 const m = /merge_requests\\/(\\d+)(\\/.*)?$/.exec(p);
 if (m && m[2] === "/discussions?per_page=100") out(w.glDiscussions || []);
+if (m && m[2] === "/discussions?per_page=100&page=1") out(w.glDiscussions || []); // the review pass (story #178)
+if (m && String(m[2] || "").startsWith("/discussions?per_page=100&page=")) out([]);
 if (m && m[2] === "/approvals") out(w.glApprovals || {});
 if (m) out(w.glView);
 `}

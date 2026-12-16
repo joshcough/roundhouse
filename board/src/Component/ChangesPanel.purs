@@ -78,7 +78,7 @@ render p =
             ]
         , HH.div [ cls [ "facts" ] ]
             ( [ HH.span [ cls [ "state", "state-" <> c.state ] ] [ HH.text c.state ] ]
-                <> fact "pipeline" ((\x -> "checks " <> x) <$> c.pipeline) -- to-do #1037: "checks", not the CI word "pipeline"
+                <> fact (if c.pipeline == Just "failed" then "pipeline fact-pipeline-failed" else "pipeline") ((\x -> "checks " <> x) <$> c.pipeline) -- to-do #1037: "checks", not the CI word "pipeline"
                 -- story #178: a change with comments to answer says so below; the open/total line would be a second count
                 <> (if hasReviews c || hasHandled c then [] else fact "comments" ((\x -> show x.open <> " of " <> show x.total <> " comments open") <$> c.comments))
                 <> fact "approvals" (approvalsText <$> c.approvals)

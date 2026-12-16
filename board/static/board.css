@@ -378,7 +378,7 @@ button.chip:hover { border-color: var(--accent); }
 .facts { display: flex; flex-wrap: wrap; gap: 10px; font-size: 12px; margin-top: 4px; color: var(--dim); }
 .state { text-transform: lowercase; }
 .state-opened, .state-open { color: var(--ok); } .state-merged { color: var(--accent); } .state-closed { color: var(--dim); }
-.fact-conflicts { color: var(--bad); }
+.fact-conflicts, .fact-pipeline-failed { color: var(--bad); } /* to-do #1037: failed checks read differently from passed ones (the guide's bad colour, beside the word) */
 .retarget { font-size: 12px; color: var(--gold); margin-top: 4px; }
 .row.change .fix .chip, .row.change .fix-ask { color: var(--text); } /* to-do #1037: "Fix it" took the green of the open row; a button is the guide's secondary, text colour */
 .fix { margin-top: 6px; } /* #2006: "Fix it" on a change row, and its question in the row */

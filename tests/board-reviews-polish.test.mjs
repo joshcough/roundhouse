@@ -48,3 +48,7 @@ test("#1037: Fix it on a change card is the guide's secondary text colour, not t
   assert.match(rule(".row.change .fix .chip"), /color:\s*var\(--text\)/);
   assert.match(css, /@media \(pointer: coarse\)\s*\{[^@]*\.row\.change\s*\{\s*padding-top:\s*16px/);
 });
+
+test("#1037: failed checks use the guide's bad colour", () => {
+  assert.match(rule(".fact-pipeline-failed"), /color:\s*var\(--bad\)/);
+});

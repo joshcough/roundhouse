@@ -395,6 +395,7 @@ import {tabsLoad, tabsSave, tabsChange, TABS_BODY_MAX} from "./tabs.mjs";
 import {dismissedLoad, dismissedAdd, dismissedChange, DISMISSED_BODY_MAX} from "./dismissed.mjs";
 import {starsLoad, starChange, starSet, starKeys, starsView, STARS_BODY_MAX} from "./stars.mjs";
 import {createArchive, threadPage} from "./history.mjs"; // story #213: older chat pages from the archive
+import {transcriptRows, transcriptPage, cursorParse, tzParse} from "./transcript.mjs"; // story #152: Save transcript
 import {CODE_HOSTS, codeHostLoad, codeHostSave, codeHostCheck, codeHostView, codeHostLabel, CODE_HOST_BODY_MAX} from "./codehost.mjs";
 import {changesMigrateFind, codeHostPreview, watcherReady, watchersHostSwitch, codeHostStopped, watcherOnHost, offHostText, watchersLoad, watchersSave, watcherBeat, watcherBeatText, WATCHERS_BODY_MAX, watchersViewAll, watchersConfigLoad, watchersConfigPatch, watcherSettingsView, watcherScheduler, WATCHER_TABLE, WATCHERS_CONFIG_BODY_MAX, WATCHER_HISTORY_FILE, watcherHistoryAdd, watcherHistoryLoad, watcherSummaryCheck, watcherAbout, WATCHER_ID} from "./watchers.mjs";
 import {aiText, replyWho, withErrorCode, shownText, APP_TAG_RE, noticesOf, noticeClock} from "./served.mjs";
@@ -4569,6 +4570,13 @@ const server = http.createServer(async (req, res) => {
     if (!boardish(req)) return json(res, 403, {error: {message: "the starred list is read only by the board's own page"}});
     const app = boardAppFor(req);
     return json(res, 200, {app, stars: starsView(starsLoad(STATE_DIR), app, (kind, id) => starTarget(kind, id, app))});
+  }
+  if (url.pathname === "/v1/board/transcript" && req.method === "GET") { // story #152: Save transcript (bridge/transcript.mjs): the board's conversation as Markdown, only the rows after ?after=<cursor>; his own tap only (actor rule "transcript"). Reads only
+    if (!allows("transcript", actor(req))) { console.log(`transcript refused (403): not his tap (${actor(req)})`); return personRefused(res, "the transcript is saved by the user's own tap on the board or in a paired app, never the CLI"); }
+    let after, tz; try { after = cursorParse(url.searchParams.get("after")); tz = tzParse(url.searchParams.get("tz")); } catch (err) { return json(res, err.code || 400, {error: {message: err.message}}); }
+    const app = boardAppFor(req), r = transcriptPage(transcriptRows(threadArchive, terminalAll(), inboxAll(), app), after, {tz});
+    console.log(`transcript [${app}]: ${r.count} row${r.count === 1 ? "" : "s"}${after ? " after " + url.searchParams.get("after") : ""}${r.more ? " (more)" : ""}`);
+    return json(res, 200, {app, ...r});
   }
   if (url.pathname === "/v1/watchers") { // Watchers (bridge/watchers.mjs): GET from the boards; POST (a beat) only from a process on this Mac
     if (req.method === "GET") {

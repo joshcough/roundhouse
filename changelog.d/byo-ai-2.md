@@ -1,3 +1,4 @@
 - BridgeChat: "Connect your AI" for apps that embed it (`ChatHost.offersConnect`): paste a key for Anthropic, OpenAI, Google or OpenRouter, and the Ask chat calls that company straight from the device. The key lives in its own Keychain item and never reaches the bridge, the relay or a log; a Send / Cancel card asks once per company.
 - BridgeChat: with no key, no address and no on-device model that can answer, the chat says how to connect instead of a network error, and the question goes back to the box.
 - BridgeChat: tool calls sent without an index (Google's stream) stay separate calls.
+- BridgeChat: the Connect sheet in the style guide's Night palette, full height at any text size: "Test and save", a result line in words and a symbol, the connected state with Remove key (asked first), and the This device line in the app's own words.

@@ -53,6 +53,11 @@ public enum BridgeChatID {
     public static let connectRemoveCancel = "connect.remove.cancel"
     public static let connectRemoveConfirm = "connect.remove.confirm"
     public static let connectStatus = "connect.status"
+    public static let connectConnected = "connect.connected"
+    public static let connectRemoveQuestion = "connect.remove.question"
+    public static let connectNote = "connect.note"
+    /// The empty Ask chat's "No AI is connected yet." line (the button beside it is `connectOpen`).
+    public static let connectNoKey = "connect.noKey"
     public static let connectConsent = "connect.consent"
     public static func connectProvider(_ id: String) -> String { "connect.provider.\(id)" }
     public static let close = "ai.close"

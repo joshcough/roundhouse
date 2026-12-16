@@ -420,19 +420,26 @@ struct AIWindowContent: View {
         if let why = model.blockedLine {
             VStack(alignment: .leading, spacing: 8) {
                 Text(why).scaledFont(size: 17, weight: .semibold)
+                    .lineLimit(nil).fixedSize(horizontal: false, vertical: true)   // wraps at any text size, never cut
                     .frame(maxWidth: .infinity, alignment: .leading)
                     .accessibilityIdentifier(BridgeChatID.localBlocked)
                 if model.connectOffered {   // the way out, also once the chat has history (the empty chat's button is gone then)
-                    Button { showConnect = true } label: {
-                        Label("Connect your AI\u{2026}", systemImage: "key").font(.body.weight(.semibold)).frame(minHeight: 44)
-                    }
-                    .buttonStyle(.bordered)
-                    .accessibilityIdentifier(BridgeChatID.connectBlockedOpen)
+                    connectButton("Connect your AI\u{2026}", symbol: "key", id: BridgeChatID.connectBlockedOpen)
                 }
             }
             .padding(10).background(Color.orange.opacity(0.25), in: RoundedRectangle(cornerRadius: 8))
             .padding(.horizontal, 10).padding(.top, 6)
         }
+    }
+
+    /// The way into "Connect your AI" (a Secondary: the host's tint, wraps at any text size).
+    private func connectButton(_ title: String, symbol: String, id: String) -> some View {
+        Button { showConnect = true } label: {
+            Label(title, systemImage: symbol).scaledFont(size: 17, weight: .semibold)
+                .lineLimit(nil).fixedSize(horizontal: false, vertical: true).frame(minHeight: 44)
+        }
+        .buttonStyle(.bordered)
+        .accessibilityIdentifier(id)
     }
 
     private func tabButton(_ label: String, _ t: AITab) -> some View {
@@ -701,13 +708,16 @@ struct AIWindowContent: View {
                                 .background(.quaternary.opacity(0.5), in: RoundedRectangle(cornerRadius: 12))
                         }
                     }
-                    if msgs.isEmpty && tab == .ask && model.connectOffered && model.blockedLine == nil {
-                        Button { showConnect = true } label: {
-                            Label(model.connectLabel, systemImage: model.connectActive ? "checkmark.circle" : "key")
-                                .font(.body.weight(.semibold)).frame(minHeight: 44)
+                    if msgs.isEmpty && tab == .ask && model.showsNoKeyLine {
+                        // no key, nothing else to answer: one line and the way in
+                        VStack(alignment: .leading, spacing: 8) {
+                            Text(model.noKeyLine).scaledFont(size: 17)
+                                .lineLimit(nil).fixedSize(horizontal: false, vertical: true)
+                                .accessibilityIdentifier(BridgeChatID.connectNoKey)
+                            connectButton(model.connectLabel, symbol: "key", id: BridgeChatID.connectOpen)
                         }
-                        .buttonStyle(.bordered)
-                        .accessibilityIdentifier(BridgeChatID.connectOpen)
+                    } else if msgs.isEmpty && tab == .ask && model.connectActive {
+                        connectButton(model.connectLabel, symbol: "checkmark.circle", id: BridgeChatID.connectOpen)
                     }
                     ForEach(Array(msgs.enumerated()), id: \.element.id) { i, m in
                         bubble(m, index: i)
@@ -719,6 +729,9 @@ struct AIWindowContent: View {
                                                     speak: m.role == .assistant || (m.role == .note && m.from != nil) ? { speaker.toggle(id: m.id, text: m.text) } : nil,
                                                     speaking: speaker.isSpeaking(m.id)))
                             .id(m.id)
+                    }
+                    if tab == .ask && msgs.last?.id == ChatSession.notSentNoteId && model.connectOffered && !model.connectActive {
+                        connectButton("Connect your AI\u{2026}", symbol: "key", id: BridgeChatID.connectOpen)   // beside the one "Not sent" note
                     }
                     if tab == .terminal && !model.deskMode && TypingRule.shows(after: msgs.last, now: Date()) {
                         TypingBubble().id("typing")

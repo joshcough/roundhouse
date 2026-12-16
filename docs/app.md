@@ -88,7 +88,12 @@ company straight from the device. Roundhouse's own app does not offer it; it is 
   is connected and there is no address. Set `AIConnect.payloadWords` at launch ("the open document"): the consent card and
   the sheet say what each message carries. Show the sheet from the app's Settings with
   `ConnectAIView(onDevice:onDeviceInUse:otherServer:)`; the AI window shows it from the empty Ask chat and from the
-  on-device blocked line. Ids: `BridgeChatID.connect*`.
+  on-device blocked line. Ids: `BridgeChatID.connect*`. `AIConnect.thisDeviceWords` is the This device row's line (what
+  the app's on-device model can and cannot do); `AIConnect.settingsStatus(usingThisDevice:)` the one line under the
+  app's Settings button. `ConnectAIModel.preview(_:provider:model:)` puts the sheet in each `ConnectAIPreview` state for a
+  snapshot (no storage, no network).
+- The sheet draws in the style guide's Night palette (written out in `ConnectAIView.swift`, as BridgeChat imports no
+  app theme), full height, with "Test and save" its one Primary.
 - Storage, apart from the bridge's: the key in its own Keychain item (service `<bundle id>.ai-connect`, account `key`,
   not synchronized, after first unlock); the company, model and in-use flag in `aiConnectProvider`, `aiConnectModel`,
   `aiConnectInUse`. Nothing here reads or writes `bridgeURL`, `bridgeToken` or `aiModel`, so profiles, the relay, push,
@@ -100,8 +105,9 @@ company straight from the device. Roundhouse's own app does not offer it; it is 
   the chat; every other route answers 404 on the device. Anthropic speaks Messages (`AnthropicWire`), the others
   chat-completions. A company turn writes no resume marker; a failed one says what happened and puts the question back.
 - First message to a company: an in-panel Send / Cancel card, once per company (`AIConsentCard`).
-- No key, no address, no on-device model that can answer: the chat says how to connect (`AIConnect.noKeyWords`), the
-  question goes back to the box, and nothing is sent.
+- No key, no address, no on-device model that can answer: the empty chat shows "No AI is connected yet." beside a
+  "Connect your AI…" button; a send then leaves one note, "Not sent. No AI is connected yet.", the words go back to the
+  box, and nothing is sent.
 
 ## Vendored code
 

@@ -64,14 +64,14 @@ public struct AIProvider: Sendable, Equatable, Identifiable {
     /// One line per failure, the next step in the same line. `status` 0 = no answer at all.
     public func words(status: Int, message: String?) -> String {
         switch status {
-        case 401, 403: return "\(name) refused that key. Check it was pasted whole, or make a new one with Get a key."
-        case 402: return "\(name) says the account has no credit left. Add some on their site, then Test again."
+        case 401, 403: return "\(name) refused that key. Check it was pasted whole, or make a new one."
+        case 402: return "\(name) says the account has no credit left. Add some on their site, then tap Test and save again."
         case 429:
             if let m = message, m.range(of: "quota|credit|billing|balance", options: [.regularExpression, .caseInsensitive]) != nil {
-                return "\(name) says the account is out of credit. Add some on their site, then Test again."
+                return "\(name) says the account is out of credit. Add some on their site, then tap Test and save again."
             }
             return "\(name) says too many requests right now. Wait a minute and try again."
-        case 404: return "\(name) did not find that model. Tap Test to pick one it offers."
+        case 404: return "\(name) did not find that model. Tap Test and save to pick one it offers."
         case 400: return "\(name) refused the request" + (message.map { ": \($0)" } ?? ".")
         case 500...599: return "\(name) is having trouble right now (\(status)). Try again in a minute."
         default: return "\(name) answered \(status)" + (message.map { ": \($0)" } ?? ".")

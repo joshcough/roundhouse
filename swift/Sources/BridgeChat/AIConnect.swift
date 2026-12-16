@@ -85,15 +85,21 @@ public enum AIConnect {
     nonisolated(unsafe) public static var keyStore: AIKeyStore = KeychainAIKeyStore()
     /// The UserDefaults the Connect keys live in.
     nonisolated(unsafe) public static var defaults: UserDefaults = .standard
-    /// What a message carries besides the question, in the app's words ("the open song and its tracks"); the app sets it at launch.
+    /// What a message carries besides the question, in the app's words; the app sets it at launch. It follows "your question,
+    /// plus", so a noun phrase: "this document's text and comments".
     nonisolated(unsafe) public static var payloadWords = "what you are working on"
+    /// The sheet's "This device" row: what the on-device model can and cannot do, in the app's words; the app sets it at launch.
+    nonisolated(unsafe) public static var thisDeviceWords = "Free. Answers questions about the app on this device."
     /// Tests only: the address a company is reached at (a local stub playing it). nil: the company's own address.
     nonisolated(unsafe) public static var addressOverride: ((AIProvider) -> URL?)?
 
-    /// The note when nothing can answer: no key and no address (the host may say it its own way: `ChatHost.connectWords`).
-    public static let noKeyWords = "No AI is connected yet. Open Settings \u{203A} AI \u{203A} Connect your AI to paste a key from Anthropic, OpenAI, Google or OpenRouter."
+    /// The empty chat's line beside the "Connect your AI…" button when nothing can answer: no key and no address (the host may
+    /// say it its own way: `ChatHost.connectWords`).
+    public static let noKeyWords = "No AI is connected yet."
+    /// The one note after a send with nothing to answer it (the words stay in the box; the button shows beside it).
+    public static func notSentWords(_ line: String = noKeyWords) -> String { "Not sent. " + line }
     /// The pointer added to "can't reach" words when no key is connected.
-    public static let pointerWords = "Or connect your AI with a key of your own: Settings \u{203A} AI \u{203A} Connect your AI."
+    public static let pointerWords = "Or connect your AI with a key of your own."
 
     // MARK: state
 
@@ -162,10 +168,16 @@ public enum AIConnect {
     }
     public static func consentWords(_ p: AIProvider) -> (title: String, body: String) {
         ("Send to \(p.name)?",
-         "Each message sends your question and \(payloadWords) from this device straight to \(p.name), using your key. \(p.name) bills your account. Asked once.")
+         "Each message sends your question, plus \(payloadWords), from this device straight to \(p.name), using your key. Nothing goes through us. Asked once.")
     }
-    /// The sheet's line under the key box.
+    /// The sheet's privacy note under the key box.
     public static func keyNote(_ p: AIProvider) -> String {
-        "The key stays on this device, in the Keychain. Your questions and \(payloadWords) go from this device straight to \(p.name). Set a spending limit on their site."
+        "The key stays on this device, in the Keychain. Each message sends your question, plus \(payloadWords), from this device straight to \(p.name). Nothing goes through us. Set a spending limit on their site."
+    }
+    /// The one status line under an app's Settings button "Connect your AI…": "Connected to <Company>", "Using this device"
+    /// (`usingThisDevice`: the app's on-device model answers now), else "Not connected".
+    public static func settingsStatus(usingThisDevice: Bool) -> String {
+        if let p = connected { return "Connected to \(p.name)" }
+        return usingThisDevice ? "Using this device" : "Not connected"
     }
 }

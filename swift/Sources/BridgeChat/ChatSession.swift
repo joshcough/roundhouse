@@ -221,16 +221,24 @@ public final class ChatSession {
             return sendLocal(trimmed, backend)
         }
         if host.offersConnect && config().noBridge {
-            // AC5: no key, no address, nothing on this device: say how to connect, the words go back, no request.
-            append(ChatMessage(role: .note, text: connectWords))
-            onUnsent?(trimmed)
+            // No key, no address, nothing on this device: one "Not sent" note (the window puts the Connect button beside it),
+            // the words go back, no request.
+            notSent(trimmed)
             return Task {}
         }
         return start(trimmed, client: makeClient())
     }
 
-    /// The note that says how to connect, in the host's words when it has its own.
+    /// The line that says no AI is connected, in the host's words when it has its own.
     var connectWords: String { host.connectWords ?? AIConnect.noKeyWords }
+    /// The id of the one "Not sent. No AI is connected yet." note: a second send replaces it, never stacks.
+    public static let notSentNoteId = "connect-not-sent"
+
+    private func notSent(_ text: String) {
+        messages.removeAll { $0.id == Self.notSentNoteId }
+        append(ChatMessage(id: Self.notSentNoteId, role: .note, text: AIConnect.notSentWords(connectWords)))
+        onUnsent?(text)
+    }
 
     /// The company client when the host offers Connect and a key is connected (and in use); nil otherwise.
     private func companyClient() -> BridgeClient? {
@@ -260,7 +268,8 @@ public final class ChatSession {
     /// The on-device path: no bridge, no tools, nothing saved for resume. Unavailable: the question goes back to the box.
     private func sendLocal(_ text: String, _ backend: LocalBackend) -> Task<Void, Never> {
         if case .unavailable(let why) = backend.availability {
-            append(ChatMessage(role: .note, text: host.offersConnect ? why + " " + connectWords : why))
+            if host.offersConnect { notSent(text); return Task {} }
+            append(ChatMessage(role: .note, text: why))
             onUnsent?(text)
             return Task {}
         }

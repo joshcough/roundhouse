@@ -2,64 +2,121 @@ import Foundation
 import Observation
 import SwiftUI
 
+/// The result line under "Test and save": always words and a symbol, never colour alone.
+public enum ConnectResult: String, Sendable, Equatable {
+    /// Nothing tested yet (no line).
+    case none
+    /// "Testing…"
+    case testing
+    /// "Works. Connected to <Company>, using <model>."
+    case works
+    /// The company's words for the failure ("<Company> refused that key. …"), or why nothing was tested.
+    case failed
+    /// "Key removed from this device."
+    case removed
+}
+
+/// The states a snapshot or a screenshot puts the sheet in (`ConnectAIModel.preview`), with no storage and no network.
+public enum ConnectAIPreview: String, CaseIterable, Sendable {
+    /// The three ways in; nothing set up.
+    case choices
+    /// The three ways in, a key connected.
+    case choicesConnected
+    /// The paste page, no company picked.
+    case pasteEmpty
+    /// The paste page, a company picked, no key yet.
+    case pastePicked
+    case testing
+    case works
+    case failed
+    /// The paste page of a connected key: "Connected to <Company>" and Remove key.
+    case connected
+    /// Remove key tapped once: the question.
+    case removeQuestion
+}
+
 /// What the Connect sheet does, apart from the view so a test can drive it with a fake company.
 @MainActor @Observable
 public final class ConnectAIModel {
     public var provider: AIProvider?
     /// The pasted key while it is typed; emptied the moment it is saved.
     public var key = ""
+    /// The result line's words; `result` says which kind.
     public private(set) var status = ""
-    public private(set) var ok = false
-    public private(set) var testing = false
+    public private(set) var result: ConnectResult = .none
+    public var ok: Bool { result == .works }
+    public var testing: Bool { result == .testing }
     /// The company in use now (a saved key, in use).
     public private(set) var connected: AIProvider?
     /// The saved company with a key, in use or not (read once per change, not at every draw).
     public private(set) var saved: AIProvider?
     /// Remove key was tapped once: the question is up.
     public private(set) var confirmingRemove = false
+    /// The sheet opens on the paste page (a preview of a paste-page state).
+    public private(set) var opensOnPaste = false
     @ObservationIgnored let transport: ChatTransport?
 
+    /// `transport`: a fake company for tests (nil: the network).
     public init(transport: ChatTransport? = nil) {
         self.transport = transport
         connected = AIConnect.connected
         saved = AIConnect.saved
-        provider = saved
-        if let c = connected { status = Self.connectedWords(c, AIConnect.model); ok = true }
+        provider = saved   // a saved company is picked; on first open none is
     }
 
-    static func connectedWords(_ p: AIProvider, _ model: String?) -> String {
-        "Connected to \(p.name) \u{00B7} using \(model ?? "its preferred model")"
+    /// A model in one of the sheet's states, for a snapshot test or a screenshot: nothing is read or written (no Keychain,
+    /// no UserDefaults) and nothing is sent. `provider` is the company shown; `model` the one a pass names.
+    public static func preview(_ state: ConnectAIPreview, provider: AIProvider = .openai, model: String = "gpt-5-mini") -> ConnectAIModel {
+        let m = ConnectAIModel(storage: false)
+        m.opensOnPaste = state != .choices && state != .choicesConnected
+        switch state {
+        case .choices, .pasteEmpty: break
+        case .choicesConnected: m.provider = provider; m.saved = provider; m.connected = provider
+        case .pastePicked: m.provider = provider
+        case .testing: m.provider = provider; m.key = "sk-test-not-real"; m.set(.testing, Self.testingWords)
+        case .works: m.provider = provider; m.saved = provider; m.connected = provider; m.set(.works, Self.worksWords(provider, model))
+        case .failed: m.provider = provider; m.key = "sk-test-not-real"; m.set(.failed, provider.words(status: 401, message: nil))
+        case .connected: m.provider = provider; m.saved = provider; m.connected = provider
+        case .removeQuestion: m.provider = provider; m.saved = provider; m.connected = provider; m.confirmingRemove = true
+        }
+        return m
     }
+    private init(storage: Bool) { transport = nil }
+
+    public static let testingWords = "Testing\u{2026}"
+    public static func worksWords(_ p: AIProvider, _ model: String) -> String { "Works. Connected to \(p.name), using \(model)." }
+    public static let removedWords = "Key removed from this device."
+    /// The connected state's line.
+    public var connectedLine: String? { connected.map { "Connected to \($0.name)" } }
+
+    private func set(_ r: ConnectResult, _ words: String) { result = r; status = words }
 
     /// The saved key belongs to the company picked now.
     public var hasSavedKey: Bool { provider != nil && saved == provider }
 
-    /// Asks the company for its models with the pasted key (or the saved one), picks one, and only then saves the key and
-    /// uses it. One plain line either way; a refused key is never saved.
+    /// Test and save: asks the company for its models with the pasted key (or the saved one), picks one, and only then saves
+    /// the key and uses it. One line either way; a refused key is never saved.
     public func test() async {
-        guard let p = provider else { status = "Pick a company first."; ok = false; return }
+        guard let p = provider else { set(.failed, "Pick the company first."); return }
         let typed = key.trimmingCharacters(in: .whitespacesAndNewlines)
-        let k = typed.isEmpty ? (AIConnect.saved == p ? AIConnect.keyStore.get() : nil) : typed
-        guard let k, !k.isEmpty else { status = "Paste your key first."; ok = false; return }
-        testing = true
-        defer { testing = false }
-        status = "Testing \(p.name)\u{2026}"; ok = false
+        let k = typed.isEmpty ? (saved == p ? AIConnect.keyStore.get() : nil) : typed
+        guard let k, !k.isEmpty else { set(.failed, "Paste the key first."); return }
+        set(.testing, Self.testingWords)
         let cfg = AIConnect.config(for: p, key: k, model: "", base: nil)
         let client = transport.map { BridgeClient(config: cfg, transport: $0) } ?? BridgeClient(config: cfg)
         do {
             let ids = try await client.models()
-            let pick = p.pick(ids, saved: AIConnect.saved == p ? AIConnect.model : nil)
-            guard !pick.isEmpty else { status = "\(p.name) lists no models for this key."; return }
+            let pick = p.pick(ids, saved: saved == p ? AIConnect.model : nil)
+            guard !pick.isEmpty else { set(.failed, "\(p.name) lists no models for this key."); return }
             do { try AIConnect.save(p, key: k, model: pick) }
-            catch { status = "The key was not saved: \(error.localizedDescription)"; return }
+            catch { set(.failed, "The key was not saved: \(error.localizedDescription)"); return }
             key = ""   // never kept in the view once it is in the Keychain
             connected = p; saved = p
-            status = Self.connectedWords(p, pick)
-            ok = true
+            set(.works, Self.worksWords(p, pick))
         } catch let e as BridgeError {
-            status = e.words(for: p)
+            set(.failed, e.words(for: p))
         } catch {
-            status = BridgeError.unreachable.words(for: p)
+            set(.failed, BridgeError.unreachable.words(for: p))
         }
     }
 
@@ -69,45 +126,88 @@ public final class ConnectAIModel {
     /// The question's "Remove key".
     public func remove() {
         confirmingRemove = false
-        do { try AIConnect.disconnect() } catch { status = "The key was not removed: \(error.localizedDescription)"; ok = false; return }
-        connected = nil; saved = nil; ok = false; key = ""
-        status = "Key removed from this device."
+        do { try AIConnect.disconnect() } catch { set(.failed, "The key was not removed: \(error.localizedDescription)"); return }
+        connected = nil; saved = nil; key = ""
+        set(.removed, Self.removedWords)
     }
 
     /// "This device" (or another server): the key is kept but not used.
     public func useThisDevice() {
         AIConnect.setInUse(false)
-        connected = nil; ok = false
-        status = ""
+        connected = nil
+        set(.none, "")
     }
     /// Use the saved key again.
     public func useKey() {
         AIConnect.setInUse(true)
         connected = AIConnect.connected
-        if let c = connected { status = Self.connectedWords(c, AIConnect.model); ok = true }
     }
 }
 
-/// The style guide's Destructive fill ("bad-fill"): white text on it is 5.2:1.
-let destructiveFill = Color(red: 0xC2 / 255, green: 0x3B / 255, blue: 0x48 / 255)
+/// The style guide's Night palette (nr style guide tokens.json), written out here because BridgeChat imports no app theme.
+/// Only the Connect sheet uses it; elsewhere BridgeChat follows the host's tint.
+enum Night {
+    static func hex(_ v: UInt32) -> Color { Color(red: Double(v >> 16 & 0xFF) / 255, green: Double(v >> 8 & 0xFF) / 255, blue: Double(v & 0xFF) / 255) }
+    static let bg = hex(0x0D1120)
+    static let panel = hex(0x161C30)
+    static let panel2 = hex(0x1C2340)
+    static let grid = hex(0x242C48)
+    static let text = hex(0xC7D0E8)
+    /// Secondary text: the lifted dim (#929CC2) that passes 4.5:1 on bg; the token's #6B77A0 does not.
+    static let dim = hex(0x929CC2)
+    static let accent = hex(0x5B78E8)
+    /// The accent as text on bg (contrast).
+    static let accentText = hex(0x7D95F0)
+    /// The Destructive button's fill ("bad-fill"): white text on it is 5.2:1.
+    static let badFill = hex(0xC23B48)
+    static let radius: CGFloat = 10
+}
 
-/// "Connect your AI": Paste a key (leads), This device (when the app has an on-device model), Other server (when the app
-/// has server settings). Same words as the web's sheet. Names no server of ours: the key goes from this device to the company.
+/// The style guide's three buttons: one shape (radius-md, 8 / 14 padding, 44pt), Primary accent, Secondary panel2 with a grid
+/// border, Destructive bad-fill; disabled = panel2 and dim text, shown, never hidden.
+struct NightButton: ButtonStyle {
+    enum Kind { case primary, secondary, destructive }
+    var kind: Kind = .secondary
+    var fullWidth = false
+    @Environment(\.isEnabled) private var enabled
+
+    func makeBody(configuration: Configuration) -> some View {
+        let fill: Color = !enabled ? Night.panel2 : kind == .primary ? Night.accent : kind == .destructive ? Night.badFill : Night.panel2
+        let fg: Color = !enabled ? Night.dim : kind == .secondary ? Night.text : .white
+        configuration.label
+            .font(.body.weight(.semibold))
+            .multilineTextAlignment(.leading)
+            .fixedSize(horizontal: false, vertical: true)
+            .foregroundStyle(fg)
+            .padding(.vertical, 8).padding(.horizontal, 14)
+            .frame(maxWidth: fullWidth ? .infinity : nil, minHeight: 44)
+            .background(fill, in: RoundedRectangle(cornerRadius: Night.radius))
+            .overlay(RoundedRectangle(cornerRadius: Night.radius).stroke(kind == .secondary || !enabled ? Night.grid : .clear, lineWidth: 1))
+            .opacity(configuration.isPressed ? 0.75 : 1)
+            .contentShape(RoundedRectangle(cornerRadius: Night.radius))
+    }
+}
+
+/// "Connect your AI": Paste a key (first), This device (when the app has an on-device model), Other server (when the app
+/// has a server setting). The same words as the web's sheet. Names no server of ours: the key goes from this device to the
+/// company.
 public struct ConnectAIView: View {
     @State private var model: ConnectAIModel
     @State private var pasting: Bool
     @State private var deviceChosen: Bool
     @Environment(\.openURL) private var openURL
     @Environment(\.dismiss) private var dismiss
+    @Environment(\.dynamicTypeSize) private var typeSize
     let onDevice: (() -> Void)?
     let otherServer: (() -> Void)?
 
-    /// `onDevice`: the app picks its on-device model (nil: it has none, no row). `onDeviceInUse`: that model answers now.
-    /// `otherServer`: the app's own server settings (nil hides the row); the sheet closes first.
+    /// `onDevice`: the app picks its on-device model (nil: it has none, no row; its words: `AIConnect.thisDeviceWords`).
+    /// `onDeviceInUse`: that model answers now. `otherServer`: the app's own server settings (nil hides the row); the sheet
+    /// closes first. `model`: a test's or a preview's (`ConnectAIModel.preview`).
     public init(onDevice: (() -> Void)? = nil, onDeviceInUse: Bool = false, otherServer: (() -> Void)? = nil, model: ConnectAIModel? = nil) {
         let m = model ?? ConnectAIModel()
         _model = State(initialValue: m)
-        _pasting = State(initialValue: onDevice == nil && otherServer == nil)   // one way only: straight to it
+        _pasting = State(initialValue: m.opensOnPaste || (onDevice == nil && otherServer == nil))   // one way only: straight to it
         _deviceChosen = State(initialValue: onDeviceInUse)
         self.onDevice = onDevice; self.otherServer = otherServer
     }
@@ -122,9 +222,12 @@ public struct ConnectAIView: View {
                 .frame(maxWidth: 640, alignment: .leading)
                 .frame(maxWidth: .infinity)
             }
+            .background(Night.bg)
             .navigationTitle(pasting ? "Paste a key" : "Connect your AI")
             #if os(iOS)
             .navigationBarTitleDisplayMode(.inline)
+            .toolbarBackground(Night.panel, for: .navigationBar)
+            .toolbarBackground(.visible, for: .navigationBar)
             #endif
             .toolbar {
                 if pasting {
@@ -137,32 +240,21 @@ public struct ConnectAIView: View {
                 }
             }
         }
+        .tint(Night.accentText)
+        .foregroundStyle(Night.text)
+        .preferredColorScheme(.dark)
+        .presentationDetents([.large])   // full height: at Huge text every card, Test and the note stay reachable by scrolling
+        .presentationBackground(Night.bg)
         .accessibilityIdentifier(BridgeChatID.connectSheet)
         .bridgeChatTextSize()
     }
 
     // MARK: the three ways
 
-    private func inUse(_ on: Bool) -> some View {
-        Label(on ? "In use" : "Not in use", systemImage: on ? "checkmark.circle.fill" : "circle")
-            .font(.subheadline.weight(.semibold))
-            .foregroundStyle(on ? Color.accentColor : Color.secondary)
-    }
-
-    private func choice<Buttons: View>(_ title: String, _ words: String, inUse on: Bool?, id: String, @ViewBuilder buttons: () -> Buttons) -> some View {
+    private func choice<Buttons: View>(_ title: String, _ words: String, id: String, @ViewBuilder buttons: () -> Buttons) -> some View {
         VStack(alignment: .leading, spacing: 10) {
-            ViewThatFits(in: .horizontal) {
-                HStack(alignment: .firstTextBaseline) {
-                    Text(title).font(.headline)
-                    Spacer(minLength: 8)
-                    if let on { inUse(on) }
-                }
-                VStack(alignment: .leading, spacing: 4) {
-                    Text(title).font(.headline)
-                    if let on { inUse(on) }
-                }
-            }
-            Text(words).font(.subheadline).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
+            Text(title).font(.headline).foregroundStyle(Night.text)
+            Text(words).font(.body).foregroundStyle(Night.dim).fixedSize(horizontal: false, vertical: true)
             ViewThatFits(in: .horizontal) {
                 HStack(spacing: 10) { buttons() }
                 VStack(alignment: .leading, spacing: 10) { buttons() }
@@ -170,148 +262,162 @@ public struct ConnectAIView: View {
         }
         .padding(14)
         .frame(maxWidth: .infinity, alignment: .leading)
-        .background(.quaternary.opacity(0.35), in: RoundedRectangle(cornerRadius: 12))
-        .overlay(RoundedRectangle(cornerRadius: 12).stroke(.quaternary, lineWidth: 1))
+        .background(Night.panel, in: RoundedRectangle(cornerRadius: 12))
+        .overlay(RoundedRectangle(cornerRadius: 12).stroke(Night.grid, lineWidth: 1))
         .accessibilityElement(children: .contain)
         .accessibilityIdentifier(id)
     }
 
-    private func secondary(_ title: String, id: String, action: @escaping () -> Void) -> some View {
-        Button(action: action) { Text(title).font(.body.weight(.semibold)).frame(minHeight: 44).padding(.horizontal, 4) }
-            .buttonStyle(.bordered)
-            .accessibilityIdentifier(id)
-    }
-
     @ViewBuilder private var choices: some View {
-        Text("Pick what answers in the chat. You can change it any time.")
-            .font(.subheadline).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
-        let keyInUse = model.connected != nil
-        choice("Paste a key", "Works anywhere. Paste a key from Anthropic, OpenAI, Google or OpenRouter; you pay them for what you use, usually cents.",
-               inUse: model.saved == nil ? nil : keyInUse, id: BridgeChatID.connectPasteKeyRow) {
-            if model.saved != nil && !keyInUse {
-                secondary("Use my key", id: BridgeChatID.connectUseKey) { model.useKey(); deviceChosen = false }
+        let keyInUse = model.connected
+        choice("Paste a key", "Works anywhere. You pay the AI company for what you use, usually cents.", id: BridgeChatID.connectPasteKeyRow) {
+            Button { pasting = true } label: {
+                if let c = keyInUse { Label(c.name, systemImage: "checkmark.circle.fill") } else { Text("Set up") }
             }
-            secondary(model.saved == nil ? "Set up" : "Change", id: BridgeChatID.connectPasteKey) { pasting = true }
+            .buttonStyle(NightButton())
+            .accessibilityIdentifier(BridgeChatID.connectPasteKey)
+            .accessibilityValue(keyInUse == nil ? "" : "connected")
         }
         if let onDevice {
-            choice("This device", "Free and private: answers come from this device. It answers questions about the app only.",
-                   inUse: !keyInUse && deviceChosen, id: BridgeChatID.connectThisDeviceRow) {
-                if keyInUse || !deviceChosen {
-                    secondary("Use this device", id: BridgeChatID.connectThisDevice) { model.useThisDevice(); deviceChosen = true; onDevice() }
+            choice("This device", AIConnect.thisDeviceWords, id: BridgeChatID.connectThisDeviceRow) {
+                let inUse = keyInUse == nil && deviceChosen
+                Button { model.useThisDevice(); deviceChosen = true; onDevice() } label: {
+                    if inUse { Label("In use", systemImage: "checkmark.circle.fill") } else { Text("Use this device") }
                 }
+                .buttonStyle(NightButton())
+                .disabled(inUse)
+                .accessibilityIdentifier(BridgeChatID.connectThisDevice)
+                .accessibilityValue(inUse ? "in use" : "")
             }
         }
         if let otherServer {
-            choice("Other server", "Type the address of a server you run yourself.", inUse: nil, id: BridgeChatID.connectOtherRow) {
-                secondary("Open server settings", id: BridgeChatID.connectOther) {
+            choice("Other server", "The address of a server you run yourself.", id: BridgeChatID.connectOtherRow) {
+                Button("Set up") {
                     model.useThisDevice()   // picking another server: the key is kept, not used
                     deviceChosen = false
                     dismiss(); otherServer()
                 }
+                .buttonStyle(NightButton())
+                .accessibilityIdentifier(BridgeChatID.connectOther)
             }
         }
     }
 
     // MARK: paste a key
 
+    private func step(_ s: String) -> some View {
+        Text(s).font(.headline).foregroundStyle(Night.text).fixedSize(horizontal: false, vertical: true).padding(.top, 4)
+    }
+
     @ViewBuilder private var pasteKey: some View {
-        Text("1. Pick the company").font(.headline)
-        LazyVGrid(columns: [GridItem(.adaptive(minimum: 150), spacing: 10)], spacing: 10) {
+        if let line = model.connectedLine { connectedState(line) }
+        step("1. Pick the company")
+        LazyVGrid(columns: typeSize.isAccessibilitySize ? [GridItem(.flexible())] : [GridItem(.flexible(), spacing: 10), GridItem(.flexible())], spacing: 10) {
             ForEach(AIProvider.all) { p in
                 let picked = model.provider == p
                 Button { model.provider = p; model.cancelRemove() } label: {
-                    Label(p.name, systemImage: picked ? "checkmark.circle.fill" : "circle")
-                        .font(.body.weight(.semibold)).frame(maxWidth: .infinity, minHeight: 44)
+                    Label(p.name, systemImage: picked ? "checkmark.circle.fill" : "circle").frame(maxWidth: .infinity, alignment: .leading)
                 }
-                .buttonStyle(.bordered)
-                .tint(picked ? .accentColor : nil)
+                .buttonStyle(NightButton(fullWidth: true))
+                .overlay(RoundedRectangle(cornerRadius: Night.radius).stroke(picked ? Night.accent : .clear, lineWidth: 2))
                 .accessibilityIdentifier(BridgeChatID.connectProvider(p.id))
                 .accessibilityAddTraits(picked ? .isSelected : [])
             }
         }
         if let p = model.provider {
+            step("2. Get a key at \(p.name) and copy it")
             ViewThatFits(in: .horizontal) {
                 HStack(spacing: 10) { keyLinks(p) }
                 VStack(alignment: .leading, spacing: 10) { keyLinks(p) }
             }
-            Text("2. Paste the key").font(.headline).padding(.top, 4)
-            SecureField(model.hasSavedKey ? "Key saved. Paste a new one to replace it" : p.keyHint, text: $model.key)
-                .textFieldStyle(.roundedBorder)
+            step("3. Paste it here and test it")
+            SecureField("", text: $model.key, prompt: Text("Paste the key").foregroundStyle(Night.dim))
+                .textFieldStyle(.plain)
                 .font(.body)
+                .foregroundStyle(Night.text)
+                .padding(.horizontal, 12)
                 .frame(minHeight: 44)
+                .background(Night.panel2, in: RoundedRectangle(cornerRadius: Night.radius))
+                .overlay(RoundedRectangle(cornerRadius: Night.radius).stroke(Night.grid, lineWidth: 1))
                 #if os(iOS)
                 .textInputAutocapitalization(.never)
                 .textContentType(.password)
                 #endif
                 .autocorrectionDisabled()
                 .accessibilityIdentifier(BridgeChatID.connectKey)
-            Text("3. Test it").font(.headline).padding(.top, 4)
-            ViewThatFits(in: .horizontal) {
-                HStack(spacing: 10) { testAndRemove }
-                VStack(alignment: .leading, spacing: 10) { testAndRemove }
-            }
-            if model.confirmingRemove { removeQuestion(p) }
-            if !model.status.isEmpty { statusLine }
+            Button { Task { await model.test() } } label: { Text("Test and save") }
+                .buttonStyle(NightButton(kind: .primary))   // the sheet's one Primary
+                .disabled(model.testing)
+                .accessibilityIdentifier(BridgeChatID.connectTest)
+            Text("If the key works, it is saved on this device and the chat uses it.")
+                .font(.footnote).foregroundStyle(Night.dim).fixedSize(horizontal: false, vertical: true)
+            if model.result != .none { resultLine }
             Text(AIConnect.keyNote(p))
-                .font(.footnote).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
+                .font(.footnote).foregroundStyle(Night.dim).fixedSize(horizontal: false, vertical: true)
+                .accessibilityIdentifier(BridgeChatID.connectNote)
+        } else if model.result == .removed {
+            resultLine
         }
     }
 
     @ViewBuilder private func keyLinks(_ p: AIProvider) -> some View {
-        Button { openURL(p.keyPage) } label: { Label("Get a key", systemImage: "arrow.up.right.square").font(.body.weight(.semibold)).frame(minHeight: 44) }
-            .buttonStyle(.bordered).accessibilityIdentifier(BridgeChatID.connectGetKey)
-        Button { openURL(p.pricePage) } label: { Label("How much does it cost?", systemImage: "arrow.up.right.square").font(.body.weight(.semibold)).frame(minHeight: 44) }
-            .buttonStyle(.bordered).accessibilityIdentifier(BridgeChatID.connectPrice)
+        Button { openURL(p.keyPage) } label: { Label("Get a key at \(p.name)", systemImage: "arrow.up.right.square") }
+            .buttonStyle(NightButton()).accessibilityIdentifier(BridgeChatID.connectGetKey)
+        Button { openURL(p.pricePage) } label: { Label("How much does it cost?", systemImage: "arrow.up.right.square") }
+            .buttonStyle(NightButton()).accessibilityIdentifier(BridgeChatID.connectPrice)
     }
 
-    /// Test is the sheet's one Primary; Remove key a Secondary (red only on the question's answer).
-    @ViewBuilder private var testAndRemove: some View {
-        Button { Task { await model.test() } } label: {
-            Text(model.testing ? "Testing\u{2026}" : "Test").font(.body.weight(.semibold)).frame(minWidth: 100, minHeight: 44)
-        }
-        .buttonStyle(.borderedProminent)
-        .disabled(model.testing)
-        .accessibilityIdentifier(BridgeChatID.connectTest)
-        if model.hasSavedKey && !model.confirmingRemove {
-            secondary("Remove key", id: BridgeChatID.connectRemove) { model.askRemove() }
-        }
-    }
-
-    private func removeQuestion(_ p: AIProvider) -> some View {
+    /// "Connected to <Company>" and a Secondary Remove key; its tap asks first (Cancel / the Destructive Remove key).
+    private func connectedState(_ line: String) -> some View {
         VStack(alignment: .leading, spacing: 10) {
-            Text("Remove the \(p.name) key from this device? The chat stops using it. You can paste it again later.")
-                .font(.body).fixedSize(horizontal: false, vertical: true)
-            HStack(spacing: 10) {
-                Button { model.cancelRemove() } label: { Text("Cancel").font(.body.weight(.semibold)).frame(maxWidth: .infinity, minHeight: 44) }
-                    .buttonStyle(.bordered)
-                    .accessibilityIdentifier(BridgeChatID.connectRemoveCancel)
-                Button(role: .destructive) { model.remove() } label: {
-                    Text("Remove key").font(.body.weight(.semibold)).foregroundStyle(.white).frame(maxWidth: .infinity, minHeight: 44)
+            Label(line, systemImage: "checkmark.circle.fill")
+                .font(.headline).foregroundStyle(Night.text).fixedSize(horizontal: false, vertical: true)
+                .accessibilityIdentifier(BridgeChatID.connectConnected)
+            if model.confirmingRemove {
+                Text("Remove the key from this device?").font(.body).foregroundStyle(Night.text).fixedSize(horizontal: false, vertical: true)
+                    .accessibilityIdentifier(BridgeChatID.connectRemoveQuestion)
+                ViewThatFits(in: .horizontal) {
+                    HStack(spacing: 10) { removeAnswers }
+                    VStack(alignment: .leading, spacing: 10) { removeAnswers }
                 }
-                .buttonStyle(.borderedProminent)
-                .tint(destructiveFill)
-                .accessibilityIdentifier(BridgeChatID.connectRemoveConfirm)
+            } else {
+                Button("Remove key") { model.askRemove() }
+                    .buttonStyle(NightButton())
+                    .accessibilityIdentifier(BridgeChatID.connectRemove)
             }
         }
-        .padding(12)
-        .background(.quaternary.opacity(0.35), in: RoundedRectangle(cornerRadius: 10))
+        .padding(14)
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .background(Night.panel, in: RoundedRectangle(cornerRadius: 12))
+        .overlay(RoundedRectangle(cornerRadius: 12).stroke(Night.grid, lineWidth: 1))
+    }
+
+    @ViewBuilder private var removeAnswers: some View {
+        Button("Cancel") { model.cancelRemove() }
+            .buttonStyle(NightButton())
+            .accessibilityIdentifier(BridgeChatID.connectRemoveCancel)
+        Button("Remove key", role: .destructive) { model.remove() }
+            .buttonStyle(NightButton(kind: .destructive))
+            .accessibilityIdentifier(BridgeChatID.connectRemoveConfirm)
     }
 
     /// A word and a symbol, never colour alone.
-    private var statusLine: some View {
+    private var resultLine: some View {
         Label {
             Text(model.status).fixedSize(horizontal: false, vertical: true)
         } icon: {
-            Image(systemName: model.testing ? "hourglass" : model.ok ? "checkmark.circle.fill" : "exclamationmark.triangle.fill")
+            Image(systemName: model.result == .testing ? "hourglass" : model.result == .failed ? "exclamationmark.triangle.fill" : "checkmark.circle.fill")
         }
         .font(.body)
+        .foregroundStyle(Night.text)
         .accessibilityElement(children: .combine)
         .accessibilityIdentifier(BridgeChatID.connectStatus)
-        .accessibilityValue(model.testing ? "testing" : model.ok ? "connected" : "problem")
+        .accessibilityValue(model.result.rawValue)
     }
 }
 
-/// The once-per-company question before the first message to a company (Send / Cancel): an in-panel card, never a system dialog.
+/// The once-per-company question before the first message to a company (Secondary Cancel, Primary Send): an in-panel card,
+/// never a system dialog.
 public struct AIConsentCard: View {
     let session: ChatSession
     public init(session: ChatSession) { self.session = session }

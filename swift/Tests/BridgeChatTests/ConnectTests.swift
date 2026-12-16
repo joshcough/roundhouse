@@ -10,6 +10,7 @@ enum ConnectFixture {
     private static var savedKeyStore: AIKeyStore?
     private static var savedDefaults: UserDefaults?
     private static var savedPayload = ""
+    private static var savedDeviceWords = ""
     private static var savedAppKeys: AppKeyStore?
 
     /// A store-build config: no bridge address at all.
@@ -18,6 +19,7 @@ enum ConnectFixture {
 
     static func begin() {
         savedKeyStore = AIConnect.keyStore; savedDefaults = AIConnect.defaults; savedPayload = AIConnect.payloadWords
+        savedDeviceWords = AIConnect.thisDeviceWords
         savedAppKeys = BridgeAppKey.store
         defaults = UserDefaults(suiteName: "connect-" + UUID().uuidString)!
         store = MemoryAIKeyStore()
@@ -30,6 +32,7 @@ enum ConnectFixture {
         if let savedDefaults { AIConnect.defaults = savedDefaults }
         if let savedAppKeys { BridgeAppKey.store = savedAppKeys }
         AIConnect.payloadWords = savedPayload
+        AIConnect.thisDeviceWords = savedDeviceWords
         NativeRelay.shared.uninstall()
     }
     /// A key saved and in use, as a good Test leaves it.
@@ -108,7 +111,9 @@ final class ConnectTests: XCTestCase {
         m.key = "  \(key)\n"
         await m.test()
         XCTAssertTrue(m.ok, m.status)
-        XCTAssertEqual(m.status, "Connected to OpenAI \u{00B7} using gpt-5-mini")
+        XCTAssertEqual(m.status, "Works. Connected to OpenAI, using gpt-5-mini.")
+        XCTAssertEqual(m.result, .works)
+        XCTAssertEqual(m.connectedLine, "Connected to OpenAI")
         XCTAssertEqual(m.key, "", "never kept in the view once saved")
         XCTAssertEqual(ConnectFixture.store.get(), key)
         let d = ConnectFixture.defaults
@@ -133,7 +138,9 @@ final class ConnectTests: XCTestCase {
         m.key = key
         await m.test()
         XCTAssertFalse(m.ok)
-        XCTAssertTrue(m.status.contains("OpenAI refused that key"), m.status)
+        XCTAssertEqual(m.status, "OpenAI refused that key. Check it was pasted whole, or make a new one.")
+        XCTAssertEqual(m.result, .failed)
+        XCTAssertNil(m.connectedLine)
         XCTAssertFalse(m.status.contains("sk-"))
         XCTAssertNil(ConnectFixture.store.get())
         XCTAssertNil(AIConnect.connected)
@@ -157,6 +164,8 @@ final class ConnectTests: XCTestCase {
         XCTAssertNil(AIConnect.saved)
         for k in [AIConnect.providerKey, AIConnect.modelKey, AIConnect.inUseKey] { XCTAssertNil(ConnectFixture.defaults.object(forKey: k), k) }
         XCTAssertEqual(m.status, "Key removed from this device.")
+        XCTAssertEqual(m.result, .removed)
+        XCTAssertNil(m.connectedLine)
     }
 
     // MARK: AC4: the direct road
@@ -386,10 +395,12 @@ final class ConnectTests: XCTestCase {
         s.onUnsent = { back.append($0) }
         await s.send("hello?").value
         XCTAssertEqual(s.messages.map(\.role), [.note])
-        XCTAssertEqual(s.messages.last?.text, AIConnect.noKeyWords)
-        XCTAssertTrue(AIConnect.noKeyWords.hasPrefix("No AI is connected yet."))
+        XCTAssertEqual(s.messages.last?.text, "Not sent. No AI is connected yet.")
+        XCTAssertEqual(s.messages.last?.id, ChatSession.notSentNoteId)
         XCTAssertFalse(s.messages.last!.text.lowercased().contains("unreachable"))
-        XCTAssertEqual(back, ["hello?"])
+        await s.send("hello again?").value
+        XCTAssertEqual(s.messages.count, 1, "one note, never stacked")
+        XCTAssertEqual(back, ["hello?", "hello again?"])
         XCTAssertEqual(t.requests.count, 0)
         XCTAssertFalse(s.busy)
     }
@@ -398,7 +409,7 @@ final class ConnectTests: XCTestCase {
         let host = ConnectHost(); host.words = "Open Settings, then AI, to connect."
         let s = session(host, FakeTransport { _, _ in (200, companyHi) })
         await s.send("hello?").value
-        XCTAssertEqual(s.messages.last?.text, "Open Settings, then AI, to connect.")
+        XCTAssertEqual(s.messages.last?.text, "Not sent. Open Settings, then AI, to connect.")
     }
 
     /// A typed address that does not answer, with no key: the usual words plus the pointer.
@@ -450,7 +461,8 @@ final class ConnectTests: XCTestCase {
         let m = window(host, config: onDeviceNoBridge, FakeTransport { _, _ in (200, companyHi) })
         XCTAssertFalse(m.connectActive)
         XCTAssertNotNil(m.localBlocked)
-        XCTAssertEqual(m.blockedLine, "This iPad can't run Apple Intelligence. " + AIConnect.noKeyWords)
+        XCTAssertEqual(m.blockedLine, "No AI is connected yet.", "short, so it never cuts off; the button says the rest")
+        XCTAssertFalse(m.showsNoKeyLine, "the blocked line carries it: never twice")
         XCTAssertTrue(m.connectOffered)
         host.offers = false
         XCTAssertEqual(m.blockedLine, "This iPad can't run Apple Intelligence.")
@@ -501,13 +513,94 @@ final class ConnectTests: XCTestCase {
         var cfg = ConnectFixture.noBridge
         let m = window(host, config: { cfg }, FakeTransport { _, _ in (200, companyHi) })
         XCTAssertTrue(m.connectOffered)
+        XCTAssertTrue(m.showsNoKeyLine)
+        XCTAssertEqual(m.noKeyLine, "No AI is connected yet.")
+        host.words = "Nothing answers yet."
+        XCTAssertEqual(m.noKeyLine, "Nothing answers yet.")
+        host.words = nil
         cfg = ConnectFixture.bridge
         XCTAssertFalse(m.connectOffered)
+        XCTAssertFalse(m.showsNoKeyLine)
         ConnectFixture.connect(.openai)
         XCTAssertTrue(m.connectOffered)
         XCTAssertEqual(m.connectLabel, "Connected to OpenAI")
         AIConnect.setInUse(false)
         XCTAssertEqual(m.connectLabel, "Connect your AI\u{2026}")
+    }
+
+    // MARK: the sheet's states (snapshot hook) and the app's words
+
+    /// Every preview state is what the sheet shows for it, and a preview reads and writes nothing.
+    func testPreviewStates() {
+        for st in ConnectAIPreview.allCases {
+            let m = ConnectAIModel.preview(st, provider: .anthropic, model: "claude-sonnet-5-5")
+            XCTAssertEqual(m.opensOnPaste, st != .choices && st != .choicesConnected, st.rawValue)
+            switch st {
+            case .choices, .pasteEmpty: XCTAssertNil(m.provider); XCTAssertEqual(m.result, .none)
+            case .choicesConnected, .connected: XCTAssertEqual(m.connectedLine, "Connected to Anthropic"); XCTAssertFalse(m.confirmingRemove)
+            case .pastePicked: XCTAssertEqual(m.provider, .anthropic); XCTAssertEqual(m.result, .none); XCTAssertNil(m.connectedLine)
+            case .testing: XCTAssertEqual(m.result, .testing); XCTAssertEqual(m.status, "Testing\u{2026}")
+            case .works: XCTAssertEqual(m.status, "Works. Connected to Anthropic, using claude-sonnet-5-5.")
+            case .failed: XCTAssertEqual(m.status, "Anthropic refused that key. Check it was pasted whole, or make a new one.")
+            case .removeQuestion: XCTAssertTrue(m.confirmingRemove); XCTAssertTrue(m.hasSavedKey)
+            }
+        }
+        XCTAssertNil(ConnectFixture.store.get())
+        XCTAssertTrue(ConnectFixture.defaults.dictionaryRepresentation().keys.allSatisfy { !$0.hasPrefix("aiConnect") })
+        // a preview's view builds in each state
+        for st in ConnectAIPreview.allCases { _ = ConnectAIView(onDevice: {}, otherServer: {}, model: .preview(st)).body }
+    }
+
+    /// The Testing line shows while the company is asked, then the result replaces it.
+    func testTheResultLineWhileTesting() async {
+        let gate = Flag()
+        let t = NetTransport { req in
+            while !gate.on { usleep(2_000) }
+            return (200, [#"{"data":[{"id":"gpt-5-mini"}]}"#])
+        }
+        let m = ConnectAIModel(transport: t)
+        m.provider = .openai
+        m.key = key
+        let run = Task { await m.test() }
+        for _ in 0..<200 where m.result != .testing { try? await Task.sleep(nanoseconds: 5_000_000) }
+        XCTAssertEqual(m.result, .testing)
+        XCTAssertEqual(m.status, "Testing\u{2026}")
+        gate.on = true
+        await run.value
+        XCTAssertEqual(m.result, .works)
+    }
+
+    /// Nothing to test: one line that says what to do.
+    func testTestWithNothingToTest() async {
+        let m = ConnectAIModel(transport: FakeTransport { _, _ in (200, []) })
+        await m.test()
+        XCTAssertEqual(m.status, "Pick the company first.")
+        m.provider = .google
+        await m.test()
+        XCTAssertEqual(m.status, "Paste the key first.")
+        XCTAssertEqual(m.result, .failed)
+        XCTAssertNil(ConnectFixture.store.get())
+    }
+
+    /// The This device row's words and the Settings status line come from the app and the state.
+    func testThisDeviceWordsAndSettingsStatus() {
+        XCTAssertEqual(AIConnect.thisDeviceWords, "Free. Answers questions about the app on this device.")
+        AIConnect.thisDeviceWords = "Free. Answers questions about the app on this device. It can't change your work."
+        XCTAssertTrue(AIConnect.thisDeviceWords.hasSuffix("It can't change your work."))
+        XCTAssertEqual(AIConnect.settingsStatus(usingThisDevice: false), "Not connected")
+        XCTAssertEqual(AIConnect.settingsStatus(usingThisDevice: true), "Using this device")
+        ConnectFixture.connect(.openrouter)
+        XCTAssertEqual(AIConnect.settingsStatus(usingThisDevice: true), "Connected to OpenRouter")
+        let m = ConnectAIModel()
+        m.useThisDevice()
+        XCTAssertEqual(AIConnect.settingsStatus(usingThisDevice: true), "Using this device")
+    }
+
+    /// A first open picks no company; a saved one is picked.
+    func testNoCompanyIsPickedOnFirstOpen() {
+        XCTAssertNil(ConnectAIModel().provider)
+        ConnectFixture.connect(.google)
+        XCTAssertEqual(ConnectAIModel().provider, .google)
     }
 }
 

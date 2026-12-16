@@ -245,11 +245,16 @@ public final class AIWindowModel {
     public var connectLabel: String {
         connectActive ? "Connected to \(AIConnect.connected?.name ?? "")" : "Connect your AI\u{2026}"
     }
-    /// The line over the chat when the on-device model can't answer: why, and on a host that offers Connect, how to connect.
+    /// The line over the chat when the on-device model can't answer: why; on a host that offers Connect, "No AI is connected
+    /// yet." (the Connect button beside it says the rest).
     public var blockedLine: String? {
         guard let why = localBlocked else { return nil }
-        return host.offersConnect ? why + " " + (host.connectWords ?? AIConnect.noKeyWords) : why
+        return host.offersConnect ? noKeyLine : why
     }
+    /// "No AI is connected yet.", in the host's words when it has its own: the empty chat's line beside the Connect button.
+    public var noKeyLine: String { host.connectWords ?? AIConnect.noKeyWords }
+    /// The empty Ask chat shows the no-key line and the Connect button (not connected, nothing else can answer).
+    public var showsNoKeyLine: Bool { connectOffered && !connectActive && blockedLine == nil }
     /// The ✦ tab is the shared Front Desk: the host opted in and the bridge has one. Otherwise it is this app's own Ask.
     public var singleAI: Bool { host.singleAI }
     /// "AI offline since …": single-AI hosts only, while the bridge says no session is reading the AI's queue.

@@ -231,16 +231,19 @@ final class ProviderTests: XCTestCase {
         XCTAssertTrue(raw.contains("\"max_tokens\":8192"), raw)   // an integer on the wire, not 8192.0
     }
 
-    /// The sheet's and the consent card's words name the company and the app's own words, never a server of ours.
+    /// The shared wording, word for word: the consent card, the privacy note, the no-key lines. They name the company and the
+    /// app's own words, never a server of ours, and no Settings path.
     func testConnectWordsNameNoServer() {
-        AIConnect.payloadWords = "the open song"
+        AIConnect.payloadWords = "this document's text and comments"
         let w = AIConnect.consentWords(.openai)
         XCTAssertEqual(w.title, "Send to OpenAI?")
-        XCTAssertTrue(w.body.contains("the open song"))
-        for text in [w.title, w.body, AIConnect.noKeyWords, AIConnect.keyNote(.openai), AIConnect.pointerWords] {
-            for bad in ["Mac", "relay", "Relay", "Tailscale", "bridge"] { XCTAssertFalse(text.contains(bad), "\(bad) in: \(text)") }
+        XCTAssertEqual(w.body, "Each message sends your question, plus this document's text and comments, from this device straight to OpenAI, using your key. Nothing goes through us. Asked once.")
+        XCTAssertEqual(AIConnect.keyNote(.anthropic), "The key stays on this device, in the Keychain. Each message sends your question, plus this document's text and comments, from this device straight to Anthropic. Nothing goes through us. Set a spending limit on their site.")
+        XCTAssertEqual(AIConnect.noKeyWords, "No AI is connected yet.")
+        XCTAssertEqual(AIConnect.notSentWords(), "Not sent. No AI is connected yet.")
+        XCTAssertEqual(AIProvider.google.words(status: 401, message: nil), "Google refused that key. Check it was pasted whole, or make a new one.")
+        for text in [w.title, w.body, AIConnect.noKeyWords, AIConnect.notSentWords(), AIConnect.keyNote(.openai), AIConnect.pointerWords, AIConnect.thisDeviceWords] {
+            for bad in ["Mac", "relay", "Relay", "Tailscale", "bridge", "Settings"] { XCTAssertFalse(text.contains(bad), "\(bad) in: \(text)") }
         }
-        XCTAssertTrue(AIConnect.noKeyWords.contains("Connect your AI"))
-        for p in AIProvider.all { XCTAssertTrue(AIConnect.noKeyWords.contains(p.name)) }
     }
 }

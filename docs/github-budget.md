@@ -20,6 +20,16 @@ the next pass runs when the limit ends. A watcher pass that hits the limit print
 line and exits 0; a pass that only says "rate limit" in its error (an older script, a forge CLI's own words) is taken
 the same way.
 
+## GitLab
+
+On a GitLab bridge the CI failures watcher talks to GitLab (`tools/gitlab-ci-watch.mjs`), and `tools/gitlab-limit.mjs`
+does the same job for GitLab's limit: a call answered HTTP 429 waits until the time in its `Retry-After` (seconds or
+a date) or `RateLimit-Reset` header, else 5 minutes, then 10, 20, at most 60. The time goes to
+`<bridge state>/gitlab-limit.json`; the scheduler starts no GitLab pass before then and the line says **GitLab is
+limiting us until HH:MM**. The two files are separate: GitHub's limit never holds back a GitLab pass, nor the reverse.
+A pass costs one call for the project list, one per project that was active in the last day, has a red row or is due
+its hourly sweep, and two more (failed jobs, one log) per new failure.
+
 ## Where the calls go (measured 2026-12-16)
 
 How it was measured: `gh api rate_limit` (free) before and after; GitHub's own dry-run price of each query

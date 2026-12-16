@@ -29,10 +29,10 @@ export const limitText = until => "GitHub is limiting us until " + hhmm(until);
 
 function readFile(file) { try { const j = JSON.parse(fs.readFileSync(file, "utf8")); return j && typeof j === "object" ? j : {}; } catch { return {}; } }
 
-// → {until, resource, strikes} while the limit holds, else null.
-export function readLimit(dir, now = Date.now()) {
+// → {until, resource, strikes} while the limit holds, else null. file: another host's limit file (tools/gitlab-limit.mjs).
+export function readLimit(dir, now = Date.now(), file = LIMIT_FILE) {
   if (!dir) return null;
-  const j = readFile(path.join(dir, LIMIT_FILE)), until = +j.until || 0;
+  const j = readFile(path.join(dir, file)), until = +j.until || 0;
   return until > now && until - now <= LIMIT_MAX_MS ? {until, resource: String(j.resource || ""), strikes: +j.strikes || 0} : null;
 }
 
@@ -76,10 +76,10 @@ export function noteLimit(dir, text, {gh = ["gh"], now = Date.now(), limits} = {
 }
 
 // A wait someone else learned (a watcher's WATCHER-WAIT line): kept on file unless a later end is there already.
-export function holdUntil(dir, until, why = "", now = Date.now()) {
-  const cur = readLimit(dir, now);
+export function holdUntil(dir, until, why = "", now = Date.now(), name = LIMIT_FILE) {
+  const cur = readLimit(dir, now, name);
   if (!dir || (cur && cur.until >= until) || !(until > now)) return;
-  const file = path.join(dir, LIMIT_FILE);
+  const file = path.join(dir, name);
   try { fs.writeFileSync(file + ".tmp", JSON.stringify({until, resource: "watcher", strikes: 0, at: now, why: String(why).slice(0, 200)}) + "\n", {mode: 0o600}); fs.renameSync(file + ".tmp", file); } catch { /* best effort */ }
 }
 

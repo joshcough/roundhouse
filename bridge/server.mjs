@@ -4280,11 +4280,14 @@ const server = http.createServer(async (req, res) => {
     if (req.method === "GET") {
       const cfg = watchersConfigLoad(STATE_DIR, watchersCtx());
       const v = watchersViewAll(watchersLoad(WATCHERS_FILE), cfg, Date.now(), {running: watchers.running()});
-      if (url.searchParams.get("settings") !== "1") return json(res, 200, v);
+      // to-do #974: the code host rides on the plain list too (the boards poll it): the lanes' names follow it, and the
+      // Plan lane shows only where the Stories watcher works (lanes: what the host can fill)
+      const hostNow = codeHostLoad(STATE_DIR).host;
+      if (url.searchParams.get("settings") !== "1") return json(res, 200, {...v, host: {id: hostNow, label: codeHostLabel(hostNow), plan: watcherOnHost("stories", hostNow)}});
       // Settings > Watchers: each watcher's settings (no secrets) and the gh line; changed from the Mac's board only
       const ch = codeHostLoad(STATE_DIR);
       // story #175: the code host rides on this page (both boards read it; only the Mac's board may change it: POST /v1/code-host)
-      return json(res, 200, {...v, settings: watcherSettingsView(cfg, ch.host), host: {id: ch.host, label: codeHostLabel(ch.host)}, codeHost: {...codeHostView(ch, !!req.board), stopped: codeHostStopped(cfg, ch.host), preview: codeHostPreviews(cfg, ch)}, ...(await hostLogin(cfg, ch.host)), editable: !!req.board, ...(cfg.bad ? {bad: "watchers.json does not parse; every watcher is off until it is fixed or changed here"} : {})});
+      return json(res, 200, {...v, settings: watcherSettingsView(cfg, ch.host), host: {id: ch.host, label: codeHostLabel(ch.host), plan: watcherOnHost("stories", ch.host)}, codeHost: {...codeHostView(ch, !!req.board), stopped: codeHostStopped(cfg, ch.host), preview: codeHostPreviews(cfg, ch)}, ...(await hostLogin(cfg, ch.host)), editable: !!req.board, ...(cfg.bad ? {bad: "watchers.json does not parse; every watcher is off until it is fixed or changed here"} : {})});
     }
     if (req.method !== "POST") return json(res, 405, {error: {message: "GET or POST"}});
     const why = localCallerError(req);

@@ -79,11 +79,12 @@ function run(cmd, args) {
   const r = spawnSync(cmd[0], [...cmd.slice(1), ...args], {encoding: "utf8", maxBuffer: 64 * 1024 * 1024, timeout: 120000});
   return {ok: r.status === 0, out: r.stdout || "", err: ((r.stderr || "") + (r.error ? r.error.message : "")).trim()};
 }
-// gh's and a log's text may carry something secret-shaped; never pass it on: GitHub tokens, API keys (sk-...), AWS key
+// gh's and a log's text may carry something secret-shaped; never pass it on: GitHub and GitLab tokens, API keys (sk-...), AWS key
 // ids, Slack tokens, bearer headers.
 export const mask = s => String(s)
   .replace(/\b(gh[opusr]_[A-Za-z0-9]{16,}|github_pat_[A-Za-z0-9_]{16,})/g, "[masked]")
   .replace(/\bsk-[A-Za-z0-9_-]{16,}/g, "[masked]")
+  .replace(/\b(glpat|gldt|glrt|glcbt|glptt)-[A-Za-z0-9_-]{16,}/g, "[masked]") // GitLab tokens (to-do #974)
   .replace(/\b(AKIA|ASIA)[A-Z0-9]{16}\b/g, "[masked]")
   .replace(/\bxox[abposr]-[A-Za-z0-9-]{10,}/g, "[masked]")
   .replace(/\b(Bearer|Basic)\s+[A-Za-z0-9._~+/=-]{12,}/gi, "$1 [masked]");
@@ -244,7 +245,7 @@ export function makeWatcher({gh = ["gh"], bridge = ["node", path.join(HERE, "bri
 
   // The repos to watch: {list: [{repo, pushedAt?, def?}], ok}. Owners are listed every pass (one call each, with pushedAt).
   function repos(cfg, state, now) {
-    const out = new Map(cfg.repos.map(r => [r, {repo: r}]));
+    const out = new Map(cfg.repos.filter(r => REPO.test(r)).map(r => [r, {repo: r}])); // a GitLab project (group/sub/project) is not GitHub's
     let ok = true;
     for (const owner of cfg.owners) {
       const r = ghj(["repo", "list", owner, "--no-archived", "--limit", "1000", "--json", "nameWithOwner,pushedAt,defaultBranchRef"]);

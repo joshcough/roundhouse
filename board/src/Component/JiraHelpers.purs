@@ -52,10 +52,11 @@ noJira = { configured: false, loaded: false, last: 0, checkedAt: Nothing, host: 
 jiraAvailable :: JiraState -> Boolean
 jiraAvailable j = j.configured
 
--- | The lanes this bridge has: the four, Plan (always: with no stories it says what to set up) and Jira (always, story
+-- | The lanes this bridge has: the four, Plan (with no stories it says what to set up) and Jira (always, story
 -- | #177: a sample until Jira is connected).
-availableLanes :: JiraState -> Array Lane
-availableLanes _ = lanes <> [ LPlan, LJira ]
+-- | plan: the bridge's code host can fill the Plan lane (to-do #974: not on a GitLab bridge, where stories do not work).
+availableLanes :: Boolean -> JiraState -> Array Lane
+availableLanes plan _ = lanes <> (if plan then [ LPlan ] else []) <> [ LJira ]
 
 -- | A poll round asks for Jira every round while the bridge has it (cheap: ?since), else every 5 minutes.
 jiraDue :: JiraState -> Number -> Boolean

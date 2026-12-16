@@ -594,7 +594,7 @@ bridgeSection v = { id: "bridge", title: "", body }
               )
           , HH.details [ cls [ "settings-more", "bridge-more" ], testId "board.bridgeMore" ]
               ( [ HH.summary_ [ HH.text "Other bridge settings (read-only)" ]
-                , HH.p [ cls [ "settings-more-line" ] ] [ HH.text "These are set when the bridge starts, on the Mac (docs/setup.md)." ]
+                , HH.p [ cls [ "settings-more-line" ] ] [ HH.text "These are set when the bridge starts, on the Mac." ]
                 ]
                   <> map (\r -> HH.div [ cls [ "bridge-ro" ] ] [ HH.span [ cls [ "dim" ] ] [ HH.text (r.label <> ": ") ], HH.text r.value ]) b.readOnly
                   <> [ HH.p [ cls [ "settings-more-line" ] ] [ HH.text "Where each setting above comes from:" ] ]

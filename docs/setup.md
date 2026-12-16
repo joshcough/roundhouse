@@ -192,7 +192,8 @@ add-ons offer only what works with that host, and use that host's own command wi
 `glab` for GitLab; the bridge keeps no token). It is saved in `<state>/code-host.json` (`{"host": "gitlab"}`). With no
 file a bridge is a GitHub one, unless its Changes watcher was already set to GitLab: then it is a GitLab one. Changing
 the host turns on, by itself, the watchers of the new host that need no more setup (Pull and merge requests always;
-Issues and plans when the new host has repos listed for it), starts their first pass at once, moves the Changes
+CI failures on GitLab, which watches your own projects with no list; Issues and plans when the new host has repos
+listed for it), starts their first pass at once, moves the Changes
 watcher's watched repos with the host (each host keeps its own list), and takes the old host's open requests off the
 Changes panel. A watcher that works with the other host only is not run and not shown, and comes back as you left it
 when you change the host back; the Code host part names what is not running. `GET /v1/code-host` reads it,
@@ -202,12 +203,15 @@ Which watchers work with which host:
 
 | Watcher | GitHub | GitLab |
 |---|---|---|
-| CI failures | yes (`gh`) | GitHub-only (it reads GitHub Actions runs) |
+| CI failures | yes (`gh`: Actions runs, any branch) | yes (`glab`: pipelines on the default branch of your projects) |
 | Pull and merge requests (Changes) | yes (`gh`) | yes (`glab`) |
 | Issues and plans | yes (`gh`) | yes (`glab`); plan files and Jira on both |
-| Stories | yes (`gh`) | GitHub-only (issues, labels and blocked-by links) |
+| Stories | yes (`gh`) | GitHub-only (issues, labels and blocked-by links); the board has no Plan lane on a GitLab bridge |
 | Actions minutes | yes (`gh`) | GitHub-only (GitHub's billing) |
 | Relay usage, Disk space, Worktree cleanup, Work check | yes | yes |
+
+The board's changes lane is named for the host too: "PRs" on a GitHub bridge, "MRs" on a GitLab one (the
+coordinator's own words from `--changes-names` are kept unless they are the other host's word).
 
 ### Watchers
 
@@ -223,6 +227,16 @@ turn on by themselves once what they watch is set up (GitHub owners ticked under
   branch is deleted, the row ticks itself. "Default branch only" watches the default branch alone. Runs no runner
   ever ran, cancelled runs and billing blocks are not failures (billing gets one For You row, "GitHub Actions minutes
   are used up"). The first time a repo is read, older failures are not filed, except a red default branch.
+- **CI failures (GitLab pipelines)**, on a GitLab bridge (`tools/gitlab-ci-watch.mjs`). Nothing to pick: it watches the
+  default branch of each GitLab project you can push to (the 100 most active; `glab`, its own login, and the Changes
+  watcher's `"gitlabHost"` for a self-managed GitLab). A failed pipeline becomes one For Claude row ("CI failed:
+  group/project pipeline on main") with the failed jobs, the first error lines of the first one's log and the
+  pipeline's link; it updates in place and ticks itself when the default branch is green again. Jobs allowed to fail,
+  canceled and skipped pipelines, and jobs no runner ran (no matching runner, a runner fault, used-up CI minutes) are
+  not failures. More projects or projects to leave out: `"repos"` and `"exclude"` in the `"ci"` part of
+  `<state>/watchers.json` (`group/sub/project`). GitLab's rate limit (HTTP 429) is a wait, not a failure: the watcher
+  stops until the time GitLab names in Retry-After (else 5, 10, 20 ... at most 60 minutes) and says "GitLab is
+  limiting us until <time>"; the time is kept in `<state>/gitlab-limit.json` for every GitLab caller.
 - **Issues and plans.** Open issues assigned to you (on the bridge's code host: its `"github"` or its `"gitlab"` list), `- [ ]` lines of plan files and Jira lists. Its
   sources are the `"issues"` part of `<state>/watchers.json`, for example
   `{"issues": {"on": true, "github": ["owner/repo"], "plans": [{"name": "app", "path": "~/dev/app"}]}}`; the header of

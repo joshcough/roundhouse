@@ -439,8 +439,11 @@ function has(argv, name) { return argv.includes(name); }
 //                                                 CLI sends {self: true, session} and the bridge finds the one agent whose
 //                                                 hook noted this very call (agents.mjs agentsSelf). When it cannot be
 //                                                 sure it refuses and changes nothing; it never falls back to the folder
-//                                                 Several workers ticking the same step number at once are
-//                                                 each answered (their hooks ticked their own rows), and a
+//                                                 A note lives only while its Bash runs, and a request that
+//                                                 could be several agents' changes nothing and names no other
+//                                                 row (to-do #1104: a worker's own reviewers were matched to
+//                                                 other workers' ended calls). Several ticking the same number
+//                                                 at once are each answered (their hooks ticked their own rows), and a
 //                                                 worker whose row was closed can still tick it (to-do #869)
 //   --agent-image <row id> <png|jpg> [<more>...]  pictures it made, as thumbnails on its row (#1653): each is uploaded like
 //                                                 --image (POST /v1/images), then POST /v1/agents {id, event:"image", image}

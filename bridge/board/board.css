@@ -1427,3 +1427,17 @@ a.plan-work-link { color: var(--link); text-decoration: underline; text-underlin
 .star-btn { display: inline-flex; align-items: center; justify-content: center; }
 .star-icon { width: 1.15em; height: 1.15em; display: block; }
 @media (pointer: coarse) { .star-btn::after { inset: auto; left: 50%; top: 50%; width: 44px; height: 44px; transform: translate(-50%, -50%); } } /* 44 x 44 under a finger, whatever the text size */
+
+/* Settings > Tokens > Plan pace (story #191, Component.TokensSettings paceCard): the pace line first and larger, a bar
+   of its status colour at its left (the words say ahead, on track or behind: never the colour alone), the facts under
+   it, then the reading's two fields side by side (stacked on a narrow screen) and Save reading */
+.tokens-pace-line { margin: 10px 0 4px; padding: 6px 0 6px 10px; border-left: 3px solid var(--grid); font-size: 1.05em; line-height: 1.4; }
+.tokens-pace-line.pace-ok { border-left-color: var(--ok); }
+.tokens-pace-line.pace-warn { border-left-color: var(--warn); }
+.tokens-pace-line.pace-bad { border-left-color: var(--bad); }
+.tokens-pace-facts { margin: 4px 0 10px; padding-left: 1.2em; font-size: 0.92em; }
+.tokens-pace-facts li { margin: 2px 0; }
+.tokens-pace-form { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 12em), 1fr)); gap: 12px; margin-top: 8px; }
+.tokens-pace-form input { min-height: 36px; font: inherit; }
+.tokens-pace .settings-actions { margin-top: 8px; }
+@media (pointer: coarse) { .tokens-pace-form input, .tokens-pace .settings-actions .send { min-height: 44px; } }

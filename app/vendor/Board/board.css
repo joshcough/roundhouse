@@ -1373,3 +1373,35 @@ a.plan-work-link { color: var(--link); text-decoration: underline; text-underlin
 .tokens-method ul { margin: 4px 0 8px; padding-left: 1.2em; }
 .tokens-method li { margin: 2px 0; }
 .tokens-items-title { display: flex; justify-content: space-between; margin: 10px 0 0; font-size: 0.87em; color: var(--dim); }
+
+/* story #212: a star on any message (one tap; the same tap takes it off) and the Chat lane's Starred list. The star shows
+   with the Reply on hover, always on a touch screen, and always while it is on (accent: a control's selected state). */
+.star-btn { position: relative; background: none; border: 0; padding: 0 4px; border-radius: 8px; cursor: pointer; color: var(--dim); font-size: calc(14px * var(--ts, 1)); line-height: calc(18px * var(--ts, 1)); opacity: 0; }
+.bubble:hover .star-btn, .bubble:focus-within .star-btn, .star-btn:focus-visible, .star-btn.on { opacity: 1; }
+.star-btn:hover { color: var(--text); background: var(--grid); }
+.star-btn.on { color: var(--accent); }
+.star-btn:disabled { cursor: default; }
+@media (hover: none) { .star-btn { opacity: .8; font-size: calc(18px * var(--ts, 1)); padding: 2px 8px; } .star-btn.on { opacity: 1; } }
+@media (pointer: coarse) { .star-btn::after { content: ""; position: absolute; inset: -11px -6px; } } /* a 44 px hit area under a finger */
+.bubble.flash { animation: bubble-flash 1.6s ease-out; }
+@keyframes bubble-flash { 0% { outline: 2px solid var(--gold); outline-offset: 2px; } 100% { outline: 2px solid transparent; outline-offset: 2px; } }
+@media (prefers-reduced-motion: reduce) { .bubble.flash { animation: none; outline: 2px solid var(--gold); outline-offset: 2px; } }
+.starred-log { gap: 8px; }
+.starred-row { display: flex; align-items: flex-start; gap: 4px; background: var(--panel); border: 1px solid var(--grid); border-radius: 10px; padding: 4px; }
+.starred-open { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 4px; text-align: left; background: none; border: 0; border-radius: 8px; padding: 8px 10px; color: var(--text); cursor: pointer; }
+.starred-open:hover { background: var(--panel2); }
+.starred-open.gone { cursor: default; }
+.starred-head { display: flex; gap: 8px; align-items: baseline; font-size: calc(12px * var(--ts, 1)); color: var(--dim); }
+.starred-who { font-weight: 600; color: var(--text); }
+.starred-text { overflow: hidden; display: -webkit-box; -webkit-line-clamp: 3; -webkit-box-orient: vertical; overflow-wrap: anywhere; }
+.starred-row .star-btn { opacity: 1; min-width: 44px; min-height: 44px; font-size: calc(18px * var(--ts, 1)); }
+/* review: the line under his bubble wraps whole items, never inside "10:24 PM", "Web" or "#1" (Huge text, a narrow lane) */
+.bubble .meta { flex-wrap: wrap; }
+.bubble .meta > * { white-space: nowrap; }
+@media (hover: none) { .star-btn { opacity: 1; } }
+.starred-log { list-style: none; margin: 0; }
+.starred-log > li.empty { list-style: none; }
+/* story #212: the star is an inline stroke icon sized by the text (Huge makes it bigger); the button keeps its 44 px hit area */
+.star-btn { display: inline-flex; align-items: center; justify-content: center; }
+.star-icon { width: 1.15em; height: 1.15em; display: block; }
+@media (pointer: coarse) { .star-btn::after { inset: auto; left: 50%; top: 50%; width: 44px; height: 44px; transform: translate(-50%, -50%); } } /* 44 x 44 under a finger, whatever the text size */

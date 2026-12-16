@@ -49,7 +49,7 @@ spec = describe "GitLab CI and the lanes per code host (to-do #974)" do
     changeWords Nothing Nothing `shouldEqual` { one: "MR", many: "MRs" }
 
   it "the bridge's host line: the Plan lane only where stories work; an older bridge (no line) keeps it" do
-    (parse "{\"watchers\": [], \"host\": {\"id\": \"gitlab\", \"label\": \"GitLab\", \"plan\": false}}" >>= decodeBridgeHost) `shouldEqual` Just { id: "gitlab", label: "GitLab", plan: false, hiddenTabs: [] }
+    (parse "{\"watchers\": [], \"host\": {\"id\": \"gitlab\", \"label\": \"GitLab\", \"plan\": false}}" >>= decodeBridgeHost) `shouldEqual` Just { id: "gitlab", label: "GitLab", plan: false, hiddenTabs: [], dismissedFinished: [] }
     (parse "{\"watchers\": [], \"host\": {\"id\": \"github\", \"label\": \"GitHub\", \"plan\": true}}" >>= decodeBridgeHost <#> _.plan) `shouldEqual` Just true
     (parse "{\"watchers\": []}" >>= decodeBridgeHost) `shouldEqual` Nothing
 

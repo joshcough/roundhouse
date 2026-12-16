@@ -76,6 +76,7 @@ data Action
   | SeenAll (Array Int)
   | UndoTick
   | ToggleAgent String
+  | DismissFinished String -- to-do #1039: Just finished row's Dismiss: off Now on every device (it stays under Finished)
   | OpenInFinished String -- to-do #932: Now's Just finished row: to its row under Finished, opened
   | CardPick String Int String
   | CardOther String Int

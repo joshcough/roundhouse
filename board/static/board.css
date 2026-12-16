@@ -527,7 +527,10 @@ button.tick.busy, button.tick:disabled { opacity: .5; cursor: default; }
 .nb { white-space: nowrap; }
 /* to-do #932: an agent that just left Now says where it went (Show in Finished) */
 .row.just-finished { display: flow-root; } /* to-do #1003: Show in Finished floats at the right, the words beside it, never a line of its own */
-.row.just-finished > .chip { float: right; margin-left: 12px; max-width: calc(100% - 8em); min-width: min-content; white-space: nowrap; }
+.row.just-finished > .jf-btns { float: right; margin-left: 12px; display: inline-flex; align-items: center; white-space: nowrap; }
+/* to-do #1039: View and Dismiss are text buttons (the lifted accent text colour, 5.98:1), each a 44px tap area, no row of their own */
+.jf-act { min-width: 44px; min-height: 44px; padding: 0 8px; background: none; border: 0; color: #7D95F0; font: inherit; font-size: 14px; cursor: pointer; margin-top: -10px; margin-bottom: -10px; }
+.jf-act:hover { text-decoration: underline; }
 .row.just-finished .title { font-weight: 600; }
 .row.just-finished .jf-text .icon { margin-right: 2px; }
 

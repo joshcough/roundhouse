@@ -763,13 +763,16 @@ async function historyRun(port, out, marker = "Older note number", want = 0) {
       await b.evalJs(`(() => { const e = document.querySelector('[data-testid="board.history"]'); if (e) e.scrollIntoView({block: "center"}); })()`); await sleep(200);
       let line = "";
       for (let i = 0; i < 25 && (!line || line.startsWith("Counting")); i++) { line = await b.evalJs(`(document.querySelector('[data-testid="board.historyLine"]') || {}).textContent || ""`); if (line.startsWith("Counting")) await sleep(200); }
-      say(/^\d[\d,]* messages kept \(\d+(\.\d)? (KB|MB)\)\. Keeps up to 20,000 messages or 50 MB; the oldest go first\.$/.test(line) && +line.replace(/,/g, "").split(" ")[0] >= total, `${tag}: Settings > General says how much is kept: "${line}"`, line);
+      say(/^\d[\d,]* messages kept \(\d+(\.\d)? (KB|MB)\)\. Keeps up to 20,000 messages or 50 MB; after that the oldest are removed\.$/.test(line) && +line.replace(/,/g, "").split(" ")[0] >= total, `${tag}: Settings > General says how much is kept: "${line}"`, line);
       await shot(`history-${tag}-settings`);
       await b.evalJs(`document.querySelector('[data-testid="board.settingsClose"]').click()`); await sleep(300);
       // no bridge: what this device kept draws, and Show older pages through it
       await b.send("Network.setBlockedURLs", {urls: ["*/v1/*"]});
       await b.send("Page.reload", {ignoreCache: false}); await sleep(2800);
       if (w < 500) { await b.evalJs(`(() => { const t = [...document.querySelectorAll(".tabs .tab")].find(x => x.textContent.trim().startsWith("Chat")); if (t) t.click(); })()`); await sleep(700); }
+      let offline = false; // the header says so once the bridge has missed its rounds
+      for (let i = 0; i < 40 && !offline; i++) { offline = await b.evalJs(`/Offline|not answering/.test(document.querySelector("header, .header, body").innerText)`); if (!offline) await sleep(500); }
+      say(offline, `${tag} with no bridge: the header says Offline`, offline);
       const off = JSON.parse(await b.evalJs(COUNT));
       say(off.n >= 100, `${tag} with no bridge: the newest kept rows draw (${off.n})`, off);
       const offAll = await older();

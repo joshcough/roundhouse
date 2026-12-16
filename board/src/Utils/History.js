@@ -137,7 +137,7 @@ export function createHistory({store, bridge, rowsMax = ROWS_MAX, bytesMax = BYT
 }
 
 // The Settings line (story #213 AC4).
-const LIMIT = "Keeps up to " + ROWS_MAX.toLocaleString("en-US") + " messages or " + Math.round(BYTES_MAX / 1024 / 1024) + " MB; the oldest go first.";
+const LIMIT = "Keeps up to " + ROWS_MAX.toLocaleString("en-US") + " messages or " + Math.round(BYTES_MAX / 1024 / 1024) + " MB; after that the oldest are removed.";
 export function sizeLine({count, bytes}) {
   if (!count) return "No messages kept yet. " + LIMIT;
   const size = bytes < 1024 * 1024 ? (bytes / 1024).toFixed(1) + " KB" : (bytes / 1024 / 1024).toFixed(1) + " MB";

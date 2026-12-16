@@ -314,7 +314,7 @@ historySection v =
       [ HH.div [ cls [ "settings-card", "settings-history" ], testId "board.history" ]
           [ HH.h4 [ cls [ "settings-card-title" ] ] [ HH.text "Chat history on this device" ]
           , HH.p [ cls [ "settings-fact" ], testId "board.historyLine" ] [ HH.text (if v.history == "" then "Counting…" else v.history) ]
-          , HH.p [ cls [ "dim", "settings-note" ] ] [ HH.text "Shown with no connection too. Show older, at the top of Chat, also reaches back into the Mac's archive." ]
+          , HH.p [ cls [ "dim", "settings-note" ] ] [ HH.text "You can read these with no connection. Show older, at the top of Chat, loads earlier messages." ]
           ]
       ]
   }

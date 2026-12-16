@@ -100,7 +100,7 @@ spec = describe "Settings: tabs (to-do #761)" do
       elem "testid=board.history" f `shouldEqual` true
       elem "text=Chat history on this device" f `shouldEqual` true
       elem "text=Counting…" f `shouldEqual` true
-    let line = "12,345 messages kept (8.3 MB). Keeps up to 20,000 messages or 50 MB; the oldest go first."
+    let line = "12,345 messages kept (8.3 MB). Keeps up to 20,000 messages or 50 MB; after that the oldest are removed."
     elem ("text=" <> line) (facts ((browser General) { history = line })) `shouldEqual` true
     elem "testid=board.history" (facts (browser Connection)) `shouldEqual` false
 

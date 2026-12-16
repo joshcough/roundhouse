@@ -1612,6 +1612,7 @@ handleAction = case _ of
     -- it, and it is kept here too); when the bridge has nothing older or cannot be reached, this device's own. The time
     -- is the oldest row's + 1 ms (rows of one ms are not skipped; mergeRows shows each once).
     s <- H.get
+    fb <- chatFromBottom -- the rows he was reading stay where they are on screen; the older ones go in above them
     for_ (oldestT s.rows) \t -> do
       r <- getJson ("../v1/board/thread?before=" <> show (t + 1.0))
       let shown = map rowKey s.rows
@@ -1621,10 +1622,13 @@ handleAction = case _ of
         Right j, Just th | not (null (fresh th)) -> do
           liftEffect (History.add j)
           H.modify_ \st -> st { rows = mergeRows st.rows th.rows.items, threadMore = th.more }
+          for_ fb restoreChat
         _, _ -> do
           local <- liftAff (History.older (t + 1.0))
           case decodeThread local of
-            Just lt | not (null (fresh lt)) -> H.modify_ \st -> st { rows = mergeRows st.rows lt.rows.items, threadMore = lt.more || maybe false _.more served }
+            Just lt | not (null (fresh lt)) -> do
+              H.modify_ \st -> st { rows = mergeRows st.rows lt.rows.items, threadMore = lt.more || maybe false _.more served }
+              for_ fb restoreChat
             _ -> case r of
               Left e -> failed e
               Right _ -> H.modify_ _ { threadMore = false }

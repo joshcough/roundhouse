@@ -189,7 +189,7 @@ test("history: storage that fails is never an error (the chat works as before)",
 });
 
 test("history: the Settings line says how much is kept and the bound", () => {
-  assert.equal(sizeLine({count: 0, bytes: 0}), "No messages kept yet. Keeps up to 20,000 messages or 50 MB; the oldest go first.");
-  assert.equal(sizeLine({count: 1, bytes: 900}), "1 message kept (0.9 KB). Keeps up to 20,000 messages or 50 MB; the oldest go first.");
-  assert.equal(sizeLine({count: 12345, bytes: 8.25 * 1024 * 1024}), "12,345 messages kept (8.3 MB). Keeps up to 20,000 messages or 50 MB; the oldest go first.");
+  assert.equal(sizeLine({count: 0, bytes: 0}), "No messages kept yet. Keeps up to 20,000 messages or 50 MB; after that the oldest are removed.");
+  assert.equal(sizeLine({count: 1, bytes: 900}), "1 message kept (0.9 KB). Keeps up to 20,000 messages or 50 MB; after that the oldest are removed.");
+  assert.equal(sizeLine({count: 12345, bytes: 8.25 * 1024 * 1024}), "12,345 messages kept (8.3 MB). Keeps up to 20,000 messages or 50 MB; after that the oldest are removed.");
 });

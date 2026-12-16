@@ -179,8 +179,8 @@ test("scheduler: an on watcher runs ONE niced, detached pass when due; the next 
 test("scheduler: a failing pass backs off 1x, 2x, 4x; the third in a row files ONE row, a good pass ticks it", t => {
   const w = world(t);
   const pass = (code, err) => { w.s.runNow("ci"); w.kids.at(-1).finish(code, err); return w.state().ci; };
-  let e = pass(1, "ci-watch: o/r: HTTP 502\nci-watch: GitHub rate limit; next try at 12:30\n");
-  assert.equal(e.error, "GitHub rate limit; next try at 12:30", "the last stderr line, its tool prefix dropped");
+  let e = pass(1, "ci-watch: o/r: HTTP 502\nci-watch: o/x: HTTP 503 Service Unavailable\n");
+  assert.equal(e.error, "o/x: HTTP 503 Service Unavailable", "the last stderr line, its tool prefix dropped");
   assert.equal(e.nextAt - e.at, 300000); assert.equal(e.fails, 1);
   e = pass(1, "boom"); assert.equal(e.nextAt - e.at, 600000);
   assert.deepEqual(w.failing, []);

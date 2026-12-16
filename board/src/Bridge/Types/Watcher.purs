@@ -39,7 +39,7 @@ type Watcher =
   , label :: String
   , at :: Maybe Number -- its last pass ended (the bridge's clock); Nothing: never ran
   , nextAt :: Number -- when the next one is due
-  , state :: String -- ok | late | error | running | new | off (served)
+  , state :: String -- ok | late | error | limited | running | new | off (served)
   , error :: Maybe String
   , byBridge :: Boolean -- one of the bridge's own watchers (Settings > Watchers turns it on)
   , on :: Boolean
@@ -47,6 +47,7 @@ type Watcher =
   , note :: Maybe String -- a row watcher's last word ("not available for <owner>: ...", "40 GB free (20%)")
   , open :: Int -- the rows it has open now (a row watcher)
   , fails :: Int -- failed passes in a row
+  , wait :: Maybe String -- limited: "GitHub is limiting us until 11:48" (docs/github-budget.md)
   }
 
 decodeWatcher :: Json -> Maybe Watcher
@@ -68,6 +69,7 @@ decodeWatcher j = do
     , note: str o "note"
     , open: maybe 0 identity (int o "open")
     , fails: maybe 0 identity (int o "fails")
+    , wait: str o "wait"
     }
 
 -- | The page's watchers, as served; an entry that does not decode is left out.

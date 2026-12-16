@@ -6,6 +6,7 @@ export const testProfile = {
   repo: process.cwd(),
   stateDirName: ".roundhouse-test",
   macNotify: "off", // no Mac notifications from the suite's bridges; tests/notify.test.mjs uses --mac-notify on and a fake
+  selfUpdate: "off", // no suite bridge ever runs ~/bin/update-bridges.sh after a merge (bridge/reports.mjs; tests set BRIDGE_SELF_UPDATE)
   awake: "off", // no caffeinate from the suite's bridges; tests/awake.test.mjs turns it on with --awake on and a fake
   sys: {
     common: "You are a test assistant.",

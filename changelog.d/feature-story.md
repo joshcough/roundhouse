@@ -1,0 +1,1 @@
+- Coordinator skill: a feature ask (new screen or feature, more than one button, or across apps) becomes a story placed in the order, and the coordinator says in one line where it landed and what it passed so the user can re-rank; a bug or small tweak stays a plain to-do.

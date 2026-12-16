@@ -18,7 +18,7 @@ import Bridge.Native as Native
 import Bridge.NativeHelpers (attachMessage, cardsMessage, decodeAttachEvent, decodeNativeEvent, decodeRoadEvent, dictationMessage)
 import Data.Argonaut.Core (Json, fromArray, fromBoolean, fromObject, fromString, toObject)
 import Foreign.Object as O
-import Bridge.MonadBridge (class MonadBridge, stopOrphan, resumeAgent, askRow, watcherPost, codeHostPost, addonPost, answerCard, decideCard, dismissTodo, passBackTodo, phoneForget, phonePair, bridgeSettingsSave, bridgeRestart, dropImageUrl, getImageUrl, getJson, reactNote, priorityTodo, reportWrong, stepTodo, sendMessage, sendReply, sendReplyTo, seenTodo, seenTodos, tickTodo, uploadShot)
+import Bridge.MonadBridge (class MonadBridge, stopOrphan, resumeAgent, askRow, watcherPost, codeHostPost, addonPost, tokenSwitchPost, answerCard, decideCard, dismissTodo, passBackTodo, phoneForget, phonePair, bridgeSettingsSave, bridgeRestart, dropImageUrl, getImageUrl, getJson, reactNote, priorityTodo, reportWrong, stepTodo, sendMessage, sendReply, sendReplyTo, seenTodo, seenTodos, tickTodo, uploadShot)
 import Component.ShotHelpers (Shot, canSendWith, outgoing, ready, room, tooMany)
 import Utils.Pictures as Pictures
 import Web.File.File (File)
@@ -37,6 +37,7 @@ import Component.WatchersSettings (codeHostNoteText)
 import Component.WatcherCard as WatcherCard
 import Component.WatchersHelpers (watchersDue)
 import Bridge.Types.Addon (AddonsPage, decodeAddonsPage)
+import Bridge.Types.Tokens (TokensPage, decodeTokensPage)
 import Component.AddonsHelpers (addonsDue)
 import Component.PlanGraph (storyGraph)
 import Component.JiraHelpers (JiraState, applyPage, availableLanes, jiraAvailable, jiraDue, jiraPath, noJira)
@@ -321,6 +322,9 @@ type State =
   , codeHostAsk :: Maybe String -- the host tapped and not yet confirmed (UI review: the change is asked about first)
   , watcherOpen :: Maybe String -- Settings > Watchers (to-do #838): the watcher whose own page is open (Nothing: the list)
   , watcherCard :: Maybe { id :: String, card :: Maybe WatcherCard, error :: Maybe String } -- to-do #710: a watcher row tapped (GET /v1/watchers/<id>)
+  , tokensPage :: Maybe TokensPage -- Settings > Tokens (story #194): GET /v1/tokens, read when the sheet opens, then every 3 s while a count runs
+  , tokensError :: Maybe String
+  , tokensAt :: Maybe Number
   , addonsPage :: Maybe AddonsPage -- Settings > Add-ons (to-do #733): GET /v1/addons, read when the sheet opens, then every 2 s while a job runs
   , addonsError :: Maybe String
   , addonsAt :: Maybe Number
@@ -502,6 +506,9 @@ initialState i =
   , codeHostAsk: Nothing
   , watcherOpen: Nothing
   , watcherCard: Nothing
+  , tokensPage: Nothing
+  , tokensError: Nothing
+  , tokensAt: Nothing
   , addonsPage: Nothing
   , addonsError: Nothing
   , addonsAt: Nothing
@@ -602,7 +609,7 @@ header s =
 
 -- | The header's gear and the Settings sheet (Component.Settings): what they draw from the state.
 settingsView :: State -> Settings.SettingsView
-settingsView s = { phone: s.status >>= _.phone, phoneQr: s.phoneQr, phoneError: s.phoneError, open: s.settingsOpen, bridge: s.bridge, bridgeError: s.bridgeError, bridgeUrl: s.bridgeUrl, restarting: isJust s.bridgeRestarting, native: s.native, now: s.now, shell: s.shell, profileForm: s.profileForm, removing: s.removing, watchers: s.watcherPage, watchersError: s.watcherError, codeHost: s.watcherPage >>= _.codeHost, codeHostError: s.codeHostError, codeHostNote: s.codeHostNote, codeHostAsk: s.codeHostAsk, gitlabHost: s.gitlabHost, watcher: s.watcherOpen, storyRepoDraft: { text: s.storyRepoDraft, error: s.storyRepoError }, addons: s.addonsPage, addonsError: s.addonsError, addonLog: s.addonLog, addonRemoving: s.addonRemoving, tab: s.settingsTab, liveRoad: maybe "" _.road s.road }
+settingsView s = { phone: s.status >>= _.phone, phoneQr: s.phoneQr, phoneError: s.phoneError, open: s.settingsOpen, bridge: s.bridge, bridgeError: s.bridgeError, bridgeUrl: s.bridgeUrl, restarting: isJust s.bridgeRestarting, native: s.native, now: s.now, shell: s.shell, profileForm: s.profileForm, removing: s.removing, watchers: s.watcherPage, watchersError: s.watcherError, codeHost: s.watcherPage >>= _.codeHost, codeHostError: s.codeHostError, codeHostNote: s.codeHostNote, codeHostAsk: s.codeHostAsk, gitlabHost: s.gitlabHost, watcher: s.watcherOpen, storyRepoDraft: { text: s.storyRepoDraft, error: s.storyRepoError }, addons: s.addonsPage, addonsError: s.addonsError, tokens: s.tokensPage, tokensError: s.tokensError, addonLog: s.addonLog, addonRemoving: s.addonRemoving, tab: s.settingsTab, liveRoad: maybe "" _.road s.road }
 
 -- | The lane bar: one chip per lane, always all four in the same place (on = on screen). A chip SHOWS its lane
 -- | (un-hidden, and it takes the last place when not all fit). When every shown lane fits, a chip whose lane is on
@@ -1124,6 +1131,7 @@ handleAction = case _ of
     rowLinkStep
     ad <- H.get
     when (ad.settingsOpen && addonsDue ad.addonsPage ad.addonsAt ad.now) (handleAction AddonsLoad) -- Settings > Add-ons: every 2 s, only while a job runs
+    when (ad.settingsOpen && maybe false _.scanning ad.tokensPage && maybe true (\t -> ad.now - t >= 3000.0) ad.tokensAt) (handleAction (TokensLoad false)) -- Settings > Tokens: every 3 s while the count runs
     H.modify_ \st -> st { rowNote = if maybe0 (_.at) st.rowNote + 8000.0 < st.now then Nothing else st.rowNote, undo = if maybe0 (_.at) st.undo + 8000.0 < st.now then Nothing else st.undo, tickError = if maybe0 (_.at) st.tickError + 8000.0 < st.now then Nothing else st.tickError, reactError = if maybe0 (_.at) st.reactError + 8000.0 < st.now then Nothing else st.reactError, shotNote = if maybe0 (_.at) st.shotNote + 8000.0 < st.now then Nothing else st.shotNote }
     s <- H.get
     when (s.problem == Nothing || s.problem == Just AppToken) do -- the app's token is fixed in its Settings: keep asking (backed off)
@@ -1734,7 +1742,7 @@ handleAction = case _ of
     savedTab <- liftEffect (Prefs.get SettingsTab.prefKey) -- the gear opens on the tab picked last (General the first time)
     H.modify_ \st -> st { settingsOpen = open, keysOpen = false, profileForm = Nothing, removing = Nothing, watcherOpen = Nothing, settingsTab = if open then fromMaybe SettingsTab.General (savedTab >>= SettingsTab.fromKey) else st.settingsTab }
     liftEffect (focusById (if open then "settings-close" else "settings-btn"))
-    when open (handleAction BridgeLoad *> handleAction WatchersLoad *> handleAction AddonsLoad)
+    when open (handleAction BridgeLoad *> handleAction WatchersLoad *> handleAction AddonsLoad *> handleAction (TokensLoad false))
     unless open settingsClosed
   BridgeLoad -> do
     r <- getJson "../v1/bridge/settings"
@@ -1777,6 +1785,7 @@ handleAction = case _ of
     r <- watcherPost id false patch
     H.modify_ _ { watcherError = either (Just <<< errorText) (const Nothing) r }
     handleAction WatchersLoad
+    when (id == "work") (handleAction (TokensLoad false)) -- the work check is also a switch on Settings > Tokens
     -- to-do #838: a change to a watcher whose last check failed checks again at once, so its page shows whether the
     -- change fixed it (never Worktree cleanup: a check of it can remove folders, so that one is only ever pressed)
     failing <- H.gets \st -> isRight r && id /= "worktrees" && maybe false (\p -> isJust (find (\w -> w.id == id && w.on && w.state == "error") p.watchers)) st.watcherPage
@@ -1824,6 +1833,18 @@ handleAction = case _ of
       Right Nothing -> H.modify_ _ { addonsError = Just "the bridge's add-ons were not understood", addonsAt = Just now }
       Left Missing -> H.modify_ _ { addonsPage = Nothing, addonsAt = Just now } -- an older bridge: no add-ons
       Left e -> H.modify_ _ { addonsError = Just (errorText e), addonsAt = Just now }
+  TokensLoad fresh -> do
+    r <- getJson (if fresh then "../v1/tokens?fresh=1" else "../v1/tokens")
+    now <- H.gets _.now
+    case r <#> decodeTokensPage of
+      Right (Just p) -> H.modify_ _ { tokensPage = Just p, tokensError = Nothing, tokensAt = Just now }
+      Right Nothing -> H.modify_ _ { tokensError = Just "the bridge's token report was not understood", tokensAt = Just now }
+      Left Missing -> H.modify_ _ { tokensPage = Nothing, tokensAt = Just now } -- an older bridge: no Tokens tab
+      Left e -> H.modify_ _ { tokensError = Just (errorText e), tokensAt = Just now }
+  TokenSwitchSet key v -> do
+    r <- tokenSwitchPost key v
+    H.modify_ _ { tokensError = either (Just <<< errorText) (const Nothing) r }
+    handleAction (TokensLoad false)
   AddonSet id patch -> do
     r <- addonPost id "" patch
     H.modify_ _ { addonsError = either (Just <<< errorText) (const Nothing) r }

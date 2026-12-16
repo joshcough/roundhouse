@@ -898,6 +898,11 @@ button.attach:disabled { opacity: .5; cursor: default; }
 @container settings-tabs (max-width: 30.5em) { .settings-tabs.tabs-5 { display: grid; grid-template-columns: repeat(6, minmax(0, 1fr)); } .tabs-5 .settings-tab { grid-column: span 2; } .tabs-5 .settings-tab:nth-child(n+4) { grid-column: span 3; } }
 /* to-do #974 (the #175 review: 2 / 2 / 1 left "Advanced" alone and centred): five tabs that do not fit 3 + 2 go one a row, left-aligned, so no row is odd */
 @container settings-tabs (max-width: 21em) { .settings-tabs.tabs-5 { grid-template-columns: minmax(0, 1fr); } .tabs-5 .settings-tab, .tabs-5 .settings-tab:nth-child(n+4) { grid-column: auto; text-align: left; } }
+/* story #194 (the Tokens tab): the app draws seven. Where one row does not fit (seven need about 44em), 4 + 3 on a
+   12-column grid; where four a row do not fit, two a row with the last across the bar (2 + 2 + 2 + 1 wide) */
+@container settings-tabs (max-width: 44em) { .settings-tabs.tabs-7 { display: grid; grid-template-columns: repeat(12, minmax(0, 1fr)); } .tabs-7 .settings-tab { grid-column: span 3; } .tabs-7 .settings-tab:nth-child(n+5) { grid-column: span 4; } }
+@container settings-tabs (max-width: 30.5em) { .settings-tabs.tabs-7 { grid-template-columns: repeat(2, minmax(0, 1fr)); } .tabs-7 .settings-tab, .tabs-7 .settings-tab:nth-child(n+5) { grid-column: auto; } .tabs-7 .settings-tab:last-child { grid-column: span 2; } }
+@container settings-tabs (max-width: 15.5em) { .settings-tabs.tabs-7 { grid-template-columns: minmax(0, 1fr); } .tabs-7 .settings-tab:last-child { grid-column: auto; } }
 @container settings-tabs (max-width: 15.5em) { .settings-tabs.tabs-5, .settings-tabs.tabs-6 { grid-template-columns: minmax(0, 1fr); } .tabs-5 .settings-tab, .tabs-5 .settings-tab:nth-child(n+4), .tabs-5 .settings-tab:last-child { grid-column: auto; } }
 .settings-tab:hover { color: var(--text); }
 .settings-tab.on { color: var(--text); box-shadow: inset 0 -3px 0 var(--gold); }
@@ -1290,3 +1295,28 @@ a.plan-work-link { color: var(--link); text-decoration: underline; text-underlin
 /* #985: with a mouse a note's Reply floats beside it on the open side; the note leaves room for it inside the lane
    (at 1194 px Huge, four lanes, it sat past Chat's edge) */
 @media (hover: hover) { .bubble { max-width: min(85%, calc(100% - 4.6em)); } }
+
+/* Settings > Tokens (story #194, Component.TokensSettings): the cost Roundhouse adds first and largest, then each part
+   as a card: its cost a day on the title row, its items costliest first (label left, this week's cost right, the
+   facts under it), an "added" word on what Roundhouse adds (never colour alone), and its switches under a small title */
+.tokens-big { margin: 2px 0 6px; font-size: 1.15em; line-height: 1.35; }
+.tokens-money { font-size: 1.6em; font-weight: 700; color: var(--text); font-variant-numeric: tabular-nums; }
+.tokens-count { font-variant-numeric: tabular-nums; }
+.tokens-recount { display: flex; align-items: center; justify-content: space-between; gap: 12px; flex-wrap: wrap; margin-top: 8px; }
+.tokens-recount .chip { min-height: 36px; padding: 6px 14px; border-radius: 10px; font-size: 0.9em; }
+@media (pointer: coarse) { .tokens-recount .chip { min-height: 44px; } }
+.tokens-part-head { display: flex; align-items: baseline; justify-content: space-between; gap: 12px; flex-wrap: wrap; }
+.tokens-part-cost { font-weight: 600; font-variant-numeric: tabular-nums; white-space: nowrap; }
+.tokens-items { list-style: none; margin: 8px 0 0; padding: 0; }
+.tokens-item { padding: 8px 0; border-top: 1px solid var(--grid); }
+.tokens-item-top { display: flex; align-items: baseline; justify-content: space-between; gap: 12px; }
+.tokens-item-label { min-width: 0; overflow-wrap: anywhere; }
+.tokens-item-cost { font-variant-numeric: tabular-nums; white-space: nowrap; }
+.tokens-item-facts { font-size: 0.87em; margin-top: 2px; font-variant-numeric: tabular-nums; }
+.tokens-added { display: inline-block; margin-left: 8px; padding: 0 6px; border: 1px solid var(--dim); border-radius: 6px; color: var(--text); font-size: 0.92em; line-height: 1.5; }
+.tokens-no-switch { margin-top: 12px; padding-top: 10px; border-top: 1px solid var(--grid); }
+.tokens-switches-title { margin: 14px 0 2px; padding-top: 10px; border-top: 1px solid var(--grid); font-size: 0.87em; font-weight: 600; color: var(--dim); text-transform: none; }
+.tokens-switch .settings-pick { display: grid; gap: 4px; }
+.tokens-method ul { margin: 4px 0 8px; padding-left: 1.2em; }
+.tokens-method li { margin: 2px 0; }
+.tokens-items-title { display: flex; justify-content: space-between; margin: 10px 0 0; font-size: 0.87em; color: var(--dim); }

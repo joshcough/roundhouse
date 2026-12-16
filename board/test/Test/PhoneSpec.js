@@ -10,6 +10,8 @@ export const settingsFacts = html => {
     if (k === "Attribute" && v.value1 === "data-testid") out.push("testid=" + v.value2);
     if (k === "Attribute" && v.value1 === "aria-label") out.push("aria=" + v.value2);
     if (k === "Property" && v.value0 === "className") out.push("class=" + v.value1);
+    if (k === "Property" && v.value0 === "value") out.push("value=" + v.value1); // to-do #1000: a field's value
+    if (k === "Property" && v.value0 === "autofocus" && v.value1) out.push("autofocus"); // to-do #998: never by itself
     if (k === "Text" && typeof v.value0 === "string") out.push("text=" + v.value0);
     for (const key of Object.keys(v)) walk(v[key]);
   };

@@ -31,9 +31,9 @@ import Bridge.Types.Agent (Agent, AgentCounts, decodeAgentsPage, finishTime)
 import Bridge.Types.Change (Change, decodeChangesPage)
 import Bridge.Types.Graph (Graph, Node, decodeGraph)
 import Bridge.Types.Jira (decodeJiraPage)
-import Bridge.Types.Watcher (BridgeHost, Watcher, WatcherCard, WatchersPage, decodeBridgeHost, decodeWatcherCard, decodeWatchers, decodeWatchersPage)
+import Bridge.Types.Watcher (BridgeHost, Watcher, WatcherCard, WatchersPage, decodeBridgeHost, decodeGhLine, decodeWatcherCard, decodeWatchers, decodeWatchersPage)
 import Bridge.Types.CodeHost (decodeCodeHost, restoredOf, turnedOnOf)
-import Component.WatchersSettings (codeHostNoteText)
+import Component.WatchersSettings (GitlabHostField, codeHostNoteText, gitlabCheckResult, gitlabHostIdle)
 import Component.WatcherCard as WatcherCard
 import Component.WatchersHelpers (watchersDue)
 import Bridge.Types.Addon (AddonsPage, decodeAddonsPage)
@@ -317,7 +317,7 @@ type State =
   , watcherError :: Maybe String
   , codeHostError :: Maybe String
   , codeHostNote :: Maybe String -- what the last change did ("Now GitLab. Turned on: ...")
-  , gitlabHost :: { text :: Maybe String, error :: Maybe String, checking :: Boolean } -- to-do #1069: the GitLab host field (Nothing: untouched, the saved one shows), a refusal, Check pressed
+  , gitlabHost :: GitlabHostField -- to-do #1069, #998, #1000: the GitLab host field, Save and check and what it found
   , codeHostAsk :: Maybe String -- the host tapped and not yet confirmed (UI review: the change is asked about first)
   , watcherOpen :: Maybe String -- Settings > Watchers (to-do #838): the watcher whose own page is open (Nothing: the list)
   , watcherCard :: Maybe { id :: String, card :: Maybe WatcherCard, error :: Maybe String } -- to-do #710: a watcher row tapped (GET /v1/watchers/<id>)
@@ -498,7 +498,7 @@ initialState i =
   , watcherError: Nothing
   , codeHostError: Nothing
   , codeHostNote: Nothing
-  , gitlabHost: { text: Nothing, error: Nothing, checking: false }
+  , gitlabHost: gitlabHostIdle
   , codeHostAsk: Nothing
   , watcherOpen: Nothing
   , watcherCard: Nothing
@@ -1762,17 +1762,21 @@ handleAction = case _ of
     H.modify_ _ { watcherOpen = Nothing } -- the open watcher's page may be one the new host does not have
     handleAction WatchersLoad
     handleAction AddonsLoad
-  GitlabHostInput t -> H.modify_ _ { gitlabHost = { text: Just t, error: Nothing, checking: false } }
+  GitlabHostInput t -> H.modify_ \s -> s { gitlabHost = s.gitlabHost { text = Just t, error = Nothing, checking = false, result = Nothing } }
+  GitlabHostOpen -> H.modify_ \s -> s { gitlabHost = s.gitlabHost { open = true, result = Nothing } }
   GitlabHostCheck -> do
     st <- H.get
     let h = trim (fromMaybe (maybe "" _.gitlabHost (st.watcherPage >>= _.changes)) st.gitlabHost.text)
     unless st.gitlabHost.checking do
-      H.modify_ _ { gitlabHost = st.gitlabHost { checking = true, error = Nothing } }
+      H.modify_ _ { gitlabHost = st.gitlabHost { checking = true, error = Nothing, result = Nothing } }
       r <- gitlabHostPost h
-      case r of
-        Right _ -> H.modify_ _ { gitlabHost = { text: Nothing, error: Nothing, checking: false } }
-        Left e -> H.modify_ \s -> s { gitlabHost = s.gitlabHost { error = Just (errorText e), checking = false } }
+      -- to-do #1000: the page is read again first, so the saved host is the field's value when the result shows
       handleAction WatchersLoad
+      case r of
+        Right j -> do
+          H.modify_ _ { gitlabHost = gitlabHostIdle { result = Just (gitlabCheckResult (toObject j >>= O.lookup "glab" >>= decodeGhLine)) } }
+          liftEffect (focusById "gitlab-host-result") -- UI review: the result is brought into view (and read out)
+        Left e -> H.modify_ \s -> s { gitlabHost = s.gitlabHost { error = Just (errorText e), checking = false } }
   WatcherSet id patch -> do
     r <- watcherPost id false patch
     H.modify_ _ { watcherError = either (Just <<< errorText) (const Nothing) r }

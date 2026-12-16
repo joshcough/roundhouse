@@ -212,7 +212,7 @@ function glMrCall(url, tail) {
 }
 let glUserName = null;
 function glUser() {
-  if (!glUserName) { const u = JSON.parse(run(["glab", "api", "user"])).username; if (!/^[A-Za-z0-9_][A-Za-z0-9_.-]{0,99}$/.test(String(u))) throw new Error("glab api user: no username"); glUserName = u; }
+  if (!glUserName) { const u = parseOut(run(["glab", "api", "user"]), "glab api user").username; if (!/^[A-Za-z0-9_][A-Za-z0-9_.-]{0,99}$/.test(String(u))) throw new Error("glab api user: no username"); glUserName = u; }
   return glUserName;
 }
 const GL_STATE = {opened: "OPEN", locked: "OPEN", merged: "MERGED", closed: "CLOSED"};
@@ -247,7 +247,7 @@ function gitlabItem(x) {
 // The lookup's answer for one change, as the item the map reads. GitLab (default commands): the MR plus its discussions,
 // approvals and, for a fork, the source project, each one a failure-tolerant extra call.
 function lookupItem(x) {
-  const main = JSON.parse(run(FORGE.lookup(x)));
+  const main = parseOut(run(FORGE.lookup(x)), "the lookup");
   if (GL && !LOOKUP && main && typeof main === "object" && main.iid !== undefined) {
     const extra = (argv, key) => { try { main[key] = JSON.parse(run(argv)); } catch (err) { /* optional: the row is written without it */ } };
     extra(glMrCall(x.url, "/discussions?per_page=100"), "_discussions");
@@ -300,12 +300,21 @@ function bridgeFilters(item) {
   return false;
 }
 // A string runs through a shell (`list`: your own text). A list runs with no shell (`lookup`: it carries a forge url).
+// A failure's reason is the CLI's own first line: colour codes and a bare "ERROR" header (glab 1.9x boxes its errors
+// that way) are skipped, so the Watchers line says "Unauthenticated.", never "ERROR" (to-do #999).
+const cliLine = t => String(t || "").replace(/\x1b\[[0-9;]*[A-Za-z]/g, "").split("\n").map(l => l.trim()).find(l => l && !/^error[:!.]?$/i.test(l)) || "";
 const run = cmd => {
   const o = {encoding: "utf8", timeout: 120000, maxBuffer: 32 * 1024 * 1024};
   const r = Array.isArray(cmd) ? spawnSync(cmd[0], cmd.slice(1), o) : spawnSync(cmd, {...o, shell: true});
-  if (r.status !== 0) throw new Error((r.stderr || r.error || "exit " + r.status).toString().trim().split("\n")[0]);
+  const words = Array.isArray(cmd) ? cmd : String(cmd).trim().split(/\s+/), name = path.basename(words[0] || "the command");
+  // glab: which host it asked (--hostname, else GITLAB_HOST, else its own default), so a wrong host shows at once
+  const h = words.indexOf("--hostname"), at = name !== "glab" ? "" : " (asked " + (h >= 0 ? words[h + 1] : process.env.GITLAB_HOST || "glab's default host") + ")";
+  if (r.status !== 0) throw new Error(name + ": " + (cliLine(r.stderr) || cliLine(r.error && r.error.message) || cliLine(r.stdout) || "exit " + r.status) + at);
+  if (!String(r.stdout || "").trim()) throw new Error(name + ": " + (cliLine(r.stderr) || "printed nothing") + at);
   return r.stdout;
 };
+// JSON from a command's output, or the reason in plain words (never "Unexpected end of JSON input")
+const parseOut = (text, what) => { try { return JSON.parse(text); } catch { throw new Error(what + " did not print JSON: " + (cliLine(text).slice(0, 120) || "nothing")); } };
 const bridgeArgv = BRIDGE.split(/\s+/).map(home);
 // Watched repos: --watch (repeatable) and `watch:` lines under `## Changes` in the config. A bad name stops the poll at
 // the start (exit 2), never reaching a command.
@@ -378,7 +387,7 @@ function seed() {
 function listAll() {
   const out = [];
   const add = (role, what, text, extra = {}) => {
-    const items = JSON.parse(text);
+    const items = parseOut(text, "the " + what + " command");
     if (!Array.isArray(items)) throw new Error("the " + what + " command did not print a JSON array");
     for (const x0 of items) { const x = x0 && typeof x0 === "object" ? gitlabItem({...x0, ...extra}) : null; if (x && keep(x, role)) out.push({item: x, role}); }
   };

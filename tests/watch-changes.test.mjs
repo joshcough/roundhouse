@@ -223,7 +223,10 @@ test("bridge: the Changes watcher fills the panel with a fake gh, keeps a lookup
   const glUrl = "https://git.example.com/grp/sub/svc/-/merge_requests/7";
   const mr = {iid: 7, title: "Fix the thing", web_url: glUrl, state: "opened", draft: false, source_branch: "fix", target_branch: "main", source_project_id: 1, target_project_id: 1, updated_at: now, author: {username: "me"}, user_notes_count: 0, references: {full: "grp/sub/svc!7"}};
   world({glMine: [mr], glView: {...mr, head_pipeline: {status: "failed"}}, glApprovals: {approvals_required: 1, approved_by: []}});
-  const patch = await raw(port, "POST", "/v1/watchers/changes", board, {forge: "gitlab", gitlabHost: "git.example.com", watch: []});
+  // the service follows the bridge's code host (story #175): the bridge is switched to GitLab, then its host named
+  const host = await raw(port, "POST", "/v1/code-host", board, {host: "gitlab"});
+  assert.equal(host.status, 200, host.text);
+  const patch = await raw(port, "POST", "/v1/watchers/changes", board, {gitlabHost: "git.example.com", watch: []});
   assert.equal(patch.status, 200, patch.text);
   e = await runNow();
   assert.equal(e.error, undefined, out);

@@ -1,0 +1,2 @@
+{"id": "hubonly", "name": "Hub only", "about": "The tests' add-on that works with one code host (story #175).", "version": "1.0.0", "api": 1,
+ "routes": ["/v1/hubonly"], "hosts": ["github"]}

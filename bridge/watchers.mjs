@@ -600,7 +600,7 @@ export function watcherSettingsView(cfg, host = null) {
 // twice: a pass still running when the bridge stopped (its pid in the file) is killed at start and tried a minute on,
 // as interrupted, never as failed (no error, no backoff, no fail counted).
 // Everything outside is injected (spawn, kill, the clock, the files), so the tests drive it with fakes.
-// A row watcher (table `rows`) gets its own settings as WATCHER_CONFIG (JSON) in its environment, plus envFor(id); a good
+// A row watcher (table `rows`) gets its own settings as WATCHER_CONFIG (JSON) in its environment, and every one envFor(id); a good
 // pass's WATCHER-RESULT goes to onRows(id, label, rows, have) → {key: todo id} (have: the same map from the last pass),
 // kept in its entry as `rows`, with the result's note. clearRows(id) ticks them all (the watcher turned off).
 //   deps: {stateFile, configDir, toolsDir, node, env, spawn, kill, now, log, onFailing(id, label, error) → todo id,
@@ -675,7 +675,8 @@ export function watcherScheduler(deps) {
     if (lim) { finish(t, {exit: 0, error: "", wait: {until: lim.until, note: (forgeOf(t, cfg) === "gitlab" ? gitlabLimitText : limitText)(lim.until)}, skipped: true}); return null; }
     let child;
     try {
-      const own = t.rows || t.config ? (() => { const {auto, watchKept, ...c} = cfg[t.id]; return {WATCHER_CONFIG: JSON.stringify(t.id === "minutes" ? {...c, owners: minutesOwners(cfg)} : c), ...envFor(t.id)}; })() : {}; // eslint-disable-line no-unused-vars
+      // envFor reaches every watcher (to-do #999: the GitLab CI watcher, too, asks the host the sign-in check found)
+      const own = {...(t.rows || t.config ? (() => { const {auto, watchKept, ...c} = cfg[t.id]; return {WATCHER_CONFIG: JSON.stringify(t.id === "minutes" ? {...c, owners: minutesOwners(cfg)} : c)}; })() : {}), ...envFor(t.id)}; // eslint-disable-line no-unused-vars
       child = spawn("/usr/bin/nice", ["-n", "15", node, ...argsOf(t)], {detached: true, stdio: ["ignore", "pipe", "pipe"], env: {...env, ...own, WATCHER_BY_BRIDGE: "1", ...(hostNow() ? {WATCHER_HOST: hostNow()} : {})}});
     } catch (err) { finish(t, {exit: -1, error: "could not start: " + err.message}); return null; }
     running = {id: t.id, pid: child.pid, out: "", err: "", startedAt: at, acts: [], said: {}};

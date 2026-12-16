@@ -218,6 +218,20 @@ test("SessionStart after a compaction: a running watcher is named (do NOT start 
   assert.match(fresh.additionalContext, /registered this session \([^)]*\)\. Start the watcher with the Bash tool, run_in_background: true/, "a new process always starts its own");
 });
 
+test("hand-over (B.2): after a bridge restart (nothing parked yet) a live term-watch in the lock, or a running watcher task, hands nothing over and never says the watcher was not running (to-do #1069)", async t => {
+  const sb = sandbox(), b = await fakeBridge(t, {pending: 2, ear: OFF, rows: [{id: 6, app: "chat", text: "are you there?"}]});
+  writeFileSync(path.join(sb.state, "term-seen-ai"), "5\n");
+  const proc = spawn("sleep", ["30"], {argv0: "term-watch.sh", stdio: "ignore"});
+  stopFirst(t, proc);
+  writeFileSync(path.join(sb.state, "term-watch.lock"), proc.pid + " sess-ai-1\n");
+  const r = await run(fixture("post-tool-use", sb, {}), hookEnv(sb, {BRIDGE_URL: b.srv.url}));
+  assert.doesNotMatch(r.out, /not running/); assert.equal(b.hits("/v1/terminal").length, 0, "the parked watcher will print the rows itself");
+  const t2 = await run(fixture("post-tool-use", sb, {background_tasks: [{id: "b1", type: "shell", status: "running", command: WATCH_CMD}]}), hookEnv(sb, {BRIDGE_URL: b.srv.url}));
+  assert.equal(t2.out, "");
+  proc.kill("SIGKILL"); await new Promise(r => proc.once("exit", r));
+  assert.match((await run(fixture("post-tool-use", sb, {}), hookEnv(sb, {BRIDGE_URL: b.srv.url}))).out, /was not running/, "a dead watcher still gets the hand-over");
+});
+
 test("hand-over (B.2): rows pending for 60 s reach the main thread at its next tool call; the cursor moves; never a subagent, never with nothing pending", async t => {
   const sb = sandbox(), b = await fakeBridge(t, {pending: 2, rows: [{id: 5, app: "chat", text: "old"}, {id: 6, app: "chat", text: "are you there?", acked: true}, {id: 7, app: "chat", kind: "agent", text: "pause x"}]});
   writeFileSync(path.join(sb.state, "term-seen-ai"), "5\n");

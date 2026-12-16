@@ -168,7 +168,7 @@ settingsSpec = describe "Settings > Watchers (to-do #483)" do
     st "issues" `shouldEqual` Just { word: "Off", tone: "off" }
     let bare = maybe [] entries (settingsPage true <#> \p -> p { ci = map (_ { owners = [], repos = [] }) p.ci })
     map (\e -> { st: rowState e, line: rowLine now e }) (find (\e -> e.id == "ci") bare) `shouldEqual` Just { st: { word: "Needs setup", tone: "warn" }, line: "No accounts picked yet" }
-    let signedOut = maybe [] entries (settingsPage true <#> \p -> p { gh = Just { login: Nothing, owners: [], error: Just "no token" } })
+    let signedOut = maybe [] entries (settingsPage true <#> \p -> p { gh = Just { login: Nothing, owners: [], error: Just "no token", host: Nothing, from: Nothing, why: Nothing, hosts: [], hints: [], fix: [], said: Nothing, detail: Nothing, signedIn: [] } })
     map rowState (find (\e -> e.id == "ci") signedOut) `shouldEqual` Just { word: "Needs setup", tone: "warn" }
     let with state = maybe [] entries (rowPage <#> \p -> p { watchers = map (\w -> if w.id == "disk" then w { state = state } else w) p.watchers })
     map rowState (find (\e -> e.id == "disk") (with "late")) `shouldEqual` Just { word: "Late", tone: "warn" }

@@ -135,7 +135,11 @@ type ChangesSettings = { on :: Boolean, everySec :: Number, forge :: String, rev
 type StoriesSettings = { on :: Boolean, everySec :: Number, repos :: Array String, order :: String, doneDays :: Number }
 
 -- | Who `gh` is signed in as and the owners that login can see; or why it cannot be asked.
-type GhLine = { login :: Maybe String, owners :: Array String, error :: Maybe String }
+-- | GitLab (to-do #1069) also says the host it asked (Nothing: glab's own default), how that host was found (from:
+-- | setting | default | only), why it failed (why: missing | pick | signin | failed), the hosts to pick from, and
+-- | plain hints for a launch agent that lacks what the shell profile gives glab; fix: the commands that fix it (each
+-- | one command), said: glab's own first line, detail: where it looked, signedIn: where glab is signed in instead.
+type GhLine = { login :: Maybe String, owners :: Array String, error :: Maybe String, host :: Maybe String, from :: Maybe String, why :: Maybe String, hosts :: Array String, hints :: Array String, fix :: Array String, said :: Maybe String, detail :: Maybe String, signedIn :: Array String }
 
 -- | GET /v1/watchers?settings=1. editable: the Mac's keyed board (the app's board shows it read-only).
 type WatchersPage =
@@ -180,7 +184,7 @@ decodeWatchersPage j = do
     changes = part "changes" <#> \c -> { on: boolOr false c "on", everySec: every c, forge: strOr "github" c "forge", review: boolOr true c "review", recentDays: numOr 14.0 c "recentDays", watch: strs c "watch", gitlabHost: strOr "" c "gitlabHost" }
     stories = part "stories" <#> \c -> { on: boolOr false c "on", everySec: every c, repos: strs c "repos", order: strOr "" c "order", doneDays: numOr 14.0 c "doneDays" }
     work = part "work" <#> \c -> { on: boolOr false c "on", everySec: every c }
-    line k = field o k >>= obj <#> \g -> { login: str g "login", owners: strs g "owners", error: str g "error" }
+    line k = field o k >>= obj <#> \g -> { login: str g "login", owners: strs g "owners", error: str g "error", host: str g "host", from: str g "from", why: str g "why", hosts: strs g "hosts", hints: strs g "hints", fix: strs g "fix", said: str g "said", detail: str g "detail", signedIn: strs g "signedIn" }
     host = field o "host" >>= obj >>= \h -> str h "id" <#> \id -> { id, label: strOr id h "label" }
   pure { watchers: mapMaybe decodeWatcher (arr o "watchers"), ci, issues, minutes, relay, disk, worktrees, changes, stories, work, gh: line "gh", glab: line "glab", host, codeHost: field o "codeHost" >>= decodeCodeHost, editable: boolOr false o "editable", bad: str o "bad" }
 

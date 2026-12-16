@@ -1,0 +1,3 @@
+- GitLab sign-in (Settings, General, Code host): the card no longer says "not signed in" for every failure. It names the host it asked and glab's own reason: glab not found, not signed in to that host, several hosts signed in, or a host it could not reach, with what to do next. With no host set, the bridge finds it the way glab does (its default host, else the one host glab is signed in to).
+- A GitLab host field with a Check button there: it saves the host for the bridge and checks the sign-in at once.
+- The bridge and its watchers find glab in Homebrew's folders when a launch agent's PATH lacks them.

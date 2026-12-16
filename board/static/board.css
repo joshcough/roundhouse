@@ -931,6 +931,10 @@ svg.graph { zoom: var(--ts, 1); }
 .settings-device-name { font-weight: 600; }
 .settings-error { margin: 10px 0 0; color: #ffb4b4; }
 .settings-warn { margin: 10px 0 0; color: var(--warn); }
+/* to-do #1069: a command to run on the Mac, on its own line, breaking only between words; glab's own words, dim */
+.settings-cmd { display: block; margin: 6px 0; padding: 8px 12px; font-family: var(--mono); font-size: 14px; color: var(--text); background: var(--bg); border: 1px solid var(--grid); border-radius: 6px; user-select: all; }
+.settings-cmd-word { white-space: nowrap; }
+.settings-said { margin: 6px 0; font-size: 13px; color: var(--dim); overflow-wrap: anywhere; }
 /* to-do #359: the relay usage bars in Settings > Devices (a bar per Cloudflare limit, its numbers above it, whose count it is
    below) and the header's small gauge left of the gear once half the free day is used. Bars are SVG (the CSP forbids
    inline styles): green, amber from 80%, red from 95%. */
@@ -1223,6 +1227,8 @@ a.plan-work-link { color: var(--link); text-decoration: underline; text-underlin
 .settings-add { border-top: 1px solid var(--grid-soft); margin-top: 8px; padding-top: 8px; }
 .settings-add-label { display: block; font-size: 14px; margin: 0 0 6px; }
 .settings-add-row { display: flex; gap: 8px; }
+/* to-do #1069 (UI review 2): a field that must show a whole host puts its button under it when the card is narrow */
+.settings-add-wrap { flex-wrap: wrap; } .settings-add-wrap .settings-input { flex: 1 1 280px; }
 .settings-input { flex: 1; min-width: 0; min-height: 44px; box-sizing: border-box; background: var(--panel2); color: var(--text); border: 1px solid var(--grid); border-radius: 6px; padding: 0 10px; font: inherit; font-size: 16px; }
 .settings-input:focus { outline: none; border-color: var(--accent); }
 .settings-input::placeholder { color: var(--dim); }

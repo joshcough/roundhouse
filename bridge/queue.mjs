@@ -43,25 +43,34 @@ export function queueLimitOf(text) {
   return null;
 }
 
+// A row whose title starts "Hold:" records an install hold (installs to the iPad and iPhone wait), never work to start (#1092).
+export const queueIsHold = t => /^\s*hold\s*:/i.test(String(t && t.title || ""));
 // Ready for-claude rows nobody is on: todos.mjs todoReady (open, not started, nothing to wait for: a not-before time still
 // ahead is a wait, to-do #211). Priority first, then oldest first. now: the clock (the server's, or a test's).
 export function queueReadyRows(box, now = Date.now()) {
   const byId = new Map(box.todos.map(x => [x.id, x]));
-  return box.todos.filter(t => todoTurn(t) === "claude" && todoReady(box, t, byId, now)) // Claude's move (lanes): never a row waiting on his step
+  return box.todos.filter(t => !queueIsHold(t) && todoTurn(t) === "claude" && todoReady(box, t, byId, now)) // Claude's move (lanes): never a row waiting on his step
     .sort((a, b) => todoPriorityRank(a) - todoPriorityRank(b) || (a.created || 0) - (b.created || 0) || a.id - b.id);
 }
 
 const PRIO_WORD = ["high", "normal", "low"];
 const oneLine = s => { const x = String(s == null ? "" : s).replace(/\s+/g, " ").trim(); return x.length > QUEUE_TITLE_MAX ? x.slice(0, QUEUE_TITLE_MAX - 1).trimEnd() + "…" : x; };
 // "#12 Title (high); #9 Other (normal)": the top QUEUE_TOP rows, one line.
-export const queueText = rows => rows.slice(0, QUEUE_TOP).map(t => `#${t.id} ${oneLine(t.title)} (${PRIO_WORD[todoPriorityRank(t)]})`).join("; ");
+// With `slots` {free, limit} the line opens "SLOTS FREE: 1 of 3; next ready: ..." and points at the ready stories too (#1092:
+// an install hold never stops work, so a free slot always means start the next row or story).
+export function queueText(rows, slots = null) {
+  const list = rows.slice(0, QUEUE_TOP).map(t => `#${t.id} ${oneLine(t.title)} (${PRIO_WORD[todoPriorityRank(t)]})`).join("; ");
+  if (!slots || !(slots.free > 0)) return list;
+  return `SLOTS FREE: ${slots.free} of ${slots.limit}; next ready: ${list}` + (rows.length > QUEUE_TOP ? ` (+${rows.length - QUEUE_TOP} more)` : "") + "; then stories.mjs next. A hold stops installs only.";
+}
 // A stored QUEUE READY row as of now (to-do #221): `ready` is queueReadyRows now. null: not a row this applies to (another
 // kind, or one stored before rows carried `queue`), served as stored. Else the text naming only the rows it named that are
 // still ready (one a worker started since is left out), "" when none is: the line is moot, never served or waited on.
 export function queueStill(m, ready) {
   if (!m || m.kind !== "queueready" || !Array.isArray(m.queue)) return null;
   const named = new Set(m.queue.map(Number));
-  return queueText((ready || []).filter(t => named.has(t.id)));
+  const left = (ready || []).filter(t => named.has(t.id));
+  return left.length ? queueText(left, m.slots || null) : "";
 }
 
 // One check. st (kept by the caller between checks): {prev, idleSince, readySince, lastAt, dropAt}. Answers "drop", "remind" or

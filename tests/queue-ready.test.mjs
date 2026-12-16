@@ -7,13 +7,15 @@ import http from "node:http";
 import {mkdirSync, readFileSync, writeFileSync} from "node:fs";
 import path from "node:path";
 import {startBridgeProc} from "./helpers/bridge-proc.mjs";
-import {queueStep, queueLimitOf, queueLiveWorkers, queueLiveIds, queueReadyRows, queueText, queueStill, QUEUE_LIMIT_DEFAULT} from "../bridge/queue.mjs";
+import {queueIsHold, queueStep, queueLimitOf, queueLiveWorkers, queueLiveIds, queueReadyRows, queueText, queueStill, QUEUE_LIMIT_DEFAULT} from "../bridge/queue.mjs";
 import {todosSettle, todosView, todosText} from "../bridge/todos.mjs";
 import {formatRows} from "../tools/ear-core.mjs";
 import {tempDir} from "./helpers/temp.mjs";
 
 const sleep = ms => new Promise(r => setTimeout(r, ms));
 const H = 3600e3;
+// The row's ready list without the SLOTS FREE prefix and the stories tail (#1092).
+const plain = t => t.replace(/^SLOTS FREE: \d+ of \d+; next ready: /, "").replace(/ \(\+\d+ more\)/, "").replace(/; then stories\.mjs next\. A hold stops installs only\.$/, "");
 
 test("queueStep: a drop under the limit with ready rows says it once; no ready rows, a rise, a repeat or a drop still at the limit say nothing", () => {
   const st = {prev: null, idleSince: null, readySince: null, lastAt: 0};
@@ -175,7 +177,7 @@ test("bridge: the last worker finishes with ready rows -> one QUEUE READY row (t
   const r = await b.done("w1");
   assert.equal(r.status, 200, r.text);
   for (let i = 0; i < 30 && !b.queue().length; i++) await sleep(100);
-  assert.deepEqual(b.queue().map(m => m.text), ["#2 High one (high); #1 Normal old (normal); #4 Normal new (normal)"], b.out());
+  assert.deepEqual(b.queue().map(m => plain(m.text)), ["#2 High one (high); #1 Normal old (normal); #4 Normal new (normal)"], b.out());
   assert.equal(b.queue()[0].app, "chat");
   await sleep(1200); // six more sweeps
   assert.equal(b.queue().length, 1, "the same drop is never said twice");
@@ -198,13 +200,13 @@ test("bridge: a drop that stays at the coordinator limit says nothing; the one u
   assert.equal(b.queue().length, 0, "3 -> 2 with a limit of 2: no slot");
   await b.done("w2");
   for (let i = 0; i < 30 && !b.queue().length; i++) await sleep(100);
-  assert.deepEqual(b.queue().map(m => m.text), ["#1 Waiting job (normal)"], b.out());
+  assert.deepEqual(b.queue().map(m => plain(m.text)), ["#1 Waiting job (normal)"], b.out());
 });
 
 test("bridge: nothing runs and ready rows sit -> a reminder each 'hour', never while the last one is unread", async t => {
   const b = await bridge(t, {agents: [worker("w0", {state: "done", finishedAt: old, endedAt: old})], todos: [todo(1, "Sitting")], env: {BRIDGE_QUEUE_REMIND_MS: "1000"}});
   for (let i = 0; i < 40 && !b.queue().length; i++) await sleep(100);
-  assert.deepEqual(b.queue().map(m => m.text), ["#1 Sitting (normal)"], b.out());
+  assert.deepEqual(b.queue().map(m => plain(m.text)), ["#1 Sitting (normal)"], b.out());
   await sleep(2000);
   assert.equal(b.queue().length, 1, "the first one is unread: no pile-up");
   writeFileSync(path.join(b.st, "term-seen-ai"), String(b.queue()[0].id) + "\n"); // the watcher printed it
@@ -221,11 +223,27 @@ test("bridge: a row the coordinator starts inside the grace is not named; a line
   const r = await raw(b.port, "POST", "/v1/todos/1/action", {action: "start", agent: "w2"}); // the coordinator started #1 off w1's report
   assert.equal(r.status, 200, r.text);
   for (let i = 0; i < 40 && !b.queue().length; i++) await sleep(100);
-  assert.deepEqual(b.queue().map(m => m.text), ["#2 Full path (normal)"], b.out());
+  assert.deepEqual(b.queue().map(m => plain(m.text)), ["#2 Full path (normal)"], b.out());
   assert.deepEqual(b.queue()[0].queue, [2]);
   const served = async () => JSON.parse((await raw(b.port, "GET", "/v1/terminal?app=chat&since=0")).text).msgs.filter(m => m.kind === "queueready");
-  assert.deepEqual((await served()).map(m => m.text), ["#2 Full path (normal)"], "unread and still ready: served");
+  assert.deepEqual((await served()).map(m => plain(m.text)), ["#2 Full path (normal)"], "unread and still ready: served");
   const s2 = await raw(b.port, "POST", "/v1/todos/2/action", {action: "start", agent: "w2"});
   assert.equal(s2.status, 200, s2.text);
   assert.deepEqual(await served(), [], "#2 started since: the line is moot");
+});
+
+test("SLOTS FREE line and Hold: rows (#1092): a hold row is never work to start; the line says how many slots are free", () => {
+  const box = {todos: [
+    {id: 1, kind: "for-claude", title: "Hold: installs until 8", priority: "high", created: 1},
+    {id: 2, kind: "for-claude", title: "  hold: another", priority: "high", created: 2},
+    {id: 3, kind: "for-claude", title: "Real work", priority: "normal", created: 3},
+  ]};
+  const ready = queueReadyRows(box);
+  assert.deepEqual(ready.map(t => t.id), [3], "Hold: rows do not count");
+  assert.equal(queueIsHold({title: "Holder of things"}), false);
+  assert.equal(queueText(ready, {free: 2, limit: 3}), "SLOTS FREE: 2 of 3; next ready: #3 Real work (normal); then stories.mjs next. A hold stops installs only.");
+  assert.equal(queueText(ready, {free: 0, limit: 3}), "#3 Real work (normal)", "no free slot: the plain line");
+  assert.equal(queueText(ready), "#3 Real work (normal)");
+  assert.equal(queueStill({kind: "queueready", queue: [3], slots: {free: 1, limit: 3}}, ready), queueText(ready, {free: 1, limit: 3}), "kept when served again");
+  assert.equal(queueStill({kind: "queueready", queue: [9], slots: {free: 1, limit: 3}}, ready), "", "moot");
 });

@@ -449,7 +449,7 @@ private struct AgentsGrip: View {
 }
 
 /// Two tabs (#1644, #1702). Now: the rows that are not finished, in headed groups (empty ones hidden): Needs a look,
-/// Working, Paused, Not started, then Just finished (to-do #932). Finished: work not on his device yet first, then the newest finish. Each row has an icon and
+/// Working, Paused, Queued, then Just finished (to-do #932). Finished: work not on his device yet first, then the newest finish. Each row has an icon and
 /// a sentence from the bridge's `show` (AgentRun.shown), never colour alone. A row opens to the brief (four lines, a tap for
 /// all of it), the thread between the main session and the agent, and the report.
 struct AgentsPanel: View {
@@ -516,10 +516,10 @@ struct AgentsPanel: View {
                             rows(shown)
                         }
                     } else {
-                        group("Needs a look", id: "look", rows: store.lookAgents, alarm: true)
-                        group("Working", id: "working", rows: AgentsStore.workingOrder(store.workingAgents, held: store.held))
-                        group("Paused", id: "paused", rows: store.pausedAgents)
-                        group("Not started", id: "idle", rows: store.idleAgents)
+                        group(AgentsStore.groupTitle("look"), id: "look", rows: store.lookAgents, alarm: true)
+                        group(AgentsStore.groupTitle("working"), id: "working", rows: AgentsStore.workingOrder(store.workingAgents, held: store.held))
+                        group(AgentsStore.groupTitle("paused"), id: "paused", rows: store.pausedAgents)
+                        group(AgentsStore.groupTitle("idle"), id: "idle", rows: store.idleAgents)
                         justFinished
                     }
                     if store.tab == .finished && store.hasOlder {

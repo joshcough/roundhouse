@@ -11,7 +11,7 @@ DEST="$CFG/hooks"
 WRITE=0; SETTINGS="$CFG/settings.json"
 if [ "$1" = "--write" ]; then WRITE=1; [ -n "$2" ] && SETTINGS="$2"; fi
 mkdir -p "$DEST"
-cp "$SRC/no-var-git.sh" "$SRC/no-cd-git.sh" "$DEST/"
+cp "$SRC/no-var-git.sh" "$SRC/no-cd-git.sh" "$SRC/git-guard.mjs" "$DEST/"   # the two hooks run git-guard.mjs from their own folder
 chmod +x "$DEST/no-var-git.sh" "$DEST/no-cd-git.sh"
 echo "hooks copied to $DEST"
 DEST="$DEST" SETTINGS="$SETTINGS" WRITE="$WRITE" node -e '

@@ -174,12 +174,14 @@ const kindOf = t => (KIND_NAMES.some(([k]) => k === t.kind) ? t.kind : "for-you"
 const waitText = w => w.notBefore != null ? w.label || "a start time" : w.todo != null ? "#" + w.todo : w.change != null ? "MR " + w.change : `agent "${w.label || w.agent}"`;
 const clock = t => { const d = new Date(t); return [d.getHours(), d.getMinutes(), d.getSeconds()].map(n => String(n).padStart(2, "0")).join(":"); };
 const ago = agoText, span = spanText; // the one time spec (served.mjs; to-do #195), as the board and the app
-// The row's sentence with its time tokens filled (agents.mjs: {last-ago} {last} {state} {when} {ship} {stall} {tick}), then its step.
+// {timer}: whole minutes a timer job has left, at least 1 (to-do #994)
+const timerLeft = (a, now) => Math.max(1, Math.ceil(((a.timerEnd || now) - now) / 60000)) + " min";
+// The row's sentence with its time tokens filled (agents.mjs: {last-ago} {last} {state} {when} {ship} {stall} {tick} {timer}), then its step.
 function agentLine(a, now) {
   const s = a.show || {};
   const when = a.finishedAt || a.endedAt;
   let line = String(s.line || a.state || "").replace(/\{last-ago\}/g, ago(now - (a.lastAt || a.startedAt || now))).replace(/\{last\}/g, span(now - (a.lastAt || a.startedAt || now)))
-    .replace(/\{state\}/g, span(now - (a.stateAt || a.startedAt || now))).replace(/\{when\}/g, when ? clock(when) : "").replace(/\{ship\}/g, a.ship && a.ship.at ? clock(a.ship.at) : "").replace(/\{stall\}/g, a.stall && a.stall.since ? clock(a.stall.since) : "").replace(/\{tick\}/g, span(now - (a.tickAt || a.startedAt || now)));
+    .replace(/\{state\}/g, span(now - (a.stateAt || a.startedAt || now))).replace(/\{when\}/g, when ? clock(when) : "").replace(/\{ship\}/g, a.ship && a.ship.at ? clock(a.ship.at) : "").replace(/\{stall\}/g, a.stall && a.stall.since ? clock(a.stall.since) : "").replace(/\{timer\}/g, timerLeft(a, now)).replace(/\{tick\}/g, span(now - (a.tickAt || a.startedAt || now)));
   if (s.bar && s.bar.total && !s.bar.open) line += " · " + s.bar.done + "/" + s.bar.total; // an open bar (all ticked, no report): the line says so
   if (s.step !== false && a.status) line += " · " + a.status;
   return line;

@@ -81,6 +81,12 @@ spec = describe "Work card times" do
       jobStatus (start + 28.0 * minute) a `shouldEqual` "running · quiet 28m"
       line 0.0 (start + 28.0 * minute) a `shouldEqual` "Running · quiet 28m"
       (times 0.0 (start + 28.0 * minute) a).quiet `shouldEqual` Just "since 10:42 AM · 28m"
+  it "to-do #994: a sleep job reads \"Timer · 12 min left\", counting down from its end, at least 1 min" do
+    withRow """{"id": "t1", "label": "Timer", "worker": "job", "state": "running", "startedAt": 1796985720000, "timerEnd": 1796987220000, "show": {"group": "working", "kind": "working", "tone": "grey", "line": "Timer · {timer} left", "step": false}}""" \a -> do
+      line 0.0 (start + 13.0 * minute) a `shouldEqual` "Timer · 12 min left"
+      line 0.0 (start + 24.5 * minute) a `shouldEqual` "Timer · 1 min left"
+      line 0.0 (start + 40.0 * minute) a `shouldEqual` "Timer · 1 min left"
+      jobStatus (start + 13.0 * minute) a `shouldEqual` "12 min left"
   it "a steps row that works but does not tick: 'last step checked off 12m ago'; all ticked: an open bar (to-dos #313, #324)" do
     withRow """{"id": "s1", "state": "running", "startedAt": 1796985720000, "lastAt": 1796986920000, "tickAt": 1796985720000, "show": {"group": "working", "kind": "working", "tone": "green", "line": "Working · last step checked off {tick} ago", "bar": {"done": 1, "total": 5}}}""" \a -> do
       line 0.0 (start + 12.0 * minute) a `shouldEqual` "Working · last step checked off 12m ago"

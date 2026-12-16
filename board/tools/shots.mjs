@@ -7,6 +7,7 @@
 //   node board/tools/shots.mjs <port> --narrow <out dir>  (narrow lanes on a touch screen and a phone: row titles keep their width; exit 1 on a failure)
 //   node board/tools/shots.mjs <port> --composer <out dir>  (the chat box beside the app's Speak in a narrow lane; exit 1 on a failure)
 //   node board/tools/shots.mjs <port> --focus <out dir>  (a phone 320-440 px with the message box focused: 16 px text, no sideways scroll with a long unbroken word in the box and in a note, Return a new line; exit 1 on a failure)
+//   node board/tools/shots.mjs <port> --touch <out dir>  (to-dos #980/#985: every lane at 390 px touch and 1194 px, Default and Huge: no control under 44 px under a finger, row buttons drawn small and on one line, no lane tab cut off, no lane title shortened, a note's Reply inside its lane with a mouse; exit 1 on a failure)
 //   node board/tools/shots.mjs <port> --check   (the lanes on the real page: routes, the lanes' graph mode, a narrow window; exit 1 on a failure)
 // Each state is a board.lanes value put in the throwaway profile's localStorage before the load. Prints, per picture,
 // the lanes on screen with their measured left edges and widths, so a sweep can be checked without opening every file.
@@ -537,6 +538,62 @@ async function focusRun(port, out) {
   return failed;
 }
 
+// To-dos #980/#985: the controls under a finger, the lane bar and the lane titles, on every lane at 390 px (one lane at
+// a time, touch) and 1194 px (four lanes, touch and a mouse), Default and Huge. Inline links in text are left out (a
+// word in a sentence), as are the row Reply and Answer in Chat, whose 44 px hit area is drawn by ::after.
+async function touchRun(port, out) {
+  fs.mkdirSync(out, {recursive: true});
+  const b = await launch(); const url = `http://127.0.0.1:${port}/board/`;
+  let failed = 0;
+  const say = (ok, what, got) => { if (!ok) failed++; console.log(`${ok ? "ok    " : "FAILED"} ${what}${ok ? "" : ": " + JSON.stringify(got)}`); };
+  const MEASURE = `JSON.stringify((() => {
+    const vis = e => { const r = e.getBoundingClientRect(); if (!r.width || !r.height) return false; const s = getComputedStyle(e); if (s.visibility === "hidden" || s.pointerEvents === "none" || +s.opacity === 0) return false; return r.bottom > 0 && r.top < innerHeight && r.right > 0 && r.left < innerWidth; };
+    const coarse = matchMedia("(pointer: coarse)").matches;
+    const small = !coarse ? [] : [...document.querySelectorAll("button, a[href], summary, select, [role=button]")].filter(vis)
+      .filter(e => { const a = getComputedStyle(e, "::after"); const hit = a.content !== "none" && a.position === "absolute" ? Math.min(parseFloat(a.height) || 0, parseFloat(a.width) || 0) : 0; return !e.closest(".md, .bubble > :not(.meta)") && !e.matches(".row-reply, .row-extra") && Math.max(e.getBoundingClientRect().height, hit) < 43.5; })
+      .map(e => (e.className || e.tagName) + " [" + (e.textContent || e.getAttribute("aria-label") || "").trim().slice(0, 18) + "] " + Math.round(e.getBoundingClientRect().height) + " px");
+    // msg #1067: a row's own buttons are drawn small (its hit area is the invisible ::after); a question's answers (Cancel, Stop it) are not row buttons
+    const big = [...document.querySelectorAll(".row button.chip, .row .q-submit")].filter(vis).filter(e => { if (e.closest(".fix-ask")) return false; const r = document.createRange(); r.selectNodeContents(e); return e.getBoundingClientRect().height - r.getBoundingClientRect().height > 16; }).map(e => e.textContent.trim().slice(0, 18) + " " + Math.round(e.getBoundingClientRect().height) + " px");
+    const stacked = [...document.querySelectorAll(".row.agent")].filter(vis).filter(r => { const t = [...r.querySelectorAll(":scope > .agent-taps")].filter(vis).map(x => Math.round(x.getBoundingClientRect().top)); return new Set(t).size > 1 && r.getBoundingClientRect().width > 300; }).length;
+    const tabs = document.querySelector(".tabs"); const cut = !!tabs && tabs.scrollWidth > tabs.clientWidth + 1;
+    const titles = [...document.querySelectorAll(".pane-title")].filter(vis).filter(t => t.scrollWidth > t.clientWidth + 1).map(t => t.textContent);
+    const outside = [...document.querySelectorAll(".bubble .reply-btn")].filter(vis).filter(r => { const lane = r.closest(".pane, .chat"); const a = r.getBoundingClientRect(), l = lane.getBoundingClientRect(); return a.left < l.left - 1 || a.right > l.right + 1; }).length;
+    return {small, cut, titles, outside, big, stacked};
+  })())`;
+  const shot = async name => { const f = path.join(out, name + ".png"); fs.writeFileSync(f, Buffer.from((await b.send("Page.captureScreenshot", {format: "png"})).data, "base64")); console.log(`       picture ${f}`); };
+  const open = async (w, h, touch, ts, lanes) => {
+    await b.send("Emulation.setDeviceMetricsOverride", {width: w, height: h, deviceScaleFactor: 1, mobile: w < 500});
+    await b.send("Emulation.setTouchEmulationEnabled", {enabled: touch, maxTouchPoints: touch ? 5 : 1});
+    await b.send("Page.navigate", {url}); await sleep(600);
+    await b.evalJs(`(() => { localStorage.clear(); localStorage.setItem("board.textSize", ${JSON.stringify(ts)}); ${lanes ? `localStorage.setItem("board.chat", "1"); localStorage.setItem("board.lanes", ${JSON.stringify(JSON.stringify(lanes))});` : ""} })()`);
+    await b.send("Page.reload", {ignoreCache: true}); await sleep(2500);
+  };
+  try {
+    for (const ts of ["default", "huge"]) {
+      await open(390, 844, true, ts, null);
+      const tabs = JSON.parse(await b.evalJs(`JSON.stringify([...document.querySelectorAll(".tabs .tab")].map(x => x.textContent.trim()))`));
+      for (const t of tabs) {
+        await b.evalJs(`[...document.querySelectorAll(".tabs .tab")].find(x => x.textContent.trim() === ${JSON.stringify(t)}).click()`); await sleep(800);
+        if (t.startsWith("Work")) { await b.evalJs(`(() => { const r = document.querySelector(".row.agent:not(.open) .row-btn"); if (r) r.click(); })()`); await sleep(600); } // an opened row shows Ask Claude beside Stop
+        const m = JSON.parse(await b.evalJs(MEASURE));
+        say(m.small.length === 0 && !m.cut && m.titles.length === 0 && m.big.length === 0 && m.stacked === 0, `390 touch ${ts} ${t}: every control 44 px to a finger, row buttons drawn small and not stacked, every tab shown, no title shortened`, m);
+        await shot(`touch-390-${ts}-${t.replace(/[^A-Za-z]/g, "")}`);
+      }
+      for (const touch of [true, false]) {
+        await open(1194, 834, touch, ts, STATES.default);
+        if (!touch) {
+          const pt = JSON.parse(await b.evalJs(`JSON.stringify((() => { const m = [...document.querySelectorAll(".bubble.theirs")].filter(e => e.getBoundingClientRect().bottom < innerHeight - 60 && e.getBoundingClientRect().top > 0); const e = m[m.length - 1]; if (!e) return null; const r = e.getBoundingClientRect(); return {x: r.left + 10, y: r.top + r.height / 2}; })())`));
+          if (pt) { await b.send("Input.dispatchMouseEvent", {type: "mouseMoved", x: pt.x, y: pt.y}); await sleep(300); }
+        }
+        const m = JSON.parse(await b.evalJs(MEASURE));
+        say(m.small.length === 0 && !m.cut && m.titles.length === 0 && m.outside === 0 && m.big.length === 0 && m.stacked === 0, `1194 four lanes ${touch ? "touch" : "mouse"} ${ts}: controls 44 px under a finger, row buttons small and not stacked, no title shortened, Reply inside its lane`, m);
+        await shot(`touch-1194-${ts}-${touch ? "touch" : "mouse"}`);
+      }
+    }
+  } finally { await b.close(); }
+  return failed;
+}
+
 if (process.argv[1] && path.resolve(process.argv[1]) === new URL(import.meta.url).pathname) {
   const port = +process.argv[2];
   if (!port || port === 8787) { console.error("shots.mjs needs a throwaway bridge's port (never 8787)"); process.exit(1); }
@@ -546,6 +603,7 @@ if (process.argv[1] && path.resolve(process.argv[1]) === new URL(import.meta.url
   else if (process.argv[3] === "--narrow") process.exit(await narrowRun(port, process.argv[4] || "shots") ? 1 : 0);
   else if (process.argv[3] === "--focus") process.exit(await focusRun(port, process.argv[4] || "shots") ? 1 : 0);
   else if (process.argv[3] === "--composer") process.exit(await composerRun(port, process.argv[4] || "shots") ? 1 : 0);
+  else if (process.argv[3] === "--touch") process.exit(await touchRun(port, process.argv[4] || "shots") ? 1 : 0);
   else if (process.argv[3] === "--dock") process.exit(await dockRun(port, process.argv[4] || "shots") ? 1 : 0);
   else await shots(port, process.argv[3] || "shots", (process.argv[4] || WIDTHS.join(",")).split(",").map(Number), (process.argv[5] || Object.keys(STATES).slice(0, 4).join(",")).split(","));
   process.exit(0);

@@ -142,6 +142,8 @@ public struct AgentRun: Codable, Equatable, Identifiable, Sendable {
     public var stall: AgentStall?
     /// The newest step tick (to-do #313): the line's {tick} token.
     public var tickAt: Double?
+    /// When a timer job (a bare `sleep N`) ends (to-do #994): the line's {timer} token.
+    public var timerEnd: Double?
     /// What a tap may ask: the bridge's list; an older bridge's row: Pause on a running agent, Resume on a paused one,
     /// Seen on a row that waits to be seen; a kind the app does not know: nothing.
     public var taps: [String] {
@@ -209,6 +211,7 @@ public struct AgentRun: Codable, Equatable, Identifiable, Sendable {
             ("ship", (ship?.at).map { Self.finishedText($0, now: now, calendar: calendar) }),
             ("stall", (stall?.since).map { Self.clockText($0, calendar: calendar) }),
             ("tick", tickAt.map { Self.spanText(t - $0) }),
+            ("timer", timerEnd.map { "\(max(1, Int(ceil(($0 - t) / 60000)))) min" }),
         ]
         var parts: [String] = []
         for (i, part) in shown.line.components(separatedBy: " \u{b7} ").enumerated() {
@@ -277,6 +280,7 @@ public struct AgentRun: Codable, Equatable, Identifiable, Sendable {
         system = ((try? c.decodeIfPresent(Bool.self, forKey: .system)) ?? nil) ?? false
         stall = (try? c.decodeIfPresent(AgentStall.self, forKey: .stall)) ?? nil
         tickAt = try? c.decodeIfPresent(Double.self, forKey: .tickAt)
+        timerEnd = try? c.decodeIfPresent(Double.self, forKey: .timerEnd)
     }
 
     /// Seconds from start to end, or to `now` for every row that has not ended (a waiting row too: it read "0s", #1702).
@@ -470,8 +474,13 @@ public final class AgentsStore {
         let word = a.shown.kind == "stopped" ? "stopped" : a.shown.kind == "failed" ? "failed" : "done"
         return "\(word) \(AgentRun.finishedText(a.finishTime, now: now, calendar: calendar))"
     }
-    /// Now's groups (#1702): needs a look, working, paused, not started. To-do #932: a paused agent has its own group (the
-    /// bridge serves it in "idle"; it sat under Not started saying "started 9:49 AM"), as the board's AgentsHelpers.groupOf.
+    /// Now's headed groups in order, their ids and titles. To-do #980: the queued rows say "Queued", as the board's
+    /// AgentsHelpers.groups and its Now tab ("1 queued"); they said "Not started" here. tests/agents-group-titles.test.mjs
+    /// holds the two lists equal.
+    public static let nowGroups: [(id: String, title: String)] = [("look", "Needs a look"), ("working", "Working"), ("paused", "Paused"), ("idle", "Queued")]
+    public static func groupTitle(_ id: String) -> String { nowGroups.first { $0.id == id }?.title ?? id }
+    /// Now's groups (#1702): needs a look, working, paused, queued. To-do #932: a paused agent has its own group (the
+    /// bridge serves it in "idle"; it sat under the queued rows saying "started 9:49 AM"), as the board's AgentsHelpers.groupOf.
     public var lookAgents: [AgentRun] { agents.filter { $0.shown.group == "look" } }
     public var workingAgents: [AgentRun] { agents.filter { $0.shown.group == "working" } }
     public var pausedAgents: [AgentRun] { agents.filter { $0.shown.group == "idle" && $0.shown.kind == "paused" } }

@@ -39,9 +39,11 @@ export function uiBriefMissing(rule, prompt, agentType = "") {
   const styleGuide = !prompt.includes(rule.styleGuide), reviewer = !prompt.includes(rule.reviewer);
   return styleGuide || reviewer ? {hit, styleGuide, reviewer} : null;
 }
-export function uiBriefRefusal(rule, miss) {
+// tick: the tick line (bridge-hook's TICK_LINE). The reviewer's own brief is checked too (a reviewer brief with a checklist and
+// no tick line, or no "UI review:" start, was refused a second time, 19 times in a week): the refusal says so up front.
+export function uiBriefRefusal(rule, miss, tick = "") {
   const add = [];
   if (miss.styleGuide) add.push(`Style guide: read ${rule.styleGuide} first (give its absolute path) and follow it; a deviation needs a reason in your report.`);
-  if (miss.reviewer) add.push(`${rule.reviewer} before you report, spawn a separate reviewer (foreground, fresh context, strongest model). It gets only the running page and screenshots, never the code or the plan. It walks the screen as a first-time user and lists every confusing point. Fix them; it looks again and signs off. Put its verdict in your report.`);
+  if (miss.reviewer) add.push(`${rule.reviewer} before you report, spawn a separate reviewer (foreground, fresh context, strongest model). It gets only the running page and screenshots, never the code or the plan. It walks the screen as a first-time user and lists every confusing point. Fix them; it looks again and signs off. Put its verdict in your report. The reviewer's own brief starts "${rule.reviewer}", names the style guide${tick ? " and, when it has numbered steps, carries this line: " + tick : ""}.`);
   return `Refused: this brief looks like UI work (it mentions ${JSON.stringify(miss.hit)}) but has no ${[miss.styleGuide && "style-guide line", miss.reviewer && "reviewer line"].filter(Boolean).join(" and no ")}. UI work that nobody used as a first-time user has shipped confusing. Add to the brief and spawn it again:\n${add.join("\n")}\nA brief that IS the review carries both too (start it "${rule.reviewer}"). If nothing a person sees changes, add instead: "${rule.skip} <why>".`;
 }

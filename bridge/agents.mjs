@@ -77,7 +77,7 @@ import fs from "node:fs";
 import path from "node:path";
 import {execFile} from "node:child_process";
 import os from "node:os";
-import {jobCommand, jobLabel, isCommandText, isBadLabel, taskOutputOf, NO_COMMAND_LABEL} from "../tools/job-label.mjs";
+import {timerSeconds, jobCommand, jobLabel, isCommandText, isBadLabel, taskOutputOf, NO_COMMAND_LABEL} from "../tools/job-label.mjs";
 import {USER_NAME, USER_REF, cap} from "./user-name.mjs";
 import {reportResult, reportProblem, resultHashes, resultBranch} from "../tools/report-result.mjs";
 import {briefSteps, STEPS_MAX, STEP_TEXT_MAX} from "../tools/brief-steps.mjs";
@@ -1984,6 +1984,13 @@ function waitOf(box, a, seen = new Set()) {
   const x = box ? [...box.agents, ...(box.young || [])].find(r => r.id === other && r.task) : null;
   return (x && waitOf(box, x, seen)) || {key: "job:" + other, on: x && x.label ? cleanText(x.label, 80, true) : "another job"};
 }
+// A job that is only a timer (`sleep 1700; echo waited`): when it ends (ms), else 0. Quiet by design: never under Needs a
+// look, never judged by the Work check (to-do #994).
+export const timerEndOf = a => {
+  if (!a || !a.task || a.task.service || a.task.type === "monitor" || !sameRun(a) || !(+a.startedAt > 0)) return 0;
+  const s = timerSeconds(a.task.cmd);
+  return s ? +a.startedAt + s * 1000 : 0;
+};
 const shown = (a, now = Date.now(), box = null) => {
   const v = {...a};
   for (const k of ["lapsed", "lapsedAt", "hb", "bg", "resolved", "stopBy", "act", "statusAt", "toolUseId", "session", "handReport", "stateBy", "unlisted", "dirty", "grp", "rk", "changeOff", "placeOff", "placeAuto", "wtAlt", "hookTick", "spawnGuess", "task", "lockWait", "rc", "wrongTodo", "resultNew", "okBy", "todoIds", "wt", "ciAt", "tq"]) delete v[k];
@@ -2002,6 +2009,7 @@ const shown = (a, now = Date.now(), box = null) => {
   if (a.stall) v.stall = {reason: a.stall.reason, since: +a.stall.since || 0}; // the chip's facts; what it waits on is in show.line
   if (checkNow(a, now)) v.check = {why: a.check.why, since: +a.check.since || 0}; else delete v.check; // story #170: the Work check's reason, as data
   v.show = agentShow(a, now);
+  { const t = timerEndOf(a); if (t) { v.timerEnd = t; v.label = "Timer"; } } // to-do #994: the line's {timer} token
   v.actions = agentActions(a, v.show);
   { const r = agentRequest(a, now); if (r) v.request = r; else { delete v.pending; delete v.pendingAt; } } // a lapsed pending is never served as live
   if (v.show.kind === "stalled" && v.show.group === "look" && !(a.stall && a.stall.reason === "waiting-permission")) { const st = agentStuck(a, now); if (st && st.since) v.lastAt = st.since; } // the line's {last}: how long it has been stuck
@@ -2085,6 +2093,7 @@ function agentShowOwn(a, now) {
     const why = hand ? a.status : a.act && a.act.text || "";
     return show("finished", "failed", "red", (why ? "Failed: " + why : "Failed") + endedText(a) + " \u00b7 {when}", false);
   }
+  if (timerEndOf(a)) return show("working", "working", "grey", "Timer \u00b7 {timer} left", false); // to-do #994: a bare sleep is a timer, never work and never stuck
   if (a.task && orphanNow(a, now)) return show("look", "orphaned", "orange", `Orphaned: waits for output from ${a.task.orphan.on || "a job"} that ended and wrote none \u00b7 running {state}`, false);
   if (checkNow(a, now)) return show("look", "stalled", "orange", `Stuck: ${a.check.why}, {last}`, false); // story #170: the Work check's reason; {last}: shown() serves lastAt = since it first found it
   if (a.task && lockOf(a, now)) return show("working", "waiting", "grey", lockLine(a.task.lock), false); // {last}: shown() serves lastAt = since when it waits

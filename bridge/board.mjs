@@ -136,6 +136,7 @@ export const BOARD_ROUTES = new Set([
   "POST /v1/board/tabs", // to-do #1007: Hide this tab / Show (Settings > Hidden tabs), his own tap (actor rule "tabs")
   "POST /v1/board/dismissed", // to-do #1039: Dismiss on a Just finished row, his own tap (actor rule "dismiss-finished")
   "POST /v1/board/star", "GET /v1/board/stars", // story #212: star a chat message, his own tap (actor rule "star"); the Starred list (bridge/stars.mjs)
+  "GET /v1/board/transcript", // story #152: Save transcript (Settings > General), his own tap (actor rule "transcript"; bridge/transcript.mjs)
 ]);
 // Batch 2 (plan steps 13-15): the routes with an id in the path. Still method + the WHOLE pathname: each pattern is
 // anchored at both ends and its id part is the route's own id syntax (a to-do number, an ask id, an image id), so no
@@ -186,6 +187,7 @@ export const APP_BOARD_ROUTES = new Set([
   "POST /v1/board/tabs", // to-do #1007: Hide this tab / Show (Settings > Hidden tabs), his own tap (actor rule "tabs")
   "POST /v1/board/dismissed", // to-do #1039: Dismiss on a Just finished row, his own tap (actor rule "dismiss-finished")
   "POST /v1/board/star", "GET /v1/board/stars", // story #212: star a chat message, his own tap (actor rule "star"); the Starred list (bridge/stars.mjs)
+  "GET /v1/board/transcript", // story #152: Save transcript (Settings > General), his own tap (actor rule "transcript"; bridge/transcript.mjs)
 ]);
 // What the board's page fetches that the app's board never may, by path, each with why (to-do #321, the seed of #305's
 // parity test): tests/relay-parity.test.mjs reads every "../v1/..." the board's source fetches and holds each one to

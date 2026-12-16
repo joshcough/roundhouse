@@ -92,6 +92,7 @@ public final class BoardRelay: Sendable {
         "POST /v1/terminal", "POST /v1/inbox/react", "POST /v1/shot", "POST /v1/todos/seen", "GET /v1/bridge/settings", "GET /v1/watchers", "GET /v1/addons", "GET /v1/tokens",
         "POST /v1/board/tabs", "POST /v1/board/dismissed",
         "POST /v1/board/star", "GET /v1/board/stars", // story #212: star a chat message; the Starred list
+        "GET /v1/board/transcript", // story #152: Save transcript
     ]
     /// bridge/board.mjs BOARD_ID_ROUTES, all seven, matched against the whole string (`\A…\z`: NSRegularExpression's `$`
     /// also matches before a last line break), ASCII classes only (ICU's `\w` and `\d` take every script's letters and

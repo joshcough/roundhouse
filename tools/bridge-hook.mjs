@@ -72,7 +72,7 @@ import { reportResult } from "./report-result.mjs";
 import { briefSteps, briefTodos } from "./brief-steps.mjs";
 import { resolveBridge, BridgeTargetError, configDir, LEGACY_HOSTPORT } from "./bridge-target.mjs";
 import { watchStart, withWatchStart, monitorCall } from "./watch-usage.mjs";
-import { slowForeground, SLOW_FG_TEXT } from "./slow-command.mjs";
+import { slowForeground, SLOW_FG_TEXT, subagentWait, subagentWaitText } from "./slow-command.mjs";
 import { uiBriefRule, uiBriefMissing, uiBriefRefusal } from "./ui-brief.mjs";
 import { tokenGate, readRounds, noteReview, noteEdit, liveHelpers, withHelperLock, claimHelper } from "./token-gate.mjs";
 import { helperKind } from "./helper-kind.mjs";
@@ -99,8 +99,8 @@ const PROFILE = loadProfile();
 if (!PROFILE) process.exit(0); // unreadable hook.json: nothing at all, never the home rules by accident
 const HOME = PROFILE.profile === "home";
 const PRESET = HOME
-  ? {roots: [path.join(os.homedir(), "work")], cli: path.resolve(HOOK_DIR, "bridge.mjs"), brief: "home", askUserQuestion: "deny", stopGuard: "block", guards: {daytimeTests: true, releaseInstall: true, slowForeground: true}}
-  : {roots: [path.join(os.homedir(), "work")], cli: path.resolve(HOOK_DIR, "bridge.mjs"), brief: "generic", owner: "the user", device: "Roundhouse", askUserQuestion: "card", stopGuard: "remind", guards: {daytimeTests: false, releaseInstall: false, slowForeground: true}};
+  ? {roots: [path.join(os.homedir(), "work")], cli: path.resolve(HOOK_DIR, "bridge.mjs"), brief: "home", askUserQuestion: "deny", stopGuard: "block", guards: {daytimeTests: true, releaseInstall: true, slowForeground: true, subagentWaits: true}}
+  : {roots: [path.join(os.homedir(), "work")], cli: path.resolve(HOOK_DIR, "bridge.mjs"), brief: "generic", owner: "the user", device: "Roundhouse", askUserQuestion: "card", stopGuard: "remind", guards: {daytimeTests: false, releaseInstall: false, slowForeground: true, subagentWaits: true}};
 const pick = (k, ok) => ok(PROFILE[k]) ? PROFILE[k] : PRESET[k];
 const ROOTS = env.NR_HOOK_ROOT ? [path.resolve(env.NR_HOOK_ROOT)] : (PROFILE.roots || PRESET.roots).map(r => path.resolve(tilde(r)));
 const ROOT = ROOTS[0];
@@ -431,6 +431,9 @@ async function preToolUse(ev) {
     // refused for the registered AI's own thread only. A worker or subagent (agent_id) is never refused, and the
     // bridge is asked only for a call that is slow, so an ordinary call costs nothing. With ear.off the person is at the
     // terminal and no chat message waits, so nothing is refused.
+    // A sub-agent (agent_id) that blocks past 4.5 minutes, or waits on CI at all, lets its 5-minute cache go cold (to-do
+    // #1042): refused with the warm form (tools/slow-command.mjs subagentWait). Off with hook.json guards.subagentWaits false.
+    if (GUARDS.subagentWaits !== false && ev.agent_id) { const w = subagentWait(input); if (w) return pre("deny", subagentWaitText(w, {cli: CLI, tools: HOOK_DIR})); }
     if (GUARDS.slowForeground && !ev.agent_id && !earOffFile() && slowForeground(input) && await aiCheck(ev) === "yes") return pre("deny", SLOW_FG_TEXT);
   }
   if (["Write", "Edit", "MultiEdit", "NotebookEdit"].includes(tool) && /phone-relay\/pairing\.json$/.test(String(input.file_path || ""))) return pre("deny", W.selfApprove);

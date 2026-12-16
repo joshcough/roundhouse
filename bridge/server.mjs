@@ -408,6 +408,7 @@ import {peerConfig, peerWrite, peerDrain, peerLabel, hourLimit, PEER_TEXT_MAX, P
 import {USER_REF, cap} from "./user-name.mjs";
 import {blockingStdio} from "./stdio.mjs";
 import {createDeltas} from "./delta.mjs";
+import {queueLoad as mergeQueueLoad, withQueue as mergeQueueWith, queueAdd as mergeQueueAdd, queueSignoff as mergeQueueSignoff, repoMergeRule, briefHasUiReview, queuedText as mergeQueuedText, listText as mergeQueueListText, entryText as mergeEntryText} from "./mergequeue.mjs";
 import {agentYoungMsSet, agentYoungMs, agentsYoungDue, agentsLoad, agentsSave, agentsApply, agentsSelf, agentsAuto, agentsView, agentsRequest, agentsSweep, agentsFinishedPage, agentsArchiveRead, agentsAsk, agentsSeen, agentsStopCheck, agentsStopClose, agentsShown, agentsDirty, agentsDirtyStart, agentsDirtyStop, agentsDirtyRepos, agentsDirtyNeeds, agentsFind, agentsDupHint, agentsSettleChanges, agentsWorktreeCleanup, agentsChangeOwners, agentsReconcile, agentsUnarchive, agentsUnarchiveWanted, psParse, procTrees, jobBusy, agentsReconcileNeeds, agentsJobsCleanup, agentTranscriptEnd, claudeDirs, agentsWrongDetail, agentsWrongClose, agentsPromptNotes, agentsStalls, stallLine, worktreeCommitAt, AGENT_STALL_PROMPT_MS, AGENT_STALL_SILENT_MS, agentsLabelOf, cleanText, agentReportLinks, AGENT_PROMPT_NOTE_MS, PROMPT_WHY, REFUSED_WHY, AGENT_SHIP_STATES, AGENT_FINISHED_STATES, finishTime} from "./agents.mjs";
 
 function flag(argv, name, dflt) { const i = argv.indexOf(name); return i >= 0 && argv[i + 1] !== undefined ? argv[i + 1] : dflt; }
@@ -1074,6 +1075,39 @@ export function main(argv, profile) {
         process.exit(0);
       })
       .catch(err => { console.error("could not reach the bridge's stories: " + err.message); process.exit(1); });
+    return;
+  }
+  if (is("--merge-queue") || is("--merge-queue-list") || is("--merge-signoff")) { // the merge queue (to-do #1042, bridge/mergequeue.mjs)
+    const body = is("--merge-queue") ? {pr: P.pos.pr, ...(has("--worktree") ? {worktree: flag("--worktree", "")} : {}), ...(has("--branch") ? {branch: flag("--branch", "")} : {}), ...(has("--agent") ? {agent: flag("--agent", "")} : {}), ...(has("--ui-review") ? {ui: true} : {})}
+      : is("--merge-signoff") ? {pr: P.pos.pr, ok: !has("--not-signed"), ...(has("--leftovers") ? {leftovers: flag("--leftovers", "")} : {})} : null;
+    fetch(base() + (is("--merge-signoff") ? "/v1/merge-queue/signoff" : "/v1/merge-queue"), {method: body ? "POST" : "GET", headers: authHeaders(), ...(body ? {body: JSON.stringify(body)} : {})})
+      .then(async res => {
+        const j = await res.json().catch(() => ({}));
+        if (!res.ok) { console.error(j.error && j.error.message || "HTTP " + res.status); process.exit(res.status === 409 ? 3 : 1); }
+        if (has("--json")) console.log(JSON.stringify(j, null, 1));
+        else if (is("--merge-queue")) console.log(j.text || "merge queued");
+        else if (is("--merge-signoff")) console.log("merge queue: " + mergeEntryText(j.entry));
+        else console.log(mergeQueueListText(j));
+        process.exit(0);
+      })
+      .catch(err => { console.error("could not reach the bridge's merge queue: " + err.message); process.exit(1); });
+    return;
+  }
+  if (is("--wait-agent")) { // a warm wait (to-do #1042): returns within --max seconds (at most 240), so the waiting worker's 5-minute cache stays warm
+    const id = String(P.pos.id).trim(), maxS = Math.max(5, Math.min(240, +flag("--max", 240) || 240)), end = Date.now() + maxS * 1000;
+    const look = async () => { const r = await fetch(base() + "/v1/agents/one?id=" + encodeURIComponent(id), {headers: authHeaders()}); const j = await r.json().catch(() => ({})); if (r.status === 404) return null; if (!r.ok) throw new Error(j.error && j.error.message || "HTTP " + r.status); return j.agent; };
+    (async () => {
+      let a = null;
+      for (;;) {
+        a = await look();
+        if (a && ["done", "failed", "stopped"].includes(a.state)) { console.log(`agent ${id}: ${a.state}${a.label ? " (" + a.label + ")" : ""}. Read its result now.${a.report ? " Report: " + a.report.split("\n")[0] : ""}`); return 0; }
+        if (Date.now() + 5000 > end) break;
+        await new Promise(r => setTimeout(r, 5000));
+      }
+      if (!a) { console.log(`agent ${id}: not on the board (yet). If you just started it, call again: --wait-agent ${id} --max ${maxS}`); return 0; }
+      console.log(`agent ${id}: still ${a.state}${a.steps ? `, step ${a.stepsDone} of ${a.steps} done` : ""}${a.status ? " · " + a.status : ""}. Call again now: --wait-agent ${id} --max ${maxS} (each call keeps your cache warm)`);
+      return 0;
+    })().then(c => process.exit(c), err => { console.error("could not reach the bridge's agents: " + err.message); process.exit(1); });
     return;
   }
   if (is("--service-beat")) { // Watchers (bridge/watchers.mjs): see watcherArgs. A job's beat must never break the job: exit 1 on a failure, quietly
@@ -2355,7 +2389,7 @@ const watchers = watcherScheduler({stateFile: WATCHERS_FILE, historyFile: WATCHE
     let u = null; try { u = PHONE ? PHONE.status().usage || null : null; } catch { u = null; }
     return {RELAY_ON: PHONE ? "1" : "0", RELAY_USAGE: u ? JSON.stringify(u) : ""};
   },
-  onRows: (id, label, rows, have) => {
+  onRows: (id, label, rows, have, result) => {
     if (id === "work") return workCheckRows(rows); // story #170: marks on the Work rows and WORK CHECK lines, never To-dos
     if (!todosReadable(TODOS_FILE)) throw new Error("the to-do list cannot be read");
     const box = todosLoad(TODOS_FILE);
@@ -2364,6 +2398,10 @@ const watchers = watcherScheduler({stateFile: WATCHERS_FILE, historyFile: WATCHE
     for (const [tid, k] of r.filed) console.log(`to-do #${tid}: watcher ${id} filed ${k}`);
     for (const [tid, k] of r.ticked) console.log(`to-do #${tid}: watcher ${id} ticked ${k}`);
     const title = tid => (box.todos.find(x => x.id === tid) || {}).title || "";
+    if (id === "merge" && result && Array.isArray(result.lines) && result.lines.length) { // to-do #1042: one line to the main session per merge (or drop)
+      for (const l of result.lines) { terminalAdd(l, null, DEFAULT_APP, null, {kind: "merge"}); console.log("merge queue: " + l); }
+      terminalNotify();
+    }
     return {out: r.out, actions: [...r.filed.map(([tid, k]) => ({did: "filed", text: title(tid) || k, todo: tid})), ...r.ticked.map(([tid, k]) => ({did: "ticked", text: title(tid) || k, todo: tid}))]};
   },
   onFailing: (id, label, error) => {
@@ -4668,6 +4706,38 @@ const server = http.createServer(async (req, res) => {
     if (r.changed && r.agent && b.event === "refused" && r.agent.refused) refusedNote(r.agent); // one note per refusal (the hook sends one per denial)
     json(res, 200, {last: box.last, changed: !!r.changed});
     return agentDirt(b);
+  }
+  if (url.pathname === "/v1/merge-queue" || url.pathname === "/v1/merge-queue/signoff") { // the merge queue (to-do #1042, bridge/mergequeue.mjs): GET the entries; POST only from a process on this Mac
+    if (req.method === "GET" && url.pathname === "/v1/merge-queue") return json(res, 200, mergeQueueLoad(STATE_DIR));
+    if (req.method !== "POST") return json(res, 405, {error: {message: "GET or POST"}});
+    const why = localCallerError(req);
+    if (why) { console.log(`merge queue refused (${why[0]}): ${why[1]}`); return json(res, why[0], {error: {message: why[1]}}); }
+    let b; try { b = JSON.parse(await readBodyCapped(req, 16 * 1024) || "{}"); } catch (err) { return json(res, err.code === 413 ? 413 : 400, {error: {message: err.code === 413 ? "too large" : "bad JSON"}}); }
+    try {
+      if (url.pathname === "/v1/merge-queue/signoff") {
+        const e = mergeQueueWith(STATE_DIR, "merge-queue signoff", box => mergeQueueSignoff(box, b));
+        console.log("merge queue: " + mergeEntryText(e));
+        return json(res, 200, {entry: e});
+      }
+      let on = false; try { on = !!watchersConfigLoad(STATE_DIR, watchersCtx()).merge.on; } catch { on = false; }
+      if (!on) return json(res, 409, {error: {message: "the merge queue is off (board: Settings > Watchers > Merge queue): nothing merges on green here. Report the PR as open, \"merge by hand\", and stop."}});
+      // a UI job: its worker's row (by id, else by worktree) has a brief with the UI reviewer line (tools/ui-brief.mjs)
+      let reviewer = "UI review:"; try { const h = JSON.parse(fs.readFileSync(path.join(STATE_DIR, "hook.json"), "utf8")); if (h && h.uiBrief && typeof h.uiBrief.reviewer === "string" && h.uiBrief.reviewer.trim()) reviewer = h.uiBrief.reviewer.trim(); } catch { /* the default */ }
+      const uiOf = (agent, worktree) => { const box = agentsLoad(AGENTS_FILE); const rows = [...box.agents, ...box.young]; const a = (agent && rows.find(x => x.id === agent || x.aka === agent)) || (worktree && rows.find(x => x.worktree === worktree)); return !!a && briefHasUiReview(a.brief, reviewer); };
+      const r = mergeQueueWith(STATE_DIR, "merge-queue add", box => mergeQueueAdd(box, b, {rule: repoMergeRule, uiOf}));
+      console.log("merge queue: " + mergeEntryText(r.entry));
+      return json(res, 200, {entry: r.entry, again: r.again, text: mergeQueuedText(r.entry, r.again)});
+    } catch (err) { return json(res, err.code || 500, {error: {message: err.message}}); }
+  }
+  if (url.pathname === "/v1/agents/one" && req.method === "GET") { // --wait-agent (to-do #1042): one row's state, live or archived
+    const id = String(url.searchParams.get("id") || "").trim();
+    if (!id) return json(res, 400, {error: {message: "id is required"}});
+    const box = agentsLoad(AGENTS_FILE);
+    let a = [...box.agents, ...box.young].find(x => x.id === id || x.aka === id);
+    if (!a) { try { a = (agentsArchiveRead(AGENTS_FILE) || []).filter(x => x && (x.id === id || x.aka === id)).pop(); } catch { a = null; } }
+    if (!a) return json(res, 404, {error: {message: "no agent " + id.slice(0, 80)}});
+    const steps = Array.isArray(a.steps) ? a.steps : [];
+    return json(res, 200, {agent: {id: a.id, label: a.label || "", state: a.state || "running", status: a.status || "", steps: steps.length, stepsDone: steps.filter(x => x && x.at).length, report: String(a.report || "").slice(0, 300)}});
   }
   if (url.pathname === "/v1/agents") { // the Agents panel (#1503): GET ?since=rev from the apps; POST {id, event, ...} only from a process on this Mac (the CLI's --agent-*)
     if (req.method === "GET") {

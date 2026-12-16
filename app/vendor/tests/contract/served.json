@@ -1665,7 +1665,7 @@
       "group": "idle",
       "kind": "queued",
       "tone": "grey",
-      "line": "Not started: waiting its turn",
+      "line": "Waiting its turn",
       "step": true
      },
      "actions": []
@@ -1683,7 +1683,7 @@
       "group": "idle",
       "kind": "paused",
       "tone": "grey",
-      "line": "Paused. Tap Resume.",
+      "line": "Paused until you resume it.",
       "step": true
      },
      "actions": [
@@ -1769,6 +1769,7 @@
       "step": false
      },
      "actions": [
+      "stop",
       "seen"
      ]
     },
@@ -2239,6 +2240,7 @@
      "kind": "long",
      "group": "look",
      "actions": [
+      "stop",
       "seen"
      ],
      "system": false

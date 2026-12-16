@@ -359,8 +359,9 @@ button.group { cursor: pointer; }
 button.chip { cursor: pointer; }
 button.chip:hover { border-color: var(--accent); }
 .chip.problem { color: var(--warn); border-color: var(--warn); }
-/* story #178: a change's comments to answer: a Secondary chip, its words in warn (needs a look); only the tab's count is red */
-.chip.reviews-chip { color: var(--warn); border-color: color-mix(in srgb, var(--warn) 55%, var(--grid)); }
+/* story #178: a change's comments to answer: a Secondary chip (the guide: panel2 fill, text, a grid border); only the tab's count is red. To-do #989: not orange, orange is for "needs a look" and a row already says so */
+.chip.reviews-chip { color: var(--text); border-color: var(--grid); }
+.chip.only-change { color: var(--text); }
 .chip.review-link { text-decoration: none; }
 /* the PRs/MRs lane chip's count of open Reviews to-dos: red, as the story asks (the guide's badge is gold); a number and words */
 .badge.badge-reviews { background: var(--bad-fill); color: #fff; }
@@ -618,6 +619,9 @@ button.tick.busy, button.tick:disabled { opacity: .5; cursor: default; }
 .toast.bad { border-color: var(--warn); color: var(--warn); }
 /* story #178 review: a long title (a review comment) made the centred toast shrink to a word-wide column; full width, two lines at most */
 .toast { width: max-content; }
+/* to-do #989: the Notifications pill is a line of its own under the board (and 44 px tall under a finger): the toast sits above it, never over it */
+.toast { bottom: calc(52px + env(safe-area-inset-bottom, 0px)); }
+@media (pointer: coarse) { .toast { bottom: calc(72px + env(safe-area-inset-bottom, 0px)); } .toast .linkish { min-height: 44px; min-width: 44px; } }
 .toast > span { min-width: 0; overflow: hidden; display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; }
 
 /* notices, the keys sheet */
@@ -770,7 +774,8 @@ button.tick.busy, button.tick:disabled { opacity: .5; cursor: default; }
 .src-tag.src-issue .src-kind { color: var(--gold); border-color: color-mix(in srgb, var(--gold) 45%, var(--grid)); }
 .src-tag.src-jira .src-kind { color: var(--accent); border-color: color-mix(in srgb, var(--accent) 45%, var(--grid)); }
 .src-tag.src-plan .src-kind { color: var(--kind-claude); border-color: color-mix(in srgb, var(--kind-claude) 45%, var(--grid)); }
-.src-tag.src-review .src-kind { color: var(--warn); border-color: color-mix(in srgb, var(--warn) 45%, var(--grid)); } /* story #178: a new comment on his change */
+/* story #178: a new comment on his change; to-do #989: the plain tag (dim), not orange: the guide keeps warn for what needs a look */
+.src-tag.src-review .src-kind { color: var(--text); }
 .src-tag.src-question .src-kind { color: var(--kind-you); border-color: color-mix(in srgb, var(--kind-you) 45%, var(--grid)); }
 .q-options { display: flex; flex-wrap: wrap; gap: 4px; align-items: center; margin: 2px 0 0 1.6em; }
 .q-option { cursor: default; max-width: 100%; min-width: 0; } /* review: a long option wraps inside the lane at Huge */
@@ -1289,16 +1294,16 @@ a.plan-work-link { color: var(--link); text-decoration: underline; text-underlin
    it; a later one is drawn over an earlier one, so where two meet the nearer button wins. Measured by
    node board/tools/shots.mjs <port> --touch <out dir>. */
 @media (pointer: coarse) {
-  .tab, .top .help-btn, .top .chip.conn, .notice-open, .lane-btn, .subtab, .src-repo, .chat .cards .linkish, .compose-row .attach, .compose-row .send { min-height: 44px; }
+  .tab, .top .help-btn, .top .chip.conn, .notice-open, .lane-btn, .subtab, .src-repo, .src-bar .only-change, .chat .cards .linkish, .compose-row .attach, .compose-row .send { min-height: 44px; }
   .top .help-btn, .lane-btn:not(.mode), .compose-row .attach, .compose-row .send { min-width: 44px; }
   .top .linkish.cards { min-height: 44px; display: inline-flex; align-items: center; }
   .notice-open { padding-top: 0; padding-bottom: 0; }
   .lane-btn { display: inline-flex; align-items: center; justify-content: center; }
-  .row-btn, .row.todo .lead .title, .row a.title, .row button.tick, .prio, .row button.chip, .row .q-submit, .row .q-answer, .row .openmr, .row .reply-btn, .row button.ask { position: relative; }
-  .row-btn::after, .row.todo .lead .title::after, .row a.title::after, .row button.tick::after, .prio::after, .row button.chip::after, .row .q-submit::after, .row .q-answer::after, .row .openmr::after, .row .reply-btn::after, .row button.ask::after { content: ""; position: absolute; top: 50%; left: 50%; width: max(100%, 44px); height: max(100%, 44px); transform: translate(-50%, -50%); }
+  .row-btn, .row.todo .lead .title, .row a.title, .row button.tick, .prio, .row button.chip, .row a.review-link, .row .q-submit, .row .q-answer, .row .openmr, .row .reply-btn, .row button.ask { position: relative; }
+  .row-btn::after, .row.todo .lead .title::after, .row a.title::after, .row button.tick::after, .prio::after, .row button.chip::after, .row a.review-link::after, .row .q-submit::after, .row .q-answer::after, .row .openmr::after, .row .reply-btn::after, .row button.ask::after { content: ""; position: absolute; top: 50%; left: 50%; width: max(100%, 44px); height: max(100%, 44px); transform: translate(-50%, -50%); }
   /* the reviewer of this change: two small buttons one above the other shared their invisible areas, so each got less
      than 44 px; a row's small buttons keep 10 px above and below (the box 14 px), so two lines of them are 44 px apart */
-  .row button.chip, .row .q-submit, .row .q-answer, .row .reply-btn, .row button.ask, .prio { margin-top: 12px; margin-bottom: 12px; }
+  .row button.chip, .row a.review-link, .row .q-submit, .row .q-answer, .row .reply-btn, .row button.ask, .prio { margin-top: 12px; margin-bottom: 12px; }
   .row .fix-ask button.chip { margin-top: 0; margin-bottom: 0; }
   .row button.tick { margin: 14px 8px 14px 0; }
   .row .q-options, .row .row-meta { row-gap: 0; }

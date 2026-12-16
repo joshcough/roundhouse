@@ -409,8 +409,9 @@ import {peerConfig, peerWrite, peerDrain, peerLabel, hourLimit, PEER_TEXT_MAX, P
 import {USER_REF, cap} from "./user-name.mjs";
 import {blockingStdio} from "./stdio.mjs";
 import {createDeltas} from "./delta.mjs";
-import {queueLoad as mergeQueueLoad, withQueue as mergeQueueWith, queueAdd as mergeQueueAdd, queueSignoff as mergeQueueSignoff, repoMergeRule, briefHasUiReview, queuedText as mergeQueuedText, listText as mergeQueueListText, entryText as mergeEntryText} from "./mergequeue.mjs";
-import {agentYoungMsSet, agentYoungMs, agentsYoungDue, agentsLoad, agentsSave, agentsApply, agentsSelf, agentsAuto, agentsView, agentsRequest, agentsSweep, agentsFinishedPage, agentsArchiveRead, agentsAsk, agentsSeen, agentsStopCheck, agentsStopClose, agentsShown, agentsDirty, agentsDirtyStart, agentsDirtyStop, agentsDirtyRepos, agentsDirtyNeeds, agentsFind, agentsDupHint, agentsSettleChanges, agentsWorktreeCleanup, agentsChangeOwners, agentsReconcile, agentsUnarchive, agentsUnarchiveWanted, psParse, procTrees, jobBusy, agentsReconcileNeeds, agentsJobsCleanup, agentTranscriptEnd, claudeDirs, agentsWrongDetail, agentsWrongClose, agentsPromptNotes, agentsStalls, stallLine, worktreeCommitAt, AGENT_STALL_PROMPT_MS, AGENT_STALL_SILENT_MS, agentsLabelOf, cleanText, agentReportLinks, AGENT_PROMPT_NOTE_MS, PROMPT_WHY, REFUSED_WHY, AGENT_SHIP_STATES, AGENT_FINISHED_STATES, finishTime} from "./agents.mjs";
+import {reportsLoad, reportsSave, reportHandled, reportTriage, reportChange, queueEntryOf, reportVerify, queueSettled, notDoneRow, reportNote, noteRefusal, reportWakeText, selfUpdateLoad, selfUpdateSave, repoOfRemote, SELF_UPDATE_GRACE_MS} from "./reports.mjs";
+import {queueLoad as mergeQueueLoad, prRef, withQueue as mergeQueueWith, queueAdd as mergeQueueAdd, queueSignoff as mergeQueueSignoff, repoMergeRule, briefHasUiReview, queuedText as mergeQueuedText, listText as mergeQueueListText, entryText as mergeEntryText} from "./mergequeue.mjs";
+import {agentYoungMsSet, agentYoungMs, agentsYoungDue, agentsLoad, agentsSave, agentsApply, agentsSelf, agentsAuto, agentsView, agentsRequest, agentsSweep, agentsFinishedPage, agentsArchiveRead, agentsAsk, agentsSeen, agentsStopCheck, agentsStopClose, agentsShown, agentsDirty, agentsDirtyStart, agentsDirtyStop, agentsDirtyRepos, agentsDirtyNeeds, agentsFind, agentsDupHint, agentsSettleChanges, agentsWorktreeCleanup, agentsChangeOwners, agentsReconcile, agentsUnarchive, agentsUnarchiveWanted, psParse, procTrees, jobBusy, agentsReconcileNeeds, agentsJobsCleanup, agentTranscriptEnd, claudeDirs, agentsWrongDetail, agentsWrongClose, agentsPromptNotes, agentsStalls, stallLine, worktreeCommitAt, AGENT_STALL_PROMPT_MS, AGENT_STALL_SILENT_MS, agentsLabelOf, cleanText, agentReportLinks, resultChange, AGENT_PROMPT_NOTE_MS, PROMPT_WHY, REFUSED_WHY, AGENT_SHIP_STATES, AGENT_FINISHED_STATES, finishTime} from "./agents.mjs";
 
 function flag(argv, name, dflt) { const i = argv.indexOf(name); return i >= 0 && argv[i + 1] !== undefined ? argv[i + 1] : dflt; }
 function has(argv, name) { return argv.includes(name); }
@@ -2399,10 +2400,11 @@ const watchers = watcherScheduler({stateFile: WATCHERS_FILE, historyFile: WATCHE
     for (const [tid, k] of r.filed) console.log(`to-do #${tid}: watcher ${id} filed ${k}`);
     for (const [tid, k] of r.ticked) console.log(`to-do #${tid}: watcher ${id} ticked ${k}`);
     const title = tid => (box.todos.find(x => x.id === tid) || {}).title || "";
-    if (id === "merge" && result && Array.isArray(result.lines) && result.lines.length) { // to-do #1042: one line to the main session per merge (or drop)
-      for (const l of result.lines) { terminalAdd(l, null, DEFAULT_APP, null, {kind: "merge"}); console.log("merge queue: " + l); }
-      terminalNotify();
-    }
+    if (id === "merge") reportsAfterQueue().then(taken => { // to-do #1049: waiting reports first; a PR one of them took sends no MERGE QUEUE line (its note or REPORT row says it)
+      const lines = (result && Array.isArray(result.lines) ? result.lines : []).filter(l => ![...taken].some(k => new RegExp("(?:^|\\s)" + k.replace(/[.*+?^${}()|[\]\\/]/g, "\\$&") + "[\\s\"]").test(l)));
+      for (const l of lines) { terminalAdd(l, null, DEFAULT_APP, null, {kind: "merge"}); console.log("merge queue: " + l); } // to-do #1042: one line to the main session per merge (or drop)
+      if (lines.length) terminalNotify();
+    }).catch(err => console.error("reports after the merge queue: " + err.message));
     return {out: r.out, actions: [...r.filed.map(([tid, k]) => ({did: "filed", text: title(tid) || k, todo: tid})), ...r.ticked.map(([tid, k]) => ({did: "ticked", text: title(tid) || k, todo: tid}))]};
   },
   onFailing: (id, label, error) => {
@@ -2923,6 +2925,152 @@ function reportApply(box, a, now = Date.now()) {
     }
   } catch (err) { console.error("report rows: " + err.message); }
   return true;
+}
+// ---- the bridge handles a clean worker report itself (to-do #1049, bridge/reports.mjs): no model reads it, checks the
+// merge, closes rows, files not_done or writes the note; the coordinator is woken (one REPORT row) only when judgment is
+// needed. reportHandle runs after reportApply, for a top-level worker's delivered hand-back.
+const BRIDGE_CODE_DIR = path.dirname(new URL(import.meta.url).pathname);
+// The bridge's own repo ("owner/repo"): a merge there is followed by a self-update. BRIDGE_SELF_REPO: tests.
+const SELF_REPO = process.env.BRIDGE_SELF_REPO != null ? String(process.env.BRIDGE_SELF_REPO).trim() : (() => { try { const r = spawnSync("git", ["-C", BRIDGE_CODE_DIR, "remote", "get-url", "origin"], {encoding: "utf8", timeout: 3000, killSignal: "SIGKILL", stdio: ["ignore", "pipe", "ignore"]}); return repoOfRemote(r.stdout); } catch { return ""; } })();
+// The self-update command: BRIDGE_SELF_UPDATE (a path or a shell line; "off" turns it off), else profile.selfUpdate, else
+// ~/bin/update-bridges.sh when it is there (it pulls, rebuilds live and restarts the bridges), else none.
+const SELF_UPDATE_CMD = (() => {
+  const v = process.env.BRIDGE_SELF_UPDATE != null ? process.env.BRIDGE_SELF_UPDATE : profile.selfUpdate;
+  if (v != null) return /^(?:off|none|no|false|0)?$/i.test(String(v).trim()) ? "" : String(v).trim();
+  const d = path.join(os.homedir(), "bin", "update-bridges.sh");
+  try { fs.accessSync(d, fs.constants.X_OK); return d; } catch { return ""; }
+})();
+// gh, async (the merge queue's MERGE_QUEUE_GH replaces it in tests): {ok, out, err}
+const reportGh = args => new Promise(resolve => {
+  const g = process.env.MERGE_QUEUE_GH || "gh", cmd = /\.m?js$/.test(g) ? [process.execPath, g] : [g];
+  execFile(cmd[0], [...cmd.slice(1), ...args], {encoding: "utf8", maxBuffer: 16 * 1024 * 1024, timeout: 60000}, (err, out, errOut) => resolve({ok: !err, out: out || "", err: ((errOut || "") + (err && !errOut ? err.message : "")).trim()}));
+});
+const reportGit = args => new Promise(resolve => execFile("git", args, {encoding: "utf8", timeout: 20000}, (err, out) => resolve({ok: !err, out: out || ""})));
+const uiReviewer = () => { try { const h = JSON.parse(fs.readFileSync(path.join(STATE_DIR, "hook.json"), "utf8")); if (h && h.uiBrief && typeof h.uiBrief.reviewer === "string" && h.uiBrief.reviewer.trim()) return h.uiBrief.reviewer.trim(); } catch { /* the default */ } return "UI review:"; };
+const reportsWith = fn => { const box = reportsLoad(STATE_DIR); const r = fn(box); reportsSave(STATE_DIR, box); return r; };
+const reportSet = (id, patch) => reportsWith(box => { box.agents[id] = {...(box.agents[id] || {}), ...patch, at: Date.now()}; return box.agents[id]; });
+const reportOwner = app => app && WORKERS.includes(appIdOf(app)) ? appIdOf(app) : DEFAULT_APP;
+function reportWake(snap, why) {
+  const text = reportWakeText(snap.id, snap.label, why);
+  terminalAdd(text, null, reportOwner(snap.app), null, {kind: "report"});
+  terminalNotify();
+  reportSet(snap.id, {state: "woken", why: why.join("; ").slice(0, 600)});
+  console.log("report: " + text);
+}
+async function reportPr(ref) {
+  const v = await reportGh(["pr", "view", String(ref.number), "-R", ref.repo, "--json", "number,url,state,headRefName,commits,mergeCommit"]);
+  if (!v.ok) return null;
+  try { const j = JSON.parse(v.out); return j && typeof j === "object" ? {...j, repo: ref.repo, url: j.url || ref.url} : null; } catch { return null; }
+}
+// The report's own snapshot: what finishing needs once its PR merges, even after its row is archived.
+const reportSnap = a => ({id: a.id, aka: a.aka || "", label: String(a.label || a.id).replace(/\s+/g, " ").trim().slice(0, 80), app: a.app || "", brief: a.brief || "", result: a.result || null, invalid: a.invalid || "", worktree: a.worktree || ""});
+async function reportHandle(a) {
+  if (!reportHandled(a)) return;
+  const snap = reportSnap(a);
+  if (reportsLoad(STATE_DIR).agents[snap.id]) return; // handled once
+  reportSet(snap.id, {state: "checking", label: snap.label, ...(snap.app ? {app: snap.app} : {})});
+  try {
+    const entries = mergeQueueLoad(STATE_DIR).entries;
+    const ch = reportChange(snap, entries);
+    if (ch && ch.why) return reportWake(snap, [ch.why]);
+    const entry = ch ? queueEntryOf(entries, ch.ref) : null;
+    const why = reportTriage(snap, {reviewer: uiReviewer(), entry});
+    if (why.length) return reportWake(snap, why);
+    if (!ch) { // no PR: the commits it names must be on a remote (its worktree's git), else nothing to check
+      const hashes = resultHashes(snap.result);
+      if (hashes.length) {
+        if (!snap.worktree) return reportWake(snap, ["it names commits but no PR, and the bridge knows no worktree to check them in"]);
+        for (const h of hashes) { const r = await reportGit(["-C", snap.worktree, "branch", "-r", "--contains", h]); if (!r.ok || !r.out.trim()) return reportWake(snap, [`its commit ${h} is on no remote branch`]); }
+      }
+      return reportFinish(snap, {});
+    }
+    const pr = await reportPr(ch.ref);
+    const v = reportVerify(snap.result, pr, entry);
+    if (v.state === "wake") return reportWake(snap, [v.why]);
+    if (v.state === "wait") { reportSet(snap.id, {state: "wait", key: ch.ref.key, snap}); console.log(`report: agent ${snap.id} waits for the merge queue (${ch.ref.key})`); return; }
+    return reportFinish(snap, {ref: ch.ref, pr, sha: v.sha});
+  } catch (err) { console.error(`report: agent ${snap.id}: ${err.message}`); reportWake(snap, ["the bridge could not check it: " + String(err.message).slice(0, 160)]); }
+}
+// After the merge queue's pass: each waiting report whose PR settled is finished or wakes the coordinator. Answers the
+// PR keys it took (their MERGE QUEUE lines are not sent: the note or the REPORT row says it).
+async function reportsAfterQueue() {
+  const waits = Object.entries(reportsLoad(STATE_DIR).agents).filter(([, r]) => r && r.state === "wait" && r.snap && r.key);
+  if (!waits.length) return new Set();
+  const entries = mergeQueueLoad(STATE_DIR).entries, taken = new Set();
+  for (const [, r] of waits) {
+    const e = entries.find(x => x.key === r.key) || null;
+    const s = queueSettled(e);
+    if (!s) continue;
+    taken.add(r.key);
+    reportSet(r.snap.id, {state: "checking"});
+    if (s.state === "wake") { reportWake(r.snap, [s.why]); continue; }
+    const ref = prRef(r.key), pr = await reportPr(ref);
+    const v = reportVerify(r.snap.result, pr, e);
+    if (v.state !== "merged") { reportWake(r.snap, [v.why || "its PR is not merged after the merge queue said so"]); continue; }
+    await reportFinish(r.snap, {ref, pr, sha: v.sha});
+  }
+  return taken;
+}
+// A clean, verified report: the not_done row, the note (checked by the proof rule), the to-do settle, then the
+// self-update after a merge to the bridge's own repo: started detached, after everything above is written.
+async function reportFinish(snap, {ref = null, pr = null, sha = ""}) {
+  let todo = null;
+  const nd = notDoneRow(snap);
+  if (nd) {
+    try { const tbox = todosLoad(TODOS_FILE); if (todosReadable(TODOS_FILE)) { const o = {posted: true}; const abox = agentsLoad(AGENTS_FILE), find = id => agentsFind(abox, id); if (!find(snap.id)) delete nd.from; const t = todosAdd(tbox, nd, Date.now(), find, () => null, o); todosSave(TODOS_FILE, tbox); todo = t.id; console.log(`to-do #${t.id} [for-claude]: not_done of agent ${snap.id}`); } }
+    catch (err) { return reportWake(snap, ["its not_done could not be filed: " + err.message]); }
+  }
+  const self = !!(ref && SELF_REPO && ref.repo.toLowerCase() === SELF_REPO.toLowerCase() && sha && SELF_UPDATE_CMD);
+  const text = reportNote(snap, {url: ref ? ref.url : "", todo, selfUpdate: self});
+  const no = noteRefusal(text);
+  if (no) return reportWake(snap, ["the bridge's note for it was refused: " + no.slice(0, 160)]);
+  if (ref) { // the Changes row, if tracked, says merged at once: its started to-do rows close in the settle below
+    try { const cb = changesLoad(CHANGES_FILE); const c = cb && resultChange(ref.url, cb.changes); if (c && c.state !== "merged") { changesUpsertMany(cb, [{id: c.id, state: "merged"}]); changesSave(CHANGES_FILE, cb); changesHintSet(cb); } } catch (err) { console.error("report: change state: " + err.message); }
+  }
+  const note = inboxAdd(text, "bridge", reportOwner(snap.app));
+  reportSet(snap.id, {state: "done", note: note.id, ...(todo ? {todo} : {}), ...(ref ? {key: ref.key} : {}), snap: undefined});
+  console.log(`report: agent ${snap.id} handled by the bridge (note #${note.id}${todo ? ", to-do #" + todo : ""})`);
+  try { todosSettled(null); } catch (err) { console.error("to-do settle: " + err.message); }
+  if (self) selfUpdateStart({sha, repo: ref.repo, key: ref.key, agent: snap.id});
+}
+// The detached self-update: its own process group (setsid), so launchctl kickstart -k, which ends this bridge's whole
+// group, does not end it; output to <state>/self-update.log. The pending record is written first: the next bridge reads it.
+function selfUpdateStart(p) {
+  if (RUN_COMMIT && RUN_COMMIT.startsWith(p.sha)) { console.log(`self-update: already runs ${p.sha.slice(0, 12)}`); return; }
+  selfUpdateSave(STATE_DIR, {...selfUpdateLoad(STATE_DIR), pending: {...p, at: Date.now(), from: RUN_COMMIT}});
+  try {
+    const log = fs.openSync(path.join(STATE_DIR, "self-update.log"), "a");
+    const child = spawn("/bin/sh", ["-c", SELF_UPDATE_CMD], {detached: true, stdio: ["ignore", log, log], env: {...process.env, ROUNDHOUSE_BRIDGE_PID: String(process.pid), ROUNDHOUSE_SELF_UPDATE_SHA: p.sha}});
+    child.on("error", err => console.error("self-update: " + err.message));
+    child.unref(); fs.closeSync(log);
+    console.log(`self-update: started for ${p.key} (${p.sha.slice(0, 12)}): ${SELF_UPDATE_CMD}`);
+  } catch (err) { console.error("self-update: " + err.message); }
+  selfUpdateTimer();
+}
+// At start (and SELF_UPDATE_GRACE_MS after a start): does this bridge run the pending merge commit? Yes: logged, cleared.
+// No restart onto it within the grace: one REPORT row with the log's tail.
+let selfUpdateTimerOn = null;
+function selfUpdateTimer() {
+  const p = selfUpdateLoad(STATE_DIR).pending;
+  if (!p || selfUpdateTimerOn) return;
+  selfUpdateTimerOn = setTimeout(() => { selfUpdateTimerOn = null; selfUpdateCheck(true); }, Math.max(1000, SELF_UPDATE_GRACE_MS - (Date.now() - (+p.at || 0)))); selfUpdateTimerOn.unref();
+}
+function selfUpdateCheck(late = false) {
+  const j = selfUpdateLoad(STATE_DIR), p = j.pending;
+  if (!p || !p.sha) return;
+  const r = RUN_COMMIT ? spawnSync("git", ["-C", BRIDGE_CODE_DIR, "merge-base", "--is-ancestor", p.sha, RUN_COMMIT], {timeout: 5000, stdio: "ignore"}) : {status: 1};
+  if (r.status === 0) {
+    delete j.pending; j.last = {ok: true, sha: p.sha, runs: RUN_COMMIT, key: p.key, at: Date.now()}; selfUpdateSave(STATE_DIR, j);
+    console.log(`self-update: runs ${RUN_COMMIT.slice(0, 12)} (has ${p.key}, ${p.sha.slice(0, 12)})`);
+    return;
+  }
+  if (!late && Date.now() - (+p.at || 0) < SELF_UPDATE_GRACE_MS) { console.log(`self-update: runs ${String(RUN_COMMIT).slice(0, 12)}, not yet ${p.sha.slice(0, 12)}: checked again later`); selfUpdateTimer(); return; }
+  let tail = ""; try { tail = fs.readFileSync(path.join(STATE_DIR, "self-update.log"), "utf8").split("\n").filter(Boolean).slice(-3).join(" | ").slice(-300); } catch { /* none */ }
+  delete j.pending; j.last = {ok: false, sha: p.sha, runs: RUN_COMMIT, key: p.key, at: Date.now()}; selfUpdateSave(STATE_DIR, j);
+  const why = `the bridge still runs ${String(RUN_COMMIT).slice(0, 12) || "unknown code"}, not ${p.key} (${p.sha.slice(0, 12)}), ${Math.round(SELF_UPDATE_GRACE_MS / 60000)} minutes after its self-update${tail ? "; log: " + tail : ""}`;
+  terminalAdd(reportWakeText(p.agent || "?", "bridge self-update", [why]), null, DEFAULT_APP, null, {kind: "report"});
+  terminalNotify();
+  console.log("self-update: " + why);
 }
 // An agent row's change (#2001): each row with none takes its one candidate from changes.json (agentsSettleChanges: the
 // change that names the agent, else the one whose source is its branch), and a Changes row that names no agent takes the
@@ -4710,6 +4858,7 @@ const server = http.createServer(async (req, res) => {
     if (r.changed || swept || linked || reported || due.length) saveAgents(box);
     if (r.agent && r.agent.todoIds && (b.event === "start" || b.event === "launched")) todosStartFor(r.agent, now); // the brief's "To-do: #n" (item 1)
     if (r.reported) { try { todosSettled(null); } catch (err) { console.error("to-do settle: " + err.message); } } // started rows end on the report
+    if (reported && b.event === "handback" && r.agent) reportHandle(r.agent).catch(err => console.error("report: " + err.message)); // to-do #1049: a clean report is handled here, with no model
     promptNotes(due); // after the save: a note is never sent twice
     if (r.changed && r.agent && b.event === "refused" && r.agent.refused) refusedNote(r.agent); // one note per refusal (the hook sends one per denial)
     json(res, 200, {last: box.last, changed: !!r.changed});
@@ -5453,6 +5602,7 @@ if (PEER_HEADER) console.error(`WARNING: BRIDGE_TESTS_PEER_HEADER=${PEER_HEADER}
 server.listen(PORT, HOST, async () => {
   await addonsReady;
   todosStartupSweep();
+  try { selfUpdateCheck(); } catch (err) { console.error("self-update check: " + err.message); } // to-do #1049: does this bridge run the merge it updated itself for?
   const {models} = await listModels();
   console.log(`${profile.label || "roundhouse"}: http://${HOST}:${PORT}` + (TOKEN ? (TOKEN_SCOPE === "remote" ? " (token required from other machines)" : " (token required)") : "") +
     `\n  web pages:   ${WEB === "open" ? "allowed (any origin)" : "refused" + (WEB_NOTE ? " (did not understand --web/BRIDGE_WEB " + WEB_NOTE.slice(0, 40) + ")" : "")}` +

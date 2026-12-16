@@ -1,0 +1,214 @@
+// tests/bridge-reports.test.mjs — the bridge handles a clean worker report itself (to-do #1049, bridge/reports.mjs): a
+// clean report gives one chat note built from its proof and a For Claude row for not_done, with 0 coordinator wakes; a
+// status other than done, a question, an unsigned UI review, a handoff for the user, a failed or mismatched merge or check,
+// and a report with no proof each wake it once (one REPORT row). Last: real throwaway bridges with a fake gh, and the
+// self-update after a merge to the bridge's own repo, which kills the bridge's whole process group as launchd would.
+import test from "node:test";
+import assert from "node:assert/strict";
+import {spawnSync} from "node:child_process";
+import http from "node:http";
+import {writeFileSync, readFileSync, symlinkSync, existsSync, chmodSync} from "node:fs";
+import path from "node:path";
+import {fileURLToPath} from "node:url";
+import {reportTriage, reportVerify, reportChange, reportNote, notDoneRow, queueSettled, nothingLeft, repoOfRemote, reportHandled} from "../bridge/reports.mjs";
+import {proofRefusal} from "../bridge/proof-note.mjs";
+import {formatRows, wakes} from "../tools/ear-core.mjs";
+import {startBridgeProc, RUN_BRIDGE_PROFILE} from "./helpers/bridge-proc.mjs";
+import {tempDir} from "./helpers/temp.mjs";
+
+const HERE = path.dirname(fileURLToPath(import.meta.url)), TOOLS = path.join(HERE, "..", "tools"), ROOT = path.join(HERE, "..");
+const URL1 = "https://github.com/o/r/pull/1";
+const clean = (over = {}) => ({status: "done", proof: "bridge-reports.test.mjs 9 of 9 pass", summary: "the bridge closes clean reports", commits: ["c1aaaaa r"], branch: "r:b1", change: URL1, not_done: "the docs page is not updated", ...over});
+const row = (over = {}) => ({id: "w1", label: "Bridge handles reports", brief: "Steps:\n1. build", result: clean(), ...over});
+const pr = (over = {}) => ({url: URL1, repo: "o/r", state: "MERGED", headRefName: "b1", commits: [{oid: "c1aaaaa0000"}], mergeCommit: {oid: "m1"}, ...over});
+
+test("triage: a clean report needs no one; each judgment case is named", () => {
+  assert.deepEqual(reportTriage(row()), []);
+  assert.match(reportTriage(row({result: clean({status: "blocked"})})).join(), /status blocked/);
+  assert.match(reportTriage(row({result: clean({question: "Which name?"})})).join(), /asks a question/);
+  assert.match(reportTriage(row({result: clean({handoff: [{who: "Dana", what: "re-review"}]})})).join(), /handoff for a person/);
+  assert.match(reportTriage(row({result: clean({handoff: [{who: "the user", what: "install it"}]})})).join(), /handoff for the user/);
+  assert.deepEqual(reportTriage(row({result: clean({handoff: [{who: "coordinator", what: "start the next one"}]})})), [], "work for the AI is a For Claude row, no wake");
+  assert.match(reportTriage(row({result: clean({proof: ""})})).join(), /no proof/);
+  assert.match(reportTriage(row({result: null})).join(), /no JSON result block/);
+  assert.match(reportTriage(row({brief: "Story: o/r#3\nSteps:\n1. x"})).join(), /Story job/);
+  const ui = row({brief: "Steps...\nUI review: a fresh reviewer walks it"});
+  assert.match(reportTriage(ui).join(), /reviewer has not signed off/);
+  assert.deepEqual(reportTriage(ui, {entry: {signoff: {ok: true}}}), []);
+  assert.match(reportTriage(ui, {entry: {signoff: {ok: false}}}).join(), /not signed off/);
+});
+
+test("verify: merged with its commits and branch; queued waits; mismatches, closed, red and unqueued wake", () => {
+  assert.deepEqual(reportVerify(clean(), pr(), null), {state: "merged", sha: "m1"});
+  assert.deepEqual(reportVerify(clean(), pr({state: "OPEN"}), {status: "queued", state: "waiting"}), {state: "wait"});
+  assert.match(reportVerify(clean(), pr({state: "OPEN"}), null).why, /open and not in the merge queue/);
+  assert.match(reportVerify(clean(), pr({state: "OPEN"}), {status: "queued", state: "red", url: URL1, why: "test"}).why, /check failed/);
+  assert.match(reportVerify(clean(), pr({state: "CLOSED"}), null).why, /closed without a merge/);
+  assert.match(reportVerify(clean({commits: ["deadbee r"]}), pr(), null).why, /deadbee is not on/);
+  assert.deepEqual(reportVerify(clean({commits: ["c1aaaaa r", "beefbee other-repo"]}), pr(), null).state, "merged", "another repo's commit is not this PR's");
+  assert.match(reportVerify(clean({branch: "r:other"}), pr(), null).why, /branch other/);
+  assert.equal(queueSettled({status: "merged"}).state, "merged");
+  assert.equal(queueSettled({status: "queued", state: "waiting"}), null);
+  assert.match(queueSettled({status: "queued", state: "conflict", url: URL1}).why, /conflicts/);
+  assert.deepEqual(reportChange(row({result: clean({change: ""})}), [{key: "o/r#4", url: "https://github.com/o/r/pull/4", agent: "w1"}]).ref.key, "o/r#4", "queued with --agent: found without change");
+  assert.match(reportChange(row({result: clean({change: "shop!41"})})).why, /not a GitHub pull request/);
+  assert.equal(reportChange(row({result: clean({change: ""})}), []), null);
+});
+
+test("the note: built from the report's proof, passes the proof rule, names the not_done row", () => {
+  const n = reportNote(row(), {url: URL1, todo: 12});
+  assert.equal(proofRefusal(n), "");
+  assert.match(n, /\*\*Proved by:\*\* bridge-reports\.test\.mjs 9 of 9 pass; https:\/\/github\.com\/o\/r\/pull\/1 merged/);
+  assert.match(n, /\*\*Not done:\*\* the docs page is not updated \(to-do #12\)/);
+  assert.match(notDoneRow(row()).title, /^Left from Bridge handles reports: the docs page/);
+  for (const s of ["", "none", "Nothing.", "n/a", "-"]) { assert.ok(nothingLeft(s), s); assert.equal(notDoneRow(row({result: clean({not_done: s})})), null); }
+  assert.equal(repoOfRemote("git@github.com:joshcough/roundhouse.git"), "joshcough/roundhouse");
+  assert.equal(repoOfRemote("https://github.com/o/r"), "o/r");
+  assert.equal(reportHandled({id: "x"}), true); assert.equal(reportHandled({id: "x", parent: "w"}), false, "a helper's report goes to its worker");
+});
+
+test("the watcher: a REPORT row is a wake and says what to decide", () => {
+  const m = {id: 4, app: "chat", kind: "report", text: 'agent w1 "X": status blocked. Read its report and decide.'};
+  assert.ok(wakes(m));
+  assert.match(formatRows([m])[0], /^REPORT #4 \[chat\] \(the bridge's, not from the user\): agent w1 "X": status blocked/);
+});
+
+// ---- real throwaway bridges with a fake gh
+const FAKE_GH = `import fs from "node:fs";
+const f = process.env.FAKE_GH_FILE, prs = JSON.parse(fs.readFileSync(f, "utf8")), a = process.argv.slice(2);
+fs.appendFileSync(f + ".calls", a.join(" ") + "\\n");
+const key = a[a.indexOf("-R") + 1] + "#" + a[2], p = prs[key];
+const out = (s, code = 0) => { process.stdout.write(s); process.exit(code); }, err = s => { process.stderr.write(s); process.exit(1); };
+if (a[0] === "pr" && a[1] === "view") p ? out(JSON.stringify(p.view)) : err("no pull requests found");
+if (a[0] === "pr" && a[1] === "checks") out(JSON.stringify(p.checks));
+if (a[0] === "run" && a[1] === "view") out("x\\nFAIL 1");
+if (a[0] === "pr" && a[1] === "merge") { p.view.state = "MERGED"; p.view.mergeCommit = {oid: "m" + a[2]}; fs.writeFileSync(f, JSON.stringify(prs)); out(""); }
+err("unknown");
+`;
+const GREEN = [{name: "test", bucket: "pass", link: ""}];
+const RED = [{name: "test", bucket: "fail", link: "https://github.com/o/r/actions/runs/11/job/22"}];
+function raw(port, method, p, headers = {}, body) {
+  return new Promise((resolve, reject) => {
+    const data = body == null ? null : JSON.stringify(body);
+    const req = http.request({host: "127.0.0.1", port, path: p, method, headers: {...(data ? {"content-type": "application/json"} : {}), ...headers}}, res => {
+      let text = ""; res.on("data", d => { text += d; }); res.on("end", () => { let json = null; try { json = JSON.parse(text); } catch { /* not JSON */ } resolve({status: res.statusCode, json, text}); });
+    });
+    req.on("error", reject); if (data) req.write(data); req.end();
+  });
+}
+const until = async (what, fn, ms = 15000) => { const end = Date.now() + ms; for (;;) { const v = await fn(); if (v) return v; if (Date.now() > end) throw new Error("timed out: " + (typeof what === "function" ? what() : what)); await new Promise(r => setTimeout(r, 100)); } };
+const view = (n, over = {}) => ({number: n, url: `https://github.com/o/r/pull/${n}`, title: "Change " + n, state: "OPEN", isDraft: false, labels: [], headRefName: "b" + n, headRefOid: "h" + n, mergeable: "MERGEABLE", commits: [{oid: `c${n}aaaa0000`}], ...over});
+
+async function bridge(t, {dir, tools, prs, env = {}}) {
+  const ghFile = path.join(tools, "prs.json"), ghScript = path.join(tools, "fake-gh.mjs");
+  if (!existsSync(ghScript)) { writeFileSync(ghScript, FAKE_GH); symlinkSync(path.join(TOOLS, "merge-queue.mjs"), path.join(tools, "merge-queue.mjs")); }
+  if (prs) writeFileSync(ghFile, JSON.stringify(prs));
+  const e = {BRIDGE_UPSTREAMS: "none=http://127.0.0.1:9", NR_TEST_PROFILE: "{}", BRIDGE_WATCHERS_TOOLS: tools + "/", BRIDGE_WATCHERS_TICK_MS: "200", BRIDGE_WATCHERS_GH: path.join(tools, "no-such-gh"), MERGE_QUEUE_GH: ghScript, FAKE_GH_FILE: ghFile, BRIDGE_SELF_REPO: "o/self", BRIDGE_SELF_UPDATE: "off", ...env};
+  const B = await startBridgeProc(t, {script: RUN_BRIDGE_PROFILE, args: ["--jobs-dir", path.join(dir, "jobs"), "--no-claude"], env: e});
+  const st = path.join(dir, "jobs", "state");
+  const cli = (...a) => spawnSync(process.execPath, [path.join(TOOLS, "bridge.mjs"), "--port", String(B.port), ...a], {encoding: "utf8", env: {...process.env, ...e}});
+  const ev = async body => { const r = await raw(B.port, "POST", "/v1/agents/auto", {}, body); assert.equal(r.status, 200, r.text); };
+  // a worker as the hook reports it: the spawn (its brief), the background launch, its start, its delivered hand-back
+  const worker = async (id, result, brief = "Steps:\n1. build\nTick: node /x/bridge.mjs --agent-step --self <n>") => {
+    await ev({event: "spawn", session: "s1", toolUseId: "tu_" + id, description: "Job " + id, agentType: "general-purpose", prompt: brief});
+    await ev({event: "launched", agentId: id, toolUseId: "tu_" + id, status: "async_launched"});
+    await ev({event: "start", session: "s1", agentId: id, agentType: "general-purpose"});
+    await ev({event: "handback", agentId: id, phase: "post", text: "report\n" + JSON.stringify(result), result});
+  };
+  const read = f => { try { return JSON.parse(readFileSync(path.join(st, f), "utf8")); } catch { return null; } };
+  const handled = id => ((read("reports.json") || {agents: {}}).agents || {})[id];
+  const settled = id => until(() => id + " handled\n" + B.out(), () => { const h = handled(id); return h && h.state !== "checking" ? h : null; });
+  const terms = () => ((read("terminal.json") || {}).msgs || []);
+  const notes = () => ((read("inbox.json") || {}).notes || []).filter(n => n.from === "bridge");
+  const page = await raw(B.port, "GET", "/board/");
+  const key = (/name="board-key" content="([^"]*)"/.exec(page.text) || [])[1];
+  const mergeState = () => ((read("watchers-state.json") || {watchers: {}}).watchers || {}).merge || {};
+  const runMerge = async () => { const at0 = mergeState().at || 0; const r = await raw(B.port, "POST", "/v1/watchers/merge/run", {"x-board-key": key, "sec-fetch-site": "same-origin"}, {}); assert.equal(r.status, 200, r.text); return until(() => "merge pass\n" + B.out(), () => { const w = mergeState(); return w.at > at0 && !w.pid ? w : null; }); };
+  const todos = async () => (await raw(B.port, "GET", "/v1/todos?all=1")).json.todos || [];
+  return {B, st, cli, worker, handled, settled, terms, notes, runMerge, todos, ghFile};
+}
+const wakeRows = (terms, id) => terms.filter(m => m.kind === "report" && m.text.includes(`agent ${id} `));
+
+test("bridge: a clean report is handled with 0 wakes (one note, the not_done row); each judgment case wakes the coordinator once", async t => {
+  const dir = tempDir(t, "rh-rpb-"), tools = tempDir(t, "rh-rpt-");
+  const prs = {"o/r#1": {view: view(1), checks: GREEN}, "o/r#2": {view: view(2, {state: "MERGED", mergeCommit: {oid: "m2"}})},
+    "o/r#3": {view: view(3), checks: GREEN}, "o/r#4": {view: view(4, {state: "MERGED", mergeCommit: {oid: "m4"}})}, "o/r#5": {view: view(5), checks: RED},
+    "o/r#6": {view: view(6, {state: "CLOSED"})}, "o/r#7": {view: view(7)}};
+  const b = await bridge(t, {dir, tools, prs});
+  const ok = (n, over = {}) => ({status: "done", proof: `suite ${n}: 12 of 12 pass`, summary: "change " + n, commits: [`c${n}aaaa r`], branch: "r:b" + n, change: `https://github.com/o/r/pull/${n}`, not_done: "", ...over});
+
+  // clean, queued: waits for the merge queue with no wake and no note, then one note and the not_done row
+  assert.equal(b.cli("--merge-queue", "https://github.com/o/r/pull/1", "--agent", "wclean").status, 0);
+  await b.worker("wclean", ok(1, {not_done: "the docs page is not updated"}));
+  assert.equal((await b.settled("wclean")).state, "wait");
+  assert.equal(b.notes().length, 0);
+  await b.runMerge();
+  const h = await until(() => "wclean done\n" + b.B.out(), () => b.handled("wclean").state === "done" && b.handled("wclean"));
+  const [note] = b.notes();
+  assert.ok(note, b.B.out()); assert.equal(b.notes().length, 1);
+  assert.equal(proofRefusal(note.text), "");
+  assert.match(note.text, /\*\*Proved by:\*\* suite 1: 12 of 12 pass; https:\/\/github\.com\/o\/r\/pull\/1 merged/);
+  const left = (await b.todos()).find(x => /^Left from Job wclean: the docs page/.test(x.title));
+  assert.ok(left && left.kind === "for-claude" && !left.done, (await b.todos()).map(x => x.title).join("\n"));
+  assert.match(note.text, new RegExp(`to-do #${left.id}`)); assert.equal(h.todo, left.id);
+  // already merged: handled at once
+  await b.worker("wmerged", ok(2));
+  assert.equal((await b.settled("wmerged")).state, "done");
+  assert.equal(b.notes().length, 2);
+  assert.equal(b.terms().filter(wakes).length, 0, "0 wakes for clean reports: " + JSON.stringify(b.terms()));
+  assert.equal(b.terms().filter(m => m.kind === "report" || m.kind === "merge").length, 0, "no REPORT row, no MERGE QUEUE line: " + JSON.stringify(b.terms()));
+
+  // each judgment case: one REPORT row, no note
+  const cases = [
+    ["wblocked", ok(2, {status: "blocked"}), /status blocked/],
+    ["wquestion", ok(2, {status: "needs-decision", question: "Which name?", default: "the short one"}), /asks a question/],
+    ["whandoff", ok(2, {handoff: [{who: "Dana", what: "re-review the copy"}]}), /handoff for a person/],
+    ["wnoproof", ok(2, {proof: ""}), /no proof/],
+    ["wmismatch", ok(4, {commits: ["deadbee r"]}), /deadbee is not on/],
+    ["wclosed", ok(6), /closed without a merge/],
+    ["wunqueued", ok(7), /open and not in the merge queue/],
+  ];
+  for (const [id, res, why] of cases) {
+    await b.worker(id, res);
+    assert.equal((await b.settled(id)).state, "woken", id);
+    const w = wakeRows(b.terms(), id);
+    assert.equal(w.length, 1, id + ": " + JSON.stringify(b.terms())); assert.match(w[0].text, why, id);
+  }
+  // an unsigned UI job, and a queued PR whose check goes red
+  assert.equal(b.cli("--merge-queue", "o/r#3", "--agent", "wui").status, 0);
+  await b.worker("wui", ok(3), "Steps:\n1. build\nUI review: a fresh reviewer walks it\nTick: node /x/bridge.mjs --agent-step --self <n>");
+  assert.equal((await b.settled("wui")).state, "woken");
+  assert.match(wakeRows(b.terms(), "wui")[0].text, /reviewer has not signed off/);
+  assert.equal(b.cli("--merge-queue", "o/r#5", "--agent", "wred").status, 0);
+  await b.worker("wred", ok(5));
+  assert.equal((await b.settled("wred")).state, "wait");
+  await b.runMerge();
+  await until(() => "wred woken\n" + b.B.out(), () => b.handled("wred").state === "woken");
+  assert.match(wakeRows(b.terms(), "wred")[0].text, /check failed on https:\/\/github\.com\/o\/r\/pull\/5/);
+  assert.equal(b.notes().length, 2, "no note for any judgment case");
+  assert.equal(b.terms().filter(m => m.kind === "report").length, cases.length + 2, "one wake each");
+});
+
+test("bridge: after a merge to its own repo the bridge updates itself detached, after the note; a launchd-style group kill does not stop the update; the next bridge checks it runs the merge", async t => {
+  const dir = tempDir(t, "rh-rps-"), tools = tempDir(t, "rh-rpu-");
+  const head = spawnSync("git", ["-C", ROOT, "rev-parse", "HEAD~1"], {encoding: "utf8"}).stdout.trim(); // merged and an ancestor of what the bridge runs, but not its HEAD (that is "already runs")
+  const marker = path.join(tools, "updated"), script = path.join(tools, "update.sh");
+  // kills the bridge's whole process group (what launchctl kickstart -k does to a job), then writes the marker: the
+  // marker exists only if this script outlived the bridge it was started by
+  writeFileSync(script, `#!/bin/sh\nsleep 0.3\nkill -9 -- -"$ROUNDHOUSE_BRIDGE_PID"\nsleep 1\necho "$ROUNDHOUSE_SELF_UPDATE_SHA" > "${marker}"\n`); chmodSync(script, 0o755);
+  const prs = {"o/self#9": {view: {...view(9), url: "https://github.com/o/self/pull/9", state: "MERGED", mergeCommit: {oid: head}, commits: [{oid: "c9aaaa0000"}]}}};
+  const b = await bridge(t, {dir, tools, prs, env: {BRIDGE_SELF_UPDATE: script}});
+  await b.worker("wself", {status: "done", proof: "the suite: 40 of 40 pass", commits: ["c9aaaa self"], change: "https://github.com/o/self/pull/9"});
+  await until(() => "the update ran\n" + b.B.out(), () => existsSync(marker), 20000);
+  assert.equal(readFileSync(marker, "utf8").trim(), head);
+  assert.ok(b.B.child.exitCode !== null || b.B.child.signalCode !== null || await until("bridge gone", () => { try { process.kill(b.B.child.pid, 0); return false; } catch { return true; } }), "the group kill took the bridge");
+  const inbox = JSON.parse(readFileSync(path.join(b.st, "inbox.json"), "utf8")).notes.filter(n => n.from === "bridge");
+  assert.equal(inbox.length, 1, "the note was written before the restart"); assert.match(inbox[0].text, /Bridge:\*\* updating itself/);
+  assert.equal(JSON.parse(readFileSync(path.join(b.st, "self-update.json"), "utf8")).pending.sha, head);
+  // the next bridge on the same state: runs the merge commit, says so in its log, and clears the pending update
+  const b2 = await bridge(t, {dir, tools, env: {BRIDGE_SELF_UPDATE: script}});
+  await until(() => "checked\n" + b2.B.out(), () => /self-update: runs [0-9a-f]{12}/.test(b2.B.out()));
+  const su = JSON.parse(readFileSync(path.join(b.st, "self-update.json"), "utf8"));
+  assert.equal(su.pending, undefined); assert.equal(su.last.ok, true); assert.equal(su.last.sha, head);
+  assert.equal(b2.terms().filter(m => m.kind === "report").length, 0);
+});

@@ -49,6 +49,7 @@ import {fileURLToPath} from "node:url";
 import {acquireLock} from "./file-lock.mjs";
 import {resolveBridge} from "./bridge-target.mjs";
 import * as F from "./stories-format.mjs";
+import {readLimit, noteLimit, limitText, isRateLimited} from "./github-limit.mjs";
 
 const {StoryError, parseRef, refText, refKey, oneLine} = F;
 class UsageError extends Error {}
@@ -114,15 +115,21 @@ export function parseArgs(argv) {
 // "node /path/fake.mjs" → its words (quotes group; no shell ever sees it)
 const words = s => [...String(s).matchAll(/"([^"]*)"|'([^']*)'|(\S+)/g)].map(m => m[1] ?? m[2] ?? m[3]);
 
-export function makeGh(command) {
+// limitDir: the bridge's state folder, where tools/github-limit.mjs keeps GitHub's limit: while it holds no call is made
+// (each answers "GitHub is limiting us until HH:MM"), and a rate-limit answer writes it down for every GitHub caller.
+export function makeGh(command, {limitDir = null} = {}) {
   const argv0 = command ? words(command) : ["gh"];
   if (!argv0.length) throw new UsageError("--gh needs a command");
+  const limited = until => Object.assign(new GhError(limitText(until)), {limitUntil: until});
   return (args, input) => {
+    const held = readLimit(limitDir);
+    if (held) throw limited(held.until);
     const r = spawnSync(argv0[0], [...argv0.slice(1), ...args], {encoding: "utf8", input: input == null ? undefined : input, timeout: 60000, maxBuffer: 64 * 1024 * 1024});
     if (r.error) throw new GhError(r.error.code === "ENOENT" ? "gh (the GitHub CLI) is not installed or not on PATH" : "cannot run gh: " + r.error.message);
     if (r.status !== 0) {
       let msg = String(r.stderr || "").trim();
       try { const j = JSON.parse(r.stdout); if (j && j.message) msg = j.message + (msg ? " (" + msg.split("\n")[0] + ")" : ""); } catch { /* not JSON */ }
+      if (isRateLimited(msg) || isRateLimited(r.stdout)) throw limited(noteLimit(limitDir, msg || r.stdout, {gh: argv0}).until);
       const e = new GhError(oneLine(msg || "gh exit " + r.status, 300));
       e.stdout = r.stdout || "";
       throw e;
@@ -269,7 +276,7 @@ export function readConfig(o) {
   if (!Number.isInteger(doneDays) || doneDays < 1 || doneDays > 90) fail("doneDays is 1 to 90");
   const lockWaitMs = o["--lock-wait"] != null ? +o["--lock-wait"] * 1000 : 60000;
   if (!(lockWaitMs >= 0 && lockWaitMs <= 600000)) fail("--lock-wait is 0 to 600 seconds");
-  return {repos, order, doneDays, lockWaitMs, lockFile: path.join(state || path.join(os.tmpdir(), "roundhouse-stories"), "stories.lock")};
+  return {repos, order, doneDays, lockWaitMs, lockFile: path.join(state || path.join(os.tmpdir(), "roundhouse-stories"), "stories.lock"), stateDir: state};
 }
 const NO_CONFIG = 'no story repos are configured: give --repos <owner/repo,...> and --order <owner/repo>, or write {"repos": [...], "order": "owner/repo"} to stories-config.json in the bridge\'s state folder';
 
@@ -491,7 +498,7 @@ function prRef(text) {
 export function run(argv, io = {out: s => process.stdout.write(s + "\n"), err: s => process.stderr.write(s + "\n")}) {
   const {cmd, args, o} = parseArgs(argv);
   if (cmd === "help") { io.out(usage()); return 0; }
-  const cfg = readConfig(o), H = hub(makeGh(o["--gh"]));
+  const cfg = readConfig(o), H = hub(makeGh(o["--gh"], {limitDir: cfg.stateDir}));
   const warn = m => io.err("stories: " + m), json = x => io.out(JSON.stringify(x, null, 1));
   const defaultRepo = o["--repo"] || (cfg.repos.length === 1 ? cfg.repos[0] : "");
   const ref = text => parseRef(text, defaultRepo) || fail(`not a story reference: ${text} (owner/repo#12, an issue's URL, or #12 with --repo)`);

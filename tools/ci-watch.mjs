@@ -36,7 +36,8 @@
 //      A run whose jobs gh could not list is not decided in that pass (never filed on a guess), and a red key from an
 //      older version is asked about once more: when its run turns out refused, its row ticks.
 // A repo whose gh call fails keeps its state and is skipped for 5, 10, 20 ... up to 120 minutes. GitHub's rate limit
-// stops the whole pass: "GitHub rate limit; next try at <time>", and no call until then.
+// stops the whole pass: "GitHub is limiting us until <time>" (the limit's own reset, tools/github-limit.mjs, kept in
+// <state>/github-limit.json for every GitHub caller), and no call until then; run by the bridge it is a wait, not a failure.
 // Exit 0 when every repo was read and the bridge took the rows, 1 otherwise (the last stderr line is the Watchers line's
 // error). Run by the bridge (WATCHER_BY_BRIDGE=1) the bridge records the pass; run by hand or an old launch agent it
 // sends a --service-beat, and steps aside when the bridge runs this watcher itself. Nothing runs through a shell; gh's
@@ -49,6 +50,7 @@ import {fileURLToPath} from "node:url";
 import {resolveBridge} from "./bridge-target.mjs";
 import {registryFile, registeredRepos, readRecords} from "./live.mjs";
 import {serviceBeat} from "./service-beat.mjs";
+import {readLimit, noteLimit, limitText, waitLine, RATE_RX} from "./github-limit.mjs";
 import {watcherConfigCheck, watchersConfigLoad, watcherSummaryLine} from "../bridge/watchers.mjs";
 
 const HERE = path.dirname(fileURLToPath(import.meta.url));
@@ -57,13 +59,13 @@ export const PUSHED_RECENT_MS = 24 * 3600 * 1000;
 export const SWEEP_MS = 60 * 60 * 1000;
 export const BRANCH_CHECK_MS = 60 * 60 * 1000;
 export const BACKOFF_MS = 5 * 60 * 1000, BACKOFF_MAX_MS = 120 * 60 * 1000;
-export const RATE_WAIT_MS = 15 * 60 * 1000;
+export const RATE_WAIT_MS = 15 * 60 * 1000; // no answer from GitHub about when the limit ends (tools/github-limit.mjs UNKNOWN_WAIT_MS)
 export const SEEN_KEEP_MS = 30 * 24 * 3600 * 1000;
 export const SYNC_REPOS_MAX = 50, SYNC_ROWS_MAX = 200; // the bridge's TODO_SYNC_REPOS_MAX / TODO_SYNC_ROWS_MAX
 export const RED = new Set(["failure", "timed_out", "startup_failure"]);
 export const CI_BILLING_EXT = "ci:github:billing";
 export const CI_BILLING_RX = /recent account payments have failed|spending limit/i;
-export const RATE_RX = /rate limit|HTTP 429|abuse detection/i;
+export {RATE_RX};
 const REPO = /^[A-Za-z0-9_.-]+\/[A-Za-z0-9_.-]+$/;
 const RUN_FIELDS = "databaseId,attempt,conclusion,status,workflowName,workflowDatabaseId,headBranch,headSha,event,url,updatedAt,displayTitle";
 
@@ -71,7 +73,6 @@ const parseJSON = s => { try { return JSON.parse(s); } catch { return undefined;
 const words = s => String(s).trim().split(/\s+/).filter(Boolean);
 const one = v => String(v == null ? "" : v).replace(/[\u0000-\u001f\u007f-\u009f]/g, " ").replace(/\s+/g, " ").trim();
 const cap = (s, n) => s.length > n ? s.slice(0, n - 1).trimEnd() + "…" : s;
-const hhmm = ms => new Date(ms).toTimeString().slice(0, 5);
 function run(cmd, args) {
   const r = spawnSync(cmd[0], [...cmd.slice(1), ...args], {encoding: "utf8", maxBuffer: 64 * 1024 * 1024, timeout: 120000});
   return {ok: r.status === 0, out: r.stdout || "", err: ((r.stderr || "") + (r.error ? r.error.message : "")).trim()};
@@ -200,7 +201,7 @@ export function syncParts(repos, rows) {
   return parts;
 }
 
-export function makeWatcher({gh = ["gh"], bridge = ["node", path.join(HERE, "bridge.mjs")], log = console.log, warn = console.error, liveFile, dryRun = false} = {}) {
+export function makeWatcher({gh = ["gh"], bridge = ["node", path.join(HERE, "bridge.mjs")], log = console.log, warn = console.error, liveFile, dryRun = false, limitDir = null} = {}) {
   const ghj = args => { const r = run(gh, args); const j = r.ok ? (r.out.trim() ? parseJSON(r.out) : []) : undefined; return {ok: r.ok && j !== undefined, j, err: mask(r.err || (r.ok ? "not JSON" : "failed")).split("\n")[0], rate: !r.ok && RATE_RX.test(r.err)}; };
   const cli = args => dryRun ? (log("dry-run: bridge " + args.map(a => a.length > 60 ? a.slice(0, 57) + "..." : a).join(" ")), {ok: true, out: "dry-run"}) : run(bridge, args);
   class RateLimited extends Error {}
@@ -353,7 +354,8 @@ export function makeWatcher({gh = ["gh"], bridge = ["node", path.join(HERE, "bri
   // Answers {ok, filed, green, skipped, error?, parts: [sync files sent]}.
   function pass(cfg, state, {now = Date.now(), only = null, since = null, billingRow = true} = {}) {
     const res = {ok: true, filed: [], green: [], skipped: [], parts: [], repos: 0, read: 0, runs: 0};
-    if (!only && state.rateUntil && now < state.rateUntil) { res.ok = false; res.error = "GitHub rate limit; next try at " + hhmm(state.rateUntil); return res; }
+    const held = readLimit(limitDir, now), until = Math.max(state.rateUntil || 0, held ? held.until : 0);
+    if (!only && until > now) { res.ok = false; res.wait = until; res.error = limitText(until); return res; }
     const merger = (() => { try { return mergerBranches(liveFile); } catch (e) { warn("ci-watch: live records: " + e.message); return {}; } })();
     let list;
     try {
@@ -369,8 +371,8 @@ export function makeWatcher({gh = ["gh"], bridge = ["node", path.join(HERE, "bri
       delete state.rateUntil;
     } catch (e) {
       if (!(e instanceof RateLimited)) throw e;
-      state.rateUntil = now + RATE_WAIT_MS;
-      res.ok = false; res.error = "GitHub rate limit; next try at " + hhmm(state.rateUntil);
+      state.rateUntil = noteLimit(limitDir, e.message, {gh, now}).until;
+      res.ok = false; res.wait = state.rateUntil; res.error = limitText(state.rateUntil);
       warn("ci-watch: " + res.error + " (" + e.message + ")");
       return res; // nothing synced: the rows stay as they were
     }
@@ -459,7 +461,7 @@ async function main(argv) {
   }
   if (!cfg.owners.length && !cfg.repos.length && !opt.repos.length) { console.error("ci-watch: no owners and no repos to watch (Settings > Watchers)"); return 1; }
   const problems = [], warn = m => { problems.push(m); console.error(m); };
-  const w = makeWatcher({gh: opt.gh || (env.CI_WATCH_GH ? words(env.CI_WATCH_GH) : ["gh"]), bridge: opt.bridge || (env.CI_WATCH_BRIDGE ? words(env.CI_WATCH_BRIDGE) : undefined), dryRun: !!opt.dryRun, warn});
+  const w = makeWatcher({gh: opt.gh || (env.CI_WATCH_GH ? words(env.CI_WATCH_GH) : ["gh"]), bridge: opt.bridge || (env.CI_WATCH_BRIDGE ? words(env.CI_WATCH_BRIDGE) : undefined), dryRun: !!opt.dryRun, warn, limitDir: dir || path.dirname(stFile)});
   const state = loadState(stFile);
   const res = w.pass(cfg, state, {only: opt.repos.length ? opt.repos : null, since: opt.since == null ? null : opt.since, billingRow: !minutesOn});
   if (!opt.dryRun) saveState(stFile, state);
@@ -470,6 +472,7 @@ async function main(argv) {
   for (const l of res.green) console.log(`${stamp} ci-watch: ticked ${l}`);
   for (const l of res.skipped) console.log(`${stamp} ci-watch: skipped ${l}`);
   if (!opt.repos.length) console.log(watcherSummaryLine(passSummary(res, state))); // the pass's words for its card (to-do #710)
+  if (res.wait && byBridge) { console.log(waitLine(res.wait)); return 0; } // a wait, not a failure (bridge/watchers.mjs)
   if (error && res.error) console.error("ci-watch: " + error); // the last stderr line is the Watchers line's error
   return res.ok ? 0 : 1;
 }

@@ -246,12 +246,13 @@ test("GitHub's rate limit stops the pass (no row moves) and no call is made unti
   const syncs = r.syncs().length;
   r.setWorld({rate: true});
   const res = r.w.pass(CFG, s, {now: T0 + 7 * MIN});
-  assert.equal(res.ok, false); assert.match(res.error, /^GitHub rate limit; next try at \d\d:\d\d$/);
+  assert.equal(res.ok, false); assert.match(res.error, /^GitHub is limiting us until \d\d:\d\d$/);
+  assert.equal(res.wait, T0 + 7 * MIN + RATE_WAIT_MS, "gh could not say when the limit ends: 15 minutes");
   assert.equal(r.syncs().length, syncs, "nothing sent: the rows stay as they were");
   assert.equal(s.rateUntil, T0 + 7 * MIN + RATE_WAIT_MS);
   const calls = r.ghCalls().length;
   const again = r.w.pass(CFG, s, {now: T0 + 10 * MIN});
-  assert.equal(again.ok, false); assert.match(again.error, /rate limit/);
+  assert.equal(again.ok, false); assert.match(again.error, /GitHub is limiting us/);
   assert.equal(r.ghCalls().length, calls, "waiting: no call");
 });
 

@@ -31,6 +31,7 @@ import {fileURLToPath} from "node:url";
 import * as F from "./stories-format.mjs";
 import {GhError, makeGh, hub, readConfig, world, blockers, ordered} from "./stories.mjs";
 import {readJson, writeJson} from "./watcher-pass.mjs";
+import {readLimit, waitLine} from "./github-limit.mjs";
 
 export const COMMENT_DAYS = 7, COMMENTS_MAX = 100, STORIES_MAX = 300;
 const STATE_FILE = "stories-poll-state.json";
@@ -90,6 +91,9 @@ export function pass({cfg, gh, bridge, stateDir, now = Date.now()}) {
   const state = stateFile ? readJson(stateFile) : {};
   let posted = Array.isArray(state.posted) ? state.posted.filter(Number.isInteger) : [];
   const {failed, ...body} = snapshot(H, cfg, now);
+  // GitHub limited this pass (tools/github-limit.mjs): nothing is sent (the bridge keeps what it had) and it waits
+  const held = stateDir ? readLimit(stateDir) : null;
+  if (held) return {errors: [], summary: null, wait: held.until};
   errors.push(...failed);
   let answer;
   try { answer = send(bridge, {...body, posted}); } catch (err) { return {errors: [...errors, "the bridge did not take the stories: " + err.message], summary: null}; }
@@ -124,8 +128,11 @@ function main(argv) {
   if (!cfg.repos.length) { console.error("stories-poll: no story repos are set (Settings > Watchers > Stories: its repos and its order repo)"); return 1; }
   const bridge = o["--bridge"] ? words(o["--bridge"]) : [process.execPath, path.join(path.dirname(fileURLToPath(import.meta.url)), "bridge.mjs")];
   let r;
-  try { r = pass({cfg, gh: makeGh(o["--gh"]), bridge, stateDir}); }
+  const held = stateDir ? readLimit(stateDir) : null;
+  if (held) { console.log(waitLine(held.until)); return 0; } // no call while GitHub limits us: a wait, not a failure
+  try { r = pass({cfg, gh: makeGh(o["--gh"], {limitDir: stateDir || null}), bridge, stateDir}); }
   catch (err) { if (!(err instanceof GhError || err instanceof F.StoryError)) throw err; console.error("stories-poll: " + err.message); return 1; }
+  if (r.wait) { console.log(waitLine(r.wait)); return 0; }
   if (r.summary) console.log("WATCHER-SUMMARY " + JSON.stringify(r.summary));
   for (const e of r.errors) console.error("stories-poll: " + e);
   return r.errors.length ? 1 : 0;

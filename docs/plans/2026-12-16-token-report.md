@@ -15,7 +15,7 @@ apart from work they would do anyway, a switch for each costly part, and a READM
 | AC4 | same test: POST /v1/tokens/switches writes `<state>/token-switches.json`; the next gate decision / wake row follows it with no restart (hook test spawning the real hook; bridge test for wake rows) |
 | AC5 | test: the bridge reads only `<CLAUDE_CONFIG_DIR>/projects` or the projects folder its own hook reported; with neither it reads nothing (never `~/.claude` by default); a decoy `.credentials.json` / other folder beside it is never opened (fs spy) |
 | AC6 | test: `overhead` and `baseline` totals; headline = overhead; coding workers and first-round code reviews are baseline; screenshot |
-| AC7 | README "What it costs in tokens" rewritten from `node tools/token-report.mjs --projects tests/fixtures/tokens/projects --json` (a generic fixture run), per feature per day and per wake, method, switches; docs-check passes |
+| AC7 | README "What it costs in tokens" rewritten from `node tools/token-report.mjs` on the folder `tests/helpers/token-fixture.mjs` writes (a generic fixture run), per feature per day and per wake, method, switches; docs-check passes |
 
 ## Model of the overhead (decided)
 

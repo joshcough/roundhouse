@@ -155,7 +155,7 @@ export function wakeOfNotification(text) {
   return "main.other";
 }
 const textOf = c => typeof c === "string" ? c : Array.isArray(c) ? c.map(b => !b ? "" : typeof b === "string" ? b : b.type === "text" ? b.text || "" : b.type === "tool_result" ? textOf(b.content) : typeof b.content === "string" ? b.content : "").join("\n") : "";
-const BRIDGE_CMD = /\bbridge\.mjs\b|claude-bridge\.mjs/;
+const BRIDGE_CMD = /\bbridge\.mjs\b/; // any tools/*bridge.mjs (the word boundary also takes a hyphenated older name)
 const SKILL_DIR = /^Base directory for this skill:\s*\S*\/skills\/([\w.:-]+)/m;
 function watcherChars(text) {
   const m = /^(TERMINAL MSG|TODO READY|TODO IDLE|QUEUE READY|STALLED|WORK CHECK|PEER MSG|GRANT|ANSWER|AGENT ACTION|REACTION|QUESTION EXPIRED|BRIDGE ROW)\b/m.exec(text);

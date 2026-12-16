@@ -24,6 +24,8 @@
   ["POST", "/v1/watchers/ci/run", false],
   ["POST", "/v1/watchers", false],
   ["GET", "/v1/addons", true],
+  ["GET", "/v1/tokens", true],
+  ["POST", "/v1/tokens/switches", false],
   ["POST", "/v1/addons/write-part", false],
   ["POST", "/v1/addons/write-part/install", false],
   ["POST", "/v1/addons/write-part/cancel", false],

@@ -193,8 +193,9 @@ spec = describe "the Plan lane (story #149)" do
     (map (length <<< _.stories) same.page) `shouldEqual` Just 10
 
   it "the Plan is a lane of its own: a chip on every bridge, saved under its own key, Jira's place kept" do
-    elem LPlan (availableLanes noJira) `shouldEqual` true
-    elem LJira (availableLanes noJira) `shouldEqual` true -- story #177: Jira too, with a sample until it is connected
+    elem LPlan (availableLanes true noJira) `shouldEqual` true
+    elem LPlan (availableLanes false noJira) `shouldEqual` false -- to-do #974: a GitLab bridge, where stories do not work
+    elem LJira (availableLanes false noJira) `shouldEqual` true -- story #177: Jira too, with a sample until it is connected
     paneSlug Plan `shouldEqual` "plan"
     parsePane "plan" `shouldEqual` Just Plan
     paneLane Plan `shouldEqual` Just LPlan

@@ -4,6 +4,7 @@ module Component.BoardHelpers
   ( Pane(..)
   , panes
   , paneName
+  , changeWords
   , paneSlug
   , parsePane
   , Route
@@ -39,6 +40,7 @@ import Component.Lanes (Lane(..), Layout, allLanes, dragAmong, onScreen, room, w
 import Data.Array (elem, head, length, take)
 import Data.Maybe (Maybe(..), fromMaybe)
 import Data.Number (abs)
+import Data.String (toLower)
 
 data Pane = Agents | Todos | Changes | Chat | Jira | Plan
 
@@ -60,6 +62,19 @@ paneName = case _ of
   Chat -> "Chat"
   Jira -> "Jira"
   Plan -> "Plan"
+
+-- | To-do #974: the words for a change on this bridge (the MRs lane's title, a reply chip's "MR 12"). A GitLab bridge
+-- | says MR / MRs, a GitHub one PR / PRs. The coordinator's own words (--changes-names) are kept unless they are one
+-- | host's word on the other host's bridge. host: the code host's id (Nothing: an older bridge, which says MRs).
+changeWords :: Maybe String -> Maybe { one :: String, many :: String } -> { one :: String, many :: String }
+changeWords host names = case host, names of
+  Just _, Just n | not (forgeWord n.one || forgeWord n.many) -> n
+  Just "gitlab", _ -> { one: "MR", many: "MRs" }
+  Just "github", _ -> { one: "PR", many: "PRs" }
+  _, Just n -> n
+  _, Nothing -> { one: "MR", many: paneName Changes }
+  where
+  forgeWord w = elem (toLower w) [ "mr", "mrs", "pr", "prs", "merge request", "merge requests", "pull request", "pull requests" ]
 
 paneSlug :: Pane -> String
 paneSlug = case _ of

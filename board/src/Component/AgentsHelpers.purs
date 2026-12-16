@@ -9,6 +9,12 @@ module Component.AgentsHelpers
   , finishedRows
   , finishedMatch
   , inGroup
+  , groupOf
+  , justFinished
+  , endedText
+  , sentenceParts
+  , searchHint
+  , stepParts
   , line
   , atText
   , clockFirst
@@ -90,9 +96,15 @@ import Data.String.CodeUnits as SCU
 import Data.Tuple (Tuple(..))
 import Utils.Time (ago, clock, dayText, fullText, span)
 
--- | Now's three headed groups, in order (empty ones hidden).
+-- | Now's headed groups, in order (empty ones hidden). To-do #932: a paused agent has its own "Paused" group (it sat under
+-- | "Not started" while its card said "started 9:49 AM"); the bridge serves it in group "idle", so the board splits it off
+-- | by its kind (groupOf).
 groups :: Array (Tuple String String)
-groups = [ Tuple "look" "Needs a look", Tuple "working" "Working", Tuple "idle" "Not started" ]
+groups = [ Tuple "look" "Needs a look", Tuple "working" "Working", Tuple "paused" "Paused", Tuple "idle" "Not started" ]
+
+-- | The Now group a row is drawn under: the bridge's group, except a paused row ("idle" + kind "paused") is "paused".
+groupOf :: Agent -> String
+groupOf a = if a.show.group == "idle" && a.show.kind == "paused" then "paused" else a.show.group
 
 -- | The Work lane's rows: system jobs (the Roundhouse's own plumbing) only when "Show system jobs" is on, so the
 -- | counts leave them out too.
@@ -211,12 +223,14 @@ kindPill counts ws work tabRows k = case k, counts of
   where
   pill n dot fact = { name: kindName k, n, dot, fact }
 
--- | Finished's one line: "12 agents today · 1,627 rows in all" (the tab itself carries no number).
+-- | Finished's one line (the tab itself carries no number). To-do #932: "3 agents today · 3 rows in all" was unclear (today
+-- | counts agents, in all counts every finished row, jobs too), so it says which: "Today: 12 agents finished · All time:
+-- | 1,627 agents and jobs".
 finishedLine :: Maybe AgentCounts -> Maybe Int -> Maybe String
 finishedLine counts total =
   let
-    today = counts >>= _.finishedToday <#> \n -> show n <> (if n == 1 then " agent today" else " agents today")
-    all = total <#> \n -> thousands n <> (if n == 1 then " row in all" else " rows in all")
+    today = counts >>= _.finishedToday <#> \n -> "Today: " <> show n <> (if n == 1 then " agent finished" else " agents finished")
+    all = total <#> \n -> "All time: " <> thousands n <> (if n == 1 then " agent or job" else " agents and jobs")
   in
     case catMaybes [ today, all ] of
       [] -> Nothing
@@ -422,6 +436,28 @@ finishedMatch changes q a
       c = a.change >>= \id -> find (\x -> x.id == id) changes
       hay = [ a.label, a.id ] <> catMaybes [ a.report, a.worktree, a.branch, a.change, _.ref <$> c, _.title <$> c ]
 
+-- | Work › Finished's search box words (to-do #932: the old placeholder was cut off on a phone): a short placeholder, and
+-- | what it searches for the hover and screen readers.
+searchHint :: { placeholder :: String, title :: String }
+searchHint = { placeholder: "Search finished work", title: "Searches the title, report, branch, worktree and PR number" }
+
+-- | To-do #932: an agent that leaves Now (stopped, done or failed) left no word of where it went. Now lists the agents
+-- | that finished in the last 10 minutes (newest first; the panel draws 3 and says how many more) so it can point to
+-- | Finished.
+justFinished :: Number -> Array Agent -> Array Agent
+justFinished now rows = (sortBy (\a b -> compare (finishTime b) (finishTime a)) (filter recent rows))
+  where
+  recent a = isFinished a && a.worker == "agent" && finishTime a > 0.0 && now - finishTime a <= 600000.0
+
+-- | A just-finished agent's words on Now, the Finished row's own word: "stopped 10:12 AM", "failed 10:12 AM", "done 10:12 AM".
+endedText :: Number -> Number -> Agent -> String
+endedText tz now a = word <> " " <> clockAt tz now (finishTime a)
+  where
+  word = case a.show.kind of
+    "stopped" -> "stopped"
+    "failed" -> "failed"
+    _ -> "done"
+
 nowRows :: Array Agent -> Array Agent
 nowRows = filter (not <<< isFinished)
 
@@ -429,7 +465,7 @@ finishedRows :: Array Agent -> Array Agent
 finishedRows = filter isFinished
 
 inGroup :: String -> Array Agent -> Array Agent
-inGroup g = filter (\a -> a.show.group == g)
+inGroup g = filter (\a -> groupOf a == g)
 
 -- | The row's sentence with its time tokens filled. A token whose time the row lacks takes its " · " part of the
 -- | sentence with it; in the first part it reads "a while".
@@ -458,6 +494,11 @@ fill first vs out = case uncons vs of
       else case v of
         Nothing | not first -> Nothing
         _ -> fill first tail (replaceAll (Pattern tok) (Replacement (fromMaybe "a while" v)) out)
+
+-- | The sentence in its parts for drawing (to-do #932: "Done · Yesterday 10:22 / AM" broke inside its time in a narrow
+-- | lane): the first part may wrap; a later short part (a time, "4m") is kept whole (`whole`), a long one may wrap.
+sentenceParts :: String -> Array { text :: String, whole :: Boolean }
+sentenceParts t = mapWithIndex (\i p -> { text: p, whole: i > 0 && S.length p <= 24 }) (split (Pattern " · ") t)
 
 -- | A time he can check against the clock, then how long ago (2026-12-11: "I would rather see a timestamp there
 -- | … we could put both"): "4:04 PM · 1m ago", "Yesterday 9:10 PM · 7h 02m ago".
@@ -561,6 +602,11 @@ stepMark st
 
 stepLine :: Number -> Number -> Agent -> String -> String
 stepLine tz now a s = s <> maybe "" (\t -> " · set " <> atText tz now t) a.stepAt
+
+-- | The step line in its parts (to-do #932: at 390 px Huge "just now" broke over two lines): the agent's words, then the
+-- | time parts ("set 10:12 AM", "just now"), each drawn so it never breaks inside.
+stepParts :: Number -> Number -> Agent -> String -> { text :: String, times :: Array String }
+stepParts tz now a s = { text: s, times: maybe [] (\t -> [ "set " <> clockAt tz now t, ago (now - t) ]) a.stepAt }
 
 -- | Identical waits folded (to-do #405: ten "Wait/Block until main CI done" rows from three workers on one GitHub run):
 -- | the rows of one group whose `wait` key is the same are one Fold, led by the first in the list's order; `same` are the

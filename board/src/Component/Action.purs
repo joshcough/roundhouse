@@ -72,6 +72,7 @@ data Action
   | SeenAll (Array Int)
   | UndoTick
   | ToggleAgent String
+  | OpenInFinished String -- to-do #932: Now's Just finished row: to its row under Finished, opened
   | CardPick String Int String
   | CardOther String Int
   | CardOtherInput String Int String

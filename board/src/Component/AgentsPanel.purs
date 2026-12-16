@@ -30,12 +30,13 @@ import Component.PlanPanel (storyChip)
 import Component.Action (Action(..))
 import Component.RowActions (agentBar)
 import Component.RowActions as RowActions
-import Component.AgentsHelpers (Entry, kindOf, StartedBy(..), WorkView, finishedMatch, finishedRows, foldTitle, groups, hiddenRows, hideable, icon, isHidden, isJob, jobAbout, jobFailLine, jobStatus, jobsFold, jobsFolded, kept, stepLine, stepMark, times, finishedLine, kindName, kindPill, nowParts, line, links, nowRows, startedBy, tree, treeIds, visibleRows, workerTag, resumable, stoppable, wrongable)
+import Component.AgentsHelpers (Entry, kindOf, StartedBy(..), WorkView, endedText, justFinished, sentenceParts, searchHint, stepParts, finishedMatch, finishedRows, foldTitle, groups, hiddenRows, hideable, icon, isHidden, isJob, jobAbout, jobFailLine, jobStatus, jobsFold, jobsFolded, kept, stepMark, times, finishedLine, kindName, kindPill, nowParts, line, links, nowRows, startedBy, tree, treeIds, visibleRows, workerTag, resumable, stoppable, wrongable)
 import Component.View (button, domId, empty, picture, testId)
-import Data.Array (catMaybes, concatMap, elem, filter, length, null)
+import Data.Array (catMaybes, concatMap, elem, filter, length, mapWithIndex, null)
 import Data.Int (round)
 import Data.Maybe (Maybe(..), maybe)
 import Data.String (Pattern(..), contains, joinWith, take, toLower, trim)
+import Data.Array as A
 import Data.Tuple (Tuple(..))
 import Halogen.HTML as HH
 import Halogen.HTML.Properties as HP
@@ -179,8 +180,28 @@ render ws p =
     let
       rows = shown p (nowRows (vis p))
     in
-      if null rows && null wRows then empty "ai.agents.empty" (if p.loaded then "Nothing working." else "Loading…")
-      else HH.div [ cls [ "rows" ] ] (concatMap group groups <> wRows)
+      if null rows && null wRows && null ended then empty "ai.agents.empty" (if p.loaded then "Nothing working." else "Loading…")
+      else HH.div [ cls [ "rows" ] ] (concatMap group groups <> endedGroup <> wRows)
+  -- to-do #932: an agent that just left Now (stopped, done, failed) says where it went, with a way there
+  ended = justFinished p.now (shown p (finishedRows (vis p)))
+  endedGroup =
+    if null ended then []
+    else
+      [ HH.h3 [ cls [ "group" ], testId "ai.agents.group.justFinished" ] [ HH.text "Just finished" ] ]
+        <> map
+          ( \a -> HH.div [ cls [ "row", "just-finished" ], testId ("ai.agents.justFinished." <> a.id) ]
+              [ HH.span [ cls [ "jf-text" ] ]
+                  [ HH.span [ cls [ "icon", "tone-" <> a.show.tone ], HP.attr (HH.AttrName "aria-hidden") "true" ] [ HH.text (icon a.show.kind) ]
+                  , HH.text " "
+                  , HH.span [ cls [ "title" ] ] [ HH.text a.label ]
+                  , HH.text " "
+                  , HH.span [ cls [ "dim", "nb" ] ] [ HH.text (endedText p.tz p.now a) ]
+                  ]
+              , HH.button [ cls [ "chip" ], HP.type_ HP.ButtonButton, HE.onClick \_ -> OpenInFinished a.id, testId ("ai.agents.justFinished.open." <> a.id), HP.title ("Open " <> a.label <> " under Finished") ] [ HH.text "Show in Finished" ]
+              ]
+          )
+          (A.take 3 ended)
+        <> (if length ended > 3 then [ HH.div [ cls [ "row", "just-finished", "jf-more" ], testId "ai.agents.justFinished.more" ] [ HH.span [ cls [ "jf-text", "dim" ] ] [ HH.text (show (length ended - 3) <> " more just finished") ], button [ "chip" ] "ai.agents.justFinished.all" (AgentsTab "finished") "Show Finished" ] ] else [])
   -- to-do #405: a job under the agent that started it (indented), identical waits folded into one row
   group (Tuple g title) =
     let
@@ -226,8 +247,9 @@ render ws p =
               [ cls [ "finished-search" ]
               , HP.type_ HP.InputSearch
               , HP.value p.search
-              , HP.placeholder "Search finished: title, report, branch, worktree, PR number"
-              , HP.attr (HH.AttrName "aria-label") "Search finished work"
+              , HP.placeholder searchHint.placeholder
+              , HP.title searchHint.title
+              , HP.attr (HH.AttrName "aria-label") (searchHint.placeholder <> ". " <> searchHint.title)
               , HE.onValueInput FinishedSearch
               , testId "ai.agents.search"
               ]
@@ -257,8 +279,9 @@ render ws p =
                   , HH.span [ cls [ "src-tag", "worker-" <> a.worker ], testId ("ai.agents.worker." <> a.id) ] [ HH.span [ cls [ "src-kind" ] ] [ HH.text (workerTag a.worker) ] ]
                   , HH.span [ cls [ "title" ], testId ("ai.agents.title." <> a.id) ] [ HH.text (foldTitle f) ]
                   , if isJob a then HH.span [ cls [ "jobstatus", "tone-" <> a.show.tone ], testId ("ai.agents.jobstatus." <> a.id), HP.title (times p.tz p.now a).title ] [ HH.text (jobStatus p.now a) ]
-                    else HH.span [ cls [ "mono", "dim" ] ] [ HH.text a.model ]
-                  , HH.span [ cls [ "chev", "dim" ], HP.attr (HH.AttrName "aria-hidden") "true" ] [ HH.text (if isOpen then "▴" else "▾") ]
+                    else HH.text ""
+                  -- to-do #932: the model and its ▾ are one piece that never breaks apart (at 390 px Huge they wrapped apart)
+                  , HH.span [ cls [ "model-chev" ], testId ("ai.agents.modelChev." <> a.id) ] ((if isJob a then [] else [ HH.span [ cls [ "mono", "dim" ] ] [ HH.text a.model ] ]) <> [ HH.span [ cls [ "chev", "dim" ], HP.attr (HH.AttrName "aria-hidden") "true" ] [ HH.text (if isOpen then "▴" else "▾") ] ])
                   ]
               , case jobs of
                   Just j ->
@@ -312,11 +335,17 @@ render ws p =
     else case jobFailLine a of
       Just l -> [ HH.div [ cls [ "tail", "mono", "dim", "one" ], testId ("ai.agents.failline." <> a.id) ] [ HH.text l ] ]
       Nothing -> []
-  sentence a = HH.div [ cls [ "line", "tone-" <> a.show.tone ], testId ((if a.show.group == "finished" then "ai.agents.finishedAt." else "ai.agents.line.") <> a.id) ] [ HH.text (line p.tz p.now a) ]
+  sentence a = HH.div [ cls [ "line", "tone-" <> a.show.tone ], testId ((if a.show.group == "finished" then "ai.agents.finishedAt." else "ai.agents.line.") <> a.id) ] (sentenceHtml (line p.tz p.now a))
+  -- to-do #932: a short later part (a time) never breaks inside
+  sentenceHtml t = concatMap (\x -> (if x.i > 0 then [ HH.text " · " ] else []) <> [ if x.part.whole then HH.span [ cls [ "nb" ] ] [ HH.text x.part.text ] else HH.text x.part.text ]) (mapWithIndex (\i part -> { i, part }) (sentenceParts t))
   agentBody a =
     [ sentence a
     , case a.status of
-        Just s | a.show.step && a.show.group /= "finished" -> HH.div [ cls [ "step", "dim" ], testId ("ai.agents.step." <> a.id) ] (refsHtml p.refs (stepLine p.tz p.now a s))
+        Just s | a.show.step && a.show.group /= "finished" ->
+          let
+            sp = stepParts p.tz p.now a s
+          in
+            HH.div [ cls [ "step", "dim" ], testId ("ai.agents.step." <> a.id) ] (refsHtml p.refs sp.text <> concatMap (\t -> [ HH.text " · ", HH.span [ cls [ "nb" ] ] [ HH.text t ] ]) sp.times)
         _ -> HH.text ""
     , case a.show.bar of
         -- a <progress> element, never a style attribute (the board's CSP refuses those)
@@ -336,8 +365,9 @@ render ws p =
       if t.started == "" then HH.text ""
       else
         HH.div [ cls [ "meta", "dim" ], HP.title t.title, testId ("ai.agents.meta." <> a.id) ]
-          ( [ HH.text ((if a.state == "queued" then "added " else "started ") <> t.started <> maybe "" (\r -> " · ran " <> r) t.ran) ]
-              <> maybe [] (\q -> [ HH.text " · ", HH.span [ cls [ "quiet" ], testId ("ai.agents.quiet." <> a.id) ] [ HH.text ("quiet " <> q) ] ]) t.quiet
+          ( [ HH.span [ cls [ "nb" ] ] [ HH.text ((if a.state == "queued" then "added " else "started ") <> t.started) ] ]
+              <> maybe [] (\r -> [ HH.text " · ", HH.span [ cls [ "nb" ] ] [ HH.text ("ran " <> r) ] ]) t.ran
+              <> maybe [] (\q -> [ HH.text " · ", HH.span [ cls [ "quiet", "nb" ], testId ("ai.agents.quiet." <> a.id) ] [ HH.text ("quiet " <> q) ] ]) t.quiet
           )
   stepItem st =
     let

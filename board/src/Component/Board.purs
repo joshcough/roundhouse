@@ -1343,6 +1343,10 @@ handleAction = case _ of
     s <- H.modify \st -> st { blockedFolded = not st.blockedFolded }
     liftEffect (Prefs.set "blockedFolded" (if s.blockedFolded then "1" else "0"))
   Jump t -> H.modify_ _ { watcherCard = Nothing } *> jump t
+  OpenInFinished id -> do
+    H.modify_ \st -> st { watcherCard = Nothing, openAgents = if elem id st.openAgents then st.openAgents else cons id st.openAgents }
+    jump ("agent:" <> id)
+    loadImages
   ToggleTodo id -> do -- a tap opens a row to its detail (#1999); the open ones are kept for a reload
     s <- H.modify \st -> st { openTodos = if elem id st.openTodos then delete id st.openTodos else cons id st.openTodos, cursor = Just ("todo:" <> show id) }
     liftEffect (Prefs.set "openTodos" (joinWith "," (map show s.openTodos)))

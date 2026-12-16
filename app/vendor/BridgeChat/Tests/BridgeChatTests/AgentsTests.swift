@@ -134,14 +134,32 @@ final class AgentsTests: XCTestCase {
         XCTAssertEqual(again.expanded, []); XCTAssertNil(again.topRow(.running))
     }
 
+    /// To-do #932: an agent that just left Now says where it went: the agents that finished in the last 10 minutes, newest
+    /// first (never a job), with "stopped 2:05 PM".
+    func testJustFinishedListsAgentsThatLeftNowInTheLastTenMinutes() {
+        let s = AgentsStore(makeClient: { self.client("http://127.0.0.1:9") }, defaults: defaults())
+        let now = Date(timeIntervalSince1970: 1_796_310_000)
+        let t = now.timeIntervalSince1970 * 1000, m = 60_000.0
+        let stopped = { (id: String, at: Double, worker: String?) in AgentRun(id: id, label: id, state: "stopped", startedAt: at - 9 * m, endedAt: at, finishedAt: at, rev: 1, show: AgentShow(group: "finished", kind: "stopped", tone: "grey", line: "Stopped \u{b7} {when}", step: false), worker: worker) }
+        s.apply(AgentsPage(last: 3, agents: [stopped("s1", t - 2 * m, "agent"), stopped("s2", t - 20 * m, "agent"), stopped("j1", t - m, "job")]))
+        XCTAssertEqual(s.justFinished(now: now).map(\.id), ["s1"])
+        s.reveal("s1")
+        XCTAssertEqual(s.tab, .finished); XCTAssertTrue(s.expanded.contains("s1"), "Show in Finished opens its row")
+        var cal = Calendar(identifier: .gregorian); cal.timeZone = TimeZone(identifier: "UTC")!
+        XCTAssertEqual(AgentsStore.endedText(s.justFinished(now: now)[0], now: now, calendar: cal), "stopped 2:58 PM")
+    }
+
     func testFinishedTextShowsDateAndTime() {
         var cal = Calendar(identifier: .gregorian); cal.timeZone = TimeZone(identifier: "UTC")!
         let now = Date(timeIntervalSince1970: 1_796_342_400)   // 2026-12-04 00:00 UTC
         let ms = { (s: Double) in s * 1000 }
-        XCTAssertEqual(AgentRun.finishedText(ms(1_796_342_400 + 3600 * 14 + 5 * 60), now: now.addingTimeInterval(3600 * 20), calendar: cal), "Today 14:05")
-        XCTAssertEqual(AgentRun.finishedText(ms(1_796_342_400 - 3600 * 2), now: now.addingTimeInterval(60), calendar: cal), "Yesterday 22:00")
-        XCTAssertEqual(AgentRun.finishedText(ms(1_796_342_400 - 86400 * 2 - 3600 * 2), now: now, calendar: cal), "Dec 1, 22:00")
-        XCTAssertEqual(AgentRun.finishedText(ms(1_764_633_600), now: now, calendar: cal), "Dec 2 2025, 00:00")
+        // to-do #932: the board's one way (AgentsHelpers.clockAt), never "Today 14:05"
+        XCTAssertEqual(AgentRun.finishedText(ms(1_796_342_400 + 3600 * 14 + 5 * 60), now: now.addingTimeInterval(3600 * 20), calendar: cal), "2:05 PM")
+        XCTAssertEqual(AgentRun.finishedText(ms(1_796_342_400 + 3600 * 9 + 22 * 60), now: now.addingTimeInterval(3600 * 20), calendar: cal), "9:22 AM")
+        XCTAssertEqual(AgentRun.finishedText(ms(1_796_342_400 - 3600 * 2), now: now.addingTimeInterval(60), calendar: cal), "Yesterday 10:00 PM")
+        XCTAssertEqual(AgentRun.finishedText(ms(1_796_342_400 - 86400 * 2 - 3600 * 2), now: now, calendar: cal), "Dec 1 10:00 PM")
+        XCTAssertEqual(AgentRun.finishedText(ms(1_764_633_600), now: now, calendar: cal), "Dec 2 2025 12:00 AM")
+        XCTAssertEqual(AgentRun.clockText(ms(1_796_342_400 + 3600 * 12 + 60), calendar: cal), "12:01 PM")
     }
 
     func testShowOlderPagesTheArchiveFromTheStub() async throws {
@@ -371,7 +389,7 @@ final class AgentsTests: XCTestCase {
     func testNowHasThreeGroupsAndFinishedListsWorkNotInstalledFirst() {
         let s = AgentsStore(makeClient: { self.client("http://127.0.0.1:9") }, defaults: defaults())
         s.apply(AgentsPage(last: 9, agents: stateRows(), finished: 61))
-        XCTAssertEqual(s.lookAgents.map(\.id), ["card", "early"]); XCTAssertEqual(s.workingAgents.map(\.id), ["work", "wait"]); XCTAssertEqual(s.idleAgents.map(\.id), ["queued", "paused"])
+        XCTAssertEqual(s.lookAgents.map(\.id), ["card", "early"]); XCTAssertEqual(s.workingAgents.map(\.id), ["work", "wait"]); XCTAssertEqual(s.idleAgents.map(\.id), ["queued"]); XCTAssertEqual(s.pausedAgents.map(\.id), ["paused"], "to-do #932: a paused agent is under Paused, not Not started")
         XCTAssertEqual(s.liveAgents.count, 6, "a row that stopped early is under Now, not Finished")
         XCTAssertEqual(s.finishedAgents.map(\.id), ["send", "plan"], "work not on his iPad yet first, though it finished earlier")
         XCTAssertEqual(s.lookCount, 2); XCTAssertEqual(s.runningCount, 2, "a waiting row counts as working")

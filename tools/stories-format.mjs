@@ -299,6 +299,103 @@ export function isQuestion(body) {
   return !!s && !s.includes(CLAUDE_MARK) && !s.startsWith(CLAUDE_COMMENT) && !TOOL_COMMENT.test(s);
 }
 
+// ---- the finished record (story #173) ----
+// The story, not the pull request, is where the finished record lives: when a story closes, one summary comment says what
+// changed, each criterion with its proof, the pull requests and commits, the screenshots and what was not done. It carries
+// SUMMARY_MARK, so a second run edits it instead of adding another.
+export const SUMMARY_MARK = "<!-- roundhouse:story-summary -->";
+export const SUMMARY_MAX = 60000; // GitHub's limit is 65,536
+// The comment that is a story's summary: the mark, from a trusted author or the CI's bot (the workflow posts it as
+// github-actions). Anyone else's comment with the mark is ignored.
+export const BOT_LOGINS = ["github-actions", "github-actions[bot]"];
+export const isSummary = c => !!c && String(c.body || "").includes(SUMMARY_MARK) && (trusted(c.association) || BOT_LOGINS.includes(String(c.login || "")));
+
+// The issues a pull request's text closes on merge: GitHub's keywords (close, closes, closed, fix, fixes, fixed, resolve,
+// resolves, resolved), each followed by #n, owner/repo#n or an issue's URL. "Part of #n" is never a close. → [{repo, number}]
+const CLOSE_RX = /\b(?:close[sd]?|fix(?:e[sd])?|resolve[sd]?)\b:?[ \t]+((?:https:\/\/github\.com\/[^\s/]+\/[^\s/]+\/issues\/\d+)|(?:[A-Za-z0-9_][A-Za-z0-9_.-]*\/[A-Za-z0-9_][A-Za-z0-9_.-]*)?#\d+)/gi;
+export function closingRefs(text, repo) {
+  const out = [];
+  for (const m of String(text || "").matchAll(CLOSE_RX)) {
+    const r = parseRef(m[1], repo);
+    if (r && !out.some(x => sameRef(x, r))) out.push(r);
+  }
+  return out;
+}
+
+// Images a text links or names: a Markdown image, an <img src>, a link or a path ending .png/.jpg/.jpeg/.gif/.webp.
+const IMAGE_RXS = [/!\[[^\]]*\]\(\s*<?([^)\s>]+)>?(?:\s+"[^"]*")?\s*\)/g, /<img\b[^>]*\bsrc=["']([^"']+)["']/gi, /((?:https?:\/\/[^\s<>()"'`]+|[\w.~/-]+)\.(?:png|jpe?g|gif|webp))(?![\w/])/gi];
+export function imagesIn(text) {
+  const out = [];
+  for (const rx of IMAGE_RXS) for (const m of String(text || "").matchAll(rx)) { const u = m[1].replace(/[.,;:]+$/, ""); if (!out.includes(u)) out.push(u); }
+  return out;
+}
+
+// A pull request's body → its first paragraph of prose, as one line (headings, HTML comments and the closing line skipped).
+export function firstParagraph(body, max = 400) {
+  const lines = String(body || "").replace(/<!--[\s\S]*?-->/g, "").split(/\r?\n/), got = [];
+  for (const raw of lines) {
+    const l = raw.trim();
+    if (!l) { if (got.length) break; continue; }
+    if (/^#{1,6}\s/.test(l) || /^(?:closes|fixes|resolves|part of)\b/i.test(l) || /^🤖/.test(l) || /^https:\/\/claude\.ai\//.test(l)) { if (got.length) break; continue; }
+    got.push(l.replace(/^[-*]\s+/, ""));
+  }
+  return oneLine(got.join(" "), max);
+}
+
+// The summary's text. story: {ref, title, open, reason ("COMPLETED" | "NOT_PLANNED" | ""), closedAt}; parsed: parseStory's;
+// comments: [{body, createdAt, association, login}]; prs: [{number, url, title, state, merged, body, mergeCommit,
+// commits: [{oid, headline}], totalCommits, part}] (trusted authors only); closing: "completed" | "not planned" when
+// the summary is written just before the close; notDone: [text] the caller adds.
+// A line someone added to "Not done" (summary --not-done): kept when the summary is written again without one.
+const NOTE = "Note: ";
+export const summaryNotes = body => [...String(body || "").matchAll(/^- Note: (.+)$/gm)].map(m => m[1].trim());
+export function buildSummary({story, parsed, comments = [], prs = [], closing = "", notDone = []}) {
+  const p = proofs(comments), out = ["## Summary"];
+  const how = closing || (story.open ? "" : story.reason === "NOT_PLANNED" ? "not planned" : "completed");
+  out.push(how ? `Closed as ${how}${story.closedAt && !closing ? " (" + String(story.closedAt).slice(0, 10) + ")" : ""}.` : "Still open.");
+  out.push("", "### What changed");
+  const merged = prs.filter(x => x.merged), shown = merged.length ? merged : prs;
+  if (!shown.length) out.push("No pull request is linked to this story.");
+  for (const x of shown) {
+    const what = firstParagraph(x.body);
+    out.push(`- #${x.number} ${oneLine(x.title, 200)} (${x.merged ? "merged" : String(x.state || "").toLowerCase()}${x.part ? ", part of this story" : ""})${what ? ": " + what : ""}`);
+  }
+  out.push("", "### Criteria");
+  const notMet = [];
+  for (const c of parsed.criteria) {
+    const id = c.id || "(no id)";
+    if (c.dropped) { out.push(`- ~~${id}: ${c.text}~~ (dropped)`); continue; }
+    const proof = c.done && c.id && p[c.id] ? p[c.id].proof : "";
+    out.push(`- [${proof ? "x" : " "}] ${id}: ${c.text}`, `  ${proof ? "Proof: " + proof : c.done ? "Ticked without proof." : "Not met."}`);
+    if (!proof) notMet.push(`${id}: ${c.text} (${c.done ? "ticked without proof" : "not met"})`);
+  }
+  if (!parsed.criteria.length) out.push("No criteria.");
+  out.push("", "### Pull requests and commits");
+  if (!prs.length) out.push("None.");
+  for (const x of prs) {
+    const commits = (x.commits || []).map(c => `${c.oid} ${oneLine(c.headline, 120)}`);
+    const more = (x.totalCommits || commits.length) - commits.length;
+    out.push(`- ${x.url || "#" + x.number}: ${x.merged ? "merged" + (x.mergeCommit ? ", merge commit " + x.mergeCommit : "") : String(x.state || "").toLowerCase()}`);
+    for (const c of commits) out.push(`  - ${c}`);
+    if (more > 0) out.push(`  - and ${more} more`);
+  }
+  const shots = [];
+  const add = t => { for (const u of imagesIn(t)) if (!shots.includes(u)) shots.push(u); };
+  for (const id of Object.keys(p)) add(p[id].proof);
+  for (const x of prs) add(x.body);
+  for (const c of comments) if (trusted(c.association) && !isSummary(c)) add(c.body);
+  out.push("", "### Screenshots");
+  if (!shots.length) out.push("None.");
+  for (const u of shots.slice(0, 40)) out.push(/^https?:\/\//.test(u) ? `- ![](${u})` : `- ${u}`);
+  if (shots.length > 40) out.push(`- and ${shots.length - 40} more`);
+  const why = (comments || []).filter(c => trusted(c.association) && /^Not planned:/.test(String(c.body || "").trim())).sort((a, b) => String(a.createdAt).localeCompare(String(b.createdAt))).pop();
+  const lines = [...notMet, ...(why ? [oneLine(splitLines(String(why.body).trim())[0], 1000)] : []), ...notDone.map(t => oneLine(t, 1000)).filter(Boolean).map(t => NOTE + t)];
+  out.push("", "### Not done");
+  out.push(...(lines.length ? lines.map(l => "- " + l) : ["Nothing."]));
+  const text = out.join("\n");
+  return cap(text, SUMMARY_MAX - 200).text + "\n\n" + SUMMARY_MARK + "\n" + CLAUDE_MARK;
+}
+
 // ---- the order ----
 const ORDER_LINE = /^[ \t]*(?:[0-9]+[.)]|[-*])[ \t]+(\S+)/;
 // The order issue's body → {lines, entries: [{ref, key, line}] (the first line of each story, top first), dups: [{ref,

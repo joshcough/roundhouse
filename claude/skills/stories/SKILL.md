@@ -75,12 +75,22 @@ The tool prints the story's reference (`owner/repo#12`) and URL. Tell the user t
 
 ## Done
 
+**The story, not the pull request, is where the finished record lives.** A reader opens the closed story and finds
+each criterion ticked with its proof and one summary comment: what changed, the proof, the pull requests and commits,
+the screenshots, what was not done. Put proof in ticks, not only in the PR.
+
 - When a criterion is met: `STORIES tick <ref> <id> --proof <text>`, where the proof is something a person can open: a
   test name, a commit, a screenshot's path or link. A box ticked on the website with no proof does not count.
 - `STORIES check <ref>` exits 0 only when every live criterion is ticked with proof. Run it before you say a story is
   done.
 - The usual close is the pull request's: its body says `Closes #12` (the story's number, in the same repo) when it
   covers every open criterion, and `Part of #12` when it covers some. Merging into the default branch closes the story.
+  Open the PR with `Part of #12` and change it to `Closes #12` once `check` passes: in a repo that runs the stories
+  workflow, a PR that closes a story fails its `stories / gate` check (`STORIES pr-check`) while a criterion is not
+  ticked with proof, and a tick re-runs it.
+- Closing posts the summary (`close` writes it before it closes; the stories workflow writes it when a merge closes
+  the story; either edits the one already there). `STORIES summary <ref>` prints it; `STORIES backfill` lists closed
+  stories with no summary or unproven criteria (`--post` writes their summaries).
 - `STORIES close <ref>` refuses while a criterion is open. A story that will not be done:
   `STORIES close <ref> --not-planned --reason <text>`.
 - A closing note goes with the close: `STORIES close <ref> --comment <text>`. Never comment on a story with

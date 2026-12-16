@@ -21,6 +21,16 @@
 //   close <ref> [--not-planned --reason <text>] [--comment <text>]   refuses while a criterion is open, unless not
 //                                           planned; --comment: a closing note, posted as Claude's (never as the owner's)
 //   init --repo <owner/repo>                the labels and, in the order repo, the order issue (pinned)
+//   pr-check <owner/repo#pr> [--json]       the CI gate: exit 1 while a story the pull request closes ("Closes #n", or a
+//                                           link GitHub will close) has a criterion not ticked with proof
+//   summary <ref> [--post] [--not-done <text>]... [--json]   the story's finished record: what changed, each criterion
+//                                           with its proof, pull requests and commits, screenshots, what was not done;
+//                                           --post: one comment on a closed story, edited in place on a second run
+//   backfill [--repo <owner/repo>] [--post] [--json]   closed stories with no summary or with criteria not ticked with
+//                                           proof, and the pull requests that closed them; --post posts each one's summary
+//   recheck <ref> --workflow <file> [--wait <seconds>]   re-runs the newest pull_request run of that workflow for each
+//                                           open pull request that closes the story (CI, after a tick, an untick or an edit);
+//                                           a run still going is waited for (default 120 s)
 //
 // A <ref> is owner/repo#12, an issue's URL, or #12 when --repo is given or only one repo is configured.
 // Which repos hold stories and which holds the order issue: {"repos": ["owner/app"], "order": "owner/app", "doneDays": 14},
@@ -61,6 +71,10 @@ export const COMMANDS = {
   check: {args: ["ref"], flags: {"--repo": "v", "--ready": "b"}},
   close: {args: ["ref"], flags: {"--repo": "v", "--not-planned": "b", "--reason": "v", "--comment": "v"}},
   init: {args: [], flags: {"--repo": "v"}},
+  "pr-check": {args: ["pr"], flags: {}},
+  summary: {args: ["ref"], flags: {"--repo": "v", "--post": "b", "--not-done": "m"}},
+  backfill: {args: [], flags: {"--repo": "v", "--post": "b"}},
+  recheck: {args: ["ref"], flags: {"--repo": "v", "--workflow": "v", "--wait": "v"}},
 };
 export function usage() {
   const src = fs.readFileSync(fileURLToPath(import.meta.url), "utf8").split("\n");
@@ -109,7 +123,9 @@ export function makeGh(command) {
     if (r.status !== 0) {
       let msg = String(r.stderr || "").trim();
       try { const j = JSON.parse(r.stdout); if (j && j.message) msg = j.message + (msg ? " (" + msg.split("\n")[0] + ")" : ""); } catch { /* not JSON */ }
-      throw new GhError(oneLine(msg || "gh exit " + r.status, 300));
+      const e = new GhError(oneLine(msg || "gh exit " + r.status, 300));
+      e.stdout = r.stdout || "";
+      throw e;
     }
     return r.stdout;
   };
@@ -118,6 +134,7 @@ export function makeGh(command) {
 // ---- GitHub ----
 const DEP = "id databaseId number title state authorAssociation repository{nameWithOwner isPrivate} labels(first:10){nodes{name}}";
 const FIELDS = `id databaseId number title body state stateReason url createdAt updatedAt closedAt authorAssociation repository{nameWithOwner isPrivate} labels(first:20){nodes{name}} blockedBy(first:20){nodes{${DEP}}} blocking(first:20){nodes{${DEP}}} closedByPullRequestsReferences(first:10,includeClosedPrs:true){nodes{number url state headRefName authorAssociation}}`;
+const PR = "number url title state merged body authorAssociation headRefName headRefOid repository{nameWithOwner isPrivate} mergeCommit{abbreviatedOid} commits(last:20){totalCount nodes{commit{abbreviatedOid messageHeadline}}}";
 const Q = {
   // the poll's list (tools/stories-poll.mjs): each issue also with its newest comments (questions, to-do 876) and the
   // pull requests that mention it (a "Part of" one counts toward the story)
@@ -125,6 +142,10 @@ const Q = {
   list: `query StoriesList($owner:String!,$name:String!,$label:String!,$after:String){repository(owner:$owner,name:$name){nameWithOwner isPrivate issues(first:100,after:$after,labels:[$label],orderBy:{field:CREATED_AT,direction:ASC}){pageInfo{hasNextPage endCursor} nodes{${FIELDS}}}}}`,
   one: `query StoryOne($owner:String!,$name:String!,$number:Int!){repository(owner:$owner,name:$name){nameWithOwner isPrivate issue(number:$number){${FIELDS} comments(last:100){nodes{body createdAt authorAssociation}}}}}`,
   repo: `query StoryRepo($owner:String!,$name:String!){repository(owner:$owner,name:$name){nameWithOwner isPrivate}}`,
+  // the finished record (story #173): the comments with their ids and authors, and every pull request that closes the
+  // story or mentions it, with its commits
+  record: `query StoryRecord($owner:String!,$name:String!,$number:Int!){repository(owner:$owner,name:$name){nameWithOwner isPrivate issue(number:$number){${FIELDS} comments(last:100){nodes{databaseId url body createdAt authorAssociation author{login}}} closing: closedByPullRequestsReferences(first:10,includeClosedPrs:true){nodes{${PR}}} timelineItems(last:50,itemTypes:[CROSS_REFERENCED_EVENT]){nodes{... on CrossReferencedEvent{source{... on PullRequest{${PR}}}}}}}}}`,
+  prCheck: `query StoryPrCheck($owner:String!,$name:String!,$number:Int!){repository(owner:$owner,name:$name){nameWithOwner defaultBranchRef{name} pullRequest(number:$number){number url body state baseRefName closingIssuesReferences(first:25){nodes{number repository{nameWithOwner}}}}}}`,
   pin: `mutation StoryPin($id:ID!){pinIssue(input:{issueId:$id}){issue{number}}}`,
 };
 
@@ -135,11 +156,15 @@ function partOf(pr, repo, number) {
   return false;
 }
 export function hub(gh) {
-  const graphql = (query, vars) => {
+  // partial: a query whose data came back with errors beside it (a node the token cannot read is null) keeps the data
+  const graphql = (query, vars, {partial = false} = {}) => {
     const args = ["api", "graphql", "-f", "query=" + query];
     for (const [k, v] of Object.entries(vars)) if (v != null) args.push(typeof v === "number" ? "-F" : "-f", k + "=" + v);
-    const j = JSON.parse(gh(args));
-    if (j.errors && j.errors.length) throw new GhError(oneLine(j.errors[0].message, 300));
+    let raw;
+    try { raw = gh(args); }
+    catch (err) { if (!(partial && err instanceof GhError && err.stdout)) throw err; raw = err.stdout; }
+    const j = JSON.parse(raw);
+    if (j.errors && j.errors.length && !(partial && j.data)) throw new GhError(oneLine(j.errors[0].message, 300));
     return j.data;
   };
   const rest = (method, p, body) => { const out = gh(["api", "-X", method, p, ...(body ? ["--input", "-"] : [])], body ? JSON.stringify(body) : null); try { return out.trim() ? JSON.parse(out) : null; } catch { return null; } };
@@ -187,6 +212,28 @@ export function hub(gh) {
       const s = model(d.repository.issue);
       cache.set(key, s);
       return s;
+    },
+    // → {s (the story, comments with ids and logins), prs: [trusted pull requests that close it or say "Part of" it]}
+    record(ref) {
+      const r = typeof ref === "string" ? parseRef(ref) : ref;
+      const d = graphql(Q.record, {...names(r.repo), number: r.number});
+      if (!d || !d.repository || !d.repository.issue) throw new GhError("no issue " + refText(r));
+      const n = d.repository.issue, s = model(n), repo = s.repo, prs = [];
+      const pr = (p, part) => ({number: p.number, url: p.url, private: !!(p.repository && p.repository.isPrivate), title: oneLine(p.title), state: String(p.state || "").toLowerCase(), merged: !!p.merged, body: p.body || "", head: p.headRefOid || "",
+        repo: p.repository ? p.repository.nameWithOwner : repo, mergeCommit: p.mergeCommit ? p.mergeCommit.abbreviatedOid : "", part,
+        commits: (p.commits?.nodes || []).filter(Boolean).map(c => ({oid: c.commit.abbreviatedOid, headline: c.commit.messageHeadline})), totalCommits: p.commits ? p.commits.totalCount : 0});
+      for (const p of n.closing?.nodes || []) if (p && F.trusted(p.authorAssociation) && !prs.some(x => x.url === p.url)) prs.push(pr(p, false));
+      for (const e of n.timelineItems?.nodes || []) { const p = e && e.source; if (p && p.number && F.trusted(p.authorAssociation) && partOf(p, repo, n.number) && !prs.some(x => x.url === p.url)) prs.push(pr(p, true)); }
+      return {s, prs};
+    },
+    // → {number, url, body, state, base, closes: [{repo, number}]}
+    // → {number, url, body, state, base, toDefault (its base is the repo's default branch), closes: [{repo, number}]}
+    pr(repo, number) {
+      const d = graphql(Q.prCheck, {...names(repo), number}, {partial: true});
+      if (!d || !d.repository || !d.repository.pullRequest) throw new GhError(`no pull request ${repo}#${number}`);
+      const p = d.repository.pullRequest, def = d.repository.defaultBranchRef ? d.repository.defaultBranchRef.name : "";
+      return {number: p.number, url: p.url, body: p.body || "", state: p.state, base: p.baseRefName, toDefault: !def || p.baseRefName === def,
+        closes: (p.closingIssuesReferences?.nodes || []).filter(i => i && i.repository).map(i => ({repo: i.repository.nameWithOwner, number: i.number}))};
     },
     isPrivate(repo) { const d = graphql(Q.repo, names(repo)); if (!d || !d.repository) throw new GhError("cannot read " + repo); return !!d.repository.isPrivate; },
     pin: id => graphql(Q.pin, {id}),
@@ -402,6 +449,44 @@ function aboveBlocker(H, w, s) {
   return blockers(H, s, w).filter(b => b.open && rankOf(w, b.ref) > mine).map(b => `${s.ref} is ranked above its blocker ${b.ref}; to fix: rank ${s.ref} --after ${b.ref}`);
 }
 
+// ---- the finished record (story #173) ----
+// The summary of one story, and (post) its one comment: a summary comment already there (F.isSummary) is edited, else
+// one is added. → {text, s, prs, posted: "added" | "edited" | "unchanged" | ""}
+export function summaryOf(H, ref, {closing = "", notDone = [], post = false, closedOnly = false} = {}) {
+  const rec = H.record(ref), s = rec.s;
+  if (!s.isStory) fail(`${s.ref} is not a story (it has no ${F.STORY_LABEL} label)`);
+  if (!s.trusted) fail(`${s.ref} is not trusted: no summary is written for it`);
+  // a public story never names a private one: a private repo's pull request is left out, and a private reference in
+  // what is left is blanked
+  const prs = s.private ? rec.prs : rec.prs.filter(p => !p.private);
+  if (post && closedOnly && s.open) fail(`${s.ref} is open: its summary is posted when it closes (close posts it; so does the stories workflow)`);
+  const old = (s.comments || []).filter(F.isSummary).pop();
+  // a note added with --not-done stays when the summary is written again (the workflow, backfill) without one
+  if (!notDone.length && old) notDone = F.summaryNotes(old.body);
+  let text = F.buildSummary({story: s, parsed: s.parsed, comments: s.comments || [], prs, closing, notDone});
+  if (!s.private) for (const r of F.refsIn(text)) {
+    if (r.repo.toLowerCase() === s.repo.toLowerCase()) continue;
+    let priv = true;
+    try { priv = H.isPrivate(r.repo); } catch (err) { if (!(err instanceof GhError)) throw err; }
+    if (priv) text = text.split(refText(r)).join("(a private reference)");
+  }
+  let posted = "";
+  if (post) {
+    if (old && old.id) {
+      if (same(old.body, text)) posted = "unchanged";
+      else { H.rest("PATCH", `repos/${s.repo}/issues/comments/${old.id}`, {body: text}); posted = "edited"; }
+    } else { comment(H, s, text); posted = "added"; }
+  }
+  return {text, s, prs, posted};
+}
+// "owner/repo#12" or a pull request's URL → {repo, number}
+function prRef(text) {
+  const m = /^https:\/\/github\.com\/([^/\s]+\/[^/\s]+)\/pull\/(\d+)(?:[/?#].*)?$/.exec(String(text).trim());
+  const r = m ? {repo: m[1], number: +m[2]} : parseRef(text);
+  if (!r || !r.repo) throw new UsageError("pr-check takes owner/repo#12 or a pull request's URL, not " + JSON.stringify(text));
+  return r;
+}
+
 // ---- the commands ----
 export function run(argv, io = {out: s => process.stdout.write(s + "\n"), err: s => process.stderr.write(s + "\n")}) {
   const {cmd, args, o} = parseArgs(argv);
@@ -597,6 +682,10 @@ export function run(argv, io = {out: s => process.stdout.write(s + "\n"), err: s
     if (s.open) {
       if (dropped) comment(H, s, "Not planned: " + oneLine(o["--reason"], 1000));
       if (note) comment(H, s, note);
+      // the finished record goes on the story before it closes, so the workflow the close fires edits this one comment
+      // instead of adding a second (story #173)
+      try { summaryOf(H, s, {closing: dropped ? "not planned" : "completed", post: true}); }
+      catch (err) { if (!(err instanceof GhError)) throw err; warn("the summary was not posted: " + err.message + " (summary " + s.ref + " --post writes it)"); }
       H.rest("PATCH", repoPath(s), {state: "closed", state_reason: dropped ? "not_planned" : "completed"});
     }
     let tail = "";
@@ -606,6 +695,97 @@ export function run(argv, io = {out: s => process.stdout.write(s + "\n"), err: s
       catch (err) { if (!(err instanceof StoryError || err instanceof GhError)) throw err; warn("the order was not changed: " + err.message); }
     }
     io.out(`${s.ref} ${s.open ? "closed" : "was already closed"} as ${dropped ? "not planned" : "completed"}${tail}`);
+    return 0;
+  }
+
+  if (cmd === "pr-check") {
+    const pr = prRef(args[0]), p = H.pr(pr.repo, pr.number), refs = [];
+    // GitHub closes issues only from a pull request into the default branch: elsewhere the keywords close nothing
+    if (!p.toDefault) { io.out(`${refText(pr)} goes into ${p.base}, not the default branch: it will close no issue, so nothing to check`); return 0; }
+    for (const r of [...p.closes, ...F.closingRefs(p.body, pr.repo)]) if (!refs.some(x => F.sameRef(x, r))) refs.push(r);
+    const res = [];
+    for (const r of refs) {
+      let s;
+      try { s = H.one(r); } catch (err) { if (!(err instanceof GhError)) throw err; res.push({ref: refText(r), skipped: "cannot be read: " + err.message}); continue; }
+      if (!s.isStory) { res.push({ref: s.ref, skipped: "not a story"}); continue; }
+      if (!s.trusted) { res.push({ref: s.ref, skipped: "not trusted"}); continue; }
+      res.push({ref: s.ref, title: s.title, ...F.gate(s.parsed, s.comments)});
+    }
+    const bad = res.filter(x => !x.skipped && !x.ok);
+    if (o["--json"]) json({pr: refText(pr), stories: res, ok: !bad.length});
+    else {
+      if (!res.length) io.out(`${refText(pr)} closes no issue: nothing to check`);
+      for (const x of res) {
+        if (x.skipped) { io.out(`${x.ref}: skipped (${x.skipped})`); continue; }
+        if (x.ok) { io.out(`${x.ref}: every criterion is ticked with proof (${x.title})`); continue; }
+        io.out(`${x.ref}: NOT DONE (${x.title})`);
+        if (x.format) io.out("  format: the story has no criteria or an id written twice");
+        for (const id of x.open) io.out(`  open: ${id}`);
+        for (const id of x.unproven) io.out(`  ticked without proof: ${id}`);
+        io.out(`  Tick each with proof (node tools/stories.mjs tick ${x.ref} <id> --proof <text>), or say "Part of" instead of "Closes".`);
+      }
+    }
+    for (const x of res) if (x.skipped && x.skipped.startsWith("cannot")) warn(`warning: ${x.ref} ${x.skipped}`);
+    return bad.length ? 1 : 0;
+  }
+
+  if (cmd === "summary") {
+    const res = summaryOf(H, ref(args[0]), {notDone: o["--not-done"] || [], post: !!o["--post"], closedOnly: true});
+    if (o["--json"]) json({ref: res.s.ref, url: res.s.url, posted: res.posted, text: res.text});
+    else io.out(o["--post"] ? `${res.s.ref} summary ${res.posted}: ${res.s.url}` : res.text);
+    return 0;
+  }
+
+  if (cmd === "backfill") {
+    const repos = o["--repo"] ? [o["--repo"]] : cfg.repos;
+    if (!repos.length) fail(NO_CONFIG);
+    const rows = [];
+    for (const repo of repos) {
+      for (const i of H.list(repo, F.STORY_LABEL).issues) {
+        if (i.open || !i.isStory || !i.trusted) continue;
+        const {s, prs} = H.record(i);
+        const g = F.gate(s.parsed, s.comments || []), has = (s.comments || []).some(F.isSummary);
+        const dropped = s.reason === "NOT_PLANNED";
+        if (has && (dropped || g.ok)) continue;
+        rows.push({ref: s.ref, title: s.title, url: s.url, dropped, summary: has, open: dropped ? [] : g.open, unproven: dropped ? [] : g.unproven, prs: prs.map(p => ({number: p.number, url: p.url, title: p.title, merged: p.merged, mergeCommit: p.mergeCommit, part: p.part}))});
+      }
+    }
+    if (o["--post"]) for (const row of rows) { row.posted = summaryOf(H, row.ref, {post: true}).posted; }
+    if (o["--json"]) json({stories: rows});
+    else {
+      if (!rows.length) io.out("every closed story has its summary and its criteria ticked with proof");
+      for (const row of rows) {
+        io.out(`${row.ref}  ${row.title}${row.dropped ? "  (not planned)" : ""}`);
+        if (row.open.length) io.out("  open: " + row.open.join(", "));
+        if (row.unproven.length) io.out("  ticked without proof: " + row.unproven.join(", "));
+        for (const p of row.prs) io.out(`  ${p.part ? "part of it" : "closed by"}: #${p.number} ${p.merged ? "merged " + p.mergeCommit : "not merged"} ${p.title}`);
+        io.out("  summary: " + (row.posted ? row.posted + " " + row.url : row.summary ? "posted" : "none yet"));
+      }
+    }
+    return 0;
+  }
+
+  if (cmd === "recheck") {
+    const file = need("--workflow", "the workflow's file name");
+    if (!/^[\w.-]+\.ya?ml$/.test(file)) throw new UsageError("--workflow takes a workflow's file name (stories.yml), not " + JSON.stringify(file));
+    const waitMs = o["--wait"] != null ? +o["--wait"] * 1000 : 120000;
+    if (!(waitMs >= 0 && waitMs <= 600000)) throw new UsageError("--wait is 0 to 600 seconds");
+    const r = ref(args[0]), {s, prs} = H.record(r);
+    if (!s.isStory) { io.out(`${s.ref} is not a story: nothing to re-run`); return 0; }
+    const open = prs.filter(p => !p.part && p.state === "open" && p.head);
+    if (!open.length) io.out(`${s.ref}: no open pull request closes it`);
+    const sleep = ms => Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, ms);
+    for (const p of open) {
+      if (p.repo.toLowerCase() !== s.repo.toLowerCase()) { io.out(`#${p.number} is in ${p.repo}: its own checks re-run there (push, or edit its body)`); continue; }
+      const newest = () => { const runs = H.rest("GET", `repos/${s.repo}/actions/workflows/${file}/runs?event=pull_request&head_sha=${p.head}&per_page=1`); return runs && runs.workflow_runs && runs.workflow_runs[0]; };
+      // a run still going may have read the story before this tick, and GitHub refuses to re-run it until it ends
+      let run = newest();
+      for (const end = Date.now() + waitMs; run && run.status && run.status !== "completed" && Date.now() < end;) { sleep(Math.min(5000, Math.max(1, end - Date.now()))); run = newest(); }
+      if (!run) { io.out(`#${p.number}: no ${file} run for ${p.head.slice(0, 7)}`); continue; }
+      if (run.status && run.status !== "completed") { io.out(`#${p.number}: run ${run.id} is still ${run.status}: not re-run (push, or edit its body, to check again)`); continue; }
+      try { H.rest("POST", `repos/${s.repo}/actions/runs/${run.id}/rerun`); io.out(`#${p.number}: re-ran ${file} run ${run.id}`); }
+      catch (err) { if (!(err instanceof GhError)) throw err; io.out(`#${p.number}: GitHub refused to re-run run ${run.id} (${err.message}): re-run it by hand, or edit the pull request's body`); }
+    }
     return 0;
   }
 

@@ -212,7 +212,7 @@ Trim elsewhere in the brief so tests/token-overhead.test.mjs stays within budget
    adds nothing), formatRows line, board test for the button and its sent state.
 5. (mechanical) brief lines (docs/one-ai-brief.md, tools/term-watch.sh), trim to budget; changelog.d/work-check.md.
 6. UI review (fresh Fable): throwaway bridge, made-up rows (one stuck waiter, one agent), Work at 390 and 1194 px,
-   Default and Huge text, ❓ tapped; screenshots kept under the worktree's `docs/shots-work-check/` (not committed).
+   Default and Huge text, ❓ tapped; screenshots kept in the scratchpad (not committed).
 
 ## Sweep list
 

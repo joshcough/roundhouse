@@ -1,0 +1,87 @@
+name: stories
+# A finished story is the one place to read what was done (story #173, docs/stories.md "The finished record"). Called by a
+# repo's own workflow (this repo: stories-gate.yml; another repo: the snippet in docs/stories.md, with
+# `uses: joshcough/roundhouse/.github/workflows/stories.yml@main`). Which job runs is chosen by the caller's event:
+#   gate     pull_request: fails while a story the pull request closes ("Closes #n", or a link GitHub will close) has a
+#            criterion not ticked with proof (tools/stories.mjs pr-check). It reads the PR and the story live.
+#   recheck  a trusted comment on a story (a tick or an untick writes one) or an edit of a story: re-runs the gate of each
+#            open PR that closes it. issue_comment and issues events run the default branch's copy of the caller.
+#   summary  a story closed: posts its one summary comment, or edits the one already there (summary --post).
+# Every job asks only for what it uses; the caller grants the union (contents read, pull-requests read, issues write,
+# actions write). A fork's pull request gets a read-only token: the gate needs nothing more.
+on:
+  workflow_call:
+    inputs:
+      tools-ref:
+        description: "The joshcough/roundhouse ref whose tools/stories.mjs another repo runs"
+        type: string
+        default: main
+        required: false
+jobs:
+  gate:
+    if: github.event_name == 'pull_request'
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions: { contents: read, pull-requests: read, issues: read }
+    steps:
+      # here, the job's own checkout (a pull request tests its own gate); elsewhere, the tools from joshcough/roundhouse
+      - uses: actions/checkout@v4
+        if: github.repository == 'joshcough/roundhouse'
+      - uses: actions/checkout@v4
+        if: github.repository != 'joshcough/roundhouse'
+        with: { repository: joshcough/roundhouse, ref: "${{ inputs.tools-ref }}", path: .roundhouse }
+      - uses: actions/setup-node@v4
+        with: { node-version: 22 }
+      - env:
+          GH_TOKEN: ${{ github.token }}
+          REPO: ${{ github.repository }}
+          PR: ${{ github.event.pull_request.number }}
+          TOOLS: ${{ github.repository == 'joshcough/roundhouse' && '.' || '.roundhouse' }}
+        run: node "$TOOLS/tools/stories.mjs" pr-check "$REPO#$PR"
+  recheck:
+    if: >-
+      (github.event_name == 'issue_comment' && !github.event.issue.pull_request
+        && contains(fromJSON('["OWNER","MEMBER","COLLABORATOR"]'), github.event.comment.author_association))
+      || (github.event_name == 'issues' && github.event.action == 'edited')
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions: { actions: write, contents: read, pull-requests: read, issues: read }
+    steps:
+      - uses: actions/checkout@v4
+        if: github.repository == 'joshcough/roundhouse' && contains(github.event.issue.labels.*.name, 'story')
+      - uses: actions/checkout@v4
+        if: github.repository != 'joshcough/roundhouse' && contains(github.event.issue.labels.*.name, 'story')
+        with: { repository: joshcough/roundhouse, ref: "${{ inputs.tools-ref }}", path: .roundhouse }
+      - uses: actions/setup-node@v4
+        if: contains(github.event.issue.labels.*.name, 'story')
+        with: { node-version: 22 }
+      - if: contains(github.event.issue.labels.*.name, 'story')
+        env:
+          GH_TOKEN: ${{ github.token }}
+          REPO: ${{ github.repository }}
+          NUM: ${{ github.event.issue.number }}
+          WORKFLOW_REF: ${{ github.workflow_ref }}
+          TOOLS: ${{ github.repository == 'joshcough/roundhouse' && '.' || '.roundhouse' }}
+        # the caller's file (owner/repo/.github/workflows/<file>@ref): its pull_request runs hold the gate
+        run: |
+          file="${WORKFLOW_REF%%@*}"; file="${file##*/}"
+          node "$TOOLS/tools/stories.mjs" recheck "$REPO#$NUM" --workflow "$file"
+  summary:
+    if: github.event_name == 'issues' && github.event.action == 'closed' && contains(github.event.issue.labels.*.name, 'story')
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions: { issues: write, contents: read, pull-requests: read }
+    steps:
+      - uses: actions/checkout@v4
+        if: github.repository == 'joshcough/roundhouse'
+      - uses: actions/checkout@v4
+        if: github.repository != 'joshcough/roundhouse'
+        with: { repository: joshcough/roundhouse, ref: "${{ inputs.tools-ref }}", path: .roundhouse }
+      - uses: actions/setup-node@v4
+        with: { node-version: 22 }
+      - env:
+          GH_TOKEN: ${{ github.token }}
+          REPO: ${{ github.repository }}
+          NUM: ${{ github.event.issue.number }}
+          TOOLS: ${{ github.repository == 'joshcough/roundhouse' && '.' || '.roundhouse' }}
+        run: node "$TOOLS/tools/stories.mjs" summary "$REPO#$NUM" --post

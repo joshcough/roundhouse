@@ -55,8 +55,10 @@ Support file for the `build-loop` and `review-loop` skills; not a skill of its o
   story's other criteria are out of scope, not failures.
 - Ticks: after the gate passes and the PR is open, `LEDGER story-ticks --pr <url>` ticks each met one with the
   ledger's evidence. That is the only way a loop ticks a story; what it lists as not ticked goes in `not_done`.
-- The PR body says `Closes <ref>` when the brief says so, else `Part of <ref>`. After the ticks, `STORIES check <ref>`
-  exiting 1 on a `Closes` PR: change the line to `Part of <ref>` (`gh pr edit`) and name the open ids in `not_done`.
+- The PR opens with `Part of <ref>`. After the ticks, when the brief says `Closes` and `STORIES check <ref>` exits 0,
+  change the line to `Closes <ref>` (`gh pr edit`): the stories check on the PR (`STORIES pr-check`) then runs once,
+  green. Still exit 1: keep `Part of` and name the open ids in `not_done`.
+- The story, not the PR, is where the finished record lives: proof goes in ticks, and closing posts its summary.
 
 ## Worker mode
 

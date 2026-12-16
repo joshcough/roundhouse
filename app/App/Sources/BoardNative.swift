@@ -25,6 +25,8 @@ enum BoardNative {
         case dictation(Action, draft: String)
         case cards
         case attach
+        /// story #152: Save transcript's file, handed to the app's own share sheet (name: a plain file name; text: Markdown)
+        case share(name: String, text: String)
         /// to-do #352: the board's Settings (BoardSettings.op)
         case shell(BoardSettings.Op)
     }
@@ -37,6 +39,9 @@ enum BoardNative {
         switch op {
         case "cards": return .cards
         case "attach": return .attach
+        case "share":
+            guard let name = o["name"] as? String, let text = o["text"] as? String, let safe = shareName(name), text.utf8.count <= maxShare else { return nil }
+            return .share(name: safe, text: text)
         case "dictation":
             guard let a = (o["action"] as? String).flatMap(Action.init(rawValue:)) else { return nil }
             let draft = o["draft"] as? String ?? ""
@@ -67,9 +72,23 @@ enum BoardNative {
         return "window.dispatchEvent(new CustomEvent(\"nr-native\", {detail: \(json)}));"
     }
 
-    /// Set at document start beside BoardShell.startScript: what the app offers the page (its attach menu always).
+    /// Set at document start beside BoardShell.startScript: what the app offers the page (its attach menu and its share
+    /// sheet always).
     static func featuresScript(dictation: Bool) -> String {
-        "window.nrNativeFeatures = Object.freeze({dictation: \(dictation ? "true" : "false"), attach: true});"
+        "window.nrNativeFeatures = Object.freeze({dictation: \(dictation ? "true" : "false"), attach: true, share: true});"
+    }
+
+    /// Story #152: the most a shared transcript may be (the bridge sends at most about 1 MB of words a save).
+    static let maxShare = 4 * 1024 * 1024
+    /// A shared file's name: letters, digits, `-`, `_` and `.`, ending in .md, never a path; nil for anything else.
+    static func shareName(_ name: String) -> String? {
+        guard (4...80).contains(name.count), name.hasSuffix(".md"), !name.hasPrefix("."),
+              name.unicodeScalars.allSatisfy({ CharacterSet.alphanumerics.contains($0) && $0.isASCII || "-_.".unicodeScalars.contains($0) }) else { return nil }
+        return name
+    }
+    /// The page's answer to a share: an `nr-native` event {kind: "share", ok} (ok: he finished it, false: he closed it).
+    static func shareScript(ok: Bool) -> String {
+        "window.dispatchEvent(new CustomEvent(\"nr-native\", {detail: {kind: \"share\", ok: \(ok ? "true" : "false")}}));"
     }
 
     /// A picture from the attach menu as the page takes it: a PNG or a JPEG as it is, anything else (HEIC from the

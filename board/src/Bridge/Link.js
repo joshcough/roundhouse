@@ -180,6 +180,7 @@ export const ROUTES = new Set([
   "POST /v1/board/tabs", // to-do #1007: Hide this tab / Show
   "POST /v1/board/dismissed", // to-do #1039: Dismiss on a Just finished row
   "POST /v1/board/star", "GET /v1/board/stars", // story #212: star a chat message; the Starred list
+  "GET /v1/board/transcript", // story #152: Save transcript
 ]);
 export const ID_ROUTES = [
   ["POST", /^\/v1\/todos\/[1-9][0-9]{0,8}\/action$/],

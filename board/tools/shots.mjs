@@ -12,11 +12,14 @@
 //   node board/tools/shots.mjs <port> --tabs    (to-dos #1007/#1011: Hide this tab on Jira, Settings' Hidden tabs and Show, the last tab kept; Check now on Work check ends with its result; exit 1 on a failure)
 //   node board/tools/shots.mjs <port> --history <out dir> [marker]  (story #213: Chat at 390 touch and 1194, Default and Huge: Show older pages back to the first row with
 //                                         the marker in its words (the bridge's archive too), each once; with the bridge cut off the device's own history draws and pages; Settings > General's line; exit 1 on a failure)
+//   node board/tools/shots.mjs <port> --transcript <out dir>  (story #152: Settings > General > Save transcript at 390 touch and 1194, Default and Huge: a new device saves
+//                                         the whole conversation, a second save only the note added since, a third says nothing is new; the button 44 px under a finger; exit 1 on a failure)
 //   node board/tools/shots.mjs <port> --check  (the lanes on the real page: routes, the lanes' graph mode, a narrow window; exit 1 on a failure)
 // Each state is a board.lanes value put in the throwaway profile's localStorage before the load. Prints, per picture,
 // the lanes on screen with their measured left edges and widths, so a sweep can be checked without opening every file.
 import {spawn} from "node:child_process";
 import fs from "node:fs";
+import http from "node:http";
 import os from "node:os";
 import path from "node:path";
 
@@ -789,11 +792,84 @@ async function historyRun(port, out, marker = "Older note number", want = 0) {
   return failed;
 }
 
+// Story #152: Save transcript. A headless browser has no share sheet, so each save is a download; the page's own
+// download click is caught (its file name and words kept in window.__saved) so the file can be read back.
+async function transcriptRun(port, out) {
+  fs.mkdirSync(out, {recursive: true});
+  const b = await launch(); const url = `http://127.0.0.1:${port}/board/`;
+  let failed = 0;
+  const say = (ok, what, got) => { if (!ok) failed++; console.log(`${ok ? "ok    " : "FAILED"} ${what}${ok ? "" : ": " + JSON.stringify(got)}`); };
+  const shot = async name => { const f = path.join(out, name + ".png"); fs.writeFileSync(f, Buffer.from((await b.send("Page.captureScreenshot", {format: "png"})).data, "base64")); console.log(`       picture ${f}`); };
+  // (the blob is read where it is made: the board's CSP lets no fetch read a blob: address)
+  const CATCH = `(() => { window.__saved = []; const blobs = new Map(), mk = URL.createObjectURL.bind(URL); URL.createObjectURL = x => { const u = mk(x); blobs.set(u, x); return u; }; const o = HTMLAnchorElement.prototype.click; HTMLAnchorElement.prototype.click = function () { if (this.download && blobs.has(this.href)) { const name = this.download; blobs.get(this.href).text().then(text => window.__saved.push({name, text})); return; } return o.call(this); }; })()`;
+  const note = () => b.evalJs(`(document.querySelector('[data-testid="board.transcriptNote"]') || {}).textContent || ""`);
+  const save = async () => {
+    const n0 = +(await b.evalJs("window.__saved.length"));
+    await b.evalJs(`document.querySelector('[data-testid="board.transcriptSave"]').click()`);
+    for (let i = 0; i < 40; i++) { await sleep(200); if (await note()) break; }
+    await sleep(300);
+    const files = JSON.parse(await b.evalJs("JSON.stringify(window.__saved)"));
+    return {note: await note(), file: files.length > n0 ? files[files.length - 1] : null};
+  };
+  let mine = "";
+  const show = () => b.evalJs(`(() => { const e = document.querySelector('[data-testid="board.transcript"]'); if (e) e.scrollIntoView({block: "center"}); })()`);
+  try {
+    for (const ts of ["default", "huge"]) for (const [w, h, touch] of [[390, 844, true], [1194, 834, false]]) {
+      const tag = `${w}-${ts}`;
+      await b.send("Emulation.setDeviceMetricsOverride", {width: w, height: h, deviceScaleFactor: 1, mobile: w < 500});
+      await b.send("Emulation.setTouchEmulationEnabled", {enabled: touch, maxTouchPoints: touch ? 5 : 1});
+      await b.send("Page.navigate", {url}); await sleep(600);
+      await b.evalJs(`(() => { localStorage.clear(); localStorage.setItem("board.textSize", ${JSON.stringify(ts)}); localStorage.setItem("board.settingsTab", "general"); })()`);
+      await b.send("Page.reload", {ignoreCache: true}); await sleep(2500);
+      await b.evalJs(CATCH);
+      // a message of his own, sent as the board sends one, so the file has both sides
+      if (!mine) { // once a run (the board's sends are rate limited): a message of his, sent as the board sends one
+        mine = "My own words for the transcript " + Date.now();
+        // node:http, not fetch: fetch adds its own sec-fetch headers, and the board's key comes only with a page load
+        const raw = (method, p, headers, body) => new Promise((resolve, reject) => { const q = http.request({host: "127.0.0.1", port, method, path: p, agent: false, headers: {host: "127.0.0.1:" + port, ...headers, ...(body ? {"content-length": Buffer.byteLength(body)} : {})}}, res => { let t = ""; res.setEncoding("utf8"); res.on("data", d => { t += d; }); res.on("end", () => resolve({status: res.statusCode, text: t})); }); q.on("error", reject); q.end(body); });
+        const key = (/name="board-key" content="([^"]*)"/.exec((await raw("GET", "/board/", {})).text) || [])[1];
+        const status = (await raw("POST", "/v1/terminal", {"x-board-key": key, "sec-fetch-site": "same-origin", origin: `http://127.0.0.1:${port}`, "content-type": "application/json"}, JSON.stringify({text: mine}))).status;
+        say(status === 200, `his message sent (${status})`, status);
+      }
+      await b.evalJs(`document.querySelector('[data-testid="board.settingsBtn"]').click()`); await sleep(500);
+      await b.evalJs(`(() => { const t = document.querySelector('[data-testid="board.settingsTab.general"]'); if (t) t.click(); })()`); await sleep(500);
+      await show();
+      const line = await b.evalJs(`(document.querySelector('[data-testid="board.transcriptLine"]') || {}).textContent || ""`);
+      say(line.startsWith("Not saved from this device yet"), `${tag}: a new device has not saved yet: "${line}"`, line);
+      const box = JSON.parse(await b.evalJs(`JSON.stringify((() => { const r = document.querySelector('[data-testid="board.transcriptSave"]').getBoundingClientRect(); return {w: r.width, h: r.height, right: r.right, vw: innerWidth}; })())`));
+      say(box.h >= 44 && box.right <= box.vw, `${tag}: Save transcript is ${Math.round(box.w)} x ${Math.round(box.h)} px, inside the window`, box);
+      await shot(`transcript-${tag}-before`);
+      const one = await save();
+      say(/^Saved \d+ messages?\. The file is in your downloads\./.test(one.note), `${tag}: the first save: "${one.note}"`, one.note);
+      say(!!one.file && /^roundhouse-chat-\d{4}-\d\d-\d\d-\d{6}\.md$/.test(one.file.name) && one.file.text.startsWith("# Chat transcript") && one.file.text.includes("**You**") && one.file.text.includes("**Claude**") && !one.file.text.includes("<context>"), `${tag}: the file is Markdown with his messages and Claude's (${one.file && one.file.name})`, one.file && one.file.text.slice(0, 300));
+      await show(); await shot(`transcript-${tag}-saved`);
+      const marker = "Added after the first save " + tag;
+      await fetch(`http://127.0.0.1:${port}/v1/inbox`, {method: "POST", headers: {"content-type": "application/json"}, body: JSON.stringify({text: marker, app: "chat"})});
+      const two = await save();
+      say(two.note.startsWith("Saved 1 message."), `${tag}: the second save holds only the new note: "${two.note}"`, two.note);
+      say(!!two.file && two.file.text.includes(marker) && (two.file.text.match(/\*\*(You|Claude)\*\*/g) || []).length === 1, `${tag}: the second file has just that note`, two.file && two.file.text);
+      const three = await save();
+      say(three.note === "Nothing new since your last save." && !three.file, `${tag}: a third save: "${three.note}"`, three);
+      await show(); await shot(`transcript-${tag}-nothing-new`);
+      const after = await b.evalJs(`(document.querySelector('[data-testid="board.transcriptLine"]') || {}).textContent || ""`);
+      say(after.startsWith("Last saved from this device today at"), `${tag}: the line says when: "${after}"`, after);
+      const whole = await b.evalJs(`(() => { const e = document.querySelector('[data-testid="board.transcriptWhole"]'); if (!e) return ""; e.click(); return "x"; })()`);
+      for (let i = 0; i < 40 && whole; i++) { await sleep(200); if ((await note()).startsWith("Saved") && (await note()).length) break; }
+      await sleep(500);
+      const all = JSON.parse(await b.evalJs("JSON.stringify(window.__saved)")).at(-1);
+      say(!!whole && !!all && all.text.includes(marker) && all.text.includes(mine) && all.text.startsWith("# Chat transcript\n"), `${tag}: Save whole conversation saves it all again: "${await note()}"`, all && all.text.slice(0, 200));
+      await show(); await shot(`transcript-${tag}-whole`);
+    }
+  } finally { await b.close(); }
+  return failed;
+}
+
 if (process.argv[1] && path.resolve(process.argv[1]) === new URL(import.meta.url).pathname) {
   const port = +process.argv[2];
   if (!port || port === 8787) { console.error("shots.mjs needs a throwaway bridge's port (never 8787)"); process.exit(1); }
   if (process.argv[3] === "--csp") await csp(port);
   else if (process.argv[3] === "--tabs") process.exit(await tabsRun(port) ? 1 : 0);
+  else if (process.argv[3] === "--transcript") process.exit(await transcriptRun(port, process.argv[4] || "shots") ? 1 : 0);
   else if (process.argv[3] === "--check") process.exit(await check(port) ? 1 : 0);
   else if (process.argv[3] === "--stack") process.exit(await stackRun(port, process.argv[4] || "shots") ? 1 : 0);
   else if (process.argv[3] === "--narrow") process.exit(await narrowRun(port, process.argv[4] || "shots") ? 1 : 0);

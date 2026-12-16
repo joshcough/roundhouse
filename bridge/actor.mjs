@@ -41,6 +41,7 @@ export const RULES = Object.freeze({
   "dismiss-finished": ["person"],  // POST /v1/board/dismissed (to-do #1039): sending a Just finished row away on every board of this bridge
   "tabs": ["person"],              // POST /v1/board/tabs (to-do #1007): hiding or showing a lane's tab on every board of this bridge
   "star": ["person"],              // POST /v1/board/star (story #212): starring or unstarring a chat message on every board of this bridge
+  "transcript": ["person"],       // GET /v1/board/transcript (story #152): Save transcript, the whole conversation as a file: his tap only, never the CLI
   "agent-resume": ["person"],      // POST /v1/agents/:id/wrong {resume: true} on a paused agent row (to-do #925): only his tap asks the main session to resume one
 });
 export function allows(rule, actor) {

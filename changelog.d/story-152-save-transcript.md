@@ -1,0 +1,1 @@
+- Settings > General > Save transcript: your messages and Claude's replies as a Markdown file, shared or downloaded. Each save from a device holds only what came after its last save; context blocks and the bridge's automatic notes are left out. New route GET /v1/board/transcript, your own tap only (story #152).

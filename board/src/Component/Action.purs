@@ -90,6 +90,7 @@ data Action
   | PhoneHideQr
   | CompactSession -- the header's Compact (to-do #516): POST /v1/session/compact
   | ToggleSettings -- the header gear opens or closes the Settings sheet (Component.Settings)
+  | SaveTranscript Boolean -- story #152: Settings > General > Save transcript (false: only what is new since this device's last save; true: the whole conversation)
   | BridgeLoad -- Settings, Bridge (to-do #290): read GET /v1/bridge/settings
   | BridgeToggle String Boolean -- turn a bool setting on or off
   | BridgeSeconds String Int -- a seconds setting's new value (to-do #517)

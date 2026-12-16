@@ -1,22 +1,27 @@
-// bridge/tokens.mjs — where this bridge's profile's tokens go (story #194, docs/plans/2026-12-16-token-report.md).
-// Reads ONLY the Claude Code transcripts of this bridge's own profile (projectsDirOf) and returns counts under fixed
-// labels: never a line of transcript text, a file name or a path from inside a transcript.
+// bridge/tokens.mjs — where this bridge's profile's tokens go (story #194, docs/plans/2026-12-16-token-report.md;
+// reworked by to-do #1041 to count calls, not text). Reads ONLY the Claude Code transcripts of this bridge's own
+// profile (projectsDirOf) and returns counts under fixed labels: never a line of transcript text, a file name or a path
+// from inside a transcript.
 //
-// Every API call's tokens and cost (usage x bridge/token-prices.json) go to exactly ONE item of one part:
-//   main      the coordinator session: each call belongs to the wake that began its turn (his message, a worker's
-//             report...), less the Roundhouse text carved out of it (below)
-//   workers   worker agents by kind of job, plan writers, and helpers a worker spawned ("extra helpers")
-//   reviewers code reviews (first round, extra rounds), plan reviews, UI reviews
-//   watchers  the main session's calls woken by a watcher line (ready, idle, work check, peer, watcher upkeep), and the
-//             watcher lines' own text
-//   hooks     the start-up brief and hook notes, and worker briefs
-//   skills    skill text, by skill, and the skill list
-// Text carved out of a call (the improve miner's method, claude-skills tools/improve/lib/sources.mjs): the call's exact
-// context growth is shared between the pieces that arrived since the last call (by their length), and each carved
-// piece is read again by every later call until a compaction. Its cost: new tokens at the call's new-input rate, re-reads
-// at its cache-read rate. Items marked overhead are what Roundhouse adds beyond plain terminal Claude Code; the rest
-// (his asks, coding workers, every review: code, extra rounds, plan and UI, his own skills) is baseline: work he
-// would do anyway. A review switch still cuts its review; it just cuts baseline, not overhead.
+// Every API call is booked in full to exactly ONE item of one part, by why the call happened (the method of the
+// overhead audit of 2026-12-16; docs/token-overhead.md):
+//   main      the coordinator session, by the wake that began its turn. A turn he started is split call by call:
+//             calls that do work are "answering you"; calls that only ran bridge commands, re-armed the watcher or
+//             waited are relaying. A main session that never ran Roundhouse is plain Claude Code (baseline).
+//   workers   worker agents by kind of job, plan writers, helpers a worker spawned ("extra helpers"), the bridge's own
+//             chat helper, and calls that only ran bridge commands (step ticks, receipts)
+//   reviewers code reviews (first round, extra rounds), plan reviews, UI reviews, and their bridge-only calls
+//   watchers  the main session's calls woken by a watcher line (ready, idle, work check, peer, watcher upkeep)
+// Cache rebuilds: a worker's or reviewer's cache lasts 5 minutes (the main session's an hour). A call after a pause of
+// 5 minutes or more that writes more than half of a context over 40,000 tokens is a rebuild; its cache-write cost goes
+// to "rebuilds after going idle" (the call before it ended its turn: it was resumed or woken) or "rebuilds after a slow
+// command or wait"; the rest of the call stays with its job.
+// Each item has a weight in the low, best and high estimates of the overhead (WEIGHTS). Best is the headline:
+//   low   the coordinator less its real answering, and the bridge-only calls
+//   best  the whole coordinator, the bridge-only calls, the rebuilds after going idle, half the extra helpers
+//   high  all of that, every rebuild, every extra helper
+// Every review (code, extra rounds, plan, UI) and every coding or plan-writing worker is baseline: work he would do
+// anyway (#1129, #1130). A review switch still cuts its review; it just cuts baseline, not overhead.
 import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
@@ -25,69 +30,66 @@ import {helperKind, isFableModel} from "../tools/helper-kind.mjs";
 
 export const PRICES = JSON.parse(fs.readFileSync(new URL("./token-prices.json", import.meta.url), "utf8"));
 export const WINDOW_DAYS = 7;
-export const ROUNDHOUSE_SKILLS = ["coordinator", "stories", "build-loop", "review-loop"];
+export const REBUILD_GAP_MS = 5 * 60000, REBUILD_MIN_CTX = 40000;
+const CACHE_V = 2; // the shape of a file's account: a cached account of another version is read again
 
 export const PARTS = [
-  {id: "main", label: "Main session", help: "The one Claude session you talk to: it answers you and hands work to workers."},
+  {id: "main", label: "Main session", help: "The one Claude session you talk to (the coordinator): it answers you, relays for workers and runs bridge commands."},
   {id: "workers", label: "Workers", help: "Background agents that do the jobs: write code, fix bugs, research, write plans."},
   {id: "reviewers", label: "Reviewers", help: "Agents that check a worker's code, plan or screen before it lands."},
-  {id: "watchers", label: "Watchers", help: "Lines the bridge sends that wake the main session when you did not write anything."},
-  {id: "hooks", label: "Hooks and briefs", help: "Text Roundhouse adds to sessions: the start-up brief, hook notes and worker briefs."},
-  {id: "skills", label: "Skills", help: "Skill instructions loaded into a session, by skill."},
+  {id: "watchers", label: "Watchers", help: "Main-session turns woken by a bridge line when you did not write anything."},
 ];
 
-// Fixed items. overhead: beyond plain terminal Claude Code. switch: the token switch (bridge/token-switches.mjs) that
-// cuts it. Skill items are made per skill name (skillItem).
+// [low, best, high]: how much of an item counts as overhead in each estimate.
+const ALL = [1, 1, 1], NONE = [0, 0, 0];
+// Fixed items. switch: the token switch (bridge/token-switches.mjs) that cuts it. wakes: the count of wakes is kept.
 export const ITEMS = {
-  "main.asks": {part: "main", label: "Your messages, answers and approvals", overhead: false},
-  "main.start": {part: "main", label: "Session start and compactions", overhead: false},
-  "main.jobs": {part: "main", label: "Background commands finishing", overhead: false},
-  "main.other": {part: "main", label: "Other main-session work", overhead: false},
-  "main.reports": {part: "main", label: "Relaying: reading worker reports and waits", overhead: true},
-  "main.cli-done": {part: "main", label: "Relaying: replies sent through the bridge", overhead: true},
-  "main.cli-say": {part: "main", label: "Notes sent without being asked", overhead: true},
-  "main.cli-other": {part: "main", label: "Other bridge commands and receipts", overhead: true},
-  "workers.build": {part: "workers", label: "Building", overhead: false},
-  "workers.fix": {part: "workers", label: "Fixing bugs", overhead: false},
-  "workers.test": {part: "workers", label: "Testing", overhead: false},
-  "workers.docs": {part: "workers", label: "Docs", overhead: false},
-  "workers.research": {part: "workers", label: "Research", overhead: false},
-  "workers.other": {part: "workers", label: "Other jobs", overhead: false},
-  "workers.plan": {part: "workers", label: "Writing plans", overhead: true},
-  "workers.extra": {part: "workers", label: "Helpers a worker started", overhead: true, switch: "extraHelpers"},
-  "workers.chat": {part: "workers", label: "The bridge's own chat helper", overhead: true},
-  "workers.cli": {part: "workers", label: "Bridge commands it ran (step ticks, receipts)", overhead: true},
-  "reviewers.code": {part: "reviewers", label: "Code review, first round", overhead: false},
-  "reviewers.rounds": {part: "reviewers", label: "Extra review rounds", overhead: false, switch: "reviewRounds"},
-  "reviewers.plan": {part: "reviewers", label: "Plan reviews", overhead: false, switch: "planReview"},
-  "reviewers.ui": {part: "reviewers", label: "UI reviews", overhead: false, switch: "uiReview"},
-  "reviewers.cli": {part: "reviewers", label: "Bridge commands it ran (step ticks, receipts)", overhead: true},
-  "watchers.ready": {part: "watchers", label: "Ready to-dos (TODO READY, QUEUE READY)", overhead: true, switch: "wakeReady", wakes: true},
-  "watchers.idle": {part: "watchers", label: "Idle and stalled work (TODO IDLE, STALLED)", overhead: true, switch: "wakeIdle", wakes: true},
-  "watchers.workcheck": {part: "watchers", label: "Work check (WORK CHECK)", overhead: true, switch: "workCheck", wakes: true},
-  "watchers.peer": {part: "watchers", label: "Messages from another bridge (PEER MSG)", overhead: true, wakes: true},
-  "watchers.upkeep": {part: "watchers", label: "Watcher restarts (when its wait runs out)", overhead: true, wakes: true},
-  "watchers.lines": {part: "watchers", label: "Watcher lines read", overhead: true},
-  "hooks.brief": {part: "hooks", label: "Start-up brief and hook notes", overhead: true},
-  "hooks.briefs": {part: "hooks", label: "Worker briefs", overhead: true},
-  "skills.list": {part: "skills", label: "The list of skills", overhead: false},
+  "main.answer": {part: "main", label: "Answering you: calls in your turns that do work", weight: [0, 1, 1]},
+  "main.relay": {part: "main", label: "Relaying in your turns: calls that only ran bridge commands, the watcher or a wait", weight: ALL},
+  "main.reports": {part: "main", label: "Relaying: reading worker reports and waits", weight: ALL},
+  "main.jobs": {part: "main", label: "Background commands finishing", weight: ALL},
+  "main.start": {part: "main", label: "Session start and compactions", weight: ALL},
+  "main.other": {part: "main", label: "Other main-session work", weight: ALL},
+  "main.plain": {part: "main", label: "Sessions that never ran Roundhouse", weight: NONE},
+  "workers.build": {part: "workers", label: "Building", weight: NONE},
+  "workers.fix": {part: "workers", label: "Fixing bugs", weight: NONE},
+  "workers.test": {part: "workers", label: "Testing", weight: NONE},
+  "workers.docs": {part: "workers", label: "Docs", weight: NONE},
+  "workers.research": {part: "workers", label: "Research", weight: NONE},
+  "workers.other": {part: "workers", label: "Other jobs", weight: NONE},
+  "workers.plan": {part: "workers", label: "Writing plans", weight: NONE},
+  "workers.extra": {part: "workers", label: "Helpers a worker started", weight: [0, 0.5, 1], switch: "extraHelpers"},
+  "workers.chat": {part: "workers", label: "The bridge's own chat helper", weight: ALL},
+  "workers.cli": {part: "workers", label: "Calls that only ran bridge commands (step ticks, receipts)", weight: ALL},
+  "workers.rebuild-idle": {part: "workers", label: "Cache rebuilt after going idle (5+ min pause)", weight: [0, 1, 1]},
+  "workers.rebuild-wait": {part: "workers", label: "Cache rebuilt after a slow command or wait (5+ min)", weight: [0, 0, 1]},
+  "reviewers.code": {part: "reviewers", label: "Code review, first round", weight: NONE},
+  "reviewers.rounds": {part: "reviewers", label: "Extra review rounds", weight: NONE, switch: "reviewRounds"},
+  "reviewers.plan": {part: "reviewers", label: "Plan reviews", weight: NONE, switch: "planReview"},
+  "reviewers.ui": {part: "reviewers", label: "UI reviews", weight: NONE, switch: "uiReview"},
+  "reviewers.cli": {part: "reviewers", label: "Calls that only ran bridge commands (step ticks, receipts)", weight: ALL},
+  "reviewers.rebuild-idle": {part: "reviewers", label: "Cache rebuilt after going idle (5+ min pause)", weight: [0, 1, 1]},
+  "reviewers.rebuild-wait": {part: "reviewers", label: "Cache rebuilt after a slow command or wait (5+ min)", weight: [0, 0, 1]},
+  "watchers.ready": {part: "watchers", label: "Ready to-dos (TODO READY, QUEUE READY)", weight: ALL, switch: "wakeReady", wakes: true},
+  "watchers.idle": {part: "watchers", label: "Idle and stalled work (TODO IDLE, STALLED)", weight: ALL, switch: "wakeIdle", wakes: true},
+  "watchers.workcheck": {part: "watchers", label: "Work check (WORK CHECK)", weight: ALL, switch: "workCheck", wakes: true},
+  "watchers.peer": {part: "watchers", label: "Messages from another bridge (PEER MSG)", weight: ALL, wakes: true},
+  "watchers.upkeep": {part: "watchers", label: "Watcher restarts (when its wait runs out)", weight: ALL, wakes: true},
 };
-export const skillItem = name => {
-  const n = String(name || "").replace(/[^\w.:-]/g, "").slice(0, 40) || "unknown";
-  return {id: "skills.skill:" + n, part: "skills", label: n, overhead: ROUNDHOUSE_SKILLS.includes(n)};
-};
-export const itemOf = id => ITEMS[id] || (id.startsWith("skills.skill:") ? skillItem(id.slice(13)) : {part: id.split(".")[0], label: id, overhead: false});
+for (const it of Object.values(ITEMS)) it.overhead = it.weight[1] > 0;
+export const itemOf = id => ITEMS[id] || {part: id.split(".")[0], label: id, weight: NONE, overhead: false};
+export const ESTIMATES = ["low", "best", "high"];
 
 export const METHOD = {
   measured: [
     "Tokens of every API call, from the usage Claude Code records in this profile's transcripts (input, cache writes, cache reads, output).",
     "Cost: those tokens at list prices per model (bridge/token-prices.json).",
-    "Which session or agent made each call, and how many times each watcher line woke the main session.",
+    "Which session or agent made each call, which tools each call ran, the pause before it and how much cache it rewrote.",
   ],
   estimated: [
-    "How a call's new tokens split between the pieces of text that arrived in it (by their length), and their re-reading by later calls.",
     "Which wake a main-session call belongs to: the last message or line before it (a long turn may also finish earlier work).",
     "Whether an agent is a worker, a reviewer or a plan writer, and its kind of job: from the words of its description.",
+    "How much of each item is overhead: the low, best and high estimates weigh the coordinator's answering, rebuilds and helpers differently.",
   ],
 };
 
@@ -130,7 +132,7 @@ export function priceOf(model) {
   return keys.length ? PRICES.prices[keys[0]] : null;
 }
 
-// ---- wakes and pieces
+// ---- wakes
 const HEADER = /^(TERMINAL MSG|TODO READY|TODO IDLE|QUEUE READY|STALLED|WORK CHECK|PEER MSG|GRANT|ANSWERED|ANSWER|AGENT ACTION|REACTION|QUESTION EXPIRED|BRIDGE ROW|WATCH [A-Z]+|THE WATCHER|\[Monitor (?:expired|stopped|timed out)[^\]]*\])/m;
 // The item a watcher line wakes the main session for.
 export function wakeOfLine(line) {
@@ -157,118 +159,117 @@ export function wakeOfNotification(text) {
 }
 const textOf = c => typeof c === "string" ? c : Array.isArray(c) ? c.map(b => !b ? "" : typeof b === "string" ? b : b.type === "text" ? b.text || "" : b.type === "tool_result" ? textOf(b.content) : typeof b.content === "string" ? b.content : "").join("\n") : "";
 const BRIDGE_CMD = /\bbridge\.mjs\b/; // any tools/*bridge.mjs (the word boundary also takes a hyphenated older name)
-const SKILL_DIR = /^Base directory for this skill:\s*\S*\/skills\/([\w.:-]+)/m;
-function watcherChars(text) {
-  const m = /^(TERMINAL MSG|TODO READY|TODO IDLE|QUEUE READY|STALLED|WORK CHECK|PEER MSG|GRANT|ANSWER|AGENT ACTION|REACTION|QUESTION EXPIRED|BRIDGE ROW)\b/m.exec(text);
-  if (!m) return 0;
-  const rest = text.slice(m.index), last = /^LAST \d+[^\n]*\n?(\s*\[exited with code \d+\]\n?)?/m.exec(rest);
-  return last ? last.index + last[0].length : rest.length;
-}
-const cliItem = (cmd, role) => role !== "main" ? `${role}.cli` : /\s--done\b/.test(cmd) ? "main.cli-done" : /\s--say\b/.test(cmd) ? "main.cli-say" : "main.cli-other";
+const WATCHER_LINE = /^(TERMINAL MSG|TODO READY|TODO IDLE|QUEUE READY|STALLED|WORK CHECK|PEER MSG|GRANT|ANSWER|AGENT ACTION|REACTION|QUESTION EXPIRED|BRIDGE ROW)\b/m;
 
-// ---- one transcript file -> {calls, days: {day: {item: {tokens, usd}}}, wakes: {day: {item: n}}, fable: {day: usd}}
+// A tool use -> what it is for the call's kind: bridge-step (an --agent-step tick), bridge (any other bridge command),
+// watcher (starting the watcher), spawn, wait, or work.
+export function toolKind(name, input) {
+  if (name === "Bash") { const cmd = String(input && input.command || ""); return BRIDGE_CMD.test(cmd) ? (/--agent-step\b/.test(cmd) ? "bridge-step" : "bridge") : /term-watch/.test(cmd) ? "watcher" : "work"; }
+  if (name === "Agent" || name === "Task") return "spawn";
+  if (/^(Monitor|TaskOutput|BashOutput|TaskStop|SendMessage)$/.test(name)) return /term-watch/.test(String(input && input.command || "")) ? "watcher" : "wait";
+  return "work";
+}
+// A call's tools -> its kind: text-only, bridge-only (only bridge commands), relay (only bridge commands, the watcher
+// or waits), spawn, or work.
+export function callKind(tools) {
+  const ts = [...new Set(tools)];
+  if (!ts.length) return "text-only";
+  if (ts.every(x => x.startsWith("bridge"))) return "bridge-only";
+  if (ts.includes("spawn")) return "spawn";
+  if (ts.every(x => x === "wait" || x === "watcher" || x.startsWith("bridge"))) return "relay";
+  return "work";
+}
+
+// ---- one transcript file -> {calls, days: {day: {item: {tokens, usd, calls}}}, wakes: {day: {item: n}}, fable: {day: usd}, rebuilds: {day: n}}
 const localDay = ms => { const d = new Date(ms); return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}-${String(d.getDate()).padStart(2, "0")}`; };
-const EST = 2.7, MAX_SCALE = 1.5; // characters a token (docs/token-overhead.md); a piece gets at most 1.5 times its estimate, the rest stays with the call
 
 // owner: the item a helper's own calls go to (null: the main session, booked by wake). role: main | workers | reviewers
 // skip: message ids an earlier file already counted (a resumed or forked session repeats lines; first file wins)
-export function newAccount({owner = null, role = "main", fable = false, skip = null} = {}) {
-  const r = {owner, calls: 0, days: {}, wakes: {}, fable: {}, ids: [], edits: [], start: 0, end: 0};
-  const book = (day, id, tokens, usd) => { if (!(tokens > 0) && !(usd > 0)) return; const d = r.days[day] || (r.days[day] = {}); const x = d[id] || (d[id] = {tokens: 0, usd: 0}); x.tokens += tokens; x.usd += usd; };
-  const uses = new Map(), seen = new Set();
-  let pending = [], prevCtx = null, prevOut = 0, carried = {}, wake = "main.start", sawUser = false, briefOut = 0, batchAsks = false;
-  const piece = (id, chars) => { if (chars > 0) pending.push({id, chars}); };
+// until: calls after this time (ms) are left out
+export function newAccount({owner = null, role = "main", fable = false, skip = null, until = Infinity} = {}) {
+  const r = {v: CACHE_V, owner, calls: 0, days: {}, wakes: {}, fable: {}, rebuilds: {}, ids: [], edits: [], start: 0, end: 0, bridged: false};
+  const calls = [], byKey = new Map(), uses = new Map();
+  let wake = "main.start", batchAsks = false, done = false;
   // the wake is the latest one before a call; his own words win over a watcher line that arrived with them
-  const setWake = (id, t) => { if (!id || owner) return; if (!(batchAsks && id !== "main.asks")) wake = id; if (id === "main.asks") batchAsks = true; if (ITEMS[id] && ITEMS[id].wakes) { const day = localDay(t); const w = r.wakes[day] || (r.wakes[day] = {}); w[id] = (w[id] || 0) + 1; } };
-
-  const toolPieces = (use, text) => {
-    const name = use ? use.name : "";
-    if (name === "Skill") return piece(skillItem(use.input && use.input.skill).id, text.length);
-    const sk = SKILL_DIR.exec(text); if (sk) return piece(skillItem(sk[1]).id, text.length);
-    if (name === "Bash" || name === "Monitor" || name === "TaskOutput" || name === "BashOutput") {
-      const w = owner ? 0 : watcherChars(text), cmd = String(use && use.input && use.input.command || "");
-      if (w) piece("watchers.lines", w);
-      if (BRIDGE_CMD.test(cmd)) piece(cliItem(cmd, role), text.length - w);
-    }
-  };
+  const setWake = (id, t) => { if (!id || owner) return; if (id.startsWith("watchers.")) r.bridged = true; if (!(batchAsks && id !== "main.asks")) wake = id; if (id === "main.asks") batchAsks = true; if (ITEMS[id] && ITEMS[id].wakes && t <= until) { const day = localDay(t); const w = r.wakes[day] || (r.wakes[day] = {}); w[id] = (w[id] || 0) + 1; } };
 
   const onUser = (o, t) => {
+    if (owner) return;
     const c = o.message && o.message.content;
     if (Array.isArray(c) && c.some(b => b && b.type === "tool_result")) {
-      for (const b of c) {
-        if (!b) continue;
-        const text = b.type === "tool_result" ? textOf(b.content) : b.type === "text" ? b.text || "" : "";
-        if (b.type === "tool_result") {
-          toolPieces(uses.get(b.tool_use_id), text);
-          if (!owner) { const w = wakeOfLine((HEADER.exec(text) || [])[0] || ""); if (w && watcherChars(text)) setWake(w, t); } // the classic watcher: its lines come back as a tool result
-        }
-      }
+      for (const b of c) if (b && b.type === "tool_result") { const text = textOf(b.content), m = WATCHER_LINE.exec(text); if (m) { r.bridged = true; setWake(wakeOfLine((HEADER.exec(text) || [])[0] || ""), t); } } // the classic watcher: its lines come back as a tool result
       return;
     }
     const text = textOf(c);
-    if (owner) { if (!sawUser && o.parentUuid == null) piece("hooks.briefs", text.length); else { const sk = SKILL_DIR.exec(text); if (sk) piece(skillItem(sk[1]).id, text.length); } sawUser = true; return; }
-    sawUser = true;
-    const sk = SKILL_DIR.exec(text);
-    if (sk) return piece(skillItem(sk[1]).id, text.length);
-    if (/<task-notification>/.test(text)) { const w = wakeOfNotification(text); setWake(w, t); if (w.startsWith("watchers.")) piece("watchers.lines", text.length); return; }
+    if (/^Base directory for this skill:/m.test(text)) return;
+    if (/<task-notification>/.test(text)) return setWake(wakeOfNotification(text), t);
     if (/^This session is being continued from a previous conversation/.test(text)) return setWake("main.start", t);
     if ((o.promptSource === "typed" || o.promptSource === "queued") || o.turnOrigin === "human" || !o.isMeta) return setWake("main.asks", t);
   };
 
   const onAttachment = (o, t) => {
+    if (owner) return;
     const a = o.attachment || {}, rend = o.rendered;
     const text = rend ? (Array.isArray(rend) ? rend : [rend]).map(x => typeof x === "string" ? x : typeof (x && x.content) === "string" ? x.content : textOf(x && x.content)).join("\n") : textOf(a.content);
-    if (a.type === "hook_additional_context" || a.type === "hook_blocking_error") {
-      if (/bridge|roundhouse|watcher/i.test(text)) piece("hooks.brief", text.length);
-      if (!owner) { const h = HEADER.exec(text); if (h && watcherChars(text)) setWake(wakeOfLine(h[0]), t); } // the hook handing over rows while no watcher ran
-      return;
-    }
-    if (a.type === "skill_listing") return piece("skills.list", text.length);
-    if (a.type === "invoked_skills") { const sk = SKILL_DIR.exec(text); return piece(sk ? skillItem(sk[1]).id : "skills.list", text.length); }
-    if (a.type === "queued_command" && !owner && /<task-notification>/.test(text)) { const w = wakeOfNotification(text); setWake(w, t); if (w.startsWith("watchers.")) piece("watchers.lines", text.length); }
+    // the hook handing over rows while no watcher ran: every line counts as a wake, his own words own the turn
+    if (a.type === "hook_additional_context" || a.type === "hook_blocking_error") { if (WATCHER_LINE.test(text)) { r.bridged = true; for (const line of text.split("\n")) { const h = HEADER.exec(line); if (h) setWake(wakeOfLine(h[0]), t); } } return; }
+    if (a.type === "queued_command" && /<task-notification>/.test(text)) setWake(wakeOfNotification(text), t);
   };
 
   const onAssistant = (o, t) => {
     const m = o.message; if (!m) return;
     if (!r.start || t < r.start) r.start = t; if (t > r.end) r.end = t;
-    for (const b of m.content || []) if (b && b.type === "tool_use" && ["Edit", "Write", "MultiEdit", "NotebookEdit"].includes(b.name) && r.edits.length < 2000 && r.edits[r.edits.length - 1] !== t) r.edits.push(t);
-    for (const b of m.content || []) if (b && b.type === "tool_use") { uses.set(b.id, {name: b.name, input: b.name === "Agent" || b.name === "Task" ? {} : b.input}); if (uses.size > 400) uses.delete(uses.keys().next().value); if ((b.name === "Agent" || b.name === "Task") && !owner) briefOut += String(b.input && b.input.prompt || "").length / EST; }
+    const tools = [];
+    for (const b of m.content || []) if (b && b.type === "tool_use") {
+      if (["Edit", "Write", "MultiEdit", "NotebookEdit"].includes(b.name) && r.edits.length < 2000 && r.edits[r.edits.length - 1] !== t) r.edits.push(t);
+      const k = toolKind(b.name, b.input); tools.push(k); if (k.startsWith("bridge") || k === "watcher") r.bridged = true;
+      uses.set(b.id, b.name); if (uses.size > 400) uses.delete(uses.keys().next().value);
+    }
     if (!m.usage || m.model === "<synthetic>") return;
     const key = m.id || o.requestId || o.uuid;
-    if (key && seen.has(key)) return;
-    if (key) { seen.add(key); if (seen.size > 2000) seen.delete(seen.values().next().value); if (skip && skip.has(key)) return; if (r.ids.length < 200000) r.ids.push(key); }
-    const p = priceOf(m.model) || {input: 0, output: 0, cache_read: 0};
-    const u = m.usage, inp = u.input_tokens || 0, cw = u.cache_creation_input_tokens || 0, cr = u.cache_read_input_tokens || 0, out = u.output_tokens || 0;
-    const h1 = Math.min(cw, (u.cache_creation && u.cache_creation.ephemeral_1h_input_tokens) || 0);
-    const newUsd = (inp * p.input + (cw - h1) * p.input * PRICES.cache_write_5m + h1 * p.input * PRICES.cache_write_1h) / 1e6;
-    const readUsd = cr * p.cache_read / 1e6, outUsd = out * p.output / 1e6;
-    const total = inp + cw + cr + out, usd = newUsd + readUsd + outUsd;
-    const newRate = inp + cw ? newUsd / (inp + cw) : p.input / 1e6, readRate = cr ? readUsd / cr : newRate;
-    const day = localDay(t);
-    r.calls++;
-    const ctx = inp + cw + cr, rebuild = prevCtx == null || ctx < prevCtx;
-    if (rebuild) carried = {};
-    const growth = rebuild ? ctx : Math.max(0, ctx - prevCtx - prevOut);
-    const estSum = pending.reduce((s, x) => s + x.chars / EST, 0), scale = estSum > 0 ? Math.min(MAX_SCALE, growth / estSum) : 0;
-    const fresh = {};
-    for (const x of pending) fresh[x.id] = (fresh[x.id] || 0) + x.chars / EST * scale;
-    // carve: re-reads of what was carried, and the new pieces; capped at the call's input side
-    const carve = {};
-    for (const [id, n] of Object.entries(carried)) carve[id] = {tokens: n, usd: n * readRate};
-    for (const [id, n] of Object.entries(fresh)) { const c = carve[id] || (carve[id] = {tokens: 0, usd: 0}); c.tokens += n; c.usd += n * newRate; }
-    // the part of the output that wrote worker briefs
-    const bo = Math.min(out, briefOut); briefOut = 0;
-    if (bo > 0) { const c = carve["hooks.briefs"] || (carve["hooks.briefs"] = {tokens: 0, usd: 0}); c.tokens += bo; c.usd += bo * p.output / 1e6; }
-    let cTok = 0, cUsd = 0; for (const c of Object.values(carve)) { cTok += c.tokens; cUsd += c.usd; }
-    const k = cTok > total || cUsd > usd ? Math.min(total / (cTok || 1), usd / (cUsd || 1)) : 1;
-    for (const [id, c] of Object.entries(carve)) book(day, id, c.tokens * k, c.usd * k);
-    book(day, owner || wake, total - cTok * k, usd - cUsd * k);
-    if (fable) r.fable[day] = (r.fable[day] || 0) + usd - cUsd * k; // the part of a Fable reviewer's cost booked to the reviewers
-    for (const [id, n] of Object.entries(fresh)) carried[id] = (carried[id] || 0) + n;
-    pending = []; prevCtx = ctx; prevOut = out; batchAsks = false;
+    const known = key && byKey.get(key);
+    if (known) { known.tools.push(...tools); return; } // a later line of the same call: its tools
+    if (key && byKey.has(key)) return;
+    if (key) { byKey.set(key, null); if (skip && skip.has(key)) return; }
+    if (t > until) return;
+    const call = {t, key, model: m.model, u: m.usage, tools, wake};
+    calls.push(call); if (key) byKey.set(key, call);
+    batchAsks = false;
   };
 
-  return {onUser, onAttachment, onAssistant, result: () => r};
+  const book = (day, id, tokens, usd, n = 0) => { if (!(tokens > 0) && !(usd > 0) && !n) return; const d = r.days[day] || (r.days[day] = {}); const x = d[id] || (d[id] = {tokens: 0, usd: 0, calls: 0}); x.tokens += tokens; x.usd += usd; x.calls += n; };
+  // book every call, once the file is read (a call's tools can come on later lines)
+  const finish = () => {
+    if (done) return r; done = true;
+    let prevT = 0, prevKind = "";
+    for (const c of calls) {
+      const p = priceOf(c.model) || {input: 0, output: 0, cache_read: 0};
+      const u = c.u, inp = u.input_tokens || 0, cw = u.cache_creation_input_tokens || 0, cr = u.cache_read_input_tokens || 0, out = u.output_tokens || 0;
+      const h1 = Math.min(cw, (u.cache_creation && u.cache_creation.ephemeral_1h_input_tokens) || 0);
+      const cwUsd = ((cw - h1) * p.input * PRICES.cache_write_5m + h1 * p.input * PRICES.cache_write_1h) / 1e6;
+      const usd = inp * p.input / 1e6 + cwUsd + cr * p.cache_read / 1e6 + out * p.output / 1e6, total = inp + cw + cr + out, ctx = inp + cw + cr;
+      const day = localDay(c.t), kind = callKind(c.tools);
+      if (c.key && r.ids.length < 200000) r.ids.push(c.key);
+      r.calls++;
+      let id;
+      if (!owner) id = c.wake === "main.asks" ? (kind === "bridge-only" || kind === "relay" ? "main.relay" : "main.answer") : c.wake;
+      else id = kind === "bridge-only" ? `${role}.cli` : owner;
+      // a rebuild: a helper's cache ran out over a pause, and this call wrote the context again
+      if (owner && prevT && c.t - prevT >= REBUILD_GAP_MS && ctx > REBUILD_MIN_CTX && cw > 0.5 * ctx) {
+        book(day, `${role}.rebuild-${prevKind === "text-only" ? "idle" : "wait"}`, cw, cwUsd, 1);
+        book(day, id, total - cw, usd - cwUsd, 0);
+        r.rebuilds[day] = (r.rebuilds[day] || 0) + 1;
+      } else book(day, id, total, usd, 1);
+      if (fable) r.fable[day] = (r.fable[day] || 0) + usd;
+      prevT = c.t; prevKind = kind;
+    }
+    // a main session that never ran Roundhouse (no bridge command, watcher or bridge line) is plain Claude Code
+    if (!owner && !r.bridged) for (const d of Object.keys(r.days)) { const all = Object.values(r.days[d]).reduce((s, x) => ({tokens: s.tokens + x.tokens, usd: s.usd + x.usd, calls: s.calls + x.calls}), {tokens: 0, usd: 0, calls: 0}); r.days[d] = {"main.plain": all}; }
+    if (!owner && !r.bridged) r.wakes = {};
+    return r;
+  };
+
+  return {onUser, onAttachment, onAssistant, result: finish};
 }
 
 const wanted = line => line.includes('"type":"assistant"') || line.includes('"type":"user"') || (line.includes('"type":"attachment"'));
@@ -290,9 +291,9 @@ export function helperOwner(meta) {
 }
 
 // ---- the whole report
-// files: [{file, helper, size, mtimeMs}]; cache: {file: {size, mtimeMs, r}} (kept and returned); now: ms
-// helperSessions: ids of the sessions the bridge itself started (its chat helper, sessions.json): their files are
-// overhead, not his main session.
+// files: [{file, helper, size, mtimeMs}]; cache: {file: {size, mtimeMs, r}} (kept and returned); now: ms (calls after it
+// are left out); helperSessions: ids of the sessions the bridge itself started (its chat helper, sessions.json): their
+// files are overhead, not his main session.
 export async function buildReport({dir, from = "none", files = null, cache = {}, now = Date.now(), days = WINDOW_DAYS, helperSessions = new Set()} = {}) {
   const since = startOfDay(now) - (days - 1) * 86400000;
   const list = files || (dir ? transcriptFiles(dir, since - 86400000) : []);
@@ -301,8 +302,9 @@ export async function buildReport({dir, from = "none", files = null, cache = {},
   for (const f of list) {
     const own = ownerOf(f), ownerKey = own.owner || "";
     const c = cache[f.file];
-    let r = c && c.size === f.size && c.mtimeMs === f.mtimeMs && c.owner === ownerKey && c.r && Array.isArray(c.r.ids) ? c.r : null;
-    if (!r) r = await readAccount(f, own);
+    // a cached account is good only for the same file, owner, version and cut-off (a file changed after `now` is read again)
+    let r = c && c.size === f.size && c.mtimeMs === f.mtimeMs && c.owner === ownerKey && c.r && c.r.v === CACHE_V && Array.isArray(c.r.ids) && f.mtimeMs <= now ? c.r : null;
+    if (!r) r = await readAccount(f, {...own, until: now});
     next[f.file] = {size: f.size, mtimeMs: f.mtimeMs, owner: ownerKey, r};
     read.push({f, own, r});
   }
@@ -311,7 +313,7 @@ export async function buildReport({dir, from = "none", files = null, cache = {},
   const ids = new Set(), accts = [];
   for (const x of read) {
     let r = x.r;
-    if (r.ids.some(id => ids.has(id))) r = await readAccount(x.f, {...x.own, skip: ids});
+    if (r.ids.some(id => ids.has(id))) r = await readAccount(x.f, {...x.own, skip: ids, until: now});
     for (const id of r.ids) ids.add(id);
     accts.push({...r, file: x.f.file, helper: x.f.helper});
   }
@@ -355,50 +357,68 @@ const startOfDay = ms => { const d = new Date(ms); return new Date(d.getFullYear
 
 const round2 = n => Math.round(n * 100) / 100;
 const share = (a, b) => b > 0 ? Math.round(a / b * 1000) / 1000 : 0;
+const zero = () => ({tokens: 0, usd: 0});
+const addTo = (a, tokens, usd) => { a.tokens += tokens; a.usd += usd; };
 
 export function summarize(accts, {now, since, days, from, dir}) {
   const dayKeys = []; for (let i = days - 1; i >= 0; i--) dayKeys.push(localDay(startOfDay(now) - i * 86400000 + 3600000));
   const inWin = new Set(dayKeys);
-  const byItem = {}, perDay = Object.fromEntries(dayKeys.map(d => [d, {tokens: 0, usd: 0, overhead: {tokens: 0, usd: 0}, baseline: {tokens: 0, usd: 0}}]));
-  const wakes = {}; let fable = 0, calls = 0;
+  // perDay[day]: the total, and the overhead under each estimate (best is the headline)
+  const byItem = {}, perDay = Object.fromEntries(dayKeys.map(d => [d, {...zero(), low: zero(), best: zero(), high: zero()}]));
+  const wakes = {}; let fable = 0, calls = 0, rebuilds = 0;
   for (const a of accts) {
-    calls += a.calls;
     for (const [day, items] of Object.entries(a.days)) {
       if (!inWin.has(day)) continue;
       for (const [id, x] of Object.entries(items)) {
-        const it = byItem[id] || (byItem[id] = {tokens: 0, usd: 0, days: {}});
-        it.tokens += x.tokens; it.usd += x.usd;
-        const pd = it.days[day] || (it.days[day] = {tokens: 0, usd: 0}); pd.tokens += x.tokens; pd.usd += x.usd;
-        const P = perDay[day], side = itemOf(id).overhead ? P.overhead : P.baseline;
-        P.tokens += x.tokens; P.usd += x.usd; side.tokens += x.tokens; side.usd += x.usd;
+        const it = byItem[id] || (byItem[id] = {...zero(), calls: 0, days: {}});
+        addTo(it, x.tokens, x.usd); it.calls += x.calls || 0; calls += x.calls || 0;
+        const P = perDay[day], w = itemOf(id).weight;
+        addTo(P, x.tokens, x.usd);
+        ESTIMATES.forEach((e, k) => addTo(P[e], x.tokens * w[k], x.usd * w[k]));
       }
     }
     for (const [day, w] of Object.entries(a.wakes)) if (inWin.has(day)) for (const [id, n] of Object.entries(w)) wakes[id] = (wakes[id] || 0) + n;
     for (const [day, u] of Object.entries(a.fable)) if (inWin.has(day)) fable += u;
+    for (const [day, n] of Object.entries(a.rebuilds || {})) if (inWin.has(day)) rebuilds += n;
   }
   const used = dayKeys.filter(d => perDay[d].tokens > 0).length;
-  const total = {tokens: 0, usd: 0}, overhead = {tokens: 0, usd: 0}, baseline = {tokens: 0, usd: 0};
-  for (const d of dayKeys) { const P = perDay[d]; total.tokens += P.tokens; total.usd += P.usd; overhead.tokens += P.overhead.tokens; overhead.usd += P.overhead.usd; baseline.tokens += P.baseline.tokens; baseline.usd += P.baseline.usd; }
+  const sumOf = pick => dayKeys.reduce((s, d) => { const x = pick(perDay[d]); return {tokens: s.tokens + x.tokens, usd: s.usd + x.usd}; }, zero());
+  const total = sumOf(P => P);
   const avg = x => ({tokens: used ? Math.round(x.tokens / used) : 0, usd: used ? round2(x.usd / used) : 0});
   const wk = x => ({tokens: Math.round(x.tokens), usd: round2(x.usd)});
   const today = perDay[dayKeys[dayKeys.length - 1]];
+  const est = Object.fromEntries(ESTIMATES.map(e => { const x = sumOf(P => P[e]); return [e, {week: wk(x), perDay: avg(x), today: wk(today[e]), share: share(x.tokens, total.tokens), costShare: share(x.usd, total.usd)}]; }));
+  const best = sumOf(P => P.best), baseline = {tokens: total.tokens - best.tokens, usd: total.usd - best.usd};
   const parts = PARTS.map(p => {
     const items = Object.entries(byItem).filter(([id]) => itemOf(id).part === p.id).map(([id, x]) => {
       const it = itemOf(id), n = wakes[id] || 0;
-      return {id, label: it.label, overhead: !!it.overhead, ...(it.switch ? {switch: it.switch} : {}), week: wk(x), perDay: avg(x), share: share(x.tokens, total.tokens), costShare: share(x.usd, total.usd),
-        ...(ITEMS[id] && ITEMS[id].wakes ? {wakes: n, perWake: n ? {tokens: Math.round(x.tokens / n), usd: Math.round(x.usd / n * 1000) / 1000} : null} : {})};
-    }).filter(i => i.week.tokens > 0).sort((a, b) => b.week.usd - a.week.usd || b.week.tokens - a.week.tokens);
-    const sum = items.reduce((s, i) => ({tokens: s.tokens + i.week.tokens, usd: s.usd + i.week.usd}), {tokens: 0, usd: 0});
-    const ov = items.filter(i => i.overhead).reduce((s, i) => ({tokens: s.tokens + i.week.tokens, usd: s.usd + i.week.usd}), {tokens: 0, usd: 0});
+      return {id, label: it.label, overhead: !!it.overhead, weight: Object.fromEntries(ESTIMATES.map((e, k) => [e, it.weight[k]])), ...(it.switch ? {switch: it.switch} : {}), calls: x.calls, week: wk(x), perDay: avg(x), share: share(x.tokens, total.tokens), costShare: share(x.usd, total.usd),
+        ...(it.wakes ? {wakes: n, perWake: n ? {tokens: Math.round(x.tokens / n), usd: Math.round(x.usd / n * 1000) / 1000} : null} : {})};
+    }).filter(i => i.week.tokens > 0 || i.week.usd > 0).sort((a, b) => b.week.usd - a.week.usd || b.week.tokens - a.week.tokens);
+    const sum = items.reduce((s, i) => ({tokens: s.tokens + i.week.tokens, usd: s.usd + i.week.usd}), zero());
+    const ov = items.reduce((s, i) => ({tokens: s.tokens + i.week.tokens * i.weight.best, usd: s.usd + i.week.usd * i.weight.best}), zero());
     return {id: p.id, label: p.label, help: p.help, week: wk(sum), perDay: avg(sum), share: share(sum.tokens, total.tokens), costShare: share(sum.usd, total.usd), overhead: wk(ov), items,
       ...(p.id === "reviewers" ? {fable: {week: {usd: round2(fable)}}} : {})};
   });
+  // the audit's rows: what the coordinator, bridge-only calls, rebuilds and extra helpers cost
+  const of = (...ids) => ids.reduce((s, id) => { const x = byItem[id]; return x ? {tokens: s.tokens + x.tokens, usd: s.usd + x.usd} : s; }, zero());
+  const row = x => ({week: wk(x), perDay: avg(x), costShare: share(x.usd, total.usd)});
+  const mainIds = Object.keys(byItem).filter(id => { const p = itemOf(id).part; return (p === "main" || p === "watchers") && id !== "main.plain"; });
+  const sources = {
+    coordinator: {...row(of(...mainIds)), answering: row(of("main.answer")), relay: row(of(...mainIds.filter(id => id !== "main.answer")))},
+    bridgeOnly: {...row(of("workers.cli", "reviewers.cli")), calls: ((byItem["workers.cli"] || {}).calls || 0) + ((byItem["reviewers.cli"] || {}).calls || 0)},
+    rebuilds: {...row(of("workers.rebuild-idle", "workers.rebuild-wait", "reviewers.rebuild-idle", "reviewers.rebuild-wait")), calls: rebuilds,
+      idle: row(of("workers.rebuild-idle", "reviewers.rebuild-idle")), wait: row(of("workers.rebuild-wait", "reviewers.rebuild-wait"))},
+    extraHelpers: row(of("workers.extra")),
+    chatHelper: row(of("workers.chat")),
+  };
   return {
     available: !!dir, from, days: dayKeys.length, daysUsed: used, calls,
     total: {week: wk(total), perDay: avg(total), today: wk(today)},
-    overhead: {week: wk(overhead), perDay: avg(overhead), today: wk(today.overhead), share: share(overhead.tokens, total.tokens), costShare: share(overhead.usd, total.usd)},
-    baseline: {week: wk(baseline), perDay: avg(baseline), today: wk(today.baseline), share: share(baseline.tokens, total.tokens), costShare: share(baseline.usd, total.usd)},
-    byDay: dayKeys.map(d => ({day: d, tokens: Math.round(perDay[d].tokens), usd: round2(perDay[d].usd), overhead: {tokens: Math.round(perDay[d].overhead.tokens), usd: round2(perDay[d].overhead.usd)}})),
+    overhead: {...est.best, range: est},
+    baseline: {week: wk(baseline), perDay: avg(baseline), today: wk({tokens: today.tokens - today.best.tokens, usd: today.usd - today.best.usd}), share: share(baseline.tokens, total.tokens), costShare: share(baseline.usd, total.usd)},
+    sources,
+    byDay: dayKeys.map(d => ({day: d, tokens: Math.round(perDay[d].tokens), usd: round2(perDay[d].usd), overhead: {tokens: Math.round(perDay[d].best.tokens), usd: round2(perDay[d].best.usd)}})),
     parts, method: METHOD, prices: "list prices per million tokens, bridge/token-prices.json",
   };
 }

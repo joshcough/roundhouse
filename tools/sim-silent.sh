@@ -23,13 +23,20 @@
 #     boot, never once per device. That is why `run` keeps a watch and `now` comes after the boot.
 # Nothing here plays a sound or touches the Mac's own volume or output device.
 #   SIM_SILENT_EVERY    seconds between the watch's passes (default 2)
-#   SIM_SILENT_WAIT     seconds `now` waits for a simulator's settings to show volume 0 (default 20)
+#   SIM_SILENT_WAIT     seconds `now` waits for a simulator's settings to show volume 0 (default 20), counted from when
+#                       the simulator can take the post (below)
+#   SIM_SILENT_READY    seconds `now` first waits for a booting simulator to take the post at all (default 120): a
+#                       freshly created device's first boot on a busy Mac can still be bringing up its launchd jobs
+#                       and audio bridge after `simctl bootstatus -b` returns, so a 0 posted then is lost or the
+#                       settings file is not there yet, and 20 s was not always enough (2026-12-16: a fresh tools/test.sh
+#                       simulator was refused at volume 60). Nothing is installed or launched while it waits.
 #   SIM_SILENT_BOOT     seconds after a simulator is first silent in which a returning volume is its boot (default 30)
 #   SIM_SILENT_DEVICES  the simulators' folder (default ~/Library/Developer/CoreSimulator/Devices)
 # Inside `run` the command sees SIM_SILENT=1.
 set -u
 EVERY="${SIM_SILENT_EVERY:-2}"
 WAIT="${SIM_SILENT_WAIT:-20}"
+READY="${SIM_SILENT_READY:-120}"
 BOOT="${SIM_SILENT_BOOT:-30}"
 DEVICES="${SIM_SILENT_DEVICES:-$HOME/Library/Developer/CoreSimulator/Devices}"
 NOTE=com.apple.springboard.volumestate
@@ -38,13 +45,30 @@ say() { echo "sim-silent: $*" >&2; }
 booted() { xcrun simctl list devices booted 2>/dev/null | grep -F '(Booted)' | grep -oE '[0-9A-Fa-f]{8}(-[0-9A-Fa-f]{4}){3}-[0-9A-Fa-f]{12}' || true; }
 # The volume the simulated audio stack reads; empty when the settings file is missing or has no volume yet.
 volume() { /usr/bin/plutil -extract sim_volume raw -o - "$DEVICES/$1/data/var/run/simulatoraudio/audiosettings.plist" 2>/dev/null || true; }
+LAST_ERR=""
 post_zero() {
-  xcrun simctl spawn "$1" notifyutil -s "$NOTE" 0 >/dev/null 2>&1 || return 1
-  xcrun simctl spawn "$1" notifyutil -p "$NOTE" >/dev/null 2>&1 || return 1
+  local out
+  out="$(xcrun simctl spawn "$1" notifyutil -s "$NOTE" 0 2>&1)" || { LAST_ERR="set: $out"; return 1; }
+  out="$(xcrun simctl spawn "$1" notifyutil -p "$NOTE" 2>&1)" || { LAST_ERR="post: $out"; return 1; }
+  LAST_ERR=""
+}
+# Ready to take the post: notifyutil runs inside it and the audio bridge has written its settings file. Posts 0 while it
+# waits (an early 0 that lands is fine). 1 when it is never ready within SIM_SILENT_READY seconds.
+ready() {
+  local u="$1" t=0
+  while [ "$t" -lt "$READY" ]; do
+    if post_zero "$u" && [ -f "$DEVICES/$u/data/var/run/simulatoraudio/audiosettings.plist" ]; then
+      [ "$t" -gt 0 ] && say "simulator $u took the post after ${t}s"
+      return 0
+    fi
+    sleep 2; t=$((t + 2))
+  done
+  return 1
 }
 # Set volume 0 and wait until the settings file shows it. 1 when it never does.
 silence() {
   local u="$1" tries=$((WAIT * 2)) i=0
+  ready "$u" || { say "simulator $u never took the post in ${READY}s${LAST_ERR:+ ($LAST_ERR)}"; return 1; }
   while [ "$i" -lt "$tries" ]; do
     # Post again every 2 s: early in a boot the bridge may not be listening yet, and SpringBoard may publish after us.
     if [ $((i % 4)) -eq 0 ]; then post_zero "$u" || true; fi
@@ -56,7 +80,7 @@ silence() {
 }
 # Could not be silenced: shut it down, so nothing can play through it.
 refuse() {
-  say "simulator $1 is NOT silent (volume '$(volume "$1")'); shutting it down"
+  say "simulator $1 is NOT silent (volume '$(volume "$1")'${LAST_ERR:+; last post: $LAST_ERR}); shutting it down"
   xcrun simctl shutdown "$1" >/dev/null 2>&1 || true
 }
 

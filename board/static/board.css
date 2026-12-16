@@ -1401,3 +1401,7 @@ a.plan-work-link { color: var(--link); text-decoration: underline; text-underlin
 @media (hover: none) { .star-btn { opacity: 1; } }
 .starred-log { list-style: none; margin: 0; }
 .starred-log > li.empty { list-style: none; }
+/* story #212: the star is an inline stroke icon sized by the text (Huge makes it bigger); the button keeps its 44 px hit area */
+.star-btn { display: inline-flex; align-items: center; justify-content: center; }
+.star-icon { width: 1.15em; height: 1.15em; display: block; }
+@media (pointer: coarse) { .star-btn::after { inset: auto; left: 50%; top: 50%; width: 44px; height: 44px; transform: translate(-50%, -50%); } } /* 44 x 44 under a finger, whatever the text size */

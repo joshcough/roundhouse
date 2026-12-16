@@ -50,6 +50,8 @@ import Halogen as H
 import Halogen.HTML as HH
 import Halogen.HTML.Events as HE
 import Halogen.HTML.Properties as HP
+import Halogen.Svg.Attributes as SA
+import Halogen.Svg.Elements as SE
 
 type Props =
   { refs :: RefCtx
@@ -269,7 +271,7 @@ render p =
       , HP.attr (HH.AttrName "aria-pressed") (if on then "true" else "false")
       , testId (tid <> ".star")
       ]
-      [ HH.span [ HP.attr (HH.AttrName "aria-hidden") "true" ] [ HH.text (if on then "★" else "☆") ] ]
+      [ starIcon on ]
   -- a bubble's time: small and quiet, the full date and time on hover
   time tid at full = HH.time [ cls [ "time" ], HP.title full, testId (tid <> ".time") ] [ HH.text at ]
   -- a picture in the tray: its preview, ✕, and "uploading…" or why it failed
@@ -508,5 +510,22 @@ starredView p =
             , HP.attr (HH.AttrName "aria-pressed") "true"
             , testId (tid <> ".star")
             ]
-            [ HH.span [ HP.attr (HH.AttrName "aria-hidden") "true" ] [ HH.text "★" ] ]
+            [ starIcon true ]
         ]
+
+-- | Story #212: the star, an inline stroke icon (the style guide: inline stroke icons on the web, no glyphs): outlined when
+-- | off, filled when on, in the button's own colour. Sized by the text (CSS: 1.15em), so Huge text makes it bigger too.
+starIcon :: forall w i. Boolean -> HH.HTML w i
+starIcon on =
+  SE.svg [ SA.viewBox 0.0 0.0 16.0 16.0, SA.width 16.0, SA.height 16.0, SA.classes [ HH.ClassName "star-icon" ], HP.attr (HH.AttrName "aria-hidden") "true", HP.attr (HH.AttrName "focusable") "false" ]
+    [ SE.path
+        [ SA.d
+            [ SA.m SA.Abs 8.0 1.3, SA.l SA.Abs 9.7 5.95, SA.l SA.Abs 14.66 6.14, SA.l SA.Abs 10.76 9.2, SA.l SA.Abs 12.11 13.96
+            , SA.l SA.Abs 8.0 11.2, SA.l SA.Abs 3.89 13.96, SA.l SA.Abs 5.24 9.2, SA.l SA.Abs 1.34 6.14, SA.l SA.Abs 6.3 5.95, SA.z
+            ]
+        , SA.fill (if on then SA.Named "currentColor" else SA.Named "none")
+        , SA.stroke (SA.Named "currentColor")
+        , SA.strokeWidth 1.4
+        , HP.attr (HH.AttrName "stroke-linejoin") "round"
+        ]
+    ]

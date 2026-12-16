@@ -60,6 +60,7 @@ import Test.WatchersSpec as Watchers
 import Test.WatcherCardSpec as WatcherCard
 import Test.AddonsSpec as Addons
 import Test.RefsSpec as Refs
+import Test.CodeHostSpec as CodeHost
 import Test.LinksSpec as Links
 import Test.RowLinkSpec as RowLink
 import Test.NativeSpec as Native
@@ -127,6 +128,7 @@ main = runSpecAndExitProcess [ consoleReporter ] do
   WorkTimes.spec
   Watchers.spec
   Watchers.settingsSpec
+  CodeHost.spec
   WatcherCard.spec
   Addons.spec
   Native.spec

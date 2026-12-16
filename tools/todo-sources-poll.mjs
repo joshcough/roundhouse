@@ -332,6 +332,14 @@ export function issueRows(cfg, opts = {}) {
   return {repos, rows, errors};
 }
 
+// Story #175: run by a bridge whose code host is GitHub or GitLab (WATCHER_HOST), only that host's issues are read;
+// plans and Jira are read on both. No host named (a hand run, an older bridge): both lists.
+export function forHost(cfg, host) {
+  if (host === "gitlab") return {...cfg, github: []};
+  if (host === "github") return {...cfg, gitlab: []};
+  return cfg;
+}
+
 // One round's plan rows (open lines only): {repos, rows, errors}. A failed fetch still reads the last fetched ref.
 export function planRows(cfg, opts = {}) {
   const repos = [], rows = [], errors = [];
@@ -403,7 +411,7 @@ async function main(argv) {
   // An old launch agent (a config file in the bridge's state folder) steps aside while the bridge runs the "issues"
   // watcher itself (watchers.json next to it says it is on): a round is skipped, not run twice.
   const bridgeRuns = () => { if (watchers || byBridge) return false; try { return readWatchersConfig(path.join(path.dirname(home(config)), "watchers.json")).on; } catch { return false; } };
-  const load = () => watchers ? readWatchersConfig(watchers).cfg : readConfig(config);
+  const load = () => forHost(watchers ? readWatchersConfig(watchers).cfg : readConfig(config), process.env.WATCHER_HOST);
   let cfg; try { cfg = load(); } catch (err) { console.error("todo-sources-poll: " + err.message); return 2; }
   const opts = {listGithub: opt("--list-github"), listGitlab: opt("--list-gitlab"), security: opt("--security")};
   const rounds = argv.includes("--once") ? 1 : Math.max(0, Math.floor(+opt("--rounds") || 0));

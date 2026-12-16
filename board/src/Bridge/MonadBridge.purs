@@ -33,6 +33,7 @@ module Bridge.MonadBridge
   , bridgeSettingsSave
   , bridgeRestart
   , watcherPost
+  , codeHostPost
   , addonPost
   ) where
 
@@ -188,6 +189,10 @@ bridgeRestart = postJson "../v1/bridge/restart" (fromObject O.empty)
 -- | Settings > Watchers (to-do #483): one change to a watcher ({key: value}), or Run now. The Mac's keyed board only.
 watcherPost :: forall m. MonadBridge m => String -> Boolean -> Json -> m (Either ApiError Json)
 watcherPost id run body = postJson ("../v1/watchers/" <> id <> (if run then "/run" else "")) body
+
+-- | Settings > General > Code host (story #175): POST /v1/code-host {host}. The Mac's keyed board only.
+codeHostPost :: forall m. MonadBridge m => String -> m (Either ApiError Json)
+codeHostPost host = postJson "../v1/code-host" (fromObject (O.fromFoldable [ Tuple "host" (fromString host) ]))
 
 -- | Settings > Add-ons (docs/add-ons.md): one change to an add-on ({key: value}; action ""), or one of its jobs
 -- | (install | update | check | uninstall | cancel). The Mac's keyed board only.

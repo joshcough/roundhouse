@@ -58,7 +58,7 @@ Flags every command takes: `--port`, `--host`, `--token`, `--claude`, `--no-clau
 - `--todo-priority <to-do> <high|normal|low> [--force]`
 - `--todo-closes-on <to-do> <list|none>`
 - `--todo-not-before <to-do> <time|none>`
-- `--todo-list [--all] [--ready] [--idle] [--kind <kind>]`
+- `--todo-list [--all] [--ready] [--idle] [--short] [--kind <kind>]`
 - `--todo-sync-file <path>`
 - `--question-close <to-do> --decided <text> [--attention <money|data|others|irreversible|against-pref|failure>]`
 

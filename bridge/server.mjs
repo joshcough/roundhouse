@@ -627,7 +627,7 @@ export function watcherArgs(argv, cmd) {
 //                                                 ticks it on the bridge's settle loop (doneBy auto). No check:<command>, on purpose.
 //   --todo-closes-on <id> <list>|none             set (replace) or clear a row's closes-on (this Mac only)
 //   --todo-list --idle                            only the idle ones (Claude's move; no worker, no wait, no date)
-//   --todo-list [--all] [--ready] [--kind <kind>] open ones, ready ones first (--all: done ones too; --ready: blocked ones
+//   --todo-list [--all] [--ready] [--short] [--kind <kind>] (--short: one line a row) open ones, ready ones first (--all: done ones too; --ready: blocked ones
 //                                                 left out; --kind: one kind). A blocked row ends " · waits on #52, agent "…"".
 //   --todo-sync-file <path>                       {source: issue|plan|ci|review, repos, rows} (tools/todo-sources-poll.mjs, tools/ci-watch.mjs, tools/review-comments.mjs): the
 //              rows of that source, upserted by ext; a row of a listed repo left out is done (todos.mjs todosSync)
@@ -1151,7 +1151,7 @@ export function main(argv, profile) {
           }
         };
         if (todoCmd === "--todo-sync-file") console.log(r.body.source + " sync: " + ["added", "updated", "done", "reopened"].map(k => ((j[k] || []).length) + " " + k).join(", "));
-        else if (todoCmd === "--todo-list") console.log(todosText(j.todos || [], {all: has("--all"), ready: has("--ready"), idle: has("--idle"), kind: has("--kind") ? flag("--kind", "") : ""}));
+        else if (todoCmd === "--todo-list") console.log(todosText(j.todos || [], {all: has("--all"), ready: has("--ready"), idle: has("--idle"), short: has("--short"), kind: has("--kind") ? flag("--kind", "") : ""}));
         else if (todoCmd === "--todo-add" && j.dup) { console.log("already #" + j.todo.id + ": " + j.todo.title + " (the same row was added " + "a moment ago; no twin made)"); process.exit(await sendReply()); }
         else if (todoCmd === "--todo-image") console.log("to-do #" + r.path.split("/")[3] + ": " + ((j.todo && j.todo.images) || []).length + " picture" + (((j.todo && j.todo.images) || []).length === 1 ? "" : "s") + " on the row");
         else if (todoCmd === "--todo-start") console.log("to-do #" + r.path.split("/")[3] + ": " + (j.todo && j.todo.work ? "started (agent " + j.todo.work.label + ")" : "not started"));

@@ -74,7 +74,8 @@ test("generic: SessionStart injects the generic brief with the watcher beside th
   assert.doesNotMatch(ctx, /\{\{\w+\}\}/, "every placeholder filled");
   assert.doesNotMatch(ctx, /<!-- \/?watch -->/, "the watch block is swapped for the hook's own words, markers gone");
   assert.match(ctx, /A turn cannot end without it/, "the Stop hook refuses while no watcher is alive (to-do #277)");
-  assert.match(ctx, /Monitor\(\{command: "[^"]*term-watch\.sh --stream"/, "the stream under Monitor, from watch-usage.mjs");
+  assert.match(ctx, /run_in_background: true, alone in its own response: `[^`]*term-watch\.sh`/, "the classic watcher as a background Bash, from watch-usage.mjs (to-do #1038)");
+  assert.doesNotMatch(ctx, /Monitor\(\{/, "no Monitor call: each 30-min expiry is a paid wake");
   assert.doesNotMatch(ctx, HOME_WORDS);
 });
 
@@ -121,7 +122,7 @@ test("Stop guard: generic blocks while no watcher is alive (to-do #277); stopGua
   writeFileSync(path.join(sb.state, "ear.off"), "");
   assert.equal((await run(stopEv(sb), genv(sb, b.srv.url))).out, "", "ear.off beats block");
   const ss = (await run(fixture("session-start", sb), genv(sb, b.srv.url))).json.hookSpecificOutput.additionalContext;
-  assert.match(ss, /The ear is off on purpose/); assert.doesNotMatch(ss, /YOU ARE THE ONE AI[^\n]*Start the watcher ONCE/);
+  assert.match(ss, /The ear is off on purpose/); assert.doesNotMatch(ss, /YOU ARE THE ONE AI[^\n]*Start the watcher with/);
   // home (no hook.json): blocks as always, and ear.off silences it too
   const home = sandbox(), henv = {...genv(home, b.srv.url), NR_HOOK_ROOT: home.root};
   assert.equal((await run(stopEv(home), henv)).json.decision, "block");
@@ -188,11 +189,11 @@ test("a Mac's own folders, CLI and watcher come from its hook.json under either 
     assert.deepEqual([await appOf(sb, "guitar-app"), await appOf(sb, "gwt/sub"), await appOf(sb, "tuner-app"), await appOf(sb, "other")], ["guitar", "guitar", "tuner", "piano"], profile);
     const env = genv(sb, b.srv.url); delete env.NR_HOOK_CLI;
     const mine = (await run(fixture("session-start", sb), env)).json.hookSpecificOutput.additionalContext;
-    assert.match(mine, /Monitor\(\{command: "zsh \/opt\/x\/watch\.sh --stream"/, profile); assert.match(mine, /node \/opt\/x\/cli\.mjs --done/, profile);
+    assert.match(mine, /run_in_background: true, alone in its own response: `zsh \/opt\/x\/watch\.sh`/, profile); assert.match(mine, /node \/opt\/x\/cli\.mjs --done/, profile);
     write({});
     assert.deepEqual([await appOf(sb, "guitar-app"), await appOf(sb, "gwt")], ["chat", "chat"], profile + ": no apps named");
     const plain = (await run(fixture("session-start", sb), env)).json.hookSpecificOutput.additionalContext;
-    assert.ok(plain.includes('command: "' + WATCH_CMD + ' --stream"') && plain.includes("node " + TOOLS + "bridge.mjs --done"), profile + ": " + plain.slice(0, 300));
+    assert.ok(plain.includes("`" + WATCH_CMD + "`") && plain.includes("node " + TOOLS + "bridge.mjs --done"), profile + ": " + plain.slice(0, 300));
     assert.doesNotMatch(plain, /\{\{(WATCH|CLI)\}\}/, profile);
   }
 });

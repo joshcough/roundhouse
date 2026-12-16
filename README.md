@@ -23,7 +23,7 @@ The installer sets up the bridge as a launch agent, installs the coordinator ski
 config, and checks the result. `tools/uninstall-agent-console.sh` removes exactly what it added. Then open
 `http://127.0.0.1:<port>/board/` (the installer prints the port) and start `claude` in your code folder. The hook tells
 the session to start its watcher (how it hears the board's chat). By hand, the words it is given:
-<!-- watch -->Start the watcher ONCE with the Monitor tool: `Monitor({command: "zsh ~/src/roundhouse/tools/term-watch.sh --stream", description: "bridge watcher (term-watch.sh --stream)", timeout_ms: 3600000})`. Each line it prints wakes you; it never exits on a message, so start it again only when the Monitor ends. No Monitor tool: run `zsh ~/src/roundhouse/tools/term-watch.sh` in the background, alone in its own response, and start it again each time it exits.<!-- /watch -->
+<!-- watch -->Start the watcher with the Bash tool, run_in_background: true, alone in its own response: `zsh ~/src/roundhouse/tools/term-watch.sh` (no --stream, never the Monitor tool: each 30-min Monitor expiry is a paid wake). Idle it costs nothing: it exits only when something needs you, or with WATCH RENEW. Each time it exits, start it again as the FIRST tool call of the turn that handles what it printed.<!-- /watch -->
 
 **New here? Start with [docs/setup.md](docs/setup.md)**: from nothing to talking to Claude from the board, with what the
 installer changes, approvals, phones, two profiles, updating, uninstalling and troubleshooting.

@@ -1,6 +1,6 @@
 -- | Settings > Tokens (story #194): the bridge's GET /v1/tokens (board/test/fixtures/tokens.json, the report of the
 -- | made-up transcripts in tests/helpers/token-fixture.mjs) decodes; the tab shows the cost Roundhouse adds first, the
--- | work done anyway apart, each of the six parts with its items, a switch beside each part that can be turned off,
+-- | work done anyway apart, each of the four parts with its items, a switch beside each part that can be turned off,
 -- | each switch saying what turning it off loses, and the method; the app's board shows the switches read-only.
 module Test.TokensSpec where
 
@@ -35,14 +35,17 @@ has = elem
 
 spec :: Spec Unit
 spec = describe "Settings, Tokens (story #194)" do
-  it "the bridge's report decodes: six parts with items, overhead and baseline, the method, eight switches" do
+  it "the bridge's report decodes: four parts with items, the overhead range, the four sources, baseline, the method, eight switches" do
     p <- page
     case p >>= _.report of
       Just r -> do
-        map _.id r.parts `shouldEqual` [ "main", "workers", "reviewers", "watchers", "hooks", "skills" ]
+        map _.id r.parts `shouldEqual` [ "main", "workers", "reviewers", "watchers" ]
+        (r.overhead.range.low.usd < r.overhead.range.best.usd && r.overhead.range.best.usd <= r.overhead.range.high.usd) `shouldEqual` true
+        r.overhead.range.best.usd `shouldEqual` r.overhead.perDay.usd
+        (r.sources.coordinator.perDay.usd > 0.0 && r.sources.bridgeOnlyCalls > 0 && r.sources.extraHelpers.perDay.usd > 0.0) `shouldEqual` true
         (r.overhead.week.usd > 0.0 && r.baseline.week.usd > 0.0) `shouldEqual` true
         (length r.measured > 0 && length r.estimated > 0) `shouldEqual` true
-        length (filter (\pt -> length pt.items > 0) r.parts) `shouldEqual` 6
+        length (filter (\pt -> length pt.items > 0) r.parts) `shouldEqual` 4
       Nothing -> fail "tokens.json does not decode"
     (map _.switches p <#> length) `shouldEqual` Just 8
   it "the tab: the cost Roundhouse adds first, the work done anyway apart, every part with its items, the method" do
@@ -53,11 +56,26 @@ spec = describe "Settings, Tokens (story #194)" do
     has "testid=board.tokensOverhead" f `shouldEqual` true
     has "testid=board.tokensBaseline" f `shouldEqual` true
     has "text=Added by Roundhouse" f `shouldEqual` true
-    for_ [ "main", "workers", "reviewers", "watchers", "hooks", "skills" ] \pid -> has ("testid=board.tokensPart." <> pid) f `shouldEqual` true
-    for_ [ "watchers.ready", "workers.build", "reviewers.rounds", "skills.skill:coordinator" ] \i -> has ("testid=board.tokensItem." <> i) f `shouldEqual` true
+    for_ [ "main", "workers", "reviewers", "watchers" ] \pid -> has ("testid=board.tokensPart." <> pid) f `shouldEqual` true
+    has "testid=board.tokensPart.hooks" f `shouldEqual` false
+    has "testid=board.tokensPart.skills" f `shouldEqual` false
+    for_ [ "watchers.ready", "workers.build", "reviewers.rounds", "main.answer" ] \i -> has ("testid=board.tokensItem." <> i) f `shouldEqual` true
     has "testid=board.tokensMethod" f `shouldEqual` true
     has "text=How this is counted" f `shouldEqual` true
     (length (filter (contains (Pattern " wakes this week, ")) f) > 0) `shouldEqual` true
+  it "the cost Roundhouse adds shows as about $X/day with its low and high, then the four sources in plain words" do
+    p <- page
+    let f = settingsFacts (sheet (view false p))
+    case p >>= _.report of
+      Just r -> do
+        has ("text=" <> moneyText r.overhead.range.low.usd) f `shouldEqual` false -- the range is one sentence, not a bare figure
+        has ("text=(low " <> moneyText r.overhead.range.low.usd <> " to high " <> moneyText r.overhead.range.high.usd <> ")") f `shouldEqual` true
+        has ("text=" <> moneyText r.overhead.perDay.usd <> "/day") f `shouldEqual` true
+      Nothing -> fail "tokens.json does not decode"
+    has "testid=board.tokensRange" f `shouldEqual` true
+    has "testid=board.tokensSources" f `shouldEqual` true
+    for_ [ "coordinator", "bridgeOnly", "rebuilds", "extraHelpers" ] \k -> has ("testid=board.tokensSource." <> k) f `shouldEqual` true
+    (length (filter (contains (Pattern "hooks and briefs")) f) > 0) `shouldEqual` false
   it "AC3: a switch beside each part that can be turned off, each saying what turning it off loses" do
     p <- page
     let f = settingsFacts (sheet (view false p))
@@ -68,7 +86,7 @@ spec = describe "Settings, Tokens (story #194)" do
     -- each switch names the rows it cuts and what they cost; a part with added cost and no switch says so
     (length (filter (contains (Pattern "Cuts: Plan reviews, ")) f) > 0) `shouldEqual` true
     (length (filter (contains (Pattern "Cuts: Extra review rounds, ")) f) > 0) `shouldEqual` true
-    for_ [ "main", "hooks", "skills" ] \pid -> has ("testid=board.tokensNoSwitch." <> pid) f `shouldEqual` true
+    has "testid=board.tokensNoSwitch.main" f `shouldEqual` true
     has "testid=board.tokensLegend" f `shouldEqual` true
   it "the app's board shows them read-only and says where to change them" do
     p <- page

@@ -59,5 +59,5 @@ What changed:
   limit and the runs kept in `<state>/ci-watch-runs.json` are reused.
 - Every GitHub caller waits while GitHub limits us (above).
 
-Still worth doing elsewhere: Claude sessions that wait on CI should not poll `gh pr checks` / check-runs every 15 to 30
+Still worth doing elsewhere: Claude sessions wait on CI with `<claude-skills>/tools/ci-wait.sh <pr> [-R owner/repo]` (one `gh pr checks --watch --interval 120`, 45-minute cap, honours the limit file). They should not poll `gh pr checks` / check-runs every 15 to 30
 seconds (the live merger already waits for them); that is the largest source left that is not Roundhouse's own.

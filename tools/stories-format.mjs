@@ -283,16 +283,20 @@ export function gate(parsed, comments) {
 
 // ---- comments that are questions (to-do 876) ----
 // A trusted author's comment on a story or on the order issue is a question for Claude: the poll hands it to the bridge,
-// which shows it in chat, and Claude's answer is posted back under it. The login that posts Claude's answers is the
-// owner's own, so the answers are told apart by their text: every one starts with CLAUDE_COMMENT. The CLI's own
-// comments (a proof line, an untick, a criteria change, a "not planned" reason) are not questions either.
+// which shows it in chat, and Claude's answer is posted back under it. Everything Claude and its tools post goes out on
+// the owner's own `gh` login, so it is told apart by its text: every comment this repo's code writes ends with
+// CLAUDE_MARK, a hidden HTML comment (GitHub does not show it), through claudeMarked (to-do 906). A comment with the
+// mark is never a question. Older ones are told apart as before: an answer starts with CLAUDE_COMMENT, and the CLI's
+// own notes (a proof line, an untick, a criteria change, a "not planned" reason) by their first words.
+export const CLAUDE_MARK = "<!-- roundhouse:claude -->";
 export const CLAUDE_COMMENT = "(Claude";
 export const COMMENT_MAX = 4000;
-export const claudeComment = text => CLAUDE_COMMENT + ") " + String(text == null ? "" : text).trim();
+export const claudeMarked = text => { const s = String(text == null ? "" : text).trimEnd(); return s.includes(CLAUDE_MARK) ? s : s + "\n\n" + CLAUDE_MARK; };
+export const claudeComment = text => claudeMarked(CLAUDE_COMMENT + ") " + String(text == null ? "" : text).trim());
 const TOOL_COMMENT = /^(?:AC[1-9][0-9]{0,3} (?:met|unticked)\b|Criteria changed:|Not planned:)/;
 export function isQuestion(body) {
   const s = String(body == null ? "" : body).trim();
-  return !!s && !s.startsWith(CLAUDE_COMMENT) && !TOOL_COMMENT.test(s);
+  return !!s && !s.includes(CLAUDE_MARK) && !s.startsWith(CLAUDE_COMMENT) && !TOOL_COMMENT.test(s);
 }
 
 // ---- the order ----

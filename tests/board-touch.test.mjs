@@ -49,9 +49,9 @@ test("msg #1067: a row's own buttons stay drawn small (status-line text) with an
     assert.ok(has(coarse, sel, hit), `${sel} is a 44 x 44 hit area at least`);
   for (const sel of [".row-btn", ".row button.chip", ".row button.tick", ".prio", ".row .q-submit"])
     assert.ok(!has(coarse, sel, /min-height/), `${sel} is not drawn taller under a finger`);
-  assert.ok(!has(topRules(), ".agent-taps .chip", /min-height/), "Stop, Resume and Ask Claude are the small chip, not a 36 px button");
+  assert.ok(!topRules().some(r => r.sels.some(x => /row-side/.test(x)) && /min-height/.test(r.body)), "Stop, Resume and Ask Claude are the small chip, not a 36 px button");
   assert.ok(!has(topRules(), ".row.just-finished > .chip", /min-height/), "Show in Finished is the small chip too");
-  assert.ok(has(topRules(), ".row.agent > .fix.agent-taps", /display:\s*inline-flex/), "a Work row's action groups flow on one line");
+  assert.ok(has(topRules(), ".status-line > .row-side", /float:\s*right/), "a Work row's buttons end its status line, never a line of their own (to-do #1003)");
   assert.ok(has(coarse, ".row button.chip", /margin-top:\s*12px;\s*margin-bottom:\s*12px/), "two lines of small buttons are 44 px apart, so their hit areas do not overlap");
   for (const sel of [".lane-menu .chip", "button.group", ".step-input", ".watcher-run", ".watcher-card-head .send", ".watcher-pass-fold > summary", ".about-clear", ".react-opt"]) assert.ok(has(coarse, sel, /min-height:\s*44px/), `${sel} is 44 px under a finger`);
 });
@@ -84,4 +84,17 @@ test("#980: the app's Work group says Queued, as the board does (the two lists o
   assert.deepEqual(app, board);
   assert.deepEqual(board.find(g => g[0] === "idle"), ["idle", "Queued"]);
   assert.doesNotMatch(read("swift/Sources/BridgeChat/AgentsPanel.swift"), /group\("[^"]+", id: "(look|working|paused|idle)"/, "the panel takes its titles from AgentsStore.nowGroups");
+});
+
+test("to-do #1003 (msg #1098: \"It just takes up its own whole row now. Like that is the problem.\"): a Work row's buttons sit at the right of its status line, and keep words beside them", () => {
+  const top = topRules();
+  assert.ok(has(top, ".status-line", /display:\s*flow-root/), "the status line holds its floated buttons");
+  assert.ok(has(top, ".status-line > .row-side", /max-width:\s*calc\(100% - 8em\)/), "at least 8em of the line stays for the words");
+  assert.ok(has(top, ".row.just-finished > .chip", /float:\s*right/), "Show in Finished too");
+  const coarse = rulesIn(COARSE);
+  assert.ok(has(coarse, ".row .row-side button.chip", /margin-top:\s*0;\s*margin-bottom:\s*0/), "under a finger the buttons stay small on the line (their 44 px is the invisible area)");
+  assert.ok(has(coarse, ".row .row-side", /row-gap:\s*22px/), "two lines of them are 44 px apart");
+  const purs = read("board/src/Component/AgentsPanel.purs");
+  assert.doesNotMatch(purs, /"agent-taps"|cls \[ "row-actions" \]/, "no separate line of row buttons is drawn");
+  assert.match(read("board/tools/shots.mjs"), /--rows/, "the real-pixel sweep: node board/tools/shots.mjs <port> --rows <out dir>");
 });

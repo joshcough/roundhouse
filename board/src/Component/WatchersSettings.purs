@@ -22,7 +22,7 @@ module Component.WatchersSettings
 
 import Prelude
 
-import Bridge.Types.Watcher (ChangesSettings, CiSettings, DiskSettings, IssuesSettings, MinutesSettings, RelaySettings, StoriesSettings, Watcher, WatchersPage, WorktreesSettings)
+import Bridge.Types.Watcher (ChangesSettings, CiSettings, DiskSettings, IssuesSettings, MinutesSettings, RelaySettings, StoriesSettings, Watcher, WatchersPage, WorkSettings, WorktreesSettings)
 import CSS.Class (cls)
 import Component.Action (Action(..))
 import Component.View (testId)
@@ -70,6 +70,7 @@ watcherName = case _ of
   "relay" -> "Relay usage"
   "disk" -> "Disk space"
   "worktrees" -> "Worktree cleanup"
+  "work" -> "Work check"
   other -> other
 
 -- | What an off watcher would do, in a few words (its row's line while it is off).
@@ -83,6 +84,7 @@ purpose = case _ of
   "relay" -> "Warns when the relay nears its free daily limit"
   "disk" -> "Warns when the Mac's disk is nearly full"
   "worktrees" -> "Removes merged git worktrees from the Mac"
+  "work" -> "Tells Claude about stuck rows in Work"
   _ -> ""
 
 -- | The watchers the page has settings for, in a fixed order (a row never moves when its state changes).
@@ -96,6 +98,7 @@ entries p = catMaybes
   , p.relay <#> \c -> entry "relay" c.on Nothing
   , p.disk <#> \c -> entry "disk" c.on Nothing
   , p.worktrees <#> \c -> entry "worktrees" c.on Nothing
+  , p.work <#> \c -> entry "work" c.on Nothing
   ]
   where
   entry id on setup = { id, name: watcherName id, on, watcher: find (\w -> w.id == id) p.watchers, setup: if on then setup else Nothing }
@@ -245,6 +248,7 @@ watchersBody page err open draft now = case page of
       "relay" -> maybe [] (relayPage p e) p.relay
       "disk" -> maybe [] (diskPage p e) p.disk
       "worktrees" -> maybe [] (worktreesPage p e) p.worktrees
+      "work" -> maybe [] (workPage p e) p.work
       _ -> []
 
   about :: String -> HH.HTML w Action
@@ -552,6 +556,12 @@ watchersBody page err open draft now = case page of
     [ about "Adds a to-do for you when the relay passes the limit below of today's free requests (100,000 a day). It clears itself when the day resets, at 00:00 UTC."
     , top p e c.everySec "Check now" []
     , card "Options" [ pick p "relay" "threshold" "Warn at" c.threshold [ 50.0, 60.0, 70.0, 80.0, 90.0, 95.0 ] pct ]
+    ]
+
+  workPage :: WatchersPage -> Entry -> WorkSettings -> Array (HH.HTML w Action)
+  workPage p e c =
+    [ about "Looks at every row in Work's Now tab: a process that is gone, a wait on a job that already ended, an agent that has not moved since the last check. A stuck row then says what is wrong, and Claude gets one line about it. When every row is fine it sends nothing."
+    , top p e c.everySec "Check now" []
     ]
 
   diskPage :: WatchersPage -> Entry -> DiskSettings -> Array (HH.HTML w Action)

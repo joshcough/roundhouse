@@ -138,6 +138,9 @@ export const WATCHER_TABLE = [
   {id: "relay", label: "Relay usage", script: "watch-relay.mjs", everySec: 900, timeoutSec: 120, rows: true, defaultOn: "configured"},
   {id: "disk", label: "Disk space", script: "watch-disk.mjs", everySec: 900, timeoutSec: 300, rows: true, defaultOn: true},
   {id: "worktrees", label: "Worktree cleanup", script: "watch-worktrees.mjs", everySec: 3600, timeoutSec: 900, rows: true, defaultOn: true},
+  // Work check (story #170, bridge/workcheck.mjs): each row in Now judged; `lines`: its rows are not To-dos but marks on
+  // the Work rows, and one WORK CHECK line to the main session per stuck row (server.mjs onRows)
+  {id: "work", label: "Work check", script: "watch-work.mjs", everySec: 600, timeoutSec: 120, rows: true, defaultOn: true, lines: true},
 ];
 // The settings of the row watchers, beyond on and every: [key, min, max, default] (whole numbers).
 export const WATCHER_NUMBERS = {
@@ -273,6 +276,8 @@ export function watcherConfigCheck(id, c, ctx = {}) {
     if (c.doneDays != null && (!Number.isInteger(+c.doneDays) || +c.doneDays < 1 || +c.doneDays > STORIES_DONE_DAYS_MAX)) throw fail(400, `stories: doneDays is a whole number, 1 to ${STORIES_DONE_DAYS_MAX}`);
     out.doneDays = c.doneDays == null ? STORIES_DONE_DAYS : +c.doneDays;
     if (out.on && !out.repos.length) throw fail(400, "stories: name the repos that hold stories before turning it on (repos: [owner/repo, ...], order: owner/repo)");
+  } else if (id === "work") {
+    // on and every only
   } else {
     for (const k of ["github", "gitlab", "plans"]) {
       if (c[k] == null) continue;
@@ -793,6 +798,7 @@ export function watcherAbout(id, cfg) {
     case "disk": return {about: "Free space on this Mac's disk; a For You row under " + (c.minFreePct || 10) + "% and " + (c.minFreeGB || 20) + " GB free", next: "the free space of the disk the bridge runs on"};
     case "worktrees": return {about: c.dryRun ? "Finds git worktrees whose work is merged (dry run: it reports, removes nothing)" : "Removes clean git worktrees whose work is merged; a row for one kept too long",
       next: "the worktrees of the live merger's repos" + ((c.repos || []).length ? ", " + plural(c.repos.length, "repo") : "") + ((c.roots || []).length ? ", " + plural(c.roots.length, "folder") : "") + "; idle at least " + plural(c.minIdleHours == null ? 2 : c.minIdleHours, "hour")};
+    case "work": return {about: "Judges every row in Now: a dead process, a wait on a job that already ended, an agent that has not moved. A stuck row says why, and Claude gets one line about it", next: "every row in Now"};
     default: {
       const b = BEAT_ABOUT[id];
       return b ? {about: b[0], next: b[1]} : {about: "A job outside the bridge that reports each of its passes here", next: "what its own settings name"};

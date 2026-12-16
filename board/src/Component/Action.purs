@@ -152,6 +152,8 @@ data Action
   | StopSend String
   -- | to-do #925: Resume on a paused agent row: one tap, the bridge asks the main session (nothing is lost, so no question)
   | ResumeSend String
+  -- | story #170: ❓ on any Work row: one tap asks Claude about it (a REACTION line naming the row)
+  | AskRow String
   -- | #2008 lanes: the window's width, a lane's × / ⋯ row (move, default width) a grip's drag, keys and double
   -- | click, and Reset layout
   | Resized

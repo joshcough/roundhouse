@@ -885,7 +885,7 @@ export function agentsDupHint(box, rawId, session, now = Date.now()) {
 const handTaken = (box, agentId) => [...box.agents, ...box.young].some(x => x.id === agentId);
 const shortModel = m => cleanText(m, 40, true).replace(/^claude-/, "");
 const reportOf = v => cleanText(Array.isArray(v) ? v.map(p => p && typeof p === "object" ? p.text || "" : String(p)).join("\n") : v, {bytes: AGENT_TEXT_MAX});
-const sameRun = a => a.state === "running" || a.state === "waiting";
+export const sameRun = a => a.state === "running" || a.state === "waiting";
 // An automatic report never replaces one the coordinator set by hand, nor lands on a row whose state was set by hand (F2).
 const mayReport = a => !a.handReport && (sameRun(a) || a.stateBy !== "hand");
 
@@ -942,7 +942,7 @@ const openPermission = a => a.prompt ? {what: a.prompt.what, since: +a.prompt.at
 export const stallTool = what => { const m = /^([\w.-]{1,60})(?::|$)/.exec(String(what || "")); return m ? m[1] : "a tool"; };
 // The row's last sign of life the silent rule reads: its own hook events, a hand step, progress, a commit (facts.commitAt),
 // and the newest output or event of its own live background work.
-function lifeOf(box, a, facts) {
+export function lifeOf(box, a, facts) {
   let t = Math.max(+a.lastAt || 0, +a.startedAt || 0, +a.statusAt || 0, a.progress ? +a.progress.at || 0 : 0, +(facts && typeof facts.commitAt === "function" ? facts.commitAt(a) : 0) || 0);
   if (box) for (const x of [...box.agents, ...box.young]) if (x !== a && sameRun(x) && (x.parent === a.id || (a.aka && x.parent === a.aka) || (a.bg || []).includes(x.id))) t = Math.max(t, x.task ? jobLife(x) : +x.lastAt || 0);
   return t;
@@ -1083,21 +1083,29 @@ export function jobBusy(prev, cur) {
 }
 // What a stuck row last did, one short line: an agent's own last step (its hand status, else the hook's last tool call
 // description), a job's last output line. Display only.
-export function stuckWhat(a) {
+export function stuckWhat(a, now = Date.now()) {
+  if (checkNow(a, now)) return a.check.why; // the Work check named it (story #170): its words, not "no output since it started"
   if (a.task) { const l = Array.isArray(a.task.tail) && a.task.tail.length ? a.task.tail[a.task.tail.length - 1] : ""; return l ? `last output "${clip(l, 80)}"` : "no output since it started"; }
   const t = handStatus(a) ? a.status : a.act && a.act.text || "";
   return t && t !== "Started" ? clip(t, 80) : "nothing since it started";
 }
+// The Work check's mark (story #170, bridge/workcheck.mjs): `check: {why, since, at}` on a live row the "work" watcher
+// found stuck; `at` is its newest pass that said so. Said on the row (agentShow, stuckWhat) only while the watcher stands
+// by it: a mark not said again for WORK_CHECK_FRESH_MS (two passes and slack) is stale.
+export const WORK_CHECK_FRESH_MS = 25 * 60 * 1000;
+// Seen (his tap, agentsSeen) after the mark was made puts it away until the reason changes (review R9).
+export const checkNow = (a, now = Date.now()) => !!(a && a.check && sameRun(a) && typeof a.check.why === "string" && a.check.why && now - (+a.check.at || 0) < WORK_CHECK_FRESH_MS && !(+a.seenAt >= (+a.check.since || 0)));
 // The stuck facts of a live row at `now`, or null: {what, since}. An agent: its silent stall (agentsStalls stores it). A
 // job: AGENT_STUCK_MS with no new output and no busy mark (jobLife), unless it is a service or a Monitor (they are quiet
 // by design) or he tapped Seen since.
 export function agentStuck(a, now = Date.now()) {
   if (!a || !sameRun(a)) return null;
-  if (!a.task) return a.stall && a.stall.reason === "silent" ? {what: stuckWhat(a), since: +a.stall.since || 0} : null;
+  if (checkNow(a, now)) return {what: a.check.why, since: +a.check.since || 0}; // the Work check found it stuck (story #170)
+  if (!a.task) return a.stall && a.stall.reason === "silent" ? {what: stuckWhat(a, now), since: +a.stall.since || 0} : null;
   if (a.task.service || a.task.type === "monitor") return null;
   const life = jobLife(a);
   if (!life || now - life < AGENT_STUCK_MS || +a.seenAt >= life) return null;
-  return {what: stuckWhat(a), since: life};
+  return {what: stuckWhat(a, now), since: life};
 }
 // Pure: the stall a row is in at `now`, or null. {reason: "waiting-permission", what, since} | {reason: "silent", since}.
 export function agentStallOf(a, now, {promptMs = AGENT_STALL_PROMPT_MS, silentMs = AGENT_STALL_SILENT_MS, facts = null, box = null} = {}) {
@@ -1936,6 +1944,7 @@ const shown = (a, now = Date.now(), box = null) => {
   if (handStatus(a) && +a.statusAt > 0) v.stepAt = +a.statusAt; // when the hand-set status was said (the board shows its age; an automatic step's age is the line's "last step")
   if (a.ask) v.ask = {id: a.ask.id, kind: a.ask.kind, what: a.ask.what, ...(a.ask.retry ? {retry: true} : {})};
   if (a.stall) v.stall = {reason: a.stall.reason, since: +a.stall.since || 0}; // the chip's facts; what it waits on is in show.line
+  if (checkNow(a, now)) v.check = {why: a.check.why, since: +a.check.since || 0}; else delete v.check; // story #170: the Work check's reason, as data
   v.show = agentShow(a, now);
   v.actions = agentActions(a, v.show);
   { const r = agentRequest(a, now); if (r) v.request = r; else { delete v.pending; delete v.pendingAt; } } // a lapsed pending is never served as live
@@ -2009,7 +2018,7 @@ function agentShowOwn(a, now) {
   if (a.stall && !a.task && sameRun(a)) {
     const st = a.stall;
     if (st.reason === "waiting-permission") return show("look", "stalled", "orange", `stalled: waiting-permission since {stall} \u00b7 ${st.what || "a tool"}` + (a.prompt && PROMPT_WHY[a.prompt.why] ? " (" + PROMPT_WHY[a.prompt.why] + ")" : ""), false);
-    return show("look", "stalled", "orange", `Stuck: ${stuckWhat(a)}, {last}`, false); // {last}: shown() serves lastAt = the stall's since
+    return show("look", "stalled", "orange", `Stuck: ${stuckWhat(a, now)}, {last}`, false); // {last}: shown() serves lastAt = the stall's since (the check's, when it named it)
   }
   if (a.ask && now < (+a.ask.expiresAt || 0) && !finished(a)) return show("look", "card", "orange", (a.ask.retry ? "Refused by auto mode, waits for your Retry: " : a.ask.kind === "blocked" ? "Asked for your OK: " : "Waiting for your OK: ") + a.ask.what);
   if (a.prompt && !finished(a)) return show("look", "prompt", "orange", "Waiting on a permission prompt at the terminal: " + a.prompt.what + (PROMPT_WHY[a.prompt.why] ? " (" + PROMPT_WHY[a.prompt.why] + ")" : "") + " \u00b7 asked {last-ago}", false);
@@ -2021,6 +2030,7 @@ function agentShowOwn(a, now) {
     return show("finished", "failed", "red", (why ? "Failed: " + why : "Failed") + endedText(a) + " \u00b7 {when}", false);
   }
   if (a.task && orphanNow(a, now)) return show("look", "orphaned", "orange", `Orphaned: waits for output from ${a.task.orphan.on || "a job"} that ended and wrote none \u00b7 running {state}`, false);
+  if (checkNow(a, now)) return show("look", "stalled", "orange", `Stuck: ${a.check.why}, {last}`, false); // story #170: the Work check's reason; {last}: shown() serves lastAt = since it first found it
   if (a.task && lockOf(a, now)) return show("working", "waiting", "grey", lockLine(a.task.lock), false); // {last}: shown() serves lastAt = since when it waits
   if (a.task && sameRun(a)) {
     const stuck = agentStuck(a, now);

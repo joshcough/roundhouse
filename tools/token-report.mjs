@@ -1,7 +1,7 @@
 #!/usr/bin/env node
 // tools/token-report.mjs — where this profile's tokens went over the last 7 days, split into the main session, workers,
-// reviewers, watchers, hooks and briefs, and skills, with what Roundhouse adds (overhead) kept apart from the work you
-// would do anyway (baseline). Story #194; the method is in bridge/tokens.mjs and docs/token-overhead.md.
+// reviewers and watchers, call by call, with what Roundhouse adds (overhead: low, best and high) kept apart from the
+// work you would do anyway (baseline). Story #194; the method is in bridge/tokens.mjs and docs/token-overhead.md.
 //   node tools/token-report.mjs [--projects <dir>] [--json] [--days 7] [--now <ISO>]
 //   node tools/token-report.mjs --projects <dir> --cache <file> --out <file> [--from env|hook]   (the bridge's scan)
 // Without --projects: CLAUDE_CONFIG_DIR's projects folder; with neither, it reads nothing (never ~/.claude by guess).
@@ -20,15 +20,23 @@ const pct = x => Math.round(x * 100) + "%";
 
 export function reportText(r) {
   if (!r.available) return "No transcripts known for this profile (set CLAUDE_CONFIG_DIR or pass --projects).";
-  const L = [];
-  L.push(`Last ${r.days} days (${r.daysUsed} with use), ${r.calls} API calls. Per day = average over days with use.`);
-  L.push(`Added by Roundhouse (overhead): ${fmtTok(r.overhead.perDay.tokens)} tokens, ${usd(r.overhead.perDay.usd)} a day; ${fmtTok(r.overhead.week.tokens)}, ${usd(r.overhead.week.usd)} a week (${pct(r.overhead.costShare)} of cost).`);
-  L.push(`Work you would do anyway (baseline): ${fmtTok(r.baseline.perDay.tokens)} tokens, ${usd(r.baseline.perDay.usd)} a day; ${fmtTok(r.baseline.week.tokens)}, ${usd(r.baseline.week.usd)} a week.`);
+  const L = [], R = r.overhead.range, S = r.sources;
+  const day = x => `${usd(x.perDay.usd)} a day`;
+  L.push(`Last ${r.days} days (${r.daysUsed} with use), ${r.calls} API calls, ${usd(r.total.perDay.usd)} a day in all. Per day = average over days with use.`);
+  L.push(`Added by Roundhouse (overhead), best estimate: ${usd(R.best.perDay.usd)} a day, ${pct(R.best.costShare)} of cost (low ${usd(R.low.perDay.usd)} ${pct(R.low.costShare)}, high ${usd(R.high.perDay.usd)} ${pct(R.high.costShare)}).`);
+  L.push(`Work you would do anyway (baseline, best estimate): ${usd(r.baseline.perDay.usd)} a day.`);
+  L.push(`\nWhere the overhead comes from (a day):`);
+  L.push(`  Coordinator session, all of it: ${day(S.coordinator)} (answering you ${day(S.coordinator.answering)}, relaying and wakes ${day(S.coordinator.relay)})`);
+  L.push(`  Bridge-only calls in workers and reviewers: ${day(S.bridgeOnly)} (${S.bridgeOnly.calls} calls)`);
+  L.push(`  Cache rebuilds after a 5+ minute pause: ${day(S.rebuilds)} (${S.rebuilds.calls} calls; after going idle ${day(S.rebuilds.idle)}, after a slow command or wait ${day(S.rebuilds.wait)})`);
+  L.push(`  Helpers a worker started: ${day(S.extraHelpers)}`);
+  if (S.chatHelper.week.usd > 0) L.push(`  The bridge's own chat helper: ${day(S.chatHelper)}`);
+  L.push(`  Low: the coordinator less answering, and the bridge-only calls. Best: the whole coordinator, the bridge-only calls, idle rebuilds, half the helpers. High: every rebuild and helper too.`);
   for (const p of r.parts) {
     L.push(`\n${p.label}: ${fmtTok(p.perDay.tokens)}/day ${usd(p.perDay.usd)}/day, week ${fmtTok(p.week.tokens)} ${usd(p.week.usd)} (${pct(p.costShare)} of cost)${p.fable ? `; Fable ${usd(p.fable.week.usd)}` : ""}`);
-    for (const i of p.items) L.push(`  ${i.overhead ? "+" : " "} ${i.label}: ${fmtTok(i.week.tokens)} ${usd(i.week.usd)} (${pct(i.costShare)})${i.wakes != null ? `, ${i.wakes} wakes${i.perWake ? `, ${fmtTok(i.perWake.tokens)} ${"$" + i.perWake.usd.toFixed(3)} a wake` : ""}` : ""}`);
+    for (const i of p.items) L.push(`  ${i.weight.low ? "+" : i.weight.best ? "~" : i.weight.high ? "?" : " "} ${i.label}: ${fmtTok(i.week.tokens)} ${usd(i.week.usd)} (${pct(i.costShare)}), ${i.calls} calls${i.wakes != null ? `, ${i.wakes} wakes${i.perWake ? `, ${fmtTok(i.perWake.tokens)} ${"$" + i.perWake.usd.toFixed(3)} a wake` : ""}` : ""}`);
   }
-  L.push("\n+ = overhead. Measured: " + r.method.measured.join(" ") + "\nEstimated: " + r.method.estimated.join(" "));
+  L.push("\n+ = overhead in every estimate, ~ = in best and high (helpers: half in best), ? = in high only. Measured: " + r.method.measured.join(" ") + "\nEstimated: " + r.method.estimated.join(" "));
   return L.join("\n");
 }
 

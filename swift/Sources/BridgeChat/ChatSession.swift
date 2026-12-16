@@ -81,6 +81,15 @@ public protocol ChatHost: AnyObject {
     /// Offer "Show the web board" in Settings (native shell step 2, BoardChoice): the bundled board in place of the native
     /// window. Roundhouse offers it on the iPad only (S2-R4); default false, so no other app draws the switch.
     var offersWebBoard: Bool { get }
+    /// Offer "Connect your AI" (a pasted key for an AI company, called straight from this device; AIConnect, ConnectAIView):
+    /// when connected, the Ask chat sends to the company; the empty Ask chat offers the sheet. Default false: the chat never
+    /// sends to a company, key or not.
+    var offersConnect: Bool { get }
+    /// The note when no key is connected and there is no address, in the app's own words; nil: `AIConnect.noKeyWords`.
+    var connectWords: String? { get }
+    /// Opens the app's own server settings (the Connect sheet's "Other server" row). nil: the AI window's own settings,
+    /// when it shows them, else no row.
+    var serverSettings: (() -> Void)? { get }
 }
 
 public extension ChatHost {
@@ -111,6 +120,9 @@ public extension ChatHost {
     var keyboardSend: KeyboardSend { .none }
     var offersHideChat: Bool { false }
     var offersWebBoard: Bool { false }
+    var offersConnect: Bool { false }
+    var connectWords: String? { nil }
+    var serverSettings: (() -> Void)? { nil }
 }
 
 public enum AITab: String, Sendable, Equatable { case ask, terminal }
@@ -124,12 +136,26 @@ public final class ChatSession {
     public private(set) var busy = false
     /// Latest progress note from the bridge while waiting ("using Read ...").
     public private(set) var progress: String?
+    /// A send waiting for the person's yes: the first message to an AI company (AIConsentCard shows it).
+    public struct ConsentAsk: Equatable, Sendable { public let provider: AIProvider; public let text: String }
+    public private(set) var consentAsk: ConsentAsk?
+
+    /// The answer to `consentAsk`: yes remembers the company and sends; no puts the words back in the box.
+    @discardableResult
+    public func answerConsent(_ yes: Bool) -> Task<Void, Never>? {
+        guard let ask = consentAsk else { return nil }
+        consentAsk = nil
+        if yes { AIConnect.consent(ask.provider); return send(ask.text) }
+        onUnsent?(ask.text)
+        return nil
+    }
 
     @ObservationIgnored private let host: ChatHost
     @ObservationIgnored private let store: ChatStore
     @ObservationIgnored private let sessionKey: String
     @ObservationIgnored private let makeClient: () -> BridgeClient
     @ObservationIgnored private let config: () -> BridgeConfig
+    @ObservationIgnored private let transport: ChatTransport?
     @ObservationIgnored private var task: Task<Void, Never>?
     @ObservationIgnored private var currentJob: String?
     @ObservationIgnored private var currentClient: BridgeClient?
@@ -143,6 +169,7 @@ public final class ChatSession {
         self.host = host
         self.sessionKey = sessionKey
         self.config = config
+        self.transport = transport
         let appId = host.appId
         let s = store ?? ChatStore(sessionKey: sessionKey)
         self.store = s
@@ -185,14 +212,53 @@ public final class ChatSession {
     public func send(_ text: String) -> Task<Void, Never> {
         let trimmed = text.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !busy, !trimmed.isEmpty else { return Task {} }
+        // A connected key wins over the on-device default and the bridge (the Ask chat only; F3: "in use" is the person's pick).
+        if let company = companyClient() {
+            guard let p = company.provider else { return Task {} }
+            if !AIConnect.consented(p) {
+                consentAsk = ConsentAsk(provider: p, text: trimmed)   // once per company, before the first words go out
+                return Task {}
+            }
+            return start(trimmed, client: company)
+        }
         if host.onDeviceOnly || config().model == BridgeConfig.onDeviceModel, let backend = host.localBackend {
             return sendLocal(trimmed, backend)
         }
+        if host.offersConnect && config().noBridge {
+            // No key, no address, nothing on this device: one "Not sent" note (the window puts the Connect button beside it),
+            // the words go back, no request.
+            notSent(trimmed)
+            return Task {}
+        }
+        return start(trimmed, client: makeClient())
+    }
+
+    /// The line that says no AI is connected, in the host's words when it has its own.
+    var connectWords: String { host.connectWords ?? AIConnect.noKeyWords }
+    /// The id of the one "Not sent. No AI is connected yet." note: a second send replaces it, never stacks.
+    public static let notSentNoteId = "connect-not-sent"
+
+    private func notSent(_ text: String) {
+        messages.removeAll { $0.id == Self.notSentNoteId }
+        append(ChatMessage(id: Self.notSentNoteId, role: .note, text: AIConnect.notSentWords(connectWords)))
+        onUnsent?(text)
+    }
+
+    /// The company client when the host offers Connect and a key is connected (and in use); nil otherwise.
+    private func companyClient() -> BridgeClient? {
+        guard host.offersConnect, !host.onDeviceOnly else { return nil }
+        var base = config()
+        base.sessionKey = sessionKey
+        base.appId = host.appId
+        guard let c = AIConnect.config(base) else { return nil }
+        return transport.map { BridgeClient(config: c, transport: $0) } ?? BridgeClient(config: c)
+    }
+
+    private func start(_ trimmed: String, client: BridgeClient) -> Task<Void, Never> {
         let history = ChatStore.wireHistory(messages)
         append(ChatMessage(role: .user, text: trimmed))
         busy = true
         progress = nil
-        let client = makeClient()
         currentClient = client
         let ctx = host.context()
         let userWire = JSONValue.object(["role": .string("user"),
@@ -206,6 +272,7 @@ public final class ChatSession {
     /// The on-device path: no bridge, no tools, nothing saved for resume. Unavailable: the question goes back to the box.
     private func sendLocal(_ text: String, _ backend: LocalBackend) -> Task<Void, Never> {
         if case .unavailable(let why) = backend.availability {
+            if host.offersConnect { notSent(text); return Task {} }
             append(ChatMessage(role: .note, text: why))
             onUnsent?(text)
             return Task {}
@@ -251,6 +318,11 @@ public final class ChatSession {
     @discardableResult
     public func resumeIfPending() -> Task<Void, Never> {
         guard !busy, let p = store.pending else { return Task {} }
+        if p.provider {   // a company keeps no job: nothing to pick up, nothing is asked anywhere (F2)
+            finishTurn(note: BridgeError.interrupted.words + " Ask again.")
+            if let q = messages.last(where: { $0.role == .user }) { onUnsent?(q.text) }
+            return Task {}
+        }
         busy = true
         messages.removeAll { $0.id == "drop-\(p.base)" }
         let client = makeClient()
@@ -268,8 +340,8 @@ public final class ChatSession {
         catch is CancellationError { finishTurn(note: "stopped"); return }
         catch {
             // Keep the marker: the Mac may be reachable next time.
-            let words = (error as? BridgeError)?.words ?? BridgeError.unreachable.words
-            finishTurn(note: words + " It will pick up when you come back.", clearPending: false, noteId: "drop-\(p.base)")
+            let f = (error as? BridgeError) ?? .unreachable
+            finishTurn(note: pointed(f.words + " It will pick up when you come back.", f), clearPending: false, noteId: "drop-\(p.base)")
             return
         }
         switch st {
@@ -291,7 +363,7 @@ public final class ChatSession {
 
     private enum Mode { case post, finished(text: String, calls: [ToolCall]) }
 
-    private struct Round { var content = ""; var calls: [ToolCall] = []; var error: String?; var failure: BridgeError? ; var stopped = false }
+    private struct Round { var content = ""; var calls: [ToolCall] = []; var blocks: JSONValue?; var error: String?; var failure: BridgeError? ; var stopped = false }
 
     /// `retry`: on a dropped stream, ask the Mac about the job once, right away, before giving up until
     /// the next scene activation. (Backgrounded mid-reply, the drop surfaces only after the app is active
@@ -304,8 +376,10 @@ public final class ChatSession {
         while true {
             let job = round == 0 ? base : "\(base)-r\(round)"
             currentJob = job
-            store.pending = PendingTurn(base: base, round: round, body: body)
-            persist()
+            if client.provider == nil {   // a company turn keeps no job to resume: no marker (F2)
+                store.pending = PendingTurn(base: base, round: round, body: body)
+                persist()
+            }
             var r = Round()
             switch mode {
             case .post: r = await consume(client.stream(body: body, job: job), job: job)
@@ -315,6 +389,12 @@ public final class ChatSession {
             }
             mode = .post
 
+            if let f = r.failure, let p = client.provider {
+                // An AI company keeps no job to pick up: say what happened, the question goes back to the box.
+                finishTurn(note: f.words(for: p))
+                if let q = messages.last(where: { $0.role == .user }) { onUnsent?(q.text) }
+                return
+            }
             if let f = r.failure {
                 // Cancelled by Stop reads as "stopped"; a dropped link keeps the marker for resume.
                 if f == .interrupted || f == .unreachable || f == .timeout {
@@ -322,8 +402,8 @@ public final class ChatSession {
                         await resume(PendingTurn(base: base, round: round, body: body), client: client, retry: false)
                         return
                     }
-                    finishTurn(note: f.words + " It will pick up when you come back.", clearPending: false, noteId: "drop-\(base)")
-                } else { finishTurn(note: f.words) }
+                    finishTurn(note: pointed(f.words + " It will pick up when you come back.", f), clearPending: false, noteId: "drop-\(base)")
+                } else { finishTurn(note: pointed(f.words, f)) }
                 return
             }
             if r.stopped { finishTurn(note: "stopped"); return }
@@ -351,8 +431,9 @@ public final class ChatSession {
             }
             // Another round: the assistant call row, then one tool row per call.
             var msgs = body["messages"]?.array ?? []
-            msgs.append(.object(["role": .string("assistant"), "content": .string(""),
-                                 "tool_calls": .array(r.calls.map(\.wire))]))
+            var row: [String: JSONValue] = ["role": .string("assistant"), "content": .string(""), "tool_calls": .array(r.calls.map(\.wire))]
+            if let b = r.blocks { row[AnthropicWire.blocksKey] = b }   // Anthropic: its own blocks (thinking included) go back unchanged
+            msgs.append(.object(row))
             for (c, res) in zip(r.calls, results) {
                 msgs.append(.object(["role": .string("tool"), "tool_call_id": .string(c.id),
                                      "content": .string(res.text)]))
@@ -372,6 +453,7 @@ public final class ChatSession {
                 case .delta(let s): r.content += s; setAssistant(job: job, text: r.content); progress = nil
                 case .note(let n): progress = n.trimmingCharacters(in: .whitespacesAndNewlines)
                 case .toolCalls(let c): r.calls += c
+                case .assistantBlocks(let b): r.blocks = b
                 case .error(let m): if m == "stopped" { r.stopped = true } else { r.error = m }
                 case .done: break
                 }
@@ -383,6 +465,12 @@ public final class ChatSession {
         } catch { r.failure = .unreachable }
         if Task.isCancelled { r.stopped = true; r.failure = nil }
         return r
+    }
+
+    /// "Can't reach" words on a host that offers Connect, with no key in use: the pointer to Connect your AI goes with them.
+    private func pointed(_ words: String, _ f: BridgeError) -> String {
+        guard host.offersConnect, !host.onDeviceOnly, f == .unreachable || f == .timeout, AIConnect.connected == nil else { return words }
+        return words + " " + AIConnect.pointerWords
     }
 
     // MARK: message bookkeeping

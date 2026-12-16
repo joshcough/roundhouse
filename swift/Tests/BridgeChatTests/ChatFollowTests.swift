@@ -1,4 +1,5 @@
 import XCTest
+import SwiftUI
 @testable import BridgeChat
 
 /// The chat sticks to its end unless he scrolled up (#1483, #1484).
@@ -81,5 +82,19 @@ final class ChatFollowTests: XCTestCase {
         XCTAssertTrue(f.showsLatest)
         f.reachedEnd()
         XCTAssertFalse(f.showsLatest)
+    }
+
+    /// An empty chat opens at its top in every style, so a tall greeting at Huge text is never cut under the session row.
+    func testAnEmptyChatOpensAtItsTop() {
+        XCTAssertTrue(ChatAnchor.top(empty: true))
+        XCTAssertFalse(ChatAnchor.top(empty: false))
+    }
+
+    /// Opening, a keyboard or a text size change re-scrolls; in an empty chat it goes to the top, never past the greeting.
+    func testAnEmptyChatFollowsItsTopNotItsEnd() {
+        XCTAssertEqual(ChatAnchor.target(empty: true), ChatAnchor.topId)
+        XCTAssertEqual(ChatAnchor.edge(empty: true), .top)
+        XCTAssertEqual(ChatAnchor.target(empty: false), ChatAnchor.endId)
+        XCTAssertEqual(ChatAnchor.edge(empty: false), .bottom)
     }
 }

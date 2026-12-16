@@ -30,6 +30,42 @@ public enum BridgeChatID {
     public static let roadInUse = "settings.road.inUse"            // the road in use now
     public static let relayPairOpen = "settings.relay.pair"
     public static let relayPairDone = "settings.relay.done"
+    /// "Connect your AI" (ConnectAIView): the sheet, its three rows and their buttons, the paste page, the once-per-company
+    /// Send card, and the chat's own way in (the empty chat's button, the blocked line's button). Status value: `testing`,
+    /// `connected` or `problem`.
+    public static let connectOpen = "connect.open"
+    public static let connectBlockedOpen = "connect.blockedOpen"
+    public static let connectSheet = "connect.sheet"
+    public static let connectPasteKeyRow = "connect.row.pasteKey"
+    public static let connectThisDeviceRow = "connect.row.thisDevice"
+    public static let connectOtherRow = "connect.row.other"
+    public static let connectPasteKey = "connect.pasteKey"
+    public static let connectUseKey = "connect.useKey"
+    public static let connectThisDevice = "connect.thisDevice"
+    public static let connectOther = "connect.other"
+    public static let connectBack = "connect.back"
+    public static let connectDone = "connect.done"
+    public static let connectGetKey = "connect.getKey"
+    public static let connectPrice = "connect.price"
+    public static let connectKey = "connect.key"
+    public static let connectTest = "connect.test"
+    public static let connectRemove = "connect.remove"
+    public static let connectRemoveCancel = "connect.remove.cancel"
+    public static let connectRemoveConfirm = "connect.remove.confirm"
+    public static let connectStatus = "connect.status"
+    public static let connectConnected = "connect.connected"
+    public static let connectRemoveQuestion = "connect.remove.question"
+    public static let connectNote = "connect.note"
+    /// The empty Ask chat's "No AI is connected yet." line (the button beside it is `connectOpen`).
+    public static let connectNoKey = "connect.noKey"
+    public static let connectConsent = "connect.consent"
+    public static let connectConsentCancel = "connect.consent.cancel"
+    public static let connectConsentSend = "connect.consent.send"
+    /// The empty Ask chat's "Answers run on this device." line (the on-device model answers; the Connect button is optional).
+    public static let connectOnDevice = "connect.onDevice"
+    /// The Connect button on the one "Not sent. No AI is connected yet." note.
+    public static let connectNotSent = "connect.notSent"
+    public static func connectProvider(_ id: String) -> String { "connect.provider.\(id)" }
     public static let close = "ai.close"
     public static let badge = "ai.badge"
     public static let tabAsk = "ai.tab.ask"

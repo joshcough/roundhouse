@@ -1468,11 +1468,12 @@
      },
      "worker": "agent",
      "show": {
-      "group": "look",
+      "group": "working",
       "kind": "stalled",
-      "tone": "orange",
-      "line": "Stuck: nothing since it started, {last}",
-      "step": false
+      "tone": "grey",
+      "line": "Quiet for {last} · last: nothing since it started",
+      "step": false,
+      "rank": 2
      },
      "actions": [
       "pause",
@@ -1844,16 +1845,38 @@
      "rev": 1,
      "worker": "job",
      "show": {
-      "group": "look",
-      "kind": "long",
-      "tone": "orange",
-      "line": "Running {state} · may be stuck",
-      "step": false
+      "group": "working",
+      "kind": "working",
+      "tone": "green",
+      "line": "Running in the background · {state}",
+      "step": false,
+      "rank": 0
      },
-     "actions": [
-      "stop",
-      "seen"
-     ]
+     "actions": []
+    },
+    {
+     "id": "wait",
+     "label": "Wait for CI",
+     "model": "",
+     "state": "running",
+     "startedAt": 1799994600000,
+     "lastAt": 1799999940000,
+     "rev": 1,
+     "worker": "job",
+     "cmd": "gh run watch 4924123456",
+     "show": {
+      "group": "working",
+      "kind": "waiting",
+      "tone": "grey",
+      "line": "Waiting on GitHub run 4924123456 · {state}",
+      "step": false,
+      "rank": 2
+     },
+     "actions": [],
+     "wait": {
+      "key": "run::4924123456",
+      "on": "GitHub run 4924123456"
+     }
     },
     {
      "id": "orphaned",
@@ -1865,11 +1888,12 @@
      "rev": 1,
      "worker": "job",
      "show": {
-      "group": "look",
+      "group": "working",
       "kind": "orphaned",
-      "tone": "orange",
-      "line": "Orphaned: waits for output from Running unit tests that ended and wrote none · running {state}",
-      "step": false
+      "tone": "grey",
+      "line": "Waiting on Running unit tests · it ended without output · {state}",
+      "step": false,
+      "rank": 2
      },
      "actions": [
       "stop"
@@ -2087,8 +2111,8 @@
     "now": {
      "agents": 14,
      "queued": 1,
-     "needsYou": 8,
-     "jobsOwn": 4,
+     "needsYou": 5,
+     "jobsOwn": 5,
      "jobsUnder": 0,
      "services": 0,
      "servicesDown": 0
@@ -2137,7 +2161,7 @@
     {
      "id": "stalled",
      "kind": "stalled",
-     "group": "look",
+     "group": "working",
      "actions": [
       "pause",
       "stop"
@@ -2319,18 +2343,22 @@
     },
     {
      "id": "long",
-     "kind": "long",
-     "group": "look",
-     "actions": [
-      "stop",
-      "seen"
-     ],
+     "kind": "working",
+     "group": "working",
+     "actions": [],
+     "system": false
+    },
+    {
+     "id": "wait",
+     "kind": "waiting",
+     "group": "working",
+     "actions": [],
      "system": false
     },
     {
      "id": "orphaned",
      "kind": "orphaned",
-     "group": "look",
+     "group": "working",
      "actions": [
       "stop"
      ],
@@ -2426,8 +2454,8 @@
     "now": {
      "agents": 14,
      "queued": 1,
-     "needsYou": 8,
-     "jobsOwn": 4,
+     "needsYou": 5,
+     "jobsOwn": 5,
      "jobsUnder": 0,
      "services": 0,
      "servicesDown": 0

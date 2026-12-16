@@ -31,7 +31,7 @@ import {helperKind, isFableModel} from "../tools/helper-kind.mjs";
 export const PRICES = JSON.parse(fs.readFileSync(new URL("./token-prices.json", import.meta.url), "utf8"));
 export const WINDOW_DAYS = 7;
 export const REBUILD_GAP_MS = 5 * 60000, REBUILD_MIN_CTX = 40000;
-const CACHE_V = 2; // the shape of a file's account: a cached account of another version is read again
+const CACHE_V = 3; // the shape of a file's account: a cached account of another version is read again
 
 export const PARTS = [
   {id: "main", label: "Main session", help: "The one Claude session you talk to (the coordinator): it answers you, relays for workers and runs bridge commands."},
@@ -187,7 +187,7 @@ const localDay = ms => { const d = new Date(ms); return `${d.getFullYear()}-${St
 // skip: message ids an earlier file already counted (a resumed or forked session repeats lines; first file wins)
 // until: calls after this time (ms) are left out
 export function newAccount({owner = null, role = "main", fable = false, skip = null, until = Infinity} = {}) {
-  const r = {v: CACHE_V, owner, calls: 0, days: {}, wakes: {}, fable: {}, rebuilds: {}, ids: [], edits: [], start: 0, end: 0, bridged: false};
+  const r = {v: CACHE_V, owner, calls: 0, days: {}, wakes: {}, fable: {}, rebuilds: {}, hours: {}, ids: [], edits: [], start: 0, end: 0, bridged: false};
   const calls = [], byKey = new Map(), uses = new Map();
   let wake = "main.start", batchAsks = false, done = false;
   // the wake is the latest one before a call; his own words win over a watcher line that arrived with them
@@ -249,6 +249,7 @@ export function newAccount({owner = null, role = "main", fable = false, skip = n
       const cwUsd = ((cw - h1) * p.input * PRICES.cache_write_5m + h1 * p.input * PRICES.cache_write_1h) / 1e6;
       const usd = inp * p.input / 1e6 + cwUsd + cr * p.cache_read / 1e6 + out * p.output / 1e6, total = inp + cw + cr + out, ctx = inp + cw + cr;
       const day = localDay(c.t), kind = callKind(c.tools);
+      const hr = Math.floor(c.t / 3600000) * 3600000, hx = r.hours[hr] || (r.hours[hr] = [0, 0]); hx[0] += total; hx[1] += usd; // by hour, for plan pacing (story #191)
       if (c.key && r.ids.length < 200000) r.ids.push(c.key);
       r.calls++;
       let id;
@@ -365,7 +366,7 @@ export function summarize(accts, {now, since, days, from, dir}) {
   const inWin = new Set(dayKeys);
   // perDay[day]: the total, and the overhead under each estimate (best is the headline)
   const byItem = {}, perDay = Object.fromEntries(dayKeys.map(d => [d, {...zero(), low: zero(), best: zero(), high: zero()}]));
-  const wakes = {}; let fable = 0, calls = 0, rebuilds = 0;
+  const wakes = {}, hours = {}; let fable = 0, calls = 0, rebuilds = 0;
   for (const a of accts) {
     for (const [day, items] of Object.entries(a.days)) {
       if (!inWin.has(day)) continue;
@@ -380,6 +381,7 @@ export function summarize(accts, {now, since, days, from, dir}) {
     for (const [day, w] of Object.entries(a.wakes)) if (inWin.has(day)) for (const [id, n] of Object.entries(w)) wakes[id] = (wakes[id] || 0) + n;
     for (const [day, u] of Object.entries(a.fable)) if (inWin.has(day)) fable += u;
     for (const [day, n] of Object.entries(a.rebuilds || {})) if (inWin.has(day)) rebuilds += n;
+    for (const [h, x] of Object.entries(a.hours || {})) if (+h + 3600000 > since) { const y = hours[h] || (hours[h] = [0, 0]); y[0] += x[0]; y[1] += x[1]; }
   }
   const used = dayKeys.filter(d => perDay[d].tokens > 0).length;
   const sumOf = pick => dayKeys.reduce((s, d) => { const x = pick(perDay[d]); return {tokens: s.tokens + x.tokens, usd: s.usd + x.usd}; }, zero());
@@ -419,6 +421,7 @@ export function summarize(accts, {now, since, days, from, dir}) {
     baseline: {week: wk(baseline), perDay: avg(baseline), today: wk({tokens: today.tokens - today.best.tokens, usd: today.usd - today.best.usd}), share: share(baseline.tokens, total.tokens), costShare: share(baseline.usd, total.usd)},
     sources,
     byDay: dayKeys.map(d => ({day: d, tokens: Math.round(perDay[d].tokens), usd: round2(perDay[d].usd), overhead: {tokens: Math.round(perDay[d].best.tokens), usd: round2(perDay[d].best.usd)}})),
+    byHour: Object.keys(hours).map(Number).sort((a, b) => a - b).map(h => ({at: h, tokens: Math.round(hours[h][0]), usd: Math.round(hours[h][1] * 10000) / 10000})), // plan pacing (story #191, bridge/pace.mjs)
     parts, method: METHOD, prices: "list prices per million tokens, bridge/token-prices.json",
   };
 }

@@ -56,12 +56,13 @@ export function queueReadyRows(box, now = Date.now()) {
 const PRIO_WORD = ["high", "normal", "low"];
 const oneLine = s => { const x = String(s == null ? "" : s).replace(/\s+/g, " ").trim(); return x.length > QUEUE_TITLE_MAX ? x.slice(0, QUEUE_TITLE_MAX - 1).trimEnd() + "…" : x; };
 // "#12 Title (high); #9 Other (normal)": the top QUEUE_TOP rows, one line.
-// With `slots` {free, limit} the line opens "SLOTS FREE: 1 of 3; next ready: ..." and points at the ready stories too (#1092:
+// With `slots` {free, limit, paced} the line opens "SLOTS FREE: 1 of 3; next ready: ..." (paced: "1 of 2 (plan pace)", the
+// limit plan pacing suggests, story #191) and points at the ready stories too (#1092:
 // an install hold never stops work, so a free slot always means start the next row or story).
 export function queueText(rows, slots = null) {
   const list = rows.slice(0, QUEUE_TOP).map(t => `#${t.id} ${oneLine(t.title)} (${PRIO_WORD[todoPriorityRank(t)]})`).join("; ");
   if (!slots || !(slots.free > 0)) return list;
-  return `SLOTS FREE: ${slots.free} of ${slots.limit}; next ready: ${list}` + (rows.length > QUEUE_TOP ? ` (+${rows.length - QUEUE_TOP} more)` : "") + "; then stories.mjs next. A hold stops installs only.";
+  return `SLOTS FREE: ${slots.free} of ${slots.limit}${slots.paced ? " (plan pace)" : ""}; next ready: ${list}` + (rows.length > QUEUE_TOP ? ` (+${rows.length - QUEUE_TOP} more)` : "") + "; then stories.mjs next. A hold stops installs only.";
 }
 // A stored QUEUE READY row as of now (to-do #221): `ready` is queueReadyRows now. null: not a row this applies to (another
 // kind, or one stored before rows carried `queue`), served as stored. Else the text naming only the rows it named that are

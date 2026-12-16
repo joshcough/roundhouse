@@ -160,7 +160,7 @@ export const boardSessionRouteOk = (method, pathname) => BOARD_SESSION_ROUTES.ha
 // (the app sends them through the relay signed with Face ID, never as a board call); reading them is on both lists.
 // The code host (story #175, bridge/codehost.mjs): changed from the Mac's keyed board only; both boards read it on GET
 // /v1/watchers?settings=1 (its codeHost part), so no read route is added to either list.
-export const BOARD_ADMIN_ROUTES = new Set(["POST /v1/bridge/settings", "POST /v1/bridge/restart", "POST /v1/code-host", "POST /v1/tokens/switches"]); // token switches: story #194
+export const BOARD_ADMIN_ROUTES = new Set(["POST /v1/bridge/settings", "POST /v1/bridge/restart", "POST /v1/code-host", "POST /v1/tokens/switches", "POST /v1/tokens/pace"]); // token switches: story #194; plan pacing: story #191
 // Watchers (bridge/watchers.mjs, to-do #483): turning one on or off, its settings and Run now are the Mac's keyed board's
 // only (the app's board shows them read-only). The id is one of the bridge's own watchers: made from WATCHER_TABLE, so a new
 // watcher's switch works on the board without a second list (worktrees was missing from a hand-written one).
@@ -197,6 +197,7 @@ export const APP_BOARD_MAC_ONLY = Object.freeze({
   "/v1/addons/echo/install": "an add-on is turned on or off, set up, installed, updated and removed from the Mac's own board (Settings > Add-ons): an install downloads gigabytes and runs a script; the app's board shows the list and live progress read-only",
   "/v1/bridge/restart": "the app restarts the bridge with a Face ID-signed admin envelope (bridge/phonerelay.mjs adminCheck), never a board call",
   "/v1/tokens/switches": "the token switches (story #194) change what the bridge and its hook allow, so they are set from the Mac's own board (Settings > Tokens); the app's board reads GET /v1/tokens and shows them read-only",
+  "/v1/tokens/pace": "plan pacing (story #191) changes how many workers the coordinator may start, so it is turned on and its reading entered from the Mac's own board (Settings > Tokens); the app's board reads it on GET /v1/tokens and shows it read-only",
   "/v1/code-host": "the code host (story #175) is changed from the Mac's own board; the app's board reads it on GET /v1/watchers?settings=1 and shows it read-only",
   "/v1/session/compact": "Compact types /compact into the Mac's tmux window (to-do #516): pressed on the Mac's own board only",
 });

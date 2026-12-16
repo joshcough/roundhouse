@@ -157,13 +157,14 @@ function raw(port, method, p, body) {
 const old = Date.now() - 10 * 60 * 1000;
 const worker = (id, over = {}) => ({id, label: "Worker " + id, model: "", state: "running", startedAt: old, brief: "", messages: [], rev: 5, ...over});
 const todo = (id, title, over = {}) => ({id, title, kind: "for-claude", created: old + id, done: false, rev: id, detail: "d", ...over});
-async function bridge(t, {agents, todos, env = {}, limit = "- workers: 3"}) {
+async function bridge(t, {agents, todos, env = {}, limit = "- workers: 3", pace = null}) {
   const dir = tempDir(t, "nr-queue-");
   const st = path.join(dir, "jobs", "state");
   mkdirSync(st, {recursive: true});
   writeFileSync(path.join(st, "agents.json"), JSON.stringify({last: 10, agents}));
   writeFileSync(path.join(st, "todos.json"), JSON.stringify({last: 20, next: 21, todos}));
   writeFileSync(path.join(dir, "coordinator.md"), `# c\n\n## Limits\n\n${limit}\n`);
+  if (pace) writeFileSync(path.join(st, "pace.json"), JSON.stringify(pace)); // plan pacing (story #191)
   const {port, out} = await startBridgeProc(t, {args: ["--jobs-dir", path.join(dir, "jobs"), "--no-claude"],
     env: {BRIDGE_UPSTREAMS: "none=http://127.0.0.1:9", BRIDGE_AGENTS_SWEEP_MS: "200", BRIDGE_QUEUE_SOON_MS: "100", BRIDGE_QUEUE_GRACE_MS: "1", BRIDGE_COORDINATOR_FILE: path.join(dir, "coordinator.md"), BRIDGE_RECONCILE_MS: "3600000", ...env}});
   const terminal = () => { try { return JSON.parse(readFileSync(path.join(st, "terminal.json"), "utf8")).msgs; } catch { return []; } };
@@ -246,4 +247,25 @@ test("SLOTS FREE line and Hold: rows (#1092): a hold row is never work to start;
   assert.equal(queueText(ready), "#3 Real work (normal)");
   assert.equal(queueStill({kind: "queueready", queue: [3], slots: {free: 1, limit: 3}}, ready), queueText(ready, {free: 1, limit: 3}), "kept when served again");
   assert.equal(queueStill({kind: "queueready", queue: [9], slots: {free: 1, limit: 3}}, ready), "", "moot");
+});
+
+test("plan pacing (story #191, AC3): on with a reading, SLOTS FREE counts against the paced limit and says so; off, the coordinator's", async t => {
+  const now = Date.now(), D = 86400e3;
+  // 90% used with 3.5 days left: 10% over 3.5 days against an even 14.3% a day -> 3 x 0.2 -> 1 worker
+  const b = await bridge(t, {agents: [worker("w1"), worker("w2")], todos: [todo(1, "Waiting job")], env: {CLAUDE_CONFIG_DIR: ""}, pace: {on: true, used: 90, resetAt: now + 3.5 * D, at: now - 60e3}});
+  await sleep(600);
+  await b.done("w1");
+  await sleep(800);
+  assert.equal(b.queue().length, 0, "2 -> 1 with a paced limit of 1: no slot, though the coordinator allows 3");
+  await b.done("w2");
+  for (let i = 0; i < 30 && !b.queue().length; i++) await sleep(100);
+  assert.equal(b.queue().length, 1, b.out());
+  assert.match(b.queue()[0].text, /^SLOTS FREE: 1 of 1 \(plan pace\); next ready: #1 Waiting job/);
+  assert.deepEqual(b.queue()[0].slots, {free: 1, limit: 1, paced: true});
+
+  const off = await bridge(t, {agents: [worker("w1"), worker("w2")], todos: [todo(1, "Waiting job")], env: {CLAUDE_CONFIG_DIR: ""}, pace: {on: false, used: 90, resetAt: now + 3.5 * D, at: now - 60e3}});
+  await sleep(600);
+  await off.done("w1");
+  for (let i = 0; i < 30 && !off.queue().length; i++) await sleep(100);
+  assert.match(off.queue()[0].text, /^SLOTS FREE: 2 of 3; next ready/, "off: the coordinator's limit, no pace mark");
 });

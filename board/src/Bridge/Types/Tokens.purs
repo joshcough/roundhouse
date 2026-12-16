@@ -12,6 +12,7 @@ module Bridge.Types.Tokens
   , TokenSources
   , TokenSwitch
   , TokensPage
+  , Pace
   , decodeTokensPage
   , moneyFine
   , moneyText
@@ -101,7 +102,35 @@ type TokenSwitch =
   , watcher :: Maybe String
   }
 
-type TokensPage = { report :: Maybe TokenReport, scanning :: Boolean, from :: String, dir :: String, switches :: Array TokenSwitch }
+-- | plan pacing (story #191, bridge/pace.mjs): off by default; on, a reading he typed (percent used, reset time), the pace
+-- | line (ahead, on track, behind) with its suggested worker limit, and the facts under it. resetField: the saved reset as
+-- | the date-and-time field's text ("2026-12-20T14:00", the Mac's time zone); "" when none.
+type Pace =
+  { on :: Boolean
+  , status :: String -- off | none | stale | ahead | on track | behind | spent
+  , line :: String
+  , facts :: Array String
+  , limit :: Maybe Int
+  , base :: Int
+  , used :: Maybe Number
+  , resetField :: String
+  }
+
+type TokensPage = { report :: Maybe TokenReport, scanning :: Boolean, from :: String, dir :: String, switches :: Array TokenSwitch, pace :: Maybe Pace }
+
+decodePace :: Json -> Maybe Pace
+decodePace j = do
+  o <- obj j
+  pure
+    { on: boolOr false o "on"
+    , status: strOr "off" o "status"
+    , line: strOr "" o "line"
+    , facts: strs o "facts"
+    , limit: round <$> num o "limit"
+    , base: round (fromMaybe 3.0 (num o "base"))
+    , used: field o "reading" >>= obj >>= \r -> num r "used"
+    , resetField: strOr "" o "resetField"
+    }
 
 cost :: Obj -> String -> Cost
 cost o k = case field o k >>= obj of
@@ -204,6 +233,7 @@ decodeTokensPage j = do
     , from: fromMaybe "none" (p >>= \x -> str x "from")
     , dir: fromMaybe "" (p >>= \x -> str x "dir")
     , switches: mapMaybe decodeSwitch (arr o "switches")
+    , pace: field o "pace" >>= decodePace
     }
 
 -- | $3.65; under a cent but not nothing: <$0.01

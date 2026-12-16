@@ -38,6 +38,7 @@ module Bridge.MonadBridge
   , gitlabHostPost
   , addonPost
   , tokenSwitchPost
+  , pacePost
   , tabsPost
   , dismissFinishedPost
   ) where
@@ -214,6 +215,10 @@ gitlabHostPost h = postJson "../v1/code-host" (fromObject (O.fromFoldable [ Tupl
 -- | POST /v1/tokens/switches {key: value} (story #194): one token switch, from the Mac's keyed board
 tokenSwitchPost :: forall m. MonadBridge m => String -> Json -> m (Either ApiError Json)
 tokenSwitchPost key v = postJson "../v1/tokens/switches" (fromObject (O.singleton key v))
+
+-- | POST /v1/tokens/pace {on} or a reading {used, reset} (story #191): plan pacing, from the Mac's keyed board
+pacePost :: forall m. MonadBridge m => Json -> m (Either ApiError Json)
+pacePost = postJson "../v1/tokens/pace"
 
 addonPost :: forall m. MonadBridge m => String -> String -> Json -> m (Either ApiError Json)
 addonPost id action body = postJson ("../v1/addons/" <> id <> (if action == "" then "" else "/" <> action)) body

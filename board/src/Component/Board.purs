@@ -51,6 +51,7 @@ import Bridge.MonadBridge (compactSession) -- to-do #516
 import Bridge.MonadBridge (gitlabHostPost) -- to-do #1069
 import Bridge.MonadBridge (tabsPost) -- to-do #1007
 import Bridge.MonadBridge (dismissFinishedPost) -- to-do #1039
+import Bridge.MonadBridge (pacePost) -- story #191
 import Data.Argonaut.Core (toArray, toString) as J1007
 import Data.Array (mapMaybe) as A1007
 import Bridge.MonadBridge (staleTodo) -- "Still want these?"; its own line, so other branches that edit the long import merge
@@ -340,6 +341,7 @@ type State =
   , tokensPage :: Maybe TokensPage -- Settings > Tokens (story #194): GET /v1/tokens, read when the sheet opens, then every 3 s while a count runs
   , tokensError :: Maybe String
   , tokensAt :: Maybe Number
+  , paceDraft :: { used :: Maybe String, reset :: Maybe String, error :: Maybe String } -- Settings > Tokens > Plan pace: the reading being typed, and why Save refused it (kept across reloads; story #191)
   , addonsPage :: Maybe AddonsPage -- Settings > Add-ons (to-do #733): GET /v1/addons, read when the sheet opens, then every 2 s while a job runs
   , addonsError :: Maybe String
   , addonsAt :: Maybe Number
@@ -531,6 +533,7 @@ initialState i =
   , tokensPage: Nothing
   , tokensError: Nothing
   , tokensAt: Nothing
+  , paceDraft: { used: Nothing, reset: Nothing, error: Nothing }
   , addonsPage: Nothing
   , addonsError: Nothing
   , addonsAt: Nothing
@@ -631,7 +634,7 @@ header s =
 
 -- | The header's gear and the Settings sheet (Component.Settings): what they draw from the state.
 settingsView :: State -> Settings.SettingsView
-settingsView s = { phone: s.status >>= _.phone, phoneQr: s.phoneQr, phoneError: s.phoneError, open: s.settingsOpen, bridge: s.bridge, bridgeError: s.bridgeError, bridgeUrl: s.bridgeUrl, restarting: isJust s.bridgeRestarting, native: s.native, now: s.now, shell: s.shell, profileForm: s.profileForm, removing: s.removing, watchers: s.watcherPage, watchersError: s.watcherError, codeHost: s.watcherPage >>= _.codeHost, codeHostError: s.codeHostError, codeHostNote: s.codeHostNote, codeHostAsk: s.codeHostAsk, gitlabHost: s.gitlabHost, watcher: s.watcherOpen, storyRepoDraft: { text: s.storyRepoDraft, error: s.storyRepoError }, addons: s.addonsPage, addonsError: s.addonsError, tokens: s.tokensPage, tokensError: s.tokensError, addonLog: s.addonLog, addonRemoving: s.addonRemoving, tab: s.settingsTab, liveRoad: maybe "" _.road s.road, hiddenTabs: map (\l -> { lane: l, name: laneTitle s l }) (tabsOff s), tabsError: s.tabsError, shownTabs: map (\l -> { lane: l, name: laneTitle s l }) (lanesHere s), history: s.historyLine }
+settingsView s = { phone: s.status >>= _.phone, phoneQr: s.phoneQr, phoneError: s.phoneError, open: s.settingsOpen, bridge: s.bridge, bridgeError: s.bridgeError, bridgeUrl: s.bridgeUrl, restarting: isJust s.bridgeRestarting, native: s.native, now: s.now, shell: s.shell, profileForm: s.profileForm, removing: s.removing, watchers: s.watcherPage, watchersError: s.watcherError, codeHost: s.watcherPage >>= _.codeHost, codeHostError: s.codeHostError, codeHostNote: s.codeHostNote, codeHostAsk: s.codeHostAsk, gitlabHost: s.gitlabHost, watcher: s.watcherOpen, storyRepoDraft: { text: s.storyRepoDraft, error: s.storyRepoError }, addons: s.addonsPage, addonsError: s.addonsError, tokens: s.tokensPage, tokensError: s.tokensError, paceDraft: s.paceDraft, addonLog: s.addonLog, addonRemoving: s.addonRemoving, tab: s.settingsTab, liveRoad: maybe "" _.road s.road, hiddenTabs: map (\l -> { lane: l, name: laneTitle s l }) (tabsOff s), tabsError: s.tabsError, shownTabs: map (\l -> { lane: l, name: laneTitle s l }) (lanesHere s), history: s.historyLine }
 
 -- | The lane bar: one chip per lane, always all four in the same place (on = on screen). A chip SHOWS its lane
 -- | (un-hidden, and it takes the last place when not all fit). When every shown lane fits, a chip whose lane is on
@@ -1972,6 +1975,20 @@ handleAction = case _ of
   TokenSwitchSet key v -> do
     r <- tokenSwitchPost key v
     H.modify_ _ { tokensError = either (Just <<< errorText) (const Nothing) r }
+    handleAction (TokensLoad false)
+  PaceSet body -> do
+    r <- pacePost body
+    H.modify_ \st -> st { paceDraft = st.paceDraft { error = either (Just <<< errorText) (const Nothing) r } }
+    handleAction (TokensLoad false)
+  PaceField k t -> H.modify_ \st -> st { paceDraft = if k == "used" then st.paceDraft { used = Just t, error = Nothing } else st.paceDraft { reset = Just t, error = Nothing } }
+  PaceSave -> do
+    st <- H.get
+    let
+      saved = st.tokensPage >>= _.pace
+      used = trim (fromMaybe (maybe "" (\p -> maybe "" show p.used) saved) st.paceDraft.used)
+      reset = fromMaybe (maybe "" _.resetField saved) st.paceDraft.reset
+    r <- pacePost (fromObject (O.fromFoldable [ Tuple "used" (fromString used), Tuple "reset" (fromString reset) ]))
+    H.modify_ _ { paceDraft = either (\e -> st.paceDraft { error = Just (errorText e) }) (const { used: Nothing, reset: Nothing, error: Nothing }) r }
     handleAction (TokensLoad false)
   AddonSet id patch -> do
     r <- addonPost id "" patch

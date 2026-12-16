@@ -376,6 +376,7 @@ import {createAddons, ADDONS_BODY_MAX, LOCAL_ADDONS_DIR} from "./addons.mjs";
 import {createAddonJobs, ADDON_ACTIONS} from "./addon-jobs.mjs";
 import {tokenSwitchValues, tokenSwitchChange, tokenSwitchView, writeTokenSwitches, TOKEN_SWITCHES_BODY_MAX} from "./token-switches.mjs";
 import {projectsDirOf} from "./tokens.mjs";
+import {readPace, writePace, paceChange, pacePlan, pacedLimit, PACE_BODY_MAX} from "./pace.mjs";
 import {SETTINGS_FILE, SETTINGS_BODY_MAX, RESTART_EXIT, PRECEDENCE, readSettingsFile, writeSettingsFile, flagValues, resolveSettings, settingsChange, settingsView, supervisor} from "./settings.mjs";
 import {actorOf, allows, APP_KEY_HEADER, PAIR_DENY_MS, appKeysLoad, appKeysSave, appKeyMatches, appKeyIssue, validDevice, pairText} from "./actor.mjs";
 import {notifySetting, notifyChanges, agentNotice, cardNotice, runNotify, noticeUrl, notifierChoice, NOTIFY_CLICK_WARNING, NOTICES_MAX, MAC_NOTIFIES_PER_MIN} from "./notify.mjs";
@@ -2069,7 +2070,7 @@ const terminalWaiters = new Set(); // long-polls parked on GET /v1/terminal?wait
 const terminalReachable = app => [...terminalPolledAt].some(([id, t]) => (app == null || id === appIdOf(app)) && Date.now() - t < 90000); // no app = any watcher
 function terminalAll() { const j = readJSON(TERMINAL_FILE, {last: 0, msgs: []}); return j && Array.isArray(j.msgs) ? j : {last: 0, msgs: []}; }
 // src/label: which app a Front Desk message came from and one line of its context; oneoff: the Front Desk was not being read, so the app asks for a one-off answer instead
-function terminalAdd(text, shot, app, fwd, extra) { const box = terminalAll(); const e = extra || {}; const nowT = Date.now(); const m = {id: ++box.last, t: nowT, receivedAt: nowT, app: appIdOf(app), ...(fwd ? {fwd: appIdOf(fwd)} : {}), ...(e.src ? {src: String(e.src).slice(0, 40)} : {}), ...(e.label ? {label: String(e.label).slice(0, 80)} : {}), ...(e.oneoff ? {oneoff: true} : {}), ...(e.acked ? {acked: true} : {}), ...(e.quick ? {quick: true} : {}), ...(e.hold ? {hold: e.hold} : {}), ...(e.kind ? {kind: String(e.kind).slice(0, 20)} : {}), ...(e.ask ? {ask: String(e.ask).slice(0, 64)} : {}), ...(e.device ? {device: String(e.device).replace(/[^\w.-]/g, "").slice(0, 64)} : {}), ...(e.via ? {via: String(e.via).replace(/[^\x20-\x7e]/g, "").slice(0, 40)} : {}), ...(e.origin ? {origin: e.origin} : {}), ...(e.story ? {story: e.story} : {}), ...(e.replyTo ? {replyTo: e.replyTo} : {}), ...(e.react ? {react: e.react} : {}), ...(e.peer ? {peer: e.peer} : {}), ...(Array.isArray(e.queue) ? {queue: e.queue.slice(0, QUEUE_IDS_MAX).map(Number)} : {}), ...(e.slots ? {slots: {free: +e.slots.free || 0, limit: +e.slots.limit || 0}} : {}), ...(e.todo ? {todo: {id: +e.todo.id, kind: String(e.todo.kind || "").slice(0, 20), ...(e.todo.default ? {default: String(e.todo.default).slice(0, 120)} : {})}} : {}), text: String(text || "").slice(0, 8000), shot: shot ? String(shot).slice(0, 500) : null}; box.msgs.push(m); archiveRows("terminal", box.msgs.slice(0, -200)); box.msgs = box.msgs.slice(-200); writeJSON(TERMINAL_FILE, box); return m; }
+function terminalAdd(text, shot, app, fwd, extra) { const box = terminalAll(); const e = extra || {}; const nowT = Date.now(); const m = {id: ++box.last, t: nowT, receivedAt: nowT, app: appIdOf(app), ...(fwd ? {fwd: appIdOf(fwd)} : {}), ...(e.src ? {src: String(e.src).slice(0, 40)} : {}), ...(e.label ? {label: String(e.label).slice(0, 80)} : {}), ...(e.oneoff ? {oneoff: true} : {}), ...(e.acked ? {acked: true} : {}), ...(e.quick ? {quick: true} : {}), ...(e.hold ? {hold: e.hold} : {}), ...(e.kind ? {kind: String(e.kind).slice(0, 20)} : {}), ...(e.ask ? {ask: String(e.ask).slice(0, 64)} : {}), ...(e.device ? {device: String(e.device).replace(/[^\w.-]/g, "").slice(0, 64)} : {}), ...(e.via ? {via: String(e.via).replace(/[^\x20-\x7e]/g, "").slice(0, 40)} : {}), ...(e.origin ? {origin: e.origin} : {}), ...(e.story ? {story: e.story} : {}), ...(e.replyTo ? {replyTo: e.replyTo} : {}), ...(e.react ? {react: e.react} : {}), ...(e.peer ? {peer: e.peer} : {}), ...(Array.isArray(e.queue) ? {queue: e.queue.slice(0, QUEUE_IDS_MAX).map(Number)} : {}), ...(e.slots ? {slots: {free: +e.slots.free || 0, limit: +e.slots.limit || 0, ...(e.slots.paced ? {paced: true} : {})}} : {}), ...(e.todo ? {todo: {id: +e.todo.id, kind: String(e.todo.kind || "").slice(0, 20), ...(e.todo.default ? {default: String(e.todo.default).slice(0, 120)} : {})}} : {}), text: String(text || "").slice(0, 8000), shot: shot ? String(shot).slice(0, 500) : null}; box.msgs.push(m); archiveRows("terminal", box.msgs.slice(0, -200)); box.msgs = box.msgs.slice(-200); writeJSON(TERMINAL_FILE, box); return m; }
 const FRONT_DESK = "front-desk", WORKERS = ["guitar", "tuner", "chat", "piano"], workerName = id => id.split("-").map(w => w.charAt(0).toUpperCase() + w.slice(1)).join(" "); // "guitar" -> "Guitar", a hyphenated id -> two capitalised words
 function terminalMark(id, patch) { const box = terminalAll(); const m = box.msgs.find(x => x.id === id); if (m) { Object.assign(m, patch); writeJSON(TERMINAL_FILE, box); } }
 // Ticks (WhatsApp style): receivedAt = the row is stored (set in terminalAdd), deliveredAt = the AI watcher printed it, readAt = the AI acted on it (--status --msg, --done, a helper ANSWERED). Additive; the first value wins; read implies delivered.
@@ -2220,7 +2221,21 @@ function tokensRead({fresh = false} = {}) {
   }
   let workOn = null; try { workOn = !!watchersConfigLoad(STATE_DIR, watchersCtx()).work.on; } catch { workOn = null; }
   const shown = prof.dir ? prof.dir.replace(os.homedir(), "~") : "";
-  return {report: rep && rep.dirKey === String(prof.dir || "") ? rep : null, scanning: !!tokensScan, profile: {from: prof.from, dir: shown}, switches: tokenSwitchView(STATE_DIR, {watcherOn: workOn})};
+  const report = rep && rep.dirKey === String(prof.dir || "") ? rep : null;
+  return {report, scanning: !!tokensScan, profile: {from: prof.from, dir: shown}, switches: tokenSwitchView(STATE_DIR, {watcherOn: workOn}), pace: pacePlan({pace: readPace(STATE_DIR), report, base: queueBase(), now: Date.now()})};
+}
+// Plan pacing (story #191, bridge/pace.mjs): the queue's limit now. Off (the default): the coordinator's limit. On with a
+// reading: the paced one, from the reading and the token report (read again here, which starts a count when it is 10
+// minutes old). Worked out at most every 30 s.
+let paceMemo = {at: 0, v: null};
+function queueLimitNow() {
+  const base = queueBase(), now = Date.now();
+  if (paceMemo.v && now - paceMemo.at < 30000 && paceMemo.v.base === base) return paceMemo.v;
+  const pace = readPace(STATE_DIR);
+  const plan = pace.on && pace.reading ? tokensRead().pace : pacePlan({pace, base, now});
+  const v = {...pacedLimit(plan, base), base};
+  paceMemo = {at: now, v};
+  return v;
 }
 const USAGE_FILE = process.env.BRIDGE_USAGE_FILE || path.join(configDir(), "improve", "history.jsonl"); // this profile's config dir (bridge-target.mjs), never another's. GET /v1/usage (bridge/usage.mjs): only ever read
 const TERM_SEEN_AI = process.env.BRIDGE_TERM_SEEN || path.join(STATE_DIR, "term-seen-ai");
@@ -3583,11 +3598,12 @@ function queueReadyCheck(rows, tbox) {
     if (!rows) { const a = agentsLoad(AGENTS_FILE); if (!agentsLoaded(a)) return; rows = a.agents; } // not loaded: no count, no drop
     if (!todosReadable(TODOS_FILE)) return;
     const now = Date.now(), box = tbox || todosSettled(null), ready = queueReadyRows(box, now);
-    const why = queueStep(queueState, {running: queueLiveWorkers(rows), live: queueLiveIds(rows), limit: queueLimit(), ready: ready.length, now, remindMs: QUEUE_REMIND, graceMs: QUEUE_GRACE});
+    const {limit, paced} = queueLimitNow(); // plan pacing on: the paced limit (story #191); 0 (plan used up): no line
+    const why = queueStep(queueState, {running: queueLiveWorkers(rows), live: queueLiveIds(rows), limit, ready: limit > 0 ? ready.length : 0, now, remindMs: QUEUE_REMIND, graceMs: QUEUE_GRACE});
     if (!why || !wakeOn("wakeReady")) return; // token switch wakeReady off (story #194): no QUEUE READY line
     const cur = earCursor();
     if (terminalAll().msgs.some(m => m.kind === "queueready" && (cur == null ? !m.deliveredAt : m.id > cur) && now - m.t < OWED_DAY_MS && queueStill(m, ready) !== "")) return; // the last one is still unread (a moot one, every row it named started since, does not count)
-    const limit = queueLimit(), slots = {free: Math.max(0, limit - queueLiveWorkers(rows)), limit};
+    const slots = {free: Math.max(0, limit - queueLiveWorkers(rows)), limit, ...(paced ? {paced: true} : {})};
     terminalAdd(queueText(ready, slots), null, DEFAULT_APP, null, {kind: "queueready", queue: ready.map(t => t.id), slots});
     terminalNotify();
     console.log(`queue ready (${why}): ${ready.slice(0, 3).map(t => "#" + t.id).join(", ")}`);
@@ -3597,7 +3613,7 @@ function queueReadyCheck(rows, tbox) {
 // dir that holds the registered AI session's transcript (the home bridge reads ~/.claude-home's, the work one ~/.claude's),
 // else QUEUE_LIMIT_DEFAULT. The dir is found once per session.
 let queueDir = {session: "", dir: ""};
-function queueLimit() {
+function queueBase() {
   let file = process.env.BRIDGE_COORDINATOR_FILE || "";
   if (!file && aiSession && aiSession.id && /^[\w-]{1,80}$/.test(aiSession.id)) {
     if (queueDir.session !== aiSession.id) {
@@ -5382,6 +5398,16 @@ const server = http.createServer(async (req, res) => {
       appState = {composing: !!(b && b.composing), mic: !!(b && b.mic), t: Date.now()};
       return json(res, 200, appState);
     }
+  }
+  if (url.pathname === "/v1/tokens/pace") { // Settings > Tokens > Plan pace (story #191): {on} or a reading {used, reset}; nothing else is taken
+    if (req.method !== "POST") return json(res, 405, {error: {message: "POST /v1/tokens/pace {on} or {used, reset}"}});
+    if (!req.board && localCallerError(req)) return json(res, 403, {error: {message: "plan pacing is changed from the board on this Mac", code: "settings-board"}});
+    let b; try { b = JSON.parse(await readBodyCapped(req, PACE_BODY_MAX)); } catch { return json(res, 400, {error: {message: "bad JSON"}}); }
+    const r = paceChange(readPace(STATE_DIR), b, Date.now());
+    if (r.error) return json(res, r.status, {error: {message: r.error, code: "pace"}});
+    writePace(STATE_DIR, r.pace); paceMemo = {at: 0, v: null};
+    console.log(`plan pacing: ${r.pace.on ? "on" : "off"}${"used" in b ? `, reading ${r.pace.reading.used}% used` : ""} (from the ${req.board ? "board" : "Mac"})`);
+    return json(res, 200, tokensRead());
   }
   if (url.pathname === "/v1/tokens" || url.pathname === "/v1/tokens/switches") { // Settings > Tokens (story #194)
     if (req.method === "GET" && url.pathname === "/v1/tokens") {

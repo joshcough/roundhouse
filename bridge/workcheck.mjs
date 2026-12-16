@@ -9,7 +9,7 @@
 // it is fresh. One watcher line per row per reason (like STALLED): a pass that finds nothing new adds nothing, so a quiet
 // Work column costs no tokens.
 import path from "node:path";
-import {sameRun, lifeOf, cleanText, agentsLabelOf, AGENT_FINISHED_STATES, AGENT_STUCK_MS} from "./agents.mjs";
+import {timerEndOf, sameRun, lifeOf, cleanText, agentsLabelOf, AGENT_FINISHED_STATES, AGENT_STUCK_MS} from "./agents.mjs";
 import {taskOutputOf} from "../tools/job-label.mjs";
 export {checkNow, WORK_CHECK_FRESH_MS} from "./agents.mjs"; // the mark is said on the row while fresh (agents.mjs agentShow)
 
@@ -48,6 +48,7 @@ export function waitedOutputOf(cmd) {
 function judged(a, now) {
   if (!a || !sameRun(a) || !(a.auto || a.aka) || !ID_RE.test(String(a.id || "")) || !ROW_KEY.test(String(a.id))) return false;
   if (a.task && a.task.system) return false;
+  if (timerEndOf(a)) return false; // a bare `sleep N` is a timer (to-do #994)
   return now - (+a.startedAt || now) >= WORK_CHECK_GRACE_MS;
 }
 const endedAt = a => +a.finishedAt || +a.endedAt || +a.stateAt || 0;

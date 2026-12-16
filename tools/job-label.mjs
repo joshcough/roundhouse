@@ -332,6 +332,16 @@ function pick(units) {
   return best[0];
 }
 
+// A job that is only a timer: `sleep 1700`, `sleep 25m; echo waited`, `sleep 90 && echo done`. Its length in seconds, or 0 for
+// any other command (a loop, a pipeline, anything after the sleep that is not a plain echo/printf). Display only.
+const TIMER = /^\s*sleep\s+(\d{1,7}(?:\.\d{1,3})?)([smhd]?)\s*(?:(?:;|&&|\|\|)\s*(?:echo|printf)\b[^;&|`$()<>]*)?;?\s*$/;
+export function timerSeconds(command) {
+  const m = TIMER.exec(String(command == null ? "" : command).slice(0, 4000));
+  if (!m) return 0;
+  const n = +m[1] * ({s: 1, m: 60, h: 3600, d: 86400}[m[2] || "s"]);
+  return n > 0 && n <= 86400 ? n : 0;
+}
+
 export function jobLabel(command) {
   const {best, where} = analyse(command, 0);
   if (!best) return "";

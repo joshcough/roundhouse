@@ -218,3 +218,12 @@ test("job labels: the screenshot's three jobs", async () => {
   for (const l of ["Waiting for proof.log", "Waiting for GitLab CI", "Running tests", NO_COMMAND_LABEL, "Waiting for phase2.log", "Waiting for release2024.txt"]) assert.equal(isBadLabel(l), false, l);
   assert.equal(namelessFile(T + "/b4mqb8ywz.output"), true);
 });
+
+test("timerSeconds: a bare sleep (optionally followed by an echo) is a timer; anything else is not (to-do #994)", async () => {
+  const {timerSeconds} = await import("../tools/job-label.mjs");
+  assert.equal(timerSeconds("sleep 1700; echo waited"), 1700);
+  assert.equal(timerSeconds("sleep 1500"), 1500);
+  assert.equal(timerSeconds("sleep 25m && echo done"), 1500);
+  assert.equal(timerSeconds("sleep 90"), 90);
+  for (const c of ["", "sleep", "sleep abc", "sleep 5; npm test", "sleep 30 && gh run view 5", "while :; do sleep 5; done", "sleep 5 | cat", "sleep 5; echo $(rm x)", "echo hi", "sleep 999999999"]) assert.equal(timerSeconds(c), 0, c);
+});

@@ -1,6 +1,7 @@
 -- | The board's Settings (msgs #456 / #458): a gear in the header, left of ?, opens Settings as a full-window page over
 -- | the panes (msg #495, to-do #327: the side sheet was too narrow); Close or Esc goes back to the panes as they were
--- | (they stay mounted underneath). Under the title a row of tabs (to-do #761, Component.SettingsTab): General,
+-- | (they stay mounted underneath). Under the title a row of tabs (to-do #761, Component.SettingsTab; to-do #920: it wraps
+-- | into two rows where it does not fit, never cut or scrolled sideways): General,
 -- | Connection, Notifications, Watchers, Add-ons, Advanced; one tab's sections show at a time, side by side when the
 -- | window is wide, one column on a phone; the tab open last comes back. Each section is one entry of `sections` (a
 -- | title and its body) and sits on the tab SettingsTab.sectionTab names, so a new one is one more entry there and one
@@ -249,7 +250,8 @@ sheet v =
             [ HH.h2_ [ HH.text "Settings" ]
             , HH.button [ HP.id "settings-close", cls [ "chip", "settings-close" ], HP.type_ HP.ButtonButton, HE.onClick \_ -> ToggleSettings, testId "board.settingsClose", HP.attr (HH.AttrName "aria-label") "Close settings" ] [ HH.text "Close" ]
             ]
-        , HH.div [ cls [ "settings-tabs" ], testId "board.settingsTabs", HP.attr (HH.AttrName "role") "tablist", HP.attr (HH.AttrName "aria-label") "Settings" ] (map tabButton (Tab.shown ids))
+        , HH.div [ cls [ "settings-tabbar" ] ]
+            [ HH.div [ cls [ "settings-tabs", "tabs-" <> show (length tabs) ], testId "board.settingsTabs", HP.attr (HH.AttrName "role") "tablist", HP.attr (HH.AttrName "aria-label") "Settings" ] (map tabButton tabs) ]
         , HH.div [ cls [ "settings-sections" ], HP.id "settings-page", testId ("board.settingsPage." <> Tab.key open), HP.attr (HH.AttrName "role") "tabpanel", HP.attr (HH.AttrName "aria-labelledby") (tabId open) ]
             (map section (filter (\sc -> Tab.sectionTab sc.id == open) secs))
         ]
@@ -257,6 +259,7 @@ sheet v =
   where
   secs = sections v
   ids = map _.id secs
+  tabs = Tab.shown ids
   open = Tab.current ids v.tab
   tabId t = "settings-tab-" <> Tab.key t
   tabButton t =
@@ -270,8 +273,10 @@ sheet v =
       , HP.attr (HH.AttrName "aria-selected") (if t == open then "true" else "false")
       , HP.attr (HH.AttrName "aria-controls") "settings-page"
       ]
-      [ HH.text (Tab.label t)
-      , maybe (HH.text "") (\at -> HH.span [ cls [ "gear-dot", "tab-dot", show at ], testId ("board.settingsTabDot." <> Tab.key t <> "." <> show at) ] []) (tabAttention v t)
+      [ HH.span [ cls [ "settings-tab-label" ] ]
+          [ HH.text (Tab.label t)
+          , maybe (HH.text "") (\at -> HH.span [ cls [ "gear-dot", "tab-dot", show at ], testId ("board.settingsTabDot." <> Tab.key t <> "." <> show at) ] []) (tabAttention v t)
+          ]
       ]
   section sc = HH.section [ cls [ "settings-section", "settings-section-" <> sc.id ], testId ("board.settings." <> sc.id) ] ((if sc.title == "" then [] else [ HH.h3_ [ HH.text sc.title ] ]) <> sc.body)
 

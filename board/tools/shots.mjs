@@ -8,8 +8,9 @@
 //   node board/tools/shots.mjs <port> --composer <out dir>  (the chat box beside the app's Speak in a narrow lane; exit 1 on a failure)
 //   node board/tools/shots.mjs <port> --focus <out dir>  (a phone 320-440 px with the message box focused: 16 px text, no sideways scroll with a long unbroken word in the box and in a note, Return a new line; exit 1 on a failure)
 //   node board/tools/shots.mjs <port> --touch <out dir>  (to-dos #980/#985: every lane at 390 px touch and 1194 px, Default and Huge: no control under 44 px under a finger, row buttons drawn small and on one line, no lane tab cut off, no lane title shortened, a note's Reply inside its lane with a mouse; exit 1 on a failure)
+//   node board/tools/shots.mjs <port> --rows <out dir>  (to-do #1003: Work rows at 390 touch and 1194, Default and Huge: no line of buttons alone, buttons in the right column, a running row at most 3 lines; exit 1 on a failure)
 //   node board/tools/shots.mjs <port> --tabs    (to-dos #1007/#1011: Hide this tab on Jira, Settings' Hidden tabs and Show, the last tab kept; Check now on Work check ends with its result; exit 1 on a failure)
-//   node board/tools/shots.mjs <port> --check   (the lanes on the real page: routes, the lanes' graph mode, a narrow window; exit 1 on a failure)
+//   node board/tools/shots.mjs <port> --check  (the lanes on the real page: routes, the lanes' graph mode, a narrow window; exit 1 on a failure)
 // Each state is a board.lanes value put in the throwaway profile's localStorage before the load. Prints, per picture,
 // the lanes on screen with their measured left edges and widths, so a sweep can be checked without opening every file.
 import {spawn} from "node:child_process";
@@ -654,6 +655,74 @@ async function touchRun(port, out) {
   return failed;
 }
 
+// To-do #1003 (msgs #1067, #1098: "It just takes up its own whole row now. Like that is the problem."): the Work lane at
+// 390 px touch (alone), 1194 px four lanes and 1194 px Work alone, Default and Huge, one opened row each time. Checks on
+// every Work row on screen: no line holds only buttons (each row button shares its height with text of the row); with
+// room (a row 520 px or wider) the buttons sit in the right column, under the model and Details; a running row that is
+// not opened is at most 3 lines (title, status, progress bar). Pictures of the Work lane alone. Exit 1 on a failure.
+export const ROW_CHECK = `JSON.stringify((() => {
+  const vis = e => { const r = e.getBoundingClientRect(); return r.width > 0 && r.height > 0 && getComputedStyle(e).visibility !== "hidden"; };
+  const out = {alone: [], left: [], tall: [], over: []};
+  for (const row of [...document.querySelectorAll(".row.agent, .row.just-finished")].filter(vis)) {
+    const id = row.getAttribute("data-testid") || "";
+    const head = (row.querySelector(".row-head") || {getBoundingClientRect: () => ({bottom: row.getBoundingClientRect().top})}).getBoundingClientRect();
+    const rr = row.getBoundingClientRect();
+    const btns = [...row.querySelectorAll("button.chip, button.destructive, button.send")].filter(vis).filter(b => !b.closest(".row-head, .fix-ask, .details .links, .details .same-wait"));
+    // the text of the row outside its buttons, as line boxes
+    const texts = [];
+    const walk = document.createTreeWalker(row, NodeFilter.SHOW_TEXT);
+    for (let n; (n = walk.nextNode());) { if (!n.textContent.trim() || n.parentElement.closest("button, .fix-ask")) continue; const r = document.createRange(); r.selectNodeContents(n); for (const b of r.getClientRects()) if (b.width && b.height) texts.push(b); }
+    const pbars = [...row.querySelectorAll("progress")].filter(vis).map(p => p.getBoundingClientRect());
+    for (const b of btns) {
+      const r = b.getBoundingClientRect();
+      if (!texts.concat(pbars).some(t => t.bottom > r.top + 2 && t.top < r.bottom - 2)) out.alone.push(id + " [" + b.textContent.trim() + "]");
+      if (r.right > rr.right - 1 || r.left < rr.left + 1) out.over.push(id + " [" + b.textContent.trim() + "] past the row's edge");
+      if (rr.width >= 520 && row.matches(".agent") && (r.top < head.bottom - 2 || r.left < rr.left + rr.width / 2)) out.left.push(id + " [" + b.textContent.trim() + "] " + Math.round(r.left) + "-" + Math.round(r.right) + " of " + Math.round(rr.right));
+    }
+    if (!row.classList.contains("open") && /^(Working|Step|Running)/.test((row.querySelector("[data-testid^='ai.agents.line.']") || {}).textContent || "")) {
+      // the head, then each block under it (the body's left column counts its own blocks; the right column none)
+      const blocks = [...row.children].filter(vis).filter(c => !c.matches(".row-head, .details")).flatMap(c => c.matches(".row-body") ? [...c.querySelectorAll(":scope > .row-main > *")].filter(vis) : [c]);
+      const lines = 1 + blocks.length;
+      if (lines > 3) out.tall.push(id + " " + lines + " lines");
+    }
+  }
+  return out;
+})())`;
+async function rowsRun(port, out) {
+  fs.mkdirSync(out, {recursive: true});
+  const b = await launch(); const url = `http://127.0.0.1:${port}/board/`;
+  let failed = 0;
+  const say = (ok, what, got) => { if (!ok) failed++; console.log(`${ok ? "ok    " : "FAILED"} ${what}${ok ? "" : ": " + JSON.stringify(got)}`); };
+  const workOnly = {...STATES.default, hidden: ["chat", "todos", "mrs"]};
+  const open = async (w, touch, ts, lanes) => {
+    await b.send("Emulation.setDeviceMetricsOverride", {width: w, height: 2400, deviceScaleFactor: 2, mobile: w < 500});
+    await b.send("Emulation.setTouchEmulationEnabled", {enabled: touch, maxTouchPoints: touch ? 5 : 1});
+    await b.send("Page.navigate", {url}); await sleep(600);
+    await b.evalJs(`(() => { localStorage.clear(); localStorage.setItem("board.textSize", ${JSON.stringify(ts)}); ${lanes ? `localStorage.setItem("board.chat", "1"); localStorage.setItem("board.lanes", ${JSON.stringify(JSON.stringify(lanes))});` : ""} })()`);
+    await b.send("Page.reload", {ignoreCache: true}); await sleep(2500);
+    if (!lanes) { await b.evalJs(`(() => { const t = [...document.querySelectorAll(".tabs .tab")].find(x => x.textContent.trim().startsWith("Work")); if (t) t.click(); })()`); await sleep(800); }
+    // one row opened (the first running agent), as he would to read it
+    await b.evalJs(`(() => { const r = [...document.querySelectorAll(".row.agent:not(.job)")].find(x => /Working|Step/.test(x.textContent)); const o = r && r.querySelector(".row-btn"); if (o) o.click(); })()`); await sleep(600);
+  };
+  const shot = async (name, finished) => {
+    if (finished) { await b.evalJs(`document.querySelector("[data-testid='ai.agents.tab.finished']").click()`); await sleep(800); }
+    const m = JSON.parse(await b.evalJs(ROW_CHECK));
+    say(m.alone.length === 0 && m.left.length === 0 && m.tall.length === 0 && m.over.length === 0, `${name}: no line of buttons alone, buttons in the right column, a running row at most 3 lines, none past the row's edge`, m);
+    const clip = JSON.parse(await b.evalJs(`JSON.stringify((() => { const p = document.querySelector("[data-testid='ai.agents.panel']").closest(".pane, .lane, section") || document.querySelector("[data-testid='ai.agents.panel']"); const r = p.getBoundingClientRect(); return {x: Math.max(0, r.left), y: Math.max(0, r.top), width: Math.min(r.width, innerWidth), height: Math.min(r.height, innerHeight - Math.max(0, r.top))}; })())`));
+    const f = path.join(out, name + ".png");
+    fs.writeFileSync(f, Buffer.from((await b.send("Page.captureScreenshot", {format: "png", clip: {...clip, scale: 1}})).data, "base64"));
+    console.log(`       picture ${f}`);
+  };
+  try {
+    for (const ts of ["default", "huge"]) {
+      await open(390, true, ts, null); await shot(`rows-390-touch-${ts}-now`); await shot(`rows-390-touch-${ts}-finished`, true);
+      await open(1194, true, ts, STATES.default); await shot(`rows-1194-four-${ts}-now`);
+      await open(1194, false, ts, workOnly); await shot(`rows-1194-work-${ts}-now`); await shot(`rows-1194-work-${ts}-finished`, true);
+    }
+  } finally { await b.close(); }
+  return failed;
+}
+
 if (process.argv[1] && path.resolve(process.argv[1]) === new URL(import.meta.url).pathname) {
   const port = +process.argv[2];
   if (!port || port === 8787) { console.error("shots.mjs needs a throwaway bridge's port (never 8787)"); process.exit(1); }
@@ -665,7 +734,8 @@ if (process.argv[1] && path.resolve(process.argv[1]) === new URL(import.meta.url
   else if (process.argv[3] === "--focus") process.exit(await focusRun(port, process.argv[4] || "shots") ? 1 : 0);
   else if (process.argv[3] === "--composer") process.exit(await composerRun(port, process.argv[4] || "shots") ? 1 : 0);
   else if (process.argv[3] === "--touch") process.exit(await touchRun(port, process.argv[4] || "shots") ? 1 : 0);
-  else if (process.argv[3] === "--dock") process.exit(await dockRun(port, process.argv[4] || "shots") ? 1 : 0);
+  else if (process.argv[3] === "--rows") process.exit(await rowsRun(port, process.argv[4] || "shots") ? 1 : 0);
+  else if (process.argv[3] === "--dock")process.exit(await dockRun(port, process.argv[4] || "shots") ? 1 : 0);
   else await shots(port, process.argv[3] || "shots", (process.argv[4] || WIDTHS.join(",")).split(",").map(Number), (process.argv[5] || Object.keys(STATES).slice(0, 4).join(",")).split(","));
   process.exit(0);
 }

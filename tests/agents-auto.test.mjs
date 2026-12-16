@@ -542,7 +542,7 @@ test("show: agentsAsk puts a card on its agent's row and takes it off, bumping r
   const now = T + 5 * MIN, rev = b.last;
   assert.equal(agentsAsk(b, "a1", {id: "c1", kind: "permission", what: "Run a shell command", tool: "Bash", expiresAt: now + 10 * MIN}), true);
   assert.equal(b.last, rev + 1);
-  assert.deepEqual(showAt(b, "a1", now), {group: "look", kind: "card", tone: "orange", line: "Waiting for your OK: Run a shell command", step: true});
+  assert.deepEqual(showAt(b, "a1", now), {group: "look", kind: "card", tone: "orange", line: "Waiting for your OK in Chat: Run a shell command", step: true});
   assert.equal(agentsAsk(b, "a1", {id: "c1", kind: "permission", what: "Run a shell command", expiresAt: now + 10 * MIN}), false, "the same card again");
   assert.equal(agentsAsk(b, "a1", {id: "c2", kind: "blocked", what: "", tool: "Bash", expiresAt: now + 10 * MIN}), true);
   assert.equal(showAt(b, "a1", now).line, "Asked for your OK: Use Bash");

@@ -28,7 +28,7 @@ import Halogen.HTML as HH
 import Halogen.HTML.Events as HE
 import Halogen.HTML.Properties as HP
 
-type Props = { empty :: String, changes :: Array Change, checkedAt :: Maybe Number, now :: Number, filter :: String, cursor :: Maybe String, flash :: Maybe String, loaded :: Boolean, reviewName :: Maybe String, hidden :: Hidden, fixing :: Maybe String, fixSent :: Array { id :: String, msg :: String }, fixSending :: Array String, fixError :: Maybe FixError, reviewsBy :: Object Int }
+type Props = { empty :: String, changes :: Array Change, checkedAt :: Maybe Number, now :: Number, filter :: String, cursor :: Maybe String, flash :: Maybe String, loaded :: Boolean, reviewName :: Maybe String, hidden :: Hidden, fixing :: Maybe String, fixSent :: Array { id :: String, msg :: String }, fixSending :: Array String, fixError :: Maybe FixError, reviewsBy :: Object Int, handledBy :: Object Int }
 
 shown :: Props -> Array Change
 shown p = visible p.filter p.changes
@@ -78,9 +78,9 @@ render p =
             ]
         , HH.div [ cls [ "facts" ] ]
             ( [ HH.span [ cls [ "state", "state-" <> c.state ] ] [ HH.text c.state ] ]
-                <> fact "pipeline" ((\x -> "pipeline " <> x) <$> c.pipeline)
+                <> fact (if c.pipeline == Just "failed" then "pipeline fact-pipeline-failed" else "pipeline") ((\x -> "checks " <> x) <$> c.pipeline) -- to-do #1037: "checks", not the CI word "pipeline"
                 -- story #178: a change with comments to answer says so below; the open/total line would be a second count
-                <> (if hasReviews c then [] else fact "comments" ((\x -> show x.open <> "/" <> show x.total <> " comments open") <$> c.comments))
+                <> (if hasReviews c || hasHandled c then [] else fact "comments" ((\x -> show x.open <> " of " <> show x.total <> " comments open") <$> c.comments))
                 <> fact "approvals" (approvalsText <$> c.approvals)
                 <> (if c.conflicts then fact "conflicts" (Just "conflicts") else [])
             )
@@ -91,9 +91,16 @@ render p =
                 [ HH.button [ cls [ "chip", "reviews-chip" ], HP.type_ HP.ButtonButton, HE.onClick \_ -> ReviewsOpen c.id, testId ("ai.changes.reviews." <> c.id), HP.title "Open only this change's comments in To do (Reviews)" ]
                     [ HH.text (show k <> (if k == 1 then " comment" else " comments") <> " to answer") ]
                 ]
-            _ -> HH.text ""
+            -- to-do #1037: every comment ticked off: the card still has a way to them (To do, Done)
+            _ -> case O.lookup c.id p.handledBy of
+              Just k | k > 0 ->
+                HH.div [ cls [ "chips" ] ]
+                  [ HH.button [ cls [ "chip", "reviews-chip" ], HP.type_ HP.ButtonButton, HE.onClick \_ -> ReviewsHandled c.id, testId ("ai.changes.handled." <> c.id), HP.title "Open this change's handled comments in To do (Done)" ]
+                      [ HH.text (show k <> (if k == 1 then " comment" else " comments") <> " handled · see them") ]
+                  ]
+              _ -> HH.text ""
         , let
-            looks = if hasReviews c || isJust c.comments then filter (_ /= "comments") c.look else c.look -- to-do #989: the comments line or the "N comments to answer" chip already says it
+            looks = filter (\l -> l /= "pipeline" && l /= "conflicts") (if hasReviews c || isJust c.comments then filter (_ /= "comments") c.look else c.look) -- to-do #989: the comments line or the "N comments to answer" chip already says it; #1037: the facts line already says failed checks and conflicts, so no second orange chip
           in
             if null looks then HH.text "" else HH.div [ cls [ "chips" ], testId "ai.changes.look" ] (map (\l -> HH.span [ cls [ "chip", "problem" ] ] [ HH.text (lookText l) ]) looks)
         , case c.orphan of
@@ -135,6 +142,7 @@ render p =
                   Nothing -> []
             )
   hasReviews c = maybe false (_ > 0) (O.lookup c.id p.reviewsBy)
+  hasHandled c = maybe false (_ > 0) (O.lookup c.id p.handledBy) -- to-do #1037: "1 of 1 comments open" above "1 comment handled" contradicted itself
   fact k = case _ of
     Just t -> [ HH.span [ cls [ "fact", "fact-" <> k ] ] [ HH.text t ] ]
     Nothing -> []

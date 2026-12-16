@@ -1393,7 +1393,7 @@
       "group": "look",
       "kind": "card",
       "tone": "orange",
-      "line": "Waiting for your OK: Run the tests",
+      "line": "Waiting for your OK in Chat: Run the tests",
       "step": true
      },
      "actions": [
@@ -1868,14 +1868,14 @@
       "group": "working",
       "kind": "waiting",
       "tone": "grey",
-      "line": "Waiting on GitHub run 4924123456 · {state}",
+      "line": "Waiting on CI · {state}",
       "step": false,
       "rank": 2
      },
      "actions": [],
      "wait": {
       "key": "run::4924123456",
-      "on": "GitHub run 4924123456"
+      "on": "CI"
      }
     },
     {

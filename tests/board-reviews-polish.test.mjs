@@ -31,3 +31,24 @@ test("#989: the user-facing words say GitHub or GitLab, never forge", () => {
   assert.ok(!/forge/i.test(text), "titles on the To do lane: " + text);
   assert.ok(!/forge/i.test(read("bridge/todos.mjs").match(/source === "review" \? "[^"]*"/)[0]), "the done note of a review row");
 });
+
+test("#1037: while the toast shows, the lanes scroll past their last row by its height (it hid rows at Huge)", () => {
+  assert.match(rule("body:has(.toast) .pane:not(.p-chat)"), /padding-bottom:\s*calc\(4em/);
+});
+
+test("#1037: the Notifications pill uses the guide's tokens, no off-palette hex greys", () => {
+  for (const sel of [".nr-notify", ".nr-notify:hover", ".nr-notify.on", ".nr-notify.blocked"]) {
+    const body = rule(sel);
+    assert.ok(body, sel + " has a rule");
+    assert.ok(!/#[0-9a-f]{3,6}\b/i.test(body), sel + " has no hex colour: " + body);
+  }
+});
+
+test("#1037: Fix it on a change card is the guide's secondary text colour, not the open row's green; Reply clears the change number on a phone", () => {
+  assert.match(rule(".row.change .fix .chip"), /color:\s*var\(--text\)/);
+  assert.match(css, /@media \(pointer: coarse\)\s*\{[^@]*\.row\.change\s*\{\s*padding-top:\s*16px/);
+});
+
+test("#1037: failed checks use the guide's bad colour", () => {
+  assert.match(rule(".fact-pipeline-failed"), /color:\s*var\(--bad\)/);
+});

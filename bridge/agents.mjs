@@ -2013,19 +2013,21 @@ const handStatus = a => !!a.status && (+a.statusAt || 0) >= (+a.stateAt || 0);
 // (`gh run view|watch <id>`), a PR's checks (`gh pr checks <n>`), with the repo of `-R`/`--repo` when given; a wait on
 // another job's output file takes that job's key (or that job itself when it has none). Display only: nothing runs it.
 const WAIT_REPO = /(?:^|\s)(?:-R|--repo)[\s=]+([\w.-]{1,100}\/[\w.-]{1,100})/;
-export function waitKeyOf(cmd) {
+export function waitKeyOf(cmd, label = "") {
   const c = String(cmd || "");
   const repo = (WAIT_REPO.exec(c) || [])[1] || "";
   const run = /\bgh\s+run\s+(?:view|watch)\s+(\d{5,20})\b/.exec(c) || /\bgh\s+(?:-R\s+\S+\s+)?run\s+(?:view|watch)\s+(\d{5,20})\b/.exec(c);
-  if (run) return {key: `run:${repo}:${run[1]}`, on: `GitHub run ${run[1]}` + (repo ? ` (${repo})` : "")};
+  // plain words (to-dos #375, #1067): "CI for PR #n" when the command or label names the PR, else just "CI"; a run id means nothing to him
+  const inPr = /(?:--pr[\s=]+|\bPR\s*#?\s*)(\d{1,7})\b/i.exec(c) || /\bPR\s*#?\s*(\d{1,7})\b/i.exec(String(label || ""));
+  if (run) return {key: `run:${repo}:${run[1]}`, on: (inPr ? `CI for PR #${inPr[1]}` : "CI") + (repo ? ` (${repo})` : "")};
   const pr = /\bgh\s+pr\s+checks\s+(\d{1,7})\b/.exec(c);
-  if (pr) return {key: `pr:${repo}:${pr[1]}`, on: `GitHub checks for PR #${pr[1]}` + (repo ? ` (${repo})` : "")}; // plain words (to-do #375)
+  if (pr) return {key: `pr:${repo}:${pr[1]}`, on: `CI for PR #${pr[1]}` + (repo ? ` (${repo})` : "")};
   return null;
 }
 function waitOf(box, a, seen = new Set()) {
   if (!a || !a.task || seen.has(a.id) || seen.size > 5) return null;
   seen.add(a.id);
-  const own = waitKeyOf(a.task.cmd);
+  const own = waitKeyOf(a.task.cmd, a.label);
   if (own) return own;
   const other = taskOutputOf((/\S*\/tasks\/[\w-]{1,64}\.output\b/.exec(a.task.cmd || "") || [])[0]);
   if (!other) return null;
@@ -2055,15 +2057,15 @@ export function jobWaitOn(box, a) {
   const c = String(a.task.cmd || "");
   const ag = /--wait-agent[\s=]+([\w.:-]{1,64})/.exec(c);
   if (ag) { const x = box ? [...(box.agents || []), ...(box.young || [])].find(r => !r.task && (r.id === ag[1] || r.aka === ag[1])) : null; return x && x.label ? cleanText(x.label, 60, true) : "agent " + ag[1]; }
-  const k = waitKeyOf(c);
+  const k = waitKeyOf(c, a.label);
   if (k) return k.on;
   const f = waitedOutputOf(c), tid = f ? taskOutputOf(f) : "";
   if (tid && tid !== a.id) { const x = box ? [...(box.agents || []), ...(box.young || [])].find(r => r !== a && r.id === tid && r.task) : null; return x && x.label ? cleanText(x.label, 60, true) : "job " + tid; }
   if (/\bci[-_](?:wait|watch)\b|\bgitlab-ci-watch\b/.test(c)) return "CI";
   const ww = /\bwarm-wait(?:\.mjs)?\b[^|;&]*?--log[\s=]+["']?(\S+?)["']?(?=\s|$)/.exec(c);
   if (ww) return path.basename(ww[1]);
-  if (/\bgh\s+run\s+watch\b/.test(c)) return "a GitHub run";
-  if (/\bgh\s+pr\s+checks\b[^|;&]*--watch/.test(c)) return "GitHub checks";
+  if (/\bgh\s+run\s+watch\b/.test(c)) return "CI";
+  if (/\bgh\s+pr\s+checks\b[^|;&]*--watch/.test(c)) return "CI";
   if (f) return path.basename(f);
   const loop = /(?:^|[\s;&|(])(?:until|while)\s+(?:!\s+)?(.+?)\s*;\s*do\b/.exec(c);
   if (loop && /\bsleep\b/.test(c) && !/^(?::|true|false)$/.test(loop[1].trim())) return clip(loop[1].trim().replace(/\s*(?:>|2>)\s*\/dev\/null|\s*2>&1/g, ""), 60);
@@ -2162,7 +2164,7 @@ function agentShowOwn(a, now, box) {
     if (st.reason === "waiting-permission") return show("look", "stalled", "orange", `stalled: waiting-permission since {stall} \u00b7 ${st.what || "a tool"}` + (a.prompt && PROMPT_WHY[a.prompt.why] ? " (" + PROMPT_WHY[a.prompt.why] + ")" : ""), false);
     return show("working", "stalled", "grey", `Quiet for {last} \u00b7 last: ${stuckWhat(a, now)}`, false); // {last}: shown() serves lastAt = the stall's since (the check's, when it named it)
   }
-  if (a.ask && now < (+a.ask.expiresAt || 0) && !finished(a)) return show("look", "card", "orange", (a.ask.retry ? "Refused by auto mode, waits for your Retry: " : a.ask.kind === "blocked" ? "Asked for your OK: " : "Waiting for your OK: ") + a.ask.what);
+  if (a.ask && now < (+a.ask.expiresAt || 0) && !finished(a)) return show("look", "card", "orange", (a.ask.retry ? "Refused by auto mode, waits for your Retry: " : a.ask.kind === "blocked" ? "Asked for your OK: " : "Waiting for your OK in Chat: ") + a.ask.what);
   if (a.prompt && !finished(a)) return show("look", "prompt", "orange", "Waiting on a permission prompt at the terminal: " + a.prompt.what + (PROMPT_WHY[a.prompt.why] ? " (" + PROMPT_WHY[a.prompt.why] + ")" : "") + " \u00b7 asked {last-ago}", false);
   if (a.refused && !finished(a)) return show("look", "refused", "orange", "Refused: " + a.refused.what + (REFUSED_WHY[a.refused.why] ? " (" + REFUSED_WHY[a.refused.why] + ")" : ""), false);
   // Needs a look = the user has to act (#1784): an open card. A failed spawn, a stop with no report, leftover files and a quiet

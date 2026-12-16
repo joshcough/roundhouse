@@ -109,8 +109,9 @@ test("sim-silent run: a volume that comes back during the run is set to 0 again 
 });
 
 test("sim-silent run: a volume published during the simulator's boot is set to 0 again and does not fail the run", {skip}, () => {
+  // SIM_SILENT_WAIT 8: a 60 that lands between the watch's post and its first poll (a loaded Mac) needs the 2 s re-post inside the wait; the default test wait of 2 s has none (to-do #1067)
   const m = mac();
-  const r = m.runEnv({SIM_SILENT_BOOT: "30"}, "run", "--", "bash", "-c", `sleep 2; printf '%s' '${plist(60).replace(/\n/g, "")}' > '${m.settings(A)}'; sleep 3`);
+  const r = m.runEnv({SIM_SILENT_BOOT: "30", SIM_SILENT_WAIT: "8"}, "run", "--", "bash", "-c", `sleep 2; printf '%s' '${plist(60).replace(/\n/g, "")}' > '${m.settings(A)}'; sleep 3`);
   assert.equal(r.status, 0, r.stderr);
   assert.equal(m.run("check").status, 0);
 });

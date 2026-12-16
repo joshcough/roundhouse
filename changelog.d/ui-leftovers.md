@@ -1,0 +1,5 @@
+- Work lane: a wait on CI says "Waiting on CI for PR #n" (or "CI"), never a GitHub run id; an agent's OK row says "Waiting for your OK in Chat".
+- To do: a worker quiet for 20 minutes reads "Quiet for 3h 10m · last: ..." in grey, not an orange "Stuck".
+- Reviews: ticking a review comment says "Marked handled, not answered" and the toast no longer hides rows (one line, lanes scroll past it); a change whose comments are all ticked keeps a "N comments handled" button to them.
+- PRs: "checks" and "1 of 2 approved" in plain words; failed checks and conflicts are said once; "Fix it" uses the secondary colour; the reply circle clears the change number on a phone; an opened review row says "Posted" with a 12-hour time; the Notifications pill uses the palette.
+- Tests: the sim-silent boot-volume test waits long enough to re-post, so it no longer fails on a loaded Mac.

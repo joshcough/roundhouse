@@ -85,7 +85,7 @@ test("worker card (the app's path, the tailnet listener): the AI's worker gets a
   assert.equal(card.agent_type, "general-purpose");
   const r1 = await row(B);
   assert.ok(r1, "the worker's row is listed at once, though young");
-  assert.equal(r1.show.kind, "card"); assert.match(r1.show.line, /^Waiting for your OK: /);
+  assert.equal(r1.show.kind, "card"); assert.match(r1.show.line, /^Waiting for your OK in Chat: /);
   assert.equal((await B.post("/v1/asks/" + card.id, {decision: "allow"}, GOOD)).status, 403, "never on the main listener");
   assert.equal((await B.decide(card.id, "allow")).status, 200);
   const r = await hook;

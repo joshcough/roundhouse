@@ -1012,7 +1012,9 @@ replyingChip :: State -> Maybe String
 replyingChip s = s.replying >>= replyChip { todos: s.todos, agents: s.agents.agents, changes: s.changes, one: if isJust s.bridgeHost then (changeWordsOf s).one else maybe "Change" _.one s.changesNames }
 
 changesProps :: State -> ChangesPanel.Props
-changesProps s = { empty: noChangesText s, changes: s.changes, checkedAt: s.checkedAt, now: s.now, filter: if s.tab == Changes then s.filter else "", cursor: s.cursor, flash: s.flash, loaded: s.changesLoaded, reviewName: s.changesReview, hidden: s.changesHidden, fixing: s.fixing, fixSent: s.fixSent, fixSending: s.fixSending, fixError: s.fixError, reviewsBy: maybe O.empty _.reviewsBy s.todoCounts }
+changesProps s = { empty: noChangesText s, changes: s.changes, checkedAt: s.checkedAt, now: s.now, filter: if s.tab == Changes then s.filter else "", cursor: s.cursor, flash: s.flash, loaded: s.changesLoaded, reviewName: s.changesReview, hidden: s.changesHidden, fixing: s.fixing, fixSent: s.fixSent, fixSending: s.fixSending, fixError: s.fixError, reviewsBy: maybe O.empty _.reviewsBy s.todoCounts, handledBy: foldl (\m t -> case t.change of
+    Just ch | t.source == "review" && t.done -> O.alter (\n -> Just (fromMaybe 0 n + 1)) ch m
+    _ -> m) O.empty s.todos }
 
 -- | The permission / plan cards still open (decided here: gone at once, like an answered question card).
 openHolds :: State -> Array Hold
@@ -1037,12 +1039,14 @@ toastRest s = case s.reactError, s.tickError, s.undo of
   Just e, _, _ -> HH.div [ cls [ "toast", "bad" ], testId "board.reactError", HP.attr (HH.AttrName "role") "status" ] [ HH.text ("Reaction not sent: " <> e.text) ]
   _, Just e, _ -> HH.div [ cls [ "toast", "bad" ], testId "board.tickError", HP.attr (HH.AttrName "role") "status" ] [ HH.text ("Not changed: " <> e.text) ]
   _, _, Just u -> HH.div [ cls [ "toast" ], testId "board.undo", HP.attr (HH.AttrName "role") "status" ]
-    [ HH.span_ [ HH.text ((if u.dismissed then "Dismissed: " else if u.done then "Done: " else "Back to do: ") <> u.title) ]
+    [ HH.span_ [ HH.text ((if u.dismissed then "Dismissed: " else if u.done && review u.id then "Marked handled, not answered: " else if u.done then "Done: " else "Back to do: ") <> u.title) ] -- to-do #1037: ticking a comment only hides it here; "Done" read as answered
     , HH.button [ cls [ "linkish" ], HP.type_ HP.ButtonButton, HE.onClick \_ -> UndoTick, testId "board.undo.button" ] [ HH.text "Undo" ]
     ]
   _, _, _ -> case s.rowNote of
     Just n -> HH.div [ cls [ "toast" ], testId "board.rowNote", HP.attr (HH.AttrName "role") "status" ] [ HH.text n.text ]
     Nothing -> HH.text ""
+  where
+  review id = any (\t -> t.id == id && t.source == "review") s.todos
 
 tokenForm :: forall w. State -> HH.HTML w Action
 tokenForm s =
@@ -1403,6 +1407,13 @@ handleAction = case _ of
   TodoFrom x -> do
     H.modify_ \st -> st { todoSrc = st.todoSrc { from = x, change = Nothing }, cursor = Nothing }
     liftEffect (Prefs.set "todoFrom" (srcId x))
+  ReviewsHandled changeId -> do
+    H.modify_ \st -> st { todoSrc = { from: Reviews, repo: Nothing, change: Just changeId }, todoTab = Done, cursor = Nothing }
+    liftEffect do
+      Prefs.set "todoFrom" (srcId Reviews)
+      Prefs.remove "todoRepo"
+      Prefs.set "todoTab" (tabId Done)
+    selectPane Todos
   ReviewsAll -> H.modify_ \st -> st { todoSrc = st.todoSrc { change = Nothing }, cursor = Nothing }
   ReviewsOpen changeId -> do
     H.modify_ \st -> st { todoSrc = { from: Reviews, repo: Nothing, change: Just changeId }, todoTab = ForYou, cursor = Nothing }

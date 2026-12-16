@@ -379,8 +379,9 @@ button.chip:hover { border-color: var(--accent); }
 .facts { display: flex; flex-wrap: wrap; gap: 10px; font-size: 12px; margin-top: 4px; color: var(--dim); }
 .state { text-transform: lowercase; }
 .state-opened, .state-open { color: var(--ok); } .state-merged { color: var(--accent); } .state-closed { color: var(--dim); }
-.fact-conflicts { color: var(--bad); }
+.fact-conflicts, .fact-pipeline-failed { color: var(--bad); } /* to-do #1037: failed checks read differently from passed ones (the guide's bad colour, beside the word) */
 .retarget { font-size: 12px; color: var(--gold); margin-top: 4px; }
+.row.change .fix .chip, .row.change .fix-ask { color: var(--text); } /* to-do #1037: "Fix it" took the green of the open row; a button is the guide's secondary, text colour */
 .fix { margin-top: 6px; } /* #2006: "Fix it" on a change row, and its question in the row */
 .fix-ask { margin-top: 6px; padding: 8px 10px; border: 1px solid var(--grid); border-radius: 8px; display: flex; flex-wrap: wrap; gap: 6px; align-items: center; }
 .fix-ask > div { flex-basis: 100%; font-size: 12px; }
@@ -625,7 +626,10 @@ button.tick.busy, button.tick:disabled { opacity: .5; cursor: default; }
 /* to-do #989: the Notifications pill is a line of its own under the board (and 44 px tall under a finger): the toast sits above it, never over it */
 .toast { bottom: calc(52px + env(safe-area-inset-bottom, 0px)); }
 @media (pointer: coarse) { .toast { bottom: calc(72px + env(safe-area-inset-bottom, 0px)); } .toast .linkish { min-height: 44px; min-width: 44px; } }
-.toast > span { min-width: 0; overflow: hidden; display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; }
+.toast > span { min-width: 0; overflow: hidden; display: -webkit-box; -webkit-line-clamp: 1; -webkit-box-orient: vertical; }
+@media (max-width: 500px) { .toast > span { -webkit-line-clamp: 2; } } /* a phone at Huge: one line cut "Marked handled, not answered" */
+/* to-do #1037: the toast floats over the lane, and at Huge it hid the row beside it; while it shows, the lanes scroll on past their last row by its height, so any row can be moved above it */
+body:has(.toast) .pane:not(.p-chat) { padding-bottom: calc(4em + 80px); }
 
 /* notices, the keys sheet */
 .notice { max-width: 560px; margin: 48px auto; padding: 0 16px; }
@@ -724,6 +728,7 @@ button.tick.busy, button.tick:disabled { opacity: .5; cursor: default; }
 @media (pointer: coarse) {
   .row-act { top: -22px; right: 2px; }
   .row-extra::after { inset: -11px -8px; } /* a 22 px pill, a 44 px hit area */
+  .row.change { padding-top: 16px; } /* to-do #1037: the floating Reply circle sat on the change number (#9, !41) at 390 */
   .row:has(.row-act .row-extra) { padding-top: 16px; } /* review: a floating "Answer in Chat" never sits on the title */
   .row-reply { width: 44px; height: 44px; border: 0; background: none; }
   .row-reply::after { inset: 9px 8px; border: 1px solid var(--grid); background: var(--panel2); border-radius: 13px; z-index: -1; }
@@ -844,10 +849,10 @@ a.jira-key:hover { text-decoration: underline; }
 .row .tail { font-size: 11px; margin-top: 3px; white-space: pre-wrap; overflow-wrap: anywhere; max-height: 7.5em; overflow: hidden; }
 
 /* Browser notifications (static/notify.js, docs/plans/2026-12-11-agent-notify.md): the chip, bottom right. */
-.nr-notify { position: fixed; right: 10px; bottom: 10px; z-index: 50; font: 12px system-ui, sans-serif; padding: 4px 10px; border-radius: 12px; border: 1px solid #555; background: #222; color: #bbb; cursor: pointer; opacity: 0.85; }
-.nr-notify:hover { opacity: 1; color: #eee; }
-.nr-notify.on { border-color: #3a7; color: #8d8; }
-.nr-notify.blocked { color: #c88; cursor: default; }
+.nr-notify { position: fixed; right: 10px; bottom: 10px; z-index: 50; font: 12px var(--sans); padding: 4px 10px; border-radius: 12px; border: 1px solid var(--grid); background: var(--panel2); color: var(--text); cursor: pointer; } /* to-do #1037: the style guide's secondary button, no off-palette greys */
+.nr-notify:hover { border-color: var(--accent); }
+.nr-notify.on { border-color: var(--ok); color: var(--ok); }
+.nr-notify.blocked { color: var(--warn); cursor: default; }
 /* The chip floated over the bottom of the last card (a phone), and with a mouse over the end of the rightmost lane
    (to-do #958/#960). It is a line of its own under the board at every width, so it covers nothing. */
 body { display: flex; flex-direction: column; height: 100vh; height: 100dvh; }

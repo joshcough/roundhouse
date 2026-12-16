@@ -272,6 +272,7 @@ a { color: var(--accent); }
 .watcher-pass-when, .watcher-pass-took { white-space: nowrap; }
 .watcher-pass-sum { display: flex; align-items: baseline; gap: 6px; min-width: 0; }
 .watcher-pass-sum-text { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.ts-big .watcher-pass-sum-text { white-space: normal; overflow: visible; overflow-wrap: anywhere; } /* story #197 confirmation: at the larger text sizes the Result column is narrow: its words wrap instead of being cut */
 .watcher-pass-mark { font-size: 9px; flex: none; position: relative; top: -1px; }
 .watcher-pass-chev { justify-self: end; font-size: 15px; line-height: 1; transition: transform .12s; }
 .watcher-pass-fold[open] > .watcher-pass-row .watcher-pass-chev { transform: rotate(90deg); }

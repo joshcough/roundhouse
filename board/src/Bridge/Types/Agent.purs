@@ -81,6 +81,8 @@ type Agent =
   , actions :: Array String
   -- | An open or lapsed Pause/Resume/Stop request (story #151; agents.mjs agentRequest): the bridge's words for it.
   , request :: Maybe { action :: String, lapsed :: Boolean, line :: String }
+  -- | When he last tapped ❓ on this row (story #170; agents.mjs `asked.at`): the row shows it was sent for 15 minutes.
+  , asked :: Maybe Number
   }
 
 -- | One line of the thread between the main session and the agent (from "main" or "agent").
@@ -199,6 +201,7 @@ decodeAgent j = do
     , wait: field o "wait" >>= obj >>= \w -> { key: _, on: _ } <$> str w "key" <*> pure (strOr "another job" w "on")
     , actions: strs o "actions"
     , request: field o "request" >>= obj >>= \r -> { action: _, lapsed: fromMaybe false (bool r "lapsed"), line: _ } <$> str r "action" <*> str r "line"
+    , asked: field o "asked" >>= obj >>= \x -> num x "at"
     }
 
 decodeMessage :: Json -> Maybe AgentMessage

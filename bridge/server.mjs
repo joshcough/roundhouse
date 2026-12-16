@@ -386,6 +386,7 @@ import {migrateState, TOKEN_SERVICE, LEGACY_TOKEN_SERVICE, sayOnce} from "../too
 import {resolveOrExit, resolveBridge, configDir, LEGACY_PORT} from "../tools/bridge-target.mjs";
 import {jiraLoad, jiraSave, jiraSync, jiraView, jiraText, JIRA_BODY_MAX} from "./jira.mjs";
 import {storiesLoad, storiesSave, storiesSync, storiesView, storiesText, storiesTalkLoad, storiesTalkSave, storiesComments, storyMessageText, storiesReplyAdd, storiesReplies, storiesPosted, STORIES_BODY_MAX} from "./stories-store.mjs";
+import {workCheckApply, workCheckLine, checkNow} from "./workcheck.mjs";
 import {CODE_HOSTS, codeHostLoad, codeHostSave, codeHostCheck, codeHostView, codeHostLabel, CODE_HOST_BODY_MAX} from "./codehost.mjs";
 import {changesMigrateFind, codeHostPreview, watcherReady, watchersHostSwitch, codeHostStopped, watcherOnHost, offHostText, watchersLoad, watchersSave, watcherBeat, watcherBeatText, WATCHERS_BODY_MAX, watchersViewAll, watchersConfigLoad, watchersConfigPatch, watcherSettingsView, watcherScheduler, WATCHER_TABLE, WATCHERS_CONFIG_BODY_MAX, WATCHER_HISTORY_FILE, watcherHistoryAdd, watcherHistoryLoad, watcherSummaryCheck, watcherAbout, WATCHER_ID} from "./watchers.mjs";
 import {aiText, replyWho, withErrorCode, shownText, APP_TAG_RE, noticesOf, noticeClock} from "./served.mjs";
@@ -402,7 +403,7 @@ import {peerConfig, peerWrite, peerDrain, peerLabel, hourLimit, PEER_TEXT_MAX, P
 import {USER_REF, cap} from "./user-name.mjs";
 import {blockingStdio} from "./stdio.mjs";
 import {createDeltas} from "./delta.mjs";
-import {agentYoungMsSet, agentYoungMs, agentsYoungDue, agentsLoad, agentsSave, agentsApply, agentsSelf, agentsAuto, agentsView, agentsRequest, agentsSweep, agentsFinishedPage, agentsArchiveRead, agentsAsk, agentsSeen, agentsStopCheck, agentsStopClose, agentsShown, agentsDirty, agentsDirtyStart, agentsDirtyStop, agentsDirtyRepos, agentsDirtyNeeds, agentsFind, agentsDupHint, agentsSettleChanges, agentsWorktreeCleanup, agentsChangeOwners, agentsReconcile, psParse, procTrees, jobBusy, agentsReconcileNeeds, agentsJobsCleanup, agentTranscriptEnd, claudeDirs, agentsWrongDetail, agentsWrongClose, agentsPromptNotes, agentsStalls, stallLine, worktreeCommitAt, AGENT_STALL_PROMPT_MS, AGENT_STALL_SILENT_MS, agentsLabelOf, agentReportLinks, AGENT_PROMPT_NOTE_MS, PROMPT_WHY, REFUSED_WHY, AGENT_SHIP_STATES, AGENT_FINISHED_STATES, finishTime} from "./agents.mjs";
+import {agentYoungMsSet, agentYoungMs, agentsYoungDue, agentsLoad, agentsSave, agentsApply, agentsSelf, agentsAuto, agentsView, agentsRequest, agentsSweep, agentsFinishedPage, agentsArchiveRead, agentsAsk, agentsSeen, agentsStopCheck, agentsStopClose, agentsShown, agentsDirty, agentsDirtyStart, agentsDirtyStop, agentsDirtyRepos, agentsDirtyNeeds, agentsFind, agentsDupHint, agentsSettleChanges, agentsWorktreeCleanup, agentsChangeOwners, agentsReconcile, psParse, procTrees, jobBusy, agentsReconcileNeeds, agentsJobsCleanup, agentTranscriptEnd, claudeDirs, agentsWrongDetail, agentsWrongClose, agentsPromptNotes, agentsStalls, stallLine, worktreeCommitAt, AGENT_STALL_PROMPT_MS, AGENT_STALL_SILENT_MS, agentsLabelOf, cleanText, agentReportLinks, AGENT_PROMPT_NOTE_MS, PROMPT_WHY, REFUSED_WHY, AGENT_SHIP_STATES, AGENT_FINISHED_STATES, finishTime} from "./agents.mjs";
 
 function flag(argv, name, dflt) { const i = argv.indexOf(name); return i >= 0 && argv[i + 1] !== undefined ? argv[i + 1] : dflt; }
 function has(argv, name) { return argv.includes(name); }
@@ -1788,6 +1789,7 @@ function recordQuota(info) {
   const pct = win => win && typeof win.utilization === "number" ? {pct: Math.round(win.utilization * 100), resetsAt: win.resetsAt || null} : null;
   lastQuota = {fiveHour: pct(w.five_hour), sevenDay: pct(w.seven_day), at: Date.now()};
 }
+const WORK_ASK_AGAIN_MS = 15 * 60 * 1000; // story #170: a ❓ on a Work row shows "sent" this long; another one before then sends nothing
 const REACTIONS = ["\u2764\uFE0F", "\u{1F44D}", "\u{1F44E}", "\u203C\uFE0F", "\u2753"]; // ❤️ 👍 👎 ‼️ ❓ (#1814): the tapbacks a note can carry, one at a time
 const reactionOf = e => { const s = String(e || "").trim(), bare = x => x.replace(/\uFE0F/g, ""); return s ? REACTIONS.find(r => bare(r) === bare(s)) ?? null : ""; }; // "" = none; null = not one of them (a typed ❤ without its variation selector still counts)
 function inboxAll() { const j = readJSON(INBOX_FILE, {last: 0, notes: []}); return j && Array.isArray(j.notes) ? j : {last: 0, notes: []}; }
@@ -2293,6 +2295,20 @@ const changesFrom = () => {
 };
 const watchersCtx = () => ({relay: !!opts.PHONE_RELAY, changesFrom, host: codeHostLoad(STATE_DIR).host}); // host: story #175
 const changesWatcherOn = () => { try { return !!watchersConfigLoad(STATE_DIR, watchersCtx()).changes.on; } catch { return false; } };
+// The Work check (story #170, bridge/workcheck.mjs): a pass's stuck rows are marked in agents.json (each row then says
+// "Stuck: <why>"), and each row that is new or has a new reason gets ONE watcher row of kind "workcheck" (workCheckLine:
+// 'WORK CHECK job <id> "<label>": <why> (started by ...)'), delivered to the main session like STALLED. A pass that names
+// nothing new adds nothing: no tokens while Work is fine. The bridge's own row: never owed.
+const idleMarked = (box, id, now) => { const a = [...box.agents, ...box.young].find(x => x.id === id); return !!(a && checkNow(a, now) && a.check.reason === "idle"); };
+function workCheckRows(rows) {
+  const box = agentsLoad(AGENTS_FILE);
+  if (!agentsLoaded(box)) return {out: {}, actions: []}; // no rows at all (the pass itself fails on a file that does not parse)
+  const r = workCheckApply(box, rows, Date.now(), {mainSession: aiSession && aiSession.id || ""}); // "started by you": the registered AI session (review R7)
+  if (r.changed) saveAgents(box);
+  for (const n of r.fresh) { const l = workCheckLine(n); terminalAdd(l, null, DEFAULT_APP, null, {kind: "workcheck"}); console.log("work check: " + l.replace(/^WORK CHECK /, "")); }
+  if (r.fresh.length) terminalNotify();
+  return {out: r.out, actions: r.fresh.map(n => ({did: "sent", text: `${n.work} ${n.id}: ${n.why}`}))};
+}
 const watcherRowsNote = label => `Filed by the ${label} watcher (Settings > Watchers); it ticks itself when this is no longer true.`;
 const watchers = watcherScheduler({stateFile: WATCHERS_FILE, historyFile: WATCHERS_HISTORY, configDir: STATE_DIR, toolsDir: WATCHERS_TOOLS, env: watcherEnv(), spawn, kill: (pid, sig) => process.kill(pid, sig), log: m => console.log(m),
   configCtx: watchersCtx,
@@ -2302,6 +2318,7 @@ const watchers = watcherScheduler({stateFile: WATCHERS_FILE, historyFile: WATCHE
     return {RELAY_ON: PHONE ? "1" : "0", RELAY_USAGE: u ? JSON.stringify(u) : ""};
   },
   onRows: (id, label, rows, have) => {
+    if (id === "work") return workCheckRows(rows); // story #170: marks on the Work rows and WORK CHECK lines, never To-dos
     if (!todosReadable(TODOS_FILE)) throw new Error("the to-do list cannot be read");
     const box = todosLoad(TODOS_FILE);
     const r = watcherRowsApply(box, id, label, rows, have, watcherRowsNote(label), Date.now()); // found again by its tag, not only `have` (to-do #692)
@@ -2348,6 +2365,7 @@ function watcherCard(id, editable) {
   const all = tbox ? tbox.todos : [];
   const open = !w.on && w.by === "bridge" ? [] : id === "ci" ? all.filter(t => !t.done && t.source === "ci").map(t => t.id)
     : id === "issues" ? all.filter(t => !t.done && (t.source === "issue" || t.source === "plan")).map(t => t.id)
+    : id === "work" ? [] // story #170: its rows map holds Work row ids, never to-dos (review R8)
     : Object.values(e.rows || {}).filter(n => all.some(t => t.id === n && !t.done));
   if (e.failTodo && all.some(t => t.id === e.failTodo && !t.done)) open.push(e.failTodo);
   const ids = new Set([...open, ...passes.flatMap(p => (p.actions || []).map(a => a.todo).filter(Boolean))]);
@@ -3156,7 +3174,7 @@ setInterval(() => {
     const box = agentsLoad(AGENTS_FILE), now = Date.now(), due = agentsPromptNotes(box, now, PROMPT_NOTE_MS), swept = agentsSweep(box, now);
     const st = agentsLoaded(box) ? agentsStalls(box, now, {promptMs: STALL_PROMPT_MS, silentMs: STALL_SILENT_MS, facts: {commitAt: worktreeCommitAt}}) : {changed: false, fresh: []};
     if (swept || due.length || st.changed) saveAgents(box);
-    promptNotes(due); stallRows(st.fresh); // after the save: a line is never sent twice
+    promptNotes(due); stallRows(st.fresh.filter(n => !(n.reason === "silent" && idleMarked(box, n.id, now)))); // after the save: a line is never sent twice; a silent agent the Work check already named gets no second line (story #170, review R3b)
     if (agentsLoaded(box)) { rows = [...box.agents, ...box.young]; listed = box.agents; }
   } catch (err) { console.error("agents sweep: " + err.message); } // not loaded: rows stays null and todoAgentRows decides (null for a broken file)
   try { changesPruned(); const tbox = todosSettled(rows); if (listed) queueReadyCheck(listed, tbox); } catch (err) { console.error("to-do settle: " + err.message); }
@@ -4472,6 +4490,31 @@ const server = http.createServer(async (req, res) => {
       console.log(`to-do #${t.id} [${t.kind}]: ${t.title.slice(0, 80)}${t.blockedBy ? " (waits on " + t.blockedBy.length + ")" : ""}`);
       return json(res, 200, {last: box.last, todo: todosRow(box, t.id)});
     }
+  }
+  const agentReact = /^\/v1\/agents\/([\w.:-]{1,64})\/react$/.exec(url.pathname);
+  if (agentReact && req.method === "POST") { // story #170: ❓ on any Work row (agent or job, Now or Finished), from the board's own page or the app's board. Stored on the row (asked.at: the row shows it was sent) and a kind:"reaction" row wakes the AI (REACTION ... on job <id>, acked with --read, never owed). A second ❓ within WORK_ASK_AGAIN_MS sends nothing
+    if (!boardish(req)) return json(res, 403, {error: {message: "only the board's own page asks about a Work row"}});
+    if (!/^application\/json\s*(;|$)/i.test(String(req.headers["content-type"] || "").trim())) return json(res, 415, {error: {message: "the board sends application/json"}});
+    let j; try { j = JSON.parse(await readBodyCapped(req, 1024) || "{}"); } catch (err) { return json(res, err.code === 413 ? 413 : 400, {error: {message: err.code === 413 ? "too large" : "bad JSON"}}); }
+    if (reactionOf(j && j.emoji) !== "\u2753") return json(res, 400, {error: {message: "a Work row takes \u2753 only"}});
+    const box = agentsLoad(AGENTS_FILE), now = Date.now(), a = [...box.agents, ...(box.young || [])].find(x => x.id === agentReact[1]);
+    if (!a) { // an older Finished row, paged from the archive (review R10): the line goes, nothing is stored
+      const old = agentsArchiveRead(AGENTS_FILE).reverse().find(x => x.id === agentReact[1]);
+      if (!old) return json(res, 404, {error: {message: "no such row"}});
+      if (!boardReactOk()) { refusedLog(`board reaction refused (429): more than ${BOARD_REACTS_PER_MIN} a minute`); return json(res, 429, {error: {message: `slow down: at most ${BOARD_REACTS_PER_MIN} reactions a minute from the board`}}); }
+      const work = old.task ? "job" : "agent", row = terminalAdd(cleanText(old.label, 80, true).replace(/["\u201c\u201d]/g, "'") || old.id, null, boardAppFor(req), null, {kind: "reaction", react: {agent: old.id, work, emoji: "\u2753"}});
+      terminalNotify();
+      console.log(`reaction #${row.id} [${appIdOf(row.app)}] \u2753 on ${work} ${old.id} (archived)`);
+      return json(res, 200, {ok: true, row: row.id});
+    }
+    if (a.asked && now - (+a.asked.at || 0) < WORK_ASK_AGAIN_MS) return json(res, 200, {ok: true, agent: agentsShown(box, a, now), row: null, again: true}); // a repeat (a retry, a double tap): nothing new
+    if (!boardReactOk()) { refusedLog(`board reaction refused (429): more than ${BOARD_REACTS_PER_MIN} a minute`); return json(res, 429, {error: {message: `slow down: at most ${BOARD_REACTS_PER_MIN} reactions a minute from the board`}}); }
+    a.asked = {at: now}; a.rev = ++box.last;
+    saveAgents(box);
+    const work = a.task ? "job" : "agent", row = terminalAdd(agentsLabelOf(box, a.id) || a.id, null, boardAppFor(req), null, {kind: "reaction", react: {agent: a.id, work, emoji: "\u2753"}});
+    terminalNotify();
+    console.log(`reaction #${row.id} [${appIdOf(row.app)}] \u2753 on ${work} ${a.id}`);
+    return json(res, 200, {ok: true, agent: agentsShown(box, a, now), row: row.id});
   }
   const agentWrong = /^\/v1\/agents\/([\w.:-]{1,64})\/wrong$/.exec(url.pathname);
   if (agentWrong && req.method === "POST") { // "This is wrong" (docs/plans/2026-12-11-work-reconcile.md): the board only. Closes the row ("closed by you") and files a for-claude to-do with its non-sensitive fields; nothing in the body is read

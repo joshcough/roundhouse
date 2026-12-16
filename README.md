@@ -87,25 +87,39 @@ plain terminal Claude Code; the work you would do anyway (your asks, coding agen
 It reads only this profile's own Claude Code transcripts on this Mac (counts, never their text; no account, key or
 other profile). `node tools/token-report.mjs` prints the same in a terminal.
 
-Measured on a made-up example (2 days of one coordinator, 6 workers, 6 reviewers; `node tools/token-report.mjs
---projects <folder written by tests/helpers/token-fixture.mjs> --now 2026-12-15T20:00`), at list prices:
+Measured on one Mac on 2026-12-16 with `node tools/token-report.mjs`: one person's heavy week of home use (7 days, all
+with use), at list prices. Shares are of that week's whole Claude cost; your own week will differ, and Settings >
+Tokens shows it.
 
-| Added by Roundhouse | Per day | Per wake | Switch that cuts it |
-|---|---:|---:|---|
-| Plan writers | $0.36 | | (part of a workflow you choose) |
-| Worker briefs (written and re-read) | $0.28 | | |
-| UI reviews | $0.35 | | UI review |
-| Extra review rounds | $0.34 | | Review rounds per job |
-| Plan reviews | $0.26 | | Plan review |
-| Coordinator skill and start-up brief | $0.19 | | |
-| Helpers a worker started | $0.07 | | Workers may start helpers |
-| Relaying worker reports | $0.06 | | |
-| Watcher wakes: restarts, idle and stalled, ready to-dos, work check | $0.09 | $0.007-0.013 | Wake Claude when a to-do is ready; Wake Claude about idle or stalled work; Work check |
-| Replies, notes and step ticks through the bridge | <$0.01 | | |
-| **All overhead** | **$2.00 (51%)** | | |
-| Work you would do anyway | $1.94 | | |
+| Added by Roundhouse | Share of total cost | Per wake | Which model runs it | Switch that cuts it |
+|---|---:|---:|---|---|
+| UI reviews | 4.6% | | Fable, or Opus with **Fable for reviewers** off | UI review |
+| Helpers a worker started | 4.0% | | the model picked for each job | Workers may start helpers |
+| Relaying worker reports and waits | 3.1% | | the main session's model | none |
+| Plan reviews | 2.6% | | Fable, or Opus with **Fable for reviewers** off | Plan review |
+| Watcher restarts (its wait ran out) | 2.0% | 10.5¢ | watcher: a script, no model; the wake: the main session's model | none |
+| Ready to-dos (TODO READY, QUEUE READY) | 1.2% | 13.1¢ | watcher: no model; the wake: the main session's model | Wake Claude when a to-do is ready |
+| Worker briefs (written and re-read) | 0.7% | | the main session's model writes, the worker's model reads | none |
+| Step ticks and receipts in workers and reviewers | 0.5% | | that worker's or reviewer's model | none |
+| Watcher lines read | 0.3% | | the main session's model | none |
+| Replies, notes and other bridge commands | 0.3% | | the main session's model | none |
+| Coordinator skill | 0.3% | | the main session's model | none |
+| Plan writers | 0.1% | | the model picked for each job | none (part of a workflow you choose) |
+| Start-up brief and hook notes | 0.1% | | the main session's model | none |
+| Idle and stalled work (TODO IDLE, STALLED) | 0.1% | 15.2¢ | watcher: no model; the wake: the main session's model | Wake Claude about idle or stalled work |
+| Messages from another bridge (PEER MSG) | 0.1% | 13.9¢ | watcher: no model; the wake: the main session's model | none |
+| Work check (WORK CHECK) | <0.1% | 9.5¢ | watcher: no model; the wake: the main session's model | Work check every 10 minutes |
+| Extra review rounds | 0% (none that week) | | Fable, or Opus with **Fable for reviewers** off | Review rounds per job |
+| **All overhead** | **20%** | | | |
+| Work you would do anyway (your asks, coding workers, first code reviews) | 80% | | | |
 
-All reviewers in that example ran on Fable: $1.60 a day. **Fable for reviewers** off runs them on Opus.
+A wake is one turn of the main session started by a watcher line; its cost is mostly re-reading the session's context,
+so it grows with the context. That week 78% of the reviewers' cost was Fable.
+
+How it is proved: the token counts are exact, from the usage Claude Code records in its transcripts, priced per model
+from `bridge/token-prices.json`. Which item each count is booked to is an estimate (see below).
+`tests/tokens-report.test.mjs` checks the report's arithmetic (the parts add up to the total, the overhead items add
+up to the overhead) on a made-up projects folder; that folder is used only by the tests, never for these numbers.
 
 How it is measured: the tokens of every API call come from the usage Claude Code records in the transcripts (exact),
 priced per model from `bridge/token-prices.json`. Which wake a main-session call belongs to (the line or message

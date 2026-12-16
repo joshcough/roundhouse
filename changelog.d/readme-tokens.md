@@ -1,0 +1,1 @@
+- README "What it costs in tokens" and docs/token-overhead.md: the made-up example table is replaced by shares and per-wake cents measured on a real week, with the model that runs each item, the switch that cuts it, and how it is proved (to-do #1035).

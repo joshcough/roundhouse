@@ -15,7 +15,7 @@ const css = read("board/static/board.css").replace(/\/\*[\s\S]*?\*\//g, "");
 // Every rule inside an @media whose query matches `query`, as {sels: [selector], body}.
 function rulesIn(query) {
   const out = [];
-  for (const m of css.matchAll(/@media ([^{]+)\{/g)) {
+  for (const m of css.matchAll(/@(?:media|container) ([^{]+)\{/g)) {
     if (!query.test(m[1])) continue;
     let i = m.index + m[0].length, depth = 1, start = i;
     for (; i < css.length && depth > 0; i++) { if (css[i] === "{") depth++; else if (css[i] === "}") depth--; }
@@ -24,7 +24,7 @@ function rulesIn(query) {
   return out;
 }
 // Rules outside any @media.
-const topRules = () => [...css.replace(/@media[^{]+\{(?:[^{}]*\{[^{}]*\})*[^{}]*\}/g, "").matchAll(/([^{}]+)\{([^{}]*)\}/g)].map(r => ({sels: r[1].split(",").map(x => x.trim()), body: r[2]}));
+const topRules = () => [...css.replace(/@(?:media|container)[^{]+\{(?:[^{}]*\{[^{}]*\})*[^{}]*\}/g, "").matchAll(/([^{}]+)\{([^{}]*)\}/g)].map(r => ({sels: r[1].split(",").map(x => x.trim()), body: r[2]}));
 const has = (rules, sel, decl) => rules.some(r => r.sels.includes(sel) && decl.test(r.body));
 const COARSE = /\(pointer: coarse\)/;
 
@@ -51,7 +51,7 @@ test("msg #1067: a row's own buttons stay drawn small (status-line text) with an
     assert.ok(!has(coarse, sel, /min-height/), `${sel} is not drawn taller under a finger`);
   assert.ok(!topRules().some(r => r.sels.some(x => /row-side/.test(x)) && /min-height/.test(r.body)), "Stop, Resume and Ask Claude are the small chip, not a 36 px button");
   assert.ok(!has(topRules(), ".row.just-finished > .chip", /min-height/), "Show in Finished is the small chip too");
-  assert.ok(has(topRules(), ".status-line > .row-side", /float:\s*right/), "a Work row's buttons end its status line, never a line of their own (to-do #1003)");
+  assert.ok(has(topRules(), ".status-text .row-side", /float:\s*right/), "a Work row's buttons end its status line, never a line of their own (to-do #1003)");
   assert.ok(has(coarse, ".row button.chip", /margin-top:\s*12px;\s*margin-bottom:\s*12px/), "two lines of small buttons are 44 px apart, so their hit areas do not overlap");
   for (const sel of [".lane-menu .chip", "button.group", ".step-input", ".watcher-run", ".watcher-card-head .send", ".watcher-pass-fold > summary", ".about-clear", ".react-opt"]) assert.ok(has(coarse, sel, /min-height:\s*44px/), `${sel} is 44 px under a finger`);
 });
@@ -89,7 +89,9 @@ test("#980: the app's Work group says Queued, as the board does (the two lists o
 test("to-do #1003 (msg #1098: \"It just takes up its own whole row now. Like that is the problem.\"): a Work row's buttons sit at the right of its status line, and keep words beside them", () => {
   const top = topRules();
   assert.ok(has(top, ".status-line", /display:\s*flow-root/), "the status line holds its floated buttons");
-  assert.ok(has(top, ".status-line > .row-side", /max-width:\s*calc\(100% - 8em\)/), "at least 8em of the line stays for the words");
+  assert.ok(has(top, ".status-text .end", /white-space:\s*nowrap/), "the line's last word and its buttons never come apart");
+  const narrow = rulesIn(/work-rows \(max-width: 420px\)/);
+  assert.ok(has(narrow, ".status-text .row-side", /float:\s*none;\s*display:\s*inline/), "on a narrow lane the buttons follow the words at the line's end");
   assert.ok(has(top, ".row.just-finished > .chip", /float:\s*right/), "Show in Finished too");
   const coarse = rulesIn(COARSE);
   assert.ok(has(coarse, ".row .row-side button.chip", /margin-top:\s*0;\s*margin-bottom:\s*0/), "under a finger the buttons stay small on the line (their 44 px is the invisible area)");

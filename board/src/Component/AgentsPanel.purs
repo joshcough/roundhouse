@@ -35,7 +35,7 @@ import Component.View (button, domId, empty, picture, testId)
 import Data.Array (catMaybes, concatMap, elem, filter, length, mapWithIndex, null)
 import Data.Int (round)
 import Data.Maybe (Maybe(..), maybe)
-import Data.String (Pattern(..), contains, joinWith, take, toLower, trim)
+import Data.String (Pattern(..), contains, drop, joinWith, lastIndexOf, take, toLower, trim)
 import Data.Array as A
 import Data.Tuple (Tuple(..))
 import Halogen.HTML as HH
@@ -265,11 +265,11 @@ render ws p =
       id = "agent:" <> a.id
       isOpen = elem a.id p.open
       hiddenNow = isHidden p.work.hidden a
-      b = body a isOpen
       side = sideItems a isOpen
       sideEl = if null side then [] else [ HH.span [ cls [ "row-side" ], testId ("ai.agents.buttons." <> a.id) ] side ]
+      b = body a isOpen sideEl
       statusEl = case b.status of
-        Just parts -> [ HH.div [ cls [ "status-line" ], testId ("ai.agents.status." <> a.id) ] (sideEl <> [ HH.span [ cls [ "status-text" ] ] parts ]) ]
+        Just parts -> [ HH.div [ cls [ "status-line" ], testId ("ai.agents.status." <> a.id) ] [ HH.span [ cls [ "status-text" ] ] parts ] ]
         Nothing -> []
       headSide = case b.status of
         Nothing -> sideEl
@@ -287,8 +287,6 @@ render ws p =
                   [ HH.span [ cls [ "icon", "tone-" <> a.show.tone ], HP.attr (HH.AttrName "aria-hidden") "true" ] [ HH.text (icon a.show.kind) ]
                   , HH.span [ cls [ "src-tag", "worker-" <> a.worker ], testId ("ai.agents.worker." <> a.id) ] [ HH.span [ cls [ "src-kind" ] ] [ HH.text (workerTag a.worker) ] ]
                   , HH.span [ cls [ "title" ], testId ("ai.agents.title." <> a.id) ] [ HH.text (foldTitle f) ]
-                  , if isJob a then HH.span [ cls [ "jobstatus", "tone-" <> a.show.tone ], testId ("ai.agents.jobstatus." <> a.id), HP.title (times p.tz p.now a).title ] [ HH.text (jobStatus p.now a) ]
-                    else HH.text ""
                   -- to-do #932: the model and its ▾ are one piece that never breaks apart (at 390 px Huge they wrapped apart)
                   , HH.span [ cls [ "model-chev" ], testId ("ai.agents.modelChev." <> a.id) ] ((if isJob a then [] else [ HH.span [ cls [ "mono", "dim" ] ] [ HH.text a.model ] ]) <> [ HH.span [ cls [ "chev", "dim" ], HP.attr (HH.AttrName "aria-hidden") "true" ] [ HH.text (chevText isOpen) ] ])
                   ]
@@ -329,7 +327,7 @@ render ws p =
             , HP.attr (HH.AttrName "aria-label") ("Ask Claude about " <> kindOf a <> " " <> a.label)
             , testId ("ai.agents.ask." <> a.id)
             ]
-            [ HH.text "❓ Ask Claude" ]
+            [ HH.text "Ask Claude" ] -- no emoji on a control (style guide; its red ❓ sat on every row at rest)
         ]
     | otherwise = []
   asks a _ =
@@ -337,19 +335,37 @@ render ws p =
       <> case p.askNote of
         Just n | n.id == a.id -> [ HH.div [ cls [ "line", "tone-orange" ], testId ("ai.agents.ask.note." <> a.id) ] [ HH.text n.text ] ]
         _ -> []
+  -- The line's last part and its buttons in one group (.end): on a narrow lane nothing breaks between the last word and
+  -- the buttons, so they never wrap onto a line alone (a no-break space did not hold in Chrome)
+  -- The line's last word and its buttons in one nowrap group (.end): on a narrow lane they wrap together, never leaving
+  -- the buttons on a line alone (Chrome breaks before a button after any text not in the same nowrap box, a no-break
+  -- space included). `end` is the buttons; none, the text as it is.
+  endText end t
+    | null end = [ HH.text t ]
+    | otherwise = case lastIndexOf (Pattern " ") t of
+        Just i -> [ HH.text (take (i + 1) t), HH.span [ cls [ "end" ] ] ([ HH.text (drop (i + 1) t) ] <> end) ]
+        Nothing -> [ HH.span [ cls [ "end" ] ] ([ HH.text t ] <> end) ]
   -- A row's body: its status line's parts (Nothing: it has none, and its buttons go in its head) and the blocks under it.
   -- An agent: sentence · step · started on one line (to-do #1003: a running row is title, status, progress bar), its
   -- story and #refs at the end. A Job or Workflow row is one line (its head) until opened, with who started it (to-do
   -- #375) or a failed one's last output line, cut to one line; a stuck one says so (to-do #405).
-  body a isOpen
+  body a isOpen end
     | isJob a =
-        if isOpen then { status: Just ([ sentence a ] <> metaParts a), rest: about a <> (if null a.tail then [] else [ outputLines a ]) }
-        else if a.show.group == "look" then { status: Just [ sentence a ], rest: about a }
-        else case jobAbout p.agents a, jobFailLine a of
-          Just t, fl -> { status: Just ([ HH.span [ cls [ "about", "dim" ], testId ("ai.agents.about." <> a.id) ] [ HH.text t ] ]), rest: maybe [] (\l -> [ failLine a l ]) fl }
-          Nothing, Just l -> { status: Just ([ HH.span [ cls [ "tail", "mono", "dim" ], testId ("ai.agents.failline." <> a.id) ] [ HH.text l ] ]), rest: [] }
-          Nothing, Nothing -> { status: Nothing, rest: [] }
-    | otherwise = { status: Just ([ sentence a ] <> stepPart a <> metaParts a), rest: progressBar a }
+        if isOpen then { status: Just (withMeta a end (\e -> [ sentence a e ])), rest: about a <> (if null a.tail then [] else [ outputLines a ]) }
+        else if a.show.group == "look" then { status: Just [ sentence a end ], rest: about a } -- its sentence says stuck: no second status (review of to-do #1003)
+        else
+          -- to-do #1003 review: "running · 2m", "up 2m" on the status line (it dropped to a line of its own in the head)
+          { status: Just case jobAbout p.agents a of
+              Just t -> [ jobStatusSpan a [], sep, HH.span [ cls [ "about", "dim" ], testId ("ai.agents.about." <> a.id) ] (endText end t) ]
+              Nothing -> [ jobStatusSpan a end ]
+          , rest: maybe [] (\l -> [ failLine a l ]) (jobFailLine a)
+          }
+    | otherwise = { status: Just (withMeta a end (\e -> [ sentence a e ] <> stepPart a)), rest: progressBar a }
+  -- the line's parts with its times last; the buttons go with the times, or with the words before when it has none
+  withMeta a end before = if null (metaParts a []) then before end else before [] <> metaParts a end
+  jobStatusSpan a end = HH.span [ cls [ "jobstatus", "tone-" <> a.show.tone ], testId ("ai.agents.jobstatus." <> a.id), HP.title (times p.tz p.now a).title ] (endText end (jobStatus p.now a))
+  -- one separator, one size and colour wherever it sits on the line
+  sep = HH.span [ cls [ "sep" ] ] [ HH.text " · " ]
   -- to-do #375: who started it and what it waits on, in plain words
   about a = case jobAbout p.agents a of
     Just t -> [ HH.div [ cls [ "about", "dim" ], testId ("ai.agents.about." <> a.id) ] [ HH.text t ] ]
@@ -361,16 +377,22 @@ render ws p =
       c = refChips p.refs a.label <> storyChip ("ai.agents.story." <> a.id) (M.lookup ("agent:" <> a.id) p.stories)
     in
       if null c then [] else [ HH.span [ cls [ "row-refs" ], testId ("ai.agents.refs." <> a.id) ] c ]
-  sentence a = HH.span [ cls [ "line", "tone-" <> a.show.tone ], testId ((if a.show.group == "finished" then "ai.agents.finishedAt." else "ai.agents.line.") <> a.id) ] (sentenceHtml (line p.tz p.now a))
-  -- to-do #932: a short later part (a time) never breaks inside
-  sentenceHtml t = concatMap (\x -> (if x.i > 0 then [ HH.text " · " ] else []) <> [ if x.part.whole then HH.span [ cls [ "nb" ] ] [ HH.text x.part.text ] else HH.text x.part.text ]) (mapWithIndex (\i part -> { i, part }) (sentenceParts t))
+  sentence a end = HH.span [ cls [ "line", "tone-" <> a.show.tone ], testId ((if a.show.group == "finished" then "ai.agents.finishedAt." else "ai.agents.line.") <> a.id) ] (sentenceHtml end (line p.tz p.now a))
+  -- to-do #932: a short later part (a time) never breaks inside; the last part carries the buttons, if any
+  sentenceHtml end t =
+    let
+      ps = sentenceParts t
+      n = length ps
+      inner i x = if i == n - 1 then endText end x else [ HH.text x ]
+    in
+      concatMap (\x -> (if x.i > 0 then [ sep ] else []) <> (if x.part.whole then [ HH.span [ cls [ "nb" ] ] (inner x.i x.part.text) ] else inner x.i x.part.text)) (mapWithIndex (\i part -> { i, part }) ps)
   -- the agent's own last words and when it set them, after the sentence
   stepPart a = case a.status of
     Just s | a.show.step && a.show.group /= "finished" ->
       let
         sp = stepParts p.tz p.now a s
       in
-        [ HH.text " · ", HH.span [ cls [ "step", "dim" ], testId ("ai.agents.step." <> a.id) ] (refsHtml p.refs sp.text <> concatMap (\t -> [ HH.text " · ", HH.span [ cls [ "nb" ] ] [ HH.text t ] ]) sp.times) ]
+        [ sep, HH.span [ cls [ "step", "dim" ], testId ("ai.agents.step." <> a.id) ] (refsHtml p.refs sp.text <> concatMap (\t -> [ HH.text " · ", HH.span [ cls [ "nb" ] ] [ HH.text t ] ]) sp.times) ]
     _ -> []
   progressBar a = case a.show.bar of
     -- a <progress> element, never a style attribute (the board's CSP refuses those)
@@ -382,17 +404,20 @@ render ws p =
       ]
     _ -> []
   -- the card's times, on its status line (to-do #1003: "started 3:20 PM" no longer has a line of its own; a job's when opened, its closed line has its own)
-  metaParts a =
+  metaParts a end =
     let
       t = times p.tz p.now a
+      started = (if a.state == "queued" then "added " else "started ") <> t.started
+      last = if t.quiet /= Nothing then "quiet" else if t.ran /= Nothing then "ran" else "started"
+      words k x = if k == last then endText end x else [ HH.text x ]
     in
       if t.started == "" then []
       else
-        [ HH.text " · "
+        [ sep
         , HH.span [ cls [ "meta", "dim" ], HP.title t.title, testId ("ai.agents.meta." <> a.id) ]
-            ( [ HH.span [ cls [ "nb" ] ] [ HH.text ((if a.state == "queued" then "added " else "started ") <> t.started) ] ]
-                <> maybe [] (\r -> [ HH.text " · ", HH.span [ cls [ "nb" ] ] [ HH.text ("ran " <> r) ] ]) t.ran
-                <> maybe [] (\q -> [ HH.text " · ", HH.span [ cls [ "quiet", "nb" ], testId ("ai.agents.quiet." <> a.id) ] [ HH.text ("quiet " <> q) ] ]) t.quiet
+            ( [ HH.span [ cls [ "nb" ] ] (words "started" started) ]
+                <> maybe [] (\r -> [ HH.text " · ", HH.span [ cls [ "nb" ] ] (words "ran" ("ran " <> r)) ]) t.ran
+                <> maybe [] (\q -> [ HH.text " · ", HH.span [ cls [ "quiet", "nb" ], testId ("ai.agents.quiet." <> a.id) ] (words "quiet" ("quiet " <> q)) ]) t.quiet
             )
         ]
   stepItem st =

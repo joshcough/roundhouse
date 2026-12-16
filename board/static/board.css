@@ -391,14 +391,22 @@ button.chip:hover { border-color: var(--accent); }
    narrow lane the status words wrap beside them and they wrap among themselves, right-aligned. "started 3:20 PM" is on
    the status line too, so a running row is three lines: title, status, progress bar. */
 .status-line { display: flow-root; margin-top: 2px; font-size: 13px; }
-.status-line > .status-text { overflow-wrap: break-word; }
-.status-text .step, .status-text .meta, .status-text .about, .status-text .tail { font-size: 12px; }
-/* first in the line and floated: at the right under the model and Details, the words beside it and, on a narrow lane, under it; at least 8em of the line stays for the words, so the buttons never take a line of their own */
-.status-line > .row-side { float: right; max-width: calc(100% - 8em); min-width: min-content; margin-left: 12px; display: flex; flex-wrap: wrap; justify-content: flex-end; align-items: center; gap: 6px; }
-/* a narrow Work lane (four lanes on an iPad): the buttons stack at the right, so the words may break inside a time
-   ("active 2:51 / PM") rather than jump under them and leave a button beside nothing */
+.status-line > .status-text { display: block; overflow-wrap: break-word; }
+.status-text .step, .status-text .meta, .status-text .about, .status-text .tail, .status-text .jobstatus { font-size: 12px; }
+.status-text .sep { font-size: 12px; color: var(--dim); } /* one separator: the same dot, size and colour all along the line */
+/* wide: the buttons float at the right of the line's last line (under the model and Details), side by side */
+.status-text .end { white-space: nowrap; } /* the line's last word and its buttons: never apart */
+.status-text .row-side { color: var(--text); font-size: 12px; } /* the buttons keep their own look inside a dim or coloured line */
+.status-text .row-side .chip:not(:disabled) { color: var(--text); }
+.status-text .row-side { float: right; max-width: 60%; margin-left: 12px; display: flex; flex-wrap: wrap; justify-content: flex-end; align-items: center; gap: 6px; }
+/* a narrow Work lane (a phone, four lanes on an iPad; the review of to-do #1003): the words take the whole width and the
+   buttons follow them at the end of the line, with its last word (.end), so they never wrap onto a line alone */
 .panel-body:has(> .work-bar) > .rows { container: work-rows / inline-size; }
-@container work-rows (max-width: 340px) { .status-text .nb { white-space: normal; } }
+@container work-rows (max-width: 420px) {
+  .status-text .nb { white-space: normal; }
+  .status-text .row-side { float: none; display: inline; max-width: none; margin-left: 0; }
+  .status-text .row-side > * { display: inline-block; vertical-align: baseline; margin-left: 6px; }
+}
 .row-side > .row-refs { margin: 0; flex-wrap: wrap; justify-content: flex-end; gap: 6px; }
 .row-head > .row-side { display: flex; flex-wrap: wrap; gap: 6px; align-self: center; }
 .row-side .chip, .details-actions .chip { white-space: nowrap; }

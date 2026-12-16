@@ -602,7 +602,7 @@ async function touchRun(port, out) {
 // not opened is at most 3 lines (title, status, progress bar). Pictures of the Work lane alone. Exit 1 on a failure.
 export const ROW_CHECK = `JSON.stringify((() => {
   const vis = e => { const r = e.getBoundingClientRect(); return r.width > 0 && r.height > 0 && getComputedStyle(e).visibility !== "hidden"; };
-  const out = {alone: [], left: [], tall: []};
+  const out = {alone: [], left: [], tall: [], over: []};
   for (const row of [...document.querySelectorAll(".row.agent, .row.just-finished")].filter(vis)) {
     const id = row.getAttribute("data-testid") || "";
     const head = (row.querySelector(".row-head") || {getBoundingClientRect: () => ({bottom: row.getBoundingClientRect().top})}).getBoundingClientRect();
@@ -616,6 +616,7 @@ export const ROW_CHECK = `JSON.stringify((() => {
     for (const b of btns) {
       const r = b.getBoundingClientRect();
       if (!texts.concat(pbars).some(t => t.bottom > r.top + 2 && t.top < r.bottom - 2)) out.alone.push(id + " [" + b.textContent.trim() + "]");
+      if (r.right > rr.right - 1 || r.left < rr.left + 1) out.over.push(id + " [" + b.textContent.trim() + "] past the row's edge");
       if (rr.width >= 520 && row.matches(".agent") && (r.top < head.bottom - 2 || r.left < rr.left + rr.width / 2)) out.left.push(id + " [" + b.textContent.trim() + "] " + Math.round(r.left) + "-" + Math.round(r.right) + " of " + Math.round(rr.right));
     }
     if (!row.classList.contains("open") && /^(Working|Step|Running)/.test((row.querySelector("[data-testid^='ai.agents.line.']") || {}).textContent || "")) {
@@ -646,7 +647,7 @@ async function rowsRun(port, out) {
   const shot = async (name, finished) => {
     if (finished) { await b.evalJs(`document.querySelector("[data-testid='ai.agents.tab.finished']").click()`); await sleep(800); }
     const m = JSON.parse(await b.evalJs(ROW_CHECK));
-    say(m.alone.length === 0 && m.left.length === 0 && m.tall.length === 0, `${name}: no line of buttons alone, buttons in the right column, a running row at most 3 lines`, m);
+    say(m.alone.length === 0 && m.left.length === 0 && m.tall.length === 0 && m.over.length === 0, `${name}: no line of buttons alone, buttons in the right column, a running row at most 3 lines, none past the row's edge`, m);
     const clip = JSON.parse(await b.evalJs(`JSON.stringify((() => { const p = document.querySelector("[data-testid='ai.agents.panel']").closest(".pane, .lane, section") || document.querySelector("[data-testid='ai.agents.panel']"); const r = p.getBoundingClientRect(); return {x: Math.max(0, r.left), y: Math.max(0, r.top), width: Math.min(r.width, innerWidth), height: Math.min(r.height, innerHeight - Math.max(0, r.top))}; })())`));
     const f = path.join(out, name + ".png");
     fs.writeFileSync(f, Buffer.from((await b.send("Page.captureScreenshot", {format: "png", clip: {...clip, scale: 1}})).data, "base64"));

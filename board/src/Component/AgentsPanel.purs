@@ -35,6 +35,7 @@ import Component.View (button, domId, empty, picture, testId)
 import Data.Array (catMaybes, concatMap, elem, filter, length, mapWithIndex, null)
 import Data.Int (round)
 import Data.Maybe (Maybe(..), maybe)
+import Data.String as S
 import Data.String (Pattern(..), contains, drop, joinWith, lastIndexOf, take, toLower, trim)
 import Data.Array as A
 import Data.Tuple (Tuple(..))
@@ -340,11 +341,21 @@ render ws p =
   -- The line's last word and its buttons in one nowrap group (.end): on a narrow lane they wrap together, never leaving
   -- the buttons on a line alone (Chrome breaks before a button after any text not in the same nowrap box, a no-break
   -- space included). `end` is the buttons; none, the text as it is.
+  -- A short last word ("PM", "17m", "ago") takes the word before it along (.end2): a time or a length moves whole
+  -- (review of to-do #1003: "started 3:31 / PM Stop" read as a line of buttons); on a lane too narrow for both words and
+  -- the buttons (four lanes at Huge) only the last word does (CSS).
   endText end t
     | null end = [ HH.text t ]
     | otherwise = case lastIndexOf (Pattern " ") t of
-        Just i -> [ HH.text (take (i + 1) t), HH.span [ cls [ "end" ] ] ([ HH.text (drop (i + 1) t) ] <> end) ]
         Nothing -> [ HH.span [ cls [ "end" ] ] ([ HH.text t ] <> end) ]
+        Just i ->
+          let
+            lastW = drop (i + 1) t
+            endEl = HH.span [ cls [ "end" ] ] ([ HH.text lastW ] <> end)
+          in
+            case lastIndexOf (Pattern " ") (take i t) of
+              Just j | S.length lastW <= 3 -> [ HH.text (take (j + 1) t), HH.span [ cls [ "end2" ] ] [ HH.text (drop (j + 1) (take (i + 1) t)), endEl ] ]
+              _ -> [ HH.text (take (i + 1) t), endEl ]
   -- A row's body: its status line's parts (Nothing: it has none, and its buttons go in its head) and the blocks under it.
   -- An agent: sentence · step · started on one line (to-do #1003: a running row is title, status, progress bar), its
   -- story and #refs at the end. A Job or Workflow row is one line (its head) until opened, with who started it (to-do

@@ -124,7 +124,7 @@ spec = describe "Work panel tidy-ups (to-do #932)" do
       f = htmlFacts html
     -- one status line: the sentence, the step, when it started, its buttons with its last word (the walk lists a shared
     -- separator node once)
-    under "ai.agents.status.w1" `shouldEqual` [ "Working", " · ", "uploading build 41", " · ", "set 10:41 AM", " · ", "just now", "started 10:30 ", "AM", "Stop" ]
+    under "ai.agents.status.w1" `shouldEqual` [ "Working", " · ", "uploading build 41", " · ", "set 10:41 AM", " · ", "just now", "started ", "10:30 ", "AM", "Stop" ]
     under "ai.agents.buttons.w1" `shouldEqual` [ "Stop" ]
     under "ai.agents.buttons.p1" `shouldEqual` [ "Resume", "Stop" ]
     under "ai.agents.buttons.k1" `shouldEqual` [ "Stop", "Ask Claude" ]

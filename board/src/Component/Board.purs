@@ -116,7 +116,7 @@ import Halogen.HTML.Properties as HP
 import Halogen.Query.Event as HQE
 import Routing.Hash (getHash, setHash)
 import Utils.Build (buildStamp)
-import Utils.Dom (Box, boundingRect, touchKeyboard, capturePointer, copyText, focusById, scrollTopOf, inLaneMenu, onControl, pointerButton, pointerButtons, pointerX, pointerY, flashById, revealTab, scrollIntoViewById, setVar)
+import Utils.Dom (Box, boundingRect, touchKeyboard, userScrolling, watchUserScroll, capturePointer, copyText, focusById, scrollTopOf, inLaneMenu, onControl, pointerButton, pointerButtons, pointerX, pointerY, flashById, revealTab, scrollIntoViewById, setVar)
 import Utils.Keys (KeyAction(..), keyList, keyToAction)
 import Utils.Kept as Kept
 import Utils.Prefs as Prefs
@@ -1099,6 +1099,7 @@ handleAction = case _ of
       void $ H.subscribe (HQE.eventListener (EventType "nr-native") (Window.toEventTarget win) (Just <<< NativeEvent))
       liftEffect (Native.post helloMessage) -- to-do #352: the shell answers with its profiles and switches (a `shell` event)
     void $ H.subscribe (HQE.eventListener (EventType "resize") (Window.toEventTarget win) (const (Just Resized)))
+    liftEffect watchUserScroll -- to-do #1013: no follow-the-end while his finger or its fling moves a list
     liftEffect Pictures.guardDrops -- a file dropped off the chat pane never replaces the board
     applyWidths
     s <- H.get
@@ -1110,6 +1111,7 @@ handleAction = case _ of
         handleAction Tick
   Tick -> do
     clock
+    followCatchUp
     sw <- H.gets _.sendWaiting
     for_ sw \until -> do
       now <- H.gets _.now
@@ -1522,7 +1524,11 @@ handleAction = case _ of
       height <- liftEffect (Element.scrollHeight e)
       client <- liftEffect (Element.clientHeight e)
       let bottom = height - top - client < 40.0
-      H.modify_ \st -> st { atBottom = bottom, newPill = st.newPill && not bottom }
+      -- to-do #1013: a scroll event comes every frame of a drag or fling; the board is drawn again only when something
+      -- changed (a redraw per frame kept the page busy under his finger). A scroll ends a long press: he is scrolling.
+      st0 <- H.get
+      when (bottom /= st0.atBottom || (st0.newPill && bottom) || isJust st0.pressId) do
+        H.modify_ \st -> st { atBottom = bottom, newPill = st.newPill && not bottom, pressId = Nothing }
   OlderThread -> do
     s <- H.get
     for_ (oldestT s.rows) \t -> do
@@ -1643,7 +1649,9 @@ handleAction = case _ of
       when (st.pressN == n && st.pressId == Just id) do
         H.modify_ _ { reactOpen = Just id, pressId = Nothing }
         showBar id
-  PressEnd -> H.modify_ _ { pressId = Nothing }
+  PressEnd -> do -- every touchmove on a note comes here: no redraw unless a press was on
+    p <- H.gets _.pressId
+    when (isJust p) (H.modify_ _ { pressId = Nothing })
   UndoTick -> do
     s <- H.get
     for_ s.undo \u -> do
@@ -2440,7 +2448,7 @@ laidOut s0 = do
     drawCards true
   when (chatOn s1 /= chatOn s0) loadImages
   -- R4: Chat made shorter or narrower fires no scroll event; at the bottom it stays at the bottom
-  when (chatOn s1 && chatOn s0 && s1.atBottom) toBottom
+  when (chatOn s1 && chatOn s0 && s1.atBottom) followEnd
 
 -- | --w-<lane> on the panes row for every lane on screen but the last (which takes the rest), through the CSSOM.
 applyWidths :: forall o m. MonadAff m => H.HalogenM State Action () o m Unit
@@ -2489,6 +2497,25 @@ markSeen = do
   let t = max s.seenNoteT (newestNoteT s.rows)
   H.modify_ _ { seenNoteT = t }
   liftEffect (Prefs.set "seenNoteT" (show t))
+
+-- | To-do #1013: the chat follows its end (new notes, a status line, the lane resized) only at the bottom and only while
+-- | nobody is scrolling: a scroll to the end under his finger or during its fling made the list jump back, skip, or
+-- | refuse to leave the end. Skipped now, the 1 s tick catches up once he lets go (followCatchUp).
+followEnd :: forall o m. MonadAff m => H.HalogenM State Action () o m Unit
+followEnd = do
+  busy <- liftEffect userScrolling
+  unless busy toBottom
+
+-- | Every tick: at the bottom, nobody scrolling, and the log grew past its end meanwhile (a note while he touched, the
+-- | typing dots) = to the end.
+followCatchUp :: forall o m. MonadAff m => H.HalogenM State Action () o m Unit
+followCatchUp = do
+  s <- H.get
+  when (chatOn s && s.atBottom && s.threadLoaded && isNothing s.restoreFromBottom) do
+    busy <- liftEffect userScrolling
+    unless busy do
+      fb <- chatFromBottom
+      for_ fb \d -> when (d > 1.0) toBottom
 
 toBottom :: forall o m. MonadAff m => H.HalogenM State Action () o m Unit
 toBottom = do
@@ -2827,7 +2854,7 @@ applyThread j = for_ (decodeThread j) \th -> do
     when (chatOn st) markSeen
     case st.restoreFromBottom of
       Just fb | not st.threadLoaded -> restoreChat fb -- #132: back where he was before his Reload
-      _ -> when (st.atBottom || not st.threadLoaded) toBottom
+      _ -> if not st.threadLoaded then toBottom else when st.atBottom followEnd
 
 -- | to-do #766: what this device kept of this bridge is drawn before the first round (the header says "Updating…"
 -- | until that round is back); the round then asks only for what changed since.

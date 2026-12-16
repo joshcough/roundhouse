@@ -113,3 +113,23 @@ export const scrollTopOf = slug => () => {
 export const revealTab = id => () => {
   setTimeout(() => { const el = document.getElementById(id); if (el && el.scrollIntoView) el.scrollIntoView({block: "nearest", inline: "nearest"}); }, 60);
 };
+
+// To-do #1013 (Josh #1112): on the iPhone a poll's scroll to the end landed while his finger (or its fling) was moving the
+// chat: the list jumped back, skipped, or would not leave the end. Who is scrolling: a touch on the page, then every
+// scroll event while it lasts and for 300 ms after the last one (the fling decelerating); a wheel the same. A scroll the
+// board makes itself, with nobody touching, does not count.
+const userScroll = {touching: 0, until: 0, on: false};
+const nowMs = () => (typeof performance !== "undefined" && performance.now) ? performance.now() : Date.now();
+export const watchUserScroll = () => {
+  if (userScroll.on || typeof document === "undefined") return;
+  userScroll.on = true;
+  const settle = () => { userScroll.until = nowMs() + 300; };
+  const opt = {capture: true, passive: true};
+  document.addEventListener("touchstart", e => { userScroll.touching = e.touches ? e.touches.length : 1; settle(); }, opt);
+  const up = e => { userScroll.touching = e.touches ? e.touches.length : 0; settle(); };
+  document.addEventListener("touchend", up, opt);
+  document.addEventListener("touchcancel", up, opt);
+  document.addEventListener("wheel", settle, opt);
+  document.addEventListener("scroll", () => { if (userScroll.touching > 0 || nowMs() < userScroll.until) settle(); }, opt);
+};
+export const userScrolling = () => userScroll.touching > 0 || nowMs() < userScroll.until;

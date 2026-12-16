@@ -18,6 +18,8 @@ module Utils.Dom
   , inLaneMenu
   , copyText
   , growComposer
+  , watchUserScroll
+  , userScrolling
   ) where
 
 import Prelude
@@ -38,6 +40,10 @@ foreign import setVar :: Element -> String -> String -> Effect Unit
 foreign import pointerX :: Event -> Number
 foreign import capturePointer :: Event -> Effect Unit
 foreign import pageHidden :: Effect Boolean
+-- | To-do #1013: his finger on the page, or the fling after it (or a wheel) still moving a list. Installed once (Init).
+foreign import watchUserScroll :: Effect Unit
+-- | True while he touches the page or a scroll he started is still moving: no programmatic scroll may fight it.
+foreign import userScrolling :: Effect Boolean
 
 -- | An element's box on screen, in px.
 type Box = { left :: Number, top :: Number, width :: Number, height :: Number }

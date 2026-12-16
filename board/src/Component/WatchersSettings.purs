@@ -387,6 +387,8 @@ watchersBody page err open draft now = case page of
                   )
               ]
             <> (if p.editable && not e.on then [ hint ("Switch it on to use \"" <> runLabel <> "\".") ] else [])
+            -- story #197 review: what the button does, as on the watcher's sheet
+            <> (if p.editable && e.on && not running then [ hint ("\"" <> runLabel <> "\" checks once now, without waiting for the next check.") ] else [])
         )
 
   -- when it last checked and when it will again; a failing check's own words in full

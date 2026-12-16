@@ -259,7 +259,7 @@ a { color: var(--accent); }
 .watcher-sheet .tone-ok { color: var(--ok); } .watcher-sheet .tone-warn { color: var(--warn); } .watcher-sheet .tone-bad { color: var(--bad); }
 /* its passes as a table (msg #890): one folded row each (chip, when, took, one line, a mark), the newest open */
 .watcher-pass-table { border: 1px solid var(--grid); border-radius: 10px; overflow: hidden; font-size: 13px; }
-.watcher-pass-cols, .watcher-pass-row { display: grid; grid-template-columns: 84px 138px 44px minmax(0, 1fr) 14px; align-items: baseline; gap: 0 10px; padding: 0 10px; }
+.watcher-pass-cols, .watcher-pass-row { display: grid; grid-template-columns: calc(84px * var(--ts, 1)) calc(138px * var(--ts, 1)) calc(48px * var(--ts, 1)) minmax(0, 1fr) 14px; /* story #197 review: the columns grow with Settings > Text size (Huge overlapped When and Took) */ align-items: baseline; gap: 0 10px; padding: 0 10px; }
 .watcher-pass-cols { padding-top: 5px; padding-bottom: 5px; background: var(--panel2); border-bottom: 1px solid var(--grid); color: var(--dim); font-size: 11px; font-weight: 600; text-transform: uppercase; letter-spacing: .04em; }
 .watcher-pass { border-top: 1px solid var(--grid); overflow-wrap: anywhere; }
 .watcher-pass:first-child { border-top: 0; }

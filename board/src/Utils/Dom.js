@@ -3,15 +3,22 @@ export const scrollIntoViewById = id => () => {
   const el = document.getElementById(id);
   if (el && el.scrollIntoView) el.scrollIntoView({block: "nearest"});
 };
-export const keepAtEnd = id => () => {
-  const el = document.getElementById(id);
-  if (!el || el.dataset.keepAtEnd) return;
-  el.dataset.keepAtEnd = "1";
-  let stick = true;
-  const end = () => { el.scrollTop = el.scrollHeight; };
-  el.addEventListener("scroll", () => { stick = el.scrollHeight - el.scrollTop - el.clientHeight < 24; }, {passive: true});
-  if (typeof MutationObserver === "function") new MutationObserver(() => { if (stick) end(); }).observe(el, {childList: true, characterData: true, subtree: true});
-  end();
+export const keepAtEnd = sel => () => {
+  const install = el => {
+    if (el.dataset.keepAtEnd) return;
+    el.dataset.keepAtEnd = "1";
+    let stick = true;
+    const end = () => { el.scrollTop = el.scrollHeight; };
+    el.addEventListener("scroll", () => { stick = el.scrollHeight - el.scrollTop - el.clientHeight < 24; }, {passive: true});
+    if (typeof MutationObserver === "function") new MutationObserver(() => { if (stick) end(); }).observe(el, {childList: true, characterData: true, subtree: true});
+    end();
+  };
+  document.querySelectorAll(sel).forEach(install);
+  // a folded box (a kept run's <details>) has no height until it opens: it goes to its end when it does
+  if (!document.documentElement.dataset.keepAtEndToggle) {
+    document.documentElement.dataset.keepAtEndToggle = "1";
+    document.addEventListener("toggle", e => { const d = e.target; if (d && d.open && d.querySelectorAll) d.querySelectorAll(sel).forEach(el => { el.scrollTop = el.scrollHeight; }); }, true);
+  }
 };
 export const flashById = id => () => {
   const el = document.getElementById(id);

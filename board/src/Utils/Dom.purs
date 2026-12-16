@@ -30,8 +30,9 @@ import Web.DOM.Element (Element)
 import Web.Event.Event (Event)
 
 foreign import scrollIntoViewById :: String -> Effect Unit
--- | Story #197: a growing output box keeps its newest lines in view, unless he scrolled up in it to read (then it stays
--- | where he left it until he scrolls back to the end). Once per element; a call before it exists does nothing.
+-- | Story #197: each output box the selector finds keeps its newest lines in view, unless he scrolled up in it to read
+-- | (then it stays where he left it until he scrolls back to the end); one in a folded <details> goes to its end when
+-- | it opens. Once per element; elements drawn later are picked up by the next call.
 foreign import keepAtEnd :: String -> Effect Unit
 foreign import revealTab :: String -> Effect Unit
 

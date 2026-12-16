@@ -1954,7 +1954,7 @@ handleAction = case _ of
             Right (Just card) -> map (\w -> if w.id == card.watcher.id then card.watcher else w) st.watchers
             _ -> st.watchers
         }
-      liftEffect (keepAtEnd "watcher-live-output") -- story #197: the newest output lines stay in view
+      liftEffect (keepAtEnd ".watcher-output") -- story #197: the newest output lines stay in view (live and kept runs)
   AddonsLoad -> do
     r <- getJson "../v1/addons"
     now <- H.gets _.now

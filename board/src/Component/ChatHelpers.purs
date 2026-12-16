@@ -30,6 +30,11 @@ module Component.ChatHelpers
   , noteReaction
   , setReaction
   , keepReactions
+  , setStar
+  , keepStars
+  , isStarred
+  , starLine
+  , starWho
   , Reply
   , ReplyRows
   , replyOf
@@ -51,7 +56,7 @@ import Data.Show.Generic (genericShow)
 
 import Bridge.Types.Image (Image, shotImage)
 import Component.ShotHelpers (shotName, shotPaths, shotWords)
-import Bridge.Types.Thread (Quote, ThreadRow(..), rowKey, rowT)
+import Bridge.Types.Thread (Quote, Star, ThreadRow(..), rowKey, rowStarred, rowT, starKey)
 import Bridge.Types.Agent (Agent)
 import Bridge.Types.Change (Change)
 import Bridge.Types.Todo (Todo)
@@ -63,7 +68,7 @@ import Data.Array (elem, filter, find, foldl, fromFoldable, head, last, length, 
 import Data.Foldable (maximum)
 import Data.Map as M
 import Utils.DataFold (quoteText)
-import Data.Maybe (Maybe(..), fromMaybe, isJust)
+import Data.Maybe (Maybe(..), fromMaybe, isJust, maybe)
 import Data.String (Pattern(..), trim)
 import Data.String as S
 import Data.String.CodeUnits as CU
@@ -111,8 +116,8 @@ typing now rows = case last (filter (not <<< routineRow) rows) of
 
 data Item
   = Separator String
-  | Mine { key :: String, id :: Int, at :: String, full :: String, text :: String, shots :: Array Image, tick :: Maybe Tick, reaction :: Maybe String, fromBoard :: Boolean, replyTo :: Maybe Quote, origin :: Maybe String }
-  | Theirs { key :: String, id :: Int, at :: String, full :: String, from :: String, text :: String, reaction :: Maybe String, images :: Array Image, replyTo :: Maybe Quote }
+  | Mine { key :: String, id :: Int, at :: String, full :: String, text :: String, shots :: Array Image, tick :: Maybe Tick, reaction :: Maybe String, fromBoard :: Boolean, replyTo :: Maybe Quote, origin :: Maybe String, starred :: Boolean }
+  | Theirs { key :: String, id :: Int, at :: String, full :: String, from :: String, text :: String, reaction :: Maybe String, images :: Array Image, replyTo :: Maybe Quote, starred :: Boolean }
 
 derive instance Eq Item
 derive instance Generic Item _
@@ -135,8 +140,8 @@ items tz now rows = (foldl step { out: [], last: Nothing } (filter (not <<< rout
         Just l | t - l < 600000.0 && sameDay tz l t -> []
         _ -> [ Separator (dayText tz now t <> " " <> clock tz t) ]
       item = case r of
-        Msg m -> Mine { key: rowKey r, id: m.id, at: stamp tz now t, full: fullText tz t, text: shotWords (trim m.text), shots: msgShots m.text, tick: tickOf m, reaction: m.reaction, fromBoard: m.device == Just "board", replyTo: m.replyTo, origin: m.origin }
-        Note n -> Theirs { key: rowKey r, id: n.id, at: stamp tz now t, full: fullText tz t, from: n.from, text: n.text, reaction: n.reaction, images: n.images, replyTo: n.replyTo }
+        Msg m -> Mine { key: rowKey r, id: m.id, at: stamp tz now t, full: fullText tz t, text: shotWords (trim m.text), shots: msgShots m.text, tick: tickOf m, reaction: m.reaction, fromBoard: m.device == Just "board", replyTo: m.replyTo, origin: m.origin, starred: m.starred }
+        Note n -> Theirs { key: rowKey r, id: n.id, at: stamp tz now t, full: fullText tz t, from: n.from, text: n.text, reaction: n.reaction, images: n.images, replyTo: n.replyTo, starred: n.starred }
     in
       { out: acc.out <> sep <> [ item ], last: Just t }
 
@@ -359,3 +364,34 @@ sendPlan d
   | not d.listening && not d.refining = SendAtOnce
   | d.dictated == Just d.draft = HoldForWords
   | otherwise = CancelThenSend
+
+-- | Story #212: his star on a row ("msg:<id>" or "note:<id>"), drawn at once; every other row is untouched.
+setStar :: String -> Boolean -> Array ThreadRow -> Array ThreadRow
+setStar key on = map \r -> if starKey r /= key then r else case r of
+  Msg m -> Msg m { starred = on }
+  Note n -> Note n { starred = on }
+
+isStarred :: String -> Array ThreadRow -> Boolean
+isStarred key rows = maybe false rowStarred (find (\r -> starKey r == key) rows)
+
+-- | A thread poll's rows with the shown star kept on the rows whose star is still on its way (no flicker), as keepReactions.
+keepStars :: Array String -> Array ThreadRow -> Array ThreadRow -> Array ThreadRow
+keepStars [] _ fresh = fresh
+keepStars inFlight shown fresh = map keep fresh
+  where
+  keep r = if elem (starKey r) inFlight then (if isStarred (starKey r) shown then setOne true r else setOne false r) else r
+  setOne on = case _ of
+    Msg m -> Msg m { starred = on }
+    Note n -> Note n { starred = on }
+
+-- | Who a starred message is from, as the Starred list names it: "You" (his) or "Claude" (a note; a worker's own name when the
+-- | note says one).
+starWho :: Star -> String
+starWho st
+  | st.kind == "msg" = "You"
+  | st.from == "" || st.from == "terminal" || st.from == "claude" = "Claude"
+  | otherwise = st.from
+
+-- | A starred message's line in the list: who, and its time (today: the clock; else the day too), as the chat's own stamp.
+starLine :: Number -> Number -> Star -> { who :: String, at :: String, full :: String }
+starLine tz now st = { who: starWho st, at: stamp tz now st.t, full: fullText tz st.t }

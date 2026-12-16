@@ -22,10 +22,10 @@ read :: Marks
 read = delivered { readAt = Just 1200.0 }
 
 msg :: Marks -> Maybe String -> ThreadRow
-msg m reaction = Msg { id: 7, t: 1000.0, text: "is it signed?", device: Just "board", receivedAt: m.receivedAt, deliveredAt: m.deliveredAt, readAt: m.readAt, reaction, replyTo: Nothing, origin: Nothing }
+msg m reaction = Msg { id: 7, t: 1000.0, text: "is it signed?", device: Just "board", receivedAt: m.receivedAt, deliveredAt: m.deliveredAt, readAt: m.readAt, reaction, replyTo: Nothing, origin: Nothing, starred: false }
 
 note :: Boolean -> ThreadRow
-note routine = Note { id: 3, t: 1300.0, from: "terminal", text: if routine then "Claude has #7 now." else "Yes, signed.", routine, reaction: Nothing, images: [], replyTo: Nothing }
+note routine = Note { id: 3, t: 1300.0, from: "terminal", text: if routine then "Claude has #7 now." else "Yes, signed.", routine, reaction: Nothing, images: [], replyTo: Nothing, starred: false }
 
 spec :: Spec Unit
 spec = describe "ticks and typing (#2011)" do

@@ -28,10 +28,10 @@ import Utils.Keys (KeyAction(..), keyToAction)
 import Utils.Time (ago, span, stamp)
 
 msg :: Int -> Number -> String -> ThreadRow
-msg id t text = Msg { id, t, text, device: Nothing, receivedAt: Just t, deliveredAt: Nothing, readAt: Nothing, reaction: Nothing, replyTo: Nothing, origin: Nothing }
+msg id t text = Msg { id, t, text, device: Nothing, receivedAt: Just t, deliveredAt: Nothing, readAt: Nothing, reaction: Nothing, replyTo: Nothing, origin: Nothing, starred: false }
 
 note :: Int -> Number -> String -> Boolean -> ThreadRow
-note id t text routine = Note { id, t, from: "terminal", text, routine, reaction: Nothing, images: [], replyTo: Nothing }
+note id t text routine = Note { id, t, from: "terminal", text, routine, reaction: Nothing, images: [], replyTo: Nothing, starred: false }
 
 poll0 :: { visible :: Boolean, failures :: Int, lastRound :: Number, agentsAllAt :: Number, todosLast :: Int, changesHint :: Maybe Int, changesSeen :: Maybe Int, changesAt :: Number, graphOn :: Boolean, graphLast :: Maybe Int }
 poll0 = { visible: true, failures: 0, lastRound: 0.0, agentsAllAt: 100000.0, todosLast: 5, changesHint: Just 1, changesSeen: Just 1, changesAt: 100000.0, graphOn: false, graphLast: Nothing }
@@ -101,7 +101,7 @@ spec = do
     it "counts only new real notes" do
       unseen 1500.0 [ note 1 1000.0 "x" false, note 2 2000.0 "y" true, note 3 3000.0 "z" false ] `shouldEqual` 1
     it "merges pages once per row, the newest copy winning" do
-      let read = Msg { id: 1, t: 0.0, text: "a", device: Nothing, receivedAt: Just 0.0, deliveredAt: Just 1.0, readAt: Just 2.0, reaction: Nothing, replyTo: Nothing, origin: Nothing }
+      let read = Msg { id: 1, t: 0.0, text: "a", device: Nothing, receivedAt: Just 0.0, deliveredAt: Just 1.0, readAt: Just 2.0, reaction: Nothing, replyTo: Nothing, origin: Nothing, starred: false }
       mergeRows [ msg 1 0.0 "a", note 1 5.0 "n" false ] [ read ] `shouldEqual` [ read, note 1 5.0 "n" false ]
   describe "polling (plan D5)" do
     it "nothing while hidden, nothing before 3 s" do

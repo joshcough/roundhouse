@@ -151,6 +151,11 @@ data Action
   -- | #2002: his tapbacks on a note: the bar opens on the ⋯ (or a long press), a tap sets or takes off one
   | ReactMenu Int
   | React Int String
+  -- | Story #212: star or unstar one message ("msg:<id>" his, "note:<id>" Claude's; true stars it); the Chat lane's Chat |
+  -- | Starred switch; a row of the Starred list opens its message in the chat
+  | StarMsg String Boolean
+  | ChatStarred Boolean
+  | StarJump String
   | PressStart Int
   | PressEnd
   -- | #2006: "Fix it" on a change row: ask in the row, cancel, or send the one chat message

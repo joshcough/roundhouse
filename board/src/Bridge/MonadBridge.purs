@@ -23,6 +23,7 @@ module Bridge.MonadBridge
   , answerCard
   , decideCard
   , reactNote
+  , starMessage
   , compactSession
   , reportWrong
   , stopOrphan
@@ -167,6 +168,11 @@ resumeAgent id = postJson ("../v1/agents/" <> id <> "/wrong") (fromObject (O.fro
 -- | call; the bridge reads only these two fields and keeps it to the board's own conversation.
 reactNote :: forall m. MonadBridge m => Int -> String -> m (Either ApiError Json)
 reactNote note emoji = postJson "../v1/inbox/react" (fromObject (O.fromFoldable [ Tuple "note" (fromNumber (toNumber note)), Tuple "emoji" (fromString emoji) ]))
+
+-- | POST /v1/board/star {kind, id, on} (story #212): his star on a message of the board's thread, "msg" (his) or "note"
+-- | (Claude's); on false takes it off. Kept on the bridge, so every board and app shows it.
+starMessage :: forall m. MonadBridge m => String -> Int -> Boolean -> m (Either ApiError Json)
+starMessage kind id on = postJson "../v1/board/star" (fromObject (O.fromFoldable [ Tuple "kind" (fromString kind), Tuple "id" (fromNumber (toNumber id)), Tuple "on" (fromBoolean on) ]))
 
 -- | Compact (to-do #516): POST /v1/session/compact {} types /compact into the main Claude's tmux pane when it is idle.
 -- | The Mac's keyed board only; a 409 says why not.

@@ -30,7 +30,7 @@ rows :: Array Todo -> ReplyRows
 rows todos = { todos, agents: [], changes: [], one: "MR" }
 
 note :: Int -> Boolean -> String -> ThreadRow
-note id routine text = Note { id, t: 1000.0, from: "terminal", text, routine, reaction: Nothing, images: [], replyTo: Nothing }
+note id routine text = Note { id, t: 1000.0, from: "terminal", text, routine, reaction: Nothing, images: [], replyTo: Nothing, starred: false }
 
 spec :: Spec Unit
 spec = describe "reply (#2013)" do

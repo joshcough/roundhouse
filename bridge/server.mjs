@@ -393,6 +393,7 @@ import {workCheckApply, workCheckLine} from "./workcheck.mjs";
 import {glabSignin, glabRun, pathWithBrew, gitlabHostOf, GLAB_DIRS} from "./glab.mjs";
 import {tabsLoad, tabsSave, tabsChange, TABS_BODY_MAX} from "./tabs.mjs";
 import {dismissedLoad, dismissedAdd, dismissedChange, DISMISSED_BODY_MAX} from "./dismissed.mjs";
+import {starsLoad, starChange, starSet, starKeys, starsView, STARS_BODY_MAX} from "./stars.mjs";
 import {CODE_HOSTS, codeHostLoad, codeHostSave, codeHostCheck, codeHostView, codeHostLabel, CODE_HOST_BODY_MAX} from "./codehost.mjs";
 import {changesMigrateFind, codeHostPreview, watcherReady, watchersHostSwitch, codeHostStopped, watcherOnHost, offHostText, watchersLoad, watchersSave, watcherBeat, watcherBeatText, WATCHERS_BODY_MAX, watchersViewAll, watchersConfigLoad, watchersConfigPatch, watcherSettingsView, watcherScheduler, WATCHER_TABLE, WATCHERS_CONFIG_BODY_MAX, WATCHER_HISTORY_FILE, watcherHistoryAdd, watcherHistoryLoad, watcherSummaryCheck, watcherAbout, WATCHER_ID} from "./watchers.mjs";
 import {aiText, replyWho, withErrorCode, shownText, APP_TAG_RE, noticesOf, noticeClock} from "./served.mjs";
@@ -4160,6 +4161,17 @@ function appBoardGate(req, res) {
 // The board's narrowing applies to the keyed board and the app's board alike, at the sites the plan lists; the app is
 // the server's choice for the keyed board (profile.boardApp) and x-nr-app's for the app's board.
 const boardish = req => !!(req.board || req.appBoard);
+// story #212: the message a star names, as the thread shows it (bridge/board.mjs boardThread: his acked rows that are not
+// a hand-off, and the notes), in app `app` only; null when it is not there. → {t, from, text}
+function starTarget(kind, id, app) {
+  if (kind === "msg") {
+    const m = terminalAll().msgs.find(x => x && x.id === id && !x.fwd && appIdOf(x.app) === app && (x.acked || (x.kind === "reaction" && x.react && x.react.agent)));
+    if (!m) return null;
+    return {t: m.t, from: "you", text: m.acked ? shownText(m.text, m.device) : "\u2753 What is going on with this " + (m.react.work === "job" ? "job" : "agent") + "? (" + String(m.text || m.react.agent) + ")"}; // a ❓ on a Work row is drawn as his message too
+  }
+  const n = inboxAll().notes.find(x => x && x.id === id && appIdOf(x.app) === app);
+  return n ? {t: n.t, from: String(n.from || "terminal"), text: String(n.text || "")} : null;
+}
 const boardAppFor = req => req.appBoard ? req.appBoardApp : BOARD_APP;
 // Who is acting (bridge/actor.mjs): "person" only for the keyed board or a paired app's own key, "claude" for a local
 // program with neither, else "unknown". Every "his own tap" site asks allows(rule, actor(req)); x-nr-app alone is never him.
@@ -4539,6 +4551,22 @@ const server = http.createServer(async (req, res) => {
     let b; try { b = JSON.parse(await readBodyCapped(req, DISMISSED_BODY_MAX) || "{}"); } catch (err) { return json(res, err.code === 413 ? 413 : 400, {error: {message: err.code === 413 ? "too large" : "bad JSON"}}); }
     let list; try { list = dismissedAdd(STATE_DIR, dismissedChange(b)); } catch (err) { return json(res, err.code || 500, {error: {message: err.message}}); }
     return json(res, 200, {dismissedFinished: list});
+  }
+  if (url.pathname === "/v1/board/star" && req.method === "POST") { // story #212: star or unstar one message of the board's thread {kind: msg|note, id, on}: his own tap only; kept in <state>/board-stars.json
+    if (!allows("star", actor(req))) { console.log(`star refused (403): not his tap (${actor(req)})`); return personRefused(res, "starring a message is the user's own tap on the board or in a paired app, never the CLI"); }
+    if (!/^application\/json\s*(;|$)/i.test(String(req.headers["content-type"] || "").trim())) return json(res, 415, {error: {message: "send application/json"}});
+    let b; try { b = JSON.parse(await readBodyCapped(req, STARS_BODY_MAX) || "{}"); } catch (err) { return json(res, err.code === 413 ? 413 : 400, {error: {message: err.code === 413 ? "too large" : "bad JSON"}}); }
+    let ch; try { ch = starChange(b); } catch (err) { return json(res, err.code || 400, {error: {message: err.message}}); }
+    const app = boardAppFor(req), msg = starTarget(ch.kind, ch.id, app);
+    if (ch.on && !msg) return json(res, 404, {error: {message: `${ch.kind === "msg" ? "message" : "note"} #${ch.id} is not in this conversation`}});
+    try { starSet(STATE_DIR, ch, msg ? {...msg, app} : null); } catch (err) { return json(res, 500, {error: {message: err.message}}); }
+    console.log(`star: ${ch.on ? "on" : "off"} ${ch.kind} #${ch.id} [${app}]`);
+    return json(res, 200, {ok: true, kind: ch.kind, id: ch.id, on: ch.on});
+  }
+  if (url.pathname === "/v1/board/stars" && req.method === "GET") { // story #212: the Starred list for the board's thread, newest message first; its own page only (like the thread)
+    if (!boardish(req)) return json(res, 403, {error: {message: "the starred list is read only by the board's own page"}});
+    const app = boardAppFor(req);
+    return json(res, 200, {app, stars: starsView(starsLoad(STATE_DIR), app, (kind, id) => starTarget(kind, id, app))});
   }
   if (url.pathname === "/v1/watchers") { // Watchers (bridge/watchers.mjs): GET from the boards; POST (a beat) only from a process on this Mac
     if (req.method === "GET") {
@@ -5321,7 +5349,7 @@ const server = http.createServer(async (req, res) => {
   if (url.pathname === "/v1/board/thread") { // the web board's view of its conversation (bridge/board.mjs boardThread); its own page only, in both modes. Reads two files, writes nothing
     if (!boardish(req)) return json(res, 403, {error: {message: "the conversation is read only by the board's own page"}});
     const before = +(url.searchParams.get("before") || 0) || 0;
-    const r = boardThread(terminalAll(), inboxAll(), boardAppFor(req), {before, limit: url.searchParams.get("limit")});
+    const r = boardThread(terminalAll(), inboxAll(), boardAppFor(req), {before, limit: url.searchParams.get("limit"), stars: starKeys(starsLoad(STATE_DIR), boardAppFor(req))});
     const build = boardBuild(); // #2019: the board build served now; the page compares it with its own (a reload bar)
     if (!before && url.searchParams.has("cur")) { // to-do #766 (bridge/delta.mjs): an unchanged answer still names the build (the reload bar)
       const a = boardDeltas.answer("thread", boardAppFor(req), url.searchParams.get("cur"), () => ({app: boardAppFor(req), ...r, build}));

@@ -42,6 +42,7 @@ import Test.ReviewTodosSpec as ReviewTodos
 import Test.TodoQuestionsSpec as TodoQuestions
 import Test.ShouldFixSpec as ShouldFix
 import Test.ReactionsSpec as Reactions
+import Test.StarsSpec as Stars
 import Test.LanesSpec as Lanes
 import Test.DockSpec as Dock
 import Test.LanesFixSpec as LanesFix
@@ -107,6 +108,7 @@ main = runSpecAndExitProcess [ consoleReporter ] do
   WorkCounts.spec
   FinishedSearch.spec
   Reactions.spec
+  Stars.spec
   Lanes.spec
   Dock.spec
   LanesFix.spec

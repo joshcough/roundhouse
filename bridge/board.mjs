@@ -133,6 +133,7 @@ export const fillKey = (html, key) => html.replace('<meta name="board-key" conte
 export const BOARD_ROUTES = new Set([
   "GET /v1/agents", "GET /v1/todos", "GET /v1/todos/graph", "GET /v1/changes", "GET /v1/jira", "GET /v1/stories", "GET /v1/status", "GET /v1/board/thread", "GET /v1/board/notices",
   "POST /v1/terminal", "POST /v1/inbox/react", "POST /v1/shot", "POST /v1/todos/seen", "GET /v1/bridge/settings", "GET /v1/watchers", "GET /v1/addons", "GET /v1/tokens",
+  "POST /v1/board/tabs", // to-do #1007: Hide this tab / Show (Settings > Hidden tabs), his own tap (actor rule "tabs")
 ]);
 // Batch 2 (plan steps 13-15): the routes with an id in the path. Still method + the WHOLE pathname: each pattern is
 // anchored at both ends and its id part is the route's own id syntax (a to-do number, an ask id, an image id), so no
@@ -180,6 +181,7 @@ export const APP_BOARD_HEADER = "x-nr-board", APP_BOARD_VALUE = "app";
 export const APP_BOARD_ROUTES = new Set([
   "GET /v1/agents", "GET /v1/todos", "GET /v1/todos/graph", "GET /v1/changes", "GET /v1/jira", "GET /v1/stories", "GET /v1/status", "GET /v1/board/thread",
   "POST /v1/terminal", "POST /v1/inbox/react", "POST /v1/shot", "POST /v1/todos/seen", "GET /v1/bridge/settings", "GET /v1/watchers", "GET /v1/addons", "GET /v1/tokens",
+  "POST /v1/board/tabs", // to-do #1007: Hide this tab / Show (Settings > Hidden tabs), his own tap (actor rule "tabs")
 ]);
 // What the board's page fetches that the app's board never may, by path, each with why (to-do #321, the seed of #305's
 // parity test): tests/relay-parity.test.mjs reads every "../v1/..." the board's source fetches and holds each one to

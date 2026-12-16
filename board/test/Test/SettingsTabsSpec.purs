@@ -37,6 +37,7 @@ spec = describe "Settings: tabs (to-do #761)" do
   it "every section has its tab: Text size and dictation on General, profiles and devices on Connection, the bridge on Advanced" do
     map (\s -> { id: s.id, tab: sectionTab s.id }) (sections (app General)) `shouldEqual`
       [ { id: "display", tab: General }
+      , { id: "tabs", tab: General }
       , { id: "connection", tab: Connection }
       , { id: "notifications", tab: Notifications }
       , { id: "phone", tab: Connection }
@@ -63,12 +64,12 @@ spec = describe "Settings: tabs (to-do #761)" do
     elem "class=settings-tabbar" (facts (app General)) `shouldEqual` true
 
   it "only the open tab's sections are drawn, and exactly one tab is marked open" do
-    sectionsDrawn (facts (browser General)) `shouldEqual` [ "testid=board.settings.display" ]
+    sectionsDrawn (facts (browser General)) `shouldEqual` [ "testid=board.settings.display", "testid=board.settings.tabs" ]
     sectionsDrawn (facts (browser Connection)) `shouldEqual` [ "testid=board.settings.connection", "testid=board.settings.phone" ]
     sectionsDrawn (facts (browser Watchers)) `shouldEqual` [ "testid=board.settings.watchers" ]
     sectionsDrawn (facts (browser Addons)) `shouldEqual` [ "testid=board.settings.addons" ]
     sectionsDrawn (facts (browser Advanced)) `shouldEqual` [ "testid=board.settings.bridge" ]
-    sectionsDrawn (facts (app General)) `shouldEqual` [ "testid=board.settings.display", "testid=board.settings.dictation" ]
+    sectionsDrawn (facts (app General)) `shouldEqual` [ "testid=board.settings.display", "testid=board.settings.tabs", "testid=board.settings.dictation" ]
     sectionsDrawn (facts (app Notifications)) `shouldEqual` [ "testid=board.settings.notifications" ]
     for_ all \t -> do
       let f = facts (app t)
@@ -85,7 +86,7 @@ spec = describe "Settings: tabs (to-do #761)" do
     let f = facts (app General)
     elem "testid=board.dictationCard" f `shouldEqual` true
     length (filter (_ == "class=settings-card") f) `shouldEqual` 1
-    length (filter (_ == "class=settings-card-title") f) `shouldEqual` 2
+    length (filter (_ == "class=settings-card-title") f) `shouldEqual` 3 -- Text size, Hidden tabs (to-do #1007), Dictation
     elem "text=Dictation" f `shouldEqual` true
     elem "testid=board.prefToggle.dictationWhere.mac" f `shouldEqual` true
     -- the section draws no h3 of its own: its only "Dictation" is the card's title
@@ -95,7 +96,7 @@ spec = describe "Settings: tabs (to-do #761)" do
   it "a kept tab this device does not draw (Notifications, in a browser) opens the first tab instead" do
     current (map _.id (sections (browser Notifications))) Notifications `shouldEqual` General
     current (map _.id (sections (app Notifications))) Notifications `shouldEqual` Notifications
-    sectionsDrawn (facts (browser Notifications)) `shouldEqual` [ "testid=board.settings.display" ]
+    sectionsDrawn (facts (browser Notifications)) `shouldEqual` [ "testid=board.settings.display", "testid=board.settings.tabs" ]
 
   it "the gear's dot is repeated on its tab: a refused pairing on Connection, a refused bridge setting on Advanced" do
     let refusedPair = (browser General) { phoneError = Just "the relay did not answer" }

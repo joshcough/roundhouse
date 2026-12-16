@@ -25,7 +25,7 @@ import Test.Spec.Assertions (fail, shouldEqual)
 import Utils.Json (parse)
 
 view :: Boolean -> Maybe TokensPage -> SettingsView
-view native tokens = { phone: Nothing, phoneQr: Nothing, phoneError: Nothing, open: true, bridge: Nothing, bridgeError: Nothing, bridgeUrl: Nothing, restarting: false, native, now: 1765850400000.0, shell: browserShell, profileForm: Nothing, removing: Nothing, watchers: Nothing, watchersError: Nothing, codeHost: Nothing, codeHostError: Nothing, codeHostNote: Nothing, codeHostAsk: Nothing, gitlabHost: gitlabHostIdle, watcher: Nothing, storyRepoDraft: { text: "", error: Nothing }, tokens, tokensError: Nothing, addons: Nothing, addonsError: Nothing, addonLog: Nothing, addonRemoving: Nothing, tab: Tokens, liveRoad: "" }
+view native tokens = { phone: Nothing, phoneQr: Nothing, phoneError: Nothing, open: true, bridge: Nothing, bridgeError: Nothing, bridgeUrl: Nothing, restarting: false, native, now: 1765850400000.0, shell: browserShell, profileForm: Nothing, removing: Nothing, watchers: Nothing, watchersError: Nothing, codeHost: Nothing, codeHostError: Nothing, codeHostNote: Nothing, codeHostAsk: Nothing, gitlabHost: gitlabHostIdle, watcher: Nothing, storyRepoDraft: { text: "", error: Nothing }, tokens, tokensError: Nothing, addons: Nothing, addonsError: Nothing, addonLog: Nothing, addonRemoving: Nothing, tab: Tokens, liveRoad: "", hiddenTabs: [], tabsError: Nothing, shownTabs: [] }
 
 page :: Aff (Maybe TokensPage)
 page = liftEffect (readTextFile UTF8 "test/fixtures/tokens.json") <#> \t -> parse t >>= decodeTokensPage

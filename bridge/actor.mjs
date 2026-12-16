@@ -38,6 +38,7 @@ export const RULES = Object.freeze({
   "reply-answers": ["person"],     // POST /v1/terminal with replyTo: his reply that picks an option answers that question row (to-do #683)
   "notices": ["person"],           // GET /v1/board/notices: only his board or his app takes (and acks) notices
   "agent-stop": ["person"],        // POST /v1/agents/:id/wrong {stop: true} on an agent row (story #151): only his tap asks the main session to stop one
+  "tabs": ["person"],              // POST /v1/board/tabs (to-do #1007): hiding or showing a lane's tab on every board of this bridge
   "agent-resume": ["person"],      // POST /v1/agents/:id/wrong {resume: true} on a paused agent row (to-do #925): only his tap asks the main session to resume one
 });
 export function allows(rule, actor) {

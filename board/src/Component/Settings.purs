@@ -62,6 +62,7 @@ import Component.ConnectionSettings (ProfileForm, connectionBody)
 import CSS.Class (cls, clsIf)
 import Component.Action (Action(..))
 import Component.SettingsTab (Tab(..))
+import Component.Lanes (Lane, laneSlug)
 import Component.SettingsTab as Tab
 import Component.View (testId)
 import Data.Array (concatMap, elem, filter, find, length, null, (..))
@@ -117,6 +118,9 @@ type SettingsView =
   , addonRemoving :: Maybe String
   , tab :: Tab -- the tab that is open (to-do #761)
   , liveRoad :: String -- the road the live profile is on now (the app's `road` event): direct | relay | demo | ""
+  , hiddenTabs :: Array { lane :: Lane, name :: String } -- to-do #1007: the tabs hidden on this bridge (a lane's ⋯ "Hide this tab")
+  , tabsError :: Maybe String -- why the last Hide or Show was refused
+  , shownTabs :: Array { lane :: Lane, name :: String } -- the tabs on the lane bar now (Hide a tab, here too: a phone draws no ⋯)
   }
 
 -- | One section of the sheet: its id (data-testid "board.settings.<id>"), title and body.
@@ -162,7 +166,7 @@ tabAttention v = case _ of
 -- | To-do #761: Display (Text size) leads, and each section is drawn on its tab (SettingsTab.sectionTab).
 sections :: forall w. SettingsView -> Array (Section w)
 sections v =
-  [ displaySection v ]
+  [ displaySection v, tabsSection v ]
     <> (if isJust v.codeHost || isJust v.codeHostError then [ codeHostSection v ] else [])
     <> [ connectionSection v ]
     <> (if v.shell.app && (length notifPrefs > 0 || length pushes > 0) then [ notificationsSection v ] else [])
@@ -298,6 +302,43 @@ sheet v =
 -- | Display (General's first section): Text size, in a card.
 displaySection :: forall w. SettingsView -> Section w
 displaySection v = { id: "display", title: "", body: [ textSizeRow (fromMaybe Default v.shell.textSize) ] }
+
+-- | To-do #1007: Hidden tabs (General, under Text size): each tab hidden from a lane's ⋯ with Show, which puts it back
+-- | on the lane bar and on screen. Set for the whole bridge, on every device.
+tabsSection :: forall w. SettingsView -> Section w
+tabsSection v =
+  { id: "tabs"
+  , title: ""
+  , body:
+      [ HH.div [ cls [ "settings-card", "settings-hiddentabs" ], testId "board.hiddenTabs" ]
+          ( [ HH.h4 [ cls [ "settings-card-title" ] ] [ HH.text "Hidden tabs" ] ]
+              <>
+                ( if null v.hiddenTabs then [ HH.p [ cls [ "settings-fact" ], testId "board.hiddenTabsNone" ] [ HH.text "None. Hide a tab you never use below, or with Hide this tab in its ⋯ menu." ] ]
+                  else map row v.hiddenTabs
+                )
+              <> hideRow
+              <> [ HH.p [ cls [ "dim", "settings-note" ] ] [ HH.text "Hidden on every device that uses this bridge." ] ]
+              <> maybe [] (\e -> [ HH.p [ cls [ "settings-warn" ], testId "board.hiddenTabsError", HP.attr (HH.AttrName "role") "alert" ] [ HH.text ("Not changed: " <> e) ] ]) v.tabsError
+          )
+      ]
+  }
+  where
+  -- to-do #1007, UI review: a phone draws no ⋯ on its lane, so the tabs on the bar can be hidden here too; the last stays
+  last = length v.shownTabs <= 1
+  hideRow =
+    if null v.shownTabs then []
+    else
+      [ HH.div [ cls [ "settings-device", "settings-hidetabs" ], HP.attr (HH.AttrName "role") "group", HP.attr (HH.AttrName "aria-label") "Hide a tab", testId "board.hideTabs" ]
+          ( [ HH.span [ cls [ "settings-device-name" ] ] [ HH.text "Hide a tab:" ] ]
+              <> map (\t -> HH.button [ cls [ "chip" ], HP.type_ HP.ButtonButton, HE.onClick \_ -> HideTab t.lane, HP.disabled last, testId ("board.hideTabHere." <> laneSlug t.lane), HP.attr (HH.AttrName "aria-label") ("Hide the " <> t.name <> " tab") ] [ HH.text t.name ]) v.shownTabs
+              <> (if last then [ HH.span [ cls [ "dim" ] ] [ HH.text "The last tab stays." ] ] else [])
+          )
+      ]
+  row t =
+    HH.div [ cls [ "settings-device" ], testId ("board.hiddenTab." <> laneSlug t.lane) ]
+      [ HH.span [ cls [ "settings-device-name" ] ] [ HH.text t.name ]
+      , HH.button [ cls [ "chip" ], HP.type_ HP.ButtonButton, HE.onClick \_ -> ShowTab t.lane, testId ("board.showTab." <> laneSlug t.lane), HP.attr (HH.AttrName "aria-label") ("Show the " <> t.name <> " tab") ] [ HH.text "Show" ]
+      ]
 
 -- | Text size (to-do #760, msg #899), the first thing on General (the first tab): one connected control of five
 -- | steps, each an "A" of its own size, so it never wraps and stays one row at any size (to-do #838); the chosen step is

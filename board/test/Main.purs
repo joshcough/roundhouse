@@ -8,6 +8,7 @@ import Test.WrongSpec as Wrong
 import Test.StopSpec as Stop
 import Test.AskSpec as Ask
 import Test.ResumeSpec as Resume
+import Test.HideTabsSpec as HideTabs
 import Test.WorkTidySpec as WorkTidy
 import Test.PhoneSpec as Phone
 import Test.BridgeSettingsSpec as BridgeSettings
@@ -139,3 +140,4 @@ main = runSpecAndExitProcess [ consoleReporter ] do
   TokensSpec.spec
   Native.spec
   NativeChat.spec
+  HideTabs.spec

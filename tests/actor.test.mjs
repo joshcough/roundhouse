@@ -23,7 +23,7 @@ const LOGIN = "user@example.test", IPAD = "100.64.0.20", MAC = "100.64.0.10";
 const WANT = {
   "question-tick": ["person"], "row-seen": ["person"], "rows-seen": ["person"], "question-decide": ["claude"],
   "tap-no-turn": ["person"], "tick-by-him": ["person"], "reply-answers": ["person"], "notices": ["person"],
-  "agent-stop": ["person"], "agent-resume": ["person"],
+  "agent-stop": ["person"], "agent-resume": ["person"], "tabs": ["person"],
 };
 
 test("actorOf: person only with the board's key or a paired app's key; a local program is claude; anything else unknown", () => {
@@ -150,6 +150,7 @@ test("the table, on a real bridge: each endpoint × the board, a paired app, the
     "notices": async c => ok((await c.send("GET", "/v1/board/notices")).status),
     "agent-stop": async c => { const id = "stop" + (++b.n); await b.req("POST", "/v1/agents", b.local(), {id, event: "start"}); const r = await c.send("POST", `/v1/agents/${id}/wrong`, {stop: true}); const row = (await b.req("GET", "/v1/agents", b.local())).json.agents.find(x => x.id === id); return ok(r.status) && row.pending === "stop"; }, // story #151: Stop on an agent row asks the main session, his tap only
     "agent-resume": async c => { const id = "resume" + (++b.n); await b.req("POST", "/v1/agents", b.local(), {id, event: "start"}); await b.req("POST", "/v1/agents", b.local(), {id, event: "upsert", state: "paused"}); const r = await c.send("POST", `/v1/agents/${id}/wrong`, {resume: true}); const row = (await b.req("GET", "/v1/agents", b.local())).json.agents.find(x => x.id === id); return ok(r.status) && row.pending === "resume"; }, // to-do #925: Resume on a paused agent row asks the main session, his tap only
+    "tabs": async c => { const want = ++b.n % 2 ? ["jira"] : ["plan"]; const r = await c.send("POST", "/v1/board/tabs", {hidden: want}); const got = (await b.req("GET", "/v1/watchers", b.local())).json.host.hiddenTabs; return ok(r.status) && JSON.stringify(got) === JSON.stringify(want); }, // to-do #1007: Hide this tab, his tap only
   };
   for (const [rule, run] of Object.entries(endpoints)) for (const [name, c] of Object.entries(callers)) {
     const want = allows(rule, c.actor);

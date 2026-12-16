@@ -36,6 +36,7 @@ import Bridge.Types.CodeHost (decodeCodeHost, restoredOf, turnedOnOf)
 import Component.WatchersSettings (GitlabHostField, codeHostNoteText, gitlabCheckResult, gitlabHostIdle)
 import Component.WatcherCard as WatcherCard
 import Component.WatchersHelpers (watchersDue)
+import Component.WatchersHelpers (pageBehind, passRunning) -- to-do #1011
 import Bridge.Types.Addon (AddonsPage, decodeAddonsPage)
 import Bridge.Types.Tokens (TokensPage, decodeTokensPage)
 import Component.AddonsHelpers (addonsDue)
@@ -48,6 +49,9 @@ import Component.PlanPanel as PlanPanel
 import Bridge.Types.Status (Hold, QuestionCard, Status, decodeStatus)
 import Bridge.MonadBridge (compactSession) -- to-do #516
 import Bridge.MonadBridge (gitlabHostPost) -- to-do #1069
+import Bridge.MonadBridge (tabsPost) -- to-do #1007
+import Data.Argonaut.Core (toArray, toString) as J1007
+import Data.Array (mapMaybe) as A1007
 import Bridge.MonadBridge (staleTodo) -- "Still want these?"; its own line, so other branches that edit the long import merge
 import Bridge.Types.Phone (decodeQr)
 import Bridge.Types.BridgeSettings (BridgeSettings, decodeBridgeSettings)
@@ -59,7 +63,7 @@ import Component.Action (Action(..))
 import Component.AgentsHelpers (WorkView, addHidden, finishedRows, hiddenRows, isHidden, kept, kindOf, merge, migrateWatchersFold, parseHidden, parseJobFolds, parseKinds, removeHidden, showHidden, showJobFolds, showKinds, toggleJobsFold, toggleKind, workRows)
 import Component.AgentsPanel as AgentsPanel
 import Component.BoardHelpers (ChatKey(..), Pane(..), Poll(..), Problem(..), View, ViewIn, boardView, changeWords, chatKey, grip, gripDrag, lanePane, nextPolls, paneLane, paneName, paneSlug, parsePane, parseRoute, pastSlop, problemNotice, startProblem, tabAfterHide, tokenProblem)
-import Component.Lanes (Dir(..), Lane(..), Layout, capacity, graphLanes, graphOn, hide, keyStep, laneName, laneSlug, move, resetWidth, setGraph, showLane)
+import Component.Lanes (Dir(..), Lane(..), Layout, canHideTab, hideTab, showTab, tabsOffOf, capacity, graphLanes, graphOn, hide, keyStep, laneName, laneSlug, move, resetWidth, setGraph, showLane)
 import Component.Lanes as Lanes
 import Component.Dock (Dock, Edge(..), Target(..), dividers, edgeName, edgeSlug, evenAt, preview, rects)
 import Component.Dock as Dock
@@ -317,6 +321,7 @@ type State =
   , watcherPage :: Maybe WatchersPage -- Settings > Watchers (to-do #483): GET /v1/watchers?settings=1, read when the sheet opens
   , watcherError :: Maybe String
   , codeHostError :: Maybe String
+  , tabsError :: Maybe String -- to-do #1007: why Hide this tab or Show was refused (Settings > General > Hidden tabs says it)
   , codeHostNote :: Maybe String -- what the last change did ("Now GitLab. Turned on: ...")
   , gitlabHost :: GitlabHostField -- to-do #1069, #998, #1000: the GitLab host field, Save and check and what it found
   , codeHostAsk :: Maybe String -- the host tapped and not yet confirmed (UI review: the change is asked about first)
@@ -501,6 +506,7 @@ initialState i =
   , watcherPage: Nothing
   , watcherError: Nothing
   , codeHostError: Nothing
+  , tabsError: Nothing
   , codeHostNote: Nothing
   , gitlabHost: gitlabHostIdle
   , codeHostAsk: Nothing
@@ -609,7 +615,7 @@ header s =
 
 -- | The header's gear and the Settings sheet (Component.Settings): what they draw from the state.
 settingsView :: State -> Settings.SettingsView
-settingsView s = { phone: s.status >>= _.phone, phoneQr: s.phoneQr, phoneError: s.phoneError, open: s.settingsOpen, bridge: s.bridge, bridgeError: s.bridgeError, bridgeUrl: s.bridgeUrl, restarting: isJust s.bridgeRestarting, native: s.native, now: s.now, shell: s.shell, profileForm: s.profileForm, removing: s.removing, watchers: s.watcherPage, watchersError: s.watcherError, codeHost: s.watcherPage >>= _.codeHost, codeHostError: s.codeHostError, codeHostNote: s.codeHostNote, codeHostAsk: s.codeHostAsk, gitlabHost: s.gitlabHost, watcher: s.watcherOpen, storyRepoDraft: { text: s.storyRepoDraft, error: s.storyRepoError }, addons: s.addonsPage, addonsError: s.addonsError, tokens: s.tokensPage, tokensError: s.tokensError, addonLog: s.addonLog, addonRemoving: s.addonRemoving, tab: s.settingsTab, liveRoad: maybe "" _.road s.road }
+settingsView s = { phone: s.status >>= _.phone, phoneQr: s.phoneQr, phoneError: s.phoneError, open: s.settingsOpen, bridge: s.bridge, bridgeError: s.bridgeError, bridgeUrl: s.bridgeUrl, restarting: isJust s.bridgeRestarting, native: s.native, now: s.now, shell: s.shell, profileForm: s.profileForm, removing: s.removing, watchers: s.watcherPage, watchersError: s.watcherError, codeHost: s.watcherPage >>= _.codeHost, codeHostError: s.codeHostError, codeHostNote: s.codeHostNote, codeHostAsk: s.codeHostAsk, gitlabHost: s.gitlabHost, watcher: s.watcherOpen, storyRepoDraft: { text: s.storyRepoDraft, error: s.storyRepoError }, addons: s.addonsPage, addonsError: s.addonsError, tokens: s.tokensPage, tokensError: s.tokensError, addonLog: s.addonLog, addonRemoving: s.addonRemoving, tab: s.settingsTab, liveRoad: maybe "" _.road s.road, hiddenTabs: map (\l -> { lane: l, name: laneTitle s l }) (tabsOff s), tabsError: s.tabsError, shownTabs: map (\l -> { lane: l, name: laneTitle s l }) (lanesHere s) }
 
 -- | The lane bar: one chip per lane, always all four in the same place (on = on screen). A chip SHOWS its lane
 -- | (un-hidden, and it takes the last place when not all fit). When every shown lane fits, a chip whose lane is on
@@ -694,7 +700,7 @@ panesView s =
               -- #985: List | Graph, ⋯ and × as one group: with no room beside the title they go under it together
               , HH.div [ cls [ "lane-ctrls" ] ]
                   ( modeSwitch l
-                  <> [ HH.button [ cls [ "lane-btn", clsIf (s.laneMenu == Just l) "on" ], HP.type_ HP.ButtonButton, HE.onClick \_ -> LaneMenu l, HP.id (domIdLaneMenu l), testId ("board.lane." <> laneSlug l <> ".menu"), HP.title ("Move " <> laneTitle s l <> " or give it its default width"), HP.attr (HH.AttrName "aria-expanded") (if s.laneMenu == Just l then "true" else "false") ] [ HH.text "⋯" ] ]
+                  <> [ HH.button [ cls [ "lane-btn", clsIf (s.laneMenu == Just l) "on" ], HP.type_ HP.ButtonButton, HE.onClick \_ -> LaneMenu l, HP.id (domIdLaneMenu l), testId ("board.lane." <> laneSlug l <> ".menu"), HP.title ("Move " <> laneTitle s l <> ", give it its default width, or hide its tab"), HP.attr (HH.AttrName "aria-expanded") (if s.laneMenu == Just l then "true" else "false") ] [ HH.text "⋯" ] ]
                   <> (if shown > 1 && s.cap > 1 then [ HH.button [ cls [ "lane-btn", "lane-x" ], HP.type_ HP.ButtonButton, HE.onClick \_ -> HideLane l, testId ("board.lane." <> laneSlug l <> ".hide"), HP.title ("Hide " <> laneTitle s l <> " (its chip brings it back)") ] [ HH.text "×" ] ] else [])
                   )
               ]
@@ -708,6 +714,7 @@ panesView s =
                       , HH.button [ cls [ "chip" ], HP.type_ HP.ButtonButton, HE.onClick \_ -> ResetWidth l, testId ("board.lane." <> laneSlug l <> ".reset") ] [ HH.text "Default width" ]
                       ]
                         <> systemChip l
+                        <> [ hideTabChip l ]
                     )
                 ]
               else []
@@ -762,6 +769,17 @@ panesView s =
             <> [ HH.button [ cls [ "chip" ], HP.type_ HP.ButtonButton, HE.onClick \_ -> EvenSizes l, testId ("board.lane." <> laneSlug l <> ".even") ] [ HH.text "Even sizes" ] ]
             <> (if s.auto && M.member (bucket s.width) s.autos then [ HH.button [ cls [ "chip" ], HP.type_ HP.ButtonButton, HE.onClick \_ -> AutoArrange, testId "board.autoArrange", HP.title "Back to the automatic arrangement for this window width (your wide layout is kept either way)" ] [ HH.text "Auto arrange" ] ] else [])
             <> systemChip l
+            <> [ hideTabChip l ]
+        )
+  -- to-do #1007: off the lane bar on every device of this bridge (Settings > General > Hidden tabs brings it back);
+  -- the last tab on the bar cannot go: shown disabled, saying why (style guide: shown, never hidden)
+  hideTabChip l =
+    let
+      ok = canHideTab (lanesHere s) l
+    in
+      HH.span [ cls [ "lane-hidetab" ] ]
+        ( [ HH.button [ cls [ "chip" ], HP.type_ HP.ButtonButton, HE.onClick \_ -> HideTab l, HP.disabled (not ok), testId ("board.lane." <> laneSlug l <> ".hideTab"), HP.title (if ok then "Take " <> laneTitle s l <> " off the tab bar on every device (Settings > General > Hidden tabs brings it back)" else "The last tab stays") ] [ HH.text "Hide this tab" ] ]
+            <> (if ok then [] else [ HH.span [ cls [ "dim" ], testId ("board.lane." <> laneSlug l <> ".lastTab") ] [ HH.text "The last tab stays." ] ])
         )
   -- the Work lane's ⋯: system jobs (the Roundhouse's own plumbing) hidden unless this is on (per device)
   systemChip l =
@@ -867,7 +885,11 @@ dockModeFor :: Maybe Boolean -> Number -> Boolean
 dockModeFor prev w = if prev == Just true then w >= 680.0 else w >= 700.0
 
 viewIn :: State -> ViewIn
-viewIn s = { layout: if planOk s then s.layout else s.layout { order = filter (_ /= LPlan) s.layout.order }, cap: s.cap, width: s.width } -- to-do #974: no Plan where the host cannot fill it
+viewIn s = { layout: s.layout { order = filter (\x -> elem x here) s.layout.order, hidden = Lanes.canonLanes (s.layout.hidden <> tabsOff s) }, cap: s.cap, width: s.width }
+  where
+  -- to-do #974: no Plan where the host cannot fill it; to-do #1007: no tab he hid (counted hidden too, so a tab or a
+  -- route on it goes to the first lane on screen)
+  here = lanesHere s
 
 -- | A grip's drag in what is drawn: only the widths change (the layout drawn may leave out a saved Jira lane).
 dragWidths :: State -> Lane -> Number -> Layout -> Layout
@@ -1177,6 +1199,15 @@ handleAction = case _ of
     H.modify_ \st -> let dm = dockModeFor (Just st.dockMode) (toNumber w) in st { width = toNumber w, dockMode = dm, cap = if dm then 5 else 1 }
     laidOut s0
   HideLane l -> hideLane l
+  HideTab l -> do
+    s <- H.get
+    when (canHideTab (lanesHere s) l) (setTabsOff (hideTab (lanesHere s) l (tabsOff s)))
+  ShowTab l -> do
+    s <- H.get
+    setTabsOff (showTab l (tabsOff s))
+    -- back on the bar and on screen, as its chip would bring it
+    ok <- H.gets \st -> not (elem l (tabsOff st))
+    when ok (setLayout true (showLane l))
   LaneGraph l on -> laneGraph l on
   GraphWide w -> do
     H.modify_ _ { graphWide = w }
@@ -1803,11 +1834,21 @@ handleAction = case _ of
     H.modify_ \st -> st { watcherError = either (Just <<< errorText) (const Nothing) r, watcherCard = map (\c -> if c.id == id then c { error = either (Just <<< errorText) (const Nothing) r } else c) st.watcherCard }
     handleAction WatchersLoad
     handleAction WatcherCardLoad
-    -- a pass takes seconds: the card reads again while it runs, until it ended (or 30 s)
-    for_ [ 2000.0, 4000.0, 8000.0, 16000.0 ] \ms -> do
-      liftAff (delay (Milliseconds ms))
-      c <- H.gets _.watcherCard
-      when (maybe false (\x -> x.id == id) c) (handleAction WatcherCardLoad)
+    -- to-do #1011: a pass takes seconds: the watcher's page (Settings > Watchers) and its card read again while it
+    -- runs, until the bridge says it ended, so "Checking now" gives way to the result without reopening the row (at
+    -- most 2 minutes here; a longer pass is caught by the minute's poll, which reads a page that is behind again)
+    let
+      follow n = when (n < 60) do
+        liftAff (delay (Milliseconds (if n < 4 then 1000.0 else 2000.0)))
+        st <- H.gets identity
+        let
+          pageOpen = st.settingsOpen && isJust st.watcherPage
+          cardOpen = maybe false (\x -> x.id == id) st.watcherCard
+        when pageOpen (handleAction WatchersLoad)
+        when cardOpen (handleAction WatcherCardLoad)
+        still <- H.gets \st' -> passRunning id st'.watchers
+        when ((pageOpen || cardOpen) && still) (follow (n + 1))
+    when (isRight r) (follow 0)
   WatcherOpen id -> do
     H.modify_ _ { watcherCard = Just { id, card: Nothing, error: Nothing } }
     handleAction WatcherCardLoad
@@ -2788,6 +2829,9 @@ roundOnce s0 polls = do
       r <- getJson "../v1/watchers"
       H.modify_ \st -> st { watchersAt = Just st.now, watchers = either (const st.watchers) decodeWatchers r }
       applyHost (either (const Nothing) decodeBridgeHost r)
+      -- to-do #1011: an open Settings > Watchers read before a pass ended reads again, so it shows the result
+      behind <- H.gets \st -> st.settingsOpen && maybe false (\p -> pageBehind p.watchers st.watchers) st.watcherPage
+      when behind (handleAction WatchersLoad)
       for_ r \j -> liftEffect (Kept.keep "watchers" j)
       open <- H.gets _.watcherCard
       when (isJust open) (handleAction WatcherCardLoad) -- to-do #710: an open card reads again with the line
@@ -2894,11 +2938,36 @@ planOk s = maybe true _.plan s.bridgeHost
 
 -- | The lanes this bridge has (JiraHelpers.availableLanes, less Plan where the host cannot fill it).
 lanesHere :: State -> Array Lane
-lanesHere s = availableLanes (planOk s) s.jira
+lanesHere s = filter (\x -> not (elem x (tabsOff s))) (availableLanes (planOk s) s.jira)
+
+-- | To-do #1007: the tabs he hid on this bridge (served with the code host on GET /v1/watchers).
+tabsOff :: State -> Array Lane
+tabsOff s = maybe [] (tabsOffOf <<< _.hiddenTabs) s.bridgeHost
+
+-- | To-do #1007: "Hide this tab" (a lane's ⋯) or Show (Settings > General > Hidden tabs): the whole list to the bridge,
+-- | then drawn from its answer; the last tab on the bar is never hidden (the menu offers it disabled; the bridge refuses too).
+setTabsOff :: forall o m. MonadAff m => MonadBridge m => Array Lane -> H.HalogenM State Action () o m Unit
+setTabsOff off = do
+  r <- tabsPost (map laneSlug off)
+  case r of
+    Right j -> do
+      H.modify_ _ { tabsError = Nothing, laneMenu = Nothing }
+      s <- H.get
+      for_ s.bridgeHost \h -> applyHost (Just h { hiddenTabs = maybe (map laneSlug off) identity (toObject j >>= O.lookup "hiddenTabs" >>= J1007.toArray <#> A1007.mapMaybe J1007.toString) })
+    Left e -> H.modify_ _ { tabsError = Just (errorText e) }
 
 -- | The bridge's code host arrived (GET /v1/watchers): where it cannot fill the Plan lane, a Plan tab picked goes to To do.
-applyHost :: forall o m. MonadAff m => Maybe BridgeHost -> H.HalogenM State Action () o m Unit
+applyHost :: forall o m. MonadAff m => MonadBridge m => Maybe BridgeHost -> H.HalogenM State Action () o m Unit
 applyHost h = for_ h \x -> do
+  s0 <- H.get
   H.modify_ _ { bridgeHost = Just x }
   s <- H.get
   when (not x.plan && s.tab == Plan) (H.modify_ _ { tab = Todos })
+  -- to-do #1007: a tab hidden here or on another device: off the bar and the screen; the tab it held goes to the first lane on screen
+  when (tabsOff s /= tabsOff s0) do
+    laidOut s0
+    s1 <- H.get
+    let t = tabAfterHide (viewIn s1) s1.tab
+    when (t /= s1.tab) do
+      H.modify_ _ { tab = t, cursor = Nothing }
+      liftEffect (setHash ("/" <> paneSlug t))

@@ -699,6 +699,27 @@ final class ConnectTests: XCTestCase {
         await s.answerConsent(true)?.value
         XCTAssertEqual(t.requests.count, 1)
     }
+
+    /// All three steps show with no company picked, as on the web: step 2 names "the company" until one is picked.
+    func testStepTwoBeforeAndAfterACompanyIsPicked() {
+        let m = ConnectAIModel()
+        m.provider = nil
+        XCTAssertEqual(m.stepTwo, "2. Get a key at the company and copy it")
+        m.provider = AIProvider.byId("anthropic")
+        XCTAssertEqual(m.stepTwo, "2. Get a key at Anthropic and copy it")
+    }
+
+    /// The result symbol: a word and a symbol, the symbol tinted ok on a pass and bad on a failure, as the web does.
+    func testResultSymbolsAreTinted() {
+        XCTAssertEqual(ConnectResult.works.symbol, "checkmark.circle.fill")
+        XCTAssertEqual(ConnectResult.failed.symbol, "exclamationmark.triangle.fill")
+        XCTAssertEqual(ConnectResult.testing.symbol, "hourglass")
+        XCTAssertEqual(Night.tint(for: .works), Night.ok)
+        XCTAssertEqual(Night.tint(for: .removed), Night.ok)
+        XCTAssertEqual(Night.tint(for: .failed), Night.bad)
+        XCTAssertEqual(Night.tint(for: .testing), Night.text)
+        XCTAssertNotEqual(Night.ok, Night.bad)
+    }
 }
 
 final class RelayCount: @unchecked Sendable {

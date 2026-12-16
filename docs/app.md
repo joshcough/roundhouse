@@ -106,7 +106,7 @@ company straight from the device. Roundhouse's own app does not offer it; it is 
   `anthropic-version` for Anthropic, Bearer for the rest; no `x-nr-*`, no app key), and sends only its model list and
   the chat; every other route answers 404 on the device. Anthropic speaks Messages (`AnthropicWire`), the others
   chat-completions. A company turn writes no resume marker; a failed one says what happened and puts the question back.
-- First message to a company: an in-panel Send / Cancel card, once per company (`AIConsentCard`).
+- First message to a company: an in-panel Send / Cancel card, once per company (`AIConsentCard`). Its buttons stay pinned inside the safe area; only the words scroll.
 - No key, no address, no on-device model that can answer: the empty chat shows "No AI is connected yet." beside a
   "Connect your AI…" button; a send then leaves one note, "Not sent. No AI is connected yet.", the words go back to the
   box, and nothing is sent.

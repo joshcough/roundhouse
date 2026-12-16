@@ -97,6 +97,7 @@ struct AIWindowContent: View {
 
     private var web: Bool { style == .web }
     @Environment(\.bridgeChatTheme) private var theme
+    @Environment(\.dynamicTypeSize) private var typeSize
     #if os(iOS)
     @Environment(\.horizontalSizeClass) private var sizeClass
     private var wideWindow: Bool { sizeClass != .compact }
@@ -611,6 +612,8 @@ struct AIWindowContent: View {
                 clearButton
             }
             .padding(.horizontal, 14).padding(.vertical, 2)
+            .padding(.bottom, 4)
+            .overlay(alignment: .bottom) { rule }   // the row takes its own space: the chat starts under this line, never under Clear
         } else if let line = model.sessionLine {
             Text(line).font(.footnote).foregroundStyle(.secondary)
                 .padding(.horizontal, 14).padding(.vertical, 4)
@@ -712,6 +715,7 @@ struct AIWindowContent: View {
         ScrollViewReader { proxy in
             ScrollView {
                 VStack(alignment: .leading, spacing: 8) {
+                    Color.clear.frame(height: 0).id(ChatAnchor.topId)
                     let msgs = visibleMessages
                     if msgs.isEmpty || (tab == .terminal && model.earlierDeskShown && model.terminal.messages.isEmpty), let g = model.host.greeting(tab) {
                         if web {
@@ -771,7 +775,7 @@ struct AIWindowContent: View {
             }
             .coordinateSpace(name: "chatLog")
             .accessibilityIdentifier(BridgeChatID.transcript)
-            .defaultScrollAnchor(web && visibleMessages.isEmpty ? .top : .bottom)   // .web: the greeting card sits at the top of an empty chat
+            .defaultScrollAnchor(ChatAnchor.top(empty: visibleMessages.isEmpty) ? .top : .bottom)   // an empty chat opens at its top: the greeting is read from its first line at any text size
             .background(GeometryReader { g in
                 Color.clear.onAppear { logHeight = g.size.height }.onChange(of: g.size.height) { logHeight = g.size.height }
             })
@@ -792,7 +796,7 @@ struct AIWindowContent: View {
                 guard p == .active else { return }
                 follow.reset()
                 for d in ChatFollowResume.passes {
-                    DispatchQueue.main.asyncAfter(deadline: .now() + d) { if follow.shouldFollow() { proxy.scrollTo("end", anchor: .bottom) } }
+                    DispatchQueue.main.asyncAfter(deadline: .now() + d) { if follow.shouldFollow() { scrollToEnd(proxy) } }
                 }
             }
             .onChange(of: jumpToEnd) { _, _ in toEnd(proxy, animated: true) }
@@ -810,8 +814,14 @@ struct AIWindowContent: View {
 
     /// Now, and again on the next runloop turn: the row that triggered it may not be laid out yet.
     private func toEnd(_ proxy: ScrollViewProxy, animated: Bool = false) {
-        if animated { withAnimation { proxy.scrollTo("end", anchor: .bottom) } } else { proxy.scrollTo("end", anchor: .bottom) }
-        DispatchQueue.main.async { if follow.shouldFollow() { proxy.scrollTo("end", anchor: .bottom) } }
+        if animated { withAnimation { scrollToEnd(proxy) } } else { scrollToEnd(proxy) }
+        DispatchQueue.main.async { if follow.shouldFollow() { scrollToEnd(proxy) } }
+    }
+
+    /// The end of the log, or its top while it is empty (ChatAnchor): the greeting is never scrolled under the rows above.
+    private func scrollToEnd(_ proxy: ScrollViewProxy) {
+        let empty = visibleMessages.isEmpty
+        proxy.scrollTo(ChatAnchor.target(empty: empty), anchor: ChatAnchor.edge(empty: empty))
     }
 
     /// Everything that can grow the log: one change signal for "follow the end".
@@ -1237,6 +1247,7 @@ struct AIWindowContent: View {
                         .accessibilityIdentifier(BridgeChatID.send)
                 }
             }
+            .dynamicTypeSize(...ComposerSize.buttonCap)   // capped: at accessibility sizes Paste and Send ran off the panel
         }
         .padding(10)
     }
@@ -1313,6 +1324,7 @@ struct AIWindowContent: View {
                     .accessibilityIdentifier(BridgeChatID.send)
                 }
             }
+            .dynamicTypeSize(...ComposerSize.buttonCap)
         }
         .padding(10)
     }
@@ -1333,7 +1345,7 @@ struct AIWindowContent: View {
                 ScrollView { field.lineLimit(1...).frame(maxWidth: .infinity, minHeight: boxHeight - 16, alignment: .topLeading) }
                     .frame(height: boxHeight)
             } else {
-                field.lineLimit(ComposerSize.minLines...ComposerSize.maxLines)
+                field.lineLimit(ComposerSize.minLines(typeSize)...ComposerSize.maxLines)
             }
         }
         .padding(8)

@@ -14,6 +14,15 @@ public enum ConnectResult: String, Sendable, Equatable {
     case failed
     /// "Key removed from this device."
     case removed
+
+    /// The line's symbol: an hourglass while testing, a warning on a failure, a check otherwise.
+    public var symbol: String {
+        switch self {
+        case .testing: return "hourglass"
+        case .failed: return "exclamationmark.triangle.fill"
+        default: return "checkmark.circle.fill"
+        }
+    }
 }
 
 /// The states a snapshot or a screenshot puts the sheet in (`ConnectAIModel.preview`), with no storage and no network.
@@ -96,6 +105,9 @@ public final class ConnectAIModel {
     /// The saved key belongs to the company picked now.
     public var hasSavedKey: Bool { provider != nil && saved == provider }
 
+    /// Step 2's heading: always shown, as on the web; it names the company once one is picked (its buttons show only then).
+    public var stepTwo: String { "2. Get a key at \(provider?.name ?? "the company") and copy it" }
+
     /// Test and save: asks the company for its models with the pasted key (or the saved one), picks one, and only then saves
     /// the key and uses it. One line either way; a refused key is never saved.
     public func test() async {
@@ -162,7 +174,19 @@ enum Night {
     static let accentText = hex(0x7D95F0)
     /// The Destructive button's fill ("bad-fill"): white text on it is 5.2:1.
     static let badFill = hex(0xC23B48)
+    /// Status colours for symbols (the words carry the meaning): ok for a pass, bad for a failure.
+    static let ok = hex(0x5BC48A)
+    static let bad = hex(0xE0606A)
     static let radius: CGFloat = 10
+
+    /// The result symbol's tint, as the web does: ok for a pass, bad for a failure, text while testing.
+    static func tint(for r: ConnectResult) -> Color {
+        switch r {
+        case .works, .removed: return ok
+        case .failed: return bad
+        case .testing, .none: return text
+        }
+    }
 }
 
 /// The style guide's three buttons: one shape (radius-md, 8 / 14 padding, 44pt), Primary accent, Secondary panel2 with a grid
@@ -333,39 +357,39 @@ public struct ConnectAIView: View {
                 .accessibilityAddTraits(picked ? .isSelected : [])
             }
         }
+        step(model.stepTwo)
         if let p = model.provider {
-            step("2. Get a key at \(p.name) and copy it")
             ViewThatFits(in: .horizontal) {
                 HStack(spacing: 10) { keyLinks(p) }
                 VStack(alignment: .leading, spacing: 10) { keyLinks(p) }
             }
-            step("3. Paste it here and test it")
-            SecureField("", text: $model.key, prompt: Text("Paste the key").foregroundStyle(Night.dim))
-                .textFieldStyle(.plain)
-                .font(.body)
-                .foregroundStyle(Night.text)
-                .padding(.horizontal, 12)
-                .frame(minHeight: 44)
-                .background(Night.panel2, in: RoundedRectangle(cornerRadius: Night.radius))
-                .overlay(RoundedRectangle(cornerRadius: Night.radius).stroke(Night.grid, lineWidth: 1))
-                #if os(iOS)
-                .textInputAutocapitalization(.never)
-                .textContentType(.password)
-                #endif
-                .autocorrectionDisabled()
-                .accessibilityIdentifier(BridgeChatID.connectKey)
-            Button { Task { await model.test() } } label: { Text("Test and save") }
-                .buttonStyle(NightButton(kind: .primary))   // the sheet's one Primary
-                .disabled(model.testing)
-                .accessibilityIdentifier(BridgeChatID.connectTest)
-            if model.result != .none { resultLine.id(Self.resultId) }   // right under Test and save; the page scrolls to it
-            Text("If the key works, it is saved on this device and the chat uses it.")
-                .font(.footnote).foregroundStyle(Night.dim).fixedSize(horizontal: false, vertical: true)
+        }
+        step("3. Paste it here and test it")
+        SecureField("", text: $model.key, prompt: Text("Paste the key").foregroundStyle(Night.dim))
+            .textFieldStyle(.plain)
+            .font(.body)
+            .foregroundStyle(Night.text)
+            .padding(.horizontal, 12)
+            .frame(minHeight: 44)
+            .background(Night.panel2, in: RoundedRectangle(cornerRadius: Night.radius))
+            .overlay(RoundedRectangle(cornerRadius: Night.radius).stroke(Night.grid, lineWidth: 1))
+            #if os(iOS)
+            .textInputAutocapitalization(.never)
+            .textContentType(.password)
+            #endif
+            .autocorrectionDisabled()
+            .accessibilityIdentifier(BridgeChatID.connectKey)
+        Button { Task { await model.test() } } label: { Text("Test and save") }
+            .buttonStyle(NightButton(kind: .primary))   // the sheet's one Primary
+            .disabled(model.testing)
+            .accessibilityIdentifier(BridgeChatID.connectTest)
+        if model.result != .none { resultLine.id(Self.resultId) }   // right under Test and save; the page scrolls to it
+        Text("If the key works, it is saved on this device and the chat uses it.")
+            .font(.footnote).foregroundStyle(Night.dim).fixedSize(horizontal: false, vertical: true)
+        if let p = model.provider {
             Text(AIConnect.keyNote(p))
                 .font(.footnote).foregroundStyle(Night.dim).fixedSize(horizontal: false, vertical: true)
                 .accessibilityIdentifier(BridgeChatID.connectNote)
-        } else if model.result == .removed {
-            resultLine
         }
     }
 
@@ -415,7 +439,7 @@ public struct ConnectAIView: View {
         Label {
             Text(model.status).fixedSize(horizontal: false, vertical: true)
         } icon: {
-            Image(systemName: model.result == .testing ? "hourglass" : model.result == .failed ? "exclamationmark.triangle.fill" : "checkmark.circle.fill")
+            Image(systemName: model.result.symbol).foregroundStyle(Night.tint(for: model.result))
         }
         .font(.body)
         .foregroundStyle(Night.text)
@@ -426,8 +450,8 @@ public struct ConnectAIView: View {
 }
 
 /// The once-per-company question before the first message to a company: an in-panel card, never a system dialog. Secondary
-/// Cancel first, then Primary Send; it scrolls rather than cut words, and at accessibility sizes or a narrow width the
-/// buttons stack full width, one per line.
+/// Cancel first, then Primary Send, pinned to the card's bottom inside the safe area; when the words do not fit only they
+/// scroll. At accessibility sizes or a narrow width the buttons stack full width, one per line.
 public struct AIConsentCard: View {
     let session: ChatSession
     @Environment(\.dynamicTypeSize) private var typeSize
@@ -436,11 +460,15 @@ public struct AIConsentCard: View {
         if let a = session.consentAsk {
             let w = AIConnect.consentWords(a.provider)
             ZStack {
-                Color.black.opacity(0.45).ignoresSafeArea()
-                ViewThatFits(in: .vertical) {
-                    card(w)
-                    ScrollView { card(w) }
+                Color.black.opacity(0.45).ignoresSafeArea()   // only the backdrop leaves the safe area
+                VStack(alignment: .leading, spacing: 14) {
+                    ViewThatFits(in: .vertical) {
+                        words(w)
+                        ScrollView { words(w) }
+                    }
+                    buttons.layoutPriority(1)   // never squeezed: the words give way
                 }
+                .padding(18)
                 .frame(maxWidth: 520)
                 .background(Night.panel, in: RoundedRectangle(cornerRadius: 12))
                 .overlay(RoundedRectangle(cornerRadius: 12).stroke(Night.grid, lineWidth: 1))
@@ -451,19 +479,22 @@ public struct AIConsentCard: View {
         }
     }
 
-    private func card(_ w: (title: String, body: String)) -> some View {
+    private func words(_ w: (title: String, body: String)) -> some View {
         VStack(alignment: .leading, spacing: 14) {
             Text(w.title).font(.title3.weight(.semibold)).foregroundStyle(Night.text).fixedSize(horizontal: false, vertical: true)
             Text(w.body).font(.body).foregroundStyle(Night.text).fixedSize(horizontal: false, vertical: true)
-            if typeSize.isAccessibilitySize { VStack(spacing: 10) { answers } }
-            else {
-                ViewThatFits(in: .horizontal) {
-                    HStack(spacing: 10) { answers }
-                    VStack(spacing: 10) { answers }
-                }
+        }
+        .frame(maxWidth: .infinity, alignment: .leading)
+    }
+
+    @ViewBuilder private var buttons: some View {
+        if typeSize.isAccessibilitySize { VStack(spacing: 10) { answers } }
+        else {
+            ViewThatFits(in: .horizontal) {
+                HStack(spacing: 10) { answers }
+                VStack(spacing: 10) { answers }
             }
         }
-        .padding(18)
     }
 
     @ViewBuilder private var answers: some View {

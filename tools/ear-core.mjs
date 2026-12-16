@@ -83,6 +83,14 @@ export function formatRows(msgs, {again = false} = {}) {
       if (Array.isArray(f.waits) && f.waits.length) parts.push(`waits on ${f.waits.map(w => flat(w)).join(", ")}`);
       out.push(`  to-do #${flat(r.id)} facts (as of this message): ${parts.join("; ")}`);
     }
+    // to-do #1052: his pick answered a question, and the bridge made (or linked) its follow-up row: name it and how it closes
+    for (const fu of Array.isArray(r.followUps) ? r.followUps.slice(0, 5) : []) {
+      if (!fu || !(+fu.todo > 0)) continue;
+      const n = flat(Math.floor(+fu.todo));
+      out.push(fu.for === "you"
+        ? `  answered: follow-up to-do #${n} "${q(fu.title)}" is his step (it waits in his lane until he ticks it)`
+        : `  answered: follow-up to-do #${n} "${q(fu.title)}" is yours to do (brief its worker with "To-do: #${n}": it closes when that work lands; nothing to do: --todo-done ${n})`);
+    }
   }
   // again (a row handed over before, shown once more at Stop or after a compaction): the skill may already have run, and
   // "run it now" a second time would repeat its side effects, so the line asks first (code review of batch 2)

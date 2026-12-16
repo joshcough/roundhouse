@@ -47,6 +47,7 @@ module Component.TodosHelpers
   , statusChip
   , toneClass
   , tagClass
+  , followUpLine
   , reviewsBadge
   , isJira
   , fileName
@@ -280,7 +281,7 @@ passes f t = srcOk && repoOk && changeOk
     Issues -> t.source == "issue"
     Plans -> t.source == "plan"
     Reviews -> t.source == "review"
-    Questions -> t.source == "question"
+    Questions -> t.source == "question" || isJust t.followUpOf -- to-do #1052: an answered question's follow-up stays where it was
   repoOk = case f.repo of
     Nothing -> true
     r -> repoOf t == r
@@ -466,7 +467,7 @@ recommendedChip t
 
 -- | The tag's class: src-quick, src-issue, src-plan, src-question, or src-jira for a Jira ticket.
 tagClass :: Todo -> String
-tagClass t = if isJira t then "src-jira" else "src-" <> t.source
+tagClass t = if isJira t then "src-jira" else if isJust t.followUpOf && t.source == "quick" then "src-question" else "src-" <> t.source
 
 -- | A plan row's file name and line ("multi-tab-board.md:42"), from its path.
 fileName :: Todo -> Maybe String
@@ -482,3 +483,27 @@ reviewsBadge :: Maybe TodoCounts -> Maybe { n :: Int, words :: String }
 reviewsBadge = case _ of
   Just c | c.reviews > 0 -> Just { n: c.reviews, words: show c.reviews <> (if c.reviews == 1 then " review comment" else " review comments") <> " to answer" }
   _ -> Nothing
+
+-- | To-do #1052: the line that links an answered question and its follow-up row. On the follow-up: "Your answer “yes”
+-- | to" and the question (#7 Ship the fix?), then how it closes (`hint`; none once done). On the answered question:
+-- | "Waiting on you:" (his step), "Claude is doing:" or "Done:" and the follow-up row with his answer. `target` is the
+-- | row a tap jumps to. Nothing on any other row.
+followUpLine :: Todo -> Maybe { lead :: String, link :: String, target :: Int, done :: Boolean, hint :: String }
+followUpLine t = case t.followUpOf, t.followUp of
+  Just q, _ ->
+    Just
+      { lead: (if t.done then "Finished. " else "") <> (if q.answer == "" then "Follows up" else "Your answer \x201C" <> q.answer <> "\x201D to")
+      , link: "#" <> show q.todo <> " " <> q.title
+      , target: q.todo
+      , done: t.done
+      , hint: if t.done then "" else if q.mine then "Closes when you tick it." else "Closes when Claude's work lands, or by hand."
+      }
+  _, Just f ->
+    Just
+      { lead: if f.done then "Done:" else if f.mine then "Waiting on you:" else "Claude is doing:"
+      , link: "#" <> show f.todo <> " " <> (if f.answer == "" then f.title else f.answer)
+      , target: f.todo
+      , done: f.done
+      , hint: ""
+      }
+  _, _ -> Nothing

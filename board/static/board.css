@@ -803,6 +803,11 @@ button.tick.busy, button.tick:disabled { opacity: .5; cursor: default; }
 .row.todo .src-tag.src-quick { display: none; }
 .catchup-bar { display: flex; align-items: center; justify-content: space-between; gap: 8px; flex-wrap: wrap; font-size: 13px; margin: 8px 0 4px; }
 .q-times { font-size: 12px; margin-top: 2px; }
+/* to-do #1052: an answered question and its follow-up row name each other; a tap jumps to the other row */
+.q-followup { font-size: 13px; margin-top: 4px; display: flex; flex-wrap: wrap; align-items: baseline; gap: 0 4px; min-width: 0; }
+.q-followup-link { font: inherit; overflow-wrap: anywhere; }
+.q-followup-hint { flex-basis: 100%; font-size: 12px; }
+@media (pointer: coarse) { .q-followup-link { min-height: 44px; } }
 /* his answer by click (docs/plans/2026-12-11-question-expiry.md): select an option, then Submit */
 .q-pickable .q-radio { cursor: pointer; font: inherit; color: var(--text); background: var(--panel2); }
 .q-pickable .q-radio.on { border-color: var(--accent); background: color-mix(in srgb, var(--accent) 30%, var(--panel2)); color: #fff; }

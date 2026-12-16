@@ -30,7 +30,7 @@ import Component.PlanPanel (storyChip)
 import Component.Action (Action(..))
 import Component.RowActions (todoBar)
 import Component.RowActions as RowActions
-import Component.TodosHelpers (SrcFilter, noFilter, Tab(..), changeLink, chipsOf, isIdle, tabOf, detailLines, fileName, kindName, passes, readyCount, reposOf, rowsOf, srcId, srcName, srcs, tabId, tabName, tabs, tagClass, tagOf, isJira, statusChip, toneClass, questionTimes, optionsClickable, unseenIds, catchUpWhy, optionLabel, isRecommended, recommendedChip, tabCaption, ownerOf, moveText)
+import Component.TodosHelpers (SrcFilter, noFilter, Tab(..), changeLink, chipsOf, isIdle, tabOf, detailLines, fileName, kindName, passes, readyCount, reposOf, rowsOf, srcId, srcName, srcs, tabId, tabName, tabs, tagClass, tagOf, isJira, statusChip, toneClass, questionTimes, optionsClickable, unseenIds, catchUpWhy, optionLabel, isRecommended, recommendedChip, tabCaption, ownerOf, moveText, followUpLine)
 import Component.View (button, domId, empty, picture, testId)
 import Data.Array (catMaybes, elem, filter, length, mapWithIndex, null)
 import Data.Map (Map)
@@ -224,6 +224,14 @@ render p =
             HH.div [ cls [ "q-options" ], testId ("ai.todos.options." <> show t.id) ]
               (map (\o -> HH.span [ cls [ "chip", "q-option" ] ] ([ HH.text (optionLabel o) ] <> recBadge t o)) t.options) -- "Answer in Chat" is in the row's bar
           else HH.text ""
+        , case followUpLine t of
+            Just l ->
+              HH.div [ cls [ "q-followup", clsIf l.done "done" ], testId ("ai.todos.followup." <> show t.id) ]
+                [ HH.span [ cls [ "dim" ] ] [ HH.text (l.lead <> " ") ]
+                , HH.button [ cls [ "linkish", "q-followup-link" ], HP.type_ HP.ButtonButton, HE.onClick \_ -> Jump ("todo:" <> show l.target), HP.title ("Show #" <> show l.target), testId ("ai.todos.followup.link." <> show t.id) ] [ HH.text l.link ]
+                , if l.hint == "" then HH.text "" else HH.span [ cls [ "dim", "q-followup-hint" ], testId ("ai.todos.followup.hint." <> show t.id) ] [ HH.text l.hint ]
+                ]
+            Nothing -> HH.text ""
         , case t.yourStep of
             Just y | not t.done -> yourStep t y
             _ | not t.done && not (null t.stale) -> staleList t

@@ -1,0 +1,15 @@
+name: stories
+# This repo's call of the stories workflow (stories.yml; docs/stories.md "The finished record"): a pull request that closes
+# a story is checked against its criteria, a tick or an edit on a story re-runs that check, and a closed story gets its
+# summary. Another repo adds this same file with `uses: joshcough/roundhouse/.github/workflows/stories.yml@main`.
+on:
+  pull_request:
+    types: [opened, edited, synchronize, reopened]
+  issue_comment:
+    types: [created, edited, deleted]
+  issues:
+    types: [closed, edited]
+permissions: { contents: read, pull-requests: read, issues: write, actions: write }
+jobs:
+  stories:
+    uses: ./.github/workflows/stories.yml

@@ -7,7 +7,7 @@ module Test.WatcherCardSpec where
 import Prelude
 
 import Bridge.Types.Watcher (WatcherCard, decodeWatcherCard)
-import Component.WatcherCard (didTone, passHead, passMark, passStatus, passSummary, sheet, workText)
+import Component.WatcherCard (didTone, elapsedText, limitText, outputNote, passHead, passMark, passStatus, passSummary, runHint, runStatusText, sheet, workText)
 import Data.Array (elem, length)
 import Bridge.Types.Watcher (WatcherPass)
 import Component.Action (Action)
@@ -26,7 +26,7 @@ now = 1800000000000.0
 
 -- | An ok pass that did these (each a `did`), with `more` left out.
 pass :: Array String -> Int -> WatcherPass
-pass dids more = { at: now, startedAt: Nothing, ok: true, checked: Nothing, found: Nothing, actions: map (\did -> { did, text: "x", todo: Nothing, url: Nothing }) dids, more, error: Nothing, interrupted: false }
+pass dids more = { at: now, startedAt: Nothing, ok: true, checked: Nothing, found: Nothing, actions: map (\did -> { did, text: "x", todo: Nothing, url: Nothing }) dids, more, error: Nothing, interrupted: false, output: Nothing, cut: false, timedOut: false }
 
 ciCard :: Boolean -> Maybe WatcherCard
 ciCard editable = parse body >>= decodeWatcherCard
@@ -57,7 +57,7 @@ spec = describe "a watcher's card (to-do #710)" do
     didTone "filed" `shouldEqual` "warn"
     didTone "merged" `shouldEqual` "ok"
   it "a pass's head: its time, how long ago, how long it took" do
-    passHead 0.0 now { at: now - 120000.0, startedAt: Just (now - 125000.0), ok: true, checked: Nothing, found: Nothing, actions: [], more: 0, error: Nothing, interrupted: false } `shouldEqual` "7:58 AM · 2m ago · took 5 s"
+    passHead 0.0 now { at: now - 120000.0, startedAt: Just (now - 125000.0), ok: true, checked: Nothing, found: Nothing, actions: [], more: 0, error: Nothing, interrupted: false, output: Nothing, cut: false, timedOut: false } `shouldEqual` "7:58 AM · 2m ago · took 5 s"
   it "draws it: what it watches, next run and check, Run now, the failures with who is on them, each pass's words and links" do
     let f = facts true
     for' [ "testid=board.watcherCard", "text=GitHub Actions runs that fail become For Claude to-dos", "text=the repos of me, every branch", "testid=board.watcherCard.run", "text=Failures now",
@@ -71,7 +71,7 @@ spec = describe "a watcher's card (to-do #710)" do
     passSummary ((pass [] 0) { ok = false, error = Just "gh: HTTP 401" }) `shouldEqual` "gh: HTTP 401"
     passSummary ((pass [] 0) { ok = false }) `shouldEqual` "failed"
     passSummary ((pass [] 0) { ok = false, interrupted = true }) `shouldEqual` "stopped by a bridge restart"
-    map (\x -> (passStatus x).words) [ pass [] 0, (pass [] 0) { ok = false }, (pass [] 0) { ok = false, interrupted = true } ] `shouldEqual` [ "Ok", "Failed", "Interrupted" ]
+    map (\x -> (passStatus x).words) [ pass [] 0, (pass [] 0) { ok = false }, (pass [] 0) { ok = false, interrupted = true } ] `shouldEqual` [ "OK", "Failed", "Interrupted" ]
   it "a row is marked when the pass failed (red) or did something that wants a look (amber); a routine one is not" do
     passMark (pass [] 0) `shouldEqual` Nothing
     passMark (pass [ "new", "updated", "merged", "ticked" ] 0) `shouldEqual` Nothing
@@ -95,10 +95,32 @@ spec = describe "a watcher's card (to-do #710)" do
     let f = facts false
     elem "testid=board.watcherCard.run" f `shouldEqual` false
     elem "text=Run now is on the Mac's board." f `shouldEqual` true
+  it "story #197: while a pass runs, its time and output so far, and a status where Run now was (never a button)" do
+    let
+      running = map (\c -> c { watcher = c.watcher { state = "running" }, limitSec = Just 600.0, live = Just { startedAt: now - 102000.0, elapsedMs: 100000.0, limitSec: 600.0, output: "reading me/app\ngh: token [redacted]\n", cut: true } }) (ciCard true)
+      f = htmlFacts (HH.div_ [ sheet ((props running Nothing) { now = now + 2000.0 }) ])
+    for' [ "testid=board.watcherCard.running", "text=Running now", "text=for 1 min 42 s · stopped if it runs past 10 min", "testid=board.watcherCard.live", "text=Output so far", "text=Earlier lines are not shown; these are the newest." ] \x -> elem x f `shouldEqual` true
+    elem "testid=board.watcherCard.run" f `shouldEqual` false
+    -- nothing printed yet; the app's board shows the run too (read only)
+    let quiet = htmlFacts (HH.div_ [ sheet (props (map (\c -> c { editable = false, watcher = c.watcher { state = "running" }, live = Just { startedAt: now, elapsedMs: 3000.0, limitSec: 120.0, output: "", cut: false } }) (ciCard false)) Nothing) ])
+    for' [ "text=Nothing printed yet.", "text=for 3 s · stopped if it runs past 2 min", "testid=board.watcherCard.running" ] \x -> elem x quiet `shouldEqual` true
+  it "story #197: idle, Run now says what it does; a kept run shows its output; a run past its limit reads Stopped" do
+    let
+      idle = htmlFacts (HH.div_ [ sheet (props (map (\c -> c { limitSec = Just 600.0, passes = [ (pass [] 0) { output = Just "all green\n" }, (pass [] 0) { at = now - 60000.0 } ] }) (ciCard true)) Nothing) ])
+    for' [ "testid=board.watcherCard.run", "text=Checks once now, without waiting for the next run. A run is stopped if it goes past 10 min.", "testid=board.watcherCard.output.0", "text=all green\n", "testid=board.watcherCard.noOutput.1" ] \x -> elem x idle `shouldEqual` true
+    runHint Nothing `shouldEqual` "Checks once now, without waiting for the next run."
+    outputNote 5 6 `shouldEqual` "Output is kept for the newest 5 runs only."
+    let stopped = (pass [] 0) { ok = false, timedOut = true, error = Just "ran past its 10 min time limit and was stopped" }
+    (passStatus stopped).words `shouldEqual` "Stopped"
+    passSummary stopped `shouldEqual` "stopped at its time limit"
+    passMark stopped `shouldEqual` Just "bad"
+    map elapsedText [ 0.0, 42999.0, 65000.0, 3725000.0 ] `shouldEqual` [ "0 s", "42 s", "1 min 05 s", "1 h 02 min" ]
+    map limitText [ 45.0, 600.0 ] `shouldEqual` [ "45 s", "10 min" ]
+    runStatusText Nothing Nothing `shouldEqual` ""
   it "while it loads, or when the bridge is older" do
     elem "text=Reading…" (htmlFacts (sheet (props Nothing Nothing))) `shouldEqual` true
     elem "text=this bridge is older" (htmlFacts (sheet (props Nothing (Just "this bridge is older")))) `shouldEqual` true
   where
-  props card error = { id: "ci", label: "CI failures", card, error, now, tz: 0.0, known: [ 41, 42 ] }
+  props card error = { id: "ci", label: "CI failures", card, error, now, tz: 0.0, known: [ 41, 42 ], loadedAt: now }
   facts editable = htmlFacts (HH.div_ [ sheet (props (ciCard editable) Nothing) ])
   for' xs g = traverse_ g xs

@@ -238,7 +238,7 @@ async function tabsRun(port) {
     // a pass quicker than the page's first read never shows "Checking now"; with BRIDGE_WATCHERS_TOOLS pointing at a slow
     // watch-work.mjs it does, and the result must still come without reopening the row
     console.log(`       (the page said "Checking now": ${await until(`${status}.includes("Checking now")`, 5000)})`);
-    const ended = await until(`!${status}.includes("Checking now") && !${q("board.watcherRun.work")}.disabled && /Checked|Last check|nothing|failed/i.test(${status})`, 60000);
+    const ended = await until(`!${status}.includes("Checking now") && !!${q("board.watcherRun.work")} && !${q("board.watcherRunning.work")} && /Checked|Last check|nothing|failed/i.test(${status})`, 60000);
     say(ended, "Check now: the page shows the pass's result when it ends", await b.evalJs(status));
   } finally { await b.close(); }
   return failed;

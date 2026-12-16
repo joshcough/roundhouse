@@ -379,12 +379,16 @@ watchersBody page err open draft now = case page of
                         ]
                     ]
                       <>
-                        ( if p.editable then [ HH.button [ cls [ "chip" ], HP.type_ HP.ButtonButton, HE.onClick \_ -> WatcherRun e.id, HP.disabled (running || not e.on), testId ("board.watcherRun." <> e.id) ] [ HH.text runLabel ] ]
+                        -- story #197 (AC3): while a pass runs, a status where the button was, never a button that looks pressable
+                        ( if p.editable && running then [ HH.span [ cls [ "watcher-run-state", "watcher-running" ], testId ("board.watcherRunning." <> e.id) ] [ HH.span [ cls [ "watcher-dot" ], HP.attr (HH.AttrName "aria-hidden") "true" ] [], HH.text "Running now" ] ]
+                          else if p.editable then [ HH.button [ cls [ "chip" ], HP.type_ HP.ButtonButton, HE.onClick \_ -> WatcherRun e.id, HP.disabled (not e.on), testId ("board.watcherRun." <> e.id) ] [ HH.text runLabel ] ]
                           else []
                         )
                   )
               ]
             <> (if p.editable && not e.on then [ hint ("Switch it on to use \"" <> runLabel <> "\".") ] else [])
+            -- story #197 review: what the button does, as on the watcher's sheet
+            <> (if p.editable && e.on && not running then [ hint ("\"" <> runLabel <> "\" checks once now, without waiting for the next check.") ] else [])
         )
 
   -- when it last checked and when it will again; a failing check's own words in full

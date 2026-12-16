@@ -235,6 +235,21 @@ a { color: var(--accent); }
 .watcher-next { font-size: 13px; display: flex; flex-direction: column; gap: 2px; padding: 8px 10px; background: var(--panel2); border: 1px solid var(--grid); border-radius: 10px; overflow-wrap: anywhere; }
 .watcher-run { align-self: flex-start; margin-top: 6px; min-height: 32px; }
 .watcher-ro { margin: 4px 0 0; font-size: 12px; }
+/* story #197: a watcher's run as it happens. Idle: Run now and what it does; running: a status in its place (a pulsing
+   dot and words, no button shape), the time so far, and the output in a scrolling mono box (the kept runs use it too) */
+.watcher-run-row { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 10px; margin-top: 6px; }
+.watcher-run-row .watcher-run { margin-top: 0; min-height: 36px; padding: 0 14px; font-size: 13px; border-radius: 10px; cursor: pointer; color: var(--text); }
+@media (pointer: coarse) { .watcher-run-row .watcher-run { min-height: 44px; } }
+.watcher-run-hint { font-size: 12px; min-width: 0; flex: 1 1 180px; }
+.watcher-run-status { display: flex; flex-wrap: wrap; align-items: baseline; gap: 2px 10px; margin-top: 6px; font-size: 13px; }
+.watcher-run-state { display: inline-flex; align-items: center; gap: 6px; font-weight: 600; color: var(--text); }
+.watcher-run-state .watcher-dot { background: var(--accent); animation: watcher-pulse 1.2s ease-in-out infinite; }
+@media (prefers-reduced-motion: reduce) { .watcher-run-state .watcher-dot { animation: none; } }
+.watcher-run-time { color: var(--dim); font-variant-numeric: tabular-nums; min-width: 0; }
+.watcher-output { margin: 4px 0 0; max-height: 260px; overflow: auto; padding: 8px 10px; background: var(--bg); border: 1px solid var(--grid); border-radius: 6px; font: 12px/1.45 var(--mono); white-space: pre-wrap; overflow-wrap: anywhere; color: var(--text); }
+.watcher-output:focus-visible { outline: 2px solid var(--accent); outline-offset: 1px; }
+.watcher-output-note { font-size: 12px; margin: 0 0 4px; }
+.watcher-output-h { margin-top: 8px; font-size: 12px; }
 .watcher-card-h { font-size: 13px; margin: 16px 0 6px; color: var(--dim); font-weight: 600; }
 .watcher-open, .watcher-passes, .watcher-actions { list-style: none; margin: 0; padding: 0; }
 .watcher-open-row { padding: 8px 10px; border: 1px solid var(--grid); border-radius: 10px; margin-bottom: 6px; }
@@ -244,7 +259,7 @@ a { color: var(--accent); }
 .watcher-sheet .tone-ok { color: var(--ok); } .watcher-sheet .tone-warn { color: var(--warn); } .watcher-sheet .tone-bad { color: var(--bad); }
 /* its passes as a table (msg #890): one folded row each (chip, when, took, one line, a mark), the newest open */
 .watcher-pass-table { border: 1px solid var(--grid); border-radius: 10px; overflow: hidden; font-size: 13px; }
-.watcher-pass-cols, .watcher-pass-row { display: grid; grid-template-columns: 84px 138px 44px minmax(0, 1fr) 14px; align-items: baseline; gap: 0 10px; padding: 0 10px; }
+.watcher-pass-cols, .watcher-pass-row { display: grid; grid-template-columns: calc(84px * var(--ts, 1)) calc(138px * var(--ts, 1)) calc(48px * var(--ts, 1)) minmax(0, 1fr) 14px; /* story #197 review: the columns grow with Settings > Text size (Huge overlapped When and Took) */ align-items: baseline; gap: 0 10px; padding: 0 10px; }
 .watcher-pass-cols { padding-top: 5px; padding-bottom: 5px; background: var(--panel2); border-bottom: 1px solid var(--grid); color: var(--dim); font-size: 11px; font-weight: 600; text-transform: uppercase; letter-spacing: .04em; }
 .watcher-pass { border-top: 1px solid var(--grid); overflow-wrap: anywhere; }
 .watcher-pass:first-child { border-top: 0; }
@@ -257,6 +272,7 @@ a { color: var(--accent); }
 .watcher-pass-when, .watcher-pass-took { white-space: nowrap; }
 .watcher-pass-sum { display: flex; align-items: baseline; gap: 6px; min-width: 0; }
 .watcher-pass-sum-text { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.ts-big .watcher-pass-sum-text { white-space: normal; overflow: visible; overflow-wrap: anywhere; } /* story #197 confirmation: at the larger text sizes the Result column is narrow: its words wrap instead of being cut */
 .watcher-pass-mark { font-size: 9px; flex: none; position: relative; top: -1px; }
 .watcher-pass-chev { justify-self: end; font-size: 15px; line-height: 1; transition: transform .12s; }
 .watcher-pass-fold[open] > .watcher-pass-row .watcher-pass-chev { transform: rotate(90deg); }

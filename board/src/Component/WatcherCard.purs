@@ -15,17 +15,23 @@ module Component.WatcherCard
   , passSummary
   , passMark
   , openTitle
+  , elapsedText
+  , limitText
+  , runStatusText
+  , liveElapsed
+  , outputNote
+  , runHint
   ) where
 
 import Prelude
 
-import Bridge.Types.Watcher (CardTodo, CardWork, Watcher, WatcherAction, WatcherCard, WatcherPass)
+import Bridge.Types.Watcher (CardTodo, CardWork, LiveRun, Watcher, WatcherAction, WatcherCard, WatcherPass)
 import CSS.Class (cls, clsIf)
 import Component.Action (Action(..))
 import Component.View (testId)
 import Component.WatchersHelpers (watcherBit)
 import Data.Array (any, elem, filter, find, length, mapMaybe, mapWithIndex, nub, null)
-import Data.Int (round)
+import Data.Int (floor, round)
 import Data.Maybe (Maybe(..), fromMaybe, isJust, maybe)
 import Data.String (joinWith)
 import Data.Tuple (Tuple(..))
@@ -36,7 +42,8 @@ import Halogen.HTML.Properties as HP
 import Utils.Time (ago, clock, span)
 
 -- | id and label: the row tapped (the card's own words come once it is read); card: Nothing while it loads; known: the
--- | to-dos this board holds (a link jumps to one of them; another is named, not linked).
+-- | to-dos this board holds (a link jumps to one of them; another is named, not linked); loadedAt: when the card was
+-- | last read (story #197: a running pass's time counts on from what the bridge said then).
 type Props =
   { id :: String
   , label :: String
@@ -45,6 +52,7 @@ type Props =
   , now :: Number
   , tz :: Number
   , known :: Array Int
+  , loadedAt :: Number
   }
 
 sheet :: forall w. Props -> HH.HTML w Action
@@ -70,10 +78,11 @@ body p c =
   , HH.div [ cls [ "watcher-next" ], testId "board.watcherCard.next" ] (nextLine p w c)
   ]
     <> maybe [] (\e -> [ HH.p [ cls [ "warn" ] ] [ HH.text e ] ]) p.error
+    <> livePart c
     <> openPart p c
-    <> [ HH.h3 [ cls [ "watcher-card-h" ] ] [ HH.text "Last passes" ] ]
+    <> [ HH.h3 [ cls [ "watcher-card-h" ] ] [ HH.text "Last runs" ] ]
     <>
-      if null c.passes then [ HH.p [ cls [ "dim" ], testId "board.watcherCard.noPasses" ] [ HH.text (if w.byBridge && not w.on then "None yet: it is off." else "None kept yet. Each pass from now on is listed here.") ] ]
+      if null c.passes then [ HH.p [ cls [ "dim" ], testId "board.watcherCard.noPasses" ] [ HH.text (if w.byBridge && not w.on then "None yet: it is off." else "None kept yet. Each run from now on is listed here.") ] ]
       else [ passTable p c ]
   where
   w = c.watcher
@@ -82,13 +91,13 @@ body p c =
 -- | The state in words: "Ok", "Failing: <error>", "Running now", ...
 stateLine :: Number -> Watcher -> String
 stateLine now w = case w.state of
-  "ok" -> "Ok · last pass " <> ran
-  "late" -> "Late: it missed two runs · last pass " <> ran
+  "ok" -> "OK · last run " <> ran
+  "late" -> "Late: it missed two runs · last run " <> ran
   "error" -> "Failing" <> maybe "" (\n -> " (" <> show n <> " in a row)") (if w.fails > 0 then Just w.fails else Nothing) <> ": " <> maybe "no detail" identity w.error
-  "running" -> "Running now · last pass " <> ran
+  "running" -> "Running now · last run " <> ran
   "new" -> "On; it has not run yet"
   "off" -> "Off: turn it on in Settings > Watchers"
-  _ -> "Last pass " <> ran
+  _ -> "Last run " <> ran
   where
   ran = maybe "never" (\at -> ago (now - at)) w.at
 
@@ -96,16 +105,73 @@ nextLine :: forall w. Props -> Watcher -> WatcherCard -> Array (HH.HTML w Action
 nextLine p w c =
   [ HH.div_
       [ HH.span [ cls [ "dim" ] ] [ HH.text (if w.byBridge then "Next run " else "Next report due ") ]
-      , HH.text (if w.byBridge && not w.on then "none (off)" else when)
+      , HH.text (if w.byBridge && not w.on then "none (off)" else if w.state == "running" then "after this one ends" else when)
       ]
   , HH.div_ [ HH.span [ cls [ "dim" ] ] [ HH.text "It will check " ], HH.text c.next ]
   ]
     <>
-      if w.byBridge && w.on && c.editable then [ HH.button [ cls [ "chip", "watcher-run" ], HP.type_ HP.ButtonButton, HP.disabled (w.state == "running"), HE.onClick \_ -> WatcherRun w.id, testId "board.watcherCard.run" ] [ HH.text (if w.state == "running" then "Running…" else "Run now") ] ]
+      -- story #197 (AC3): while a pass runs, a status in this place, never a button that looks pressable; idle, the
+      -- button and what it does
+      if w.byBridge && w.on && w.state == "running" then
+        [ HH.div [ cls [ "watcher-run-status" ], testId "board.watcherCard.running" ]
+            [ HH.span [ cls [ "watcher-run-state" ], HP.attr (HH.AttrName "role") "status" ] [ HH.span [ cls [ "watcher-dot" ], HP.attr (HH.AttrName "aria-hidden") "true" ] [], HH.text "Running now" ]
+            , HH.span [ cls [ "watcher-run-time" ], testId "board.watcherCard.elapsed" ] [ HH.text (runStatusText (map (liveElapsed p) c.live) (maybe c.limitSec (Just <<< _.limitSec) c.live)) ]
+            ]
+        ]
+      else if w.byBridge && w.on && c.editable then
+        [ HH.div [ cls [ "watcher-run-row" ] ]
+            [ HH.button [ cls [ "chip", "watcher-run" ], HP.type_ HP.ButtonButton, HE.onClick \_ -> WatcherRun w.id, HP.attr (HH.AttrName "aria-describedby") "watcher-run-hint", testId "board.watcherCard.run" ] [ HH.text "Run now" ]
+            , HH.span [ cls [ "dim", "watcher-run-hint" ], HP.id "watcher-run-hint" ] [ HH.text (runHint c.limitSec) ]
+            ]
+        ]
       else if w.byBridge && w.on then [ HH.p [ cls [ "dim", "watcher-ro" ] ] [ HH.text "Run now is on the Mac's board." ] ]
       else []
   where
   when = (if w.nextAt > p.now then "in " <> span (w.nextAt - p.now) else "due now") <> " (" <> clock p.tz w.nextAt <> ")"
+
+-- | Story #197 (AC1): the pass running now, its output so far as the bridge served it (secrets removed there), read
+-- | again every second or two while the sheet is open. The newest lines stay in view (Utils.Dom keepAtEnd) unless he
+-- | scrolled up to read.
+livePart :: forall w. WatcherCard -> Array (HH.HTML w Action)
+livePart c = case c.live of
+  Nothing -> []
+  Just l ->
+    [ HH.h3 [ cls [ "watcher-card-h" ] ] [ HH.text "Output so far" ] ]
+      <> (if l.cut then [ HH.p [ cls [ "dim", "watcher-output-note" ] ] [ HH.text "Earlier lines are not shown; these are the newest." ] ] else [])
+      <>
+        if l.output == "" then [ HH.p [ cls [ "dim" ], testId "board.watcherCard.liveEmpty" ] [ HH.text "Nothing printed yet." ] ]
+        else [ HH.pre [ cls [ "watcher-output" ], HP.id "watcher-live-output", HP.tabIndex 0, HP.attr (HH.AttrName "aria-label") "Output so far", testId "board.watcherCard.live" ] [ HH.text l.output ] ]
+
+-- | How long the running pass has run: what the bridge said when the card was read, plus the time since.
+liveElapsed :: Props -> LiveRun -> Number
+liveElapsed p l = l.elapsedMs + max 0.0 (p.now - p.loadedAt)
+
+-- | "42 s", "3 min 05 s", "1 h 02 min".
+elapsedText :: Number -> String
+elapsedText ms =
+  let
+    s = floor (max 0.0 ms / 1000.0)
+    two n = (if n < 10 then "0" else "") <> show n
+  in
+    if s < 60 then show s <> " s"
+    else if s < 3600 then show (s / 60) <> " min " <> two (s `mod` 60) <> " s"
+    else show (s / 3600) <> " h " <> two ((s / 60) `mod` 60) <> " min"
+
+-- | A time limit in words: "45 s", "10 min".
+limitText :: Number -> String
+limitText sec = if sec < 60.0 then show (round sec) <> " s" else show (round (sec / 60.0)) <> " min"
+
+-- | The words beside "Running now": "for 42 s · stopped if it runs past 10 min".
+runStatusText :: Maybe Number -> Maybe Number -> String
+runStatusText elapsed limit = joinWith " · " (maybe [] (\ms -> [ "for " <> elapsedText ms ]) elapsed <> maybe [] (\l -> [ "stopped if it runs past " <> limitText l ]) limit)
+
+-- | What Run now does, beside it while nothing runs.
+runHint :: Maybe Number -> String
+runHint limit = "Checks once now, without waiting for the next run." <> maybe "" (\l -> " A run is stopped if it goes past " <> limitText l <> ".") limit
+
+-- | Under a kept pass with no output: why (i: its place, newest first; the bridge keeps the newest keep outputs).
+outputNote :: Int -> Int -> String
+outputNote keep i = if i < keep then "No output kept for this run." else "Output is kept for the newest " <> show keep <> " runs only."
 
 -- | The to-dos it holds open now: for the CI watcher its failures, each with whether a worker is on it.
 openPart :: forall w. Props -> WatcherCard -> Array (HH.HTML w Action)
@@ -157,7 +223,7 @@ passWhen tz now ps = clock tz ps.at <> " · " <> ago (now - ps.at)
 passTook :: WatcherPass -> Maybe String
 passTook ps = ps.startedAt >>= \s -> if ps.at - s >= 1000.0 then Just (took (ps.at - s)) else Nothing
   where
-  took ms = if ms < 60000.0 then show (round (ms / 1000.0)) <> " s" else span ms
+  took ms = if ms < 60000.0 then show (round (ms / 1000.0)) <> " s" else if ms < 3600000.0 then show (round (ms / 60000.0)) <> " min" else span ms
 
 -- | "3:04 PM · 2m ago · took 4 s": when a pass ended, how long ago, how long it took.
 passHead :: Number -> Number -> WatcherPass -> String
@@ -166,7 +232,8 @@ passHead tz now ps = passWhen tz now ps <> maybe "" (\t -> " · took " <> t) (pa
 -- | A pass's row chip: Ok, Failed, or Interrupted (lost to a bridge restart).
 passStatus :: WatcherPass -> { words :: String, tone :: String }
 passStatus ps
-  | ps.ok = { words: "Ok", tone: "ok" }
+  | ps.ok = { words: "OK", tone: "ok" }
+  | ps.timedOut = { words: "Stopped", tone: "bad" }
   | ps.interrupted = { words: "Interrupted", tone: "warn" }
   | otherwise = { words: "Failed", tone: "bad" }
 
@@ -175,6 +242,7 @@ passStatus ps
 passSummary :: WatcherPass -> String
 passSummary ps
   | ps.interrupted = "stopped by a bridge restart"
+  | ps.timedOut = "stopped at its time limit"
   | not ps.ok = fromMaybe "failed" ps.error
   | null ps.actions && ps.more <= 0 = "nothing new"
   | otherwise = joinWith ", " (map (\d -> show (count d) <> " " <> d) (nub (map _.did ps.actions)) <> (if ps.more > 0 then [ "+" <> show ps.more <> " more" ] else []))
@@ -221,6 +289,7 @@ passRow p c open i ps =
                 <> maybe [] (\e -> [ HH.div [ cls [ "watcher-pass-error" ] ] [ HH.text e ] ]) ps.error
                 <> (if null ps.actions then (if ps.ok && not ps.interrupted then [ HH.div [ cls [ "dim" ] ] [ HH.text "Did nothing: nothing changed." ] ] else []) else [ HH.ul [ cls [ "watcher-actions" ] ] (map (actionRow p c) ps.actions) ])
                 <> (if ps.more > 0 then [ HH.div [ cls [ "dim" ] ] [ HH.text ("and " <> show ps.more <> " more") ] ] else [])
+                <> outputPart
             )
         ]
     ]
@@ -228,6 +297,15 @@ passRow p c open i ps =
   st = passStatus ps
   mark = passMark ps
   line k = maybe [] (\v -> [ HH.div [ cls [ "watcher-pass-line" ] ] [ HH.span [ cls [ "dim" ] ] [ HH.text (k <> " ") ], HH.text v ] ])
+  -- story #197 (AC2): what the run printed (the bridge's own watchers; the newest few keep it)
+  outputPart
+    | not c.watcher.byBridge || ps.interrupted = []
+    | otherwise = case ps.output of
+        Just o ->
+          [ HH.div [ cls [ "watcher-pass-line", "dim", "watcher-output-h" ] ] [ HH.text (if ps.cut then "Output (its last lines)" else "Output") ]
+          , HH.pre [ cls [ "watcher-output" ], HP.tabIndex 0, HP.attr (HH.AttrName "aria-label") "Output of this run", testId ("board.watcherCard.output." <> show i) ] [ HH.text o ]
+          ]
+        Nothing -> [ HH.div [ cls [ "dim", "watcher-output-h" ], testId ("board.watcherCard.noOutput." <> show i) ] [ HH.text (outputNote 5 i) ] ]
 
 actionRow :: forall w. Props -> WatcherCard -> WatcherAction -> HH.HTML w Action
 actionRow p c a =

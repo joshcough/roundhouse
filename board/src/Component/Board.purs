@@ -31,7 +31,7 @@ import Bridge.Types.Agent (Agent, AgentCounts, decodeAgentsPage, finishTime)
 import Bridge.Types.Change (Change, decodeChangesPage)
 import Bridge.Types.Graph (Graph, Node, decodeGraph)
 import Bridge.Types.Jira (decodeJiraPage)
-import Bridge.Types.Watcher (Watcher, WatcherCard, WatchersPage, decodeWatcherCard, decodeWatchers, decodeWatchersPage)
+import Bridge.Types.Watcher (BridgeHost, Watcher, WatcherCard, WatchersPage, decodeBridgeHost, decodeWatcherCard, decodeWatchers, decodeWatchersPage)
 import Bridge.Types.CodeHost (decodeCodeHost, restoredOf, turnedOnOf)
 import Component.WatchersSettings (codeHostNoteText)
 import Component.WatcherCard as WatcherCard
@@ -56,7 +56,7 @@ import CSS.Class (cls, clsIf)
 import Component.Action (Action(..))
 import Component.AgentsHelpers (WorkView, addHidden, finishedRows, hiddenRows, isHidden, kept, kindOf, merge, migrateWatchersFold, parseHidden, parseJobFolds, parseKinds, removeHidden, showHidden, showJobFolds, showKinds, toggleJobsFold, toggleKind, workRows)
 import Component.AgentsPanel as AgentsPanel
-import Component.BoardHelpers (ChatKey(..), Pane(..), Poll(..), Problem(..), View, ViewIn, boardView, chatKey, grip, gripDrag, lanePane, nextPolls, paneLane, paneName, paneSlug, parsePane, parseRoute, pastSlop, problemNotice, startProblem, tabAfterHide, tokenProblem)
+import Component.BoardHelpers (ChatKey(..), Pane(..), Poll(..), Problem(..), View, ViewIn, boardView, changeWords, chatKey, grip, gripDrag, lanePane, nextPolls, paneLane, paneName, paneSlug, parsePane, parseRoute, pastSlop, problemNotice, startProblem, tabAfterHide, tokenProblem)
 import Component.Lanes (Dir(..), Lane(..), Layout, capacity, graphLanes, graphOn, hide, keyStep, laneName, laneSlug, move, resetWidth, setGraph, showLane)
 import Component.Lanes as Lanes
 import Component.Dock (Dock, Edge(..), Target(..), dividers, edgeName, edgeSlug, evenAt, preview, rects)
@@ -311,6 +311,7 @@ type State =
   , storyRepoError :: Maybe String -- why Add refused it (shown under the field)
   , watchers :: Array Watcher -- to-do #480: GET /v1/watchers, the Work view's Watchers line (both boards)
   , watchersAt :: Maybe Number -- when it was last asked (once a minute)
+  , bridgeHost :: Maybe BridgeHost -- to-do #974: the code host, from the same answer (lane names, the Plan lane)
   , watcherPage :: Maybe WatchersPage -- Settings > Watchers (to-do #483): GET /v1/watchers?settings=1, read when the sheet opens
   , watcherError :: Maybe String
   , codeHostError :: Maybe String
@@ -489,6 +490,7 @@ initialState i =
   , storyRepoDraft: ""
   , storyRepoError: Nothing
   , watchers: []
+  , bridgeHost: Nothing
   , watchersAt: Nothing
   , watcherPage: Nothing
   , watcherError: Nothing
@@ -606,7 +608,7 @@ settingsView s = { phone: s.status >>= _.phone, phoneQr: s.phoneQr, phoneError: 
 laneBar :: forall w. State -> HH.HTML w Action
 laneBar s =
   HH.nav [ cls [ "tabs" ], testId "board.tabs" ]
-    ( map (chip <<< lanePane) (availableLanes s.jira)
+    ( map (chip <<< lanePane) (lanesHere s)
         <>
           [ if s.filterOpen || s.filter /= "" then
               HH.input [ HP.id "filter", cls [ "filter" ], HP.value s.filter, HP.placeholder "Filter this panel", HE.onValueInput FilterInput, HE.onKeyDown FilterKey, testId "board.filter" ]
@@ -615,7 +617,7 @@ laneBar s =
     )
   where
   v = viewOf s
-  shown = length (Lanes.shownLanes s.layout (availableLanes s.jira))
+  shown = length (Lanes.shownLanes s.layout (lanesHere s))
   chip p =
     let
       on = elem p v.panes
@@ -643,7 +645,7 @@ panesView :: forall w. State -> HH.HTML w Action
 panesView s =
   -- keyed: Jira arriving (or the dock's pool appearing) never hands one element's place, CSSOM vars or ref to another
   HH.keyed (HH.ElemName "main") [ cls [ "panes", "cap" <> show s.cap, clsIf s.dockMode "dock" ], HP.ref (H.RefLabel "panes") ]
-    ( concatMap (\l -> [ Tuple ("pane-" <> laneSlug l) (pane (lanePane l)), Tuple ("grip-" <> laneSlug l) (gripFor l) ]) (availableLanes s.jira)
+    ( concatMap (\l -> [ Tuple ("pane-" <> laneSlug l) (pane (lanePane l)), Tuple ("grip-" <> laneSlug l) (gripFor l) ]) (lanesHere s)
         <> (if s.dockMode then map (\i -> Tuple ("div-" <> show i) (divider i)) (0 .. 3) <> [ Tuple "hint" hint ] else [])
     )
   where
@@ -652,7 +654,7 @@ panesView s =
   placeCls p = case place p of
     Just i -> "o" <> show (i + 1)
     Nothing -> ""
-  shown = length (Lanes.shownLanes s.layout (availableLanes s.jira))
+  shown = length (Lanes.shownLanes s.layout (lanesHere s))
   pane p =
     HH.section
       [ cls [ "pane", "p-" <> paneSlug p, clsIf (isJust (place p)) "on", placeCls p, clsIf (place p == Just (length v.panes - 1)) "last", clsIf (p == s.tab) "sel", clsIf (dragged p) "moving" ]
@@ -834,7 +836,7 @@ allowed s d = not s.dockMode || maybe true (fits s.width) d.tree
 
 -- | The lanes the dock should hold: every shown lane this bridge has (never empty: Lanes.onScreen).
 wantOpen :: State -> Array Lane
-wantOpen s = Lanes.onScreen s.layout 5 (availableLanes s.jira)
+wantOpen s = Lanes.onScreen s.layout 5 (lanesHere s)
 
 -- | The ⋯ menu's Move-to target for a panel: the one picked while still open and not itself, else the first other.
 moveTargetFor :: State -> Lane -> Target
@@ -852,7 +854,7 @@ dockModeFor :: Maybe Boolean -> Number -> Boolean
 dockModeFor prev w = if prev == Just true then w >= 680.0 else w >= 700.0
 
 viewIn :: State -> ViewIn
-viewIn s = { layout: s.layout, cap: s.cap, width: s.width }
+viewIn s = { layout: if planOk s then s.layout else s.layout { order = filter (_ /= LPlan) s.layout.order }, cap: s.cap, width: s.width } -- to-do #974: no Plan where the host cannot fill it
 
 -- | A grip's drag in what is drawn: only the widths change (the layout drawn may leave out a saved Jira lane).
 dragWidths :: State -> Lane -> Number -> Layout -> Layout
@@ -868,7 +870,7 @@ graphProps s l room =
     in
       { graph: if s.plan.loaded then Just sg.graph else Nothing, missing: false, room, flash: s.flash, ids: "ai.plan.graph", lone: "No blockers", none: "No open stories to draw.", wide: wideOf, dim: sg.dim, group: false, mr: false, dashed: [], bar: const Nothing, note: Nothing }
   else if l == LMrs then
-    { graph: if s.changesLoaded then Just (mrGraph (visible (changesProps s).filter s.changes) s.todos) else Nothing, missing: false, room, flash: s.flash, ids: "ai.changes.graph", lone: "Other MRs", none: "No merge requests tracked.", wide: wideOf, dim: [], group: false, mr: true, dashed: map mentionKey (mentions s.changes s.todos), bar: graphBar s, note: hiddenText s.changesHidden }
+    { graph: if s.changesLoaded then Just (mrGraph (visible (changesProps s).filter s.changes) s.todos) else Nothing, missing: false, room, flash: s.flash, ids: "ai.changes.graph", lone: "Other MRs", none: noChangesText s, wide: wideOf, dim: [], group: false, mr: true, dashed: map mentionKey (mentions s.changes s.todos), bar: graphBar s, note: hiddenText s.changesHidden }
   else
     -- #2032: the lane's tab filters it; the rows kept only for a link are dimmed; lone rows group by kind
     let
@@ -912,7 +914,7 @@ graphSheet s l =
         ]
     ]
   where
-  name = if l == LMrs then "MR graph" else if l == LPlan then "Story graph" else "To-do graph"
+  name = if l == LMrs then (changeWordsOf s).one <> " graph" else if l == LPlan then "Story graph" else "To-do graph"
 
 -- | Chat is his choice (shown) vs. there and visible now (on screen): the thread's "seen" and the pictures want on
 -- | screen; the header button's state wants shown; the unread badge shows while it is not on screen.
@@ -948,10 +950,10 @@ cursorReply s = s.cursor >>= \c ->
     <|> ((stripPrefix (Pattern "change:") c >>= \x -> find (\y -> y.id == x) s.changes) <#> changeReply)
 
 replyingChip :: State -> Maybe String
-replyingChip s = s.replying >>= replyChip { todos: s.todos, agents: s.agents.agents, changes: s.changes, one: maybe "Change" _.one s.changesNames }
+replyingChip s = s.replying >>= replyChip { todos: s.todos, agents: s.agents.agents, changes: s.changes, one: if isJust s.bridgeHost then (changeWordsOf s).one else maybe "Change" _.one s.changesNames }
 
 changesProps :: State -> ChangesPanel.Props
-changesProps s = { changes: s.changes, checkedAt: s.checkedAt, now: s.now, filter: if s.tab == Changes then s.filter else "", cursor: s.cursor, flash: s.flash, loaded: s.changesLoaded, reviewName: s.changesReview, hidden: s.changesHidden, fixing: s.fixing, fixSent: s.fixSent, fixSending: s.fixSending, fixError: s.fixError, reviewsBy: maybe O.empty _.reviewsBy s.todoCounts }
+changesProps s = { empty: noChangesText s, changes: s.changes, checkedAt: s.checkedAt, now: s.now, filter: if s.tab == Changes then s.filter else "", cursor: s.cursor, flash: s.flash, loaded: s.changesLoaded, reviewName: s.changesReview, hidden: s.changesHidden, fixing: s.fixing, fixSent: s.fixSent, fixSending: s.fixSending, fixError: s.fixError, reviewsBy: maybe O.empty _.reviewsBy s.todoCounts }
 
 -- | The permission / plan cards still open (decided here: gone at once, like an answered question card).
 openHolds :: State -> Array Hold
@@ -1273,7 +1275,7 @@ handleAction = case _ of
     saveLayout
   MoveLane l d -> do
     s <- H.get
-    setLayout true (move (availableLanes s.jira) d l)
+    setLayout true (move (lanesHere s) d l)
   ResetWidth l -> do
     setLayout true (resetWidth l)
     H.modify_ _ { laneMenu = Nothing }
@@ -1738,7 +1740,7 @@ handleAction = case _ of
   WatchersLoad -> do
     r <- getJson "../v1/watchers?settings=1"
     case r <#> decodeWatchersPage of
-      Right (Just p) -> H.modify_ _ { watcherPage = Just p, watchers = p.watchers }
+      Right (Just p) -> H.modify_ _ { watcherPage = Just p, watchers = p.watchers } *> applyHost (either (const Nothing) decodeBridgeHost r)
       Right Nothing -> H.modify_ _ { watcherError = Just "the bridge's watchers were not understood" }
       Left Missing -> H.modify_ _ { watcherPage = Nothing } -- an older bridge: no Watchers settings
       Left e -> H.modify_ _ { watcherError = Just (errorText e) }
@@ -2367,7 +2369,7 @@ toggleChat = do
 hideLane :: forall o m. MonadAff m => MonadBridge m => Lane -> H.HalogenM State Action () o m Unit
 hideLane l = do
   s0 <- H.get
-  setLayout true (hide (availableLanes s0.jira) l)
+  setLayout true (hide (lanesHere s0) l)
   s <- H.get
   let t = tabAfterHide (viewIn s) s.tab
   H.modify_ _ { laneMenu = Nothing, tab = t }
@@ -2743,6 +2745,7 @@ roundOnce s0 polls = do
     PollWatchers -> do -- to-do #480: a nicety; it never counts as a failed round (an older bridge has no such route)
       r <- getJson "../v1/watchers"
       H.modify_ \st -> st { watchersAt = Just st.now, watchers = either (const st.watchers) decodeWatchers r }
+      applyHost (either (const Nothing) decodeBridgeHost r)
       for_ r \j -> liftEffect (Kept.keep "watchers" j)
       open <- H.gets _.watcherCard
       when (isJust open) (handleAction WatcherCardLoad) -- to-do #710: an open card reads again with the line
@@ -2813,7 +2816,7 @@ hydrate = do
   for_ (O.lookup "agents" o) (applyAgents true)
   for_ (O.lookup "todos" o) applyTodos
   for_ (O.lookup "changes" o) applyChanges
-  for_ (O.lookup "watchers" o) \j -> H.modify_ _ { watchers = decodeWatchers j }
+  for_ (O.lookup "watchers" o) \j -> H.modify_ _ { watchers = decodeWatchers j } *> applyHost (decodeBridgeHost j)
   for_ (O.lookup "graph" o) \j -> H.modify_ _ { graph = decodeGraph j }
   for_ (O.lookup "stories" o >>= decodeStoriesPage) \page -> H.modify_ \st -> st { plan = (applyStories 0.0 page st.plan) { at = 0.0 } }
   for_ (O.lookup "jira" o >>= decodeJiraPage) \page -> H.modify_ \st -> st { jira = (applyPage 0.0 page st.jira) { at = 0.0 } }
@@ -2822,13 +2825,38 @@ hydrate = do
   loadImages
 
 -- | A pane's and a lane's title: the MRs pane says the coordinator's word for many (to-do #195; "--changes-names"), as
--- | the bridge serves it; the default only while the bridge serves none.
+-- | the bridge serves it, unless it is the other code host's word (to-do #974: PRs on a GitHub bridge, MRs on GitLab).
 paneTitle :: State -> Pane -> String
-paneTitle s p = case p, s.changesNames of
-  Changes, Just n -> n.many
-  _, _ -> paneName p
+paneTitle s p = case p of
+  Changes -> (changeWordsOf s).many
+  _ -> paneName p
 
 laneTitle :: State -> Lane -> String
-laneTitle s l = case l, s.changesNames of
-  LMrs, Just n -> n.many
-  _, _ -> laneName l
+laneTitle s l = case l of
+  LMrs -> (changeWordsOf s).many
+  _ -> laneName l
+
+-- | This bridge's word for a change (BoardHelpers.changeWords).
+changeWordsOf :: State -> { one :: String, many :: String }
+changeWordsOf s = changeWords (_.id <$> s.bridgeHost) s.changesNames
+
+-- | To-do #974: the empty changes lane in the host's words.
+noChangesText :: State -> String
+noChangesText s = case _.id <$> s.bridgeHost of
+  Just "github" -> "No pull requests tracked."
+  _ -> "No merge requests tracked."
+
+-- | To-do #974: the Plan lane only where the code host can fill it (an older bridge says nothing: shown).
+planOk :: State -> Boolean
+planOk s = maybe true _.plan s.bridgeHost
+
+-- | The lanes this bridge has (JiraHelpers.availableLanes, less Plan where the host cannot fill it).
+lanesHere :: State -> Array Lane
+lanesHere s = availableLanes (planOk s) s.jira
+
+-- | The bridge's code host arrived (GET /v1/watchers): where it cannot fill the Plan lane, a Plan tab picked goes to To do.
+applyHost :: forall o m. MonadAff m => Maybe BridgeHost -> H.HalogenM State Action () o m Unit
+applyHost h = for_ h \x -> do
+  H.modify_ _ { bridgeHost = Just x }
+  s <- H.get
+  when (not x.plan && s.tab == Plan) (H.modify_ _ { tab = Todos })

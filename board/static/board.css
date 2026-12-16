@@ -873,7 +873,7 @@ button.attach:disabled { opacity: .5; cursor: default; }
 .gear-dot.problem, .gear-dot.budget-out { background: var(--bad); }
 /* msg #495 (to-do #327): Settings is a full-window page over the panes (they stay mounted underneath, so Close or Esc
    finds them as they were); the sections sit side by side when there is room, one column on a phone */
-.settings { position: fixed; inset: 0; z-index: 60; background: var(--bg); overflow-y: auto; } /* over the page's notify button (z-index 50) */
+.settings { position: fixed; inset: 0; z-index: 60; background: var(--bg); overflow-y: auto; font-size: 15px; } /* to-do #974: the style guide's body size (the board's own 14 px is between body and footnote) */ /* over the page's notify button (z-index 50) */
 .settings-panel { max-width: 720px; margin: 0 auto; padding: 12px 24px 32px; }
 /* to-do #838: one bounded column on every tab (head, tabs and sections share its edges), so a wide window has no split
    hairline and no empty half */
@@ -881,7 +881,7 @@ button.attach:disabled { opacity: .5; cursor: default; }
 @media (max-width: 600px) { .settings-panel { padding: 8px 14px 24px; } }
 .settings-head { display: flex; align-items: center; justify-content: space-between; }
 .settings-head h2 { font-size: 20px; font-weight: 600; margin: 8px 0; }
-.chip.settings-close, .chip.settings-back { font-size: 14px; border-radius: 10px; min-height: 44px; padding: 0 16px; cursor: pointer; color: var(--text); }
+.chip.settings-close, .chip.settings-back { font-size: 15px; border-radius: 10px; min-height: 44px; padding: 0 16px; cursor: pointer; color: var(--text); }
 /* to-do #761: the tabs under the title (Component.SettingsTab), like his other apps' Settings. To-do #838: plain words,
    the open one in the text colour with the style guide's gold underline (accent stays for chosen options).
    To-do #920: every tab is always whole and on screen (a row cut at "Watche" with a fade hinting at a sideways scroll
@@ -896,7 +896,8 @@ button.attach:disabled { opacity: .5; cursor: default; }
 @container settings-tabs (max-width: 38em) { .settings-tabs.tabs-6 { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); } }
 @container settings-tabs (max-width: 23em) { .settings-tabs.tabs-6 { grid-template-columns: repeat(2, minmax(0, 1fr)); } }
 @container settings-tabs (max-width: 30.5em) { .settings-tabs.tabs-5 { display: grid; grid-template-columns: repeat(6, minmax(0, 1fr)); } .tabs-5 .settings-tab { grid-column: span 2; } .tabs-5 .settings-tab:nth-child(n+4) { grid-column: span 3; } }
-@container settings-tabs (max-width: 21em) { .settings-tabs.tabs-5 { grid-template-columns: repeat(2, minmax(0, 1fr)); } .tabs-5 .settings-tab, .tabs-5 .settings-tab:nth-child(n+4) { grid-column: auto; } .tabs-5 .settings-tab:last-child { grid-column: 1 / -1; } }
+/* to-do #974 (the #175 review: 2 / 2 / 1 left "Advanced" alone and centred): five tabs that do not fit 3 + 2 go one a row, left-aligned, so no row is odd */
+@container settings-tabs (max-width: 21em) { .settings-tabs.tabs-5 { grid-template-columns: minmax(0, 1fr); } .tabs-5 .settings-tab, .tabs-5 .settings-tab:nth-child(n+4) { grid-column: auto; text-align: left; } }
 @container settings-tabs (max-width: 15.5em) { .settings-tabs.tabs-5, .settings-tabs.tabs-6 { grid-template-columns: minmax(0, 1fr); } .tabs-5 .settings-tab, .tabs-5 .settings-tab:nth-child(n+4), .tabs-5 .settings-tab:last-child { grid-column: auto; } }
 .settings-tab:hover { color: var(--text); }
 .settings-tab.on { color: var(--text); box-shadow: inset 0 -3px 0 var(--gold); }
@@ -1041,11 +1042,11 @@ svg.graph { zoom: var(--ts, 1); }
 .settings-card { background: var(--panel); border: 1px solid var(--grid); border-radius: 12px; padding: 12px 16px; margin: 0 0 12px; }
 .settings-card.gated .bridge-setting { opacity: .55; }
 .settings-card-title { margin: 0 0 4px; font-size: 15px; font-weight: 600; color: var(--text); }
-.settings-intro { margin: 0 0 12px; color: var(--dim); font-size: 14px; }
-.settings-about { margin: 0 0 12px; font-size: 14px; }
+.settings-intro { margin: 0 0 12px; color: var(--dim); font-size: 15px; }
+.settings-about { margin: 0 0 12px; font-size: 15px; }
 .settings-note { margin: 4px 0 8px; font-size: max(13px, calc(13px * var(--ts, 1))); }
-.settings-fact { margin: 8px 0; font-size: 14px; overflow-wrap: anywhere; }
-.settings-count { margin: 0 0 8px; font-size: 14px; font-weight: 600; }
+.settings-fact { margin: 8px 0; font-size: 15px; overflow-wrap: anywhere; }
+.settings-count { margin: 0 0 8px; font-size: 15px; font-weight: 600; }
 .settings-needs { color: var(--dim); }
 .pref-status { color: var(--text); } .pref-status-word { color: var(--dim); }
 .state-word { display: inline-flex; align-items: center; gap: 6px; flex: none; font-size: 13px; font-weight: 600; white-space: nowrap; color: var(--dim); }
@@ -1069,23 +1070,25 @@ svg.graph { zoom: var(--ts, 1); }
 /* one thing's own page (a watcher): Back, its name, then its cards */
 .settings-section h3.settings-detail-title { margin: 20px 0 12px; font-size: 20px; font-weight: 600; color: var(--text); }
 .settings-status { display: flex; flex-wrap: wrap; align-items: baseline; gap: 4px 12px; margin: 4px 0 8px; }
-.settings-status-line { font-size: 14px; overflow-wrap: anywhere; }
+.settings-status-line { font-size: 15px; overflow-wrap: anywhere; }
 .settings-run { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 8px 12px; border-top: 1px solid var(--grid-soft); padding-top: 8px; margin-top: 8px; }
-.settings-run .chip { font-size: 14px; border-radius: 10px; min-height: 44px; padding: 0 16px; cursor: pointer; }
+.settings-run .chip { font-size: 15px; border-radius: 10px; min-height: 44px; padding: 0 16px; cursor: pointer; }
 .settings-run .chip:disabled { opacity: .5; cursor: default; }
-.settings-pick { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 4px 12px; min-height: 44px; font-size: 14px; }
+.settings-pick { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 4px 12px; min-height: 44px; font-size: 15px; }
 .settings-pick + .settings-pick { margin-top: 8px; }
 .settings-run .settings-pick { justify-content: flex-start; }
 .settings-pick-label { min-width: 0; }
+/* to-do #974 (the #175 review): a picker or Check now that wraps under its label keeps to the right edge, where the switches sit */
+.settings-pick select, .settings-run > .chip { margin-left: auto; }
 .settings-pick select, .settings select { background: var(--panel2); color: var(--text); border: 1px solid var(--grid); border-radius: 6px; min-height: 44px; padding: 0 8px; font: inherit; max-width: 100%; }
 .settings select:disabled { opacity: .6; }
 .settings-group { display: flex; flex-direction: column; margin: 4px 0 8px; }
 .settings-group-label { font-size: 13px; color: var(--dim); margin: 4px 0 0; }
 .settings-group .bridge-row { border-top: 1px solid var(--grid-soft); }
 .settings-group .settings-group-label + .bridge-row { border-top: 0; }
-.settings-points { margin: 0 0 8px; padding-left: 20px; font-size: 14px; }
-.settings-removes { margin: 8px 0; font-size: 14px; }
-.settings-more { margin: 0 0 12px; font-size: 14px; border: 1px solid var(--grid); border-radius: 12px; padding: 0 16px; }
+.settings-points { margin: 0 0 8px; padding-left: 20px; font-size: 15px; }
+.settings-removes { margin: 8px 0; font-size: 15px; }
+.settings-more { margin: 0 0 12px; font-size: 15px; border: 1px solid var(--grid); border-radius: 12px; padding: 0 16px; }
 .settings-card .settings-more { border: 0; border-top: 1px solid var(--grid-soft); border-radius: 0; padding: 0; margin: 8px 0 0; }
 .settings-more summary { cursor: pointer; color: var(--text); font-weight: 600; min-height: 44px; display: flex; align-items: center; gap: 8px; list-style: none; }
 .settings-more summary::-webkit-details-marker { display: none; }
@@ -1098,11 +1101,11 @@ svg.graph { zoom: var(--ts, 1); }
 .settings-card > .settings-more:last-child:not([open]) { margin-bottom: -8px; }
 .bridge-url-now { margin: 6px 0 0; font-size: max(13px, calc(13px * var(--ts, 1))); }
 .bridge-url textarea::placeholder { color: var(--dim); }
-.settings-section > .settings-actions .chip, .settings-card .settings-actions .chip, .settings-card .settings-actions .send { min-height: 44px; border-radius: 10px; font-size: 14px; padding: 0 16px; }
+.settings-section > .settings-actions .chip, .settings-card .settings-actions .chip, .settings-card .settings-actions .send { min-height: 44px; border-radius: 10px; font-size: 15px; padding: 0 16px; }
 .addon-head { display: flex; align-items: center; justify-content: space-between; gap: 12px; min-height: 32px; }
 .addon-name { margin: 0; font-size: 17px; }
 .addon-parts-title { color: var(--text); font-weight: 600; margin-top: 4px; }
-.addon-asset { padding: 8px 0; border-top: 1px solid var(--grid-soft); font-size: 14px; }
+.addon-asset { padding: 8px 0; border-top: 1px solid var(--grid-soft); font-size: 15px; }
 .addon-asset-state { color: var(--text); text-align: right; }
 /* to-do #405: a job sits under the worker that started it; identical waits fold into one row */
 .row.child { margin-left: 1.4em; border-left: 2px solid var(--line, rgba(127,127,127,.3)); padding-left: .6em; }
@@ -1225,7 +1228,7 @@ a.plan-work-link { color: var(--link); text-decoration: underline; text-underlin
 .settings-input::placeholder { color: var(--dim); }
 /* story #175: Settings > General > Code host: the Text size control with two worded steps */
 .settings-seg.settings-seg-2 { grid-template-columns: repeat(2, minmax(0, 1fr)); }
-.settings-seg-btn.settings-seg-word { height: 48px; font-size: 1rem; }
+.settings-seg-btn.settings-seg-word { height: 48px; font-size: 15px; }
 .settings-codehost-now { margin: 8px 0 0; font-weight: 600; }
 .settings-confirm { margin: 12px 0 4px; padding: 12px; border: 1px solid var(--grid); border-radius: 10px; background: var(--panel2); }
 .settings-confirm-row { display: flex; flex-wrap: wrap; justify-content: flex-end; gap: 8px; margin-top: 8px; }

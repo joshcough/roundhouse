@@ -44,21 +44,22 @@ test("AC2: on a GitLab bridge the GitHub-only watchers are off, not served, refu
   watchersConfigPatch(dir, "stories", {on: true, repos: ["acme/app"]});
   const gl = {host: "gitlab"}, gh = {host: "github"};
   const cfg = watchersConfigLoad(dir, gl);
-  for (const id of ["ci", "stories", "minutes"]) { assert.equal(cfg[id].on, false, id + " off on GitLab"); assert.equal(cfg[id].offHost, true); assert.equal(watcherOnHost(id, "gitlab"), false); }
-  for (const id of ["issues", "changes", "relay", "disk", "worktrees", "work"]) assert.equal(watcherOnHost(id, "gitlab"), true, id + " works on GitLab");
-  assert.deepEqual(Object.keys(watcherSettingsView(cfg, "gitlab")).sort(), ["changes", "disk", "issues", "relay", "work", "worktrees"]);
-  assert.deepEqual(watchersViewAll({watchers: {}}, cfg, Date.now()).watchers.map(w => w.id).sort(), ["changes", "disk", "issues", "relay", "work", "worktrees"]);
+  for (const id of ["stories", "minutes"]) { assert.equal(cfg[id].on, false, id + " off on GitLab"); assert.equal(cfg[id].offHost, true); assert.equal(watcherOnHost(id, "gitlab"), false); }
+  for (const id of ["ci", "issues", "changes", "relay", "disk", "worktrees", "work"]) assert.equal(watcherOnHost(id, "gitlab"), true, id + " works on GitLab");
+  assert.equal(cfg.ci.on, true, "to-do #974: CI failures works on GitLab too (its pipelines)");
+  assert.deepEqual(Object.keys(watcherSettingsView(cfg, "gitlab")).sort(), ["changes", "ci", "disk", "issues", "relay", "work", "worktrees"]);
+  assert.deepEqual(watchersViewAll({watchers: {}}, cfg, Date.now()).watchers.map(w => w.id).sort(), ["changes", "ci", "disk", "issues", "relay", "work", "worktrees"]);
   assert.equal(cfg.changes.forge, "gitlab", "the Changes service follows the host");
-  assert.throws(() => watchersConfigPatch(dir, "ci", {on: true}, gl), e => e.code === 409 && /CI failures works with GitHub only; this bridge's code host is GitLab/.test(e.message));
+  assert.throws(() => watchersConfigPatch(dir, "stories", {on: true}, gl), e => e.code === 409 && /Stories works with GitHub only; this bridge's code host is GitLab/.test(e.message));
   assert.throws(() => watchersConfigPatch(dir, "changes", {forge: "github"}, gl), /follows the bridge's code host/);
   // a change to another watcher on GitLab writes the file; CI's own on survives it
   watchersConfigPatch(dir, "disk", {minFreePct: 5}, gl);
   const file = read(path.join(dir, "watchers.json"));
-  assert.equal(file.ci.on, true, "his CI switch is kept in the file"); assert.equal(file.ci.offHost, undefined); assert.equal(file.minutes.on, undefined, "minutes still follows its default");
+  assert.equal(file.stories.on, true, "his Stories switch is kept in the file"); assert.equal(file.stories.offHost, undefined); assert.equal(file.minutes.on, undefined, "minutes still follows its default");
   const back = watchersConfigLoad(dir, gh);
   assert.deepEqual([back.ci.on, back.stories.on, back.minutes.on, back.changes.forge], [true, true, true, "github"], "back on GitHub, as he left it");
   assert.deepEqual(Object.keys(watcherSettingsView(back, "github")).length, WATCHER_TABLE.length);
-  assert.deepEqual(codeHostStopped(cfg, "gitlab"), ["CI failures", "Stories", "Actions minutes"]);
+  assert.deepEqual(codeHostStopped(cfg, "gitlab"), ["Stories", "Actions minutes"]);
   // the issues watcher's counts and card name only the host's list; its poll reads only that list
   watchersConfigPatch(dir, "issues", {}, gh);
   const j = read(path.join(dir, "watchers.json")); j.issues = {on: true, github: ["acme/app", "acme/lib"], gitlab: [{host: "gitlab.example.com", project: "g/p"}]}; write(path.join(dir, "watchers.json"), j);
@@ -74,18 +75,25 @@ test("AC2: on a GitLab bridge the GitHub-only watchers are off, not served, refu
 test("AC2: the scheduler never runs an off-host watcher, refuses Run now for one, and tells each pass its host", t => {
   const dir = tempDir(t, "rh-ch-");
   watchersConfigPatch(dir, "ci", {on: true, owners: ["acme"]});
+  watchersConfigPatch(dir, "stories", {on: true, repos: ["acme/app"]});
   watchersConfigPatch(dir, "changes", {on: true});
   let host = "gitlab";
   const spawned = [];
   const spawn = (cmd, args, o) => { spawned.push({args, env: o.env}); const kid = {pid: 4242, on() {}, stdout: null, stderr: null}; return kid; };
   const s = watcherScheduler({stateFile: path.join(dir, "watchers-state.json"), configDir: dir, toolsDir: "/tools", node: "/node", spawn, kill: () => {}, now: () => 1, configCtx: () => ({host}), setTimer: () => 0, clearTimer: () => {}});
-  assert.throws(() => s.runNow("ci"), e => e.code === 409);
+  assert.throws(() => s.runNow("stories"), e => e.code === 409);
   assert.deepEqual(s.runNow("changes"), {started: true});
   const pass = spawned[0];
   assert.ok(pass.args.some(a => a.endsWith("watch-changes.mjs")));
   assert.equal(pass.env.WATCHER_HOST, "gitlab");
   assert.equal(JSON.parse(pass.env.WATCHER_CONFIG).forge, "gitlab");
-  host = "github";
+  // to-do #974: CI failures on a GitLab bridge runs the GitLab pipelines script, on GitHub the Actions one
+  s.stop(); fs.rmSync(path.join(dir, "watchers-state.json"), {force: true});
+  assert.deepEqual(s.runNow("ci"), {started: true});
+  assert.ok(spawned[1].args.some(a => a.endsWith("gitlab-ci-watch.mjs")), spawned[1].args.join(" "));
+  s.stop(); host = "github"; fs.rmSync(path.join(dir, "watchers-state.json"), {force: true});
+  assert.deepEqual(s.runNow("ci"), {started: true});
+  assert.ok(spawned[2].args.some(a => /\/ci-watch\.mjs$/.test(a)), spawned[2].args.join(" "));
   assert.doesNotThrow(() => s.stop());
 });
 
@@ -126,7 +134,7 @@ test("watchKept: a host change moves the Changes watcher's watched repos with th
 function fakes(t) {
   const tools = tempDir(t, "rh-ch-tools-");
   const ok = `console.log("WATCHER-RESULT " + JSON.stringify({rows: []}));\n`;
-  for (const f of ["watch-disk.mjs", "watch-worktrees.mjs", "watch-relay.mjs", "watch-minutes.mjs", "ci-watch.mjs", "todo-sources-poll.mjs", "stories-poll.mjs"]) fs.writeFileSync(path.join(tools, f), ok);
+  for (const f of ["watch-disk.mjs", "watch-worktrees.mjs", "watch-relay.mjs", "watch-minutes.mjs", "ci-watch.mjs", "gitlab-ci-watch.mjs", "todo-sources-poll.mjs", "stories-poll.mjs"]) fs.writeFileSync(path.join(tools, f), ok);
   fs.writeFileSync(path.join(tools, "watch-changes.mjs"), `import fs from "node:fs";
 fs.writeFileSync(process.env.NR_HOOK_STATE + "/changes-pass.json", JSON.stringify({config: JSON.parse(process.env.WATCHER_CONFIG || "{}"), host: process.env.WATCHER_HOST || ""}));
 `);
@@ -144,7 +152,7 @@ test("AC1 AC2 AC4: a throwaway bridge switched to GitLab turns on the Changes wa
   let w = (await b.keyed("GET", "/v1/watchers?settings=1")).json;
   assert.deepEqual([w.host.id, w.gh.login, w.glab], ["github", "hubber", undefined]);
   assert.deepEqual([w.codeHost.host, w.codeHost.editable, w.codeHost.hosts.length], ["github", true, 2], "the board reads the setting on its Watchers page");
-  assert.deepEqual(w.codeHost.preview, {gitlab: {hides: ["CI failures", "Stories", "Actions minutes"], turnsOn: ["changes"], shows: [], restores: {}}}, "what a change would do, said before it is made");
+  assert.deepEqual(w.codeHost.preview, {gitlab: {hides: ["Stories", "Actions minutes"], turnsOn: ["changes"], shows: [], restores: {}}}, "what a change would do, said before it is made");
   assert.ok(w.settings.ci && w.settings.stories && w.settings.minutes);
   assert.equal(w.settings.changes.on, false, "off until something turns it on");
   assert.ok((await b.keyed("GET", "/v1/addons")).json.addons.some(a => a.id === "hubonly"));
@@ -155,18 +163,20 @@ test("AC1 AC2 AC4: a throwaway bridge switched to GitLab turns on the Changes wa
   r = await b.keyed("POST", "/v1/code-host", {host: "gitlab"});
   assert.equal(r.status, 200, r.text);
   assert.deepEqual([r.json.host, r.json.label, r.json.from, r.json.turnedOn], ["gitlab", "GitLab", "file", ["changes"]]);
-  assert.deepEqual(r.json.stopped, ["CI failures", "Actions minutes"]);
+  assert.deepEqual(r.json.stopped, ["Actions minutes"]);
   // AC4: its first pass ran at once, for GitLab, with no GitHub repo left to watch
   const pass = await until(() => { try { return read(path.join(b.state, "changes-pass.json")); } catch { return null; } }, 15000);
   assert.deepEqual([pass.host, pass.config.forge, pass.config.on, pass.config.watch], ["gitlab", "gitlab", true, []]);
   // AC2: nothing GitHub-only is served or accepted
   w = (await b.keyed("GET", "/v1/watchers?settings=1")).json;
   assert.deepEqual([w.host.id, w.glab.login, w.gh], ["gitlab", "labber", undefined]);
-  assert.deepEqual(Object.keys(w.settings).sort(), ["changes", "disk", "issues", "relay", "work", "worktrees"]);
-  assert.ok(!w.watchers.some(x => ["ci", "stories", "minutes"].includes(x.id)));
-  assert.equal((await b.keyed("POST", "/v1/watchers/ci", {on: true})).status, 409);
-  assert.equal((await b.keyed("POST", "/v1/watchers/ci/run", {})).status, 409);
-  assert.equal((await b.keyed("GET", "/v1/watchers/ci")).status, 404);
+  assert.deepEqual(Object.keys(w.settings).sort(), ["changes", "ci", "disk", "issues", "relay", "work", "worktrees"]);
+  assert.ok(!w.watchers.some(x => ["stories", "minutes"].includes(x.id)));
+  assert.deepEqual(w.host, {id: "gitlab", label: "GitLab", plan: false}, "to-do #974: no Plan lane where stories cannot work");
+  assert.deepEqual((await b.keyed("GET", "/v1/watchers")).json.host, {id: "gitlab", label: "GitLab", plan: false}, "the plain list the boards poll says it too");
+  assert.equal((await b.keyed("POST", "/v1/watchers/stories", {on: true})).status, 409);
+  assert.equal((await b.keyed("POST", "/v1/watchers/stories/run", {})).status, 409);
+  assert.equal((await b.keyed("GET", "/v1/watchers/stories")).status, 404);
   assert.ok(!(await b.keyed("GET", "/v1/addons")).json.addons.some(a => a.id === "hubonly"));
   assert.equal((await b.req("GET", "/v1/hubonly")).status, 503);
   assert.match(b.out(), /code host: GitHub → GitLab; turned on: changes/);
@@ -175,7 +185,7 @@ test("AC1 AC2 AC4: a throwaway bridge switched to GitLab turns on the Changes wa
   assert.deepEqual((await b.keyed("POST", "/v1/code-host", {host: "gitlab"})).json.turnedOn, []);
   // back to GitHub: CI as he left it, the watched repo back
   assert.deepEqual(read(path.join(b.state, "code-host.json")).back, {github: {changes: false}});
-  assert.deepEqual((await b.keyed("GET", "/v1/watchers?settings=1")).json.codeHost.preview.github, {hides: [], turnsOn: [], shows: ["CI failures", "Stories", "Actions minutes"], restores: {changes: false}}, "the way back says what it brings back and puts back");
+  assert.deepEqual((await b.keyed("GET", "/v1/watchers?settings=1")).json.codeHost.preview.github, {hides: [], turnsOn: [], shows: ["Stories", "Actions minutes"], restores: {changes: false}}, "the way back says what it brings back and puts back");
   r = await b.keyed("POST", "/v1/code-host", {host: "github"});
   assert.equal(r.status, 200, r.text);
   assert.deepEqual([r.json.turnedOn, r.json.restored], [[], ["changes"]], "a host tried and left again leaves nothing on");

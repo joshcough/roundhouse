@@ -86,8 +86,8 @@ spec = describe "Jira (the lane, its lists, the To do tag)" do
     safeLink (Just "javascript:alert(1)") `shouldEqual` Nothing
     safeLink Nothing `shouldEqual` Nothing
   it "offers the lane on every bridge (story #177: a sample until Jira is connected); polls every round with it, every 5 minutes without" do
-    availableLanes noJira `shouldEqual` allLanes
-    availableLanes (noJira { configured = true }) `shouldEqual` allLanes
+    availableLanes true noJira `shouldEqual` allLanes
+    availableLanes true (noJira { configured = true }) `shouldEqual` allLanes
     jiraDue noJira 0.0 `shouldEqual` false
     jiraDue noJira 300000.0 `shouldEqual` true
     jiraDue (noJira { at = 100000.0 }) 200000.0 `shouldEqual` false

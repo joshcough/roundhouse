@@ -59,7 +59,7 @@ spec = describe "review to-dos (story #178)" do
     elem "text=Open comment ↗" drawn `shouldEqual` true
   it "AC3: a change with open review rows shows its comments to answer, a button to them; none without" do
     let c = hush (jsonParser """{"id": "app#5", "title": "Add a thing", "state": "open", "url": "https://github.com/me/app/pull/5", "role": "mine"}""") >>= decodeChange
-    let facts by = htmlFacts (ChangesPanel.render { changes: catMaybes [ c ], checkedAt: Nothing, now: 0.0, filter: "", cursor: Nothing, flash: Nothing, loaded: true, reviewName: Nothing, hidden: { repo: 0, age: 0 }, fixing: Nothing, fixSent: [], fixSending: [], fixError: Nothing, reviewsBy: by })
+    let facts by = htmlFacts (ChangesPanel.render { empty: "No merge requests tracked.", changes: catMaybes [ c ], checkedAt: Nothing, now: 0.0, filter: "", cursor: Nothing, flash: Nothing, loaded: true, reviewName: Nothing, hidden: { repo: 0, age: 0 }, fixing: Nothing, fixSent: [], fixSending: [], fixError: Nothing, reviewsBy: by })
     let with = facts (FO.singleton "app#5" 2)
     elem "testid=ai.changes.reviews.app#5" with `shouldEqual` true
     elem "text=2 comments to answer" with `shouldEqual` true

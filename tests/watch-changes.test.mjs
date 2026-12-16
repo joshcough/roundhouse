@@ -244,7 +244,7 @@ test("bridge: the Changes watcher fills the panel with a fake gh, keeps a lookup
   e = await runNow();
   assert.match(e.error, /^HTTP 401: Bad credentials/);
   const w = (await raw(port, "GET", "/v1/watchers")).json.watchers.find(x => x.id === "changes");
-  assert.deepEqual([w.state, w.label], ["error", "Changes"]);
+  assert.deepEqual([w.state, w.label], ["error", "Merge requests"], "to-do #974: named for its host, as in Settings");
 
   // turned off: the panel no longer says the bridge polls, and a poll by hand runs again
   assert.equal((await raw(port, "POST", "/v1/watchers/changes", board, {on: false})).status, 200);

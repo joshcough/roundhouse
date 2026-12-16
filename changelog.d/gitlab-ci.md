@@ -1,0 +1,3 @@
+- CI failures works on a GitLab bridge: a failed pipeline on the default branch of your GitLab projects becomes one For Claude to-do that updates in place and ticks itself when the branch is green again (`tools/gitlab-ci-watch.mjs`, `glab`). GitLab's rate limit (HTTP 429) is a wait until its Retry-After, not a failure. Switching a bridge to GitLab turns it on.
+- The board's changes lane is "PRs" on a GitHub bridge and "MRs" on a GitLab one; a GitLab bridge has no Plan lane (stories work on GitHub only).
+- Settings: a watcher's switch reads "Run this watcher"; Settings text is 15 px; five tabs that do not fit 3 + 2 go one a row; pickers that wrap stay at the right edge; "More setup" is "Set on the Mac" and names no files; no warning glyph on Worktree cleanup.

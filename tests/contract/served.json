@@ -3390,7 +3390,7 @@
     },
     {
      "id": "changes",
-     "label": "Changes",
+     "label": "Pull requests",
      "everySec": 300,
      "nextAt": 1800000000000,
      "state": "off",

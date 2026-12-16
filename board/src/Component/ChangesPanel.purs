@@ -28,7 +28,7 @@ import Halogen.HTML as HH
 import Halogen.HTML.Events as HE
 import Halogen.HTML.Properties as HP
 
-type Props = { changes :: Array Change, checkedAt :: Maybe Number, now :: Number, filter :: String, cursor :: Maybe String, flash :: Maybe String, loaded :: Boolean, reviewName :: Maybe String, hidden :: Hidden, fixing :: Maybe String, fixSent :: Array { id :: String, msg :: String }, fixSending :: Array String, fixError :: Maybe FixError, reviewsBy :: Object Int }
+type Props = { empty :: String, changes :: Array Change, checkedAt :: Maybe Number, now :: Number, filter :: String, cursor :: Maybe String, flash :: Maybe String, loaded :: Boolean, reviewName :: Maybe String, hidden :: Hidden, fixing :: Maybe String, fixSent :: Array { id :: String, msg :: String }, fixSending :: Array String, fixError :: Maybe FixError, reviewsBy :: Object Int }
 
 shown :: Props -> Array Change
 shown p = visible p.filter p.changes
@@ -46,7 +46,7 @@ render p =
         in
           HH.div [ cls [ "checked", "source", if src.stale || not src.setUp then "warn" else "dim" ], testId (if src.setUp then "ai.changes.checked" else "ai.changes.notSetUp") ] [ HH.text src.text ]
     , HH.div [ cls [ "rows" ] ]
-        ( if null s.live && null s.ended then [ empty "ai.changes.empty" (if not p.loaded then "Loading…" else fromMaybe "No merge requests tracked." (hiddenText p.hidden)) ]
+        ( if null s.live && null s.ended then [ empty "ai.changes.empty" (if not p.loaded then "Loading…" else fromMaybe p.empty (hiddenText p.hidden)) ]
           else concatMap group (groups s.live) <> (if null s.ended then [] else [ HH.h3 [ cls [ "group" ], testId "ai.changes.ended" ] [ HH.text "Merged and closed" ] ] <> map row s.ended) <> hiddenLine
         )
     ]

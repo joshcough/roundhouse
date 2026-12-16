@@ -237,7 +237,7 @@ settingsSpec = describe "Settings > Watchers (to-do #483)" do
     map (\w -> (watcherBit now w).title) (find (\w -> w.id == "disk") (maybe [] _.watchers rowPage)) `shouldEqual` Just "Disk space: ok. Last run 16m ago; next in 5m. 40 GB free (20%)."
   it "to-do #958: a watcher's list row says what it does while it is on too (off: that is its line)" do
     let f = facts (changesPage "github")
-    for' [ "testid=board.watcherAbout.changes", "text=Fills the Changes panel" ] \x -> elem x f `shouldEqual` true
+    for' [ "testid=board.watcherAbout.changes", "text=Fills the PRs lane" ] \x -> elem x f `shouldEqual` true
   it "not read yet: says so; a refused change shows its words" do
     let f = htmlFacts (HH.div_ (watchersBody Nothing (Just "every is whole seconds") Nothing { text: "", error: Nothing } now))
     elem "testid=board.watchersNone" f `shouldEqual` true

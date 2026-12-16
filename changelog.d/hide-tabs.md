@@ -1,0 +1,2 @@
+- Board: "Hide this tab" in every lane's ⋯ menu takes a tab you never use (Jira, say) off the lane bar on every device of that bridge; Settings > General > Hidden tabs lists them, each with Show. The last tab on the bar cannot be hidden. The bridge keeps the list (POST /v1/board/tabs, your own tap only; served on GET /v1/watchers as host.hiddenTabs). (to-do #1007)
+- Board: Check now on a watcher's own page (Settings > Watchers) now shows the pass's result when it ends, instead of staying on "Checking now." until the row was opened again. (to-do #1011)

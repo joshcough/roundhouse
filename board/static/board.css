@@ -1295,3 +1295,7 @@ a.plan-work-link { color: var(--link); text-decoration: underline; text-underlin
 /* #985: with a mouse a note's Reply floats beside it on the open side; the note leaves room for it inside the lane
    (at 1194 px Huge, four lanes, it sat past Chat's edge) */
 @media (hover: hover) { .bubble { max-width: min(85%, calc(100% - 4.6em)); } }
+/* to-do #1007 (UI review): a disabled chip reads as disabled (style guide: dim text, shown, never hidden); Hide this tab
+   sits on its own line in a lane's ⋯, apart from the move and size chips */
+.chip:disabled { color: var(--dim); cursor: default; }
+.lane-hidetab { flex-basis: 100%; display: flex; flex-wrap: wrap; gap: 8px; align-items: center; }

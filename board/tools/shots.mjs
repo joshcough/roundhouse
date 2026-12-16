@@ -8,6 +8,7 @@
 //   node board/tools/shots.mjs <port> --composer <out dir>  (the chat box beside the app's Speak in a narrow lane; exit 1 on a failure)
 //   node board/tools/shots.mjs <port> --focus <out dir>  (a phone 320-440 px with the message box focused: 16 px text, no sideways scroll with a long unbroken word in the box and in a note, Return a new line; exit 1 on a failure)
 //   node board/tools/shots.mjs <port> --touch <out dir>  (to-dos #980/#985: every lane at 390 px touch and 1194 px, Default and Huge: no control under 44 px under a finger, row buttons drawn small and on one line, no lane tab cut off, no lane title shortened, a note's Reply inside its lane with a mouse; exit 1 on a failure)
+//   node board/tools/shots.mjs <port> --tabs    (to-dos #1007/#1011: Hide this tab on Jira, Settings' Hidden tabs and Show, the last tab kept; Check now on Work check ends with its result; exit 1 on a failure)
 //   node board/tools/shots.mjs <port> --check   (the lanes on the real page: routes, the lanes' graph mode, a narrow window; exit 1 on a failure)
 // Each state is a board.lanes value put in the throwaway profile's localStorage before the load. Prints, per picture,
 // the lanes on screen with their measured left edges and widths, so a sweep can be checked without opening every file.
@@ -174,6 +175,65 @@ async function check(port) {
     v = await on();
     say(v.length === 1 && v[0][0] === "Chat" && await b.evalJs(`document.activeElement && document.activeElement.id`) === "composer", "m there: Chat, the message box focused", v);
     await b.evalJs(`(() => { try { localStorage.clear(); } catch (e) {} })()`);
+  } finally { await b.close(); }
+  return failed;
+}
+
+// To-dos #1007 and #1011 on the real page: Jira hidden from its ⋯ (off the bar, saved on the bridge, listed in Settings
+// with Show, back with Show); every tab but one hidden, the last one's Hide this tab disabled; Check now on Work check's
+// own page: "Checking now" gives way to the result without the row being opened again. Waits on the page, never a timer.
+async function tabsRun(port) {
+  const b = await launch();
+  const url = `http://127.0.0.1:${port}/board/`;
+  let failed = 0;
+  const say = (ok, what, got) => { if (!ok) failed++; console.log(`${ok ? "ok    " : "FAILED"} ${what}${ok ? "" : ": " + JSON.stringify(got)}`); };
+  const until = async (expr, ms = 15000) => { const end = Date.now() + ms; while (Date.now() < end) { if (await b.evalJs(expr)) return true; await sleep(200); } return false; };
+  const q = id => `document.querySelector('[data-testid="${id}"]')`;
+  const click = async id => { await until(`!!${q(id)} && !${q(id)}.disabled`); await b.evalJs(`${q(id)}.click()`); };
+  // the tabs drawn on the lane bar, and every one hidden but `keep` through its own ⋯ (as he would)
+  const tabs = () => b.evalJs(`[...document.querySelectorAll(".tabs .tab")].map(t => t.id.replace("lanetab-", ""))`);
+  const slug = {changes: "mrs"};
+  const hideVia = async lane => { await b.evalJs(`location.hash = "/${lane === "mrs" ? "changes" : lane}"`); await click(`board.lane.${lane}.menu`); await click(`board.lane.${lane}.hideTab`); await until(`!document.getElementById("lanetab-${lane === "mrs" ? "changes" : lane}")`); };
+  try {
+    await b.send("Emulation.setDeviceMetricsOverride", {width: 1500, height: 900, deviceScaleFactor: 1, mobile: false});
+    await b.send("Page.navigate", {url});
+    await until(`!!${q("board.tab.jira")}`);
+    // 1. Hide this tab on Jira: its tab goes, and stays gone after a reload (saved on the bridge); Settings lists it
+    await b.evalJs(`location.hash = "/jira"`);
+    await click("board.lane.jira.menu");
+    await click("board.lane.jira.hideTab");
+    say(await until(`!${q("board.tab.jira")} && !(${q("board.lane.jira")}?.classList.contains("on"))`), "Hide this tab: Jira off the lane bar and off the screen", await tabs());
+    say(await b.evalJs(`location.hash !== "#/jira"`), "the tab it held moved to a lane on screen", await b.evalJs("location.hash"));
+    await b.evalJs(`localStorage.clear()`);
+    await b.send("Page.reload", {ignoreCache: true});
+    say(await until(`!!${q("board.tab.todos")}`) && !(await tabs()).includes("jira"), "after a reload with this browser's storage cleared: still hidden (saved on the bridge)", await tabs());
+    await click("board.settingsBtn");
+    await click("board.settingsTab.general");
+    say(await until(`!!${q("board.hiddenTab.jira")}`), "Settings > General > Hidden tabs lists Jira", null);
+    await click("board.showTab.jira");
+    say(await until(`!!${q("board.tab.jira")} && !!${q("board.hiddenTabsNone")}`), "Show: Jira back on the bar, the list empty", await tabs());
+    await click("board.settingsClose");
+    // 2. the last tab stays: every other tab hidden through its ⋯, then To do's Hide this tab is disabled
+    for (const t of (await tabs()).map(x => slug[x] || x).filter(x => x !== "todos")) await hideVia(t);
+    say(JSON.stringify(await tabs()) === '["todos"]', "every other tab hidden: To do alone on the bar", await tabs());
+    await click("board.lane.todos.menu");
+    say(await until(`!!${q("board.lane.todos.hideTab")} && ${q("board.lane.todos.hideTab")}.disabled`), "the last tab's Hide this tab is shown disabled", null);
+    await click("board.settingsBtn");
+    await click("board.settingsTab.general");
+    for (const t of ["chat", "agents", "mrs", "plan", "jira"]) if (await b.evalJs(`!!${q("board.showTab." + t)}`)) { await click("board.showTab." + t); await until(`!${q("board.showTab." + t)}`); }
+    say(await until(`!!${q("board.hiddenTabsNone")}`), "Show on each: none hidden again", await tabs());
+    await click("board.settingsClose");
+    // 3. Check now on Work check's own page ends with its result, the row never reopened
+    await click("board.settingsBtn");
+    await click("board.settingsTab.watchers");
+    await click("board.watcherRow.work");
+    await click("board.watcherRun.work");
+    const status = `(${q("board.watcherStatus.work")}?.textContent || "")`;
+    // a pass quicker than the page's first read never shows "Checking now"; with BRIDGE_WATCHERS_TOOLS pointing at a slow
+    // watch-work.mjs it does, and the result must still come without reopening the row
+    console.log(`       (the page said "Checking now": ${await until(`${status}.includes("Checking now")`, 5000)})`);
+    const ended = await until(`!${status}.includes("Checking now") && !${q("board.watcherRun.work")}.disabled && /Checked|Last check|nothing|failed/i.test(${status})`, 60000);
+    say(ended, "Check now: the page shows the pass's result when it ends", await b.evalJs(status));
   } finally { await b.close(); }
   return failed;
 }
@@ -598,6 +658,7 @@ if (process.argv[1] && path.resolve(process.argv[1]) === new URL(import.meta.url
   const port = +process.argv[2];
   if (!port || port === 8787) { console.error("shots.mjs needs a throwaway bridge's port (never 8787)"); process.exit(1); }
   if (process.argv[3] === "--csp") await csp(port);
+  else if (process.argv[3] === "--tabs") process.exit(await tabsRun(port) ? 1 : 0);
   else if (process.argv[3] === "--check") process.exit(await check(port) ? 1 : 0);
   else if (process.argv[3] === "--stack") process.exit(await stackRun(port, process.argv[4] || "shots") ? 1 : 0);
   else if (process.argv[3] === "--narrow") process.exit(await narrowRun(port, process.argv[4] || "shots") ? 1 : 0);

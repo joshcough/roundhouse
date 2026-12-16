@@ -1,0 +1,1 @@
+- Stories: a comment Claude or a tool posts on a story (a proof, an untick, a criteria change, a close note, an answer) no longer comes back to chat as if you had written it. Every comment Roundhouse posts with your GitHub login now ends with a hidden mark, and the Stories watcher skips any comment that has it. `stories close <ref> --comment <text>` posts a closing note that way.

@@ -7,6 +7,7 @@ import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
 import {spawnSync} from "node:child_process";
+import {claudeMarked} from "../tools/stories-format.mjs";
 
 export const FEEDBACK_REPO = process.env.ROUNDHOUSE_FEEDBACK_REPO || "joshcough/roundhouse"; // a fork points it at its own repo
 export const FEEDBACK_AREAS = ["board", "bridge", "app", "skills"];
@@ -44,7 +45,8 @@ export function fileIssue(item, run = spawnSync) {
   const open = gh(["issue", "list", "-R", FEEDBACK_REPO, "--label", "feedback", "--state", "open", "--limit", "100", "--json", "number,title,url"], run);
   if (!open.ok) return open;
   let found = null; try { found = JSON.parse(open.out || "[]").find(i => i.title === item.title) || null; } catch { /* an unreadable list: file a new one */ }
-  const body = item.text + "\n\n---\nArea: " + (item.area || "unspecified") + " · filed " + new Date(item.t).toISOString() + " by `--feedback`";
+  // posted with the owner's gh login: the hidden mark says Claude wrote it (to-do 906)
+  const body = claudeMarked(item.text + "\n\n---\nArea: " + (item.area || "unspecified") + " · filed " + new Date(item.t).toISOString() + " by `--feedback`");
   if (found) {
     const c = gh(["issue", "comment", String(found.number), "-R", FEEDBACK_REPO, "--body", body], run);
     return c.ok ? {ok: true, url: found.url, how: "commented"} : c;

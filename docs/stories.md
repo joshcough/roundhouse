@@ -104,7 +104,7 @@ A `<ref>` is `owner/repo#12`, the issue's URL, or `#12` when `--repo` is given o
 | `tick <ref> <id> --proof <text>` | Ticks one criterion and adds a comment whose first line is `AC2 met: <proof>`. |
 | `untick <ref> <id>` | Clears the box and adds `AC2 unticked` (`--reason <text>`); the older proof no longer counts. |
 | `check <ref>` | Exit 0 when every live criterion is ticked **with proof**; else exit 1 and the list. An open blocker is a warning here. `check <ref> --ready` answers "may work start": exit 1 while a blocker is open. |
-| `close <ref>` | Closes as completed; refuses while a criterion is open or ticked without proof. `--not-planned --reason <text>` closes a story that will not be done. Either way it leaves the order. |
+| `close <ref>` | Closes as completed; refuses while a criterion is open or ticked without proof. `--not-planned --reason <text>` closes a story that will not be done. `--comment <text>` posts a closing note first (refused, and nothing closed, when it names a private story from a public one). Either way it leaves the order. |
 | `init --repo <owner/repo>` | Makes the `story` label and, in the order repo, the `story-order` label and the order issue, pinned. |
 
 `show`, `list`, `next` and `check` take `--json`. Exit codes: 0 done, 1 refused or failed (the reason on stderr), 2 a
@@ -154,12 +154,17 @@ Write a comment on a story (or on the order issue) and Claude answers under it.
 - On its next pass the Stories watcher hands the bridge each new comment by an owner, a member or a collaborator, and
   the bridge shows it in chat as one message: `[re story owner/repo#12] <your comment>`. Each comment is a message
   once, also across a bridge restart; comments from before the watcher was first on are history.
-- Anyone else's comment is never read. Claude's answers are posted with your own `gh` login, so they are told apart
-  by their text: every one starts with `(Claude)`. Those, and this tool's own notes (a proof line, `Criteria changed:`,
-  `Not planned:`), are not questions.
+- Anyone else's comment is never read. Everything Claude and the tools post goes out with your own `gh` login, so it
+  is told apart by its text: every comment this repo's code writes (this tool's proof lines, untick and
+  `Criteria changed:` notes, `close --comment` and `Not planned:`, Claude's answers, `--feedback` and live-merge's
+  pull request notes) ends with a hidden mark, `<!-- roundhouse:claude -->` (`CLAUDE_MARK` in
+  `tools/stories-format.mjs`; GitHub does not show it). A comment with the mark is never a question. Older comments
+  are told apart as before: an answer starts with `(Claude)`, and the tool's notes by their first words.
+- So Claude comments on a story only through this tool (`close --comment` for a closing note), never with
+  `gh issue comment`: that comment has no mark and would come back to chat as yours.
 - Claude answers the message like any other (`--done <row> "<answer>"`). The answer goes to chat, and the bridge asks
-  the watcher to run: it posts `(Claude) <answer>` as a comment on that story. If GitHub refuses, the next pass tries
-  again, for a day. An answer is posted once.
+  the watcher to run: it posts `(Claude) <answer>` (with the mark) as a comment on that story. If GitHub refuses, the
+  next pass tries again, for a day. An answer is posted once.
 
 ## Setting it up
 

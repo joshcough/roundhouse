@@ -83,6 +83,9 @@ The tool prints the story's reference (`owner/repo#12`) and URL. Tell the user t
   covers every open criterion, and `Part of #12` when it covers some. Merging into the default branch closes the story.
 - `STORIES close <ref>` refuses while a criterion is open. A story that will not be done:
   `STORIES close <ref> --not-planned --reason <text>`.
+- A closing note goes with the close: `STORIES close <ref> --comment <text>`. Never comment on a story with
+  `gh issue comment` or `gh issue close --comment`: gh posts as the user, and the Stories watcher hands such a comment
+  back to chat as if the user had written it. Every comment the tool writes carries a hidden mark that says it is yours.
 - After a story closes, `STORIES list --ready` shows what it freed; name those to the user.
 
 ## When you report

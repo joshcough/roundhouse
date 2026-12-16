@@ -40,6 +40,7 @@ import {catchUp as liveCatchUp} from "./live-regen.mjs";
 import {spawnSuite, suiteNeeded} from "./live-suite.mjs";
 import {serviceBeat} from "./service-beat.mjs";
 import {spawnAutoCatchUp} from "./live-catchup.mjs";
+import {claudeMarked} from "./stories-format.mjs";
 
 export const MIN_EVERY_S = 120;
 export const NO_CHECKS_GRACE_MS = 15 * 60 * 1000;
@@ -210,7 +211,7 @@ export function mergePass(repo, {bridge = path.join(HERE, "bridge.mjs"), fetch =
       if (NOT_MERGEABLE.test(m.err + " " + m.out)) stuck.push({rec, pr});
       continue;
     }
-    if (note) { const cm = run("gh", ["pr", "comment", String(pr.number), "--body", note], repo); if (!cm.ok) log(`${rec.branch}: gh pr comment #${pr.number} failed: ${(cm.err || cm.out).split("\n")[0]}`); }
+    if (note) { const cm = run("gh", ["pr", "comment", String(pr.number), "--body", claudeMarked(note)], repo); if (!cm.ok) log(`${rec.branch}: gh pr comment #${pr.number} failed: ${(cm.err || cm.out).split("\n")[0]}`); }
     landed(rec, pr, note ? "merged without checks (local tests)" : "merged");
   }
   const moved = stuck.length > 0 && !catching && catchUpOldest(repo, stuck, {cli, log, now, catchUp, fetch});

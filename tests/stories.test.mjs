@@ -9,6 +9,7 @@ import path from "node:path";
 import {FAKE, seedState, issue} from "./helpers/fake-gh-stories.mjs";
 import {tempDir} from "./helpers/temp.mjs";
 import {parseArgs, COMMANDS, usage} from "../tools/stories.mjs";
+import {CLAUDE_MARK} from "../tools/stories-format.mjs";
 
 const CLI = new URL("../tools/stories.mjs", import.meta.url).pathname;
 const RH = "joshcough/roundhouse";
@@ -212,7 +213,7 @@ test("tick records the proof in a comment; check exits 1 while a criterion is op
   assert.match(c1.out, /open: AC1: One\nopen: AC2: Two\n/);
   assert.match(ok(f.run("tick", "o/pub#2", "AC1", "--proof", "tests/stories.test.mjs passes on abc123")).out, /o\/pub#2 AC1 ticked: One/);
   assert.match(f.issue("o/pub", 2).body, /- \[x\] AC1: One\n- \[ \] AC2: Two\n/);
-  assert.deepEqual(f.issue("o/pub", 2).comments.map(c => c.body), ["AC1 met: tests/stories.test.mjs passes on abc123"]);
+  assert.deepEqual(f.issue("o/pub", 2).comments.map(c => c.body), ["AC1 met: tests/stories.test.mjs passes on abc123\n\n" + CLAUDE_MARK]);
   assert.equal(f.run("check", "o/pub#2").status, 1, "AC2 is still open");
   assert.equal(f.run("tick", "o/pub#2", "AC2").status, 2, "no proof: not a tick");
   refused(f.run("tick", "o/pub#2", "AC3", "--proof", "p"), /dropped/);
@@ -231,7 +232,7 @@ test("tick records the proof in a comment; check exits 1 while a criterion is op
   assert.match(f.run("show", "o/pub#2").out, /\[x\] AC2: Two\n {6}proof: screenshot shots\/two\.png/);
   // untick, then a click on the website: the old proof no longer counts
   assert.match(ok(f.run("untick", "o/pub#2", "AC1", "--reason", "it broke again")).out, /AC1 unticked/);
-  assert.equal(f.issue("o/pub", 2).comments.at(-1).body, "AC1 unticked: it broke again");
+  assert.equal(f.issue("o/pub", 2).comments.at(-1).body, "AC1 unticked: it broke again\n\n" + CLAUDE_MARK);
   f.set(s => { s.issues[1].body = s.issues[1].body.replace("- [ ] AC1", "- [x] AC1"); });
   assert.match(f.run("check", "o/pub#2").out, /ticked without proof: AC1/);
 });
@@ -261,12 +262,15 @@ test("close refuses while a criterion is open unless --not-planned with a reason
   assert.equal(f.run("close", "o/pub#2", "--not-planned").status, 2, "not planned needs its reason");
   assert.match(ok(f.run("close", "o/pub#2", "--not-planned", "--reason", "replaced by another story")).out, /closed as not planned; removed from the order o\/priv#1/);
   assert.deepEqual([f.issue("o/pub", 2).state, f.issue("o/pub", 2).stateReason], ["CLOSED", "NOT_PLANNED"]);
-  assert.equal(f.issue("o/pub", 2).comments.at(-1).body, "Not planned: replaced by another story");
+  assert.equal(f.issue("o/pub", 2).comments.at(-1).body, "Not planned: replaced by another story\n\n" + CLAUDE_MARK);
   assert.equal(f.issue("o/priv", 1).body, "The order.\n\n1. o/pub#3\n1. o/priv#4\n");
   f.set(s => { s.issues[2].body = s.issues[2].body.replace("[ ]", "[x]"); });
   refused(f.run("close", "o/pub#3"), /ticked without proof: AC1/);
   ok(f.run("tick", "o/pub#3", "AC1", "--proof", "commit abc"));
-  assert.match(ok(f.run("close", "o/pub#3")).out, /closed as completed; removed from the order/);
+  refused(f.run("close", "o/pub#3", "--comment", "Done with o/priv#4"), /names o\/priv#4, which is in a private repo/);
+  assert.equal(f.issue("o/pub", 3).state, "OPEN", "a refused comment closes nothing");
+  assert.match(ok(f.run("close", "o/pub#3", "--comment", "Nothing left to build.")).out, /closed as completed; removed from the order/);
+  assert.equal(f.issue("o/pub", 3).comments.at(-1).body, "Nothing left to build.\n\n" + CLAUDE_MARK, "the closing note is posted as Claude's");
   assert.deepEqual([f.issue("o/pub", 3).state, f.issue("o/pub", 3).stateReason], ["CLOSED", "COMPLETED"]);
   assert.equal(f.issue("o/priv", 1).body, "The order.\n\n1. o/priv#4\n");
   assert.deepEqual(JSON.parse(ok(f.run("list", "--json")).out).stories.map(s => s.ref), ["o/priv#4"], "closed stories leave the list");
@@ -315,11 +319,11 @@ test("update rewrites only what it was asked to and says what changed in the cri
   const r = ok(f.run("update", "o/pub#2", "--ac-add", "Three", "--ac-edit", "AC1", "One, reworded", "--title", "Two, renamed", "--note", "Plan: docs/plans/y.md"));
   assert.equal(f.issue("o/pub", 2).body, "Intro a person wrote.\r\n\r\n## Why\r\nNew why.\r\n\r\n## Acceptance criteria\r\n- [ ] AC1: One, reworded\r\n- [x] AC2: typed by hand\r\n- [ ] AC3: Three\r\n\r\n## Risks\r\nKeep this.\r\n\r\n## Notes\r\nPlan: docs/plans/y.md\r\n");
   assert.equal(f.issue("o/pub", 2).title, "Two, renamed");
-  assert.equal(f.issue("o/pub", 2).comments.at(-1).body, "Criteria changed:\n- AC2 is the id of: typed by hand\n- AC1 changed. It was: One\n- AC3 added: Three");
+  assert.equal(f.issue("o/pub", 2).comments.at(-1).body, "Criteria changed:\n- AC2 is the id of: typed by hand\n- AC1 changed. It was: One\n- AC3 added: Three\n\n" + CLAUDE_MARK);
   assert.match(r.out, /o\/pub#2 updated: /);
   ok(f.run("update", "o/pub#2", "--ac-drop", "AC1"));
   assert.match(f.issue("o/pub", 2).body, /- \[x\] ~~AC1: One, reworded~~ \(dropped\)\r\n/);
-  assert.equal(f.issue("o/pub", 2).comments.at(-1).body, "Criteria changed:\n- AC1 dropped: One, reworded");
+  assert.equal(f.issue("o/pub", 2).comments.at(-1).body, "Criteria changed:\n- AC1 dropped: One, reworded\n\n" + CLAUDE_MARK);
   ok(f.run("update", "o/pub#2", "--ac-add", "Four"));
   assert.match(f.issue("o/pub", 2).body, /- \[ \] AC4: Four\r\n/, "ids are never reused");
   refused(f.run("update", "o/pub#2", "--ac-edit", "AC1", "back again"), /dropped/);

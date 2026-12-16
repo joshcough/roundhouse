@@ -18,7 +18,8 @@
 //   untick <ref> <id> [--reason <text>]
 //   check <ref> [--ready] [--json]          exit 0 when every live criterion is ticked with proof; --ready: exit 0 when
 //                                           no blocker is open (may work start?)
-//   close <ref> [--not-planned --reason <text>]        refuses while a criterion is open, unless not planned
+//   close <ref> [--not-planned --reason <text>] [--comment <text>]   refuses while a criterion is open, unless not
+//                                           planned; --comment: a closing note, posted as Claude's (never as the owner's)
 //   init --repo <owner/repo>                the labels and, in the order repo, the order issue (pinned)
 //
 // A <ref> is owner/repo#12, an issue's URL, or #12 when --repo is given or only one repo is configured.
@@ -58,7 +59,7 @@ export const COMMANDS = {
   tick: {args: ["ref", "id"], flags: {"--repo": "v", "--proof": "v"}},
   untick: {args: ["ref", "id"], flags: {"--repo": "v", "--reason": "v"}},
   check: {args: ["ref"], flags: {"--repo": "v", "--ready": "b"}},
-  close: {args: ["ref"], flags: {"--repo": "v", "--not-planned": "b", "--reason": "v"}},
+  close: {args: ["ref"], flags: {"--repo": "v", "--not-planned": "b", "--reason": "v", "--comment": "v"}},
   init: {args: [], flags: {"--repo": "v"}},
 };
 export function usage() {
@@ -307,6 +308,9 @@ function locked(cfg, what, fn) {
   try { return fn(); } finally { release(); }
 }
 const repoPath = s => `repos/${s.repo}/issues/${s.number}`;
+// Every comment this tool writes goes through here: it carries the hidden mark, so the Stories watcher never reads it
+// back as the owner's question (gh posts as the owner; to-do 906).
+const comment = (H, s, text) => H.rest("POST", repoPath(s) + "/comments", {body: F.claudeMarked(text)});
 function writable(s) {
   if (!s.isStory) fail(`${s.ref} is not a story (it has no ${F.STORY_LABEL} label)`);
   if (!s.trusted) fail(`${s.ref} is not trusted (its author is not an owner, member or collaborator): it is not read or changed`);
@@ -537,7 +541,7 @@ export function run(argv, io = {out: s => process.stdout.write(s + "\n"), err: s
       return body;
     });
     if (title != null && title !== s.title) H.rest("PATCH", repoPath(s), {title});
-    if (changes.length) H.rest("POST", repoPath(s) + "/comments", {body: "Criteria changed:\n" + changes.map(c => "- " + c).join("\n")});
+    if (changes.length) comment(H, s, "Criteria changed:\n" + changes.map(c => "- " + c).join("\n"));
     for (const m of warnings) warn(m);
     io.out(`${s.ref} ${changed || (title != null && title !== s.title) ? "updated" : "unchanged"}${changes.length ? ": " + changes.join("; ") : ""}`);
     return 0;
@@ -575,7 +579,7 @@ export function run(argv, io = {out: s => process.stdout.write(s + "\n"), err: s
   if (cmd === "tick" || cmd === "untick") {
     const r = ref(args[0]), done = cmd === "tick", proof = done ? oneLine(need("--proof", "a test name, a commit, a screenshot link"), 1000) : oneLine(o["--reason"] || "", 1000);
     const {s, res} = editBody(H, cfg, r, cmd, s => F.tickCriterion(s.body, args[1], done));
-    H.rest("POST", repoPath(s) + "/comments", {body: done ? F.proofLine(res.id, proof) : F.untickLine(res.id, proof)});
+    comment(H, s, done ? F.proofLine(res.id, proof) : F.untickLine(res.id, proof));
     io.out(`${s.ref} ${res.id} ${done ? "ticked" : "unticked"}: ${res.text}`);
     return 0;
   }
@@ -584,12 +588,15 @@ export function run(argv, io = {out: s => process.stdout.write(s + "\n"), err: s
     const s = writable(H.one(ref(args[0]), {fresh: true})), dropped = !!o["--not-planned"];
     if (dropped) need("--reason", "why it will not be done");
     else if (o["--reason"] != null) throw new UsageError("--reason goes with --not-planned");
+    const note = o["--comment"] == null ? "" : F.cap(String(o["--comment"]).trim(), F.COMMENT_MAX).text;
+    if (note) noPrivateRefs(H, s.repo, s.private, note, "the comment");
     if (!dropped) {
       const g = F.gate(s.parsed, s.comments);
       if (!g.ok) fail(`${s.ref} is not done: ${[g.format ? "format: " + s.parsed.flags.join(", ") : "", g.open.length ? "open: " + g.open.join(", ") : "", g.unproven.length ? "ticked without proof: " + g.unproven.join(", ") : ""].filter(Boolean).join("; ")}. Tick them with proof, or close it with --not-planned --reason <text>.`);
     }
     if (s.open) {
-      if (dropped) H.rest("POST", repoPath(s) + "/comments", {body: "Not planned: " + oneLine(o["--reason"], 1000)});
+      if (dropped) comment(H, s, "Not planned: " + oneLine(o["--reason"], 1000));
+      if (note) comment(H, s, note);
       H.rest("PATCH", repoPath(s), {state: "closed", state_reason: dropped ? "not_planned" : "completed"});
     }
     let tail = "";

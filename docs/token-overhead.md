@@ -135,6 +135,13 @@ name a non-Fable model), plan review, UI review (the UI brief rule then stops as
 rounds per job (per worker and kind, `<state>/review-rounds/`), workers may start helpers. The work check is the `work`
 watcher's own switch. A refusal says which switch and what to do instead.
 
+What it measured on one Mac (2026-12-16, one person's heavy week of home use): Roundhouse added 20% of the week's
+Claude cost, the largest items UI reviews (4.6%), helpers a worker started (4.0%), relaying worker reports (3.1%) and
+plan reviews (2.6%); a watcher wake cost 9.5-15.2 cents. Every item, with the model that runs it and the switch that
+cuts it, is in the README's "What it costs in tokens". The token counts are exact (transcript usage); which item each
+is booked to is an estimate. The made-up projects folder (`tests/helpers/token-fixture.mjs`) is test data only: it
+feeds `tests/tokens-report.test.mjs`, which checks the report's arithmetic, and is never quoted as a measurement.
+
 ## How sure these are
 
 - **The token estimate.** Characters / 2.7 is calibrated on this machine's transcripts: the context grew by 2.7-2.8

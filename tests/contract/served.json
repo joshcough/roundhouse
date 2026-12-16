@@ -421,6 +421,28 @@
      "blocked": false
     },
     {
+     "id": 28,
+     "title": "alice on r#5: Can we rename this?",
+     "kind": "for-you",
+     "created": 1799998320000,
+     "done": false,
+     "source": "review",
+     "ext": "review:github:r#5:c1",
+     "repo": "o/r",
+     "url": "https://github.com/o/r/pull/5#discussion_r1",
+     "change": "r#5",
+     "detail": "Can we rename this?",
+     "turn": "you",
+     "turnAt": 1799998320000,
+     "tag": "Review",
+     "actions": [
+      "done"
+     ],
+     "ord": 15,
+     "tab": "forYou",
+     "blocked": false
+    },
+    {
      "id": 11,
      "title": "Row 11",
      "kind": "for-you",
@@ -449,7 +471,7 @@
       "done",
       "delete"
      ],
-     "ord": 15,
+     "ord": 16,
      "tab": "forYou",
      "blocked": true
     },
@@ -483,7 +505,7 @@
       "delete",
       "foryou"
      ],
-     "ord": 16,
+     "ord": 17,
      "tab": "open",
      "blocked": true
     },
@@ -551,7 +573,7 @@
       "done",
       "delete"
      ],
-     "ord": 17,
+     "ord": 18,
      "tab": "forYou",
      "blocked": true
     },
@@ -587,7 +609,7 @@
       "delete",
       "foryou"
      ],
-     "ord": 18,
+     "ord": 19,
      "tab": "forClaude",
      "blocked": true
     },
@@ -606,7 +628,7 @@
       "undo",
       "delete"
      ],
-     "ord": 19,
+     "ord": 20,
      "tab": "catchUp",
      "blocked": false,
      "status": {
@@ -626,7 +648,7 @@
       "undo",
       "delete"
      ],
-     "ord": 20,
+     "ord": 21,
      "tab": "done",
      "blocked": false
     },
@@ -644,7 +666,7 @@
      "actions": [
       "delete"
      ],
-     "ord": 21,
+     "ord": 22,
      "tab": "done",
      "blocked": false
     },
@@ -664,7 +686,7 @@
       "undo",
       "delete"
      ],
-     "ord": 22,
+     "ord": 23,
      "tab": "done",
      "blocked": false,
      "status": {
@@ -686,7 +708,7 @@
      "outcome": "answered",
      "tag": "Question",
      "actions": [],
-     "ord": 23,
+     "ord": 24,
      "tab": "done",
      "blocked": false,
      "status": {
@@ -710,7 +732,7 @@
      "catchUp": "yours",
      "tag": "Plan",
      "actions": [],
-     "ord": 24,
+     "ord": 25,
      "tab": "catchUp",
      "blocked": false,
      "status": {
@@ -734,7 +756,7 @@
       "undo",
       "delete"
      ],
-     "ord": 25,
+     "ord": 26,
      "tab": "done",
      "blocked": false,
      "status": {
@@ -762,21 +784,53 @@
       "undo",
       "delete"
      ],
-     "ord": 26,
+     "ord": 27,
      "tab": "done",
      "blocked": false,
      "status": {
       "text": "Dismissed",
       "tone": "ok"
      }
+    },
+    {
+     "id": 29,
+     "title": "Row 29",
+     "kind": "for-you",
+     "created": 1799998260000,
+     "done": true,
+     "source": "review",
+     "ext": "review:github:r#5:c2",
+     "repo": "o/r",
+     "url": "https://github.com/o/r/pull/5#issuecomment-2",
+     "change": "r#5",
+     "doneAt": 1799999400000,
+     "doneBy": "dismissed",
+     "doneNote": "Marked handled by you",
+     "dismissedAt": 1799999400000,
+     "dismissedBy": "user",
+     "tag": "Review",
+     "actions": [
+      "undo"
+     ],
+     "ord": 28,
+     "tab": "done",
+     "blocked": false,
+     "status": {
+      "text": "Handled",
+      "tone": "ok"
+     }
     }
    ],
    "counts": {
-    "forYou": 5,
+    "forYou": 6,
     "forClaude": 3,
     "open": 1,
     "catchUp": 2,
-    "idle": 0
+    "idle": 0,
+    "reviews": 1,
+    "reviewsBy": {
+     "r#5": 1
+    }
    }
   },
   "expect": {
@@ -1053,13 +1107,23 @@
      "stepTicks": true
     },
     {
+     "id": 28,
+     "tag": "Review",
+     "actions": [
+      "done"
+     ],
+     "ord": 15,
+     "tab": "forYou",
+     "blocked": false
+    },
+    {
      "id": 11,
      "tag": "Quick",
      "actions": [
       "done",
       "delete"
      ],
-     "ord": 15,
+     "ord": 16,
      "tab": "forYou",
      "blocked": true,
      "chips": [
@@ -1080,7 +1144,7 @@
       "delete",
       "foryou"
      ],
-     "ord": 16,
+     "ord": 17,
      "tab": "open",
      "blocked": true,
      "chips": [
@@ -1100,7 +1164,7 @@
       "done",
       "delete"
      ],
-     "ord": 17,
+     "ord": 18,
      "tab": "forYou",
      "blocked": true,
      "chips": [
@@ -1142,7 +1206,7 @@
       "delete",
       "foryou"
      ],
-     "ord": 18,
+     "ord": 19,
      "tab": "forClaude",
      "blocked": true,
      "chips": [
@@ -1162,7 +1226,7 @@
       "undo",
       "delete"
      ],
-     "ord": 19,
+     "ord": 20,
      "tab": "catchUp",
      "blocked": false,
      "status": {
@@ -1177,7 +1241,7 @@
       "undo",
       "delete"
      ],
-     "ord": 20,
+     "ord": 21,
      "tab": "done",
      "blocked": false
     },
@@ -1187,7 +1251,7 @@
      "actions": [
       "delete"
      ],
-     "ord": 21,
+     "ord": 22,
      "tab": "done",
      "blocked": false
     },
@@ -1198,7 +1262,7 @@
       "undo",
       "delete"
      ],
-     "ord": 22,
+     "ord": 23,
      "tab": "done",
      "blocked": false,
      "status": {
@@ -1210,7 +1274,7 @@
      "id": 17,
      "tag": "Question",
      "actions": [],
-     "ord": 23,
+     "ord": 24,
      "tab": "done",
      "blocked": false,
      "status": {
@@ -1222,7 +1286,7 @@
      "id": 18,
      "tag": "Plan",
      "actions": [],
-     "ord": 24,
+     "ord": 25,
      "tab": "catchUp",
      "blocked": false,
      "status": {
@@ -1237,7 +1301,7 @@
       "undo",
       "delete"
      ],
-     "ord": 25,
+     "ord": 26,
      "tab": "done",
      "blocked": false,
      "status": {
@@ -1252,21 +1316,39 @@
       "undo",
       "delete"
      ],
-     "ord": 26,
+     "ord": 27,
      "tab": "done",
      "blocked": false,
      "status": {
       "text": "Dismissed",
       "tone": "ok"
      }
+    },
+    {
+     "id": 29,
+     "tag": "Review",
+     "actions": [
+      "undo"
+     ],
+     "ord": 28,
+     "tab": "done",
+     "blocked": false,
+     "status": {
+      "text": "Handled",
+      "tone": "ok"
+     }
     }
    ],
    "counts": {
-    "forYou": 5,
+    "forYou": 6,
     "forClaude": 3,
     "open": 1,
     "catchUp": 2,
-    "idle": 0
+    "idle": 0,
+    "reviews": 1,
+    "reviewsBy": {
+     "r#5": 1
+    }
    }
   }
  },

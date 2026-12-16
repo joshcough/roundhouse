@@ -43,6 +43,7 @@ An hour with every watcher on, the home settings (5-minute watchers, 6 story rep
 | `tools/live.sh` (workers recording a pass: `gh pr view`) | ~55 | ~5 | ~55 | ~5 |
 | CI watcher: `gh repo list` per owner a pass; runs of each pushed, red or billing-blocked repo a pass, the rest hourly | ~25 | ~300 | ~25 | ~60 (ETag: an unchanged repo's 304 is free) |
 | Changes watcher: 3 searches a pass (search limit), `gh pr view` only for a change that moved | ~15 | 36 search | ~15 | 36 search |
+| Changes watcher's review comments (story #178, after this table was measured): one `gh api graphql` a pass, only for his open changes that moved or still have an open comment, at most 20 (about 1 point each) | - | - | ~0 to 130 | 0 |
 | Issues and plans: `@me` and one issue list a pass | ~24 | 0 | ~24 | 0 |
 | Worktree cleanup (hourly, one `gh pr list` per worktree) | ~20 | 0 | ~20 | 0 |
 | Actions minutes (hourly) | 0 | ~4 | 0 | ~4 |

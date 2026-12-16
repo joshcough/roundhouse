@@ -104,8 +104,8 @@ test("task 5: no sign of life for 6 h ends it; no quiet state for jobs; pause re
   agentsSweep(b, t0 + 2 * MIN);
   assert.equal(listed(b, t0 + 19 * MIN).find(a => a.id === "bq1").show.kind, "working");
   const q = listed(b, t0 + 40 * MIN).find(a => a.id === "bq1");
-  assert.deepEqual([q.state, q.show.kind, q.show.group, q.quietAt], ["running", "stalled", "look", undefined], "no quiet state; 20 min with no output is stuck (to-do #405)");
-  assert.equal(q.show.line, "Stuck: no output since it started, {last}");
+  assert.deepEqual([q.state, q.show.kind, q.show.group, q.quietAt], ["running", "stalled", "working", undefined], "no quiet state; 20 min with no output is stuck (to-do #405), grey under Working (to-do #1054)");
+  assert.equal(q.show.line, "Quiet for {last} \u00b7 no output since it started");
   assert.equal(q.lastAt, t0, "{last} counts from its start");
   assert.throws(() => agentsRequest(b, "bq1", "pause", t0 + 41 * MIN), e => e.code === 409);
   agentsSweep(b, t0 + AGENT_TASK_STALE_MS + 1000);

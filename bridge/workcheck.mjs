@@ -4,14 +4,17 @@
 //   workCheck(box, facts, mem, now)              → {rows: [{key: <row id>, title: <why>, detail: <reason>}], mem}
 //   workCheckApply(box, rows, now, {mainSession}) → {out, fresh, changed}   (the bridge, after the pass)
 //   workCheckLine(n)                             → 'WORK CHECK job <id> "<label>": <why> (started by ...)'
-// Reasons: "dead" (a dead process), "ended-wait" (a wait on something already ended), "idle" (an agent that has not
-// moved). A stuck row carries `check: {reason, why, since, at}` (store and served); agentShow says "Stuck: <why>" while
-// it is fresh. One watcher line per row per reason (like STALLED): a pass that finds nothing new adds nothing, so a quiet
-// Work column costs no tokens.
+// Reasons: "dead" (a dead process), "ended-wait" (a wait on something already ended), "deadline" (a job past its own
+// deadline: `timeout N`, `--timeout N`, a counted poll loop), "hung" (a job, not a wait, with no output and no work for
+// hours), "idle" (an agent that has not moved and has no live child). A stuck row carries `check: {reason, why, since,
+// at}` (store and served); agentShow says "Claude was told: <why>" in grey while it is fresh (to-do #1054: the row is
+// Claude's, never his). One watcher line per row per reason, naming the action (stop it, retry it, answer it): a pass
+// that finds nothing new adds nothing, so a quiet Work column costs no tokens. A healthy wait is never named.
+//   workCheckWakes(mem, box, rows, now)          → the per-week tally of wakes, real and false (the watcher's own file)
 import path from "node:path";
-import {timerEndOf, sameRun, lifeOf, cleanText, agentsLabelOf, AGENT_FINISHED_STATES, AGENT_STUCK_MS} from "./agents.mjs";
+import {timerEndOf, sameRun, lifeOf, liveChildOf, jobLife, jobWaitOn, waitedOutputOf, cleanText, agentsLabelOf, AGENT_FINISHED_STATES, AGENT_STUCK_MS} from "./agents.mjs";
 import {taskOutputOf} from "../tools/job-label.mjs";
-export {checkNow, WORK_CHECK_FRESH_MS} from "./agents.mjs"; // the mark is said on the row while fresh (agents.mjs agentShow)
+export {checkNow, WORK_CHECK_FRESH_MS, waitedOutputOf} from "./agents.mjs"; // the mark is said on the row while fresh (agents.mjs agentShow)
 
 export const WORK_CHECK_GRACE_MS = 10 * 60 * 1000; // a row younger than this is not judged
 export const WORK_CHECK_ENDED_MS = 2 * 60 * 1000; // a job ended at least this long ago: a line it wrote before its end has ended its waiter
@@ -19,7 +22,12 @@ export const WORK_CHECK_DEAD_MS = 2 * 60 * 1000; // dead on two passes this far 
 export const WORK_CHECK_IDLE_MS = 9 * 60 * 1000; // an agent's last sign of life unchanged this long, over at least two passes
 export const WORK_CHECK_QUIET_MS = AGENT_STUCK_MS; // a file nothing holds and nothing changed this long: its writer is gone
 export const WORK_CHECK_ROWS_MAX = 20; // bridge/watchers.mjs WATCHER_ROWS_MAX
-export const WORK_CHECK_REASONS = ["dead", "ended-wait", "idle"];
+export const WORK_CHECK_HUNG_MS = 3 * 60 * 60 * 1000; // a job (not a wait) with no new output and no work this long: hung
+export const WORK_CHECK_DEADLINE_SLACK_MS = 2 * 60 * 1000; // past its own deadline by more than this
+export const WORK_CHECK_REASONS = ["dead", "ended-wait", "deadline", "hung", "idle"];
+// What Claude does about each (to-do #1054: every wake line names the action).
+export const WORK_CHECK_ACTION = {dead: "retry it", "ended-wait": "stop it", deadline: "stop it", hung: "stop it", idle: "answer it"};
+export const WORK_CHECK_WEEKS = 12; // weeks of wake counts kept
 const ROW_KEY = /^[A-Za-z0-9][A-Za-z0-9._:@/-]{0,99}$/;
 const ID_RE = /^[\w.:-]{1,64}$/;
 
@@ -30,17 +38,19 @@ const known = v => v === true || v === false ? v : null;
 const ask = (facts, k, x) => facts && typeof facts[k] === "function" && x != null && x !== "" ? facts[k](x) : null;
 const isObj = v => !!v && typeof v === "object" && !Array.isArray(v);
 
-// A wait loop's file: the absolute path a loop (`until` / `while`) tests, e.g. `until grep -q DONE <dir>/tasks/b1.output;
-// do sleep 5; done`, `until [ -s <file> ]`, `while ! test -f <file>`. A task output file anywhere in the loop wins.
-// "" when the command is no such loop (a path in a shell variable is unknown: "").
-const LOOP = /(?:^|[\s;&|(])(?:until|while)\s/;
-const TASK_FILE = /["']?(\/\S*\/tasks\/[\w-]{1,64}\.output)\b/;
-const TESTED = /(?:\bgrep\b[^;|&]*?\s|\[\s+!?\s*-[sfe]\s+|\btest\s+!?\s*-[sfe]\s+)["']?(\/[^\s"';|&)]+)/;
-export function waitedOutputOf(cmd) {
+// A job's own deadline from its command (ms), or 0: `timeout|gtimeout <n>[smhd]`, `--timeout[= ]<n>[smh]` or
+// `--deadline`/`--max-wait` (a bare number is seconds), or a counted poll loop `for i in $(seq [1] N) ... sleep S` (N*S).
+const UNIT = {s: 1, m: 60, h: 3600, d: 86400};
+const secs = (n, u) => +n * (UNIT[(u || "s").toLowerCase()] || 1);
+export function deadlineOf(cmd) {
   const c = String(cmd || "");
-  if (!LOOP.test(c)) return "";
-  const m = TASK_FILE.exec(c) || TESTED.exec(c);
-  return m ? m[1] : "";
+  let m = /(?:^|[\s;&|(])g?timeout\s+(?:-[sk]\s+\S+\s+)*(\d+(?:\.\d+)?)([smhd]?)\s/.exec(c + " ");
+  if (m) return Math.round(secs(m[1], m[2]) * 1000);
+  m = /--(?:timeout|deadline|max-wait)[\s=]+(\d+(?:\.\d+)?)([smh]?)\b/.exec(c);
+  if (m) return Math.round(secs(m[1], m[2]) * 1000);
+  m = /\bfor\s+\w+\s+in\s+\$\(seq\s+(?:\d+\s+)?(\d+)\)[\s\S]*?\bsleep\s+(\d+(?:\.\d+)?)([smh]?)\b/.exec(c);
+  if (m) return Math.round(+m[1] * secs(m[2], m[3]) * 1000);
+  return 0;
 }
 
 // The live rows the check judges: running or waiting, automatic (hook-made), not the Roundhouse's own plumbing, older
@@ -107,9 +117,18 @@ export function workCheck(box, facts, mem, now = Date.now()) {
     // 2. a wait on something already ended
     const w = endedWait(box, a, facts, now);
     if (w) { rows.push({key: a.id, title: w, detail: "ended-wait"}); continue; }
-    // 3. an agent that has not moved since the last check: not one waiting on his OK (his move), not one already
-    // stalled silent (that has its own STALLED line, review R3b)
-    if (idle && !waitsOnUser(a, now) && !a.stall) rows.push({key: a.id, title: `has not moved since the last check (nothing for ${min(now - life[a.id].life)} min)`, detail: "idle"});
+    if (a.task && !a.task.service && a.task.type !== "monitor") {
+      // 3. past its own deadline (to-do #1054)
+      const dl = deadlineOf(a.task.cmd), ran = now - (+a.startedAt || now);
+      if (dl && ran >= dl + WORK_CHECK_DEADLINE_SLACK_MS) { rows.push({key: a.id, title: `still running ${min(ran)} min, past its own ${min(dl)} min limit`, detail: "deadline"}); continue; }
+      // 4. hung for hours: no new output and no work (a wait is quiet by design and never hung)
+      const quiet = now - jobLife(a);
+      if (!jobWaitOn(box, a) && quiet >= WORK_CHECK_HUNG_MS && !(+a.seenAt >= jobLife(a))) { rows.push({key: a.id, title: `no output and no work for ${Math.floor(quiet / 3600000)} h`, detail: "hung"}); continue; }
+    }
+    // 5. an agent that has not moved since the last check and has no live child (a job or helper of its own: it waits on
+    // that, to-do #1054), and does not wait on his OK (his move). The silent stall no longer wakes Claude by itself: this is
+    // the one line (server.mjs stallRows sends only permission stalls).
+    if (idle && !waitsOnUser(a, now) && !liveChildOf(box, a)) rows.push({key: a.id, title: `has not moved since the last check (nothing for ${min(now - life[a.id].life)} min)`, detail: "idle"});
   }
   return {rows, mem: {at: now, life, dead}};
 }
@@ -145,15 +164,47 @@ export function workCheckApply(box, rows, now = Date.now(), {mainSession = ""} =
       continue;
     }
     a.check = {reason, why, since: now, at: now}; a.rev = ++box.last;
-    fresh.push({id: a.id, work: a.task ? "job" : "agent", label: agentsLabelOf(box, a.id) || a.id, why, by: startedBy(box, a, mainSession)});
+    fresh.push({id: a.id, work: a.task ? "job" : "agent", label: agentsLabelOf(box, a.id) || a.id, why, reason, by: startedBy(box, a, mainSession)});
   }
   for (const a of all) if (a.check && !named.has(a.id)) { delete a.check; a.rev = ++box.last; changed = true; }
   return {out, fresh, changed};
 }
 
 // The ONE watcher line for a stuck row, from its fields: the id, the kind word, the label (no double quotes), the reason
-// (the check's own words) and who started it.
+// (the check's own words), who started it and the action to take (to-do #1054).
 export function workCheckLine(n) {
   const id = ID_RE.test(String(n.id || "")) ? String(n.id) : "?";
-  return `WORK CHECK ${n.work === "job" ? "job" : "agent"} ${id} "${label(n.label)}": ${cleanText(n.why, 200, true)} (started by ${cleanText(n.by, 120, true)})`;
+  const act = WORK_CHECK_ACTION[n.reason] || (n.work === "job" ? "stop it" : "answer it");
+  return `WORK CHECK ${n.work === "job" ? "job" : "agent"} ${id} "${label(n.label)}": ${cleanText(n.why, 200, true)} (started by ${cleanText(n.by, 120, true)}); action: ${act}`;
+}
+
+// The ISO week of a time, "2026-W51" (UTC).
+export function weekOf(t) {
+  const d = new Date(t); const day = (d.getUTCDay() + 6) % 7;
+  const th = new Date(Date.UTC(d.getUTCFullYear(), d.getUTCMonth(), d.getUTCDate() - day + 3));
+  const y = th.getUTCFullYear(), first = new Date(Date.UTC(y, 0, 4));
+  const w = 1 + Math.round(((th - first) / 86400000 - 3 + ((first.getUTCDay() + 6) % 7)) / 7);
+  return `${y}-W${String(w).padStart(2, "0")}`;
+}
+// Wakes per week (to-do #1054, "so we can see the rate"): mem {weeks: {<week>: {wakes, real, false}}, woke: {<row id>:
+// {reason, at, week}}}. A row named with a new reason is one wake (the bridge sends one line). When its mark goes: the
+// row ended (stopped, failed, done, or gone from Work) → real (the work did need ending or redoing); the row is still
+// running → false (it went on by itself). A mark replaced by another reason counts as neither (the new one is a wake).
+export function workCheckWakes(mem, box, rows, now = Date.now()) {
+  const was = isObj(mem) && isObj(mem.woke) ? mem.woke : {}, weeks = {};
+  for (const [k, v] of Object.entries(isObj(mem) && isObj(mem.weeks) ? mem.weeks : {})) if (isObj(v)) weeks[k] = {wakes: +v.wakes || 0, real: +v.real || 0, false: +v.false || 0};
+  const tally = k => weeks[k] || (weeks[k] = {wakes: 0, real: 0, false: 0});
+  const named = new Map((rows || []).map(r => [String(r.key), String(r.detail || "")]));
+  const all = [...(box && box.agents || []), ...(box && box.young || [])];
+  const woke = {};
+  for (const [id, w] of Object.entries(was)) {
+    if (!isObj(w)) continue;
+    if (named.get(id) === w.reason) { woke[id] = w; continue; }
+    if (named.has(id)) continue; // a new reason: the new wake below
+    const a = all.find(x => x.id === id);
+    tally(String(w.week || weekOf(+w.at || now)))[!a || !sameRun(a) ? "real" : "false"]++;
+  }
+  for (const [id, reason] of named) if (!woke[id]) { woke[id] = {reason, at: now, week: weekOf(now)}; tally(weekOf(now)).wakes++; }
+  const keep = Object.keys(weeks).sort().slice(-WORK_CHECK_WEEKS);
+  return {weeks: Object.fromEntries(keep.map(k => [k, weeks[k]])), woke};
 }

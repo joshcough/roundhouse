@@ -115,11 +115,11 @@ test("orphaned: an `until [ -s <task>.output ]` loop on the empty output of a ta
   assert.notEqual(row(b, "or1", t0 + MIN + 5).show.kind, "orphaned", "one pass is not enough");
   passes(b, t0, 2, 6 * 60, () => null, {awaited});
   const now = t0 + 6 * 60 * MIN + 5000, r = row(b, "or1", now);
-  assert.deepEqual([r.show.group, r.show.kind, r.show.tone, r.actions], ["look", "orphaned", "orange", ["stop"]]);
-  assert.equal(r.show.line, "Orphaned: waits for output from Run the unit tests that ended and wrote none · running {state}");
+  assert.deepEqual([r.show.group, r.show.kind, r.show.tone, r.actions], ["working", "orphaned", "grey", ["stop"]], "to-do #1054: Claude's (the Work check wakes it), never his: grey under Working");
+  assert.equal(r.show.line, "Waiting on Run the unit tests · it ended without output · {state}");
   const live = row(b, "or2", now);
   assert.notEqual(live.show.kind, "orphaned", "a loop on a task that still runs is no orphan");
-  assert.deepEqual([live.show.group, live.show.kind, live.actions.includes("stop")], ["look", "stalled", true], "6 h with no output: stuck, so it has Stop too (to-do #958)");
+  assert.deepEqual([live.show.group, live.show.kind, live.show.line, live.actions.includes("stop")], ["working", "waiting", "Waiting on Run the UI tests · {state}", false], "a wait on a job that still runs: a healthy wait, however long (to-do #1054)");
   const fresh = t0 + 6 * 60 * MIN;
   job(b, "or-new", "Run the lint", fresh); // a job at work (young, then listed): neither orphaned nor stuck
   const listedAt = fresh + 2 * MIN;

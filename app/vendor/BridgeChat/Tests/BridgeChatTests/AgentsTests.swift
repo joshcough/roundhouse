@@ -388,7 +388,7 @@ final class AgentsTests: XCTestCase {
 
     /// To-do #980: the queued rows' group says "Queued", as the board does (it said "Not started").
     func testNowGroupTitlesMatchTheBoard() {
-        XCTAssertEqual(AgentsStore.nowGroups.map(\.title), ["Needs a look", "Working", "Paused", "Queued"])
+        XCTAssertEqual(AgentsStore.nowGroups.map(\.title), ["Working", "Paused", "Queued"], "to-do #1054: no Needs a look")
         XCTAssertEqual(AgentsStore.groupTitle("idle"), "Queued")
     }
 

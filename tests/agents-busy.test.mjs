@@ -1,7 +1,8 @@
 // tests/agents-busy.test.mjs — to-do #750 (msg #887: a guitar test run showed "Stuck: no output since it started, 28m"
 // under Needs a look while xcodebuild was at work and wrote to its own log file). bridge/agents.mjs: a job whose
 // processes use the CPU, or write to files of their own, is at work whatever it prints: "Running · quiet {last}" under
-// Working. A job with no CPU use and no growth for 20 minutes is stuck as before; so is a wait that only polls.
+// Working. A job with no CPU use and no growth for 20 minutes is stuck as before (to-do #1054: grey under Working, "Quiet
+// for {last}"); a wait that only polls is a wait ("Waiting on <thing>"), never stuck.
 import test from "node:test";
 import assert from "node:assert/strict";
 import {mkdtempSync, mkdirSync, writeFileSync, appendFileSync, utimesSync, realpathSync} from "node:fs";
@@ -42,7 +43,7 @@ test("no CPU use and no growth for 20 min is Stuck as before; a busy job that st
   job(b, "bx2", "Build the app", t0);
   passes(b, t0, 1, 28, false);
   const r = row(b, "bx2", t0 + 28 * MIN + 5000);
-  assert.deepEqual([r.show.group, r.show.kind, r.show.line, r.lastAt], ["look", "stalled", "Stuck: no output since it started, {last}", t0]);
+  assert.deepEqual([r.show.group, r.show.kind, r.show.tone, r.show.line, r.lastAt], ["working", "stalled", "grey", "Quiet for {last} \u00b7 no output since it started", t0]);
   // unknown (ps or lsof failed, or the first pass) is no sign of life either
   job(b, "bx3", "Build the other app", t0);
   passes(b, t0, 1, 28, null);
@@ -56,11 +57,11 @@ test("no CPU use and no growth for 20 min is Stuck as before; a busy job that st
   assert.deepEqual([mid.show.group, mid.show.line.startsWith("Running in the background")], ["working", true], "no longer at work, not yet 20 min: the plain line again");
   passes(b2, t0, 50, 51, false);
   const late = row(b2, "bx4", t0 + 51 * MIN);
-  assert.deepEqual([late.show.group, late.show.kind, late.show.line], ["look", "stalled", "Stuck: no output since it started, {last}"]);
+  assert.deepEqual([late.show.group, late.show.kind, late.show.line], ["working", "stalled", "Quiet for {last} \u00b7 no output since it started"]);
   assert.equal(late.lastAt, t0 + 30 * MIN, "{last} counts from the last time it was seen at work");
 });
 
-test("the board hears the line change (rev), new output ends the quiet line, and a busy job says 'may be stuck' only at three times its usual time", () => {
+test("the board hears the line change (rev), new output ends the quiet line, and a busy job never says 'may be stuck' (to-do #1054)", () => {
   const t0 = (T += 10 * 3600e3), b = box();
   job(b, "bx5", "Run the tests", t0);
   passes(b, t0, 1, 19, true);
@@ -76,17 +77,17 @@ test("the board hears the line change (rev), new output ends the quiet line, and
   passes(b, t0, 24, 91, true);
   assert.equal(row(b, "bx5", t0 + 89 * MIN).show.group, "working");
   const long = row(b, "bx5", t0 + 91 * MIN + 5000);
-  assert.deepEqual([long.show.group, long.show.kind], ["look", "long"], "three times a test run's 30 min");
+  assert.deepEqual([long.show.group, long.show.kind], ["working", "working"], "three times a test run's 30 min and at work: no 'may be stuck' (the Work check judges deadlines and hangs)");
 });
 
-test("a wait only polls: its CPU is no sign of life (to-do #405 stands); a service is never quiet or stuck", () => {
+test("a wait only polls: it reads 'Waiting on <thing>', never stuck (to-do #1054); a service is never quiet or stuck", () => {
   const t0 = (T += 10 * 3600e3), b = box();
   job(b, "bx6", "Wait for main CI run", t0);
   job(b, "bx7", "Check the run", t0, {cmd: "gh run watch 4924758 --exit-status"});
   job(b, "bx8", "Dev bridge on port 24555", t0);
   passes(b, t0, 1, 28, true);
-  assert.equal(row(b, "bx6", t0 + 28 * MIN + 5000).show.kind, "stalled");
-  assert.equal(row(b, "bx7", t0 + 28 * MIN + 5000).show.kind, "stalled");
+  assert.deepEqual([row(b, "bx6", t0 + 28 * MIN + 5000).show.kind, row(b, "bx6", t0 + 28 * MIN + 5000).show.line], ["waiting", "Waiting on main CI run \u00b7 {state}"]);
+  assert.deepEqual([row(b, "bx7", t0 + 28 * MIN + 5000).show.kind, row(b, "bx7", t0 + 28 * MIN + 5000).show.line], ["waiting", "Waiting on GitHub run 4924758 \u00b7 {state}"]);
   const s = row(b, "bx8", t0 + 28 * MIN + 5000);
   assert.deepEqual([s.show.kind, s.show.line.includes("quiet")], ["working", false]);
 });

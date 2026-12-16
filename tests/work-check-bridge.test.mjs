@@ -62,10 +62,10 @@ test("AC1/AC2/AC7: the Work check is on by default; a pass names the waiter on a
   assert.equal(e.error, undefined, b.out());
   const lines = b.terminal().filter(m => m.kind === "workcheck");
   assert.equal(lines.length, 1, b.out());
-  assert.equal(lines[0].text, 'WORK CHECK job bwait "Wait for the build": waits on a job that already ended ("Build the app") (started by another session)');
+  assert.equal(lines[0].text, 'WORK CHECK job bwait "Wait for the build": waits on a job that already ended ("Build the app") (started by another session); action: stop it');
   assert.deepEqual(formatRows(lines), [lines[0].text], "the watcher prints it as it is");
   const a = await b.agent("bwait");
-  assert.equal(a.show.line, 'Stuck: waits on a job that already ended ("Build the app"), {last}');
+  assert.equal(a.show.line, 'Claude was told: waits on a job that already ended ("Build the app") \u00b7 {last}');
   assert.equal(a.check.why, 'waits on a job that already ended ("Build the app")');
   const card = await b.keyed("GET", "/v1/watchers/work");
   assert.deepEqual(card.json.open, [], "its rows are Work rows, not to-dos");

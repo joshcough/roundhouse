@@ -120,7 +120,7 @@ test("bridge 4 (to-do #750): a job that prints nothing for 30 min but writes its
   const a = await b.agent("bbusy");
   assert.deepEqual([a.show.group, a.show.kind, a.lastAt, a.quietSince], ["working", "working", ago, ago]);
   const i = await b.agent("bidle");
-  assert.deepEqual([i.show.group, i.show.kind, i.show.line], ["look", "stalled", "Stuck: no output since it started, {last}"], "asleep: no CPU, no growth");
+  assert.deepEqual([i.show.group, i.show.kind, i.show.line], ["working", "stalled", "Quiet for {last} \u00b7 no output since it started"], "asleep: no CPU, no growth (to-do #1054: grey under Working)");
   assert.equal(b.out().includes(base), false, "the log names no path");
 });
 

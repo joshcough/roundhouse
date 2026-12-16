@@ -389,7 +389,7 @@ import {migrateState, TOKEN_SERVICE, LEGACY_TOKEN_SERVICE, sayOnce} from "../too
 import {resolveOrExit, resolveBridge, configDir, LEGACY_PORT} from "../tools/bridge-target.mjs";
 import {jiraLoad, jiraSave, jiraSync, jiraView, jiraText, JIRA_BODY_MAX} from "./jira.mjs";
 import {storiesLoad, storiesSave, storiesSync, storiesView, storiesText, storiesTalkLoad, storiesTalkSave, storiesComments, storyMessageText, storiesReplyAdd, storiesReplies, storiesPosted, STORIES_BODY_MAX} from "./stories-store.mjs";
-import {workCheckApply, workCheckLine, checkNow} from "./workcheck.mjs";
+import {workCheckApply, workCheckLine} from "./workcheck.mjs";
 import {glabSignin, glabRun, pathWithBrew, gitlabHostOf, GLAB_DIRS} from "./glab.mjs";
 import {tabsLoad, tabsSave, tabsChange, TABS_BODY_MAX} from "./tabs.mjs";
 import {dismissedLoad, dismissedAdd, dismissedChange, DISMISSED_BODY_MAX} from "./dismissed.mjs";
@@ -2371,13 +2371,13 @@ const changesWatcherOn = () => { try { return !!watchersConfigLoad(STATE_DIR, wa
 // "Stuck: <why>"), and each row that is new or has a new reason gets ONE watcher row of kind "workcheck" (workCheckLine:
 // 'WORK CHECK job <id> "<label>": <why> (started by ...)'), delivered to the main session like STALLED. A pass that names
 // nothing new adds nothing: no tokens while Work is fine. The bridge's own row: never owed.
-const idleMarked = (box, id, now) => { const a = [...box.agents, ...box.young].find(x => x.id === id); return !!(a && checkNow(a, now) && a.check.reason === "idle"); };
 function workCheckRows(rows) {
   const box = agentsLoad(AGENTS_FILE);
   if (!agentsLoaded(box)) return {out: {}, actions: []}; // no rows at all (the pass itself fails on a file that does not parse)
   const r = workCheckApply(box, rows, Date.now(), {mainSession: aiSession && aiSession.id || ""}); // "started by you": the registered AI session (review R7)
   if (r.changed) saveAgents(box);
-  for (const n of r.fresh) { const l = workCheckLine(n); terminalAdd(l, null, DEFAULT_APP, null, {kind: "workcheck"}); console.log("work check: " + l.replace(/^WORK CHECK /, "")); }
+  const wakeIdle = wakeOn("wakeIdle"); // token switch (story #194): off, an idle agent is still marked, Claude is not woken
+  for (const n of r.fresh) { if (n.reason === "idle" && !wakeIdle) { console.log("work check: " + workCheckLine(n).replace(/^WORK CHECK /, "") + " (not told: wakeIdle off)"); continue; } const l = workCheckLine(n); terminalAdd(l, null, DEFAULT_APP, null, {kind: "workcheck"}); console.log("work check: " + l.replace(/^WORK CHECK /, "")); }
   if (r.fresh.length) terminalNotify();
   return {out: r.out, actions: r.fresh.map(n => ({did: "sent", text: `${n.work} ${n.id}: ${n.why}`}))};
 }
@@ -3402,7 +3402,8 @@ setInterval(() => {
     const box = agentsLoad(AGENTS_FILE), now = Date.now(), due = agentsPromptNotes(box, now, PROMPT_NOTE_MS), swept = agentsSweep(box, now);
     const st = agentsLoaded(box) ? agentsStalls(box, now, {promptMs: STALL_PROMPT_MS, silentMs: STALL_SILENT_MS, facts: {commitAt: worktreeCommitAt}}) : {changed: false, fresh: []};
     if (swept || due.length || st.changed) saveAgents(box);
-    promptNotes(due); stallRows(st.fresh.filter(n => !(n.reason === "silent" && idleMarked(box, n.id, now)))); // after the save: a line is never sent twice; a silent agent the Work check already named gets no second line (story #170, review R3b)
+    promptNotes(due); stallRows(st.fresh.filter(n => n.reason !== "silent")); // after the save: a line is never sent twice. A silent agent is the Work check's to wake Claude about (to-do #1054: only one with no live child, counted per week); its row still shows it, grey
+
     if (agentsLoaded(box)) { rows = [...box.agents, ...box.young]; listed = box.agents; }
   } catch (err) { console.error("agents sweep: " + err.message); } // not loaded: rows stays null and todoAgentRows decides (null for a broken file)
   try { changesPruned(); const tbox = todosSettled(rows); if (listed) queueReadyCheck(listed, tbox); } catch (err) { console.error("to-do settle: " + err.message); }

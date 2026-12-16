@@ -918,7 +918,7 @@
    "text": "Failed: exit code 3 · 2:30 PM"
   },
   {
-   "what": "stuck: silent 40 min, under Needs a look (to-do #176, #405)",
+   "what": "stuck: silent 40 min, grey under Working: Claude's, not his (to-do #176, #405, #1054)",
    "stored": {
     "id": "stall-silent",
     "auto": true,
@@ -947,17 +947,17 @@
      "since": 1796307600000
     },
     "show": {
-     "group": "look",
+     "group": "working",
      "kind": "stalled",
-     "tone": "orange",
-     "line": "Stuck: Wait for main CI run, {last}",
+     "tone": "grey",
+     "line": "Quiet for {last} · last: Wait for main CI run",
      "step": false
     }
    },
-   "group": "look",
-   "tone": "orange",
+   "group": "working",
+   "tone": "grey",
    "kind": "stalled",
-   "text": "Stuck: Wait for main CI run, 40m"
+   "text": "Quiet for 40m · last: Wait for main CI run"
   },
   {
    "what": "stalled: a permission open 15 min (to-do #176)",

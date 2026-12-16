@@ -1,13 +1,15 @@
-// tests/tokens-report.test.mjs — the token report (story #194, bridge/tokens.mjs): where this profile's tokens go, by
-// part and item, overhead apart from baseline, from a made-up projects folder (tests/helpers/token-fixture.mjs). Never
-// a real transcript: every test here reads fixture files in a temp folder.
+// tests/tokens-report.test.mjs — the token report (story #194, to-do #1041, bridge/tokens.mjs): where this profile's
+// tokens go, call by call, by part and item, overhead (low, best, high) apart from baseline, from made-up projects
+// folders (tests/helpers/token-fixture.mjs, and tests/helpers/token-audit-fixture.mjs for the audit's figures). Never a
+// real transcript: every test here reads fixture files in a temp folder.
 import test from "node:test";
 import assert from "node:assert/strict";
 import fs from "node:fs";
 import path from "node:path";
-import {buildReport, projectsDirOf, transcriptFiles, newAccount, wakeOfLine, wakeOfNotification, PARTS, ITEMS} from "../bridge/tokens.mjs";
+import {buildReport, projectsDirOf, transcriptFiles, newAccount, wakeOfLine, wakeOfNotification, callKind, toolKind, PARTS, ITEMS} from "../bridge/tokens.mjs";
 import {helperKind} from "../tools/helper-kind.mjs";
 import {writeTokenFixture, CHAT_HELPER} from "./helpers/token-fixture.mjs";
+import {writeAuditFixture, AUDIT} from "./helpers/token-audit-fixture.mjs";
 import {tempDir} from "./helpers/temp.mjs";
 import {addonsBridge, until} from "./helpers/addons-bridge.mjs";
 
@@ -19,10 +21,10 @@ async function fixtureReport(t) {
 }
 const item = (r, id) => r.parts.flatMap(p => p.items).find(i => i.id === id);
 
-test("AC1: tokens and cost per day and per week, split into the main session, workers, reviewers, watchers, hooks and briefs, and skills", async t => {
+test("AC1: tokens and cost per day and per week, split into the main session, workers, reviewers and watchers", async t => {
   const {report: r} = await fixtureReport(t);
-  assert.deepEqual(r.parts.map(p => p.id), ["main", "workers", "reviewers", "watchers", "hooks", "skills"]);
-  assert.deepEqual(r.parts.map(p => p.label), ["Main session", "Workers", "Reviewers", "Watchers", "Hooks and briefs", "Skills"]);
+  assert.deepEqual(r.parts.map(p => p.id), ["main", "workers", "reviewers", "watchers"]);
+  assert.deepEqual(r.parts.map(p => p.label), ["Main session", "Workers", "Reviewers", "Watchers"]);
   for (const p of r.parts) assert.ok(p.week.tokens > 0 && p.week.usd > 0, p.id + " has tokens and cost");
   const sum = r.parts.reduce((s, p) => s + p.week.tokens, 0);
   assert.ok(Math.abs(sum - r.total.week.tokens) <= r.parts.length * 2, `the parts add up to the total (${sum} vs ${r.total.week.tokens})`);
@@ -35,32 +37,34 @@ test("AC1: tokens and cost per day and per week, split into the main session, wo
   assert.equal(r.total.today.tokens, r.byDay[6].tokens);
 });
 
-test("AC2: each part lists its top items (which watcher, which skill, which kind of job) with tokens, cost and share; the method says what is measured and what is estimated", async t => {
+test("AC2: each part lists its top items (which watcher, which kind of job) with tokens, cost, calls and share; the method says what is measured and what is estimated", async t => {
   const {report: r} = await fixtureReport(t);
   for (const p of r.parts) {
     assert.ok(p.items.length > 0, p.id + " lists items");
-    for (const i of p.items) { assert.ok(i.week.tokens >= 0 && typeof i.week.usd === "number" && typeof i.share === "number" && typeof i.costShare === "number", i.id); assert.ok(i.label && !/^\w+\.\w/.test(i.label), "a label in words: " + i.label); }
+    for (const i of p.items) { assert.ok(i.week.tokens >= 0 && typeof i.week.usd === "number" && typeof i.share === "number" && typeof i.costShare === "number" && i.calls >= 0, i.id); assert.ok(i.label && !/^\w+\.\w/.test(i.label), "a label in words: " + i.label); }
     for (let k = 1; k < p.items.length; k++) assert.ok(p.items[k - 1].week.usd >= p.items[k].week.usd, p.id + ": costliest first");
   }
   // which watcher, with its wakes (2 days x: TODO READY + QUEUE READY, STALLED + TODO IDLE, two WORK CHECKs)
   assert.deepEqual(["watchers.ready", "watchers.idle", "watchers.workcheck"].map(id => item(r, id).wakes), [4, 4, 4]);
   for (const id of ["watchers.ready", "watchers.idle", "watchers.workcheck"]) assert.ok(item(r, id).perWake.tokens > 0 && item(r, id).perWake.usd > 0, id + " per wake");
-  // which skill
-  assert.equal(item(r, "skills.skill:coordinator").label, "coordinator"); assert.ok(item(r, "skills.skill:deploy-notes"));
   // which kind of job
-  for (const id of ["workers.build", "workers.fix", "workers.plan", "workers.extra", "workers.chat", "reviewers.code", "reviewers.rounds", "reviewers.ui", "reviewers.plan"]) assert.ok(item(r, id) && item(r, id).week.tokens > 0, id);
+  for (const id of ["workers.build", "workers.fix", "workers.plan", "workers.extra", "workers.chat", "workers.cli", "reviewers.code", "reviewers.rounds", "reviewers.ui", "reviewers.plan", "main.answer", "main.relay", "main.reports"]) assert.ok(item(r, id) && item(r, id).week.tokens > 0, id);
   assert.ok(r.parts.find(p => p.id === "reviewers").fable.week.usd > 0, "the reviewers' Fable cost is named");
   assert.ok(r.method.measured.length >= 2 && r.method.estimated.length >= 2);
   assert.match(r.method.measured.join(" "), /usage/); assert.match(r.method.estimated.join(" "), /split|description/);
 });
 
-test("AC6: the headline is the overhead beyond plain terminal work; coding agents and every review are baseline", async t => {
+test("AC6: the headline is the overhead beyond plain terminal work; coding agents, plan writers and every review are baseline", async t => {
   const {report: r} = await fixtureReport(t);
-  for (const id of ["workers.build", "workers.fix", "reviewers.code", "reviewers.rounds", "reviewers.ui", "reviewers.plan", "main.asks"]) assert.equal(item(r, id).overhead, false, id + " is baseline");
-  for (const id of ["watchers.ready", "watchers.idle", "watchers.workcheck", "watchers.upkeep", "main.reports", "main.cli-done", "main.cli-say", "hooks.brief", "hooks.briefs", "workers.extra", "skills.skill:coordinator"]) assert.equal(item(r, id).overhead, true, id + " is overhead");
-  assert.equal(item(r, "skills.skill:deploy-notes").overhead, false, "his own skill is his");
-  const ov = r.parts.flatMap(p => p.items).filter(i => i.overhead).reduce((s, i) => s + i.week.tokens, 0);
-  assert.ok(Math.abs(ov - r.overhead.week.tokens) <= 40, "overhead = the overhead items");
+  for (const id of ["workers.build", "workers.fix", "workers.plan", "reviewers.code", "reviewers.rounds", "reviewers.ui", "reviewers.plan"]) assert.deepEqual(item(r, id).weight, {low: 0, best: 0, high: 0}, id + " is baseline");
+  for (const id of ["watchers.ready", "watchers.idle", "watchers.workcheck", "watchers.upkeep", "main.reports", "main.relay", "workers.cli", "workers.chat"]) assert.deepEqual(item(r, id).weight, {low: 1, best: 1, high: 1}, id + " is overhead in every estimate");
+  assert.deepEqual(item(r, "main.answer").weight, {low: 0, best: 1, high: 1}, "answering him: plain Claude Code would do it in its own session");
+  assert.deepEqual(item(r, "workers.extra").weight, {low: 0, best: 0.5, high: 1}, "helpers a worker started: half in the best estimate");
+  for (const i of r.parts.flatMap(p => p.items)) assert.equal(i.overhead, i.weight.best > 0, i.id);
+  const ov = r.parts.flatMap(p => p.items).reduce((s, i) => s + i.week.tokens * i.weight.best, 0);
+  assert.ok(Math.abs(ov - r.overhead.week.tokens) <= 40, "overhead = the items, weighed for the best estimate");
+  assert.equal(r.overhead.week.usd, r.overhead.range.best.week.usd);
+  assert.ok(r.overhead.range.low.week.usd <= r.overhead.range.best.week.usd && r.overhead.range.best.week.usd <= r.overhead.range.high.week.usd);
   assert.ok(Math.abs(r.overhead.week.tokens + r.baseline.week.tokens - r.total.week.tokens) <= 2);
   assert.ok(r.overhead.costShare > 0 && r.overhead.costShare < 1);
   for (const p of r.parts) assert.ok(p.overhead.tokens <= p.week.tokens);
@@ -105,7 +109,8 @@ test("wakes: his words through any road are his asks; watcher lines, reports and
   a.onAttachment({attachment: {type: "hook_additional_context"}, rendered: [{content: "the hook hands over:\nTODO READY #5 [claude] x\nTERMINAL MSG #10 [chat]: and this\nLAST 10"}]}, t0 + 4);
   call(3, t0 + 5);
   const d = Object.values(a.result().days)[0];
-  assert.ok(d["watchers.upkeep"].tokens > 0 && d["main.asks"].tokens > d["watchers.upkeep"].tokens, "after the watcher's lines, the turn is his");
+  assert.ok(d["watchers.upkeep"].tokens > 0 && d["main.relay"].tokens > d["watchers.upkeep"].tokens, "after the watcher's lines, the turn is his (and these calls only wait: relaying)");
+  assert.equal(d["watchers.upkeep"].calls, 1); assert.equal(d["main.relay"].calls, 2);
   assert.equal(a.result().wakes[Object.keys(a.result().days)[0]]["watchers.ready"], 1, "a watcher line handed over with his message is counted, his words still own the turn");
 });
 
@@ -176,7 +181,82 @@ test("AC5 bridge: the report comes from the bridge's own CLAUDE_CONFIG_DIR; with
   assert.ok(v.report.calls > 0);
 });
 
-test("every fixed item names a part of the six", () => {
+test("every fixed item names a part of the four", () => {
   const ids = new Set(PARTS.map(p => p.id));
   for (const [id, it] of Object.entries(ITEMS)) assert.ok(ids.has(it.part) && id.startsWith(it.part + "."), id);
+});
+
+// ---- the overhead audit of 2026-12-16 (to-do #1041): a call is booked in full by why it happened, not by text length
+const AUDIT_NOW = new Date(2026, 11, 15, 20, 0, 0).getTime();
+async function auditReport(t) {
+  const dir = tempDir(t, "rh-tokens-audit-"), projects = writeAuditFixture(dir);
+  return (await buildReport({dir: projects, from: "env", now: AUDIT_NOW})).report;
+}
+const near = (got, want, what) => assert.ok(Math.abs(got - want) <= want * 0.05, `${what}: ${got} is not within 5% of the audit's ${want}`);
+
+test("audit: the report matches the audit's figures, a day, within 5%", async t => {
+  const r = await auditReport(t), S = r.sources;
+  assert.equal(r.daysUsed, 7);
+  near(r.total.perDay.usd, AUDIT.total, "all Claude cost");
+  near(S.coordinator.perDay.usd, AUDIT.coordinator, "the coordinator session, all of it");
+  assert.ok(S.coordinator.answering.perDay.usd <= AUDIT.answeringAtMost * 1.05, "real answering is at most $14");
+  near(S.coordinator.answering.perDay.usd + S.coordinator.relay.perDay.usd, S.coordinator.perDay.usd, "answering + relaying = the coordinator");
+  near(S.bridgeOnly.perDay.usd, AUDIT.bridgeOnly, "bridge-only calls in workers and reviewers");
+  near(S.rebuilds.perDay.usd, AUDIT.rebuilds, "cache rebuilds after a 5+ minute pause");
+  near(S.rebuilds.idle.perDay.usd, AUDIT.rebuildsIdle, "of them, after going idle");
+  near(S.extraHelpers.perDay.usd, AUDIT.extraHelpers, "helpers a worker started");
+  const R = r.overhead.range;
+  near(R.low.perDay.usd, AUDIT.low, "low"); near(R.best.perDay.usd, AUDIT.best, "best"); near(R.high.perDay.usd, AUDIT.high, "high");
+  assert.ok(Math.abs(R.low.costShare - AUDIT.lowShare) <= 0.01 && Math.abs(R.best.costShare - AUDIT.bestShare) <= 0.01 && Math.abs(R.high.costShare - AUDIT.highShare) <= 0.01, "13%, 28%, 38% of cost");
+  assert.equal(r.overhead.perDay.usd, R.best.perDay.usd, "the headline is the best estimate");
+  near(r.baseline.perDay.usd + r.overhead.perDay.usd, r.total.perDay.usd, "baseline + overhead = all");
+});
+
+test("audit: a call that exists only because of the bridge counts in full; reviews are baseline", async t => {
+  const r = await auditReport(t);
+  const perDay = id => (item(r, id) || {perDay: {usd: 0}}).perDay.usd, calls = id => (item(r, id) || {calls: 0}).calls;
+  // step ticks: 11 a day, each $1.00, though their text is a few dozen characters
+  assert.equal(calls("workers.cli"), 77); near(perDay("workers.cli"), 11, "ticks in full");
+  // his turns split: real work, and calls that only ran bridge commands or re-armed the watcher
+  assert.equal(calls("main.answer"), 98); assert.equal(calls("main.relay"), 70);
+  assert.equal(item(r, "watchers.upkeep").wakes, 70); assert.equal(item(r, "watchers.ready").wakes, 49);
+  near(item(r, "watchers.upkeep").perWake.usd, 1, "a watcher restart: one whole call");
+  // the rebuilds: their cache write, not the job's
+  assert.equal(r.sources.rebuilds.calls, 525);
+  near(perDay("workers.rebuild-idle"), 42, "after going idle"); near(perDay("workers.rebuild-wait"), 33, "after a slow command");
+  near(perDay("workers.build"), 237, "the work itself stays with the job");
+  near(perDay("reviewers.code"), 30, "a review is work he would do anyway");
+  assert.equal(item(r, "reviewers.code").overhead, false);
+});
+
+test("call kinds: bridge-only, relaying, spawn, work", () => {
+  assert.equal(callKind([toolKind("Bash", {command: "node tools/bridge.mjs --agent-step --self 2"})]), "bridge-only");
+  assert.equal(callKind([toolKind("Bash", {command: "node /x/roundhouse/tools/bridge.mjs --done 3 ok"}), toolKind("Bash", {command: "node tools/bridge.mjs --say hi"})]), "bridge-only");
+  assert.equal(callKind([toolKind("Monitor", {command: "zsh tools/term-watch.sh --stream"})]), "relay");
+  assert.equal(callKind([toolKind("Bash", {command: "zsh tools/term-watch.sh"}), toolKind("TaskOutput", {})]), "relay");
+  assert.equal(callKind([toolKind("Agent", {}), toolKind("Bash", {command: "node tools/bridge.mjs --say x"})]), "spawn");
+  assert.equal(callKind([toolKind("Bash", {command: "npm test"}), toolKind("Bash", {command: "node tools/bridge.mjs --say x"})]), "work");
+  assert.equal(callKind([]), "text-only");
+});
+
+test("cache rebuilds: only a helper's, only after 5+ minutes, only when it rewrites most of a large context", () => {
+  const T = AUDIT_NOW - 6 * 3600000, use = (cw, cr) => ({input_tokens: 0, cache_creation_input_tokens: cw, cache_read_input_tokens: cr, output_tokens: 0});
+  const run = (owner, steps) => {
+    const a = newAccount(owner ? {owner, role: "workers"} : {});
+    let t = T; steps.forEach(([gapMin, u], i) => { t += gapMin * 60000; a.onAssistant({message: {id: "m" + i, model: "claude-opus-5-5", content: [], usage: u}}, t); });
+    return Object.values(a.result().days)[0];
+  };
+  const d = run("workers.build", [[0, use(1000, 100000)], [6, use(150000, 0)], [1, use(1000, 150000)], [4, use(150000, 0)], [10, use(20000, 10000)]]);
+  assert.equal(d["workers.rebuild-idle"].calls, 1, "the 6-minute pause after a turn ended; not the 4-minute one, not a small context");
+  assert.ok(Math.abs(d["workers.rebuild-idle"].usd - 150000 * 5 / 1e6) < 1e-9, "its cache write");
+  assert.equal(run(null, [[0, use(1000, 100000)], [30, use(150000, 0)]])["main.plain"].calls, 2, "the main session's cache lasts an hour: not counted (and a session that never ran Roundhouse is plain)");
+});
+
+test("a main session that never ran Roundhouse is plain Claude Code: baseline", () => {
+  const a = newAccount();
+  a.onUser({message: {content: "fix the bug"}, promptSource: "typed"}, AUDIT_NOW - 1000);
+  a.onAssistant({message: {id: "p1", model: "claude-opus-5-5", content: [{type: "tool_use", id: "t1", name: "Bash", input: {command: "npm test"}}], usage: {input_tokens: 10, output_tokens: 10}}}, AUDIT_NOW);
+  const d = Object.values(a.result().days)[0];
+  assert.deepEqual(Object.keys(d), ["main.plain"]);
+  assert.deepEqual(ITEMS["main.plain"].weight, [0, 0, 0]);
 });

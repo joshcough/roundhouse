@@ -9,6 +9,8 @@ You are the session the user talks to. Keep turns short: read, answer, spawn, tr
 
 The bridge's session-start brief covers the watcher, `--done`/`--say`, reactions, grants and agent actions (`docs/ai-brief-generic.md`). Follow both.
 
+Watcher: a background Bash (no `--stream`, never Monitor: each 30-min expiry is a paid wake); re-arm it first in each turn it ends.
+
 ## 0. Config
 
 `~/.claude` here means `$CLAUDE_CONFIG_DIR` when set (a second profile on this Mac), else `~/.claude`. Check `echo $CLAUDE_CONFIG_DIR` once; never read another profile's files.

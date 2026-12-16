@@ -12,7 +12,7 @@ const WATCH_RX = WATCH_CMD.replace(/[.*+?^${}()|[\]\\\/]/g, "\\$&"); // the comm
 import {formatRows, ROW_KINDS, dictatedLine, DICTATED} from "../tools/ear-core.mjs";
 import {SCRIPT, spawnWatcher, killWatcher, exited, waitFor} from "./helpers/watcher.mjs";
 import {profileFree} from "./helpers/profile-free.mjs";
-import {watchStart, MONITOR_DESC, monitorCall} from "../tools/watch-usage.mjs";
+import {watchStart, MONITOR_DESC, bashStart} from "../tools/watch-usage.mjs";
 import {stopFirst, tempDir} from "./helpers/temp.mjs";
 
 const out = r => r.json && r.json.hookSpecificOutput;
@@ -43,7 +43,8 @@ test("Stop guard: an ear that has not polled for 45 s (none parked, no watcher t
   assert.equal(r.code, 0); assert.equal(r.json.decision, "block");
   assert.match(r.json.reason, /The ear is off/);
   assert.ok(r.json.reason.includes(watchStart(WATCH_CMD)), "the one source's words: " + r.json.reason);
-  assert.match(r.json.reason, new RegExp('Monitor\\(\\{command: "' + WATCH_RX + ' --stream"'));
+  assert.match(r.json.reason, new RegExp("run_in_background: true, alone in its own response: `" + WATCH_RX + "`"));
+  assert.doesNotMatch(r.json.reason, /Monitor\(\{|--stream`/, "to-do #1038: never a Monitor (each expiry is a paid wake)");
   assert.ok(b.hits("/v1/ai-session").length >= 2, "it waited a moment for an ear started in the same turn");
   assert.equal((await stop(sb, b, {stop_hook_active: true})).json.decision, "block", "a stop the block caused is refused again: the watcher still is not alive");
   assert.equal((await stop(sb, b, {stop_hook_active: true})).json.decision, "block", "third");
@@ -90,20 +91,21 @@ test("Stop guard: a running term-watch.sh task, a parked poll or a live term-wat
 
 // 2026-12-15 (work bridge): the classic watcher exited on a TODO READY line, the AI read it and ended its turn without
 // relaunching it, and the next message met "isn't listening". Every turn end is refused, each naming the exact restart.
-test("Stop guard: a classic watcher that just exited (polled seconds ago) refuses EVERY turn end, naming the exact Bash restart; a Monitor session gets its Monitor call", async t => {
+test("Stop guard: a classic watcher that just exited (polled seconds ago) refuses EVERY turn end, naming the exact Bash restart; a Monitor session is moved to the Bash too (to-do #1038)", async t => {
   const sb = sandbox(), b = await fakeBridge(t, {ear: {earAt: NOW() - 3000, earParked: false}});
   writeFileSync(path.join(sb.state, "watch-last"), `${Math.floor(Date.now() / 1000) - 3} classic sess-ai-1 /opt/rh/tools/term-watch.sh\n`);
   for (let turn = 1; turn <= 4; turn++) {
     const r = await stop(sb, b);
     assert.equal(r.json.decision, "block", "turn end " + turn + " refused: " + r.out);
     assert.match(r.json.reason, /no watcher is running \(it ended \d+ s ago\)/);
-    assert.ok(r.json.reason.includes("run_in_background: true, alone in its own response): `zsh /opt/rh/tools/term-watch.sh`"), r.json.reason);
+    assert.ok(r.json.reason.includes("(" + bashStart("zsh /opt/rh/tools/term-watch.sh") + ")"), r.json.reason);
     assert.doesNotMatch(r.json.reason, /Monitor\(/, "the classic session is told its own way, not both");
   }
   writeFileSync(path.join(sb.state, "watch-last"), `${Math.floor(Date.now() / 1000) - 3} stream sess-ai-1 /opt/rh/tools/term-watch.sh\n`);
   const m = await stop(sb, b);
   assert.equal(m.json.decision, "block");
-  assert.ok(m.json.reason.includes("`" + monitorCall("zsh /opt/rh/tools/term-watch.sh") + "`"), m.json.reason);
+  assert.ok(m.json.reason.includes(bashStart("zsh /opt/rh/tools/term-watch.sh")), m.json.reason);
+  assert.doesNotMatch(m.json.reason, /Monitor\(\{/, m.json.reason);
   writeFileSync(path.join(sb.state, "watch-last"), `0 stream someone-else /x/tools/term-watch.sh\n`);
   assert.ok((await stop(sb, b)).json.reason.includes(watchStart(WATCH_CMD)), "another session's record: the general instruction");
   rmSync(path.join(sb.state, "watch-last"));
@@ -125,7 +127,7 @@ test("ear reminder: at a tool call or prompt, a watcher this session ran that en
     assert.ok(o.additionalContext.includes("`zsh /opt/rh/tools/term-watch.sh`"), o.additionalContext);
   }
   last(60, "sess-ai-1", "stream");
-  assert.ok(out(await post()).additionalContext.includes(monitorCall("zsh /opt/rh/tools/term-watch.sh")));
+  { const o = out(await post()).additionalContext; assert.ok(o.includes(bashStart("zsh /opt/rh/tools/term-watch.sh")), o); assert.doesNotMatch(o, /Monitor\(\{/); }
   assert.equal((await post({}, {NR_EAR_NAG_MS: "120000"})).out, "", "inside a longer grace");
   assert.equal((await post({agent_id: "a-1"})).out, "", "a subagent");
   assert.equal((await post({tool_name: "Bash", tool_input: {command: "zsh /opt/rh/tools/term-watch.sh", run_in_background: true}})).out, "", "the call that starts it");
@@ -206,14 +208,14 @@ test("SessionStart after a compaction: a running watcher is named (do NOT start 
   const sb = sandbox(), b = await fakeBridge(t, {ear: {earAt: NOW() - 5000, earParked: true}});
   const on = out(await run(fixture("session-start", sb, {source: "compact"}), hookEnv(sb, {BRIDGE_URL: b.srv.url})));
   assert.match(on.additionalContext, /The watcher is running .* do NOT start a second one/);
-  assert.doesNotMatch(on.additionalContext, /YOU ARE THE ONE AI[^\n]*Start the watcher ONCE[^\n]*do NOT start a second/);
+  assert.doesNotMatch(on.additionalContext, /YOU ARE THE ONE AI[^\n]*Start the watcher with[^\n]*do NOT start a second/);
   b.s.ear = OFF; b.s.owed = [{id: 7, app: "chat", text: "hello", acked: true}];
   const off = out(await run(fixture("session-start", sb, {source: "compact"}), hookEnv(sb, {BRIDGE_URL: b.srv.url})));
-  assert.match(off.additionalContext, /Start the watcher ONCE with the Monitor tool/);
+  assert.match(off.additionalContext, /Start the watcher with the Bash tool, run_in_background: true/);
   assert.match(off.additionalContext, /^TERMINAL MSG #7 \[chat\] \(again\): hello$/m);
   assert.ok(off.additionalContext.length < 10000);
   const fresh = out(await run(fixture("session-start", sb, {source: "startup"}), hookEnv(sb, {BRIDGE_URL: b.srv.url})));
-  assert.match(fresh.additionalContext, /registered this session \([^)]*\)\. Start the watcher ONCE with the Monitor tool/, "a new process always starts its own");
+  assert.match(fresh.additionalContext, /registered this session \([^)]*\)\. Start the watcher with the Bash tool, run_in_background: true/, "a new process always starts its own");
 });
 
 test("hand-over (B.2): rows pending for 60 s reach the main thread at its next tool call; the cursor moves; never a subagent, never with nothing pending", async t => {

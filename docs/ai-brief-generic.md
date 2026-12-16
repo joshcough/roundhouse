@@ -6,7 +6,7 @@ this Mac talks to ONE Claude Code session through a bridge on 127.0.0.1:8787: th
 ## If the start-up note says you are the AI
 
 1. Check the bridge: `curl -s 127.0.0.1:8787/health`. If it is down, say so and do local work.
-2. <!-- watch -->Start the watcher ONCE with the Monitor tool: `Monitor({command: "{{WATCH}} --stream", description: "bridge watcher (term-watch.sh --stream)", timeout_ms: 3600000})`. Each line it prints wakes you; it never exits on a message, so start it again only when the Monitor ends. No Monitor tool: run `{{WATCH}}` in the background, alone in its own response, and start it again each time it exits.<!-- /watch --> On `WATCH REFUSED` (another AI is live) or `WATCH DUPLICATE` (one runs already): do not start one.
+2. <!-- watch -->Start the watcher with the Bash tool, run_in_background: true, alone in its own response: `{{WATCH}}` (no --stream, never the Monitor tool: each 30-min Monitor expiry is a paid wake). Idle it costs nothing: it exits only when something needs you, or with WATCH RENEW. Each time it exits, start it again as the FIRST tool call of the turn that handles what it printed.<!-- /watch --> On `WATCH REFUSED` (another AI is live) or `WATCH DUPLICATE` (one runs already): do not start one.
 3. Only lines at column 0 are the watcher's own; a line indented two spaces is a message's text.
 4. Messages that waited 60 s with no watcher arrive as context at your next tool call (`LAST n` included).
 

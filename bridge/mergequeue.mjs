@@ -91,14 +91,17 @@ export function queueAdd(box, b, {now = Date.now(), rule = repoMergeRule, uiOf =
   return {entry: e, again};
 }
 
-// POST /v1/merge-queue/signoff {pr, ok, leftovers?}: the UI reviewer's verdict, recorded on the entry (queued or not yet).
+// POST /v1/merge-queue/signoff {pr, ok, rewalked (needed when ok), leftovers?}: the UI reviewer's verdict, recorded on the entry (queued or not yet).
 export function queueSignoff(box, b, now = Date.now()) {
   if (!isObj(b)) throw fail(400, "the body is an object");
   const ref = prRef(b.pr);
   let e = box.entries.find(x => x.key === ref.key);
   if (!e) { e = {key: ref.key, repo: ref.repo, number: ref.number, url: ref.url, at: now, status: "queued", state: "waiting", ui: true}; box.entries.push(e); }
   e.ui = true;
-  e.signoff = {ok: b.ok !== false, at: now, ...(b.leftovers ? {leftovers: one(b.leftovers, LEFTOVERS_MAX)} : {})};
+  // to-do #1082: a sign-off says what the reviewer re-walked after the last round of fixes (the confirmation pass); without it, no sign-off
+  const rewalked = typeof b.rewalked === "string" ? one(b.rewalked, LEFTOVERS_MAX) : "";
+  if (b.ok !== false && !rewalked) throw fail(400, "a sign-off needs the confirmation pass: after the last round of fixes the reviewer re-walks them once. Add --rewalked \"<what the reviewer re-walked>\" (or --not-signed --leftovers \"...\").");
+  e.signoff = {ok: b.ok !== false, at: now, ...(rewalked ? {rewalked} : {}), ...(b.leftovers ? {leftovers: one(b.leftovers, LEFTOVERS_MAX)} : {})};
   return e;
 }
 

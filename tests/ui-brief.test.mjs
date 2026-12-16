@@ -12,12 +12,12 @@ const GUIDE = "design/style-guide.md";
 const TICK = "Tick each step the moment you finish it: `node /x/roundhouse/tools/bridge.mjs --agent-step --self <n>`\n";
 const UI = "Goal: tidy the settings screen.\nRepo: /Users/x/app. Edit board/src/Settings.purs.\n";
 const GUIDE_LINE = "Style guide: read /Users/x/design/style-guide.md first and follow it.\n";
-const REVIEW_LINE = "UI review: before you report, spawn a separate reviewer.\n";
+const REVIEW_LINE = "UI review: before you report, spawn a separate reviewer; 2 rounds, then one confirmation pass of the final fixes.\n";
 
 test("uiBriefRule: off without a styleGuide; defaults for the rest", () => {
   for (const off of [undefined, null, {}, [], "x", {styleGuide: ""}, {styleGuide: 3}, {reviewer: "UI review:"}]) assert.equal(uiBriefRule(off), null, JSON.stringify(off));
   const r = uiBriefRule({styleGuide: GUIDE});
-  assert.deepEqual(r, {styleGuide: GUIDE, reviewer: "UI review:", skip: "No UI change:", match: DEFAULT_MATCH, exemptTypes: ["Explore", "Plan"]});
+  assert.deepEqual(r, {styleGuide: GUIDE, reviewer: "UI review:", rewalk: "confirmation pass", skip: "No UI change:", match: DEFAULT_MATCH, exemptTypes: ["Explore", "Plan"]});
   assert.deepEqual(uiBriefRule({styleGuide: GUIDE, match: ["x", 3]}).match, DEFAULT_MATCH, "a bad list falls back, it does not switch the rule off");
   assert.equal(uiBriefRule({styleGuide: GUIDE, reviewer: "Reviewer:"}).reviewer, "Reviewer:");
 });
@@ -27,10 +27,10 @@ test("uiBriefMissing: only UI work is checked; both lines, the skip line or an e
   assert.equal(uiBriefMissing(null, UI), null, "no rule: off");
   assert.equal(uiBriefMissing(rule, "Goal: speed up the server's poll loop.\n"), null, "not UI work");
   assert.equal(uiBriefMissing(rule, "fix the settings file parser\n"), null, "a regex entry keeps its case");
-  assert.deepEqual(uiBriefMissing(rule, UI), {hit: "board/", styleGuide: true, reviewer: true});
-  assert.deepEqual(uiBriefMissing(rule, "Edit BOARD/x\n"), {hit: "board/", styleGuide: true, reviewer: true}, "plain entries match in any case");
-  assert.deepEqual(uiBriefMissing(rule, UI + GUIDE_LINE), {hit: "board/", styleGuide: false, reviewer: true});
-  assert.deepEqual(uiBriefMissing(rule, UI + REVIEW_LINE), {hit: "board/", styleGuide: true, reviewer: false});
+  assert.deepEqual(uiBriefMissing(rule, UI), {hit: "board/", styleGuide: true, reviewer: true, rewalk: true});
+  assert.deepEqual(uiBriefMissing(rule, "Edit BOARD/x\n"), {hit: "board/", styleGuide: true, reviewer: true, rewalk: true}, "plain entries match in any case");
+  assert.deepEqual(uiBriefMissing(rule, UI + GUIDE_LINE), {hit: "board/", styleGuide: false, reviewer: true, rewalk: true});
+  assert.deepEqual(uiBriefMissing(rule, UI + REVIEW_LINE), {hit: "board/", styleGuide: true, reviewer: false, rewalk: false});
   assert.equal(uiBriefMissing(rule, UI + GUIDE_LINE + REVIEW_LINE), null);
   assert.equal(uiBriefMissing(rule, UI + "No UI change: only the build script moves.\n"), null);
   assert.equal(uiBriefMissing(rule, UI, "Explore"), null, "a read-only agent type");
@@ -49,7 +49,14 @@ test("uiBriefRefusal: names what set it off and exactly the lines to add", () =>
   const one = uiBriefRefusal(rule, {hit: ".purs", styleGuide: false, reviewer: true});
   assert.ok(/has no reviewer line\./.test(one) && !one.includes("\nStyle guide:"), one);
   // adding the lines it names gets the brief through
-  assert.equal(uiBriefMissing(rule, "x.purs\n" + both.split("\n").slice(1, 3).join("\n")), null);
+  assert.equal(uiBriefMissing(rule, "x.purs\nconfirmation pass\n" + both.split("\n").slice(1, 3).join("\n")), null);
+});
+
+test("uiBriefMissing: a brief with both lines but no confirmation pass is refused (to-do #1082)", () => {
+  const rule = uiBriefRule({styleGuide: GUIDE});
+  const m = uiBriefMissing(rule, UI + GUIDE_LINE + "UI review: spawn a reviewer.\n");
+  assert.deepEqual(m, {hit: "/\\bUI\\b/", styleGuide: false, reviewer: false, rewalk: true});
+  assert.match(uiBriefRefusal(rule, m), /has no "confirmation pass" line\.[\s\S]*--rewalked/);
 });
 
 test("uiBriefRefusal: the reviewer's own brief, written as the refusal says, passes both the UI and the tick check (replay of Dec 10-16)", () => {
@@ -82,7 +89,7 @@ test("hook: with hook.json uiBrief a UI brief without the lines is refused and l
   assert.ok(o.permissionDecisionReason.includes(GUIDE) && o.permissionDecisionReason.includes("UI review:"), o.permissionDecisionReason);
   assert.equal(spawned("toolu_u1"), false, "a refused spawn makes no row");
   const half = await spawnIt(on, UI + GUIDE_LINE + TICK, "toolu_u2");
-  assert.match(half.json.hookSpecificOutput.permissionDecisionReason, /has no reviewer line\./);
+  assert.match(half.json.hookSpecificOutput.permissionDecisionReason, /has no reviewer line/);
   assert.equal(spawned("toolu_u2"), false);
 
   assert.equal((await spawnIt(on, UI + GUIDE_LINE + REVIEW_LINE + TICK, "toolu_u3")).out, "", "both lines: through");

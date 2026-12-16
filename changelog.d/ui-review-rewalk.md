@@ -1,0 +1,1 @@
+- A UI review now ends with a confirmation pass: --merge-signoff needs --rewalked "<what was re-walked>" (the bridge refuses a sign-off without it), and the UI brief check demands the words "confirmation pass"; the coordinator skill says so.

@@ -73,6 +73,9 @@ test("queueAdd: one entry per PR, queued again on a second add; UI jobs are mark
   assert.equal(b.again, true); assert.equal(box.entries.length, 1); assert.equal(b.entry.status, "queued"); assert.equal(b.entry.doneAt, undefined);
   queueSignoff(box, {pr: "o/r#7", ok: false, leftovers: "the empty state has no text"}, T);
   assert.deepEqual(box.entries[0].signoff, {ok: false, at: T, leftovers: "the empty state has no text"});
+  assert.throws(() => queueSignoff(box, {pr: "o/r#7"}, T), /confirmation pass/, "an ok sign-off without the re-walk is refused");
+  queueSignoff(box, {pr: "o/r#7", rewalked: "the final fixes"}, T);
+  assert.deepEqual(box.entries[0].signoff, {ok: true, at: T, rewalked: "the final fixes"});
   assert.equal(briefHasUiReview("Steps...\nUI review: a fresh reviewer walks it\n"), true);
   assert.equal(briefHasUiReview("No UI change: bridge only"), false);
 });
@@ -260,7 +263,7 @@ test("bridge: a fake worker queues PRs; the merge queue merges the green one (on
   list = await todos();
   assert.ok(list.find(x => x.title === "Reviewer did not sign off: the empty state has no text" && !x.done), list.map(x => x.title).join("\n"));
   assert.doesNotMatch(calls(), /pr merge 3/);
-  assert.equal(cli("--merge-signoff", "o/r#3").status, 0);
+  assert.equal(cli("--merge-signoff", "o/r#3", "--rewalked", "the empty state and focus ring, after round 2").status, 0);
   await runNow();
   assert.match(calls(), /pr merge 3 -R o\/r --squash/);
   assert.equal((await todos()).find(x => x.id === ui.id).done, true, "signed off and merged: its row ticks");

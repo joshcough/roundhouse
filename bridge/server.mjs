@@ -1082,7 +1082,7 @@ export function main(argv, profile) {
   }
   if (is("--merge-queue") || is("--merge-queue-list") || is("--merge-signoff")) { // the merge queue (to-do #1042, bridge/mergequeue.mjs)
     const body = is("--merge-queue") ? {pr: P.pos.pr, ...(has("--worktree") ? {worktree: flag("--worktree", "")} : {}), ...(has("--branch") ? {branch: flag("--branch", "")} : {}), ...(has("--agent") ? {agent: flag("--agent", "")} : {}), ...(has("--ui-review") ? {ui: true} : {})}
-      : is("--merge-signoff") ? {pr: P.pos.pr, ok: !has("--not-signed"), ...(has("--leftovers") ? {leftovers: flag("--leftovers", "")} : {})} : null;
+      : is("--merge-signoff") ? {pr: P.pos.pr, ok: !has("--not-signed"), ...(has("--rewalked") ? {rewalked: flag("--rewalked", "")} : {}), ...(has("--leftovers") ? {leftovers: flag("--leftovers", "")} : {})} : null;
     fetch(base() + (is("--merge-signoff") ? "/v1/merge-queue/signoff" : "/v1/merge-queue"), {method: body ? "POST" : "GET", headers: authHeaders(), ...(body ? {body: JSON.stringify(body)} : {})})
       .then(async res => {
         const j = await res.json().catch(() => ({}));

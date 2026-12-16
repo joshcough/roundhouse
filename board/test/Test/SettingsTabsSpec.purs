@@ -56,6 +56,11 @@ spec = describe "Settings: tabs (to-do #761)" do
     elem "testid=board.settingsTab.notifications" (facts (app General)) `shouldEqual` true
     for_ [ "General", "Connection", "Watchers", "Add-ons", "Advanced" ] \w -> elem ("text=" <> w) f `shouldEqual` true
 
+  it "to-do #920: the row is marked with its count of tabs (board.css lays 5 and 6 out as even rows when they do not fit), inside a bar of its own" do
+    elem "class=settings-tabs tabs-5" (facts (browser General)) `shouldEqual` true
+    elem "class=settings-tabs tabs-6" (facts (app General)) `shouldEqual` true
+    elem "class=settings-tabbar" (facts (app General)) `shouldEqual` true
+
   it "only the open tab's sections are drawn, and exactly one tab is marked open" do
     sectionsDrawn (facts (browser General)) `shouldEqual` [ "testid=board.settings.display" ]
     sectionsDrawn (facts (browser Connection)) `shouldEqual` [ "testid=board.settings.connection", "testid=board.settings.phone" ]

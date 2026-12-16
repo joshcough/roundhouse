@@ -1655,7 +1655,6 @@ handleAction = case _ of
   -- to-do #761: one tab at a time; the picked one is kept on this device, and the forms a tab left open close
   SettingsTabPick t -> do
     liftEffect (Prefs.set SettingsTab.prefKey (SettingsTab.key t))
-    liftEffect (scrollIntoViewById ("settings-tab-" <> SettingsTab.key t)) -- the tabs are one row that scrolls sideways on a phone
     H.modify_ _ { settingsTab = t, profileForm = Nothing, removing = Nothing, watcherOpen = Nothing }
   -- Settings on one tab (the header's connection chip, a notice, #/settings): open it there, the kept tab untouched
   SettingsShow t -> do
@@ -1667,7 +1666,6 @@ handleAction = case _ of
     savedTab <- liftEffect (Prefs.get SettingsTab.prefKey) -- the gear opens on the tab picked last (General the first time)
     H.modify_ \st -> st { settingsOpen = open, keysOpen = false, profileForm = Nothing, removing = Nothing, watcherOpen = Nothing, settingsTab = if open then fromMaybe SettingsTab.General (savedTab >>= SettingsTab.fromKey) else st.settingsTab }
     liftEffect (focusById (if open then "settings-close" else "settings-btn"))
-    when open (H.gets _.settingsTab >>= \t -> liftEffect (scrollIntoViewById ("settings-tab-" <> SettingsTab.key t)))
     when open (handleAction BridgeLoad *> handleAction WatchersLoad *> handleAction AddonsLoad)
     unless open settingsClosed
   BridgeLoad -> do

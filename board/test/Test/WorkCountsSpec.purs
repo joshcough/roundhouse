@@ -61,8 +61,8 @@ spec = describe "the Work tab's counts" do
   it "an older bridge (no counts): the row kinds keep their count of this tab's rows" do
     (kindPill Nothing [] work [] "job").n `shouldEqual` Just "0"
   it "Finished's line; thousands are grouped" do
-    finishedLine (counts c0) (Just 1627) `shouldEqual` Just "12 agents today · 1,627 rows in all"
-    finishedLine (Just { finished: 1, finishedAll: 1, finishedToday: Just 1, now: Nothing }) (Just 1) `shouldEqual` Just "1 agent today · 1 row in all"
+    finishedLine (counts c0) (Just 1627) `shouldEqual` Just "Today: 12 agents finished · All time: 1,627 agents and jobs"
+    finishedLine (Just { finished: 1, finishedAll: 1, finishedToday: Just 1, now: Nothing }) (Just 1) `shouldEqual` Just "Today: 1 agent finished · All time: 1 agent or job"
     finishedLine Nothing Nothing `shouldEqual` Nothing
     map thousands [ 0, 999, 1000, 1005, 1234567 ] `shouldEqual` [ "0", "999", "1,000", "1,005", "1,234,567" ]
   it "the panel: \"Now · 4 agents · 1 needs you\", \"Finished\" with no number, \"Show:\" before the pills" do
@@ -70,7 +70,7 @@ spec = describe "the Work tab's counts" do
     for' [ "text=Now", "testid=ai.agents.now.agents", "text=4 agents", "testid=ai.agents.now.needsYou", "text=1 needs you", "text=Finished", "text=Show:", "text=Jobs", "text=2", "testid=ai.agents.services.dot.ok", "testid=ai.agents.watchers.dot.ok" ] \x -> { x, has: elem x f } `shouldEqual` { x, has: true }
     for' [ "text=Finished 1627", "text=Now 0", "testid=ai.agents.kind.agent.n", "testid=ai.agents.finished.line" ] \x -> { x, has: elem x f } `shouldEqual` { x, has: false }
     let g = htmlFacts (AgentsPanel.render [] (props "finished" (counts c0)))
-    elem "text=12 agents today · 1,627 rows in all" g `shouldEqual` true
+    elem "text=Today: 12 agents finished · All time: 1,627 agents and jobs" g `shouldEqual` true
   it "an older bridge: the old headline and numbers" do
     let f = htmlFacts (AgentsPanel.render [] (props "now" Nothing))
     for' [ "text=Now 0", "text=Finished 1627" ] \x -> { x, has: elem x f } `shouldEqual` { x, has: true }

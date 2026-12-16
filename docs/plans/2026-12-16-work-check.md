@@ -1,6 +1,6 @@
 # Work check watcher and ❓ on Work rows (story joshcough/roundhouse#170, to-do #934)
 
-Josh (#1028, #1029, #1032): three waiters sat in Work for up to two days, each an `until grep -q ... <task>.output; do
+He (#1028, #1029, #1032): three waiters sat in Work for up to two days, each an `until grep -q ... <task>.output; do
 sleep 5; done` on the output of a task that had been killed or had ended without that line. He wants a watcher over the
 Work column that judges every row every 5-10 minutes, and a one-tap ❓ on any Work row instead of typing a message.
 
@@ -237,4 +237,4 @@ bring it in line with R1-R7.
 - Q3: should ❓ toggle off like a note's tapback? Default: no; it is a one-shot ask, shown "❓ sent" for 15 min, then
   it can be sent again.
 - Q4: Stop from the board for a "waits on a job that already ended" row (like Orphaned)? Default: not in this story
-  (the main session stops it per AC3); a follow-up to-do if Josh wants it.
+  (the main session stops it per AC3); a follow-up to-do if he wants it.

@@ -126,7 +126,7 @@ a { color: var(--accent); }
 .grip::before { content: ""; position: absolute; top: 0; bottom: 0; left: -4px; right: -4px; }
 .grip:hover, .grip.drag, .grip:focus-visible { background: var(--gold); outline: none; }
 .board.dragging { cursor: col-resize; user-select: none; }
-.lane-head { position: sticky; top: 0; z-index: 1; background: var(--bg); padding-top: 6px; }
+.lane-head { position: sticky; top: 0; z-index: 4; background: var(--bg); padding-top: 6px; }
 .p-chat .lane-head { padding: 6px 16px 0; }
 .lane-line { display: flex; align-items: center; gap: 4px; min-height: 30px; }
 .pane-title { flex: 1; min-width: 0; font-size: calc(12px * var(--ts, 1)); letter-spacing: .1em; text-transform: uppercase; color: var(--dim); margin: 0; font-weight: 600; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; } /* to-do #960: never "TO / DO" beside List | Graph */
@@ -192,7 +192,7 @@ a { color: var(--accent); }
 .finished-line { font-size: calc(12px * var(--ts, 1)); margin: 0 0 8px; }
 @media (max-width: 600px) { .work-bar .kinds { margin-left: 0; flex-basis: 100%; } } /* a phone: the pills take the second line */
 @media (pointer: coarse) { .work-bar .subtab { min-height: 44px; } } /* to-do #942: Now and Finished under a finger */
-@media (pointer: coarse) { .chip.kind, .row-actions .chip, .row.agent > .fix .chip, .hidden-line .linkish { min-height: 44px; padding: 0 12px; } }
+@media (pointer: coarse) { .chip.kind, .hidden-line .linkish { min-height: 44px; padding: 0 12px; } }
 .hidden-line { font-size: calc(12px * var(--ts, 1)); padding: 8px 0; }
 /* to-do #480, msg #681: the watchers (each scheduled job) as Work rows under the Watchers pill; late in amber, failing in red */
 .watcher { display: inline-flex; align-items: center; gap: 6px; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; max-width: 100%; }
@@ -386,7 +386,8 @@ button.chip:hover { border-color: var(--accent); }
 .fix-ask .chip, .fix-ask .send { min-height: 36px; font-size: calc(14px * var(--ts, 1)); border-radius: 10px; padding: 0 14px; } /* story #151: the question's two answers match */
 @media (pointer: coarse) { .fix-ask .chip, .fix-ask .send { min-height: 44px; } } /* a finger: Cancel and Stop it on every running agent row of a phone */
 .agent-taps { display: flex; flex-wrap: wrap; gap: 6px; align-items: center; } /* to-do #925: Resume and Stop on one line, apart */
-.agent-taps .chip { min-height: 36px; font-size: calc(14px * var(--ts, 1)); border-radius: 10px; padding: 0 14px; } /* the style guide's button size, as Cancel and Stop it */
+/* msg #1067: a Work row's Resume, Stop and Ask Claude are one small line, never stacked: each action group flows inline */
+.row.agent > .fix.agent-taps { display: inline-flex; margin-right: 8px; vertical-align: middle; }
 .agent-taps .chip:disabled, .agent-taps .chip:disabled:hover { color: var(--dim); border-color: transparent; cursor: default; } /* style guide Disabled: Stopping... / Resuming... never look tappable */
 /* The style guide's Destructive button (nr/style-guide README "Buttons"; to-do #925): the confirming answer that ends
    something ("Stop it"), beside a Secondary Cancel. bad-fill, deep enough for white text (5.2:1). */
@@ -501,8 +502,7 @@ button.tick.busy, button.tick:disabled { opacity: .5; cursor: default; }
 .row.just-finished .jf-text { flex: 1 1 12em; min-width: 0; }
 .row.just-finished .title { font-weight: 600; }
 .row.just-finished .jf-text .icon { margin-right: 2px; }
-.row.just-finished > .chip { min-height: 36px; font-size: calc(14px * var(--ts, 1)); border-radius: 10px; padding: 0 14px; } /* the style guide's Secondary button, as Stop */
-@media (pointer: coarse) { .row.just-finished > .chip { min-height: 44px; } }
+
 .row.agent.open { border-color: var(--grid); }
 .details { margin-top: 8px; padding-top: 8px; border-top: 1px solid var(--grid-soft); display: flex; flex-direction: column; gap: 6px; }
 .links { display: flex; flex-direction: column; gap: 4px; font-size: calc(12px * var(--ts, 1)); }
@@ -866,7 +866,7 @@ button.attach:disabled { opacity: .5; cursor: default; }
 .row-refs { font-size: calc(12px * var(--ts, 1)); margin: 2px 0 0; display: flex; gap: 8px; }
 /* msgs #456 / #458: Settings, the header gear left of ? (a dot: amber, a phone pairing waiting; red, a refusal) and a side
    sheet of sections (Component.Settings): Phone first, with Pair / Forget and the pairing QR code */
-.gear-btn { position: relative; padding: 5px 9px; color: var(--dim); display: flex; align-items: center; }
+.gear-btn { position: relative; padding: 5px 9px; color: var(--text); display: flex; align-items: center; }
 .gear-btn:hover, .gear-btn.open { color: var(--text); }
 .gear-btn svg { display: block; }
 .gear-dot { position: absolute; top: 2px; right: 3px; width: 8px; height: 8px; border-radius: 50%; border: 1px solid var(--panel2); background: var(--gold); }
@@ -1215,7 +1215,7 @@ a.plan-work-link { color: var(--link); text-decoration: underline; text-underlin
 .chip.story-tag::after { content: ""; position: absolute; inset: -8px -4px; } /* a 44 px hit area beside the row's other chips */
 .chip.story-tag .story-tag-kind { color: var(--gold); }
 .chip.story-tag:hover { border-color: var(--accent); }
-@media (pointer: coarse) { .chip.story-tag, .plan-chips .subtab, button.group.plan-fold, .plan-next .linkish { min-height: 44px; padding: 0 12px; } .plan-next .linkish { padding: 0; } .plan-work-fact { min-height: 44px; } a.plan-work-link { padding: 10px 0; } }
+@media (pointer: coarse) { .plan .chip.story-tag, .plan-chips .subtab, button.group.plan-fold, .plan-next .linkish { min-height: 44px; padding: 0 12px; } .plan-next .linkish { padding: 0; } .plan-work-fact { min-height: 44px; } a.plan-work-link { padding: 10px 0; } }
 /* Settings > Watchers > Stories: its repos, and one added by name */
 .settings-repos { list-style: none; margin: 0; padding: 0; }
 .settings-repo { display: flex; align-items: center; justify-content: space-between; gap: 12px; min-height: 44px; border-top: 1px solid var(--grid-soft); font-size: calc(14px * var(--ts, 1)); }
@@ -1242,3 +1242,51 @@ a.plan-work-link { color: var(--link); text-decoration: underline; text-underlin
 .settings-codehost-done { border-left: 3px solid var(--accent); padding-left: 8px; }
 .settings-seg-btn.asked { box-shadow: inset 0 0 0 2px var(--accent); }
 .settings-confirm-row button { font-size: calc(14px * var(--ts, 1)); border-radius: 10px; padding: 8px 14px; }
+
+/* To-dos #980 and #985 (the reviewers of #187 and #189): every control a finger uses is at least 44 px (the style
+   guide) under a finger. Bars and menus grow: the lane bar, the header's buttons, a lane's ⋯ and ×, the To do lane's
+   chips and repo menu, a note's Reply and ⋯, the composer's clip and Send. A row's own buttons stay drawn small (msg
+   #1067: Stop and Ask Claude as big stacked buttons made each row huge): its opener, box, priority, Stop, Resume, Ask
+   Claude, Fix it, its story chip, a question's answers. Each takes a 44 px hit area from an invisible ::after centred on
+   it; a later one is drawn over an earlier one, so where two meet the nearer button wins. Measured by
+   node board/tools/shots.mjs <port> --touch <out dir>. */
+@media (pointer: coarse) {
+  .tab, .top .help-btn, .top .chip.conn, .notice-open, .lane-btn, .subtab, .src-repo, .chat .cards .linkish, .compose-row .attach, .compose-row .send { min-height: 44px; }
+  .top .help-btn, .lane-btn:not(.mode), .compose-row .attach, .compose-row .send { min-width: 44px; }
+  .top .linkish.cards { min-height: 44px; display: inline-flex; align-items: center; }
+  .notice-open { padding-top: 0; padding-bottom: 0; }
+  .lane-btn { display: inline-flex; align-items: center; justify-content: center; }
+  .row-btn, .row.todo .lead .title, .row a.title, .row button.tick, .prio, .row button.chip, .row .q-submit, .row .q-answer, .row .openmr, .row .reply-btn, .row button.ask { position: relative; }
+  .row-btn::after, .row.todo .lead .title::after, .row a.title::after, .row button.tick::after, .prio::after, .row button.chip::after, .row .q-submit::after, .row .q-answer::after, .row .openmr::after, .row .reply-btn::after, .row button.ask::after { content: ""; position: absolute; top: 50%; left: 50%; width: max(100%, 44px); height: max(100%, 44px); transform: translate(-50%, -50%); }
+  /* the reviewer of this change: two small buttons one above the other shared their invisible areas, so each got less
+     than 44 px; a row's small buttons keep 10 px above and below (the box 14 px), so two lines of them are 44 px apart */
+  .row button.chip, .row .q-submit, .row .q-answer, .row .reply-btn, .row button.ask, .prio { margin-top: 12px; margin-bottom: 12px; }
+  .row .fix-ask button.chip { margin-top: 0; margin-bottom: 0; }
+  .row button.tick { margin: 14px 8px 14px 0; }
+  .row .q-options, .row .agent-taps, .row .row-meta { row-gap: 0; }
+  .compose-row textarea, .lane-menu .chip, button.group, .step-input, .watcher-run, .watcher-card-head .send, .watcher-pass-fold > summary { min-height: 44px; }
+  .tab, .subtab, .about-clear, .react-opt { min-width: 44px; }
+  .about-clear, .react-opt { min-height: 44px; }
+  .subtab { text-align: center; }
+  button.group { display: inline-flex; align-items: center; }
+  .q-option { text-align: left; }
+  a.plan-work-link { display: inline-flex; align-items: center; min-height: 44px; padding: 0; }
+  .row-extra::after { inset: -12px -8px; }
+  .row:has(.row-act .row-extra) { padding-top: 26px; }
+  /* a note's Reply and ⋯: 44 px boxes in the note's last line, which grows only by what the note's own padding cannot hold */
+  .bubble .meta { align-items: center; margin: -6px -6px -7px 0; }
+  .bubble .meta .reply-btn, .bubble .meta .react-btn { min-height: 44px; min-width: 44px; }
+}
+/* #985: the gear is the same size as the ? beside it, and grows with Text size (it was a fixed 16 px drawing) */
+.gear-btn svg { width: 1.2em; height: 1.4em; }
+.top .help-btn { width: 2.4em; padding-left: 0; padding-right: 0; display: inline-flex; align-items: center; justify-content: center; } /* the gear and ? the same width, with a mouse too */
+/* #985: at 390 px and Huge the lane bar cut "Jira" to "Jir"; on a phone the tabs pack closer and, if they still do not
+   fit, wrap to a second line instead of hiding one */
+@media (max-width: 500px) { .tabs { flex-wrap: wrap; padding: 2px 8px; gap: 0 2px; } .tab { padding-left: 8px; padding-right: 8px; } }
+/* #985: a lane's title never shortens to "TO …": with too little room beside it, List | Graph, ⋯ and × go under it */
+.lane-line { flex-wrap: wrap; }
+.pane-title { flex: 1 0 auto; }
+.lane-ctrls { display: flex; align-items: center; gap: 4px; margin-left: auto; }
+/* #985: with a mouse a note's Reply floats beside it on the open side; the note leaves room for it inside the lane
+   (at 1194 px Huge, four lanes, it sat past Chat's edge) */
+@media (hover: hover) { .bubble { max-width: min(85%, calc(100% - 4.6em)); } }

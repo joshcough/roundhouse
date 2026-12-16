@@ -386,10 +386,16 @@ final class AgentsTests: XCTestCase {
         ]
     }
 
+    /// To-do #980: the queued rows' group says "Queued", as the board does (it said "Not started").
+    func testNowGroupTitlesMatchTheBoard() {
+        XCTAssertEqual(AgentsStore.nowGroups.map(\.title), ["Needs a look", "Working", "Paused", "Queued"])
+        XCTAssertEqual(AgentsStore.groupTitle("idle"), "Queued")
+    }
+
     func testNowHasThreeGroupsAndFinishedListsWorkNotInstalledFirst() {
         let s = AgentsStore(makeClient: { self.client("http://127.0.0.1:9") }, defaults: defaults())
         s.apply(AgentsPage(last: 9, agents: stateRows(), finished: 61))
-        XCTAssertEqual(s.lookAgents.map(\.id), ["card", "early"]); XCTAssertEqual(s.workingAgents.map(\.id), ["work", "wait"]); XCTAssertEqual(s.idleAgents.map(\.id), ["queued"]); XCTAssertEqual(s.pausedAgents.map(\.id), ["paused"], "to-do #932: a paused agent is under Paused, not Not started")
+        XCTAssertEqual(s.lookAgents.map(\.id), ["card", "early"]); XCTAssertEqual(s.workingAgents.map(\.id), ["work", "wait"]); XCTAssertEqual(s.idleAgents.map(\.id), ["queued"]); XCTAssertEqual(s.pausedAgents.map(\.id), ["paused"], "to-do #932: a paused agent is under Paused, not Queued")
         XCTAssertEqual(s.liveAgents.count, 6, "a row that stopped early is under Now, not Finished")
         XCTAssertEqual(s.finishedAgents.map(\.id), ["send", "plan"], "work not on his iPad yet first, though it finished earlier")
         XCTAssertEqual(s.lookCount, 2); XCTAssertEqual(s.runningCount, 2, "a waiting row counts as working")

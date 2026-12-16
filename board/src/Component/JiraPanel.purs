@@ -14,7 +14,7 @@ import Prelude
 
 import CSS.Class (cls, clsIf)
 import Component.Action (Action(..))
-import Component.JiraHelpers (Issue, JiraState, countText, filterRows, issueTone, issues, jiraGroups, listChips, pickedLists, safeLink, sampleLists)
+import Component.JiraHelpers (Issue, JiraState, countText, errorWords, filterRows, issueTone, issues, jiraGroups, listChips, pickedLists, safeLink, sampleLists)
 import Component.PlanList as PL
 import Component.View (button, empty, testId)
 import Data.Array (find, mapWithIndex, null)
@@ -71,7 +71,7 @@ render p =
         , HH.span [ cls [ "jira-count" ], testId ("ai.jira." <> show i <> ".count") ] [ HH.text (": " <> countText l) ]
         ]
           <> case l.error of
-            Just e -> [ HH.span [ cls [ "jira-error" ], testId ("ai.jira." <> show i <> ".error") ] [ HH.text (" · not updated: " <> e) ] ]
+            Just e -> [ HH.span [ cls [ "jira-error" ], testId ("ai.jira." <> show i <> ".error"), HP.title ("Jira's answer: " <> e) ] [ HH.text (" · not updated: " <> errorWords e) ] ] -- to-do #960: plain words; the raw text on hover
             Nothing -> []
       )
 

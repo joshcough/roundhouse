@@ -98,7 +98,7 @@ test("an agent that only waits on jobs queued on a lock is waiting, not Stuck; w
   assert.equal("lockWait" in a, false, "the store's field is not served");
 });
 
-test("orphaned: an `until [ -s <task>.output ]` loop on the empty output of a task that ended is flagged with Stop, after two passes; Stop is refused for any other row", () => {
+test("orphaned: an `until [ -s <task>.output ]` loop on the empty output of a task that ended is flagged with Stop, after two passes; Stop is refused for a job at work", () => {
   const t0 = (T += 10 * 3600e3), b = box();
   job(b, "or-gone", "Run the unit tests", t0);
   utimesSync(outOf("or-gone"), new Date(t0 + MIN), new Date(t0 + MIN)); // it ran a minute (a job that ends at once is never listed)
@@ -119,9 +119,12 @@ test("orphaned: an `until [ -s <task>.output ]` loop on the empty output of a ta
   assert.equal(r.show.line, "Orphaned: waits for output from Run the unit tests that ended and wrote none · running {state}");
   const live = row(b, "or2", now);
   assert.notEqual(live.show.kind, "orphaned", "a loop on a task that still runs is no orphan");
-  assert.equal(live.actions.includes("stop"), false);
-  assert.throws(() => agentsStopCheck(b, "or2", now), {code: 409});
-  assert.throws(() => agentsStopCheck(b, "or-live", now), {code: 409});
+  assert.deepEqual([live.show.group, live.show.kind, live.actions.includes("stop")], ["look", "stalled", true], "6 h with no output: stuck, so it has Stop too (to-do #958)");
+  const fresh = t0 + 6 * 60 * MIN;
+  job(b, "or-new", "Run the lint", fresh); // a job at work (young, then listed): neither orphaned nor stuck
+  const listedAt = fresh + 2 * MIN;
+  assert.equal(row(b, "or-new", listedAt).actions.includes("stop"), false);
+  assert.throws(() => agentsStopCheck(b, "or-new", listedAt), {code: 409});
   assert.throws(() => agentsStopCheck(b, "nope", now), {code: 404});
   const a = agentsStopCheck(b, "or1", now);
   assert.equal(agentsStopClose(b, a, now), true);

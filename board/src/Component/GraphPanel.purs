@@ -10,6 +10,7 @@ module Component.GraphPanel
   , render
   , targetOf
   , wrap
+  , wideHelps
   ) where
 
 import Prelude
@@ -71,6 +72,11 @@ wrap width lines s =
   in
     if A.length all <= lines then all
     else snoc (take (lines - 1) all) (let x = fromMaybe "" (index all (lines - 1)) in (if length x >= width then S.take (width - 1) x else x) <> "…")
+
+-- | To-do #960: the Wide sheet draws a graph at the window's width less its padding (96 px); it helps only where that
+-- | is wider than the lane's room. On a phone the lane is the window: Wide gave the same width and still scrolled sideways.
+wideHelps :: Number -> Number -> Boolean
+wideHelps window room = window - 96.0 > room + 1.0
 
 render :: forall w. Props -> HH.HTML w Action
 render p = case p.graph of

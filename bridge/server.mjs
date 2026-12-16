@@ -417,7 +417,7 @@ function has(argv, name) { return argv.includes(name); }
 //   --agent-paused <id> / --agent-resumed <id>    the main session paused / resumed it (answers an AGENT ACTION row, #1586)
 //   --agent-label <id> "<text>"                   a hand-set label (never overwritten by an automatic event, #1610)
 //   --agent-link <row id> <claude agent id>       a hand-made row takes that agent's automatic events (review R10)
-//   --agent-queued <id> [--label "<short>"] [--model <m>]   held back, not started yet ("Not started: waiting its turn", #1702)
+//   --agent-queued <id> [--label "<short>"] [--model <m>]   held back, not started yet ("Waiting its turn" under Queued, #1702)
 //   --agent-ship <id> pending|installed|none ["<where>"]    a finished builder's work is not on his device yet / is ("iPad + iPhone")
 //   --agent-progress <id> <done> <total> ["<last item>"] [--unit songs]   a batch job's count after each item (#1786; total 0 = unknown)
 //   --agent-steps <id> "<step>" ["<step>"...]     a worker's ordered steps (to-do #301; "none" clears them). Without it a
@@ -4475,7 +4475,7 @@ const server = http.createServer(async (req, res) => {
     }
     if (!boardish(req)) return json(res, 403, {error: {message: "only the board's own page reports a wrong row"}});
     if (resume) return json(res, 409, {error: {message: "a background job cannot be resumed"}}); // a job row: never "This is wrong" by accident
-    if (stop) { // Stop (to-do #832): {stop: true}, only for a job the bridge itself flags orphaned (agentsStopCheck: 409 for any other row; no to-do is filed). The board asked "Stop it?" first. Ends the processes that hold its output file, and theirs
+    if (stop) { // Stop (to-do #832): {stop: true}, only for a job the bridge itself flags orphaned or stuck (to-do #958; agentsStopCheck: 409 for any other row; no to-do is filed). The board asked "Stop it?" first. Ends the processes that hold its output file, and theirs
       let a; try { a = agentsStopCheck(box, id, now); } catch (err) { return json(res, err.code || 400, {error: {message: err.message}}); }
       const n = await jobStop(a.task.out, Object.values(box.sessions || {}).map(x => +x.pid || 0));
       const box2 = agentsLoad(AGENTS_FILE), a2 = box2.agents.find(x => x.id === a.id); // loaded again after the awaits: nothing stored meanwhile is lost

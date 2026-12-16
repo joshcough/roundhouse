@@ -8,7 +8,7 @@ import Prelude
 import Bridge.Types.Jira (decodeJiraPage)
 import Bridge.Types.Todo (decodeTodo)
 import Component.BoardHelpers (Pane(..), boardView)
-import Component.JiraHelpers (applyPage, availableLanes, countText, filterRows, jiraDue, jiraPath, listChips, noJira, pickedLists, safeLink, statusGroups)
+import Component.JiraHelpers (applyPage, availableLanes, countText, errorWords, filterRows, jiraDue, jiraPath, listChips, noJira, pickedLists, safeLink, statusGroups)
 import Component.Lanes (Dir(..), Lane(..), allLanes, decode, defaultLayout, encode, hide, jiraShown, lanes, move, onScreen, showLane)
 import Component.TodosHelpers (Src(..), passes, tagClass, tagOf)
 import Data.Argonaut.Parser (jsonParser)
@@ -58,6 +58,29 @@ spec = describe "Jira (the lane, its lists, the To do tag)" do
     map (\g -> Tuple g.status (map _.key g.rows)) (statusGroups rows) `shouldEqual`
       [ Tuple "Backlog" [ "A-5" ], Tuple "Review" [ "A-2", "A-6" ], Tuple "Doing" [ "A-4" ], Tuple "Done" [ "A-1" ], Tuple "Odd" [ "A-3" ] ]
     countText { name: "x", jql: "", group: false, rows: [ r "A-1" "x" "" ], total: Nothing, more: true, error: Nothing, at: Nothing } `shouldEqual` "1+"
+  it "to-do #960: a list's failed fetch in plain words, never the raw HTTP text" do
+    map errorWords
+      [ "HTTP 400: Field 'status' value Blocked does not exist"
+      , "HTTP 401: Unauthorized"
+      , "Jira did not accept the login (AUTHENTICATED_FAILED)"
+      , "HTTP 404: no such board"
+      , "HTTP 429: slow down"
+      , "HTTP 503: <html>"
+      , "no answer in 30 s"
+      , "Jira's answer is not JSON (a sign-in page?)"
+      , "something else"
+      ]
+      `shouldEqual`
+        [ "Jira did not accept this list's search"
+        , "Jira did not accept the sign-in"
+        , "Jira did not accept the sign-in"
+        , "Jira did not find what this list searches"
+        , "Jira's rate limit was reached"
+        , "Jira had a problem on its side"
+        , "Jira did not answer in time"
+        , "Jira answered with a sign-in page"
+        , "the last check failed"
+        ]
   it "draws a link only for http(s)" do
     safeLink (Just "https://acme.atlassian.net/browse/A-1") `shouldEqual` Just "https://acme.atlassian.net/browse/A-1"
     safeLink (Just "javascript:alert(1)") `shouldEqual` Nothing

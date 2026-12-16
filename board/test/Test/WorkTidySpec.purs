@@ -46,10 +46,10 @@ agent :: String -> Maybe Agent
 agent s = parse s >>= decodeAgent
 
 pausedRow :: Maybe Agent
-pausedRow = agent """{"id": "p1", "label": "Metronome sound pass", "model": "sonnet", "state": "paused", "worker": "agent", "startedAt": 1796985000000, "actions": ["resume", "stop"], "show": {"group": "idle", "kind": "paused", "tone": "grey", "line": "Paused. Tap Resume.", "step": false}}"""
+pausedRow = agent """{"id": "p1", "label": "Metronome sound pass", "model": "sonnet", "state": "paused", "worker": "agent", "startedAt": 1796985000000, "actions": ["resume", "stop"], "show": {"group": "idle", "kind": "paused", "tone": "grey", "line": "Paused until you resume it.", "step": false}}"""
 
 queuedRow :: Maybe Agent
-queuedRow = agent """{"id": "q1", "label": "Tuner icons", "model": "sonnet", "state": "queued", "worker": "agent", "startedAt": 1796985000000, "show": {"group": "idle", "kind": "queued", "tone": "grey", "line": "Not started: waiting its turn"}}"""
+queuedRow = agent """{"id": "q1", "label": "Tuner icons", "model": "sonnet", "state": "queued", "worker": "agent", "startedAt": 1796985000000, "show": {"group": "idle", "kind": "queued", "tone": "grey", "line": "Waiting its turn"}}"""
 
 stoppedRow :: String -> Number -> String -> Maybe Agent
 stoppedRow id at worker = agent ("""{"id": """ <> show id <> """, "label": "Retro save import", "model": "opus", "state": "stopped", "worker": """ <> show worker <> """, "startedAt": 1796984000000, "finishedAt": """ <> show at <> """, "show": {"group": "finished", "kind": "stopped", "tone": "grey", "line": "Stopped · {when}", "step": false}}""")
@@ -66,14 +66,23 @@ rows = mapMaybe identity
 
 spec :: Spec Unit
 spec = describe "Work panel tidy-ups (to-do #932)" do
-  it "a paused agent is under its own Paused group, not Not started" do
+  it "a paused agent is under its own Paused group; a queued one under Queued (to-do #942: as the Now tab says)" do
     map fst groups `shouldEqual` [ "look", "working", "paused", "idle" ]
     map groupOf (rows [ pausedRow, queuedRow ]) `shouldEqual` [ "paused", "idle" ]
     let f = htmlFacts (AgentsPanel.render [] (props "now" (rows [ pausedRow ])))
     for_ [ "testid=ai.agents.group.paused", "text=Paused" ] \x -> { x, has: elem x f } `shouldEqual` { x, has: true }
-    for_ [ "testid=ai.agents.group.idle", "text=Not started" ] \x -> { x, has: elem x f } `shouldEqual` { x, has: false }
+    for_ [ "testid=ai.agents.group.idle", "text=Queued", "text=Not started" ] \x -> { x, has: elem x f } `shouldEqual` { x, has: false }
     let g = htmlFacts (AgentsPanel.render [] (props "now" (rows [ pausedRow, queuedRow ])))
-    for_ [ "testid=ai.agents.group.paused", "testid=ai.agents.group.idle", "text=Not started" ] \x -> { x, has: elem x g } `shouldEqual` { x, has: true }
+    for_ [ "testid=ai.agents.group.paused", "testid=ai.agents.group.idle", "text=Queued" ] \x -> { x, has: elem x g } `shouldEqual` { x, has: true }
+    elem "text=Not started" g `shouldEqual` false
+  it "to-do #942: Show older only while the bridge has finished rows this page has not loaded" do
+    let
+      base = props "finished" (rows [ stoppedRow "s1" (now - 20.0 * minute) "agent", workingRow ])
+      has p = elem "testid=ai.agents.older" (htmlFacts (AgentsPanel.render [] p))
+    has base { olderMore = true, finished = Just 1 } `shouldEqual` false
+    has base { olderMore = true, finished = Just 5 } `shouldEqual` true
+    has base { olderMore = true, finished = Nothing } `shouldEqual` true
+    has base { olderMore = false, finished = Just 5 } `shouldEqual` false
   it "an agent that just left Now says where it went, with Show in Finished; an older one or a job does not" do
     let all = rows [ stoppedRow "s1" (now - 2.0 * minute) "agent", stoppedRow "s2" (now - 20.0 * minute) "agent", stoppedRow "j1" (now - minute) "job", workingRow ]
     map _.id (justFinished now all) `shouldEqual` [ "s1" ]

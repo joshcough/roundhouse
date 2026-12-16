@@ -84,7 +84,7 @@ test("bridge: Resume on a paused agent row (to-do #925) goes the same guarded wa
   assert.equal((await b.local({id: "p1", event: "upsert", state: "paused"})).status, 200);
   const before = await b.agent("p1");
   assert.ok(before.actions.includes("resume"), "the bridge serves Resume on a paused agent");
-  assert.equal(before.show.line, "Paused. Tap Resume.");
+  assert.equal(before.show.line, "Paused until you resume it.");
 
   // refused: the CLI (Claude's side), a page with no board key, a proxied caller; nothing is queued
   assert.equal((await b.req("POST", "/v1/agents/p1/wrong", {"content-type": "application/json"}, {resume: true})).status, 403, "the CLI never resumes on his behalf");

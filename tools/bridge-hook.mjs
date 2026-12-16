@@ -683,11 +683,12 @@ const SYSTEM_DESC = /\bchanges? poll\b|\bto-?do sources poll\b|\bbridge watcher\
 const isSystemJob = (command, description) => SYSTEM_CMD.test(String(command || "")) || SYSTEM_DESC.test(String(description || ""));
 // A job meant to run until stopped (2026-12-11: a long-running poller or server versus a one-off that ends): tagged
 // "Service" instead of "Job". Servers (http.server, npm/yarn/pnpm dev|serve|start, vite, a listen or --port), watchers
-// (--watch, tail -f, fswatch, nodemon), poll loops (a *poll* script, while true) and every Monitor task.
+// (--watch, tail -f, fswatch, nodemon) and poll loops (a *poll* script, while true). A Monitor by the same rules (to-do
+// #958: most Monitors are waits, `until … done`, and read as a Job; one that tails a log or polls is still a Service).
 // The bridge falls back to the label's words (serve, poll, watch, listen, daemon). Sent as `service: true` (decided here from the whole command).
 const SERVICE_CMD = /\bhttp\.server\b|\b(?:npm|yarn|pnpm)\s+(?:run\s+)?(?:dev|serve|start)\b|\bvite\b(?!\s+build)|\bserve\b|\blisten\b|--port\b|\bports?[= ]\d{2,5}\b|\s-p\s?\d{3,5}\b|\.(?:mjs|cjs|js|ts|py)\s+\d{4,5}\b|\bdev\.mjs\b|--watch\b|\btail\s+-[fF]\b|\bfswatch\b|\bnodemon\b|\bwatchman\b|\bpoll\b|\bwhile\s+(?:true|:)\b|term-watch\.sh|server\.(?:mjs|js|py)\b/;
 const SERVICE_DESC = /\b(?:serve[rs]?|serving|poll(?:s|er|ing)?|watch(?:es|er|ing)?|listen(?:s|er|ing)?|daemons?|on port \d+|ports? \d{2,5}|dev (?:server|bridge)|bridge server)\b/i;
-const isService = (tool, command, description) => tool === "Monitor" || (tool !== "Workflow" && (SERVICE_CMD.test(String(command || "")) || SERVICE_DESC.test(String(description || ""))));
+const isService = (tool, command, description) => (tool !== "Workflow" && (SERVICE_CMD.test(String(command || "")) || SERVICE_DESC.test(String(description || ""))));
 // a session that ever started background work (STATE/tasks-seen/<session>): only its Stops send an empty list (which ends rows)
 const seenFile = session => path.join(STATE, "tasks-seen", session);
 function markSeen(session) {

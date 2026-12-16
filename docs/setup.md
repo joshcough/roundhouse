@@ -203,9 +203,13 @@ On a GitLab bridge the Code host part also says who `glab` is signed in as and o
 found (the bridge looks on its own PATH and in Homebrew's `/opt/homebrew/bin` and `/usr/local/bin`, since a launch
 agent's PATH may lack them), not signed in to that host (with glab's own first line, never a token), or signed in to
 several hosts with none chosen. The host is the **GitLab host** field there (the Changes watcher's `"gitlabHost"`;
-Check saves it and asks at once, `POST /v1/code-host {"gitlabHost": "gitlab.example.com"}`); empty, it is glab's own
-default host when glab is signed in there, else the one host `glab auth status` lists as signed in. The GitLab watchers
-ask the same host. The bridge never reads your shell profile: if glab works in a terminal only because the profile sets
+Save and check saves it and asks at once, `POST /v1/code-host {"gitlabHost": "gitlab.example.com"}`, and says what it
+found: "Saved. Signed in to <host> as <user>." or the reason); empty, it is glab's own default host when glab is signed
+in there, else the one host `glab auth status` lists as signed in. While that works, the card shows the host in words
+with **Use a different host**, which opens the field. The GitLab watchers (Merge requests, its review comments, CI
+failures) ask the same host, found by the same rule in each pass (`bridge/glab.mjs` `glabHost`), so a pass that runs
+before the bridge's own check has answered still asks the right host; a failure on the Watchers line is glab's own
+words and the host asked. The bridge never reads your shell profile: if glab works in a terminal only because the profile sets
 `GITLAB_TOKEN`, `GLAB_CONFIG_DIR` or `XDG_CONFIG_HOME`, sign in once with `glab auth login --hostname <host>` so glab
 keeps the sign-in itself.
 

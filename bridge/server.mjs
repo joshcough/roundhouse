@@ -2445,7 +2445,7 @@ function glabInfo(gitlabHost = "", {fresh = false} = {}) {
   const c = glabInfoCache.get(gitlabHost);
   if (!fresh && c && Date.now() - c.at < (c.v.login ? 10 * 60 * 1000 : 30 * 1000)) return Promise.resolve(c.v); // a failure is asked again after 30 s (UI review 1: fixed in a terminal, it shows when Settings opens)
   return glabSignin(gitlabHost, glabRun(process.env, GLAB_DIRS_NOW)).catch(err => ({error: "the glab check failed: " + String(err.message).split("\n")[0].slice(0, 160), why: "failed"}))
-    .then(v => { glabInfoCache.set(gitlabHost, {at: Date.now(), v}); if (!gitlabHost) glabHostUsed = v.login && v.host ? v.host : ""; if (v.error) console.log("glab sign-in: " + v.error); return v; });
+    .then(v => { glabInfoCache.set(gitlabHost, {at: Date.now(), v}); if (!gitlabHost && v.login && v.host) glabHostUsed = v.host; /* to-do #999: a failed or slow check keeps the last good host */ if (v.error) console.log("glab sign-in: " + v.error); return v; });
 }
 // The sign-in line for the bridge's code host: {gh} on GitHub, {glab} on GitLab (never both: a GitLab bridge asks no gh).
 async function hostLogin(cfg, host) {

@@ -48,7 +48,7 @@ import Prelude
 import Bridge.Types.BridgeSettings (BridgeSettings, Setting, restartLine, secondsChoices, secondsText, settingGroups, settingNote)
 import Bridge.Types.Phone (Device, Phone, Usage, gaugeShown, meterPct, meterText, pctText, phoneLine, qrRuns, usagePeak, usageSource, usageWarning)
 import Bridge.Types.Watcher (WatchersPage)
-import Component.WatchersSettings (glabWords, hostLogin, watcherNameOn, watchersBody)
+import Component.WatchersSettings (GitlabHostField, glabWords, hostLogin, watcherNameOn, watchersBody)
 import Web.UIEvent.KeyboardEvent as KE
 import Bridge.Types.CodeHost (CodeHost)
 import Data.String (Pattern(..), joinWith, split)
@@ -106,7 +106,7 @@ type SettingsView =
   , codeHostError :: Maybe String
   , codeHostNote :: Maybe String
   , codeHostAsk :: Maybe String -- the host tapped, asked about before it is changed
-  , gitlabHost :: { text :: Maybe String, error :: Maybe String, checking :: Boolean } -- to-do #1069: the GitLab host field (Nothing: the saved one)
+  , gitlabHost :: GitlabHostField -- to-do #1069, #998, #1000: the GitLab host field, Save and check's result
   , watcher :: Maybe String -- Settings > Watchers: the watcher whose own page is open (Nothing: the list; to-do #838)
   , storyRepoDraft :: { text :: String, error :: Maybe String } -- Settings > Watchers > Stories: the repo being typed, and why Add refused it (story #149)
   , tokens :: Maybe TokensPage -- Settings > Tokens (story #194)
@@ -560,6 +560,10 @@ codeHostSection v = { id: "codehost", title: "", body: [ HH.div [ cls [ "setting
       Just g | Just l <- g.login -> [ HH.p [ cls [ "settings-fact" ], testId "board.codeHostLogin" ] [ HH.text ("Signed in to " <> c.label <> maybe "" (" at " <> _) g.host <> " as " <> l <> (if g.from == Just "only" then ", the one host glab is signed in to." else ".")) ] ]
       -- UI review 1: the cause first; the commands that fix it, each on its own line, breaking only between words;
       -- what to do then; glab's own words and where it looked last, dim
+      -- UI review (#1000): right after Save and check, its result line says the failure; only the commands stay here
+      Just g | c.host == "gitlab", isJust g.why, isJust v.gitlabHost.result ->
+        (if null g.fix then [] else [ HH.p [ cls [ "settings-fact" ] ] [ HH.text (if null g.signedIn then "In a terminal on the Mac, run:" else "To sign in to " <> fromMaybe "that host" g.host <> ", run in a terminal on the Mac:") ] ] <> map cmd g.fix)
+          <> map (\h -> HH.p [ cls [ "settings-said" ], testId "board.codeHostHint" ] [ HH.text h ]) g.hints
       Just g | c.host == "gitlab", isJust g.why ->
         [ HH.p [ cls [ "settings-warn" ], testId "board.codeHostLogin", HP.attr (HH.AttrName "role") "status" ] [ HH.text (fromMaybe "glab is not signed in" g.error <> (if g.why == Just "pick" then ". Type the one this bridge uses under GitLab host." else if null g.signedIn then "." else ": check the GitLab host below.")) ] ]
           <> (if null g.fix then [] else [ HH.p [ cls [ "settings-fact" ] ] [ HH.text (if null g.signedIn then "In a terminal on the Mac, run:" else "Or, to sign in to " <> fromMaybe "that host" g.host <> ", run in a terminal on the Mac:") ] ] <> map cmd g.fix)
@@ -576,15 +580,32 @@ codeHostSection v = { id: "codehost", title: "", body: [ HH.div [ cls [ "setting
   -- and checked here on the Mac's board; shown in words elsewhere
   gitlabSaved = maybe "" _.gitlabHost (v.watchers >>= _.changes)
   gitlabText = fromMaybe gitlabSaved v.gitlabHost.text
+  -- to-do #998: signed in with no host set, the host glab found shows in words, with a small "Use a different host"
+  -- that shows the field; the field shows by itself only when the sign-in fails, several hosts are signed in, or a
+  -- host is saved (to-do #1000: then the saved host is its value). Never focused by itself.
+  glabLine = v.watchers >>= \p -> if (hostLogin p).id == "gitlab" then (hostLogin p).line else Nothing
+  picking = maybe false (\g -> g.why == Just "pick") glabLine
+  foundHost = if gitlabSaved == "" then glabLine >>= \g -> g.login *> g.host else Nothing
+  result = case v.gitlabHost.result of
+    Just r | not v.gitlabHost.checking -> [ HH.p [ cls [ if r.ok then "settings-codehost-done" else "settings-warn", "settings-gitlab-result" ], HP.id "gitlab-host-result", HP.tabIndex (-1), HP.attr (HH.AttrName "role") "status", testId "board.gitlabHostResult" ] [ HH.text r.text ] ]
+    _ -> []
   gitlabHostField c
     | c.host /= "gitlab" = []
-    | not c.editable = [ HH.p [ cls [ "settings-fact" ], testId "board.gitlabHostNow" ] [ HH.text ("GitLab host: " <> (if gitlabSaved == "" then "the host glab is signed in to" else gitlabSaved) <> ".") ] ]
+    | not c.editable = [ HH.p [ cls [ "settings-fact" ], testId "board.gitlabHostNow" ] [ HH.text ("GitLab host: " <> (if gitlabSaved == "" then fromMaybe "the host glab is signed in to" foundHost else gitlabSaved) <> ".") ] ]
+    | Just h <- foundHost, not v.gitlabHost.open, isNothing v.gitlabHost.text =
+        [ HH.div [ cls [ "settings-add" ], testId "board.gitlabHost" ]
+            ( [ HH.p [ cls [ "settings-fact" ], testId "board.gitlabHostNow" ] [ HH.text ("GitLab host: " <> h <> ".") ]
+              , HH.button [ cls [ "linkish", "settings-gitlab-other" ], HP.type_ HP.ButtonButton, HE.onClick \_ -> GitlabHostOpen, testId "board.gitlabHostOther" ] [ HH.text "Use a different host" ]
+              ]
+                <> result
+            )
+        ]
     | otherwise =
         [ HH.div [ cls [ "settings-add" ], testId "board.gitlabHost" ]
-            [ HH.label [ cls [ "settings-add-label" ], HP.for "gitlab-host" ] [ HH.text "GitLab host" ]
+            ( [ HH.label [ cls [ "settings-add-label" ], HP.for "gitlab-host" ] [ HH.text "GitLab host" ]
             , HH.div [ cls [ "settings-add-row", "settings-add-wrap" ] ]
                 [ HH.input
-                    [ HP.id "gitlab-host", cls [ "settings-input" ], HP.type_ HP.InputText, HP.value gitlabText, HP.placeholder "The host glab is signed in to"
+                    [ HP.id "gitlab-host", cls [ "settings-input" ], HP.type_ HP.InputText, HP.value gitlabText, HP.placeholder "gitlab.example.com"
                     , HP.attr (HH.AttrName "autocomplete") "off", HP.attr (HH.AttrName "autocapitalize") "off", HP.attr (HH.AttrName "spellcheck") "false", HP.attr (HH.AttrName "inputmode") "url"
                     , HE.onValueInput GitlabHostInput, HE.onKeyDown (\k -> if KE.key k == "Enter" then GitlabHostCheck else GitlabHostInput gitlabText)
                     , HP.attr (HH.AttrName "aria-describedby") "gitlab-host-note", HP.attr (HH.AttrName "aria-invalid") (if isJust v.gitlabHost.error then "true" else "false")
@@ -592,10 +613,14 @@ codeHostSection v = { id: "codehost", title: "", body: [ HH.div [ cls [ "setting
                     ]
                 , HH.button [ cls [ "chip", "settings-add-btn" ], HP.type_ HP.ButtonButton, HP.disabled v.gitlabHost.checking, HE.onClick \_ -> GitlabHostCheck, testId "board.gitlabHostCheck" ] [ HH.text (if v.gitlabHost.checking then "Checking…" else "Save and check") ]
                 ]
-            , case v.gitlabHost.error of
+              ]
+                <> result
+                <>
+                  [ case v.gitlabHost.error of
                 Just e -> HH.p [ cls [ "settings-warn", "settings-add-error" ], HP.id "gitlab-host-note", HP.attr (HH.AttrName "role") "alert", testId "board.gitlabHostError" ] [ HH.text e ]
-                Nothing -> HH.div [ cls [ "dim", "bridge-note" ], HP.id "gitlab-host-note" ] [ HH.text "Where your GitLab lives, like gitlab.example.com. Leave it empty to use the host glab is signed in to. glab is GitLab's command-line tool on the Mac; this bridge uses its sign-in." ]
-            ]
+                Nothing -> HH.div [ cls [ "dim", "bridge-note" ], HP.id "gitlab-host-note" ] [ HH.text (if picking then "glab is signed in to more than one host: type the one this bridge uses. glab is GitLab's command-line tool on the Mac; this bridge uses its sign-in." else "Where your GitLab lives, like gitlab.example.com. Leave it empty to use the host glab is signed in to. glab is GitLab's command-line tool on the Mac; this bridge uses its sign-in.") ]
+                  ]
+            )
         ]
   note = maybe [] (\t -> [ HH.p [ cls [ "settings-codehost-now", "settings-codehost-done" ], testId "board.codeHostNote", HP.attr (HH.AttrName "role") "status" ] [ HH.text t ] ]) v.codeHostNote
   err = maybe [] (\e -> [ HH.p [ cls [ "settings-error" ], HP.attr (HH.AttrName "role") "alert", testId "board.codeHostError" ] [ HH.text e ] ]) v.codeHostError

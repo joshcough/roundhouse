@@ -10,6 +10,7 @@ import Bridge.Types.Shell (browserShell)
 import Bridge.Types.Tokens (TokensPage, decodeTokensPage, moneyFine, moneyText, pctText, tokensText)
 import Component.Settings (SettingsView, sheet)
 import Component.SettingsTab (Tab(..))
+import Component.WatchersSettings (gitlabHostIdle)
 import Data.Array (elem, filter, length)
 import Data.Foldable (for_)
 import Data.Maybe (Maybe(..), isJust)
@@ -24,7 +25,7 @@ import Test.Spec.Assertions (fail, shouldEqual)
 import Utils.Json (parse)
 
 view :: Boolean -> Maybe TokensPage -> SettingsView
-view native tokens = { phone: Nothing, phoneQr: Nothing, phoneError: Nothing, open: true, bridge: Nothing, bridgeError: Nothing, bridgeUrl: Nothing, restarting: false, native, now: 1765850400000.0, shell: browserShell, profileForm: Nothing, removing: Nothing, watchers: Nothing, watchersError: Nothing, codeHost: Nothing, codeHostError: Nothing, codeHostNote: Nothing, codeHostAsk: Nothing, gitlabHost: { text: Nothing, error: Nothing, checking: false }, watcher: Nothing, storyRepoDraft: { text: "", error: Nothing }, tokens, tokensError: Nothing, addons: Nothing, addonsError: Nothing, addonLog: Nothing, addonRemoving: Nothing, tab: Tokens, liveRoad: "" }
+view native tokens = { phone: Nothing, phoneQr: Nothing, phoneError: Nothing, open: true, bridge: Nothing, bridgeError: Nothing, bridgeUrl: Nothing, restarting: false, native, now: 1765850400000.0, shell: browserShell, profileForm: Nothing, removing: Nothing, watchers: Nothing, watchersError: Nothing, codeHost: Nothing, codeHostError: Nothing, codeHostNote: Nothing, codeHostAsk: Nothing, gitlabHost: gitlabHostIdle, watcher: Nothing, storyRepoDraft: { text: "", error: Nothing }, tokens, tokensError: Nothing, addons: Nothing, addonsError: Nothing, addonLog: Nothing, addonRemoving: Nothing, tab: Tokens, liveRoad: "" }
 
 page :: Aff (Maybe TokensPage)
 page = liftEffect (readTextFile UTF8 "test/fixtures/tokens.json") <#> \t -> parse t >>= decodeTokensPage

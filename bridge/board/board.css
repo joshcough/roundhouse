@@ -280,7 +280,7 @@ a { color: var(--accent); }
   .watcher-sheet .sheet-body { padding: 12px 14px 16px; }
   .watcher-card-head { top: -12px; }
 }
-.row.hidden-row > .row-head, .row.hidden-row > .line, .row.hidden-row > .meta, .row.hidden-row > .details { opacity: .55; } /* Unhide stays full contrast */
+.row.hidden-row > .row-head, .row.hidden-row > .status-line, .row.hidden-row > .progress, .row.hidden-row > .details { opacity: .55; } /* Unhide stays full contrast */
 .links .cmd { overflow-wrap: anywhere; color: var(--text); }
 .row-actions { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; } /* Hide rows like this · This is wrong on one line */
 .row-actions > .fix-ask { flex-basis: 100%; }
@@ -385,10 +385,37 @@ button.chip:hover { border-color: var(--accent); }
 .fix-ask > div { flex-basis: 100%; font-size: calc(12px * var(--ts, 1)); }
 .fix-ask .chip, .fix-ask .send { min-height: 36px; font-size: calc(14px * var(--ts, 1)); border-radius: 10px; padding: 0 14px; } /* story #151: the question's two answers match */
 @media (pointer: coarse) { .fix-ask .chip, .fix-ask .send { min-height: 44px; } } /* a finger: Cancel and Stop it on every running agent row of a phone */
-.agent-taps { display: flex; flex-wrap: wrap; gap: 6px; align-items: center; } /* to-do #925: Resume and Stop on one line, apart */
 /* msg #1067: a Work row's Resume, Stop and Ask Claude are one small line, never stacked: each action group flows inline */
-.row.agent > .fix.agent-taps { display: inline-flex; margin-right: 8px; vertical-align: middle; }
-.agent-taps .chip:disabled, .agent-taps .chip:disabled:hover { color: var(--dim); border-color: transparent; cursor: default; } /* style guide Disabled: Stopping... / Resuming... never look tappable */
+/* to-do #1003 (msg #1098: "It just takes up its own whole row now. Like that is the problem."): a Work row's buttons
+   never have a line of their own. They end its status line at the right, under the model and Details (.row-side); on a
+   narrow lane the status words wrap beside them and they wrap among themselves, right-aligned. "started 3:20 PM" is on
+   the status line too, so a running row is three lines: title, status, progress bar. */
+.status-line { display: flow-root; margin-top: 2px; font-size: calc(13px * var(--ts, 1)); }
+.status-line > .status-text { display: block; overflow-wrap: break-word; }
+.status-text .step, .status-text .meta, .status-text .about, .status-text .tail, .status-text .jobstatus { font-size: calc(12px * var(--ts, 1)); }
+.status-text .sep { font-size: calc(12px * var(--ts, 1)); color: var(--dim); } /* one separator: the same dot, size and colour all along the line */
+/* wide: the buttons float at the right of the line's last line (under the model and Details), side by side */
+.status-text .end, .status-text .end2 { white-space: nowrap; } /* the line's last word (a time: both its words) and its buttons: never apart */
+.status-text .row-side { color: var(--text); font-size: calc(12px * var(--ts, 1)); } /* the buttons keep their own look inside a dim or coloured line */
+.status-text .row-side .chip:not(:disabled) { color: var(--text); }
+.status-text .row-side { float: right; max-width: 60%; margin-left: 12px; display: flex; flex-wrap: wrap; justify-content: flex-end; align-items: center; gap: 6px; }
+/* a narrow Work lane (a phone, four lanes on an iPad; the review of to-do #1003): the words take the whole width and the
+   buttons follow them at the end of the line, with its last word (.end), so they never wrap onto a line alone */
+.panel-body:has(> .work-bar) > .rows { container: work-rows / inline-size; }
+@container work-rows (max-width: 17em) { .status-text .end2 { white-space: normal; } } /* too narrow for a whole time and two buttons: the last word alone stays with them */
+@container work-rows (max-width: 420px) {
+  .status-text .nb { white-space: normal; }
+  .status-text .row-side { float: none; display: inline; max-width: none; margin-left: 0; }
+  .status-text .row-side > * { display: inline-block; vertical-align: baseline; margin-left: 4px; }
+  .status-text .row-side .chip { padding-left: 8px; padding-right: 8px; } /* a little tighter, so a time and two buttons fit a 280 px lane at Huge */
+  .status-text .row-side > .row-refs { margin: 0 0 0 4px; } /* the story chip keeps the same gap from the word before it */
+}
+.row-side > .row-refs { margin: 0; flex-wrap: wrap; justify-content: flex-end; gap: 6px; }
+.row-head > .row-side { display: flex; flex-wrap: wrap; gap: 6px; align-self: center; }
+.row-side .chip, .details-actions .chip { white-space: nowrap; }
+.details .section-line { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 12px; }
+.details .section-line > .details-actions { margin-left: auto; display: flex; flex-wrap: wrap; justify-content: flex-end; gap: 6px; }
+.row-side .chip:disabled, .row-side .chip:disabled:hover { color: var(--dim); border-color: transparent; cursor: default; } /* style guide Disabled: Stopping... / Resuming... never look tappable */
 /* The style guide's Destructive button (nr/style-guide README "Buttons"; to-do #925): the confirming answer that ends
    something ("Stop it"), beside a Secondary Cancel. bad-fill, deep enough for white text (5.2:1). */
 .destructive { background: var(--bad-fill); border: 0; border-radius: 10px; padding: 8px 14px; color: #fff; cursor: pointer; }
@@ -498,8 +525,8 @@ button.tick.busy, button.tick:disabled { opacity: .5; cursor: default; }
 .row-btn .model-chev .chev { margin-left: 0; }
 .nb { white-space: nowrap; }
 /* to-do #932: an agent that just left Now says where it went (Show in Finished) */
-.row.just-finished { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 8px; }
-.row.just-finished .jf-text { flex: 1 1 12em; min-width: 0; }
+.row.just-finished { display: flow-root; } /* to-do #1003: Show in Finished floats at the right, the words beside it, never a line of its own */
+.row.just-finished > .chip { float: right; margin-left: 12px; max-width: calc(100% - 8em); min-width: min-content; white-space: nowrap; }
 .row.just-finished .title { font-weight: 600; }
 .row.just-finished .jf-text .icon { margin-right: 2px; }
 
@@ -839,7 +866,8 @@ button.attach:disabled { opacity: .5; cursor: default; }
 .row.job .jobstatus { flex: 0 1 auto; min-width: 0; margin-left: auto; font-size: calc(12px * var(--ts, 1)); font-variant-numeric: tabular-nums; color: var(--dim); overflow-wrap: anywhere; }
 .row.job .jobstatus.tone-red { color: var(--bad); } .row.job .jobstatus.tone-orange { color: var(--warn); } /* "stuck · running 46m": the word says it too */
 .row .tail.one { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; max-height: none; }
-.row .about { font-size: calc(12px * var(--ts, 1)); margin-top: 2px; overflow-wrap: anywhere; } /* to-do #375: who started a job, what it waits on */
+.row .about { font-size: calc(12px * var(--ts, 1)); margin-top: 2px; overflow-wrap: anywhere; display: block; padding: 0; border: 0; border-radius: 0; background: none; }
+.status-text .about { display: inline; margin: 0; } /* a closed job's status line (to-do #1003); plain words, not the chat's quoted "about" box */ /* to-do #375: who started a job, what it waits on */
 /* Step 4 of docs/plans/2026-12-11-native-shell.md: the app's dictation (Speak / Stop, the app's bundled board only) and its line */
 .speak { flex: none; height: 36px; padding: 0 10px; border: 1px solid var(--grid); border-radius: 10px; background: var(--panel2); color: var(--text); cursor: pointer; font-weight: 600; }
 .speak:hover { border-color: var(--accent); }
@@ -1240,6 +1268,11 @@ a.plan-work-link { color: var(--link); text-decoration: underline; text-underlin
 .settings-confirm-row { display: flex; flex-wrap: wrap; justify-content: flex-end; gap: 8px; margin-top: 8px; }
 .settings-confirm-row button { min-height: 44px; }
 .settings-codehost-done { border-left: 3px solid var(--accent); padding-left: 8px; }
+/* to-do #998, #1000: the GitLab host in words with "Use a different host" (a link-sized button, 44px on touch), and Save and check's result line */
+.settings-gitlab-other { font: inherit; font-size: calc(14px * var(--ts, 1)); min-height: 36px; color: #7D95F0; }
+@media (pointer: coarse) { .settings-gitlab-other { min-height: 44px; } }
+.settings-gitlab-result { margin: 8px 0; font-size: calc(15px * var(--ts, 1)); overflow-wrap: anywhere; scroll-margin: 16px; }
+.settings-gitlab-result:focus { outline: none; }
 .settings-seg-btn.asked { box-shadow: inset 0 0 0 2px var(--accent); }
 .settings-confirm-row button { font-size: calc(14px * var(--ts, 1)); border-radius: 10px; padding: 8px 14px; }
 
@@ -1263,7 +1296,11 @@ a.plan-work-link { color: var(--link); text-decoration: underline; text-underlin
   .row button.chip, .row .q-submit, .row .q-answer, .row .reply-btn, .row button.ask, .prio { margin-top: 12px; margin-bottom: 12px; }
   .row .fix-ask button.chip { margin-top: 0; margin-bottom: 0; }
   .row button.tick { margin: 14px 8px 14px 0; }
-  .row .q-options, .row .agent-taps, .row .row-meta { row-gap: 0; }
+  .row .q-options, .row .row-meta { row-gap: 0; }
+  /* to-do #1003: a Work row's buttons sit on its status line, drawn small: no margin to grow the line; when they wrap,
+     their lines are 44 px apart so their invisible areas do not overlap */
+  .row .row-side button.chip, .row .details-actions button.chip { margin-top: 0; margin-bottom: 0; }
+  .row .row-side, .row .details-actions { row-gap: 22px; }
   .compose-row textarea, .lane-menu .chip, button.group, .step-input, .watcher-run, .watcher-card-head .send, .watcher-pass-fold > summary { min-height: 44px; }
   .tab, .subtab, .about-clear, .react-opt { min-width: 44px; }
   .about-clear, .react-opt { min-height: 44px; }

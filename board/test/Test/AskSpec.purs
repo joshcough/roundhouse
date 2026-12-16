@@ -41,7 +41,7 @@ spec = describe "❓ Ask Claude on a Work row (story #170)" do
       rows = catMaybes [ row "j1" "look" "", row "j2" "working" "" ]
       f = htmlFacts (AgentsPanel.render [] (props rows [] [] 0.0))
       g = htmlFacts (AgentsPanel.render [] (props rows [ "j2" ] [] 0.0))
-    map (has f) [ "testid=ai.agents.ask.j1", "text=❓ Ask Claude", "testid=ai.agents.ask.j2" ] `shouldEqual` [ true, true, false ]
+    map (has f) [ "testid=ai.agents.ask.j1", "text=Ask Claude", "testid=ai.agents.ask.j2" ] `shouldEqual` [ true, true, false ]
     has g "testid=ai.agents.ask.j2" `shouldEqual` true
   it "sent: the row says so in plain text (on its way, or asked under 15 minutes ago), and Ask is gone; later it is back" do
     let

@@ -242,7 +242,7 @@ test("bridge: the Changes watcher fills the panel with a fake gh, keeps a lookup
   // a failing pass: its reason on the Watchers line, one line, no prefix
   world({fail: "HTTP 401: Bad credentials (https://git.example.com/api/v4/user)"});
   e = await runNow();
-  assert.match(e.error, /^HTTP 401: Bad credentials/);
+  assert.match(e.error, /^glab: HTTP 401: Bad credentials.* \(asked git\.example\.com\)$/, "glab's own line and the host asked (to-do #999)");
   const w = (await raw(port, "GET", "/v1/watchers")).json.watchers.find(x => x.id === "changes");
   assert.deepEqual([w.state, w.label], ["error", "Merge requests"], "to-do #974: named for its host, as in Settings");
 

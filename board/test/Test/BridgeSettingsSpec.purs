@@ -12,6 +12,7 @@ import Bridge.MonadBridge (bridgeRestart, bridgeSettingsSave)
 import Bridge.Types.BridgeSettings (BridgeSettings, decodeBridgeSettings, restartLine, secondsChoices, secondsText, settingNote)
 import Bridge.Types.Shell (browserShell)
 import Component.SettingsTab (Tab(..))
+import Component.WatchersSettings (gitlabHostIdle)
 import Component.Settings (Attention(..), SettingsView, attention, sheet)
 import Data.Argonaut.Core (fromBoolean, fromNumber, jsonNull, stringify)
 import Data.Array (elem, filter, find, length)
@@ -28,7 +29,7 @@ import Test.Spec.Assertions (fail, shouldEqual)
 import Utils.Json (parse)
 
 view :: Maybe BridgeSettings -> SettingsView
-view bridge = { phone: Nothing, phoneQr: Nothing, phoneError: Nothing, open: true, bridge, bridgeError: Nothing, bridgeUrl: Nothing, restarting: false, native: false, now: 0.0, shell: browserShell, profileForm: Nothing, removing: Nothing, watchers: Nothing, watchersError: Nothing, codeHost: Nothing, codeHostError: Nothing, codeHostNote: Nothing, codeHostAsk: Nothing, gitlabHost: { text: Nothing, error: Nothing, checking: false }, watcher: Nothing, storyRepoDraft: { text: "", error: Nothing }, tokens: Nothing, tokensError: Nothing, addons: Nothing, addonsError: Nothing, addonLog: Nothing, addonRemoving: Nothing, tab: Advanced, liveRoad: "" }
+view bridge = { phone: Nothing, phoneQr: Nothing, phoneError: Nothing, open: true, bridge, bridgeError: Nothing, bridgeUrl: Nothing, restarting: false, native: false, now: 0.0, shell: browserShell, profileForm: Nothing, removing: Nothing, watchers: Nothing, watchersError: Nothing, codeHost: Nothing, codeHostError: Nothing, codeHostNote: Nothing, codeHostAsk: Nothing, gitlabHost: gitlabHostIdle, watcher: Nothing, storyRepoDraft: { text: "", error: Nothing }, tokens: Nothing, tokensError: Nothing, addons: Nothing, addonsError: Nothing, addonLog: Nothing, addonRemoving: Nothing, tab: Advanced, liveRoad: "" }
 
 sample :: Maybe BridgeSettings
 sample =

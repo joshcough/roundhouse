@@ -28,9 +28,9 @@ function flat(s) {
 }
 // every kind the bridge writes into the terminal queue; none of them is the user's words (a row of his has no kind).
 // tests/ear.test.mjs walks bridge/server.mjs and fails on a terminalAdd kind missing here.
-export const ROW_KINDS = {grant: {user: false}, answer: {user: false}, fyi: {user: false}, agent: {user: false}, todoready: {user: false}, queueready: {user: false}, todoidle: {user: false}, stalled: {user: false}, qexpired: {user: false}, peer: {user: false}, reaction: {user: false}};
+export const ROW_KINDS = {grant: {user: false}, answer: {user: false}, fyi: {user: false}, agent: {user: false}, todoready: {user: false}, queueready: {user: false}, todoidle: {user: false}, stalled: {user: false}, workcheck: {user: false}, qexpired: {user: false}, peer: {user: false}, reaction: {user: false}};
 // The rows that END the classic watcher (term-watch.sh without --stream): the user's own words (no kind) and the rows
-// that carry his act (a GRANT, a question ANSWER, a Pause/Resume tap). Every other kind (TODO READY, QUEUE READY, STALLED,
+// that carry his act (a GRANT, a question ANSWER, a Pause/Resume tap). Every other kind (TODO READY, QUEUE READY, STALLED, WORK CHECK,
 // QUESTION EXPIRED, PEER MSG, REACTION, ANSWERED, an unknown kind) is the bridge's notice: alone it never ends the watch
 // (2026-12-15: a watcher that exited on TODO READY was not restarted, and his next message met "isn't listening"). It
 // is printed with the next row that wakes, or at WATCH RENEW. --stream prints every row at once and never exits on any.
@@ -55,9 +55,10 @@ export function formatRows(msgs, {again = false} = {}) {
     if (m.kind === "queueready") { out.push(`QUEUE READY${tag}: ${flat(m.text)}`); continue; } // bridge/queue.mjs (to-do #75)
     if (m.kind === "todoidle") { out.push(`TODO IDLE${tag}: ${flat(m.text)}`); continue; } // bridge/todos.mjs todoIdleLine: Claude's rows with no worker, no wait
     if (m.kind === "stalled") { const t = flat(m.text).split("\n")[0]; out.push(/^STALLED agent /.test(t) ? t + tag : `BRIDGE ROW #${m.id} [${app}]${tag} (kind stalled, not from the user): ${flat(m.text)}`); continue; } // bridge/agents.mjs stallLine (to-do #176): one line the bridge built
+    if (m.kind === "workcheck") { const t = flat(m.text).split("\n")[0]; out.push(/^WORK CHECK (?:agent|job) /.test(t) ? t + tag : `BRIDGE ROW #${m.id} [${app}]${tag} (kind workcheck, not from the user): ${flat(m.text)}`); continue; } // bridge/workcheck.mjs workCheckLine (story #170): one line the bridge built
     if (m.kind === "qexpired") { const td = m.todo || {}, id = flat(td.id == null ? "" : td.id), title = flat(m.text).replace(/"/g, "'"); out.push(td.default ? `QUESTION EXPIRED #${id} [${app}]${tag}: "${title}" went with "${flat(td.default)}" (he did not answer in time; act on that default)` : `QUESTION EXPIRED #${id} [${app}]${tag}: "${title}" had no default: pick the safest, then record it: --question-close ${id} --decided "<your pick>"`); continue; } // docs/plans/2026-12-11-question-expiry.md
     if (m.kind === "peer") { const pr = m.peer || {}, rr = pr.re || {}; out.push(`PEER MSG #${m.id} from ${flat(pr.from || "?")} Claude${tag}${rr.snippet ? ` (reply to your "${flat(rr.snippet).replace(/"/g, "'")}")` : ""} (${PEER_NO_AUTHORITY} Reply: --peer-send --re ${m.id} "text"; or --read ${m.id}):`, "  " + flat(m.text)); continue; } // peer mailbox: the other bridge's AI, never the user
-    if (m.kind === "reaction") { const rx = m.react || {}; out.push(`REACTION #${m.id} [${app}]${tag} ${rx.off ? "un-reacted " : ""}${flat(rx.emoji || "")} on note #${flat(rx.note == null ? "" : rx.note)}: "${flat(m.text)}"`); continue; }
+    if (m.kind === "reaction") { const rx = m.react || {}, on = rx.agent ? `${rx.work === "job" ? "job" : "agent"} ${flat(rx.agent)}` : `note #${flat(rx.note == null ? "" : rx.note)}`; out.push(`REACTION #${m.id} [${app}]${tag} ${rx.off ? "un-reacted " : ""}${flat(rx.emoji || "")} on ${on}: "${flat(m.text)}"`); continue; } // on a note, or on a Work row (story #170: react.agent, the row's id)
     if (m.kind) { out.push(`BRIDGE ROW #${m.id} [${app}]${tag} (kind ${flat(m.kind)}, not from the user): ${flat(m.text)}`); continue; } // a kind this file has no line for (or a grant/answer without its ask id): never his words
     const r = m.replyTo || {};
     const q = t => flat(t || "").replace(/"/g, "'"); // a title's own double quotes print as ', as term-watch.sh: only the watcher closes the quote

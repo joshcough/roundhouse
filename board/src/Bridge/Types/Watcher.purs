@@ -11,6 +11,7 @@ module Bridge.Types.Watcher
   , MinutesSettings
   , RelaySettings
   , DiskSettings
+  , WorkSettings
   , WorktreesSettings
   , ChangesSettings
   , StoriesSettings
@@ -101,6 +102,9 @@ type RelaySettings = { on :: Boolean, everySec :: Number, threshold :: Number }
 
 type DiskSettings = { on :: Boolean, everySec :: Number, minFreePct :: Number, minFreeGB :: Number }
 
+-- | The Work check (story #170): every row in Now judged; on and how often only.
+type WorkSettings = { on :: Boolean, everySec :: Number }
+
 -- | Worktree cleanup (to-do #501): dryRun decides and reports only; stuckDays before a kept merged worktree is a row;
 -- | repos and roots: the folders it looks in beyond the live merger's registry.
 type WorktreesSettings = { on :: Boolean, everySec :: Number, dryRun :: Boolean, stuckDays :: Number, minIdleHours :: Number, repos :: Array String, roots :: Array String }
@@ -128,6 +132,7 @@ type WatchersPage =
   , worktrees :: Maybe WorktreesSettings
   , changes :: Maybe ChangesSettings
   , stories :: Maybe StoriesSettings
+  , work :: Maybe WorkSettings
   , gh :: Maybe GhLine
   , editable :: Boolean
   , bad :: Maybe String
@@ -155,8 +160,9 @@ decodeWatchersPage j = do
     worktrees = part "worktrees" <#> \c -> { on: boolOr false c "on", everySec: every c, dryRun: boolOr false c "dryRun", stuckDays: numOr 7.0 c "stuckDays", minIdleHours: numOr 2.0 c "minIdleHours", repos: strs c "repos", roots: strs c "roots" }
     changes = part "changes" <#> \c -> { on: boolOr false c "on", everySec: every c, forge: strOr "github" c "forge", review: boolOr true c "review", recentDays: numOr 14.0 c "recentDays", watch: strs c "watch", gitlabHost: strOr "" c "gitlabHost" }
     stories = part "stories" <#> \c -> { on: boolOr false c "on", everySec: every c, repos: strs c "repos", order: strOr "" c "order", doneDays: numOr 14.0 c "doneDays" }
+    work = part "work" <#> \c -> { on: boolOr false c "on", everySec: every c }
     gh = field o "gh" >>= obj <#> \g -> { login: str g "login", owners: strs g "owners", error: str g "error" }
-  pure { watchers: mapMaybe decodeWatcher (arr o "watchers"), ci, issues, minutes, relay, disk, worktrees, changes, stories, gh, editable: boolOr false o "editable", bad: str o "bad" }
+  pure { watchers: mapMaybe decodeWatcher (arr o "watchers"), ci, issues, minutes, relay, disk, worktrees, changes, stories, work, gh, editable: boolOr false o "editable", bad: str o "bad" }
 
 -- | GET /v1/watchers/<id> (to-do #710): one watcher's card. about: what it watches (one line); next: what its next pass
 -- | looks at; passes: its last ones, newest first; open: the to-dos it holds open now (the CI watcher's red runs, a row

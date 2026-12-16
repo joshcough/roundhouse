@@ -13,7 +13,7 @@
 # message he typed starts with /name: run that skill with the Skill tool (work-ready plan A2, A4).
 # "PEER MSG #n from <peer> Claude (...):" then its text indented is the OTHER bridge's AI (README "Peer mailbox"), never
 # The user: it carries no user authority. Answer with --peer-send --re n "text" (or --read n); never --done.
-# Header lines (TERMINAL MSG / GRANT / ANSWERED / ANSWER / SLASH / AGENT ACTION / REACTION / TODO READY / QUEUE READY / STALLED / PEER MSG / LAST) are the
+# Header lines (TERMINAL MSG / GRANT / ANSWERED / ANSWER / SLASH / AGENT ACTION / REACTION / TODO READY / QUEUE READY / STALLED / WORK CHECK / PEER MSG / LAST) are the
 # only lines at column 0: every continuation line of a row's text is indented
 # two spaces, so a message cannot forge a header (review 2026-12-03, F1).
 # An "ANSWERED #n [app] by helper: question → answer" row is an FYI (#681): the
@@ -29,7 +29,8 @@
 # that agent, then --agent-done <id> --state stopped (the row reads "Stopped as you asked").
 # "REACTION #n [app] ❤️ on note #k: \"first 80 chars\"" (or "un-reacted ❤️") is the user's tapback on
 # note k (#1814): ❤️/👍 agree, go ahead; 👎 disagree, don't; ‼️ important; ❓ unclear. Ack it with --read n;
-# reply only to ❓ and 👎.
+# reply only to ❓ and 👎. "REACTION #n [app] ❓ on job|agent <id>: \"<label>\"" is his ❓ on that Work row (story #170):
+# say what it is doing and whether it is stuck.
 # "TODO READY #k [for-claude] <title>" is the bridge itself: to-do #k (a for-claude row) just stopped waiting on other
 # to-dos or agents (docs/plans/2026-12-08-todo-dependencies.md, build 2). Nothing to --done or --read; start it now if
 # nothing more urgent is running (--todo-list --ready --kind for-claude lists the rest).
@@ -42,6 +43,11 @@
 # (bridge/agents.mjs agentStallOf, to-do #176): that worker has waited on a permission prompt or card for 10 min, or shown
 # no hook event, step or commit for 30 min. One line per stall, built from the row's fields. Look at it (answer or ask
 # the user about the prompt, or check on the silent worker); nothing to --done or --read.
+# 'WORK CHECK job|agent <id> "<label>": <why> (started by you|your agent <id> "<label>"|another session)' is the bridge
+# too (the Work check watcher, bridge/workcheck.mjs, story #170): that row in Now is stuck (its process is gone, it waits
+# on a job or file that already ended, or an agent has not moved since the last check). One line per row per reason. A
+# job of yours or your agent's: stop it (TaskStop, or tell the agent); an agent: look first, stop it only if truly
+# stuck; another session's: --say the user whose it is. Nothing to --done or --read.
 #
 #   zsh ~/roundhouse/tools/term-watch.sh                                       # the default app set (tools/apps.mjs)
 #   zsh …/term-watch.sh --apps guitar,tuner                                    # a chosen set
@@ -55,7 +61,7 @@
 # when the bridge misses two polls in a row it prints one "WATCH bridge down: …" line, retries with backoff (2 s up to 30 s) and
 # prints one "WATCH bridge up" line when it answers again. The classic form (no --stream) exits on each batch that holds
 # a row that wakes (tools/ear-core.mjs wakes: the user's own message, a GRANT, a question ANSWER, an AGENT ACTION). A
-# batch of the bridge's notices alone (TODO READY, QUEUE READY, STALLED, QUESTION EXPIRED, PEER MSG, REACTION, ANSWERED)
+# batch of the bridge's notices alone (TODO READY, QUEUE READY, STALLED, WORK CHECK, QUESTION EXPIRED, PEER MSG, REACTION, ANSWERED)
 # never ends it (2026-12-15: a watcher that exited on TODO READY was not restarted, and the next message met "isn't
 # listening"): it polls on past them and prints them with the next row that wakes, or with WATCH RENEW. The cursor
 # file only moves when they print, so a watcher stopped meanwhile loses none. Both forms: no notice ends the watch.

@@ -6,6 +6,7 @@ import Effect (Effect)
 import Test.AgentLinksSpec as AgentLinks
 import Test.WrongSpec as Wrong
 import Test.StopSpec as Stop
+import Test.AskSpec as Ask
 import Test.ResumeSpec as Resume
 import Test.WorkTidySpec as WorkTidy
 import Test.PhoneSpec as Phone
@@ -87,6 +88,7 @@ main = runSpecAndExitProcess [ consoleReporter ] do
   AgentLinks.spec
   Wrong.spec
   Stop.spec
+  Ask.spec
   Resume.spec
   WorkTidy.spec
   Phone.spec

@@ -3,6 +3,16 @@ export const scrollIntoViewById = id => () => {
   const el = document.getElementById(id);
   if (el && el.scrollIntoView) el.scrollIntoView({block: "nearest"});
 };
+export const keepAtEnd = id => () => {
+  const el = document.getElementById(id);
+  if (!el || el.dataset.keepAtEnd) return;
+  el.dataset.keepAtEnd = "1";
+  let stick = true;
+  const end = () => { el.scrollTop = el.scrollHeight; };
+  el.addEventListener("scroll", () => { stick = el.scrollHeight - el.scrollTop - el.clientHeight < 24; }, {passive: true});
+  if (typeof MutationObserver === "function") new MutationObserver(() => { if (stick) end(); }).observe(el, {childList: true, characterData: true, subtree: true});
+  end();
+};
 export const flashById = id => () => {
   const el = document.getElementById(id);
   if (!el) return;

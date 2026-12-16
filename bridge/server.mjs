@@ -2440,7 +2440,8 @@ process.once("exit", () => watchers.stop()); // a pass running when the bridge s
 // its next pass looks at), passes (its last ones, newest first: bridge/watchers.mjs watcherHistoryAdd), open (the to-dos it
 // holds open now: the CI watcher's red runs, the issues watcher's rows, a row watcher's rows, its failing row), todos
 // {<id>: {id, title, done, kind, url?, work?: {agent, label, state?, st?}}} (every to-do the passes and open name, as it is
-// now: work names the worker on it and its state), editable (Run now: the Mac's keyed board)}. Answers [status, body].
+// now: work names the worker on it and its state), editable (Run now: the Mac's keyed board), limitSec (a pass's time
+// limit), live (story #197, while a pass runs: {startedAt, elapsedMs, limitSec, output, cut})}. Answers [status, body].
 function watcherCard(id, editable) {
   if (!WATCHER_ID.test(String(id))) return [404, {error: {message: "no watcher"}}];
   if (!watcherOnHost(id, codeHostLoad(STATE_DIR).host)) return [404, {error: {message: offHostText(id, codeHostLoad(STATE_DIR).host)}}]; // story #175
@@ -2468,7 +2469,9 @@ function watcherCard(id, editable) {
       : a ? {agent: a.id, label: String(a.label || a.id).slice(0, 80), state: a.state} : null;
     todos[t.id] = {id: t.id, title: t.title, done: !!t.done, kind: t.kind, ...(t.url ? {url: t.url} : {}), ...(work ? {work} : {})};
   }
-  return [200, {watcher: w, ...watcherAbout(id, {...cfg, [id]: cfg[id] || {}}, codeHostLoad(STATE_DIR).host), passes, open: [...new Set(open)], todos, editable}];
+  // story #197: the pass running now (its time so far and its output, secrets removed) and the time limit of a pass
+  const live = watchers.live(id), tt = WATCHER_TABLE.find(t => t.id === id);
+  return [200, {watcher: w, ...watcherAbout(id, {...cfg, [id]: cfg[id] || {}}, codeHostLoad(STATE_DIR).host), passes, open: [...new Set(open)], todos, editable, ...(tt ? {limitSec: tt.timeoutSec || 600} : {}), ...(live ? {live} : {})}];
 }
 let ghInfoAt = 0, ghInfoVal = null;
 function ghInfo() {

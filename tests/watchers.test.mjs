@@ -203,7 +203,7 @@ test("scheduler: a hung pass is stopped by group (TERM, then KILL) at its timeou
   w.timers[1].fn();
   assert.deepEqual(w.kills.at(-1), [-c.pid, "SIGKILL"]);
   c.finish(null);
-  assert.equal(w.state().ci.error, "took longer than 10 min; stopped");
+  assert.equal(w.state().ci.error, "ran past its 10 min time limit and was stopped");
   assert.equal(w.s.running(), null);
 });
 

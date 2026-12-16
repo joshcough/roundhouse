@@ -20,6 +20,7 @@ module Utils.Dom
   , growComposer
   , watchUserScroll
   , userScrolling
+  , keepAtEnd
   ) where
 
 import Prelude
@@ -29,6 +30,9 @@ import Web.DOM.Element (Element)
 import Web.Event.Event (Event)
 
 foreign import scrollIntoViewById :: String -> Effect Unit
+-- | Story #197: a growing output box keeps its newest lines in view, unless he scrolled up in it to read (then it stays
+-- | where he left it until he scrolls back to the end). Once per element; a call before it exists does nothing.
+foreign import keepAtEnd :: String -> Effect Unit
 foreign import revealTab :: String -> Effect Unit
 
 -- | A lane scrolled back to its top (its slug: plan).

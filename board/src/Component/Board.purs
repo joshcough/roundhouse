@@ -122,7 +122,7 @@ import Halogen.HTML.Properties as HP
 import Halogen.Query.Event as HQE
 import Routing.Hash (getHash, setHash)
 import Utils.Build (buildStamp)
-import Utils.Dom (Box, boundingRect, touchKeyboard, userScrolling, watchUserScroll, capturePointer, copyText, focusById, scrollTopOf, inLaneMenu, onControl, pointerButton, pointerButtons, pointerX, pointerY, flashById, revealTab, scrollIntoViewById, setVar)
+import Utils.Dom (Box, keepAtEnd, boundingRect, touchKeyboard, userScrolling, watchUserScroll, capturePointer, copyText, focusById, scrollTopOf, inLaneMenu, onControl, pointerButton, pointerButtons, pointerX, pointerY, flashById, revealTab, scrollIntoViewById, setVar)
 import Utils.Keys (KeyAction(..), keyList, keyToAction)
 import Utils.Kept as Kept
 import Utils.History as History
@@ -336,7 +336,7 @@ type State =
   , gitlabHost :: GitlabHostField -- to-do #1069, #998, #1000: the GitLab host field, Save and check and what it found
   , codeHostAsk :: Maybe String -- the host tapped and not yet confirmed (UI review: the change is asked about first)
   , watcherOpen :: Maybe String -- Settings > Watchers (to-do #838): the watcher whose own page is open (Nothing: the list)
-  , watcherCard :: Maybe { id :: String, card :: Maybe WatcherCard, error :: Maybe String } -- to-do #710: a watcher row tapped (GET /v1/watchers/<id>)
+  , watcherCard :: Maybe { id :: String, card :: Maybe WatcherCard, error :: Maybe String, loadedAt :: Number } -- to-do #710: a watcher row tapped (GET /v1/watchers/<id>); loadedAt (story #197): when it was last read
   , tokensPage :: Maybe TokensPage -- Settings > Tokens (story #194): GET /v1/tokens, read when the sheet opens, then every 3 s while a count runs
   , tokensError :: Maybe String
   , tokensAt :: Maybe Number
@@ -552,7 +552,7 @@ render s =
         <> (if s.settingsOpen then [ Settings.sheet (settingsView s) ] else [])
         <> (if s.keysOpen then [ keysSheet (paneTitle s Changes) (sourceLine s.checkedAt s.now s.changes) ] else [])
         <> (if s.problem == Nothing then maybeOr [] (\l -> [ graphSheet s l ]) s.graphWide else [])
-        <> (if s.problem == Nothing then maybeOr [] (\c -> [ WatcherCard.sheet { id: c.id, label: maybe c.id _.label (find (\w -> w.id == c.id) s.watchers), card: c.card, error: c.error, now: s.now, tz: s.tz, known: map _.id s.todos } ]) s.watcherCard else [])
+        <> (if s.problem == Nothing then maybeOr [] (\c -> [ WatcherCard.sheet { id: c.id, label: maybe c.id _.label (find (\w -> w.id == c.id) s.watchers), card: c.card, error: c.error, now: s.now, tz: s.tz, known: map _.id s.todos, loadedAt: c.loadedAt } ]) s.watcherCard else [])
     )
 
 -- | to-do #309: the bridge's notices and the board's own (Component.Notices), one list for the header.
@@ -1189,6 +1189,8 @@ handleAction = case _ of
     rowLinkStep
     ad <- H.get
     when (ad.settingsOpen && addonsDue ad.addonsPage ad.addonsAt ad.now) (handleAction AddonsLoad) -- Settings > Add-ons: every 2 s, only while a job runs
+    -- story #197: an open watcher sheet whose pass is running reads again every 1.5 s (its time and output, live)
+    when (maybe false (\c -> maybe false (\k -> k.watcher.state == "running" || isJust k.live) c.card && ad.now - c.loadedAt >= 1500.0) ad.watcherCard) (handleAction WatcherCardLoad)
     when (ad.settingsOpen && maybe false _.scanning ad.tokensPage && maybe true (\t -> ad.now - t >= 3000.0) ad.tokensAt) (handleAction (TokensLoad false)) -- Settings > Tokens: every 3 s while the count runs
     H.modify_ \st -> st { rowNote = if maybe0 (_.at) st.rowNote + 8000.0 < st.now then Nothing else st.rowNote, undo = if maybe0 (_.at) st.undo + 8000.0 < st.now then Nothing else st.undo, tickError = if maybe0 (_.at) st.tickError + 8000.0 < st.now then Nothing else st.tickError, reactError = if maybe0 (_.at) st.reactError + 8000.0 < st.now then Nothing else st.reactError, starError = if maybe0 (_.at) st.starError + 8000.0 < st.now then Nothing else st.starError, shotNote = if maybe0 (_.at) st.shotNote + 8000.0 < st.now then Nothing else st.shotNote }
     s <- H.get
@@ -1926,14 +1928,13 @@ handleAction = case _ of
         st <- H.gets identity
         let
           pageOpen = st.settingsOpen && isJust st.watcherPage
-          cardOpen = maybe false (\x -> x.id == id) st.watcherCard
+        -- story #197: an open sheet follows a running pass by itself (Tick), so only the page is followed here
         when pageOpen (handleAction WatchersLoad)
-        when cardOpen (handleAction WatcherCardLoad)
         still <- H.gets \st' -> passRunning id st'.watchers
-        when ((pageOpen || cardOpen) && still) (follow (n + 1))
+        when (pageOpen && still) (follow (n + 1))
     when (isRight r) (follow 0)
   WatcherOpen id -> do
-    H.modify_ _ { watcherCard = Just { id, card: Nothing, error: Nothing } }
+    H.modify_ \st -> st { watcherCard = Just { id, card: Nothing, error: Nothing, loadedAt: st.now } }
     handleAction WatcherCardLoad
   WatcherClose -> H.modify_ _ { watcherCard = Nothing }
   WatcherCardLoad -> do
@@ -1943,16 +1944,17 @@ handleAction = case _ of
       H.modify_ \st -> st
         { watcherCard = map
             ( \c -> if c.id /= c0.id then c else case r <#> decodeWatcherCard of
-                Right (Just card) -> c { card = Just card, error = Nothing }
-                Right Nothing -> c { error = Just "the bridge's answer was not understood" }
-                Left Missing -> c { error = Just "this bridge is older: it keeps no history for its watchers yet" }
-                Left e -> c { error = Just (errorText e) }
+                Right (Just card) -> c { card = Just card, error = Nothing, loadedAt = st.now }
+                Right Nothing -> c { error = Just "the bridge's answer was not understood", loadedAt = st.now }
+                Left Missing -> c { error = Just "this bridge is older: it keeps no history for its watchers yet", loadedAt = st.now }
+                Left e -> c { error = Just (errorText e), loadedAt = st.now }
             )
             st.watcherCard
         , watchers = case r <#> decodeWatcherCard of
             Right (Just card) -> map (\w -> if w.id == card.watcher.id then card.watcher else w) st.watchers
             _ -> st.watchers
         }
+      liftEffect (keepAtEnd "watcher-live-output") -- story #197: the newest output lines stay in view
   AddonsLoad -> do
     r <- getJson "../v1/addons"
     now <- H.gets _.now

@@ -24,6 +24,7 @@ module Bridge.Types.Watcher
   , decodeBridgeHost
   , WatcherCard
   , WatcherPass
+  , LiveRun
   , WatcherAction
   , CardTodo
   , CardWork
@@ -206,7 +207,13 @@ type WatcherCard =
   , open :: Array Int
   , todos :: Array CardTodo
   , editable :: Boolean
+  , limitSec :: Maybe Number -- story #197: a pass is stopped past this many seconds (Nothing: an older bridge)
+  , live :: Maybe LiveRun -- story #197: the pass running now (Nothing: none, or an older bridge)
   }
+
+-- | Story #197: the pass running now, as the bridge served it: how long it had run when read, its time limit, and its
+-- | output so far (stdout and stderr as they came, secrets removed by the bridge); cut: earlier lines were left out.
+type LiveRun = { startedAt :: Number, elapsedMs :: Number, limitSec :: Number, output :: String, cut :: Boolean }
 
 -- | One pass: when it ended (and started), ok, its own words (checked, found), what came of it, its error.
 type WatcherPass =
@@ -219,6 +226,9 @@ type WatcherPass =
   , more :: Int -- actions left out (past the bridge's cap)
   , error :: Maybe String
   , interrupted :: Boolean -- lost to a bridge restart
+  , output :: Maybe String -- story #197: what it printed (the newest few passes keep it; secrets removed by the bridge)
+  , cut :: Boolean -- its output's earlier lines were left out
+  , timedOut :: Boolean -- stopped at its time limit
   }
 
 -- | What a pass did: did (filed, updated, ticked, reopened, merged, removed, ...), its words, its to-do and its link.
@@ -252,6 +262,9 @@ decodeWatcherCard j = do
         , more: maybe 0 identity (int x "more")
         , error: str x "error"
         , interrupted: boolOr false x "interrupted"
+        , output: str x "output"
+        , cut: boolOr false x "cut"
+        , timedOut: boolOr false x "timedOut"
         }
     work w = do
       x <- obj w
@@ -262,4 +275,7 @@ decodeWatcherCard j = do
       id <- int x "id"
       pure { id, title: strOr ("#" <> show id) x "title", done: boolOr false x "done", kind: strOr "" x "kind", url: str x "url", work: field x "work" >>= work }
     todos = sortBy (\a b -> compare a.id b.id) (mapMaybe todo (maybe [] FO.values (field o "todos" >>= obj)))
-  pure { watcher, about: strOr "" o "about", next: strOr "" o "next", passes: mapMaybe pass (arr o "passes"), open: ints o "open", todos, editable: boolOr false o "editable" }
+    live = field o "live" >>= obj >>= \x -> do
+      startedAt <- num x "startedAt"
+      pure { startedAt, elapsedMs: maybe 0.0 identity (num x "elapsedMs"), limitSec: maybe 600.0 identity (num x "limitSec"), output: strOr "" x "output", cut: boolOr false x "cut" }
+  pure { watcher, about: strOr "" o "about", next: strOr "" o "next", passes: mapMaybe pass (arr o "passes"), open: ints o "open", todos, editable: boolOr false o "editable", limitSec: num o "limitSec", live }

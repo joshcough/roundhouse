@@ -21,6 +21,7 @@ import fs from "node:fs";
 import path from "node:path";
 import {readLimit, noteLimit, holdUntil, isRateLimited, limitText, WATCHER_WAIT_PREFIX} from "../tools/github-limit.mjs";
 import {readGitlabLimit, noteGitlabLimit, holdGitlab, isGitlabLimited, gitlabLimitText} from "../tools/gitlab-limit.mjs";
+import {redactSecrets, secretValues, tailLines} from "./redact.mjs";
 
 export const WATCHERS_MAX = 20, WATCHER_LABEL_MAX = 60, WATCHER_ERROR_MAX = 200;
 export const WATCHER_EVERY_MIN_S = 10, WATCHER_EVERY_MAX_S = 7 * 24 * 3600, WATCHER_EVERY_DEFAULT_S = 300;
@@ -186,6 +187,20 @@ export const WATCHER_RUN_EVERY_MIN_S = 120, WATCHER_RUN_EVERY_MAX_S = 24 * 3600;
 export const WATCHER_FAILS_ROW = 3; // failed passes in a row → one For You row (ticked by the next good pass)
 export const WATCHER_BACKOFF_MAX_S = 3600;
 export const WATCHER_KILL_GRACE_MS = 5000;
+// Story #197: a pass's output (stdout and stderr as they come, its WATCHER- lines left out), live on its sheet while it
+// runs and kept with its pass after: the last WATCHER_LIVE_MAX characters while it runs, WATCHER_OUTPUT_MAX kept with
+// each of the newest WATCHER_OUTPUT_PASSES passes. Secrets are removed (bridge/redact.mjs) before either is served or
+// written.
+export const WATCHER_LIVE_MAX = 64 * 1024, WATCHER_OUTPUT_MAX = 16 * 1024, WATCHER_OUTPUT_PASSES = 5;
+// The words a pass stopped at its time limit ends with (AC4): the watcher's state and its kept pass say so.
+export const timeLimitText = sec => `ran past its ${sec < 60 ? sec + " s" : Math.round(sec / 60) + " min"} time limit and was stopped`;
+const MACHINE_LINE = /^WATCHER-(RESULT|SUMMARY|WAIT) /;
+// A pass's output as shown: its machine lines left out, cut to max at a line start, secrets removed.
+export function watcherOutputView(raw, max, extra = []) {
+  const shown = String(raw || "").split("\n").filter(l => !MACHINE_LINE.test(l)).join("\n");
+  const t = tailLines(shown, max);
+  return {text: redactSecrets(t.text, extra), cut: t.cut};
+}
 export const WATCHERS_CONFIG_FILE = "watchers.json";
 export const WATCHERS_CONFIG_BODY_MAX = 64 * 1024;
 const tableOf = id => WATCHER_TABLE.find(w => w.id === id);
@@ -625,7 +640,7 @@ export function watcherScheduler(deps) {
   const remember = (id, p) => { if (!historyFile) return; try { watcherHistoryAdd(historyFile, id, p); } catch (err) { log("watcher " + id + ": history: " + err.message); } };
   const cfgLoad = () => watchersConfigLoad(configDir, configCtx());
   const hostNow = () => { try { return configCtx().host || null; } catch { return null; } }; // story #175: WATCHER_HOST for the pass
-  let running = null; // {id, pid, timer, killTimer, out, err, startedAt}
+  let running = null; // {id, pid, timer, killTimer, out, err, log (story #197: both as they came), startedAt, limitSec, secrets}
   const load = () => watchersLoad(stateFile), save = box => watchersSave(stateFile, box);
   const entryOf = (box, t) => box.watchers[t.id] || (box.watchers[t.id] = {label: t.label, everySec: t.everySec, by: "bridge"});
   const alive = pid => { try { kill(pid, 0); return true; } catch (err) { return err.code === "EPERM"; } };
@@ -681,19 +696,19 @@ export function watcherScheduler(deps) {
     const e = entryOf(box, t);
     const lim = limitOf(t, cfg, at);
     if (lim) { finish(t, {exit: 0, error: "", wait: {until: lim.until, note: (forgeOf(t, cfg) === "gitlab" ? gitlabLimitText : limitText)(lim.until)}, skipped: true}); return null; }
-    let child;
+    let child, own = {};
     try {
       // envFor reaches every watcher (to-do #999: the GitLab CI watcher, too, asks the host the sign-in check found)
-      const own = {...(t.rows || t.config ? (() => { const {auto, watchKept, ...c} = cfg[t.id]; return {WATCHER_CONFIG: JSON.stringify(t.id === "minutes" ? {...c, owners: minutesOwners(cfg)} : c)}; })() : {}), ...envFor(t.id)}; // eslint-disable-line no-unused-vars
+      own = {...(t.rows || t.config ? (() => { const {auto, watchKept, ...c} = cfg[t.id]; return {WATCHER_CONFIG: JSON.stringify(t.id === "minutes" ? {...c, owners: minutesOwners(cfg)} : c)}; })() : {}), ...envFor(t.id)}; // eslint-disable-line no-unused-vars
       child = spawn("/usr/bin/nice", ["-n", "15", node, ...argsOf(t)], {detached: true, stdio: ["ignore", "pipe", "pipe"], env: {...env, ...own, WATCHER_BY_BRIDGE: "1", ...(hostNow() ? {WATCHER_HOST: hostNow()} : {})}});
     } catch (err) { finish(t, {exit: -1, error: "could not start: " + err.message}); return null; }
-    running = {id: t.id, pid: child.pid, out: "", err: "", startedAt: at, acts: [], said: {}};
+    running = {id: t.id, pid: child.pid, out: "", err: "", log: "", startedAt: at, limitSec: t.timeoutSec || 600, acts: [], said: {}, secrets: secretValues({...env, ...own})};
     e.startedAt = at; e.pid = child.pid; e.label = t.label; e.everySec = cfg[t.id].everySec;
     save(box);
-    const keep = (k, d) => { running[k] = (running[k] + d).slice(k === "out" ? (t.rows ? -WATCHER_OUT_KEEP : -65536) : -4096); };
-    if (child.stdout) child.stdout.on("data", d => running && keep("out", String(d)));
-    if (child.stderr) child.stderr.on("data", d => running && keep("err", String(d)));
     const me = running;
+    const keep = (k, d) => { me[k] = (me[k] + d).slice(k === "out" ? (t.rows ? -WATCHER_OUT_KEEP : -65536) : -4096); me.log = (me.log + d).slice(-2 * WATCHER_LIVE_MAX); };
+    if (child.stdout) child.stdout.on("data", d => running === me && keep("out", String(d)));
+    if (child.stderr) child.stderr.on("data", d => running === me && keep("err", String(d)));
     me.timer = setTimer(() => {
       me.timedOut = true; killGroup(me.pid, "SIGTERM");
       me.killTimer = setTimer(() => killGroup(me.pid, "SIGKILL"), WATCHER_KILL_GRACE_MS);
@@ -709,7 +724,7 @@ export function watcherScheduler(deps) {
     clearTimer(me.timer); clearTimer(me.killTimer);
     running = null;
     const lastLine = s => String(s).split("\n").map(l => l.trim()).filter(Boolean).pop() || "";
-    let error = me.timedOut ? `took longer than ${Math.round((t.timeoutSec || 600) / 60)} min; stopped` : code === 0 ? "" : why || lastLine(me.err).replace(/^[a-z-]+: /, "") || "exit " + code;
+    let error = me.timedOut ? timeLimitText(me.limitSec) : code === 0 ? "" : why || lastLine(me.err).replace(/^[a-z-]+: /, "") || "exit " + code;
     let result = !error && t.rows ? watcherResultParse(me.out) : null;
     if (!error && t.rows && !result && !watcherWaitParse(me.out)) error = "the pass ended without its result line";
     const sum = watcherSummaryParse(me.out);
@@ -726,10 +741,11 @@ export function watcherScheduler(deps) {
       wait = {until, note: limitText(until)};
     }
     if (wait) { error = ""; if (t.rows) result = null; }
-    finish(t, {again: !!me.again, exit: code, error, wait, startedAt: me.startedAt, result, summary: {checked: sum.checked || me.said.checked, found: sum.found || me.said.found, actions: [...me.acts, ...(sum.actions || [])]}});
+    const o = watcherOutputView(me.log, WATCHER_OUTPUT_MAX, me.secrets);
+    finish(t, {again: !!me.again, exit: code, error, wait, startedAt: me.startedAt, result, output: o.text, cut: o.cut, timedOut: !!me.timedOut, limitSec: me.limitSec, summary: {checked: sum.checked || me.said.checked, found: sum.found || me.said.found, actions: [...me.acts, ...(sum.actions || [])]}});
   }
 
-  function finish(t, {exit, error, startedAt, result = null, summary = {}, again = false, wait = null, skipped = false}) {
+  function finish(t, {exit, error, startedAt, result = null, summary = {}, again = false, wait = null, skipped = false, output = "", cut = false, timedOut = false, limitSec = 0}) {
     const box = load(), e = entryOf(box, t), cfg = cfgLoad(), at = now();
     const acts = [...(summary.actions || [])];
     const every = (cfg[t.id] && cfg[t.id].everySec) || t.everySec;
@@ -741,7 +757,7 @@ export function watcherScheduler(deps) {
       save(box);
       const forge = forgeOf(t, cfg); // every watcher of that host waits for the same end
       if (forge === "gitlab") holdGitlab(configDir, wait.until, wait.note, at); else if (forge === "github") holdUntil(configDir, wait.until, wait.note, at);
-      if (!was) { remember(t.id, {at, startedAt, found: wait.note, actions: acts}); log(`watcher ${t.id}: ${wait.note}`); }
+      if (!was) { remember(t.id, {at, startedAt, found: wait.note, actions: acts, output}); log(`watcher ${t.id}: ${wait.note}`); }
       return;
     }
     delete e.waitUntil; delete e.wait;
@@ -770,7 +786,7 @@ export function watcherScheduler(deps) {
     if (again) e.nextAt = at; // Run now came while this pass ran: what it asked for may be newer than what the pass read
     save(box);
     const found = summary.found || (result ? result.note || (result.rows.length ? plural(result.rows.length, "row") + " true now" : "nothing to report") : "");
-    remember(t.id, {at, startedAt, error, checked: summary.checked, found, actions: acts});
+    remember(t.id, {at, startedAt, error, checked: summary.checked, found, actions: acts, output, ...(cut ? {cut: true} : {}), ...(timedOut ? {timedOut: true, limitSec} : {})});
     log(`watcher ${t.id}: pass ${error ? "failed" : "ok"}`); // the id only: the error is on the board
   }
 
@@ -812,7 +828,15 @@ export function watcherScheduler(deps) {
     return true;
   }
 
-  return {start, tick, runNow, stop, clearRows, report, running: () => running && running.id};
+  // Story #197: the pass running now, for its sheet: {id, startedAt, elapsedMs, limitSec, output, cut}; null when id
+  // (or nothing) is not running. Its output: the newest WATCHER_LIVE_MAX characters, secrets removed.
+  function live(id) {
+    if (!running || running.id !== id) return null;
+    const o = watcherOutputView(running.log, WATCHER_LIVE_MAX, running.secrets);
+    return {id, startedAt: running.startedAt, elapsedMs: Math.max(0, now() - running.startedAt), limitSec: running.limitSec, output: o.text, cut: o.cut};
+  }
+
+  return {start, tick, runNow, stop, clearRows, report, live, running: () => running && running.id};
 }
 
 // ---------------------------------------------------------------- the passes: what each watcher did (to-do #710)
@@ -880,6 +904,10 @@ export function watcherPass(p) {
   if (more > 0) out.more = more;
   if (p.error) out.error = line(p.error, WATCHER_ERROR_MAX);
   if (p.interrupted) out.interrupted = true;
+  if (p.timedOut) { out.timedOut = true; const n = Math.floor(+p.limitSec); if (n > 0) out.limitSec = n; }
+  // story #197: its output, secrets removed again (a file an older bridge wrote, or one edited by hand)
+  if (typeof p.output === "string" && p.output) { const o = tailLines(p.output, WATCHER_OUTPUT_MAX); out.output = redactSecrets(o.text); if (o.cut || p.cut) out.cut = true; }
+  else if (p.cut) out.cut = true;
   return out;
 }
 
@@ -900,7 +928,8 @@ export function watcherHistoryLoad(file) {
 // id the bridge no longer has goes with its entry). Answers the stored pass.
 export function watcherHistoryAdd(file, id, pass, keep = null) {
   const h = watcherHistoryLoad(file), p = watcherPass(pass);
-  h[id] = [p, ...(h[id] || [])].slice(0, WATCHER_PASSES_MAX);
+  // story #197: only the newest WATCHER_OUTPUT_PASSES keep their output (the file stays small)
+  h[id] = [p, ...(h[id] || [])].slice(0, WATCHER_PASSES_MAX).map((x, i) => { if (i < WATCHER_OUTPUT_PASSES || !x.output) return x; const {output, cut, ...rest} = x; return rest; }); // eslint-disable-line no-unused-vars
   if (keep) for (const k of Object.keys(h)) if (k !== id && !keep.has(k)) delete h[k];
   watchersSave(file, h);
   return p;

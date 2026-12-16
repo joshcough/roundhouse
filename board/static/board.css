@@ -235,6 +235,21 @@ a { color: var(--accent); }
 .watcher-next { font-size: 13px; display: flex; flex-direction: column; gap: 2px; padding: 8px 10px; background: var(--panel2); border: 1px solid var(--grid); border-radius: 10px; overflow-wrap: anywhere; }
 .watcher-run { align-self: flex-start; margin-top: 6px; min-height: 32px; }
 .watcher-ro { margin: 4px 0 0; font-size: 12px; }
+/* story #197: a watcher's run as it happens. Idle: Run now and what it does; running: a status in its place (a pulsing
+   dot and words, no button shape), the time so far, and the output in a scrolling mono box (the kept runs use it too) */
+.watcher-run-row { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 10px; margin-top: 6px; }
+.watcher-run-row .watcher-run { margin-top: 0; min-height: 36px; padding: 0 14px; font-size: 13px; border-radius: 10px; cursor: pointer; color: var(--text); }
+@media (pointer: coarse) { .watcher-run-row .watcher-run { min-height: 44px; } }
+.watcher-run-hint { font-size: 12px; min-width: 0; flex: 1 1 180px; }
+.watcher-run-status { display: flex; flex-wrap: wrap; align-items: baseline; gap: 2px 10px; margin-top: 6px; font-size: 13px; }
+.watcher-run-state { display: inline-flex; align-items: center; gap: 6px; font-weight: 600; color: var(--text); }
+.watcher-run-state .watcher-dot { background: var(--accent); animation: watcher-pulse 1.2s ease-in-out infinite; }
+@media (prefers-reduced-motion: reduce) { .watcher-run-state .watcher-dot { animation: none; } }
+.watcher-run-time { color: var(--dim); font-variant-numeric: tabular-nums; min-width: 0; }
+.watcher-output { margin: 4px 0 0; max-height: 260px; overflow: auto; padding: 8px 10px; background: var(--bg); border: 1px solid var(--grid); border-radius: 6px; font: 12px/1.45 var(--mono); white-space: pre-wrap; overflow-wrap: anywhere; color: var(--text); }
+.watcher-output:focus-visible { outline: 2px solid var(--accent); outline-offset: 1px; }
+.watcher-output-note { font-size: 12px; margin: 0 0 4px; }
+.watcher-output-h { margin-top: 8px; font-size: 12px; }
 .watcher-card-h { font-size: 13px; margin: 16px 0 6px; color: var(--dim); font-weight: 600; }
 .watcher-open, .watcher-passes, .watcher-actions { list-style: none; margin: 0; padding: 0; }
 .watcher-open-row { padding: 8px 10px; border: 1px solid var(--grid); border-radius: 10px; margin-bottom: 6px; }

@@ -65,3 +65,15 @@ spec = describe "review to-dos (story #178)" do
     elem "text=2 comments to answer" with `shouldEqual` true
     elem "testid=ai.changes.reviews.app#5" (facts FO.empty) `shouldEqual` false
     elem "text=1 comment to answer" (facts (FO.singleton "app#5" 1)) `shouldEqual` true
+  it "to-do #989: a change's comments chip opens only that change's reviews; its extra 'comments open' chip and an empty agent caption are not drawn" do
+    let other = row """{"id": 34, "title": "dee on app#6: Rename?", "kind": "for-you", "source": "review", "ext": "review:github:app#6:c9", "repo": "me/app", "tag": "Review", "change": "app#6"}"""
+    map _.id (filter (passes noFilter { from = Reviews, change = Just "app#5" }) (catMaybes [ open, other ])) `shouldEqual` [ 31 ]
+    map _.id (filter (passes noFilter { from = Reviews }) (catMaybes [ open, other ])) `shouldEqual` [ 31, 34 ]
+    let c = hush (jsonParser """{"id": "app#5", "title": "Add a thing", "state": "open", "url": "https://gitlab.com/me/app/-/merge_requests/5", "role": "mine", "look": ["comments"], "agentLabel": "  "}""") >>= decodeChange
+    let facts by = htmlFacts (ChangesPanel.render { empty: "No merge requests tracked.", changes: catMaybes [ c ], checkedAt: Nothing, now: 0.0, filter: "", cursor: Nothing, flash: Nothing, loaded: true, reviewName: Nothing, hidden: { repo: 0, age: 0 }, fixing: Nothing, fixSent: [], fixSending: [], fixError: Nothing, reviewsBy: by })
+    elem "text=comments open" (facts FO.empty) `shouldEqual` true
+    elem "text=comments open" (facts (FO.singleton "app#5" 2)) `shouldEqual` false
+    elem "testid=ai.changes.look" (facts (FO.singleton "app#5" 2)) `shouldEqual` false
+    let c2 = hush (jsonParser """{"id": "app#5", "title": "Add a thing", "state": "open", "role": "mine", "look": ["comments"], "comments": {"open": 1, "total": 1}}""") >>= decodeChange
+    elem "text=comments open" (htmlFacts (ChangesPanel.render { empty: "", changes: catMaybes [ c2 ], checkedAt: Nothing, now: 0.0, filter: "", cursor: Nothing, flash: Nothing, loaded: true, reviewName: Nothing, hidden: { repo: 0, age: 0 }, fixing: Nothing, fixSent: [], fixSending: [], fixError: Nothing, reviewsBy: FO.empty })) `shouldEqual` false
+    elem "text=agent:   " (facts FO.empty) `shouldEqual` false

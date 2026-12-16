@@ -83,6 +83,7 @@ type Todo =
   , url :: Maybe String
   , path :: Maybe String
   , line :: Maybe Int
+  , change :: Maybe String -- story #178 / to-do #989: a review row's Changes row id (the bridge serves it top level)
   , ext :: Maybe String -- an issue or plan row's stable key (issue:github:o/r#12, issue:jira:<host>/ABC-12, plan:...)
   -- docs/plans/2026-12-11-todo-questions.md: a "question" row is an open question to him. A card row names its question
   -- card (`ask`) and the first question's option labels; it leaves the list when the card closes, never by a tick.
@@ -296,6 +297,7 @@ decodeTodo j = do
     , line: case int o "line" of
         Just n | n > 0 -> Just n
         _ -> Nothing
+    , change: nonEmpty (str o "change")
     , ext: nonEmpty (str o "ext")
     , ask: nonEmpty (str o "ask")
     , options: strs o "options"

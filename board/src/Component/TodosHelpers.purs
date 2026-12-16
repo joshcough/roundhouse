@@ -260,10 +260,10 @@ parseSrc = case _ of
   _ -> Nothing
 
 -- | The lane's filter: a source and a repo (Nothing: all repos). Both are saved with the device's prefs.
-type SrcFilter = { from :: Src, repo :: Maybe String }
+type SrcFilter = { from :: Src, repo :: Maybe String, change :: Maybe String } -- change: one change's review rows (not saved)
 
 noFilter :: SrcFilter
-noFilter = { from: AllSrc, repo: Nothing }
+noFilter = { from: AllSrc, repo: Nothing, change: Nothing }
 
 -- | A row's repo: an issue or plan row's own; a quick row's where-it-came-from repo, when it names one.
 repoOf :: Todo -> Maybe String
@@ -272,7 +272,7 @@ repoOf t = case t.repo of
   Nothing -> t.from >>= _.repo
 
 passes :: SrcFilter -> Todo -> Boolean
-passes f t = srcOk && repoOk
+passes f t = srcOk && repoOk && changeOk
   where
   srcOk = case f.from of
     AllSrc -> true
@@ -284,6 +284,10 @@ passes f t = srcOk && repoOk
   repoOk = case f.repo of
     Nothing -> true
     r -> repoOf t == r
+  -- to-do #989: a change's "comments to answer" chip opens that change's review rows only
+  changeOk = case f.change of
+    Nothing -> true
+    c -> t.change == c
 
 -- | The repo menu's entries: every repo a row names, sorted.
 reposOf :: Array Todo -> Array String

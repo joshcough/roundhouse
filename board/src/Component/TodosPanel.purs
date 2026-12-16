@@ -91,8 +91,8 @@ render p =
     [ sources p
     , strip p
     , case tabCaption p.tab of
-        Just c -> HH.div [ cls [ "tab-caption", "dim" ], testId "ai.todos.caption" ] [ HH.text c ]
-        Nothing -> HH.text ""
+        Just c | trim c /= "" -> HH.div [ cls [ "tab-caption", "dim" ], testId "ai.todos.caption" ] [ HH.text c ]
+        _ -> HH.text ""
     , catchUpBar
     , HH.div [ cls [ "rows" ] ] body
     ]
@@ -107,7 +107,7 @@ render p =
         , HH.button [ cls [ "linkish" ], HP.type_ HP.ButtonButton, HE.onClick \_ -> SeenAll (unseenIds r.ready), HP.title "Mark every row shown here seen: they move to Done", testId "ai.todos.seenall" ] [ HH.text ("Mark all " <> show (length r.ready) <> " seen") ]
         ]
   body =
-    if null r.ready && null r.blocked then [ empty "ai.todos.empty" (if not p.loaded then "Loading…" else if p.filter /= "" || p.src.repo /= Nothing || srcId p.src.from /= "all" then "Nothing matches." else if p.tab == Done then "Nothing done in the list." else if catchUp then "All caught up." else "Nothing here.") ]
+    if null r.ready && null r.blocked then [ empty "ai.todos.empty" (if not p.loaded then "Loading…" else if p.filter /= "" || p.src.repo /= Nothing || p.src.change /= Nothing || srcId p.src.from /= "all" then "Nothing matches." else if p.tab == Done then "Nothing done in the list." else if catchUp then "All caught up." else "Nothing here.") ]
     else
       ( let
           idle = filter isIdle r.ready
@@ -417,11 +417,11 @@ render p =
       [ HH.text "☐" ]
   -- an issue row's link (the forge's page) or a plan row's file mark, where a quick row has its box: never ticked by hand
   srcLink t = case t.url of
-    Just u -> HH.a [ cls [ "src-link" ], HP.href u, HP.target "_blank", HP.rel "noopener noreferrer", HP.title (if isJira t then "Open the ticket in Jira; it is done when Jira says so" else "Open " <> fromMaybe "the issue" t.repo <> " on its forge; it is done when the issue closes"), testId ("ai.todos.link." <> show t.id) ] [ HH.text "↗" ]
+    Just u -> HH.a [ cls [ "src-link" ], HP.href u, HP.target "_blank", HP.rel "noopener noreferrer", HP.title (if isJira t then "Open the ticket in Jira; it is done when Jira says so" else "Open " <> fromMaybe "the issue" t.repo <> " on GitHub or GitLab; it is done when the issue closes"), testId ("ai.todos.link." <> show t.id) ] [ HH.text "↗" ]
     Nothing -> HH.span [ cls [ "src-link", "dim" ], HP.title (fromMaybe "the plan" t.path <> ": done when the line is checked off on main"), testId ("ai.todos.link." <> show t.id) ] [ HH.text "¶" ]
   -- story #178: a review row's link straight to the comment on its forge (the tick box sits where an issue row's ↗ is)
   reviewLink t = case t.url of
-    Just u | t.source == "review" -> HH.a [ cls [ "chip", "review-link" ], HP.href u, HP.target "_blank", HP.rel "noopener noreferrer", HP.title "Open the comment on its forge; answer it there and this closes by itself", testId ("ai.todos.comment." <> show t.id) ] [ HH.text "Open comment ↗" ]
+    Just u | t.source == "review" -> HH.a [ cls [ "chip", "review-link" ], HP.href u, HP.target "_blank", HP.rel "noopener noreferrer", HP.title "Open the comment on GitHub or GitLab; answer it there and this closes by itself", testId ("ai.todos.comment." <> show t.id) ] [ HH.text "Open comment ↗" ]
     _ -> HH.text ""
   srcTag t =
     HH.span [ cls [ "src-tag", tagClass t, clsIf (tagOf t == "Quick") "src-quick" ], testId ("ai.todos.src." <> show t.id) ]
@@ -481,6 +481,11 @@ sources p =
                   <> map (\rp -> HH.option [ HP.value rp, HP.selected (p.src.repo == Just rp) ] [ HH.text rp ]) repos
               )
           ]
+        -- to-do #989: opened from one change's "comments to answer" chip: say so, and one tap shows every review again
+        <> case p.src.change of
+          Just ch ->
+            [ HH.button [ cls [ "chip", "only-change" ], HP.type_ HP.ButtonButton, HE.onClick \_ -> ReviewsAll, HP.title "Show the comments on every change again", testId "ai.todos.reviews.all" ] [ HH.text ("Only " <> ch <> " · Show all") ] ]
+          Nothing -> []
     )
   where
   repos =

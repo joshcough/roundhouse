@@ -461,7 +461,7 @@ test("bridge: a card with an agent_id shows on that agent's row (Waiting for you
   assert.equal((await postLocal(B, "/v1/asks", card("ask-aaaaaaaa1"))).status, 200);
   let a = await rowOf(B, "ag-card");
   assert.deepEqual(a.ask, {id: "ask-aaaaaaaa1", kind: "permission", what: "Push the branch"});
-  assert.deepEqual([a.show.group, a.show.kind, a.show.tone, a.show.line], ["look", "card", "orange", "Waiting for your OK: Push the branch"]);
+  assert.deepEqual([a.show.group, a.show.kind, a.show.tone, a.show.line], ["look", "card", "orange", "Waiting for your OK in Chat: Push the branch"]);
   const rev = a.rev;
   const ok = await fetch(B.dbase + "/v1/asks/ask-aaaaaaaa1", {method: "POST", headers: {"content-type": "application/json", "x-test-peer": IPAD}, body: JSON.stringify({decision: "allow"})});
   assert.equal(ok.status, 200);
@@ -471,7 +471,7 @@ test("bridge: a card with an agent_id shows on that agent's row (Waiting for you
   await postLocal(B, "/v1/asks", card("ask-aaaaaaaa2", {kind: "blocked", what: "Push to main"}));
   assert.equal((await rowOf(B, "ag-card")).show.line, "Asked for your OK: Push to main");
   await postLocal(B, "/v1/asks", card("ask-aaaaaaaa3"));
-  assert.equal((await rowOf(B, "ag-card")).show.line, "Waiting for your OK: Push the branch", "a card it waits on comes before one it does not");
+  assert.equal((await rowOf(B, "ag-card")).show.line, "Waiting for your OK in Chat: Push the branch", "a card it waits on comes before one it does not");
   assert.deepEqual((await postLocal(B, "/v1/asks-gone", {session: "sess-1", agent_id: "ag-card"})).body.closed, ["ask-aaaaaaaa3"]);
   assert.equal((await rowOf(B, "ag-card")).ask.id, "ask-aaaaaaaa2", "the blocked card is still open");
 

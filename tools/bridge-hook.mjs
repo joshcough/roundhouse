@@ -1003,7 +1003,7 @@ function agentEvent(ev) {
     // an edited file under the tree names the checkout the agent works in (a subagent's cwd is its session's, capture 2026-12-03)
     const file = /^(Edit|MultiEdit|Write|NotebookEdit)$/.test(tool) ? String(input.file_path || input.notebook_path || "") : "";
     const made = metaOf(ev), own = bashPlaceStep(tool, input, ev.cwd);
-    return {event: "activity", agentId: me, what: stepOf(tool, input), ...(file && rootOf(path.resolve(file)) ? {file: path.resolve(file).slice(0, 1000)} : {}), ...(tool === "Bash" && ciWait(input.command) ? {ci: true} : {}), ...own, ...((own.step || own.stepsSelf) && session ? {session} : {}), ...made};
+    return {event: "activity", agentId: me, what: stepOf(tool, input), ...(file && rootOf(path.resolve(file)) ? {file: path.resolve(file).slice(0, 1000)} : {}), ...(tool === "Bash" && ciWait(input.command) ? {ci: true} : {}), ...own, ...((own.step || own.stepsSelf) && session ? {session} : {}), ...(tool === "Bash" && okId(ev.tool_use_id) ? {callId: ev.tool_use_id, ...(input.run_in_background === true ? {callBg: true} : {})} : {}), ...made}; // callId (to-do #1104): this very Bash call. A ticking one's note ends with it (its PostToolUse); any new Bash ends this agent's earlier ones (a tool call runs alone)
   }
   if (e === "PostToolUse") {
     const r = ev.tool_response && typeof ev.tool_response === "object" ? ev.tool_response : {};
@@ -1017,7 +1017,11 @@ function agentEvent(ev) {
     if (tool === "SubagentHandback") return me && r.success !== false && {event: "handback", agentId: me, phase: "post", text: clipB(textOf(input.message), 8192), ...resultOf(input.message)}; // only a delivered report (code review F1)
     // background work (#1784 for a subagent's; any session's since the Work panel): a run_in_background Bash, a Bash moved
     // to the background after its timeout, a Monitor, a Workflow run. With agentId the bridge also keeps it on the agent's row.
-    if (BG_TOOLS.has(tool)) { const t = bgStarted(ev); if (t && session && !t.ignore) markSeen(session); return t && session && {event: "task", session, ...t, ...(me && !t.ignore ? {agentId: me} : {})}; }
+    // a worker's Bash that ticked with --self has ended (to-do #1104): its noted call ends with it, so a later --self from
+    // another agent of the session (a worker's own subagent, say) can never be matched to it. One moved to the
+    // background keeps its note (its tick may still come); the task event below says so.
+    const tick = tool === "Bash" && me && okId(ev.tool_use_id) && (stepTicks(input.command, ev.cwd).length || stepsSelf(input.command));
+    if (BG_TOOLS.has(tool)) { const t = bgStarted(ev); if (tick && !(t && !t.ignore)) return {event: "call-end", agentId: me, callId: ev.tool_use_id, ...(session ? {session} : {})}; if (t && session && !t.ignore) markSeen(session); return t && session && {event: "task", session, ...t, ...(me && !t.ignore ? {agentId: me} : {}), ...(tick && !t.ignore ? {callBg: ev.tool_use_id} : {})}; }
   }
   return null;
 }
@@ -1044,7 +1048,7 @@ function agentRows(ev) {
   if (ends) body = body ? {...body, promptOff: me} : {event: "prompt", agentId: me, clear: true};
   if (!body) return null;
   if (body.event !== "activity" && ev.session_id) { body.pid = claudePid(ev.session_id); body.pidSession = ev.session_id; } // pid 0: not confirmed, the bridge forgets any old pid of this session // the Work reconcile's "session alive" (docs/plans/2026-12-11-work-reconcile.md)
-  const sent = bridge("POST", "/v1/agents/auto", body, AUTO_EVENTS.has(ev.hook_event_name) || ends || body.step || body.stepsSelf ? 1000 : 500); // any answer, 404 and 429 included, is dropped
+  const sent = bridge("POST", "/v1/agents/auto", body, AUTO_EVENTS.has(ev.hook_event_name) || ends || body.step || body.stepsSelf || body.event === "call-end" ? 1000 : 500); // any answer, 404 and 429 included, is dropped
   return ends ? sent.then(r => { if (r && r.status >= 200 && r.status < 300) try { fs.unlinkSync(promptStamp(me)); } catch {} }) : sent;
 }
 

@@ -40,7 +40,7 @@ import Data.String (joinWith, trim)
 import Halogen.HTML as HH
 import Halogen.HTML.Events as HE
 import Halogen.HTML.Properties as HP
-import Utils.Time (ago, finishedText)
+import Utils.Time (ago, stamp)
 
 type Props = { refs :: RefCtx, todos :: Array Todo, tab :: Tab, folded :: Boolean, filter :: String, now :: Number, cursor :: Maybe String, flash :: Maybe String, loaded :: Boolean, ticking :: Array Int, stepDrafts :: Map String String, open :: Array Int, changes :: Array Change, changesLoaded :: Boolean, tz :: Number, src :: SrcFilter, oneTap :: Array String, pick :: Maybe { id :: Int, option :: String }, picking :: Array Int, pickError :: Maybe { id :: Int, text :: String }, counts :: Maybe TodoCounts, images :: Map String String, zoomed :: Array String, stories :: Map String StoryTag }
 
@@ -328,7 +328,7 @@ render p =
         ]
           <> (if null t.images then [] else [ HH.div [ cls [ "pics" ], testId ("ai.todos.images." <> show t.id) ] (map (picture p.images p.zoomed ("Picture for to-do #" <> show t.id)) t.images) ])
           <> catMaybes
-            [ Just (fact "Kind" "kind" [ HH.text (kindName t <> " · made " <> (if t.created > 0.0 then finishedText p.tz p.now t.created <> " (" <> ago (p.now - t.created) <> ")" else "at an unknown time")) ])
+            [ Just (fact (if t.source == "review" then "Posted" else "Made") "kind" [ HH.text ((if t.source == "review" then "" else kindName t <> " · ") <> (if t.created > 0.0 then stamp p.tz p.now t.created <> " (" <> ago (p.now - t.created) <> ")" else "at an unknown time")) ]) -- to-do #1037: no "Kind" label or 24 h clock; a comment says only when it was posted
             , t.from >>= \f ->
                 if isJust f.msg || isJust f.agent || isJust f.app then Just
                   ( fact "From" "from" $ catMaybes
@@ -344,7 +344,7 @@ render p =
             , t.from >>= _.url <#> \u -> fact "Link" "link" [ HH.a [ HP.href u, HP.target "_blank", HP.rel "noopener noreferrer" ] [ HH.text u ] ]
             , t.from >>= \f -> if null f.commits then Nothing else Just (fact (if length f.commits == 1 then "Commit" else "Commits") "commits" (map (\c -> HH.code [ HP.title c ] [ HH.text (shortSha c <> " ") ]) f.commits))
             , t.from >>= \f -> if null f.files then Nothing else Just (fact "Files" "files" [ HH.div_ (map (\x -> HH.div_ [ HH.code_ [ HH.text x ] ]) f.files) ])
-            , if null t.moves then Nothing else Just (fact "Moves" "moves" (map (\m -> HH.div_ [ HH.text (moveText m <> ", " <> finishedText p.tz p.now m.at) ]) t.moves))
+            , if null t.moves then Nothing else Just (fact "Moves" "moves" (map (\m -> HH.div_ [ HH.text (moveText m <> ", " <> stamp p.tz p.now m.at) ]) t.moves))
             , (\n -> fact "Note" "note" [ HH.button [ cls [ "chip" ], HP.type_ HP.ButtonButton, HE.onClick \_ -> Jump ("note:" <> show n), HP.title "Show this note in Chat", testId ("ai.todos.info.notelink." <> show t.id) ] [ HH.text ("note #" <> show n) ] ]) <$> t.note
             ]
       )

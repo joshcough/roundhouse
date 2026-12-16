@@ -23,6 +23,9 @@ module Component.WatchersSettings
   , hostLogin
   , glabWords
   , glabShort
+  , GitlabHostField
+  , gitlabHostIdle
+  , gitlabCheckResult
   ) where
 
 import Prelude
@@ -35,7 +38,7 @@ import Component.WatchersHelpers (everyChoices, everyText)
 import Data.Argonaut.Core (Json, fromArray, fromBoolean, fromNumber, fromObject, fromString)
 import Data.Array (catMaybes, elem, filter, find, length, nub, null, sort)
 import Data.Int as Int
-import Data.Maybe (Maybe(..), isJust, maybe)
+import Data.Maybe (Maybe(..), fromMaybe, isJust, maybe)
 import Data.Number as Number
 import Data.String (Pattern(..), Replacement(..), contains, joinWith, replace, take)
 import Data.String.CodeUnits as SCU
@@ -102,6 +105,21 @@ glabWords g = case g.why of
   Just _ -> err <> "." <> (if null g.fix then "" else " In a terminal on the Mac, run: " <> joinWith ", then " g.fix <> ".") <> maybe "" (\s -> " glab said: " <> s) g.said
   where
   err = maybe "glab is not signed in" identity g.error
+
+-- | Settings > Code host's GitLab host field (to-do #1069): the text typed (Nothing: the saved one shows), a refusal,
+-- | Save and check pressed, what the last Save and check found (to-do #1000), and "Use a different host" tapped (to-do
+-- | #998: signed in with no host set, the host shows in words and the field only on that tap).
+type GitlabHostField = { text :: Maybe String, error :: Maybe String, checking :: Boolean, result :: Maybe { ok :: Boolean, text :: String }, open :: Boolean }
+
+gitlabHostIdle :: GitlabHostField
+gitlabHostIdle = { text: Nothing, error: Nothing, checking: false, result: Nothing, open: false }
+
+-- | To-do #1000: Save and check always ends with a line: "Saved. Signed in to <host> as <user>." or the plain reason.
+gitlabCheckResult :: Maybe GhLine -> { ok :: Boolean, text :: String }
+gitlabCheckResult = case _ of
+  Just g | Just l <- g.login -> { ok: true, text: "Saved. Signed in to " <> fromMaybe "GitLab" g.host <> " as " <> l <> "." }
+  Just g -> { ok: false, text: "Saved, but " <> fromMaybe "glab is not signed in" g.error <> "." <> maybe "" (\s -> " glab said: " <> s) g.said }
+  Nothing -> { ok: true, text: "Saved." }
 
 -- | The same, short, for a watcher row that needs it.
 glabShort :: GhLine -> String

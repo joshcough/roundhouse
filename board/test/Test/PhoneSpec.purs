@@ -13,6 +13,7 @@ import Bridge.Types.BridgeSettings (decodeBridgeSettings)
 import Bridge.Types.Shell (browserShell)
 import Component.Action (Action)
 import Component.SettingsTab (Tab(..))
+import Component.WatchersSettings (gitlabHostIdle)
 import Component.Settings (Attention(..), SettingsView, attention, gearButton, sheet, usageGauge)
 import Data.Array (elem, filter)
 import Data.Foldable (for_)
@@ -52,7 +53,7 @@ waiting :: Maybe Phone
 waiting = phoneOf """{"relay": "https://relay.invalid", "paired": null, "pairing": {"state": "waiting", "expiresAt": 5}}"""
 
 view :: Maybe Phone -> SettingsView
-view phone = { phone, phoneQr: Nothing, phoneError: Nothing, open: true, bridge: Nothing, bridgeError: Nothing, bridgeUrl: Nothing, restarting: false, native: false, now: 3600000.0, shell: browserShell, profileForm: Nothing, removing: Nothing, watchers: Nothing, watchersError: Nothing, codeHost: Nothing, codeHostError: Nothing, codeHostNote: Nothing, codeHostAsk: Nothing, gitlabHost: { text: Nothing, error: Nothing, checking: false }, watcher: Nothing, storyRepoDraft: { text: "", error: Nothing }, addons: Nothing, addonsError: Nothing, addonLog: Nothing, addonRemoving: Nothing, tab: Connection, liveRoad: "" }
+view phone = { phone, phoneQr: Nothing, phoneError: Nothing, open: true, bridge: Nothing, bridgeError: Nothing, bridgeUrl: Nothing, restarting: false, native: false, now: 3600000.0, shell: browserShell, profileForm: Nothing, removing: Nothing, watchers: Nothing, watchersError: Nothing, codeHost: Nothing, codeHostError: Nothing, codeHostNote: Nothing, codeHostAsk: Nothing, gitlabHost: gitlabHostIdle, watcher: Nothing, storyRepoDraft: { text: "", error: Nothing }, addons: Nothing, addonsError: Nothing, addonLog: Nothing, addonRemoving: Nothing, tab: Connection, liveRoad: "" }
 
 -- | Two paired devices (to-do #341): the bridge's list, each with its id and when it was last heard from.
 two :: Maybe Phone

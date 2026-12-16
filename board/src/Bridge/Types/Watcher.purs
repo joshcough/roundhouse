@@ -19,6 +19,7 @@ module Bridge.Types.Watcher
   , decodeWatcher
   , decodeWatchers
   , decodeWatchersPage
+  , decodeGhLine
   , BridgeHost
   , decodeBridgeHost
   , WatcherCard
@@ -184,9 +185,13 @@ decodeWatchersPage j = do
     changes = part "changes" <#> \c -> { on: boolOr false c "on", everySec: every c, forge: strOr "github" c "forge", review: boolOr true c "review", recentDays: numOr 14.0 c "recentDays", watch: strs c "watch", gitlabHost: strOr "" c "gitlabHost" }
     stories = part "stories" <#> \c -> { on: boolOr false c "on", everySec: every c, repos: strs c "repos", order: strOr "" c "order", doneDays: numOr 14.0 c "doneDays" }
     work = part "work" <#> \c -> { on: boolOr false c "on", everySec: every c }
-    line k = field o k >>= obj <#> \g -> { login: str g "login", owners: strs g "owners", error: str g "error", host: str g "host", from: str g "from", why: str g "why", hosts: strs g "hosts", hints: strs g "hints", fix: strs g "fix", said: str g "said", detail: str g "detail", signedIn: strs g "signedIn" }
+    line k = field o k >>= decodeGhLine
     host = field o "host" >>= obj >>= \h -> str h "id" <#> \id -> { id, label: strOr id h "label" }
   pure { watchers: mapMaybe decodeWatcher (arr o "watchers"), ci, issues, minutes, relay, disk, worktrees, changes, stories, work, gh: line "gh", glab: line "glab", host, codeHost: field o "codeHost" >>= decodeCodeHost, editable: boolOr false o "editable", bad: str o "bad" }
+
+-- | A sign-in line (`gh` or `glab`): on the Watchers page, and in Save and check's answer (to-do #1000).
+decodeGhLine :: Json -> Maybe GhLine
+decodeGhLine j = obj j <#> \g -> { login: str g "login", owners: strs g "owners", error: str g "error", host: str g "host", from: str g "from", why: str g "why", hosts: strs g "hosts", hints: strs g "hints", fix: strs g "fix", said: str g "said", detail: str g "detail", signedIn: strs g "signedIn" }
 
 -- | GET /v1/watchers/<id> (to-do #710): one watcher's card. about: what it watches (one line); next: what its next pass
 -- | looks at; passes: its last ones, newest first; open: the to-dos it holds open now (the CI watcher's red runs, a row

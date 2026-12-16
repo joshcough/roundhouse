@@ -7,7 +7,7 @@
 // Pure but for the runner handed in (glabRun spawns glab with execFile, never a shell).
 import fs from "node:fs";
 import path from "node:path";
-import {execFile} from "node:child_process";
+import {execFile, spawnSync} from "node:child_process";
 
 export const GLAB_DIRS = ["/opt/homebrew/bin", "/usr/local/bin"];
 // the host name rule of bridge/watchers.mjs (changes.gitlabHost)
@@ -29,8 +29,10 @@ export function findGlab(env = process.env, dirs = GLAB_DIRS, canRun = f => { tr
 }
 
 // One line of glab's own words, safe to show: no token (glpat-..., long secrets, "Token: ..."), at most 160 characters.
+// To-do #999: glab 1.9x boxes a failure as a bare "ERROR" line over the reason; colour codes and that header are
+// skipped, so the line is the reason ("Unauthenticated."), never "ERROR".
 export function glabLine(text) {
-  const l = String(text || "").split("\n").map(x => x.trim()).find(Boolean) || "";
+  const l = String(text || "").replace(/\x1b\[[0-9;]*[A-Za-z]/g, "").split("\n").map(x => x.trim()).find(x => x && !/^error[:!.]?$/i.test(x)) || "";
   return l.replace(/\b(token|authorization|private-token)\b\s*[:=]\s*\S+/gi, "$1: (hidden)")
     .replace(/\bgl[a-z]{2,4}-[A-Za-z0-9_-]+/g, "(hidden)")
     .replace(/[A-Za-z0-9_-]{24,}/g, "(hidden)")
@@ -92,7 +94,7 @@ export async function glabSignin(setting, run, {env = process.env, exists} = {})
   if (u.missing) return {error: "glab, GitLab's command-line tool, was not found on the Mac", why: "missing", fix: ["brew install glab", "glab auth login"]};
   if (u.code !== 0) {
     const said = glabLine(u.err || u.out) || "no answer";
-    const signin = /401|unauthori[sz]ed|not (logged|signed) in|no token|auth login|token .*(expired|revoked|invalid)|invalid.*token/i.test(said);
+    const signin = /401|unauthori[sz]ed|unauthenticated|not (logged|signed) in|no token|auth login|token .*(expired|revoked|invalid)|invalid.*token/i.test(said);
     const others = signed.filter(h => h !== p.host);
     const elsewhere = others.length ? {signedIn: others.slice(0, 10)} : {};
     if (!signin) return {error: "glab could not reach " + where(p.host), why: "failed", said, ...hostPart, from: p.from, ...elsewhere};
@@ -124,4 +126,32 @@ export function glabRun(env = process.env, dirs = GLAB_DIRS) {
       resolve({out: String(out || ""), err: String(errOut || (err && err.killed ? "no answer in 10 s" : "")), code: err ? (typeof err.code === "number" ? err.code : 1) : 0});
     });
   });
+}
+
+// To-do #999: the host every GitLab watcher asks (the Changes poll, its review comments, CI failures), found by the same
+// rule as the sign-in check (glabSignin): the bridge's setting, else GITLAB_HOST in the environment (the bridge hands its
+// watchers the host its last good check named), else glab's default when signed in there, else the one signed-in host.
+// → {host, from} ("" host: none named; glab's default answers for itself) or {error} (several hosts and none chosen;
+// glab missing). run: glabRunSync (tests: a fake).
+export function glabHost({setting = "", env = process.env, run = glabRunSync(env)} = {}) {
+  if (setting) return {host: setting, from: "setting"};
+  if (GITLAB_HOST.test(env.GITLAB_HOST || "")) return {host: env.GITLAB_HOST, from: "env"};
+  const st = run(["auth", "status"]);
+  if (st.missing) return {error: "glab, GitLab's command-line tool, was not found on the Mac"};
+  const signed = signedInHosts(st.out + "\n" + st.err);
+  const p = pickHost("", String(run(["config", "get", "host"]).out || "").trim(), signed);
+  if (p.why) return {error: "glab is signed in to more than one GitLab host (" + p.hosts.join(", ") + "); choose one under Settings > Code host"};
+  return {host: p.host, from: p.from};
+}
+
+// glabRun's twin for the watcher scripts, which run one pass and wait: glab (argv: the script's own glab command, else
+// findGlab) with Homebrew's folders on PATH, at most 20 s. → {out, err, code} or {missing}.
+export function glabRunSync(env = process.env, argv = null, dirs = GLAB_DIRS) {
+  return args => {
+    const cmd = argv && argv.length ? argv : [findGlab(env, dirs)];
+    if (!cmd[0]) return {missing: true, out: "", err: "", code: -1};
+    const r = spawnSync(cmd[0], [...cmd.slice(1), ...args], {timeout: 20000, encoding: "utf8", env: {...env, PATH: pathWithBrew(env.PATH, dirs), NO_COLOR: "1", GLAB_NO_PROMPT: "1"}});
+    if (r.error && /ENOENT|EACCES/.test(String(r.error.code || ""))) return {missing: true, out: "", err: "", code: -1};
+    return {out: String(r.stdout || ""), err: String(r.stderr || ""), code: r.status == null ? 1 : r.status};
+  };
 }

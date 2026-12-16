@@ -6,11 +6,11 @@ module Test.CodeHostSpec where
 import Prelude
 
 import Bridge.Types.Shell (browserShell)
-import Bridge.Types.Watcher (WatchersPage, decodeWatchersPage)
+import Bridge.Types.Watcher (WatchersPage, decodeGhLine, decodeWatchersPage)
 import Component.Settings (SettingsView, sheet)
 import Component.SettingsTab (Tab(..))
 import Component.SettingsTab as Tab
-import Component.WatchersSettings (codeHostNoteText, entries, watchersBody)
+import Component.WatchersSettings (codeHostNoteText, entries, gitlabCheckResult, gitlabHostIdle, watchersBody)
 import Data.Array (elem, filter, length)
 import Data.Maybe (Maybe(..))
 import Data.String (Pattern(..), contains)
@@ -49,7 +49,7 @@ glabPage editable glab saved = parse ("{\"editable\": " <> show editable <> ", \
   <> ", \"watchers\": [], \"settings\": {\"changes\": {\"on\": true, \"everySec\": 300, \"forge\": \"gitlab\", \"review\": true, \"recentDays\": 14, \"watch\": [], \"gitlabHost\": \"" <> saved <> "\"}}}") >>= decodeWatchersPage
 
 view :: Maybe WatchersPage -> Tab -> SettingsView
-view p tab = { phone: Nothing, phoneQr: Nothing, phoneError: Nothing, open: true, bridge: Nothing, bridgeError: Nothing, bridgeUrl: Nothing, restarting: false, native: false, now, shell: browserShell, profileForm: Nothing, removing: Nothing, watchers: p, watchersError: Nothing, codeHost: p >>= _.codeHost, codeHostError: Nothing, codeHostNote: Nothing, codeHostAsk: Nothing, gitlabHost: { text: Nothing, error: Nothing, checking: false }, watcher: Nothing, storyRepoDraft: { text: "", error: Nothing }, addons: Nothing, addonsError: Nothing, addonLog: Nothing, addonRemoving: Nothing, tab, liveRoad: "" }
+view p tab = { phone: Nothing, phoneQr: Nothing, phoneError: Nothing, open: true, bridge: Nothing, bridgeError: Nothing, bridgeUrl: Nothing, restarting: false, native: false, now, shell: browserShell, profileForm: Nothing, removing: Nothing, watchers: p, watchersError: Nothing, codeHost: p >>= _.codeHost, codeHostError: Nothing, codeHostNote: Nothing, codeHostAsk: Nothing, gitlabHost: gitlabHostIdle, watcher: Nothing, storyRepoDraft: { text: "", error: Nothing }, addons: Nothing, addonsError: Nothing, addonLog: Nothing, addonRemoving: Nothing, tab, liveRoad: "" }
 
 has :: String -> Array String -> Boolean
 has = elem
@@ -142,9 +142,57 @@ spec = describe "Code host (story #175)" do
     has "testid=board.gitlabHostCheck" f `shouldEqual` true
     has "text=Save and check" f `shouldEqual` true
     has "text=GitLab host" f `shouldEqual` true
-    let busy = settingsFacts (sheet ((view (glabPage true "{\"login\": \"labber\"}" "") General) { gitlabHost = { text: Just "x", error: Just "the GitLab host is a host name, like gitlab.example.com (or empty for glab's own)", checking: false } }))
+    let busy = settingsFacts (sheet ((view (glabPage true "{\"login\": \"labber\"}" "") General) { gitlabHost = gitlabHostIdle { text = Just "x", error = Just "the GitLab host is a host name, like gitlab.example.com (or empty for glab's own)" } }))
     has "testid=board.gitlabHostError" busy `shouldEqual` true
     let ro = settingsFacts (sheet (view (glabPage false "{\"login\": \"labber\"}" "b.example.test") General))
     has "testid=board.gitlabHostInput" ro `shouldEqual` false
     has "text=GitLab host: b.example.test." ro `shouldEqual` true
     has "testid=board.gitlabHostInput" (settingsFacts (sheet (view githubPage General))) `shouldEqual` false
+
+  it "#998: signed in with no host set: the host in words and 'Use a different host', no field until it is tapped" do
+    let
+      signedIn = "{\"login\": \"labber\", \"host\": \"code.example.test\", \"from\": \"only\"}"
+      f = settingsFacts (sheet (view (glabPage true signedIn "") General))
+    has "text=GitLab host: code.example.test." f `shouldEqual` true
+    has "testid=board.gitlabHostOther" f `shouldEqual` true
+    has "text=Use a different host" f `shouldEqual` true
+    has "testid=board.gitlabHostInput" f `shouldEqual` false
+    let opened = settingsFacts (sheet ((view (glabPage true signedIn "") General) { gitlabHost = gitlabHostIdle { open = true } }))
+    has "testid=board.gitlabHostInput" opened `shouldEqual` true
+    has "testid=board.gitlabHostOther" opened `shouldEqual` false
+    has "autofocus" opened `shouldEqual` false
+    -- the field shows by itself: not signed in, several hosts, or a saved host (its value)
+    let notIn = settingsFacts (sheet (view (glabPage true "{\"error\": \"glab is not signed in to gitlab.com\", \"why\": \"signin\", \"host\": \"gitlab.com\"}" "") General))
+    has "testid=board.gitlabHostInput" notIn `shouldEqual` true
+    let pick = settingsFacts (sheet (view (glabPage true "{\"error\": \"glab is signed in to more than one GitLab host: a.example.test, b.example.test\", \"why\": \"pick\", \"hosts\": [\"a.example.test\", \"b.example.test\"]}" "") General))
+    has "testid=board.gitlabHostInput" pick `shouldEqual` true
+    let saved = settingsFacts (sheet (view (glabPage true "{\"login\": \"labber\", \"host\": \"b.example.test\", \"from\": \"setting\"}" "b.example.test") General))
+    has "testid=board.gitlabHostInput" saved `shouldEqual` true
+    has "value=b.example.test" saved `shouldEqual` true
+    -- the app's board: the found host in words
+    has "text=GitLab host: code.example.test." (settingsFacts (sheet (view (glabPage false signedIn "") General))) `shouldEqual` true
+
+  it "#1000: Save and check always ends with a line: signed in, or the plain reason" do
+    let
+      line j = decodeGhLine =<< parse j
+    gitlabCheckResult (line "{\"login\": \"labber\", \"host\": \"b.example.test\", \"from\": \"setting\"}") `shouldEqual` { ok: true, text: "Saved. Signed in to b.example.test as labber." }
+    gitlabCheckResult (line "{\"error\": \"glab is not signed in to wrong.example.test. It is signed in to b.example.test\", \"why\": \"signin\", \"said\": \"401 Unauthorized\"}") `shouldEqual` { ok: false, text: "Saved, but glab is not signed in to wrong.example.test. It is signed in to b.example.test. glab said: 401 Unauthorized" }
+    gitlabCheckResult Nothing `shouldEqual` { ok: true, text: "Saved." }
+    let
+      r = { ok: true, text: "Saved. Signed in to b.example.test as labber." }
+      shown = settingsFacts (sheet ((view (glabPage true "{\"login\": \"labber\", \"host\": \"b.example.test\", \"from\": \"setting\"}" "b.example.test") General) { gitlabHost = gitlabHostIdle { result = Just r } }))
+    has "testid=board.gitlabHostResult" shown `shouldEqual` true
+    has "text=Saved. Signed in to b.example.test as labber." shown `shouldEqual` true
+    -- with no host saved, the result shows under the host in words
+    let words = settingsFacts (sheet ((view (glabPage true "{\"login\": \"labber\", \"host\": \"code.example.test\", \"from\": \"only\"}" "") General) { gitlabHost = gitlabHostIdle { result = Just r } }))
+    has "testid=board.gitlabHostResult" words `shouldEqual` true
+    -- not while it is checking
+    has "testid=board.gitlabHostResult" (settingsFacts (sheet ((view (glabPage true "{\"login\": \"labber\"}" "") General) { gitlabHost = gitlabHostIdle { result = Just r, checking = true } }))) `shouldEqual` false
+    -- UI review: a failed Save and check says its reason once, in the result; the card keeps only the commands
+    let
+      bad = "{\"error\": \"glab is not signed in to wrong.example.test\", \"why\": \"signin\", \"host\": \"wrong.example.test\", \"said\": \"Unauthenticated.\", \"fix\": [\"glab auth login --hostname wrong.example.test\"]}"
+      failed = settingsFacts (sheet ((view (glabPage true bad "wrong.example.test") General) { gitlabHost = gitlabHostIdle { result = Just { ok: false, text: "Saved, but glab is not signed in to wrong.example.test. glab said: Unauthenticated." } } }))
+    has "text=Then press Save and check." failed `shouldEqual` false
+    has "text=glab said: Unauthenticated." failed `shouldEqual` false
+    has "text=Saved, but glab is not signed in to wrong.example.test. glab said: Unauthenticated." failed `shouldEqual` true
+    has "text=--hostname" failed `shouldEqual` true

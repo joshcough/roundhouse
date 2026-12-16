@@ -1,0 +1,3 @@
+- GitLab: with no host set, the Merge requests, review comments and CI failures watchers now ask the host glab is signed in to (the same one Settings names), also on the first pass after a bridge start. A failure reads as glab's own words and the host asked ("glab: Unauthenticated. (asked gitlab.com)"), never "ERROR" or a JSON error.
+- Settings > Code host: Save and check always ends with a line, "Saved. Signed in to <host> as <user>." or the reason; a saved host is the field's value.
+- Settings > Code host: when glab is signed in and no host is set, the host shows in words with "Use a different host"; the field shows only when it is needed.

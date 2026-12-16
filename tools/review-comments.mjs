@@ -17,6 +17,7 @@
 // GitHub limits us: the limit file is written (tools/github-limit.mjs) and the pass answers {wait}; the caller prints
 // the WATCHER-WAIT line. Shell safety: nothing runs through a shell; what the forge sends back is data in a JSON file.
 import {spawnSync} from "node:child_process";
+import {glabLine} from "../bridge/glab.mjs";
 import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
@@ -103,7 +104,9 @@ export function reviewRow(c, change, forge) {
 // ---------------------------------------------------------------- the pass
 const words = s => String(s).trim().split(/\s+/).map(a => a.replace(/^~(?=\/|$)/, os.homedir()));
 function runRaw(argv, opts = {}) { return spawnSync(argv[0], argv.slice(1), {encoding: "utf8", timeout: 120000, maxBuffer: 32 * 1024 * 1024, ...opts}); }
-const whyOf = r => String(r.stderr || r.error || r.stdout || "exit " + r.status).trim().split("\n")[0];
+// to-do #999: the CLI's own reason (glab boxes it under a bare "ERROR" line, which is skipped), never a JSON parse error
+const whyOf = r => glabLine(r.stderr) || glabLine(r.error && r.error.message) || glabLine(r.stdout) || "exit " + r.status;
+const parseOut = (text, what) => { try { return JSON.parse(text); } catch { throw new Error(what + " did not print JSON: " + (glabLine(text) || "nothing")); } };
 function runArgv(argv, opts = {}) {
   const r = runRaw(argv, opts);
   if (r.status !== 0) { const e = new Error(whyOf(r)); e.text = String(r.stderr || "") + String(r.stdout || ""); throw e; }
@@ -181,7 +184,7 @@ export function reviewPass({bridge, forge = "github", dir, now = Date.now(), gh 
     }
   } else if (want.length) {
     if (!cache.me) {
-      let u = null; try { u = JSON.parse(runArgv([...glab, "api", "user"])).username; } catch (err) { throw new Error("glab api user: " + err.message); }
+      let u = null; try { u = parseOut(runArgv([...glab, "api", "user"]), "it").username; } catch (err) { throw new Error("glab api user: " + err.message + " (asked " + (process.env.GITLAB_HOST || "glab's default host") + ")"); }
       if (typeof u !== "string" || !u) throw new Error("glab api user: no username");
       cache.me = u;
     }
@@ -192,7 +195,7 @@ export function reviewPass({bridge, forge = "github", dir, now = Date.now(), gh 
         // discussions come oldest first (each system note is one): every page, so the newest are read too
         let full = true;
         for (let page = 1; page <= GL_PAGES_MAX && full; page++) {
-          const got = JSON.parse(runArgv([...glab, "api", "--hostname", m.host, `projects/${encodeURIComponent(m.path)}/merge_requests/${m.iid}/discussions?per_page=100&page=${page}`]));
+          const got = parseOut(runArgv([...glab, "api", "--hostname", m.host, `projects/${encodeURIComponent(m.path)}/merge_requests/${m.iid}/discussions?per_page=100&page=${page}`]), "glab api");
           if (!Array.isArray(got)) throw new Error("not a list of discussions");
           all.push(...got); full = got.length >= 100;
         }

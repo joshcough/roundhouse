@@ -41,6 +41,7 @@ import {resolveBridge} from "./bridge-target.mjs";
 import {mask, errorLines, syncParts, parseHttp, loadState, saveState, SYNC_ROWS_MAX, PUSHED_RECENT_MS, SWEEP_MS, BACKOFF_MS, BACKOFF_MAX_MS, SEEN_KEEP_MS} from "./ci-watch.mjs";
 import {readGitlabLimit, noteGitlabLimit, gitlabLimitText, gitlabWaitLine, isGitlabLimited} from "./gitlab-limit.mjs";
 import {watcherConfigCheck, watchersConfigLoad, watcherSummaryLine} from "../bridge/watchers.mjs";
+import {glabHost, glabRunSync, glabLine} from "../bridge/glab.mjs";
 
 const HERE = path.dirname(fileURLToPath(import.meta.url));
 export const PIPELINES_LIMIT = 20, PROJECTS_LIMIT = 100, TRACE_TAIL = 256 * 1024;
@@ -112,7 +113,7 @@ export function makeWatcher({glab = ["glab"], bridge = ["node", path.join(HERE, 
   function api(p) {
     const r = run(glab, ["api", "-i", ...(host ? ["--hostname", host] : []), p]);
     const h = parseHttp(r.out);
-    const err = mask(r.err || (h.status ? "HTTP " + h.status : "failed")).split("\n")[0];
+    const err = mask(glabLine(r.err) || (h.status ? "HTTP " + h.status : "failed")).split("\n")[0]; // to-do #999: glab's reason, never its "ERROR" header
     if (h.status === 429 || (!r.ok && isGitlabLimited(r.err))) throw new RateLimited(err || "HTTP 429", h.headers);
     if (!r.ok || h.status >= 400) return {ok: false, status: h.status, err};
     if (/\/jobs\/\d+\/trace$/.test(p)) return {ok: true, text: h.status ? h.body : r.out};
@@ -127,7 +128,7 @@ export function makeWatcher({glab = ["glab"], bridge = ["node", path.join(HERE, 
     const out = new Map();
     const r = api(PROJECTS_PATH);
     if (!r.ok || !Array.isArray(r.j)) {
-      ok = false; warn(`gitlab-ci-watch: the project list: ${r.err || "not a list"}`);
+      ok = false; warn(`gitlab-ci-watch: the project list: ${r.err || "not a list"} (asked ${host || "glab's default host"})`);
       for (const x of (state.lists.mine && state.lists.mine.projects) || []) out.set(x.project, x);
     } else {
       const list = r.j.filter(x => x && typeof x.path_with_namespace === "string" && PROJECT.test(x.path_with_namespace) && !x.archived)
@@ -300,6 +301,14 @@ async function main(argv) {
     const all = watchersConfigLoad(dir, {host: "gitlab"});
     cfg = all.ci; if (!host && all.changes && all.changes.gitlabHost) host = all.changes.gitlabHost;
     if (!cfg.on && !byBridge) { console.error(`gitlab-ci-watch: "CI failures" is off (the board's Settings > Watchers); nothing watched`); return 1; }
+    // to-do #999: no host set: the one the sign-in check names (the bridge's GITLAB_HOST, else found the way glab finds
+    // it), never glab's bare default, which may be a host it is not signed in to
+    if (!host) {
+      const g = opt.glab || (env.GITLAB_CI_WATCH_GLAB ? words(env.GITLAB_CI_WATCH_GLAB) : null);
+      const h = glabHost({env, run: glabRunSync(env, g)});
+      if (h.error) throw new Error(h.error);
+      host = h.host;
+    }
   }
   const problems = [], warn = m => { problems.push(m); console.error(m); };
   const w = makeWatcher({glab: opt.glab || (env.GITLAB_CI_WATCH_GLAB ? words(env.GITLAB_CI_WATCH_GLAB) : ["glab"]), bridge: opt.bridge || (env.CI_WATCH_BRIDGE ? words(env.CI_WATCH_BRIDGE) : undefined), dryRun: !!opt.dryRun, warn, limitDir: dir || path.dirname(stFile), host});

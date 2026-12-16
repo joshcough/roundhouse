@@ -88,6 +88,8 @@ public final class ConnectAIModel {
     public static let removedWords = "Key removed from this device."
     /// The connected state's line.
     public var connectedLine: String? { connected.map { "Connected to \($0.name)" } }
+    /// The "Connected to <Company>" card with Remove key: not while a pass line says it (it shows when the sheet is reopened).
+    public var showsConnectedCard: Bool { connected != nil && result != .works }
 
     private func set(_ r: ConnectResult, _ words: String) { result = r; status = words }
 
@@ -214,13 +216,18 @@ public struct ConnectAIView: View {
 
     public var body: some View {
         NavigationStack {
-            ScrollView {
-                VStack(alignment: .leading, spacing: 16) {
-                    if pasting { pasteKey } else { choices }
+            ScrollViewReader { reader in
+                ScrollView {
+                    VStack(alignment: .leading, spacing: 16) {
+                        if pasting { pasteKey } else { choices }
+                    }
+                    .padding(16)
+                    .frame(maxWidth: 640, alignment: .leading)
+                    .frame(maxWidth: .infinity)
                 }
-                .padding(16)
-                .frame(maxWidth: 640, alignment: .leading)
-                .frame(maxWidth: .infinity)
+                .onChange(of: model.result) { _, r in
+                    if r != .none { withAnimation { reader.scrollTo(Self.resultId, anchor: .center) } }
+                }
             }
             .background(Night.bg)
             .navigationTitle(pasting ? "Paste a key" : "Connect your AI")
@@ -305,12 +312,14 @@ public struct ConnectAIView: View {
 
     // MARK: paste a key
 
+    static let resultId = "connect.result"
+
     private func step(_ s: String) -> some View {
         Text(s).font(.headline).foregroundStyle(Night.text).fixedSize(horizontal: false, vertical: true).padding(.top, 4)
     }
 
     @ViewBuilder private var pasteKey: some View {
-        if let line = model.connectedLine { connectedState(line) }
+        if model.showsConnectedCard, let line = model.connectedLine { connectedState(line) }
         step("1. Pick the company")
         LazyVGrid(columns: typeSize.isAccessibilitySize ? [GridItem(.flexible())] : [GridItem(.flexible(), spacing: 10), GridItem(.flexible())], spacing: 10) {
             ForEach(AIProvider.all) { p in
@@ -349,9 +358,9 @@ public struct ConnectAIView: View {
                 .buttonStyle(NightButton(kind: .primary))   // the sheet's one Primary
                 .disabled(model.testing)
                 .accessibilityIdentifier(BridgeChatID.connectTest)
+            if model.result != .none { resultLine.id(Self.resultId) }   // right under Test and save; the page scrolls to it
             Text("If the key works, it is saved on this device and the chat uses it.")
                 .font(.footnote).foregroundStyle(Night.dim).fixedSize(horizontal: false, vertical: true)
-            if model.result != .none { resultLine }
             Text(AIConnect.keyNote(p))
                 .font(.footnote).foregroundStyle(Night.dim).fixedSize(horizontal: false, vertical: true)
                 .accessibilityIdentifier(BridgeChatID.connectNote)
@@ -416,16 +425,95 @@ public struct ConnectAIView: View {
     }
 }
 
-/// The once-per-company question before the first message to a company (Secondary Cancel, Primary Send): an in-panel card,
-/// never a system dialog.
+/// The once-per-company question before the first message to a company: an in-panel card, never a system dialog. Secondary
+/// Cancel first, then Primary Send; it scrolls rather than cut words, and at accessibility sizes or a narrow width the
+/// buttons stack full width, one per line.
 public struct AIConsentCard: View {
     let session: ChatSession
+    @Environment(\.dynamicTypeSize) private var typeSize
     public init(session: ChatSession) { self.session = session }
     public var body: some View {
         if let a = session.consentAsk {
             let w = AIConnect.consentWords(a.provider)
-            BridgeConfirmSheet(request: ConfirmRequest(title: w.title, body: w.body, ok: "Send", cancel: "Cancel")) { session.answerConsent($0) }
-                .accessibilityIdentifier(BridgeChatID.connectConsent)
+            ZStack {
+                Color.black.opacity(0.45).ignoresSafeArea()
+                ViewThatFits(in: .vertical) {
+                    card(w)
+                    ScrollView { card(w) }
+                }
+                .frame(maxWidth: 520)
+                .background(Night.panel, in: RoundedRectangle(cornerRadius: 12))
+                .overlay(RoundedRectangle(cornerRadius: 12).stroke(Night.grid, lineWidth: 1))
+                .padding(16)
+            }
+            .accessibilityElement(children: .contain)
+            .accessibilityIdentifier(BridgeChatID.connectConsent)
         }
+    }
+
+    private func card(_ w: (title: String, body: String)) -> some View {
+        VStack(alignment: .leading, spacing: 14) {
+            Text(w.title).font(.title3.weight(.semibold)).foregroundStyle(Night.text).fixedSize(horizontal: false, vertical: true)
+            Text(w.body).font(.body).foregroundStyle(Night.text).fixedSize(horizontal: false, vertical: true)
+            if typeSize.isAccessibilitySize { VStack(spacing: 10) { answers } }
+            else {
+                ViewThatFits(in: .horizontal) {
+                    HStack(spacing: 10) { answers }
+                    VStack(spacing: 10) { answers }
+                }
+            }
+        }
+        .padding(18)
+    }
+
+    @ViewBuilder private var answers: some View {
+        Button("Cancel") { session.answerConsent(false) }
+            .buttonStyle(NightButton(fullWidth: true))
+            .accessibilityIdentifier(BridgeChatID.connectConsentCancel)
+        Button("Send") { session.answerConsent(true) }
+            .buttonStyle(NightButton(kind: .primary, fullWidth: true))
+            .accessibilityIdentifier(BridgeChatID.connectConsentSend)
+    }
+}
+
+/// How the Connect sheet is presented: full screen at accessibility text sizes (an iPad's form sheet stays a small card
+/// whatever its detents), a large sheet otherwise.
+public enum ConnectAIPresentation: Sendable, Equatable {
+    case sheet, fullScreen
+    public static func style(for size: DynamicTypeSize) -> ConnectAIPresentation { size.isAccessibilitySize ? .fullScreen : .sheet }
+}
+
+public extension View {
+    /// The one way to show "Connect your AI" (`ConnectAIView`, which has its own Done): full screen at accessibility text
+    /// sizes, a large sheet otherwise. The apps' Settings and the AI window all use it.
+    func connectAISheet<Sheet: View>(isPresented: Binding<Bool>, onDismiss: (() -> Void)? = nil,
+                                     @ViewBuilder content: @escaping () -> Sheet) -> some View {
+        modifier(ConnectAIPresenter(isPresented: isPresented, onDismiss: onDismiss, sheet: content))
+    }
+}
+
+struct ConnectAIPresenter<Sheet: View>: ViewModifier {
+    @Binding var isPresented: Bool
+    let onDismiss: (() -> Void)?
+    let sheet: () -> Sheet
+    @Environment(\.dynamicTypeSize) private var env
+    @AppStorage(TextSize.key) private var step = TextSize.standard.rawValue
+
+    /// The size the sheet will draw at: the device's own, moved by the Text size setting (as `bridgeChatTextSize`).
+    private var style: ConnectAIPresentation {
+        .style(for: (TextSize(rawValue: step) ?? .standard).applied(to: TextSize.device(fallback: env)))
+    }
+    private func shown(_ s: ConnectAIPresentation) -> Binding<Bool> {
+        Binding(get: { isPresented && style == s }, set: { if !$0 { isPresented = false } })
+    }
+
+    func body(content: Content) -> some View {
+        #if os(iOS)
+        content
+            .sheet(isPresented: shown(.sheet), onDismiss: onDismiss, content: sheet)
+            .fullScreenCover(isPresented: shown(.fullScreen), onDismiss: onDismiss, content: sheet)
+        #else
+        content.sheet(isPresented: $isPresented, onDismiss: onDismiss, content: sheet)
+        #endif
     }
 }

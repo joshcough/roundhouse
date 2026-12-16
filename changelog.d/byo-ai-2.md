@@ -2,3 +2,4 @@
 - BridgeChat: with no key, no address and no on-device model that can answer, the chat says how to connect instead of a network error, and the question goes back to the box.
 - BridgeChat: tool calls sent without an index (Google's stream) stay separate calls.
 - BridgeChat: the Connect sheet in the style guide's Night palette, full height at any text size: "Test and save", a result line in words and a symbol, the connected state with Remove key (asked first), and the This device line in the app's own words.
+- BridgeChat: `connectAISheet` shows Connect your AI full screen at accessibility text sizes; the consent card scrolls and stacks its buttons; the chat shows no no-key warning while the on-device model answers, and one Connect button after a send that could not go.

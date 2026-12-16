@@ -214,10 +214,12 @@ struct AIWindowContent: View {
         .background(theme.background.map { AnyShapeStyle($0) } ?? AnyShapeStyle(.background))
         // The window's size: the composer's tall box, and the lanes' capacity (#2008: the window's width, never a lane's).
         .background(GeometryReader { g in Color.clear.onChange(of: g.size, initial: true) { panelHeight = g.size.height; model.lanes.measure(g.size.width) } })
-        .sheet(isPresented: $showConnect) {
+        .connectAISheet(isPresented: $showConnect) {
             ConnectAIView(onDevice: model.host.localBackend == nil ? nil : { modelName = BridgeConfig.onDeviceModel },
                           onDeviceInUse: model.localSelected,
-                          otherServer: showsSettings ? { DispatchQueue.main.asyncAfter(deadline: .now() + 0.4) { showSettings = true } } : nil)
+                          otherServer: model.connectOtherServer(windowSettings: showsSettings ? { showSettings = true } : nil).map { open in
+                              { DispatchQueue.main.asyncAfter(deadline: .now() + 0.5) { open() } }   // after the sheet has gone
+                          })
         }
         .sheet(isPresented: $showSettings) {
             ScrollView {
@@ -423,7 +425,7 @@ struct AIWindowContent: View {
                     .lineLimit(nil).fixedSize(horizontal: false, vertical: true)   // wraps at any text size, never cut
                     .frame(maxWidth: .infinity, alignment: .leading)
                     .accessibilityIdentifier(BridgeChatID.localBlocked)
-                if model.connectOffered {   // the way out, also once the chat has history (the empty chat's button is gone then)
+                if model.blockedLineOffersConnect {   // the way out, also once the chat has history; not twice (the "Not sent" note carries it then)
                     connectButton("Connect your AI\u{2026}", symbol: "key", id: BridgeChatID.connectBlockedOpen)
                 }
             }
@@ -432,13 +434,27 @@ struct AIWindowContent: View {
         }
     }
 
-    /// The way into "Connect your AI" (a Secondary: the host's tint, wraps at any text size).
+    /// The one "Not sent. No AI is connected yet." note: words with a symbol, and the only Connect button on screen.
+    private func notSentRow(_ m: ChatMessage, index: Int) -> some View {
+        VStack(alignment: .leading, spacing: 8) {
+            Label(m.text, systemImage: "exclamationmark.triangle.fill").scaledFont(size: 17)
+                .lineLimit(nil).fixedSize(horizontal: false, vertical: true)
+                .accessibilityElement(children: .combine)
+                .accessibilityIdentifier(BridgeChatID.message(index)).accessibilityValue(m.role.rawValue)
+            if model.connectOffered && !model.connectActive {
+                connectButton("Connect your AI\u{2026}", symbol: "key", id: BridgeChatID.connectNotSent)
+            }
+        }
+        .frame(maxWidth: .infinity, alignment: .leading)
+    }
+
+    /// The way into "Connect your AI": the style guide's Secondary, wraps at any text size.
     private func connectButton(_ title: String, symbol: String, id: String) -> some View {
         Button { showConnect = true } label: {
             Label(title, systemImage: symbol).scaledFont(size: 17, weight: .semibold)
-                .lineLimit(nil).fixedSize(horizontal: false, vertical: true).frame(minHeight: 44)
+                .lineLimit(nil).fixedSize(horizontal: false, vertical: true)
         }
-        .buttonStyle(.bordered)
+        .buttonStyle(NightButton())   // the style guide's Secondary: a rounded rect, not a system capsule
         .accessibilityIdentifier(id)
     }
 
@@ -718,9 +734,19 @@ struct AIWindowContent: View {
                         }
                     } else if msgs.isEmpty && tab == .ask && model.connectActive {
                         connectButton(model.connectLabel, symbol: "checkmark.circle", id: BridgeChatID.connectOpen)
+                    } else if msgs.isEmpty && tab == .ask, let line = model.onDeviceLine {
+                        // the on-device model answers: no warning, only the quiet way to a key
+                        VStack(alignment: .leading, spacing: 8) {
+                            Text(line).scaledFont(size: 17).foregroundStyle(.secondary)
+                                .lineLimit(nil).fixedSize(horizontal: false, vertical: true)
+                                .accessibilityIdentifier(BridgeChatID.connectOnDevice)
+                            connectButton("Connect your AI\u{2026}", symbol: "key", id: BridgeChatID.connectOpen)
+                        }
                     }
                     ForEach(Array(msgs.enumerated()), id: \.element.id) { i, m in
-                        bubble(m, index: i)
+                        Group {
+                            if tab == .ask && m.id == ChatSession.notSentNoteId { notSentRow(m, index: i) } else { bubble(m, index: i) }
+                        }
                             .modifier(ReplyGestures(enabled: replyable && ReplyRef.to(m) != nil, flash: flashId == m.id,
                                                     reply: { model.reply(to: m); focused = true }, copy: { CopyText.put(m.text) },
                                                     react: replyable && m.role == .note && (m.noteId ?? 0) > 0 && model.terminal.messages.contains { $0.id == m.id }
@@ -729,9 +755,6 @@ struct AIWindowContent: View {
                                                     speak: m.role == .assistant || (m.role == .note && m.from != nil) ? { speaker.toggle(id: m.id, text: m.text) } : nil,
                                                     speaking: speaker.isSpeaking(m.id)))
                             .id(m.id)
-                    }
-                    if tab == .ask && msgs.last?.id == ChatSession.notSentNoteId && model.connectOffered && !model.connectActive {
-                        connectButton("Connect your AI\u{2026}", symbol: "key", id: BridgeChatID.connectOpen)   // beside the one "Not sent" note
                     }
                     if tab == .terminal && !model.deskMode && TypingRule.shows(after: msgs.last, now: Date()) {
                         TypingBubble().id("typing")

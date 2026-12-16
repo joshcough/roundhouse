@@ -87,7 +87,9 @@ company straight from the device. Roundhouse's own app does not offer it; it is 
 - Opt in: `ChatHost.offersConnect = true`; `ChatHost.connectWords` (optional) is the note, in the app's words, when no key
   is connected and there is no address. Set `AIConnect.payloadWords` at launch ("the open document"): the consent card and
   the sheet say what each message carries. Show the sheet from the app's Settings with
-  `ConnectAIView(onDevice:onDeviceInUse:otherServer:)`; the AI window shows it from the empty Ask chat and from the
+  `.connectAISheet(isPresented:onDismiss:) { ConnectAIView(onDevice:onDeviceInUse:otherServer:) }` (full screen at
+  accessibility text sizes, a large sheet otherwise); `ChatHost.serverSettings` opens the app's own server settings
+  from the sheet's Other server row; the AI window shows it from the empty Ask chat and from the
   on-device blocked line. Ids: `BridgeChatID.connect*`. `AIConnect.thisDeviceWords` is the This device row's line (what
   the app's on-device model can and cannot do); `AIConnect.settingsStatus(usingThisDevice:)` the one line under the
   app's Settings button. `ConnectAIModel.preview(_:provider:model:)` puts the sheet in each `ConnectAIPreview` state for a

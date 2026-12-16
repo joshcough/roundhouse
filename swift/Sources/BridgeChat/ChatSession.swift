@@ -87,6 +87,9 @@ public protocol ChatHost: AnyObject {
     var offersConnect: Bool { get }
     /// The note when no key is connected and there is no address, in the app's own words; nil: `AIConnect.noKeyWords`.
     var connectWords: String? { get }
+    /// Opens the app's own server settings (the Connect sheet's "Other server" row). nil: the AI window's own settings,
+    /// when it shows them, else no row.
+    var serverSettings: (() -> Void)? { get }
 }
 
 public extension ChatHost {
@@ -119,6 +122,7 @@ public extension ChatHost {
     var offersWebBoard: Bool { false }
     var offersConnect: Bool { false }
     var connectWords: String? { nil }
+    var serverSettings: (() -> Void)? { nil }
 }
 
 public enum AITab: String, Sendable, Equatable { case ask, terminal }

@@ -253,8 +253,25 @@ public final class AIWindowModel {
     }
     /// "No AI is connected yet.", in the host's words when it has its own: the empty chat's line beside the Connect button.
     public var noKeyLine: String { host.connectWords ?? AIConnect.noKeyWords }
-    /// The empty Ask chat shows the no-key line and the Connect button (not connected, nothing else can answer).
-    public var showsNoKeyLine: Bool { connectOffered && !connectActive && blockedLine == nil }
+    /// The on-device model answers the Ask chat now (selected and available).
+    public var localAnswers: Bool { localActive && localBlocked == nil }
+    /// The empty Ask chat shows the no-key line and the Connect button: only when nothing can answer (no key in use, no
+    /// address, no on-device model that answers).
+    public var showsNoKeyLine: Bool { connectOffered && !connectActive && blockedLine == nil && !localAnswers }
+    /// The empty Ask chat's quiet line while the on-device model answers (no warning; the Connect button is optional).
+    public var onDeviceLine: String? {
+        host.offersConnect && !host.onDeviceOnly && localAnswers ? "Answers run on this device." : nil
+    }
+    /// The Ask chat ends with the one "Not sent" note: its Connect button is the only one (the blocked line drops its own).
+    public var notSentShown: Bool { ask.messages.last?.id == ChatSession.notSentNoteId }
+    /// The blocked line carries the Connect button (not when the "Not sent" note below carries it).
+    public var blockedLineOffersConnect: Bool { blockedLine != nil && connectOffered && !notSentShown }
+    /// The Connect sheet's "Other server" action: the host's own server settings, else the window's (`windowSettings`, nil
+    /// when it shows none). nil hides the row.
+    public func connectOtherServer(windowSettings: (() -> Void)?) -> (() -> Void)? {
+        guard !host.onDeviceOnly else { return nil }
+        return host.serverSettings ?? windowSettings
+    }
     /// The ✦ tab is the shared Front Desk: the host opted in and the bridge has one. Otherwise it is this app's own Ask.
     public var singleAI: Bool { host.singleAI }
     /// "AI offline since …": single-AI hosts only, while the bridge says no session is reading the AI's queue.

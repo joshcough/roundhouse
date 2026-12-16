@@ -59,6 +59,12 @@ public enum BridgeChatID {
     /// The empty Ask chat's "No AI is connected yet." line (the button beside it is `connectOpen`).
     public static let connectNoKey = "connect.noKey"
     public static let connectConsent = "connect.consent"
+    public static let connectConsentCancel = "connect.consent.cancel"
+    public static let connectConsentSend = "connect.consent.send"
+    /// The empty Ask chat's "Answers run on this device." line (the on-device model answers; the Connect button is optional).
+    public static let connectOnDevice = "connect.onDevice"
+    /// The Connect button on the one "Not sent. No AI is connected yet." note.
+    public static let connectNotSent = "connect.notSent"
     public static func connectProvider(_ id: String) -> String { "connect.provider.\(id)" }
     public static let close = "ai.close"
     public static let badge = "ai.badge"

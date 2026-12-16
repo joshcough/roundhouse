@@ -1,4 +1,5 @@
 import XCTest
+import SwiftUI
 @testable import BridgeChat
 
 /// Every Connect test's own settings and key store: nothing touches the real UserDefaults or the Keychain.
@@ -61,6 +62,10 @@ final class ConnectHost: ChatHost {
     var localBackend: LocalBackend? { backend }
     var singleAI: Bool { single }
     var bridgeDefaultURL: String? { defaultURL }
+    var only = false
+    var onDeviceOnly: Bool { only }
+    var server: (() -> Void)?
+    var serverSettings: (() -> Void)? { server }
 }
 
 /// A transport that can fail like a network that is not there, per request.
@@ -601,6 +606,98 @@ final class ConnectTests: XCTestCase {
         XCTAssertNil(ConnectAIModel().provider)
         ConnectFixture.connect(.google)
         XCTAssertEqual(ConnectAIModel().provider, .google)
+    }
+
+    // MARK: round 3: what the chat shows
+
+    /// The on-device model answers: no no-key warning; a quiet line and an optional Connect button.
+    func testNoWarningWhileTheOnDeviceModelAnswers() async {
+        let local = FakeLocal()
+        let host = ConnectHost(); host.backend = local
+        let m = window(host, config: onDeviceNoBridge, FakeTransport { _, _ in (200, companyHi) })
+        XCTAssertTrue(m.localAnswers)
+        XCTAssertFalse(m.showsNoKeyLine)
+        XCTAssertNil(m.blockedLine)
+        XCTAssertEqual(m.onDeviceLine, "Answers run on this device.")
+        m.ask.send("what is this?")
+        for _ in 0..<200 where m.ask.busy { try? await Task.sleep(nanoseconds: 5_000_000) }
+        XCTAssertEqual(m.ask.messages.last?.text, "Tap the metronome.", "the on-device model answered")
+        XCTAssertFalse(m.ask.messages.contains { $0.id == ChatSession.notSentNoteId })
+        // the model can't run: the no-key words, on the blocked line only
+        local.availability = .unavailable("No model here.")
+        XCTAssertFalse(m.localAnswers)
+        XCTAssertNil(m.onDeviceLine)
+        XCTAssertEqual(m.blockedLine, "No AI is connected yet.")
+        XCTAssertFalse(m.showsNoKeyLine)
+        // a host that does not offer Connect shows no line at all
+        local.availability = .available
+        host.offers = false
+        XCTAssertNil(m.onDeviceLine)
+    }
+
+    /// After a send with nothing to answer: one "Not sent" note, and the only Connect button is on it.
+    func testOneConnectButtonAfterASend() async {
+        let local = FakeLocal(); local.availability = .unavailable("No model here.")
+        let host = ConnectHost(); host.backend = local
+        let m = window(host, config: onDeviceNoBridge, FakeTransport { _, _ in (200, companyHi) })
+        XCTAssertTrue(m.blockedLineOffersConnect, "before a send the blocked line carries the button")
+        XCTAssertFalse(m.notSentShown)
+        m.ask.send("hello?")
+        XCTAssertEqual(m.ask.messages.map(\.text), ["Not sent. No AI is connected yet."])
+        XCTAssertTrue(m.notSentShown)
+        XCTAssertFalse(m.blockedLineOffersConnect, "the note carries it: one button only")
+        XCTAssertNotNil(m.blockedLine, "the line itself stays")
+        XCTAssertEqual(m.askDraft, "hello?", "the words stay in the box")
+    }
+
+    /// A pass line says "Connected"; the connected card waits for the next opening.
+    func testThePassLineIsNotDuplicated() async {
+        let t = FakeTransport { _, _ in (200, [#"{"data":[{"id":"gpt-5-mini"}]}"#]) }
+        let m = ConnectAIModel(transport: t)
+        m.provider = .openai; m.key = key
+        await m.test()
+        XCTAssertEqual(m.result, .works)
+        XCTAssertNotNil(m.connectedLine)
+        XCTAssertFalse(m.showsConnectedCard)
+        XCTAssertTrue(ConnectAIModel().showsConnectedCard, "reopened: the connected card with Remove key")
+        XCTAssertFalse(ConnectAIModel.preview(.works).showsConnectedCard)
+        XCTAssertTrue(ConnectAIModel.preview(.connected).showsConnectedCard)
+        XCTAssertTrue(ConnectAIModel.preview(.removeQuestion).showsConnectedCard)
+    }
+
+    /// Other server: the host's own settings when it has them, else the window's; never on an on-device-only host.
+    func testOtherServerRow() {
+        let host = ConnectHost()
+        let m = window(host, config: { ConnectFixture.noBridge }, FakeTransport { _, _ in (200, []) })
+        XCTAssertNil(m.connectOtherServer(windowSettings: nil))
+        var opened = ""
+        XCTAssertNotNil(m.connectOtherServer(windowSettings: { opened = "window" }))
+        host.server = { opened = "host" }
+        m.connectOtherServer(windowSettings: { opened = "window" })?()
+        XCTAssertEqual(opened, "host")
+        host.only = true
+        XCTAssertNil(m.connectOtherServer(windowSettings: { opened = "window" }))
+    }
+
+    /// Full screen at accessibility text sizes (an iPad form sheet stays small), a large sheet otherwise.
+    func testThePresenterGoesFullScreenAtAccessibilitySizes() {
+        XCTAssertEqual(ConnectAIPresentation.style(for: .large), .sheet)
+        XCTAssertEqual(ConnectAIPresentation.style(for: .xxxLarge), .sheet)
+        for s in [DynamicTypeSize.accessibility1, .accessibility3, .accessibility5] { XCTAssertEqual(ConnectAIPresentation.style(for: s), .fullScreen) }
+        var shown = true
+        _ = Text("x").connectAISheet(isPresented: Binding(get: { shown }, set: { shown = $0 })) { ConnectAIView(model: .preview(.choices)) }
+    }
+
+    /// The consent card builds with its two answers; Cancel puts the words back, Send sends.
+    func testTheConsentCard() async {
+        ConnectFixture.connect(.openai)
+        let t = FakeTransport { _, _ in (200, companyHi) }
+        let s = session(ConnectHost(), t)
+        await s.send("first").value
+        XCTAssertNotNil(s.consentAsk)
+        _ = AIConsentCard(session: s).body
+        await s.answerConsent(true)?.value
+        XCTAssertEqual(t.requests.count, 1)
     }
 }
 

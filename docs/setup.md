@@ -141,7 +141,7 @@ only, and no unsaved files are counted. The file is read at start.
 2. **The watcher.** The hook gives the session a short brief at start, which asks it to start the watcher. If it does
    not, ask it to (the hook's own words, from `tools/watch-usage.mjs`):
 
-   > <!-- watch -->Start the watcher ONCE with the Monitor tool: `Monitor({command: "zsh ~/src/roundhouse/tools/term-watch.sh --stream", description: "bridge watcher (term-watch.sh --stream)", timeout_ms: 3600000})`. Each line it prints wakes you; it never exits on a message, so start it again only when the Monitor ends. No Monitor tool: run `zsh ~/src/roundhouse/tools/term-watch.sh` in the background, alone in its own response, and start it again each time it exits.<!-- /watch -->
+   > <!-- watch -->Start the watcher with the Bash tool, run_in_background: true, alone in its own response: `zsh ~/src/roundhouse/tools/term-watch.sh` (no --stream, never the Monitor tool: each 30-min Monitor expiry is a paid wake). Idle it costs nothing: it exits only when something needs you, or with WATCH RENEW. Each time it exits, start it again as the FIRST tool call of the turn that handles what it printed.<!-- /watch -->
 
    When you send a message, the watcher prints `TERMINAL MSG #<n> [chat]: <your text>`, which wakes Claude, and keeps
    running; Claude answers with `node ~/src/roundhouse/tools/bridge.mjs --done <n> "answer"`.
@@ -666,7 +666,7 @@ If the agent is not loaded at all, run the installer again; it re-installs it.
 
 **The board says "Claude not running" / "AI offline"**: no watcher is listening.
 - Ask the session to start the watcher again, without `--app` (with `--app chat` the board shows offline):
-  <!-- watch -->Start the watcher ONCE with the Monitor tool: `Monitor({command: "zsh ~/src/roundhouse/tools/term-watch.sh --stream", description: "bridge watcher (term-watch.sh --stream)", timeout_ms: 3600000})`. Each line it prints wakes you; it never exits on a message, so start it again only when the Monitor ends. No Monitor tool: run `zsh ~/src/roundhouse/tools/term-watch.sh` in the background, alone in its own response, and start it again each time it exits.<!-- /watch -->
+  <!-- watch -->Start the watcher with the Bash tool, run_in_background: true, alone in its own response: `zsh ~/src/roundhouse/tools/term-watch.sh` (no --stream, never the Monitor tool: each 30-min Monitor expiry is a paid wake). Idle it costs nothing: it exits only when something needs you, or with WATCH RENEW. Each time it exits, start it again as the FIRST tool call of the turn that handles what it printed.<!-- /watch -->
 - `bridge.mjs --status` (no text) and `curl -s 127.0.0.1:<port>/health` say whether a watcher is alive and since when.
 - `WATCH REFUSED` means another session is registered as the one that answers. If that session is gone,
   `term-watch.sh --takeover`.

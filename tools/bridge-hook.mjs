@@ -71,7 +71,7 @@ import { inputHash, summaryOf as summaryOfCall } from "./call-hash.mjs";
 import { reportResult } from "./report-result.mjs";
 import { briefSteps, briefTodos } from "./brief-steps.mjs";
 import { resolveBridge, BridgeTargetError, configDir, LEGACY_HOSTPORT } from "./bridge-target.mjs";
-import { watchStart, withWatchStart, monitorCall } from "./watch-usage.mjs";
+import { watchStart, withWatchStart, bashStart } from "./watch-usage.mjs";
 import { slowForeground, SLOW_FG_TEXT } from "./slow-command.mjs";
 import { uiBriefRule, uiBriefMissing, uiBriefRefusal } from "./ui-brief.mjs";
 import { tokenGate, readRounds, noteReview, noteEdit, liveHelpers, withHelperLock, claimHelper } from "./token-gate.mjs";
@@ -278,8 +278,9 @@ function restartText(ev) {
     const t = (Array.isArray(ev.background_tasks) ? ev.background_tasks : []).filter(x => x && /term-watch\.sh/.test(String(x.command || "") + " " + String(x.description || ""))).pop();
     if (t) mode = /monitor/i.test(String(t.type || "")) || /--stream/.test(String(t.command || "") + " " + String(t.description || "")) ? "stream" : "classic";
   }
-  if (mode === "stream") return `Restart it now, as you ran it before (the Monitor tool): \`${monitorCall(cmd)}\`. It never exits on a message.`;
-  if (mode === "classic") return `Restart it now, as you ran it before (the Bash tool with run_in_background: true, alone in its own response): \`${cmd}\`. Start it again every time it exits; a turn cannot end while it is not running.`;
+  // to-do #1038: a session that ran the stream under Monitor is moved to the background Bash too (every Monitor expiry is a paid wake)
+  if (mode === "stream") return `Restart it now with ${bashStart(cmd)} (no --stream, not the Monitor tool: a Monitor expires every 30 minutes and each expiry is a paid wake). Start it again as the first tool call of every turn it ends; a turn cannot end while it is not running.`;
+  if (mode === "classic") return `Restart it now, as you ran it before (${bashStart(cmd)}). Start it again as the first tool call of every turn it ends; a turn cannot end while it is not running.`;
   return watchStart(cmd);
 }
 const goneFor = () => { const l = watchLast(); const t = l ? l.ended || l.at : 0; return t ? ` (it ended ${Math.max(0, Math.round((nowMs() - t) / 1000))} s ago)` : ""; };

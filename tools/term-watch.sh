@@ -55,7 +55,8 @@
 #   zsh …/term-watch.sh --takeover                                             # replace a registered AI session that is not you
 #   zsh …/term-watch.sh --stream                                               # never exits on messages (Claude Code's Monitor tool)
 #
-# --stream (to-do #277): the same lines, the same checks (REFUSED / DUPLICATE / TOOK OVER) and the same cursor, but it
+# --stream (to-do #277; since to-do #1038 the main session no longer uses it: every Monitor expires after 30 min and each
+# expiry is a paid wake, while the classic form below costs nothing while idle): the same lines, the same checks (REFUSED / DUPLICATE / TOOK OVER) and the same cursor, but it
 # keeps polling after it prints, so nobody has to relaunch it after each message. Run it ONCE under Claude Code's Monitor
 # tool, where each stdout line (lines within 200 ms are one notification) wakes the session. It never prints WATCH RENEW;
 # when the bridge misses two polls in a row it prints one "WATCH bridge down: …" line, retries with backoff (2 s up to 30 s) and

@@ -7,11 +7,11 @@ import assert from "node:assert/strict";
 import {readFileSync} from "node:fs";
 import path from "node:path";
 import {fileURLToPath} from "node:url";
-import {DOCS, blocksOf, watchStart, withWatchStart, monitorCall, MONITOR_DESC} from "../tools/watch-usage.mjs";
+import {DOCS, blocksOf, watchStart, withWatchStart, bashStart, MONITOR_DESC} from "../tools/watch-usage.mjs";
 
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..");
 
-test("watch usage: every doc in DOCS holds the one instruction (stream under Monitor, classic only without it), unchanged", () => {
+test("watch usage: every doc in DOCS holds the one instruction (a background Bash, no Monitor), unchanged", () => {
   for (const f of DOCS) {
     const blocks = blocksOf(readFileSync(path.join(ROOT, f), "utf8"));
     assert.ok(blocks.length >= 1, f + " has a <!-- watch --> block");
@@ -26,11 +26,15 @@ test("watch usage: no doc tells anyone to run the classic watcher outside the ma
   }
 });
 
-test("watch usage: the words name the stream, Monitor, the script (so the Stop hook knows the task) and the fallback", () => {
+// to-do #1038: a Monitor expires every 30 min and each expiry was a paid wake; the background Bash exits only on a row
+// that needs the session, so an idle hour costs none. The words must say so, and never start a Monitor or --stream.
+test("watch usage: the words start the classic watcher as a background Bash (no Monitor, no --stream) and restart it first thing in the turn it ends", () => {
   const w = watchStart("zsh ~/x/tools/term-watch.sh");
-  assert.ok(w.includes(monitorCall("zsh ~/x/tools/term-watch.sh")));
-  assert.match(w, /Monitor\(\{command: "zsh ~\/x\/tools\/term-watch\.sh --stream", description: "[^"]*term-watch\.sh[^"]*", timeout_ms: \d+\}\)/);
+  assert.ok(w.includes(bashStart("zsh ~/x/tools/term-watch.sh")));
+  assert.match(w, /run_in_background: true, alone in its own response: `zsh ~\/x\/tools\/term-watch\.sh`/);
+  assert.doesNotMatch(w, /Monitor\(|term-watch\.sh --stream/, "no Monitor call and no --stream to copy");
+  assert.match(w, /never the Monitor tool/);
+  assert.match(w, /FIRST tool call of the turn that handles what it printed/);
   assert.match(MONITOR_DESC, /term-watch\.sh/);
-  assert.match(w, /No Monitor tool: run `zsh ~\/x\/tools\/term-watch\.sh` in the background/);
   assert.equal(withWatchStart("a <!-- watch -->old words<!-- /watch --> b", "zsh /w/term-watch.sh"), "a " + watchStart("zsh /w/term-watch.sh") + " b", "the hook's swap: markers gone, the real command in");
 });

@@ -155,9 +155,9 @@ node "$SRC/roundhouse/tools/hook-install.mjs" --profile generic --root <your cod
 The watcher is how your session hears the chat. The session-start hook tells Claude to start it; if it does not, ask
 it to (these are the hook's own words, from `tools/watch-usage.mjs`):
 
-<!-- watch -->Start the watcher ONCE with the Monitor tool: `Monitor({command: "zsh "$SRC/roundhouse/tools/term-watch.sh" --stream", description: "bridge watcher (term-watch.sh --stream)", timeout_ms: 3600000})`. Each line it prints wakes you; it never exits on a message, so start it again only when the Monitor ends. No Monitor tool: run `zsh "$SRC/roundhouse/tools/term-watch.sh"` in the background, alone in its own response, and start it again each time it exits.<!-- /watch -->
+<!-- watch -->Start the watcher with the Bash tool, run_in_background: true, alone in its own response: `zsh "$SRC/roundhouse/tools/term-watch.sh"` (no --stream, never the Monitor tool: each 30-min Monitor expiry is a paid wake). Idle it costs nothing: it exits only when something needs you, or with WATCH RENEW. Each time it exits, start it again as the FIRST tool call of the turn that handles what it printed.<!-- /watch -->
 
-When you send a message it prints `TERMINAL MSG #n [chat]: ...`, which wakes Claude, and keeps running (`--stream`). A
+When you send a message it prints `TERMINAL MSG #n [chat]: ...` and exits, which wakes Claude; Claude starts it again. A
 turn cannot end while no watcher is alive: the Stop hook refuses until one runs. Claude answers with the bridge's
 command line:
 
@@ -291,7 +291,7 @@ A kickstart does not re-read the file, and `--install` writes a fresh one withou
   out, a newer board, a refused Settings request) is one line in the board's header; tap it for the whole list, each with
   how long ago and its button. The bridge serves its own as `notices` in `GET /v1/status`.
 - **"AI offline" or "Claude isn't listening" on the board.** No watcher is listening (`curl -s 127.0.0.1:<port>/health`
-  shows `watcher.alive` and since when). Ask the session to start `term-watch.sh --stream` under Monitor again (no `--app`).
+  shows `watcher.alive` and since when). Ask the session to start `term-watch.sh` again as a background Bash (no `--app`, no `--stream`).
   `WATCH REFUSED` means another session is registered: `term-watch.sh --takeover` if that one is gone. While a session
   is busy for more than 90 seconds the board may say offline; messages are kept and arrive when the watcher is back.
 - **The board looks out of date.** The bridge serves the board from its checkout. `git pull` that checkout, then restart

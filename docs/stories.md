@@ -270,7 +270,7 @@ once it is merged. The check is not a required one until the repo's branch rules
 
 The board shows the bridge's list as the **Plan** lane (a chip on every board, beside the other lanes; read-only).
 `board/src/Component/PlanPanel.purs` draws it, `board/src/Component/PlanHelpers.purs` holds its rules, and
-`board/src/Component/PlanList.purs` holds the row, group and page drawing it shares with the Jira lane (story #177).
+`board/src/Component/PlanList.purs` holds the row, group and page drawing it shares with the issue tracker's lane (story #177).
 
 - **The list**: each story's rank, title, repo, state (Ready, Doing, Blocked, Done, Dropped, Not trusted: a word with
   its colour) and criteria as "2 of 5" with a thin bar. A blocked story says "Blocked by:" and the first open blocker's
@@ -295,9 +295,10 @@ The board shows the bridge's list as the **Plan** lane (a chip on every board, b
 - **When there is nothing to show** it says what to do: the watcher is off (with a button to its settings), its first
   list is not in yet, no stories yet (ask Claude to write one), a repo that could not be read (its stories stay), or a
   bridge too old to have the list.
-- **The Jira lane** looks and works the same way (story #177): the issues of the lists picked, grouped Up next (To Do),
-  In progress and Done by Jira's status category in the lists' order, each row a summary, its key, its status as the
-  state word, its type and assignee, and a page (Status, Assignee, Type, In lists, Open in Jira). It is on every board:
-  until Jira is connected it shows made-up issues under a note that says so and how to connect it.
+- **The issue tracker's lane** looks and works the same way (story #177): the issues of the lists picked, grouped Up
+  next, In progress and Done by the tracker's status category in the lists' order, each row a summary, its key, its
+  status as the state word, its type and assignee, and a page (Status, Assignee, Type, In lists, a link to the
+  issue). It is on every board: until the tracker is connected it shows made-up issues under a note that says so and
+  how to connect it.
 - **Settings > Watchers > Stories**: on or off (it waits for a first repo), the repos (add by `owner/repo`, remove),
   the repo of the order issue, and how long closed stories stay.

@@ -286,7 +286,6 @@ a { color: var(--accent); }
 .row-actions > .fix-ask { flex-basis: 100%; }
 .rows { display: flex; flex-direction: column; gap: 6px; }
 .group { font-size: calc(12px * var(--ts, 1)); letter-spacing: .08em; text-transform: uppercase; color: var(--dim); margin: 10px 0 2px; font-weight: 600; background: none; border: 0; padding: 0; text-align: left; cursor: default; }
-.group.look { color: var(--warn); }
 button.group { cursor: pointer; }
 .row { background: var(--panel); border: 1px solid var(--grid-soft); border-radius: 10px; padding: 8px 12px; }
 .row.cur { border-color: var(--accent); }
@@ -1163,7 +1162,7 @@ svg.graph { zoom: var(--ts, 1); }
 .row-head > .jobs-chev:hover { color: var(--text); border-color: var(--accent); }
 button.row.jobs-folded { display: flex; align-items: baseline; gap: 8px; width: auto; text-align: left; font: inherit; color: var(--dim); cursor: pointer; padding: 6px 12px 6px .6em; }
 button.row.jobs-folded:hover { color: var(--text); }
-button.row.jobs-folded .title { flex: 1 1 0; min-width: 0; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; font-size: calc(13px * var(--ts, 1)); }
+button.row.jobs-folded .title { flex: 1 1 0; min-width: 0; overflow-wrap: anywhere; font-size: calc(13px * var(--ts, 1)); } /* to-do #1054 review: wraps, never cut off */
 @media (pointer: coarse) { .row-head > .jobs-chev { min-height: 44px; padding: 0 12px; } button.row.jobs-folded { min-height: 44px; align-items: center; } }
 .ref-link { color: var(--accent); text-decoration: underline; text-underline-offset: 2px; white-space: nowrap; }
 /* story #149: the Plan lane (docs/plans/2026-12-16-stories.md section 9), read-only */

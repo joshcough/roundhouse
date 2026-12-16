@@ -122,6 +122,13 @@ final class BoardShellUITests: XCTestCase {
     private func settingsGear(_ app: XCUIApplication) -> XCUIElement {
         app.webViews.descendants(matching: .any).matching(NSPredicate(format: "label BEGINSWITH %@", "Settings")).firstMatch
     }
+    /// The gear opens Settings on the tab picked last, General the first time (to-do #761), so a test that wants Connection
+    /// picks its tab (the page's tab button). The Connection label in the header opens Settings on Connection itself.
+    private func openConnectionTab(_ app: XCUIApplication) {
+        let tab = webButton(app, "Connection")
+        XCTAssertTrue(tab.waitForExistence(timeout: 10), "Settings' Connection tab")
+        tab.tap()
+    }
     private func webField(_ app: XCUIApplication, _ placeholder: String) -> XCUIElement {
         app.webViews.descendants(matching: .any).matching(NSPredicate(format: "placeholderValue == %@", placeholder)).firstMatch
     }
@@ -151,8 +158,7 @@ final class BoardShellUITests: XCTestCase {
         let gear = settingsGear(app)
         XCTAssertTrue(gear.waitForExistence(timeout: 15), "the board's gear")
         gear.tap()
-        XCTAssertTrue(app.webViews.descendants(matching: .any).matching(NSPredicate(format: "label ==[c] %@", "Connection")).firstMatch.waitForExistence(timeout: 10),
-                      "Settings opens on Connection (to-do #544)")
+        openConnectionTab(app)
         XCTAssertTrue(webText(app, "My Mac").waitForExistence(timeout: 10), "the connection there was became the first profile")
         webButton(app, "Add profile").tap()
         // to-do #837: one sheet, the relay ticked by default; off, it is a profile by address alone
@@ -380,10 +386,11 @@ final class BoardShellUITests: XCTestCase {
         XCTAssertFalse(other.requests.contains { $0.headers["x-nr-board"] == "app" }, "nothing from the page at the other bridge yet")
         XCTAssertTrue(settingsGear(app).waitForExistence(timeout: 15), "the board's gear")
         settingsGear(app).tap()
+        openConnectionTab(app)
         let edit = webButton(app, "Edit My Mac")
         XCTAssertTrue(edit.waitForExistence(timeout: 10), "Profiles' Edit")
         edit.tap()
-        let field = webField(app, "https://your-mac.tailnet.ts.net:8787")
+        let field = webField(app, "http://192.168.1.20:8788")
         XCTAssertTrue(field.waitForExistence(timeout: 10), "the profile's address")
         replaceText(field, with: other.url)
         XCTAssertEqual(field.value as? String, other.url, "the new address, and nothing of the old one, in the field")

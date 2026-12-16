@@ -36,6 +36,7 @@ module Bridge.MonadBridge
   , codeHostPost
   , gitlabHostPost
   , addonPost
+  , tabsPost
   ) where
 
 import Prelude
@@ -204,3 +205,8 @@ gitlabHostPost h = postJson "../v1/code-host" (fromObject (O.fromFoldable [ Tupl
 -- | (install | update | check | uninstall | cancel). The Mac's keyed board only.
 addonPost :: forall m. MonadBridge m => String -> String -> Json -> m (Either ApiError Json)
 addonPost id action body = postJson ("../v1/addons/" <> id <> (if action == "" then "" else "/" <> action)) body
+
+-- | To-do #1007: the tabs he hides on this bridge, the whole list (POST /v1/board/tabs {hidden: [slug, ...]}); every
+-- | board on the bridge reads it back on GET /v1/watchers (host.hiddenTabs).
+tabsPost :: forall m. MonadBridge m => Array String -> m (Either ApiError Json)
+tabsPost hidden = postJson "../v1/board/tabs" (fromObject (O.fromFoldable [ Tuple "hidden" (fromArray (map fromString hidden)) ]))

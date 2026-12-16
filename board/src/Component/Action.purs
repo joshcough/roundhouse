@@ -166,6 +166,10 @@ data Action
   -- | click, and Reset layout
   | Resized
   | HideLane Lane
+  -- | To-do #1007: "Hide this tab" in a lane's ⋯ (off the lane bar on every device of this bridge) and Settings >
+  -- | General > Hidden tabs' Show
+  | HideTab Lane
+  | ShowTab Lane
   | LaneMenu Lane
   | MoveLane Lane Dir
   | ResetWidth Lane

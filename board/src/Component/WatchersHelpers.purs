@@ -13,13 +13,15 @@ module Component.WatchersHelpers
   , watchersEveryMs
   , everyChoices
   , everyText
+  , passRunning
+  , pageBehind
   ) where
 
 import Prelude
 
 import Bridge.Types.Watcher (Watcher)
 import Data.Int (round, toNumber)
-import Data.Array (any, filter)
+import Data.Array (any, filter, find)
 import Data.Maybe (Maybe(..), maybe)
 import Data.String (Pattern(..), stripPrefix, take)
 import Utils.Time (ago, span)
@@ -79,3 +81,12 @@ everyText :: Number -> String
 everyText s
   | s >= 3600.0 && toNumber (round (s / 3600.0)) * 3600.0 == s = show (round (s / 3600.0)) <> (if s == 3600.0 then " hour" else " hours")
   | otherwise = show (round (s / 60.0)) <> " min"
+
+-- | To-do #1011: a pass of this watcher is still running, as the latest answer says (Check now reads again until not).
+passRunning :: String -> Array Watcher -> Boolean
+passRunning id ws = maybe false (\w -> w.state == "running") (find (\w -> w.id == id) ws)
+
+-- | To-do #1011: Settings > Watchers was read before a pass ended: a watcher's state or last pass differs in the newer
+-- | list (`latest`, the minute's GET /v1/watchers), so the open page reads again and shows the result.
+pageBehind :: Array Watcher -> Array Watcher -> Boolean
+pageBehind page latest = any (\l -> maybe false (\p -> p.state /= l.state || p.at /= l.at) (find (\p -> p.id == l.id) page)) latest

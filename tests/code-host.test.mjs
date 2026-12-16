@@ -172,8 +172,8 @@ test("AC1 AC2 AC4: a throwaway bridge switched to GitLab turns on the Changes wa
   assert.deepEqual([w.host.id, w.glab.login, w.gh], ["gitlab", "labber", undefined]);
   assert.deepEqual(Object.keys(w.settings).sort(), ["changes", "ci", "disk", "issues", "relay", "work", "worktrees"]);
   assert.ok(!w.watchers.some(x => ["stories", "minutes"].includes(x.id)));
-  assert.deepEqual(w.host, {id: "gitlab", label: "GitLab", plan: false}, "to-do #974: no Plan lane where stories cannot work");
-  assert.deepEqual((await b.keyed("GET", "/v1/watchers")).json.host, {id: "gitlab", label: "GitLab", plan: false}, "the plain list the boards poll says it too");
+  assert.deepEqual(w.host, {id: "gitlab", label: "GitLab", plan: false, hiddenTabs: []}, "to-do #974: no Plan lane where stories cannot work");
+  assert.deepEqual((await b.keyed("GET", "/v1/watchers")).json.host, {id: "gitlab", label: "GitLab", plan: false, hiddenTabs: []}, "the plain list the boards poll says it too");
   assert.equal((await b.keyed("POST", "/v1/watchers/stories", {on: true})).status, 409);
   assert.equal((await b.keyed("POST", "/v1/watchers/stories/run", {})).status, 409);
   assert.equal((await b.keyed("GET", "/v1/watchers/stories")).status, 404);

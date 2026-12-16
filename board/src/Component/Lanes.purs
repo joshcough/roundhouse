@@ -37,6 +37,11 @@ module Component.Lanes
   , decode
   , migrate
   , keyStep
+  , tabsOffOf
+  , canHideTab
+  , hideTab
+  , showTab
+  , canonLanes
   ) where
 
 import Prelude
@@ -337,6 +342,29 @@ decode text = fromMaybe defaultLayout do
 -- | A browser that has no `board.lanes` yet: Chat hidden unless the old `board.chat` was "1" (Q8).
 migrate :: Maybe String -> Layout
 migrate chat = defaultLayout { hidden = if chat == Just "1" then [] else [ LChat ] }
+
+-- ---------------------------------------------------------------- hidden tabs (to-do #1007)
+
+-- | Lanes in the board's own order, each once.
+canonLanes :: Array Lane -> Array Lane
+canonLanes = canon
+
+-- | The tabs he hid on this bridge ("Hide this tab", saved on the bridge so every device leaves them out), from the
+-- | slugs it serves; an unknown slug is dropped.
+tabsOffOf :: Array String -> Array Lane
+tabsOffOf = canon <<< mapMaybe parseLane
+
+-- | A lane's tab may be hidden while it is on the lane bar and is not the last one there (`here`: the tabs the bar has).
+canHideTab :: Array Lane -> Lane -> Boolean
+canHideTab here lane = elem lane here && length here > 1
+
+-- | The hidden tabs after "Hide this tab" on `lane`; refused (unchanged) for the last tab on the bar.
+hideTab :: Array Lane -> Lane -> Array Lane -> Array Lane
+hideTab here lane off = if canHideTab here lane then canon (nub (off <> [ lane ])) else off
+
+-- | The hidden tabs after Settings' Show on `lane`.
+showTab :: Lane -> Array Lane -> Array Lane
+showTab lane = filter (_ /= lane)
 
 -- ---------------------------------------------------------------- helpers
 

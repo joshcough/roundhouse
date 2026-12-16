@@ -87,7 +87,7 @@ test("a wait only polls: it reads 'Waiting on <thing>', never stuck (to-do #1054
   job(b, "bx8", "Dev bridge on port 24555", t0);
   passes(b, t0, 1, 28, true);
   assert.deepEqual([row(b, "bx6", t0 + 28 * MIN + 5000).show.kind, row(b, "bx6", t0 + 28 * MIN + 5000).show.line], ["waiting", "Waiting on main CI run \u00b7 {state}"]);
-  assert.deepEqual([row(b, "bx7", t0 + 28 * MIN + 5000).show.kind, row(b, "bx7", t0 + 28 * MIN + 5000).show.line], ["waiting", "Waiting on GitHub run 4924758 \u00b7 {state}"]);
+  assert.deepEqual([row(b, "bx7", t0 + 28 * MIN + 5000).show.kind, row(b, "bx7", t0 + 28 * MIN + 5000).show.line], ["waiting", "Waiting on CI \u00b7 {state}"]);
   const s = row(b, "bx8", t0 + 28 * MIN + 5000);
   assert.deepEqual([s.show.kind, s.show.line.includes("quiet")], ["working", false]);
 });

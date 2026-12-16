@@ -354,7 +354,7 @@ decodeWork j = do
 
 -- | The row's worker chip (item 1): "In progress · <label>" while started ("· waiting for merge", "· needs your answer"),
 -- | and why it is open again when its worker did not finish ("Worker failed · <label>"). `problem` draws it orange.
--- | A worker with no sign of life for 20 minutes (to-do #405): "Stuck: <the last thing it did>, <how long> · <label>".
+-- | A worker with no sign of life for 20 minutes (to-do #405): "Quiet for <how long> · last: <the last thing it did> · <label>" (grey, never "Stuck": the Work check tells Claude).
 workChip :: Number -> Todo -> Maybe { text :: String, problem :: Boolean, agent :: String }
 workChip now t = case t.work of
   Just w | not t.done ->
@@ -365,7 +365,7 @@ workChip now t = case t.work of
         _ -> ""
     in
       if t.started then case w.st, w.stuck of
-        Just "stuck", Just k -> Just { text: "Stuck: " <> k.what <> ", " <> span (now - k.since) <> " · " <> w.label, problem: true, agent: w.agent }
+        Just "stuck", Just k -> Just { text: "Quiet for " <> span (now - k.since) <> " · last: " <> k.what <> " · " <> w.label, problem: false, agent: w.agent }
         _, _ -> Just { text: "In progress · " <> w.label <> tail, problem: w.st == Just "decision", agent: w.agent }
       else Just { text: "Worker " <> fromMaybe "stopped" w.st <> " · " <> w.label, problem: true, agent: w.agent }
   _ -> Nothing

@@ -37,6 +37,8 @@ data Action
   | ReviewsOpen String
   -- | to-do #989: the To do lane's "Show all reviews" button: drops the one-change filter
   | ReviewsAll
+  -- | to-do #1037: a change whose comments are all ticked (handled): its card still opens them, in To do's Done tab
+  | ReviewsHandled String
   | TodoRepo String
   | FoldBlocked
   | ToggleTodo Int

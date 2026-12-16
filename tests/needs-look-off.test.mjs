@@ -23,8 +23,8 @@ const box = (rows, extra = {}) => ({last: 10, agents: rows, young: [], ...extra}
 const facts = (over = {}) => ({held: () => true, pidAlive: () => true, fileAge: () => 0, commitAt: () => 0, ...over});
 
 const WAITS = [
-  ["gh run watch", "gh run watch 4924123456 --exit-status", "GitHub run 4924123456"],
-  ["gh pr checks", "gh pr checks 211 --watch -R joshcough/roundhouse", "GitHub checks for PR #211 (joshcough/roundhouse)"],
+  ["gh run watch", "gh run watch 4924123456 --exit-status", "CI"],
+  ["gh pr checks", "gh pr checks 211 --watch -R joshcough/roundhouse", "CI for PR #211 (joshcough/roundhouse)"],
   ["a CI wait script", "node tools/ci-wait.mjs --pr 211", "CI"],
   ["warm-wait", "node tools/warm-wait.mjs --log /private/tmp/s/suite.log --max 240", "suite.log"],
   ["--wait-agent", "node tools/bridge.mjs --wait-agent w42", "agent w42"],
@@ -79,9 +79,9 @@ test("3: an agent with a live child (a job, a helper) is never silent-stalled; w
   assert.deepEqual(agentStallOf(a, NOW, {box: box([a, {...kid, state: "done", finishedAt: NOW - HOUR}])}), {reason: "silent", since: NOW - HOUR});
   // its row says what it waits on, grey, never orange "quiet for"
   const v = agentsView(box([a, kid]), 0, NOW).agents.find(x => x.id === "a1").show;
-  assert.deepEqual([v.kind, v.tone, v.line], ["waiting", "grey", "Waiting on GitHub run 4924123456 \u00b7 {last}"]);
+  assert.deepEqual([v.kind, v.tone, v.line], ["waiting", "grey", "Waiting on CI \u00b7 {last}"]);
   const st = agentsView(box([{...a, steps: [{text: "a", at: NOW - 2 * HOUR}, {text: "b"}]}, kid]), 0, NOW).agents.find(x => x.id === "a1").show;
-  assert.deepEqual([st.tone, st.line.startsWith("Waiting on GitHub run 4924123456 \u00b7 step 1 of 2")], ["grey", true]);
+  assert.deepEqual([st.tone, st.line.startsWith("Waiting on CI \u00b7 step 1 of 2")], ["grey", true]);
   assert.equal(agentsView(box([a]), 0, NOW).agents[0].show.tone, "orange", "no child: quiet is still said");
 });
 

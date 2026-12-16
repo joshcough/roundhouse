@@ -26,9 +26,9 @@ spec = describe "to-do worker (started rows)" do
     map _.text (chip """{"id": 3, "title": "c", "stage": "started", "work": {"agent": "a", "label": "W", "st": "merge"}}""") `shouldEqual` Just "In progress · W · waiting for merge"
     chip """{"id": 4, "title": "d", "stage": "started", "work": {"agent": "a", "label": "W", "st": "decision"}}""" `shouldEqual` Just { text: "In progress · W · needs your answer", problem: true, agent: "a" }
     chip """{"id": 5, "title": "e", "work": {"agent": "a", "label": "W", "st": "failed"}}""" `shouldEqual` Just { text: "Worker failed · W", problem: true, agent: "a" }
-  it "its worker stuck 20 min (to-do #405): 'Stuck: <last thing>, <how long> · <worker>', orange, still started" do
+  it "its worker quiet 20 min (to-dos #405, #1067): 'Quiet for <how long> · last: <last thing> · <worker>', not orange, still started" do
     let t = todo """{"id": 7, "title": "g", "kind": "for-claude", "stage": "started", "work": {"agent": "a", "label": "W", "st": "stuck", "stuck": {"what": "Wait for main CI run", "since": 0}}}"""
-    (t >>= workChip (190.0 * 60000.0)) `shouldEqual` Just { text: "Stuck: Wait for main CI run, 3h 10m · W", problem: true, agent: "a" }
+    (t >>= workChip (190.0 * 60000.0)) `shouldEqual` Just { text: "Quiet for 3h 10m · last: Wait for main CI run · W", problem: false, agent: "a" }
     map _.started t `shouldEqual` Just true
   it "a done row shows no worker chip" do
     chip """{"id": 6, "title": "f", "done": true, "stage": "started", "work": {"agent": "a", "label": "W"}}""" `shouldEqual` Nothing

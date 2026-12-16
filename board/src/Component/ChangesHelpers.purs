@@ -148,8 +148,8 @@ lookText = case _ of
 
 approvalsText :: { have :: Int, need :: Maybe Int } -> String
 approvalsText a = case a.need of
-  Just n -> show a.have <> "/" <> show n <> " approvals"
-  Nothing -> show a.have <> " approvals"
+  Just n -> show a.have <> " of " <> show n <> " approved" -- to-do #1037: plain words
+  Nothing -> show a.have <> " approved"
 
 -- | #1998: the panel's last line while the filters keep some out: "3 not shown: 2 ignored, 1 old". The board only shows it
 -- | (QF8: the filters are edited in Roundhouse's Settings or the CLI).

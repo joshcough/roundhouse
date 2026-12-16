@@ -35,7 +35,7 @@ paused id extra = parse ("""{"id": """ <> show id <> """, "label": "Scroll fix",
 
 props :: Array Agent -> Maybe String -> Array String -> AgentsPanel.Props
 props agents stopAsk resumeSending =
-  { refs: refCtx false [] false [], agents, work, tab: "now", finished: Nothing, counts: Nothing, olderMore: false, now: 0.0, tz: 0.0, filter: "", search: "", cursor: Nothing, flash: Nothing, loaded: true, open: [], images: M.empty, zoomed: [], changes: [], todos: [], wrongAsk: Nothing, stopAsk, wrongSending: [], resumeSending, wrongNote: Nothing, stories: M.empty }
+  { refs: refCtx false [] false [], agents, work, tab: "now", finished: Nothing, counts: Nothing, olderMore: false, now: 0.0, tz: 0.0, filter: "", search: "", cursor: Nothing, flash: Nothing, loaded: true, open: [], images: M.empty, zoomed: [], changes: [], todos: [], wrongAsk: Nothing, stopAsk, wrongSending: [], resumeSending, wrongNote: Nothing, stories: M.empty, ask: { now: 0.0, asking: [] }, askNote: Nothing }
 
 classes :: String -> HH.HTML Unit Action -> Array String
 classes id h = split (Pattern " ") (classOfImpl id h)

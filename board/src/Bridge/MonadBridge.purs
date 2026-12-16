@@ -27,6 +27,7 @@ module Bridge.MonadBridge
   , reportWrong
   , stopOrphan
   , resumeAgent
+  , askRow
   , phonePair
   , phoneForget
   , bridgeSettingsSave
@@ -149,6 +150,11 @@ stopOrphan id = postJson ("../v1/agents/" <> id <> "/wrong") (fromObject (O.from
 
 -- | POST /v1/agents/<id>/wrong {resume: true} (to-do #925): Resume on a paused agent row, the same guarded path as Stop
 -- | (his own tap only). The bridge asks the main session to resume it (answers {queued}); any other row is refused (409).
+-- | POST /v1/agents/<id>/react {emoji: "❓"} (story #170): ❓ on any Work row; the bridge sends the main session a
+-- | REACTION line naming the row and keeps `asked.at` on it. A second one within 15 minutes sends nothing.
+askRow :: forall m. MonadBridge m => String -> m (Either ApiError Json)
+askRow id = postJson ("../v1/agents/" <> id <> "/react") (fromObject (O.fromFoldable [ Tuple "emoji" (fromString "❓") ]))
+
 resumeAgent :: forall m. MonadBridge m => String -> m (Either ApiError Json)
 resumeAgent id = postJson ("../v1/agents/" <> id <> "/wrong") (fromObject (O.fromFoldable [ Tuple "resume" (fromBoolean true) ]))
 

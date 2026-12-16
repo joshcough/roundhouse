@@ -1,0 +1,1 @@
+- The sim-silent test "volume comes back during the run" no longer fails now and then on a busy Mac (to-do #933): it writes the returning volume only after the watch has stamped the simulator and its boot window has passed, then waits for the watch to set 0 again, instead of sleeping a fixed 4 s.

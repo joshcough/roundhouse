@@ -349,7 +349,7 @@ struct TodoDetailView: View {
         }
     }
 
-    /// "Today 14:02", "Yesterday 09:10", "Dec 9 14:02" (the Agents panel's words); nothing known: "at an unknown time".
+    /// "2:02 PM", "Yesterday 9:10 AM", "Dec 9 2:02 PM" (the Agents panel's words); nothing known: "at an unknown time".
     static func when(_ ms: Double, now: Date = Date()) -> String {
         ms > 0 ? AgentRun.finishedText(ms, now: now) : "at an unknown time"
     }

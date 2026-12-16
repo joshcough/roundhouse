@@ -120,6 +120,6 @@ final class TodoDetailTests: XCTestCase {
 
     func testWhenWords() {
         XCTAssertEqual(TodoDetailView.when(0), "at an unknown time")
-        XCTAssertTrue(TodoDetailView.when(Date().timeIntervalSince1970 * 1000).hasPrefix("Today "))
+        XCTAssertTrue(TodoDetailView.when(Date().timeIntervalSince1970 * 1000).hasSuffix("M"), "today: the time alone, \"9:22 AM\" (to-do #932)")
     }
 }

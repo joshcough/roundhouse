@@ -1,5 +1,5 @@
 {
- "note": "Agents panel wording (#1702): `stored` is a row as agents.json holds it; the bridge's agentShow(stored, now) must give row.show; both clients must draw `row` as group, tone and text at `now` in `tz`. Read by tests/parity-text.test.mjs, tests/agents-auto.test.mjs and swift AgentsTests.",
+ "note": "Agents panel wording (#1702): `stored` is a row as agents.json holds it; the bridge's agentShow(stored, now) must give row.show; both clients must draw `row` as group, tone and text at `now` in `tz`. Read by tests/agents-auto.test.mjs, swift AgentsTests and the board (WorkTidySpec checks the times: to-do #932, 9:22 AM, Yesterday 9:22 PM, Dec 3 9:22 PM).",
  "tz": "UTC",
  "now": 1796310000000,
  "rows": [
@@ -207,7 +207,7 @@
    "group": "finished",
    "tone": "grey",
    "kind": "stopped",
-   "text": "Stopped early · Today 13:00"
+   "text": "Stopped early · 1:00 PM"
   },
   {
    "what": "stopped early a day ago",
@@ -236,7 +236,7 @@
    "group": "finished",
    "tone": "grey",
    "kind": "stopped",
-   "text": "Stopped early · Yesterday 14:00"
+   "text": "Stopped early · Yesterday 2:00 PM"
   },
   {
    "what": "the spawn failed",
@@ -268,7 +268,7 @@
    "group": "finished",
    "tone": "red",
    "kind": "failed",
-   "text": "Failed: Model not found · Today 14:51"
+   "text": "Failed: Model not found · 2:51 PM"
   },
   {
    "what": "failed, seen",
@@ -301,7 +301,7 @@
    "group": "finished",
    "tone": "red",
    "kind": "failed",
-   "text": "Failed: Model not found · Today 14:51"
+   "text": "Failed: Model not found · 2:51 PM"
   },
   {
    "what": "no step for 42 minutes",
@@ -610,7 +610,7 @@
    "group": "finished",
    "tone": "grey",
    "kind": "done",
-   "text": "Done · Today 14:05"
+   "text": "Done · 2:05 PM"
   },
   {
    "what": "done, not installed",
@@ -648,7 +648,7 @@
    "group": "finished",
    "tone": "orange",
    "kind": "to-install",
-   "text": "Done, not on your iPad yet · Today 14:05"
+   "text": "Done, not on your iPad yet · 2:05 PM"
   },
   {
    "what": "done and installed",
@@ -686,7 +686,7 @@
    "group": "finished",
    "tone": "green",
    "kind": "installed",
-   "text": "Done and installed (iPad + iPhone) · Today 14:20"
+   "text": "Done and installed (iPad + iPhone) · 2:20 PM"
   },
   {
    "what": "installed, no words",
@@ -724,7 +724,7 @@
    "group": "finished",
    "tone": "green",
    "kind": "installed",
-   "text": "Done and installed · Yesterday 13:00"
+   "text": "Done and installed · Yesterday 1:00 PM"
   },
   {
    "what": "stopped on purpose",
@@ -752,7 +752,7 @@
    "group": "finished",
    "tone": "grey",
    "kind": "stopped",
-   "text": "Stopped · Yesterday 22:10"
+   "text": "Stopped · Yesterday 10:10 PM"
   },
   {
    "what": "its session ended",
@@ -785,7 +785,7 @@
    "group": "finished",
    "tone": "grey",
    "kind": "stopped",
-   "text": "Stopped · Yesterday 23:00"
+   "text": "Stopped · Yesterday 11:00 PM"
   },
   {
    "what": "a batch job counts (#1786)",
@@ -915,7 +915,7 @@
    "group": "finished",
    "tone": "red",
    "kind": "failed",
-   "text": "Failed: exit code 3 · Today 14:30"
+   "text": "Failed: exit code 3 · 2:30 PM"
   },
   {
    "what": "stuck: silent 40 min, under Needs a look (to-do #176, #405)",
@@ -1001,7 +1001,7 @@
    "group": "look",
    "tone": "orange",
    "kind": "stalled",
-   "text": "stalled: waiting-permission since 14:45 · Bash: git commit (its card went unanswered)"
+   "text": "stalled: waiting-permission since 2:45 PM · Bash: git commit (its card went unanswered)"
   }
  ],
  "bare": [

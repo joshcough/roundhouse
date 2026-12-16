@@ -89,9 +89,19 @@ test("sim-silent run: silences while the command runs, passes its exit status on
   assert.equal(m.run("check").status, 0);
 });
 
+// The command waits on what the watch does, never on a fixed sleep (to-do #933: a busy Mac ran the watch's first pass
+// late, so a write at 4 s still fell in the boot window and the run passed). It writes 60 only once the watch has
+// silenced A and begun a later pass (so seen/A is stamped) and SIM_SILENT_BOOT (1 s) has passed on the whole-second
+// clock, then waits until the watch has set 0 again. Each wait gives up after 60 s, and the run then fails.
 test("sim-silent run: a volume that comes back during the run is set to 0 again and fails the run with 70", {skip}, () => {
   const m = mac();
-  const r = m.run("run", "--", "bash", "-c", `sleep 4; printf '%s' '${plist(60).replace(/\n/g, "")}' > '${m.settings(A)}'; sleep 3`);
+  const wait = (cond, what) => `n=0; until ${cond}; do n=$((n + 1)); [ $n -lt 600 ] || { echo "gave up waiting for ${what}" >&2; exit 9; }; sleep 0.1; done`;
+  const r = m.run("run", "--", "bash", "-c", [
+    wait(`awk '/notifyutil -s/ {s = 1} s && /simctl list/ {f = 1} END {exit !f}' '${join(m.dir, "calls")}'`, "the watch's next pass"),
+    `t0=$(date +%s)`, wait(`[ "$(date +%s)" -gt $((t0 + 1)) ]`, "the boot window"),
+    `printf '%s' '${plist(60).replace(/\n/g, "")}' > '${m.settings(A)}'`,
+    wait(`[ "$(/usr/bin/plutil -extract sim_volume raw -o - '${m.settings(A)}' 2>/dev/null)" = 0 ]`, "volume 0 again"),
+  ].join("\n"));
   assert.equal(r.status, 70, r.stderr);
   assert.match(r.stderr, /volume came back \(60\)/);
   assert.match(r.stderr, /NOT SILENT/);

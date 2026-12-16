@@ -285,23 +285,25 @@ public struct AgentRun: Codable, Equatable, Identifiable, Sendable {
         return max(0, (end - startedAt) / 1000)
     }
 
-    /// "14:05": a stalled row's since (the {stall} token).
+    /// "2:05 PM": a stalled row's since (the {stall} token); the board's Utils.Time.clock (to-do #932).
     public static func clockText(_ ms: Double, calendar: Calendar = .current) -> String {
         let c = calendar.dateComponents([.hour, .minute], from: Date(timeIntervalSince1970: ms / 1000))
-        return String(format: "%02d:%02d", c.hour ?? 0, c.minute ?? 0)
+        let h = c.hour ?? 0, m = c.minute ?? 0
+        return "\(h % 12 == 0 ? 12 : h % 12):\(String(format: "%02d", m)) \(h < 12 ? "AM" : "PM")"
     }
 
-    /// The Finished tab's time: "Today 14:05", "Yesterday 09:30", "Dec 1, 22:10", "Dec 1 2025, 22:10" (another year).
+    /// The Work panel's one way to say a time, the board's AgentsHelpers.clockAt (to-do #925, #932): "9:22 AM" today,
+    /// "Yesterday 9:22 PM", "Dec 3 9:22 PM", "Dec 3 2025 9:22 PM" (another year).
     public static func finishedText(_ ms: Double, now: Date = Date(), calendar: Calendar = .current) -> String {
         let d = Date(timeIntervalSince1970: ms / 1000)
-        let c = calendar.dateComponents([.year, .month, .day, .hour, .minute], from: d)
-        let hm = String(format: "%02d:%02d", c.hour ?? 0, c.minute ?? 0)
-        if calendar.isDate(d, inSameDayAs: now) { return "Today \(hm)" }
+        let hm = clockText(ms, calendar: calendar)
+        if calendar.isDate(d, inSameDayAs: now) { return hm }
         if let y = calendar.date(byAdding: .day, value: -1, to: now), calendar.isDate(d, inSameDayAs: y) { return "Yesterday \(hm)" }
+        let c = calendar.dateComponents([.year, .month, .day], from: d)
         let months = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"]
         let day = "\(months[max(0, min(11, (c.month ?? 1) - 1))]) \(c.day ?? 1)"
         let year = c.year == calendar.component(.year, from: now) ? "" : " \(c.year ?? 0)"
-        return "\(day)\(year), \(hm)"
+        return "\(day)\(year) \(hm)"
     }
 
     /// "42s", "4m 05s", "1h 02m".
@@ -462,10 +464,25 @@ public final class AgentsStore {
     public var runningCount: Int { workingAgents.count }
     /// The Now tab: every row not under Finished, the newest start first.
     public var liveAgents: [AgentRun] { agents.filter { !$0.finished } }
-    /// Now's three groups (#1702): needs a look, working, not started or paused.
+    /// A just-finished agent's words on Now, the Finished row's own word: "stopped 10:12 AM", "failed 10:12 AM", "done 10:12 AM" (the board's
+    /// AgentsHelpers.endedText).
+    public static func endedText(_ a: AgentRun, now: Date = Date(), calendar: Calendar = .current) -> String {
+        let word = a.shown.kind == "stopped" ? "stopped" : a.shown.kind == "failed" ? "failed" : "done"
+        return "\(word) \(AgentRun.finishedText(a.finishTime, now: now, calendar: calendar))"
+    }
+    /// Now's groups (#1702): needs a look, working, paused, not started. To-do #932: a paused agent has its own group (the
+    /// bridge serves it in "idle"; it sat under Not started saying "started 9:49 AM"), as the board's AgentsHelpers.groupOf.
     public var lookAgents: [AgentRun] { agents.filter { $0.shown.group == "look" } }
     public var workingAgents: [AgentRun] { agents.filter { $0.shown.group == "working" } }
-    public var idleAgents: [AgentRun] { agents.filter { $0.shown.group == "idle" } }
+    public var pausedAgents: [AgentRun] { agents.filter { $0.shown.group == "idle" && $0.shown.kind == "paused" } }
+    public var idleAgents: [AgentRun] { agents.filter { $0.shown.group == "idle" && $0.shown.kind != "paused" } }
+    /// To-do #932: the agents that finished in the last 10 minutes (newest first; the panel draws 3 and says how many
+    /// more), so Now can say where an agent that just left it went (the board's AgentsHelpers.justFinished).
+    public func justFinished(now: Date = Date()) -> [AgentRun] {
+        let t = now.timeIntervalSince1970 * 1000
+        return finishedAgents.filter { $0.isAgent && $0.finishTime > 0 && t - $0.finishTime <= 600_000 }
+            .sorted { $0.finishTime > $1.finishTime }
+    }
     public var lookCount: Int { lookAgents.count }
     /// The Finished tab: work not on his device yet first, then the newest finish.
     public var finishedAgents: [AgentRun] { agents.filter(\.finished) }

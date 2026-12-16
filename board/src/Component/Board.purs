@@ -38,7 +38,8 @@ import Component.WatcherCard as WatcherCard
 import Component.WatchersHelpers (watchersDue)
 import Bridge.Types.Addon (AddonsPage, decodeAddonsPage)
 import Component.AddonsHelpers (addonsDue)
-import Component.JiraHelpers (JiraState, applyPage, availableLanes, jiraAvailable, jiraDue, jiraPath, jiraTab, noJira)
+import Component.PlanGraph (storyGraph)
+import Component.JiraHelpers (JiraState, applyPage, availableLanes, jiraAvailable, jiraDue, jiraPath, noJira)
 import Component.JiraPanel as JiraPanel
 import Bridge.Types.Story (decodeStoriesPage)
 import Component.PlanHelpers (PlanFilter, PlanState, applyStories, storyRepoCheck, noPlan, noPlanFilter, planDue, planPath, storyTags)
@@ -113,7 +114,7 @@ import Halogen.HTML.Properties as HP
 import Halogen.Query.Event as HQE
 import Routing.Hash (getHash, setHash)
 import Utils.Build (buildStamp)
-import Utils.Dom (Box, boundingRect, touchKeyboard, capturePointer, copyText, focusById, scrollTopOf, inLaneMenu, onControl, pointerButton, pointerButtons, pointerX, pointerY, flashById, scrollIntoViewById, setVar)
+import Utils.Dom (Box, boundingRect, touchKeyboard, capturePointer, copyText, focusById, scrollTopOf, inLaneMenu, onControl, pointerButton, pointerButtons, pointerX, pointerY, flashById, revealTab, scrollIntoViewById, setVar)
 import Utils.Keys (KeyAction(..), keyList, keyToAction)
 import Utils.Kept as Kept
 import Utils.Prefs as Prefs
@@ -298,7 +299,8 @@ type State =
   , restoreFromBottom :: Maybe Number -- #132: the chat's place before his Reload, put back on the first thread load
   , jira :: JiraState -- docs/plans/2026-12-10-jira.md: GET /v1/jira (the lane is offered only when configured)
   , jiraPick :: Maybe String -- the Jira lane's list chip (Nothing: All), saved as board.jiraList
-  , jiraPending :: Boolean -- #/jira asked for before the bridge said it has Jira: selected once it does
+  , jiraOpen :: Maybe String -- story #177: the issue whose page the Jira lane shows
+  , jiraDoneOpen :: Boolean
   , plan :: PlanState -- story #149: GET /v1/stories, the Plan lane
   , planOpen :: Maybe String -- the story whose page is open in the Plan lane (Nothing: the list)
   , planTrail :: Array String -- the stories a jump came from (Back returns to the last one)
@@ -476,7 +478,8 @@ initialState i =
   , noticesOpen: false
   , jira: noJira
   , jiraPick: Nothing
-  , jiraPending: false
+  , jiraOpen: Nothing
+  , jiraDoneOpen: false
   , plan: noPlan
   , planOpen: Nothing
   , planTrail: []
@@ -620,7 +623,7 @@ laneBar s =
         Just l | on && shown > 1 && shown <= s.cap -> HideLane l
         _ -> SelectPane p
     in
-      HH.button [ cls [ "tab", clsIf on "on", clsIf (p == s.tab) "sel", "tab-" <> paneSlug p ], HP.type_ HP.ButtonButton, HE.onClick \_ -> tap, testId ("board.tab." <> paneSlug p), HP.attr (HH.AttrName "aria-pressed") (if on then "true" else "false") ]
+      HH.button [ cls [ "tab", clsIf on "on", clsIf (p == s.tab) "sel", "tab-" <> paneSlug p ], HP.id ("lanetab-" <> paneSlug p), HP.type_ HP.ButtonButton, HE.onClick \_ -> tap, testId ("board.tab." <> paneSlug p), HP.attr (HH.AttrName "aria-pressed") (if on then "true" else "false") ]
         ([ HH.text (paneTitle s p) ] <> if p == Chat && not on && n > 0 then [ HH.span [ cls [ "badge" ], testId "board.tab.chat.count" ] [ HH.text (show n) ] ] else [])
 
 skippedLine :: forall w i. State -> HH.HTML w i
@@ -791,8 +794,8 @@ panesView s =
     Todos -> TodosPanel.render (todosProps s)
     Changes | graphOn LMrs s.layout -> GraphPanel.render (graphProps s LMrs (laneRoom s LMrs))
     Changes -> ChangesPanel.render (changesProps s)
-    Jira -> JiraPanel.render { jira: s.jira, pick: s.jiraPick, filter: if s.tab == Jira then s.filter else "", now: s.now }
-    Plan -> PlanPanel.render { plan: s.plan, open: s.planOpen, back: last s.planTrail, filter: s.planFilter { text = if s.tab == Plan then s.filter else "" }, doneOpen: s.planDoneOpen, watcher: find (\w -> w.id == "stories") s.watchers, now: s.now }
+    Jira -> JiraPanel.render { jira: s.jira, pick: s.jiraPick, filter: if s.tab == Jira then s.filter else "", now: s.now, open: s.jiraOpen, doneOpen: s.jiraDoneOpen }
+    Plan -> PlanPanel.render { plan: s.plan, open: s.planOpen, back: last s.planTrail, filter: s.planFilter { text = if s.tab == Plan then s.filter else "" }, doneOpen: s.planDoneOpen, watcher: find (\w -> w.id == "stories") s.watchers, now: s.now, changes: map (\c -> { id: c.id, ref: c.ref, title: c.title, url: c.url }) s.changes, graph: if graphOn LPlan s.layout then Just (graphProps s LPlan (laneRoom s LPlan)) else Nothing }
     Chat -> ChatPanel.render { refs: refsOf s, rows: s.rows, more: s.threadMore, now: s.now, tz: s.tz, draft: s.draft, shots: s.shots, shotNote: _.text <$> s.shotNote, dropping: s.dropping, sending: s.sending || isJust s.sendWaiting, sendError: s.sendError, newPill: s.newPill, loaded: s.threadLoaded, cards: openCards s, holds: openHolds s, decide: maybe' false (_.macConfirm <$> s.status), app: s.native, speak: s.native && s.speak, attachMenu: s.native && s.attachMenu, listening: s.listening || isJust s.micPending, refining: s.refining, dictNote: s.dictNote, picks: s.picks, answering: s.answering, cardError: s.cardError, images: s.images, zoomed: s.zoomed, about: replyingChip s, reactOpen: s.reactOpen, reacting: s.reacting }
 
   maybe' :: forall a. a -> Maybe a -> a
@@ -843,7 +846,7 @@ dockModeFor :: Maybe Boolean -> Number -> Boolean
 dockModeFor prev w = if prev == Just true then w >= 680.0 else w >= 700.0
 
 viewIn :: State -> ViewIn
-viewIn s = { layout: if jiraAvailable s.jira then s.layout else s.layout { order = filter (_ /= LJira) s.layout.order }, cap: s.cap, width: s.width }
+viewIn s = { layout: s.layout, cap: s.cap, width: s.width }
 
 -- | A grip's drag in what is drawn: only the widths change (the layout drawn may leave out a saved Jira lane).
 dragWidths :: State -> Lane -> Number -> Layout -> Layout
@@ -852,7 +855,13 @@ dragWidths s l to layout = layout { widths = (gripDrag (viewIn s) l to).widths }
 -- | #2026: a lane's graph: the to-do graph (GET /v1/todos/graph) or the MR graph (built from the changes and to-dos).
 graphProps :: State -> Lane -> Number -> GraphPanel.Props
 graphProps s l room =
-  if l == LMrs then
+  if l == LPlan then
+    -- story #177 AC3: the stories the list shows, an arrow from blocker to blocked; a box opens the story
+    let
+      sg = storyGraph (s.planFilter { text = if s.tab == Plan then s.filter else "" }) (maybe [] _.stories s.plan.page)
+    in
+      { graph: if s.plan.loaded then Just sg.graph else Nothing, missing: false, room, flash: s.flash, ids: "ai.plan.graph", lone: "No blockers", none: "No open stories to draw.", wide: Just (GraphWide (Just l)), dim: sg.dim, group: false, mr: false, dashed: [], bar: const Nothing, note: Nothing }
+  else if l == LMrs then
     { graph: if s.changesLoaded then Just (mrGraph (visible (changesProps s).filter s.changes) s.todos) else Nothing, missing: false, room, flash: s.flash, ids: "ai.changes.graph", lone: "Other MRs", none: "No merge requests tracked.", wide: Just (GraphWide (Just l)), dim: [], group: false, mr: true, dashed: map mentionKey (mentions s.changes s.todos), bar: graphBar s, note: hiddenText s.changesHidden }
   else
     -- #2032: the lane's tab filters it; the rows kept only for a link are dimmed; lone rows group by kind
@@ -894,7 +903,7 @@ graphSheet s l =
         ]
     ]
   where
-  name = if l == LMrs then "MR graph" else "To-do graph"
+  name = if l == LMrs then "MR graph" else if l == LPlan then "Story graph" else "To-do graph"
 
 -- | Chat is his choice (shown) vs. there and visible now (on screen): the thread's "seen" and the pictures want on
 -- | screen; the header button's state wants shown; the unread badge shows while it is not on screen.
@@ -1341,6 +1350,14 @@ handleAction = case _ of
         r <- watcherPost "stories" false (fromObject (O.fromFoldable [ Tuple "repos" (fromArray (map fromString (nub (have <> [ repo ])))) ]))
         H.modify_ _ { storyRepoError = either (Just <<< errorText) (const Nothing) r, storyRepoDraft = if isRight r then "" else s.storyRepoDraft }
         handleAction WatchersLoad
+  JiraOpen x -> do
+    H.modify_ _ { jiraOpen = x }
+    liftEffect (scrollTopOf "jira")
+    when (isJust x) (liftEffect (focusById "jira-back"))
+  JiraDone b -> H.modify_ _ { jiraDoneOpen = b }
+  JiraSettings -> do
+    handleAction (SettingsShow SettingsTab.Watchers)
+    handleAction (WatcherPick (Just "issues"))
   JiraPick x -> do
     H.modify_ _ { jiraPick = x }
     liftEffect (maybe (Prefs.remove "jiraList") (Prefs.set "jiraList") x)
@@ -1867,7 +1884,7 @@ key = case _ of
     s <- H.get
     let
       fromCursor = s.cursor >>= \c -> if isJust (stripPrefix (Pattern "change:") c) then Just LMrs else if isJust (stripPrefix (Pattern "todo:") c) then Just LTodos else Nothing
-      l = fromMaybe (if s.tab == Changes then LMrs else LTodos) fromCursor
+      l = fromMaybe (if s.tab == Changes then LMrs else if s.tab == Plan then LPlan else LTodos) fromCursor
     selectPane (lanePane l)
     laneGraph l (not (graphOn l s.layout))
   Compose -> do
@@ -2269,13 +2286,12 @@ readHash = do
     setLayout true (setGraph LTodos true <<< showLane LTodos)
     H.modify_ _ { graphLast = Nothing, lastRound = 0.0 }
   -- a route (or the start) to a lane he has hidden lands on the first lane on screen, and the hash says so (#2021)
-  -- #/jira before the bridge has said it has Jira: pending (jiraSettled selects it); the tab stays
-  let jiraWait = asked == Just Jira && not (jiraAvailable s.jira)
-  when jiraWait (H.modify_ _ { jiraPending = true })
-  let p = tabAfterHide (viewIn s) (if jiraWait then s.tab else fromMaybe s.tab asked)
-  when (isJust asked && not jiraWait && (asked /= Just p || (_.graph <$> route) == Just true)) (liftEffect (setHash ("/" <> paneSlug p)))
+  -- story #177: the Jira lane is always there (a sample until Jira is connected), so #/jira never waits
+  let p = tabAfterHide (viewIn s) (fromMaybe s.tab asked)
+  when (isJust asked && (asked /= Just p || (_.graph <$> route) == Just true)) (liftEffect (setHash ("/" <> paneSlug p)))
   when (p /= s.tab) do
     H.modify_ _ { tab = p, cursor = Nothing }
+  liftEffect (revealTab ("lanetab-" <> paneSlug p)) -- story #177: the selected tab in sight in a lane bar that scrolls
   -- a route to a lane that is not drawn (a phone shows one; the app's push and Siri go by the hash): brought on screen
   -- as its chip does; a lane he hid stays hidden (above)
   s1 <- H.get
@@ -2294,29 +2310,17 @@ planShown = do
 selectPane :: forall o m. MonadAff m => MonadBridge m => Pane -> H.HalogenM State Action () o m Unit
 selectPane p = do
   s <- H.get
-  -- Jira before the bridge has said it has it: waits (jiraSettled selects it then); the tab stays where it is
-  if p == Jira && not (jiraAvailable s.jira) then H.modify_ _ { jiraPending = true }
-  else do
-    H.modify_ _ { tab = p, cursor = if s.tab == p then s.cursor else Nothing }
-    liftEffect (setHash ("/" <> paneSlug p))
-    case paneLane p of
-      Just l -> setLayout true (showLane l)
-      Nothing -> laidOut s
+  H.modify_ _ { tab = p, cursor = if s.tab == p then s.cursor else Nothing }
+  liftEffect (setHash ("/" <> paneSlug p))
+  liftEffect (revealTab ("lanetab-" <> paneSlug p)) -- story #177: a narrow lane bar scrolls; the selected tab stays in sight
+  case paneLane p of
+    Just l -> setLayout true (showLane l)
+    Nothing -> laidOut s
 
--- | After a Jira answer (s0: the state before it): a pending #/jira is selected once the bridge has Jira; the tab on
--- | Jira when the bridge has none goes to the first lane on screen, the hash with it (a pending one the answer ended
--- | too); and when the lane came or went, the widths are set anew.
+-- | After a Jira answer. Story #177: the Jira lane is always offered (a sample until Jira is connected), so an answer
+-- | never moves the tab; nothing to do.
 jiraSettled :: forall o m. MonadAff m => MonadBridge m => State -> H.HalogenM State Action () o m Unit
-jiraSettled s0 = do
-  s <- H.get
-  let now = jiraAvailable s.jira
-  let t = jiraTab { available: now, loaded: s.jira.loaded, pending: s.jiraPending, tab: s.tab, first: fromMaybe Agents (head (viewOf s).panes) }
-  H.modify_ _ { jiraPending = t.pending }
-  if t.select then selectPane Jira
-  else do
-    when (t.tab /= s.tab) (H.modify_ _ { tab = t.tab, cursor = Nothing })
-    when (t.tab /= s.tab || (s.jiraPending && not t.pending && not now)) (liftEffect (setHash ("/" <> paneSlug t.tab)))
-    when (jiraAvailable s0.jira /= now) (laidOut s0)
+jiraSettled _ = pure unit
 
 -- | #2026: a lane's List | Graph switch (and `g`), saved in board.lanes. The to-do graph is fetched when it comes on.
 laneGraph :: forall o m. MonadAff m => MonadBridge m => Lane -> Boolean -> H.HalogenM State Action () o m Unit
@@ -2497,7 +2501,17 @@ rowLinkStep = do
 -- | A box in a graph or a link: its row, flashed. #2026: a lane in graph mode goes back to its list to show it (`g` or
 -- | its Graph switch brings the graph back).
 jump :: forall o m. MonadAff m => MonadBridge m => String -> H.HalogenM State Action () o m Unit
-jump t = do
+jump t = case stripPrefix (Pattern "story:") t of
+  -- story #177 AC3: a story box opens the story's page in the Plan lane (the graph and its filter stay for Back)
+  Just ref -> do
+    H.modify_ _ { graphWide = Nothing }
+    s <- H.get
+    when (s.tab /= Plan) (selectPane Plan)
+    handleAction (PlanOpen (Just ref))
+  Nothing -> jumpRow t
+
+jumpRow :: forall o m. MonadAff m => MonadBridge m => String -> H.HalogenM State Action () o m Unit
+jumpRow t = do
   s0 <- H.get
   let laneOf = if isJust (stripPrefix (Pattern "todo:") t) then Just LTodos else if isJust (stripPrefix (Pattern "change:") t) then Just LMrs else Nothing
   for_ laneOf \l -> when (graphOn l s0.layout || isJust s0.graphWide) do

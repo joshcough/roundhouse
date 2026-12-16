@@ -19,6 +19,7 @@
 // (by "bridge"); a beat under their id is refused.
 import fs from "node:fs";
 import path from "node:path";
+import {readLimit, noteLimit, holdUntil, isRateLimited, limitText, WATCHER_WAIT_PREFIX} from "../tools/github-limit.mjs";
 
 export const WATCHERS_MAX = 20, WATCHER_LABEL_MAX = 60, WATCHER_ERROR_MAX = 200;
 export const WATCHER_EVERY_MIN_S = 10, WATCHER_EVERY_MAX_S = 7 * 24 * 3600, WATCHER_EVERY_DEFAULT_S = 300;
@@ -49,7 +50,8 @@ export function watchersLoad(file) {
     const x = {label: line(e.label, WATCHER_LABEL_MAX), ...(num(e.at) || !by ? {at: +e.at} : {}), everySec: everyOf(e.everySec), ...(e.error ? {error: line(e.error, WATCHER_ERROR_MAX)} : {}), ...(num(e.okAt) ? {okAt: +e.okAt} : {})};
     if (by) {
       x.by = "bridge";
-      for (const k of ["nextAt", "startedAt", "pid", "fails", "failTodo", "interruptedAt"]) if (num(e[k])) x[k] = Math.floor(+e[k]);
+      for (const k of ["nextAt", "startedAt", "pid", "fails", "failTodo", "interruptedAt", "waitUntil"]) if (num(e[k])) x[k] = Math.floor(+e[k]);
+      if (x.waitUntil && typeof e.wait === "string" && e.wait) x.wait = line(e.wait, WATCHER_NOTE_MAX); else delete x.waitUntil;
       if (Number.isInteger(e.exit)) x.exit = e.exit;
       if (typeof e.note === "string" && e.note) x.note = line(e.note, WATCHER_NOTE_MAX);
       if (isObj(e.rows)) { const r = Object.entries(e.rows).filter(([k, v]) => ROW_KEY.test(k) && Number.isInteger(v) && v > 0).slice(0, WATCHER_ROWS_MAX); if (r.length) x.rows = Object.fromEntries(r); }
@@ -129,12 +131,13 @@ export const watcherBeatText = w => "watcher " + (w && w.id) + ": " + (w && w.er
 // named, relay when the phone relay is on); a watcher with neither is off until turned on. `config`: it gets its settings as
 // WATCHER_CONFIG like a row watcher, but reports through the bridge CLI itself (Changes: --change-sync-file).
 export const WATCHER_TABLE = [
-  {id: "ci", label: "CI failures", script: "ci-watch.mjs", everySec: 300, timeoutSec: 600, legacy: "ci-watch", hosts: ["github"]},
-  {id: "issues", label: "Issues and plans", script: "todo-sources-poll.mjs", everySec: 300, timeoutSec: 600, legacy: "todo-sources"},
-  {id: "changes", label: "Changes", script: "watch-changes.mjs", everySec: 300, timeoutSec: 600, config: true},
+  // github(c): the pass talks to GitHub with these settings (docs/github-budget.md): it waits while GitHub limits us
+  {id: "ci", label: "CI failures", script: "ci-watch.mjs", everySec: 300, timeoutSec: 600, legacy: "ci-watch", github: () => true, hosts: ["github"]},
+  {id: "issues", label: "Issues and plans", script: "todo-sources-poll.mjs", everySec: 300, timeoutSec: 600, legacy: "todo-sources", github: c => Array.isArray(c.github) && c.github.length > 0},
+  {id: "changes", label: "Changes", script: "watch-changes.mjs", everySec: 300, timeoutSec: 600, config: true, github: c => c.forge !== "gitlab"},
   // Stories (docs/stories.md): the ranked list of stories for GET /v1/stories, and the questions asked in their comments
-  {id: "stories", label: "Stories", script: "stories-poll.mjs", everySec: 300, timeoutSec: 600, hosts: ["github"]},
-  {id: "minutes", label: "Actions minutes", script: "watch-minutes.mjs", everySec: 3600, timeoutSec: 300, rows: true, defaultOn: "configured", hosts: ["github"]},
+  {id: "stories", label: "Stories", script: "stories-poll.mjs", everySec: 300, timeoutSec: 600, github: () => true, hosts: ["github"]},
+  {id: "minutes", label: "Actions minutes", script: "watch-minutes.mjs", everySec: 3600, timeoutSec: 300, rows: true, defaultOn: "configured", github: () => true, hosts: ["github"]},
   {id: "relay", label: "Relay usage", script: "watch-relay.mjs", everySec: 900, timeoutSec: 120, rows: true, defaultOn: "configured"},
   {id: "disk", label: "Disk space", script: "watch-disk.mjs", everySec: 900, timeoutSec: 300, rows: true, defaultOn: true},
   {id: "worktrees", label: "Worktree cleanup", script: "watch-worktrees.mjs", everySec: 3600, timeoutSec: 900, rows: true, defaultOn: true},
@@ -559,8 +562,9 @@ export function watchersViewAll(box, cfg, now, {running = null} = {}) {
   const run = WATCHER_TABLE.filter(t => !(cfg[t.id] && cfg[t.id].offHost)).map(t => {
     const c = cfg[t.id] || {on: false, everySec: t.everySec}, e = (box && box.watchers && box.watchers[t.id]) || {};
     const at = e.at || 0, nextAt = e.nextAt || (at ? at + c.everySec * 1000 : now);
-    const state = !c.on ? "off" : running === t.id ? "running" : e.error ? "error" : !at ? "new" : now - nextAt > LATE_INTERVALS * c.everySec * 1000 ? "late" : "ok";
-    return {id: t.id, label: t.label, ...(at ? {at} : {}), everySec: c.everySec, nextAt, state, ...(e.error ? {error: e.error} : {}), ...(e.okAt ? {okAt: e.okAt} : {}), by: "bridge", on: !!c.on, ...(e.fails ? {fails: e.fails} : {}), ...(e.note && c.on ? {note: e.note} : {}), ...(e.rows && c.on ? {open: Object.keys(e.rows).length} : {})};
+    const waiting = !!(e.waitUntil && e.waitUntil > now && e.wait);
+    const state = !c.on ? "off" : running === t.id ? "running" : e.error ? "error" : waiting ? "limited" : !at ? "new" : now - nextAt > LATE_INTERVALS * c.everySec * 1000 ? "late" : "ok";
+    return {id: t.id, label: t.label, ...(at ? {at} : {}), everySec: c.everySec, nextAt, state, ...(e.error ? {error: e.error} : {}), ...(waiting && c.on ? {wait: e.wait, waitUntil: e.waitUntil} : {}), ...(e.okAt ? {okAt: e.okAt} : {}), by: "bridge", on: !!c.on, ...(e.fails ? {fails: e.fails} : {}), ...(e.note && c.on ? {note: e.note} : {}), ...(e.rows && c.on ? {open: Object.keys(e.rows).length} : {})};
   });
   return {watchers: [...run, ...beats.filter(w => !hidden.has(w.id))]};
 }
@@ -649,8 +653,14 @@ export function watcherScheduler(deps) {
     return t.id === "issues" || t.id === "stories" ? [script, "--once", "--watchers", path.join(configDir, WATCHERS_CONFIG_FILE)] : [script, "--once"];
   }
 
+  // A GitHub watcher while GitHub limits us (tools/github-limit.mjs: <state>/github-limit.json): no pass is started; it
+  // waits until the limit ends and says so once, as a wait (no failure, no backoff, no failing row).
+  const limitOf = (t, cfg, at) => t.github && cfg[t.id] && t.github(cfg[t.id]) ? readLimit(configDir, at) : null;
+
   function runOne(t, cfg, box, at) {
     const e = entryOf(box, t);
+    const lim = limitOf(t, cfg, at);
+    if (lim) { finish(t, {exit: 0, error: "", wait: {until: lim.until, note: limitText(lim.until)}, skipped: true}); return null; }
     let child;
     try {
       const own = t.rows || t.config ? (() => { const {auto, watchKept, ...c} = cfg[t.id]; return {WATCHER_CONFIG: JSON.stringify(t.id === "minutes" ? {...c, owners: minutesOwners(cfg)} : c), ...envFor(t.id)}; })() : {}; // eslint-disable-line no-unused-vars
@@ -679,16 +689,35 @@ export function watcherScheduler(deps) {
     running = null;
     const lastLine = s => String(s).split("\n").map(l => l.trim()).filter(Boolean).pop() || "";
     let error = me.timedOut ? `took longer than ${Math.round((t.timeoutSec || 600) / 60)} min; stopped` : code === 0 ? "" : why || lastLine(me.err).replace(/^[a-z-]+: /, "") || "exit " + code;
-    const result = !error && t.rows ? watcherResultParse(me.out) : null;
-    if (!error && t.rows && !result) error = "the pass ended without its result line";
+    let result = !error && t.rows ? watcherResultParse(me.out) : null;
+    if (!error && t.rows && !result && !watcherWaitParse(me.out)) error = "the pass ended without its result line";
     const sum = watcherSummaryParse(me.out);
-    finish(t, {again: !!me.again, exit: code, error, startedAt: me.startedAt, result, summary: {checked: sum.checked || me.said.checked, found: sum.found || me.said.found, actions: [...me.acts, ...(sum.actions || [])]}});
+    // GitHub limited the pass: its WATCHER-WAIT line, or (an older script, a forge CLI's own words) a rate-limit error,
+    // which waits for the time on file, else 15 minutes (the bridge never runs gh itself here: it would block)
+    let wait = watcherWaitParse(me.out);
+    if (!wait && error && t.github && isRateLimited(error)) {
+      const at = now(), cur = readLimit(configDir, at), until = cur ? cur.until : noteLimit(configDir, error, {limits: null, now: at}).until;
+      wait = {until, note: limitText(until)};
+    }
+    if (wait) { error = ""; if (t.rows) result = null; }
+    finish(t, {again: !!me.again, exit: code, error, wait, startedAt: me.startedAt, result, summary: {checked: sum.checked || me.said.checked, found: sum.found || me.said.found, actions: [...me.acts, ...(sum.actions || [])]}});
   }
 
-  function finish(t, {exit, error, startedAt, result = null, summary = {}, again = false}) {
+  function finish(t, {exit, error, startedAt, result = null, summary = {}, again = false, wait = null, skipped = false}) {
     const box = load(), e = entryOf(box, t), cfg = cfgLoad(), at = now();
     const acts = [...(summary.actions || [])];
     const every = (cfg[t.id] && cfg[t.id].everySec) || t.everySec;
+    if (wait) { // GitHub limits us: the last good pass's at, okAt, rows and note stay; said once, not every pass
+      const was = e.waitUntil && e.waitUntil > at;
+      delete e.pid; delete e.startedAt; delete e.interruptedAt; delete e.error;
+      e.waitUntil = wait.until; e.wait = wait.note; e.everySec = every;
+      e.nextAt = Math.max(wait.until + 30000, at + WATCHER_EVERY_MIN_S * 1000);
+      save(box);
+      if (t.github) holdUntil(configDir, wait.until, wait.note, at); // every GitHub watcher waits for the same end
+      if (!was) { remember(t.id, {at, startedAt, found: wait.note, actions: acts}); log(`watcher ${t.id}: ${wait.note}`); }
+      return;
+    }
+    delete e.waitUntil; delete e.wait;
     e.at = at; e.exit = exit; e.everySec = every; delete e.pid; delete e.startedAt; delete e.interruptedAt;
     if (startedAt) e.startedAt = startedAt;
     if (!error) {
@@ -796,6 +825,13 @@ export function watcherSummaryCheck(j) {
   for (const k of ["checked", "found"]) { const s = j[k] == null ? "" : line(j[k], WATCHER_SUMMARY_MAX); if (s) out[k] = s; }
   if (Array.isArray(j.actions)) { const a = j.actions.slice(0, 200).map(watcherAction).filter(Boolean); if (a.length) out.actions = a; }
   return out;
+}
+
+// A pass's wait (tools/github-limit.mjs waitLine): the last WATCHER-WAIT line → {until, note}; none or a bad one → null.
+export function watcherWaitParse(out) {
+  const l = String(out || "").split("\n").map(x => x.trim()).filter(x => x.startsWith(WATCHER_WAIT_PREFIX)).pop();
+  if (!l) return null;
+  try { const j = JSON.parse(l.slice(WATCHER_WAIT_PREFIX.length)); const until = Math.floor(+j.until); return until > 0 ? {until, note: line(j.note || limitText(until), WATCHER_NOTE_MAX)} : null; } catch { return null; }
 }
 
 // A pass's summary: the last WATCHER-SUMMARY line in its stdout; none or one that does not parse → {}.

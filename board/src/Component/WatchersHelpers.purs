@@ -1,6 +1,7 @@
 -- | The Work view's Watchers line (to-do #480, docs/plans/2026-12-15-watchers.md): one compact line naming each job that
 -- | runs on a schedule (the bridge's own watchers and the jobs outside it), when its last pass ended, when the next is
--- | due, and whether it is ok, late (missed two runs), failing, running, new (on, not run yet) or off. The state is the
+-- | due, and whether it is ok, late (missed two runs), failing, waiting for GitHub's rate limit (limited), running, new
+-- | (on, not run yet) or off. The state is the
 -- | bridge's (GET /v1/watchers); only the time words are made here.
 module Component.WatchersHelpers
   ( WatcherBit
@@ -31,6 +32,7 @@ watcherBit now w = case w.state of
   "ok" -> { tone: "ok", text: w.label <> " · ran " <> ran <> " · next " <> next, title: w.label <> ": ok. Last run " <> ran <> "; next " <> next <> "." <> maybe "" (\n -> " " <> n <> ".") w.note }
   "late" -> { tone: "late", text: w.label <> " · late: ran " <> ran, title: w.label <> ": late (missed two runs). Last run " <> ran <> "; it was due " <> due <> "." }
   "error" -> { tone: "error", text: w.label <> " · failing: " <> take 80 err, title: w.label <> ": the last run failed (" <> ran <> "): " <> err }
+  "limited" -> { tone: "late", text: w.label <> " · paused: " <> waitText, title: w.label <> ": paused. " <> waitText <> ". Last run " <> ran <> "; runs again when the limit ends." }
   "running" -> { tone: "running", text: w.label <> " · running now", title: w.label <> ": a pass is running now. Last run " <> ran <> "." }
   "new" -> { tone: "new", text: w.label <> " · first run " <> next, title: w.label <> ": on; its first run is " <> next <> "." }
   "off" -> { tone: "off", text: w.label <> " · off", title: w.label <> ": off (Settings > Watchers)." }
@@ -40,6 +42,7 @@ watcherBit now w = case w.state of
   next = if w.nextAt > now then "in " <> span (w.nextAt - now) else "due now"
   due = if w.nextAt > now then "in " <> span (w.nextAt - now) else ago (now - w.nextAt)
   err = maybe "no detail" identity w.error
+  waitText = maybe "GitHub is limiting us" identity w.wait
 
 -- | A watcher's words without its label (its Work row puts the label in the title): "ran 3m ago · next in 2m".
 watcherStatus :: Number -> Watcher -> String

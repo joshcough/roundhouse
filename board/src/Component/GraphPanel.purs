@@ -47,6 +47,7 @@ targetOf n
   | isTodo n = (\t -> "todo:" <> show t) <$> n.todo
   | n.type == "agent" = (\a -> "agent:" <> a) <$> n.agent
   | n.type == "change" = (\x -> "change:" <> x) <$> n.change
+  | n.type == "story" = Just ("story:" <> n.id) -- story #177: opens the story's page
   | otherwise = Nothing
 
 -- | In the MR graph (`mr`), how a box is drawn: "mr-change" (its ref big, an MR tag) or "mr-todo" (smaller, dotted, a
@@ -137,6 +138,7 @@ render p = case p.graph of
         Just x | isTodo x -> "ready"
         Just x | x.type == "agent" -> "agent"
         Just x | x.type == "change" -> "change"
+        Just x | x.type == "story" -> "story st-" <> fromMaybe "" x.status
         _ -> "other"
       problem = (n >>= _.problem) /= Nothing
       maybeProblem = case n >>= _.problem of
@@ -151,6 +153,8 @@ render p = case p.graph of
         Just x | isTodo x -> "#" <> maybe'' x.todo <> " · " <> kindName x.kind <> (if isBlocked x then " · waits" else if isDone x then " · done" else "")
         Just x | x.type == "agent" -> "agent · " <> fromMaybe "" x.status
         Just x | x.type == "change" -> fit 26 (fromMaybe "merge request" x.status)
+        Just x | x.type == "story" -> fromMaybe "" x.label <> " · " <> storyWord (fromMaybe "" x.status)
+        Just x | x.type == "issue" -> fromMaybe "" x.label <> " · not a story"
         Just x -> x.type
         Nothing -> ""
       lines = wrap 27 2 title
@@ -189,10 +193,10 @@ render p = case p.graph of
         ( [ SE.g
         ( [ SA.classes (map HH.ClassName [ "node", kind, clsIf mrTodo "mr-todo", clsIf mrChange "mr-change", clsIf problem "problem", clsIf (p.flash == target) "flash", clsIf (elem id p.dim) "dim", maybe "" kindClass n ])
           , testId (p.ids <> ".node." <> id)
-          , HP.tabIndex 0
-          , HP.attr (HH.AttrName "role") "button"
-          , HP.attr (HH.AttrName "aria-label") ((if mrChange then "MR " else if mrTodo then "To do: " else "") <> title <> ", " <> (if isChange then fromMaybe sub (n >>= _.status) else sub) <> maybeProblem)
           ]
+            <> (if target == Nothing then [] else [ HP.tabIndex 0, HP.attr (HH.AttrName "role") "button" ]) -- story #177: an outside issue opens nothing
+            <> [ HP.attr (HH.AttrName "aria-label") ((if mrChange then "MR " else if mrTodo then "To do: " else "") <> title <> ", " <> (if isChange then fromMaybe sub (n >>= _.status) else sub) <> maybeProblem)
+             ]
             <> case target of
               Just t -> [ HE.onClick \_ -> Jump t, HE.onKeyDown \e -> if KE.key e == "Enter" || KE.key e == " " then Jump t else Tick ]
               Nothing -> []
@@ -208,6 +212,14 @@ render p = case p.graph of
   maybe'' = case _ of
     Just t -> show t
     Nothing -> "?"
+  storyWord = case _ of
+    "ready" -> "Ready"
+    "doing" -> "Doing"
+    "blocked" -> "Blocked"
+    "done" -> "Done"
+    "dropped" -> "Dropped"
+    "not-trusted" -> "Not trusted"
+    x -> x
   kindName = case _ of
     Just "for-claude" -> "For Claude"
     Just "open" -> "Open"

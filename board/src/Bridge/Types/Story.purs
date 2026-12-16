@@ -32,8 +32,9 @@ type StoryLink = { ref :: String, open :: Boolean, title :: Maybe String }
 -- | A pull request that closes it (part: one whose text says "Part of" it). state: open, closed or merged.
 type StoryPr = { number :: Int, url :: String, state :: String, branch :: String, part :: Boolean }
 
--- | Who is on it (the bridge's join): an agent row or a to-do. id: the agent's id, or the to-do's number as text.
-type OnIt = { kind :: String, id :: String, label :: String, state :: String }
+-- | Who is on it (the bridge's join): an agent row or a to-do. id: the agent's id, or the to-do's number as text. An
+-- | agent also says where its work is (story #177): its repo folder, branch, worktree path and change (a Changes row id).
+type OnIt = { kind :: String, id :: String, label :: String, state :: String, repo :: Maybe String, branch :: Maybe String, worktree :: Maybe String, change :: Maybe String }
 
 type Story =
   { ref :: String
@@ -99,7 +100,7 @@ decodeOn j = do
   id <- field o "id" >>= \v -> case toString v of
     Just s -> Just s
     Nothing -> show <$> (toNumber v >>= Int.fromNumber)
-  pure { kind, id, label: strOr id o "label", state: strOr "" o "state" }
+  pure { kind, id, label: strOr id o "label", state: strOr "" o "state", repo: nonEmpty (str o "repo"), branch: nonEmpty (str o "branch"), worktree: nonEmpty (str o "worktree"), change: nonEmpty (str o "change") }
 
 decodeCriterion :: Json -> Maybe Criterion
 decodeCriterion j = do

@@ -193,11 +193,14 @@ export function storiesSync(box, b, now = Date.now()) {
 
 // Who is on each story: the open to-dos that carry its reference, the live agents on those to-dos (the row's worker,
 // or an agent whose brief named the to-do), and a live agent row that carries the reference itself.
-// todos: the to-do store's rows; agents: the agent store's rows. → Map key(ref) → [{kind, id, label, state}]
+// todos: the to-do store's rows; agents: the agent store's rows. → Map key(ref) → [{kind, id, label, state}], an agent
+// also with repo, branch, worktree and change when its row has them (story #177).
 export function storiesOn(todos = [], agents = []) {
   const out = new Map(), add = (ref, e) => { const k = key(ref), l = out.get(k) || []; if (!l.some(x => x.kind === e.kind && String(x.id) === String(e.id))) l.push(e); out.set(k, l); };
   const live = (agents || []).filter(a => isObj(a) && a.id != null && LIVE_AGENT.includes(a.state));
-  const agent = a => ({kind: "agent", id: String(a.id), label: line(a.label || a.id, 120), state: a.state});
+  // story #177: where the agent's work is (the row's own link fields, already checked by agents.mjs agentLinks)
+  const place = a => Object.fromEntries(["repo", "branch", "worktree", "change"].filter(k => typeof a[k] === "string" && a[k] !== "").map(k => [k, line(a[k], 300)]));
+  const agent = a => ({kind: "agent", id: String(a.id), label: line(a.label || a.id, 120), state: a.state, ...place(a)});
   for (const t of todos || []) {
     const ref = isObj(t) && !t.done ? storyRef(t.story) : null;
     if (!ref) continue;

@@ -30,6 +30,7 @@ import Test.GraphLayoutSpec as GraphLayout
 import Test.HelpersSpec as Helpers
 import Test.JiraSpec as Jira
 import Test.PlanSpec as Plan
+import Test.PlanLiveSpec as PlanLive
 import Test.TodoDetailSpec as TodoDetail
 import Test.TodoPicturesSpec as TodoPictures
 import Test.TodoStepsSpec as TodoSteps
@@ -118,6 +119,7 @@ main = runSpecAndExitProcess [ consoleReporter ] do
   Reconnect.spec
   Jira.spec
   Plan.spec
+  PlanLive.spec
   Shots.spec
   Links.spec
   Refs.spec

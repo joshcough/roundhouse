@@ -14,20 +14,24 @@ const skip = process.platform !== "darwin" || !existsSync("/usr/bin/plutil");
 const A = "AAAAAAAA-0000-0000-0000-000000000001", B = "BBBBBBBB-0000-0000-0000-000000000002";
 const plist = v => `<?xml version="1.0" encoding="UTF-8"?>\n<plist version="1.0"><dict><key>sim_volume</key><integer>${v}</integer></dict></plist>\n`;
 
-// A fake Mac: `booted` simulators at volume 60; `stuck` ones ignore the volume notification.
-function mac({booted = [A], stuck = []} = {}) {
+// A fake Mac: `booted` simulators at volume 60; `stuck` ones ignore the volume notification; `fresh` ones have no
+// settings file yet and refuse the first `notReady` spawns, as a just-created simulator still starting up does.
+function mac({booted = [A], stuck = [], fresh = [], notReady = 0} = {}) {
   const dir = mkdtempSync(join(tmpdir(), "simsilent-"));
   const devices = join(dir, "Devices"), settings = u => join(devices, u, "data/var/run/simulatoraudio/audiosettings.plist");
-  for (const u of booted) { mkdirSync(dirname(settings(u)), {recursive: true}); writeFileSync(settings(u), plist(60)); }
+  for (const u of booted) if (!fresh.includes(u)) { mkdirSync(dirname(settings(u)), {recursive: true}); writeFileSync(settings(u), plist(60)); }
   writeFileSync(join(dir, "booted"), booted.map(u => `    iPad (${u}) (Booted) \n`).join(""));
   writeFileSync(join(dir, "stuck"), stuck.join("\n") + "\n");
   writeFileSync(join(dir, "calls"), "");
+  writeFileSync(join(dir, "notready"), String(notReady));
   writeFileSync(join(dir, "xcrun"), `#!/bin/bash
 echo "$*" >> '${dir}/calls'
 [ "$1" = simctl ] || exit 1
 case "$2" in
   list) echo "== Devices =="; cat '${dir}/booted' ;;
-  spawn) if [ "$5" = -s ] && ! grep -q "$3" '${dir}/stuck'; then printf '%s' '${plist(0).replace(/\n/g, "")}' > '${devices}'/"$3"/data/var/run/simulatoraudio/audiosettings.plist; fi ;;
+  spawn) n=$(cat '${dir}/notready'); if [ "$n" -gt 0 ]; then echo $((n - 1)) > '${dir}/notready'; echo "Unable to lookup in current state: Booting" >&2; exit 149; fi
+    mkdir -p '${devices}'/"$3"/data/var/run/simulatoraudio
+    if [ "$5" = -s ] && ! grep -q "$3" '${dir}/stuck'; then printf '%s' '${plist(0).replace(/\n/g, "")}' > '${devices}'/"$3"/data/var/run/simulatoraudio/audiosettings.plist; fi ;;
   shutdown) grep -v "$3" '${dir}/booted' > '${dir}/booted.new'; mv '${dir}/booted.new' '${dir}/booted' ;;
 esac
 `);
@@ -55,6 +59,24 @@ test("sim-silent now: a simulator that will not go to volume 0 is shut down and 
   const r = m.run("now", A);
   assert.equal(r.status, 1);
   assert.match(r.stderr, /NOT silent.*shutting it down/);
+  assert.match(m.calls(), new RegExp(`simctl shutdown ${A}`));
+});
+
+test("sim-silent now: a fresh simulator is waited for until it takes the post, then silenced", {skip}, () => {
+  const m = mac({fresh: [A], notReady: 2});
+  const r = m.runEnv({SIM_SILENT_READY: "20"}, "now", A);
+  assert.equal(r.status, 0, r.stderr);
+  assert.match(r.stderr, new RegExp(`simulator ${A} took the post after \\d+s`));
+  assert.match(r.stderr, new RegExp(`simulator ${A} is silent`));
+  assert.doesNotMatch(m.calls(), /shutdown/);
+});
+
+test("sim-silent now: a simulator that never takes the post is shut down and the error is named", {skip}, () => {
+  const m = mac({fresh: [A], notReady: 1000});
+  const r = m.runEnv({SIM_SILENT_READY: "4"}, "now", A);
+  assert.equal(r.status, 1);
+  assert.match(r.stderr, /never took the post in 4s \(set: Unable to lookup in current state: Booting\)/);
+  assert.match(r.stderr, /NOT silent.*last post: set: Unable to lookup/);
   assert.match(m.calls(), new RegExp(`simctl shutdown ${A}`));
 });
 

@@ -57,10 +57,10 @@ test("the stalled state machine: start, prompt, stall by time, a parent going id
     ["2 h later still listed as waiting", n => { sweep(n); reconcile(n); reconcile(n + 1000); }, 170, {kind: "stalled", group: "look", state: "running", stall: "waiting-permission", lines: []}],
     ["answered: the prompted call's result", n => { ev(n, {event: "prompt", agentId: "w1", clear: true}); }, 171, {kind: "working", group: "working", state: "running", stall: null, lines: []}],
     ["silent 19 min: not yet", null, 190, {kind: "working", group: "working", state: "running", stall: null, lines: []}],
-    ["silent 20 min: stuck, under Needs a look", null, 191, {kind: "stalled", group: "look", state: "running", stall: "silent", lines: ['STALLED agent w1 "Builder round 8: repair F8": silent since 14:51']}],
+    ["silent 20 min: stuck, grey under Working (to-do #1054: Claude's, not his)", null, 191, {kind: "stalled", group: "working", state: "running", stall: "silent", lines: ['STALLED agent w1 "Builder round 8: repair F8": silent since 14:51']}],
     ["an event clears it", n => { ev(n, {event: "activity", agentId: "w1", what: "Running tests"}); }, 195, {kind: "working", group: "working", state: "running", stall: null, lines: []}],
     ["a commit counts as life", n => { commit = n; }, 215, {kind: "working", group: "working", state: "running", stall: null, lines: []}],
-    ["silent 20 min after the commit", null, 235, {kind: "stalled", group: "look", state: "running", stall: "silent", lines: ['STALLED agent w1 "Builder round 8: repair F8": silent since 15:35']}],
+    ["silent 20 min after the commit", null, 235, {kind: "stalled", group: "working", state: "running", stall: "silent", lines: ['STALLED agent w1 "Builder round 8: repair F8": silent since 15:35']}],
     ["a hand step clears it too", n => { agentsApply(box, {id: "w1", event: "status", text: "still here"}, n); }, 236, {kind: "working", group: "working", state: "running", stall: null, lines: []}],
     ["done: its report is delivered", n => { ev(n, {event: "handback", agentId: "w1", phase: "post", text: "done"}); }, 300, {kind: "done", group: "finished", state: "done", stall: null, lines: []}],
     ["done never stalls", null, 900, {kind: "done", group: "finished", state: "done", stall: null, lines: []}],
@@ -74,7 +74,7 @@ test("the stalled state machine: start, prompt, stall by time, a parent going id
     assert.deepEqual({kind: v.show.kind, group: v.show.group, state: a.state, stall: a.stall ? a.stall.reason : null, lines: st.fresh.map(stallLine)}, want, what);
     if (want.stall) assert.equal(v.stall.reason, want.stall, what + ": served");
     if (want.stall === "waiting-permission") assert.match(v.show.line, /^stalled: waiting-permission since \{stall\} · Bash: git commit/, what);
-    if (want.stall === "silent") { assert.match(v.show.line, /^Stuck: (Running tests|still here|nothing since it started|[^,]+), \{last\}$/, what); assert.equal(v.lastAt, a.stall.since, what + ": {last} counts from its last sign of life"); }
+    if (want.stall === "silent") { assert.match(v.show.line, /^Quiet for \{last\} · last: (Running tests|still here|nothing since it started|.+)$/, what); assert.equal(v.lastAt, a.stall.since, what + ": {last} counts from its last sign of life"); }
   }
 });
 
@@ -150,7 +150,7 @@ test("worktreeCommitAt reads the worktree's reflog time (a linked worktree's git
   } finally { rmSync(dir, {recursive: true, force: true}); }
 });
 
-test("bridge: a worker silent past the limit gets ONE STALLED watcher row of the bridge's own kind", async t => {
+test("bridge: a worker silent past the limit is marked silent but sends NO STALLED line (to-do #1054: the Work check wakes Claude, only when it has no live child); a permission stall still sends ONE", async t => {
   const dir = tempDir(t, "nr-stall-");
   const st = path.join(dir, "jobs", "state");
   mkdirSync(st, {recursive: true});
@@ -158,18 +158,20 @@ test("bridge: a worker silent past the limit gets ONE STALLED watcher row of the
   writeFileSync(path.join(st, "agents.json"), JSON.stringify({last: 10, agents: [
     {id: "w9", auto: true, label: "Builder nine", model: "", state: "running", startedAt: old, lastAt: old, stateAt: old, brief: "", messages: [], rev: 5},
     {id: "w8", auto: true, label: "Fresh one", model: "", state: "running", startedAt: Date.now(), lastAt: Date.now() + 3600e3, brief: "", messages: [], rev: 5},
+    {id: "w7", auto: true, label: "Asks one", model: "", state: "running", startedAt: old, lastAt: Date.now() + 3600e3, stateAt: old, brief: "", messages: [], rev: 5, prompt: {what: "Bash: git push", at: old, key: "k".repeat(32)}},
   ]}));
   writeFileSync(path.join(st, "todos.json"), JSON.stringify({last: 1, next: 2, todos: []}));
   await startBridgeProc(t, {args: ["--jobs-dir", path.join(dir, "jobs"), "--no-claude"],
-    env: {BRIDGE_UPSTREAMS: "none=http://127.0.0.1:9", BRIDGE_AGENTS_SWEEP_MS: "200", BRIDGE_STALL_SILENT_MS: "60000", BRIDGE_RECONCILE_MS: "3600000"}});
+    env: {BRIDGE_UPSTREAMS: "none=http://127.0.0.1:9", BRIDGE_AGENTS_SWEEP_MS: "200", BRIDGE_STALL_SILENT_MS: "60000", BRIDGE_STALL_PROMPT_MS: "60000", BRIDGE_RECONCILE_MS: "3600000"}});
   // after hooks run in the order they were added: the bridge (sweeping every 200 ms) is killed before its folder goes,
   // or the removal races its writes (ENOTEMPTY)
   const rows = () => { try { return JSON.parse(readFileSync(path.join(st, "terminal.json"), "utf8")).msgs.filter(m => m.kind === "stalled"); } catch { return []; } };
-  for (let i = 0; i < 50 && !rows().length; i++) await new Promise(r => setTimeout(r, 100));
+  const marked = () => { try { return JSON.parse(readFileSync(path.join(st, "agents.json"), "utf8")).agents.find(a => a.id === "w9").stall; } catch { return null; } };
+  for (let i = 0; i < 50 && !(rows().length && marked()); i++) await new Promise(r => setTimeout(r, 100));
   await new Promise(r => setTimeout(r, 1000)); // five more sweeps
   const got = rows();
   assert.equal(got.length, 1, JSON.stringify(got));
-  assert.match(got[0].text, /^STALLED agent w9 "Builder nine": silent since \d\d:\d\d$/);
+  assert.match(got[0].text, /^STALLED agent w7 "Asks one": waiting-permission Bash since \d\d:\d\d$/);
   const box = JSON.parse(readFileSync(path.join(st, "agents.json"), "utf8"));
   assert.equal(box.agents.find(a => a.id === "w9").stall.reason, "silent");
   assert.equal(box.agents.find(a => a.id === "w8").stall, undefined);

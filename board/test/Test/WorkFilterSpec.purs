@@ -56,22 +56,22 @@ waits = mapMaybe row
   , """{"state": "running", "id": "b2", "label": "Block until main CI done", "worker": "job", "parent": "w1", "lastAt": 50, "tail": ["in_progress"], "wait": {"key": "run:o/r:4924", "on": "GitHub run 4924 (o/r)"}}"""
   , """{"state": "running", "id": "b3", "label": "Wait for main rerun", "worker": "job", "parent": "w2", "wait": {"key": "run:o/r:4924", "on": "GitHub run 4924 (o/r)"}}"""
   , """{"state": "running", "id": "t1", "label": "Run the tests", "worker": "job", "parent": "w2"}"""
-  , """{"state": "running", "id": "s9", "label": "Wait for PR checks", "worker": "job", "parent": "w2", "show": {"group": "look", "kind": "stalled", "tone": "orange", "line": "Stuck: no output since it started, {last}", "step": false}}"""
+  , """{"state": "running", "id": "s9", "label": "Wait for PR checks", "worker": "job", "parent": "w2", "show": {"group": "look", "kind": "card", "tone": "orange", "line": "Waiting for your OK: Bash: gh pr merge", "step": false}}"""
   , """{"state": "running", "id": "m1", "label": "Main's own build", "worker": "job", "by": "main"}"""
   ]
 
 spec :: Spec Unit
 spec = describe "Work lane filters" do
-  it "to-do #405: jobs sit under the worker that started them; identical waits fold into one row with the reason; a stuck job stays up in Needs a look" do
+  it "to-do #405: jobs sit under the worker that started them; identical waits fold into one row with the reason; to-do #1054: a row that needs him (group look) is a top row first under Working, never a section of its own" do
     let
       look = tree waits "look"
       working = tree waits "working"
-    map (\e -> e.fold.lead.id) look `shouldEqual` [ "s9" ]
+    map (\e -> e.fold.lead.id) look `shouldEqual` []
     map (\e -> { id: e.fold.lead.id, kids: map (_.lead.id) e.kids }) working `shouldEqual`
-      [ { id: "w1", kids: [ "b1" ] }, { id: "w2", kids: [ "t1" ] }, { id: "m1", kids: [] } ]
+      [ { id: "s9", kids: [] }, { id: "w1", kids: [ "b1" ] }, { id: "w2", kids: [ "t1" ] }, { id: "m1", kids: [] } ]
     let folded = map (\e -> e.kids) working
-    map (map (\f -> map _.id f.same)) folded `shouldEqual` [ [ [ "b2", "b3" ] ], [ [] ], [] ]
-    map (map foldTitle) folded `shouldEqual` [ [ "3 waits on GitHub run 4924 (o/r) — ios-app queued" ], [ "Run the tests" ], [] ]
+    map (map (\f -> map _.id f.same)) folded `shouldEqual` [ [], [ [ "b2", "b3" ] ], [ [] ], [] ]
+    map (map foldTitle) folded `shouldEqual` [ [], [ "3 waits on GitHub run 4924 (o/r) — ios-app queued" ], [ "Run the tests" ], [] ]
     treeIds view waits `shouldEqual` [ "s9", "w1", "b1", "w2", "t1", "m1" ]
   it "msg #806: an agent's jobs fold into one line from 2 up, his choice kept per agent; a failed or stuck job never folds away" do
     let
@@ -98,6 +98,13 @@ spec = describe "Work lane filters" do
     treeIds v2 rs `shouldEqual` [ "w1", "j1", "j2", "j3", "w2" ]
     parseJobFolds (showJobFolds v2.jobFolds) `shouldEqual` [ "+w1", "-w2" ]
     (jobsFold (kids "w2")).line `shouldEqual` "1 job running · Run the tests"
+    let
+      ws = mapMaybe row
+        [ """{"state": "running", "id": "w1", "label": "Fix", "worker": "agent"}"""
+        , """{"state": "running", "id": "j1", "label": "Wait for CI", "worker": "job", "parent": "w1", "startedAt": 100, "show": {"group": "working", "kind": "waiting", "tone": "grey", "line": "Waiting on CI · {state}", "step": false}}"""
+        , """{"state": "running", "id": "j2", "label": "Wait for suite", "worker": "job", "parent": "w1", "startedAt": 200, "show": {"group": "working", "kind": "waiting", "tone": "grey", "line": "Waiting on suite.log · {state}", "step": false}}"""
+        ]
+    (jobsFold (concatMap (\e -> e.kids) (tree ws "working"))).line `shouldEqual` "2 jobs waiting · newest: Wait for suite"
   it "to-do #375: a job row says who started it and what it waits on, in plain words; the wait only while it runs" do
     let
       pr = mapMaybe row

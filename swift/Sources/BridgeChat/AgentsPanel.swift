@@ -516,8 +516,7 @@ struct AgentsPanel: View {
                             rows(shown)
                         }
                     } else {
-                        group(AgentsStore.groupTitle("look"), id: "look", rows: store.lookAgents, alarm: true)
-                        group(AgentsStore.groupTitle("working"), id: "working", rows: AgentsStore.workingOrder(store.workingAgents, held: store.held))
+                        group(AgentsStore.groupTitle("working"), id: "working", rows: store.lookAgents + AgentsStore.workingOrder(store.workingAgents, held: store.held)) // to-do #1054: his own move first, no section of its own
                         group(AgentsStore.groupTitle("paused"), id: "paused", rows: store.pausedAgents)
                         group(AgentsStore.groupTitle("idle"), id: "idle", rows: store.idleAgents)
                         justFinished

@@ -1,5 +1,5 @@
 // tests/work-stuck.test.mjs — 2026-12-11 ("jobs running for four and five hours … the board is not updating
-// properly"): a job far past its usual time shows "may be stuck" under Needs a look; an agent whose own transcript ended
+// properly"): (to-do #1054: no more "may be stuck" by usual time; the Work check judges a job's own deadline); an agent whose own transcript ended
 // on an API error, or that Claude Code marked finished and went quiet, ends; jobs end with the agent that started them
 // and when their process is gone; a delivered report wins over a later "queued"; a label that says nothing is made again.
 import test from "node:test";
@@ -22,33 +22,20 @@ const served = (b, id, now) => { agentsSweep(b, now); return agentsView(b, 0, no
 const job = (b, id, now, over = {}) => { writeFileSync(outOf(id), "working\n"); agentsAuto(b, {event: "task", session: "s1", taskId: id, type: "shell", label: "Run " + id, out: outOf(id), ...over}, now); };
 const facts = (over = {}) => ({held: () => null, sessionAlive: () => null, agentEnd: () => null, ...over});
 
-test("stuck 1: a job far past its usual time shows 'may be stuck' under Needs a look (tests 30 min, waits 1 h, others 2 h); a service never; Seen puts it back", () => {
+test("stuck 1 (to-do #1054): no 'may be stuck' by a job's usual time any more: a printing job, a wait and a service stay calm under Working however long (deadlines and hangs are the Work check's)", () => {
   const t0 = (T += 10 * H), b = box();
   job(b, "tst", t0, {label: "Running tests (roundhouse · x)", auto: true});
   job(b, "wt", t0, {label: "Waiting for GitHub CI", auto: true});
   job(b, "oth", t0, {label: "Shipping", auto: true});
   job(b, "svc", t0, {label: "Dev server on port 24555", auto: true, service: true});
-  // each job keeps printing new lines (a silent one is stuck after 20 min: tests/agents-stuck.test.mjs, to-do #405)
   const fresh = (id, dt) => { writeFileSync(outOf(id), "working " + dt + "\n"); utimesSync(outOf(id), new Date(t0 + dt), new Date(t0 + dt)); };
   const at = (id, dt) => { fresh(id, dt); return served(b, id, t0 + dt).show; };
-  assert.equal(at("tst", 29 * MIN).group, "working");
-  const s = at("tst", 31 * MIN);
-  assert.deepEqual([s.group, s.kind, s.tone], ["look", "long", "orange"]);
-  assert.match(s.line, /^Running \{state\} · may be stuck/);
-  assert.equal(at("wt", 59 * MIN).group, "working");
-  assert.equal(at("wt", 61 * MIN).kind, "long");
-  assert.equal(at("oth", 119 * MIN).group, "working");
-  assert.equal(at("oth", 121 * MIN).kind, "long");
+  const s = at("tst", 3 * H);
+  assert.deepEqual([s.group, s.kind, s.tone], ["working", "working", "green"]);
+  assert.doesNotMatch(s.line, /may be stuck/);
+  assert.deepEqual([at("wt", 3 * H).group, at("wt", 3 * H).kind, at("wt", 3 * H).line], ["working", "waiting", "Waiting on GitHub CI \u00b7 {state}"]);
+  assert.equal(at("oth", 5 * H).kind, "working");
   assert.equal(at("svc", 5 * H).group, "working", "a service runs until stopped");
-  // the sweep bumps the row's rev when time alone moves it
-  const c = box(); job(c, "x1", t0, {label: "Running tests", auto: true});
-  fresh("x1", 2 * MIN); agentsSweep(c, t0 + 2 * MIN); fresh("x1", 15 * MIN); agentsSweep(c, t0 + 15 * MIN); fresh("x1", 29 * MIN); agentsSweep(c, t0 + 29 * MIN);
-  const rev = find(c, "x1").rev;
-  agentsSweep(c, t0 + 31 * MIN);
-  assert.ok(find(c, "x1").rev > rev, "crossing its usual time bumps the rev (the board polls ?since)");
-  assert.equal(agentsView(c, rev, t0 + 31 * MIN).agents.find(a => a.id === "x1").show.kind, "long");
-  agentsSeen(b, "tst", t0 + 32 * MIN);
-  assert.equal(at("tst", 33 * MIN).group, "working", "seen: back under Working");
 });
 
 test("stuck 2: an agent whose transcript ends on an API error ends 'ended with an error' (two passes), with the error as its step", () => {

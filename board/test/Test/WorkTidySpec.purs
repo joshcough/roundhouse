@@ -9,7 +9,7 @@ import Prelude
 import Bridge.Types.Agent (Agent, decodeAgent, decodeAgentsPage)
 import Component.Action (Action)
 import Bridge.Types.Watcher (decodeBridgeHost)
-import Component.AgentsHelpers (WorkView, chevText, endedText, finishedRows, sentenceParts, finishedLine, groupOf, groups, justFinished, line, searchHint, stepParts)
+import Component.AgentsHelpers (WorkView, chevText, endedText, finishedRows, sentenceParts, finishedLine, groupOf, groups, jobStatus, justFinished, line, searchHint, stepParts)
 import Component.AgentsPanel as AgentsPanel
 import Component.Refs (refCtx)
 import Data.Array (elem, filter, length, mapMaybe, zip)
@@ -68,7 +68,7 @@ rows = mapMaybe identity
 spec :: Spec Unit
 spec = describe "Work panel tidy-ups (to-do #932)" do
   it "a paused agent is under its own Paused group; a queued one under Queued (to-do #942: as the Now tab says)" do
-    map fst groups `shouldEqual` [ "look", "working", "paused", "idle" ]
+    map fst groups `shouldEqual` [ "working", "paused", "idle" ]
     map groupOf (rows [ pausedRow, queuedRow ]) `shouldEqual` [ "paused", "idle" ]
     let f = htmlFacts (AgentsPanel.render [] (props "now" (rows [ pausedRow ])))
     for_ [ "testid=ai.agents.group.paused", "text=Paused" ] \x -> { x, has: elem x f } `shouldEqual` { x, has: true }
@@ -76,6 +76,23 @@ spec = describe "Work panel tidy-ups (to-do #932)" do
     let g = htmlFacts (AgentsPanel.render [] (props "now" (rows [ pausedRow, queuedRow ])))
     for_ [ "testid=ai.agents.group.paused", "testid=ai.agents.group.idle", "text=Queued" ] \x -> { x, has: elem x g } `shouldEqual` { x, has: true }
     elem "text=Not started" g `shouldEqual` false
+  it "to-do #1054: no Needs a look section; a row that needs him is drawn first under Working, a wait reads plainly" do
+    let
+      lookRow = agent """{"id": "k1", "label": "Board row actions", "model": "opus", "state": "running", "worker": "agent", "startedAt": 1796985000000, "show": {"group": "look", "kind": "card", "tone": "orange", "line": "Waiting for your OK: Bash: git push", "step": false}}"""
+      waitRow = agent """{"id": "b1", "label": "Wait for CI", "state": "running", "worker": "job", "startedAt": 1796983000000, "stateAt": 1796983000000, "show": {"group": "working", "kind": "waiting", "tone": "grey", "line": "Waiting on GitHub run 4924 · {state}", "step": false}}"""
+      html = AgentsPanel.render [] (props "now" (rows [ workingRow, waitRow, lookRow ]))
+      f = htmlFacts html
+    map groupOf (rows [ lookRow ]) `shouldEqual` [ "working" ]
+    for_ [ "text=Needs a look", "testid=ai.agents.group.look" ] \x -> { x, has: elem x f } `shouldEqual` { x, has: false }
+    for_ [ "testid=ai.agents.group.working", "text=Working" ] \x -> { x, has: elem x f } `shouldEqual` { x, has: true }
+    map line' (rows [ waitRow ]) `shouldEqual` [ "Waiting on GitHub run 4924 · 45m" ]
+    -- a job row's own status line says the same, never "stuck"
+    map (jobStatus now) (rows [ waitRow ]) `shouldEqual` [ "Waiting on GitHub run 4924 · 45m" ]
+    let told = agent """{"id": "b2", "label": "Wait for the log", "state": "running", "worker": "job", "startedAt": 1796983000000, "lastAt": 1796985000000, "show": {"group": "working", "kind": "stalled", "tone": "grey", "line": "Claude was told: waits on a job that already ended · {last}", "step": false}}"""
+    map (jobStatus now) (rows [ told ]) `shouldEqual` [ "Claude was told: waits on a job that already ended · 12m" ]
+    -- his own move first: the card row is the first row under Working
+    textsUnderImpl "ai.agents.group.working" html `shouldEqual` [ "Working" ]
+    (S.indexOf (Pattern "Board row actions") (S.joinWith "|" f) < S.indexOf (Pattern "Piano store build") (S.joinWith "|" f)) `shouldEqual` true
   it "to-do #942: Show older only while the bridge has finished rows this page has not loaded" do
     let
       base = props "finished" (rows [ stoppedRow "s1" (now - 20.0 * minute) "agent", workingRow ])
@@ -185,3 +202,6 @@ spec = describe "Work panel tidy-ups (to-do #932)" do
   rowOf :: Json -> Maybe Agent
   rowOf c = toObject c >>= O.lookup "row" >>= \r -> parse (stringify r) >>= decodeAgent
   any' ps s = length (filter (\p -> contains (Pattern p) s) ps) > 0
+
+line' :: Agent -> String
+line' = line 0.0 now

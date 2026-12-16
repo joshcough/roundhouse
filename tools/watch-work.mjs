@@ -5,7 +5,8 @@
 // Plain Node, no AI: one `ps` and one `lsof` (argv only, no shell), a stat per awaited file, and the worktrees' reflog
 // times. It prints one WATCHER-RESULT line naming the stuck rows (bridge/workcheck.mjs workCheck); the bridge marks them
 // and sends the main session one WORK CHECK line per row per reason (none when nothing is new). Its own memory, the last
-// pass's sign of life per agent, is <state>/work-check.json.
+// pass's sign of life per agent, is <state>/work-check.json, with the wakes per week (to-do #1054: `wakes.weeks`
+// {"2026-W51": {wakes, real, false}}; bridge/workcheck.mjs workCheckWakes says what counts as real).
 //   node tools/watch-work.mjs [--once]      (the bridge runs it every 10 min; Settings > Watchers)
 // Exit 0 with the result line; 1 when agents.json cannot be read.
 import {spawnSync} from "node:child_process";
@@ -13,7 +14,7 @@ import fs from "node:fs";
 import path from "node:path";
 import {watcherMain, readJson, writeJson} from "./watcher-pass.mjs";
 import {agentsLoad, sameRun, worktreeCommitAt} from "../bridge/agents.mjs";
-import {workCheck, waitedOutputOf} from "../bridge/workcheck.mjs";
+import {workCheck, workCheckWakes, waitedOutputOf, weekOf} from "../bridge/workcheck.mjs";
 
 export const MEMORY_FILE = "work-check.json";
 const LSOF = process.env.BRIDGE_LSOF || (fs.existsSync("/usr/sbin/lsof") ? "/usr/sbin/lsof" : "lsof");
@@ -64,10 +65,13 @@ export function pass({dir, now = Date.now(), pids = pidsNow, held = heldNow}) {
     commitAt: worktreeCommitAt,
   };
   const memFile = path.join(dir, MEMORY_FILE);
-  const r = workCheck(box, facts, readJson(memFile), now);
-  try { writeJson(memFile, r.mem); } catch { /* read-only: the next pass compares with nothing */ }
+  const was = readJson(memFile);
+  const r = workCheck(box, facts, was, now);
+  const wakes = workCheckWakes(was.wakes, box, r.rows, now);
+  try { writeJson(memFile, {...r.mem, wakes}); } catch { /* read-only: the next pass compares with nothing */ }
   const n = [...box.agents, ...box.young].filter(sameRun).length;
-  return {rows: r.rows, summary: {checked: `${n} row${n === 1 ? "" : "s"} in Now`, found: r.rows.length ? `${r.rows.length} stuck` : "every row fine"}};
+  const wk = wakes.weeks[weekOf(now)], rate = wk ? ` \u00b7 this week ${wk.wakes} wake${wk.wakes === 1 ? "" : "s"}, ${wk.real} real, ${wk.false} false` : "";
+  return {rows: r.rows, summary: {checked: `${n} row${n === 1 ? "" : "s"} in Now`, found: (r.rows.length ? `${r.rows.length} stuck` : "every row fine") + rate}};
 }
 
 watcherMain(import.meta, "work", ({dir}) => pass({dir}));

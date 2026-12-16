@@ -213,7 +213,7 @@ render ws p =
       entries = tree (shown p (nowRows (vis p))) g
     in
       if null entries then []
-      else [ HH.h3 [ cls [ "group", clsIf (g == "look") "look" ], testId ("ai.agents.group." <> g) ] [ HH.text title ] ] <> concatMap entry entries
+      else [ HH.h3 [ cls [ "group" ], testId ("ai.agents.group." <> g) ] [ HH.text title ] ] <> concatMap entry entries
 
   -- msg #806: an agent's Job rows fold into one line under it (its chevron; from 2 jobs up unless he chose otherwise);
   -- a failed or stuck job is never folded away

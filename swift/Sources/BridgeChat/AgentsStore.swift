@@ -476,8 +476,9 @@ public final class AgentsStore {
     }
     /// Now's headed groups in order, their ids and titles. To-do #980: the queued rows say "Queued", as the board's
     /// AgentsHelpers.groups and its Now tab ("1 queued"); they said "Not started" here. tests/agents-group-titles.test.mjs
-    /// holds the two lists equal.
-    public static let nowGroups: [(id: String, title: String)] = [("look", "Needs a look"), ("working", "Working"), ("paused", "Paused"), ("idle", "Queued")]
+    /// holds the two lists equal. To-do #1054: no "Needs a look" group; a row that needs him (the bridge's "look": a
+    /// card, a prompt, a refusal) is drawn first under Working (lookAgents, then workingAgents).
+    public static let nowGroups: [(id: String, title: String)] = [("working", "Working"), ("paused", "Paused"), ("idle", "Queued")]
     public static func groupTitle(_ id: String) -> String { nowGroups.first { $0.id == id }?.title ?? id }
     /// Now's groups (#1702): needs a look, working, paused, queued. To-do #932: a paused agent has its own group (the
     /// bridge serves it in "idle"; it sat under the queued rows saying "started 9:49 AM"), as the board's AgentsHelpers.groupOf.

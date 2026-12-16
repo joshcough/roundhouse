@@ -315,11 +315,16 @@ turn on by themselves once what they watch is set up (GitHub owners ticked under
   list in `<state>/watch-worktrees-state.json`, and `node tools/watch-worktrees.mjs --once --dry-run [--root <dir>]`
   prints it. One For You row only when a merged worktree has been kept for over 7 days (a dirty one, say), listing
   them; it ticks itself when none is left. **Dry run** (Settings) decides and reports and removes nothing.
-- **Work check** (story #170). Every 10 minutes, each row in Work's Now tab: a process that is gone (seen on two
-  passes), a wait loop (`until grep -q ... <file>`) on a job that already ended or a file nothing writes any more, an
-  agent that has not moved since the last check. A stuck row then says why ("Stuck: waits on a job that already
-  ended"), and the main session gets one `WORK CHECK` line per row per reason; it files no To do rows and sends nothing
-  while every row is fine. `node tools/watch-work.mjs --once` prints what a pass finds.
+- **Work check** (story #170, to-do #1054). Every 10 minutes, each row in Work's Now tab: a process that is gone (seen
+  on two passes), a wait loop (`until grep -q ... <file>`) on a job that already ended or a file nothing writes any
+  more, a job past its own deadline (`timeout 600 ...`, `--timeout`, a counted poll loop), a job (not a wait) with no
+  output and no work for 3 hours, an agent that has not moved since the last check and has no live job or helper. The
+  main session gets one `WORK CHECK` line per row per reason, naming the action (stop it, retry it, answer it); the row
+  says "Claude was told: ..." in grey. A healthy wait (a CI or GitHub run wait, warm-wait, an `until` loop,
+  `--wait-agent`) is never flagged: it reads "Waiting on <thing> · 12m". There is no Needs a look section: a row that
+  needs your own move (an OK card, a permission prompt) is drawn first under Working. Wakes are counted per week, real
+  (the row then ended) and false (it went on by itself), in `<state>/work-check.json` and on the watcher's card.
+  `node tools/watch-work.mjs --once` prints what a pass finds.
 
 Actions minutes, Relay usage, Disk space and Worktree cleanup file their rows through the bridge: a pass prints one `WATCHER-RESULT {"rows": [...], "note": "..."}` line,
 and the bridge adds a new row, updates the one it filed, and ticks a row the pass no longer names (a row you ticked

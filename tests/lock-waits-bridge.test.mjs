@@ -75,7 +75,7 @@ test("bridge: a job queued behind the test slot says who holds it; an orphaned w
 
   assert.ok(await waitFor(async () => (await b.agent("jloop")).show.kind === "orphaned", 120000), "the loop is flagged\n" + JSON.stringify(await b.agent("jloop")) + "\n" + b.out());
   const o = await b.agent("jloop");
-  assert.deepEqual([o.show.group, o.actions], ["look", ["stop"]]);
+  assert.deepEqual([o.show.group, o.actions], ["working", ["stop"]]); // to-do #1054: Claude's, grey under Working
 
   // Stop: the board only, and only the orphaned row
   assert.equal((await b.req("POST", "/v1/agents/jloop/wrong", {"content-type": "application/json"}, {stop: true})).status, 403, "not the board");

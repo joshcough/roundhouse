@@ -25,7 +25,7 @@ import Test.Spec.Assertions (fail, shouldEqual)
 import Utils.Json (parse)
 
 view :: Boolean -> Maybe TokensPage -> SettingsView
-view native tokens = { phone: Nothing, phoneQr: Nothing, phoneError: Nothing, open: true, bridge: Nothing, bridgeError: Nothing, bridgeUrl: Nothing, restarting: false, native, now: 1765850400000.0, shell: browserShell, profileForm: Nothing, removing: Nothing, watchers: Nothing, watchersError: Nothing, codeHost: Nothing, codeHostError: Nothing, codeHostNote: Nothing, codeHostAsk: Nothing, gitlabHost: gitlabHostIdle, watcher: Nothing, storyRepoDraft: { text: "", error: Nothing }, tokens, tokensError: Nothing, addons: Nothing, addonsError: Nothing, addonLog: Nothing, addonRemoving: Nothing, tab: Tokens, liveRoad: "", hiddenTabs: [], tabsError: Nothing, shownTabs: [], history: "", transcript: { busy: false, line: "", saved: false, note: Nothing } }
+view native tokens = { phone: Nothing, phoneQr: Nothing, phoneError: Nothing, open: true, bridge: Nothing, bridgeError: Nothing, bridgeUrl: Nothing, restarting: false, native, now: 1765850400000.0, shell: browserShell, profileForm: Nothing, removing: Nothing, watchers: Nothing, watchersError: Nothing, codeHost: Nothing, codeHostError: Nothing, codeHostNote: Nothing, codeHostAsk: Nothing, gitlabHost: gitlabHostIdle, watcher: Nothing, storyRepoDraft: { text: "", error: Nothing }, tokens, tokensError: Nothing, paceDraft: { used: Nothing, reset: Nothing, error: Nothing }, addons: Nothing, addonsError: Nothing, addonLog: Nothing, addonRemoving: Nothing, tab: Tokens, liveRoad: "", hiddenTabs: [], tabsError: Nothing, shownTabs: [], history: "", transcript: { busy: false, line: "", saved: false, note: Nothing } }
 
 page :: Aff (Maybe TokensPage)
 page = liftEffect (readTextFile UTF8 "test/fixtures/tokens.json") <#> \t -> parse t >>= decodeTokensPage
@@ -97,6 +97,23 @@ spec = describe "Settings, Tokens (story #194)" do
     has "testid=board.tokensEmpty" f `shouldEqual` true
     has "testid=board.tokenSwitchToggle.uiReview" f `shouldEqual` true
     isJust p `shouldEqual` true
+  it "plan pace (story #191): on, the pace line with its suggested limit, the facts and the reading's two fields; off, only the switch" do
+    p <- page
+    (p >>= _.pace <#> _.limit) `shouldEqual` Just (Just 2)
+    (p >>= _.pace <#> _.resetField) `shouldEqual` Just "2026-12-19T14:00"
+    let f = settingsFacts (sheet (view false p))
+    for_ [ "board.tokensPace", "board.tokensPaceToggle", "board.tokensPaceLine", "board.tokensPaceFacts", "board.tokensPaceUsed", "board.tokensPaceReset", "board.tokensPaceSave" ] \k -> has ("testid=" <> k) f `shouldEqual` true
+    has "text=Ahead of pace, using it fast: about 70% used, an even pace is 50% by now. Limit now: 2 workers at once (normally 3)." f `shouldEqual` true
+    has "text=Plan pace" f `shouldEqual` true
+    let off = settingsFacts (sheet (view false (p <#> \pg -> pg { pace = pg.pace <#> _ { on = false, status = "off" } })))
+    has "testid=board.tokensPaceToggle" off `shouldEqual` true
+    has "testid=board.tokensPaceLine" off `shouldEqual` false
+    has "testid=board.tokensPaceSave" off `shouldEqual` false
+    has "testid=board.tokensPace" (settingsFacts (sheet (view false (p <#> _ { pace = Nothing })))) `shouldEqual` false
+    let bad = settingsFacts (sheet ((view false p) { paceDraft = { used: Just "150", reset: Nothing, error: Just "Used so far must be a number from 0 to 100." } }))
+    has "testid=board.tokensPaceError" bad `shouldEqual` true
+    has "text=Used so far must be a number from 0 to 100." bad `shouldEqual` true
+    has "testid=board.tokensPaceError" f `shouldEqual` false
   it "numbers in short words" do
     moneyText 3.651 `shouldEqual` "$3.65"
     moneyText 0.0123 `shouldEqual` "$0.01"

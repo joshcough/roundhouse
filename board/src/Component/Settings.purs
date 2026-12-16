@@ -112,6 +112,7 @@ type SettingsView =
   , storyRepoDraft :: { text :: String, error :: Maybe String } -- Settings > Watchers > Stories: the repo being typed, and why Add refused it (story #149)
   , tokens :: Maybe TokensPage -- Settings > Tokens (story #194)
   , tokensError :: Maybe String
+  , paceDraft :: { used :: Maybe String, reset :: Maybe String, error :: Maybe String } -- Settings > Tokens > Plan pace: the reading as he types it (Nothing: the saved value; story #191)
   , addons :: Maybe AddonsPage
   , addonsError :: Maybe String
   , addonLog :: Maybe String
@@ -722,7 +723,7 @@ watchersSection v = { id: "watchers", title: "", body: watchersBody v.watchers v
 -- | Tokens (story #194, Component.TokensSettings): where the tokens went and the switches that cut them; read-only in
 -- | the app (its board cannot send them).
 tokensSection :: forall w. SettingsView -> Section w
-tokensSection v = { id: "tokens", title: "", body: tokensBody (not v.native) v.now v.tokens v.tokensError }
+tokensSection v = { id: "tokens", title: "", body: tokensBody (not v.native) v.now v.tokens v.tokensError v.paceDraft }
 
 -- | Add-ons (to-do #733, Component.AddonsSettings): the bridge's optional features, installed or not, and their settings.
 addonsSection :: forall w. SettingsView -> Section w

@@ -121,6 +121,10 @@ data Action
   -- | switch ({key: value}, POST /v1/tokens/switches); the work check is its watcher's switch (WatcherSet "work")
   | TokensLoad Boolean
   | TokenSwitchSet String Json
+  -- | Plan pacing (story #191): turn it on or off ({on}); a field of the reading as he types (used | reset); Save reading
+  | PaceSet Json
+  | PaceField String String
+  | PaceSave
   | AddonSet String Json
   | AddonDo String String
   | AddonLog String

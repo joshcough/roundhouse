@@ -151,14 +151,18 @@
 // panel's Seen is POST /v1/agents/<id>/action {action: "seen"} on the decision
 // listener: the bridge sets seenAt itself and queues nothing.
 // Pause/resume (#1586): the panel's button POSTs /v1/agents/<id>/action
-// {action: "pause"|"resume"} to the decision listener — the approver's device
+// {action: "pause"|"resume"|"stop"} to the decision listener — the approver's device
 // only, exactly like a card decision (approverError); 10 a minute (429 past
 // it); 404 for an unknown id, 409 when the state does not fit (pause needs
 // running, resume paused). It grants nothing: the agent row shows `pending`
 // and the bridge queues a kind:"agent" terminal row that the watcher prints as
-// `AGENT ACTION #<n> pause <id>` (or resume). The main session decides and
-// answers with `--agent-paused <id>` / `--agent-resumed <id>`; any state it
-// sets clears `pending`. The same request again while pending queues nothing.
+// `AGENT ACTION #<n> pause <id>` (or resume, stop). The main session decides and
+// answers with `--agent-paused <id>` / `--agent-resumed <id>` / `--agent-done
+// <id> --state stopped`; any state it sets clears `pending`. The same request
+// again while pending queues nothing. Stop (story #151) also comes from the
+// board: POST /v1/agents/<id>/wrong {stop: true} on an agent row, his own tap
+// only (the keyed board or a paired app: actor rule "agent-stop"); an
+// unanswered request lapses after 10 minutes and the row says so (`request`).
 //
 // Apps: notes, terminal messages and status lines are per app. `--say` and
 // `--status` take `--app <id>` (default "chat"; "guitar", "tuner", any
@@ -1428,7 +1432,23 @@ const CHANGES_HIDDEN_HINT_MS = 7 * 24 * 3600 * 1000;
 const changesHintOn = () => changesHint.rows > 0 || (changesHint.hidden > 0 && Date.now() - changesHint.checkedAt < CHANGES_HIDDEN_HINT_MS);
 const changeFiltersOk = rateGate(30); // POST /v1/changes/filters: 30 a minute (review R1)
 const changeFiltersDryOk = rateGate(60); // POST /v1/changes/filters/dry-run: 60 a minute (to-do #195)
-const agentActs = [], AGENT_ACT_MAX = +process.env.BRIDGE_AGENT_ACT_MAX || 10, AGENT_ACT_WINDOW_MS = 60 * 1000; // pause/resume requests in the last minute (BRIDGE_AGENT_ACT_MAX: tests only) // the Agents panel (#1503): bridge/agents.mjs
+const agentActs = [], AGENT_ACT_MAX = +process.env.BRIDGE_AGENT_ACT_MAX || 10, AGENT_ACT_WINDOW_MS = 60 * 1000; // pause/resume/stop requests in the last minute (BRIDGE_AGENT_ACT_MAX: tests only) // the Agents panel (#1503): bridge/agents.mjs
+// One pause/resume/stop request may go on (the decision listener's and the board's Stop share the limit): false past AGENT_ACT_MAX a minute.
+function agentActOk(now) {
+  while (agentActs.length && now - agentActs[0] > AGENT_ACT_WINDOW_MS) agentActs.shift();
+  if (agentActs.length >= AGENT_ACT_MAX) return false;
+  agentActs.push(now);
+  return true;
+}
+// A fresh request (agentsRequest) goes to the main session: saved, then one kind:"agent" row in the agent's own app queue
+// (F4: the one AI's watcher reads every Worker app, an --app watcher only its own), printed as AGENT ACTION #n stop <id>.
+function agentActQueue(box, a) {
+  saveAgents(box);
+  const owner = a.app && WORKERS.includes(appIdOf(a.app)) ? appIdOf(a.app) : DEFAULT_APP;
+  const row = terminalAdd(`${a.pending} ${a.id}`, null, owner, null, {kind: "agent"});
+  terminalNotify();
+  console.log(`agent action #${row.id}: ${a.pending} ${a.id}`);
+}
 const agentAutos = [], AGENT_AUTO_MAX = +process.env.BRIDGE_AGENT_AUTO_MAX || 300; // automatic agent events in the last minute, one global bucket (review R3; BRIDGE_AGENT_AUTO_MAX: tests only)
 let appState = null; // {composing, mic, t} — POST /v1/app-state from the client
 const SHOTS_DIR = path.join(STATE_DIR, "shots"); // screenshots from a client's upload (POST /v1/shot): Claude reads them by path
@@ -4391,13 +4411,23 @@ const server = http.createServer(async (req, res) => {
   }
   const agentWrong = /^\/v1\/agents\/([\w.:-]{1,64})\/wrong$/.exec(url.pathname);
   if (agentWrong && req.method === "POST") { // "This is wrong" (docs/plans/2026-12-11-work-reconcile.md): the board only. Closes the row ("closed by you") and files a for-claude to-do with its non-sensitive fields; nothing in the body is read
-    if (!boardish(req)) return json(res, 403, {error: {message: "only the board's own page reports a wrong row"}});
+    const his = allows("agent-stop", actor(req)); // a paired app may send an agent row's Stop too (story #151); everything else here is the board's
+    if (!boardish(req) && !his) return json(res, 403, {error: {message: "only the board's own page reports a wrong row"}});
     if (!/^application\/json\s*(;|$)/i.test(String(req.headers["content-type"] || "").trim())) return json(res, 415, {error: {message: "the board sends application/json"}});
     let wb = ""; try { wb = await readBodyCapped(req, 1024); } catch (err) { return json(res, err.code === 413 ? 413 : 400, {error: {message: err.code === 413 ? "too large" : "upload broke off"}}); }
     const id = agentWrong[1], now = Date.now();
     const box = agentsLoad(AGENTS_FILE);
     agentsSweep(box, now);
     let stop = false; try { const j = JSON.parse(String(wb || "{}")); stop = !!(j && j.stop === true); } catch { /* the body is otherwise not read */ }
+    const row = box.agents.find(x => x.id === id);
+    if (stop && row && !row.task) { // Stop on an agent row (story #151): asks the main session exactly as Pause and Resume do (an AGENT ACTION row it decides on); his own tap only (bridge/actor.mjs agent-stop: the keyed board or a paired app, never the CLI or a page without the key)
+      if (!his) { console.log(`agent stop refused (403): not his tap (${actor(req)})`); return personRefused(res, "stopping an agent is the user's own tap on the board or in a paired app, never the CLI"); }
+      if (!agentActOk(now)) return json(res, 429, {error: {message: "too many pause/resume/stop requests; wait a minute"}});
+      let r; try { r = agentsRequest(box, id, "stop", now); } catch (err) { return json(res, err.code || 400, {error: {message: err.message}}); }
+      if (r.fresh) agentActQueue(box, r.agent);
+      return json(res, 200, {last: box.last, agent: agentsShown(box, r.agent, now), queued: r.fresh});
+    }
+    if (!boardish(req)) return json(res, 403, {error: {message: "only the board's own page reports a wrong row"}});
     if (stop) { // Stop (to-do #832): {stop: true}, only for a job the bridge itself flags orphaned (agentsStopCheck: 409 for any other row; no to-do is filed). The board asked "Stop it?" first. Ends the processes that hold its output file, and theirs
       let a; try { a = agentsStopCheck(box, id, now); } catch (err) { return json(res, err.code || 400, {error: {message: err.message}}); }
       const n = await jobStop(a.task.out, Object.values(box.sessions || {}).map(x => +x.pid || 0));
@@ -4425,13 +4455,11 @@ const server = http.createServer(async (req, res) => {
     return json(res, 200, {last: box.last, agent: agentsShown(box, a, now), todo: todosRow(tbox, t.id)});
   }
   const agentAct = /^\/v1\/agents\/([^/]+)\/action$/.exec(url.pathname);
-  if (agentAct && req.method === "POST") { // the panel's Pause/Resume (#1586): {action: "pause"|"resume"}. Only the approver's device, exactly like a card decision (approverError). It grants nothing: it queues an AGENT ACTION row; the main session decides and sets the state
+  if (agentAct && req.method === "POST") { // the panel's Pause/Resume (#1586) and Stop (story #151): {action: "pause"|"resume"|"stop"}. Only the approver's device, exactly like a card decision (approverError). It grants nothing: it queues an AGENT ACTION row; the main session decides and sets the state
     const why = approverError(req);
     if (why) { console.log(`agent action refused: ${why}`); return json(res, 403, {error: {message: why}}); }
     const now = Date.now();
-    while (agentActs.length && now - agentActs[0] > AGENT_ACT_WINDOW_MS) agentActs.shift();
-    if (agentActs.length >= AGENT_ACT_MAX) return json(res, 429, {error: {message: "too many pause/resume requests; wait a minute"}});
-    agentActs.push(now);
+    if (!agentActOk(now)) return json(res, 429, {error: {message: "too many pause/resume/stop requests; wait a minute"}});
     let b; try { b = JSON.parse(await readBodyCapped(req, 4 * 1024) || "{}"); } catch (err) { return json(res, err.code === 413 ? 413 : 400, {error: {message: err.code === 413 ? "too large" : "bad JSON"}}); }
     let id; try { id = decodeURIComponent(agentAct[1]); } catch (err) { return json(res, 400, {error: {message: "bad agent id"}}); }
     const box = agentsLoad(AGENTS_FILE);
@@ -4443,13 +4471,7 @@ const server = http.createServer(async (req, res) => {
       return json(res, 200, {last: box.last, agent: agentsShown(box, r.agent, now), queued: false});
     }
     let r; try { r = agentsRequest(box, id, b && b.action, now); } catch (err) { return json(res, err.code || 400, {error: {message: err.message}}); }
-    if (r.fresh) {
-      saveAgents(box);
-      const owner = r.agent.app && WORKERS.includes(appIdOf(r.agent.app)) ? appIdOf(r.agent.app) : DEFAULT_APP; // the agent's own app queue (F4): the one AI's watcher reads every Worker app, an --app watcher only its own
-      const row = terminalAdd(`${r.agent.pending} ${r.agent.id}`, null, owner, null, {kind: "agent"}); // the watcher prints it as AGENT ACTION #n pause <id>
-      terminalNotify();
-      console.log(`agent action #${row.id}: ${r.agent.pending} ${r.agent.id}`);
-    }
+    if (r.fresh) agentActQueue(box, r.agent);
     return json(res, 200, {last: box.last, agent: agentsShown(box, r.agent, now), queued: r.fresh});
   }
   if (url.pathname === "/v1/agents/auto" && req.method === "POST") { // the hook's automatic agent events (#1610): writes agents.json and, for a worker stuck on a terminal permission prompt, one chat note; never an ask, grant or terminal row (review R2, R4)

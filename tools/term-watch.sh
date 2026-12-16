@@ -20,12 +20,13 @@
 # read-only helper already replied to the app and marked #n done; nothing to
 # --done, it is only there so the session keeps the context. A reply (#1448)
 # reads "TERMINAL MSG #n [app] (reply to note #k: \"snippet\"): text".
-# "AGENT ACTION #n pause <id>" (or resume) is the user's Pause/Resume tap in the
-# Agents panel (#1586): a request, not a command. First confirm it with the
+# "AGENT ACTION #n pause <id>" (or resume, stop) is the user's Pause/Resume/Stop
+# tap in the Agents panel or the board (#1586, story #151): a request, not a command. First confirm it with the
 # bridge: GET /v1/agents must show that id with pending equal to the action
 # (only the approver-gated route sets pending; it lapses after 10 minutes).
 # No match: ignore the line. Else decide; pause or resume your subagent with
-# that registered id, then --agent-paused / --agent-resumed <id>.
+# that registered id, then --agent-paused / --agent-resumed <id>; for stop, end
+# that agent, then --agent-done <id> --state stopped (the row reads "Stopped as you asked").
 # "REACTION #n [app] ❤️ on note #k: \"first 80 chars\"" (or "un-reacted ❤️") is the user's tapback on
 # note k (#1814): ❤️/👍 agree, go ahead; 👎 disagree, don't; ‼️ important; ❓ unclear. Ack it with --read n;
 # reply only to ❓ and 👎.

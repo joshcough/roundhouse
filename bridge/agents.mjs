@@ -61,8 +61,9 @@
 // (--agent-ship pending|installed|none: whether a finished builder's work is on his device). Joined by the bridge:
 // `ask` (an open permission card of this agent, server.mjs askJoin) and `unsaved` (git status at the start and at the
 // stop, agentsDirtyStart/Stop). `seenAt`: he tapped Seen on a row that needed a look (agentsSeen; no AGENT ACTION row).
-// Pause/resume (#1586): the panel's button asks (POST /v1/agents/<id>/action, the approver's device only); agentsRequest
-// marks `pending` ("pause" | "resume") and the bridge queues an AGENT ACTION row for the main session, which decides and
+// Pause/resume (#1586) and Stop (story #151): the panel's button asks (POST /v1/agents/<id>/action, the approver's device
+// only; Stop also from the board, POST /v1/agents/<id>/wrong {stop: true}, his own tap only); agentsRequest
+// marks `pending` ("pause" | "resume" | "stop"; a lapsed one becomes `lapsed`, served as `request` until the next tap or state) and the bridge queues an AGENT ACTION row for the main session, which decides and
 // sets the state itself (--agent-paused / --agent-resumed); any state the main session sets clears `pending`. Automatic
 // events never set `pending` or `paused` (review R2); an automatic move to done/failed/stopped clears `pending`.
 // Every change stamps the row with rev = ++last, so ?since=N answers only what changed after N. Bounded: 50 live rows
@@ -118,8 +119,8 @@ export const AGENT_TICK_LATE_MS = 5 * 60 * 1000; // a steps row with no tick thi
 export const AGENT_DIRTY_MAX = 200;       // changed paths kept per folder at an agent's start
 export const AGENT_DIRTY_REPOS = 4;       // folders watched per agent
 const SESSION_ENDED = "Its session ended";
-export const WHY = {session: "session closed", gone: "process gone", user: "closed by " + USER_NAME, parent: "parent finished", quiet: "no sign of life", error: "ended with an error", owner: "owner ended", again: "ended earlier"}; // a row's `ended` reasons set by the reconcile and the board
-export const AGENT_ACTIONS = ["pause", "resume"];
+export const WHY = {asked: "asked by " + USER_NAME, session: "session closed", gone: "process gone", user: "closed by " + USER_NAME, parent: "parent finished", quiet: "no sign of life", error: "ended with an error", owner: "owner ended", again: "ended earlier"}; // a row's `ended` reasons set by the reconcile and the board
+export const AGENT_ACTIONS = ["pause", "resume", "stop"]; // stop (story #151): a running, waiting or paused agent; the main session stops it
 export const AGENT_EVENTS = ["start", "msg", "status", "done", "upsert", "update", "link", "link-change", "progress", "image", "steps", "step"];
 export const AGENT_IMAGES_MAX = 12;        // pictures kept per row (the newest)
 export const AGENT_PROGRESS_MAX = 10_000_000; // done and total: whole numbers up to this
@@ -629,7 +630,10 @@ export function agentsApply(box, body, now = Date.now()) {
       if (finished(a) && (state === "running" || state === "paused")) { a.lastAt = Math.max(+a.lastAt || 0, now); delete a.quietAt; } // reopened by hand: its silence counts from now, not from before it ended
       a.state = state; a.stateBy = "hand";
       if (state === "done") a.okBy = "hand"; else delete a.okBy; // the coordinator vouches for it (todos.mjs agentOk)
-      delete a.pending; delete a.pendingAt;   // the main session answered a pause/resume request (or overruled it)
+      if (state === "stopped" && (a.pending === "stop" || a.lapsed === "stop")) a.ended = WHY.asked; // it answered his Stop (story #151), even late: the row says so
+      else if (a.ended === WHY.asked && state !== "stopped") delete a.ended;
+      delete a.pending; delete a.pendingAt;   // the main session answered a pause/resume/stop request (or overruled it)
+      delete a.lapsed; delete a.lapsedAt;
       delete a.stopBy;                        // a state set by hand: only a real SubagentStart moves it again
       delete a.seenAt;
       if (state === "running" || state === "queued") delete a.endedAt; else if (!a.endedAt) a.endedAt = now;
@@ -906,7 +910,7 @@ function autoState(a, state, line, now) {
   a.state = state; a.stateAt = now; a.stateBy = "auto"; delete a.ended; // a reason is set by the caller after this (code review 2: a late normal finish keeps none)
   if (line != null) a.act = {text: line, at: now};
   if (state === "running" || state === "waiting") { delete a.endedAt; delete a.seenAt; delete a.unsaved; delete a.rc; } else if (!a.endedAt) a.endedAt = now;
-  if (state === "done" || state === "failed" || state === "stopped") { delete a.pending; delete a.pendingAt; delete a.prompt; delete a.refused; delete a.stall; }
+  if (state === "done" || state === "failed" || state === "stopped") { delete a.pending; delete a.pendingAt; delete a.lapsed; delete a.lapsedAt; delete a.prompt; delete a.refused; delete a.stall; }
   stampFinish(a, now);
 }
 
@@ -1608,7 +1612,7 @@ export function agentsSweep(box, now = Date.now()) {
   for (const a of [...box.agents, ...box.young]) if (a.task && sameRun(a) && !serviceLives(a) && !(now - (+a.task.heldAt || 0) < 5 * 60 * 1000) && now - (+a.lastAt || +a.startedAt || now) >= AGENT_TASK_STALE_MS) { taskEnd(a, "stopped", "No sign of life for 6h", now, {}, "no sign of life for 6h"); a.rev = ++box.last; changed = true; }
   for (const a of box.agents) {
     if (a.state === "queued" && a.hb === "post") { a.state = "done"; a.endedAt = +a.stateAt || now; stampFinish(a, +a.stateAt || now); a.rev = ++box.last; changed = true; } // a row queued by hand after its report was delivered (before agentsApply kept it done)
-    if (a.pending && !pendingLive(a, now)) { delete a.pending; delete a.pendingAt; a.rev = ++box.last; changed = true; }
+    if (a.pending && !pendingLive(a, now)) { a.lapsed = a.pending; a.lapsedAt = now; delete a.pending; delete a.pendingAt; a.rev = ++box.last; changed = true; } // the row says it lapsed (story #151) until the next tap or state
     if ((a.auto || a.aka || a.progress) && !a.task && sameRun(a) && !a.quietAt && now - (+a.lastAt || +a.startedAt || now) >= AGENT_QUIET_MS) { a.quietAt = now; a.rev = ++box.last; changed = true; } // waiting too (#1702): a dead build never wakes its agent
     // a card past its time (unanswered, or lost in a restart): on a live row it is the terminal prompt it fell back to,
     // never nothing (to-do #176: an unanswered permission stays listed until it is answered or the worker ends)
@@ -1857,19 +1861,30 @@ export function agentsWrongClose(box, a, now = Date.now()) {
 // Kept for callers of the old name: the sweep does the lapse.
 export const agentsLapse = agentsSweep;
 
-// A pause/resume request from the panel (the route has already checked who asked). Throws 400 (not pause/resume), 404
+// Which state each request needs: pause a running agent, resume a paused one, stop either (story #151: a waiting agent
+// is running too: it waits on its own tests or jobs). agentActions serves exactly these.
+const requestFits = (a, act) => act === "pause" ? a.state === "running" : act === "resume" ? a.state === "paused" : act === "stop" ? ["running", "waiting", "paused"].includes(a.state) : false;
+// The row's line about an open or lapsed request (story #151), the same words on every client: {action, lapsed, line}, or
+// null. A lapsed one shows until the next tap or any state the main session sets.
+const REQUEST_WORDS = {pause: "Pause", resume: "Resume", stop: "Stop"};
+export function agentRequest(a, now = Date.now()) {
+  if (a.pending && pendingLive(a, now) && REQUEST_WORDS[a.pending]) return {action: a.pending, lapsed: false, line: REQUEST_WORDS[a.pending] + " requested \u00b7 waiting for Claude"};
+  if (a.lapsed && REQUEST_WORDS[a.lapsed] && !finished(a)) return {action: a.lapsed, lapsed: true, line: `${REQUEST_WORDS[a.lapsed]} request not answered in ${Math.round(AGENT_PENDING_MS / 60000)} min \u00b7 tap ${REQUEST_WORDS[a.lapsed]} to ask again`};
+  return null;
+}
+// A pause/resume/stop request from the panel (the route has already checked who asked). Throws 400 (not pause/resume), 404
 // (no such agent) or 409 (pause needs a running agent, resume a paused one). Answers {agent, fresh}: fresh is false when
 // the same request is already pending (and not yet lapsed, AGENT_PENDING_MS), so a second tap queues no second row.
 export function agentsRequest(box, rawId, action, now = Date.now()) {
   const act = String(action == null ? "" : action);
-  if (!AGENT_ACTIONS.includes(act)) throw new AgentError("action must be pause or resume");
+  if (!AGENT_ACTIONS.includes(act)) throw new AgentError("action must be pause, resume or stop");
   const id = cleanId(rawId);
   const a = id && box.agents.find(x => x.id === id);
   if (!a) throw new AgentError("no such agent", 404);
-  if (a.task) throw new AgentError("a background job cannot be paused", 409);
-  if (act === "pause" ? a.state !== "running" : a.state !== "paused") throw new AgentError(`cannot ${act} an agent that is ${a.state}`, 409);
+  if (a.task) throw new AgentError(act === "stop" ? "a background job is stopped only when it is orphaned" : "a background job cannot be paused", 409);
+  if (!requestFits(a, act)) throw new AgentError(`cannot ${act} an agent that is ${a.state}`, 409);
   if (a.pending === act && pendingLive(a, now)) return {agent: a, fresh: false};
-  a.pending = act; a.pendingAt = now;
+  a.pending = act; a.pendingAt = now; delete a.lapsed; delete a.lapsedAt;
   a.rev = ++box.last;
   return {agent: a, fresh: true};
 }
@@ -1906,7 +1921,7 @@ function waitOf(box, a, seen = new Set()) {
 }
 const shown = (a, now = Date.now(), box = null) => {
   const v = {...a};
-  for (const k of ["hb", "bg", "resolved", "stopBy", "act", "statusAt", "toolUseId", "session", "handReport", "stateBy", "unlisted", "dirty", "grp", "rk", "changeOff", "placeOff", "placeAuto", "wtAlt", "hookTick", "spawnGuess", "task", "lockWait", "rc", "wrongTodo", "resultNew", "okBy", "todoIds", "wt", "ciAt", "tq"]) delete v[k];
+  for (const k of ["lapsed", "lapsedAt", "hb", "bg", "resolved", "stopBy", "act", "statusAt", "toolUseId", "session", "handReport", "stateBy", "unlisted", "dirty", "grp", "rk", "changeOff", "placeOff", "placeAuto", "wtAlt", "hookTick", "spawnGuess", "task", "lockWait", "rc", "wrongTodo", "resultNew", "okBy", "todoIds", "wt", "ciAt", "tq"]) delete v[k];
   if (a.wt && a.wt.state === "kept" && a.wt.note) v.worktreeNote = a.wt.note; // "worktree <path> kept: unpushed work" (to-do #133) // session ids stay on the Mac (F9)
   if (Array.isArray(a.steps)) v.steps = a.steps.map(x => ({text: x.text, done: !!x.at, ...(!x.at && a.state === "done" ? {missed: true} : {})})); // to-do #301: data, never the tick times; missed: the row is done and this step was never ticked (msgs #761-#762: "not reported")
   if (tickAt(a)) v.tickAt = tickAt(a); // the newest tick only: the {tick} token (to-do #313)
@@ -1922,6 +1937,7 @@ const shown = (a, now = Date.now(), box = null) => {
   if (a.stall) v.stall = {reason: a.stall.reason, since: +a.stall.since || 0}; // the chip's facts; what it waits on is in show.line
   v.show = agentShow(a, now);
   v.actions = agentActions(a, v.show);
+  { const r = agentRequest(a, now); if (r) v.request = r; else { delete v.pending; delete v.pendingAt; } } // a lapsed pending is never served as live
   if (v.show.kind === "stalled" && v.show.group === "look" && !(a.stall && a.stall.reason === "waiting-permission")) { const st = agentStuck(a, now); if (st && st.since) v.lastAt = st.since; } // the line's {last}: how long it has been stuck
   { const l = lockOf(a, now); if (l && v.show.kind === "waiting" && v.show.line === lockLine(l)) { v.lastAt = l.since; v.lock = {name: l.name, by: l.by, since: l.since}; } } // the line's {last}: how long it has waited; `lock`: the same facts as data (the board's job line)
   if (a.task && v.show.kind === "working") { const q = jobQuietSince(a, now); if (q) { v.lastAt = q; v.quietSince = q; } } // at work but printing nothing: "quiet 28m" counts from its last new output
@@ -2051,6 +2067,7 @@ function agentShowOwn(a, now) {
     if (ship === "installed") return show("finished", "installed", "green", "Done and installed" + (a.ship.text ? " (" + a.ship.text + ")" : "") + " \u00b7 {ship}", hand);
     return show("finished", "done", "grey", "Done \u00b7 {when}", hand);
   }
+  if (a.ended === WHY.asked) return show("finished", "stopped", "grey", "Stopped as " + USER_NAME + " asked \u00b7 {when}", hand);
   return show("finished", "stopped", "grey", (early ? "Stopped early" : "Stopped") + endedText(a) + " \u00b7 {when}", hand || !early);
 }
 
@@ -2100,6 +2117,7 @@ export function agentActions(a, s) {
   if (agentCanSeen(s, a)) out.push("seen");
   if (!a.task && a.state === "running") out.push("pause");
   if (!a.task && a.state === "paused") out.push("resume");
+  if (!a.task && requestFits(a, "stop")) out.push("stop"); // story #151: asks the main session (agentsRequest); a job's "stop" is the orphan rule above
   return out;
 }
 

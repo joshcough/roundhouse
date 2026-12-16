@@ -60,10 +60,10 @@ test("counts.forYou is the badge's to-do part; ord follows the served order", ()
 
 test("every served agent action is accepted; every other tap is refused", () => {
   const c = servedContract();
-  for (const r of c.agents.expect.rows) for (const act of ["seen", "stop", ...AGENT_ACTIONS]) {
+  for (const r of c.agents.expect.rows) for (const act of ["seen", ...AGENT_ACTIONS]) {
     const box = clone(agentSeed());
     let err = null;
-    try { if (act === "seen") agentsSeen(box, r.id, NOW); else if (act === "stop") agentsStopCheck(box, r.id, NOW); else agentsRequest(box, r.id, act, NOW); } catch (e) { err = e; }
+    try { if (act === "seen") agentsSeen(box, r.id, NOW); else if (act === "stop" && box.agents.find(x => x.id === r.id && x.task)) agentsStopCheck(box, r.id, NOW); else agentsRequest(box, r.id, act, NOW); } catch (e) { err = e; } // a job's Stop is the orphan rule; an agent's asks the main session (story #151)
     if (r.actions.includes(act)) assert.ok(!err, `${r.id} ${act} is served but refused: ${err && err.message}`);
     else assert.ok(err, `${r.id} ${act} is accepted but not served`);
   }

@@ -22,6 +22,7 @@ module Component.AgentsHelpers
   , workRows
   , wrongable
   , stoppable
+  , stopAsked
   , WorkView
   , kinds
   , kindOf
@@ -494,8 +495,16 @@ webUrl u = case stripPrefix (Pattern "https://") u <|> stripPrefix (Pattern "htt
 -- | 1 to 64 of [A-Za-z0-9_.:-], never "." or ".." (a dot segment would leave the path).
 -- | Stop (to-do #832): only a job the bridge flags orphaned (a wait loop on the empty output of a task that ended), and
 -- | only on an id the route takes. The bridge checks again (409 for any other row).
+-- | Story #151: an agent row too, when the bridge serves "stop" (running, waiting or paused): the main session is asked to
+-- | stop it. Not while that request is still open (the row says "Stop requested" instead); a lapsed one may be asked again.
 stoppable :: Agent -> Boolean
-stoppable a = a.show.kind == "orphaned" && wrongable a
+stoppable a = wrongable a && (a.show.kind == "orphaned" || (a.worker == "agent" && elem "stop" a.actions && not (stopAsked a)))
+
+-- | An open (not lapsed) Stop request on this row: the bridge's `request`.
+stopAsked :: Agent -> Boolean
+stopAsked a = case a.request of
+  Just r -> r.action == "stop" && not r.lapsed
+  Nothing -> false
 
 wrongable :: Agent -> Boolean
 wrongable a = n >= 1 && n <= 64 && a.id /= "." && a.id /= ".." && not (any (not <<< ok) cs)

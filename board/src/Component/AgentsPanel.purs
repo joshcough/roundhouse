@@ -271,7 +271,7 @@ render ws p =
                   Nothing -> HH.text ""
               , RowActions.render "agents" a.id (agentBar a) -- reply everywhere: Reply on every Work row, beside its opener
               ]
-          ] <> (let c = refChips p.refs a.label <> storyChip ("ai.agents.story." <> a.id) (M.lookup ("agent:" <> a.id) p.stories) in if null c then [] else [ HH.div [ cls [ "row-refs" ], testId ("ai.agents.refs." <> a.id) ] c ]) <> (if hiddenNow then [ unhide a ] else []) <> (if isJob a then jobBody a isOpen else agentBody a) <> (if isOpen && not (null f.same) then [ sameWait f ] else []) <> (if isOpen then [ details a ] else [])
+          ] <> (let c = refChips p.refs a.label <> storyChip ("ai.agents.story." <> a.id) (M.lookup ("agent:" <> a.id) p.stories) in if null c then [] else [ HH.div [ cls [ "row-refs" ], testId ("ai.agents.refs." <> a.id) ] c ]) <> (if hiddenNow then [ unhide a ] else []) <> (if isJob a then jobBody a isOpen else agentBody a) <> request a <> stop a <> (if isOpen && not (null f.same) then [ sameWait f ] else []) <> (if isOpen then [ details a ] else [])
         )
   -- a Job or Workflow row is one line (its head) until opened; a failed one adds its last output line, cut to one line
   jobBody a isOpen = about a <> jobRest a isOpen
@@ -338,7 +338,7 @@ render ws p =
             Nothing -> []
           <> (if null a.images then [] else [ section "Pictures", HH.div [ cls [ "pics" ], testId ("ai.agents.images." <> a.id) ] (map (picture p.images p.zoomed ("Picture from " <> a.label)) a.images) ])
           <> (if a.brief == "" && null a.messages && a.report == Nothing && null a.images && null (where_ a) && not (isJob a) then [ HH.p [ cls [ "dim" ] ] [ HH.text "No brief, messages or report yet." ] ] else [])
-          <> [ HH.div [ cls [ "row-actions" ] ] (stop a <> hideLike a <> wrong a) ]
+          <> [ HH.div [ cls [ "row-actions" ] ] (hideLike a <> wrong a) ]
       )
   -- a hidden row, shown for now: its rule can go
   unhide a =
@@ -353,19 +353,29 @@ render ws p =
         [ HH.div [ cls [ "fix" ] ]
             [ HH.button [ cls [ "chip" ], HP.type_ HP.ButtonButton, HE.onClick \_ -> HideLike a.label, testId ("ai.agents.hide." <> a.id), HP.title ("Hide \"" <> a.label <> "\" rows on this device (a failed one still shows)") ] [ HH.text "Hide rows like this" ] ]
         ]
-  -- to-do #832: Stop on an orphaned job (a wait loop that can never end): asks in the row first, then the bridge ends it
+  -- story #151: an open or lapsed Pause/Resume/Stop request, in the bridge's words, on the closed row too
+  request a = case a.request of
+    Just r | a.show.group /= "finished" -> [ HH.div [ cls [ "line", if r.lapsed then "tone-orange" else "dim" ], testId ("ai.agents.request." <> a.id) ] [ HH.text r.line ] ]
+    _ -> []
+  -- to-do #832: Stop on an orphaned job (a wait loop that can never end): the bridge ends its processes. Story #151: Stop
+  -- on a running or paused agent: the bridge asks the main session to stop it. Its own line under the row (like Fix it on
+  -- a change: a touch screen has no hover bar), and it asks in the row first.
   stop a
     | not (stoppable a) = []
     | p.stopAsk == Just a.id =
         [ HH.div [ cls [ "fix-ask" ], testId ("ai.agents.stop.ask." <> a.id) ]
-            [ HH.div [] [ HH.text "Stop this job? Its processes on the Mac are ended." ]
+            [ HH.div [] [ HH.text (if isJob a then "Stop this job? Its processes on the Mac are ended." else "Stop this agent? Claude is asked to stop it, and the row says when it has.") ]
             , HH.button [ cls [ "chip" ], HP.type_ HP.ButtonButton, HE.onClick \_ -> StopCancel, testId ("ai.agents.stop.cancel." <> a.id) ] [ HH.text "Cancel" ]
             , HH.button [ cls [ "send" ], HP.type_ HP.ButtonButton, HE.onClick \_ -> StopSend a.id, testId ("ai.agents.stop.confirm." <> a.id) ] [ HH.text "Stop it" ]
             ]
         ]
     | otherwise =
         [ HH.div [ cls [ "fix" ] ]
-            [ HH.button [ cls [ "chip" ], HP.type_ HP.ButtonButton, HP.disabled (elem a.id p.wrongSending), HE.onClick \_ -> StopAsk a.id, testId ("ai.agents.stop." <> a.id) ] [ HH.text (if elem a.id p.wrongSending then "Stopping..." else "Stop") ] ]
+            ( [ HH.button [ cls [ "chip" ], HP.type_ HP.ButtonButton, HP.disabled (elem a.id p.wrongSending), HE.onClick \_ -> StopAsk a.id, testId ("ai.agents.stop." <> a.id), HP.title (if isJob a then "Stop this job (asks first)" else "Ask Claude to stop this agent (asks first)") ] [ HH.text (if elem a.id p.wrongSending then "Stopping..." else "Stop") ] ]
+                <> case p.wrongNote of
+                  Just n | n.id == a.id && not (elem a.id p.open) -> [ HH.span [ cls [ "dim" ], testId ("ai.agents.stop.note." <> a.id) ] [ HH.text (" " <> n.text) ] ] -- an opened row shows it under "This is wrong"
+                  _ -> []
+            )
         ]
   -- docs/plans/2026-12-11-work-reconcile.md: "This is wrong": asks in the row, then the bridge closes it and files a to-do
   wrong a

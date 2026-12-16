@@ -102,17 +102,23 @@ import Utils.Time (ago, clock, dayText, fullText, span)
 -- | Now's headed groups, in order (empty ones hidden). To-do #932: a paused agent has its own "Paused" group (it sat under
 -- | "Not started" while its card said "started 9:49 AM"); the bridge serves it in group "idle", so the board splits it off
 -- | by its kind (groupOf). To-do #942: the queued rows' group says "Queued", as the Now tab counts them ("1 queued").
+-- | To-do #1054: no "Needs a look" group ("this column has been nothing but noise to me"): a row that needs his own move
+-- | (the bridge's group "look": an open card, a permission prompt, a refusal) is drawn first under Working.
 groups :: Array (Tuple String String)
-groups = [ Tuple "look" "Needs a look", Tuple "working" "Working", Tuple "paused" "Paused", Tuple "idle" "Queued" ]
+groups = [ Tuple "working" "Working", Tuple "paused" "Paused", Tuple "idle" "Queued" ]
 
 -- | To-do #980 (the #187 reviewer): a Work row's opener ends in a word, not a bare ▾ nobody could read: "Details ▾"
 -- | closed, "Details ▴" open (the row's aria-expanded says the same to VoiceOver).
 chevText :: Boolean -> String
 chevText open = "Details " <> (if open then "▴" else "▾")
 
--- | The Now group a row is drawn under: the bridge's group, except a paused row ("idle" + kind "paused") is "paused".
+-- | The Now group a row is drawn under: the bridge's group, except a paused row ("idle" + kind "paused") is "paused" and
+-- | a row that needs him ("look") is "working" (to-do #1054).
 groupOf :: Agent -> String
-groupOf a = if a.show.group == "idle" && a.show.kind == "paused" then "paused" else a.show.group
+groupOf a
+  | a.show.group == "idle" && a.show.kind == "paused" = "paused"
+  | a.show.group == "look" = "working"
+  | otherwise = a.show.group
 
 -- | The Work lane's rows: system jobs (the Roundhouse's own plumbing) only when "Show system jobs" is on, so the
 -- | counts leave them out too.
@@ -327,7 +333,8 @@ jobsFold kids = { quiet, loud, line: summary }
   rows = concatMap (\f -> [ f.lead ] <> f.same) quiet
   n = length rows
   newest = uncons (sortBy (\a b -> compare b.startedAt a.startedAt) rows)
-  summary = show n <> (if n == 1 then " job running" else " jobs running") <> maybe "" (\x -> (if n == 1 then " · " else " · newest: ") <> x.head.label) newest
+  verb = if n > 0 && all (\a -> a.show.kind == "waiting") rows then " waiting" else " running" -- to-do #1054: waits say so
+  summary = show n <> (if n == 1 then " job" else " jobs") <> verb <> maybe "" (\x -> (if n == 1 then " · " else " · newest: ") <> x.head.label) newest
 
 -- | Who started a job: its agent (the row, when listed), an agent no longer listed, the main session, another session.
 data StartedBy = ByAgent Agent | ByGoneAgent | ByMain | BySession | ByNobody
@@ -375,7 +382,8 @@ isJob :: Agent -> Boolean
 isJob a = a.worker /= "agent"
 
 -- | A Job or Workflow row's short status, on its one line: "running · 4m" (elapsed; a Service: "up 1h 10m"; to-do #958:
--- | one that needs a look says so first, "stuck · running 45m", "may be stuck · running 4h 06m"),
+-- | to-do #1054: a wait, a quiet job and one Claude was told about say the bridge's own words, "Waiting on GitHub run
+-- | 4924 · 1h 35m"),
 -- | else "done", "failed" or "stopped" with its exit code when it has one ("failed · exit 3"). A job at work that
 -- | prints nothing (to-do #750: the bridge serves its `quietSince`): "running · quiet 28m". A job queued on a lock
 -- | (to-do #832: the bridge serves `lock`): "waiting for test slot · held by <label> · 20m"; a wait loop that can never
@@ -383,6 +391,7 @@ isJob a = a.worker /= "agent"
 jobStatus :: Number -> Agent -> String
 jobStatus now a
   | a.show.group == "working", Just l <- a.lock = "waiting for " <> l.name <> " · held by " <> l.by <> " · " <> span (now - l.since)
+  | a.show.group == "working" && elem a.show.kind [ "waiting", "stalled", "orphaned" ] = spans now a a.show.line -- to-do #1054: the bridge's own words ("Waiting on GitHub run 4924 · 1h 35m", "Claude was told: …"), never "stuck"
   | a.show.kind == "orphaned" = "orphaned · " <> span (now - a.startedAt)
   | a.show.group == "working", Just t <- a.timerEnd = show (max 1 (Int.ceil ((t - now) / 60000.0))) <> " min left" -- to-do #994: never "running · 2m" beside "Timer · 26 min left"
   | a.show.group == "working", Just q <- a.quietSince = "running · quiet " <> span (now - q)
@@ -402,6 +411,12 @@ jobStatus now a
         "stopped" -> "stopped"
         "quiet" -> "stopped"
         _ -> "done"
+
+-- | A bridge sentence with its length tokens filled ({state}, {last}: "42m"); a token whose time the row lacks reads
+-- | from the row's start.
+spans :: Number -> Agent -> String -> String
+spans now a = replaceAll (Pattern "{state}") (Replacement (span (now - fromMaybe a.startedAt a.stateAt)))
+  >>> replaceAll (Pattern "{last}") (Replacement (span (now - fromMaybe a.startedAt a.lastAt)))
 
 -- | A failed job's last output line (the one time it matters on the closed row), else nothing.
 jobFailLine :: Agent -> Maybe String
@@ -488,7 +503,10 @@ finishedRows :: Array Agent -> Array Agent
 finishedRows = filter isFinished
 
 inGroup :: String -> Array Agent -> Array Agent
-inGroup g = filter (\a -> groupOf a == g)
+inGroup g rs = filter (\a -> needsHim a) xs <> filter (not <<< needsHim) xs
+  where
+  xs = filter (\a -> groupOf a == g) rs
+  needsHim a = a.show.group == "look"
 
 -- | The row's sentence with its time tokens filled. A token whose time the row lacks takes its " · " part of the
 -- | sentence with it; in the first part it reads "a while".
@@ -651,7 +669,7 @@ folds = foldl add []
 
 -- | A Now group as drawn (to-do #405: "background jobs show under the worker that started them"): each top Fold with the
 -- | job Folds its agent started right under it (`kids`). A job Fold goes under its agent when that agent is listed in Now
--- | (any group) and the job does not need a look itself (a stuck job stays up in Needs a look). `rows`: the Now rows the
+-- | (any group) and the job does not need him itself (one that waits on his OK stays a top row, first under Working). `rows`: the Now rows the
 -- | filters leave, in order.
 type Entry = { fold :: Fold, kids :: Array Fold }
 

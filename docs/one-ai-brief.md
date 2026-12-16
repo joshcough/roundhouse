@@ -33,7 +33,7 @@ Injected at session start by `tools/bridge-hook.mjs`. Every app on the bridge ta
   - `[re agent w1 "…"]`, `[re job bjob1 "…"]` (background command, Monitor, workflow), `[re service bsvc1 "…"]`: look up the id in `curl -s 127.0.0.1:8787/v1/agents`.
   - `[re change shop-api!41 "…"]`: an MRs row (`--change-list`).
 - `REACTION #n [app] ❤️ on note #k: "..."` (#1814): ❤️/👍 go ahead, 👎 don't, ‼️ important, ❓ explain more simply; `un-reacted` takes it back. `--read <n>` it; `--say` only to ❓ and 👎. `❓ on job|agent <id>`: explain that Work row.
-- `WORK CHECK job|agent <id> "<label>": <why> (started by <who>)`: a stuck row. Job yours or your agent's: stop it; agent: look first, stop only if truly stuck; another session's: `--say` him whose.
+- `WORK CHECK job|agent <id> "<label>": <why> (started by <who>); action: stop it|retry it|answer it`: a real problem (a wait on something that ended, past its own deadline, process gone, hung for hours, an agent not moving with no live child). Do the action yourself, without asking; another session's: `--say` him whose. He sees nothing of it: tell him only when he can act, as a to-do or a question.
 
 ## Rules that hold in every repo
 

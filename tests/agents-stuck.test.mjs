@@ -1,7 +1,7 @@
 // tests/agents-stuck.test.mjs — to-do #405 (msgs 578-581: ten "Wait/Block until main CI done" rows from three workers on one
-// GitHub run; one worker sat 3 h waiting after its PR had merged). bridge/agents.mjs: 20 minutes with no sign of life puts
-// an agent or a job under Needs a look as "Stuck: <the last thing it did>, {last}" ({last} counting from that sign of
-// life); output that only repeats its last lines is no sign of life; a service never is stuck; Seen quiets a stuck job until
+// GitHub run; one worker sat 3 h waiting after its PR had merged). bridge/agents.mjs: 20 minutes with no sign of life shows
+// an agent or a job (not a wait) grey under Working as "Quiet for {last} · <the last thing it did>" ({last} counting from
+// that sign of life; to-do #1054: no Needs a look, the Work check wakes Claude); output that only repeats its last lines is no sign of life; a service never is stuck; Seen quiets a stuck job until
 // new output; a wait job is served `wait: {key, on}` so the board folds identical waits into one row.
 import test from "node:test";
 import assert from "node:assert/strict";
@@ -26,17 +26,20 @@ test("20 minutes is the rule for agents and jobs alike", () => {
   assert.equal(AGENT_STALL_SILENT_MS, 20 * MIN);
 });
 
-test("a job whose output only repeats itself is stuck after 20 min: Needs a look, 'Stuck: last output …', {last} from its last new line", () => {
+test("a job whose output only repeats itself is stuck after 20 min: grey under Working, 'Quiet for {last} · last output …', {last} from its last new line; a wait never is", () => {
   const t0 = (T += 10 * 3600e3), b = box();
   writeFileSync(outOf("bw1"), "in_progress\n");
   touch("bw1", t0);
-  agentsAuto(b, {event: "task", session: "s1", taskId: "bw1", type: "shell", label: "Wait for main CI run", out: outOf("bw1")}, t0);
+  agentsAuto(b, {event: "task", session: "s1", taskId: "bw1", type: "shell", label: "Deploy the site", out: outOf("bw1")}, t0);
+  writeFileSync(outOf("bw2"), "in_progress\n"); touch("bw2", t0);
+  agentsAuto(b, {event: "task", session: "s1", taskId: "bw2", type: "shell", label: "Wait for main CI run", out: outOf("bw2")}, t0);
   assert.equal(row(b, "bw1", t0 + 2 * MIN).show.kind, "working");
   // the loop prints the same line every few minutes: the file changes, its last lines do not
   for (const m of [5, 10, 15, 21]) { writeFileSync(outOf("bw1"), "in_progress\n"); touch("bw1", t0 + m * MIN); row(b, "bw1", t0 + m * MIN + 1); }
   const r = row(b, "bw1", t0 + 25 * MIN);
-  assert.deepEqual([r.show.group, r.show.kind, r.show.tone], ["look", "stalled", "orange"]);
-  assert.equal(r.show.line, 'Stuck: last output "in_progress", {last}');
+  assert.deepEqual([r.show.group, r.show.kind, r.show.tone], ["working", "stalled", "grey"]);
+  assert.equal(r.show.line, 'Quiet for {last} \u00b7 last output "in_progress"');
+  assert.deepEqual([row(b, "bw2", t0 + 25 * MIN).show.kind, row(b, "bw2", t0 + 25 * MIN).show.line], ["waiting", "Waiting on main CI run \u00b7 {state}"], "the same quiet as a wait: a wait, not stuck (to-do #1054)");
   assert.ok(Math.abs(r.lastAt - (t0 + 2 * MIN)) <= 2 * MIN, "{last} counts from the first time it said in_progress, not the latest repeat");
   // a new line is a sign of life
   appendFileSync(outOf("bw1"), "completed\n");
@@ -57,13 +60,13 @@ test("a service or a Monitor is quiet by design: never stuck; Seen quiets a stuc
   assert.equal(row(b, "bm1", now).show.kind, "working");
   assert.equal(row(b, "bj1", now).show.kind, "stalled");
   agentsSeen(b, "bj1", now + 1);
-  assert.notEqual(row(b, "bj1", now + 2).show.group, "look", "Seen: off Needs a look");
+  assert.notEqual(row(b, "bj1", now + 2).show.kind, "stalled", "Seen: no longer said stuck");
   appendFileSync(outOf("bj1"), "linking\n"); touch("bj1", now + MIN);
   row(b, "bj1", now + MIN + 20000);
   assert.equal(row(b, "bj1", now + 25 * MIN).show.kind, "stalled", "silent 20 min again after new output: stuck again");
 });
 
-test("an agent silent 20 min: Needs a look, 'Stuck: <its last step>, {last}'; agentStuck gives the to-do the same facts", () => {
+test("an agent silent 20 min: grey under Working, 'Quiet for {last} · last: <its last step>'; agentStuck gives the to-do the same facts", () => {
   const t0 = (T += 10 * 3600e3), b = box();
   agentsAuto(b, {event: "start", session: "s1", agentId: "w1", agentType: "general-purpose"}, t0);
   agentsAuto(b, {event: "activity", session: "s1", agentId: "w1", what: "Wait for the PR's GitHub checks"}, t0 + MIN);
@@ -72,7 +75,7 @@ test("an agent silent 20 min: Needs a look, 'Stuck: <its last step>, {last}'; ag
   assert.equal(row(b, "w1", t0 + 20 * MIN).show.group, "working", "19 min: not yet");
   agentsStalls(b, t0 + 21 * MIN);
   const r = row(b, "w1", t0 + 21 * MIN);
-  assert.deepEqual([r.show.group, r.show.kind, r.show.line], ["look", "stalled", "Stuck: Wait for the PR's GitHub checks, {last}"]);
+  assert.deepEqual([r.show.group, r.show.kind, r.show.line], ["working", "stalled", "Quiet for {last} \u00b7 last: Wait for the PR's GitHub checks"]);
   assert.equal(r.lastAt, t0 + MIN);
   const a = b.agents.find(x => x.id === "w1");
   assert.deepEqual(agentStuck(a, t0 + 21 * MIN), {what: "Wait for the PR's GitHub checks", since: t0 + MIN});

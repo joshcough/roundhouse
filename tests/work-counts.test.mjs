@@ -1,7 +1,8 @@
 // The Work tab's counts (docs/plans/2026-12-15-lanes-and-counts.md, part 2). "Now 20" was every unfinished row: 4 agents,
 // the 13 test runs those agents started, 3 services. The bridge now serves the numbers (`counts.now` on GET /v1/agents) so
 // the board and the app print the same ones: agents are the live top-level workers (the worker limit's own count), a job
-// under its agent is not a headline number, and "needs you" is every row under Needs a look.
+// under its agent is not a headline number, and "needs you" is every row that needs his own move (group "look": a card, a
+// prompt, a refusal; to-do #1054: never a long or stuck job, which is Claude's).
 import test from "node:test";
 import assert from "node:assert/strict";
 import {readFileSync} from "node:fs";
@@ -34,7 +35,7 @@ test("agents is the worker limit's own count: no helper an agent started, no que
   assert.equal(now(rows).queued, 1);
 });
 
-test("needs you: a row of any kind under Needs a look; a job that needs a look is not under its agent", () => {
+test("needs you: a row that needs his own move (card, prompt, refusal); a long job is Claude's and sits under its agent (to-do #1054)", () => {
   const rows = [
     a("card", {ask: {id: "k", kind: "permission", what: "Run it", expiresAt: NOW + 10 * MIN}}),
     a("prompt", {prompt: {what: "Bash: npm test", at: NOW - MIN}}),
@@ -44,8 +45,8 @@ test("needs you: a row of any kind under Needs a look; a job that needs a look i
   ];
   const c = now(rows);
   assert.equal(c.needsYou, agentsView(box(rows), 0, NOW).agents.filter(r => r.show.group === "look").length);
-  assert.equal(c.needsYou, 4);
-  assert.deepEqual([c.jobsUnder, c.jobsOwn], [1, 1]);
+  assert.equal(c.needsYou, 3);
+  assert.deepEqual([c.jobsUnder, c.jobsOwn], [2, 0]);
 });
 
 test("a job whose agent has finished is its own; the Roundhouse's own plumbing is never counted", () => {

@@ -141,7 +141,16 @@ type Todo =
   , stale :: Array Stale
   , blockedServed :: Maybe Boolean
   , status :: Maybe Status
+  -- To-do #1052 (bridge/todos.mjs questionFollowUp): an answered question's follow-up row names the question and his answer
+  -- (`followUpOf`); the answered question names its follow-up and whether it is done (`followUp`). Nothing: no link.
+  , followUpOf :: Maybe FollowUpOf
+  , followUp :: Maybe FollowUp
   }
+
+-- | `mine`: the follow-up is his step (served `for: "you"`), else Claude's.
+type FollowUpOf = { todo :: Int, title :: String, answer :: String, mine :: Boolean }
+
+type FollowUp = { todo :: Int, title :: String, answer :: String, done :: Boolean, mine :: Boolean }
 
 -- | One step's state (to-do #295): ticked (by "user" or "claude"), a tell step, the label of the value it asks for and the
 -- | value entered.
@@ -325,6 +334,8 @@ decodeTodo j = do
     , tab: nonEmpty (str o "tab")
     , blockedServed: bool o "blocked"
     , status: field o "status" >>= obj >>= \x -> { text: _, tone: strOr "miss" x "tone" } <$> nonEmpty (str x "text")
+    , followUpOf: field o "followUpOf" >>= obj >>= \x -> { todo: _, title: strOr "" x "title", answer: strOr "" x "answer", mine: str x "for" == Just "you" } <$> int x "todo"
+    , followUp: field o "followUp" >>= obj >>= \x -> { todo: _, title: strOr "" x "title", answer: strOr "" x "answer", done: boolOr false x "done", mine: str x "for" == Just "you" } <$> int x "todo"
     }
   where
   nonEmpty = case _ of

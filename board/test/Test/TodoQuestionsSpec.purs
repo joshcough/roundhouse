@@ -5,7 +5,7 @@ module Test.TodoQuestionsSpec where
 import Prelude
 
 import Bridge.Types.Todo (Todo, decodeTodo, isCardQuestion, isExternal)
-import Component.TodosHelpers (Src(..), Tab(..), parseSrc, passes, optionsClickable, pickTarget, optionLabel, isRecommended, recommendedChip, questionStatus, questionStatusClass, questionTimes, readyCount, srcId, tagClass, tagOf)
+import Component.TodosHelpers (Src(..), Tab(..), followUpLine, parseSrc, passes, optionsClickable, pickTarget, optionLabel, isRecommended, recommendedChip, questionStatus, questionStatusClass, questionTimes, readyCount, srcId, tagClass, tagOf)
 import Data.Argonaut.Parser (jsonParser)
 import Data.Array (catMaybes, filter)
 import Data.Either (hush)
@@ -29,6 +29,31 @@ ids = map _.id
 
 spec :: Spec Unit
 spec = describe "to-do questions" do
+  -- to-do #1052: an answered question never just disappears: its follow-up row stays under Questions, linked both ways
+  it "an answered question's follow-up stays under Questions, and the two rows name each other" do
+    let
+      fu = catMaybes
+        [ row """{"id": 20, "title": "Doing: yes", "kind": "for-claude", "tab": "forClaude", "tag": "Follow-up", "followUpOf": {"todo": 3, "title": "ship it?", "answer": "yes", "for": "claude"}}"""
+        , row """{"id": 3, "title": "ship it?", "kind": "for-you", "source": "question", "note": 7, "done": true, "outcome": "answered", "followUp": {"todo": 20, "title": "Doing: yes", "answer": "yes", "done": false, "for": "claude"}}"""
+        , row """{"id": 4, "title": "ship it?", "kind": "for-you", "source": "question", "note": 7, "done": true, "followUp": {"todo": 21, "title": "Done: no", "answer": "no", "done": true}}"""
+        , row """{"id": 1, "title": "Sign in", "kind": "for-you"}"""
+        , row """{"id": 22, "title": "Your step: narrow it", "kind": "for-you", "tag": "Follow-up", "followUpOf": {"todo": 5, "title": "Narrow it?", "answer": "narrow it", "for": "you"}}"""
+        , row """{"id": 5, "title": "Narrow it?", "kind": "for-you", "source": "question", "done": true, "followUp": {"todo": 22, "title": "Your step: narrow it", "answer": "narrow it", "done": false, "for": "you"}}"""
+        , row """{"id": 21, "title": "Done: no", "kind": "for-claude", "done": true, "tag": "Follow-up", "followUpOf": {"todo": 4, "title": "ship it?", "answer": "no"}}"""
+        ]
+    ids (filter (passes { from: Questions, repo: Nothing, change: Nothing }) fu) `shouldEqual` [ 20, 3, 4, 22, 5, 21 ]
+    ids (filter (passes { from: Quick, repo: Nothing, change: Nothing }) fu) `shouldEqual` [ 20, 1, 22, 21 ]
+    map tagOf fu `shouldEqual` [ "Follow-up", "Question", "Question", "Quick", "Follow-up", "Question", "Follow-up" ]
+    map tagClass fu `shouldEqual` [ "src-question", "src-question", "src-question", "src-quick", "src-question", "src-question", "src-question" ]
+    map followUpLine fu `shouldEqual`
+      [ Just { lead: "Your answer \x201Cyes\x201D to", link: "#3 ship it?", target: 3, done: false, hint: "Closes when Claude's work lands, or by hand." }
+      , Just { lead: "Claude is doing:", link: "#20 yes", target: 20, done: false, hint: "" }
+      , Just { lead: "Done:", link: "#21 no", target: 21, done: true, hint: "" }
+      , Nothing
+      , Just { lead: "Your answer \x201Cnarrow it\x201D to", link: "#5 Narrow it?", target: 5, done: false, hint: "Closes when you tick it." }
+      , Just { lead: "Waiting on you:", link: "#22 narrow it", target: 22, done: false, hint: "" }
+      , Just { lead: "Finished. Your answer \x201Cno\x201D to", link: "#4 ship it?", target: 4, done: true, hint: "" }
+      ]
   it "decodes a question row: its card and options; a card row has no tick box, a note row keeps one" do
     map _.source rows `shouldEqual` [ "quick", "question", "question", "issue" ]
     map _.ask rows `shouldEqual` [ Nothing, Just "card-aaaaaa", Nothing, Nothing ]

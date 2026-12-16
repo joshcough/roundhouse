@@ -1,0 +1,4 @@
+- Finished agents no longer linger on Work > Now (to-do #990). An agent whose row was already archived and that wakes again (its own leftover background work, or a message) no longer gets a fresh row labelled 'general-purpose' that shows "Waiting on its report" for a day; if it does real work, its old row comes back with its label and report.
+- An agent's row is labelled from its Agent description (read from Claude Code's meta file) whenever the spawn note is missed, never from the agent type.
+- Backstop: a row that stopped without a report, whose task Claude Code says has ended, is marked done after 30 minutes idle, with the reason "its task ended, then idle" (it closes no to-do).
+- A worker that goes on after a refusal (a Retry card that timed out, then resumed) leaves Needs a look at its next tool call or step tick.

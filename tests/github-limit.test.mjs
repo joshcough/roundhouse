@@ -1,4 +1,4 @@
-// tests/github-limit.test.mjs: GitHub's rate limit is a wait, not a failure (docs/github-budget.md; Josh #1054, #1056).
+// tests/github-limit.test.mjs: GitHub's rate limit is a wait, not a failure (docs/github-budget.md).
 // tools/github-limit.mjs learns when the limit ends and writes it down; the bridge's scheduler starts no GitHub watcher
 // before then and shows "GitHub is limiting us until HH:MM" once; the Stories CLI makes no call while it holds.
 import test from "node:test";

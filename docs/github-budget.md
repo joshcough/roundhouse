@@ -14,7 +14,7 @@ Every GitHub watcher (CI failures, Issues and plans, Changes, Stories, Actions m
 - every GitHub caller reads that file first and makes no call until then: the bridge's scheduler starts no GitHub
   watcher, the Stories CLI answers "GitHub is limiting us until HH:MM" without calling, the live merger skips its pass.
 
-The watcher's line on the board says **GitHub is limiting us until HH:MM** (state `limited`, amber), once: it is a wait,
+The watcher's line on the board says **paused: GitHub is limiting us until HH:MM** (state `limited`, amber), once: it is a wait,
 not a failure, so it never backs off further, never counts toward the three failed passes that file a For You row, and
 the next pass runs when the limit ends. A watcher pass that hits the limit prints a `WATCHER-WAIT {"until", "note"}`
 line and exits 0; a pass that only says "rate limit" in its error (an older script, a forge CLI's own words) is taken

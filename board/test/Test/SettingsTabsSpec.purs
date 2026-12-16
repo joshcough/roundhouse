@@ -38,6 +38,7 @@ spec = describe "Settings: tabs (to-do #761)" do
     map (\s -> { id: s.id, tab: sectionTab s.id }) (sections (app General)) `shouldEqual`
       [ { id: "display", tab: General }
       , { id: "tabs", tab: General }
+      , { id: "history", tab: General }
       , { id: "connection", tab: Connection }
       , { id: "notifications", tab: Notifications }
       , { id: "phone", tab: Connection }
@@ -64,12 +65,12 @@ spec = describe "Settings: tabs (to-do #761)" do
     elem "class=settings-tabbar" (facts (app General)) `shouldEqual` true
 
   it "only the open tab's sections are drawn, and exactly one tab is marked open" do
-    sectionsDrawn (facts (browser General)) `shouldEqual` [ "testid=board.settings.display", "testid=board.settings.tabs" ]
+    sectionsDrawn (facts (browser General)) `shouldEqual` [ "testid=board.settings.display", "testid=board.settings.tabs", "testid=board.settings.history" ]
     sectionsDrawn (facts (browser Connection)) `shouldEqual` [ "testid=board.settings.connection", "testid=board.settings.phone" ]
     sectionsDrawn (facts (browser Watchers)) `shouldEqual` [ "testid=board.settings.watchers" ]
     sectionsDrawn (facts (browser Addons)) `shouldEqual` [ "testid=board.settings.addons" ]
     sectionsDrawn (facts (browser Advanced)) `shouldEqual` [ "testid=board.settings.bridge" ]
-    sectionsDrawn (facts (app General)) `shouldEqual` [ "testid=board.settings.display", "testid=board.settings.tabs", "testid=board.settings.dictation" ]
+    sectionsDrawn (facts (app General)) `shouldEqual` [ "testid=board.settings.display", "testid=board.settings.tabs", "testid=board.settings.history", "testid=board.settings.dictation" ]
     sectionsDrawn (facts (app Notifications)) `shouldEqual` [ "testid=board.settings.notifications" ]
     for_ all \t -> do
       let f = facts (app t)
@@ -86,17 +87,27 @@ spec = describe "Settings: tabs (to-do #761)" do
     let f = facts (app General)
     elem "testid=board.dictationCard" f `shouldEqual` true
     length (filter (_ == "class=settings-card") f) `shouldEqual` 1
-    length (filter (_ == "class=settings-card-title") f) `shouldEqual` 3 -- Text size, Hidden tabs (to-do #1007), Dictation
+    length (filter (_ == "class=settings-card-title") f) `shouldEqual` 4 -- Text size, Hidden tabs (to-do #1007), Chat history (story #213), Dictation
     elem "text=Dictation" f `shouldEqual` true
     elem "testid=board.prefToggle.dictationWhere.mac" f `shouldEqual` true
     -- the section draws no h3 of its own: its only "Dictation" is the card's title
     length (filter (_ == "text=Dictation") f) `shouldEqual` 1
     elem "testid=board.dictationCard" (facts (browser General)) `shouldEqual` false
 
+  it "story #213: General says how much chat history this device keeps (Counting… until it is read), in a browser and the app" do
+    for_ [ browser General, app General ] \v -> do
+      let f = facts v
+      elem "testid=board.history" f `shouldEqual` true
+      elem "text=Chat history on this device" f `shouldEqual` true
+      elem "text=Counting…" f `shouldEqual` true
+    let line = "12,345 messages kept (8.3 MB). Keeps up to 20,000 messages or 50 MB; the oldest go first."
+    elem ("text=" <> line) (facts ((browser General) { history = line })) `shouldEqual` true
+    elem "testid=board.history" (facts (browser Connection)) `shouldEqual` false
+
   it "a kept tab this device does not draw (Notifications, in a browser) opens the first tab instead" do
     current (map _.id (sections (browser Notifications))) Notifications `shouldEqual` General
     current (map _.id (sections (app Notifications))) Notifications `shouldEqual` Notifications
-    sectionsDrawn (facts (browser Notifications)) `shouldEqual` [ "testid=board.settings.display", "testid=board.settings.tabs" ]
+    sectionsDrawn (facts (browser Notifications)) `shouldEqual` [ "testid=board.settings.display", "testid=board.settings.tabs", "testid=board.settings.history" ]
 
   it "the gear's dot is repeated on its tab: a refused pairing on Connection, a refused bridge setting on Advanced" do
     let refusedPair = (browser General) { phoneError = Just "the relay did not answer" }

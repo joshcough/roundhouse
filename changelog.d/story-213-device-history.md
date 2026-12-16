@@ -1,0 +1,2 @@
+- Chat history stays on each device (story #213): the board (in a browser and in the app) keeps every message and note it is served, up to 20,000 or 50 MB (the oldest go first), shows them with no connection, and Show older pages back through them. Settings > General says how much is kept.
+- `GET /v1/board/thread?before=<t>` reads on into the bridge's archive (`archive/terminal-*.jsonl`, `inbox-*.jsonl`), so a new device can page back past the live 200 to the first message.

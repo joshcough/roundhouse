@@ -214,6 +214,41 @@ final class BoardShellTests: XCTestCase {
         XCTAssertTrue(stub.requests(method: "POST", pathPrefix: "/v1/asks").isEmpty, "a decision never leaves the device")
     }
 
+    /// Story #213: the board keeps chat history in IndexedDB (board/src/Utils/History.js). In the app's own page
+    /// (nr-board://app, the default data store) a row written by one page is read back by the next page, as after the
+    /// app is closed and opened again, with no bridge.
+    func testChatHistoryOutlivesThePage() async throws {
+        let js = """
+        const open = () => new Promise((res, rej) => { const r = indexedDB.open("roundhouse-history-probe", 1); r.onupgradeneeded = () => r.result.createObjectStore("rows", {keyPath: "id"}); r.onsuccess = () => res(r.result); r.onerror = () => rej(r.error); });
+        const db = await open();
+        const out = await new Promise((res, rej) => {
+          const tx = db.transaction("rows", mode), st = tx.objectStore("rows");
+          let got = null;
+          if (mode === "readwrite") st.put({id: "app:p1|note:7", text: "kept"}); else { const g = st.get("app:p1|note:7"); g.onsuccess = () => { got = g.result ? g.result.text : "none"; }; }
+          tx.oncomplete = () => res(got); tx.onerror = () => rej(tx.error);
+        });
+        db.close();
+        if (mode === "readonly") await new Promise(res => { const d = indexedDB.deleteDatabase("roundhouse-history-probe"); d.onsuccess = d.onerror = d.onblocked = () => res(); });
+        return location.protocol + (out || "");
+        """
+        func page() async throws -> BoardShellPage {
+            let p = BoardShellPage(relay: BoardRelay(config: { BridgeConfig(baseURL: URL(string: "http://127.0.0.1:9")!, sessionKey: "t") }))
+            let host = UIWindow(frame: CGRect(x: 0, y: 0, width: 400, height: 600))
+            p.webView.frame = host.bounds
+            host.addSubview(p.webView)
+            p.load()
+            try await waitLoaded(p)
+            return p
+        }
+        let first = try await page()
+        let w = try await first.webView.callAsyncJavaScript(js, arguments: ["mode": "readwrite"], contentWorld: .page) as? String
+        XCTAssertEqual(w, "nr-board:")
+        first.webView.removeFromSuperview()
+        let second = try await page()
+        let r = try await second.webView.callAsyncJavaScript(js, arguments: ["mode": "readonly"], contentWorld: .page) as? String
+        XCTAssertEqual(r, "nr-board:kept", "the next page reads what the last one kept")
+    }
+
     private func waitLoaded(_ page: BoardShellPage) async throws {
         for _ in 0..<100 where !page.loaded { try await Task.sleep(for: .milliseconds(100)) }
         XCTAssertTrue(page.loaded, "the bundled board loaded")

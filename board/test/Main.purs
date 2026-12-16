@@ -6,6 +6,7 @@ import Effect (Effect)
 import Test.AgentLinksSpec as AgentLinks
 import Test.WrongSpec as Wrong
 import Test.StopSpec as Stop
+import Test.AskSpec as Ask
 import Test.ResumeSpec as Resume
 import Test.WorkTidySpec as WorkTidy
 import Test.PhoneSpec as Phone
@@ -29,6 +30,7 @@ import Test.GraphLayoutSpec as GraphLayout
 import Test.HelpersSpec as Helpers
 import Test.JiraSpec as Jira
 import Test.PlanSpec as Plan
+import Test.PlanLiveSpec as PlanLive
 import Test.TodoDetailSpec as TodoDetail
 import Test.TodoPicturesSpec as TodoPictures
 import Test.TodoStepsSpec as TodoSteps
@@ -87,6 +89,7 @@ main = runSpecAndExitProcess [ consoleReporter ] do
   AgentLinks.spec
   Wrong.spec
   Stop.spec
+  Ask.spec
   Resume.spec
   WorkTidy.spec
   Phone.spec
@@ -115,6 +118,7 @@ main = runSpecAndExitProcess [ consoleReporter ] do
   Reconnect.spec
   Jira.spec
   Plan.spec
+  PlanLive.spec
   Shots.spec
   Links.spec
   Refs.spec

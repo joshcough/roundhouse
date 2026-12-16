@@ -1,4 +1,4 @@
-// What a Halogen HTML value draws, for the specs (to-do #212): every data-testid, img src and text in it, walked
+// What a Halogen HTML value draws, for the specs (to-do #212): every data-testid, img src, link href, role and text in it, walked
 // through the vdom's own objects (Elem, Attribute, Property, Text); a function is never called.
 export const htmlFacts = html => {
   const out = [], seen = new Set();
@@ -9,6 +9,8 @@ export const htmlFacts = html => {
     const k = v.constructor && v.constructor.name;
     if (k === "Attribute" && v.value1 === "data-testid") out.push("testid=" + v.value2);
     if (k === "Property" && v.value0 === "src") out.push("src=" + v.value1);
+    if (k === "Property" && v.value0 === "href") out.push("href=" + v.value1); // story #177: where a link goes
+    if (k === "Attribute" && v.value1 === "role") out.push("role=" + v.value2);
     if (k === "Text" && typeof v.value0 === "string") out.push("text=" + v.value0);
     for (const key of Object.keys(v)) walk(v[key]);
   };

@@ -30,7 +30,7 @@ import Component.PlanPanel (storyChip)
 import Component.Action (Action(..))
 import Component.RowActions (agentBar)
 import Component.RowActions as RowActions
-import Component.AgentsHelpers (Entry, StartedBy(..), WorkView, endedText, justFinished, sentenceParts, searchHint, stepParts, finishedMatch, finishedRows, foldTitle, groups, hiddenRows, hideable, icon, isHidden, isJob, jobAbout, jobFailLine, jobStatus, jobsFold, jobsFolded, kept, stepMark, times, finishedLine, kindName, kindPill, nowParts, line, links, nowRows, startedBy, tree, treeIds, visibleRows, workerTag, resumable, stoppable, wrongable)
+import Component.AgentsHelpers (Entry, kindOf, StartedBy(..), WorkView, endedText, justFinished, sentenceParts, searchHint, stepParts, finishedMatch, finishedRows, foldTitle, groups, hiddenRows, hideable, icon, isHidden, isJob, jobAbout, jobFailLine, jobStatus, jobsFold, jobsFolded, kept, stepMark, times, finishedLine, kindName, kindPill, nowParts, line, links, nowRows, startedBy, tree, treeIds, visibleRows, workerTag, resumable, stoppable, wrongable)
 import Component.View (button, domId, empty, picture, testId)
 import Data.Array (catMaybes, concatMap, elem, filter, length, mapWithIndex, null)
 import Data.Int (round)
@@ -67,6 +67,8 @@ type Props =
   , resumeSending :: Array String -- to-do #925: paused rows whose Resume is on its way
   , wrongNote :: Maybe { id :: String, text :: String }
   , stories :: Map String StoryTag -- story #149: "agent:<id>" → the story it is on (its tag opens it on the Plan)
+  , ask :: RowActions.AskState -- story #170: ❓ on a Work row (sent rows read "❓ Sent")
+  , askNote :: Maybe { id :: String, text :: String } -- a ❓ that did not go, on its row
   }
 
 -- | The Watchers group (to-do #480; msg #681: a pill like Agents / Jobs / Services, board.workKindsOff "watcher"): one
@@ -295,8 +297,32 @@ render ws p =
                   Nothing -> HH.text ""
               , RowActions.render "agents" a.id (agentBar a) -- reply everywhere: Reply on every Work row, beside its opener
               ]
-          ] <> (let c = refChips p.refs a.label <> storyChip ("ai.agents.story." <> a.id) (M.lookup ("agent:" <> a.id) p.stories) in if null c then [] else [ HH.div [ cls [ "row-refs" ], testId ("ai.agents.refs." <> a.id) ] c ]) <> (if hiddenNow then [ unhide a ] else []) <> (if isJob a then jobBody a isOpen else agentBody a) <> request a <> stop a <> (if isOpen && not (null f.same) then [ sameWait f ] else []) <> (if isOpen then [ details a ] else [])
+          ] <> (let c = refChips p.refs a.label <> storyChip ("ai.agents.story." <> a.id) (M.lookup ("agent:" <> a.id) p.stories) in if null c then [] else [ HH.div [ cls [ "row-refs" ], testId ("ai.agents.refs." <> a.id) ] c ]) <> (if hiddenNow then [ unhide a ] else []) <> (if isJob a then jobBody a isOpen else agentBody a) <> request a <> stop a <> ask a isOpen <> (if isOpen && not (null f.same) then [ sameWait f ] else []) <> (if isOpen then [ details a ] else [])
         )
+  -- story #170: ❓ Ask Claude on any Work row, on the row's own action line (never only on hover): on a row that needs a
+  -- look always, on any other once it is opened. Once sent, the row says so in plain text, whatever the pointer does.
+  ask a isOpen
+    | RowActions.askSent p.ask a =
+        [ HH.div [ cls [ "line" ], testId ("ai.agents.asked." <> a.id) ] [ HH.text ("❓ Asked Claude about this " <> kindOf a <> " · the answer comes in Chat") ] ]
+    | otherwise =
+        ( if a.show.group == "look" || isOpen then
+            [ HH.div [ cls [ "fix", "agent-taps" ] ]
+                [ HH.button
+                    [ cls [ "chip" ]
+                    , HP.type_ HP.ButtonButton
+                    , HE.onClick \_ -> AskRow a.id
+                    , HP.title ("One tap sends Claude: what is going on with this " <> kindOf a <> "? Claude answers in Chat.")
+                    , HP.attr (HH.AttrName "aria-label") ("Ask Claude about " <> kindOf a <> " " <> a.label)
+                    , testId ("ai.agents.ask." <> a.id)
+                    ]
+                    [ HH.text "❓ Ask Claude" ]
+                ]
+            ]
+          else []
+        )
+          <> case p.askNote of
+            Just n | n.id == a.id -> [ HH.div [ cls [ "line", "tone-orange" ], testId ("ai.agents.ask.note." <> a.id) ] [ HH.text n.text ] ]
+            _ -> []
   -- a Job or Workflow row is one line (its head) until opened; a failed one adds its last output line, cut to one line
   jobBody a isOpen = about a <> jobRest a isOpen
   -- to-do #375: who started it and what it waits on, in plain words, on the closed row too

@@ -1106,9 +1106,34 @@ button.row.jobs-folded .title { flex: 1 1 0; min-width: 0; white-space: nowrap; 
 .plan-group > .group { display: block; }
 button.group.plan-fold { min-height: 32px; color: var(--dim); }
 button.group.plan-fold:hover { color: var(--text); }
-.row.plan-row { display: block; width: 100%; text-align: left; color: var(--text); font: inherit; cursor: pointer; }
-.row.plan-row:hover { border-color: var(--grid); background: var(--panel2); }
-.row.plan-row:focus-visible { outline: 2px solid var(--accent); outline-offset: 1px; }
+/* story #177: a row is a card holding the open button, then (with an agent on it) the live work strip */
+.row.plan-row { padding: 0; color: var(--text); }
+.plan-open { display: block; width: 100%; box-sizing: border-box; text-align: left; padding: 8px 12px; background: none; border: 0; border-radius: 10px; color: var(--text); font: inherit; cursor: pointer; }
+.row.plan-row:hover { border-color: var(--grid); }
+.plan-open:hover { background: var(--panel2); }
+.plan-open:focus-visible { outline: 2px solid var(--accent); outline-offset: 1px; }
+.plan-unranked { font-size: calc(13px * var(--ts, 1)); }
+.plan-work { border-top: 1px solid var(--grid-soft); padding: 4px 12px 8px; font-size: calc(13px * var(--ts, 1)); }
+.plan-story .plan-work { border: 1px solid var(--grid-soft); border-radius: 10px; padding: 6px 12px 8px; background: var(--panel); }
+.plan-work-one + .plan-work-one { border-top: 1px solid var(--grid-soft); margin-top: 4px; padding-top: 4px; }
+.plan-work-fact { display: flex; flex-wrap: wrap; align-items: center; gap: 2px 8px; min-height: 28px; padding: 2px 0; }
+.plan-work-fact .k { flex: none; min-width: 7.5em; font-size: calc(13px * var(--ts, 1)); }
+.plan-work-fact .v { flex: 1 1 12em; min-width: 0; overflow-wrap: anywhere; }
+.plan-worktree .v { flex: 1 1 10em; }
+a.plan-work-link { color: var(--link); text-decoration: underline; text-underline-offset: 2px; }
+.plan-copy { margin-left: auto; min-height: 36px; }
+/* a phone or a touch screen: the work strip's links and Copy at 44 px */
+@media (pointer: coarse), (max-width: 500px) { .plan-copy { min-height: 44px; min-width: 72px; } .plan-work-fact { min-height: 44px; } a.plan-work-link { display: inline-block; padding: 10px 0; } .plan .graph-wide { min-height: 44px; padding: 0 14px; } .mode-switch .lane-btn.mode { min-height: 44px; padding: 0 14px; } }
+.plan-legend { margin: 8px 0; font-size: calc(13px * var(--ts, 1)); }
+.jira-listline { margin: 4px 0; font-size: calc(13px * var(--ts, 1)); overflow-wrap: anywhere; }
+.jira-listline .jira-title { color: var(--text); }
+.jira-sample { margin-top: 12px; }
+.graph .node:not([role]) { cursor: default; }
+.graph .node.story.st-ready rect { stroke: var(--ok); }
+.graph .node.story.st-doing rect { stroke: var(--accent); stroke-width: 2; }
+.graph .node.story.st-blocked rect { stroke: var(--warn); }
+.graph .node.story.st-done, .graph .node.story.st-dropped { opacity: .45; }
+.graph .node.story.st-not-trusted rect { stroke: var(--bad); }
 .plan-row .row-head { display: flex; }
 .plan-rank { flex: none; min-width: 1.6em; color: var(--dim); font-size: calc(13px * var(--ts, 1)); text-align: right; }
 .plan-facts { align-items: center; gap: 6px 10px; font-size: calc(13px * var(--ts, 1)); }
@@ -1153,7 +1178,7 @@ button.group.plan-fold:hover { color: var(--text); }
 .chip.story-tag::after { content: ""; position: absolute; inset: -8px -4px; } /* a 44 px hit area beside the row's other chips */
 .chip.story-tag .story-tag-kind { color: var(--gold); }
 .chip.story-tag:hover { border-color: var(--accent); }
-@media (pointer: coarse) { .chip.story-tag, .plan-chips .subtab, button.group.plan-fold, .plan-next .linkish { min-height: 44px; padding: 0 12px; } .plan-next .linkish { padding: 0; } }
+@media (pointer: coarse) { .chip.story-tag, .plan-chips .subtab, button.group.plan-fold, .plan-next .linkish { min-height: 44px; padding: 0 12px; } .plan-next .linkish { padding: 0; } .plan-work-fact { min-height: 44px; } a.plan-work-link { padding: 10px 0; } }
 /* Settings > Watchers > Stories: its repos, and one added by name */
 .settings-repos { list-style: none; margin: 0; padding: 0; }
 .settings-repo { display: flex; align-items: center; justify-content: space-between; gap: 12px; min-height: 44px; border-top: 1px solid var(--grid-soft); font-size: calc(14px * var(--ts, 1)); }

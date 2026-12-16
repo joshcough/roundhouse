@@ -20,6 +20,8 @@ module Component.RowActions
   , ReplyBtn
   , todoBar
   , agentBar
+  , AskState
+  , askSent
   , changeBar
   , todoReply
   , render
@@ -41,7 +43,7 @@ import Component.ChatHelpers (Reply, agentReply, changeReply)
 import Component.View (testId)
 import Data.Array (elem, find, foldl, uncons)
 import Data.Int (toNumber)
-import Data.Maybe (Maybe(..), fromMaybe)
+import Data.Maybe (Maybe(..), fromMaybe, maybe)
 import Data.String (length)
 import Halogen.Svg.Attributes as SA
 import Halogen.Svg.Elements as SE
@@ -106,6 +108,17 @@ priorityChip busy t =
     "high" -> "▲ "
     "low" -> "▽ "
     _ -> ""
+
+-- | Story #170: ❓ on any Work row asks Claude about it in one tap (a REACTION line naming the row, like a tapback on a
+-- | note). Not in this hover bar (UI review: a mouse hid "sent", and on a touch screen it was small and crowded): the Work
+-- | row draws it on its own action line (AgentsPanel). Sent: while on its way, and for 15 minutes after the bridge took it.
+type AskState = { now :: Number, asking :: Array String }
+
+askAgainMs :: Number
+askAgainMs = 15.0 * 60000.0
+
+askSent :: AskState -> Agent -> Boolean
+askSent w a = elem a.id w.asking || maybe false (\t -> w.now - t < askAgainMs) a.asked
 
 agentBar :: Agent -> Bar
 agentBar a =

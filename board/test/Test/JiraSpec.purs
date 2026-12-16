@@ -8,7 +8,7 @@ import Prelude
 import Bridge.Types.Jira (decodeJiraPage)
 import Bridge.Types.Todo (decodeTodo)
 import Component.BoardHelpers (Pane(..), boardView)
-import Component.JiraHelpers (applyPage, availableLanes, countText, filterRows, jiraDue, jiraPath, jiraTab, listChips, noJira, pickedLists, safeLink, statusGroups)
+import Component.JiraHelpers (applyPage, availableLanes, countText, filterRows, jiraDue, jiraPath, listChips, noJira, pickedLists, safeLink, statusGroups)
 import Component.Lanes (Dir(..), Lane(..), allLanes, decode, defaultLayout, encode, hide, jiraShown, lanes, move, onScreen, showLane)
 import Component.TodosHelpers (Src(..), passes, tagClass, tagOf)
 import Data.Argonaut.Parser (jsonParser)
@@ -62,8 +62,8 @@ spec = describe "Jira (the lane, its lists, the To do tag)" do
     safeLink (Just "https://acme.atlassian.net/browse/A-1") `shouldEqual` Just "https://acme.atlassian.net/browse/A-1"
     safeLink (Just "javascript:alert(1)") `shouldEqual` Nothing
     safeLink Nothing `shouldEqual` Nothing
-  it "offers the lane only with Jira data; polls every round with it, every 5 minutes without" do
-    availableLanes noJira `shouldEqual` (lanes <> [ LPlan ]) -- story #149: Plan is on every bridge
+  it "offers the lane on every bridge (story #177: a sample until Jira is connected); polls every round with it, every 5 minutes without" do
+    availableLanes noJira `shouldEqual` allLanes
     availableLanes (noJira { configured = true }) `shouldEqual` allLanes
     jiraDue noJira 0.0 `shouldEqual` false
     jiraDue noJira 300000.0 `shouldEqual` true
@@ -102,13 +102,6 @@ spec = describe "Jira (the lane, its lists, the To do tag)" do
     (move allLanes MoveRight LTodos l).order `shouldEqual` [ LChat, LAgents, LJira, LTodos, LMrs ]
     -- nothing available past it: unchanged
     (move lanes MoveRight LMrs (defaultLayout { order = [ LChat, LAgents, LTodos, LMrs, LJira ] })).order `shouldEqual` [ LChat, LAgents, LTodos, LMrs, LJira ]
-  it "#/jira before the bridge answered waits, is selected once Jira arrives, and the tab leaves Jira when it goes" do
-    let x = { available: false, loaded: false, pending: true, tab: Agents, first: Chat }
-    jiraTab x `shouldEqual` { tab: Agents, pending: true, select: false }
-    jiraTab x { available = true, loaded = true } `shouldEqual` { tab: Jira, pending: false, select: true }
-    jiraTab x { loaded = true } `shouldEqual` { tab: Agents, pending: false, select: false }
-    jiraTab x { loaded = true, pending = false, tab = Jira } `shouldEqual` { tab: Chat, pending: false, select: false }
-    jiraTab x { available = true, loaded = true, pending = false, tab = Todos } `shouldEqual` { tab: Todos, pending: false, select: false }
   it "a Jira ticket's To do row is tagged Jira and stays under Issues" do
     let row s = hush (jsonParser s) >>= decodeTodo
     let jira = row """{"id": 7, "title": "Rate limiter", "source": "issue", "ext": "issue:jira:acme.atlassian.net/ABC-12", "repo": "acme.atlassian.net", "url": "https://acme.atlassian.net/browse/ABC-12"}"""

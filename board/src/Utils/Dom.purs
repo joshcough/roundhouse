@@ -1,5 +1,6 @@
 module Utils.Dom
   ( scrollIntoViewById
+  , revealTab
   , scrollTopOf
   , touchKeyboard
   , flashById
@@ -26,6 +27,7 @@ import Web.DOM.Element (Element)
 import Web.Event.Event (Event)
 
 foreign import scrollIntoViewById :: String -> Effect Unit
+foreign import revealTab :: String -> Effect Unit
 
 -- | A lane scrolled back to its top (its slug: plan).
 foreign import scrollTopOf :: String -> Effect Unit

@@ -40,7 +40,7 @@ import Data.Array (elem, head, length, take)
 import Data.Maybe (Maybe(..), fromMaybe)
 import Data.Number (abs)
 
-data Pane = Agents | Todos | Changes | Chat | Jira
+data Pane = Agents | Todos | Changes | Chat | Jira | Plan
 
 derive instance Eq Pane
 derive instance Generic Pane _
@@ -59,6 +59,7 @@ paneName = case _ of
   Changes -> "MRs"
   Chat -> "Chat"
   Jira -> "Jira"
+  Plan -> "Plan"
 
 paneSlug :: Pane -> String
 paneSlug = case _ of
@@ -67,6 +68,7 @@ paneSlug = case _ of
   Changes -> "mrs"
   Chat -> "chat"
   Jira -> "jira"
+  Plan -> "plan"
 
 parsePane :: String -> Maybe Pane
 parsePane s = case s of
@@ -75,6 +77,7 @@ parsePane s = case s of
   "mrs" -> Just Changes
   "chat" -> Just Chat
   "jira" -> Just Jira
+  "plan" -> Just Plan
   _ -> Nothing
 
 -- | A hash route: a lane, and whether it asks for that lane's graph. #2026: the Graph is no longer a tab; the old
@@ -86,7 +89,7 @@ parseRoute = case _ of
   "graph" -> Just { pane: Todos, graph: true }
   s -> (\p -> { pane: p, graph: false }) <$> parsePane s
 
-data Poll = PollAgents | PollAgentsAll | PollTodos | PollStatus | PollThread | PollChanges | PollGraph | PollJira | PollWatchers
+data Poll = PollAgents | PollAgentsAll | PollTodos | PollStatus | PollThread | PollChanges | PollGraph | PollJira | PollStories | PollWatchers
 
 derive instance Eq Poll
 derive instance Generic Poll _
@@ -127,6 +130,7 @@ lanePane = case _ of
   LTodos -> Todos
   LMrs -> Changes
   LJira -> Jira
+  LPlan -> Plan
 
 paneLane :: Pane -> Maybe Lane
 paneLane = case _ of
@@ -135,6 +139,7 @@ paneLane = case _ of
   Todos -> Just LTodos
   Changes -> Just LMrs
   Jira -> Just LJira
+  Plan -> Just LPlan
 
 -- | The one grip between two lanes, in px (the web's 1 px line; the app states 12 pt).
 grip :: Number

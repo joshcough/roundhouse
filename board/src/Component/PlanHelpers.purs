@@ -1,0 +1,237 @@
+-- | The Plan lane's pure logic (docs/plans/2026-12-16-stories.md section 9, story #149): what the board keeps of
+-- | GET /v1/stories, when to ask, the groups (Planned, Not ranked yet, Closed with open criteria, Done lately), a row's
+-- | words (state, criteria progress, what blocks it, who is on it), the filters, and the story tag on Work and To do rows.
+module Component.PlanHelpers
+  ( PlanState
+  , noPlan
+  , planDue
+  , planPath
+  , applyStories
+  , PlanFilter
+  , noPlanFilter
+  , Groups
+  , groups
+  , liveCriteria
+  , progress
+  , progressText
+  , closedWithOpen
+  , stateWord
+  , blockedLine
+  , whoLine
+  , onLink
+  , repoOf
+  , shortRef
+  , numberOf
+  , storyRepos
+  , findStory
+  , StoryTag
+  , storyTags
+  , planCount
+  , flagWords
+  , storyRepoCheck
+  ) where
+
+import Prelude
+
+import Bridge.Types.Story (Criterion, OnIt, StoriesPage, Story)
+import Data.Array (any, filter, find, foldl, head, length, nub, null)
+import Data.Map (Map)
+import Data.Map as M
+import Data.Maybe (Maybe(..), fromMaybe, isJust, isNothing)
+import Data.String (Pattern(..), contains, joinWith, lastIndexOf, split, toLower)
+import Data.String.CodeUnits as SCU
+
+-- | What the board keeps of GET /v1/stories. missing: the bridge has no such route (an older one); page: the last full
+-- | answer (configured); at: when it was last asked.
+type PlanState =
+  { loaded :: Boolean
+  , missing :: Boolean
+  , configured :: Boolean
+  , page :: Maybe StoriesPage
+  , error :: Maybe String
+  , last :: String
+  , at :: Number
+  }
+
+noPlan :: PlanState
+noPlan = { loaded: false, missing: false, configured: false, page: Nothing, error: Nothing, last: "", at: 0.0 }
+
+-- | Every round while the bridge has stories (cheap: ?since); else every 30 s (the watcher may have been turned on).
+planDue :: PlanState -> Number -> Boolean
+planDue p now = (p.configured && not p.missing) || now - p.at >= 30000.0
+
+planPath :: PlanState -> String
+planPath p = "../v1/stories" <> (if p.configured && p.last /= "" then "?since=" <> p.last else "")
+
+applyStories :: Number -> StoriesPage -> PlanState -> PlanState
+applyStories now pg p
+  | pg.unchanged = p { at = now, loaded = true }
+  | not pg.configured = noPlan { at = now, loaded = true, error = pg.error }
+  | otherwise = { loaded: true, missing: false, configured: true, page: Just pg, error: Nothing, last: pg.last, at: now }
+
+-- | The lane's filters: one repo (Nothing: all), ready only, and the lane bar's filter words.
+type PlanFilter = { repo :: Maybe String, ready :: Boolean, text :: String }
+
+noPlanFilter :: PlanFilter
+noPlanFilter = { repo: Nothing, ready: false, text: "" }
+
+-- | "owner/repo#12" → "owner/repo".
+repoOf :: String -> String
+repoOf ref = case lastIndexOf (Pattern "#") ref of
+  Just i -> SCU.take i ref
+  Nothing -> ref
+
+-- | "owner/repo#12" → "repo#12" (the owner is in the full reference, on the story's page).
+shortRef :: String -> String
+shortRef ref = case lastIndexOf (Pattern "/") ref of
+  Just i -> SCU.drop (i + 1) ref
+  Nothing -> ref
+
+-- | "owner/repo#12" → "12".
+numberOf :: String -> String
+numberOf ref = case lastIndexOf (Pattern "#") ref of
+  Just i -> SCU.drop (i + 1) ref
+  Nothing -> ref
+
+-- | The repos the chips offer: the watcher's, then any a story names that it no longer lists.
+storyRepos :: StoriesPage -> Array String
+storyRepos pg = nub (map _.repo pg.repos <> map (repoOf <<< _.ref) pg.stories)
+
+findStory :: String -> Array Story -> Maybe Story
+findStory ref = find (\s -> toLower s.ref == toLower ref)
+
+passes :: PlanFilter -> Story -> Boolean
+passes f s =
+  (maybe' true (\r -> toLower (repoOf s.ref) == toLower r) f.repo)
+    && (not f.ready || s.state == "ready")
+    && (f.text == "" || contains (Pattern (toLower f.text)) (toLower (s.ref <> " " <> s.title)))
+  where
+  maybe' d g = case _ of
+    Just x -> g x
+    Nothing -> d
+
+-- | The lane's groups, each in the served order. closedOpen: closed as completed with a live criterion not ticked
+-- | (called out, not folded into Done lately). Ready only leaves the closed groups out.
+type Groups = { planned :: Array Story, unranked :: Array Story, closedOpen :: Array Story, done :: Array Story }
+
+groups :: PlanFilter -> Array Story -> Groups
+groups f all' =
+  let
+    xs = filter (passes f) all'
+    shut = if f.ready then [] else filter (not <<< _.open) xs
+  in
+    { planned: filter (\s -> s.open && isJust s.rank) xs
+    , unranked: filter (\s -> s.open && isNothing s.rank) xs
+    , closedOpen: filter closedWithOpen shut
+    , done: filter (not <<< closedWithOpen) shut
+    }
+
+-- | The criteria that count: not dropped.
+liveCriteria :: Story -> Array Criterion
+liveCriteria s = filter (not <<< _.dropped) s.criteria
+
+-- | Ticked of live; Nothing when it has none (a story not trusted, or not in the format).
+progress :: Story -> Maybe { done :: Int, total :: Int }
+progress s =
+  let
+    l = liveCriteria s
+  in
+    if null l then Nothing else Just { done: length (filter _.done l), total: length l }
+
+progressText :: Story -> String
+progressText s = case progress s of
+  Just p -> show p.done <> " of " <> show p.total
+  Nothing -> if s.trusted then "No criteria" else ""
+
+closedWithOpen :: Story -> Boolean
+closedWithOpen s = not s.open && s.reason == "completed" && any (not <<< _.done) (liveCriteria s)
+
+-- | The state's word and tone (the colour never stands alone).
+stateWord :: Story -> { word :: String, tone :: String }
+stateWord s = case s.state of
+  "ready" -> { word: "Ready", tone: "ok" }
+  "doing" -> { word: "Doing", tone: "running" }
+  "blocked" -> { word: if s.worked then "Blocked, someone is on it" else "Blocked", tone: "warn" }
+  "done" -> { word: "Done", tone: "done" }
+  "dropped" -> { word: "Dropped", tone: "off" }
+  "not-trusted" -> { word: "Not trusted", tone: "bad" }
+  _ -> { word: "Unknown", tone: "off" }
+
+-- | "Blocked by: <title>" for the first open blocker (its reference when it has no title), "and 2 more" for the others.
+blockedLine :: Story -> Maybe String
+blockedLine s =
+  let
+    open = filter _.open s.blockedBy
+  in
+    head open <#> \b ->
+      "Blocked by: " <> fromMaybe b.ref b.title <> (if length open > 1 then " and " <> show (length open - 1) <> " more" else "")
+
+-- | Who is on it, in one line: the agent's label, else the to-do, else the open pull request; Nothing: nobody.
+whoLine :: Story -> Maybe String
+whoLine s = case find (\o -> o.kind == "agent") s.on, find (\o -> o.kind == "todo") s.on, openPr of
+  Just a, _, _ -> Just ("Agent: " <> a.label)
+  _, Just t, _ -> Just ("To-do #" <> t.id <> ": " <> t.label)
+  _, _, Just p -> Just ("Pull request #" <> show p.number)
+  _, _, _ -> Nothing
+  where
+  openPr = case find (\p -> p.state == "open" && not p.part) s.prs of
+    Just p -> Just p
+    Nothing -> find (\p -> p.state == "open") s.prs
+
+-- | The board's row link for who is on it (Component.RowLink: #row-agent-<id>, #row-todo-<id>).
+onLink :: OnIt -> String
+onLink o = "#row-" <> (if o.kind == "agent" then "agent" else "todo") <> "-" <> o.id
+
+-- | The tag on a Work or To do row: the story it works on.
+type StoryTag = { ref :: String, title :: String }
+
+-- | "agent:<id>" and "todo:<id>" → the story it is on (the first, in rank order), from the stories' `on` lists.
+storyTags :: Maybe StoriesPage -> Map String StoryTag
+storyTags = case _ of
+  Nothing -> M.empty
+  Just pg -> foldl add M.empty pg.stories
+  where
+  add m s = foldl (\acc o -> let k = o.kind <> ":" <> o.id in if M.member k acc then acc else M.insert k { ref: s.ref, title: s.title } acc) m s.on
+
+-- | The lane's one line of counts: "12 planned · 3 not ranked · 4 done lately".
+planCount :: Groups -> String
+planCount g =
+  joinWith " · "
+    ( [ show (length g.planned) <> " planned" ]
+        <> (if null g.unranked then [] else [ show (length g.unranked) <> " not ranked" ])
+        <> (if null g.closedOpen then [] else [ show (length g.closedOpen) <> " closed with open criteria" ])
+        <> (if null g.done then [] else [ show (length g.done) <> " done lately" ])
+    )
+
+-- | A story's format flags in words.
+flagWords :: Story -> Array String
+flagWords s =
+  nub
+    ( map word s.flags
+        <> (if s.format && null s.flags then [ "it is not in the story format" ] else [])
+    )
+  where
+  word = case _ of
+    "no-why" -> "it has no Why"
+    "no-criteria" -> "it has no acceptance criteria"
+    "no-id" -> "a criterion has no id"
+    "same-id" -> "two criteria share an id"
+    x -> x
+
+-- | A repo typed in Settings > Watchers > Stories: Nothing when it can be added, else why not, in words.
+storyRepoCheck :: String -> Array String -> Maybe String
+storyRepoCheck repo have =
+  if repo == "" then Just "Type a repo first, as owner/repo."
+  else if not (repoShape repo) then Just "Write it as owner/repo, like acme/app."
+  else if any (\x -> toLower x == toLower repo) have then Just (repo <> " is already in the list.")
+  else if length have >= 20 then Just "That is 20 repos already, the most it reads. Remove one first."
+  else Nothing
+
+-- | owner/repo: two names of letters, digits, _ . and -, neither starting with . or -.
+repoShape :: String -> Boolean
+repoShape r = case split (Pattern "/") r of
+  [ o, n ] -> part o && part n && not (contains (Pattern "..") r)
+  _ -> false
+  where
+  part x = x /= "" && SCU.length x <= 100 && SCU.take 1 x /= "." && SCU.take 1 x /= "-" && foldl (\acc c -> acc && word c) true (SCU.toCharArray x)
+  word c = (c >= 'a' && c <= 'z') || (c >= 'A' && c <= 'Z') || (c >= '0' && c <= '9') || c == '_' || c == '.' || c == '-'

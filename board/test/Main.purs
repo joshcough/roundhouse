@@ -25,6 +25,7 @@ import Test.ServedContractSpec as ServedContract
 import Test.GraphLayoutSpec as GraphLayout
 import Test.HelpersSpec as Helpers
 import Test.JiraSpec as Jira
+import Test.PlanSpec as Plan
 import Test.TodoDetailSpec as TodoDetail
 import Test.TodoPicturesSpec as TodoPictures
 import Test.TodoStepsSpec as TodoSteps
@@ -107,6 +108,7 @@ main = runSpecAndExitProcess [ consoleReporter ] do
   Conn.spec
   Reconnect.spec
   Jira.spec
+  Plan.spec
   Shots.spec
   Links.spec
   Refs.spec

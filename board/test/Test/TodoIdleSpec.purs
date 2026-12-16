@@ -34,7 +34,7 @@ still = """{"id": 12, "title": "Still want these? 2 rows have sat with Claude ov
 facts :: Tab -> Array Todo -> Maybe Int -> Array String
 facts tab todos n = htmlFacts $ TodosPanel.render
   { refs: noRefs, todos, tab, folded: false, filter: "", now: 0.0, cursor: Nothing, flash: Nothing, loaded: true, ticking: [], stepDrafts: M.empty, open: []
-  , changes: [], changesLoaded: false, tz: 0.0, src: noFilter, oneTap: [], pick: Nothing, picking: [], pickError: Nothing, counts: n <#> \i -> { forYou: 1, forClaude: 2, open: 0, catchUp: 0, idle: i }, images: M.empty, zoomed: [] }
+  , changes: [], changesLoaded: false, tz: 0.0, src: noFilter, oneTap: [], pick: Nothing, picking: [], pickError: Nothing, counts: n <#> \i -> { forYou: 1, forClaude: 2, open: 0, catchUp: 0, idle: i }, images: M.empty, zoomed: [], stories: M.empty }
 
 has :: Array String -> Array String -> Array { x :: String, has :: Boolean }
 has f = map \x -> { x, has: elem x f }

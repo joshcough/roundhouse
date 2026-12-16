@@ -1,0 +1,406 @@
+{
+ "configured": true,
+ "last": "1797378557.1si1utn",
+ "checkedAt": 1797378556617,
+ "repos": [
+  {
+   "repo": "acme/app",
+   "at": 1797378556617
+  },
+  {
+   "repo": "acme/tools",
+   "at": 1797378556617
+  },
+  {
+   "repo": "acme/site",
+   "error": "gh: Could not resolve to a Repository with the name 'acme/site'"
+  }
+ ],
+ "order": {
+  "ref": "acme/tools#1",
+  "url": "https://github.com/acme/tools/issues/1"
+ },
+ "stories": [
+  {
+   "ref": "acme/app#12",
+   "title": "Sign in with a passkey",
+   "url": "https://github.com/acme/app/issues/12",
+   "open": true,
+   "trusted": true,
+   "rank": 1,
+   "createdAt": "2026-12-01T10:00:00Z",
+   "why": "People forget passwords and the reset mail lands in spam. A passkey signs in with the face or the finger the phone already knows.",
+   "criteria": [
+    {
+     "id": "AC1",
+     "text": "The sign-in screen offers Use a passkey first",
+     "done": true,
+     "dropped": false
+    },
+    {
+     "id": "AC2",
+     "text": "A new account can add a passkey in Settings",
+     "done": true,
+     "dropped": false
+    },
+    {
+     "id": "AC3",
+     "text": "Sign-in with a passkey works offline after the first time",
+     "done": false,
+     "dropped": false
+    },
+    {
+     "id": "AC4",
+     "text": "The old password still works until the user removes it",
+     "done": false,
+     "dropped": false
+    },
+    {
+     "id": "AC5",
+     "text": "Screenshots at phone and tablet width",
+     "done": false,
+     "dropped": false
+    }
+   ],
+   "notes": "Plan: docs/plans/passkeys.md. Out of scope: shared family accounts.",
+   "other": [],
+   "flags": [],
+   "format": false,
+   "blockedBy": [],
+   "blocks": [
+    {
+     "ref": "acme/app#16",
+     "open": true,
+     "title": "Remember the last screen after a restart"
+    }
+   ],
+   "prs": [],
+   "on": [],
+   "state": "ready"
+  },
+  {
+   "ref": "acme/app#14",
+   "title": "Export a song as a sheet-music PDF",
+   "url": "https://github.com/acme/app/issues/14",
+   "open": true,
+   "trusted": true,
+   "rank": 2,
+   "createdAt": "2026-12-01T10:00:00Z",
+   "why": "Teachers ask for paper copies; today the only way out is a screenshot.",
+   "criteria": [
+    {
+     "id": "AC1",
+     "text": "Share › PDF writes one page per 16 bars",
+     "done": true,
+     "dropped": false
+    },
+    {
+     "id": "AC2",
+     "text": "Titles and tempo print in the header",
+     "done": false,
+     "dropped": false
+    },
+    {
+     "id": "AC3",
+     "text": "A song of 200 bars exports in under 5 seconds",
+     "done": false,
+     "dropped": false
+    }
+   ],
+   "notes": "",
+   "other": [],
+   "flags": [],
+   "format": false,
+   "blockedBy": [],
+   "blocks": [],
+   "prs": [
+    {
+     "number": 88,
+     "url": "https://github.com/acme/app/pull/88",
+     "state": "open",
+     "branch": "pdf-export"
+    }
+   ],
+   "on": [
+    {
+     "kind": "agent",
+     "id": "w1",
+     "label": "Piano store build",
+     "state": "running"
+    }
+   ],
+   "state": "doing"
+  },
+  {
+   "ref": "acme/app#16",
+   "title": "Remember the last screen after a restart",
+   "url": "https://github.com/acme/app/issues/16",
+   "open": true,
+   "trusted": true,
+   "rank": 3,
+   "createdAt": "2026-12-01T10:00:00Z",
+   "why": "After an update the app opens on Home, and the user has to find the song again.",
+   "criteria": [
+    {
+     "id": "AC1",
+     "text": "The app reopens on the screen it was closed on",
+     "done": false,
+     "dropped": false
+    },
+    {
+     "id": "AC2",
+     "text": "A song that was deleted meanwhile opens Home with a note",
+     "done": false,
+     "dropped": false
+    }
+   ],
+   "notes": "",
+   "other": [],
+   "flags": [],
+   "format": false,
+   "blockedBy": [
+    {
+     "ref": "acme/app#12",
+     "open": true,
+     "title": "Sign in with a passkey"
+    },
+    {
+     "ref": "acme/tools#40",
+     "open": true
+    }
+   ],
+   "blocks": [],
+   "prs": [],
+   "on": [
+    {
+     "kind": "todo",
+     "id": 5,
+     "label": "Ship the rate limiter once it merges",
+     "state": "open"
+    }
+   ],
+   "state": "blocked",
+   "worked": true
+  },
+  {
+   "ref": "acme/tools#7",
+   "title": "Nightly backups of the song library",
+   "url": "https://github.com/acme/tools/issues/7",
+   "open": true,
+   "trusted": true,
+   "rank": 4,
+   "createdAt": "2026-12-01T10:00:00Z",
+   "why": "One lost laptop would lose every song; there is no copy anywhere else.",
+   "criteria": [
+    {
+     "id": "AC1",
+     "text": "A backup runs every night at 02:00",
+     "done": false,
+     "dropped": false
+    },
+    {
+     "id": "AC2",
+     "text": "Restoring a backup is one command",
+     "done": false,
+     "dropped": false
+    },
+    {
+     "id": "AC3",
+     "text": "A failed backup adds a to-do",
+     "done": false,
+     "dropped": false
+    },
+    {
+     "id": "AC4",
+     "text": "Old backups are kept for 30 days",
+     "done": false,
+     "dropped": true
+    }
+   ],
+   "notes": "",
+   "other": [],
+   "flags": [],
+   "format": false,
+   "blockedBy": [],
+   "blocks": [],
+   "prs": [],
+   "on": [],
+   "state": "ready"
+  },
+  {
+   "ref": "acme/tools#9",
+   "title": "A setup checklist for a new Mac",
+   "url": "https://github.com/acme/tools/issues/9",
+   "open": true,
+   "trusted": true,
+   "rank": 5,
+   "createdAt": "2026-12-01T10:00:00Z",
+   "why": "Setting up a second Mac took a whole afternoon of guessing.",
+   "criteria": [],
+   "notes": "",
+   "other": [],
+   "flags": [
+    "no-criteria"
+   ],
+   "format": true,
+   "blockedBy": [],
+   "blocks": [],
+   "prs": [],
+   "on": [],
+   "state": "ready"
+  },
+  {
+   "ref": "acme/app#21",
+   "title": "Dark icon for the home screen",
+   "url": "https://github.com/acme/app/issues/21",
+   "open": true,
+   "trusted": true,
+   "rank": null,
+   "createdAt": "2026-12-05T09:00:00Z",
+   "why": "Asked for in three reviews.",
+   "criteria": [
+    {
+     "id": "AC1",
+     "text": "The dark icon follows the system setting",
+     "done": false,
+     "dropped": false
+    },
+    {
+     "id": "AC2",
+     "text": "Both icons pass the store's checks",
+     "done": false,
+     "dropped": false
+    }
+   ],
+   "notes": "",
+   "other": [],
+   "flags": [],
+   "format": false,
+   "blockedBy": [],
+   "blocks": [],
+   "prs": [],
+   "on": [],
+   "state": "ready"
+  },
+  {
+   "ref": "acme/app#23",
+   "title": "Please add a cat mode",
+   "url": "https://github.com/acme/app/issues/23",
+   "open": true,
+   "trusted": false,
+   "rank": null,
+   "createdAt": "2026-12-09T09:00:00Z",
+   "on": [],
+   "state": "not-trusted"
+  },
+  {
+   "ref": "acme/app#9",
+   "title": "Tap tempo in the metronome",
+   "url": "https://github.com/acme/app/issues/9",
+   "open": false,
+   "reason": "completed",
+   "trusted": true,
+   "rank": null,
+   "createdAt": "2026-12-01T10:00:00Z",
+   "closedAt": "2026-12-14T16:00:00Z",
+   "why": "Typing a tempo while holding an instrument is awkward.",
+   "criteria": [
+    {
+     "id": "AC1",
+     "text": "Four taps set the tempo",
+     "done": true,
+     "dropped": false
+    },
+    {
+     "id": "AC2",
+     "text": "The tempo shows while tapping",
+     "done": false,
+     "dropped": false
+    }
+   ],
+   "notes": "",
+   "other": [],
+   "flags": [],
+   "format": false,
+   "blockedBy": [],
+   "blocks": [],
+   "prs": [],
+   "on": [],
+   "state": "done"
+  },
+  {
+   "ref": "acme/app#5",
+   "title": "Count-in before recording",
+   "url": "https://github.com/acme/app/issues/5",
+   "open": false,
+   "reason": "completed",
+   "trusted": true,
+   "rank": null,
+   "createdAt": "2026-12-01T10:00:00Z",
+   "closedAt": "2026-12-12T11:00:00Z",
+   "why": "Recordings start before the player is ready.",
+   "criteria": [
+    {
+     "id": "AC1",
+     "text": "One bar of clicks before recording starts",
+     "done": true,
+     "dropped": false
+    },
+    {
+     "id": "AC2",
+     "text": "The count-in can be turned off",
+     "done": true,
+     "dropped": false
+    }
+   ],
+   "notes": "The long notes of this story were cut to fit…",
+   "other": [],
+   "flags": [],
+   "format": false,
+   "cut": true,
+   "blockedBy": [],
+   "blocks": [],
+   "prs": [
+    {
+     "number": 71,
+     "url": "https://github.com/acme/app/pull/71",
+     "state": "merged",
+     "branch": "count-in"
+    }
+   ],
+   "on": [],
+   "state": "done"
+  },
+  {
+   "ref": "acme/tools#3",
+   "title": "Sync songs through a shared folder",
+   "url": "https://github.com/acme/tools/issues/3",
+   "open": false,
+   "reason": "not_planned",
+   "trusted": true,
+   "rank": null,
+   "createdAt": "2026-12-01T10:00:00Z",
+   "closedAt": "2026-12-10T08:00:00Z",
+   "why": "Replaced by the backup story.",
+   "criteria": [
+    {
+     "id": "AC1",
+     "text": "Songs sync within a minute",
+     "done": false,
+     "dropped": false
+    }
+   ],
+   "notes": "",
+   "other": [],
+   "flags": [],
+   "format": false,
+   "blockedBy": [],
+   "blocks": [],
+   "prs": [],
+   "on": [],
+   "state": "dropped"
+  }
+ ],
+ "errors": [],
+ "next": "acme/app#12"
+}

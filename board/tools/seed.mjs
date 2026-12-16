@@ -69,6 +69,17 @@ export function seed(port) {
     writeFileSync(file, JSON.stringify({host: fx.host, lists: fx.lists}));
     run("--jira-sync-file", file);
   } finally { rmSync(jiraDir, {recursive: true, force: true}); }
+  // story #149: a made-up stories snapshot (as the Stories watcher sends it) so the dev board's Plan lane has every state:
+  // ranked ready, doing (an agent on it), blocked (by an open story; a to-do on it), not ranked, closed with an open
+  // criterion, done, dropped, not trusted, one not in the format, text that was cut, and a repo that could not be read
+  run("--agent-update", "w1", "--story", "acme/app#14");
+  run("--todo-story", "5", "acme/app#16");
+  const storiesDir = mkdtempSync(path.join(tmpdir(), "nr-board-stories-"));
+  try {
+    const file = path.join(storiesDir, "stories.json");
+    writeFileSync(file, JSON.stringify(seedStories()));
+    run("--stories-sync-file", file);
+  } finally { rmSync(storiesDir, {recursive: true, force: true}); }
   run("--say", "A long word that must wrap on a phone: Supercalifragilisticexpialidocious_and_more https://example.com/a/very/long/path/that/never/breaks/at/all/ever and `const aVeryLongIdentifierName = someFunctionCall(withArguments, andMoreArguments)`", "--app", "chat");
   run("--say", "Morning. Two builds are running; the Piano one needs your App Store record first. https://example.org/notes", "--app", "chat");
   run("--status", "signing the Piano build", "--app", "chat");
@@ -78,5 +89,24 @@ export function seed(port) {
   // docs/plans/2026-12-11-question-expiry.md: a note question that expires with a default (row 12), and one Claude closed itself (row 13)
   run("--say", "The Piano build is uploaded.\nQUESTION: Submit it for review tonight? Options: tonight | tomorrow morning (recommended) [default: tomorrow morning; expires: 2h]\nQUESTION: Add the dark icon too?", "--app", "chat");
   run("--question-close", "13", "--decided", "kept one icon; the dark one can follow");
+}
+// The made-up stories (acme/...): every state the Plan lane draws.
+export function seedStories() {
+  const url = ref => "https://github.com/" + ref.replace("#", "/issues/");
+  const ac = (...xs) => xs.map(([text, done, dropped], i) => ({id: "AC" + (i + 1), text, done: !!done, dropped: !!dropped}));
+  const story = (ref, title, more) => ({ref, title, url: url(ref), open: true, trusted: true, rank: null, createdAt: "2026-12-01T10:00:00Z", why: "", criteria: [], notes: "", other: [], flags: [], format: false, blockedBy: [], blocks: [], prs: [], ...more});
+  const stories = [
+    story("acme/app#12", "Sign in with a passkey", {rank: 1, why: "People forget passwords and the reset mail lands in spam. A passkey signs in with the face or the finger the phone already knows.", criteria: ac(["The sign-in screen offers Use a passkey first", true], ["A new account can add a passkey in Settings", true], ["Sign-in with a passkey works offline after the first time"], ["The old password still works until the user removes it"], ["Screenshots at phone and tablet width"]), notes: "Plan: docs/plans/passkeys.md. Out of scope: shared family accounts.", blocks: [{ref: "acme/app#16", open: true, title: "Remember the last screen after a restart"}]}),
+    story("acme/app#14", "Export a song as a sheet-music PDF", {rank: 2, why: "Teachers ask for paper copies; today the only way out is a screenshot.", criteria: ac(["Share › PDF writes one page per 16 bars", true], ["Titles and tempo print in the header"], ["A song of 200 bars exports in under 5 seconds"]), prs: [{number: 88, url: "https://github.com/acme/app/pull/88", state: "open", branch: "pdf-export"}]}),
+    story("acme/app#16", "Remember the last screen after a restart", {rank: 3, why: "After an update the app opens on Home, and the user has to find the song again.", criteria: ac(["The app reopens on the screen it was closed on"], ["A song that was deleted meanwhile opens Home with a note"]), blockedBy: [{ref: "acme/app#12", open: true, title: "Sign in with a passkey"}, {ref: "acme/tools#40", open: true}]}),
+    story("acme/tools#7", "Nightly backups of the song library", {rank: 4, why: "One lost laptop would lose every song; there is no copy anywhere else.", criteria: ac(["A backup runs every night at 02:00", false], ["Restoring a backup is one command", false], ["A failed backup adds a to-do", false], ["Old backups are kept for 30 days", false, true])}),
+    story("acme/tools#9", "A setup checklist for a new Mac", {rank: 5, trusted: true, flags: ["no-criteria"], format: true, why: "Setting up a second Mac took a whole afternoon of guessing."}),
+    story("acme/app#21", "Dark icon for the home screen", {why: "Asked for in three reviews.", criteria: ac(["The dark icon follows the system setting"], ["Both icons pass the store's checks"]), createdAt: "2026-12-05T09:00:00Z"}),
+    story("acme/app#23", "Please add a cat mode", {trusted: false, createdAt: "2026-12-09T09:00:00Z"}),
+    story("acme/app#9", "Tap tempo in the metronome", {open: false, reason: "completed", closedAt: "2026-12-14T16:00:00Z", why: "Typing a tempo while holding an instrument is awkward.", criteria: ac(["Four taps set the tempo", true], ["The tempo shows while tapping", false])}),
+    story("acme/app#5", "Count-in before recording", {open: false, reason: "completed", closedAt: "2026-12-12T11:00:00Z", why: "Recordings start before the player is ready.", criteria: ac(["One bar of clicks before recording starts", true], ["The count-in can be turned off", true]), cut: true, notes: "The long notes of this story were cut to fit…", prs: [{number: 71, url: "https://github.com/acme/app/pull/71", state: "merged", branch: "count-in"}]}),
+    story("acme/tools#3", "Sync songs through a shared folder", {open: false, reason: "not_planned", closedAt: "2026-12-10T08:00:00Z", why: "Replaced by the backup story.", criteria: ac(["Songs sync within a minute"])}),
+  ];
+  return {repos: [{repo: "acme/app"}, {repo: "acme/tools"}, {repo: "acme/site", error: "gh: Could not resolve to a Repository with the name 'acme/site'"}], order: {ref: "acme/tools#1", url: url("acme/tools#1")}, stories, errors: []};
 }
 if (process.argv[1] === fileURLToPath(import.meta.url)) { seed(process.argv[2] || (() => { throw new Error("usage: node board/tools/seed.mjs <port>"); })()); console.log("seeded the bridge on port " + process.argv[2]); }

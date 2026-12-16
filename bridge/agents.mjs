@@ -1021,13 +1021,15 @@ function orphanMark(box, a, facts, now) {
   if (orphanNow(a, now) !== flagged) a.rev = ++box.last;
   return true;
 }
-// Stop from the board (an orphaned job only; the route has checked who asked). agentsStopCheck throws 404 / 409 and
-// answers the row; the server stops its processes, then agentsStopClose ends the row.
+// Stop from the board (the route has checked who asked): an orphaned job, or (to-do #958) a live job under Needs a look
+// as Stuck or "may be stuck" (agentStopsJob). agentsStopCheck throws 404 / 409 and answers the row; the server stops its
+// processes, then agentsStopClose ends the row.
+export const agentStopsJob = (a, kind) => !!(a && a.task && sameRun(a) && (kind === "orphaned" || kind === "stalled" || kind === "long"));
 export function agentsStopCheck(box, rawId, now = Date.now()) {
   const id = cleanId(rawId);
   const a = id && box.agents.find(x => x.id === id);
   if (!a) throw new AgentError("no such agent", 404);
-  if (!orphanNow(a, now)) throw new AgentError("only an orphaned job can be stopped from the board", 409);
+  if (!agentStopsJob(a, orphanNow(a, now) ? "orphaned" : agentShow(a, now).kind)) throw new AgentError("only a job that is orphaned or stuck can be stopped from the board", 409);
   return a;
 }
 export function agentsStopClose(box, a, now = Date.now()) {
@@ -1443,13 +1445,14 @@ function taskEnd(a, state, line, now, t, why) {
 // The hook's `system` / `service` flags (tools/bridge-hook.mjs reads them from the command, never sent), else the label's
 // words: a system job runs the Roundhouse's own plumbing (hidden from the board's Work lane by default); a service is
 // meant to run until stopped (tag "Service", status "up 1h", exempt from the 6 h staleness rule while its output file
-// lives with no exit line).
+// lives with no exit line). A Monitor is not a service by itself (to-do #958: most are waits, "until … done"): the hook
+// says so from its command like any Bash; it is still never Stuck or "may be stuck" (agentStuck, taskLimit).
 const SYSTEM_LABEL = /\bchanges?[- ]poll\b|\bto-?do[- ]sources[- ]poll\b|\bbridge watcher\b|\bterm-watch\b|\bupdate-bridges\b/i;
 const SERVICE_LABEL = /\b(?:serve[rs]?|serving|poll(?:s|er|ing)?|watch(?:es|er|ing)?|listen(?:s|er|ing)?|daemons?|on port \d+|ports? \d{2,5}|dev (?:server|bridge)|bridge server)\b/i;
 const taskFlags = (a, t, label) => {
   let changed = false;
   if (!a.task.system && (t.system === true || SYSTEM_LABEL.test(label))) { a.task.system = true; changed = true; }
-  if (!a.task.service && a.task.type !== "workflow" && (t.service === true || a.task.type === "monitor" || (!/^(?:Waiting|Polling)\b/.test(label) && SERVICE_LABEL.test(String(label || "").replace(/\s*\([^()]*\)$/, ""))))) { a.task.service = true; changed = true; } // a wait is never a service; never by the place: "(x · watch)"
+  if (!a.task.service && a.task.type !== "workflow" && (t.service === true || (!/^(?:Waiting|Polling)\b/.test(label) && SERVICE_LABEL.test(String(label || "").replace(/\s*\([^()]*\)$/, ""))))) { a.task.service = true; changed = true; } // a wait is never a service; never by the place: "(x · watch)"
   return changed;
 };
 // A made-up label that says nothing gets a better one (2026-12-11): "Background command" or a wait named by a
@@ -1889,7 +1892,7 @@ export function agentsRequest(box, rawId, action, now = Date.now()) {
   const id = cleanId(rawId);
   const a = id && box.agents.find(x => x.id === id);
   if (!a) throw new AgentError("no such agent", 404);
-  if (a.task) throw new AgentError(act === "stop" ? "a background job is stopped only when it is orphaned" : "a background job cannot be paused", 409);
+  if (a.task) throw new AgentError(act === "stop" ? "a background job is stopped from its row (orphaned or stuck), not by asking" : "a background job cannot be paused", 409);
   if (!requestFits(a, act)) throw new AgentError(`cannot ${act} an agent that is ${a.state}`, 409);
   if (a.pending === act && pendingLive(a, now)) return {agent: a, fresh: false};
   if (a.pending && pendingLive(a, now)) throw new AgentError(`a ${a.pending} request is already waiting for Claude`, 409); // to-do #925: a second, different tap never silently replaces the first
@@ -2070,8 +2073,8 @@ function agentShowOwn(a, now) {
   }
   if (a.state === "running") return activityQuiet(a, now) ? show("working", "working", "orange", "Working \u00b7 quiet for {last}") : show("working", "working", "green", a.lastAt ? "Working \u00b7 active {last-ago}" : "Working");
   if (a.state === "waiting") return show("working", "waiting", "green", "Waiting on its own tests or background work" + (a.lastAt ? " \u00b7 active {last-ago}" : ""), hand);
-  if (a.state === "queued") return show("idle", "queued", "grey", "Not started: waiting its turn");
-  if (a.state === "paused") return show("idle", "paused", "grey", pendingLive(a, now) ? "Paused" : "Paused. Tap Resume."); // to-do #925: once he tapped Resume or Stop the row's request line says so
+  if (a.state === "queued") return show("idle", "queued", "grey", "Waiting its turn"); // to-do #942: under the "Queued" group, as the Now tab counts it
+  if (a.state === "paused") return show("idle", "paused", "grey", pendingLive(a, now) ? "Paused" : "Paused until you resume it."); // to-do #925: once he tapped Resume or Stop the row's request line says so; #942: no "Tap" (a mouse clicks)
   if (a.state === "done") {
     const ship = a.ship && a.ship.state;
     if (ship === "pending") return show("finished", "to-install", "orange", "Done, not on your iPad yet \u00b7 {when}", hand);
@@ -2124,11 +2127,11 @@ export const AGENT_SHOW_KINDS = ["orphaned", "stalled", "card", "prompt", "refus
 export const agentCanSeen = (s, a = null) => s.group !== "finished" && (["stopped-early", "quiet", "long"].includes(s.kind) || (s.kind === "stalled" && !!(a && a.task))); // a stuck job: Seen until its next output (to-do #405)
 export function agentActions(a, s) {
   const out = [];
-  if (s.kind === "orphaned") out.push("stop");
+  if (agentStopsJob(a, s.kind)) out.push("stop"); // a job: orphaned, or stuck (to-do #958)
   if (agentCanSeen(s, a)) out.push("seen");
   if (!a.task && a.state === "running") out.push("pause");
   if (!a.task && a.state === "paused") out.push("resume");
-  if (!a.task && requestFits(a, "stop")) out.push("stop"); // story #151: asks the main session (agentsRequest); a job's "stop" is the orphan rule above
+  if (!a.task && requestFits(a, "stop")) out.push("stop"); // story #151: asks the main session (agentsRequest); a job's "stop" is agentStopsJob above
   return out;
 }
 

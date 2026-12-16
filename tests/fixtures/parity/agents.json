@@ -545,14 +545,14 @@
      "group": "idle",
      "kind": "queued",
      "tone": "grey",
-     "line": "Not started: waiting its turn",
+     "line": "Waiting its turn",
      "step": true
     }
    },
    "group": "idle",
    "tone": "grey",
    "kind": "queued",
-   "text": "Not started: waiting its turn"
+   "text": "Waiting its turn"
   },
   {
    "what": "paused",
@@ -571,14 +571,14 @@
      "group": "idle",
      "kind": "paused",
      "tone": "grey",
-     "line": "Paused. Tap Resume.",
+     "line": "Paused until you resume it.",
      "step": true
     }
    },
    "group": "idle",
    "tone": "grey",
    "kind": "paused",
-   "text": "Paused. Tap Resume."
+   "text": "Paused until you resume it."
   },
   {
    "what": "done, nothing to install",

@@ -47,6 +47,7 @@ module Component.AgentsHelpers
   , Pill
   , kindPill
   , finishedLine
+  , olderShown
   , thousands
   , toggleKind
   , pillKinds
@@ -98,9 +99,9 @@ import Utils.Time (ago, clock, dayText, fullText, span)
 
 -- | Now's headed groups, in order (empty ones hidden). To-do #932: a paused agent has its own "Paused" group (it sat under
 -- | "Not started" while its card said "started 9:49 AM"); the bridge serves it in group "idle", so the board splits it off
--- | by its kind (groupOf).
+-- | by its kind (groupOf). To-do #942: the queued rows' group says "Queued", as the Now tab counts them ("1 queued").
 groups :: Array (Tuple String String)
-groups = [ Tuple "look" "Needs a look", Tuple "working" "Working", Tuple "paused" "Paused", Tuple "idle" "Not started" ]
+groups = [ Tuple "look" "Needs a look", Tuple "working" "Working", Tuple "paused" "Paused", Tuple "idle" "Queued" ]
 
 -- | The Now group a row is drawn under: the bridge's group, except a paused row ("idle" + kind "paused") is "paused".
 groupOf :: Agent -> String
@@ -236,6 +237,11 @@ finishedLine counts total =
       [] -> Nothing
       xs -> Just (joinWith " · " xs)
 
+-- | To-do #942: Finished's "Show older" only while the bridge has more finished rows (its count) than this page loaded;
+-- | `more` is the last page's word (true until a page said otherwise). No count (an older bridge): `more` alone.
+olderShown :: Boolean -> Maybe Int -> Int -> Boolean
+olderShown more total loaded = more && maybe true (_ > loaded) total
+
 -- | 1627 as "1,627".
 thousands :: Int -> String
 thousands n
@@ -361,7 +367,8 @@ workerTag = case _ of
 isJob :: Agent -> Boolean
 isJob a = a.worker /= "agent"
 
--- | A Job or Workflow row's short status, on its one line: "running · 4m" (elapsed; a Service: "running · up 1h 10m"),
+-- | A Job or Workflow row's short status, on its one line: "running · 4m" (elapsed; a Service: "up 1h 10m"; to-do #958:
+-- | one that needs a look says so first, "stuck · running 45m", "may be stuck · running 4h 06m"),
 -- | else "done", "failed" or "stopped" with its exit code when it has one ("failed · exit 3"). A job at work that
 -- | prints nothing (to-do #750: the bridge serves its `quietSince`): "running · quiet 28m". A job queued on a lock
 -- | (to-do #832: the bridge serves `lock`): "waiting for test slot · held by <label> · 20m"; a wait loop that can never
@@ -371,7 +378,15 @@ jobStatus now a
   | a.show.group == "working", Just l <- a.lock = "waiting for " <> l.name <> " · held by " <> l.by <> " · " <> span (now - l.since)
   | a.show.kind == "orphaned" = "orphaned · " <> span (now - a.startedAt)
   | a.show.group == "working", Just q <- a.quietSince = "running · quiet " <> span (now - q)
-  | a.show.group /= "finished" = "running · " <> (if a.worker == "service" then "up " else "") <> span (now - a.startedAt) <> (if a.show.kind == "long" then " · may be stuck" else if a.show.kind == "stalled" then " · stuck" else "")
+  | a.show.group /= "finished" =
+      let
+        ran = span (now - a.startedAt)
+        up = if a.worker == "service" then "up " <> ran else "running " <> ran
+      in
+        case a.show.kind of
+          "stalled" -> "stuck · " <> up
+          "long" -> "may be stuck · " <> up
+          _ -> if a.worker == "service" then up else "running · " <> ran
   | otherwise = word <> maybe "" (\e -> " · exit " <> show e) a.exit <> maybe "" (\w -> " · " <> w) a.ended <> maybe "" (\r -> " · ran " <> r) (times 0.0 now a).ran
       where
       word = case a.show.kind of
@@ -541,12 +556,15 @@ webUrl u = case stripPrefix (Pattern "https://") u <|> stripPrefix (Pattern "htt
 
 -- | "This is wrong" (docs/plans/2026-12-11-work-reconcile.md) only on a row whose id the bridge's route takes as it is:
 -- | 1 to 64 of [A-Za-z0-9_.:-], never "." or ".." (a dot segment would leave the path).
--- | Stop (to-do #832): only a job the bridge flags orphaned (a wait loop on the empty output of a task that ended), and
+-- | Stop (to-do #832): only a job the bridge flags orphaned (to-do #958: or stuck: it serves "stop") (a wait loop on the empty output of a task that ended), and
 -- | only on an id the route takes. The bridge checks again (409 for any other row).
 -- | Story #151: an agent row too, when the bridge serves "stop" (running, waiting or paused): the main session is asked to
 -- | stop it. Not while that request is still open (the row says "Stop requested" instead); a lapsed one may be asked again.
 stoppable :: Agent -> Boolean
-stoppable a = wrongable a && (a.show.kind == "orphaned" || (a.worker == "agent" && elem "stop" a.actions && not (stopAsked a)))
+stoppable a = wrongable a && (jobStop || (a.worker == "agent" && elem "stop" a.actions && not (stopAsked a)))
+  where
+  -- to-do #958: a job the bridge lets him stop (it serves "stop": orphaned or stuck); an older bridge: orphaned only
+  jobStop = isJob a && (a.show.kind == "orphaned" || elem "stop" a.actions)
 
 -- | An open (not lapsed) Stop request on this row: the bridge's `request`.
 stopAsked :: Agent -> Boolean
@@ -554,7 +572,7 @@ stopAsked a = case a.request of
   Just r -> r.action == "stop" && not r.lapsed
   Nothing -> false
 
--- | To-do #925: Resume on a paused agent row, when the bridge serves "resume" (the row says "Paused. Tap Resume."); not
+-- | To-do #925: Resume on a paused agent row, when the bridge serves "resume" (the row says "Paused until you resume it."); not
 -- | while that request is still open (the row says "Resume requested" instead); a lapsed one may be asked again.
 resumable :: Agent -> Boolean
 resumable a = wrongable a && a.worker == "agent" && elem "resume" a.actions && not open

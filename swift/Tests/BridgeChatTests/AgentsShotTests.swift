@@ -27,8 +27,8 @@ final class AgentsShotTests: XCTestCase {
                      show: AgentShow(group: "working", kind: "waiting", tone: "green", line: "Working: waiting on its tests or build \u{b7} {state}", step: false, rank: 1), stateAt: now - 8 * m),
             AgentRun(id: "a8", label: "Tuner: report owed", model: "sonnet", state: "stopped", startedAt: now - 3 * m, endedAt: now - m, rev: 14,   // the newest start, grey: last in Working (#1836)
                      show: AgentShow(group: "working", kind: "stopped-early", tone: "grey", line: "Waiting on its report", step: false, rank: 2)),
-            AgentRun(id: "a6", label: "Mario Kart 64 capture", state: "queued", startedAt: now - 17 * h, rev: 6, show: show("idle", "queued", "grey", "Not started: waiting its turn")),
-            AgentRun(id: "a7", label: "Wave Race capture", model: "opus", state: "paused", startedAt: now - 5 * h, endedAt: now - 4 * h, rev: 7, show: show("idle", "paused", "grey", "Paused. Tap Resume.")),
+            AgentRun(id: "a6", label: "Mario Kart 64 capture", state: "queued", startedAt: now - 17 * h, rev: 6, show: show("idle", "queued", "grey", "Waiting its turn")),
+            AgentRun(id: "a7", label: "Wave Race capture", model: "opus", state: "paused", startedAt: now - 5 * h, endedAt: now - 4 * h, rev: 7, show: show("idle", "paused", "grey", "Paused until you resume it.")),
             AgentRun(id: "f1", label: "NR Chat: Send button grey", model: "opus", state: "done", startedAt: now - 1.5 * h, endedAt: now - 1.4 * h, finishedAt: now - 1.4 * h, status: "Finished: report delivered", report: "Pushed 8345661", rev: 8,
                      show: show("finished", "to-install", "orange", "Done, not on your iPad yet \u{b7} {when}", false), ship: AgentShip(state: "pending", at: now - 1.4 * h)),
             AgentRun(id: "f2", label: "Agent states plan", model: "fable", state: "done", startedAt: now - 1.2 * h, endedAt: now - h, finishedAt: now - h, status: "Finished: report delivered", rev: 9,

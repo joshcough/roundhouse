@@ -375,7 +375,7 @@ test("states: --agent-queued makes a row that has not started; a start moves it 
   agentsApply(b, {id: "mk64", event: "upsert", state: "queued", label: "Mario Kart 64 capture", model: "opus"}, 1000);
   const q = agentsView(b, 0, 2000).agents[0];
   assert.deepEqual([q.state, q.endedAt, q.finishedAt, q.label], ["queued", undefined, undefined, "Mario Kart 64 capture"]);
-  assert.deepEqual(q.show, {group: "idle", kind: "queued", tone: "grey", line: "Not started: waiting its turn", step: true});
+  assert.deepEqual(q.show, {group: "idle", kind: "queued", tone: "grey", line: "Waiting its turn", step: true});
   for (const act of ["pause", "resume"]) assert.throws(() => agentsRequest(b, "mk64", act, 2000), e => e.code === 409, act);
   assert.throws(() => agentsApply(b, {id: "mk64", event: "done", state: "queued"}), /done takes/);
   agentsApply(b, {id: "mk64", event: "start", label: "mk64", model: ""}, 3000);   // the CLI's defaults: --agent-start mk64
@@ -502,7 +502,7 @@ test("bridge: Seen goes through the decision listener only, queues nothing, and 
 
   const q = await cli(B.port, "--agent-queued", "wave-race", "--label", "Wave Race capture");
   assert.deepEqual([q.code, q.out.trim()], [0, "agent wave-race: queued"]);
-  assert.deepEqual([(await rowOf(B, "wave-race")).show.line, (await rowOf(B, "wave-race")).label], ["Not started: waiting its turn", "Wave Race capture"]);
+  assert.deepEqual([(await rowOf(B, "wave-race")).show.line, (await rowOf(B, "wave-race")).label], ["Waiting its turn", "Wave Race capture"]);
   assert.equal((await act("wave-race", "pause", {"x-test-peer": IPAD})).status, 409);
   assert.equal((await cli(B.port, "--agent-ship", "ag-stop", "installed", "iPad")).code, 0);
   assert.equal((await rowOf(B, "ag-stop")).ship.text, "iPad");

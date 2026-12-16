@@ -1,0 +1,13 @@
+- Work: a job's or watcher's name is no longer cut off by its status; the status goes under the name when both do not fit.
+- Work: job status reads "running · 4m", a service "up 1h 10m", and one that needs a look says so first ("stuck · running 46m").
+- Work: a stuck background job can be stopped from its row (it asks first), not only an orphaned one.
+- Work: a Monitor that waits for something is a Job, not a Service; one that tails a log or polls still is.
+- Work: queued agents sit under "Queued", as the Now tab counts them; a paused one says "Paused until you resume it."
+- Work: "Show older" shows only when there are older finished rows to load.
+- Work: on a touch screen the Now and Finished tabs and the Reply button are 44 px.
+- Chat: a ❓ sent from a Work row shows in Chat as your message quoting that row.
+- Settings > Watchers: a watcher that is on also says what it does.
+- The "Notify me" button is a line of its own under the board at every width, so it no longer covers a lane's last row.
+- The lane tab bar shows a soft edge when it has more tabs to scroll to; a lane title no longer wraps beside List | Graph.
+- Graphs: no "Wide" button where the wide view would be no wider (a phone).
+- Jira: a list that failed to update says why in plain words; Jira's own answer is on hover.

@@ -41,11 +41,12 @@ spec = describe "This is wrong (work reconcile)" do
       Just a -> do
         jobStatus 1440000.0 a `shouldEqual` "waiting for test slot · held by Other app gate · 20m"
         stoppable a `shouldEqual` false
-  it "Stop is offered only on a job the bridge flags orphaned, and posts {stop: true} once" do
+  it "Stop is offered on a job the bridge flags orphaned or stuck (to-do #958: it serves \"stop\"), and posts {stop: true} once" do
     let
-      rowOf id kind = parse ("""{"id": """ <> show id <> """, "label": "Waiting for another job", "state": "running", "worker": "job", "startedAt": 0, "show": {"group": "look", "kind": """ <> show kind <> """, "tone": "orange", "line": "x", "step": false}}""") >>= decodeAgent
-    map (map stoppable) [ rowOf "bjob3" "orphaned", rowOf "bjob3" "stalled", rowOf "bjob3" "long", rowOf "a/b" "orphaned" ] `shouldEqual` [ Just true, Just false, Just false, Just false ]
-    map (map (jobStatus 21600000.0)) [ rowOf "bjob3" "orphaned" ] `shouldEqual` [ Just "orphaned · 6h 00m" ]
+      rowAct id kind acts = parse ("""{"id": """ <> show id <> """, "label": "Waiting for another job", "state": "running", "worker": "job", "startedAt": 0, "actions": """ <> acts <> """, "show": {"group": "look", "kind": """ <> show kind <> """, "tone": "orange", "line": "x", "step": false}}""") >>= decodeAgent
+      rowOf id kind = rowAct id kind "[]"
+    map (map stoppable) [ rowOf "bjob3" "orphaned", rowAct "bjob3" "stalled" """["stop", "seen"]""", rowAct "bjob3" "long" """["stop", "seen"]""", rowAct "bjob3" "stalled" """["seen"]""", rowOf "a/b" "orphaned", rowAct "a/b" "stalled" """["stop"]""" ] `shouldEqual` [ Just true, Just true, Just true, Just false, Just false, Just false ]
+    map (map (jobStatus 21600000.0)) [ rowOf "bjob3" "orphaned", rowOf "bjob3" "stalled" ] `shouldEqual` [ Just "orphaned · 6h 00m", Just "stuck · running 6h 00m" ]
     icon "orphaned" `shouldEqual` "⚠"
     let w = snd (runMock (world []) (stopOrphan "bjob3"))
     w.calls `shouldEqual` [ "POST ../v1/agents/bjob3/wrong" ]

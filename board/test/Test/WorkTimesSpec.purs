@@ -75,7 +75,7 @@ spec = describe "Work card times" do
     withRow """{"id": "j9", "label": "Running tests", "worker": "job", "state": "running", "startedAt": 1796985720000, "stateAt": 1796985720000, "lastAt": 1796986320000, "show": {"group": "look", "kind": "long", "tone": "orange", "line": "Running {state} · may be stuck · last output {last-ago}"}}""" \a ->
       line 0.0 (start + 246.0 * minute) a `shouldEqual` "Running 4h 06m · may be stuck · last output 10:52 AM · 3h 56m ago"
     withRow """{"id": "j9", "label": "Running tests", "worker": "job", "state": "running", "startedAt": 1796985720000, "show": {"group": "look", "kind": "long", "tone": "orange", "line": "Running {state} · may be stuck"}}""" \a ->
-      jobStatus (start + 246.0 * minute) a `shouldEqual` "running · 4h 06m · may be stuck"
+      jobStatus (start + 246.0 * minute) a `shouldEqual` "may be stuck · running 4h 06m" -- to-do #958: the state first
   it "to-do #750: a job at work that prints nothing reads \"running · quiet 28m\", and its opened row says since when" do
     withRow """{"id": "j10", "label": "Run the guitar tests", "worker": "job", "state": "running", "startedAt": 1796985720000, "stateAt": 1796985720000, "lastAt": 1796985720000, "quietSince": 1796985720000, "show": {"group": "working", "kind": "working", "tone": "green", "line": "Running · quiet {last}"}}""" \a -> do
       jobStatus (start + 28.0 * minute) a `shouldEqual` "running · quiet 28m"

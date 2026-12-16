@@ -11,6 +11,7 @@ module Component.JiraHelpers
   , listChips
   , pickedLists
   , countText
+  , errorWords
   , matchesRow
   , filterRows
   , catRank
@@ -172,3 +173,19 @@ sampleLists =
   ]
   where
   r key summary status cat assignee kind = { key, summary, status, cat, assignee, kind: Just kind, url: Nothing }
+
+-- | To-do #960: a list's failed fetch (tools/todo-sources-poll.mjs: "HTTP <status>: <Jira's first message>", "no answer in
+-- | 30 s", ...) in plain words for its line; the raw text stays in the line's hover.
+errorWords :: String -> String
+errorWords raw = words
+  where
+  has p = contains (Pattern p) raw
+  words
+    | has "HTTP 401" || has "HTTP 403" || has "did not accept the login" || has "did not say who" = "Jira did not accept the sign-in"
+    | has "HTTP 400" = "Jira did not accept this list's search"
+    | has "HTTP 404" = "Jira did not find what this list searches"
+    | has "HTTP 429" = "Jira's rate limit was reached"
+    | has "HTTP 5" = "Jira had a problem on its side"
+    | has "no answer" = "Jira did not answer in time"
+    | has "not JSON" = "Jira answered with a sign-in page"
+    | otherwise = "the last check failed"

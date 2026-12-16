@@ -233,7 +233,7 @@ test("hook #1784: a stop while it waits on a Bash Claude Code moved to the backg
   assert.deepEqual([r.code, r.out], [0, ""]);
   assert.deepEqual(autos(srv), [{event: "stop", agentId: "agent-cap-2", inFlight: ["bvcm266ky", "bn3ets7nr", "bu33j8kzc", "a1a41b649c7f10802", "ac7776a31522a8973"],
     own: ["byhneh8dt", "b5288r8jx", "bvcm266ky", "bn3ets7nr", "a1a41b649c7f10802"], cwd: sb.root + "/guitar-app",
-    session: "sess-ai-1", tasks: [{id: "byhneh8dt", type: "shell", status: "completed", label: "Run baseline frame-log UI test on simulator"}, {id: "bvcm266ky", type: "shell", status: "running", label: "Run frame-log UI test on the fix"}, {id: "bn3ets7nr", type: "monitor", status: "running", label: "after-fix frame-log run finishes", service: true}]}], "the session's tasks ride along: no subagents, no watcher");
+    session: "sess-ai-1", tasks: [{id: "byhneh8dt", type: "shell", status: "completed", label: "Run baseline frame-log UI test on simulator"}, {id: "bvcm266ky", type: "shell", status: "running", label: "Run frame-log UI test on the fix"}, {id: "bn3ets7nr", type: "monitor", status: "running", label: "after-fix frame-log run finishes"}]}], "the session's tasks ride along: no subagents, no watcher");
   srv.requests.length = 0;
   await run(fixture("agent-stop-bg", sb, {agent_transcript_path: "/nonexistent/x.jsonl"}), env);
   assert.equal("own" in autos(srv)[0], false, "no transcript: no own list, the stop still posts");
@@ -244,7 +244,7 @@ test("hook #1784: a Bash moved to the background after its timeout, and a Monito
   await run(base(sb, {hook_event_name: "PostToolUse", agent_id: SUB, tool_name: "Bash", tool_input: {command: "nr-test x"}, tool_response: {stdout: "waiting\nCommand was moved to the background (ID: bvcm266ky) after running for 180s. Output is being written to: /tmp/tasks/bvcm266ky.output."}}), env);
   await run(base(sb, {hook_event_name: "PostToolUse", agent_id: SUB, tool_name: "Monitor", tool_input: {command: "until x; do sleep 5; done"}, tool_response: "Monitor started (task bn3ets7nr, expires in 15m unless the source ends first)"}), env);
   await run(base(sb, {hook_event_name: "PostToolUse", agent_id: SUB, tool_name: "Bash", tool_input: {command: "ls"}, tool_response: {stdout: "a b", id: "zz"}}), env);
-  assert.deepEqual(autos(srv), [{event: "task", session: "sess-1", taskId: "bvcm266ky", type: "shell", label: "Running tests", auto: true, cmd: "nr-test x", agentId: SUB}, {event: "task", session: "sess-1", taskId: "bn3ets7nr", type: "monitor", label: "Waiting until x", auto: true, cmd: "until x; do sleep 5; done", service: true, agentId: SUB}]);
+  assert.deepEqual(autos(srv), [{event: "task", session: "sess-1", taskId: "bvcm266ky", type: "shell", label: "Running tests", auto: true, cmd: "nr-test x", agentId: SUB}, {event: "task", session: "sess-1", taskId: "bn3ets7nr", type: "monitor", label: "Waiting until x", auto: true, cmd: "until x; do sleep 5; done", agentId: SUB}]);
 });
 
 test("hook #2009: the spawn carries the brief's Worktree/Branch line (repo from a linked worktree's .git), checked, first 8 KB; no git runs", async t => {
@@ -322,7 +322,7 @@ test("hook, Work panel: the MAIN session's background Bash, moved Bash, Monitor 
   assert.deepEqual(autos(srv), [
     {event: "task", session: "sess-1", taskId: "bdry0001", type: "shell", label: "Dry run: Collaterals", cmd: "npm test", out: path.join(tasks, "bdry0001.output")},
     {event: "task", session: "sess-1", taskId: "bmoved01", type: "shell", label: "Building", auto: true, cmd: "make all", out: path.join(tasks, "bmoved01.output")},
-    {event: "task", session: "sess-1", taskId: "bmon0001", type: "monitor", label: "deploy finishes", cmd: "until x; do sleep 5; done", service: true},
+    {event: "task", session: "sess-1", taskId: "bmon0001", type: "monitor", label: "deploy finishes", cmd: "until x; do sleep 5; done"}, // to-do #958: a wait, not a Service
     {event: "task", session: "sess-1", taskId: "wflow0001", type: "workflow", label: "nightly-review"},
     {event: "task", session: "sess-1", taskId: "bwatch01", ignore: true},
     {event: "task", session: "sess-1", taskId: "bout0001", type: "shell", label: "Running x", auto: true, cmd: "x"},
@@ -360,7 +360,7 @@ test("hook, Work panel: a \"description\" that is only the command's text is non
   assert.deepEqual(autos(srv).map(b => [b.label, !!b.auto]), [["Running tests (roundhouse · cistop)", true]]);
 });
 
-test("hook, Work panel: system and service jobs (tests/fixtures/job-kinds.json): flags only, never the command; a Monitor is a service, a Workflow never", async t => {
+test("hook, Work panel: system and service jobs (tests/fixtures/job-kinds.json): flags only, never the command; a Monitor by its command (a wait is a Job, a tail -f a Service), a Workflow never", async t => {
   const {readFileSync} = await import("node:fs");
   const {cases} = JSON.parse(readFileSync(new URL("./fixtures/job-kinds.json", import.meta.url), "utf8"));
   const sb = sandbox(), srv = await fakeBridge(t), env = hookEnv(sb, {BRIDGE_URL: srv.url, NR_HOOK_TASKS_BASE: path.join(sb.state, "none")});
@@ -382,8 +382,9 @@ test("hook, Work panel: system and service jobs (tests/fixtures/job-kinds.json):
   await post("Bash", {command: "npm test", description: "Run the tests", run_in_background: true}, "bp3");
   await post("Monitor", {description: "deploy finishes", command: "until x; do sleep 5; done"}, "bp4");
   await post("Workflow", {name: "watch-and-serve"}, "bp5");
+  await post("Monitor", {command: "tail -f /var/log/app.log"}, "bp6");
   assert.deepEqual(autos(srv).map(b => [b.taskId, b.label, !!b.system, !!b.service]), [
-    ["bp1", "Start the MR changes poll", true, true], ["bp2", "Dev server on port 8765", false, true], ["bp3", "Run the tests", false, false], ["bp4", "deploy finishes", false, true], ["bp5", "watch-and-serve", false, false]]);
+    ["bp1", "Start the MR changes poll", true, true], ["bp2", "Dev server on port 8765", false, true], ["bp3", "Run the tests", false, false], ["bp4", "deploy finishes", false, false], ["bp5", "watch-and-serve", false, false], ["bp6", autos(srv)[5].label, false, true]]);
 });
 
 test("hook, Work reconcile: the Claude Code pid goes with an event only when <config dir>/sessions/<ppid>.json names the session; never with activity", async t => {

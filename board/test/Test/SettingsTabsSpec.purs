@@ -39,6 +39,7 @@ spec = describe "Settings: tabs (to-do #761)" do
       [ { id: "display", tab: General }
       , { id: "tabs", tab: General }
       , { id: "history", tab: General }
+      , { id: "transcript", tab: General }
       , { id: "connection", tab: Connection }
       , { id: "notifications", tab: Notifications }
       , { id: "phone", tab: Connection }
@@ -65,12 +66,12 @@ spec = describe "Settings: tabs (to-do #761)" do
     elem "class=settings-tabbar" (facts (app General)) `shouldEqual` true
 
   it "only the open tab's sections are drawn, and exactly one tab is marked open" do
-    sectionsDrawn (facts (browser General)) `shouldEqual` [ "testid=board.settings.display", "testid=board.settings.tabs", "testid=board.settings.history" ]
+    sectionsDrawn (facts (browser General)) `shouldEqual` [ "testid=board.settings.display", "testid=board.settings.tabs", "testid=board.settings.history", "testid=board.settings.transcript" ]
     sectionsDrawn (facts (browser Connection)) `shouldEqual` [ "testid=board.settings.connection", "testid=board.settings.phone" ]
     sectionsDrawn (facts (browser Watchers)) `shouldEqual` [ "testid=board.settings.watchers" ]
     sectionsDrawn (facts (browser Addons)) `shouldEqual` [ "testid=board.settings.addons" ]
     sectionsDrawn (facts (browser Advanced)) `shouldEqual` [ "testid=board.settings.bridge" ]
-    sectionsDrawn (facts (app General)) `shouldEqual` [ "testid=board.settings.display", "testid=board.settings.tabs", "testid=board.settings.history", "testid=board.settings.dictation" ]
+    sectionsDrawn (facts (app General)) `shouldEqual` [ "testid=board.settings.display", "testid=board.settings.tabs", "testid=board.settings.history", "testid=board.settings.transcript", "testid=board.settings.dictation" ]
     sectionsDrawn (facts (app Notifications)) `shouldEqual` [ "testid=board.settings.notifications" ]
     for_ all \t -> do
       let f = facts (app t)
@@ -87,7 +88,7 @@ spec = describe "Settings: tabs (to-do #761)" do
     let f = facts (app General)
     elem "testid=board.dictationCard" f `shouldEqual` true
     length (filter (_ == "class=settings-card") f) `shouldEqual` 1
-    length (filter (_ == "class=settings-card-title") f) `shouldEqual` 4 -- Text size, Hidden tabs (to-do #1007), Chat history (story #213), Dictation
+    length (filter (_ == "class=settings-card-title") f) `shouldEqual` 5 -- Text size, Hidden tabs (to-do #1007), Chat history (story #213), Save transcript (story #152), Dictation
     elem "text=Dictation" f `shouldEqual` true
     elem "testid=board.prefToggle.dictationWhere.mac" f `shouldEqual` true
     -- the section draws no h3 of its own: its only "Dictation" is the card's title
@@ -104,10 +105,33 @@ spec = describe "Settings: tabs (to-do #761)" do
     elem ("text=" <> line) (facts ((browser General) { history = line })) `shouldEqual` true
     elem "testid=board.history" (facts (browser Connection)) `shouldEqual` false
 
+  it "story #152: General has Save transcript, its line of this device's last save, Saving… while it runs, and what the press did" do
+    for_ [ browser General, app General ] \v -> do
+      let f = facts v
+      elem "testid=board.transcript" f `shouldEqual` true
+      elem "text=Save transcript" f `shouldEqual` true
+      elem "testid=board.transcriptSave" f `shouldEqual` true
+      elem "text=Checking…" f `shouldEqual` true
+      elem "testid=board.transcriptNote" f `shouldEqual` false
+    let
+      line = "Not saved from this device yet: the first save holds the whole conversation."
+      at t = (browser General) { transcript = t }
+      busy = facts (at { busy: true, line, saved: false, note: Nothing })
+      saved = facts (at { busy: false, line, saved: true, note: Just { text: "Saved 12 messages.", warn: false } })
+      refused = facts (at { busy: false, line, saved: false, note: Just { text: "Not saved: the bridge is not answering", warn: true } })
+    elem ("text=" <> line) busy `shouldEqual` true
+    elem "text=Saving…" busy `shouldEqual` true
+    elem "text=Saved 12 messages." saved `shouldEqual` true
+    elem "class=settings-fact" saved `shouldEqual` true
+    elem "testid=board.transcriptWhole" saved `shouldEqual` true -- once this device saved: the whole conversation again
+    elem "testid=board.transcriptWhole" busy `shouldEqual` false
+    elem "class=settings-warn" refused `shouldEqual` true
+    elem "testid=board.transcript" (facts (browser Connection)) `shouldEqual` false
+
   it "a kept tab this device does not draw (Notifications, in a browser) opens the first tab instead" do
     current (map _.id (sections (browser Notifications))) Notifications `shouldEqual` General
     current (map _.id (sections (app Notifications))) Notifications `shouldEqual` Notifications
-    sectionsDrawn (facts (browser Notifications)) `shouldEqual` [ "testid=board.settings.display", "testid=board.settings.tabs", "testid=board.settings.history" ]
+    sectionsDrawn (facts (browser Notifications)) `shouldEqual` [ "testid=board.settings.display", "testid=board.settings.tabs", "testid=board.settings.history", "testid=board.settings.transcript" ]
 
   it "the gear's dot is repeated on its tab: a refused pairing on Connection, a refused bridge setting on Advanced" do
     let refusedPair = (browser General) { phoneError = Just "the relay did not answer" }

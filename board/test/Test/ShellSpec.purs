@@ -38,7 +38,7 @@ bridgeSample :: Maybe BridgeSettings
 bridgeSample = parse """{"settings": [{"key": "phoneRelay", "label": "Approve", "help": "", "type": "bool", "value": true, "source": "file", "pinned": false, "live": true, "running": true, "pending": false}], "readOnly": [], "restartNeeded": false, "restart": {"supervised": true}}""" >>= decodeBridgeSettings
 
 view :: Shell -> Boolean -> SettingsView
-view shell native = { phone: Nothing, phoneQr: Nothing, phoneError: Nothing, open: true, bridge: bridgeSample, bridgeError: Nothing, bridgeUrl: Nothing, restarting: false, native, now: 0.0, shell, profileForm: Nothing, removing: Nothing, watchers: Nothing, watchersError: Nothing, codeHost: Nothing, codeHostError: Nothing, codeHostNote: Nothing, codeHostAsk: Nothing, gitlabHost: gitlabHostIdle, watcher: Nothing, storyRepoDraft: { text: "", error: Nothing }, tokens: Nothing, tokensError: Nothing, addons: Nothing, addonsError: Nothing, addonLog: Nothing, addonRemoving: Nothing, tab: Connection, liveRoad: "", hiddenTabs: [], tabsError: Nothing, shownTabs: [], history: "" }
+view shell native = { phone: Nothing, phoneQr: Nothing, phoneError: Nothing, open: true, bridge: bridgeSample, bridgeError: Nothing, bridgeUrl: Nothing, restarting: false, native, now: 0.0, shell, profileForm: Nothing, removing: Nothing, watchers: Nothing, watchersError: Nothing, codeHost: Nothing, codeHostError: Nothing, codeHostNote: Nothing, codeHostAsk: Nothing, gitlabHost: gitlabHostIdle, watcher: Nothing, storyRepoDraft: { text: "", error: Nothing }, tokens: Nothing, tokensError: Nothing, addons: Nothing, addonsError: Nothing, addonLog: Nothing, addonRemoving: Nothing, tab: Connection, liveRoad: "", hiddenTabs: [], tabsError: Nothing, shownTabs: [], history: "", transcript: { busy: false, line: "", saved: false, note: Nothing } }
 
 has :: String -> Array String -> Boolean
 has = elem
@@ -84,9 +84,9 @@ spec = describe "Settings: Profiles and This device (to-do #352)" do
     has "testid=board.prefToggle.dictationWhere" f `shouldEqual` false -- the line that asks is not a control
     stringify (prefMessage "dictationWhere.device" true) `shouldEqual` "{\"v\":1,\"op\":\"pref\",\"key\":\"dictationWhere.device\",\"on\":true}"
   it "to-do #544: Connection first, Advanced (the bridge) last; Notifications and Dictation only in the app" do
-    map _.id (sections (view browserShell false)) `shouldEqual` [ "display", "tabs", "history", "connection", "phone", "watchers", "tokens", "addons", "bridge" ]
-    map _.id (sections (view appShell true)) `shouldEqual` [ "display", "tabs", "history", "connection", "notifications", "phone", "dictation", "watchers", "tokens", "addons", "bridge" ]
-    map _.title (sections (view appShell true)) `shouldEqual` [ "", "", "", "Profiles", "", "Devices paired with Work", "", "", "", "", "" ]
+    map _.id (sections (view browserShell false)) `shouldEqual` [ "display", "tabs", "history", "transcript", "connection", "phone", "watchers", "tokens", "addons", "bridge" ]
+    map _.id (sections (view appShell true)) `shouldEqual` [ "display", "tabs", "history", "transcript", "connection", "notifications", "phone", "dictation", "watchers", "tokens", "addons", "bridge" ]
+    map _.title (sections (view appShell true)) `shouldEqual` [ "", "", "", "", "Profiles", "", "Devices paired with Work", "", "", "", "", "" ]
   it "to-do #837: each profile's card says its address and its relay, set or not, and which one it uses" do
     let f = settingsFacts (sheet (view appShell true))
     -- Work: paired through the relay, no address. Home: an address with a token, no relay.

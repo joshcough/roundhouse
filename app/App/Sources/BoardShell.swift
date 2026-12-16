@@ -399,6 +399,37 @@ final class BoardShellPage: NSObject, WKNavigationDelegate, WKUIDelegate {
         webView.evaluateJavaScript(js, in: nil, in: .page, completionHandler: nil)
     }
 
+    /// Story #152: Save transcript's file in the app's share sheet (Save to Files, Mail, AirDrop…); the page hears
+    /// whether he finished it (BoardNative.shareScript), and keeps its mark only then. The file is written to a temp folder
+    /// of its own and removed when the sheet closes.
+    func share(name: String, text: String) {
+        guard loaded else { return }
+        let done: (Bool) -> Void = { [weak self] ok in
+            self?.webView.evaluateJavaScript(BoardNative.shareScript(ok: ok), in: nil, in: .page, completionHandler: nil)
+        }
+        let dir = FileManager.default.temporaryDirectory.appendingPathComponent("transcript-" + UUID().uuidString, isDirectory: true)
+        let file = dir.appendingPathComponent(name)
+        do {
+            try FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
+            try Data(text.utf8).write(to: file, options: .atomic)
+        } catch { BoardShell.log.error("transcript not written: \(error.localizedDescription, privacy: .public)"); done(false); return }
+        let sheet = UIActivityViewController(activityItems: [file], applicationActivities: nil)
+        sheet.completionWithItemsHandler = { _, completed, _, _ in
+            try? FileManager.default.removeItem(at: dir)
+            done(completed)
+        }
+        guard let top = webView.window?.rootViewController.map(Self.topmost) else { try? FileManager.default.removeItem(at: dir); done(false); return }
+        sheet.popoverPresentationController?.sourceView = webView
+        sheet.popoverPresentationController?.sourceRect = CGRect(x: webView.bounds.midX, y: webView.bounds.midY, width: 1, height: 1)
+        sheet.popoverPresentationController?.permittedArrowDirections = []
+        top.present(sheet, animated: true)
+    }
+    private static func topmost(_ vc: UIViewController) -> UIViewController {
+        var v = vc
+        while let p = v.presentedViewController { v = p }
+        return v
+    }
+
     /// SEC-2: the board's own pages only; a tapped link to anything else opens in Safari; nothing else opens anything.
     func webView(_ webView: WKWebView, decidePolicyFor action: WKNavigationAction) async -> WKNavigationActionPolicy {
         handle(BoardShell.navigation(action.request.url, type: action.navigationType), url: action.request.url)
@@ -670,6 +701,7 @@ struct BoardShellView: View {
                 switch m {
                 case .cards: openCardsForPage()
                 case .attach: openAttachMenu()
+                case .share(let name, let text): p.share(name: name, text: text)   // story #152: Save transcript
                 case .dictation(let a, let draft): d.handle(a, draft: draft)
                 case .shell(let op):   // to-do #352: the board's Settings
                     Task { @MainActor in

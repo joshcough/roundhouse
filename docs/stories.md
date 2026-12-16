@@ -185,3 +185,19 @@ for one run, `--lock-wait <seconds>` (default 60) how long a write waits for ano
 - One that covers only some criteria says `Part of #12`, and the story stays open.
 - Before the merge, tick the criteria it covers with proof; `check` is the gate.
 - A pull request in a public repo never names a story in a private one.
+
+## Workers start from a story
+
+- The coordinator finds or writes the story for an outcome-sized ask, adds the to-do with `--story <ref>`, and starts
+  no worker while `check <ref> --ready` fails (it says what blocks the story). The brief carries
+  `Story: <ref> AC1,AC3` (the criteria this job covers; none listed = all) and `PR body: Closes <ref>` or
+  `Part of <ref>`.
+- The worker reads those criteria with `show <ref>`; they are its done-test, word for word. build-loop records each as
+  a ledger criterion with `story_ac` (`tools/loop-ledger.mjs`); a checker that calls one vague gets a needs-decision,
+  not a rewrite. review-loop's intent finder reports a criterion the diff does not meet as a finding with `story_ac`,
+  and the ledger lets it block or be refuted, nothing lighter.
+- Once the loop's gate passes and the PR is open, `loop-ledger.mjs story-ticks --pr <url>` ticks each met criterion
+  with the ledger's evidence and the commit. A criterion judged by hand with no artifact stays open and is named in the
+  report. A `Closes` PR whose story still fails `check` is changed to `Part of`.
+- When the worker reports, the coordinator accepts done only when `check` passes (`Closes`) or the brief's criteria
+  are ticked with proof (`Part of`). After the merge it confirms the story closed and names the stories it freed.

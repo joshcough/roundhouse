@@ -1,0 +1,1 @@
+- Workers start from a story: the coordinator links the to-do with `--story` and puts a `Story:` line in the brief; build-loop records the story's criteria with `story_ac`, review-loop blocks on one the diff does not meet, and `loop-ledger.mjs story-ticks` ticks the met ones with proof after the gate. The PR says `Closes` or `Part of` the story.

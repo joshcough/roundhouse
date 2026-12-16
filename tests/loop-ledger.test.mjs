@@ -7,8 +7,9 @@ import assert from "node:assert/strict";
 import fs from "node:fs";
 import path from "node:path";
 import os from "node:os";
-import {applyRecord, Refused, init, record, runCheck, gate, report, gateProblems, classFor, main} from "../tools/loop-ledger.mjs";
+import {applyRecord, Refused, init, record, runCheck, gate, report, gateProblems, classFor, main, storyTicks} from "../tools/loop-ledger.mjs";
 import {gitRepo} from "./helpers/git-repo.mjs";
+import {tempDir} from "./helpers/temp.mjs";
 
 process.env.LIGHT_DIR = fs.mkdtempSync(path.join(os.tmpdir(), "rh-loop-light-"));
 const NO_COORD = "/nonexistent/coordinator.md";
@@ -155,4 +156,56 @@ test("CLI: refusals exit 1 with the reason; bad JSON is refused; report prints J
   assert.equal(cli("gate"), 1);
   assert.equal(cli("report"), 0);
   assert.equal(JSON.parse(out.at(-1)).status, "in-progress");
+});
+
+// Stories (docs/stories.md, "How the working skills use a story"): a criterion and a finding may name a story's criterion.
+const STORY = "acme/widgets#150";
+test("story_ac: only owner/repo#n ACk is taken, normalised, once per ledger", () => {
+  const led = blank("build");
+  for (const bad of ["#150 AC1", "acme/widgets#150", "acme/widgets#150 C1", "acme/widgets#0 AC1", "AC1"])
+    refused(() => rec(led, "criterion", {text: "x", judged_by: "diff", story_ac: bad}), /"story_ac" is the story and one criterion/);
+  assert.equal(rec(led, "criterion", {text: "the list is ranked", judged_by: "diff", story_ac: `  ${STORY}   ac3 `}), "C1");
+  assert.equal(led.criteria[0].story_ac, `${STORY} AC3`);
+  refused(() => rec(led, "criterion", {text: "again", judged_by: "diff", story_ac: `${STORY} AC3`}), /already a criterion/);
+  assert.equal(rec(led, "criterion", {text: "the code's own", judged_by: "diff"}), "C2");
+  assert.equal("story_ac" in led.criteria[1], false);
+});
+
+test("a finding that a story criterion is not met blocks or is refuted; it is never a note or a question", () => {
+  const led = blank("review");
+  rec(led, "finding", {...FIND, severity: "minor", confidence: "medium", story_ac: `${STORY} AC2`});
+  const base = {id: "F1", confidence: "medium", refutable: true, kind: "flaw", mitigated_by: "x"};
+  refused(() => rec(led, "triage", {...base, class: "note"}), /story criterion acme\/widgets#150 AC2 is not met: it blocks/);
+  refused(() => rec(led, "triage", {...base, class: "question"}), /it blocks, or it is refuted/);
+  refused(() => rec(led, "triage", {...base, class: "dismissed"}), /needs "refuted"/);
+  assert.equal(rec(led, "triage", {...base, class: "blocking"}), "F1 blocking", "blocks even at medium confidence: the criterion is the user's");
+  refused(() => rec(led, "response", {id: "F1", action: "deferred", note: "later"}), /cannot be deferred/);
+});
+
+test("story-ticks: refused before the gate; after it ticks each met story criterion with the evidence and commit, lists the rest", async t => {
+  const r = gitRepo(t, {".roundhouse.json": JSON.stringify({checks: [{name: "unit", command: "test -f ok.txt"}]})});
+  const side = tempDir(t, "rh-loop-stories-"), calls = path.join(side, "ticks.jsonl"), fake = path.join(side, "fake-stories.mjs");
+  fs.writeFileSync(fake, `import fs from "node:fs"; fs.appendFileSync(${JSON.stringify(calls)}, JSON.stringify(process.argv.slice(2)) + "\\n");`);
+  init(r.dir, {kind: "build", coordinator: NO_COORD});
+  record(r.dir, "criterion", {text: "ok.txt exists", judged_by: "check:unit", story_ac: `${STORY} AC1`});
+  record(r.dir, "criterion", {text: "the screen reads OK", judged_by: "by-hand", story_ac: `${STORY} AC2`});
+  record(r.dir, "criterion", {text: "no story", judged_by: "check:unit"});
+  record(r.dir, "freeze", {});
+  r.commit("round 1", {"ok.txt": "ok\n"});
+  record(r.dir, "round", {});
+  runCheck(r.dir, "unit");
+  record(r.dir, "verdict", {id: "C1", status: "met", evidence: "unit exit 0 (test ok_exists)"});
+  record(r.dir, "verdict", {id: "C3", status: "met", evidence: "unit exit 0"});
+  assert.throws(() => storyTicks(r.dir, {storiesCli: fake}), /the gate has not passed/);
+  assert.equal(fs.existsSync(calls), false, "nothing ticked before the gate");
+  record(r.dir, "final", {});
+  const res = storyTicks(r.dir, {storiesCli: fake, pr: "https://example.invalid/pull/7"});
+  assert.deepEqual(res.ticked, [`${STORY} AC1`]);
+  assert.deepEqual(res.not_ticked, [`${STORY} AC2: C2 judged by hand, no artifact`]);
+  const argv = fs.readFileSync(calls, "utf8").trim().split("\n").map(l => JSON.parse(l));
+  assert.deepEqual(argv, [["tick", STORY, "AC1", "--proof", `unit exit 0 (test ok_exists) (commit ${r.head().slice(0, 12)}, https://example.invalid/pull/7)`]]);
+  assert.deepEqual(storyTicks(r.dir, {storiesCli: fake}).ticked, [`${STORY} AC1 (already)`], "a second run ticks nothing twice");
+  const rep = report(r.dir);
+  assert.match(rep.proof, /story criteria: acme\/widgets#150 AC1 \(C1 met, ticked\), acme\/widgets#150 AC2 \(C2 open\)/);
+  assert.match(rep.not_done, /story criteria not met: acme\/widgets#150 AC2/);
 });

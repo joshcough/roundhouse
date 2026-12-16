@@ -10,6 +10,7 @@ Support file for the `build-loop` and `review-loop` skills; not a skill of its o
   `~/.claude/skills/_loop/.installed-from` (written by the installer). Use absolute paths.
 - The ledger is the loop's memory. Never edit its JSON; every change goes through `LEDGER record ...`. A refusal
   (exit 1, `refused: ...` on stderr) means the event broke a rule: fix the event, never work around the tool.
+- `STORIES` means `node <roundhouse>/tools/stories.mjs` (docs/stories.md).
 - `node <roundhouse>/tools/repo-config.mjs <worktree>` shows the checks, base and defaults the loop will use.
   `LEDGER init` copies them into the ledger; list its `notes` in your report as defaults you took.
 
@@ -46,6 +47,16 @@ Support file for the `build-loop` and `review-loop` skills; not a skill of its o
 - Your JSON report's `proof` and `not_done` are `LEDGER report`'s, word for word. Its `status` maps: done -> done,
   needs-decision -> needs-decision (with its question and default), failed -> failed, in-progress -> not finished:
   keep going.
+
+## A story in the brief
+
+- `Story: <ref> AC1,AC3` in the brief (no ids = every live criterion): read them with `STORIES show <ref> --json`.
+  They are this job's done-test, word for word; never edit, add or drop one (that is the user's: needs-decision). The
+  story's other criteria are out of scope, not failures.
+- Ticks: after the gate passes and the PR is open, `LEDGER story-ticks --pr <url>` ticks each met one with the
+  ledger's evidence. That is the only way a loop ticks a story; what it lists as not ticked goes in `not_done`.
+- The PR body says `Closes <ref>` when the brief says so, else `Part of <ref>`. After the ticks, `STORIES check <ref>`
+  exiting 1 on a `Closes` PR: change the line to `Part of <ref>` (`gh pr edit`) and name the open ids in `not_done`.
 
 ## Worker mode
 

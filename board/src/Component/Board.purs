@@ -1096,6 +1096,7 @@ handleAction = case _ of
           , repo: case tr of
               Just "" -> Nothing
               r -> r
+          , change: Nothing
           }
       , jiraPick = jl
       , planFilter = noPlanFilter { repo = pr, ready = pReady == Just "1" }
@@ -1371,10 +1372,11 @@ handleAction = case _ of
     H.modify_ _ { todoTab = t, cursor = Nothing }
     liftEffect (Prefs.set "todoTab" (tabId t))
   TodoFrom x -> do
-    H.modify_ \st -> st { todoSrc = st.todoSrc { from = x }, cursor = Nothing }
+    H.modify_ \st -> st { todoSrc = st.todoSrc { from = x, change = Nothing }, cursor = Nothing }
     liftEffect (Prefs.set "todoFrom" (srcId x))
-  ReviewsOpen -> do
-    H.modify_ \st -> st { todoSrc = { from: Reviews, repo: Nothing }, todoTab = ForYou, cursor = Nothing }
+  ReviewsAll -> H.modify_ \st -> st { todoSrc = st.todoSrc { change = Nothing }, cursor = Nothing }
+  ReviewsOpen changeId -> do
+    H.modify_ \st -> st { todoSrc = { from: Reviews, repo: Nothing, change: Just changeId }, todoTab = ForYou, cursor = Nothing }
     liftEffect do
       Prefs.set "todoFrom" (srcId Reviews)
       Prefs.remove "todoRepo"

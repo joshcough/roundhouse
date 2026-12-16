@@ -33,8 +33,10 @@ data Action
   | TodoTab Tab
   -- | docs/plans/2026-12-10-todo-sources.md: the To do lane's From chips and repo menu ("" = all repos)
   | TodoFrom Src
-  -- | Story #178: a change's "comments to answer" chip: the To do lane, For you, on the Reviews chip, all repos
-  | ReviewsOpen
+  -- | Story #178: a change's "comments to answer" chip (its id): the To do lane, For you, on the Reviews chip, that change's rows only (to-do #989)
+  | ReviewsOpen String
+  -- | to-do #989: the To do lane's "Show all reviews" button: drops the one-change filter
+  | ReviewsAll
   | TodoRepo String
   | FoldBlocked
   | ToggleTodo Int

@@ -38,10 +38,10 @@ spec = describe "to-do questions" do
     map tagOf rows `shouldEqual` [ "Quick", "Question", "Question", "Issue" ]
     map tagClass rows `shouldEqual` [ "src-quick", "src-question", "src-question", "src-issue" ]
   it "the Questions chip picks them; Quick leaves them out; For you counts them" do
-    ids (filter (passes { from: Questions, repo: Nothing }) rows) `shouldEqual` [ 2, 3 ]
-    ids (filter (passes { from: Quick, repo: Nothing }) rows) `shouldEqual` [ 1 ]
+    ids (filter (passes { from: Questions, repo: Nothing, change: Nothing }) rows) `shouldEqual` [ 2, 3 ]
+    ids (filter (passes { from: Quick, repo: Nothing, change: Nothing }) rows) `shouldEqual` [ 1 ]
     readyCount ForYou rows `shouldEqual` 4
-    readyCount ForYou (filter (passes { from: Questions, repo: Nothing }) rows) `shouldEqual` 2
+    readyCount ForYou (filter (passes { from: Questions, repo: Nothing, change: Nothing }) rows) `shouldEqual` 2
     parseSrc (srcId Questions) `shouldEqual` Just Questions
   it "a done question row has a status chip from its outcome; an open one and other rows have none" do
     let

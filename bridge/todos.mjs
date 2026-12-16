@@ -1712,7 +1712,7 @@ export function todosSync(box, b, now = Date.now()) {
     rows.push(out);
   });
   const work = structuredClone(box), res = {added: [], updated: [], done: [], reopened: []};
-  const note = source === "issue" ? "closed in its issue" : source === "ci" ? "green again, or its branch is gone" : source === "review" ? "Closed on its forge (answered, resolved, or its change ended)" : "ticked or gone in its plan";
+  const note = source === "issue" ? "closed in its issue" : source === "ci" ? "green again, or its branch is gone" : source === "review" ? "Closed on GitHub or GitLab (answered, resolved, or its change ended)" : "ticked or gone in its plan";
   const covered = t => whole || repos.has(t.repo);
   const byExt = new Map(work.todos.filter(t => t.ext).map(t => [t.ext, t]));
   for (const r of rows) {

@@ -20,8 +20,8 @@ import Component.RowActions (changeBar)
 import Component.RowActions as RowActions
 import Component.View (domId, empty, testId)
 import Data.Array (concatMap, elem, filter, length, null)
-import Data.Maybe (Maybe(..), fromMaybe, maybe)
-import Data.String (Pattern(..), contains, toLower)
+import Data.Maybe (Maybe(..), fromMaybe, isJust, maybe)
+import Data.String (Pattern(..), contains, toLower, trim)
 import Foreign.Object (Object)
 import Foreign.Object as O
 import Halogen.HTML as HH
@@ -88,11 +88,14 @@ render p =
             -- story #178: new comments by others on this change, each a Reviews to-do; a tap opens them in To do
             Just k | k > 0 ->
               HH.div [ cls [ "chips" ] ]
-                [ HH.button [ cls [ "chip", "reviews-chip" ], HP.type_ HP.ButtonButton, HE.onClick \_ -> ReviewsOpen, testId ("ai.changes.reviews." <> c.id), HP.title "Open them in To do (Reviews)" ]
+                [ HH.button [ cls [ "chip", "reviews-chip" ], HP.type_ HP.ButtonButton, HE.onClick \_ -> ReviewsOpen c.id, testId ("ai.changes.reviews." <> c.id), HP.title "Open only this change's comments in To do (Reviews)" ]
                     [ HH.text (show k <> (if k == 1 then " comment" else " comments") <> " to answer") ]
                 ]
             _ -> HH.text ""
-        , if null c.look then HH.text "" else HH.div [ cls [ "chips" ], testId "ai.changes.look" ] (map (\l -> HH.span [ cls [ "chip", "problem" ] ] [ HH.text (lookText l) ]) c.look)
+        , let
+            looks = if hasReviews c || isJust c.comments then filter (_ /= "comments") c.look else c.look -- to-do #989: the comments line or the "N comments to answer" chip already says it
+          in
+            if null looks then HH.text "" else HH.div [ cls [ "chips" ], testId "ai.changes.look" ] (map (\l -> HH.span [ cls [ "chip", "problem" ] ] [ HH.text (lookText l) ]) looks)
         , case c.orphan of
             Just o -> HH.div [ cls [ "dim" ] ] [ HH.text ("targets " <> o) ]
             Nothing -> HH.text ""
@@ -100,11 +103,11 @@ render p =
             Just to -> HH.div [ cls [ "retarget" ], testId ("ai.changes.retarget." <> c.id) ] [ HH.text ("Ready to retarget" <> maybe' to) ]
             Nothing -> HH.text ""
         , case c.author of
-            Just a | c.role /= "mine" -> HH.div [ cls [ "dim" ] ] [ HH.text ("by " <> a) ]
+            Just a | c.role /= "mine" && trim a /= "" -> HH.div [ cls [ "dim" ] ] [ HH.text ("by " <> a) ]
             _ -> HH.text ""
         , case c.agentLabel of
-            Just a -> HH.div [ cls [ "dim" ], testId ("ai.changes.agent." <> c.id) ] [ HH.text ("agent: " <> a) ]
-            Nothing -> HH.text ""
+            Just a | trim a /= "" -> HH.div [ cls [ "dim" ], testId ("ai.changes.agent." <> c.id) ] [ HH.text ("agent: " <> a) ]
+            _ -> HH.text ""
         , fixLine c
         ]
   -- #2006: "Fix it" (in the row's bar) sends one chat message after a question in the row (Cancel first); nothing

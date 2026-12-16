@@ -54,10 +54,10 @@ test("AC2: each part lists its top items (which watcher, which skill, which kind
   assert.match(r.method.measured.join(" "), /usage/); assert.match(r.method.estimated.join(" "), /split|description/);
 });
 
-test("AC6: the headline is the overhead beyond plain terminal work; coding agents and code reviews are baseline", async t => {
+test("AC6: the headline is the overhead beyond plain terminal work; coding agents and every review are baseline", async t => {
   const {report: r} = await fixtureReport(t);
-  for (const id of ["workers.build", "workers.fix", "reviewers.code", "main.asks"]) assert.equal(item(r, id).overhead, false, id + " is baseline");
-  for (const id of ["watchers.ready", "watchers.idle", "watchers.workcheck", "watchers.upkeep", "main.reports", "main.cli-done", "main.cli-say", "hooks.brief", "hooks.briefs", "reviewers.rounds", "reviewers.ui", "reviewers.plan", "workers.extra", "skills.skill:coordinator"]) assert.equal(item(r, id).overhead, true, id + " is overhead");
+  for (const id of ["workers.build", "workers.fix", "reviewers.code", "reviewers.rounds", "reviewers.ui", "reviewers.plan", "main.asks"]) assert.equal(item(r, id).overhead, false, id + " is baseline");
+  for (const id of ["watchers.ready", "watchers.idle", "watchers.workcheck", "watchers.upkeep", "main.reports", "main.cli-done", "main.cli-say", "hooks.brief", "hooks.briefs", "workers.extra", "skills.skill:coordinator"]) assert.equal(item(r, id).overhead, true, id + " is overhead");
   assert.equal(item(r, "skills.skill:deploy-notes").overhead, false, "his own skill is his");
   const ov = r.parts.flatMap(p => p.items).filter(i => i.overhead).reduce((s, i) => s + i.week.tokens, 0);
   assert.ok(Math.abs(ov - r.overhead.week.tokens) <= 40, "overhead = the overhead items");

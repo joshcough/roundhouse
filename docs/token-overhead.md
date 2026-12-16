@@ -7,6 +7,27 @@ plain session reads and writes those too.
 
 Rerun it any time: `node tools/token-overhead.mjs` (add `--json`, `--api`, or `--transcripts <dir>`; see the end).
 
+## What it costs (measured 2026-12-16)
+
+Over one person's heavy week of home use on one Mac, at list prices, **Roundhouse overhead was about 28% of total
+Claude cost (range 13% to 38%)**. Its biggest sources:
+
+| Source | Share of total cost | Which model runs it | Switch that cuts it |
+|---|---:|---|---|
+| The coordinator session's context, re-read by every main-session call (real answering left out) | about 14% | the main session's model | none |
+| Cache rebuilds in workers and reviewers after a pause of 5 minutes or more | about 10% (up to 17%) | that worker's or reviewer's model | none |
+| Bridge-only status calls in workers and reviewers (step ticks, receipts) | about 2.5% | that worker's or reviewer's model | none |
+| Helpers a worker started (half counted) | about 2% (4% in all) | the model picked for each job | Workers may start helpers |
+
+Watchers are scripts and use no model; a watcher wake is one main-session turn and cost 9.5-15.2 cents that week.
+Reviews count as work you would do anyway. The README's "What it costs in tokens" has the per-wake and review tables
+with their switches. Token counts are exact (transcript usage, an independent sum matched the report's total within
+0.1%); which calls count as overhead is a judgement, hence the range.
+
+The sections below measure the text Roundhouse adds. Text length alone undercounts the cost: each piece of text also
+causes calls, and each call re-reads the whole context. The built-in report ("The token report and its switches",
+below) has the same fault today; a fix is queued.
+
 ## Results (measured 2026-12-15)
 
 Token counts are estimates: characters / 2.7 (see Method). No API key was available, so `--api` was not used.
@@ -111,7 +132,8 @@ The tables above measure the text Roundhouse adds. **Settings > Tokens** (GET /v
 same in a terminal: `node tools/token-report.mjs`) measures what it all cost: every API call of the last 7 days in
 this profile's transcripts, priced per model (`bridge/token-prices.json`), each call booked once to one item of six
 parts (main session, workers, reviewers, watchers, hooks and briefs, skills). Items Roundhouse adds beyond plain
-terminal Claude Code are overhead; your asks, coding workers, first code reviews and your own skills are baseline.
+terminal Claude Code are overhead; your asks, coding workers, every review (code, extra rounds, plan, UI) and your own
+skills are baseline. The review switches still cut their reviews: they cut baseline, not overhead.
 
 - **Main session**: each call belongs to the wake that began its turn: your message (through any road: the watcher,
   the classic watcher's output, the hook handing rows over) is yours; a watcher line (TODO READY, QUEUE READY, TODO
@@ -135,12 +157,10 @@ name a non-Fable model), plan review, UI review (the UI brief rule then stops as
 rounds per job (per worker and kind, `<state>/review-rounds/`), workers may start helpers. The work check is the `work`
 watcher's own switch. A refusal says which switch and what to do instead.
 
-What it measured on one Mac (2026-12-16, one person's heavy week of home use): Roundhouse added 20% of the week's
-Claude cost, the largest items UI reviews (4.6%), helpers a worker started (4.0%), relaying worker reports (3.1%) and
-plan reviews (2.6%); a watcher wake cost 9.5-15.2 cents. Every item, with the model that runs it and the switch that
-cuts it, is in the README's "What it costs in tokens". The token counts are exact (transcript usage); which item each
-is booked to is an estimate. The made-up projects folder (`tests/helpers/token-fixture.mjs`) is test data only: it
-feeds `tests/tokens-report.test.mjs`, which checks the report's arithmetic, and is never quoted as a measurement.
+**This report undercounts today.** It sizes overhead by the length of the text Roundhouse adds, not by the calls that
+text causes: on the 2026-12-16 week it showed 13% where an audit of the same transcripts found about 28% (top of this
+page). A fix is queued. The made-up projects folder (`tests/helpers/token-fixture.mjs`) is test data only: it feeds
+`tests/tokens-report.test.mjs`, which checks the report's arithmetic, and is never quoted as a measurement.
 
 ## How sure these are
 

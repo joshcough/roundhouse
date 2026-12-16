@@ -195,7 +195,8 @@ test("bridge: after a merge to its own repo the bridge updates itself detached, 
   const marker = path.join(tools, "updated"), script = path.join(tools, "update.sh");
   // kills the bridge's whole process group (what launchctl kickstart -k does to a job), then writes the marker: the
   // marker exists only if this script outlived the bridge it was started by
-  writeFileSync(script, `#!/bin/sh\nsleep 0.3\nkill -9 -- -"$ROUNDHOUSE_BRIDGE_PID"\nsleep 1\necho "$ROUNDHOUSE_SELF_UPDATE_SHA" > "${marker}"\n`); chmodSync(script, 0o755);
+  // (node does the kill: dash, the CI's /bin/sh, refuses "kill -9 -- -<pgid>", so the group lived on there)
+  writeFileSync(script, `#!/bin/sh\nsleep 0.3\n"${process.execPath}" -e 'process.kill(-Number(process.env.ROUNDHOUSE_BRIDGE_PID), "SIGKILL")'\nsleep 1\necho "$ROUNDHOUSE_SELF_UPDATE_SHA" > "${marker}"\n`); chmodSync(script, 0o755);
   const prs = {"o/self#9": {view: {...view(9), url: "https://github.com/o/self/pull/9", state: "MERGED", mergeCommit: {oid: head}, commits: [{oid: "c9aaaa0000"}]}}};
   const b = await bridge(t, {dir, tools, prs, env: {BRIDGE_SELF_UPDATE: script}});
   await b.worker("wself", {status: "done", proof: "the suite: 40 of 40 pass", commits: ["c9aaaa self"], change: "https://github.com/o/self/pull/9"});

@@ -373,6 +373,9 @@ async function toolTurn(ev, beat) {
 async function handOver(ev, beat) {
   if (!inScope(ev) || ev.agent_id || !beat || !beat.json || !(beat.json.pending > 0) || beat.json.aiState === "live") return;
   if (/term-watch\.sh|nr-watch/.test(String((ev.tool_input && ev.tool_input.command) || ""))) return; // the call that starts the watcher: it takes them
+  // A watcher that is alive (its task, or its lock naming a live term-watch) takes the rows itself: right after a bridge restart
+  // the bridge has no parked poll and aiState is not live until the watcher re-polls (to-do #1069), which is not "not running".
+  if (watcherTask(ev) || watcherProc(ev.session_id)) return;
   const cur = readCursor(STATE);
   if (cur == null) return; // no cursor yet: the watcher's first start sets it
   const r = await bridge("GET", `/v1/terminal?since=${cur}&app=${AI_APPS}&by=hook`, null, 1000);

@@ -151,7 +151,7 @@ sections v =
   [ displaySection v, connectionSection v ]
     <> (if v.shell.app && (length notifPrefs > 0 || length pushes > 0) then [ notificationsSection v ] else [])
     <> [ phoneSection v ]
-    <> (if v.shell.app && length otherPrefs > 0 then [ prefsSection "dictation" "Dictation" otherPrefs ] else [])
+    <> (if v.shell.app && length otherPrefs > 0 then [ dictationSection otherPrefs ] else [])
     <> [ watchersSection v, addonsSection v, bridgeSection v ]
   where
   notifPrefs = filter (\p -> elem p.key notificationKeys) v.shell.prefs
@@ -273,7 +273,7 @@ sheet v =
       [ HH.text (Tab.label t)
       , maybe (HH.text "") (\at -> HH.span [ cls [ "gear-dot", "tab-dot", show at ], testId ("board.settingsTabDot." <> Tab.key t <> "." <> show at) ] []) (tabAttention v t)
       ]
-  section sc = HH.section [ cls [ "settings-section" ], testId ("board.settings." <> sc.id) ] ((if sc.title == "" then [] else [ HH.h3_ [ HH.text sc.title ] ]) <> sc.body)
+  section sc = HH.section [ cls [ "settings-section", "settings-section-" <> sc.id ], testId ("board.settings." <> sc.id) ] ((if sc.title == "" then [] else [ HH.h3_ [ HH.text sc.title ] ]) <> sc.body)
 
 -- | Display (General's first section): Text size, in a card.
 displaySection :: forall w. SettingsView -> Section w
@@ -333,6 +333,7 @@ phoneSection v = { id: "phone", title: if folded then "Devices paired with " <> 
           _ -> []
 
   warned u = u.level == "warn" || u.level == "error"
+
   -- one paired device: its name and code, when the bridge last heard from it, and (on the Mac's board) its own Forget
   deviceRow :: Boolean -> Device -> HH.HTML w Action
   deviceRow forget d =
@@ -432,15 +433,20 @@ notificationsSection v = { id: "notifications", title: "", body }
         ]
     ]
 
--- | A section of this device's own switches (the app only), as the app sends them.
-prefsSection :: forall w. String -> String -> Array Pref -> Section w
-prefsSection id title ps = { id, title, body: map prefRow ps }
+-- | Dictation (the app only, on General under Text size): this device's own switches as the app sends them, in one
+-- | card titled Dictation like Text size's (to-do #883), not a bare heading over loose rows.
+dictationSection :: forall w. Array Pref -> Section w
+dictationSection ps =
+  { id: "dictation"
+  , title: ""
+  , body: [ HH.div [ cls [ "settings-card" ], testId "board.dictationCard" ] ([ HH.h4 [ cls [ "settings-card-title" ] ] [ HH.text "Dictation" ] ] <> map prefRow ps) ]
+  }
 
 -- | One of this device's rows as the app sends it: a switch with its grey line and the system's status when it has one,
 -- | or a line of words, or one option of a choice (Pref's `kind`).
 prefRow :: forall w. Pref -> HH.HTML w Action
 prefRow p = case p.kind of
-  "note" -> HH.div [ cls [ "bridge-setting", "bridge-lead" ], testId ("board.pref." <> p.key) ] [ HH.text p.label ]
+  "note" -> HH.p [ cls [ "dim", "settings-note" ], testId ("board.pref." <> p.key) ] [ HH.text p.label ] -- a card's caption (to-do #883)
   "choice" -> prefChoice p
   _ -> prefSwitch p
 

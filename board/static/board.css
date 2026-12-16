@@ -861,6 +861,7 @@ svg.graph { zoom: var(--ts, 1); }
   .ts-big .notice-line { flex: 0 1 auto; max-width: 100%; }
 }
 .settings-section { padding: 0 0 16px; }
+.settings-section-display + .settings-section-dictation { margin-top: -16px; } /* to-do #883: two cards on General, 12px apart like the other tabs' cards */
 .settings-section h3 { margin: 0 0 8px; font-size: 15px; font-weight: 600; color: var(--text); } /* to-do #838: sentence case, text colour (gold is the brand's) */
 .settings-line { margin: 0 0 10px; }
 .settings-actions { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; }

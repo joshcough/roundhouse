@@ -73,7 +73,7 @@ spec = describe "Settings: Profiles and This device (to-do #352)" do
     (parse """{"kind": "shell", "active": "A", "profiles": [{"id": "A", "name": "X"}], "prefs": [{"key": "k", "label": "L", "kind": "slider"}]}""" >>= decodeShellEvent <#> \s -> map _.kind s.prefs) `shouldEqual` Just [ "switch" ]
     let f = settingsFacts (sheet ((view appShell true) { tab = General }))
     has "text=Where your voice goes when you tap Speak" f `shouldEqual` true
-    has "class=bridge-setting bridge-lead" f `shouldEqual` true
+    has "class=dim settings-note" f `shouldEqual` true
     has "class=bridge-setting bridge-choice" f `shouldEqual` true -- This iPhone only: not picked
     has "class=bridge-setting bridge-choice bridge-picked bridge-warn" f `shouldEqual` true -- then your Mac: picked, and not working yet
     map _.warn appShell.prefs `shouldEqual` [ false, false, false, true ]
@@ -85,7 +85,7 @@ spec = describe "Settings: Profiles and This device (to-do #352)" do
   it "to-do #544: Connection first, Advanced (the bridge) last; Notifications and Dictation only in the app" do
     map _.id (sections (view browserShell false)) `shouldEqual` [ "display", "connection", "phone", "watchers", "addons", "bridge" ]
     map _.id (sections (view appShell true)) `shouldEqual` [ "display", "connection", "notifications", "phone", "dictation", "watchers", "addons", "bridge" ]
-    map _.title (sections (view appShell true)) `shouldEqual` [ "", "Profiles", "", "Devices paired with Work", "Dictation", "", "", "" ]
+    map _.title (sections (view appShell true)) `shouldEqual` [ "", "Profiles", "", "Devices paired with Work", "", "", "", "" ]
   it "to-do #837: each profile's card says its address and its relay, set or not, and which one it uses" do
     let f = settingsFacts (sheet (view appShell true))
     -- Work: paired through the relay, no address. Home: an address with a token, no relay.

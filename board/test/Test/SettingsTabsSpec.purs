@@ -75,6 +75,17 @@ spec = describe "Settings: tabs (to-do #761)" do
     elem "testid=board.bridgeToggle.phoneRelay" (facts (browser Advanced)) `shouldEqual` true
     for_ [ General, Connection, Watchers, Addons ] \t -> elem "testid=board.bridgeToggle.phoneRelay" (facts (browser t)) `shouldEqual` false
 
+  it "to-do #883: Dictation is a card titled Dictation like Text size's, not a bare heading over loose rows" do
+    let f = facts (app General)
+    elem "testid=board.dictationCard" f `shouldEqual` true
+    length (filter (_ == "class=settings-card") f) `shouldEqual` 1
+    length (filter (_ == "class=settings-card-title") f) `shouldEqual` 2
+    elem "text=Dictation" f `shouldEqual` true
+    elem "testid=board.prefToggle.dictationWhere.mac" f `shouldEqual` true
+    -- the section draws no h3 of its own: its only "Dictation" is the card's title
+    length (filter (_ == "text=Dictation") f) `shouldEqual` 1
+    elem "testid=board.dictationCard" (facts (browser General)) `shouldEqual` false
+
   it "a kept tab this device does not draw (Notifications, in a browser) opens the first tab instead" do
     current (map _.id (sections (browser Notifications))) Notifications `shouldEqual` General
     current (map _.id (sections (app Notifications))) Notifications `shouldEqual` Notifications

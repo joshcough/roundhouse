@@ -262,7 +262,8 @@ test("close refuses while a criterion is open unless --not-planned with a reason
   assert.equal(f.run("close", "o/pub#2", "--not-planned").status, 2, "not planned needs its reason");
   assert.match(ok(f.run("close", "o/pub#2", "--not-planned", "--reason", "replaced by another story")).out, /closed as not planned; removed from the order o\/priv#1/);
   assert.deepEqual([f.issue("o/pub", 2).state, f.issue("o/pub", 2).stateReason], ["CLOSED", "NOT_PLANNED"]);
-  assert.equal(f.issue("o/pub", 2).comments.at(-1).body, "Not planned: replaced by another story\n\n" + CLAUDE_MARK);
+  assert.equal(f.issue("o/pub", 2).comments.at(-2).body, "Not planned: replaced by another story\n\n" + CLAUDE_MARK);
+  assert.match(f.issue("o/pub", 2).comments.at(-1).body, /^## Summary\nClosed as not planned\./, "then the story's summary (story #173)");
   assert.equal(f.issue("o/priv", 1).body, "The order.\n\n1. o/pub#3\n1. o/priv#4\n");
   f.set(s => { s.issues[2].body = s.issues[2].body.replace("[ ]", "[x]"); });
   refused(f.run("close", "o/pub#3"), /ticked without proof: AC1/);
@@ -270,7 +271,8 @@ test("close refuses while a criterion is open unless --not-planned with a reason
   refused(f.run("close", "o/pub#3", "--comment", "Done with o/priv#4"), /names o\/priv#4, which is in a private repo/);
   assert.equal(f.issue("o/pub", 3).state, "OPEN", "a refused comment closes nothing");
   assert.match(ok(f.run("close", "o/pub#3", "--comment", "Nothing left to build.")).out, /closed as completed; removed from the order/);
-  assert.equal(f.issue("o/pub", 3).comments.at(-1).body, "Nothing left to build.\n\n" + CLAUDE_MARK, "the closing note is posted as Claude's");
+  assert.equal(f.issue("o/pub", 3).comments.at(-2).body, "Nothing left to build.\n\n" + CLAUDE_MARK, "the closing note is posted as Claude's");
+  assert.match(f.issue("o/pub", 3).comments.at(-1).body, /^## Summary\nClosed as completed\./);
   assert.deepEqual([f.issue("o/pub", 3).state, f.issue("o/pub", 3).stateReason], ["CLOSED", "COMPLETED"]);
   assert.equal(f.issue("o/priv", 1).body, "The order.\n\n1. o/priv#4\n");
   assert.deepEqual(JSON.parse(ok(f.run("list", "--json")).out).stories.map(s => s.ref), ["o/priv#4"], "closed stories leave the list");
@@ -381,7 +383,7 @@ test("the config: the stories part of watchers.json, else stories-config.json, i
 });
 
 test("the command line: every command of the table parses; an unknown flag or command is exit 2; --help lists them", t => {
-  assert.deepEqual(Object.keys(COMMANDS), ["new", "show", "list", "next", "update", "block", "unblock", "rank", "tick", "untick", "check", "close", "init"]);
+  assert.deepEqual(Object.keys(COMMANDS), ["new", "show", "list", "next", "update", "block", "unblock", "rank", "tick", "untick", "check", "close", "init", "pr-check", "summary", "backfill", "recheck"]);
   for (const c of Object.keys(COMMANDS)) assert.match(usage(), new RegExp("^  " + c + "\\b", "m"), c + " is in --help");
   assert.deepEqual(parseArgs(["--repos", "o/a", "update", "#1", "--ac-edit", "AC1", "text", "--ac-add=--starts with dashes", "--ac-add", "b"]), {cmd: "update", args: ["#1"], o: {"--repos": "o/a", "--ac-edit": [["AC1", "text"]], "--ac-add": ["--starts with dashes", "b"]}});
   assert.throws(() => parseArgs(["list", "--nope"]), /list takes no --nope/);

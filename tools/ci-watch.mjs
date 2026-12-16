@@ -15,7 +15,9 @@
 // Each pass:
 //   1. `gh repo list <owner> --no-archived --json nameWithOwner,pushedAt,defaultBranchRef` for each owner (one call each),
 //      plus the config's repos, less exclude.
-//   2. A repo is read (ONE call: `gh run list -R <repo> --limit 30`) only when it was pushed in the last 24 hours, holds an
+//   2. A repo is read (ONE call: `gh api -i repos/<repo>/actions/runs?per_page=30`, conditional: the ETag of its last
+//      answer goes as If-None-Match, and GitHub's 304 "not modified", which counts against no limit, reuses the runs kept
+//      in <state>/ci-watch-runs.json) only when it was pushed in the last 24 hours, holds an
 //      open red key or a billing block, was never read, or was last read an hour ago (the sweep: scheduled workflows fail
 //      without a push). Typical cost: tens of calls an hour, not one per repo per pass.
 //   3. Per workflow + branch in those runs, the newest run that decided something: success → the key is green (its row
@@ -201,7 +203,41 @@ export function syncParts(repos, rows) {
   return parts;
 }
 
-export function makeWatcher({gh = ["gh"], bridge = ["node", path.join(HERE, "bridge.mjs")], log = console.log, warn = console.error, liveFile, dryRun = false, limitDir = null} = {}) {
+// `gh api -i` output → {status, headers: {lower-case name: value}, body}; no status line → status 0.
+export function parseHttp(text) {
+  const s = String(text || ""), m = /^HTTP\/[\d.]+ (\d{3})[^\n]*\n/.exec(s);
+  if (!m) return {status: 0, headers: {}, body: s};
+  const rest = s.slice(m[0].length), cut = rest.search(/\r?\n\r?\n/), head = cut < 0 ? rest : rest.slice(0, cut);
+  const headers = {};
+  for (const l of head.split(/\r?\n/)) { const i = l.indexOf(":"); if (i > 0) headers[l.slice(0, i).trim().toLowerCase()] = l.slice(i + 1).trim(); }
+  return {status: +m[1], headers, body: cut < 0 ? "" : rest.slice(cut).replace(/^\s+/, "")};
+}
+// One REST workflow run → the fields `gh run list --json` names (RUN_FIELDS), which the rest of this file reads.
+export const runOfRest = r => r && typeof r === "object" ? {databaseId: r.id, attempt: r.run_attempt, conclusion: r.conclusion || "", status: r.status || "", workflowName: r.name || "",
+  workflowDatabaseId: r.workflow_id, headBranch: r.head_branch || "", headSha: r.head_sha || "", event: r.event || "", url: r.html_url || "", updatedAt: r.updated_at || "", displayTitle: r.display_title || ""} : null;
+export function loadRuns(file) { const j = file ? parseJSON(fs.existsSync(file) ? fs.readFileSync(file, "utf8") : "") : null; return j && typeof j === "object" && !Array.isArray(j) ? j : {}; }
+
+export function makeWatcher({gh = ["gh"], bridge = ["node", path.join(HERE, "bridge.mjs")], log = console.log, warn = console.error, liveFile, dryRun = false, limitDir = null, runsFile = null} = {}) {
+  // the runs kept with their ETag, by repo ({etag, runs}): a 304 reuses them
+  const kept = loadRuns(runsFile);
+  function listRuns(repo) {
+    const c = kept[repo], etag = c && typeof c.etag === "string" && Array.isArray(c.runs) ? c.etag : "";
+    const r = run(gh, ["api", "-i", ...(etag ? ["-H", "If-None-Match: " + etag] : []), `repos/${repo}/actions/runs?per_page=${RUNS_LIMIT}`]);
+    const h = parseHttp(r.out);
+    if (h.status === 304 && etag) return {ok: true, j: c.runs, same: true};
+    const err = mask(r.err || (h.status ? "HTTP " + h.status : "failed")).split("\n")[0];
+    if (!r.ok || h.status >= 400) return {ok: false, err, rate: RATE_RX.test(r.err + " " + h.body) || h.status === 429};
+    const j = parseJSON(h.status ? h.body : r.out);
+    if (!j || !Array.isArray(j.workflow_runs)) return {ok: false, err: "not JSON"};
+    const runs = j.workflow_runs.map(runOfRest).filter(Boolean);
+    if (h.headers.etag) kept[repo] = {etag: h.headers.etag, runs}; else delete kept[repo];
+    return {ok: true, j: runs};
+  }
+  function saveRuns(watched) {
+    if (!runsFile || dryRun) return;
+    for (const k of Object.keys(kept)) if (watched && !watched.has(k)) delete kept[k];
+    try { fs.writeFileSync(runsFile + ".tmp", JSON.stringify(kept) + "\n", {mode: 0o600}); fs.renameSync(runsFile + ".tmp", runsFile); } catch (e) { warn("ci-watch: " + runsFile + ": " + e.message); }
+  }
   const ghj = args => { const r = run(gh, args); const j = r.ok ? (r.out.trim() ? parseJSON(r.out) : []) : undefined; return {ok: r.ok && j !== undefined, j, err: mask(r.err || (r.ok ? "not JSON" : "failed")).split("\n")[0], rate: !r.ok && RATE_RX.test(r.err)}; };
   const cli = args => dryRun ? (log("dry-run: bridge " + args.map(a => a.length > 60 ? a.slice(0, 57) + "..." : a).join(" ")), {ok: true, out: "dry-run"}) : run(bridge, args);
   class RateLimited extends Error {}
@@ -272,7 +308,7 @@ export function makeWatcher({gh = ["gh"], bridge = ["node", path.join(HERE, "bri
     if (first) rs.since = now;
     if (x.def) rs.def = x.def;
     const def = rs.def || "main";
-    const lr = ghj(["run", "list", "-R", repo, "--limit", String(RUNS_LIMIT), "--json", RUN_FIELDS]);
+    const lr = listRuns(repo);
     if (lr.rate) throw new RateLimited(lr.err);
     if (!lr.ok || !Array.isArray(lr.j)) {
       res.ok = false; rs.fails = (rs.fails || 0) + 1; rs.until = now + Math.min(BACKOFF_MAX_MS, BACKOFF_MS * 2 ** (rs.fails - 1));
@@ -280,7 +316,7 @@ export function makeWatcher({gh = ["gh"], bridge = ["node", path.join(HERE, "bri
       return;
     }
     delete rs.fails; delete rs.until; rs.checkedAt = now;
-    res.read++; res.runs += lr.j.length;
+    res.read++; res.runs += lr.j.length; if (lr.same) res.same = (res.same || 0) + 1;
     const tracked = merger[repo.toLowerCase()] || new Set();
     const groups = new Map();
     for (const r of lr.j) {
@@ -392,6 +428,7 @@ export function makeWatcher({gh = ["gh"], bridge = ["node", path.join(HERE, "bri
       res.parts.push(p);
     }
     if (res.ok) for (const r of leaving) delete state.repos[r];
+    saveRuns(only && only.length ? null : watched);
     for (const [k, s] of Object.entries(state.seen)) if (!s || now - (s.at || 0) > SEEN_KEEP_MS) delete state.seen[k];
     return res;
   }
@@ -461,7 +498,8 @@ async function main(argv) {
   }
   if (!cfg.owners.length && !cfg.repos.length && !opt.repos.length) { console.error("ci-watch: no owners and no repos to watch (Settings > Watchers)"); return 1; }
   const problems = [], warn = m => { problems.push(m); console.error(m); };
-  const w = makeWatcher({gh: opt.gh || (env.CI_WATCH_GH ? words(env.CI_WATCH_GH) : ["gh"]), bridge: opt.bridge || (env.CI_WATCH_BRIDGE ? words(env.CI_WATCH_BRIDGE) : undefined), dryRun: !!opt.dryRun, warn, limitDir: dir || path.dirname(stFile)});
+  const w = makeWatcher({gh: opt.gh || (env.CI_WATCH_GH ? words(env.CI_WATCH_GH) : ["gh"]), bridge: opt.bridge || (env.CI_WATCH_BRIDGE ? words(env.CI_WATCH_BRIDGE) : undefined), dryRun: !!opt.dryRun, warn,
+    limitDir: dir || path.dirname(stFile), runsFile: path.join(path.dirname(stFile), "ci-watch-runs.json")});
   const state = loadState(stFile);
   const res = w.pass(cfg, state, {only: opt.repos.length ? opt.repos : null, since: opt.since == null ? null : opt.since, billingRow: !minutesOn});
   if (!opt.dryRun) saveState(stFile, state);

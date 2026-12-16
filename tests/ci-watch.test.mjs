@@ -22,6 +22,7 @@ const iso = ms => new Date(ms).toISOString().replace(/\.\d+Z$/, "Z");
 const FAKE_TOKEN = "ghp_" + "A".repeat(36);
 const cleanEnv = () => Object.fromEntries(Object.entries(process.env).filter(([k]) => !k.startsWith("BRIDGE_") && !k.startsWith("CI_WATCH") && k !== "NODE_TEST_CONTEXT" && k !== "WATCHER_BY_BRIDGE"));
 
+const isRunList = a => a[0] === "api" && /\/actions\/runs\?/.test(a.at(-1));
 // world: {runs: {"o/r": [run]}, jobs: {id: [job]}, logs: {id: text}, repos: {owner: [{nameWithOwner, pushedAt?, defaultBranchRef?}]},
 //         annotations: {jobId: [{message}]}, gone: ["o/r:branch"], fail: ["o/r"], rate: true}
 function rig(t, world = {}, {bridgeFails = false} = {}) {
@@ -33,12 +34,20 @@ function rig(t, world = {}, {bridgeFails = false} = {}) {
 const a = process.argv.slice(2), w = JSON.parse(fs.readFileSync(${JSON.stringify(worldF)}, "utf8"));
 fs.appendFileSync(${JSON.stringify(ghLog)}, JSON.stringify(a) + "\\n");
 if (w.rate) { console.error("HTTP 403: API rate limit exceeded for user ID 1."); process.exit(1); }
-const R = a.includes("-R") ? a[a.indexOf("-R") + 1] : "";
+const runsPath = a[0] === "api" ? a.find(x => x.startsWith("repos/") && x.includes("/actions/runs?")) : null;
+const R = a.includes("-R") ? a[a.indexOf("-R") + 1] : runsPath ? runsPath.split("/").slice(1, 3).join("/") : "";
 if (a[0] === "repo" && a[1] === "list") { console.log(JSON.stringify((w.repos[a[2]] || []).map(n => typeof n === "string" ? {nameWithOwner: n} : n))); process.exit(0); }
 if (a[0] === "api" && /check-runs/.test(a[1])) { console.log(JSON.stringify(w.annotations[a[1].split("/")[4]] || [])); process.exit(0); }
 if (a[0] === "api" && /branches/.test(a[1])) { const [, o, r, , b] = a[1].split("/"); if (w.gone.includes(o + "/" + r + ":" + decodeURIComponent(b))) { console.error("gh: Branch not found (HTTP 404)"); process.exit(1); } console.log(decodeURIComponent(b)); process.exit(0); }
 if (w.fail.includes(R)) { console.error("HTTP 502"); process.exit(1); }
-if (a[0] === "run" && a[1] === "list") { console.log(JSON.stringify(w.runs[R] || [])); process.exit(0); }
+if (runsPath) { // REST runs, with an ETag; If-None-Match equal to it → 304 (gh exits 1, the head on stdout)
+  const list = (w.runs[R] || []).map(r => ({id: r.databaseId, run_attempt: r.attempt, conclusion: r.conclusion, status: r.status, name: r.workflowName, workflow_id: r.workflowDatabaseId,
+    head_branch: r.headBranch, head_sha: r.headSha, event: r.event, html_url: r.url, updated_at: r.updatedAt, display_title: r.displayTitle}));
+  const body = JSON.stringify({total_count: list.length, workflow_runs: list}), tag = 'W/"' + (await import("node:crypto")).createHash("sha256").update(body).digest("hex").slice(0, 16) + '"';
+  const h = a.indexOf("-H"), sent = h >= 0 ? a[h + 1].replace(/^If-None-Match: /, "") : "";
+  if (sent === tag) { process.stdout.write("HTTP/2.0 304 Not Modified\\nEtag: " + tag + "\\n\\n"); console.error("gh: HTTP 304"); process.exit(1); }
+  process.stdout.write("HTTP/2.0 200 OK\\nContent-Type: application/json\\nEtag: " + tag + "\\n\\n" + body); process.exit(0);
+}
 if (a[0] === "run" && a[1] === "view" && a.includes("--log-failed")) { process.stdout.write(w.logs[a[2]] || ""); process.exit(0); }
 if (a[0] === "run" && a[1] === "view" && (w.noJobs || []).includes(+a[2])) { console.error("HTTP 502: Bad Gateway"); process.exit(1); }
 if (a[0] === "run" && a[1] === "view") { console.log(JSON.stringify({jobs: w.jobs[a[2]] || []})); process.exit(0); }
@@ -94,7 +103,7 @@ test("a new failure: ONE row in the ci sync, keyed by repo + workflow + branch, 
   assert.match(row.detail, /ticks itself when "tests" on feature-x is green again/);
   assert.ok(Buffer.byteLength(row.detail) <= 2048, "under the bridge's 2 KB");
   assert.deepEqual(res.filed, ["o/r tests feature-x 101: filed"]);
-  assert.equal(r.ghCalls().filter(a => a[0] === "run" && a[1] === "list").length, 1, "one run list per repo per pass");
+  assert.equal(r.ghCalls().filter(isRunList).length, 1, "one run list per repo per pass");
   assert.deepEqual(r.cliCalls().map(c => c[0]), ["--todo-sync-file"], "no --todo-add, no --todo-append, no --todo-list");
 });
 
@@ -231,7 +240,7 @@ test("fewer calls: owners listed each pass with pushedAt; a quiet repo is read o
   const r = rig(t, {repos: {o: [quiet, busy, red]}, runs: {"o/quiet": [], "o/busy": [], "o/red": [runOf(701, {headBranch: "main", event: "push"})]}, jobs: {701: JOBS}});
   const cfg = {...CFG, owners: ["o"], repos: []};
   const s = emptyState();
-  const reads = () => { const m = {}; for (const a of r.ghCalls()) if (a[0] === "run" && a[1] === "list") m[a[3]] = (m[a[3]] || 0) + 1; return m; };
+  const reads = () => { const m = {}; for (const a of r.ghCalls()) if (isRunList(a)) { const k = a.at(-1).split("/").slice(1, 3).join("/"); m[k] = (m[k] || 0) + 1; } return m; };
   for (let i = 0; i < 6; i++) r.w.pass(cfg, s, {now: T0 + i * 5 * MIN});
   assert.deepEqual(reads(), {"o/quiet": 1, "o/busy": 6, "o/red": 6}, "30 minutes: the quiet repo once; the pushed one and the red one every pass");
   assert.equal(r.ghCalls().filter(a => a[0] === "repo").length, 6, "one owner list per pass");
@@ -401,4 +410,22 @@ test("a pass that cannot read a repo ends with a failing beat naming it (the Wat
   const p = spawnSync(process.execPath, [path.join(TOOLS, "ci-watch.mjs"), "--once", "--config", cfgF, "--state-file", stF, "--gh", "node " + r.gh, "--bridge", "node " + r.cli], {encoding: "utf8", env: {...cleanEnv(), LIVE_REPOS_FILE: r.liveFile}});
   assert.equal(p.status, 1);
   assert.deepEqual(r.cliCalls().filter(c => c[0] === "--service-beat"), [["--service-beat", "ci-watch", "--label", "CI failures", "--every", "300", "--error=o/r: HTTP 502; next try in 5 min"]]);
+});
+
+test("conditional reads: a repo's runs are asked with the ETag of the last answer; GitHub's 304 (free) reuses them, a change reads them anew", t => {
+  const r = rig(t, {runs: {"o/r": [runOf(1101, {headBranch: "main", event: "push"})]}, jobs: {1101: JOBS}});
+  const s = started();
+  r.w.pass(CFG, s, {now: T0 + 2 * MIN});
+  const first = r.syncs().at(-1);
+  const res = r.w.pass(CFG, s, {now: T0 + 7 * MIN});
+  const lists = r.ghCalls().filter(isRunList);
+  assert.equal(lists.length, 2);
+  assert.ok(!lists[0].includes("-H"), "the first read has no ETag to send");
+  assert.match(lists[1][lists[1].indexOf("-H") + 1], /^If-None-Match: W\//, "the second sends the first answer's ETag");
+  assert.equal(res.same, 1, "answered 304: the runs kept are reused");
+  assert.deepEqual(r.syncs().at(-1).rows.map(x => x.ext), first.rows.map(x => x.ext), "and give the same rows");
+  r.setWorld({runs: {"o/r": [runOf(1102, {headBranch: "main", event: "push", conclusion: "success"}), runOf(1101, {headBranch: "main", event: "push"})]}, jobs: {1101: JOBS}});
+  const again = r.w.pass(CFG, s, {now: T0 + 12 * MIN});
+  assert.equal(again.same || 0, 0, "the runs changed: a full answer");
+  assert.equal(r.syncs().at(-1).rows.length, 0, "the newer green run ticks the row");
 });

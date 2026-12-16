@@ -16,7 +16,7 @@ import {formatRows, wakes} from "../tools/ear-core.mjs";
 import {startBridgeProc, RUN_BRIDGE_PROFILE} from "./helpers/bridge-proc.mjs";
 import {tempDir} from "./helpers/temp.mjs";
 
-const HERE = path.dirname(fileURLToPath(import.meta.url)), TOOLS = path.join(HERE, "..", "tools"), ROOT = path.join(HERE, "..");
+const HERE = path.dirname(fileURLToPath(import.meta.url)), TOOLS = path.join(HERE, "..", "tools");
 const URL1 = "https://github.com/o/r/pull/1";
 const clean = (over = {}) => ({status: "done", proof: "bridge-reports.test.mjs 9 of 9 pass", summary: "the bridge closes clean reports", commits: ["c1aaaaa r"], branch: "r:b1", change: URL1, not_done: "the docs page is not updated", ...over});
 const row = (over = {}) => ({id: "w1", label: "Bridge handles reports", brief: "Steps:\n1. build", result: clean(), ...over});
@@ -191,14 +191,19 @@ test("bridge: a clean report is handled with 0 wakes (one note, the not_done row
 
 test("bridge: after a merge to its own repo the bridge updates itself detached, after the note; a launchd-style group kill does not stop the update; the next bridge checks it runs the merge", async t => {
   const dir = tempDir(t, "rh-rps-"), tools = tempDir(t, "rh-rpu-");
-  const head = spawnSync("git", ["-C", ROOT, "rev-parse", "HEAD~1"], {encoding: "utf8"}).stdout.trim(); // merged and an ancestor of what the bridge runs, but not its HEAD (that is "already runs")
+  // a throwaway checkout (BRIDGE_SELF_GIT_DIR): the bridge "runs" commit P; the PR merged as M on top of it; the update
+  // checks M out, so the next bridge runs M (no dependence on this checkout's history: CI clones one commit deep)
+  const repo = tempDir(t, "rh-rpg-"), g = (...a) => { const r = spawnSync("git", ["-C", repo, ...a], {encoding: "utf8"}); assert.equal(r.status, 0, r.stderr); return r.stdout.trim(); };
+  g("init", "-q"); g("-c", "user.name=t", "-c", "user.email=t@t", "commit", "-q", "--allow-empty", "-m", "P"); const P = g("rev-parse", "HEAD");
+  g("-c", "user.name=t", "-c", "user.email=t@t", "commit", "-q", "--allow-empty", "-m", "M"); const head = g("rev-parse", "HEAD");
+  g("checkout", "-q", P);
   const marker = path.join(tools, "updated"), script = path.join(tools, "update.sh");
   // kills the bridge's whole process group (what launchctl kickstart -k does to a job), then writes the marker: the
   // marker exists only if this script outlived the bridge it was started by
   // (node does the kill: dash, the CI's /bin/sh, refuses "kill -9 -- -<pgid>", so the group lived on there)
-  writeFileSync(script, `#!/bin/sh\nsleep 0.3\n"${process.execPath}" -e 'process.kill(-Number(process.env.ROUNDHOUSE_BRIDGE_PID), "SIGKILL")'\nsleep 1\necho "$ROUNDHOUSE_SELF_UPDATE_SHA" > "${marker}"\n`); chmodSync(script, 0o755);
+  writeFileSync(script, `#!/bin/sh\nsleep 0.3\n"${process.execPath}" -e 'process.kill(-Number(process.env.ROUNDHOUSE_BRIDGE_PID), "SIGKILL")'\nsleep 1\ngit -C "${repo}" checkout -q "$ROUNDHOUSE_SELF_UPDATE_SHA"\necho "$ROUNDHOUSE_SELF_UPDATE_SHA" > "${marker}"\n`); chmodSync(script, 0o755);
   const prs = {"o/self#9": {view: {...view(9), url: "https://github.com/o/self/pull/9", state: "MERGED", mergeCommit: {oid: head}, commits: [{oid: "c9aaaa0000"}]}}};
-  const b = await bridge(t, {dir, tools, prs, env: {BRIDGE_SELF_UPDATE: script}});
+  const b = await bridge(t, {dir, tools, prs, env: {BRIDGE_SELF_UPDATE: script, BRIDGE_SELF_GIT_DIR: repo}});
   await b.worker("wself", {status: "done", proof: "the suite: 40 of 40 pass", commits: ["c9aaaa self"], change: "https://github.com/o/self/pull/9"});
   await until(() => "the update ran\n" + b.B.out(), () => existsSync(marker), 20000);
   assert.equal(readFileSync(marker, "utf8").trim(), head);
@@ -207,7 +212,7 @@ test("bridge: after a merge to its own repo the bridge updates itself detached, 
   assert.equal(inbox.length, 1, "the note was written before the restart"); assert.match(inbox[0].text, /Bridge:\*\* updating itself/);
   assert.equal(JSON.parse(readFileSync(path.join(b.st, "self-update.json"), "utf8")).pending.sha, head);
   // the next bridge on the same state: runs the merge commit, says so in its log, and clears the pending update
-  const b2 = await bridge(t, {dir, tools, env: {BRIDGE_SELF_UPDATE: script}});
+  const b2 = await bridge(t, {dir, tools, env: {BRIDGE_SELF_UPDATE: script, BRIDGE_SELF_GIT_DIR: repo}});
   await until(() => "checked\n" + b2.B.out(), () => /self-update: runs [0-9a-f]{12}/.test(b2.B.out()));
   const su = JSON.parse(readFileSync(path.join(b.st, "self-update.json"), "utf8"));
   assert.equal(su.pending, undefined); assert.equal(su.last.ok, true); assert.equal(su.last.sha, head);

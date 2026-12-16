@@ -2932,6 +2932,10 @@ function reportApply(box, a, now = Date.now()) {
 const BRIDGE_CODE_DIR = path.dirname(new URL(import.meta.url).pathname);
 // The bridge's own repo ("owner/repo"): a merge there is followed by a self-update. BRIDGE_SELF_REPO: tests.
 const SELF_REPO = process.env.BRIDGE_SELF_REPO != null ? String(process.env.BRIDGE_SELF_REPO).trim() : (() => { try { const r = spawnSync("git", ["-C", BRIDGE_CODE_DIR, "remote", "get-url", "origin"], {encoding: "utf8", timeout: 3000, killSignal: "SIGKILL", stdio: ["ignore", "pipe", "ignore"]}); return repoOfRemote(r.stdout); } catch { return ""; } })();
+// The checkout whose HEAD the self-update compares with: the bridge's own (RUN_COMMIT). BRIDGE_SELF_GIT_DIR: tests only (a
+// throwaway repo, so the check never depends on this checkout's history: CI clones one commit deep).
+const SELF_GIT_DIR = process.env.BRIDGE_SELF_GIT_DIR || BRIDGE_CODE_DIR;
+const SELF_RUN = !process.env.BRIDGE_SELF_GIT_DIR ? RUN_COMMIT : (() => { const r = spawnSync("git", ["-C", SELF_GIT_DIR, "rev-parse", "HEAD"], {encoding: "utf8", timeout: 3000, stdio: ["ignore", "pipe", "ignore"]}); const h = String(r.stdout || "").trim(); return /^[0-9a-f]{40}$/.test(h) ? h : ""; })();
 // The self-update command: BRIDGE_SELF_UPDATE (a path or a shell line; "off" turns it off), else profile.selfUpdate, else
 // ~/bin/update-bridges.sh when it is there (it pulls, rebuilds live and restarts the bridges), else none.
 const SELF_UPDATE_CMD = (() => {
@@ -3036,8 +3040,8 @@ async function reportFinish(snap, {ref = null, pr = null, sha = ""}) {
 // The detached self-update: its own process group (setsid), so launchctl kickstart -k, which ends this bridge's whole
 // group, does not end it; output to <state>/self-update.log. The pending record is written first: the next bridge reads it.
 function selfUpdateStart(p) {
-  if (RUN_COMMIT && RUN_COMMIT.startsWith(p.sha)) { console.log(`self-update: already runs ${p.sha.slice(0, 12)}`); return; }
-  selfUpdateSave(STATE_DIR, {...selfUpdateLoad(STATE_DIR), pending: {...p, at: Date.now(), from: RUN_COMMIT}});
+  if (SELF_RUN && SELF_RUN.startsWith(p.sha)) { console.log(`self-update: already runs ${p.sha.slice(0, 12)}`); return; }
+  selfUpdateSave(STATE_DIR, {...selfUpdateLoad(STATE_DIR), pending: {...p, at: Date.now(), from: SELF_RUN}});
   try {
     const log = fs.openSync(path.join(STATE_DIR, "self-update.log"), "a");
     const child = spawn("/bin/sh", ["-c", SELF_UPDATE_CMD], {detached: true, stdio: ["ignore", log, log], env: {...process.env, ROUNDHOUSE_BRIDGE_PID: String(process.pid), ROUNDHOUSE_SELF_UPDATE_SHA: p.sha}});
@@ -3058,16 +3062,16 @@ function selfUpdateTimer() {
 function selfUpdateCheck(late = false) {
   const j = selfUpdateLoad(STATE_DIR), p = j.pending;
   if (!p || !p.sha) return;
-  const r = RUN_COMMIT ? spawnSync("git", ["-C", BRIDGE_CODE_DIR, "merge-base", "--is-ancestor", p.sha, RUN_COMMIT], {timeout: 5000, stdio: "ignore"}) : {status: 1};
+  const r = SELF_RUN ? spawnSync("git", ["-C", SELF_GIT_DIR, "merge-base", "--is-ancestor", p.sha, SELF_RUN], {timeout: 5000, stdio: "ignore"}) : {status: 1};
   if (r.status === 0) {
-    delete j.pending; j.last = {ok: true, sha: p.sha, runs: RUN_COMMIT, key: p.key, at: Date.now()}; selfUpdateSave(STATE_DIR, j);
-    console.log(`self-update: runs ${RUN_COMMIT.slice(0, 12)} (has ${p.key}, ${p.sha.slice(0, 12)})`);
+    delete j.pending; j.last = {ok: true, sha: p.sha, runs: SELF_RUN, key: p.key, at: Date.now()}; selfUpdateSave(STATE_DIR, j);
+    console.log(`self-update: runs ${SELF_RUN.slice(0, 12)} (has ${p.key}, ${p.sha.slice(0, 12)})`);
     return;
   }
-  if (!late && Date.now() - (+p.at || 0) < SELF_UPDATE_GRACE_MS) { console.log(`self-update: runs ${String(RUN_COMMIT).slice(0, 12)}, not yet ${p.sha.slice(0, 12)}: checked again later`); selfUpdateTimer(); return; }
+  if (!late && Date.now() - (+p.at || 0) < SELF_UPDATE_GRACE_MS) { console.log(`self-update: runs ${String(SELF_RUN).slice(0, 12)}, not yet ${p.sha.slice(0, 12)}: checked again later`); selfUpdateTimer(); return; }
   let tail = ""; try { tail = fs.readFileSync(path.join(STATE_DIR, "self-update.log"), "utf8").split("\n").filter(Boolean).slice(-3).join(" | ").slice(-300); } catch { /* none */ }
-  delete j.pending; j.last = {ok: false, sha: p.sha, runs: RUN_COMMIT, key: p.key, at: Date.now()}; selfUpdateSave(STATE_DIR, j);
-  const why = `the bridge still runs ${String(RUN_COMMIT).slice(0, 12) || "unknown code"}, not ${p.key} (${p.sha.slice(0, 12)}), ${Math.round(SELF_UPDATE_GRACE_MS / 60000)} minutes after its self-update${tail ? "; log: " + tail : ""}`;
+  delete j.pending; j.last = {ok: false, sha: p.sha, runs: SELF_RUN, key: p.key, at: Date.now()}; selfUpdateSave(STATE_DIR, j);
+  const why = `the bridge still runs ${String(SELF_RUN).slice(0, 12) || "unknown code"}, not ${p.key} (${p.sha.slice(0, 12)}), ${Math.round(SELF_UPDATE_GRACE_MS / 60000)} minutes after its self-update${tail ? "; log: " + tail : ""}`;
   terminalAdd(reportWakeText(p.agent || "?", "bridge self-update", [why]), null, DEFAULT_APP, null, {kind: "report"});
   terminalNotify();
   console.log("self-update: " + why);

@@ -1098,7 +1098,7 @@ export function watcherRowsApply(box, wid, label, rows, have, note, now = Date.n
       if (!old.done && todoRefresh(box, old.id, r.title, d)) changed = true; // a row he ticked stays ticked while it is still true
       continue;
     }
-    const t = todosAdd(box, {title: r.title, kind: "for-you", detail: d}, now);
+    const t = todosAdd(box, {title: r.title, kind: r.kind === "for-claude" ? "for-claude" : "for-you", detail: d}, now); // for-claude: the merge queue's red PRs (to-do #1042)
     t.watch = {id: wid, key: r.key, ...(p ? {period: p} : {})};
     out[r.key] = t.id; changed = true; filed.push([t.id, r.key]);
   }

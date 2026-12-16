@@ -147,6 +147,9 @@ export const WATCHER_TABLE = [
   // Work check (story #170, bridge/workcheck.mjs): each row in Now judged; `lines`: its rows are not To-dos but marks on
   // the Work rows, and one WORK CHECK line to the main session per stuck row (server.mjs onRows)
   {id: "work", label: "Work check", script: "watch-work.mjs", everySec: 600, timeoutSec: 120, rows: true, defaultOn: true, lines: true},
+  // The merge queue (to-do #1042, bridge/mergequeue.mjs): squash-merges a queued PR on green checks, files a For Claude
+  // row on red (its rows carry kind "for-claude"), and sends the main session one MERGE QUEUE line per merge (result.lines)
+  {id: "merge", label: "Merge queue", script: "merge-queue.mjs", everySec: 120, timeoutSec: 600, rows: true, defaultOn: true, github: () => true, hosts: ["github"]},
 ];
 // hosts (story #175, docs/plans/2026-12-16-code-host.md): the code hosts a watcher works with; none: every host. On a
 // bridge whose code host (bridge/codehost.mjs, ctx.host) is not listed, the watcher is off-host: off whatever the file
@@ -195,7 +198,8 @@ export const CHANGES_WATCH_MAX = 50, CHANGES_RECENT_MAX = 90;
 export const STORIES_REPOS_MAX = 20, STORIES_DONE_DAYS = 14, STORIES_DONE_DAYS_MAX = 90;
 function isObj(v) { return !!v && typeof v === "object" && !Array.isArray(v); }
 
-// A row watcher's result, as its last stdout line: {rows: [{key, title, detail?, period?}], note?}. period (the minutes
+// A row watcher's result, as its last stdout line: {rows: [{key, title, detail?, period?, kind?}], note?, lines?}. kind
+// "for-claude" files a For Claude row (the merge queue's red PRs); lines: one-line notes for the main session. period (the minutes
 // watcher's month, "2026-12"): at most one row per key and period, a ticked one stays ticked (bridge/todos.mjs
 // watcherRowsApply). note: one line the Settings part
 // shows under the watcher ("not available for <owner>: ..."), kept until a later result says otherwise.
@@ -214,10 +218,14 @@ export function watcherResultParse(out) {
     const detail = r.detail == null ? "" : String(r.detail).replace(/\r\n?/g, "\n").trim().slice(0, WATCHER_ROW_DETAIL_MAX);
     if (r.period != null && (typeof r.period !== "string" || !ROW_PERIOD.test(r.period))) return null;
     keys.add(r.key);
-    rows.push({key: r.key, title, ...(detail ? {detail} : {}), ...(r.period ? {period: r.period} : {})});
+    if (r.kind != null && r.kind !== "for-you" && r.kind !== "for-claude") return null;
+    rows.push({key: r.key, title, ...(detail ? {detail} : {}), ...(r.period ? {period: r.period} : {}), ...(r.kind === "for-claude" ? {kind: "for-claude"} : {})});
   }
   const note = j.note == null ? "" : line(j.note, WATCHER_NOTE_MAX);
-  return {rows, ...(note ? {note} : {})};
+  // lines (the merge queue): at most WATCHER_ROWS_MAX one-line notes for the main session, each sent once
+  if (j.lines != null && (!Array.isArray(j.lines) || j.lines.length > WATCHER_ROWS_MAX || j.lines.some(x => typeof x !== "string"))) return null;
+  const lines = (j.lines || []).map(x => line(x, WATCHER_ROW_TITLE_MAX)).filter(Boolean);
+  return {rows, ...(note ? {note} : {}), ...(lines.length ? {lines} : {})};
 }
 
 // One watcher's settings, checked (a bad one throws a 400 naming the key). ci: {on, everySec, owners, repos, exclude,
@@ -747,7 +755,7 @@ export function watcherScheduler(deps) {
       if (result) {
         if (result.note) e.note = result.note; else delete e.note;
         try {
-          const r = onRows(t.id, t.label, result.rows, e.rows || {});
+          const r = onRows(t.id, t.label, result.rows, e.rows || {}, result);
           const m = isObj(r) && Array.isArray(r.actions) ? r.out : r;
           if (isObj(r) && Array.isArray(r.actions)) acts.push(...r.actions);
           if (isObj(m) && Object.keys(m).length) e.rows = m; else delete e.rows;

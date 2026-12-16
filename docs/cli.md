@@ -83,6 +83,10 @@ Flags every command takes: `--port`, `--host`, `--token`, `--claude`, `--no-clau
 ## Other
 
 - `--stories-sync-file <path> [--json]`
+- `--merge-queue <pr> [--worktree <abs path>] [--branch <name>] [--agent <agent id>] [--ui-review] [--json]`
+- `--merge-queue-list [--json]`
+- `--merge-signoff <pr> [--not-signed] [--leftovers <text>]`
+- `--wait-agent <id> [--max <seconds, at most 240>]`
 - `--board [--once]`
 - `--feedback <text> [--area <area>] [--title <title>] [--state-dir <dir>]`
 - `--feedback-flush [--state-dir <dir>]`

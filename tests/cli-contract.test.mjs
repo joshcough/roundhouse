@@ -122,6 +122,10 @@ test("contract: each command in the table sends exactly its request, text before
     ["--stories-sync-file", ["--stories-sync-file", storiesSync, "--json"], [["POST", "/v1/stories", {repos: [{repo: "o/r"}], order: null, stories: [], errors: []}]]],
     ["--jira-sync-file", ["--jira-sync-file", jiraSync], [["POST", "/v1/jira", {host: "h", lists: [{name: "A", jql: "x", rows: []}]}]]],
     ["--jira-clear", ["--jira-clear"], [["POST", "/v1/jira", {clear: true}]]],
+    ["--merge-queue", ["--merge-queue", "https://github.com/o/r/pull/7", "--worktree", "/wt/x", "--agent", "w1", "--ui-review"], [["POST", "/v1/merge-queue", {pr: "https://github.com/o/r/pull/7", worktree: "/wt/x", agent: "w1", ui: true}]]],
+    ["--merge-queue-list", ["--merge-queue-list"], [["GET", "/v1/merge-queue", null]]],
+    ["--merge-signoff", ["--merge-signoff", "o/r#7", "--not-signed", "--leftovers", "focus ring"], [["POST", "/v1/merge-queue/signoff", {pr: "o/r#7", ok: false, leftovers: "focus ring"}]]],
+    ["--wait-agent", ["--wait-agent", "w1", "--max", "5"], [["GET", "/v1/agents/one?id=w1", null]]],
     ["--service-beat", ["--service-beat", "--label", "CI failures", "ci-watch", "--every", "300"], [["POST", "/v1/watchers", {id: "ci-watch", label: "CI failures", everySec: 300}]]],
     ["--service-beat", ["--service-beat", "live-merge", "--label", "Live merger", "--error=--repo: HTTP 502"], [["POST", "/v1/watchers", {id: "live-merge", label: "Live merger", error: "--repo: HTTP 502"}]]],
   ];

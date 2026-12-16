@@ -30,7 +30,7 @@ import Component.Refs (RefCtx)
 import Data.Map (Map)
 import Data.Map as M
 import Data.Set as Set
-import Bridge.Types.Thread (ThreadRow)
+import Bridge.Types.Thread (Star, ThreadRow)
 import CSS.Class (cls, clsIf)
 import Component.Action (Action(..))
 import Bridge.NativeHelpers (maxDraft)
@@ -38,7 +38,7 @@ import Component.ShotHelpers (Shot, canSendWith, outgoing, ready, room)
 import Web.Event.Event (EventType(..))
 import Utils.DataFold (quoteText, segments, Seg(..))
 import Utils.Links as Links
-import Component.ChatHelpers (Item(..), Piece(..), items, maxChars, pieces, quoteWho, reactions, replyOf, tickLook, typing)
+import Component.ChatHelpers (Item(..), Piece(..), items, maxChars, pieces, quoteWho, reactions, replyOf, starLine, tickLook, typing)
 
 import Component.View (button, domId, picture, testId)
 import Data.Array (elem, mapWithIndex, null)
@@ -50,6 +50,8 @@ import Halogen as H
 import Halogen.HTML as HH
 import Halogen.HTML.Events as HE
 import Halogen.HTML.Properties as HP
+import Halogen.Svg.Attributes as SA
+import Halogen.Svg.Elements as SE
 
 type Props =
   { refs :: RefCtx
@@ -88,9 +90,15 @@ type Props =
   -- | #2002: the note whose tapback bar is open, and the notes whose tapback is on its way
   , reactOpen :: Maybe Int
   , reacting :: Array Int
+  -- | story #212: the Starred list is shown instead of the conversation; the list; whether it came; stars on their way
+  , starredOpen :: Boolean
+  , stars :: Array Star
+  , starsLoaded :: Boolean
+  , starring :: Array String
   }
 
 render :: forall w. Props -> HH.HTML w Action
+render p | p.starredOpen = starredView p
 render p =
   HH.div
     [ cls [ "chat", clsIf p.dropping "dropping" ]
@@ -186,7 +194,7 @@ render p =
   item = case _ of
     Separator s -> HH.div [ cls [ "sep" ] ] [ HH.text s ]
     Mine x ->
-      HH.div [ cls [ "bubble", "mine" ], testId ("ai.chat.msg." <> show x.id) ]
+      HH.div [ cls [ "bubble", "mine", clsIf x.starred "starred" ], testId ("ai.chat.msg." <> show x.id), HP.id (domId ("msg:" <> show x.id)) ]
         [ quote ("ai.chat.msg." <> show x.id) x.replyTo
         , if x.text == "" then HH.text ""
           else HH.div [ cls [ "text" ] ]
@@ -208,6 +216,7 @@ render p =
             , case x.reaction of
                 Just r -> HH.span [ cls [ "reaction" ] ] [ HH.text r ]
                 Nothing -> HH.text ""
+            , starBtn ("ai.chat.msg." <> show x.id) ("msg:" <> show x.id) x.starred
             ]
         ]
     Theirs x ->
@@ -216,7 +225,7 @@ render p =
         nid = "ai.chat.note." <> show x.id
       in
         HH.div
-          [ cls [ "bubble", "theirs", clsIf open "reacting", clsIf (x.reaction /= Nothing) "has-reaction" ]
+          [ cls [ "bubble", "theirs", clsIf open "reacting", clsIf (x.reaction /= Nothing) "has-reaction", clsIf x.starred "starred" ]
           , testId nid
           , HP.id (domId ("note:" <> show x.id)) -- a to-do's note link jumps here (to-do #212)
           , HE.onTouchStart \_ -> PressStart x.id
@@ -243,12 +252,26 @@ render p =
                   , testId (nid <> ".react")
                   ]
                   [ HH.text "⋯" ]
+              , starBtn nid ("note:" <> show x.id) x.starred
               ]
           , if open then
               HH.div [ cls [ "react-bar" ], HP.id ("react-bar-" <> show x.id), HP.attr (HH.AttrName "role") "toolbar", HP.attr (HH.AttrName "aria-label") "Reactions", testId (nid <> ".bar") ]
                 (mapWithIndex (\k e -> reactOpt nid x.id x.reaction k e) reactions)
             else HH.text ""
           ]
+  -- story #212: one tap stars the message, the same tap takes the star off (shown on hover with a mouse, always on a
+  -- touch screen, and always while it is starred)
+  starBtn tid key on =
+    HH.button
+      [ cls [ "star-btn", clsIf on "on" ]
+      , HP.type_ HP.ButtonButton
+      , HE.onClick \_ -> StarMsg key (not on)
+      , HP.title (if on then "Starred: tap to take the star off" else "Star: keep it in Starred")
+      , HP.attr (HH.AttrName "aria-label") (if on then "Remove star" else "Star this message")
+      , HP.attr (HH.AttrName "aria-pressed") (if on then "true" else "false")
+      , testId (tid <> ".star")
+      ]
+      [ starIcon on ]
   -- a bubble's time: small and quiet, the full date and time on hover
   time tid at full = HH.time [ cls [ "time" ], HP.title full, testId (tid <> ".time") ] [ HH.text at ]
   -- a picture in the tray: its preview, ✕, and "uploading…" or why it failed
@@ -454,3 +477,55 @@ cardView id t =
           )
         <> (if t.why == "" then [] else [ HH.div [ cls [ "dim", "small" ], testId ("ai.chat.hold." <> id <> ".why") ] [ HH.text t.why ] ])
     )
+
+-- | Story #212: the Starred list in place of the conversation: newest message first, who and when, its first words; a
+-- | tap opens it in the chat; ★ takes the star off. A message the bridge no longer holds shows its kept words, no jump.
+starredView :: forall w. Props -> HH.HTML w Action
+starredView p =
+  HH.div [ cls [ "chat", "starred-view" ], testId "ai.chat.starred" ]
+    [ HH.ul [ cls [ "chatlog", "starred-log" ], testId "ai.chat.starred.list" ]
+        ( if not p.starsLoaded then [ HH.li [ cls [ "empty" ] ] [ HH.text "Loading…" ] ]
+          else if null p.stars then [ HH.li [ cls [ "empty" ], testId "ai.chat.starred.empty" ] [ HH.text "No starred messages yet. Star a message to keep it here." ] ]
+          else map row p.stars
+        )
+    ]
+  where
+  row st =
+    let
+      key = st.kind <> ":" <> show st.id
+      ln = starLine p.tz p.now st
+      tid = "ai.chat.starred." <> st.kind <> "." <> show st.id
+      head = HH.span [ cls [ "starred-head" ] ] [ HH.span [ cls [ "starred-who" ] ] [ HH.text ln.who ], HH.time [ cls [ "time" ], HP.title ln.full, testId (tid <> ".time") ] [ HH.text ln.at ] ]
+      body = HH.span [ cls [ "starred-text" ] ] [ HH.text (if st.text == "" then "(a picture)" else st.text) ]
+    in
+      HH.li [ cls [ "starred-row", clsIf (st.kind == "msg") "mine" ], testId tid ]
+        [ if st.gone then HH.div [ cls [ "starred-open", "gone" ] ] [ head, body, HH.span [ cls [ "dim", "small" ] ] [ HH.text "No longer in the chat" ] ]
+          else HH.button [ cls [ "starred-open" ], HP.type_ HP.ButtonButton, HE.onClick \_ -> StarJump key, HP.title "Show it in the chat", testId (tid <> ".open") ] [ head, body ]
+        , HH.button
+            [ cls [ "star-btn", "on" ]
+            , HP.type_ HP.ButtonButton
+            , HE.onClick \_ -> StarMsg key false
+            , HP.title "Take the star off"
+            , HP.attr (HH.AttrName "aria-label") "Remove star"
+            , HP.attr (HH.AttrName "aria-pressed") "true"
+            , testId (tid <> ".star")
+            ]
+            [ starIcon true ]
+        ]
+
+-- | Story #212: the star, an inline stroke icon (the style guide: inline stroke icons on the web, no glyphs): outlined when
+-- | off, filled when on, in the button's own colour. Sized by the text (CSS: 1.15em), so Huge text makes it bigger too.
+starIcon :: forall w i. Boolean -> HH.HTML w i
+starIcon on =
+  SE.svg [ SA.viewBox 0.0 0.0 16.0 16.0, SA.width 16.0, SA.height 16.0, SA.classes [ HH.ClassName "star-icon" ], HP.attr (HH.AttrName "aria-hidden") "true", HP.attr (HH.AttrName "focusable") "false" ]
+    [ SE.path
+        [ SA.d
+            [ SA.m SA.Abs 8.0 1.3, SA.l SA.Abs 9.7 5.95, SA.l SA.Abs 14.66 6.14, SA.l SA.Abs 10.76 9.2, SA.l SA.Abs 12.11 13.96
+            , SA.l SA.Abs 8.0 11.2, SA.l SA.Abs 3.89 13.96, SA.l SA.Abs 5.24 9.2, SA.l SA.Abs 1.34 6.14, SA.l SA.Abs 6.3 5.95, SA.z
+            ]
+        , SA.fill (if on then SA.Named "currentColor" else SA.Named "none")
+        , SA.stroke (SA.Named "currentColor")
+        , SA.strokeWidth 1.4
+        , HP.attr (HH.AttrName "stroke-linejoin") "round"
+        ]
+    ]

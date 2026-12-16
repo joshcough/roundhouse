@@ -33,7 +33,7 @@ up :: Int -> Shot
 up n = { n, url: "blob:x/" <> show n, path: Just (if n == 1 then p1 else p2), error: Nothing }
 
 msg :: Int -> String -> ThreadRow
-msg id text = Msg { id, t: 1000.0, text, device: Just "board", receivedAt: Just 1000.0, deliveredAt: Nothing, readAt: Nothing, reaction: Nothing, replyTo: Nothing, origin: Nothing }
+msg id text = Msg { id, t: 1000.0, text, device: Just "board", receivedAt: Just 1000.0, deliveredAt: Nothing, readAt: Nothing, reaction: Nothing, replyTo: Nothing, origin: Nothing, starred: false }
 
 spec :: Spec Unit
 spec = describe "board pictures" do

@@ -18,7 +18,7 @@ import Bridge.Native as Native
 import Bridge.NativeHelpers (attachMessage, cardsMessage, decodeAttachEvent, decodeNativeEvent, decodeRoadEvent, dictationMessage)
 import Data.Argonaut.Core (Json, fromArray, fromBoolean, fromObject, fromString, toObject)
 import Foreign.Object as O
-import Bridge.MonadBridge (class MonadBridge, stopOrphan, resumeAgent, askRow, watcherPost, codeHostPost, addonPost, tokenSwitchPost, answerCard, decideCard, dismissTodo, passBackTodo, phoneForget, phonePair, bridgeSettingsSave, bridgeRestart, dropImageUrl, getImageUrl, getJson, reactNote, priorityTodo, reportWrong, stepTodo, sendMessage, sendReply, sendReplyTo, seenTodo, seenTodos, tickTodo, uploadShot)
+import Bridge.MonadBridge (class MonadBridge, stopOrphan, resumeAgent, askRow, watcherPost, codeHostPost, addonPost, tokenSwitchPost, answerCard, decideCard, dismissTodo, passBackTodo, phoneForget, phonePair, bridgeSettingsSave, bridgeRestart, dropImageUrl, getImageUrl, getJson, reactNote, starMessage, priorityTodo, reportWrong, stepTodo, sendMessage, sendReply, sendReplyTo, seenTodo, seenTodos, tickTodo, uploadShot)
 import Component.ShotHelpers (Shot, canSendWith, outgoing, ready, room, tooMany)
 import Utils.Pictures as Pictures
 import Web.File.File (File)
@@ -57,7 +57,7 @@ import Bridge.MonadBridge (staleTodo) -- "Still want these?"; its own line, so o
 import Bridge.Types.Phone (decodeQr)
 import Bridge.Types.BridgeSettings (BridgeSettings, decodeBridgeSettings)
 import Bridge.Types.Shell (Shell, adminMessage, browserShell, closedMessage, decodeAdminEvent, decodeShellEvent, helloMessage, liveProfile, prefMessage, textSizeMessage, profileMessage, profilePushMessage)
-import Bridge.Types.Thread (ThreadRow, decodeThread)
+import Bridge.Types.Thread (Star, ThreadRow, decodeStars, decodeThread, starKey, starParts)
 import Bridge.Types.Todo (Todo, TodoCounts, canTick, decodeTodo, decodeTodosPage, handActions, stepAt)
 import CSS.Class (cls, clsIf)
 import Component.Action (Action(..))
@@ -76,7 +76,7 @@ import Component.ConnHelpers (connState, liveRoad, offline, roadWord)
 import Component.Reconnect (refetchAfter)
 import Component.ChangesHelpers (FixError, Source, fixErrorCleared, fixSendOk, hiddenText, sourceLine, visible)
 import Component.RowActions (todoReply)
-import Component.ChatHelpers (Reply, agentReply, changeReply, replyBody, ReturnKey(..), afterSent, SendPlan(..), dictatedDraft, sendPlan, maxChars, keepReactions, lastNoteReply, mergeRows, newestNoteT, noteImages, noteReaction, oldestT, reactionAfter, replyChip, returnKey, setReaction, unseen)
+import Component.ChatHelpers (Reply, agentReply, changeReply, replyBody, ReturnKey(..), afterSent, SendPlan(..), dictatedDraft, sendPlan, maxChars, keepReactions, keepStars, setStar, lastNoteReply, mergeRows, newestNoteT, noteImages, noteReaction, oldestT, reactionAfter, replyChip, returnKey, setReaction, unseen)
 import Component.ChatPanel as ChatPanel
 import Component.GraphPanel as GraphPanel
 import Component.RowActions as RowActions
@@ -96,7 +96,7 @@ import Bridge.Types.Notice (Notice)
 import Data.Array ((..), catMaybes, concatMap, cons, delete, elem, filter, find, findIndex, foldl, head, index, init, last, length, mapWithIndex, nub, nubByEq, null, take, zip)
 import Utils.Json (field, obj)
 import Data.String.CodeUnits as SCU
-import Data.Foldable (for_, minimum)
+import Data.Foldable (any, for_, minimum)
 import Data.Traversable (for, traverse)
 import Data.Either (Either(..), either, isRight)
 import Data.Int (toNumber)
@@ -285,6 +285,13 @@ type State =
   , wrongNote :: Maybe { id :: String, text :: String } -- the answer, shown on that row only
   , reacting :: Array Int
   , reactError :: Maybe { text :: String, at :: Number }
+  -- | story #212: the Chat lane shows the Starred list; the list (GET /v1/board/stars) and whether it came; the stars on
+  -- | their way ("msg:<id>" / "note:<id>"); a refused one's reason
+  , starredOpen :: Boolean
+  , stars :: Array Star
+  , starsLoaded :: Boolean
+  , starring :: Array String
+  , starError :: Maybe { text :: String, at :: Number }
   , pressId :: Maybe Int
   , pressN :: Int
   -- | Step 4 (docs/plans/2026-12-11-native-shell.md): the app offers its dictation; it listens; the Mac refines; its note
@@ -474,6 +481,11 @@ initialState i =
   , wrongNote: Nothing
   , reacting: []
   , reactError: Nothing
+  , starredOpen: false
+  , stars: []
+  , starsLoaded: false
+  , starring: []
+  , starError: Nothing
   , pressId: Nothing
   , pressN: 0
   , speak: false
@@ -683,7 +695,7 @@ panesView s =
   laneHead p = case paneLane p of
     Nothing -> HH.div [ cls [ "lane-head" ] ] [ HH.h2 [ cls [ "pane-title" ] ] [ HH.text (paneTitle s p) ] ]
     Just l ->
-      HH.div [ cls [ "lane-head", clsIf (elem l graphLanes) "has-mode" ] ]
+      HH.div [ cls [ "lane-head", clsIf (elem l graphLanes || l == LChat) "has-mode" ] ]
         ( [ HH.div
               ( [ cls [ "lane-line" ] ]
                   <>
@@ -796,7 +808,15 @@ panesView s =
     OnBoard -> "board"
   -- #2026: List | Graph on the lanes that have a graph (To do, MRs), beside ⋯ and ×
   modeSwitch l =
-    if not (elem l graphLanes) then []
+    if l == LChat then
+      -- story #212: the conversation, or the messages he starred
+      let
+        seg on label act tid tip = HH.button [ cls [ "lane-btn", "mode", clsIf on "on" ], HP.type_ HP.ButtonButton, HE.onClick \_ -> act, testId ("board.lane.chat." <> tid), HP.attr (HH.AttrName "aria-pressed") (if on then "true" else "false"), HP.title tip ] [ HH.text label ]
+      in
+        [ HH.span [ cls [ "mode-switch" ], HP.attr (HH.AttrName "role") "group", HP.attr (HH.AttrName "aria-label") "The chat or your starred messages" ]
+            [ seg (not s.starredOpen) "All" (ChatStarred false) "all" "The whole conversation", seg s.starredOpen "Starred" (ChatStarred true) "starred" "The messages you starred, newest first" ]
+        ]
+    else if not (elem l graphLanes) then []
     else
       let
         g = graphOn l s.layout
@@ -836,7 +856,7 @@ panesView s =
     Changes -> ChangesPanel.render (changesProps s)
     Jira -> JiraPanel.render { jira: s.jira, pick: s.jiraPick, filter: if s.tab == Jira then s.filter else "", now: s.now, open: s.jiraOpen, doneOpen: s.jiraDoneOpen }
     Plan -> PlanPanel.render { plan: s.plan, open: s.planOpen, back: last s.planTrail, filter: s.planFilter { text = if s.tab == Plan then s.filter else "" }, doneOpen: s.planDoneOpen, watcher: find (\w -> w.id == "stories") s.watchers, now: s.now, changes: map (\c -> { id: c.id, ref: c.ref, title: c.title, url: c.url }) s.changes, graph: if graphOn LPlan s.layout then Just (graphProps s LPlan (laneRoom s LPlan)) else Nothing }
-    Chat -> ChatPanel.render { refs: refsOf s, rows: s.rows, more: s.threadMore, now: s.now, tz: s.tz, draft: s.draft, shots: s.shots, shotNote: _.text <$> s.shotNote, dropping: s.dropping, sending: s.sending || isJust s.sendWaiting, sendError: s.sendError, newPill: s.newPill, loaded: s.threadLoaded, cards: openCards s, holds: openHolds s, decide: maybe' false (_.macConfirm <$> s.status), app: s.native, speak: s.native && s.speak, attachMenu: s.native && s.attachMenu, listening: s.listening || isJust s.micPending, refining: s.refining, dictNote: s.dictNote, picks: s.picks, answering: s.answering, cardError: s.cardError, images: s.images, zoomed: s.zoomed, about: replyingChip s, reactOpen: s.reactOpen, reacting: s.reacting }
+    Chat -> ChatPanel.render { refs: refsOf s, rows: s.rows, more: s.threadMore, now: s.now, tz: s.tz, draft: s.draft, shots: s.shots, shotNote: _.text <$> s.shotNote, dropping: s.dropping, sending: s.sending || isJust s.sendWaiting, sendError: s.sendError, newPill: s.newPill, loaded: s.threadLoaded, cards: openCards s, holds: openHolds s, decide: maybe' false (_.macConfirm <$> s.status), app: s.native, speak: s.native && s.speak, attachMenu: s.native && s.attachMenu, listening: s.listening || isJust s.micPending, refining: s.refining, dictNote: s.dictNote, picks: s.picks, answering: s.answering, cardError: s.cardError, images: s.images, zoomed: s.zoomed, about: replyingChip s, reactOpen: s.reactOpen, reacting: s.reacting, starredOpen: s.starredOpen, stars: s.stars, starsLoaded: s.starsLoaded, starring: s.starring }
 
   maybe' :: forall a. a -> Maybe a -> a
   maybe' d = case _ of
@@ -1005,7 +1025,12 @@ openCards s = filter (\c -> not (elem c.id s.answered))
 
 -- | After a tick: "Done: <title> · Undo" for 8 s; a refused tick says why (the box is back as it was).
 toast :: forall w. State -> HH.HTML w Action
-toast s = case s.reactError, s.tickError, s.undo of
+toast s = case s.starError of
+  Just e -> HH.div [ cls [ "toast", "bad" ], testId "board.starError", HP.attr (HH.AttrName "role") "status" ] [ HH.text ("Star not saved: " <> e.text) ]
+  Nothing -> toastRest s
+
+toastRest :: forall w. State -> HH.HTML w Action
+toastRest s = case s.reactError, s.tickError, s.undo of
   Just e, _, _ -> HH.div [ cls [ "toast", "bad" ], testId "board.reactError", HP.attr (HH.AttrName "role") "status" ] [ HH.text ("Reaction not sent: " <> e.text) ]
   _, Just e, _ -> HH.div [ cls [ "toast", "bad" ], testId "board.tickError", HP.attr (HH.AttrName "role") "status" ] [ HH.text ("Not changed: " <> e.text) ]
   _, _, Just u -> HH.div [ cls [ "toast" ], testId "board.undo", HP.attr (HH.AttrName "role") "status" ]
@@ -1158,7 +1183,7 @@ handleAction = case _ of
     ad <- H.get
     when (ad.settingsOpen && addonsDue ad.addonsPage ad.addonsAt ad.now) (handleAction AddonsLoad) -- Settings > Add-ons: every 2 s, only while a job runs
     when (ad.settingsOpen && maybe false _.scanning ad.tokensPage && maybe true (\t -> ad.now - t >= 3000.0) ad.tokensAt) (handleAction (TokensLoad false)) -- Settings > Tokens: every 3 s while the count runs
-    H.modify_ \st -> st { rowNote = if maybe0 (_.at) st.rowNote + 8000.0 < st.now then Nothing else st.rowNote, undo = if maybe0 (_.at) st.undo + 8000.0 < st.now then Nothing else st.undo, tickError = if maybe0 (_.at) st.tickError + 8000.0 < st.now then Nothing else st.tickError, reactError = if maybe0 (_.at) st.reactError + 8000.0 < st.now then Nothing else st.reactError, shotNote = if maybe0 (_.at) st.shotNote + 8000.0 < st.now then Nothing else st.shotNote }
+    H.modify_ \st -> st { rowNote = if maybe0 (_.at) st.rowNote + 8000.0 < st.now then Nothing else st.rowNote, undo = if maybe0 (_.at) st.undo + 8000.0 < st.now then Nothing else st.undo, tickError = if maybe0 (_.at) st.tickError + 8000.0 < st.now then Nothing else st.tickError, reactError = if maybe0 (_.at) st.reactError + 8000.0 < st.now then Nothing else st.reactError, starError = if maybe0 (_.at) st.starError + 8000.0 < st.now then Nothing else st.starError, shotNote = if maybe0 (_.at) st.shotNote + 8000.0 < st.now then Nothing else st.shotNote }
     s <- H.get
     when (s.problem == Nothing || s.problem == Just AppToken) do -- the app's token is fixed in its Settings: keep asking (backed off)
       let polls = nextPolls { visible: s.visible, failures: s.failures, lastRound: s.lastRound, agentsAllAt: s.agentsAllAt, todosLast: s.todosLast, changesHint: s.changesHint, changesSeen: s.changesSeen, changesAt: s.changesAt, graphOn: todoGraphOn s, graphLast: s.graphLast } s.now
@@ -1619,6 +1644,11 @@ handleAction = case _ of
     H.modify_ \st -> st { reactOpen = if st.reactOpen == Just id then Nothing else Just id }
     showBar id
   React id e -> react id e
+  StarMsg key on -> star key on
+  ChatStarred on -> do
+    H.modify_ _ { starredOpen = on, reactOpen = Nothing }
+    if on then loadStars else toBottom
+  StarJump key -> starJump key
   FixAsk id -> H.modify_ \st -> if elem id st.fixSending then st else st { fixing = Just id, fixError = fixErrorCleared id st.fixError }
   FixCancel -> H.modify_ _ { fixing = Nothing }
   FixSend id -> do -- #2006: one normal chat message through the board's keyed send (text only), never by itself
@@ -2217,6 +2247,56 @@ react id e = do
         round [ PollThread ]
         failed err
 
+-- | Story #212: his star on a message, drawn at once (and off the open Starred list at once), then sent. On a refusal a
+-- | fresh whole-window poll puts back what the bridge holds; one at a time per message; a poll meanwhile keeps the drawn
+-- | one (keepStars).
+star :: forall o m. MonadAff m => MonadBridge m => String -> Boolean -> H.HalogenM State Action () o m Unit
+star key on = do
+  s0 <- H.get
+  for_ (starParts key) \p -> unless (elem key s0.starring) do
+    H.modify_ \st -> st { starring = cons key st.starring, rows = setStar key on st.rows, stars = if on then st.stars else filter (\x -> x.kind <> ":" <> show x.id /= key) st.stars, starError = Nothing }
+    r <- starMessage p.kind p.id on
+    now <- H.gets _.now
+    case r of
+      Right _ -> do
+        H.modify_ \st -> st { starring = delete key st.starring }
+        round [ PollThread ]
+        open <- H.gets _.starredOpen
+        when open loadStars
+      Left err -> do
+        H.modify_ \st -> st { starring = delete key st.starring, rev = "", starError = Just { text: errorText err, at: now } }
+        round [ PollThread ]
+        loadStars
+        failed err
+
+-- | The Starred list, newest message first (GET /v1/board/stars).
+loadStars :: forall o m. MonadAff m => MonadBridge m => H.HalogenM State Action () o m Unit
+loadStars = do
+  r <- getJson "../v1/board/stars"
+  case r of
+    Right j -> for_ (decodeStars j) \list -> H.modify_ _ { stars = list, starsLoaded = true }
+    Left e -> failed e
+
+-- | A row of the Starred list: back to the chat, older pages loaded until the message is there (at most 25), then
+-- | scrolled to and flashed.
+starJump :: forall o m. MonadAff m => MonadBridge m => String -> H.HalogenM State Action () o m Unit
+starJump key = do
+  -- not pinned to the bottom: a poll after the jump must not take the chat back down (review round 2)
+  H.modify_ _ { starredOpen = false, atBottom = false, newPill = false }
+  let
+    loadTo n = do
+      s <- H.get
+      when (n > 0 && s.threadMore && not (any (\r -> starKey r == key) s.rows)) do
+        handleAction OlderThread
+        loadTo (n - 1)
+  loadTo 25
+  s <- H.get
+  liftAff (delay (Milliseconds 50.0)) -- the chat is drawn again first, so the bubble is there to scroll to
+  if any (\r -> starKey r == key) s.rows then do
+    H.modify_ _ { atBottom = false }
+    jumpRow key
+  else H.modify_ _ { rowNote = Just { text: "That message is no longer in the chat", at: s.now } }
+
 -- | An opened tapback bar under the newest note can sit below the log's fold (the cards and the composer cover it): bring it in.
 showBar :: forall o m. MonadAff m => Int -> H.HalogenM State Action () o m Unit
 showBar id = do
@@ -2674,10 +2754,11 @@ jumpRow t = do
         | isJust (stripPrefix (Pattern "change:") t) -> selectPane Changes
         | isJust (stripPrefix (Pattern "ask:") t) -> selectPane Chat -- #159: a question or permission card is in the Chat lane
         | isJust (stripPrefix (Pattern "note:") t) -> selectPane Chat -- to-do #212: a to-do's note, in the Chat lane when it is loaded
+        | isJust (stripPrefix (Pattern "msg:") t) -> selectPane Chat -- story #212: his starred message
         | otherwise -> pure unit
   H.modify_ _ { flash = Just t, cursor = Just t, filter = "" }
   liftEffect (scrollIntoViewById (domId t))
-  when (isJust (stripPrefix (Pattern "ask:") t) || isJust (stripPrefix (Pattern "note:") t)) (liftEffect (flashById (domId t))) -- the cards are drawn by the Chat pane, which has no flash prop
+  when (isJust (stripPrefix (Pattern "ask:") t) || isJust (stripPrefix (Pattern "note:") t) || isJust (stripPrefix (Pattern "msg:") t)) (liftEffect (flashById (domId t))) -- the cards are drawn by the Chat pane, which has no flash prop
 
 failed :: forall o m. MonadAff m => ApiError -> H.HalogenM State Action () o m Unit
 failed = case _ of
@@ -2924,10 +3005,11 @@ applyThread j = for_ (decodeThread j) \th -> do
   checkBuild
   unless th.unchanged do
     st <- H.get
-    let rows = mergeRows st.rows (keepReactions st.reacting st.rows th.rows.items)
+    let rows = mergeRows st.rows (keepStars st.starring st.rows (keepReactions st.reacting st.rows th.rows.items))
     let grew = length rows > length st.rows
     H.modify_ _ { rows = rows, rev = th.rev, threadMore = st.threadMore || (th.more && not st.threadLoaded), threadLoaded = true, newPill = st.newPill || (grew && st.threadLoaded && not st.atBottom) }
     when (chatOn st) markSeen
+    when st.starredOpen loadStars -- story #212: a star from another device shows in the open list at the next change
     case st.restoreFromBottom of
       Just fb | not st.threadLoaded -> restoreChat fb -- #132: back where he was before his Reload
       _ -> if not st.threadLoaded then toBottom else when st.atBottom followEnd

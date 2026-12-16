@@ -135,6 +135,7 @@ export const BOARD_ROUTES = new Set([
   "POST /v1/terminal", "POST /v1/inbox/react", "POST /v1/shot", "POST /v1/todos/seen", "GET /v1/bridge/settings", "GET /v1/watchers", "GET /v1/addons", "GET /v1/tokens",
   "POST /v1/board/tabs", // to-do #1007: Hide this tab / Show (Settings > Hidden tabs), his own tap (actor rule "tabs")
   "POST /v1/board/dismissed", // to-do #1039: Dismiss on a Just finished row, his own tap (actor rule "dismiss-finished")
+  "POST /v1/board/star", "GET /v1/board/stars", // story #212: star a chat message, his own tap (actor rule "star"); the Starred list (bridge/stars.mjs)
 ]);
 // Batch 2 (plan steps 13-15): the routes with an id in the path. Still method + the WHOLE pathname: each pattern is
 // anchored at both ends and its id part is the route's own id syntax (a to-do number, an ask id, an image id), so no
@@ -184,6 +185,7 @@ export const APP_BOARD_ROUTES = new Set([
   "POST /v1/terminal", "POST /v1/inbox/react", "POST /v1/shot", "POST /v1/todos/seen", "GET /v1/bridge/settings", "GET /v1/watchers", "GET /v1/addons", "GET /v1/tokens",
   "POST /v1/board/tabs", // to-do #1007: Hide this tab / Show (Settings > Hidden tabs), his own tap (actor rule "tabs")
   "POST /v1/board/dismissed", // to-do #1039: Dismiss on a Just finished row, his own tap (actor rule "dismiss-finished")
+  "POST /v1/board/star", "GET /v1/board/stars", // story #212: star a chat message, his own tap (actor rule "star"); the Starred list (bridge/stars.mjs)
 ]);
 // What the board's page fetches that the app's board never may, by path, each with why (to-do #321, the seed of #305's
 // parity test): tests/relay-parity.test.mjs reads every "../v1/..." the board's source fetches and holds each one to
@@ -351,14 +353,16 @@ export function rateGate(n = BOARD_SENDS_PER_MIN, windowMs = 60000) {
 
 // GET /v1/board/thread (review R2): the conversation for one app, his rows (the ones the app's own ticks list: acked,
 // not a hand-off) and the notes, by time then kind then id. Without `before`: the newest window, whole, with a rev (a
-// hash of the window) so a poll with ?since=<rev> answers {unchanged} and any tick, reaction or new row changes it.
+// hash of the window) so a poll with ?since=<rev> answers {unchanged} and any tick, reaction, star or new row changes it.
+// opts.stars (story #212): the "msg:<id>" / "note:<id>" keys starred in this app (bridge/stars.mjs starKeys).
 // With `before` (a time in ms): the page of rows older than it. Reads only: no poll stamp, no delivery or read mark.
 export function boardThread(terminalBox, inboxBox, app, opts) {
-  const o = opts || {}, limit = Math.max(1, Math.min(200, Math.floor(+o.limit) || 200)), before = +o.before || 0;
+  const o = opts || {}, stars = o.stars instanceof Set ? o.stars : new Set(), limit = Math.max(1, Math.min(200, Math.floor(+o.limit) || 200)), before = +o.before || 0;
   const appOf = v => currentApp(String(v == null || v === "" ? DEFAULT_APP : v).replace(/[^\w.-]/g, "_").slice(0, 40) || DEFAULT_APP);
   const msgs = ((terminalBox && terminalBox.msgs) || []).filter(m => m && appOf(m.app) === app && m.acked && !m.fwd).map(m => ({
     kind: "msg", id: m.id, t: m.t, text: shownText(m.text, m.device), ...(m.replyTo ? {replyTo: servedQuote(m.replyTo)} : {}), ...(m.device ? {device: m.device} : {}),
     receivedAt: m.receivedAt || null, deliveredAt: m.deliveredAt || null, readAt: m.readAt || null, ...(m.reaction ? {reaction: m.reaction} : {}),
+    ...(stars.has("msg:" + m.id) ? {starred: true} : {}), // story #212
     ...(m.origin && m.origin.label ? {origin: String(m.origin.label)} : {}), // to-do #340: where he sent it from; an older row has none
   }));
   // to-do #958: his ❓ on a Work row (a kind:"reaction" row naming the row, never acked: the AI only hears it) is drawn
@@ -370,7 +374,7 @@ export function boardThread(terminalBox, inboxBox, app, opts) {
   }));
   const notes = ((inboxBox && inboxBox.notes) || []).filter(n => n && appOf(n.app) === app).map(n => ({
     kind: "note", id: n.id, t: n.t, from: String(n.from || "terminal"), text: String(n.text || ""), ...(n.routine ? {routine: true} : {}), ...(n.auto ? {auto: true} : {}),
-    ...(n.reaction ? {reaction: n.reaction} : {}), ...(Array.isArray(n.images) && n.images.length ? {images: n.images} : {}), ...(n.replyTo ? {replyTo: servedQuote(n.replyTo)} : {}),
+    ...(n.reaction ? {reaction: n.reaction} : {}), ...(stars.has("note:" + n.id) ? {starred: true} : {}), ...(Array.isArray(n.images) && n.images.length ? {images: n.images} : {}), ...(n.replyTo ? {replyTo: servedQuote(n.replyTo)} : {}),
   }));
   let rows = [...msgs, ...asks, ...notes].sort((a, b) => a.t - b.t || (a.kind < b.kind ? -1 : a.kind > b.kind ? 1 : a.id - b.id));
   if (before) rows = rows.filter(r => r.t < before);

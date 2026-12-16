@@ -10,7 +10,9 @@ import Data.Show.Generic (genericShow)
 
 import Bridge.Types.Image (Image, images)
 import Data.Argonaut.Core (Json)
-import Data.Maybe (Maybe(..))
+import Data.Maybe (Maybe(..), fromMaybe)
+import Data.Int as Int
+import Data.String (Pattern(..), split)
 import Utils.Json (Many, Obj, arr, boolOr, field, int, intOr, many, num, obj, str, strOr)
 
 -- | A row's quote (#1448; the board's reply #2013): what it answers or asks about, as the bridge stored it (replyRef):
@@ -26,8 +28,8 @@ quoteOf o = do
   pure { kind: strOr "note" q "kind", id: intOr 0 q "id", snippet: strOr "" q "snippet", work: strOr "" q "work", ref: strOr "" q "ref", who: strOr "" q "who" }
 
 data ThreadRow
-  = Msg { id :: Int, t :: Number, text :: String, device :: Maybe String, receivedAt :: Maybe Number, deliveredAt :: Maybe Number, readAt :: Maybe Number, reaction :: Maybe String, replyTo :: Maybe Quote, origin :: Maybe String }
-  | Note { id :: Int, t :: Number, from :: String, text :: String, routine :: Boolean, reaction :: Maybe String, images :: Array Image, replyTo :: Maybe Quote }
+  = Msg { id :: Int, t :: Number, text :: String, device :: Maybe String, receivedAt :: Maybe Number, deliveredAt :: Maybe Number, readAt :: Maybe Number, reaction :: Maybe String, replyTo :: Maybe Quote, origin :: Maybe String, starred :: Boolean }
+  | Note { id :: Int, t :: Number, from :: String, text :: String, routine :: Boolean, reaction :: Maybe String, images :: Array Image, replyTo :: Maybe Quote, starred :: Boolean }
 
 derive instance Eq ThreadRow
 derive instance Generic ThreadRow _
@@ -42,8 +44,8 @@ decodeRow j = do
   id <- int o "id"
   t <- num o "t"
   case str o "kind" of
-    Just "msg" -> pure $ Msg { id, t, text: strOr "" o "text", device: str o "device", receivedAt: num o "receivedAt", deliveredAt: num o "deliveredAt", readAt: num o "readAt", reaction: str o "reaction", replyTo: quoteOf o, origin: str o "origin" }
-    Just "note" -> pure $ Note { id, t, from: strOr "terminal" o "from", text: strOr "" o "text", routine: boolOr false o "routine", reaction: str o "reaction", images: images o "images", replyTo: quoteOf o }
+    Just "msg" -> pure $ Msg { id, t, text: strOr "" o "text", device: str o "device", receivedAt: num o "receivedAt", deliveredAt: num o "deliveredAt", readAt: num o "readAt", reaction: str o "reaction", replyTo: quoteOf o, origin: str o "origin", starred: boolOr false o "starred" }
+    Just "note" -> pure $ Note { id, t, from: strOr "terminal" o "from", text: strOr "" o "text", routine: boolOr false o "routine", reaction: str o "reaction", images: images o "images", replyTo: quoteOf o, starred: boolOr false o "starred" }
     _ -> Nothing
 
 decodeThread :: Json -> Maybe Thread
@@ -60,3 +62,36 @@ rowKey :: ThreadRow -> String
 rowKey = case _ of
   Msg m -> "m" <> show m.id
   Note n -> "n" <> show n.id
+
+-- | Story #212: a row's star key, as the bridge names it ("msg:<id>" his, "note:<id>" Claude's) and as the board's DOM ids
+-- | use it (View.domId).
+starKey :: ThreadRow -> String
+starKey = case _ of
+  Msg m -> "msg:" <> show m.id
+  Note n -> "note:" <> show n.id
+
+rowStarred :: ThreadRow -> Boolean
+rowStarred = case _ of
+  Msg m -> m.starred
+  Note n -> n.starred
+
+-- | GET /v1/board/stars (bridge/stars.mjs starsView): one starred message, newest message first. kind "msg" (his) or
+-- | "note" (Claude's); t its time; text its first words; gone: the bridge no longer holds it (the words were kept).
+type Star = { kind :: String, id :: Int, t :: Number, from :: String, text :: String, gone :: Boolean }
+
+decodeStars :: Json -> Maybe (Array Star)
+decodeStars j = do
+  o <- obj j
+  pure (many decodeStar (arr o "stars")).items
+  where
+  decodeStar x = do
+    o <- obj x
+    kind <- str o "kind"
+    id <- int o "id"
+    pure { kind, id, t: fromMaybe 0.0 (num o "t"), from: strOr "" o "from", text: strOr "" o "text", gone: boolOr false o "gone" }
+
+-- | A star key's parts ("note:12" → note, 12); Nothing for anything else.
+starParts :: String -> Maybe { kind :: String, id :: Int }
+starParts key = case split (Pattern ":") key of
+  [ k, n ] | k == "msg" || k == "note" -> (\id -> { kind: k, id }) <$> Int.fromString n
+  _ -> Nothing

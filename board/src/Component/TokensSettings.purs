@@ -1,6 +1,6 @@
 -- | Settings > Tokens (story #194, Bridge.Types.Tokens): where this Mac's Claude tokens went over the last 7 days, the
--- | cost Roundhouse adds on top of plain Claude Code first, then each part (main session, workers, reviewers,
--- | watchers, hooks and briefs, skills) with its costliest items and, beside it, the switches that cut it, each
+-- | cost Roundhouse adds on top of plain Claude Code first (the best estimate with its low and high ends), then the four
+-- | sources of it, then each part (main session, workers, reviewers, watchers) with its costliest items and, beside it, the switches that cut it, each
 -- | saying what turning it off gives up. The method closes the page. Everything comes from GET /v1/tokens; a switch
 -- | goes back as POST /v1/tokens/switches (the work check as its watcher's switch); on the app's board it is read-only.
 module Component.TokensSettings
@@ -9,7 +9,7 @@ module Component.TokensSettings
 
 import Prelude
 
-import Bridge.Types.Tokens (TokenItem, TokenPart, TokenReport, TokenSwitch, TokensPage, moneyFine, moneyText, pctText, tokensText)
+import Bridge.Types.Tokens (TokenItem, TokenPart, TokenReport, TokenSource, TokenSwitch, TokensPage, moneyFine, moneyText, pctText, tokensText)
 import CSS.Class (cls, clsIf)
 import Component.Action (Action(..))
 import Component.View (testId)
@@ -38,7 +38,7 @@ tokensPage editable now page errLine = case page of
     [ HH.p [ cls [ "settings-intro" ] ] [ HH.text "Where this Mac's Claude tokens went in the last 7 days, and how much of that Roundhouse adds on top of plain Claude Code. Each switch turns off a part you may not want to pay for; it applies to the next job, with no restart." ] ]
       <> errLine
       <> case p.report of
-        Just r -> [ legend, headline p r ] <> map (partCard p r) r.parts <> [ method p r ]
+        Just r -> [ legend, headline p r, sources r ] <> map (partCard p r) r.parts <> [ method p r ]
         Nothing ->
           [ HH.div [ cls [ "settings-card" ], testId "board.tokensEmpty" ]
               [ HH.p [ cls [ "settings-fact" ], HP.attr (HH.AttrName "role") "status" ]
@@ -51,11 +51,12 @@ tokensPage editable now page errLine = case page of
     legend = HH.p [ cls [ "dim", "settings-note" ], testId "board.tokensLegend" ] [ HH.text "\"Added\" marks what Roundhouse adds beyond plain Claude Code. Each call's tokens and cost are measured; how they split into the rows below is estimated (see How this is counted, at the end)." ]
     perDayOf r x = if r.daysUsed > 0 then x / toNumber r.daysUsed else x
     forPart pid = filter (\s -> s.part == pid) p.switches
-    partsWithSwitches = filter (\pid -> not (null (forPart pid))) [ "main", "workers", "reviewers", "watchers", "hooks", "skills" ]
+    partsWithSwitches = filter (\pid -> not (null (forPart pid))) [ "main", "workers", "reviewers", "watchers" ]
     partName = case _ of
       "workers" -> "Workers"
       "reviewers" -> "Reviewers"
       "watchers" -> "Watchers"
+      "main" -> "Main session"
       x -> x
 
     -- the cost Roundhouse adds, then the rest, then when it was counted
@@ -64,17 +65,46 @@ tokensPage editable now page errLine = case page of
       HH.div [ cls [ "settings-card", "tokens-headline" ], testId "board.tokensHeadline" ]
         [ HH.h4 [ cls [ "settings-card-title" ] ] [ HH.text "Added by Roundhouse" ]
         , HH.p [ cls [ "tokens-big" ], testId "board.tokensOverhead" ]
-            [ HH.span [ cls [ "tokens-money" ] ] [ HH.text (moneyText r.overhead.perDay.usd) ]
-            , HH.text " a day · "
-            , HH.span [ cls [ "tokens-count" ] ] [ HH.text (tokensText r.overhead.perDay.tokens <> " tokens") ]
+            [ HH.text "about "
+            , HH.span [ cls [ "tokens-money" ] ] [ HH.text (moneyText r.overhead.perDay.usd <> "/day") ]
             ]
-        , HH.p [ cls [ "settings-fact" ] ] [ HH.text (moneyText r.overhead.week.usd <> " this week, " <> pctText r.overhead.costShare <> " of all Claude cost here. That is: watchers waking Claude, relaying through the main session, hooks and briefs, notes, helpers a worker started.") ]
-        , HH.p [ cls [ "settings-fact" ], testId "board.tokensBaseline" ] [ HH.text ("Work you would do anyway (your asks, coding agents, all reviews): " <> moneyText r.baseline.perDay.usd <> " a day, " <> tokensText r.baseline.perDay.tokens <> " tokens.") ]
+        , HH.p [ cls [ "settings-fact" ], testId "board.tokensRange" ] [ HH.text ("(low " <> moneyText r.overhead.range.low.usd <> " to high " <> moneyText r.overhead.range.high.usd <> ")") ]
+        , HH.p [ cls [ "settings-fact" ] ] [ HH.text (tokensText r.overhead.perDay.tokens <> " tokens a day, " <> moneyText r.overhead.week.usd <> " this week, " <> pctText r.overhead.costShare <> " of all Claude cost here. Which calls count as added is a judgement: low counts the least, high the most, and the figure above is the best guess.") ]
+        , HH.p [ cls [ "settings-fact" ], testId "board.tokensBaseline" ] [ HH.text ("Everything else, the work you would do anyway (coding agents, all reviews): " <> moneyText r.baseline.perDay.usd <> " a day, " <> tokensText r.baseline.perDay.tokens <> " tokens.") ]
         , HH.p [ cls [ "dim", "settings-note" ] ] [ HH.text ("A day is the average of the " <> show r.daysUsed <> " day" <> (if r.daysUsed == 1 then "" else "s") <> " of the last " <> show r.days <> " that had use. Dollars at list prices.") ]
         , HH.div [ cls [ "settings-actions", "tokens-recount" ] ]
             [ HH.span [ cls [ "dim" ], HP.attr (HH.AttrName "role") "status", testId "board.tokensCounted" ] [ HH.text (if pg.scanning then "Counting again…" else "Counted " <> ago (now - r.at)) ]
             , HH.button [ cls [ "chip" ], HP.type_ HP.ButtonButton, HP.disabled pg.scanning, HE.onClick \_ -> TokensLoad true, testId "board.tokensRecount" ] [ HH.text "Count again" ]
             ]
+        ]
+
+    -- the four sources of the added cost, in plain words
+    sources :: TokenReport -> HH.HTML w Action
+    sources r =
+      let
+        sr = r.sources
+        row key label detail src = sourceRow r key label detail src
+      in
+        HH.div [ cls [ "settings-card", "tokens-sources" ], testId "board.tokensSources" ]
+          [ HH.h4 [ cls [ "settings-card-title" ] ] [ HH.text "Where the added cost comes from" ]
+          , HH.ul [ cls [ "tokens-items" ], HP.attr (HH.AttrName "aria-label") "Sources of the added cost, a day" ]
+              [ row "coordinator" "The main session and its watcher wakes" ("Answering you " <> moneyText sr.answering.perDay.usd <> " a day; relaying, waiting and watcher wakes " <> moneyText sr.relay.perDay.usd <> " a day. The best guess counts all of it.") sr.coordinator
+              , row "bridgeOnly" "Calls that only ran bridge commands" (show sr.bridgeOnlyCalls <> " calls this week in workers and reviewers: step ticks and receipts.") sr.bridgeOnly
+              , row "rebuilds" "Caches rebuilt after a pause" ("After a pause of 5 minutes or more, " <> show sr.rebuildCalls <> " calls this week: after going idle " <> moneyText sr.rebuildIdle.perDay.usd <> " a day, after a slow command or wait " <> moneyText sr.rebuildWait.perDay.usd <> " a day. The best guess counts only the first.") sr.rebuilds
+              , row "extraHelpers" "Helpers a worker started" "The best guess counts half of it. The switch Workers may start helpers cuts it." sr.extraHelpers
+              ]
+          , HH.p [ cls [ "dim", "settings-note" ], testId "board.tokensSourcesNote" ] [ HH.text "These four rows, in full, add up to the high figure above. The best guess leaves out the cache rebuilds after a slow command or wait and half of the helpers; the low figure also leaves out the main session's answering and all of the helpers. The main session's answering counts as added because it runs through Roundhouse's relay." ]
+          ]
+
+    sourceRow :: TokenReport -> String -> String -> String -> TokenSource -> HH.HTML w Action
+    sourceRow _ key label detail src =
+      HH.li [ cls [ "tokens-item" ], testId ("board.tokensSource." <> key) ]
+        [ HH.div [ cls [ "tokens-item-top" ] ]
+            [ HH.span [ cls [ "tokens-item-label" ] ] [ HH.text label ]
+            , HH.span [ cls [ "tokens-item-cost" ] ] [ HH.text (moneyText src.perDay.usd <> " a day") ]
+            ]
+        , HH.div [ cls [ "tokens-item-facts", "dim" ] ] [ HH.text (tokensText src.perDay.tokens <> " tokens a day · " <> pctText src.costShare <> " of all Claude cost") ]
+        , HH.div [ cls [ "tokens-item-facts", "dim" ] ] [ HH.text detail ]
         ]
 
     partCard :: TokensPage -> TokenReport -> TokenPart -> HH.HTML w Action
@@ -91,12 +121,12 @@ tokensPage editable now page errLine = case page of
                 ]
             , HH.p [ cls [ "dim", "settings-note" ] ] [ HH.text part.help ]
             , HH.p [ cls [ "settings-fact" ] ]
-                [ HH.text (tokensText part.perDay.tokens <> " tokens a day · " <> pctText part.costShare <> " of the cost" <> (if part.overhead.usd > 0.0 then " · added by Roundhouse: " <> moneyText (perDayOf r part.overhead.usd) <> " a day" else "") <> maybe "" (\f -> " · of this, " <> moneyText (perDayOf r f) <> " a day ran on Fable") part.fable) ]
+                [ HH.text (tokensText part.perDay.tokens <> " tokens a day · " <> pctText part.costShare <> " of all Claude cost" <> (if part.overhead.usd > 0.0 then " · added by Roundhouse: " <> moneyText (perDayOf r part.overhead.usd) <> " a day" else "") <> maybe "" (\f -> " · of the part's cost, " <> moneyText (perDayOf r f) <> " a day ran on Fable") part.fable) ]
             , HH.p [ cls [ "tokens-items-title" ] ] [ HH.span_ [ HH.text "Costliest first" ], HH.span_ [ HH.text "A day" ] ]
             , HH.ul [ cls [ "tokens-items" ], HP.attr (HH.AttrName "aria-label") (part.label <> ": costliest first, a day") ] (map itemRow shown)
             ]
               <> (if null rest then [] else [ HH.details [ cls [ "settings-more" ] ] [ HH.summary_ [ HH.text (show (length rest) <> " more") ], HH.ul [ cls [ "tokens-items" ] ] (map itemRow rest) ] ])
-              <> (if null sw then (if part.overhead.usd > 0.0 then [ HH.p [ cls [ "dim", "settings-note", "tokens-no-switch" ], testId ("board.tokensNoSwitch." <> part.id) ] [ HH.text (if part.id == "skills" then "No switch here: a skill loads when a session uses it." else "No switch for this part: it is how Roundhouse itself runs. It shrinks when the parts above do less.") ] ] else []) else [ HH.h5 [ cls [ "tokens-switches-title" ] ] [ HH.text "Switches" ] ] <> map (switchRow r part) sw)
+              <> (if null sw then (if part.overhead.usd > 0.0 then [ HH.p [ cls [ "dim", "settings-note", "tokens-no-switch" ], testId ("board.tokensNoSwitch." <> part.id) ] [ HH.text "No switch for this part: it is how Roundhouse itself runs. It shrinks when the parts above do less." ] ] else []) else [ HH.h5 [ cls [ "tokens-switches-title" ] ] [ HH.text "Switches" ] ] <> map (switchRow r part) sw)
           )
 
     itemRow :: TokenItem -> HH.HTML w Action
@@ -107,7 +137,7 @@ tokensPage editable now page errLine = case page of
             , HH.span [ cls [ "tokens-item-cost" ] ] [ HH.text (if i.perDay.usd < 0.01 && i.week.tokens > 0.0 then "<$0.01" else moneyText i.perDay.usd) ]
             ]
         , HH.div [ cls [ "tokens-item-facts", "dim" ] ]
-            ( [ HH.text (tokensText i.perDay.tokens <> " tokens a day · " <> (if i.costShare <= 0.0 && i.week.tokens > 0.0 then "<1%" else pctText i.costShare) <> " of the cost" <> wakeText i) ]
+            ( [ HH.text (tokensText i.perDay.tokens <> " tokens a day · " <> (if i.costShare <= 0.0 && i.week.tokens > 0.0 then "<1%" else pctText i.costShare) <> " of all Claude cost" <> wakeText i) ]
                 <> (if i.overhead then [ HH.span [ cls [ "tokens-added" ] ] [ HH.text "added" ] ] else [])
             )
         ]

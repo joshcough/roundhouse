@@ -6,7 +6,10 @@ module Bridge.Types.Tokens
   ( Cost
   , TokenItem
   , TokenPart
+  , TokenRange
   , TokenReport
+  , TokenSource
+  , TokenSources
   , TokenSwitch
   , TokensPage
   , decodeTokensPage
@@ -52,12 +55,34 @@ type TokenPart =
   , fable :: Maybe Number
   }
 
+-- | a row of the audit: what one source of added cost is worth a day (and the week, and its share of all cost)
+type TokenSource = { week :: Cost, perDay :: Cost, costShare :: Number }
+
+-- | the four rows of overhead: the coordinator (answering you, relaying), bridge-only calls (with their count), cache
+-- | rebuilds (after going idle, after a slow command or wait; with their count) and helpers a worker started
+type TokenSources =
+  { coordinator :: TokenSource
+  , answering :: TokenSource
+  , relay :: TokenSource
+  , bridgeOnly :: TokenSource
+  , bridgeOnlyCalls :: Int
+  , rebuilds :: TokenSource
+  , rebuildCalls :: Int
+  , rebuildIdle :: TokenSource
+  , rebuildWait :: TokenSource
+  , extraHelpers :: TokenSource
+  }
+
+-- | the overhead under the low, the best and the high estimate (what counts as overhead is a judgement)
+type TokenRange = { low :: Cost, best :: Cost, high :: Cost }
+
 type TokenReport =
   { days :: Int
   , daysUsed :: Int
   , at :: Number
   , total :: { week :: Cost, perDay :: Cost }
-  , overhead :: { week :: Cost, perDay :: Cost, costShare :: Number }
+  , overhead :: { week :: Cost, perDay :: Cost, costShare :: Number, range :: TokenRange }
+  , sources :: TokenSources
   , baseline :: { week :: Cost, perDay :: Cost, costShare :: Number }
   , parts :: Array TokenPart
   , measured :: Array String
@@ -83,6 +108,44 @@ cost o k = case field o k >>= obj of
   Just c -> { tokens: fromMaybe 0.0 (num c "tokens"), usd: fromMaybe 0.0 (num c "usd") }
   Nothing -> { tokens: 0.0, usd: 0.0 }
 
+source :: Maybe Obj -> String -> TokenSource
+source mo k =
+  let
+    so = mo >>= \o -> field o k >>= obj
+  in
+    case so of
+      Just r -> { week: cost r "week", perDay: cost r "perDay", costShare: fromMaybe 0.0 (num r "costShare") }
+      Nothing -> { week: { tokens: 0.0, usd: 0.0 }, perDay: { tokens: 0.0, usd: 0.0 }, costShare: 0.0 }
+
+decodeSources :: Maybe Obj -> TokenSources
+decodeSources mo =
+  let
+    inner k = mo >>= \o -> field o k >>= obj
+    sub k k2 = source (inner k) k2
+    count k = round (fromMaybe 0.0 (inner k >>= \o -> num o "calls"))
+  in
+    { coordinator: source mo "coordinator"
+    , answering: sub "coordinator" "answering"
+    , relay: sub "coordinator" "relay"
+    , bridgeOnly: source mo "bridgeOnly"
+    , bridgeOnlyCalls: count "bridgeOnly"
+    , rebuilds: source mo "rebuilds"
+    , rebuildCalls: count "rebuilds"
+    , rebuildIdle: sub "rebuilds" "idle"
+    , rebuildWait: sub "rebuilds" "wait"
+    , extraHelpers: source mo "extraHelpers"
+    }
+
+decodeRange :: Obj -> TokenRange
+decodeRange ov =
+  let
+    r = field ov "range" >>= obj
+    at k = case r >>= \x -> field x k >>= obj >>= \e -> field e "perDay" >>= obj of
+      Just c -> { tokens: fromMaybe 0.0 (num c "tokens"), usd: fromMaybe 0.0 (num c "usd") }
+      Nothing -> cost ov "perDay"
+  in
+    { low: at "low", best: at "best", high: at "high" }
+
 decodeItem :: Json -> Maybe TokenItem
 decodeItem j = do
   o <- obj j
@@ -107,7 +170,8 @@ decodeReport j = do
     , daysUsed: round (fromMaybe 0.0 (num o "daysUsed"))
     , at: fromMaybe 0.0 (num o "at")
     , total: { week: cost t "week", perDay: cost t "perDay" }
-    , overhead: { week: cost ov "week", perDay: cost ov "perDay", costShare: fromMaybe 0.0 (num ov "costShare") }
+    , overhead: { week: cost ov "week", perDay: cost ov "perDay", costShare: fromMaybe 0.0 (num ov "costShare"), range: decodeRange ov }
+    , sources: decodeSources (field o "sources" >>= obj)
     , baseline: { week: cost bl "week", perDay: cost bl "perDay", costShare: fromMaybe 0.0 (num bl "costShare") }
     , parts: mapMaybe decodePart (arr o "parts")
     , measured: strs m "measured"

@@ -10,13 +10,15 @@
 //        waits on the one already started with that log
 // Each call prints one of:
 //   finished: exit <n> after <time>; the last lines of the output        (exit code: the command's own)
-//   still running after <time> (pid <n>); its last line; "call again: ..." (exit code 0)
+//   still running after <time> (pid <n>); its last line; "call again: ..." (exit code 75, STILL_RUNNING: never 0, so a
+//   step tick chained after it with && (to-do #1043) runs only on the call that says finished)
 // <file>.state.json holds {pid, cmd, startedAt, exit?, endedAt?}.
 import {spawn} from "node:child_process";
 import fs from "node:fs";
 import path from "node:path";
 import {fileURLToPath} from "node:url";
 
+export const STILL_RUNNING = 75; // EX_TEMPFAIL
 export const MAX_WAIT_S = 240, POLL_MS = 1000, TAIL_LINES = 20;
 const SELF = fileURLToPath(import.meta.url);
 const alive = pid => { try { process.kill(pid, 0); return true; } catch (e) { return e.code === "EPERM"; } };
@@ -75,7 +77,7 @@ export async function main(argv = process.argv.slice(2), {now = Date.now} = {}) 
     await new Promise(r => setTimeout(r, POLL_MS));
   }
   console.log(`still running after ${ago(now() - s.startedAt)} (pid ${s.pid}): ${tail(a.log, 1).slice(0, 200) || "no output yet"}\ncall again now (keeps your cache warm): node ${SELF} --log ${a.log} --max ${a.max}`);
-  return 0;
+  return STILL_RUNNING;
 }
 
 if (process.argv[1] && fs.realpathSync(process.argv[1]) === SELF) main().then(c => process.exit(c), e => { console.error("warm-wait: " + e.message); process.exit(2); });

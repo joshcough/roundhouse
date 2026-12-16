@@ -51,8 +51,6 @@ export function seed(port) {
   run("--change-upsert", "shop-api!39", "--title", "Old cleanup", "--state", "merged", "--repo", "shop-api", "--ref", "!39");
   run("--change-upsert", "old-tool!3", "--title", "Kept despite the filters", "--state", "open", "--repo", "old-tool", "--ref", "!3", "--keep", "yes"); // #1998: a pinned, filtered row
   run("--change-upsert", "old-tool!2", "--title", "Swept by the filter", "--state", "open", "--repo", "old-tool", "--ref", "!2");
-  // story #178 / to-do #989: new comments by others on his own changes: a GitLab MR (with open comments) and a GitHub PR
-  run("--change-upsert", "lib-core#9", "--title", "Cache the zone table", "--state", "open", "--repo", "lib-core", "--ref", "#9", "--source", "perf/zones", "--target", "main", "--url", "https://github.com/acme/lib-core/pull/9", "--pipeline", "passed", "--comments", "1/1", "--role", "mine");
   run("--change-filters", "--ignore-add", "old-tool"); // sweeps !2: hidden {repo: 1}
   run("--todo-add", "Create the Piano app record in App Store Connect", "--kind", "for-you", "--from-msg", "1890", "--why", "the store build cannot upload until the app has a record.", "--step", "Open https://appstoreconnect.apple.com/apps", "--step", "Tap + then New App; bundle id `com.roundhouse.piano`", "--step", "Copy the new app's Apple ID", "--step-input", "Apple ID (the number)", "--step", "!Tell Claude the record exists", "--done-when", "the Piano record shows under Apps."); // to-do #283: the detail as parts; #295: an input step and a tell step
   run("--todo-add", "Upload the Piano build", "--kind", "for-claude", "--waits-on", "1,agent:w1", "--from-agent", "w1", "--repo", "piano-app", "--branch", "store-build", "--worktree", "/Users/me/work/wt/piano-store", "--commit", "4f2a9c1", "--detail", "Why: build 41 is signed and waits for the record.\nSteps: run tools/testflight.sh from the worktree once #1 is ticked.");
@@ -93,14 +91,22 @@ export function seed(port) {
   // docs/plans/2026-12-11-question-expiry.md: a note question that expires with a default (row 12), and one Claude closed itself (row 13)
   run("--say", "The Piano build is uploaded.\nQUESTION: Submit it for review tonight? Options: tonight | tomorrow morning (recommended) [default: tomorrow morning; expires: 2h]\nQUESTION: Add the dark icon too?", "--app", "chat");
   run("--question-close", "13", "--decided", "kept one icon; the dark one can follow");
-  { const dir = mkdtempSync(path.join(tmpdir(), "seed-review-")), file = path.join(dir, "rows.json");
-    try {
-      writeFileSync(file, JSON.stringify({source: "review", repos: ["shop-api", "lib-core"], rows: [
-        {ext: "review:gitlab:shop-api!41:n1", title: "dana on shop-api!41: Should the limit be per user?", repo: "shop-api", url: "https://git.example/shop-api/-/merge_requests/41#note_1", detail: "Should the limit be per user?\n\nIn shop-api!41: Rate limiter", change: "shop-api!41", at: Date.now() - 3600000},
-        {ext: "review:gitlab:shop-api!41:n2", title: "lee on shop-api!41: Please add a test for the burst case", repo: "shop-api", url: "https://git.example/shop-api/-/merge_requests/41#note_2", detail: "Please add a test for the burst case\n\nIn shop-api!41: Rate limiter", change: "shop-api!41", at: Date.now() - 1800000},
-        {ext: "review:github:lib-core#9:c1", title: "kim on lib-core#9: Is the table invalidated on a zone change?", repo: "lib-core", url: "https://github.com/acme/lib-core/pull/9#issuecomment-1", detail: "Is the table invalidated on a zone change?\n\nIn lib-core#9: Cache the zone table", change: "lib-core#9", at: Date.now() - 600000}]}));
-      run("--todo-sync-file", file);
-    } finally { rmSync(dir, {recursive: true, force: true}); } }
+}
+// Story #178 / to-do #989: new comments by others on his own changes (a GitLab MR and a GitHub PR with review rows).
+// Separate from seed(): the fixtures and the terminal board's test count the plain seed's rows. Run it after seed().
+export function seedReviews(port) {
+  if (+port === 8787) throw new Error("seed.mjs never writes to the live bridge (8787)");
+  const run = (...a) => { const r = spawnSync(process.execPath, [SERVER, ...a, "--port", String(port)], {encoding: "utf8", cwd: tmpdir()}); if (r.status !== 0) throw new Error(a.join(" ") + ": " + r.stderr); return r.stdout; };
+  run("--change-upsert", "lib-core#9", "--title", "Cache the zone table", "--state", "open", "--repo", "lib-core", "--ref", "#9", "--source", "perf/zones", "--target", "main", "--url", "https://github.com/acme/lib-core/pull/9", "--pipeline", "passed", "--comments", "1/1", "--role", "mine");
+  const dir = mkdtempSync(path.join(tmpdir(), "seed-review-")), file = path.join(dir, "rows.json");
+  try {
+    const at = Date.now();
+    writeFileSync(file, JSON.stringify({source: "review", repos: ["shop-api", "lib-core"], rows: [
+      {ext: "review:gitlab:shop-api!41:n1", title: "dana on shop-api!41: Should the limit be per user?", repo: "shop-api", url: "https://git.example/shop-api/-/merge_requests/41#note_1", detail: "Should the limit be per user?\n\nIn shop-api!41: Rate limiter", change: "shop-api!41", at: at - 3600000},
+      {ext: "review:gitlab:shop-api!41:n2", title: "lee on shop-api!41: Please add a test for the burst case", repo: "shop-api", url: "https://git.example/shop-api/-/merge_requests/41#note_2", detail: "Please add a test for the burst case\n\nIn shop-api!41: Rate limiter", change: "shop-api!41", at: at - 1800000},
+      {ext: "review:github:lib-core#9:c1", title: "kim on lib-core#9: Is the table invalidated on a zone change?", repo: "lib-core", url: "https://github.com/acme/lib-core/pull/9#issuecomment-1", detail: "Is the table invalidated on a zone change?\n\nIn lib-core#9: Cache the zone table", change: "lib-core#9", at: at - 600000}]}));
+    run("--todo-sync-file", file);
+  } finally { rmSync(dir, {recursive: true, force: true}); }
 }
 // The made-up stories (acme/...): every state the Plan lane draws.
 export function seedStories() {

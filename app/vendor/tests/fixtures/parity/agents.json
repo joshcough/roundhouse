@@ -28,14 +28,14 @@
      "group": "look",
      "kind": "card",
      "tone": "orange",
-     "line": "Waiting for your OK: Run a shell command",
+     "line": "Waiting for your OK in Chat: Run a shell command",
      "step": true
     }
    },
    "group": "look",
    "tone": "orange",
    "kind": "card",
-   "text": "Waiting for your OK: Run a shell command"
+   "text": "Waiting for your OK in Chat: Run a shell command"
   },
   {
    "what": "auto mode blocked a call",

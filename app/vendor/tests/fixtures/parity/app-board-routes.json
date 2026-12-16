@@ -36,6 +36,8 @@
   ["POST", "/v1/inbox/react", true],
   ["POST", "/v1/shot", true],
   ["POST", "/v1/todos/seen", true],
+  ["POST", "/v1/board/tabs", true],
+  ["GET", "/v1/board/tabs", false],
   ["POST", "/v1/todos/7/action", true],
   ["POST", "/v1/todos/123456789/action", true],
   ["POST", "/v1/asks/question-0001", true],

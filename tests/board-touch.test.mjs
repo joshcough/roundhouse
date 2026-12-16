@@ -92,7 +92,7 @@ test("to-do #1003 (msg #1098: \"It just takes up its own whole row now. Like tha
   assert.ok(has(top, ".status-text .end", /white-space:\s*nowrap/), "the line's last word and its buttons never come apart");
   const narrow = rulesIn(/work-rows \(max-width: 420px\)/);
   assert.ok(has(narrow, ".status-text .row-side", /float:\s*none;\s*display:\s*inline/), "on a narrow lane the buttons follow the words at the line's end");
-  assert.ok(has(top, ".row.just-finished > .chip", /float:\s*right/), "Show in Finished too");
+  assert.ok(has(top, ".row.just-finished > .jf-btns", /float:\s*right/), "View and Dismiss too");
   const coarse = rulesIn(COARSE);
   assert.ok(has(coarse, ".row .row-side button.chip", /margin-top:\s*0;\s*margin-bottom:\s*0/), "under a finger the buttons stay small on the line (their 44 px is the invisible area)");
   assert.ok(has(coarse, ".row .row-side", /row-gap:\s*22px/), "two lines of them are 44 px apart");

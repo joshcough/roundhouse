@@ -392,6 +392,7 @@ import {storiesLoad, storiesSave, storiesSync, storiesView, storiesText, stories
 import {workCheckApply, workCheckLine, checkNow} from "./workcheck.mjs";
 import {glabSignin, glabRun, pathWithBrew, gitlabHostOf, GLAB_DIRS} from "./glab.mjs";
 import {tabsLoad, tabsSave, tabsChange, TABS_BODY_MAX} from "./tabs.mjs";
+import {dismissedLoad, dismissedAdd, dismissedChange, DISMISSED_BODY_MAX} from "./dismissed.mjs";
 import {CODE_HOSTS, codeHostLoad, codeHostSave, codeHostCheck, codeHostView, codeHostLabel, CODE_HOST_BODY_MAX} from "./codehost.mjs";
 import {changesMigrateFind, codeHostPreview, watcherReady, watchersHostSwitch, codeHostStopped, watcherOnHost, offHostText, watchersLoad, watchersSave, watcherBeat, watcherBeatText, WATCHERS_BODY_MAX, watchersViewAll, watchersConfigLoad, watchersConfigPatch, watcherSettingsView, watcherScheduler, WATCHER_TABLE, WATCHERS_CONFIG_BODY_MAX, WATCHER_HISTORY_FILE, watcherHistoryAdd, watcherHistoryLoad, watcherSummaryCheck, watcherAbout, WATCHER_ID} from "./watchers.mjs";
 import {aiText, replyWho, withErrorCode, shownText, APP_TAG_RE, noticesOf, noticeClock} from "./served.mjs";
@@ -4333,6 +4334,13 @@ const server = http.createServer(async (req, res) => {
     console.log(`tabs: hidden ${hidden.length ? hidden.join(", ") : "none"}`);
     return json(res, 200, {hiddenTabs: hidden});
   }
+  if (url.pathname === "/v1/board/dismissed" && req.method === "POST") { // to-do #1039: Dismiss on a Just finished row, on every board of this bridge {id}: his own tap only
+    if (!allows("dismiss-finished", actor(req))) { console.log(`dismiss refused (403): not his tap (${actor(req)})`); return personRefused(res, "dismissing a finished row is the user's own tap on the board or in a paired app, never the CLI"); }
+    if (!/^application\/json\s*(;|$)/i.test(String(req.headers["content-type"] || "").trim())) return json(res, 415, {error: {message: "send application/json"}});
+    let b; try { b = JSON.parse(await readBodyCapped(req, DISMISSED_BODY_MAX) || "{}"); } catch (err) { return json(res, err.code === 413 ? 413 : 400, {error: {message: err.code === 413 ? "too large" : "bad JSON"}}); }
+    let list; try { list = dismissedAdd(STATE_DIR, dismissedChange(b)); } catch (err) { return json(res, err.code || 500, {error: {message: err.message}}); }
+    return json(res, 200, {dismissedFinished: list});
+  }
   if (url.pathname === "/v1/watchers") { // Watchers (bridge/watchers.mjs): GET from the boards; POST (a beat) only from a process on this Mac
     if (req.method === "GET") {
       const cfg = watchersConfigLoad(STATE_DIR, watchersCtx());
@@ -4341,11 +4349,11 @@ const server = http.createServer(async (req, res) => {
       // Plan lane shows only where the Stories watcher works (lanes: what the host can fill)
       const hostNow = codeHostLoad(STATE_DIR).host;
       // to-do #1007: the tabs he hid ride along (hiddenTabs), so every board on this bridge leaves them out
-      if (url.searchParams.get("settings") !== "1") return json(res, 200, {...v, host: {id: hostNow, label: codeHostLabel(hostNow), plan: watcherOnHost("stories", hostNow), hiddenTabs: tabsLoad(STATE_DIR)}});
+      if (url.searchParams.get("settings") !== "1") return json(res, 200, {...v, host: {id: hostNow, label: codeHostLabel(hostNow), plan: watcherOnHost("stories", hostNow), hiddenTabs: tabsLoad(STATE_DIR), dismissedFinished: dismissedLoad(STATE_DIR)}});
       // Settings > Watchers: each watcher's settings (no secrets) and the gh line; changed from the Mac's board only
       const ch = codeHostLoad(STATE_DIR);
       // story #175: the code host rides on this page (both boards read it; only the Mac's board may change it: POST /v1/code-host)
-      return json(res, 200, {...v, settings: watcherSettingsView(cfg, ch.host), host: {id: ch.host, label: codeHostLabel(ch.host), plan: watcherOnHost("stories", ch.host), hiddenTabs: tabsLoad(STATE_DIR)}, codeHost: {...codeHostView(ch, !!req.board), stopped: codeHostStopped(cfg, ch.host), preview: codeHostPreviews(cfg, ch)}, ...(await hostLogin(cfg, ch.host)), editable: !!req.board, ...(cfg.bad ? {bad: "watchers.json does not parse; every watcher is off until it is fixed or changed here"} : {})});
+      return json(res, 200, {...v, settings: watcherSettingsView(cfg, ch.host), host: {id: ch.host, label: codeHostLabel(ch.host), plan: watcherOnHost("stories", ch.host), hiddenTabs: tabsLoad(STATE_DIR), dismissedFinished: dismissedLoad(STATE_DIR)}, codeHost: {...codeHostView(ch, !!req.board), stopped: codeHostStopped(cfg, ch.host), preview: codeHostPreviews(cfg, ch)}, ...(await hostLogin(cfg, ch.host)), editable: !!req.board, ...(cfg.bad ? {bad: "watchers.json does not parse; every watcher is off until it is fixed or changed here"} : {})});
     }
     if (req.method !== "POST") return json(res, 405, {error: {message: "GET or POST"}});
     const why = localCallerError(req);

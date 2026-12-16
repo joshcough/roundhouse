@@ -134,6 +134,11 @@ test("on a bridge: the board saves the conversation, then only what is new; the 
 const T = await import("../board/src/Utils/Transcript.js");
 const memStore = () => { const m = new Map(); return {getItem: k => m.has(k) ? m.get(k) : null, setItem: (k, v) => { m.set(k, String(v)); }, m}; };
 
+test("device mark: its bridge key is Utils/History.js's", async () => {
+  const H = await import("../board/src/Utils/History.js");
+  for (const k of ["app:p1|relay|https://x|1", "this:127.0.0.1:1", "", null, 3]) assert.equal(T.historyKeyOf(k), H.historyKeyOf(k), String(k));
+});
+
 test("device mark: none until a save; per bridge (pairing again keeps it); a damaged one is none", () => {
   const st = memStore();
   assert.deepEqual(T.markOf("app:p1|relay|https://x|1", st), {after: "", at: 0, count: 0});

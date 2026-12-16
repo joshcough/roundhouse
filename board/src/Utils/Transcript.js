@@ -5,7 +5,9 @@
 // keeps the old mark, so nothing is skipped.
 // Handing the file over, the first that works: the app's own share sheet (nrNative op "share", which answers with an
 // `nr-native` event {kind: "share", ok}), the browser's share sheet with the file (Web Share), else a download.
-import {historyKeyOf} from "./History.js";
+// Utils/History.js historyKeyOf, written out here: a foreign module cannot import another (spago copies each alone).
+// tests/board-transcript.test.mjs holds the two equal.
+export const historyKeyOf = k => typeof k === "string" && k ? k.split("|")[0] : null;
 
 export const PREFIX = "board.transcript:";
 const keyOf = keptKey => PREFIX + (historyKeyOf(keptKey) || "this");

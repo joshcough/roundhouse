@@ -8,7 +8,7 @@ import Prelude
 
 import Bridge.Types.Agent (Agent, decodeAgent, decodeAgentsPage)
 import Component.Action (Action)
-import Component.AgentsHelpers (WorkView, endedText, sentenceParts, finishedLine, groupOf, groups, justFinished, line, searchHint, stepParts)
+import Component.AgentsHelpers (WorkView, chevText, endedText, sentenceParts, finishedLine, groupOf, groups, justFinished, line, searchHint, stepParts)
 import Component.AgentsPanel as AgentsPanel
 import Component.Refs (refCtx)
 import Data.Array (elem, filter, length, mapMaybe, zip)
@@ -106,7 +106,10 @@ spec = describe "Work panel tidy-ups (to-do #932)" do
       Just a -> textsUnderImpl "ai.agents.finishedAt.s1" (AgentsPanel.render [] (props "finished" [ a ])) `shouldEqual` [ "Stopped", " · ", "10:40 AM" ]
       Nothing -> fail "the row does not decode"
   it "the model and its ▾ are one piece; a step's times are their own unbreakable parts" do
-    textsUnderImpl "ai.agents.modelChev.w1" (AgentsPanel.render [] (props "now" (rows [ workingRow ]))) `shouldEqual` [ "claude-opus-5-5", "▾" ]
+    textsUnderImpl "ai.agents.modelChev.w1" (AgentsPanel.render [] (props "now" (rows [ workingRow ]))) `shouldEqual` [ "claude-opus-5-5", "Details ▾" ]
+  it "to-do #980: a Work row's opener ends in a word, not a bare ▾ (Details ▾ closed, Details ▴ open)" do
+    chevText false `shouldEqual` "Details ▾"
+    chevText true `shouldEqual` "Details ▴"
     case workingRow of
       Just a -> stepParts 0.0 now a "uploading build 41" `shouldEqual` { text: "uploading build 41", times: [ "set 10:41 AM", "just now" ] }
       Nothing -> fail "the row does not decode"

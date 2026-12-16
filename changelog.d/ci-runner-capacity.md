@@ -1,0 +1,1 @@
+- CI: the swift, swift-vendor and ios-app jobs run on macos-15 (macos-26 often had no runner: "The job was not acquired by Runner"). The merge queue re-runs such a job once per head by itself instead of filing "CI red".

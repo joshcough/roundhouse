@@ -39,6 +39,10 @@ export function checksState(list) {
   if (list.every(c => c.bucket === "pass" || c.bucket === "skipping")) return {state: "pass", failed: []};
   return {state: "pending", failed: []};
 }
+// A job GitHub never gave a runner ("The job was not acquired by Runner of type hosted even after multiple attempts") says
+// nothing about the code: it is re-run once per head by the queue itself, not filed as a red row.
+export const NO_RUNNER_RX = /was not acquired by Runner/i;
+const jobOf = link => (/\/job\/(\d{1,20})/.exec(link) || [])[1];
 const runOf = link => (/\/actions\/runs\/(\d{1,20})/.exec(link) || [])[1];
 
 const where = e => [e.branch ? `Branch: ${e.branch}` : "", e.worktree ? `Worktree: ${e.worktree}` : "", e.agent ? `Job: ${e.agent}` : "", `PR: ${e.url}`].filter(Boolean);
@@ -79,6 +83,21 @@ export function mergePass(entries, {gh, now = Date.now()} = {}) {
       set({state: "no-checks", why: "no checks ran"});
       rows.push({key: rowKey(e, "nochecks"), kind: "for-claude", title: `No CI ran on ${e.key}: merge it by hand or add checks`, detail: [`The merge queue merges only on green checks, and ${e.key} has none ${Math.round(NO_CHECKS_GRACE_MS / 60000)} minutes after it was queued.`, ...where(e), "", "Steps:", "1. Run its tests, then merge it by hand (gh pr merge --squash), or add CI to the repo."].join("\n")});
       continue;
+    }
+    if (st.state === "fail" && !(e.rerun && e.rerun.sha === sha) && !(e.red && e.red.sha === sha)) {
+      const runs = [...new Set(st.failed.map(f => runOf(f.link)).filter(Boolean))];
+      const unacquired = st.failed.every(f => {
+        const run = runOf(f.link), job = jobOf(f.link);
+        if (!run) return false;
+        if (job) { const a = gh(["api", `repos/${e.repo}/check-runs/${job}/annotations`]); if (a.ok && NO_RUNNER_RX.test(a.out)) return true; }
+        const l = gh(["run", "view", run, "-R", e.repo, "--log-failed"]);
+        return l.ok && NO_RUNNER_RX.test(l.out);
+      });
+      if (unacquired && runs.length) {
+        const rr = runs.map(r => gh(["run", "rerun", r, "-R", e.repo, "--failed"]));
+        set({rerun: {sha, at: now}});
+        if (rr.every(x => x.ok)) { set({state: "waiting", why: "re-running: no runner picked up " + st.failed.map(f => f.name).join(", ")}); lines.push(`${e.key}: no runner picked up ${st.failed.map(f => f.name).join(", ")}; re-ran it once`); waiting++; continue; }
+      }
     }
     if (st.state === "fail") {
       let red = e.red && e.red.sha === sha ? e.red : null;

@@ -355,11 +355,18 @@ export function boardThread(terminalBox, inboxBox, app, opts) {
     receivedAt: m.receivedAt || null, deliveredAt: m.deliveredAt || null, readAt: m.readAt || null, ...(m.reaction ? {reaction: m.reaction} : {}),
     ...(m.origin && m.origin.label ? {origin: String(m.origin.label)} : {}), // to-do #340: where he sent it from; an older row has none
   }));
+  // to-do #958: his ❓ on a Work row (a kind:"reaction" row naming the row, never acked: the AI only hears it) is drawn
+  // as his own message quoting that row, so Claude's answer in Chat has its question above it
+  const asks = ((terminalBox && terminalBox.msgs) || []).filter(m => m && appOf(m.app) === app && m.kind === "reaction" && m.react && m.react.agent && !m.fwd).map(m => ({
+    kind: "msg", id: m.id, t: m.t, text: "\u2753 What is going on with this " + (m.react.work === "job" ? "job" : "agent") + "?",
+    replyTo: servedQuote({kind: "agent", id: 0, agent: String(m.react.agent), work: m.react.work === "job" ? "job" : "agent", snippet: String(m.text || m.react.agent)}),
+    receivedAt: m.receivedAt || null, deliveredAt: m.deliveredAt || null, readAt: m.readAt || null,
+  }));
   const notes = ((inboxBox && inboxBox.notes) || []).filter(n => n && appOf(n.app) === app).map(n => ({
     kind: "note", id: n.id, t: n.t, from: String(n.from || "terminal"), text: String(n.text || ""), ...(n.routine ? {routine: true} : {}), ...(n.auto ? {auto: true} : {}),
     ...(n.reaction ? {reaction: n.reaction} : {}), ...(Array.isArray(n.images) && n.images.length ? {images: n.images} : {}), ...(n.replyTo ? {replyTo: servedQuote(n.replyTo)} : {}),
   }));
-  let rows = [...msgs, ...notes].sort((a, b) => a.t - b.t || (a.kind < b.kind ? -1 : a.kind > b.kind ? 1 : a.id - b.id));
+  let rows = [...msgs, ...asks, ...notes].sort((a, b) => a.t - b.t || (a.kind < b.kind ? -1 : a.kind > b.kind ? 1 : a.id - b.id));
   if (before) rows = rows.filter(r => r.t < before);
   const more = rows.length > limit;
   rows = rows.slice(-limit);

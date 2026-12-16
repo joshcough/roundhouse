@@ -57,6 +57,8 @@ gprops ss =
 
 spec :: Spec Unit
 spec = describe "Plan live (story #177)" do
+  it "to-do #960: Wide is offered only where the sheet is wider than the lane (never on a phone, where both are the window)" do
+    map (\x -> GraphPanel.wideHelps x.window x.room) [ { window: 390.0, room: 342.0 }, { window: 1194.0, room: 240.0 }, { window: 834.0, room: 786.0 } ] `shouldEqual` [ false, true, false ]
   it "AC1 (#177): a story in progress shows its agent, branch, worktree (copyable) and pull request, each a link where one exists" do
     pg <- load
     case find (\s -> s.ref == "acme/app#14") pg.stories of

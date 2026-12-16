@@ -98,6 +98,20 @@ test("boardThread: his acked rows and the notes for one app, by time then kind t
   assert.deepEqual(boardThread({}, {}, "chat").rows, []);
 });
 
+test("boardThread: his ❓ on a Work row is drawn as his message quoting that row (to-do #958); a tapback on a note is not a message", () => {
+  const term = {msgs: [
+    {id: 7, t: 100, app: "chat", kind: "reaction", react: {agent: "bj1", work: "job", emoji: "❓"}, text: "Run the UI tests", receivedAt: 100},
+    {id: 8, t: 110, app: "chat", kind: "reaction", react: {agent: "w1", work: "agent", emoji: "❓"}, text: "Piano store build", receivedAt: 110, readAt: 115},
+    {id: 9, t: 120, app: "chat", kind: "reaction", react: {note: 3, emoji: "❤️"}, text: "a note"},
+    {id: 10, t: 130, app: "guitar", kind: "reaction", react: {agent: "w2", work: "agent", emoji: "❓"}, text: "other app"},
+  ]};
+  const r = boardThread(term, {notes: []}, "chat");
+  assert.deepEqual(r.rows, [
+    {kind: "msg", id: 7, t: 100, text: "❓ What is going on with this job?", replyTo: {kind: "agent", id: 0, agent: "bj1", work: "job", snippet: "Run the UI tests", who: "Job"}, receivedAt: 100, deliveredAt: null, readAt: null},
+    {kind: "msg", id: 8, t: 110, text: "❓ What is going on with this agent?", replyTo: {kind: "agent", id: 0, agent: "w1", work: "agent", snippet: "Piano store build", who: "Agent"}, receivedAt: 110, deliveredAt: null, readAt: 115},
+  ]);
+});
+
 // ---------------------------------------------------------------- the page and its files
 test("board page under --web none: 200 HTML with the CSP and no-store, no CORS; the key only for a document load on this Mac; the key kept in the state dir (0600)", async t => {
   const b = await bridge(t, ["--no-claude", "--web", "none"]);

@@ -246,9 +246,11 @@ watchersBody page err open draft now = case page of
       HH.button
         [ cls [ "settings-list-row" ], HP.type_ HP.ButtonButton, HE.onClick \_ -> WatcherPick (Just e.id), testId ("board.watcherRow." <> e.id), HP.attr (HH.AttrName "aria-label") (e.name <> ": " <> st.word <> ". " <> rowLine now e) ]
         [ HH.span [ cls [ "settings-list-main" ] ]
-            [ HH.span [ cls [ "settings-list-name" ] ] [ HH.text e.name ]
-            , HH.span [ cls [ "settings-list-line" ], testId ("board.watcherLine." <> e.id) ] [ HH.text (rowLine now e) ]
-            ]
+            ( [ HH.span [ cls [ "settings-list-name" ] ] [ HH.text e.name ] ]
+                -- to-do #958: what it does, while it is on too (an off row's line already says it)
+                <> (if e.on && purpose e.host e.id /= "" then [ HH.span [ cls [ "settings-list-about" ], testId ("board.watcherAbout." <> e.id) ] [ HH.text (purpose e.host e.id) ] ] else [])
+                <> [ HH.span [ cls [ "settings-list-line" ], testId ("board.watcherLine." <> e.id) ] [ HH.text (rowLine now e) ] ]
+            )
         , stateChip st
         , HH.span [ cls [ "settings-list-chev" ], HP.attr (HH.AttrName "aria-hidden") "true" ] [ HH.text "›" ]
         ]

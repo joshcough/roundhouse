@@ -56,6 +56,10 @@ function fakeBridge(st) {
     srv.listen(0, "127.0.0.1", () => resolve(srv));
   });
 }
+// The hook names the watcher beside itself (term-watch.sh, "~/"-shortened under the home dir), so the text changes with the
+// checkout path (to-do #979). Count it at a fixed stand-in location so the budget means the same everywhere.
+const STAND_IN = "/opt/roundhouse/tools";
+const stablePaths = t => t.split(path.join(ROOT, "tools")).join(STAND_IN).split(path.join(ROOT, "tools").replace(os.homedir() + "/", "~/")).join(STAND_IN);
 // one hook run: {profile: "home"|"generic", ev, st} -> the text Claude Code would add to the context ("" for none)
 async function hookText({profile, ev, st = {ear: true, rows: []}, cli = "/opt/roundhouse/tools/bridge.mjs"}) {
   const tmp = fs.mkdtempSync(path.join(os.tmpdir(), "rh-tokens-")), root = path.join(tmp, "root"), state = path.join(tmp, "state");
@@ -74,7 +78,7 @@ async function hookText({profile, ev, st = {ear: true, rows: []}, cli = "/opt/ro
     });
     if (!out.trim()) return "";
     const j = JSON.parse(out), h = j.hookSpecificOutput || {};
-    return h.additionalContext || h.permissionDecisionReason || j.reason || j.systemMessage || "";
+    return stablePaths(h.additionalContext || h.permissionDecisionReason || j.reason || j.systemMessage || "");
   } finally { srv.close(); fs.rmSync(tmp, {recursive: true, force: true}); }
 }
 

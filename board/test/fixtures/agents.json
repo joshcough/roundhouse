@@ -17,7 +17,7 @@
     "group": "idle",
     "kind": "queued",
     "tone": "grey",
-    "line": "Not started: waiting its turn",
+    "line": "Waiting its turn",
     "step": true
    },
    "actions": []

@@ -74,12 +74,12 @@ spec = describe "agent links (#2001)" do
     status """{"id": "j4", "label": "Watch", "worker": "job", "state": "stopped", "startedAt": 1000, "show": {"group": "finished", "kind": "stopped", "tone": "grey", "line": "Stopped · {when}"}}"""
       `shouldEqual` Just [ "true", "stopped", "Nothing" ]
     (isJob <$> row """{"id": "w1", "label": "Piano store build", "worker": "agent"}""") `shouldEqual` Just false
-  it "a Service row (runs until stopped) has its own tag and reads \"running · up 1h 10m\"" do
+  it "a Service row (runs until stopped) has its own tag and reads \"up 1h 10m\" (to-do #958)" do
     let
       row t = parse t >>= decodeAgent
       now = 1000.0 + 70.0 * 60000.0
     ((\a -> [ workerTag a.worker, show (isJob a), jobStatus now a ]) <$> row """{"id": "s1", "label": "Run python3", "worker": "service", "state": "running", "startedAt": 1000, "show": {"group": "working", "kind": "working", "tone": "green", "line": "Running"}}""")
-      `shouldEqual` Just [ "Service", "true", "running · up 1h 10m" ]
+      `shouldEqual` Just [ "Service", "true", "up 1h 10m" ]
   it "the Work lane hides system jobs unless \"Show system jobs\" is on, and Now's count leaves them out" do
     let
       rows = mapMaybe (\t -> parse t >>= decodeAgent)

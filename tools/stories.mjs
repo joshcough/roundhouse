@@ -139,14 +139,30 @@ export function makeGh(command, {limitDir = null} = {}) {
 }
 
 // ---- GitHub ----
-const DEP = "id databaseId number title state authorAssociation repository{nameWithOwner isPrivate} labels(first:10){nodes{name}}";
-const FIELDS = `id databaseId number title body state stateReason url createdAt updatedAt closedAt authorAssociation repository{nameWithOwner isPrivate} labels(first:20){nodes{name}} blockedBy(first:20){nodes{${DEP}}} blocking(first:20){nodes{${DEP}}} closedByPullRequestsReferences(first:10,includeClosedPrs:true){nodes{number url state headRefName authorAssociation}}`;
+// GitHub prices a query by the connections it may read (docs/github-budget.md): a blocker's own labels are one more per
+// blocker, 40 an issue. The lists (LIST_FIELDS) leave them out, which makes a page of 50 cost 3 points, not 23; world()
+// learns whether a blocker is a story from the stories it read. A single issue's read keeps them (it costs 1 either way).
+const DEP_BARE = "id databaseId number title state authorAssociation repository{nameWithOwner isPrivate}";
+const DEP = DEP_BARE + " labels(first:10){nodes{name}}";
+const fieldsOf = dep => `id databaseId number title body state stateReason url createdAt updatedAt closedAt authorAssociation repository{nameWithOwner isPrivate} labels(first:20){nodes{name}} blockedBy(first:20){nodes{${dep}}} blocking(first:20){nodes{${dep}}} closedByPullRequestsReferences(first:10,includeClosedPrs:true){nodes{number url state headRefName authorAssociation}}`;
+const FIELDS = fieldsOf(DEP), LIST_FIELDS = fieldsOf(DEP_BARE);
+const FEED_MORE = "comments(last:30){nodes{databaseId url body createdAt authorAssociation author{login}}} timelineItems(last:20,itemTypes:[CROSS_REFERENCED_EVENT]){nodes{... on CrossReferencedEvent{source{... on PullRequest{number url state headRefName authorAssociation body repository{nameWithOwner}}}}}}";
+const PAGE = {feed: 50, list: 100};
+// Every repo's first page in ONE query (aliases r0, r1, ...): a pass makes one call, not one per repo.
+export function batchQuery(n, feed) {
+  const v = [], parts = [];
+  for (let i = 0; i < n; i++) {
+    v.push(`$o${i}:String!,$n${i}:String!,$l${i}:String!`);
+    parts.push(`r${i}:repository(owner:$o${i},name:$n${i}){nameWithOwner isPrivate issues(first:${feed ? PAGE.feed : PAGE.list},labels:[$l${i}],orderBy:{field:CREATED_AT,direction:ASC}){pageInfo{hasNextPage endCursor} nodes{${LIST_FIELDS}${feed ? " " + FEED_MORE : ""}}}}`);
+  }
+  return `query ${feed ? "StoriesFeedBatch" : "StoriesListBatch"}(${v.join(",")}){${parts.join(" ")}}`;
+}
 const PR = "number url title state merged body authorAssociation headRefName headRefOid repository{nameWithOwner isPrivate} mergeCommit{abbreviatedOid} commits(last:20){totalCount nodes{commit{abbreviatedOid messageHeadline}}}";
 const Q = {
   // the poll's list (tools/stories-poll.mjs): each issue also with its newest comments (questions, to-do 876) and the
   // pull requests that mention it (a "Part of" one counts toward the story)
-  feed: `query StoriesFeed($owner:String!,$name:String!,$label:String!,$after:String){repository(owner:$owner,name:$name){nameWithOwner isPrivate issues(first:50,after:$after,labels:[$label],orderBy:{field:CREATED_AT,direction:ASC}){pageInfo{hasNextPage endCursor} nodes{${FIELDS} comments(last:30){nodes{databaseId url body createdAt authorAssociation author{login}}} timelineItems(last:20,itemTypes:[CROSS_REFERENCED_EVENT]){nodes{... on CrossReferencedEvent{source{... on PullRequest{number url state headRefName authorAssociation body repository{nameWithOwner}}}}}}}}}}`,
-  list: `query StoriesList($owner:String!,$name:String!,$label:String!,$after:String){repository(owner:$owner,name:$name){nameWithOwner isPrivate issues(first:100,after:$after,labels:[$label],orderBy:{field:CREATED_AT,direction:ASC}){pageInfo{hasNextPage endCursor} nodes{${FIELDS}}}}}`,
+  feed: `query StoriesFeed($owner:String!,$name:String!,$label:String!,$after:String){repository(owner:$owner,name:$name){nameWithOwner isPrivate issues(first:${PAGE.feed},after:$after,labels:[$label],orderBy:{field:CREATED_AT,direction:ASC}){pageInfo{hasNextPage endCursor} nodes{${LIST_FIELDS} ${FEED_MORE}}}}}`,
+  list: `query StoriesList($owner:String!,$name:String!,$label:String!,$after:String){repository(owner:$owner,name:$name){nameWithOwner isPrivate issues(first:${PAGE.list},after:$after,labels:[$label],orderBy:{field:CREATED_AT,direction:ASC}){pageInfo{hasNextPage endCursor} nodes{${LIST_FIELDS}}}}}`,
   one: `query StoryOne($owner:String!,$name:String!,$number:Int!){repository(owner:$owner,name:$name){nameWithOwner isPrivate issue(number:$number){${FIELDS} comments(last:100){nodes{body createdAt authorAssociation}}}}}`,
   repo: `query StoryRepo($owner:String!,$name:String!){repository(owner:$owner,name:$name){nameWithOwner isPrivate}}`,
   // the finished record (story #173): the comments with their ids and authors, and every pull request that closes the
@@ -176,9 +192,13 @@ export function hub(gh) {
   };
   const rest = (method, p, body) => { const out = gh(["api", "-X", method, p, ...(body ? ["--input", "-"] : [])], body ? JSON.stringify(body) : null); try { return out.trim() ? JSON.parse(out) : null; } catch { return null; } };
   const names = repo => { if (!F.REPO_RX.test(repo) || repo.includes("..")) fail("a repo is owner/repo, not " + JSON.stringify(repo)); const [owner, name] = repo.split("/"); return {owner, name}; };
+  // a blocker read without its labels (a list's LIST_FIELDS): story is not known here (null) and its title waits for
+  // world(), which knows the stories it read (storyDeps)
   const dep = d => {
-    const labels = (d.labels?.nodes || []).map(l => l.name), isStory = labels.includes(F.STORY_LABEL), ok = F.trusted(d.authorAssociation);
-    return {ref: d.repository.nameWithOwner + "#" + d.number, dbId: d.databaseId, open: d.state === "OPEN", private: !!d.repository.isPrivate, story: isStory, trusted: ok, title: isStory && ok ? oneLine(d.title) : ""};
+    const ok = F.trusted(d.authorAssociation), ref = d.repository.nameWithOwner + "#" + d.number;
+    if (!d.labels) return {ref, dbId: d.databaseId, open: d.state === "OPEN", private: !!d.repository.isPrivate, story: null, trusted: ok, title: ""};
+    const isStory = d.labels.nodes.some(l => l && l.name === F.STORY_LABEL);
+    return {ref, dbId: d.databaseId, open: d.state === "OPEN", private: !!d.repository.isPrivate, story: isStory, trusted: ok, title: isStory && ok ? oneLine(d.title) : ""};
   };
   const model = n => {
     const repo = n.repository.nameWithOwner, labels = (n.labels?.nodes || []).map(l => l.name);
@@ -198,10 +218,10 @@ export function hub(gh) {
   const cache = new Map();
   return {
     rest,
-    // every issue of a repo with this label, any state → {private, issues}
-    list(repo, label, {feed = false} = {}) {
-      const out = []; let after = null, priv = false;
-      for (let page = 0; page < 20; page++) {
+    // every issue of a repo with this label, any state → {private, issues}; from: a first page already read (lists())
+    list(repo, label, {feed = false, from = null} = {}) {
+      const out = from ? [...from.issues] : []; let after = from ? from.after : null, priv = from ? from.private : false;
+      for (let page = from ? 1 : 0; page < 20; page++) {
         const d = graphql(feed ? Q.feed : Q.list, {...names(repo), label, after});
         if (!d || !d.repository) throw new GhError("cannot read " + repo);
         priv = !!d.repository.isPrivate;
@@ -210,6 +230,26 @@ export function hub(gh) {
         after = d.repository.issues.pageInfo.endCursor;
       }
       return {private: priv, issues: out};
+    },
+    // many (repo, label) lists, their first pages in ONE query (batchQuery) → [{private, issues} | GhError], in order.
+    // A repo that cannot be read is that entry's error; a list with more pages reads the rest one page at a time.
+    lists(pairs, {feed = false} = {}) {
+      if (!pairs.length) return [];
+      if (pairs.length === 1) { try { return [this.list(pairs[0][0], pairs[0][1], {feed})]; } catch (err) { if (err instanceof GhError) return [err]; throw err; } }
+      const vars = {};
+      pairs.forEach(([repo, label], i) => { const n = names(repo); vars["o" + i] = n.owner; vars["n" + i] = n.name; vars["l" + i] = label; });
+      let raw;
+      try { raw = gh(["api", "graphql", "-f", "query=" + batchQuery(pairs.length, feed), ...Object.entries(vars).flatMap(([k, v]) => ["-f", k + "=" + v])]); }
+      catch (err) { if (!(err instanceof GhError)) throw err; if (!err.stdout) return pairs.map(() => err); raw = err.stdout; }
+      let j; try { j = JSON.parse(raw); } catch { const e = new GhError("GitHub's answer is not JSON"); return pairs.map(() => e); }
+      const why = i => { const e = (j.errors || []).find(x => Array.isArray(x.path) && x.path[0] === "r" + i) || (j.errors || [])[0]; return new GhError(e ? oneLine(e.message, 300) : "cannot read " + pairs[i][0]); };
+      return pairs.map(([repo, label], i) => {
+        const r = j.data && j.data["r" + i];
+        if (!r || !r.issues) return why(i);
+        const first = {private: !!r.isPrivate, issues: r.issues.nodes.map(model), after: r.issues.pageInfo.endCursor};
+        if (!r.issues.pageInfo.hasNextPage) return {private: first.private, issues: first.issues};
+        try { return this.list(repo, label, {feed, from: first}); } catch (err) { if (err instanceof GhError) return err; throw err; }
+      });
     },
     one(ref, {fresh = false} = {}) {
       const r = typeof ref === "string" ? parseRef(ref) : ref, key = refKey(r);
@@ -285,18 +325,33 @@ const NO_CONFIG = 'no story repos are configured: give --repos <owner/repo,...> 
 export function world(H, cfg, warn, opts = {}) {
   if (!cfg.repos.length) fail(NO_CONFIG);
   const stories = new Map(), repos = new Map(), errors = [];
-  for (const repo of cfg.repos) {
-    try { const r = H.list(repo, F.STORY_LABEL, opts); repos.set(repo, {private: r.private}); for (const s of r.issues) stories.set(refKey(s), s); }
-    catch (err) { if (!(err instanceof GhError)) throw err; errors.push(`${repo}: ${err.message}`); }
-  }
+  // every repo's stories and the order repo's order issue: one query (hub lists), not one a repo
+  const pairs = [...cfg.repos.map(r => [r, F.STORY_LABEL]), ...(cfg.order ? [[cfg.order, F.ORDER_LABEL]] : [])];
+  const got = H.lists ? H.lists(pairs, opts) : pairs.map(([r, l]) => { try { return H.list(r, l, opts); } catch (err) { if (err instanceof GhError) return err; throw err; } });
+  cfg.repos.forEach((repo, i) => {
+    const r = got[i];
+    if (r instanceof GhError) { errors.push(`${repo}: ${r.message}`); return; }
+    repos.set(repo, {private: r.private}); for (const s of r.issues) stories.set(refKey(s), s);
+  });
+  storyDeps(stories);
   const w = {stories, repos, errors, order: null};
-  if (cfg.order) { try { w.order = findOrder(H, cfg, warn, opts); } catch (err) { if (!(err instanceof GhError)) throw err; errors.push(`the order (${cfg.order}): ${err.message}`); } }
+  if (cfg.order) {
+    const r = got[cfg.repos.length];
+    if (r instanceof GhError) errors.push(`the order (${cfg.order}): ${r.message}`);
+    else { try { w.order = findOrder(H, cfg, warn, {...opts, all: r.issues}); } catch (err) { if (!(err instanceof GhError)) throw err; errors.push(`the order (${cfg.order}): ${err.message}`); } }
+  }
   if (w.order) w.order.open = w.order.refs.filter(r => { const s = stories.get(refKey(parseRef(r))); return !s || s.open; });
   return w;
 }
 // The order issue: the open one with the label, by a trusted author; with more than one, the lowest number.
+// A blocker a list read without its labels (story null): a story when the stories read hold it as one, its title then
+// shown as for any blocker; one outside them is not taken for a story.
+export function storyDeps(stories) {
+  const fix = d => { if (d.story !== null) return d; const t = stories.get(refKey(parseRef(d.ref))); const story = !!(t && t.isStory); return {...d, story, title: story && d.trusted ? t.title : ""}; };
+  for (const s of stories.values()) { s.api = s.api.map(fix); s.blocking = s.blocking.map(fix); }
+}
 export function findOrder(H, cfg, warn = () => {}, opts = {}) {
-  const all = H.list(cfg.order, F.ORDER_LABEL, opts).issues;
+  const all = opts.all || H.list(cfg.order, F.ORDER_LABEL, opts).issues;
   const good = all.filter(i => i.open && i.trusted).sort((a, b) => a.number - b.number);
   for (const i of all.filter(i => i.open && !i.trusted)) warn(`${i.ref} has the ${F.ORDER_LABEL} label but its author is not trusted: ignored`);
   for (const i of good.slice(1)) warn(`${i.ref} is a second order issue: ignored (${good[0].ref} is the order)`);

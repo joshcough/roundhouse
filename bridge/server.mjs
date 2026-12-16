@@ -161,7 +161,8 @@
 // <id> --state stopped`; any state it sets clears `pending`. The same request
 // again while pending queues nothing. Stop (story #151) also comes from the
 // board: POST /v1/agents/<id>/wrong {stop: true} on an agent row, his own tap
-// only (the keyed board or a paired app: actor rule "agent-stop"); an
+// only (the keyed board or a paired app: actor rule "agent-stop"); Resume (to-do
+// #925) the same way, {resume: true} on a paused one (actor rule "agent-resume"); an
 // unanswered request lapses after 10 minutes and the row says so (`request`).
 //
 // Apps: notes, terminal messages and status lines are per app. `--say` and
@@ -4411,23 +4412,26 @@ const server = http.createServer(async (req, res) => {
   }
   const agentWrong = /^\/v1\/agents\/([\w.:-]{1,64})\/wrong$/.exec(url.pathname);
   if (agentWrong && req.method === "POST") { // "This is wrong" (docs/plans/2026-12-11-work-reconcile.md): the board only. Closes the row ("closed by you") and files a for-claude to-do with its non-sensitive fields; nothing in the body is read
-    const his = allows("agent-stop", actor(req)); // a paired app may send an agent row's Stop too (story #151); everything else here is the board's
+    const his = allows("agent-stop", actor(req)) && allows("agent-resume", actor(req)); // a paired app may send an agent row's Stop (story #151) or Resume (to-do #925) too; everything else here is the board's
     if (!boardish(req) && !his) return json(res, 403, {error: {message: "only the board's own page reports a wrong row"}});
     if (!/^application\/json\s*(;|$)/i.test(String(req.headers["content-type"] || "").trim())) return json(res, 415, {error: {message: "the board sends application/json"}});
     let wb = ""; try { wb = await readBodyCapped(req, 1024); } catch (err) { return json(res, err.code === 413 ? 413 : 400, {error: {message: err.code === 413 ? "too large" : "upload broke off"}}); }
     const id = agentWrong[1], now = Date.now();
     const box = agentsLoad(AGENTS_FILE);
     agentsSweep(box, now);
-    let stop = false; try { const j = JSON.parse(String(wb || "{}")); stop = !!(j && j.stop === true); } catch { /* the body is otherwise not read */ }
+    let stop = false, resume = false; try { const j = JSON.parse(String(wb || "{}")); stop = !!(j && j.stop === true); resume = !stop && !!(j && j.resume === true); } catch { /* the body is otherwise not read */ }
     const row = box.agents.find(x => x.id === id);
-    if (stop && row && !row.task) { // Stop on an agent row (story #151): asks the main session exactly as Pause and Resume do (an AGENT ACTION row it decides on); his own tap only (bridge/actor.mjs agent-stop: the keyed board or a paired app, never the CLI or a page without the key)
-      if (!his) { console.log(`agent stop refused (403): not his tap (${actor(req)})`); return personRefused(res, "stopping an agent is the user's own tap on the board or in a paired app, never the CLI"); }
+    if (resume && !row) return json(res, 404, {error: {message: "no such agent"}}); // never "This is wrong" by accident
+    if ((stop || resume) && row && !row.task) { // Stop (story #151) or Resume (to-do #925) on an agent row: asks the main session exactly as the decision listener's Pause and Resume do (an AGENT ACTION row it decides on); his own tap only (bridge/actor.mjs agent-stop / agent-resume: the keyed board or a paired app, never the CLI or a page without the key)
+      const act = stop ? "stop" : "resume";
+      if (!his) { console.log(`agent ${act} refused (403): not his tap (${actor(req)})`); return personRefused(res, (stop ? "stopping" : "resuming") + " an agent is the user's own tap on the board or in a paired app, never the CLI"); }
       if (!agentActOk(now)) return json(res, 429, {error: {message: "too many pause/resume/stop requests; wait a minute"}});
-      let r; try { r = agentsRequest(box, id, "stop", now); } catch (err) { return json(res, err.code || 400, {error: {message: err.message}}); }
+      let r; try { r = agentsRequest(box, id, act, now); } catch (err) { return json(res, err.code || 400, {error: {message: err.message}}); }
       if (r.fresh) agentActQueue(box, r.agent);
       return json(res, 200, {last: box.last, agent: agentsShown(box, r.agent, now), queued: r.fresh});
     }
     if (!boardish(req)) return json(res, 403, {error: {message: "only the board's own page reports a wrong row"}});
+    if (resume) return json(res, 409, {error: {message: "a background job cannot be resumed"}}); // a job row: never "This is wrong" by accident
     if (stop) { // Stop (to-do #832): {stop: true}, only for a job the bridge itself flags orphaned (agentsStopCheck: 409 for any other row; no to-do is filed). The board asked "Stop it?" first. Ends the processes that hold its output file, and theirs
       let a; try { a = agentsStopCheck(box, id, now); } catch (err) { return json(res, err.code || 400, {error: {message: err.message}}); }
       const n = await jobStop(a.task.out, Object.values(box.sessions || {}).map(x => +x.pid || 0));

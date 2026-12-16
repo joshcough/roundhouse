@@ -77,3 +77,40 @@ test("bridge: Stop on an agent row asks the main session (an AGENT ACTION row), 
   assert.deepEqual(await b.rows(), ["stop w1", "stop w2"]);
   assert.match(b.out(), /agent action #\d+: stop w1/);
 });
+
+test("bridge: Resume on a paused agent row (to-do #925) goes the same guarded way as Stop: his tap only, one AGENT ACTION row; the main session's resumed state answers it", async t => {
+  const b = await bridge(t);
+  assert.equal((await b.local({id: "p1", event: "start", label: "Scroll fix"})).status, 200);
+  assert.equal((await b.local({id: "p1", event: "upsert", state: "paused"})).status, 200);
+  const before = await b.agent("p1");
+  assert.ok(before.actions.includes("resume"), "the bridge serves Resume on a paused agent");
+  assert.equal(before.show.line, "Paused. Tap Resume.");
+
+  // refused: the CLI (Claude's side), a page with no board key, a proxied caller; nothing is queued
+  assert.equal((await b.req("POST", "/v1/agents/p1/wrong", {"content-type": "application/json"}, {resume: true})).status, 403, "the CLI never resumes on his behalf");
+  assert.equal((await b.req("POST", "/v1/agents/p1/wrong", {"content-type": "application/json", origin: b.origin, "sec-fetch-site": "same-origin"}, {resume: true})).status, 403, "a page without the board's key");
+  assert.equal((await b.req("POST", "/v1/agents/p1/wrong", {"content-type": "application/json", "x-forwarded-for": IPAD}, {resume: true})).status, 403, "a proxied caller");
+  assert.deepEqual(await b.rows(), []);
+  assert.equal((await b.agent("p1")).pending, undefined);
+  assert.equal((await b.agent("p1")).state, "paused", "a refused Resume never closes or changes the row");
+
+  // the keyed board: queued once, the row says so
+  const ok = await b.keyed("/v1/agents/p1/wrong", {resume: true});
+  assert.equal(ok.status, 200, ok.text);
+  assert.deepEqual([ok.json.queued, ok.json.agent.pending, ok.json.agent.state, ok.json.agent.request.line], [true, "resume", "paused", "Resume requested · waiting for Claude"]);
+  assert.deepEqual(await b.rows(), ["resume p1"], "one row for the main session's watcher, as pause and stop");
+  assert.equal((await b.keyed("/v1/agents/p1/wrong", {resume: true})).json.queued, false, "a second tap queues nothing");
+  assert.deepEqual(await b.rows(), ["resume p1"]);
+  assert.match(b.out(), /agent action #\d+: resume p1/);
+  assert.equal((await b.agent("p1")).show.line, "Paused", "no \"Tap Resume\" once he has tapped it");
+  assert.equal((await b.keyed("/v1/agents/p1/wrong", {stop: true})).status, 409, "a Stop never silently replaces the open Resume");
+  assert.equal((await b.agent("p1")).pending, "resume");
+  assert.deepEqual(await b.rows(), ["resume p1"]);
+
+  // the main session resumes it; a running agent cannot be resumed
+  assert.equal((await b.local({id: "p1", event: "upsert", state: "running"})).status, 200);
+  const r = await b.agent("p1");
+  assert.deepEqual([r.state, r.pending, r.request, r.actions.includes("resume")], ["running", undefined, undefined, false]);
+  assert.equal((await b.keyed("/v1/agents/p1/wrong", {resume: true})).status, 409, "a running row cannot be resumed");
+  assert.deepEqual(await b.rows(), ["resume p1"]);
+});

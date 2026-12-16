@@ -23,7 +23,7 @@ const LOGIN = "user@example.test", IPAD = "100.64.0.20", MAC = "100.64.0.10";
 const WANT = {
   "question-tick": ["person"], "row-seen": ["person"], "rows-seen": ["person"], "question-decide": ["claude"],
   "tap-no-turn": ["person"], "tick-by-him": ["person"], "reply-answers": ["person"], "notices": ["person"],
-  "agent-stop": ["person"],
+  "agent-stop": ["person"], "agent-resume": ["person"],
 };
 
 test("actorOf: person only with the board's key or a paired app's key; a local program is claude; anything else unknown", () => {
@@ -149,6 +149,7 @@ test("the table, on a real bridge: each endpoint × the board, a paired app, the
     "reply-answers": async c => { await b.req("POST", "/v1/inbox", b.local(), {text: "QUESTION: pick" + (++b.n) + "? Options: blue (recommended) | red", app: "chat"}); const q = (await b.req("GET", "/v1/todos", b.local())).json.todos.find(x => x.source === "question" && x.title.startsWith("pick" + b.n + "?")); await c.send("POST", "/v1/terminal", {text: "blue", app: "chat", replyTo: {kind: "todo", id: q.id}}); return !!(await b.row(q.id)).done; }, // his option pick (to-do #683: a reply that picks nothing ticks nothing)
     "notices": async c => ok((await c.send("GET", "/v1/board/notices")).status),
     "agent-stop": async c => { const id = "stop" + (++b.n); await b.req("POST", "/v1/agents", b.local(), {id, event: "start"}); const r = await c.send("POST", `/v1/agents/${id}/wrong`, {stop: true}); const row = (await b.req("GET", "/v1/agents", b.local())).json.agents.find(x => x.id === id); return ok(r.status) && row.pending === "stop"; }, // story #151: Stop on an agent row asks the main session, his tap only
+    "agent-resume": async c => { const id = "resume" + (++b.n); await b.req("POST", "/v1/agents", b.local(), {id, event: "start"}); await b.req("POST", "/v1/agents", b.local(), {id, event: "upsert", state: "paused"}); const r = await c.send("POST", `/v1/agents/${id}/wrong`, {resume: true}); const row = (await b.req("GET", "/v1/agents", b.local())).json.agents.find(x => x.id === id); return ok(r.status) && row.pending === "resume"; }, // to-do #925: Resume on a paused agent row asks the main session, his tap only
   };
   for (const [rule, run] of Object.entries(endpoints)) for (const [name, c] of Object.entries(callers)) {
     const want = allows(rule, c.actor);

@@ -26,6 +26,7 @@ module Bridge.MonadBridge
   , compactSession
   , reportWrong
   , stopOrphan
+  , resumeAgent
   , phonePair
   , phoneForget
   , bridgeSettingsSave
@@ -145,6 +146,11 @@ reportWrong id = postJson ("../v1/agents/" <> id <> "/wrong") (fromObject O.empt
 -- | the main session to stop it instead (answers {queued}); any other row is refused (409).
 stopOrphan :: forall m. MonadBridge m => String -> m (Either ApiError Json)
 stopOrphan id = postJson ("../v1/agents/" <> id <> "/wrong") (fromObject (O.fromFoldable [ Tuple "stop" (fromBoolean true) ]))
+
+-- | POST /v1/agents/<id>/wrong {resume: true} (to-do #925): Resume on a paused agent row, the same guarded path as Stop
+-- | (his own tap only). The bridge asks the main session to resume it (answers {queued}); any other row is refused (409).
+resumeAgent :: forall m. MonadBridge m => String -> m (Either ApiError Json)
+resumeAgent id = postJson ("../v1/agents/" <> id <> "/wrong") (fromObject (O.fromFoldable [ Tuple "resume" (fromBoolean true) ]))
 
 -- | POST /v1/inbox/react {note, emoji} (#2002): his tapback on a note in the board's thread; "" takes it off. Roundhouse's
 -- | call; the bridge reads only these two fields and keeps it to the board's own conversation.

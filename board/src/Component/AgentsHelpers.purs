@@ -23,6 +23,8 @@ module Component.AgentsHelpers
   , wrongable
   , stoppable
   , stopAsked
+  , resumable
+  , clockAt
   , WorkView
   , kinds
   , kindOf
@@ -86,7 +88,7 @@ import Data.String (Pattern(..), Replacement(..), contains, joinWith, replaceAll
 import Data.String.CodeUnits (toCharArray)
 import Data.String.CodeUnits as SCU
 import Data.Tuple (Tuple(..))
-import Utils.Time (ago, clock, dayText, finishedText, fullText, span)
+import Utils.Time (ago, clock, dayText, fullText, span)
 
 -- | Now's three headed groups, in order (empty ones hidden).
 groups :: Array (Tuple String String)
@@ -439,8 +441,8 @@ line tz now a =
     [ Tuple "last-ago" (atText tz now <$> a.lastAt)
     , Tuple "last" ((\t -> span (now - t)) <$> a.lastAt)
     , Tuple "state" ((\t -> span (now - t)) <$> a.stateAt)
-    , Tuple "when" (let t = finishTime a in if t > 0.0 then Just (finishedText tz now t) else Nothing)
-    , Tuple "ship" (finishedText tz now <$> a.shipAt)
+    , Tuple "when" (let t = finishTime a in if t > 0.0 then Just (clockAt tz now t) else Nothing)
+    , Tuple "ship" (clockAt tz now <$> a.shipAt)
     , Tuple "stall" (clock tz <$> a.stallSince)
     , Tuple "tick" ((\t -> span (now - t)) <$> a.tickAt)
     ]
@@ -460,7 +462,12 @@ fill first vs out = case uncons vs of
 -- | A time he can check against the clock, then how long ago (2026-12-11: "I would rather see a timestamp there
 -- | … we could put both"): "4:04 PM · 1m ago", "Yesterday 9:10 PM · 7h 02m ago".
 atText :: Number -> Number -> Number -> String
-atText tz now t = (\d -> if d == "Today" then "" else d <> " ") (dayText tz now t) <> clock tz t <> " · " <> ago (now - t)
+atText tz now t = clockAt tz now t <> " · " <> ago (now - t)
+
+-- | The Work panel's one way to say a time (to-do #925: finished rows mixed "Today 09:22" with "9:19 AM"): "9:22 AM"
+-- | today, "Yesterday 9:22 PM", "Dec 3 9:22 PM".
+clockAt :: Number -> Number -> Number -> String
+clockAt tz now t = (\d -> if d == "Today" then "" else d <> " ") (dayText tz now t) <> clock tz t
 
 -- | The bridge's sentences that say a length of quiet ("Quiet for {last}") read as since when, with the clock first.
 clockFirst :: String -> String
@@ -506,6 +513,15 @@ stopAsked a = case a.request of
   Just r -> r.action == "stop" && not r.lapsed
   Nothing -> false
 
+-- | To-do #925: Resume on a paused agent row, when the bridge serves "resume" (the row says "Paused. Tap Resume."); not
+-- | while that request is still open (the row says "Resume requested" instead); a lapsed one may be asked again.
+resumable :: Agent -> Boolean
+resumable a = wrongable a && a.worker == "agent" && elem "resume" a.actions && not open
+  where
+  open = case a.request of
+    Just r -> r.action == "resume" && not r.lapsed
+    Nothing -> false
+
 wrongable :: Agent -> Boolean
 wrongable a = n >= 1 && n <= 64 && a.id /= "." && a.id /= ".." && not (any (not <<< ok) cs)
   where
@@ -523,8 +539,8 @@ times :: Number -> Number -> Agent -> Times
 times tz now a
   | a.startedAt <= 0.0 = { started: "", quiet: Nothing, ran: Nothing, title: "" }
   | otherwise =
-      { started: (\d -> if d == "Today" then "" else d <> " ") (dayText tz now a.startedAt) <> clock tz a.startedAt
-      , quiet: if done then Nothing else (\q -> "since " <> (\d -> if d == "Today" then "" else d <> " ") (dayText tz now q) <> clock tz q <> " · " <> span (now - q)) <$> a.quietSince
+      { started: clockAt tz now a.startedAt
+      , quiet: if done then Nothing else (\q -> "since " <> clockAt tz now q <> " · " <> span (now - q)) <$> a.quietSince
       , ran: if done && end > a.startedAt then Just (span (end - a.startedAt)) else Nothing
       , title: joinWith "\n" ([ "Started " <> fullText tz a.startedAt, "Last sign of life " <> fullText tz life ] <> (if done && end > a.startedAt then [ "Ended " <> fullText tz end ] else []))
       }

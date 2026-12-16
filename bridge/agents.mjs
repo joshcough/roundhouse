@@ -1873,7 +1873,7 @@ export function agentRequest(a, now = Date.now()) {
   return null;
 }
 // A pause/resume/stop request from the panel (the route has already checked who asked). Throws 400 (not pause/resume), 404
-// (no such agent) or 409 (pause needs a running agent, resume a paused one). Answers {agent, fresh}: fresh is false when
+// (no such agent) or 409 (pause needs a running agent, resume a paused one; to-do #925: another request still open). Answers {agent, fresh}: fresh is false when
 // the same request is already pending (and not yet lapsed, AGENT_PENDING_MS), so a second tap queues no second row.
 export function agentsRequest(box, rawId, action, now = Date.now()) {
   const act = String(action == null ? "" : action);
@@ -1884,6 +1884,7 @@ export function agentsRequest(box, rawId, action, now = Date.now()) {
   if (a.task) throw new AgentError(act === "stop" ? "a background job is stopped only when it is orphaned" : "a background job cannot be paused", 409);
   if (!requestFits(a, act)) throw new AgentError(`cannot ${act} an agent that is ${a.state}`, 409);
   if (a.pending === act && pendingLive(a, now)) return {agent: a, fresh: false};
+  if (a.pending && pendingLive(a, now)) throw new AgentError(`a ${a.pending} request is already waiting for Claude`, 409); // to-do #925: a second, different tap never silently replaces the first
   a.pending = act; a.pendingAt = now; delete a.lapsed; delete a.lapsedAt;
   a.rev = ++box.last;
   return {agent: a, fresh: true};
@@ -2060,7 +2061,7 @@ function agentShowOwn(a, now) {
   if (a.state === "running") return activityQuiet(a, now) ? show("working", "working", "orange", "Working \u00b7 quiet for {last}") : show("working", "working", "green", a.lastAt ? "Working \u00b7 active {last-ago}" : "Working");
   if (a.state === "waiting") return show("working", "waiting", "green", "Waiting on its own tests or background work" + (a.lastAt ? " \u00b7 active {last-ago}" : ""), hand);
   if (a.state === "queued") return show("idle", "queued", "grey", "Not started: waiting its turn");
-  if (a.state === "paused") return show("idle", "paused", "grey", "Paused. Tap Resume.");
+  if (a.state === "paused") return show("idle", "paused", "grey", pendingLive(a, now) ? "Paused" : "Paused. Tap Resume."); // to-do #925: once he tapped Resume or Stop the row's request line says so
   if (a.state === "done") {
     const ship = a.ship && a.ship.state;
     if (ship === "pending") return show("finished", "to-install", "orange", "Done, not on your iPad yet \u00b7 {when}", hand);

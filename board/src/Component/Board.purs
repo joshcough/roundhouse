@@ -18,7 +18,7 @@ import Bridge.Native as Native
 import Bridge.NativeHelpers (attachMessage, cardsMessage, decodeAttachEvent, decodeNativeEvent, decodeRoadEvent, dictationMessage)
 import Data.Argonaut.Core (Json, fromArray, fromBoolean, fromObject, fromString, toObject)
 import Foreign.Object as O
-import Bridge.MonadBridge (class MonadBridge, stopOrphan, watcherPost, addonPost, answerCard, decideCard, dismissTodo, passBackTodo, phoneForget, phonePair, bridgeSettingsSave, bridgeRestart, dropImageUrl, getImageUrl, getJson, reactNote, priorityTodo, reportWrong, stepTodo, sendMessage, sendReply, sendReplyTo, seenTodo, seenTodos, tickTodo, uploadShot)
+import Bridge.MonadBridge (class MonadBridge, stopOrphan, resumeAgent, watcherPost, addonPost, answerCard, decideCard, dismissTodo, passBackTodo, phoneForget, phonePair, bridgeSettingsSave, bridgeRestart, dropImageUrl, getImageUrl, getJson, reactNote, priorityTodo, reportWrong, stepTodo, sendMessage, sendReply, sendReplyTo, seenTodo, seenTodos, tickTodo, uploadShot)
 import Component.ShotHelpers (Shot, canSendWith, outgoing, ready, room, tooMany)
 import Utils.Pictures as Pictures
 import Web.File.File (File)
@@ -268,6 +268,7 @@ type State =
   , wrongAsk :: Maybe String -- docs/plans/2026-12-11-work-reconcile.md: the Work row whose "This is wrong" waits for File it / Cancel
   , stopAsk :: Maybe String -- to-do #832: the orphaned job whose Stop waits for Stop it / Cancel
   , wrongSending :: Array String
+  , resumeSending :: Array String -- to-do #925: paused rows whose Resume is on its way: no second send
   , wrongNote :: Maybe { id :: String, text :: String } -- the answer, shown on that row only
   , reacting :: Array Int
   , reactError :: Maybe { text :: String, at :: Number }
@@ -444,6 +445,7 @@ initialState i =
   , wrongAsk: Nothing
   , stopAsk: Nothing
   , wrongSending: []
+  , resumeSending: []
   , wrongNote: Nothing
   , reacting: []
   , reactError: Nothing
@@ -895,7 +897,7 @@ refsOf :: State -> RefCtx
 refsOf s = refCtx s.todosLoaded s.todos s.changesLoaded s.changes
 
 agentsProps :: State -> AgentsPanel.Props
-agentsProps s = { refs: refsOf s, agents: workRows s.showSystem s.agents.agents, work: s.work { reveal = s.work.reveal && not (null (hiddenRows s.work (workRows s.showSystem s.agents.agents))) }, tab: s.agentsTab, finished: finishedOf s, counts: s.finishedCounts, olderMore: s.olderMore, now: s.now, tz: s.tz, filter: if s.tab == Agents then s.filter else "", search: s.finishedSearch, cursor: s.cursor, flash: s.flash, loaded: s.agentsLoaded, open: s.openAgents, images: s.images, zoomed: s.zoomed, changes: s.changes, todos: s.todos, wrongAsk: s.wrongAsk, stopAsk: s.stopAsk, wrongSending: s.wrongSending, wrongNote: s.wrongNote, stories: storyTags s.plan.page }
+agentsProps s = { refs: refsOf s, agents: workRows s.showSystem s.agents.agents, work: s.work { reveal = s.work.reveal && not (null (hiddenRows s.work (workRows s.showSystem s.agents.agents))) }, tab: s.agentsTab, finished: finishedOf s, counts: s.finishedCounts, olderMore: s.olderMore, now: s.now, tz: s.tz, filter: if s.tab == Agents then s.filter else "", search: s.finishedSearch, cursor: s.cursor, flash: s.flash, loaded: s.agentsLoaded, open: s.openAgents, images: s.images, zoomed: s.zoomed, changes: s.changes, todos: s.todos, wrongAsk: s.wrongAsk, stopAsk: s.stopAsk, wrongSending: s.wrongSending, resumeSending: s.resumeSending, wrongNote: s.wrongNote, stories: storyTags s.plan.page }
 
 -- | The Finished tab's number: the bridge's count (without system jobs unless they are shown), else an older bridge's total.
 finishedOf :: State -> Maybe Int
@@ -1536,6 +1538,19 @@ handleAction = case _ of
           H.modify_ _ { wrongNote = Just { id, text: "Not stopped: " <> errorText e } }
           when (e == StaleKey) staleKey
       H.modify_ \st -> st { wrongSending = filter (_ /= id) st.wrongSending }
+  ResumeSend id -> do -- once: the row reads "Resuming..." before the POST leaves
+    s <- H.get
+    when (not (elem id s.resumeSending)) do
+      H.modify_ \st -> st { resumeSending = st.resumeSending <> [ id ], stopAsk = Nothing, wrongNote = Nothing }
+      r <- resumeAgent id
+      case r of
+        Right _ -> do
+          H.modify_ _ { wrongNote = Just { id, text: "Asked Claude to resume it." } }
+          round [ PollAgents ]
+        Left e -> do
+          H.modify_ _ { wrongNote = Just { id, text: "Not resumed: " <> errorText e } }
+          when (e == StaleKey) staleKey
+      H.modify_ \st -> st { resumeSending = filter (_ /= id) st.resumeSending }
   WrongAsk id -> H.modify_ \st -> if elem id st.wrongSending then st else st { wrongAsk = Just id, stopAsk = Nothing, wrongNote = Nothing }
   WrongCancel -> H.modify_ _ { wrongAsk = Nothing }
   WrongSend id -> do -- once: the question closes and the row is marked before the POST leaves

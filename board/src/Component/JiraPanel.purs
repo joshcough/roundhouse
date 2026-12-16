@@ -1,7 +1,9 @@
--- | The Jira lane (docs/plans/2026-12-10-jira.md): a chip row (All, then each list), then each list picked: its name,
--- | its count ("2 of 57", "50+"), "not updated: <reason>" when its last fetch failed, and its rows (key as a link,
--- | summary, status pill tinted by Jira's category, assignee or "Unassigned", type). A "group": "status" list is drawn
--- | in status groups (To Do, In Progress, Done order). The lane's filter box filters rows by key, summary, assignee and
+-- | The Jira lane (docs/plans/2026-12-10-jira.md; story #177 AC4: the Plan lane's list, groups and page). A chip row
+-- | (All, then each list), one line per list picked (its name, its count "2 of 57" / "50+", "not updated: <reason>"),
+-- | then the issues grouped as Up next, In progress and Done (Jira's status categories; Done folded), each row drawn
+-- | like a story's (Component.PlanList): the summary, the key, the status as the state word, the type and assignee. A
+-- | tap opens the issue's page: Status, Assignee, Type, In lists, Open in Jira. With Jira not connected it shows made-up
+-- | issues under a note that says so and how to connect it. The lane's filter box filters by key, summary, assignee and
 -- | status. Every word is a text node.
 module Component.JiraPanel
   ( Props
@@ -10,73 +12,121 @@ module Component.JiraPanel
 
 import Prelude
 
-import Bridge.Types.Jira (JiraRow)
 import CSS.Class (cls, clsIf)
 import Component.Action (Action(..))
-import Component.JiraHelpers (JiraState, countText, filterRows, listChips, pickedLists, safeLink, statusGroups)
+import Component.JiraHelpers (Issue, JiraState, countText, filterRows, issueTone, issues, jiraGroups, listChips, pickedLists, safeLink, sampleLists)
+import Component.PlanList as PL
 import Component.View (button, empty, testId)
-import Data.Array (concatMap, length, mapWithIndex, null)
-import Data.Maybe (Maybe(..), fromMaybe)
+import Data.Array (find, mapWithIndex, null)
+import Data.Maybe (Maybe(..), fromMaybe, maybe)
+import Data.String (joinWith, toLower)
 import Halogen.HTML as HH
+import Halogen.HTML.Events as HE
 import Halogen.HTML.Properties as HP
 import Utils.Time (secondsAgo)
 
-type Props = { jira :: JiraState, pick :: Maybe String, filter :: String, now :: Number }
+-- | open: the issue whose page is shown (its key); doneOpen: the Done group unfolded.
+type Props = { jira :: JiraState, pick :: Maybe String, filter :: String, now :: Number, open :: Maybe String, doneOpen :: Boolean }
 
 render :: forall w. Props -> HH.HTML w Action
 render p =
-  HH.div [ cls [ "panel-body", "jira" ], testId "ai.jira.panel" ]
-    ( [ HH.div [ cls [ "checked", "dim" ], testId "ai.jira.checked" ]
-          [ HH.text (fromMaybe "" p.jira.host <> case p.jira.checkedAt of
-              Just t -> (if p.jira.host == Nothing then "" else " · ") <> "checked " <> secondsAgo (p.now - t)
-              Nothing -> "")
-          ]
-      , HH.div [ cls [ "subtabs", "jira-chips" ], testId "ai.jira.lists" ] (mapWithIndex chip (listChips p.jira.lists))
-      ]
-        <> (if null shown then [ empty "ai.jira.empty" (if p.jira.loaded then "No tickets." else "Loading…") ] else mapWithIndex list shown)
-    )
+  HH.div [ cls [ "panel-body", "jira", "plan" ], testId "ai.jira.panel" ] case p.open >>= \k -> find (\i -> i.row.key == k) all of
+    Just i -> page i
+    Nothing -> list
   where
-  shown = pickedLists p.pick p.jira.lists
+  sample = p.jira.loaded && not p.jira.configured
+  lists = if sample then sampleLists else p.jira.lists
+  shown = pickedLists p.pick lists
+  all = issues lists
+  picked = issues (map (\l -> l { rows = filterRows p.filter l.rows }) shown)
+  g = jiraGroups picked
+
+  list =
+    (if sample then [ sampleNote ] else [ checked ])
+      <> (if sample then [] else [ HH.div [ cls [ "subtabs", "plan-chips", "jira-chips" ], testId "ai.jira.lists" ] (mapWithIndex chip (listChips lists)) ])
+      <> (if sample then [] else mapWithIndex listLine shown)
+      <>
+        if not p.jira.loaded then [ empty "ai.jira.empty" "Loading…" ]
+        else if null picked then [ empty "ai.jira.empty" "No tickets." ]
+        else
+          [ PL.group "ai.jira" { key: "upNext", title: "Up next", rows: map item g.upNext, note: if null g.upNext then Just "Nothing waiting to start." else Nothing } []
+          , PL.group "ai.jira" { key: "inProgress", title: "In progress", rows: map item g.inProgress, note: if null g.inProgress then Just "Nothing in progress." else Nothing } []
+          ]
+            <> (if null g.done then [] else [ PL.fold "ai.jira" { title: "Done", open: p.doneOpen, toggle: JiraDone, rows: map item g.done } ])
+  sampleNote =
+    HH.div [ cls [ "plan-note", "jira-sample" ], testId "ai.jira.sample" ]
+      [ HH.span_ [ HH.text "Jira is not connected: these are made-up issues to show the tab. Connect Jira in the Issues and plans watcher." ]
+      , HH.button [ cls [ "chip", "plan-settings" ], HP.type_ HP.ButtonButton, HE.onClick \_ -> JiraSettings, testId "ai.jira.settings" ] [ HH.text "Watcher settings" ]
+      ]
+  checked =
+    HH.p [ cls [ "plan-count", "dim" ], testId "ai.jira.checked" ]
+      [ HH.text (fromMaybe "" p.jira.host <> case p.jira.checkedAt of
+          Just t -> (if p.jira.host == Nothing then "" else " · ") <> "checked " <> secondsAgo (p.now - t)
+          Nothing -> "")
+      ]
   chip i x = button [ "subtab", clsIf (x == p.pick) "on" ] ("ai.jira.list." <> show i) (JiraPick x) (fromMaybe "All" x)
-  list i l =
+  listLine i l =
+    HH.p [ cls [ "jira-listline", "dim" ], testId ("ai.jira." <> show i) ]
+      ( [ HH.span [ cls [ "jira-title" ] ] [ HH.text l.name ]
+        , HH.span [ cls [ "jira-count" ], testId ("ai.jira." <> show i <> ".count") ] [ HH.text (": " <> countText l) ]
+        ]
+          <> case l.error of
+            Just e -> [ HH.span [ cls [ "jira-error" ], testId ("ai.jira." <> show i <> ".error") ] [ HH.text (" · not updated: " <> e) ] ]
+            Nothing -> []
+      )
+
+  item :: Issue -> PL.Item
+  item i =
     let
-      rows = filterRows p.filter l.rows
-      tid = "ai.jira." <> show i
+      r = i.row
     in
-      HH.section [ cls [ "jira-list" ], testId tid ]
-        ( [ HH.h3 [ cls [ "jira-name" ] ]
-              [ HH.span [ cls [ "jira-title" ] ] [ HH.text l.name ]
-              , HH.span [ cls [ "dim", "jira-count" ], testId (tid <> ".count") ] [ HH.text (countText l) ]
-              ]
-          ]
-            <> errorLine tid l
-            <> [ HH.div [ cls [ "rows" ] ]
-                   ( if null rows then [ empty (tid <> ".empty") "No tickets." ]
-                     else if l.group then concatMap (\g -> [ HH.h4 [ cls [ "group", "jira-group", "cat-" <> catCls g.cat ], testId (tid <> ".group") ] [ HH.text (g.status <> " " <> show (length g.rows)) ] ] <> map (row tid) g.rows) (statusGroups rows)
-                     else map (row tid) rows
-                   )
-               ]
-        )
-  errorLine tid l = case l.error of
-    Just e -> [ HH.div [ cls [ "jira-error" ], testId (tid <> ".error") ] [ HH.text ("not updated: " <> e) ] ]
-    Nothing -> []
-  row :: String -> JiraRow -> HH.HTML w Action
-  row tid r =
-    HH.div [ cls [ "row", "jira-row" ], testId (tid <> ".row." <> r.key) ]
-      [ HH.div [ cls [ "row-head" ] ]
-          [ case safeLink r.url of
-              Just u -> HH.a [ cls [ "mono", "jira-key" ], HP.href u, HP.target "_blank", HP.rel "noopener noreferrer" ] [ HH.text r.key ]
-              Nothing -> HH.span [ cls [ "mono", "jira-key" ] ] [ HH.text r.key ]
-          , HH.span [ cls [ "title" ] ] [ HH.text r.summary ]
-          ]
-      , HH.div [ cls [ "facts" ] ]
-          ( [ HH.span [ cls [ "jira-status", "cat-" <> catCls r.cat ] ] [ HH.text r.status ]
-            , HH.span [ cls (if r.assignee == Nothing then [ "dim", "jira-unassigned" ] else [ "jira-assignee" ]) ] [ HH.text (fromMaybe "Unassigned" r.assignee) ]
+      { key: r.key
+      , tid: "ai.jira.row." <> r.key
+      , rank: Nothing
+      , rankWord: Nothing
+      , title: r.summary
+      , tag: r.key
+      , tagTitle: r.key
+      , tagMono: true
+      , state: { word: if r.status == "" then "No status" else r.status, tone: issueTone r.cat }
+      , stateCls: "state-" <> (if r.cat == "done" then "done" else "open")
+      , progress: Nothing
+      , noProgress: Nothing
+      , lines: [ { cls: [ "dim" ], tid: "ai.jira.who." <> r.key, text: joinWith " · " ((maybe [] pure r.kind) <> [ fromMaybe "Unassigned" r.assignee ]) } ]
+      , work: []
+      , open: JiraOpen (Just r.key)
+      , label: joinWith ". " ([ r.key <> ": " <> r.summary, if r.status == "" then "No status" else r.status ] <> maybe [] pure r.kind <> [ fromMaybe "Unassigned" r.assignee ])
+      }
+
+  page :: Issue -> Array (HH.HTML w Action)
+  page i =
+    let
+      r = i.row
+    in
+      [ HH.div [ cls [ "plan-story" ], HP.id "jira-issue", testId "ai.jira.issue" ]
+          ( [ HH.button [ cls [ "chip", "plan-back" ], HP.id "jira-back", HP.type_ HP.ButtonButton, HE.onClick \_ -> JiraOpen Nothing, testId "ai.jira.back", HP.attr (HH.AttrName "aria-label") "Back to Jira" ] [ HH.text "‹ Jira" ]
+            , HH.h3 [ cls [ "plan-story-title" ], testId "ai.jira.issue.title" ] [ HH.text r.summary ]
+            , HH.div [ cls [ "facts", "plan-facts" ] ]
+                [ HH.span [ cls [ "src-tag", "plan-repo", "mono" ] ] [ HH.text r.key ]
+                , PL.stateChip { word: if r.status == "" then "No status" else r.status, tone: issueTone r.cat }
+                ]
             ]
-              <> case r.kind of
-                Just k -> [ HH.span [ cls [ "jira-type" ] ] [ HH.text k ] ]
-                Nothing -> []
+              <> (if sample then [ HH.p [ cls [ "plan-warn" ], testId "ai.jira.issue.sample" ] [ HH.text "Sample issue: made up to show the page. Connect Jira to see yours." ] ] else [])
+              <> part "Status" (r.status <> (if toLower r.status == toLower (catWords r.cat) then "" else " (" <> catWords r.cat <> ")"))
+              <> part "Assignee" (fromMaybe "Unassigned" r.assignee)
+              <> part "Type" (fromMaybe "Not given" r.kind)
+              <> part "In lists" (joinWith ", " i.lists)
+              <> [ HH.div [ cls [ "plan-actions" ] ]
+                     ( case safeLink r.url of
+                         Just u -> [ HH.a [ cls [ "chip", "plan-gh" ], HP.href u, HP.target "_blank", HP.rel "noopener noreferrer", testId "ai.jira.open" ] [ HH.text "Open in Jira ↗" ] ]
+                         Nothing -> []
+                     )
+                 ]
           )
       ]
-  catCls c = if c == "" then "none" else c
-
+  part title t = [ HH.h4 [ cls [ "plan-part" ] ] [ HH.text title ], HH.p [ cls [ "plan-text" ] ] [ HH.text t ] ]
+  catWords = case _ of
+    "new" -> "not started"
+    "indeterminate" -> "in progress"
+    "done" -> "done"
+    _ -> "group unknown"

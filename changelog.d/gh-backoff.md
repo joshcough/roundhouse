@@ -1,0 +1,1 @@
+- GitHub's rate limit is a wait now, not a failure: when GitHub limits us, every GitHub watcher, the Stories CLI and the live merger stop calling until the limit ends (its reset time, or 5 to 60 minutes for a burst limit), and the watcher's line says "GitHub is limiting us until HH:MM" once instead of failing every pass. See docs/github-budget.md.

@@ -1,7 +1,8 @@
 #!/usr/bin/env node
 // tests/helpers/fake-gh-stories.mjs: a fake `gh` for tools/stories.mjs (tests/stories.test.mjs). It answers the few
 // `gh api` calls the CLI makes from one JSON file, and writes every change back to it:
-//   node fake-gh-stories.mjs <state.json> api graphql -f query=<StoriesList|StoryOne|StoryRepo|StoryPin> -f owner=.. ...
+//   node fake-gh-stories.mjs <state.json> api graphql -f query=<StoriesList|StoriesListBatch|StoriesFeedBatch|StoryOne|StoryRepo|StoryPin> -f owner=.. ...
+//   (a Batch query names its repos o0/n0/l0, o1/n1/l1, ...; state.batches counts them)
 //   node fake-gh-stories.mjs <state.json> api -X <GET|POST|PATCH|DELETE> repos/<owner>/<repo>/... [--input -]
 // state: {repos: {"o/r": {private, labels: [name]}}, issues: [{repo, number, id, title, body, state, stateReason, labels,
 //   assoc, createdAt, closedAt, blockedBy: ["o/r#1"], prs: [...], comments: [{body, createdAt, authorAssociation}]}],
@@ -81,6 +82,19 @@ function main(argv) {
     const vars = {};
     for (let i = 2; i < args.length; i += 2) { const eq = args[i + 1].indexOf("="); vars[args[i + 1].slice(0, eq)] = args[i + 1].slice(eq + 1); }
     const name = (/^(?:query|mutation) (\w+)/.exec(vars.query) || [])[1];
+    if (name === "StoriesListBatch" || name === "StoriesFeedBatch") { // every repo's first page in one query (aliases r0, r1, ...)
+      state.batches = (state.batches || 0) + 1;
+      const data = {}, errors = [];
+      for (let i = 0; vars["o" + i] != null; i++) {
+        const r = repoOf(vars["o" + i] + "/" + vars["n" + i]);
+        if (!r) { data["r" + i] = null; errors.push({type: "NOT_FOUND", path: ["r" + i], message: `Could not resolve to a Repository with the name '${vars["o" + i]}/${vars["n" + i]}'.`}); continue; }
+        const all = state.issues.filter(x => x.repo === r && x.labels.includes(vars["l" + i])).sort((a, b) => a.createdAt.localeCompare(b.createdAt) || a.number - b.number);
+        const size = state.pageSize || 100, page = all.slice(0, size);
+        data["r" + i] = {nameWithOwner: r, isPrivate: !!state.repos[r].private, issues: {pageInfo: {hasNextPage: size < all.length, endCursor: String(size)}, nodes: page.map(x => node(x, name === "StoriesFeedBatch" ? "feed" : false))}};
+      }
+      if (errors.length) { process.stderr.write("gh: " + errors[0].message + "\n"); out({data, errors}, 1); }
+      out({data});
+    }
     if (name === "StoryPin") { if (state.pinFails) refuse(403, "Resource not accessible"); state.log.push("PIN " + vars.id); out({data: {pinIssue: {issue: {number: 1}}}}); }
     const repo = repoOf(vars.owner + "/" + vars.name);
     if (!repo) refuse(404, `Could not resolve to a Repository with the name '${vars.owner}/${vars.name}'.`);

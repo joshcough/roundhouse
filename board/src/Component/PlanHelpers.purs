@@ -11,6 +11,10 @@ module Component.PlanHelpers
   , noPlanFilter
   , Groups
   , groups
+  , inProgress
+  , Work
+  , liveWork
+  , branchUrl
   , liveCriteria
   , progress
   , progressText
@@ -34,11 +38,12 @@ module Component.PlanHelpers
 import Prelude
 
 import Bridge.Types.Story (Criterion, OnIt, StoriesPage, Story)
+import Control.Alt ((<|>))
 import Data.Array (any, filter, find, foldl, head, length, nub, null)
 import Data.Map (Map)
 import Data.Map as M
 import Data.Maybe (Maybe(..), fromMaybe, isJust, isNothing)
-import Data.String (Pattern(..), contains, joinWith, lastIndexOf, split, toLower)
+import Data.String (Pattern(..), contains, indexOf, joinWith, lastIndexOf, split, toLower)
 import Data.String.CodeUnits as SCU
 
 -- | What the board keeps of GET /v1/stories. missing: the bridge has no such route (an older one); page: the last full
@@ -110,21 +115,25 @@ passes f s =
     Just x -> g x
     Nothing -> d
 
--- | The lane's groups, each in the served order. closedOpen: closed as completed with a live criterion not ticked
--- | (called out, not folded into Done lately). Ready only leaves the closed groups out.
-type Groups = { planned :: Array Story, unranked :: Array Story, closedOpen :: Array Story, done :: Array Story }
+-- | The lane's groups (story #177 AC2), each in rank order: Up next (open, nobody working it), In progress (an agent on
+-- | it or an open pull request), Done (closed: done and dropped, closed lately first, as served). The served order is
+-- | ranked first, then not ranked oldest first, so each group keeps it. Ready only draws Up next alone (ready ones).
+type Groups = { upNext :: Array Story, inProgress :: Array Story, done :: Array Story }
 
 groups :: PlanFilter -> Array Story -> Groups
 groups f all' =
   let
     xs = filter (passes f) all'
-    shut = if f.ready then [] else filter (not <<< _.open) xs
+    open = filter _.open xs
   in
-    { planned: filter (\s -> s.open && isJust s.rank) xs
-    , unranked: filter (\s -> s.open && isNothing s.rank) xs
-    , closedOpen: filter closedWithOpen shut
-    , done: filter (not <<< closedWithOpen) shut
+    { upNext: filter (not <<< inProgress) open
+    , inProgress: if f.ready then [] else filter inProgress open
+    , done: if f.ready then [] else filter (not <<< _.open) xs
     }
+
+-- | Someone is working it: an agent on it (any live state, paused too) or an open pull request. A to-do alone is not.
+inProgress :: Story -> Boolean
+inProgress s = s.open && (any (\o -> o.kind == "agent") s.on || any (\p -> p.state == "open") s.prs)
 
 -- | The criteria that count: not dropped.
 liveCriteria :: Story -> Array Criterion
@@ -193,15 +202,9 @@ storyTags = case _ of
   where
   add m s = foldl (\acc o -> let k = o.kind <> ":" <> o.id in if M.member k acc then acc else M.insert k { ref: s.ref, title: s.title } acc) m s.on
 
--- | The lane's one line of counts: "12 planned · 3 not ranked · 4 done lately".
+-- | The lane's one line of counts: "5 up next · 2 in progress · 3 done".
 planCount :: Groups -> String
-planCount g =
-  joinWith " · "
-    ( [ show (length g.planned) <> " planned" ]
-        <> (if null g.unranked then [] else [ show (length g.unranked) <> " not ranked" ])
-        <> (if null g.closedOpen then [] else [ show (length g.closedOpen) <> " closed with open criteria" ])
-        <> (if null g.done then [] else [ show (length g.done) <> " done lately" ])
-    )
+planCount g = joinWith " · " [ show (length g.upNext) <> " up next", show (length g.inProgress) <> " in progress", show (length g.done) <> " done" ]
 
 -- | A story's format flags in words.
 flagWords :: Story -> Array String
@@ -235,3 +238,46 @@ repoShape r = case split (Pattern "/") r of
   where
   part x = x /= "" && SCU.length x <= 100 && SCU.take 1 x /= "." && SCU.take 1 x /= "-" && foldl (\acc c -> acc && word c) true (SCU.toCharArray x)
   word c = (c >= 'a' && c <= 'z') || (c >= 'A' && c <= 'Z') || (c >= '0' && c <= '9') || c == '_' || c == '.' || c == '-'
+
+-- | Story #177 AC1: where one agent's work on a story is. branch: "repo · branch" words and its forge link when the
+-- | forge repo is known; pr: the agent's change (joined from the board's changes list), else the story's open pull
+-- | request on that branch, else the story's open one: words and a link.
+type Work =
+  { agent :: OnIt
+  , branch :: Maybe { name :: String, repo :: Maybe String, url :: Maybe String }
+  , worktree :: Maybe String
+  , pr :: Maybe { text :: String, url :: Maybe String, change :: Maybe String }
+  }
+
+-- | changes: the board's Changes rows as {id, ref, title, url}.
+liveWork :: Array { id :: String, ref :: String, title :: String, url :: Maybe String } -> Story -> Array Work
+liveWork changes s = map one (filter (\o -> o.kind == "agent") s.on)
+  where
+  one o =
+    let
+      change = o.change >>= \id -> find (\c -> c.id == id) changes
+      storyPr = case o.branch >>= \b -> find (\p -> p.branch == b && p.state /= "closed") s.prs of
+        Just p -> Just p
+        Nothing -> find (\p -> p.state == "open" && not p.part) s.prs <|> find (\p -> p.state == "open") s.prs
+      branchPr = o.branch >>= \b -> find (\p -> p.branch == b) s.prs
+      forge = (change >>= _.url) <|> (_.url <$> branchPr)
+    in
+      { agent: o
+      , branch: o.branch <#> \b -> { name: b, repo: o.repo, url: forge >>= \u -> branchUrl u b }
+      , worktree: o.worktree
+      , pr: case change of
+          Just c -> Just { text: c.ref <> " " <> c.title, url: c.url >>= https, change: Just c.id }
+          Nothing -> storyPr <#> \p -> { text: "Pull request #" <> show p.number <> (if p.state == "merged" then " · merged" else ""), url: https p.url, change: Nothing }
+      }
+  https u = if SCU.take 8 u == "https://" then Just u else Nothing
+
+-- | A branch's page from a pull or merge request's https url: GitHub ".../pull/12" → ".../tree/<branch>", GitLab
+-- | ".../-/merge_requests/12" → ".../-/tree/<branch>". Any other url: Nothing (never guessed).
+branchUrl :: String -> String -> Maybe String
+branchUrl u b
+  | SCU.take 8 u /= "https://" = Nothing
+  | otherwise = case indexOf (Pattern "/-/merge_requests/") u of
+      Just i -> Just (SCU.take i u <> "/-/tree/" <> b)
+      Nothing -> case lastIndexOf (Pattern "/pull/") u of
+        Just i -> Just (SCU.take i u <> "/tree/" <> b)
+        Nothing -> Nothing

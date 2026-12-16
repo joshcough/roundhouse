@@ -189,7 +189,7 @@ The board only comes in a dark theme.
 
 Watchers run on the Mac, inside the bridge, on a schedule, with no AI. Each turns something that happens elsewhere
 into To do rows. You turn them on or off in the board: **Settings, Watchers** (the gear at the top right). CI failures,
-Issues and plans and Changes are off until you turn them on (Changes turns itself on once if an older Changes poll ran); Disk space and Worktree cleanup are on from the start; Actions minutes and Relay usage
+Issues and plans and Changes are off until you turn them on (Changes turns itself on once if an older Changes poll ran); Disk space, Worktree cleanup and Work check are on from the start; Actions minutes and Relay usage
 turn on by themselves once what they watch is set up (GitHub owners ticked under CI failures; the phone relay on).
 
 - **CI failures (GitHub Actions).** Tick the GitHub owners whose repos to watch. A red workflow on any branch becomes
@@ -252,8 +252,13 @@ turn on by themselves once what they watch is set up (GitHub owners ticked under
   list in `<state>/watch-worktrees-state.json`, and `node tools/watch-worktrees.mjs --once --dry-run [--root <dir>]`
   prints it. One For You row only when a merged worktree has been kept for over 7 days (a dirty one, say), listing
   them; it ticks itself when none is left. **Dry run** (Settings) decides and reports and removes nothing.
+- **Work check** (story #170). Every 10 minutes, each row in Work's Now tab: a process that is gone (seen on two
+  passes), a wait loop (`until grep -q ... <file>`) on a job that already ended or a file nothing writes any more, an
+  agent that has not moved since the last check. A stuck row then says why ("Stuck: waits on a job that already
+  ended"), and the main session gets one `WORK CHECK` line per row per reason; it files no To do rows and sends nothing
+  while every row is fine. `node tools/watch-work.mjs --once` prints what a pass finds.
 
-These four file their rows through the bridge: a pass prints one `WATCHER-RESULT {"rows": [...], "note": "..."}` line,
+Actions minutes, Relay usage, Disk space and Worktree cleanup file their rows through the bridge: a pass prints one `WATCHER-RESULT {"rows": [...], "note": "..."}` line,
 and the bridge adds a new row, updates the one it filed, and ticks a row the pass no longer names (a row you ticked
 stays ticked while it is still true). Turning one off ticks what it filed. The note (how much is free, "not available
 for ...") shows under the watcher in Settings and on its Watchers line.

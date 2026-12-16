@@ -1,0 +1,1 @@
+- Fewer GitHub calls: the Stories watcher and the Stories CLI read every repo's stories in one query and no longer ask each blocker's labels (a pass costs 21 GraphQL points instead of 161; a CLI read 28 instead of 308), and the CI watcher asks each repo's runs with the last answer's ETag, so an unchanged repo costs nothing. The measured budget is in docs/github-budget.md.

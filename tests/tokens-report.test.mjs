@@ -152,7 +152,9 @@ test("AC5: only this profile's own projects folder; never ~/.claude by guess; no
 
 test("AC5 bridge: the report comes from the bridge's own CLAUDE_CONFIG_DIR; with none it reads nothing until its own hook names the folder, and only a program on this Mac may", async t => {
   const dir = tempDir(t, "rh-tokens-br-"), cfg = path.join(dir, "cfg");
-  writeTokenFixture(cfg, {days: [new Date(Date.now() - 86400000), new Date()].map(d => `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}-${String(d.getDate()).padStart(2, "0")}`)});
+  // two whole past local days (fixture calls sit at 09:00-13:00 local; a call later than now is left out on purpose, so "today" would fail before ~11:00)
+  const nowD = new Date();
+  writeTokenFixture(cfg, {days: [new Date(nowD.getFullYear(), nowD.getMonth(), nowD.getDate() - 2), new Date(nowD.getFullYear(), nowD.getMonth(), nowD.getDate() - 1)].map(d => `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}-${String(d.getDate()).padStart(2, "0")}`)});
   // the bridge's own chat helper ran under CHAT_HELPER (its sessions.json): booked to workers.chat, not the main session
   const before = st => { fs.mkdirSync(st, {recursive: true}); fs.writeFileSync(path.join(st, "sessions.json"), JSON.stringify({chat: {id: CHAT_HELPER, turns: 3}})); };
   const b = await addonsBridge(t, {env: {CLAUDE_CONFIG_DIR: cfg}, before});

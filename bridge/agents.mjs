@@ -124,7 +124,7 @@ export const AGENT_ACTIONS = ["pause", "resume", "stop"]; // stop (story #151): 
 export const AGENT_EVENTS = ["start", "msg", "status", "done", "upsert", "update", "link", "link-change", "progress", "image", "steps", "step"];
 export const AGENT_IMAGES_MAX = 12;        // pictures kept per row (the newest)
 export const AGENT_PROGRESS_MAX = 10_000_000; // done and total: whole numbers up to this
-export const AGENT_AUTO_EVENTS = ["spawn", "start", "launched", "failed", "activity", "message", "handback", "bg", "stop", "session-end", "task", "tasks", "prompt", "refused"];
+export const AGENT_AUTO_EVENTS = ["spawn", "start", "launched", "failed", "activity", "message", "handback", "bg", "stop", "session-end", "task", "tasks", "prompt", "refused", "call-end"];
 // ---- a worker waiting on the terminal's permission prompt (no card could be posted: not the registered AI, or no
 // decision path). The hook sends {event: "prompt", agentId, what, key} (tools/bridge-hook.mjs promptFlag); the row keeps
 // `prompt: {what, key, at, why?, noted?}`, shows under Needs a look (kind "prompt", orange) until the agent's own next event
@@ -752,6 +752,7 @@ const callLife = c => c.kind === "steps" ? AGENT_CALL_STEPS_MS : AGENT_HOOK_TICK
 const sameCall = (c, x) => c.kind === x.kind && (c.kind === "steps" || (c.n === x.n && !!c.undo === !!x.undo));
 function callNote(box, c, now) {
   if (!ID_RE.test(c.agentId) || !ID_RE.test(c.session)) return false;
+  if (c.callId != null && !ID_RE.test(String(c.callId))) { const {callId, ...rest} = c; c = rest; }
   box.calls = (box.calls || []).filter(x => now - x.at < callLife(x) && now >= x.at && !(x.agentId === c.agentId && sameCall(x, c)));
   box.calls.push({...c, at: now});
   box.calls = box.calls.slice(-AGENT_CALLS_MAX);
@@ -765,6 +766,18 @@ function callsFor(box, body, now) {
   return (box.calls || []).filter(c => c.session === session && sameCall(c, want) && now - c.at < callLife(c) && now >= c.at);
 }
 const callUse = (box, c) => { box.calls = (box.calls || []).filter(x => x !== c); };
+// A noted call lives only while its Bash runs (to-do #1104). Before, a note stayed AGENT_HOOK_TICK_MS (11 min) after its
+// command had ended (the CLI's own request never came: a chain cut short by a failing `&&`), and a worker's own
+// subagent's --self in that time was matched to it: the answer named the other worker's row as ticked. Now a note
+// ends with its call: the hook's PostToolUse for that Bash (call-end), the same agent's next tool call (a Bash that
+// failed sends no PostToolUse here), and its SubagentStop. One moved to the background (bg) keeps its 11 minutes.
+// Answers whether any note went.
+// A note with no callId (an older hook) keeps its 11 minutes on a new call; a stop ends it too.
+function callsEnd(box, agentId, keep, all = false) {
+  const was = (box.calls || []).length;
+  box.calls = (box.calls || []).filter(x => x.agentId !== agentId || x.bg || (all ? false : !x.callId || x.callId === keep));
+  return box.calls.length !== was;
+}
 // A path that no row has (--agent-step . 2 from a folder outside every worktree): the one agent whose hook noted this call.
 function callRow(box, body, now) {
   const cs = callsFor(box, body, now);
@@ -809,17 +822,32 @@ export function agentsSelf(box, body, now = Date.now()) {
   if (!cs.length) throw new AgentError("--self cannot tell which agent is calling: the hook noted no such call by a worker of this session, so nothing was changed (never a guess). Only a worker's own Bash can use --self, with the words written out in the command itself (node <path>/bridge.mjs " + (event === "step" ? "--agent-step --self " + String(body.n).slice(0, 4) : "--agent-steps --self ...") + "; anywhere in the command, but the number not from a variable, a loop or a script). Run it once more; if it is refused again, skip it and say so in your report (or pass the row id: " + again + ")", 409);
   if (cs.length === 1) {
     callUse(box, cs[0]);
+    if (cs[0].norow) throw new AgentError("--self: agent " + String(cs[0].agentId).slice(0, 64) + " (the one that ran this) has no row of its own, so nothing was changed; it never ticks another agent's row (to-do #1104). Pass the row id: " + again, 404);
     return own(cs[0].agentId);
   }
   if (event !== "step") throw new AgentError("--self cannot tell which agent is calling: " + cs.length + " workers of this session made this same call at the same moment, so nothing was changed (never a guess). Run it again in a few seconds", 409);
-  const rows = cs.map(c => ownRow(box, c.agentId));
+  // Several agents' calls are running at once (a worker's long test with a tick chained, and a subagent's own tick).
+  // Each one's hook has already ticked its own row by its agent id (actPlaceStep). This request could be any of them,
+  // so it changes nothing, uses up no note (each ends with its own command) and never names another agent's row as
+  // the caller's (to-do #1104: a reviewer was told step 1 "is ticked on" another worker's row).
+  const rows = cs.map(c => c.norow ? null : ownRow(box, c.agentId));
   const asAsked = a => !!(a && a.steps && n >= 1 && n <= a.steps.length && !!a.steps[n - 1].at === !undo);
-  callUse(box, cs.slice().sort((p, q) => p.at - q.at)[0]); // one of them was this request
-  const word = undo ? "unticked" : "ticked", name = a => clip(a.label || a.id, 40);
-  if (rows.every(asAsked)) return {note: "step " + n + " is " + word + " on your row (" + cs.length + " workers made this call at the same moment; the hook already did each one's own)"};
-  const did = rows.filter(asAsked).map(name);
-  const not = rows.map((a, k) => asAsked(a) ? "" : !a ? "agent " + cs[k].agentId + " (it has no row)" : name(a) + (a.steps && a.steps.length ? " (it has " + a.steps.length + " steps)" : " (it has no steps)")).filter(Boolean);
-  return {note: cs.length + " workers of this session made this call at the same moment, and each one's hook did its own row: step " + n + " is " + word + (did.length ? " on " + did.join(", ") : " on none") + "; not on " + not.join(", ") + ". If yours is one it was not done on, give the row its steps (--agent-steps --self \"<step>\"...) or pass the row id: " + again};
+  const word = undo ? "unticked" : "ticked";
+  if (rows.every(asAsked)) return {note: "step " + n + " is " + word + " on your row (" + cs.length + " agents of this session ran this same tick at once; each one's hook did its own row)"};
+  throw new AgentError("--self cannot tell which agent is calling: " + cs.length + " agents of this session are running this same tick at once and not all of their rows have a step " + n + ", so nothing was changed (never a guess). Your own hook already " + word + " your row if it has that step. Check with --agent-list; if your row has no steps, give them with --agent-steps --self \"<step>\"..., or pass the row id: " + again, 409);
+}
+// The Bash call a tick came from (to-do #1104): its tool use id, and whether it runs in the background.
+const callOf = ev => ID_RE.test(String(ev.callId || "")) ? {callId: String(ev.callId), ...(ev.callBg === true ? {bg: true} : {})} : {};
+// An agent with no row of its own (to-do #1104: a worker's subagent whose row was never made) that runs a --self tick:
+// its call is noted all the same, marked norow, so the CLI's request is refused instead of matched to another agent's.
+function rowlessNote(box, ev, now) {
+  const me = String(ev.agentId == null ? "" : ev.agentId), session = String(ev.session == null ? "" : ev.session);
+  if (!ID_RE.test(me) || !ID_RE.test(session)) return false;
+  let changed = false;
+  const sts = [ev.step, ...(Array.isArray(ev.moreSteps) ? ev.moreSteps.slice(0, AGENT_TICKS_MAX) : [])].filter(x => x && typeof x === "object" && x.self === true);
+  for (const st of sts) { const n = Number(st.n); if (Number.isInteger(n) && n >= 1 && n <= STEPS_MAX) changed = callNote(box, {agentId: me, session, kind: "step", n, ...(st.undo === true ? {undo: true} : {}), ...callOf(ev), norow: true}, now) || changed; }
+  if (ev.stepsSelf === true) changed = callNote(box, {agentId: me, session, kind: "steps", ...callOf(ev), norow: true}, now) || changed;
+  return changed;
 }
 function actPlaceStep(box, a, ev, now) {
   let changed = false;
@@ -843,9 +871,9 @@ function actPlaceStep(box, a, ev, now) {
       if (!self && p && !(a.worktree && under(p, a.worktree.replace(/\/+$/, ""))) && linkedWorktree(p)) changed = addAlt(a, p) || changed; // learned: the CLI's own request will match too (only a linked worktree's top: never a cwd like ~/dev)
       a.lastAt = Math.max(+a.lastAt || 0, now); delete a.quietAt;
     }
-    changed = callNote(box, {agentId: me, session, kind: "step", n, ...(st.undo === true ? {undo: true} : {})}, now) || changed;
+    changed = callNote(box, {agentId: me, session, kind: "step", n, ...(st.undo === true ? {undo: true} : {}), ...callOf(ev)}, now) || changed;
   }
-  if (ev.stepsSelf === true && !a.task) changed = callNote(box, {agentId: me, session, kind: "steps"}, now) || changed; // --agent-steps --self: only who calls (the CLI sends the list)
+  if (ev.stepsSelf === true && !a.task) changed = callNote(box, {agentId: me, session, kind: "steps", ...callOf(ev)}, now) || changed; // --agent-steps --self: only who calls (the CLI sends the list)
   return changed;
 }
 // The live row of Claude agent `agentId` (--self: agentsSelf): its
@@ -1256,9 +1284,15 @@ function autoEvent(box, ev, now) {
     return touch(a);
   }
 
+  if (event === "call-end") { // a worker's Bash that ticked has ended (to-do #1104): its noted calls end with it
+    const agentId = idOf("agentId", true), callId = idOf("callId", true), was = (box.calls || []).length;
+    box.calls = (box.calls || []).filter(x => !(x.agentId === agentId && x.callId === callId));
+    return {changed: box.calls.length !== was};
+  }
   if (event === "tasks") return tasksSync(box, idOf("session", true), ev.tasks, !!ev.capped, now);
   if (event === "task") {
     const session = idOf("session", true), taskId = idOf("taskId", true), parent = idOf("agentId", false);
+    if (parent && ID_RE.test(String(ev.callBg || ""))) for (const c of box.calls || []) if (c.agentId === parent && c.callId === String(ev.callBg)) c.bg = true; // a ticking Bash moved to the background: its note keeps its 11 minutes (to-do #1104)
     if (ev.ignore === true) { box.mainSession = session; box.taskIgnore = [...(box.taskIgnore || []).filter(x => x.id !== taskId), {id: taskId, session, at: now}].slice(-TASK_IGNORE_MAX); return {changed: true}; } // the watcher: never a row, also when a Stop lists it
     let changed = false, row = null;
     const p = parent ? autoFind(box, parent) : null;
@@ -1274,6 +1308,11 @@ function autoEvent(box, ev, now) {
   const agentId = idOf("agentId", true);
   let a = autoFind(box, agentId);
   if (a && a.task) a = null; // a task row is never an agent's
+  // this agent's earlier foreground calls have ended: it makes a new one, or it stopped (to-do #1104)
+  let callsGone = false;
+  if (event === "activity" && ID_RE.test(String(ev.callId || ""))) callsGone = callsEnd(box, agentId, String(ev.callId)); // a new Bash call: the earlier ones ended
+  if (event === "stop") callsGone = callsEnd(box, agentId, "", true);
+  if (!a && event === "activity" && (ev.step || ev.stepsSelf === true)) return {changed: rowlessNote(box, ev, now) || callsGone || listedChanged};
   const create = (agentType) => {
     if (handTaken(box, agentId)) return null; // a hand-made row with that very id is reached only through --agent-link
     box.made = box.made.filter(t => now - t < 60000);
@@ -1350,7 +1389,7 @@ function autoEvent(box, ev, now) {
     }
     return touch(a);
   }
-  if (!a) return {changed: listedChanged};
+  if (!a) return {changed: listedChanged || callsGone};
   if (event === "prompt") {
     if (ev.clear === true) { if (!a.prompt) return {changed: false}; delete a.prompt; return touch(a); } // answered: the worker moved on (a sign of life)
     if (finished(a)) return {changed: false};

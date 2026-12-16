@@ -98,22 +98,16 @@ test("two workers ticking the same step at the same moment: both land, each on i
   const r = cliTick(b, 1, T0 + 12);
   assert.match(r.note, /step 1 is ticked on your row/);
   assert.equal(r.id, undefined);
-  assert.ok(cliTick(b, 1, T0 + 13).id, "the second request has one note left");
+  assert.match(cliTick(b, 1, T0 + 13).note, /step 1 is ticked on your row/, "no note is used up: the request could be either worker's (to-do #1104)");
   assert.deepEqual([ticks(b, "install"), ticks(b, "speak")], [[true, false, false], [true, false, false]]);
-  // three at once, one of them with no steps: no request is refused, each is answered once, and the answer names the row
-  // that could not be ticked (before, all three were refused, again and again, until the notes lapsed)
+  // three at once, one of them with no steps: the request could be any of the three, so it changes nothing and is
+  // refused, and it never names another agent's row as ticked (to-do #1104: a reviewer read "ticked on <another worker>")
   const c = two();
   agentsAuto(c, {event: "spawn", session: S, toolUseId: "tuT", description: "Third", agentType: "general-purpose", prompt: "z", steps: ["a", "b"]}, T0 + 4);
   agentsAuto(c, {event: "start", session: S, agentId: "third", agentType: "general-purpose", toolUseId: "tuT"}, T0 + 5);
   hookTick(c, "install", 1, T0 + 10); hookTick(c, "speak", 1, T0 + 11); hookTick(c, "third", 1, T0 + 11);
-  const n1 = cliTick(c, 1, T0 + 12).note;
-  assert.match(n1, /3 workers of this session made this call at the same moment/);
-  assert.match(n1, /ticked on Speak, Third/);
-  assert.match(n1, /not on Install \(it has no steps\)/);
-  assert.match(cliTick(c, 1, T0 + 12).note, /step 1 is ticked on your row \(2 workers/);
-  assert.ok(cliTick(c, 1, T0 + 13).id, "the last request has one note left");
-  assert.throws(() => cliTick(c, 1, T0 + 14), e => e.code === 409 && /hook noted no such call/.test(e.message), "three notes, three answers");
-  assert.deepEqual([ticks(c, "speak"), ticks(c, "third"), row(c, "install").steps], [[true, false, false], [true, false], undefined]);
+  assert.throws(() => cliTick(c, 1, T0 + 12), e => e.code === 409 && /3 agents of this session are running this same tick at once/.test(e.message) && /nothing was changed/.test(e.message) && !/Speak|Third|Install/.test(e.message));
+  assert.deepEqual([ticks(c, "speak"), ticks(c, "third"), row(c, "install").steps], [[true, false, false], [true, false], undefined], "each hook did its own row; the request changed nothing");
 });
 
 test("a worker whose row was closed does not block the others, and can still tick its own row (to-do #869)", () => {
@@ -280,7 +274,7 @@ test("end to end: two running workers, the real hook and CLI; --self ticks only 
   await pre("speak"); await pre("install");
   const [r6, r7] = [await cli(["--agent-step", "--self", "3"]), await cli(["--agent-step", "--self", "3"])];
   assert.deepEqual([r6.code, r7.code], [0, 0], r6.out + r7.out);
-  assert.match(r6.out, /step 3 is ticked on your row \(2 workers made this call at the same moment/);
+  assert.match(r6.out, /step 3 is ticked on your row \(2 agents of this session ran this same tick at once/);
   assert.deepEqual([await steps("install"), await steps("speak")], [[false, true, true], [true, false, true]]);
   // a row the coordinator closed while its worker goes on: the worker's tick still lands, and the row stays closed
   assert.equal((await cli(["--agent-done", "install", "--report", "interim"])).code, 0);

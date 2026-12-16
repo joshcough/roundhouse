@@ -3,13 +3,21 @@
 // never blocks a spawn, and a switch changed on the board applies to the next spawn with no restart.
 //   tokenGate({switches, input, parent, rounds}) -> {deny: <reason>} | {allow: true, review: <kind> | ""}
 //     switches: tokenSwitchValues(...); input: the Agent call's tool_input; parent: the spawning agent's id ("" for the
-//     main session); rounds: readRounds(state, parent), that worker's review rounds so far
+//     main session); rounds: readRounds(state, parent), that worker's review rounds so far; live: liveHelpers(state,
+//     parent, ...), the helpers that worker has running now
 // One classifier (tools/helper-kind.mjs) for this and the token report, so "a UI review" means the same in both.
 //
 // Review rounds (reviewRounds): counted per worker and kind of review. Several reviewers started together (a review
 // loop's finders, its triage) are ONE round; a new round opens only when the worker has edited a file since its last
 // review of that kind. A spawn by the main session is never limited (one session reviews many jobs).
 // <state>/review-rounds/<worker id>.json: {<kind>: {round, edited}}, one file per worker so parallel hooks never race.
+//
+// One helper at a time (to-do #997): a worker (any spawn with a parent) that has a helper of its own still running is
+// refused its next spawn, reviewers included, with what to do instead. "Workers may start helpers" off: no helpers but
+// reviewers; on: at most one at a time. The main session is never limited here. Running = the bridge's agents.json rows
+// whose parent is that worker and whose state is not finished, plus the hook's own claims (<state>/helper-claims/<worker
+// id>/<tool use id>, made under a lock as a spawn is let through, counted for HELPER_CLAIM_MS or until the bridge has the
+// row), so two spawns in one message, whose hooks run side by side before either row exists, cannot both pass.
 import fs from "node:fs";
 import path from "node:path";
 import {helperKind, isFableModel} from "./helper-kind.mjs";
@@ -25,7 +33,13 @@ export function roundFor(rounds, kind, named = 1) {
   return Math.max(n, named);
 }
 
-export function tokenGate({switches = {}, input = {}, parent = "", rounds = {}} = {}) {
+export function tokenGate(o = {}) {
+  const r = switchGate(o), live = Array.isArray(o.live) ? o.live : [];
+  if (r.allow && o.parent && live.length) return {deny: oneHelperText(live[0])};
+  return r;
+}
+export const oneHelperText = h => `Refused: you already have a helper running (${h && h.label ? JSON.stringify(String(h.label).slice(0, 60)) : "started a moment ago"}). A worker runs one helper at a time. Wait for that helper to finish (its report comes back to you), or do this step yourself.`;
+function switchGate({switches = {}, input = {}, parent = "", rounds = {}} = {}) {
   const k = helperKind({description: input.description, agentType: input.subagent_type, prompt: input.prompt});
   if (k.role === "reviewer") {
     if (k.review === "plan" && switches.planReview === false) return {deny: `Refused: plan reviews are off on this bridge (token switch "Plan review"). Build from the plan as it is and say in your report that it was not reviewed. ${WHERE}`};
@@ -68,4 +82,52 @@ export function noteEdit(stateDir, parent) {
   let changed = false;
   for (const v of Object.values(j)) if (v && typeof v === "object" && !v.edited) { v.edited = true; changed = true; }
   if (changed) writeRounds(stateDir, parent, j);
+}
+
+// ---- one helper at a time (to-do #997)
+export const HELPER_CLAIM_MS = 2 * 60 * 1000;
+const FINISHED = new Set(["done", "failed", "stopped"]); // bridge/agents.mjs AGENT_FINISHED_STATES (not imported: the hook stays light)
+const claimDir = (stateDir, parent) => ID.test(parent) ? path.join(stateDir, "helper-claims", parent) : "";
+function agentRows(stateDir) {
+  try { const j = JSON.parse(fs.readFileSync(path.join(stateDir, "agents.json"), "utf8")); return [...(Array.isArray(j.agents) ? j.agents : []), ...(Array.isArray(j.young) ? j.young : [])].filter(a => a && typeof a === "object" && !a.task); } catch { return []; }
+}
+// The helpers this worker has running: [{id, label}]. except: the spawn being asked about (its own claim or row never
+// counts). Never throws; a missing or broken agents.json leaves only the claims.
+export function liveHelpers(stateDir, parent, {except = "", now = Date.now()} = {}) {
+  if (!parent || !ID.test(parent)) return [];
+  const rows = agentRows(stateDir), known = new Set(rows.map(a => a.toolUseId).filter(Boolean)), out = [];
+  for (const a of rows) if (a.parent === parent && !FINISHED.has(a.state) && a.toolUseId !== except && a.id !== except) out.push({id: String(a.id), label: String(a.label || "")});
+  const dir = claimDir(stateDir, parent);
+  let names = []; try { names = fs.readdirSync(dir); } catch {}
+  for (const n of names) {
+    if (n === except || n.endsWith(".tmp")) continue;
+    let at = 0; try { at = fs.statSync(path.join(dir, n)).mtimeMs; } catch { continue; }
+    if (now - at > HELPER_CLAIM_MS) { try { fs.unlinkSync(path.join(dir, n)); } catch {} continue; }
+    if (!known.has(n)) out.push({id: n, label: ""});
+  }
+  return out;
+}
+// Runs fn() under this worker's lock (a directory: mkdir is atomic), so a check and its claim are one step. A lock left by
+// a killed hook is taken over after 5 s; no lock within ~1.5 s: fn runs anyway (never a hang, never a crash).
+export function withHelperLock(stateDir, parent, fn) {
+  const dir = claimDir(stateDir, parent);
+  if (!dir) return fn();
+  const lock = dir + ".lock", end = Date.now() + 1500;
+  let held = false;
+  try { fs.mkdirSync(path.dirname(lock), {recursive: true}); } catch {}
+  while (!held) {
+    try { fs.mkdirSync(lock); held = true; } catch (err) {
+      if (!err || err.code !== "EEXIST") break;
+      try { if (Date.now() - fs.statSync(lock).mtimeMs > 5000) { fs.rmdirSync(lock); continue; } } catch { continue; }
+      if (Date.now() > end) break;
+      Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, 20);
+    }
+  }
+  try { return fn(); } finally { if (held) try { fs.rmdirSync(lock); } catch {} }
+}
+// A spawn let through: its claim, until the bridge's row for it takes over (or HELPER_CLAIM_MS).
+export function claimHelper(stateDir, parent, toolUseId) {
+  const dir = claimDir(stateDir, parent);
+  if (!dir || !ID.test(String(toolUseId || ""))) return;
+  try { fs.mkdirSync(dir, {recursive: true}); fs.writeFileSync(path.join(dir, toolUseId), String(Date.now()), {mode: 0o600}); } catch {}
 }

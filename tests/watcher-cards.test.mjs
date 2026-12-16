@@ -118,6 +118,21 @@ test("scheduler: each pass is kept with its words and what came of it; report() 
   assert.equal(w.passes("ci").length, 5, "newest first, one per pass");
 });
 
+test("scheduler: Run now while that watcher's pass runs is not lost: one more pass follows it, at once", t => {
+  const w = world(t, {disk: {on: true, everySec: 300}, worktrees: {on: false}});
+  w.s.runNow("disk");
+  assert.equal(w.kids.length, 1);
+  assert.deepEqual(w.s.runNow("disk"), {started: false, running: true}, "the pass that runs may have read before this ask");
+  w.s.runNow("disk");
+  assert.equal(w.s.tick(), null, "one pass at a time");
+  w.tick(1000); w.kids[0].finish(0, watcherResultLine({rows: []}) + "\n");
+  assert.equal(w.s.tick(), "disk", "due at once, not in five minutes");
+  assert.equal(w.kids.length, 2);
+  w.tick(1000); w.kids[1].finish(0, watcherResultLine({rows: []}) + "\n");
+  assert.equal(w.s.tick(), null, "asked twice while it ran: still one more pass, then its own interval");
+  assert.equal(w.passes("disk").length, 2);
+});
+
 test("scheduler: a pass lost to a bridge restart is kept as interrupted", t => {
   const w = world(t, {disk: {on: true}});
   w.s.runNow("disk");

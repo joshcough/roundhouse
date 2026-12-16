@@ -11,8 +11,7 @@ node tools/stories.mjs <command> [arguments] [flags]
 ```
 
 The `stories` skill (`claude/skills/stories/SKILL.md`, installed with the coordinator skill) tells Claude when an ask
-is a story and when it is a to-do, and how to write a good one. The design, with the parts that are not built yet (the
-hooks in the build skills), is in
+is a story and when it is a to-do, and how to write a good one. The design is in
 [plans/2026-12-16-stories.md](plans/2026-12-16-stories.md).
 
 ## What a story is
@@ -186,6 +185,22 @@ for one run, `--lock-wait <seconds>` (default 60) how long a write waits for ano
 - Before the merge, tick the criteria it covers with proof; `check` is the gate.
 - A pull request in a public repo never names a story in a private one.
 
+## Workers start from a story
+
+- The coordinator finds or writes the story for an outcome-sized ask, adds the to-do with `--story <ref>`, and starts
+  no worker while `check <ref> --ready` fails (it says what blocks the story). The brief carries
+  `Story: <ref> AC1,AC3` (the criteria this job covers; none listed = all) and `PR body: Closes <ref>` or
+  `Part of <ref>`.
+- The worker reads those criteria with `show <ref>`; they are its done-test, word for word. build-loop records each as
+  a ledger criterion with `story_ac` (`tools/loop-ledger.mjs`); a checker that calls one vague gets a needs-decision,
+  not a rewrite. review-loop's intent finder reports a criterion the diff does not meet as a finding with `story_ac`,
+  and the ledger lets it block or be refuted, nothing lighter.
+- Once the loop's gate passes and the PR is open, `loop-ledger.mjs story-ticks --pr <url>` ticks each met criterion
+  with the ledger's evidence and the commit. A criterion judged by hand with no artifact stays open and is named in the
+  report. A `Closes` PR whose story still fails `check` is changed to `Part of`.
+- When the worker reports, the coordinator accepts done only when `check` passes (`Closes`) or the brief's criteria
+  are ticked with proof (`Part of`). After the merge it confirms the story closed and names the stories it freed.
+
 ## The board's Plan lane
 
 The board shows the bridge's list as the **Plan** lane (a chip on every board, beside the other lanes; read-only).
@@ -193,12 +208,13 @@ The board shows the bridge's list as the **Plan** lane (a chip on every board, b
 
 - **The list**, in rank order: each story's rank, title, repo, state (Ready, Doing, Blocked, Done, Dropped, Not
   trusted: a word with its colour) and criteria as "2 of 5" with a thin bar. A blocked story says "Blocked by:" and the
-  first open blocker's title (`+2` for more); a story someone is on names the agent, else the to-do, else the open pull
+  first open blocker's title ("and 2 more" for the others); a story someone is on names the agent, else the to-do, else the open pull
   request. Chips narrow it to one repo or to Ready only; the lane bar's filter matches titles and references.
 - **Groups**: Planned, Not ranked yet, Closed with open criteria (only when there are any), and Done lately (folded).
 - **A story's page** opens inside the lane: the why, the criteria with their ids, Blocked by and Blocks (a story on
   the list opens its page; anything else links to the forge), who is on it (each opens its Work or To do row), the pull
-  requests, Open on GitHub, and "Ask in chat to change this story". Back returns to the list.
+  requests, Open on GitHub, and "Ask in chat to change this story". Back returns to the story a jump came from, else to
+  the list.
 - **Tags**: a Work or To do row whose story the bridge names (its `on` list) carries a Story tag that opens it.
 - **When there is nothing to show** it says what to do: the watcher is off (with a button to its settings), its first
   list is not in yet, no stories yet (ask Claude to write one), a repo that could not be read (its stories stay), or a

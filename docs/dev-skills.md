@@ -77,6 +77,7 @@ reads files; it runs nothing. Every default taken is listed in the config's `not
 | `status` | the ledger as JSON |
 | `gate` | exit 0 only when the ledgers of this branch cover HEAD with nothing open |
 | `report` | `proof`, `not_done`, `status`, `question`, `default` for the worker's JSON report |
+| `story-ticks [--pr <url>] [--dry-run]` | after the gate passes: ticks each met criterion with a `story_ac` on its story (docs/stories.md, "Workers start from a story") |
 
 Rules it enforces (a broken rule is refused with exit 1 and the reason):
 
@@ -91,6 +92,7 @@ Rules it enforces (a broken rule is refused with exit 1 and the reason):
 - A round needs a new commit on top of the last one and a clean tree.
 - A checker task that changed the repo (HEAD or any file) is void.
 - An item reopened twice, or a dispute rejected twice, turns the report into `needs-decision` with a default.
+- A finding with `story_ac` (a story's criterion the diff does not meet) blocks, or is refuted and dismissed.
 
 After both loops ran on a branch, the review's final pass covers HEAD for both; the build's criteria must still be
 met. The report's `status` is `done`, `needs-decision`, `failed` or `in-progress` (keep going).

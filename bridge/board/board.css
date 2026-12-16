@@ -35,7 +35,7 @@ a { color: var(--accent); }
 /* #267: the Roundhouse icon left of the title, about the title's height (the 180 px file, so it is crisp on retina) */
 .brand-icon { width: 28px; height: 28px; border-radius: 7px; flex: none; display: block; }
 .brand .word { margin-left: 10px; color: var(--text); font-weight: 500; letter-spacing: .04em; }
-.status { flex: 1; min-width: 0; display: flex; align-items: center; gap: 8px; overflow: hidden; }
+.status { flex: 1; min-width: 0; display: flex; align-items: center; gap: 8px; overflow: hidden; flex-wrap: wrap; row-gap: 4px; } /* review: a notice squeezed to "⚠ C" (390) or under the next words (834 Huge) goes to a line of its own instead */
 .cards { color: var(--gold); white-space: nowrap; font-size: calc(12px * var(--ts, 1)); }
 /* Compact (to-do #516): beside the connection dot, only while the main Claude runs inside tmux */
 .compact { display: flex; align-items: center; gap: 6px; white-space: nowrap; font-size: calc(12px * var(--ts, 1)); }
@@ -61,7 +61,7 @@ a { color: var(--accent); }
 .badge { margin-left: 6px; background: var(--gold); color: var(--bg); border-radius: 9px; padding: 0 6px; font-size: calc(11px * var(--ts, 1)); font-weight: 700; }
 /* to-do #309: every notice in one place: the first as one line in the header's status row (sign, words, +n, its button),
    a tap opens the whole list under the header. Errors red, warnings amber, info dim; each with its sign, never colour alone. */
-.notice-line { display: flex; align-items: center; gap: 6px; min-width: 0; flex: 0 1 auto; font-size: calc(12px * var(--ts, 1)); }
+.notice-line { display: flex; align-items: center; gap: 6px; min-width: min(16em, 100%); max-width: 100%; flex: 0 1 auto; font-size: calc(12px * var(--ts, 1)); }
 .notice-open { display: flex; align-items: center; gap: 6px; min-width: 0; background: none; border: 1px solid var(--grid); border-radius: 999px; padding: 2px 10px 2px 7px; color: inherit; font: inherit; cursor: pointer; line-height: calc(18px * var(--ts, 1)); }
 .notice-open:hover { background: var(--panel2); }
 .notice-text { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; min-width: 0; }
@@ -85,6 +85,16 @@ a { color: var(--accent); }
 
 /* the lane bar: a chip per lane (.on = on screen) */
 .tabs { display: flex; gap: 4px; padding: 6px 16px; border-bottom: 1px solid var(--grid); background: var(--bg); align-items: center; overflow-x: auto; }
+/* to-do #960: a bar too narrow for its tabs scrolls sideways; a soft light edge on the side that has more says so (the
+   "local" covers ride with the tabs and hide the edge once its end is reached; no script) */
+.tabs {
+  background:
+    linear-gradient(to right, var(--bg) 40%, transparent) left center / 32px 100% no-repeat local,
+    linear-gradient(to left, var(--bg) 40%, transparent) right center / 32px 100% no-repeat local,
+    linear-gradient(to right, color-mix(in srgb, var(--text) 28%, transparent), transparent) left center / 18px 100% no-repeat scroll,
+    linear-gradient(to left, color-mix(in srgb, var(--text) 28%, transparent), transparent) right center / 18px 100% no-repeat scroll,
+    var(--bg);
+}
 .tab { background: none; border: 0; border-bottom: 2px solid transparent; padding: 6px 10px; cursor: pointer; color: var(--dim); white-space: nowrap; }
 .tab.on { color: var(--text); border-bottom-color: var(--gold); }
 .filter { margin-left: auto; background: var(--panel); border: 1px solid var(--grid); border-radius: 6px; padding: 4px 8px; min-width: 0; width: 200px; }
@@ -119,7 +129,7 @@ a { color: var(--accent); }
 .lane-head { position: sticky; top: 0; z-index: 1; background: var(--bg); padding-top: 6px; }
 .p-chat .lane-head { padding: 6px 16px 0; }
 .lane-line { display: flex; align-items: center; gap: 4px; min-height: 30px; }
-.pane-title { flex: 1; min-width: 0; font-size: calc(12px * var(--ts, 1)); letter-spacing: .1em; text-transform: uppercase; color: var(--dim); margin: 0; font-weight: 600; }
+.pane-title { flex: 1; min-width: 0; font-size: calc(12px * var(--ts, 1)); letter-spacing: .1em; text-transform: uppercase; color: var(--dim); margin: 0; font-weight: 600; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; } /* to-do #960: never "TO / DO" beside List | Graph */
 .lane-btn { background: none; border: 1px solid transparent; border-radius: 6px; padding: 1px 7px; color: var(--dim); cursor: pointer; font-size: calc(12px * var(--ts, 1)); line-height: calc(18px * var(--ts, 1)); }
 .lane-btn:hover, .lane-btn.on { color: var(--text); border-color: var(--grid); }
 .lane-x { font-size: calc(15px * var(--ts, 1)); }
@@ -172,7 +182,8 @@ a { color: var(--accent); }
 .chip.kind .n { color: var(--dim); font-variant-numeric: tabular-nums; }
 /* the Work bar's counts (docs/plans/2026-12-15-lanes-and-counts.md): "Now · 4 agents · 1 needs you", then "Show:" and the
    filter pills. A pill carries a number only when it says something; "1 down" / "1 failing" take their dot's colour. */
-.subtab.now-tab { white-space: nowrap; }
+.subtab.now-tab { white-space: normal; max-width: 100%; text-align: left; } /* review: "Now · 2 agents · 1 needs you · 1 queued" wraps between its parts in a narrow lane, never past its edge */
+.subtab.now-tab .now-part { white-space: nowrap; }
 .subtab .now-part.tone-orange { color: var(--warn); font-weight: 600; }
 .work-bar .kinds { align-items: center; }
 .kinds-label { font-size: calc(12px * var(--ts, 1)); margin-right: 2px; }
@@ -180,6 +191,7 @@ a { color: var(--accent); }
 .chip.kind .n + .watcher-dot, .chip.kind .watcher-dot:last-child { margin-right: 0; margin-left: 5px; }
 .finished-line { font-size: calc(12px * var(--ts, 1)); margin: 0 0 8px; }
 @media (max-width: 600px) { .work-bar .kinds { margin-left: 0; flex-basis: 100%; } } /* a phone: the pills take the second line */
+@media (pointer: coarse) { .work-bar .subtab { min-height: 44px; } } /* to-do #942: Now and Finished under a finger */
 @media (pointer: coarse) { .chip.kind, .row-actions .chip, .row.agent > .fix .chip, .hidden-line .linkish { min-height: 44px; padding: 0 12px; } }
 .hidden-line { font-size: calc(12px * var(--ts, 1)); padding: 8px 0; }
 /* to-do #480, msg #681: the watchers (each scheduled job) as Work rows under the Watchers pill; late in amber, failing in red */
@@ -192,7 +204,7 @@ a { color: var(--accent); }
 @keyframes watcher-pulse { 50% { opacity: .35; } }
 @media (prefers-reduced-motion: reduce) { .watcher-running .watcher-dot { animation: none; } }
 .watcher-row .row-btn { cursor: pointer; }
-.watcher-row.watcher-error .jobstatus { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; max-width: 60%; }
+.watcher-row.watcher-error .jobstatus { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; max-width: 100%; }
 .row .src-tag.worker-watcher .src-kind { color: var(--gold); border-color: color-mix(in srgb, var(--gold) 45%, var(--grid)); }
 /* the Watchers pill's dot: red when one is failing, amber when one is late, none when fine */
 .chip.kind .watcher-dot { margin-right: 5px; vertical-align: 1px; }
@@ -665,6 +677,16 @@ button.tick.busy, button.tick:disabled { opacity: .5; cursor: default; }
 .row-extra:disabled { color: var(--dim); cursor: default; }
 .row-reply::after, .row-extra::after { content: ""; position: absolute; inset: -9px -8px; } /* 44px hit area on touch */
 @media (hover: none) { .row-act { opacity: .75; pointer-events: auto; } }
+/* to-do #942: under a finger the Reply button itself is 44 x 44 (its drawn circle stays small, centred on the card's
+   edge as before); only the circle is drawn */
+@media (pointer: coarse) {
+  .row-act { top: -22px; right: 2px; }
+  .row-extra::after { inset: -11px -8px; } /* a 22 px pill, a 44 px hit area */
+  .row:has(.row-act .row-extra) { padding-top: 16px; } /* review: a floating "Answer in Chat" never sits on the title */
+  .row-reply { width: 44px; height: 44px; border: 0; background: none; }
+  .row-reply::after { inset: 9px 8px; border: 1px solid var(--grid); background: var(--panel2); border-radius: 13px; z-index: -1; }
+  .row-reply:hover::after, .row-reply:focus-visible::after { border-color: var(--accent); }
+}
 /* a Work row's head: the opener (icon, tag, title, status, chevron) takes the room the bar leaves, never less than its
    own least width (min-width auto), so when the two do not fit the bar wraps under it instead of sitting on it */
 .row-head > .row-btn { flex: 1 1 0; min-width: auto; max-width: 100%; width: auto; display: flex; flex-wrap: wrap; align-items: baseline; gap: 4px 8px; }
@@ -715,12 +737,12 @@ button.tick.busy, button.tick:disabled { opacity: .5; cursor: default; }
 .src-tag.src-plan .src-kind { color: var(--kind-claude); border-color: color-mix(in srgb, var(--kind-claude) 45%, var(--grid)); }
 .src-tag.src-question .src-kind { color: var(--kind-you); border-color: color-mix(in srgb, var(--kind-you) 45%, var(--grid)); }
 .q-options { display: flex; flex-wrap: wrap; gap: 4px; align-items: center; margin: 2px 0 0 1.6em; }
-.q-option { cursor: default; }
+.q-option { cursor: default; max-width: 100%; min-width: 0; } /* review: a long option wraps inside the lane at Huge */
 .q-status { font-size: calc(11px * var(--ts, 1)); white-space: nowrap; flex: none; border: 1px solid var(--grid); border-radius: 8px; padding: 0 6px; }
 .q-status.q-ok { color: var(--ok); border-color: color-mix(in srgb, var(--ok) 45%, var(--grid)); }
 .q-status.q-miss { color: var(--warn); border-color: color-mix(in srgb, var(--warn) 45%, var(--grid)); }
 .q-status.q-claude { color: #1A1206; background: var(--warn); border-color: var(--warn); font-weight: 600; } /* "Claude decided": Claude closed its own question (docs/plans/2026-12-11-question-expiry.md) */
-.q-status.q-rec { color: var(--ok); border-color: color-mix(in srgb, var(--ok) 45%, var(--grid)); } /* Claude's recommended answer on an open question (to-do #242) */
+.q-status.q-rec { color: var(--ok); border-color: color-mix(in srgb, var(--ok) 45%, var(--grid)); white-space: normal; flex: 0 1 auto; max-width: 100%; } /* review: wraps inside a narrow lane rather than past its edge */ /* Claude's recommended answer on an open question (to-do #242) */
 .q-status.q-norec { color: var(--text); border-color: var(--grid); background: var(--panel2); white-space: normal; } /* "No recommendation: <reason>" (msg #383) */
 .q-rec-badge { font-size: calc(10px * var(--ts, 1)); margin-left: 6px; padding: 0 5px; border-radius: 6px; color: var(--ok); border: 1px solid color-mix(in srgb, var(--ok) 45%, var(--grid)); }
 .q-status.q-info { color: var(--text); border-color: var(--grid); background: var(--panel2); } /* Catch up: who finished it, nothing wrong (docs/plans/2026-12-11-todo-catch-up.md) */
@@ -777,13 +799,12 @@ a.jira-key:hover { text-decoration: underline; }
 .nr-notify:hover { opacity: 1; color: #eee; }
 .nr-notify.on { border-color: #3a7; color: #8d8; }
 .nr-notify.blocked { color: #c88; cursor: default; }
-/* A phone or a touch screen: the chip floated over the bottom of the last card. There it is a line of its own under the
-   board instead. */
-@media (max-width: 600px), (pointer: coarse) {
-  body { display: flex; flex-direction: column; height: 100vh; height: 100dvh; }
-  body > .board { flex: 1 1 auto; height: auto; min-height: 0; }
-  .nr-notify { position: static; order: 9; flex: none; align-self: center; margin: 4px 0 calc(4px + env(safe-area-inset-bottom, 0px)); }
-}
+/* The chip floated over the bottom of the last card (a phone), and with a mouse over the end of the rightmost lane
+   (to-do #958/#960). It is a line of its own under the board at every width, so it covers nothing. */
+body { display: flex; flex-direction: column; height: 100vh; height: 100dvh; }
+body > .board { flex: 1 1 auto; height: auto; min-height: 0; }
+.nr-notify { position: static; order: 9; flex: none; align-self: center; margin: 4px 0 calc(4px + env(safe-area-inset-bottom, 0px)); }
+@media (pointer: coarse) { .nr-notify { min-height: 44px; padding: 0 14px; } }
 /* his pictures for the next message (docs/plans/2026-12-11-board-send-pictures.md): the tray over the box, 📎, a drop */
 .chat.dropping { outline: 2px dashed var(--accent); outline-offset: -4px; }
 .shot-tray { display: flex; flex-wrap: wrap; gap: 8px; margin-bottom: 8px; }
@@ -801,12 +822,13 @@ a.jira-key:hover { text-decoration: underline; }
 button.attach { padding: 0; color: inherit; font: inherit; font-size: calc(16px * var(--ts, 1)); }
 button.attach:focus-visible { outline: 2px solid var(--accent); }
 button.attach:disabled { opacity: .5; cursor: default; }
-/* a Job or Workflow row is one line until opened: the title cut with an ellipsis, a short status at the right; a
-   failed one's last output line, also one line */
-.row.job:not(.open) .row-head > .row-btn { flex-wrap: nowrap; }
-.row.job:not(.open) .row-head .title { flex-basis: 0; min-width: 6em; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
-.row.job .jobstatus { flex: none; font-size: calc(12px * var(--ts, 1)); font-variant-numeric: tabular-nums; color: var(--dim); }
-.row.job .jobstatus.tone-red { color: var(--bad); }
+/* a Job or Workflow row is short until opened: the title on one line (cut with an ellipsis only past the whole line), a
+   short status after it; to-do #942/#958: when the two do not fit, the status goes under the title (it cut the title
+   to "Run the Pi..." and ran off the card at 1194 px). A failed one's last output line, also one line. */
+.row.job:not(.open) .row-head > .row-btn { flex-wrap: wrap; }
+.row.job:not(.open) .row-head .title { flex: 1 1 0; min-width: min(12em, 100%); max-width: 100%; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.row.job .jobstatus { flex: 0 1 auto; min-width: 0; margin-left: auto; font-size: calc(12px * var(--ts, 1)); font-variant-numeric: tabular-nums; color: var(--dim); overflow-wrap: anywhere; }
+.row.job .jobstatus.tone-red { color: var(--bad); } .row.job .jobstatus.tone-orange { color: var(--warn); } /* "stuck · running 46m": the word says it too */
 .row .tail.one { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; max-height: none; }
 .row .about { font-size: calc(12px * var(--ts, 1)); margin-top: 2px; overflow-wrap: anywhere; } /* to-do #375: who started a job, what it waits on */
 /* Step 4 of docs/plans/2026-12-11-native-shell.md: the app's dictation (Speak / Stop, the app's bundled board only) and its line */
@@ -884,9 +906,7 @@ button.attach:disabled { opacity: .5; cursor: default; }
 .settings-seg-btn.ts-small { font-size: calc(13px * var(--ts, 1)); } .settings-seg-btn.ts-default { font-size: calc(16px * var(--ts, 1)); } .settings-seg-btn.ts-large { font-size: calc(20px * var(--ts, 1)); } .settings-seg-btn.ts-extraLarge { font-size: calc(24px * var(--ts, 1)); } .settings-seg-btn.ts-huge { font-size: calc(29px * var(--ts, 1)); }
 .settings-textsize-now { margin: 8px 0 0; font-weight: 600; }
 svg.graph { zoom: var(--ts, 1); }
-/* the larger steps (<html class="ts-big">): a job row's status goes under its title rather than off the card, and on a
-   phone the header's status row wraps rather than being cut at the edge */
-.ts-big .row.job:not(.open) .row-head > .row-btn { flex-wrap: wrap; }
+/* the larger steps (<html class="ts-big">): on a phone the header's status row wraps rather than being cut at the edge */
 @media (max-width: 600px) {
   .ts-big .status { flex-wrap: wrap; row-gap: 4px; }
   .ts-big .status .cards { white-space: normal; }
@@ -1035,6 +1055,7 @@ svg.graph { zoom: var(--ts, 1); }
 .settings-list-main { display: flex; flex-direction: column; gap: 2px; flex: 1; min-width: 0; }
 .settings-list-name { font-size: calc(15px * var(--ts, 1)); font-weight: 600; }
 .settings-list-line { font-size: max(13px, calc(13px * var(--ts, 1))); color: var(--dim); overflow-wrap: anywhere; }
+.settings-list-about { font-size: max(13px, calc(13px * var(--ts, 1))); color: var(--dim); overflow-wrap: anywhere; } /* to-do #958: what an on watcher does */
 .settings-list-chev { color: var(--dim); font-size: calc(20px * var(--ts, 1)); line-height: 1; flex: none; }
 /* one thing's own page (a watcher): Back, its name, then its cards */
 .settings-section h3.settings-detail-title { margin: 20px 0 12px; font-size: calc(20px * var(--ts, 1)); font-weight: 600; color: var(--text); }
@@ -1193,3 +1214,13 @@ a.plan-work-link { color: var(--link); text-decoration: underline; text-underlin
 .settings-input { flex: 1; min-width: 0; min-height: 44px; box-sizing: border-box; background: var(--panel2); color: var(--text); border: 1px solid var(--grid); border-radius: 6px; padding: 0 10px; font: inherit; font-size: calc(16px * var(--ts, 1)); }
 .settings-input:focus { outline: none; border-color: var(--accent); }
 .settings-input::placeholder { color: var(--dim); }
+/* story #175: Settings > General > Code host: the Text size control with two worded steps */
+.settings-seg.settings-seg-2 { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+.settings-seg-btn.settings-seg-word { height: 48px; font-size: 1rem; }
+.settings-codehost-now { margin: 8px 0 0; font-weight: 600; }
+.settings-confirm { margin: 12px 0 4px; padding: 12px; border: 1px solid var(--grid); border-radius: 10px; background: var(--panel2); }
+.settings-confirm-row { display: flex; flex-wrap: wrap; justify-content: flex-end; gap: 8px; margin-top: 8px; }
+.settings-confirm-row button { min-height: 44px; }
+.settings-codehost-done { border-left: 3px solid var(--accent); padding-left: 8px; }
+.settings-seg-btn.asked { box-shadow: inset 0 0 0 2px var(--accent); }
+.settings-confirm-row button { font-size: calc(14px * var(--ts, 1)); border-radius: 10px; padding: 8px 14px; }

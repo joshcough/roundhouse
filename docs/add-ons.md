@@ -35,6 +35,7 @@ Two files: `addon.json` (the manifest) and `addon.mjs` (the code).
 | `download` | `{bytes, words}`: how much an install downloads, and what, in a few words. An install is refused while the Mac has less free disk than `bytes`. |
 | `install`, `update`, `uninstall`, `check` | Each a script in the add-on's own folder (a plain file name, no path) and its flags. Never a shell string. |
 | `installVersion` | Change it when a new install is needed (a model revision or a package pin moved): an add-on installed at another value shows state `update`. |
+| `hosts` | Optional: the code hosts it works with, `["github"]`, `["gitlab"]` or both (docs/setup.md "Code host"). On a bridge whose code host it does not name it is not listed, cannot be changed, and its routes answer 503. Left out: every host. |
 | `settings` | A list of `{key, label, help, type, default, choices, env}`. `type` is `bool`, `seconds` or `choice` (one of `choices`). `env` names a `BRIDGE_*` variable: when the bridge's launch agent sets it, it wins and the board shows the setting locked. |
 
 ### `addon.mjs`

@@ -185,10 +185,35 @@ at its foot puts them back. The chip at the bottom right ("Notify me when agents
 
 The board only comes in a dark theme.
 
+### Code host
+
+Each bridge has one code host, GitHub or GitLab: **Settings, General, Code host**. Its watchers, their settings and its
+add-ons offer only what works with that host, and use that host's own command with its own login (`gh` for GitHub,
+`glab` for GitLab; the bridge keeps no token). It is saved in `<state>/code-host.json` (`{"host": "gitlab"}`). With no
+file a bridge is a GitHub one, unless its Changes watcher was already set to GitLab: then it is a GitLab one. Changing
+the host turns on, by itself, the watchers of the new host that need no more setup (Pull and merge requests always;
+Issues and plans when the new host has repos listed for it), starts their first pass at once, moves the Changes
+watcher's watched repos with the host (each host keeps its own list), and takes the old host's open requests off the
+Changes panel. A watcher that works with the other host only is not run and not shown, and comes back as you left it
+when you change the host back; the Code host part names what is not running. `GET /v1/code-host` reads it,
+`POST /v1/code-host {"host": "gitlab"}` changes it (the Mac's own board, or a program on the Mac).
+
+Which watchers work with which host:
+
+| Watcher | GitHub | GitLab |
+|---|---|---|
+| CI failures | yes (`gh`) | GitHub-only (it reads GitHub Actions runs) |
+| Pull and merge requests (Changes) | yes (`gh`) | yes (`glab`) |
+| Issues and plans | yes (`gh`) | yes (`glab`); plan files and Jira on both |
+| Stories | yes (`gh`) | GitHub-only (issues, labels and blocked-by links) |
+| Actions minutes | yes (`gh`) | GitHub-only (GitHub's billing) |
+| Relay usage, Disk space, Worktree cleanup, Work check | yes | yes |
+
 ### Watchers
 
 Watchers run on the Mac, inside the bridge, on a schedule, with no AI. Each turns something that happens elsewhere
-into To do rows. You turn them on or off in the board: **Settings, Watchers** (the gear at the top right). CI failures,
+into To do rows. You turn them on or off in the board: **Settings, Watchers** (the gear at the top right). Only the
+watchers that work with the bridge's code host are listed (see "Code host" above). CI failures,
 Issues and plans and Changes are off until you turn them on (Changes turns itself on once if an older Changes poll ran); Disk space, Worktree cleanup and Work check are on from the start; Actions minutes and Relay usage
 turn on by themselves once what they watch is set up (GitHub owners ticked under CI failures; the phone relay on).
 
@@ -198,14 +223,14 @@ turn on by themselves once what they watch is set up (GitHub owners ticked under
   branch is deleted, the row ticks itself. "Default branch only" watches the default branch alone. Runs no runner
   ever ran, cancelled runs and billing blocks are not failures (billing gets one For You row, "GitHub Actions minutes
   are used up"). The first time a repo is read, older failures are not filed, except a red default branch.
-- **Issues and plans.** Open issues assigned to you (GitHub, GitLab), `- [ ]` lines of plan files and Jira lists. Its
+- **Issues and plans.** Open issues assigned to you (on the bridge's code host: its `"github"` or its `"gitlab"` list), `- [ ]` lines of plan files and Jira lists. Its
   sources are the `"issues"` part of `<state>/watchers.json`, for example
   `{"issues": {"on": true, "github": ["owner/repo"], "plans": [{"name": "app", "path": "~/dev/app"}]}}`; the header of
   `tools/todo-sources-poll.mjs` lists every key, Jira's included.
 - **Changes (pull and merge requests).** Fills the board's Changes panel: your open pull requests in any repo, yours
   merged or closed in the last 14 days ("Recent"), the open ones where your review is requested, and every open one in
-  the repos listed under `"watch"`. GitHub (`gh`, its own login) or GitLab (`glab`, its own login; "GitLab host" for a
-  self-managed one), set under "Forge". Every 5 minutes it runs one round of `claude/templates/changes-poll.example.mjs`
+  the repos listed under `"watch"`. GitHub (`gh`, its own login) or GitLab (`glab`, its own login; `"gitlabHost"` in its part of watchers.json for a
+  self-managed one): the bridge's code host decides which. Every 5 minutes it runs one round of `claude/templates/changes-poll.example.mjs`
   (`node tools/watch-changes.mjs --once`) and writes with `--change-sync-file`, like the poll a coordinator used to keep
   running: the panel's filters (ignored repos, maximum age) apply, a change that dropped off a list is looked up once to
   learn merged or closed, and a lookup is kept (`<state>/watch-changes-cache.json`) until the change moves again. The
@@ -263,8 +288,8 @@ and the bridge adds a new row, updates the one it filed, and ticks a row the pas
 stays ticked while it is still true). Turning one off ticks what it filed. The note (how much is free, "not available
 for ...") shows under the watcher in Settings and on its Watchers line.
 
-What you need: the `gh` command, signed in (`gh auth login` in a terminal). The Watchers part shows "Signed in to GitHub
-as <you>", or what to run. No token is stored by the bridge, shown or sent anywhere: `gh` keeps it.
+What you need: the code host's command, signed in (`gh auth login`, or `glab auth login` on a GitLab bridge, in a
+terminal). The Watchers part and the Code host part show "Signed in to GitHub as <you>" (or GitLab), or what to run. No token is stored by the bridge, shown or sent anywhere: `gh` keeps it.
 
 How they run: the bridge starts one pass at a time as a low-priority child process (`node tools/ci-watch.mjs --once`),
 every 5 minutes by default ("Every" changes it), and records how it went: the Work view's Watchers line shows each

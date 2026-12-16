@@ -89,9 +89,10 @@ test("both routes serve the same counts", () => {
   assert.deepEqual(agentsView(b, 9, NOW).counts.now, {agents: 1, queued: 0, needsYou: 0, jobsOwn: 0, jobsUnder: 1, services: 0, servicesDown: 0});
 });
 
-test("the notify chip on a phone is a line under the board, never floating over a card", () => {
+test("the notify chip is a line under the board at every width, never floating over a card or a lane's end (to-do #958/#960)", () => {
   const css = readFileSync(new URL("../board/static/board.css", import.meta.url), "utf8");
-  const phone = /@media \(max-width: 600px\), \(pointer: coarse\) \{[^@]*?\.nr-notify \{([^}]*)\}/.exec(css);
-  assert.ok(phone, "a phone rule for .nr-notify");
-  assert.match(phone[1], /position: static/);
+  const top = css.replace(/@media[^{]*\{(?:[^{}]*\{[^{}]*\})*[^{}]*\}/g, ""); // the rules outside any @media
+  const rules = [...top.matchAll(/(^|\n)\.nr-notify \{([^}]*)\}/g)].map(m => m[2]);
+  assert.ok(rules.length, "a .nr-notify rule outside any @media");
+  assert.match(rules[rules.length - 1], /position: static/, "the last one wins: static, in the body's column");
 });

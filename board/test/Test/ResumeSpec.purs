@@ -1,4 +1,4 @@
--- | To-do #925: a paused agent row says "Paused. Tap Resume.", so it offers Resume (the bridge serves "resume" in
+-- | To-do #925: a paused agent row says "Paused until you resume it.", so it offers Resume (the bridge serves "resume" in
 -- | `actions`); one tap posts {resume: true} to the row's /wrong route, the same guarded path as Stop. "Stop it" is the
 -- | style guide's red Destructive button. The Work panel says every time one way ("9:22 AM", "Yesterday 9:22 PM").
 module Test.ResumeSpec where
@@ -31,7 +31,7 @@ work :: WorkView
 work = { kindsOff: [], hidden: [], reveal: false, jobFolds: [] }
 
 paused :: String -> String -> Maybe Agent
-paused id extra = parse ("""{"id": """ <> show id <> """, "label": "Scroll fix", "state": "paused", "worker": "agent", "startedAt": 0, "show": {"group": "idle", "kind": "paused", "tone": "grey", "line": "Paused. Tap Resume.", "step": false}""" <> extra <> "}") >>= decodeAgent
+paused id extra = parse ("""{"id": """ <> show id <> """, "label": "Scroll fix", "state": "paused", "worker": "agent", "startedAt": 0, "show": {"group": "idle", "kind": "paused", "tone": "grey", "line": "Paused until you resume it.", "step": false}""" <> extra <> "}") >>= decodeAgent
 
 props :: Array Agent -> Maybe String -> Array String -> AgentsPanel.Props
 props agents stopAsk resumeSending =

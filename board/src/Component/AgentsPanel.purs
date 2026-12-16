@@ -30,7 +30,7 @@ import Component.PlanPanel (storyChip)
 import Component.Action (Action(..))
 import Component.RowActions (agentBar)
 import Component.RowActions as RowActions
-import Component.AgentsHelpers (Entry, kindOf, StartedBy(..), WorkView, endedText, justFinished, sentenceParts, searchHint, stepParts, finishedMatch, finishedRows, foldTitle, groups, hiddenRows, hideable, icon, isHidden, isJob, jobAbout, jobFailLine, jobStatus, jobsFold, jobsFolded, kept, stepMark, times, finishedLine, kindName, kindPill, nowParts, line, links, nowRows, startedBy, tree, treeIds, visibleRows, workerTag, resumable, stoppable, wrongable)
+import Component.AgentsHelpers (Entry, kindOf, olderShown, StartedBy(..), WorkView, endedText, justFinished, sentenceParts, searchHint, stepParts, finishedMatch, finishedRows, foldTitle, groups, hiddenRows, hideable, icon, isHidden, isJob, jobAbout, jobFailLine, jobStatus, jobsFold, jobsFolded, kept, stepMark, times, finishedLine, kindName, kindPill, nowParts, line, links, nowRows, startedBy, tree, treeIds, visibleRows, workerTag, resumable, stoppable, wrongable)
 import Component.View (button, domId, empty, picture, testId)
 import Data.Array (catMaybes, concatMap, elem, filter, length, mapWithIndex, null)
 import Data.Int (round)
@@ -255,7 +255,7 @@ render ws p =
               ]
           ]
             <> (if null rows then [ empty "ai.agents.empty" (if searching then "Nothing loaded matches \"" <> trim p.search <> "\"." else "Nothing finished yet.") ] else map row rows)
-            <> (if p.olderMore then [ button [ "more" ] "ai.agents.older" OlderAgents "Show older" ] else [])
+            <> (if olderShown p.olderMore p.finished (length (finishedRows p.agents)) then [ button [ "more" ] "ai.agents.older" OlderAgents "Show older" ] else [])
         )
   row a = rowF false { lead: a, same: [] }
   rowF = rowFJ Nothing
@@ -414,10 +414,10 @@ render ws p =
   request a = case a.request of
     Just r | a.show.group /= "finished" -> [ HH.div [ cls [ "line", if r.lapsed then "tone-orange" else "dim" ], testId ("ai.agents.request." <> a.id) ] [ HH.text r.line ] ]
     _ -> []
-  -- to-do #832: Stop on an orphaned job (a wait loop that can never end): the bridge ends its processes. Story #151: Stop
+  -- to-do #832: Stop on an orphaned job (a wait loop that can never end), #958: or a stuck one: the bridge ends its processes. Story #151: Stop
   -- on a running or paused agent: the bridge asks the main session to stop it. Its own line under the row (like Fix it on
   -- a change: a touch screen has no hover bar), and it asks in the row first.
-  -- To-do #925: Resume on a paused agent row (it says "Paused. Tap Resume."), on the same line before Stop: one tap, the
+  -- To-do #925: Resume on a paused agent row (it says "Paused until you resume it."), on the same line before Stop: one tap, the
   -- bridge asks the main session (nothing is lost, so it does not ask first).
   -- to-do #925: while a request is open its button stays, disabled ("Stopping...", "Resuming..."): shown, never hidden;
   -- the other one is disabled too (the bridge refuses a second, different request: one never silently replaces another)

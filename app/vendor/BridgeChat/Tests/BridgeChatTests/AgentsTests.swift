@@ -312,8 +312,8 @@ final class AgentsTests: XCTestCase {
         XCTAssertEqual(bare.shown, AgentShow(group: "working", kind: "waiting", tone: "green", line: "Unknown state"))
         let odd = try row(#"{"id": "y", "state": "done", "show": {"group": "nowhere", "line": "?"}}"#)
         XCTAssertEqual(odd.shown.kind, "done", "a group this build does not know falls back to its state"); XCTAssertEqual(odd.shown.line, "Unknown state")
-        let partial = try row(#"{"id": "z", "show": {"group": "idle", "line": "Not started: waiting its turn"}}"#)
-        XCTAssertEqual(partial.shown, AgentShow(group: "idle", kind: "", tone: "grey", line: "Not started: waiting its turn", step: true))
+        let partial = try row(#"{"id": "z", "show": {"group": "idle", "line": "Waiting its turn"}}"#)
+        XCTAssertEqual(partial.shown, AgentShow(group: "idle", kind: "", tone: "grey", line: "Waiting its turn", step: true))
     }
 
     /// #1786: a batch job's count. The bar decodes from show.bar; a missing, zero-total or broken one is no bar; the row
@@ -379,8 +379,8 @@ final class AgentsTests: XCTestCase {
             AgentRun(id: "early", label: "E", state: "stopped", startedAt: now - 31 * m, endedAt: now - 5 * m, finishedAt: now - 5 * m, show: AgentShow(group: "look", kind: "stopped-early", tone: "orange", line: "Stopped early, no report.", step: false)),
             AgentRun(id: "work", label: "W", state: "running", startedAt: now - 9 * m, show: AgentShow(group: "working", kind: "working", tone: "green", line: "Working \u{b7} last step {last-ago}"), lastAt: now - m),
             AgentRun(id: "wait", label: "T", state: "waiting", startedAt: now - 22 * m, show: AgentShow(group: "working", kind: "waiting", tone: "green", line: "Working: waiting on its tests or build \u{b7} {state}", step: false), stateAt: now - 8 * m),
-            AgentRun(id: "queued", label: "Q", state: "queued", startedAt: now - 60 * m, show: AgentShow(group: "idle", kind: "queued", tone: "grey", line: "Not started: waiting its turn")),
-            AgentRun(id: "paused", label: "P", state: "paused", startedAt: now - 90 * m, endedAt: now - 80 * m, show: AgentShow(group: "idle", kind: "paused", tone: "grey", line: "Paused. Tap Resume.")),
+            AgentRun(id: "queued", label: "Q", state: "queued", startedAt: now - 60 * m, show: AgentShow(group: "idle", kind: "queued", tone: "grey", line: "Waiting its turn")),
+            AgentRun(id: "paused", label: "P", state: "paused", startedAt: now - 90 * m, endedAt: now - 80 * m, show: AgentShow(group: "idle", kind: "paused", tone: "grey", line: "Paused until you resume it.")),
             AgentRun(id: "plan", label: "D", state: "done", startedAt: now - 79 * m, endedAt: now - 68 * m, finishedAt: now - 68 * m, show: AgentShow(group: "finished", kind: "done", tone: "grey", line: "Done \u{b7} {when}", step: false)),
             AgentRun(id: "send", label: "S", state: "done", startedAt: now - 300 * m, endedAt: now - 200 * m, finishedAt: now - 200 * m, show: AgentShow(group: "finished", kind: "to-install", tone: "orange", line: "Done, not on your iPad yet \u{b7} {when}", step: false), ship: AgentShip(state: "pending")),
         ]

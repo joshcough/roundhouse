@@ -132,12 +132,12 @@ export const watcherBeatText = w => "watcher " + (w && w.id) + ": " + (w && w.er
 // WATCHER_CONFIG like a row watcher, but reports through the bridge CLI itself (Changes: --change-sync-file).
 export const WATCHER_TABLE = [
   // github(c): the pass talks to GitHub with these settings (docs/github-budget.md): it waits while GitHub limits us
-  {id: "ci", label: "CI failures", script: "ci-watch.mjs", everySec: 300, timeoutSec: 600, legacy: "ci-watch", github: () => true},
+  {id: "ci", label: "CI failures", script: "ci-watch.mjs", everySec: 300, timeoutSec: 600, legacy: "ci-watch", github: () => true, hosts: ["github"]},
   {id: "issues", label: "Issues and plans", script: "todo-sources-poll.mjs", everySec: 300, timeoutSec: 600, legacy: "todo-sources", github: c => Array.isArray(c.github) && c.github.length > 0},
   {id: "changes", label: "Changes", script: "watch-changes.mjs", everySec: 300, timeoutSec: 600, config: true, github: c => c.forge !== "gitlab"},
   // Stories (docs/stories.md): the ranked list of stories for GET /v1/stories, and the questions asked in their comments
-  {id: "stories", label: "Stories", script: "stories-poll.mjs", everySec: 300, timeoutSec: 600, github: () => true},
-  {id: "minutes", label: "Actions minutes", script: "watch-minutes.mjs", everySec: 3600, timeoutSec: 300, rows: true, defaultOn: "configured", github: () => true},
+  {id: "stories", label: "Stories", script: "stories-poll.mjs", everySec: 300, timeoutSec: 600, github: () => true, hosts: ["github"]},
+  {id: "minutes", label: "Actions minutes", script: "watch-minutes.mjs", everySec: 3600, timeoutSec: 300, rows: true, defaultOn: "configured", github: () => true, hosts: ["github"]},
   {id: "relay", label: "Relay usage", script: "watch-relay.mjs", everySec: 900, timeoutSec: 120, rows: true, defaultOn: "configured"},
   {id: "disk", label: "Disk space", script: "watch-disk.mjs", everySec: 900, timeoutSec: 300, rows: true, defaultOn: true},
   {id: "worktrees", label: "Worktree cleanup", script: "watch-worktrees.mjs", everySec: 3600, timeoutSec: 900, rows: true, defaultOn: true},
@@ -145,6 +145,21 @@ export const WATCHER_TABLE = [
   // the Work rows, and one WORK CHECK line to the main session per stuck row (server.mjs onRows)
   {id: "work", label: "Work check", script: "watch-work.mjs", everySec: 600, timeoutSec: 120, rows: true, defaultOn: true, lines: true},
 ];
+// hosts (story #175, docs/plans/2026-12-16-code-host.md): the code hosts a watcher works with; none: every host. On a
+// bridge whose code host (bridge/codehost.mjs, ctx.host) is not listed, the watcher is off-host: off whatever the file
+// says (offHost; the file's own `on` is kept as keptOn and written back as it was), left out of the served list and
+// settings, refused by POST and Run now.
+export const watcherHosts = id => { const t = tableOf(id); return t && t.hosts ? t.hosts : null; };
+export const watcherOnHost = (id, host) => { const h = watcherHosts(id); return !host || !h || h.includes(host); };
+const HOST_LABEL = {github: "GitHub", gitlab: "GitLab"};
+export const offHostText = (id, host) => `${(tableOf(id) || {label: id}).label} works with ${(watcherHosts(id) || []).map(h => HOST_LABEL[h] || h).join(" or ")} only; this bridge's code host is ${HOST_LABEL[host] || host}`;
+// A host change (POST /v1/code-host) turns these on when they can run with no more setup there (watcherReady).
+export function watcherReady(id, cfg, host) {
+  if (!watcherOnHost(id, host)) return false;
+  if (id === "changes") return true; // your own requests need no list
+  if (id === "issues") return host === "gitlab" ? !!(cfg.issues && cfg.issues.gitlab && cfg.issues.gitlab.length) : !!(cfg.issues && cfg.issues.github && cfg.issues.github.length);
+  return false;
+}
 // The settings of the row watchers, beyond on and every: [key, min, max, default] (whole numbers).
 export const WATCHER_NUMBERS = {
   minutes: [["threshold", 1, 100, 80]],
@@ -267,6 +282,17 @@ export function watcherConfigCheck(id, c, ctx = {}) {
     const w = c.watch == null ? [] : c.watch;
     if (!Array.isArray(w) || w.length > CHANGES_WATCH_MAX || w.some(x => typeof x !== "string" || !CHANGES_REPO.test(x) || x.includes(".."))) throw fail(400, `changes: watch is a list of at most ${CHANGES_WATCH_MAX} repos (owner/repo, or group/sub/repo)`);
     out.watch = [...new Set(w)];
+    // story #175: the watched repos of the other code host, kept while this bridge is on the other one (never served,
+    // never sent to a pass; a host change swaps them: watchersHostSwitch)
+    if (c.watchKept != null) {
+      if (!isObj(c.watchKept) || Object.keys(c.watchKept).some(k => k !== "github" && k !== "gitlab")) throw fail(400, "changes: watchKept is {github?, gitlab?}");
+      const kept = {};
+      for (const [k, v] of Object.entries(c.watchKept)) {
+        if (!Array.isArray(v) || v.length > CHANGES_WATCH_MAX || v.some(x => typeof x !== "string" || !CHANGES_REPO.test(x) || x.includes(".."))) throw fail(400, "changes: watchKept." + k + " is a list of repos");
+        if (v.length) kept[k] = [...new Set(v)];
+      }
+      if (Object.keys(kept).length) out.watchKept = kept;
+    }
     if (c.gitlabHost != null && c.gitlabHost !== "" && (typeof c.gitlabHost !== "string" || !HOST.test(c.gitlabHost))) throw fail(400, "changes: gitlabHost is a host name (gitlab.example.com), or empty for glab's own default");
     out.gitlabHost = c.gitlabHost || "";
   } else if (id === "stories") {
@@ -288,6 +314,11 @@ export function watcherConfigCheck(id, c, ctx = {}) {
       out[k] = c[k];
     }
     if (c.jira != null) { if (!isObj(c.jira)) throw fail(400, "issues: jira is an object"); out.jira = c.jira; }
+  }
+  if (id === "changes" && ctx.host) out.forge = ctx.host; // the service follows the bridge's code host
+  if (!watcherOnHost(id, ctx.host)) {
+    out.on = false; out.offHost = true; delete out.auto;
+    if (typeof c.on === "boolean") out.keptOn = c.on;
   }
   return out;
 }
@@ -446,11 +477,60 @@ export function watchersConfigFile(cfg) {
   const out = {};
   for (const [k, v] of Object.entries(cfg)) {
     if (k === "bad") continue;
+    if (isObj(v) && v.offHost) { const {offHost, keptOn, on, ...rest} = v; out[k] = keptOn == null ? rest : {...rest, on: keptOn}; continue; } // eslint-disable-line no-unused-vars
     if (!isObj(v) || !v.auto) { out[k] = v; continue; }
     const {auto, on, ...rest} = v; // eslint-disable-line no-unused-vars
     out[k] = rest;
   }
   return out;
+}
+
+// Story #175 (docs/plans/2026-12-16-code-host.md section 5, step 2a): on a code host change, the Changes watcher's
+// watched repos move with the host: `watch` (the old host's repos) is kept as watchKept[from], and watchKept[to] (or
+// nothing) becomes `watch`. Works on the file as it is (nothing else in it changes). Answers false, changing nothing,
+// when watchers.json is missing a "changes" part or does not parse.
+export function watchersHostSwitch(dir, from, to) {
+  const f = path.join(dir, WATCHERS_CONFIG_FILE);
+  let j; try { j = JSON.parse(fs.readFileSync(f, "utf8")); } catch { return false; }
+  if (!isObj(j) || !isObj(j.changes) || from === to) return false;
+  const c = {...j.changes}, kept = isObj(c.watchKept) ? {...c.watchKept} : {};
+  const was = Array.isArray(c.watch) ? c.watch : [];
+  if (was.length) kept[from] = was; else delete kept[from];
+  c.watch = Array.isArray(kept[to]) ? kept[to] : [];
+  delete kept[to];
+  if (Object.keys(kept).length) c.watchKept = kept; else delete c.watchKept;
+  watchersSave(f, {...j, changes: c});
+  return true;
+}
+
+// Story #175 (review 3): what was set up and does not run on this host, in words: each off-host watcher he had on (or
+// whose default would be on: minutes with owners named), and the other host's repos of Issues and plans.
+export function codeHostStopped(cfg, host) {
+  const out = [];
+  if (!host || !cfg) return out;
+  for (const t of WATCHER_TABLE) {
+    const c = cfg[t.id];
+    if (!c || !c.offHost) continue;
+    const ci = cfg.ci || {};
+    const would = c.keptOn === true || (c.keptOn == null && t.id === "minutes" && ((c.owners || []).length > 0 || (ci.keptOn === true && (ci.owners || []).length > 0)));
+    if (would) out.push(t.label);
+  }
+  const i = cfg.issues || {};
+  if (host === "gitlab" && (i.github || []).length) out.push(plural(i.github.length, "GitHub repo") + " of Issues and plans");
+  if (host === "github" && (i.gitlab || []).length) out.push(plural(i.gitlab.length, "GitLab project") + " of Issues and plans");
+  return out;
+}
+
+// Story #175 (UI review): what a change to `to` would do, for the board to say before it is made: {hides: the labels of
+// the watchers that do not work with `to`, turnsOn: the ids it would turn on}. back: the code host file's `back`
+// (changing back to a host puts its watchers back as they were, and turns nothing else on).
+// shows: the labels of the watchers `to` brings back (they do not work with the host now); restores: {id: on} put back.
+export function codeHostPreview(cfg, to, back = null, from = null) {
+  const hides = WATCHER_TABLE.filter(t => !watcherOnHost(t.id, to)).map(t => t.label);
+  const shows = from ? WATCHER_TABLE.filter(t => watcherOnHost(t.id, to) && !watcherOnHost(t.id, from)).map(t => t.label) : [];
+  const restore = back && back[to];
+  const turnsOn = restore ? [] : WATCHER_TABLE.filter(t => cfg[t.id] && !cfg[t.id].on && watcherReady(t.id, cfg, to)).map(t => t.id);
+  return {hides, turnsOn, shows, restores: restore ? {...restore} : {}};
 }
 
 // A change from the board: {on?, everySec?, owners?, repos?, exclude?, branches?, errorLines?} merged into that watcher's
@@ -459,12 +539,14 @@ export function watchersConfigPatch(dir, id, patch, ctx = {}) {
   if (!isObj(patch)) throw fail(400, "a change is {on?, everySec?, ...}");
   const cfg = watchersConfigLoad(dir, ctx);
   if (!tableOf(id)) throw fail(404, "no watcher " + JSON.stringify(String(id).slice(0, 40)));
+  if (!watcherOnHost(id, ctx.host)) throw fail(409, offHostText(id, ctx.host));
+  if (id === "changes" && ctx.host && "forge" in patch) throw fail(400, "changes: the service follows the bridge's code host (Settings > General)");
   const allowed = id === "ci" ? ["on", "everySec", "owners", "repos", "exclude", "branches", "errorLines"]
     : id === "changes" ? ["on", "everySec", "forge", "review", "recentDays", "watch", "gitlabHost"]
     : id === "stories" ? ["on", "everySec", "repos", "order", "doneDays"]
     : ["on", "everySec", ...(WATCHER_NUMBERS[id] || []).map(x => x[0]), ...(id === "minutes" ? ["owners", "pause"] : []), ...(id === "worktrees" ? ["dryRun", "repos", "roots"] : [])];
   for (const k of Object.keys(patch)) if (!allowed.includes(k)) throw fail(400, id + ": " + JSON.stringify(k.slice(0, 40)) + " is not a setting here (" + allowed.join(", ") + ")");
-  const {auto, ...was} = cfg[id];
+  const {auto, offHost, keptOn, ...was} = cfg[id]; // eslint-disable-line no-unused-vars
   if (auto) delete was.on; // still the default unless this change names it
   const file = watchersConfigFile({...cfg, [id]: watcherConfigCheck(id, {...was, ...patch}, {...ctx, ciOwners: cfg.ci.on ? cfg.ci.owners : []})});
   watchersSave(path.join(dir, WATCHERS_CONFIG_FILE), file);
@@ -477,7 +559,7 @@ export function watchersConfigPatch(dir, id, patch, ctx = {}) {
 export function watchersViewAll(box, cfg, now, {running = null} = {}) {
   const beats = watchersView({watchers: Object.fromEntries(Object.entries((box && box.watchers) || {}).filter(([id, e]) => e.by !== "bridge" && !tableOf(id)))}, now).watchers;
   const hidden = new Set(WATCHER_TABLE.filter(t => cfg[t.id] && cfg[t.id].on).map(t => t.legacy));
-  const run = WATCHER_TABLE.map(t => {
+  const run = WATCHER_TABLE.filter(t => !(cfg[t.id] && cfg[t.id].offHost)).map(t => {
     const c = cfg[t.id] || {on: false, everySec: t.everySec}, e = (box && box.watchers && box.watchers[t.id]) || {};
     const at = e.at || 0, nextAt = e.nextAt || (at ? at + c.everySec * 1000 : now);
     const waiting = !!(e.waitUntil && e.waitUntil > now && e.wait);
@@ -488,12 +570,14 @@ export function watchersViewAll(box, cfg, now, {running = null} = {}) {
 }
 
 // The board's settings for one watcher (no secrets: issues' Jira block is reduced to its host and the counts).
-export function watcherSettingsView(cfg) {
+// host (story #175): the bridge's code host; the issues watcher then counts only that host's repos (its poll reads no other).
+export function watcherSettingsView(cfg, host = null) {
   const out = {};
   for (const t of WATCHER_TABLE) {
     const c = cfg[t.id];
-    const {auto, ...shown} = c; // eslint-disable-line no-unused-vars
-    out[t.id] = t.id === "issues" ? {on: c.on, everySec: c.everySec, sources: {github: (c.github || []).length, gitlab: (c.gitlab || []).length, plans: (c.plans || []).length, jira: !!c.jira}}
+    if (!c || c.offHost) continue; // story #175: only the watchers that work with the bridge's code host
+    const {auto, watchKept, ...shown} = c; // eslint-disable-line no-unused-vars
+    out[t.id] = t.id === "issues" ? {on: c.on, everySec: c.everySec, sources: {github: host === "gitlab" ? 0 : (c.github || []).length, gitlab: host === "github" ? 0 : (c.gitlab || []).length, plans: (c.plans || []).length, jira: !!c.jira}}
       : t.id === "minutes" ? {...shown, watched: minutesOwners(cfg)} : {...shown};
   }
   return out;
@@ -523,6 +607,7 @@ export function watcherScheduler(deps) {
   const {stateFile, configDir, toolsDir, node = process.execPath, env = {}, spawn, kill, now = Date.now, log = () => {}, onFailing = () => 0, onRecovered = () => {}, onRows = (id, label, rows, have) => have, envFor = () => ({}), configCtx = () => ({}), setTimer = setTimeout, clearTimer = clearTimeout, historyFile = null} = deps;
   const remember = (id, p) => { if (!historyFile) return; try { watcherHistoryAdd(historyFile, id, p); } catch (err) { log("watcher " + id + ": history: " + err.message); } };
   const cfgLoad = () => watchersConfigLoad(configDir, configCtx());
+  const hostNow = () => { try { return configCtx().host || null; } catch { return null; } }; // story #175: WATCHER_HOST for the pass
   let running = null; // {id, pid, timer, killTimer, out, err, startedAt}
   const load = () => watchersLoad(stateFile), save = box => watchersSave(stateFile, box);
   const entryOf = (box, t) => box.watchers[t.id] || (box.watchers[t.id] = {label: t.label, everySec: t.everySec, by: "bridge"});
@@ -578,8 +663,8 @@ export function watcherScheduler(deps) {
     if (lim) { finish(t, {exit: 0, error: "", wait: {until: lim.until, note: limitText(lim.until)}, skipped: true}); return null; }
     let child;
     try {
-      const own = t.rows || t.config ? (() => { const {auto, ...c} = cfg[t.id]; return {WATCHER_CONFIG: JSON.stringify(t.id === "minutes" ? {...c, owners: minutesOwners(cfg)} : c), ...envFor(t.id)}; })() : {}; // eslint-disable-line no-unused-vars
-      child = spawn("/usr/bin/nice", ["-n", "15", node, ...argsOf(t)], {detached: true, stdio: ["ignore", "pipe", "pipe"], env: {...env, ...own, WATCHER_BY_BRIDGE: "1"}});
+      const own = t.rows || t.config ? (() => { const {auto, watchKept, ...c} = cfg[t.id]; return {WATCHER_CONFIG: JSON.stringify(t.id === "minutes" ? {...c, owners: minutesOwners(cfg)} : c), ...envFor(t.id)}; })() : {}; // eslint-disable-line no-unused-vars
+      child = spawn("/usr/bin/nice", ["-n", "15", node, ...argsOf(t)], {detached: true, stdio: ["ignore", "pipe", "pipe"], env: {...env, ...own, WATCHER_BY_BRIDGE: "1", ...(hostNow() ? {WATCHER_HOST: hostNow()} : {})}});
     } catch (err) { finish(t, {exit: -1, error: "could not start: " + err.message}); return null; }
     running = {id: t.id, pid: child.pid, out: "", err: "", startedAt: at, acts: [], said: {}};
     e.startedAt = at; e.pid = child.pid; e.label = t.label; e.everySec = cfg[t.id].everySec;
@@ -667,6 +752,7 @@ export function watcherScheduler(deps) {
   function runNow(id) {
     const t = tableOf(id);
     if (!t) throw fail(404, "no watcher " + JSON.stringify(String(id).slice(0, 40)));
+    if (!watcherOnHost(id, hostNow())) throw fail(409, offHostText(id, hostNow()));
     if (running && running.id === id) { running.again = true; return {started: false, running: true}; }
     const box = load(), e = entryOf(box, t);
     e.nextAt = now(); save(box);
@@ -801,7 +887,7 @@ const BEAT_ABOUT = {
 };
 const plural = (n, one, many = one + "s") => n + " " + (n === 1 ? one : many);
 const names = (list, max = 4) => list.length <= max ? list.join(", ") : list.slice(0, max).join(", ") + " and " + (list.length - max) + " more";
-export function watcherAbout(id, cfg) {
+export function watcherAbout(id, cfg, host = null) { // host (story #175): the issues line names only that host's list
   const c = (cfg && cfg[id]) || {};
   switch (id) {
     case "ci": {
@@ -814,8 +900,8 @@ export function watcherAbout(id, cfg) {
     }
     case "issues": {
       const s = [];
-      if ((c.github || []).length) s.push(plural(c.github.length, "GitHub repo"));
-      if ((c.gitlab || []).length) s.push(plural(c.gitlab.length, "GitLab project"));
+      if (host !== "gitlab" && (c.github || []).length) s.push(plural(c.github.length, "GitHub repo"));
+      if (host !== "github" && (c.gitlab || []).length) s.push(plural(c.gitlab.length, "GitLab project"));
       if ((c.plans || []).length) s.push(plural(c.plans.length, "plans folder"));
       if (c.jira) s.push("Jira");
       return {about: "Open issues and unticked plan lines become to-dos; each ticks itself when its issue closes or its line is ticked", next: s.length ? s.join(", ") : "no sources yet"};

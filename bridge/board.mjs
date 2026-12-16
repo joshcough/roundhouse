@@ -155,7 +155,9 @@ export const BOARD_SESSION_ROUTES = new Set(["POST /v1/session/compact"]);
 export const boardSessionRouteOk = (method, pathname) => BOARD_SESSION_ROUTES.has(String(method) + " " + String(pathname));
 // Bridge settings and restart (to-do #290, bridge/settings.mjs): saving and restarting are the Mac's keyed board's only
 // (the app sends them through the relay signed with Face ID, never as a board call); reading them is on both lists.
-export const BOARD_ADMIN_ROUTES = new Set(["POST /v1/bridge/settings", "POST /v1/bridge/restart"]);
+// The code host (story #175, bridge/codehost.mjs): changed from the Mac's keyed board only; both boards read it on GET
+// /v1/watchers?settings=1 (its codeHost part), so no read route is added to either list.
+export const BOARD_ADMIN_ROUTES = new Set(["POST /v1/bridge/settings", "POST /v1/bridge/restart", "POST /v1/code-host"]);
 // Watchers (bridge/watchers.mjs, to-do #483): turning one on or off, its settings and Run now are the Mac's keyed board's
 // only (the app's board shows them read-only). The id is one of the bridge's own watchers: made from WATCHER_TABLE, so a new
 // watcher's switch works on the board without a second list (worktrees was missing from a hand-written one).
@@ -188,6 +190,7 @@ export const APP_BOARD_MAC_ONLY = Object.freeze({
   "/v1/phone/forget": "forgetting a device is the Mac's board's, or the app's with Face ID (an admin envelope, op forget: bridge/phonerelay.mjs adminCheck), never a board call",
   "/v1/addons/echo/install": "an add-on is turned on or off, set up, installed, updated and removed from the Mac's own board (Settings > Add-ons): an install downloads gigabytes and runs a script; the app's board shows the list and live progress read-only",
   "/v1/bridge/restart": "the app restarts the bridge with a Face ID-signed admin envelope (bridge/phonerelay.mjs adminCheck), never a board call",
+  "/v1/code-host": "the code host (story #175) is changed from the Mac's own board; the app's board reads it on GET /v1/watchers?settings=1 and shows it read-only",
   "/v1/session/compact": "Compact types /compact into the Mac's tmux window (to-do #516): pressed on the Mac's own board only",
 });
 export const appBoardRouteOk = (method, pathname) => APP_BOARD_ROUTES.has(String(method) + " " + String(pathname)) ||
@@ -353,11 +356,18 @@ export function boardThread(terminalBox, inboxBox, app, opts) {
     receivedAt: m.receivedAt || null, deliveredAt: m.deliveredAt || null, readAt: m.readAt || null, ...(m.reaction ? {reaction: m.reaction} : {}),
     ...(m.origin && m.origin.label ? {origin: String(m.origin.label)} : {}), // to-do #340: where he sent it from; an older row has none
   }));
+  // to-do #958: his ❓ on a Work row (a kind:"reaction" row naming the row, never acked: the AI only hears it) is drawn
+  // as his own message quoting that row, so Claude's answer in Chat has its question above it
+  const asks = ((terminalBox && terminalBox.msgs) || []).filter(m => m && appOf(m.app) === app && m.kind === "reaction" && m.react && m.react.agent && !m.fwd).map(m => ({
+    kind: "msg", id: m.id, t: m.t, text: "\u2753 What is going on with this " + (m.react.work === "job" ? "job" : "agent") + "?",
+    replyTo: servedQuote({kind: "agent", id: 0, agent: String(m.react.agent), work: m.react.work === "job" ? "job" : "agent", snippet: String(m.text || m.react.agent)}),
+    receivedAt: m.receivedAt || null, deliveredAt: m.deliveredAt || null, readAt: m.readAt || null,
+  }));
   const notes = ((inboxBox && inboxBox.notes) || []).filter(n => n && appOf(n.app) === app).map(n => ({
     kind: "note", id: n.id, t: n.t, from: String(n.from || "terminal"), text: String(n.text || ""), ...(n.routine ? {routine: true} : {}), ...(n.auto ? {auto: true} : {}),
     ...(n.reaction ? {reaction: n.reaction} : {}), ...(Array.isArray(n.images) && n.images.length ? {images: n.images} : {}), ...(n.replyTo ? {replyTo: servedQuote(n.replyTo)} : {}),
   }));
-  let rows = [...msgs, ...notes].sort((a, b) => a.t - b.t || (a.kind < b.kind ? -1 : a.kind > b.kind ? 1 : a.id - b.id));
+  let rows = [...msgs, ...asks, ...notes].sort((a, b) => a.t - b.t || (a.kind < b.kind ? -1 : a.kind > b.kind ? 1 : a.id - b.id));
   if (before) rows = rows.filter(r => r.t < before);
   const more = rows.length > limit;
   rows = rows.slice(-limit);

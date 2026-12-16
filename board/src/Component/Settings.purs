@@ -48,7 +48,9 @@ import Prelude
 import Bridge.Types.BridgeSettings (BridgeSettings, Setting, restartLine, secondsChoices, secondsText, settingGroups, settingNote)
 import Bridge.Types.Phone (Device, Phone, Usage, gaugeShown, meterPct, meterText, pctText, phoneLine, qrRuns, usagePeak, usageSource, usageWarning)
 import Bridge.Types.Watcher (WatchersPage)
-import Component.WatchersSettings (watchersBody)
+import Component.WatchersSettings (hostLogin, watcherNameOn, watchersBody)
+import Bridge.Types.CodeHost (CodeHost)
+import Data.String (joinWith)
 import Bridge.Types.Addon (AddonsPage)
 import Component.AddonsSettings (addonsBody)
 import Bridge.Types.Shell (Pref, Shell, chipName, liveProfile)
@@ -96,6 +98,10 @@ type SettingsView =
   , removing :: Maybe String
   , watchers :: Maybe WatchersPage
   , watchersError :: Maybe String
+  , codeHost :: Maybe CodeHost -- story #175 (Nothing: not read yet, or an older bridge: no section)
+  , codeHostError :: Maybe String
+  , codeHostNote :: Maybe String
+  , codeHostAsk :: Maybe String -- the host tapped, asked about before it is changed
   , watcher :: Maybe String -- Settings > Watchers: the watcher whose own page is open (Nothing: the list; to-do #838)
   , storyRepoDraft :: { text :: String, error :: Maybe String } -- Settings > Watchers > Stories: the repo being typed, and why Add refused it (story #149)
   , addons :: Maybe AddonsPage
@@ -149,7 +155,9 @@ tabAttention v = case _ of
 -- | To-do #761: Display (Text size) leads, and each section is drawn on its tab (SettingsTab.sectionTab).
 sections :: forall w. SettingsView -> Array (Section w)
 sections v =
-  [ displaySection v, connectionSection v ]
+  [ displaySection v ]
+    <> (if isJust v.codeHost || isJust v.codeHostError then [ codeHostSection v ] else [])
+    <> [ connectionSection v ]
     <> (if v.shell.app && (length notifPrefs > 0 || length pushes > 0) then [ notificationsSection v ] else [])
     <> [ phoneSection v ]
     <> (if v.shell.app && length otherPrefs > 0 then [ dictationSection otherPrefs ] else [])
@@ -477,6 +485,74 @@ prefSwitch p =
         ]
     , if p.status == "" then HH.text "" else HH.div [ cls [ "bridge-note", "pref-status" ], testId ("board.prefStatus." <> p.key) ] [ HH.span [ cls [ "pref-status-word" ] ] [ HH.text "Status: " ], HH.text p.status ]
     ]
+
+-- | Code host (story #175), on General under Text size: GitHub or GitLab, one connected two-step control like Text size's
+-- | (the Mac's board), or the host in words (the app's board, read-only). Under it what it decides, the host's sign-in
+-- | line (from the Watchers page), what the last change did, and a refusal's words.
+codeHostSection :: forall w. SettingsView -> Section w
+codeHostSection v = { id: "codehost", title: "", body: [ HH.div [ cls [ "settings-card", "settings-codehost" ], testId "board.codeHost" ] (head <> body <> note <> err) ] }
+  where
+  head = [ HH.h4 [ cls [ "settings-card-title" ], HP.id "codehost-label" ] [ HH.text "Code host" ] ]
+  body = case v.codeHost of
+    Nothing -> []
+    Just c ->
+      [ HH.p [ cls [ "settings-fact" ] ] [ HH.text "Where this bridge's repos live. It is set for the whole bridge, on every device." ] ]
+        <>
+          ( if c.editable then
+              [ HH.div [ cls [ "settings-seg", "settings-seg-2" ], HP.attr (HH.AttrName "role") "group", HP.attr (HH.AttrName "aria-labelledby") "codehost-label", testId "board.codeHostChoices" ] (map (choice c) c.hosts) ]
+            else []
+          )
+        <> ask c
+        <>
+          [ HH.p [ cls [ "settings-codehost-now" ], testId "board.codeHostNow", HP.attr (HH.AttrName "role") "status" ] [ HH.text ("This bridge's code host: " <> c.label <> ".") ]
+          , HH.p [ cls [ "settings-fact" ] ] [ HH.text ("Only the watchers and add-ons that work with " <> c.label <> " are offered.") ]
+          ]
+        <> login
+        <> (if c.editable then [] else [ HH.p [ cls [ "settings-fact" ], testId "board.codeHostReadOnly" ] [ HH.text "To change it, open Settings on the Mac's own board." ] ])
+        <> (if null c.stopped then [] else [ HH.p [ cls [ "settings-fact" ], testId "board.codeHostStopped" ] [ HH.text ("Not running while the code host is " <> c.label <> ": " <> joinWith ", " c.stopped <> ". " <> otherBack c <> ".") ] ])
+        <> maybe [] (\b -> [ HH.p [ cls [ "settings-warn" ] ] [ HH.text b ] ]) c.bad
+        <> maybe [] (\b -> [ HH.p [ cls [ "settings-warn" ] ] [ HH.text b ] ]) c.watchersBad
+  otherBack c = case filter (\h -> h.id /= c.host) c.hosts of
+    [ h ] -> "They come back with " <> h.label
+    _ -> "They come back with the other host"
+  -- a tap on the other host asks first (UI review): what it hides, what it turns on, Switch or Cancel
+  choice c h =
+    HH.button
+      [ cls [ "settings-seg-btn", "settings-seg-word", clsIf (h.id == c.host) "on", clsIf (h.id /= c.host && v.codeHostAsk == Just h.id) "asked" ], HP.type_ HP.ButtonButton, HE.onClick \_ -> if h.id == c.host then CodeHostAsk Nothing else CodeHostAsk (Just h.id), HP.attr (HH.AttrName "aria-pressed") (if h.id == c.host then "true" else "false"), testId ("board.codeHost." <> h.id) ]
+      [ HH.text h.label ]
+  ask c = case v.codeHostAsk >>= \id -> find (\h -> h.id == id) c.hosts of
+    Just h | h.id /= c.host ->
+      let
+        p = find (\x -> x.id == h.id) c.preview
+        hides = maybe [] _.hides p
+        on = maybe [] _.turnsOn p
+        shows = maybe [] _.shows p
+        restores = maybe [] _.restores p
+      in
+        [ HH.div [ cls [ "settings-confirm" ], testId "board.codeHostConfirm", HP.attr (HH.AttrName "role") "group", HP.attr (HH.AttrName "aria-label") ("Switch to " <> h.label) ]
+            ( [ HH.p [ cls [ "settings-codehost-now" ] ] [ HH.text ("Switch this bridge to " <> h.label <> "?") ] ]
+                <> (if null hides then [] else [ HH.p [ cls [ "settings-fact" ], testId "board.codeHostConfirmHides" ] [ HH.text ("Not shown or run on " <> h.label <> ": " <> joinWith ", " hides <> ". Their settings are kept.") ] ])
+                <> (if null shows then [] else [ HH.p [ cls [ "settings-fact" ], testId "board.codeHostConfirmShows" ] [ HH.text ("Back on " <> h.label <> ", as you left them: " <> joinWith ", " shows <> ".") ] ])
+                <> (if null on then [] else [ HH.p [ cls [ "settings-fact" ], testId "board.codeHostConfirmOn" ] [ HH.text ("Turned on: " <> joinWith ", " (map (watcherNameOn h.id) on) <> ". Switching back turns it off again.") ] ])
+                <> (if null restores then [] else [ HH.p [ cls [ "settings-fact" ], testId "board.codeHostConfirmRestores" ] [ HH.text ("Put back as they were: " <> joinWith ", " (map (\r -> watcherNameOn h.id r.id <> (if r.on then " on" else " off")) restores) <> ".") ] ])
+                <>
+                  [ HH.div [ cls [ "settings-confirm-row" ] ]
+                      [ HH.button [ cls [ "chip" ], HP.type_ HP.ButtonButton, HE.onClick \_ -> CodeHostAsk Nothing, testId "board.codeHostCancel" ] [ HH.text "Cancel" ]
+                      , HH.button [ cls [ "send" ], HP.id "codehost-confirm", HP.type_ HP.ButtonButton, HE.onClick \_ -> CodeHostSet h.id, testId "board.codeHostSwitch" ] [ HH.text ("Switch to " <> h.label) ]
+                      ]
+                  ]
+            )
+        ]
+    _ -> []
+  -- the sign-in line the Watchers page carries, when it is for this host
+  login = case v.watchers of
+    Just p | Just c <- v.codeHost, (hostLogin p).id == c.host -> case (hostLogin p).line of
+      Just g | Just l <- g.login -> [ HH.p [ cls [ "settings-fact" ], testId "board.codeHostLogin" ] [ HH.text ("Signed in to " <> c.label <> " as " <> l <> ".") ] ]
+      Just _ -> [ HH.p [ cls [ "settings-warn" ], testId "board.codeHostLogin" ] [ HH.text (c.label <> " is not signed in on the Mac. In a terminal there, run: " <> (hostLogin p).cli <> " auth login") ] ]
+      Nothing -> []
+    _ -> []
+  note = maybe [] (\t -> [ HH.p [ cls [ "settings-codehost-now", "settings-codehost-done" ], testId "board.codeHostNote", HP.attr (HH.AttrName "role") "status" ] [ HH.text t ] ]) v.codeHostNote
+  err = maybe [] (\e -> [ HH.p [ cls [ "settings-error" ], HP.attr (HH.AttrName "role") "alert", testId "board.codeHostError" ] [ HH.text e ] ]) v.codeHostError
 
 -- | Watchers (to-do #483, Component.WatchersSettings): the bridge's own watchers, on or off, their settings and Run now.
 watchersSection :: forall w. SettingsView -> Section w

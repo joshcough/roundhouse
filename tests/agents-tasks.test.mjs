@@ -186,8 +186,9 @@ test("task 10: system and service flags (the hook's, else the label's words): se
   agentsAuto(b, task("bsy5", {type: "monitor", label: "deploy finishes"}), t0);
   agentsAuto(b, task("bsy6", {type: "workflow", label: "watch-and-serve", service: true}), t0);
   agentsAuto(b, task("bsy7", {label: "Serve the docs site"}), t0);
+  agentsAuto(b, task("bsy8", {type: "monitor", label: "app log", service: true}), t0); // the hook's flag (a tail -f)
   const rows = Object.fromEntries(listed(b, t0 + AGENT_YOUNG_MS + 1000).map(a => [a.id, [a.worker, !!a.system]]));
-  assert.deepEqual(rows, {bsy1: ["service", true], bsy2: ["service", true], bsy3: ["service", false], bsy4: ["job", false], bsy5: ["service", false], bsy6: ["workflow", false], bsy7: ["service", false]});
+  assert.deepEqual(rows, {bsy1: ["service", true], bsy2: ["service", true], bsy3: ["service", false], bsy4: ["job", false], bsy5: ["job", false], bsy6: ["workflow", false], bsy7: ["service", false], bsy8: ["service", false]}, "to-do #958: a Monitor is a Service only when the hook or its label says so");
 });
 
 test("task 11: a service whose output file lives with no exit line is never ended by the 6 h staleness rule; its exit still ends it; a quiet one-off job still goes", () => {

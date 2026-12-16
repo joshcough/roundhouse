@@ -122,6 +122,7 @@ type SettingsView =
   , tabsError :: Maybe String -- why the last Hide or Show was refused
   , shownTabs :: Array { lane :: Lane, name :: String } -- the tabs on the lane bar now (Hide a tab, here too: a phone draws no ⋯)
   , history :: String -- story #213: how much chat history this device keeps, and the bound ("": not read yet)
+  , transcript :: { busy :: Boolean, line :: String, saved :: Boolean, note :: Maybe { text :: String, warn :: Boolean } } -- story #152: Save transcript
   }
 
 -- | One section of the sheet: its id (data-testid "board.settings.<id>"), title and body.
@@ -167,7 +168,7 @@ tabAttention v = case _ of
 -- | To-do #761: Display (Text size) leads, and each section is drawn on its tab (SettingsTab.sectionTab).
 sections :: forall w. SettingsView -> Array (Section w)
 sections v =
-  [ displaySection v, tabsSection v, historySection v ]
+  [ displaySection v, tabsSection v, historySection v, transcriptSection v ]
     <> (if isJust v.codeHost || isJust v.codeHostError then [ codeHostSection v ] else [])
     <> [ connectionSection v ]
     <> (if v.shell.app && (length notifPrefs > 0 || length pushes > 0) then [ notificationsSection v ] else [])
@@ -316,6 +317,38 @@ historySection v =
           , HH.p [ cls [ "settings-fact" ], testId "board.historyLine" ] [ HH.text (if v.history == "" then "Counting…" else v.history) ]
           , HH.p [ cls [ "dim", "settings-note" ] ] [ HH.text "You can read these with no connection. Show older, at the top of Chat, loads earlier messages." ]
           ]
+      ]
+  }
+
+-- | Story #152: Save transcript (General, under Chat history): the conversation as a Markdown file, shared or
+-- | downloaded; each save holds only what came after this device's last one (Utils.Transcript keeps the mark).
+transcriptSection :: forall w. SettingsView -> Section w
+transcriptSection v =
+  { id: "transcript"
+  , title: ""
+  , body:
+      [ HH.div [ cls [ "settings-card", "settings-transcript" ], testId "board.transcript" ]
+          ( [ HH.h4 [ cls [ "settings-card-title" ] ] [ HH.text "Save transcript" ]
+            , HH.p [ cls [ "settings-fact" ] ] [ HH.text "Your messages and Claude's replies, as a Markdown file you can share or keep. Each save holds only what is new since this device's last save." ]
+            , HH.p [ cls [ "dim", "settings-note" ], testId "board.transcriptLine" ] [ HH.text (if v.transcript.line == "" then "Checking…" else v.transcript.line) ]
+            , HH.div [ cls [ "settings-actions" ] ]
+                ( [ HH.button
+                    [ cls [ "send" ]
+                    , HP.type_ HP.ButtonButton
+                    , HE.onClick \_ -> SaveTranscript false
+                    , HP.disabled v.transcript.busy
+                    , testId "board.transcriptSave"
+                    ]
+                    [ HH.text (if v.transcript.busy then "Saving…" else "Save transcript") ]
+                  ]
+                  <> (if v.transcript.saved then [ HH.button [ cls [ "chip" ], HP.type_ HP.ButtonButton, HE.onClick \_ -> SaveTranscript true, HP.disabled v.transcript.busy, testId "board.transcriptWhole" ] [ HH.text "Save whole conversation" ] ] else [])
+                )
+            ]
+              <> maybe []
+                ( \n -> [ HH.p [ cls [ if n.warn then "settings-warn" else "settings-fact" ], testId "board.transcriptNote", HP.attr (HH.AttrName "role") (if n.warn then "alert" else "status") ] [ HH.text n.text ] ]
+                )
+                v.transcript.note
+          )
       ]
   }
 

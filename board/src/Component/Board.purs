@@ -674,11 +674,14 @@ panesView s =
                       ]
                     else []
               )
-              ( [ HH.h2 [ cls [ "pane-title" ] ] [ HH.text (paneTitle s p) ] ]
-                  <> modeSwitch l
+              [ HH.h2 [ cls [ "pane-title" ] ] [ HH.text (paneTitle s p) ]
+              -- #985: List | Graph, ⋯ and × as one group: with no room beside the title they go under it together
+              , HH.div [ cls [ "lane-ctrls" ] ]
+                  ( modeSwitch l
                   <> [ HH.button [ cls [ "lane-btn", clsIf (s.laneMenu == Just l) "on" ], HP.type_ HP.ButtonButton, HE.onClick \_ -> LaneMenu l, HP.id (domIdLaneMenu l), testId ("board.lane." <> laneSlug l <> ".menu"), HP.title ("Move " <> laneTitle s l <> " or give it its default width"), HP.attr (HH.AttrName "aria-expanded") (if s.laneMenu == Just l then "true" else "false") ] [ HH.text "⋯" ] ]
                   <> (if shown > 1 && s.cap > 1 then [ HH.button [ cls [ "lane-btn", "lane-x" ], HP.type_ HP.ButtonButton, HE.onClick \_ -> HideLane l, testId ("board.lane." <> laneSlug l <> ".hide"), HP.title ("Hide " <> laneTitle s l <> " (its chip brings it back)") ] [ HH.text "×" ] ] else [])
-              )
+                  )
+              ]
           ]
             <>
               if s.laneMenu == Just l && s.dockMode then [ moveMenu l ]

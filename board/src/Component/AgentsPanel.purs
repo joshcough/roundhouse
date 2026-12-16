@@ -1,4 +1,4 @@
--- | The Agents panel (the web twin of AgentsPanel.swift / web/agents.js): Now (Needs a look, Working, Not started;
+-- | The Agents panel (the web twin of AgentsPanel.swift / web/agents.js): Now (Needs a look, Working, Queued;
 -- | empty groups hidden) and Finished with "Show older". Group, icon, colour and sentence come from the row's `show`;
 -- | only the time tokens are filled here. Batch 2: a click (or Enter on the cursor's row) opens a row to its brief, the
 -- | thread between the main session and the agent, its report (Markdown) and the pictures it made, as AgentsPanel.swift.
@@ -30,7 +30,7 @@ import Component.PlanPanel (storyChip)
 import Component.Action (Action(..))
 import Component.RowActions (agentBar)
 import Component.RowActions as RowActions
-import Component.AgentsHelpers (Entry, kindOf, olderShown, StartedBy(..), WorkView, endedText, justFinished, sentenceParts, searchHint, stepParts, finishedMatch, finishedRows, foldTitle, groups, hiddenRows, hideable, icon, isHidden, isJob, jobAbout, jobFailLine, jobStatus, jobsFold, jobsFolded, kept, stepMark, times, finishedLine, kindName, kindPill, nowParts, line, links, nowRows, startedBy, tree, treeIds, visibleRows, workerTag, resumable, stoppable, wrongable)
+import Component.AgentsHelpers (Entry, chevText, kindOf, olderShown, StartedBy(..), WorkView, endedText, justFinished, sentenceParts, searchHint, stepParts, finishedMatch, finishedRows, foldTitle, groups, hiddenRows, hideable, icon, isHidden, isJob, jobAbout, jobFailLine, jobStatus, jobsFold, jobsFolded, kept, stepMark, times, finishedLine, kindName, kindPill, nowParts, line, links, nowRows, startedBy, tree, treeIds, visibleRows, workerTag, resumable, stoppable, wrongable)
 import Component.View (button, domId, empty, picture, testId)
 import Data.Array (catMaybes, concatMap, elem, filter, length, mapWithIndex, null)
 import Data.Int (round)
@@ -281,7 +281,7 @@ render ws p =
                   , if isJob a then HH.span [ cls [ "jobstatus", "tone-" <> a.show.tone ], testId ("ai.agents.jobstatus." <> a.id), HP.title (times p.tz p.now a).title ] [ HH.text (jobStatus p.now a) ]
                     else HH.text ""
                   -- to-do #932: the model and its ▾ are one piece that never breaks apart (at 390 px Huge they wrapped apart)
-                  , HH.span [ cls [ "model-chev" ], testId ("ai.agents.modelChev." <> a.id) ] ((if isJob a then [] else [ HH.span [ cls [ "mono", "dim" ] ] [ HH.text a.model ] ]) <> [ HH.span [ cls [ "chev", "dim" ], HP.attr (HH.AttrName "aria-hidden") "true" ] [ HH.text (if isOpen then "▴" else "▾") ] ])
+                  , HH.span [ cls [ "model-chev" ], testId ("ai.agents.modelChev." <> a.id) ] ((if isJob a then [] else [ HH.span [ cls [ "mono", "dim" ] ] [ HH.text a.model ] ]) <> [ HH.span [ cls [ "chev", "dim" ], HP.attr (HH.AttrName "aria-hidden") "true" ] [ HH.text (chevText isOpen) ] ])
                   ]
               , case jobs of
                   Just j ->

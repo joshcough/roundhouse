@@ -1,0 +1,87 @@
+// To-dos #980 and #985 (the UI reviewers of #187 and #189): the board's controls under a finger, the lane bar on a phone,
+// the gear at Huge, a lane's title beside its buttons, a note's Reply with a mouse, and the Work group's name in the app.
+// Read from board/static/board.css, the source the build copies (a branch never carries the built bridge/board/). The
+// real-pixel sweep: node board/tools/shots.mjs <port> --touch <out dir> (every lane at 390 and 1194, Default and Huge).
+import {test} from "node:test";
+import assert from "node:assert/strict";
+import fs from "node:fs";
+import path from "node:path";
+import {fileURLToPath} from "node:url";
+
+const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..");
+const read = p => fs.readFileSync(path.join(ROOT, p), "utf8");
+const css = read("board/static/board.css").replace(/\/\*[\s\S]*?\*\//g, "");
+
+// Every rule inside an @media whose query matches `query`, as {sels: [selector], body}.
+function rulesIn(query) {
+  const out = [];
+  for (const m of css.matchAll(/@media ([^{]+)\{/g)) {
+    if (!query.test(m[1])) continue;
+    let i = m.index + m[0].length, depth = 1, start = i;
+    for (; i < css.length && depth > 0; i++) { if (css[i] === "{") depth++; else if (css[i] === "}") depth--; }
+    for (const r of css.slice(start, i - 1).matchAll(/([^{}]+)\{([^{}]*)\}/g)) out.push({sels: r[1].split(",").map(x => x.trim()), body: r[2]});
+  }
+  return out;
+}
+// Rules outside any @media.
+const topRules = () => [...css.replace(/@media[^{]+\{(?:[^{}]*\{[^{}]*\})*[^{}]*\}/g, "").matchAll(/([^{}]+)\{([^{}]*)\}/g)].map(r => ({sels: r[1].split(",").map(x => x.trim()), body: r[2]}));
+const has = (rules, sel, decl) => rules.some(r => r.sels.includes(sel) && decl.test(r.body));
+const COARSE = /\(pointer: coarse\)/;
+
+test("#980: under a finger the lane bar, the header's buttons, the To do lane's chips and menu, and a note's Reply and ⋯ are at least 44 px tall", () => {
+  const coarse = rulesIn(COARSE);
+  const tall = /min-height:\s*44px/;
+  const items = {
+    "lane bar": [".tab"],
+    "header buttons": [".top .help-btn", ".top .chip.conn", ".notice-open", ".top .linkish.cards", ".lane-btn"],
+    "To do chips and menu": [".subtab", ".src-repo"],
+    "Chat": [".bubble .meta .reply-btn", ".bubble .meta .react-btn", ".chat .cards .linkish", ".compose-row .send", ".compose-row .attach"],
+  };
+  for (const [what, sels] of Object.entries(items)) for (const sel of sels) assert.ok(has(coarse, sel, tall), `${what}: ${sel} is at least 44 px tall under a finger`);
+  for (const sel of [".top .help-btn", ".lane-btn:not(.mode)", ".bubble .meta .reply-btn", ".bubble .meta .react-btn", ".compose-row .send"])
+    assert.ok(has(coarse, sel, /min-width:\s*44px/), `${sel} is at least 44 px wide under a finger`);
+});
+
+test("msg #1067: a row's own buttons stay drawn small (status-line text) with an invisible 44 px hit area, and Stop and Ask Claude share one line", () => {
+  const coarse = rulesIn(COARSE);
+  const hit = /width:\s*max\(100%,\s*44px\);\s*height:\s*max\(100%,\s*44px\)/;
+  for (const sel of [".row-btn::after", ".row.todo .lead .title::after", ".row a.title::after", ".row button.tick::after", ".prio::after", ".row button.chip::after", ".row .q-submit::after", ".row .q-answer::after"])
+    assert.ok(has(coarse, sel, hit), `${sel} is a 44 x 44 hit area at least`);
+  for (const sel of [".row-btn", ".row button.chip", ".row button.tick", ".prio", ".row .q-submit"])
+    assert.ok(!has(coarse, sel, /min-height/), `${sel} is not drawn taller under a finger`);
+  assert.ok(!has(topRules(), ".agent-taps .chip", /min-height/), "Stop, Resume and Ask Claude are the small chip, not a 36 px button");
+  assert.ok(!has(topRules(), ".row.just-finished > .chip", /min-height/), "Show in Finished is the small chip too");
+  assert.ok(has(topRules(), ".row.agent > .fix.agent-taps", /display:\s*inline-flex/), "a Work row's action groups flow on one line");
+  assert.ok(has(coarse, ".row button.chip", /margin-top:\s*12px;\s*margin-bottom:\s*12px/), "two lines of small buttons are 44 px apart, so their hit areas do not overlap");
+  for (const sel of [".lane-menu .chip", "button.group", ".step-input", ".watcher-run", ".watcher-card-head .send", ".watcher-pass-fold > summary", ".about-clear", ".react-opt"]) assert.ok(has(coarse, sel, /min-height:\s*44px/), `${sel} is 44 px under a finger`);
+});
+
+test("#985: the gear grows with Text size and matches the ? beside it (its drawing is sized in em, not a fixed 16 px)", () => {
+  assert.ok(has(topRules(), ".gear-btn svg", /width:\s*1\.2em;\s*height:\s*1\.4em/));
+  assert.ok(has(topRules(), ".top .help-btn", /width:\s*2\.4em/), "the gear and the ? are one width, with a mouse too");
+});
+
+test("#985: on a phone the lane bar wraps instead of cutting off a tab (it showed 'Jir' at 390 px Huge)", () => {
+  const narrow = rulesIn(/max-width: 500px/);
+  assert.ok(has(narrow, ".tabs", /flex-wrap:\s*wrap/), "the bar wraps on a phone");
+});
+
+test("#985: a lane's title is never shortened ('TO …' at 1194 px Huge with four lanes): its controls go under it as one group", () => {
+  const top = topRules();
+  assert.ok(has(top, ".lane-line", /flex-wrap:\s*wrap/));
+  assert.ok(has(top, ".pane-title", /flex:\s*1 0 auto/), "the title does not shrink");
+  assert.ok(has(top, ".lane-ctrls", /margin-left:\s*auto/), "List | Graph, ⋯ and × stay together at the right");
+  assert.match(read("board/src/Component/Board.purs"), /HH\.div \[ cls \[ "lane-ctrls" \] \]\s*\(\s*modeSwitch l/, "the lane head groups its controls");
+});
+
+test("#985: with a mouse a note leaves room inside the lane for the Reply that floats beside it", () => {
+  assert.ok(has(rulesIn(/\(hover: hover\)/), ".bubble", /max-width:\s*min\(85%,\s*calc\(100% - 4\.6em\)\)/));
+});
+
+test("#980: the app's Work group says Queued, as the board does (the two lists of group titles are the same)", () => {
+  const board = [...read("board/src/Component/AgentsHelpers.purs").match(/^groups = \[(.*)\]$/m)[1].matchAll(/Tuple "(\w+)" "([^"]+)"/g)].map(m => [m[1], m[2]]);
+  const app = [...read("swift/Sources/BridgeChat/AgentsStore.swift").match(/static let nowGroups: [^=]+= \[(.*)\]$/m)[1].matchAll(/\("(\w+)", "([^"]+)"\)/g)].map(m => [m[1], m[2]]);
+  assert.deepEqual(app, board);
+  assert.deepEqual(board.find(g => g[0] === "idle"), ["idle", "Queued"]);
+  assert.doesNotMatch(read("swift/Sources/BridgeChat/AgentsPanel.swift"), /group\("[^"]+", id: "(look|working|paused|idle)"/, "the panel takes its titles from AgentsStore.nowGroups");
+});

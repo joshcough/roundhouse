@@ -4,15 +4,15 @@ import test from "node:test";
 import assert from "node:assert/strict";
 import http from "node:http";
 import {spawn} from "node:child_process";
-import {readFileSync, existsSync} from "node:fs";
+import {readFileSync, existsSync, writeFileSync} from "node:fs";
 import path from "node:path";
 import {macConfirmSetting, confirmText, dialogAllowed, boardDecision, DIALOG_SCRIPT} from "../bridge/macconfirm.mjs";
 import {testPort} from "./helpers/port.mjs";
 import {bridgeUp} from "./helpers/bridge-proc.mjs";
+import {waitFor} from "./helpers/wait.mjs";
 import {inputHash} from "../tools/call-hash.mjs";
 import {stopFirst, tempDir} from "./helpers/temp.mjs";
 
-const sleep = ms => new Promise(r => setTimeout(r, ms));
 const RUN = new URL("./helpers/run-bridge-profile.mjs", import.meta.url).pathname;
 const FAKE = new URL("./helpers/fake-confirm.mjs", import.meta.url).pathname;
 const local = {"content-type": "application/json"};
@@ -136,14 +136,17 @@ test("--mac-confirm: his Deny, the give-up and a failed dialog all deny; the boa
 });
 
 test("--mac-confirm: one dialog at a time (a second Allow meanwhile is 409); a card decided while the dialog is up stays as decided", async t => {
-  const b = await bridge(t, ["--mac-confirm"], {FAKE_CONFIRM_DELAY: "800"});
+  // The dialog stays up until the test opens its gate (to-do #896: an 800 ms dialog and a 300 ms sleep raced a loaded Mac).
+  const gate = path.join(tempDir(t, "nr-macconfirm-gate-"), "close");
+  const b = await bridge(t, ["--mac-confirm"], {FAKE_CONFIRM_GATE: gate});
   await b.ask("perm-one-00001"); await b.ask("perm-one-00002");
   const first = b.keyed("POST", "/v1/asks/perm-one-00001", {decision: "allow"});
-  await sleep(300);
+  assert.ok(await waitFor(() => b.dialogs().length === 1), "the first Allow's dialog is up");
   const second = await b.keyed("POST", "/v1/asks/perm-one-00002", {decision: "allow"});
   assert.equal(second.status, 409); assert.match(second.text, /already open/);
   // the same card denied from the board while its dialog is up: the dialog's Allow comes late and changes nothing
   assert.equal((await b.keyed("POST", "/v1/asks/perm-one-00001", {decision: "deny"})).json.status, "denied");
+  writeFileSync(gate, ""); // now his Allow
   const f = await first; assert.equal(f.status, 409, f.text);
   assert.equal((await b.card("perm-one-00001")).decision, "deny");
   assert.equal((await b.card("perm-one-00002")).status, "open", "the refused Allow decided nothing");

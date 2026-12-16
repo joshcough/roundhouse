@@ -20,6 +20,7 @@
 import fs from "node:fs";
 import path from "node:path";
 import {readLimit, noteLimit, holdUntil, isRateLimited, limitText, WATCHER_WAIT_PREFIX} from "../tools/github-limit.mjs";
+import {readGitlabLimit, noteGitlabLimit, holdGitlab, isGitlabLimited, gitlabLimitText} from "../tools/gitlab-limit.mjs";
 
 export const WATCHERS_MAX = 20, WATCHER_LABEL_MAX = 60, WATCHER_ERROR_MAX = 200;
 export const WATCHER_EVERY_MIN_S = 10, WATCHER_EVERY_MAX_S = 7 * 24 * 3600, WATCHER_EVERY_DEFAULT_S = 300;
@@ -131,8 +132,10 @@ export const watcherBeatText = w => "watcher " + (w && w.id) + ": " + (w && w.er
 // named, relay when the phone relay is on); a watcher with neither is off until turned on. `config`: it gets its settings as
 // WATCHER_CONFIG like a row watcher, but reports through the bridge CLI itself (Changes: --change-sync-file).
 export const WATCHER_TABLE = [
-  // github(c): the pass talks to GitHub with these settings (docs/github-budget.md): it waits while GitHub limits us
-  {id: "ci", label: "CI failures", script: "ci-watch.mjs", everySec: 300, timeoutSec: 600, legacy: "ci-watch", github: () => true, hosts: ["github"]},
+  // github(c, host): the pass talks to GitHub with these settings (docs/github-budget.md): it waits while GitHub limits us;
+  // gitlab(c, host) the same for GitLab (tools/gitlab-limit.mjs). hostScript: the script it runs on that code host
+  // (to-do #974: CI failures on a GitLab bridge reads GitLab pipelines, tools/gitlab-ci-watch.mjs)
+  {id: "ci", label: "CI failures", script: "ci-watch.mjs", everySec: 300, timeoutSec: 600, legacy: "ci-watch", github: (c, host) => host !== "gitlab", gitlab: (c, host) => host === "gitlab", hosts: ["github", "gitlab"], hostScript: {gitlab: "gitlab-ci-watch.mjs"}},
   {id: "issues", label: "Issues and plans", script: "todo-sources-poll.mjs", everySec: 300, timeoutSec: 600, legacy: "todo-sources", github: c => Array.isArray(c.github) && c.github.length > 0},
   {id: "changes", label: "Changes", script: "watch-changes.mjs", everySec: 300, timeoutSec: 600, config: true, github: c => c.forge !== "gitlab"},
   // Stories (docs/stories.md): the ranked list of stories for GET /v1/stories, and the questions asked in their comments
@@ -157,6 +160,7 @@ export const offHostText = (id, host) => `${(tableOf(id) || {label: id}).label} 
 export function watcherReady(id, cfg, host) {
   if (!watcherOnHost(id, host)) return false;
   if (id === "changes") return true; // your own requests need no list
+  if (id === "ci") return host === "gitlab"; // GitLab: your own projects need no list (GitHub needs its owners picked)
   if (id === "issues") return host === "gitlab" ? !!(cfg.issues && cfg.issues.gitlab && cfg.issues.gitlab.length) : !!(cfg.issues && cfg.issues.github && cfg.issues.github.length);
   return false;
 }
@@ -242,8 +246,10 @@ export function watcherConfigCheck(id, c, ctx = {}) {
       return [...new Set(v)];
     };
     out.owners = list("owners", OWNER, "GitHub owners");
-    out.repos = list("repos", REPO, "owner/repo");
-    out.exclude = list("exclude", REPO, "owner/repo");
+    // a GitLab bridge (to-do #974) names projects, which may sit in subgroups (group/sub/project); kept on either host
+    // (the GitHub pass reads the owner/repo ones only), so a host change never turns the file bad
+    out.repos = list("repos", CHANGES_REPO, "owner/repo (group/sub/project on GitLab)");
+    out.exclude = list("exclude", CHANGES_REPO, "owner/repo (group/sub/project on GitLab)");
     if (c.branches != null && c.branches !== "all" && c.branches !== "default") throw fail(400, "ci: branches is \"all\" or \"default\"");
     out.branches = c.branches || "all";
     if (c.errorLines != null && typeof c.errorLines !== "boolean") throw fail(400, "ci: errorLines is true or false");
@@ -512,7 +518,7 @@ export function codeHostStopped(cfg, host) {
     const c = cfg[t.id];
     if (!c || !c.offHost) continue;
     const ci = cfg.ci || {};
-    const would = c.keptOn === true || (c.keptOn == null && t.id === "minutes" && ((c.owners || []).length > 0 || (ci.keptOn === true && (ci.owners || []).length > 0)));
+    const would = c.keptOn === true || (c.keptOn == null && t.id === "minutes" && ((c.owners || []).length > 0 || ((ci.keptOn != null ? ci.keptOn : ci.on) === true && (ci.owners || []).length > 0)));
     if (would) out.push(t.label);
   }
   const i = cfg.issues || {};
@@ -556,6 +562,9 @@ export function watchersConfigPatch(dir, id, patch, ctx = {}) {
 // GET /v1/watchers with the bridge-run table: each built-in watcher (on or off) first, then the beats of jobs outside the
 // bridge (a legacy launch agent's beat hidden while the bridge runs that watcher). A run watcher's state: off, running,
 // error (its last pass failed), late (the scheduler missed two intervals), new (on, never ran yet), else ok.
+// The name a watcher is shown by: the Changes watcher is named for its host (to-do #974: the board's Settings and Work
+// lane call it the same), every other one by its table label.
+const servedLabel = (t, c) => t.id === "changes" ? (c && c.forge === "gitlab" ? "Merge requests" : "Pull requests") : t.label;
 export function watchersViewAll(box, cfg, now, {running = null} = {}) {
   const beats = watchersView({watchers: Object.fromEntries(Object.entries((box && box.watchers) || {}).filter(([id, e]) => e.by !== "bridge" && !tableOf(id)))}, now).watchers;
   const hidden = new Set(WATCHER_TABLE.filter(t => cfg[t.id] && cfg[t.id].on).map(t => t.legacy));
@@ -564,7 +573,7 @@ export function watchersViewAll(box, cfg, now, {running = null} = {}) {
     const at = e.at || 0, nextAt = e.nextAt || (at ? at + c.everySec * 1000 : now);
     const waiting = !!(e.waitUntil && e.waitUntil > now && e.wait);
     const state = !c.on ? "off" : running === t.id ? "running" : e.error ? "error" : waiting ? "limited" : !at ? "new" : now - nextAt > LATE_INTERVALS * c.everySec * 1000 ? "late" : "ok";
-    return {id: t.id, label: t.label, ...(at ? {at} : {}), everySec: c.everySec, nextAt, state, ...(e.error ? {error: e.error} : {}), ...(waiting && c.on ? {wait: e.wait, waitUntil: e.waitUntil} : {}), ...(e.okAt ? {okAt: e.okAt} : {}), by: "bridge", on: !!c.on, ...(e.fails ? {fails: e.fails} : {}), ...(e.note && c.on ? {note: e.note} : {}), ...(e.rows && c.on ? {open: Object.keys(e.rows).length} : {})};
+    return {id: t.id, label: servedLabel(t, c), ...(at ? {at} : {}), everySec: c.everySec, nextAt, state, ...(e.error ? {error: e.error} : {}), ...(waiting && c.on ? {wait: e.wait, waitUntil: e.waitUntil} : {}), ...(e.okAt ? {okAt: e.okAt} : {}), by: "bridge", on: !!c.on, ...(e.fails ? {fails: e.fails} : {}), ...(e.note && c.on ? {note: e.note} : {}), ...(e.rows && c.on ? {open: Object.keys(e.rows).length} : {})};
   });
   return {watchers: [...run, ...beats.filter(w => !hidden.has(w.id))]};
 }
@@ -649,18 +658,21 @@ export function watcherScheduler(deps) {
   }
 
   function argsOf(t) {
-    const script = path.join(toolsDir, t.script);
+    const h = hostNow(), script = path.join(toolsDir, (t.hostScript && h && t.hostScript[h]) || t.script);
     return t.id === "issues" || t.id === "stories" ? [script, "--once", "--watchers", path.join(configDir, WATCHERS_CONFIG_FILE)] : [script, "--once"];
   }
 
   // A GitHub watcher while GitHub limits us (tools/github-limit.mjs: <state>/github-limit.json): no pass is started; it
   // waits until the limit ends and says so once, as a wait (no failure, no backoff, no failing row).
-  const limitOf = (t, cfg, at) => t.github && cfg[t.id] && t.github(cfg[t.id]) ? readLimit(configDir, at) : null;
+  // to-do #974: the same for a GitLab watcher while GitLab limits us (<state>/gitlab-limit.json).
+  // forgeOf: which host's limit this pass is under ("github", "gitlab" or null).
+  const forgeOf = (t, cfg) => { const c = cfg[t.id], h = hostNow(); return !c ? null : t.gitlab && t.gitlab(c, h) ? "gitlab" : t.github && t.github(c, h) ? "github" : null; };
+  const limitOf = (t, cfg, at) => { const f = forgeOf(t, cfg); return f === "gitlab" ? readGitlabLimit(configDir, at) : f === "github" ? readLimit(configDir, at) : null; };
 
   function runOne(t, cfg, box, at) {
     const e = entryOf(box, t);
     const lim = limitOf(t, cfg, at);
-    if (lim) { finish(t, {exit: 0, error: "", wait: {until: lim.until, note: limitText(lim.until)}, skipped: true}); return null; }
+    if (lim) { finish(t, {exit: 0, error: "", wait: {until: lim.until, note: (forgeOf(t, cfg) === "gitlab" ? gitlabLimitText : limitText)(lim.until)}, skipped: true}); return null; }
     let child;
     try {
       const own = t.rows || t.config ? (() => { const {auto, watchKept, ...c} = cfg[t.id]; return {WATCHER_CONFIG: JSON.stringify(t.id === "minutes" ? {...c, owners: minutesOwners(cfg)} : c), ...envFor(t.id)}; })() : {}; // eslint-disable-line no-unused-vars
@@ -695,7 +707,12 @@ export function watcherScheduler(deps) {
     // GitHub limited the pass: its WATCHER-WAIT line, or (an older script, a forge CLI's own words) a rate-limit error,
     // which waits for the time on file, else 15 minutes (the bridge never runs gh itself here: it would block)
     let wait = watcherWaitParse(me.out);
-    if (!wait && error && t.github && isRateLimited(error)) {
+    const forge = forgeOf(t, cfgLoad());
+    if (!wait && error && forge === "gitlab" && isGitlabLimited(error)) {
+      const at = now(), cur = readGitlabLimit(configDir, at), until = cur ? cur.until : noteGitlabLimit(configDir, {why: error}, at).until;
+      wait = {until, note: gitlabLimitText(until)};
+    }
+    if (!wait && error && forge === "github" && isRateLimited(error)) {
       const at = now(), cur = readLimit(configDir, at), until = cur ? cur.until : noteLimit(configDir, error, {limits: null, now: at}).until;
       wait = {until, note: limitText(until)};
     }
@@ -713,7 +730,8 @@ export function watcherScheduler(deps) {
       e.waitUntil = wait.until; e.wait = wait.note; e.everySec = every;
       e.nextAt = Math.max(wait.until + 30000, at + WATCHER_EVERY_MIN_S * 1000);
       save(box);
-      if (t.github) holdUntil(configDir, wait.until, wait.note, at); // every GitHub watcher waits for the same end
+      const forge = forgeOf(t, cfg); // every watcher of that host waits for the same end
+      if (forge === "gitlab") holdGitlab(configDir, wait.until, wait.note, at); else if (forge === "github") holdUntil(configDir, wait.until, wait.note, at);
       if (!was) { remember(t.id, {at, startedAt, found: wait.note, actions: acts}); log(`watcher ${t.id}: ${wait.note}`); }
       return;
     }

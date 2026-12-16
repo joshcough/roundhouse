@@ -19,6 +19,8 @@ module Bridge.Types.Watcher
   , decodeWatcher
   , decodeWatchers
   , decodeWatchersPage
+  , BridgeHost
+  , decodeBridgeHost
   , WatcherCard
   , WatcherPass
   , WatcherAction
@@ -77,6 +79,17 @@ decodeWatcher j = do
 -- | The page's watchers, as served; an entry that does not decode is left out.
 decodeWatchers :: Json -> Array Watcher
 decodeWatchers j = maybe [] (\o -> mapMaybe decodeWatcher (arr o "watchers")) (obj j)
+
+-- | To-do #974: the bridge's code host, on GET /v1/watchers (plain and ?settings=1): its id and label, and whether the
+-- | Plan lane has anything to show there (the Stories watcher works with it). Nothing: an older bridge.
+type BridgeHost = { id :: String, label :: String, plan :: Boolean }
+
+decodeBridgeHost :: Json -> Maybe BridgeHost
+decodeBridgeHost j = do
+  o <- obj j
+  h <- field o "host" >>= obj
+  id <- str h "id"
+  pure { id, label: strOr id h "label", plan: boolOr true h "plan" }
 
 type CiSettings =
   { on :: Boolean

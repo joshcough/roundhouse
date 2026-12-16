@@ -97,12 +97,14 @@ hostLogin p = case maybe "github" _.id p.host of
   "gitlab" -> { id: "gitlab", label: "GitLab", cli: "glab", line: p.glab }
   _ -> { id: "github", label: "GitHub", cli: "gh", line: p.gh }
 
--- | What an off watcher would do, in a few words (its row's line while it is off).
-purpose :: String -> String
-purpose = case _ of
+-- | What an off watcher would do, in a few words (its row's line while it is off). host: the code host's label.
+purpose :: String -> String -> String
+purpose host = case _ of
+  "ci" | host == "GitLab" -> "A to-do for Claude when a GitLab pipeline fails"
   "ci" -> "A to-do for Claude when a GitHub workflow fails"
   "issues" -> "To-dos from your issues and plan files"
-  "changes" -> "Fills the Changes panel"
+  "changes" | host == "GitLab" -> "Fills the MRs lane"
+  "changes" -> "Fills the PRs lane"
   "stories" -> "Reads your stories for the Plan lane"
   "minutes" -> "Warns when GitHub Actions minutes run low"
   "relay" -> "Warns when the relay nears its free daily limit"
@@ -114,7 +116,7 @@ purpose = case _ of
 -- | The watchers the page has settings for, in a fixed order (a row never moves when its state changes).
 entries :: WatchersPage -> Array Entry
 entries p = catMaybes
-  [ p.ci <#> \c -> entry "ci" c.on (if null c.owners && null c.repos then Just "No accounts picked yet" else ghMissing)
+  [ p.ci <#> \c -> entry "ci" c.on (if (hostLogin p).id /= "gitlab" && null c.owners && null c.repos then Just "No accounts picked yet" else ghMissing) -- GitLab: your own projects, no list
   , p.issues <#> \c -> entry "issues" c.on (if c.github + c.gitlab + c.plans == 0 && not c.jira then Just "No sources set up yet" else Nothing)
   , p.changes <#> \c -> entry "changes" c.on ghMissing
   , p.stories <#> \c -> entry "stories" c.on (if null c.repos then Just "No repos picked yet" else ghMissing)
@@ -173,7 +175,7 @@ failWords e raw
 -- | words when it left some ("318 GB free (34%)"), else when it last checked and when it will again.
 rowLine :: Number -> Entry -> String
 rowLine now e
-  | not e.on = purpose e.id
+  | not e.on = purpose e.host e.id
   | Just s <- e.setup = s
   | otherwise = case e.watcher of
       Nothing -> "Not checked yet"
@@ -246,7 +248,7 @@ watchersBody page err open draft now = case page of
         [ HH.span [ cls [ "settings-list-main" ] ]
             ( [ HH.span [ cls [ "settings-list-name" ] ] [ HH.text e.name ] ]
                 -- to-do #958: what it does, while it is on too (an off row's line already says it)
-                <> (if e.on && purpose e.id /= "" then [ HH.span [ cls [ "settings-list-about" ], testId ("board.watcherAbout." <> e.id) ] [ HH.text (purpose e.id) ] ] else [])
+                <> (if e.on && purpose e.host e.id /= "" then [ HH.span [ cls [ "settings-list-about" ], testId ("board.watcherAbout." <> e.id) ] [ HH.text (purpose e.host e.id) ] ] else [])
                 <> [ HH.span [ cls [ "settings-list-line" ], testId ("board.watcherLine." <> e.id) ] [ HH.text (rowLine now e) ] ]
             )
         , stateChip st
@@ -320,10 +322,12 @@ watchersBody page err open draft now = case page of
       running = maybe false (\x -> x.state == "running") e.watcher
       -- Stories cannot be on with no repos (the bridge refuses it): its switch waits for the first repo
       waits = e.id == "stories" && not e.on && maybe false (\c -> null c.repos) p.stories
+      -- UI review (#175, point 7): the switch says what it does; its state is the word beside the dot below
+      runWord = "Run this watcher"
     in
       card ""
-        ( [ if waits then HH.label [ cls [ "bridge-row", "bridge-bool" ] ] [ HH.input [ HP.type_ HP.InputCheckbox, HP.checked false, HP.disabled true, testId ("board.watcherToggle." <> e.id) ], HH.span [ cls [ "bridge-label" ] ] [ HH.text "On" ] ]
-            else switch p ("board.watcherToggle." <> e.id) e.id "on" "On" e.on
+        ( [ if waits then HH.label [ cls [ "bridge-row", "bridge-bool" ] ] [ HH.input [ HP.type_ HP.InputCheckbox, HP.checked false, HP.disabled true, testId ("board.watcherToggle." <> e.id) ], HH.span [ cls [ "bridge-label" ] ] [ HH.text runWord ] ]
+            else switch p ("board.watcherToggle." <> e.id) e.id "on" runWord e.on
           , HH.div [ cls [ "settings-status" ], testId ("board.watcherStatus." <> e.id), HP.attr (HH.AttrName "role") "status" ]
               [ stateChip st, HH.span [ cls [ "settings-status-line" ] ] [ HH.text (statusLine e) ] ]
           ]
@@ -363,7 +367,7 @@ watchersBody page err open draft now = case page of
   fixHint e
     | e.setup == Just (e.host <> " is not signed in on the Mac") = "In a terminal there, run: " <> e.cli <> " auth login"
     | otherwise = case e.id of
-        "issues" -> "See \"More setup\" below"
+        "issues" -> "See \"Set on the Mac\" below"
         "stories" -> "Add one under \"Repos\" below"
         _ -> "Pick accounts under \"What to watch\" below"
 
@@ -377,7 +381,7 @@ watchersBody page err open draft now = case page of
   more :: String -> Array String -> HH.HTML w Action
   more tid lines =
     HH.details [ cls [ "settings-more" ], testId tid ]
-      ([ HH.summary_ [ HH.text "More setup" ] ] <> map (\l -> HH.p [ cls [ "settings-more-line" ] ] [ HH.text l ]) lines)
+      ([ HH.summary_ [ HH.text "Set on the Mac" ] ] <> map (\l -> HH.p [ cls [ "settings-more-line" ] ] [ HH.text l ]) lines)
 
   ghFact :: WatchersPage -> String -> Array (HH.HTML w Action)
   ghFact p tid = let h = hostLogin p in case h.line of
@@ -387,9 +391,37 @@ watchersBody page err open draft now = case page of
 
   ciPage :: WatchersPage -> Entry -> CiSettings -> Array (HH.HTML w Action)
   ciPage p e c =
-    [ about "When a GitHub Actions workflow fails, this adds a to-do for Claude. The to-do clears itself when the workflow passes again."
+    [ about (if gitlab then "When a pipeline fails on the default branch of one of your GitLab projects, this adds a to-do for Claude. The to-do clears itself when the pipeline passes again." else "When a GitHub Actions workflow fails, this adds a to-do for Claude. The to-do clears itself when the workflow passes again.")
     , top p e c.everySec "Check now" (ghFact p "board.watcherGh")
-    , card "What to watch"
+    ]
+      <> (if gitlab then gitlabWatch else githubWatch)
+      <> [ card "Options"
+        [ switch p "board.watcherErrorLines" "ci" "errorLines" "Include the first lines of the failed log" c.errorLines
+        , hint (if c.errorLines then "Up to 12 lines in the to-do; secrets are hidden." else "The to-do has a link to the failed " <> (if gitlab then "pipeline" else "run") <> " only.")
+        , hint (if gitlab then "With this watcher on, you can turn off GitLab's own pipeline emails." else "With this watcher on, you can turn off GitHub's own Actions emails.")
+        ]
+    ]
+      <>
+        ( if null c.repos && null c.exclude then []
+          else
+            [ more "board.watcherMore.ci"
+                ( (if null c.repos then [] else [ "Also watched: " <> joinWith ", " c.repos <> "." ])
+                    <> (if null c.exclude then [] else [ "Left out: " <> joinWith ", " c.exclude <> "." ])
+                    <> [ "Single " <> (if gitlab then "projects" else "repos") <> " to add or leave out are not set on this page: ask Claude on the Mac to add one; it knows where they are kept." ]
+                )
+            ]
+        )
+    where
+    gitlab = (hostLogin p).id == "gitlab"
+    -- to-do #974: GitLab watches the default branch of each project he can push to; nothing to pick
+    gitlabWatch =
+      [ card "What to watch"
+          [ fact "board.watcherCiGitlab" "The default branch of each GitLab project you can push to (the 100 most active)."
+          , hint "Other branches are not watched on GitLab."
+          ]
+      ]
+    githubWatch =
+      [ card "What to watch"
         ( owners
             <>
               [ HH.label [ cls [ "settings-pick" ] ]
@@ -401,23 +433,7 @@ watchersBody page err open draft now = case page of
                   ]
               ]
         )
-    , card "Options"
-        [ switch p "board.watcherErrorLines" "ci" "errorLines" "Include the first lines of the failed log" c.errorLines
-        , hint (if c.errorLines then "Up to 12 lines in the to-do; secrets are hidden." else "The to-do has a link to the failed run only.")
-        , hint "With this watcher on, you can turn off GitHub's own Actions emails."
-        ]
-    ]
-      <>
-        ( if null c.repos && null c.exclude then []
-          else
-            [ more "board.watcherMore.ci"
-                ( (if null c.repos then [] else [ "Also watched: " <> joinWith ", " c.repos <> "." ])
-                    <> (if null c.exclude then [] else [ "Left out: " <> joinWith ", " c.exclude <> "." ])
-                    <> [ "Single repos to add or leave out are set in the \"ci\" part of watchers.json on the Mac (docs/setup.md)." ]
-                )
-            ]
-        )
-    where
+      ]
     seen = maybe [] _.owners p.gh
     choices = ownerChoices (Just c) seen
     owners =
@@ -443,7 +459,7 @@ watchersBody page err open draft now = case page of
   issuesPage p e c =
     [ about "Adds to-dos from issues assigned to you, unticked lines in plan files, and Jira lists."
     , top p e c.everySec "Check now" (if null bits && e.on then [] else [ fact "board.watcherIssuesSources" (if null bits then "No sources set up yet." else "Sources: " <> joinWith ", " bits <> ".") ])
-    , more "board.watcherMore.issues" [ "Sources (repos, plan files, Jira) are set in the \"issues\" part of watchers.json, in the bridge's state folder on the Mac (docs/setup.md)." ]
+    , more "board.watcherMore.issues" [ "Sources (repos, plan files, Jira lists) are not set on this page: ask Claude on the Mac to add one; it knows where they are kept." ]
     ]
     where
     bits = filter (_ /= "")
@@ -456,18 +472,19 @@ watchersBody page err open draft now = case page of
 
   changesPage :: WatchersPage -> Entry -> ChangesSettings -> Array (HH.HTML w Action)
   changesPage p e c =
-    [ about ("Fills the Changes panel: your open " <> (if c.forge == "gitlab" then "merge requests" else "pull requests") <> ", the ones waiting for your review, and every open one in the repos you watch. It only reads.")
+    [ about ("Fills the board's " <> (if c.forge == "gitlab" then "MRs" else "PRs") <> " lane: your open " <> (if c.forge == "gitlab" then "merge requests" else "pull requests") <> ", the ones waiting for your review, and every open one in the " <> repos <> " you watch. It only reads.")
     , top p e c.everySec "Check now" loginLine
     , card "What to show"
         [ serviceLine
         , switch p "board.watcherSet.changes.review" "changes" "review" "Show requests waiting for my review" c.review
         , pick p "changes" "recentDays" "Show my merged or closed ones for" c.recentDays [ 0.0, 7.0, 14.0, 30.0 ] (\x -> if x == 0.0 then "Don't show" else days x)
-        , fact "board.watcherChangesWatch" (if null c.watch then "Watched repos: none." else "Watched repos: " <> joinWith ", " c.watch <> ".")
+        , fact "board.watcherChangesWatch" (if null c.watch then "Watched " <> repos <> ": none." else "Watched " <> repos <> ": " <> joinWith ", " c.watch <> ".")
         ]
-    , more "board.watcherMore.changes" [ "Watched repos are set as \"watch\" in the \"changes\" part of watchers.json on the Mac (docs/setup.md)." ]
+    , more "board.watcherMore.changes" [ upperFirst repos <> " to watch are not set on this page: ask Claude on the Mac to add one; it knows where they are kept." ]
     ]
     where
     gitlab = c.forge == "gitlab"
+    repos = if gitlab then "projects" else "repos" -- to-do #974: GitLab's word
     -- story #175: the service is the bridge's code host (Settings > General); an older bridge still has its own choice
     serviceLine = case p.host of
       Just h -> fact "board.watcherChangesService" ("Code host: " <> h.label <> (if gitlab && c.gitlabHost /= "" then " at " <> c.gitlabHost else "") <> " (set under General).")
@@ -506,7 +523,7 @@ watchersBody page err open draft now = case page of
         , hint (if c.order == "" then "With no order issue, open stories are listed oldest first under \"Not ranked yet\"." else "The stories are ranked by the order issue in " <> c.order <> ".")
         , pick p "stories" "doneDays" "Keep closed stories on the Plan for" c.doneDays [ 7.0, 14.0, 30.0, 60.0, 90.0 ] days
         ]
-    , more "board.watcherMore.stories" [ "How stories are written, ranked and closed: docs/stories.md in the Roundhouse repo." ]
+    , more "board.watcherMore.stories" [ "To write a story, rank the list or close one, ask Claude in chat." ]
     ]
     where
     lastOne = e.on && length c.repos == 1
@@ -609,7 +626,7 @@ watchersBody page err open draft now = case page of
 
   worktreesPage :: WatchersPage -> Entry -> WorktreesSettings -> Array (HH.HTML w Action)
   worktreesPage p e c =
-    [ HH.p [ cls [ if c.dryRun then "settings-fact" else "settings-warn", "settings-removes" ], testId "board.watcherRemoves" ] [ HH.text (if c.dryRun then "Report only: this watcher is set to remove nothing." else "⚠ This watcher removes folders from the Mac: git worktrees whose branch is merged.") ]
+    [ HH.p [ cls [ if c.dryRun then "settings-fact" else "settings-warn", "settings-removes" ], testId "board.watcherRemoves" ] [ HH.text (if c.dryRun then "Report only: this watcher is set to remove nothing." else "Removes folders: this watcher deletes git worktrees on the Mac whose branch is merged.") ]
     , about "Finds git worktrees whose branch is merged and removes them. It adds a to-do for you when a merged one has been kept too long."
     , card "Safety"
         [ switch p "board.watcherDryRun.worktrees" "worktrees" "dryRun" "Only report, don't remove" c.dryRun
@@ -628,7 +645,7 @@ watchersBody page err open draft now = case page of
     , top p e c.everySec (if c.dryRun then "Check now" else "Remove merged worktrees now") []
     , card "Options" [ pick p "worktrees" "stuckDays" "Add a to-do when one is kept longer than" c.stuckDays [ 3.0, 7.0, 14.0, 30.0 ] days ]
     , more "board.watcherWorktreesRepos"
-        [ "Looks in: the repos the live merger knows" <> (if null c.repos then "" else ", " <> joinWith ", " c.repos) <> (if null c.roots then "" else "; repos with worktrees under " <> joinWith ", " c.roots) <> "."
-        , "More places: \"repos\" and \"roots\" in the \"worktrees\" part of watchers.json on the Mac (docs/setup.md)."
+        [ "Looks in: the repos Roundhouse merges for you" <> (if null c.repos then "" else ", " <> joinWith ", " c.repos) <> (if null c.roots then "" else "; repos with worktrees under " <> joinWith ", " c.roots) <> "."
+        , "To look in more places, ask Claude on the Mac to add a repo or a folder; it knows where they are kept."
         ]
     ]

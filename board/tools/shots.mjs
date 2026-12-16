@@ -19,6 +19,7 @@
 // the lanes on screen with their measured left edges and widths, so a sweep can be checked without opening every file.
 import {spawn} from "node:child_process";
 import fs from "node:fs";
+import http from "node:http";
 import os from "node:os";
 import path from "node:path";
 
@@ -810,6 +811,7 @@ async function transcriptRun(port, out) {
     const files = JSON.parse(await b.evalJs("JSON.stringify(window.__saved)"));
     return {note: await note(), file: files.length > n0 ? files[files.length - 1] : null};
   };
+  let mine = "";
   const show = () => b.evalJs(`(() => { const e = document.querySelector('[data-testid="board.transcript"]'); if (e) e.scrollIntoView({block: "center"}); })()`);
   try {
     for (const ts of ["default", "huge"]) for (const [w, h, touch] of [[390, 844, true], [1194, 834, false]]) {
@@ -820,6 +822,15 @@ async function transcriptRun(port, out) {
       await b.evalJs(`(() => { localStorage.clear(); localStorage.setItem("board.textSize", ${JSON.stringify(ts)}); localStorage.setItem("board.settingsTab", "general"); })()`);
       await b.send("Page.reload", {ignoreCache: true}); await sleep(2500);
       await b.evalJs(CATCH);
+      // a message of his own, sent as the board sends one, so the file has both sides
+      if (!mine) { // once a run (the board's sends are rate limited): a message of his, sent as the board sends one
+        mine = "My own words for the transcript " + Date.now();
+        // node:http, not fetch: fetch adds its own sec-fetch headers, and the board's key comes only with a page load
+        const raw = (method, p, headers, body) => new Promise((resolve, reject) => { const q = http.request({host: "127.0.0.1", port, method, path: p, agent: false, headers: {host: "127.0.0.1:" + port, ...headers, ...(body ? {"content-length": Buffer.byteLength(body)} : {})}}, res => { let t = ""; res.setEncoding("utf8"); res.on("data", d => { t += d; }); res.on("end", () => resolve({status: res.statusCode, text: t})); }); q.on("error", reject); q.end(body); });
+        const key = (/name="board-key" content="([^"]*)"/.exec((await raw("GET", "/board/", {})).text) || [])[1];
+        const status = (await raw("POST", "/v1/terminal", {"x-board-key": key, "sec-fetch-site": "same-origin", origin: `http://127.0.0.1:${port}`, "content-type": "application/json"}, JSON.stringify({text: mine}))).status;
+        say(status === 200, `his message sent (${status})`, status);
+      }
       await b.evalJs(`document.querySelector('[data-testid="board.settingsBtn"]').click()`); await sleep(500);
       await b.evalJs(`(() => { const t = document.querySelector('[data-testid="board.settingsTab.general"]'); if (t) t.click(); })()`); await sleep(500);
       await show();
@@ -830,7 +841,7 @@ async function transcriptRun(port, out) {
       await shot(`transcript-${tag}-before`);
       const one = await save();
       say(/^Saved \d+ messages?\. The file is in your downloads\./.test(one.note), `${tag}: the first save: "${one.note}"`, one.note);
-      say(!!one.file && /^roundhouse-chat-\d{4}-\d\d-\d\d-\d{4}\.md$/.test(one.file.name) && one.file.text.startsWith("# Chat transcript") && one.file.text.includes("**You**") && one.file.text.includes("**Claude**") && !one.file.text.includes("<context>"), `${tag}: the file is Markdown with his messages and Claude's (${one.file && one.file.name})`, one.file && one.file.text.slice(0, 300));
+      say(!!one.file && /^roundhouse-chat-\d{4}-\d\d-\d\d-\d{6}\.md$/.test(one.file.name) && one.file.text.startsWith("# Chat transcript") && one.file.text.includes("**You**") && one.file.text.includes("**Claude**") && !one.file.text.includes("<context>"), `${tag}: the file is Markdown with his messages and Claude's (${one.file && one.file.name})`, one.file && one.file.text.slice(0, 300));
       await show(); await shot(`transcript-${tag}-saved`);
       const marker = "Added after the first save " + tag;
       await fetch(`http://127.0.0.1:${port}/v1/inbox`, {method: "POST", headers: {"content-type": "application/json"}, body: JSON.stringify({text: marker, app: "chat"})});
@@ -842,6 +853,12 @@ async function transcriptRun(port, out) {
       await show(); await shot(`transcript-${tag}-nothing-new`);
       const after = await b.evalJs(`(document.querySelector('[data-testid="board.transcriptLine"]') || {}).textContent || ""`);
       say(after.startsWith("Last saved from this device today at"), `${tag}: the line says when: "${after}"`, after);
+      const whole = await b.evalJs(`(() => { const e = document.querySelector('[data-testid="board.transcriptWhole"]'); if (!e) return ""; e.click(); return "x"; })()`);
+      for (let i = 0; i < 40 && whole; i++) { await sleep(200); if ((await note()).startsWith("Saved") && (await note()).length) break; }
+      await sleep(500);
+      const all = JSON.parse(await b.evalJs("JSON.stringify(window.__saved)")).at(-1);
+      say(!!whole && !!all && all.text.includes(marker) && all.text.includes(mine) && all.text.startsWith("# Chat transcript\n"), `${tag}: Save whole conversation saves it all again: "${await note()}"`, all && all.text.slice(0, 200));
+      await show(); await shot(`transcript-${tag}-whole`);
     }
   } finally { await b.close(); }
   return failed;

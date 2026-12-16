@@ -122,7 +122,7 @@ type SettingsView =
   , tabsError :: Maybe String -- why the last Hide or Show was refused
   , shownTabs :: Array { lane :: Lane, name :: String } -- the tabs on the lane bar now (Hide a tab, here too: a phone draws no ⋯)
   , history :: String -- story #213: how much chat history this device keeps, and the bound ("": not read yet)
-  , transcript :: { busy :: Boolean, line :: String, note :: Maybe { text :: String, warn :: Boolean } } -- story #152: Save transcript
+  , transcript :: { busy :: Boolean, line :: String, saved :: Boolean, note :: Maybe { text :: String, warn :: Boolean } } -- story #152: Save transcript
   }
 
 -- | One section of the sheet: its id (data-testid "board.settings.<id>"), title and body.
@@ -329,18 +329,20 @@ transcriptSection v =
   , body:
       [ HH.div [ cls [ "settings-card", "settings-transcript" ], testId "board.transcript" ]
           ( [ HH.h4 [ cls [ "settings-card-title" ] ] [ HH.text "Save transcript" ]
-            , HH.p [ cls [ "settings-fact" ] ] [ HH.text "Your messages and Claude's replies, as a Markdown file you can share or keep." ]
+            , HH.p [ cls [ "settings-fact" ] ] [ HH.text "Your messages and Claude's replies, as a Markdown file you can share or keep. Each save holds only what is new since this device's last save." ]
             , HH.p [ cls [ "dim", "settings-note" ], testId "board.transcriptLine" ] [ HH.text (if v.transcript.line == "" then "Checking…" else v.transcript.line) ]
             , HH.div [ cls [ "settings-actions" ] ]
-                [ HH.button
+                ( [ HH.button
                     [ cls [ "send" ]
                     , HP.type_ HP.ButtonButton
-                    , HE.onClick \_ -> SaveTranscript
+                    , HE.onClick \_ -> SaveTranscript false
                     , HP.disabled v.transcript.busy
                     , testId "board.transcriptSave"
                     ]
                     [ HH.text (if v.transcript.busy then "Saving…" else "Save transcript") ]
-                ]
+                  ]
+                  <> (if v.transcript.saved then [ HH.button [ cls [ "chip" ], HP.type_ HP.ButtonButton, HE.onClick \_ -> SaveTranscript true, HP.disabled v.transcript.busy, testId "board.transcriptWhole" ] [ HH.text "Save whole conversation" ] ] else [])
+                )
             ]
               <> maybe []
                 ( \n -> [ HH.p [ cls [ if n.warn then "settings-warn" else "settings-fact" ], testId "board.transcriptNote", HP.attr (HH.AttrName "role") (if n.warn then "alert" else "status") ] [ HH.text n.text ] ]

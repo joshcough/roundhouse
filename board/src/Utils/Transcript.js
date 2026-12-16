@@ -26,19 +26,19 @@ export function markSet(keptKey, mark, store = storage()) {
 }
 
 const pad = n => String(n).padStart(2, "0");
-// roundhouse-chat-2026-12-17-1504.md, in this device's time
+// roundhouse-chat-2026-12-17-150407.md, in this device's time (to the second: two saves in a minute differ)
 export function fileName(now) {
   const d = new Date(now);
-  return "roundhouse-chat-" + d.getFullYear() + "-" + pad(d.getMonth() + 1) + "-" + pad(d.getDate()) + "-" + pad(d.getHours()) + pad(d.getMinutes()) + ".md";
+  return "roundhouse-chat-" + d.getFullYear() + "-" + pad(d.getMonth() + 1) + "-" + pad(d.getDate()) + "-" + pad(d.getHours()) + pad(d.getMinutes()) + pad(d.getSeconds()) + ".md";
 }
 // The line under Save transcript: when this device last saved, in its own words.
 export function markLine(mark, now) {
-  if (!mark || !mark.at) return "Not saved from this device yet. The first save holds the whole conversation.";
+  if (!mark || !mark.at) return "Not saved from this device yet: the first save holds the whole conversation.";
   const d = new Date(mark.at), today = new Date(now);
   const time = d.toLocaleTimeString("en-US", {hour: "numeric", minute: "2-digit"});
   const same = d.getFullYear() === today.getFullYear() && d.getMonth() === today.getMonth() && d.getDate() === today.getDate();
   const day = same ? "today" : d.toLocaleDateString("en-US", {month: "short", day: "numeric", ...(d.getFullYear() === today.getFullYear() ? {} : {year: "numeric"})});
-  return "Last saved from this device " + day + " at " + time + ". The next save holds only what came after it.";
+  return "Last saved from this device " + day + " at " + time + ".";
 }
 
 // ---- handing the file over. env: {native, share, download} (tests give their own). → "shared" | "downloaded" | "cancelled" | "failed"

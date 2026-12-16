@@ -114,15 +114,17 @@ spec = describe "Settings: tabs (to-do #761)" do
       elem "text=Checking…" f `shouldEqual` true
       elem "testid=board.transcriptNote" f `shouldEqual` false
     let
-      line = "Not saved from this device yet. The first save holds the whole conversation."
+      line = "Not saved from this device yet: the first save holds the whole conversation."
       at t = (browser General) { transcript = t }
-      busy = facts (at { busy: true, line, note: Nothing })
-      saved = facts (at { busy: false, line, note: Just { text: "Saved 12 messages.", warn: false } })
-      refused = facts (at { busy: false, line, note: Just { text: "Not saved: the bridge is not answering", warn: true } })
+      busy = facts (at { busy: true, line, saved: false, note: Nothing })
+      saved = facts (at { busy: false, line, saved: true, note: Just { text: "Saved 12 messages.", warn: false } })
+      refused = facts (at { busy: false, line, saved: false, note: Just { text: "Not saved: the bridge is not answering", warn: true } })
     elem ("text=" <> line) busy `shouldEqual` true
     elem "text=Saving…" busy `shouldEqual` true
     elem "text=Saved 12 messages." saved `shouldEqual` true
     elem "class=settings-fact" saved `shouldEqual` true
+    elem "testid=board.transcriptWhole" saved `shouldEqual` true -- once this device saved: the whole conversation again
+    elem "testid=board.transcriptWhole" busy `shouldEqual` false
     elem "class=settings-warn" refused `shouldEqual` true
     elem "testid=board.transcript" (facts (browser Connection)) `shouldEqual` false
 

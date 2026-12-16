@@ -7,7 +7,7 @@ import assert from "node:assert/strict";
 import fs from "node:fs";
 import http from "node:http";
 import path from "node:path";
-import {TRANSCRIPT_ROWS_MAX, cursorOf, cursorParse, noteWho, transcriptMarkdown, transcriptPage, transcriptRows, tzParse} from "../bridge/transcript.mjs";
+import {TRANSCRIPT_ROWS_MAX, hardBreaks, cursorOf, cursorParse, noteWho, transcriptMarkdown, transcriptPage, transcriptRows, tzParse} from "../bridge/transcript.mjs";
 import {createArchive} from "../bridge/history.mjs";
 import {APP_BOARD_ROUTES, BOARD_ROUTES, appBoardRouteOk, boardRouteOk} from "../bridge/board.mjs";
 import {startBridgeProc} from "./helpers/bridge-proc.mjs";
@@ -37,11 +37,18 @@ test("transcript rows: his acked words without the context block, the AI's notes
   assert.equal(rows[0].text, "play it again");
   const md = transcriptMarkdown(rows, {tz: 0, now: T0 + 25 * 60 * MIN});
   assert.ok(!/secret context|<context>|Got it|STATUS|hand-off|another app|worker-1/.test(md), md);
-  assert.match(md, /^# Chat transcript\n\nSaved 2026-12-17 10:00\. 4 messages, 2026-12-16 09:00 to 2026-12-17 09:00\.\n/);
+  assert.match(md, /^# Chat transcript\n\nSaved 2026-12-17 10:00 \(times are UTC\+00:00\)\. 4 messages, 2026-12-16 09:00 to 2026-12-17 09:00\.\n/);
+  assert.match(transcriptMarkdown(rows, {tz: -330, now: T0, continued: true}), /^# Chat transcript \(continued\)\n\nSaved 2026-12-16 03:30 \(times are UTC-05:30\)\..*Goes on from this device's last save\./);
   assert.match(md, /## 2026-12-16\n\n\*\*You\*\* · 09:00\n\nplay it again\n\n\*\*Claude\*\* · 09:01\n\nPlaying it again\.\n/);
   assert.match(md, /\*\*helper\*\* · 09:06\n\n\n\n_\(1 picture not included\)_/);
   assert.match(md, /## 2026-12-17\n\n\*\*You\*\* · 09:00\n\nnext day\n/);
   assert.match(transcriptMarkdown(rows, {tz: 480, now: T0}), /\*\*You\*\* · 17:00/, "times in the device's zone");
+});
+
+test("transcript: a message's single line breaks stay breaks in a Markdown viewer, never inside a code fence", () => {
+  assert.equal(hardBreaks("one\ntwo\n\nthree"), "one  \ntwo\n\nthree");
+  assert.equal(hardBreaks("see:\n```\na\nb\n```\nend"), "see:\n```\na\nb\n```\nend");
+  assert.equal(hardBreaks("kept  \nas is"), "kept  \nas is");
 });
 
 test("transcript rows: the archive's months and the live files, a row in both once (the live copy)", t => {
@@ -153,11 +160,11 @@ test("device mark: none until a save; per bridge (pairing again keeps it); a dam
 
 test("device mark line and file name", () => {
   const now = new Date(2026, 11, 17, 15, 4).getTime();
-  assert.equal(T.markLine({after: "", at: 0}, now), "Not saved from this device yet. The first save holds the whole conversation.");
-  assert.match(T.markLine({after: "x", at: new Date(2026, 11, 17, 9, 5).getTime()}, now), /^Last saved from this device today at 9:05\sAM\. The next save holds only what came after it\.$/);
+  assert.equal(T.markLine({after: "", at: 0}, now), "Not saved from this device yet: the first save holds the whole conversation.");
+  assert.match(T.markLine({after: "x", at: new Date(2026, 11, 17, 9, 5).getTime()}, now), /^Last saved from this device today at 9:05\sAM\.$/);
   assert.match(T.markLine({after: "x", at: new Date(2026, 11, 2, 21, 0).getTime()}, now), /^Last saved from this device Dec 2 at 9:00\sPM\./);
   assert.match(T.markLine({after: "x", at: new Date(2025, 0, 2, 21, 0).getTime()}, now), /Jan 2, 2025 at/);
-  assert.equal(T.fileName(now), "roundhouse-chat-2026-12-17-1504.md");
+  assert.equal(T.fileName(now), "roundhouse-chat-2026-12-17-150400.md");
 });
 
 test("handing the file over: the app's sheet first, then the browser's share, else a download; a closed share is cancelled", async () => {

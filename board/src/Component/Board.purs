@@ -202,7 +202,7 @@ type State =
   , rev :: String
   , threadMore :: Boolean
   , historyLine :: String -- story #213: Settings > General's line of how much chat history this device keeps ("": not read yet)
-  , transcript :: { busy :: Boolean, line :: String, note :: Maybe { text :: String, warn :: Boolean } } -- story #152: Save transcript's state, this device's last save, and what the last press did
+  , transcript :: { busy :: Boolean, line :: String, saved :: Boolean, note :: Maybe { text :: String, warn :: Boolean } } -- story #152: Save transcript's state, this device's last save, and what the last press did
   , threadLoaded :: Boolean
   , draft :: String
   , shots :: Array Shot -- his pictures for the next message (docs/plans/2026-12-11-board-send-pictures.md)
@@ -409,7 +409,7 @@ initialState i =
   , rev: ""
   , threadMore: false
   , historyLine: ""
-  , transcript: { busy: false, line: "", note: Nothing }
+  , transcript: { busy: false, line: "", saved: false, note: Nothing }
   , threadLoaded: false
   , draft: ""
   , shots: []
@@ -1865,17 +1865,18 @@ handleAction = case _ of
     unless open settingsClosed
   -- story #152: GET /v1/board/transcript after this device's mark; the file handed over (the app's share sheet, the
   -- browser's, or a download); the mark moves only once it was, so a cancelled share skips nothing
-  SaveTranscript -> do
+  SaveTranscript whole -> do
     busy <- H.gets _.transcript.busy
     unless busy do
       H.modify_ \st -> st { transcript = st.transcript { busy = true, note = Nothing } }
       key <- liftEffect Kept.bridge
-      m <- liftEffect (Transcript.mark key)
+      m0 <- liftEffect (Transcript.mark key)
+      let m = if whole then m0 { after = "" } else m0 -- the whole conversation: from the start, and the mark ends where it does
       z <- liftEffect Transcript.tz
       r <- getJson ("../v1/board/transcript?tz=" <> show z <> (if m.after == "" then "" else "&after=" <> m.after))
       now <- liftEffect nowMs
       note <- case r of
-        Left e -> pure { text: "Not saved: " <> errorText e, warn: true }
+        Left e -> pure { text: "Not saved: " <> errorText e <> ". Try again in a moment.", warn: true }
         Right j -> case transcriptAnswer j of
           Nothing -> pure { text: "Not saved: the bridge's answer was not understood.", warn: true }
           Just a
@@ -1891,7 +1892,7 @@ handleAction = case _ of
                           <> (if a.more then " There is more: press Save transcript again for the rest." else "")
                       , warn: false
                       }
-                  "cancelled" -> pure { text: "Not saved: the share was closed. The next save starts from the same place.", warn: false }
+                  "cancelled" -> pure { text: "Not saved: you closed the share sheet. The next save starts from the same place.", warn: true }
                   _ -> pure { text: "Not saved: this device could not share or download the file.", warn: true }
       H.modify_ \st -> st { transcript = st.transcript { busy = false } }
       transcriptLine (Just note)
@@ -2346,7 +2347,7 @@ transcriptLine note = do
   key <- liftEffect Kept.bridge
   m <- liftEffect (Transcript.mark key)
   now <- liftEffect nowMs
-  H.modify_ \st -> st { transcript = st.transcript { line = Transcript.markLine m now, note = note } }
+  H.modify_ \st -> st { transcript = st.transcript { line = Transcript.markLine m now, saved = m.at > 0.0, note = note } }
 
 -- | GET /v1/board/transcript's answer: {markdown, count, last, more}.
 transcriptAnswer :: Json -> Maybe { markdown :: String, count :: Int, last :: String, more :: Boolean }

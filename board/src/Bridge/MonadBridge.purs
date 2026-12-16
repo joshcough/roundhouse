@@ -34,6 +34,7 @@ module Bridge.MonadBridge
   , bridgeRestart
   , watcherPost
   , codeHostPost
+  , gitlabHostPost
   , addonPost
   ) where
 
@@ -193,6 +194,11 @@ watcherPost id run body = postJson ("../v1/watchers/" <> id <> (if run then "/ru
 -- | Settings > General > Code host (story #175): POST /v1/code-host {host}. The Mac's keyed board only.
 codeHostPost :: forall m. MonadBridge m => String -> m (Either ApiError Json)
 codeHostPost host = postJson "../v1/code-host" (fromObject (O.fromFoldable [ Tuple "host" (fromString host) ]))
+
+-- | Settings > General > Code host > GitLab host (to-do #1069): POST /v1/code-host {gitlabHost} saves it ("" = glab's
+-- | own default) and checks the sign-in there at once. The Mac's keyed board only.
+gitlabHostPost :: forall m. MonadBridge m => String -> m (Either ApiError Json)
+gitlabHostPost h = postJson "../v1/code-host" (fromObject (O.fromFoldable [ Tuple "gitlabHost" (fromString h) ]))
 
 -- | Settings > Add-ons (docs/add-ons.md): one change to an add-on ({key: value}; action ""), or one of its jobs
 -- | (install | update | check | uninstall | cancel). The Mac's keyed board only.

@@ -199,6 +199,16 @@ Changes panel. A watcher that works with the other host only is not run and not 
 when you change the host back; the Code host part names what is not running. `GET /v1/code-host` reads it,
 `POST /v1/code-host {"host": "gitlab"}` changes it (the Mac's own board, or a program on the Mac).
 
+On a GitLab bridge the Code host part also says who `glab` is signed in as and on which host, or why not: glab was not
+found (the bridge looks on its own PATH and in Homebrew's `/opt/homebrew/bin` and `/usr/local/bin`, since a launch
+agent's PATH may lack them), not signed in to that host (with glab's own first line, never a token), or signed in to
+several hosts with none chosen. The host is the **GitLab host** field there (the Changes watcher's `"gitlabHost"`;
+Check saves it and asks at once, `POST /v1/code-host {"gitlabHost": "gitlab.example.com"}`); empty, it is glab's own
+default host when glab is signed in there, else the one host `glab auth status` lists as signed in. The GitLab watchers
+ask the same host. The bridge never reads your shell profile: if glab works in a terminal only because the profile sets
+`GITLAB_TOKEN`, `GLAB_CONFIG_DIR` or `XDG_CONFIG_HOME`, sign in once with `glab auth login --hostname <host>` so glab
+keeps the sign-in itself.
+
 Which watchers work with which host:
 
 | Watcher | GitHub | GitLab |

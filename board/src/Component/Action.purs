@@ -94,6 +94,8 @@ data Action
   | WatchersLoad
   | CodeHostAsk (Maybe String) -- the host tapped, asked about first (Nothing: Cancel)
   | CodeHostSet String -- POST /v1/code-host {host}
+  | GitlabHostInput String -- to-do #1069: the GitLab host being typed (Settings > General > Code host)
+  | GitlabHostCheck -- POST /v1/code-host {gitlabHost}: save it and check the sign-in there
   | WatcherSet String Json
   | WatcherRun String
   -- | Settings, Watchers (to-do #838): open one watcher's own page from the list (Nothing: back to the list)

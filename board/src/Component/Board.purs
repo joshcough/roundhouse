@@ -46,6 +46,7 @@ import Component.PlanHelpers (PlanFilter, PlanState, applyStories, storyRepoChec
 import Component.PlanPanel as PlanPanel
 import Bridge.Types.Status (Hold, QuestionCard, Status, decodeStatus)
 import Bridge.MonadBridge (compactSession) -- to-do #516
+import Bridge.MonadBridge (gitlabHostPost) -- to-do #1069
 import Bridge.MonadBridge (staleTodo) -- "Still want these?"; its own line, so other branches that edit the long import merge
 import Bridge.Types.Phone (decodeQr)
 import Bridge.Types.BridgeSettings (BridgeSettings, decodeBridgeSettings)
@@ -315,6 +316,7 @@ type State =
   , watcherError :: Maybe String
   , codeHostError :: Maybe String
   , codeHostNote :: Maybe String -- what the last change did ("Now GitLab. Turned on: ...")
+  , gitlabHost :: { text :: Maybe String, error :: Maybe String, checking :: Boolean } -- to-do #1069: the GitLab host field (Nothing: untouched, the saved one shows), a refusal, Check pressed
   , codeHostAsk :: Maybe String -- the host tapped and not yet confirmed (UI review: the change is asked about first)
   , watcherOpen :: Maybe String -- Settings > Watchers (to-do #838): the watcher whose own page is open (Nothing: the list)
   , watcherCard :: Maybe { id :: String, card :: Maybe WatcherCard, error :: Maybe String } -- to-do #710: a watcher row tapped (GET /v1/watchers/<id>)
@@ -495,6 +497,7 @@ initialState i =
   , watcherError: Nothing
   , codeHostError: Nothing
   , codeHostNote: Nothing
+  , gitlabHost: { text: Nothing, error: Nothing, checking: false }
   , codeHostAsk: Nothing
   , watcherOpen: Nothing
   , watcherCard: Nothing
@@ -598,7 +601,7 @@ header s =
 
 -- | The header's gear and the Settings sheet (Component.Settings): what they draw from the state.
 settingsView :: State -> Settings.SettingsView
-settingsView s = { phone: s.status >>= _.phone, phoneQr: s.phoneQr, phoneError: s.phoneError, open: s.settingsOpen, bridge: s.bridge, bridgeError: s.bridgeError, bridgeUrl: s.bridgeUrl, restarting: isJust s.bridgeRestarting, native: s.native, now: s.now, shell: s.shell, profileForm: s.profileForm, removing: s.removing, watchers: s.watcherPage, watchersError: s.watcherError, codeHost: s.watcherPage >>= _.codeHost, codeHostError: s.codeHostError, codeHostNote: s.codeHostNote, codeHostAsk: s.codeHostAsk, watcher: s.watcherOpen, storyRepoDraft: { text: s.storyRepoDraft, error: s.storyRepoError }, addons: s.addonsPage, addonsError: s.addonsError, addonLog: s.addonLog, addonRemoving: s.addonRemoving, tab: s.settingsTab, liveRoad: maybe "" _.road s.road }
+settingsView s = { phone: s.status >>= _.phone, phoneQr: s.phoneQr, phoneError: s.phoneError, open: s.settingsOpen, bridge: s.bridge, bridgeError: s.bridgeError, bridgeUrl: s.bridgeUrl, restarting: isJust s.bridgeRestarting, native: s.native, now: s.now, shell: s.shell, profileForm: s.profileForm, removing: s.removing, watchers: s.watcherPage, watchersError: s.watcherError, codeHost: s.watcherPage >>= _.codeHost, codeHostError: s.codeHostError, codeHostNote: s.codeHostNote, codeHostAsk: s.codeHostAsk, gitlabHost: s.gitlabHost, watcher: s.watcherOpen, storyRepoDraft: { text: s.storyRepoDraft, error: s.storyRepoError }, addons: s.addonsPage, addonsError: s.addonsError, addonLog: s.addonLog, addonRemoving: s.addonRemoving, tab: s.settingsTab, liveRoad: maybe "" _.road s.road }
 
 -- | The lane bar: one chip per lane, always all four in the same place (on = on screen). A chip SHOWS its lane
 -- | (un-hidden, and it takes the last place when not all fit). When every shown lane fits, a chip whose lane is on
@@ -1743,6 +1746,17 @@ handleAction = case _ of
     H.modify_ _ { watcherOpen = Nothing } -- the open watcher's page may be one the new host does not have
     handleAction WatchersLoad
     handleAction AddonsLoad
+  GitlabHostInput t -> H.modify_ _ { gitlabHost = { text: Just t, error: Nothing, checking: false } }
+  GitlabHostCheck -> do
+    st <- H.get
+    let h = trim (fromMaybe (maybe "" _.gitlabHost (st.watcherPage >>= _.changes)) st.gitlabHost.text)
+    unless st.gitlabHost.checking do
+      H.modify_ _ { gitlabHost = st.gitlabHost { checking = true, error = Nothing } }
+      r <- gitlabHostPost h
+      case r of
+        Right _ -> H.modify_ _ { gitlabHost = { text: Nothing, error: Nothing, checking: false } }
+        Left e -> H.modify_ \s -> s { gitlabHost = s.gitlabHost { error = Just (errorText e), checking = false } }
+      handleAction WatchersLoad
   WatcherSet id patch -> do
     r <- watcherPost id false patch
     H.modify_ _ { watcherError = either (Just <<< errorText) (const Nothing) r }

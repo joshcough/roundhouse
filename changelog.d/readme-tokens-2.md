@@ -1,1 +1,2 @@
-- Token report: every review (plan, UI, extra rounds) now counts as work you would do anyway, not overhead; their switches stay. README and docs/token-overhead.md numbers remeasured (to-do #1035).
+- Token report: every review (plan, UI, extra rounds) now counts as work you would do anyway, not overhead; their switches stay (to-do #1035).
+- README "What it costs in tokens" and docs/token-overhead.md lead with an audit of a real week: overhead about 28% of cost (13-38%), its sources with model and switch, and a plain note that the built-in report undercounts until its fix lands.

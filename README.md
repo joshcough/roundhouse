@@ -80,37 +80,34 @@ The app on an iPhone and an iPad, in its demo mode (Settings, Connection, **Try 
 
 ## What it costs in tokens
 
-Every part of Roundhouse that costs tokens is counted, and the costly ones can be turned off. **Settings > Tokens** on
-the board shows where this Mac's Claude tokens went over the last 7 days, per day and per week, split into the main
-session, workers, reviewers, watchers, hooks and briefs, and skills. The headline is what Roundhouse **adds** beyond
-plain terminal Claude Code; the work you would do anyway (your asks, coding agents, every review) is shown apart.
-It reads only this profile's own Claude Code transcripts on this Mac (counts, never their text; no account, key or
-other profile). `node tools/token-report.mjs` prints the same in a terminal.
+Roundhouse runs more Claude calls than plain terminal Claude Code: a coordinator session that relays, workers that
+pause and pick up again, bridge commands. Measured on one Mac on 2026-12-16, over one person's heavy week of home use
+(7 days, at list prices), **Roundhouse overhead was about 28% of total Claude cost (range 13% to 38%)**. Your own
+week will differ.
 
-Measured on one Mac on 2026-12-16 with `node tools/token-report.mjs`: one person's heavy week of home use (7 days, all
-with use), at list prices. Shares are of that week's whole Claude cost; your own week will differ, and Settings >
-Tokens shows it.
+| Where the overhead comes from | Share of total cost | Which model runs it | Switch that cuts it |
+|---|---:|---|---|
+| The coordinator session's context: every main-session call re-reads it (relaying, watcher wakes, bridge commands; real answering left out) | about 14% | the main session's model | none (compact the session sooner; see the wakes below) |
+| Cache rebuilds in workers and reviewers after a pause of 5 minutes or more (their cache lasts 5 minutes, the main session's an hour) | about 10% after sitting idle; up to 17% counting pauses for slow commands | that worker's or reviewer's model | none |
+| Bridge-only status calls in workers and reviewers (step ticks, receipts) | about 2.5% | that worker's or reviewer's model | none |
+| Helpers a worker started (half counted as overhead) | about 2% (4% in all) | the model picked for each job | Workers may start helpers |
+| **All overhead** | **about 28% (13% to 38%)** | | |
 
-| Added by Roundhouse | Share of total cost | Per wake | Which model runs it | Switch that cuts it |
-|---|---:|---:|---|---|
-| Helpers a worker started | 4.0% | | the model picked for each job | Workers may start helpers |
-| Relaying worker reports and waits | 3.1% | | the main session's model | none |
-| Watcher restarts (its wait ran out) | 2.0% | 10.5¢ | watcher: a script, no model; the wake: the main session's model | none |
-| Ready to-dos (TODO READY, QUEUE READY) | 1.2% | 13.1¢ | watcher: no model; the wake: the main session's model | Wake Claude when a to-do is ready |
-| Worker briefs (written and re-read) | 0.7% | | the main session's model writes, the worker's model reads | none |
-| Step ticks and receipts in workers and reviewers | 0.5% | | that worker's or reviewer's model | none |
-| Watcher lines read | 0.3% | | the main session's model | none |
-| Replies, notes and other bridge commands | 0.3% | | the main session's model | none |
-| Coordinator skill | 0.3% | | the main session's model | none |
-| Plan writers | 0.1% | | the model picked for each job | none (part of a workflow you choose) |
-| Start-up brief and hook notes | 0.1% | | the main session's model | none |
-| Idle and stalled work (TODO IDLE, STALLED) | 0.1% | 15.2¢ | watcher: no model; the wake: the main session's model | Wake Claude about idle or stalled work |
-| Messages from another bridge (PEER MSG) | 0.1% | 13.9¢ | watcher: no model; the wake: the main session's model | none |
-| Work check (WORK CHECK) | <0.1% | 9.5¢ | watcher: no model; the wake: the main session's model | Work check every 10 minutes |
-| **All overhead** | **13%** | | | |
-| Work you would do anyway (your asks, coding workers, every review) | 87% | | | |
+The low end (13%) counts only the coordinator, less its real answering, and the status calls; the high end (38%)
+counts every rebuild and every helper in full. Watchers are scripts and use no model: what they cost is the main-session
+turn each one wakes. Per wake, that week:
 
-Reviews are work you would do anyway, so they count as baseline, but each kind still has its switch:
+| Watcher wake | Per wake | Switch that cuts it |
+|---|---:|---|
+| Watcher restart (its wait ran out) | 10.5¢ | none |
+| Ready to-dos (TODO READY, QUEUE READY) | 13.1¢ | Wake Claude when a to-do is ready |
+| Idle and stalled work (TODO IDLE, STALLED) | 15.2¢ | Wake Claude about idle or stalled work |
+| Messages from another bridge (PEER MSG) | 13.9¢ | none |
+| Work check (WORK CHECK) | 9.5¢ | Work check every 10 minutes |
+
+A wake's cost is mostly re-reading the main session's context, so it grows with the context.
+
+Reviews are work you would do anyway, so they are not overhead, but each kind has its switch:
 
 | Review | Share of total cost | Which model runs it | Switch that cuts it |
 |---|---:|---|---|
@@ -119,21 +116,20 @@ Reviews are work you would do anyway, so they count as baseline, but each kind s
 | Plan reviews | 2.6% | Fable, or Opus with **Fable for reviewers** off | Plan review |
 | Extra review rounds | 0% (none that week) | Fable, or Opus with **Fable for reviewers** off | Review rounds per job |
 
-A wake is one turn of the main session started by a watcher line; its cost is mostly re-reading the session's context,
-so it grows with the context. That week 78% of the reviewers' cost was Fable.
+That week 78% of the reviewers' cost was Fable.
 
-How it is proved: the token counts are exact, from the usage Claude Code records in its transcripts, priced per model
-from `bridge/token-prices.json`. Which item each count is booked to is an estimate (see below).
+**The built-in report undercounts today.** **Settings > Tokens** on the board (and `node tools/token-report.mjs` in a
+terminal) shows where this profile's tokens went over the last 7 days, by part and item, with the switches beside
+them. It reads only this profile's own Claude Code transcripts on this Mac (counts, never their text; no account, key
+or other profile). It sizes overhead by the length of the text Roundhouse adds, not by the calls that text causes, so
+on the same week it showed 13% where the audit above found about 28%. A fix is queued.
+
+How it is proved: the token count of every API call is exact, from the usage Claude Code records in its transcripts,
+priced per model from `bridge/token-prices.json`; an independent sum of that week's calls matched the report's total
+to within 0.1%. Which calls count as overhead is a judgement, which is why the range is given.
 `tests/tokens-report.test.mjs` checks the report's arithmetic (the parts add up to the total, the overhead items add
 up to the overhead) on a made-up projects folder; that folder is used only by the tests, never for these numbers.
-
-How it is measured: the tokens of every API call come from the usage Claude Code records in the transcripts (exact),
-priced per model from `bridge/token-prices.json`. Which wake a main-session call belongs to (the line or message
-before it), how a call's new tokens split between the text that arrived in it, and whether an agent is a worker,
-reviewer or plan writer are estimates, and the view says so. A wake costs one or more calls that re-read the main
-session's whole context: about context size x the cache-read price, so with a 200k-token context on Opus about $0.04
-a call; your own numbers are in Settings > Tokens. The fixed text sizes (the brief, the skill, a watcher line) are in
-[docs/token-overhead.md](docs/token-overhead.md).
+The fixed text sizes (the brief, the skill, a watcher line) are in [docs/token-overhead.md](docs/token-overhead.md).
 
 The switches are per bridge, saved in its state folder, and apply to the next job with no restart.
 

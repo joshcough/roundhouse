@@ -1,0 +1,523 @@
+import XCTest
+@testable import BridgeChat
+
+/// Every Connect test's own settings and key store: nothing touches the real UserDefaults or the Keychain.
+@MainActor
+enum ConnectFixture {
+    nonisolated static let key = "sk-test-not-real"
+    static var defaults = UserDefaults(suiteName: "connect-none")!
+    static var store = MemoryAIKeyStore()
+    private static var savedKeyStore: AIKeyStore?
+    private static var savedDefaults: UserDefaults?
+    private static var savedPayload = ""
+    private static var savedAppKeys: AppKeyStore?
+
+    /// A store-build config: no bridge address at all.
+    nonisolated static var noBridge: BridgeConfig { BridgeConfig(baseURL: URL(string: "https://\(BridgeConfig.noBridgeHost)/")!, sessionKey: "k") }
+    nonisolated static var bridge: BridgeConfig { BridgeConfig(baseURL: URL(string: "https://h.example/claude")!, token: "bridge-token", sessionKey: "k") }
+
+    static func begin() {
+        savedKeyStore = AIConnect.keyStore; savedDefaults = AIConnect.defaults; savedPayload = AIConnect.payloadWords
+        savedAppKeys = BridgeAppKey.store
+        defaults = UserDefaults(suiteName: "connect-" + UUID().uuidString)!
+        store = MemoryAIKeyStore()
+        AIConnect.defaults = defaults
+        AIConnect.keyStore = store
+        BridgeAppKey.store = MemoryAppKeyStore()
+    }
+    static func end() {
+        if let savedKeyStore { AIConnect.keyStore = savedKeyStore }
+        if let savedDefaults { AIConnect.defaults = savedDefaults }
+        if let savedAppKeys { BridgeAppKey.store = savedAppKeys }
+        AIConnect.payloadWords = savedPayload
+        NativeRelay.shared.uninstall()
+    }
+    /// A key saved and in use, as a good Test leaves it.
+    static func connect(_ p: AIProvider, model: String = "m1") {
+        try! AIConnect.save(p, key: key, model: model)
+    }
+}
+
+/// A host that offers Connect your AI, with an optional on-device model.
+@MainActor
+final class ConnectHost: ChatHost {
+    var systemPrompt = "SYS"
+    var appName = "Test App"
+    var tools = [ToolSpec(name: "act", description: "d", schema: .object(["type": .string("object")]))]
+    var results: [ToolResult] = []
+    var ran: [ToolCall] = []
+    var offers = true
+    var words: String?
+    var backend: LocalBackend?
+    var single = false
+    var defaultURL: String?
+    func context() -> String { "fact: 1" }
+    func run(_ call: ToolCall) async -> ToolResult { ran.append(call); return results.isEmpty ? .final("ok") : results.removeFirst() }
+    var offersConnect: Bool { offers }
+    var connectWords: String? { words }
+    var localBackend: LocalBackend? { backend }
+    var singleAI: Bool { single }
+    var bridgeDefaultURL: String? { defaultURL }
+}
+
+/// A transport that can fail like a network that is not there, per request.
+final class NetTransport: ChatTransport, @unchecked Sendable {
+    typealias Reply = (status: Int, lines: [String])
+    private let lock = NSLock()
+    private var _requests: [URLRequest] = []
+    let script: (URLRequest) throws -> Reply
+    init(_ script: @escaping (URLRequest) throws -> Reply) { self.script = script }
+    var requests: [URLRequest] { lock.lock(); defer { lock.unlock() }; return _requests }
+    func send(_ req: URLRequest) async throws -> (status: Int, lines: AsyncThrowingStream<String, Error>) {
+        lock.lock(); _requests.append(req); lock.unlock()
+        let r = try script(req)
+        return (r.status, AsyncThrowingStream { c in r.lines.forEach { c.yield($0) }; c.finish() })
+    }
+    func to(_ host: String) -> [URLRequest] { requests.filter { $0.url?.host == host } }
+}
+
+let companyHi = [content("Hi"), stopChunk, "data: [DONE]"]
+
+@MainActor
+final class ConnectTests: XCTestCase {
+    let key = ConnectFixture.key
+    override func setUp() async throws { ConnectFixture.begin() }
+    override func tearDown() async throws { ConnectFixture.end() }
+
+    private func session(_ host: ConnectHost, _ t: ChatTransport, dir: URL = tmpDir(), config: BridgeConfig = ConnectFixture.noBridge) -> ChatSession {
+        ChatSession(host: host, sessionKey: "k", store: ChatStore(directory: dir, sessionKey: "k"), transport: t, config: { config })
+    }
+    private func everyValue(_ d: UserDefaults) -> String {
+        d.dictionaryRepresentation().map { "\($0.key)=\($0.value)" }.joined(separator: "\n")
+    }
+    private func headerText(_ r: URLRequest) -> String {
+        (r.allHTTPHeaderFields ?? [:]).map { "\($0.key): \($0.value)" }.joined(separator: "\n")
+    }
+
+    // MARK: AC4: storage
+
+    /// Test saves the key in the key store only; the company, the model and the in-use flag in keys of their own; the
+    /// bridge's keys (address, token, model) are never written.
+    func testKeyLivesOnlyInTheKeyStore() async {
+        let t = FakeTransport { req, _ in
+            req.value(forHTTPHeaderField: "Authorization") == "Bearer \(ConnectFixture.key)"
+                ? (200, [#"{"data":[{"id":"gpt-5"},{"id":"gpt-5-mini"}]}"#]) : (401, [#"{"error":{"message":"bad"}}"#])
+        }
+        let m = ConnectAIModel(transport: t)
+        m.provider = .openai
+        m.key = "  \(key)\n"
+        await m.test()
+        XCTAssertTrue(m.ok, m.status)
+        XCTAssertEqual(m.status, "Connected to OpenAI \u{00B7} using gpt-5-mini")
+        XCTAssertEqual(m.key, "", "never kept in the view once saved")
+        XCTAssertEqual(ConnectFixture.store.get(), key)
+        let d = ConnectFixture.defaults
+        XCTAssertEqual(d.string(forKey: AIConnect.providerKey), "openai")
+        XCTAssertEqual(d.string(forKey: AIConnect.modelKey), "gpt-5-mini")
+        XCTAssertTrue(d.bool(forKey: AIConnect.inUseKey))
+        XCTAssertEqual([AIConnect.providerKey, AIConnect.modelKey, AIConnect.inUseKey], ["aiConnectProvider", "aiConnectModel", "aiConnectInUse"])
+        for k in ["bridgeURL", "bridgeToken", "aiModel"] { XCTAssertNil(d.object(forKey: k), k) }
+        XCTAssertFalse(everyValue(d).contains(key), "the key is never in UserDefaults")
+        XCTAssertEqual(AIConnect.connected?.id, "openai")
+        // the real store is the app's own Keychain item, not synchronized, not the bridge token's
+        let kc = KeychainAIKeyStore()
+        XCTAssertTrue(kc.service.hasSuffix(".ai-connect"), kc.service)
+        XCTAssertEqual(kc.account, "key")
+    }
+
+    /// A key the company refuses is never saved, and the company's own words (which may echo it) are not shown.
+    func testARefusedKeyIsNotSaved() async {
+        let t = FakeTransport { _, _ in (401, [#"{"error":{"message":"Incorrect API key provided: sk-te****real"}}"#]) }
+        let m = ConnectAIModel(transport: t)
+        m.provider = .openai
+        m.key = key
+        await m.test()
+        XCTAssertFalse(m.ok)
+        XCTAssertTrue(m.status.contains("OpenAI refused that key"), m.status)
+        XCTAssertFalse(m.status.contains("sk-"))
+        XCTAssertNil(ConnectFixture.store.get())
+        XCTAssertNil(AIConnect.connected)
+        XCTAssertNil(ConnectFixture.defaults.string(forKey: AIConnect.providerKey))
+    }
+
+    /// Remove key: the first tap asks; Cancel keeps it; "Remove key" takes the key, the company and the flag away.
+    func testRemoveKeyAsksFirst() {
+        ConnectFixture.connect(.google)
+        let m = ConnectAIModel()
+        XCTAssertEqual(m.connected?.id, "google")
+        m.askRemove()
+        XCTAssertTrue(m.confirmingRemove)
+        m.cancelRemove()
+        XCTAssertFalse(m.confirmingRemove)
+        XCTAssertEqual(ConnectFixture.store.get(), key)
+        m.askRemove()
+        m.remove()
+        XCTAssertNil(ConnectFixture.store.get())
+        XCTAssertNil(AIConnect.connected)
+        XCTAssertNil(AIConnect.saved)
+        for k in [AIConnect.providerKey, AIConnect.modelKey, AIConnect.inUseKey] { XCTAssertNil(ConnectFixture.defaults.object(forKey: k), k) }
+        XCTAssertEqual(m.status, "Key removed from this device.")
+    }
+
+    // MARK: AC4: the direct road
+
+    /// A company request carries only the company's auth (no x-nr-*, no app key), and never goes through the relay,
+    /// whether the app is on it or on the automatic road.
+    func testProviderRequestsNeverTakeTheRelay() async throws {
+        let relayed = RelayCount()
+        for mode in [RoadMode.relay, .auto] {
+            NativeRelay.shared.install(mode: { mode }, paired: { true }, via: { _ in relayed.add(); return nil })
+            let t = FakeTransport { req, _ in
+                req.url!.path.hasSuffix("/models") ? (200, [#"{"data":[{"id":"gpt-5-mini"}]}"#]) : (200, companyHi)
+            }
+            ConnectFixture.connect(.openai, model: "gpt-5-mini")
+            AIConnect.consent(.openai)
+            let c = BridgeClient(config: AIConnect.config(ConnectFixture.bridge)!, transport: t)
+            BridgeAppKey.store.set("app-key-secret", for: BridgeAppKey.account(c.config.baseURL))
+            _ = try await c.models()
+            for try await _ in c.stream(body: c.body(system: "S", messages: [], tools: []), job: "j") {}
+            let host = ConnectHost()
+            let s = session(host, t, config: ConnectFixture.bridge)
+            await s.send("hello").value
+            XCTAssertEqual(s.messages.last?.text, "Hi")
+            XCTAssertEqual(t.requests.count, 3, "\(mode)")
+            for r in t.requests {
+                XCTAssertEqual(r.url?.host, "api.openai.com")
+                let h = headerText(r).lowercased()
+                XCTAssertFalse(h.contains("x-nr"), h)
+                XCTAssertFalse(h.contains("app-key"), h)
+                XCTAssertFalse(h.contains("bridge-token"), h)
+                XCTAssertEqual(r.value(forHTTPHeaderField: "Authorization"), "Bearer \(key)")
+            }
+        }
+        XCTAssertEqual(relayed.n, 0, "never through the relay")
+    }
+
+    /// Everything else (status, inbox, the Worker chat, push) keeps the bridge settings: no request to the bridge carries the
+    /// key, and a config read from the bridge's own keys has neither the key nor a company.
+    func testBridgeClientsNeverCarryTheKey() async {
+        ConnectFixture.connect(.openai, model: "gpt-5-mini")
+        AIConnect.consent(.openai)
+        let d = UserDefaults(suiteName: "bridge-" + UUID().uuidString)!
+        d.set("https://h.example/claude", forKey: "bridgeURL")
+        d.set("bridge-token", forKey: "bridgeToken")
+        let fromDefaults = BridgeConfig.fromDefaults(sessionKey: "k", defaults: d)
+        XCTAssertNil(fromDefaults.provider)
+        XCTAssertEqual(fromDefaults.token, "bridge-token")
+        let t = NetTransport { req in
+            if req.url?.host == "api.openai.com" { return (200, companyHi) }
+            if req.url!.path.hasSuffix("/v1/status") { return (200, [#"{"terminal":true,"terminalLive":true}"#]) }
+            if req.url!.path.hasSuffix("/v1/terminal") { return (200, [#"{"ok":true,"id":1}"#]) }
+            return (200, ["{}"])
+        }
+        let host = ConnectHost()
+        let m = AIWindowModel(host: host, sessionKey: "app-a", config: { BridgeConfig.fromDefaults(sessionKey: "", defaults: d) },
+                              transport: t, directory: tmpDir(), defaults: UserDefaults(suiteName: "w-" + UUID().uuidString)!)
+        await m.monitor.tick()
+        await m.monitor.pollInbox()
+        _ = await m.terminal.send("to the worker")
+        m.draft = "to the company"
+        m.send()
+        for _ in 0..<200 where m.ask.busy || t.to("api.openai.com").isEmpty { try? await Task.sleep(nanoseconds: 10_000_000) }
+        XCTAssertFalse(t.to("h.example").isEmpty)
+        XCTAssertEqual(t.to("api.openai.com").count, 1, "the Ask chat went to the company")
+        for r in t.to("h.example") {
+            XCTAssertFalse(headerText(r).contains(key), r.url!.path)
+            XCTAssertFalse(String(data: r.httpBody ?? Data(), encoding: .utf8)!.contains(key))
+        }
+    }
+
+    // MARK: F2: no marker for a company turn
+
+    func testACompanyTurnLeavesNoPendingMarker() async {
+        ConnectFixture.connect(.openai)
+        AIConnect.consent(.openai)
+        let dir = tmpDir()
+        var pendingAtSend: PendingTurn?? = nil
+        let t = FakeTransport { _, _ in
+            pendingAtSend = .some(ChatStore(directory: dir, sessionKey: "k").pending)
+            return (200, [content("par")])   // dropped: no [DONE]
+        }
+        let s = session(ConnectHost(), t, dir: dir)
+        var back: [String] = []
+        s.onUnsent = { back.append($0) }
+        await s.send("question").value
+        XCTAssertEqual(pendingAtSend, .some(nil), "no marker while the company streams")
+        XCTAssertNil(ChatStore(directory: dir, sessionKey: "k").pending)
+        XCTAssertFalse(s.hasPending)
+        XCTAssertTrue(s.messages.last!.text.contains("The connection to OpenAI dropped"), s.messages.last!.text)
+        XCTAssertEqual(back, ["question"])
+        XCTAssertEqual(t.requests.count, 1, "no job read, no resume")
+        await s.resumeIfPending().value
+        XCTAssertEqual(t.requests.count, 1)
+    }
+
+    /// A company turn that failed outright: the company's words, the question back in the box.
+    func testACompanyFailureSaysWhatHappened() async {
+        ConnectFixture.connect(.anthropic)
+        AIConnect.consent(.anthropic)
+        let t = NetTransport { _ in throw URLError(.notConnectedToInternet) }
+        let s = session(ConnectHost(), t)
+        var back: [String] = []
+        s.onUnsent = { back.append($0) }
+        await s.send("question").value
+        XCTAssertEqual(s.messages.last?.text, "Anthropic could not be reached. Is this device online?")
+        XCTAssertEqual(back, ["question"])
+        XCTAssertFalse(s.busy)
+    }
+
+    /// An old marker from a company turn is dropped, with no request; a bridge marker is still picked up as before.
+    func testAnOldCompanyMarkerIsDroppedWithNoRequest() async {
+        ConnectFixture.connect(.openai)
+        let dir = tmpDir()
+        let st = ChatStore(directory: dir, sessionKey: "k")
+        st.messages = [ChatMessage(role: .user, text: "old question")]
+        st.pending = PendingTurn(base: "b1", round: 0, body: .object([:]), provider: true)
+        try! st.save()
+        let t = FakeTransport { _, _ in (200, companyHi) }
+        let s = session(ConnectHost(), t, dir: dir)
+        var back: [String] = []
+        s.onUnsent = { back.append($0) }
+        XCTAssertTrue(s.hasPending)
+        await s.resumeIfPending().value
+        XCTAssertEqual(t.requests.count, 0)
+        XCTAssertFalse(s.hasPending)
+        XCTAssertNil(ChatStore(directory: dir, sessionKey: "k").pending)
+        XCTAssertEqual(back, ["old question"])
+        XCTAssertTrue(s.messages.last!.text.contains("Ask again"), s.messages.last!.text)
+        // an old file without the field reads as a bridge marker
+        let old = #"{"version":1,"messages":[],"pending":{"base":"b2","round":0,"body":{}}}"#
+        try! Data(old.utf8).write(to: dir.appendingPathComponent("old.json"))
+        XCTAssertEqual(ChatStore(directory: dir, sessionKey: "old").pending?.provider, false)
+    }
+
+    // MARK: consent
+
+    func testConsentIsAskedOncePerCompany() async throws {
+        ConnectFixture.connect(.openai)
+        let t = FakeTransport { _, _ in (200, companyHi) }
+        let s = session(ConnectHost(), t)
+        var back: [String] = []
+        s.onUnsent = { back.append($0) }
+        await s.send("first").value
+        XCTAssertEqual(s.consentAsk?.provider.id, "openai")
+        XCTAssertEqual(s.messages.count, 0)
+        XCTAssertEqual(t.requests.count, 0)
+        s.answerConsent(false)
+        XCTAssertNil(s.consentAsk)
+        XCTAssertEqual(back, ["first"])
+        await s.send("again").value
+        XCTAssertNotNil(s.consentAsk)
+        await s.answerConsent(true)?.value
+        XCTAssertEqual(t.requests.count, 1)
+        await s.send("third").value
+        XCTAssertNil(s.consentAsk)
+        XCTAssertEqual(t.requests.count, 2)
+        // another company asks again
+        ConnectFixture.connect(.google)
+        await s.send("fourth").value
+        XCTAssertEqual(s.consentAsk?.provider.id, "google")
+        XCTAssertEqual(t.requests.count, 2)
+    }
+
+    // MARK: F3: the in-use flag
+
+    /// Connected needs the key, the company and the in-use flag; picking this device clears only the flag (the key stays),
+    /// and then nothing goes to the company.
+    func testPickingThisDeviceAfterConnectingSendsNothingOut() async {
+        ConnectFixture.connect(.openai)
+        AIConnect.consent(.openai)
+        let local = FakeLocal()
+        let host = ConnectHost(); host.backend = local
+        var c = ConnectFixture.noBridge; c.model = BridgeConfig.onDeviceModel
+        let t = FakeTransport { _, _ in (200, companyHi) }
+        let s = session(host, t, config: c)
+        await s.send("one").value
+        XCTAssertEqual(t.requests.count, 1, "a connected key wins over the on-device default")
+        XCTAssertTrue(local.calls.isEmpty)
+
+        let m = ConnectAIModel()
+        m.useThisDevice()
+        XCTAssertNil(AIConnect.connected)
+        XCTAssertEqual(AIConnect.saved?.id, "openai", "the key is kept")
+        XCTAssertEqual(ConnectFixture.store.get(), key)
+        await s.send("two").value
+        XCTAssertEqual(t.requests.count, 1, "nothing leaves")
+        XCTAssertEqual(local.calls.count, 1)
+
+        m.useKey()
+        XCTAssertEqual(AIConnect.connected?.id, "openai")
+        await s.send("three").value
+        XCTAssertEqual(t.requests.count, 2)
+    }
+
+    func testConnectedNeedsKeyCompanyAndFlag() {
+        XCTAssertNil(AIConnect.connected)
+        ConnectFixture.connect(.openai)
+        XCTAssertEqual(AIConnect.connected?.id, "openai")
+        AIConnect.setInUse(false)
+        XCTAssertNil(AIConnect.connected)
+        XCTAssertNil(AIConnect.config(ConnectFixture.bridge))
+        AIConnect.setInUse(true)
+        try! ConnectFixture.store.remove()
+        XCTAssertNil(AIConnect.connected, "no key, no connection")
+        AIConnect.setInUse(true)
+        XCTAssertFalse(ConnectFixture.defaults.bool(forKey: AIConnect.inUseKey), "nothing to use without a saved key")
+    }
+
+    /// A host that does not offer Connect never sends to a company, key or not.
+    func testAHostThatDoesNotOfferConnectStaysOnTheBridge() async {
+        ConnectFixture.connect(.openai)
+        AIConnect.consent(.openai)
+        let host = ConnectHost(); host.offers = false
+        let t = FakeTransport { _, _ in (200, companyHi) }
+        let s = session(host, t, config: ConnectFixture.bridge)
+        await s.send("hi").value
+        XCTAssertEqual(t.requests.map { $0.url!.host }, ["h.example"])
+        XCTAssertFalse(headerText(t.requests[0]).contains(key))
+    }
+
+    // MARK: AC5: no key, no bridge
+
+    func testNoKeyAndNoBridgeSaysHowToConnect() async {
+        let t = FakeTransport { _, _ in (200, companyHi) }
+        let s = session(ConnectHost(), t)
+        var back: [String] = []
+        s.onUnsent = { back.append($0) }
+        await s.send("hello?").value
+        XCTAssertEqual(s.messages.map(\.role), [.note])
+        XCTAssertEqual(s.messages.last?.text, AIConnect.noKeyWords)
+        XCTAssertTrue(AIConnect.noKeyWords.hasPrefix("No AI is connected yet."))
+        XCTAssertFalse(s.messages.last!.text.lowercased().contains("unreachable"))
+        XCTAssertEqual(back, ["hello?"])
+        XCTAssertEqual(t.requests.count, 0)
+        XCTAssertFalse(s.busy)
+    }
+
+    func testTheHostsOwnConnectWords() async {
+        let host = ConnectHost(); host.words = "Open Settings, then AI, to connect."
+        let s = session(host, FakeTransport { _, _ in (200, companyHi) })
+        await s.send("hello?").value
+        XCTAssertEqual(s.messages.last?.text, "Open Settings, then AI, to connect.")
+    }
+
+    /// A typed address that does not answer, with no key: the usual words plus the pointer.
+    func testAnUnreachableAddressWithNoKeyAddsThePointer() async {
+        let t = NetTransport { _ in throw URLError(.cannotConnectToHost) }
+        let s = session(ConnectHost(), t, config: ConnectFixture.bridge)
+        await s.send("hello?").value
+        let last = s.messages.last!.text
+        XCTAssertTrue(last.contains(BridgeError.unreachable.words), last)
+        XCTAssertTrue(last.contains(AIConnect.pointerWords), last)
+    }
+
+    // MARK: F1: the window lets a connected key through
+
+    private func window(_ host: ConnectHost, config: @escaping () -> BridgeConfig, _ t: ChatTransport) -> AIWindowModel {
+        AIWindowModel(host: host, sessionKey: "app-a", config: config, transport: t, directory: tmpDir(),
+                      defaults: UserDefaults(suiteName: "w-" + UUID().uuidString)!)
+    }
+    private func onDeviceNoBridge() -> BridgeConfig { var c = ConnectFixture.noBridge; c.model = BridgeConfig.onDeviceModel; return c }
+
+    /// An on-device model that cannot run (this iPad has no Apple Intelligence, or the host's "needs a server" stand-in):
+    /// with a key connected, Send is not blocked and the turn reaches the company.
+    func testAConnectedKeyIsNotBlockedByAnUnavailableLocalModel() async {
+        ConnectFixture.connect(.openai)
+        AIConnect.consent(.openai)
+        for single in [false, true] {
+            let local = FakeLocal(); local.availability = .unavailable("This iPad can't run Apple Intelligence.")
+            let host = ConnectHost(); host.backend = local; host.single = single
+            let t = FakeTransport { _, _ in (200, companyHi) }
+            let m = window(host, config: onDeviceNoBridge, t)
+            XCTAssertTrue(m.connectActive)
+            XCTAssertFalse(m.localSelected)
+            XCTAssertNil(m.localBlocked, "Send is not blocked")
+            XCTAssertNil(m.blockedLine)
+            XCTAssertEqual(m.tab, .ask, "single=\(single): the chat that sends to the company")
+            m.draft = "question"
+            m.send()
+            for _ in 0..<200 where m.ask.busy || t.requests.isEmpty { try? await Task.sleep(nanoseconds: 10_000_000) }
+            XCTAssertEqual(t.requests.map { $0.url!.host }, ["api.openai.com"])
+            XCTAssertEqual(m.ask.messages.last?.text, "Hi")
+            XCTAssertTrue(local.calls.isEmpty)
+        }
+    }
+
+    /// Not connected: the blocked line carries the connect words, and the empty chat offers Connect your AI.
+    func testTheBlockedLineCarriesTheConnectWords() {
+        let local = FakeLocal(); local.availability = .unavailable("This iPad can't run Apple Intelligence.")
+        let host = ConnectHost(); host.backend = local
+        let m = window(host, config: onDeviceNoBridge, FakeTransport { _, _ in (200, companyHi) })
+        XCTAssertFalse(m.connectActive)
+        XCTAssertNotNil(m.localBlocked)
+        XCTAssertEqual(m.blockedLine, "This iPad can't run Apple Intelligence. " + AIConnect.noKeyWords)
+        XCTAssertTrue(m.connectOffered)
+        host.offers = false
+        XCTAssertEqual(m.blockedLine, "This iPad can't run Apple Intelligence.")
+        XCTAssertFalse(m.connectOffered)
+    }
+
+    /// The bridge went away (seen once, then not): the Ask chat still sends to a connected company, no "waiting" hold.
+    func testAConnectedKeySkipsTheOfflineHold() async {
+        ConnectFixture.connect(.openai)
+        AIConnect.consent(.openai)
+        let down = Flag()
+        let t = NetTransport { req in
+            if req.url?.host == "api.openai.com" { return (200, companyHi) }
+            if down.on { throw URLError(.cannotConnectToHost) }
+            return (200, [#"{"terminal":false}"#])
+        }
+        let m = window(ConnectHost(), config: { ConnectFixture.bridge }, t)
+        await m.monitor.tick()
+        down.on = true
+        await m.monitor.tick()
+        XCTAssertTrue(m.offline)
+        XCTAssertEqual(m.tab, .ask)
+        m.draft = "question"
+        m.send()
+        for _ in 0..<200 where m.ask.busy || t.to("api.openai.com").isEmpty { try? await Task.sleep(nanoseconds: 10_000_000) }
+        XCTAssertNil(m.waiting)
+        XCTAssertEqual(t.to("api.openai.com").count, 1)
+        XCTAssertEqual(m.ask.messages.last?.text, "Hi")
+    }
+
+    /// Not connected and the bridge gone: the hold's line points at Connect your AI.
+    func testTheHoldPointsAtConnect() async {
+        let down = Flag()
+        let t = NetTransport { _ in if down.on { throw URLError(.cannotConnectToHost) }; return (200, [#"{"terminal":false}"#]) }
+        let m = window(ConnectHost(), config: { ConnectFixture.bridge }, t)
+        await m.monitor.tick()
+        down.on = true
+        await m.monitor.tick()
+        m.draft = "question"
+        m.send()
+        XCTAssertEqual(m.waiting, .ask)
+        XCTAssertTrue(m.notice?.contains(AIConnect.pointerWords) == true, m.notice ?? "")
+    }
+
+    /// The empty chat's button: offered with no address and no key, or when connected; not with a bridge and no key.
+    func testTheEmptyChatOffersConnect() {
+        let host = ConnectHost()
+        var cfg = ConnectFixture.noBridge
+        let m = window(host, config: { cfg }, FakeTransport { _, _ in (200, companyHi) })
+        XCTAssertTrue(m.connectOffered)
+        cfg = ConnectFixture.bridge
+        XCTAssertFalse(m.connectOffered)
+        ConnectFixture.connect(.openai)
+        XCTAssertTrue(m.connectOffered)
+        XCTAssertEqual(m.connectLabel, "Connected to OpenAI")
+        AIConnect.setInUse(false)
+        XCTAssertEqual(m.connectLabel, "Connect your AI\u{2026}")
+    }
+}
+
+final class RelayCount: @unchecked Sendable {
+    private let lock = NSLock(); private var _n = 0
+    var n: Int { lock.lock(); defer { lock.unlock() }; return _n }
+    func add() { lock.lock(); _n += 1; lock.unlock() }
+}
+
+final class Flag: @unchecked Sendable {
+    private let lock = NSLock(); private var _on = false
+    var on: Bool { get { lock.lock(); defer { lock.unlock() }; return _on } set { lock.lock(); _on = newValue; lock.unlock() } }
+}

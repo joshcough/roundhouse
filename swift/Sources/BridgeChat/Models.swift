@@ -225,9 +225,16 @@ public struct BridgeConfig: Sendable, Equatable {
     public var sessionKey: String
     /// Which app on the bridge this client is (notes, terminal messages and status are per app).
     public var appId: String = "chat"
-    public init(baseURL: URL, token: String? = nil, model: String = BridgeConfig.defaultModel, sessionKey: String) {
-        self.baseURL = baseURL; self.token = token; self.model = model; self.sessionKey = sessionKey
+    /// The AI company this config talks to with a pasted key ("anthropic", …; `AIConnect.config`); nil = the bridge or a
+    /// server of the person's own. Only AIConnect sets it: `fromDefaults` (the bridge's own keys) never does.
+    public var providerId: String?
+    public init(baseURL: URL, token: String? = nil, model: String = BridgeConfig.defaultModel, sessionKey: String, providerId: String? = nil) {
+        self.baseURL = baseURL; self.token = token; self.model = model; self.sessionKey = sessionKey; self.providerId = providerId
     }
+    /// The AI company of a pasted key (the direct road: BridgeClient never takes the relay for it); nil for the bridge.
+    public var provider: AIProvider? { AIProvider.byId(providerId) }
+    /// No address at all: neither typed nor built in (`noBridgeHost`).
+    public var noBridge: Bool { baseURL.host == Self.noBridgeHost }
 
     /// Reads the keys BridgeSettingsView and the panel's model menu write.
     /// `defaultURL`: the host's own address (`ChatHost.bridgeDefaultURL`) when none is typed; nil: no bridge, nothing is reachable.
@@ -265,6 +272,19 @@ public enum BridgeError: Error, Sendable, Equatable {
         case .badResponse: return "The bridge sent something unreadable."
         }
     }
+
+    /// The words for this failure when the other end is an AI company (`p`), else `words`. A company's own error text is
+    /// never shown for 401/403 (it can echo part of the key).
+    public func words(for p: AIProvider?) -> String {
+        guard let p else { return words }
+        switch self {
+        case .unreachable: return "\(p.name) could not be reached. Is this device online?"
+        case .timeout: return "\(p.name) did not answer in time. Try again."
+        case .interrupted: return "The connection to \(p.name) dropped before the reply finished. Ask again."
+        case .http(let s, let m): return p.words(status: s, message: m)
+        case .badResponse: return "\(p.name) sent something unreadable."
+        }
+    }
 }
 
 /// Stream events.
@@ -273,6 +293,8 @@ public enum BridgeEvent: Sendable, Equatable {
     /// A progress note ("using Read ..."), never reply text.
     case note(String)
     case toolCalls([ToolCall])
+    /// The model's own content blocks for this turn (Anthropic), to send back unchanged with the tool results.
+    case assistantBlocks(JSONValue)
     case done
     /// The bridge reported an error inside the stream (the stream still ends).
     case error(String)

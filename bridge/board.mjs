@@ -231,6 +231,7 @@ export const APP_NATIVE_DIRECT_ONLY = Object.freeze({
   "/v1/changes/filters": "the native Changes panel's filter editor (BridgeChat's other apps); the board does not edit filters",
   "/v1/changes/filters/dry-run": "the native Changes panel's filter editor (BridgeChat's other apps); the board does not edit filters",
   "/v1/app-key": "pairing an app key needs the tailnet decision listener or the Mac's dialog; through the relay the phone's device key already signs every call (actor person)",
+  "/v1/messages": "an AI company's own chat route (Anthropic, a key the person pasted: Connect your AI): sent from the device straight to the company, never to the bridge and never through the relay",
   "/v1/board/notices": "the 35 s long poll for agent notices (off by default): through the relay the bridge's APNs push (POST /v1/apns/register, relayed) and the board's own lanes carry them",
 });
 // The header half of an app's board request: exactly `app`; never with the key (a request is keyed or the app's, never

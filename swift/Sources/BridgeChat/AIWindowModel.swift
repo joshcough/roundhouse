@@ -207,7 +207,7 @@ public final class AIWindowModel {
     /// saved choice stays (never written here).
     public var tab: AITab {
         if host.onDeviceOnly { return .ask }
-        if host.singleAI { return localSelected ? .ask : .terminal }   // one chat: the saved tab is neither read nor written
+        if host.singleAI { return localSelected || (connectActive && configNow().noBridge) ? .ask : .terminal }   // one chat: the saved tab is neither read nor written; a connected key with no bridge address answers in the Ask chat (with an address, the Worker chat stays)
         return savedTab == AITab.terminal.rawValue && terminalOffered ? .terminal : .ask
     }
     /// The Worker tab shows when the bridge offers it, or when it already has history or was the tab on screen last time: a relaunch
@@ -221,7 +221,7 @@ public final class AIWindowModel {
     public var localOffered: Bool { host.localBackend != nil }
     /// Questions go to the on-device model (picked, or the only one).
     public var localSelected: Bool {
-        guard host.localBackend != nil else { return false }
+        guard host.localBackend != nil, !connectActive else { return false }
         return host.onDeviceOnly || configNow().model == BridgeConfig.onDeviceModel
     }
     /// The chat on screen is the on-device one.
@@ -230,6 +230,25 @@ public final class AIWindowModel {
     public var localBlocked: String? {
         guard localActive, case .unavailable(let why)? = host.localBackend?.availability else { return nil }
         return why
+    }
+    /// The Ask chat sends to an AI company with the person's own key (F1): one predicate for every gate in front of the send
+    /// (the on-device pick and its blocked Send, the offline hold, the single-AI tab). Never on a host that does not offer it.
+    public var connectActive: Bool {
+        host.offersConnect && !host.onDeviceOnly && AIConnect.connected != nil
+    }
+    /// The chat offers "Connect your AI" (the empty chat's button): the host offers it and either a key is in use or there is
+    /// no bridge address to answer instead.
+    public var connectOffered: Bool {
+        host.offersConnect && !host.onDeviceOnly && (connectActive || configNow().noBridge || localBlocked != nil)
+    }
+    /// The words on the empty chat's Connect button.
+    public var connectLabel: String {
+        connectActive ? "Connected to \(AIConnect.connected?.name ?? "")" : "Connect your AI\u{2026}"
+    }
+    /// The line over the chat when the on-device model can't answer: why, and on a host that offers Connect, how to connect.
+    public var blockedLine: String? {
+        guard let why = localBlocked else { return nil }
+        return host.offersConnect ? why + " " + (host.connectWords ?? AIConnect.noKeyWords) : why
     }
     /// The ✦ tab is the shared Front Desk: the host opted in and the bridge has one. Otherwise it is this app's own Ask.
     public var singleAI: Bool { host.singleAI }
@@ -402,7 +421,7 @@ public final class AIWindowModel {
         let s = shots
         guard s.uploading == 0, !words.isEmpty || !s.shots.isEmpty else { return nil }
         notice = nil
-        if monitor.offline && !localActive { hold(); return nil }   // nothing sent, the box untouched
+        if monitor.offline && !localActive && !(tab == .ask && connectActive) { hold(); return nil }   // nothing sent, the box untouched (a connected company does not need the bridge)
         if deskMode {
             guard !desk.sending else { return nil }
             let paths = s.paths
@@ -485,7 +504,7 @@ public final class AIWindowModel {
         let words = draft.trimmingCharacters(in: .whitespacesAndNewlines)
         let s = shots
         guard s.uploading == 0, !words.isEmpty || !s.shots.isEmpty else { return false }
-        if monitor.offline && !localActive { return send() != nil || waiting != nil }   // the Mac is gone: Apple's words wait in the box
+        if monitor.offline && !localActive && !(tab == .ask && connectActive) { return send() != nil || waiting != nil }   // the Mac is gone: Apple's words wait in the box
         let t = tab, isDesk = deskMode
         if isDesk { guard !desk.sending else { return false } }
         else if t == .ask { guard !ask.busy else { return false } }
@@ -560,8 +579,10 @@ public final class AIWindowModel {
     /// The bridge is unreachable: the message in the box waits, and goes out once when it answers.
     func hold() {
         waiting = tab
-        notice = "waiting for the Mac \u{2014} your message sends when it is back"
+        notice = "waiting for the Mac \u{2014} your message sends when it is back" + (connectPointer ? " " + AIConnect.pointerWords : "")
     }
+    /// The hold's line points at Connect your AI: the host offers it and no key is in use.
+    private var connectPointer: Bool { host.offersConnect && !host.onDeviceOnly && !connectActive && tab == .ask }
 
     /// A send failed on the network: ask the bridge once more; if it is really gone, the words wait.
     func holdIfGone(_ t: AITab) async {
@@ -573,7 +594,7 @@ public final class AIWindowModel {
     func unsent(_ words: String) {
         askDraft = askDraft.isEmpty ? words : words + "\n" + askDraft
         scheduleDraftSave()
-        if !localSelected { Task { await holdIfGone(.ask) } }
+        if !localSelected && !connectActive && !configNow().noBridge { Task { await holdIfGone(.ask) } }   // a company's failure or the connect note is not the bridge being gone
     }
 
     /// The Mac answers again. Cleared before the send, so a second answer can never send it twice.

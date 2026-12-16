@@ -79,6 +79,30 @@ BridgeChat's BoardRelay, which checks it and adds the token. A Mac on its own br
 Siri: "Tell Claude in Roundhouse" sends a message without opening the app (the phone must be unlocked); "What needs me
 in Roundhouse" counts open cards, ready To do rows and working helpers.
 
+## Connect your AI (BridgeChat, for apps that embed it)
+
+A host app can let a person paste their own key for Anthropic, OpenAI, Google or OpenRouter; the Ask chat then calls that
+company straight from the device. Roundhouse's own app does not offer it; it is for apps that embed BridgeChat.
+
+- Opt in: `ChatHost.offersConnect = true`; `ChatHost.connectWords` (optional) is the note, in the app's words, when no key
+  is connected and there is no address. Set `AIConnect.payloadWords` at launch ("the open document"): the consent card and
+  the sheet say what each message carries. Show the sheet from the app's Settings with
+  `ConnectAIView(onDevice:onDeviceInUse:otherServer:)`; the AI window shows it from the empty Ask chat and from the
+  on-device blocked line. Ids: `BridgeChatID.connect*`.
+- Storage, apart from the bridge's: the key in its own Keychain item (service `<bundle id>.ai-connect`, account `key`,
+  not synchronized, after first unlock); the company, model and in-use flag in `aiConnectProvider`, `aiConnectModel`,
+  `aiConnectInUse`. Nothing here reads or writes `bridgeURL`, `bridgeToken` or `aiModel`, so profiles, the relay, push,
+  the monitor and the agents keep the bridge and never see the key. Test saves a key only after the company accepted it.
+- The direct road: only the Ask chat (`ChatSession`) builds a company config (`AIConnect.config`), and only while a key
+  is connected and in use (picking this device, another server or a bridge model clears the flag; the key stays). A
+  company `BridgeClient` never asks `NativeRelay` or `BridgeRoad`, sends the company's own auth only (`x-api-key` and
+  `anthropic-version` for Anthropic, Bearer for the rest; no `x-nr-*`, no app key), and sends only its model list and
+  the chat; every other route answers 404 on the device. Anthropic speaks Messages (`AnthropicWire`), the others
+  chat-completions. A company turn writes no resume marker; a failed one says what happened and puts the question back.
+- First message to a company: an in-panel Send / Cancel card, once per company (`AIConsentCard`).
+- No key, no address, no on-device model that can answer: the chat says how to connect (`AIConnect.noKeyWords`), the
+  question goes back to the box, and nothing is sent.
+
 ## Vendored code
 
 - `app/vendor/BridgeChat`, `app/vendor/Board`: `swift/` and `bridge/board/` from one commit of this repo

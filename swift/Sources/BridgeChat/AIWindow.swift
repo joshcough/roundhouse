@@ -50,6 +50,8 @@ struct AIWindowContent: View {
     let dictationAudio: DictationAudio?
     @AppStorage("aiModel") private var modelName = ""
     @State private var showSettings = false
+    /// "Connect your AI" (ConnectAIView), from the empty chat or the blocked line.
+    @State private var showConnect = false
     @State private var recentOpen = false
     /// Stick to the end unless he scrolled up (#1483, #1484): see ChatFollow.
     @State private var follow = ChatFollow()
@@ -142,6 +144,7 @@ struct AIWindowContent: View {
             .environment(\.todoGraphCards, model.onDeviceOnly ? nil : AnyView(AskCards(model: model)))   // a cover shows them on top
             }
             if let c = model.confirm { BridgeConfirmSheet(request: c) { model.answerConfirm($0) } }
+            AIConsentCard(session: model.ask)   // the first message to an AI company: Send / Cancel, once per company
         }
     }
 
@@ -211,6 +214,11 @@ struct AIWindowContent: View {
         .background(theme.background.map { AnyShapeStyle($0) } ?? AnyShapeStyle(.background))
         // The window's size: the composer's tall box, and the lanes' capacity (#2008: the window's width, never a lane's).
         .background(GeometryReader { g in Color.clear.onChange(of: g.size, initial: true) { panelHeight = g.size.height; model.lanes.measure(g.size.width) } })
+        .sheet(isPresented: $showConnect) {
+            ConnectAIView(onDevice: model.host.localBackend == nil ? nil : { modelName = BridgeConfig.onDeviceModel },
+                          onDeviceInUse: model.localSelected,
+                          otherServer: showsSettings ? { DispatchQueue.main.asyncAfter(deadline: .now() + 0.4) { showSettings = true } } : nil)
+        }
         .sheet(isPresented: $showSettings) {
             ScrollView {
                 VStack(alignment: .leading, spacing: 18) {
@@ -283,22 +291,25 @@ struct AIWindowContent: View {
             if lanesOn { LaneBar(model: model, available: available) }
             if !web && !model.onDeviceOnly && (tab == .ask || (model.singleAI && model.localOffered)) {
                 Menu {
+                    if model.host.offersConnect, let p = AIConnect.saved {   // the pasted key (F3: picking anything else below stops using it, the key stays)
+                        Button { AIConnect.setInUse(true) } label: { Label("\(p.name) (your key)", systemImage: model.connectActive ? "checkmark" : "") }
+                    }
                     if model.singleAI && model.localOffered {
-                        Button { modelName = BridgeConfig.defaultModel } label: { Label("Claude on the Mac", systemImage: shownModel == BridgeConfig.onDeviceModel ? "" : "checkmark") }
+                        Button { modelName = BridgeConfig.defaultModel; if model.host.offersConnect { AIConnect.setInUse(false) } } label: { Label("Claude on the Mac", systemImage: model.connectActive || shownModel == BridgeConfig.onDeviceModel ? "" : "checkmark") }
                     } else {
                         ForEach(BridgeConfig.models, id: \.self) { m in
-                            Button { modelName = m } label: { Label(m.replacingOccurrences(of: "claude-code-", with: ""), systemImage: shownModel == m ? "checkmark" : "") }
+                            Button { modelName = m; if model.host.offersConnect { AIConnect.setInUse(false) } } label: { Label(m.replacingOccurrences(of: "claude-code-", with: ""), systemImage: !model.connectActive && shownModel == m ? "checkmark" : "") }
                         }
                     }
                     if let local = model.host.localBackend {
                         let why: String? = { if case .unavailable(let w) = local.availability { return w }; return nil }()
-                        Button { modelName = BridgeConfig.onDeviceModel } label: {
-                            Label("On this iPad" + (why.map { " \u{2014} \($0)" } ?? ""), systemImage: shownModel == BridgeConfig.onDeviceModel ? "checkmark" : "")
+                        Button { modelName = BridgeConfig.onDeviceModel; if model.host.offersConnect { AIConnect.setInUse(false) } } label: {
+                            Label("On this iPad" + (why.map { " \u{2014} \($0)" } ?? ""), systemImage: !model.connectActive && shownModel == BridgeConfig.onDeviceModel ? "checkmark" : "")
                         }
                         .disabled(why != nil)
                     }
                 } label: {
-                    Text(shownModel == BridgeConfig.onDeviceModel ? "On this iPad"
+                    Text(model.connectActive ? model.connectLabel : shownModel == BridgeConfig.onDeviceModel ? "On this iPad"
                          : model.singleAI && model.localOffered ? "Claude" : shownModel.replacingOccurrences(of: "claude-code-", with: ""))
                         .scaledFont(size: 17, weight: .semibold).lineLimit(1).fixedSize()   // never wraps: Clear chat gives way instead
                         .padding(.horizontal, 12).padding(.vertical, 6)
@@ -406,12 +417,21 @@ struct AIWindowContent: View {
 
     /// The on-device model can't answer: why, in words, where nobody can miss it.
     @ViewBuilder private var localBlockedLine: some View {
-        if let why = model.localBlocked {
-            Text(why).scaledFont(size: 17, weight: .semibold)
-                .frame(maxWidth: .infinity, alignment: .leading)
-                .padding(10).background(Color.orange.opacity(0.25), in: RoundedRectangle(cornerRadius: 8))
-                .padding(.horizontal, 10).padding(.top, 6)
-                .accessibilityIdentifier(BridgeChatID.localBlocked)
+        if let why = model.blockedLine {
+            VStack(alignment: .leading, spacing: 8) {
+                Text(why).scaledFont(size: 17, weight: .semibold)
+                    .frame(maxWidth: .infinity, alignment: .leading)
+                    .accessibilityIdentifier(BridgeChatID.localBlocked)
+                if model.connectOffered {   // the way out, also once the chat has history (the empty chat's button is gone then)
+                    Button { showConnect = true } label: {
+                        Label("Connect your AI\u{2026}", systemImage: "key").font(.body.weight(.semibold)).frame(minHeight: 44)
+                    }
+                    .buttonStyle(.bordered)
+                    .accessibilityIdentifier(BridgeChatID.connectBlockedOpen)
+                }
+            }
+            .padding(10).background(Color.orange.opacity(0.25), in: RoundedRectangle(cornerRadius: 8))
+            .padding(.horizontal, 10).padding(.top, 6)
         }
     }
 
@@ -680,6 +700,14 @@ struct AIWindowContent: View {
                             Text(g).scaledFont(size: 17).foregroundStyle(.secondary).padding(10)
                                 .background(.quaternary.opacity(0.5), in: RoundedRectangle(cornerRadius: 12))
                         }
+                    }
+                    if msgs.isEmpty && tab == .ask && model.connectOffered && model.blockedLine == nil {
+                        Button { showConnect = true } label: {
+                            Label(model.connectLabel, systemImage: model.connectActive ? "checkmark.circle" : "key")
+                                .font(.body.weight(.semibold)).frame(minHeight: 44)
+                        }
+                        .buttonStyle(.bordered)
+                        .accessibilityIdentifier(BridgeChatID.connectOpen)
                     }
                     ForEach(Array(msgs.enumerated()), id: \.element.id) { i, m in
                         bubble(m, index: i)

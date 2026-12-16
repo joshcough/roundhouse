@@ -64,7 +64,8 @@ hiddenSets = map (\m -> filter (\l -> bit l m) lanes) (range 0 15)
     LAgents -> (m / 2) `mod` 2 == 1
     LTodos -> (m / 4) `mod` 2 == 1
     LMrs -> (m / 8) `mod` 2 == 1
-    LJira -> false -- the web board's fifth lane is not in the shared table
+    LJira -> false -- the web board's extra lanes are not in the shared table
+    LPlan -> false
 
 orders :: Array (Array Lane)
 orders = [ lanes, [ LMrs, LTodos, LAgents, LChat ], [ LAgents, LChat, LMrs, LTodos ] ]

@@ -98,12 +98,13 @@ a { color: var(--accent); }
 .pane.on { display: block; flex: 0 0 auto; }
 .pane.p-chat { padding: 0; }
 .pane.p-chat.on { display: flex; flex-direction: column; overflow: hidden; min-width: 320px; }
-.pane.p-agents.on, .pane.p-todos.on, .pane.p-mrs.on, .pane.p-jira.on { min-width: 280px; }
+.pane.p-agents.on, .pane.p-todos.on, .pane.p-mrs.on, .pane.p-jira.on, .pane.p-plan.on { min-width: 280px; }
 .pane.p-chat.on { flex-basis: var(--w-chat, 400px); }
 .pane.p-agents.on { flex-basis: var(--w-agents, 280px); }
 .pane.p-todos.on { flex-basis: var(--w-todos, 280px); }
 .pane.p-mrs.on { flex-basis: var(--w-mrs, 280px); }
 .pane.p-jira.on { flex-basis: var(--w-jira, 280px); }
+.pane.p-plan.on { flex-basis: var(--w-plan, 280px); }
 .pane.on.last { flex: 1 1 0; }
 .pane.o1 { order: 2; } .grip.o1 { order: 3; }
 .pane.o2 { order: 4; } .grip.o2 { order: 5; }
@@ -1054,3 +1055,83 @@ button.row.jobs-folded:hover { color: var(--text); }
 button.row.jobs-folded .title { flex: 1 1 0; min-width: 0; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; font-size: 13px; }
 @media (pointer: coarse) { .row-head > .jobs-chev { min-height: 44px; padding: 0 12px; } button.row.jobs-folded { min-height: 44px; align-items: center; } }
 .ref-link { color: var(--accent); text-decoration: underline; text-underline-offset: 2px; white-space: nowrap; }
+/* story #149: the Plan lane (docs/plans/2026-12-16-stories.md section 9), read-only */
+.plan { --link: #7D95F0; }
+.plan-count { margin: 10px 0 4px; font-size: 13px; }
+.plan-next { margin: 0 0 8px; font-size: 14px; }
+.plan-next .linkish { color: var(--link); font: inherit; font-weight: 600; text-decoration: underline; text-underline-offset: 2px; }
+.plan-chips { margin: 4px 0 6px; }
+.plan-chips .subtab { min-height: 32px; }
+.plan-say { margin: 8px 0; font-size: 14px; line-height: 20px; }
+.plan-setup { margin-top: 16px; background: var(--panel); border: 1px solid var(--grid); border-radius: 12px; padding: 12px 16px; }
+.plan-setup-title { margin: 0 0 4px; font-size: 17px; font-weight: 600; color: var(--text); }
+.plan-settings { font-size: 14px; border-radius: 10px; min-height: 44px; padding: 0 16px; margin-top: 4px; color: var(--text); }
+.plan-note { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 12px; margin: 10px 0 0; padding: 8px 12px; border: 1px solid color-mix(in srgb, var(--warn) 45%, var(--grid)); border-radius: 10px; font-size: 13px; }
+.plan-note .plan-settings { margin: 0; }
+.plan-warn { margin: 8px 0 0; font-size: 13px; color: var(--warn); overflow-wrap: anywhere; }
+.plan-group { margin-top: 4px; }
+.plan-group > .group { display: block; }
+button.group.plan-fold { min-height: 32px; color: var(--dim); }
+button.group.plan-fold:hover { color: var(--text); }
+.row.plan-row { display: block; width: 100%; text-align: left; color: var(--text); font: inherit; cursor: pointer; }
+.row.plan-row:hover { border-color: var(--grid); background: var(--panel2); }
+.row.plan-row:focus-visible { outline: 2px solid var(--accent); outline-offset: 1px; }
+.plan-row .row-head { display: flex; }
+.plan-rank { flex: none; min-width: 1.6em; color: var(--dim); font-size: 13px; text-align: right; }
+.plan-facts { align-items: center; gap: 6px 10px; font-size: 13px; }
+.plan-repo { max-width: 100%; font-size: 13px; border: 1px solid var(--grid); border-radius: 8px; padding: 0 6px; color: var(--text); }
+.plan-facts .state-word { font-size: 13px; }
+.state-word.tone-done { color: var(--dim); } .tone-done .state-dot { background: var(--dim); }
+.plan-progress { display: inline-flex; align-items: center; gap: 6px; white-space: nowrap; font-variant-numeric: tabular-nums; }
+.plan-bar { width: 48px; height: 4px; border: 0; border-radius: 2px; background: var(--grid); overflow: hidden; -webkit-appearance: none; appearance: none; color: var(--accent); }
+.plan-bar.full { color: var(--ok); }
+.plan-bar::-webkit-progress-bar { background: var(--grid); border-radius: 2px; }
+.plan-bar::-webkit-progress-value { background: currentColor; border-radius: 2px; }
+.plan-bar::-moz-progress-bar { background: currentColor; border-radius: 2px; }
+.plan-line { display: block; font-size: 13px; margin-top: 4px; overflow-wrap: anywhere; }
+.plan-blocked { color: var(--warn); }
+.row.plan-row.state-done .title, .row.plan-row.state-dropped .title { color: var(--dim); }
+/* a story's page, inside the lane */
+.plan-story { padding-top: 10px; }
+.chip.plan-back { font-size: 14px; border-radius: 10px; min-height: 44px; padding: 0 16px; cursor: pointer; color: var(--text); }
+.plan-story-title { margin: 12px 0 6px; font-size: 20px; line-height: 26px; font-weight: 600; color: var(--text); overflow-wrap: anywhere; }
+.plan-rank-word { color: var(--text); }
+.plan-part { margin: 16px 0 6px; font-size: 13px; font-weight: 600; color: var(--dim); }
+.plan-text { margin: 0; font-size: 15px; line-height: 21px; white-space: pre-wrap; overflow-wrap: anywhere; }
+.plan-ac { list-style: none; margin: 0; padding: 0; }
+.plan-criterion { display: flex; gap: 8px; align-items: baseline; padding: 6px 0; border-top: 1px solid var(--grid-soft); font-size: 15px; line-height: 21px; overflow-wrap: anywhere; }
+.plan-criterion:first-child { border-top: 0; }
+.plan-box { flex: none; color: var(--dim); }
+.plan-criterion.done .plan-box { color: var(--ok); }
+.plan-ac-text { flex: 1; min-width: 0; }
+.plan-ac-id { color: var(--dim); font-size: 13px; }
+.plan-criterion.dropped .plan-ac-text { text-decoration: line-through; color: var(--dim); }
+.plan-links { list-style: none; margin: 0; padding: 0; }
+.plan-links li + li { border-top: 1px solid var(--grid-soft); }
+.plan-link { display: block; width: 100%; min-height: 44px; padding: 10px 0; box-sizing: border-box; background: none; border: 0; text-align: left; font: inherit; font-size: 14px; cursor: pointer; text-decoration: none; overflow-wrap: anywhere; }
+.plan-link .plan-link-title { color: var(--link); text-decoration: underline; text-underline-offset: 2px; }
+.plan-actions { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 20px; }
+.chip.plan-gh { font-size: 14px; border-radius: 10px; min-height: 44px; padding: 0 16px; display: inline-flex; align-items: center; color: var(--text); text-decoration: none; }
+.plan-ask { font-size: 13px; margin: 8px 0 0; }
+.plan-cut { font-size: 13px; margin: 8px 0 0; }
+.sr-only { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; }
+/* the story tag on a Work or To do row: opens the story on the Plan */
+.chip.story-tag, .row.todo .row-meta .chip.story-tag { position: relative; font-size: 13px; min-height: 28px; padding: 2px 10px; color: var(--text); white-space: nowrap; }
+.chip.story-tag::after { content: ""; position: absolute; inset: -8px -4px; } /* a 44 px hit area beside the row's other chips */
+.chip.story-tag .story-tag-kind { color: var(--gold); }
+.chip.story-tag:hover { border-color: var(--accent); }
+@media (pointer: coarse) { .chip.story-tag, .plan-chips .subtab, button.group.plan-fold, .plan-next .linkish { min-height: 44px; padding: 0 12px; } .plan-next .linkish { padding: 0; } }
+/* Settings > Watchers > Stories: its repos, and one added by name */
+.settings-repos { list-style: none; margin: 0; padding: 0; }
+.settings-repo { display: flex; align-items: center; justify-content: space-between; gap: 12px; min-height: 44px; border-top: 1px solid var(--grid-soft); font-size: 14px; }
+.settings-repo:first-child { border-top: 0; }
+.settings-repo-name { min-width: 0; overflow-wrap: break-word; word-break: normal; }
+.settings-add-error { margin: 6px 0 0; font-size: 14px; }
+.chip.settings-repo-remove, .chip.settings-add-btn { font-size: 14px; border-radius: 10px; min-height: 44px; padding: 0 16px; color: var(--text); cursor: pointer; flex: none; }
+.chip.settings-repo-remove:disabled, .chip.settings-add-btn:disabled { opacity: .5; cursor: default; }
+.settings-add { border-top: 1px solid var(--grid-soft); margin-top: 8px; padding-top: 8px; }
+.settings-add-label { display: block; font-size: 14px; margin: 0 0 6px; }
+.settings-add-row { display: flex; gap: 8px; }
+.settings-input { flex: 1; min-width: 0; min-height: 44px; box-sizing: border-box; background: var(--panel2); color: var(--text); border: 1px solid var(--grid); border-radius: 6px; padding: 0 10px; font: inherit; font-size: 16px; }
+.settings-input:focus { outline: none; border-color: var(--accent); }
+.settings-input::placeholder { color: var(--dim); }

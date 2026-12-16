@@ -49,8 +49,9 @@ noJira = { configured: false, loaded: false, last: 0, checkedAt: Nothing, host: 
 jiraAvailable :: JiraState -> Boolean
 jiraAvailable j = j.configured
 
+-- | The lanes this bridge has: the four, Plan (always: with no stories it says what to set up), Jira when it has Jira.
 availableLanes :: JiraState -> Array Lane
-availableLanes j = lanes <> (if jiraAvailable j then [ LJira ] else [])
+availableLanes j = lanes <> [ LPlan ] <> (if jiraAvailable j then [ LJira ] else [])
 
 -- | A poll round asks for Jira every round while the bridge has it (cheap: ?since), else every 5 minutes.
 jiraDue :: JiraState -> Number -> Boolean

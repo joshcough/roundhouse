@@ -7,6 +7,8 @@ module Component.Lanes
   , lanes
   , allLanes
   , jiraShown
+  , extras
+  , shownOnce
   , laneSlug
   , laneName
   , parseLane
@@ -42,12 +44,12 @@ import Prelude
 import Data.Argonaut.Core (fromArray, fromNumber, fromObject, fromString, jsonNull, stringify, toArray, toObject, toString)
 import Data.Argonaut.Core as J
 import Data.Int (toNumber)
-import Data.Array (all, drop, elem, filter, find, findIndex, foldl, index, insertAt, length, mapMaybe, mapWithIndex, nub, null, take, updateAt, (!!))
+import Data.Array (all, drop, elem, filter, find, findIndex, foldl, index, insertAt, length, mapMaybe, mapWithIndex, nub, null, sortWith, take, updateAt, (!!))
 import Data.Int as Int
 import Data.Generic.Rep (class Generic)
 import Data.Map (Map)
 import Data.Map as M
-import Data.Maybe (Maybe(..), fromMaybe, isJust, isNothing, maybe)
+import Data.Maybe (Maybe(..), fromMaybe, isNothing, maybe)
 import Data.Number (isFinite)
 import Data.Number as Number
 import Data.Show.Generic (genericShow)
@@ -56,9 +58,10 @@ import Foreign.Object as O
 import Prelude as P
 import Utils.Json (parse)
 
--- | LJira (docs/plans/2026-12-10-jira.md) is the web board's fifth lane: not in the shared table (`lanes`), on a bridge
--- | only when it has Jira data, and in a layout only once he has shown it (its chip puts it at the end of the order).
-data Lane = LChat | LAgents | LTodos | LMrs | LJira
+-- | LJira (docs/plans/2026-12-10-jira.md) and LPlan (docs/plans/2026-12-16-stories.md section 9) are the web board's
+-- | extra lanes: not in the shared table (`lanes`), and in a layout only once he has shown them (a chip puts one at the
+-- | end of the order). Jira is on a bridge only when it has Jira data; Plan on every bridge (it says what to set up).
+data Lane = LChat | LAgents | LTodos | LMrs | LJira | LPlan
 
 derive instance Eq Lane
 derive instance Ord Lane
@@ -70,13 +73,20 @@ instance Show Lane where
 lanes :: Array Lane
 lanes = [ LChat, LAgents, LTodos, LMrs ]
 
--- | Every lane the web board knows: the four, then Jira.
+-- | Every lane the web board knows: the four, then Plan and Jira.
 allLanes :: Array Lane
-allLanes = lanes <> [ LJira ]
+allLanes = lanes <> extras
 
--- | Jira has been shown at least once (it is in the order); until then it is a chip only.
+-- | The web board's own lanes, each saved under its own key (`plan`, `jira`) so the four keep the shared shape.
+extras :: Array Lane
+extras = [ LPlan, LJira ]
+
+-- | An extra lane has been shown at least once (it is in the order); until then it is a chip only.
+shownOnce :: Lane -> Layout -> Boolean
+shownOnce lane l = elem lane l.order
+
 jiraShown :: Layout -> Boolean
-jiraShown l = elem LJira l.order
+jiraShown = shownOnce LJira
 
 laneSlug :: Lane -> String
 laneSlug = case _ of
@@ -85,6 +95,7 @@ laneSlug = case _ of
   LTodos -> "todos"
   LMrs -> "mrs"
   LJira -> "jira"
+  LPlan -> "plan"
 
 laneName :: Lane -> String
 laneName = case _ of
@@ -93,6 +104,7 @@ laneName = case _ of
   LTodos -> "To do"
   LMrs -> "MRs"
   LJira -> "Jira"
+  LPlan -> "Plan"
 
 parseLane :: String -> Maybe Lane
 parseLane s = find (\l -> laneSlug l == s) allLanes
@@ -224,7 +236,7 @@ dragAmong r on lane to l =
 
 -- | Show a lane: un-hidden, and it becomes `last` (so it takes the last place when not all fit). A chip only shows.
 showLane :: Lane -> Layout -> Layout
-showLane lane l = l { hidden = filter (_ /= lane) l.hidden, last = Just lane, order = if lane == LJira && not (jiraShown l) then l.order <> [ LJira ] else l.order }
+showLane lane l = l { hidden = filter (_ /= lane) l.hidden, last = Just lane, order = if elem lane extras && not (shownOnce lane l) then l.order <> [ lane ] else l.order }
 
 -- | Hide a lane; refused for the only shown one (something is always on screen).
 hide :: Array Lane -> Lane -> Layout -> Layout
@@ -232,7 +244,7 @@ hide available lane l =
   let
     shown = shownLanes l available
   in
-    if elem lane l.hidden || (lane == LJira && not (jiraShown l)) || (length shown <= 1 && elem lane shown) then l
+    if elem lane l.hidden || (elem lane extras && not (shownOnce lane l)) || (length shown <= 1 && elem lane shown) then l
     else l { hidden = canon (l.hidden <> [ lane ]) }
 
 data Dir = MoveLeft | MoveRight
@@ -270,27 +282,28 @@ resetWidth :: Lane -> Layout -> Layout
 resetWidth lane l = l { widths = M.delete lane l.widths }
 
 -- | The saved shape: { v: 1, order, hidden, widths, last }, and `graph` (#2026) only when a lane is in graph mode, so
--- | an all-lists layout is saved exactly as before. Jira lives only under its own key, `jira: {at, hidden, width?,
--- | last?}` (at: its place in the order), written once he has shown it: the four lanes' keys keep the shared shape.
+-- | an all-lists layout is saved exactly as before. Jira and Plan live only under their own keys, `jira` and `plan`:
+-- | {at, hidden, width?, last?} (at: its place in the order), written once he has shown it: the four lanes' keys keep
+-- | the shared shape.
 encode :: Layout -> String
 encode l = stringify $ fromObject $ O.fromFoldable $
   [ Tuple "v" (fromNumber 1.0)
   , Tuple "order" (fromArray (map (fromString <<< laneSlug) (core l.order)))
   , Tuple "hidden" (fromArray (map (fromString <<< laneSlug) (core l.hidden)))
-  , Tuple "widths" (fromObject (O.fromFoldable (map (\(Tuple k v) -> Tuple (laneSlug k) (fromNumber v)) (filter (\(Tuple k _) -> k /= LJira) (M.toUnfoldable l.widths :: Array (Tuple Lane Number))))))
-  , Tuple "last" (maybe' jsonNull (fromString <<< laneSlug) (if l.last == Just LJira then Nothing else l.last))
+  , Tuple "widths" (fromObject (O.fromFoldable (map (\(Tuple k v) -> Tuple (laneSlug k) (fromNumber v)) (filter (\(Tuple k _) -> not (elem k extras)) (M.toUnfoldable l.widths :: Array (Tuple Lane Number))))))
+  , Tuple "last" (maybe' jsonNull (fromString <<< laneSlug) (if maybe false (\x -> elem x extras) l.last then Nothing else l.last))
   ]
     <> (if null l.graph then [] else [ Tuple "graph" (fromArray (map (fromString <<< laneSlug) l.graph)) ])
-    <> case findIndex (_ == LJira) l.order of
-      Nothing -> []
-      Just at -> [ Tuple "jira" (fromObject (O.fromFoldable ([ Tuple "at" (fromNumber (toNumber at)), Tuple "hidden" (J.fromBoolean (elem LJira l.hidden)) ] <> maybe [] (\w -> [ Tuple "width" (fromNumber w) ]) (M.lookup LJira l.widths) <> (if l.last == Just LJira then [ Tuple "last" (J.fromBoolean true) ] else [])))) ]
+    <> mapMaybe extra extras
   where
   maybe' d f = case _ of
     Just x -> f x
     Nothing -> d
+  extra x = findIndex (_ == x) l.order <#> \at ->
+    Tuple (laneSlug x) (fromObject (O.fromFoldable ([ Tuple "at" (fromNumber (toNumber at)), Tuple "hidden" (J.fromBoolean (elem x l.hidden)) ] <> maybe [] (\w -> [ Tuple "width" (fromNumber w) ]) (M.lookup x l.widths) <> (if l.last == Just x then [ Tuple "last" (J.fromBoolean true) ] else []))))
 
 -- | Read a saved layout. Not JSON, not an object or not v 1: the default. Unknown lanes are dropped, a duplicate kept
--- | once, missing lanes appended in default order; every lane in the order hidden: none (all four, or five with Jira); widths only positive finite numbers. `graph`
+-- | once, missing lanes appended in default order; every lane in the order hidden: none (with Jira and Plan too); widths only positive finite numbers. `graph`
 -- | (#2026): only lanes that have a graph mode; a layout saved before it has none, so every lane loads as a list.
 decode :: Maybe String -> Layout
 decode text = fromMaybe defaultLayout do
@@ -303,26 +316,22 @@ decode text = fromMaybe defaultLayout do
     names k = core (mapMaybe (\x -> toString x >>= parseLane) (fromMaybe [] (O.lookup k o >>= toArray)))
     given = nub (names "order")
     order4 = given <> filter (\x -> not (elem x given)) lanes
-    jira = O.lookup "jira" o >>= toObject
-    jiraAt = P.max 0 (P.min (length order4) (fromMaybe (length order4) (jira >>= O.lookup "at" >>= J.toNumber >>= Int.fromNumber)))
-    order = case jira of
-      Just _ -> fromMaybe (order4 <> [ LJira ]) (insertAt jiraAt LJira order4)
-      Nothing -> order4
-    jiraHidden = isJust jira && (jira >>= O.lookup "hidden" >>= J.toBoolean) == Just true
-    hidden0 = canon (names "hidden" <> (if jiraHidden then [ LJira ] else []))
+    saved x = O.lookup (laneSlug x) o >>= toObject
+    -- the extras saved, each with its place: put in from the lowest place up, so each lands where it was
+    placed = sortWith _.at (mapMaybe (\x -> saved x <#> \e -> { lane: x, at: fromMaybe 1000 (O.lookup "at" e >>= J.toNumber >>= Int.fromNumber), e }) extras)
+    order = foldl (\acc x -> fromMaybe (acc <> [ x.lane ]) (insertAt (P.max 0 (P.min (length acc) x.at)) x.lane acc)) order4 placed
+    flag x k = (saved x >>= O.lookup k >>= J.toBoolean) == Just true
+    hidden0 = canon (names "hidden" <> filter (\x -> flag x "hidden") extras)
     hidden = if all (\x -> elem x hidden0) order then [] else hidden0
     ws = fromMaybe O.empty (O.lookup "widths" o >>= toObject)
     okWidth n = if isFinite n && n > 0.0 then Just (Number.round n) else Nothing
     widthOf x = O.lookup (laneSlug x) ws >>= J.toNumber >>= okWidth
-    jiraWidth = jira >>= O.lookup "width" >>= J.toNumber >>= okWidth
-    widthsM = M.fromFoldable (mapMaybe (\x -> Tuple x <$> widthOf x) lanes <> maybe' [] (\w -> [ Tuple LJira w ]) jiraWidth)
-    last = if isJust jira && (jira >>= O.lookup "last" >>= J.toBoolean) == Just true then Just LJira else O.lookup "last" o >>= toString >>= parseLane >>= \x -> if x == LJira then Nothing else Just x
+    widthsM = M.fromFoldable (mapMaybe (\x -> Tuple x <$> widthOf x) lanes <> mapMaybe (\x -> Tuple x <$> (saved x >>= O.lookup "width" >>= J.toNumber >>= okWidth)) extras)
+    last = case find (\x -> flag x "last") extras of
+      Just x -> Just x
+      Nothing -> O.lookup "last" o >>= toString >>= parseLane >>= \x -> if elem x extras then Nothing else Just x
     graph = filter (\x -> elem x graphLanes) (canon (names "graph"))
   pure { order, hidden, widths: widthsM, last, graph }
-  where
-  maybe' d f = case _ of
-    Just x -> f x
-    Nothing -> d
 
 -- | A browser that has no `board.lanes` yet: Chat hidden unless the old `board.chat` was "1" (Q8).
 migrate :: Maybe String -> Layout
@@ -333,9 +342,9 @@ migrate chat = defaultLayout { hidden = if chat == Just "1" then [] else [ LChat
 canon :: Array Lane -> Array Lane
 canon xs = filter (\x -> elem x xs) allLanes
 
--- | The four lanes of a list (Jira is saved under its own key).
+-- | The four lanes of a list (Jira and Plan are saved under their own keys).
 core :: Array Lane -> Array Lane
-core = filter (_ /= LJira)
+core = filter (\x -> not (elem x extras))
 
 sum :: Array Number -> Number
 sum = foldl (+) 0.0

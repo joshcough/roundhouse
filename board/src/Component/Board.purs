@@ -16,7 +16,7 @@ import Control.Alt ((<|>))
 import Bridge.Api (ApiError(..), errorText, forgetToken)
 import Bridge.Native as Native
 import Bridge.NativeHelpers (attachMessage, cardsMessage, decodeAttachEvent, decodeNativeEvent, decodeRoadEvent, dictationMessage)
-import Data.Argonaut.Core (Json, fromBoolean, fromObject, fromString)
+import Data.Argonaut.Core (Json, fromArray, fromBoolean, fromObject, fromString)
 import Foreign.Object as O
 import Bridge.MonadBridge (class MonadBridge, stopOrphan, watcherPost, addonPost, answerCard, decideCard, dismissTodo, passBackTodo, phoneForget, phonePair, bridgeSettingsSave, bridgeRestart, dropImageUrl, getImageUrl, getJson, reactNote, priorityTodo, reportWrong, stepTodo, sendMessage, sendReply, sendReplyTo, seenTodo, seenTodos, tickTodo, uploadShot)
 import Component.ShotHelpers (Shot, canSendWith, outgoing, ready, room, tooMany)
@@ -38,6 +38,9 @@ import Bridge.Types.Addon (AddonsPage, decodeAddonsPage)
 import Component.AddonsHelpers (addonsDue)
 import Component.JiraHelpers (JiraState, applyPage, availableLanes, jiraAvailable, jiraDue, jiraPath, jiraTab, noJira)
 import Component.JiraPanel as JiraPanel
+import Bridge.Types.Story (decodeStoriesPage)
+import Component.PlanHelpers (PlanFilter, PlanState, applyStories, storyRepoCheck, noPlan, noPlanFilter, planDue, planPath, storyTags)
+import Component.PlanPanel as PlanPanel
 import Bridge.Types.Status (Hold, QuestionCard, Status, decodeStatus)
 import Bridge.MonadBridge (compactSession) -- to-do #516
 import Bridge.MonadBridge (staleTodo) -- "Still want these?"; its own line, so other branches that edit the long import merge
@@ -79,7 +82,7 @@ import Component.Settings as Settings
 import Component.SettingsTab as SettingsTab
 import Component.Notices as Notices
 import Bridge.Types.Notice (Notice)
-import Data.Array ((..), catMaybes, concatMap, cons, delete, elem, filter, find, findIndex, foldl, head, index, length, mapWithIndex, nubByEq, null, take, zip)
+import Data.Array ((..), catMaybes, concatMap, cons, delete, elem, filter, find, findIndex, foldl, head, index, init, last, length, mapWithIndex, nub, nubByEq, null, take, zip)
 import Utils.Json (field, obj)
 import Data.String.CodeUnits as SCU
 import Data.Foldable (for_, minimum)
@@ -108,7 +111,7 @@ import Halogen.HTML.Properties as HP
 import Halogen.Query.Event as HQE
 import Routing.Hash (getHash, setHash)
 import Utils.Build (buildStamp)
-import Utils.Dom (Box, boundingRect, touchKeyboard, capturePointer, copyText, focusById, inLaneMenu, onControl, pointerButton, pointerButtons, pointerX, pointerY, flashById, scrollIntoViewById, setVar)
+import Utils.Dom (Box, boundingRect, touchKeyboard, capturePointer, copyText, focusById, scrollTopOf, inLaneMenu, onControl, pointerButton, pointerButtons, pointerX, pointerY, flashById, scrollIntoViewById, setVar)
 import Utils.Keys (KeyAction(..), keyList, keyToAction)
 import Utils.Kept as Kept
 import Utils.Prefs as Prefs
@@ -291,6 +294,13 @@ type State =
   , jira :: JiraState -- docs/plans/2026-12-10-jira.md: GET /v1/jira (the lane is offered only when configured)
   , jiraPick :: Maybe String -- the Jira lane's list chip (Nothing: All), saved as board.jiraList
   , jiraPending :: Boolean -- #/jira asked for before the bridge said it has Jira: selected once it does
+  , plan :: PlanState -- story #149: GET /v1/stories, the Plan lane
+  , planOpen :: Maybe String -- the story whose page is open in the Plan lane (Nothing: the list)
+  , planTrail :: Array String -- the stories a jump came from (Back returns to the last one)
+  , planFilter :: PlanFilter -- its repo chip (board.planRepo) and Ready only (board.planReady); the text is the lane bar's filter
+  , planDoneOpen :: Boolean -- Done lately unfolded
+  , storyRepoDraft :: String -- Settings > Watchers > Stories: the repo being typed
+  , storyRepoError :: Maybe String -- why Add refused it (shown under the field)
   , watchers :: Array Watcher -- to-do #480: GET /v1/watchers, the Work view's Watchers line (both boards)
   , watchersAt :: Maybe Number -- when it was last asked (once a minute)
   , watcherPage :: Maybe WatchersPage -- Settings > Watchers (to-do #483): GET /v1/watchers?settings=1, read when the sheet opens
@@ -456,6 +466,13 @@ initialState i =
   , jira: noJira
   , jiraPick: Nothing
   , jiraPending: false
+  , plan: noPlan
+  , planOpen: Nothing
+  , planTrail: []
+  , planFilter: noPlanFilter
+  , planDoneOpen: false
+  , storyRepoDraft: ""
+  , storyRepoError: Nothing
   , watchers: []
   , watchersAt: Nothing
   , watcherPage: Nothing
@@ -562,7 +579,7 @@ header s =
 
 -- | The header's gear and the Settings sheet (Component.Settings): what they draw from the state.
 settingsView :: State -> Settings.SettingsView
-settingsView s = { phone: s.status >>= _.phone, phoneQr: s.phoneQr, phoneError: s.phoneError, open: s.settingsOpen, bridge: s.bridge, bridgeError: s.bridgeError, bridgeUrl: s.bridgeUrl, restarting: isJust s.bridgeRestarting, native: s.native, now: s.now, shell: s.shell, profileForm: s.profileForm, removing: s.removing, watchers: s.watcherPage, watchersError: s.watcherError, watcher: s.watcherOpen, addons: s.addonsPage, addonsError: s.addonsError, addonLog: s.addonLog, addonRemoving: s.addonRemoving, tab: s.settingsTab, liveRoad: maybe "" _.road s.road }
+settingsView s = { phone: s.status >>= _.phone, phoneQr: s.phoneQr, phoneError: s.phoneError, open: s.settingsOpen, bridge: s.bridge, bridgeError: s.bridgeError, bridgeUrl: s.bridgeUrl, restarting: isJust s.bridgeRestarting, native: s.native, now: s.now, shell: s.shell, profileForm: s.profileForm, removing: s.removing, watchers: s.watcherPage, watchersError: s.watcherError, watcher: s.watcherOpen, storyRepoDraft: { text: s.storyRepoDraft, error: s.storyRepoError }, addons: s.addonsPage, addonsError: s.addonsError, addonLog: s.addonLog, addonRemoving: s.addonRemoving, tab: s.settingsTab, liveRoad: maybe "" _.road s.road }
 
 -- | The lane bar: one chip per lane, always all four in the same place (on = on screen). A chip SHOWS its lane
 -- | (un-hidden, and it takes the last place when not all fit). When every shown lane fits, a chip whose lane is on
@@ -761,6 +778,7 @@ panesView s =
     Changes | graphOn LMrs s.layout -> GraphPanel.render (graphProps s LMrs (laneRoom s LMrs))
     Changes -> ChangesPanel.render (changesProps s)
     Jira -> JiraPanel.render { jira: s.jira, pick: s.jiraPick, filter: if s.tab == Jira then s.filter else "", now: s.now }
+    Plan -> PlanPanel.render { plan: s.plan, open: s.planOpen, back: last s.planTrail, filter: s.planFilter { text = if s.tab == Plan then s.filter else "" }, doneOpen: s.planDoneOpen, watcher: find (\w -> w.id == "stories") s.watchers, now: s.now }
     Chat -> ChatPanel.render { refs: refsOf s, rows: s.rows, more: s.threadMore, now: s.now, tz: s.tz, draft: s.draft, shots: s.shots, shotNote: _.text <$> s.shotNote, dropping: s.dropping, sending: s.sending || isJust s.sendWaiting, sendError: s.sendError, newPill: s.newPill, loaded: s.threadLoaded, cards: openCards s, holds: openHolds s, decide: maybe' false (_.macConfirm <$> s.status), app: s.native, speak: s.native && s.speak, attachMenu: s.native && s.attachMenu, listening: s.listening || isJust s.micPending, refining: s.refining, dictNote: s.dictNote, picks: s.picks, answering: s.answering, cardError: s.cardError, images: s.images, zoomed: s.zoomed, about: replyingChip s, reactOpen: s.reactOpen, reacting: s.reacting }
 
   maybe' :: forall a. a -> Maybe a -> a
@@ -877,7 +895,7 @@ refsOf :: State -> RefCtx
 refsOf s = refCtx s.todosLoaded s.todos s.changesLoaded s.changes
 
 agentsProps :: State -> AgentsPanel.Props
-agentsProps s = { refs: refsOf s, agents: workRows s.showSystem s.agents.agents, work: s.work { reveal = s.work.reveal && not (null (hiddenRows s.work (workRows s.showSystem s.agents.agents))) }, tab: s.agentsTab, finished: finishedOf s, counts: s.finishedCounts, olderMore: s.olderMore, now: s.now, tz: s.tz, filter: if s.tab == Agents then s.filter else "", search: s.finishedSearch, cursor: s.cursor, flash: s.flash, loaded: s.agentsLoaded, open: s.openAgents, images: s.images, zoomed: s.zoomed, changes: s.changes, todos: s.todos, wrongAsk: s.wrongAsk, stopAsk: s.stopAsk, wrongSending: s.wrongSending, wrongNote: s.wrongNote }
+agentsProps s = { refs: refsOf s, agents: workRows s.showSystem s.agents.agents, work: s.work { reveal = s.work.reveal && not (null (hiddenRows s.work (workRows s.showSystem s.agents.agents))) }, tab: s.agentsTab, finished: finishedOf s, counts: s.finishedCounts, olderMore: s.olderMore, now: s.now, tz: s.tz, filter: if s.tab == Agents then s.filter else "", search: s.finishedSearch, cursor: s.cursor, flash: s.flash, loaded: s.agentsLoaded, open: s.openAgents, images: s.images, zoomed: s.zoomed, changes: s.changes, todos: s.todos, wrongAsk: s.wrongAsk, stopAsk: s.stopAsk, wrongSending: s.wrongSending, wrongNote: s.wrongNote, stories: storyTags s.plan.page }
 
 -- | The Finished tab's number: the bridge's count (without system jobs unless they are shown), else an older bridge's total.
 finishedOf :: State -> Maybe Int
@@ -886,7 +904,7 @@ finishedOf s = case s.finishedCounts of
   Nothing -> s.finished
 
 todosProps :: State -> TodosPanel.Props
-todosProps s = { refs: refsOf s, todos: s.todos, tab: s.todoTab, folded: s.blockedFolded, filter: if s.tab == Todos then s.filter else "", now: s.now, cursor: s.cursor, flash: s.flash, loaded: s.todosLoaded, ticking: s.ticking, stepDrafts: s.stepDrafts, open: s.openTodos, changes: s.changes, changesLoaded: s.changesLoaded, tz: s.tz, src: s.todoSrc, oneTap: map _.id (filter answersOnTap (openCards s)), pick: s.qPick, picking: s.qPicking, pickError: s.qPickError, counts: s.todoCounts, images: s.images, zoomed: s.zoomed }
+todosProps s = { refs: refsOf s, todos: s.todos, tab: s.todoTab, folded: s.blockedFolded, filter: if s.tab == Todos then s.filter else "", now: s.now, cursor: s.cursor, flash: s.flash, loaded: s.todosLoaded, ticking: s.ticking, stepDrafts: s.stepDrafts, open: s.openTodos, changes: s.changes, changesLoaded: s.changesLoaded, tz: s.tz, src: s.todoSrc, oneTap: map _.id (filter answersOnTap (openCards s)), pick: s.qPick, picking: s.qPicking, pickError: s.qPickError, counts: s.todoCounts, images: s.images, zoomed: s.zoomed, stories: storyTags s.plan.page }
 
 -- | The composer's chip: "Re: to-do #9 Pick the change" while that row is still in the list (#1999, #2013), or the
 -- | message a Reply answers.
@@ -975,6 +993,8 @@ handleAction = case _ of
     tf <- liftEffect (Prefs.get "todoFrom")
     tr <- liftEffect (Prefs.get "todoRepo")
     jl <- liftEffect (Prefs.get "jiraList")
+    pr <- liftEffect (Prefs.get "planRepo")
+    pReady <- liftEffect (Prefs.get "planReady")
     bf <- liftEffect (Prefs.get "blockedFolded")
     sysJobs <- liftEffect (Prefs.get "systemJobs")
     wFolded <- liftEffect (Prefs.get "watchersFolded")
@@ -1009,6 +1029,7 @@ handleAction = case _ of
               r -> r
           }
       , jiraPick = jl
+      , planFilter = noPlanFilter { repo = pr, ready = pReady == Just "1" }
       , blockedFolded = bf == Just "1"
       , showSystem = sysJobs == Just "1"
       , work = { kindsOff: kindsOff0, hidden: parseHidden (fromMaybe "" hiddenLabels), reveal: false, jobFolds: parseJobFolds (fromMaybe "" jobFolds) }
@@ -1067,11 +1088,11 @@ handleAction = case _ of
     s <- H.get
     when (s.problem == Nothing || s.problem == Just AppToken) do -- the app's token is fixed in its Settings: keep asking (backed off)
       let polls = nextPolls { visible: s.visible, failures: s.failures, lastRound: s.lastRound, agentsAllAt: s.agentsAllAt, todosLast: s.todosLast, changesHint: s.changesHint, changesSeen: s.changesSeen, changesAt: s.changesAt, graphOn: todoGraphOn s, graphLast: s.graphLast } s.now
-      unless (null polls) (round (polls <> (if jiraDue s.jira s.now then [ PollJira ] else []) <> (if watchersDue s.watchersAt s.now then [ PollWatchers ] else [])))
+      unless (null polls) (round (polls <> (if jiraDue s.jira s.now then [ PollJira ] else []) <> (if planDue s.plan s.now then [ PollStories ] else []) <> (if watchersDue s.watchersAt s.now then [ PollWatchers ] else [])))
   RefreshNow -> do
     clock
     s <- H.get
-    round ([ PollAgentsAll, PollTodos, PollStatus, PollThread, PollChanges, PollJira ] <> (if todoGraphOn s then [ PollGraph ] else []) <> [ PollWatchers ])
+    round ([ PollAgentsAll, PollTodos, PollStatus, PollThread, PollChanges, PollJira, PollStories ] <> (if todoGraphOn s then [ PollGraph ] else []) <> [ PollWatchers ])
   Visibility -> do
     vis <- liftEffect (window >>= Window.document >>= HTMLDocument.visibilityState)
     H.modify_ _ { visible = vis == Visible }
@@ -1271,6 +1292,41 @@ handleAction = case _ of
   TodoFrom x -> do
     H.modify_ \st -> st { todoSrc = st.todoSrc { from = x }, cursor = Nothing }
     liftEffect (Prefs.set "todoFrom" (srcId x))
+  PlanOpen x -> do
+    s <- H.get
+    let fromTag = isJust x && s.tab /= Plan -- a story tag on a Work or To do row
+    -- a jump from one story's page to another keeps where it came from, for Back
+    H.modify_ _ { planOpen = x, planTrail = case s.planOpen, x of
+      Just o, Just n | not fromTag && o /= n -> s.planTrail <> [ o ]
+      _, _ -> [] }
+    when fromTag (selectPane Plan)
+    planShown
+  PlanBack -> do
+    s <- H.get
+    H.modify_ _ { planOpen = last s.planTrail, planTrail = fromMaybe [] (init s.planTrail) }
+    planShown
+  PlanRepo x -> do
+    H.modify_ \st -> st { planFilter = st.planFilter { repo = x } }
+    liftEffect (maybe (Prefs.remove "planRepo") (Prefs.set "planRepo") x)
+  PlanReady b -> do
+    H.modify_ \st -> st { planFilter = st.planFilter { ready = b } }
+    liftEffect (if b then Prefs.set "planReady" "1" else Prefs.remove "planReady")
+  PlanDone b -> H.modify_ _ { planDoneOpen = b }
+  PlanSettings -> do
+    handleAction (SettingsShow SettingsTab.Watchers)
+    handleAction (WatcherPick (Just "stories"))
+  StoryRepoInput t -> H.modify_ \st -> st { storyRepoDraft = t, storyRepoError = if t == st.storyRepoDraft then st.storyRepoError else Nothing }
+  StoryRepoAdd -> do
+    s <- H.get
+    let repo = trim s.storyRepoDraft
+    let have = maybe [] (\p -> maybe [] _.repos p.stories) s.watcherPage
+    -- the shape is checked here, so a typo is answered under the field in words (the bridge checks it again)
+    case storyRepoCheck repo have of
+      Just why -> H.modify_ _ { storyRepoError = Just why }
+      Nothing -> do
+        r <- watcherPost "stories" false (fromObject (O.fromFoldable [ Tuple "repos" (fromArray (map fromString (nub (have <> [ repo ])))) ]))
+        H.modify_ _ { storyRepoError = either (Just <<< errorText) (const Nothing) r, storyRepoDraft = if isRight r then "" else s.storyRepoDraft }
+        handleAction WatchersLoad
   JiraPick x -> do
     H.modify_ _ { jiraPick = x }
     liftEffect (maybe (Prefs.remove "jiraList") (Prefs.set "jiraList") x)
@@ -2173,6 +2229,13 @@ readHash = do
   for_ (paneLane p) \l ->
     when (asked == Just p && not (elem l s1.layout.hidden) && not (elem l (viewOf s1).lanes)) (setLayout true (showLane l))
 
+-- | The Plan lane after a story opened or closed: its top on screen (a jump never lands mid-page), Back focused.
+planShown :: forall o m. MonadAff m => MonadBridge m => H.HalogenM State Action () o m Unit
+planShown = do
+  s <- H.get
+  liftEffect (scrollTopOf "plan")
+  when (isJust s.planOpen) (liftEffect (focusById "plan-back"))
+
 -- | A chip, a key (1 2 3, g) or a jump: a lane brought on screen (un-hidden, and the last place when not all fit). It
 -- | never hides anything.
 selectPane :: forall o m. MonadAff m => MonadBridge m => Pane -> H.HalogenM State Action () o m Unit
@@ -2580,6 +2643,20 @@ roundOnce s0 polls = do
         Left e -> do
           H.modify_ \st -> st { jira = st.jira { at = st.now } }
           failed e $> false
+    PollStories -> do -- story #149: the Plan lane; an older bridge has no such route (asked again in 30 s)
+      r <- getJson (planPath s0.plan)
+      case r of
+        Right j -> do
+          for_ (decodeStoriesPage j) \page -> do
+            H.modify_ \st -> st { plan = applyStories st.now page st.plan }
+            unless page.unchanged (liftEffect (Kept.keep "stories" j))
+          pure true
+        Left Missing -> do
+          H.modify_ \st -> st { plan = noPlan { at = st.now, loaded = true, missing = true } }
+          pure true
+        Left e -> do
+          H.modify_ \st -> st { plan = st.plan { at = st.now } }
+          failed e $> false
     PollWatchers -> do -- to-do #480: a nicety; it never counts as a failed round (an older bridge has no such route)
       r <- getJson "../v1/watchers"
       H.modify_ \st -> st { watchersAt = Just st.now, watchers = either (const st.watchers) decodeWatchers r }
@@ -2655,6 +2732,7 @@ hydrate = do
   for_ (O.lookup "changes" o) applyChanges
   for_ (O.lookup "watchers" o) \j -> H.modify_ _ { watchers = decodeWatchers j }
   for_ (O.lookup "graph" o) \j -> H.modify_ _ { graph = decodeGraph j }
+  for_ (O.lookup "stories" o >>= decodeStoriesPage) \page -> H.modify_ \st -> st { plan = (applyStories 0.0 page st.plan) { at = 0.0 } }
   for_ (O.lookup "jira" o >>= decodeJiraPage) \page -> H.modify_ \st -> st { jira = (applyPage 0.0 page st.jira) { at = 0.0 } }
   for_ (O.lookup "thread" o) applyThread
   H.modify_ _ { fromKept = not (O.isEmpty o), agentsAllAt = 0.0, changesAt = 0.0, changesSeen = Nothing }

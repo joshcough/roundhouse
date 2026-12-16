@@ -236,12 +236,12 @@ settingsSpec = describe "Settings > Watchers (to-do #483)" do
   it "a row watcher's note is on its line's title when it is ok" do
     map (\w -> (watcherBit now w).title) (find (\w -> w.id == "disk") (maybe [] _.watchers rowPage)) `shouldEqual` Just "Disk space: ok. Last run 16m ago; next in 5m. 40 GB free (20%)."
   it "not read yet: says so; a refused change shows its words" do
-    let f = htmlFacts (HH.div_ (watchersBody Nothing (Just "every is whole seconds") Nothing now))
+    let f = htmlFacts (HH.div_ (watchersBody Nothing (Just "every is whole seconds") Nothing { text: "", error: Nothing } now))
     elem "testid=board.watchersNone" f `shouldEqual` true
     elem "text=every is whole seconds" f `shouldEqual` true
   where
-  facts p = htmlFacts (HH.div_ (watchersBody p Nothing Nothing now))
-  page' id p = htmlFacts (HH.div_ (watchersBody p Nothing (Just id) now))
+  facts p = htmlFacts (HH.div_ (watchersBody p Nothing Nothing { text: "", error: Nothing } now))
+  page' id p = htmlFacts (HH.div_ (watchersBody p Nothing (Just id) { text: "", error: Nothing } now))
   for' xs f = void (traverse f xs)
 
 changesPage :: String -> Maybe WatchersPage

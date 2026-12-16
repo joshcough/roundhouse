@@ -192,6 +192,17 @@ data Action
   | GraphWide (Maybe Lane)
   -- | docs/plans/2026-12-10-jira.md: the Jira lane's list chips (Nothing: All)
   | JiraPick (Maybe String)
+  -- | Story #149: the Plan lane. A story's page (Nothing: the list; a tag on a Work or To do row opens it on the Plan
+  -- | lane), its repo chip (Nothing: All), Ready only, Done lately unfolded, and Stories settings opened from the lane
+  | PlanOpen (Maybe String)
+  | PlanBack
+  | PlanRepo (Maybe String)
+  | PlanReady Boolean
+  | PlanDone Boolean
+  | PlanSettings
+  -- | Settings > Watchers > Stories: the repo being typed, and Add
+  | StoryRepoInput String
+  | StoryRepoAdd
   -- | docs/plans/2026-12-11-board-send-pictures.md: his pictures for the next message: a paste in the box, a drag over
   -- | and a drop on the chat pane, the 📎 picker, ✕ on one in the tray
   | ComposerPaste Event

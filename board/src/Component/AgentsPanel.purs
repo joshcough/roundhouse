@@ -22,8 +22,11 @@ import Component.AgentsHelpers (pillKinds)
 import Component.Markdown as Markdown
 import Component.Refs (RefCtx, refChips, refsHtml)
 import Data.Map (Map)
+import Data.Map as M
 import Halogen.HTML.Events as HE
 import CSS.Class (cls, clsIf)
+import Component.PlanHelpers (StoryTag)
+import Component.PlanPanel (storyChip)
 import Component.Action (Action(..))
 import Component.RowActions (agentBar)
 import Component.RowActions as RowActions
@@ -61,6 +64,7 @@ type Props =
   , stopAsk :: Maybe String
   , wrongSending :: Array String
   , wrongNote :: Maybe { id :: String, text :: String }
+  , stories :: Map String StoryTag -- story #149: "agent:<id>" → the story it is on (its tag opens it on the Plan)
   }
 
 -- | The Watchers group (to-do #480; msg #681: a pill like Agents / Jobs / Services, board.workKindsOff "watcher"): one
@@ -267,7 +271,7 @@ render ws p =
                   Nothing -> HH.text ""
               , RowActions.render "agents" a.id (agentBar a) -- reply everywhere: Reply on every Work row, beside its opener
               ]
-          ] <> (let c = refChips p.refs a.label in if null c then [] else [ HH.div [ cls [ "row-refs" ], testId ("ai.agents.refs." <> a.id) ] c ]) <> (if hiddenNow then [ unhide a ] else []) <> (if isJob a then jobBody a isOpen else agentBody a) <> (if isOpen && not (null f.same) then [ sameWait f ] else []) <> (if isOpen then [ details a ] else [])
+          ] <> (let c = refChips p.refs a.label <> storyChip ("ai.agents.story." <> a.id) (M.lookup ("agent:" <> a.id) p.stories) in if null c then [] else [ HH.div [ cls [ "row-refs" ], testId ("ai.agents.refs." <> a.id) ] c ]) <> (if hiddenNow then [ unhide a ] else []) <> (if isJob a then jobBody a isOpen else agentBody a) <> (if isOpen && not (null f.same) then [ sameWait f ] else []) <> (if isOpen then [ details a ] else [])
         )
   -- a Job or Workflow row is one line (its head) until opened; a failed one adds its last output line, cut to one line
   jobBody a isOpen = about a <> jobRest a isOpen

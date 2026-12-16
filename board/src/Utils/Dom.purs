@@ -1,5 +1,6 @@
 module Utils.Dom
   ( scrollIntoViewById
+  , scrollTopOf
   , touchKeyboard
   , flashById
   , focusById
@@ -25,6 +26,9 @@ import Web.DOM.Element (Element)
 import Web.Event.Event (Event)
 
 foreign import scrollIntoViewById :: String -> Effect Unit
+
+-- | A lane scrolled back to its top (its slug: plan).
+foreign import scrollTopOf :: String -> Effect Unit
 -- | #159: the element's .flash class for 1.8 s (the highlight of a linked card; rows flash through the board's state).
 foreign import flashById :: String -> Effect Unit
 foreign import focusById :: String -> Effect Unit

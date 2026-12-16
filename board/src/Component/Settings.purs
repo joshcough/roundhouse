@@ -96,6 +96,7 @@ type SettingsView =
   , watchers :: Maybe WatchersPage
   , watchersError :: Maybe String
   , watcher :: Maybe String -- Settings > Watchers: the watcher whose own page is open (Nothing: the list; to-do #838)
+  , storyRepoDraft :: { text :: String, error :: Maybe String } -- Settings > Watchers > Stories: the repo being typed, and why Add refused it (story #149)
   , addons :: Maybe AddonsPage
   , addonsError :: Maybe String
   , addonLog :: Maybe String
@@ -468,7 +469,7 @@ prefSwitch p =
 
 -- | Watchers (to-do #483, Component.WatchersSettings): the bridge's own watchers, on or off, their settings and Run now.
 watchersSection :: forall w. SettingsView -> Section w
-watchersSection v = { id: "watchers", title: "", body: watchersBody v.watchers v.watchersError v.watcher v.now }
+watchersSection v = { id: "watchers", title: "", body: watchersBody v.watchers v.watchersError v.watcher v.storyRepoDraft v.now }
 
 -- | Add-ons (to-do #733, Component.AddonsSettings): the bridge's optional features, installed or not, and their settings.
 addonsSection :: forall w. SettingsView -> Section w

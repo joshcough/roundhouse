@@ -22,7 +22,7 @@ module Component.WatchersSettings
 
 import Prelude
 
-import Bridge.Types.Watcher (ChangesSettings, CiSettings, DiskSettings, IssuesSettings, MinutesSettings, RelaySettings, Watcher, WatchersPage, WorktreesSettings)
+import Bridge.Types.Watcher (ChangesSettings, CiSettings, DiskSettings, IssuesSettings, MinutesSettings, RelaySettings, StoriesSettings, Watcher, WatchersPage, WorktreesSettings)
 import CSS.Class (cls)
 import Component.Action (Action(..))
 import Component.View (testId)
@@ -34,12 +34,14 @@ import Data.Maybe (Maybe(..), isJust, maybe)
 import Data.Number as Number
 import Data.String (Pattern(..), Replacement(..), contains, joinWith, replace, take)
 import Data.String.CodeUnits as SCU
+import Data.String as String
 import Data.String.Common (toUpper)
 import Data.Tuple (Tuple(..))
 import Foreign.Object as O
 import Halogen.HTML as HH
 import Halogen.HTML.Events as HE
 import Halogen.HTML.Properties as HP
+import Web.UIEvent.KeyboardEvent as KE
 import Utils.Time (ago, span)
 
 -- | The owners to offer as switches: the ones `gh` can see first, then any in the settings it no longer lists.
@@ -63,6 +65,7 @@ watcherName = case _ of
   "ci" -> "CI failures"
   "issues" -> "Issues and plans"
   "changes" -> "Pull and merge requests"
+  "stories" -> "Stories"
   "minutes" -> "Actions minutes"
   "relay" -> "Relay usage"
   "disk" -> "Disk space"
@@ -75,6 +78,7 @@ purpose = case _ of
   "ci" -> "A to-do for Claude when a GitHub workflow fails"
   "issues" -> "To-dos from your issues and plan files"
   "changes" -> "Fills the Changes panel"
+  "stories" -> "Reads your stories for the Plan lane"
   "minutes" -> "Warns when GitHub Actions minutes run low"
   "relay" -> "Warns when the relay nears its free daily limit"
   "disk" -> "Warns when the Mac's disk is nearly full"
@@ -87,6 +91,7 @@ entries p = catMaybes
   [ p.ci <#> \c -> entry "ci" c.on (if null c.owners && null c.repos then Just "No accounts picked yet" else ghMissing)
   , p.issues <#> \c -> entry "issues" c.on (if c.github + c.gitlab + c.plans == 0 && not c.jira then Just "No sources set up yet" else Nothing)
   , p.changes <#> \c -> entry "changes" c.on (if c.forge == "gitlab" then Nothing else ghMissing)
+  , p.stories <#> \c -> entry "stories" c.on (if null c.repos then Just "No repos picked yet" else ghMissing)
   , p.minutes <#> \c -> entry "minutes" c.on (if null c.watched then Just "No accounts picked yet" else ghMissing)
   , p.relay <#> \c -> entry "relay" c.on Nothing
   , p.disk <#> \c -> entry "disk" c.on Nothing
@@ -176,9 +181,9 @@ countLine es =
     joinWith " · " ([ show n <> (if n == 1 then " watcher" else " watchers"), show on <> " on" ] <> (if look == 0 then [] else [ show look <> (if look == 1 then " needs a look" else " need a look") ]))
 
 -- | The section's body: the page (Nothing: not read yet, or an older bridge), a refused change's words, the watcher
--- | whose page is open (Nothing: the list), and now.
-watchersBody :: forall w. Maybe WatchersPage -> Maybe String -> Maybe String -> Number -> Array (HH.HTML w Action)
-watchersBody page err open now = case page of
+-- | whose page is open (Nothing: the list), the repo being typed on the Stories page, and now.
+watchersBody :: forall w. Maybe WatchersPage -> Maybe String -> Maybe String -> { text :: String, error :: Maybe String } -> Number -> Array (HH.HTML w Action)
+watchersBody page err open draft now = case page of
   Nothing -> [ HH.p [ cls [ "dim" ], testId "board.watchersNone" ] [ HH.text "Reading the watchers…" ] ] <> errLine
   Just p -> case open >>= \id -> find (\e -> e.id == id) (entries p) of
     Just e -> detail p e
@@ -235,6 +240,7 @@ watchersBody page err open now = case page of
       "ci" -> maybe [] (ciPage p e) p.ci
       "issues" -> maybe [] (issuesPage p e) p.issues
       "changes" -> maybe [] (changesPage p e) p.changes
+      "stories" -> maybe [] (storiesPage p e) p.stories
       "minutes" -> maybe [] (minutesPage p e) p.minutes
       "relay" -> maybe [] (relayPage p e) p.relay
       "disk" -> maybe [] (diskPage p e) p.disk
@@ -281,9 +287,12 @@ watchersBody page err open now = case page of
     let
       st = rowState e
       running = maybe false (\x -> x.state == "running") e.watcher
+      -- Stories cannot be on with no repos (the bridge refuses it): its switch waits for the first repo
+      waits = e.id == "stories" && not e.on && maybe false (\c -> null c.repos) p.stories
     in
       card ""
-        ( [ switch p ("board.watcherToggle." <> e.id) e.id "on" "On" e.on
+        ( [ if waits then HH.label [ cls [ "bridge-row", "bridge-bool" ] ] [ HH.input [ HP.type_ HP.InputCheckbox, HP.checked false, HP.disabled true, testId ("board.watcherToggle." <> e.id) ], HH.span [ cls [ "bridge-label" ] ] [ HH.text "On" ] ]
+            else switch p ("board.watcherToggle." <> e.id) e.id "on" "On" e.on
           , HH.div [ cls [ "settings-status" ], testId ("board.watcherStatus." <> e.id), HP.attr (HH.AttrName "role") "status" ]
               [ stateChip st, HH.span [ cls [ "settings-status-line" ] ] [ HH.text (statusLine e) ] ]
           ]
@@ -324,6 +333,7 @@ watchersBody page err open now = case page of
     | e.setup == Just "GitHub is not signed in on the Mac" = "In a terminal there, run: gh auth login"
     | otherwise = case e.id of
         "issues" -> "See \"More setup\" below"
+        "stories" -> "Add one under \"Repos\" below"
         _ -> "Pick accounts under \"What to watch\" below"
 
   -- a row watcher's last word ("318 GB free (34%)"), only while it is on and its last check did not fail (an older
@@ -435,6 +445,72 @@ watchersBody page err open now = case page of
     loginLine =
       if c.forge == "gitlab" then [ fact "board.watcherChangesLogin" ("Uses the Mac's GitLab sign-in" <> (if c.gitlabHost == "" then "" else " on " <> c.gitlabHost) <> " (in a terminal there: glab auth login).") ]
       else ghFact p "board.watcherChangesLogin"
+
+  -- Story #149: the repos that hold stories (each removable, one added by name), the repo of the order issue, how long
+  -- a closed story stays on the Plan lane. It cannot be on with no repos (the bridge refuses it): the switch waits.
+  storiesPage :: WatchersPage -> Entry -> StoriesSettings -> Array (HH.HTML w Action)
+  storiesPage p e c =
+    [ about "Reads your stories (GitHub issues labelled story) and the order issue that ranks them, and shows them on the Plan lane. It changes nothing on GitHub, with one exception: a question you write in a story's comments comes to chat, and Claude's answer is posted under it."
+    , top p e c.everySec "Check now" (ghFact p "board.watcherStoriesLogin" <> (if null c.repos && not e.on && p.editable then [ hint "Add a repo under \"Repos\" below before you switch it on." ] else []))
+    , card "Repos"
+        ( (if null c.repos then [ fact "board.watcherStoriesNone" "No repos yet. Add the repos whose issues are your stories." ] else [ HH.ul [ cls [ "settings-repos" ], testId "board.watcherStoriesRepos" ] (map repoRow c.repos) ])
+            <> (if p.editable && lastOne then [ hint "To remove the last repo, switch the watcher off first." ] else [])
+            <> (if p.editable then [ addRow ] else [])
+        )
+    , card "Order"
+        [ HH.label [ cls [ "settings-pick" ] ]
+            [ HH.span [ cls [ "settings-pick-label" ] ] [ HH.text "Order issue in" ]
+            , HH.select [ HP.disabled (not p.editable), HE.onValueChange (\v -> WatcherSet "stories" (ciPatch "order" (fromString v))), testId "board.watcherSet.stories.order" ]
+                ( [ HH.option [ HP.value "", HP.selected (c.order == "") ] [ HH.text "None yet" ] ]
+                    <> map (\r -> HH.option [ HP.value r, HP.selected (r == c.order) ] [ HH.text r ]) (nub (c.repos <> (if c.order == "" then [] else [ c.order ])))
+                )
+            ]
+        , hint "The order issue is one open issue labelled story-order: its body lists the stories, top first. Ask Claude in chat to make it or to re-rank; pick the repo it lives in here."
+        , hint (if c.order == "" then "With no order issue, open stories are listed oldest first under \"Not ranked yet\"." else "The stories are ranked by the order issue in " <> c.order <> ".")
+        , pick p "stories" "doneDays" "Keep closed stories on the Plan for" c.doneDays [ 7.0, 14.0, 30.0, 60.0, 90.0 ] days
+        ]
+    , more "board.watcherMore.stories" [ "How stories are written, ranked and closed: docs/stories.md in the Roundhouse repo." ]
+    ]
+    where
+    lastOne = e.on && length c.repos == 1
+    -- owner/<wbr>repo: a long name wraps after the slash, not inside a word
+    slashed r = case String.indexOf (Pattern "/") r of
+      Just i -> [ HH.text (SCU.take (i + 1) r), HH.wbr [], HH.text (SCU.drop (i + 1) r) ]
+      Nothing -> [ HH.text r ]
+    repoRow r =
+      HH.li [ cls [ "settings-repo" ], testId ("board.watcherStoriesRepo." <> r) ]
+        ( [ HH.span [ cls [ "settings-repo-name" ] ] (slashed r <> (if r == c.order then [ HH.span [ cls [ "dim" ] ] [ HH.text " · order issue" ] ] else [])) ]
+            <>
+              ( if p.editable then
+                  [ HH.button
+                      [ cls [ "chip", "settings-repo-remove" ], HP.type_ HP.ButtonButton, HP.disabled lastOne
+                      , HE.onClick \_ -> WatcherSet "stories" (ciPatch "repos" (fromArray (map fromString (filter (_ /= r) c.repos))))
+                      , HP.title (if lastOne then "Switch the watcher off to remove its last repo" else "Stop reading stories from " <> r)
+                      , HP.attr (HH.AttrName "aria-label") ("Remove " <> r)
+                      , testId ("board.watcherStoriesRemove." <> r)
+                      ]
+                      [ HH.text "Remove" ]
+                  ]
+                else []
+              )
+        )
+    addRow =
+      HH.div [ cls [ "settings-add" ] ]
+        [ HH.label [ cls [ "settings-add-label" ], HP.for "story-repo" ] [ HH.text "Add a repo" ]
+        , HH.div [ cls [ "settings-add-row" ] ]
+            [ HH.input
+                [ HP.id "story-repo", cls [ "settings-input" ], HP.type_ HP.InputText, HP.value draft.text, HP.placeholder "owner/repo"
+                , HP.attr (HH.AttrName "autocomplete") "off", HP.attr (HH.AttrName "autocapitalize") "off", HP.attr (HH.AttrName "spellcheck") "false"
+                , HE.onValueInput StoryRepoInput, HE.onKeyDown (\k -> if KE.key k == "Enter" then StoryRepoAdd else StoryRepoInput draft.text)
+                , HP.attr (HH.AttrName "aria-describedby") "story-repo-note", HP.attr (HH.AttrName "aria-invalid") (if isJust draft.error then "true" else "false")
+                , testId "board.watcherStoriesInput"
+                ]
+            , HH.button [ cls [ "chip", "settings-add-btn" ], HP.type_ HP.ButtonButton, HP.disabled (draft.text == ""), HE.onClick \_ -> StoryRepoAdd, testId "board.watcherStoriesAdd" ] [ HH.text "Add" ]
+            ]
+        , case draft.error of
+            Just e -> HH.p [ cls [ "settings-warn", "settings-add-error" ], HP.id "story-repo-note", HP.attr (HH.AttrName "role") "alert", testId "board.watcherStoriesError" ] [ HH.text e ]
+            Nothing -> HH.div [ cls [ "dim", "bridge-note" ], HP.id "story-repo-note" ] [ HH.text "A GitHub repo, as owner/repo. Its issues labelled story show on the Plan." ]
+        ]
 
   minutesPage :: WatchersPage -> Entry -> MinutesSettings -> Array (HH.HTML w Action)
   minutesPage p e c =

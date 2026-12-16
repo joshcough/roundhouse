@@ -61,6 +61,7 @@ type Agent =
   -- | When the row stalled (to-do #176: the bridge's `stall.since`): fills the line's {stall} token ("since 14:05").
   , stallSince :: Maybe Number
   , tickAt :: Maybe Number -- the newest step tick (to-do #313): the {tick} token
+  , timerEnd :: Maybe Number -- when a timer job (a bare `sleep N`) ends (to-do #994): the {timer} token
   -- | When the work reached his device (`ship.at`): fills the line's {ship} token.
   , shipAt :: Maybe Number
   -- | The last sign of life of a row the bridge calls quiet (agents.mjs `quietSince`; to-do #179): the card's "quiet since".
@@ -189,6 +190,7 @@ decodeAgent j = do
         c -> c
     , stallSince: field o "stall" >>= obj >>= \st -> num st "since"
     , tickAt: num o "tickAt"
+    , timerEnd: num o "timerEnd"
     , shipAt: field o "ship" >>= obj >>= \sh -> num sh "at"
     , quietSince: num o "quietSince"
     , lock: do

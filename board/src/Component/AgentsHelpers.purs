@@ -87,6 +87,7 @@ import Bridge.Types.Watcher (Watcher)
 import Bridge.Types.Change (Change)
 import Bridge.Types.Todo (Todo, Wait(..))
 import Control.Alt ((<|>))
+import Data.Int as Int
 import Data.String as S
 import Data.Array (all, any, catMaybes, concatMap, foldl, dropWhile, elem, filter, find, findIndex, fromFoldable, last, length, mapMaybe, mapWithIndex, modifyAt, nub, null, snoc, sortBy, takeEnd, uncons)
 import Data.Map as M
@@ -377,6 +378,7 @@ jobStatus :: Number -> Agent -> String
 jobStatus now a
   | a.show.group == "working", Just l <- a.lock = "waiting for " <> l.name <> " · held by " <> l.by <> " · " <> span (now - l.since)
   | a.show.kind == "orphaned" = "orphaned · " <> span (now - a.startedAt)
+  | a.show.group == "working", Just t <- a.timerEnd = show (max 1 (Int.ceil ((t - now) / 60000.0))) <> " min left" -- to-do #994: never "running · 2m" beside "Timer · 26 min left"
   | a.show.group == "working", Just q <- a.quietSince = "running · quiet " <> span (now - q)
   | a.show.group /= "finished" =
       let
@@ -496,6 +498,7 @@ line tz now a =
     , Tuple "ship" (clockAt tz now <$> a.shipAt)
     , Tuple "stall" (clock tz <$> a.stallSince)
     , Tuple "tick" ((\t -> span (now - t)) <$> a.tickAt)
+    , Tuple "timer" ((\t -> show (max 1 (Int.ceil ((t - now) / 60000.0))) <> " min") <$> a.timerEnd)
     ]
 
 fill :: Boolean -> Array (Tuple String (Maybe String)) -> String -> Maybe String

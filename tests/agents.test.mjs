@@ -108,7 +108,7 @@ test("agents: pause/resume requests — only for an agent whose state fits; a re
   const b = box();
   agentsApply(b, {id: "w", event: "start"}, 1);
   agentsApply(b, {id: "f", event: "start"}, 2); agentsApply(b, {id: "f", event: "done"}, 3);
-  for (const [id, act, code] of [["w", "stop", 400], ["w", "", 400], ["w", null, 400], ["nope", "pause", 404], ["", "pause", 404], ["w", "resume", 409], ["f", "pause", 409]])
+  for (const [id, act, code] of [["w", "halt", 400], ["w", "", 400], ["w", null, 400], ["nope", "pause", 404], ["", "pause", 404], ["w", "resume", 409], ["f", "pause", 409]])
     assert.throws(() => agentsRequest(b, id, act), e => e.code === code, `${id} ${act}`);
   const last = b.last;
   const r = agentsRequest(b, "w", "pause", 50);
@@ -123,6 +123,64 @@ test("agents: pause/resume requests — only for an agent whose state fits; a re
   const back = agentsApply(b, {id: "w", event: "upsert", state: "running"}, 90);
   assert.deepEqual([back.state, back.pending, back.endedAt], ["running", undefined, undefined]);
   assert.throws(() => agentsApply(b, {id: "w", event: "done", state: "paused"}), e => e.code === 400);
+});
+
+test("agents: a stop request (#151) — a running, waiting or paused agent only (never a job, a queued or finished row); served as an action; the main session's stopped state answers it and the row says so", () => {
+  const b = box();
+  agentsApply(b, {id: "w", event: "start"}, 1);
+  agentsApply(b, {id: "p", event: "start"}, 2); agentsApply(b, {id: "p", event: "upsert", state: "paused"}, 3);
+  agentsApply(b, {id: "q", event: "upsert", state: "queued"}, 4);
+  agentsApply(b, {id: "f", event: "start"}, 5); agentsApply(b, {id: "f", event: "done"}, 6);
+  let t = 50; // the view's clock
+  const row = id => agentsView(b, 0, t).agents.find(a => a.id === id);
+  assert.ok(row("w").actions.includes("stop") && row("p").actions.includes("stop"), "running and paused rows offer Stop");
+  assert.ok(!row("q").actions.includes("stop") && !row("f").actions.includes("stop"), "a queued or finished row does not");
+  for (const id of ["q", "f"]) assert.throws(() => agentsRequest(b, id, "stop"), e => e.code === 409, id);
+  const r = agentsRequest(b, "w", "stop", 100);
+  assert.deepEqual([r.fresh, r.agent.pending, r.agent.state], [true, "stop", "running"]);
+  assert.equal(agentsRequest(b, "w", "stop", 110).fresh, false, "a second tap queues nothing");
+  t = 150;
+  assert.deepEqual(row("w").request, {action: "stop", lapsed: false, line: "Stop requested \u00b7 waiting for Claude"}, "the row says it was asked");
+  assert.equal(agentsRequest(b, "p", "stop", 120).fresh, true, "a paused agent can be stopped too");
+  const s = agentsApply(b, {id: "w", event: "done", state: "stopped"}, 200);
+  assert.deepEqual([s.state, s.pending, s.ended], ["stopped", undefined, "asked by you"]);
+  t = 250;
+  const v = row("w");
+  assert.deepEqual([v.show.group, v.show.kind, v.show.line, v.request], ["finished", "stopped", "Stopped as you asked \u00b7 {when}", undefined]);
+  assert.ok(!v.actions.includes("stop"));
+  // a stopped row reopened by hand forgets why it stopped
+  assert.equal(agentsApply(b, {id: "w", event: "upsert", state: "running"}, 300).ended, undefined);
+  // a stop by hand that nobody asked for is a plain Stopped
+  assert.equal(agentShow(agentsApply(b, {id: "f2", event: "start"}, 400) && agentsApply(b, {id: "f2", event: "done", state: "stopped"}, 410), 420).line, "Stopped \u00b7 {when}");
+});
+
+test("agents: a stop request nobody answers lapses like a pause request (#151) and the row says so until the next tap or state", () => {
+  const b = box();
+  agentsApply(b, {id: "w", event: "start"}, 1);
+  agentsSweep(b, 1000 + AGENT_ACTIVE_MS); // Working's rank settles first, so the sweep below changes only the request
+  agentsRequest(b, "w", "stop", 1000);
+  let t = 1000;
+  const row = () => agentsView(b, 0, t).agents.find(a => a.id === "w");
+  assert.equal(agentsLapse(b, 1000 + AGENT_PENDING_MS - 1), false, "still live");
+  const rev = b.last;
+  assert.equal(agentsLapse(b, 1000 + AGENT_PENDING_MS), true);
+  assert.equal(b.last, rev + 1, "a ?since= poll sees the lapse");
+  t = 1000 + AGENT_PENDING_MS;
+  const v = row();
+  assert.deepEqual([v.pending, v.request], [undefined, {action: "stop", lapsed: true, line: "Stop request not answered in 10 min \u00b7 tap Stop to ask again"}]);
+  assert.ok(v.actions.includes("stop"), "Stop is offered again");
+  assert.equal(agentsRequest(b, "w", "stop", 1000 + AGENT_PENDING_MS + 5).fresh, true, "the next tap is fresh");
+  t = 1000 + AGENT_PENDING_MS + 6;
+  assert.deepEqual(row().request, {action: "stop", lapsed: false, line: "Stop requested \u00b7 waiting for Claude"});
+  agentsLapse(b, 1000 + 3 * AGENT_PENDING_MS); t = 1000 + 3 * AGENT_PENDING_MS;
+  assert.equal(row().request.lapsed, true);
+  agentsApply(b, {id: "w", event: "upsert", state: "paused"}, 1000 + 3 * AGENT_PENDING_MS + 1);
+  assert.equal(row().request, undefined, "any state the main session sets clears it");
+  // a pause request lapses the same way and says so in its own words
+  agentsApply(b, {id: "x", event: "start"}, 2);
+  agentsRequest(b, "x", "pause", 3000);
+  agentsLapse(b, 3000 + AGENT_PENDING_MS);
+  assert.deepEqual(agentsView(b, 0, 3000 + AGENT_PENDING_MS).agents.find(a => a.id === "x").request, {action: "pause", lapsed: true, line: "Pause request not answered in 10 min \u00b7 tap Pause to ask again"});
 });
 
 test("agents: a pending request lapses after 10 minutes (review F3): the next tap is fresh again; agentsLapse clears it and bumps rev", () => {
@@ -243,7 +301,7 @@ test("bridge: POST /v1/agents/<id>/action — only the approver's device on the 
   assert.equal((await agent("piano-sync")).pending, undefined);
 
   const GOOD = {"x-test-peer": IPAD};
-  assert.equal((await act("piano-sync", {action: "stop"}, GOOD)).status, 400, "only pause/resume");
+  assert.equal((await act("piano-sync", {action: "halt"}, GOOD)).status, 400, "only pause, resume or stop");
   assert.equal((await act("no-such", {action: "pause"}, GOOD)).status, 404);
   const ok = await act("piano-sync", {action: "pause"}, GOOD);
   assert.equal(ok.status, 200, JSON.stringify(ok.body));

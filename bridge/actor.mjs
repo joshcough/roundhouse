@@ -37,6 +37,7 @@ export const RULES = Object.freeze({
   "tick-by-him": ["person"],       // todosAct's `his`: the tick is recorded as his
   "reply-answers": ["person"],     // POST /v1/terminal with replyTo: his reply that picks an option answers that question row (to-do #683)
   "notices": ["person"],           // GET /v1/board/notices: only his board or his app takes (and acks) notices
+  "agent-stop": ["person"],        // POST /v1/agents/:id/wrong {stop: true} on an agent row (story #151): only his tap asks the main session to stop one
 });
 export function allows(rule, actor) {
   const r = RULES[rule];

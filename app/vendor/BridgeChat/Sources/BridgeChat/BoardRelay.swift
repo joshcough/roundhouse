@@ -91,7 +91,7 @@ public final class BoardRelay: Sendable {
         "GET /v1/agents", "GET /v1/todos", "GET /v1/todos/graph", "GET /v1/changes", "GET /v1/jira", "GET /v1/stories", "GET /v1/status", "GET /v1/board/thread",
         "POST /v1/terminal", "POST /v1/inbox/react", "POST /v1/shot", "POST /v1/todos/seen", "GET /v1/bridge/settings", "GET /v1/watchers", "GET /v1/addons",
     ]
-    /// bridge/board.mjs BOARD_ID_ROUTES, all six, matched against the whole string (`\A…\z`: NSRegularExpression's `$`
+    /// bridge/board.mjs BOARD_ID_ROUTES, all seven, matched against the whole string (`\A…\z`: NSRegularExpression's `$`
     /// also matches before a last line break), ASCII classes only (ICU's `\w` and `\d` take every script's letters and
     /// digits; JavaScript's do not), case-sensitive (SEC-3).
     static let idRoutes: [(method: String, re: NSRegularExpression)] = [
@@ -99,6 +99,7 @@ public final class BoardRelay: Sendable {
         ("POST", #"\A/v1/asks/[A-Za-z0-9_-]{8,64}\z"#),
         ("GET", #"\A/v1/images/img_[a-z0-9]{6,40}\z"#),
         ("POST", #"\A/v1/agents/([A-Za-z0-9_.:-]{1,64})/wrong\z"#),
+        ("POST", #"\A/v1/agents/([A-Za-z0-9_.:-]{1,64})/react\z"#),
         ("GET", #"\A/v1/watchers/[a-z0-9][a-z0-9_-]{0,39}\z"#),
         ("GET", #"\A/v1/shots/[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}-[0-9]{2}-[0-9]{2}-[0-9]{3}Z(-[1-9][0-9]?)?\.(png|jpg)\z"#),
     ].map { ($0.0, try! NSRegularExpression(pattern: $0.1)) }

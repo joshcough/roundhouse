@@ -52,6 +52,19 @@ test("uiBriefRefusal: names what set it off and exactly the lines to add", () =>
   assert.equal(uiBriefMissing(rule, "x.purs\n" + both.split("\n").slice(1, 3).join("\n")), null);
 });
 
+test("uiBriefRefusal: the reviewer's own brief, written as the refusal says, passes both the UI and the tick check (replay of Dec 10-16)", () => {
+  const rule = uiBriefRule({styleGuide: GUIDE});
+  const tick = "Tick each step the moment you finish it: `node /x/roundhouse/tools/bridge.mjs --agent-step --self <n>`";
+  const msg = uiBriefRefusal(rule, {hit: "/\\bUI\\b/", styleGuide: true, reviewer: true}, tick);
+  assert.ok(msg.includes('The reviewer\'s own brief starts "UI review:", names the style guide and, when it has numbered steps, carries this line: ' + tick), msg);
+  // the refused reviewer brief from the week: a checklist, no "UI review:" start, no tick line
+  const before = "You are a UI reviewer with fresh eyes. Walk the Work panel of a web board/ page as a new user.\n1. Open it\n2. List what confuses you\n";
+  assert.ok(uiBriefMissing(rule, before));
+  const after = "UI review: you are a first-time user. Walk the Work panel of a web board/ page.\nStyle guide: read /Users/x/design/style-guide.md first.\n" + tick + "\n1. Open it\n2. List what confuses you\n";
+  assert.equal(uiBriefMissing(rule, after), null);
+  assert.ok(after.includes("--agent-step"), "carries the tick line, so the tick check passes too");
+});
+
 test("hook: with hook.json uiBrief a UI brief without the lines is refused and leaves no row; with them, or without uiBrief, it goes through", async t => {
   const srv = await startServer(async (req, res, rec) => sendJson(res, 200, rec.path === "/v1/grants" ? {granted: false} : {ok: true}));
   t.after(() => srv.close());

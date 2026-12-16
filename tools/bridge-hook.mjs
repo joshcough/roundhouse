@@ -397,7 +397,7 @@ async function preToolUse(ev) {
   const tool = ev.tool_name, input = ev.tool_input || {};
   if (badDescription(tool, input)) return pre("deny", "Add a plain description saying what this does and what it waits for, e.g. 'Wait for the CI run to finish'. It needs at least 3 words, not a generic one like 'Run command' or 'Polling', and not the command text.");
   if (SPAWN.has(tool) && untickedBrief(input.prompt)) return pre("deny", briefTick(CLI)); // a brief with steps carries its tick line, or no worker starts (msgs #761-#762)
-  if (SPAWN.has(tool) && uiMissing(input)) return pre("deny", uiBriefRefusal(UI_BRIEF, uiMissing(input))); // UI work names the style guide and a separate reviewer, or no worker starts (to-do #839)
+  if (SPAWN.has(tool) && uiMissing(input)) return pre("deny", uiBriefRefusal(UI_BRIEF, uiMissing(input), TICK_LINE(CLI))); // UI work names the style guide and a separate reviewer, or no worker starts (to-do #839)
   if (tool === "AskUserQuestion") { if (ASK_MODE === "deny" && await isAI(ev)) pre("deny", W.askDeny); return; } // terminal: the hook stays out and the question shows there; card: the --wait entry takes it
   if (tool === "Bash") {
     const cmd = String(input.command || "");

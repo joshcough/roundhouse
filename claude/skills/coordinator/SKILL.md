@@ -93,10 +93,12 @@ Approvals: you may <no-ask list>. Never do, return instead: <ask-first + always-
 Locks you hold: <names or none>. Model for your own helpers: <per ## Models>.
 Run your own sub-agents in the FOREGROUND (wait for them before you finish).
 Shell rules (a prompt shown only at the terminal stalls you for hours):
-- git as `git -C <absolute path> ...`, never `cd <dir> && git ...`; no variable in a git command, write the path out.
+- git as `git -C <absolute path> ...`, never `cd <dir> && git ...`; no `$VAR` in a git command (not even `W=/abs; git -C $W`): write the path out, as the refusal shows.
 - One command per call: no `cd <dir>` in front, no `;` joins, no `python3 -c` (write a script file and run it).
 - Never `git checkout -- <path>` or `git restore` (they prompt): edit the file back, or `git stash` and report it.
-- No process substitution `<(...)`. Delete only by full literal path (`rm -f /abs/path/file`), never `rm -rf` a variable or glob.
+- No process substitution `<(...)`. Delete only files by full literal path (`rm -f /abs/path/file`); `rm -rf` is always refused: leave scratch folders, `git worktree remove` a worktree.
+- A background call needs a 3+ word description of what it waits for.
+- Deny rules match text anywhere, sed and commit messages too: edit with the Edit tool.
 - A command refused or needing approval: don't wait or retry the same form; use another form or return blocked naming it.
 Never ask the user anything. Pick sensible defaults and list them. Where only
 the user can decide (an Approvals item, his data, something irreversible),

@@ -28,10 +28,46 @@ test("no-var-git ignores malformed input", () => {
   assert.equal(r.status, 0);
 });
 
+// Replays of calls the guard refused in the week of Dec 10-16 (paths shortened): safe forms that now pass.
+const VAR_REPLAY_PASS = [
+  // a variable in another command, not in the git one
+  "W=/abs/wt; cd /abs/wt/board; nice -n 15 npm run build 2>&1 | tail -3; git -C /abs/wt status --short",
+  "git -C /abs/wt push -q -u origin br 2>&1 | tail -2; gh pr create --title \"t\" --body \"$(cat /abs/body.md)\"",
+  "for p in a:24 b:18; do gh pr view ${p#*:} -R o/${p%:*} --json state; done; git -C /abs/wt log --oneline -2",
+  // git and $ only inside a quoted here-doc (a script written to a file, a python edit)
+  "cat > /abs/mt.sh <<'EOF'\nfor b in x y; do git -C /abs/repo merge-tree origin/$b origin/main; done\nEOF\nsh /abs/mt.sh",
+  "python3 - <<'PY'\nW=\"/abs/wt/\"\ns=open(W+'f').read() # it's fine\nPY\ngit -C /abs/wt diff --stat",
+  // an apostrophe in a here-doc no longer unbalances the quotes after it
+  "cat > /abs/m.txt <<'EOF'\nDon't $x\nEOF\ngit -C /abs/wt commit -q -F /abs/m.txt",
+];
+const VAR_REPLAY_REFUSE = [
+  ["R=/abs/repo; git -C $R fetch -q origin; git -C $R worktree list 2>&1 | head", "Write it as: git -C /abs/repo fetch -q origin\n  and: git -C /abs/repo worktree list"],
+  ["W=/abs/wt; git -C $W add -A && git -C ${W} commit -q -m 'x'", null],
+  ["for s in 2 3; do git show :$s:f > /abs/sk$s.md; done", null],
+  ["echo \"$(git -C $R log -1)\"", null],
+  ["git commit -F - <<EOF\nmsg $X\nEOF", null],
+];
+for (const c of VAR_REPLAY_PASS) test(`no-var-git replay passes: ${JSON.stringify(c).slice(0, 80)}`, () => { const r = run("no-var-git.sh", c); assert.equal(r.status, 0, r.stderr); });
+for (const [c, hint] of VAR_REPLAY_REFUSE) test(`no-var-git replay refuses: ${JSON.stringify(c).slice(0, 80)}`, () => {
+  const r = run("no-var-git.sh", c); assert.equal(r.status, 2); assert.match(r.stderr, /absolute/);
+  if (hint) assert.ok(r.stderr.includes(hint), r.stderr); else assert.doesNotMatch(r.stderr, /Write it as/);
+});
+
 const CD_REFUSE = ["cd /x && git status", "cd /x; git log", "ls && cd /x && git diff", "cd /x &&\ngit status", "cd '/a b' && git status"];
 const CD_PASS = ["git -C /x status", "cd /x && ls", "echo 'cd /x && git status'", "git -C /x commit -m 'cd /y && git z'", "cd /x\nls"];
 for (const c of CD_REFUSE) test(`no-cd-git refuses: ${JSON.stringify(c)}`, () => assert.equal(run("no-cd-git.sh", c).status, 2));
 for (const c of CD_PASS) test(`no-cd-git passes: ${JSON.stringify(c)}`, () => assert.equal(run("no-cd-git.sh", c).status, 0));
+test("no-cd-git: the refusal names the git -C form", () => {
+  let r = run("no-cd-git.sh", "cd /abs/repo && git fetch -q origin 2>&1 | tail -1");
+  assert.equal(r.status, 2); assert.match(r.stderr, /Write it as: git -C \/abs\/repo fetch -q origin\n/);
+  r = run("no-cd-git.sh", "cd /abs/repo; git -C /abs/repo status");
+  assert.equal(r.status, 2); assert.match(r.stderr, /already has -C: drop the `cd`/);
+  r = run("no-cd-git.sh", "cd ..; git status");
+  assert.equal(r.status, 2); assert.doesNotMatch(r.stderr, /Write it as/);
+});
+test("no-cd-git: git inside a quoted here-doc is not a command", () => {
+  assert.equal(run("no-cd-git.sh", "cd /abs/wt && python3 - <<'EOF'\ns = 1\ngit = 2\nEOF").status, 0);
+});
 
 test("install-git-guards: copies, prints, --write merges once with a backup", () => {
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), "git-guards-"));
@@ -40,6 +76,8 @@ test("install-git-guards: copies, prints, --write merges once with a backup", ()
     const inst = (...a) => spawnSync("bash", [path.join(ROOT, "tools/install-git-guards.sh"), ...a], {env, encoding: "utf8"});
     let r = inst(); assert.equal(r.status, 0);
     assert.ok(fs.existsSync(path.join(dir, "hooks/no-var-git.sh")));
+    assert.ok(fs.existsSync(path.join(dir, "hooks/git-guard.mjs")), "the hooks' logic is copied with them");
+    assert.equal(spawnSync("bash", [path.join(dir, "hooks/no-var-git.sh")], {input: JSON.stringify({tool_input: {command: "git -C $R log"}}), encoding: "utf8"}).status, 2, "the installed copy runs");
     assert.ok(!fs.existsSync(path.join(dir, "settings.json")), "print mode writes no settings");
     assert.match(r.stdout, /PreToolUse/);
     const settings = path.join(dir, "settings.json");

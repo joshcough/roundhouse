@@ -129,6 +129,9 @@ about 1.5% of what it reads.
 - The SessionStart text is what `tools/bridge-hook.mjs` prints, run as Claude Code runs it, against a stand-in bridge
   on a random local port, in a temporary state folder (the caller's `BRIDGE_*` settings are dropped, so a real bridge
   is never reached). The same run with the watcher marked alive checks that prompts, tool calls and stops get nothing.
+- The hook names the watcher beside itself (`~/dev/.../tools/term-watch.sh`), so the text would change with the
+  checkout path (a longer path counted more: to-do #979). The tool swaps the checkout's `tools/` path for a fixed
+  `/opt/roundhouse/tools` before counting, so the numbers are the same wherever the repo is cloned.
 - The watcher line comes from `tools/ear-core.mjs` (`formatRows`), the report shape from `tools/report-result.mjs`,
   the brief shape and the skill from `claude/skills/coordinator/SKILL.md`.
 - With `--transcripts <dir>` it reads every `*.jsonl` under the folder (worker transcripts are the ones under

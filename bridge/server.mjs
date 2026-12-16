@@ -386,7 +386,8 @@ import {migrateState, TOKEN_SERVICE, LEGACY_TOKEN_SERVICE, sayOnce} from "../too
 import {resolveOrExit, resolveBridge, configDir, LEGACY_PORT} from "../tools/bridge-target.mjs";
 import {jiraLoad, jiraSave, jiraSync, jiraView, jiraText, JIRA_BODY_MAX} from "./jira.mjs";
 import {storiesLoad, storiesSave, storiesSync, storiesView, storiesText, storiesTalkLoad, storiesTalkSave, storiesComments, storyMessageText, storiesReplyAdd, storiesReplies, storiesPosted, STORIES_BODY_MAX} from "./stories-store.mjs";
-import {changesMigrateFind, watchersLoad, watchersSave, watcherBeat, watcherBeatText, WATCHERS_BODY_MAX, watchersViewAll, watchersConfigLoad, watchersConfigPatch, watcherSettingsView, watcherScheduler, WATCHER_TABLE, WATCHERS_CONFIG_BODY_MAX, WATCHER_HISTORY_FILE, watcherHistoryAdd, watcherHistoryLoad, watcherSummaryCheck, watcherAbout, WATCHER_ID} from "./watchers.mjs";
+import {CODE_HOSTS, codeHostLoad, codeHostSave, codeHostCheck, codeHostView, codeHostLabel, CODE_HOST_BODY_MAX} from "./codehost.mjs";
+import {changesMigrateFind, codeHostPreview, watcherReady, watchersHostSwitch, codeHostStopped, watcherOnHost, offHostText, watchersLoad, watchersSave, watcherBeat, watcherBeatText, WATCHERS_BODY_MAX, watchersViewAll, watchersConfigLoad, watchersConfigPatch, watcherSettingsView, watcherScheduler, WATCHER_TABLE, WATCHERS_CONFIG_BODY_MAX, WATCHER_HISTORY_FILE, watcherHistoryAdd, watcherHistoryLoad, watcherSummaryCheck, watcherAbout, WATCHER_ID} from "./watchers.mjs";
 import {aiText, replyWho, withErrorCode, shownText, APP_TAG_RE, noticesOf, noticeClock} from "./served.mjs";
 const stampNotices = noticeClock(); // /v1/status `notices` (to-do #309): when each was first served
 import {changesLoad, changesSave, changesUpsertMany, changesRemove, changesNames, changesPrune, changesView, changesText, changesFilters, changesFiltersPatch, changesFiltersDryRun, changeFilterMatch, changesSweep, changesHiddenSet, changesHiddenCount, changesRestore, changesSweptExpire, changeRef, CHANGE_FILTER_DEFAULTS, CHANGE_AGENT_PIN_MS} from "./changes.mjs";
@@ -2245,7 +2246,7 @@ const ASKS_LOG = path.join(STATE_DIR, "asks.jsonl"); // a log only, never read b
 // bridge/addons/ (Dictation: bridge/addons/dictation/; Write part: bridge/addons/write-part/), loaded into this process and listed at GET /v1/addons. <state>/local-addons/ holds this Mac's own; BRIDGE_ADDONS_DIRS (folders of add-on folders,
 // ":" between them) adds more: the tests' fixture add-on. The code is imported, so the list is ready a moment after start:
 // every request waits for addonsReady.
-const addons = createAddons({stateDir: STATE_DIR, log: m => console.log(m),
+const addons = createAddons({stateDir: STATE_DIR, log: m => console.log(m), host: () => codeHostLoad(STATE_DIR).host, // story #175: an add-on for another code host is left out
   dirs: [{dir: new URL("./addons/", import.meta.url).pathname, source: "builtin"}, {dir: path.join(STATE_DIR, LOCAL_ADDONS_DIR), source: "path"}, ...String(process.env.BRIDGE_ADDONS_DIRS || "").split(":").filter(Boolean).map(dir => ({dir: path.resolve(dir), source: "path"}))],
   base: {json, claude: {bin: CLAUDE_BIN, ok: () => claudeOk, childEnv}, agentEvent: body => { const box = agentsLoad(AGENTS_FILE); agentsSweep(box); agentsApply(box, body); saveAgents(box); },
     // a terminal row and the app's notes, for an add-on that takes a row itself (a route verdict, or its own route)
@@ -2290,7 +2291,7 @@ const changesFrom = () => {
   if (changesFound) console.log("watcher changes: took over the Changes poll's settings from " + changesFound.from);
   return changesFound;
 };
-const watchersCtx = () => ({relay: !!opts.PHONE_RELAY, changesFrom});
+const watchersCtx = () => ({relay: !!opts.PHONE_RELAY, changesFrom, host: codeHostLoad(STATE_DIR).host}); // host: story #175
 const changesWatcherOn = () => { try { return !!watchersConfigLoad(STATE_DIR, watchersCtx()).changes.on; } catch { return false; } };
 const watcherRowsNote = label => `Filed by the ${label} watcher (Settings > Watchers); it ticks itself when this is no longer true.`;
 const watchers = watcherScheduler({stateFile: WATCHERS_FILE, historyFile: WATCHERS_HISTORY, configDir: STATE_DIR, toolsDir: WATCHERS_TOOLS, env: watcherEnv(), spawn, kill: (pid, sig) => process.kill(pid, sig), log: m => console.log(m),
@@ -2338,6 +2339,7 @@ process.once("exit", () => watchers.stop()); // a pass running when the bridge s
 // now: work names the worker on it and its state), editable (Run now: the Mac's keyed board)}. Answers [status, body].
 function watcherCard(id, editable) {
   if (!WATCHER_ID.test(String(id))) return [404, {error: {message: "no watcher"}}];
+  if (!watcherOnHost(id, codeHostLoad(STATE_DIR).host)) return [404, {error: {message: offHostText(id, codeHostLoad(STATE_DIR).host)}}]; // story #175
   const cfg = watchersConfigLoad(STATE_DIR, watchersCtx()), box = watchersLoad(WATCHERS_FILE);
   const w = watchersViewAll(box, cfg, Date.now(), {running: watchers.running()}).watchers.find(x => x.id === id);
   if (!w) return [404, {error: {message: "no watcher " + JSON.stringify(id)}}];
@@ -2361,7 +2363,7 @@ function watcherCard(id, editable) {
       : a ? {agent: a.id, label: String(a.label || a.id).slice(0, 80), state: a.state} : null;
     todos[t.id] = {id: t.id, title: t.title, done: !!t.done, kind: t.kind, ...(t.url ? {url: t.url} : {}), ...(work ? {work} : {})};
   }
-  return [200, {watcher: w, ...watcherAbout(id, {...cfg, [id]: cfg[id] || {}}), passes, open: [...new Set(open)], todos, editable}];
+  return [200, {watcher: w, ...watcherAbout(id, {...cfg, [id]: cfg[id] || {}}, codeHostLoad(STATE_DIR).host), passes, open: [...new Set(open)], todos, editable}];
 }
 let ghInfoAt = 0, ghInfoVal = null;
 function ghInfo() {
@@ -2374,6 +2376,24 @@ function ghInfo() {
     const owners = [login, ...(o.err ? [] : o.out.split("\n").map(x => x.trim()).filter(x => /^[A-Za-z0-9_][A-Za-z0-9_.-]{0,99}$/.test(x)))].slice(0, 100);
     return {login, owners};
   }).then(v => { ghInfoVal = v; ghInfoAt = Date.now(); return v; });
+}
+// Story #175 (UI review 2): for each other host, what a change to it would hide and turn on (the board asks first).
+const codeHostPreviews = (cfg, c) => Object.fromEntries(CODE_HOSTS.filter(h => h.id !== c.host).map(h => [h.id, codeHostPreview(cfg, h.id, c.back, c.host)]));
+// Story #175: the GitLab bridge's sign-in line: who `glab` is signed in as (GITLAB_HOST: the Changes watcher's
+// gitlabHost when set; cached 10 minutes per host; at most 10 s). BRIDGE_WATCHERS_GLAB replaces glab (tests).
+const glabInfoCache = new Map();
+function glabInfo(gitlabHost = "") {
+  const c = glabInfoCache.get(gitlabHost);
+  if (c && Date.now() - c.at < 10 * 60 * 1000) return Promise.resolve(c.v);
+  return new Promise(resolve => execFile(process.env.BRIDGE_WATCHERS_GLAB || "glab", ["api", "user"], {timeout: 10000, encoding: "utf8", env: {...process.env, ...(gitlabHost ? {GITLAB_HOST: gitlabHost} : {})}}, (err, out, errOut) => {
+    if (err) return resolve({error: /ENOENT/.test(String(err.code || err.message)) ? "glab is not installed" : "glab is not signed in (" + String(errOut || err.message).trim().split("\n")[0].slice(0, 160) + ")"});
+    let login = ""; try { login = String(JSON.parse(out).username || "").slice(0, 100); } catch { login = ""; }
+    resolve(login ? {login} : {error: "glab is not signed in (its answer named no user)"});
+  })).then(v => { glabInfoCache.set(gitlabHost, {at: Date.now(), v}); return v; });
+}
+// The sign-in line for the bridge's code host: {gh} on GitHub, {glab} on GitLab (never both: a GitLab bridge asks no gh).
+async function hostLogin(cfg, host) {
+  return host === "gitlab" ? {glab: await glabInfo((cfg.changes && cfg.changes.gitlabHost) || "")} : {gh: await ghInfo()};
 }
 const ASK_MAX_MS = 31 * 60 * 1000, GRANT_MS = +process.env.BRIDGE_GRANT_MS || 10 * 60 * 1000; // BRIDGE_GRANT_MS: tests only
 const csv = v => String(v || "").split(",").map(x => x.trim()).filter(Boolean);
@@ -3982,6 +4002,7 @@ const server = http.createServer(async (req, res) => {
     const [id, sub, more] = url.pathname.slice("/v1/addons/".length).split("/");
     const kind = more != null ? null : req.method === "POST" && sub == null ? "change" : req.method === "POST" && ADDON_ACTIONS.includes(sub) ? sub : (req.method === "DELETE" && sub === "job") || (req.method === "POST" && sub === "cancel") ? "cancel" : null;
     if (!kind) return json(res, 405, {error: {message: "POST /v1/addons/<id>, POST /v1/addons/<id>/install|update|uninstall|check|cancel or DELETE /v1/addons/<id>/job"}});
+    if (addons.get(id) && !Object.prototype.hasOwnProperty.call(addons.states(), id)) return json(res, 404, {error: {message: "no add-on " + JSON.stringify(String(id).slice(0, 40)) + " for this bridge's code host"}}); // story #175
     if (!req.board && !(kind === "install" && addonTokenCaller(req))) {
       const why = localCallerError(req);
       if (why) { console.log(`add-on ${kind} refused (${why[0]}): ${why[1]}`); return json(res, 403, {error: {message: kind === "install" ? "an install is started from the board on this Mac, or from a device that has this bridge's token" : "add-ons are changed from the board on this Mac"}}); }
@@ -4198,13 +4219,54 @@ const server = http.createServer(async (req, res) => {
       return json(res, 200, {last: box.last, changes: out.map(o => byId.get(o.row.id)).filter(Boolean), written: out.filter(o => o.changed).length, ...(nSkipped ? {skipped} : {}), ...(box.names ? {names: box.names} : {})});
     }
   }
+  if (url.pathname === "/v1/code-host") { // story #175 (bridge/codehost.mjs): GET from both boards; POST from the Mac's board or a process on this Mac
+    const view = (extra = {}) => { const c = codeHostLoad(STATE_DIR), cfg = watchersConfigLoad(STATE_DIR, watchersCtx()); return {...codeHostView(c, !!req.board), stopped: codeHostStopped(cfg, c.host), preview: codeHostPreviews(cfg, c), ...(cfg.bad ? {watchersBad: "watchers.json does not parse; no watcher was turned on"} : {}), ...extra}; };
+    if (req.method === "GET") return json(res, 200, view());
+    if (req.method !== "POST") return json(res, 405, {error: {message: "GET or POST /v1/code-host"}});
+    if (!req.board) { const why = localCallerError(req); if (why) { console.log(`code host change refused (${why[0]}): ${why[1]}`); return json(res, why[0], {error: {message: req.appBoard ? "the code host is changed from the board on this Mac" : why[1]}}); } }
+    let b; try { b = JSON.parse(await readBodyCapped(req, CODE_HOST_BODY_MAX) || "{}"); } catch (err) { return json(res, err.code === 413 ? 413 : 400, {error: {message: err.code === 413 ? "too large" : "bad JSON"}}); }
+    let host; try { host = codeHostCheck(b && b.host); } catch (err) { return json(res, 400, {error: {message: err.message}}); }
+    const was = codeHostLoad(STATE_DIR), turnedOn = [], restored = [];
+    if (was.host === host && was.from === "file") return json(res, 200, view({turnedOn, restored}));
+    const before = watchersConfigLoad(STATE_DIR, watchersCtx());
+    try { codeHostSave(STATE_DIR, host, was.back); } catch (err) { return json(res, 500, {error: {message: err.message}}); }
+    if (was.host !== host && !before.bad) { // a watchers.json that does not parse is never rewritten as a side effect (plan review 6)
+      try { watchersHostSwitch(STATE_DIR, was.host, host); } catch (err) { console.error("code host: changes watch: " + err.message); } // the watched repos move with the host (review 1)
+      // the old host's open and draft rows leave the Changes panel: the new host's CLI cannot look them up (review 2)
+      try { const cb = changesLoad(CHANGES_FILE); if (cb) { const gh = c => c.url ? /^https:\/\/github\.com\//.test(String(c.url)) : /#\d+$/.test(c.id); const n = cb.changes.length; for (const c of cb.changes.filter(c => (c.state === "open" || c.state === "draft") && (host === "gitlab" ? gh(c) : !gh(c)))) changesRemove(cb, c.id); if (cb.changes.length !== n) { changesSave(CHANGES_FILE, cb); changesHintSet(cb); console.log(`code host: ${n - cb.changes.length} open changes of ${codeHostLabel(was.host)} left the Changes panel`); } } } catch (err) { console.error("code host: changes: " + err.message); }
+      // the new host's watchers that can run with no more setup are turned on (AC4), and start now (review 4). Back to a
+      // host this bridge left: what that change turned on goes back as it was, and nothing else is turned on (UI review 1)
+      let cfg = watchersConfigLoad(STATE_DIR, watchersCtx());
+      const back = {...(was.back || {})}, restore = back[host];
+      delete back[host];
+      if (restore) {
+        for (const [id, on] of Object.entries(restore)) {
+          if (!WATCHER_TABLE.some(t => t.id === id) || !watcherOnHost(id, host) || cfg[id].on === on) continue;
+          try { cfg = watchersConfigPatch(STATE_DIR, id, {on}, watchersCtx()); if (!on) watchers.clearRows(id); restored.push(id); } catch (err) { console.error(`code host: ${id}: ${err.message}`); }
+        }
+      } else {
+        for (const t of WATCHER_TABLE) {
+          if (cfg[t.id].on || !watcherReady(t.id, cfg, host)) continue;
+          try { cfg = watchersConfigPatch(STATE_DIR, t.id, {on: true}, watchersCtx()); turnedOn.push(t.id); } catch (err) { console.error(`code host: ${t.id}: ${err.message}`); }
+        }
+        if (turnedOn.length) back[was.host] = Object.fromEntries(turnedOn.map(id => [id, false]));
+      }
+      try { codeHostSave(STATE_DIR, host, back); } catch (err) { console.error("code host: " + err.message); }
+      for (const t of WATCHER_TABLE) if (before[t.id] && before[t.id].on && !watcherOnHost(t.id, host)) watchers.clearRows(t.id); // nothing watches its rows now
+      for (const id of turnedOn) { try { watchers.runNow(id); } catch (err) { console.error(`code host: ${id}: ${err.message}`); } }
+    }
+    if (was.host !== host) console.log(`code host: ${codeHostLabel(was.host)} → ${codeHostLabel(host)}${turnedOn.length ? "; turned on: " + turnedOn.join(", ") : ""}${restored.length ? "; put back as they were: " + restored.join(", ") : ""}`);
+    return json(res, 200, view({turnedOn, restored}));
+  }
   if (url.pathname === "/v1/watchers") { // Watchers (bridge/watchers.mjs): GET from the boards; POST (a beat) only from a process on this Mac
     if (req.method === "GET") {
       const cfg = watchersConfigLoad(STATE_DIR, watchersCtx());
       const v = watchersViewAll(watchersLoad(WATCHERS_FILE), cfg, Date.now(), {running: watchers.running()});
       if (url.searchParams.get("settings") !== "1") return json(res, 200, v);
       // Settings > Watchers: each watcher's settings (no secrets) and the gh line; changed from the Mac's board only
-      return json(res, 200, {...v, settings: watcherSettingsView(cfg), gh: await ghInfo(), editable: !!req.board, ...(cfg.bad ? {bad: "watchers.json does not parse; every watcher is off until it is fixed or changed here"} : {})});
+      const ch = codeHostLoad(STATE_DIR);
+      // story #175: the code host rides on this page (both boards read it; only the Mac's board may change it: POST /v1/code-host)
+      return json(res, 200, {...v, settings: watcherSettingsView(cfg, ch.host), host: {id: ch.host, label: codeHostLabel(ch.host)}, codeHost: {...codeHostView(ch, !!req.board), stopped: codeHostStopped(cfg, ch.host), preview: codeHostPreviews(cfg, ch)}, ...(await hostLogin(cfg, ch.host)), editable: !!req.board, ...(cfg.bad ? {bad: "watchers.json does not parse; every watcher is off until it is fixed or changed here"} : {})});
     }
     if (req.method !== "POST") return json(res, 405, {error: {message: "GET or POST"}});
     const why = localCallerError(req);
@@ -4223,6 +4285,7 @@ const server = http.createServer(async (req, res) => {
     if (req.method !== "POST" || (sub != null && sub !== "run")) return json(res, 405, {error: {message: "POST /v1/watchers/<id> or /v1/watchers/<id>/run"}});
     if (!req.board) { const why = localCallerError(req); if (why) { console.log(`watcher change refused (${why[0]}): ${why[1]}`); return json(res, why[0], {error: {message: req.appBoard ? "watchers are changed from the board on this Mac" : why[1]}}); } }
     if (!WATCHER_TABLE.some(t => t.id === id)) return json(res, 404, {error: {message: "no watcher " + JSON.stringify(String(id).slice(0, 40)) + " (" + WATCHER_TABLE.map(t => t.id).join(", ") + ")"}});
+    { const h = codeHostLoad(STATE_DIR).host; if (!watcherOnHost(id, h)) return json(res, 409, {error: {message: offHostText(id, h) + " (Settings > General)"}}); } // story #175
     let b; try { b = JSON.parse(await readBodyCapped(req, WATCHERS_CONFIG_BODY_MAX) || "{}"); } catch (err) { return json(res, err.code === 413 ? 413 : 400, {error: {message: err.code === 413 ? "too large" : "bad JSON"}}); }
     if (!b || typeof b !== "object" || Array.isArray(b)) return json(res, 400, {error: {message: "a change is {on?, everySec?, ...} or {runNow: true}"}});
     const runNow = sub === "run" || b.runNow === true;
@@ -4235,7 +4298,7 @@ const server = http.createServer(async (req, res) => {
     else if (patch.on === true) setImmediate(() => { try { watchers.tick(); } catch (err) { console.error("watchers: " + err.message); } });
     if (patch.on === false) watchers.clearRows(id); // nothing watches its rows now: they tick
     const v = watchersViewAll(watchersLoad(WATCHERS_FILE), cfg, Date.now(), {running: watchers.running()});
-    return json(res, 200, {watcher: v.watchers.find(w => w.id === id), settings: watcherSettingsView(cfg)[id], ...(run ? {run} : {})});
+    return json(res, 200, {watcher: v.watchers.find(w => w.id === id), settings: watcherSettingsView(cfg, codeHostLoad(STATE_DIR).host)[id], ...(run ? {run} : {})});
   }
   if (url.pathname === "/v1/stories") { // the stories list (docs/stories.md): GET ?since=last from the boards; POST only from this Mac (the Stories watcher)
     const joined = box => storiesView(box, null, {todos: todosLoad(TODOS_FILE).todos, agents: agentsLoad(AGENTS_FILE).agents});

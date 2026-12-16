@@ -92,6 +92,8 @@ data Action
   -- | Settings, Watchers (to-do #483): read GET /v1/watchers?settings=1; change one setting of a watcher (its id and
   -- | {key: value}); Run now
   | WatchersLoad
+  | CodeHostAsk (Maybe String) -- the host tapped, asked about first (Nothing: Cancel)
+  | CodeHostSet String -- POST /v1/code-host {host}
   | WatcherSet String Json
   | WatcherRun String
   -- | Settings, Watchers (to-do #838): open one watcher's own page from the list (Nothing: back to the list)

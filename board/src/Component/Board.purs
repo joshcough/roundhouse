@@ -18,7 +18,7 @@ import Bridge.Native as Native
 import Bridge.NativeHelpers (attachMessage, cardsMessage, decodeAttachEvent, decodeNativeEvent, decodeRoadEvent, dictationMessage)
 import Data.Argonaut.Core (Json, fromArray, fromBoolean, fromObject, fromString, toObject)
 import Foreign.Object as O
-import Bridge.MonadBridge (class MonadBridge, stopOrphan, resumeAgent, watcherPost, addonPost, answerCard, decideCard, dismissTodo, passBackTodo, phoneForget, phonePair, bridgeSettingsSave, bridgeRestart, dropImageUrl, getImageUrl, getJson, reactNote, priorityTodo, reportWrong, stepTodo, sendMessage, sendReply, sendReplyTo, seenTodo, seenTodos, tickTodo, uploadShot)
+import Bridge.MonadBridge (class MonadBridge, stopOrphan, resumeAgent, watcherPost, codeHostPost, addonPost, answerCard, decideCard, dismissTodo, passBackTodo, phoneForget, phonePair, bridgeSettingsSave, bridgeRestart, dropImageUrl, getImageUrl, getJson, reactNote, priorityTodo, reportWrong, stepTodo, sendMessage, sendReply, sendReplyTo, seenTodo, seenTodos, tickTodo, uploadShot)
 import Component.ShotHelpers (Shot, canSendWith, outgoing, ready, room, tooMany)
 import Utils.Pictures as Pictures
 import Web.File.File (File)
@@ -32,6 +32,8 @@ import Bridge.Types.Change (Change, decodeChangesPage)
 import Bridge.Types.Graph (Graph, Node, decodeGraph)
 import Bridge.Types.Jira (decodeJiraPage)
 import Bridge.Types.Watcher (Watcher, WatcherCard, WatchersPage, decodeWatcherCard, decodeWatchers, decodeWatchersPage)
+import Bridge.Types.CodeHost (decodeCodeHost, restoredOf, turnedOnOf)
+import Component.WatchersSettings (codeHostNoteText)
 import Component.WatcherCard as WatcherCard
 import Component.WatchersHelpers (watchersDue)
 import Bridge.Types.Addon (AddonsPage, decodeAddonsPage)
@@ -306,6 +308,9 @@ type State =
   , watchersAt :: Maybe Number -- when it was last asked (once a minute)
   , watcherPage :: Maybe WatchersPage -- Settings > Watchers (to-do #483): GET /v1/watchers?settings=1, read when the sheet opens
   , watcherError :: Maybe String
+  , codeHostError :: Maybe String
+  , codeHostNote :: Maybe String -- what the last change did ("Now GitLab. Turned on: ...")
+  , codeHostAsk :: Maybe String -- the host tapped and not yet confirmed (UI review: the change is asked about first)
   , watcherOpen :: Maybe String -- Settings > Watchers (to-do #838): the watcher whose own page is open (Nothing: the list)
   , watcherCard :: Maybe { id :: String, card :: Maybe WatcherCard, error :: Maybe String } -- to-do #710: a watcher row tapped (GET /v1/watchers/<id>)
   , addonsPage :: Maybe AddonsPage -- Settings > Add-ons (to-do #733): GET /v1/addons, read when the sheet opens, then every 2 s while a job runs
@@ -479,6 +484,9 @@ initialState i =
   , watchersAt: Nothing
   , watcherPage: Nothing
   , watcherError: Nothing
+  , codeHostError: Nothing
+  , codeHostNote: Nothing
+  , codeHostAsk: Nothing
   , watcherOpen: Nothing
   , watcherCard: Nothing
   , addonsPage: Nothing
@@ -581,7 +589,7 @@ header s =
 
 -- | The header's gear and the Settings sheet (Component.Settings): what they draw from the state.
 settingsView :: State -> Settings.SettingsView
-settingsView s = { phone: s.status >>= _.phone, phoneQr: s.phoneQr, phoneError: s.phoneError, open: s.settingsOpen, bridge: s.bridge, bridgeError: s.bridgeError, bridgeUrl: s.bridgeUrl, restarting: isJust s.bridgeRestarting, native: s.native, now: s.now, shell: s.shell, profileForm: s.profileForm, removing: s.removing, watchers: s.watcherPage, watchersError: s.watcherError, watcher: s.watcherOpen, storyRepoDraft: { text: s.storyRepoDraft, error: s.storyRepoError }, addons: s.addonsPage, addonsError: s.addonsError, addonLog: s.addonLog, addonRemoving: s.addonRemoving, tab: s.settingsTab, liveRoad: maybe "" _.road s.road }
+settingsView s = { phone: s.status >>= _.phone, phoneQr: s.phoneQr, phoneError: s.phoneError, open: s.settingsOpen, bridge: s.bridge, bridgeError: s.bridgeError, bridgeUrl: s.bridgeUrl, restarting: isJust s.bridgeRestarting, native: s.native, now: s.now, shell: s.shell, profileForm: s.profileForm, removing: s.removing, watchers: s.watcherPage, watchersError: s.watcherError, codeHost: s.watcherPage >>= _.codeHost, codeHostError: s.codeHostError, codeHostNote: s.codeHostNote, codeHostAsk: s.codeHostAsk, watcher: s.watcherOpen, storyRepoDraft: { text: s.storyRepoDraft, error: s.storyRepoError }, addons: s.addonsPage, addonsError: s.addonsError, addonLog: s.addonLog, addonRemoving: s.addonRemoving, tab: s.settingsTab, liveRoad: maybe "" _.road s.road }
 
 -- | The lane bar: one chip per lane, always all four in the same place (on = on screen). A chip SHOWS its lane
 -- | (un-hidden, and it takes the last place when not all fit). When every shown lane fits, a chip whose lane is on
@@ -1686,6 +1694,18 @@ handleAction = case _ of
       Right Nothing -> H.modify_ _ { watcherError = Just "the bridge's watchers were not understood" }
       Left Missing -> H.modify_ _ { watcherPage = Nothing } -- an older bridge: no Watchers settings
       Left e -> H.modify_ _ { watcherError = Just (errorText e) }
+  CodeHostAsk h -> do
+    H.modify_ _ { codeHostAsk = h, codeHostNote = Nothing }
+    liftEffect (focusById (if isJust h then "codehost-confirm" else "codehost-label"))
+  CodeHostSet host -> do
+    H.modify_ _ { codeHostAsk = Nothing }
+    r <- codeHostPost host
+    case r of
+      Right j -> H.modify_ _ { codeHostError = Nothing, codeHostNote = Just (codeHostNoteText host (maybe host _.label (decodeCodeHost j)) (turnedOnOf j) (restoredOf j)) }
+      Left e -> H.modify_ _ { codeHostError = Just (errorText e), codeHostNote = Nothing }
+    H.modify_ _ { watcherOpen = Nothing } -- the open watcher's page may be one the new host does not have
+    handleAction WatchersLoad
+    handleAction AddonsLoad
   WatcherSet id patch -> do
     r <- watcherPost id false patch
     H.modify_ _ { watcherError = either (Just <<< errorText) (const Nothing) r }

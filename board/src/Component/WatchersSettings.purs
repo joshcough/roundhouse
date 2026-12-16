@@ -18,11 +18,14 @@ module Component.WatchersSettings
   , rowLine
   , countLine
   , watcherName
+  , watcherNameOn
+  , codeHostNoteText
+  , hostLogin
   ) where
 
 import Prelude
 
-import Bridge.Types.Watcher (ChangesSettings, CiSettings, DiskSettings, IssuesSettings, MinutesSettings, RelaySettings, StoriesSettings, Watcher, WatchersPage, WorktreesSettings)
+import Bridge.Types.Watcher (ChangesSettings, CiSettings, DiskSettings, GhLine, IssuesSettings, MinutesSettings, RelaySettings, StoriesSettings, Watcher, WatchersPage, WorktreesSettings)
 import CSS.Class (cls)
 import Component.Action (Action(..))
 import Component.View (testId)
@@ -54,7 +57,8 @@ ciPatch k v = fromObject (O.fromFoldable [ Tuple k v ])
 
 -- | One watcher of the list: its id, its name here, whether it is switched on, its served state (Nothing: the bridge
 -- | sent its settings but no row), and what it still needs before it can do anything (Nothing: nothing).
-type Entry = { id :: String, name :: String, on :: Boolean, watcher :: Maybe Watcher, setup :: Maybe String }
+-- | host and cli: the bridge's code host and its command (story #175), for the sign-in words.
+type Entry = { id :: String, name :: String, on :: Boolean, watcher :: Maybe Watcher, setup :: Maybe String, host :: String, cli :: String }
 
 -- | A row's word and its tone (ok, warn, bad, running, off): the colour never stands alone.
 type RowState = { word :: String, tone :: String }
@@ -71,6 +75,26 @@ watcherName = case _ of
   "disk" -> "Disk space"
   "worktrees" -> "Worktree cleanup"
   other -> other
+
+-- | Story #175: what a code host change did, in one line ("Now GitLab. Turned on: Pull and merge requests.").
+-- | host: the new host's id (the watchers' names follow it); restored: what went back as it was (a host tried and left).
+codeHostNoteText :: String -> String -> Array String -> Array String -> String
+codeHostNoteText host label on restored = "Now " <> label <> "." <> (if null on then "" else " Turned on: " <> joinWith ", " (map (watcherNameOn host) on) <> ".")
+  <> (if null restored then "" else " Put back as they were before: " <> joinWith ", " (map (watcherNameOn host) restored) <> ".")
+
+-- | A watcher's name on this code host (UI review: "Pull" is GitHub's word, "Merge" GitLab's).
+watcherNameOn :: String -> String -> String
+watcherNameOn host id = case host, id of
+  "gitlab", "changes" -> "Merge requests"
+  "github", "changes" -> "Pull requests"
+  _, _ -> watcherName id
+
+-- | The bridge's code host's sign-in line: {label, cli, line} (Nothing: the bridge sent none). An older bridge (no host)
+-- | is a GitHub one.
+hostLogin :: WatchersPage -> { id :: String, label :: String, cli :: String, line :: Maybe GhLine }
+hostLogin p = case maybe "github" _.id p.host of
+  "gitlab" -> { id: "gitlab", label: "GitLab", cli: "glab", line: p.glab }
+  _ -> { id: "github", label: "GitHub", cli: "gh", line: p.gh }
 
 -- | What an off watcher would do, in a few words (its row's line while it is off).
 purpose :: String -> String
@@ -90,7 +114,7 @@ entries :: WatchersPage -> Array Entry
 entries p = catMaybes
   [ p.ci <#> \c -> entry "ci" c.on (if null c.owners && null c.repos then Just "No accounts picked yet" else ghMissing)
   , p.issues <#> \c -> entry "issues" c.on (if c.github + c.gitlab + c.plans == 0 && not c.jira then Just "No sources set up yet" else Nothing)
-  , p.changes <#> \c -> entry "changes" c.on (if c.forge == "gitlab" then Nothing else ghMissing)
+  , p.changes <#> \c -> entry "changes" c.on ghMissing
   , p.stories <#> \c -> entry "stories" c.on (if null c.repos then Just "No repos picked yet" else ghMissing)
   , p.minutes <#> \c -> entry "minutes" c.on (if null c.watched then Just "No accounts picked yet" else ghMissing)
   , p.relay <#> \c -> entry "relay" c.on Nothing
@@ -98,9 +122,9 @@ entries p = catMaybes
   , p.worktrees <#> \c -> entry "worktrees" c.on Nothing
   ]
   where
-  entry id on setup = { id, name: watcherName id, on, watcher: find (\w -> w.id == id) p.watchers, setup: if on then setup else Nothing }
-  ghMissing = case p.gh of
-    Just g | g.login == Nothing -> Just "GitHub is not signed in on the Mac"
+  entry id on setup = { id, name: watcherNameOn (hostLogin p).id id, on, watcher: find (\w -> w.id == id) p.watchers, setup: if on then setup else Nothing, host: (hostLogin p).label, cli: (hostLogin p).cli }
+  ghMissing = let h = hostLogin p in case h.line of
+    Just g | g.login == Nothing -> Just (h.label <> " is not signed in on the Mac")
     _ -> Nothing
 
 rowState :: Entry -> RowState
@@ -125,20 +149,20 @@ blind :: Entry -> Boolean
 blind e = e.on && maybe false (contains (Pattern "not available for")) (e.watcher >>= _.note)
 
 -- | The same for a list row: the reason alone, short.
-failShort :: String -> String
-failShort raw
-  | contains (Pattern "not signed in") raw = "The Mac's GitHub sign-in did not work"
-  | contains (Pattern "not installed") raw = "The gh tool is not installed on the Mac"
-  | contains (Pattern "rate limit") raw = "GitHub's rate limit was reached"
+failShort :: Entry -> String -> String
+failShort e raw
+  | contains (Pattern "not signed in") raw = "The Mac's " <> e.host <> " sign-in did not work"
+  | contains (Pattern "not installed") raw = "The " <> e.cli <> " tool is not installed on the Mac"
+  | contains (Pattern "rate limit") raw = e.host <> "'s rate limit was reached"
   | raw == "" = "The last check failed"
   | otherwise = "The last check failed: " <> raw
 
 -- | A failed check's reason in plain words with what to do next (the scripts' own words name the tool, not the fix).
-failWords :: String -> String
-failWords raw
-  | contains (Pattern "not signed in") raw = "The Mac's GitHub sign-in did not work. In a terminal there, run: gh auth login"
-  | contains (Pattern "not installed") raw = "The gh tool is not installed on the Mac. Install it, then in a terminal run: gh auth login"
-  | contains (Pattern "rate limit") raw = "GitHub's rate limit was reached. It tries again at the next check."
+failWords :: Entry -> String -> String
+failWords e raw
+  | contains (Pattern "not signed in") raw = "The Mac's " <> e.host <> " sign-in did not work. In a terminal there, run: " <> e.cli <> " auth login"
+  | contains (Pattern "not installed") raw = "The " <> e.cli <> " tool is not installed on the Mac. Install it, then in a terminal run: " <> e.cli <> " auth login"
+  | contains (Pattern "rate limit") raw = e.host <> "'s rate limit was reached. It tries again at the next check."
   | raw == "" = "The last check failed. It tries again at the next check."
   | otherwise = "The last check failed: " <> raw <> ". It tries again at the next check; \"Check now\" tries at once."
 
@@ -151,7 +175,7 @@ rowLine now e
   | otherwise = case e.watcher of
       Nothing -> "Not checked yet"
       Just w -> case w.state, w.note of
-        "error", _ -> take 90 (failShort (maybe "" identity w.error))
+        "error", _ -> take 90 (failShort e (maybe "" identity w.error))
         "ok", Just n | idle e -> upperFirst (replace (Pattern ": nothing to watch") (Replacement "") n)
         "ok", Just n -> upperFirst n
         _, _ -> checkedLine now w
@@ -203,6 +227,7 @@ watchersBody page err open draft now = case page of
       [ HH.p [ cls [ "settings-intro" ] ] [ HH.text "Watchers check things from your Mac and add to-dos when something needs you. No AI is involved." ] ]
         <> maybe [] (\b -> [ HH.p [ cls [ "settings-error" ], HP.attr (HH.AttrName "role") "alert" ] [ HH.text b ] ]) p.bad
         <> errLine
+        <> maybe [] (\h -> [ HH.p [ cls [ "settings-fact", "settings-host-line" ], testId "board.watchersHost" ] [ HH.text ("Code host: " <> h.label <> ". These are the watchers that work with it; the host is set under General.") ] ]) p.host
         <> [ HH.p [ cls [ "settings-count" ], testId "board.watchersCount", HP.attr (HH.AttrName "role") "status" ] [ HH.text (countLine es) ]
           , HH.div [ cls [ "settings-card", "settings-list" ], testId "board.watchersList" ] (map row es)
           ]
@@ -323,14 +348,14 @@ watchersBody page err open draft now = case page of
     | otherwise = case e.watcher of
         Nothing -> "Not checked yet."
         Just w -> case w.state of
-          "error" -> failWords (maybe "" identity w.error)
+          "error" -> failWords e (maybe "" identity w.error)
           _ | blind e -> "GitHub did not give the numbers for an account, so it is not watched. The reason is under \"Last check\" below; if it names a command, run it in a terminal on the Mac. It tries again by itself."
           _ -> checkedLine now w <> "."
 
   -- where on this page the missing thing is set
   fixHint :: Entry -> String
   fixHint e
-    | e.setup == Just "GitHub is not signed in on the Mac" = "In a terminal there, run: gh auth login"
+    | e.setup == Just (e.host <> " is not signed in on the Mac") = "In a terminal there, run: " <> e.cli <> " auth login"
     | otherwise = case e.id of
         "issues" -> "See \"More setup\" below"
         "stories" -> "Add one under \"Repos\" below"
@@ -349,9 +374,9 @@ watchersBody page err open draft now = case page of
       ([ HH.summary_ [ HH.text "More setup" ] ] <> map (\l -> HH.p [ cls [ "settings-more-line" ] ] [ HH.text l ]) lines)
 
   ghFact :: WatchersPage -> String -> Array (HH.HTML w Action)
-  ghFact p tid = case p.gh of
-    Just g | Just l <- g.login -> [ fact tid ("Signed in to GitHub as " <> l <> ".") ]
-    Just g -> [ HH.p [ cls [ "settings-warn" ], testId tid ] [ HH.text ("GitHub is not signed in on the Mac (" <> maybe "gh is not signed in" identity g.error <> "). In a terminal there, run: gh auth login") ] ]
+  ghFact p tid = let h = hostLogin p in case h.line of
+    Just g | Just l <- g.login -> [ fact tid ("Signed in to " <> h.label <> " as " <> l <> ".") ]
+    Just g -> [ HH.p [ cls [ "settings-warn" ], testId tid ] [ HH.text (h.label <> " is not signed in on the Mac (" <> maybe (h.cli <> " is not signed in") identity g.error <> "). In a terminal there, run: " <> h.cli <> " auth login") ] ]
     Nothing -> []
 
   ciPage :: WatchersPage -> Entry -> CiSettings -> Array (HH.HTML w Action)
@@ -425,16 +450,10 @@ watchersBody page err open draft now = case page of
 
   changesPage :: WatchersPage -> Entry -> ChangesSettings -> Array (HH.HTML w Action)
   changesPage p e c =
-    [ about "Fills the Changes panel: your open pull requests, the ones waiting for your review, and every open one in the repos you watch. It only reads."
+    [ about ("Fills the Changes panel: your open " <> (if c.forge == "gitlab" then "merge requests" else "pull requests") <> ", the ones waiting for your review, and every open one in the repos you watch. It only reads.")
     , top p e c.everySec "Check now" loginLine
     , card "What to show"
-        [ HH.label [ cls [ "settings-pick" ] ]
-            [ HH.span [ cls [ "settings-pick-label" ] ] [ HH.text "Service" ]
-            , HH.select [ HP.disabled (not p.editable), HE.onValueChange (\s -> WatcherSet "changes" (ciPatch "forge" (fromString s))), testId "board.watcherSet.changes.forge" ]
-                [ HH.option [ HP.value "github", HP.selected (c.forge /= "gitlab") ] [ HH.text "GitHub" ]
-                , HH.option [ HP.value "gitlab", HP.selected (c.forge == "gitlab") ] [ HH.text "GitLab" ]
-                ]
-            ]
+        [ serviceLine
         , switch p "board.watcherSet.changes.review" "changes" "review" "Show requests waiting for my review" c.review
         , pick p "changes" "recentDays" "Show my merged or closed ones for" c.recentDays [ 0.0, 7.0, 14.0, 30.0 ] (\x -> if x == 0.0 then "Don't show" else days x)
         , fact "board.watcherChangesWatch" (if null c.watch then "Watched repos: none." else "Watched repos: " <> joinWith ", " c.watch <> ".")
@@ -442,9 +461,21 @@ watchersBody page err open draft now = case page of
     , more "board.watcherMore.changes" [ "Watched repos are set as \"watch\" in the \"changes\" part of watchers.json on the Mac (docs/setup.md)." ]
     ]
     where
-    loginLine =
-      if c.forge == "gitlab" then [ fact "board.watcherChangesLogin" ("Uses the Mac's GitLab sign-in" <> (if c.gitlabHost == "" then "" else " on " <> c.gitlabHost) <> " (in a terminal there: glab auth login).") ]
-      else ghFact p "board.watcherChangesLogin"
+    gitlab = c.forge == "gitlab"
+    -- story #175: the service is the bridge's code host (Settings > General); an older bridge still has its own choice
+    serviceLine = case p.host of
+      Just h -> fact "board.watcherChangesService" ("Code host: " <> h.label <> (if gitlab && c.gitlabHost /= "" then " at " <> c.gitlabHost else "") <> " (set under General).")
+      Nothing ->
+        HH.label [ cls [ "settings-pick" ] ]
+          [ HH.span [ cls [ "settings-pick-label" ] ] [ HH.text "Service" ]
+          , HH.select [ HP.disabled (not p.editable), HE.onValueChange (\s -> WatcherSet "changes" (ciPatch "forge" (fromString s))), testId "board.watcherSet.changes.forge" ]
+              [ HH.option [ HP.value "github", HP.selected (not gitlab) ] [ HH.text "GitHub" ]
+              , HH.option [ HP.value "gitlab", HP.selected gitlab ] [ HH.text "GitLab" ]
+              ]
+          ]
+    loginLine = case p.glab of
+      Nothing | gitlab -> [ fact "board.watcherChangesLogin" ("Uses the Mac's GitLab sign-in" <> (if c.gitlabHost == "" then "" else " on " <> c.gitlabHost) <> " (in a terminal there: glab auth login).") ]
+      _ -> ghFact p "board.watcherChangesLogin"
 
   -- Story #149: the repos that hold stories (each removable, one added by name), the repo of the order issue, how long
   -- a closed story stays on the Plan lane. It cannot be on with no repos (the bridge refuses it): the switch waits.

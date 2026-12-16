@@ -30,9 +30,10 @@ export const LOCAL_ADDONS_DIR = "local-addons";
 // The first path segments under /v1/ the bridge itself answers: an add-on may not take one (tests/addons.test.mjs
 // reads server.mjs and fails when a core route is missing here).
 // States: ready · not-installed · installing · update · off · error (bridge/addon-jobs.mjs adds the middle two).
-export const CORE_ROUTES = ["addons", "agents", "ai-session", "apns", "app-key", "app-state", "asks", "asks-gone", "backup", "backups", "board", "bridge", "changes", "chat",
+export const CORE_ROUTES = ["addons", "agents", "ai-session", "apns", "app-key", "app-state", "asks", "asks-gone", "backup", "backups", "board", "bridge", "changes", "chat", "code-host",
   "deploy", "desk", "doctor", "grants", "images", "inbox", "jira", "jobs", "models", "peer", "phone", "questions", "session", "sessions", "shot", "status", "stems", "stories", "takes",
   "terminal", "terminal-prefs", "todos", "usage", "watchers"];
+export const ADDON_HOSTS = ["github", "gitlab"]; // bridge/codehost.mjs CODE_HOSTS (tests/code-host.test.mjs holds them equal)
 const ACTIONS = ["install", "update", "uninstall", "check"];
 const SETTING_TYPES = ["bool", "seconds", "choice"];
 const isObj = v => !!v && typeof v === "object" && !Array.isArray(v);
@@ -62,6 +63,12 @@ export function addonManifestCheck(m, {taken = {}, core = CORE_ROUTES} = {}) {
   if (typeof dataDir !== "string" || !/^[a-z0-9][a-z0-9._-]{0,40}(\/[a-z0-9][a-z0-9._-]{0,40})?$/.test(dataDir) || dataDir.includes("..")) return {error: "dataDir is a folder name under the bridge's state folder"};
   if (m.dataDirEnv != null && !/^BRIDGE_[A-Z0-9_]{1,40}$/.test(String(m.dataDirEnv))) return {error: "dataDirEnv names a BRIDGE_* variable"};
   const out = {id: m.id, name: m.name.trim(), about: (m.about || "").trim(), version: m.version.trim(), api: m.api, routes: [...routes], dataDir, ...(m.dataDirEnv ? {dataDirEnv: m.dataDirEnv} : {})};
+  // hosts (story #175): the code hosts it works with ("github", "gitlab"); none named: every host. On a bridge whose
+  // code host is not listed it is not offered (GET /v1/addons leaves it out) and its routes answer 503.
+  if (m.hosts != null) {
+    if (!Array.isArray(m.hosts) || !m.hosts.length || m.hosts.some(h => !ADDON_HOSTS.includes(h)) || new Set(m.hosts).size !== m.hosts.length) return {error: "hosts is a list of code hosts: " + ADDON_HOSTS.join(", ")};
+    out.hosts = [...m.hosts];
+  }
   if (m.download != null) {
     if (!isObj(m.download) || !Number.isFinite(m.download.bytes) || m.download.bytes < 0 || !text(m.download.words, 120)) return {error: "download is {bytes, words}"};
     out.download = {bytes: Math.round(m.download.bytes), words: m.download.words.trim()};
@@ -184,11 +191,13 @@ export function heavySlot() {
 // The add-ons of one bridge. dirs: [{dir, source: "builtin" | "path"}], each a folder of add-on folders; a later one
 // with the id of an earlier one replaces it. base: what every add-on's ctx carries besides its own id, folders and
 // settings ({json, claude, agentEvent, sysOf(id)}). load() is async (the code is imported); everything else is sync.
-export function createAddons({dirs = [], stateDir, base = {}, env = process.env, log = () => {}, importer = f => import(pathToFileURL(f).href)}) {
+// host(): the bridge's code host now (bridge/codehost.mjs); an add-on whose manifest names other hosts is left out.
+export function createAddons({dirs = [], stateDir, base = {}, env = process.env, log = () => {}, importer = f => import(pathToFileURL(f).href), host = () => null}) {
   const entries = new Map(); // id → {id, manifest, dir, source, dataDir, inst, error}
   const heavy = base.heavy || heavySlot();
   const cfgEntry = id => addonsConfigLoad(stateDir).addons[id];
-  const isOn = id => { const e = cfgEntry(id); return !e || e.on !== false; };
+  const fits = e => { const h = host(); return !h || !e || !Array.isArray(e.manifest.hosts) || e.manifest.hosts.includes(h); };
+  const isOn = id => { const e = cfgEntry(id); return (!e || e.on !== false) && fits(entries.get(id)); };
   const settingsOf = e => Object.fromEntries(Object.entries(addonSettings(e.manifest, cfgEntry(e.id), env)).map(([k, v]) => [k, v.value]));
 
   async function load() {
@@ -251,14 +260,14 @@ export function createAddons({dirs = [], stateDir, base = {}, env = process.env,
   // installed and on: what GET /v1/jobs' old booleans say
   const installed = id => { const e = get(id); return !!e && !e.error && isOn(id) && statusOf(e).installed; };
   const extra = id => { const e = get(id); return e ? statusOf(e).extra || null : null; };
-  const states = () => Object.fromEntries(list().map(e => [e.id, stateOf(e)]));
+  const states = () => Object.fromEntries(list().filter(fits).map(e => [e.id, stateOf(e)]));
 
   function freeBytes() { try { const s = fs.statfsSync(stateDir); return Number(s.bavail) * Number(s.bsize); } catch { return null; } }
   // The list as the boards show it. editable: the Mac's own board or a program on the Mac (every action). local: it may
   // see folders. install: a caller that may only start an install (a device that carries the bridge's token).
   function view({editable = false, local = false, install = false} = {}) {
     const free = freeBytes();
-    return {editable, addons: list().map(e => {
+    return {editable, addons: list().filter(fits).map(e => {
       const st = statusOf(e), m = e.manifest, x = extraOf(e, st), vals = addonSettings(m, cfgEntry(e.id), env);
       return {id: e.id, name: m.name, about: m.about, version: m.version, source: e.source, state: stateOf(e, st), on: isOn(e.id), loaded: !!e.inst, routes: m.routes,
         ...(m.download ? {download: m.download} : {}),
@@ -271,7 +280,7 @@ export function createAddons({dirs = [], stateDir, base = {}, env = process.env,
 
   function patch(id, body) {
     const e = get(id);
-    if (!e) throw fail(404, "no add-on " + JSON.stringify(String(id).slice(0, 40)));
+    if (!e || !fits(e)) throw fail(404, "no add-on " + JSON.stringify(String(id).slice(0, 40)) + (e ? " for this bridge's code host" : ""));
     addonsConfigPatch(stateDir, e.manifest, body, env);
     if (body.on === false && e.inst && typeof e.inst.stop === "function") { try { e.inst.stop("turned off"); } catch (err) { log(`${e.id}: stop: ${err.message}`); } }
     return e;

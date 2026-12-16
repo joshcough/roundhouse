@@ -60,6 +60,7 @@ sectionTab = case _ of
   "connection" -> Connection
   "phone" -> Connection
   "notifications" -> Notifications
+  "codehost" -> General
   "watchers" -> Watchers
   "addons" -> Addons
   "bridge" -> Advanced

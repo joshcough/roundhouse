@@ -3,7 +3,7 @@ import UIKit
 import BridgeChat
 import BridgeChatTestSupport
 
-/// To-do #1013 (Josh #1112): on the iPhone the chat scrolled badly while Claude worked: a drag jumped back, the screen
+/// To-do #1013 (msg #1112): on the iPhone the chat scrolled badly while Claude worked: a drag jumped back, the screen
 /// skipped, sometimes it would not scroll at all. A long chat on the StubBridge, notes and status lines arriving every
 /// 0.3 s, and his finger on the log: the list moves with his drag, holds there while he touches it and after, and
 /// follows the end only when he is at the bottom and not touching. Positions are a note's on-screen y (points).

@@ -151,6 +151,9 @@ export const WATCHER_TABLE = [
   // The merge queue (to-do #1042, bridge/mergequeue.mjs): squash-merges a queued PR on green checks, files a For Claude
   // row on red (its rows carry kind "for-claude"), and sends the main session one MERGE QUEUE line per merge (result.lines)
   {id: "merge", label: "Merge queue", script: "merge-queue.mjs", everySec: 120, timeoutSec: 600, rows: true, defaultOn: true, github: () => true, hosts: ["github"]},
+  // The decisions files (story #247, bridge/decisions.mjs): Catch up rows become dated entries in each repo's
+  // docs/decisions.md, one PR per repo per day, sent into the merge queue
+  {id: "decisions", label: "Decisions files", script: "decisions-pr.mjs", everySec: 3600, timeoutSec: 600, rows: true, defaultOn: true, github: () => true, hosts: ["github"]},
 ];
 // hosts (story #175, docs/plans/2026-12-16-code-host.md): the code hosts a watcher works with; none: every host. On a
 // bridge whose code host (bridge/codehost.mjs, ctx.host) is not listed, the watcher is off-host: off whatever the file

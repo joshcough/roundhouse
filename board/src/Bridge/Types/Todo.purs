@@ -108,6 +108,10 @@ type Todo =
   -- Why it is in Catch up (to-do #150, bridge/catchup.mjs): money, data, others, irreversible, against-pref, failure or
   -- yours (his to-do, ticked by Claude). Kept after he has seen it. Nothing: routine, or his own.
   , catchUp :: Maybe String
+  -- Story #247 (bridge/decisions.mjs): where this Catch up row's entry in a repo's docs/decisions.md went, in the bridge's
+  -- words ("Recorded in o/r docs/decisions.md (PR #41)", "Will be recorded in ...", "Not recorded in ...: held back, ..."),
+  -- and the PR once there is one. Nothing: not a Catch up row, or an older bridge.
+  , recorded :: Maybe Recorded
   -- Priority (msg 183; bridge/todos.mjs): "high", "normal" or "low" (absent or any other word: normal, so an older
   -- bridge's rows read as normal). prioMine: he set it himself (prioBy "user"); Claude's --todo-priority no longer moves it.
   , priority :: String
@@ -191,6 +195,7 @@ type Status = { text :: String, tone :: String }
 type TodoCounts = { forYou :: Int, forClaude :: Int, open :: Int, catchUp :: Int, idle :: Int, reviews :: Int, reviewsBy :: Object Int }
 
 type Ended = { change :: String, label :: String, state :: String }
+type Recorded = { text :: String, state :: String, url :: Maybe String }
 
 type Work = { agent :: String, label :: String, st :: Maybe String, stuck :: Maybe { what :: String, since :: Number } }
 
@@ -320,6 +325,7 @@ decodeTodo j = do
     , unseen: boolOr false o "unseen" && boolOr false o "done"
     , doneBy: nonEmpty (str o "doneBy")
     , catchUp: nonEmpty (str o "catchUp")
+    , recorded: field o "recorded" >>= decodeRecorded
     , priority: case str o "priority" of
         Just "high" -> "high"
         Just "low" -> "low"
@@ -369,6 +375,12 @@ workChip now t = case t.work of
         _, _ -> Just { text: "In progress · " <> w.label <> tail, problem: w.st == Just "decision", agent: w.agent }
       else Just { text: "Worker " <> fromMaybe "stopped" w.st <> " · " <> w.label, problem: true, agent: w.agent }
   _ -> Nothing
+
+decodeRecorded :: Json -> Maybe Recorded
+decodeRecorded j = do
+  o <- obj j
+  text <- str o "text"
+  if text == "" then Nothing else pure { text, state: strOr "" o "state", url: str o "url" >>= \u -> if isWeb u then Just u else Nothing }
 
 decodeEnded :: Json -> Maybe Ended
 decodeEnded j = do

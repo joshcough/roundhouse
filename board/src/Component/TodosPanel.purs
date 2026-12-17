@@ -242,6 +242,14 @@ render p =
         , case t.doneAt of
             Just at | catchUp -> HH.div [ cls [ "q-times", "dim" ], testId ("ai.todos.doneat." <> show t.id) ] [ HH.text ("done " <> ago (p.now - at)) ]
             _ -> HH.text ""
+        -- story #247: where its decisions-file entry went, in the bridge's words; the PR is a link once there is one
+        , case t.recorded of
+            Just r | catchUp -> HH.div [ cls [ "q-times", "dim", "recorded" ], testId ("ai.todos.recorded." <> show t.id) ]
+              [ case r.url of
+                  Just u -> HH.a [ HP.href u, HP.target "_blank", HP.rel "noopener noreferrer", HP.title "Open the pull request on GitHub", testId ("ai.todos.recorded.link." <> show t.id) ] [ HH.text r.text ]
+                  Nothing -> HH.text r.text
+              ]
+            _ -> HH.text ""
         , case t.readyAt of
             Just at | p.now - at < 3600000.0 -> HH.div [ cls [ "ready-since" ], testId ("ai.todos.ready." <> show t.id) ] [ HH.text ("ready since " <> atText p.tz p.now at) ]
             _ -> HH.text ""

@@ -107,7 +107,7 @@ render p =
         , HH.button [ cls [ "linkish" ], HP.type_ HP.ButtonButton, HE.onClick \_ -> SeenAll (unseenIds r.ready), HP.title "Mark every row shown here seen: they move to Done", testId "ai.todos.seenall" ] [ HH.text ("Mark all " <> show (length r.ready) <> " seen") ]
         ]
   body =
-    if null r.ready && null r.blocked then [ empty "ai.todos.empty" (if not p.loaded then "Loading…" else if p.filter /= "" || p.src.change /= Nothing || srcId p.src.from /= "all" then "Nothing matches." else if isJust p.scope then "Nothing in this tab " <> fromMaybe "" p.scope <> "." else if p.tab == Done then "Nothing done in the list." else if catchUp then "All caught up." else "Nothing here.") ]
+    if null r.ready && null r.blocked then [ empty "ai.todos.empty" (if not p.loaded then "Loading…" else if p.filter /= "" || p.src.change /= Nothing || srcId p.src.from /= "all" then "Nothing matches." else if isJust p.scope then "No to-dos here " <> fromMaybe "" p.scope <> "." else if p.tab == Done then "Nothing done in the list." else if catchUp then "All caught up." else "Nothing here.") ]
     else
       ( let
           idle = filter isIdle r.ready

@@ -958,7 +958,7 @@ graphProps s l room =
     let
       tg = tabGraph s.todoTab <<< projGraph s <$> s.graph
     in
-      { graph: _.graph <$> tg, missing: s.graphMissing, room, flash: s.flash, ids: "ai.todos.graph", lone: "No waits", none: "Nothing in this tab.", wide: wideOf, dim: maybe [] _.dim tg, group: true, mr: false, dashed: [], bar: graphBar s, note: Nothing }
+      { graph: _.graph <$> tg, missing: s.graphMissing, room, flash: s.flash, ids: "ai.todos.graph", lone: "No waits", none: maybe "Nothing in this tab." (\w -> "No to-dos here " <> w <> ".") (Proj.scopeWords s.project), wide: wideOf, dim: maybe [] _.dim tg, group: true, mr: false, dashed: [], bar: graphBar s, note: Nothing }
   where
   -- to-do #960: Wide only where the sheet is wider than the lane
   wideOf = if GraphPanel.wideHelps s.width room then Just (GraphWide (Just l)) else Nothing

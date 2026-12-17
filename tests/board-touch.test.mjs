@@ -113,3 +113,15 @@ test("to-do #1257: nothing in the board makes a scroll wait on the page (no Halo
   for (const m of adds) assert.ok(m && (m[1] === "opt" || /passive: true/.test(m[1])), `passive: ${m && m[0].slice(0, 80)}`);
   assert.match(js, /const opt = \{capture: true, passive: true\};[\s\S]*watchLongPress[\s\S]*const opt = \{capture: true, passive: true\};/, "watchLongPress's options are passive");
 });
+
+test("to-do #1290: the chat with a card up, the pill, a small pull, the reactions bar after the lift", () => {
+  // The real-page proof: node board/tools/shots.mjs <port> --scroll <out dir> (sections 4-7).
+  const panel = read("board/src/Component/ChatPanel.purs");
+  const log = panel.slice(panel.indexOf('cls [ "chatlog" ]'), panel.indexOf('"new-pill-row"'));
+  assert.match(log, /testId "ai\.chat\.cards"/, "the cards are the log's last item (they scroll with it; a drag on one moves the log)");
+  assert.doesNotMatch(read("board/static/board.css"), /\.new-pill \{[^}]*position: absolute/, "the New messages pill is a row of its own, over nothing");
+  const js = read("board/src/Utils/Dom.js");
+  assert.match(js, /export const chatAtEnd/, "a pull up leaves the end (no 40 px snap back)");
+  assert.match(js, /addEventListener\("click", e => \{ if \(longPress\.eat\)/, "the lift after a long press is no tap");
+  assert.match(read("board/src/Component/Board.purs"), /isNothing st\.reactOpen\) followEnd/, "an open reactions bar holds the log still");
+});

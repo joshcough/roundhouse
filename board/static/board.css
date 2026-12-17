@@ -525,7 +525,8 @@ svg.graph { overflow: visible; }
 .bubble.typing span:nth-child(2) { animation-delay: .2s; } .bubble.typing span:nth-child(3) { animation-delay: .4s; }
 @keyframes typing { 0%, 60%, 100% { transform: none; opacity: .45; } 30% { transform: translateY(-3px); opacity: 1; } }
 .reaction { font-size: 13px; }
-.new-pill { position: absolute; bottom: 110px; left: 50%; transform: translateX(-50%); background: var(--gold); color: var(--bg); border: 0; border-radius: 14px; padding: 4px 12px; cursor: pointer; font-weight: 600; }
+.new-pill-row { display: flex; justify-content: center; padding: 4px 16px; border-top: 1px solid var(--grid); }
+.new-pill { background: var(--gold); color: var(--bg); border: 0; border-radius: 14px; padding: 4px 12px; cursor: pointer; font-weight: 600; }
 .composer { border-top: 1px solid var(--grid); padding: 10px 16px; background: var(--panel); }
 .compose-row { display: flex; gap: 8px; align-items: flex-end; }
 .compose-row textarea, .compose-row input { flex: 1; min-width: 0; background: var(--bg); border: 1px solid var(--grid); border-radius: 10px; padding: 8px 10px; resize: none; }
@@ -607,7 +608,7 @@ button.tick.busy, button.tick:disabled { opacity: .5; cursor: default; }
 .pic.zoomed { cursor: zoom-out; flex-basis: 100%; }
 .pic.zoomed img { max-width: 100%; max-height: none; }
 .pic-loading, .pic-missing { font-size: 12px; color: var(--dim); padding: 6px 8px; line-height: 1.3; cursor: default; }
-.chat .cards { border-top: 1px solid var(--grid); padding: 8px 16px; display: flex; flex-direction: column; gap: 8px; max-height: 50%; overflow-y: auto; background: var(--bg); white-space: normal; color: var(--text); font-size: 14px; }
+.chat .cards { padding: 4px 0; display: flex; flex-direction: column; gap: 8px; flex: none; white-space: normal; color: var(--text); font-size: 14px; }
 .card { border-radius: 12px; padding: 10px; background: var(--panel); display: flex; flex-direction: column; gap: 6px; }
 .card.question { border: 1.5px solid var(--accent); animation: arm 0.4s ease-out; }
 /* a new question card fades in over the 400 ms it ignores clicks (CardsHelpers.armMs) */
@@ -713,7 +714,7 @@ body:has(.toast) .pane:not(.p-chat) { padding-bottom: calc(4em + 80px); }
 .bubble.theirs:hover .react-btn, .bubble.theirs:focus-within .react-btn, .bubble.theirs.reacting .react-btn, .react-btn:focus-visible { opacity: 1; }
 .react-btn:hover, .bubble.theirs.reacting .react-btn { color: var(--text); background: var(--grid); }
 .reaction-badge { background: var(--panel); border: 1px solid var(--grid); border-radius: 10px; padding: 0 6px; cursor: pointer; line-height: 18px; }
-.react-bar { display: flex; gap: 4px; margin-top: 6px; padding: 4px; background: var(--panel); border: 1px solid var(--grid); border-radius: 18px; width: max-content; max-width: 100%; white-space: normal; }
+.react-bar { scroll-margin-bottom: 64px; display: flex; gap: 4px; margin-top: 6px; padding: 4px; background: var(--panel); border: 1px solid var(--grid); border-radius: 18px; width: max-content; max-width: 100%; white-space: normal; }
 .react-opt { background: none; border: 1px solid transparent; border-radius: 14px; padding: 2px 7px; font-size: 18px; line-height: 1.2; cursor: pointer; }
 .react-opt:hover { background: var(--panel2); }
 .react-opt.on { background: var(--accent); border-color: var(--accent); }
@@ -1351,7 +1352,7 @@ a.plan-work-link { color: var(--link); text-decoration: underline; text-underlin
    it; a later one is drawn over an earlier one, so where two meet the nearer button wins. Measured by
    node board/tools/shots.mjs <port> --touch <out dir>. */
 @media (pointer: coarse) {
-  .tab, .top .help-btn, .top .chip.conn, .notice-open, .lane-btn, .subtab, .src-repo, .src-bar .only-change, .chat .cards .linkish, .compose-row .attach, .compose-row .send { min-height: 44px; }
+  .tab, .top .help-btn, .top .chip.conn, .notice-open, .lane-btn, .subtab, .src-repo, .src-bar .only-change, .chat .cards .linkish, .compose-row .attach, .compose-row .send, .new-pill { min-height: 44px; }
   .top .help-btn, .lane-btn:not(.mode), .compose-row .attach, .compose-row .send { min-width: 44px; }
   .top .linkish.cards { min-height: 44px; display: inline-flex; align-items: center; }
   .notice-open { padding-top: 0; padding-bottom: 0; }

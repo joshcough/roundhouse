@@ -15,7 +15,7 @@
 //                                         the marker in its words (the bridge's archive too), each once; with the bridge cut off the device's own history draws and pages; Settings > General's line; exit 1 on a failure)
 //   node board/tools/shots.mjs <port> --transcript <out dir>  (story #152: Settings > General > Save transcript at 390 touch and 1194, Default and Huge: a new device saves
 //                                         the whole conversation, a second save only the note added since, a third says nothing is new; the button 44 px under a finger; exit 1 on a failure)
-//   node board/tools/shots.mjs <port> --scroll <out dir>  (to-do #1257: the chat at 390 touch with notes arriving: no touch listener a scroll waits on, no redraw on the touch that starts a drag on a note, every drag moves the list; exit 1 on a failure)
+//   node board/tools/shots.mjs <port> --scroll <out dir>  (to-do #1257: the chat at 390 touch with notes arriving: no touch listener a scroll waits on, no redraw on the touch that starts a drag on a note, every drag moves the list; to-do #1290: with a question card up the log keeps its room and a drag on the card moves it, the New messages pill covers nothing, a small pull from the end stays put, the reactions bar stays open after the lift; the 1 s redraw's cost; exit 1 on a failure)
 //   node board/tools/shots.mjs <port> --check  (the lanes on the real page: routes, the lanes' graph mode, a narrow window; exit 1 on a failure)
 // Each state is a board.lanes value put in the throwaway profile's localStorage before the load. Prints, per picture,
 // the lanes on screen with their measured left edges and widths, so a sweep can be checked without opening every file.
@@ -1026,6 +1026,61 @@ async function scrollRun(port, out) {
     for (let i = 1; i <= 6; i++) { await sleep(100); await b.send("Input.dispatchTouchEvent", {type: "touchMove", touchPoints: [{x: held.x, y: held.y + i * 10}]}); }
     await sleep(300); await b.send("Input.dispatchTouchEvent", {type: "touchEnd", touchPoints: []}); await sleep(300);
     say(+(await b.evalJs(bars)) === closed, "a slow drag on a note does not open its reactions", {closed, after: +(await b.evalJs(bars))});
+    // to-do #1290: the follow-ups of #1257's review, notes arriving again
+    feeding = true; (async () => { while (feeding) { fed++; await post(`Fresh note ${fed} arrives while he reads.`, "terminal").catch(() => {}); await sleep(400); } })();
+    const LOG = `document.querySelector(".chatlog")`;
+    const log = async () => JSON.parse(await b.evalJs(`JSON.stringify((() => { const l = ${LOG}; return {top: Math.round(l.scrollTop), d: Math.round(l.scrollHeight - l.scrollTop - l.clientHeight), h: Math.round(l.clientHeight)}; })())`));
+    const toEnd = async () => { await b.evalJs(`(() => { const l = ${LOG}; l.scrollTop = l.scrollHeight; })()`); await sleep(500); };
+    const drag = async (x, y, steps, dy) => { await b.send("Input.dispatchTouchEvent", {type: "touchStart", touchPoints: [{x, y}]}); for (let i = 1; i <= steps; i++) { await b.send("Input.dispatchTouchEvent", {type: "touchMove", touchPoints: [{x, y: y + i * dy}]}); await sleep(16); } await b.send("Input.dispatchTouchEvent", {type: "touchEnd", touchPoints: []}); };
+    // 4. a "Claude asks" card up: the log keeps the room, and a drag that starts on the card moves the log
+    await toEnd();
+    const q = JSON.parse(await b.evalJs(`JSON.stringify((() => { const c = document.querySelector(".card.question"); if (!c) return null; const t = c.querySelector(".cq-text").getBoundingClientRect(); return {x: Math.round(t.left + 20), y: Math.round(t.top + t.height / 2), inLog: !!c.closest(".chatlog")}; })())`));
+    const l4 = await log();
+    if (!q) say(false, "a question card is up (seed.mjs posts one)", q);
+    else {
+      await drag(q.x, q.y, 8, 12); await sleep(300);
+      const moved = l4.top - (await log()).top;
+      console.log(`       with the card up: the log is ${l4.h} px tall (the card ${q.inLog ? "in" : "outside"} it); a drag on the card moved the log ${moved} px`);
+      say(l4.h >= 300, `with a question card up the log keeps the room (${l4.h} px, at least 300)`, l4);
+      say(moved > 40, `a drag that starts on the question card moves the log (${moved} px)`, {moved});
+    }
+    // 5. the New messages pill covers nothing: not the card (a little of it in view, or none) and not the box
+    const pillHits = async () => JSON.parse(await b.evalJs(`JSON.stringify((() => { const p = document.querySelector(".new-pill"); if (!p) return null; const r = p.getBoundingClientRect(), lr = ${LOG}.getBoundingClientRect(), hits = []; const over = (a, what) => { const t = Math.max(a.top, lr.top), bt = Math.min(a.bottom, lr.bottom); if (what === "the box" ? r.bottom > a.top + 1 && r.top < a.bottom - 1 : bt > t && r.bottom > t + 1 && r.top < bt - 1 && r.right > a.left && r.left < a.right) hits.push(what); }; document.querySelectorAll(".card").forEach(c => over(c.getBoundingClientRect(), "a card")); document.querySelectorAll(".chatlog .bubble").forEach(c => over(c.getBoundingClientRect(), "")); over(document.querySelector(".composer").getBoundingClientRect(), "the box"); return hits.filter(Boolean); })())`));
+    for (const up of [80, 400]) {
+      await toEnd(); await b.evalJs(`(() => { const l = ${LOG}; l.scrollTop = l.scrollHeight - l.clientHeight - ${up}; })()`);
+      await sleep(3000);
+      const hits = await pillHits();
+      if (!hits) console.log("       no pill:", JSON.stringify(await log()));
+      say(Array.isArray(hits) && hits.length === 0, `${up} px from the end, notes arriving: the New messages pill shows and covers no card and not the box`, hits);
+    }
+    // 6. a small pull from the end stays where he left it when notes land (it used to snap back under 40 px)
+    for (let k = 0; k < 3; k++) {
+      await toEnd();
+      const r = JSON.parse(await b.evalJs(`JSON.stringify((() => { const r = ${LOG}.getBoundingClientRect(); return {x: Math.round(r.left + 60), y: Math.round(r.top + r.height / 3)}; })())`));
+      await drag(r.x, r.y, 6, 4 + k * 2); await sleep(300);
+      const a = await log(); await sleep(2000); const z = await log();
+      say(a.d > 2 && Math.abs(z.top - a.top) <= 2, `a ${a.d} px pull from the end stays put while notes land (top ${a.top} then ${z.top})`, {a, z});
+    }
+    // 7. a long press opens the reactions and the bar is still there, in view, after the lift while notes land
+    let gone = 0; const tries = 10;
+    for (let k = 0; k < tries; k++) {
+      if (k % 2 === 0) await toEnd(); else { await toEnd(); await b.evalJs(`(() => { const l = ${LOG}; l.scrollTop -= 500; })()`); await sleep(300); }
+      const at = JSON.parse(await b.evalJs(`JSON.stringify((() => { const l = ${LOG}, r = l.getBoundingClientRect(); for (let y = r.bottom - 30; y > r.top + 20; y -= 6) { const h = document.elementFromPoint(r.left + 60, y); if (h && h.closest(".bubble.theirs") && !h.closest("button, a")) return {x: Math.round(r.left + 60), y: Math.round(y), id: h.closest(".bubble.theirs").getAttribute("data-press")}; } return null; })())`));
+      if (!at) { gone++; console.log(`       press ${k + 1}: no note of Claude's found to press`, JSON.stringify(await log())); continue; }
+      await b.send("Input.dispatchTouchEvent", {type: "touchStart", touchPoints: [{x: at.x, y: at.y}]}); await sleep(500);
+      let held = 0; // he holds until the bar shows (on a busy page the press takes longer: Utils.Dom.watchLongPress), at most 2.5 s
+      for (let w = 0; w < 20 && !held; w++) { await sleep(100); held = +(await b.evalJs(`document.querySelectorAll("#react-bar-${at.id}").length`)); }
+      await b.send("Input.dispatchTouchEvent", {type: "touchEnd", touchPoints: []}); await sleep(1500);
+      const seen = JSON.parse(await b.evalJs(`JSON.stringify((() => { const bar = document.getElementById("react-bar-${at.id}"); if (!bar) return "no bar"; const r = bar.getBoundingClientRect(), lr = ${LOG}.getBoundingClientRect(); return r.bottom > lr.top + 4 && r.top < lr.bottom - 4 ? "ok" : "out of view"; })())`));
+      if (seen !== "ok") { gone++; console.log(`       press ${k + 1} (${k % 2 ? "scrolled up" : "at the end"}): ${seen} (${held ? "open" : "not open"} before the lift)`); }
+      await b.evalJs(`document.dispatchEvent(new KeyboardEvent("keydown", {key: "Escape", bubbles: true}))`); await sleep(200);
+    }
+    say(gone === 0, `after a long press and the lift, notes landing, the reactions bar stays open and in view (${tries - gone} of ${tries})`, {gone});
+    // 8. the cost of the board's 1 s redraw with this many notes (long tasks over 6 s, no notes arriving)
+    feeding = false; await sleep(800);
+    const lt = JSON.parse(await b.evalJs(`new Promise(res => { const d = []; const o = new PerformanceObserver(l => l.getEntries().forEach(e => d.push(Math.round(e.duration)))); o.observe({type: "longtask"}); setTimeout(() => { o.disconnect(); res(JSON.stringify({n: document.querySelectorAll(".chatlog .bubble").length, d})); }, 6000); })`));
+    const ls = [...lt.d].sort((x, y) => x - y);
+    console.log(`       the 1 s redraw with ${lt.n} notes: ${ls.length} long tasks in 6 s, median ${ls.length ? ls[ls.length >> 1] : 0} ms, longest ${ls.length ? ls[ls.length - 1] : 0} ms`);
     fs.writeFileSync(path.join(out, "scroll-390.png"), Buffer.from((await b.send("Page.captureScreenshot", {format: "png"})).data, "base64"));
     console.log(`       picture ${path.join(out, "scroll-390.png")}`);
   } finally { feeding = false; await b.close(); }

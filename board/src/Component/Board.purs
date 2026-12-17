@@ -125,7 +125,7 @@ import Halogen.Query.Event as HQE
 import Halogen.Subscription as HS
 import Routing.Hash (getHash, setHash)
 import Utils.Build (buildStamp)
-import Utils.Dom (Box, keepAtEnd, watchLongPress, boundingRect, touchKeyboard, userScrolling, watchUserScroll, capturePointer, copyText, focusById, scrollTopOf, inLaneMenu, onControl, pointerButton, pointerButtons, pointerX, pointerY, flashById, revealTab, scrollIntoViewById, setVar)
+import Utils.Dom (Box, chatAtEnd, keepAtEnd, watchLongPress, boundingRect, touchKeyboard, userScrolling, watchUserScroll, capturePointer, copyText, focusById, scrollTopOf, inLaneMenu, onControl, pointerButton, pointerButtons, pointerX, pointerY, flashById, revealTab, scrollIntoViewById, setVar)
 import Utils.Keys (KeyAction(..), keyList, keyToAction)
 import Utils.Kept as Kept
 import Utils.History as History
@@ -1624,14 +1624,10 @@ handleAction = case _ of
   ChatScrolled -> do
     el <- H.getHTMLElementRef (H.RefLabel "chatlog")
     for_ el \h -> do
-      let e = HTMLElement.toElement h
-      top <- liftEffect (Element.scrollTop e)
-      height <- liftEffect (Element.scrollHeight e)
-      client <- liftEffect (Element.clientHeight e)
-      let bottom = height - top - client < 40.0
-      -- to-do #1013: a scroll event comes every frame of a drag or fling; the board is drawn again only when something
-      -- changed (a redraw per frame kept the page busy under his finger). A scroll ends a long press: he is scrolling.
       st0 <- H.get
+      bottom <- liftEffect (chatAtEnd st0.atBottom (HTMLElement.toElement h)) -- to-do #1290: a small pull up stays put
+      -- to-do #1013: a scroll event comes every frame of a drag or fling; the board is drawn again only when something
+      -- changed (a redraw per frame kept the page busy under his finger).
       when (bottom /= st0.atBottom || (st0.newPill && bottom)) do
         H.modify_ \st -> st { atBottom = bottom, newPill = st.newPill && not bottom }
   OlderThread -> do
@@ -2771,7 +2767,7 @@ followEnd = do
 followCatchUp :: forall o m. MonadAff m => H.HalogenM State Action () o m Unit
 followCatchUp = do
   s <- H.get
-  when (chatOn s && s.atBottom && s.threadLoaded && isNothing s.restoreFromBottom) do
+  when (chatOn s && s.atBottom && s.threadLoaded && isNothing s.restoreFromBottom && isNothing s.reactOpen) do
     busy <- liftEffect userScrolling
     unless busy do
       fb <- chatFromBottom
@@ -3123,7 +3119,8 @@ applyThread j = for_ (decodeThread j) \th -> do
     when st.starredOpen loadStars -- story #212: a star from another device shows in the open list at the next change
     case st.restoreFromBottom of
       Just fb | not st.threadLoaded -> restoreChat fb -- #132: back where he was before his Reload
-      _ -> if not st.threadLoaded then toBottom else when st.atBottom followEnd
+      -- to-do #1290: an open reactions bar holds the log still (following the end took it out of view); the pill says more came
+      _ -> if not st.threadLoaded then toBottom else when (st.atBottom && isNothing st.reactOpen) followEnd
 
 -- | to-do #766: what this device kept of this bridge is drawn before the first round (the header says "Updating…"
 -- | until that round is back); the round then asks only for what changed since.

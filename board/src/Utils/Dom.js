@@ -160,11 +160,11 @@ export const userScrolling = () => userScroll.touching > 0 || nowMs() < userScro
 let longPress = null;
 export const watchLongPress = fire => () => {
   if (longPress || typeof document === "undefined") return;
-  longPress = {timer: null, x: 0, y: 0, live: 0, gen: 0};
+  longPress = {timer: null, x: 0, y: 0, live: 0, gen: 0, el: null, y0: 0, eat: false};
   const drop = () => { longPress.live = 0; if (longPress.timer) { clearTimeout(longPress.timer); longPress.timer = null; } };
   const opt = {capture: true, passive: true};
   document.addEventListener("touchstart", e => {
-    drop();
+    drop(); longPress.eat = false;
     const t = e.target, el = t && t.closest ? t.closest("[data-press]") : null;
     if (!el || !e.touches || e.touches.length !== 1) return;
     const id = parseInt(el.getAttribute("data-press"), 10);
@@ -174,15 +174,18 @@ export const watchLongPress = fire => () => {
     // the phone had already scrolled the list under the finger, and the bar opened mid-drag. So the 500 ms are counted
     // only while the page is answering: five 100 ms ticks, and a tick more than 80 ms late (the page was jammed, his
     // moves may be waiting) starts the count again. On a busy page a press takes longer; a drag never opens it.
-    const box = el.closest(".chatlog"), top0 = box ? box.scrollTop : 0, gen = longPress.live = ++longPress.gen;
-    const still = () => longPress.live === gen && !(box && Math.abs(box.scrollTop - top0) > 2);
+    // To-do #1290: "still" is the note under the finger, not the log's scrollTop. A note landing at the end moved the
+    // log's scrollTop (the browser keeps the view where it was) while nothing moved under his finger, and the press died.
+    const y0 = el.getBoundingClientRect().top, gen = longPress.live = ++longPress.gen;
+    longPress.el = el; longPress.y0 = y0;
+    const still = () => longPress.live === gen && el.isConnected && Math.abs(el.getBoundingClientRect().top - y0) <= 10;
     let count = 0, due = nowMs() + 100;
     const tick = () => {
       longPress.timer = null;
       if (!still()) return;
       const late = nowMs() - due;
       count = late > 80 ? 0 : count + 1;
-      if (count >= 5) { longPress.live = 0; fire(id)(); return; }
+      if (count >= 5) { longPress.live = 0; longPress.eat = true; fire(id)(); return; }
       due = nowMs() + 100;
       longPress.timer = setTimeout(tick, 100);
     };
@@ -195,5 +198,24 @@ export const watchLongPress = fire => () => {
   }, opt);
   document.addEventListener("touchend", drop, opt);
   document.addEventListener("touchcancel", drop, opt);
-  document.addEventListener("scroll", drop, opt);
+  // a scroll drops the press only when it moved the note under the finger (a drag the busy page heard late)
+  document.addEventListener("scroll", () => { if (longPress.live && longPress.el && Math.abs(longPress.el.getBoundingClientRect().top - longPress.y0) > 10) drop(); }, opt);
+  // To-do #1290: the lift after a long press is no tap. The browser may still send a click there, and with the bar just
+  // opened (and brought into view) that click landed on a reaction, Reply or the bar's own note and closed it.
+  document.addEventListener("click", e => { if (longPress.eat) { longPress.eat = false; e.preventDefault(); e.stopPropagation(); } }, true);
+  document.addEventListener("touchend", () => { if (longPress.eat) setTimeout(() => { longPress.eat = false; }, 700); }, opt);
+};
+
+// To-do #1290: is the chat at its end (new notes follow) after this scroll? It used to be "within 40 px of the end", so a
+// small pull up was undone by the next note. Now a scroll up that leaves the end by more than 2 px leaves it, and it is
+// reached again within 40 px only on the way down (or at the very end). `was`: the board's answer before this scroll.
+const lastTop = new WeakMap();
+export const chatAtEnd = was => el => () => {
+  const top = el.scrollTop, d = el.scrollHeight - top - el.clientHeight, prev = lastTop.get(el);
+  lastTop.set(el, top);
+  if (d <= 2) return true;
+  if (prev === undefined) return d < 40;
+  if (top < prev - 0.5) return false;
+  if (top > prev + 0.5) return d < 40;
+  return was && d < 40;
 };

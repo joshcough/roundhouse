@@ -38,8 +38,9 @@ enum BoardSettings {
         case closed
     }
 
-    /// This device's switches the board may set.
-    static let prefKeys: Set<String> = ["notifications", "agentNotices", "dictationLocal", "dictationMac"]
+    /// This device's switches the board may set: notifications, and the dictation choice's options (DictationSetting; the
+    /// old switch names left with to-do #836, and a pick from the board was dropped here until to-do #1273).
+    static let prefKeys: Set<String> = ["notifications", "agentNotices", DictationSetting.deviceKey, DictationSetting.macKey, DictationSetting.appleKey]
 
     /// An address the app can use: http or https with a host.
     static func usableURL(_ s: String) -> Bool {

@@ -3051,7 +3051,7 @@ async function reportFinish(snap, {ref = null, pr = null, sha = ""}) {
     catch (err) { return reportWake(snap, ["its not_done could not be filed: " + err.message]); }
   }
   const self = !!(ref && SELF_REPO && ref.repo.toLowerCase() === SELF_REPO.toLowerCase() && sha && SELF_UPDATE_CMD);
-  const text = reportNote(snap, {url: ref ? ref.url : "", todo, selfUpdate: self});
+  const text = reportNote(snap, {todo});
   const no = noteRefusal(text);
   if (no) return reportWake(snap, ["the bridge's note for it was refused: " + no.slice(0, 160)]);
   if (ref) { // the Changes row, if tracked, says merged at once: its started to-do rows close in the settle below

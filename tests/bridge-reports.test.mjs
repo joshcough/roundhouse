@@ -55,11 +55,19 @@ test("verify: merged with its commits and branch; queued waits; mismatches, clos
   assert.equal(reportChange(row({result: clean({change: ""})}), []), null);
 });
 
-test("the note: built from the report's proof, passes the proof rule, names the not_done row", () => {
-  const n = reportNote(row(), {url: URL1, todo: 12});
+test("the note: at most 4 short lines, no URLs; proof rule passes; names the not_done row", () => {
+  const n = reportNote(row(), {todo: 12});
   assert.equal(proofRefusal(n), "");
-  assert.match(n, /\*\*Proved by:\*\* bridge-reports\.test\.mjs 9 of 9 pass; https:\/\/github\.com\/o\/r\/pull\/1 merged/);
-  assert.match(n, /\*\*Not done:\*\* the docs page is not updated \(to-do #12\)/);
+  assert.equal(n, "Finished: Bridge handles reports. the bridge closes clean reports.\nProved by: bridge-reports.test.mjs 9 of 9 pass\nFor you: nothing\nLeft: the docs page is not updated (to-do #12)");
+  const long = reportNote(row({result: clean({summary: "**Changed** the finish note. " + "More detail about it. ".repeat(40) + URL1, proof: "**Tests:** " + "all pass ".repeat(60) + URL1 + " " + URL1, not_done: "none"})}));
+  assert.ok(long.split("\n").length <= 4 && long.length < 400, long);
+  assert.doesNotMatch(long, /https?:|\*\*/);
+  assert.match(long, /^Finished: Bridge handles reports\. Changed the finish note\.\n/);
+  const nd = reportNote(row({result: clean({status: "needs-decision", question: "Keep the old name?", default: "keep", not_done: ""})}));
+  assert.match(nd, /^For you: decide: Keep the old name\?$/m);
+  assert.match(reportNote(row({result: clean({handoff: [{who: "the user", what: "install it on the iPad"}], not_done: ""})})), /^For you: install it on the iPad$/m);
+  const bare = reportNote(row({result: {status: "done", proof: "", not_done: ""}}));
+  assert.equal(bare, "Finished: Bridge handles reports.\nProved by: nothing recorded\nFor you: nothing");
   assert.match(notDoneRow(row()).title, /^Left from Bridge handles reports: the docs page/);
   for (const s of ["", "none", "Nothing.", "n/a", "-"]) { assert.ok(nothingLeft(s), s); assert.equal(notDoneRow(row({result: clean({not_done: s})})), null); }
   assert.equal(repoOfRemote("git@github.com:joshcough/roundhouse.git"), "joshcough/roundhouse");
@@ -147,7 +155,7 @@ test("bridge: a clean report is handled with 0 wakes (one note, the not_done row
   const [note] = b.notes();
   assert.ok(note, b.B.out()); assert.equal(b.notes().length, 1);
   assert.equal(proofRefusal(note.text), "");
-  assert.match(note.text, /\*\*Proved by:\*\* suite 1: 12 of 12 pass; https:\/\/github\.com\/o\/r\/pull\/1 merged/);
+  assert.match(note.text, /^Proved by: suite 1: 12 of 12 pass$/m);
   const left = (await b.todos()).find(x => /^Left from Job wclean: the docs page/.test(x.title));
   assert.ok(left && left.kind === "for-claude" && !left.done, (await b.todos()).map(x => x.title).join("\n"));
   assert.match(note.text, new RegExp(`to-do #${left.id}`)); assert.equal(h.todo, left.id);
@@ -209,7 +217,7 @@ test("bridge: after a merge to its own repo the bridge updates itself detached, 
   assert.equal(readFileSync(marker, "utf8").trim(), head);
   assert.ok(b.B.child.exitCode !== null || b.B.child.signalCode !== null || await until("bridge gone", () => { try { process.kill(b.B.child.pid, 0); return false; } catch { return true; } }), "the group kill took the bridge");
   const inbox = JSON.parse(readFileSync(path.join(b.st, "inbox.json"), "utf8")).notes.filter(n => n.from === "bridge");
-  assert.equal(inbox.length, 1, "the note was written before the restart"); assert.match(inbox[0].text, /Bridge:\*\* updating itself/);
+  assert.equal(inbox.length, 1, "the note was written before the restart"); assert.match(inbox[0].text, /^Finished: /);
   assert.equal(JSON.parse(readFileSync(path.join(b.st, "self-update.json"), "utf8")).pending.sha, head);
   // the next bridge on the same state: runs the merge commit, says so in its log, and clears the pending update
   const b2 = await bridge(t, {dir, tools, env: {BRIDGE_SELF_UPDATE: script, BRIDGE_SELF_GIT_DIR: repo}});

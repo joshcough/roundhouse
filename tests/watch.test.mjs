@@ -312,8 +312,28 @@ test("watcher: stopped the instant its lock is written, it still removes that lo
 });
 
 // 2026-12-15 (work bridge): the classic watcher exited on a lone TODO READY line, the session did not relaunch it, and
-// the user's next message met "isn't listening". Now a batch of the bridge's notices alone never ends either form.
-test("watcher (classic): TODO READY, QUEUE READY, STALLED, PEER MSG, QUESTION EXPIRED and REACTION alone do not end it; they print with the next message of his, before it, then it exits; the cursor only moves then", {skip}, async t => {
+// the user's next message met "isn't listening"; so every notice was held for his next message. #1421: held QUEUE READY
+// and WORK CHECK lines came hours late, at WATCH RENEW, and the coordinator sat idle beside ready work. Now every notice
+// ends the classic watch (the Stop hook refuses a turn's end with no watcher, so it is restarted); only the pure FYIs
+// (ANSWERED by the helper, MERGE QUEUE) are held for the next row that wakes.
+test("watcher (classic): a QUEUE READY, TODO READY, WORK CHECK or STALLED line alone ends it at once; the cursor moves", {skip}, async t => {
+  for (const [row, head] of [[{kind: "queueready", text: "SLOTS FREE: 2 of 3; ready stories: o/r#29 Stream songs; start the top one now. A hold stops installs only."}, "QUEUE READY: SLOTS FREE: 2 of 3"],
+    [{kind: "todoready", todo: {id: 5, kind: "for-claude"}, text: "T"}, "TODO READY #5 [for-claude] T"],
+    [{kind: "workcheck", text: 'WORK CHECK job b1 "x": still running 30 min, past its own 15 min limit (started by you); action: stop it'}, "WORK CHECK job b1"],
+    [{kind: "stalled", text: 'STALLED agent a1 "L": silent since 13:05'}, "STALLED agent a1"]]) {
+    const dir = tempDir(t, "nr-watch-hold-");
+    const srv = await fakeBridge([{id: 1, app: "chat", ...row}]);
+    stopFirst(t, async () => { await srv.close(); });
+    writeFileSync(path.join(dir, "seen"), "0");
+    const r = await runWatch(srv, dir);
+    assert.equal(r.code, 0, r.out);
+    assert.ok(r.out.startsWith(head), row.kind + ": " + r.out);
+    assert.match(r.out, /\nLAST 1\n$/, r.out);
+    assert.equal(readFileSync(path.join(dir, "seen"), "utf8").trim(), "1");
+  }
+});
+
+test("watcher (classic): a MERGE QUEUE line alone does not end it; it prints with the next row that wakes, or at a renew", {skip}, async t => {
   const dir = tempDir(t, "nr-watch-hold-");
   const rows = [];
   const srv = await fakeBridge(rows);
@@ -323,43 +343,24 @@ test("watcher (classic): TODO READY, QUEUE READY, STALLED, PEER MSG, QUESTION EX
   stopFirst(t, () => killWatcher(c));
   let out = ""; c.stdout.on("data", d => { out += d; }); c.stderr.on("data", d => { out += d; });
   assert.ok(await waitFor(() => terminalPolls(srv) >= 1), "polling");
-  rows.push({id: 1, app: "chat", kind: "todoready", todo: {id: 110, kind: "for-claude"}, text: "Ship the fix"},
-    {id: 2, app: "chat", kind: "queueready", text: "#9 Other (normal)"},
-    {id: 3, app: "chat", kind: "stalled", text: 'STALLED agent a1 "L": silent since 13:05'},
-    {id: 4, app: "chat", kind: "peer", peer: {from: "other"}, text: "hello from the other side"},
-    {id: 5, app: "chat", kind: "qexpired", todo: {id: 7, kind: "question", default: "wait"}, text: "Merge?"},
-    {id: 6, app: "chat", kind: "reaction", react: {note: 9, emoji: "❤️"}, text: "done"});
-  assert.ok(await waitFor(() => srv.requests.some(x => x.path === "/v1/terminal" && x.query.get("since") === "6")), "it polls on past the notices: " + out);
-  assert.equal(c.exitCode, null, "still running: notices alone never end the watch");
-  assert.equal(out, "", "nothing printed yet");
-  assert.equal(readFileSync(path.join(dir, "seen"), "utf8").trim(), "0", "the cursor file waits until they print (a stopped watcher loses none)");
+  rows.push({id: 1, app: "chat", kind: "merge", text: "merged o/r#1"});
+  assert.ok(await waitFor(() => srv.requests.some(x => x.path === "/v1/terminal" && x.query.get("since") === "1")), "it polls on past it: " + out);
+  assert.equal(c.exitCode, null, "still running");
+  assert.equal(out, "");
+  assert.equal(readFileSync(path.join(dir, "seen"), "utf8").trim(), "0", "the cursor file waits until it prints");
   assert.match(readFileSync(path.join(dir, "watch-last"), "utf8"), /^0 classic sess-h \/.*\/tools\/term-watch\.sh\n$/, "the hooks learn the mode and the script");
-  rows.push({id: 7, app: "chat", text: "are you there?", acked: true});
+  rows.push({id: 2, app: "chat", text: "are you there?", acked: true});
   await exited(c);
   assert.equal(c.exitCode, 0, out);
   const heads = out.split("\n").filter(l => /^[A-Z]/.test(l) && !l.startsWith("DICTATED")).map(l => l.replace(/[:(].*$/, "").trim());
-  assert.deepEqual(heads, ["TODO READY #110 [for-claude] Ship the fix", "QUEUE READY", "STALLED agent a1 \"L\"", "PEER MSG #4 from other Claude", "QUESTION EXPIRED #7 [chat]", "REACTION #6 [chat] ❤️ on note #9", "TERMINAL MSG #7 [chat]", "LAST 7"], out);
-  assert.equal(readFileSync(path.join(dir, "seen"), "utf8").trim(), "7");
-  assert.match(readFileSync(path.join(dir, "watch-last"), "utf8"), /^[1-9]\d* classic sess-h /, "its end time, for the Stop guard and the reminder");
-});
-
-test("watcher (classic): a GRANT, an ANSWER or an AGENT ACTION ends it at once (his acts); held notices still go first; a renew prints the held ones", {skip}, async t => {
-  for (const wake of [{kind: "grant", ask: "ask-1", text: "allowed"}, {kind: "answer", ask: "q-1", text: "q → a"}, {kind: "agent", text: "pause x"}]) {
-    const dir = tempDir(t, "nr-watch-hold-");
-    const srv = await fakeBridge([{id: 1, app: "chat", kind: "todoready", todo: {id: 5, kind: "for-claude"}, text: "T"}, {id: 2, app: "chat", ...wake}]);
-    stopFirst(t, async () => { await srv.close(); });
-    writeFileSync(path.join(dir, "seen"), "0");
-    const r = await runWatch(srv, dir);
-    assert.equal(r.code, 0, r.out);
-    assert.match(r.out, /^TODO READY #5 \[for-claude\] T\n(GRANT|ANSWER|AGENT ACTION) #?2?/, wake.kind + ": " + r.out);
-  }
-  const dir = tempDir(t, "nr-watch-hold-");
-  const srv = await fakeBridge([{id: 1, app: "chat", kind: "todoready", todo: {id: 5, kind: "for-claude"}, text: "T"}]);
-  stopFirst(t, async () => { await srv.close(); });
-  writeFileSync(path.join(dir, "seen"), "0");
-  const r = await runWatch(srv, dir, [], {WATCH_RENEW_S: "0"});
-  assert.deepEqual(r.out.trim().split("\n"), ["TODO READY #5 [for-claude] T", "LAST 1", "WATCH RENEW (no messages; relaunch me)"]);
-  assert.equal(readFileSync(path.join(dir, "seen"), "utf8").trim(), "1");
+  assert.deepEqual(heads, ["MERGE QUEUE", "TERMINAL MSG #2 [chat]", "LAST 2"], out);
+  assert.equal(readFileSync(path.join(dir, "seen"), "utf8").trim(), "2");
+  const d2 = tempDir(t, "nr-watch-hold-");
+  const s2 = await fakeBridge([{id: 1, app: "chat", kind: "merge", text: "merged o/r#1"}]);
+  stopFirst(t, async () => { await s2.close(); });
+  writeFileSync(path.join(d2, "seen"), "0");
+  const r = await runWatch(s2, d2, [], {WATCH_RENEW_S: "0"});
+  assert.deepEqual(r.out.trim().split("\n"), ["MERGE QUEUE: merged o/r#1 (no reply needed; clean up its worktree when you next pass)", "LAST 1", "WATCH RENEW (no messages; relaunch me)"]);
 });
 
 test("watcher --stream: a TODO READY prints at once and the stream keeps running (the same rule: no notice ends either form)", {skip}, async t => {

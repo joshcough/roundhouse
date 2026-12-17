@@ -49,7 +49,7 @@ async function bridge(t, rowsOf) {
 const old = Date.now() - 60 * 60 * 1000;
 const row = (id, over = {}) => ({id, auto: true, label: "Run " + id, model: "", state: "running", startedAt: old, lastAt: old, stateAt: old, session: "s9", rev: 5, act: {text: "Running", at: old}, ...over});
 
-test("AC1/AC2/AC7: the Work check is on by default; a pass names the waiter on a job that already ended, sends ONE line, the row says why; the next pass sends nothing", async t => {
+test("AC1/AC2/AC7 (#1421): the Work check is on by default; a pass ends the waiter on a job that already ended itself, with the reason, and sends no line", async t => {
   const b = await bridge(t, () => [
     row("bdone", {state: "stopped", finishedAt: old, endedAt: old, label: "Build the app", task: {type: "shell", out: TASKS + "/bdone.output"}}),
     row("bwait", {label: "Wait for the build", task: {type: "monitor", service: true, out: TASKS + "/bwait.output", cmd: `until grep -q "BUILD OK" ${TASKS}/bdone.output; do sleep 5; done`}}),
@@ -60,18 +60,17 @@ test("AC1/AC2/AC7: the Work check is on by default; a pass names the waiter on a
   assert.ok(s.json.watchers.some(w => w.id === "work" && w.label === "Work check" && w.on), "listed under Settings > Watchers");
   const e = await b.runNow();
   assert.equal(e.error, undefined, b.out());
-  const lines = b.terminal().filter(m => m.kind === "workcheck");
-  assert.equal(lines.length, 1, b.out());
-  assert.equal(lines[0].text, 'WORK CHECK job bwait "Wait for the build": waits on a job that already ended ("Build the app") (started by another session); action: stop it');
-  assert.deepEqual(formatRows(lines), [lines[0].text], "the watcher prints it as it is");
+  assert.equal(b.terminal().filter(m => m.kind === "workcheck").length, 0, "an unambiguous end needs nobody: no line, no wake");
   const a = await b.agent("bwait");
-  assert.equal(a.show.line, 'Claude was told: waits on a job that already ended ("Build the app") \u00b7 {last}');
-  assert.equal(a.check.why, 'waits on a job that already ended ("Build the app")');
+  assert.equal(a.state, "stopped", b.out());
+  assert.equal(a.ended, 'waits on a job that already ended ("Build the app")');
+  assert.equal(a.check, undefined, "no Stuck mark left on an ended row");
+  assert.match(b.out(), /work check: ended bwait: waits on a job that already ended/);
   const card = await b.keyed("GET", "/v1/watchers/work");
   assert.deepEqual(card.json.open, [], "its rows are Work rows, not to-dos");
   assert.match(card.json.about, /every row in Now/);
   await b.runNow();
-  assert.equal(b.terminal().filter(m => m.kind === "workcheck").length, 1, "the same stuck row again: no second line");
+  assert.equal(b.terminal().filter(m => m.kind === "workcheck").length, 0, "the next pass: nothing");
 });
 
 test("AC4: ❓ on a Work row from the board is a REACTION line naming the row; the row shows it was sent; a repeat sends nothing; others are refused", async t => {

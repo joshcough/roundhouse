@@ -12,7 +12,7 @@
 // that finds nothing new adds nothing, so a quiet Work column costs no tokens. A healthy wait is never named.
 //   workCheckWakes(mem, box, rows, now)          → the per-week tally of wakes, real and false (the watcher's own file)
 import path from "node:path";
-import {timerEndOf, sameRun, lifeOf, liveChildOf, jobLife, jobWaitOn, waitedOutputOf, cleanText, agentsLabelOf, AGENT_FINISHED_STATES, AGENT_STUCK_MS} from "./agents.mjs";
+import {timerEndOf, sameRun, lifeOf, liveChildOf, jobLife, jobWaitOn, waitedOutputOf, cleanText, agentsLabelOf, agentEndByCheck, AGENT_FINISHED_STATES, AGENT_STUCK_MS} from "./agents.mjs";
 import {taskOutputOf} from "../tools/job-label.mjs";
 export {checkNow, WORK_CHECK_FRESH_MS, waitedOutputOf} from "./agents.mjs"; // the mark is said on the row while fresh (agents.mjs agentShow)
 
@@ -25,6 +25,27 @@ export const WORK_CHECK_ROWS_MAX = 20; // bridge/watchers.mjs WATCHER_ROWS_MAX
 export const WORK_CHECK_HUNG_MS = 3 * 60 * 60 * 1000; // a job (not a wait) with no new output and no work this long: hung
 export const WORK_CHECK_DEADLINE_SLACK_MS = 2 * 60 * 1000; // past its own deadline by more than this
 export const WORK_CHECK_REASONS = ["dead", "ended-wait", "deadline", "hung", "idle"];
+// The reasons the bridge acts on itself (#1421: three such rows sat in Now for hours while their WORK CHECK lines went
+// unread): the row is ended, no line. "idle" too when the agent's own transcript shows its run is over (finished, or
+// interrupted). "deadline" and "hung" need judgment: they stay a line for Claude.
+export const WORK_CHECK_ENDS = ["dead", "ended-wait"];
+// Ends the rows a pass named for an unambiguous reason. agentEnd(a) → agents.mjs agentTranscriptEnd's answer (or null).
+// → {rows: the rest (for workCheckApply), ended: [{id, why, reason}], changed}.
+export function workCheckEnd(box, rows, now = Date.now(), {agentEnd = null} = {}) {
+  const all = [...(box.agents || []), ...(box.young || [])], rest = [], ended = [];
+  for (const r of rows || []) {
+    const a = all.find(x => x.id === r.key);
+    let why = "";
+    if (a && WORK_CHECK_ENDS.includes(r.detail)) why = r.title;
+    else if (a && r.detail === "idle" && !a.task && typeof agentEnd === "function") {
+      const e = agentEnd(a);
+      if (e && (e.finished || e.interrupted)) why = e.interrupted ? "its run was interrupted, then idle" : "its run finished, then idle";
+    }
+    if (why && agentEndByCheck(box, a, why, now)) ended.push({id: a.id, why: cleanText(why, 200, true), reason: r.detail});
+    else rest.push(r);
+  }
+  return {rows: rest, ended, changed: ended.length > 0};
+}
 // What Claude does about each (to-do #1054: every wake line names the action).
 export const WORK_CHECK_ACTION = {dead: "retry it", "ended-wait": "stop it", deadline: "stop it", hung: "stop it", idle: "answer it"};
 export const WORK_CHECK_WEEKS = 12; // weeks of wake counts kept

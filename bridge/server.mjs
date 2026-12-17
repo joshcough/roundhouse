@@ -393,7 +393,7 @@ import {migrateState, TOKEN_SERVICE, LEGACY_TOKEN_SERVICE, sayOnce} from "../too
 import {resolveOrExit, resolveBridge, configDir, LEGACY_PORT} from "../tools/bridge-target.mjs";
 import {jiraLoad, jiraSave, jiraSync, jiraView, jiraText, JIRA_BODY_MAX} from "./jira.mjs";
 import {storiesLoad, storiesSave, storiesSync, storiesView, storiesText, storiesTalkLoad, storiesTalkSave, storiesComments, storyMessageText, storiesReplyAdd, storiesReplies, storiesPosted, STORIES_BODY_MAX} from "./stories-store.mjs";
-import {workCheckApply, workCheckLine} from "./workcheck.mjs";
+import {workCheckApply, workCheckLine, workCheckEnd} from "./workcheck.mjs";
 import {glabSignin, glabRun, pathWithBrew, gitlabHostOf, GLAB_DIRS} from "./glab.mjs";
 import {tabsLoad, tabsSave, tabsChange, TABS_BODY_MAX} from "./tabs.mjs";
 import {dismissedLoad, dismissedAdd, dismissedChange, DISMISSED_BODY_MAX} from "./dismissed.mjs";
@@ -406,7 +406,7 @@ import {aiText, replyWho, withErrorCode, shownText, APP_TAG_RE, noticesOf, notic
 const stampNotices = noticeClock(); // /v1/status `notices` (to-do #309): when each was first served
 import {changesLoad, changesSave, changesUpsertMany, changesRemove, changesNames, changesPrune, changesView, changesText, changesFilters, changesFiltersPatch, changesFiltersDryRun, changeFilterMatch, changesSweep, changesHiddenSet, changesHiddenCount, changesRestore, changesSweptExpire, changeRef, CHANGE_FILTER_DEFAULTS, CHANGE_AGENT_PIN_MS} from "./changes.mjs";
 import {runTermBoard} from "./termboard.mjs";
-import {queueLiveWorkers, queueLiveIds, queueLimitOf, queueReadyRows, queueText, queueStill, queueStep, QUEUE_LIMIT_DEFAULT, QUEUE_REMIND_MS, QUEUE_GRACE_MS, QUEUE_IDS_MAX} from "./queue.mjs";
+import {queueLiveWorkers, queueLiveIds, queueLimitOf, queueReadyRows, queueReadyStories, queueSig, queueText, queueStill, queueStep, QUEUE_LIMIT_DEFAULT, QUEUE_REMIND_MS, QUEUE_GRACE_MS, QUEUE_IDLE_MS, QUEUE_REPEAT_MS, QUEUE_IDS_MAX, QUEUE_TOP} from "./queue.mjs";
 import {inputHash, grantShown} from "../tools/call-hash.mjs";
 import {usageRead} from "./usage.mjs";
 import {compactBlockers, autoCompactDue, sendCompact, findTmux, validTarget} from "./compact.mjs";
@@ -2409,8 +2409,11 @@ const changesWatcherOn = () => { try { return !!watchersConfigLoad(STATE_DIR, wa
 function workCheckRows(rows) {
   const box = agentsLoad(AGENTS_FILE);
   if (!agentsLoaded(box)) return {out: {}, actions: []}; // no rows at all (the pass itself fails on a file that does not parse)
-  const r = workCheckApply(box, rows, Date.now(), {mainSession: aiSession && aiSession.id || ""}); // "started by you": the registered AI session (review R7)
-  if (r.changed) saveAgents(box);
+  // #1421: a dead row, a wait on something ended, and an idle agent whose transcript shows its run is over are ended here
+  const dirs = claudeDirs(), e = workCheckEnd(box, rows, Date.now(), {agentEnd: a => a.session ? agentTranscriptEnd(dirs, a.session, a.aka || a.id, transcriptPaths) : null});
+  for (const x of e.ended) console.log(`work check: ended ${x.id}: ${x.why}`);
+  const r = workCheckApply(box, e.rows, Date.now(), {mainSession: aiSession && aiSession.id || ""}); // "started by you": the registered AI session (review R7)
+  if (r.changed || e.changed) saveAgents(box);
   const wakeIdle = wakeOn("wakeIdle"); // token switch (story #194): off, an idle agent is still marked, Claude is not woken
   for (const n of r.fresh) { if (n.reason === "idle" && !wakeIdle) { console.log("work check: " + workCheckLine(n).replace(/^WORK CHECK /, "") + " (not told: wakeIdle off)"); continue; } const l = workCheckLine(n); terminalAdd(l, null, DEFAULT_APP, null, {kind: "workcheck"}); console.log("work check: " + l.replace(/^WORK CHECK /, "")); }
   if (r.fresh.length) terminalNotify();
@@ -3626,22 +3629,49 @@ function todoIdleSettled(box) {
 const queueState = {prev: null, idleSince: null, readySince: null, lastAt: 0, dropAt: null};
 const QUEUE_REMIND = envMs("BRIDGE_QUEUE_REMIND_MS", QUEUE_REMIND_MS);
 const QUEUE_GRACE = envMs("BRIDGE_QUEUE_GRACE_MS", QUEUE_GRACE_MS); // a drop is said this much later (to-do #221)
+const QUEUE_IDLE = envMs("BRIDGE_QUEUE_IDLE_MS", QUEUE_IDLE_MS), QUEUE_REPEAT = envMs("BRIDGE_QUEUE_REPEAT_MS", QUEUE_REPEAT_MS);
+// When the registered AI's main thread ended its last turn (its last hook was Stop), else null (working, or unknown).
+const queueIdleSince = () => aiSession && aiHook && aiHook.session === aiSession.id && aiHook.event === "Stop" ? aiHook.at : null;
+// The ready stories Claude can work on (bridge/queue.mjs queueReadyStories), from the stored snapshot joined with the
+// to-dos and agents (a story a to-do or a live agent carries is not ready to start). [] with no snapshot.
+function queueStoriesNow(todos, agents) {
+  try {
+    const sb = storiesLoad(STORIES_FILE);
+    if (!sb || sb.bad) return [];
+    return queueReadyStories(storiesView(sb, null, {todos, agents}).stories, ownerNamesLoad(STATE_DIR)); // his name in a criterion: "the owner" (private-words.txt "@owner" lines)
+  } catch (err) { console.error("queue ready (stories): " + err.message); return []; }
+}
+// The work available now, for the Stop hook (GET /v1/queue-ready): the same lists the QUEUE READY line names.
+function queueNow() {
+  const a = agentsLoad(AGENTS_FILE), rows = agentsLoaded(a) ? a.agents : [];
+  const now = Date.now(), box = todosReadable(TODOS_FILE) ? todosSettled(null) : {todos: []}, ready = todosReadable(TODOS_FILE) ? queueReadyRows(box, now) : [];
+  const stories = queueStoriesNow(box.todos, rows), {limit, paced} = queueLimitNow(), live = queueLiveWorkers(rows);
+  const slots = {free: Math.max(0, limit - live), limit, ...(paced ? {paced: true} : {})};
+  const any = ready.length + stories.length > 0;
+  return {live, limit, free: slots.free, todos: ready.slice(0, QUEUE_IDS_MAX).map(t => ({id: t.id, title: t.title})), stories: stories.slice(0, QUEUE_IDS_MAX), sig: queueSig(ready, stories), text: any ? queueText(ready, {...slots, free: Math.max(1, slots.free)}, stories) : ""};
+}
 function queueReadyCheck(rows, tbox) {
   try {
     if (!rows) { const a = agentsLoad(AGENTS_FILE); if (!agentsLoaded(a)) return; rows = a.agents; } // not loaded: no count, no drop
     if (!todosReadable(TODOS_FILE)) return;
     const now = Date.now(), box = tbox || todosSettled(null), ready = queueReadyRows(box, now);
+    const stories = queueStoriesNow(box.todos, rows);
     const {limit, paced} = queueLimitNow(); // plan pacing on: the paced limit (story #191); 0 (plan used up): no line
-    const why = queueStep(queueState, {running: queueLiveWorkers(rows), live: queueLiveIds(rows), limit, ready: limit > 0 ? ready.length : 0, now, remindMs: QUEUE_REMIND, graceMs: QUEUE_GRACE});
+    const n = ready.length + stories.length;
+    const why = queueStep(queueState, {running: queueLiveWorkers(rows), live: queueLiveIds(rows), limit, ready: limit > 0 ? n : 0, now, remindMs: QUEUE_REMIND, graceMs: QUEUE_GRACE, idleSince: queueIdleSince(), idleMs: QUEUE_IDLE, repeatMs: QUEUE_REPEAT, sig: queueSig(ready, stories)});
     if (!why || !wakeOn("wakeReady")) return; // token switch wakeReady off (story #194): no QUEUE READY line
     const cur = earCursor();
     if (terminalAll().msgs.some(m => m.kind === "queueready" && (cur == null ? !m.deliveredAt : m.id > cur) && now - m.t < OWED_DAY_MS && queueStill(m, ready) !== "")) return; // the last one is still unread (a moot one, every row it named started since, does not count)
     const slots = {free: Math.max(0, limit - queueLiveWorkers(rows)), limit, ...(paced ? {paced: true} : {})};
-    terminalAdd(queueText(ready, slots), null, DEFAULT_APP, null, {kind: "queueready", queue: ready.map(t => t.id), slots});
+    terminalAdd(queueText(ready, slots, stories), null, DEFAULT_APP, null, {kind: "queueready", queue: ready.map(t => t.id), stories: stories.slice(0, QUEUE_TOP), slots});
     terminalNotify();
-    console.log(`queue ready (${why}): ${ready.slice(0, 3).map(t => "#" + t.id).join(", ")}`);
+    console.log(`queue ready (${why}): ${[...ready.slice(0, 3).map(t => "#" + t.id), ...stories.slice(0, 3).map(s => s.ref)].join(", ")}`);
   } catch (err) { console.error("queue ready: " + err.message); }
 }
+// The idle wake (#1421) needs a look while nothing else happens: every BRIDGE_QUEUE_TICK_MS (2 min), and only while the
+// main thread has been idle QUEUE_IDLE (a working session or an unknown one costs one comparison).
+const queueTick = setInterval(() => { const t = queueIdleSince(); if (t != null && Date.now() - t >= QUEUE_IDLE) queueReadyCheck(null); }, envMs("BRIDGE_QUEUE_TICK_MS", 120000));
+queueTick.unref();
 // The coordinator config's `## Limits` `- workers: N`: BRIDGE_COORDINATOR_FILE, else coordinator.md in the Claude config
 // dir that holds the registered AI session's transcript (the home bridge reads ~/.claude-home's, the work one ~/.claude's),
 // else QUEUE_LIMIT_DEFAULT. The dir is found once per session.
@@ -5301,6 +5331,11 @@ const server = http.createServer(async (req, res) => {
     if (b.agent && aiHook && aiHook.session === id) aiHook.pid = pid || aiHook.pid; // a subagent's hook: the process lives, but the main thread's last hook stays what it was
     else if (!b.agent) aiHook = {at: Date.now(), event: String(b.event || "").slice(0, 40), session: id, pid};
     return json(res, 200, {ok: true, aiState: aiStateOf(), aiText: aiText(aiStateOf()), pending: pendingRows().length, earParked: earParked()}); // earParked: the ear reminder's proof of a live watcher; pending: rows the ear has not handed over for 60 s (B.2)
+  }
+  if (url.pathname === "/v1/queue-ready" && req.method === "GET") { // the Stop guard's work check (#1421): {live, limit, free, todos, stories, sig, text}
+    const why = localCallerError(req);
+    if (why) return json(res, why[0], {error: {message: why[1]}});
+    return json(res, 200, queueNow());
   }
   if (url.pathname === "/v1/ai-session/owed" && req.method === "GET") { // the Stop guard and the compaction note (#1753): owed rows, each shown once (?show=12,13 stamps the ones the hook printed)
     const why = localCallerError(req);

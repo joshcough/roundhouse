@@ -119,7 +119,7 @@ export const AGENT_TICK_LATE_MS = 5 * 60 * 1000; // a steps row with no tick thi
 export const AGENT_DIRTY_MAX = 200;       // changed paths kept per folder at an agent's start
 export const AGENT_DIRTY_REPOS = 4;       // folders watched per agent
 const SESSION_ENDED = "Its session ended";
-export const WHY = {asked: "asked by " + USER_NAME, session: "session closed", gone: "process gone", user: "closed by " + USER_NAME, parent: "parent finished", quiet: "no sign of life", error: "ended with an error", owner: "owner ended", again: "ended earlier", idle: "its task ended, then idle", wt: "worktree gone", never: "never started, no sign of life"}; // a row's `ended` reasons set by the reconcile and the board
+export const WHY = {asked: "asked by " + USER_NAME, session: "session closed", gone: "process gone", user: "closed by " + USER_NAME, parent: "parent finished", quiet: "no sign of life", error: "ended with an error", owner: "owner ended", again: "ended earlier", idle: "its task ended, then idle", wt: "worktree gone", never: "never started, no sign of life", interrupted: "its run was interrupted"}; // a row's `ended` reasons set by the reconcile and the board
 export const AGENT_ACTIONS = ["pause", "resume", "stop"]; // stop (story #151): a running, waiting or paused agent; the main session stops it
 export const AGENT_EVENTS = ["start", "msg", "status", "done", "upsert", "update", "link", "link-change", "progress", "image", "steps", "step"];
 export const AGENT_IMAGES_MAX = 12;        // pictures kept per row (the newest)
@@ -1522,6 +1522,18 @@ const taskStatus = s => { const x = String(s || "").toLowerCase(); return /^(com
 // when that is earlier (a 10 s job found by the 60 s timer still counts as ended inside its first minute: never listed).
 // `why` (docs/plans/2026-12-11-work-reconcile.md): the short reason a row was ended by inference rather than by its own
 // finish, stored as `ended` and shown on the finished line ("ended: process gone"). The file's own last word wins over it.
+// The Work check's end (#1421, bridge/workcheck.mjs WORK_CHECK_ENDS): a row whose process is gone or that waits on
+// something already ended is ended by the bridge, not left for Claude to notice. A job keeps the exit its output shows;
+// else stopped with the check's words as the reason. Its process (if any) is not killed. Answers whether it ended.
+export function agentEndByCheck(box, a, why, now = Date.now()) {
+  if (!a || finished(a) || !sameRun(a)) return false;
+  const w = cleanText(why, 200, true) || "stuck";
+  if (a.task) taskEnd(a, "stopped", "Ended by the Work check", now, null, w);
+  else { autoState(a, "stopped", "Ended by the Work check", now); a.ended = w; }
+  a.stopBy = "auto"; delete a.check; delete a.rc;
+  a.rev = ++box.last;
+  return true;
+}
 function taskEnd(a, state, line, now, t, why) {
   const tail = t || (a.task.out ? taskTail(a.task.out) : null);
   if (tail && tail.lines) { a.task.tail = tail.lines; a.task.mtime = tail.mtime; }
@@ -1846,7 +1858,8 @@ export function agentsReconcileNeeds(box) {
 // An agent's end as its Claude Code files tell it (2026-12-11: a worker that died on "Login expired" showed Working):
 // <config dir>/projects/<project>/<session>/subagents/agent-<id>.jsonl, whose last line is an API error message
 // (isApiErrorMessage) when the run died on one, and agent-<id>.meta.json, which says finished: true once the run is
-// over. dirs: the Claude config dirs to look in (~/.claude, ~/.claude-*). Answers {finished, error, mtime, metaAt} or
+// over. dirs: the Claude config dirs to look in (~/.claude, ~/.claude-*). Answers {finished, error, mtime, metaAt,
+// interrupted?} (interrupted: its last line is Claude Code's "[Request interrupted by user ...]") or
 // null (no such file: unknown). Reads at most the last 64 KB; the path is found by the ids alone (both checked), never
 // taken from a sender. `found` caches a path per agent.
 export function agentTranscriptEnd(dirs, session, agentId, found = new Map()) {
@@ -1880,7 +1893,12 @@ export function agentTranscriptEnd(dirs, session, agentId, found = new Map()) {
       const c = last.message && Array.isArray(last.message.content) ? last.message.content : [];
       error = cleanText(c.map(x => x && typeof x.text === "string" ? x.text : "").join(" "), 200, true) || cleanText(last.error, 60, true) || "an API error";
     }
-    out = {finished: false, error, mtime: st.mtimeMs, metaAt: 0};
+    // #1421: a run stopped at a refused or cancelled tool call ends on Claude Code's own "[Request interrupted by user"
+    // line, and its meta file never says finished
+    const c = last && last.type === "user" && last.message ? last.message.content : null;
+    const said = typeof c === "string" ? c : Array.isArray(c) ? c.map(x => x && typeof x.text === "string" ? x.text : "").join(" ") : "";
+    const interrupted = /^\s*\[Request interrupted by user/.test(said);
+    out = {finished: false, error, mtime: st.mtimeMs, metaAt: 0, ...(interrupted ? {interrupted: true} : {})};
   } catch { return null; } finally { if (fd != null) try { fs.closeSync(fd); } catch {} }
   try {
     const m = file.replace(/\.jsonl$/, ".meta.json"), st = fs.statSync(m);
@@ -1932,10 +1950,11 @@ export function agentsReconcile(box, facts, now = Date.now()) {
       let end = "";
       if (e && e.error && (e.finished || now - (+e.mtime || now) >= 2 * 60 * 1000) && +e.mtime >= life - 1000) end = WHY.error;
       else if (e && e.finished && quiet && +e.metaAt >= life - 1000) end = WHY.quiet; // a meta file older than its last sign of life is a resumed run's old one (plan review 3)
+      else if (e && e.interrupted && quiet && +e.mtime >= life - 1000) end = WHY.interrupted; // #1421: an interrupted run never writes finished
       if (end) {
         a.rc = (+a.rc || 0) + 1; changed = true;
         if (a.rc < AGENT_RECONCILE_MISSES) continue;
-        autoState(a, "stopped", end === WHY.error ? cleanText("API error: " + e.error, 300, true) : "No sign of life for 30m", now);
+        autoState(a, "stopped", end === WHY.error ? cleanText("API error: " + e.error, 300, true) : end === WHY.interrupted ? "Interrupted; no sign of life since" : "No sign of life for 30m", now);
         a.stopBy = "auto"; a.ended = end; a.endedAt = Math.min(now, Math.max(life, +e.mtime || 0)) || now; delete a.quietAt; delete a.rc;
         a.rev = ++box.last;
         ended.push({id: a.id, why: end});

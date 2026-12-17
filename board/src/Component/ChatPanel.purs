@@ -228,10 +228,7 @@ render p =
           [ cls [ "bubble", "theirs", clsIf open "reacting", clsIf (x.reaction /= Nothing) "has-reaction", clsIf x.starred "starred" ]
           , testId nid
           , HP.id (domId ("note:" <> show x.id)) -- a to-do's note link jumps here (to-do #212)
-          , HE.onTouchStart \_ -> PressStart x.id
-          , HE.onTouchEnd \_ -> PressEnd
-          , HE.onTouchMove \_ -> PressEnd
-          , HE.onTouchCancel \_ -> PressEnd
+          , HP.attr (HH.AttrName "data-press") (show x.id) -- its long press: Utils.Dom.watchLongPress (to-do #1257: no touch listener here)
           ]
           [ quote nid x.replyTo
           , Markdown.renderRefs p.refs x.text

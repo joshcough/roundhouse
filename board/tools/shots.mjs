@@ -15,6 +15,7 @@
 //                                         the marker in its words (the bridge's archive too), each once; with the bridge cut off the device's own history draws and pages; Settings > General's line; exit 1 on a failure)
 //   node board/tools/shots.mjs <port> --transcript <out dir>  (story #152: Settings > General > Save transcript at 390 touch and 1194, Default and Huge: a new device saves
 //                                         the whole conversation, a second save only the note added since, a third says nothing is new; the button 44 px under a finger; exit 1 on a failure)
+//   node board/tools/shots.mjs <port> --scroll <out dir>  (to-do #1257: the chat at 390 touch with notes arriving: no touch listener a scroll waits on, no redraw on the touch that starts a drag on a note, every drag moves the list; exit 1 on a failure)
 //   node board/tools/shots.mjs <port> --check  (the lanes on the real page: routes, the lanes' graph mode, a narrow window; exit 1 on a failure)
 // Each state is a board.lanes value put in the throwaway profile's localStorage before the load. Prints, per picture,
 // the lanes on screen with their measured left edges and widths, so a sweep can be checked without opening every file.
@@ -960,6 +961,77 @@ async function transcriptRun(port, out) {
   return failed;
 }
 
+// To-do #1257 ("sometimes I grab with my thumb and nothing happens"), on the real page at 390 x 844 with touch, a long
+// chat and Claude's notes arriving: nothing a finger touches in the chat carries a touch listener the phone must wait on
+// before it scrolls (not passive), the touch that starts a drag on a note costs the page no redraw (median of 7, each
+// at another point of the board's 1 s tick), and each drag that starts on a note moves the list. Seeds the notes itself.
+async function scrollRun(port, out) {
+  fs.mkdirSync(out, {recursive: true});
+  const b = await launch(); const url = `http://127.0.0.1:${port}/board/`;
+  let failed = 0;
+  const say = (ok, what, got) => { if (!ok) failed++; console.log(`${ok ? "ok    " : "FAILED"} ${what}${ok ? "" : ": " + JSON.stringify(got)}`); };
+  const post = (text, from) => fetch(`http://127.0.0.1:${port}/v1/inbox`, {method: "POST", headers: {"content-type": "application/json"}, body: JSON.stringify({text, from, app: "chat"})});
+  let feeding = true, fed = 0;
+  try {
+    for (let i = 1; i <= 160; i++) await post(`Drag line ${i}: **Claude** reports with \`code\`, a [link](https://example.org) and\n- a list item\n- another one long enough to wrap on a phone screen`, "terminal");
+    await b.send("Emulation.setDeviceMetricsOverride", {width: 390, height: 844, deviceScaleFactor: 1, mobile: true});
+    await b.send("Emulation.setTouchEmulationEnabled", {enabled: true, maxTouchPoints: 5});
+    await b.send("Page.navigate", {url}); await sleep(600);
+    await b.evalJs(`localStorage.clear()`);
+    await b.send("Page.reload", {ignoreCache: true}); await sleep(2800);
+    await b.evalJs(`(() => { const t = [...document.querySelectorAll(".tabs .tab")].find(x => x.textContent.trim().startsWith("Chat")); if (t) t.click(); })()`); await sleep(1200);
+    (async () => { while (feeding) { fed++; await post(`Fresh note ${fed} arrives while he reads.`, "terminal").catch(() => {}); await sleep(400); } })();
+    // 1. the listeners: the window, the document, the log and every note in it
+    const bad = [];
+    for (const [what, expr] of [["window", "window"], ["document", "document"], ["the log", "document.querySelector('.chatlog')"]]) {
+      const o = await b.send("Runtime.evaluate", {expression: expr});
+      for (const l of (await b.send("DOMDebugger.getEventListeners", {objectId: o.result.objectId})).listeners) if (/^touch(start|move)$/.test(l.type) && !l.passive) bad.push(`${what}: ${l.type}`);
+    }
+    const n = +(await b.evalJs(`document.querySelectorAll(".chatlog .bubble").length`));
+    for (let i = 0; i < n; i++) {
+      const o = await b.send("Runtime.evaluate", {expression: `document.querySelectorAll(".chatlog .bubble")[${i}]`});
+      const ls = (await b.send("DOMDebugger.getEventListeners", {objectId: o.result.objectId, depth: -1})).listeners;
+      for (const l of ls) if (/^touch(start|move)$/.test(l.type) && !l.passive) { bad.push(`note ${i + 1} of ${n}: ${l.type}`); break; }
+    }
+    say(n > 100 && bad.length === 0, `${n} notes in the log: no touch listener the scroll must wait on (${bad.length} found)`, bad.slice(0, 5));
+    // 2. drags that start on one of Claude's notes: the page's answer to the touch, and the list's move
+    const costs = [], moves = [];
+    for (let k = 0; k < 7; k++) {
+      const at = JSON.parse(await b.evalJs(`JSON.stringify((() => { const l = document.querySelector(".chatlog"), r = l.getBoundingClientRect(); let y = r.top + r.height / 2, e = null; for (let d = 0; d < r.height / 3; d += 6) { for (const yy of [y - d, y + d]) { const h = document.elementFromPoint(r.left + 60, yy); if (h && h.closest(".bubble.theirs") && !h.closest("button, a")) { y = yy; e = h; break; } } if (e) break; } return {x: r.left + 60, y, note: !!(e && e.closest(".bubble.theirs")), top: l.scrollTop}; })())`));
+      const touch = async (type, y) => { const t0 = performance.now(); await b.send("Input.dispatchTouchEvent", {type, touchPoints: type === "touchEnd" ? [] : [{x: at.x, y}]}); return performance.now() - t0; };
+      const c = await touch("touchStart", at.y) + await touch("touchMove", at.y + 12);
+      for (let i = 2; i <= 8; i++) { await touch("touchMove", at.y + i * 12); await sleep(16); }
+      await touch("touchEnd", 0);
+      await sleep(250);
+      const top = +(await b.evalJs(`document.querySelector(".chatlog").scrollTop`));
+      costs.push(Math.round(c)); moves.push({note: at.note, moved: Math.round(at.top - top)});
+      await sleep(150 + k * 110); // the next drag at another point of the 1 s tick
+    }
+    const median = [...costs].sort((x, y) => x - y)[3];
+    console.log(`       touch start + first move on a note, ms: ${costs.join(", ")} (median ${median}); the list moved: ${moves.map(m => m.moved).join(", ")} px`);
+    say(median < 25, `the touch that starts a drag on a note costs the page no redraw (median ${median} ms, at most 25)`, costs);
+    say(moves.every(m => m.note && m.moved > 40), "every drag that started on one of Claude's notes moved the list", moves);
+    // 3. the long press still opens a note's reactions; a drag never does
+    feeding = false; await sleep(600);
+    const bars = `document.querySelectorAll(".chatlog .react-bar").length`;
+    const held = JSON.parse(await b.evalJs(`JSON.stringify((() => { const l = document.querySelector(".chatlog"), r = l.getBoundingClientRect(); let y = r.top + r.height / 2; for (let d = 0; d < r.height / 3; d += 6) { const h = document.elementFromPoint(r.left + 60, y + d); if (h && h.closest(".bubble.theirs") && !h.closest("button, a")) { y += d; break; } } return {x: r.left + 60, y}; })())`));
+    const opened0 = +(await b.evalJs(bars));
+    await b.send("Input.dispatchTouchEvent", {type: "touchStart", touchPoints: [held]}); await sleep(750);
+    await b.send("Input.dispatchTouchEvent", {type: "touchEnd", touchPoints: []}); await sleep(300);
+    const opened = +(await b.evalJs(bars));
+    say(opened0 === 0 && opened === 1, "a long press on a note opens its reactions", {opened0, opened});
+    await b.evalJs(`document.dispatchEvent(new KeyboardEvent("keydown", {key: "Escape", bubbles: true}))`); await sleep(300);
+    const closed = +(await b.evalJs(bars));
+    await b.send("Input.dispatchTouchEvent", {type: "touchStart", touchPoints: [held]});
+    for (let i = 1; i <= 6; i++) { await sleep(100); await b.send("Input.dispatchTouchEvent", {type: "touchMove", touchPoints: [{x: held.x, y: held.y + i * 10}]}); }
+    await sleep(300); await b.send("Input.dispatchTouchEvent", {type: "touchEnd", touchPoints: []}); await sleep(300);
+    say(+(await b.evalJs(bars)) === closed, "a slow drag on a note does not open its reactions", {closed, after: +(await b.evalJs(bars))});
+    fs.writeFileSync(path.join(out, "scroll-390.png"), Buffer.from((await b.send("Page.captureScreenshot", {format: "png"})).data, "base64"));
+    console.log(`       picture ${path.join(out, "scroll-390.png")}`);
+  } finally { feeding = false; await b.close(); }
+  return failed;
+}
+
 if (process.argv[1] && path.resolve(process.argv[1]) === new URL(import.meta.url).pathname) {
   const port = +process.argv[2];
   if (!port || port === 8787) { console.error("shots.mjs needs a throwaway bridge's port (never 8787)"); process.exit(1); }
@@ -974,6 +1046,7 @@ if (process.argv[1] && path.resolve(process.argv[1]) === new URL(import.meta.url
   else if (process.argv[3] === "--touch") process.exit(await touchRun(port, process.argv[4] || "shots") ? 1 : 0);
   else if (process.argv[3] === "--history") process.exit(await historyRun(port, process.argv[4] || "shots", process.argv[5] || undefined) ? 1 : 0);
   else if (process.argv[3] === "--todos") process.exit(await todosRun(port, process.argv[4] || "shots") ? 1 : 0);
+  else if (process.argv[3] === "--scroll") process.exit(await scrollRun(port, process.argv[4] || "shots") ? 1 : 0);
   else if (process.argv[3] === "--rows") process.exit(await rowsRun(port, process.argv[4] || "shots") ? 1 : 0);
   else if (process.argv[3] === "--dock")process.exit(await dockRun(port, process.argv[4] || "shots") ? 1 : 0);
   else await shots(port, process.argv[3] || "shots", (process.argv[4] || WIDTHS.join(",")).split(",").map(Number), (process.argv[5] || Object.keys(STATES).slice(0, 4).join(",")).split(","));

@@ -100,3 +100,16 @@ test("to-do #1003 (msg #1098: \"It just takes up its own whole row now. Like tha
   assert.doesNotMatch(purs, /"agent-taps"|cls \[ "row-actions" \]/, "no separate line of row buttons is drawn");
   assert.match(read("board/tools/shots.mjs"), /--rows/, "the real-pixel sweep: node board/tools/shots.mjs <port> --rows <out dir>");
 });
+
+test("to-do #1257: nothing in the board makes a scroll wait on the page (no Halogen touch listener; every touch listener in Dom.js passive)", () => {
+  // A Halogen HE.onTouchStart/onTouchMove is a listener the phone must answer before it scrolls: a drag that began on one
+  // while the page was busy did nothing. The real-page proof: node board/tools/shots.mjs <port> --scroll <out dir>.
+  for (const f of fs.readdirSync(path.join(ROOT, "board/src"), {recursive: true}).filter(f => f.endsWith(".purs")))
+    assert.doesNotMatch(read(path.join("board/src", f)), /HE\.onTouch(Start|Move)|EventType "touch(start|move)"/, `${f} adds a touch listener a scroll would wait on`);
+  const js = read("board/src/Utils/Dom.js");
+  // each touchstart/touchmove listener's call ends on its own line with the passive options
+  const adds = js.split("\n").map((l, i, all) => /addEventListener\("touch(start|move)"/.test(l) ? all.slice(i, i + 12).join("\n").match(/^[\s\S]*?\}?, (opt|\{[^}]*\})\);/) : undefined).filter(x => x !== undefined);
+  assert.ok(adds.length >= 3, "Dom.js's touch listeners are found");
+  for (const m of adds) assert.ok(m && (m[1] === "opt" || /passive: true/.test(m[1])), `passive: ${m && m[0].slice(0, 80)}`);
+  assert.match(js, /const opt = \{capture: true, passive: true\};[\s\S]*watchLongPress[\s\S]*const opt = \{capture: true, passive: true\};/, "watchLongPress's options are passive");
+});

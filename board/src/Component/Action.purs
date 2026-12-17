@@ -163,8 +163,7 @@ data Action
   | StarMsg String Boolean
   | ChatStarred Boolean
   | StarJump String
-  | PressStart Int
-  | PressEnd
+  | LongPress Int
   -- | #2006: "Fix it" on a change row: ask in the row, cancel, or send the one chat message
   | FixAsk String
   | FixCancel

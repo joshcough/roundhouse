@@ -150,3 +150,34 @@ export const watchUserScroll = () => {
   document.addEventListener("scroll", () => { if (userScroll.touching > 0 || nowMs() < userScroll.until) settle(); }, opt);
 };
 export const userScrolling = () => userScroll.touching > 0 || nowMs() < userScroll.until;
+
+// To-do #1257: "sometimes I grab with my thumb and nothing happens". A long press on one of Claude's notes opens its
+// reactions. That press used to be four Halogen touch listeners on every note: listeners the page must answer before
+// the phone may start a scroll (not passive), and a touchstart and the first touchmove each redrew the whole board. A
+// drag that began on a note while the page was busy (a redraw, a poll's notes) waited on it, or never started. Now one
+// passive listener on the document for each event, no state until the press is long: `fire` gets the note's id
+// (data-press) after 500 ms of a still finger; a move past 10 px, a lift, a second finger or a scroll drops it.
+let longPress = null;
+export const watchLongPress = fire => () => {
+  if (longPress || typeof document === "undefined") return;
+  longPress = {timer: null, x: 0, y: 0};
+  const drop = () => { if (longPress.timer) { clearTimeout(longPress.timer); longPress.timer = null; } };
+  const opt = {capture: true, passive: true};
+  document.addEventListener("touchstart", e => {
+    drop();
+    const t = e.target, el = t && t.closest ? t.closest("[data-press]") : null;
+    if (!el || !e.touches || e.touches.length !== 1) return;
+    const id = parseInt(el.getAttribute("data-press"), 10);
+    if (!Number.isFinite(id)) return;
+    longPress.x = e.touches[0].clientX; longPress.y = e.touches[0].clientY;
+    longPress.timer = setTimeout(() => { longPress.timer = null; fire(id)(); }, 500);
+  }, opt);
+  document.addEventListener("touchmove", e => {
+    if (!longPress.timer) return;
+    const p = e.touches && e.touches[0];
+    if (!p || Math.abs(p.clientX - longPress.x) > 10 || Math.abs(p.clientY - longPress.y) > 10) drop();
+  }, opt);
+  document.addEventListener("touchend", drop, opt);
+  document.addEventListener("touchcancel", drop, opt);
+  document.addEventListener("scroll", drop, opt);
+};

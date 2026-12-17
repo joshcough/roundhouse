@@ -100,3 +100,28 @@ test("to-do #1003 (msg #1098: \"It just takes up its own whole row now. Like tha
   assert.doesNotMatch(purs, /"agent-taps"|cls \[ "row-actions" \]/, "no separate line of row buttons is drawn");
   assert.match(read("board/tools/shots.mjs"), /--rows/, "the real-pixel sweep: node board/tools/shots.mjs <port> --rows <out dir>");
 });
+
+test("to-do #1257: nothing in the board makes a scroll wait on the page (no Halogen touch listener; every touch listener in Dom.js passive)", () => {
+  // A Halogen HE.onTouchStart/onTouchMove is a listener the phone must answer before it scrolls: a drag that began on one
+  // while the page was busy did nothing. The real-page proof: node board/tools/shots.mjs <port> --scroll <out dir>.
+  for (const f of fs.readdirSync(path.join(ROOT, "board/src"), {recursive: true}).filter(f => f.endsWith(".purs")))
+    assert.doesNotMatch(read(path.join("board/src", f)), /HE\.onTouch(Start|Move)|EventType "touch(start|move)"/, `${f} adds a touch listener a scroll would wait on`);
+  const js = read("board/src/Utils/Dom.js");
+  // each touchstart/touchmove listener's call ends with the passive options (the first "<handler>, <options>);" after it)
+  const adds = [...js.matchAll(/addEventListener\("touch(?:start|move)"/g)].map(m => js.slice(m.index).match(/^[\s\S]*?(?:\}|\w), (opt|\{[^}]*\})\);/));
+  assert.ok(adds.length >= 3, "Dom.js's touch listeners are found");
+  for (const m of adds) assert.ok(m && (m[1] === "opt" || /passive: true/.test(m[1])), `passive: ${m && m[0].slice(0, 80)}`);
+  assert.match(js, /const opt = \{capture: true, passive: true\};[\s\S]*watchLongPress[\s\S]*const opt = \{capture: true, passive: true\};/, "watchLongPress's options are passive");
+});
+
+test("to-do #1290: the chat with a card up, the pill, a small pull, the reactions bar after the lift", () => {
+  // The real-page proof: node board/tools/shots.mjs <port> --scroll <out dir> (sections 4-7).
+  const panel = read("board/src/Component/ChatPanel.purs");
+  const log = panel.slice(panel.indexOf('cls [ "chatlog" ]'), panel.indexOf('"new-pill-row"'));
+  assert.match(log, /testId "ai\.chat\.cards"/, "the cards are the log's last item (they scroll with it; a drag on one moves the log)");
+  assert.doesNotMatch(read("board/static/board.css"), /\.new-pill \{[^}]*position: absolute/, "the New messages pill is a row of its own, over nothing");
+  const js = read("board/src/Utils/Dom.js");
+  assert.match(js, /export const chatAtEnd/, "a pull up leaves the end (no 40 px snap back)");
+  assert.match(js, /addEventListener\("click", e => \{ if \(longPress\.eat\)/, "the lift after a long press is no tap");
+  assert.match(read("board/src/Component/Board.purs"), /isNothing st\.reactOpen\) followEnd/, "an open reactions bar holds the log still");
+});

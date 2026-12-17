@@ -123,9 +123,10 @@ import Halogen.HTML as HH
 import Halogen.HTML.Events as HE
 import Halogen.HTML.Properties as HP
 import Halogen.Query.Event as HQE
+import Halogen.Subscription as HS
 import Routing.Hash (getHash, setHash)
 import Utils.Build (buildStamp)
-import Utils.Dom (Box, keepAtEnd, boundingRect, touchKeyboard, userScrolling, watchUserScroll, capturePointer, copyText, focusById, scrollTopOf, inLaneMenu, onControl, pointerButton, pointerButtons, pointerX, pointerY, flashById, revealTab, scrollIntoViewById, setVar)
+import Utils.Dom (Box, chatAtEnd, revealOther, keepAtEnd, watchLongPress, boundingRect, touchKeyboard, userScrolling, watchUserScroll, capturePointer, copyText, focusById, scrollTopOf, inLaneMenu, onControl, pointerButton, pointerButtons, pointerX, pointerY, flashById, revealTab, scrollIntoViewById, setVar)
 import Utils.Keys (KeyAction(..), keyList, keyToAction)
 import Utils.Kept as Kept
 import Utils.History as History
@@ -301,8 +302,6 @@ type State =
   , starsLoaded :: Boolean
   , starring :: Array String
   , starError :: Maybe { text :: String, at :: Number }
-  , pressId :: Maybe Int
-  , pressN :: Int
   -- | Step 4 (docs/plans/2026-12-11-native-shell.md): the app offers its dictation; it listens; the Mac refines; its note
   , speak :: Boolean
   -- | the app's own attach menu replaces the file picker (a screenshot of the app is one of its items)
@@ -500,8 +499,6 @@ initialState i =
   , starsLoaded: false
   , starring: []
   , starError: Nothing
-  , pressId: Nothing
-  , pressN: 0
   , speak: false
   , attachMenu: false
   , listening: false
@@ -1231,6 +1228,9 @@ handleAction = case _ of
       liftEffect (Native.post helloMessage) -- to-do #352: the shell answers with its profiles and switches (a `shell` event)
     void $ H.subscribe (HQE.eventListener (EventType "resize") (Window.toEventTarget win) (const (Just Resized)))
     liftEffect watchUserScroll -- to-do #1013: no follow-the-end while his finger or its fling moves a list
+    presses <- liftEffect HS.create -- to-do #1257: a note's long press, from passive listeners on the document
+    void $ H.subscribe presses.emitter
+    liftEffect (watchLongPress (HS.notify presses.listener <<< LongPress))
     liftEffect Pictures.guardDrops -- a file dropped off the chat pane never replaces the board
     applyWidths
     s <- H.get
@@ -1677,16 +1677,12 @@ handleAction = case _ of
   ChatScrolled -> do
     el <- H.getHTMLElementRef (H.RefLabel "chatlog")
     for_ el \h -> do
-      let e = HTMLElement.toElement h
-      top <- liftEffect (Element.scrollTop e)
-      height <- liftEffect (Element.scrollHeight e)
-      client <- liftEffect (Element.clientHeight e)
-      let bottom = height - top - client < 40.0
-      -- to-do #1013: a scroll event comes every frame of a drag or fling; the board is drawn again only when something
-      -- changed (a redraw per frame kept the page busy under his finger). A scroll ends a long press: he is scrolling.
       st0 <- H.get
-      when (bottom /= st0.atBottom || (st0.newPill && bottom) || isJust st0.pressId) do
-        H.modify_ \st -> st { atBottom = bottom, newPill = st.newPill && not bottom, pressId = Nothing }
+      bottom <- liftEffect (chatAtEnd st0.atBottom (HTMLElement.toElement h)) -- to-do #1290: a small pull up stays put
+      -- to-do #1013: a scroll event comes every frame of a drag or fling; the board is drawn again only when something
+      -- changed (a redraw per frame kept the page busy under his finger).
+      when (bottom /= st0.atBottom || (st0.newPill && bottom)) do
+        H.modify_ \st -> st { atBottom = bottom, newPill = st.newPill && not bottom }
   OlderThread -> do
     -- story #213: the bridge's older page first (it reads on into its archive, so a device that never saw a row gets
     -- it, and it is kept here too); when the bridge has nothing older or cannot be reached, this device's own. The time
@@ -1822,18 +1818,9 @@ handleAction = case _ of
           H.modify_ _ { wrongNote = Just { id, text: "Not sent: " <> errorText e } }
           when (e == StaleKey) staleKey
       H.modify_ \st -> st { wrongSending = filter (_ /= id) st.wrongSending }
-  PressStart id -> do
-    n <- H.gets ((_ + 1) <<< _.pressN)
-    H.modify_ _ { pressN = n, pressId = Just id }
-    void $ H.fork do
-      liftAff (delay (Milliseconds 500.0))
-      st <- H.get
-      when (st.pressN == n && st.pressId == Just id) do
-        H.modify_ _ { reactOpen = Just id, pressId = Nothing }
-        showBar id
-  PressEnd -> do -- every touchmove on a note comes here: no redraw unless a press was on
-    p <- H.gets _.pressId
-    when (isJust p) (H.modify_ _ { pressId = Nothing })
+  LongPress id -> do -- to-do #1257: Utils.Dom.watchLongPress timed it (a scroll or a lift dropped it there)
+    H.modify_ _ { reactOpen = Just id }
+    showBar id
   UndoTick -> do
     s <- H.get
     for_ s.undo \u -> do
@@ -1891,7 +1878,9 @@ handleAction = case _ of
       let pk = toggle c qi label (fromMaybe emptyPick (M.lookup id s.picks))
       H.modify_ _ { picks = M.insert id pk s.picks, cardError = Nothing }
       when (answersOnTap c) (answer c (answers c pk))
-  CardOther id qi -> withCard id \c -> H.modify_ \st -> st { picks = M.insert id (openOther c qi (fromMaybe emptyPick (M.lookup id st.picks))) st.picks }
+  CardOther id qi -> withCard id \c -> do
+    H.modify_ \st -> st { picks = M.insert id (openOther c qi (fromMaybe emptyPick (M.lookup id st.picks))) st.picks }
+    liftEffect (revealOther (ChatPanel.otherId id qi))
   CardOtherInput id qi t -> withCard id \c -> H.modify_ \st -> st { picks = M.insert id (typeOther c qi t (fromMaybe emptyPick (M.lookup id st.picks))) st.picks }
   CardSend id -> withCard id \c -> do
     s <- H.get
@@ -2857,7 +2846,7 @@ followEnd = do
 followCatchUp :: forall o m. MonadAff m => H.HalogenM State Action () o m Unit
 followCatchUp = do
   s <- H.get
-  when (chatOn s && s.atBottom && s.threadLoaded && isNothing s.restoreFromBottom) do
+  when (chatOn s && s.atBottom && s.threadLoaded && isNothing s.restoreFromBottom && isNothing s.reactOpen) do
     busy <- liftEffect userScrolling
     unless busy do
       fb <- chatFromBottom
@@ -3211,7 +3200,8 @@ applyThread j = for_ (decodeThread j) \th -> do
     when st.starredOpen loadStars -- story #212: a star from another device shows in the open list at the next change
     case st.restoreFromBottom of
       Just fb | not st.threadLoaded -> restoreChat fb -- #132: back where he was before his Reload
-      _ -> if not st.threadLoaded then toBottom else when st.atBottom followEnd
+      -- to-do #1290: an open reactions bar holds the log still (following the end took it out of view); the pill says more came
+      _ -> if not st.threadLoaded then toBottom else when (st.atBottom && isNothing st.reactOpen) followEnd
 
 -- | to-do #766: what this device kept of this bridge is drawn before the first round (the header says "Updating…"
 -- | until that round is back); the round then asks only for what changed since.

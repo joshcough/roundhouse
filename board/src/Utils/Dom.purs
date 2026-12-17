@@ -20,6 +20,9 @@ module Utils.Dom
   , growComposer
   , watchUserScroll
   , userScrolling
+  , watchLongPress
+  , chatAtEnd
+  , revealOther
   , keepAtEnd
   ) where
 
@@ -49,6 +52,14 @@ foreign import pageHidden :: Effect Boolean
 foreign import watchUserScroll :: Effect Unit
 -- | True while he touches the page or a scroll he started is still moving: no programmatic scroll may fight it.
 foreign import userScrolling :: Effect Boolean
+-- | To-do #1257: a long press (500 ms, a still finger) on an element with data-press="<note id>" gives the id. Passive
+-- | listeners on the document, installed once (Init): no note carries a touch listener a scroll would wait on.
+foreign import watchLongPress :: (Int -> Effect Unit) -> Effect Unit
+-- | To-do #1290: after a scroll of the chat log, is it at its end (the board's answer before it given)? A pull up of
+-- | more than 2 px leaves the end; within 40 px counts again only on the way down.
+foreign import chatAtEnd :: Boolean -> Element -> Effect Boolean
+-- | To-do #1290: a card's "Other…" field (its id) focused, it and the card's Send in view.
+foreign import revealOther :: String -> Effect Unit
 
 -- | An element's box on screen, in px.
 type Box = { left :: Number, top :: Number, width :: Number, height :: Number }

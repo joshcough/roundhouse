@@ -144,3 +144,19 @@ writes them here from its Catch up list; edit or remove an entry freely.
   checks. A repo whose merges are by hand gets the PR but is never queued. Text the public word check refuses is held
   back, never cut or reworded. Company and work-host names live only in the user's `<state>/private-words.txt`.
 - Link back: https://github.com/joshcough/roundhouse/issues/247
+
+### App Store Connect: fill in Roundhouse AI's listing and submit for review
+
+- Worth knowing: your to-do, done by Claude
+- Why: Only the account owner can do these clicks; everything to paste is ready in the repo.
+- Link back: to-do #638 (the To-do tab's Catch up)
+
+<!-- decision 2026-12-17 #638 -->
+
+### Roundhouse AI: 3 website answers, then Submit (everything else is filled in)
+
+- Worth knowing: your to-do, done by Claude
+- Why: Everything else is filled in and checked (listing, screenshots, age rating, price Free, review notes, store build 13). Apple only takes these on the website:
+- Link back: to-do #1265 (the To-do tab's Catch up)
+
+<!-- decision 2026-12-17 #1265 -->

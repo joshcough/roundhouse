@@ -852,3 +852,22 @@ export function changeWatch({read, send, now = () => Date.now(), checkMs = PUSH_
     stop() { until = 0; if (timer) clearInterval(timer); timer = null; },
   };
 }
+
+// ---- the Mac's address on this network, for the paired phone (to-do #1318). The pairing code carries no address, and
+// an app built with no built-in one (tools/build-ipad.sh on a Mac without Tailscale, an App Store build) knew none: a
+// phone on the same Wi-Fi then went through the relay. The paired phone asks once over the relay (GET /v1/status?lan=1,
+// end-to-end encrypted, its device key signed it) and is told where this bridge listens on the LAN and the token it
+// asks of other machines; the app keeps that as the profile's address, so "Automatic" takes it on the same Wi-Fi.
+// lanUrls: the bridge's own http addresses that another machine could reach: none while it listens on loopback only;
+// its host when it listens on one address; on 0.0.0.0 / :: every non-internal IPv4, private ranges first, never a
+// link-local (169.254) one. ifaces: os.networkInterfaces()'s shape.
+export function lanUrls({host, port, ifaces = {}}) {
+  const h = String(host || "").trim(), p = +port;
+  if (!h || !Number.isInteger(p) || p <= 0 || p > 65535) return [];
+  if (h === "localhost" || /^127\./.test(h) || h === "::1") return [];
+  if (h !== "0.0.0.0" && h !== "::") return [`http://${h.includes(":") ? "[" + h + "]" : h}:${p}`];
+  const v4 = Object.values(ifaces).flat().filter(i => i && !i.internal && (i.family === "IPv4" || i.family === 4)).map(i => String(i.address))
+    .filter(a => /^\d+\.\d+\.\d+\.\d+$/.test(a) && !/^169\.254\./.test(a));
+  const priv = a => /^10\./.test(a) || /^192\.168\./.test(a) || /^172\.(1[6-9]|2\d|3[01])\./.test(a);
+  return [...new Set([...v4.filter(priv), ...v4.filter(a => !priv(a))])].map(a => `http://${a}:${p}`);
+}

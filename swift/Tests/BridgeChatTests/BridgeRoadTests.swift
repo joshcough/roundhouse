@@ -35,6 +35,20 @@ final class BridgeRoadTests: XCTestCase {
         XCTAssertEqual(RoadMode.live(defaults: d, paired: true), .direct, "his choice wins")
     }
 
+    /// To-do #1318: Automatic with no address at all (none typed or learned, none built in) takes the relay without a
+    /// probe, and stays Automatic: once the bridge has said its address on this Wi-Fi, the next call goes there.
+    func testAutomaticWithNoAddressTakesTheRelayAndTheAddressOnceThereIsOne() async {
+        let p = Probe(), c = Clock(), r = road(p, c)
+        let none = BridgeConfig.fromDefaults(sessionKey: "k", defaultURL: nil, defaults: UserDefaults(suiteName: "road-\(UUID())")!)
+        XCTAssertTrue(none.noBridge)
+        let got = await r.choose(.auto, paired: true, config: none)
+        XCTAssertEqual(got, .relay); XCTAssertEqual(p.n, 0, "nothing to probe")
+        r.addressChanged()   // BridgeProfiles.learnAddress: the bridge said where it listens on this network
+        let lan = BridgeConfig(baseURL: URL(string: "http://192.168.1.20:8788")!, token: "t", sessionKey: "k")
+        let then = await r.choose(.auto, paired: true, config: lan)
+        XCTAssertEqual(then, .direct, "same Wi-Fi: the address"); XCTAssertEqual(p.n, 1)
+    }
+
     func testAutoProbesOnceThenKeepsTheAnswerAndFindsOutAgainWhenStale() async {
         let p = Probe(), c = Clock(), r = road(p, c)
         final class Seen: @unchecked Sendable { var roads: [Road] = [] }

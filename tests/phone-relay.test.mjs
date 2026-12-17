@@ -639,6 +639,31 @@ test("rpc ON: the paired phone reads and writes the app's board through the rela
   assert.equal((await b.req("GET", "/v1/status", {"x-nr-board": "app", "x-nr-app": "chat", "x-nr-rpc": "guess"})).status, 403);
 });
 
+test("lanUrls (to-do #1318): none on loopback; one listen address as is; on 0.0.0.0 the private IPv4s first, never link-local or internal", () => {
+  const ifaces = {lo0: [{address: "127.0.0.1", family: "IPv4", internal: true}], en0: [{address: "fe80::1", family: "IPv6", internal: false}, {address: "192.168.1.20", family: "IPv4", internal: false}],
+    utun4: [{address: "100.101.102.103", family: "IPv4", internal: false}], en5: [{address: "169.254.3.4", family: "IPv4", internal: false}, {address: "10.0.0.7", family: 4, internal: false}]};
+  assert.deepEqual(R.lanUrls({host: "127.0.0.1", port: 8788, ifaces}), []);
+  assert.deepEqual(R.lanUrls({host: "localhost", port: 8788, ifaces}), []);
+  assert.deepEqual(R.lanUrls({host: "192.168.1.20", port: 8788, ifaces}), ["http://192.168.1.20:8788"]);
+  assert.deepEqual(R.lanUrls({host: "0.0.0.0", port: 8788, ifaces}), ["http://192.168.1.20:8788", "http://10.0.0.7:8788", "http://100.101.102.103:8788"]);
+  assert.deepEqual(R.lanUrls({host: "0.0.0.0", port: 0, ifaces}), [], "no port, no address");
+});
+
+test("rpc ON (to-do #1318): the paired phone asks over the relay where the bridge listens and its token; a local or LAN caller is never told", async t => {
+  const relay = await fakeRelay(t), phone = fakePhone();
+  const b = await bridge(t, {env: {BRIDGE_PHONE_RELAY: "on", BRIDGE_PHONE_RELAY_BOARD: "on", BRIDGE_PHONE_RELAY_URL: relay.url, BRIDGE_PHONE_IDLE_MS: "100", BRIDGE_PHONE_FAST_MS: "100", BRIDGE_BOARD: "on",
+    BRIDGE_TOKEN: "lan-tok-1", BRIDGE_TOKEN_SCOPE: "remote"}, before: plantPairing(phone)});
+  const r1 = await rpcCall(relay, phone, {method: "GET", path: "/v1/status?app=chat&lan=1"});
+  const s1 = await until(() => rpcReply(relay, phone, r1));
+  assert.equal(s1.status, 200, JSON.stringify(s1.json));
+  assert.equal(s1.json.lan.token, "lan-tok-1");
+  assert.deepEqual(s1.json.lan.urls, [], "this test bridge listens on 127.0.0.1 only: no address another machine reaches");
+  const r2 = await rpcCall(relay, phone, {method: "GET", path: "/v1/status?app=chat"});
+  assert.equal((await until(() => rpcReply(relay, phone, r2))).json.lan, undefined, "only when asked");
+  const plain = await b.req("GET", "/v1/status?app=chat&lan=1");
+  assert.equal(plain.status, 200); assert.equal(plain.json.lan, undefined, "a caller that is not the paired phone through the relay");
+});
+
 async function rpcLongCall(relay, phone, method, p, buf, type, {mutate} = {}) {
   const r = rid(), sp = R.rpcSplit(r, buf, type);
   await relay.post(phone.ch.toBridge, phone.envelope(phone.ch.key, "rpc", {app: "chat", rid: r, method, path: p, ...sp.head}));

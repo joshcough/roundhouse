@@ -53,6 +53,42 @@ test("secrets.sh --dev never overwrites the owner's file", () => {
   } finally { done(); }
 });
 
+// to-do #1318: tools/build-ipad.sh on a Mac without Tailscale stopped with "no Tailscale name for this Mac".
+test("secrets.sh --dev with no Tailscale: no built-in address (the app learns it once paired), never a failure", () => {
+  const { d, done } = scratch();
+  try {
+    const f = join(d, "Secrets.swift");
+    const r = sh("secrets.sh", ["--dev", f], { TAILSCALE: "none", ROUNDHOUSE_BRIDGE_URL: "" });
+    assert.equal(r.status, 0, r.stderr);
+    assert.match(r.stderr, /learns the Mac's address once paired/);
+    assert.equal(sh("secrets.sh", ["--check-store", f]).status, 0, "the same nil line as a store build");
+    const missing = sh("secrets.sh", ["--dev", join(d, "b.swift")], { TAILSCALE: join(d, "no-such-tailscale"), ROUNDHOUSE_BRIDGE_URL: "" });
+    assert.equal(missing.status, 0, "a tailscale path that is not there: the same");
+  } finally { done(); }
+});
+
+test("secrets.sh --dev: ROUNDHOUSE_BRIDGE_URL first, else the Tailscale name; a bad address is refused", () => {
+  const { d, done } = scratch();
+  try {
+    const ts = join(d, "tailscale");
+    writeFileSync(ts, '#!/bin/sh\necho \'{"Self":{"DNSName":"mac.tail1.ts.net."}}\'\n', { mode: 0o755 });
+    const a = join(d, "a.swift");
+    assert.equal(sh("secrets.sh", ["--dev", a], { TAILSCALE: ts, ROUNDHOUSE_BRIDGE_URL: "" }).status, 0);
+    assert.match(readFileSync(a, "utf8"), /bridgeURL: String\? = "https:\/\/mac\.tail1\.ts\.net\/claude"/);
+    const b = join(d, "b.swift");
+    assert.equal(sh("secrets.sh", ["--dev", b], { TAILSCALE: ts, ROUNDHOUSE_BRIDGE_URL: "http://mac.local:8788" }).status, 0);
+    assert.match(readFileSync(b, "utf8"), /bridgeURL: String\? = "http:\/\/mac\.local:8788"/);
+    assert.equal(sh("secrets.sh", ["--dev", join(d, "c.swift")], { ROUNDHOUSE_BRIDGE_URL: "mac.local" }).status, 1);
+    assert.equal(sh("secrets.sh", ["--dev", join(d, "e.swift")], { ROUNDHOUSE_BRIDGE_URL: 'http://x"y' }).status, 1);
+  } finally { done(); }
+});
+
+test("build-ipad.sh makes Secrets.swift only through secrets.sh --dev (no Tailscale call of its own)", () => {
+  const s = read("app/tools/build-ipad.sh");
+  assert.match(s, /\.\.\/tools\/secrets\.sh --dev/);
+  assert.doesNotMatch(s, /tailscale status/i);
+});
+
 test("check-release.sh --hosts fails on a Tailscale name, private addresses and this Mac's own names", () => {
   const { d, done } = scratch();
   try {

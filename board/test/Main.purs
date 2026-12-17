@@ -5,6 +5,7 @@ import Prelude
 import Effect (Effect)
 import Test.AgentLinksSpec as AgentLinks
 import Test.WrongSpec as Wrong
+import Test.CompactTodosSpec as CompactTodos
 import Test.StopSpec as Stop
 import Test.AskSpec as Ask
 import Test.ResumeSpec as Resume
@@ -78,6 +79,7 @@ import Test.Spec.Runner.Node (runSpecAndExitProcess)
 main :: Effect Unit
 main = runSpecAndExitProcess [ consoleReporter ] do
   GraphLayout.spec
+  CompactTodos.spec
   DataFold.spec
   Fixtures.spec
   ServedContract.spec

@@ -90,4 +90,13 @@ final class TextSizeTests: XCTestCase {
         XCTAssertEqual(TextSize.scaled(20, for: .large), 20)
         XCTAssertGreaterThan(TextSize.scaled(17, for: .accessibility3), 34)
     }
+
+    /// #1221: Clear chat's label is capped so the largest text size cannot overrun the grabber or drop "chat".
+    func testClearChatLabelCapsAtXXLarge() {
+        let r = AIWindowContent.clearLabelSizes
+        XCTAssertEqual(r.upperBound, .xxLarge)
+        XCTAssertTrue(r.contains(.large))
+        for s in DynamicTypeSize.allCases where s > .xxLarge { XCTAssertFalse(r.contains(s)) }
+        XCTAssertLessThan(TextSize.scaled(17, for: r.upperBound), TextSize.scaled(17, for: .accessibility3))
+    }
 }

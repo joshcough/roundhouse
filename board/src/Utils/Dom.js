@@ -231,6 +231,8 @@ export const revealOther = id => () => {
   setTimeout(() => {
     const f = document.getElementById(id); if (!f) return;
     const send = f.closest(".card") && f.closest(".card").querySelector(".card-send");
+    // to-do #1338: in cut cards, their end first (the Send is the card's last line), then the log brings it into view
+    const cs = f.closest(".cards"); if (cs) cs.scrollTop = cs.scrollHeight;
     (send || f).scrollIntoView({block: "nearest"});
     try { f.focus({preventScroll: true}); } catch (e) { f.focus(); }
   }, 30);
@@ -253,7 +255,8 @@ const cutCards = (el, c) => {
   moreOf(c);
 };
 const moreOf = c => {
-  const more = c.scrollTop + c.clientHeight < c.scrollHeight - 4 ? "1" : "0";
+  // UI review: not for the last 40 px (it covered the card's Send, and stayed with 2 px to go)
+  const more = c.scrollTop + c.clientHeight < c.scrollHeight - 40 ? "1" : "0";
   if (c.dataset.more !== more) c.dataset.more = more;
 };
 export const watchChatEnd = () => {

@@ -158,6 +158,8 @@ test("to-do #1338: the chat's 1 s redraw skips unchanged notes; at Huge the newe
   assert.match(js, /const KEEP = 72, SMALL = 40, TINY = 200;/, "the newest note keeps 72 px; no cut of 40 px or less, none in a log under 200 px");
   assert.match(js, /attributeFilter: \["data-follow"\]/, "following again goes back to the end at once");
   assert.doesNotMatch(js, /style\.maxHeight = "none"/, "measuring the cards never unsets their cut (a cut card stopped scrolling)");
+  assert.match(js, /c\.scrollTop \+ c\.clientHeight < c\.scrollHeight - 40 \? "1" : "0"/, "no More below for the last 40 px (it covered Send)");
+  assert.match(js, /const cs = f\.closest\("\.cards"\); if \(cs\) cs\.scrollTop = cs\.scrollHeight;/, "Other… takes cut cards to their end");
   assert.match(js, /c\.scrollBy\(\{top: Math\.round\(c\.clientHeight \* 0\.7\)/, "a tap on More below scrolls the cards");
   const board = read("board/src/Component/Board.purs");
   assert.match(board, /when \(isNothing s\.reactOpen && s\.barFromEnd\) do/, "a bar opened at the end, once closed, goes back to the end");

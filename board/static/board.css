@@ -1033,6 +1033,7 @@ svg.graph { zoom: var(--ts, 1); }
 .settings-line { margin: 0 0 10px; }
 .settings-actions { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; }
 .settings-actions .profile-remove-ask { flex-basis: 100%; margin: 0; } /* the Delete question, on its own line above its answers */
+@media (pointer: coarse) { .settings-actions .destructive { min-height: 44px; } } /* Delete beside its 44 px Cancel under a finger */
 .settings-device { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; margin: 0 0 8px; }
 .settings-device-name { font-weight: 600; }
 .settings-error { margin: 10px 0 0; color: #ffb4b4; }

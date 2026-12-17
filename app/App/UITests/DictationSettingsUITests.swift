@@ -83,8 +83,8 @@ final class DictationSettingsUITests: XCTestCase {
         let device = UIDevice.current.userInterfaceIdiom == .pad ? "iPad" : "iPhone"
         for huge in [false, true] {
             let size = huge ? "huge" : "default"
-            var defaults: [String: Any] = [:]
-            if huge { defaults[TextSize.key] = TextSize.huge.rawValue }
+            // seeded both ways: an unseeded size is what the last launch left (review round 2)
+            let defaults: [String: Any] = [TextSize.key: (huge ? TextSize.huge : TextSize.standard).rawValue]
             for addOn in [false, true] {
                 stub.setTranscribe(installed: addOn)
                 let seed = Seed(defaults: defaults, bridge: stub.url, fakeDictation: ["partials": ["hello"], "every": 0.4, "seconds": 3])

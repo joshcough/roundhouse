@@ -66,7 +66,8 @@ before installing the bridge.
 
 ## Text for App Review Information > Notes
 
-Paste as is (4000 characters at most); the demo mode is in the build:
+Paste as is (4000 characters at most; this text is about 2000); the demo mode is in the build. The VPN paragraph
+answers App Review's automated VPN question (below):
 
 ```
 Roundhouse AI is the iPhone and iPad companion for Roundhouse, a free, open source tool (github.com/joshcough/roundhouse) that runs on the user's own Mac next to Claude Code, a command-line coding assistant. The app shows the Mac's coding agents, to-dos and pull requests, lets the user chat with the session on the Mac, and lets them Allow or Deny commands the agents ask to run.
@@ -78,10 +79,49 @@ To review without a Mac: on the first screen, tap "Try the demo". The app then r
 Permissions: camera (attach a photo; scan the Mac's pairing code), microphone and speech recognition (dictation), Face ID (before allowing a command), local network (to reach the user's Mac).
 
 The developer runs no server and collects no data. The app talks only to the user's own Mac, directly or through an end-to-end encrypted relay the user's Mac picks.
+
+VPN: the app has no VPN features. It does not use NetworkExtension, has no VPN entitlement, creates no VPN configuration or tunnel, and does not route, filter or inspect the device's traffic. It makes ordinary HTTP and WebSocket connections to the user's own Mac only: at an address the user enters (their home network, or a VPN such as Tailscale that the user runs separately; the "Direct · VPN" label and help text only describe that), or through the end-to-end encrypted relay. It collects no user information through any VPN, and no data is shared with third parties; a paired relay (by default the public ntfy.sh service, or the user's own) passes only end-to-end encrypted messages it cannot read.
 ```
 
 Fallback (option C), only if a build without the demo were ever submitted: replace the "To review without a Mac"
 paragraph with a link to a screen recording of the app against a real Mac.
+
+## The automated "VPN functionality" hold (1.0, build 13)
+
+App Review held 1.0 with an automated message: "the app contains VPN functionality", asking what user information the
+app collects using VPN, for what purposes, and whether it is shared with third parties.
+
+The app has no VPN. Build 13 was checked:
+
+- Entitlements: only `aps-environment` (production), the team and app ids, `beta-reports-active`. No
+  `com.apple.developer.networking.networkextension`, no personal VPN.
+- Linked frameworks: Network.framework (`NWPathMonitor` to notice a network change, `NWListener` for the demo bridge
+  on `127.0.0.1`), never NetworkExtension. No embedded frameworks, no extensions (`PlugIns`), no Tailscale or
+  WireGuard code.
+- Info.plist: `NSLocalNetworkUsageDescription` and ATS `NSAllowsLocalNetworking`, for the user's Mac on their network.
+- Text: the native binary has no "VPN" or "Tailscale" string. The bundled board (`Board/board.js`) has the
+  connection label **Direct · VPN** (shown when the Mac's address is a `*.ts.net` name, in `100.64.0.0/10` or
+  `fd7a:115c:a1e0::/48`) and help text ("On your network or VPN, with the bridge's port", "the same network, a VPN,
+  another port on this Mac"). The store description says "directly over your home Wi-Fi or a private VPN".
+
+Those words, most likely the description's and the label's, set the automated check off. No new build is needed: the
+store build ships nothing VPN-like to remove. If it ever comes back, the words could change ("Direct · VPN" to
+"Direct · private network", the description's "or a private VPN" dropped), but that is wording, not a feature.
+
+The VPN paragraph is in the notes above. The reply in App Store Connect (the owner sends it; it says the same at more
+length):
+
+```
+Roundhouse AI does not have VPN features. It does not use the NetworkExtension framework, has no VPN or Network Extension entitlement, creates no VPN configuration or tunnel, and does not route, filter or inspect the device's network traffic.
+
+What the app does: it is a client for the Roundhouse bridge, free open source software the user runs on their own Mac. The app makes ordinary HTTPS/HTTP and WebSocket connections to that Mac only: directly, at an address the user enters (on their home network, or on a VPN the user already runs separately, such as Tailscale), or through an end-to-end encrypted relay the user pairs by scanning a QR code shown on their Mac. The word "VPN" appears in the app only in connection help text and in a status label ("Direct · VPN") that tells the user their Mac's address is on such a network.
+
+1. What user information is collected using VPN? None. The app has no VPN, and the developer collects no user data and runs no server.
+2. For what purposes? Not applicable. The messages, photos and Allow/Deny answers the user sends go only to the user's own Mac, to drive the Claude Code session running there.
+3. Will the data be shared with third parties? No. If the user pairs a relay, messages pass through the relay their Mac chooses (by default the public ntfy.sh service, or one they run themselves), encrypted end to end on their devices; the relay cannot read them.
+
+We have added this clarification to the App Review Information notes.
+```
 
 ## Guideline risks and the answers
 

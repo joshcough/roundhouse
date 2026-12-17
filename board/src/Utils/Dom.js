@@ -183,8 +183,11 @@ export const watchLongPress = fire => () => {
     const tick = () => {
       longPress.timer = null;
       if (!still()) return;
+      // To-do #1338: a late tick no longer starts the count again (with 500+ notes each 1 s redraw made one late, and a
+      // press took 0.9 to 1.1 s); it only does not count. His moves queued behind the jam are heard before the next
+      // tick (input comes before timers) and drop the press there, so a drag still never opens it.
       const late = nowMs() - due;
-      count = late > 80 ? 0 : count + 1;
+      if (late <= 80) count += 1;
       if (count >= 5) { longPress.live = 0; longPress.eat = true; fire(id)(); return; }
       due = nowMs() + 100;
       longPress.timer = setTimeout(tick, 100);
@@ -209,10 +212,12 @@ export const watchLongPress = fire => () => {
 // To-do #1290: is the chat at its end (new notes follow) after this scroll? It used to be "within 40 px of the end", so a
 // small pull up was undone by the next note. Now a scroll up that leaves the end by more than 2 px leaves it, and it is
 // reached again within 40 px only on the way down (or at the very end). `was`: the board's answer before this scroll.
-const lastTop = new WeakMap();
+const lastTop = new WeakMap(), movedUp = new WeakMap();
+export const chatMovedUp = el => () => movedUp.get(el) === true;
 export const chatAtEnd = was => el => () => {
   const top = el.scrollTop, d = el.scrollHeight - top - el.clientHeight, prev = lastTop.get(el);
   lastTop.set(el, top);
+  movedUp.set(el, prev !== undefined && top < prev - 0.5);
   if (d <= 2) return true;
   if (prev === undefined) return d < 40;
   if (top < prev - 0.5) return false;
@@ -226,7 +231,57 @@ export const revealOther = id => () => {
   setTimeout(() => {
     const f = document.getElementById(id); if (!f) return;
     const send = f.closest(".card") && f.closest(".card").querySelector(".card-send");
+    // to-do #1338: in cut cards, their end first (the Send is the card's last line), then the log brings it into view
+    const cs = f.closest(".cards"); if (cs) cs.scrollTop = cs.scrollHeight;
     (send || f).scrollIntoView({block: "nearest"});
     try { f.focus({preventScroll: true}); } catch (e) { f.focus(); }
   }, 30);
+};
+
+// To-do #1338: the chat log at its end stays at its end when its notes or its own box change size without a scroll
+// (Huge text chosen at the end left it 297 px up, with no pill: no note came, so nothing followed). The board marks the
+// log data-follow="1" while it follows the end (at the end, no bar open, nobody scrolling); when it turns "1" again (a
+// reactions bar closed) the log goes back to its end at once.
+// A question card taller than the log left no note in view at the end (Huge text on a phone). The cards are cut
+// (--cards-max) so the newest note keeps 72 px, but only when the cut is worth it: not for 40 px or less (all but the
+// card's border showed), and not in a log under 200 px (the keyboard up: the card he is typing in comes first). A cut
+// card says "More below" (data-more) until it is scrolled to its end.
+const pinned = new WeakSet();
+const KEEP = 72, SMALL = 40, TINY = 200;
+const cutCards = (el, c) => {
+  const lh = el.clientHeight, room = lh - KEEP, whole = c.scrollHeight; // a scroller's scrollHeight: all of it, cut or not
+  const cut = lh >= TINY && whole > room + SMALL ? Math.round(room) + "px" : "none";
+  if (el.style.getPropertyValue("--cards-max") !== cut) el.style.setProperty("--cards-max", cut);
+  moreOf(c);
+};
+const moreOf = c => {
+  // UI review: not for the last 40 px (it covered the card's Send, and stayed with 2 px to go)
+  const more = c.scrollTop + c.clientHeight < c.scrollHeight - 40 ? "1" : "0";
+  if (c.dataset.more !== more) c.dataset.more = more;
+};
+export const watchChatEnd = () => {
+  if (typeof ResizeObserver !== "function") return;
+  document.querySelectorAll(".chatlog[data-follow]").forEach(el => {
+    if (!pinned.has(el)) {
+      pinned.add(el);
+      const end = () => { if (el.dataset.follow === "1" && !userScrolling()) el.scrollTop = el.scrollHeight; };
+      el.__pin = new ResizeObserver(() => { const c = el.querySelector(":scope > .cards"); if (c) cutCards(el, c); end(); });
+      el.__pin.observe(el);
+      if (typeof MutationObserver === "function") new MutationObserver(end).observe(el, {attributes: true, attributeFilter: ["data-follow"]});
+    }
+    // its parts drawn since (the notes' box, a card that came up) are watched too
+    for (const c of el.children) if (!pinned.has(c)) {
+      pinned.add(c); el.__pin.observe(c);
+      if (c.classList.contains("cards")) {
+        c.addEventListener("scroll", () => moreOf(c), {passive: true});
+        // a tap on "More below" (the cards' own ::after, over their bottom edge) shows more of them; it never reaches
+        // the option under it (a single-choice card answers on one tap)
+        c.addEventListener("click", e => {
+          if (e.target !== c || c.dataset.more !== "1" || e.clientY < c.getBoundingClientRect().bottom - 30) return;
+          e.stopPropagation();
+          c.scrollBy({top: Math.round(c.clientHeight * 0.7), behavior: "smooth"});
+        });
+      }
+    }
+  });
 };

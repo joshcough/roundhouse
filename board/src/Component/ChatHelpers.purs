@@ -64,7 +64,7 @@ import Component.AgentsHelpers (kindOf)
 import Data.Argonaut.Core (Json, fromNumber, fromObject, fromString)
 import Data.Int (toNumber)
 import Foreign.Object as O
-import Data.Array (elem, filter, find, foldl, fromFoldable, head, last, length, mapMaybe, null, sortBy)
+import Data.Array (concat, elem, filter, find, foldl, fromFoldable, head, index, last, length, mapMaybe, mapWithIndex, null, sortBy)
 import Data.Foldable (maximum)
 import Data.Map as M
 import Utils.DataFold (quoteText)
@@ -128,22 +128,25 @@ instance Show Item where
 -- | each bubble carries its own time (`at`, Utils.Time.stamp) and its full date and time for the hover (`full`); routine
 -- | notes ("Got it (#12).") are not bubbles.
 items :: Number -> Number -> Array ThreadRow -> Array Item
-items tz now rows = (foldl step { out: [], last: Nothing } (filter (not <<< routine) rows)).out
+items tz now rows = concat (mapWithIndex step shown)
   where
+  -- to-do #1338: each row looks back at the one before it (the fold that grew the array a row at a time copied it
+  -- every time: with 500 notes, 125,000 copies on every 1 s tick)
+  shown = filter (not <<< routine) rows
   routine = case _ of
     Note n -> n.routine
     _ -> false
-  step acc r =
+  step i r =
     let
       t = rowT r
-      sep = case acc.last of
+      sep = case rowT <$> (if i == 0 then Nothing else index shown (i - 1)) of
         Just l | t - l < 600000.0 && sameDay tz l t -> []
         _ -> [ Separator (dayText tz now t <> " " <> clock tz t) ]
       item = case r of
         Msg m -> Mine { key: rowKey r, id: m.id, at: stamp tz now t, full: fullText tz t, text: shotWords (trim m.text), shots: msgShots m.text, tick: tickOf m, reaction: m.reaction, fromBoard: m.device == Just "board", replyTo: m.replyTo, origin: m.origin, starred: m.starred }
         Note n -> Theirs { key: rowKey r, id: n.id, at: stamp tz now t, full: fullText tz t, from: n.from, text: n.text, reaction: n.reaction, images: n.images, replyTo: n.replyTo, starred: n.starred }
     in
-      { out: acc.out <> sep <> [ item ], last: Just t }
+      sep <> [ item ]
 
 data Piece = Text String | Link String
 

@@ -126,7 +126,7 @@ import Halogen.Query.Event as HQE
 import Halogen.Subscription as HS
 import Routing.Hash (getHash, setHash)
 import Utils.Build (buildStamp)
-import Utils.Dom (Box, chatAtEnd, revealOther, keepAtEnd, watchLongPress, boundingRect, touchKeyboard, userScrolling, watchUserScroll, capturePointer, copyText, focusById, scrollTopOf, inLaneMenu, onControl, pointerButton, pointerButtons, pointerX, pointerY, flashById, revealTab, scrollIntoViewById, setVar)
+import Utils.Dom (Box, chatAtEnd, chatMovedUp, watchChatEnd, revealOther, keepAtEnd, watchLongPress, boundingRect, touchKeyboard, userScrolling, watchUserScroll, capturePointer, copyText, focusById, scrollTopOf, inLaneMenu, onControl, pointerButton, pointerButtons, pointerX, pointerY, flashById, revealTab, scrollIntoViewById, setVar)
 import Utils.Keys (KeyAction(..), keyList, keyToAction)
 import Utils.Kept as Kept
 import Utils.History as History
@@ -282,6 +282,8 @@ type State =
   -- | #2002: the note whose tapback bar is open, the tapbacks on their way, a refused one's reason, and the long press
   -- | under way (its note and a counter, so a finger lifted early never opens the bar)
   , reactOpen :: Maybe Int
+  -- | to-do #1338: the reactions bar was opened with the log at its end (closing it goes back there)
+  , barFromEnd :: Boolean
   , fixing :: Maybe String -- #2006: the change row whose "Fix it" waits for Send / Cancel
   , fixSent :: Array { id :: String, msg :: String }
   , fixSending :: Array String -- rows whose message is on its way: no second send
@@ -481,6 +483,7 @@ initialState i =
   , zoomed: []
   , drawnAt: M.empty
   , reactOpen: Nothing
+  , barFromEnd: false
   , fixing: Nothing
   , fixSent: []
   , fixSending: []
@@ -693,7 +696,7 @@ skippedLine s = if s.skipped > 0 then HH.div [ cls [ "skipped" ], testId "board.
 -- | survive a move or a resize); `on` puts one on screen, `o1`..`o4` its place (CSS order), `last` takes the rest.
 -- | A grip follows each lane but the last on screen. Widths are set as --w-<lane> by applyWidths (CSSOM, never a
 -- | style attribute: the CSP refuses those).
-panesView :: forall w. State -> HH.HTML w Action
+panesView :: forall m. State -> H.ComponentHTML Action () m
 panesView s =
   -- keyed: Jira arriving (or the dock's pool appearing) never hands one element's place, CSSOM vars or ref to another
   HH.keyed (HH.ElemName "main") [ cls [ "panes", "cap" <> show s.cap, clsIf s.dockMode "dock" ], HP.ref (H.RefLabel "panes") ]
@@ -879,7 +882,7 @@ panesView s =
     Changes -> ChangesPanel.render (changesProps s)
     Jira -> JiraPanel.render { jira: s.jira, pick: s.jiraPick, filter: if s.tab == Jira then s.filter else "", now: s.now, open: s.jiraOpen, doneOpen: s.jiraDoneOpen }
     Plan -> PlanPanel.render { scope: Proj.scopeWords s.project, plan: projPlan s, open: s.planOpen, back: last s.planTrail, filter: projPlanFilter s, doneOpen: s.planDoneOpen, watcher: find (\w -> w.id == "stories") s.watchers, now: s.now, changes: map (\c -> { id: c.id, ref: c.ref, title: c.title, url: c.url }) s.changes, graph: if graphOn LPlan s.layout then Just (graphProps s LPlan (laneRoom s LPlan)) else Nothing }
-    Chat -> ChatPanel.render { refs: refsOf s, rows: s.rows, more: s.threadMore, now: s.now, tz: s.tz, draft: s.draft, shots: s.shots, shotNote: _.text <$> s.shotNote, dropping: s.dropping, sending: s.sending || isJust s.sendWaiting, sendError: s.sendError, newPill: s.newPill, loaded: s.threadLoaded, cards: openCards s, holds: openHolds s, decide: maybe' false (_.macConfirm <$> s.status), app: s.native, speak: s.native && s.speak, attachMenu: s.native && s.attachMenu, listening: s.listening || isJust s.micPending, refining: s.refining, dictNote: s.dictNote, picks: s.picks, answering: s.answering, cardError: s.cardError, images: s.images, zoomed: s.zoomed, about: replyingChip s, reactOpen: s.reactOpen, reacting: s.reacting, starredOpen: s.starredOpen, stars: s.stars, starsLoaded: s.starsLoaded, starring: s.starring }
+    Chat -> ChatPanel.render { refs: refsOf s, rows: s.rows, more: s.threadMore, now: s.now, tz: s.tz, draft: s.draft, shots: s.shots, shotNote: _.text <$> s.shotNote, dropping: s.dropping, sending: s.sending || isJust s.sendWaiting, sendError: s.sendError, newPill: s.newPill, loaded: s.threadLoaded, cards: openCards s, holds: openHolds s, decide: maybe' false (_.macConfirm <$> s.status), app: s.native, speak: s.native && s.speak, attachMenu: s.native && s.attachMenu, listening: s.listening || isJust s.micPending, refining: s.refining, dictNote: s.dictNote, picks: s.picks, answering: s.answering, cardError: s.cardError, images: s.images, zoomed: s.zoomed, about: replyingChip s, reactOpen: s.reactOpen, reacting: s.reacting, follow: s.atBottom && s.threadLoaded && isNothing s.restoreFromBottom && isNothing s.reactOpen, starredOpen: s.starredOpen, stars: s.stars, starsLoaded: s.starsLoaded, starring: s.starring }
 
   maybe' :: forall a. a -> Maybe a -> a
   maybe' d = case _ of
@@ -1242,7 +1245,9 @@ handleAction = case _ of
         handleAction Tick
   Tick -> do
     clock
+    barClosed
     followCatchUp
+    liftEffect watchChatEnd
     sw <- H.gets _.sendWaiting
     for_ sw \until -> do
       now <- H.gets _.now
@@ -1679,6 +1684,8 @@ handleAction = case _ of
     for_ el \h -> do
       st0 <- H.get
       bottom <- liftEffect (chatAtEnd st0.atBottom (HTMLElement.toElement h)) -- to-do #1290: a small pull up stays put
+      up <- liftEffect (chatMovedUp (HTMLElement.toElement h))
+      when (up && st0.barFromEnd) (H.modify_ _ { barFromEnd = false }) -- to-do #1338: he scrolled up with the bar open
       -- to-do #1013: a scroll event comes every frame of a drag or fling; the board is drawn again only when something
       -- changed (a redraw per frame kept the page busy under his finger).
       when (bottom /= st0.atBottom || (st0.newPill && bottom)) do
@@ -2231,7 +2238,7 @@ escape s = do
   else if isJust s.watcherCard then H.modify_ _ { watcherCard = Nothing }
   else if isJust s.graphWide then H.modify_ _ { graphWide = Nothing }
   else if isJust s.laneMenu then H.modify_ _ { laneMenu = Nothing }
-  else if isJust s.reactOpen then H.modify_ _ { reactOpen = Nothing }
+  else if isJust s.reactOpen then H.modify_ _ { reactOpen = Nothing } *> barClosed
   else if s.filterOpen || s.filter /= "" then H.modify_ _ { filterOpen = false, filter = "" }
   else H.modify_ _ { cursor = Nothing }
   blur
@@ -2408,6 +2415,7 @@ react id e = do
     let was = noteReaction id s0.rows
     let next = reactionAfter was e
     H.modify_ \st -> st { reacting = cons id st.reacting, rows = setReaction id next st.rows, reactOpen = Nothing, reactError = Nothing }
+    barClosed
     r <- reactNote id next
     now <- H.gets _.now
     case r of
@@ -2487,8 +2495,21 @@ starJump key = do
 -- | An opened tapback bar under the newest note can sit below the log's fold (the cards and the composer cover it): bring it in.
 showBar :: forall o m. MonadAff m => Int -> H.HalogenM State Action () o m Unit
 showBar id = do
-  open <- H.gets _.reactOpen
-  when (open == Just id) (liftEffect (scrollIntoViewById ("react-bar-" <> show id)))
+  s <- H.get
+  when (s.reactOpen == Just id) do
+    H.modify_ _ { barFromEnd = s.atBottom }
+    liftEffect (scrollIntoViewById ("react-bar-" <> show id))
+  barClosed
+
+-- | To-do #1338 (UI review): a bar opened at the end holds the log still (#1290), and the bar itself took the log off its
+-- | end; once it is closed the log goes back to its end (Huge chosen meanwhile left it 130 px up, no pill). Not when he
+-- | scrolled up while it was open (ChatScrolled clears barFromEnd).
+barClosed :: forall o m. MonadAff m => H.HalogenM State Action () o m Unit
+barClosed = do
+  s <- H.get
+  when (isNothing s.reactOpen && s.barFromEnd) do
+    H.modify_ _ { barFromEnd = false, atBottom = true, newPill = false }
+    followEnd -- under his finger (a tap on a reaction) the tick's followCatchUp takes it there
 
 withCard :: forall o m. MonadAff m => String -> (QuestionCard -> H.HalogenM State Action () o m Unit) -> H.HalogenM State Action () o m Unit
 withCard id f = do

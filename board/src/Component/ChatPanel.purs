@@ -27,7 +27,7 @@ import Prelude
 import Bridge.Types.Status (Hold, QuestionCard)
 import Component.CardsHelpers (Pick, answersOnTap, complete, emptyPick)
 import Component.Markdown as Markdown
-import Component.Refs (RefCtx)
+import Component.Refs (RefCtx, target)
 import Data.Map (Map)
 import Data.Map as M
 import Data.Set as Set
@@ -39,17 +39,21 @@ import Component.ShotHelpers (Shot, canSendWith, outgoing, ready, room)
 import Web.Event.Event (EventType(..))
 import Utils.DataFold (quoteText, segments, Seg(..))
 import Utils.Links as Links
+import Utils.Memo (keep, keepOn)
+import Utils.Refs as R
+import Data.Tuple (Tuple(..))
 import Component.ChatHelpers (Item(..), Piece(..), items, maxChars, pieces, quoteWho, reactions, replyOf, starLine, tickLook, typing)
 
 import Component.View (button, domId, picture, testId)
-import Data.Array (elem, mapWithIndex, null)
-import Data.Maybe (Maybe(..), fromMaybe, isJust)
-import Data.String (trim)
+import Data.Array (elem, filter, index, mapWithIndex, null)
+import Data.Maybe (Maybe(..), fromMaybe, isJust, maybe)
+import Data.String (joinWith, trim)
 import Data.String.CodeUnits (length) -- UTF-16 units, as the bridge counts (to-do #195)
 import Data.String as Str
 import Halogen as H
 import Halogen.HTML as HH
 import Halogen.HTML.Events as HE
+import Halogen.HTML.Elements.Keyed as HK
 import Halogen.HTML.Properties as HP
 import Halogen.Svg.Attributes as SA
 import Halogen.Svg.Elements as SE
@@ -91,6 +95,8 @@ type Props =
   -- | #2002: the note whose tapback bar is open, and the notes whose tapback is on its way
   , reactOpen :: Maybe Int
   , reacting :: Array Int
+  -- | to-do #1338: the log follows its end (Utils.Dom.watchChatEnd keeps it there when a size changes)
+  , follow :: Boolean
   -- | story #212: the Starred list is shown instead of the conversation; the list; whether it came; stars on their way
   , starredOpen :: Boolean
   , stars :: Array Star
@@ -98,7 +104,7 @@ type Props =
   , starring :: Array String
   }
 
-render :: forall w. Props -> HH.HTML w Action
+render :: forall m. Props -> H.ComponentHTML Action () m
 render p | p.starredOpen = starredView p
 render p =
   HH.div
@@ -108,15 +114,16 @@ render p =
     , HE.handler (EventType "dragleave") ChatDragLeave
     , HE.handler (EventType "drop") ChatDrop
     ]
-    [ HH.div [ cls [ "chatlog" ], HP.ref (H.RefLabel "chatlog"), HE.onScroll \_ -> ChatScrolled, testId "ai.chat.log" ]
+    [ HH.div [ cls [ "chatlog" ], HP.ref (H.RefLabel "chatlog"), HE.onScroll \_ -> ChatScrolled, testId "ai.chat.log", HP.attr (HH.AttrName "data-follow") (if p.follow then "1" else "0") ]
         -- to-do #1290: the cards are the log's last item, not a strip of their own over the box. On a phone that strip
         -- left the log 190 px, and a drag that began on a card moved nothing; in the log it scrolls with it. The notes
         -- have a box of their own so the cards stay the log's second child: a note landing never redraws a card (its
         -- "Other" field kept its focus and what he typed).
-        [ HH.div [ cls [ "chatlog-notes" ] ]
-            ( (if p.more then [ button [ "more" ] "ai.chat.older" OlderThread "Show older" ] else [])
-                <> (if null p.rows then [ HH.p [ cls [ "empty" ] ] [ HH.text (if p.loaded then "No messages yet." else "Loading…") ] ] else map item (items p.tz p.now p.rows))
-                <> (if typing p.now p.rows then [ typingBubble ] else [])
+        -- to-do #1338: keyed, each note drawn lazily (`cells`): the 1 s tick draws again only a note that changed
+        [ HK.div [ cls [ "chatlog-notes" ] ]
+            ( (if p.more then [ Tuple "more" (button [ "more" ] "ai.chat.older" OlderThread "Show older") ] else [])
+                <> (if null p.rows then [ Tuple "empty" (HH.p [ cls [ "empty" ] ] [ HH.text (if p.loaded then "No messages yet." else "Loading…") ]) ] else cells p)
+                <> (if typing p.now p.rows then [ Tuple "typing" typingBubble ] else [])
             )
         , if null p.cards && null p.holds then HH.text "" else HH.div [ cls [ "cards" ], testId "ai.chat.cards" ] (map hold p.holds <> map card p.cards)
         ]
@@ -198,86 +205,6 @@ render p =
         ]
     ]
   where
-  item = case _ of
-    Separator s -> HH.div [ cls [ "sep" ] ] [ HH.text s ]
-    Mine x ->
-      HH.div [ cls [ "bubble", "mine", clsIf x.starred "starred" ], testId ("ai.chat.msg." <> show x.id), HP.id (domId ("msg:" <> show x.id)) ]
-        [ quote ("ai.chat.msg." <> show x.id) x.replyTo
-        , if x.text == "" then HH.text ""
-          else HH.div [ cls [ "text" ] ]
-            ( segments x.text >>= \sg -> case sg of
-                Words w -> map piece (pieces w)
-                Data d -> [ Markdown.dataBlock d ]
-            )
-        , if null x.shots then HH.text "" else HH.div [ cls [ "pics" ], testId ("ai.chat.msg." <> show x.id <> ".pics") ] (map (picture p.images p.zoomed "Your picture") x.shots)
-        , HH.div [ cls [ "meta" ] ]
-            [ replyBtn ("ai.chat.msg." <> show x.id) "Reply to your message" (Mine x)
-            , time ("ai.chat.msg." <> show x.id) x.at x.full
-            , case x.origin of -- to-do #340: where he sent it from (iPad, iPhone, Web, Mac app, Mac terminal); none on an older row
-                Just o | o /= "" -> HH.span [ cls [ "origin" ], HP.title ("Sent from " <> o), testId ("ai.chat.msg." <> show x.id <> ".origin") ] [ HH.text o ]
-                _ -> HH.text ""
-            , HH.span [ cls [ "mono" ] ] [ HH.text ("#" <> show x.id) ]
-            , case x.tick of
-                Just t -> let k = tickLook t in HH.span [ cls [ "tick", k.cls ], HP.attr (HH.AttrName "aria-label") k.label, HP.title k.label, testId ("ai.chat.tick." <> show x.id) ] [ HH.text k.text ]
-                Nothing -> HH.text ""
-            , case x.reaction of
-                Just r -> HH.span [ cls [ "reaction" ] ] [ HH.text r ]
-                Nothing -> HH.text ""
-            , starBtn ("ai.chat.msg." <> show x.id) ("msg:" <> show x.id) x.starred
-            ]
-        ]
-    Theirs x ->
-      let
-        open = p.reactOpen == Just x.id
-        nid = "ai.chat.note." <> show x.id
-      in
-        HH.div
-          [ cls [ "bubble", "theirs", clsIf open "reacting", clsIf (x.reaction /= Nothing) "has-reaction", clsIf x.starred "starred" ]
-          , testId nid
-          , HP.id (domId ("note:" <> show x.id)) -- a to-do's note link jumps here (to-do #212)
-          , HP.attr (HH.AttrName "data-press") (show x.id) -- its long press: Utils.Dom.watchLongPress (to-do #1257: no touch listener here)
-          ]
-          [ quote nid x.replyTo
-          , Markdown.renderRefs p.refs x.text
-          , if null x.images then HH.text "" else HH.div [ cls [ "pics" ], testId ("ai.chat.images." <> show x.id) ] (map (picture p.images p.zoomed "Picture from Claude") x.images)
-          , HH.div [ cls [ "meta" ] ]
-              [ case x.reaction of
-                  Just r -> HH.button [ cls [ "reaction", "reaction-badge" ], HP.type_ HP.ButtonButton, HE.onClick \_ -> ReactMenu x.id, HP.title "Your reaction: change it or take it off", testId (nid <> ".reaction") ] [ HH.text r ]
-                  Nothing -> HH.text ""
-              , replyBtn nid "Reply to this note" (Theirs x)
-              , time nid x.at x.full
-              , HH.button
-                  [ cls [ "react-btn" ]
-                  , HP.type_ HP.ButtonButton
-                  , HE.onClick \_ -> ReactMenu x.id
-                  , HP.title "React"
-                  , HP.attr (HH.AttrName "aria-label") "React to this note"
-                  , HP.attr (HH.AttrName "aria-expanded") (if open then "true" else "false")
-                  , testId (nid <> ".react")
-                  ]
-                  [ HH.text "⋯" ]
-              , starBtn nid ("note:" <> show x.id) x.starred
-              ]
-          , if open then
-              HH.div [ cls [ "react-bar" ], HP.id ("react-bar-" <> show x.id), HP.attr (HH.AttrName "role") "toolbar", HP.attr (HH.AttrName "aria-label") "Reactions", testId (nid <> ".bar") ]
-                (mapWithIndex (\k e -> reactOpt nid x.id x.reaction k e) reactions)
-            else HH.text ""
-          ]
-  -- story #212: one tap stars the message, the same tap takes the star off (shown on hover with a mouse, always on a
-  -- touch screen, and always while it is starred)
-  starBtn tid key on =
-    HH.button
-      [ cls [ "star-btn", clsIf on "on" ]
-      , HP.type_ HP.ButtonButton
-      , HE.onClick \_ -> StarMsg key (not on)
-      , HP.title (if on then "Starred: tap to take the star off" else "Star: keep it in Starred")
-      , HP.attr (HH.AttrName "aria-label") (if on then "Remove star" else "Star this message")
-      , HP.attr (HH.AttrName "aria-pressed") (if on then "true" else "false")
-      , testId (tid <> ".star")
-      ]
-      [ starIcon on ]
-  -- a bubble's time: small and quiet, the full date and time on hover
-  time tid at full = HH.time [ cls [ "time" ], HP.title full, testId (tid <> ".time") ] [ HH.text at ]
   -- a picture in the tray: its preview, ✕, and "uploading…" or why it failed
   shot sh =
     HH.div [ cls [ "shot", clsIf (isJust sh.error) "failed" ], testId ("ai.chat.shot." <> show sh.n) ]
@@ -288,30 +215,6 @@ render p =
           Nothing, Nothing -> HH.span [ cls [ "shot-state" ] ] [ HH.text "uploading…" ]
           Nothing, Just _ -> HH.text ""
       ]
-  -- #2013: Reply under a bubble (shown on hover with a mouse, always on a touch screen), as Roundhouse's Reply
-  replyBtn tid label it = case replyOf it of
-    Just r -> HH.button [ cls [ "reply-btn" ], HP.type_ HP.ButtonButton, HE.onClick \_ -> ReplyTo r, HP.title "Reply", HP.attr (HH.AttrName "aria-label") label, testId (tid <> ".reply") ] [ HH.text "↩ Reply" ]
-    Nothing -> HH.text ""
-  -- the quote a bubble answers: who and its first words, as Roundhouse's quote strip
-  quote tid = case _ of
-    Just q | q.snippet /= "" || q.id > 0 ->
-      HH.div [ cls [ "quote" ], testId (tid <> ".quote") ]
-        [ HH.span [ cls [ "quote-who" ] ] [ HH.text (quoteWho q) ], HH.span [ cls [ "quote-text" ] ] [ HH.text (quoteText q.snippet) ] ]
-    _ -> HH.text ""
-  reactOpt nid id was k e =
-    let
-      on = was == Just e
-    in
-      HH.button
-        [ cls [ "react-opt", clsIf on "on" ]
-        , HP.type_ HP.ButtonButton
-        , HP.disabled (elem id p.reacting)
-        , HE.onClick \_ -> React id e
-        , HP.title (if on then "Take it off" else "React " <> e)
-        , HP.attr (HH.AttrName "aria-pressed") (if on then "true" else "false")
-        , testId (nid <> ".react." <> show k)
-        ]
-        [ HH.text e ]
   -- the plain words first, in normal text; then the raw command, small and monospace, cut to 3 lines (Show all opens it); then why
   holdBody h = cardView h.id (cardTextOf h)
   hold h
@@ -409,6 +312,148 @@ render p =
   typingBubble =
     HH.div [ cls [ "bubble", "theirs", "typing" ], testId "ai.chat.typing", HP.attr (HH.AttrName "role") "status", HP.attr (HH.AttrName "aria-label") "Claude is typing" ]
       [ HH.span [] [], HH.span [] [], HH.span [] [] ]
+-- | To-do #1338: one note (or time line) and what its drawing reads besides the note itself. `look` sums up that part:
+-- | its pictures' addresses and zoom, and its references' targets.
+type Cell = { it :: Item, refs :: RefCtx, images :: Map String String, zoomed :: Array String, open :: Boolean, busy :: Boolean, look :: String }
+
+sameCell :: Cell -> Cell -> Boolean
+sameCell a b = a.it == b.it && a.open == b.open && a.busy == b.busy && a.look == b.look
+
+-- | The log's notes, each keyed (a note that came first stays its own element) and drawn by Halogen.HTML.lazy from a cell
+-- | kept while it is equal (Utils.Memo.keep): the board's 1 s tick redrew every note, Markdown and all (about 85 ms with
+-- | 340 notes on a fast Mac), and a long press waited behind it.
+cells :: forall m. Props -> Array (Tuple String (H.ComponentHTML Action () m))
+cells p = mapWithIndex cell its
+  where
+  its = items p.tz p.now p.rows
+  cell i it =
+    let
+      k = keyOf i it
+    in
+      Tuple k (HH.lazy itemView (keep sameCell k (cellOf it)))
+  -- a time line takes its key from the note after it (there always is one)
+  keyOf i = case _ of
+    Separator s -> "sep:" <> s <> ":" <> maybe "" (keyOf (i + 1)) (index its (i + 1))
+    Mine x -> x.key
+    Theirs x -> x.key
+  cellOf it = case it of
+    Separator _ -> base it false false ""
+    Mine x -> base it false false (pics x.shots)
+    Theirs x -> base it (p.reactOpen == Just x.id) (elem x.id p.reacting) (pics x.images <> "|" <> refLook x.key x.text)
+  base it open busy look = { it, refs: p.refs, images: p.images, zoomed: p.zoomed, open, busy, look }
+  pics ims = joinWith "," (ims <#> \im -> im.id <> "=" <> fromMaybe "-" (M.lookup im.id p.images) <> (if elem im.id p.zoomed then "+" else ""))
+  refLook key text = joinWith "," (map (show <<< target p.refs) (keepOn ("refs:" <> key) text \_ -> refsIn text))
+
+-- | The references in a note's words (outside web addresses), each as written.
+refsIn :: String -> Array R.Piece
+refsIn s = Links.cut s >>= \l -> if isJust l.href then [] else filter R.isRef (R.pieces l.text)
+
+itemView :: forall m. Cell -> H.ComponentHTML Action () m
+itemView c = case c.it of
+    Separator s -> HH.div [ cls [ "sep" ] ] [ HH.text s ]
+    Mine x ->
+      HH.div [ cls [ "bubble", "mine", clsIf x.starred "starred" ], testId ("ai.chat.msg." <> show x.id), HP.id (domId ("msg:" <> show x.id)) ]
+        [ quote ("ai.chat.msg." <> show x.id) x.replyTo
+        , if x.text == "" then HH.text ""
+          else HH.div [ cls [ "text" ] ]
+            ( segments x.text >>= \sg -> case sg of
+                Words w -> map piece (pieces w)
+                Data d -> [ Markdown.dataBlock d ]
+            )
+        , if null x.shots then HH.text "" else HH.div [ cls [ "pics" ], testId ("ai.chat.msg." <> show x.id <> ".pics") ] (map (picture c.images c.zoomed "Your picture") x.shots)
+        , HH.div [ cls [ "meta" ] ]
+            [ replyBtn ("ai.chat.msg." <> show x.id) "Reply to your message" (Mine x)
+            , time ("ai.chat.msg." <> show x.id) x.at x.full
+            , case x.origin of -- to-do #340: where he sent it from (iPad, iPhone, Web, Mac app, Mac terminal); none on an older row
+                Just o | o /= "" -> HH.span [ cls [ "origin" ], HP.title ("Sent from " <> o), testId ("ai.chat.msg." <> show x.id <> ".origin") ] [ HH.text o ]
+                _ -> HH.text ""
+            , HH.span [ cls [ "mono" ] ] [ HH.text ("#" <> show x.id) ]
+            , case x.tick of
+                Just t -> let k = tickLook t in HH.span [ cls [ "tick", k.cls ], HP.attr (HH.AttrName "aria-label") k.label, HP.title k.label, testId ("ai.chat.tick." <> show x.id) ] [ HH.text k.text ]
+                Nothing -> HH.text ""
+            , case x.reaction of
+                Just r -> HH.span [ cls [ "reaction" ] ] [ HH.text r ]
+                Nothing -> HH.text ""
+            , starBtn ("ai.chat.msg." <> show x.id) ("msg:" <> show x.id) x.starred
+            ]
+        ]
+    Theirs x ->
+      let
+        open = c.open
+        nid = "ai.chat.note." <> show x.id
+      in
+        HH.div
+          [ cls [ "bubble", "theirs", clsIf open "reacting", clsIf (x.reaction /= Nothing) "has-reaction", clsIf x.starred "starred" ]
+          , testId nid
+          , HP.id (domId ("note:" <> show x.id)) -- a to-do's note link jumps here (to-do #212)
+          , HP.attr (HH.AttrName "data-press") (show x.id) -- its long press: Utils.Dom.watchLongPress (to-do #1257: no touch listener here)
+          ]
+          [ quote nid x.replyTo
+          , Markdown.renderRefs c.refs x.text
+          , if null x.images then HH.text "" else HH.div [ cls [ "pics" ], testId ("ai.chat.images." <> show x.id) ] (map (picture c.images c.zoomed "Picture from Claude") x.images)
+          , HH.div [ cls [ "meta" ] ]
+              [ case x.reaction of
+                  Just r -> HH.button [ cls [ "reaction", "reaction-badge" ], HP.type_ HP.ButtonButton, HE.onClick \_ -> ReactMenu x.id, HP.title "Your reaction: change it or take it off", testId (nid <> ".reaction") ] [ HH.text r ]
+                  Nothing -> HH.text ""
+              , replyBtn nid "Reply to this note" (Theirs x)
+              , time nid x.at x.full
+              , HH.button
+                  [ cls [ "react-btn" ]
+                  , HP.type_ HP.ButtonButton
+                  , HE.onClick \_ -> ReactMenu x.id
+                  , HP.title "React"
+                  , HP.attr (HH.AttrName "aria-label") "React to this note"
+                  , HP.attr (HH.AttrName "aria-expanded") (if open then "true" else "false")
+                  , testId (nid <> ".react")
+                  ]
+                  [ HH.text "⋯" ]
+              , starBtn nid ("note:" <> show x.id) x.starred
+              ]
+          , if open then
+              HH.div [ cls [ "react-bar" ], HP.id ("react-bar-" <> show x.id), HP.attr (HH.AttrName "role") "toolbar", HP.attr (HH.AttrName "aria-label") "Reactions", testId (nid <> ".bar") ]
+                (mapWithIndex (\k e -> reactOpt nid x.id x.reaction k e) reactions)
+            else HH.text ""
+          ]
+  where
+  -- story #212: one tap stars the message, the same tap takes the star off (shown on hover with a mouse, always on a
+  -- touch screen, and always while it is starred)
+  starBtn tid key on =
+    HH.button
+      [ cls [ "star-btn", clsIf on "on" ]
+      , HP.type_ HP.ButtonButton
+      , HE.onClick \_ -> StarMsg key (not on)
+      , HP.title (if on then "Starred: tap to take the star off" else "Star: keep it in Starred")
+      , HP.attr (HH.AttrName "aria-label") (if on then "Remove star" else "Star this message")
+      , HP.attr (HH.AttrName "aria-pressed") (if on then "true" else "false")
+      , testId (tid <> ".star")
+      ]
+      [ starIcon on ]
+  -- a bubble's time: small and quiet, the full date and time on hover
+  time tid at full = HH.time [ cls [ "time" ], HP.title full, testId (tid <> ".time") ] [ HH.text at ]
+  -- #2013: Reply under a bubble (shown on hover with a mouse, always on a touch screen), as Roundhouse's Reply
+  replyBtn tid label it = case replyOf it of
+    Just r -> HH.button [ cls [ "reply-btn" ], HP.type_ HP.ButtonButton, HE.onClick \_ -> ReplyTo r, HP.title "Reply", HP.attr (HH.AttrName "aria-label") label, testId (tid <> ".reply") ] [ HH.text "↩ Reply" ]
+    Nothing -> HH.text ""
+  -- the quote a bubble answers: who and its first words, as Roundhouse's quote strip
+  quote tid = case _ of
+    Just q | q.snippet /= "" || q.id > 0 ->
+      HH.div [ cls [ "quote" ], testId (tid <> ".quote") ]
+        [ HH.span [ cls [ "quote-who" ] ] [ HH.text (quoteWho q) ], HH.span [ cls [ "quote-text" ] ] [ HH.text (quoteText q.snippet) ] ]
+    _ -> HH.text ""
+  reactOpt nid id was k e =
+    let
+      on = was == Just e
+    in
+      HH.button
+        [ cls [ "react-opt", clsIf on "on" ]
+        , HP.type_ HP.ButtonButton
+        , HP.disabled c.busy
+        , HE.onClick \_ -> React id e
+        , HP.title (if on then "Take it off" else "React " <> e)
+        , HP.attr (HH.AttrName "aria-pressed") (if on then "true" else "false")
+        , testId (nid <> ".react." <> show k)
+        ]
+        [ HH.text e ]
   piece = case _ of
     Text t -> HH.text t
     Link u -> HH.a [ HP.href (Links.href u), HP.target "_blank", HP.rel "noopener noreferrer" ] [ HH.text u ]

@@ -24,6 +24,8 @@ module Utils.Dom
   , chatAtEnd
   , revealOther
   , keepAtEnd
+  , watchChatEnd
+  , chatMovedUp
   ) where
 
 import Prelude
@@ -58,6 +60,11 @@ foreign import watchLongPress :: (Int -> Effect Unit) -> Effect Unit
 -- | To-do #1290: after a scroll of the chat log, is it at its end (the board's answer before it given)? A pull up of
 -- | more than 2 px leaves the end; within 40 px counts again only on the way down.
 foreign import chatAtEnd :: Boolean -> Element -> Effect Boolean
+-- | To-do #1338: a chat log marked data-follow="1" goes back to its end when its notes or its box change size (text
+-- | size, a card, the window), and its height is kept as --log-h. Once per element; called every tick for new ones.
+foreign import watchChatEnd :: Effect Unit
+-- | To-do #1338: did the last scroll chatAtEnd saw move the log up?
+foreign import chatMovedUp :: Element -> Effect Boolean
 -- | To-do #1290: a card's "Other…" field (its id) focused, it and the card's Send in view.
 foreign import revealOther :: String -> Effect Unit
 

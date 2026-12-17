@@ -125,3 +125,43 @@ test("to-do #1290: the chat with a card up, the pill, a small pull, the reaction
   assert.match(js, /addEventListener\("click", e => \{ if \(longPress\.eat\)/, "the lift after a long press is no tap");
   assert.match(read("board/src/Component/Board.purs"), /isNothing st\.reactOpen\) followEnd/, "an open reactions bar holds the log still");
 });
+
+test("to-do #1338: the chat's 1 s redraw skips unchanged notes; at Huge the newest note shows over a card; a size change keeps the end; a long press is not restarted by a busy page", async () => {
+  // The real-page proof: node board/tools/shots.mjs <port> --scroll <out dir> (sections 8-10: the redraw at 340 and 520
+  // notes, the long press with 520, Huge with the card up).
+  const panel = read("board/src/Component/ChatPanel.purs");
+  assert.match(panel, /HK\.div \[ cls \[ "chatlog-notes" \] \]/, "the notes are keyed");
+  assert.match(panel, /HH\.lazy itemView \(keep sameCell k \(cellOf it\)\)/, "each note is drawn lazily from a cell kept while equal");
+  assert.match(panel, /sameCell a b = a\.it == b\.it && a\.open == b\.open && a\.busy == b\.busy && a\.look == b\.look/, "a cell is equal only with its note, bar, pictures and references the same");
+  assert.match(panel, /"data-follow"/, "the log says whether it follows its end");
+  // Utils.Memo.keep: the object kept under a key comes back while the new one is equal, a changed one replaces it
+  const {keep, keepOn} = await import(path.join(ROOT, "board/src/Utils/Memo.js"));
+  const same = a => b => a.n === b.n;
+  const a = {n: 1}, b = {n: 1}, c = {n: 2};
+  assert.equal(keep(same)("t:x")(a), a);
+  assert.equal(keep(same)("t:x")(b), a, "an equal value gives back the kept one (Halogen.HTML.lazy then skips the note)");
+  assert.equal(keep(same)("t:x")(c), c, "a changed value is kept from now on");
+  assert.equal(keep(same)("t:x")({n: 2}), c);
+  let made = 0;
+  assert.equal(keepOn("t:r")("words")(() => ++made), 1);
+  assert.equal(keepOn("t:r")("words")(() => ++made), 1, "worked out once while its words stay the same");
+  assert.equal(keepOn("t:r")("other")(() => ++made), 2);
+  const js = read("board/src/Utils/Dom.js");
+  assert.match(js, /export const watchChatEnd/, "a size change at the end keeps the log at its end");
+  assert.match(js, /if \(el\.dataset\.follow === "1" && !userScrolling\(\)\) el\.scrollTop = el\.scrollHeight/, "only while it follows the end and nobody scrolls");
+  assert.match(js, /if \(late <= 80\) count \+= 1;/, "a late tick does not start the press's count again");
+  assert.doesNotMatch(js, /count = late > 80 \? 0/, "the old restart is gone");
+  assert.match(read("board/src/Component/Board.purs"), /liftEffect watchChatEnd/, "new logs are watched on the tick");
+  assert.ok(has(topRules(), ".chat .cards", /max-height: var\(--cards-max, none\); overflow-y: auto; overflow-anchor: none/), "the cards are cut only when watchChatEnd says so, and scroll inside");
+  assert.ok(has(topRules(), '.chat .cards[data-more="1"]::after', /content: "More below ↓"; position: sticky; bottom: 0; margin-top: -26px/), "a cut card says there is more, over its edge");
+  assert.ok(!has(topRules(), '.chat .cards[data-more="1"]::after', /pointer-events: none/), "a tap on it is the cards' own, not the option under it");
+  assert.match(js, /const KEEP = 72, SMALL = 40, TINY = 200;/, "the newest note keeps 72 px; no cut of 40 px or less, none in a log under 200 px");
+  assert.match(js, /attributeFilter: \["data-follow"\]/, "following again goes back to the end at once");
+  assert.doesNotMatch(js, /style\.maxHeight = "none"/, "measuring the cards never unsets their cut (a cut card stopped scrolling)");
+  assert.match(js, /c\.scrollTop \+ c\.clientHeight < c\.scrollHeight - 40 \? "1" : "0"/, "no More below for the last 40 px (it covered Send)");
+  assert.match(js, /const cs = f\.closest\("\.cards"\); if \(cs\) cs\.scrollTop = cs\.scrollHeight;/, "Other… takes cut cards to their end");
+  assert.match(js, /c\.scrollBy\(\{top: Math\.round\(c\.clientHeight \* 0\.7\)/, "a tap on More below scrolls the cards");
+  const board = read("board/src/Component/Board.purs");
+  assert.match(board, /when \(isNothing s\.reactOpen && s\.barFromEnd\) do/, "a bar opened at the end, once closed, goes back to the end");
+  assert.match(board, /when \(up && st0\.barFromEnd\) \(H\.modify_ _ \{ barFromEnd = false \}\)/, "unless he scrolled up meanwhile");
+});

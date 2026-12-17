@@ -265,6 +265,21 @@ final class BoardBridgeHandler: NSObject, WKScriptMessageHandlerWithReply {
     }
 }
 
+/// The `nrPrefs` handler (to-do #1273): a change to the board's device-wide preferences, from the main frame of a page the
+/// app loaded (`accepts`), into the app's one copy (BridgeChat BoardDevicePrefs); `changed` then hands the new copy to
+/// the page's next load. No reply.
+final class BoardPrefsHandler: NSObject, WKScriptMessageHandler {
+    let accepts: @MainActor (WKFrameInfo) -> Bool
+    let changed: @MainActor () -> Void
+    init(accepts: @escaping @MainActor (WKFrameInfo) -> Bool, changed: @escaping @MainActor () -> Void) { self.accepts = accepts; self.changed = changed }
+
+    @MainActor
+    func userContentController(_ userContentController: WKUserContentController, didReceive message: WKScriptMessage) {
+        guard accepts(message.frameInfo) else { return BoardShell.log.error("nrPrefs message refused: not the board's main frame") }
+        if BoardDevicePrefs.handle(message.body) { changed() }
+    }
+}
+
 /// Serves the bundled board at `nr-board://app/board/…` (BoardShell.answer).
 final class BoardSchemeHandler: NSObject, WKURLSchemeHandler {
     let folder: URL?
@@ -302,23 +317,26 @@ final class BoardShellPage: NSObject, WKNavigationDelegate, WKUIDelegate {
     /// Where the page starts: the board, or (BoardSettings.start) the board showing its Settings.
     @ObservationIgnored let start: URL
     @ObservationIgnored private var roadWatch: UUID?
+    @ObservationIgnored private let dictation: Bool
 
     init(relay: BoardRelay = BoardRelay(config: BoardShell.relayConfig, viaRelay: RelayBoard.viaRelay), folder: URL? = BoardShell.folder, dictation: Bool = true,
          start: URL = BoardShell.start) {
         self.start = start
+        self.dictation = dictation
         let config = WKWebViewConfiguration()
         config.setURLSchemeHandler(BoardSchemeHandler(folder: folder), forURLScheme: BoardShell.scheme)
         config.websiteDataStore = .default()   // the board's own prefs (lanes, tabs, draft) live in its localStorage
         let ucc = config.userContentController
-        ucc.addUserScript(WKUserScript(source: BoardShell.startScript, injectionTime: .atDocumentStart, forMainFrameOnly: true))
-        ucc.addUserScript(WKUserScript(source: BoardNative.featuresScript(dictation: dictation), injectionTime: .atDocumentStart, forMainFrameOnly: true))
         ucc.addScriptMessageHandler(BoardBridgeHandler(relay: relay), contentWorld: .page, name: "nrBridge")
         // the user content controller holds its handlers strongly: the handler reaches this page through a weak box
         let box = WeakPage()
         ucc.add(BoardNativeHandler { m in box.page?.onNative(m) }, contentWorld: .page, name: "nrNative")
+        ucc.add(BoardPrefsHandler(accepts: { f in BoardShell.accepts(mainFrame: f.isMainFrame, scheme: f.securityOrigin.protocol, host: f.securityOrigin.host, port: f.securityOrigin.port) },
+                                  changed: { box.page?.startScripts() }), contentWorld: .page, name: BoardDevicePrefs.handler)
         webView = WKWebView(frame: .zero, configuration: config)
         super.init()
         box.page = self
+        startScripts()
         // msg #750: the header's connection label follows the road in use (BridgeRoad: the address or the relay)
         roadWatch = NativeRelay.shared.road.watch { _ in Task { @MainActor in box.page?.sendSettings(BoardSettings.road()) } }
         webView.navigationDelegate = self
@@ -337,8 +355,19 @@ final class BoardShellPage: NSObject, WKNavigationDelegate, WKUIDelegate {
     deinit { if let w = roadWatch { NativeRelay.shared.road.unwatch(w) } }
 
     /// `settings`: the page comes back on its Settings (to-do #544: after Edit saved a new address, he sees where he was).
+    /// The scripts each load runs at document start; the device's board preferences and the live profile (to-do #1273)
+    /// change between loads, so they are put in again before each load and after each change.
+    func startScripts() {
+        let ucc = webView.configuration.userContentController
+        ucc.removeAllUserScripts()
+        ucc.addUserScript(WKUserScript(source: BoardShell.startScript, injectionTime: .atDocumentStart, forMainFrameOnly: true))
+        ucc.addUserScript(WKUserScript(source: BoardNative.featuresScript(dictation: dictation), injectionTime: .atDocumentStart, forMainFrameOnly: true))
+        ucc.addUserScript(WKUserScript(source: BoardDevicePrefs.script(profile: "app:" + AppProfiles.shared.activeID.uuidString), injectionTime: .atDocumentStart, forMainFrameOnly: true))
+    }
+
     func load(settings: Bool = false) {
         onUnload()
+        startScripts()
         loaded = false
         ShellRouter.shared.run = nil
         let url = settings ? BoardShell.inSettings(start) : start

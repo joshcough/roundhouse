@@ -1,0 +1,1 @@
+- Board preferences such as text size, layout and the dock are set once and hold on every bridge profile, also on a Mac's own bridge pages. A bridge's own (its to-do list repo, plan repo, Jira list, draft) stay with that bridge. Dictation's choice is set once for every bridge too; a bridge without the Dictation add-on only hides the Mac's option.

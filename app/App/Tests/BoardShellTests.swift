@@ -182,6 +182,32 @@ final class BoardShellTests: XCTestCase {
         XCTAssertEqual(shell, "undefined,true,true")
     }
 
+    /// To-do #1273: every load hands the page the device's board preferences and the live profile (the board keeps that
+    /// profile's own preferences apart); a change the page sends comes back into the one copy, a bridge's own never does,
+    /// and the next load has it.
+    func testTheDevicesBoardPrefsReachEachLoadAndAChangeComesBack() async throws {
+        let d = UserDefaults.standard, before = d.object(forKey: BoardDevicePrefs.key)
+        defer { if let before { d.set(before, forKey: BoardDevicePrefs.key) } else { d.removeObject(forKey: BoardDevicePrefs.key) } }
+        d.set(["textSize": "huge"], forKey: BoardDevicePrefs.key)
+        let page = BoardShellPage(relay: BoardRelay(config: { BridgeConfig(baseURL: URL(string: "http://127.0.0.1:9")!, sessionKey: "t") }))
+        let host = UIWindow(frame: CGRect(x: 0, y: 0, width: 800, height: 600))
+        page.webView.frame = host.bounds
+        host.addSubview(page.webView)
+        page.load()
+        try await waitLoaded(page)
+        let first = try await page.webView.evaluateJavaScript("JSON.stringify(window.nrPrefs)") as? String ?? ""
+        XCTAssertTrue(first.contains("\"textSize\":\"huge\""), first)
+        XCTAssertTrue(first.contains("\"profile\":\"app:\(AppProfiles.shared.activeID.uuidString)\""), first)
+        _ = try await page.webView.evaluateJavaScript("webkit.messageHandlers.nrPrefs.postMessage({key: 'todoRepo', value: 'r'}); webkit.messageHandlers.nrPrefs.postMessage({key: 'lanes', value: 'L'}); 0")
+        for _ in 0..<40 where BoardDevicePrefs.values()?["lanes"] == nil { try await Task.sleep(nanoseconds: 50_000_000) }
+        XCTAssertEqual(BoardDevicePrefs.values()?["lanes"], "L")
+        XCTAssertNil(BoardDevicePrefs.values()?["todoRepo"], "a bridge's own is never the device's")
+        page.load()
+        try await waitLoaded(page)
+        let second = try await page.webView.evaluateJavaScript("JSON.stringify(window.nrPrefs.device)") as? String ?? ""
+        XCTAssertTrue(second.contains("\"lanes\":\"L\""), second)
+    }
+
     /// The page's message reaches the bridge through the relay, with the app's headers and x-nr-board: app; a decision does not.
     func testARoundTripThroughTheRelay() async throws {
         let stub = StubBridge(); try stub.start(); defer { stub.stop() }

@@ -142,10 +142,13 @@ final class BoardNativeTests: XCTestCase {
         d.start(draft: "Hi.")
         XCTAssertTrue(d.listening)
         XCTAssertEqual(events.first?.listening, true)
-        await wait("Apple's words, fixed up, onto the base") { self.apply(events, to: "Hi.").contains("Kubernetes on the") }
+        await wait("Apple's words, fixed up, onto the base", { self.apply(events, to: "Hi.").contains("Kubernetes on the") }, seconds: 30)
         d.stop()
         XCTAssertFalse(d.listening)
-        await wait("the Mac's text replaced the dictated part") { self.apply(events, to: "Hi.") == "Hi. Open Kubernetes on the iPad." }
+        // The event, not the clock: the clip reached the Mac, the Mac's text landed, and the refining state was cleared.
+        await wait("the clip went to the Mac", { self.stub.requests(method: "POST", pathPrefix: "/v1/transcribe").count == 1 }, seconds: 30)
+        await wait("the Mac's text replaced the dictated part", { self.apply(events, to: "Hi.") == "Hi. Open Kubernetes on the iPad." }, seconds: 30)
+        await wait("refining cleared", { events.last?.refining == false }, seconds: 30)
         XCTAssertTrue(events.contains { $0.refining }, "refining shown while the Mac works")
         XCTAssertFalse(events.last?.refining ?? true)
         XCTAssertEqual(stub.requests(method: "POST", pathPrefix: "/v1/transcribe").count, 1, "the clip went to the Mac")

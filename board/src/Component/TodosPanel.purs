@@ -130,8 +130,9 @@ render p =
   row blocked t =
     let
       id = "todo:" <> show t.id
+      opened = elem t.id p.open
     in
-      HH.div [ cls [ "row", "todo", clsIf blocked "blocked", clsIf t.done "done", clsIf catchUp "catchup", clsIf (p.cursor == Just id) "cur", clsIf (p.flash == Just id) "flash" ], HP.id (domId id), testId ("ai.todos.row." <> show t.id) ]
+      HH.div [ cls [ "row", "todo", clsIf opened "open", clsIf blocked "blocked", clsIf t.done "done", clsIf catchUp "catchup", clsIf (p.cursor == Just id) "cur", clsIf (p.flash == Just id) "flash" ], HP.id (domId id), testId ("ai.todos.row." <> show t.id) ]
         [ HH.div [ cls [ "row-head" ] ]
             [ HH.span [ cls [ "lead" ] ]
                 [ if catchUp then seenBox t
@@ -153,19 +154,18 @@ render p =
                     [ cls [ "title", "opener" ]
                     , HP.type_ HP.ButtonButton
                     , HE.onClick \_ -> ToggleTodo t.id
-                    , HP.attr (HH.AttrName "aria-expanded") (if elem t.id p.open then "true" else "false")
-                    , HP.title "Show what this is and where it came from (Enter)"
+                    , HP.attr (HH.AttrName "aria-expanded") (if opened then "true" else "false")
+                    , HP.title (if opened then "Close it (Enter)" else "Show what this is and where it came from (Enter)")
                     , testId ("ai.todos.open." <> show t.id)
                     ]
                     -- a no-break space joins the caret to the last word: it never wraps onto a line by itself
-                    [ HH.text t.title, HH.span [ cls [ "dim", "caret" ] ] [ HH.text (if elem t.id p.open then "\x00a0▾" else "\x00a0▸") ] ]
+                    [ HH.span [ cls [ "title-text" ] ] [ HH.text t.title ], HH.span [ cls [ "dim", "caret" ] ] [ HH.text (if opened then "\x00a0▾" else "\x00a0▸") ] ]
                 ]
             -- the badges, kind, status, priority and number: beside a short title, under a long one (one line with the badges)
             , HH.span [ cls [ "row-meta" ] ]
-                ( mapWithIndex (chip t) (chipsOf t) <> refChips p.refs t.title <> workChipHtml t <> endedChipHtml t <> picsChip t <> stepsChip t <> storyChip ("ai.todos.story." <> show t.id) (M.lookup ("todo:" <> show t.id) p.stories) <>
-                    [ reviewLink t
-                    , srcTag t
-                    , case t.yourStep of
+                -- to-do #1272: a closed row keeps its meta on one line; what does not fit is hidden from the end (never the
+                -- number) and counted in "+N" (Utils/RowFit.js), so whose move it is and the status come first
+                ( [ case t.yourStep of
                         Just y | not t.done -> HH.span [ cls [ "q-status", "your-step-tag" ], HP.title "The next move is yours: Claude waits for it", testId ("ai.todos.yourstep.tag." <> show t.id) ] [ HH.text ("Your step " <> show y.n <> " of " <> show y.of) ]
                         _ -> HH.text ""
                     , case t.idle of
@@ -184,12 +184,21 @@ render p =
                         Just w | catchUp -> HH.span [ cls [ "q-status", "q-claude" ], HP.title "Why this is in Catch up", testId ("ai.todos.why." <> show t.id) ] [ HH.text w ]
                         _ -> HH.text ""
                     , if t.done || catchUp then HH.text "" else RowActions.priorityChip (elem t.id p.ticking) t
-                    , HH.span [ cls [ "mono", "dim", "id" ] ] [ HH.text ("#" <> show t.id) ]
                     ]
+                    <> endedChipHtml t <> workChipHtml t <> mapWithIndex (chip t) (chipsOf t) <> refChips p.refs t.title <> picsChip t <> stepsChip t <> storyChip ("ai.todos.story." <> show t.id) (M.lookup ("todo:" <> show t.id) p.stories)
+                    <>
+                      [ reviewLink t
+                      , srcTag t
+                      , if opened then HH.text "" else HH.button [ cls [ "meta-more" ], HP.type_ HP.ButtonButton, HE.onClick \_ -> ToggleTodo t.id, HP.title "Show the rest: opens the row", testId ("ai.todos.more." <> show t.id) ] []
+                      , HH.span [ cls [ "mono", "dim", "id" ] ] [ HH.text ("#" <> show t.id) ]
+                      ]
                 )
             , RowActions.render "todos" (show t.id) (todoBar t)
             ]
-        , if optionsClickable p.oneTap t then
+        -- to-do #1272: a closed row is its head only (title at most 2 lines, meta 1); answers, steps, waits, times and
+        -- the detail show when it is opened
+        , if not opened then HH.text ""
+          else if optionsClickable p.oneTap t then
             let
               sel = case p.pick of
                 Just pk | pk.id == t.id -> Just pk.option
@@ -225,31 +234,33 @@ render p =
               (map (\o -> HH.span [ cls [ "chip", "q-option" ] ] ([ HH.text (optionLabel o) ] <> recBadge t o)) t.options) -- "Answer in Chat" is in the row's bar
           else HH.text ""
         , case followUpLine t of
-            Just l ->
+            Just l | opened ->
               HH.div [ cls [ "q-followup", clsIf l.done "done" ], testId ("ai.todos.followup." <> show t.id) ]
                 [ HH.span [ cls [ "dim" ] ] [ HH.text (l.lead <> " ") ]
                 , HH.button [ cls [ "linkish", "q-followup-link" ], HP.type_ HP.ButtonButton, HE.onClick \_ -> Jump ("todo:" <> show l.target), HP.title ("Show #" <> show l.target), testId ("ai.todos.followup.link." <> show t.id) ] [ HH.text l.link ]
                 , if l.hint == "" then HH.text "" else HH.span [ cls [ "dim", "q-followup-hint" ], testId ("ai.todos.followup.hint." <> show t.id) ] [ HH.text l.hint ]
                 ]
-            Nothing -> HH.text ""
+            _ -> HH.text ""
         , case t.yourStep of
+            _ | not opened -> HH.text ""
             Just y | not t.done -> yourStep t y
             _ | not t.done && not (null t.stale) -> staleList t
             _ -> HH.text ""
         , case questionTimes p.tz p.now t of
-            Just q -> HH.div [ cls [ "q-times", "dim" ], HP.title q.tip, testId ("ai.todos.qtimes." <> show t.id) ] [ HH.text q.text ]
-            Nothing -> HH.text ""
+            Just q | opened -> HH.div [ cls [ "q-times", "dim" ], HP.title q.tip, testId ("ai.todos.qtimes." <> show t.id) ] [ HH.text q.text ]
+            _ -> HH.text ""
         , case t.doneAt of
-            Just at | catchUp -> HH.div [ cls [ "q-times", "dim" ], testId ("ai.todos.doneat." <> show t.id) ] [ HH.text ("done " <> ago (p.now - at)) ]
+            Just at | catchUp && opened -> HH.div [ cls [ "q-times", "dim" ], testId ("ai.todos.doneat." <> show t.id) ] [ HH.text ("done " <> ago (p.now - at)) ]
             _ -> HH.text ""
         , case t.readyAt of
-            Just at | p.now - at < 3600000.0 -> HH.div [ cls [ "ready-since" ], testId ("ai.todos.ready." <> show t.id) ] [ HH.text ("ready since " <> atText p.tz p.now at) ]
+            Just at | opened && p.now - at < 3600000.0 -> HH.div [ cls [ "ready-since" ], testId ("ai.todos.ready." <> show t.id) ] [ HH.text ("ready since " <> atText p.tz p.now at) ]
             _ -> HH.text ""
-        , if not t.done && not (null t.closesOn) then HH.div [ cls [ "closes-on", "dim" ], testId ("ai.todos.closes." <> show t.id) ] [ HH.text ("closes when " <> joinWith " or " t.closesOn) ]
+        , if not opened then HH.text ""
+          else if not t.done && not (null t.closesOn) then HH.div [ cls [ "closes-on", "dim" ], testId ("ai.todos.closes." <> show t.id) ] [ HH.text ("closes when " <> joinWith " or " t.closesOn) ]
           else case t.doneNote of
             Just n | t.done -> HH.div [ cls [ "closes-on", "dim" ], testId ("ai.todos.closes." <> show t.id) ] (refsHtml p.refs n)
             _ -> HH.text ""
-        , if elem t.id p.open then detail t else HH.text ""
+        , if opened then detail t else HH.text ""
         ]
   -- lanes: his step on the closed row. The step is the headline; one tap on a choice (or a value and Send) ticks it and
   -- the row goes back to Claude; "Then Claude:" says what happens next; "Not yours?" sends it back with a reason.

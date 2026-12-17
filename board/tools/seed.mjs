@@ -109,6 +109,21 @@ export function seedReviews(port) {
     run("--todo-sync-file", file);
   } finally { rmSync(dir, {recursive: true, force: true}); }
 }
+// To-do #1272 ("Some of these to-dos are nasty"): rows in the live shape that made a closed row tall: a 190-character
+// title, many waits, a story, closes-on, a long why and steps, a worker. Separate from seed() (its rows are counted).
+// Run it after seed() (its waits name seed()'s rows and agent w1). Returns the new rows' numbers.
+export function seedLongTodos(port) {
+  if (+port === 8787) throw new Error("seed.mjs never writes to the live bridge (8787)");
+  const run = (...a) => { const r = spawnSync(process.execPath, [SERVER, ...a, "--port", String(port)], {encoding: "utf8", cwd: tmpdir()}); if (r.status !== 0) throw new Error(a.join(" ") + ": " + r.stderr + r.stdout); return r.stdout; };
+  const idOf = out => +((out.match(/#(\d+)/) || [])[1] || 0);
+  const long = "Left from Changelog fragments for night-roll: Defaults I picked: - A fragment counts only when it is added or modified (--diff-filter=d), so the release fold's deletions don't count. - A";
+  const ids = [];
+  ids.push(idOf(run("--todo-add", long, "--kind", "for-claude", "--waits-on", "1,2,3,4,agent:w1", "--priority", "high", "--story", "acme/app#12", "--why", "The release fold deletes fragments, and the guard counted those deletions as new fragments, so every release PR failed the check for no reason at all.", "--step", "Count only added or modified fragments (--diff-filter=d)", "--step", "Prove it on the last release PR", "--done-when", "a release PR passes the guard with no fragment of its own.")));
+  ids.push(idOf(run("--todo-add", "Left from Audit settings: device vs profile: --agent-step --self 1268 was refused, because the number there is the step, not the row. Steps 1 and 2 were then ticked with --self 1 and --self 2", "--kind", "for-claude", "--from-agent", "w1", "--repo", "shop-api", "--branch", "rate-limit", "--worktree", "/Users/me/work/wt/shop-api-rate-limit-with-a-very-long-folder-name", "--closes-on", "change:shop-api!41:merged", "--detail", "Why: " + "the step number and the row number look alike in the CLI, and a worker used the wrong one. ".repeat(6))));
+  ids.push(idOf(run("--todo-add", "Supercalifragilisticexpialidocious_a_title_with_one_very_long_unbroken_word_that_never_wraps_anywhere_at_all_in_any_lane_width_even_a_wide_one", "--kind", "for-you", "--waits-on", "2,3", "--detail", "One long unbroken word: the clamp must still stop at 2 lines.")));
+  ids.push(idOf(run("--todo-add", "Short title, many waits", "--kind", "for-claude", "--waits-on", "1,2,3,4,5,6,7", "--detail", "Seven waits: the chips overflow into +N.")));
+  return ids;
+}
 // The made-up stories (acme/...): every state the Plan lane draws.
 export function seedStories() {
   const url = ref => "https://github.com/" + ref.replace("#", "/issues/");

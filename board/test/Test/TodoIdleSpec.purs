@@ -33,8 +33,12 @@ still :: String
 still = """{"id": 12, "title": "Still want these? 2 rows have sat with Claude over a week", "kind": "for-you", "created": 1, "done": false, "tab": "forYou", "turn": "you", "detail": "d", "stale": [{"id": 450, "title": "Install the note model", "text": "Idle 9 d · no worker, no wait"}, {"id": 645, "title": "Refresh the README"}]}"""
 
 facts :: Tab -> Array Todo -> Maybe Int -> Array String
-facts tab todos n = htmlFacts $ TodosPanel.render
-  { refs: noRefs, todos, tab, folded: false, filter: "", now: 0.0, cursor: Nothing, flash: Nothing, loaded: true, ticking: [], stepDrafts: M.empty, open: []
+facts tab todos n = factsOpen tab todos n []
+
+-- | to-do #1272: a row's lists show when it is opened
+factsOpen :: Tab -> Array Todo -> Maybe Int -> Array Int -> Array String
+factsOpen tab todos n open = htmlFacts $ TodosPanel.render
+  { refs: noRefs, todos, tab, folded: false, filter: "", now: 0.0, cursor: Nothing, flash: Nothing, loaded: true, ticking: [], stepDrafts: M.empty, open
   , changes: [], changesLoaded: false, tz: 0.0, src: noFilter, oneTap: [], pick: Nothing, picking: [], pickError: Nothing, counts: n <#> \i -> { forYou: 1, forClaude: 2, open: 0, catchUp: 0, idle: i, reviews: 0, reviewsBy: FO.empty }, images: M.empty, zoomed: [], stories: M.empty }
 
 has :: Array String -> Array String -> Array { x :: String, has :: Boolean }
@@ -63,6 +67,7 @@ spec = describe "to-do idle: Claude's rows nobody is on" do
     elem "text=Claude's work 2" f `shouldEqual` true
   it "Still want these: each listed row with its words and Do it now, Not before and Drop" do
     let
-      f = facts ForYou (rows [ still ]) (Just 2)
+      f = factsOpen ForYou (rows [ still ]) (Just 2) [ 12 ]
       want = [ "testid=ai.todos.stale.12", "testid=ai.todos.stale.12.450", "testid=ai.todos.stale.12.645", "text=Install the note model", "text= · Idle 9 d · no worker, no wait", "testid=ai.todos.stale.now.450", "testid=ai.todos.stale.when.645", "testid=ai.todos.stale.drop.645", "text=Do it now", "text=Not before…", "text=Drop" ]
     has f want `shouldEqual` yes want
+    elem "testid=ai.todos.stale.12" (facts ForYou (rows [ still ]) (Just 2)) `shouldEqual` false -- to-do #1272: closed, the row is its head only

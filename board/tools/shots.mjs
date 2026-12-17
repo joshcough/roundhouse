@@ -8,6 +8,7 @@
 //   node board/tools/shots.mjs <port> --composer <out dir>  (the chat box beside the app's Speak in a narrow lane; exit 1 on a failure)
 //   node board/tools/shots.mjs <port> --focus <out dir>  (a phone 320-440 px with the message box focused: 16 px text, no sideways scroll with a long unbroken word in the box and in a note, Return a new line; exit 1 on a failure)
 //   node board/tools/shots.mjs <port> --touch <out dir>  (to-dos #980/#985: every lane at 390 px touch and 1194 px, Default and Huge: no control under 44 px under a finger, row buttons drawn small and on one line, no lane tab cut off, no lane title shortened, a note's Reply inside its lane with a mouse; exit 1 on a failure)
+//   node board/tools/shots.mjs <port> --todos <out dir>  (to-do #1272: To-do rows seeded by seed.mjs seedLongTodos at 390 touch, 1194 and a very wide lane, Default and Huge: a closed row at most 2 lines, its meta one line with "+N" counting what is hidden, a click opens and closes it (aria-expanded), the row as wide as its lane; exit 1 on a failure)
 //   node board/tools/shots.mjs <port> --rows <out dir>  (to-do #1003: Work rows at 390 touch and 1194, Default and Huge: no line of buttons alone, buttons in the right column, a running row at most 3 lines; exit 1 on a failure)
 //   node board/tools/shots.mjs <port> --tabs    (to-dos #1007/#1011: Hide this tab on Jira, Settings' Hidden tabs and Show, the last tab kept; Check now on Work check ends with its result; exit 1 on a failure)
 //   node board/tools/shots.mjs <port> --history <out dir> [marker]  (story #213: Chat at 390 touch and 1194, Default and Huge: Show older pages back to the first row with
@@ -728,6 +729,97 @@ async function rowsRun(port, out) {
   return failed;
 }
 
+// To-do #1272 ("Some of these to-dos are nasty. They can't be shrunk down to one line or even two lines"): every closed
+// To-do row on screen is at most 2 lines (the title at most 2, the meta 1 beside it, nothing under the head), "+N" is
+// the number of hidden chips, the row is as wide as its lane; a click on a long title opens the row (aria-expanded true,
+// the detail drawn, every chip shown) and a second click closes it again.
+export const TODO_CHECK = `JSON.stringify((() => {
+  const vis = e => { const r = e.getBoundingClientRect(); return r.width > 0 && r.height > 0 && getComputedStyle(e).display !== "none"; };
+  const out = {rows: 0, tall: [], under: [], meta: [], more: [], narrow: [], plus: 0};
+  for (const row of [...document.querySelectorAll(".row.todo:not(.open)")].filter(vis)) {
+    out.rows++;
+    const id = row.getAttribute("data-testid");
+    const t = row.querySelector(".title-text"), lh = parseFloat(getComputedStyle(t).lineHeight) || 20;
+    if (t.getBoundingClientRect().height > 2 * lh + 2) out.tall.push(id + " title " + Math.round(t.getBoundingClientRect().height) + " px, line " + lh);
+    const head = row.querySelector(".row-head"), meta = row.querySelector(".row-meta");
+    const kids = [...meta.children].filter(vis);
+    const tops = new Set(kids.map(k => Math.round(k.getBoundingClientRect().top + k.getBoundingClientRect().height / 2)));
+    if ([...tops].some(a => [...tops].some(b => Math.abs(a - b) > 4))) out.meta.push(id + " meta on " + tops.size + " lines");
+    const hr = head.getBoundingClientRect();
+    // the head is the taller of: 2 title lines, the meta line, the box (with its touch margins: 44 px to a finger)
+    const outer = e => { if (!e) return 0; const s = getComputedStyle(e); return e.getBoundingClientRect().height + parseFloat(s.marginTop) + parseFloat(s.marginBottom); };
+    const cap = Math.max(2 * lh, outer(meta), outer(row.querySelector(".lead > .tick, .lead > .src-link"))) + 4;
+    if (hr.height > cap) out.tall.push(id + " head " + Math.round(hr.height) + " px, at most " + Math.round(cap));
+    const below = [...row.children].filter(c => c !== head && vis(c) && getComputedStyle(c).position !== "absolute");
+    if (below.length) out.under.push(id + ": " + below.map(c => c.className).join(", "));
+    const more = meta.querySelector(".meta-more"), hidden = [...meta.children].filter(c => c !== more && c.style.display === "none").length;
+    const n = more && more.textContent ? +more.textContent.slice(1) : 0;
+    if (n !== hidden) out.more.push(id + " +" + n + " but " + hidden + " hidden");
+    if (n) out.plus++;
+    if (kids.some(k => k.getBoundingClientRect().right > meta.getBoundingClientRect().right + 1)) out.meta.push(id + " a chip cut off at the edge");
+    const lane = row.closest(".rows") || row.parentElement;
+    if (row.getBoundingClientRect().width < lane.getBoundingClientRect().width - 40) out.narrow.push(id + " " + Math.round(row.getBoundingClientRect().width) + " of " + Math.round(lane.getBoundingClientRect().width));
+  }
+  return out;
+})())`;
+async function todosRun(port, out) {
+  fs.mkdirSync(out, {recursive: true});
+  const b = await launch(); const url = `http://127.0.0.1:${port}/board/`;
+  let failed = 0;
+  const say = (ok, what, got) => { if (!ok) failed++; console.log(`${ok ? "ok    " : "FAILED"} ${what}${ok ? "" : ": " + JSON.stringify(got)}`); };
+  const todosOnly = {...STATES.default, hidden: ["chat", "agents", "mrs"]};
+  const open = async (w, touch, ts, lanes) => {
+    await b.send("Emulation.setDeviceMetricsOverride", {width: w, height: 1600, deviceScaleFactor: 1, mobile: w < 500});
+    await b.send("Emulation.setTouchEmulationEnabled", {enabled: touch, maxTouchPoints: touch ? 5 : 1});
+    await b.send("Page.navigate", {url}); await sleep(600);
+    await b.evalJs(`(() => { localStorage.clear(); localStorage.setItem("board.textSize", ${JSON.stringify(ts)}); ${lanes ? `localStorage.setItem("board.chat", "1"); localStorage.setItem("board.lanes", ${JSON.stringify(JSON.stringify(lanes))});` : ""} })()`);
+    await b.send("Page.reload", {ignoreCache: true}); await sleep(2500);
+    if (!lanes) { await b.evalJs(`(() => { const t = [...document.querySelectorAll(".tabs .tab")].find(x => /^To.?do/i.test(x.textContent.trim())); if (t) t.click(); })()`); await sleep(800); }
+  };
+  const tab = async slug => { await b.evalJs(`(() => { const t = document.querySelector("[data-testid='ai.todos.tab.${slug}']"); if (t) t.click(); })()`); await sleep(700); };
+  const shot = async name => {
+    const clip = JSON.parse(await b.evalJs(`JSON.stringify((() => { const p = document.querySelector("[data-testid='ai.todos.panel']"); const q = p.closest(".pane, .lane, section") || p; const r = q.getBoundingClientRect(); return {x: Math.max(0, r.left), y: Math.max(0, r.top), width: Math.min(r.width, innerWidth), height: Math.min(r.height, innerHeight - Math.max(0, r.top))}; })())`));
+    const f = path.join(out, name + ".png");
+    fs.writeFileSync(f, Buffer.from((await b.send("Page.captureScreenshot", {format: "png", clip: {...clip, scale: 1}})).data, "base64"));
+    console.log(`       picture ${f}`);
+  };
+  const check = async name => {
+    for (const slug of ["claude", "open", "later"]) {
+      await tab(slug);
+      const m = JSON.parse(await b.evalJs(TODO_CHECK));
+      say((m.rows > 0 || slug === "later") && !m.tall.length && !m.under.length && !m.meta.length && !m.more.length && !m.narrow.length, `${name} ${slug}: ${m.rows} closed rows at most 2 lines, meta one line, +N right (${m.plus} rows with +N), rows as wide as the lane`, m);
+      await shot(`todos-${name}-${slug}`);
+    }
+    // the longest title: a click opens it (aria-expanded, the detail, no +N), a second closes it
+    await tab("claude");
+    const oc = JSON.parse(await b.evalJs(`(async () => {
+      const wait = () => new Promise(r => setTimeout(r, 400));
+      const btn = () => [...document.querySelectorAll(".row.todo .title.opener")].sort((a, b) => b.textContent.length - a.textContent.length)[0];
+      const row = () => btn().closest(".row.todo");
+      const before = row().getBoundingClientRect().height;
+      btn().click(); await wait();
+      const o = {before, opened: row().getBoundingClientRect().height, expanded: btn().getAttribute("aria-expanded"), detail: !!row().querySelector(".todo-detail"), hidden: [...row().querySelectorAll(".row-meta > *")].filter(c => c.style.display === "none").length, focus: document.activeElement === btn()};
+      btn().click(); await wait();
+      o.closed = row().getBoundingClientRect().height; o.after = btn().getAttribute("aria-expanded"); o.gone = !row().querySelector(".todo-detail");
+      return JSON.stringify(o);
+    })()`));
+    say(oc.expanded === "true" && oc.detail && oc.hidden === 0 && oc.opened > oc.before && oc.after === "false" && oc.gone && Math.abs(oc.closed - oc.before) < 2, `${name}: a click opens the longest row (aria-expanded, detail, every chip) and a second closes it`, oc);
+    // the keyboard: focus the title, Enter opens it, Enter closes it
+    const kb = JSON.parse(await b.evalJs(`(async () => { const b = document.querySelector(".row.todo .title.opener"); b.focus(); return JSON.stringify({id: b.getAttribute("data-testid")}); })()`));
+    for (const k of [0, 1]) { await b.send("Input.dispatchKeyEvent", {type: "keyDown", key: "Enter", code: "Enter", windowsVirtualKeyCode: 13, text: "\r"}); await b.send("Input.dispatchKeyEvent", {type: "keyUp", key: "Enter", code: "Enter", windowsVirtualKeyCode: 13}); await sleep(400); kb["after" + k] = await b.evalJs(`document.querySelector("[data-testid='${kb.id}']").getAttribute("aria-expanded")`); }
+    say(kb.after0 === "true" && kb.after1 === "false", `${name}: Enter on a focused title opens and closes it`, kb);
+  };
+  try {
+    for (const ts of ["default", "huge"]) {
+      await open(390, true, ts, null); await check(`390-touch-${ts}`);
+      await open(1194, false, ts, STATES.default); await check(`1194-four-${ts}`);
+      await open(1194, false, ts, todosOnly); await check(`1194-alone-${ts}`);
+      await open(2400, false, ts, todosOnly); await check(`2400-alone-${ts}`);
+    }
+  } finally { await b.close(); }
+  return failed;
+}
+
 // Story #213: chat history past the bridge's 200. Seed the throwaway bridge with more than 200 notes whose words carry
 // `marker` first (e.g. 300 POST /v1/inbox {text: "<marker> n", app: "chat"}); this counts them as the board shows them.
 async function historyRun(port, out, marker = "Older note number", want = 0) {
@@ -877,6 +969,7 @@ if (process.argv[1] && path.resolve(process.argv[1]) === new URL(import.meta.url
   else if (process.argv[3] === "--composer") process.exit(await composerRun(port, process.argv[4] || "shots") ? 1 : 0);
   else if (process.argv[3] === "--touch") process.exit(await touchRun(port, process.argv[4] || "shots") ? 1 : 0);
   else if (process.argv[3] === "--history") process.exit(await historyRun(port, process.argv[4] || "shots", process.argv[5] || undefined) ? 1 : 0);
+  else if (process.argv[3] === "--todos") process.exit(await todosRun(port, process.argv[4] || "shots") ? 1 : 0);
   else if (process.argv[3] === "--rows") process.exit(await rowsRun(port, process.argv[4] || "shots") ? 1 : 0);
   else if (process.argv[3] === "--dock")process.exit(await dockRun(port, process.argv[4] || "shots") ? 1 : 0);
   else await shots(port, process.argv[3] || "shots", (process.argv[4] || WIDTHS.join(",")).split(",").map(Number), (process.argv[5] || Object.keys(STATES).slice(0, 4).join(",")).split(","));

@@ -827,6 +827,23 @@ body:has(.toast) .pane:not(.p-chat) { padding-bottom: calc(4em + 80px); }
 .row.todo .row-meta { flex: 1 1 auto; min-width: 0; max-width: 100%; display: flex; flex-wrap: wrap; align-items: center; justify-content: flex-end; gap: 4px 8px; }
 .row.todo .row-meta .chip { font-size: 11px; padding: 0 8px; margin-right: auto; }
 .row.todo .src-tag.src-quick { display: none; }
+/* To-do #1272 ("They can't be shrunk down to one line or even two lines"): a closed to-do row is at most 2 lines. The
+   title takes the room the meta leaves (at least 60% of the row, wider as the lane widens) and stops at 2 lines with an
+   ellipsis; the meta is one line beside it, what does not fit hidden from its end and counted in "+N"
+   (board/src/Utils/RowFit.js; the #n always shows). A tap on the title or "+N" opens the row: the whole title, every
+   chip, the answers, steps, waits and detail. */
+.row.todo .lead .title { display: inline-flex; align-items: baseline; }
+.row.todo .title-text { min-width: 0; overflow-wrap: anywhere; }
+.row.todo:not(.open) .row-head { flex-wrap: nowrap; }
+.row.todo:not(.open) .lead { flex: 1 1 0; min-width: 60%; align-items: center; } /* centred: the box's touch margins never stack on the title's first line */
+.row.todo:not(.open) .lead .title { flex: 1 1 auto; }
+.row.todo:not(.open) .title-text { display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; line-clamp: 2; overflow: hidden; }
+.row.todo:not(.open) .row-meta { flex: 0 1 auto; max-width: 40%; flex-wrap: nowrap; overflow: hidden; }
+.row.todo:not(.open) .row-meta > * { flex: none; white-space: nowrap; }
+.row.todo:not(.open) .row-meta .chip { margin-right: 0; }
+.row.todo .row-meta > .meta-more { font: inherit; font-size: 11px; line-height: 1.4; padding: 0 6px; border: 1px solid var(--grid); border-radius: 8px; background: var(--panel2); color: var(--text); cursor: pointer; }
+.row.todo .row-meta > .meta-more:hover, .row.todo .row-meta > .meta-more:focus-visible { border-color: var(--accent); }
+.row.todo .row-meta > .meta-more:empty { display: none; }
 .catchup-bar { display: flex; align-items: center; justify-content: space-between; gap: 8px; flex-wrap: wrap; font-size: 13px; margin: 8px 0 4px; }
 .q-times { font-size: 12px; margin-top: 2px; }
 /* to-do #1052: an answered question and its follow-up row name each other; a tap jumps to the other row */
@@ -1336,8 +1353,8 @@ a.plan-work-link { color: var(--link); text-decoration: underline; text-underlin
   .top .linkish.cards { min-height: 44px; display: inline-flex; align-items: center; }
   .notice-open { padding-top: 0; padding-bottom: 0; }
   .lane-btn { display: inline-flex; align-items: center; justify-content: center; }
-  .row-btn, .row.todo .lead .title, .row a.title, .row button.tick, .prio, .row button.chip, .row a.review-link, .row .q-submit, .row .q-answer, .row .openmr, .row .reply-btn, .row button.ask { position: relative; }
-  .row-btn::after, .row.todo .lead .title::after, .row a.title::after, .row button.tick::after, .prio::after, .row button.chip::after, .row a.review-link::after, .row .q-submit::after, .row .q-answer::after, .row .openmr::after, .row .reply-btn::after, .row button.ask::after { content: ""; position: absolute; top: 50%; left: 50%; width: max(100%, 44px); height: max(100%, 44px); transform: translate(-50%, -50%); }
+  .row.todo .row-meta > .meta-more, .row-btn, .row.todo .lead .title, .row a.title, .row button.tick, .prio, .row button.chip, .row a.review-link, .row .q-submit, .row .q-answer, .row .openmr, .row .reply-btn, .row button.ask { position: relative; }
+  .row.todo .row-meta > .meta-more::after, .row-btn::after, .row.todo .lead .title::after, .row a.title::after, .row button.tick::after, .prio::after, .row button.chip::after, .row a.review-link::after, .row .q-submit::after, .row .q-answer::after, .row .openmr::after, .row .reply-btn::after, .row button.ask::after { content: ""; position: absolute; top: 50%; left: 50%; width: max(100%, 44px); height: max(100%, 44px); transform: translate(-50%, -50%); }
   /* the reviewer of this change: two small buttons one above the other shared their invisible areas, so each got less
      than 44 px; a row's small buttons keep 10 px above and below (the box 14 px), so two lines of them are 44 px apart */
   .row button.chip, .row a.review-link, .row .q-submit, .row .q-answer, .row .reply-btn, .row button.ask, .prio { margin-top: 12px; margin-bottom: 12px; }

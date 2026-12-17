@@ -49,6 +49,7 @@ export function seed(port) {
   run("--change-upsert", "lib-core#7", "--title", "Parse dates in the user's zone", "--state", "open", "--repo", "lib-core", "--ref", "#7", "--source", "fix/zones", "--target", "main", "--url", "https://git.example/lib-core/pull/7", "--pipeline", "passed", "--author", "dana", "--role", "review"); // #1997: asked to review
   run("--change-upsert", "infra#5", "--title", "Bump the runner image", "--state", "open", "--repo", "infra", "--ref", "#5", "--source", "chore/runner", "--target", "main", "--author", "lee", "--role", "watch"); // in a watched repo
   run("--change-upsert", "shop-api!39", "--title", "Old cleanup", "--state", "merged", "--repo", "shop-api", "--ref", "!39");
+  run("--change-upsert", "shop-api!38", "--title", "Try a second cache", "--state", "closed", "--repo", "shop-api", "--ref", "!38"); // story #246: a closed one beside the merged one (both hidden by default)
   run("--change-upsert", "old-tool!3", "--title", "Kept despite the filters", "--state", "open", "--repo", "old-tool", "--ref", "!3", "--keep", "yes"); // #1998: a pinned, filtered row
   run("--change-upsert", "old-tool!2", "--title", "Swept by the filter", "--state", "open", "--repo", "old-tool", "--ref", "!2");
   run("--change-filters", "--ignore-add", "old-tool"); // sweeps !2: hidden {repo: 1}

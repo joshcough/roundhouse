@@ -196,6 +196,8 @@ a { color: var(--accent); }
 @media (pointer: coarse) { .work-bar .subtab { min-height: 44px; } } /* to-do #942: Now and Finished under a finger */
 @media (pointer: coarse) { .chip.kind, .hidden-line .linkish { min-height: 44px; padding: 0 12px; } }
 .hidden-line { font-size: 12px; padding: 8px 0; }
+.ended-toggle { white-space: nowrap; } /* story #246 review: the dot and Show merged wrap together */
+@media (pointer: coarse) { .ended-toggle .linkish { padding-left: 0; } } /* review: even gaps either side of the dot */
 /* to-do #480, msg #681: the watchers (each scheduled job) as Work rows under the Watchers pill; late in amber, failing in red */
 .watcher { display: inline-flex; align-items: center; gap: 6px; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; max-width: 100%; }
 .watcher-dot { display: inline-block; width: 7px; height: 7px; border-radius: 50%; background: var(--dim); flex: none; }

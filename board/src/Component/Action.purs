@@ -236,6 +236,7 @@ data Action
   | PlanBack
   | PlanRepo (Maybe String)
   | PlanReady Boolean
+  | ShowEnded Boolean -- story #246: Show merged on the Changes panel (board.changesShowEnded)
   | PlanDone Boolean
   | PlanSettings
   -- | Settings > Watchers > Stories: the repo being typed, and Add

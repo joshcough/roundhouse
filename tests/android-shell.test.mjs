@@ -44,6 +44,18 @@ test("android: with nothing paired the app opens on Settings, shows no This Mac,
   assert.equal(a.status, 0);
 });
 
+test("a bad pairing text or an empty scan is a failed shell (the sheet stays open and shows why), not a pairing", async () => {
+  const {w, storage, session} = fakeWin({standalone: {name: "Android phone", scan: async () => ""}});
+  const api = L.installShell({win: w, store: L.memoryStore(), storage, session});
+  api.native.postMessage({v: 1, op: "profile", action: "addRelay", id: "", name: "", url: "", pairing: "not a pairing"});
+  const bad = await until(() => shells(w).find(x => x.failed), 5000, "the failed shell");
+  assert.match(bad.note, /not a pairing text/); assert.equal(bad.pairing, false); assert.equal(bad.code, "");
+  api.native.postMessage({v: 1, op: "profile", action: "addRelay", id: "", name: "", url: "", pairing: ""});
+  await until(() => shells(w).filter(x => x.failed).some(x => /Nothing scanned/.test(x.note)), 5000, "the empty scan to fail");
+  await api.shell();
+  assert.equal(shells(w).at(-1).failed, true);
+});
+
 test("a browser keeps its This Mac and its ?link redirect (nothing changed for it)", async () => {
   const {w, storage, session} = fakeWin({});
   const api = L.installShell({win: w, store: L.memoryStore(), storage, session});
@@ -71,6 +83,9 @@ test("android: Scan and pair reads the QR code, pairs through the relay with the
   // the board's Save with no pasted text: the shell scans
   api.native.postMessage({v: 1, op: "profile", action: "addRelay", id: "", name: "", url: "", pairing: ""});
   const code = await until(() => { const n = shells(w).map(s => s.note).find(x => /[0-9A-F]{4}-[0-9A-F]{4}/.test(x || "")); return n && /([0-9A-F]{4}-[0-9A-F]{4})/.exec(n)[1]; }, 15000, "the code to type");
+  // while it waits: the shell says a pairing is waiting (Add profile is disabled by it) and gives the code to show large
+  const waiting = shells(w).filter(x => x.pairing).at(-1);
+  assert.equal(waiting.code, code); assert.equal(waiting.failed, false);
   writeFileSync(codeFile, code);
   await until(() => w.reloads > 0, 20000, "the page to reload on the new profile");
   assert.equal(scans, 1);

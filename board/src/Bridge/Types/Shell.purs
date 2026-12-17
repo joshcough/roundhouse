@@ -71,8 +71,9 @@ type Pref = { key :: String, label :: String, help :: String, on :: Boolean, sta
 -- | (Nothing: never chosen, so Default).
 -- | alone: the page has no bridge of its own (the Android app, story #250): no This Mac, maybe no profile yet, and the
 -- | words say "this device", not "this browser". scan: the shell can read the pairing QR code with the camera, so Pair
--- | with no pasted text scans it.
-type Shell = { app :: Boolean, profiles :: Array Profile, active :: String, prefs :: Array Pref, admin :: Boolean, note :: String, paste :: Boolean, demo :: String, textSize :: Maybe TextSize, alone :: Boolean, scan :: Boolean }
+-- | with no pasted text scans it. pairing: a pairing is waiting (Add profile waits); code: the 8 characters to type at the
+-- | Mac meanwhile; failed: the note is why the last try did not pair (the sheet stays open and shows it).
+type Shell = { app :: Boolean, profiles :: Array Profile, active :: String, prefs :: Array Pref, admin :: Boolean, note :: String, paste :: Boolean, demo :: String, textSize :: Maybe TextSize, alone :: Boolean, scan :: Boolean, pairing :: Boolean, code :: String, failed :: Boolean, resume :: Maybe { name :: String, url :: String, pairing :: String } }
 
 -- | After a signed Bridge change: its refusal's words (Nothing: done), and whether the bridge is restarting.
 type AdminResult = { error :: Maybe String, restarting :: Boolean }
@@ -100,6 +101,10 @@ browserShell =
   , textSize: Nothing
   , alone: false
   , scan: false
+  , pairing: false
+  , code: ""
+  , failed: false
+  , resume: Nothing
   }
 
 decodeShellEvent :: Json -> Maybe Shell
@@ -113,7 +118,7 @@ decodeShellEvent j = do
     let alone = boolOr false o "alone"
     -- a shell with no bridge of its own may have no profile yet (the Android app before its first pairing)
     if length profiles == 0 && not alone then Nothing
-    else Just { app: true, profiles, active, prefs: mapMaybe pref (arr o "prefs"), admin: boolOr false o "admin", note: strOr "" o "note", paste: boolOr false o "paste", demo: demoOf (strOr "" o "demo"), textSize: O.lookup "textSize" o >>= toNumber >>= Int.fromNumber >>= fromNativeStep, alone, scan: alone && boolOr false o "scan" }
+    else Just { app: true, profiles, active, prefs: mapMaybe pref (arr o "prefs"), admin: boolOr false o "admin", note: strOr "" o "note", paste: boolOr false o "paste", demo: demoOf (strOr "" o "demo"), textSize: O.lookup "textSize" o >>= toNumber >>= Int.fromNumber >>= fromNativeStep, alone, scan: alone && boolOr false o "scan", pairing: boolOr false o "pairing", code: strOr "" o "code", failed: boolOr false o "failed", resume: O.lookup "resume" o >>= toObject <#> \r -> { name: strOr "" r "name", url: strOr "" r "url", pairing: strOr "" r "pairing" } }
   where
   profile p = do
     q <- toObject p

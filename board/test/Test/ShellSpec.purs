@@ -55,6 +55,14 @@ both road = { id: "C", name: "Both", kind: "relay", summary: "", url: "http://19
 
 spec :: Spec Unit
 spec = describe "Settings: Profiles and This device (to-do #352)" do
+  it "a pairing that waits is on the shell with its code; a failed one says so (to-do #1379)" do
+    let waiting = parse """{"kind": "shell", "active": "this", "alone": true, "pairing": true, "code": "AB12-CD34", "failed": false, "profiles": []}""" >>= decodeShellEvent
+    (waiting <#> _.pairing) `shouldEqual` Just true
+    (waiting <#> _.code) `shouldEqual` Just "AB12-CD34"
+    (waiting <#> _.failed) `shouldEqual` Just false
+    appShell.pairing `shouldEqual` false
+    appShell.code `shouldEqual` ""
+    appShell.failed `shouldEqual` false
   it "the app's shell event decodes; anything else is not one" do
     length appShell.profiles `shouldEqual` 2
     appShell.app `shouldEqual` true

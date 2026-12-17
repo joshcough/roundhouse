@@ -80,6 +80,8 @@ export const COMMANDS = {
   "--todo-undo": {pos: [TODO_ID], flags: {}},
   "--todo-step": {pos: [TODO_ID, {name: "step", type: "int", required: true, need: "--todo-step needs the step's number: --todo-step <to-do> 2 [--undo]"}], flags: {"--value": V({arg: "text"}), "--undo": B, "--force": B}}, // to-do #295
   "--todo-pass": {pos: [TODO_ID, {name: "what he must do or answer", required: true, need: "--todo-pass needs the step: --todo-pass <to-do> \"Do you use the note model on this Mac?\" [--step-options \"Yes|No\"]"}], flags: {"--step-options": V({arg: "Yes|No"}), "--step-input": V({arg: "label"})}}, // lanes: the row moves to his lane
+  "--todo-later": {pos: [TODO_ID], flags: {}}, // story #253: park it in Later, keeping whose it is
+  "--todo-now": {pos: [TODO_ID], flags: {}}, // story #253: bring it back from Later to its owner's column
   "--todo-dismiss": {pos: [TODO_ID], flags: {}},
   "--todo-delete": {pos: [TODO_ID], flags: {}},
   "--todo-start": {pos: [TODO_ID], flags: {"--agent": V({arg: "agent id|none", required: true, need: "--todo-start needs the agent: --todo-start <to-do> --agent <agent id> (or --agent none to clear)"})}},

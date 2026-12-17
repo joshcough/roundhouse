@@ -16,7 +16,8 @@
      "tag": "Quick",
      "actions": [
       "done",
-      "delete"
+      "delete",
+      "later"
      ],
      "ord": 0,
      "tab": "forYou",
@@ -45,7 +46,8 @@
      "tag": "Quick",
      "actions": [
       "done",
-      "delete"
+      "delete",
+      "later"
      ],
      "ord": 1,
      "tab": "forYou",
@@ -76,7 +78,8 @@
      "actions": [
       "done",
       "delete",
-      "foryou"
+      "foryou",
+      "later"
      ],
      "ord": 2,
      "tab": "forClaude",
@@ -144,7 +147,8 @@
      "turnAt": 1799999700000,
      "tag": "Issue",
      "actions": [
-      "dismiss"
+      "dismiss",
+      "later"
      ],
      "ord": 5,
      "tab": "forYou",
@@ -164,7 +168,8 @@
      "turnAt": 1799999640000,
      "tag": "Jira",
      "actions": [
-      "dismiss"
+      "dismiss",
+      "later"
      ],
      "ord": 6,
      "tab": "forYou",
@@ -185,7 +190,8 @@
      "turnAt": 1799999580000,
      "tag": "Plan",
      "actions": [
-      "dismiss"
+      "dismiss",
+      "later"
      ],
      "ord": 7,
      "tab": "forYou",
@@ -206,7 +212,8 @@
      "tag": "CI",
      "actions": [
       "delete",
-      "dismiss"
+      "dismiss",
+      "later"
      ],
      "ord": 8,
      "tab": "forClaude",
@@ -328,7 +335,8 @@
      "actions": [
       "done",
       "delete",
-      "foryou"
+      "foryou",
+      "later"
      ],
      "ord": 12,
      "tab": "forClaude",
@@ -363,7 +371,8 @@
      "tag": "Quick",
      "actions": [
       "done",
-      "delete"
+      "delete",
+      "later"
      ],
      "ord": 13,
      "tab": "forYou",
@@ -414,7 +423,8 @@
      "tag": "Quick",
      "actions": [
       "done",
-      "delete"
+      "delete",
+      "later"
      ],
      "ord": 14,
      "tab": "forYou",
@@ -440,6 +450,30 @@
      ],
      "ord": 15,
      "tab": "forYou",
+     "blocked": false
+    },
+    {
+     "id": 30,
+     "title": "Row 30",
+     "kind": "for-claude",
+     "created": 1799998200000,
+     "done": false,
+     "detail": "x",
+     "later": {
+      "for": "claude",
+      "tag": "For Claude"
+     },
+     "turn": "later",
+     "turnAt": 1799998200000,
+     "tag": "Quick",
+     "actions": [
+      "done",
+      "delete",
+      "foryou",
+      "back"
+     ],
+     "ord": 16,
+     "tab": "open",
      "blocked": false
     },
     {
@@ -469,9 +503,10 @@
      "tag": "Quick",
      "actions": [
       "done",
-      "delete"
+      "delete",
+      "later"
      ],
-     "ord": 16,
+     "ord": 17,
      "tab": "forYou",
      "blocked": true
     },
@@ -505,7 +540,7 @@
       "delete",
       "foryou"
      ],
-     "ord": 17,
+     "ord": 18,
      "tab": "open",
      "blocked": true
     },
@@ -571,9 +606,10 @@
      "tag": "Quick",
      "actions": [
       "done",
-      "delete"
+      "delete",
+      "later"
      ],
-     "ord": 18,
+     "ord": 19,
      "tab": "forYou",
      "blocked": true
     },
@@ -607,9 +643,10 @@
      "actions": [
       "done",
       "delete",
-      "foryou"
+      "foryou",
+      "later"
      ],
-     "ord": 19,
+     "ord": 20,
      "tab": "forClaude",
      "blocked": true
     },
@@ -628,7 +665,7 @@
       "undo",
       "delete"
      ],
-     "ord": 20,
+     "ord": 21,
      "tab": "catchUp",
      "blocked": false,
      "status": {
@@ -648,7 +685,7 @@
       "undo",
       "delete"
      ],
-     "ord": 21,
+     "ord": 22,
      "tab": "done",
      "blocked": false
     },
@@ -666,7 +703,7 @@
      "actions": [
       "delete"
      ],
-     "ord": 22,
+     "ord": 23,
      "tab": "done",
      "blocked": false
     },
@@ -686,7 +723,7 @@
       "undo",
       "delete"
      ],
-     "ord": 23,
+     "ord": 24,
      "tab": "done",
      "blocked": false,
      "status": {
@@ -708,7 +745,7 @@
      "outcome": "answered",
      "tag": "Question",
      "actions": [],
-     "ord": 24,
+     "ord": 25,
      "tab": "done",
      "blocked": false,
      "status": {
@@ -732,7 +769,7 @@
      "catchUp": "yours",
      "tag": "Plan",
      "actions": [],
-     "ord": 25,
+     "ord": 26,
      "tab": "catchUp",
      "blocked": false,
      "status": {
@@ -756,7 +793,7 @@
       "undo",
       "delete"
      ],
-     "ord": 26,
+     "ord": 27,
      "tab": "done",
      "blocked": false,
      "status": {
@@ -784,7 +821,7 @@
       "undo",
       "delete"
      ],
-     "ord": 27,
+     "ord": 28,
      "tab": "done",
      "blocked": false,
      "status": {
@@ -812,7 +849,7 @@
      "actions": [
       "undo"
      ],
-     "ord": 28,
+     "ord": 29,
      "tab": "done",
      "blocked": false,
      "status": {
@@ -824,7 +861,7 @@
    "counts": {
     "forYou": 6,
     "forClaude": 3,
-    "open": 1,
+    "open": 2,
     "catchUp": 2,
     "idle": 0,
     "reviews": 1,
@@ -840,7 +877,8 @@
      "tag": "Quick",
      "actions": [
       "done",
-      "delete"
+      "delete",
+      "later"
      ],
      "ord": 0,
      "tab": "forYou",
@@ -851,7 +889,8 @@
      "tag": "Quick",
      "actions": [
       "done",
-      "delete"
+      "delete",
+      "later"
      ],
      "ord": 1,
      "tab": "forYou",
@@ -872,7 +911,8 @@
      "actions": [
       "done",
       "delete",
-      "foryou"
+      "foryou",
+      "later"
      ],
      "ord": 2,
      "tab": "forClaude",
@@ -924,7 +964,8 @@
      "id": 5,
      "tag": "Issue",
      "actions": [
-      "dismiss"
+      "dismiss",
+      "later"
      ],
      "ord": 5,
      "tab": "forYou",
@@ -934,7 +975,8 @@
      "id": 6,
      "tag": "Jira",
      "actions": [
-      "dismiss"
+      "dismiss",
+      "later"
      ],
      "ord": 6,
      "tab": "forYou",
@@ -944,7 +986,8 @@
      "id": 7,
      "tag": "Plan",
      "actions": [
-      "dismiss"
+      "dismiss",
+      "later"
      ],
      "ord": 7,
      "tab": "forYou",
@@ -955,7 +998,8 @@
      "tag": "CI",
      "actions": [
       "delete",
-      "dismiss"
+      "dismiss",
+      "later"
      ],
      "ord": 8,
      "tab": "forClaude",
@@ -1003,7 +1047,8 @@
      "actions": [
       "done",
       "delete",
-      "foryou"
+      "foryou",
+      "later"
      ],
      "ord": 12,
      "tab": "forClaude",
@@ -1033,7 +1078,8 @@
      "tag": "Quick",
      "actions": [
       "done",
-      "delete"
+      "delete",
+      "later"
      ],
      "ord": 13,
      "tab": "forYou",
@@ -1063,7 +1109,8 @@
      "tag": "Quick",
      "actions": [
       "done",
-      "delete"
+      "delete",
+      "later"
      ],
      "ord": 14,
      "tab": "forYou",
@@ -1117,13 +1164,27 @@
      "blocked": false
     },
     {
+     "id": 30,
+     "tag": "Quick",
+     "actions": [
+      "done",
+      "delete",
+      "foryou",
+      "back"
+     ],
+     "ord": 16,
+     "tab": "open",
+     "blocked": false
+    },
+    {
      "id": 11,
      "tag": "Quick",
      "actions": [
       "done",
-      "delete"
+      "delete",
+      "later"
      ],
-     "ord": 16,
+     "ord": 17,
      "tab": "forYou",
      "blocked": true,
      "chips": [
@@ -1144,7 +1205,7 @@
       "delete",
       "foryou"
      ],
-     "ord": 17,
+     "ord": 18,
      "tab": "open",
      "blocked": true,
      "chips": [
@@ -1162,9 +1223,10 @@
      "tag": "Quick",
      "actions": [
       "done",
-      "delete"
+      "delete",
+      "later"
      ],
-     "ord": 18,
+     "ord": 19,
      "tab": "forYou",
      "blocked": true,
      "chips": [
@@ -1204,9 +1266,10 @@
      "actions": [
       "done",
       "delete",
-      "foryou"
+      "foryou",
+      "later"
      ],
-     "ord": 19,
+     "ord": 20,
      "tab": "forClaude",
      "blocked": true,
      "chips": [
@@ -1226,7 +1289,7 @@
       "undo",
       "delete"
      ],
-     "ord": 20,
+     "ord": 21,
      "tab": "catchUp",
      "blocked": false,
      "status": {
@@ -1241,7 +1304,7 @@
       "undo",
       "delete"
      ],
-     "ord": 21,
+     "ord": 22,
      "tab": "done",
      "blocked": false
     },
@@ -1251,7 +1314,7 @@
      "actions": [
       "delete"
      ],
-     "ord": 22,
+     "ord": 23,
      "tab": "done",
      "blocked": false
     },
@@ -1262,7 +1325,7 @@
       "undo",
       "delete"
      ],
-     "ord": 23,
+     "ord": 24,
      "tab": "done",
      "blocked": false,
      "status": {
@@ -1274,7 +1337,7 @@
      "id": 17,
      "tag": "Question",
      "actions": [],
-     "ord": 24,
+     "ord": 25,
      "tab": "done",
      "blocked": false,
      "status": {
@@ -1286,7 +1349,7 @@
      "id": 18,
      "tag": "Plan",
      "actions": [],
-     "ord": 25,
+     "ord": 26,
      "tab": "catchUp",
      "blocked": false,
      "status": {
@@ -1301,7 +1364,7 @@
       "undo",
       "delete"
      ],
-     "ord": 26,
+     "ord": 27,
      "tab": "done",
      "blocked": false,
      "status": {
@@ -1316,7 +1379,7 @@
       "undo",
       "delete"
      ],
-     "ord": 27,
+     "ord": 28,
      "tab": "done",
      "blocked": false,
      "status": {
@@ -1330,7 +1393,7 @@
      "actions": [
       "undo"
      ],
-     "ord": 28,
+     "ord": 29,
      "tab": "done",
      "blocked": false,
      "status": {
@@ -1342,7 +1405,7 @@
    "counts": {
     "forYou": 6,
     "forClaude": 3,
-    "open": 1,
+    "open": 2,
     "catchUp": 2,
     "idle": 0,
     "reviews": 1,

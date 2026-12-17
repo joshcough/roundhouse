@@ -160,7 +160,7 @@ a { color: var(--accent); }
 .dock-div.split-x::before { left: -4px; right: -4px; }
 .dock-div.split-y::before { top: -4px; bottom: -4px; }
 @media (pointer: coarse) { .dock-div.split-x::before { left: -22px; right: -22px; } .dock-div.split-y::before { top: -22px; bottom: -22px; } } /* a 44 px grab under a finger */
-.kind-icon, .clip-icon { display: block; margin: auto; } .icon .kind-icon { width: 1em; height: 1em; }
+.clip-icon { display: block; margin: auto; } .icon .kind-icon { display: inline-block; vertical-align: -0.15em; width: 1em; height: 1em; } .icon:has(.kind-icon) { width: 1em; min-width: 16px; }
 .dock-div:hover, .dock-div.drag, .dock-div:focus-visible { background: var(--gold); outline: none; }
 .drop-hint { display: none; position: absolute; z-index: 4; pointer-events: none; box-sizing: border-box; border: 2px solid var(--gold); background: rgba(228, 195, 106, .2); border-radius: 4px; transition: left .08s, top .08s, width .08s, height .08s; }
 .drop-hint.on { display: block; left: var(--x); top: var(--y); width: var(--w); height: var(--h); }
@@ -990,8 +990,8 @@ svg.graph { zoom: var(--ts, 1); }
   .ts-big .status { flex-wrap: wrap; row-gap: 4px; }
   .ts-big .status .cards { white-space: normal; }
   .ts-big .notice-line { flex: 0 1 auto; max-width: 100%; }
-  .ts-big .notice-text { white-space: normal; overflow: visible; overflow-wrap: anywhere; } /* the notice's words wrap, never cut with an ellipsis */
-  .ts-big .notice-open { border-radius: 14px; }
+  .notice-text { white-space: normal; overflow: visible; overflow-wrap: anywhere; } /* the notice's words wrap, never cut with an ellipsis */
+  .notice-open { border-radius: 14px; }
   .ts-big .brand { flex: 1 1 100%; } .ts-big .brand .gold { overflow: visible; text-overflow: clip; } /* the wordmark on its own line, whole */
 }
 .settings-section { padding: 0 0 16px; }

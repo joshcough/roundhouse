@@ -212,10 +212,12 @@ export const watchLongPress = fire => () => {
 // To-do #1290: is the chat at its end (new notes follow) after this scroll? It used to be "within 40 px of the end", so a
 // small pull up was undone by the next note. Now a scroll up that leaves the end by more than 2 px leaves it, and it is
 // reached again within 40 px only on the way down (or at the very end). `was`: the board's answer before this scroll.
-const lastTop = new WeakMap();
+const lastTop = new WeakMap(), movedUp = new WeakMap();
+export const chatMovedUp = el => () => movedUp.get(el) === true;
 export const chatAtEnd = was => el => () => {
   const top = el.scrollTop, d = el.scrollHeight - top - el.clientHeight, prev = lastTop.get(el);
   lastTop.set(el, top);
+  movedUp.set(el, prev !== undefined && top < prev - 0.5);
   if (d <= 2) return true;
   if (prev === undefined) return d < 40;
   if (top < prev - 0.5) return false;
@@ -244,15 +246,14 @@ export const revealOther = id => () => {
 // card says "More below" (data-more) until it is scrolled to its end.
 const pinned = new WeakSet();
 const KEEP = 72, SMALL = 40, TINY = 200;
-const cutCards = el => {
-  const c = el.querySelector(":scope > .cards");
-  if (!c) return;
-  const lh = el.clientHeight, room = lh - KEEP;
-  const was = c.style.maxHeight; c.style.maxHeight = "none"; // its whole height, uncut
-  const whole = c.scrollHeight; c.style.maxHeight = was;
+const cutCards = (el, c) => {
+  const lh = el.clientHeight, room = lh - KEEP, whole = c.scrollHeight; // a scroller's scrollHeight: all of it, cut or not
   const cut = lh >= TINY && whole > room + SMALL ? Math.round(room) + "px" : "none";
   if (el.style.getPropertyValue("--cards-max") !== cut) el.style.setProperty("--cards-max", cut);
-  const more = cut !== "none" && c.scrollTop + c.clientHeight < c.scrollHeight - 4 ? "1" : "0";
+  moreOf(c);
+};
+const moreOf = c => {
+  const more = c.scrollTop + c.clientHeight < c.scrollHeight - 4 ? "1" : "0";
   if (c.dataset.more !== more) c.dataset.more = more;
 };
 export const watchChatEnd = () => {
@@ -261,14 +262,23 @@ export const watchChatEnd = () => {
     if (!pinned.has(el)) {
       pinned.add(el);
       const end = () => { if (el.dataset.follow === "1" && !userScrolling()) el.scrollTop = el.scrollHeight; };
-      el.__pin = new ResizeObserver(() => { cutCards(el); end(); });
+      el.__pin = new ResizeObserver(() => { const c = el.querySelector(":scope > .cards"); if (c) cutCards(el, c); end(); });
       el.__pin.observe(el);
       if (typeof MutationObserver === "function") new MutationObserver(end).observe(el, {attributes: true, attributeFilter: ["data-follow"]});
     }
     // its parts drawn since (the notes' box, a card that came up) are watched too
     for (const c of el.children) if (!pinned.has(c)) {
       pinned.add(c); el.__pin.observe(c);
-      if (c.classList.contains("cards")) c.addEventListener("scroll", () => cutCards(el), {passive: true});
+      if (c.classList.contains("cards")) {
+        c.addEventListener("scroll", () => moreOf(c), {passive: true});
+        // a tap on "More below" (the cards' own ::after, over their bottom edge) shows more of them; it never reaches
+        // the option under it (a single-choice card answers on one tap)
+        c.addEventListener("click", e => {
+          if (e.target !== c || c.dataset.more !== "1" || e.clientY < c.getBoundingClientRect().bottom - 30) return;
+          e.stopPropagation();
+          c.scrollBy({top: Math.round(c.clientHeight * 0.7), behavior: "smooth"});
+        });
+      }
     }
   });
 };

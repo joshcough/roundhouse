@@ -126,7 +126,7 @@ import Halogen.Query.Event as HQE
 import Halogen.Subscription as HS
 import Routing.Hash (getHash, setHash)
 import Utils.Build (buildStamp)
-import Utils.Dom (Box, chatAtEnd, watchChatEnd, revealOther, keepAtEnd, watchLongPress, boundingRect, touchKeyboard, userScrolling, watchUserScroll, capturePointer, copyText, focusById, scrollTopOf, inLaneMenu, onControl, pointerButton, pointerButtons, pointerX, pointerY, flashById, revealTab, scrollIntoViewById, setVar)
+import Utils.Dom (Box, chatAtEnd, chatMovedUp, watchChatEnd, revealOther, keepAtEnd, watchLongPress, boundingRect, touchKeyboard, userScrolling, watchUserScroll, capturePointer, copyText, focusById, scrollTopOf, inLaneMenu, onControl, pointerButton, pointerButtons, pointerX, pointerY, flashById, revealTab, scrollIntoViewById, setVar)
 import Utils.Keys (KeyAction(..), keyList, keyToAction)
 import Utils.Kept as Kept
 import Utils.History as History
@@ -282,6 +282,8 @@ type State =
   -- | #2002: the note whose tapback bar is open, the tapbacks on their way, a refused one's reason, and the long press
   -- | under way (its note and a counter, so a finger lifted early never opens the bar)
   , reactOpen :: Maybe Int
+  -- | to-do #1338: the reactions bar was opened with the log at its end (closing it goes back there)
+  , barFromEnd :: Boolean
   , fixing :: Maybe String -- #2006: the change row whose "Fix it" waits for Send / Cancel
   , fixSent :: Array { id :: String, msg :: String }
   , fixSending :: Array String -- rows whose message is on its way: no second send
@@ -481,6 +483,7 @@ initialState i =
   , zoomed: []
   , drawnAt: M.empty
   , reactOpen: Nothing
+  , barFromEnd: false
   , fixing: Nothing
   , fixSent: []
   , fixSending: []
@@ -1242,6 +1245,7 @@ handleAction = case _ of
         handleAction Tick
   Tick -> do
     clock
+    barClosed
     followCatchUp
     liftEffect watchChatEnd
     sw <- H.gets _.sendWaiting
@@ -1680,6 +1684,8 @@ handleAction = case _ of
     for_ el \h -> do
       st0 <- H.get
       bottom <- liftEffect (chatAtEnd st0.atBottom (HTMLElement.toElement h)) -- to-do #1290: a small pull up stays put
+      up <- liftEffect (chatMovedUp (HTMLElement.toElement h))
+      when (up && st0.barFromEnd) (H.modify_ _ { barFromEnd = false }) -- to-do #1338: he scrolled up with the bar open
       -- to-do #1013: a scroll event comes every frame of a drag or fling; the board is drawn again only when something
       -- changed (a redraw per frame kept the page busy under his finger).
       when (bottom /= st0.atBottom || (st0.newPill && bottom)) do
@@ -2227,7 +2233,7 @@ escape s = do
   else if isJust s.watcherCard then H.modify_ _ { watcherCard = Nothing }
   else if isJust s.graphWide then H.modify_ _ { graphWide = Nothing }
   else if isJust s.laneMenu then H.modify_ _ { laneMenu = Nothing }
-  else if isJust s.reactOpen then H.modify_ _ { reactOpen = Nothing }
+  else if isJust s.reactOpen then H.modify_ _ { reactOpen = Nothing } *> barClosed
   else if s.filterOpen || s.filter /= "" then H.modify_ _ { filterOpen = false, filter = "" }
   else H.modify_ _ { cursor = Nothing }
   blur
@@ -2404,6 +2410,7 @@ react id e = do
     let was = noteReaction id s0.rows
     let next = reactionAfter was e
     H.modify_ \st -> st { reacting = cons id st.reacting, rows = setReaction id next st.rows, reactOpen = Nothing, reactError = Nothing }
+    barClosed
     r <- reactNote id next
     now <- H.gets _.now
     case r of
@@ -2483,8 +2490,21 @@ starJump key = do
 -- | An opened tapback bar under the newest note can sit below the log's fold (the cards and the composer cover it): bring it in.
 showBar :: forall o m. MonadAff m => Int -> H.HalogenM State Action () o m Unit
 showBar id = do
-  open <- H.gets _.reactOpen
-  when (open == Just id) (liftEffect (scrollIntoViewById ("react-bar-" <> show id)))
+  s <- H.get
+  when (s.reactOpen == Just id) do
+    H.modify_ _ { barFromEnd = s.atBottom }
+    liftEffect (scrollIntoViewById ("react-bar-" <> show id))
+  barClosed
+
+-- | To-do #1338 (UI review): a bar opened at the end holds the log still (#1290), and the bar itself took the log off its
+-- | end; once it is closed the log goes back to its end (Huge chosen meanwhile left it 130 px up, no pill). Not when he
+-- | scrolled up while it was open (ChatScrolled clears barFromEnd).
+barClosed :: forall o m. MonadAff m => H.HalogenM State Action () o m Unit
+barClosed = do
+  s <- H.get
+  when (isNothing s.reactOpen && s.barFromEnd) do
+    H.modify_ _ { barFromEnd = false, atBottom = true, newPill = false }
+    followEnd -- under his finger (a tap on a reaction) the tick's followCatchUp takes it there
 
 withCard :: forall o m. MonadAff m => String -> (QuestionCard -> H.HalogenM State Action () o m Unit) -> H.HalogenM State Action () o m Unit
 withCard id f = do

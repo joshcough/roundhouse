@@ -154,6 +154,12 @@ test("to-do #1338: the chat's 1 s redraw skips unchanged notes; at Huge the newe
   assert.match(read("board/src/Component/Board.purs"), /liftEffect watchChatEnd/, "new logs are watched on the tick");
   assert.ok(has(topRules(), ".chat .cards", /max-height: var\(--cards-max, none\); overflow-y: auto; overflow-anchor: none/), "the cards are cut only when watchChatEnd says so, and scroll inside");
   assert.ok(has(topRules(), '.chat .cards[data-more="1"]::after', /content: "More below ↓"; position: sticky; bottom: 0; margin-top: -26px/), "a cut card says there is more, over its edge");
+  assert.ok(!has(topRules(), '.chat .cards[data-more="1"]::after', /pointer-events: none/), "a tap on it is the cards' own, not the option under it");
   assert.match(js, /const KEEP = 72, SMALL = 40, TINY = 200;/, "the newest note keeps 72 px; no cut of 40 px or less, none in a log under 200 px");
-  assert.match(js, /attributeFilter: \["data-follow"\]/, "following again (a bar closed) goes back to the end at once");
+  assert.match(js, /attributeFilter: \["data-follow"\]/, "following again goes back to the end at once");
+  assert.doesNotMatch(js, /style\.maxHeight = "none"/, "measuring the cards never unsets their cut (a cut card stopped scrolling)");
+  assert.match(js, /c\.scrollBy\(\{top: Math\.round\(c\.clientHeight \* 0\.7\)/, "a tap on More below scrolls the cards");
+  const board = read("board/src/Component/Board.purs");
+  assert.match(board, /when \(isNothing s\.reactOpen && s\.barFromEnd\) do/, "a bar opened at the end, once closed, goes back to the end");
+  assert.match(board, /when \(up && st0\.barFromEnd\) \(H\.modify_ _ \{ barFromEnd = false \}\)/, "unless he scrolled up meanwhile");
 });

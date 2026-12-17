@@ -1144,6 +1144,21 @@ async function scrollRun(port, out) {
     await toEnd(); const v2 = await view();
     say(v2.card > 0 && v2.lastShown >= 30, `at Huge with the card up (${v2.card} px, log ${v2.h} px) the newest note shows at the end (${v2.lastShown} px of it)`, v2);
     say(!v2.cut || v2.more, `a cut card says "More below" (cut ${v2.cut}, the line ${v2.more})`, v2);
+    if (v2.cut) {
+      // UI review: the cut card scrolls (a drag on it, and by script), and a tap on "More below" scrolls it, never answers
+      const cs = `document.querySelector(".chatlog > .cards")`;
+      const qt = JSON.parse(await b.evalJs(`JSON.stringify((() => { const r = ${cs}.querySelector(".cq-text").getBoundingClientRect(); return {x: Math.round(r.left + 20), y: Math.round(r.top + r.height / 2)}; })())`));
+      await drag(qt.x, qt.y, 8, -12); await sleep(400);
+      const dragged = +(await b.evalJs(`${cs}.scrollTop`));
+      say(dragged > 40, `a drag up on the cut card scrolls it (${dragged} px)`, dragged);
+      await b.evalJs(`${cs}.scrollTop = 0`); await sleep(300);
+      const hint = JSON.parse(await b.evalJs(`JSON.stringify((() => { const r = ${cs}.getBoundingClientRect(); return {x: Math.round(r.left + r.width / 2), y: Math.round(r.bottom - 12)}; })())`));
+      const asked = await b.evalJs(`document.querySelectorAll(".card.question").length`);
+      await b.send("Input.dispatchTouchEvent", {type: "touchStart", touchPoints: [hint]}); await sleep(60); await b.send("Input.dispatchTouchEvent", {type: "touchEnd", touchPoints: []}); await sleep(900);
+      const after = JSON.parse(await b.evalJs(`JSON.stringify({top: ${cs} ? ${cs}.scrollTop : -1, cards: document.querySelectorAll(".card.question").length, busy: !!document.querySelector(".card.question .option[disabled]")})`));
+      say(after.cards === asked && !after.busy && after.top > 40, `a tap on "More below" scrolls the card (${after.top} px) and answers nothing`, after);
+      await b.evalJs(`${cs}.scrollTop = 0`); await toEnd();
+    }
     fs.writeFileSync(path.join(out, "scroll-390-huge.png"), Buffer.from((await b.send("Page.captureScreenshot", {format: "png"})).data, "base64"));
     await setSize("default");
     const v3 = await view();

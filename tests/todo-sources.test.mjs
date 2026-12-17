@@ -492,3 +492,27 @@ test("jiraRound: mine is not synced when a ticket could not be read, when Cloud 
   r = await jiraRound({jira: jc});
   assert.deepEqual(r.mine.repos, ["127.0.0.1"]); assert.equal(r.mine.rows.length, 2);
 });
+
+test("jiraRound: the default mine list drops cancelled-type statuses by name; mineJql replaces the query and is used as written", async t => {
+  const dir = tempDir(t, "todo-src-");
+  const MINE = "assignee = currentUser() AND statusCategory != Done ORDER BY updated DESC";
+  const rows = [ticket(1, "Open"), ticket(2, "Gone", "Cancelled"), ticket(3, "Gone too", "Won't Do"), ticket(4, "Dup", "Duplicate", "new"), ticket(5, "Busy", "In Progress", "indeterminate"), ticket(6, "US spelling", "Canceled")];
+  const state = {lists: {[MINE]: rows, "assignee = currentUser() AND resolution = Unresolved": rows}};
+  const J = await fakeJira(t, state);
+  const jc = {host: J.host, email: "j@acme.com", api: "cloud", max: 50, mine: true, lists: [], token: {file: tokenFile(dir)}};
+  let r = await jiraRound({jira: jc});
+  assert.deepEqual(r.mine.rows.map(x => x.ext.split("/")[1]), ["ABC-1", "ABC-5"]);
+  assert.deepEqual(r.lists[0].rows.map(x => x.key), ["ABC-1", "ABC-5"]);
+  assert.equal(r.lists[0].jql, MINE, "the query itself has no status names, so it cannot fail on a site without them");
+  r = await jiraRound({jira: {...jc, mineJql: "assignee = currentUser() AND resolution = Unresolved"}});
+  assert.equal(r.lists[0].jql, "assignee = currentUser() AND resolution = Unresolved");
+  assert.equal(r.mine.rows.length, 6, "an override is exact: no name filter");
+});
+
+test("readConfig: jira.mineJql is checked and kept", t => {
+  const dir = tempDir(t, "todo-src-"), f = path.join(dir, "c.json");
+  const ok = {host: "acme.atlassian.net", email: "j@acme.com", token: {keychain: "roundhouse-jira"}};
+  writeFileSync(f, JSON.stringify({jira: {...ok, mineJql: "assignee = currentUser()\n AND resolution = Unresolved"}}));
+  assert.equal(readConfig(f).jira.mineJql, "assignee = currentUser() AND resolution = Unresolved");
+  for (const bad of ["", "  ", 5, "x".repeat(1001)]) { writeFileSync(f, JSON.stringify({jira: {...ok, mineJql: bad}})); assert.throws(() => readConfig(f), /mineJql/); }
+});

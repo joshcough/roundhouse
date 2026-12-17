@@ -6,7 +6,6 @@ module Utils.Time
   , secondsAgo
   , clock
   , dayText
-  , finishedText
   , fullText
   , stamp
   , sameDay
@@ -84,16 +83,6 @@ dayText tz now ms =
     if a.day == n.day then "Today"
     else if a.day == n.day - 1 then "Yesterday"
     else fromMaybe "" (index months (a.month - 1)) <> " " <> show a.date <> (if a.year == n.year then "" else " " <> show a.year)
-
--- | "Today 14:05", "Yesterday 09:30", "Dec 3, 14:05" (a finished agent's time).
-finishedText :: Number -> Number -> Number -> String
-finishedText tz now ms =
-  let
-    a = local tz ms
-    hm = pad2 a.hours <> ":" <> pad2 a.minutes
-    day = dayText tz now ms
-  in
-    if length day <= 9 && (day == "Today" || day == "Yesterday") then day <> " " <> hm else day <> ", " <> hm
 
 weekdays :: Array String
 weekdays = [ "Sun", "Mon", "Tue", "Wed", "Thu", "Fri", "Sat" ]

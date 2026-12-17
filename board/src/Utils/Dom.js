@@ -170,7 +170,11 @@ export const watchLongPress = fire => () => {
     const id = parseInt(el.getAttribute("data-press"), 10);
     if (!Number.isFinite(id)) return;
     longPress.x = e.touches[0].clientX; longPress.y = e.touches[0].clientY;
-    longPress.timer = setTimeout(() => { longPress.timer = null; fire(id)(); }, 500);
+    // UI review: with the page busy (new notes drawn) the timer can run before the touchmoves and scroll events queued
+    // behind it, while the phone has already scrolled the list under the finger. The list's place is read again when
+    // the timer fires: moved at all = a drag, not a press.
+    const box = el.closest(".chatlog"), top0 = box ? box.scrollTop : 0;
+    longPress.timer = setTimeout(() => { longPress.timer = null; if (box && Math.abs(box.scrollTop - top0) > 2) return; fire(id)(); }, 500);
   }, opt);
   document.addEventListener("touchmove", e => {
     if (!longPress.timer) return;

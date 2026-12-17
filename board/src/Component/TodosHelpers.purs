@@ -30,8 +30,6 @@ module Component.TodosHelpers
   , SrcFilter
   , noFilter
   , passes
-  , reposOf
-  , repoOf
   , tagOf
   , questionStatus
   , endedChip
@@ -162,11 +160,13 @@ tabCaption :: Tab -> Maybe String
 tabCaption = case _ of
   ForYou -> Just "Only you can do these. Claude is waiting."
   ForClaude -> Just "Claude does these. Nothing here needs you."
+  Open -> Just "Parked for now: nobody starts these. Bring back returns a row to its column."
   _ -> Nothing
 
 -- | A row's owner mark (lanes): whose outcome it is, on every tab. "you" (a for-you row, a question, a result to read)
 -- | or "claude" (for-claude); Nothing on a Later row.
 ownerOf :: Todo -> Maybe { key :: String, text :: String }
+ownerOf t | Just l <- t.later = Just { key: if l.for == "claude" then "claude" else "you", text: l.tag } -- story #253: parked in Later, still his or Claude's
 ownerOf t = case t.kind of
   "for-claude" -> Just { key: "claude", text: "Claude" }
   "open" -> Nothing
@@ -260,20 +260,15 @@ parseSrc = case _ of
   "question" -> Just Questions
   _ -> Nothing
 
--- | The lane's filter: a source and a repo (Nothing: all repos). Both are saved with the device's prefs.
-type SrcFilter = { from :: Src, repo :: Maybe String, change :: Maybe String } -- change: one change's review rows (not saved)
+-- | The lane's filter: a source, saved with the device's prefs (story #248: the repo is the board's one project picker,
+-- | Component.Projects).
+type SrcFilter = { from :: Src, change :: Maybe String } -- change: one change's review rows (not saved)
 
 noFilter :: SrcFilter
-noFilter = { from: AllSrc, repo: Nothing, change: Nothing }
-
--- | A row's repo: an issue or plan row's own; a quick row's where-it-came-from repo, when it names one.
-repoOf :: Todo -> Maybe String
-repoOf t = case t.repo of
-  Just r -> Just r
-  Nothing -> t.from >>= _.repo
+noFilter = { from: AllSrc, change: Nothing }
 
 passes :: SrcFilter -> Todo -> Boolean
-passes f t = srcOk && repoOk && changeOk
+passes f t = srcOk && changeOk
   where
   srcOk = case f.from of
     AllSrc -> true
@@ -282,17 +277,10 @@ passes f t = srcOk && repoOk && changeOk
     Plans -> t.source == "plan"
     Reviews -> t.source == "review"
     Questions -> t.source == "question" || isJust t.followUpOf -- to-do #1052: an answered question's follow-up stays where it was
-  repoOk = case f.repo of
-    Nothing -> true
-    r -> repoOf t == r
   -- to-do #989: a change's "comments to answer" chip opens that change's review rows only
   changeOk = case f.change of
     Nothing -> true
     c -> t.change == c
-
--- | The repo menu's entries: every repo a row names, sorted.
-reposOf :: Array Todo -> Array String
-reposOf ts = sort (nub (mapMaybe repoOf ts))
 
 -- | A Jira ticket's row (docs/plans/2026-12-10-jira.md): an issue row whose ext is issue:jira:<host>/<KEY>. It stays
 -- | under the Issues chip; only its tag differs.

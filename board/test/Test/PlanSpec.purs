@@ -49,7 +49,7 @@ watcher :: Boolean -> String -> Maybe String -> Maybe Watcher
 watcher on state error = Just { id: "stories", label: "Stories", at: Nothing, nextAt: now, state, error, byBridge: true, on, everySec: 300.0, note: Nothing, open: 0, fails: 0, wait: Nothing }
 
 draw :: { page :: Maybe StoriesPage, open :: Maybe String, w :: Maybe Watcher, doneOpen :: Boolean } -> Array String
-draw x = htmlFacts (PlanPanel.render { plan: plan, open: x.open, back: Nothing, filter: noPlanFilter, doneOpen: x.doneOpen, watcher: x.w, now, changes: [], graph: Nothing })
+draw x = htmlFacts (PlanPanel.render { plan: plan, open: x.open, back: Nothing, filter: noPlanFilter, doneOpen: x.doneOpen, watcher: x.w, now, changes: [], graph: Nothing, scope: Nothing })
   where
   plan = case x.page of
     Just pg -> applyStories now pg noPlan
@@ -177,8 +177,8 @@ spec = describe "the Plan lane (story #149)" do
     has "text=acme/site was not found on GitHub. Check its name in Stories settings, or remove it there." f `shouldEqual` true
     has "testid=ai.plan.watcherOff" f `shouldEqual` true -- stories kept, and the watcher being off said
     has "testid=ai.plan.row.acme/app#12" f `shouldEqual` true
-    has "testid=ai.plan.old" (htmlFacts (PlanPanel.render { plan: noPlan { loaded = true, missing = true }, open: Nothing, back: Nothing, filter: noPlanFilter, doneOpen: false, watcher: Nothing, now, changes: [], graph: Nothing })) `shouldEqual` true
-    has "testid=ai.plan.loading" (htmlFacts (PlanPanel.render { plan: noPlan, open: Nothing, back: Nothing, filter: noPlanFilter, doneOpen: false, watcher: Nothing, now, changes: [], graph: Nothing })) `shouldEqual` true
+    has "testid=ai.plan.old" (htmlFacts (PlanPanel.render { plan: noPlan { loaded = true, missing = true }, open: Nothing, back: Nothing, filter: noPlanFilter, doneOpen: false, watcher: Nothing, now, changes: [], graph: Nothing, scope: Nothing })) `shouldEqual` true
+    has "testid=ai.plan.loading" (htmlFacts (PlanPanel.render { plan: noPlan, open: Nothing, back: Nothing, filter: noPlanFilter, doneOpen: false, watcher: Nothing, now, changes: [], graph: Nothing, scope: Nothing })) `shouldEqual` true
 
   it "asks with ?since once it has a list; every round while it has one, else every 30 s" do
     pg <- load
@@ -245,7 +245,7 @@ spec = describe "the Plan lane (story #149)" do
 
   it "a jump from one story to another: Back returns to the story it came from" do
     pg <- load
-    let f = htmlFacts (PlanPanel.render { plan: applyStories now pg noPlan, open: Just "acme/app#12", back: Just "acme/app#16", filter: noPlanFilter, doneOpen: false, watcher: Nothing, now, changes: [], graph: Nothing })
+    let f = htmlFacts (PlanPanel.render { plan: applyStories now pg noPlan, open: Just "acme/app#12", back: Just "acme/app#16", filter: noPlanFilter, doneOpen: false, watcher: Nothing, now, changes: [], graph: Nothing, scope: Nothing })
     has "text=‹ Back" f `shouldEqual` true
     has "text=‹ Plan" (draw { page: Just pg, open: Just "acme/app#12", w: Nothing, doneOpen: false }) `shouldEqual` true
   where

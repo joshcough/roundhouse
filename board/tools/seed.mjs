@@ -144,3 +144,13 @@ export function seedStories() {
   return {repos: [{repo: "acme/app"}, {repo: "acme/tools"}, {repo: "acme/site", error: "gh: Could not resolve to a Repository with the name 'acme/site'"}], order: {ref: "acme/tools#1", url: url("acme/tools#1")}, stories, errors: []};
 }
 if (process.argv[1] === fileURLToPath(import.meta.url)) { seed(process.argv[2] || (() => { throw new Error("usage: node board/tools/seed.mjs <port>"); })()); console.log("seeded the bridge on port " + process.argv[2]); }
+
+// Story #253: one row of his and one of Claude's parked in Later, each keeping whose it is (dev.mjs only: the fixtures
+// and the terminal board's test count the plain seed's rows). Run it after seed().
+export function seedLater(port) {
+  if (+port === 8787 || +port === 8788) throw new Error("seed.mjs never writes to a live bridge");
+  const run = (...a) => { const r = spawnSync(process.execPath, [SERVER, ...a, "--port", String(port)], {encoding: "utf8", cwd: tmpdir()}); if (r.status !== 0) throw new Error(a.join(" ") + ": " + r.stderr + r.stdout); return r.stdout; };
+  const later = out => run("--todo-later", String(+((out.match(/#(\d+)/) || [])[1] || 0)));
+  later(run("--todo-add", "Check the EU trader status", "--kind", "for-you", "--detail", "Why: the store listing asks for it.\nSteps: answer the trader question in App Store Connect."));
+  later(run("--todo-add", "Tidy the old bridge logs", "--kind", "for-claude", "--detail", "Why: the state dir keeps a year of logs.\nSteps: keep the last 30 days."));
+}

@@ -7,8 +7,8 @@ import test from "node:test";
 import assert from "node:assert/strict";
 import fs from "node:fs";
 import path from "node:path";
-import {decisionRepo, decisionEntry, decisionsFileText, decisionsMark, decisionServed, decisionsPass, dayKey, DECISIONS_PATH, DECISIONS_STATE_FILE, BACKFILL_FILE} from "../bridge/decisions.mjs";
-import {publicWordsProblem, privateWord, privateWordsLoad, FORBIDDEN, PRIVATE_WORDS_FILE} from "../tools/public-words.mjs";
+import {entryProblem, decisionRepo, decisionEntry, decisionsFileText, decisionsMark, decisionServed, decisionsPass, dayKey, DECISIONS_PATH, DECISIONS_STATE_FILE, BACKFILL_FILE} from "../bridge/decisions.mjs";
+import {publicWordsProblem, privateWord, privateWordsLoad, ownerNamesLoad, ownerRewrite, allowedKinds, FORBIDDEN, PRIVATE_WORDS_FILE} from "../tools/public-words.mjs";
 import {todosView} from "../bridge/todos.mjs";
 import {queueLoad} from "../bridge/mergequeue.mjs";
 import {decisionsRun, repoOfRemote, authorOf} from "../tools/decisions-pr.mjs";
@@ -129,6 +129,39 @@ test("the bridge's mark: new Catch up rows only (older ones wait for the backfil
   decisionsMark(box, {results: {2: {state: "pr", repo: "o/a", pr: "https://github.com/o/a/pull/41"}, 1: {state: "held", repo: "o/home", why: "names a private word"}}});
   assert.deepEqual(box.todos[1].decision, {repo: "o/a", day: dayKey(T), state: "pr", pr: "https://github.com/o/a/pull/41"});
   assert.deepEqual(box.todos[0].decision, {repo: "o/home", day: dayKey(T - 5 * DAY), state: "held", why: "names a private word"});
+});
+
+test("the owner's name and a second Mac are rewritten before the check; product names are allowed only in their own repos", t => {
+  const d = tempDir(t, "rh-owner-"), WM = "work" + " Mac", NR = "Night" + " Roll", FW = "Fret" + "works", NRID = "night" + "-roll", NRORG = "Night" + "-Roll-App";
+  fs.writeFileSync(path.join(d, PRIVATE_WORDS_FILE), "# words\n@owner Pat\nAcme\n");
+  const owners = ownerNamesLoad(d), words = privateWordsLoad(d);
+  assert.equal(owners.length, 1);
+  assert.equal(words.length, 1, "the @owner line is not a banned word");
+  assert.equal(ownerRewrite(`Pat said pat and Patrick, on the ${WM}`, owners), "the owner said the owner and Patrick, on a second Mac");
+  assert.equal(ownerRewrite(`on ${WM}`, owners), "on a second Mac");
+  assert.equal(ownerRewrite(`on the ${WM}`, owners), "on a second Mac");
+  // the owner's name in a row is rewritten in the entry, which then passes (Pat is not in the tree's own FORBIDDEN list)
+  const t1 = row({id: 5, why: `Pat asked; it runs on the ${WM}`});
+  const e = decisionEntry(t1, undefined, owners);
+  assert.match(e.text, /Why: the owner asked; it runs on a second Mac/);
+  assert.doesNotMatch(e.text, /Pat/);
+  assert.equal(entryProblem(e, words), "");
+  assert.match(entryProblem(decisionEntry(row({id: 6, why: "an Acme box"}), undefined, owners), words), /private word/, "what still fails is held");
+  // product names: only where the repo is on the allow-list
+  const nr = decisionEntry(row({id: 7, why: `${NR} and ${FW} share it, ${NRID}`}), undefined, owners);
+  assert.match(entryProblem(nr, words), /product/);
+  assert.match(entryProblem(nr, words, "other-org/x"), /product/);
+  assert.equal(entryProblem(nr, words, `${NRORG}/app`), "");
+  assert.deepEqual(allowedKinds(`${NRORG.toLowerCase()}/x`), ["a product name", "a product id"]);
+  assert.deepEqual(allowedKinds(`${NRORG.toLowerCase()}-evil/x`), []);
+  assert.deepEqual(allowedKinds(""), []);
+  // allowed kinds do not open other checks
+  assert.match(entryProblem(decisionEntry(row({id: 8, why: "see claude" + "-bridge"})), [], `${NRORG}/x`), /private repo/);
+  // the plan and the mark use both
+  const box = {todos: [row({id: 9, why: "Pat chose it", repo: "o/r"})], last: 1};
+  assert.equal(backfillPlan(box, words, owners)[0].why, "");
+  assert.equal(decisionsMark(box, {now: T, words, owners, backfill: true}) > 0, true);
+  assert.equal(box.todos[0].decision.state, "pending");
 });
 
 test("served: a Catch up row says where its entry went, in words every client shows as they come", () => {

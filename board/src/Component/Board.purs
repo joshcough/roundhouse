@@ -18,7 +18,7 @@ import Bridge.Native as Native
 import Bridge.NativeHelpers (attachMessage, cardsMessage, decodeAttachEvent, decodeNativeEvent, decodeRoadEvent, dictationMessage)
 import Data.Argonaut.Core (Json, fromArray, fromBoolean, fromObject, fromString, toObject)
 import Foreign.Object as O
-import Bridge.MonadBridge (class MonadBridge, stopOrphan, resumeAgent, askRow, watcherPost, codeHostPost, addonPost, tokenSwitchPost, answerCard, decideCard, dismissTodo, passBackTodo, phoneForget, phonePair, bridgeSettingsSave, bridgeRestart, dropImageUrl, getImageUrl, getJson, reactNote, starMessage, priorityTodo, reportWrong, stepTodo, sendMessage, sendReply, sendReplyTo, seenTodo, seenTodos, tickTodo, uploadShot)
+import Bridge.MonadBridge (class MonadBridge, stopOrphan, resumeAgent, askRow, watcherPost, codeHostPost, addonPost, tokenSwitchPost, answerCard, decideCard, dismissTodo, laterTodo, passBackTodo, phoneForget, phonePair, bridgeSettingsSave, bridgeRestart, dropImageUrl, getImageUrl, getJson, reactNote, starMessage, priorityTodo, reportWrong, stepTodo, sendMessage, sendReply, sendReplyTo, seenTodo, seenTodos, tickTodo, uploadShot)
 import Component.ShotHelpers (Shot, canSendWith, outgoing, ready, room, tooMany)
 import Utils.Pictures as Pictures
 import Web.File.File (File)
@@ -86,6 +86,7 @@ import Component.Refs (RefCtx, refCtx)
 import Component.RowLink as RowLink
 import Component.TodoGraph (tabGraph)
 import Component.TodosHelpers as TH
+import Component.Projects as Proj
 import Component.TodosHelpers (Src(..), SrcFilter, Tab(..), nextTab, noFilter, parseSrc, parseTab, passes, pickTarget, srcId, tabId, tabOf)
 import Component.TodosPanel as TodosPanel
 import Component.View (brand, domId, testId)
@@ -106,7 +107,7 @@ import Data.Argonaut.Core (fromNumber) as J
 import Data.JSDate as JSDate
 import Data.Maybe (Maybe(..), fromMaybe, isJust, isNothing, maybe)
 import Data.Number as Number
-import Data.String (Pattern(..), joinWith, split, stripPrefix, trim)
+import Data.String (Pattern(..), joinWith, split, stripPrefix, toLower, trim)
 import Data.Int (fromString, round) as Int
 import Data.Tuple (Tuple(..))
 import Effect (Effect)
@@ -185,7 +186,8 @@ type State =
   , todosLast :: Int
   , todosLoaded :: Boolean
   , todoTab :: Tab
-  , todoSrc :: SrcFilter -- the From chips and repo menu, saved as board.todoFrom and board.todoRepo
+  , todoSrc :: SrcFilter -- the From chips, saved as board.todoFrom
+  , project :: Proj.Project -- story #248: the lane bar's Project menu, every panel narrowed to it (board.project, the device's)
   , blockedFolded :: Boolean
   , changes :: Array Change
   , showEnded :: Boolean -- story #246: merged and closed changes shown (board.changesShowEnded; off by default)
@@ -393,6 +395,7 @@ initialState i =
   , todosLoaded: false
   , todoTab: ForYou
   , todoSrc: noFilter
+  , project: Proj.AllProjects
   , blockedFolded: false
   , changes: []
   , showEnded: false
@@ -647,6 +650,7 @@ laneBar :: forall w. State -> HH.HTML w Action
 laneBar s =
   HH.nav [ cls [ "tabs" ], testId "board.tabs" ]
     ( map (chip <<< lanePane) (lanesHere s)
+        <> [ projectPicker s ]
         <>
           [ if s.filterOpen || s.filter /= "" then
               HH.input [ HP.id "filter", cls [ "filter" ], HP.value s.filter, HP.placeholder "Filter this panel", HE.onValueInput FilterInput, HE.onKeyDown FilterKey, testId "board.filter" ]
@@ -668,9 +672,19 @@ laneBar s =
         ([ HH.text (paneTitle s p) ] <> (if p == Chat && not on && n > 0 then [ HH.span [ cls [ "badge" ], testId "board.tab.chat.count" ] [ HH.text (show n) ] ] else []) <> reviewsBadge p)
   -- story #178: the PRs/MRs chip's red count of open Reviews to-dos (new comments on his changes), on screen or not; the
   -- bridge counts them (todos counts.reviews). Red, not the guide's gold badge: the story asks for red; a number and words.
-  reviewsBadge p = case p, TH.reviewsBadge s.todoCounts of
+  reviewsBadge p = case p, TH.reviewsBadge (projCounts s) of
     Changes, Just b -> [ HH.span [ cls [ "badge", "badge-reviews" ], testId "board.tab.changes.reviews", HP.title b.words, HP.attr (HH.AttrName "aria-label") b.words ] [ HH.text (show b.n) ] ]
     _, _ -> []
+
+-- | Story #248: one menu narrows To do, Work, PRs/MRs and Plan to one project (a repo), or to the rows no repo is found
+-- | for; All (the default) shows everything. Kept as the device's board.project.
+projectPicker :: forall w. State -> HH.HTML w Action
+projectPicker s =
+  HH.label [ cls [ "proj-pick", clsIf (Proj.narrowed s.project) "on" ], HP.title "Show one project's to-dos, work, changes and stories" ]
+    [ HH.span [ cls [ "proj-word" ] ] [ HH.text "Project" ]
+    , HH.select [ cls [ "proj-select" ], HE.onValueChange SetProject, testId "board.project", HP.attr (HH.AttrName "aria-label") "Project: show one project on every panel" ]
+        (map (\e -> HH.option [ HP.value e.value, HP.selected (toLower e.value == toLower (fromMaybe "" (Proj.projectPref s.project))), HP.title e.full ] [ HH.text e.label ]) (projectEntries s))
+    ]
 
 skippedLine :: forall w i. State -> HH.HTML w i
 skippedLine s = if s.skipped > 0 then HH.div [ cls [ "skipped" ], testId "board.skipped" ] [ HH.text (show s.skipped <> " rows not understood (a newer bridge?)") ] else HH.text ""
@@ -864,7 +878,7 @@ panesView s =
     Changes | graphOn LMrs s.layout -> HH.div [ cls [ "panel-body" ] ] [ ChangesPanel.endedLine (changesProps s), GraphPanel.render (graphProps s LMrs (laneRoom s LMrs)) ]
     Changes -> ChangesPanel.render (changesProps s)
     Jira -> JiraPanel.render { jira: s.jira, pick: s.jiraPick, filter: if s.tab == Jira then s.filter else "", now: s.now, open: s.jiraOpen, doneOpen: s.jiraDoneOpen }
-    Plan -> PlanPanel.render { plan: s.plan, open: s.planOpen, back: last s.planTrail, filter: s.planFilter { text = if s.tab == Plan then s.filter else "" }, doneOpen: s.planDoneOpen, watcher: find (\w -> w.id == "stories") s.watchers, now: s.now, changes: map (\c -> { id: c.id, ref: c.ref, title: c.title, url: c.url }) s.changes, graph: if graphOn LPlan s.layout then Just (graphProps s LPlan (laneRoom s LPlan)) else Nothing }
+    Plan -> PlanPanel.render { scope: Proj.scopeWords s.project, plan: projPlan s, open: s.planOpen, back: last s.planTrail, filter: projPlanFilter s, doneOpen: s.planDoneOpen, watcher: find (\w -> w.id == "stories") s.watchers, now: s.now, changes: map (\c -> { id: c.id, ref: c.ref, title: c.title, url: c.url }) s.changes, graph: if graphOn LPlan s.layout then Just (graphProps s LPlan (laneRoom s LPlan)) else Nothing }
     Chat -> ChatPanel.render { refs: refsOf s, rows: s.rows, more: s.threadMore, now: s.now, tz: s.tz, draft: s.draft, shots: s.shots, shotNote: _.text <$> s.shotNote, dropping: s.dropping, sending: s.sending || isJust s.sendWaiting, sendError: s.sendError, newPill: s.newPill, loaded: s.threadLoaded, cards: openCards s, holds: openHolds s, decide: maybe' false (_.macConfirm <$> s.status), app: s.native, speak: s.native && s.speak, attachMenu: s.native && s.attachMenu, listening: s.listening || isJust s.micPending, refining: s.refining, dictNote: s.dictNote, picks: s.picks, answering: s.answering, cardError: s.cardError, images: s.images, zoomed: s.zoomed, about: replyingChip s, reactOpen: s.reactOpen, reacting: s.reacting, starredOpen: s.starredOpen, stars: s.stars, starsLoaded: s.starsLoaded, starring: s.starring }
 
   maybe' :: forall a. a -> Maybe a -> a
@@ -931,17 +945,17 @@ graphProps s l room =
   if l == LPlan then
     -- story #177 AC3: the stories the list shows, an arrow from blocker to blocked; a box opens the story
     let
-      sg = storyGraph (s.planFilter { text = if s.tab == Plan then s.filter else "" }) (maybe [] _.stories s.plan.page)
+      sg = storyGraph (projPlanFilter s) (maybe [] _.stories (projPlan s).page)
     in
-      { graph: if s.plan.loaded then Just sg.graph else Nothing, missing: false, room, flash: s.flash, ids: "ai.plan.graph", lone: "No blockers", none: "No open stories to draw.", wide: wideOf, dim: sg.dim, group: false, mr: false, dashed: [], bar: const Nothing, note: Nothing }
+      { graph: if s.plan.loaded then Just sg.graph else Nothing, missing: false, room, flash: s.flash, ids: "ai.plan.graph", lone: "No blockers", none: maybe "No open stories to draw." (\w -> "No open stories " <> w <> " to draw.") (Proj.scopeWords s.project), wide: wideOf, dim: sg.dim, group: false, mr: false, dashed: [], bar: const Nothing, note: Nothing }
   else if l == LMrs then
-    { graph: if s.changesLoaded then Just (mrGraph (visible (changesProps s).filter s.showEnded s.changes) s.todos) else Nothing, missing: false, room, flash: s.flash, ids: "ai.changes.graph", lone: "Other MRs", none: noChangesText s, wide: wideOf, dim: [], group: false, mr: true, dashed: map mentionKey (mentions s.changes s.todos), bar: graphBar s, note: hiddenText s.changesHidden }
+    { graph: if s.changesLoaded then Just (mrGraph (visible (changesProps s).filter s.showEnded (projChanges s)) (projTodos s)) else Nothing, missing: false, room, flash: s.flash, ids: "ai.changes.graph", lone: "Other MRs", none: noChangesText s, wide: wideOf, dim: [], group: false, mr: true, dashed: map mentionKey (mentions s.changes s.todos), bar: graphBar s, note: if Proj.narrowed s.project then Nothing else hiddenText s.changesHidden }
   else
     -- #2032: the lane's tab filters it; the rows kept only for a link are dimmed; lone rows group by kind
     let
-      tg = tabGraph s.todoTab <$> s.graph
+      tg = tabGraph s.todoTab <<< projGraph s <$> s.graph
     in
-      { graph: _.graph <$> tg, missing: s.graphMissing, room, flash: s.flash, ids: "ai.todos.graph", lone: "No waits", none: "Nothing in this tab.", wide: wideOf, dim: maybe [] _.dim tg, group: true, mr: false, dashed: [], bar: graphBar s, note: Nothing }
+      { graph: _.graph <$> tg, missing: s.graphMissing, room, flash: s.flash, ids: "ai.todos.graph", lone: "No waits", none: maybe "Nothing in this tab." (\w -> "No to-dos here " <> w <> ".") (Proj.scopeWords s.project), wide: wideOf, dim: maybe [] _.dim tg, group: true, mr: false, dashed: [], bar: graphBar s, note: Nothing }
   where
   -- to-do #960: Wide only where the sheet is wider than the lane
   wideOf = if GraphPanel.wideHelps s.width room then Just (GraphWide (Just l)) else Nothing
@@ -993,8 +1007,54 @@ chatOn s = elem Chat (viewOf s).panes
 refsOf :: State -> RefCtx
 refsOf s = refCtx s.todosLoaded s.todos s.changesLoaded s.changes
 
+-- | Story #248: what a row's project is read from (Component.Projects), and the rows of the chosen project.
+projCtx :: State -> Proj.Ctx
+projCtx s = Proj.ctxOf s.todos s.agents.agents s.changes s.plan.page (storyTags s.plan.page)
+
+projTodos :: State -> Array Todo
+projTodos s = if Proj.narrowed s.project then let c = projCtx s in filter (Proj.inProject s.project <<< Proj.todoProject c) s.todos else s.todos
+
+projAgents :: State -> Array Agent
+projAgents s = if Proj.narrowed s.project then let c = projCtx s in filter (Proj.inProject s.project <<< Proj.agentProject c) s.agents.agents else s.agents.agents
+
+projChanges :: State -> Array Change
+projChanges s = if Proj.narrowed s.project then filter (Proj.inProject s.project <<< Proj.changeProject) s.changes else s.changes
+
+-- | The Plan lane's page with the chosen project's stories only.
+projPlan :: State -> PlanState
+projPlan s = if Proj.narrowed s.project then s.plan { page = s.plan.page <#> \pg -> pg { stories = filter (Proj.inProject s.project <<< Proj.storyProject) pg.stories } } else s.plan
+
+-- | The Plan lane's filter: its own (Ready only, the lane bar's words) and the chosen repo (for "could not be read").
+projPlanFilter :: State -> PlanFilter
+projPlanFilter s = s.planFilter { text = if s.tab == Plan then s.filter else "", repo = case s.project of
+  Proj.OneProject r -> Just r
+  _ -> Nothing }
+
+-- | Story #248: the to-do graph with the chosen project's to-dos only (and the links between them).
+projGraph :: State -> Graph -> Graph
+projGraph s g =
+  if not (Proj.narrowed s.project) then g
+  else
+    let
+      ids = map _.id (projTodos s)
+      gone = map _.id (filter (\n -> maybe false (\t -> not (elem t ids)) n.todo) g.nodes)
+    in
+      g { nodes = filter (\n -> not (elem n.id gone)) g.nodes, edges = filter (\e -> not (elem e.from gone || elem e.to gone)) g.edges }
+
+-- | The bridge's to-do counts; under a project, its open Reviews rows counted here (the PRs tab's red badge).
+projCounts :: State -> Maybe TodoCounts
+projCounts s = if Proj.narrowed s.project then s.todoCounts <#> \c -> c { reviews = length (filter (\t -> t.source == "review" && not t.done) (projTodos s)) } else s.todoCounts
+
+-- | The lane bar's Project menu: every repo a to-do, a worker, a change or a story is in.
+projectEntries :: State -> Array Proj.Entry
+projectEntries s =
+  let
+    c = projCtx s
+  in
+    Proj.entries c s.project (map (Proj.todoProject c) s.todos <> map (Proj.agentProject c) s.agents.agents <> map Proj.changeProject s.changes <> maybe [] (\pg -> map Proj.storyProject pg.stories) s.plan.page)
+
 agentsProps :: State -> AgentsPanel.Props
-agentsProps s = { refs: refsOf s, agents: workRows s.showSystem s.agents.agents, work: s.work { reveal = s.work.reveal && not (null (hiddenRows s.work (workRows s.showSystem s.agents.agents))) }, tab: s.agentsTab, finished: finishedOf s, counts: s.finishedCounts, olderMore: s.olderMore, now: s.now, dismissed: maybe [] _.dismissedFinished s.bridgeHost, tz: s.tz, filter: if s.tab == Agents then s.filter else "", search: s.finishedSearch, cursor: s.cursor, flash: s.flash, loaded: s.agentsLoaded, open: s.openAgents, images: s.images, zoomed: s.zoomed, changes: s.changes, todos: s.todos, wrongAsk: s.wrongAsk, stopAsk: s.stopAsk, wrongSending: s.wrongSending, resumeSending: s.resumeSending, wrongNote: s.wrongNote, stories: storyTags s.plan.page, ask: { now: s.now, asking: s.askSending }, askNote: s.askNote }
+agentsProps s = { refs: refsOf s, agents: workRows s.showSystem (projAgents s), work: s.work { reveal = s.work.reveal && not (null (hiddenRows s.work (workRows s.showSystem (projAgents s)))) }, tab: s.agentsTab, finished: if Proj.narrowed s.project then Nothing else finishedOf s, scope: Proj.scopeWords s.project, counts: if Proj.narrowed s.project then Nothing else s.finishedCounts, olderMore: s.olderMore, now: s.now, dismissed: maybe [] _.dismissedFinished s.bridgeHost, tz: s.tz, filter: if s.tab == Agents then s.filter else "", search: s.finishedSearch, cursor: s.cursor, flash: s.flash, loaded: s.agentsLoaded, open: s.openAgents, images: s.images, zoomed: s.zoomed, changes: s.changes, todos: s.todos, wrongAsk: s.wrongAsk, stopAsk: s.stopAsk, wrongSending: s.wrongSending, resumeSending: s.resumeSending, wrongNote: s.wrongNote, stories: storyTags s.plan.page, ask: { now: s.now, asking: s.askSending }, askNote: s.askNote }
 
 -- | The Finished tab's number: the bridge's count (without system jobs unless they are shown), else an older bridge's total.
 finishedOf :: State -> Maybe Int
@@ -1003,7 +1063,7 @@ finishedOf s = case s.finishedCounts of
   Nothing -> s.finished
 
 todosProps :: State -> TodosPanel.Props
-todosProps s = { refs: refsOf s, todos: s.todos, tab: s.todoTab, folded: s.blockedFolded, filter: if s.tab == Todos then s.filter else "", now: s.now, cursor: s.cursor, flash: s.flash, loaded: s.todosLoaded, ticking: s.ticking, stepDrafts: s.stepDrafts, open: s.openTodos, changes: s.changes, changesLoaded: s.changesLoaded, tz: s.tz, src: s.todoSrc, oneTap: map _.id (filter answersOnTap (openCards s)), pick: s.qPick, picking: s.qPicking, pickError: s.qPickError, counts: s.todoCounts, images: s.images, zoomed: s.zoomed, stories: storyTags s.plan.page }
+todosProps s = { refs: refsOf s, todos: projTodos s, tab: s.todoTab, folded: s.blockedFolded, filter: if s.tab == Todos then s.filter else "", now: s.now, cursor: s.cursor, flash: s.flash, loaded: s.todosLoaded, ticking: s.ticking, stepDrafts: s.stepDrafts, open: s.openTodos, changes: s.changes, changesLoaded: s.changesLoaded, tz: s.tz, src: s.todoSrc, oneTap: map _.id (filter answersOnTap (openCards s)), pick: s.qPick, picking: s.qPicking, pickError: s.qPickError, counts: s.todoCounts, scope: Proj.scopeWords s.project, images: s.images, zoomed: s.zoomed, stories: storyTags s.plan.page }
 
 -- | The composer's chip: "Re: to-do #9 Pick the change" while that row is still in the list (#1999, #2013), or the
 -- | message a Reply answers.
@@ -1018,7 +1078,7 @@ replyingChip :: State -> Maybe String
 replyingChip s = s.replying >>= replyChip { todos: s.todos, agents: s.agents.agents, changes: s.changes, one: if isJust s.bridgeHost then (changeWordsOf s).one else maybe "Change" _.one s.changesNames }
 
 changesProps :: State -> ChangesPanel.Props
-changesProps s = { empty: noChangesText s, changes: s.changes, checkedAt: s.checkedAt, now: s.now, filter: if s.tab == Changes then s.filter else "", showEnded: s.showEnded, cursor: s.cursor, flash: s.flash, loaded: s.changesLoaded, reviewName: s.changesReview, hidden: s.changesHidden, fixing: s.fixing, fixSent: s.fixSent, fixSending: s.fixSending, fixError: s.fixError, reviewsBy: maybe O.empty _.reviewsBy s.todoCounts, handledBy: foldl (\m t -> case t.change of
+changesProps s = { empty: noChangesText s, changes: projChanges s, checkedAt: s.checkedAt, now: s.now, filter: if s.tab == Changes then s.filter else "", showEnded: s.showEnded, cursor: s.cursor, flash: s.flash, loaded: s.changesLoaded, reviewName: s.changesReview, hidden: if Proj.narrowed s.project then { repo: 0, age: 0 } else s.changesHidden, fixing: s.fixing, fixSent: s.fixSent, fixSending: s.fixSending, fixError: s.fixError, reviewsBy: maybe O.empty _.reviewsBy s.todoCounts, handledBy: foldl (\m t -> case t.change of
     Just ch | t.source == "review" && t.done -> O.alter (\n -> Just (fromMaybe 0 n + 1)) ch m
     _ -> m) O.empty s.todos }
 
@@ -1099,9 +1159,8 @@ handleAction = case _ of
     at <- liftEffect (Prefs.get "agentsTab")
     tt <- liftEffect (Prefs.get "todoTab")
     tf <- liftEffect (Prefs.get "todoFrom")
-    tr <- liftEffect (Prefs.get "todoRepo")
+    proj <- liftEffect (Prefs.get "project")
     jl <- liftEffect (Prefs.get "jiraList")
-    pr <- liftEffect (Prefs.get "planRepo")
     pReady <- liftEffect (Prefs.get "planReady")
     bf <- liftEffect (Prefs.get "blockedFolded")
     se <- liftEffect (Prefs.get "changesShowEnded")
@@ -1133,13 +1192,11 @@ handleAction = case _ of
       , todoTab = fromMaybe ForYou (tt >>= parseTab)
       , todoSrc =
           { from: fromMaybe noFilter.from (tf >>= parseSrc)
-          , repo: case tr of
-              Just "" -> Nothing
-              r -> r
           , change: Nothing
           }
       , jiraPick = jl
-      , planFilter = noPlanFilter { repo = pr, ready = pReady == Just "1" }
+      , planFilter = noPlanFilter { ready = pReady == Just "1" }
+      , project = Proj.parseProject proj
       , blockedFolded = bf == Just "1"
       , showEnded = se == Just "1"
       , showSystem = sysJobs == Just "1"
@@ -1421,18 +1478,16 @@ handleAction = case _ of
     H.modify_ \st -> st { todoSrc = st.todoSrc { from = x, change = Nothing }, cursor = Nothing }
     liftEffect (Prefs.set "todoFrom" (srcId x))
   ReviewsHandled changeId -> do
-    H.modify_ \st -> st { todoSrc = { from: Reviews, repo: Nothing, change: Just changeId }, todoTab = Done, cursor = Nothing }
+    H.modify_ \st -> st { todoSrc = { from: Reviews, change: Just changeId }, todoTab = Done, cursor = Nothing }
     liftEffect do
       Prefs.set "todoFrom" (srcId Reviews)
-      Prefs.remove "todoRepo"
       Prefs.set "todoTab" (tabId Done)
     selectPane Todos
   ReviewsAll -> H.modify_ \st -> st { todoSrc = st.todoSrc { change = Nothing }, cursor = Nothing }
   ReviewsOpen changeId -> do
-    H.modify_ \st -> st { todoSrc = { from: Reviews, repo: Nothing, change: Just changeId }, todoTab = ForYou, cursor = Nothing }
+    H.modify_ \st -> st { todoSrc = { from: Reviews, change: Just changeId }, todoTab = ForYou, cursor = Nothing }
     liftEffect do
       Prefs.set "todoFrom" (srcId Reviews)
-      Prefs.remove "todoRepo"
       Prefs.set "todoTab" (tabId ForYou)
     selectPane Todos
   PlanOpen x -> do
@@ -1448,9 +1503,6 @@ handleAction = case _ of
     s <- H.get
     H.modify_ _ { planOpen = last s.planTrail, planTrail = fromMaybe [] (init s.planTrail) }
     planShown
-  PlanRepo x -> do
-    H.modify_ \st -> st { planFilter = st.planFilter { repo = x } }
-    liftEffect (maybe (Prefs.remove "planRepo") (Prefs.set "planRepo") x)
   PlanReady b -> do
     H.modify_ \st -> st { planFilter = st.planFilter { ready = b } }
     liftEffect (if b then Prefs.set "planReady" "1" else Prefs.remove "planReady")
@@ -1484,9 +1536,10 @@ handleAction = case _ of
   JiraPick x -> do
     H.modify_ _ { jiraPick = x }
     liftEffect (maybe (Prefs.remove "jiraList") (Prefs.set "jiraList") x)
-  TodoRepo r -> do
-    H.modify_ \st -> st { todoSrc = st.todoSrc { repo = if r == "" then Nothing else Just r }, cursor = Nothing }
-    liftEffect (if r == "" then Prefs.remove "todoRepo" else Prefs.set "todoRepo" r)
+  SetProject v -> do
+    let p = Proj.parseProject (Just v)
+    H.modify_ _ { project = p, cursor = Nothing }
+    liftEffect (maybe (Prefs.remove "project") (Prefs.set "project") (Proj.projectPref p))
   FoldBlocked -> do
     s <- H.modify \st -> st { blockedFolded = not st.blockedFolded }
     liftEffect (Prefs.set "blockedFolded" (if s.blockedFolded then "1" else "0"))
@@ -1681,6 +1734,7 @@ handleAction = case _ of
     H.modify_ \st -> st { stepDrafts = M.insert (show id <> ":" <> show n) v st.stepDrafts }
     unless (trim v == "") (tickStep id n true (Just (trim v)))
   DismissTodo id -> dismiss id
+  LaterTodo id park -> moveLater id park
   SeenTodo id -> markTodosSeen [ id ] (\_ -> seenTodo id)
   PriorityTodo id p -> setPriority id p
   SeenAll ids -> markTodosSeen ids seenTodos
@@ -2279,6 +2333,29 @@ dismiss id = do
           H.modify_ \st -> st { ticking = delete id st.ticking, todos = map (\t -> if t.id == id then row else t) st.todos, tickError = Just { text: errorText e, at: now } }
           failed e
 
+-- | Later and Bring back (story #253): the row moves tab at once (Later; or its owner's column, the bridge's `later.for`),
+-- | is sent, and is put back as it was on a refusal (with the reason). The next poll brings the bridge's own view of it.
+moveLater :: forall o m. MonadAff m => MonadBridge m => Int -> Boolean -> H.HalogenM State Action () o m Unit
+moveLater id park = do
+  s0 <- H.get
+  unless (elem id s0.ticking) do
+    for_ (find (\t -> t.id == id && not t.done && elem (if park then "later" else "back") (handActions t)) s0.todos) \row -> do
+      let
+        home = maybe (if row.kind == "for-claude" then "forClaude" else "forYou") (\l -> if l.for == "claude" then "forClaude" else "forYou") row.later
+        moved t =
+          if park then t { tab = Just "open", later = Just { for: if t.tab == Just "forClaude" then "claude" else "you", tag: if t.tab == Just "forClaude" then "For Claude" else "For you" }, actions = map (\as -> filter (_ /= "later") as <> [ "back" ]) t.actions }
+          else t { tab = Just home, later = Nothing, actions = map (\as -> filter (_ /= "back") as <> [ "later" ]) t.actions }
+      H.modify_ \st -> st { ticking = cons id st.ticking, todos = map (\t -> if t.id == id then moved t else t) st.todos, tickError = Nothing, openTodos = delete id st.openTodos } -- review: it arrives closed, as its new neighbours are
+      r <- laterTodo id park
+      now <- H.gets _.now
+      case r of
+        Right _ -> do
+          H.modify_ \st -> st { ticking = delete id st.ticking }
+          round [ PollTodos ]
+        Left e -> do
+          H.modify_ \st -> st { ticking = delete id st.ticking, todos = map (\t -> if t.id == id then row else t) st.todos, tickError = Just { text: errorText e, at: now } }
+          failed e
+
 -- | His priority chip: drawn at once (and marked his), sent, put back as it was on a refusal (with the reason). The next
 -- | poll brings the row to its place in the bridge's order.
 setPriority :: forall o m. MonadAff m => MonadBridge m => Int -> String -> H.HalogenM State Action () o m Unit
@@ -2844,12 +2921,12 @@ jumpRow t = do
   s <- H.get
   case stripPrefix (Pattern "todo:") t of
     Just n -> do
-      for_ (find (\x -> show x.id == n) s.todos) \row -> H.modify_ \st -> st { todoTab = tabOf row, blockedFolded = false, todoSrc = if passes st.todoSrc row then st.todoSrc else noFilter } -- a jump to a row the From filter hides shows every row
+      for_ (find (\x -> show x.id == n) s.todos) \row -> H.modify_ \st -> st { todoTab = tabOf row, blockedFolded = false, todoSrc = if passes st.todoSrc row then st.todoSrc else noFilter, project = if Proj.inProject st.project (Proj.todoProject (projCtx st) row) then st.project else Proj.AllProjects } -- a jump to a row the From filter or the project hides shows every row
       selectPane Todos
     Nothing -> case stripPrefix (Pattern "agent:") t of
       Just a -> do
         for_ (find (\x -> x.id == a) s.agents.agents) \row -> do
-          H.modify_ \st -> st { agentsTab = if row.show.group == "finished" then "finished" else "now", work = st.work { reveal = st.work.reveal || isHidden st.work.hidden row } } -- a jump to a hidden row shows the hidden rows (for now)
+          H.modify_ \st -> st { agentsTab = if row.show.group == "finished" then "finished" else "now", work = st.work { reveal = st.work.reveal || isHidden st.work.hidden row }, project = if Proj.inProject st.project (Proj.agentProject (projCtx st) row) then st.project else Proj.AllProjects } -- a jump to a hidden row shows the hidden rows (for now)
           -- a jump to a row whose kind is off turns that kind back on (kept: it is what the chips now show)
           when (not (kept row) && elem (kindOf row) s.work.kindsOff) do
             s' <- H.modify \st -> st { work = st.work { kindsOff = filter (_ /= kindOf row) st.work.kindsOff } }
@@ -2858,7 +2935,9 @@ jumpRow t = do
       Nothing
         | Just x <- stripPrefix (Pattern "change:") t -> do
             -- story #246: a jump to a merged or closed change shows them for now (not saved)
-            for_ (find (\c -> c.id == x) s.changes) \c -> when (not (isLive c)) (H.modify_ _ { showEnded = true })
+            for_ (find (\c -> c.id == x) s.changes) \c -> do
+              when (not (isLive c)) (H.modify_ _ { showEnded = true })
+              unless (Proj.inProject s.project (Proj.changeProject c)) (H.modify_ _ { project = Proj.AllProjects }) -- story #248: a jump shows the row
             selectPane Changes
         | isJust (stripPrefix (Pattern "ask:") t) -> selectPane Chat -- #159: a question or permission card is in the Chat lane
         | isJust (stripPrefix (Pattern "note:") t) -> selectPane Chat -- to-do #212: a to-do's note, in the Chat lane when it is loaded
@@ -3165,9 +3244,11 @@ changeWordsOf s = changeWords (_.id <$> s.bridgeHost) s.changesNames
 
 -- | To-do #974: the empty changes lane in the host's words.
 noChangesText :: State -> String
-noChangesText s = case _.id <$> s.bridgeHost of
-  Just "github" -> "No pull requests tracked."
-  _ -> "No merge requests tracked."
+noChangesText s = case _.id <$> s.bridgeHost, Proj.scopeWords s.project of
+  Just "github", Nothing -> "No pull requests tracked."
+  Just "github", Just w -> "No pull requests " <> w <> "."
+  _, Nothing -> "No merge requests tracked."
+  _, Just w -> "No merge requests " <> w <> "."
 
 -- | To-do #974: the Plan lane only where the code host can fill it (an older bridge says nothing: shown).
 planOk :: State -> Boolean

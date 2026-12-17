@@ -44,13 +44,15 @@ function fitAll() {
       + [...lead.querySelectorAll(".title > :not(.title-text)")].reduce((a, c) => a + c.getBoundingClientRect().width, 0);
     const room = Math.max(0.4 * headW, headW - hgap - leadRest - titleW - 1);
     const kids = [...m.children].filter(c => c !== more && c.getBoundingClientRect().width > 0);
-    const pinnedEls = kids.filter(c => c.classList.contains("id"));
-    const chips = kids.filter(c => !c.classList.contains("id"));
+    const pinned_ = c => c.classList.contains("id") || c.classList.contains("pin"); // .pin: a parked row's owner tag (story #253), never hidden
+    const pinnedEls = kids.filter(pinned_);
+    const chips = kids.filter(c => !pinned_(c));
     const gap = parseFloat(getComputedStyle(m).columnGap) || 0;
     const ts = parseFloat(getComputedStyle(document.documentElement).getPropertyValue("--ts")) || 1;
     const pinned = pinnedEls.reduce((a, c) => a + c.getBoundingClientRect().width, 0);
-    const keep = keepCount(chips.map(c => c.getBoundingClientRect().width), room, pinned, MORE_W * ts, gap);
-    plan.push({m, more, hide: chips.slice(keep), n: chips.length - keep, room});
+    const room_ = Math.max(room, Math.ceil(pinned + gap * pinnedEls.length + 1)); // review (story #253): the pinned ones always fit whole, never clipped
+    const keep = keepCount(chips.map(c => c.getBoundingClientRect().width), room_, pinned, MORE_W * ts, gap);
+    plan.push({m, more, hide: chips.slice(keep), n: chips.length - keep, room: room_});
   }
   // write: hide what did not fit and say how many
   for (const {m, more, hide, n, room} of plan) {

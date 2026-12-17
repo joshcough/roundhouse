@@ -28,13 +28,13 @@ const topRules = () => [...css.replace(/@(?:media|container)[^{]+\{(?:[^{}]*\{[^
 const has = (rules, sel, decl) => rules.some(r => r.sels.includes(sel) && decl.test(r.body));
 const COARSE = /\(pointer: coarse\)/;
 
-test("#980: under a finger the lane bar, the header's buttons, the To do lane's chips and menu, and a note's Reply and ⋯ are at least 44 px tall", () => {
+test("#980: under a finger the lane bar, the header's buttons, the To do lane's chips, the Project menu, and a note's Reply and ⋯ are at least 44 px tall", () => {
   const coarse = rulesIn(COARSE);
   const tall = /min-height:\s*44px/;
   const items = {
     "lane bar": [".tab"],
     "header buttons": [".top .help-btn", ".top .chip.conn", ".notice-open", ".top .linkish.cards", ".lane-btn"],
-    "To do chips and menu": [".subtab", ".src-repo"],
+    "To do chips and the Project menu": [".subtab", ".proj-select"],
     "Chat": [".bubble .meta .reply-btn", ".bubble .meta .react-btn", ".chat .cards .linkish", ".compose-row .send", ".compose-row .attach"],
   };
   for (const [what, sels] of Object.entries(items)) for (const sel of sels) assert.ok(has(coarse, sel, tall), `${what}: ${sel} is at least 44 px tall under a finger`);

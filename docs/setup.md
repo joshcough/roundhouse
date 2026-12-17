@@ -338,7 +338,7 @@ turn on by themselves once what they watch is set up (GitHub owners ticked under
   queue, which merges it on green checks (a repo whose merges are by hand gets the PR and is never queued). Every entry
   passes the repo-public word check first (`tools/public-words.mjs`: the words this repo's own test bans, email
   addresses, home folders, private host names, and your own words, one per line, in `<state>/private-words.txt`, for
-  company and work-host names that cannot be listed in a public repo); one it refuses is held back and the row says
+  company and work-host names that cannot be listed in a public repo). Before the check the owner's name (a line `@owner <first name>` in that file, never written in the repo) becomes "the owner" and a second machine's name becomes "a second Mac"; product names are allowed in the decisions file of that product's own repos (`PRODUCT_ALLOW` in `tools/public-words.mjs`, keyed by repo). One it still refuses is held back and the row says
   why. Each Catch up row shows one line: "Decision will be logged in o/r (docs/decisions.md, next daily PR)", "Decision logged in
   o/r (docs/decisions.md, PR #12)" (a link) or "Decision not logged in o/r: held back, <why>". Rows ticked before the bridge
   started recording are added once by `node tools/decisions-backfill.mjs` (`--dry-run` first lists them, by repo, and

@@ -97,6 +97,13 @@ a { color: var(--accent); }
 }
 .tab { background: none; border: 0; border-bottom: 2px solid transparent; padding: 6px 10px; cursor: pointer; color: var(--dim); white-space: nowrap; }
 .tab.on { color: var(--text); border-bottom-color: var(--gold); }
+/* story #248: the lane bar's Project menu narrows every panel to one repo; accent-edged while it narrows (not All) */
+.proj-pick { display: inline-flex; align-items: center; gap: 6px; margin-left: 8px; color: var(--dim); white-space: nowrap; flex: none; }
+.proj-word { font-size: .85em; }
+.proj-select { background: var(--panel); color: var(--text); border: 1px solid var(--grid); border-radius: 10px; padding: 2px 8px; font: inherit; font-size: .9em; max-width: 12em; cursor: pointer; }
+.proj-pick.on .proj-select { border-color: var(--accent); }
+.proj-pick.on .proj-word { color: var(--text); }
+.proj-select:focus-visible { outline: 2px solid var(--accent); outline-offset: 1px; }
 .filter { margin-left: auto; background: var(--panel); border: 1px solid var(--grid); border-radius: 6px; padding: 4px 8px; min-width: 0; width: 200px; }
 .finished-search { display: block; width: 100%; box-sizing: border-box; margin: 0 0 8px; background: var(--panel2); color: var(--text); border: 1px solid var(--grid); border-radius: 10px; padding: 8px 10px; font: inherit; font-size: calc(14px * var(--ts, 1)); min-height: 40px; } /* to-do #343: Work › Finished */
 .finished-search:focus { outline: none; border-color: var(--accent); }
@@ -700,6 +707,7 @@ body:has(.toast) .pane:not(.p-chat) { padding-bottom: calc(4em + 80px); }
 .detail-none p { margin: 0 0 6px; color: var(--dim); }
 .detail-none .ask, .about-clear { background: var(--panel2); border: 1px solid var(--grid); border-radius: 12px; padding: 3px 12px; cursor: pointer; }
 .detail-none .ask:hover { border-color: var(--accent); }
+.detail-none:has(.later-btn) { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; } /* story #253: Move to Later / Bring back beside Reply; wrapped, an even gap */
 .fact { display: flex; gap: 10px; align-items: baseline; flex-wrap: wrap; }
 .fact-k { flex: none; width: 72px; font-size: calc(12px * var(--ts, 1)); }
 .fact-v { flex: 1; min-width: 0; overflow-wrap: anywhere; }
@@ -780,12 +788,11 @@ body:has(.toast) .pane:not(.p-chat) { padding-bottom: calc(4em + 80px); }
 
 /* #2019: the new-version bar under the header (a different board build is being served; Reload gets it) */
 
-/* The To do lane's sources (docs/plans/2026-12-10-todo-sources.md): the From chips and repo menu over the tabs, a small
+/* The To do lane's sources (docs/plans/2026-12-10-todo-sources.md): the From chips over the tabs, a small
    tag on each row (Quick / Issue / Plan, its repo, a plan's file), and an issue's link or a plan's mark where a quick row
    has its box (never ticked by hand). */
 .src-bar { display: flex; align-items: center; gap: 6px; flex-wrap: wrap; margin: 10px 0 0; font-size: calc(12px * var(--ts, 1)); }
 .src-bar .subtab { font-size: calc(12px * var(--ts, 1)); padding: 1px 10px; }
-.src-repo { background: var(--panel); color: var(--text); border: 1px solid var(--grid); border-radius: 12px; padding: 1px 8px; font: inherit; font-size: calc(12px * var(--ts, 1)); max-width: 14em; }
 /* Priority (msg 183): a to-do's priority chip, one click to the next level. The word always names the level; High
    is warn-coloured with an up mark, Low dim with a down mark, Normal quiet (no border until hovered). A level he chose
    himself has a solid border. */
@@ -825,6 +832,8 @@ body:has(.toast) .pane:not(.p-chat) { padding-bottom: calc(4em + 80px); }
 .row.todo .lead { display: flex; align-items: baseline; gap: 8px; flex: 0 1 auto; min-width: 0; max-width: 100%; }
 .row.todo .lead .title { flex: 0 1 auto; min-width: 0; }
 .row.todo .row-meta { flex: 1 1 auto; min-width: 0; max-width: 100%; display: flex; flex-wrap: wrap; align-items: center; justify-content: flex-end; gap: 4px 8px; }
+.row.todo .row-meta:has(> .pin) { min-width: min-content; } /* story #253: a parked row's owner tag is never clipped */
+.row.todo .row-meta > .pin { flex-shrink: 0; }
 .row.todo .row-meta .chip { font-size: calc(11px * var(--ts, 1)); padding: 0 8px; margin-right: auto; }
 .row.todo .src-tag.src-quick { display: none; }
 /* To-do #1272 ("They can't be shrunk down to one line or even two lines"): a closed to-do row is at most 2 lines. The
@@ -1344,14 +1353,14 @@ a.plan-work-link { color: var(--link); text-decoration: underline; text-underlin
 .settings-confirm-row button { font-size: calc(14px * var(--ts, 1)); border-radius: 10px; padding: 8px 14px; }
 
 /* To-dos #980 and #985 (the reviewers of #187 and #189): every control a finger uses is at least 44 px (the style
-   guide) under a finger. Bars and menus grow: the lane bar, the header's buttons, a lane's ⋯ and ×, the To do lane's
-   chips and repo menu, a note's Reply and ⋯, the composer's clip and Send. A row's own buttons stay drawn small (msg
+   guide) under a finger. Bars and menus grow: the lane bar, the header's buttons, a lane's ⋯ and ×, the lane bar's Project menu, the To do lane's
+   chips, a note's Reply and ⋯, the composer's clip and Send. A row's own buttons stay drawn small (msg
    #1067: Stop and Ask Claude as big stacked buttons made each row huge): its opener, box, priority, Stop, Resume, Ask
    Claude, Fix it, its story chip, a question's answers. Each takes a 44 px hit area from an invisible ::after centred on
    it; a later one is drawn over an earlier one, so where two meet the nearer button wins. Measured by
    node board/tools/shots.mjs <port> --touch <out dir>. */
 @media (pointer: coarse) {
-  .tab, .top .help-btn, .top .chip.conn, .notice-open, .lane-btn, .subtab, .src-repo, .src-bar .only-change, .chat .cards .linkish, .compose-row .attach, .compose-row .send { min-height: 44px; }
+  .tab, .top .help-btn, .top .chip.conn, .notice-open, .lane-btn, .subtab, .proj-select, .src-bar .only-change, .chat .cards .linkish, .compose-row .attach, .compose-row .send { min-height: 44px; }
   .top .help-btn, .lane-btn:not(.mode), .compose-row .attach, .compose-row .send { min-width: 44px; }
   .top .linkish.cards { min-height: 44px; display: inline-flex; align-items: center; }
   .notice-open { padding-top: 0; padding-bottom: 0; }

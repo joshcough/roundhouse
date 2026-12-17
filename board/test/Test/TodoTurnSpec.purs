@@ -44,13 +44,13 @@ old = row """{"id": 3, "title": "Sign in to Xcode", "kind": "for-you", "created"
 facts :: Tab -> Array Todo -> Array Int -> Array String
 facts tab todos open = htmlFacts $ TodosPanel.render
   { refs: noRefs, todos, tab, folded: false, filter: "", now: 0.0, cursor: Nothing, flash: Nothing, loaded: true, ticking: [], stepDrafts: M.empty, open
-  , changes: [], changesLoaded: false, tz: 0.0, src: noFilter, oneTap: [], pick: Nothing, picking: [], pickError: Nothing, counts: Nothing, images: M.empty, zoomed: [], stories: M.empty }
+  , changes: [], changesLoaded: false, tz: 0.0, src: noFilter, oneTap: [], pick: Nothing, picking: [], pickError: Nothing, counts: Nothing, scope: Nothing, images: M.empty, zoomed: [], stories: M.empty }
 
 spec :: Spec Unit
 spec = describe "to-do lanes: whose move it is" do
-  it "the tabs are Needs you and Claude's work, each with a caption; Later, Catch up and Done have none" do
+  it "the tabs are Needs you and Claude's work, each with a caption, Later too (story #253); Catch up and Done have none" do
     map tabName tabs `shouldEqual` [ "Needs you", "Claude's work", "Later", "Catch up", "Done" ]
-    map tabCaption tabs `shouldEqual` [ Just "Only you can do these. Claude is waiting.", Just "Claude does these. Nothing here needs you.", Nothing, Nothing, Nothing ]
+    map tabCaption tabs `shouldEqual` [ Just "Only you can do these. Claude is waiting.", Just "Claude does these. Nothing here needs you.", Just "Parked for now: nobody starts these. Bring back returns a row to its column.", Nothing, Nothing ]
     elem "text=Only you can do these. Claude is waiting." (facts ForYou his []) `shouldEqual` true
     elem "text=Claude does these. Nothing here needs you." (facts ForClaude his []) `shouldEqual` true
     elem "testid=ai.todos.caption" (facts Done his []) `shouldEqual` false

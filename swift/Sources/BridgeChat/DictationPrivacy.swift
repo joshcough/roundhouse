@@ -42,13 +42,29 @@ public enum DictationPrivacy {
     public static func keepOnDevice(_ defaults: UserDefaults = .standard, supportsOnDevice: Bool = onDeviceSupported) -> Bool {
         if let v = defaults.object(forKey: keepOnDeviceKey) as? Bool { return v }
         guard let old = defaults.object(forKey: localOnlyKey) as? Bool else { return false }
-        let macInUse = supportsOnDevice && defaults.bool(forKey: DictationRefine.offeredKey) && DictationRefine.useMac(defaults)
+        // the Mac's switch as it was then: on unless turned off
+        let macInUse = supportsOnDevice && defaults.bool(forKey: DictationRefine.offeredKey) && (defaults.object(forKey: DictationRefine.useMacKey) as? Bool ?? true)
         let keep = old && !macInUse
         defaults.set(keep, forKey: keepOnDeviceKey)
         return keep
     }
 
     public static func setKeepOnDevice(_ on: Bool, _ defaults: UserDefaults = .standard) { defaults.set(on, forKey: keepOnDeviceKey) }
+
+    /// What one bridge profile keeps of dictation (story #240): the choice and what that bridge said about the add-on.
+    /// BridgeProfiles keeps a copy in each profile and puts the live one's here on a switch; everything else reads these
+    /// keys as before. The old `localOnlyKey` stays out: it is read once, into `keepOnDeviceKey`.
+    public static let profileKeys = [keepOnDeviceKey, DictationRefine.useMacKey, DictationRefine.offeredKey]
+    /// The live values of `profileKeys` (a key never set is left out).
+    public static func profileValues(_ defaults: UserDefaults = .standard) -> [String: Bool] {
+        var out: [String: Bool] = [:]
+        for k in profileKeys { if let v = defaults.object(forKey: k) as? Bool { out[k] = v } }
+        return out
+    }
+    /// A profile's values made live; a key it has not got is cleared (a new profile starts from the defaults).
+    public static func adoptProfileValues(_ values: [String: Bool]?, _ defaults: UserDefaults = .standard) {
+        for k in profileKeys { if let v = values?[k] { defaults.set(v, forKey: k) } else { defaults.removeObject(forKey: k) } }
+    }
 
     /// One segment's `requiresOnDeviceRecognition`: always with the switch on (fails closed), else on-device when it can be.
     public static func requiresOnDevice(_ recognizer: OnDeviceRecognizing, localOnly: Bool) -> Bool {
@@ -80,6 +96,10 @@ public enum DictationPrivacy {
 /// Settings' Dictation section, in every app (BridgeSettingsView) and in the board (the app's prefs): one builder, so
 /// the two never say different things (to-do #836).
 ///
+/// Story #240: the Mac's option is shown only once the live bridge said it has the Dictation add-on (`offeredKey` true;
+/// Settings asks each time it opens), and on a device that recognises speech itself "This iPad only" is picked until
+/// he picks the Mac.
+///
 /// It is one choice, "Where your voice goes when you tap Speak", not switches. A first version had a switch with a second
 /// one under it; a reviewer new to the screen found that the first switch often changed nothing (a device that recognises
 /// speech itself sends nothing anywhere once the Mac is off) and that the second worked only with the first off. So the
@@ -110,35 +130,30 @@ public struct DictationSetting: Equatable, Sendable {
                             device: String = DictationPrivacy.deviceWord, onMac: Bool = DictationRefine.runsOnMac) -> [DictationSetting] {
         guard speech else { return [] }
         let keep = DictationPrivacy.keepOnDevice(defaults, supportsOnDevice: supportsOnDevice)
-        let mac = !keep && !onMac && DictationRefine.useMac(defaults)
-        // the Mac said it has no Whisper (nil: not asked yet, the first Speak asks)
-        let missing = defaults.object(forKey: DictationRefine.offeredKey) as? Bool == false
+        // the Mac's option: only on a phone or iPad whose bridge said it has the add-on (not asked yet: not shown)
+        let offersMac = !onMac && DictationRefine.offered(defaults) == true
+        let mac = !keep && offersMac && DictationRefine.useMac(defaults, supportsOnDevice: supportsOnDevice)
         let question = "Where your voice goes when you tap Speak"
         var out: [DictationSetting] = []
         func choice(_ key: String, _ label: String, _ help: String, on: Bool, warn: Bool = false) {
             out.append(.init(key: key, kind: .choice, label: label, help: help, on: on, warn: warn))
         }
-        func needsAddOn(_ meanwhile: String) -> String {
-            "Mac step not working yet: your Mac needs the Dictation add-on. Until then \(meanwhile) To add it, open the bridge's page on your Mac, then Settings, Add-ons."
-        }
         if supportsOnDevice {
             choice(deviceKey, "This \(device) only", "This \(device) writes the words, and nothing leaves it.", on: !mac)
-            if !onMac {
+            if offersMac {
                 choice(macKey, "This \(device), then your Mac",
-                       missing ? needsAddOn("this \(device) writes the words and nothing leaves it.")
-                           : "This \(device) writes the words. When you finish speaking, the recording goes to your own Mac, and the Mac's more accurate words replace them.",
-                       on: mac, warn: missing)
+                       "This \(device) writes the words. When you finish speaking, the recording goes to your own Mac, and the Mac's more accurate words replace them.",
+                       on: mac)
             }
         } else {
             if keep {
                 choice(deviceKey, "This \(device) only", "Not working: Speak will not start. Pick another option below to use Speak.", on: true, warn: true)
             }
             choice(appleKey, "Apple's servers", "Your voice is sent to Apple, which writes the words.", on: !keep && !mac)
-            if !onMac {
+            if offersMac {
                 choice(macKey, "Apple's servers, then your Mac",
-                       missing ? needsAddOn("your voice is sent to Apple, which writes the words.")
-                           : "Your voice is sent to Apple, which writes the words. When you finish speaking, the recording also goes to your own Mac, and the Mac's more accurate words replace them.",
-                       on: mac, warn: missing)
+                       "Your voice is sent to Apple, which writes the words. When you finish speaking, the recording also goes to your own Mac, and the Mac's more accurate words replace them.",
+                       on: mac)
             }
         }
         let cannot = supportsOnDevice ? "" : " This \(device) can't recognise speech by itself."

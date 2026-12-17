@@ -1,0 +1,1 @@
+- Settings, General, Dictation: "This iPhone only" (or iPad) is the default until you pick the Mac, and "then your Mac" shows only when your Mac has the Dictation add-on. Each bridge profile keeps its own choice (story #240).

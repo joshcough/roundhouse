@@ -23,6 +23,7 @@ final class BridgeChatLinkTests: XCTestCase {
         let name = "bridgechat-link-\(UUID().uuidString)"
         let defaults = try XCTUnwrap(UserDefaults(suiteName: name))
         addTeardownBlock { defaults.removePersistentDomain(forName: name) }
+        defaults.set(true, forKey: DictationRefine.useMacKey); defaults.set(true, forKey: DictationRefine.offeredKey)   // the Mac picked (story #240)
         let refiner = DictationRefiner(makeClient: { BridgeClient(config: BridgeConfig.fromDefaults(sessionKey: "t", defaultURL: nil, defaults: defaults)) },
                                        defaults: defaults)
         XCTAssertTrue(refiner.begin(allowed: true), "not known to be refused yet: a clip is recorded")

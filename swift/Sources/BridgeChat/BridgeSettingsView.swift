@@ -144,6 +144,11 @@ public struct BridgeSettingsView: View {
             }
         }
         .padding(.top, rows.isEmpty ? 0 : 8)
+        // story #240: ask the bridge whether it has the Dictation add-on each time Settings opens; the answer redraws the rows
+        .task {
+            guard DictationPrivacy.offered, !DictationRefine.runsOnMac else { return }
+            await DictationRefine.ask(BridgeClient(config: BridgeConfig.fromDefaults(sessionKey: sessionKey, defaultURL: defaultURL)))
+        }
     }
 
     private var notifications: some View {

@@ -37,6 +37,11 @@ final class DictationSettingsUITests: XCTestCase {
         waitForExpectations(timeout: timeout) { e in if e != nil { XCTFail(what) } }
     }
 
+    /// Scrolls the page until `e` is on screen (Huge text pushes Dictation down), at most a few swipes.
+    private func reveal(_ app: XCUIApplication, _ e: XCUIElement) {
+        for _ in 0..<6 where !(e.exists && e.isHittable && app.windows.firstMatch.frame.contains(e.frame)) { app.webViews.firstMatch.swipeUp(velocity: .slow) }
+    }
+
     func testOneChoiceOfWhereTheVoiceGoes() {
         let device = UIDevice.current.userInterfaceIdiom == .pad ? "iPad" : "iPhone"
         // the old switches as saved: "Dictation never leaves this iPad" on, "Use my Mac for dictation" off
@@ -68,5 +73,43 @@ final class DictationSettingsUITests: XCTestCase {
 
         only.tap()
         waitFor("This device only is picked again") { only.value as? String == "1" && mac.value as? String == "0" }
+    }
+
+    /// Story #240: nothing ever chosen, "This <device> only" is what he gets; the Mac's option shows only once the bridge
+    /// says it has the Dictation add-on (Settings asks each time it opens). At Default and Huge text.
+    func testNeverChosenIsThisDeviceOnlyAndTheMacShowsOnlyWithTheAddOn() {
+        let device = UIDevice.current.userInterfaceIdiom == .pad ? "iPad" : "iPhone"
+        for huge in [false, true] {
+            let size = huge ? "huge" : "default"
+            var defaults: [String: Any] = [:]
+            if huge { defaults[TextSize.key] = TextSize.huge.rawValue }
+            for addOn in [false, true] {
+                stub.setTranscribe(installed: addOn)
+                let seed = Seed(defaults: defaults, bridge: stub.url, fakeDictation: ["partials": ["hello"], "every": 0.4, "seconds": 3])
+                let app = UITestSupport.launch(seed, orientation: device == "iPad" ? .landscapeLeft : .portrait)
+                XCTAssertTrue(app.id("shell.board").waitForExistence(timeout: 15), "the board shell")
+                let gear = app.webViews.descendants(matching: .any).matching(NSPredicate(format: "label BEGINSWITH %@", "Settings")).firstMatch
+                XCTAssertTrue(gear.waitForExistence(timeout: 15), "the board's gear")
+                gear.tap()
+                let general = any(app, "General")
+                if general.waitForExistence(timeout: 10) { general.tap() }
+                let mac = app.webViews.descendants(matching: .any).matching(NSPredicate(format: "label BEGINSWITH %@", "This \(device), then your Mac")).firstMatch
+                if addOn {
+                    XCTAssertTrue(mac.waitForExistence(timeout: 10), "the bridge has the add-on: the Mac's option")
+                    let only = app.webViews.descendants(matching: .any).matching(NSPredicate(format: "label BEGINSWITH %@", "This \(device) only")).firstMatch
+                    XCTAssertEqual(only.value as? String, "1", "never chosen: this device only")
+                    XCTAssertEqual(mac.value as? String, "0")
+                    reveal(app, mac)
+                    shot("dictation-240-\(device)-\(size)-2-add-on")
+                } else {
+                    XCTAssertTrue(webText(app, "writes the words, and nothing leaves it.").waitForExistence(timeout: 10), "one outcome: a line")
+                    sleep(2)   // the ask has answered
+                    reveal(app, webText(app, "writes the words, and nothing leaves it."))
+                    XCTAssertFalse(mac.exists, "no add-on: no Mac option")
+                    shot("dictation-240-\(device)-\(size)-1-no-add-on")
+                }
+                app.terminate()
+            }
+        }
     }
 }

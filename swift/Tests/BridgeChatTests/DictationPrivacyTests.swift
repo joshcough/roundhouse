@@ -5,6 +5,15 @@ import XCTest
 /// Speak"), with a stub recognizer (no Speech framework here).
 final class DictationPrivacyTests: XCTestCase {
     struct StubRecognizer: OnDeviceRecognizing { var supportsOnDeviceRecognition: Bool }
+    /// GET /v1/jobs with its `transcribe` flag.
+    final class JobsStub: ChatTransport, @unchecked Sendable {
+        let transcribe: Bool
+        init(transcribe: Bool) { self.transcribe = transcribe }
+        func send(_ req: URLRequest) async throws -> (status: Int, lines: AsyncThrowingStream<String, Error>) {
+            let l = "{\"ok\":true,\"transcribe\":\(transcribe)}"
+            return (200, AsyncThrowingStream { c in c.yield(l); c.finish() })
+        }
+    }
 
     private func fresh(_ values: [String: Any] = [:]) -> UserDefaults {
         let name = "dictation-privacy-" + UUID().uuidString
@@ -22,14 +31,20 @@ final class DictationPrivacyTests: XCTestCase {
         XCTAssertNil(DictationPrivacy.refusal(StubRecognizer(supportsOnDeviceRecognition: false), keepOnDevice: false), "Apple's servers, as before")
     }
 
-    /// Nothing ever chosen: Speak does what it did. The device writes the words when it can, the Mac's pass runs, and a
-    /// device that cannot recognise speech keeps its Speak button.
-    func testNeverChosenIsOffAndTheMacRuns() {
+    /// Nothing ever chosen (story #240): a device that recognises speech itself keeps it there, no clip for the Mac even
+    /// when the bridge has the add-on; one that cannot keeps its Speak button and its Mac's pass, once the bridge said it
+    /// has the add-on.
+    func testNeverChosenStaysOnADeviceThatCanAndTheMacNeedsTheAddOn() {
         for supports in [true, false] {
-            let d = fresh()
+            let d = fresh([DictationRefine.offeredKey: true])
             XCTAssertFalse(DictationPrivacy.keepOnDevice(d, supportsOnDevice: supports))
-            XCTAssertTrue(DictationRefine.macRuns(d, supportsOnDevice: supports), "#723: the Mac's pass by default")
+            XCTAssertEqual(DictationRefine.macRuns(d, supportsOnDevice: supports), !supports, "story #240: this device only, where it can")
             XCTAssertNil(d.object(forKey: DictationPrivacy.keepOnDeviceKey), "nothing saved for a choice nobody made")
+            XCTAssertNil(d.object(forKey: DictationRefine.useMacKey))
+            d.removeObject(forKey: DictationRefine.offeredKey)
+            XCTAssertFalse(DictationRefine.macRuns(d, supportsOnDevice: supports), "not asked yet: no clip")
+            d.set(false, forKey: DictationRefine.offeredKey)
+            XCTAssertFalse(DictationRefine.macRuns(d, supportsOnDevice: supports), "no add-on: no clip")
         }
     }
 
@@ -38,11 +53,11 @@ final class DictationPrivacyTests: XCTestCase {
     func testTheOldSwitchesMigrate() {
         struct Case { let old: Bool; let mac: Bool?; let offered: Bool; let supports: Bool; let keep: Bool; let macRuns: Bool; let why: String }
         let cases = [
-            Case(old: false, mac: nil, offered: true, supports: true, keep: false, macRuns: true, why: "he let it leave: the Mac goes on"),
+            Case(old: false, mac: nil, offered: true, supports: true, keep: false, macRuns: false, why: "he let it leave, but never picked the Mac: this device (story #240)"),
             Case(old: false, mac: false, offered: true, supports: false, keep: false, macRuns: false, why: "Apple's servers, no Mac: as he had it"),
             Case(old: true, mac: false, offered: true, supports: true, keep: true, macRuns: false, why: "never leaves, Mac off: kept on the device"),
             Case(old: true, mac: nil, offered: false, supports: true, keep: true, macRuns: false, why: "never leaves, and no Mac's switch was ever shown: kept"),
-            Case(old: true, mac: nil, offered: true, supports: true, keep: false, macRuns: true, why: "both on: the Mac was hearing him, so it still does"),
+            Case(old: true, mac: nil, offered: true, supports: true, keep: false, macRuns: false, why: "both on, the Mac's never picked: this device (story #240)"),
             Case(old: true, mac: true, offered: true, supports: true, keep: false, macRuns: true, why: "both on by hand: the same"),
             Case(old: true, mac: true, offered: true, supports: false, keep: true, macRuns: false, why: "it refused to start before; it never opens Apple's servers by itself"),
         ]
@@ -62,7 +77,7 @@ final class DictationPrivacyTests: XCTestCase {
     }
 
     func testWhatHeSetsNowWins() {
-        let d = fresh([DictationPrivacy.localOnlyKey: false])
+        let d = fresh([DictationPrivacy.localOnlyKey: false, DictationRefine.useMacKey: true, DictationRefine.offeredKey: true])
         DictationPrivacy.setKeepOnDevice(true, d)
         XCTAssertTrue(DictationPrivacy.keepOnDevice(d, supportsOnDevice: true))
         XCTAssertFalse(DictationRefine.macRuns(d, supportsOnDevice: true), "kept on the device: no clip for the Mac, whatever its switch says")
@@ -85,7 +100,7 @@ final class DictationPrivacyTests: XCTestCase {
         var r = rows(d)
         XCTAssertEqual(r.map(\.kind), [.note, .choice, .choice])
         XCTAssertEqual(r.map(\.label), ["Where your voice goes when you tap Speak.", "This iPad only", "This iPad, then your Mac"])
-        XCTAssertEqual(picked(r), ["This iPad, then your Mac"], "nothing chosen: the Mac's pass, as before (#723)")
+        XCTAssertEqual(picked(r), ["This iPad only"], "story #240: nothing chosen, this iPad only")
         XCTAssertEqual(help(r, DictationSetting.deviceKey), "This iPad writes the words, and nothing leaves it.")
         XCTAssertEqual(help(r, DictationSetting.macKey), "This iPad writes the words. When you finish speaking, the recording goes to your own Mac, and the Mac's more accurate words replace them.")
 
@@ -105,8 +120,9 @@ final class DictationPrivacyTests: XCTestCase {
         // "never leaves" off and "Use my Mac" off on a device that recognises speech itself: nothing left it
         XCTAssertEqual(picked(rows(fresh([DictationPrivacy.localOnlyKey: false, DictationRefine.useMacKey: false, DictationRefine.offeredKey: true]))), ["This iPad only"])
         XCTAssertEqual(picked(rows(fresh([DictationPrivacy.localOnlyKey: true, DictationRefine.useMacKey: false, DictationRefine.offeredKey: true]))), ["This iPad only"])
-        XCTAssertEqual(picked(rows(fresh([DictationPrivacy.localOnlyKey: true, DictationRefine.offeredKey: true]))), ["This iPad, then your Mac"], "both on: the Mac was hearing him")
-        XCTAssertEqual(picked(rows(fresh([DictationPrivacy.localOnlyKey: false, DictationRefine.useMacKey: false]), supports: false)), ["Apple's servers"])
+        XCTAssertEqual(picked(rows(fresh([DictationPrivacy.localOnlyKey: true, DictationRefine.offeredKey: true]))), ["This iPad only"], "both on, the Mac's never picked (story #240)")
+        XCTAssertEqual(picked(rows(fresh([DictationPrivacy.localOnlyKey: true, DictationRefine.useMacKey: true, DictationRefine.offeredKey: true]))), ["This iPad, then your Mac"], "a saved pick is kept")
+        XCTAssertEqual(picked(rows(fresh([DictationPrivacy.localOnlyKey: false, DictationRefine.useMacKey: false, DictationRefine.offeredKey: true]), supports: false)), ["Apple's servers"])
     }
 
     func testADeviceThatCannotRecogniseSpeechIsOfferedAppleAndNeverADeadOption() {
@@ -126,19 +142,55 @@ final class DictationPrivacyTests: XCTestCase {
         XCTAssertEqual(help(r, DictationSetting.deviceKey), "Not working: Speak will not start. Pick another option below to use Speak.")
     }
 
-    /// A Mac that said it has no Whisper: the option says so, in the warning colour, and what happens meanwhile. Before
-    /// any Mac was asked (the first Speak asks) the option reads as it will work.
-    func testAMacWithoutTheAddOnIsSaidSoAndWhatHappensMeanwhile() {
-        var r = rows(fresh())
-        XCTAssertEqual(picked(r), ["This iPad, then your Mac"])
-        XCTAssertEqual(r.map(\.warn), [false, false, false], "not asked yet")
-        r = rows(fresh([DictationRefine.offeredKey: false]))
-        XCTAssertEqual(help(r, DictationSetting.macKey), "Mac step not working yet: your Mac needs the Dictation add-on. Until then this iPad writes the words and nothing leaves it. To add it, open the bridge's page on your Mac, then Settings, Add-ons.")
-        XCTAssertEqual(r.map(\.warn), [false, false, true])
-        r = rows(fresh([DictationRefine.offeredKey: false]), supports: false)
-        XCTAssertEqual(help(r, DictationSetting.macKey), "Mac step not working yet: your Mac needs the Dictation add-on. Until then your voice is sent to Apple, which writes the words. To add it, open the bridge's page on your Mac, then Settings, Add-ons.")
-        let dead = fresh(); DictationPrivacy.setKeepOnDevice(true, dead)
+    /// Story #240: the Mac's option is shown only once the bridge said it has the Dictation add-on. Not offered, or not
+    /// asked yet: no Mac option, and a device that recognises speech itself has one outcome left, said in a line.
+    func testTheMacOptionShowsOnlyWhenTheBridgeHasTheAddOn() {
+        for offered in [true, false, nil] as [Bool?] {
+            var v: [String: Any] = [DictationRefine.useMacKey: true]   // he had picked the Mac
+            if let offered { v[DictationRefine.offeredKey] = offered }
+            let d = fresh(v)
+            let r = rows(d), apple = rows(d, supports: false)
+            if offered == true {
+                XCTAssertEqual(r.map(\.label), ["Where your voice goes when you tap Speak.", "This iPad only", "This iPad, then your Mac"])
+                XCTAssertEqual(picked(r), ["This iPad, then your Mac"], "his pick is kept")
+                XCTAssertEqual(picked(apple), ["Apple's servers, then your Mac"])
+            } else {
+                XCTAssertEqual(r.map(\.kind), [.note], "\(String(describing: offered)): one outcome, a line")
+                XCTAssertEqual(r.first?.label, "This iPad writes the words, and nothing leaves it.")
+                XCTAssertEqual(apple.map(\.label), ["Your voice is sent to Apple, which writes the words. This iPad can't recognise speech by itself."])
+                XCTAssertFalse(r.contains { $0.label.contains("Mac") || $0.help.contains("add-on") }, "no Mac, no add-on warning")
+                XCTAssertFalse(DictationRefine.macRuns(d, supportsOnDevice: true)); XCTAssertFalse(DictationRefine.macRuns(d, supportsOnDevice: false))
+            }
+            XCTAssertEqual(r.map(\.warn).filter { $0 }, [])
+        }
+        let dead = fresh([DictationRefine.offeredKey: true]); DictationPrivacy.setKeepOnDevice(true, dead)
         XCTAssertEqual(rows(dead, supports: false).map(\.warn), [false, true, false, false], "kept on a device that cannot: the picked option says it is not working")
+    }
+
+    /// Story #240: Settings asks the bridge each time it opens and saves the answer; no answer leaves what was saved.
+    func testAskingTheBridgeSavesItsAnswer() async {
+        let d = fresh()
+        let yes = BridgeClient(config: BridgeConfig(baseURL: URL(string: "https://h.example/claude")!, sessionKey: "k"), transport: JobsStub(transcribe: true))
+        let answer = await DictationRefine.ask(yes, d, relay: false)
+        XCTAssertEqual(answer, true); XCTAssertEqual(DictationRefine.offered(d), true)
+        let no = BridgeClient(config: BridgeConfig(baseURL: URL(string: "https://h.example/claude")!, sessionKey: "k"), transport: JobsStub(transcribe: false))
+        _ = await DictationRefine.ask(no, d, relay: false)
+        XCTAssertEqual(DictationRefine.offered(d), false, "the add-on went away: the option goes")
+        let down = BridgeClient(config: BridgeConfig(baseURL: URL(string: "http://127.0.0.1:9")!, sessionKey: "k"))
+        let none = await DictationRefine.ask(down, d, relay: false)
+        XCTAssertNil(none); XCTAssertEqual(DictationRefine.offered(d), false, "no answer: what was saved stays")
+    }
+
+    /// Story #240: each bridge profile keeps its own choice and its own answer about the add-on.
+    func testTheValuesAProfileKeeps() {
+        let d = fresh([DictationRefine.useMacKey: true, DictationRefine.offeredKey: true, DictationPrivacy.localOnlyKey: true])
+        let a = DictationPrivacy.profileValues(d)
+        XCTAssertEqual(a, [DictationRefine.useMacKey: true, DictationRefine.offeredKey: true], "the old switch is not a profile's")
+        DictationPrivacy.adoptProfileValues(nil, d)
+        XCTAssertEqual(DictationPrivacy.profileValues(d), [:], "a new profile starts from the defaults")
+        XCTAssertEqual(picked(rows(d)), [], "not asked yet: one line")
+        DictationPrivacy.adoptProfileValues(a, d)
+        XCTAssertEqual(picked(rows(d)), ["This iPad, then your Mac"], "back on the first bridge: its pick")
     }
 
     func testOnAMacOneOutcomeIsALineNotAChoiceAndNoRealDictationDrawsNothing() {

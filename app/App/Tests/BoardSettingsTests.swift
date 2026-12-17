@@ -28,7 +28,24 @@ final class BoardSettingsTests: XCTestCase {
         let p = BridgeProfiles(store: store, defaults: defaults, link: link)
         let h = BoardSettingsHost(profiles: p, link: link, defaults: defaults)
         h.tellBridge = { [unowned self] pr, forget in told.append((pr.name, pr.push, forget)); return reachable }
+        h.askDictation = { _ in nil }   // no bridge here: a test that wants an answer sets its own
         return (h, p)
+    }
+
+    /// Story #240: Settings opening (the page's hello) asks the bridge about the Dictation add-on; an answer that changes
+    /// the rows sends them again, now with the Mac's option, "This iPhone only" still picked (the default).
+    func testHelloAsksTheBridgeAndTheMacOptionAppears() async throws {
+        let (h, _) = host()
+        h.dictationOffered = { true }
+        h.askDictation = { d in d.set(true, forKey: DictationRefine.offeredKey); return true }
+        var sent: [[String: Any]] = []
+        _ = await h.handle(.hello) { sent.append($0) }
+        for _ in 0..<100 where !sent.contains(where: { ($0["prefs"] as? [[String: Any]])?.contains { $0["key"] as? String == "dictationWhere.mac" } == true }) {
+            try await Task.sleep(for: .milliseconds(20))
+        }
+        let rows = try XCTUnwrap(sent.last?["prefs"] as? [[String: Any]]).filter { ($0["key"] as? String ?? "").hasPrefix("dictationWhere") }
+        XCTAssertEqual(rows.compactMap { $0["key"] as? String }, ["dictationWhere", "dictationWhere.device", "dictationWhere.mac"])
+        XCTAssertEqual(rows.filter { $0["on"] as? Bool == true && $0["kind"] as? String == "choice" }.compactMap { $0["key"] as? String }, ["dictationWhere.device"])
     }
 
     func testTheMessagesTheAppTakes() {

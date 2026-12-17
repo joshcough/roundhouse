@@ -231,6 +231,9 @@ final class BoardSettingsHost {
         catch let e as BridgeError { return e.words.prefix(1).uppercased() + e.words.dropFirst() + "." }
         catch { return "The bridge is not answering." }
     }
+    /// Story #240: does the live bridge have the Dictation add-on? Asked each time the page says hello (Settings opened);
+    /// the answer is saved where the rows read it. Tests swap it.
+    var askDictation: (UserDefaults) async -> Bool? = { d in await DictationRefine.ask(BridgeClient(config: ChatAppHost.config(defaults: d)), d) }
 
     init(profiles: BridgeProfiles = AppProfiles.shared, link: PhoneLink = RelayBoard.link, defaults: UserDefaults = .standard) {
         self.profiles = profiles; self.link = link; self.defaults = defaults
@@ -241,7 +244,17 @@ final class BoardSettingsHost {
     func handle(_ op: BoardSettings.Op, send: @escaping ([String: Any]) -> Void) async -> BoardSettingsEffect {
         var effect = BoardSettingsEffect.none
         switch op {
-        case .hello: send(BoardSettings.road())   // the header's connection label
+        case .hello:
+            send(BoardSettings.road())   // the header's connection label
+            // story #240: the Mac's dictation option shows only once the bridge says it has the add-on; ask, and send
+            // the rows again when the answer changes them
+            if dictationOffered(), !DictationRefine.runsOnMac {
+                let before = DictationRefine.offered(defaults)
+                Task { [weak self] in
+                    guard let self, let now = await self.askDictation(self.defaults), now != before else { return }
+                    send(await self.state())
+                }
+            }
         case .closed: return .closed
         case .switchTo(let id): note = ""; if profiles.switchTo(id) { effect = .reload }
         case .addDirect(let name, let url, let token): note = ""; profiles.addDirect(name: name, url: url, token: token); effect = .reload

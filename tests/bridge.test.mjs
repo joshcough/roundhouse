@@ -1719,7 +1719,7 @@ test("ear: a cursor past the bridge's last row (a test run once wrote 21 on a br
     c.on("exit", code => { clearTimeout(timer); resolve({code, o}); });
   });
   assert.equal(w.code, 0, w.o);
-  assert.match(w.o, new RegExp(`^TERMINAL MSG #${r2.id} \\[chat\\]: twelve$`, "m")); assert.match(w.o, new RegExp(`^TERMINAL MSG #${r3.id} \\[chat\\]: yes$`, "m"));
+  assert.match(w.o, new RegExp(`^TERMINAL MSG #${r2.id} \\[chat(?: · [^\\]]+)?\\]: twelve$`, "m")); assert.match(w.o, new RegExp(`^TERMINAL MSG #${r3.id} \\[chat(?: · [^\\]]+)?\\]: yes$`, "m"));
   assert.doesNotMatch(w.o, new RegExp(`#${r1.id} `), "a row already delivered is not printed again");
   assert.match(w.o, new RegExp(`^CURSOR RESET: the cursor was ${r3.id + 8}, past the bridge's last row ${r3.id}`, "m"));
   assert.equal(readFileSync(seen, "utf8").trim(), String(r3.id), "back to the bridge's last row");

@@ -557,7 +557,7 @@ test("the DICTATED line names no app of its own; the person's words come from BR
 
 test("the watcher line names the sending device when the row carries its origin (to-do #1322)", () => {
   const row = (id, origin) => ({id, app: "chat", text: "hi", acked: true, ...(origin !== undefined ? {origin} : {})});
-  assert.equal(formatRows([row(5, {road: "app", label: "iPad", name: "Josh's iPad"})])[0], "TERMINAL MSG #5 [chat · iPad]: hi");
+  assert.equal(formatRows([row(5, {road: "app", label: "iPad", name: "Test iPad"})])[0], "TERMINAL MSG #5 [chat · iPad]: hi");
   assert.equal(formatRows([row(6, {road: "relay", label: "iPhone"})], {again: true})[0], "TERMINAL MSG #6 [chat · iPhone] (again): hi");
   assert.equal(formatRows([row(7, {road: "web", label: "Web"})])[0], "TERMINAL MSG #7 [chat · Web]: hi");
   assert.equal(formatRows([row(8, {road: "terminal", label: "Mac terminal"})])[0], "TERMINAL MSG #8 [chat · Mac terminal]: hi");

@@ -946,7 +946,7 @@ test("end to end: a picture pasted on the board and sent reaches the AI's watche
   writeFileSync(path.join(home, "seen"), "0"); // the watcher's cursor: before the row
   const w = spawnSync("zsh", [new URL("../tools/term-watch.sh", import.meta.url).pathname, "--apps", "chat"], {env: {...profileFree(), HOME: home, BRIDGE_URL: "http://127.0.0.1:" + b.port, TERM_SEEN: path.join(home, "seen"), CLAUDE_CODE_SESSION_ID: "", TMUX_PANE: "", ITERM_SESSION_ID: "", TERM_SESSION_ID: "", BRIDGE_TOKEN: ""}, encoding: "utf8", timeout: 20000});
   const out = w.stdout + w.stderr;
-  assert.match(out, /^TERMINAL MSG #\d+ \[chat\]: what is wrong here\?$/m, out);
+  assert.match(out, /^TERMINAL MSG #\d+ \[chat(?: · [^\]]+)?\]: what is wrong here\?$/m, out);
   const m = /^  \(screenshot: (\/[^)]+)\)$/m.exec(out);
   assert.ok(m, "the picture's line, indented under the row: " + out);
   assert.equal(m[1], up);

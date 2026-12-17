@@ -42,7 +42,7 @@ test("free watcher (#1038): idle it prints nothing and stays alive on the bridge
   await post("/v1/terminal", {text: "hello from the iPad", app: "chat"});
   await waitFor(() => w.exitCode !== null, 30000);
   assert.equal(w.exitCode, 0, out);
-  assert.match(out, /^TERMINAL MSG #\d+ \[chat\]: hello from the iPad$/m);
+  assert.match(out, /^TERMINAL MSG #\d+ \[chat(?: · [^\]]+)?\]: hello from the iPad$/m);
   // the restart the brief names is the same plain background command, with no --stream and no Monitor
   const s = watchStart("zsh ~/rh/tools/term-watch.sh");
   assert.match(s, /run_in_background: true/); assert.doesNotMatch(s, /--stream`|Monitor\(/);

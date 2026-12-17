@@ -1319,7 +1319,9 @@ struct AIWindowContent: View {
                     // Grey and untappable while there is nothing to send, blue once there is (#1669). While the mic
                     // listens the words are not in the draft yet, so Send stays live then.
                     let ready = canSend || (dictation.state == .listening && shots.uploading == 0 && !model.terminal.sending && model.localBlocked == nil)
-                    webButton("Send", fill: ready ? (theme.accent ?? .accentColor) : Color(white: 0.32)) { sendNow() }
+                    // Not ready = the style guide's Disabled: the theme's button fill and dim words (to-do #1347; was a flat grey).
+                    webButton("Send", fill: ready ? (theme.accent ?? .accentColor) : (theme.button ?? Color(white: 0.32)),
+                              text: ready ? .white : (theme.dim ?? .white)) { sendNow() }
                         .disabled(!ready)
                         .accessibilityIdentifier(BridgeChatID.send)
                 }
@@ -1338,7 +1340,7 @@ struct AIWindowContent: View {
         }
         .labelStyle(.titleAndIcon)
         .buttonBorderShape(.roundedRectangle(radius: 8))
-        .tint(Color(white: 0.32))   // solid: iOS blanks a PasteButton whose colours are transparent (#1084 saw an empty box)
+        .tint(theme.button ?? Color(white: 0.32))   // solid: iOS blanks a PasteButton whose colours are transparent (#1084 saw an empty box); a host's button colour must be opaque
         .scaledFont(size: 17, weight: .semibold, design: .monospaced)
         .accessibilityIdentifier(BridgeChatID.paste)
         .webButtonFace(theme, line: line)
@@ -1362,9 +1364,9 @@ struct AIWindowContent: View {
     }
 
     /// A web-style filled button, the same height as Speak and Paste.
-    private func webButton(_ title: String, fill: Color, action: @escaping () -> Void) -> some View {
+    private func webButton(_ title: String, fill: Color, text: Color = .white, action: @escaping () -> Void) -> some View {
         Button(action: action) {
-            Text(title).scaledFont(size: 17, weight: .semibold, design: .monospaced).foregroundStyle(.white).lineLimit(1).minimumScaleFactor(0.5)
+            Text(title).scaledFont(size: 17, weight: .semibold, design: .monospaced).foregroundStyle(text).lineLimit(1).minimumScaleFactor(0.5)
                 .frame(maxWidth: .infinity, minHeight: 44)
                 .background(fill, in: RoundedRectangle(cornerRadius: 8))
                 .contentShape(RoundedRectangle(cornerRadius: 8))

@@ -1,0 +1,1 @@
+- Jira "Assigned to me" no longer lists cancelled tickets (Cancelled, Won't Do, Declined, Rejected, Duplicate): they are dropped by status name after the search. `jira.mineJql` in the issues config replaces the query.

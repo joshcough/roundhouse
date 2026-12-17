@@ -36,7 +36,7 @@
 // --security <path> replaces macOS's `security` for the keychain read (the tests' fake keychain; same arguments).
 // Jira (docs/plans/2026-12-10-jira.md): with a "jira" key,
 //   {"jira": {"host": "acme.atlassian.net", "email": "you@acme.com", "token": {"keychain": "roundhouse-jira"} | {"file": "~/.jira-token"},
-//             "api": "cloud"|"server", "mine": true, "max": 50,
+//             "api": "cloud"|"server", "mine": true, "mineJql": "<JQL>"?, "max": 50,
 //             "lists": [{"name": "Ready stories", "jql": "project = ABC AND status = Ready", "group": "status"?}]}}
 //   every round asks Jira's REST search (Node's fetch, no CLI): Cloud POST /rest/api/3/search/jql (nextPageToken), Server /
 //   Data Center POST /rest/api/2/search (startAt). api defaults to cloud for *.atlassian.net, else server. With email: Basic
@@ -47,7 +47,8 @@
 //   mine (default true): `assignee = currentUser() AND statusCategory != Done` → issue rows {ext: issue:jira:<host>/<KEY>,
 //   repo: the host's name} in its own issue sync (the host is in `repos` only when GET myself named a real user and the
 //   whole list was read, up to 200: a ticket cut off or a token Jira took for nobody never reads as closed), and the first list,
-//   "Assigned to me". Each list → {name, jql, group?, rows: [{key, summary, status, cat, assignee, type, url}]} or, when its
+//   "Assigned to me". The default query leaves out cancelled-type statuses by name after the search (JIRA_CANCELLED);
+//   mineJql replaces the query (used as written, no status filter). Each list → {name, jql, group?, rows: [{key, summary, status, cat, assignee, type, url}]} or, when its
 //   fetch failed, {name, jql, error} (the bridge keeps its old rows), sent with `<bridge> --jira-sync-file <file>`.
 // CI failures are the CI watcher's (tools/ci-watch.mjs); a "ci" / "ciOrg" key here is ignored (folded into watchers.json
 // once, bridge/watchers.mjs watchersMigrate).
@@ -95,6 +96,10 @@ export function checkConfig(j) {
 }
 
 export const JIRA_MINE_JQL = "assignee = currentUser() AND statusCategory != Done ORDER BY updated DESC";
+// Statuses that mean "not going to happen". Some workflows keep them in the To Do ("new") category, so statusCategory != Done
+// lets them through. They are dropped here, after the query, by name: JQL's `status not in (...)` fails the whole search
+// ("value does not exist") on a site that has no status of that name. Only the default query is filtered; a mineJql is exact.
+export const JIRA_CANCELLED = /^(cancell?ed|won'?t (do|fix)|declined|rejected|duplicate)$/i;
 export const JIRA_MINE_NAME = "Assigned to me";
 const JIRA_FIELDS = ["summary", "status", "assignee", "issuetype"];
 const JIRA_KEY = /^[A-Z][A-Z0-9_]{0,19}-[1-9][0-9]{0,8}$/; // the bridge's (bridge/jira.mjs)
@@ -116,6 +121,7 @@ function jiraConfig(x) {
   if (api !== "cloud" && api !== "server") bad("api is cloud or server");
   if (api === "cloud" && !x.email) bad("Jira Cloud needs email (the login the API token belongs to)");
   if (x.mine != null && typeof x.mine !== "boolean") bad("mine is true or false");
+  if (x.mineJql != null && (typeof x.mineJql !== "string" || !x.mineJql.trim() || x.mineJql.length > 1000)) bad("mineJql is a query of at most 1000 characters");
   const max = x.max == null ? 50 : x.max;
   if (!Number.isInteger(max) || max < 1 || max > ROWS_MAX) bad("max is 1 to " + ROWS_MAX);
   const lists = x.lists == null ? [] : x.lists;
@@ -129,7 +135,7 @@ function jiraConfig(x) {
     if (l.group != null && l.group !== "status") bad("list " + JSON.stringify(l.name) + ": group is \"status\" or left out");
   }
   if (x.mine === false && !lists.length) bad("mine is off and there are no lists: nothing to fetch");
-  return {host: x.host, email: x.email || "", token: t.keychain != null ? {keychain: t.keychain} : {file: path.resolve(home(t.file))}, api, mine: x.mine !== false, max,
+  return {host: x.host, email: x.email || "", token: t.keychain != null ? {keychain: t.keychain} : {file: path.resolve(home(t.file))}, api, mine: x.mine !== false, ...(x.mineJql ? {mineJql: x.mineJql.replace(/\s+/g, " ").trim()} : {}), max,
     lists: lists.map(l => ({name: l.name.trim(), jql: l.jql.replace(/\s+/g, " ").trim(), ...(l.group ? {group: l.group} : {})}))};
 }
 
@@ -230,7 +236,7 @@ export async function jiraRound(cfg, opts = {}) {
   const jc = cfg.jira, out = {mine: null, lists: [], errors: []};
   if (!jc) return out;
   const repo = jc.host.replace(/:\d+$/, "");
-  const wanted = [...(jc.mine ? [{name: JIRA_MINE_NAME, jql: JIRA_MINE_JQL, mine: true}] : []), ...jc.lists];
+  const wanted = [...(jc.mine ? [{name: JIRA_MINE_NAME, jql: jc.mineJql || JIRA_MINE_JQL, mine: true}] : []), ...jc.lists];
   let token = null, tokenErr = null;
   try { token = jiraToken(jc, opts); await jiraMyself(jc, token, opts); } catch (err) { tokenErr = err.name === "TimeoutError" ? "no answer in 30 s" : clean(err.message); out.errors.push("jira " + jc.host + ": " + tokenErr); }
   if (jc.mine) out.mine = {repos: [], rows: [], errors: []};
@@ -240,6 +246,7 @@ export async function jiraRound(cfg, opts = {}) {
     try {
       // mine reads to the end (up to the bridge's 200): a ticket cut off the list would read as closed
       const r = await jiraSearch(jc, token, l.jql, opts, l.mine ? ROWS_MAX : jc.max);
+      if (l.mine && !jc.mineJql) r.rows = r.rows.filter(t => !JIRA_CANCELLED.test(t.status));
       const shown = l.mine ? {rows: r.rows.slice(0, jc.max), ...(r.rows.length > jc.max ? {total: r.total != null ? r.total : r.rows.length} : r.total != null ? {total: r.total} : {}), ...(r.more ? {more: true} : {})} : r;
       out.lists.push({...list, rows: shown.rows, ...(shown.total != null ? {total: shown.total} : {}), ...(shown.more ? {more: true} : {})});
       if (l.mine) {

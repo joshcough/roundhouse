@@ -254,7 +254,9 @@ turn on by themselves once what they watch is set up (GitHub owners ticked under
 - **Issues and plans.** Open issues assigned to you (on the bridge's code host: its `"github"` or its `"gitlab"` list), `- [ ]` lines of plan files and Jira lists. Its
   sources are the `"issues"` part of `<state>/watchers.json`, for example
   `{"issues": {"on": true, "github": ["owner/repo"], "plans": [{"name": "app", "path": "~/dev/app"}]}}`; the header of
-  `tools/todo-sources-poll.mjs` lists every key, Jira's included.
+  `tools/todo-sources-poll.mjs` lists every key, Jira's included. Jira's "Assigned to me" list is your unfinished tickets minus
+  cancelled-type statuses (Cancelled, Canceled, Won't Do/Fix, Declined, Rejected, Duplicate), dropped by name after the search because JQL
+  fails on a status name a site lacks; `"jira": {"mineJql": "..."}` replaces the query (used as written, no name filter).
 - **Changes (pull and merge requests).** Fills the board's Changes panel: your open pull requests in any repo, yours
   merged or closed in the last 14 days ("Recent"), the open ones where your review is requested, and every open one in
   the repos listed under `"watch"`. GitHub (`gh`, its own login) or GitLab (`glab`, its own login; `"gitlabHost"` in its part of watchers.json for a

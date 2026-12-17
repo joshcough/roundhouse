@@ -132,14 +132,14 @@ test("the bridge's mark: new Catch up rows only (older ones wait for the backfil
 });
 
 test("served: a Catch up row says where its entry went, in words every client shows as they come", () => {
-  assert.deepEqual(decisionServed({repo: "o/a", state: "pr", pr: "https://github.com/o/a/pull/41"}), {repo: "o/a", state: "pr", text: "Recorded in o/a docs/decisions.md (PR #41)", url: "https://github.com/o/a/pull/41"});
-  assert.equal(decisionServed({repo: "", state: "pending"}).text, "Will be recorded in Roundhouse docs/decisions.md (next daily PR)");
-  assert.equal(decisionServed({repo: "o/a", state: "held", why: "names an email address"}).text, "Not recorded in o/a: held back, names an email address");
+  assert.deepEqual(decisionServed({repo: "o/a", state: "pr", pr: "https://github.com/o/a/pull/41"}), {repo: "o/a", state: "pr", text: "Decision logged in o/a (docs/decisions.md, PR #41)", url: "https://github.com/o/a/pull/41"});
+  assert.equal(decisionServed({repo: "", state: "pending"}).text, "Decision will be logged in Roundhouse (docs/decisions.md, next daily PR)");
+  assert.equal(decisionServed({repo: "o/a", state: "held", why: "names an email address"}).text, "Decision not logged in o/a: held back, names an email address");
   assert.equal(decisionServed(null), null);
   const box = {last: 3, next: 3, todos: [row({id: 1, unseen: true, decision: {repo: "o/a", day: "2026-12-16", state: "pending"}}), row({id: 2, catchUp: undefined, decision: {repo: "o/a", day: "2026-12-16", state: "pending"}})]};
   const v = todosView(box);
   const a = v.todos.find(t => t.id === 1), b = v.todos.find(t => t.id === 2);
-  assert.equal(a.recorded.text, "Will be recorded in o/a docs/decisions.md (next daily PR)");
+  assert.equal(a.recorded.text, "Decision will be logged in o/a (docs/decisions.md, next daily PR)");
   assert.equal(a.decision, undefined, "the stored field is not served as is");
   assert.equal(b.recorded, undefined, "only Catch up rows show it");
 });
@@ -260,10 +260,10 @@ test("real bridge: the sweep marks new and (on request) older Catch up rows, hol
   assert.ok((await rows()).every(r => !r.recorded), "rows ticked before recording started wait for the backfill");
   fs.writeFileSync(path.join(state, BACKFILL_FILE), "{}");
   let r = await until(r => r.every(x => x.recorded), "the backfill marks them");
-  assert.equal(r.find(x => x.id === 1).recorded.text, "Will be recorded in o/a docs/decisions.md (next daily PR)");
-  assert.match(r.find(x => x.id === 2).recorded.text, /^Not recorded in Roundhouse: held back, names a private word \("Acme"/);
+  assert.equal(r.find(x => x.id === 1).recorded.text, "Decision will be logged in o/a (docs/decisions.md, next daily PR)");
+  assert.match(r.find(x => x.id === 2).recorded.text, /^Decision not logged in Roundhouse: held back, names a private word \("Acme"/);
   assert.ok(!fs.existsSync(path.join(state, BACKFILL_FILE)), "the request is taken once");
   fs.writeFileSync(path.join(state, DECISIONS_STATE_FILE), JSON.stringify({repos: {"o/a": "x"}, rows: {1: {state: "pr", repo: "o/a", pr: "https://github.com/o/a/pull/41", at: now}}}));
   r = await until(r => r.find(x => x.id === 1).recorded.state === "pr", "the watcher's outcome is copied in");
-  assert.deepEqual(r.find(x => x.id === 1).recorded, {repo: "o/a", state: "pr", text: "Recorded in o/a docs/decisions.md (PR #41)", url: "https://github.com/o/a/pull/41"});
+  assert.deepEqual(r.find(x => x.id === 1).recorded, {repo: "o/a", state: "pr", text: "Decision logged in o/a (docs/decisions.md, PR #41)", url: "https://github.com/o/a/pull/41"});
 });

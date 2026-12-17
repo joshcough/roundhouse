@@ -109,7 +109,7 @@ type Todo =
   -- yours (his to-do, ticked by Claude). Kept after he has seen it. Nothing: routine, or his own.
   , catchUp :: Maybe String
   -- Story #247 (bridge/decisions.mjs): where this Catch up row's entry in a repo's docs/decisions.md went, in the bridge's
-  -- words ("Recorded in o/r docs/decisions.md (PR #41)", "Will be recorded in ...", "Not recorded in ...: held back, ..."),
+  -- words ("Decision logged in o/r (docs/decisions.md, PR #41)", "Decision will be logged in ...", "Decision not logged in ...: held back, ..."),
   -- and the PR once there is one. Nothing: not a Catch up row, or an older bridge.
   , recorded :: Maybe Recorded
   -- Priority (msg 183; bridge/todos.mjs): "high", "normal" or "low" (absent or any other word: normal, so an older

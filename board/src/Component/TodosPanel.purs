@@ -242,20 +242,20 @@ render p =
         , case t.doneAt of
             Just at | catchUp -> HH.div [ cls [ "q-times", "dim" ], testId ("ai.todos.doneat." <> show t.id) ] [ HH.text ("done " <> ago (p.now - at)) ]
             _ -> HH.text ""
-        -- story #247: where its decisions-file entry went, in the bridge's words; the PR is a link once there is one
-        , case t.recorded of
-            Just r | catchUp -> HH.div [ cls [ "q-times", "dim", "recorded" ], testId ("ai.todos.recorded." <> show t.id) ]
-              [ case r.url of
-                  Just u -> HH.a [ HP.href u, HP.target "_blank", HP.rel "noopener noreferrer", HP.title "Open the pull request on GitHub", testId ("ai.todos.recorded.link." <> show t.id) ] [ HH.text r.text ]
-                  Nothing -> HH.text r.text
-              ]
-            _ -> HH.text ""
         , case t.readyAt of
             Just at | p.now - at < 3600000.0 -> HH.div [ cls [ "ready-since" ], testId ("ai.todos.ready." <> show t.id) ] [ HH.text ("ready since " <> atText p.tz p.now at) ]
             _ -> HH.text ""
         , if not t.done && not (null t.closesOn) then HH.div [ cls [ "closes-on", "dim" ], testId ("ai.todos.closes." <> show t.id) ] [ HH.text ("closes when " <> joinWith " or " t.closesOn) ]
           else case t.doneNote of
             Just n | t.done -> HH.div [ cls [ "closes-on", "dim" ], testId ("ai.todos.closes." <> show t.id) ] (refsHtml p.refs n)
+            _ -> HH.text ""
+        -- story #247 (after the done note: what Claude did, then where it was logged): where its decisions-file entry went, in the bridge's words; the PR is a link once there is one
+        , case t.recorded of
+            Just r | catchUp -> HH.div [ cls [ "q-times", "dim", "recorded" ], testId ("ai.todos.recorded." <> show t.id) ]
+              [ case r.url of
+                  Just u -> HH.a [ HP.href u, HP.target "_blank", HP.rel "noopener noreferrer", HP.title "Open the pull request on GitHub", testId ("ai.todos.recorded.link." <> show t.id) ] [ HH.text r.text ]
+                  Nothing -> HH.text r.text
+              ]
             _ -> HH.text ""
         , if elem t.id p.open then detail t else HH.text ""
         ]

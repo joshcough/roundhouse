@@ -116,11 +116,11 @@ export function decisionsMark(box, {now = Date.now(), words = [], results = {}, 
 // The served line of a row's decision (todosView), or null.
 export function decisionServed(d) {
   if (!isObj(d)) return null;
-  const repo = d.repo || HOME_LABEL, where = `${repo} ${DECISIONS_PATH}`;
+  const repo = d.repo || HOME_LABEL;
   const num = (/\/pull\/(\d+)/.exec(d.pr || "") || [])[1];
-  const text = d.state === "pr" ? `Recorded in ${where}${num ? " (PR #" + num + ")" : ""}`
-    : d.state === "held" ? `Not recorded in ${repo}: held back, ${d.why || "the public word check refused it"}`
-    : `Will be recorded in ${where} (next daily PR)`;
+  const text = d.state === "pr" ? `Decision logged in ${repo} (${DECISIONS_PATH}${num ? ", PR #" + num : ""})`
+    : d.state === "held" ? `Decision not logged in ${repo}: held back, ${d.why || "the public word check refused it"}`
+    : `Decision will be logged in ${repo} (${DECISIONS_PATH}, next daily PR)`;
   return {repo, state: d.state, text, ...(d.state === "pr" && d.pr ? {url: d.pr} : {})};
 }
 

@@ -339,8 +339,8 @@ turn on by themselves once what they watch is set up (GitHub owners ticked under
   passes the repo-public word check first (`tools/public-words.mjs`: the words this repo's own test bans, email
   addresses, home folders, private host names, and your own words, one per line, in `<state>/private-words.txt`, for
   company and work-host names that cannot be listed in a public repo); one it refuses is held back and the row says
-  why. Each Catch up row shows one line: "Will be recorded in o/r docs/decisions.md (next daily PR)", "Recorded in
-  o/r docs/decisions.md (PR #12)" (a link) or "Not recorded in o/r: held back, <why>". Rows ticked before the bridge
+  why. Each Catch up row shows one line: "Decision will be logged in o/r (docs/decisions.md, next daily PR)", "Decision logged in
+  o/r (docs/decisions.md, PR #12)" (a link) or "Decision not logged in o/r: held back, <why>". Rows ticked before the bridge
   started recording are added once by `node tools/decisions-backfill.mjs` (`--dry-run` first lists them, by repo, and
   what would be held back); the outcome per row is in `<state>/decisions-state.json`.
 

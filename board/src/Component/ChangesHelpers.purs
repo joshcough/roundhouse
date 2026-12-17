@@ -9,6 +9,8 @@ module Component.ChangesHelpers
   , groupHeader
   , hiddenText
   , visible
+  , endedHidden
+  , endedHiddenText
   , keptText
   , fixSendOk
   , FixError
@@ -107,10 +109,23 @@ safeUrl = case _ of
 indentClass :: Int -> String
 indentClass d = "indent-" <> show (max 0 (min 6 d))
 
--- | The one filter both views of the Changes panel use (list and graph): the typed text over title, ref and id. Merged and
--- | closed changes stay in; the bridge's own ignored / old filters already cut the list it sends (see hiddenText).
-visible :: String -> Array Change -> Array Change
-visible q cs = filter (\c -> q == "" || contains (Pattern (toLower q)) (toLower (c.title <> " " <> c.ref <> " " <> c.id))) cs
+-- | The one filter both views of the Changes panel use (list and graph): the typed text over title, ref and id, and
+-- | (story #246) merged and closed changes only while Show merged is on (board.changesShowEnded, off by default). The
+-- | board keeps every change it was sent: a to-do waiting on a merged change still sees it. The bridge's own ignored /
+-- | old filters already cut the list it sends (see hiddenText).
+visible :: String -> Boolean -> Array Change -> Array Change
+visible q showEnded = filter (\c -> (showEnded || isLive c) && matches q c)
+
+-- | Story #246: how many merged or closed changes the text filter lets through that Show merged (off) keeps out.
+endedHidden :: String -> Boolean -> Array Change -> Int
+endedHidden q showEnded cs = if showEnded then 0 else length (filter (\c -> not (isLive c) && matches q c) cs)
+
+-- | "3 merged or closed hidden", or Nothing with none hidden.
+endedHiddenText :: Int -> Maybe String
+endedHiddenText n = if n <= 0 then Nothing else Just (show n <> " merged or closed hidden")
+
+matches :: String -> Change -> Boolean
+matches q c = q == "" || contains (Pattern (toLower q)) (toLower (c.title <> " " <> c.ref <> " " <> c.id))
 
 -- | The live rows in tree order, then the merged and closed ones.
 split :: Array Change -> { live :: Array Change, ended :: Array Change }

@@ -28,7 +28,7 @@ import Component.ImagesHelpers (imagePlan, maxImages)
 import Data.Map (Map)
 import Data.Map as M
 import Bridge.Types.Agent (Agent, AgentCounts, decodeAgentsPage, finishTime)
-import Bridge.Types.Change (Change, decodeChangesPage)
+import Bridge.Types.Change (Change, decodeChangesPage, isLive)
 import Bridge.Types.Graph (Graph, Node, decodeGraph)
 import Bridge.Types.Jira (decodeJiraPage)
 import Bridge.Types.Watcher (BridgeHost, Watcher, WatcherCard, WatchersPage, decodeBridgeHost, decodeGhLine, decodeWatcherCard, decodeWatchers, decodeWatchersPage)
@@ -187,6 +187,7 @@ type State =
   , todoSrc :: SrcFilter -- the From chips and repo menu, saved as board.todoFrom and board.todoRepo
   , blockedFolded :: Boolean
   , changes :: Array Change
+  , showEnded :: Boolean -- story #246: merged and closed changes shown (board.changesShowEnded; off by default)
   , changesLoaded :: Boolean
   , checkedAt :: Maybe Number
   , changesReview :: Maybe String
@@ -395,6 +396,7 @@ initialState i =
   , todoSrc: noFilter
   , blockedFolded: false
   , changes: []
+  , showEnded: false
   , changesLoaded: false
   , checkedAt: Nothing
   , changesReview: Nothing
@@ -862,7 +864,7 @@ panesView s =
     Agents -> AgentsPanel.render s.watchers (agentsProps s)
     Todos | graphOn LTodos s.layout -> HH.div [ cls [ "panel-body" ] ] [ TodosPanel.strip (todosProps s), GraphPanel.render (graphProps s LTodos (laneRoom s LTodos)) ]
     Todos -> TodosPanel.render (todosProps s)
-    Changes | graphOn LMrs s.layout -> GraphPanel.render (graphProps s LMrs (laneRoom s LMrs))
+    Changes | graphOn LMrs s.layout -> HH.div [ cls [ "panel-body" ] ] [ ChangesPanel.endedLine (changesProps s), GraphPanel.render (graphProps s LMrs (laneRoom s LMrs)) ]
     Changes -> ChangesPanel.render (changesProps s)
     Jira -> JiraPanel.render { jira: s.jira, pick: s.jiraPick, filter: if s.tab == Jira then s.filter else "", now: s.now, open: s.jiraOpen, doneOpen: s.jiraDoneOpen }
     Plan -> PlanPanel.render { plan: s.plan, open: s.planOpen, back: last s.planTrail, filter: s.planFilter { text = if s.tab == Plan then s.filter else "" }, doneOpen: s.planDoneOpen, watcher: find (\w -> w.id == "stories") s.watchers, now: s.now, changes: map (\c -> { id: c.id, ref: c.ref, title: c.title, url: c.url }) s.changes, graph: if graphOn LPlan s.layout then Just (graphProps s LPlan (laneRoom s LPlan)) else Nothing }
@@ -936,7 +938,7 @@ graphProps s l room =
     in
       { graph: if s.plan.loaded then Just sg.graph else Nothing, missing: false, room, flash: s.flash, ids: "ai.plan.graph", lone: "No blockers", none: "No open stories to draw.", wide: wideOf, dim: sg.dim, group: false, mr: false, dashed: [], bar: const Nothing, note: Nothing }
   else if l == LMrs then
-    { graph: if s.changesLoaded then Just (mrGraph (visible (changesProps s).filter s.changes) s.todos) else Nothing, missing: false, room, flash: s.flash, ids: "ai.changes.graph", lone: "Other MRs", none: noChangesText s, wide: wideOf, dim: [], group: false, mr: true, dashed: map mentionKey (mentions s.changes s.todos), bar: graphBar s, note: hiddenText s.changesHidden }
+    { graph: if s.changesLoaded then Just (mrGraph (visible (changesProps s).filter s.showEnded s.changes) s.todos) else Nothing, missing: false, room, flash: s.flash, ids: "ai.changes.graph", lone: "Other MRs", none: noChangesText s, wide: wideOf, dim: [], group: false, mr: true, dashed: map mentionKey (mentions s.changes s.todos), bar: graphBar s, note: hiddenText s.changesHidden }
   else
     -- #2032: the lane's tab filters it; the rows kept only for a link are dimmed; lone rows group by kind
     let
@@ -1019,7 +1021,7 @@ replyingChip :: State -> Maybe String
 replyingChip s = s.replying >>= replyChip { todos: s.todos, agents: s.agents.agents, changes: s.changes, one: if isJust s.bridgeHost then (changeWordsOf s).one else maybe "Change" _.one s.changesNames }
 
 changesProps :: State -> ChangesPanel.Props
-changesProps s = { empty: noChangesText s, changes: s.changes, checkedAt: s.checkedAt, now: s.now, filter: if s.tab == Changes then s.filter else "", cursor: s.cursor, flash: s.flash, loaded: s.changesLoaded, reviewName: s.changesReview, hidden: s.changesHidden, fixing: s.fixing, fixSent: s.fixSent, fixSending: s.fixSending, fixError: s.fixError, reviewsBy: maybe O.empty _.reviewsBy s.todoCounts, handledBy: foldl (\m t -> case t.change of
+changesProps s = { empty: noChangesText s, changes: s.changes, checkedAt: s.checkedAt, now: s.now, filter: if s.tab == Changes then s.filter else "", showEnded: s.showEnded, cursor: s.cursor, flash: s.flash, loaded: s.changesLoaded, reviewName: s.changesReview, hidden: s.changesHidden, fixing: s.fixing, fixSent: s.fixSent, fixSending: s.fixSending, fixError: s.fixError, reviewsBy: maybe O.empty _.reviewsBy s.todoCounts, handledBy: foldl (\m t -> case t.change of
     Just ch | t.source == "review" && t.done -> O.alter (\n -> Just (fromMaybe 0 n + 1)) ch m
     _ -> m) O.empty s.todos }
 
@@ -1105,6 +1107,7 @@ handleAction = case _ of
     pr <- liftEffect (Prefs.get "planRepo")
     pReady <- liftEffect (Prefs.get "planReady")
     bf <- liftEffect (Prefs.get "blockedFolded")
+    se <- liftEffect (Prefs.get "changesShowEnded")
     sysJobs <- liftEffect (Prefs.get "systemJobs")
     wFolded <- liftEffect (Prefs.get "watchersFolded")
     kindsOff <- liftEffect (Prefs.get "workKindsOff")
@@ -1141,6 +1144,7 @@ handleAction = case _ of
       , jiraPick = jl
       , planFilter = noPlanFilter { repo = pr, ready = pReady == Just "1" }
       , blockedFolded = bf == Just "1"
+      , showEnded = se == Just "1"
       , showSystem = sysJobs == Just "1"
       , work = { kindsOff: kindsOff0, hidden: parseHidden (fromMaybe "" hiddenLabels), reveal: false, jobFolds: parseJobFolds (fromMaybe "" jobFolds) }
       , openTodos = catMaybes (map Int.fromString (split (Pattern ",") (fromMaybe "" ot)))
@@ -1451,6 +1455,9 @@ handleAction = case _ of
     H.modify_ \st -> st { planFilter = st.planFilter { ready = b } }
     liftEffect (if b then Prefs.set "planReady" "1" else Prefs.remove "planReady")
   PlanDone b -> H.modify_ _ { planDoneOpen = b }
+  ShowEnded b -> do
+    H.modify_ _ { showEnded = b }
+    liftEffect (if b then Prefs.set "changesShowEnded" "1" else Prefs.remove "changesShowEnded")
   PlanSettings -> do
     handleAction (SettingsShow SettingsTab.Watchers)
     handleAction (WatcherPick (Just "stories"))
@@ -2857,7 +2864,10 @@ jumpRow t = do
             liftEffect (Prefs.set "workKindsOff" (showKinds s'.work.kindsOff))
         selectPane Agents
       Nothing
-        | isJust (stripPrefix (Pattern "change:") t) -> selectPane Changes
+        | Just x <- stripPrefix (Pattern "change:") t -> do
+            -- story #246: a jump to a merged or closed change shows them for now (not saved)
+            for_ (find (\c -> c.id == x) s.changes) \c -> when (not (isLive c)) (H.modify_ _ { showEnded = true })
+            selectPane Changes
         | isJust (stripPrefix (Pattern "ask:") t) -> selectPane Chat -- #159: a question or permission card is in the Chat lane
         | isJust (stripPrefix (Pattern "note:") t) -> selectPane Chat -- to-do #212: a to-do's note, in the Chat lane when it is loaded
         | isJust (stripPrefix (Pattern "msg:") t) -> selectPane Chat -- story #212: his starred message

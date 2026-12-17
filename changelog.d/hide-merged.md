@@ -1,0 +1,1 @@
+- Changes panel: merged and closed changes are hidden by default; a "N merged or closed hidden · Show merged" line shows them again, remembered on this device (story #246).

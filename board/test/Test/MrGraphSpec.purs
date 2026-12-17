@@ -105,8 +105,8 @@ spec = describe "MR graph and lane graph mode (#2026)" do
   it "#149: the list and the graph draw the same changes, merged and closed included, with their state chip" do
     let ch n st title = js ("{\"id\":\"r!" <> n <> "\",\"title\":\"" <> title <> "\",\"state\":\"" <> st <> "\",\"ref\":\"!" <> n <> "\",\"repo\":\"r\",\"depth\":0}") >>= decodeChange
     let cs = mapMaybe identity [ ch "1" "open" "Open one", ch "2" "draft" "Draft two", ch "3" "merged" "Merged three", ch "4" "closed" "Closed four" ]
-    let listIds q = (\x -> map _.id (x.live <> x.ended)) (split (visible q cs))
-    let graphIds q = map (\n -> fromMaybe "" n.change) (mrGraph (visible q cs) []).nodes
+    let listIds q = (\x -> map _.id (x.live <> x.ended)) (split (visible q true cs))
+    let graphIds q = map (\n -> fromMaybe "" n.change) (mrGraph (visible q true cs) []).nodes
     graphIds "" `shouldEqual` listIds ""
     graphIds "" `shouldEqual` [ "r!1", "r!2", "r!3", "r!4" ]
     graphIds "four" `shouldEqual` listIds "four"

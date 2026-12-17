@@ -39,6 +39,7 @@ import Test.TodoTurnSpec as TodoTurn
 import Test.TodoIdleSpec as TodoIdle
 import Test.TodoSourcesSpec as TodoSources
 import Test.ReviewTodosSpec as ReviewTodos
+import Test.HideMergedSpec as HideMerged
 import Test.TodoQuestionsSpec as TodoQuestions
 import Test.ShouldFixSpec as ShouldFix
 import Test.ReactionsSpec as Reactions
@@ -91,6 +92,7 @@ main = runSpecAndExitProcess [ consoleReporter ] do
   Brand.spec
   TodoSources.spec
   ReviewTodos.spec
+  HideMerged.spec
   TodoQuestions.spec
   ShouldFix.spec
   AgentLinks.spec

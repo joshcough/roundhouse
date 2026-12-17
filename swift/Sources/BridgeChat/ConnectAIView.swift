@@ -105,6 +105,21 @@ public final class ConnectAIModel {
     /// The saved key belongs to the company picked now.
     public var hasSavedKey: Bool { provider != nil && saved == provider }
 
+    /// Test and save can act: a company picked and a key pasted (or that company's key already saved), and no test
+    /// running. Otherwise the button is drawn Disabled, with `testNeeds` under it.
+    public var canTest: Bool { !testing && testNeeds == nil }
+    /// What Test and save still needs, in words, or nil when it can act (or a test is running).
+    public var testNeeds: String? {
+        if testing { return nil }
+        let typed = !key.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
+        switch (provider != nil, typed || hasSavedKey) {
+        case (false, false): return "Pick the company and paste the key first."
+        case (false, true): return "Pick the company first."
+        case (true, false): return "Paste the key first."
+        case (true, true): return nil
+        }
+    }
+
     /// Step 2's heading: always shown, as on the web; it names the company once one is picked (its buttons show only then).
     public var stepTwo: String { "2. Get a key at \(provider?.name ?? "the company") and copy it" }
 
@@ -380,9 +395,14 @@ public struct ConnectAIView: View {
             .autocorrectionDisabled()
             .accessibilityIdentifier(BridgeChatID.connectKey)
         Button { Task { await model.test() } } label: { Text("Test and save") }
-            .buttonStyle(NightButton(kind: .primary))   // the sheet's one Primary
-            .disabled(model.testing)
+            .buttonStyle(NightButton(kind: .primary))   // the sheet's one Primary; Disabled until a company and a key
+            .disabled(!model.canTest)
             .accessibilityIdentifier(BridgeChatID.connectTest)
+            .accessibilityValue(model.canTest ? "enabled" : "disabled")
+        if let needs = model.testNeeds {   // why it is Disabled, in words, right under it
+            Text(needs).font(.footnote).foregroundStyle(Night.text).fixedSize(horizontal: false, vertical: true)
+                .accessibilityIdentifier(BridgeChatID.connectTestNeeds)
+        }
         if model.result != .none { resultLine.id(Self.resultId) }   // right under Test and save; the page scrolls to it
         Text("If the key works, it is saved on this device and the chat uses it.")
             .font(.footnote).foregroundStyle(Night.dim).fixedSize(horizontal: false, vertical: true)
@@ -455,16 +475,28 @@ public struct ConnectAIView: View {
 public struct AIConsentCard: View {
     let session: ChatSession
     @Environment(\.dynamicTypeSize) private var typeSize
+    /// The scrolling words: the bottom of their end marker and the height of the box they scroll in (the "More below" hint).
+    @State private var wordsEnd: CGFloat = 0
+    @State private var wordsBox: CGFloat = 0
     public init(session: ChatSession) { self.session = session }
+
+    /// The backdrop's dimming: dark enough to read as "the chat is behind this" on the dark app, also at accessibility sizes
+    /// where the card covers most of the panel.
+    public static let backdrop: Double = 0.65
+    /// The margin around the card: a wider one at accessibility sizes so the dimmed chat still shows around it.
+    public static func margin(_ size: DynamicTypeSize) -> CGFloat { size.isAccessibilitySize ? 28 : 16 }
+    /// "More below" shows while the end of the words is below the box they scroll in.
+    public static func showsMore(end: CGFloat, box: CGFloat) -> Bool { box > 0 && end > box + 2 }
+
     public var body: some View {
         if let a = session.consentAsk {
             let w = AIConnect.consentWords(a.provider)
             ZStack {
-                Color.black.opacity(0.45).ignoresSafeArea()   // only the backdrop leaves the safe area
+                Color.black.opacity(Self.backdrop).ignoresSafeArea()   // only the backdrop leaves the safe area
                 VStack(alignment: .leading, spacing: 14) {
                     ViewThatFits(in: .vertical) {
                         words(w)
-                        ScrollView { words(w) }
+                        scrollingWords(w)
                     }
                     buttons.layoutPriority(1)   // never squeezed: the words give way
                 }
@@ -472,10 +504,41 @@ public struct AIConsentCard: View {
                 .frame(maxWidth: 520)
                 .background(Night.panel, in: RoundedRectangle(cornerRadius: 12))
                 .overlay(RoundedRectangle(cornerRadius: 12).stroke(Night.grid, lineWidth: 1))
-                .padding(16)
+                .padding(Self.margin(typeSize))
             }
             .accessibilityElement(children: .contain)
             .accessibilityIdentifier(BridgeChatID.connectConsent)
+        }
+    }
+
+    /// The words when they do not fit: a visible scroll bar that flashes on arrival, and a "More below" line over a fade at
+    /// the bottom until the end of the words is on screen.
+    private func scrollingWords(_ w: (title: String, body: String)) -> some View {
+        ScrollView {
+            VStack(alignment: .leading, spacing: 0) {
+                words(w)
+                Color.clear.frame(height: 1)
+                    .background(GeometryReader { g in
+                        Color.clear.preference(key: ConsentWordsEnd.self, value: g.frame(in: .named("consentWords")).maxY)
+                    })
+            }
+        }
+        .coordinateSpace(name: "consentWords")
+        .scrollIndicators(.visible)
+        .scrollIndicatorsFlash(onAppear: true)
+        .background(GeometryReader { g in
+            Color.clear.onAppear { wordsBox = g.size.height }.onChange(of: g.size.height) { _, h in wordsBox = h }
+        })
+        .onPreferenceChange(ConsentWordsEnd.self) { wordsEnd = $0 }
+        .overlay(alignment: .bottom) {
+            if Self.showsMore(end: wordsEnd, box: wordsBox) {
+                Label("More below", systemImage: "chevron.down")
+                    .font(.footnote.weight(.semibold)).foregroundStyle(Night.text)
+                    .frame(maxWidth: .infinity).padding(.top, 18).padding(.bottom, 2)
+                    .background(LinearGradient(colors: [Night.panel.opacity(0), Night.panel, Night.panel], startPoint: .top, endPoint: .bottom))
+                    .allowsHitTesting(false)
+                    .accessibilityIdentifier(BridgeChatID.connectConsentMore)
+            }
         }
     }
 
@@ -505,6 +568,11 @@ public struct AIConsentCard: View {
             .buttonStyle(NightButton(kind: .primary, fullWidth: true))
             .accessibilityIdentifier(BridgeChatID.connectConsentSend)
     }
+}
+
+private struct ConsentWordsEnd: PreferenceKey {
+    static let defaultValue: CGFloat = 0
+    static func reduce(value: inout CGFloat, nextValue: () -> CGFloat) { value = nextValue() }
 }
 
 /// How the Connect sheet is presented: full screen at accessibility text sizes (an iPad's form sheet stays a small card

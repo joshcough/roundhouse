@@ -342,6 +342,7 @@ struct AIWindowContent: View {
         statusStrip
         sessionRow
         messageList
+        pinnedConnect
         rule
         dictationNote
         shotChip
@@ -447,6 +448,27 @@ struct AIWindowContent: View {
             }
         }
         .frame(maxWidth: .infinity, alignment: .leading)
+    }
+
+    /// The empty Ask chat's Connect button: its words and symbol, or nil when the empty chat shows none.
+    private var emptyConnect: (title: String, symbol: String)? {
+        guard tab == .ask && visibleMessages.isEmpty else { return nil }
+        if model.showsNoKeyLine { return (model.connectLabel, "key") }
+        if model.connectActive { return (model.connectLabel, "checkmark.circle") }
+        if model.onDeviceLine != nil { return ("Connect your AI\u{2026}", "key") }
+        return nil
+    }
+
+    /// At the largest sizes the empty chat's Connect button sits under the log, above the composer, instead of at the end
+    /// of the greeting: there the greeting filled the log and the button was cut in half by the composer (ConnectPin).
+    private var connectPinned: Bool { ConnectPin.pinned(typeSize) }
+
+    @ViewBuilder private var pinnedConnect: some View {
+        if connectPinned, let c = emptyConnect {
+            connectButton(c.title, symbol: c.symbol, id: BridgeChatID.connectOpen)
+                .frame(maxWidth: .infinity, alignment: .leading)
+                .padding(.horizontal, 12).padding(.vertical, 6)
+        }
     }
 
     /// The way into "Connect your AI": the style guide's Secondary, wraps at any text size.
@@ -734,17 +756,17 @@ struct AIWindowContent: View {
                             Text(model.noKeyLine).scaledFont(size: 17)
                                 .lineLimit(nil).fixedSize(horizontal: false, vertical: true)
                                 .accessibilityIdentifier(BridgeChatID.connectNoKey)
-                            connectButton(model.connectLabel, symbol: "key", id: BridgeChatID.connectOpen)
+                            if !connectPinned { connectButton(model.connectLabel, symbol: "key", id: BridgeChatID.connectOpen) }
                         }
                     } else if msgs.isEmpty && tab == .ask && model.connectActive {
-                        connectButton(model.connectLabel, symbol: "checkmark.circle", id: BridgeChatID.connectOpen)
+                        if !connectPinned { connectButton(model.connectLabel, symbol: "checkmark.circle", id: BridgeChatID.connectOpen) }
                     } else if msgs.isEmpty && tab == .ask, let line = model.onDeviceLine {
                         // the on-device model answers: no warning, only the quiet way to a key
                         VStack(alignment: .leading, spacing: 8) {
                             Text(line).scaledFont(size: 17).foregroundStyle(.secondary)
                                 .lineLimit(nil).fixedSize(horizontal: false, vertical: true)
                                 .accessibilityIdentifier(BridgeChatID.connectOnDevice)
-                            connectButton("Connect your AI\u{2026}", symbol: "key", id: BridgeChatID.connectOpen)
+                            if !connectPinned { connectButton("Connect your AI\u{2026}", symbol: "key", id: BridgeChatID.connectOpen) }
                         }
                     }
                     ForEach(Array(msgs.enumerated()), id: \.element.id) { i, m in

@@ -1,11 +1,11 @@
 -- | The To do lane's sources (docs/plans/2026-12-10-todo-sources.md): the source fields decode (an older row is a quick
--- | one), the From chips and repo menu filter the rows, and the tabs' counts follow the filter.
+-- | one), the From chips filter the rows, and the tabs' counts follow the filter.
 module Test.TodoSourcesSpec where
 
 import Prelude
 
 import Bridge.Types.Todo (Todo, decodeTodo, isExternal)
-import Component.TodosHelpers (Src(..), Tab(..), endedChip, fileName, noFilter, parseSrc, passes, readyCount, reposOf, srcId, tagOf)
+import Component.TodosHelpers (Src(..), Tab(..), endedChip, fileName, noFilter, parseSrc, passes, readyCount, srcId, tagOf)
 import Data.Argonaut.Parser (jsonParser)
 import Data.Array (catMaybes, filter)
 import Data.Either (hush)
@@ -40,19 +40,14 @@ spec = describe "to-do sources" do
     (row """{"id": 9, "title": "x", "source": "newer"}""" <#> _.source) `shouldEqual` Just "unknown"
   it "the From chips pick one source" do
     ids (filter (passes noFilter) rows) `shouldEqual` [ 1, 2, 3, 4, 5 ]
-    ids (filter (passes { from: Quick, repo: Nothing, change: Nothing }) rows) `shouldEqual` [ 1, 2 ]
-    ids (filter (passes { from: Issues, repo: Nothing, change: Nothing }) rows) `shouldEqual` [ 3, 4 ]
-    ids (filter (passes { from: Plans, repo: Nothing, change: Nothing }) rows) `shouldEqual` [ 5 ]
-  it "the repo menu lists every repo a row names, and keeps a quick row whose from names it" do
-    reposOf rows `shouldEqual` [ "bridge", "o/r" ]
-    ids (filter (passes { from: AllSrc, repo: Just "bridge", change: Nothing }) rows) `shouldEqual` [ 2, 5 ]
-    ids (filter (passes { from: Plans, repo: Just "o/r", change: Nothing }) rows) `shouldEqual` []
+    ids (filter (passes { from: Quick, change: Nothing }) rows) `shouldEqual` [ 1, 2 ]
+    ids (filter (passes { from: Issues, change: Nothing }) rows) `shouldEqual` [ 3, 4 ]
+    ids (filter (passes { from: Plans, change: Nothing }) rows) `shouldEqual` [ 5 ]
   it "the tabs' counts follow the filter" do
     let f x = filter (passes x) rows
     readyCount ForYou (f noFilter) `shouldEqual` 3
-    readyCount ForYou (f { from: Issues, repo: Nothing, change: Nothing }) `shouldEqual` 2
-    readyCount ForClaude (f { from: Plans, repo: Nothing, change: Nothing }) `shouldEqual` 1
-    readyCount ForClaude (f { from: Quick, repo: Just "o/r", change: Nothing }) `shouldEqual` 0
+    readyCount ForYou (f { from: Issues, change: Nothing }) `shouldEqual` 2
+    readyCount ForClaude (f { from: Plans, change: Nothing }) `shouldEqual` 1
   it "a ci row (a workflow red on main) is external, tagged CI, and reads CI green when its source ticks it" do
     let ci = row """{"id": 6, "title": "CI red: o/r tests", "kind": "for-claude", "source": "ci", "ext": "ci:github:o/r:42", "repo": "o/r", "url": "https://github.com/o/r/actions/runs/1"}"""
     (ci <#> _.source) `shouldEqual` Just "ci"

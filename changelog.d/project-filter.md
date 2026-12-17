@@ -1,0 +1,2 @@
+- Board: one Project menu on the lane bar narrows To do, Work, PRs/MRs and Plan to one repo, or to "No project" (rows no repo is found for); "All projects" is the default and the choice is the device's (story #248). It replaces the To do lane's repo menu and the Plan lane's repo chips.
+- Board: the old To do repo menu listed only two repos because only CI, issue and plan rows carry a repo of their own. A row's project is now read from what it links to (its change, its story, its worker's change, story, repo folder or parent) and then from a repo its words name.

@@ -5,6 +5,7 @@ import Prelude
 import Effect (Effect)
 import Test.AgentLinksSpec as AgentLinks
 import Test.WrongSpec as Wrong
+import Test.ProjectsSpec as Projects
 import Test.CompactTodosSpec as CompactTodos
 import Test.StopSpec as Stop
 import Test.AskSpec as Ask
@@ -100,6 +101,7 @@ main = runSpecAndExitProcess [ consoleReporter ] do
   ShouldFix.spec
   AgentLinks.spec
   Wrong.spec
+  Projects.spec
   Stop.spec
   Ask.spec
   Resume.spec

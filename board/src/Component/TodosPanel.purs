@@ -30,7 +30,7 @@ import Component.PlanPanel (storyChip)
 import Component.Action (Action(..))
 import Component.RowActions (todoBar)
 import Component.RowActions as RowActions
-import Component.TodosHelpers (SrcFilter, noFilter, Tab(..), changeLink, chipsOf, isIdle, tabOf, detailLines, fileName, kindName, passes, readyCount, reposOf, rowsOf, srcId, srcName, srcs, tabId, tabName, tabs, tagClass, tagOf, isJira, statusChip, toneClass, questionTimes, optionsClickable, unseenIds, catchUpWhy, optionLabel, isRecommended, recommendedChip, tabCaption, ownerOf, moveText, followUpLine)
+import Component.TodosHelpers (SrcFilter, noFilter, Tab(..), changeLink, chipsOf, isIdle, tabOf, detailLines, fileName, kindName, passes, readyCount, rowsOf, srcId, srcName, srcs, tabId, tabName, tabs, tagClass, tagOf, isJira, statusChip, toneClass, questionTimes, optionsClickable, unseenIds, catchUpWhy, optionLabel, isRecommended, recommendedChip, tabCaption, ownerOf, moveText, followUpLine)
 import Component.View (button, domId, empty, picture, testId)
 import Data.Array (catMaybes, elem, filter, length, mapWithIndex, null)
 import Data.Map (Map)
@@ -42,9 +42,9 @@ import Halogen.HTML.Events as HE
 import Halogen.HTML.Properties as HP
 import Utils.Time (ago, stamp)
 
-type Props = { refs :: RefCtx, todos :: Array Todo, tab :: Tab, folded :: Boolean, filter :: String, now :: Number, cursor :: Maybe String, flash :: Maybe String, loaded :: Boolean, ticking :: Array Int, stepDrafts :: Map String String, open :: Array Int, changes :: Array Change, changesLoaded :: Boolean, tz :: Number, src :: SrcFilter, oneTap :: Array String, pick :: Maybe { id :: Int, option :: String }, picking :: Array Int, pickError :: Maybe { id :: Int, text :: String }, counts :: Maybe TodoCounts, images :: Map String String, zoomed :: Array String, stories :: Map String StoryTag }
+type Props = { refs :: RefCtx, todos :: Array Todo, tab :: Tab, folded :: Boolean, filter :: String, now :: Number, cursor :: Maybe String, flash :: Maybe String, loaded :: Boolean, ticking :: Array Int, stepDrafts :: Map String String, open :: Array Int, changes :: Array Change, changesLoaded :: Boolean, tz :: Number, src :: SrcFilter, oneTap :: Array String, pick :: Maybe { id :: Int, option :: String }, picking :: Array Int, pickError :: Maybe { id :: Int, text :: String }, counts :: Maybe TodoCounts, narrowed :: Boolean, images :: Map String String, zoomed :: Array String, stories :: Map String StoryTag }
 
--- | The rows the From chips and the repo menu let through (docs/plans/2026-12-10-todo-sources.md): the tabs' counts, the
+-- | The rows the From chips let through (the project picker already narrowed `todos`, story #248) (docs/plans/2026-12-10-todo-sources.md): the tabs' counts, the
 -- | list and the cursor all use these.
 shown :: Props -> Array Todo
 shown p = filter (passes p.src) p.todos
@@ -69,11 +69,11 @@ strip p = HH.div [ cls [ "subtabs" ] ] (map tabButton tabs)
     CatchUp -> ""
     Done -> ""
 
--- | A tab's number: the bridge's (todosView `counts`; For you is the badge's number) when no From chip or repo narrows
--- | the list, else the board's count of the rows it shows.
+-- | A tab's number: the bridge's (todosView `counts`; For you is the badge's number) when no From chip or project
+-- | narrows the list, else the board's count of the rows it shows.
 tabCount :: Props -> Tab -> Int
 tabCount p t = case p.counts of
-  Just c | p.src == noFilter -> case t of
+  Just c | p.src == noFilter && not p.narrowed -> case t of
     ForYou -> c.forYou
     ForClaude -> c.forClaude
     Open -> c.open
@@ -107,7 +107,7 @@ render p =
         , HH.button [ cls [ "linkish" ], HP.type_ HP.ButtonButton, HE.onClick \_ -> SeenAll (unseenIds r.ready), HP.title "Mark every row shown here seen: they move to Done", testId "ai.todos.seenall" ] [ HH.text ("Mark all " <> show (length r.ready) <> " seen") ]
         ]
   body =
-    if null r.ready && null r.blocked then [ empty "ai.todos.empty" (if not p.loaded then "Loading…" else if p.filter /= "" || p.src.repo /= Nothing || p.src.change /= Nothing || srcId p.src.from /= "all" then "Nothing matches." else if p.tab == Done then "Nothing done in the list." else if catchUp then "All caught up." else "Nothing here.") ]
+    if null r.ready && null r.blocked then [ empty "ai.todos.empty" (if not p.loaded then "Loading…" else if p.filter /= "" || p.narrowed || p.src.change /= Nothing || srcId p.src.from /= "all" then "Nothing matches." else if p.tab == Done then "Nothing done in the list." else if catchUp then "All caught up." else "Nothing here.") ]
     else
       ( let
           idle = filter isIdle r.ready
@@ -497,18 +497,12 @@ render p =
         Just target -> HH.button [ cls klass, HP.type_ HP.ButtonButton, testId tid, HE.onClick \_ -> Jump target ] [ label, words ]
         Nothing -> HH.span [ cls klass, testId tid ] [ label, words ]
 
--- | The From chips (All / Quick / Issues / Plans) and the repo menu (All repos and each repo a row names), over the tabs.
+-- | The From chips (All / Quick / Issues / Plans), over the tabs (story #248: the repo is the lane bar's Project menu).
 sources :: forall w. Props -> HH.HTML w Action
 sources p =
   HH.div [ cls [ "src-bar" ], testId "ai.todos.sources" ]
     ( [ HH.span [ cls [ "dim" ] ] [ HH.text "From" ] ]
         <> map chip srcs
-        <>
-          [ HH.select [ cls [ "src-repo" ], HE.onValueChange TodoRepo, HP.title "Show one repo's rows", testId "ai.todos.repo", HP.attr (HH.AttrName "aria-label") "Repo" ]
-              ( [ HH.option [ HP.value "", HP.selected (p.src.repo == Nothing) ] [ HH.text "All repos" ] ]
-                  <> map (\rp -> HH.option [ HP.value rp, HP.selected (p.src.repo == Just rp) ] [ HH.text rp ]) repos
-              )
-          ]
         -- to-do #989: opened from one change's "comments to answer" chip: say so, and one tap shows every review again
         <> case p.src.change of
           Just ch ->
@@ -516,11 +510,4 @@ sources p =
           Nothing -> []
     )
   where
-  repos =
-    let
-      rs = reposOf p.todos
-    in
-      case p.src.repo of
-        Just rp | not (elem rp rs) -> rs <> [ rp ]
-        _ -> rs
   chip x = button [ "subtab", "src-chip", clsIf (srcId x == srcId p.src.from) "on" ] ("ai.todos.from." <> srcId x) (TodoFrom x) (srcName x)

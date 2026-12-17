@@ -134,7 +134,7 @@ spec = describe "Jira (the lane, its lists, the To do tag)" do
     (tagClass <$> jira) `shouldEqual` Just "src-jira"
     (tagOf <$> gh) `shouldEqual` Just "Issue"
     (tagClass <$> gh) `shouldEqual` Just "src-issue"
-    (passes { from: Issues, repo: Nothing, change: Nothing } <$> jira) `shouldEqual` Just true
+    (passes { from: Issues, change: Nothing } <$> jira) `shouldEqual` Just true
   where
   index0 xs i = index xs i
   shouldEqual' a b = when (encode a /= encode b) (fail ("got  " <> encode a <> "\nwant " <> encode b))

@@ -1,5 +1,5 @@
 -- | The Plan lane (docs/plans/2026-12-16-stories.md section 9, story #149): the stories in the planned order, read-only.
--- | The list: repo chips and Ready only, then Planned (rank, title, repo, state, criteria "2 of 5" with a thin bar, what
+-- | The list: Ready only (the project is the lane bar's Project menu, story #248), then Planned (rank, title, repo, state, criteria "2 of 5" with a thin bar, what
 -- | blocks it, who is on it), Not ranked yet, Closed with open criteria (only when there are any) and Done lately
 -- | (folded). A tap on a story opens its page inside the lane: the why, the criteria with their ids, Blocked by and
 -- | Blocks (each opens that story), who is on it, the pull requests, Open on GitHub; Back returns to the list. With no
@@ -89,7 +89,6 @@ render p =
     let
       g = groups p.filter pg.stories
       all = groups (p.filter { repo = Nothing, ready = false, text = "" }) pg.stories
-      repos = storyRepos pg
       nothing = null g.upNext && null g.inProgress && null g.done
       noRanks = null (filter (\s -> s.open && isJust s.rank) pg.stories)
     in
@@ -97,9 +96,7 @@ render p =
         <> [ HH.p [ cls [ "plan-count", "dim" ], testId "ai.plan.count", HP.attr (HH.AttrName "role") "status" ] [ HH.text (planCount all <> maybe "" (\t -> " · checked " <> ago (p.now - t)) pg.checkedAt) ] ]
         <> nextLine pg
         <> [ HH.div [ cls [ "subtabs", "plan-chips" ], testId "ai.plan.filters", HP.attr (HH.AttrName "role") "group", HP.attr (HH.AttrName "aria-label") "Show" ]
-               ( (if length repos > 1 then [ chip (p.filter.repo == Nothing) "ai.plan.repo.all" (PlanRepo Nothing) "All repos" ] <> map (\r -> chip (p.filter.repo == Just r) ("ai.plan.repo." <> r) (PlanRepo (Just r)) (repoName r)) repos else [])
-                   <> [ chip p.filter.ready "ai.plan.ready" (PlanReady (not p.filter.ready)) "Ready only" ]
-               )
+               [ chip p.filter.ready "ai.plan.ready" (PlanReady (not p.filter.ready)) "Ready only" ]
            ]
         <>
           if null pg.stories then [ HH.div [ cls [ "plan-setup" ], testId "ai.plan.none" ] [ HH.h3 [ cls [ "plan-setup-title" ] ] [ HH.text "No stories yet" ], say "ai.plan.noneHow" "Ask Claude in chat to write the first story. It shows here after the watcher's next check." ] ]
@@ -250,8 +247,6 @@ render p =
           , HH.span [ cls [ "dim" ] ] [ HH.text (" · " <> pr.state <> (if pr.part then " · part of it" else "") <> (if pr.branch == "" then "" else " · " <> pr.branch) <> " ↗") ]
           ]
       ]
-  -- a repo chip says the repo's name (its owner is on each story's page)
-  repoName r = shortRef r
 
 -- | A repo the watcher could not read, in words with what to do (its stories, if any, stay).
 repoProblem :: String -> String -> String

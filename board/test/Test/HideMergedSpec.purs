@@ -50,10 +50,10 @@ spec = describe "hide merged changes (story #246)" do
     endedHiddenText 3 `shouldEqual` Just "3 merged or closed hidden"
     endedHiddenText 0 `shouldEqual` Nothing
     let off = draw cs "" false
-    elem "text=1 merged or closed hidden · " off `shouldEqual` true
+    elem "text=1 merged or closed hidden " off `shouldEqual` true
     elem "text=Show merged" off `shouldEqual` true
     let on = draw cs "" true
-    elem "text=Showing 1 merged or closed · " on `shouldEqual` true
+    elem "text=Showing 1 merged or closed " on `shouldEqual` true
     elem "text=Hide merged" on `shouldEqual` true
     elem "testid=ai.changes.endedLine" (draw cs "nothing matches" false) `shouldEqual` false
   it "AC1: only merged ones: the empty words, and the line under them" do

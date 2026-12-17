@@ -46,8 +46,12 @@ endedLine p =
     if n == 0 then HH.text ""
     else
       HH.div [ cls [ "hidden-line", "dim" ], testId "ai.changes.endedLine" ]
-        [ HH.text (if p.showEnded then "Showing " <> show n <> " merged or closed · " else fromMaybe "" (endedHiddenText n) <> " · ")
-        , HH.button [ cls [ "linkish" ], HP.type_ HP.ButtonButton, HE.onClick \_ -> ShowEnded (not p.showEnded), testId "ai.changes.showEnded" ] [ HH.text (if p.showEnded then "Hide merged" else "Show merged") ]
+        [ HH.text (if p.showEnded then "Showing " <> show n <> " merged or closed " else fromMaybe "" (endedHiddenText n) <> " ")
+        -- review: at Huge the dot stays with the button when the line wraps (no dangling "hidden ·")
+        , HH.span [ cls [ "ended-toggle" ] ]
+            [ HH.text "· "
+            , HH.button [ cls [ "linkish" ], HP.type_ HP.ButtonButton, HE.onClick \_ -> ShowEnded (not p.showEnded), testId "ai.changes.showEnded" ] [ HH.text (if p.showEnded then "Hide merged" else "Show merged") ]
+            ]
         ]
 
 rowIds :: Props -> Array String

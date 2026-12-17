@@ -170,14 +170,23 @@ export const watchLongPress = fire => () => {
     const id = parseInt(el.getAttribute("data-press"), 10);
     if (!Number.isFinite(id)) return;
     longPress.x = e.touches[0].clientX; longPress.y = e.touches[0].clientY;
-    // UI review: with the page busy (new notes drawn) the timer can run before the touchmoves and scroll events queued
-    // behind it, while the phone has already scrolled the list under the finger. So the timer decides nothing: it waits
-    // one frame (the queued touchmoves land first and drop the press), then the press opens only if it is still on and
-    // the list has not moved.
-    const box = el.closest(".chatlog"), top0 = box ? box.scrollTop : 0, gen = longPress.live = (longPress.gen = (longPress.gen || 0) + 1);
+    // UI review: with the page busy (new notes drawn) one 500 ms timer ran before the touchmoves queued behind it, while
+    // the phone had already scrolled the list under the finger, and the bar opened mid-drag. So the 500 ms are counted
+    // only while the page is answering: five 100 ms ticks, and a tick more than 80 ms late (the page was jammed, his
+    // moves may be waiting) starts the count again. On a busy page a press takes longer; a drag never opens it.
+    const box = el.closest(".chatlog"), top0 = box ? box.scrollTop : 0, gen = longPress.live = ++longPress.gen;
     const still = () => longPress.live === gen && !(box && Math.abs(box.scrollTop - top0) > 2);
-    const frame = typeof requestAnimationFrame === "function" ? requestAnimationFrame : f => setTimeout(f, 16);
-    longPress.timer = setTimeout(() => { longPress.timer = null; if (still()) frame(() => setTimeout(() => { if (still()) { longPress.live = 0; fire(id)(); } }, 0)); }, 500);
+    let count = 0, due = nowMs() + 100;
+    const tick = () => {
+      longPress.timer = null;
+      if (!still()) return;
+      const late = nowMs() - due;
+      count = late > 80 ? 0 : count + 1;
+      if (count >= 5) { longPress.live = 0; fire(id)(); return; }
+      due = nowMs() + 100;
+      longPress.timer = setTimeout(tick, 100);
+    };
+    longPress.timer = setTimeout(tick, 100);
   }, opt);
   document.addEventListener("touchmove", e => {
     if (!longPress.live) return;

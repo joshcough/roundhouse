@@ -2108,7 +2108,10 @@ handleAction = case _ of
     -- Enter on a focused button or link presses it (the ⋯ menu's Move to by keyboard), not the row cursor's Open
     -- (only in a lane's ⋯ menu or on the ⋯: a button elsewhere keeps the focus a click left, and Enter stays Open)
     -- Enter on a fold's own row (a <summary>: a watcher card's pass, msg #890) opens or folds it, as the browser does
-    let pressing = KE.key e == "Enter" && ((elem tagOf [ Just "BUTTON", Just "A" ] && inLaneMenu (KE.toEvent e)) || tagOf == Just "SUMMARY")
+    -- to-do #1272: Enter on a focused to-do title (or its "+N") opens and closes that row, not the cursor's
+    klass <- liftEffect (maybe (pure "") Element.className (target (KE.toEvent e) >>= Element.fromEventTarget))
+    let rowOpener = tagOf == Just "BUTTON" && (elem "opener" (split (Pattern " ") klass) || elem "meta-more" (split (Pattern " ") klass))
+    let pressing = KE.key e == "Enter" && ((elem tagOf [ Just "BUTTON", Just "A" ] && inLaneMenu (KE.toEvent e)) || tagOf == Just "SUMMARY" || rowOpener)
     for_ (if pressing then Nothing else keyToAction { key: KE.key e, inText, mod: KE.ctrlKey e || KE.metaKey e || KE.altKey e }) \a -> do
       s <- H.get
       unless (s.problem /= Nothing && a /= Help && a /= Escape) do

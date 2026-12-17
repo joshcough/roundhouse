@@ -43,6 +43,7 @@ draw x =
         , now
         , changes
         , graph: if x.graph then Just (gprops x.stories) else Nothing
+        , scope: Nothing
         }
     )
   where
@@ -191,3 +192,9 @@ spec = describe "Plan live (story #177)" do
         let sp = jdraw (Just "DEMO-12") false off
         has "testid=ai.jira.issue.sample" sp `shouldEqual` true
         has "testid=ai.jira.open" sp `shouldEqual` false
+  it "story #248: a project with no stories says the Project menu hides them, never \"No stories yet\"" do
+    let
+      f sc = htmlFacts (PlanPanel.render { plan: applyStories now { configured: true, unchanged: false, last: "1", checkedAt: Nothing, repos: [], order: Nothing, orderError: Nothing, stories: [], errors: [], next: Nothing, more: false, error: Nothing } noPlan, open: Nothing, back: Nothing, filter: noPlanFilter, doneOpen: false, watcher: Nothing, now, changes, graph: Nothing, scope: sc })
+    has "text=No stories in docs" (f (Just "in docs")) `shouldEqual` true
+    has "text=Pick All projects on the lane bar to see every story." (f (Just "in docs")) `shouldEqual` true
+    has "text=No stories yet" (f Nothing) `shouldEqual` true

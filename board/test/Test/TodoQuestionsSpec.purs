@@ -41,8 +41,8 @@ spec = describe "to-do questions" do
         , row """{"id": 5, "title": "Narrow it?", "kind": "for-you", "source": "question", "done": true, "followUp": {"todo": 22, "title": "Your step: narrow it", "answer": "narrow it", "done": false, "for": "you"}}"""
         , row """{"id": 21, "title": "Done: no", "kind": "for-claude", "done": true, "tag": "Follow-up", "followUpOf": {"todo": 4, "title": "ship it?", "answer": "no"}}"""
         ]
-    ids (filter (passes { from: Questions, repo: Nothing, change: Nothing }) fu) `shouldEqual` [ 20, 3, 4, 22, 5, 21 ]
-    ids (filter (passes { from: Quick, repo: Nothing, change: Nothing }) fu) `shouldEqual` [ 20, 1, 22, 21 ]
+    ids (filter (passes { from: Questions, change: Nothing }) fu) `shouldEqual` [ 20, 3, 4, 22, 5, 21 ]
+    ids (filter (passes { from: Quick, change: Nothing }) fu) `shouldEqual` [ 20, 1, 22, 21 ]
     map tagOf fu `shouldEqual` [ "Follow-up", "Question", "Question", "Quick", "Follow-up", "Question", "Follow-up" ]
     map tagClass fu `shouldEqual` [ "src-question", "src-question", "src-question", "src-quick", "src-question", "src-question", "src-question" ]
     map followUpLine fu `shouldEqual`
@@ -63,10 +63,10 @@ spec = describe "to-do questions" do
     map tagOf rows `shouldEqual` [ "Quick", "Question", "Question", "Issue" ]
     map tagClass rows `shouldEqual` [ "src-quick", "src-question", "src-question", "src-issue" ]
   it "the Questions chip picks them; Quick leaves them out; For you counts them" do
-    ids (filter (passes { from: Questions, repo: Nothing, change: Nothing }) rows) `shouldEqual` [ 2, 3 ]
-    ids (filter (passes { from: Quick, repo: Nothing, change: Nothing }) rows) `shouldEqual` [ 1 ]
+    ids (filter (passes { from: Questions, change: Nothing }) rows) `shouldEqual` [ 2, 3 ]
+    ids (filter (passes { from: Quick, change: Nothing }) rows) `shouldEqual` [ 1 ]
     readyCount ForYou rows `shouldEqual` 4
-    readyCount ForYou (filter (passes { from: Questions, repo: Nothing, change: Nothing }) rows) `shouldEqual` 2
+    readyCount ForYou (filter (passes { from: Questions, change: Nothing }) rows) `shouldEqual` 2
     parseSrc (srcId Questions) `shouldEqual` Just Questions
   it "a done question row has a status chip from its outcome; an open one and other rows have none" do
     let

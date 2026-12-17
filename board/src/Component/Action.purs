@@ -39,7 +39,7 @@ data Action
   | ReviewsAll
   -- | to-do #1037: a change whose comments are all ticked (handled): its card still opens them, in To do's Done tab
   | ReviewsHandled String
-  | TodoRepo String
+  | SetProject String -- story #248: the lane bar's Project menu ("" All, "@none" No project, else a repo)
   | FoldBlocked
   | ToggleTodo Int
   | AskTodo Int
@@ -235,7 +235,6 @@ data Action
   -- | lane), its repo chip (Nothing: All), Ready only, Done lately unfolded, and Stories settings opened from the lane
   | PlanOpen (Maybe String)
   | PlanBack
-  | PlanRepo (Maybe String)
   | PlanReady Boolean
   | ShowEnded Boolean -- story #246: Show merged on the Changes panel (board.changesShowEnded)
   | PlanDone Boolean

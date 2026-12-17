@@ -17,7 +17,7 @@
 
 export const BRIDGE_KEYS = Object.freeze(["token", "draft", "todoRepo", "planRepo", "jiraList", "openTodos", "seenNoteT", "workHidden", "workJobFolds"]);
 export const DEVICE_KEYS = Object.freeze(["chat", "lanes", "dock", "dockAuto", "agentsTab", "todoTab", "todoFrom", "planReady", "blockedFolded",
-  "changesShowEnded", "systemJobs", "watchersFolded", "workKindsOff", "appBarHidden", "settingsTab", "textSize"]);
+  "changesShowEnded", "systemJobs", "watchersFolded", "workKindsOff", "appBarHidden", "settingsTab", "textSize", "project"]);
 export const PREFIX = "board.";
 export const MOVED = "board.@moved";
 const LINK_ACTIVE = "roundhouse.link.active"; // Bridge/Link.js ACTIVE

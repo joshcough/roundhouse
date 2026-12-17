@@ -1,0 +1,1 @@
+- README "What it costs in tokens" and docs/token-overhead.md: measured 24 hours after the first token cuts. Overhead 20% of cost by the report's rules (28% the week before), about 29% counting the new warm-wait polls; idle cache rebuilds down 90%, the coordinator unchanged per call (to-do #1048).

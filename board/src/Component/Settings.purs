@@ -550,8 +550,14 @@ dictationSection :: forall w. Array Pref -> Section w
 dictationSection ps =
   { id: "dictation"
   , title: ""
-  , body: [ HH.div [ cls [ "settings-card" ], testId "board.dictationCard" ] ([ HH.h4 [ cls [ "settings-card-title" ] ] [ HH.text "Dictation" ] ] <> map prefRow ps) ]
+  , body: [ HH.div [ cls [ "settings-card" ], testId "board.dictationCard" ] ([ HH.h4 [ cls [ "settings-card-title" ] ] [ HH.text "Dictation" ] ] <> rows) ]
   }
+  where
+  -- story #240 review: one outcome left (no Mac option) is the card's main line, in the text colour like Chat history's,
+  -- not a dim caption
+  rows = case ps of
+    [ p ] | p.kind == "note" -> [ HH.p [ cls [ "settings-fact" ], testId ("board.pref." <> p.key) ] [ HH.text p.label ] ]
+    _ -> map prefRow ps
 
 -- | One of this device's rows as the app sends it: a switch with its grey line and the system's status when it has one,
 -- | or a line of words, or one option of a choice (Pref's `kind`).

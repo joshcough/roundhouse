@@ -45,7 +45,7 @@ final class DictationSettingsUITests: XCTestCase {
     func testOneChoiceOfWhereTheVoiceGoes() {
         let device = UIDevice.current.userInterfaceIdiom == .pad ? "iPad" : "iPhone"
         // the old switches as saved: "Dictation never leaves this iPad" on, "Use my Mac for dictation" off
-        let seed = Seed(defaults: ["dictationLocalOnly": true, "dictationUseMac": false, "dictationMacOffered": true], bridge: stub.url,
+        let seed = Seed(defaults: ["dictationLocalOnly": true, "dictationUseMac": false, "dictationMacOffered": true, TextSize.key: TextSize.standard.rawValue], bridge: stub.url,
                         fakeDictation: ["partials": ["hello"], "every": 0.4, "seconds": 3])
         let app = UITestSupport.launch(seed, orientation: device == "iPad" ? .landscapeLeft : .portrait)
         XCTAssertTrue(app.id("shell.board").waitForExistence(timeout: 15), "the board shell")
@@ -62,6 +62,7 @@ final class DictationSettingsUITests: XCTestCase {
         XCTAssertEqual(only.value as? String, "1", "the old \"never leaves\" on and \"Use my Mac\" off: this device only")
         XCTAssertEqual(mac.value as? String, "0")
         XCTAssertTrue(webText(app, "nothing leaves it.").exists, "one line says what happens")
+        reveal(app, mac)
         shot("dictation-settings-1-this-device")
 
         // the whole option is the thing to tap: its line of words picks it, not only the ring
@@ -69,6 +70,7 @@ final class DictationSettingsUITests: XCTestCase {
         XCTAssertTrue(macLine.waitForExistence(timeout: 5), "the Mac option's line says what happens")
         macLine.tap()
         waitFor("then your Mac is picked, and This device only is not") { mac.value as? String == "1" && only.value as? String == "0" }
+        sleep(1)   // the app's rows come back
         shot("dictation-settings-2-then-mac")
 
         only.tap()

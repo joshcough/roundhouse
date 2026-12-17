@@ -13,7 +13,7 @@ import Component.ConnectionSettings (addForm, editForm, formProblem, formRoad, r
 import Component.WatchersSettings (gitlabHostIdle)
 import Component.Settings (SettingsView, profileChip, sections, sheet)
 import Data.Argonaut.Core (fromBoolean, stringify)
-import Data.Array (elem, length)
+import Data.Array (elem, filter, length)
 import Data.Maybe (Maybe(..), fromMaybe, isJust)
 import Test.PhoneSpec (settingsFacts)
 import Test.Spec (Spec, describe, it)
@@ -83,6 +83,11 @@ spec = describe "Settings: Profiles and This device (to-do #352)" do
     has "text=Mac step not working yet: your Mac needs the Dictation add-on." f `shouldEqual` true
     has "testid=board.prefToggle.dictationWhere" f `shouldEqual` false -- the line that asks is not a control
     stringify (prefMessage "dictationWhere.device" true) `shouldEqual` "{\"v\":1,\"op\":\"pref\",\"key\":\"dictationWhere.device\",\"on\":true}"
+  it "story #240: one dictation outcome left (no Mac option) is the card's main line, not a dim caption" do
+    let one = appShell { prefs = filter (\p -> p.key /= "dictationWhere.device" && p.key /= "dictationWhere.mac") appShell.prefs <#> \p -> if p.key == "dictationWhere" then p { label = "When you tap Speak, this iPhone writes the words, and nothing leaves it." } else p }
+        f = settingsFacts (sheet ((view one true) { tab = General }))
+    has "text=When you tap Speak, this iPhone writes the words, and nothing leaves it." f `shouldEqual` true
+    has "class=settings-fact" f `shouldEqual` true
   it "to-do #544: Connection first, Advanced (the bridge) last; Notifications and Dictation only in the app" do
     map _.id (sections (view browserShell false)) `shouldEqual` [ "display", "tabs", "history", "transcript", "connection", "phone", "watchers", "tokens", "addons", "bridge" ]
     map _.id (sections (view appShell true)) `shouldEqual` [ "display", "tabs", "history", "transcript", "connection", "notifications", "phone", "dictation", "watchers", "tokens", "addons", "bridge" ]

@@ -11,10 +11,13 @@ Nothing is sent anywhere else. Clips are not kept unless you turn that on (see b
 
 Every app's Speak button follows one rule, in the shared code (`DictationRefiner`, Roundhouse's `swift/` BridgeChat):
 
-- **iPhone or iPad:** the clip goes to the Mac whenever the bridge answers. Every app does this unless its host sets
-  `dictationUsesMac` to false (the default is true). Settings > Dictation is one choice, "Where your voice goes when you tap Speak": "This iPad only" (nothing leaves the
-  device) or "This iPad, then your Mac". A device that cannot recognise speech by itself is offered "Apple's servers" and
-  "Apple's servers, then your Mac" instead.
+- **iPhone or iPad:** the clip goes to the Mac only when he picked "then your Mac" and the bridge has this add-on (and the
+  host does not set `dictationUsesMac` to false; the default is true). Settings > Dictation is one choice, "Where your
+  voice goes when you tap Speak": "This iPad only" (nothing leaves the device, the default where the device recognises
+  speech itself) or "This iPad, then your Mac". A device that cannot recognise speech by itself is offered "Apple's
+  servers" and "Apple's servers, then your Mac" instead. The Mac's option shows only once the live bridge said it has the
+  add-on (`GET /v1/jobs` `transcribe`, asked each time Settings opens), and each bridge profile keeps its own choice
+  (story #240).
 - **On a Mac** (native, Catalyst, or an iPad app "Designed for iPad"): never. Nothing is recorded or uploaded, and the
   setting is hidden. Dictation on the Mac goes through Superwhisper or Apple's own.
 - **Mac asleep, unreachable, slow or failing:** Apple's text stays, silently. There is no dialog and no line.

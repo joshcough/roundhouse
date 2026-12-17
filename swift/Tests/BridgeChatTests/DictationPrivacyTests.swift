@@ -156,8 +156,8 @@ final class DictationPrivacyTests: XCTestCase {
                 XCTAssertEqual(picked(apple), ["Apple's servers, then your Mac"])
             } else {
                 XCTAssertEqual(r.map(\.kind), [.note], "\(String(describing: offered)): one outcome, a line")
-                XCTAssertEqual(r.first?.label, "This iPad writes the words, and nothing leaves it.")
-                XCTAssertEqual(apple.map(\.label), ["Your voice is sent to Apple, which writes the words. This iPad can't recognise speech by itself."])
+                XCTAssertEqual(r.first?.label, "When you tap Speak, this iPad writes the words, and nothing leaves it.")
+                XCTAssertEqual(apple.map(\.label), ["When you tap Speak, your voice is sent to Apple, which writes the words. This iPad can't recognise speech by itself."])
                 XCTAssertFalse(r.contains { $0.label.contains("Mac") || $0.help.contains("add-on") }, "no Mac, no add-on warning")
                 XCTAssertFalse(DictationRefine.macRuns(d, supportsOnDevice: true)); XCTAssertFalse(DictationRefine.macRuns(d, supportsOnDevice: false))
             }
@@ -196,8 +196,8 @@ final class DictationPrivacyTests: XCTestCase {
     func testOnAMacOneOutcomeIsALineNotAChoiceAndNoRealDictationDrawsNothing() {
         let d = fresh([DictationRefine.offeredKey: true])
         XCTAssertEqual(DictationSetting.rows(d, speech: true, supportsOnDevice: true, device: "Mac", onMac: true),
-                       [.init(key: DictationSetting.headKey, kind: .note, label: "This Mac writes the words, and nothing leaves it.", help: "", on: false)], "#723: the Mac's pass never runs there")
-        XCTAssertEqual(rows(d, supports: false, onMac: true).map(\.label), ["Your voice is sent to Apple, which writes the words. This iPad can't recognise speech by itself."], "only Apple's servers: a line")
+                       [.init(key: DictationSetting.headKey, kind: .note, label: "When you tap Speak, this Mac writes the words, and nothing leaves it.", help: "", on: false)], "#723: the Mac's pass never runs there")
+        XCTAssertEqual(rows(d, supports: false, onMac: true).map(\.label), ["When you tap Speak, your voice is sent to Apple, which writes the words. This iPad can't recognise speech by itself."], "only Apple's servers: a line")
         DictationPrivacy.setKeepOnDevice(true, d)
         XCTAssertEqual(rows(d, supports: false, onMac: true).map(\.label), ["Where your voice goes when you tap Speak. This iPad can't recognise speech by itself.", "This iPad only", "Apple's servers"])
         XCTAssertEqual(rows(fresh(), speech: false), [], "an app without real dictation draws nothing")

@@ -123,7 +123,9 @@ public struct BridgeSettingsView: View {
             if !rows.isEmpty { Text("Dictation").font(.headline) }
             ForEach(rows, id: \.key) { row in
                 if row.kind == .note {
-                    Text(row.label).font(.subheadline).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
+                    // one outcome left (story #240): the section's main line, not a grey caption
+                    Text(row.label).font(rows.count == 1 ? .body : .subheadline).foregroundStyle(rows.count == 1 ? Color.primary : Color.secondary)
+                        .fixedSize(horizontal: false, vertical: true)
                         .accessibilityIdentifier(BridgeChatID.settingsDictationNote)
                 } else {
                     Button { DictationSetting.set(row.key, true) } label: {

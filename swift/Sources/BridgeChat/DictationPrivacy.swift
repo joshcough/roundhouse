@@ -157,7 +157,8 @@ public struct DictationSetting: Equatable, Sendable {
             }
         }
         let cannot = supportsOnDevice ? "" : " This \(device) can't recognise speech by itself."
-        if out.count == 1 { return [.init(key: headKey, kind: .note, label: out[0].help + cannot, help: "", on: false)] }
+        // one outcome left: said as what happens on Speak ("When you tap Speak, this iPad writes the words, …")
+        if out.count == 1 { return [.init(key: headKey, kind: .note, label: "When you tap Speak, " + out[0].help.prefix(1).lowercased() + out[0].help.dropFirst() + cannot, help: "", on: false)] }
         return [.init(key: headKey, kind: .note, label: question + "." + cannot, help: "", on: false)] + out
     }
 

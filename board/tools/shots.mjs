@@ -735,7 +735,7 @@ async function rowsRun(port, out) {
 // the detail drawn, every chip shown) and a second click closes it again.
 export const TODO_CHECK = `JSON.stringify((() => {
   const vis = e => { const r = e.getBoundingClientRect(); return r.width > 0 && r.height > 0 && getComputedStyle(e).display !== "none"; };
-  const out = {rows: 0, tall: [], under: [], meta: [], more: [], narrow: [], plus: 0};
+  const out = {rows: 0, tall: [], under: [], meta: [], more: [], narrow: [], finger: [], plus: 0};
   for (const row of [...document.querySelectorAll(".row.todo:not(.open)")].filter(vis)) {
     out.rows++;
     const id = row.getAttribute("data-testid");
@@ -756,6 +756,10 @@ export const TODO_CHECK = `JSON.stringify((() => {
     const n = more && more.textContent ? +more.textContent.slice(1) : 0;
     if (n !== hidden) out.more.push(id + " +" + n + " but " + hidden + " hidden");
     if (n) out.plus++;
+    // review: under a finger, "+N" answers 44 px tall (its ::after is not clipped by the one-line meta); a next row's
+    // floating bar (.row-act, drawn over the gap) may win there
+    if (n && matchMedia("(pointer: coarse)").matches) { const r = more.getBoundingClientRect(), x = r.left + r.width / 2, y = r.top + r.height / 2; for (const dy of [-20, 20]) { const e = document.elementFromPoint(x, y + dy); if (e !== more && (!e || e.closest(".row.todo") === row)) out.finger.push(id + " +N at " + dy + " px: " + (e ? e.className : "nothing")); } }
+    if (more && (more.tabIndex !== -1 || more.getAttribute("aria-hidden") !== "true")) out.finger.push(id + " +N in the tab order");
     if (kids.some(k => k.getBoundingClientRect().right > meta.getBoundingClientRect().right + 1)) out.meta.push(id + " a chip cut off at the edge");
     const lane = row.closest(".rows") || row.parentElement;
     if (row.getBoundingClientRect().width < lane.getBoundingClientRect().width - 40) out.narrow.push(id + " " + Math.round(row.getBoundingClientRect().width) + " of " + Math.round(lane.getBoundingClientRect().width));
@@ -787,7 +791,7 @@ async function todosRun(port, out) {
     for (const slug of ["claude", "open", "later"]) {
       await tab(slug);
       const m = JSON.parse(await b.evalJs(TODO_CHECK));
-      say((m.rows > 0 || slug === "later") && !m.tall.length && !m.under.length && !m.meta.length && !m.more.length && !m.narrow.length, `${name} ${slug}: ${m.rows} closed rows at most 2 lines, meta one line, +N right (${m.plus} rows with +N), rows as wide as the lane`, m);
+      say((m.rows > 0 || slug === "later") && !m.tall.length && !m.under.length && !m.meta.length && !m.more.length && !m.narrow.length && !m.finger.length, `${name} ${slug}: ${m.rows} closed rows at most 2 lines, meta one line, +N right (${m.plus} rows with +N), rows as wide as the lane`, m);
       await shot(`todos-${name}-${slug}`);
     }
     // the longest title: a click opens it (aria-expanded, the detail, no +N), a second closes it

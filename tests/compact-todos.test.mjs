@@ -30,8 +30,8 @@ test("+N: without the button's room it would have fit, so the row never shows +N
 test("the CSS: a closed row's title stops at 2 lines, its meta is one line beside it, +N hidden when empty", () => {
   const css = fs.readFileSync(path.join(ROOT, "board/static/board.css"), "utf8");
   assert.match(css, /\.row\.todo:not\(\.open\) \.title-text \{[^}]*-webkit-line-clamp: 2;[^}]*overflow: hidden;/);
-  assert.match(css, /\.row\.todo:not\(\.open\) \.row-meta \{[^}]*flex-wrap: nowrap; overflow: hidden;/);
-  assert.match(css, /\.row\.todo:not\(\.open\) \.lead \{ flex: 1 1 0; min-width: 60%; align-items: center; \}/, "the title widens with the lane");
+  assert.match(css, /\.row\.todo:not\(\.open\) \.row-meta \{[^}]*flex-wrap: nowrap; overflow-x: clip; overflow-y: visible;/);
+  assert.match(css, /\.row\.todo:not\(\.open\) \.lead \{ flex: 1 1 0; min-width: 0; align-items: center; \}/, "the title widens with the lane");
   assert.match(css, /\.row\.todo \.row-meta > \.meta-more:empty \{ display: none; \}/);
 });
 

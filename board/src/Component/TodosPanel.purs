@@ -183,13 +183,14 @@ render p =
                     , case catchUpWhy t of
                         Just w | catchUp -> HH.span [ cls [ "q-status", "q-claude" ], HP.title "Why this is in Catch up", testId ("ai.todos.why." <> show t.id) ] [ HH.text w ]
                         _ -> HH.text ""
-                    , if t.done || catchUp then HH.text "" else RowActions.priorityChip (elem t.id p.ticking) t
+                    -- review: a closed row draws its priority only when it is not the default (High, Low); opened, always
+                    , if t.done || catchUp || (not opened && t.priority == "normal") then HH.text "" else RowActions.priorityChip (elem t.id p.ticking) t
                     ]
                     <> endedChipHtml t <> workChipHtml t <> mapWithIndex (chip t) (chipsOf t) <> refChips p.refs t.title <> picsChip t <> stepsChip t <> storyChip ("ai.todos.story." <> show t.id) (M.lookup ("todo:" <> show t.id) p.stories)
                     <>
                       [ reviewLink t
                       , srcTag t
-                      , if opened then HH.text "" else HH.button [ cls [ "meta-more" ], HP.type_ HP.ButtonButton, HE.onClick \_ -> ToggleTodo t.id, HP.title "Show the rest: opens the row", testId ("ai.todos.more." <> show t.id) ] []
+                      , if opened then HH.text "" else HH.button [ cls [ "meta-more" ], HP.type_ HP.ButtonButton, HE.onClick \_ -> ToggleTodo t.id, HP.title "Show the rest: opens the row", HP.tabIndex (-1), HP.attr (HH.AttrName "aria-hidden") "true", testId ("ai.todos.more." <> show t.id) ] [] -- review: for a finger or a mouse; the title before it does the same for the keyboard and a screen reader (aria-expanded), so focus is never lost when it goes
                       , HH.span [ cls [ "mono", "dim", "id" ] ] [ HH.text ("#" <> show t.id) ]
                       ]
                 )

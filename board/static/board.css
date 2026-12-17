@@ -828,18 +828,19 @@ body:has(.toast) .pane:not(.p-chat) { padding-bottom: calc(4em + 80px); }
 .row.todo .row-meta .chip { font-size: 11px; padding: 0 8px; margin-right: auto; }
 .row.todo .src-tag.src-quick { display: none; }
 /* To-do #1272 ("They can't be shrunk down to one line or even two lines"): a closed to-do row is at most 2 lines. The
-   title takes the room the meta leaves (at least 60% of the row, wider as the lane widens) and stops at 2 lines with an
+   title takes the room the meta leaves (the meta at most 40% of the row unless the title is short; wider as the lane widens) and stops at 2 lines with an
    ellipsis; the meta is one line beside it, what does not fit hidden from its end and counted in "+N"
    (board/src/Utils/RowFit.js; the #n always shows). A tap on the title or "+N" opens the row: the whole title, every
    chip, the answers, steps, waits and detail. */
 .row.todo .lead .title { display: inline-flex; align-items: baseline; }
 .row.todo .title-text { min-width: 0; overflow-wrap: anywhere; }
 .row.todo:not(.open) .row-head { flex-wrap: nowrap; }
-.row.todo:not(.open) .lead { flex: 1 1 0; min-width: 60%; align-items: center; } /* centred: the box's touch margins never stack on the title's first line */
+.row.todo:not(.open) .lead { flex: 1 1 0; min-width: 0; align-items: center; } /* centred: the box's touch margins never stack on the title's first line */
 .row.todo:not(.open) .lead .title { flex: 1 1 auto; }
 .row.todo:not(.open) .title-text { display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; line-clamp: 2; overflow: hidden; }
-.row.todo:not(.open) .row-meta { flex: 0 1 auto; max-width: 40%; flex-wrap: nowrap; overflow: hidden; }
+.row.todo:not(.open) .row-meta { flex: 0 1 auto; max-width: 40%; flex-wrap: nowrap; overflow-x: clip; overflow-y: visible; } /* RowFit.js widens it to what a short title leaves; clipped sideways only, so a button's 44 px finger area stays whole */
 .row.todo:not(.open) .row-meta > * { flex: none; white-space: nowrap; }
+.row.todo:not(.open) .row-meta > .chip { max-width: 22em; overflow-x: clip; text-overflow: ellipsis; } /* one long wait never pushes out the rest */
 .row.todo:not(.open) .row-meta .chip { margin-right: 0; }
 .row.todo .row-meta > .meta-more { font: inherit; font-size: 11px; line-height: 1.4; padding: 0 6px; border: 1px solid var(--grid); border-radius: 8px; background: var(--panel2); color: var(--text); cursor: pointer; }
 .row.todo .row-meta > .meta-more:hover, .row.todo .row-meta > .meta-more:focus-visible { border-color: var(--accent); }

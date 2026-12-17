@@ -1,0 +1,1 @@
+- `stories.mjs close <ref> --note <text>` closes with a note posted under Claude's hidden mark, so the Stories watcher never turns it into a chat message (`--comment` still works).

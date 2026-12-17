@@ -18,8 +18,8 @@
 //   untick <ref> <id> [--reason <text>]
 //   check <ref> [--ready] [--json]          exit 0 when every live criterion is ticked with proof; --ready: exit 0 when
 //                                           no blocker is open (may work start?)
-//   close <ref> [--not-planned --reason <text>] [--comment <text>]   refuses while a criterion is open, unless not
-//                                           planned; --comment: a closing note, posted as Claude's (never as the owner's)
+//   close <ref> [--not-planned --reason <text>] [--note <text>]   refuses while a criterion is open, unless not
+//                                           planned; --note (or --comment): a closing note, posted as Claude's (never as the owner's)
 //   init --repo <owner/repo>                the labels and, in the order repo, the order issue (pinned)
 //   pr-check <owner/repo#pr> [--json]       the CI gate: exit 1 while a story the pull request closes ("Closes #n", or a
 //                                           link GitHub will close) has a criterion not ticked with proof
@@ -70,7 +70,7 @@ export const COMMANDS = {
   tick: {args: ["ref", "id"], flags: {"--repo": "v", "--proof": "v"}},
   untick: {args: ["ref", "id"], flags: {"--repo": "v", "--reason": "v"}},
   check: {args: ["ref"], flags: {"--repo": "v", "--ready": "b"}},
-  close: {args: ["ref"], flags: {"--repo": "v", "--not-planned": "b", "--reason": "v", "--comment": "v"}},
+  close: {args: ["ref"], flags: {"--repo": "v", "--not-planned": "b", "--reason": "v", "--comment": "v", "--note": "v"}},
   init: {args: [], flags: {"--repo": "v"}},
   "pr-check": {args: ["pr"], flags: {}},
   summary: {args: ["ref"], flags: {"--repo": "v", "--post": "b", "--not-done": "m"}},
@@ -735,7 +735,9 @@ export function run(argv, io = {out: s => process.stdout.write(s + "\n"), err: s
     const s = writable(H.one(ref(args[0]), {fresh: true})), dropped = !!o["--not-planned"];
     if (dropped) need("--reason", "why it will not be done");
     else if (o["--reason"] != null) throw new UsageError("--reason goes with --not-planned");
-    const note = o["--comment"] == null ? "" : F.cap(String(o["--comment"]).trim(), F.COMMENT_MAX).text;
+    if (o["--comment"] != null && o["--note"] != null) throw new UsageError("--note and --comment are the same: give one");
+    const noteIn = o["--note"] != null ? o["--note"] : o["--comment"]; // --note is the name to use; --comment still works
+    const note = noteIn == null ? "" : F.cap(String(noteIn).trim(), F.COMMENT_MAX).text;
     if (note) noPrivateRefs(H, s.repo, s.private, note, "the comment");
     if (!dropped) {
       const g = F.gate(s.parsed, s.comments);

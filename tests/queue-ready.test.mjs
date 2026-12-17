@@ -269,3 +269,25 @@ test("plan pacing (story #191, AC3): on with a reading, SLOTS FREE counts agains
   for (let i = 0; i < 30 && !off.queue().length; i++) await sleep(100);
   assert.match(off.queue()[0].text, /^SLOTS FREE: 2 of 3; next ready/, "off: the coordinator's limit, no pace mark");
 });
+
+test("a hold row that says no new workers or no new work silences the ready to-dos and stories; a plain hold does not (#1394)", async () => {
+  const {queueHoldsWork, queueReadyStories} = await import("../bridge/queue.mjs");
+  const work = {id: 3, kind: "for-claude", title: "Real work", priority: "normal", created: 3};
+  const hold = title => ({id: 1, kind: "for-you", title, created: 1});
+  const box = (...extra) => ({todos: [work, ...extra]});
+  assert.equal(queueReadyRows(box(hold("Hold: no new workers until Monday"))).length, 0);
+  assert.equal(queueReadyRows(box(hold("Hold: no new work until the review"))).length, 0);
+  assert.equal(queueReadyRows(box(hold("Hold: installs until Monday"))).length, 1, "an install hold stops installs only");
+  assert.equal(queueReadyRows(box({...hold("Hold: no new workers"), done: true})).length, 1, "a closed hold is no hold");
+  assert.equal(queueHoldsWork(box(hold("Hold: no new workers"))), true);
+  assert.equal(queueHoldsWork(box(hold("no new workers, not a hold"))), false);
+  assert.equal(queueHoldsWork({todos: [hold("Hold: installs")]}), false);
+  assert.equal(queueReadyStories([{ref: "o/r#1", title: "T", state: "ready", on: [], criteria: [{text: "does x"}]}]).length, 1);
+});
+
+test("a story marked waits-on-owner, or whose criterion needs the owner, is never ready work (#1394)", async () => {
+  const {queueReadyStories} = await import("../bridge/queue.mjs");
+  const st = (ref, extra, text = "does x") => ({ref, title: "T", state: "ready", on: [], criteria: [{text, done: false, dropped: false}], ...extra});
+  const got = queueReadyStories([st("o/r#1"), st("o/r#2", {waitsOnOwner: true}), st("o/r#3", {}, "He needs the owner to provide them"), st("o/r#4", {}, "Work needs owner input")]);
+  assert.deepEqual(got.map(s => s.ref), ["o/r#1"]);
+});

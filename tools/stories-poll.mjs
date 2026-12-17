@@ -44,7 +44,7 @@ function snap(s, rank, by) {
   if (!s.trusted) return base;
   const dep = b => ({ref: b.ref, open: !!b.open, ...(b.title ? {title: b.title} : {})});
   const prs = [...s.prs, ...(s.parts || []).filter(p => !s.prs.some(x => x.url === p.url)).map(p => ({...p, part: true}))];
-  return {...base, why: c.why, criteria: c.criteria, notes: c.notes, other: c.other, flags: c.flags, format: c.format, ...(c.cut ? {cut: true} : {}),
+  return {...base, why: c.why, criteria: c.criteria, notes: c.notes, other: c.other, flags: c.flags, format: c.format, ...(s.waitsOnOwner ? {waitsOnOwner: true} : {}), ...(c.cut ? {cut: true} : {}),
     blockedBy: by.slice(0, F.CAPS.blockers).map(dep), blocks: s.blocking.slice(0, F.CAPS.blockers).map(dep), prs: prs.slice(0, 10)};
 }
 

@@ -13,6 +13,8 @@
 //   update <ref> [--title <t>] [--why <w>] [--ac-add <c>]... [--ac-edit <id> <c>]... [--ac-drop <id>]... [--note <text>]
 //   block <ref> --by <ref>                  GitHub's issue dependency first, the body's "Blocked by" line when refused
 //   unblock <ref> --by <ref>
+//   wait-owner <ref> --why <text>           marks a story only the owner can move (label waits-on-owner): the queue never lists it
+//   unwait-owner <ref>                      clears the mark
 //   rank <ref> --top | --before <ref> | --after <ref> | --to <n>       moves one line of the order issue
 //   tick <ref> <id> --proof <text>          ticks one criterion and records the proof in a comment
 //   untick <ref> <id> [--reason <text>]
@@ -66,6 +68,8 @@ export const COMMANDS = {
   update: {args: ["ref"], flags: {"--repo": "v", "--title": "v", "--why": "v", "--ac-add": "m", "--ac-edit": "p", "--ac-drop": "m", "--note": "v"}},
   block: {args: ["ref"], flags: {"--repo": "v", "--by": "v"}},
   unblock: {args: ["ref"], flags: {"--repo": "v", "--by": "v"}},
+  "wait-owner": {args: ["ref"], flags: {"--repo": "v", "--why": "v"}},
+  "unwait-owner": {args: ["ref"], flags: {"--repo": "v"}},
   rank: {args: ["ref"], flags: {"--repo": "v", ...PLACE}},
   tick: {args: ["ref", "id"], flags: {"--repo": "v", "--proof": "v"}},
   untick: {args: ["ref", "id"], flags: {"--repo": "v", "--reason": "v"}},
@@ -205,7 +209,7 @@ export function hub(gh) {
     return {
       ref: repo + "#" + n.number, repo, number: n.number, nodeId: n.id, dbId: n.databaseId, title: oneLine(n.title), body: n.body || "", open: n.state === "OPEN",
       reason: n.stateReason || "", url: n.url, createdAt: n.createdAt, closedAt: n.closedAt || "", trusted: F.trusted(n.authorAssociation), private: !!n.repository.isPrivate,
-      isStory: labels.includes(F.STORY_LABEL), isOrder: labels.includes(F.ORDER_LABEL),
+      isStory: labels.includes(F.STORY_LABEL), isOrder: labels.includes(F.ORDER_LABEL), waitsOnOwner: labels.includes(F.WAIT_OWNER_LABEL),
       api: (n.blockedBy?.nodes || []).map(dep), blocking: (n.blocking?.nodes || []).map(dep),
       // a pull request counts only from a trusted author; a branch name is cut to one line of 100 characters
       prs: (n.closedByPullRequestsReferences?.nodes || []).filter(p => p && F.trusted(p.authorAssociation)).map(p => ({number: p.number, url: p.url, state: String(p.state || "").toLowerCase(), branch: oneLine(p.headRefName, 100)})),
@@ -707,6 +711,24 @@ export function run(argv, io = {out: s => process.stdout.write(s + "\n"), err: s
     if (a.parsed.blockedBy.some(x => refKey(parseRef(x)) === refKey(b))) { editBody(H, cfg, a, "unblock", s => F.setBlockedBy(s.body, s.parsed.blockedBy.filter(x => refKey(parseRef(x)) !== refKey(b)))); did = true; }
     if (!did) fail(`${a.ref} is not blocked by ${b.ref}`);
     io.out(`${a.ref} is no longer blocked by ${b.ref}`);
+    return 0;
+  }
+
+  if (cmd === "wait-owner" || cmd === "unwait-owner") {
+    const s = writable(H.one(ref(args[0]), {fresh: true}));
+    if (!s.isStory) fail(`${s.ref} is not a story (it has no ${F.STORY_LABEL} label)`);
+    if (cmd === "wait-owner") {
+      const why = oneLine(need("--why", "what only the owner can do"), 300);
+      if (s.waitsOnOwner) { io.out(`${s.ref} already waits on the owner`); return 0; }
+      try { H.rest("GET", `repos/${s.repo}/labels/${F.WAIT_OWNER_LABEL}`); } catch (err) { if (!(err instanceof GhError)) throw err; H.rest("POST", `repos/${s.repo}/labels`, {name: F.WAIT_OWNER_LABEL, color: "fbca04", description: "Only the owner can move this story"}); }
+      H.rest("POST", repoPath(s) + "/labels", {labels: [F.WAIT_OWNER_LABEL]});
+      comment(H, s, "Waits on: owner \u2014 " + why);
+      io.out(`${s.ref} waits on the owner: ${why}`);
+      return 0;
+    }
+    if (!s.waitsOnOwner) { io.out(`${s.ref} does not wait on the owner`); return 0; }
+    H.rest("DELETE", repoPath(s) + "/labels/" + F.WAIT_OWNER_LABEL);
+    io.out(`${s.ref} no longer waits on the owner`);
     return 0;
   }
 

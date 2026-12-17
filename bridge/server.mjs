@@ -406,7 +406,7 @@ import {aiText, replyWho, withErrorCode, shownText, APP_TAG_RE, noticesOf, notic
 const stampNotices = noticeClock(); // /v1/status `notices` (to-do #309): when each was first served
 import {changesLoad, changesSave, changesUpsertMany, changesRemove, changesNames, changesPrune, changesView, changesText, changesFilters, changesFiltersPatch, changesFiltersDryRun, changeFilterMatch, changesSweep, changesHiddenSet, changesHiddenCount, changesRestore, changesSweptExpire, changeRef, CHANGE_FILTER_DEFAULTS, CHANGE_AGENT_PIN_MS} from "./changes.mjs";
 import {runTermBoard} from "./termboard.mjs";
-import {queueLiveWorkers, queueLiveIds, queueLimitOf, queueReadyRows, queueReadyStories, queueSig, queueText, queueStill, queueStep, QUEUE_LIMIT_DEFAULT, QUEUE_REMIND_MS, QUEUE_GRACE_MS, QUEUE_IDLE_MS, QUEUE_REPEAT_MS, QUEUE_IDS_MAX, QUEUE_TOP} from "./queue.mjs";
+import {queueLiveWorkers, queueLiveIds, queueLimitOf, queueReadyRows, queueHoldsWork, queueReadyStories, queueSig, queueText, queueStill, queueStep, QUEUE_LIMIT_DEFAULT, QUEUE_REMIND_MS, QUEUE_GRACE_MS, QUEUE_IDLE_MS, QUEUE_REPEAT_MS, QUEUE_IDS_MAX, QUEUE_TOP} from "./queue.mjs";
 import {inputHash, grantShown} from "../tools/call-hash.mjs";
 import {usageRead} from "./usage.mjs";
 import {compactBlockers, autoCompactDue, sendCompact, findTmux, validTarget} from "./compact.mjs";
@@ -3636,6 +3636,7 @@ const queueIdleSince = () => aiSession && aiHook && aiHook.session === aiSession
 // to-dos and agents (a story a to-do or a live agent carries is not ready to start). [] with no snapshot.
 function queueStoriesNow(todos, agents) {
   try {
+    if (queueHoldsWork({todos})) return []; // "Hold: no new workers ..." (#1394)
     const sb = storiesLoad(STORIES_FILE);
     if (!sb || sb.bad) return [];
     return queueReadyStories(storiesView(sb, null, {todos, agents}).stories, ownerNamesLoad(STATE_DIR)); // his name in a criterion: "the owner" (private-words.txt "@owner" lines)

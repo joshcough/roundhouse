@@ -111,8 +111,10 @@ landed in its first hour.
 | Bridge-only calls in workers and reviewers (step ticks, waiting on a helper, merge queue) | $10 (177 calls) | $28 (607 calls) | Up: more agents, and waiting on a helper is a bridge command |
 | Helpers a worker started | $14 | $12 | |
 
-Counting the check-ins, which exist only because Roundhouse keeps every wait under the 5-minute cache, overhead was
-22% of cost the day after (the report does this since #1350). A wait that costs no call at all (as #209 did for the
+**Correction (#1350):** an earlier version of this section said the check-ins cost $48 a day and overhead was about
+29%. That overcounted: it took every call that ran warm-wait, including the calls that start the command, which do the
+job itself. Check-ins alone cost $17.39 that day (397 calls), and overhead counting them was $114.94 a day, 22% of cost
+(the report counts them as overhead since #1350). A wait that costs no call at all (as #209 did for the
 watcher) is cheaper only for waits over about 72 minutes: a check-in costs about 4.8¢, a cache rebuild on return about
 88¢, and that day every warm-wait run ended within 15 minutes. So waits stay warm, with full 4-minute steps (half the
 check-ins came early), and switch to the zero-call wait past 72 minutes

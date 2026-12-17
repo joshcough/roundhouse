@@ -107,8 +107,8 @@ test("to-do #1257: nothing in the board makes a scroll wait on the page (no Halo
   for (const f of fs.readdirSync(path.join(ROOT, "board/src"), {recursive: true}).filter(f => f.endsWith(".purs")))
     assert.doesNotMatch(read(path.join("board/src", f)), /HE\.onTouch(Start|Move)|EventType "touch(start|move)"/, `${f} adds a touch listener a scroll would wait on`);
   const js = read("board/src/Utils/Dom.js");
-  // each touchstart/touchmove listener's call ends on its own line with the passive options
-  const adds = js.split("\n").map((l, i, all) => /addEventListener\("touch(start|move)"/.test(l) ? all.slice(i, i + 12).join("\n").match(/^[\s\S]*?\}?, (opt|\{[^}]*\})\);/) : undefined).filter(x => x !== undefined);
+  // each touchstart/touchmove listener's call ends with the passive options (the first "<handler>, <options>);" after it)
+  const adds = [...js.matchAll(/addEventListener\("touch(?:start|move)"/g)].map(m => js.slice(m.index).match(/^[\s\S]*?(?:\}|\w), (opt|\{[^}]*\})\);/));
   assert.ok(adds.length >= 3, "Dom.js's touch listeners are found");
   for (const m of adds) assert.ok(m && (m[1] === "opt" || /passive: true/.test(m[1])), `passive: ${m && m[0].slice(0, 80)}`);
   assert.match(js, /const opt = \{capture: true, passive: true\};[\s\S]*watchLongPress[\s\S]*const opt = \{capture: true, passive: true\};/, "watchLongPress's options are passive");

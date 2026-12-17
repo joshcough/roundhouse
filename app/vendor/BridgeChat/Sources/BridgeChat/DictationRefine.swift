@@ -35,16 +35,30 @@ public enum DictationRefine {
         }
     }
 
-    /// The Mac's own switch (review change 9): on unless turned off. It counts only while dictation may leave the device
-    /// (`macRuns`, to-do #836).
+    /// The Mac's own switch (review change 9). It counts only while dictation may leave the device (`macRuns`, to-do #836).
+    /// Never set: off on a device that recognises speech itself, so "This iPad only" is what he gets until he picks the Mac
+    /// (story #240: over the relay the Mac's pass is slow); on where Apple's servers write the words anyway.
     public static let useMacKey = "dictationUseMac"
-    /// What the bridge last said about `transcribe` (the setting shows only once a Mac offered it).
+    /// What the bridge last said about `transcribe`: true, it has the Dictation add-on; false, it has not; absent, not asked
+    /// yet. The Mac's option shows only once it said true (story #240).
     public static let offeredKey = "dictationMacOffered"
-    public static func useMac(_ d: UserDefaults = .standard) -> Bool { d.object(forKey: useMacKey) as? Bool ?? true }
-    /// Does a clip go to the Mac? Not while dictation is kept on the device, else the Mac's own value. Off, nothing is
-    /// recorded into a clip at all.
+    public static func useMac(_ d: UserDefaults = .standard, supportsOnDevice: Bool = DictationPrivacy.onDeviceSupported) -> Bool {
+        d.object(forKey: useMacKey) as? Bool ?? !supportsOnDevice
+    }
+    public static func offered(_ d: UserDefaults = .standard) -> Bool? { d.object(forKey: offeredKey) as? Bool }
+    /// Does a clip go to the Mac? Not while dictation is kept on the device, nor while the bridge has not said it has the
+    /// add-on (the option is not shown then), else the Mac's own value. Off, nothing is recorded into a clip at all.
     public static func macRuns(_ d: UserDefaults = .standard, supportsOnDevice: Bool = DictationPrivacy.onDeviceSupported) -> Bool {
-        !DictationPrivacy.keepOnDevice(d, supportsOnDevice: supportsOnDevice) && useMac(d)
+        !DictationPrivacy.keepOnDevice(d, supportsOnDevice: supportsOnDevice) && offered(d) == true && useMac(d, supportsOnDevice: supportsOnDevice)
+    }
+
+    /// Settings asks the live bridge (story #240), each time it opens: one `GET /v1/jobs`, saved as `offeredKey`, so a Mac
+    /// that got the add-on (or lost it) shows the right options. No answer in time: what was saved stays. The answer, or nil.
+    @discardableResult
+    public static func ask(_ client: BridgeClient, _ d: UserDefaults = .standard, relay: Bool = NativeRelay.shared.isOn) async -> Bool? {
+        guard let ok = await race(relay ? probeSecondsRelay : probeSeconds, { try await client.transcribeOffered() }) else { return nil }
+        d.set(ok, forKey: offeredKey)
+        return ok
     }
 
     /// Is this app running on a Mac (native, Catalyst, or an iPad app "Designed for iPad")? There the Mac's pass never runs (#723).
@@ -121,7 +135,8 @@ public enum TranscribeOutcome: Equatable, Sendable {
     /// The bridge's clip id when it keeps clips (BRIDGE_TRANSCRIBE_KEEP); reported back on Send.
     public private(set) var clipId: String?
     @ObservationIgnored private var task: Task<TranscribeOutcome, Never>?
-    @ObservationIgnored private var offered: Bool?
+    /// Read where it is saved each time: a switch of bridge profile brings that bridge's answer (story #240).
+    private var offered: Bool? { DictationRefine.offered(defaults) }
     @ObservationIgnored private let makeClient: () -> BridgeClient
     @ObservationIgnored private let defaults: UserDefaults
     /// On a Mac nothing is ever recorded for the Mac's pass (#723). Tests pass false to act as an iPad.
@@ -131,7 +146,6 @@ public enum TranscribeOutcome: Equatable, Sendable {
 
     public init(makeClient: @escaping () -> BridgeClient, defaults: UserDefaults = .standard, onMac: Bool = DictationRefine.runsOnMac) {
         self.makeClient = makeClient; self.defaults = defaults; self.onMac = onMac
-        offered = defaults.object(forKey: DictationRefine.offeredKey) as? Bool
     }
 
     /// Speak tapped. true: record a clip (not on a Mac, the host and the setting allow it, and the Mac has not said no). Probes the
@@ -145,7 +159,6 @@ public enum TranscribeOutcome: Equatable, Sendable {
         Task { [weak self] in
             let ok = await DictationRefine.race(NativeRelay.shared.isOn ? DictationRefine.probeSecondsRelay : DictationRefine.probeSeconds) { try await c.transcribeOffered() }
             guard let self, let ok else { return }   // no answer in time: unknown, the upload finds out
-            self.offered = ok
             self.defaults.set(ok, forKey: DictationRefine.offeredKey)
         }
         return offered != false
@@ -166,7 +179,7 @@ public enum TranscribeOutcome: Equatable, Sendable {
         Task { [weak self] in
             let out = await t.value
             guard let self else { return }
-            if case .notOffered = out { self.offered = false; self.defaults.set(false, forKey: DictationRefine.offeredKey) }
+            if case .notOffered = out { self.defaults.set(false, forKey: DictationRefine.offeredKey) }
             guard self.generation == gen, self.task == t else { return }   // claimed by a Send, or a newer dictation
             self.task = nil
             switch out {

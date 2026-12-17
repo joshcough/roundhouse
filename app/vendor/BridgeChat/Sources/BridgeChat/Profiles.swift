@@ -17,17 +17,20 @@ public struct BridgeProfile: Codable, Equatable, Identifiable {
     public var push: Bool
     /// The road he chose (to-do #477); nil: none chosen, `mode` is RoadMode.implied from the rest.
     public var road: RoadMode?
+    /// Dictation's choice for this bridge and what it said about the add-on (story #240, `DictationPrivacy.profileKeys`);
+    /// nil: never captured (a new profile starts from the defaults).
+    public var dictation: [String: Bool]?
 
     public init(id: UUID = UUID(), name: String, url: String = "", token: String = "", viaRelay: Bool = false, pairing: PhoneLink.Stored? = nil, push: Bool = true,
-                road: RoadMode? = nil) {
+                road: RoadMode? = nil, dictation: [String: Bool]? = nil) {
         self.id = id; self.name = name; self.url = url; self.token = token; self.viaRelay = viaRelay; self.pairing = pairing; self.push = push
-        self.road = road
+        self.road = road; self.dictation = dictation
     }
 
     /// The road this profile takes: his choice, else automatic for a paired profile with an address of its own (to-do #477).
     public var mode: RoadMode { road ?? RoadMode.implied(viaRelay: viaRelay, paired: pairing != nil, hasURL: !url.isEmpty) }
 
-    enum CodingKeys: String, CodingKey { case id, name, url, token, viaRelay, pairing, push, road }
+    enum CodingKeys: String, CodingKey { case id, name, url, token, viaRelay, pairing, push, road, dictation }
     /// A list saved before to-do #329 has no `push`: on.
     public init(from d: Decoder) throws {
         let c = try d.container(keyedBy: CodingKeys.self)
@@ -36,6 +39,7 @@ public struct BridgeProfile: Codable, Equatable, Identifiable {
         viaRelay = try c.decode(Bool.self, forKey: .viaRelay); pairing = try c.decodeIfPresent(PhoneLink.Stored.self, forKey: .pairing)
         push = try c.decodeIfPresent(Bool.self, forKey: .push) ?? true
         road = try c.decodeIfPresent(RoadMode.self, forKey: .road)   // a list saved before to-do #477: implied
+        dictation = try c.decodeIfPresent([String: Bool].self, forKey: .dictation)   // before story #240: the next capture fills it
     }
 
     /// What push registration says about this profile (BridgePush.profile): its id, name, switch and road.
@@ -90,7 +94,8 @@ public struct KeychainBridgeProfileStore: BridgeProfileStore {
 /// (UserDefaults bridgeURL, bridgeToken and the relay switch; the PhoneLink's pairing), so nothing else changes: those are
 /// the truth for the live profile, and the list keeps a copy that `capture()` refreshes. A switch keeps the live
 /// settings in the profile it leaves, then puts the other profile's in their place; the caller reloads its page.
-/// The first run makes one profile from what was there (migration), so nothing he set up is lost.
+/// The first run makes one profile from what was there (migration), so nothing he set up is lost. Dictation's choice is
+/// one of these live settings too (story #240): each bridge keeps its own.
 @MainActor
 public final class BridgeProfiles: ObservableObject {
     @Published public private(set) var list: BridgeProfileList
@@ -135,6 +140,7 @@ public final class BridgeProfiles: ObservableObject {
         p.viaRelay = defaults.bool(forKey: relayKey)
         p.pairing = link.paired
         p.road = defaults.string(forKey: RoadMode.key).flatMap(RoadMode.init(rawValue:))
+        p.dictation = DictationPrivacy.profileValues(defaults)
         // a new address or token (Settings, the board's Edit): the automatic road probes it at the next call instead of
         // keeping a relay it picked before the address existed
         if (p.url, p.token) != (list.profiles[i].url, list.profiles[i].token) { NativeRelay.shared.road.addressChanged() }
@@ -151,6 +157,7 @@ public final class BridgeProfiles: ObservableObject {
         set(Self.urlKey, p.url); set(Self.tokenKey, p.token)
         defaults.set(p.viaRelay, forKey: relayKey)
         if let r = p.road { defaults.set(r.rawValue, forKey: RoadMode.key) } else { defaults.removeObject(forKey: RoadMode.key) }
+        DictationPrivacy.adoptProfileValues(p.dictation, defaults)   // that bridge's dictation choice and add-on (story #240)
         list.active = id
         persist()
         NativeRelay.shared.road.addressChanged()   // another bridge: what the old address did says nothing

@@ -57,6 +57,7 @@ An hour with every watcher on, the home settings (5-minute watchers, 6 story rep
 | Issues and plans: `@me` and one issue list a pass | ~24 | 0 | ~24 | 0 |
 | Worktree cleanup (hourly, one `gh pr list` per worktree) | ~20 | 0 | ~20 | 0 |
 | Actions minutes (hourly) | 0 | ~4 | 0 | ~4 |
+| Decisions files (story #247, after this table was measured): nothing on a day with no Catch up rows; else about 10 calls per repo, once a day | - | - | ~0 to 10 | 0 |
 | Settings' GitHub line (while open) | 0 | ~12 | 0 | ~12 |
 | Roundhouse total | ~3,000 to 3,700 | ~330 | ~600 to 650 | ~90 |
 | Not Roundhouse: Claude sessions polling CI (`gh pr checks` every 30 s, `gh api .../check-runs` every 15 s) and Claude Code's own `gh pr view --json url` | ~170 to 200 | ~75 | same | same |

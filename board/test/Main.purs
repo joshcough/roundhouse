@@ -60,6 +60,7 @@ import Test.TodoPrioritySpec as TodoPriority
 import Test.TodoDismissSpec as TodoDismiss
 import Test.TodoWorkSpec as TodoWork
 import Test.TodoEndedSpec as TodoEnded
+import Test.TodoRecordedSpec as TodoRecorded
 import Test.WorkTimesSpec as WorkTimes
 import Test.WatchersSpec as Watchers
 import Test.WatcherCardSpec as WatcherCard
@@ -124,6 +125,7 @@ main = runSpecAndExitProcess [ consoleReporter ] do
   TodoDismiss.spec
   TodoWork.spec
   TodoEnded.spec
+  TodoRecorded.spec
   RowActions.spec
   Build.spec
   Conn.spec

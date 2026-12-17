@@ -222,6 +222,7 @@ Which watchers work with which host:
 | Issues and plans | yes (`gh`) | yes (`glab`); plan files and Jira on both |
 | Stories | yes (`gh`) | GitHub-only (issues, labels and blocked-by links); the board has no Plan lane on a GitLab bridge |
 | Actions minutes | yes (`gh`) | GitHub-only (GitHub's billing) |
+| Decisions files | yes (`gh`: one PR per repo per day, into the merge queue) | GitHub-only |
 | Relay usage, Disk space, Worktree cleanup, Work check | yes | yes |
 
 The board's changes lane is named for the host too: "PRs" on a GitHub bridge, "MRs" on a GitLab one (the
@@ -232,7 +233,7 @@ coordinator's own words from `--changes-names` are kept unless they are the othe
 Watchers run on the Mac, inside the bridge, on a schedule, with no AI. Each turns something that happens elsewhere
 into To do rows. You turn them on or off in the board: **Settings, Watchers** (the gear at the top right). Only the
 watchers that work with the bridge's code host are listed (see "Code host" above). CI failures,
-Issues and plans and Changes are off until you turn them on (Changes turns itself on once if an older Changes poll ran); Disk space, Worktree cleanup and Work check are on from the start; Actions minutes and Relay usage
+Issues and plans and Changes are off until you turn them on (Changes turns itself on once if an older Changes poll ran); Disk space, Worktree cleanup, Work check and Decisions files are on from the start; Actions minutes and Relay usage
 turn on by themselves once what they watch is set up (GitHub owners ticked under CI failures; the phone relay on).
 
 - **CI failures (GitHub Actions).** Tick the GitHub owners whose repos to watch. A red workflow on any branch becomes
@@ -327,6 +328,21 @@ turn on by themselves once what they watch is set up (GitHub owners ticked under
   needs your own move (an OK card, a permission prompt) is drawn first under Working. Wakes are counted per week, real
   (the row then ended) and false (it went on by itself), in `<state>/work-check.json` and on the watcher's card.
   `node tools/watch-work.mjs --once` prints what a pass finds.
+- **Decisions files** (story #247). Every Catch up row (a decision Claude made that you should know about) is also
+  written into `docs/decisions.md` of the repo it concerns, so it is kept even if you never read the column: a dated
+  entry with its title, why it is worth knowing, the why, what happened and a link back (the to-do's number, and its
+  PR, issue or link on GitHub). A row that names no repo goes to this project's own file (the GitHub origin of the
+  bridge's checkout). The bridge marks each new Catch up row (`decision` on the row in todos.json); once an hour this
+  watcher takes the marked rows of earlier days and opens at most one PR per repo per day (branch `decisions-<day>`,
+  made through GitHub's API, no checkout; the commit is by your GitHub noreply address), and puts it into the merge
+  queue, which merges it on green checks (a repo whose merges are by hand gets the PR and is never queued). Every entry
+  passes the repo-public word check first (`tools/public-words.mjs`: the words this repo's own test bans, email
+  addresses, home folders, private host names, and your own words, one per line, in `<state>/private-words.txt`, for
+  company and work-host names that cannot be listed in a public repo); one it refuses is held back and the row says
+  why. Each Catch up row shows one line: "Decision will be logged in o/r (docs/decisions.md, next daily PR)", "Decision logged in
+  o/r (docs/decisions.md, PR #12)" (a link) or "Decision not logged in o/r: held back, <why>". Rows ticked before the bridge
+  started recording are added once by `node tools/decisions-backfill.mjs` (`--dry-run` first lists them, by repo, and
+  what would be held back); the outcome per row is in `<state>/decisions-state.json`.
 
 Actions minutes, Relay usage, Disk space and Worktree cleanup file their rows through the bridge: a pass prints one `WATCHER-RESULT {"rows": [...], "note": "..."}` line,
 and the bridge adds a new row, updates the one it filed, and ticks a row the pass no longer names (a row you ticked

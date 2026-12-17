@@ -383,6 +383,8 @@ import {notifySetting, notifyChanges, agentNotice, cardNotice, runNotify, notice
 import {proofRefusal} from "./proof-note.mjs";
 import {todosLoad, todosSave, todosAdd, todosAct, parseStory, watcherRowsApply, todosView, todosText, todosSettle, todosGraph, todosNeedAgents, todosNeedChanges, todosRow, TODO_LOCAL_ACTIONS, todosWaitedChanges, todosReadable, TODO_NO_DETAIL_MSG, parseWaits, todoSplitDetail, todoRunOn, TODO_RUNON_MIN, TODO_PARTS_HINT, todosClosingChanges, closeText, todosSync, todosQuestionCards, todosNoteQuestions, todosQuestionsAnswered, todosQuestionsExpire, todosSweepResults, QUESTION_EXPIRES_MIN_MS, todosSeen, todoIsExternal, TODO_PRIORITIES, todosStart, todoStarted, todoFacts, todosForYouCount, waitsLine, parseNotBefore, notBeforeText, todosNoteImages, questionRefusal, questionNote, questionReopenable, todoTurn, todosLanesPass, todosIdleSettle, todoIdleLine, todosIdleRows, TODO_IDLE_SAY_MS, TODO_IDLE_HOLD_MS} from "./todos.mjs";
 import {parseAttention, CATCH_UP_REASONS, catchUpDigest} from "./catchup.mjs";
+import {decisionsMark, DECISIONS_STATE_FILE, BACKFILL_FILE} from "./decisions.mjs";
+import {privateWordsLoad} from "../tools/public-words.mjs";
 import {resultHashes, handoffWho} from "../tools/report-result.mjs";
 import {DEFAULT_APP, DEFAULT_APPS, currentApp} from "../tools/apps.mjs";
 import {lockWaits, readWaits, readSlot, testSlotDirs} from "./lockwaits.mjs";
@@ -3388,6 +3390,21 @@ function catchUpDigestNote() {
     if (d.text) { inboxAdd(d.text, "bridge", BOARD_APP, {auto: true}); console.log("catch up digest " + d.day + ": " + d.routine + " routine, " + d.worth + " worth a look"); }
   } catch (err) { console.error("catch up digest: " + err.message); }
 }
+// The decisions files (story #247, bridge/decisions.mjs): each new Catch up row is marked for its repo's docs/decisions.md
+// (held back at once when the repo-public word check refuses it), and the decisions watcher's outcome per row
+// (decisions-state.json) is copied in, so the row can show where its entry went. A decisions-backfill.json request
+// (tools/decisions-backfill.mjs) marks the older rows too, once.
+function decisionsSweep() {
+  if (!fs.existsSync(TODOS_FILE) || !todosReadable(TODOS_FILE)) return;
+  try {
+    const box = todosLoad(TODOS_FILE), bf = path.join(STATE_DIR, BACKFILL_FILE), asked = fs.existsSync(bf);
+    let results = {};
+    try { const j = JSON.parse(fs.readFileSync(path.join(STATE_DIR, DECISIONS_STATE_FILE), "utf8")); if (j && j.rows && typeof j.rows === "object") results = j.rows; } catch { /* none yet */ }
+    const before = box.todos.filter(t => t.decision).length, backfill = asked && !box.decisionsBackfilled;
+    if (decisionsMark(box, {now: Date.now(), words: privateWordsLoad(STATE_DIR), results, backfill})) todosSave(TODOS_FILE, box);
+    if (asked) { fs.rmSync(bf, {force: true}); console.log(backfill ? `decisions backfill: ${box.todos.filter(t => t.decision).length - before} older Catch up rows marked for their decisions files` : "decisions backfill: already done once, request dropped"); }
+  } catch (err) { console.error("decisions sweep: " + err.message); }
+}
 setInterval(asksSweep, 15000).unref(); // expiry and staleness happen on time even when nobody polls the status
 // A worker still waiting on the terminal's permission prompt after AGENT_PROMPT_NOTE_MS: one chat note per prompt
 // (agentsPromptNotes marks them; the caller saves the box first), in its app's thread (else the board's). Words to read,
@@ -3445,6 +3462,7 @@ setInterval(() => {
   } catch (err) { console.error("agents sweep: " + err.message); } // not loaded: rows stays null and todoAgentRows decides (null for a broken file)
   try { changesPruned(); const tbox = todosSettled(rows); if (listed) queueReadyCheck(listed, tbox); } catch (err) { console.error("to-do settle: " + err.message); }
   worktreeTick();
+  decisionsSweep();
   catchUpDigestNote(); // rows turn ready on time with no app open (#1953); old merged changes go (#1977); rows that grew old go (#1998)
 }, envMs("BRIDGE_AGENTS_SWEEP_MS", 60000)).unref(); // quiet rows and young rows change with time alone (#1610); the env is for tests only
 // The Work reconcile (docs/plans/2026-12-11-work-reconcile.md): once a minute, each live automatic row against the machine.

@@ -847,6 +847,8 @@ body:has(.toast) .pane:not(.p-chat) { padding-bottom: calc(4em + 80px); }
 .row.todo .row-meta > .meta-more:empty { display: none; }
 .catchup-bar { display: flex; align-items: center; justify-content: space-between; gap: 8px; flex-wrap: wrap; font-size: 13px; margin: 8px 0 4px; }
 .q-times { font-size: 12px; margin-top: 2px; }
+/* story #247: the decisions-file line's PR link gets a 44 px hit area under a finger; its neighbours are not tappable */
+@media (pointer: coarse) { .q-times.recorded a { display: inline-block; padding: 14px 0; margin: -14px 0; } }
 /* to-do #1052: an answered question and its follow-up row name each other; a tap jumps to the other row */
 .q-followup { font-size: 13px; margin-top: 4px; display: flex; flex-wrap: wrap; align-items: baseline; gap: 0 4px; min-width: 0; }
 .q-followup-link { font: inherit; overflow-wrap: anywhere; }

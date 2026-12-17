@@ -110,7 +110,7 @@ const cli = (port, ...a) => new Promise(resolve => {
 
 test("bridge: --service-beat stores a beat; GET /v1/watchers serves it with its state; a web page's and the board's POST are refused", async t => {
   const B = await bridge(t);
-  assert.deepEqual((await raw(B.port, "GET", "/v1/watchers")).json.watchers.map(w => [w.id, w.state]), [["ci", "off"], ["issues", "off"], ["changes", "off"], ["stories", "off"], ["minutes", "off"], ["relay", "off"], ["disk", "new"], ["worktrees", "new"], ["work", "new"], ["merge", "new"]], "no beat yet: the bridge's own watchers, off (disk is on by default; minutes and relay only once set up)");
+  assert.deepEqual((await raw(B.port, "GET", "/v1/watchers")).json.watchers.map(w => [w.id, w.state]), [["ci", "off"], ["issues", "off"], ["changes", "off"], ["stories", "off"], ["minutes", "off"], ["relay", "off"], ["disk", "new"], ["worktrees", "new"], ["work", "new"], ["merge", "new"], ["decisions", "new"]], "no beat yet: the bridge's own watchers, off (disk is on by default; minutes and relay only once set up)");
   const a = await cli(B.port, "--service-beat", "ci-watch", "--label", "CI failures", "--every", "300");
   assert.equal(a.code, 0, a.out); assert.match(a.out, /watcher ci-watch: ok, next due in 5 min/);
   const e = await cli(B.port, "--service-beat", "live-merge", "--label", "Live merger", "--error", "<b>$(whoami)</b> secret-ish");
@@ -139,7 +139,7 @@ import {EventEmitter} from "node:events";
 import {watcherScheduler, watchersConfigLoad, watchersConfigPatch, watchersViewAll, watcherSettingsView, WATCHER_FAILS_ROW, WATCHER_KILL_GRACE_MS, WATCHER_TABLE} from "../bridge/watchers.mjs";
 
 // A fake world: a clock, children that exit when told, kill() that records its calls, timers fired by hand.
-function world(t, cfg = {ci: {on: true, owners: ["me"]}, minutes: {on: false}, disk: {on: false}, worktrees: {on: false}, work: {on: false}, merge: {on: false}}) {
+function world(t, cfg = {ci: {on: true, owners: ["me"]}, minutes: {on: false}, disk: {on: false}, worktrees: {on: false}, work: {on: false}, merge: {on: false}, decisions: {on: false}}) {
   const dir = tempDir(t, "nr-sched-");
   writeFileSync(path.join(dir, "watchers.json"), JSON.stringify(cfg));
   let clock = T; const kids = [], kills = [], timers = [], alive = new Set(), failing = [], recovered = [];
@@ -208,7 +208,7 @@ test("scheduler: a hung pass is stopped by group (TERM, then KILL) at its timeou
 });
 
 test("scheduler: a bridge restart neither runs a watcher twice nor early: a pass left running is stopped, the next waits a minute; nextAt is kept", t => {
-  const w = world(t, {ci: {on: true, owners: ["me"]}, issues: {on: true, github: ["o/r"]}, minutes: {on: false}, disk: {on: false}, worktrees: {on: false}, work: {on: false}, merge: {on: false}});
+  const w = world(t, {ci: {on: true, owners: ["me"]}, issues: {on: true, github: ["o/r"]}, minutes: {on: false}, disk: {on: false}, worktrees: {on: false}, work: {on: false}, merge: {on: false}, decisions: {on: false}});
   w.s.runNow("ci");
   const c = w.kids[0];
   // the bridge dies here; its child (detached) lives on
@@ -251,7 +251,7 @@ test("scheduler: a pass killed by a restart is interrupted, never a failure: no 
 });
 
 test("scheduler: Run now starts at once, or queues behind the running one; issues gets watchers.json", t => {
-  const w = world(t, {ci: {on: true, owners: ["me"]}, issues: {on: true, github: ["o/r"]}, minutes: {on: false}, disk: {on: false}, worktrees: {on: false}, work: {on: false}, merge: {on: false}});
+  const w = world(t, {ci: {on: true, owners: ["me"]}, issues: {on: true, github: ["o/r"]}, minutes: {on: false}, disk: {on: false}, worktrees: {on: false}, work: {on: false}, merge: {on: false}, decisions: {on: false}});
   assert.deepEqual(w.s.runNow("issues"), {started: true});
   assert.deepEqual(w.kids[0].args.slice(3), ["/tools/todo-sources-poll.mjs", "--once", "--watchers", path.join(w.dir, "watchers.json")]);
   assert.deepEqual(w.s.runNow("issues"), {started: false, running: true});
@@ -280,7 +280,7 @@ test("config: watchers.json is checked; a change is merged and refused when bad;
   watcherBeat(box, {id: "nightly", label: "Nightly"}, T);
   assert.throws(() => watcherBeat(box, {id: "ci", label: "x"}, T), /the bridge runs itself/);
   const v = watchersViewAll(box, watchersConfigLoad(dir), T + MIN, {running: "ci"});
-  assert.deepEqual(v.watchers.map(w => [w.id, w.state]), [["ci", "running"], ["issues", "off"], ["changes", "off"], ["stories", "off"], ["minutes", "new"], ["relay", "off"], ["disk", "new"], ["worktrees", "new"], ["work", "new"], ["merge", "new"], ["nightly", "ok"]], "the old ci-watch beat is hidden while the bridge runs CI");
+  assert.deepEqual(v.watchers.map(w => [w.id, w.state]), [["ci", "running"], ["issues", "off"], ["changes", "off"], ["stories", "off"], ["minutes", "new"], ["relay", "off"], ["disk", "new"], ["worktrees", "new"], ["work", "new"], ["merge", "new"], ["decisions", "new"], ["nightly", "ok"]], "the old ci-watch beat is hidden while the bridge runs CI");
   assert.deepEqual(watcherSettingsView(watchersConfigLoad(dir)).issues, {on: false, everySec: 300, sources: {github: 0, gitlab: 0, plans: 0, jira: true}}, "no Jira token path on the board");
 });
 

@@ -102,6 +102,9 @@
 //   one is recorded, born seen. `attention` (catchup.mjs CATCH_UP_REASONS) is the Claude's own flag: --attention on add,
 //   tick or --question-close. Absent = seen, so rows done before this read as seen. An un-tick or reopen drops unseen and
 //   catchUp with the other done fields.
+//   decision (story #247, bridge/decisions.mjs): where the row's decisions-file entry goes or went; served on a Catch up row
+//   as recorded {repo, state, text, url?} (the board's one line). todos.json's decisionsSince / decisionsBackfilled: from
+//   when the bridge marks rows, and when the one-time backfill ran.
 // Priority (msg 183): `priority` "high" | "low" (absent = normal, so every row stored before this reads as normal).
 //   Set by --todo-add --priority and the action `priority` {priority, force?} (--todo-priority <row> <level>, the board's
 //   chip). His own choice (a board or app tap: `mine`) stores prioBy: "user"; after that a CLI priority is refused (409)
@@ -145,6 +148,7 @@
 import fs from "node:fs";
 import path from "node:path";
 import {catchUpReason, parseAttention} from "./catchup.mjs";
+import {decisionServed} from "./decisions.mjs";
 import {USER_NAME, USER_REF} from "./user-name.mjs";
 import {DEFAULT_APP} from "../tools/apps.mjs";
 import {agentStuck} from "./agents.mjs";
@@ -650,7 +654,7 @@ export const todoRunOn = d => !!d && !/\n/.test(d) && (/\bsteps?:/i.test(d) || (
 export function todosLoad(file) {
   try {
     const j = JSON.parse(fs.readFileSync(file, "utf8"));
-    if (j && Array.isArray(j.todos)) return {last: +j.last || 0, next: +j.next || 0, ...(typeof j.digestDay === "string" ? {digestDay: j.digestDay} : {}), todos: j.todos.filter(t => t && Number.isInteger(t.id)).map(t => Object.hasOwn(STORED_KINDS, t.kind) ? {...t, kind: STORED_KINDS[t.kind]} : t)};
+    if (j && Array.isArray(j.todos)) return {last: +j.last || 0, next: +j.next || 0, ...(typeof j.digestDay === "string" ? {digestDay: j.digestDay} : {}), ...(Number.isFinite(j.decisionsSince) ? {decisionsSince: j.decisionsSince} : {}), ...(Number.isFinite(j.decisionsBackfilled) ? {decisionsBackfilled: j.decisionsBackfilled} : {}), todos: j.todos.filter(t => t && Number.isInteger(t.id)).map(t => Object.hasOwn(STORED_KINDS, t.kind) ? {...t, kind: STORED_KINDS[t.kind]} : t)};
   } catch (err) { /* none yet */ }
   return {last: 0, next: 0, todos: []};
 }
@@ -1206,7 +1210,8 @@ export function todosView(box, since, opts = {}) {
   const idles = new Map(); // idle rows (todoIdle): served on the row and counted
   for (const t of box.todos) { const i = todoIdle(box, t, byId, now); if (i) idles.set(t.id, i); }
   const serve = t => {
-    const {blockedBy, blk, readyAt, pushedAt, closesOn, work, links, ended, notBefore, dismissSig, event, stepState, closedByStep, turnAt, moves, stale, staleAsked, followUp, followUpOf, followUpMade, ...r} = t;
+    const {blockedBy, blk, readyAt, pushedAt, closesOn, work, links, ended, notBefore, dismissSig, event, stepState, closedByStep, turnAt, moves, stale, staleAsked, followUp, followUpOf, followUpMade, decision, ...r} = t;
+    { const rec = t.done && t.catchUp ? decisionServed(decision) : null; if (rec) r.recorded = rec; } // story #247: where its decisions-file entry went (bridge/decisions.mjs)
     { // to-do #1052: the follow-up's link to the question it answers, and the answered question's to its follow-up
       const q = followUpOf && byId.get(followUpOf), f = followUp && byId.get(followUp);
       if (q) { r.followUpOf = {todo: q.id, title: questionBare(q.title), answer: q.picked || "", for: t.kind === "for-you" ? "you" : "claude"}; r.title = followUpTitle(t); if (followUpMade && t.done && r.detail) r.detail = r.detail.replace(/^(Your step|Claude's to do): [^\n]*/, "Done."); }

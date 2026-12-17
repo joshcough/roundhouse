@@ -3,6 +3,136 @@
 Decisions made along the way that are worth knowing, one dated entry each. The bridge's decisions job
 writes them here from its Catch up list; edit or remove an entry freely.
 
+## 2026-12-12
+
+### Turn off GitHub's CI failure emails
+
+- Worth knowing: your to-do, done by Claude
+- Why: you're tired of CI failure emails (msg 99). Red CI on main now reaches Claude as a 'CI red' to-do, so the emails aren't needed. Steps: github.com → your profile picture → Settings → Notifications → under 'System', find 'Actions' → open its dropdown → untick 'Email' and keep 'On GitHub' (or choose 'Don't notify') → Save. Done when a failed run no longer sends an email.
+- Link back: to-do #33 (the To-do tab's Catch up)
+
+<!-- decision 2026-12-12 #33 -->
+
+### Approve: refresh the Claude hook entries so refusal cards work (settings change)
+
+- Worth knowing: your to-do, done by Claude
+- Why: refusal cards (PR #26) need each Mac's PermissionDenied hook entry updated (--retry-cards, 660 s timeout) via 'hook-install --write' (home) or install-agent-console (work). That edits Claude Code settings.json, which I only do with your yes. Until then the old entry keeps today's behaviour, which is safe. Steps: say 'yes, refresh the hooks' in chat after PR #26 merges; I run it on this Mac and sen
+- Link back: to-do #55 (the To-do tab's Catch up)
+
+<!-- decision 2026-12-12 #55 -->
+
+### Make an App Store Connect API key so TestFlight works from this Mac
+
+- Worth knowing: your to-do, done by Claude
+- Why: TestFlight build 7 (to-do #35) can't upload from this Mac: no App Store Connect API key and no distribution profile, and you're away from the home Mac for a month. Steps: 1) appstoreconnect.apple.com → Users and Access → Integrations → App Store Connect API → Generate (role App Manager) → download the .p8 (one chance). 2) Put it in ~/.appstoreconnect/ on this Mac. 3) Send Claude the Key ID and Iss
+- Link back: to-do #63 (the To-do tab's Catch up)
+
+<!-- decision 2026-12-12 #63 -->
+
+## 2026-12-13
+
+### Decide: approve from the phone (needs Tailscale on the Mac running the bridge)
+
+- Worth knowing: your to-do, done by Claude
+- Why: phone/iPad Allow/Deny goes over the tailnet. A bridge only accepts it with BRIDGE_DECIDE_ADDR, BRIDGE_APPROVER and BRIDGE_APPROVER_IPS in its launch agent. Today: the work bridge has none (so no cards at all there); the home bridge has only BRIDGE_MAC_CONFIRM=1 (board approvals with a Mac dialog), and this Mac has no Tailscale. Steps if yes: install Tailscale on this Mac, then Claude adds the thre
+- Link back: to-do #44 (the To-do tab's Catch up)
+
+<!-- decision 2026-12-13 #44 -->
+
+### TestFlight from this Mac: make an App Store Connect API key (about 5 min, any browser)
+
+- Worth knowing: your to-do, done by Claude
+- Why: build 7 of the Agent Console can't upload from this Mac without an App Store Connect API key; you're away from the home Mac for a month. With the key, Claude lets Xcode make the distribution profile and uploads the build itself. Steps: 1. Open https://appstoreconnect.apple.com and sign in with your Apple developer account. 2. Users and Access, then the Integrations tab, then App Store Connect API,
+- Link back: to-do #64 (the To-do tab's Catch up)
+
+<!-- decision 2026-12-13 #64 -->
+
+### Plug in the iPad so it can get the new Roundhouse icon
+
+- Worth knowing: your to-do, done by Claude
+- Why: the Mac app now has icon G, but no iPad is paired with this Mac (xcrun devicectl list devices shows only simulators). Steps: connect the iPad to this Mac by USB, unlock it, tap Trust. Then tell me in chat, and I'll build and install the app on it.
+- Link back: to-do #231 (the To-do tab's Catch up)
+
+<!-- decision 2026-12-13 #231 -->
+
+### Install Tailscale on this Mac so you can approve from your iPhone
+
+- Worth knowing: your to-do, done by Claude
+- Why: you want to approve worker permission prompts from your iPhone (msg #385). The phone sends Allow/Deny to the bridge over Tailscale, and this Mac doesn't have Tailscale yet. It also lets the Roundhouse app on your iPad and iPhone reach this Mac's bridge. Steps: 1. Install Tailscale on this Mac, from the Mac App Store or https://tailscale.com/download/mac. 2. Open it and sign in with the same accoun
+- Link back: to-do #246 (the To-do tab's Catch up)
+
+<!-- decision 2026-12-13 #246 -->
+
+## 2026-12-14
+
+### Set up your own relay so the Roundhouse app works from iPhone/iPad (about 10 min)
+
+- Worth knowing: your to-do, done by Claude
+- Why: you can only reach the bridge from your a second Mac (msg #427). The relay code is merged (a77bd51e) but needs your own free Cloudflare relay, which only you can create. Steps: 1) make a free account at cloudflare.com. 2) Tell me 'relay account ready': I'll run the deploy (npx wrangler login opens a browser window for you to approve, then deploy), switch the home bridge's relay settings on and restart
+- Link back: to-do #280 (the To-do tab's Catch up)
+
+<!-- decision 2026-12-14 #280 -->
+
+### Tell coordinator: Start the merge loop (a run_in_background job or a launch agent). The home bridge's env must reach the bridge CLI so it can tick steps and add to-dos on 8788.
+
+- Worth knowing: your to-do, done by Claude
+- Why: Proof: Local tests pass: tests/live.test.mjs 7/7 (temp git repos with a bare origin, a fake gh and a fake bridge CLI); coordinator-brief-steps 3/3; docs-check 7/7; lint 3/3; scrub 4/4; report-schema 6/6; coordinator-attention 1/1. On PR #36 GitHub's checks passed: test 1/2/3, board, changes, emails and install passed; ios-app and swift were skipped. I squash-merged #36 as 5a289fd3 on origin/main a
+- Link back: to-do #381 (the To-do tab's Catch up)
+
+<!-- decision 2026-12-14 #381 -->
+
+### Tell the owner: Not fixed, older than this change: chat-app.sh (the work side of update-bridges.sh) inherits CLAUDE_CONFIG_DIR=~/.claude-home, so the work coordinator install went to ~/.claude-home and its
+
+- Worth knowing: your to-do, done by Claude
+- Why: Proof: bash -n ok; update-bridges.sh real run: 'live is 7c774cfff: origin/main + 0 branches', bridge restarted, bridge-commit-check passed; curl 127.0.0.1:8788/health -> commit 7c774cfffdc5402f282b80b9de56a990760aca03 branch live; main checkout stayed on main with 0 changed files; com.nrchat.live-merge.home running pid 19868, log empty because nothing is recorded; claude-skills PR #49 MERGED 6d594
+- Link back: to-do #385 (the To-do tab's Catch up)
+
+<!-- decision 2026-12-14 #385 -->
+
+## 2026-12-15
+
+### Check whether the Retro import is still slow on the phone
+
+- Worth knowing: your to-do, done by Claude
+- Why: the open-items check asked if the 40+ minute Retro import (#1399) is still a problem on the phone. the owner hasn't tried since the first import (msg #398). Steps: on the iPhone, open Retro Dev or Retro Player and import a game collection the way you did the first time. Note roughly how long it takes, then tell Claude. Done: you've reported the time, or said it's fine.
+- Link back: to-do #253 (the To-do tab's Catch up)
+
+<!-- decision 2026-12-15 #253 -->
+
+### Send me one chat message from your iPhone on home Wi-Fi, and one off Wi-Fi
+
+- Worth knowing: your to-do, done by Claude
+- Why: The new Roundhouse Dev build (installed today) should go direct on the same Wi-Fi and through the relay otherwise. The bridge records which road each message took; I'll check both. The work email rewrite (#479) waits on this proof.
+- Link back: to-do #521 (the To-do tab's Catch up)
+
+<!-- decision 2026-12-15 #521 -->
+
+## 2026-12-16
+
+### Invite your coworker to Roundhouse on TestFlight
+
+- Worth knowing: your to-do, done by Claude
+- Why: A 'Coworkers' internal TestFlight group exists for Roundhouse AI. Internal testers must be App Store Connect users on your team; no Apple review needed. Note: push notifications won't work on their own bridge (the push key is yours).
+- Link back: to-do #509 (the To-do tab's Catch up)
+
+<!-- decision 2026-12-16 #509 -->
+
+### Fill in Roundhouse AI's TestFlight Test Information (2 min) so your coworker can be invited
+
+- Worth knowing: your to-do, done by Claude
+- Why: Apple needs these before any external tester: they're your personal contact details, so you enter them. Then Claude adds the build and your coworker to the 'Coworkers (external)' group and submits for beta review (about a day).
+- Link back: to-do #877 (the To-do tab's Catch up)
+
+<!-- decision 2026-12-16 #877 -->
+
+### Run the script that narrows the work-port deny rule
+
+- Worth knowing: your to-do, done by Claude
+- Why: You answered 'Yes, narrow it' (#1006/#1151), but only you can edit settings.json. The question closed when you answered, so this row tracks the actual step.
+- Link back: to-do #1051 (the To-do tab's Catch up)
+
+<!-- decision 2026-12-16 #1051 -->
+
 ## 2026-12-17
 
 ### Decisions files: how entries are written (story #247)

@@ -1,0 +1,1 @@
+- App Review notes answer the automated "VPN functionality" question: the app has no VPN (docs/app-store/review-notes.md).

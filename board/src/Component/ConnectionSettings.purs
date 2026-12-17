@@ -30,7 +30,7 @@ import CSS.Class (cls, clsIf)
 import Component.Action (Action(..))
 import Component.View (testId)
 import Data.Argonaut.Core (Json)
-import Data.Array (find)
+import Data.Array (find, null)
 import Data.Maybe (Maybe(..), fromMaybe, isJust, maybe)
 import Data.String (trim)
 import Halogen.HTML as HH
@@ -107,6 +107,7 @@ formProblem sh f =
   in
     case f.mode, sh.paste of
       "add", true
+        | sh.scan && trim f.pairing == "" -> if badUrl then Just addressWords else Nothing -- Pair scans the code
         | not (validPairing f.pairing) -> Just "Paste the pairing text from that Mac's board."
         | badUrl -> Just addressWords
         | otherwise -> Nothing
@@ -141,6 +142,7 @@ saveMessages sh f = case f.mode of
 connectionBody :: forall w. ConnView -> Array (HH.HTML w Action)
 connectionBody v =
   map card sh.profiles
+    <> (if sh.alone && null sh.profiles then [ HH.p [ cls [ "settings-line" ], testId "board.profileNone" ] [ HH.text "Not connected to a Mac yet. Press Add profile and pair this device with your Mac's board." ] ] else [])
     <> (if noteInCard then [] else note)
     <>
       ( if sh.app then [ HH.div [ cls [ "settings-actions" ] ] ([ HH.button [ cls [ "chip" ], HP.type_ HP.ButtonButton, HE.onClick \_ -> ProfileFormOpen "add" "", testId "board.profileAdd" ] [ HH.text "Add profile" ] ] <> demoButton) ] <> demoNote
@@ -230,10 +232,10 @@ connectionBody v =
           ]
       ]
   intro =
-    if sh.paste then "A profile is one Mac's bridge. This browser can read its board and chat there; it never approves anything."
+    if sh.paste then "A profile is one Mac's bridge. " <> here <> " can read its board and chat there; it never approves anything."
     else "A profile is one Mac. It can have an address, a relay pairing, or both."
   saveLabel f = case f.mode of
-    "add" -> if sh.paste then "Pair" else if f.relay then "Add and scan the code" else "Add"
+    "add" -> if sh.paste then (if sh.scan && trim f.pairing == "" then "Scan and pair" else "Pair") else if f.relay then "Add and scan the code" else "Add"
     _ -> "Save"
 
   group tid title body = HH.div [ cls [ "profile-group" ], testId tid, HP.attr (HH.AttrName "role") "group", HP.attr (HH.AttrName "aria-label") title ] ([ HH.h4_ [ HH.text title ] ] <> body)
@@ -264,6 +266,9 @@ connectionBody v =
           ]
       , help (if f.relay then "Next, this device's camera opens. " <> pairHow else "Off: this profile works only where this device can reach the address.")
       ]
+  -- how the shell names itself: the Android app has no bridge of its own and is a device, not a browser
+  here = if sh.alone then "This device" else "This browser"
+  here' = if sh.alone then "this device" else "this browser"
   pairHow = "The relay reaches the Mac from anywhere, end-to-end encrypted. On the Mac's board open Settings, Connection, Pair a device, and scan the code it shows."
 
   -- with both set the app picks by itself; choosing a route by hand is folded away (open when he has chosen one)
@@ -292,16 +297,19 @@ connectionBody v =
           [ fact "board.profileAddress" "Address" (if addressSet p then HH.span [ cls [ "profile-value" ] ] [ HH.text p.url ] else notSet)
           , fact "board.profileRelay" "Relay" (if relaySet true p then HH.span [ cls [ "profile-value" ] ] [ HH.text (relayText true p) ] else notPaired)
           ]
-      , help "To change how this browser reaches it, delete the profile and add it again with a new pairing text."
+      , help ("To change how " <> here' <> " reaches it, delete the profile and add it again with a new pairing text.")
       ]
     Nothing ->
       [ group "board.profileGroupRelay" "Pairing"
           [ field "profilePairing" "Pairing text" f.pairing "rhpair1:…" HP.InputText maxPairing (ProfileField "pairing")
-          , help "On that Mac's board: Settings, Connection, Pair a device, Copy. Paste it here, then type the code this page shows into the dialog on that Mac."
+          , help
+              ( if sh.scan then "On that Mac's board: Settings, Connection, Pair a device. Leave this empty and press Scan and pair to read its QR code, or paste the text under it (Copy). Then type the code this device shows into the dialog on that Mac."
+                else "On that Mac's board: Settings, Connection, Pair a device, Copy. Paste it here, then type the code " <> (if sh.alone then "this device" else "this page") <> " shows into the dialog on that Mac."
+              )
           ]
       , group "board.profileGroupAddress" "Address"
           [ field "profileUrl" "That bridge's address" f.url "http://192.168.1.20:8788" HP.InputUrl maxUrl (ProfileField "url")
-          , help "Only if this computer can reach that bridge directly (the same network, a VPN, another port on this Mac). Leave it empty to go through that Mac's relay."
+          , help (if sh.alone then "Only if this device can reach that bridge directly (the same Wi-Fi, or a VPN). Leave it empty to go through that Mac's relay." else "Only if this computer can reach that bridge directly (the same network, a VPN, another port on this Mac). Leave it empty to go through that Mac's relay.")
           , help "By address, that bridge needs both relay switches on in its Settings, Advanced."
           ]
       ]

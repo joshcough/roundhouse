@@ -20,6 +20,8 @@ test("originOf: web, the Mac app's window, a relay device by kind or name, an ap
   assert.deepEqual(originOf({relay: {name: "Test iPad", kind: ""}}), {road: "relay", label: "iPad", name: "Test iPad"});
   assert.deepEqual(originOf({relay: {name: "iPhone"}}), {road: "relay", label: "iPhone", name: "iPhone"});
   assert.deepEqual(originOf({relay: {name: "Chrome on the laptop", kind: "browser"}}), {road: "relay", label: "Web", name: "Chrome on the laptop"});
+  // story #250: the Android app pairs as a browser device (no approve key) under its own name
+  assert.deepEqual(originOf({relay: {name: "Android phone", kind: "browser"}}), {road: "relay", label: "Android", name: "Android phone"});
   assert.deepEqual(originOf({relay: {}}), {road: "relay", label: "App"});
   assert.deepEqual(originOf({app: true, thisMac: true, name: "test"}), {road: "app", label: "Mac app", name: "test"});
   assert.deepEqual(originOf({app: true, name: "Test iPad"}), {road: "app", label: "iPad", name: "Test iPad"});

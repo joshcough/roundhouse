@@ -173,7 +173,7 @@ sections v =
     <> (if isJust v.codeHost || isJust v.codeHostError then [ codeHostSection v ] else [])
     <> [ connectionSection v ]
     <> (if v.shell.app && (length notifPrefs > 0 || length pushes > 0) then [ notificationsSection v ] else [])
-    <> [ phoneSection v ]
+    <> (if v.shell.alone && isNothing (liveProfile v.shell) then [] else [ phoneSection v ]) -- story #250: no Mac yet, no Mac's devices
     <> (if v.shell.app && length otherPrefs > 0 then [ dictationSection otherPrefs ] else [])
     <> [ watchersSection v, tokensSection v, addonsSection v, bridgeSection v ]
   where

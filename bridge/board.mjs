@@ -405,7 +405,7 @@ export function originOf({board = false, shell = "", relay = null, app = false, 
   if (board) return shell === "mac" ? {road: "web", label: "Mac app"} : {road: "web", label: "Web"};
   if (relay) {
     const rn = String(relay.name == null ? "" : relay.name).replace(/[^\x20-\x7e]/g, "").trim().slice(0, 60);
-    return {road: "relay", label: relay.kind === "browser" ? "Web" : deviceLabel(rn) || "App", ...named(rn)};
+    return {road: "relay", label: relay.kind === "browser" ? (/android/i.test(rn) ? "Android" : "Web") : deviceLabel(rn) || "App", ...named(rn)};
   }
   if (app) return {road: "app", label: deviceLabel(nm) || (thisMac ? "Mac app" : "App"), ...named(nm)};
   if (thisMac) return {road: "terminal", label: "Mac terminal"};

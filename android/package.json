@@ -1,0 +1,13 @@
+{
+  "name": "roundhouse-android",
+  "private": true,
+  "description": "Roundhouse on Android: the web board in a Capacitor shell (docs/android.md). Tools only: www/ is copied from the built board at build time and never committed.",
+  "license": "Apache-2.0",
+  "dependencies": {
+    "@capacitor/android": "^8.5.2",
+    "@capacitor/app": "^8.1.1",
+    "@capacitor/cli": "^8.5.2",
+    "@capacitor/core": "^8.5.2",
+    "@capacitor/local-notifications": "^8.3.1"
+  }
+}

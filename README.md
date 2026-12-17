@@ -189,6 +189,7 @@ More in [docs/architecture.md](docs/architecture.md).
 | `tools/` | Launcher and CLI, launch agent, hook, watcher, doctor, installer |
 | `claude/` | The coordinator skill, the stories skill, the dev skills (build-loop, review-loop) and their agents, Claude Code hooks |
 | `app/`, `swift/` | The native app (iPhone, iPad, Apple Silicon Mac) |
+| `android/` | The Android app: the board in a Capacitor shell ([docs/android.md](docs/android.md)) |
 | `tests/` | The node tests |
 | `docs/` | Setup, install, CLI, architecture, add-ons, the app |
 | `changelog.d/` | One file of changelog lines per branch |

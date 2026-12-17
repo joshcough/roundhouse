@@ -1,0 +1,23 @@
+{
+  "appId": "com.joshcough.roundhouse",
+  "appName": "Roundhouse",
+  "webDir": "www",
+  "server": {
+    "androidScheme": "http"
+  },
+  "android": {
+    "path": "native",
+    "backgroundColor": "#0D1120",
+    "allowMixedContent": false
+  },
+  "plugins": {
+    "SystemBars": {
+      "style": "DARK",
+      "initialViewportFitValueHint": "cover"
+    },
+    "LocalNotifications": {
+      "smallIcon": "ic_stat_roundhouse",
+      "iconColor": "#E4C36A"
+    }
+  }
+}

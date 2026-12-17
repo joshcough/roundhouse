@@ -116,14 +116,26 @@ export function notDoneRow(a) {
   return {title: `Left from ${label(a)}: ${one(res.not_done, 140)}`.slice(0, 200), kind: "for-claude", detail: [String(res.not_done), "", `(from worker ${label(a)}'s report; the bridge handled the rest)`].join("\n"), from: {agent: String(a.id)}};
 }
 
-// The chat note for a clean report (the terminal-reply layout of the coordinator skill). Always carries "Proved by:".
-export function reportNote(a, {url = "", todo = null, selfUpdate = false} = {}) {
+// The chat note for a finished report: at most 4 short lines, no URLs, no markdown (to-do #1260; the full report stays behind
+// the agent row). Line 1 what changed, then "Proved by:", "For you:", and "Left:" only when not_done names something.
+const plain = (v, n) => { // one line, no markdown or URLs, cut at a word
+  const t = one(String(v == null ? "" : v).replace(/https?:\/\/\S+/g, "").replace(/[*_`]+/g, "").replace(/\(\s*\)/g, ""), 2000).replace(/\s+([,.;:])/g, "$1").trim();
+  return t.length <= n ? t : t.slice(0, n).replace(/\s+\S*$/, "").replace(/[,;:\s]+$/, "") + "...";
+};
+const firstSentence = (v, n) => { const t = plain(v, 2000), m = /^.*?[.!](?=\s|$)/.exec(t); return plain(m ? m[0] : t, n).replace(/\.$/, ""); };
+export function reportNote(a, {todo = null} = {}) {
   const res = (a && a.result) || {};
-  const lines = [`Finished: ${label(a)}.`];
-  if (one(res.summary, 10)) lines.push(`- **What's in it:** ${one(res.summary, 300)}`);
-  lines.push(`- **Proved by:** ${one(res.proof, 600)}${url ? `; ${url} merged` : ""}`);
-  if (!nothingLeft(res.not_done)) lines.push(`- **Not done:** ${one(res.not_done, 300)}${todo ? ` (to-do #${todo})` : ""}`);
-  if (selfUpdate) lines.push("- **Bridge:** updating itself to run this merge now");
+  const sum = firstSentence(res.summary, 140);
+  const lines = [sum ? `Finished: ${label(a)}. ${sum}.` : `Finished: ${label(a)}.`];
+  lines.push(`Proved by: ${plain(res.proof, 160) || "nothing recorded"}`);
+  const hand = (res.handoff || []).find(h => h && handoffWho(h.who) === "user");
+  const q = plain(res.question, 140);
+  let you = "nothing";
+  if (res.status === "needs-decision" || res.status === "blocked") you = q ? `${res.status === "blocked" ? "unblock: " : "decide: "}${q}` : `${res.status}, see the agent row`;
+  else if (hand) you = plain(hand.what || hand.draft || "a step is waiting", 140);
+  else if (q) you = q;
+  lines.push(`For you: ${you}`);
+  if (!nothingLeft(res.not_done)) lines.push(`Left: ${plain(res.not_done, 100)}${todo ? ` (to-do #${todo})` : ""}`);
   return lines.join("\n");
 }
 // "" when the note may go, else why not (the same rule --say and --done apply: bridge/proof-note.mjs).

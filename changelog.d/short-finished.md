@@ -1,0 +1,1 @@
+- The bridge's "Finished:" chat note is now at most 4 short lines (what changed, Proved by, For you, Left), with no URLs or markdown; the full report stays behind the agent row.

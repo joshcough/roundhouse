@@ -676,6 +676,7 @@ struct AIWindowContent: View {
                 .overlay { if web { RoundedRectangle(cornerRadius: 8).stroke(line, lineWidth: 1) } }
         }
         .when(web) { $0.tint(theme.text ?? .primary) }
+        .padding(.top, 8)   // clear of the sheet grabber (#1221)
         .layoutPriority(-1)   // the label shrinks first: the tabs, the gear and the close button never get pushed out
         .onChange(of: modelName) { _, _ in model.disarmClear() }   // Claude <-> on-device: an armed Clear never clears the other chat
         .accessibilityIdentifier(BridgeChatID.clear)
@@ -702,7 +703,12 @@ struct AIWindowContent: View {
 
     private func clearLabel(_ t: String) -> some View {
         Text(t).scaledFont(size: 17, weight: .semibold, design: web ? .monospaced : .default).lineLimit(1).fixedSize()
+            .dynamicTypeSize(Self.clearLabelSizes)   // outside scaledFont, so it reads the capped size (#1221)
     }
+
+    /// Clear chat's label stops growing at xxLarge: at the largest sizes it overran the sheet grabber (portrait) and lost "chat"
+    /// (side panel). The shorter words in ViewThatFits take over when even this does not fit.
+    static let clearLabelSizes: ClosedRange<DynamicTypeSize> = DynamicTypeSize.xSmall...DynamicTypeSize.xxLarge
 
     // MARK: log
 

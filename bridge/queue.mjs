@@ -10,6 +10,12 @@
 //     next rows from that report; a line said at once named those rows after their workers had started (#213, #218).
 //   - the reminder: no worker live, ready rows waiting, and nothing has happened for QUEUE_REMIND_MS (no worker, no new
 //     ready rows, no line): one more line, then again after another QUEUE_REMIND_MS.
+//   - the idle wake (#1421: the coordinator sat idle 2 h 25 min with a free slot and ready stories, the old reminder held
+//     off by a dead row that still counted as a worker): the main thread's last hook was its Stop QUEUE_IDLE_MS ago, a
+//     slot is free and work is ready. Once per idle stretch (a stretch starts at that Stop); the same list is not said
+//     again for QUEUE_REPEAT_MS (a list the coordinator chose to leave is not news every turn). An empty queue: nothing.
+// Ready work is the ready for-claude to-dos (queueReadyRows) and the ready stories with an open criterion that does not
+// need the owner (queueReadyStories). The row WAKES the classic watcher (tools/ear-core.mjs WAKE_KINDS).
 // The server adds the line as a terminal row of kind "queueready" (the bridge's own: never owed, never an outage);
 // tools/term-watch.sh and tools/ear-core.mjs print it as `QUEUE READY: #12 Title (high); #9 Other (normal)`.
 // Pure: no reads, no writes, no clock (the server passes now and the loaded stores).
@@ -20,6 +26,8 @@ export const QUEUE_LIMIT_DEFAULT = 3;
 export const QUEUE_TOP = 3;
 export const QUEUE_REMIND_MS = 3600 * 1000;
 export const QUEUE_GRACE_MS = 3 * 60 * 1000;
+export const QUEUE_IDLE_MS = 10 * 60 * 1000; // the coordinator's main thread ended its turn this long ago: idle
+export const QUEUE_REPEAT_MS = 3 * 3600 * 1000; // the same ready list is said again after this long at most once
 export const QUEUE_IDS_MAX = 20; // the ready rows a line names (stored on the row as `queue`; the text shows QUEUE_TOP)
 export const QUEUE_TITLE_MAX = 100;
 
@@ -45,13 +53,33 @@ export function queueLimitOf(text) {
 
 // A row whose title starts "Hold:" records an install hold (installs to the iPad and iPhone wait), never work to start (#1092).
 export const queueIsHold = t => /^\s*hold\s*:/i.test(String(t && t.title || ""));
+// An install hold is on while an open "Hold:" row exists; a row about installs ("... when installs resume", "Install
+// latest builds") then waits on it and is not ready (#1421).
+export const queueHoldOn = box => (box.todos || []).some(t => !t.done && queueIsHold(t));
+export const queueWaitsOnInstall = t => /\binstall/i.test(String(t && t.title || ""));
 // Ready for-claude rows nobody is on: todos.mjs todoReady (open, not started, nothing to wait for: a not-before time still
 // ahead is a wait, to-do #211). Priority first, then oldest first. now: the clock (the server's, or a test's).
 export function queueReadyRows(box, now = Date.now()) {
-  const byId = new Map(box.todos.map(x => [x.id, x]));
-  return box.todos.filter(t => !queueIsHold(t) && todoTurn(t) === "claude" && todoReady(box, t, byId, now)) // Claude's move (lanes): never a row waiting on his step
+  const byId = new Map(box.todos.map(x => [x.id, x])), hold = queueHoldOn(box);
+  return box.todos.filter(t => !queueIsHold(t) && !(hold && queueWaitsOnInstall(t)) && todoTurn(t) === "claude" && todoReady(box, t, byId, now)) // Claude's move (lanes): never a row waiting on his step
     .sort((a, b) => todoPriorityRank(a) - todoPriorityRank(b) || (a.created || 0) - (b.created || 0) || a.id - b.id);
 }
+
+// A story criterion only the owner can meet: tried or checked on his device, his say-so (#1421: "Tried on", "on the
+// iPhone/iPad", his name, "the owner"). His name is never written here: `owners` (tools/public-words.mjs ownerNamesLoad,
+// the "@owner <name>" lines of <state>/private-words.txt) turns it into "the owner" first.
+export const OWNER_ONLY_AC = /\btried\b|\bon (?:an?|the|one|his)?\s*(?:real\s+)?(?:iphone|ipad|android (?:phone|tablet)|phone|tablet|device|windows pc)\b|\bthe owner\b/i;
+const ownerText = (t, owners) => (owners || []).reduce((x, re) => x.replace(new RegExp(re.source, "gi"), "the owner"), String(t || ""));
+export const storyWorkable = (s, owners = []) => !!s && s.state === "ready" && !(Array.isArray(s.on) && s.on.length) &&
+  Array.isArray(s.criteria) && s.criteria.some(c => c && !c.done && !c.dropped && !OWNER_ONLY_AC.test(ownerText(c.text, owners)));
+// The ready stories Claude can work on now, in rank order: stories-store.mjs storiesView rows (state "ready": open,
+// trusted, unblocked, no open PR or live agent; `on` empty: no to-do or agent carries it) with at least one open
+// criterion that does not need the owner. → [{ref, title}]
+export function queueReadyStories(stories, owners = []) {
+  return (Array.isArray(stories) ? stories : []).filter(s => storyWorkable(s, owners)).map(s => ({ref: String(s.ref), title: String(s.title || "")}));
+}
+// The signature of a ready list: the same list is not said again for QUEUE_REPEAT_MS.
+export const queueSig = (rows, stories = []) => [...(rows || []).map(t => "#" + t.id), ...(stories || []).map(s => s.ref)].join(",");
 
 const PRIO_WORD = ["high", "normal", "low"];
 const oneLine = s => { const x = String(s == null ? "" : s).replace(/\s+/g, " ").trim(); return x.length > QUEUE_TITLE_MAX ? x.slice(0, QUEUE_TITLE_MAX - 1).trimEnd() + "…" : x; };
@@ -59,26 +87,35 @@ const oneLine = s => { const x = String(s == null ? "" : s).replace(/\s+/g, " ")
 // With `slots` {free, limit, paced} the line opens "SLOTS FREE: 1 of 3; next ready: ..." (paced: "1 of 2 (plan pace)", the
 // limit plan pacing suggests, story #191) and points at the ready stories too (#1092:
 // an install hold never stops work, so a free slot always means start the next row or story).
-export function queueText(rows, slots = null) {
+// stories (queueReadyStories): "; ready stories: owner/repo#29 Title; ..." (the top QUEUE_TOP, after the to-dos).
+export function queueText(rows, slots = null, stories = []) {
   const list = rows.slice(0, QUEUE_TOP).map(t => `#${t.id} ${oneLine(t.title)} (${PRIO_WORD[todoPriorityRank(t)]})`).join("; ");
-  if (!slots || !(slots.free > 0)) return list;
-  return `SLOTS FREE: ${slots.free} of ${slots.limit}${slots.paced ? " (plan pace)" : ""}; next ready: ${list}` + (rows.length > QUEUE_TOP ? ` (+${rows.length - QUEUE_TOP} more)` : "") + "; then stories.mjs next. A hold stops installs only.";
+  const st = (stories || []).slice(0, QUEUE_TOP).map(s => `${s.ref} ${oneLine(s.title)}`).join("; ");
+  const more = (n, top) => n > top ? ` (+${n - top} more)` : "";
+  const storyPart = st ? `ready stories: ${st}${more(stories.length, QUEUE_TOP)}` : "";
+  if (!slots || !(slots.free > 0)) return [list, storyPart].filter(Boolean).join("; ");
+  const todoPart = list ? `next ready: ${list}${more(rows.length, QUEUE_TOP)}` : "";
+  return `SLOTS FREE: ${slots.free} of ${slots.limit}${slots.paced ? " (plan pace)" : ""}; ${[todoPart, storyPart].filter(Boolean).join("; ")}` + (storyPart ? "; start the top one now" : "; then stories.mjs next") + ". A hold stops installs only.";
 }
 // A stored QUEUE READY row as of now (to-do #221): `ready` is queueReadyRows now. null: not a row this applies to (another
 // kind, or one stored before rows carried `queue`), served as stored. Else the text naming only the rows it named that are
 // still ready (one a worker started since is left out), "" when none is: the line is moot, never served or waited on.
+// The stories it named (m.stories) are kept as stored.
 export function queueStill(m, ready) {
   if (!m || m.kind !== "queueready" || !Array.isArray(m.queue)) return null;
-  const named = new Set(m.queue.map(Number));
+  const named = new Set(m.queue.map(Number)), stories = Array.isArray(m.stories) ? m.stories : [];
   const left = (ready || []).filter(t => named.has(t.id));
-  return left.length ? queueText(left, m.slots || null) : "";
+  return left.length || stories.length ? queueText(left, m.slots || null, stories) : "";
 }
 
 // One check. st (kept by the caller between checks): {prev, idleSince, readySince, lastAt, dropAt}. Answers "drop", "remind" or
 // "" (say nothing). Records the line as said (lastAt) whenever it answers one; the caller says it. `live` (optional, the
 // live workers' ids): a fall counts as a drop only when a worker left that never left before (st.prevIds, st.gone).
 // graceMs: a drop waits that long (st.dropAt) and is said then only while a slot is free and rows are ready (0: at once).
-export function queueStep(st, {running, live = null, limit = QUEUE_LIMIT_DEFAULT, ready = 0, now, remindMs = QUEUE_REMIND_MS, graceMs = 0}) {
+// idleSince: when the coordinator's main thread ended its last turn (its last hook was Stop), null while it works or
+// unknown; sig: queueSig of the ready list. "idle": idle idleMs, a slot free, not said yet this stretch, and a new list
+// (or the same one QUEUE_REPEAT_MS after it was said).
+export function queueStep(st, {running, live = null, limit = QUEUE_LIMIT_DEFAULT, ready = 0, now, remindMs = QUEUE_REMIND_MS, graceMs = 0, idleSince = null, idleMs = QUEUE_IDLE_MS, repeatMs = QUEUE_REPEAT_MS, sig = ""}) {
   const prev = st.prev;
   st.prev = running;
   let fresh = true; // a worker left for the first time (without ids: any fall)
@@ -99,6 +136,8 @@ export function queueStep(st, {running, live = null, limit = QUEUE_LIMIT_DEFAULT
   if (prev != null && running < prev && running < limit && fresh) { if (graceMs > 0) { if (st.dropAt == null) st.dropAt = now; } else why = "drop"; }
   if (!why && st.dropAt != null && now - st.dropAt >= graceMs) { st.dropAt = null; if (running < limit) why = "drop"; }
   if (!why && running === 0 && now - Math.max(st.idleSince, st.readySince, st.lastAt || 0) >= remindMs) why = "remind";
-  if (why) { st.lastAt = now; st.dropAt = null; }
+  if (!why && idleSince != null && running < limit && now - idleSince >= idleMs && !(+st.lastAt > 0 && st.lastAt >= idleSince) &&
+    (st.sig !== sig || now - (st.lastAt || 0) >= repeatMs)) why = "idle";
+  if (why) { st.lastAt = now; st.dropAt = null; st.sig = sig; }
   return why;
 }

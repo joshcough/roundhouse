@@ -24,7 +24,7 @@
 //                      user already allowed that is refused again gets no second card: a note instead (to-do #704)
 //   SubagentStop, SessionEnd   tell the bridge that asker stopped: a stopped subagent's open `permission` cards close
 //                      as "gone" (a `blocked` card stays for the user's Allow); SessionEnd closes the session's, none on /clear
-//   PostToolUse, UserPromptSubmit   hand-over check; Stop: the stop guard. (The old status-line refresh is gone: the
+//   PostToolUse, UserPromptSubmit   hand-over check; Stop: the stop guard, then the work guard (workGuard, #1421). (The old status-line refresh is gone: the
 //                      Agents panel shows running work.)
 //   Agents panel rows (#1610, agentRows): subagent events (Agent/Task spawn and launch, SubagentStart/Stop, a
 //                      subagent's tool calls, SendMessage, SubagentHandback, background work (any session's Bash,
@@ -326,6 +326,23 @@ const BLOCKS_FILE = () => path.join(STATE, "stop-blocks.json");
 const blocksOf = session => { try { const j = JSON.parse(fs.readFileSync(BLOCKS_FILE(), "utf8")); return j && j.session === session ? +j.n || 0 : 0; } catch { return 0; } };
 const blocksSet = (session, n) => { try { fs.writeFileSync(BLOCKS_FILE(), JSON.stringify({session, n})); } catch {} };
 const refusedRecently = () => { try { const t = +fs.readFileSync(path.join(STATE, "watch-refused"), "utf8").trim().split(/\s+/)[0]; return Number.isFinite(t) && t > 0 && nowMs() - t * 1000 < REFUSED_MS; } catch { return false; } };
+// The work guard (#1421: the coordinator sat idle 2 h 25 min with no worker while ready work waited): a turn that would
+// end with no worker running while the bridge lists ready work (GET /v1/queue-ready: ready for-claude to-dos and ready
+// stories that do not need the owner) is refused ONCE per list, naming it. The same list is let through after that
+// (stop-work.json {session, sig, at}) until WORK_BLOCK_AGAIN_MS: the coordinator may have reasons, and a refusal that
+// repeats every turn would be polling. Only with stopGuard "block"; never with ear.off.
+const WORK_FILE = () => path.join(STATE, "stop-work.json");
+const WORK_BLOCK_AGAIN_MS = 3 * 3600 * 1000;
+async function workGuard(ev) {
+  if (STOP_MODE !== "block" || EAR_STOP !== "block") return "";
+  const q = await bridge("GET", "/v1/queue-ready", null, left(800));
+  const j = q && q.status === 200 ? q.json : null;
+  if (!j || !(j.live === 0) || !j.sig || !j.text) return "";
+  let was = null; try { was = JSON.parse(fs.readFileSync(WORK_FILE(), "utf8")); } catch {}
+  if (was && was.session === ev.session_id && was.sig === j.sig && nowMs() - (+was.at || 0) < WORK_BLOCK_AGAIN_MS) return "";
+  try { fs.writeFileSync(WORK_FILE(), JSON.stringify({session: ev.session_id, sig: j.sig, at: nowMs()})); } catch { return ""; } // cannot remember it: never refuse (it would repeat)
+  return `WORK AVAILABLE: no worker is running and ready work waits. ${String(j.text).slice(0, 1500)}\nStart the top item in a worker now. If it truly cannot start, give its to-do a not-before or a wait (or say why in chat) and end the turn again; this list is not refused twice.`;
+}
 async function stopGuard(ev) {
   if (!inScope(ev) || ev.agent_id) return;
   if (STOP_MODE === "off" || earOffFile()) return; // off, or the person is at the terminal on purpose
@@ -338,6 +355,7 @@ async function stopGuard(ev) {
   if (on) blocksSet(ev.session_id, 0);
   if (on && again) return;
   const owed = !again && s.json.owed > 0 && DEADLINE - Date.now() > 300 ? await owedText(CONTEXT_MAX - 400) : "";
+  if (on && !owed && DEADLINE - Date.now() > 900) { const w = await workGuard(ev); if (w) return emit({decision: "block", reason: w}); }
   if (on && !owed) return;
   const refused = !on && refusedRecently();
   const off = on ? "" : refused ? "The watcher's start was refused (WATCH REFUSED or WATCH DUPLICATE) in the last 10 minutes, so this stop is allowed. Check its output; start it only if nothing else is listening." : W.earOff(goneFor(), restartText(ev));

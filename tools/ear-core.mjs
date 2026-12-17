@@ -29,13 +29,15 @@ function flat(s) {
 // every kind the bridge writes into the terminal queue; none of them is the user's words (a row of his has no kind).
 // tests/ear.test.mjs walks bridge/server.mjs and fails on a terminalAdd kind missing here.
 export const ROW_KINDS = {grant: {user: false}, answer: {user: false}, fyi: {user: false}, agent: {user: false}, todoready: {user: false}, queueready: {user: false}, todoidle: {user: false}, stalled: {user: false}, workcheck: {user: false}, qexpired: {user: false}, peer: {user: false}, reaction: {user: false}, merge: {user: false}, report: {user: false}};
-// The rows that END the classic watcher (term-watch.sh without --stream): the user's own words (no kind) and the rows
-// that carry his act (a GRANT, a question ANSWER, a Pause/Resume tap). Every other kind (TODO READY, QUEUE READY, STALLED, WORK CHECK,
-// QUESTION EXPIRED, PEER MSG, REACTION, ANSWERED, an unknown kind) is the bridge's notice: alone it never ends the watch
-// (2026-12-15: a watcher that exited on TODO READY was not restarted, and his next message met "isn't listening"). It
-// is printed with the next row that wakes, or at WATCH RENEW. --stream prints every row at once and never exits on any.
-export const WAKE_KINDS = new Set(["grant", "answer", "agent", "report"]); // report (to-do #1049): a worker report the bridge could not handle alone
-export const wakes = m => !m.kind || WAKE_KINDS.has(m.kind);
+// The rows that END the classic watcher (term-watch.sh without --stream): every row, except the bridge's pure FYIs that
+// need nothing (ANSWERED by the helper, MERGE QUEUE). #1421: notices held for WATCH RENEW (QUEUE READY, WORK CHECK) were
+// read hours late or filtered out, and the coordinator sat idle beside ready work and dead rows. Since the Stop hook
+// refuses a turn's end with no watcher running, a watcher that exits on a notice is restarted (the 2026-12-15 reason to
+// hold them is gone). A held FYI is printed with the next row that wakes, or at WATCH RENEW. --stream prints every row
+// at once and never exits on any.
+export const HOLD_KINDS = new Set(["fyi", "merge"]);
+export const WAKE_KINDS = new Set(Object.keys(ROW_KINDS).filter(k => !HOLD_KINDS.has(k)));
+export const wakes = m => !m.kind || !HOLD_KINDS.has(m.kind); // an unknown kind wakes too
 const isGrant = m => m.kind === "grant" && !!m.ask;
 const isAnswer = m => m.kind === "answer" && !!m.ask;
 // a skill or command name right at the start of a message the person typed in an app (acked, no kind, not forwarded)

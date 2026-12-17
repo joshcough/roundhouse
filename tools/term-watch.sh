@@ -36,9 +36,10 @@
 # nothing more urgent is running (--todo-list --ready --kind for-claude lists the rest).
 # "TODO IDLE: #450 <title> (5 d, low); ... Start it, pass it, date it or drop it." is the bridge too (bridge/todos.mjs
 # todoIdle): rows that are the AI's move with no worker, no wait and no date, once a day.
-# "QUEUE READY: #12 <title> (high); #9 <title> (normal)" is the bridge too (bridge/queue.mjs, to-do #75): a worker just left
-# the Work column (or nothing has run for an hour) and these ready for-claude rows wait, top 3 by priority then age. Start
-# the top one within Limits. Nothing to --done or --read.
+# "QUEUE READY: SLOTS FREE: n of N; next ready: #12 <title> (high); ...; ready stories: <ref> <title>; ..." is the bridge
+# too (bridge/queue.mjs, to-do #75, #1421): a worker just left the Work column, nothing has run for an hour, or the main
+# thread ended its turn 10 min ago with a free slot while work waits (once per idle stretch). It means WORK AVAILABLE:
+# start the top item now within Limits. Nothing to --done or --read.
 # 'STALLED agent <id> "<label>": waiting-permission <tool> since HH:MM' (or ': silent since HH:MM') is the bridge too
 # (bridge/agents.mjs agentStallOf, to-do #176): that worker has waited on a permission prompt or card for 10 min, or shown
 # no hook event, step or commit for 30 min. One line per stall, built from the row's fields. Look at it (answer or ask
@@ -47,7 +48,8 @@
 # too (the Work check watcher, bridge/workcheck.mjs, story #170): that row in Now is stuck (its process is gone, it waits
 # on a job or file that already ended, or an agent has not moved since the last check). One line per row per reason. A
 # job of yours or your agent's: stop it (TaskStop, or tell the agent); an agent: look first, stop it only if truly
-# stuck; another session's: --say the user whose it is. Nothing to --done or --read.
+# stuck; another session's: --say the user whose it is. Nothing to --done or --read. Since #1421 a dead row, a wait on
+# something ended and an idle agent whose run is over are ended by the bridge itself, with no line.
 #
 #   zsh ~/roundhouse/tools/term-watch.sh                                       # the default app set (tools/apps.mjs)
 #   zsh …/term-watch.sh --apps guitar,tuner                                    # a chosen set
@@ -61,11 +63,10 @@
 # tool, where each stdout line (lines within 200 ms are one notification) wakes the session. It never prints WATCH RENEW;
 # when the bridge misses two polls in a row it prints one "WATCH bridge down: …" line, retries with backoff (2 s up to 30 s) and
 # prints one "WATCH bridge up" line when it answers again. The classic form (no --stream) exits on each batch that holds
-# a row that wakes (tools/ear-core.mjs wakes: the user's own message, a GRANT, a question ANSWER, an AGENT ACTION). A
-# batch of the bridge's notices alone (TODO READY, QUEUE READY, STALLED, WORK CHECK, QUESTION EXPIRED, PEER MSG, REACTION, ANSWERED)
-# never ends it (2026-12-15: a watcher that exited on TODO READY was not restarted, and the next message met "isn't
-# listening"): it polls on past them and prints them with the next row that wakes, or with WATCH RENEW. The cursor
-# file only moves when they print, so a watcher stopped meanwhile loses none. Both forms: no notice ends the watch.
+# a row that wakes (tools/ear-core.mjs wakes): every row but the pure FYIs (ANSWERED, MERGE QUEUE). #1421: notices held
+# for WATCH RENEW came hours late and the coordinator sat idle beside ready work; the Stop hook now refuses a turn's end
+# with no watcher, so one that exits on a notice is restarted. A held FYI prints with the next row that wakes, or with
+# WATCH RENEW. The cursor file only moves when rows print, so a watcher stopped meanwhile loses none.
 # A REFUSED or DUPLICATE exit (either form) leaves <state>/watch-refused ("epoch reason"), which tells the Stop
 # hook (tools/bridge-hook.mjs) the start was tried and refused, so it lets the turn end.
 # <state>/watch-last ("<ended epoch, 0 while running> <stream|classic> <session or -> <script path>", the default set only) tells

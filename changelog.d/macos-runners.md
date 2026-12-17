@@ -1,0 +1,1 @@
+- CI: a run asks GitHub for at most two macOS runners at a time (two chains of jobs), so jobs no longer sit unassigned and get cancelled red.

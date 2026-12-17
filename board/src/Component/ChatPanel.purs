@@ -10,6 +10,7 @@
 -- | screen) or a long press opens the bar (❤️ 👍 👎 ‼️ ❓); a tap sets one, the same one again takes it off.
 module Component.ChatPanel
   ( render
+  , otherId
   , holdHead
   , holdAllow
   , holdDeny
@@ -376,6 +377,7 @@ render p =
                 HH.input
                   [ cls [ "other" ]
                   , HP.value (fromMaybe "" (M.lookup qi pk.other))
+                  , HP.id (otherId c.id qi)
                   , HP.placeholder "Your answer"
                   , HE.onValueInput (CardOtherInput c.id qi)
                   , HP.attr (HH.AttrName "aria-label") "Your answer"
@@ -406,6 +408,10 @@ render p =
   piece = case _ of
     Text t -> HH.text t
     Link u -> HH.a [ HP.href (Links.href u), HP.target "_blank", HP.rel "noopener noreferrer" ] [ HH.text u ]
+
+-- | A card's "Other…" field (to-do #1290: focused and brought into view when it opens).
+otherId :: String -> Int -> String
+otherId id qi = "other-" <> id <> "-" <> show qi
 
 -- | A decidable card's head (--mac-confirm): the bridge's (cardtext.mjs cardHead), else these words (an older bridge).
 holdHead :: Hold -> String

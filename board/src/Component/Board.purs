@@ -125,7 +125,7 @@ import Halogen.Query.Event as HQE
 import Halogen.Subscription as HS
 import Routing.Hash (getHash, setHash)
 import Utils.Build (buildStamp)
-import Utils.Dom (Box, chatAtEnd, keepAtEnd, watchLongPress, boundingRect, touchKeyboard, userScrolling, watchUserScroll, capturePointer, copyText, focusById, scrollTopOf, inLaneMenu, onControl, pointerButton, pointerButtons, pointerX, pointerY, flashById, revealTab, scrollIntoViewById, setVar)
+import Utils.Dom (Box, chatAtEnd, revealOther, keepAtEnd, watchLongPress, boundingRect, touchKeyboard, userScrolling, watchUserScroll, capturePointer, copyText, focusById, scrollTopOf, inLaneMenu, onControl, pointerButton, pointerButtons, pointerX, pointerY, flashById, revealTab, scrollIntoViewById, setVar)
 import Utils.Keys (KeyAction(..), keyList, keyToAction)
 import Utils.Kept as Kept
 import Utils.History as History
@@ -1824,7 +1824,9 @@ handleAction = case _ of
       let pk = toggle c qi label (fromMaybe emptyPick (M.lookup id s.picks))
       H.modify_ _ { picks = M.insert id pk s.picks, cardError = Nothing }
       when (answersOnTap c) (answer c (answers c pk))
-  CardOther id qi -> withCard id \c -> H.modify_ \st -> st { picks = M.insert id (openOther c qi (fromMaybe emptyPick (M.lookup id st.picks))) st.picks }
+  CardOther id qi -> withCard id \c -> do
+    H.modify_ \st -> st { picks = M.insert id (openOther c qi (fromMaybe emptyPick (M.lookup id st.picks))) st.picks }
+    liftEffect (revealOther (ChatPanel.otherId id qi))
   CardOtherInput id qi t -> withCard id \c -> H.modify_ \st -> st { picks = M.insert id (typeOther c qi t (fromMaybe emptyPick (M.lookup id st.picks))) st.picks }
   CardSend id -> withCard id \c -> do
     s <- H.get

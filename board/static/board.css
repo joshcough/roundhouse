@@ -1352,7 +1352,7 @@ a.plan-work-link { color: var(--link); text-decoration: underline; text-underlin
    it; a later one is drawn over an earlier one, so where two meet the nearer button wins. Measured by
    node board/tools/shots.mjs <port> --touch <out dir>. */
 @media (pointer: coarse) {
-  .tab, .top .help-btn, .top .chip.conn, .notice-open, .lane-btn, .subtab, .src-repo, .src-bar .only-change, .chat .cards .linkish, .compose-row .attach, .compose-row .send, .new-pill { min-height: 44px; }
+  .tab, .top .help-btn, .top .chip.conn, .notice-open, .lane-btn, .subtab, .src-repo, .src-bar .only-change, .chat .cards .linkish, .compose-row .attach, .compose-row .send, .new-pill, .chat .cards .other, .chat .cards .card-send button { min-height: 44px; }
   .top .help-btn, .lane-btn:not(.mode), .compose-row .attach, .compose-row .send { min-width: 44px; }
   .top .linkish.cards { min-height: 44px; display: inline-flex; align-items: center; }
   .notice-open { padding-top: 0; padding-bottom: 0; }

@@ -219,3 +219,14 @@ export const chatAtEnd = was => el => () => {
   if (top > prev + 0.5) return d < 40;
   return was && d < 40;
 };
+
+// To-do #1290 (UI review): "Other…" on a card in the log: the new field gets the focus, and the field and the card's
+// Send are brought into the log's view (at Huge text the Send sat under the log's edge).
+export const revealOther = id => () => {
+  setTimeout(() => {
+    const f = document.getElementById(id); if (!f) return;
+    const send = f.closest(".card") && f.closest(".card").querySelector(".card-send");
+    (send || f).scrollIntoView({block: "nearest"});
+    try { f.focus({preventScroll: true}); } catch (e) { f.focus(); }
+  }, 30);
+};

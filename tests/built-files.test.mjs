@@ -194,13 +194,42 @@ test("--guard with a stale origin/main: main's regen-main.sh rebuild inside the 
   G(stale, "fetch", "-q", "origin", "t"); G(stale, "checkout", "-q", "-b", "t", "origin/t");   // origin/main here: before the rebuild
   assert.notEqual(G(stale, "rev-parse", "origin/main"), G(origin, "rev-parse", "main"), "the stale checkout's origin/main");
   const out = [], err = [];
-  assert.equal(main(["--guard"], {cwd: stale, out: s => out.push(s), err: s => err.push(s)}), 0, err.join("\n"));
+  assert.equal(main(["--guard"], {cwd: stale, out: s => out.push(s), err: s => err.push(s), fetch: false}), 0, err.join("\n"));
   assert.deepEqual(builtChanges(stale).files, []);
   assert.deepEqual(restore(stale), [], "--restore leaves main's rebuild alone");
   write(stale, "bridge/board/board.js", "the branch's own build\n"); commitAll(stale, "oops");
   assert.deepEqual(builtChanges(stale).files, ["bridge/board/board.js"]);
   assert.deepEqual(restore(stale), ["bridge/board/board.js"]);
   assert.equal(readFileSync(path.join(stale, "bridge/board/board.js"), "utf8"), "rebuilt\n", "back to main's rebuild, not the stale origin/main's");
+});
+
+// To-do #1238: PR #241's CI built-files job failed on app/vendor/*/VERSION that the local guard passed. The local guard looked
+// at committed files only (an app test run rewrites VERSION, uncommitted until the commit) and against whatever origin/main
+// the checkout last fetched; CI has the base as the remote holds it now.
+test("--guard counts built files the working tree changed or added but did not commit yet, and --restore puts them back", () => {
+  const {repo} = setup();
+  G(repo, "checkout", "-q", "-b", "b");
+  write(repo, "board/src/a.txt", "a2\n"); commitAll(repo, "source only");
+  const out = [], err = [], run = () => main(["--guard"], {cwd: repo, out: s => out.push(s), err: s => err.push(s)});
+  assert.equal(run(), 0, err.join("\n"));
+  write(repo, "app/vendor/Board/board.js", "rewritten by a test run\n"); write(repo, "app/vendor/Board/VERSION", "content x\n");
+  assert.equal(run(), 1);
+  assert.match(err.join("\n"), /changes 2 built file\(s\)[^]*app\/vendor\/Board\/VERSION/);
+  assert.deepEqual(restore(repo).sort(), ["app/vendor/Board/VERSION", "app/vendor/Board/board.js"]);
+  assert.equal(readFileSync(path.join(repo, "app/vendor/Board/board.js"), "utf8"), "a1\n");
+  assert.ok(!existsSync(path.join(repo, "app/vendor/Board/VERSION")), "a new untracked built file is removed too");
+  assert.equal(run(), 0, err.join("\n"));
+});
+
+test("--guard fetches the base first, as CI's full checkout has it: a stale origin/main does not flag main's own newer built files", () => {
+  const {repo, origin} = setup();
+  const stale = path.join(path.dirname(repo), "stale"); G(path.dirname(repo), "clone", "-q", origin, stale);
+  write(repo, "bridge/board/board.js", "main moved\n"); commitAll(repo, "main changes a built file"); G(repo, "push", "-q", "origin", "main");
+  G(repo, "checkout", "-q", "-b", "t", "origin/main"); write(repo, "tests/one.test.mjs", "x\n"); commitAll(repo, "one test"); G(repo, "push", "-q", "origin", "t");
+  G(stale, "fetch", "-q", "origin", "t"); G(stale, "checkout", "-q", "-b", "t", "origin/t");
+  const err = [], run = o => main(["--guard"], {cwd: stale, out: () => {}, err: s => err.push(s), ...o});
+  assert.equal(run({fetch: false}), 1, "without the fetch the stale base blames the branch");
+  assert.equal(run({}), 0, err.join("\n"));
 });
 
 test("the guard knows regen-main.sh's commits by the line and author regen-main.sh writes", () => {

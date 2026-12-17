@@ -17,6 +17,7 @@ for t in "$@"; do ONLY+=("-only-testing:RoundhouseChatUITests/$t"); done
 read -ra EXTRA <<<"${BUILD_ARGS:-}"
 [ -f Sources/Secrets.swift ] || printf 'enum Secrets {\n    static let bridgeURL: String? = nil\n}\n' > Sources/Secrets.swift
 ../tools/bridgechat-sync.sh --ensure   # a branch's swift/ or board changes are vendored by main's CI only after the merge
+trap '../tools/bridgechat-sync.sh --release' EXIT   # a test or build run leaves app/vendor as HEAD has it (to-do #1238)
 xcodegen generate >/dev/null
 xcrun simctl boot "$SIM" 2>/dev/null || true
 # Exit status (code review of #2006: this used to be 0 whatever happened): non-zero when the build fails, a test fails,

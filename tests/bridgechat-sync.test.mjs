@@ -153,3 +153,38 @@ test("--fresh says whether the copy equals the sources; --ensure re-vendors from
   assert.equal(run("--check").status, 0);
   assert.ok(!existsSync(log), "no swift test ran");
 });
+
+// To-do #1238: the app tests' --ensure re-vendored app/vendor from HEAD and left VERSION rewritten in the checkout, where it got
+// committed (PR #241). The scripts that --ensure now run --release on exit, which puts it back (and only when --ensure wrote it).
+test("--release puts app/vendor back as HEAD has it after an --ensure that re-vendored; a copy --ensure found current is left alone", () => {
+  const root = mkdtempSync(join(tmpdir(), "bcsync-rel-"));
+  const app = join(root, "app");
+  for (const d of ["swift/Sources/BridgeChat", "bridge/board", "tests/fixtures", "tests/contract", "app/tools", "app/App/Sources", "app/vendor/BridgeChat", "app/vendor/Board"]) mkdirSync(join(root, d), { recursive: true });
+  copyFileSync(script, join(app, "tools/bridgechat-sync.sh"));
+  copyFileSync(join(dirname(script), "..", "..", "swift", "check-usage-keys.sh"), join(root, "swift/check-usage-keys.sh"));
+  writeFileSync(join(app, "App/project.yml"), "        NSFaceIDUsageDescription: Face ID signs the pairing.\n");
+  writeFileSync(join(root, "swift/Package.swift"), "// stub\n");
+  writeFileSync(join(root, "swift/Sources/BridgeChat/Relay.swift"), "let f: SecAccessControlCreateFlags = [.biometryCurrentSet]\n");
+  writeFileSync(join(root, "bridge/board/board.js"), "x // nr-board-build:0123456789abcdef\n");
+  writeFileSync(join(root, "tests/fixtures/f.json"), "{}\n"); writeFileSync(join(root, "tests/contract/served.json"), "{}\n");
+  writeFileSync(join(app, "vendor/BridgeChat/VERSION"), "content old\n2020-01-01\nfrom 0\n");
+  writeFileSync(join(app, "vendor/Board/VERSION"), "content old\n2020-01-01\nfrom 0\n");
+  const c = (...a) => git(root, "-c", "user.email=t@t", "-c", "user.name=t", ...a);
+  c("init", "-q"); c("add", "-A"); c("commit", "-qm", "x");
+  const sync = (...a) => spawnSync("bash", [join(app, "tools/bridgechat-sync.sh"), ...a], { encoding: "utf8" });
+  const dirty = () => git(root, "status", "--porcelain").stdout.trim();
+  assert.equal(dirty(), "");
+  assert.equal(sync("--release").status, 0);   // no --ensure ran: nothing to undo
+  const e = sync("--ensure");
+  assert.equal(e.status, 0, e.stderr);
+  assert.match(dirty(), /app\/vendor\/BridgeChat\/VERSION/, "--ensure re-vendored: VERSION is rewritten");
+  const r = sync("--release");
+  assert.equal(r.status, 0, r.stderr);
+  assert.equal(dirty(), "", "after --release the checkout is as HEAD has it");
+  assert.equal(readFileSync(join(app, "vendor/BridgeChat/VERSION"), "utf8"), "content old\n2020-01-01\nfrom 0\n");
+});
+
+test("the scripts that run --ensure run --release on exit", () => {
+  for (const s of ["unittest.sh", "uitest.sh", "build-ipad.sh", "build-mac.sh"])
+    assert.match(readFileSync(join(dirname(script), s), "utf8"), /bridgechat-sync\.sh --ensure[^\n]*\ntrap '\.\.\/tools\/bridgechat-sync\.sh --release' EXIT/, s);
+});

@@ -52,11 +52,25 @@ export function builtBase(repo, base = "origin/main", head = "HEAD") {
 }
 
 // The built files `head` changes since it left `base` ({files}), or why it cannot tell ({skipped}).
+// With head "HEAD" it also counts the built files the working tree holds changed or new (not yet committed): an app test
+// run rewrites app/vendor/*/VERSION (bridgechat-sync.sh --ensure), and the guard must name them before they are committed.
 export function builtChanges(repo, base = "origin/main", head = "HEAD") {
   const b = builtBase(repo, base, head);
   if (b.skipped) return b;
   const d = must(git(repo, "diff", "--name-only", "--no-renames", b.base, head), "git diff");
-  return {files: d.split("\n").filter(Boolean).filter(isBuilt)};
+  const files = new Set(d.split("\n").filter(Boolean));
+  if (head === "HEAD") {
+    for (const a of [["diff", "--name-only", "--no-renames", "HEAD"], ["ls-files", "-o", "--exclude-standard"]])
+      for (const f of must(git(repo, ...a, "--", ...BUILT), a[0]).split("\n").filter(Boolean)) files.add(f);
+  }
+  return {files: [...files].sort().filter(isBuilt)};
+}
+
+// What CI has before it runs the guard: the base branch as the remote has it now (fetch-depth 0). A local `origin/main` can
+// be days old; best effort (offline: the guard then uses what is here).
+export function fetchBase(repo, base) {
+  const m = /^origin\/(.+)$/.exec(base);
+  return m ? git(repo, "fetch", "-q", "origin", m[1]).ok : false;
 }
 
 export function restore(repo, base = "origin/main") {
@@ -65,7 +79,7 @@ export function restore(repo, base = "origin/main") {
   const mb = builtBase(repo, base).base;
   for (const f of files) {
     if (git(repo, "cat-file", "-e", `${mb}:${f}`).ok) must(git(repo, "checkout", mb, "--", f), "checkout " + f);
-    else must(git(repo, "rm", "-q", "-f", "--ignore-unmatch", "--", f), "git rm " + f);
+    else { must(git(repo, "rm", "-q", "-f", "--ignore-unmatch", "--", f), "git rm " + f); fs.rmSync(path.join(repo, f), {force: true}); }
   }
   return files;
 }
@@ -232,11 +246,12 @@ export function dropBuilt(repo, branch, {push = true, base = "origin/main", fetc
   } finally { wt.remove(); }
 }
 
-export function main(argv, {cwd = process.cwd(), out = console.log, err = console.error} = {}) {
+export function main(argv, {cwd = process.cwd(), out = console.log, err = console.error, fetch = true} = {}) {
   const repoOf = () => must(git(cwd, "rev-parse", "--show-toplevel"), "not in a git checkout");
   try {
     if (argv[0] === "--guard") {
       const base = argv[1] || "origin/main";
+      if (fetch) fetchBase(repoOf(), base);
       const r = builtChanges(repoOf(), base);
       if (r.skipped) { out(`built files: not checked (${r.skipped})`); return 0; }
       if (!r.files.length) { out(`built files: none changed since ${base}`); return 0; }
@@ -244,6 +259,7 @@ export function main(argv, {cwd = process.cwd(), out = console.log, err = consol
       return 1;
     }
     if (argv[0] === "--restore") {
+      if (fetch) fetchBase(repoOf(), argv[1] || "origin/main");
       const files = restore(repoOf(), argv[1] || "origin/main");
       out(files.length ? `restored ${files.length} built file(s) as ${argv[1] || "origin/main"} has them; commit the change` : "no built file to restore");
       return 0;

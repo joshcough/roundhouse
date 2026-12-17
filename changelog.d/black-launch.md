@@ -1,0 +1,1 @@
+- A long chat opens at once: the log draws its newest 150 messages, with "Show earlier messages" above them, and reads the AI settings once per pass instead of per row. A 900-note chat hung the app for over a minute, and a relaunch that reopened it showed a black screen (to-do #1321).

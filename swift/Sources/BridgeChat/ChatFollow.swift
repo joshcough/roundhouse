@@ -66,3 +66,26 @@ enum ChatAnchor {
     static let topId = "top"
     static let endId = "end"
 }
+
+/// How much of a chat's log is drawn (to-do #1321): the newest `page` messages, a page more per "Show earlier messages".
+/// The log is a plain stack (every row laid out), so a chat of 900 notes drawn whole held the main thread for seconds on
+/// open, and on a relaunch that reopened it, past the watchdog: a black screen. The stored chat is never trimmed.
+struct LogWindow: Equatable {
+    static let page = 150
+    private(set) var limit = LogWindow.page
+    /// The index of the first drawn message in a log of `count`.
+    func start(count: Int) -> Int { max(0, count - limit) }
+    mutating func more() { limit += Self.page }
+    /// Draw down to the message at `index` (a tapped quote's original), with a few above it.
+    mutating func reveal(index: Int, count: Int) { limit = max(limit, count - index + 5) }
+}
+
+/// What every row of one log pass reads, read once for the pass (to-do #1321): `tab` and `deskMode` read the AI settings
+/// and the Keychain, which a row asked several times, per row, per pass.
+struct LogRow {
+    let tab: AITab
+    let deskMode: Bool
+    /// The Worker chat's own message ids (a reaction goes only to those).
+    let terminalIds: Set<String>
+    var replyable: Bool { tab == .terminal && !deskMode }
+}

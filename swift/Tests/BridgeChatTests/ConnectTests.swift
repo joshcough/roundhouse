@@ -720,6 +720,54 @@ final class ConnectTests: XCTestCase {
         XCTAssertEqual(Night.tint(for: .testing), Night.text)
         XCTAssertNotEqual(Night.ok, Night.bad)
     }
+
+    // MARK: #992 (nr#2 follow-ups)
+
+    /// Test and save is Disabled (and says why) until a company is picked and a key pasted, or that company's key is saved.
+    func testTestAndSaveIsDisabledUntilACompanyAndAKey() async {
+        let m = ConnectAIModel(transport: FakeTransport { _, _ in (200, []) })
+        XCTAssertFalse(m.canTest)
+        XCTAssertEqual(m.testNeeds, "Pick the company and paste the key first.")
+        m.key = "   "
+        XCTAssertEqual(m.testNeeds, "Pick the company and paste the key first.", "spaces are no key")
+        m.key = ConnectFixture.key
+        XCTAssertEqual(m.testNeeds, "Pick the company first.")
+        XCTAssertFalse(m.canTest)
+        m.key = ""
+        m.provider = .openai
+        XCTAssertEqual(m.testNeeds, "Paste the key first.")
+        XCTAssertFalse(m.canTest)
+        m.key = ConnectFixture.key
+        XCTAssertNil(m.testNeeds)
+        XCTAssertTrue(m.canTest)
+        XCTAssertFalse(ConnectAIModel.preview(.testing).canTest, "not while a test runs")
+        XCTAssertNil(ConnectAIModel.preview(.testing).testNeeds, "and no hint then")
+        ConnectFixture.connect(.google)
+        let saved = ConnectAIModel()
+        XCTAssertTrue(saved.canTest, "a saved key for the picked company can be tested again with nothing pasted")
+        saved.provider = .anthropic
+        XCTAssertEqual(saved.testNeeds, "Paste the key first.", "another company needs its own key")
+        _ = ConnectAIView(model: .preview(.pasteEmpty)).body
+    }
+
+    /// The consent card: a dimmer backdrop, a wider margin at accessibility sizes so the dimmed chat shows around it,
+    /// and "More below" only while the end of the words is under the box they scroll in.
+    func testTheConsentCardsBackdropAndScrollHint() {
+        XCTAssertGreaterThanOrEqual(AIConsentCard.backdrop, 0.6)
+        XCTAssertEqual(AIConsentCard.margin(.large), 16)
+        XCTAssertGreaterThan(AIConsentCard.margin(.accessibility5), AIConsentCard.margin(.large))
+        XCTAssertTrue(AIConsentCard.showsMore(end: 900, box: 400))
+        XCTAssertFalse(AIConsentCard.showsMore(end: 401, box: 400), "the end is on screen")
+        XCTAssertFalse(AIConsentCard.showsMore(end: 300, box: 400))
+        XCTAssertFalse(AIConsentCard.showsMore(end: 900, box: 0), "not measured yet")
+    }
+
+    /// The empty chat's Connect button sits above the composer from xxxLarge up (it was cut by the composer there).
+    func testTheEmptyChatsConnectButtonIsPinnedAtTheLargestSizes() {
+        XCTAssertFalse(ConnectPin.pinned(.large))
+        XCTAssertFalse(ConnectPin.pinned(.xxLarge))
+        for s in [DynamicTypeSize.xxxLarge, .accessibility1, .accessibility5] { XCTAssertTrue(ConnectPin.pinned(s)) }
+    }
 }
 
 final class RelayCount: @unchecked Sendable {

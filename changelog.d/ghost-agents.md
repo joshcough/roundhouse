@@ -1,0 +1,2 @@
+- A folder path is never an agent row id: "--agent-status <worktree>" and the like are refused instead of making a row named from the path with its slashes stripped, and a status with no text never makes a row (to-do #1287).
+- A live hand-made row with nothing behind it now ends by itself: "worktree gone" when its folder is gone, "never started, no sign of life" when no one ever started it and it stayed quiet 2 hours.

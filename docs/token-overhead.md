@@ -26,7 +26,7 @@ Sources, a day (before = the week average):
 | Cache rebuilds after going idle 5+ minutes (workers, reviewers) | $43 | $4 | that agent's model | none |
 | Cache rebuilds after a slow command or wait | $31 | $25 | that agent's model | none |
 | Warm-wait check-ins (overhead since #1350; first counted as $48 with the calls that start the command) | about $0 | $17 (397 calls) | that agent's model | none |
-| Bridge-only calls in workers and reviewers | $10 (177 calls) | $28 (607 calls) | that agent's model | none |
+| Bridge-only calls in workers and reviewers (check-ins are the row above) | $10 (177 calls) | $20.48 (437 calls) | that agent's model | none |
 | Helpers a worker started (half in the best estimate) | $14 | $12 | the model picked for each job | Workers may start helpers |
 
 What it means: idle rebuilds nearly vanished ($43 to $4), and warm-wait check-ins took a smaller part of their place
@@ -35,13 +35,17 @@ What it means: idle rebuilds nearly vanished ($43 to $4), and warm-wait check-in
 be made anyway. Counted alone, the check-ins put the day at 22% (best estimate, $115 a day; see "Waits" below). The coordinator's cost per call did not move.
 The text Roundhouse adds (the tables below) is a small part: the cost is calls, each re-reading a large context.
 
+An 8-hour workday: see the table in the [README](../README.md#what-it-costs-in-tokens) (home: about $34, $58 and $81
+of overhead against about $96, $191 and $287 of work, 22-26%; a work setup with Opus reviews and Sonnet
+implementation: about $28, $46 and $64 against $52, $104 and $156, 29-35%). The 3-worker case is extrapolated.
+
 Why two "before" columns: the week to the cut holds 6.4 days of data (the first transcript is from 2026-12-10 03:38
 UTC) and its last day was an outlier ($1,067, overhead 32.5%, $238 of cache rebuilds, $284 of Fable in workers). Its
 daily totals, 24 hours from 11:55 UTC each: $53, $371, $441, $36, $506, $585, $1,067. The 5 full days before the
 outlier ($371 to $585) are the fairer line. The after-day was busy: 88 agents started by the coordinator and 69 by other
 agents (70 and 21 a day before); Fable ran reviewers and only the hardest builds (workers' Fable $6 against $61 a day).
 
-By model, after: Opus 5.5 $349 (67%), Fable $143 (28%), Sonnet 5.5 $25 (5%); before, a day: $312 (71%), $117 (27%),
+By model, after: Opus 5.5 $349 (67%), Fable 5.2 $143 (28%), Sonnet 5.5 $25 (5%); before, a day: $312 (71%), $117 (27%),
 $8 (2%). Reviewers, which are baseline: $131 a day (25%), almost all Fable, against $66 (15%).
 
 ### How the 24 hours were measured

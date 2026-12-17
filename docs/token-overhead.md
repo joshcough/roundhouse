@@ -90,6 +90,29 @@ count as work you would do anyway. The README's "What it costs in tokens" has th
 their switches. Token counts are exact (transcript usage); which calls count as overhead is a judgement, hence the
 range.
 
+### The coordinator's calls by kind (to-do #1354)
+
+The same 24 hours, the coordinator session alone: 1,019 calls, $66.99 (about 6.6 cents a call, nearly all of it
+re-reading its context). By what woke it: a watcher exit 111 times (507 calls, $34.80), a worker finishing 78 times
+(284 calls, $17.43) plus its hand-back message 90 times (90 calls, $6.14), a background command 25 times ($4.67).
+By what a call did (a call can do several): ending a turn with text 235 calls ($13.14, one per turn, needed);
+re-arming the watcher and reading its output 135 ($11.90, one per exit: Claude Code's notification carries no output);
+spawning 87 ($7.17); `--todo-start`/`--todo-closes-on` after a spawn 83 ($5.39; 53 calls did nothing else, $3.33);
+gh look-ups 87 ($4.49); `update-bridges.sh` 59 ($3.10); `--read` 48 ($2.85). REPORT rows: 40 a day, 189 calls, $11.42.
+
+Three cuts, built in code (expected saving from these counts, at the same day's volume):
+
+| Cut | Calls a day | Saving a day |
+|---|---|---|
+| A spawn whose brief opens `Goal: to-do #n` links the row itself (71 of 197 briefs used that line, not `To-do: #n`), and the spawn's result says no `--todo-start` is needed | 53 | $3.33 |
+| A worker's done hand-back the bridge would bounce (invalid result block, no proof, UI review not signed off) is refused back to the worker (`POST /v1/handback-check`, at most twice), so no REPORT wake | 70 (15 REPORT rows) | $4.19 |
+| A red-check REPORT line carries the merge queue's log tail, so no gh log look-up follows | 25 | $1.47 |
+
+About $9 a day, 14% of the coordinator's $67. The worker that fixes its own report pays a few warm calls instead
+(about 5 cents each). Not cut, and why: the watcher re-arm (one call per exit is the floor while the notification
+carries no output), the turn-ending text, and the 30 wakes a day where Claude Code sends both a hand-back message and an
+"Agent finished" notice that end in text only ($1.93): those are Claude Code's own.
+
 The sections below measure the text Roundhouse adds. Text length alone undercounts the cost: each piece of text also
 causes calls, and each call re-reads the whole context. The built-in report ("The token report and its switches",
 below) counts the calls.

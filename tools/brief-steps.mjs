@@ -81,8 +81,17 @@ export function briefSteps(prompt) {
 // The to-do rows a worker is on (instructions-to-code plan, item 1): one brief line "To-do: #41" or "To-do: #41, #42"
 // (also "To-dos:", "Todo:"), in the first 8 KB, holding only row numbers. Answers the numbers (at most 10), or null. A line
 // with any other words ("To-do: see below") is not one, so prose never links a row.
-export function briefTodos(prompt) {
-  if (typeof prompt !== "string" || !/to-?dos?:/i.test(prompt)) return null;
+// goal (to-do #1354): also the coordinator's own opening line "Goal: to-do #41. <the goal>" (71 of 197 briefs in a day used
+// it, and each cost a separate --todo-start call). Only the "to-do #n" run right after "Goal:" counts; the hook passes it
+// for the main session's spawns only (a helper's brief that quotes its worker's goal never links the row).
+export const GOAL_TODO = /^\s*(?:[-*]\s*)?goal:\s*to-?dos?\s+(#\d{1,9}(?:\s*(?:,|and|&)\s*#\d{1,9})*)(?![\w#])/i;
+export function briefTodos(prompt, {goal = false} = {}) {
+  if (typeof prompt !== "string") return null;
+  if (goal) for (const line of prompt.slice(0, 8192).split("\n")) {
+    const g = GOAL_TODO.exec(line);
+    if (g) { const ids = [...new Set((g[1].match(/\d{1,9}/g) || []).map(Number).filter(n => n > 0))].slice(0, 10); if (ids.length) return ids; }
+  }
+  if (!/to-?dos?:/i.test(prompt)) return null;
   for (const line of prompt.slice(0, 8192).split("\n")) {
     const m = /^\s*(?:[-*]\s*)?to-?dos?:\s*(.+?)\s*$/i.exec(line);
     // to-do #400: a closing "(and #371)" / "(also covers #350 and #351)" adds the #numbers in it; its words are ignored

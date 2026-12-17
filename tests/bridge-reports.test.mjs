@@ -193,8 +193,34 @@ test("bridge: a clean report is handled with 0 wakes (one note, the not_done row
   await b.runMerge();
   await until(() => "wred woken\n" + b.B.out(), () => b.handled("wred").state === "woken");
   assert.match(wakeRows(b.terms(), "wred")[0].text, /check failed on https:\/\/github\.com\/o\/r\/pull\/5/);
+  assert.match(wakeRows(b.terms(), "wred")[0].text, /\nLog tail of the first failing run \(test\), read once by the merge queue; no gh call needed:\nx\nFAIL 1$/, "the queue's log tail rides on the REPORT line (to-do #1354)");
   assert.equal(b.notes().length, 2, "no note for any judgment case");
   assert.equal(b.terms().filter(m => m.kind === "report").length, cases.length + 2, "one wake each");
+});
+
+test("bridge: the hand-back gate sends a fixable done report back to its worker (at most twice), never a helper's or a clean one", async t => {
+  const dir = tempDir(t, "rh-hbb-"), tools = tempDir(t, "rh-hbt-");
+  const b = await bridge(t, {dir, tools, prs: {}});
+  const check = async body => { const r = await raw(b.B.port, "POST", "/v1/handback-check", {}, body); assert.equal(r.status, 200, r.text); return r.json; };
+  const start = async (id, brief, extra = {}) => {
+    const ev = async body => assert.equal((await raw(b.B.port, "POST", "/v1/agents/auto", {}, body)).status, 200);
+    await ev({event: "spawn", session: "s1", toolUseId: "tu_" + id, description: "Job " + id, agentType: "general-purpose", prompt: brief, ...extra});
+    await ev({event: "launched", agentId: id, toolUseId: "tu_" + id, status: "async_launched"});
+    await ev({event: "start", session: "s1", agentId: id, agentType: "general-purpose"});
+  };
+  const ok = {status: "done", proof: "suite 3 of 3 pass", summary: "x", change: "https://github.com/o/r/pull/3"};
+  await start("wui", "Steps:\n1. build\nUI review: a fresh reviewer walks it\nTick: node /x/bridge.mjs --agent-step --self <n>");
+  assert.match((await check({agentId: "wui", result: ok})).deny, /^Not delivered yet: .*UI reviewer has not signed off/);
+  assert.match((await check({agentId: "wui", result: ok})).deny, /UI reviewer/);
+  assert.deepEqual(await check({agentId: "wui", result: ok}), {}, "the third goes through: the REPORT wake decides");
+  await start("wplain", "Steps:\n1. build\nTick: node /x/bridge.mjs --agent-step --self <n>");
+  assert.deepEqual(await check({agentId: "wplain", result: ok}), {});
+  assert.match((await check({agentId: "wplain", problem: "the report has no JSON result block (text only)"})).deny, /no usable result block/);
+  assert.match((await check({agentId: "wplain", result: {...ok, change: "the PR I opened"}})).deny, /change must be a change id/);
+  await start("whelper", "Review it", {parent: "wplain"});
+  assert.deepEqual(await check({agentId: "whelper", problem: "text only"}), {}, "a helper reports to its worker");
+  assert.deepEqual(await check({agentId: "nobody", problem: "x"}), {});
+  assert.equal((await raw(b.B.port, "POST", "/v1/handback-check", {}, {})).status, 400);
 });
 
 test("bridge: after a merge to its own repo the bridge updates itself detached, after the note; a launchd-style group kill does not stop the update; the next bridge checks it runs the merge", async t => {

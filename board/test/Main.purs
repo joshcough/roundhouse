@@ -59,6 +59,7 @@ import Test.ShotsSpec as Shots
 import Test.CatchUpSpec as CatchUp
 import Test.TodoPrioritySpec as TodoPriority
 import Test.TodoDismissSpec as TodoDismiss
+import Test.TodoLaterSpec as TodoLater
 import Test.TodoWorkSpec as TodoWork
 import Test.TodoEndedSpec as TodoEnded
 import Test.TodoRecordedSpec as TodoRecorded
@@ -125,6 +126,7 @@ main = runSpecAndExitProcess [ consoleReporter ] do
   Reply.spec
   TodoPriority.spec
   TodoDismiss.spec
+  TodoLater.spec
   TodoWork.spec
   TodoEnded.spec
   TodoRecorded.spec

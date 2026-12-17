@@ -135,6 +135,12 @@
 //   When the time passes, the next settle (the bridge's one-minute loop) finds it ready: readyAt, TODO READY, the queue.
 //   Served on open rows while in the future: notBefore, a wait {notBefore, label: "from Dec 14 21:00"} and a chip
 //   {kind: "time", role: "from", text: "from Dec 14 21:00"}.
+// Later (story #253): `later: true` on a for-you or for-claude row parks it on the Later tab while it keeps its kind, so it
+//   remembers whose it is. Action `later` (his tap, or --todo-later <row>) sets it; action `back` (the "Bring back"
+//   button, or --todo-now <row>) clears it and the row returns to its owner's column by the lane rule (todoTurn). While
+//   parked its turn is "later": never ready for Claude (the queue, TODO READY, the idle rule), never on his badge. Served
+//   as `later: {for: "you"|"claude", tag: "For you"|"For Claude"}` (the column Bring back returns it to, and its tag).
+//   A Move to For you (`foryou`) or a stale "now" answer brings it back too.
 // Pictures (to-do #212): `images` [{id, w, h}] (at most TODO_IMAGES_MAX), refs into the bridge's one image store (the same
 //   ones notes carry: POST /v1/images, GET /v1/images/<id>). A row made from a note (a QUESTION: line, or --todo-add
 //   --note <n>) gets that note's pictures when it is made: the server copies them, so the question shows what it asks
@@ -165,7 +171,7 @@ export const TODO_KINDS = ["for-you", "result", "for-claude", "open"];
 // A kind stored by an older bridge (state files written before the rename): read as the current one, never accepted from a client.
 const STORED_KINDS = {"for-josh": "for-you"};
 const KIND_ALIASES = {"for-me": "for-you", "for-ai": "for-claude", "undecided": "open"};
-export const TODO_ACTIONS = ["done", "undo", "delete", "foryou", "dismiss", "block", "unblock", "order", "closes", "decide", "seen", "priority", "start", "notbefore", "image", "step", "pass", "stale", "story"];
+export const TODO_ACTIONS = ["done", "undo", "delete", "foryou", "dismiss", "later", "back", "block", "unblock", "order", "closes", "decide", "seen", "priority", "start", "notbefore", "image", "step", "pass", "stale", "story"];
 export const TODO_PRIORITIES = ["high", "normal", "low"];
 const PRIORITY_RANK = {high: 0, low: 2}; // absent or "normal": 1
 export const todoPriorityRank = t => t && Object.hasOwn(PRIORITY_RANK, t.priority) ? PRIORITY_RANK[t.priority] : 1;
@@ -244,7 +250,9 @@ export const TODO_SOURCES = ["quick", "issue", "plan", "ci", "review"];
 export const TODO_SYNC_ROWS_MAX = 200, TODO_SYNC_REPOS_MAX = 50, TODO_SYNC_DETAIL_MAX = 2 * 1024;
 const TODO_EXT_RX = /^(issue|plan|ci|question|review):[A-Za-z0-9._:\/#@!+=-]{1,240}$/;
 export const TODO_REVIEW_OPEN_MAX = 100; // open review rows one sync may hold (tools/review-comments.mjs ROWS_MAX)
-export const TODO_HAND_ACTIONS = ["done", "undo", "delete", "foryou", "dismiss"]; // done, undo, foryou refused on an external row (undo of a dismissed one apart); dismiss only on one
+export const TODO_HAND_ACTIONS = ["done", "undo", "delete", "foryou", "dismiss", "later", "back"]; // done, undo, foryou refused on an external row (undo of a dismissed one apart); dismiss only on one; later / back (story #253) on any for-you or for-claude row but a question
+// The kinds a row may be parked in Later with (story #253): an `open` row is Later's own, a result is a record.
+export const TODO_LATER_KINDS = ["for-you", "for-claude"];
 export const todoIsExternal = t => !!t && (t.source === "issue" || t.source === "plan" || t.source === "ci" || t.source === "review");
 // The 200-open cap counts every open row but the questions: they have their own caps (20 open cards, 50 note rows), so
 // they never block his own adds or a sync.
@@ -259,6 +267,12 @@ export const todoTag = t => t.source === "issue" && String(t.ext || "").startsWi
 export function todoHandRefusal(t, action) {
   if (!TODO_HAND_ACTIONS.includes(action)) return "";
   if (action === "dismiss") return todoIsExternal(t) ? "" : "#" + t.id + " is not from a source (issue, plan, ci); only a source's row is dismissed: mark it done instead";
+  if (action === "later" || action === "back") { // story #253: parking moves no outcome, so a source's row may be parked too
+    if (t.source === "question") return "#" + t.id + " is a question: answer it (or let it expire); it does not move to Later";
+    if (t.source === "review") return "#" + t.id + " is a review comment: tick it (done) to mark it handled";
+    if (action === "later" && !TODO_LATER_KINDS.includes(t.kind)) return "#" + t.id + " is " + (t.kind === "open" ? "already in Later" : "a " + t.kind + " row: only a for-you or for-claude row moves to Later");
+    return "";
+  }
   if (todoIsExternal(t) && action === "undo" && t.dismissedAt) return "";
   if (t.source === "review" && action === "done") return ""; // story #178: his tick on a review row is a dismiss (todosActOne): the same comment never comes back
   if (todoIsExternal(t) && !(t.source === "ci" && action === "delete")) return "#" + t.id + " comes from its " + t.source + " (" + (t.repo || "?") + "); it is done when the " + t.source + " says so, not by hand (dismiss it to hide it until the " + t.source + " reports something new: --todo-dismiss " + t.id + ")";
@@ -270,7 +284,7 @@ export function todoHandRefusal(t, action) {
 // open row of another kind, delete), each one the bridge accepts.
 export function todoActions(t) {
   const now = t.source === "review" ? {done: !t.done, undo: !!t.done} // story #178: one tick box (a dismiss underneath), no second button
-    : {done: !t.done, undo: !!t.done, delete: true, foryou: !t.done && t.kind !== "for-you", dismiss: !t.done};
+    : {done: !t.done, undo: !!t.done, delete: true, foryou: !t.done && t.kind !== "for-you", dismiss: !t.done, later: !t.done && !t.later && TODO_LATER_KINDS.includes(t.kind), back: !t.done && !!t.later};
   return TODO_HAND_ACTIONS.filter(a => now[a] && !todoHandRefusal(t, a));
 }
 // The tab a row belongs to (convention audit B1/B2; to-do #179), decided here and served as `tab`: catchUp (done, unseen),
@@ -282,13 +296,13 @@ export const todoTab = t => { const turn = todoTurn(t); return t.done ? (t.unsee
 // FIRST UNTICKED step decides whose move it is. Derived here, never stored:
 //   "you"     the first unticked step is the user's, or it has no owner and the row is for-you
 //   "claude"  the first unticked step is Claude's, or it has no owner and the row is for-claude
-//   "later"   an `open` row (it keeps its tab);  null: a done row
+//   "later"   an `open` row (it keeps its tab), or one parked there (`later`, story #253);  null: a done row
 // So every row stored before step owners reads exactly as before. The tab, the badge and For you count, the "Your turn"
 // push, TODO READY and the queue's ready rows all read this one function.
 export const TODO_STEP_WHO = ["user", "claude"];
 export function todoTurn(t) {
   if (!t || t.done) return null;
-  if (t.kind === "open") return "later";
+  if (t.kind === "open" || t.later) return "later";
   const who = (todoOpenStep(t) || {}).who;
   return who === "user" ? "you" : who === "claude" ? "claude" : t.kind === "for-claude" ? "claude" : "you";
 }
@@ -476,7 +490,7 @@ function staleSet(box, t, body, now) {
   if (!t.stale.includes(id)) throw fail(404, "#" + t.id + " does not list #" + id);
   const x = box.todos.find(y => y.id === id);
   if (x && !x.done) {
-    if (did === "now") { x.priority = "high"; x.turnAt = now; if (x.kind === "open") x.kind = "for-claude"; delete x.notBefore; x.rev = ++box.last; }
+    if (did === "now") { x.priority = "high"; x.turnAt = now; if (x.kind === "open") x.kind = "for-claude"; delete x.notBefore; delete x.later; x.rev = ++box.last; }
     else if (did === "notbefore") {
       const v = parseNotBefore(body.notBefore, now);
       if (!v) throw fail(400, "give a time: notBefore \"48h\" or \"2026-12-20\"");
@@ -907,7 +921,15 @@ function todosActOne(box, id, action, now, body, findAgent, findChange, mine) {
   }
   if (action === "foryou") { // an open question turned urgent: it joins the For you list
     if (t.kind === "for-you") return {todo: t, changed: false};
-    t.kind = "for-you"; t.rev = ++box.last; return {todo: t, changed: true};
+    t.kind = "for-you"; delete t.later; t.rev = ++box.last; return {todo: t, changed: true};
+  }
+  if (action === "later" || action === "back") { // story #253: park it in Later (it keeps its kind), or bring it back
+    if (t.done) throw fail(409, "#" + t.id + " is done");
+    const park = action === "later";
+    if (!!t.later === park) return {todo: t, changed: false};
+    if (park) { t.later = true; t.laterAt = now; } else { delete t.later; delete t.laterAt; t.turnAt = now; }
+    t.rev = ++box.last;
+    return {todo: t, changed: true, ...(park ? {parked: true} : {back: todoTurn(t)})};
   }
   const done = action === "done";
   if (t.done === done) return {todo: t, changed: false}; // a repeat (a retry) changes nothing
@@ -1210,7 +1232,7 @@ export function todosView(box, since, opts = {}) {
   const idles = new Map(); // idle rows (todoIdle): served on the row and counted
   for (const t of box.todos) { const i = todoIdle(box, t, byId, now); if (i) idles.set(t.id, i); }
   const serve = t => {
-    const {blockedBy, blk, readyAt, pushedAt, closesOn, work, links, ended, notBefore, dismissSig, event, stepState, closedByStep, turnAt, moves, stale, staleAsked, followUp, followUpOf, followUpMade, decision, ...r} = t;
+    const {blockedBy, blk, readyAt, pushedAt, closesOn, work, links, ended, notBefore, dismissSig, event, stepState, closedByStep, turnAt, moves, stale, staleAsked, followUp, followUpOf, followUpMade, decision, later, laterAt, ...r} = t;
     { const rec = t.done && t.catchUp ? decisionServed(decision) : null; if (rec) r.recorded = rec; } // story #247: where its decisions-file entry went (bridge/decisions.mjs)
     { // to-do #1052: the follow-up's link to the question it answers, and the answered question's to its follow-up
       const q = followUpOf && byId.get(followUpOf), f = followUp && byId.get(followUp);
@@ -1220,6 +1242,7 @@ export function todosView(box, since, opts = {}) {
     if (!r.steps && !r.why && !r.doneWhen && todoRunOn(r.detail)) { const p = todoSplitDetail(r.detail); if (p) { const {stepMeta, ...q} = p; Object.assign(r, q); } } // to-do #283: an old run-on row reads structured
     if (r.steps && r.steps.length) { r.stepState = todoStepState({steps: r.steps, stepState}); if (todoStepTickable(t)) r.stepTicks = true; } // to-do #295
     if (t.done) return r;
+    if (later) { const home = todoTurn({...t, later: false}); r.later = {for: home, tag: home === "claude" ? "For Claude" : "For you"}; } // story #253: whose it stays, and the column Bring back returns it to
     { // lanes: whose move it is, since when, his step when the move is his by a step, and how it changed hands
       const turn = todoTurn(t), s = todoOpenStep(t);
       if (turn) r.turn = turn;
@@ -2145,9 +2168,9 @@ function questionDecide(box, t, now, body) {
 export function todosText(rows, {all = false, ready = false, kind = "", idle = false, short = false} = {}) {
   if (idle) { rows = rows.filter(t => !t.done && t.idle); if (!rows.length) return "no idle to-dos"; }
   const k = kind ? KIND_ALIASES[kind] || kind : "";
-  const shown = rows.filter(t => (all || !t.done) && !(ready && ((t.waits && t.waits.length) || t.stage === "started")) && (!k || t.kind === k));
+  const shown = rows.filter(t => (all || !t.done) && !(ready && ((t.waits && t.waits.length) || t.stage === "started" || t.later)) && (!k || t.kind === k));
   if (!shown.length) return ready ? "no ready to-dos" : all ? "no to-dos" : "no open to-dos";
-  return shown.map(t => `#${t.id} ${t.dismissedAt ? "[dismissed] " : t.done ? "[done] " : ""}[${t.kind === "result" ? "result" : t.kind === "for-claude" ? "for Claude" : t.kind === "open" ? "open" : "for you"}] ${todoIsExternal(t) ? "[" + t.source + " " + t.repo + "] " : t.source === "question" ? "[question] " : ""}${t.title}${t.app ? " (" + t.app + ")" : ""}${t.note ? " · note #" + t.note : ""}${t.images && t.images.length ? " · " + t.images.length + " picture" + (t.images.length > 1 ? "s" : "") : ""}${t.order ? " · step " + t.order : ""}${!t.done && t.priority ? " · " + t.priority + " priority" + (isUserBy(t.prioBy) ? " (" + USER_REF + "'s)" : "") : !t.done && isUserBy(t.prioBy) ? " · normal priority (the user's)" : ""}` +
+  return shown.map(t => `#${t.id} ${t.dismissedAt ? "[dismissed] " : t.done ? "[done] " : ""}[${t.kind === "result" ? "result" : t.kind === "for-claude" ? "for Claude" : t.kind === "open" ? "open" : "for you"}] ${!t.done && t.later ? "[later] " : ""}${todoIsExternal(t) ? "[" + t.source + " " + t.repo + "] " : t.source === "question" ? "[question] " : ""}${t.title}${t.app ? " (" + t.app + ")" : ""}${t.note ? " · note #" + t.note : ""}${t.images && t.images.length ? " · " + t.images.length + " picture" + (t.images.length > 1 ? "s" : "") : ""}${t.order ? " · step " + t.order : ""}${!t.done && t.priority ? " · " + t.priority + " priority" + (isUserBy(t.prioBy) ? " (" + USER_REF + "'s)" : "") : !t.done && isUserBy(t.prioBy) ? " · normal priority (the user's)" : ""}` +
     (!t.done && t.stage === "started" && t.work ? ` · started (agent "${t.work.label || t.work.agent}")` + (t.work.stuck ? ` · STUCK: ${t.work.stuck.what}, since ${new Date(+t.work.stuck.since || 0).toTimeString().slice(0, 5)}` : "") : "") +
     waitsLine(t.waits) +
     (!t.done && t.closesOn && t.closesOn.length ? " · closes when " + t.closesOn.map(closeText).join(" or ") : "") +

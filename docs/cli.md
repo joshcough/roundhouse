@@ -49,6 +49,8 @@ Flags every command takes: `--port`, `--host`, `--token`, `--claude`, `--no-clau
 - `--todo-undo <to-do>`
 - `--todo-step <to-do> <step> [--value <text>] [--undo] [--force]`
 - `--todo-pass <to-do> <what he must do or answer> [--step-options <Yes|No>] [--step-input <label>]`
+- `--todo-later <to-do>`
+- `--todo-now <to-do>`
 - `--todo-dismiss <to-do>`
 - `--todo-delete <to-do>`
 - `--todo-start <to-do> --agent <agent id|none>`

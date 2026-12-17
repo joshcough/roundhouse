@@ -45,7 +45,7 @@ test("every served to-do action is accepted; every other hand action is refused 
     else assert.ok(err || !out.changed, `#${r.id} ${act} is accepted but not served`);
   }
   // a CI row: Quick's tick is refused, its delete is not (the live mismatch: the app drew a tick box the bridge refused)
-  assert.deepEqual(c.todos.expect.rows.find(r => r.id === 8), {id: 8, tag: "CI", actions: ["delete", "dismiss"], ord: 8, tab: "forClaude", blocked: false});
+  assert.deepEqual(c.todos.expect.rows.find(r => r.id === 8), {id: 8, tag: "CI", actions: ["delete", "dismiss", "later"], ord: 8, tab: "forClaude", blocked: false});
   // a source row he dismissed (to-do #255): Undo brings it back; no tick, no second dismiss; its chip says Dismissed
   const d = c.todos.expect.rows.find(r => r.id === 24), ds = c.todos.served.todos.find(r => r.id === 24);
   assert.deepEqual([d.actions, d.tab, ds.status], [["undo", "delete"], "done", {text: "Dismissed", tone: "ok"}]);

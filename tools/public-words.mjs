@@ -29,12 +29,25 @@ export const SHAPES = [
   ["a private host name", /\b[A-Za-z0-9-]+(?:\.[A-Za-z0-9-]+)*\.(?:local|internal|corp|lan|intranet|home\.arpa)\b/i],
 ];
 export const PRIVATE_WORDS_FILE = "private-words.txt";
+// The owner's own name is never written here: a line "@owner <first name>" in <state>/private-words.txt names it (one or
+// more lines; plain word, any case). ownerRewrite turns it into "the owner" before the check. Not a banned word itself.
+export const OWNER_PREFIX = "@owner";
+// Products may be named in the decisions file of a repo that belongs to them: repo "org/name" or "org/*" → the FORBIDDEN
+// kinds allowed there. Small and explicit: add a line here, nowhere else.
+export const PRODUCT_ALLOW = {
+  "Night-Roll-App/*": ["a product name", "a product id"], // Night Roll and its apps, Fretworks included
+};
+export function allowedKinds(repo) {
+  const r = String(repo || "").toLowerCase(), out = [];
+  for (const [k, kinds] of Object.entries(PRODUCT_ALLOW)) { const key = k.toLowerCase(); if (key === r || (key.endsWith("/*") && r.startsWith(key.slice(0, -1)))) out.push(...kinds); }
+  return out;
+}
 
 const escape = s => s.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
 // One line of private-words.txt → a RegExp, or null (blank, a # comment, or a pattern that does not compile).
 export function privateWord(line) {
   const s = String(line || "").trim();
-  if (!s || s.startsWith("#")) return null;
+  if (!s || s.startsWith("#") || s.toLowerCase().startsWith(OWNER_PREFIX + " ")) return null;
   const m = /^\/(.+)\/([a-z]*)$/.exec(s);
   try { return m ? new RegExp(m[1], m[2].replace(/g/g, "") || "i") : new RegExp("(?<![A-Za-z0-9])" + escape(s) + "(?![A-Za-z0-9])", "i"); } catch { return null; }
 }
@@ -44,9 +57,23 @@ export function privateWordsLoad(dir) {
   return text.split("\n").map(privateWord).filter(Boolean);
 }
 
-export function publicWordsProblem(text, extra = []) {
+// <dir>/private-words.txt "@owner <name>" lines → [RegExp] (whole word, any case).
+export function ownerNamesLoad(dir) {
+  let text = ""; try { text = fs.readFileSync(path.join(dir, PRIVATE_WORDS_FILE), "utf8"); } catch { return []; }
+  return text.split("\n").map(l => l.trim()).filter(l => l.toLowerCase().startsWith(OWNER_PREFIX + " ")).map(l => l.slice(OWNER_PREFIX.length).trim())
+    .filter(Boolean).map(n => new RegExp("(?<![A-Za-z0-9])" + escape(n) + "(?![A-Za-z0-9])", "gi"));
+}
+// Text with the owner's name made "the owner" and a second machine's name made "a second Mac" (owners: ownerNamesLoad).
+export function ownerRewrite(text, owners = []) {
+  let s = String(text == null ? "" : text);
+  for (const re of owners) s = s.replace(new RegExp(re.source, "gi"), "the owner");
+  return s.replace(/\b(?:the\s+)?work[- ]?mac\b/gi, "a second Mac");
+}
+
+// allow: FORBIDDEN kinds that may appear (PRODUCT_ALLOW, by repo: allowedKinds).
+export function publicWordsProblem(text, extra = [], allow = []) {
   const s = String(text == null ? "" : text);
-  for (const [what, re] of FORBIDDEN) { const m = re.exec(s); if (m) return `names ${what} ("${m[0]}")`; }
+  for (const [what, re] of FORBIDDEN) { if (allow.includes(what)) continue; const m = re.exec(s); if (m) return `names ${what} ("${m[0]}")`; }
   for (const [what, re] of SHAPES) { const m = re.exec(s); if (m) return `names ${what}`; }
   for (const re of extra) { const m = re.exec(s); if (m) return `names a private word ("${m[0]}", ${PRIVATE_WORDS_FILE})`; }
   return "";

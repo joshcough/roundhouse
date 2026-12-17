@@ -119,7 +119,7 @@ export const AGENT_TICK_LATE_MS = 5 * 60 * 1000; // a steps row with no tick thi
 export const AGENT_DIRTY_MAX = 200;       // changed paths kept per folder at an agent's start
 export const AGENT_DIRTY_REPOS = 4;       // folders watched per agent
 const SESSION_ENDED = "Its session ended";
-export const WHY = {asked: "asked by " + USER_NAME, session: "session closed", gone: "process gone", user: "closed by " + USER_NAME, parent: "parent finished", quiet: "no sign of life", error: "ended with an error", owner: "owner ended", again: "ended earlier", idle: "its task ended, then idle"}; // a row's `ended` reasons set by the reconcile and the board
+export const WHY = {asked: "asked by " + USER_NAME, session: "session closed", gone: "process gone", user: "closed by " + USER_NAME, parent: "parent finished", quiet: "no sign of life", error: "ended with an error", owner: "owner ended", again: "ended earlier", idle: "its task ended, then idle", wt: "worktree gone", never: "never started, no sign of life"}; // a row's `ended` reasons set by the reconcile and the board
 export const AGENT_ACTIONS = ["pause", "resume", "stop"]; // stop (story #151): a running, waiting or paused agent; the main session stops it
 export const AGENT_EVENTS = ["start", "msg", "status", "done", "upsert", "update", "link", "link-change", "progress", "image", "steps", "step"];
 export const AGENT_IMAGES_MAX = 12;        // pictures kept per row (the newest)
@@ -227,6 +227,9 @@ export function clipBytes(s, max) {
 }
 const clip = (s, n) => { const a = [...String(s == null ? "" : s)]; return a.length > n ? a.slice(0, n - 1).join("") + "…" : a.join(""); };
 const cleanId = v => String(v == null ? "" : v).trim().replace(/[^\w.:-]/g, "").slice(0, 64);
+// A folder path given as a row id (to-do #1287): cleanId would strip its slashes into a "label" like
+// Userssomeonedevrepo-wtsome-branch. Refused instead: no row is ever named from a path.
+export const isPathId = v => /[\/\\]|^~/.test(String(v == null ? "" : v).trim());
 const ID_RE = /^[\w.:-]{1,64}$/;
 // A steps list from a body or a brief (to-do #301): each a one-line text, at most STEPS_MAX. Ticks of a step whose text
 // is unchanged at the same place are kept.
@@ -550,6 +553,7 @@ export function agentsApply(box, body, now = Date.now()) {
   let byPlace = wantsPlace ? placeRow(box, body.worktree) : null; // a worker ticks from its worktree (to-do #301)
   if (wantsPlace && !byPlace && event === "step") byPlace = callRow(box, body, now); // no row has that folder: the one agent whose own hook reported this very call (to-do #400; by session, used once: to-do #737)
   if (wantsPlace && !byPlace && event === "step") throw new AgentError("no live agent row has the worktree " + String(body.worktree).slice(0, 200) + " (from a worker: --agent-step --self " + String(body.n).slice(0, 4) + "; else pass the row id: --agent-step <id> " + String(body.n).slice(0, 4) + ")", 404);
+  if (!byPlace && isPathId(body.id)) throw new AgentError("an agent id is never a folder path (" + String(body.id).trim().slice(0, 200) + "): a worker's own row is --self (--agent-step --self <n>); other rows go by their id", 400); // to-do #1287: "--agent-status <worktree>" made a running row named Users<name>dev...-wt<branch> that nothing ever ended
   const id = byPlace ? byPlace.id : cleanId(body.id);
   if (!id && wantsPlace) throw new AgentError("no live agent row has the worktree " + String(body.worktree).slice(0, 200), 404);
   if (!id) throw new AgentError("an agent event needs an id");
@@ -580,6 +584,7 @@ export function agentsApply(box, body, now = Date.now()) {
   if (!a && event === "image") throw new AgentError("no row " + id + " for the picture (a typo must not make a new row)", 404);
   if (!a && (event === "steps" || event === "step")) throw new AgentError("no row " + id + " (a typo must not make a new row)", 404);
   if (event === "step" && !(a.steps && stepN <= a.steps.length)) throw new AgentError(a.steps && a.steps.length ? "row " + id + " has " + a.steps.length + " steps; no step " + stepN : "row " + id + " has no steps (give them with --agent-steps)", 409);
+  if (!a && event === "status" && !String(body.text == null ? "" : body.text).trim()) throw new AgentError("no row " + id + " (a status with no text never makes a row)", 404);
   if (!a && (event === "update" || event === "link-change")) throw new AgentError("no row " + id + " (a typo must not make a new row)", 404);
   if (!a && event === "link") throw new AgentError("no row " + id + " to link (code review F4: a typo must not make a new row)", 404);
   if (!a && body.ship != null) throw new AgentError("no row " + id + " to mark (a typo must not make a new row)", 404);
@@ -1894,6 +1899,23 @@ export function claudeDirs() {
 // checked or lsof failed), busy: out path => true | false | null (jobBusy: the processes holding it used the CPU or
 // wrote to their own files since the last pass), sessionAlive: session => true | false | null}. Unknown never ends a row; a miss ends it only
 // on its AGENT_RECONCILE_MISSES-th pass in a row (a.rc, store-only). Answers {changed (save), ended: [{id, why}]}.
+// A live hand-made row (no Claude agent, no job behind it: nothing else ever ends it) ends by itself (to-do #1287) when
+//   - its worktree is gone and it showed no sign of life for AGENT_RECONCILE_QUIET_MS: "worktree gone"; or
+//   - it was never started (made by a status, message, progress or done for an unknown id: no label, brief or folder of
+//     its own) and showed no sign of life for AGENT_ORPHAN_QUIET_MS: "never started, no sign of life".
+// facts.exists(path) → bool answers for the folder (tests); else the disk. Answers whether the row ended.
+function handEnd(a, facts, now) {
+  const life = Math.max(lifeAt(a), +a.statusAt || 0, +a.stateAt || 0, a.progress ? +a.progress.at || 0 : 0, ...(a.messages || []).map(m => +m.at || 0));
+  if (now - (+a.startedAt || now) < AGENT_RECONCILE_GRACE_MS) return false;
+  const exists = facts && typeof facts.exists === "function" ? facts.exists : p => fs.existsSync(p);
+  let why = "";
+  if (a.worktree && now - life >= AGENT_RECONCILE_QUIET_MS && exists(a.worktree) === false) why = WHY.wt;
+  else if (!a.worktree && !a.handLabel && !a.brief && now - life >= AGENT_ORPHAN_QUIET_MS) why = WHY.never;
+  if (!why) return false;
+  autoState(a, "stopped", why === WHY.wt ? "Its worktree is gone" : "Never started; no sign of life", now);
+  a.stopBy = "auto"; a.ended = why; a.endedAt = life || now; delete a.quietAt;
+  return true;
+}
 export function agentsReconcile(box, facts, now = Date.now()) {
   ensure(box);
   const ask = (k, x) => { if (!x || !facts || typeof facts[k] !== "function") return null; const v = facts[k](x); return v === true || v === false ? v : null; };
@@ -1902,6 +1924,7 @@ export function agentsReconcile(box, facts, now = Date.now()) {
   let changed = false;
   for (const a of [...box.agents, ...box.young]) {
     if (stoppedEarly(a)) { if (idleDone(box, a, facts, now)) { ended.push({id: a.id, why: WHY.idle}); changed = true; } continue; }
+    if (sameRun(a) && !(a.auto || a.aka) && !a.task) { if (handEnd(a, facts, now)) { a.rev = ++box.last; ended.push({id: a.id, why: a.ended}); changed = true; } continue; }
     if (!sameRun(a) || !(a.auto || a.aka)) continue;
     if (!a.task) { // the agent's own transcript: an API error as its last line, or Claude Code's "finished" with no hook event since
       const e = facts && typeof facts.agentEnd === "function" ? facts.agentEnd(a) : null;

@@ -8,7 +8,7 @@ import Prelude
 import Bridge.Types.Agent (Agent, decodeAgent)
 import Bridge.Types.Change (Change, decodeChange)
 import Bridge.Types.Todo (Todo, decodeTodo)
-import Component.Projects (Ctx, Project(..), agentProject, changeProject, ctxOf, entries, inProject, parseProject, projectPref, storyProject, textProject, todoProject)
+import Component.Projects (Ctx, Project(..), scopeWords, agentProject, changeProject, ctxOf, entries, inProject, parseProject, projectPref, storyProject, textProject, todoProject)
 import Data.Array (filter, mapMaybe)
 import Data.Map as M
 import Data.Maybe (Maybe(..))
@@ -99,3 +99,5 @@ spec = describe "the project picker (story #248)" do
     map (parseProject <<< projectPref) [ AllProjects, NoProject, OneProject "acme/board" ] `shouldEqual` [ AllProjects, NoProject, OneProject "acme/board" ]
     parseProject Nothing `shouldEqual` AllProjects
     parseProject (Just "") `shouldEqual` AllProjects
+  it "an empty panel names the project in words" do
+    map scopeWords [ AllProjects, NoProject, OneProject "acme/board" ] `shouldEqual` [ Nothing, Just "without a project", Just "in board" ]

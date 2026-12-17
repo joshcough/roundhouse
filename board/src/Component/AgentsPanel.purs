@@ -50,6 +50,7 @@ type Props =
   , work :: WorkView
   , tab :: String
   , finished :: Maybe Int
+  , scope :: Maybe String -- story #248: the chosen project in words ("in app"), for an empty list; Nothing under All
   , counts :: Maybe AgentCounts -- the bridge's counts (agentsCounts): the headline and the pills; Nothing from an older bridge
   , olderMore :: Boolean
   , now :: Number
@@ -184,8 +185,9 @@ render ws p =
     let
       rows = shown p (nowRows (vis p))
     in
-      if null rows && null wRows && null ended then empty "ai.agents.empty" (if p.loaded then "Nothing working." else "Loading…")
-      else HH.div [ cls [ "rows" ] ] (concatMap group groups <> endedGroup <> wRows)
+      if null rows && null wRows && null ended then empty "ai.agents.empty" (if p.loaded then "Nothing working" <> maybe "" (" " <> _) p.scope <> "." else "Loading…")
+      -- story #248: a project with no work says so above the watchers (they are every project's)
+      else HH.div [ cls [ "rows" ] ] ((if null rows && null ended && p.loaded then maybe [] (\w -> [ empty "ai.agents.empty" ("Nothing working " <> w <> ".") ]) p.scope else []) <> concatMap group groups <> endedGroup <> wRows)
   -- to-do #932: an agent that just left Now (stopped, done, failed) says where it went, with a way there
   ended = justFinished p.now p.dismissed (shown p (finishedRows (vis p)))
   endedGroup =
@@ -261,7 +263,7 @@ render ws p =
               , testId "ai.agents.search"
               ]
           ]
-            <> (if null rows then [ empty "ai.agents.empty" (if searching then "Nothing loaded matches \"" <> trim p.search <> "\"." else "Nothing finished yet.") ] else map row rows)
+            <> (if null rows then [ empty "ai.agents.empty" (if searching then "Nothing loaded matches \"" <> trim p.search <> "\"." else maybe "Nothing finished yet." (\w -> "Nothing finished " <> w <> ".") p.scope) ] else map row rows)
             <> (if olderShown p.olderMore p.finished (length (finishedRows p.agents)) then [ button [ "more" ] "ai.agents.older" OlderAgents "Show older" ] else [])
         )
   row a = rowF false { lead: a, same: [] }

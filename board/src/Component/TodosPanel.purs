@@ -42,7 +42,7 @@ import Halogen.HTML.Events as HE
 import Halogen.HTML.Properties as HP
 import Utils.Time (ago, stamp)
 
-type Props = { refs :: RefCtx, todos :: Array Todo, tab :: Tab, folded :: Boolean, filter :: String, now :: Number, cursor :: Maybe String, flash :: Maybe String, loaded :: Boolean, ticking :: Array Int, stepDrafts :: Map String String, open :: Array Int, changes :: Array Change, changesLoaded :: Boolean, tz :: Number, src :: SrcFilter, oneTap :: Array String, pick :: Maybe { id :: Int, option :: String }, picking :: Array Int, pickError :: Maybe { id :: Int, text :: String }, counts :: Maybe TodoCounts, narrowed :: Boolean, images :: Map String String, zoomed :: Array String, stories :: Map String StoryTag }
+type Props = { refs :: RefCtx, todos :: Array Todo, tab :: Tab, folded :: Boolean, filter :: String, now :: Number, cursor :: Maybe String, flash :: Maybe String, loaded :: Boolean, ticking :: Array Int, stepDrafts :: Map String String, open :: Array Int, changes :: Array Change, changesLoaded :: Boolean, tz :: Number, src :: SrcFilter, oneTap :: Array String, pick :: Maybe { id :: Int, option :: String }, picking :: Array Int, pickError :: Maybe { id :: Int, text :: String }, counts :: Maybe TodoCounts, scope :: Maybe String, images :: Map String String, zoomed :: Array String, stories :: Map String StoryTag }
 
 -- | The rows the From chips let through (the project picker already narrowed `todos`, story #248) (docs/plans/2026-12-10-todo-sources.md): the tabs' counts, the
 -- | list and the cursor all use these.
@@ -73,7 +73,7 @@ strip p = HH.div [ cls [ "subtabs" ] ] (map tabButton tabs)
 -- | narrows the list, else the board's count of the rows it shows.
 tabCount :: Props -> Tab -> Int
 tabCount p t = case p.counts of
-  Just c | p.src == noFilter && not p.narrowed -> case t of
+  Just c | p.src == noFilter && p.scope == Nothing -> case t of
     ForYou -> c.forYou
     ForClaude -> c.forClaude
     Open -> c.open
@@ -107,7 +107,7 @@ render p =
         , HH.button [ cls [ "linkish" ], HP.type_ HP.ButtonButton, HE.onClick \_ -> SeenAll (unseenIds r.ready), HP.title "Mark every row shown here seen: they move to Done", testId "ai.todos.seenall" ] [ HH.text ("Mark all " <> show (length r.ready) <> " seen") ]
         ]
   body =
-    if null r.ready && null r.blocked then [ empty "ai.todos.empty" (if not p.loaded then "Loading…" else if p.filter /= "" || p.narrowed || p.src.change /= Nothing || srcId p.src.from /= "all" then "Nothing matches." else if p.tab == Done then "Nothing done in the list." else if catchUp then "All caught up." else "Nothing here.") ]
+    if null r.ready && null r.blocked then [ empty "ai.todos.empty" (if not p.loaded then "Loading…" else if p.filter /= "" || p.src.change /= Nothing || srcId p.src.from /= "all" then "Nothing matches." else if isJust p.scope then "Nothing in this tab " <> fromMaybe "" p.scope <> "." else if p.tab == Done then "Nothing done in the list." else if catchUp then "All caught up." else "Nothing here.") ]
     else
       ( let
           idle = filter isIdle r.ready

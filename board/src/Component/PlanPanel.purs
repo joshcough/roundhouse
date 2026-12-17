@@ -34,7 +34,7 @@ import Utils.Time (ago)
 -- | back: the story a jump came from (its Back returns there; Nothing: to the list).
 -- | changes: the board's Changes rows (an agent's change id → its ref, title and url). graph: the lane in Graph mode
 -- | (story #177 AC3): the groups give way to the story graph, the chips and notes stay.
-type Props = { plan :: PlanState, open :: Maybe String, back :: Maybe String, filter :: PlanFilter, doneOpen :: Boolean, watcher :: Maybe Watcher, now :: Number, changes :: Array { id :: String, ref :: String, title :: String, url :: Maybe String }, graph :: Maybe GraphPanel.Props }
+type Props = { plan :: PlanState, open :: Maybe String, back :: Maybe String, filter :: PlanFilter, doneOpen :: Boolean, watcher :: Maybe Watcher, now :: Number, changes :: Array { id :: String, ref :: String, title :: String, url :: Maybe String }, graph :: Maybe GraphPanel.Props, scope :: Maybe String }
 
 render :: forall w. Props -> HH.HTML w Action
 render p =
@@ -99,7 +99,10 @@ render p =
                [ chip p.filter.ready "ai.plan.ready" (PlanReady (not p.filter.ready)) "Ready only" ]
            ]
         <>
-          if null pg.stories then [ HH.div [ cls [ "plan-setup" ], testId "ai.plan.none" ] [ HH.h3 [ cls [ "plan-setup-title" ] ] [ HH.text "No stories yet" ], say "ai.plan.noneHow" "Ask Claude in chat to write the first story. It shows here after the watcher's next check." ] ]
+          if null pg.stories then case p.scope of
+            -- story #248: the lane bar's Project menu hides the other stories
+            Just w -> [ HH.div [ cls [ "plan-setup" ], testId "ai.plan.none" ] [ HH.h3 [ cls [ "plan-setup-title" ] ] [ HH.text ("No stories " <> w) ], say "ai.plan.noneHow" "Pick All projects on the lane bar to see every story." ] ]
+            Nothing -> [ HH.div [ cls [ "plan-setup" ], testId "ai.plan.none" ] [ HH.h3 [ cls [ "plan-setup-title" ] ] [ HH.text "No stories yet" ], say "ai.plan.noneHow" "Ask Claude in chat to write the first story. It shows here after the watcher's next check." ] ]
           else case p.graph of
             Just gp -> [ HH.p [ cls [ "dim", "plan-legend" ], testId "ai.plan.graph.legend" ] [ HH.text "Each box is an open story; done ones only when an arrow joins them. An arrow goes from the story that blocks to the story that waits. Tap a box to open it." ], GraphPanel.render gp ]
             Nothing | nothing -> [ empty "ai.plan.empty" (emptyWords pg) ]

@@ -5,7 +5,7 @@
 -- | Why the To do lane's old repo menu listed only two repos: it listed the repos a to-do row names in its own `repo`
 -- | field (or its from.repo), and only the CI watcher's "CI red" rows (and issue / plan rows) carry one; a row added in
 -- | chat or by the CLI never does. So a row's project here is found from everything it links to, in this order: its own
--- | repo; its change; the story it is on; its worker (an agent's change, story, repo folder, the agent that started it);
+-- | repo; its change; the story it is on; its worker (an agent's story, change, repo folder, the agent that started it);
 -- | then a repo its words name ("owner/repo", "repo#12", a path's folder, or the repo's name as words).
 module Component.Projects
   ( Project(..)
@@ -23,7 +23,7 @@ module Component.Projects
   , narrowed
   , Entry
   , entries
-  , projectName
+  , scopeWords
   ) where
 
 import Prelude
@@ -137,8 +137,8 @@ agentProject ctx = go 3
   where
   go :: Int -> Agent -> Maybe String
   go n a =
-    (a.change >>= \c -> M.lookup c ctx.changes)
-      <|> (tagOf ("agent:" <> a.id) <|> (a.aka >>= \k -> tagOf ("agent:" <> k)))
+    (tagOf ("agent:" <> a.id) <|> (a.aka >>= \k -> tagOf ("agent:" <> k))) -- the story it is on first, so Work and Plan agree
+      <|> (a.change >>= \c -> M.lookup c ctx.changes)
       <|> (nonEmpty a.repo <#> byFolder ctx)
       <|> (if n > 0 then a.parent >>= \p -> M.lookup p ctx.agents >>= go (n - 1) else Nothing)
       <|> textProject ctx (joinWith "\n" (catMaybes [ Just a.label, a.worktree, a.cmd, Just a.brief ]))
@@ -218,9 +218,9 @@ entries ctx p found =
       (map (\r -> { value: r, label: if clash r then r else shortOf r, full: r }) sorted)
       <> [ { value: "@none", label: "No project", full: "Rows no repo is found for" } ]
 
--- | The chosen project in words (the select's own label).
-projectName :: Project -> String
-projectName = case _ of
-  AllProjects -> "All projects"
-  NoProject -> "No project"
-  OneProject r -> shortOf r
+-- | The chosen project as words after a noun, for an empty panel: "in app", "without a project"; Nothing under All.
+scopeWords :: Project -> Maybe String
+scopeWords = case _ of
+  AllProjects -> Nothing
+  NoProject -> Just "without a project"
+  OneProject r -> Just ("in " <> shortOf r)

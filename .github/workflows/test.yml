@@ -7,6 +7,11 @@ name: tests
 # (continue-on-error does not help: the run still ends cancelled). So ask for them as little as possible: never on a push to
 # main for a commit a pull request brought in (that PR's run already ran them on the same change), and the installer job only
 # for installer changes. The live merger (tools/live-merge.mjs) reruns a PR's checks that never got a runner.
+# Measured 2026-12-17 (to-do #1325): this repo alone had up to 6 macOS jobs running at once, and a run asked for 4-5 at the same
+# time (install, swift-vendor, swift, ios-app, ios-ui); the runs that were cancelled had all of theirs queued together, while
+# the ones that got runners did so one by one. The 15 minutes is GitHub's, not a timeout-minutes (those only start at the first
+# step). So a run asks for at most two macOS runners at a time: two chains, install -> swift-vendor -> swift and
+# ios-app -> ios-ui (each `needs` the one before with !cancelled(), so a failed or skipped link never stops the next).
 on:
   push: { branches: [main] }
   pull_request:
@@ -143,8 +148,8 @@ jobs:
           watch app '^(app/|swift/|tests/fixtures/|tests/contract/)'   # the app job re-vendors swift/ and the test inputs (--ensure)
   swift:
     # The Swift package (swift/): build and test.
-    needs: changes
-    if: needs.changes.outputs.swift == 'true'
+    needs: [changes, swift-vendor]
+    if: ${{ !cancelled() && needs.changes.outputs.swift == 'true' }}
     runs-on: macos-26
     timeout-minutes: 30
     steps:
@@ -157,12 +162,12 @@ jobs:
       - run: swift --version
       - run: swift test
         working-directory: swift
-  swift-vendor:
+swift-vendor:
     # The app's vendored copy (app/vendor/BridgeChat, Board, tests) must hash to its VERSION (bridgechat-sync.sh --check). When
     # the copy equals swift/ (same files, same fixtures) its tests are the swift job's, so they run here only when it differs.
     # Its own job, so the two `swift test` runs no longer queue one after the other (they took 7-9 minutes together).
-    needs: changes
-    if: needs.changes.outputs.vendor == 'true'
+    needs: [changes, install]
+    if: ${{ !cancelled() && needs.changes.outputs.vendor == 'true' }}
     runs-on: macos-26
     timeout-minutes: 30
     steps:
@@ -229,8 +234,8 @@ jobs:
     # They run against BridgeChat's in-process StubBridge, never a real bridge. Same trigger as ios-app; the live merger reruns it
     # if it never got a runner. Five tests, picked for speed: the header, the board's rows and send, a card's push, the cards
     # capsule, and a your-turn push tap. To run another, add it to the list below.
-    needs: changes
-    if: needs.changes.outputs.app == 'true'
+    needs: [changes, ios-app]
+    if: ${{ !cancelled() && needs.changes.outputs.app == 'true' }}
     runs-on: macos-26
     timeout-minutes: 25
     defaults: { run: { working-directory: app/App } }

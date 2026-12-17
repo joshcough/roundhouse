@@ -826,6 +826,8 @@ body:has(.toast) .pane:not(.p-chat) { padding-bottom: calc(4em + 80px); }
 .row.todo .lead { display: flex; align-items: baseline; gap: 8px; flex: 0 1 auto; min-width: 0; max-width: 100%; }
 .row.todo .lead .title { flex: 0 1 auto; min-width: 0; }
 .row.todo .row-meta { flex: 1 1 auto; min-width: 0; max-width: 100%; display: flex; flex-wrap: wrap; align-items: center; justify-content: flex-end; gap: 4px 8px; }
+.row.todo .row-meta:has(> .pin) { min-width: min-content; } /* story #253: a parked row's owner tag is never clipped */
+.row.todo .row-meta > .pin { flex-shrink: 0; }
 .row.todo .row-meta .chip { font-size: 11px; padding: 0 8px; margin-right: auto; }
 .row.todo .src-tag.src-quick { display: none; }
 /* To-do #1272 ("They can't be shrunk down to one line or even two lines"): a closed to-do row is at most 2 lines. The

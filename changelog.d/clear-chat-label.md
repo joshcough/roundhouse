@@ -1,0 +1,1 @@
+- Clear chat's label stops growing at the second-largest text size and sits clear of the sheet grabber, so it is no longer cut off (to-do #1221).

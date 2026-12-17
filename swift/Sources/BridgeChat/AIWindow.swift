@@ -1411,8 +1411,10 @@ struct AIWindowContent: View {
     /// Four lines when empty, grows to ten and then scrolls; expanded it is a fixed tall scrolling box.
     private var draftBox: some View {
         // Axis .vertical: Return types a newline.
-        let field = TextField(model.host.placeholder(tab) ?? (model.singleAI ? AIText.placeholder : tab == .ask ? "Ask the Front Desk, or tell it what to do" : "Message to the Worker on the Mac"),
-                              text: Binding(get: { model.draft }, set: { model.draft = $0 }), axis: .vertical)
+        let hint = model.host.placeholder(tab) ?? (model.singleAI ? AIText.placeholder : tab == .ask ? "Ask the Front Desk, or tell it what to do" : "Message to the Worker on the Mac")
+        // The host's dim colour for the hint when it sets one (to-do #1347: the system placeholder grey was about 2.4:1 on a dark box).
+        let field = TextField(text: Binding(get: { model.draft }, set: { model.draft = $0 }),
+                              prompt: theme.dim.map { Text(hint).foregroundColor($0) }, axis: .vertical) { Text(hint) }
             .scaledFont(size: 17)
             .focused($focused)
             .accessibilityIdentifier(BridgeChatID.composer)

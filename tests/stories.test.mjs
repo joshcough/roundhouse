@@ -270,7 +270,9 @@ test("close refuses while a criterion is open unless --not-planned with a reason
   ok(f.run("tick", "o/pub#3", "AC1", "--proof", "commit abc"));
   refused(f.run("close", "o/pub#3", "--comment", "Done with o/priv#4"), /names o\/priv#4, which is in a private repo/);
   assert.equal(f.issue("o/pub", 3).state, "OPEN", "a refused comment closes nothing");
-  assert.match(ok(f.run("close", "o/pub#3", "--comment", "Nothing left to build.")).out, /closed as completed; removed from the order/);
+  { const r = f.run("close", "o/pub#3", "--note", "a", "--comment", "b"); assert.equal(r.status, 2); assert.match(r.err, /same: give one/); }
+  refused(f.run("close", "o/pub#3", "--note", "Done with o/priv#4"), /names o\/priv#4, which is in a private repo/);
+  assert.match(ok(f.run("close", "o/pub#3", "--note", "Nothing left to build.")).out, /closed as completed; removed from the order/);
   assert.equal(f.issue("o/pub", 3).comments.at(-2).body, "Nothing left to build.\n\n" + CLAUDE_MARK, "the closing note is posted as Claude's");
   assert.match(f.issue("o/pub", 3).comments.at(-1).body, /^## Summary\nClosed as completed\./);
   assert.deepEqual([f.issue("o/pub", 3).state, f.issue("o/pub", 3).stateReason], ["CLOSED", "COMPLETED"]);

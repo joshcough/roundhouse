@@ -753,7 +753,12 @@ struct AIWindowContent: View {
                     // asking several times each, a long chat held the main thread until the watchdog killed the app.
                     let row = LogRow(tab: tab, deskMode: model.deskMode, terminalIds: Set(model.terminal.messages.map(\.id)))
                     if start > 0 {
-                        Button { logWindow.more() } label: {
+                        Button {
+                            // The reader stays where they were: the message that was on top stays on top, the new page above it.
+                            let keep = msgs.first?.id
+                            logWindow.more()
+                            if let keep { DispatchQueue.main.async { proxy.scrollTo(keep, anchor: .top) } }
+                        } label: {
                             Label("Show earlier messages (\(start))", systemImage: "arrow.up").scaledFont(size: 15, weight: .semibold)
                                 .frame(maxWidth: .infinity, minHeight: 44)
                         }

@@ -86,6 +86,10 @@ enum MacShell {
     }
 }
 
+/// The prefs handler's way back to its page, without holding it.
+@MainActor
+final class WeakMacPage { weak var page: MacShellPage? }
+
 /// The Mac window: the board, full size, with a small native gear for the bridge's Settings.
 struct MacShellView: View {
     let url: URL
@@ -184,8 +188,13 @@ final class MacShellPage: NSObject, WKNavigationDelegate, WKUIDelegate {
     override init() {
         let config = WKWebViewConfiguration()
         config.websiteDataStore = .default()   // the board's own prefs (lanes, tabs, draft) live in its localStorage
+        // to-do #1273: the device-wide ones are the app's (BoardDevicePrefs), the same on every bridge's page
+        let box = WeakMacPage()
+        config.userContentController.add(BoardPrefsHandler(accepts: { f in box.page?.accepts(f) ?? false }, changed: { box.page?.startScripts() }),
+                                         name: BoardDevicePrefs.handler)
         webView = WKWebView(frame: .zero, configuration: config)
         super.init()
+        box.page = self
         webView.navigationDelegate = self
         webView.uiDelegate = self
         webView.isOpaque = false
@@ -202,16 +211,29 @@ final class MacShellPage: NSObject, WKNavigationDelegate, WKUIDelegate {
         self.url = url; self.token = token
         guard !same else { return }   // the same board: a failed load is already retried every 5 s
         Self.current = self
-        let ucc = webView.configuration.userContentController
-        ucc.removeAllUserScripts()
-        ucc.addUserScript(WKUserScript(source: MacShell.startScript(token: token), injectionTime: .atDocumentStart, forMainFrameOnly: true))
         load()
         startPump()
         tickNow()   // a new address or token: the token line and push registration looked at again at once
     }
 
+    /// The scripts each load runs at document start: the token, and the device's board preferences (to-do #1273), which
+    /// change between loads. This page's origin is its bridge's, so no profile.
+    func startScripts() {
+        let ucc = webView.configuration.userContentController
+        ucc.removeAllUserScripts()
+        ucc.addUserScript(WKUserScript(source: MacShell.startScript(token: token), injectionTime: .atDocumentStart, forMainFrameOnly: true))
+        ucc.addUserScript(WKUserScript(source: BoardDevicePrefs.script(profile: nil), injectionTime: .atDocumentStart, forMainFrameOnly: true))
+    }
+
+    /// An `nrPrefs` message is taken only from the main frame of the board this page loaded.
+    func accepts(_ f: WKFrameInfo) -> Bool {
+        guard f.isMainFrame, let url, let o = URL(string: "\(f.securityOrigin.protocol)://\(f.securityOrigin.host)" + (f.securityOrigin.port == 0 ? "" : ":\(f.securityOrigin.port)")) else { return false }
+        return MacShell.sameOrigin(o, url)
+    }
+
     func load() {
         guard let url else { return }
+        startScripts()
         retry?.cancel(); retry = nil
         loaded = false
         ShellRouter.shared.run = nil

@@ -72,9 +72,73 @@ final class DictationSettingsUITests: XCTestCase {
         waitFor("then your Mac is picked, and This device only is not") { mac.value as? String == "1" && only.value as? String == "0" }
         sleep(1)   // the app's rows come back
         shot("dictation-settings-2-then-mac")
+        // to-do #1273: the pick was saved by the app, not only drawn (the app once dropped the board's pick): another tab and back
+        let connection = any(app, "Connection")
+        XCTAssertTrue(connection.waitForExistence(timeout: 5), "the Connection tab")
+        connection.tap()
+        any(app, "General").tap()
+        XCTAssertTrue(mac.waitForExistence(timeout: 10))
+        waitFor("then your Mac is still picked after leaving the tab") { mac.value as? String == "1" && only.value as? String == "0" }
 
         only.tap()
         waitFor("This device only is picked again") { only.value as? String == "1" && mac.value as? String == "0" }
+    }
+
+    /// To-do #1273: the dictation choice and the text size are the device's, set once for every bridge; a bridge keeps only
+    /// whether it has the Dictation add-on. Two bridges: the first with the add-on, the second without. The pick tapped on
+    /// the first holds; the second hides the Mac's option and shows the same text size; back on the first, the same pick.
+    func testTheChoiceAndTextSizeHoldAcrossBridgesAndNoAddOnHidesTheMac() throws {
+        let other = StubBridge(); try other.start(); defer { other.stop() }
+        other.setAppBoard()
+        stub.setTranscribe(installed: true); other.setTranscribe(installed: false)
+        let device = UIDevice.current.userInterfaceIdiom == .pad ? "iPad" : "iPhone"
+        let seed = Seed(defaults: [TextSize.key: TextSize.huge.rawValue], bridge: stub.url, fakeDictation: ["partials": ["hello"], "every": 0.4, "seconds": 3])
+        let app = UITestSupport.launch(seed, orientation: device == "iPad" ? .landscapeLeft : .portrait)
+        XCTAssertTrue(app.id("shell.board").waitForExistence(timeout: 15), "the board shell")
+        let begins = { (l: String) in app.webViews.descendants(matching: .any).matching(NSPredicate(format: "label BEGINSWITH %@", l)).firstMatch }
+        let button = { (l: String) in app.webViews.buttons.matching(NSPredicate(format: "label == %@", l)).firstMatch }
+        func tab(_ name: String) { let t = button(name); XCTAssertTrue(t.waitForExistence(timeout: 10), name); t.tap() }
+        let gear = begins("Settings")
+        XCTAssertTrue(gear.waitForExistence(timeout: 15)); gear.tap()
+        tab("General")
+        let only = begins("This \(device) only"), mac = begins("This \(device), then your Mac")
+        XCTAssertTrue(mac.waitForExistence(timeout: 10), "the first bridge has the add-on: the Mac's option")
+        reveal(app, mac)
+        mac.tap()
+        waitFor("then your Mac is picked") { mac.value as? String == "1" && only.value as? String == "0" }
+        sleep(1)
+
+        tab("Connection")   // a second bridge, without the add-on
+        let add = button("Add profile")
+        XCTAssertTrue(add.waitForExistence(timeout: 10)); reveal(app, add); add.tap()
+        let field = { (p: String) in app.webViews.descendants(matching: .any).matching(NSPredicate(format: "placeholderValue == %@", p)).firstMatch }
+        let name = field("Like Home or Work"), url = field("http://192.168.1.20:8788")
+        XCTAssertTrue(name.waitForExistence(timeout: 5))
+        name.tap(); name.typeText("Second")
+        url.tap(); url.typeText(other.url)
+        let relay = app.webViews.staticTexts.matching(NSPredicate(format: "label == %@", "Pair through the relay")).firstMatch
+        reveal(app, relay); relay.tap()
+        XCTAssertTrue(button("Add").waitForExistence(timeout: 5)); button("Add").tap()
+        let chipB = button("Profile Second. Switch in Settings")
+        XCTAssertTrue(chipB.waitForExistence(timeout: 20), "live on Second"); chipB.tap()
+        tab("General")
+        XCTAssertTrue(webText(app, "writes the words, and nothing leaves it.").waitForExistence(timeout: 10), "no add-on: one line")
+        sleep(2)
+        XCTAssertFalse(mac.exists, "no add-on: no Mac option")
+        XCTAssertTrue(webText(app, "Now: Huge.").exists, "the text size holds on the second bridge")
+        shot("dictation-scope-1-second-no-mac")
+
+        tab("Connection")
+        let back = button("Use My Mac")
+        XCTAssertTrue(back.waitForExistence(timeout: 10)); reveal(app, back); back.tap()
+        let chipA = button("Profile My Mac. Switch in Settings")
+        XCTAssertTrue(chipA.waitForExistence(timeout: 20), "live on My Mac"); chipA.tap()
+        tab("General")
+        XCTAssertTrue(mac.waitForExistence(timeout: 10), "back on the first: the Mac's option")
+        waitFor("the same pick") { mac.value as? String == "1" && only.value as? String == "0" }
+        XCTAssertTrue(webText(app, "Now: Huge.").exists)
+        reveal(app, mac)
+        shot("dictation-scope-2-first-same-pick")
     }
 
     /// Story #240: nothing ever chosen, "This <device> only" is what he gets; the Mac's option shows only once the bridge

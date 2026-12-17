@@ -12,12 +12,12 @@ import path from "node:path";
 import {fileURLToPath} from "node:url";
 import {todosLoad} from "../bridge/todos.mjs";
 import {decisionEntry, decisionRepo, entryProblem, BACKFILL_FILE, HOME_LABEL} from "../bridge/decisions.mjs";
-import {privateWordsLoad} from "./public-words.mjs";
+import {privateWordsLoad, ownerNamesLoad} from "./public-words.mjs";
 import {resolveBridge} from "./bridge-target.mjs";
 
 // The plan for todos box: [{id, repo, day, why}] (why "" = it will be written), Catch up rows not yet marked.
-export function backfillPlan(box, words = []) {
-  return (box.todos || []).filter(t => t && t.done && t.catchUp && !t.decision).map(t => { const e = decisionEntry(t); return {id: t.id, repo: decisionRepo(t) || HOME_LABEL, day: e.day, why: entryProblem(e, words)}; });
+export function backfillPlan(box, words = [], owners = []) {
+  return (box.todos || []).filter(t => t && t.done && t.catchUp && !t.decision).map(t => { const e = decisionEntry(t, undefined, owners), r = decisionRepo(t); return {id: t.id, repo: r || HOME_LABEL, day: e.day, why: entryProblem(e, words, r)}; });
 }
 
 export function main(argv, env = process.env) {
@@ -26,7 +26,7 @@ export function main(argv, env = process.env) {
   if (!dir) { console.error("no bridge state folder (give --state <dir>)"); return 2; }
   const box = todosLoad(path.join(dir, "todos.json"));
   if (box.decisionsBackfilled) { console.error(`the backfill already ran (${new Date(box.decisionsBackfilled).toISOString()}): nothing to do`); return 1; }
-  const plan = backfillPlan(box, privateWordsLoad(dir)), by = {};
+  const plan = backfillPlan(box, privateWordsLoad(dir), ownerNamesLoad(dir)), by = {};
   for (const p of plan) { const k = p.repo; by[k] = by[k] || {write: 0, held: 0}; by[k][p.why ? "held" : "write"]++; }
   for (const [repo, c] of Object.entries(by)) console.log(`${repo}: ${c.write} to write, ${c.held} held back`);
   for (const p of plan.filter(x => x.why)) console.log(`  held back: to-do #${p.id} (${p.day}): ${p.why}`);

@@ -181,16 +181,22 @@ final class DictationPrivacyTests: XCTestCase {
         XCTAssertNil(none); XCTAssertEqual(DictationRefine.offered(d), false, "no answer: what was saved stays")
     }
 
-    /// Story #240: each bridge profile keeps its own choice and its own answer about the add-on.
-    func testTheValuesAProfileKeeps() {
-        let d = fresh([DictationRefine.useMacKey: true, DictationRefine.offeredKey: true, DictationPrivacy.localOnlyKey: true])
+    /// To-do #1273: a bridge profile keeps only its answer about the add-on; the choice is the device's and a switch
+    /// never touches it. A bridge without the add-on hides the Mac's option; one with it shows the same pick again.
+    func testAProfileKeepsOnlyTheAddOnAnswer() {
+        let d = fresh([DictationRefine.useMacKey: true, DictationRefine.offeredKey: true, DictationPrivacy.keepOnDeviceKey: false, DictationPrivacy.localOnlyKey: true])
         let a = DictationPrivacy.profileValues(d)
-        XCTAssertEqual(a, [DictationRefine.useMacKey: true, DictationRefine.offeredKey: true], "the old switch is not a profile's")
+        XCTAssertEqual(a, [DictationRefine.offeredKey: true], "the choice and the old switch are not a profile's")
         DictationPrivacy.adoptProfileValues(nil, d)
-        XCTAssertEqual(DictationPrivacy.profileValues(d), [:], "a new profile starts from the defaults")
+        XCTAssertEqual(DictationPrivacy.profileValues(d), [:], "a new bridge has not been asked yet")
+        XCTAssertEqual(d.object(forKey: DictationRefine.useMacKey) as? Bool, true, "the choice stays")
+        XCTAssertEqual(d.object(forKey: DictationPrivacy.keepOnDeviceKey) as? Bool, false, "the choice stays")
         XCTAssertEqual(picked(rows(d)), [], "not asked yet: one line")
+        DictationPrivacy.adoptProfileValues([DictationRefine.offeredKey: false], d)
+        XCTAssertEqual(rows(d).map(\.key), [DictationSetting.headKey], "no add-on: the Mac's option is hidden")
+        XCTAssertFalse(DictationRefine.macRuns(d, supportsOnDevice: true), "and nothing goes to the Mac")
         DictationPrivacy.adoptProfileValues(a, d)
-        XCTAssertEqual(picked(rows(d)), ["This iPad, then your Mac"], "back on the first bridge: its pick")
+        XCTAssertEqual(picked(rows(d)), ["This iPad, then your Mac"], "a bridge with the add-on: the same pick")
     }
 
     func testOnAMacOneOutcomeIsALineNotAChoiceAndNoRealDictationDrawsNothing() {

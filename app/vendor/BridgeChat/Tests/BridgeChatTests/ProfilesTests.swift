@@ -106,30 +106,63 @@ final class ProfilesTests: XCTestCase {
         XCTAssertEqual(relaunched.profiles.map(\.name), ["Work", "Home"])
     }
 
-    /// Story #240: each bridge keeps its own dictation choice and its own answer about the add-on. A new bridge starts
-    /// from the defaults (not asked yet: no Mac option); switching back brings the first one's pick.
-    func testEachBridgeKeepsItsOwnDictationChoice() throws {
+    /// To-do #1273: the dictation choice is the device's, set once for every bridge. Each bridge keeps only its answer
+    /// about the add-on: a new bridge has not been asked (no Mac option), one without the add-on hides it, and switching
+    /// back to one with it shows the same pick.
+    func testTheDictationChoiceIsTheDevicesAndOnlyTheAddOnIsABridges() throws {
         defaults.set(true, forKey: DictationRefine.offeredKey)
-        DictationSetting.set(DictationSetting.macKey, true, defaults)   // Work: "then your Mac"
+        DictationSetting.set(DictationSetting.macKey, true, defaults)   // on Work: "then your Mac"
         let p = BridgeProfiles(store: store, defaults: defaults, link: makeLink())
         let work = p.activeID
         func picked() -> [String] {
             DictationSetting.rows(defaults, speech: true, supportsOnDevice: true, device: "iPhone", onMac: false).filter { $0.kind == .choice && $0.on }.map(\.key)
         }
+        func keys() -> [String] {
+            DictationSetting.rows(defaults, speech: true, supportsOnDevice: true, device: "iPhone", onMac: false).map(\.key)
+        }
         XCTAssertEqual(picked(), [DictationSetting.macKey])
         let home = p.addDirect(name: "Home", url: "http://home.tail.ts.net:8788")
         XCTAssertNil(DictationRefine.offered(defaults), "Home not asked yet")
-        XCTAssertEqual(picked(), [], "one outcome on Home: a line, no Mac option")
+        XCTAssertEqual(keys(), [DictationSetting.headKey], "not asked: a line, no Mac option")
+        defaults.set(false, forKey: DictationRefine.offeredKey)   // Home's bridge answers: no add-on
+        XCTAssertEqual(keys(), [DictationSetting.headKey], "no add-on: the Mac's option stays hidden")
         XCTAssertFalse(DictationRefine.macRuns(defaults, supportsOnDevice: true))
-        defaults.set(true, forKey: DictationRefine.offeredKey)   // Home's bridge answers: it has the add-on
-        XCTAssertEqual(picked(), [DictationSetting.deviceKey], "Home's default: this iPhone only")
+        XCTAssertEqual(DictationRefine.useMac(defaults, supportsOnDevice: true), true, "the device's choice is unchanged")
         XCTAssertTrue(p.switchTo(work))
-        XCTAssertEqual(picked(), [DictationSetting.macKey], "Work's pick is back")
+        XCTAssertEqual(picked(), [DictationSetting.macKey], "Work has the add-on: the same pick")
+        DictationSetting.set(DictationSetting.deviceKey, true, defaults)   // he changes it on Work
+        p.capture()
         XCTAssertTrue(p.switchTo(home.id))
-        XCTAssertEqual(picked(), [DictationSetting.deviceKey], "and Home's")
-        XCTAssertEqual(p.profiles.first { $0.id == work }?.dictation?[DictationRefine.useMacKey], true)
+        XCTAssertTrue(DictationPrivacy.keepOnDevice(defaults, supportsOnDevice: true), "the change holds on Home too")
+        XCTAssertEqual(DictationRefine.offered(defaults), false, "and Home's answer is still Home's")
+        XCTAssertEqual(p.profiles.first { $0.id == work }?.dictation, [DictationRefine.offeredKey: true], "a profile keeps only the add-on answer")
         let relaunched = BridgeProfiles(store: store, defaults: defaults, link: makeLink())
-        XCTAssertEqual(relaunched.profiles.first { $0.id == work }?.dictation, p.profiles.first { $0.id == work }?.dictation, "kept across a relaunch")
+        XCTAssertEqual(relaunched.profiles.first { $0.id == work }?.dictation, [DictationRefine.offeredKey: true], "kept across a relaunch")
+    }
+
+    /// To-do #1273, the move: profiles saved before it each held a choice. The live profile's becomes the device's (a
+    /// key missing from the live values is taken from its copy), every copy drops the choice and keeps its add-on
+    /// answer, it is saved, and a second launch changes nothing.
+    func testTheOldPerBridgeChoiceMovesOutOnceTakingTheLiveProfiles() throws {
+        let live = UUID(), other = UUID()
+        store.saved = BridgeProfileList(profiles: [
+            BridgeProfile(id: live, name: "Work", dictation: [DictationPrivacy.keepOnDeviceKey: false, DictationRefine.useMacKey: true, DictationRefine.offeredKey: true]),
+            BridgeProfile(id: other, name: "Home", dictation: [DictationPrivacy.keepOnDeviceKey: true, DictationRefine.useMacKey: false, DictationRefine.offeredKey: false]),
+        ], active: live)
+        defaults.set(false, forKey: DictationPrivacy.keepOnDeviceKey)   // the live keys: Work's, put there by the last switch
+        defaults.set(true, forKey: DictationRefine.offeredKey)          // (useMac missing: taken from Work's copy)
+        let p = BridgeProfiles(store: store, defaults: defaults, link: makeLink())
+        XCTAssertEqual(defaults.object(forKey: DictationPrivacy.keepOnDeviceKey) as? Bool, false)
+        XCTAssertEqual(defaults.object(forKey: DictationRefine.useMacKey) as? Bool, true, "the live profile's value")
+        XCTAssertEqual(p.profiles.map(\.dictation), [[DictationRefine.offeredKey: true], [DictationRefine.offeredKey: false]])
+        XCTAssertEqual(store.saved?.profiles.map(\.dictation), p.profiles.map(\.dictation), "saved")
+        XCTAssertTrue(p.switchTo(other))
+        XCTAssertEqual(defaults.object(forKey: DictationRefine.useMacKey) as? Bool, true, "Home's old choice is gone, not brought back")
+        XCTAssertEqual(defaults.object(forKey: DictationPrivacy.keepOnDeviceKey) as? Bool, false)
+        defaults.set(true, forKey: DictationPrivacy.keepOnDeviceKey)
+        let again = BridgeProfiles(store: store, defaults: defaults, link: makeLink())
+        XCTAssertEqual(defaults.object(forKey: DictationPrivacy.keepOnDeviceKey) as? Bool, true, "once: a later launch moves nothing")
+        XCTAssertEqual(again.profiles.map(\.dictation), [[DictationRefine.offeredKey: true], [DictationRefine.offeredKey: false]])
     }
 
     /// A switch drops the old bridge's prompts and pairing under way; nothing of one bridge shows on the other.

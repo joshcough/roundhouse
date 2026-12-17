@@ -3489,6 +3489,15 @@
      "on": true
     },
     {
+     "id": "decisions",
+     "label": "Decisions files",
+     "everySec": 3600,
+     "nextAt": 1800000000000,
+     "state": "new",
+     "by": "bridge",
+     "on": true
+    },
+    {
      "id": "live-merge",
      "label": "Live merger",
      "at": 1799999880000,
@@ -3556,6 +3565,11 @@
    },
    {
     "id": "merge",
+    "tone": "new",
+    "error": null
+   },
+   {
+    "id": "decisions",
     "tone": "new",
     "error": null
    },

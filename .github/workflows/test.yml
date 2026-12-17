@@ -1,6 +1,6 @@
 name: tests
 # The Linux jobs on every push to main, on every pull request, and by hand. The macOS jobs (install, swift, swift-vendor,
-# ios-app) run only when the change touches what they read (job `changes` decides); otherwise they are skipped, which
+# ios-app, ios-ui) run only when the change touches what they read (job `changes` decides); otherwise they are skipped, which
 # GitHub counts as passing, so they can be required checks (to-do #317: PRs #11-#18 merged untested).
 # macOS runners are scarce: a job GitHub cannot place is cancelled after ~15 minutes with no steps ("The job was not acquired
 # by Runner of type hosted even after multiple attempts"), and that paints the whole run red though no test failed
@@ -184,7 +184,7 @@ jobs:
   ios-app:
     # The iOS app built for the simulator and its unit tests (App/Tests) run there with tools/unittest.sh, the same script as on
     # a Mac (it picks an iPhone simulator, builds for testing, and fails on a build error, a failed test, or no test run).
-    # They used to crash the test host (to-do #316: a second BridgeChat copy in the test bundle). UI tests are built, not run.
+    # They used to crash the test host (to-do #316: a second BridgeChat copy in the test bundle). The UI tests run in their own job (ios-ui).
     # Also the vendor check (bridgechat-sync.sh --check: hashes, board stamp, and the usage strings App/Sources needs).
     # Speed (to-do #363): no index store (CI never opens the project) and Xcode's compilation caching, which keys each compile
     # by its inputs' content, so its cache is reused across checkouts (a restored DerivedData is not: every file is new to the
@@ -224,3 +224,38 @@ jobs:
             tail -40 build/ci/test.log 2>/dev/null || tail -30 build/ci/build.log; exit 1
           fi
           sed -n '/Build Timing Summary/,$p' build/ci/build.log | head -40
+  ios-ui:
+    # A few fast BoardShellUITests run on the simulator (to-do #1031: two sat broken on main for days because CI only built them).
+    # They run against BridgeChat's in-process StubBridge, never a real bridge. Same trigger as ios-app; the live merger reruns it
+    # if it never got a runner. Five tests, picked for speed: the header, the board's rows and send, a card's push, the cards
+    # capsule, and a your-turn push tap. To run another, add it to the list below.
+    needs: changes
+    if: needs.changes.outputs.app == 'true'
+    runs-on: macos-26
+    timeout-minutes: 25
+    defaults: { run: { working-directory: app/App } }
+    steps:
+      - uses: actions/checkout@v4
+      - run: ../tools/bridgechat-sync.sh --ensure && ../tools/bridgechat-sync.sh --check
+      - id: xcode
+        run: echo "version=$(xcodebuild -version | tr -s ' \n' '-')" >> "$GITHUB_OUTPUT"
+      - uses: actions/cache@v4
+        with:
+          path: |
+            app/App/build/ci-ui/CompilationCache.noindex
+            app/App/build/ci-ui/ModuleCache.noindex
+          key: cas-ui-${{ runner.os }}-${{ steps.xcode.outputs.version }}-${{ hashFiles('app/App/project.yml', 'app/App/Sources/**', 'app/App/Tests/**', 'app/App/UITests/**', 'app/vendor/BridgeChat/**/*.swift', 'app/vendor/RoundhouseUI/**/*.swift') }}
+          restore-keys: cas-ui-${{ runner.os }}-${{ steps.xcode.outputs.version }}-
+      - run: command -v xcodegen || brew install xcodegen
+      - env:
+          BUILD_ARGS: COMPILER_INDEX_STORE_ENABLE=NO COMPILATION_CACHE_ENABLE_CACHING=YES ARCHS=arm64
+          DERIVED: build/ci-ui
+        run: |
+          if ! ../tools/uitest.sh \
+            BoardShellUITests/testThePhoneHeaderIsOneRowWithTheConnectionLabel \
+            BoardShellUITests/testTheBoardShowsTheBridgesRowsAndSendsThroughTheRelay \
+            BoardShellUITests/testAYourTurnTapLandsOnTheTodo \
+            BoardShellUITests/testACardsPushOpensTheSheet \
+            BoardShellUITests/testTheCapsuleOpensTheCardsInANativeSheet; then
+            tail -60 build/ci-ui/test.log 2>/dev/null || tail -30 build/ci-ui/build.log; exit 1
+          fi

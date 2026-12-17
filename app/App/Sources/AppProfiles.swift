@@ -30,6 +30,23 @@ enum AppProfiles {
         return true
     }
 
+    /// To-do #1318: the live profile's address on this network, from its own bridge (GET /v1/status?lan=1 through the
+    /// relay, end-to-end encrypted): the pairing code carries none, and a build with no built-in address (an App Store
+    /// build, or tools/build-ipad.sh on a Mac without Tailscale) knew none, so a phone on the Mac's Wi-Fi went through the
+    /// relay. Asked at launch, on a new pairing and when the app comes back (at most every 5 minutes unless `force`);
+    /// only for a paired profile whose address is empty or the one learned before (BridgeProfiles.learnAddress).
+    private static var lastAsked: Date?
+    static func learnAddress(force: Bool = false) async {
+        guard !ChatAppHost.hostedTests, !MacRun.onMac, RelayBoard.link.paired != nil, !DemoMode.isLive() else { return }
+        let p = shared.active
+        guard p.url.isEmpty || p.url == p.lan else { return }
+        if !force, let t = lastAsked, Date().timeIntervalSince(t) < 300 { return }
+        lastAsked = Date()
+        guard let a = try? await RelayBoard.link.rpc(method: "GET", path: "/v1/status?app=chat&lan=1", app: "chat", body: nil), a.status == 200,
+              let lan = BridgeProfiles.lanAddress(status: a.body), shared.active.id == p.id else { return }
+        if shared.learnAddress(lan.url, token: lan.token) { BoardShell.log.notice("the bridge's address on this network: learned") }
+    }
+
     /// Tells a profile's bridge about this device's notifications (to-do #329): its switch, its new name, or (`forget`)
     /// that the profile is gone. The live profile's own registration does it at once; another profile's goes on that
     /// profile's own road (its address, or its relay pairing). false when that bridge could not be told (it hears it the

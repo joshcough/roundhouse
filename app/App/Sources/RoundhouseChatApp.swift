@@ -130,7 +130,9 @@ struct ChatScreen: View {
                 FirstRunView { Task { await decide() } }
             }
         }
-        .onChange(of: scenePhase) { if scenePhase == .active { Task { await decide() } } }
+        .onChange(of: scenePhase) { if scenePhase == .active { Task { await decide(); await AppProfiles.learnAddress() } } }
+        // to-do #1318: a new pairing (and launch) asks the bridge where it is on this network
+        .onReceive(RelayBoard.link.$paired.map { $0?.code }.removeDuplicates()) { _ in Task { await AppProfiles.learnAddress(force: true) } }
         // Every status read keeps this address's answer for the next decision.
         .onChange(of: ai.monitor.caps) { Shell.rememberIfCurrent(ai.monitor.caps, for: ChatAppHost.config().baseURL) }
     }

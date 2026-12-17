@@ -100,6 +100,9 @@ public final class BridgeRoad: @unchecked Sendable {
     /// The road for a call to `config` now, noted as the road in use.
     public func choose(_ mode: RoadMode, paired: Bool, config: BridgeConfig) async -> Road {
         guard mode == .auto, paired else { let r = guess(mode, paired: paired); use(r); return r }
+        // to-do #1318: no address at all (none typed, none learned, none built in): the relay, with no probe. The choice
+        // stays Automatic, so the address is taken the moment there is one.
+        if config.baseURL.host == BridgeConfig.noBridgeHost { use(.relay); return .relay }
         let key = config.baseURL.absoluteString, t = now()
         let (known, fresh): (Bool?, Bool) = lock.withLock {
             last = config

@@ -40,7 +40,7 @@ Injected at session start by `tools/bridge-hook.mjs`. Every app on the bridge ta
 - One brain writes code: this session and its subagents. Bridge-started sessions are read-only.
 - Plan, Fable reviews it, Sonnet builds in a paired worktree, Fable reviews the code. One-button changes: fast path, targeted tests.
 - Short turns: builds, tests, installs, CI waits run in the background or a subagent (a hook refuses slow ones in your foreground) so the watcher can wake you.
-- No model waits on CI: workers push, open the PR, `--merge-queue <PR URL> --worktree <path>`, stop; red becomes a for-claude to-do. Workers wait in <4 min steps (`tools/warm-wait.mjs`, `--wait-agent`).
+- No model waits on CI: workers push, open the PR, `--merge-queue <PR URL> --worktree <path>`, stop; red becomes a for-claude to-do. Workers wait with timeout 270000 (`tools/warm-wait.mjs`, `--wait-agent`).
 - Targeted tests only: `tools/test.sh one <Target/Class>`; full/quick runs are nightly (refused 07:00-23:00); never a bare `xcodebuild test`.
 - Never AskUserQuestion (refused): pick a default, build it, list the picks; he vetoes later.
 - `--release` installs need `--user-asked <n>` (his row). Installs go to the dev app; never rebuild one he is mid-task in.

@@ -162,7 +162,7 @@ jobs:
       - run: swift --version
       - run: swift test
         working-directory: swift
-swift-vendor:
+  swift-vendor:
     # The app's vendored copy (app/vendor/BridgeChat, Board, tests) must hash to its VERSION (bridgechat-sync.sh --check). When
     # the copy equals swift/ (same files, same fixtures) its tests are the swift job's, so they run here only when it differs.
     # Its own job, so the two `swift test` runs no longer queue one after the other (they took 7-9 minutes together).

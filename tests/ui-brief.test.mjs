@@ -119,6 +119,9 @@ test("headless line (to-do #1149): every UI brief, the reviewer's own too, must 
   const msg = uiBriefRefusal(rule, m);
   assert.match(msg, /has no "headless Chromium only, never the Chrome extension" line\./);
   assert.ok(msg.includes("\nBrowser: " + HEADLESS + "."), msg);
+  assert.ok(msg.includes("Browser: headless Chromium only, never the Chrome extension. The reviewer drives headless Chromium on this Mac (Playwright or similar) and is never given the mcp__claude-in-chrome__* tools: they control the owner's own Chrome, signed in as him."), msg);
+  assert.ok(!msg.includes("another machine"), msg);
+  assert.equal(uiBriefMissing(rule, noLine + "Browser: " + HEADLESS + ". The reviewer drives headless Chromium on this Mac (Playwright or similar) and is never given the mcp__claude-in-chrome__* tools: they control the owner's real browser on another machine.\n"), null, "the old line is still accepted: the check looks only at the short phrase");
   assert.equal(uiBriefMissing(rule, noLine + "Browser: " + HEADLESS + ".\n"), null, "adding the line the refusal names gets it through");
   const rev = "UI review: walk the board/ page as a new user. Style guide: read /Users/x/design/style-guide.md.\n";
   assert.equal(uiBriefMissing(rule, rev).headless, true, "a reviewer brief without it is refused");

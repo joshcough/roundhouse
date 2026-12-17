@@ -13,7 +13,7 @@
 //                                               // (default "confirmation pass"; to-do #1082)
 //     "headless": "headless Chromium only, never the Chrome extension",  // text every UI brief, the reviewer's own too, must hold:
 //                                               // the reviewer drives headless Chromium on this Mac, never the Chrome extension, which
-//                                               // controls the owner's real browser on another machine (default as shown; to-do #1149)
+//                                               // controls the owner's own Chrome, signed in as him (default as shown; to-do #1149)
 //     "skip": "No UI change:",                  // a brief holding this line start is let through (default "No UI change:")
 //     "exemptTypes": ["Explore", "Plan"]        // agent types never checked: they cannot edit (default these two)
 //   }
@@ -54,6 +54,6 @@ export function uiBriefRefusal(rule, miss, tick = "") {
   if (miss.styleGuide) add.push(`Style guide: read ${rule.styleGuide} first (give its absolute path) and follow it; a deviation needs a reason in your report.`);
   if (miss.reviewer) add.push(`${rule.reviewer} before you report, spawn a separate reviewer (foreground, fresh context, strongest model). It gets only the running page and screenshots, never the code or the plan. It walks the screen as a first-time user and lists every confusing point. Fix them; it looks again and signs off. Put its verdict in your report. The reviewer's own brief starts "${rule.reviewer}", names the style guide${tick ? " and, when it has numbered steps, carries this line: " + tick : ""}.`);
   if (miss.rewalk) add.push(`Confirmation pass: at most 2 review rounds, then one short ${rule.rewalk} in which the same reviewer re-walks ONLY the fixes of the last round. The worker signs off (--merge-signoff <PR URL> --rewalked "<what the reviewer re-walked>") only after that pass; a fix nobody looked at again is not signed off.`);
-  if (miss.headless) add.push(`Browser: ${rule.headless}. The reviewer drives headless Chromium on this Mac (Playwright or similar) and is never given the mcp__claude-in-chrome__* tools: they control the owner's real browser on another machine.`);
+  if (miss.headless) add.push(`Browser: ${rule.headless}. The reviewer drives headless Chromium on this Mac (Playwright or similar) and is never given the mcp__claude-in-chrome__* tools: they control the owner's own Chrome, signed in as him.`);
   return `Refused: this brief looks like UI work (it mentions ${JSON.stringify(miss.hit)}) but has no ${[miss.styleGuide && "style-guide line", miss.reviewer && "reviewer line", miss.rewalk && `"${rule.rewalk}" line`, miss.headless && `"${rule.headless}" line`].filter(Boolean).join(" and no ")}. UI work that nobody used as a first-time user has shipped confusing. Add to the brief and spawn it again:\n${add.join("\n")}\nA brief that IS the review carries them too (start it "${rule.reviewer}"). If nothing a person sees changes, add instead: "${rule.skip} <why>".`;
 }

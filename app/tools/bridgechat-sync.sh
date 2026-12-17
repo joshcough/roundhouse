@@ -5,6 +5,8 @@
 #   tools/bridgechat-sync.sh --ref <sha|branch>   fetch, export both, write VERSION in both
 #   tools/bridgechat-sync.sh --ref <sha|branch> --no-test   same, skipping the swift tests (emergencies only)
 #   tools/bridgechat-sync.sh --ensure             re-vendor from HEAD (no fetch, no tests) only when the copy differs from this checkout's sources (unittest.sh, build-ipad.sh, CI's ios-app)
+#   tools/bridgechat-sync.sh --release           put app/vendor back as HEAD has it, but only if an --ensure in this checkout re-vendored it (the
+#                                                 scripts that --ensure run it on exit, so a test or build leaves no built file changed, to-do #1238)
 #   tools/bridgechat-sync.sh --fresh              exit 0 when the copy equals this checkout's sources, 1 when not
 #   tools/bridgechat-sync.sh --check              verify the vendored files hash to the VERSION line (content, so it survives a squash merge), and board.js carries Board/SOURCE
 # Also vendors tests/fixtures and tests/contract to vendor/tests/ (the swift tests read them there: the fixtures and the
@@ -20,6 +22,7 @@ BRIDGE="${CLAUDE_BRIDGE:-..}"   # this repo (app/ sits inside it)
 DEST=vendor/BridgeChat
 BOARD=vendor/Board
 FIX=vendor/tests/fixtures   # the vendored swift tests read ../../../tests/fixtures relative to vendor/BridgeChat/Tests/BridgeChatTests
+ENSURED="$(git -C "$BRIDGE" rev-parse --absolute-git-dir 2>/dev/null || echo /nonexistent)/bridgechat-ensured"   # marker: --ensure re-vendored
 CONTRACT=vendor/tests/contract   # and ../../../tests/contract/served.json (ServedContractTests)
 
 export_ref() { # sha dir path-in-repo
@@ -92,7 +95,18 @@ case "${1:-}" in
       echo "ok: the vendored copy equals this checkout's sources"
     else
       vendor_from "$(git -C "$BRIDGE" rev-parse --verify "HEAD^{commit}")"
+      { mkdir -p "$(dirname "$ENSURED")" && : > "$ENSURED"; } 2>/dev/null || true   # --release undoes this, and only this
       echo "note: app/vendor re-vendored from HEAD for this build; do not commit it on a branch (main's CI does)"
+    fi
+    ;;
+  --release)
+    # Undo what --ensure wrote: the vendored files (and the VERSION lines it rewrites) back to HEAD's, new files removed.
+    # Nothing to do when --ensure found the copy current (no marker), so a hand-made `--ref` sync is never thrown away.
+    if [ -f "$ENSURED" ]; then
+      git -C "$BRIDGE" checkout -q HEAD -- "$PWD/vendor"
+      git -C "$BRIDGE" clean -fdq -- "$PWD/vendor"
+      rm -f "$ENSURED"
+      echo "app/vendor put back as HEAD has it (--ensure had re-vendored it for this run)"
     fi
     ;;
   --fresh)

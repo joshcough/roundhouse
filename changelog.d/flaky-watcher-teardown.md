@@ -1,0 +1,1 @@
+- Test only: the period-row bridge test now stops its bridge (and waits for it) before its temp folders are removed, so cleanup no longer fails with ENOTEMPTY on jobs/state.

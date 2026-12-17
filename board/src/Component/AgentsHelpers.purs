@@ -4,6 +4,8 @@ module Component.AgentsHelpers
   ( groups
   , chevText
   , icon
+  , iconLabel
+  , iconShape
   , merge
   , order
   , nowRows
@@ -417,6 +419,53 @@ jobStatus now a
 spans :: Number -> Agent -> String -> String
 spans now a = replaceAll (Pattern "{state}") (Replacement (span (now - fromMaybe a.startedAt a.stateAt)))
   >>> replaceAll (Pattern "{last}") (Replacement (span (now - fromMaybe a.startedAt a.lastAt)))
+
+-- | The same kind in words, for the stroke icon's name (a glyph alone says nothing to a screen reader).
+iconLabel :: String -> String
+iconLabel = case _ of
+  "stalled" -> "Stalled"
+  "orphaned" -> "Orphaned"
+  "card" -> "Needs you"
+  "prompt" -> "Waiting at a prompt"
+  "refused" -> "Refused"
+  "stopped-early" -> "Stopped early"
+  "failed" -> "Failed"
+  "quiet" -> "Quiet"
+  "long" -> "Running long"
+  "working" -> "Working"
+  "waiting" -> "Waiting"
+  "queued" -> "Queued"
+  "paused" -> "Paused"
+  "done" -> "Done"
+  "to-install" -> "To install"
+  "installed" -> "Installed"
+  "stopped" -> "Stopped"
+  _ -> "Unknown"
+
+-- | The kind's inline stroke icon (16 x 16 box): its path, and whether it is filled. Style guide: no glyphs on the web.
+iconShape :: String -> { d :: String, filled :: Boolean }
+iconShape = case _ of
+  "stalled" -> open "M8 2a6 6 0 1 0 0 12A6 6 0 0 0 8 2zM8 5v3.2l2 1.3"
+  "orphaned" -> open warn
+  "card" -> open "M2.5 3h11v7.5H7L4 13.5v-3H2.5z"
+  "prompt" -> open "M1.5 4.5h13v7h-13zM4 7h.1M6.5 7h.1M9 7h.1M11.5 7h.1M5 9.5h6"
+  "refused" -> open "M8 2a6 6 0 1 0 0 12A6 6 0 0 0 8 2zM3.8 12.2l8.4-8.4"
+  "stopped-early" -> open warn
+  "failed" -> open "M4 4l8 8M12 4l-8 8"
+  "quiet" -> open warn
+  "long" -> open warn
+  "working" -> { d: "M8 4.5a3.5 3.5 0 1 0 0 7 3.5 3.5 0 0 0 0-7z", filled: true }
+  "waiting" -> open "M4 2h8M4 14h8M5 2v2.5L8 8l-3 3.5V14M11 2v2.5L8 8l3 3.5V14"
+  "queued" -> open "M3.5 8h.1M8 8h.1M12.5 8h.1"
+  "paused" -> open "M5.5 3.5v9M10.5 3.5v9"
+  "done" -> open "M3 8.5l3.5 3.5L13 4.5"
+  "to-install" -> open "M8 2.5v8M4.5 7l3.5 3.5L11.5 7M3 13.5h10"
+  "installed" -> open "M8 2a6 6 0 1 0 0 12A6 6 0 0 0 8 2zM5.2 8.2l2 2 3.6-4"
+  "stopped" -> { d: "M4 4h8v8H4z", filled: true }
+  _ -> open "M8 2a6 6 0 1 0 0 12A6 6 0 0 0 8 2zM6.3 6.2a1.8 1.8 0 1 1 2.6 1.6c-.6.4-.9.7-.9 1.4M8 11.6v.1"
+  where
+  open d = { d, filled: false }
+  warn = "M8 2L14.5 13.5h-13zM8 6.5v3M8 11.6v.1"
 
 -- | A failed job's last output line (the one time it matters on the closed row), else nothing.
 jobFailLine :: Agent -> Maybe String

@@ -387,7 +387,7 @@ test("bridge: a row watcher's row with a period is filed once per period, even w
   const child = spawn(process.execPath, [new URL("./helpers/run-bridge-profile.mjs", import.meta.url).pathname, "--port", String(port), "--jobs-dir", path.join(dir, "jobs"), "--no-claude"],
     {env: {...process.env, BRIDGE_UPSTREAMS: "none=http://127.0.0.1:9", NR_TEST_PROFILE: "{}", BRIDGE_WATCHERS_TOOLS: tools, BRIDGE_WATCHERS_TICK_MS: "200", BRIDGE_WATCHERS_GH: path.join(tools, "no-such-gh")}, stdio: ["ignore", "pipe", "pipe"]});
   let out = ""; child.stdout.on("data", d => { out += d; }); child.stderr.on("data", d => { out += d; });
-  t.after(() => child.kill("SIGKILL"));
+  stopFirst(t, child); // killed and waited for before tmp() removes jobs/ (a bare kill left it writing jobs/state: ENOTEMPTY, #1193)
   await bridgeUp(child, () => out);
   const st = path.join(dir, "jobs", "state"), sf = path.join(st, "watchers-state.json");
   const page = await raw(port, "GET", "/board/");

@@ -212,7 +212,7 @@ render p =
                     )
                     t.options
                     <>
-                      [ HH.button [ cls [ "q-submit" ], HP.type_ HP.ButtonButton, HP.disabled (sel == Nothing || busy), HE.onClick \_ -> SendPick, HP.title (maybe "Select an answer first" (\o -> "Send \"" <> o <> "\" as your answer") sel), testId ("ai.todos.submit." <> show t.id) ] [ HH.text (if busy then "Sending…" else "Submit") ]
+                      [ HH.button [ cls [ "q-submit" ], HP.type_ HP.ButtonButton, HP.disabled (sel == Nothing || busy), HE.onClick \_ -> SendPick, HP.title (maybe "Select an answer first" (\o -> "Send \"" <> o <> "\" as your answer") sel), testId ("ai.todos.submit." <> show t.id) ] [ HH.text (if busy then "Sending…" else "Send answer") ]
                       , if isCardQuestion t then HH.button [ cls [ "linkish", "q-answer" ], HP.type_ HP.ButtonButton, HE.onClick \_ -> ShowCards, HP.title "Its card is in Chat: answer it there", testId ("ai.todos.answer." <> show t.id) ] [ HH.text "Other…" ]
                         else HH.button [ cls [ "linkish", "q-answer" ], HP.type_ HP.ButtonButton, HE.onClick \_ -> AskTodo t.id, HP.title "Type your own answer: the reply box", testId ("ai.todos.other." <> show t.id) ] [ HH.text "Other…" ]
                       ]

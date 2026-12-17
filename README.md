@@ -108,7 +108,7 @@ landed in its first hour.
 | Warm-wait check-ins (a call every few minutes instead of one long wait) | about $0 | $17 (3.4%), 397 calls, about 4¢ each | New; the report now counts them as overhead (#1350). The first count, $48, also held the calls that start the command, which are the job's own work |
 | Cache rebuilds after a slow command or wait | $31 | $25 | |
 | The coordinator session, all of it | $63 (941 calls, 6.7¢ each) | $67 (1,019 calls, 6.6¢ each) | Not cut: each call re-reads about 220k tokens of context |
-| Bridge-only calls in workers and reviewers (step ticks, waiting on a helper, merge queue) | $10 (177 calls) | $28 (607 calls) | Up: more agents, and waiting on a helper is a bridge command |
+| Bridge-only calls in workers and reviewers (step ticks, waiting on a helper, merge queue), check-ins listed separately above | $10 (177 calls) | $20.48 (437 calls) | Up: more agents, and waiting on a helper is a bridge command |
 | Helpers a worker started | $14 | $12 | |
 
 **Correction (#1350):** an earlier version of this section said the check-ins cost $48 a day and overhead was about
@@ -120,12 +120,27 @@ watcher) is cheaper only for waits over about 72 minutes: a check-in costs about
 check-ins came early), and switch to the zero-call wait past 72 minutes
 ([docs/token-overhead.md](docs/token-overhead.md), "Waits: check-ins or one long wait").
 
+**An 8-hour workday** (overhead against the work itself, reviews included). Method: overhead = the owner's chat
+allowance plus workers x 8 hours x the overhead per worker-hour measured on that day; the work is priced the same way.
+
+| 8 hours | Overhead | Work | Overhead share |
+|---|---:|---:|---:|
+| Home, light (1 worker) | about $34 | about $96 | 26% |
+| Home, typical (2 workers) | about $58 | about $191 | 23% |
+| Home, pushed hard (3 workers) | about $81 | about $287 | 22% |
+| A work setup (Opus reviews, Sonnet implementation), light | about $28 | about $52 | 35% |
+| A work setup, typical | about $46 | about $104 | 31% |
+| A work setup, pushed hard | about $64 | about $156 | 29% |
+
+The 3-worker case is extrapolated: three workers for 8 straight hours never happened, and it assumes overhead grows
+in line with the number of workers. The work-setup rows re-price the same measured tokens by who ran them.
+
 The fixed text Roundhouse adds did not change and is small: about 14,900 tokens in the coordinator's context (brief
 and skill), and 44 to 49 tokens for a watcher line, a reply or a step tick
 ([docs/token-overhead.md](docs/token-overhead.md)). The cost is the number of calls, each re-reading a large context,
 not the text.
 
-By model, the day after: Opus 5.5 67% of cost, Fable 28%, Sonnet 5.5 5%. Reviews are work you would do anyway, so they
+By model, the day after: Opus 5.5 $349 (67% of cost), Fable 5.2 $143 (28%), Sonnet 5.5 $25 (5%). Reviews are work you would do anyway, so they
 are baseline, not overhead: reviewers cost $131 a day (25%), almost all of it Fable, with 55 UI reviews that day. Each
 kind of review has its switch (below).
 

@@ -26,7 +26,7 @@ row s = fromMaybe [] (pure <$> (hush (jsonParser s) >>= decodeTodo))
 
 -- | The live shape of a nasty row: a 190-character title, four waits, a story, a recent unblock, closes-on, a follow-up.
 nasty :: Array Todo
-nasty = row """{"id": 1249, "title": "Left from Changelog fragments for night-roll: Defaults I picked: - A fragment counts only when it is added or modified (--diff-filter=d), so the release fold's deletions don't count. - A", "kind": "for-claude", "created": 1, "done": false, "tab": "forClaude", "turn": "claude", "readyAt": 0, "detail": "The whole report, 900 characters of it.", "chips": [{"kind": "todo", "id": "773", "text": "#773 Sign the build", "role": "waits"}, {"kind": "todo", "id": "1061", "text": "#1061 Install the iPad app", "role": "waits"}, {"kind": "agent", "id": "w1", "text": "agent Piano store build", "role": "waits"}, {"kind": "todo", "id": "1257", "text": "#1257 The next one", "role": "unblocks"}], "closesOn": [{"change": "shop-api!41"}]}"""
+nasty = row """{"id": 1249, "title": "Left from Changelog fragments for piano-app: Defaults I picked: - A fragment counts only when it is added or modified (--diff-filter=d), so the release fold's deletions don't count. - A", "kind": "for-claude", "created": 1, "done": false, "tab": "forClaude", "turn": "claude", "readyAt": 0, "detail": "The whole report, 900 characters of it.", "chips": [{"kind": "todo", "id": "773", "text": "#773 Sign the build", "role": "waits"}, {"kind": "todo", "id": "1061", "text": "#1061 Install the iPad app", "role": "waits"}, {"kind": "agent", "id": "w1", "text": "agent Piano store build", "role": "waits"}, {"kind": "todo", "id": "1257", "text": "#1257 The next one", "role": "unblocks"}], "closesOn": [{"change": "shop-api!41"}]}"""
 
 -- | A question with its answers one tap away when opened.
 question :: Array Todo
@@ -48,7 +48,7 @@ spec = describe "compact to-do rows (to-do #1272)" do
     for' [ "aria-expanded=true", "testid=ai.todos.info.1249", "testid=ai.todos.closes.1249", "testid=ai.todos.ready.1249", "text=The whole report, 900 characters of it." ] \x -> { x, has: elem x f } `shouldEqual` { x, has: true }
     elem "testid=ai.todos.more.1249" f `shouldEqual` false
   it "the whole title is in the row either way (the clamp is drawing only: a screen reader reads all of it)" do
-    let long = "text=Left from Changelog fragments for night-roll: Defaults I picked: - A fragment counts only when it is added or modified (--diff-filter=d), so the release fold's deletions don't count. - A"
+    let long = "text=Left from Changelog fragments for piano-app: Defaults I picked: - A fragment counts only when it is added or modified (--diff-filter=d), so the release fold's deletions don't count. - A"
     elem long (facts ForClaude nasty []) `shouldEqual` true
     elem long (facts ForClaude nasty [ 1249 ]) `shouldEqual` true
   it "a question's answers show when it is opened; closed, the row is its head" do

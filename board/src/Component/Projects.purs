@@ -120,7 +120,7 @@ canon ctx r = fromMaybe r (find (\k -> toLower k == toLower r) ctx.known)
 shortOf :: String -> String
 shortOf r = fromMaybe r (last (split (Pattern "/") r))
 
--- | The known repos whose own name is the only one of its kind (so "night-roll" names one repo).
+-- | The known repos whose own name is the only one of its kind (so "sky-lark" names one repo).
 uniqueNames :: Ctx -> Array (Tuple String String)
 uniqueNames ctx =
   let
@@ -157,7 +157,7 @@ todoProject ctx t =
     <|> textProject ctx (joinWith "\n" (catMaybes [ Just t.title, t.detail, t.why ] <> t.steps))
 
 -- | A repo the words name, tried in this order: in full ("acme/app"), as a reference ("app#12"), as a path's folder
--- | ("/app/" or the worktree folder "/app-wt/"), as words ("App", "Night Roll iPad"; names of four letters or more).
+-- | ("/app/" or the worktree folder "/app-wt/"), as words ("App", "Sky Lark iPad"; names of four letters or more).
 -- | The first place in the text wins; at one place, the longer name.
 textProject :: Ctx -> String -> Maybe String
 textProject ctx s =

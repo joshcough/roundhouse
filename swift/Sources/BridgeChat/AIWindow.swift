@@ -723,22 +723,33 @@ struct AIWindowContent: View {
         return l.role == .assistant
     }
 
+    /// "Latest" sits in its own row under the log, never over it: floating on the log it covered the last lines of a bubble
+    /// (to-do #1347). The log shrinks from the bottom when it shows, so what the reader has at the top stays put.
     private var messageList: some View {
-        logScroll.overlay(alignment: .bottomTrailing) { latestButton }
+        VStack(spacing: 0) {
+            logScroll
+            if follow.showsLatest {
+                HStack { Spacer(minLength: 0); latestButton }
+                    .padding(.horizontal, 10).padding(.vertical, 6)
+                    .overlay(alignment: .top) { line.frame(height: 1) }
+            }
+        }
     }
 
     /// Outside the ScrollViewReader: its content closure was not re-run when the state changed, so "Latest" stayed
-    /// up at the end of the log (#448-#452). The button asks the reader to jump.
-    @ViewBuilder private var latestButton: some View {
-        if follow.showsLatest {
-            Button { follow.reset(); jumpToEnd += 1 } label: {
-                Label("Latest", systemImage: "arrow.down").scaledFont(size: 17, weight: .semibold)
-                    .padding(.horizontal, 14).frame(minHeight: 44)
-                    .background(.regularMaterial, in: Capsule())
-            }
-            .padding(10)
-            .accessibilityIdentifier(BridgeChatID.latest)
+    /// up at the end of the log (#448-#452). The button asks the reader to jump. A Secondary button (style guide): the
+    /// theme's button fill, a thin border, the words in the text colour (it was system material and system blue).
+    private var latestButton: some View {
+        Button { follow.reset(); jumpToEnd += 1 } label: {
+            Label("Latest", systemImage: "arrow.down").scaledFont(size: 17, weight: .semibold)
+                .foregroundStyle(theme.text ?? .primary)
+                .padding(.horizontal, 14).frame(minHeight: 44)
+                .background(theme.button ?? Color.secondary.opacity(0.12), in: Capsule())
+                .overlay(Capsule().stroke(line, lineWidth: 1))
+                .contentShape(Capsule())
         }
+        .buttonStyle(.plain)
+        .accessibilityIdentifier(BridgeChatID.latest)
     }
 
     private var logScroll: some View {
@@ -1050,11 +1061,12 @@ struct AIWindowContent: View {
         }
     }
 
-    /// WhatsApp-style trailing ticks on the user's own message: one grey = sent, two grey = delivered, two blue = read.
+    /// WhatsApp-style trailing ticks on the user's own message: one grey = sent, two grey = delivered, two in the accent = read
+    /// (the host's theme accent, as the web's .asktick.read; system blue only when the host sets none).
     @ViewBuilder private func ticks(_ state: TickState?, index: Int) -> some View {
         if let state {
             Text(state == .sent ? "\u{2713}" : "\u{2713}\u{2713}").scaledFont(size: 12, weight: .semibold)
-                .foregroundStyle(state == .read ? Color.blue : Color.secondary)
+                .foregroundStyle(state == .read ? (theme.accent ?? Color.blue) : (theme.dim ?? Color.secondary))
                 .padding(.trailing, 8).padding(.bottom, 3)
                 .accessibilityLabel(state.label).accessibilityIdentifier(BridgeChatID.tick(index))
         }

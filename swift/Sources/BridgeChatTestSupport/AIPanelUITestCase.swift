@@ -378,6 +378,9 @@ open class AIPanelUITestCase: XCTestCase {
         sleep(1)
         for _ in 0..<3 { app.id(BridgeChatID.transcript).swipeDown(velocity: .fast) }
         XCTAssertTrue(app.id(BridgeChatID.latest).waitForExistence(timeout: 5), "Latest shows when scrolled up")
+        // its own row under the log, never over a bubble's text (to-do #1347)
+        let latest = app.id(BridgeChatID.latest).frame, log = app.id(BridgeChatID.transcript).frame
+        XCTAssertGreaterThanOrEqual(latest.minY, log.maxY - 1, "Latest \(latest) sits below the log \(log), not on it")
     }
 
     func testLatestTapScrollsToEnd() throws {

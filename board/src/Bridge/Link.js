@@ -577,7 +577,7 @@ export function installShell({win = globalThis, store = null, storage = globalTh
     if (alone && typeof alone.scan === "function" && !String(m.pairing || "").trim()) {
       let text = "";
       try { text = String(await alone.scan() || "").trim(); } catch (err) { return say(String(err && err.message || err)); }
-      if (!text) return say("Nothing scanned. Press Scan and pair to try again, or paste the pairing text.");
+      if (!text) return say("Nothing scanned. Press Add profile to try again, or paste the pairing text there.");
       m = {...m, pairing: text};
     }
     // the page may reach only its own bridge and the live profile's origin (CSP): first reload where it may reach this one

@@ -142,10 +142,10 @@ saveMessages sh f = case f.mode of
 connectionBody :: forall w. ConnView -> Array (HH.HTML w Action)
 connectionBody v =
   map card sh.profiles
-    <> (if sh.alone && null sh.profiles then [ HH.p [ cls [ "settings-line" ], testId "board.profileNone" ] [ HH.text "Not connected to a Mac yet. Press Add profile and pair this device with your Mac's board." ] ] else [])
+    <> (if sh.alone && null sh.profiles && sh.note == "" then [ HH.p [ cls [ "settings-line" ], testId "board.profileNone" ] [ HH.text "Not connected to a Mac yet. Press Add profile and pair this device with your Mac's board." ] ] else [])
     <> (if noteInCard then [] else note)
     <>
-      ( if sh.app then [ HH.div [ cls [ "settings-actions" ] ] ([ HH.button [ cls [ "chip" ], HP.type_ HP.ButtonButton, HE.onClick \_ -> ProfileFormOpen "add" "", testId "board.profileAdd" ] [ HH.text "Add profile" ] ] <> demoButton) ] <> demoNote
+      ( if sh.app then [ HH.div [ cls [ "settings-actions" ] ] ([ HH.button [ cls [ if sh.alone && null sh.profiles then "send" else "chip" ], HP.type_ HP.ButtonButton, HE.onClick \_ -> ProfileFormOpen "add" "", testId "board.profileAdd" ] [ HH.text "Add profile" ] ] <> demoButton) ] <> demoNote
         else [ HH.p [ cls [ "dim" ], testId "board.profileBrowser" ] [ HH.text "This browser shows the bridge that served it. Add other bridges (through the relay, or by address) in the Roundhouse app on your iPhone, iPad or Mac." ] ]
       )
     <> maybe [] sheet v.form
@@ -173,7 +173,7 @@ connectionBody v =
             ( (if live then [] else [ HH.button [ cls [ "send" ], HP.type_ HP.ButtonButton, HE.onClick \_ -> ProfileUse p.id, testId "board.profileUse", HP.attr (HH.AttrName "aria-label") ("Use " <> p.name) ] [ HH.text "Use" ] ])
                 <> (if plain p then [] else [ HH.button [ cls [ "chip" ], HP.type_ HP.ButtonButton, HE.onClick \_ -> ProfileFormOpen "edit" p.id, testId "board.profileEdit", HP.attr (HH.AttrName "aria-label") ("Edit " <> p.name) ] [ HH.text "Edit" ] ])
                 <> (if live then [ HH.button [ cls [ "chip" ], HP.type_ HP.ButtonButton, HE.onClick \_ -> ProfileTest, testId "board.profileTest", HP.attr (HH.AttrName "aria-label") ("Test the connection to " <> p.name) ] [ HH.text "Test" ] ] else [])
-                <> (if live || p.kind == "this" then [] else removeButtons p)
+                <> (if (live && not sh.alone) || p.kind == "this" then [] else removeButtons p) -- story #250: the only way to unpair
             )
         ]
           <> (if live && noteInCard then note else [])
@@ -198,8 +198,11 @@ connectionBody v =
   demoNote = if sh.demo == "live" then [ HH.p [ cls [ "dim" ], testId "board.profileDemoNote" ] [ HH.text "This is the demo: made-up rows from this device, no Mac. To leave it, press Use on another profile, or Add profile to connect your Mac." ] ] else []
   removeButtons p =
     if v.removing == Just p.id then
-      [ HH.button [ cls [ "chip", "danger" ], HP.type_ HP.ButtonButton, HE.onClick \_ -> ProfileRemove p.id, testId "board.profileRemoveConfirm" ] [ HH.text ("Delete " <> p.name) ]
-      , HH.button [ cls [ "chip" ], HP.type_ HP.ButtonButton, HE.onClick \_ -> ProfileRemoveAsk "", testId "board.profileRemoveKeep" ] [ HH.text "Keep" ]
+      -- the style guide's confirm: a question that names what is lost, Cancel, then the Destructive answer
+      [ HH.p [ cls [ "settings-line", "profile-remove-ask" ], testId "board.profileRemoveAsk" ]
+          [ HH.text ("Delete " <> p.name <> "? " <> (if sh.paste && not sh.alone then "This browser" else "This device") <> " stops reaching that Mac" <> (if p.id == sh.active then " and shows nothing until you add a profile." else ".") <> (if relaySet sh.paste p then " To use it again, pair again." else "")) ]
+      , HH.button [ cls [ "chip" ], HP.type_ HP.ButtonButton, HE.onClick \_ -> ProfileRemoveAsk "", testId "board.profileRemoveKeep" ] [ HH.text "Cancel" ]
+      , HH.button [ cls [ "destructive" ], HP.type_ HP.ButtonButton, HE.onClick \_ -> ProfileRemove p.id, testId "board.profileRemoveConfirm" ] [ HH.text ("Delete " <> p.name) ]
       ]
     else [ HH.button [ cls [ "chip" ], HP.type_ HP.ButtonButton, HE.onClick \_ -> ProfileRemoveAsk p.id, testId "board.profileRemove", HP.attr (HH.AttrName "aria-label") ("Delete " <> p.name) ] [ HH.text "Delete" ] ]
 

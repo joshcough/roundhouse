@@ -39,6 +39,7 @@ public class ListenService extends Service {
         PendingIntent tap = PendingIntent.getActivity(this, 0, open, PendingIntent.FLAG_IMMUTABLE | PendingIntent.FLAG_UPDATE_CURRENT);
         Notification n = new NotificationCompat.Builder(this, CHANNEL)
             .setSmallIcon(R.drawable.ic_stat_roundhouse)
+            .setColor(0xFFE4C36A) // the notes' tint (capacitor.config.json): one colour for the app in the shade
             .setContentTitle("Listening for Claude")
             .setContentText("Notes from your Mac arrive as notifications")
             .setContentIntent(tap)

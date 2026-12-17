@@ -92,6 +92,24 @@ spec = describe "Settings: Profiles and This device (to-do #352)" do
     map _.id (sections (view browserShell false)) `shouldEqual` [ "display", "tabs", "history", "transcript", "connection", "phone", "watchers", "tokens", "addons", "bridge" ]
     map _.id (sections (view appShell true)) `shouldEqual` [ "display", "tabs", "history", "transcript", "connection", "notifications", "phone", "dictation", "watchers", "tokens", "addons", "bridge" ]
     map _.title (sections (view appShell true)) `shouldEqual` [ "", "", "", "", "Profiles", "", "Devices paired with Work", "", "", "", "", "" ]
+  it "story #250: the Android app paired with no Mac shows only Connection, cannot close Settings, and can delete the profile in use" do
+    let
+      alone ps active = fromMaybe browserShell (parse ("{\"kind\":\"shell\",\"paste\":true,\"admin\":false,\"prefs\":[],\"note\":\"\",\"alone\":true,\"scan\":true,\"active\":\"" <> active <> "\",\"profiles\":" <> ps <> "}") >>= decodeShellEvent)
+      none = alone "[]" ""
+      one = alone "[{\"id\":\"A\",\"name\":\"Home\",\"kind\":\"relay\",\"summary\":\"\",\"url\":\"\",\"hasToken\":false,\"paired\":true,\"relay\":\"relay.example\"}]" "A"
+      fNone = settingsFacts (sheet (view none true))
+      fOne = settingsFacts (sheet (view one true))
+    none.alone `shouldEqual` true
+    map _.id (sections (view none true)) `shouldEqual` [ "connection" ]
+    has "testid=board.settingsClose" fNone `shouldEqual` false
+    has "testid=board.profileNone" fNone `shouldEqual` true
+    has "testid=board.profileRemove" fNone `shouldEqual` false
+    has "testid=board.settingsClose" fOne `shouldEqual` true
+    has "testid=board.profileRemove" fOne `shouldEqual` true -- the profile in use: the only way to unpair
+    (length (sections (view one true)) > 1) `shouldEqual` true
+    let fAsk = settingsFacts (sheet ((view one true) { removing = Just "A" }))
+    has "testid=board.profileRemoveAsk" fAsk `shouldEqual` true
+    has "class=destructive" fAsk `shouldEqual` true
   it "to-do #837: each profile's card says its address and its relay, set or not, and which one it uses" do
     let f = settingsFacts (sheet (view appShell true))
     -- Work: paired through the relay, no address. Home: an address with a token, no relay.

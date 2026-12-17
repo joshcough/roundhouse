@@ -16,6 +16,7 @@ module Bridge.Types.Shell
   , decodeShellEvent
   , decodeAdminEvent
   , liveProfile
+  , unpaired
   , chipName
   , helloMessage
   , profileMessage
@@ -40,7 +41,7 @@ import Control.Alt ((<|>))
 import Data.Argonaut.Core (Json, fromBoolean, fromNumber, fromObject, fromString, jsonNull, toNumber, toObject)
 import Data.Int (fromNumber, toNumber) as Int
 import Data.Array (find, length, mapMaybe)
-import Data.Maybe (Maybe(..), fromMaybe)
+import Data.Maybe (Maybe(..), fromMaybe, isNothing)
 import Data.String (Pattern(..), indexOf, stripPrefix, take, trim)
 import Data.Tuple (Tuple(..))
 import Foreign.Object as O
@@ -140,6 +141,11 @@ decodeAdminEvent j = do
         _ -> Nothing
     , restarting: boolOr false o "restarting"
     }
+
+-- | Story #250: a device with no bridge of its own (the Android app) that is paired with no Mac yet. It has nothing to
+-- | show but Settings, Connection, so Settings stays open on it until a profile is in use.
+unpaired :: Shell -> Boolean
+unpaired sh = sh.alone && isNothing (liveProfile sh)
 
 liveProfile :: Shell -> Maybe Profile
 liveProfile sh = find (\p -> p.id == sh.active) sh.profiles

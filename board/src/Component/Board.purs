@@ -57,7 +57,7 @@ import Data.Array (mapMaybe) as A1007
 import Bridge.MonadBridge (staleTodo) -- "Still want these?"; its own line, so other branches that edit the long import merge
 import Bridge.Types.Phone (decodeQr)
 import Bridge.Types.BridgeSettings (BridgeSettings, decodeBridgeSettings)
-import Bridge.Types.Shell (Shell, adminMessage, browserShell, closedMessage, decodeAdminEvent, decodeShellEvent, helloMessage, liveProfile, prefMessage, textSizeMessage, profileMessage, profilePushMessage)
+import Bridge.Types.Shell (Shell, adminMessage, browserShell, closedMessage, decodeAdminEvent, decodeShellEvent, helloMessage, liveProfile, unpaired, prefMessage, textSizeMessage, profileMessage, profilePushMessage)
 import Bridge.Types.Thread (Star, ThreadRow, decodeStars, decodeThread, rowKey, starKey, starParts)
 import Bridge.Types.Todo (Todo, TodoCounts, canTick, decodeTodo, decodeTodosPage, handActions, stepAt)
 import CSS.Class (cls, clsIf)
@@ -1911,13 +1911,17 @@ handleAction = case _ of
     H.modify_ _ { settingsTab = t }
   ToggleSettings -> do
     open <- H.gets (not <<< _.settingsOpen)
-    savedTab <- liftEffect (Prefs.get SettingsTab.prefKey) -- the gear opens on the tab picked last (General the first time)
-    H.modify_ \st -> st { settingsOpen = open, keysOpen = false, profileForm = Nothing, removing = Nothing, watcherOpen = Nothing, settingsTab = if open then fromMaybe SettingsTab.General (savedTab >>= SettingsTab.fromKey) else st.settingsTab }
-    liftEffect (focusById (if open then "settings-close" else "settings-btn"))
-    when open (liftAff History.line >>= \l -> H.modify_ _ { historyLine = l }) -- story #213
-    when open (transcriptLine Nothing) -- story #152
-    when open (handleAction BridgeLoad *> handleAction WatchersLoad *> handleAction AddonsLoad *> handleAction (TokensLoad false))
-    unless open settingsClosed
+    -- story #250: a device paired with no Mac has nothing behind Settings (a board of a bridge that is not there): it
+    -- stays open, on Connection, until a profile is in use (Close is not drawn; Escape and Android's Back do nothing)
+    stay <- H.gets \st -> st.settingsOpen && unpaired st.shell
+    unless stay do
+      savedTab <- liftEffect (Prefs.get SettingsTab.prefKey) -- the gear opens on the tab picked last (General the first time)
+      H.modify_ \st -> st { settingsOpen = open, keysOpen = false, profileForm = Nothing, removing = Nothing, watcherOpen = Nothing, settingsTab = if open then fromMaybe SettingsTab.General (savedTab >>= SettingsTab.fromKey) else st.settingsTab }
+      liftEffect (focusById (if open then "settings-close" else "settings-btn"))
+      when open (liftAff History.line >>= \l -> H.modify_ _ { historyLine = l }) -- story #213
+      when open (transcriptLine Nothing) -- story #152
+      when open (handleAction BridgeLoad *> handleAction WatchersLoad *> handleAction AddonsLoad *> handleAction (TokensLoad false))
+      unless open settingsClosed
   -- story #152: GET /v1/board/transcript after this device's mark; the file handed over (the app's share sheet, the
   -- browser's, or a download); the mark moves only once it was, so a cancelled share skips nothing
   SaveTranscript whole -> do
@@ -2203,6 +2207,7 @@ key = case _ of
     s <- H.get
     if s.settingsOpen && isJust s.profileForm then H.modify_ _ { profileForm = Nothing } -- to-do #837: the profile sheet first
     else if s.settingsOpen && isNothing s.dockDrag && isJust s.watcherOpen then handleAction (WatcherPick Nothing) -- a watcher's page: back to the list first
+    else if s.settingsOpen && unpaired s.shell then pure unit -- story #250: nothing behind it yet (ToggleSettings)
     else if s.settingsOpen && isNothing s.dockDrag then do -- the Settings sheet closes and the focus goes back to the gear
       H.modify_ _ { settingsOpen = false, profileForm = Nothing, removing = Nothing, watcherOpen = Nothing }
       liftEffect (focusById "settings-btn")

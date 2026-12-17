@@ -137,9 +137,9 @@ render p =
                   , HP.attr (HH.AttrName "aria-label") "Add pictures"
                   , testId "ai.chat.attach"
                   ]
-                  [ HH.span [ HP.attr (HH.AttrName "aria-hidden") "true" ] [ HH.text "📎" ] ]
+                  [ clipIcon ]
               else HH.label [ cls [ "attach" ], HP.title "Add pictures (or paste a screenshot, or drop one here)", testId "ai.chat.attach" ]
-                [ HH.span [ HP.attr (HH.AttrName "aria-hidden") "true" ] [ HH.text "📎" ]
+                [ clipIcon
                 , HH.input
                     [ HP.type_ HP.InputFile
                     , HP.attr (HH.AttrName "accept") "image/png,image/jpeg,image/gif,image/webp,image/heic,image/heif"
@@ -529,3 +529,9 @@ starIcon on =
         , HP.attr (HH.AttrName "stroke-linejoin") "round"
         ]
     ]
+
+-- | The attach button's paperclip: an inline stroke icon (the style guide: no emoji in UI), in the button's colour.
+clipIcon :: forall w i. HH.HTML w i
+clipIcon =
+  SE.svg [ SA.viewBox 0.0 0.0 16.0 16.0, SA.width 18.0, SA.height 18.0, SA.classes [ HH.ClassName "clip-icon" ], HP.attr (HH.AttrName "aria-hidden") "true", HP.attr (HH.AttrName "focusable") "false" ]
+    [ SE.path [ HP.attr (HH.AttrName "d") "M13.2 7.6l-5 5a3.2 3.2 0 0 1-4.5-4.5l5.2-5.2a2.1 2.1 0 0 1 3 3L6.6 11a1.1 1.1 0 0 1-1.5-1.5l4.6-4.6", SA.fill (SA.Named "none"), SA.stroke (SA.Named "currentColor"), SA.strokeWidth 1.4, HP.attr (HH.AttrName "stroke-linecap") "round", HP.attr (HH.AttrName "stroke-linejoin") "round" ] ]

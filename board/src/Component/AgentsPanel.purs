@@ -30,7 +30,7 @@ import Component.PlanPanel (storyChip)
 import Component.Action (Action(..))
 import Component.RowActions (agentBar)
 import Component.RowActions as RowActions
-import Component.AgentsHelpers (Entry, chevText, kindOf, olderShown, StartedBy(..), WorkView, endedText, justFinished, sentenceParts, searchHint, stepParts, finishedMatch, finishedRows, foldTitle, groups, hiddenRows, hideable, icon, isHidden, isJob, jobAbout, jobFailLine, jobStatus, jobsFold, jobsFolded, kept, stepMark, times, finishedLine, kindName, kindPill, nowParts, line, links, nowRows, startedBy, tree, treeIds, visibleRows, workerTag, resumable, stoppable, wrongable)
+import Component.AgentsHelpers (Entry, chevText, kindOf, olderShown, StartedBy(..), WorkView, endedText, justFinished, sentenceParts, searchHint, stepParts, finishedMatch, finishedRows, foldTitle, groups, hiddenRows, hideable, iconLabel, iconShape, isHidden, isJob, jobAbout, jobFailLine, jobStatus, jobsFold, jobsFolded, kept, stepMark, times, finishedLine, kindName, kindPill, nowParts, line, links, nowRows, startedBy, tree, treeIds, visibleRows, workerTag, resumable, stoppable, wrongable)
 import Component.View (button, domId, empty, picture, testId)
 import Data.Array (catMaybes, concatMap, elem, filter, length, mapWithIndex, null)
 import Data.Int (round)
@@ -41,6 +41,8 @@ import Data.Array as A
 import Data.Tuple (Tuple(..))
 import Halogen.HTML as HH
 import Halogen.HTML.Properties as HP
+import Halogen.Svg.Attributes as SA
+import Halogen.Svg.Elements as SE
 
 type Props =
   { refs :: RefCtx -- #58 / !69 in its text as links (Component.Refs)
@@ -197,7 +199,7 @@ render ws p =
                   , HH.button [ cls [ "jf-act" ], HP.type_ HP.ButtonButton, HE.onClick \_ -> DismissFinished a.id, testId ("ai.agents.justFinished.dismiss." <> a.id), HP.title ("Take " <> a.label <> " off Just finished on every device (it stays under Finished)"), HP.attr (HH.AttrName "aria-label") ("Dismiss " <> a.label <> " from Just finished") ] [ HH.text "Dismiss" ]
                   ]
               , HH.span [ cls [ "jf-text" ] ]
-                  [ HH.span [ cls [ "icon", "tone-" <> a.show.tone ], HP.attr (HH.AttrName "aria-hidden") "true" ] [ HH.text (icon a.show.kind) ]
+                  [ kindIcon a.show.tone a.show.kind
                   , HH.text " "
                   , HH.span [ cls [ "title" ] ] [ HH.text a.label ]
                   , HH.text " "
@@ -289,7 +291,7 @@ render ws p =
                   , HP.attr (HH.AttrName "aria-expanded") (if isOpen then "true" else "false")
                   , testId ("ai.agents.open." <> a.id)
                   ]
-                  [ HH.span [ cls [ "icon", "tone-" <> a.show.tone ], HP.attr (HH.AttrName "aria-hidden") "true" ] [ HH.text (icon a.show.kind) ]
+                  [ kindIcon a.show.tone a.show.kind
                   , HH.span [ cls [ "src-tag", "worker-" <> a.worker ], testId ("ai.agents.worker." <> a.id) ] [ HH.span [ cls [ "src-kind" ] ] [ HH.text (workerTag a.worker) ] ]
                   , HH.span [ cls [ "title" ], testId ("ai.agents.title." <> a.id) ] [ HH.text (foldTitle f) ]
                   -- to-do #932: the model and its ▾ are one piece that never breaks apart (at 390 px Huge they wrapped apart)
@@ -596,3 +598,14 @@ render ws p =
       all = (if isJob a then cmd <> by else []) <> mr <> place <> wt <> commits <> waiting <> from
     in
       if null all then [] else [ HH.div [ cls [ "links" ], testId ("ai.agents.links." <> a.id) ] all ]
+
+-- | A row's kind as an inline stroke icon (never a glyph or emoji), named for a screen reader and on hover.
+kindIcon :: forall w i. String -> String -> HH.HTML w i
+kindIcon tone kind =
+  let
+    sh = iconShape kind
+  in
+    HH.span [ cls [ "icon", "tone-" <> tone ], HP.title (iconLabel kind), HP.attr (HH.AttrName "role") "img", HP.attr (HH.AttrName "aria-label") (iconLabel kind) ]
+      [ SE.svg [ SA.viewBox 0.0 0.0 16.0 16.0, SA.width 16.0, SA.height 16.0, SA.classes [ HH.ClassName "kind-icon" ], HP.attr (HH.AttrName "aria-hidden") "true", HP.attr (HH.AttrName "focusable") "false" ]
+          [ SE.path [ HP.attr (HH.AttrName "d") sh.d, SA.fill (if sh.filled then SA.Named "currentColor" else SA.Named "none"), SA.stroke (SA.Named "currentColor"), SA.strokeWidth 1.5, HP.attr (HH.AttrName "stroke-linejoin") "round", HP.attr (HH.AttrName "stroke-linecap") "round" ] ]
+      ]

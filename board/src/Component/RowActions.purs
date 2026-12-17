@@ -82,7 +82,7 @@ todoBar t =
   where
   card = isCardQuestion t
   question = t.source == "question" && not card
-  backTo = if map _.for t.later == Just "claude" then "For Claude" else "Needs you"
+  backTo = if map _.for t.later == Just "claude" then "Claude's work" else "Needs you"
   backWhose = if map _.for t.later == Just "claude" then "Claude's" else "yours"
 
 -- | A level in words: "High", "Normal", "Low".

@@ -64,7 +64,7 @@ spec = describe "to-do Later and Bring back (story #253)" do
     elem "testid=ai.todos.info.later.42" m `shouldEqual` true
     elem "text=Move to Later" m `shouldEqual` true
     elem "text=Bring back to Needs you" (facts Open parked [ 40 ]) `shouldEqual` true
-    elem "text=Bring back to For Claude" (facts Open parkedClaude [ 41 ]) `shouldEqual` true
+    elem "text=Bring back to Claude's work" (facts Open parkedClaude [ 41 ]) `shouldEqual` true
     elem "testid=ai.todos.info.later.40" (facts Open parked [ 40 ]) `shouldEqual` false
   it "Later and Bring back post exactly {action: later} and {action: back}" do
     let Tuple _ w = runMock (world [ Tuple "action" (Right (fromObject O.empty)) ]) (laterTodo 40 true *> laterTodo 40 false)

@@ -172,7 +172,7 @@ render p =
                         Just words | not t.done -> HH.span [ cls [ "q-status", "idle-chip" ], HP.title "Claude's move, and nobody is on it. Claude is told once a day; after a week you are asked whether you still want it.", testId ("ai.todos.idle." <> show t.id) ] [ HH.text words ]
                         _ -> HH.text ""
                     , case ownerOf t of
-                        Just o -> HH.span [ cls [ "owner", "owner-" <> o.key ], HP.title (if o.key == "claude" then "Claude's row: Claude owns the outcome" else "Your row: you own the outcome"), testId ("ai.todos.owner." <> show t.id) ] [ HH.text o.text ]
+                        Just o -> HH.span [ cls [ "owner", "owner-" <> o.key, clsIf (isJust t.later) "pin" ], HP.title (if o.key == "claude" then "Claude's row: Claude owns the outcome" else "Your row: you own the outcome"), testId ("ai.todos.owner." <> show t.id) ] [ HH.text o.text ]
                         Nothing -> HH.text ""
                     , case statusChip catchUp t of
                         Just s -> HH.span [ cls [ "q-status", toneClass s.tone ], HP.title (fromMaybe s.text t.doneNote), testId ("ai.todos.status." <> show t.id) ] [ HH.text s.text ]
@@ -332,7 +332,7 @@ render p =
     let
       busy = elem t.id p.ticking
       back = elem "back" (handActions t)
-      home = if map _.for t.later == Just "claude" then "For Claude" else "Needs you"
+      home = if map _.for t.later == Just "claude" then "Claude's work" else "Needs you"
     in
       if back then HH.button [ cls [ "ask", "later-btn" ], HP.type_ HP.ButtonButton, HP.disabled busy, HE.onClick \_ -> LaterTodo t.id false, HP.title ("Back to " <> home), testId ("ai.todos.info.back." <> show t.id) ] [ HH.text ("Bring back to " <> home) ]
       else if elem "later" (handActions t) then HH.button [ cls [ "ask", "later-btn" ], HP.type_ HP.ButtonButton, HP.disabled busy, HE.onClick \_ -> LaterTodo t.id true, HP.title "Out of this list until you bring it back; it stays whose it is", testId ("ai.todos.info.later." <> show t.id) ] [ HH.text "Move to Later" ]

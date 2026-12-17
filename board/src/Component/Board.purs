@@ -2303,7 +2303,7 @@ moveLater id park = do
         moved t =
           if park then t { tab = Just "open", later = Just { for: if t.tab == Just "forClaude" then "claude" else "you", tag: if t.tab == Just "forClaude" then "For Claude" else "For you" }, actions = map (\as -> filter (_ /= "later") as <> [ "back" ]) t.actions }
           else t { tab = Just home, later = Nothing, actions = map (\as -> filter (_ /= "back") as <> [ "later" ]) t.actions }
-      H.modify_ \st -> st { ticking = cons id st.ticking, todos = map (\t -> if t.id == id then moved t else t) st.todos, tickError = Nothing }
+      H.modify_ \st -> st { ticking = cons id st.ticking, todos = map (\t -> if t.id == id then moved t else t) st.todos, tickError = Nothing, openTodos = delete id st.openTodos } -- review: it arrives closed, as its new neighbours are
       r <- laterTodo id park
       now <- H.gets _.now
       case r of

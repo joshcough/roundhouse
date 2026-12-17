@@ -162,6 +162,7 @@ tabCaption :: Tab -> Maybe String
 tabCaption = case _ of
   ForYou -> Just "Only you can do these. Claude is waiting."
   ForClaude -> Just "Claude does these. Nothing here needs you."
+  Open -> Just "Parked for now: nobody starts these. Bring back returns a row to its column."
   _ -> Nothing
 
 -- | A row's owner mark (lanes): whose outcome it is, on every tab. "you" (a for-you row, a question, a result to read)

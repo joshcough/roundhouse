@@ -1058,12 +1058,13 @@ svg.graph { zoom: var(--ts, 1); }
 .bridge-lead { margin: 0 0 4px; }
 .bridge-setting.bridge-choice { margin: 0; }
 .bridge-choice .bridge-row.bridge-bool { min-height: 44px; padding: 6px 0; box-sizing: border-box; align-content: center; }
-.bridge-choice input[type=radio] { appearance: none; -webkit-appearance: none; width: 18px; height: 18px; box-sizing: border-box; margin: 1px 0 0 1px; border: 2px solid var(--dim); border-radius: 50%; background: none; } /* an empty ring, not the browser's grey disc, which reads as disabled on this floor */
-.bridge-choice input[type=radio]:checked { border-color: var(--accent); background: radial-gradient(circle, var(--accent) 0 4px, transparent 5px); }
+.bridge-choice input[type=radio] { appearance: none; -webkit-appearance: none; width: calc(18px * var(--ts, 1)); height: calc(18px * var(--ts, 1)); box-sizing: border-box; margin: 1px 0 0 1px; border: 2px solid var(--dim); border-radius: 50%; background: none; } /* an empty ring, not the browser's grey disc, which reads as disabled on this floor */
+.bridge-choice input[type=radio]:checked { border-color: var(--accent); background: radial-gradient(circle, var(--accent) 0 calc(4px * var(--ts, 1)), transparent calc(5px * var(--ts, 1))); }
 /* the lines are what he reads to choose: #929CC2 (the style guide's lifted dim, 6.6:1 on the floor), not --dim (4.3:1) */
 .bridge-choice-note { grid-column: 2; font-size: calc(13px * var(--ts, 1)); margin: 2px 0 0; color: #929CC2; }
-.bridge-picked .bridge-choice-note { color: var(--text); }
-.bridge-picked.bridge-warn .bridge-choice-note { color: var(--warn); } /* picked, and it cannot work now: the line starts "Not working" */
+/* story #240 review: the bright line follows the ring itself, at once on a tap, not when the app's rows come back */
+.bridge-choice:has(input:checked) .bridge-choice-note { color: var(--text); }
+.bridge-choice.bridge-warn:has(input:checked) .bridge-choice-note { color: var(--warn); } /* picked, and it cannot work now: the line starts "Not working" */
 /* to-do #838 beside #836: in a choice the ring stays at the left of its words (the switch rows put theirs at the right) */
 .bridge-choice .bridge-row.bridge-bool { grid-template-columns: auto minmax(0, 1fr); }
 .bridge-choice .bridge-bool .bridge-label { grid-column: 2; }

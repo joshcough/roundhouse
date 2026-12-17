@@ -1,0 +1,1 @@
+- CI: documented that a macOS job cancelled at exactly 15 minutes with no steps never got a runner (not a timeout or hang), with the measured ios-app and ios-ui times beside their limits.

@@ -191,6 +191,9 @@ jobs:
     # build system after a fresh checkout).
     # unittest.sh boots the simulator while it builds for the generic simulator (a build aimed at the booting simulator sat
     # ~3 minutes before it began); the first boot of a fresh runner's simulator takes minutes of CPU either way.
+    # Measured 2026-12-17 (last 14 runs): ios-app 6-10 min, ios-ui 7-15 min, so 30 and 25 leave room. A run cancelled at EXACTLY
+    # 15 min with zero steps (run 50023443677) is no timeout and no hang: GitHub never gave the job a macOS runner. The live
+    # merger reruns it (tools/live-merge.mjs); do not raise timeout-minutes for it, that changes nothing.
     needs: changes
     if: needs.changes.outputs.app == 'true'
     runs-on: macos-26

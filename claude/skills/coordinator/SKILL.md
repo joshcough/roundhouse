@@ -69,7 +69,7 @@ Tick each step in the command that finishes it: `<cmd> && node <absolute path to
 Create or use that worktree; absolute paths only; never touch the main checkout.
 Tests: <test command from ## Repos>. Push: <push command> (or "do not push").
 Outside live: push, open the PR, `node <bridge dir>/tools/bridge.mjs --merge-queue <PR URL> --worktree <worktree>`, report "merge queued", stop.
-Wait in <4 min steps: `node <bridge dir>/tools/warm-wait.mjs --log <file> -- <cmd>`, helpers `--wait-agent <id>`; repeat.
+Wait (timeout 270000): `node <bridge dir>/tools/warm-wait.mjs --log <file> -- <cmd>`, helpers `--wait-agent <id>`; repeat.
 Steps:
 1. <first step of the job>
 2. <the next steps, one per line, numbered on>

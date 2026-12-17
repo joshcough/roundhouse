@@ -385,6 +385,7 @@ import {todosLoad, todosSave, todosAdd, todosAct, parseStory, watcherRowsApply, 
 import {parseAttention, CATCH_UP_REASONS, catchUpDigest} from "./catchup.mjs";
 import {decisionsMark, DECISIONS_STATE_FILE, BACKFILL_FILE} from "./decisions.mjs";
 import {privateWordsLoad, ownerNamesLoad} from "../tools/public-words.mjs";
+import {WARM_BUDGET_S} from "../tools/warm-wait.mjs";
 import {resultHashes, handoffWho} from "../tools/report-result.mjs";
 import {DEFAULT_APP, DEFAULT_APPS, currentApp} from "../tools/apps.mjs";
 import {lockWaits, readWaits, readSlot, testSlotDirs} from "./lockwaits.mjs";
@@ -1107,8 +1108,10 @@ export function main(argv, profile) {
       .catch(err => { console.error("could not reach the bridge's merge queue: " + err.message); process.exit(1); });
     return;
   }
-  if (is("--wait-agent")) { // a warm wait (to-do #1042): returns within --max seconds (at most 240), so the waiting worker's 5-minute cache stays warm
-    const id = String(P.pos.id).trim(), maxS = Math.max(5, Math.min(240, +flag("--max", 240) || 240)), end = Date.now() + maxS * 1000;
+  if (is("--wait-agent")) { // a warm wait (to-do #1042): returns within --max seconds (at most 240), so the waiting worker's 5-minute cache stays warm.
+    // --until-done (to-do #1350): the zero-call wait, returns only when the agent is done; run it in the background.
+    const untilDone = has("--until-done");
+    const id = String(P.pos.id).trim(), maxS = Math.max(5, Math.min(240, +flag("--max", 240) || 240)), end = untilDone ? Infinity : Date.now() + maxS * 1000;
     const look = async () => { const r = await fetch(base() + "/v1/agents/one?id=" + encodeURIComponent(id), {headers: authHeaders()}); const j = await r.json().catch(() => ({})); if (r.status === 404) return null; if (!r.ok) throw new Error(j.error && j.error.message || "HTTP " + r.status); return j.agent; };
     (async () => {
       let a = null;
@@ -1119,7 +1122,10 @@ export function main(argv, profile) {
         await new Promise(r => setTimeout(r, 5000));
       }
       if (!a) { console.log(`agent ${id}: not on the board (yet). If you just started it, call again: --wait-agent ${id} --max ${maxS}`); return 0; }
-      console.log(`agent ${id}: still ${a.state}${a.steps ? `, step ${a.stepsDone} of ${a.steps} done` : ""}${a.status ? " · " + a.status : ""}. Call again now: --wait-agent ${id} --max ${maxS} (each call keeps your cache warm)`);
+      const long = a.startedAt && Date.now() - a.startedAt >= WARM_BUDGET_S * 1000; // past it, a check-in every 4 minutes costs more than one cache rebuild (tools/warm-wait.mjs)
+      console.log(`agent ${id}: still ${a.state}${a.steps ? `, step ${a.stepsDone} of ${a.steps} done` : ""}${a.status ? " · " + a.status : ""}. ` + (long
+        ? `It has run past ${WARM_BUDGET_S / 60} minutes: switch to the zero-call wait. Run --wait-agent ${id} --until-done with run_in_background: true, then end your turn; it wakes you when the agent is done.`
+        : `Call again now, with Bash timeout: 270000: --wait-agent ${id}${maxS === 240 ? "" : " --max " + maxS} (each call keeps your cache warm)`));
       return 0;
     })().then(c => process.exit(c), err => { console.error("could not reach the bridge's agents: " + err.message); process.exit(1); });
     return;
@@ -4993,7 +4999,7 @@ const server = http.createServer(async (req, res) => {
     if (!a) { try { a = (agentsArchiveRead(AGENTS_FILE) || []).filter(x => x && (x.id === id || x.aka === id)).pop(); } catch { a = null; } }
     if (!a) return json(res, 404, {error: {message: "no agent " + id.slice(0, 80)}});
     const steps = Array.isArray(a.steps) ? a.steps : [];
-    return json(res, 200, {agent: {id: a.id, label: a.label || "", state: a.state || "running", status: a.status || "", steps: steps.length, stepsDone: steps.filter(x => x && x.at).length, report: String(a.report || "").slice(0, 300)}});
+    return json(res, 200, {agent: {id: a.id, label: a.label || "", state: a.state || "running", status: a.status || "", steps: steps.length, stepsDone: steps.filter(x => x && x.at).length, report: String(a.report || "").slice(0, 300), startedAt: +a.startedAt || 0}});
   }
   if (url.pathname === "/v1/agents") { // the Agents panel (#1503): GET ?since=rev from the apps; POST {id, event, ...} only from a process on this Mac (the CLI's --agent-*)
     if (req.method === "GET") {

@@ -191,7 +191,8 @@ test("subagentWait: CI waits, long sleeps, wait loops, whole test runs and build
     ["until gh pr view 1 | grep -q MERGED; do sleep 60; done", "slow"], ["nice -n 15 tools/test-clean-home.sh", "slow"], ["xcodebuild -scheme App build", "slow"], ["swift test", "slow"], ["~/bin/update-bridges.sh", "slow"]];
   for (const [command, kind] of refused) { assert.equal(subagentWait({command}).kind, kind, command); assert.equal(subagentWait({command, run_in_background: true}).kind, kind, "background: " + command); }
   assert.equal(subagentWait({command: "ls", timeout: 300000}).kind, "slow");
-  for (const command of ["git status", "sleep 30", "npm ci", "tools/test.sh one AppTests/Foo", "node /x/tools/warm-wait.mjs --log /tmp/a.log -- nice -n 15 tools/test-clean-home.sh", "node /x/tools/bridge.mjs --wait-agent abc --max 240", "git commit -m \"gh run watch\""]) assert.equal(subagentWait({command}), "", command);
+  for (const command of ["git status", "sleep 30", "npm ci", "tools/test.sh one AppTests/Foo", "git commit -m \"gh run watch\""]) assert.equal(subagentWait({command}), "", command);
+  for (const command of ["node /x/tools/warm-wait.mjs --log /tmp/a.log -- nice -n 15 tools/test-clean-home.sh", "node /x/tools/warm-wait.mjs --log /tmp/a.log", "node /x/tools/bridge.mjs --wait-agent abc --max 240", "node /x/tools/bridge.mjs --wait-agent abc"]) assert.equal(subagentWait({command, timeout: 270000}), "", command);
   assert.match(subagentWaitText({kind: "ci", label: "a CI wait"}, {cli: "/b/bridge.mjs"}), /--merge-queue <PR URL>.*report "merge queued" and stop/);
   assert.match(subagentWaitText({kind: "slow", label: "a wait loop"}, {tools: "/b/tools"}), /\/b\/tools\/warm-wait\.mjs --log/);
 });
@@ -207,7 +208,10 @@ test("the hook refuses a sub-agent's CI wait and whole test run, lets the main A
   assert.equal(out(r).permissionDecision, "deny"); assert.match(out(r).permissionDecisionReason, /--merge-queue/);
   r = await call({command: "nice -n 15 tools/test-clean-home.sh"}, sub);
   assert.equal(out(r).permissionDecision, "deny"); assert.match(out(r).permissionDecisionReason, /warm-wait\.mjs --log/);
-  assert.equal((await call({command: "node /x/tools/warm-wait.mjs --log /tmp/s.log -- nice -n 15 tools/test-clean-home.sh"}, sub)).out, "");
+  assert.equal((await call({command: "node /x/tools/warm-wait.mjs --log /tmp/s.log -- nice -n 15 tools/test-clean-home.sh", timeout: 270000}, sub)).out, "");
+  r = await call({command: "node /x/tools/warm-wait.mjs --log /tmp/s.log"}, sub);
+  assert.equal(out(r).permissionDecision, "deny", "a check-in with no timeout"); assert.match(out(r).permissionDecisionReason, /timeout: 270000/);
+  assert.equal((await call({command: "node /x/tools/warm-wait.mjs --log /tmp/s.log --until-done", run_in_background: true}, sub)).out, "", "the zero-call wait");
   assert.equal((await call({command: "nice -n 15 tools/test-clean-home.sh", run_in_background: true})).out, "", "the main AI is not a sub-agent");
   writeFileSync(path.join(sb.state, "hook.json"), JSON.stringify({profile: "home", guards: {subagentWaits: false}}));
   assert.equal((await call({command: "gh run watch 9"}, sub)).out, "", "guards.subagentWaits: false turns it off");
@@ -221,6 +225,44 @@ test("warm-wait: starts the command, returns within --max while it runs, then re
   assert.equal(r.status, 4); assert.match(r.stdout, /finished: exit 4/); assert.match(r.stdout, /first\nsecond/);
   r = spawnSync(process.execPath, [ww, "--log", path.join(d, "none.log")], {encoding: "utf8"});
   assert.equal(r.status, 2);
+});
+
+test("warm waits (to-do #1350): a foreground check-in needs a Bash timeout that covers its 4-minute step; --until-done only in the background", () => {
+  const ww = "node /x/tools/warm-wait.mjs --log /tmp/a.log", wa = "node /x/tools/bridge.mjs --wait-agent w1";
+  for (const [input, why] of [
+    [{command: ww}, /no Bash timeout/], [{command: ww + " -- npm test"}, /no Bash timeout/], [{command: wa}, /no Bash timeout/],
+    [{command: ww + " --max 240", timeout: 200000}, /timeout of 200 s, shorter than its 240 s step/],
+    [{command: ww + " --max 170", timeout: 200000}, /step of 170 s/], [{command: wa + " --max 60", timeout: 270000}, /step of 60 s/],
+    [{command: ww + " --until-done", timeout: 600000}, /--until-done\) in the foreground/], [{command: wa + " --until-done"}, /in the foreground/],
+  ]) { const w = subagentWait(input); assert.equal(w.kind, "step", input.command); assert.match(w.label, why, input.command); }
+  for (const input of [{command: ww, timeout: 270000}, {command: ww + " --max 200", timeout: 215000}, {command: ww + " && node /x/tools/bridge.mjs --agent-step --self 2", timeout: 255000},
+    {command: ww + " --until-done", run_in_background: true}, {command: wa + " --until-done", run_in_background: true}, {command: ww + " -- npm test", run_in_background: true}]) assert.equal(subagentWait(input), "", input.command);
+  const text = subagentWaitText({kind: "step", label: "no Bash timeout"}, {cli: "/b/bridge.mjs", tools: "/b/tools"});
+  assert.match(text, /timeout: 270000/); assert.match(text, /--until-done/); assert.match(text, /run_in_background: true/);
+});
+
+test("warm-wait --until-done: one call that returns only when the command finished (no 'still running')", t => {
+  const d = tempDir(t, "rh-wwu-"), log = path.join(d, "run.log"), ww = path.join(TOOLS, "warm-wait.mjs");
+  let r = spawnSync(process.execPath, [ww, "--log", log, "--max", "1", "--until-done", "--", "sh", "-c", "sleep 3; echo late; exit 3"], {encoding: "utf8"});
+  assert.equal(r.status, 3); assert.doesNotMatch(r.stdout, /still running/); assert.match(r.stdout, /finished: exit 3/); assert.match(r.stdout, /late/);
+  r = spawnSync(process.execPath, [ww, "--log", log, "--until-done"], {encoding: "utf8"}); // a waiter on a finished log
+  assert.equal(r.status, 3);
+});
+
+test("warm-wait: past 72 minutes (18 check-ins, one cache rebuild) 'still running' says to switch to the zero-call wait", async t => {
+  const {main, WARM_BUDGET_S, CHECKIN_USD, REBUILD_USD} = await import(path.join(TOOLS, "warm-wait.mjs"));
+  assert.equal(WARM_BUDGET_S, 72 * 60); assert.equal(Math.round(REBUILD_USD / CHECKIN_USD), 18);
+  const d = tempDir(t, "rh-wwb-"), log = path.join(d, "run.log");
+  const child = spawn("sleep", ["30"], {stdio: "ignore"}); t.after(() => child.kill());
+  const lines = [], orig = console.log; console.log = s => lines.push(String(s));
+  try {
+    writeFileSync(log + ".state.json", JSON.stringify({pid: child.pid, cmd: "sleep 30", startedAt: Date.now() - 10 * 60000}));
+    assert.equal(await main(["--log", log, "--max", "1"]), 75);
+    assert.match(lines.at(-1), /call again now .*timeout: 270000/); assert.doesNotMatch(lines.at(-1), /--until-done/);
+    writeFileSync(log + ".state.json", JSON.stringify({pid: child.pid, cmd: "sleep 30", startedAt: Date.now() - 73 * 60000}));
+    assert.equal(await main(["--log", log, "--max", "1"]), 75);
+    assert.match(lines.at(-1), /past 72 minutes/); assert.match(lines.at(-1), /--until-done/); assert.match(lines.at(-1), /run_in_background: true/);
+  } finally { console.log = orig; }
 });
 
 // ---- one real throwaway bridge: a fake worker queues its PRs with the CLI; the watcher merges on green, files on red,

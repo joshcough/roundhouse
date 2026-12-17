@@ -88,7 +88,7 @@ Flags every command takes: `--port`, `--host`, `--token`, `--claude`, `--no-clau
 - `--merge-queue <pr> [--worktree <abs path>] [--branch <name>] [--agent <agent id>] [--ui-review] [--json]`
 - `--merge-queue-list [--json]`
 - `--merge-signoff <pr> [--not-signed] [--leftovers <text>] [--rewalked <text>]`
-- `--wait-agent <id> [--max <seconds, at most 240>]`
+- `--wait-agent <id> [--max <seconds, at most 240>] [--until-done]`
 - `--board [--once]`
 - `--feedback <text> [--area <area>] [--title <title>] [--state-dir <dir>]`
 - `--feedback-flush [--state-dir <dir>]`

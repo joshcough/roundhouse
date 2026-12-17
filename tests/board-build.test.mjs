@@ -17,6 +17,9 @@ import {scaleText} from "../board/tools/text-scale.mjs";
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..");
 const read = p => fs.readFileSync(path.join(ROOT, p), "utf8");
 
+// a macOS job hangs on the changes job: `needs: changes` (or a chain link `needs: [changes, <the job before>]` run with
+// !cancelled()), then `if:` on its output
+const HANGS = "needs: (?:changes|\\[changes, [a-z-]+\\])\\n\\s+if: (?:\\$\\{\\{ !cancelled\\(\\) && )?needs\\.changes\\.outputs\\.";
 test("bridge/board was built from the board/ sources in this commit (cd board && npm run build)", t => {
   // Branches never commit bridge/board (tools/built-files.mjs): a branch that changed board/ carries main's build until
   // CI's board job rebuilds it on main after the merge (tools/regen-main.sh, which checks this same stamp before it pushes).
@@ -84,7 +87,7 @@ test("CI: every job on a push to main, on every pull request and by hand; each S
   assert.doesNotMatch(yml, /inputs\.swift/);
   const job = name => yml.split(`\n  ${name}:\n`)[1]?.split(/\n  [a-z-]+:\n/)[0] ?? "";
   for (const [name, out] of [["swift", "swift"], ["swift-vendor", "vendor"], ["ios-app", "app"]]) {
-    assert.match(job(name), new RegExp(`needs: changes\\n\\s+if: needs\\.changes\\.outputs\\.${out} == 'true'\\n`), `${name} runs when ${out} changes`);
+    assert.match(job(name), new RegExp(`${HANGS}${out} == 'true'(?: \\}\\})?\\n`), `${name} runs when ${out} changes`);
     assert.match(job(name), /runs-on: macos-/);
   }
   const changes = job("changes");
@@ -104,7 +107,11 @@ test("CI: macOS runners only when needed, so a job GitHub never places cannot pa
   const job = name => yml.split(`\n  ${name}:\n`)[1]?.split(/\n  [a-z-]+:\n/)[0] ?? "";
   const mac = [...yml.split("\njobs:\n")[1].matchAll(/^  ([a-z-]+):$/gm)].map(m => m[1]).filter(n => /runs-on: macos-/.test(job(n)));
   assert.deepEqual(mac.sort(), ["install", "ios-app", "ios-ui", "swift", "swift-vendor"], "the macOS jobs");
-  for (const n of mac) assert.match(job(n), /needs: changes\n\s+if: needs\.changes\.outputs\.[a-z]+ == 'true'\n/, `${n} hangs on the changes job`);
+  for (const n of mac) assert.match(job(n), new RegExp(`${HANGS}[a-z]+ == 'true'(?: \\}\\})?\\n`), `${n} hangs on the changes job`);
+  // at most two macOS runners at a time (#267): two chains, each link after the one before even when it failed or was skipped
+  assert.match(job("swift-vendor"), /needs: \[changes, install\]\n\s+if: \$\{\{ !cancelled\(\) && /);
+  assert.match(job("swift"), /needs: \[changes, swift-vendor\]\n\s+if: \$\{\{ !cancelled\(\) && /);
+  assert.match(job("ios-ui"), /needs: \[changes, ios-app\]\n\s+if: \$\{\{ !cancelled\(\) && /);
   const changes = job("changes");
   assert.match(changes, /install: \$\{\{ steps\.diff\.outputs\.install \}\}/);
   assert.ok(changes.split("\n").some(l => l.includes("watch install ") && l.includes("install\\.sh") && l.includes("tools/(install-agent-console")), "install watches the installer");

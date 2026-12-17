@@ -62,7 +62,9 @@ spec = describe "to-do lanes: whose move it is" do
     map (\t -> map moveText t.moves) answered `shouldEqual` [ [ "You → Claude" ] ]
     map (\t -> { turn: t.turn, step: t.yourStep <#> _.n, moves: map _.to t.moves }) old `shouldEqual` [ { turn: Nothing, step: Nothing, moves: [] } ]
   it "a Claude row in his lane: the tag, the step as the headline, its choices, what Claude does next, Back to Claude" do
-    let f = facts ForYou his []
+    let f = facts ForYou his [ 450 ]
+    elem "testid=ai.todos.yourstep.450" (facts ForYou his []) `shouldEqual` false -- to-do #1272: closed, the tag says it; opened, the step
+    elem "text=Your step 1 of 3" (facts ForYou his []) `shouldEqual` true
     for' [ "testid=ai.todos.row.450", "text=Your step 1 of 3", "testid=ai.todos.yourstep.text.450", "testid=ai.todos.yourstep.option.450.1.0", "testid=ai.todos.yourstep.option.450.1.1", "text=Yes", "text=No", "text=Then Claude: Run the installer, Prove one take", "text=Not yours?", "testid=ai.todos.yourstep.passback.450", "text=Back to Claude" ] \x -> { x, has: elem x f } `shouldEqual` { x, has: true }
     elem "testid=ai.todos.row.450" (facts ForClaude his []) `shouldEqual` false -- never idle in Claude's tab
   it "after his pick the row is in Claude's tab with no step of his; its detail keeps the answer and the move" do
@@ -71,10 +73,10 @@ spec = describe "to-do lanes: whose move it is" do
     for' [ "testid=ai.todos.row.450", "testid=ai.todos.stepvalue.450.1", "text=Yes", "text=Claude (sent back)", "testid=ai.todos.info.moves.450" ] \x -> { x, has: elem x f } `shouldEqual` { x, has: true }
     elem "testid=ai.todos.yourstep.450" f `shouldEqual` false
   it "a step that asks for a value has its field and Send; a plain step of his has one button; his own row has no Back to Claude" do
-    let v = facts ForYou valued []
+    let v = facts ForYou valued [ 7 ]
     for' [ "testid=ai.todos.yourstep.input.7.1", "testid=ai.todos.yourstep.send.7.1", "text=Send to Claude" ] \x -> { x, has: elem x v } `shouldEqual` { x, has: true }
     elem "testid=ai.todos.yourstep.passback.7" v `shouldEqual` false
-    let q = facts ForYou plain []
+    let q = facts ForYou plain [ 8 ]
     for' [ "testid=ai.todos.yourstep.done.8.1", "text=Done, back to Claude", "testid=ai.todos.yourstep.passback.8" ] \x -> { x, has: elem x q } `shouldEqual` { x, has: true }
   it "every row carries its owner: You (green) or Claude (blue); a Later row none" do
     map (\t -> ownerOf t <#> _.text) (his <> old) `shouldEqual` [ Just "Claude", Just "You" ]

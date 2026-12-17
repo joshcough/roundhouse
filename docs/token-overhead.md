@@ -7,30 +7,61 @@ plain session reads and writes those too.
 
 Rerun it any time: `node tools/token-overhead.mjs` (add `--json`, `--api`, or `--transcripts <dir>`; see the end).
 
-## What it costs (the week to 2026-12-16)
+## What it costs (24 hours after the first cuts, 2026-12-17)
 
-These numbers are from the week before the token cuts that went live on 2026-12-16 at about 19:55 PST (UTC+8) (#209,
-#211): 2026-12-10 to the cut, one person's heavy week of home use on one Mac, at list prices, from the built-in report
-(`node tools/token-report.mjs --now 2026-12-16T19:55:00+08:00`). They are the cost before the cuts; the after-measure is
-a separate job. That week cost $437 a day in all; **Roundhouse overhead was about $122 a day, 28% of total Claude cost
-(range $56 to $160, 13% to 37%)**. Its sources:
+One person's home use on one Mac, at list prices, from the built-in report. The first token cuts (#209, #211) went live
+on 2026-12-16 at 11:55 UTC; the after-measure is the 24 hours from then. #214 to #217 landed in its first hour.
 
-| Source | A day | Share of total cost | Which model runs it | Switch that cuts it |
+| | Before: 5 full days | Before: week average | After: 24 hours |
+|---|---:|---:|---:|
+| Total a day | $388 | $437 | $517 |
+| Overhead, best estimate (low to high) | $96, 25% (14% to 34%) | $122, 28% (13% to 37%) | $105, 20% (16% to 26%) |
+| With warm-wait polls counted as overhead | about 25% | about 28% | about 29% |
+
+Sources, a day (before = the week average):
+
+| Source | Before | After | Which model runs it | Switch that cuts it |
 |---|---:|---:|---|---|
-| The coordinator session, all of it (answering you $17, relaying and watcher wakes $46) | $63 | 14% | the main session's model | none |
-| Cache rebuilds in workers and reviewers after a pause of 5 minutes or more (after going idle $43, after a slow command or wait $31) | $73 | 17% (10% after going idle) | that worker's or reviewer's model | none |
-| Bridge-only calls in workers and reviewers (1,241 step ticks and receipts that week) | $10 | 2.3% | that worker's or reviewer's model | none |
-| Helpers a worker started | $14 | 3.1% (half counted in the best estimate) | the model picked for each job | Workers may start helpers |
+| The coordinator session, all of it | $63 (941 calls, 228k tokens and 6.7¢ a call) | $67 (1,019 calls, 218k and 6.6¢) | the main session's model | none |
+| Cache rebuilds after going idle 5+ minutes (workers, reviewers) | $43 | $4 | that agent's model | none |
+| Cache rebuilds after a slow command or wait | $31 | $25 | that agent's model | none |
+| Warm-wait polls (booked as the job, not overhead, by the report) | about $0 | $48 (807 calls) | that agent's model | none |
+| Bridge-only calls in workers and reviewers | $10 (177 calls) | $28 (607 calls) | that agent's model | none |
+| Helpers a worker started (half in the best estimate) | $14 | $12 | the model picked for each job | Workers may start helpers |
 
-Low ($56): the coordinator less its real answering, and the bridge-only calls. Best ($122): the whole coordinator, the
-bridge-only calls, the rebuilds after going idle, half the helpers. High ($160): every row in full. An independent audit
-of the same week found $58 / $120 / $165 (and $432 a day in all): the report is within 5% of each. Its bridge-only and
-helper rows are lower than the audit's ($11 and $18) because the report books each call once: a helper's rebuilds and
-tick calls are in those rows, not in the helpers' row.
+What it means: idle rebuilds nearly vanished, but warm-wait polls took their place at about the same cost (rebuilds
+plus polls $77 a day after, $73 before). The overhead share fell from 28% to 20% only because the report books the polls
+as the worker's job; counted as overhead they put the day at about 29%. The coordinator's cost per call did not move.
+The text Roundhouse adds (the tables below) is a small part: the cost is calls, each re-reading a large context.
 
-Watchers are scripts and use no model; a watcher wake is one main-session turn and cost 11.9-18.0 cents that week.
-Reviews count as work you would do anyway. The README's "What it costs in tokens" has the per-wake and review tables
-with their switches. Token counts are exact (transcript usage); which calls count as overhead is a judgement, hence the
+Why two "before" columns: the week to the cut holds 6.4 days of data (the first transcript is from 2026-12-10 03:38
+UTC) and its last day was an outlier ($1,067, overhead 32.5%, $238 of cache rebuilds, $284 of Fable in workers). Its
+daily totals, 24 hours from 11:55 UTC each: $53, $371, $441, $36, $506, $585, $1,067. The 5 full days before the
+outlier ($371 to $585) are the fairer line. The after-day was busy: 88 agents started by the coordinator and 69 by other
+agents (70 and 21 a day before); Fable ran reviewers and only the hardest builds (workers' Fable $6 against $61 a day).
+
+By model, after: Opus 5.5 $349 (67%), Fable $143 (28%), Sonnet 5.5 $25 (5%); before, a day: $312 (71%), $117 (27%),
+$8 (2%). Reviewers, which are baseline: $131 a day (25%), almost all Fable, against $66 (15%).
+
+### How the 24 hours were measured
+
+`tools/token-report.mjs` reports whole local days ending at `--now` and leaves out calls after it. A window that starts
+mid-day is two runs from the same local midnight, subtracted on the window totals (the `week` fields of `--json`):
+
+```
+node tools/token-report.mjs --json --now 2026-12-17T11:55:00Z --days 2 > a.json   # midnight 12-16 to the window end
+node tools/token-report.mjs --json --now 2026-12-16T11:55:00Z --days 1 > b.json   # same midnight to the window start
+```
+
+(Days are the machine's local days; here UTC+8.) Without `--cache`: a cached account made for an earlier `--now` is reused, cut short, for a later `--now`.
+Classification does not depend on `--now`, so nothing is lost or counted twice at the cut. Two independent
+scripts re-read every transcript, counted each call once by message id, and matched the report's totals to the cent
+(after: 8,468 calls, $517.20; the week before: 44,585 calls, $3,059.66). Polls are the calls that ran
+`tools/warm-wait.mjs`; a separate reviewer checked every figure here.
+
+Watchers are scripts and use no model; a watcher wake is one main-session turn, 10 to 24 cents the day after. Reviews
+count as work you would do anyway. The README's "What it costs in tokens" has the per-wake and review tables with
+their switches. Token counts are exact (transcript usage); which calls count as overhead is a judgement, hence the
 range.
 
 The sections below measure the text Roundhouse adds. Text length alone undercounts the cost: each piece of text also

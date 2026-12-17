@@ -81,65 +81,87 @@ The app on an iPhone and an iPad, in its demo mode (Settings, Connection, **Try 
 ## What it costs in tokens
 
 Roundhouse runs more Claude calls than plain terminal Claude Code: a coordinator session that relays, workers that
-pause and pick up again, bridge commands. **These numbers are from the week before the token cuts that went live on
-2026-12-16 at about 19:55 PST (UTC+8) (#209, #211)**: 2026-12-10 to 2026-12-16 19:55, one person's heavy week of home use on one
-Mac, at list prices, from the built-in report (`node tools/token-report.mjs --now 2026-12-16T19:55:00+08:00`). They show
-the cost before the cuts, not after; the after-measure is a separate job. Your own week will differ.
+wait and pick up again, bridge commands. These numbers are one person's home use on one Mac, at list prices, from the
+built-in report (`node tools/token-report.mjs`), checked by an independent re-count and a separate reviewer. Your own
+use will differ.
 
-That week cost $437 a day in all. **Roundhouse overhead was about $122 a day, 28% of total Claude cost (range $56 to
-$160, 13% to 37%).**
+**Measured: the 24 hours after the first token cuts** (#209, #211; live 2026-12-16 11:55 UTC, measured to 2026-12-17
+11:55 UTC), against the week before them:
 
-| Where the overhead comes from | Share of total cost | Which model runs it | Switch that cuts it |
-|---|---:|---|---|
-| The coordinator session: every main-session call re-reads its context (relaying, watcher wakes, bridge commands, and answering you) | about 14% ($63 a day); 11% without its real answering | the main session's model | none (compact the session sooner; see the wakes below) |
-| Cache rebuilds in workers and reviewers after a pause of 5 minutes or more (their cache lasts 5 minutes, the main session's an hour) | about 10% after going idle; 17% counting pauses for slow commands and waits | that worker's or reviewer's model | none |
-| Bridge-only calls in workers and reviewers (step ticks, receipts) | about 2.3% | that worker's or reviewer's model | none |
-| Helpers a worker started (half counted as overhead) | about 1.6% (3.1% in all) | the model picked for each job | Workers may start helpers |
-| **All overhead** | **about 28% (13% to 37%)** | | |
+| | Before: 5 full days | Before: week average | After: 24 hours |
+|---|---:|---:|---:|
+| Total cost a day | $388 | $437 | $517 |
+| Overhead, by the report's rules (best estimate) | $96, 25% | $122, 28% | $105, 20% |
+| Overhead range (low to high) | 14% to 34% | 13% to 37% | 16% to 26% |
+| Overhead counting the waits that replaced rebuilds (see below) | about 25% | about 28% | **about 29%** |
 
-The low end (13%) counts the coordinator less its real answering, and the bridge-only calls; the best estimate adds the
-answering (plain Claude Code would do that work in its own session, without the coordinator's context), the rebuilds
-after going idle and half the helpers; the high end (37%) counts every rebuild and every helper in full. Each call is
-counted once, in one row. Watchers are scripts and use no model: what they cost is the main-session turn each one
-wakes. Per wake, that week:
+The week average includes the day just before the cuts ($1,067, an outlier) and holds only 6.4 days of data; the five
+full days before that day are the fairer line. One day after is not a trend: it was a busy day (88 agents started by
+the coordinator and 69 started by other agents, against 70 and 21 a day before), and four more changes (#214 to #217)
+landed in its first hour.
 
-| Watcher wake | Per wake | Switch that cuts it |
-|---|---:|---|
-| Watcher restart (its wait ran out) | 11.9¢ | none |
-| Ready to-dos (TODO READY, QUEUE READY) | 15.9¢ | Wake Claude when a to-do is ready |
-| Idle and stalled work (TODO IDLE, STALLED) | 18.0¢ | Wake Claude about idle or stalled work |
-| Messages from another bridge (PEER MSG) | 16.9¢ | none |
-| Work check (WORK CHECK) | 12.6¢ | Work check every 10 minutes |
+**What the cuts did.** They moved cost more than they cut it:
+
+| Source | Before (week, a day) | After (a day) | What changed |
+|---|---:|---:|---|
+| Cache rebuilds in workers and reviewers after going idle 5+ minutes | $43 (9.8% of cost) | $4 (0.8%) | Workers no longer sit idle past their 5-minute cache |
+| Warm-wait polls (a call every few minutes instead of one long wait) | about $0 | $48 (9.2%), 807 calls, about 6¢ each | New; the report books them as the worker's own job, not overhead |
+| Cache rebuilds after a slow command or wait | $31 | $25 | |
+| The coordinator session, all of it | $63 (941 calls, 6.7¢ each) | $67 (1,019 calls, 6.6¢ each) | Not cut: each call re-reads about 220k tokens of context |
+| Bridge-only calls in workers and reviewers (step ticks, waiting on a helper, merge queue) | $10 (177 calls) | $28 (607 calls) | Up: more agents, and waiting on a helper is a bridge command |
+| Helpers a worker started | $14 | $12 | |
+
+Rebuilds plus polls cost $77 a day after, against $73 before. By the report's rules overhead fell from 28% to 20%;
+counting the polls, which exist only because Roundhouse keeps every wait under the 5-minute cache, it is about 29%,
+the same as before. The next cut is waiting itself: a wait that costs no call at all (as #209 did for the watcher), and
+a report that counts the polls as overhead.
+
+The fixed text Roundhouse adds did not change and is small: about 14,900 tokens in the coordinator's context (brief
+and skill), and 44 to 49 tokens for a watcher line, a reply or a step tick
+([docs/token-overhead.md](docs/token-overhead.md)). The cost is the number of calls, each re-reading a large context,
+not the text.
+
+By model, the day after: Opus 5.5 67% of cost, Fable 28%, Sonnet 5.5 5%. Reviews are work you would do anyway, so they
+are baseline, not overhead: reviewers cost $131 a day (25%), almost all of it Fable, with 55 UI reviews that day. Each
+kind of review has its switch (below).
+
+How each piece is counted: the low end counts the coordinator less its real answering, and the bridge-only calls; the
+best estimate adds the answering (plain Claude Code would do that work in its own session, without the coordinator's
+context), the rebuilds after going idle and half the helpers; the high end counts every rebuild and helper in full.
+Each call is counted once, in one row. Watchers are scripts and use no model: what they cost is the main-session turn
+each one wakes. Per wake, the day after:
+
+| Watcher wake | A day | Per wake | Switch that cuts it |
+|---|---:|---:|---|
+| Watcher exits (most deliver a line; the rest are its wait running out) | 127 | 10.2¢ | none |
+| Ready to-dos (TODO READY, QUEUE READY) | 39 | 24.3¢ | Wake Claude when a to-do is ready |
+| Messages from another bridge (PEER MSG) | 1 | 40¢ | none |
+| Idle and stalled work (TODO IDLE, STALLED) | 0 | 18¢ the week before | Wake Claude about idle or stalled work |
+| Work check (WORK CHECK) | 0 | 13¢ the week before | Work check every 10 minutes |
 
 A wake's cost is mostly re-reading the main session's context, so it grows with the context.
 
-Reviews are work you would do anyway, so they are not overhead, but each kind has its switch:
-
-| Review | Share of total cost | Which model runs it | Switch that cuts it |
-|---|---:|---|---|
-| Code review, first round | 6.0% | Fable, or Opus with **Fable for reviewers** off | none |
-| UI reviews | 3.5% | Fable, or Opus with **Fable for reviewers** off | UI review |
-| Plan reviews | 2.6% | Fable, or Opus with **Fable for reviewers** off | Plan review |
-| Extra review rounds | 0% (none that week) | Fable, or Opus with **Fable for reviewers** off | Review rounds per job |
-
-That week 78% of the reviewers' cost was Fable. A reviewer's cache rebuilds and bridge-only calls are in the overhead
-rows above, not here.
+| Review | Which model runs it | Switch that cuts it |
+|---|---|---|
+| Code review, first round | Fable, or Opus with **Fable for reviewers** off | none |
+| UI reviews | Fable, or Opus with **Fable for reviewers** off | UI review |
+| Plan reviews | Fable, or Opus with **Fable for reviewers** off | Plan review |
+| Extra review rounds | Fable, or Opus with **Fable for reviewers** off | Review rounds per job |
 
 **Settings > Tokens** on the board (and `node tools/token-report.mjs` in a terminal) shows where this profile's tokens
 went over the last 7 days, by part and item, with the switches beside them. It reads only this profile's own Claude Code
 transcripts on this Mac (counts, never their text; no account, key or other profile). It books every API call, in full,
 to the one reason it happened: a call that exists only because of the bridge (a wake, a relay turn, a watcher re-arm, a
 bridge-only call in a worker) counts in full, however short its text. The board shows the best estimate; the terminal
-report and the JSON also give the low and high ends and the four rows above.
+report and the JSON also give the low and high ends.
 
 How it is proved: the token count of every API call is exact, from the usage Claude Code records in its transcripts,
-priced per model from `bridge/token-prices.json`. An independent audit of the same week (to-do #1041) found $432 a day
-in all and $58 / $120 / $165 a day of overhead (low / best / high); the report gives $437, $56, $122 and $160, each
-within 5%. Which calls count as overhead is a judgement, which is why the range is given. `tests/tokens-report.test.mjs`
-checks the report against the audit's figures on a made-up week of transcripts built to the audit's measured costs
-(`tests/helpers/token-audit-fixture.mjs`), and its arithmetic on another made-up folder; those folders are test data
-only, never quoted as a measurement. The fixed text sizes (the brief, the skill, a watcher line) are in
-[docs/token-overhead.md](docs/token-overhead.md).
+priced per model from `bridge/token-prices.json`. Two independent re-counts of the transcripts (each call counted once
+by its message id) match the report's totals to the cent in every window above. Which calls count as overhead is a
+judgement, which is why the range is given and the polls are shown apart. How the 24-hour window was measured (the
+report takes whole days, so two runs are subtracted) is in [docs/token-overhead.md](docs/token-overhead.md).
+`tests/tokens-report.test.mjs` checks the report's arithmetic on made-up transcripts; those are test data only, never
+quoted as a measurement.
 
 The switches are per bridge, saved in its state folder, and apply to the next job with no restart.
 

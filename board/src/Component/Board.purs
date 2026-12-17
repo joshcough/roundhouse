@@ -1852,7 +1852,9 @@ handleAction = case _ of
       Just t, _ | Just t /= had -> liftEffect (TextSize.apply t *> TextSize.save t)
       Nothing, Just t -> liftEffect (Native.post (textSizeMessage t))
       _, _ -> pure unit
-    H.modify_ _ { shell = sh { textSize = sh.textSize <|> had } }
+    -- the sheet of a pairing stays open while it waits and when it fails (its words show there); it closes when it pairs
+    wasPairing <- H.gets _.shell.pairing
+    H.modify_ \st -> st { shell = sh { textSize = sh.textSize <|> had }, profileForm = if wasPairing && not sh.pairing && not sh.failed then Nothing else if not wasPairing && sh.paste && (sh.pairing || sh.failed) && isNothing st.profileForm then Just (maybe ConnectionSettings.addForm (\r -> ConnectionSettings.addForm { name = r.name, url = r.url, pairing = r.pairing }) sh.resume) else st.profileForm } -- a pairing resumed after the page reloaded gets its sheet back
   NativeEvent e | Just a <- decodeAdminEvent (Native.eventDetail e) -> do -- a signed Bridge change came back
     H.modify_ \st -> st { bridgeError = a.error, bridgeUrl = if isNothing a.error then Nothing else st.bridgeUrl, bridgeRestarting = if a.restarting then Just st.now else st.bridgeRestarting }
     handleAction BridgeLoad
@@ -2172,7 +2174,8 @@ saveProfileForm = do
   s <- H.get
   for_ s.profileForm \f -> when (isNothing (ConnectionSettings.formProblem s.shell f)) do
     liftEffect (for_ (ConnectionSettings.saveMessages s.shell f) Native.post)
-    H.modify_ _ { profileForm = Nothing }
+    -- a browser's pairing keeps its sheet: the code and any error show there, and it closes when the pairing is done
+    unless (s.shell.paste && f.mode == "add") (H.modify_ _ { profileForm = Nothing })
 
 key :: forall o m. MonadAff m => MonadBridge m => KeyAction -> H.HalogenM State Action () o m Unit
 key = case _ of

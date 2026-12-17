@@ -546,7 +546,8 @@ export function installShell({win = globalThis, store = null, storage = globalTh
   if (!alone && !pending && !active && here) { win.location.replace(boardUrlFor("", win.location.hash)); return {redirecting: true}; }
   // with nothing paired yet, the app opens on Settings, where Add profile is
   if (alone && !active) { try { if (!win.location.hash || win.location.hash === "#" || win.location.hash === "#/") win.location.hash = "#/settings"; } catch (_) { /* no location */ } }
-  let note = "", busy = false, link = null;
+  let note = "", busy = false, link = null, code = "", failed = false;
+  const resume = pending ? {name: pending.name || "", url: pending.url || "", pairing: pending.pairing || ""} : null; // what the form held before the reload
   const loaded = st.all().catch(() => []);
   const liveProfile = active ? loaded.then(list => list.find(p => p.id === active.id) || null) : Promise.resolve(null);
   const emit = detail => { try { win.dispatchEvent(new win.CustomEvent("nr-native", {detail})); } catch (_) { /* no window */ } };
@@ -554,11 +555,12 @@ export function installShell({win = globalThis, store = null, storage = globalTh
   async function shell() {
     const list = (await st.all().catch(() => [])).sort((a, b) => a.pairedAt - b.pairedAt);
     const thisMac = alone ? [] : [{id: "this", name: "This Mac", kind: "this", summary: "The bridge that served this page", url: "", hasToken: false, paired: false}];
-    emit({kind: "shell", paste: true, admin: false, prefs: [], note, active: active ? active.id : alone ? "" : "this", ...(alone ? {alone: true, scan: typeof alone.scan === "function"} : {}),
+    emit({kind: "shell", paste: true, admin: false, prefs: [], note, pairing: busy, code, failed, ...(resume ? {resume} : {}), active: active ? active.id : alone ? "" : "this", ...(alone ? {alone: true, scan: typeof alone.scan === "function"} : {}),
       profiles: [...thisMac,
         ...list.map(p => ({id: p.id, name: p.name, kind: p.kind, summary: (p.kind === "direct" ? "Direct · " + host(p.address) : "Relay · " + host(p.relay)) + " · code " + p.code, url: p.kind === "direct" ? p.address : "", hasToken: false, paired: true, relay: p.kind === "direct" ? "" : host(p.relay)}))]});
   }
-  const say = t => { note = t; return shell(); };
+  const say = (t, bad = false) => { note = t; failed = bad; return shell(); };
+  const fail = t => say(t, true);
   // a new page load always (the same address with only its hash changed would not reload)
   const reloadAt = origin => {
     if (alone) { try { win.location.hash = origin ? "" : "#/settings"; } catch (_) { /* no location */ } return win.location.reload(); } // one page: the board on its new profile
@@ -572,12 +574,12 @@ export function installShell({win = globalThis, store = null, storage = globalTh
     return reloadAt(p.origin);
   }
   async function add(m, kind) {
-    if (busy) return say("A pairing is already under way.");
+    if (busy) return fail("A pairing is already under way.");
     // the app's camera: no pasted text, so the QR code on that Mac's board is read here
     if (alone && typeof alone.scan === "function" && !String(m.pairing || "").trim()) {
       let text = "";
-      try { text = String(await alone.scan() || "").trim(); } catch (err) { return say(String(err && err.message || err)); }
-      if (!text) return say("Nothing scanned. Press Add profile to try again, or paste the pairing text there.");
+      try { text = String(await alone.scan() || "").trim(); } catch (err) { return fail(String(err && err.message || err)); }
+      if (!text) return fail("Nothing scanned. Press Add profile to try again, or paste the pairing text there.");
       m = {...m, pairing: text};
     }
     // the page may reach only its own bridge and the live profile's origin (CSP): first reload where it may reach this one
@@ -586,9 +588,9 @@ export function installShell({win = globalThis, store = null, storage = globalTh
       const p = parsePayload(m.pairing || "");
       origin = kind === "direct" ? addressOf(m.url) : new URL(p.relay).origin;
       if (!origin) throw new Error("That address is not http(s)://host[:port].");
-    } catch (err) { return say(String(err && err.message || err)); }
+    } catch (err) { return fail(String(err && err.message || err)); }
     if (!alone && origin !== here) {
-      try { session.setItem(PENDING, JSON.stringify({at: Date.now(), origin, kind, name: m.name || "", url: m.url || "", pairing: m.pairing || ""})); } catch (_) { return say("This browser keeps nothing for the page: it cannot pair."); }
+      try { session.setItem(PENDING, JSON.stringify({at: Date.now(), origin, kind, name: m.name || "", url: m.url || "", pairing: m.pairing || ""})); } catch (_) { return fail("This browser keeps nothing for the page: it cannot pair."); }
       win.location.replace(boardUrlFor(origin, "#/settings"));
       return undefined;
     }
@@ -596,12 +598,13 @@ export function installShell({win = globalThis, store = null, storage = globalTh
     try {
       await say("Pairing…");
       const p = await pair({text: m.pairing || "", name: m.name || (alone && alone.name) || "", via: kind === "direct" ? {kind: "direct", address: m.url} : {kind: "relay"},
-        onCode: code => say("Type " + code + " in the dialog on that Mac. Waiting for it…")});
+        onCode: c => { code = c; return say("Type " + c + " in the dialog on that Mac. Waiting for it…"); }});
       await st.put(p);
       if (alone) { note = ""; return use(p.id); } // the app: the new profile is the one in use (as on the iPhone)
+      busy = false; code = "";
       await say("Paired with " + (kind === "direct" ? host(p.address) : "the bridge through " + host(p.relay)) + " (code " + p.code + "). Press Use to switch to it.");
-    } catch (err) { await say(String(err && err.message || err)); }
-    finally { busy = false; }
+    } catch (err) { busy = false; code = ""; await fail(/failed to fetch|networkerror|load failed/i.test(String(err && err.message)) ? "Could not reach that Mac's relay. Check the connection and try again." : String(err && err.message || err)); }
+    finally { busy = false; code = ""; }
   }
   async function onMessage(m) {
     if (!m || typeof m !== "object" || m.v !== 1) return;

@@ -32,7 +32,9 @@ import Component.View (testId)
 import Data.Argonaut.Core (Json)
 import Data.Array (find, null)
 import Data.Maybe (Maybe(..), fromMaybe, isJust, maybe)
+import Data.Foldable (intercalate)
 import Data.String (trim)
+import Data.String.CodeUnits (singleton, toCharArray)
 import Halogen.HTML as HH
 import Halogen.HTML.Events as HE
 import Halogen.HTML.Properties as HP
@@ -143,9 +145,10 @@ connectionBody :: forall w. ConnView -> Array (HH.HTML w Action)
 connectionBody v =
   map card sh.profiles
     <> (if sh.alone && null sh.profiles && sh.note == "" then [ HH.p [ cls [ "settings-line" ], testId "board.profileNone" ] [ HH.text "Not connected to a Mac yet. Press Add profile and pair this device with your Mac's board." ] ] else [])
-    <> (if noteInCard then [] else note)
+    <> (if noteInCard || (sh.paste && isJust v.form) || codeShown then [] else note)
+    <> (if isJust v.form then [] else codeBlock)
     <>
-      ( if sh.app then [ HH.div [ cls [ "settings-actions" ] ] ([ HH.button [ cls [ if sh.alone && null sh.profiles then "send" else "chip" ], HP.type_ HP.ButtonButton, HE.onClick \_ -> ProfileFormOpen "add" "", testId "board.profileAdd" ] [ HH.text "Add profile" ] ] <> demoButton) ] <> demoNote
+      ( if sh.app then [ HH.div [ cls [ "settings-actions" ] ] ([ HH.button [ cls [ if sh.alone && null sh.profiles then "send" else "chip" ], HP.type_ HP.ButtonButton, HE.onClick \_ -> ProfileFormOpen "add" "", HP.disabled sh.pairing, testId "board.profileAdd" ] [ HH.text "Add profile" ] ] <> demoButton) ] <> demoNote
         else [ HH.p [ cls [ "dim" ], testId "board.profileBrowser" ] [ HH.text "This browser shows the bridge that served it. Add other bridges (through the relay, or by address) in the Roundhouse app on your iPhone, iPad or Mac." ] ]
       )
     <> maybe [] sheet v.form
@@ -154,6 +157,18 @@ connectionBody v =
   -- the shell's last words (Test's answer, an error): in the app they are about the profile in use, so they sit in its
   -- card, by Test; a browser's are about a pairing under way, under the list
   note = if sh.note == "" then [] else [ HH.p [ cls [ "settings-line", "profile-note" ], testId "board.profileNote", HP.attr (HH.AttrName "role") "status" ] [ HH.text sh.note ] ]
+  -- the code to type at the Mac while a pairing waits: large, so it is easy to read across and type
+  codeShown = sh.pairing && sh.code /= ""
+  codeBlock =
+    if codeShown then
+      [ HH.div [ cls [ "pair-code-box" ], testId "board.pairCodeBox" ]
+          [ HH.span [ cls [ "dim" ] ] [ HH.text "Type this code in the dialog on that Mac" ]
+          , HH.span [ cls [ "pair-code" ], testId "board.pairCode", HP.attr (HH.AttrName "aria-label") ("Pairing code " <> spaced sh.code) ] [ HH.text sh.code ]
+          , HH.span [ cls [ "dim" ], HP.attr (HH.AttrName "role") "status" ] [ HH.text "Waiting for that Mac, up to 5 minutes. Closing this does not stop it." ] 
+          ]
+      ]
+    else []
+  spaced = intercalate " " <<< map singleton <<< toCharArray
   noteInCard = sh.app && not sh.paste && isJust (find (\p -> p.id == sh.active) sh.profiles)
 
   card :: Profile -> HH.HTML w Action
@@ -212,7 +227,7 @@ connectionBody v =
   sheet f =
     let
       saved = if f.mode == "edit" then find (\p -> p.id == f.id) sh.profiles else Nothing
-      problem = formProblem sh f
+      problem = if sh.paste && sh.pairing then Nothing else formProblem sh f
       title = case saved of
         Just p -> "Edit " <> p.name
         Nothing -> "Add a profile"
@@ -221,24 +236,32 @@ connectionBody v =
           [ HH.div [ cls [ "profile-sheet" ], testId "board.profileForm", HP.attr (HH.AttrName "role") "dialog", HP.attr (HH.AttrName "aria-modal") "true", HP.attr (HH.AttrName "aria-labelledby") "profile-sheet-title" ]
               ( [ HH.h3 [ HP.id "profile-sheet-title" ] [ HH.text title ]
                 , HH.p [ cls [ "dim" ] ] [ HH.text (intro <> (if f.mode == "add" && not sh.paste then " The new profile becomes the one in use." else "")) ]
-                , field "profileName" "Name" f.name (maybe "Like Home or Work" _.name saved) HP.InputText maxName (ProfileField "name")
+                ]
+                  <> (if sh.paste && f.mode == "add" then codeBlock else [])
+                  <>
+                [ field "profileName" "Name" f.name (maybe "Like Home or Work" _.name saved) HP.InputText maxName (ProfileField "name")
                 ]
                   <> (if sh.paste then pasteGroups f saved else [ addressGroup f saved, relayGroup f saved ] <> roadGroup f saved)
+                  <> (if sh.paste && f.mode == "add" then inlineNote else [])
                   <> maybe [] (\w -> [ HH.p [ cls [ "settings-warn", "profile-problem" ], testId "board.profileProblem", HP.attr (HH.AttrName "role") "status" ] [ HH.text w ] ]) problem
                   <>
                     [ HH.div [ cls [ "settings-actions", "profile-sheet-actions" ] ]
-                        [ HH.button [ cls [ "send" ], HP.type_ HP.ButtonButton, HE.onClick \_ -> ProfileSave, HP.disabled (problem /= Nothing), testId "board.profileSave" ] [ HH.text (saveLabel f) ]
-                        , HH.button [ cls [ "chip" ], HP.type_ HP.ButtonButton, HE.onClick \_ -> ProfileCancel, testId "board.profileCancel" ] [ HH.text "Cancel" ]
+                        [ HH.button [ cls [ "send" ], HP.type_ HP.ButtonButton, HE.onClick \_ -> ProfileSave, HP.disabled (problem /= Nothing || (sh.paste && sh.pairing)), testId "board.profileSave" ] [ HH.text (saveLabel f) ]
+                        , HH.button [ cls [ "chip" ], HP.type_ HP.ButtonButton, HE.onClick \_ -> ProfileCancel, testId "board.profileCancel" ] [ HH.text (if sh.paste && sh.pairing && f.mode == "add" then "Close" else "Cancel") ]
                         ]
                     ]
               )
           ]
       ]
+  -- a pairing's words inside the sheet: a failure is a warning, the wait is plain
+  inlineNote =
+    if sh.note == "" || codeShown then []
+    else [ HH.p [ cls [ if sh.failed then "settings-warn" else "settings-line", "profile-note" ], testId "board.profileNote", HP.attr (HH.AttrName "role") (if sh.failed then "alert" else "status") ] [ HH.text sh.note ] ]
   intro =
     if sh.paste then "A profile is one Mac's bridge. " <> here <> " can read its board and chat there; it never approves anything."
     else "A profile is one Mac. It can have an address, a relay pairing, or both."
   saveLabel f = case f.mode of
-    "add" -> if sh.paste then (if sh.scan && trim f.pairing == "" then "Scan and pair" else "Pair") else if f.relay then "Add and scan the code" else "Add"
+    "add" -> if sh.paste then (if sh.pairing then "Pairing…" else if sh.scan && trim f.pairing == "" then "Scan and pair" else "Pair") else if f.relay then "Add and scan the code" else "Add"
     _ -> "Save"
 
   group tid title body = HH.div [ cls [ "profile-group" ], testId tid, HP.attr (HH.AttrName "role") "group", HP.attr (HH.AttrName "aria-label") title ] ([ HH.h4_ [ HH.text title ] ] <> body)

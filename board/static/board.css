@@ -1482,3 +1482,9 @@ a.plan-work-link { color: var(--link); text-decoration: underline; text-underlin
 .tokens-pace-form input { min-height: 36px; font: inherit; }
 .tokens-pace .settings-actions { margin-top: 8px; }
 @media (pointer: coarse) { .tokens-pace-form input, .tokens-pace .settings-actions .send { min-height: 44px; } }
+/* the pairing code while a pairing waits: big and spaced, to read across the desk and type at the Mac */
+.pair-code-box { display: flex; flex-direction: column; gap: 4px; align-items: center; text-align: center; padding: 12px; border: 1px solid var(--grid); border-radius: 12px; background: var(--bg); }
+.pair-code { font-family: var(--mono); font-size: 32px; line-height: 40px; font-weight: 600; letter-spacing: 6px; color: var(--text); overflow-wrap: anywhere; user-select: all; }
+.profile-sheet .profile-note { margin: 0; }
+.pair-code-box { margin-bottom: 12px; }
+.profile-sheet .pair-code-box { margin-bottom: 0; }

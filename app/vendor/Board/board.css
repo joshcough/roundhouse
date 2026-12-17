@@ -700,6 +700,7 @@ body:has(.toast) .pane:not(.p-chat) { padding-bottom: calc(4em + 80px); }
 .detail-none p { margin: 0 0 6px; color: var(--dim); }
 .detail-none .ask, .about-clear { background: var(--panel2); border: 1px solid var(--grid); border-radius: 12px; padding: 3px 12px; cursor: pointer; }
 .detail-none .ask:hover { border-color: var(--accent); }
+.detail-none:has(.later-btn) { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; } /* story #253: Move to Later / Bring back beside Reply; wrapped, an even gap */
 .fact { display: flex; gap: 10px; align-items: baseline; flex-wrap: wrap; }
 .fact-k { flex: none; width: 72px; font-size: calc(12px * var(--ts, 1)); }
 .fact-v { flex: 1; min-width: 0; overflow-wrap: anywhere; }
@@ -825,6 +826,8 @@ body:has(.toast) .pane:not(.p-chat) { padding-bottom: calc(4em + 80px); }
 .row.todo .lead { display: flex; align-items: baseline; gap: 8px; flex: 0 1 auto; min-width: 0; max-width: 100%; }
 .row.todo .lead .title { flex: 0 1 auto; min-width: 0; }
 .row.todo .row-meta { flex: 1 1 auto; min-width: 0; max-width: 100%; display: flex; flex-wrap: wrap; align-items: center; justify-content: flex-end; gap: 4px 8px; }
+.row.todo .row-meta:has(> .pin) { min-width: min-content; } /* story #253: a parked row's owner tag is never clipped */
+.row.todo .row-meta > .pin { flex-shrink: 0; }
 .row.todo .row-meta .chip { font-size: calc(11px * var(--ts, 1)); padding: 0 8px; margin-right: auto; }
 .row.todo .src-tag.src-quick { display: none; }
 /* To-do #1272 ("They can't be shrunk down to one line or even two lines"): a closed to-do row is at most 2 lines. The

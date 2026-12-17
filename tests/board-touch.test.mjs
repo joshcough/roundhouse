@@ -125,3 +125,32 @@ test("to-do #1290: the chat with a card up, the pill, a small pull, the reaction
   assert.match(js, /addEventListener\("click", e => \{ if \(longPress\.eat\)/, "the lift after a long press is no tap");
   assert.match(read("board/src/Component/Board.purs"), /isNothing st\.reactOpen\) followEnd/, "an open reactions bar holds the log still");
 });
+
+test("to-do #1338: the chat's 1 s redraw skips unchanged notes; at Huge the newest note shows over a card; a size change keeps the end; a long press is not restarted by a busy page", async () => {
+  // The real-page proof: node board/tools/shots.mjs <port> --scroll <out dir> (sections 8-10: the redraw at 340 and 520
+  // notes, the long press with 520, Huge with the card up).
+  const panel = read("board/src/Component/ChatPanel.purs");
+  assert.match(panel, /HK\.div \[ cls \[ "chatlog-notes" \] \]/, "the notes are keyed");
+  assert.match(panel, /HH\.lazy itemView \(keep sameCell k \(cellOf it\)\)/, "each note is drawn lazily from a cell kept while equal");
+  assert.match(panel, /sameCell a b = a\.it == b\.it && a\.open == b\.open && a\.busy == b\.busy && a\.look == b\.look/, "a cell is equal only with its note, bar, pictures and references the same");
+  assert.match(panel, /"data-follow"/, "the log says whether it follows its end");
+  // Utils.Memo.keep: the object kept under a key comes back while the new one is equal, a changed one replaces it
+  const {keep, keepOn} = await import(path.join(ROOT, "board/src/Utils/Memo.js"));
+  const same = a => b => a.n === b.n;
+  const a = {n: 1}, b = {n: 1}, c = {n: 2};
+  assert.equal(keep(same)("t:x")(a), a);
+  assert.equal(keep(same)("t:x")(b), a, "an equal value gives back the kept one (Halogen.HTML.lazy then skips the note)");
+  assert.equal(keep(same)("t:x")(c), c, "a changed value is kept from now on");
+  assert.equal(keep(same)("t:x")({n: 2}), c);
+  let made = 0;
+  assert.equal(keepOn("t:r")("words")(() => ++made), 1);
+  assert.equal(keepOn("t:r")("words")(() => ++made), 1, "worked out once while its words stay the same");
+  assert.equal(keepOn("t:r")("other")(() => ++made), 2);
+  const js = read("board/src/Utils/Dom.js");
+  assert.match(js, /export const watchChatEnd/, "a size change at the end keeps the log at its end");
+  assert.match(js, /el\.dataset\.follow === "1" && !userScrolling\(\)\) el\.scrollTop = el\.scrollHeight/, "only while it follows the end and nobody scrolls");
+  assert.match(js, /if \(late <= 80\) count \+= 1;/, "a late tick does not start the press's count again");
+  assert.doesNotMatch(js, /count = late > 80 \? 0/, "the old restart is gone");
+  assert.match(read("board/src/Component/Board.purs"), /liftEffect watchChatEnd/, "new logs are watched on the tick");
+  assert.ok(has(topRules(), ".chat .cards", /max-height: max\(calc\(var\(--log-h, 100vh\) \* \.5\), calc\(var\(--log-h, 100vh\) - 120px\)\); overflow-y: auto; overflow-anchor: none/), "the cards leave the newest note in view and scroll inside");
+});

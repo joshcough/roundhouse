@@ -183,8 +183,11 @@ export const watchLongPress = fire => () => {
     const tick = () => {
       longPress.timer = null;
       if (!still()) return;
+      // To-do #1338: a late tick no longer starts the count again (with 500+ notes each 1 s redraw made one late, and a
+      // press took 0.9 to 1.1 s); it only does not count. His moves queued behind the jam are heard before the next
+      // tick (input comes before timers) and drop the press there, so a drag still never opens it.
       const late = nowMs() - due;
-      count = late > 80 ? 0 : count + 1;
+      if (late <= 80) count += 1;
       if (count >= 5) { longPress.live = 0; longPress.eat = true; fire(id)(); return; }
       due = nowMs() + 100;
       longPress.timer = setTimeout(tick, 100);
@@ -229,4 +232,27 @@ export const revealOther = id => () => {
     (send || f).scrollIntoView({block: "nearest"});
     try { f.focus({preventScroll: true}); } catch (e) { f.focus(); }
   }, 30);
+};
+
+// To-do #1338: the chat log at its end stays at its end when its notes or its own box change size without a scroll
+// (Huge text chosen at the end left it 297 px up, with no pill: no note came, so nothing followed). The board marks the
+// log data-follow="1" while it follows the end (at the end, no bar open, nobody scrolling). The log's height is also
+// kept as --log-h, so a question card taller than the log is cut to leave the newest note in view (board.css).
+const pinned = new WeakSet();
+export const watchChatEnd = () => {
+  if (typeof ResizeObserver !== "function") return;
+  document.querySelectorAll(".chatlog[data-follow]").forEach(el => {
+    if (!pinned.has(el)) {
+      pinned.add(el);
+      let h = -1;
+      el.__pin = new ResizeObserver(() => {
+        const lh = Math.round(el.clientHeight);
+        if (lh !== h) { h = lh; el.style.setProperty("--log-h", lh + "px"); }
+        if (el.dataset.follow === "1" && !userScrolling()) el.scrollTop = el.scrollHeight;
+      });
+      el.__pin.observe(el);
+    }
+    // its parts drawn since (the notes' box, a card that came up) are watched too
+    for (const c of el.children) if (!pinned.has(c)) { pinned.add(c); el.__pin.observe(c); }
+  });
 };

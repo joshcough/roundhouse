@@ -109,13 +109,17 @@ render p =
     , HE.handler (EventType "drop") ChatDrop
     ]
     [ HH.div [ cls [ "chatlog" ], HP.ref (H.RefLabel "chatlog"), HE.onScroll \_ -> ChatScrolled, testId "ai.chat.log" ]
-        ( (if p.more then [ button [ "more" ] "ai.chat.older" OlderThread "Show older" ] else [])
-            <> (if null p.rows then [ HH.p [ cls [ "empty" ] ] [ HH.text (if p.loaded then "No messages yet." else "Loading…") ] ] else map item (items p.tz p.now p.rows))
-            <> (if typing p.now p.rows then [ typingBubble ] else [])
-            -- to-do #1290: the cards are the log's last item, not a strip of their own over the box. On a phone that
-            -- strip left the log 190 px, and a drag that began on a card moved nothing; in the log it scrolls with it.
-            <> (if null p.cards && null p.holds then [] else [ HH.div [ cls [ "cards" ], testId "ai.chat.cards" ] (map hold p.holds <> map card p.cards) ])
-        )
+        -- to-do #1290: the cards are the log's last item, not a strip of their own over the box. On a phone that strip
+        -- left the log 190 px, and a drag that began on a card moved nothing; in the log it scrolls with it. The notes
+        -- have a box of their own so the cards stay the log's second child: a note landing never redraws a card (its
+        -- "Other" field kept its focus and what he typed).
+        [ HH.div [ cls [ "chatlog-notes" ] ]
+            ( (if p.more then [ button [ "more" ] "ai.chat.older" OlderThread "Show older" ] else [])
+                <> (if null p.rows then [ HH.p [ cls [ "empty" ] ] [ HH.text (if p.loaded then "No messages yet." else "Loading…") ] ] else map item (items p.tz p.now p.rows))
+                <> (if typing p.now p.rows then [ typingBubble ] else [])
+            )
+        , if null p.cards && null p.holds then HH.text "" else HH.div [ cls [ "cards" ], testId "ai.chat.cards" ] (map hold p.holds <> map card p.cards)
+        ]
     -- to-do #1290: a row of its own under the log (it used to float 110 px up, over a card or the last note)
     , if p.newPill then HH.div [ cls [ "new-pill-row" ] ] [ button [ "new-pill" ] "ai.chat.new" ToBottom "New messages ↓" ] else HH.text ""
     , HH.div [ cls [ "composer" ] ]

@@ -142,7 +142,36 @@ export function reportNote(a, {todo = null} = {}) {
 export const noteRefusal = text => proofRefusal(text);
 
 // One REPORT row's text (tools/ear-core.mjs prints it as a REPORT line).
-export const reportWakeText = (id, lbl, why) => `agent ${id} "${one(lbl, 80).replace(/"/g, "'")}": ${why.map(w => one(w, 200)).join("; ")}. Read its report and decide.`;
+// tail (to-do #1354): the failing run's log tail the merge queue already read, so the coordinator needs no gh call to see it.
+export const reportWakeText = (id, lbl, why, tail = "") => `agent ${id} "${one(lbl, 80).replace(/"/g, "'")}": ${why.map(w => one(w, 200)).join("; ")}. Read its report and decide.` + (tail ? "\n" + tail : "");
+// The queue entry's red log tail as REPORT lines (to-do #1354): on a red-check REPORT the coordinator ran 25 gh log
+// look-ups a day (1 to 4 calls each) to read what the merge queue had already read once. "" when the entry is not red.
+export const RED_TAIL_LINES = 12, RED_TAIL_CHARS = 1200;
+export function redTail(e) {
+  if (!isObj(e) || e.state !== "red" || !isObj(e.red) || typeof e.red.tail !== "string" || !e.red.tail.trim()) return "";
+  const lines = e.red.tail.replace(/[\u0000-\u0008\u000b-\u001f\u007f]/g, "").split("\n").map(l => l.replace(/\s+$/, "")).filter(l => l.trim()).slice(-RED_TAIL_LINES);
+  let t = lines.join("\n"); if (t.length > RED_TAIL_CHARS) t = t.slice(-RED_TAIL_CHARS).replace(/^[^\n]*\n/, "");
+  return `Log tail of the first failing run (${(e.red.checks || []).map(c => one(c, 40)).join(", ") || "red"}), read once by the merge queue; no gh call needed:\n${t}`;
+}
+
+// ---- the hand-back gate (to-do #1354): what a worker can fix itself before its report reaches the coordinator. A done
+// report the bridge would bounce (an invalid result block, no proof, a UI job whose reviewer has not signed off) cost a
+// REPORT wake (15 a day, 70 coordinator calls, $4.19 measured), and usually a SendMessage back to the same worker. The hook
+// asks before the hand-back (POST /v1/handback-check) and refuses it with these words; at most HANDBACK_GATE_MAX times per
+// worker, then it goes through and the REPORT wake decides. a: the worker's row; res: its parsed result block (or null);
+// problem: why there is none; entry: its PR's merge queue entry. [] when nothing to fix (or not a top-level worker).
+export const HANDBACK_GATE_MAX = 2;
+export function handbackFixes(a, res, problem = "", {reviewer = "UI review:", entry = null} = {}) {
+  if (!reportHandled(a)) return [];
+  if (!res) return [`your report has no usable result block (${one(problem || "none found", 160)}): end it with the JSON result block of your brief`];
+  const out = [];
+  if (res.invalid) out.push(`your result block is invalid: ${one(res.invalid, 160)}`);
+  if (res.status !== "done") return out;
+  if (!one(res.proof, 10)) out.push("your result block gives no proof: say what shows it works (test names and pass counts, a screenshot path, the commit on its remote)");
+  if (briefHasUiReview(a.brief, reviewer) && !(entry && entry.signoff && entry.signoff.ok)) out.push(`your UI reviewer has not signed off${entry ? " on " + entry.url : ""}: finish the review loop first (fix its must-fixes, have it re-walk them), then record it with \`bridge.mjs --merge-signoff <PR URL> --rewalked "<what it re-walked>"\`. If that cannot happen, hand back with status blocked and say why`);
+  return out;
+}
+export const handbackGateText = fixes => `Not delivered yet: the bridge would send this report back to the coordinator (a paid wake) because ${fixes.join("; and ")}. Fix that, then call SubagentHandback again with the whole report.`;
 
 // ---- the self-update (to-do #1049): <state>/self-update.json {pending?: {sha, repo, key, agent, at, cmd}, last?: {...}}
 export function selfUpdateLoad(dir) { try { const j = JSON.parse(fs.readFileSync(path.join(dir, SELF_UPDATE_FILE), "utf8")); return isObj(j) ? j : {}; } catch { return {}; } }

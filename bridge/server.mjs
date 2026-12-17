@@ -385,7 +385,7 @@ import {todosLoad, todosSave, todosAdd, todosAct, parseStory, watcherRowsApply, 
 import {parseAttention, CATCH_UP_REASONS, catchUpDigest} from "./catchup.mjs";
 import {decisionsMark, DECISIONS_STATE_FILE, BACKFILL_FILE} from "./decisions.mjs";
 import {privateWordsLoad, ownerNamesLoad} from "../tools/public-words.mjs";
-import {resultHashes, handoffWho} from "../tools/report-result.mjs";
+import {resultHashes, handoffWho, cleanResult} from "../tools/report-result.mjs";
 import {DEFAULT_APP, DEFAULT_APPS, currentApp} from "../tools/apps.mjs";
 import {lockWaits, readWaits, readSlot, testSlotDirs} from "./lockwaits.mjs";
 import {migrateState, TOKEN_SERVICE, LEGACY_TOKEN_SERVICE, sayOnce} from "../tools/legacy.mjs";
@@ -415,7 +415,7 @@ import {peerConfig, peerWrite, peerDrain, peerLabel, hourLimit, PEER_TEXT_MAX, P
 import {USER_REF, cap} from "./user-name.mjs";
 import {blockingStdio} from "./stdio.mjs";
 import {createDeltas} from "./delta.mjs";
-import {reportsLoad, reportsSave, reportHandled, reportTriage, reportChange, queueEntryOf, reportVerify, queueSettled, notDoneRow, reportNote, noteRefusal, reportWakeText, selfUpdateLoad, selfUpdateSave, repoOfRemote, SELF_UPDATE_GRACE_MS} from "./reports.mjs";
+import {reportsLoad, reportsSave, reportHandled, reportTriage, reportChange, queueEntryOf, reportVerify, queueSettled, notDoneRow, reportNote, noteRefusal, reportWakeText, selfUpdateLoad, selfUpdateSave, repoOfRemote, SELF_UPDATE_GRACE_MS, redTail, handbackFixes, handbackGateText, HANDBACK_GATE_MAX} from "./reports.mjs";
 import {queueLoad as mergeQueueLoad, prRef, withQueue as mergeQueueWith, queueAdd as mergeQueueAdd, queueSignoff as mergeQueueSignoff, repoMergeRule, briefHasUiReview, queuedText as mergeQueuedText, listText as mergeQueueListText, entryText as mergeEntryText} from "./mergequeue.mjs";
 import {agentYoungMsSet, agentYoungMs, agentsYoungDue, agentsLoad, agentsSave, agentsApply, agentsSelf, agentsAuto, agentsView, agentsRequest, agentsSweep, agentsFinishedPage, agentsArchiveRead, agentsAsk, agentsSeen, agentsStopCheck, agentsStopClose, agentsShown, agentsDirty, agentsDirtyStart, agentsDirtyStop, agentsDirtyRepos, agentsDirtyNeeds, agentsFind, agentsDupHint, agentsSettleChanges, agentsWorktreeCleanup, agentsChangeOwners, agentsReconcile, agentsUnarchive, agentsUnarchiveWanted, psParse, procTrees, jobBusy, agentsReconcileNeeds, agentsJobsCleanup, agentTranscriptEnd, claudeDirs, agentsWrongDetail, agentsWrongClose, agentsPromptNotes, agentsStalls, stallLine, worktreeCommitAt, AGENT_STALL_PROMPT_MS, AGENT_STALL_SILENT_MS, agentsLabelOf, cleanText, agentReportLinks, resultChange, AGENT_PROMPT_NOTE_MS, PROMPT_WHY, REFUSED_WHY, AGENT_SHIP_STATES, AGENT_FINISHED_STATES, finishTime} from "./agents.mjs";
 
@@ -2986,13 +2986,14 @@ const uiReviewer = () => { try { const h = JSON.parse(fs.readFileSync(path.join(
 const reportsWith = fn => { const box = reportsLoad(STATE_DIR); const r = fn(box); reportsSave(STATE_DIR, box); return r; };
 const reportSet = (id, patch) => reportsWith(box => { box.agents[id] = {...(box.agents[id] || {}), ...patch, at: Date.now()}; return box.agents[id]; });
 const reportOwner = app => app && WORKERS.includes(appIdOf(app)) ? appIdOf(app) : DEFAULT_APP;
-function reportWake(snap, why) {
-  const text = reportWakeText(snap.id, snap.label, why);
+function reportWake(snap, why, tail = "") {
+  const text = reportWakeText(snap.id, snap.label, why, tail);
   terminalAdd(text, null, reportOwner(snap.app), null, {kind: "report"});
   terminalNotify();
   reportSet(snap.id, {state: "woken", why: why.join("; ").slice(0, 600)});
   console.log("report: " + text);
 }
+const handbackDenies = new Map(); // agent id -> hand-backs the gate sent back (to-do #1354), at most HANDBACK_GATE_MAX
 async function reportPr(ref) {
   const v = await reportGh(["pr", "view", String(ref.number), "-R", ref.repo, "--json", "number,url,state,headRefName,commits,mergeCommit"]);
   if (!v.ok) return null;
@@ -3022,7 +3023,7 @@ async function reportHandle(a) {
     }
     const pr = await reportPr(ch.ref);
     const v = reportVerify(snap.result, pr, entry);
-    if (v.state === "wake") return reportWake(snap, [v.why]);
+    if (v.state === "wake") return reportWake(snap, [v.why], redTail(entry));
     if (v.state === "wait") { reportSet(snap.id, {state: "wait", key: ch.ref.key, snap}); console.log(`report: agent ${snap.id} waits for the merge queue (${ch.ref.key})`); return; }
     return reportFinish(snap, {ref: ch.ref, pr, sha: v.sha});
   } catch (err) { console.error(`report: agent ${snap.id}: ${err.message}`); reportWake(snap, ["the bridge could not check it: " + String(err.message).slice(0, 160)]); }
@@ -3039,7 +3040,7 @@ async function reportsAfterQueue() {
     if (!s) continue;
     taken.add(r.key);
     reportSet(r.snap.id, {state: "checking"});
-    if (s.state === "wake") { reportWake(r.snap, [s.why]); continue; }
+    if (s.state === "wake") { reportWake(r.snap, [s.why], redTail(e)); continue; }
     const ref = prRef(r.key), pr = await reportPr(ref);
     const v = reportVerify(r.snap.result, pr, e);
     if (v.state !== "merged") { reportWake(r.snap, [v.why || "its PR is not merged after the merge queue said so"]); continue; }
@@ -4962,6 +4963,26 @@ const server = http.createServer(async (req, res) => {
     if (r.changed && r.agent && b.event === "refused" && r.agent.refused) refusedNote(r.agent); // one note per refusal (the hook sends one per denial)
     json(res, 200, {last: box.last, changed: !!r.changed});
     return agentDirt(b);
+  }
+  if (url.pathname === "/v1/handback-check" && req.method === "POST") { // to-do #1354: the hook asks before a worker's hand-back; {deny} when the worker can fix what would wake the coordinator
+    const why = localCallerError(req);
+    if (why) return json(res, why[0], {error: {message: why[1]}});
+    let b; try { b = JSON.parse(await readBodyCapped(req, 64 * 1024) || "{}"); } catch (err) { return json(res, err.code === 413 ? 413 : 400, {error: {message: err.code === 413 ? "too large" : "bad JSON"}}); }
+    const id = String((b && b.agentId) || "");
+    if (!id) return json(res, 400, {error: {message: "agentId is required"}});
+    try {
+      const box = agentsLoad(AGENTS_FILE), a = [...box.agents, ...box.young].find(x => x.id === id || x.aka === id);
+      if (!a || (handbackDenies.get(a.id) || 0) >= HANDBACK_GATE_MAX) return json(res, 200, {});
+      const result = b.result && typeof b.result === "object" ? cleanResult(b.result) : null;
+      const ch = result ? reportChange({...a, result}, mergeQueueLoad(STATE_DIR).entries) : null;
+      const entry = ch && ch.ref ? queueEntryOf(mergeQueueLoad(STATE_DIR).entries, ch.ref) : null;
+      const fixes = handbackFixes(a, result, String(b.problem || ""), {reviewer: uiReviewer(), entry});
+      if (!fixes.length) return json(res, 200, {});
+      handbackDenies.set(a.id, (handbackDenies.get(a.id) || 0) + 1);
+      if (handbackDenies.size > 500) handbackDenies.delete(handbackDenies.keys().next().value);
+      console.log(`report: agent ${a.id} hand-back sent back to it to fix (${handbackDenies.get(a.id)} of ${HANDBACK_GATE_MAX}): ${fixes.map(f => f.split(":")[0]).join("; ")}`);
+      return json(res, 200, {deny: handbackGateText(fixes)});
+    } catch (err) { return json(res, 200, {error: String(err.message).slice(0, 200)}); } // never in the way of a hand-back
   }
   if (url.pathname === "/v1/merge-queue" || url.pathname === "/v1/merge-queue/signoff") { // the merge queue (to-do #1042, bridge/mergequeue.mjs): GET the entries; POST only from a process on this Mac
     if (req.method === "GET" && url.pathname === "/v1/merge-queue") return json(res, 200, mergeQueueLoad(STATE_DIR));

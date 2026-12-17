@@ -84,7 +84,7 @@ test("CI: every job on a push to main, on every pull request and by hand; each S
   assert.doesNotMatch(yml, /inputs\.swift/);
   const job = name => yml.split(`\n  ${name}:\n`)[1]?.split(/\n  [a-z-]+:\n/)[0] ?? "";
   for (const [name, out] of [["swift", "swift"], ["swift-vendor", "vendor"], ["ios-app", "app"]]) {
-    assert.match(job(name), new RegExp(`needs: changes\\n\\s+if: needs\\.changes\\.outputs\\.${out} == 'true'\\n`), `${name} runs when ${out} changes`);
+    assert.match(job(name), new RegExp(`needs: (?:changes|\\[changes(?:, [a-z-]+)*\\])\\n\\s+if: (?:\\$\\{\\{ !cancelled\\(\\) && )?needs\\.changes\\.outputs\\.${out} == 'true'(?: \\}\\})?\\n`), `${name} runs when ${out} changes`);
     assert.match(job(name), /runs-on: macos-/);
   }
   const changes = job("changes");
@@ -104,7 +104,7 @@ test("CI: macOS runners only when needed, so a job GitHub never places cannot pa
   const job = name => yml.split(`\n  ${name}:\n`)[1]?.split(/\n  [a-z-]+:\n/)[0] ?? "";
   const mac = [...yml.split("\njobs:\n")[1].matchAll(/^  ([a-z-]+):$/gm)].map(m => m[1]).filter(n => /runs-on: macos-/.test(job(n)));
   assert.deepEqual(mac.sort(), ["install", "ios-app", "ios-ui", "swift", "swift-vendor"], "the macOS jobs");
-  for (const n of mac) assert.match(job(n), /needs: changes\n\s+if: needs\.changes\.outputs\.[a-z]+ == 'true'\n/, `${n} hangs on the changes job`);
+  for (const n of mac) assert.match(job(n), /needs: (?:changes|\[changes(?:, [a-z-]+)*\])\n\s+if: (?:\$\{\{ !cancelled\(\) && )?needs\.changes\.outputs\.[a-z]+ == 'true'(?: \}\})?\n/, `${n} hangs on the changes job`);
   const changes = job("changes");
   assert.match(changes, /install: \$\{\{ steps\.diff\.outputs\.install \}\}/);
   assert.ok(changes.split("\n").some(l => l.includes("watch install ") && l.includes("install\\.sh") && l.includes("tools/(install-agent-console")), "install watches the installer");

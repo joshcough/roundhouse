@@ -68,7 +68,7 @@ import { DEFAULT_APP } from "./apps.mjs";
 import { AI_APPS, formatRows, readCursor, advanceCursor, setCursor, cursorFile } from "./ear-core.mjs";
 import { jobLabel, jobCommand, isCommandText, NO_COMMAND_LABEL } from "./job-label.mjs";
 import { inputHash, summaryOf as summaryOfCall } from "./call-hash.mjs";
-import { reportResult } from "./report-result.mjs";
+import { reportResult, reportProblem } from "./report-result.mjs";
 import { briefSteps, briefTodos } from "./brief-steps.mjs";
 import { resolveBridge, BridgeTargetError, configDir, LEGACY_HOSTPORT } from "./bridge-target.mjs";
 import { watchStart, withWatchStart, bashStart } from "./watch-usage.mjs";
@@ -364,13 +364,27 @@ function earNag(ev, beat) {
 }
 // PostToolUse / UserPromptSubmit: the hand-over, else the ear reminder (one context per hook: never two JSON objects)
 async function toolTurn(ev, beat) {
-  if (await handOver(ev, beat)) return;
-  const nag = earNag(ev, beat);
+  const linked = spawnLinkNote(ev);
+  if (await handOver(ev, beat, linked)) return;
+  const nag = [earNag(ev, beat), linked].filter(Boolean).join("\n\n");
   if (nag) emit({hookSpecificOutput: {hookEventName: ev.hook_event_name, additionalContext: nag}});
+}
+// to-do #1354: the main session's spawn whose brief names its to-do rows ("To-do: #n", or the opening "Goal: to-do #n"):
+// the bridge starts those rows on the worker's start and closes them on its report, so the coordinator's own
+// --todo-start / --todo-closes-on call after each spawn (53 calls, $3.33 in a measured day) is not needed. Said once,
+// with the tool's result, so the next call is the next real step.
+function spawnLinkNote(ev) {
+  if (!ev || ev.hook_event_name !== "PostToolUse" || ev.agent_id || !SPAWN.has(ev.tool_name)) return "";
+  const r = ev.tool_response && typeof ev.tool_response === "object" ? ev.tool_response : {};
+  if (!okId(r.agentId)) return "";
+  const ids = briefTodos(String((ev.tool_input && ev.tool_input.prompt) || ""), {goal: true});
+  if (!ids) return "";
+  const rows = ids.map(n => "#" + n).join(", ");
+  return `Roundhouse: to-do ${rows} is started for agent ${r.agentId} from its brief, and closes by itself when its report says done (and its change merges). No --todo-start or --todo-closes-on call is needed.`;
 }
 // B.2: rows nobody handed over for 60 s (no ear) reach the main thread at its next tool call or prompt. Never a subagent:
 // The user's words go to the main thread only. The cursor moves as far as the rows that fit, so the watcher never prints them again.
-async function handOver(ev, beat) {
+async function handOver(ev, beat, tail = "") {
   if (!inScope(ev) || ev.agent_id || !beat || !beat.json || !(beat.json.pending > 0) || beat.json.aiState === "live") return;
   if (/term-watch\.sh|nr-watch/.test(String((ev.tool_input && ev.tool_input.command) || ""))) return; // the call that starts the watcher: it takes them
   // A watcher that is alive (its task, or its lock naming a live term-watch) takes the rows itself: right after a bridge restart
@@ -385,7 +399,7 @@ async function handOver(ev, beat) {
   if (!msgs.length) return;
   const f = fitRows(msgs, CONTEXT_MAX - 600);
   if (f.last == null) return;
-  const ctx = {hookSpecificOutput: {hookEventName: ev.hook_event_name, additionalContext: W.handOver + f.lines.join("\n") + `\nLAST ${f.last}` + (f.left ? `\n(${f.left} more come at your next tool call)` : "") + "\nThen start the watcher again. " + watchStart(WATCH_CMD)}};
+  const ctx = {hookSpecificOutput: {hookEventName: ev.hook_event_name, additionalContext: W.handOver + f.lines.join("\n") + `\nLAST ${f.last}` + (f.left ? `\n(${f.left} more come at your next tool call)` : "") + "\nThen start the watcher again. " + watchStart(WATCH_CMD) + (tail ? "\n\n" + tail : "")}};
   if (ahead) { emit(ctx); setCursor(STATE, f.left ? msgs[f.ids.length].id - 1 : +r.json.last); return true; } // back to the bridge's last (or just before the first row not shown)
   emitThenAdvance(f.last, ctx);
   return true;
@@ -413,6 +427,12 @@ function badDescription(tool, input) {
 async function preToolUse(ev) {
   if (!inScope(ev)) return;
   const tool = ev.tool_name, input = ev.tool_input || {};
+  if (tool === "SubagentHandback" && okId(ev.agent_id)) { // the hand-back gate (to-do #1354): what the worker can fix goes back to it, not to the coordinator
+    const text = textOf(input.message), r = reportResult(text);
+    const g = await bridge("POST", "/v1/handback-check", {agentId: ev.agent_id, ...(r ? {result: r} : {problem: reportProblem(text)})}, 1500);
+    if (g && g.status === 200 && g.json && typeof g.json.deny === "string" && g.json.deny) return pre("deny", g.json.deny.slice(0, 2000));
+    return;
+  }
   if (badDescription(tool, input)) return pre("deny", "Add a plain description saying what this does and what it waits for, e.g. 'Wait for the CI run to finish'. It needs at least 3 words, not a generic one like 'Run command' or 'Polling', and not the command text.");
   if (SPAWN.has(tool) && aloneTickBrief(input.prompt)) return pre("deny", briefAlone(CLI)); // ticks ride along (to-do #1043)
   if (SPAWN.has(tool) && untickedBrief(input.prompt)) return pre("deny", briefTick(CLI)); // a brief with steps carries its tick line, or no worker starts (msgs #761-#762)
@@ -996,7 +1016,7 @@ function agentEvent(ev) {
   if (e === "SessionEnd") return session && {event: "session-end", session, reason: String(ev.reason || "").slice(0, 40)};
   if (e === "PostToolUseFailure") return SPAWN.has(tool) && okId(ev.tool_use_id) && {event: "failed", toolUseId: ev.tool_use_id, error: String(ev.error || "").slice(0, 300)};
   if (e === "PreToolUse") {
-    if (SPAWN.has(tool)) return session && okId(ev.tool_use_id) && !badDescription(tool, input) && !untickedBrief(input.prompt) && !aloneTickBrief(input.prompt) && !uiMissing(input) && !spawnGate(ev, input).deny && {event: "spawn", session, toolUseId: ev.tool_use_id, description: String(input.description || "").replace(/\s+/g, " ").trim().slice(0, 80), model: String(input.model || "").slice(0, 40), agentType: String(input.subagent_type || "").slice(0, 40), prompt: clipB(input.prompt, 8192), ...(me ? {parent: me} : {}), ...(briefPlace(input.prompt) || {}), ...(briefTodos(input.prompt) ? {todos: briefTodos(input.prompt)} : {}), ...(briefSteps(input.prompt) ? {steps: briefSteps(input.prompt)} : {})}; // the brief's numbered list: the row's steps (to-do #301)
+    if (SPAWN.has(tool)) return session && okId(ev.tool_use_id) && !badDescription(tool, input) && !untickedBrief(input.prompt) && !aloneTickBrief(input.prompt) && !uiMissing(input) && !spawnGate(ev, input).deny && {event: "spawn", session, toolUseId: ev.tool_use_id, description: String(input.description || "").replace(/\s+/g, " ").trim().slice(0, 80), model: String(input.model || "").slice(0, 40), agentType: String(input.subagent_type || "").slice(0, 40), prompt: clipB(input.prompt, 8192), ...(me ? {parent: me} : {}), ...(briefPlace(input.prompt) || {}), ...(briefTodos(input.prompt, {goal: !me}) ? {todos: briefTodos(input.prompt, {goal: !me})} : {}), ...(briefSteps(input.prompt) ? {steps: briefSteps(input.prompt)} : {})}; // the brief's numbered list: the row's steps (to-do #301)
     if (!me) return null;
     if (tool === "SubagentHandback") return {event: "handback", agentId: me, phase: "pre", text: clipB(textOf(input.message), 8192)};
     if (tool !== "Bash" && !stepDue(me)) return null;

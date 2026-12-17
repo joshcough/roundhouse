@@ -236,23 +236,39 @@ export const revealOther = id => () => {
 
 // To-do #1338: the chat log at its end stays at its end when its notes or its own box change size without a scroll
 // (Huge text chosen at the end left it 297 px up, with no pill: no note came, so nothing followed). The board marks the
-// log data-follow="1" while it follows the end (at the end, no bar open, nobody scrolling). The log's height is also
-// kept as --log-h, so a question card taller than the log is cut to leave the newest note in view (board.css).
+// log data-follow="1" while it follows the end (at the end, no bar open, nobody scrolling); when it turns "1" again (a
+// reactions bar closed) the log goes back to its end at once.
+// A question card taller than the log left no note in view at the end (Huge text on a phone). The cards are cut
+// (--cards-max) so the newest note keeps 72 px, but only when the cut is worth it: not for 40 px or less (all but the
+// card's border showed), and not in a log under 200 px (the keyboard up: the card he is typing in comes first). A cut
+// card says "More below" (data-more) until it is scrolled to its end.
 const pinned = new WeakSet();
+const KEEP = 72, SMALL = 40, TINY = 200;
+const cutCards = el => {
+  const c = el.querySelector(":scope > .cards");
+  if (!c) return;
+  const lh = el.clientHeight, room = lh - KEEP;
+  const was = c.style.maxHeight; c.style.maxHeight = "none"; // its whole height, uncut
+  const whole = c.scrollHeight; c.style.maxHeight = was;
+  const cut = lh >= TINY && whole > room + SMALL ? Math.round(room) + "px" : "none";
+  if (el.style.getPropertyValue("--cards-max") !== cut) el.style.setProperty("--cards-max", cut);
+  const more = cut !== "none" && c.scrollTop + c.clientHeight < c.scrollHeight - 4 ? "1" : "0";
+  if (c.dataset.more !== more) c.dataset.more = more;
+};
 export const watchChatEnd = () => {
   if (typeof ResizeObserver !== "function") return;
   document.querySelectorAll(".chatlog[data-follow]").forEach(el => {
     if (!pinned.has(el)) {
       pinned.add(el);
-      let h = -1;
-      el.__pin = new ResizeObserver(() => {
-        const lh = Math.round(el.clientHeight);
-        if (lh !== h) { h = lh; el.style.setProperty("--log-h", lh + "px"); }
-        if (el.dataset.follow === "1" && !userScrolling()) el.scrollTop = el.scrollHeight;
-      });
+      const end = () => { if (el.dataset.follow === "1" && !userScrolling()) el.scrollTop = el.scrollHeight; };
+      el.__pin = new ResizeObserver(() => { cutCards(el); end(); });
       el.__pin.observe(el);
+      if (typeof MutationObserver === "function") new MutationObserver(end).observe(el, {attributes: true, attributeFilter: ["data-follow"]});
     }
     // its parts drawn since (the notes' box, a card that came up) are watched too
-    for (const c of el.children) if (!pinned.has(c)) { pinned.add(c); el.__pin.observe(c); }
+    for (const c of el.children) if (!pinned.has(c)) {
+      pinned.add(c); el.__pin.observe(c);
+      if (c.classList.contains("cards")) c.addEventListener("scroll", () => cutCards(el), {passive: true});
+    }
   });
 };

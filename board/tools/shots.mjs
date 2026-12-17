@@ -1134,7 +1134,7 @@ async function scrollRun(port, out) {
     // 10. to-do #1338: Huge text with the card up, at the end: the newest note shows above the card, and the log stays at its end
     feeding = false; await sleep(800);
     const setSize = async k => { await b.evalJs(`document.querySelector('[data-testid="board.settingsBtn"]').click()`); await sleep(500); await b.evalJs(`document.querySelector('[data-testid="board.textSize.${k}"]').click()`); await sleep(300); await b.evalJs(`document.querySelector('[data-testid="board.settingsClose"]').click()`); await sleep(1500); };
-    const view = async () => JSON.parse(await b.evalJs(`JSON.stringify((() => { const l = ${LOG}, lr = l.getBoundingClientRect(), ns = [...l.querySelectorAll(".chatlog-notes > .bubble")], last = ns[ns.length - 1], c = l.querySelector(".cards"); const r = last.getBoundingClientRect(); return {d: Math.round(l.scrollHeight - l.scrollTop - l.clientHeight), h: Math.round(l.clientHeight), card: c ? Math.round(c.getBoundingClientRect().height) : 0, lastShown: Math.round(Math.min(r.bottom, lr.bottom) - Math.max(r.top, lr.top)), pill: !!document.querySelector(".new-pill")}; })())`));
+    const view = async () => JSON.parse(await b.evalJs(`JSON.stringify((() => { const l = ${LOG}, lr = l.getBoundingClientRect(), ns = [...l.querySelectorAll(".chatlog-notes > .bubble")], last = ns[ns.length - 1], c = l.querySelector(".cards"); const r = last.getBoundingClientRect(); return {d: Math.round(l.scrollHeight - l.scrollTop - l.clientHeight), h: Math.round(l.clientHeight), card: c ? Math.round(c.getBoundingClientRect().height) : 0, cut: !!c && c.scrollHeight > c.clientHeight + 1, more: !!c && c.dataset.more === "1", lastShown: Math.round(Math.min(r.bottom, lr.bottom) - Math.max(r.top, lr.top)), pill: !!document.querySelector(".new-pill")}; })())`));
     await toEnd();
     const v0 = await view();
     await setSize("huge");
@@ -1143,10 +1143,20 @@ async function scrollRun(port, out) {
     say(v1.d <= 2 || v1.pill, `switching to Huge at the end keeps the log at its end or shows the pill (${v1.d} px from the end, pill ${v1.pill})`, v1);
     await toEnd(); const v2 = await view();
     say(v2.card > 0 && v2.lastShown >= 30, `at Huge with the card up (${v2.card} px, log ${v2.h} px) the newest note shows at the end (${v2.lastShown} px of it)`, v2);
+    say(!v2.cut || v2.more, `a cut card says "More below" (cut ${v2.cut}, the line ${v2.more})`, v2);
     fs.writeFileSync(path.join(out, "scroll-390-huge.png"), Buffer.from((await b.send("Page.captureScreenshot", {format: "png"})).data, "base64"));
     await setSize("default");
     const v3 = await view();
     say(v3.d <= 2 || v3.pill, `back to Default at the end: at its end or the pill (${v3.d} px)`, v3);
+    say(!v3.cut, `at Default on this phone the card is whole (${v3.card} px in a ${v3.h} px log)`, v3);
+    // UI review: a reactions bar open on the last note, then Huge, then the bar closed: back at the end (or the pill)
+    await toEnd();
+    await b.evalJs(`(() => { const ns = [...${LOG}.querySelectorAll(".chatlog-notes > .bubble.theirs")]; ns[ns.length - 1].querySelector(".react-btn").click(); })()`); await sleep(400);
+    await setSize("huge");
+    await b.evalJs(`document.dispatchEvent(new KeyboardEvent("keydown", {key: "Escape", bubbles: true}))`); await sleep(400);
+    const v4 = await view();
+    say(v4.d <= 2 || v4.pill, `a bar open at the end, Huge, the bar closed: at the end or the pill within 0.4 s (${v4.d} px, pill ${v4.pill})`, v4);
+    await setSize("default");
     fs.writeFileSync(path.join(out, "scroll-390.png"), Buffer.from((await b.send("Page.captureScreenshot", {format: "png"})).data, "base64"));
     console.log(`       picture ${path.join(out, "scroll-390.png")}`);
   } finally { feeding = false; await b.close(); }

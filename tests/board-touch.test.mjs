@@ -148,9 +148,12 @@ test("to-do #1338: the chat's 1 s redraw skips unchanged notes; at Huge the newe
   assert.equal(keepOn("t:r")("other")(() => ++made), 2);
   const js = read("board/src/Utils/Dom.js");
   assert.match(js, /export const watchChatEnd/, "a size change at the end keeps the log at its end");
-  assert.match(js, /el\.dataset\.follow === "1" && !userScrolling\(\)\) el\.scrollTop = el\.scrollHeight/, "only while it follows the end and nobody scrolls");
+  assert.match(js, /if \(el\.dataset\.follow === "1" && !userScrolling\(\)\) el\.scrollTop = el\.scrollHeight/, "only while it follows the end and nobody scrolls");
   assert.match(js, /if \(late <= 80\) count \+= 1;/, "a late tick does not start the press's count again");
   assert.doesNotMatch(js, /count = late > 80 \? 0/, "the old restart is gone");
   assert.match(read("board/src/Component/Board.purs"), /liftEffect watchChatEnd/, "new logs are watched on the tick");
-  assert.ok(has(topRules(), ".chat .cards", /max-height: max\(calc\(var\(--log-h, 100vh\) \* \.5\), calc\(var\(--log-h, 100vh\) - 120px\)\); overflow-y: auto; overflow-anchor: none/), "the cards leave the newest note in view and scroll inside");
+  assert.ok(has(topRules(), ".chat .cards", /max-height: var\(--cards-max, none\); overflow-y: auto; overflow-anchor: none/), "the cards are cut only when watchChatEnd says so, and scroll inside");
+  assert.ok(has(topRules(), '.chat .cards[data-more="1"]::after', /content: "More below ↓"; position: sticky; bottom: 0; margin-top: -26px/), "a cut card says there is more, over its edge");
+  assert.match(js, /const KEEP = 72, SMALL = 40, TINY = 200;/, "the newest note keeps 72 px; no cut of 40 px or less, none in a log under 200 px");
+  assert.match(js, /attributeFilter: \["data-follow"\]/, "following again (a bar closed) goes back to the end at once");
 });

@@ -618,8 +618,10 @@ button.tick.busy, button.tick:disabled { opacity: .5; cursor: default; }
 .pic-loading, .pic-missing { font-size: 12px; color: var(--dim); padding: 6px 8px; line-height: 1.3; cursor: default; }
 .chat .cards { padding: 4px 0; display: flex; flex-direction: column; gap: 8px; flex: none; white-space: normal; color: var(--text); font-size: 14px; }
 /* to-do #1338: at Huge text a card could be taller than the log, and at the end no note showed. The cards are cut to
-   leave the newest note in view (--log-h: the log's height, Utils.Dom.watchChatEnd) and scroll inside. */
-.chat .cards { max-height: max(calc(var(--log-h, 100vh) * .5), calc(var(--log-h, 100vh) - 120px)); overflow-y: auto; overflow-anchor: none; }
+   leave the newest note in view (--cards-max, set by Utils.Dom.watchChatEnd only when the cut is worth it) and scroll
+   inside; while more of them is below, a "More below" line sits over their bottom edge (no room taken, taps go through). */
+.chat .cards { max-height: var(--cards-max, none); overflow-y: auto; overflow-anchor: none; }
+.chat .cards[data-more="1"]::after { content: "More below ↓"; position: sticky; bottom: 0; margin-top: -26px; flex: none; height: 26px; line-height: 30px; text-align: center; font-size: 12px; font-weight: 600; color: var(--accent); background: linear-gradient(to bottom, rgba(13, 17, 32, 0), var(--bg) 60%); pointer-events: none; }
 .card { border-radius: 12px; padding: 10px; background: var(--panel); display: flex; flex-direction: column; gap: 6px; }
 .card.question { border: 1.5px solid var(--accent); animation: arm 0.4s ease-out; }
 /* a new question card fades in over the 400 ms it ignores clicks (CardsHelpers.armMs) */

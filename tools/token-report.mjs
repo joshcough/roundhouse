@@ -28,10 +28,11 @@ export function reportText(r) {
   L.push(`\nWhere the overhead comes from (a day):`);
   L.push(`  Coordinator session, all of it: ${day(S.coordinator)} (answering you ${day(S.coordinator.answering)}, relaying and wakes ${day(S.coordinator.relay)})`);
   L.push(`  Bridge-only calls in workers and reviewers: ${day(S.bridgeOnly)} (${S.bridgeOnly.calls} calls)`);
+  if (S.polls) L.push(`  Warm-wait check-ins (waiting again on a running command or helper): ${day(S.polls)} (${S.polls.calls} calls)`);
   L.push(`  Cache rebuilds after a 5+ minute pause: ${day(S.rebuilds)} (${S.rebuilds.calls} calls; after going idle ${day(S.rebuilds.idle)}, after a slow command or wait ${day(S.rebuilds.wait)})`);
   L.push(`  Helpers a worker started: ${day(S.extraHelpers)}`);
   if (S.chatHelper.week.usd > 0) L.push(`  The bridge's own chat helper: ${day(S.chatHelper)}`);
-  L.push(`  Low: the coordinator less answering, and the bridge-only calls. Best: the whole coordinator, the bridge-only calls, idle rebuilds, half the helpers. High: every rebuild and helper too.`);
+  L.push(`  Low: the coordinator less answering, the bridge-only calls and the check-ins. Best: the whole coordinator, the bridge-only calls, the check-ins, idle rebuilds, half the helpers. High: every rebuild and helper too.`);
   for (const p of r.parts) {
     L.push(`\n${p.label}: ${fmtTok(p.perDay.tokens)}/day ${usd(p.perDay.usd)}/day, week ${fmtTok(p.week.tokens)} ${usd(p.week.usd)} (${pct(p.costShare)} of cost)${p.fable ? `; Fable ${usd(p.fable.week.usd)}` : ""}`);
     for (const i of p.items) L.push(`  ${i.weight.low ? "+" : i.weight.best ? "~" : i.weight.high ? "?" : " "} ${i.label}: ${fmtTok(i.week.tokens)} ${usd(i.week.usd)} (${pct(i.costShare)}), ${i.calls} calls${i.wakes != null ? `, ${i.wakes} wakes${i.perWake ? `, ${fmtTok(i.perWake.tokens)} ${"$" + i.perWake.usd.toFixed(3)} a wake` : ""}` : ""}`);

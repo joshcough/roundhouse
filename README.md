@@ -93,7 +93,7 @@ use will differ.
 | Total cost a day | $388 | $437 | $517 |
 | Overhead, by the report's rules (best estimate) | $96, 25% | $122, 28% | $105, 20% |
 | Overhead range (low to high) | 14% to 34% | 13% to 37% | 16% to 26% |
-| Overhead counting the waits that replaced rebuilds (see below) | about 25% | about 28% | **about 29%** |
+| Overhead counting the warm-wait check-ins (see below; corrected by #1350) | about 25% | about 28% | **$115, 22%** |
 
 The week average includes the day just before the cuts ($1,067, an outlier) and holds only 6.4 days of data; the five
 full days before that day are the fairer line. One day after is not a trend: it was a busy day (88 agents started by
@@ -105,16 +105,20 @@ landed in its first hour.
 | Source | Before (week, a day) | After (a day) | What changed |
 |---|---:|---:|---|
 | Cache rebuilds in workers and reviewers after going idle 5+ minutes | $43 (9.8% of cost) | $4 (0.8%) | Workers no longer sit idle past their 5-minute cache |
-| Warm-wait polls (a call every few minutes instead of one long wait) | about $0 | $48 (9.2%), 807 calls, about 6¢ each | New; the report books them as the worker's own job, not overhead |
+| Warm-wait check-ins (a call every few minutes instead of one long wait) | about $0 | $17 (3.4%), 397 calls, about 4¢ each | New; the report now counts them as overhead (#1350). The first count, $48, also held the calls that start the command, which are the job's own work |
 | Cache rebuilds after a slow command or wait | $31 | $25 | |
 | The coordinator session, all of it | $63 (941 calls, 6.7¢ each) | $67 (1,019 calls, 6.6¢ each) | Not cut: each call re-reads about 220k tokens of context |
 | Bridge-only calls in workers and reviewers (step ticks, waiting on a helper, merge queue) | $10 (177 calls) | $28 (607 calls) | Up: more agents, and waiting on a helper is a bridge command |
 | Helpers a worker started | $14 | $12 | |
 
-Rebuilds plus polls cost $77 a day after, against $73 before. By the report's rules overhead fell from 28% to 20%;
-counting the polls, which exist only because Roundhouse keeps every wait under the 5-minute cache, it is about 29%,
-the same as before. The next cut is waiting itself: a wait that costs no call at all (as #209 did for the watcher), and
-a report that counts the polls as overhead.
+**Correction (#1350):** an earlier version of this section said the check-ins cost $48 a day and overhead was about
+29%. That overcounted: it took every call that ran warm-wait, including the calls that start the command, which do the
+job itself. Check-ins alone cost $17.39 that day (397 calls), and overhead counting them was $114.94 a day, 22% of cost
+(the report counts them as overhead since #1350). A wait that costs no call at all (as #209 did for the
+watcher) is cheaper only for waits over about 72 minutes: a check-in costs about 4.8¢, a cache rebuild on return about
+88¢, and that day every warm-wait run ended within 15 minutes. So waits stay warm, with full 4-minute steps (half the
+check-ins came early), and switch to the zero-call wait past 72 minutes
+([docs/token-overhead.md](docs/token-overhead.md), "Waits: check-ins or one long wait").
 
 The fixed text Roundhouse adds did not change and is small: about 14,900 tokens in the coordinator's context (brief
 and skill), and 44 to 49 tokens for a watcher line, a reply or a step tick

@@ -262,3 +262,43 @@ test("a main session that never ran Roundhouse is plain Claude Code: baseline", 
   assert.deepEqual(Object.keys(d), ["main.plain"]);
   assert.deepEqual(ITEMS["main.plain"].weight, [0, 0, 0]);
 });
+
+// ---- to-do #1350: warm-wait check-ins are overhead; a cached account cut for an earlier --now is not reused later
+test("warm-wait check-ins: a call that only waits again is a poll, booked to <role>.poll as overhead; starting the command is the job's work", () => {
+  const ww = "node /x/tools/warm-wait.mjs --log /tmp/s.log";
+  assert.equal(toolKind("Bash", {command: ww}), "poll");
+  assert.equal(toolKind("Bash", {command: ww + " --until-done"}), "poll");
+  assert.equal(toolKind("Bash", {command: "node /x/tools/bridge.mjs --wait-agent w1 --max 240"}), "poll");
+  assert.equal(toolKind("Bash", {command: ww + " -- nice -n 15 tools/test-clean-home.sh"}), "work", "the start runs the job");
+  assert.equal(callKind([toolKind("Bash", {command: ww + " && node /x/tools/bridge.mjs --agent-step --self 2"})]), "poll");
+  assert.equal(callKind([toolKind("Bash", {command: ww}), toolKind("Edit", {})]), "work");
+  for (const id of ["workers.poll", "reviewers.poll"]) { assert.deepEqual(ITEMS[id].weight, [1, 1, 1]); assert.equal(ITEMS[id].overhead, true); }
+  const a = newAccount({owner: "workers.build", role: "workers"}), u = {input_tokens: 5, cache_read_input_tokens: 100000, output_tokens: 50};
+  const cmds = [ww + " -- npm test", ww, ww, "node /x/tools/bridge.mjs --wait-agent r1", "git commit -m x"];
+  cmds.forEach((command, i) => a.onAssistant({message: {id: "w" + i, model: "claude-opus-5-5", content: [{type: "tool_use", id: "t" + i, name: "Bash", input: {command}}], usage: u}}, AUDIT_NOW - 3600000 + i * 240000));
+  const d = Object.values(a.result().days)[0];
+  assert.equal(d["workers.poll"].calls, 3); assert.equal(d["workers.build"].calls, 2);
+});
+
+test("the report's sources and text show the check-ins", async t => {
+  const {report: r} = await fixtureReport(t);
+  assert.ok(r.sources.polls && typeof r.sources.polls.calls === "number");
+});
+
+test("--cache: an account cut short for an earlier --now is read again for a later one; a whole one is reused", async t => {
+  const dir = tempDir(t, "rh-tok-cache-"), proj = path.join(dir, "projects", "-p"); fs.mkdirSync(proj, {recursive: true});
+  const f = path.join(proj, "11111111-0000-4000-8000-000000000000.jsonl"), day = new Date(2026, 11, 16, 0, 0, 0).getTime(), H = 3600000;
+  const line = (n, t) => JSON.stringify({type: "assistant", timestamp: new Date(t).toISOString(), message: {id: "c" + n, model: "claude-opus-5-5", content: [], usage: {input_tokens: 1000, output_tokens: 10}}});
+  fs.writeFileSync(f, [line(1, day + 10 * H), line(2, day + 14 * H)].join("\n") + "\n");
+  fs.utimesSync(f, new Date(day + 14 * H + 1000), new Date(day + 14 * H + 1000));
+  const run = (now, cache) => buildReport({dir: path.join(dir, "projects"), from: "flag", now, days: 1, cache});
+  const early = await run(day + 12 * H, {});
+  assert.equal(early.report.calls, 1, "the 14:00 call is after --now 12:00");
+  const late = await run(day + 15 * H, early.cache);
+  assert.equal(late.report.calls, 2, "not the 12:00 account, cut short, again");
+  assert.equal(late.cache[f].until, day + 15 * H);
+  const again = await run(day + 14.5 * H, late.cache); // whole (cut after the file's last change): good for any --now after that change
+  assert.equal(again.report.calls, 2); assert.equal(again.cache[f].r, late.cache[f].r, "reused, not read again");
+  const before = await run(day + 11 * H, late.cache);
+  assert.equal(before.report.calls, 1, "an earlier --now than the file's last change reads it again");
+});

@@ -9,16 +9,18 @@
 //             calls that do work are "answering you"; calls that only ran bridge commands, re-armed the watcher or
 //             waited are relaying. A main session that never ran Roundhouse is plain Claude Code (baseline).
 //   workers   worker agents by kind of job, plan writers, helpers a worker spawned ("extra helpers"), the bridge's own
-//             chat helper, and calls that only ran bridge commands (step ticks, receipts)
-//   reviewers code reviews (first round, extra rounds), plan reviews, UI reviews, and their bridge-only calls
+//             chat helper, calls that only ran bridge commands (step ticks, receipts), and warm-wait check-ins (calls
+//             that only waited again on a command or helper still running: tools/warm-wait.mjs with no command, or
+//             bridge.mjs --wait-agent; to-do #1350)
+//   reviewers code reviews (first round, extra rounds), plan reviews, UI reviews, their bridge-only calls and check-ins
 //   watchers  the main session's calls woken by a watcher line (ready, idle, work check, peer, watcher upkeep)
 // Cache rebuilds: a worker's or reviewer's cache lasts 5 minutes (the main session's an hour). A call after a pause of
 // 5 minutes or more that writes more than half of a context over 40,000 tokens is a rebuild; its cache-write cost goes
 // to "rebuilds after going idle" (the call before it ended its turn: it was resumed or woken) or "rebuilds after a slow
 // command or wait"; the rest of the call stays with its job.
 // Each item has a weight in the low, best and high estimates of the overhead (WEIGHTS). Best is the headline:
-//   low   the coordinator less its real answering, and the bridge-only calls
-//   best  the whole coordinator, the bridge-only calls, the rebuilds after going idle, half the extra helpers
+//   low   the coordinator less its real answering, the bridge-only calls and the warm-wait check-ins
+//   best  the whole coordinator, the bridge-only calls, the check-ins, the rebuilds after going idle, half the extra helpers
 //   high  all of that, every rebuild, every extra helper
 // Every review (code, extra rounds, plan, UI) and every coding or plan-writing worker is baseline: work he would do
 // anyway (#1129, #1130). A review switch still cuts its review; it just cuts baseline, not overhead.
@@ -31,7 +33,7 @@ import {helperKind, isFableModel} from "../tools/helper-kind.mjs";
 export const PRICES = JSON.parse(fs.readFileSync(new URL("./token-prices.json", import.meta.url), "utf8"));
 export const WINDOW_DAYS = 7;
 export const REBUILD_GAP_MS = 5 * 60000, REBUILD_MIN_CTX = 40000;
-const CACHE_V = 3; // the shape of a file's account: a cached account of another version is read again
+const CACHE_V = 4; // the shape of a file's account: a cached account of another version is read again
 
 export const PARTS = [
   {id: "main", label: "Main session", help: "The one Claude session you talk to (the coordinator): it answers you, relays for workers and runs bridge commands."},
@@ -61,6 +63,7 @@ export const ITEMS = {
   "workers.extra": {part: "workers", label: "Helpers a worker started", weight: [0, 0.5, 1], switch: "extraHelpers"},
   "workers.chat": {part: "workers", label: "The bridge's own chat helper", weight: ALL},
   "workers.cli": {part: "workers", label: "Calls that only ran bridge commands (step ticks, receipts)", weight: ALL},
+  "workers.poll": {part: "workers", label: "Warm-wait check-ins: calls that only waited again on a running command or helper", weight: ALL},
   "workers.rebuild-idle": {part: "workers", label: "Cache rebuilt after going idle (5+ min pause)", weight: [0, 1, 1]},
   "workers.rebuild-wait": {part: "workers", label: "Cache rebuilt after a slow command or wait (5+ min)", weight: [0, 0, 1]},
   "reviewers.code": {part: "reviewers", label: "Code review, first round", weight: NONE},
@@ -68,6 +71,7 @@ export const ITEMS = {
   "reviewers.plan": {part: "reviewers", label: "Plan reviews", weight: NONE, switch: "planReview"},
   "reviewers.ui": {part: "reviewers", label: "UI reviews", weight: NONE, switch: "uiReview"},
   "reviewers.cli": {part: "reviewers", label: "Calls that only ran bridge commands (step ticks, receipts)", weight: ALL},
+  "reviewers.poll": {part: "reviewers", label: "Warm-wait check-ins: calls that only waited again on a running command or helper", weight: ALL},
   "reviewers.rebuild-idle": {part: "reviewers", label: "Cache rebuilt after going idle (5+ min pause)", weight: [0, 1, 1]},
   "reviewers.rebuild-wait": {part: "reviewers", label: "Cache rebuilt after a slow command or wait (5+ min)", weight: [0, 0, 1]},
   "watchers.ready": {part: "watchers", label: "Ready to-dos (TODO READY, QUEUE READY)", weight: ALL, switch: "wakeReady", wakes: true},
@@ -161,20 +165,25 @@ const textOf = c => typeof c === "string" ? c : Array.isArray(c) ? c.map(b => !b
 const BRIDGE_CMD = /\bbridge\.mjs\b/; // any tools/*bridge.mjs (the word boundary also takes a hyphenated older name)
 const WATCHER_LINE = /^(TERMINAL MSG|TODO READY|TODO IDLE|QUEUE READY|STALLED|WORK CHECK|PEER MSG|GRANT|ANSWER|AGENT ACTION|REACTION|QUESTION EXPIRED|BRIDGE ROW)\b/m;
 
+// A warm-wait check-in: tools/warm-wait.mjs called again on a running command (no `-- <command>` of its own), or
+// bridge.mjs --wait-agent. The call that starts the command through warm-wait is the job's own work.
+const WARM_WAIT = /(?:^|[\s;&|(])(?:\S*\/)?warm-wait\.mjs\b/;
+export const isPoll = cmd => /(?:^|\s)--wait-agent\b/.test(cmd) || (WARM_WAIT.test(cmd) && !/\s--(?:\s|$)/.test(cmd));
 // A tool use -> what it is for the call's kind: bridge-step (an --agent-step tick), bridge (any other bridge command),
-// watcher (starting the watcher), spawn, wait, or work.
+// poll (a warm-wait check-in), watcher (starting the watcher), spawn, wait, or work.
 export function toolKind(name, input) {
-  if (name === "Bash") { const cmd = String(input && input.command || ""); return BRIDGE_CMD.test(cmd) ? (/--agent-step\b/.test(cmd) ? "bridge-step" : "bridge") : /term-watch/.test(cmd) ? "watcher" : "work"; }
+  if (name === "Bash") { const cmd = String(input && input.command || ""); return isPoll(cmd) ? "poll" : BRIDGE_CMD.test(cmd) ? (/--agent-step\b/.test(cmd) ? "bridge-step" : "bridge") : /term-watch/.test(cmd) ? "watcher" : "work"; }
   if (name === "Agent" || name === "Task") return "spawn";
   if (/^(Monitor|TaskOutput|BashOutput|TaskStop|SendMessage)$/.test(name)) return /term-watch/.test(String(input && input.command || "")) ? "watcher" : "wait";
   return "work";
 }
-// A call's tools -> its kind: text-only, bridge-only (only bridge commands), relay (only bridge commands, the watcher
-// or waits), spawn, or work.
+// A call's tools -> its kind: text-only, bridge-only (only bridge commands), poll (a check-in, with nothing else but
+// bridge commands or waits), relay (only bridge commands, the watcher or waits), spawn, or work.
 export function callKind(tools) {
   const ts = [...new Set(tools)];
   if (!ts.length) return "text-only";
   if (ts.every(x => x.startsWith("bridge"))) return "bridge-only";
+  if (ts.includes("poll") && ts.every(x => x === "poll" || x === "wait" || x.startsWith("bridge"))) return "poll";
   if (ts.includes("spawn")) return "spawn";
   if (ts.every(x => x === "wait" || x === "watcher" || x.startsWith("bridge"))) return "relay";
   return "work";
@@ -222,7 +231,7 @@ export function newAccount({owner = null, role = "main", fable = false, skip = n
     const tools = [];
     for (const b of m.content || []) if (b && b.type === "tool_use") {
       if (["Edit", "Write", "MultiEdit", "NotebookEdit"].includes(b.name) && r.edits.length < 2000 && r.edits[r.edits.length - 1] !== t) r.edits.push(t);
-      const k = toolKind(b.name, b.input); tools.push(k); if (k.startsWith("bridge") || k === "watcher") r.bridged = true;
+      const k = toolKind(b.name, b.input); tools.push(k); if (k.startsWith("bridge") || k === "watcher" || k === "poll") r.bridged = true;
       uses.set(b.id, b.name); if (uses.size > 400) uses.delete(uses.keys().next().value);
     }
     if (!m.usage || m.model === "<synthetic>") return;
@@ -253,8 +262,8 @@ export function newAccount({owner = null, role = "main", fable = false, skip = n
       if (c.key && r.ids.length < 200000) r.ids.push(c.key);
       r.calls++;
       let id;
-      if (!owner) id = c.wake === "main.asks" ? (kind === "bridge-only" || kind === "relay" ? "main.relay" : "main.answer") : c.wake;
-      else id = kind === "bridge-only" ? `${role}.cli` : owner;
+      if (!owner) id = c.wake === "main.asks" ? (kind === "bridge-only" || kind === "relay" || kind === "poll" ? "main.relay" : "main.answer") : c.wake;
+      else id = kind === "bridge-only" ? `${role}.cli` : kind === "poll" ? `${role}.poll` : owner;
       // a rebuild: a helper's cache ran out over a pause, and this call wrote the context again
       if (owner && prevT && c.t - prevT >= REBUILD_GAP_MS && ctx > REBUILD_MIN_CTX && cw > 0.5 * ctx) {
         book(day, `${role}.rebuild-${prevKind === "text-only" ? "idle" : "wait"}`, cw, cwUsd, 1);
@@ -303,10 +312,14 @@ export async function buildReport({dir, from = "none", files = null, cache = {},
   for (const f of list) {
     const own = ownerOf(f), ownerKey = own.owner || "";
     const c = cache[f.file];
-    // a cached account is good only for the same file, owner, version and cut-off (a file changed after `now` is read again)
-    let r = c && c.size === f.size && c.mtimeMs === f.mtimeMs && c.owner === ownerKey && c.r && c.r.v === CACHE_V && Array.isArray(c.r.ids) && f.mtimeMs <= now ? c.r : null;
+    // a cached account is good only for the same file, owner and version, and only when its cut-off fits this `now`:
+    // made for this very `now`, or whole (cut at or after the file's last change, and that change is before `now`). An
+    // account cut short for an earlier --now is never reused for a later one (to-do #1350).
+    const fits = c && (c.until === now || (c.until >= f.mtimeMs && f.mtimeMs <= now));
+    let r = fits && c.size === f.size && c.mtimeMs === f.mtimeMs && c.owner === ownerKey && c.r && c.r.v === CACHE_V && Array.isArray(c.r.ids) ? c.r : null;
+    const until = r ? c.until : now;
     if (!r) r = await readAccount(f, {...own, until: now});
-    next[f.file] = {size: f.size, mtimeMs: f.mtimeMs, owner: ownerKey, r};
+    next[f.file] = {size: f.size, mtimeMs: f.mtimeMs, owner: ownerKey, until, r};
     read.push({f, own, r});
   }
   // a call counted once: files by start, the first that holds a message id keeps it; a later file repeating ids is read again without them
@@ -409,6 +422,7 @@ export function summarize(accts, {now, since, days, from, dir}) {
   const sources = {
     coordinator: {...row(of(...mainIds)), answering: row(of("main.answer")), relay: row(of(...mainIds.filter(id => id !== "main.answer")))},
     bridgeOnly: {...row(of("workers.cli", "reviewers.cli")), calls: ((byItem["workers.cli"] || {}).calls || 0) + ((byItem["reviewers.cli"] || {}).calls || 0)},
+    polls: {...row(of("workers.poll", "reviewers.poll")), calls: ((byItem["workers.poll"] || {}).calls || 0) + ((byItem["reviewers.poll"] || {}).calls || 0)},
     rebuilds: {...row(of("workers.rebuild-idle", "workers.rebuild-wait", "reviewers.rebuild-idle", "reviewers.rebuild-wait")), calls: rebuilds,
       idle: row(of("workers.rebuild-idle", "reviewers.rebuild-idle")), wait: row(of("workers.rebuild-wait", "reviewers.rebuild-wait"))},
     extraHelpers: row(of("workers.extra")),

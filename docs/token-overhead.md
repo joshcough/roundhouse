@@ -16,7 +16,7 @@ on 2026-12-16 at 11:55 UTC; the after-measure is the 24 hours from then. #214 to
 |---|---:|---:|---:|
 | Total a day | $388 | $437 | $517 |
 | Overhead, best estimate (low to high) | $96, 25% (14% to 34%) | $122, 28% (13% to 37%) | $105, 20% (16% to 26%) |
-| With warm-wait polls counted as overhead | about 25% | about 28% | about 29% |
+| With warm-wait check-ins counted as overhead (the report does since #1350) | about 25% | about 28% | $115, 22% |
 
 Sources, a day (before = the week average):
 
@@ -25,13 +25,14 @@ Sources, a day (before = the week average):
 | The coordinator session, all of it | $63 (941 calls, 228k tokens and 6.7¢ a call) | $67 (1,019 calls, 218k and 6.6¢) | the main session's model | none |
 | Cache rebuilds after going idle 5+ minutes (workers, reviewers) | $43 | $4 | that agent's model | none |
 | Cache rebuilds after a slow command or wait | $31 | $25 | that agent's model | none |
-| Warm-wait polls (booked as the job, not overhead, by the report) | about $0 | $48 (807 calls) | that agent's model | none |
+| Warm-wait check-ins (overhead since #1350; first counted as $48 with the calls that start the command) | about $0 | $17 (397 calls) | that agent's model | none |
 | Bridge-only calls in workers and reviewers | $10 (177 calls) | $28 (607 calls) | that agent's model | none |
 | Helpers a worker started (half in the best estimate) | $14 | $12 | the model picked for each job | Workers may start helpers |
 
-What it means: idle rebuilds nearly vanished, but warm-wait polls took their place at about the same cost (rebuilds
-plus polls $77 a day after, $73 before). The overhead share fell from 28% to 20% only because the report books the polls
-as the worker's job; counted as overhead they put the day at about 29%. The coordinator's cost per call did not move.
+What it means: idle rebuilds nearly vanished ($43 to $4), and warm-wait check-ins took a smaller part of their place
+($17). The audit first put the check-ins at $48 and the day at about 29%, but that count held every call that ran
+`tools/warm-wait.mjs`, including the 631 calls that start the command (about $37): those run the job itself and would
+be made anyway. Counted alone, the check-ins put the day at 22% (best estimate, $115 a day; see "Waits" below). The coordinator's cost per call did not move.
 The text Roundhouse adds (the tables below) is a small part: the cost is calls, each re-reading a large context.
 
 Why two "before" columns: the week to the cut holds 6.4 days of data (the first transcript is from 2026-12-10 03:38
@@ -56,8 +57,33 @@ node tools/token-report.mjs --json --now 2026-12-16T11:55:00Z --days 1 > b.json 
 (Days are the machine's local days; here UTC+8.) Without `--cache`: a cached account made for an earlier `--now` is reused, cut short, for a later `--now`.
 Classification does not depend on `--now`, so nothing is lost or counted twice at the cut. Two independent
 scripts re-read every transcript, counted each call once by message id, and matched the report's totals to the cent
-(after: 8,468 calls, $517.20; the week before: 44,585 calls, $3,059.66). Polls are the calls that ran
-`tools/warm-wait.mjs`; a separate reviewer checked every figure here.
+(after: 8,468 calls, $517.20; the week before: 44,585 calls, $3,059.66). Check-ins are the calls that
+only waited again (`tools/warm-wait.mjs` with no command, or `--wait-agent`; corrected by #1350); a separate reviewer
+checked every other figure here. The `--cache` reuse bug is fixed (#1350): a cached account now records the `--now` it
+was cut at and is reused only for that `--now`, or when it covers the whole file.
+
+### Waits: check-ins or one long wait (to-do #1350)
+
+A worker's prompt cache lasts 5 minutes. While it waits on a slow command or a helper it can check in every 4 minutes
+(each check-in is a call that re-reads its context from cache) or make one wait that costs no call until it ends (as
+the coordinator's watcher does, #209) and rebuild its cache on return. Measured on the same 24 hours (subagent
+transcripts, list prices):
+
+| | Figure |
+|---|---:|
+| A check-in (mean: 178k tokens of context, mostly Opus) | 4.8¢ |
+| A cache rebuild on return (the same context written again, less the read it replaces) | 88¢ |
+| Break-even: check-ins one rebuild buys | 18, 72 minutes of waiting |
+| warm-wait runs, all ended within 15 minutes; check-ins | 631; 161 ($7.77) |
+| `--wait-agent` waits (12 over 15 minutes, 1 over an hour); check-ins | 54; 121 ($4.66) |
+| Every wait as one zero-call wait instead (a rebuild on each over 5 minutes) | about $70 a day more |
+| Check-ins that came early (no Bash timeout, so its 2-minute default cut the step; or `--max 170`) | about half; median step 107 s |
+
+So the check-ins stay for waits under 72 minutes, with whole 4-minute steps: the hook refuses a sub-agent's warm wait
+whose Bash timeout does not cover its step, or whose step is under 200 s (about 90 fewer check-ins, $3 to $5 a day).
+Past 72 minutes `tools/warm-wait.mjs` and `--wait-agent` say to switch to `--until-done`, run in the background: no
+call until it ends (the ski-rental rule: never more than twice the cost of the better choice made in hindsight). That
+day it would have changed nothing: no warm-wait run lasted that long.
 
 Watchers are scripts and use no model; a watcher wake is one main-session turn, 10 to 24 cents the day after. Reviews
 count as work you would do anyway. The README's "What it costs in tokens" has the per-wake and review tables with

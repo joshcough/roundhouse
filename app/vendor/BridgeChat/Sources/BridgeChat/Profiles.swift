@@ -21,17 +21,20 @@ public struct BridgeProfile: Codable, Equatable, Identifiable {
     /// (a new bridge has not been asked yet). Before to-do #1273 it also held the dictation choice, which is now
     /// device-wide (`BridgeProfiles.moveDictationChoiceOut`).
     public var dictation: [String: Bool]?
+    /// The address this bridge last said it listens at on its network (to-do #1318, `BridgeProfiles.learnAddress`); nil:
+    /// never told. While `url` is empty or this one, the next answer may replace it; an address he typed is never touched.
+    public var lan: String?
 
     public init(id: UUID = UUID(), name: String, url: String = "", token: String = "", viaRelay: Bool = false, pairing: PhoneLink.Stored? = nil, push: Bool = true,
-                road: RoadMode? = nil, dictation: [String: Bool]? = nil) {
+                road: RoadMode? = nil, dictation: [String: Bool]? = nil, lan: String? = nil) {
         self.id = id; self.name = name; self.url = url; self.token = token; self.viaRelay = viaRelay; self.pairing = pairing; self.push = push
-        self.road = road; self.dictation = dictation
+        self.road = road; self.dictation = dictation; self.lan = lan
     }
 
     /// The road this profile takes: his choice, else automatic for a paired profile with an address of its own (to-do #477).
     public var mode: RoadMode { road ?? RoadMode.implied(viaRelay: viaRelay, paired: pairing != nil, hasURL: !url.isEmpty) }
 
-    enum CodingKeys: String, CodingKey { case id, name, url, token, viaRelay, pairing, push, road, dictation }
+    enum CodingKeys: String, CodingKey { case id, name, url, token, viaRelay, pairing, push, road, dictation, lan }
     /// A list saved before to-do #329 has no `push`: on.
     public init(from d: Decoder) throws {
         let c = try d.container(keyedBy: CodingKeys.self)
@@ -41,6 +44,7 @@ public struct BridgeProfile: Codable, Equatable, Identifiable {
         push = try c.decodeIfPresent(Bool.self, forKey: .push) ?? true
         road = try c.decodeIfPresent(RoadMode.self, forKey: .road)   // a list saved before to-do #477: implied
         dictation = try c.decodeIfPresent([String: Bool].self, forKey: .dictation)   // before story #240: the next capture fills it
+        lan = try c.decodeIfPresent(String.self, forKey: .lan)   // before to-do #1318: never told
     }
 
     /// What push registration says about this profile (BridgePush.profile): its id, name, switch and road.
@@ -113,12 +117,26 @@ public final class BridgeProfiles: ObservableObject {
         self.store = store; self.defaults = defaults; self.link = link; self.relayKey = relayKey
         if let l = store.load(), l.profiles.contains(where: { $0.id == l.active }) {
             list = l
+            Self.restoreLive(list, defaults, relayKey: relayKey)
         } else {   // migration: the one connection and pairing there was become the first profile
             let first = BridgeProfile(name: Self.firstName(url: defaults.string(forKey: Self.urlKey) ?? "", paired: link.paired != nil), url: "")
             list = BridgeProfileList(profiles: [first], active: first.id)
         }
         Self.moveDictationChoiceOut(&list, defaults)
         capture()
+    }
+
+    /// To-do #1318: the app was deleted and installed again. Its settings went with it, but the profiles (Keychain) and
+    /// the pairing stayed; `capture()` would copy the empty settings over the live profile, losing its address, token
+    /// and road (the relay switch among them). When none of the live settings is there at all, the live profile's own
+    /// are put back first, so no install ever changes them.
+    static func restoreLive(_ list: BridgeProfileList, _ defaults: UserDefaults, relayKey: String) {
+        guard [urlKey, tokenKey, relayKey, RoadMode.key].allSatisfy({ defaults.object(forKey: $0) == nil }),
+              let p = list.profiles.first(where: { $0.id == list.active }) else { return }
+        if !p.url.isEmpty { defaults.set(p.url, forKey: urlKey) }
+        if !p.token.isEmpty { defaults.set(p.token, forKey: tokenKey) }
+        defaults.set(p.viaRelay, forKey: relayKey)
+        if let r = p.road { defaults.set(r.rawValue, forKey: RoadMode.key) }
     }
 
     /// To-do #1273, once: before it every profile kept its own dictation choice. The device keeps one now, the live
@@ -212,6 +230,34 @@ public final class BridgeProfiles: ObservableObject {
     }
     /// The live profile's road as every call reads it now.
     public var liveMode: RoadMode { RoadMode.live(defaults: defaults, relayKey: relayKey, paired: link.paired != nil) }
+
+    /// To-do #1318: the live bridge's answer to "where do you listen on your network?" (GET /v1/status?lan=1 through the
+    /// relay; `lanAddress(status:)`) becomes the live profile's address and token, so "Automatic" takes it on the same
+    /// Wi-Fi and the relay elsewhere. Only for a paired profile whose address is empty or the one learned before (a new
+    /// Wi-Fi lease moves it); an address he typed is his. The road he chose is never touched: a profile with no choice
+    /// reads Automatic once it has an address (RoadMode.implied). Returns whether the live address or token changed.
+    @discardableResult
+    public func learnAddress(_ url: String, token: String) -> Bool {
+        capture()
+        guard let i = list.profiles.firstIndex(where: { $0.id == list.active }), list.profiles[i].pairing != nil else { return false }
+        let u = url.trimmingCharacters(in: .whitespacesAndNewlines), t = token.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard let parsed = URL(string: u), parsed.host != nil, ["http", "https"].contains(parsed.scheme ?? "") else { return false }
+        let p = list.profiles[i]
+        guard p.url.isEmpty || p.url == p.lan else { return false }
+        list.profiles[i].lan = u
+        set(Self.urlKey, u); set(Self.tokenKey, t)
+        capture()   // persists, and a new address makes the road probe it (addressChanged)
+        return (p.url, p.token) != (u, t)
+    }
+
+    /// The `lan` part of a status answer (bridge/phonerelay.mjs lanUrls): its first http(s) address and the token, nil
+    /// when the bridge listens on no address another machine reaches.
+    nonisolated public static func lanAddress(status: Data) -> (url: String, token: String)? {
+        guard let o = try? JSONSerialization.jsonObject(with: status) as? [String: Any], let lan = o["lan"] as? [String: Any],
+              let urls = lan["urls"] as? [String] else { return nil }
+        guard let u = urls.first(where: { s in URL(string: s).map { $0.host != nil && ["http", "https"].contains($0.scheme ?? "") } ?? false }) else { return nil }
+        return (u, lan["token"] as? String ?? "")
+    }
 
     /// A profile's notifications switch (to-do #329). Returns whether it changed (the caller tells that bridge).
     @discardableResult

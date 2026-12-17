@@ -87,6 +87,8 @@ public enum BridgeChatID {
     public static let hideChat = "ai.hideChat"
     public static let chatStrip = "ai.chatStrip"
     public static let latest = "ai.latest"
+    /// Above the log when older messages are not drawn (to-do #1321): draws the next page of them.
+    public static let showEarlier = "ai.showEarlier"
     public static let deployBanner = "ai.deploy"
     public static let deployNotNow = "ai.deploy.notNow"
     public static let deployNow = "ai.deploy.now"

@@ -64,6 +64,10 @@ final class BoardSettingsTests: XCTestCase {
         XCTAssertEqual(BoardSettings.op(["v": 1, "op": "profile", "action": "edit", "id": id.uuidString, "name": "W"]),
                        .edit(id, name: "W", url: nil, token: nil), "no address in the message: kept")
         XCTAssertEqual(BoardSettings.op(["v": 1, "op": "pref", "key": "notifications", "on": false]), .pref(key: "notifications", on: false))
+        for k in [DictationSetting.deviceKey, DictationSetting.macKey, DictationSetting.appleKey] {   // to-do #1273: the board's dictation pick
+            XCTAssertEqual(BoardSettings.op(["v": 1, "op": "pref", "key": k, "on": true]), .pref(key: k, on: true), k)
+        }
+        XCTAssertNil(BoardSettings.op(["v": 1, "op": "pref", "key": "dictationMac", "on": true]), "the old switch names are gone")
         XCTAssertEqual(BoardSettings.op(["v": 1, "op": "admin", "action": "set", "key": "phoneRelay", "value": false]), .adminSet(key: "phoneRelay", value: .bool(false)))
         XCTAssertEqual(BoardSettings.op(["v": 1, "op": "admin", "action": "set", "key": "phoneRelayUrl", "value": NSNull()]), .adminSet(key: "phoneRelayUrl", value: .none))
         XCTAssertEqual(BoardSettings.op(["v": 1, "op": "admin", "action": "set", "key": "agentShowAfter", "value": 0]), .adminSet(key: "agentShowAfter", value: .int(0)))

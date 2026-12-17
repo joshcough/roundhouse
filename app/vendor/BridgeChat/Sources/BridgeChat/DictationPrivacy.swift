@@ -51,17 +51,22 @@ public enum DictationPrivacy {
 
     public static func setKeepOnDevice(_ on: Bool, _ defaults: UserDefaults = .standard) { defaults.set(on, forKey: keepOnDeviceKey) }
 
-    /// What one bridge profile keeps of dictation (story #240): the choice and what that bridge said about the add-on.
-    /// BridgeProfiles keeps a copy in each profile and puts the live one's here on a switch; everything else reads these
-    /// keys as before. The old `localOnlyKey` stays out: it is read once, into `keepOnDeviceKey`.
-    public static let profileKeys = [keepOnDeviceKey, DictationRefine.useMacKey, DictationRefine.offeredKey]
+    /// What one bridge profile keeps of dictation (story #240, narrowed by to-do #1273): only what that bridge said about
+    /// the add-on, a cached capability. The choice itself (`keepOnDeviceKey`, `DictationRefine.useMacKey`) is device-wide:
+    /// set once, it holds on every bridge; a bridge without the add-on only hides the Mac's option (`DictationSetting.rows`)
+    /// and keeps the clip home (`DictationRefine.macRuns`), and the choice is still there on a bridge that has it.
+    /// BridgeProfiles keeps a copy in each profile and puts the live one's here on a switch.
+    public static let profileKeys = [DictationRefine.offeredKey]
+    /// The device-wide choice, which profiles held before to-do #1273 (`BridgeProfiles` moves it out once).
+    public static let deviceKeys = [keepOnDeviceKey, DictationRefine.useMacKey]
     /// The live values of `profileKeys` (a key never set is left out).
     public static func profileValues(_ defaults: UserDefaults = .standard) -> [String: Bool] {
         var out: [String: Bool] = [:]
         for k in profileKeys { if let v = defaults.object(forKey: k) as? Bool { out[k] = v } }
         return out
     }
-    /// A profile's values made live; a key it has not got is cleared (a new profile starts from the defaults).
+    /// A profile's values made live; a key it has not got is cleared (a new bridge has not been asked yet). The
+    /// device-wide choice is never touched.
     public static func adoptProfileValues(_ values: [String: Bool]?, _ defaults: UserDefaults = .standard) {
         for k in profileKeys { if let v = values?[k] { defaults.set(v, forKey: k) } else { defaults.removeObject(forKey: k) } }
     }

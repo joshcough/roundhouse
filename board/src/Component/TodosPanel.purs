@@ -261,6 +261,14 @@ render p =
           else case t.doneNote of
             Just n | t.done -> HH.div [ cls [ "closes-on", "dim" ], testId ("ai.todos.closes." <> show t.id) ] (refsHtml p.refs n)
             _ -> HH.text ""
+        -- story #247 (an opened row only, like the done-at line and the note; after the done note: what Claude did, then where it was logged): where its decisions-file entry went, in the bridge's words; the PR is a link once there is one
+        , case t.recorded of
+            Just r | catchUp && opened -> HH.div [ cls [ "q-times", "dim", "recorded" ], testId ("ai.todos.recorded." <> show t.id) ]
+              [ case r.url of
+                  Just u -> HH.a [ HP.href u, HP.target "_blank", HP.rel "noopener noreferrer", HP.title "Open the pull request on GitHub", testId ("ai.todos.recorded.link." <> show t.id) ] [ HH.text r.text ]
+                  Nothing -> HH.text r.text
+              ]
+            _ -> HH.text ""
         , if opened then detail t else HH.text ""
         ]
   -- lanes: his step on the closed row. The step is the headline; one tap on a choice (or a value and Send) ticks it and

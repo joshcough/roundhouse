@@ -8,20 +8,11 @@ import { readFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { spawnSync } from "node:child_process";
+import { FORBIDDEN } from "../tools/public-words.mjs";
 
 const root = join(dirname(fileURLToPath(import.meta.url)), "..");
-const FORBIDDEN = [
-  ["a person's name", /josh/i],          // also catches joshcough
-  ["a product name", /night roll/i],
-  ["a product name", /fretworks/i],
-  ["a product id", /NightRoll/],         // case-sensitive: the Swift identifiers and the app target
-  ["a product id", /night-roll/i],       // folder, repo and app-id spellings
-  ["a product id", /nightroll/i],        // launchd labels, keychain items, log files
-  ["a private repo name", /claude-bridge/i],          // the repo Roundhouse was imported from: only functional spellings
-  ["a private machine setup", /\bwork[- ]?mac/i],    // "work Mac", "Work-Mac", "work-MacBook"
-  ["a private machine setup", /\bwork claudes?\b/i], // a second Claude named after that machine
-];
-const SELF = ["tests/scrub.test.mjs", "tests/scrub-allowlist.json"]; // they spell the words out to search for them
+// The words live in tools/public-words.mjs: the same list checks text the bridge writes into a repo by itself (story #247).
+const SELF = ["tests/scrub.test.mjs", "tests/scrub-allowlist.json", "tools/public-words.mjs"]; // they spell the words out to search for them
 // Built files (bridge/board/, the vendored copies under app/vendor/) are made on main only, from sources this test
 // reads: a branch cannot change them (tools/built-files.mjs --guard), so a word a branch removes from a source would
 // still stand in main's copy until the merge rebuilds it. They are skipped here; their sources are not.

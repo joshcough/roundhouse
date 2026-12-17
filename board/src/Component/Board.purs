@@ -18,10 +18,15 @@ import Bridge.Native as Native
 import Bridge.NativeHelpers (attachMessage, cardsMessage, decodeAttachEvent, decodeNativeEvent, decodeRoadEvent, dictationMessage)
 import Data.Argonaut.Core (Json, fromArray, fromBoolean, fromObject, fromString, toObject)
 import Foreign.Object as O
-import Bridge.MonadBridge (class MonadBridge, stopOrphan, resumeAgent, askRow, watcherPost, codeHostPost, addonPost, tokenSwitchPost, answerCard, decideCard, dismissTodo, laterTodo, passBackTodo, phoneForget, phonePair, bridgeSettingsSave, bridgeRestart, dropImageUrl, getImageUrl, getJson, reactNote, starMessage, priorityTodo, reportWrong, stepTodo, sendMessage, sendReply, sendReplyTo, seenTodo, seenTodos, tickTodo, uploadShot)
-import Component.ShotHelpers (Shot, canSendWith, outgoing, ready, room, tooMany)
+import Bridge.MonadBridge (class MonadBridge, stopOrphan, resumeAgent, askRow, watcherPost, codeHostPost, addonPost, tokenSwitchPost, answerCard, decideCard, dismissTodo, laterTodo, passBackTodo, phoneForget, phonePair, bridgeSettingsSave, bridgeRestart, dropImageUrl, getImageUrl, getJson, reactNote, starMessage, priorityTodo, reportWrong, stepTodo, sendMessage, sendReply, sendReplyTo, seenTodo, seenTodos, tickTodo, uploadShot, uploadFile, locateFiles)
+import Component.ShotHelpers (Shot, canSendWith, fileLines, fileMax, outgoingAll, picture, ready, room, tooMany)
 import Utils.Pictures as Pictures
 import Web.File.File (File)
+import Data.Array (drop, mapMaybe, replicate) as A277 -- story #277
+import Data.Tuple (fst, snd) as T277
+import Data.String.Regex (test) as R277
+import Data.String.Regex.Flags (noFlags) as R277
+import Data.String.Regex.Unsafe (unsafeRegex) as R277
 import Bridge.Types.Image (Image, imagePath)
 import Component.CardsHelpers (Pick, armCards, armed, answers, answersOnTap, emptyPick, openOther, toggle, typeOther)
 import Component.ImagesHelpers (imagePlan, maxImages)
@@ -1634,15 +1639,15 @@ handleAction = case _ of
     s <- H.get
     when (canSendWith { draft: s.draft, sending: s.sending, shots: s.shots, maxChars }) do
       H.modify_ _ { sending = true, sendError = Nothing }
-      let text = outgoing (trim s.draft) (ready s.shots) -- his pictures ride as "(screenshot: <path>)" lines, as the apps send them
+      let text = outgoingAll (trim s.draft) (ready s.shots) (fileLines s.shots) -- his pictures ride as "(screenshot: <path>)" lines, as the apps send them; his files as the bridge's "(file: …)" lines (story #277)
       r <- case s.replying of
         Just q | isJust (replyingChip s) -> sendReplyTo text (replyBody q)
         _ -> sendMessage text
       case r of
         Right _ -> do
-          for_ s.shots \sh -> dropImageUrl sh.url
+          for_ s.shots \sh -> when (sh.url /= "") (dropImageUrl sh.url)
           -- msg #660: only what went leaves the box; words typed while it was on its way stay
-          st' <- H.modify \st -> st { sending = false, draft = afterSent s.draft st.draft, sendError = Nothing, atBottom = true, replying = Nothing, shots = filter (\x -> not (elem x.n (map _.n s.shots))) st.shots }
+          st' <- H.modify \st -> st { sending = false, draft = afterSent s.draft st.draft, sendError = Nothing, atBottom = true, replying = Nothing, shots = filter (\x -> not (elem x.n (map _.n s.shots))) st.shots, shotNote = Nothing }
           liftEffect (Prefs.set "draft" st'.draft)
           round [ PollThread ]
           toBottom
@@ -1677,8 +1682,8 @@ handleAction = case _ of
   RemoveShot n -> do
     s <- H.get
     unless s.sending do -- the message with it is on its way: the tray stays as sent (the ✕ is off meanwhile)
-      for_ (find (\x -> x.n == n) s.shots) \sh -> dropImageUrl sh.url
-      H.modify_ \st -> st { shots = filter (\x -> x.n /= n) st.shots }
+      for_ (find (\x -> x.n == n) s.shots) \sh -> when (sh.url /= "") (dropImageUrl sh.url)
+      H.modify_ \st -> st { shots = filter (\x -> x.n /= n) st.shots, shotNote = Nothing } -- story #277 review: a note about the tray is stale once he changes it
   ChatScrolled -> do
     el <- H.getHTMLElementRef (H.RefLabel "chatlog")
     for_ el \h -> do
@@ -1845,9 +1850,11 @@ handleAction = case _ of
       unless s.listening do
         now <- liftEffect nowMs
         H.modify_ _ { dictNote = "", dictated = Just s.draft, micPending = Just now }
-  NativeEvent e | Just pics <- decodeAttachEvent (Native.eventDetail e) -> do -- the app's attach menu: as if picked here
-    fs <- liftEffect (Pictures.nativeFiles pics)
-    addShots fs
+  NativeEvent e | Just a <- decodeAttachEvent (Native.eventDetail e) -> do -- the app's attach menu: as if picked here
+    fs <- liftEffect (Pictures.nativeFiles a.pictures)
+    docs <- liftEffect (Pictures.nativeDocs (map (\d -> { name: d.name, base64: d.base64 }) (filter (not <<< _.tooBig) a.files)))
+    addShots (fs <> docs)
+    for_ (filter _.tooBig a.files) \d -> addTooBig { name: d.name, size: d.size }
   NativeEvent e | Just r <- decodeRoadEvent (Native.eventDetail e) -> H.modify_ _ { road = Just r } -- msg #750: the header's label
   NativeEvent e | Just sh <- decodeShellEvent (Native.eventDetail e) -> do -- to-do #352: the app's profiles and switches
     liftEffect (Kept.prune (Native.eventDetail e)) -- to-do #766: nothing stays kept of a profile that is gone
@@ -2589,24 +2596,106 @@ bridgeSaveHere key v = do
     Left e -> H.modify_ _ { bridgeError = Just (errorText e) }
   round [ PollStatus ]
 
--- | His pictures into the tray (at most maxShots in one message; only pictures), each uploaded at once (as the apps do):
--- | the preview is the file itself, the path comes from POST /v1/shot. A picture taken off while it uploads is let go.
+-- | His pictures and files for a message (story #277 adds files). On the board on the bridge's own Mac a file that is
+-- | not a picture is already there: its absolute path is typed into the box, as the terminal types a dropped file
+-- | (POST /v1/board/paths: Finder's selection, else Spotlight), and nothing is uploaded. Anywhere else (the app, the
+-- | relay), or when the Mac cannot find it, the file is uploaded (POST /v1/file) and rides as the bridge's
+-- | "(file: …)" line. Pictures go as before: into the tray (at most maxShots pictures and files in one message), each
+-- | uploaded at once; the preview is the file itself, the path comes from POST /v1/shot. One taken off while it uploads
+-- | is let go.
 addShots :: forall o m. MonadAff m => MonadBridge m => Array File -> H.HalogenM State Action () o m Unit
 addShots files = do
   s0 <- H.get
+  let docs0 = filter (not <<< Pictures.fileIsPicture) files
+  -- the Mac: each file's path, typed into the box; what it cannot find (or the app, the relay: refused) is uploaded
+  docs <-
+    if null docs0 || s0.native then pure docs0
+    else do
+      r <- locateFiles (map Pictures.fileInfo (take 20 docs0))
+      case r of
+        Left _ -> pure docs0
+        Right loc -> do
+          let
+            pairs = zip (take 20 docs0) (loc.paths <> A277.replicate (length docs0) Nothing)
+            found = A277.mapMaybe T277.snd pairs
+            missed = map T277.fst (filter (isNothing <<< T277.snd) pairs) <> A277.drop 20 docs0
+          unless (null found) do
+            st <- H.modify \x -> x { draft = withPaths x.draft (map Pictures.terminalPath found) }
+            liftEffect (Prefs.set "draft" st.draft)
+          let
+            named = case found of
+              [] -> ""
+              [ one ] -> "Added the path of " <> lastSegment one <> ": Claude reads it on this Mac. "
+              _ -> "Added " <> show (length found) <> " paths: Claude reads them on this Mac. "
+            fits = filter (\f -> (Pictures.fileInfo f).size <= fileMax) missed
+            hint = if loc.finderRefused then " To let it look, allow Finder for the bridge in System Settings › Privacy & Security › Automation." else ""
+            missing
+              | null missed = ""
+              | null fits = "Couldn't find " <> countFiles missed <> " on this Mac." <> hint
+              | otherwise = "Couldn't find " <> countFiles missed <> " on this Mac, so " <> (if length fits == length missed then itThem missed else countFiles fits <> (if length fits == 1 then " is" else " are")) <> " uploaded instead." <> hint
+            note = trim (named <> missing)
+          when (note /= "") (H.modify_ _ { shotNote = Just { text: note, at: s0.now } })
+          pure missed
+  s1 <- H.get
   let
     pics = filter Pictures.fileIsPicture files
-    fit = take (room s0.shots) pics
-    note
-      | length pics < length files = Just "Only pictures can go in a message."
-      | length fit < length pics = Just (tooMany (room s0.shots))
-      | otherwise = Nothing
-  for_ note \t -> H.modify_ _ { shotNote = Just { text: t, at: s0.now } }
-  for_ fit \f -> do
+    want = pics <> docs
+    fit = take (room s1.shots) want
+  when (length fit < length want) (H.modify_ _ { shotNote = Just { text: tooMany (room s1.shots), at: s1.now } })
+  for_ fit \f -> if Pictures.fileIsPicture f then addPicture f else addFile f
+  where
+  countFiles fs = case fs of
+    [ f ] -> (Pictures.fileInfo f).name
+    _ -> show (length fs) <> " files"
+  itThem fs = if length fs == 1 then "it is" else "they are"
+
+-- | His words, then each path after a space, then a space (so he can type on), as the terminal does.
+withPaths :: String -> Array String -> String
+withPaths draft ps =
+  let
+    sep = if draft == "" || R277.test (R277.unsafeRegex "\\s$" R277.noFlags) draft then "" else " "
+  in
+    draft <> sep <> joinWith " " ps <> " "
+
+lastSegment :: String -> String
+lastSegment p = fromMaybe p (last (split (Pattern "/") p))
+
+-- | A file (story #277) into the tray, uploaded at once; one over fileMax is refused there, before a byte is read.
+addFile :: forall o m. MonadAff m => MonadBridge m => File -> H.HalogenM State Action () o m Unit
+addFile f = do
+  let info = Pictures.fileInfo f
+  st <- H.modify \st -> st { shotN = st.shotN + 1 }
+  let n = st.shotN
+  let big = info.size > fileMax
+  H.modify_ \x -> x { shots = x.shots <> [ (picture n "") { file = Just { name: info.name, size: info.size }, error = if big then Just tooBigText else Nothing } ] }
+  unless big $ void $ H.fork do
+    bytes <- liftAff (attempt (Pictures.fileBytes f))
+    r <- case bytes of
+      Left err -> pure (Left (message err))
+      Right b -> uploadFile info.name b >>= case _ of
+        Right up -> pure (Right up)
+        Left e -> do
+          failed e
+          pure (Left (errorText e))
+    H.modify_ \x -> x { shots = map (\sh -> if sh.n /= n then sh else either (\e -> sh { error = Just e }) (\u -> sh { path = Just u.path, line = Just u.line }) r) x.shots }
+
+-- | A file the app's picker found too big (story #277): in the tray with why, so he sees it and takes it off.
+addTooBig :: forall o m. MonadAff m => { name :: String, size :: Number } -> H.HalogenM State Action () o m Unit
+addTooBig f = do
+  s <- H.get
+  when (room s.shots > 0) do
+    st <- H.modify \x -> x { shotN = x.shotN + 1 }
+    H.modify_ \x -> x { shots = x.shots <> [ (picture st.shotN "") { file = Just f, error = Just tooBigText } ] }
+
+tooBigText :: String
+tooBigText = "too big: a file is at most 10 MB"
+
+addPicture :: forall o m. MonadAff m => MonadBridge m => File -> H.HalogenM State Action () o m Unit
+addPicture f = do
     url <- liftEffect (Pictures.objectUrl f)
     st <- H.modify \st -> st { shotN = st.shotN + 1 }
     let n = st.shotN
-    H.modify_ \x -> x { shots = x.shots <> [ { n, url, path: Nothing, error: Nothing } ] }
+    H.modify_ \x -> x { shots = x.shots <> [ picture n url ] }
     void $ H.fork do
       prep <- liftAff (attempt (Pictures.prepImage f))
       r <- case prep of

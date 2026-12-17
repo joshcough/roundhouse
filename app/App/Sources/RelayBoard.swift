@@ -30,17 +30,18 @@ enum RelayBoard {
 
     /// BoardRelay's second transport: nil (the bridge's address, as always) unless the relay is on; else the relay's
     /// answer, or .some(nil) when it did not answer in time (the board says the bridge is not answering). A picture goes
-    /// in pieces, shrunk to a JPEG first when it is big (BoardRelay.relayPicture); one that cannot be is refused here.
+    /// in pieces, shrunk to a JPEG first when it is big (BoardRelay.relayPicture); one that cannot be is refused here, as is
+    /// a file over 1 MB (BoardRelay.relayUpload, story #277).
     nonisolated static let viaRelay: BoardRelay.ViaRelay = { r in
         let l: PhoneLink? = await MainActor.run { link.paired != nil ? link : nil }
         // the live profile's road for this call (to-do #477): automatic takes the address while this network reaches it
         guard let l, await NativeRelay.shared.via(for: BoardShell.relayConfig()) != nil else { return nil }
-        if r.bodyBase64 {
-            guard let raw = r.body.flatMap({ Data(base64Encoded: $0) }), let pic = BoardRelay.relayPicture(raw) else {
-                return .some(PhoneLink.RpcAnswer(status: 413, type: "application/json",
-                                                 body: Data(#"{"error":{"message":"that picture is too big to send through the relay"}}"#.utf8)))
+        if r.bodyBase64 {   // a picture (shrunk to fit) or a file (story #277: as it is, at most 1 MB)
+            guard let up = BoardRelay.relayUpload(r) else {
+                let msg = (try? JSONSerialization.data(withJSONObject: ["error": ["message": BoardRelay.relayUploadRefusal(r), "code": "relay-size"]])) ?? Data()
+                return .some(PhoneLink.RpcAnswer(status: 413, type: "application/json", body: msg))
             }
-            return .some(try? await l.rpc(method: r.method, path: r.path, app: "chat", bytes: pic.data, type: pic.type))
+            return .some(try? await l.rpc(method: r.method, path: r.path, app: "chat", bytes: up.data, type: up.type))
         }
         return .some(try? await l.rpc(method: r.method, path: r.path, app: "chat", body: r.body))
     }

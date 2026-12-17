@@ -7,7 +7,7 @@ import Network
 /// app, seeded with made-up rows, so the UI tests and the demo share one stub. It listens on loopback only.
 ///
 /// Routes: GET /v1/status, /v1/inbox, /v1/todos, /v1/changes (`setChanges`), /v1/terminal, /v1/terminal-prefs, /v1/desk, /v1/board/notices (`queueNotice`), /v1/board/thread (the app's board), /v1/models, /v1/sessions/<key>,
-/// /v1/jobs/<id>; POST /v1/chat/completions (SSE), /v1/terminal, /v1/inbox/react, /v1/terminal-prefs, /v1/app-state, /v1/shot,
+/// /v1/jobs/<id>; POST /v1/chat/completions (SSE), /v1/terminal, /v1/inbox/react, /v1/terminal-prefs, /v1/app-state, /v1/shot, /v1/file,
 /// /v1/sessions/<key>/compact, /v1/transcribe (`setTranscribe`), GET /v1/jobs; GET /v1/shots/<name> (what POST /v1/shot stored); DELETE /v1/jobs/<id>, /v1/sessions/<key>. Anything else answers 404 JSON.
 public final class StubBridge: @unchecked Sendable {
     public struct Recorded: Sendable {
@@ -34,6 +34,9 @@ public final class StubBridge: @unchecked Sendable {
     private var imageDelay: TimeInterval = 0
     /// POST /v1/shot: each upload under its own name, served back by GET /v1/shots/<name> (#1542).
     private var shots: [String: Data] = [:]
+    /// POST /v1/file (story #277): each file by the path answered.
+    private var files: [String: Data] = [:]
+    public var uploadedFiles: [String: Data] { lock.lock(); defer { lock.unlock() }; return files }
     private var noteSeq = 0
     private var _workerStatus = "Idle"
     private var _terminal = true
@@ -641,9 +644,21 @@ public final class StubBridge: @unchecked Sendable {
             return (200, ok, Self.json(["text": transcribeText, "engine": "whisper-large-v3-turbo", "ms": 5]))
         case ("POST", "/v1/shot"):
             lock.lock(); defer { lock.unlock() }
-            let name = "stub-shot-\(shots.count + 1)-\(UUID().uuidString.prefix(8)).png"
+            // a name in the bridge's own form (the board draws only those as thumbnails, story #277 review)
+            let name = "2026-12-11T10-20-30-123Z" + (shots.isEmpty ? "" : "-\(min(shots.count, 99))") + ".png"
             shots[name] = r.rawBody
             return (200, ok, Self.json(["path": "/tmp/" + name]))
+        case ("POST", "/v1/file"):   // story #277: any file, as bridge/files.mjs answers it (no file is written)
+            lock.lock(); defer { lock.unlock() }
+            guard !r.rawBody.isEmpty else { return (400, ok, Self.json(["error": ["message": "an empty file"]])) }
+            guard r.rawBody.count <= BoardRelay.fileMax else { return (413, ok, Self.json(["error": ["message": "too big: a file is at most 10 MB"]])) }
+            let raw = query.split(separator: "&").first { $0.hasPrefix("name=") }.map { String($0.dropFirst(5)).removingPercentEncoding ?? "" } ?? ""
+            let name = raw.isEmpty ? "file" : raw
+            let ext = (name as NSString).pathExtension.lowercased()
+            let p = "/tmp/stub-files/\(files.count + 1)" + (ext.isEmpty ? ".bin" : "." + ext)
+            files[p] = r.rawBody
+            let n = r.rawBody.count, size = n < 1024 ? "\(n) B" : n < 1024 * 1024 ? "\(Int((Double(n) / 1024).rounded())) KB" : String(format: "%.1f MB", Double(n) / 1_048_576)
+            return (200, ok, Self.json(["path": p, "name": name, "size": n, "line": "(file: \(p), \(name), \(size))"]))
         case ("POST", "/v1/chat/completions"):
             lock.lock(); let text = askReplies.isEmpty ? "Stub reply." : askReplies.removeFirst(); lock.unlock()
             return (200, "text/event-stream", Self.sse(text))

@@ -2,6 +2,7 @@ import Foundation
 import Observation
 import SwiftUI
 import UIKit
+import UniformTypeIdentifiers
 import RoundhouseUI
 import WebKit
 import os
@@ -100,12 +101,38 @@ enum BoardNative {
         return ("image/jpeg", j)
     }
 
-    /// The script that hands the attach menu's pictures to the page: an `nr-native` event {kind: "attach", pictures:
-    /// [{mime, base64}]} (Bridge.NativeHelpers.decodeAttachEvent); the page adds them as if picked there. nil for none.
-    static func attachScript(_ datas: [Data]) -> String? {
+    /// Story #277: a file he picked in Files that is not a picture: its name (shown only; the bridge names the file it
+    /// keeps) and its bytes, or no bytes when it is over `fileMax` (the page says it is too big; nothing is read or sent).
+    struct PickedFile: Equatable { var name: String; var data: Data?; var size: Int }
+    /// The most a file is (BridgeChat BoardRelay.fileMax, bridge/files.mjs FILE_MAX).
+    static let fileMax = BoardRelay.fileMax
+
+    /// The script that hands the attach menu's pictures and files to the page: an `nr-native` event {kind: "attach",
+    /// pictures: [{mime, base64}], files: [{name, base64} or {name, size, tooBig: true}]}
+    /// (Bridge.NativeHelpers.decodeAttachEvent); the page adds them as if picked there. nil for none.
+    static func attachScript(_ datas: [Data], files: [PickedFile] = []) -> String? {
         let pics: [[String: Any]] = datas.compactMap(picture).map { ["mime": $0.mime, "base64": $0.data.base64EncodedString()] }
-        guard !pics.isEmpty, let data = try? JSONSerialization.data(withJSONObject: ["kind": "attach", "pictures": pics], options: [.sortedKeys, .withoutEscapingSlashes]) else { return nil }
+        let fs: [[String: Any]] = files.map { f in
+            let name = String(f.name.prefix(255))
+            guard let d = f.data, d.count <= fileMax else { return ["name": name, "size": f.size, "tooBig": true] }
+            return ["name": name, "base64": d.base64EncodedString()]
+        }
+        guard !pics.isEmpty || !fs.isEmpty, let data = try? JSONSerialization.data(withJSONObject: ["kind": "attach", "pictures": pics, "files": fs], options: [.sortedKeys, .withoutEscapingSlashes]) else { return nil }
         return "window.dispatchEvent(new CustomEvent(\"nr-native\", {detail: \(String(decoding: data, as: UTF8.self))}));"
+    }
+
+    /// One file from Files, read only when it fits: a picture (by its type) goes as a picture, anything else as a file.
+    static func pick(_ u: URL) -> (picture: Data?, file: PickedFile?) {
+        let scoped = u.startAccessingSecurityScopedResource()
+        defer { if scoped { u.stopAccessingSecurityScopedResource() } }
+        let v = try? u.resourceValues(forKeys: [.fileSizeKey, .contentTypeKey, .isDirectoryKey])
+        if v?.isDirectory == true { return (nil, nil) }
+        let size = v?.fileSize ?? 0
+        if let t = v?.contentType, t.conforms(to: .image), size <= fileMax, let d = try? Data(contentsOf: u), picture(d) != nil { return (d, nil) }
+        if size > fileMax { return (nil, PickedFile(name: u.lastPathComponent, data: nil, size: size)) }
+        guard let d = try? Data(contentsOf: u) else { return (nil, nil) }
+        if d.count > fileMax { return (nil, PickedFile(name: u.lastPathComponent, data: nil, size: d.count)) }
+        return (nil, PickedFile(name: u.lastPathComponent, data: d, size: d.count))
     }
 }
 

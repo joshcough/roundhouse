@@ -61,6 +61,11 @@
 // open, or a device is paired to the relay's board (bridge/awake.mjs).
 // POST /v1/shot takes a PNG/JPEG and answers {path} under
 // <state-dir>/shots; Claude Code gets that directory via --add-dir.
+// POST /v1/file?name=<his name> (story #277) takes any file's bytes (at most
+// 10 MB) and keeps them under <state-dir>/files by a name of its own; it
+// answers {path, name, size, line}: line is the "(file: ...)" the message
+// carries. POST /v1/board/paths (the keyed board only): files dropped from
+// Finder → their paths (Finder's selection, else Spotlight); no upload.
 // GET /v1/shots/<file name> serves one back (#1542: a sent message's
 // thumbnail on a device that has no copy of its own).
 // POST /v1/chat/completions may carry an optional x-nr-ctx-parts header
@@ -411,6 +416,8 @@ import {inputHash, grantShown} from "../tools/call-hash.mjs";
 import {usageRead} from "./usage.mjs";
 import {compactBlockers, autoCompactDue, sendCompact, findTmux, validTarget} from "./compact.mjs";
 import {boardSessionRouteOk} from "./board.mjs"; // Compact's route (to-do #516)
+import {boardLocalRouteOk} from "./board.mjs";
+import {FILE_MAX, FILES_PER_MIN, FILE_TYPE, FILE_LINE_RE, keepFile, pathsAsk, dropPaths} from "./files.mjs"; // story #277
 import {CF_FILE, cfCredentials, cfUsage} from "./cfusage.mjs";
 import {peerConfig, peerWrite, peerDrain, peerLabel, hourLimit, PEER_TEXT_MAX, PEER_PER_HOUR, PEER_POLL_MS} from "./peer.mjs";
 import {USER_REF, cap} from "./user-name.mjs";
@@ -1403,7 +1410,7 @@ const BOARD_APP_OF = boardAppOf(profile.boardApp);
 const BOARD_ON = (opts.BOARD == null || opts.BOARD === "on") && !BOARD_APP_OF.error, BOARD_APP = BOARD_APP_OF.app || "chat";
 const BOARD_NOTE = BOARD_APP_OF.error || (opts.BOARD_NOTE ? "did not understand --board-page/BRIDGE_BOARD " + String(opts.BOARD_NOTE).slice(0, 40) : "");
 const BOARD_KEY_AT = BOARD_ON ? boardKeyAt(path.join(STATE_DIR, "board-key"), {rotate: !!opts.ROTATE_BOARD_KEY}) : {key: "", how: "", note: ""};
-const BOARD_KEY = BOARD_KEY_AT.key, BOARD_DIR = new URL("./board/", import.meta.url).pathname, boardBuild = buildReader(path.join(new URL("./board/", import.meta.url).pathname, "SOURCE"), fs), boardSendOk = rateGate(), boardTickOk = rateGate(BOARD_TICKS_PER_MIN), boardAnswerOk = rateGate(BOARD_ANSWERS_PER_MIN), boardReactOk = rateGate(BOARD_REACTS_PER_MIN), boardShotOk = rateGate(BOARD_SHOTS_PER_MIN), inboxReactOk = rateGate(INBOX_REACTS_PER_MIN);
+const BOARD_KEY = BOARD_KEY_AT.key, BOARD_DIR = new URL("./board/", import.meta.url).pathname, boardBuild = buildReader(path.join(new URL("./board/", import.meta.url).pathname, "SOURCE"), fs), boardSendOk = rateGate(), boardTickOk = rateGate(BOARD_TICKS_PER_MIN), boardAnswerOk = rateGate(BOARD_ANSWERS_PER_MIN), boardReactOk = rateGate(BOARD_REACTS_PER_MIN), boardShotOk = rateGate(BOARD_SHOTS_PER_MIN), boardFileOk = rateGate(FILES_PER_MIN), inboxReactOk = rateGate(INBOX_REACTS_PER_MIN);
 // Board approvals (bridge/macconfirm.mjs): permission and blocked cards are decidable with no tailnet listener, and the
 // board's Allow counts only after the bridge's own Mac dialog. Needs the board on. One dialog at a time.
 agentYoungMsSet((opts.AGENT_SHOW_AFTER ?? 10) * 1000); // "Show new agents and jobs after" (to-do #517): live, bridgeSettingsSave sets it again
@@ -1517,6 +1524,7 @@ const agentAutos = [], AGENT_AUTO_MAX = +process.env.BRIDGE_AGENT_AUTO_MAX || 30
 let appState = null; // {composing, mic, t} — POST /v1/app-state from the client
 const SHOTS_DIR = path.join(STATE_DIR, "shots"); // screenshots from a client's upload (POST /v1/shot): Claude reads them by path
 const SHOT_MAX = 25 * 1024 * 1024;
+const FILES_DIR = path.join(STATE_DIR, "files"); // story #277: his files from a phone or tablet (POST /v1/file): Claude reads them by path, as data
 const IMAGES_DIR = path.join(STATE_DIR, "images"); // pictures the AI sends (POST /v1/images), served by GET /v1/images/<id>
 const IMAGE_SIDE = 2048; // long edge after the upload's downscale
 const IMAGE_ID = /^img_[a-z0-9]{6,40}$/;
@@ -1944,7 +1952,7 @@ function inboxAdd(text, from, app, extra) { const box = inboxAll(); const note =
 // a To-do row (Reply on it); the id must name a stored row and the snippet is always its stored title (a client's is ignored),
 // else the quote is dropped; the watcher prints "TERMINAL MSG #n [app]: [re to-do #<id> "<title>"] text". A missing
 // msg/note snippet is filled from the stored row/note.
-function replySnippet(text) { const t = String(text || "").replace(/<context>[\s\S]*?<\/context>/g, "").trim().replace(APP_TAG_RE, "").replace(/\(screenshot: [^)]*\)/g, "").replace(/\s+/g, " ").trim().replace(/^\(screenshot only\)$/, "\u{1F4F7} picture"); return t.length > 160 ? t.slice(0, 159).trimEnd() + "\u2026" : t; } // ~2 lines of the chat's quote strip (#1779)
+function replySnippet(text) { const t = String(text || "").replace(/<context>[\s\S]*?<\/context>/g, "").trim().replace(APP_TAG_RE, "").replace(/\(screenshot: [^)]*\)/g, "").replace(FILE_LINE_RE, "").replace(/\s+/g, " ").trim().replace(/^\(screenshot only\)$/, "\u{1F4F7} picture").replace(/^\(file only\)$/, "a file"); return t.length > 160 ? t.slice(0, 159).trimEnd() + "\u2026" : t; } // ~2 lines of the chat's quote strip (#1779)
 const rowTitle = t => { const s = String(t || "").replace(/\s+/g, " ").trim(); return s.length > 160 ? s.slice(0, 159).trimEnd() + "\u2026" : s; }; // a Work or MR row's own title, on one line
 // Every stored quote carries `who`, the words its strip names (served.mjs replyWho; to-do #179): clients draw it.
 const REPLY_REFUSED = {error: {code: "bad-reply", message: "the message quotes something the bridge does not have or take, so it was not sent"}}; // to-do #195: never a silent drop to a plain message
@@ -3950,7 +3958,7 @@ function runClaude(job, body, songKey, model, ctxPartsHeader, retry = true) {
   const sys = (job.route ? profile.sys.common : profile.sys.common + "\n" + (lean && lean.sys || profile.sys.read) + "\n" + profile.sys.link + "\n" + DICTATED_SYS) + (relayCanWork(job) ? "\n\n" + RELAY_SYS : "") + (system ? "\n\nTHE APP'S OWN INSTRUCTIONS:\n" + system : "") + toolInstructions(body.tools);
   const args = ["-p", "--output-format", "stream-json", "--include-partial-messages", "--verbose", resumed ? "--resume" : "--session-id", sess.id, "--model", model || CLAUDE_DEFAULT_MODEL, "--append-system-prompt", sys];
   args.push("--tools", ...(job.route ? ["Read", "Glob", "Grep"] : READ_TOOLS)); // always read-only, whatever --claude says (#644): the terminal session is the one writer
-  args.push("--add-dir", SHOTS_DIR, ...(job.route && job.route.dir ? [job.route.dir] : [])); // an uploaded screenshot sits outside the repo; Read needs the directory allowed
+  args.push("--add-dir", SHOTS_DIR, "--add-dir", FILES_DIR, ...(job.route && job.route.dir ? [job.route.dir] : [])); // an uploaded screenshot sits outside the repo; Read needs the directory allowed
   // a lean base: no MCP servers (browser/Gmail/Drive tool definitions) and
   // no skills list — the chat client uses neither.
   args.push("--strict-mcp-config", "--mcp-config", '{"mcpServers":{}}', "--disable-slash-commands");
@@ -4195,7 +4203,7 @@ function boardGate(req, res) {
     if (!keyEquals(String(h["x-board-key"]), BOARD_KEY)) return refuse(403, "this board's key is old: reload the page", {code: "board-key"});
     if (!fromThisMac(req)) return refuse(403, "the board works only in a browser on the Mac that runs the bridge");
     const hd = keyedHeaderError(h); if (hd) return refuse(403, hd);
-    if (!boardRouteOk(req.method, url.pathname) && !boardSessionRouteOk(req.method, url.pathname)) return refuse(403, "the board may not do this");
+    if (!boardRouteOk(req.method, url.pathname) && !boardSessionRouteOk(req.method, url.pathname) && !boardLocalRouteOk(req.method, url.pathname)) return refuse(403, "the board may not do this");
     if (!authorized(req, true)) return refuse(401, "this bridge wants its token", {code: "token"});
     req.board = true; res.boardKeyed = true;
     res.setHeader("cache-control", "no-store"); res.setHeader("cross-origin-resource-policy", "same-origin");
@@ -5662,6 +5670,32 @@ const server = http.createServer(async (req, res) => {
     const f = /^[\w-][\w.-]*\.(png|jpg)$/.test(name) ? path.join(SHOTS_DIR, name) : null;
     if (!f || !fs.existsSync(f)) return json(res, 404, {error: {message: "no such screenshot"}});
     return sendPicture(req, res, url, f);
+  }
+  if (req.method === "POST" && url.pathname === "/v1/file") { // story #277: any file's raw bytes → kept under <state>/files by a name of our own; {path, name, size, line}
+    const name = url.searchParams.get("name") || "";
+    if (boardish(req) && String(req.headers["content-type"] || "").trim().toLowerCase() !== FILE_TYPE) return json(res, 415, {error: {message: "the board sends a file as " + FILE_TYPE}});
+    if (boardish(req) && boardFileOk.full()) return json(res, 429, {error: {message: `slow down: at most ${FILES_PER_MIN} files a minute`}});
+    const chunks = []; let n = 0;
+    // past the cap the rest is read and dropped (up to 4x the cap, then the connection is cut), so the sender hears the 413
+    // instead of a reset mid-upload
+    try { for await (const c of req) { n += c.length; if (n > 4 * FILE_MAX) break; if (n <= FILE_MAX) chunks.push(c); } }
+    catch (err) { return json(res, 400, {error: {message: "upload broke off"}}); }
+    if (n > FILE_MAX) return json(res, 413, {error: {message: "too big: a file is at most 10 MB"}});
+    if (!n) return json(res, 400, {error: {message: "an empty file"}});
+    if (boardish(req) && !boardFileOk()) return json(res, 429, {error: {message: `slow down: at most ${FILES_PER_MIN} files a minute`}});
+    const r = keepFile(FILES_DIR, Buffer.concat(chunks), name);
+    if (!r) return json(res, 503, {error: {message: "too many files at once: try again"}});
+    console.log(`file ${r.path} (${r.size} bytes)`);
+    return json(res, 200, r);
+  }
+  if (req.method === "POST" && url.pathname === "/v1/board/paths") { // story #277: files dropped from Finder → their absolute paths (the keyed board on this Mac only)
+    if (!req.board) return json(res, 403, {error: {message: "only the board on the bridge's own Mac can ask for a dropped file's path", code: "not-local"}});
+    let b; try { b = JSON.parse(await readBodyCapped(req, 64 * 1024)); } catch (err) { return json(res, 400, {error: {message: "bad JSON"}}); }
+    const ask = pathsAsk(b);
+    if (ask.error) return json(res, 400, {error: {message: ask.error}});
+    const r = await dropPaths(ask.files);
+    if (r.finderError) console.log(`board paths: Finder's selection not read (${r.finderError.slice(0, 120)})`);
+    return json(res, 200, {paths: r.paths, source: r.source, ...(r.finderError ? {finder: "refused"} : {})});
   }
   if (req.method === "POST" && url.pathname === "/v1/shot") { // raw PNG/JPEG bytes → a file Claude can Read; answers its path
     const max = boardish(req) ? BOARD_SHOT_MAX : SHOT_MAX; // the web board (docs/plans/2026-12-11-board-send-pictures.md): image/png or image/jpeg only, 10 MB, 20 a minute

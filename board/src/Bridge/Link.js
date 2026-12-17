@@ -176,7 +176,7 @@ export function addressOf(raw) {
 // board may not make is refused here and sent nowhere. Held to tests/fixtures/parity/app-board-routes.json.
 export const ROUTES = new Set([
   "GET /v1/agents", "GET /v1/todos", "GET /v1/todos/graph", "GET /v1/changes", "GET /v1/jira", "GET /v1/stories", "GET /v1/status", "GET /v1/board/thread",
-  "POST /v1/terminal", "POST /v1/inbox/react", "POST /v1/shot", "POST /v1/todos/seen", "GET /v1/bridge/settings", "GET /v1/watchers", "GET /v1/addons", "GET /v1/tokens",
+  "POST /v1/terminal", "POST /v1/inbox/react", "POST /v1/shot", "POST /v1/file", "POST /v1/todos/seen", "GET /v1/bridge/settings", "GET /v1/watchers", "GET /v1/addons", "GET /v1/tokens",
   "POST /v1/board/tabs", // to-do #1007: Hide this tab / Show
   "POST /v1/board/dismissed", // to-do #1039: Dismiss on a Just finished row
   "POST /v1/board/star", "GET /v1/board/stars", // story #212: star a chat message; the Starred list
@@ -216,6 +216,13 @@ export function refusal({method, path, body = null, bodyType = null, want = "jso
     const bytes = unb64(body);
     if (!bytes) return "a picture is a PNG or a JPEG, base64";
     if (bytes.length > 10 * 1024 * 1024) return "a picture is at most 10 MB";
+    return null;
+  }
+  if (pathname === "/v1/file") { // story #277: any file, its bytes base64 (bridge/files.mjs)
+    if (body == null || !bodyBase64 || bodyType !== "application/octet-stream") return "a file is its bytes, base64, as application/octet-stream";
+    const bytes = unb64(body);
+    if (!bytes || !bytes.length) return "a file is its bytes, base64, as application/octet-stream";
+    if (bytes.length > 10 * 1024 * 1024) return "too big: a file is at most 10 MB";
     return null;
   }
   if (body != null) {

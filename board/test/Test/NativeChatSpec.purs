@@ -56,7 +56,12 @@ spec = describe "the app's native chat pieces (step 4)" do
   it "the attach menu: its message is only an op; its event's pictures are PNGs and JPEGs with bytes, anything else left out" do
     stringify attachMessage `shouldEqual` "{\"v\":1,\"op\":\"attach\"}"
     decodeAttachEvent (j "{\"kind\":\"attach\",\"pictures\":[{\"mime\":\"image/png\",\"base64\":\"iVBO\"},{\"mime\":\"image/gif\",\"base64\":\"R0lG\"},{\"mime\":\"image/jpeg\",\"base64\":\"\"},{\"mime\":\"image/jpeg\",\"base64\":\"/9j/\"},7]}")
-      `shouldEqual` Just [ { mime: "image/png", base64: "iVBO" }, { mime: "image/jpeg", base64: "/9j/" } ]
+      `shouldEqual` Just { pictures: [ { mime: "image/png", base64: "iVBO" }, { mime: "image/jpeg", base64: "/9j/" } ], files: [] }
+  it "story #277: the attach event's files: a name with bytes, or a name and size marked too big; a nameless or empty one is left out" do
+    decodeAttachEvent (j "{\"kind\":\"attach\",\"pictures\":[],\"files\":[{\"name\":\"a.pdf\",\"base64\":\"JVBE\"},{\"name\":\"big.zip\",\"size\":20000000,\"tooBig\":true},{\"name\":\"\",\"base64\":\"eA\"},{\"name\":\"empty.txt\",\"base64\":\"\"}]}")
+      `shouldEqual` Just { pictures: [], files: [ { name: "a.pdf", base64: "JVBE", size: 0.0, tooBig: false }, { name: "big.zip", base64: "", size: 20000000.0, tooBig: true } ] }
+    decodeAttachEvent (j "{\"kind\":\"attach\",\"files\":[{\"name\":\"n.txt\",\"base64\":\"eA\"}]}")
+      `shouldEqual` Just { pictures: [], files: [ { name: "n.txt", base64: "eA", size: 0.0, tooBig: false } ] }
     decodeAttachEvent (j "{\"kind\":\"attach\"}") `shouldEqual` Nothing
     decodeAttachEvent (j "{\"kind\":\"dictation\",\"pictures\":[]}") `shouldEqual` Nothing
     decodeNativeEvent (j "{\"kind\":\"attach\",\"pictures\":[]}") `shouldEqual` Nothing

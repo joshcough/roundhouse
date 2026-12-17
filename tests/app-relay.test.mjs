@@ -50,6 +50,11 @@ test("appRefusal: what never goes, and why", () => {
   assert.equal(no({method: "POST", path: A.CHAT_PATH, body: enc.encode('{"messages":[]}'), song: "a song", job: "j-1"}), null);
   assert.match(no({method: "POST", path: A.CHAT_PATH, body: enc.encode("{}"), job: "../x"}), /bad job/);
   assert.match(no({method: "POST", path: "/v1/shot", body: enc.encode("x"), type: "text/plain"}), /PNG or a JPEG/);
+  // story #277: a file is application/octet-stream, never shrunk: at most 1 MB through the relay
+  assert.equal(no({method: "POST", path: "/v1/file?name=a.pdf", body: new Uint8Array(5000), type: "application/octet-stream"}), null);
+  assert.match(no({method: "POST", path: "/v1/file?name=a.pdf", body: new Uint8Array(1024 * 1024 + 1), type: "application/octet-stream"}), /too big to send through the relay \(at most 1 MB\)/);
+  assert.match(no({method: "POST", path: "/v1/file", body: enc.encode("x"), type: "image/png"}), /application\/octet-stream/);
+  assert.match(no({method: "POST", path: "/v1/board/paths", body: enc.encode("{}")}), /may not/);
   // Write part (to-do #443): the list, a job's start / read / cancel / kept; a start's JSON up to 256 KB, never more
   const PART = "/v1/parts/20261204-141502-a1b2";
   assert.equal(no({path: "/v1/parts"}), null);

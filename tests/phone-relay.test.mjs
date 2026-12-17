@@ -410,7 +410,7 @@ test("rpc allowlist: exactly the app's board's routes; never a decision, pairing
   for (const r of APP_BOARD_ROUTES) {
     const [m, p] = r.split(" ");
     const c = ok(m, p, m === "POST" ? {body: "{}"} : {});
-    if (r === "POST /v1/shot") assert.match(c.error, /picture comes in pieces/); else assert.equal(c.error, undefined, r);
+    if (r === "POST /v1/shot") assert.match(c.error, /picture comes in pieces/); else if (r === "POST /v1/file") assert.match(c.error, /file comes in pieces/); else assert.equal(c.error, undefined, r);
   }
   for (const [m, p] of [["POST", "/v1/todos/12/action"], ["POST", "/v1/asks/abcdefgh12"], ["GET", "/v1/images/img_abc123"], ["POST", "/v1/agents/w-1:x/wrong"], ["GET", "/v1/board/thread?since=AbC_d-1"]])
     assert.equal(ok(m, p, m === "POST" ? {body: "{}"} : {}).error, undefined, p);
@@ -1105,4 +1105,43 @@ test("devices over the relay: each device's board calls are answered on its own 
   const gone = await rpcCall(relay, a, {method: "GET", path: "/v1/status"});
   await sleep(500);
   assert.equal(rpcReply(relay, a, gone), null);
+});
+
+// Story #277: any file from the iPhone or iPad, as application/octet-stream, in pieces, end-to-end encrypted like a picture
+test("long requests (story #277): only POST /v1/file takes a file, only as application/octet-stream, in pieces, at most 1 MB", () => {
+  const head = (extra, p = "/v1/file?name=a.pdf") => R.rpcCheck({rid: rid(), method: "POST", path: p, app: "chat", ...extra});
+  const buf = crypto.randomBytes(5000), sp = R.rpcSplit("x", buf, R.RPC_FILE_TYPE);
+  assert.equal(head(sp.head).error, undefined);
+  assert.deepEqual(head(sp.head).long, {n: sp.head.parts, size: 5000, sha: sp.head.sha, type: "application/octet-stream"});
+  assert.match(head({...sp.head, type: "image/png"}).error, /a file is application\/octet-stream/);
+  assert.match(head(sp.head, "/v1/shot").error, /only POST \/v1\/file takes a file/);
+  assert.match(head(sp.head, "/v1/terminal").error, /only POST \/v1\/file/);
+  const big = R.RPC_UPLOAD_MAX + 1;
+  assert.match(head({parts: R.rpcPartsFor(big), size: big, sha: sp.head.sha, type: R.RPC_FILE_TYPE}).error, /too big to send through the relay \(at most 1 MB\)/);
+  assert.equal(head({parts: R.rpcPartsFor(R.RPC_UPLOAD_MAX), size: R.RPC_UPLOAD_MAX, sha: sp.head.sha, type: R.RPC_FILE_TYPE}).error, undefined, "1 MB goes");
+  assert.match(R.rpcCheck({rid: rid(), method: "POST", path: "/v1/file?name=a.pdf", app: "chat", body: "{}"}).error, /a file comes in pieces/);
+  assert.equal(R.rpcCheck({rid: rid(), method: "POST", path: "/v1/board/paths", app: "chat", body: "{}"}).error, "the app's board may not do this", "the Mac's path lookup is never on the relay");
+});
+
+test("rpc ON (story #277): a PDF goes through the relay in pieces to POST /v1/file, is kept byte for byte under files/ by the bridge's own name, and its line rides the message", async t => {
+  const relay = await fakeRelay(t), phone = fakePhone();
+  const b = await bridge(t, {env: {BRIDGE_PHONE_RELAY: "on", BRIDGE_PHONE_RELAY_BOARD: "on", BRIDGE_PHONE_RELAY_URL: relay.url, BRIDGE_PHONE_IDLE_MS: "100", BRIDGE_PHONE_FAST_MS: "100", BRIDGE_BOARD: "on"}, before: plantPairing(phone)});
+  const pdf = Buffer.concat([Buffer.from("%PDF-1.7\n"), crypto.randomBytes(30000)]);
+  const r1 = await rpcLongCall(relay, phone, "POST", "/v1/file?name=Q3%20report%20%28final%29.pdf", pdf, R.RPC_FILE_TYPE);
+  const up = await until(() => rpcReply(relay, phone, r1));
+  assert.equal(up.status, 200, JSON.stringify(up.json));
+  assert.ok(up.json.path.startsWith(path.join(b.state, "files") + path.sep), up.json.path);
+  assert.match(path.basename(up.json.path), /^\d{4}-\d{2}-\d{2}T\d{2}-\d{2}-\d{2}-\d{3}Z(-\d+)?\.pdf$/, "the bridge's own name, never his");
+  assert.deepEqual(readFileSync(up.json.path), pdf, "byte for byte");
+  assert.equal(up.json.name, "Q3 report (final).pdf");
+  assert.equal(up.json.line, `(file: ${up.json.path}, Q3 report (final).pdf, 29 KB)`);
+  const text = "read this\n" + up.json.line;
+  const r2 = await rpcLongCall(relay, phone, "POST", "/v1/terminal", Buffer.from(JSON.stringify({text})), "application/json");
+  const sent = await until(() => rpcReply(relay, phone, r2));
+  assert.equal(sent.status, 200, JSON.stringify(sent.json));
+  assert.equal(sent.json.text, text);
+  // a second file in pieces with the wrong type never reaches the route
+  const r3 = await rpcLongCall(relay, phone, "POST", "/v1/file?name=x.bin", crypto.randomBytes(3000), "image/png");
+  const wrong = await until(() => rpcReply(relay, phone, r3));
+  assert.equal(wrong.status, 403); assert.match(wrong.json.error.message, /a file is application\/octet-stream/);
 });

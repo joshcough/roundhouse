@@ -58,6 +58,7 @@ export function appRefusal({method, path, body = null, type = "application/json"
   const t = String(type || "").split(";")[0].trim().toLowerCase();
   if (pathname === "/v1/transcribe") return t === DICTATION_TYPE && body && body.length ? (body.length <= RPC_UPLOAD_MAX ? null : "too long to send through the relay") : "a dictation clip is " + DICTATION_TYPE;
   if (pathname === "/v1/shot") return (t === "image/png" || t === "image/jpeg") && body ? (body.length <= RPC_UPLOAD_MAX ? null : "that picture is too big to send through the relay (at most 1 MB)") : "a picture is a PNG or a JPEG";
+  if (pathname === "/v1/file") return t === "application/octet-stream" && body && body.length ? (body.length <= RPC_UPLOAD_MAX ? null : "too big to send through the relay (at most 1 MB)") : "a file is application/octet-stream";
   if ((song != null || job != null) && pathname !== CHAT_PATH) return "only a chat turn names a song or a job";
   if (job != null && !JOB_RE.test(job)) return "bad job";
   if (body == null) return null;

@@ -33,3 +33,4 @@ instance MonadBridge NativeM where
   getImageUrl p = liftAff (Native.getImageUrlWith Native.guardMs p)
   dropImageUrl u = liftEffect (revokeBlobUrl u)
   postShot m b = liftAff (Native.postShotWith Native.shotGuardMs m b)
+  postFile n b = liftAff (Native.postFileWith Native.shotGuardMs n b)

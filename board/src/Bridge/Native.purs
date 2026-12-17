@@ -12,6 +12,7 @@ module Bridge.Native
   , postJsonWith
   , getImageUrlWith
   , postShotWith
+  , postFileWith
   , features
   , post
   , eventDetail
@@ -20,7 +21,7 @@ module Bridge.Native
 import Prelude
 
 import Bridge.Api (ApiError(..))
-import Bridge.NativeHelpers (NativeReply, NativeRequest, bytesOf, getRequest, imageRequest, postRequest, replyOf, shotRequest)
+import Bridge.NativeHelpers (NativeReply, NativeRequest, bytesOf, getRequest, imageRequest, postRequest, replyOf, shotRequest, fileRequest)
 import Data.Argonaut.Core (Json)
 import Data.ArrayBuffer.Types (ArrayBuffer)
 import Data.Either (Either(..))
@@ -94,6 +95,10 @@ postJsonWith guard p b = json guard (postRequest p b)
 
 postShotWith :: Number -> String -> ArrayBuffer -> Aff (Either ApiError Json)
 postShotWith guard mime bytes = json guard (Right (shotRequest mime (base64Of bytes)))
+
+-- | Story #277: a file, its bytes base64, as application/octet-stream.
+postFileWith :: Number -> String -> ArrayBuffer -> Aff (Either ApiError Json)
+postFileWith guard name bytes = json guard (Right (fileRequest name (base64Of bytes)))
 
 -- | A picture: its bytes become a Blob and an object URL, as Bridge.Api.getBlobUrl's do (revoked the same way).
 getImageUrlWith :: Number -> String -> Aff (Either ApiError String)

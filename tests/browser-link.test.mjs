@@ -60,11 +60,14 @@ test("parity: the bridge reads the browser's envelope and checks its device sign
 test("the route check: the browser refuses exactly what the app's BoardRelay refuses (tests/fixtures/parity/app-board-routes.json)", () => {
   const png = Buffer.from([0x89, 0x50, 0x4E, 0x47, 0x0D, 0x0A, 0x1A, 0x0A, 1, 2, 3]).toString("base64");
   const req = (method, p) => method !== "POST" ? {method, path: p} : p === "/v1/shot" ? {method, path: p, body: png, bodyType: "image/png", bodyBase64: true}
+    : p.split("?")[0] === "/v1/file" ? {method, path: p, body: png, bodyType: "application/octet-stream", bodyBase64: true} // story #277
     : {method, path: p, body: p.startsWith("/v1/asks/") ? JSON.stringify({answers: {"Which?": "A"}}) : "{}", bodyType: "application/json"};
   assert.ok(PARITY.routes.length > 50);
   for (const [m, p, allowed] of PARITY.routes) assert.equal(L.refusal(req(m, p)) == null, allowed, m + " " + JSON.stringify(p));
   assert.match(L.refusal({method: "POST", path: "/v1/asks/question-0001", body: "{\"decision\":\"allow\"}", bodyType: "application/json"}), /never decides/);
   assert.match(L.refusal({method: "GET", path: "/v1/board/notices"}), /may not/);
+  assert.match(L.refusal({method: "POST", path: "/v1/file", body: png, bodyType: "image/png", bodyBase64: true}), /application\/octet-stream/);
+  assert.match(L.refusal({method: "POST", path: "/v1/file", body: Buffer.alloc(10 * 1024 * 1024 + 1).toString("base64"), bodyType: "application/octet-stream", bodyBase64: true}), /at most 10 MB/);
   assert.equal(L.relayPath("GET", "/v1/images/img_abc123", "bytes"), "/v1/images/img_abc123?thumb=1");
 });
 

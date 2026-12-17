@@ -7,7 +7,7 @@ module AppM
 import Prelude
 
 import Bridge.Api (Env, getBlobUrl, getRaw, postBytes, postRaw, revokeBlobUrl)
-import Bridge.MonadBridge (class MonadBridge)
+import Bridge.MonadBridge (class MonadBridge, fileQuery)
 import Data.Argonaut.Core (Json, fromObject, fromString, toObject)
 import Data.Maybe (maybe)
 import Foreign.Object as O
@@ -51,3 +51,6 @@ instance MonadBridge AppM where
   postShot m b = do
     env <- asks identity
     liftAff (postBytes env "../v1/shot" m b)
+  postFile n b = do
+    env <- asks identity
+    liftAff (postBytes env ("../v1/file?" <> fileQuery n) "application/octet-stream" b)

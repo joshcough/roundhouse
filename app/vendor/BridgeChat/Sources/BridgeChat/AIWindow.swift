@@ -723,22 +723,33 @@ struct AIWindowContent: View {
         return l.role == .assistant
     }
 
+    /// "Latest" sits in its own row under the log, never over it: floating on the log it covered the last lines of a bubble
+    /// (to-do #1347). The log shrinks from the bottom when it shows, so what the reader has at the top stays put.
     private var messageList: some View {
-        logScroll.overlay(alignment: .bottomTrailing) { latestButton }
+        VStack(spacing: 0) {
+            logScroll
+            if follow.showsLatest {
+                HStack { Spacer(minLength: 0); latestButton }
+                    .padding(.horizontal, 10).padding(.vertical, 6)
+                    .overlay(alignment: .top) { line.frame(height: 1) }
+            }
+        }
     }
 
     /// Outside the ScrollViewReader: its content closure was not re-run when the state changed, so "Latest" stayed
-    /// up at the end of the log (#448-#452). The button asks the reader to jump.
-    @ViewBuilder private var latestButton: some View {
-        if follow.showsLatest {
-            Button { follow.reset(); jumpToEnd += 1 } label: {
-                Label("Latest", systemImage: "arrow.down").scaledFont(size: 17, weight: .semibold)
-                    .padding(.horizontal, 14).frame(minHeight: 44)
-                    .background(.regularMaterial, in: Capsule())
-            }
-            .padding(10)
-            .accessibilityIdentifier(BridgeChatID.latest)
+    /// up at the end of the log (#448-#452). The button asks the reader to jump. A Secondary button (style guide): the
+    /// theme's button fill, a thin border, the words in the text colour (it was system material and system blue).
+    private var latestButton: some View {
+        Button { follow.reset(); jumpToEnd += 1 } label: {
+            Label("Latest", systemImage: "arrow.down").scaledFont(size: 17, weight: .semibold)
+                .foregroundStyle(theme.text ?? .primary)
+                .padding(.horizontal, 14).frame(minHeight: 44)
+                .background(theme.button ?? Color.secondary.opacity(0.12), in: Capsule())
+                .overlay(Capsule().stroke(line, lineWidth: 1))
+                .contentShape(Capsule())
         }
+        .buttonStyle(.plain)
+        .accessibilityIdentifier(BridgeChatID.latest)
     }
 
     private var logScroll: some View {
@@ -1050,11 +1061,12 @@ struct AIWindowContent: View {
         }
     }
 
-    /// WhatsApp-style trailing ticks on the user's own message: one grey = sent, two grey = delivered, two blue = read.
+    /// WhatsApp-style trailing ticks on the user's own message: one grey = sent, two grey = delivered, two in the accent = read
+    /// (the host's theme accent, as the web's .asktick.read; system blue only when the host sets none).
     @ViewBuilder private func ticks(_ state: TickState?, index: Int) -> some View {
         if let state {
             Text(state == .sent ? "\u{2713}" : "\u{2713}\u{2713}").scaledFont(size: 12, weight: .semibold)
-                .foregroundStyle(state == .read ? Color.blue : Color.secondary)
+                .foregroundStyle(state == .read ? (theme.accent ?? Color.blue) : (theme.dim ?? Color.secondary))
                 .padding(.trailing, 8).padding(.bottom, 3)
                 .accessibilityLabel(state.label).accessibilityIdentifier(BridgeChatID.tick(index))
         }
@@ -1307,7 +1319,9 @@ struct AIWindowContent: View {
                     // Grey and untappable while there is nothing to send, blue once there is (#1669). While the mic
                     // listens the words are not in the draft yet, so Send stays live then.
                     let ready = canSend || (dictation.state == .listening && shots.uploading == 0 && !model.terminal.sending && model.localBlocked == nil)
-                    webButton("Send", fill: ready ? (theme.accent ?? .accentColor) : Color(white: 0.32)) { sendNow() }
+                    // Not ready = the style guide's Disabled: the theme's button fill and dim words (to-do #1347; was a flat grey).
+                    webButton("Send", fill: ready ? (theme.accent ?? .accentColor) : (theme.button ?? Color(white: 0.32)),
+                              text: ready ? .white : (theme.dim ?? .white)) { sendNow() }
                         .disabled(!ready)
                         .accessibilityIdentifier(BridgeChatID.send)
                 }
@@ -1326,7 +1340,7 @@ struct AIWindowContent: View {
         }
         .labelStyle(.titleAndIcon)
         .buttonBorderShape(.roundedRectangle(radius: 8))
-        .tint(Color(white: 0.32))   // solid: iOS blanks a PasteButton whose colours are transparent (#1084 saw an empty box)
+        .tint(theme.button ?? Color(white: 0.32))   // solid: iOS blanks a PasteButton whose colours are transparent (#1084 saw an empty box); a host's button colour must be opaque
         .scaledFont(size: 17, weight: .semibold, design: .monospaced)
         .accessibilityIdentifier(BridgeChatID.paste)
         .webButtonFace(theme, line: line)
@@ -1350,9 +1364,9 @@ struct AIWindowContent: View {
     }
 
     /// A web-style filled button, the same height as Speak and Paste.
-    private func webButton(_ title: String, fill: Color, action: @escaping () -> Void) -> some View {
+    private func webButton(_ title: String, fill: Color, text: Color = .white, action: @escaping () -> Void) -> some View {
         Button(action: action) {
-            Text(title).scaledFont(size: 17, weight: .semibold, design: .monospaced).foregroundStyle(.white).lineLimit(1).minimumScaleFactor(0.5)
+            Text(title).scaledFont(size: 17, weight: .semibold, design: .monospaced).foregroundStyle(text).lineLimit(1).minimumScaleFactor(0.5)
                 .frame(maxWidth: .infinity, minHeight: 44)
                 .background(fill, in: RoundedRectangle(cornerRadius: 8))
                 .contentShape(RoundedRectangle(cornerRadius: 8))
@@ -1397,8 +1411,10 @@ struct AIWindowContent: View {
     /// Four lines when empty, grows to ten and then scrolls; expanded it is a fixed tall scrolling box.
     private var draftBox: some View {
         // Axis .vertical: Return types a newline.
-        let field = TextField(model.host.placeholder(tab) ?? (model.singleAI ? AIText.placeholder : tab == .ask ? "Ask the Front Desk, or tell it what to do" : "Message to the Worker on the Mac"),
-                              text: Binding(get: { model.draft }, set: { model.draft = $0 }), axis: .vertical)
+        let hint = model.host.placeholder(tab) ?? (model.singleAI ? AIText.placeholder : tab == .ask ? "Ask the Front Desk, or tell it what to do" : "Message to the Worker on the Mac")
+        // The host's dim colour for the hint when it sets one (to-do #1347: the system placeholder grey was about 2.4:1 on a dark box).
+        let field = TextField(text: Binding(get: { model.draft }, set: { model.draft = $0 }),
+                              prompt: theme.dim.map { Text(hint).foregroundColor($0) }, axis: .vertical) { Text(hint) }
             .scaledFont(size: 17)
             .focused($focused)
             .accessibilityIdentifier(BridgeChatID.composer)

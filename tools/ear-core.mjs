@@ -75,7 +75,8 @@ export function formatRows(msgs, {again = false} = {}) {
     const src = m.src ? ` (from ${flat([m.src, m.label].filter(Boolean).join(" · "))})` : "";
     const quick = m.quick ? " (the bridge already sent a quick offline answer)" : "";
     const shot = m.shot ? `  [screenshot: ${flat(m.shot)}]` : "";
-    out.push(`TERMINAL MSG #${m.id} [${app}]${tag}${fwd}${src}${quick}${rep}: ${reTodo}${flat(m.text)}${shot}`);
+    const from = m.origin && typeof m.origin === "object" && m.origin.label ? ` · ${String(m.origin.label).replace(/[\x00-\x1f\x7f]+/g, " ").trim().slice(0, 40)}` : ""; // the sending device (to-do #1322), as the board's chat names it; none on an older row
+    out.push(`TERMINAL MSG #${m.id} [${app}${from}]${tag}${fwd}${src}${quick}${rep}: ${reTodo}${flat(m.text)}${shot}`);
     // plan item 10: the bridge's facts on a To-do reply (kind, priority, status, worker, waits), indented: data, never a header
     const f = r.kind === "todo" && r.id && r.facts && typeof r.facts === "object" ? r.facts : null;
     if (f) {

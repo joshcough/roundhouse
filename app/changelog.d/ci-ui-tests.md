@@ -1,0 +1,1 @@
+- CI now runs five BoardShellUITests on a simulator for every change to the app or Swift code (they were only built before).

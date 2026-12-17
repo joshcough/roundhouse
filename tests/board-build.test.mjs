@@ -103,7 +103,7 @@ test("CI: macOS runners only when needed, so a job GitHub never places cannot pa
   const yml = read(".github/workflows/test.yml");
   const job = name => yml.split(`\n  ${name}:\n`)[1]?.split(/\n  [a-z-]+:\n/)[0] ?? "";
   const mac = [...yml.split("\njobs:\n")[1].matchAll(/^  ([a-z-]+):$/gm)].map(m => m[1]).filter(n => /runs-on: macos-/.test(job(n)));
-  assert.deepEqual(mac.sort(), ["install", "ios-app", "swift", "swift-vendor"], "the macOS jobs");
+  assert.deepEqual(mac.sort(), ["install", "ios-app", "ios-ui", "swift", "swift-vendor"], "the macOS jobs");
   for (const n of mac) assert.match(job(n), /needs: changes\n\s+if: needs\.changes\.outputs\.[a-z]+ == 'true'\n/, `${n} hangs on the changes job`);
   const changes = job("changes");
   assert.match(changes, /install: \$\{\{ steps\.diff\.outputs\.install \}\}/);

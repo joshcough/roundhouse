@@ -80,6 +80,8 @@ struct AIWindowContent: View {
     /// A tapped quote's original (#1448): the log scrolls to it, and it lights up for a moment.
     @State private var scrollTarget: String?
     @State private var flashId: String?
+    /// How much of the log is drawn (to-do #1321): its newest page, and more on "Show earlier messages".
+    @State private var logWindow = LogWindow()
     @AppStorage(ComposerSize.key) private var tallBox = false
     @State private var panelHeight: CGFloat = 800
 
@@ -744,7 +746,31 @@ struct AIWindowContent: View {
             ScrollView {
                 VStack(alignment: .leading, spacing: 8) {
                     Color.clear.frame(height: 0).id(ChatAnchor.topId)
-                    let msgs = visibleMessages
+                    let all = visibleMessages
+                    let start = logWindow.start(count: all.count)
+                    let msgs = all[start...]
+                    // Once per pass, not per row (to-do #1321): `tab` reads the AI settings and the Keychain, and with a row
+                    // asking several times each, a long chat held the main thread until the watchdog killed the app.
+                    let row = LogRow(tab: tab, deskMode: model.deskMode, terminalIds: Set(model.terminal.messages.map(\.id)))
+                    if start > 0 {
+                        Button {
+                            // The reader stays where they were: the message that was on top stays on top, the new page above it.
+                            let keep = msgs.first?.id
+                            logWindow.more()
+                            if let keep { DispatchQueue.main.async { proxy.scrollTo(keep, anchor: .top) } }
+                        } label: {
+                            // A Secondary button (style guide): a quiet fill, a thin border, the words in the text colour.
+                            Label("Show earlier messages (\(start))", systemImage: "arrow.up").scaledFont(size: 15, weight: .semibold)
+                                .foregroundStyle(.primary)
+                                .padding(.vertical, 8).padding(.horizontal, 14)
+                                .frame(maxWidth: .infinity, minHeight: 44)
+                                .background(Color.secondary.opacity(0.12), in: RoundedRectangle(cornerRadius: 8))
+                                .overlay(RoundedRectangle(cornerRadius: 8).stroke(line, lineWidth: 1))
+                                .contentShape(Rectangle())
+                        }
+                        .buttonStyle(.plain)
+                        .accessibilityIdentifier(BridgeChatID.showEarlier)
+                    }
                     if msgs.isEmpty || (tab == .terminal && model.earlierDeskShown && model.terminal.messages.isEmpty), let g = model.host.greeting(tab) {
                         if web {
                             Text(g).scaledFont(size: 17).padding(14).frame(maxWidth: .infinity, alignment: .leading)
@@ -775,13 +801,13 @@ struct AIWindowContent: View {
                             if !connectPinned { connectButton("Connect your AI\u{2026}", symbol: "key", id: BridgeChatID.connectOpen) }
                         }
                     }
-                    ForEach(Array(msgs.enumerated()), id: \.element.id) { i, m in
+                    ForEach(Array(zip(msgs.indices, msgs)), id: \.1.id) { i, m in
                         Group {
-                            if tab == .ask && m.id == ChatSession.notSentNoteId { notSentRow(m, index: i) } else { bubble(m, index: i) }
+                            if row.tab == .ask && m.id == ChatSession.notSentNoteId { notSentRow(m, index: i) } else { bubble(m, index: i, row: row) }
                         }
-                            .modifier(ReplyGestures(enabled: replyable && ReplyRef.to(m) != nil, flash: flashId == m.id,
+                            .modifier(ReplyGestures(enabled: row.replyable && ReplyRef.to(m) != nil, flash: flashId == m.id,
                                                     reply: { model.reply(to: m); focused = true }, copy: { CopyText.put(m.text) },
-                                                    react: replyable && m.role == .note && (m.noteId ?? 0) > 0 && model.terminal.messages.contains { $0.id == m.id }
+                                                    react: row.replyable && m.role == .note && (m.noteId ?? 0) > 0 && row.terminalIds.contains(m.id)
                                                         ? { e in model.react(to: m, emoji: e) } : nil,
                                                     current: m.reaction,
                                                     speak: m.role == .assistant || (m.role == .note && m.from != nil) ? { speaker.toggle(id: m.id, text: m.text) } : nil,
@@ -816,7 +842,7 @@ struct AIWindowContent: View {
             .modifier(FollowReader(follow: $follow) { pinToEnd += 1 })
             .onChange(of: logSignature) { _, _ in if follow.shouldFollow() { toEnd(proxy) } }
             .onChange(of: logHeight) { _, _ in if follow.shouldFollow() { toEnd(proxy) } }   // the keyboard, rotation (iOS 17; 18 sees it in FollowReader)
-            .onChange(of: tab) { _, _ in follow.reset(); toEnd(proxy) }
+            .onChange(of: tab) { _, _ in logWindow = LogWindow(); follow.reset(); toEnd(proxy) }
             .onAppear { follow.reset(); toEnd(proxy) }
             .onChange(of: scenePhase) { _, p in
                 // Back in the app: at the end, exactly, once the keyboard, safe area and notes that came in the background
@@ -864,12 +890,12 @@ struct AIWindowContent: View {
                             busy: model.ask.busy, progress: model.ask.progress, deskRows: model.desk.rows.count, images: imagesLoaded)
     }
 
-    @ViewBuilder private func bubble(_ m: ChatMessage, index: Int) -> some View {
+    @ViewBuilder private func bubble(_ m: ChatMessage, index: Int, row: LogRow) -> some View {
         let id = BridgeChatID.message(index)
         switch m.role {
         case .user:
             // A message to Claude Code carries the time it was sent.
-            let clock = tab == .terminal || model.deskMode ? ClockText.hm(m.at.timeIntervalSince1970 * 1000) : ""
+            let clock = row.tab == .terminal || row.deskMode ? ClockText.hm(m.at.timeIntervalSince1970 * 1000) : ""
             HStack { Spacer(minLength: 40)
                 VStack(alignment: .leading, spacing: 6) {
                     if let r = m.replyTo { quoteStrip(r, index: index) }
@@ -892,7 +918,7 @@ struct AIWindowContent: View {
                     #endif
                 }
                     .padding(10)
-                    .padding(.bottom, tab == .terminal && !model.deskMode ? 10 : 0)   // the tick band is always there, so the bubble never grows after the send
+                    .padding(.bottom, row.tab == .terminal && !row.deskMode ? 10 : 0)   // the tick band is always there, so the bubble never grows after the send
                     .background(theme.userBubble ?? Color.accentColor.opacity(0.22), in: RoundedRectangle(cornerRadius: 12))
                     .overlay { if let b = theme.border { RoundedRectangle(cornerRadius: 12).stroke(b, lineWidth: 1) } }
                     .overlay(alignment: .bottomTrailing) { ticks(m.tick, index: index) }   // outside the text's identifier: the tick is its own element
@@ -920,7 +946,7 @@ struct AIWindowContent: View {
                             .scaledFont(size: 17)
                             // A note that takes reactions has no inline selection (#1814): a double-tap selected a word and opened
                             // the edit menu over the heart. Copy stays in the long-press menu and on the copy button.
-                            .when(!(replyable && (m.noteId ?? 0) > 0)) { $0.textSelection(.enabled) }
+                            .when(!(row.replyable && (m.noteId ?? 0) > 0)) { $0.textSelection(.enabled) }
                             .fixedSize(horizontal: false, vertical: true)   // under a two-line quote it was cut to "…" (#1779)
                             .accessibilityIdentifier(id).accessibilityValue(m.role.rawValue)
                         }
@@ -962,12 +988,23 @@ struct AIWindowContent: View {
     /// Reply (#1448) lives on the Worker tab only: its messages and notes have the bridge's ids.
     private var replyable: Bool { tab == .terminal && !model.deskMode }
 
+    /// A quote's original may be above the drawn page: draw down to it first, then scroll once its row exists.
+    private func revealThenScroll(to id: String) {
+        let all = visibleMessages
+        if let i = all.firstIndex(where: { $0.id == id }), i < logWindow.start(count: all.count) {
+            logWindow.reveal(index: i, count: all.count)
+            DispatchQueue.main.async { scrollTarget = id }
+        } else {
+            scrollTarget = id
+        }
+    }
+
     /// The quoted message on top of a reply; a tap scrolls to the original (when it is still in this chat).
     private func quoteStrip(_ r: ReplyRef, index: Int) -> some View {
         Button {
             if r.isAgent, let id = r.agent { model.agents.reveal(id) }   // #1842: the row it asked about
             else if r.isTodo { model.todos.reveal(r.id) }   // #1856
-            else if let o = model.terminal.original(of: r) { scrollTarget = o.id } else { model.notice = "that message is no longer in this chat" }
+            else if let o = model.terminal.original(of: r) { revealThenScroll(to: o.id) } else { model.notice = "that message is no longer in this chat" }
         } label: {
             HStack(spacing: 6) {
                 RoundedRectangle(cornerRadius: 1.5).fill(Color.accentColor).frame(width: 3)

@@ -283,6 +283,67 @@ final class ProfilesTests: XCTestCase {
         XCTAssertNil(r.directUp, "another profile: another address")
     }
 
+    /// To-do #1318: the app deleted and installed again keeps its settings in nothing but the Keychain (profiles and
+    /// pairing). The live profile's address, token and road come back where the app reads them: an install never turns
+    /// the relay switch, on or off.
+    func testAReinstallKeepsTheLiveProfilesRoadAndAddress() {
+        linkStore.saved = stored(1)
+        let first = BridgeProfiles(store: store, defaults: defaults, link: makeLink())
+        XCTAssertTrue(first.update(first.activeID, name: "Home", url: "http://192.168.1.20:8788", token: "tok"))
+        first.setRoad(.auto)
+        let other = BridgeProfile(name: "Work", viaRelay: true, pairing: stored(2), road: .relay)
+        store.saved?.profiles.append(other)
+        defaults.removePersistentDomain(forName: suite)   // the app's own settings went with it
+        let again = BridgeProfiles(store: store, defaults: defaults, link: makeLink())
+        XCTAssertEqual(again.active.url, "http://192.168.1.20:8788"); XCTAssertEqual(again.active.token, "tok")
+        XCTAssertEqual(again.active.road, .auto); XCTAssertEqual(again.liveMode, .auto)
+        XCTAssertEqual(defaults.string(forKey: BridgeProfiles.urlKey), "http://192.168.1.20:8788")
+        XCTAssertEqual(again.profiles.first { $0.id == other.id }?.road, .relay, "the other profile's choice untouched")
+        again.switchTo(other.id)
+        XCTAssertEqual(again.liveMode, .relay); again.switchTo(again.profiles[0].id)
+        XCTAssertEqual(again.liveMode, .auto, "his Automatic is still his after the round trip")
+    }
+
+    /// To-do #1318 ("Why am I going through the relay? We're both on the same Wi-Fi."): a profile paired through the
+    /// relay with no address read "Relay only", though nobody chose it. The bridge now says where it listens; the
+    /// address it gives fills an empty one (or the one it gave before), so a profile with no choice reads Automatic and
+    /// goes direct on the same Wi-Fi. A typed address and a chosen road are never touched; an unpaired profile is not told.
+    func testTheBridgesOwnAddressMakesAnUnchosenRelayProfileAutomatic() async throws {
+        let link = makeLink()
+        let p = BridgeProfiles(store: store, defaults: defaults, link: link)
+        _ = p.addRelay(name: "Work")
+        XCTAssertFalse(p.learnAddress("http://192.168.1.20:8788", token: "t"), "not paired yet: nothing to ask")
+        try await pairLive(link, relayURL: "https://relay-one.test")
+        p.capture()
+        XCTAssertNil(p.active.road); XCTAssertEqual(p.liveMode, .relay, "before: implied Relay only, with no address")
+        XCTAssertTrue(p.learnAddress("http://192.168.1.20:8788", token: "lan-tok"))
+        XCTAssertEqual(p.active.url, "http://192.168.1.20:8788"); XCTAssertEqual(p.active.token, "lan-tok")
+        XCTAssertEqual(p.active.lan, "http://192.168.1.20:8788")
+        XCTAssertEqual(defaults.string(forKey: BridgeProfiles.urlKey), "http://192.168.1.20:8788")
+        XCTAssertNil(p.active.road, "nothing chosen for him"); XCTAssertEqual(p.liveMode, .auto)
+        XCTAssertTrue(p.active.viaRelay, "the relay switch itself is untouched")
+        XCTAssertTrue(p.learnAddress("http://192.168.1.31:8788", token: "lan-tok"), "a new lease: the learned address follows")
+        XCTAssertEqual(p.active.url, "http://192.168.1.31:8788")
+        XCTAssertFalse(p.learnAddress("http://192.168.1.31:8788", token: "lan-tok"), "the same answer: no change")
+        p.setRoad(.relay)
+        XCTAssertTrue(p.learnAddress("http://192.168.1.40:8788", token: "lan-tok"))
+        XCTAssertEqual(p.liveMode, .relay, "Relay only that he chose stays")
+        XCTAssertTrue(p.update(p.activeID, name: nil, url: "https://mac.vpn.test:8788", token: "mine"))
+        XCTAssertFalse(p.learnAddress("http://192.168.1.50:8788", token: "lan-tok"), "a typed address is his")
+        XCTAssertEqual(p.active.url, "https://mac.vpn.test:8788"); XCTAssertEqual(p.active.token, "mine")
+        XCTAssertFalse(p.learnAddress("ftp://x", token: ""), "an address the app cannot use")
+        XCTAssertEqual(store.saved, p.list)
+    }
+
+    func testTheStatusAnswersLanPart() {
+        let ok = Data(#"{"now":null,"lan":{"urls":["nonsense","http://192.168.1.20:8788","http://10.0.0.7:8788"],"token":"t"}}"#.utf8)
+        XCTAssertEqual(BridgeProfiles.lanAddress(status: ok)?.url, "http://192.168.1.20:8788")
+        XCTAssertEqual(BridgeProfiles.lanAddress(status: ok)?.token, "t")
+        XCTAssertNil(BridgeProfiles.lanAddress(status: Data(#"{"lan":{"urls":[],"token":"t"}}"#.utf8)), "loopback only: none")
+        XCTAssertNil(BridgeProfiles.lanAddress(status: Data(#"{"now":null}"#.utf8)), "an older bridge says nothing")
+        XCTAssertNil(BridgeProfiles.lanAddress(status: Data("x".utf8)))
+    }
+
     func testABrokenStoreFallsBackToMigration() {
         store.saved = BridgeProfileList(profiles: [], active: UUID())
         let p = BridgeProfiles(store: store, defaults: defaults, link: makeLink())

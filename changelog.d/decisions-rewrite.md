@@ -1,0 +1,1 @@
+- Decisions files: before the public word check the owner's name (an `@owner <name>` line in `<state>/private-words.txt`) becomes "the owner" and a second machine's name becomes "a second Mac", and a product's own name is allowed in the decisions file of its own repos (an explicit list, `PRODUCT_ALLOW`), so fewer Catch up rows are held back.

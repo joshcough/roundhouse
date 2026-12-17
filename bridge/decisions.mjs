@@ -15,7 +15,7 @@
 //       rows: {<to-do id>: {state, repo, pr?, why?, at}}}; the bridge copies rows into the to-dos' `decision` (results).
 // Served (todos.mjs todosView) on a Catch up row as recorded: {repo, state, text, url?}: the board shows text as one line.
 import {CATCH_UP_WORDS} from "./catchup.mjs";
-import {publicWordsProblem} from "../tools/public-words.mjs";
+import {publicWordsProblem, ownerRewrite, allowedKinds} from "../tools/public-words.mjs";
 
 export const DECISIONS_PATH = "docs/decisions.md";
 export const DECISIONS_STATE_FILE = "decisions-state.json";
@@ -54,7 +54,8 @@ function linksOf(t) {
 export const entryMarker = (day, id) => `<!-- decision ${day} #${id} -->`;
 
 // Row t (a done Catch up row) → {id, day, marker, text}: its entry in a decisions file (markdown, the day heading apart).
-export function decisionEntry(t, day = dayKey(t.doneAt || t.created || Date.now())) {
+// owners: the owner's name patterns (tools/public-words.mjs ownerNamesLoad): the name becomes "the owner" in the entry.
+export function decisionEntry(t, day = dayKey(t.doneAt || t.created || Date.now()), owners = []) {
   const why = whyOf(t), note = one(t.doneNote, 300), links = linksOf(t);
   const lines = [`### ${one(t.title, 200) || "To-do #" + t.id}`, "",
     `- Worth knowing: ${CATCH_UP_WORDS[t.catchUp] || one(t.catchUp, 40) || "a decision"}`,
@@ -62,10 +63,11 @@ export function decisionEntry(t, day = dayKey(t.doneAt || t.created || Date.now(
     ...(note ? [`- What happened: ${note}`] : []),
     `- Link back: to-do #${t.id} (the To-do tab's Catch up)${links.length ? ", " + links.join(", ") : ""}`,
     "", entryMarker(day, t.id)];
-  return {id: t.id, day, marker: entryMarker(day, t.id), text: lines.join("\n")};
+  return {id: t.id, day, marker: entryMarker(day, t.id), text: ownerRewrite(lines.join("\n"), owners)};
 }
-// Why entry e may not go into a public repo, or "" (tools/public-words.mjs; words: the user's private words).
-export const entryProblem = (e, words = []) => publicWordsProblem(e.text, words);
+// Why entry e may not go into a public repo, or "" (tools/public-words.mjs; words: the user's private words; repo: where
+// it goes, for the product names that repo may carry, PRODUCT_ALLOW).
+export const entryProblem = (e, words = [], repo = "") => publicWordsProblem(e.text, words, allowedKinds(repo));
 
 const HEAD = "# Decisions\n\nDecisions made along the way that are worth knowing, one dated entry each. The bridge's decisions job\nwrites them here from its Catch up list; edit or remove an entry freely.\n";
 // The file's new text: old (or a new file) with each entry not already in it (by its marker) added under its day heading.
@@ -89,7 +91,7 @@ export function decisionsFileText(old, entries) {
 //   words: the user's private words; results: decisions-state.json's rows (the watcher's outcome per row);
 //   backfill: mark every Catch up row, however old (once: box.decisionsBackfilled). New rows are checked here, so a
 //   refused one is held at once, with its why.
-export function decisionsMark(box, {now = Date.now(), words = [], results = {}, backfill = false} = {}) {
+export function decisionsMark(box, {now = Date.now(), words = [], owners = [], results = {}, backfill = false} = {}) {
   let n = 0;
   if (!Number.isFinite(box.decisionsSince)) { box.decisionsSince = now; n++; }
   if (backfill && !box.decisionsBackfilled) { box.decisionsBackfilled = now; n++; }
@@ -97,7 +99,7 @@ export function decisionsMark(box, {now = Date.now(), words = [], results = {}, 
     if (!t || !t.done || !t.catchUp) continue;
     if (!t.decision) {
       if (!backfill && !((t.doneAt || 0) >= box.decisionsSince)) continue;
-      const e = decisionEntry(t), why = entryProblem(e, words);
+      const e = decisionEntry(t, undefined, owners), why = entryProblem(e, words, decisionRepo(t));
       t.decision = {repo: decisionRepo(t), day: e.day, state: why ? "held" : "pending", ...(why ? {why} : {})};
       t.rev = ++box.last; n++;
       continue;
@@ -178,7 +180,7 @@ export function openDecisionsPr(gh, repo, entries, {today, author}) {
 // The pass. box: todos.json (read only); state: decisions-state.json (mutated); words: private words; homeRepo: where
 // rows with no repo go ("" = they wait); author: {name, email} or null; queue(url, branch): into the merge queue.
 // Answers {opened: [{repo, url, n, manual}], held: [{id, why}], errors: [text], waiting: n}.
-export function decisionsPass({box, state, gh, now = Date.now(), words = [], homeRepo = "", author = null, queue = () => {}}) {
+export function decisionsPass({box, state, gh, now = Date.now(), words = [], owners = [], homeRepo = "", author = null, queue = () => {}}) {
   const today = dayKey(now);
   if (!isObj(state.repos)) state.repos = {};
   if (!isObj(state.rows)) state.rows = {};
@@ -195,7 +197,7 @@ export function decisionsPass({box, state, gh, now = Date.now(), words = [], hom
     if (state.repos[repo] === today) { out.waiting += rows.length; continue; } // one PR per repo per day
     const ok = [];
     for (const t of rows) {
-      const e = decisionEntry(t, t.decision.day), why = entryProblem(e, words);
+      const e = decisionEntry(t, t.decision.day, owners), why = entryProblem(e, words, repo);
       if (why) { state.rows[String(t.id)] = {state: "held", repo, why, at: now}; out.held.push({id: t.id, why}); } else ok.push(e);
     }
     if (!ok.length) continue;

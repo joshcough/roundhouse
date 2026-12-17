@@ -16,7 +16,7 @@ import {spawnSync} from "node:child_process";
 import {fileURLToPath} from "node:url";
 import {watcherMain, readJson, writeJson} from "./watcher-pass.mjs";
 import {decisionsPass, DECISIONS_STATE_FILE} from "../bridge/decisions.mjs";
-import {privateWordsLoad} from "./public-words.mjs";
+import {privateWordsLoad, ownerNamesLoad} from "./public-words.mjs";
 import {withQueue, queueAdd} from "../bridge/mergequeue.mjs";
 import {todosLoad} from "../bridge/todos.mjs";
 
@@ -48,7 +48,7 @@ export function decisionsRun(dir, {env = process.env, gh = ghRunner(env), now = 
   const box = todosLoad(path.join(dir, "todos.json"));
   const sf = path.join(dir, DECISIONS_STATE_FILE), state = readJson(sf);
   const pending = box.todos.some(t => t && t.done && t.catchUp && t.decision && t.decision.state === "pending");
-  const r = decisionsPass({box, state, gh, now, words: privateWordsLoad(dir), homeRepo: pending ? homeRepo(env) : "", author: pending ? authorOf(gh, env) : null,
+  const r = decisionsPass({box, state, gh, now, words: privateWordsLoad(dir), owners: ownerNamesLoad(dir), homeRepo: pending ? homeRepo(env) : "", author: pending ? authorOf(gh, env) : null,
     queue: (url, branch) => withQueue(dir, "decisions pass", q => queueAdd(q, {pr: url, branch, agent: "decisions"}, {now, rule: () => ""}), now)});
   if (fs.existsSync(sf) || r.opened.length || r.held.length) writeJson(sf, state);
   if (r.errors.length) throw new Error(r.errors.join("; ").slice(0, 400));

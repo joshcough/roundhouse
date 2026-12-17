@@ -384,7 +384,7 @@ import {proofRefusal} from "./proof-note.mjs";
 import {todosLoad, todosSave, todosAdd, todosAct, parseStory, watcherRowsApply, todosView, todosText, todosSettle, todosGraph, todosNeedAgents, todosNeedChanges, todosRow, TODO_LOCAL_ACTIONS, todosWaitedChanges, todosReadable, TODO_NO_DETAIL_MSG, parseWaits, todoSplitDetail, todoRunOn, TODO_RUNON_MIN, TODO_PARTS_HINT, todosClosingChanges, closeText, todosSync, todosQuestionCards, todosNoteQuestions, todosQuestionsAnswered, todosQuestionsExpire, todosSweepResults, QUESTION_EXPIRES_MIN_MS, todosSeen, todoIsExternal, TODO_PRIORITIES, todosStart, todoStarted, todoFacts, todosForYouCount, waitsLine, parseNotBefore, notBeforeText, todosNoteImages, questionRefusal, questionNote, questionReopenable, todoTurn, todosLanesPass, todosIdleSettle, todoIdleLine, todosIdleRows, TODO_IDLE_SAY_MS, TODO_IDLE_HOLD_MS} from "./todos.mjs";
 import {parseAttention, CATCH_UP_REASONS, catchUpDigest} from "./catchup.mjs";
 import {decisionsMark, DECISIONS_STATE_FILE, BACKFILL_FILE} from "./decisions.mjs";
-import {privateWordsLoad} from "../tools/public-words.mjs";
+import {privateWordsLoad, ownerNamesLoad} from "../tools/public-words.mjs";
 import {resultHashes, handoffWho} from "../tools/report-result.mjs";
 import {DEFAULT_APP, DEFAULT_APPS, currentApp} from "../tools/apps.mjs";
 import {lockWaits, readWaits, readSlot, testSlotDirs} from "./lockwaits.mjs";
@@ -3401,7 +3401,7 @@ function decisionsSweep() {
     let results = {};
     try { const j = JSON.parse(fs.readFileSync(path.join(STATE_DIR, DECISIONS_STATE_FILE), "utf8")); if (j && j.rows && typeof j.rows === "object") results = j.rows; } catch { /* none yet */ }
     const before = box.todos.filter(t => t.decision).length, backfill = asked && !box.decisionsBackfilled;
-    if (decisionsMark(box, {now: Date.now(), words: privateWordsLoad(STATE_DIR), results, backfill})) todosSave(TODOS_FILE, box);
+    if (decisionsMark(box, {now: Date.now(), words: privateWordsLoad(STATE_DIR), owners: ownerNamesLoad(STATE_DIR), results, backfill})) todosSave(TODOS_FILE, box);
     if (asked) { fs.rmSync(bf, {force: true}); console.log(backfill ? `decisions backfill: ${box.todos.filter(t => t.decision).length - before} older Catch up rows marked for their decisions files` : "decisions backfill: already done once, request dropped"); }
   } catch (err) { console.error("decisions sweep: " + err.message); }
 }

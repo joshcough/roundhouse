@@ -759,10 +759,16 @@ struct AIWindowContent: View {
                             logWindow.more()
                             if let keep { DispatchQueue.main.async { proxy.scrollTo(keep, anchor: .top) } }
                         } label: {
+                            // A Secondary button (style guide): a quiet fill, a thin border, the words in the text colour.
                             Label("Show earlier messages (\(start))", systemImage: "arrow.up").scaledFont(size: 15, weight: .semibold)
+                                .foregroundStyle(.primary)
+                                .padding(.vertical, 8).padding(.horizontal, 14)
                                 .frame(maxWidth: .infinity, minHeight: 44)
+                                .background(Color.secondary.opacity(0.12), in: RoundedRectangle(cornerRadius: 8))
+                                .overlay(RoundedRectangle(cornerRadius: 8).stroke(line, lineWidth: 1))
+                                .contentShape(Rectangle())
                         }
-                        .buttonStyle(.borderless)
+                        .buttonStyle(.plain)
                         .accessibilityIdentifier(BridgeChatID.showEarlier)
                     }
                     if msgs.isEmpty || (tab == .terminal && model.earlierDeskShown && model.terminal.messages.isEmpty), let g = model.host.greeting(tab) {

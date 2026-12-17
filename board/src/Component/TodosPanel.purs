@@ -20,7 +20,7 @@ module Component.TodosPanel
 import Prelude
 
 import Bridge.Types.Change (Change)
-import Bridge.Types.Todo (Todo, TodoCounts, canTick, endedFlag, isCardQuestion, isExternal, shortSha, stepAt, stepsProgress, workChip)
+import Bridge.Types.Todo (Todo, TodoCounts, canTick, handActions, endedFlag, isCardQuestion, isExternal, shortSha, stepAt, stepsProgress, workChip)
 import Component.Markdown as Markdown
 import Component.Refs (RefCtx, refChips, refsHtml)
 import Component.AgentsHelpers (atText)
@@ -327,6 +327,16 @@ render p =
                   ]
               )
         )
+  -- story #253: in the open row, "Move to Later" (it keeps whose it is) or "Bring back" to its owner's column
+  laterButton t =
+    let
+      busy = elem t.id p.ticking
+      back = elem "back" (handActions t)
+      home = if map _.for t.later == Just "claude" then "For Claude" else "Needs you"
+    in
+      if back then HH.button [ cls [ "ask", "later-btn" ], HP.type_ HP.ButtonButton, HP.disabled busy, HE.onClick \_ -> LaterTodo t.id false, HP.title ("Back to " <> home), testId ("ai.todos.info.back." <> show t.id) ] [ HH.text ("Bring back to " <> home) ]
+      else if elem "later" (handActions t) then HH.button [ cls [ "ask", "later-btn" ], HP.type_ HP.ButtonButton, HP.disabled busy, HE.onClick \_ -> LaterTodo t.id true, HP.title "Out of this list until you bring it back; it stays whose it is", testId ("ai.todos.info.later." <> show t.id) ] [ HH.text "Move to Later" ]
+      else HH.text ""
   -- to-do #242: the badge on the option Claude recommends
   recBadge t o = if isRecommended t o then [ HH.span [ cls [ "q-rec-badge" ], testId ("ai.todos.recbadge." <> show t.id) ] [ HH.text "Recommended" ] ] else []
   detail t =
@@ -336,7 +346,9 @@ render p =
             Nothing -> HH.div [ cls [ "detail-none" ] ]
               [ HH.p [ testId ("ai.todos.info.none." <> show t.id) ] [ HH.text "No details were saved for this one." ] ]
         , HH.div [ cls [ "detail-none" ] ]
-            [ HH.button [ cls [ "ask" ], HP.type_ HP.ButtonButton, HE.onClick \_ -> AskTodo t.id, HP.title "Ask about it or say what to do (q)", testId ("ai.todos.info.ask." <> show t.id) ] [ HH.text (if t.source == "review" then "↩ Ask Claude" else "↩ Reply") ] ]
+            [ HH.button [ cls [ "ask" ], HP.type_ HP.ButtonButton, HE.onClick \_ -> AskTodo t.id, HP.title "Ask about it or say what to do (q)", testId ("ai.todos.info.ask." <> show t.id) ] [ HH.text (if t.source == "review" then "↩ Ask Claude" else "↩ Reply") ]
+            , laterButton t
+            ]
         ]
           <> (if null t.images then [] else [ HH.div [ cls [ "pics" ], testId ("ai.todos.images." <> show t.id) ] (map (picture p.images p.zoomed ("Picture for to-do #" <> show t.id)) t.images) ])
           <> catMaybes

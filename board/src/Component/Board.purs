@@ -18,7 +18,7 @@ import Bridge.Native as Native
 import Bridge.NativeHelpers (attachMessage, cardsMessage, decodeAttachEvent, decodeNativeEvent, decodeRoadEvent, dictationMessage)
 import Data.Argonaut.Core (Json, fromArray, fromBoolean, fromObject, fromString, toObject)
 import Foreign.Object as O
-import Bridge.MonadBridge (class MonadBridge, stopOrphan, resumeAgent, askRow, watcherPost, codeHostPost, addonPost, tokenSwitchPost, answerCard, decideCard, dismissTodo, passBackTodo, phoneForget, phonePair, bridgeSettingsSave, bridgeRestart, dropImageUrl, getImageUrl, getJson, reactNote, starMessage, priorityTodo, reportWrong, stepTodo, sendMessage, sendReply, sendReplyTo, seenTodo, seenTodos, tickTodo, uploadShot)
+import Bridge.MonadBridge (class MonadBridge, stopOrphan, resumeAgent, askRow, watcherPost, codeHostPost, addonPost, tokenSwitchPost, answerCard, decideCard, dismissTodo, laterTodo, passBackTodo, phoneForget, phonePair, bridgeSettingsSave, bridgeRestart, dropImageUrl, getImageUrl, getJson, reactNote, starMessage, priorityTodo, reportWrong, stepTodo, sendMessage, sendReply, sendReplyTo, seenTodo, seenTodos, tickTodo, uploadShot)
 import Component.ShotHelpers (Shot, canSendWith, outgoing, ready, room, tooMany)
 import Utils.Pictures as Pictures
 import Web.File.File (File)
@@ -1685,6 +1685,7 @@ handleAction = case _ of
     H.modify_ \st -> st { stepDrafts = M.insert (show id <> ":" <> show n) v st.stepDrafts }
     unless (trim v == "") (tickStep id n true (Just (trim v)))
   DismissTodo id -> dismiss id
+  LaterTodo id park -> moveLater id park
   SeenTodo id -> markTodosSeen [ id ] (\_ -> seenTodo id)
   PriorityTodo id p -> setPriority id p
   SeenAll ids -> markTodosSeen ids seenTodos
@@ -2285,6 +2286,29 @@ dismiss id = do
       case r of
         Right _ -> do
           H.modify_ \st -> st { ticking = delete id st.ticking, undo = Just { id, title: row.title, done: true, dismissed: true, at: now } }
+          round [ PollTodos ]
+        Left e -> do
+          H.modify_ \st -> st { ticking = delete id st.ticking, todos = map (\t -> if t.id == id then row else t) st.todos, tickError = Just { text: errorText e, at: now } }
+          failed e
+
+-- | Later and Bring back (story #253): the row moves tab at once (Later; or its owner's column, the bridge's `later.for`),
+-- | is sent, and is put back as it was on a refusal (with the reason). The next poll brings the bridge's own view of it.
+moveLater :: forall o m. MonadAff m => MonadBridge m => Int -> Boolean -> H.HalogenM State Action () o m Unit
+moveLater id park = do
+  s0 <- H.get
+  unless (elem id s0.ticking) do
+    for_ (find (\t -> t.id == id && not t.done && elem (if park then "later" else "back") (handActions t)) s0.todos) \row -> do
+      let
+        home = maybe (if row.kind == "for-claude" then "forClaude" else "forYou") (\l -> if l.for == "claude" then "forClaude" else "forYou") row.later
+        moved t =
+          if park then t { tab = Just "open", later = Just { for: if t.tab == Just "forClaude" then "claude" else "you", tag: if t.tab == Just "forClaude" then "For Claude" else "For you" }, actions = map (\as -> filter (_ /= "later") as <> [ "back" ]) t.actions }
+          else t { tab = Just home, later = Nothing, actions = map (\as -> filter (_ /= "back") as <> [ "later" ]) t.actions }
+      H.modify_ \st -> st { ticking = cons id st.ticking, todos = map (\t -> if t.id == id then moved t else t) st.todos, tickError = Nothing }
+      r <- laterTodo id park
+      now <- H.gets _.now
+      case r of
+        Right _ -> do
+          H.modify_ \st -> st { ticking = delete id st.ticking }
           round [ PollTodos ]
         Left e -> do
           H.modify_ \st -> st { ticking = delete id st.ticking, todos = map (\t -> if t.id == id then row else t) st.todos, tickError = Just { text: errorText e, at: now } }

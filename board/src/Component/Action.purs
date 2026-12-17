@@ -73,6 +73,7 @@ data Action
   | PassBack Int -- lanes: "Back to Claude" on a row whose open step is his (the reason is the draft of step 0)
   | StepCommit Int Int String -- Enter in (or leaving) an input step's field: ticks the step with that value when it is not empty
   | DismissTodo Int -- a source's row (to-do #255): hidden until its source reports something new
+  | LaterTodo Int Boolean -- story #253: true parks it in Later, false brings it back to its owner's column
   | PriorityTodo Int String -- his priority chip: the row's new level
   | SeenTodo Int
   | SeenAll (Array Int)

@@ -17,6 +17,7 @@ module Bridge.MonadBridge
   , passBackTodo
   , staleTodo
   , dismissTodo
+  , laterTodo
   , priorityTodo
   , seenTodo
   , seenTodos
@@ -122,6 +123,11 @@ staleTodo id row what notBefore = postJson ("../v1/todos/" <> show id <> "/actio
 -- | new (to-do #255); undo (tickTodo id false) brings it back.
 dismissTodo :: forall m. MonadBridge m => Int -> m (Either ApiError Json)
 dismissTodo id = postJson ("../v1/todos/" <> show id <> "/action") (fromObject (O.fromFoldable [ Tuple "action" (fromString "dismiss") ]))
+
+-- | POST /v1/todos/<id>/action {action: later | back} (story #253): park a row in Later (it keeps whose it is), or bring it
+-- | back to its owner's column.
+laterTodo :: forall m. MonadBridge m => Int -> Boolean -> m (Either ApiError Json)
+laterTodo id park = postJson ("../v1/todos/" <> show id <> "/action") (fromObject (O.fromFoldable [ Tuple "action" (fromString (if park then "later" else "back")) ]))
 
 -- | POST /v1/todos/<id>/action {action: priority, priority}: his priority chip (high | normal | low; the bridge marks it his).
 priorityTodo :: forall m. MonadBridge m => Int -> String -> m (Either ApiError Json)

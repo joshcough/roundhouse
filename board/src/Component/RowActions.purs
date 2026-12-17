@@ -76,11 +76,14 @@ todoBar t =
       }
   , extras:
       (if card && not t.done then [ { key: "answer", label: "Answer in Chat", title: "Its card is in Chat: answer it there", action: ShowCards, disabled: false } ] else [])
+        <> (if elem "back" (handActions t) then [ { key: "back", label: "Bring back", title: "Back to " <> backTo <> " (it stays " <> backWhose <> ")", action: LaterTodo t.id false, disabled: false } ] else [])
         <> (if elem "dismiss" (handActions t) then [ { key: "dismiss", label: "Dismiss", title: "Hide it until its " <> t.source <> " reports something new (Undo brings it back)", action: DismissTodo t.id, disabled: false } ] else [])
   }
   where
   card = isCardQuestion t
   question = t.source == "question" && not card
+  backTo = if map _.for t.later == Just "claude" then "For Claude" else "Needs you"
+  backWhose = if map _.for t.later == Just "claude" then "Claude's" else "yours"
 
 -- | A level in words: "High", "Normal", "Low".
 priorityWord :: String -> String

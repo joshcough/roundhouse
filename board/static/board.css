@@ -700,6 +700,7 @@ body:has(.toast) .pane:not(.p-chat) { padding-bottom: calc(4em + 80px); }
 .detail-none p { margin: 0 0 6px; color: var(--dim); }
 .detail-none .ask, .about-clear { background: var(--panel2); border: 1px solid var(--grid); border-radius: 12px; padding: 3px 12px; cursor: pointer; }
 .detail-none .ask:hover { border-color: var(--accent); }
+.detail-none .ask + .later-btn { margin-left: 8px; } /* story #253: Move to Later / Bring back beside Reply */
 .fact { display: flex; gap: 10px; align-items: baseline; flex-wrap: wrap; }
 .fact-k { flex: none; width: 72px; font-size: 12px; }
 .fact-v { flex: 1; min-width: 0; overflow-wrap: anywhere; }

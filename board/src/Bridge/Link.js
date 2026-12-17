@@ -235,7 +235,8 @@ export const relayPath = (method, path, want) => method === "GET" && want === "b
 // ---- transports: post, poll, listen. relay: a Roundhouse relay or ntfy (CORS: a relay deployed before to-do #351 sends
 // none, so a post goes no-cors after the first refusal and replies come on the WebSocket, which needs no CORS).
 // direct: a bridge's own relay (long polls, no WebSocket).
-export function transport(base, {direct = false, fetchImpl = (...a) => globalThis.fetch(...a), WebSocketImpl = globalThis.WebSocket} = {}) {
+export const PING_EVERY_MS = 45000, PING_DEAD_MS = 15000;
+export function transport(base, {direct = false, fetchImpl = (...a) => globalThis.fetch(...a), WebSocketImpl = globalThis.WebSocket, clock = () => Date.now()} = {}) {
   let opaque = false;
   const ntfy = /^https:\/\/ntfy\.sh$/.test(base);
   const call = async (url, init, ms) => {
@@ -279,15 +280,28 @@ export function transport(base, {direct = false, fetchImpl = (...a) => globalThi
       }
       if (ntfy || typeof WebSocketImpl !== "function") return null;
       let ws; try { ws = new WebSocketImpl(base.replace(/^http/, "ws") + "/" + topic + "/ws?since=" + encodeURIComponent(String(since))); } catch (_) { return null; }
-      const ping = setInterval(() => { try { ws.send("ping"); } catch (_) { /* closing */ } }, 45000);
+      // A socket can die without a word (story #250: the Android app's, minutes into the background): the relay answers
+      // every "ping" with "pong", so one that heard nothing for PING_DEAD_MS after a ping is dead. alive() says so
+      // (and pings when due), so a caller whose own timers run late still finds out on its next call.
+      let heardAt = clock(), pingAt = heardAt; // just opened: heard, no ping owed
+      const sendPing = (t = clock()) => { pingAt = t; try { ws.send("ping"); } catch (_) { /* closing */ } };
+      const ping = setInterval(() => sendPing(), PING_EVERY_MS);
       ws.onmessage = e => {
+        heardAt = clock();
         if (typeof e.data !== "string" || e.data.length > 16384) return;
         let m; try { m = JSON.parse(e.data); } catch (_) { return; }
         if (m && m.event === "message" && typeof m.id === "string" && typeof m.message === "string" && !done) onMessage(m.id, m.message);
       };
       ws.onclose = () => { clearInterval(ping); end(); };
       ws.onerror = () => { try { ws.close(); } catch (_) { /* closed */ } };
-      return {cancel() { done = true; clearInterval(ping); try { ws.close(); } catch (_) { /* closed */ } }};
+      return {
+        cancel() { done = true; clearInterval(ping); try { ws.close(); } catch (_) { /* closed */ } },
+        alive(t = clock()) {
+          if (pingAt > heardAt && t - pingAt > PING_DEAD_MS) return false;
+          if (t - pingAt >= PING_EVERY_MS && ws.readyState === 1) sendPing(t);
+          return true;
+        },
+      };
     },
   };
   return t;
@@ -448,6 +462,8 @@ export function createLink(p, {transportOpts = {}, now = () => Date.now(), rpcTi
   // fields: a chat turn's song and job (bridge/phonerelay.mjs rpcCheck; PhoneLink.rpc's fields), carried in the rpc.
   L.rpc = async (method, path, app, body = null, fields = {}) => {
     if (body != null && enc.encode(body).length > RPC_INLINE_MAX) return L.rpcBytes(method, path, app, enc.encode(body), "application/json", fields);
+    // a listener that stopped hearing the relay: drop it (and the copies it kept fresh), then listen again
+    if (listener && listener.alive && !listener.alive()) { stopListening(); watchSentAt = 0; retryAt = 0; }
     startListening();
     const watching = live && now() - watchSentAt < watchRenewMs;
     if (method === "GET" && watching && fresh.has(path) && cache.has(path)) { L.local++; return cache.get(path).answer; }
@@ -511,17 +527,25 @@ export const BOARD_APP = "chat";
 // The page's address for a profile: /board/ (This Mac) or /board/?link=<its origin> (the bridge adds it to connect-src).
 export const boardUrlFor = (origin, hash = "") => "/board/" + (origin ? "?link=" + encodeURIComponent(origin) : "") + hash;
 
+// A page with no bridge of its own (story #250, the Android app: android/web/shell.js sets globalThis.nrStandalone
+// before the board loads): {name, scan?: () => Promise<text>}. Its profiles are all it has (no This Mac), no ?link and
+// no reload to reach a relay (the app's page may reach any https address and the LAN), and a new pairing is used at once.
+export const standaloneOf = win => { try { const s = win && win.nrStandalone; return s && typeof s === "object" ? s : null; } catch (_) { return null; } };
+
 export function installShell({win = globalThis, store = null, storage = globalThis.localStorage, session = globalThis.sessionStorage} = {}) {
   if (!win || !win.crypto || !win.crypto.subtle) return null;
   const st = store || (win.indexedDB ? idbStore() : null);
   if (!st) return null;
+  const alone = standaloneOf(win);
   const active = readActive(storage);
-  const here = (() => { try { return new URL(win.location.href).searchParams.get("link") || ""; } catch (_) { return ""; } })();
-  const pending = (() => { try { const v = JSON.parse(session.getItem(PENDING) || "null"); session.removeItem(PENDING); return v && v.origin === here && Date.now() - v.at < 5 * 60 * 1000 ? v : null; } catch (_) { return null; } })();
+  const here = alone ? (active ? active.origin : "") : (() => { try { return new URL(win.location.href).searchParams.get("link") || ""; } catch (_) { return ""; } })();
+  const pending = alone ? null : (() => { try { const v = JSON.parse(session.getItem(PENDING) || "null"); session.removeItem(PENDING); return v && v.origin === here && Date.now() - v.at < 5 * 60 * 1000 ? v : null; } catch (_) { return null; } })();
   // the live profile's page must carry its ?link (its connect-src); a page with no live profile carries none, except
   // while a pairing it started runs there
-  if (!pending && active && here !== active.origin) { win.location.replace(boardUrlFor(active.origin, win.location.hash)); return {redirecting: true}; }
-  if (!pending && !active && here) { win.location.replace(boardUrlFor("", win.location.hash)); return {redirecting: true}; }
+  if (!alone && !pending && active && here !== active.origin) { win.location.replace(boardUrlFor(active.origin, win.location.hash)); return {redirecting: true}; }
+  if (!alone && !pending && !active && here) { win.location.replace(boardUrlFor("", win.location.hash)); return {redirecting: true}; }
+  // with nothing paired yet, the app opens on Settings, where Add profile is
+  if (alone && !active) { try { if (!win.location.hash || win.location.hash === "#" || win.location.hash === "#/") win.location.hash = "#/settings"; } catch (_) { /* no location */ } }
   let note = "", busy = false, link = null;
   const loaded = st.all().catch(() => []);
   const liveProfile = active ? loaded.then(list => list.find(p => p.id === active.id) || null) : Promise.resolve(null);
@@ -529,13 +553,17 @@ export function installShell({win = globalThis, store = null, storage = globalTh
   const host = u => { try { return new URL(u).host; } catch (_) { return u; } };
   async function shell() {
     const list = (await st.all().catch(() => [])).sort((a, b) => a.pairedAt - b.pairedAt);
-    emit({kind: "shell", paste: true, admin: false, prefs: [], note, active: active ? active.id : "this",
-      profiles: [{id: "this", name: "This Mac", kind: "this", summary: "The bridge that served this page", url: "", hasToken: false, paired: false},
+    const thisMac = alone ? [] : [{id: "this", name: "This Mac", kind: "this", summary: "The bridge that served this page", url: "", hasToken: false, paired: false}];
+    emit({kind: "shell", paste: true, admin: false, prefs: [], note, active: active ? active.id : alone ? "" : "this", ...(alone ? {alone: true, scan: typeof alone.scan === "function"} : {}),
+      profiles: [...thisMac,
         ...list.map(p => ({id: p.id, name: p.name, kind: p.kind, summary: (p.kind === "direct" ? "Direct · " + host(p.address) : "Relay · " + host(p.relay)) + " · code " + p.code, url: p.kind === "direct" ? p.address : "", hasToken: false, paired: true, relay: p.kind === "direct" ? "" : host(p.relay)}))]});
   }
   const say = t => { note = t; return shell(); };
   // a new page load always (the same address with only its hash changed would not reload)
-  const reloadAt = origin => { if (origin === here) win.location.reload(); else win.location.replace(boardUrlFor(origin, "#/settings")); };
+  const reloadAt = origin => {
+    if (alone) { try { win.location.hash = origin ? "" : "#/settings"; } catch (_) { /* no location */ } return win.location.reload(); } // one page: the board on its new profile
+    if (origin === here) win.location.reload(); else win.location.replace(boardUrlFor(origin, "#/settings"));
+  };
   async function use(id) {
     if (id === "this") { storage.removeItem(ACTIVE); return reloadAt(""); }
     const p = (await st.all()).find(q => q.id === id);
@@ -545,6 +573,13 @@ export function installShell({win = globalThis, store = null, storage = globalTh
   }
   async function add(m, kind) {
     if (busy) return say("A pairing is already under way.");
+    // the app's camera: no pasted text, so the QR code on that Mac's board is read here
+    if (alone && typeof alone.scan === "function" && !String(m.pairing || "").trim()) {
+      let text = "";
+      try { text = String(await alone.scan() || "").trim(); } catch (err) { return say(String(err && err.message || err)); }
+      if (!text) return say("Nothing scanned. Press Add profile to try again, or paste the pairing text there.");
+      m = {...m, pairing: text};
+    }
     // the page may reach only its own bridge and the live profile's origin (CSP): first reload where it may reach this one
     let origin;
     try {
@@ -552,7 +587,7 @@ export function installShell({win = globalThis, store = null, storage = globalTh
       origin = kind === "direct" ? addressOf(m.url) : new URL(p.relay).origin;
       if (!origin) throw new Error("That address is not http(s)://host[:port].");
     } catch (err) { return say(String(err && err.message || err)); }
-    if (origin !== here) {
+    if (!alone && origin !== here) {
       try { session.setItem(PENDING, JSON.stringify({at: Date.now(), origin, kind, name: m.name || "", url: m.url || "", pairing: m.pairing || ""})); } catch (_) { return say("This browser keeps nothing for the page: it cannot pair."); }
       win.location.replace(boardUrlFor(origin, "#/settings"));
       return undefined;
@@ -560,9 +595,10 @@ export function installShell({win = globalThis, store = null, storage = globalTh
     busy = true;
     try {
       await say("Pairing…");
-      const p = await pair({text: m.pairing || "", name: m.name, via: kind === "direct" ? {kind: "direct", address: m.url} : {kind: "relay"},
+      const p = await pair({text: m.pairing || "", name: m.name || (alone && alone.name) || "", via: kind === "direct" ? {kind: "direct", address: m.url} : {kind: "relay"},
         onCode: code => say("Type " + code + " in the dialog on that Mac. Waiting for it…")});
       await st.put(p);
+      if (alone) { note = ""; return use(p.id); } // the app: the new profile is the one in use (as on the iPhone)
       await say("Paired with " + (kind === "direct" ? host(p.address) : "the bridge through " + host(p.relay)) + " (code " + p.code + "). Press Use to switch to it.");
     } catch (err) { await say(String(err && err.message || err)); }
     finally { busy = false; }
@@ -584,11 +620,11 @@ export function installShell({win = globalThis, store = null, storage = globalTh
       case "remove": {
         if (id === "this") return say("This Mac stays.");
         await st.del(id);
-        if (active && active.id === id) return use("this");
+        if (active && active.id === id) { if (alone) { storage.removeItem(ACTIVE); return reloadAt(""); } return use("this"); }
         return say("Deleted here. To end its pairing on that Mac too, press Forget on that device in its board's Settings.");
       }
       case "test": {
-        if (!active) return say("This Mac: the page's own bridge.");
+        if (!active) return say(alone ? "No profile is in use." : "This Mac: the page's own bridge.");
         const t0 = Date.now();
         try { const a = await bridge.postMessage({v: 1, method: "GET", path: "/v1/status", want: "json", body: null, bodyType: null, bodyBase64: false}); return say(a.status === 200 ? "Answered in " + (Date.now() - t0) + " ms." : a.status ? "It answered " + a.status + "." : "It did not answer."); }
         catch (_) { return say("It did not answer."); }
@@ -616,7 +652,8 @@ export function installShell({win = globalThis, store = null, storage = globalTh
       } catch (_) { return {status: 0, type: "", body: "", base64: false}; }
     },
   };
-  const api = {native: {postMessage: m => { onMessage(m).catch(() => {}); }}, bridge: active && active.origin === here ? bridge : null, active, shell};
+  // the app has no bridge of its own: the stand-in answers every call ("not answering" until a profile is live)
+  const api = {native: {postMessage: m => { onMessage(m).catch(() => {}); }}, bridge: alone || (active && active.origin === here) ? bridge : null, active, shell, alone: !!alone};
   if (pending) setTimeout(() => { add(pending, pending.kind === "direct" ? "direct" : "relay").catch(() => {}); }, 0);
   win.nrLink = api;
   return api;

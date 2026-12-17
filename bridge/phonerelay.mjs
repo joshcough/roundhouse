@@ -613,7 +613,7 @@ export function createPhoneRelay({url, dir, codeDialog, hasWork = () => false, l
   }
   async function confirmPairing(p, b, name, code, shared, dev, appr, via = "relay", kind = "") {
     const typed = await codeDialog(kind === "browser"
-      ? `A browser named "${name}" wants to use this bridge's board${via === "local" ? " by its address" : " through the relay"} (it can read the board and chat, never approve anything).\n\nType the 8-character code the browser shows. If you did not just copy the pairing text from this Mac's board, press Cancel.`
+      ? `${/android/i.test(name) ? "The Android app" : "A browser"} named "${name}" wants to use this bridge's board${via === "local" ? " by its address" : " through the relay"} (it can read the board and chat, never approve anything).\n\nType the 8-character code it shows. If you did not just copy or scan the pairing code from this Mac's board, press Cancel.`
       : `A device named "${name}" wants to pair with this bridge, to approve Claude's permission prompts.\n\nType the 8-character code its screen shows. If you did not just scan the code on the board, press Cancel.`);
     if (pairing !== p || p.done) return; // cancelled or replaced meanwhile
     if (now() > p.expiresAt) return endPairing("expired", "the code was too late");

@@ -16,6 +16,7 @@ module Bridge.Types.Shell
   , decodeShellEvent
   , decodeAdminEvent
   , liveProfile
+  , unpaired
   , chipName
   , helloMessage
   , profileMessage
@@ -40,7 +41,7 @@ import Control.Alt ((<|>))
 import Data.Argonaut.Core (Json, fromBoolean, fromNumber, fromObject, fromString, jsonNull, toNumber, toObject)
 import Data.Int (fromNumber, toNumber) as Int
 import Data.Array (find, length, mapMaybe)
-import Data.Maybe (Maybe(..), fromMaybe)
+import Data.Maybe (Maybe(..), fromMaybe, isNothing)
 import Data.String (Pattern(..), indexOf, stripPrefix, take, trim)
 import Data.Tuple (Tuple(..))
 import Foreign.Object as O
@@ -68,7 +69,10 @@ type Pref = { key :: String, label :: String, help :: String, on :: Boolean, sta
 -- | app, for someone with no Mac yet): "offered", "live" (the live profile is the demo), or "" (none: a browser, an old app).
 -- | textSize: this device's Text size (to-do #760): the one saved in this page, or the app's own when it keeps one
 -- | (Nothing: never chosen, so Default).
-type Shell = { app :: Boolean, profiles :: Array Profile, active :: String, prefs :: Array Pref, admin :: Boolean, note :: String, paste :: Boolean, demo :: String, textSize :: Maybe TextSize }
+-- | alone: the page has no bridge of its own (the Android app, story #250): no This Mac, maybe no profile yet, and the
+-- | words say "this device", not "this browser". scan: the shell can read the pairing QR code with the camera, so Pair
+-- | with no pasted text scans it.
+type Shell = { app :: Boolean, profiles :: Array Profile, active :: String, prefs :: Array Pref, admin :: Boolean, note :: String, paste :: Boolean, demo :: String, textSize :: Maybe TextSize, alone :: Boolean, scan :: Boolean }
 
 -- | After a signed Bridge change: its refusal's words (Nothing: done), and whether the bridge is restarting.
 type AdminResult = { error :: Maybe String, restarting :: Boolean }
@@ -94,6 +98,8 @@ browserShell =
   , paste: false
   , demo: ""
   , textSize: Nothing
+  , alone: false
+  , scan: false
   }
 
 decodeShellEvent :: Json -> Maybe Shell
@@ -104,8 +110,10 @@ decodeShellEvent j = do
   else do
     let profiles = mapMaybe profile (arr o "profiles")
     active <- str o "active"
-    if length profiles == 0 then Nothing
-    else Just { app: true, profiles, active, prefs: mapMaybe pref (arr o "prefs"), admin: boolOr false o "admin", note: strOr "" o "note", paste: boolOr false o "paste", demo: demoOf (strOr "" o "demo"), textSize: O.lookup "textSize" o >>= toNumber >>= Int.fromNumber >>= fromNativeStep }
+    let alone = boolOr false o "alone"
+    -- a shell with no bridge of its own may have no profile yet (the Android app before its first pairing)
+    if length profiles == 0 && not alone then Nothing
+    else Just { app: true, profiles, active, prefs: mapMaybe pref (arr o "prefs"), admin: boolOr false o "admin", note: strOr "" o "note", paste: boolOr false o "paste", demo: demoOf (strOr "" o "demo"), textSize: O.lookup "textSize" o >>= toNumber >>= Int.fromNumber >>= fromNativeStep, alone, scan: alone && boolOr false o "scan" }
   where
   profile p = do
     q <- toObject p
@@ -133,6 +141,11 @@ decodeAdminEvent j = do
         _ -> Nothing
     , restarting: boolOr false o "restarting"
     }
+
+-- | Story #250: a device with no bridge of its own (the Android app) that is paired with no Mac yet. It has nothing to
+-- | show but Settings, Connection, so Settings stays open on it until a profile is in use.
+unpaired :: Shell -> Boolean
+unpaired sh = sh.alone && isNothing (liveProfile sh)
 
 liveProfile :: Shell -> Maybe Profile
 liveProfile sh = find (\p -> p.id == sh.active) sh.profiles

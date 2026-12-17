@@ -57,7 +57,7 @@ import Bridge.Types.Addon (AddonsPage)
 import Component.AddonsSettings (addonsBody)
 import Bridge.Types.Tokens (TokensPage)
 import Component.TokensSettings (tokensBody)
-import Bridge.Types.Shell (Pref, Shell, chipName, liveProfile)
+import Bridge.Types.Shell (Pref, Shell, chipName, liveProfile, unpaired)
 import Component.ConnectionSettings (ProfileForm, connectionBody)
 import CSS.Class (cls, clsIf)
 import Component.Action (Action(..))
@@ -168,6 +168,7 @@ tabAttention v = case _ of
 -- | Notifications, Devices, Dictation (the app's own switches), Watchers, Add-ons, and Advanced (the bridge's settings) last.
 -- | To-do #761: Display (Text size) leads, and each section is drawn on its tab (SettingsTab.sectionTab).
 sections :: forall w. SettingsView -> Array (Section w)
+sections v | unpaired v.shell = [ connectionSection v ] -- story #250: no Mac yet, so nothing else to set or show
 sections v =
   [ displaySection v, tabsSection v, historySection v, transcriptSection v ]
     <> (if isJust v.codeHost || isJust v.codeHostError then [ codeHostSection v ] else [])
@@ -270,7 +271,7 @@ sheet v =
     [ HH.div [ cls [ "settings-panel" ] ]
         [ HH.div [ cls [ "settings-head" ], HP.id "settings-top" ]
             [ HH.h2_ [ HH.text "Settings" ]
-            , HH.button [ HP.id "settings-close", cls [ "chip", "settings-close" ], HP.type_ HP.ButtonButton, HE.onClick \_ -> ToggleSettings, testId "board.settingsClose", HP.attr (HH.AttrName "aria-label") "Close settings" ] [ HH.text "Close" ]
+            , if unpaired v.shell then HH.text "" else HH.button [ HP.id "settings-close", cls [ "chip", "settings-close" ], HP.type_ HP.ButtonButton, HE.onClick \_ -> ToggleSettings, testId "board.settingsClose", HP.attr (HH.AttrName "aria-label") "Close settings" ] [ HH.text "Close" ]
             ]
         , HH.div [ cls [ "settings-tabbar" ] ]
             [ HH.div [ cls [ "settings-tabs", "tabs-" <> show (length tabs) ], testId "board.settingsTabs", HP.attr (HH.AttrName "role") "tablist", HP.attr (HH.AttrName "aria-label") "Settings" ] (map tabButton tabs) ]

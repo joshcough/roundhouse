@@ -18,6 +18,7 @@
 
 export const STORY_LABEL = "story";
 export const ORDER_LABEL = "story-order";
+export const WAIT_OWNER_LABEL = "waits-on-owner"; // only the owner can move this story: the queue never lists it (#1394)
 export const TITLE_MAX = 80;
 export const CRITERION_MAX = 200;
 export const CRITERIA_MAX = 12;

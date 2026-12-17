@@ -385,7 +385,7 @@ test("the config: the stories part of watchers.json, else stories-config.json, i
 });
 
 test("the command line: every command of the table parses; an unknown flag or command is exit 2; --help lists them", t => {
-  assert.deepEqual(Object.keys(COMMANDS), ["new", "show", "list", "next", "update", "block", "unblock", "rank", "tick", "untick", "check", "close", "init", "pr-check", "summary", "backfill", "recheck"]);
+  assert.deepEqual(Object.keys(COMMANDS), ["new", "show", "list", "next", "update", "block", "unblock", "wait-owner", "unwait-owner", "rank", "tick", "untick", "check", "close", "init", "pr-check", "summary", "backfill", "recheck"]);
   for (const c of Object.keys(COMMANDS)) assert.match(usage(), new RegExp("^  " + c + "\\b", "m"), c + " is in --help");
   assert.deepEqual(parseArgs(["--repos", "o/a", "update", "#1", "--ac-edit", "AC1", "text", "--ac-add=--starts with dashes", "--ac-add", "b"]), {cmd: "update", args: ["#1"], o: {"--repos": "o/a", "--ac-edit": [["AC1", "text"]], "--ac-add": ["--starts with dashes", "b"]}});
   assert.throws(() => parseArgs(["list", "--nope"]), /list takes no --nope/);
@@ -396,4 +396,17 @@ test("the command line: every command of the table parses; an unknown flag or co
   assert.equal(f.run("list", "--nope").status, 2);
   assert.match(ok(f.run("--help")).out, /tick <ref> <id> --proof <text>/);
   refused(f.run("show", "not-a-ref"), /not a story reference/);
+});
+
+test("wait-owner and unwait-owner: the waits-on-owner label, made once, with the reason in a comment (#1394)", t => {
+  const f = forge(t, small());
+  assert.match(ok(f.run("wait-owner", "o/pub#2", "--why", "needs his token")).out, /o\/pub#2 waits on the owner: needs his token/);
+  assert.ok(f.issue("o/pub", 2).labels.includes("waits-on-owner"));
+  assert.ok(f.state().repos["o/pub"].labels.includes("waits-on-owner"));
+  assert.match(f.issue("o/pub", 2).comments.at(-1).body, /Waits on: owner — needs his token/);
+  assert.match(ok(f.run("wait-owner", "o/pub#2", "--why", "again")).out, /already waits/);
+  assert.equal(f.run("wait-owner", "o/pub#3").status, 2);
+  assert.match(ok(f.run("unwait-owner", "o/pub#2")).out, /no longer waits on the owner/);
+  assert.ok(!f.issue("o/pub", 2).labels.includes("waits-on-owner"));
+  assert.match(ok(f.run("unwait-owner", "o/pub#2")).out, /does not wait/);
 });

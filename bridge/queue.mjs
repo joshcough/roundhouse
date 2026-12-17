@@ -56,10 +56,14 @@ export const queueIsHold = t => /^\s*hold\s*:/i.test(String(t && t.title || ""))
 // An install hold is on while an open "Hold:" row exists; a row about installs ("... when installs resume", "Install
 // latest builds") then waits on it and is not ready (#1421).
 export const queueHoldOn = box => (box.todos || []).some(t => !t.done && queueIsHold(t));
+// A hold whose title says "no new workers" or "no new work" stops the wake entirely while it is open (#1394): no QUEUE
+// READY line, no WORK AVAILABLE refusal, for to-dos and stories alike. Any other hold stops installs only.
+export const queueHoldsWork = box => (box.todos || []).some(t => !t.done && queueIsHold(t) && /\bno new (?:workers?|work)\b/i.test(String(t.title || "")));
 export const queueWaitsOnInstall = t => /\binstall/i.test(String(t && t.title || ""));
 // Ready for-claude rows nobody is on: todos.mjs todoReady (open, not started, nothing to wait for: a not-before time still
 // ahead is a wait, to-do #211). Priority first, then oldest first. now: the clock (the server's, or a test's).
 export function queueReadyRows(box, now = Date.now()) {
+  if (queueHoldsWork(box)) return [];
   const byId = new Map(box.todos.map(x => [x.id, x])), hold = queueHoldOn(box);
   return box.todos.filter(t => !queueIsHold(t) && !(hold && queueWaitsOnInstall(t)) && todoTurn(t) === "claude" && todoReady(box, t, byId, now)) // Claude's move (lanes): never a row waiting on his step
     .sort((a, b) => todoPriorityRank(a) - todoPriorityRank(b) || (a.created || 0) - (b.created || 0) || a.id - b.id);
@@ -68,9 +72,10 @@ export function queueReadyRows(box, now = Date.now()) {
 // A story criterion only the owner can meet: tried or checked on his device, his say-so (#1421: "Tried on", "on the
 // iPhone/iPad", his name, "the owner"). His name is never written here: `owners` (tools/public-words.mjs ownerNamesLoad,
 // the "@owner <name>" lines of <state>/private-words.txt) turns it into "the owner" first.
-export const OWNER_ONLY_AC = /\btried\b|\bon (?:an?|the|one|his)?\s*(?:real\s+)?(?:iphone|ipad|android (?:phone|tablet)|phone|tablet|device|windows pc)\b|\bthe owner\b/i;
+export const OWNER_ONLY_AC = /\btried\b|\bon (?:an?|the|one|his)?\s*(?:real\s+)?(?:iphone|ipad|android (?:phone|tablet)|phone|tablet|device|windows pc)\b|\bthe owner\b|\bneeds? (?:the )?owner\b/i;
 const ownerText = (t, owners) => (owners || []).reduce((x, re) => x.replace(new RegExp(re.source, "gi"), "the owner"), String(t || ""));
-export const storyWorkable = (s, owners = []) => !!s && s.state === "ready" && !(Array.isArray(s.on) && s.on.length) &&
+// A story marked "waits-on-owner" (stories.mjs wait-owner; snapshot field waitsOnOwner) is never listed as work.
+export const storyWorkable = (s, owners = []) => !!s && s.state === "ready" && !s.waitsOnOwner && !(Array.isArray(s.on) && s.on.length) &&
   Array.isArray(s.criteria) && s.criteria.some(c => c && !c.done && !c.dropped && !OWNER_ONLY_AC.test(ownerText(c.text, owners)));
 // The ready stories Claude can work on now, in rank order: stories-store.mjs storiesView rows (state "ready": open,
 // trusted, unblocked, no open PR or live agent; `on` empty: no to-do or agent carries it) with at least one open

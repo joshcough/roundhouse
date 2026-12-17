@@ -1,0 +1,1 @@
+- The no-idle wake stays quiet while an open "Hold: no new workers ..." (or "no new work") row exists, and never lists a story marked `waits-on-owner` (`stories.mjs wait-owner <ref> --why <text>`, `unwait-owner <ref>`) or whose criterion says it needs the owner.

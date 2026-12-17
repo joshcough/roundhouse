@@ -113,6 +113,7 @@ function story(s, where, repos) {
   out.other = list(s.other, STORY_CAPS.other, where, "other").map(o => ({heading: line(isObj(o) ? o.heading : "", 200), text: text(isObj(o) ? o.text : "", STORY_CAPS.otherText)}));
   out.flags = list(s.flags, FLAGS.length, where, "flags").filter(f => FLAGS.includes(f));
   out.format = s.format === true;
+  if (s.waitsOnOwner === true) out.waitsOnOwner = true; // the waits-on-owner label (#1394)
   if (s.cut === true) out.cut = true;
   out.blockedBy = list(s.blockedBy, STORY_CAPS.links, where, "blockedBy").map((x, i) => link(x, where + "blocker " + (i + 1) + ": "));
   out.blocks = list(s.blocks, STORY_CAPS.links, where, "blocks").map((x, i) => link(x, where + "blocks " + (i + 1) + ": "));

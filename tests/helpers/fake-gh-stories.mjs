@@ -171,6 +171,8 @@ function main(argv) {
       out({number: i.number});
     }
     if (sub === "comments" && method === "POST") { if (state.refuseComments) refuse(502, "Bad Gateway"); const id = 9000 + (state.commentSeq = (state.commentSeq || 0) + 1); i.comments.push({id, body: body.body, createdAt: now(), authorAssociation: state.commentAs || "OWNER"}); out({id}); }
+    if (sub === "labels" && method === "POST") { for (const l of body.labels || []) if (!i.labels.includes(l)) i.labels.push(l); out(i.labels.map(name => ({name}))); }
+    if ((x = /^labels\/(.+)$/.exec(sub)) && method === "DELETE") { if (!i.labels.includes(x[1])) refuse(404, "Label does not exist"); i.labels = i.labels.filter(l => l !== x[1]); out(i.labels.map(name => ({name}))); }
     if (sub === "dependencies/blocked_by" && method === "POST") {
       const b = state.issues.find(q => q.id === body.issue_id);
       if (state.refuseDeps || !b) refuse(state.refuseDeps ? 404 : 422, state.refuseDeps ? "Not Found" : "Validation Failed");

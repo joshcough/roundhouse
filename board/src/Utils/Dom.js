@@ -160,8 +160,8 @@ export const userScrolling = () => userScroll.touching > 0 || nowMs() < userScro
 let longPress = null;
 export const watchLongPress = fire => () => {
   if (longPress || typeof document === "undefined") return;
-  longPress = {timer: null, x: 0, y: 0};
-  const drop = () => { if (longPress.timer) { clearTimeout(longPress.timer); longPress.timer = null; } };
+  longPress = {timer: null, x: 0, y: 0, live: 0, gen: 0};
+  const drop = () => { longPress.live = 0; if (longPress.timer) { clearTimeout(longPress.timer); longPress.timer = null; } };
   const opt = {capture: true, passive: true};
   document.addEventListener("touchstart", e => {
     drop();
@@ -171,13 +171,16 @@ export const watchLongPress = fire => () => {
     if (!Number.isFinite(id)) return;
     longPress.x = e.touches[0].clientX; longPress.y = e.touches[0].clientY;
     // UI review: with the page busy (new notes drawn) the timer can run before the touchmoves and scroll events queued
-    // behind it, while the phone has already scrolled the list under the finger. The list's place is read again when
-    // the timer fires: moved at all = a drag, not a press.
-    const box = el.closest(".chatlog"), top0 = box ? box.scrollTop : 0;
-    longPress.timer = setTimeout(() => { longPress.timer = null; if (box && Math.abs(box.scrollTop - top0) > 2) return; fire(id)(); }, 500);
+    // behind it, while the phone has already scrolled the list under the finger. So the timer decides nothing: it waits
+    // one frame (the queued touchmoves land first and drop the press), then the press opens only if it is still on and
+    // the list has not moved.
+    const box = el.closest(".chatlog"), top0 = box ? box.scrollTop : 0, gen = longPress.live = (longPress.gen = (longPress.gen || 0) + 1);
+    const still = () => longPress.live === gen && !(box && Math.abs(box.scrollTop - top0) > 2);
+    const frame = typeof requestAnimationFrame === "function" ? requestAnimationFrame : f => setTimeout(f, 16);
+    longPress.timer = setTimeout(() => { longPress.timer = null; if (still()) frame(() => setTimeout(() => { if (still()) { longPress.live = 0; fire(id)(); } }, 0)); }, 500);
   }, opt);
   document.addEventListener("touchmove", e => {
-    if (!longPress.timer) return;
+    if (!longPress.live) return;
     const p = e.touches && e.touches[0];
     if (!p || Math.abs(p.clientX - longPress.x) > 10 || Math.abs(p.clientY - longPress.y) > 10) drop();
   }, opt);

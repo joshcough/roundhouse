@@ -144,6 +144,9 @@ type Todo =
   , idle :: Maybe String
   , stale :: Array Stale
   , blockedServed :: Maybe Boolean
+  -- | Story #253: a for-you or for-claude row parked in Later keeps whose it is: `for` ("you" | "claude", the column
+  -- | Bring back returns it to) and `tag` (the words of its tag, "For you" / "For Claude"). Nothing: not parked.
+  , later :: Maybe { for :: String, tag :: String }
   , status :: Maybe Status
   -- To-do #1052 (bridge/todos.mjs questionFollowUp): an answered question's follow-up row names the question and his answer
   -- (`followUpOf`); the answered question names its follow-up and whether it is done (`followUp`). Nothing: no link.
@@ -339,6 +342,7 @@ decodeTodo j = do
     , ord: int o "ord"
     , tab: nonEmpty (str o "tab")
     , blockedServed: bool o "blocked"
+    , later: if boolOr false o "done" then Nothing else field o "later" >>= obj >>= \x -> { for: strOr "you" x "for", tag: _ } <$> nonEmpty (str x "tag")
     , status: field o "status" >>= obj >>= \x -> { text: _, tone: strOr "miss" x "tone" } <$> nonEmpty (str x "text")
     , followUpOf: field o "followUpOf" >>= obj >>= \x -> { todo: _, title: strOr "" x "title", answer: strOr "" x "answer", mine: str x "for" == Just "you" } <$> int x "todo"
     , followUp: field o "followUp" >>= obj >>= \x -> { todo: _, title: strOr "" x "title", answer: strOr "" x "answer", done: boolOr false x "done", mine: str x "for" == Just "you" } <$> int x "todo"

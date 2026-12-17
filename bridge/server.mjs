@@ -381,7 +381,7 @@ import {SETTINGS_FILE, SETTINGS_BODY_MAX, RESTART_EXIT, PRECEDENCE, readSettings
 import {actorOf, allows, APP_KEY_HEADER, PAIR_DENY_MS, appKeysLoad, appKeysSave, appKeyMatches, appKeyIssue, validDevice, pairText} from "./actor.mjs";
 import {notifySetting, notifyChanges, agentNotice, cardNotice, runNotify, noticeUrl, notifierChoice, NOTIFY_CLICK_WARNING, NOTICES_MAX, MAC_NOTIFIES_PER_MIN} from "./notify.mjs";
 import {proofRefusal} from "./proof-note.mjs";
-import {todosLoad, todosSave, todosAdd, todosAct, parseStory, watcherRowsApply, todosView, todosText, todosSettle, todosGraph, todosNeedAgents, todosNeedChanges, todosRow, TODO_LOCAL_ACTIONS, todosWaitedChanges, todosReadable, TODO_NO_DETAIL_MSG, parseWaits, todoSplitDetail, todoRunOn, TODO_RUNON_MIN, TODO_PARTS_HINT, todosClosingChanges, closeText, todosSync, todosQuestionCards, todosNoteQuestions, todosQuestionsAnswered, todosQuestionsExpire, todosSweepResults, QUESTION_EXPIRES_MIN_MS, todosSeen, todoIsExternal, TODO_PRIORITIES, todosStart, todoStarted, todoFacts, todosForYouCount, waitsLine, parseNotBefore, notBeforeText, todosNoteImages, questionRefusal, questionNote, questionReopenable, todoTurn, todosLanesPass, todosIdleSettle, todoIdleLine, todosIdleRows, TODO_IDLE_SAY_MS, TODO_IDLE_HOLD_MS} from "./todos.mjs";
+import {todosLoad, todosSave, todosAdd, todosAct, parseStory, watcherRowsApply, todosView, todosText, todosSettle, todosGraph, todosNeedAgents, todosNeedChanges, todosRow, TODO_LOCAL_ACTIONS, todosWaitedChanges, todosReadable, TODO_NO_DETAIL_MSG, parseWaits, todoSplitDetail, todoRunOn, TODO_RUNON_MIN, TODO_PARTS_HINT, todosClosingChanges, closeText, todosSync, todosQuestionCards, todosNoteQuestions, todosQuestionsAnswered, todosQuestionsExpire, todosSweepResults, QUESTION_EXPIRES_MIN_MS, todosSeen, todoIsExternal, TODO_PRIORITIES, todosStart, todoStarted, todoFacts, todosForYouCount, waitsLine, parseNotBefore, notBeforeText, todosNoteImages, questionRefusal, questionNote, questionReopenable, todoTurn, todosLanesPass, todosIdleSettle, todoIdleLine, todosIdleRows, TODO_IDLE_SAY_MS, TODO_IDLE_HOLD_MS, todoReady} from "./todos.mjs";
 import {parseAttention, CATCH_UP_REASONS, catchUpDigest} from "./catchup.mjs";
 import {decisionsMark, DECISIONS_STATE_FILE, BACKFILL_FILE} from "./decisions.mjs";
 import {privateWordsLoad, ownerNamesLoad} from "../tools/public-words.mjs";
@@ -599,6 +599,8 @@ export function watcherArgs(argv, cmd) {
 //   --todo-done <id> [--force] / --todo-undo <id> / --todo-delete <id>   a started row (a worker is on it) is refused
 //                                                 without --force: it ticks itself when the work lands (todos.mjs `work`).
 //                                                 On a source's row (issue, plan, ci), --force dismisses it instead (to-do #255)
+//   --todo-later <id> / --todo-now <id>          park a for-you or for-claude row in Later (it keeps whose it is; Claude
+//                                                 never starts it there) / bring it back to its owner's column (story #253)
 //   --todo-dismiss <id>                           hide a source's row until its source reports something new (a later CI
 //                                                 run, the issue updated); --todo-undo brings it back
 //   --todo-image <id> <png|jpg> [<more>...]       add pictures to a row (to-do #212; at most 10 on one; this Mac only)
@@ -732,6 +734,7 @@ export function todoArgs(argv, cmd, place = todoGitPlace, cwd = process.cwd()) {
   }
   const action = cmd.slice("--todo-".length);
   if (action === "image") return {method: "POST", path: "/v1/todos/" + id + "/action", body: {action}, uploads: P.list.slice(1)}; // to-do #212
+  if (action === "now") return {method: "POST", path: "/v1/todos/" + id + "/action", body: {action: "back"}}; // story #253: out of Later
   if (action === "pass") { // lanes: hand the row to the user with the step he must do or answer
     const text = String(P.list[1] == null ? "" : P.list[1]).trim();
     if (!text || text.startsWith("--")) throw new Error("--todo-pass needs what he must do or answer: --todo-pass " + id + " \"Do you use the note model on this Mac?\" [--step-options \"Yes|No\" | --step-input \"<label>\"]");
@@ -1137,7 +1140,7 @@ export function main(argv, profile) {
   if (todoCmd) { // the To-do panel (#1856): see todoArgs
     let r; try { r = todoArgs(argv, todoCmd); } catch (err) { console.error(err.message); process.exit(2); }
     uploadImages(r.uploads || []).then(ids => { if (r.uploads) r.body.images = ids; }) // to-do #212: pictures first, into the notes' store
-      .then(() => fetch(base() + r.path, {method: r.method, headers: authHeaders(), ...(r.body ? {body: JSON.stringify(r.body)} : {}), ...(todoCmd === "--todo-add" || /^--todo-(done|undo|start|dismiss|step)$/.test(todoCmd) ? {retry: "safe"} : {})})) // an add answers a repeat with the first row; a tick twice is one tick
+      .then(() => fetch(base() + r.path, {method: r.method, headers: authHeaders(), ...(r.body ? {body: JSON.stringify(r.body)} : {}), ...(todoCmd === "--todo-add" || /^--todo-(done|undo|start|dismiss|step|later|now)$/.test(todoCmd) ? {retry: "safe"} : {})})) // an add answers a repeat with the first row; a tick twice is one tick
       .then(async res => {
         const j = await res.json().catch(() => ({}));
         if (!res.ok) throw new Error(j.error && j.error.message || "HTTP " + res.status);
@@ -1175,6 +1178,7 @@ export function main(argv, profile) {
         else if (todoCmd === "--todo-closes-on") console.log("to-do #" + r.path.split("/")[3] + ": " + (j.todo && j.todo.done ? "done" + (j.todo.doneNote ? " (" + j.todo.doneNote + ")" : "") : (closesText(j.todo).slice(3) || "closes on nothing")));
         else if (todoCmd === "--question-close") console.log("to-do #" + r.path.split("/")[3] + ": " + (j.todo && j.todo.outcome || "closed") + (j.todo && j.todo.doneNote ? " (" + j.todo.doneNote + ")" : ""));
         else if (j.todo && j.todo.dismissedAt && (todoCmd === "--todo-done" || todoCmd === "--todo-dismiss")) console.log("to-do #" + r.path.split("/")[3] + ": dismissed, not done (it comes from its " + j.todo.source + "; hidden until the " + j.todo.source + " reports something new; --todo-undo " + r.path.split("/")[3] + " brings it back)");
+        else if ((todoCmd === "--todo-later" || todoCmd === "--todo-now") && j.todo) console.log("to-do #" + j.todo.id + ": " + (j.todo.later ? "in Later (" + j.todo.later.tag.toLowerCase() + "; Claude does not start it there; --todo-now " + j.todo.id + " brings it back)" : "back in " + (j.todo.tab === "forClaude" ? "For Claude" : j.todo.tab === "open" ? "Later" : "For you")));
         else console.log("to-do #" + r.path.split("/")[3] + ": " + (todoCmd === "--todo-delete" ? "deleted" : j.todo && j.todo.done ? "done" : "open"));
         process.exit(0);
       })
@@ -4799,6 +4803,10 @@ const server = http.createServer(async (req, res) => {
       console.log(`to-do #${actId}: #${r.stale.row} ${r.stale.did === "now" ? "do it now" : r.stale.did === "drop" ? "dropped" : "dated"}`);
       if (r.stale.did === "now") todosReadyRows(box, [r.stale.row]);
       badgeChanged();
+    }
+    if (r.changed && (r.parked || r.back)) { // story #253: parked in Later or brought back: his count may move; a row back in Claude's lane wakes Claude
+      badgeChanged();
+      if (r.back === "claude" && todoReady(box, r.todo, null, Date.now())) todosReadyRows(box, [r.todo.id]);
     }
     if (r.changed && r.turned) { // lanes: the move changed hands
       badgeChanged();

@@ -17,8 +17,9 @@ public struct BridgeProfile: Codable, Equatable, Identifiable {
     public var push: Bool
     /// The road he chose (to-do #477); nil: none chosen, `mode` is RoadMode.implied from the rest.
     public var road: RoadMode?
-    /// Dictation's choice for this bridge and what it said about the add-on (story #240, `DictationPrivacy.profileKeys`);
-    /// nil: never captured (a new profile starts from the defaults).
+    /// What this bridge said about the Dictation add-on (story #240, `DictationPrivacy.profileKeys`); nil: never captured
+    /// (a new bridge has not been asked yet). Before to-do #1273 it also held the dictation choice, which is now
+    /// device-wide (`BridgeProfiles.moveDictationChoiceOut`).
     public var dictation: [String: Bool]?
 
     public init(id: UUID = UUID(), name: String, url: String = "", token: String = "", viaRelay: Bool = false, pairing: PhoneLink.Stored? = nil, push: Bool = true,
@@ -94,8 +95,8 @@ public struct KeychainBridgeProfileStore: BridgeProfileStore {
 /// (UserDefaults bridgeURL, bridgeToken and the relay switch; the PhoneLink's pairing), so nothing else changes: those are
 /// the truth for the live profile, and the list keeps a copy that `capture()` refreshes. A switch keeps the live
 /// settings in the profile it leaves, then puts the other profile's in their place; the caller reloads its page.
-/// The first run makes one profile from what was there (migration), so nothing he set up is lost. Dictation's choice is
-/// one of these live settings too (story #240): each bridge keeps its own.
+/// The first run makes one profile from what was there (migration), so nothing he set up is lost. Of dictation, only what
+/// the bridge said about the add-on is a profile's (story #240); the choice is the device's (to-do #1273).
 @MainActor
 public final class BridgeProfiles: ObservableObject {
     @Published public private(set) var list: BridgeProfileList
@@ -116,7 +117,20 @@ public final class BridgeProfiles: ObservableObject {
             let first = BridgeProfile(name: Self.firstName(url: defaults.string(forKey: Self.urlKey) ?? "", paired: link.paired != nil), url: "")
             list = BridgeProfileList(profiles: [first], active: first.id)
         }
+        Self.moveDictationChoiceOut(&list, defaults)
         capture()
+    }
+
+    /// To-do #1273, once: before it every profile kept its own dictation choice. The device keeps one now, the live
+    /// profile's: the live keys already hold it (a switch put them there), and a key missing there is taken from the live
+    /// profile's copy. Every profile's copy then drops the choice, so this finds nothing to do the next time.
+    static func moveDictationChoiceOut(_ list: inout BridgeProfileList, _ defaults: UserDefaults) {
+        let old = DictationPrivacy.deviceKeys
+        guard list.profiles.contains(where: { p in old.contains { p.dictation?[$0] != nil } }) else { return }
+        if let live = list.profiles.first(where: { $0.id == list.active })?.dictation {
+            for k in old where defaults.object(forKey: k) == nil { if let v = live[k] { defaults.set(v, forKey: k) } }
+        }
+        for i in list.profiles.indices { for k in old { list.profiles[i].dictation?.removeValue(forKey: k) } }
     }
 
     /// The migrated profile's name: the Mac's short host name ("mac" of mac.tail1234.ts.net), else Relay or My Mac.
@@ -157,7 +171,7 @@ public final class BridgeProfiles: ObservableObject {
         set(Self.urlKey, p.url); set(Self.tokenKey, p.token)
         defaults.set(p.viaRelay, forKey: relayKey)
         if let r = p.road { defaults.set(r.rawValue, forKey: RoadMode.key) } else { defaults.removeObject(forKey: RoadMode.key) }
-        DictationPrivacy.adoptProfileValues(p.dictation, defaults)   // that bridge's dictation choice and add-on (story #240)
+        DictationPrivacy.adoptProfileValues(p.dictation, defaults)   // what that bridge said about the add-on (story #240)
         list.active = id
         persist()
         NativeRelay.shared.road.addressChanged()   // another bridge: what the old address did says nothing

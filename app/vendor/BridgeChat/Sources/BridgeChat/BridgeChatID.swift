@@ -49,6 +49,8 @@ public enum BridgeChatID {
     public static let connectPrice = "connect.price"
     public static let connectKey = "connect.key"
     public static let connectTest = "connect.test"
+    /// The line under a disabled Test and save that says what it still needs.
+    public static let connectTestNeeds = "connect.test.needs"
     public static let connectRemove = "connect.remove"
     public static let connectRemoveCancel = "connect.remove.cancel"
     public static let connectRemoveConfirm = "connect.remove.confirm"
@@ -61,6 +63,8 @@ public enum BridgeChatID {
     public static let connectConsent = "connect.consent"
     public static let connectConsentCancel = "connect.consent.cancel"
     public static let connectConsentSend = "connect.consent.send"
+    /// The consent card's "More below" hint while its words scroll and the end is not on screen.
+    public static let connectConsentMore = "connect.consent.more"
     /// The empty Ask chat's "Answers run on this device." line (the on-device model answers; the Connect button is optional).
     public static let connectOnDevice = "connect.onDevice"
     /// The Connect button on the one "Not sent. No AI is connected yet." note.

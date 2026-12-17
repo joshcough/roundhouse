@@ -21,3 +21,10 @@ public enum ComposerSize {
     public static func isTall(_ defaults: UserDefaults = .standard) -> Bool { defaults.bool(forKey: key) }
     public static func setTall(_ on: Bool, _ defaults: UserDefaults = .standard) { defaults.set(on, forKey: key) }
 }
+
+/// Where the empty chat's "Connect your AI" button goes: under the log, above the composer, from the largest standard
+/// size up (the greeting fills a side panel's log there and the button at its end was cut by the composer, seen at
+/// xxxLarge); at the end of the greeting below that.
+public enum ConnectPin {
+    public static func pinned(_ size: DynamicTypeSize) -> Bool { size >= .xxxLarge }
+}

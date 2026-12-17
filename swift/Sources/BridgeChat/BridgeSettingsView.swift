@@ -123,7 +123,9 @@ public struct BridgeSettingsView: View {
             if !rows.isEmpty { Text("Dictation").font(.headline) }
             ForEach(rows, id: \.key) { row in
                 if row.kind == .note {
-                    Text(row.label).font(.subheadline).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
+                    // one outcome left (story #240): the section's main line, not a grey caption
+                    Text(row.label).font(rows.count == 1 ? .body : .subheadline).foregroundStyle(rows.count == 1 ? Color.primary : Color.secondary)
+                        .fixedSize(horizontal: false, vertical: true)
                         .accessibilityIdentifier(BridgeChatID.settingsDictationNote)
                 } else {
                     Button { DictationSetting.set(row.key, true) } label: {
@@ -144,6 +146,11 @@ public struct BridgeSettingsView: View {
             }
         }
         .padding(.top, rows.isEmpty ? 0 : 8)
+        // story #240: ask the bridge whether it has the Dictation add-on each time Settings opens; the answer redraws the rows
+        .task {
+            guard DictationPrivacy.offered, !DictationRefine.runsOnMac else { return }
+            await DictationRefine.ask(BridgeClient(config: BridgeConfig.fromDefaults(sessionKey: sessionKey, defaultURL: defaultURL)))
+        }
     }
 
     private var notifications: some View {

@@ -141,7 +141,13 @@ final class DictationRefineTests: XCTestCase {
     // MARK: the refiner against a stub bridge
 
     /// `onMac` false: the refiner acts as on an iPhone or iPad (`swift test` itself runs on a Mac).
-    @MainActor private func refiner(_ t: TranscribeStub, _ d: UserDefaults = UserDefaults(suiteName: "refine-" + UUID().uuidString)!, onMac: Bool = false) -> DictationRefiner {
+    /// Defaults where he picked the Mac and the bridge said it has the add-on (story #240: neither is the default now).
+    private static func macPicked() -> UserDefaults {
+        let d = UserDefaults(suiteName: "refine-" + UUID().uuidString)!
+        d.set(true, forKey: DictationRefine.useMacKey); d.set(true, forKey: DictationRefine.offeredKey)
+        return d
+    }
+    @MainActor private func refiner(_ t: TranscribeStub, _ d: UserDefaults = DictationRefineTests.macPicked(), onMac: Bool = false) -> DictationRefiner {
         let c = BridgeConfig(baseURL: URL(string: "https://h.example/claude")!, sessionKey: "k")
         return DictationRefiner(makeClient: { BridgeClient(config: c, transport: t) }, defaults: d, onMac: onMac)
     }
@@ -189,7 +195,7 @@ final class DictationRefineTests: XCTestCase {
 
     /// #723: an unreachable Mac (connection refused) is the same: Apple's text, no line, and the next Speak still tries.
     @MainActor func testAnUnreachableMacFallsBackSilently() async {
-        let d = UserDefaults(suiteName: "refine-" + UUID().uuidString)!
+        let d = Self.macPicked()
         let c = BridgeConfig(baseURL: URL(string: "http://127.0.0.1:9")!, sessionKey: "k")
         let r = DictationRefiner(makeClient: { BridgeClient(config: c) }, defaults: d, onMac: false)
         var got: String?
@@ -222,13 +228,16 @@ final class DictationRefineTests: XCTestCase {
     }
 
     @MainActor func testTheSettingOffOrTheHostNotAskingRecordsNothing() {
-        let d = UserDefaults(suiteName: "refine-" + UUID().uuidString)!
+        let d = Self.macPicked()
         d.set(false, forKey: DictationRefine.useMacKey)
         XCTAssertFalse(refiner(TranscribeStub(), d).begin(allowed: true))
+        // story #240: never picked on a device that recognises speech itself, or a bridge not asked yet: no clip
+        XCTAssertFalse(refiner(TranscribeStub(), UserDefaults(suiteName: "refine-" + UUID().uuidString)!).begin(allowed: true))
+        let unasked = Self.macPicked(); unasked.removeObject(forKey: DictationRefine.offeredKey)
+        XCTAssertFalse(refiner(TranscribeStub(), unasked).begin(allowed: true))
         XCTAssertFalse(refiner(TranscribeStub()).begin(allowed: false))
         // to-do #836: kept on the device, nothing is recorded for the Mac even with the Mac's own switch on
-        let kept = UserDefaults(suiteName: "refine-" + UUID().uuidString)!
-        kept.set(true, forKey: DictationRefine.useMacKey)
+        let kept = Self.macPicked()
         DictationPrivacy.setKeepOnDevice(true, kept)
         XCTAssertFalse(refiner(TranscribeStub(), kept).begin(allowed: true))
         DictationPrivacy.setKeepOnDevice(false, kept)

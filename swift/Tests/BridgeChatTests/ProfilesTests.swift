@@ -106,6 +106,32 @@ final class ProfilesTests: XCTestCase {
         XCTAssertEqual(relaunched.profiles.map(\.name), ["Work", "Home"])
     }
 
+    /// Story #240: each bridge keeps its own dictation choice and its own answer about the add-on. A new bridge starts
+    /// from the defaults (not asked yet: no Mac option); switching back brings the first one's pick.
+    func testEachBridgeKeepsItsOwnDictationChoice() throws {
+        defaults.set(true, forKey: DictationRefine.offeredKey)
+        DictationSetting.set(DictationSetting.macKey, true, defaults)   // Work: "then your Mac"
+        let p = BridgeProfiles(store: store, defaults: defaults, link: makeLink())
+        let work = p.activeID
+        func picked() -> [String] {
+            DictationSetting.rows(defaults, speech: true, supportsOnDevice: true, device: "iPhone", onMac: false).filter { $0.kind == .choice && $0.on }.map(\.key)
+        }
+        XCTAssertEqual(picked(), [DictationSetting.macKey])
+        let home = p.addDirect(name: "Home", url: "http://home.tail.ts.net:8788")
+        XCTAssertNil(DictationRefine.offered(defaults), "Home not asked yet")
+        XCTAssertEqual(picked(), [], "one outcome on Home: a line, no Mac option")
+        XCTAssertFalse(DictationRefine.macRuns(defaults, supportsOnDevice: true))
+        defaults.set(true, forKey: DictationRefine.offeredKey)   // Home's bridge answers: it has the add-on
+        XCTAssertEqual(picked(), [DictationSetting.deviceKey], "Home's default: this iPhone only")
+        XCTAssertTrue(p.switchTo(work))
+        XCTAssertEqual(picked(), [DictationSetting.macKey], "Work's pick is back")
+        XCTAssertTrue(p.switchTo(home.id))
+        XCTAssertEqual(picked(), [DictationSetting.deviceKey], "and Home's")
+        XCTAssertEqual(p.profiles.first { $0.id == work }?.dictation?[DictationRefine.useMacKey], true)
+        let relaunched = BridgeProfiles(store: store, defaults: defaults, link: makeLink())
+        XCTAssertEqual(relaunched.profiles.first { $0.id == work }?.dictation, p.profiles.first { $0.id == work }?.dictation, "kept across a relaunch")
+    }
+
     /// A switch drops the old bridge's prompts and pairing under way; nothing of one bridge shows on the other.
     func testSwitchClearsTheOldLinkState() async throws {
         let link = makeLink()

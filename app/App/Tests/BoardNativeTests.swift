@@ -115,6 +115,8 @@ final class BoardNativeTests: XCTestCase {
         let name = "board-dictation-\(UUID().uuidString)"
         let d = try XCTUnwrap(UserDefaults(suiteName: name))
         addTeardownBlock { d.removePersistentDomain(forName: name) }
+        // he picked the Mac and the bridge has the add-on (story #240: neither is the default any more)
+        d.set(true, forKey: DictationRefine.useMacKey); d.set(true, forKey: DictationRefine.offeredKey)
         return d
     }
 

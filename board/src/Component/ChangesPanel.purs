@@ -4,10 +4,13 @@
 -- | #2021); his own rows first, then "To review" and "Watching" (#1997, each row
 -- | with a small role tag and its author), then the "Merged and closed" group; a grey "kept" tag on a row the filters
 -- | would hide but a pin keeps, and "3 not shown: 2 ignored, 1 old" last while the filters keep some out (#1998).
+-- | Story #246: the merged and closed ones only while Show merged is on (off by default, remembered); off, one line
+-- | "3 merged or closed hidden · Show merged" stands where they would be (endedLine, in the graph too).
 module Component.ChangesPanel
   ( Props
   , render
   , rowIds
+  , endedLine
   ) where
 
 import Prelude
@@ -15,7 +18,7 @@ import Prelude
 import Bridge.Types.Change (Change, Hidden)
 import CSS.Class (cls, clsIf)
 import Component.Action (Action(..))
-import Component.ChangesHelpers (FixError, approvalsText, fixErrorFor, groupHeader, groups, hiddenText, indentClass, keptText, lookText, safeUrl, sourceLine, split, visible)
+import Component.ChangesHelpers (FixError, approvalsText, endedHidden, endedHiddenText, fixErrorFor, groupHeader, groups, hiddenText, indentClass, keptText, lookText, safeUrl, sourceLine, split, visible)
 import Component.RowActions (changeBar)
 import Component.RowActions as RowActions
 import Component.View (domId, empty, testId)
@@ -28,10 +31,24 @@ import Halogen.HTML as HH
 import Halogen.HTML.Events as HE
 import Halogen.HTML.Properties as HP
 
-type Props = { empty :: String, changes :: Array Change, checkedAt :: Maybe Number, now :: Number, filter :: String, cursor :: Maybe String, flash :: Maybe String, loaded :: Boolean, reviewName :: Maybe String, hidden :: Hidden, fixing :: Maybe String, fixSent :: Array { id :: String, msg :: String }, fixSending :: Array String, fixError :: Maybe FixError, reviewsBy :: Object Int, handledBy :: Object Int }
+type Props = { empty :: String, changes :: Array Change, checkedAt :: Maybe Number, now :: Number, filter :: String, showEnded :: Boolean, cursor :: Maybe String, flash :: Maybe String, loaded :: Boolean, reviewName :: Maybe String, hidden :: Hidden, fixing :: Maybe String, fixSent :: Array { id :: String, msg :: String }, fixSending :: Array String, fixError :: Maybe FixError, reviewsBy :: Object Int, handledBy :: Object Int }
 
 shown :: Props -> Array Change
-shown p = visible p.filter p.changes
+shown p = visible p.filter p.showEnded p.changes
+
+-- | Story #246: the Show merged toggle, as a line where the merged and closed rows go: "3 merged or closed hidden · Show
+-- | merged" while they are hidden, "Showing 3 merged or closed · Hide merged" while shown; nothing with none to hide.
+endedLine :: forall r w. { changes :: Array Change, filter :: String, showEnded :: Boolean | r } -> HH.HTML w Action
+endedLine p =
+  let
+    n = endedHidden p.filter false p.changes
+  in
+    if n == 0 then HH.text ""
+    else
+      HH.div [ cls [ "hidden-line", "dim" ], testId "ai.changes.endedLine" ]
+        [ HH.text (if p.showEnded then "Showing " <> show n <> " merged or closed · " else fromMaybe "" (endedHiddenText n) <> " · ")
+        , HH.button [ cls [ "linkish" ], HP.type_ HP.ButtonButton, HE.onClick \_ -> ShowEnded (not p.showEnded), testId "ai.changes.showEnded" ] [ HH.text (if p.showEnded then "Hide merged" else "Show merged") ]
+        ]
 
 rowIds :: Props -> Array String
 rowIds p = map (\c -> "change:" <> c.id) (shown p)
@@ -46,8 +63,8 @@ render p =
         in
           HH.div [ cls [ "checked", "source", if src.stale || not src.setUp then "warn" else "dim" ], testId (if src.setUp then "ai.changes.checked" else "ai.changes.notSetUp") ] [ HH.text src.text ]
     , HH.div [ cls [ "rows" ] ]
-        ( if null s.live && null s.ended then [ empty "ai.changes.empty" (if not p.loaded then "Loading…" else fromMaybe p.empty (hiddenText p.hidden)) ]
-          else concatMap group (groups s.live) <> (if null s.ended then [] else [ HH.h3 [ cls [ "group" ], testId "ai.changes.ended" ] [ HH.text "Merged and closed" ] ] <> map row s.ended) <> hiddenLine
+        ( if null s.live && null s.ended then [ empty "ai.changes.empty" (if not p.loaded then "Loading…" else fromMaybe p.empty (hiddenText p.hidden)) ] <> (if p.loaded then [ endedLine p ] else [])
+          else concatMap group (groups s.live) <> [ endedLine p ] <> (if null s.ended then [] else [ HH.h3 [ cls [ "group" ], testId "ai.changes.ended" ] [ HH.text "Merged and closed" ] ] <> map row s.ended) <> hiddenLine
         )
     ]
   where

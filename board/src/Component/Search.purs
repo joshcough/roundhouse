@@ -25,6 +25,7 @@ module Component.Search
   , searchButton
   , sheet
   , searchError
+  , inTitle
   , selectBox
   , resultsLine
   ) where
@@ -39,7 +40,7 @@ import Data.Argonaut.Core (Json, toArray, toNumber)
 import Data.Array (concatMap, foldl, length, mapMaybe, mapWithIndex, null, snoc)
 import Data.Array as A
 import Data.Int (fromNumber)
-import Data.Maybe (Maybe(..), fromMaybe, maybe)
+import Data.Maybe (Maybe(..), fromMaybe, isJust, maybe)
 import Data.String (Pattern(..), Replacement(..), indexOf, replaceAll, trim)
 import Data.String.CodePoints as CP
 import Data.String.CodeUnits as CU
@@ -176,11 +177,14 @@ segments text marks =
 -- | A hit whose words matched its own name (a to-do's number or title, a worker's label, an MR's title): the name with
 -- | those words marked (the snippet is the name, or part of it, so its marks move by where it sits). Else the plain name.
 titleSegments :: Hit -> Array Seg
-titleSegments h = case indexOf (Pattern h.text) h.title of
-  Just at | h.text /= "" && named -> segments h.title (map (\(Tuple s n) -> Tuple (s + at) n) h.marks)
+titleSegments h = case inTitle h of
+  Just at -> segments h.title (map (\(Tuple s n) -> Tuple (s + at) n) h.marks)
   _ -> [ { text: h.title, hit: false } ]
-  where
-  named = A.elem h.field [ "id", "title", "label" ]
+
+-- | Where a name-field snippet sits in the title, when it does (code review: a cut or reworded name does not, and then
+-- | the snippet line shows, so a hit never shows no matched words).
+inTitle :: Hit -> Maybe Int
+inTitle h = if h.text /= "" && A.elem h.field [ "id", "title", "label" ] then indexOf (Pattern h.text) h.title else Nothing
 
 -- | A refused or failed search, in the sheet's status line.
 searchError :: ApiError -> String
@@ -289,7 +293,7 @@ sheet p =
             , if h.sub == "" then HH.text "" else HH.span [ cls [ "dim", "search-hit-sub" ] ] [ HH.text h.sub ]
             , if h.t > 0.0 then HH.span [ cls [ "dim", "search-hit-when" ] ] [ HH.text (stamp p.tz p.now h.t) ] else HH.text ""
             ]
-        , if A.elem h.field [ "id", "title", "label" ] then HH.text ""
+        , if isJust (inTitle h) then HH.text ""
           else HH.span [ cls [ "search-hit-text" ] ] ((if fieldWord h.field == "" then [] else [ HH.span [ cls [ "dim", "search-hit-field" ] ] [ HH.text (fieldWord h.field <> ": ") ] ]) <> map seg (segments h.text h.marks))
         ]
   seg x = if x.hit then HH.mark_ [ HH.text x.text ] else HH.text x.text
@@ -305,4 +309,5 @@ fieldWord = case _ of
   "report" -> "Report"
   "branch" -> "Branch"
   "ref" -> "Number"
+  "changeId" -> "Change"
   _ -> ""

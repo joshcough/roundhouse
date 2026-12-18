@@ -1854,9 +1854,12 @@ handleAction = case _ of
     H.modify_ _ { starredOpen = on, reactOpen = Nothing }
     if on then loadStars else toBottom
   StarJump key -> starJump key
-  SearchOpen -> do -- story #326: the last search stays in the box (reopening finds it again)
+  SearchOpen -> do -- story #326: the last search stays in the box and is asked again
     H.modify_ \st -> st { search = st.search { open = true }, keysOpen = false, settingsOpen = false }
     liftEffect Search.selectBox -- UI review: the old words selected, so typing replaces them
+    -- code review: the kept words are asked again (the old answer would miss what came since); "Searching…" meanwhile
+    s <- H.modify \st -> st { search = st.search { seq = st.search.seq + 1, asked = "", sel = 0 } }
+    when (SCU.length (trim s.search.query) >= Search.minChars) (searchRun s.search.seq)
   SearchClose -> do
     H.modify_ \st -> st { search = st.search { open = false } }
     liftEffect (focusById "search-btn") -- UI review: the focus goes back to the button

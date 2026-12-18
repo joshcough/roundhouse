@@ -60,10 +60,11 @@ export function snippetOf(text, words, max = SNIPPET_MAX) {
 
 // The row matches when every word is somewhere in its fields (review 3: "relay parity" finds the worker labelled relay
 // whose brief says parity). [fieldName, text] of the field holding the most of the words (a tie: the earlier field), or null.
+// Code review: the match is on the raw text (plainWords drops "<...>" and "__", so "Map<String, Int>" must still find
+// "string"); plainWords only draws the snippet (snippetText).
 function firstMatch(fields, words) {
   const fs = [];
-  if (!hasAll(fields.map(f => f[1] == null ? "" : String(f[1])).join("\n").toLowerCase(), words)) return null; // the cheap test first: most rows end here
-  for (const [name, text] of fields) if (text != null && text !== "") { const s = plainWords(text); if (s) fs.push([name, s, s.toLowerCase()]); } // UI review: Markdown marks and tags off, as the chat draws them
+  for (const [name, text] of fields) if (text != null && text !== "") { const s = String(text); fs.push([name, s, s.toLowerCase()]); }
   if (!hasAll(fs.map(f => f[2]).join("\n"), words)) return null;
   let best = null, most = 0;
   for (const [name, s, lower] of fs) {
@@ -71,6 +72,12 @@ function firstMatch(fields, words) {
     if (n > most) { best = [name, s]; most = n; }
   }
   return best;
+}
+
+// What a snippet shows: the field as the chat draws it (no Markdown marks or tags), unless that lost a matched word.
+function snippetText(raw, words) {
+  const p = plainWords(raw), lower = p.toLowerCase(), rawLower = String(raw).toLowerCase();
+  return words.every(w => !rawLower.includes(w) || lower.includes(w)) ? p : flat(raw);
 }
 
 const appOf = v => currentApp(String(v == null || v === "" ? DEFAULT_APP : v).replace(/[^\w.-]/g, "_").slice(0, 40) || DEFAULT_APP);
@@ -107,7 +114,7 @@ const agentT = a => agentEnd(a) || +a.stateAt || +a.lastAt || +a.startedAt || 0;
 const stateWord = {running: "Running", queued: "Queued", done: "Done", failed: "Failed", stopped: "Stopped", paused: "Paused", waiting: "Waiting"};
 
 // One kind's hits, newest first: {kind, total, hits}.
-function group(kind, hits, limit) {
+function groupOf(kind, hits, limit) {
   hits.sort((a, b) => b.t - a.t || (a.key < b.key ? 1 : a.key > b.key ? -1 : 0));
   return {kind, total: hits.length, hits: hits.slice(0, limit)};
 }
@@ -115,39 +122,44 @@ function group(kind, hits, limit) {
 // The search: data = {chat: chatRows(...), todos: [row], agents: [row], changes: [row]}.
 export function searchAll(data, words, {limit = HITS_MAX} = {}) {
   const d = data || {}, out = [];
-  const hit = (key, t, title, sub, m) => ({key, t, title, sub, field: m[0], snippet: snippetOf(m[1], words)});
+  // The snippet is made only for the hits kept (code review: never for every match of a short word).
+  const hit = (key, t, title, sub, m) => ({key, t, title, sub, field: m[0], raw: m[1]});
+  const group = (kind, hits) => {
+    const g = groupOf(kind, hits, limit);
+    return {...g, hits: g.hits.map(({raw, ...x}) => ({...x, snippet: snippetOf(snippetText(raw, words), words)}))};
+  };
 
   const chat = [];
   for (const r of d.chat || []) {
     const m = firstMatch([["text", r.text]], words);
     if (m) chat.push(hit((r.kind === "msg" ? "msg:" : "note:") + r.id, r.t, r.who, "", m));
   }
-  out.push(group("chat", chat, limit));
+  out.push(group("chat", chat));
 
   const todos = [];
   for (const t of d.todos || []) {
     if (!t || t.id == null) continue;
     const m = firstMatch([["id", "#" + t.id], ["title", t.title], ["detail", t.detail], ["why", t.why], ["doneWhen", t.doneWhen], ["steps", Array.isArray(t.steps) ? t.steps.map(stepText).join("\n") : ""]], words);
-    if (m) todos.push(hit("todo:" + t.id, +t.doneAt || +t.created || 0, "#" + t.id + " " + flat(t.title), todoSub(t), m));
+    if (m) todos.push(hit("todo:" + t.id, +t.doneAt || +t.created || 0, "#" + t.id + " " + plainWords(t.title), todoSub(t), m));
   }
-  out.push(group("todos", todos, limit));
+  out.push(group("todos", todos));
 
   const workers = [], seen = new Set();
   for (const a of d.agents || []) {
     if (!a || !a.id || a.task || seen.has(a.id)) continue; // a job (a background command) is not a worker; a row in both lists: the first (live) one
     seen.add(a.id);
     const m = firstMatch([["label", a.label], ["brief", a.brief], ["report", a.report]], words);
-    if (m) workers.push(hit("agent:" + a.id, agentT(a), flat(a.label) || a.id, stateWord[a.state] || String(a.state || ""), m));
+    if (m) workers.push(hit("agent:" + a.id, agentT(a), plainWords(a.label || "") || a.id, stateWord[a.state] || String(a.state || ""), m));
   }
-  out.push(group("workers", workers, limit));
+  out.push(group("workers", workers));
 
   const changes = [];
   for (const c of d.changes || []) {
     if (!c || !c.id) continue;
-    const m = firstMatch([["title", c.title], ["ref", changeRef(c)], ["id", c.id], ["branch", c.source]], words);
-    if (m) changes.push(hit("change:" + c.id, +c.updated || +c.created || 0, flat(c.title), [c.repo, changeRef(c), c.state].filter(Boolean).join(" \u00b7 "), m));
+    const m = firstMatch([["title", c.title], ["ref", changeRef(c)], ["changeId", c.id], ["branch", c.source]], words);
+    if (m) changes.push(hit("change:" + c.id, +c.updated || +c.created || 0, plainWords(c.title || ""), [c.repo, changeRef(c), c.state].filter(Boolean).join(" \u00b7 "), m));
   }
-  out.push(group("changes", changes, limit));
+  out.push(group("changes", changes));
 
   return {words, groups: out.filter(g => g.total > 0)};
 }

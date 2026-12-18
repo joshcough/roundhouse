@@ -6,7 +6,7 @@ module Test.SearchSpec where
 
 import Prelude
 
-import Component.Search (Answer, Hit, ListRow(..), decodeSearch, groupTitle, hitKeys, listOf, moveSel, pathMax, queryPath, resultsLine, segments, titleSegments)
+import Component.Search (Answer, Hit, ListRow(..), decodeSearch, groupTitle, hitKeys, listOf, moveSel, pathMax, queryPath, inTitle, resultsLine, segments, titleSegments)
 import Data.Argonaut.Core (jsonNull)
 import Data.Array (head, length, mapMaybe, replicate)
 import Data.Maybe (Maybe(..))
@@ -73,6 +73,10 @@ spec = describe "search (story #326)" do
     s (titleSegments { key: "todo:8", t: 1.0, title: "#8 Fix it", sub: "", field: "id", text: "#8", marks: [ Tuple 0 2 ] }) `shouldEqual` "[#8] Fix it"
     s (titleSegments { key: "todo:8", t: 1.0, title: "#8 Fix it", sub: "", field: "title", text: "Fix it", marks: [ Tuple 0 3 ] }) `shouldEqual` "#8 [Fix] it"
     s (titleSegments { key: "agent:w1", t: 1.0, title: "Piano", sub: "", field: "brief", text: "piano build", marks: [ Tuple 0 5 ] }) `shouldEqual` "Piano"
+    -- code review 2: a name-field snippet that is not in the title (cut, or an MR's id) leaves the title plain and the snippet shows
+    s (titleSegments { key: "change:x", t: 1.0, title: "Fix relay", sub: "", field: "changeId", text: "github:o/r#1", marks: [ Tuple 7 8 ] }) `shouldEqual` "Fix relay"
+    inTitle { key: "todo:9", t: 1.0, title: "#9 Short", sub: "", field: "title", text: "\x2026a long cut name", marks: [] } `shouldEqual` Nothing
+    inTitle { key: "todo:8", t: 1.0, title: "#8 Fix it", sub: "", field: "title", text: "Fix it", marks: [] } `shouldEqual` Just 3
   it "the query as the app and the relay take it (review 1): ! ' ( ) * escaped, the path at most 1000 characters" do
     queryPath "!41 don't (x)* café" `shouldEqual` "../v1/board/search?q=%2141%20don%27t%20%28x%29%2A%20caf%C3%A9"
     let rule = unsafeRegex "^[A-Za-z0-9._~%&=+:,-]*$" noFlags

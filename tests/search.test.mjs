@@ -91,6 +91,20 @@ test("search: groups in the order chat, to-dos, workers, MRs, a kind with no hit
   assert.equal(g("changes").hits[0].sub, "org/piano \u00b7 !41 \u00b7 open", "its number too (UI review)");
   const md = searchAll({chat: [{kind: "note", id: 1, t: 1, who: "Claude", text: "**Build 41** is `signed`: [notes](https://x.org) <b>ok</b>"}]}, words("build signed"));
   assert.equal(md.groups[0].hits[0].snippet.text, "Build 41 is signed: notes ok", "Markdown marks and tags off (UI review)");
+  // code review 1: the match is on the raw text; plainWords would drop "<...>" and "__"
+  const raw = searchAll({chat: [
+    {kind: "note", id: 1, t: 4, who: "Claude", text: "if count < 3 then the relay is fine -> ok"},
+    {kind: "note", id: 2, t: 3, who: "Claude", text: "use Map<String, Int> ok"},
+    {kind: "note", id: 3, t: 2, who: "Claude", text: "see __init__ and board__key"},
+  ]}, words("relay"));
+  assert.deepEqual(raw.groups[0].hits.map(x => x.key), ["note:1"]);
+  const gen = searchAll({chat: [{kind: "note", id: 2, t: 3, who: "Claude", text: "use Map<String, Int> ok"}]}, words("string"));
+  assert.equal(gen.groups[0].hits[0].snippet.text, "use Map<String, Int> ok", "the raw text when plain words lost the match");
+  assert.equal(searchAll({chat: [{kind: "note", id: 3, t: 2, who: "Claude", text: "see __init__ and board__key"}]}, words("__init__")).groups[0].total, 1);
+  assert.equal(searchAll({chat: [{kind: "note", id: 3, t: 2, who: "Claude", text: "see __init__ and board__key"}]}, words("board__key")).groups[0].total, 1);
+  const mrId = searchAll({changes: [{id: "github:owner/repo#12", repo: "owner/repo", number: 12, title: "Fix `relay` parity", state: "open"}]}, words("owner"));
+  assert.equal(mrId.groups[0].hits[0].field, "changeId", "an MR's id is not its name");
+  assert.equal(mrId.groups[0].hits[0].title, "Fix relay parity", "names drop Markdown as the snippet does");
   for (const grp of r.groups) for (const h of grp.hits) {
     assert.ok(h.snippet.marks.length > 0, h.key);
     for (const [s, n] of h.snippet.marks) assert.equal(h.snippet.text.slice(s, s + n).toLowerCase(), "piano", h.key);

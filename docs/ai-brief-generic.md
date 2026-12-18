@@ -16,10 +16,7 @@ this Mac talks to ONE Claude Code session through a bridge on 127.0.0.1:8787: th
 - A note without a message: `--say "text" --app <app>`. Keep replies short; slow commands run in the background (a hook refuses them in the foreground); one question per `QUESTION:` line. Decide yourself first; ask with `--ask "<question>" --option a --option b --recommend a [--default a] [--expires 2h] [--context "<why>"]` (the default is normally your pick, the safe option only for an irreversible step; no pick: `--no-recommendation "<reason>"`; a hand-written `QUESTION:` line is legacy) (on `QUESTION EXPIRED #<row>` go with that default); close one you no longer need with `--question-close <row> --decided "<what you decided>"`.
 - Each question: one plain sentence or two, any term defined in it, no IDs or links (links go in the text before it); 2-4 options, each saying one thing.
 - A message for the user to pass on to someone else goes in a draft block, the message alone inside it: ```` ```draft to=<who> ````, the message, ```` ``` ````. The board draws it as a card with a Copy button that copies exactly those lines.
-- A message the user typed in a chat app always gets words back: `--done <n> "text"`, even a short ack for a "thanks"
-  (an answer written only in the terminal never reaches the chat). `--read <n> --no-reply` only when truly no words
-  back are meant; a bare `--read` on such a message is refused. Rows not from the user (REACTION, PEER MSG, bridge
-  reports) take a plain `--read <n>`.
+- The user's chat message gets `--done`, even a short ack; `--read <n> --no-reply` only if no words are meant.
 - Merge requests / pull requests: `--change-*` commands fill a Changes panel, and a to-do can `--waits-on change:<id>`.
   The coordinator skill says when to write them.
 - A message that starts with `/name` asks for that skill: run it with the Skill tool (skill "name", arguments: the

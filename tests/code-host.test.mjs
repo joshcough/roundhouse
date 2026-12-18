@@ -136,7 +136,10 @@ function fakes(t) {
   const ok = `console.log("WATCHER-RESULT " + JSON.stringify({rows: []}));\n`;
   for (const f of ["watch-disk.mjs", "watch-worktrees.mjs", "watch-relay.mjs", "watch-minutes.mjs", "ci-watch.mjs", "gitlab-ci-watch.mjs", "todo-sources-poll.mjs", "stories-poll.mjs"]) fs.writeFileSync(path.join(tools, f), ok);
   fs.writeFileSync(path.join(tools, "watch-changes.mjs"), `import fs from "node:fs";
-fs.writeFileSync(process.env.NR_HOOK_STATE + "/changes-pass.json", JSON.stringify({config: JSON.parse(process.env.WATCHER_CONFIG || "{}"), host: process.env.WATCHER_HOST || ""}));
+// The bridge spawns this detached, so killing the bridge at the end of a test does not kill a pass still starting up
+// (slow on a loaded Mac): it is then an orphan (parent 1) and must not write into a state folder that is being removed
+// (an ENOTEMPTY hook failure, to-do #1406).
+if (process.ppid !== 1) try { fs.writeFileSync(process.env.NR_HOOK_STATE + "/changes-pass.json", JSON.stringify({config: JSON.parse(process.env.WATCHER_CONFIG || "{}"), host: process.env.WATCHER_HOST || ""})); } catch { /* the folder is gone */ }
 `);
   const gh = path.join(tools, "fake-gh"), glab = path.join(tools, "fake-glab");
   fs.writeFileSync(gh, "#!/bin/sh\ncase \"$*\" in *orgs*) echo acme;; *) echo hubber;; esac\n", {mode: 0o755});

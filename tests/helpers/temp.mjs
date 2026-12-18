@@ -9,7 +9,8 @@
 //   stopFirst(t, what)    a ChildProcess (SIGKILL to it and its group, then wait for its exit) or a function (awaited)
 //   stopProc(child)       SIGKILL a child (and its group) and resolve once it has exited
 // t is a test context, or the test function itself (test.after) for a folder that lives as long as the file.
-import {mkdtempSync, rmSync} from "node:fs";
+import {mkdtempSync} from "node:fs";
+import {rm} from "node:fs/promises";
 import {tmpdir} from "node:os";
 import path from "node:path";
 
@@ -36,7 +37,7 @@ function cleanupOf(t) {
     owned.delete(t);
     let first = null;
     for (const stop of c.stops.splice(0).reverse()) { try { await stop(); } catch (err) { first ??= err; } }
-    for (const p of c.paths.splice(0)) { try { rmSync(p, {recursive: true, force: true, maxRetries: 10}); } catch (err) { first ??= err; } }
+    for (const p of c.paths.splice(0)) { try { await rm(p, {recursive: true, force: true, maxRetries: 5, retryDelay: 50}); } catch (err) { first ??= err; } }
     if (first) throw first;
   });
   return c;

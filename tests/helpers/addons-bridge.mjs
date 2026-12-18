@@ -24,7 +24,7 @@ export async function addonsBridge(t, {env = {}, args = [], dirs = [FIXTURES], b
   const port = testPort();
   const child = spawn(process.execPath, [RUN, "--port", String(port), "--jobs-dir", path.join(dir, "jobs"), "--no-claude", "--web", web, ...args],
     {env: {...process.env, BRIDGE_UPSTREAMS: "none=http://127.0.0.1:9", BRIDGE_DECIDE_ADDR: "", BRIDGE_MAC_CONFIRM: "", BRIDGE_PHONE_RELAY: "", BRIDGE_PHONE_RELAY_BOARD: "", BRIDGE_SUPERVISED: "0",
-      BRIDGE_ADDONS_DIRS: dirs.join(":"), BRIDGE_ADDONS_NO_TASKPOLICY: "1", NR_TEST_PROFILE: JSON.stringify(profile), ...env}, stdio: ["ignore", "pipe", "pipe"]});
+      BRIDGE_ADDONS_DIRS: dirs.join(":"), BRIDGE_ADDONS_NO_TASKPOLICY: "1", NR_TEST_PROFILE: JSON.stringify(profile), ...env}, stdio: ["ignore", "pipe", "pipe"], detached: true}); // own group: stopProc kills the watcher scripts the bridge spawned too
   stopFirst(t, child);
   let out = ""; child.stdout.on("data", d => { out += d; }); child.stderr.on("data", d => { out += d; });
   await bridgeUp(child, () => out);

@@ -48,6 +48,20 @@ export function shape(v) {
   if (v && typeof v === "object") { const o = {}; for (const k of Object.keys(v).sort()) o[k] = shape(v[k]); return o; }
   return v === null ? "null" : typeof v;
 }
+// a fixture with what changes on every run masked: times (ms since 1970), ports, the temp dir, image ids, thread revs, the
+// story feed's cursor, the bridge's start time and the checkout it runs from. tests/board-build.test.mjs compares a fresh
+// capture with the committed files through this, so any other difference (a change, an agent, a count) is drift.
+export function stable(v, key = "") {
+  if (Array.isArray(v)) return v.map(x => stable(x, key));
+  if (v && typeof v === "object") return Object.fromEntries(Object.keys(v).map(k => [k, stable(v[k], k)]));
+  if (typeof v === "number" && v >= 1e11) return "<time>";
+  if (typeof v !== "string") return v;
+  if (key === "rev") return "<rev>";
+  if (v.startsWith("/") && v.includes("nr-board-fixtures-")) return "<tmp>";
+  if (/^\d{9,}\.\w+$/.test(v)) return "<cursor>";
+  return v.replace(/127\.0\.0\.1:\d+/g, "127.0.0.1:<port>").replace(/img_[0-9a-z]+/g, "img_<id>")
+    .replace(/^\d{4}-\d\d-\d\dT\d\d:\d\d:\d\d\.\d+Z$/, "<time>").replace(/^[\w./-]+ [0-9a-f]{12}$/, "<code>");
+}
 if (process.argv[1] === fileURLToPath(import.meta.url)) {
   const outDir = process.argv[2] || fileURLToPath(new URL("../test/fixtures/", import.meta.url));
   mkdirSync(outDir, {recursive: true});

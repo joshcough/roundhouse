@@ -9,7 +9,7 @@ import {spawn, spawnSync} from "node:child_process";
 import path from "node:path";
 import {fileURLToPath} from "node:url";
 import {sourceHash, embedBuild, embeddedBuild, STATIC} from "../board/tools/stamp.mjs";
-import {capture} from "../board/tools/fixtures.mjs";
+import {capture, stable} from "../board/tools/fixtures.mjs";
 import {launch} from "../board/tools/shots.mjs";
 import {testPort} from "./helpers/port.mjs";
 import {scaleText} from "../board/tools/text-scale.mjs";
@@ -57,6 +57,12 @@ test("the board's fixtures still have the shape a real bridge serves (node board
     const had = JSON.parse(read("board/test/fixtures/" + name + ".json"));
     assert.deepEqual([...paths(v)].sort(), [...paths(had)].sort(), name + ".json");
   }
+});
+
+test("the committed board fixtures equal a fresh regeneration from the seed, times and ports aside (drift: run node board/tools/fixtures.mjs and commit)", async () => {
+  const fresh = await capture({port: testPort()});
+  const drifted = Object.entries(fresh).filter(([name, v]) => JSON.stringify(stable(v)) !== JSON.stringify(stable(JSON.parse(read("board/test/fixtures/" + name + ".json"))))).map(([name]) => name + ".json");
+  assert.deepEqual(drifted, [], "committed fixtures differ from the seed: node board/tools/fixtures.mjs");
 });
 
 test("Utils/Meta.js reads the key once and removes its meta element (code review S2): a second read finds nothing", async () => {

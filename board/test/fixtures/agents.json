@@ -1,12 +1,37 @@
 {
- "last": 13,
+ "last": 15,
  "agents": [
+  {
+   "id": "w5",
+   "label": "Metronome sound pass",
+   "model": "sonnet",
+   "state": "paused",
+   "startedAt": 1797614448443,
+   "brief": "Swap the metronome clicks for the new samples.",
+   "messages": [],
+   "touched": true,
+   "handLabel": true,
+   "rev": 13,
+   "endedAt": 1797614448518,
+   "worker": "agent",
+   "show": {
+    "group": "idle",
+    "kind": "paused",
+    "tone": "grey",
+    "line": "Paused until you resume it.",
+    "step": true
+   },
+   "actions": [
+    "resume",
+    "stop"
+   ]
+  },
   {
    "id": "w4",
    "label": "Tuner icons",
    "model": "sonnet",
    "state": "queued",
-   "startedAt": 1797378553751,
+   "startedAt": 1797614448370,
    "brief": "",
    "messages": [],
    "touched": true,
@@ -27,16 +52,16 @@
    "label": "Piano store build",
    "model": "opus",
    "state": "running",
-   "startedAt": 1797378552976,
+   "startedAt": 1797614439698,
    "brief": "Build and sign the Piano app for the store.",
    "messages": [
     {
-     "at": 1797378553108,
+     "at": 1797614441774,
      "from": "main",
      "text": "Sign with the store profile, then upload."
     },
     {
-     "at": 1797378553172,
+     "at": 1797614442857,
      "from": "agent",
      "text": "Signed. Uploading build 41 now."
     }
@@ -47,12 +72,12 @@
    "worktree": "/Users/me/work/wt/shop-api-rate-limit",
    "fromMsg": 2001,
    "handLabel": true,
-   "rev": 13,
+   "rev": 15,
    "status": "signing the build",
    "change": "shop-api!41",
    "story": "acme/app#14",
    "worker": "agent",
-   "stepAt": 1797378553040,
+   "stepAt": 1797614440732,
    "show": {
     "group": "working",
     "kind": "working",
@@ -62,7 +87,8 @@
     "rank": 0
    },
    "actions": [
-    "pause"
+    "pause",
+    "stop"
    ]
   },
   {
@@ -70,21 +96,21 @@
    "label": "Docs sweep",
    "model": "sonnet",
    "state": "done",
-   "startedAt": 1797378553391,
+   "startedAt": 1797614446014,
    "brief": "Sweep the docs.",
    "messages": [],
    "touched": true,
    "handLabel": true,
    "rev": 10,
    "report": "Swept **README** and the architecture page:\n- fixed 3 dead links\n- `docs/HELP.md` rebuilt\n\nSee [the diff](https://example.org/diff).",
-   "endedAt": 1797378553460,
-   "finishedAt": 1797378553460,
+   "endedAt": 1797614447064,
+   "finishedAt": 1797614447064,
    "images": [
     {
-     "id": "img_mxpcs7uf4634381191",
+     "id": "img_mxt9899v472d0570e8",
      "w": 160,
      "h": 96,
-     "at": 1797378553533
+     "at": 1797614448120
     }
    ],
    "repo": "docs",
@@ -108,15 +134,15 @@
    "label": "Retro sync build",
    "model": "sonnet",
    "state": "stopped",
-   "startedAt": 1797378553237,
+   "startedAt": 1797614443893,
    "brief": "Sync Retro saves through iCloud.",
    "messages": [],
    "touched": true,
    "handLabel": true,
    "rev": 6,
    "report": "Stopped: the iCloud container is missing.",
-   "endedAt": 1797378553317,
-   "finishedAt": 1797378553317,
+   "endedAt": 1797614444995,
+   "finishedAt": 1797614444995,
    "worker": "agent",
    "show": {
     "group": "finished",
@@ -134,7 +160,7 @@
   "finishedAll": 2,
   "finishedToday": 2,
   "now": {
-   "agents": 1,
+   "agents": 2,
    "queued": 1,
    "needsYou": 0,
    "jobsOwn": 0,

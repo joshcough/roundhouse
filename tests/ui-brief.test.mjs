@@ -18,9 +18,18 @@ const REVIEW_LINE = "UI review: before you report, spawn a separate reviewer; 2 
 test("uiBriefRule: off without a styleGuide; defaults for the rest", () => {
   for (const off of [undefined, null, {}, [], "x", {styleGuide: ""}, {styleGuide: 3}, {reviewer: "UI review:"}]) assert.equal(uiBriefRule(off), null, JSON.stringify(off));
   const r = uiBriefRule({styleGuide: GUIDE});
-  assert.deepEqual(r, {styleGuide: GUIDE, reviewer: "UI review:", rewalk: "confirmation pass", headless: HEADLESS, skip: "No UI change:", match: DEFAULT_MATCH, exemptTypes: ["Explore", "Plan"]});
+  assert.deepEqual(r, {styleGuide: GUIDE, reviewer: "UI review:", rewalk: "confirmation pass", headless: HEADLESS, skip: "No UI change:", tiny: "Tiny UI:", match: DEFAULT_MATCH, exemptTypes: ["Explore", "Plan"]});
   assert.deepEqual(uiBriefRule({styleGuide: GUIDE, match: ["x", 3]}).match, DEFAULT_MATCH, "a bad list falls back, it does not switch the rule off");
   assert.equal(uiBriefRule({styleGuide: GUIDE, reviewer: "Reviewer:"}).reviewer, "Reviewer:");
+});
+
+test("uiBriefMissing: a Tiny UI line needs only the style guide", () => {
+  const rule = uiBriefRule({styleGuide: GUIDE, match: ["board/"]});
+  const TINY = "Tiny UI: one CSS rule; Josh reviews on his screen\n";
+  assert.equal(uiBriefMissing(rule, UI + GUIDE_LINE + TINY), null, "style guide + Tiny UI line: through");
+  assert.deepEqual(uiBriefMissing(rule, UI + TINY), {hit: "board/", styleGuide: true, reviewer: false, rewalk: false, headless: false}, "the style guide stays required");
+  assert.ok(uiBriefMissing(rule, UI + GUIDE_LINE + "This is not a Tiny UI: really.\n"), "the line must START with it");
+  assert.match(uiBriefRefusal(rule, uiBriefMissing(rule, UI)), /Tiny UI:/, "the refusal names the option");
 });
 
 test("uiBriefMissing: only UI work is checked; both lines, the skip line or an exempt type let it through", () => {

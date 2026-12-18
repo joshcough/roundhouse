@@ -137,7 +137,7 @@ render p =
             Just a -> HH.div [ cls [ "about" ], testId "ai.chat.about" ] [ HH.span [ cls [ "about-text" ] ] [ HH.text a ], HH.text " ", HH.button [ cls [ "about-clear" ], HP.type_ HP.ButtonButton, HE.onClick \_ -> ClearAsk, HP.title "Cancel the reply", HP.attr (HH.AttrName "aria-label") "Cancel the reply", testId "ai.chat.about.clear" ] [ HH.text "✕" ] ]
             Nothing -> HH.text ""
         , case p.shotNote of
-            Just t -> HH.div [ cls [ "shot-note" ], testId "ai.chat.shots.note" ] [ HH.text t ]
+            Just t -> HH.div [ cls [ "shot-note" ], testId "ai.chat.shots.note" ] (map noteLine (Str.split (Str.Pattern "\n") t)) -- story #277 UI review: one line per outcome
             Nothing -> HH.text ""
         , if null p.shots then HH.text "" else HH.div [ cls [ "shot-tray" ], testId "ai.chat.shots" ] (map shot p.shots)
         , HH.div [ cls [ "compose-row" ] ]
@@ -604,3 +604,10 @@ clipIcon :: forall w i. HH.HTML w i
 clipIcon =
   SE.svg [ SA.viewBox 0.0 0.0 16.0 16.0, SA.width 18.0, SA.height 18.0, SA.classes [ HH.ClassName "clip-icon" ], HP.attr (HH.AttrName "aria-hidden") "true", HP.attr (HH.AttrName "focusable") "false" ]
     [ SE.path [ HP.attr (HH.AttrName "d") "M13.2 7.6l-5 5a3.2 3.2 0 0 1-4.5-4.5l5.2-5.2a2.1 2.1 0 0 1 3 3L6.6 11a1.1 1.1 0 0 1-1.5-1.5l4.6-4.6", SA.fill (SA.Named "none"), SA.stroke (SA.Named "currentColor"), SA.strokeWidth 1.4, HP.attr (HH.AttrName "stroke-linecap") "round", HP.attr (HH.AttrName "stroke-linejoin") "round" ] ]
+
+-- | One line of the note over the box (story #277 UI review): one that says something was left out or not found is in
+-- | the warn colour with its sign, never colour alone.
+noteLine :: forall w i. String -> HH.HTML w i
+noteLine l
+  | isJust (Str.stripPrefix (Str.Pattern "Couldn't") l) || isJust (Str.stripPrefix (Str.Pattern "Can't") l) = HH.div [ cls [ "note-line", "warn" ] ] [ HH.span [ cls [ "note-sign" ], HP.attr (HH.AttrName "aria-hidden") "true" ] [ HH.text "⚠ " ], HH.text l ]
+  | otherwise = HH.div [ cls [ "note-line" ] ] [ HH.text l ]

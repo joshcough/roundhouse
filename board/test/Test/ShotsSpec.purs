@@ -132,16 +132,20 @@ spec = describe "board pictures" do
       plans = { path: "/Users/j/Plans", folder: true }
       hint = "To let it look, allow Finder for the bridge in System Settings › Privacy & Security › Automation."
     dropNote none `shouldEqual` ""
-    dropNote none { found = [ pdf ] } `shouldEqual` "Added the path of Q3 report.pdf: Claude reads it on this Mac."
-    dropNote none { found = [ plans ] } `shouldEqual` "Added the path of the folder Plans: Claude reads it on this Mac."
-    dropNote none { found = [ pdf, plans ] } `shouldEqual` "Added 2 paths: Claude reads them on this Mac."
-    dropNote none { folders = [ "Plans" ] } `shouldEqual` "Couldn't find the folder Plans on this Mac."
-    dropNote none { folders = [ "Plans", "src" ] } `shouldEqual` "Couldn't find 2 folders on this Mac."
-    dropNote none { missed = [ { name: "a.zip", fits: true } ], folders = [ "Plans" ] } `shouldEqual` "Couldn't find a.zip on this Mac, so it is uploaded instead. Couldn't find the folder Plans on this Mac."
-    dropNote none { missed = [ { name: "a.zip", fits: true }, { name: "big.mov", fits: false } ] } `shouldEqual` "Couldn't find 2 files on this Mac, so a.zip is uploaded instead."
-    dropNote none { missed = [ { name: "big.mov", fits: false } ] } `shouldEqual` "Couldn't find big.mov on this Mac."
-    dropNote none { folders = [ "Plans" ], finderRefused = true } `shouldEqual` ("Couldn't find the folder Plans on this Mac. " <> hint)
-    dropNote none { found = [ pdf ], finderRefused = true } `shouldEqual` "Added the path of Q3 report.pdf: Claude reads it on this Mac."
+    dropNote none { found = [ pdf ] } `shouldEqual` "Added the path of Q3 report.pdf. Not uploaded: Claude will read it on this Mac."
+    dropNote none { found = [ plans ] } `shouldEqual` "Added the path of the folder Plans. Not uploaded: Claude will read it on this Mac."
+    dropNote none { found = [ pdf, plans ] } `shouldEqual` "Added 2 paths: Q3 report.pdf, Plans. Not uploaded: Claude will read them on this Mac."
+    dropNote none { found = [ pdf, plans, pdf, plans, pdf ] } `shouldEqual` "Added 5 paths: Q3 report.pdf, Plans, Q3 report.pdf and 2 more. Not uploaded: Claude will read them on this Mac."
+    dropNote none { folders = [ "Plans" ] } `shouldEqual` "Couldn't get the path of the folder Plans. A folder can't be uploaded, so nothing was added for it."
+    dropNote none { folders = [ "Plans", "src" ] } `shouldEqual` "Couldn't get the paths of 2 folders (Plans, src). A folder can't be uploaded, so nothing was added for them."
+    -- one line per outcome (the panel draws each on its own line)
+    dropNote none { found = [ pdf ], missed = [ { name: "a.zip", fits: true } ], folders = [ "Plans" ] }
+      `shouldEqual` "Added the path of Q3 report.pdf. Not uploaded: Claude will read it on this Mac.\nCouldn't get the path of a.zip, so it is attached as an upload.\nCouldn't get the path of the folder Plans. A folder can't be uploaded, so nothing was added for it."
+    dropNote none { missed = [ { name: "a.zip", fits: true }, { name: "b.txt", fits: true } ] } `shouldEqual` "Couldn't get the paths of 2 files (a.zip, b.txt), so they are attached as uploads."
+    dropNote none { missed = [ { name: "a.zip", fits: true }, { name: "big.mov", fits: false } ] } `shouldEqual` "Couldn't get the paths of 2 files (a.zip, big.mov): a.zip is attached as an upload."
+    dropNote none { missed = [ { name: "big.mov", fits: false } ] } `shouldEqual` "Couldn't get the path of big.mov."
+    dropNote none { folders = [ "Plans" ], finderRefused = true } `shouldEqual` ("Couldn't get the path of the folder Plans. A folder can't be uploaded, so nothing was added for it.\n" <> hint)
+    dropNote none { found = [ pdf ], finderRefused = true } `shouldEqual` "Added the path of Q3 report.pdf. Not uploaded: Claude will read it on this Mac."
     -- the app (or the lookup refused): files go up without a word; a folder cannot be sent
     dropNote none { looked = false, missed = [ { name: "a.zip", fits: true } ] } `shouldEqual` ""
     dropNote none { looked = false, folders = [ "Plans" ] } `shouldEqual` "Can't send the folder Plans: pick the files in it."

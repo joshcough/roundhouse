@@ -129,7 +129,7 @@ import Halogen.Query.Event as HQE
 import Halogen.Subscription as HS
 import Routing.Hash (getHash, setHash)
 import Utils.Build (buildStamp)
-import Utils.Dom (Box, chatAtEnd, chatMovedUp, watchChatEnd, revealOther, keepAtEnd, watchLongPress, boundingRect, touchKeyboard, userScrolling, watchUserScroll, capturePointer, copyText, focusById, scrollTopOf, inLaneMenu, onControl, pointerButton, pointerButtons, pointerX, pointerY, flashById, revealTab, scrollIntoViewById, setVar)
+import Utils.Dom (Box, boxToEnd, chatAtEnd, chatMovedUp, watchChatEnd, revealOther, keepAtEnd, watchLongPress, boundingRect, touchKeyboard, userScrolling, watchUserScroll, capturePointer, copyText, focusById, scrollTopOf, inLaneMenu, onControl, pointerButton, pointerButtons, pointerX, pointerY, flashById, revealTab, scrollIntoViewById, setVar)
 import Utils.Keys (KeyAction(..), keyList, keyToAction)
 import Utils.Kept as Kept
 import Utils.History as History
@@ -2629,6 +2629,7 @@ addShots files = do
       unless (null found) do
         st <- H.modify \x -> x { draft = withPaths x.draft (map (Pictures.terminalPath <<< _.path) found) }
         liftEffect (Prefs.set "draft" st.draft)
+        liftEffect (boxToEnd "composer")
       let
         note = dropNote
           { found

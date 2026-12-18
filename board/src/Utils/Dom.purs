@@ -5,6 +5,7 @@ module Utils.Dom
   , touchKeyboard
   , flashById
   , focusById
+  , boxToEnd
   , setVar
   , pointerX
   , capturePointer
@@ -46,6 +47,7 @@ foreign import scrollTopOf :: String -> Effect Unit
 -- | #159: the element's .flash class for 1.8 s (the highlight of a linked card; rows flash through the board's state).
 foreign import flashById :: String -> Effect Unit
 foreign import focusById :: String -> Effect Unit
+foreign import boxToEnd :: String -> Effect Unit
 foreign import setVar :: Element -> String -> String -> Effect Unit
 foreign import pointerX :: Event -> Number
 foreign import capturePointer :: Event -> Effect Unit

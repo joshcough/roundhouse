@@ -3,7 +3,7 @@
 PR #279 shipped most of story #277: on the Mac a dropped file becomes its absolute path in the box (POST
 /v1/board/paths, Finder's selection then Spotlight, keyed board only, never on the relay); on iPhone and iPad any file
 is uploaded to `<state>/files`. Open: AC5 (files **or folders**, in a browser **and in the Mac app**) and AC8 (UI
-review incl. the Mac app; Josh's one try).
+review incl. the Mac app; the owner's one try).
 
 ## What is wrong today
 
@@ -67,7 +67,7 @@ review incl. the Mac app; Josh's one try).
   headless allows it, else listed in not_done).
 - Widths 412 and 1280, Default and Huge text. Two rounds, then a confirmation pass, then `--merge-signoff`.
 
-## Not done here (needs Josh's Mac or device)
+## Not done here (needs the owner's Mac or device)
 - Dragging a real file and a folder from Finder into the Mac app and into Safari/Chrome (headless cannot drag from
   Finder); the first Finder Automation prompt is his click.
 - AC8's one try with a PDF on iPhone/iPad.
@@ -87,6 +87,6 @@ review incl. the Mac app; Josh's one try).
 - Not taken, the Mac app's native drop (`UIDropInteraction`): WKWebView's own content view takes a drop before any
   interaction on the web view, so taking it first means covering the page; that cannot be tried here (no drag from
   Finder headless, no running Mac app walk). The board path already works there if the page gets the drop: Finder's
-  selection matches by name and size, not by the copy's time. AC5 stays open until Josh drags a file and a folder
+  selection matches by name and size, not by the copy's time. AC5 stays open until the owner drags a file and a folder
   into the Mac app; the PR says "Part of #277".
 - Not taken: `text/uri-list` (Chrome and Safari do not give file URLs); iPhone/iPad folder code beyond the wording.

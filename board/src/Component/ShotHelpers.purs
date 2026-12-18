@@ -44,7 +44,7 @@ import Data.Foldable (foldMap)
 import Data.Array.NonEmpty as NEA
 import Data.Either (hush)
 import Data.Maybe (Maybe(..), fromMaybe, isJust, isNothing, maybe)
-import Data.String (Pattern(..), drop, lastIndexOf, length, take, toUpper, trim) as S
+import Data.String (Pattern(..), drop, joinWith, lastIndexOf, length, take, toUpper, trim) as S
 import Data.String.CodeUnits as CU
 import Data.String.Regex (Regex, match, regex, replace, test)
 import Data.String.Regex.Flags (global)
@@ -225,26 +225,28 @@ dropSplit loc xs =
     }
 
 dropNote :: DropLook -> String
-dropNote d = S.trim (named <> missing <> folderLine <> hint)
+dropNote d = S.joinWith "\n" (filter (_ /= "") [ named, missing, folderLine, hint ])
   where
   named = case d.found of
     [] -> ""
-    [ one ] -> "Added the path of " <> (if one.folder then "the folder " else "") <> lastSegment one.path <> ": Claude reads it on this Mac. "
-    _ -> "Added " <> show (length d.found) <> " paths: Claude reads them on this Mac. "
+    [ one ] -> "Added the path of " <> (if one.folder then "the folder " else "") <> lastSegment one.path <> ". Not uploaded: Claude will read it on this Mac."
+    many -> "Added " <> show (length many) <> " paths: " <> names (map (lastSegment <<< _.path) many) <> ". Not uploaded: Claude will read them on this Mac."
   fits = filter _.fits d.missed
   missing
     | not d.looked || null d.missed = ""
-    | null fits = "Couldn't find " <> countFiles d.missed <> " on this Mac. "
-    | otherwise = "Couldn't find " <> countFiles d.missed <> " on this Mac, so " <> (if length fits == length d.missed then itThem d.missed else countFiles fits <> (if length fits == 1 then " is" else " are")) <> " uploaded instead. "
+    | null fits = "Couldn't get the " <> pathOf d.missed <> "."
+    | length fits == length d.missed = "Couldn't get the " <> pathOf d.missed <> ", so " <> (if length fits == 1 then "it is attached as an upload." else "they are attached as uploads.")
+    | otherwise = "Couldn't get the " <> pathOf d.missed <> ": " <> names (map _.name fits) <> (if length fits == 1 then " is attached as an upload." else " are attached as uploads.")
   folderLine = case d.folders of
     [] -> ""
-    [ one ] -> if d.looked then "Couldn't find the folder " <> one <> " on this Mac. " else "Can't send the folder " <> one <> ": pick the files in it. "
-    fs -> if d.looked then "Couldn't find " <> show (length fs) <> " folders on this Mac. " else "Can't send " <> show (length fs) <> " folders: pick the files in them. "
+    [ one ] -> if d.looked then "Couldn't get the path of the folder " <> one <> ". A folder can't be uploaded, so nothing was added for it." else "Can't send the folder " <> one <> ": pick the files in it."
+    fs -> if d.looked then "Couldn't get the paths of " <> show (length fs) <> " folders (" <> names fs <> "). A folder can't be uploaded, so nothing was added for them." else "Can't send " <> show (length fs) <> " folders: pick the files in them."
   hint = if d.finderRefused && d.looked && not (null d.missed && null d.folders) then "To let it look, allow Finder for the bridge in System Settings › Privacy & Security › Automation." else ""
-  countFiles ms = case ms of
-    [ m ] -> m.name
-    _ -> show (length ms) <> " files"
-  itThem ms = if length ms == 1 then "it is" else "they are"
+  pathOf ms = case ms of
+    [ m ] -> "path of " <> m.name
+    _ -> "paths of " <> show (length ms) <> " files (" <> names (map _.name ms) <> ")"
+  -- at most 3 names, then how many more
+  names ns = S.joinWith ", " (A.take 3 ns) <> (if length ns > 3 then " and " <> show (length ns - 3) <> " more" else "")
   lastSegment p = case S.lastIndexOf (S.Pattern "/") p of
     Just i -> S.drop (i + 1) p
     Nothing -> p

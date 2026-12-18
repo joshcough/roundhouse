@@ -38,7 +38,7 @@ import Bridge.Types.Watcher (BridgeHost, Watcher, WatcherCard, WatchersPage, dec
 import Bridge.Types.CodeHost (decodeCodeHost, restoredOf, turnedOnOf)
 import Component.WatchersSettings (GitlabHostField, codeHostNoteText, gitlabCheckResult, gitlabHostIdle)
 import Component.WatcherCard as WatcherCard
-import Component.WatchersHelpers (watchersDue)
+import Component.WatchersHelpers (parseGroupFolds, showGroupFolds, toggleGroupFold, watchersDue)
 import Component.WatchersHelpers (pageBehind, passRunning) -- to-do #1011
 import Bridge.Types.Addon (AddonsPage, decodeAddonsPage)
 import Bridge.Types.Tokens (TokensPage, decodeTokensPage)
@@ -185,6 +185,7 @@ type State =
   , todoCounts :: Maybe TodoCounts
   , agentsTab :: String
   , showSystem :: Boolean -- the Work lane's ⋯ "Show system jobs" (board.systemJobs, per device); off: hidden
+  , watcherGroupFolds :: Array String -- story #298: the Work tab's folded watcher groups (board.watcherGroupFolds, per device)
   , work :: WorkView -- the Work lane's kind chips and hide rules (board.workKindsOff, board.workHidden, per device)
   , olderMore :: Boolean
   , todos :: Array Todo
@@ -397,6 +398,7 @@ initialState i =
   , agentsTab: "now"
   , showSystem: false
   , work: { kindsOff: [], hidden: [], reveal: false, jobFolds: [], ticketFolds: [] }
+  , watcherGroupFolds: []
   , olderMore: true
   , todos: []
   , todosLast: 0
@@ -885,7 +887,7 @@ panesView s =
         )
         []
   body = case _ of
-    Agents -> AgentsPanel.render s.watchers (agentsProps s)
+    Agents -> AgentsPanel.renderWith s.watcherGroupFolds s.watchers (agentsProps s)
     Todos | graphOn LTodos s.layout -> HH.div [ cls [ "panel-body" ] ] [ TodosPanel.strip (todosProps s), GraphPanel.render (graphProps s LTodos (laneRoom s LTodos)) ]
     Todos -> TodosPanel.render (todosProps s)
     Changes | graphOn LMrs s.layout -> HH.div [ cls [ "panel-body" ] ] [ ChangesPanel.endedLine (changesProps s), GraphPanel.render (graphProps s LMrs (laneRoom s LMrs)) ]
@@ -1184,6 +1186,7 @@ handleAction = case _ of
     hiddenLabels <- liftEffect (Prefs.get "workHidden")
     jobFolds <- liftEffect (Prefs.get "workJobFolds")
     ticketFolds <- liftEffect (Prefs.get "workTicketFolds") -- story #282: the ticket cards he folded ("-key") or opened ("+key")
+    groupFolds <- liftEffect (Prefs.get "watcherGroupFolds") -- story #298: the watcher groups folded on this device
     -- msg #681: the old Watchers fold is the Watchers pill now; read once, then gone
     let kindsOff0 = migrateWatchersFold wFolded (parseKinds (fromMaybe "" kindsOff))
     when (isJust wFolded) do
@@ -1215,6 +1218,7 @@ handleAction = case _ of
       , blockedFolded = bf == Just "1"
       , showEnded = se == Just "1"
       , showSystem = sysJobs == Just "1"
+      , watcherGroupFolds = parseGroupFolds (fromMaybe "" groupFolds)
       , work = { kindsOff: kindsOff0, hidden: parseHidden (fromMaybe "" hiddenLabels), reveal: false, jobFolds: parseJobFolds (fromMaybe "" jobFolds), ticketFolds: parseJobFolds (fromMaybe "" ticketFolds) }
       , openTodos = catMaybes (map Int.fromString (split (Pattern ",") (fromMaybe "" ot)))
       , draft = fromMaybe "" draft
@@ -1363,6 +1367,9 @@ handleAction = case _ of
   FoldTicket k -> do
     s <- H.modify \st -> st { work = st.work { ticketFolds = toggleTicketFold k st.work } }
     liftEffect (Prefs.set "workTicketFolds" (showJobFolds s.work.ticketFolds))
+  FoldWatcherGroup g -> do
+    s <- H.modify \st -> st { watcherGroupFolds = toggleGroupFold g st.watcherGroupFolds }
+    liftEffect (Prefs.set "watcherGroupFolds" (showGroupFolds s.watcherGroupFolds))
   FoldJobs id n -> do
     s <- H.modify \st -> st { work = st.work { jobFolds = toggleJobsFold id n st.work } }
     liftEffect (Prefs.set "workJobFolds" (showJobFolds s.work.jobFolds))

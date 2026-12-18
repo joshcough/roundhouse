@@ -226,6 +226,8 @@ data Action
   | FoldJobs String Int
   -- | Story #282: a ticket card on Work folded or opened (its key, "todo:41" / "story:o/r#282"; board.workTicketFolds)
   | FoldTicket String
+  -- | Story #298: a watcher group on Work folded or opened (its id; board.watcherGroupFolds, the device's)
+  | FoldWatcherGroup String
   -- | #2026: a lane's List | Graph switch, and a graph opened over the board (Nothing: closed)
   | LaneGraph Lane Boolean
   | GraphWide (Maybe Lane)

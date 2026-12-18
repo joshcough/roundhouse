@@ -8,9 +8,9 @@ import Prelude
 import Bridge.Types.Watcher (Watcher, WatchersPage, decodeWatchers, decodeWatchersPage)
 import Component.AgentsHelpers (WorkView, pillKinds)
 import Component.AgentsPanel (kindChip, nowWatchers, watcherRows)
-import Component.WatchersHelpers (everyText, watcherBit, watcherStatus, watchersDue, watchersFoldTone)
+import Component.WatchersHelpers (everyText, groupAlert, groupFolded, groupLine, parseGroupFolds, showGroupFolds, toggleGroupFold, watcherBit, watcherGroups, watcherStatus, watchersDue, watchersFoldTone)
 import Component.WatchersSettings (countLine, entries, ownerChoices, rowLine, rowState, watcherName, watchersBody)
-import Data.Array (elem, find, length)
+import Data.Array (any, elem, filter, find, length)
 import Data.Maybe (Maybe(..), fromMaybe, maybe)
 import Halogen.HTML as HH
 import Test.Spec (Spec, describe, it)
@@ -50,7 +50,7 @@ spec = describe "the Watchers line (to-do #480)" do
   it "a state this board does not know is unknown, never ok" do
     map (\w -> (watcherBit now w).tone) (find' "next") `shouldEqual` Just "unknown"
   it "the Watchers group: one row each, in the Work rows' style, label as title, its status beside; none: no group" do
-    let f = htmlFacts (HH.div_ (watcherRows now page))
+    let f = htmlFacts (HH.div_ (watcherRows now [] false page))
     elem "testid=ai.agents.group.watchers" f `shouldEqual` true
     elem "text=Watchers" f `shouldEqual` true
     elem "testid=ai.agents.watcher.todo-sources" f `shouldEqual` true
@@ -58,7 +58,7 @@ spec = describe "the Watchers line (to-do #480)" do
     elem "text=late: ran 40m ago" f `shouldEqual` true
     elem "text=failing: roundhouse: gh pr view: HTTP 502" f `shouldEqual` true
     elem "text=Watcher" f `shouldEqual` true
-    htmlFacts (HH.div_ (watcherRows now [])) `shouldEqual` []
+    htmlFacts (HH.div_ (watcherRows now [] false [])) `shouldEqual` []
     elem "testid=ai.agents.watchers.hide" f `shouldEqual` false
   it "a watcher's status is its words without its label" do
     map (watcherStatus now) (find' "ci-watch") `shouldEqual` Just "ran 3m ago · next in 2m"
@@ -92,11 +92,56 @@ spec = describe "the Watchers line (to-do #480)" do
     watchersDue (Just (now - minute)) now `shouldEqual` true
   it "the bridge's own watchers: running, new (on, never ran), off; an off one is left out of the line" do
     map (\w -> (watcherBit now w).text) own `shouldEqual` [ "CI failures · running now", "Issues and plans · first run in under 1m", "Old one · off" ]
-    let f = htmlFacts (HH.div_ (watcherRows now own))
+    let f = htmlFacts (HH.div_ (watcherRows now [] false own))
     elem "testid=ai.agents.watcher.ci" f `shouldEqual` true
     elem "testid=ai.agents.watcher.old" f `shouldEqual` false
     map _.at own `shouldEqual` [ Just 1799999000000.0, Nothing, Nothing ]
     map _.byBridge own `shouldEqual` [ true, true, false ]
+  it "story #298: watchers sit under the groups the bridge names, in its order, each heading with its count and soonest next due" do
+    map (\g -> { id: g.id, label: g.label, ids: map _.id g.watchers }) (watcherGroups (filter (\w -> w.state /= "off") grouped)) `shouldEqual`
+      [ { id: "source", label: "Source control", ids: [ "ci", "stories", "merge" ] }
+      , { id: "roundhouse", label: "Roundhouse", ids: [ "relay" ] }
+      ]
+    let f = htmlFacts (HH.div_ (watcherRows now [] false grouped))
+    for' [ "testid=ai.agents.group.watchers", "testid=ai.agents.watchergroup.source", "text=Source control", "testid=ai.agents.watchergroup.roundhouse", "text=Roundhouse", "testid=ai.agents.watcher.ci", "testid=ai.agents.watcher.relay" ] \x -> elem x f `shouldEqual` true
+    elem "testid=ai.agents.watcher.off1" f `shouldEqual` false -- an off one is left out, and not counted
+    -- running has no next due of its own; the soonest of the rest (stories, in 1m) is the group's
+    groupLine now (filter (\w -> w.group == "source" && w.state /= "off") grouped) `shouldEqual` "3 watchers · next in 1m"
+    elem "text=3 watchers · next in 1m" f `shouldEqual` true
+    elem "text=1 watcher · next due now" f `shouldEqual` true -- relay is late: already due
+    elem "aria-expanded=true" f `shouldEqual` true
+  it "story #298: an older bridge names no groups: the watchers sit under Watchers with no group heading" do
+    map _.id (watcherGroups page) `shouldEqual` [ "" ]
+    let f = htmlFacts (HH.div_ (watcherRows now [ "" ] false page))
+    elem "testid=ai.agents.watcher.ci-watch" f `shouldEqual` true
+    any (\x -> x == "text=1 watcher" || x == "text=4 watchers") f `shouldEqual` false
+  it "story #298: a folded group hides its rows and keeps a dot with words when one inside fails (amber when late); open, no dot" do
+    let shut = htmlFacts (HH.div_ (watcherRows now [ "source" ] false grouped))
+    elem "testid=ai.agents.watcher.ci" shut `shouldEqual` false
+    elem "testid=ai.agents.watcher.relay" shut `shouldEqual` true -- the other group stays open
+    elem "aria-expanded=false" shut `shouldEqual` true
+    elem "testid=ai.agents.watchergroup.source.alert.error" shut `shouldEqual` true
+    elem "text=1 failing" shut `shouldEqual` true
+    let open = htmlFacts (HH.div_ (watcherRows now [] false grouped))
+    elem "testid=ai.agents.watchergroup.source.alert.error" open `shouldEqual` false
+    let late = htmlFacts (HH.div_ (watcherRows now [ "roundhouse" ] false grouped))
+    elem "testid=ai.agents.watchergroup.roundhouse.alert.late" late `shouldEqual` true
+    elem "text=1 late" late `shouldEqual` true
+    let fine = map (\w -> if w.id == "merge" then w { state = "ok" } else w) grouped
+    elem "testid=ai.agents.watchergroup.source.alert.error" (htmlFacts (HH.div_ (watcherRows now [ "source" ] false fine))) `shouldEqual` false
+    groupAlert (filter (\w -> w.group == "source") fine) `shouldEqual` Nothing
+  it "story #298: while the search box has words every group is open (a match is never folded away)" do
+    let f = htmlFacts (HH.div_ (watcherRows now [ "source" ] true grouped))
+    elem "testid=ai.agents.watcher.ci" f `shouldEqual` true
+    elem "testid=ai.agents.watchergroup.source.alert.error" f `shouldEqual` false
+    elem "text=3 watchers · next in 1m · open while searching" f `shouldEqual` true -- says why the tap does nothing
+  it "story #298: the fold is kept on this device as the folded groups' ids, one a line; a tap toggles one" do
+    toggleGroupFold "source" [] `shouldEqual` [ "source" ]
+    toggleGroupFold "source" [ "roundhouse", "source" ] `shouldEqual` [ "roundhouse" ]
+    parseGroupFolds (showGroupFolds [ "source", "roundhouse" ]) `shouldEqual` [ "source", "roundhouse" ]
+    parseGroupFolds " source \n\nsource\n" `shouldEqual` [ "source" ]
+    groupFolded [ "source" ] "source" `shouldEqual` true
+    groupFolded [ "source" ] "roundhouse" `shouldEqual` false
   it "intervals read as minutes or hours" do
     map everyText [ 120.0, 300.0, 3600.0, 7200.0, 5400.0 ] `shouldEqual` [ "2 min", "5 min", "1 hour", "2 hours", "90 min" ]
   where
@@ -112,6 +157,17 @@ own = fromMaybe [] $ decodeWatchers <$> parse
     {"id": "ci", "label": "CI failures", "at": 1799999000000, "everySec": 300, "nextAt": 1800000300000, "state": "running", "by": "bridge", "on": true},
     {"id": "issues", "label": "Issues and plans", "everySec": 300, "nextAt": 1800000030000, "state": "new", "by": "bridge", "on": true},
     {"id": "old", "label": "Old one", "everySec": 300, "nextAt": 1800000030000, "state": "off", "on": false}
+  ]}"""
+
+-- | Story #298: as bridge/watchers.mjs watchersViewAll serves them, each naming its group (in the groups' order).
+grouped :: Array Watcher
+grouped = fromMaybe [] $ decodeWatchers <$> parse
+  """{"watchers": [
+    {"id": "ci", "label": "CI failures", "group": "source", "groupLabel": "Source control", "at": 1799999000000, "everySec": 300, "nextAt": 1799999000000, "state": "running", "by": "bridge", "on": true},
+    {"id": "stories", "label": "Stories", "group": "source", "groupLabel": "Source control", "at": 1799999800000, "everySec": 300, "nextAt": 1800000060000, "state": "ok", "by": "bridge", "on": true},
+    {"id": "merge", "label": "Merge queue", "group": "source", "groupLabel": "Source control", "at": 1799999800000, "everySec": 120, "nextAt": 1800000300000, "state": "error", "error": "gh: HTTP 502", "by": "bridge", "on": true},
+    {"id": "off1", "label": "Decisions files", "group": "source", "groupLabel": "Source control", "everySec": 300, "nextAt": 1799990000000, "state": "off", "by": "bridge", "on": false},
+    {"id": "relay", "label": "Relay usage", "group": "roundhouse", "groupLabel": "Roundhouse", "at": 1799990000000, "everySec": 900, "nextAt": 1799990900000, "state": "late", "by": "bridge", "on": true}
   ]}"""
 
 -- | GET /v1/watchers?settings=1 as the bridge serves it to the Mac's board.

@@ -1,0 +1,1 @@
+- `live.sh --try` no longer fails a board branch whose fast tier runs tests/built-files.test.mjs: the checkout test now counts committed built files only, not the tier's own fresh board build (to-do #1418).

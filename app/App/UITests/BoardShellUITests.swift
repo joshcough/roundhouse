@@ -8,6 +8,12 @@ import BridgeChatTestSupport
 /// board's card buttons and a card's push open the native Allow / Deny sheet, Speak runs the app's (scripted) dictation
 /// into the board's box with the native Listening capsule, and a bridge without the app's board gets its own page.
 /// -uitest: no audio, no microphone; never the real bridge.
+///
+/// Every wait on the app's own work (a launch, the page's load, a round trip through the stub) ends the moment it lands;
+/// `slow` is only the ceiling a slow CI runner may need, never a pause. PR #337: a send that takes a few seconds here took
+/// over 15 s on a GitHub runner, and a fixed 15 s wait failed a test that was right.
+private let slow: TimeInterval = 60
+
 final class BoardShellUITests: XCTestCase {
     var stub = StubBridge()
 
@@ -51,25 +57,36 @@ final class BoardShellUITests: XCTestCase {
 
     /// The Chat lane on screen (a wide board may start without it; a phone shows one lane at a time).
     private func showChat(_ app: XCUIApplication) {
-        if composer(app).waitForExistence(timeout: 3) { return }
         let chat = app.webViews.descendants(matching: .any).matching(NSPredicate(format: "label == %@", "Chat")).firstMatch
-        if chat.waitForExistence(timeout: 5) { chat.tap() }
-        XCTAssertTrue(composer(app).waitForExistence(timeout: 10), "the board's composer")
+        // the page's load first (its time is the runner's), then the same short look for the box before a tap on Chat
+        waitFor("the board's composer or its Chat lane") { self.composer(app).exists || chat.exists }
+        if !composer(app).waitForExistence(timeout: 3) { chat.tap() }
+        XCTAssertTrue(composer(app).waitForExistence(timeout: slow), "the board's composer")
     }
 
-    private func waitFor(_ what: String, timeout: TimeInterval = 15, _ ok: @escaping () -> Bool) {
-        expectation(for: NSPredicate { _, _ in ok() }, evaluatedWith: nil)
-        waitForExpectations(timeout: timeout) { e in if e != nil { XCTFail(what) } }
+    /// Polls `ok` until it holds (at once when it does) or `slow` runs out; a failure says how long it waited and `detail`.
+    private func waitFor(_ what: String, timeout: TimeInterval = slow, detail: @escaping () -> String = { "" }, _ ok: @escaping () -> Bool) {
+        let start = Date()
+        // XCTWaiter, not waitForExpectations: that one fails on its own with no word of what it waited for (PR #337's log)
+        let got = XCTWaiter().wait(for: [XCTNSPredicateExpectation(predicate: NSPredicate { _, _ in ok() }, object: nil)], timeout: timeout)
+        let took = String(format: "%.1f", Date().timeIntervalSince(start))
+        print("waitFor \"\(what)\": \(took) s")
+        if got != .completed { XCTFail("\(what): not within \(took) s. \(detail())") }
+    }
+
+    /// What the stub's /v1/terminal got, for a send's failure message.
+    private func terminalPosts() -> String {
+        "POSTs to /v1/terminal: \(stub.requests(method: "POST", pathPrefix: "/v1/terminal").map { $0.body })"
     }
 
     /// msg #750: on a phone the header is one row: the title, the connection label (the dot and how this device reaches
     /// the bridge, never a dot alone on its own row), the gear and ?; a tap on the label opens Settings on Connection.
     func testThePhoneHeaderIsOneRowWithTheConnectionLabel() {
         let app = launch()
-        XCTAssertTrue(app.id("shell.board").waitForExistence(timeout: 15), "the board shell")
+        XCTAssertTrue(app.id("shell.board").waitForExistence(timeout: slow), "the board shell")
         let any = app.webViews.descendants(matching: .any)
         let conn = any.matching(NSPredicate(format: "label BEGINSWITH %@", "Connection: ")).firstMatch
-        XCTAssertTrue(conn.waitForExistence(timeout: 20), "the connection label")
+        XCTAssertTrue(conn.waitForExistence(timeout: slow), "the connection label")
         let words = ["Direct", "Direct · VPN", "Relay", "Offline"]
         waitFor("the label says how the app reaches the bridge") { words.contains { conn.label == "Connection: \($0). Open Settings" } }
         let gear = any.matching(NSPredicate(format: "label BEGINSWITH %@", "Settings")).firstMatch
@@ -92,11 +109,11 @@ final class BoardShellUITests: XCTestCase {
 
     func testTheBoardShowsTheBridgesRowsAndSendsThroughTheRelay() {
         let app = launch()
-        XCTAssertTrue(app.id("shell.board").waitForExistence(timeout: 15), "the board shell")
+        XCTAssertTrue(app.id("shell.board").waitForExistence(timeout: slow), "the board shell")
         XCTAssertFalse(app.id(BridgeChatID.composer).exists, "no native window")
         if wide {
-            XCTAssertTrue(webText(app, "Test the Piano build").waitForExistence(timeout: 20), "the seeded to-do, read out of the web view")
-            XCTAssertTrue(webText(app, "Scroll fix sweep").waitForExistence(timeout: 10), "the seeded agent row")
+            XCTAssertTrue(webText(app, "Test the Piano build").waitForExistence(timeout: slow), "the seeded to-do, read out of the web view")
+            XCTAssertTrue(webText(app, "Scroll fix sweep").waitForExistence(timeout: slow), "the seeded agent row")
         }
         shot("board-shell")
 
@@ -104,14 +121,18 @@ final class BoardShellUITests: XCTestCase {
         let box = composer(app)
         box.tap()
         box.typeText("Hello from the board")
+        // the page holds the words before Send is tapped: a slow runner's Send must not race the typing
+        waitFor("the words are in the board's box", detail: { "box: \(String(describing: box.value))" }) {
+            (box.value as? String)?.contains("Hello from the board") == true
+        }
         app.webViews.buttons["Send"].firstMatch.tap()
-        waitFor("the send reached the bridge") {
+        waitFor("the send reached the bridge", detail: terminalPosts) {
             self.stub.requests(method: "POST", pathPrefix: "/v1/terminal").contains { $0.body.contains("Hello from the board") }
         }
         let h = stub.lastHeaders(path: "/v1/terminal") ?? [:]
         XCTAssertEqual(h["x-nr-board"], "app")
         XCTAssertEqual(h["x-nr-app"], "chat")
-        XCTAssertTrue(webText(app, "Hello from the board").waitForExistence(timeout: 10), "it shows in the thread")
+        XCTAssertTrue(webText(app, "Hello from the board").waitForExistence(timeout: slow), "it shows in the thread")
     }
 
     /// The board's Settings button, and a button or field in the page by its label.
@@ -126,7 +147,7 @@ final class BoardShellUITests: XCTestCase {
     /// picks its tab (the page's tab button). The Connection label in the header opens Settings on Connection itself.
     private func openConnectionTab(_ app: XCUIApplication) {
         let tab = webButton(app, "Connection")
-        XCTAssertTrue(tab.waitForExistence(timeout: 10), "Settings' Connection tab")
+        XCTAssertTrue(tab.waitForExistence(timeout: slow), "Settings' Connection tab")
         tab.tap()
     }
     private func webField(_ app: XCUIApplication, _ placeholder: String) -> XCUIElement {
@@ -153,34 +174,34 @@ final class BoardShellUITests: XCTestCase {
     /// writes the screenshots there.
     func testProfilesAddAndSwitch() throws {
         let app = launch()
-        XCTAssertTrue(app.id("shell.board").waitForExistence(timeout: 15), "the board shell")
+        XCTAssertTrue(app.id("shell.board").waitForExistence(timeout: slow), "the board shell")
         XCTAssertFalse(app.id("shell.settings").exists, "no native gear")
         let gear = settingsGear(app)
-        XCTAssertTrue(gear.waitForExistence(timeout: 15), "the board's gear")
+        XCTAssertTrue(gear.waitForExistence(timeout: slow), "the board's gear")
         gear.tap()
         openConnectionTab(app)
-        XCTAssertTrue(webText(app, "My Mac").waitForExistence(timeout: 10), "the connection there was became the first profile")
+        XCTAssertTrue(webText(app, "My Mac").waitForExistence(timeout: slow), "the connection there was became the first profile")
         webButton(app, "Add profile").tap()
         // to-do #837: one sheet, the relay ticked by default; off, it is a profile by address alone
-        XCTAssertTrue(webButton(app, "Add and scan the code").waitForExistence(timeout: 5))
+        XCTAssertTrue(webButton(app, "Add and scan the code").waitForExistence(timeout: slow))
         let name = webField(app, "Like Home or Work"), url = webField(app, "http://192.168.1.20:8788")
-        XCTAssertTrue(name.waitForExistence(timeout: 5))
+        XCTAssertTrue(name.waitForExistence(timeout: slow))
         name.tap(); name.typeText("Home")
         url.tap(); url.typeText(stub.url)
         let relay = app.webViews.staticTexts.matching(NSPredicate(format: "label == %@", "Pair through the relay")).firstMatch
         XCTAssertTrue(relay.exists, "Pair through the relay")
         relay.tap()   // its label: the tick goes off
-        XCTAssertTrue(webButton(app, "Add").waitForExistence(timeout: 5), "no relay: Add alone")
+        XCTAssertTrue(webButton(app, "Add").waitForExistence(timeout: slow), "no relay: Add alone")
         save("profiles-settings")
         webButton(app, "Add").tap()
         let chip = webButton(app, "Profile Home. Switch in Settings")
-        XCTAssertTrue(chip.waitForExistence(timeout: 20), "two profiles: the board's chip names the live one")
+        XCTAssertTrue(chip.waitForExistence(timeout: slow), "two profiles: the board's chip names the live one")
         chip.tap()
         let back = webButton(app, "Use My Mac")
-        XCTAssertTrue(back.waitForExistence(timeout: 10), "Settings lists the other profile")
+        XCTAssertTrue(back.waitForExistence(timeout: slow), "Settings lists the other profile")
         save("profiles-switcher")
         back.tap()
-        XCTAssertTrue(webButton(app, "Profile My Mac. Switch in Settings").waitForExistence(timeout: 20), "the chip names the live profile")
+        XCTAssertTrue(webButton(app, "Profile My Mac. Switch in Settings").waitForExistence(timeout: slow), "the chip names the live profile")
         XCTAssertTrue(app.id("shell.board").exists, "still the board: no restart")
         save("profiles-switched")
     }
@@ -195,8 +216,8 @@ final class BoardShellUITests: XCTestCase {
 
     func testAYourTurnTapLandsOnTheTodo() {
         let app = launch(pushTap: ["todo": 7])
-        XCTAssertTrue(app.id("shell.board").waitForExistence(timeout: 15))
-        XCTAssertTrue(webText(app, "Test the Piano build").waitForExistence(timeout: 20), "the To do lane, with the row")
+        XCTAssertTrue(app.id("shell.board").waitForExistence(timeout: slow))
+        XCTAssertTrue(webText(app, "Test the Piano build").waitForExistence(timeout: slow), "the To do lane, with the row")
         shot("board-shell-push-todo-7")
     }
 
@@ -208,8 +229,8 @@ final class BoardShellUITests: XCTestCase {
         // The tap waits for the board's page to load (ShellRouter.pending), then the sheet reads the cards. The first
         // test of a cold CI runner took 44 s here and missed a single 20 s wait (PR #288): wait for the shell first, as
         // the other launches do, then give the load and the sheet their own time.
-        XCTAssertTrue(app.id("shell.board").waitForExistence(timeout: 15), "the board shell")
-        XCTAssertTrue(app.id(BridgeChatID.askAllow).waitForExistence(timeout: 30), "a card's tap: the app's Allow / Deny sheet")
+        XCTAssertTrue(app.id("shell.board").waitForExistence(timeout: slow), "the board shell")
+        XCTAssertTrue(app.id(BridgeChatID.askAllow).waitForExistence(timeout: slow), "a card's tap: the app's Allow / Deny sheet")
         shot("board-shell-push-card")
     }
 
@@ -218,10 +239,10 @@ final class BoardShellUITests: XCTestCase {
                            "what": "Push the branch", "expiresAt": Date().timeIntervalSince1970 * 1000 + 600_000]])
         let app = launch()
         let capsule = app.id("shell.cards")
-        XCTAssertTrue(capsule.waitForExistence(timeout: 15), "the cards capsule beside the gear")
+        XCTAssertTrue(capsule.waitForExistence(timeout: slow), "the cards capsule beside the gear")
         XCTAssertTrue(capsule.label.contains("1 card: Allow or Deny"), capsule.label)
         capsule.tap()
-        XCTAssertTrue(app.id(BridgeChatID.askAllow).waitForExistence(timeout: 10), "Allow / Deny in the sheet")
+        XCTAssertTrue(app.id(BridgeChatID.askAllow).waitForExistence(timeout: slow), "Allow / Deny in the sheet")
         shot("board-shell-cards")
     }
 
@@ -232,14 +253,14 @@ final class BoardShellUITests: XCTestCase {
         stub.setAskCards([["id": "ask-web", "kind": "permission", "tool": "Bash", "summary": "rm -rf build",
                            "what": "Clean the build", "expiresAt": Date().timeIntervalSince1970 * 1000 + 600_000]])
         let app = launch()
-        XCTAssertTrue(app.id("shell.board").waitForExistence(timeout: 15))
+        XCTAssertTrue(app.id("shell.board").waitForExistence(timeout: slow))
         showChat(app)
         let button = app.webViews.buttons["Allow or deny in the app"].firstMatch
-        XCTAssertTrue(button.waitForExistence(timeout: 15), "the card in the board's chat, with the app's button")
+        XCTAssertTrue(button.waitForExistence(timeout: slow), "the card in the board's chat, with the app's button")
         shot("board-shell-card-in-chat")
         button.tap()
         let allow = app.id(BridgeChatID.askAllow)
-        XCTAssertTrue(allow.waitForExistence(timeout: 10), "the app's sheet")
+        XCTAssertTrue(allow.waitForExistence(timeout: slow), "the app's sheet")
         XCTAssertTrue(stub.requests(method: "POST", pathPrefix: "/v1/asks/").filter { $0.headers["x-nr-board"] != nil }.isEmpty,
                       "the page sent no decision")
         allow.tap()
@@ -251,14 +272,14 @@ final class BoardShellUITests: XCTestCase {
     /// and Send are all inside the screen, and the page is not zoomed (Send's on-screen width is its CSS width).
     func testFocusingTheBoxKeepsSendOnScreen() {
         let app = launch(dictation: ["partials": ["hello"], "every": 0.4, "seconds": 3])   // Speak in the row, as on his phone
-        XCTAssertTrue(app.id("shell.board").waitForExistence(timeout: 15))
+        XCTAssertTrue(app.id("shell.board").waitForExistence(timeout: slow))
         showChat(app)
         let box = composer(app)
         let send = app.webViews.buttons["Send"].firstMatch
-        XCTAssertTrue(send.waitForExistence(timeout: 10))
+        XCTAssertTrue(send.waitForExistence(timeout: slow))
         let sendBefore = send.frame
         box.tap()
-        XCTAssertTrue(app.keyboards.firstMatch.waitForExistence(timeout: 5), "the keyboard came up")
+        XCTAssertTrue(app.keyboards.firstMatch.waitForExistence(timeout: slow), "the keyboard came up")
         Thread.sleep(forTimeInterval: 1.5)   // let any zoom animation finish
         shot("board-shell-composer-focused")
         let screen = app.windows.firstMatch.frame
@@ -274,14 +295,14 @@ final class BoardShellUITests: XCTestCase {
     func testTypingToTheEdgeKeepsThePageStillAndReturnNeverSends() throws {
         if wide { throw XCTSkip("the phone's keyboard: an iPad keeps Return sends with a trackpad") }
         let app = launch()
-        XCTAssertTrue(app.id("shell.board").waitForExistence(timeout: 15))
+        XCTAssertTrue(app.id("shell.board").waitForExistence(timeout: slow))
         showChat(app)
         let box = composer(app)
         let send = app.webViews.buttons["Send"].firstMatch
-        XCTAssertTrue(send.waitForExistence(timeout: 10))
+        XCTAssertTrue(send.waitForExistence(timeout: slow))
         let sendBefore = send.frame
         box.tap()
-        XCTAssertTrue(app.keyboards.firstMatch.waitForExistence(timeout: 5), "the keyboard came up")
+        XCTAssertTrue(app.keyboards.firstMatch.waitForExistence(timeout: slow), "the keyboard came up")
         box.typeText("So the next time we should pass Apple's supercalifragilisticexpialidocious\nsecurity test")
         Thread.sleep(forTimeInterval: 1.5)
         shot("board-shell-composer-typed-to-edge")
@@ -293,7 +314,7 @@ final class BoardShellUITests: XCTestCase {
         XCTAssertEqual(send.frame.minX, sendBefore.minX, accuracy: 2, "the page did not move sideways while typing")
         XCTAssertFalse(stub.requests(method: "POST", pathPrefix: "/v1/terminal").contains { $0.body.contains("Apple") }, "Return sent nothing")
         send.tap()
-        waitFor("Send sent the whole sentence as one message") {
+        waitFor("Send sent the whole sentence as one message", detail: terminalPosts) {
             self.stub.requests(method: "POST", pathPrefix: "/v1/terminal").contains { $0.body.contains("Apple") && $0.body.contains("security test") }
         }
         XCTAssertEqual(stub.requests(method: "POST", pathPrefix: "/v1/terminal").filter { $0.body.contains("Apple") }.count, 1, "one message")
@@ -303,18 +324,18 @@ final class BoardShellUITests: XCTestCase {
     /// native Listening capsule shows while it listens, and Stop (in the page or the capsule) ends it.
     func testSpeakFillsTheBoardsBox() {
         let app = launch(dictation: ["partials": ["open fred", "open fred works on the iPad"], "every": 0.4, "seconds": 3])
-        XCTAssertTrue(app.id("shell.board").waitForExistence(timeout: 15))
+        XCTAssertTrue(app.id("shell.board").waitForExistence(timeout: slow))
         showChat(app)
         let speak = mic(app, "Speak")
-        XCTAssertTrue(speak.waitForExistence(timeout: 10), "the app's dictation is offered in the board")
+        XCTAssertTrue(speak.waitForExistence(timeout: slow), "the app's dictation is offered in the board")
         speak.tap()
-        XCTAssertTrue(app.id("shell.listening").waitForExistence(timeout: 5), "the native Listening capsule")
+        XCTAssertTrue(app.id("shell.listening").waitForExistence(timeout: slow), "the native Listening capsule")
         waitFor("Apple's words, fixed up, in the board's box") { (self.composer(app).value as? String)?.contains("Kubernetes on the iPad") == true }
         shot("board-shell-dictation")
         mic(app, "Stop").tap()
         waitFor("the capsule went away") { !app.id("shell.listening").exists }
         app.webViews.buttons["Send"].firstMatch.tap()
-        waitFor("the dictated words were sent") {
+        waitFor("the dictated words were sent", detail: terminalPosts) {
             self.stub.requests(method: "POST", pathPrefix: "/v1/terminal").contains { $0.body.contains("Kubernetes") }
         }
     }
@@ -323,12 +344,12 @@ final class BoardShellUITests: XCTestCase {
     func testSendWhileListeningSendsTheMacsWords() {
         stub.setTranscribe(text: "The Mac heard this clearly.", delay: 0.5)
         let app = launch(dictation: ["partials": ["the mac", "the mac heard this"], "every": 0.4, "seconds": 3])
-        XCTAssertTrue(app.id("shell.board").waitForExistence(timeout: 15))
+        XCTAssertTrue(app.id("shell.board").waitForExistence(timeout: slow))
         showChat(app)
         mic(app, "Speak").tap()
         waitFor("Apple's words in the box") { (self.composer(app).value as? String)?.contains("heard this") == true }
         app.webViews.buttons["Send"].firstMatch.tap()
-        waitFor("the Mac's words were sent") {
+        waitFor("the Mac's words were sent", detail: terminalPosts) {
             self.stub.requests(method: "POST", pathPrefix: "/v1/terminal").contains { $0.body.contains("The Mac heard this clearly.") }
         }
         XCTAssertFalse(app.id("shell.listening").exists)
@@ -336,26 +357,26 @@ final class BoardShellUITests: XCTestCase {
 
     func testTheCapsuleStopsListening() {
         let app = launch(dictation: ["partials": ["one", "one two", "one two three", "one two three four"], "every": 1.0, "seconds": 3])
-        XCTAssertTrue(app.id("shell.board").waitForExistence(timeout: 15))
+        XCTAssertTrue(app.id("shell.board").waitForExistence(timeout: slow))
         showChat(app)
         mic(app, "Speak").tap()
         let capsule = app.id("shell.listening")
-        XCTAssertTrue(capsule.waitForExistence(timeout: 5))
+        XCTAssertTrue(capsule.waitForExistence(timeout: slow))
         capsule.tap()
         waitFor("stopped from the native capsule") { !capsule.exists }
-        XCTAssertTrue(mic(app, "Speak").waitForExistence(timeout: 5), "the page's button says Speak again")
+        XCTAssertTrue(mic(app, "Speak").waitForExistence(timeout: slow), "the page's button says Speak again")
     }
 
     func testABridgeWithoutTheAppsBoardGetsItsOwnPage() {
         stub.setAppBoard(false)
         let app = launch()
-        XCTAssertTrue(app.id("shell.oldBridge").waitForExistence(timeout: 15), "the old-bridge page, not a board of refusals")
+        XCTAssertTrue(app.id("shell.oldBridge").waitForExistence(timeout: slow), "the old-bridge page, not a board of refusals")
         shot("board-shell-old-bridge")
         let retry = app.id("shell.oldBridge.retry")
         XCTAssertTrue(retry.exists, "Retry on the page")
         stub.setAppBoard(true)
         if retry.exists { retry.tap() }   // the page's own 5 s status read may bring the board first
-        XCTAssertTrue(app.id("shell.board").waitForExistence(timeout: 20), "the board, once the bridge serves it")
+        XCTAssertTrue(app.id("shell.board").waitForExistence(timeout: slow), "the board, once the bridge serves it")
         waitFor("the old-bridge page went") { !app.id("shell.oldBridge").exists }
     }
 
@@ -366,11 +387,11 @@ final class BoardShellUITests: XCTestCase {
     func testARelaunchDecidesFromTheRememberedAnswer() {
         stub.setAppBoard(false)
         var app = launch()
-        XCTAssertTrue(app.id("shell.oldBridge").waitForExistence(timeout: 15), "the first launch asks and learns: no app board")
+        XCTAssertTrue(app.id("shell.oldBridge").waitForExistence(timeout: slow), "the first launch asks and learns: no app board")
         app.terminate()
         stub.goOffline()
         app = launch(keepState: true)
-        XCTAssertTrue(app.id("shell.oldBridge").waitForExistence(timeout: 10), "the second launch: the remembered answer, no bridge to ask")
+        XCTAssertTrue(app.id("shell.oldBridge").waitForExistence(timeout: slow), "the second launch: the remembered answer, no bridge to ask")
         XCTAssertFalse(app.id("shell.board").exists, "not the board an unanswered read would bring")
         shot("board-shell-relaunch-remembered")
     }
@@ -385,28 +406,28 @@ final class BoardShellUITests: XCTestCase {
         other.setTodos([["id": 9, "title": "A row from the other bridge", "kind": "for-you", "created": Date().timeIntervalSince1970 * 1000,
                          "done": false, "detail": "Only the second bridge has it."]])
         let app = launch()
-        XCTAssertTrue(app.id("shell.board").waitForExistence(timeout: 15), "the board")
+        XCTAssertTrue(app.id("shell.board").waitForExistence(timeout: slow), "the board")
         waitFor("the page read the first bridge") { self.stub.requests.contains { $0.headers["x-nr-board"] == "app" } }
         XCTAssertFalse(other.requests.contains { $0.headers["x-nr-board"] == "app" }, "nothing from the page at the other bridge yet")
-        XCTAssertTrue(settingsGear(app).waitForExistence(timeout: 15), "the board's gear")
+        XCTAssertTrue(settingsGear(app).waitForExistence(timeout: slow), "the board's gear")
         settingsGear(app).tap()
         openConnectionTab(app)
         let edit = webButton(app, "Edit My Mac")
-        XCTAssertTrue(edit.waitForExistence(timeout: 10), "Profiles' Edit")
+        XCTAssertTrue(edit.waitForExistence(timeout: slow), "Profiles' Edit")
         edit.tap()
         let field = webField(app, "http://192.168.1.20:8788")
-        XCTAssertTrue(field.waitForExistence(timeout: 10), "the profile's address")
+        XCTAssertTrue(field.waitForExistence(timeout: slow), "the profile's address")
         replaceText(field, with: other.url)
         XCTAssertEqual(field.value as? String, other.url, "the new address, and nothing of the old one, in the field")
         webButton(app, "Save").tap()
         waitFor("the page loaded again against the new address") { other.requests.contains { $0.headers["x-nr-board"] == "app" } }
-        XCTAssertTrue(app.id("shell.board").waitForExistence(timeout: 10), "still the board")
+        XCTAssertTrue(app.id("shell.board").waitForExistence(timeout: slow), "still the board")
         // to-do #544: the page comes back on Settings; Close shows the board under it
         let close = webButton(app, "Close settings")
-        XCTAssertTrue(close.waitForExistence(timeout: 15), "the page came back on Settings")
+        XCTAssertTrue(close.waitForExistence(timeout: slow), "the page came back on Settings")
         shot("board-shell-settings-new-address-settings")
         close.tap()
-        if wide { XCTAssertTrue(webText(app, "A row from the other bridge").waitForExistence(timeout: 20), "the new bridge's row on the page") }
+        if wide { XCTAssertTrue(webText(app, "A row from the other bridge").waitForExistence(timeout: slow), "the new bridge's row on the page") }
         shot("board-shell-settings-new-address")
     }
 
@@ -416,12 +437,12 @@ final class BoardShellUITests: XCTestCase {
         stub.setAskCards([["id": "ask-old", "kind": "permission", "tool": "Bash", "summary": "git push origin main",
                            "what": "Push the branch", "expiresAt": Date().timeIntervalSince1970 * 1000 + 600_000]])
         let app = launch()
-        XCTAssertTrue(app.id("shell.oldBridge").waitForExistence(timeout: 15), "the old-bridge page")
+        XCTAssertTrue(app.id("shell.oldBridge").waitForExistence(timeout: slow), "the old-bridge page")
         let capsule = app.id("shell.cards")
-        XCTAssertTrue(capsule.waitForExistence(timeout: 15), "the cards capsule on the old-bridge page")
+        XCTAssertTrue(capsule.waitForExistence(timeout: slow), "the cards capsule on the old-bridge page")
         XCTAssertTrue(capsule.label.contains("1 card: Allow or Deny"), capsule.label)
         shot("board-shell-old-bridge-cards")
         capsule.tap()
-        XCTAssertTrue(app.id(BridgeChatID.askAllow).waitForExistence(timeout: 10), "Allow / Deny in the sheet")
+        XCTAssertTrue(app.id(BridgeChatID.askAllow).waitForExistence(timeout: slow), "Allow / Deny in the sheet")
     }
 }

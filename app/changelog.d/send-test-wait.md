@@ -1,0 +1,1 @@
+- Fixed a flaky board UI test: its waits (the send reaching the bridge, the page's load, the sheets) now end when the thing lands, with a 60 s ceiling for slow CI runners instead of fixed 10-20 s limits, and Send waits for the typed words to be in the box.

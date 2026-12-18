@@ -4,7 +4,7 @@
 // The tier, from the files changed since the merge base with <ref> (default origin/main):
 //   - board/ changed: the board build (board/: npm run build; npm ci first when board/node_modules is missing), then the
 //     built files must equal the committed bridge/board/ and the SOURCE stamp must match (node board/tools/stamp.mjs
-//     --check), as CI's board job checks;
+//     --check), as CI's board job checks; the commit must change no built file (BUILT_CHECKOUT_SKIP, to-do #1418);
 //   - a Swift package changed (swift/, app/vendor/<pkg>/): `swift build` in it; app/App changed: an xcodebuild build for
 //     the generic simulator platform (it compiles; no simulator boots, no test runs), in a throwaway copy of the commit's
 //     app/ with app/vendor re-vendored from the commit's own swift/ and bridge/board (appCopy): a branch never commits
@@ -20,6 +20,12 @@ import os from "node:os";
 import path from "node:path";
 import {spawnSync} from "node:child_process";
 import {fileURLToPath} from "node:url";
+import {committedBuiltChanges, GUARD_HELP} from "./built-files.mjs";
+
+// After the board build the checkout holds a fresh, uncommitted bridge/board/. A branch made before to-do #1418 carries a
+// tests/built-files.test.mjs whose checkout test counts the working tree and so blames the tier's own build: the tier skips
+// that one test (by name, old and new) and runs its check on the commit itself (committedBuiltChanges), as CI does.
+export const BUILT_CHECKOUT_SKIP = "--test-skip-pattern=^this checkout(?:'s commit)? changes no built file";
 
 export const ALWAYS = ["tests/cli-contract.test.mjs", "tests/served-contract.test.mjs", "tests/relay-parity.test.mjs", "tests/docs-check.test.mjs", "tests/scrub.test.mjs"];
 export const NICE = ["nice", "-n", "15"];
@@ -149,6 +155,10 @@ export function fastTier(dir, {base = "origin/main", log = () => {}, runStep, ru
   const built = builds.some(b => b.name === "board build");
   try { return tier(); } finally { if (built) git(root, "checkout", "HEAD", "--", "bridge/board"); }
   function tier() {
+  if (built) {
+    const c = committedBuiltChanges(root, base);
+    if (c.files?.length) return res(false, {failed: ["built files committed"], why: `the commit changes ${c.files.length} built file(s): ${c.files.slice(0, 3).join(", ")}. ${GUARD_HELP}`});
+  }
   for (const b of builds) {
     log(`fast: ${b.name}`);
     // runStep gets the step with dir, the folder it runs in (a throwaway copy for copy: "app")
@@ -167,7 +177,8 @@ export function fastTier(dir, {base = "origin/main", log = () => {}, runStep, ru
     if (!r.ok) return res(false, {failed: [b.name], why: `${b.name} failed: ${errorLines(r.out + "\n" + r.err)}`});
   }
   log(`fast: ${tests.length} test file${tests.length === 1 ? "" : "s"}: ${tests.map(t => path.basename(t, ".test.mjs")).join(", ")}`);
-  const r = runTests ? runTests(tests, root) : run(NICE[0], [...NICE.slice(1), "sh", "tools/test-clean-home.sh", ...tests], root);
+  const args = built ? [BUILT_CHECKOUT_SKIP, ...tests] : tests;
+  const r = runTests ? runTests(tests, root, args) : run(NICE[0], [...NICE.slice(1), "sh", "tools/test-clean-home.sh", ...args], root);
   out.push(`== tests\n${r.out}\n${r.err}`);
   if (!r.ok) { const failed = failingTests(r.out + "\n" + r.err); return res(false, {failed: failed.length ? failed : tests, why: `tests failed: ${failed.join(", ") || "see the log"}`}); }
   if (built) git(root, "checkout", "HEAD", "--", "bridge/board");

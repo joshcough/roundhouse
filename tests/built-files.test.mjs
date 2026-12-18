@@ -7,7 +7,7 @@ import {mkdirSync, writeFileSync, readFileSync, realpathSync, chmodSync, existsS
 import path from "node:path";
 import {execFileSync, spawnSync} from "node:child_process";
 import {fileURLToPath} from "node:url";
-import {BUILT, GUARD_HELP, REGEN_MARK, REGEN_AUTHOR, builtChanges, restore, dropBuilt, rebuildOnTop, regenBuilt, main} from "../tools/built-files.mjs";
+import {BUILT, GUARD_HELP, REGEN_MARK, REGEN_AUTHOR, builtChanges, committedBuiltChanges, restore, dropBuilt, rebuildOnTop, regenBuilt, main} from "../tools/built-files.mjs";
 import {tempDir} from "./helpers/temp.mjs";
 
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..");
@@ -39,10 +39,24 @@ function oldStyleBranch(repo, name, text) {
   return sha;
 }
 
-test("this checkout changes no built file since origin/main (CI's built-files job runs the same check on every PR)", t => {
-  const r = builtChanges(ROOT);
+test("this checkout's commit changes no built file since origin/main (CI's built-files job runs the same check on every PR)", t => {
+  const r = committedBuiltChanges(ROOT);
   if (r.skipped) return t.skip(r.skipped);
   assert.deepEqual(r.files, [], "\n" + GUARD_HELP);
+});
+
+// To-do #1418: the fast tier builds the board (rewriting bridge/board/ in the checkout) and then runs the tests; the checkout
+// test above counted that uncommitted build as the branch's change and failed every board branch whose tests included this
+// file (bridge/files.mjs selects it: "built-files.mjs" contains "files.mjs").
+test("the checkout test counts committed built files only: a fresh uncommitted build passes, a committed one fails", () => {
+  const {repo} = setup();
+  G(repo, "checkout", "-q", "-b", "b");
+  write(repo, "board/src/a.txt", "a2\n"); commitAll(repo, "source only");
+  write(repo, "bridge/board/board.js", "the fast tier's fresh build\n"); write(repo, "bridge/board/new.js", "new\n");
+  assert.deepEqual(committedBuiltChanges(repo).files, []);
+  assert.deepEqual(builtChanges(repo).files, ["bridge/board/board.js", "bridge/board/new.js"], "--guard still names them");
+  commitAll(repo, "oops, committed the build");
+  assert.deepEqual(committedBuiltChanges(repo).files, ["bridge/board/board.js", "bridge/board/new.js"]);
 });
 
 test("the built files are bridge/board and the vendored copies, never app/vendor/RoundhouseUI (a hand-kept copy)", () => {

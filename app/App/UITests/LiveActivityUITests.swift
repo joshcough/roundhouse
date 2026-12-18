@@ -85,7 +85,7 @@ final class LiveActivityUITests: XCTestCase {
         if tab.waitForExistence(timeout: 10) { tab.tap() }
         let la = app.webViews.descendants(matching: .any).matching(NSPredicate(format: "label BEGINSWITH %@", "Live Activity on the Lock Screen")).firstMatch
         XCTAssertTrue(la.waitForExistence(timeout: 10), "the Live Activity switch")
-        let names = app.webViews.descendants(matching: .any).matching(NSPredicate(format: "label BEGINSWITH %@", "Show names on the Lock Screen")).firstMatch
+        let names = app.webViews.descendants(matching: .any).matching(NSPredicate(format: "label BEGINSWITH %@", "Show names on the Lock Screen and widgets")).firstMatch
         XCTAssertTrue(names.exists, "the names switch")
         for _ in 0..<4 where !(names.isHittable && app.windows.firstMatch.frame.contains(names.frame)) { app.webViews.firstMatch.swipeUp(velocity: .slow) }
         XCTAssertEqual(names.value as? String, "0", "names are off by default (AC4)")

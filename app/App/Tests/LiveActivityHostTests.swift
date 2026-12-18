@@ -25,11 +25,11 @@ final class LiveActivityHostTests: XCTestCase {
 
     func testSettingsLineSaysHowItUpdates() {
         typealias H = LiveActivityHost
-        XCTAssertEqual(H.words(H.road(on: true, enabledInSettings: true, push: .on, bridgePush: true)), "Updates by push, also while the app is closed.")
+        XCTAssertEqual(H.words(H.road(on: true, enabledInSettings: true, push: .on, bridgePush: true)), "Stays right while Roundhouse is closed: your Mac updates it.")
         XCTAssertEqual(H.words(H.road(on: true, enabledInSettings: true, push: .notSetUpOnMac, bridgePush: false)),
-                       "Updates only while the app is open: push is not set up on the Mac.")
+                       "Updates only while Roundhouse is open. To keep it right while Roundhouse is closed, set up Apple push on your Mac (docs: apns.md).")
         XCTAssertEqual(H.words(H.road(on: true, enabledInSettings: true, push: .deniedInSettings, bridgePush: true)),
-                       "Updates only while the app is open: notifications are off in iPhone Settings.")
+                       "Updates only while Roundhouse is open. To keep it right while Roundhouse is closed, turn on notifications for Roundhouse in iPhone Settings.")
         XCTAssertEqual(H.road(on: true, enabledInSettings: false, push: .on, bridgePush: true), .offInSettings)
         XCTAssertEqual(H.words(H.road(on: false, enabledInSettings: true, push: .on, bridgePush: true)), "")
     }
@@ -74,6 +74,9 @@ final class LiveActivityHostTests: XCTestCase {
         XCTAssertEqual(WorkWords.line(working: 3, waiting: 1), "3 working \u{00B7} 1 needs you")
         XCTAssertEqual(WorkWords.line(working: 0, waiting: 2), "2 need you")
         XCTAssertEqual(WorkWords.line(working: 0, waiting: 0), "Nothing running")
+        XCTAssertEqual([WorkWords.forYouLabel(1), WorkWords.forYouLabel(2)], ["to-do", "to-dos"], "UI review 2: a to-do is not a card")
+        XCTAssertEqual([WorkWords.hint(waiting: 1), WorkWords.hint(waiting: 0)], ["Tap to answer", "Tap to open"])
+
     }
 
     /// The contract (plan review 12): what the bridge sends (tests/fixtures/live-activity.json, written by its test) decodes
@@ -112,7 +115,17 @@ final class LiveActivityHostTests: XCTestCase {
         let named = WorkState(working: 3, waiting: 1, detail: "Worker \"Piano build\" needs your OK", at: now)
         let calm = WorkState(working: 2, waiting: 0, at: now)
         let snap = WorkSnapshot(working: 3, waiting: 1, cards: 1, questions: 0, forYou: 2, at: now)
+        let named2 = WorkState(working: 1, waiting: 2, detail: "Claude needs your OK", at: now)
+        let namedSnap = WorkSnapshot(working: 3, waiting: 1, cards: 1, questions: 0, forYou: 2, detail: "Worker \"Piano build\" needs your OK", at: now)
+        let calmSnap = WorkSnapshot(working: 2, waiting: 0, cards: 0, questions: 0, forYou: 1, at: now)
+        let later = Date(timeIntervalSince1970: now + 3600)
         let island = Color.black, lock = Color(white: 0.18)
+        func expanded(_ s: WorkState) -> some View {
+            VStack(spacing: 6) {
+                HStack { IslandExpandedLeading(state: s); Spacer(); IslandExpandedTrailing(state: s) }
+                IslandExpandedBottom(state: s)
+            }.padding(.horizontal, 18).padding(.top, 18).padding(.bottom, 10).frame(width: 371).background(island, in: RoundedRectangle(cornerRadius: 44))
+        }
         let shots: [(String, AnyView)] = [
             ("lockscreen-activity", AnyView(LockScreenActivityView(state: state).frame(width: 364).background(WorkPalette.panel).clipShape(RoundedRectangle(cornerRadius: 22)))),
             ("lockscreen-activity-names-on", AnyView(LockScreenActivityView(state: named).frame(width: 364).background(WorkPalette.panel).clipShape(RoundedRectangle(cornerRadius: 22)))),
@@ -121,11 +134,17 @@ final class LiveActivityHostTests: XCTestCase {
             ("island-compact", AnyView(HStack { IslandLeading(state: state); Spacer(); IslandTrailing(state: state) }.padding(.horizontal, 14).frame(width: 250, height: 37).background(island, in: Capsule()))),
             ("island-compact-nothing-waiting", AnyView(HStack { IslandLeading(state: calm); Spacer(); IslandTrailing(state: calm) }.padding(.horizontal, 14).frame(width: 250, height: 37).background(island, in: Capsule()))),
             ("island-minimal", AnyView(IslandMinimal(state: state).frame(width: 37, height: 37).background(island, in: Circle()))),
-            ("island-expanded", AnyView(VStack(spacing: 10) {
-                WorkBrand()
-                HStack { IslandExpandedLeading(state: state); Spacer(); IslandExpandedTrailing(state: state) }
-                IslandExpandedBottom(state: state)
-            }.padding(18).frame(width: 371).background(island, in: RoundedRectangle(cornerRadius: 44)))),
+            ("island-expanded", AnyView(expanded(state))),
+            ("island-expanded-nothing-waiting", AnyView(expanded(calm))),
+            ("island-expanded-names-on", AnyView(expanded(named))),
+            ("island-minimal-nothing-waiting", AnyView(IslandMinimal(state: calm).frame(width: 37, height: 37).background(island, in: Circle()))),
+            ("lockscreen-activity-names-on-two-waiting", AnyView(LockScreenActivityView(state: named2).frame(width: 364).background(WorkPalette.panel).clipShape(RoundedRectangle(cornerRadius: 22)))),
+            ("lockscreen-activity-names-on-stale", AnyView(LockScreenActivityView(state: named, stale: true).frame(width: 364).background(WorkPalette.panel).clipShape(RoundedRectangle(cornerRadius: 22)))),
+            ("widget-small-stale", AnyView(SmallWidgetView(snap: snap, now: later).padding(16).frame(width: 170, height: 170).background(WorkPalette.panel, in: RoundedRectangle(cornerRadius: 22)))),
+            ("widget-medium-stale", AnyView(MediumWidgetView(snap: snap, now: later).padding(16).frame(width: 364, height: 170).background(WorkPalette.panel, in: RoundedRectangle(cornerRadius: 22)))),
+            ("widget-medium-names-on", AnyView(MediumWidgetView(snap: namedSnap).padding(16).frame(width: 364, height: 170).background(WorkPalette.panel, in: RoundedRectangle(cornerRadius: 22)))),
+            ("lock-widget-circular-nothing-waiting", AnyView(CircularWidgetView(snap: calmSnap).foregroundStyle(.white).frame(width: 76, height: 76).background(Color.white.opacity(0.18), in: Circle()).padding(8).background(lock))),
+            ("lock-widget-rectangular-nothing-waiting", AnyView(RectangularWidgetView(snap: calmSnap).foregroundStyle(.white).frame(width: 172, height: 76).padding(8).background(lock, in: RoundedRectangle(cornerRadius: 12)))),
             ("widget-small", AnyView(SmallWidgetView(snap: snap).padding(16).frame(width: 170, height: 170).background(WorkPalette.panel, in: RoundedRectangle(cornerRadius: 22)))),
             ("widget-medium", AnyView(MediumWidgetView(snap: snap).padding(16).frame(width: 364, height: 170).background(WorkPalette.panel, in: RoundedRectangle(cornerRadius: 22)))),
             ("widget-small-no-data", AnyView(SmallWidgetView(snap: nil).padding(16).frame(width: 170, height: 170).background(WorkPalette.panel, in: RoundedRectangle(cornerRadius: 22)))),

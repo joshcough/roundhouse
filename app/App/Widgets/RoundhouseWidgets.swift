@@ -26,7 +26,6 @@ struct WorkLiveActivity: Widget {
             DynamicIsland {
                 DynamicIslandExpandedRegion(.leading) { IslandExpandedLeading(state: context.state) }
                 DynamicIslandExpandedRegion(.trailing) { IslandExpandedTrailing(state: context.state) }
-                DynamicIslandExpandedRegion(.center) { WorkBrand() }
                 DynamicIslandExpandedRegion(.bottom) { IslandExpandedBottom(state: context.state, stale: context.isStale) }
             } compactLeading: {
                 IslandLeading(state: context.state)
@@ -56,7 +55,13 @@ struct WorkProvider: TimelineProvider {
         completion(WorkEntry(date: Date(), snap: context.isPreview ? (WorkStore.load() ?? .sample) : WorkStore.load()))
     }
     func getTimeline(in context: Context, completion: @escaping (Timeline<WorkEntry>) -> Void) {
-        completion(Timeline(entries: [WorkEntry(date: Date(), snap: WorkStore.load())], policy: .never))
+        // a second entry when the numbers turn old, so the widget says "Last updated" even if nobody reloads it
+        let now = Date(), snap = WorkStore.load()
+        var entries = [WorkEntry(date: now, snap: snap)]
+        if let s = snap, s.date.addingTimeInterval(WorkWords.widgetStaleAfter + 1) > now {
+            entries.append(WorkEntry(date: s.date.addingTimeInterval(WorkWords.widgetStaleAfter + 1), snap: s))
+        }
+        completion(Timeline(entries: entries, policy: .never))
     }
 }
 
@@ -74,11 +79,11 @@ struct WorkWidgetView: View {
 
     @ViewBuilder private var content: some View {
         switch family {
-        case .systemMedium: MediumWidgetView(snap: entry.snap)
+        case .systemMedium: MediumWidgetView(snap: entry.snap, now: entry.date)
         case .accessoryRectangular: RectangularWidgetView(snap: entry.snap)
         case .accessoryCircular: ZStack { AccessoryWidgetBackground(); CircularWidgetView(snap: entry.snap) }
         case .accessoryInline: InlineWidgetView(snap: entry.snap)
-        default: SmallWidgetView(snap: entry.snap)
+        default: SmallWidgetView(snap: entry.snap, now: entry.date)
         }
     }
 }

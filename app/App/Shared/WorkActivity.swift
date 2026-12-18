@@ -99,11 +99,11 @@ public enum WorkLink: String, CaseIterable, Sendable {
 
 /// The words, one place for every surface (style guide: plain words, sentence case, facts).
 public enum WorkWords {
-    public static let brand = "ROUNDHOUSE"
+    public static let brand = "Roundhouse"
     /// Under a number.
     public static func workingLabel(_ n: Int) -> String { "working" }
     public static func needsLabel(_ n: Int) -> String { n == 1 ? "needs you" : "need you" }
-    public static func forYouLabel(_ n: Int) -> String { "for you" }
+    public static func forYouLabel(_ n: Int) -> String { n == 1 ? "to-do" : "to-dos" }
     /// One line: "3 working · 1 needs you", "Nothing running".
     public static func line(working: Int, waiting: Int) -> String {
         var parts: [String] = []
@@ -117,7 +117,11 @@ public enum WorkWords {
         if let f = forYou { s += ", \(f) \(f == 1 ? "to-do" : "to-dos") for you" }
         return s
     }
-    public static let stale = "May be out of date"
+    public static let stale = "Last updated "   // then the time, in warn with a triangle: how old, not a verdict
+    /// The hint under the numbers when no names line shows.
+    public static func hint(waiting: Int) -> String { waiting > 0 ? "Tap to answer" : "Tap to open" }
+    /// A widget's numbers older than this are shown as old (the bridge or the app stopped saying).
+    public static let widgetStaleAfter: TimeInterval = 30 * 60
     public static let noData = "Open Roundhouse once to see your workers here."
 }
 

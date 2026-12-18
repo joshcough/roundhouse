@@ -11,11 +11,10 @@ enum WorkSymbol {
     static let forYou = "checklist"
 }
 
-/// The small all-caps brand line.
+/// The app's name, sentence case in `text` (style guide: only the real wordmark is drawn differently).
 struct WorkBrand: View {
     var body: some View {
-        Text(WorkWords.brand).font(.system(size: 11, weight: .semibold, design: .monospaced)).tracking(1.5)
-            .foregroundStyle(WorkPalette.gold).accessibilityHidden(true)
+        Text(WorkWords.brand).font(.subheadline.weight(.semibold)).foregroundStyle(WorkPalette.text).accessibilityHidden(true)
     }
 }
 
@@ -58,13 +57,14 @@ struct WorkCount: View {
     }
 }
 
-/// The updated line: "Updated 2 min ago", or "May be out of date" (warn) once the bridge stopped saying.
+/// The updated line: "Updated 11:48 PM", or "Last updated 11:48 PM" in warn with a triangle once the numbers are old.
 struct WorkUpdated: View {
     let date: Date
     var stale = false
     var body: some View {
         if stale {
-            Label(WorkWords.stale, systemImage: "exclamationmark.triangle.fill").font(.caption).foregroundStyle(WorkPalette.warn)
+            Label { Text(WorkWords.stale) + Text(date, style: .time) } icon: { Image(systemName: "exclamationmark.triangle.fill") }
+                .font(.caption).foregroundStyle(WorkPalette.warn).lineLimit(1)
         } else {
             (Text("Updated ") + Text(date, style: .time)).font(.caption).foregroundStyle(WorkPalette.dim)
                 .lineLimit(1)
@@ -94,6 +94,8 @@ struct LockScreenActivityView: View {
             }
             if let d = state.detail {
                 Text(d).font(.footnote).foregroundStyle(WorkPalette.text).lineLimit(1)
+            } else {
+                Text(WorkWords.hint(waiting: state.waiting)).font(.footnote).foregroundStyle(WorkPalette.dim)
             }
         }
         .padding(16)
@@ -168,14 +170,18 @@ struct IslandExpandedTrailing: View {
 struct IslandExpandedBottom: View {
     let state: WorkState
     var stale = false
+    /// The name and the time in one row, then the names line or the hint (the expanded island has no app icon of its own).
     var body: some View {
-        HStack {
+        VStack(alignment: .leading, spacing: 4) {
+            HStack {
+                WorkBrand()
+                Spacer(minLength: 8)
+                WorkUpdated(date: Date(timeIntervalSince1970: state.at), stale: stale)
+            }
             if let d = state.detail { Text(d).font(.footnote).foregroundStyle(.white).lineLimit(1) }
-            else { Text(state.waiting > 0 ? "Tap to answer" : "Tap to see the work").font(.footnote).foregroundStyle(WorkPalette.dim) }
-            Spacer(minLength: 8)
-            WorkUpdated(date: Date(timeIntervalSince1970: state.at), stale: stale)
+            else { Text(WorkWords.hint(waiting: state.waiting)).font(.footnote).foregroundStyle(WorkPalette.dim) }
         }
-        .padding(.horizontal, 4)
+        .padding(.horizontal, 4).padding(.top, 4).padding(.bottom, 8)
     }
 }
 
@@ -192,17 +198,42 @@ struct WorkNoData: View {
     }
 }
 
-/// Home Screen, small: the three numbers; one tap opens the cards when any wait, else Work.
+/// One line of a small widget: symbol, number, word ("3 working").
+struct WorkLine: View {
+    let value: Int
+    let label: String
+    let symbol: String
+    var tint: Color = WorkPalette.text
+    var body: some View {
+        HStack(alignment: .firstTextBaseline, spacing: 6) {
+            Image(systemName: symbol).font(.system(size: 13, weight: .semibold)).frame(width: 20)
+                .foregroundStyle(value > 0 ? tint : WorkPalette.dim)
+            Text("\(value)").font(.system(size: 22, weight: .bold, design: .rounded)).monospacedDigit()
+                .foregroundStyle(value > 0 ? tint : WorkPalette.dim)
+            Text(label).font(.footnote).foregroundStyle(WorkPalette.text).lineLimit(1).minimumScaleFactor(0.8)
+        }
+        .accessibilityElement(children: .combine)
+    }
+}
+
+/// Whether a widget's numbers are old (the app and the bridge stopped saying) at `now`.
+func workIsStale(_ s: WorkSnapshot, now: Date) -> Bool { now.timeIntervalSince(s.date) > WorkWords.widgetStaleAfter }
+
+/// Home Screen, small: the three numbers, one per line, and when they were heard; one tap opens the cards when any wait,
+/// else Work.
 struct SmallWidgetView: View {
     let snap: WorkSnapshot?
+    var now = Date()
     var body: some View {
         if let s = snap {
-            VStack(alignment: .leading, spacing: 6) {
+            VStack(alignment: .leading, spacing: 4) {
                 WorkBrand()
                 Spacer(minLength: 0)
-                WorkCount(value: s.working, label: WorkWords.workingLabel(s.working), symbol: WorkSymbol.working, tint: WorkPalette.ok, size: 22)
-                WorkCount(value: s.waiting, label: WorkWords.needsLabel(s.waiting), symbol: WorkSymbol.needs, tint: WorkPalette.warn, size: 22)
-                WorkCount(value: s.forYou, label: WorkWords.forYouLabel(s.forYou), symbol: WorkSymbol.forYou, tint: WorkPalette.text, size: 22)
+                WorkLine(value: s.working, label: WorkWords.workingLabel(s.working), symbol: WorkSymbol.working, tint: WorkPalette.ok)
+                WorkLine(value: s.waiting, label: WorkWords.needsLabel(s.waiting), symbol: WorkSymbol.needs, tint: WorkPalette.warn)
+                WorkLine(value: s.forYou, label: WorkWords.forYouLabel(s.forYou), symbol: WorkSymbol.forYou, tint: WorkPalette.text)
+                Spacer(minLength: 0)
+                WorkUpdated(date: s.date, stale: workIsStale(s, now: now))
             }
             .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
             .accessibilityElement(children: .ignore)
@@ -214,10 +245,11 @@ struct SmallWidgetView: View {
 /// Home Screen, medium: three tiles, each a link to its lane (Work, the cards, To do), and the names line when on.
 struct MediumWidgetView: View {
     let snap: WorkSnapshot?
+    var now = Date()
     var body: some View {
         if let s = snap {
             VStack(alignment: .leading, spacing: 8) {
-                HStack { WorkBrand(); Spacer(minLength: 8); WorkUpdated(date: s.date) }
+                HStack { WorkBrand(); Spacer(minLength: 8); WorkUpdated(date: s.date, stale: workIsStale(s, now: now)) }
                 HStack(spacing: 8) {
                     tile(.work, WorkCount(value: s.working, label: WorkWords.workingLabel(s.working), symbol: WorkSymbol.working, tint: WorkPalette.ok, size: 24, stacked: true))
                     tile(.cards, WorkCount(value: s.waiting, label: WorkWords.needsLabel(s.waiting), symbol: WorkSymbol.needs, tint: WorkPalette.warn, size: 24, stacked: true))
@@ -244,14 +276,23 @@ struct RectangularWidgetView: View {
         VStack(alignment: .leading, spacing: 1) {
             Text("Roundhouse").font(.headline).widgetAccentable()
             if let s = snap {
-                Label(WorkWords.line(working: s.working, waiting: s.waiting), systemImage: s.waiting > 0 ? WorkSymbol.needs : WorkSymbol.working)
-                    .font(.caption).lineLimit(1)
+                counts(s).font(.caption).lineLimit(1).minimumScaleFactor(0.8)
                 Text("\(s.forYou) \(WorkWords.forYouLabel(s.forYou))").font(.caption).lineLimit(1)
             } else {
                 Text("Open the app once").font(.caption)
             }
         }
         .frame(maxWidth: .infinity, alignment: .leading)
+    }
+    /// "3 working · ✋ 1 needs you": the hand sits with the number it means.
+    private func counts(_ s: WorkSnapshot) -> Text {
+        let hand = Text(Image(systemName: WorkSymbol.needs)) + Text(" \(s.waiting) \(WorkWords.needsLabel(s.waiting))")
+        switch (s.working > 0, s.waiting > 0) {
+        case (true, true): return Text("\(s.working) working \u{00B7} ") + hand
+        case (true, false): return Text("\(s.working) working")
+        case (false, true): return hand
+        case (false, false): return Text("Nothing running")
+        }
     }
 }
 

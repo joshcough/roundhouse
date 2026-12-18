@@ -55,16 +55,16 @@ final class LiveActivityHost {
     static func road(on: Bool, enabledInSettings: Bool, push: PushStatus?, bridgePush: Bool?) -> Road {
         if !on { return .off }
         if !enabledInSettings { return .offInSettings }
-        if push == .deniedInSettings { return .appOnly("notifications are off in iPhone Settings") }
-        if bridgePush == false || push == .notSetUpOnMac { return .appOnly("push is not set up on the Mac") }
-        if bridgePush == nil { return .appOnly("the Mac has not answered yet") }
+        if push == .deniedInSettings { return .appOnly("To keep it right while Roundhouse is closed, turn on notifications for Roundhouse in iPhone Settings.") }
+        if bridgePush == false || push == .notSetUpOnMac { return .appOnly("To keep it right while Roundhouse is closed, set up Apple push on your Mac (docs: apns.md).") }
+        if bridgePush == nil { return .appOnly("Your Mac has not said yet whether it can push; this changes once Roundhouse reaches it.") }
         return .push
     }
     static func words(_ r: Road) -> String {
         switch r {
-        case .push: return "Updates by push, also while the app is closed."
-        case .appOnly(let why): return "Updates only while the app is open: \(why)."
-        case .offInSettings: return "Off in iPhone Settings (Roundhouse, Live Activities)."
+        case .push: return "Stays right while Roundhouse is closed: your Mac updates it."
+        case .appOnly(let why): return "Updates only while Roundhouse is open. \(why)"
+        case .offInSettings: return "Off in iPhone Settings: turn on Live Activities under Roundhouse there."
         case .off: return ""
         }
     }
@@ -143,8 +143,8 @@ final class LiveActivityHost {
             .init(key: Self.onKey, label: "Live Activity on the Lock Screen",
                   help: "While workers run, the Lock Screen and the Dynamic Island show how many, and how many cards wait on you. It ends when both are zero. The widgets show the same numbers.",
                   on: on, status: Self.words(road), warn: { if case .appOnly = road { return true }; return road == .offInSettings }()),
-            .init(key: Self.detailsKey, label: "Show names on the Lock Screen",
-                  help: "Worker names and what a card asks, on the Live Activity and the widgets. Off: numbers only.",
+            .init(key: Self.detailsKey, label: "Show names on the Lock Screen and widgets",
+                  help: "Worker names and what a card asks. Off: numbers only.",
                   on: details, status: ""),
         ]
     }

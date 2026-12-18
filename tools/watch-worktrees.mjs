@@ -66,7 +66,7 @@ export function reposOf(cfg, dir, {home = os.homedir(), env = process.env, git} 
   const reg = env.LIVE_REPOS_FILE ? path.resolve(env.LIVE_REPOS_FILE) : path.join(dir, "live-repos.json");
   for (const p of Object.keys(readJson(reg).repos || {})) if (path.isAbsolute(p)) add(p);
   for (const p of cfg.repos || []) add(expand(p, home));
-  // No roots set: the folders the repos found so far live in (here ~/dev/joshcough), so every repo with worktrees
+  // No roots set: the folders the repos found so far live in (~/dev/<you>, say), so every repo with worktrees
   // beside them is watched too, not only the ones the live merger knows (to-do #1593).
   const roots = (cfg.roots || []).length ? cfg.roots : [...new Set([...seen.values()].map(m => path.dirname(m)))];
   for (const root of roots) {

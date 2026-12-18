@@ -15,7 +15,7 @@ const spawnEv = (tu, over = {}) => ({event: "spawn", session: "s1", toolUseId: t
 const startEv = (id, over = {}) => ({event: "start", session: "s1", agentId: id, agentType: "general-purpose", toolUseId: "tu1", ...over});
 
 test("ticket 1: briefStory reads 'Story: owner/repo#n' and 'Goal: story owner/repo#n', nothing else", () => {
-  assert.equal(briefStory("Goal: x\nStory: joshcough/roundhouse#282 (all its criteria; read them)\n"), "joshcough/roundhouse#282");
+  assert.equal(briefStory("Goal: x\nStory: acme/app#282 (all its criteria; read them)\n"), "acme/app#282");
   assert.equal(briefStory("Goal: story o/r#12. Build it."), "o/r#12");
   assert.equal(briefStory("- story: o/r#007\n"), "o/r#7");
   assert.equal(briefStory("Story #12 needs work: o/r#12"), null, "prose is not a story line");

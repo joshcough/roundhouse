@@ -44,7 +44,7 @@ reviewJob :: Agent
 reviewJob = ag ("""{"id": "j1", "label": "Running tests", "worker": "job", "parent": "r1", """ <> running <> "}")
 
 storyWorker :: Agent
-storyWorker = ag ("""{"id": "s1", "label": "Story work", "worker": "agent", "story": "Joshcough/Roundhouse#282", """ <> running <> "}")
+storyWorker = ag ("""{"id": "s1", "label": "Story work", "worker": "agent", "story": "Acme/App#282", """ <> running <> "}")
 
 loose :: Agent
 loose = ag ("""{"id": "o1", "label": "Loose agent", "worker": "agent", """ <> running <> "}")
@@ -58,12 +58,12 @@ todos :: Array Todo
 todos =
   [ todo """{"id": 41, "title": "Fix the tick", "kind": "for-claude"}"""
   , todo """{"id": 50, "title": "Worked by hand", "kind": "for-claude", "work": {"agent": "h1", "label": "Hand"}}"""
-  , todo """{"id": 51, "title": "Part of the story", "kind": "for-claude", "story": "joshcough/roundhouse#282"}"""
+  , todo """{"id": 51, "title": "Part of the story", "kind": "for-claude", "story": "acme/app#282"}"""
   , todo """{"id": 52, "title": "Done one", "kind": "for-claude", "done": true, "work": {"agent": "d1", "label": "Old"}}"""
   ]
 
 stories :: Array Story
-stories = mapMaybe (\s -> parse s >>= decodeStory) [ """{"ref": "joshcough/roundhouse#282", "title": "Work column groups agents under their ticket"}""" ]
+stories = mapMaybe (\s -> parse s >>= decodeStory) [ """{"ref": "acme/app#282", "title": "Work column groups agents under their ticket"}""" ]
 
 key :: Array Agent -> Agent -> Maybe String
 key rows a = _.key <$> ticketOf rows todos a
@@ -79,7 +79,7 @@ spec :: Spec Unit
 spec = describe "Work by ticket (story #282)" do
   it "ticketOf: own story, own to-dos, work.agent (id or aka), then the parent (a helper's and a job's), else none" do
     let rows = [ worker, reviewer, reviewJob, storyWorker, loose ]
-    map (key rows) rows `shouldEqual` [ Just "todo:41", Just "todo:41", Just "todo:41", Just "story:joshcough/roundhouse#282", Nothing ]
+    map (key rows) rows `shouldEqual` [ Just "todo:41", Just "todo:41", Just "todo:41", Just "story:acme/app#282", Nothing ]
     let hand = ag ("""{"id": "q9", "aka": "h1", "label": "Hand row", "worker": "agent", """ <> running <> "}")
     key [ hand ] hand `shouldEqual` Just "todo:50"
     let old = ag ("""{"id": "d1", "label": "Old", "worker": "agent", """ <> running <> "}")
@@ -91,7 +91,7 @@ spec = describe "Work by ticket (story #282)" do
     key [ both ] both `shouldEqual` Just "story:o/r#9"
   it "the story lift: a to-do that names a story is that story's card, refs compared lowercased; its numbers listed" do
     let w = ag ("""{"id": "w5", "label": "Lifted", "worker": "agent", "todos": [51, 60], """ <> running <> "}")
-    (ticketOf [ w ] todos w <#> \t -> { key: t.key, todos: t.todos }) `shouldEqual` Just { key: "story:joshcough/roundhouse#282", todos: [ 51, 60 ] }
+    (ticketOf [ w ] todos w <#> \t -> { key: t.key, todos: t.todos }) `shouldEqual` Just { key: "story:acme/app#282", todos: [ 51, 60 ] }
     let cards = ticketCards (ticketOf [ w, storyWorker ] todos) (tree [ w, storyWorker ] "working")
     length cards `shouldEqual` 1
     map cardExtra cards `shouldEqual` [ Just "To-dos #51, #60" ]
@@ -115,7 +115,7 @@ spec = describe "Work by ticket (story #282)" do
     let
       rows = [ loose, worker, storyWorker, reviewer, reviewJob ]
       cards = ticketCards (ticketOf rows todos) (tree rows "working")
-    map (map _.key <<< _.ticket) cards `shouldEqual` [ Just "todo:41", Just "story:joshcough/roundhouse#282", Nothing ]
+    map (map _.key <<< _.ticket) cards `shouldEqual` [ Just "todo:41", Just "story:acme/app#282", Nothing ]
     map (map (_.fold.lead.id) <<< _.entries) cards `shouldEqual` [ [ "w1", "r1" ], [ "s1" ], [ "o1" ] ]
     map cardCount cards `shouldEqual` [ Just "2 agents · 1 job", Nothing, Nothing ]
     map cardState cards `shouldEqual` [ Nothing, Nothing, Nothing ]
@@ -169,8 +169,8 @@ spec = describe "Work by ticket (story #282)" do
     let
       f = htmlFacts (AgentsPanel.render [] (props [ loose, worker, reviewer, storyWorker ]))
       card = "testid=ai.agents.ticket.working.todo:41"
-    for_ [ card, card <> ".toggle", card <> ".open", card <> ".count", "text=To-do #41", "text=Fix the tick", "text=2 agents", "text=Open to-do", "testid=ai.agents.ticket.working.other", "text=No to-do or story", "testid=ai.agents.ticket.working.story:joshcough/roundhouse#282", "text=Story #282", "text=Open story", "testid=ai.agents.row.r1", "testid=ai.agents.helper.r1" ] \x -> has f x `shouldEqual` { x, has: true }
-    has f "testid=ai.agents.ticket.working.story:joshcough/roundhouse#282.count" `shouldEqual` { x: "testid=ai.agents.ticket.working.story:joshcough/roundhouse#282.count", has: false } -- one agent: no count
+    for_ [ card, card <> ".toggle", card <> ".open", card <> ".count", "text=To-do #41", "text=Fix the tick", "text=2 agents", "text=Open to-do", "testid=ai.agents.ticket.working.other", "text=No to-do or story", "testid=ai.agents.ticket.working.story:acme/app#282", "text=Story #282", "text=Open story", "testid=ai.agents.row.r1", "testid=ai.agents.helper.r1" ] \x -> has f x `shouldEqual` { x, has: true }
+    has f "testid=ai.agents.ticket.working.story:acme/app#282.count" `shouldEqual` { x: "testid=ai.agents.ticket.working.story:acme/app#282.count", has: false } -- one agent: no count
     let g = htmlFacts (AgentsPanel.render [] (props [ loose ]))
     for_ [ "testid=ai.agents.ticket.working.other", "text=No to-do or story" ] \x -> has g x `shouldEqual` { x, has: false }
     has g "testid=ai.agents.row.o1" `shouldEqual` { x: "testid=ai.agents.row.o1", has: true }

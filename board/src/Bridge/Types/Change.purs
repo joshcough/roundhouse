@@ -15,6 +15,7 @@ type Change =
   , repo :: Maybe String
   , url :: Maybe String
   , target :: Maybe String
+  , source :: Maybe String -- story #322: the branch the change is from (its Changes button reads it against target)
   , pipeline :: Maybe String
   , conflicts :: Boolean
   , approvals :: Maybe { have :: Int, need :: Maybe Int }
@@ -67,6 +68,7 @@ decodeChange j = do
     , repo: str o "repo"
     , url: str o "url"
     , target: str o "target"
+    , source: str o "source"
     , pipeline: str o "pipeline"
     , conflicts: boolOr false o "conflicts"
     , approvals: do

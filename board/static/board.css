@@ -1589,4 +1589,78 @@ a.plan-work-link { color: var(--link); text-decoration: underline; text-underlin
 .profile-sheet .profile-note { margin: 0; }
 .pair-code-box { margin-bottom: 12px; }
 .profile-sheet .pair-code-box { margin-bottom: 0; }
-@media (max-width: 600px) { .compact { flex-wrap: wrap; } 
+@media (max-width: 600px) { .compact { flex-wrap: wrap; } }
+
+/* Story #322: Changes on a Work or MRs row. A sheet: a centred panel on a wide window, the whole screen on a phone; a
+   head (Back, title, Close), the files or one file's diff, and a foot that stays at the bottom with the comments' Send.
+   Long lines wrap under their number (never a sideways scroll: it fights the lane swipe and hides each line's end). */
+.diff-sheet { z-index: 60; } /* over the page's notify button (z-index 50), as Settings */
+.diff-sheet .sheet-body { max-width: 880px; padding: 0; display: flex; flex-direction: column; height: min(100%, 900px); overflow: hidden; }
+.diff-head { display: flex; align-items: center; gap: 8px; padding: 12px 16px; border-bottom: 1px solid var(--grid); }
+.diff-title { flex: 1; min-width: 0; margin: 0; font-size: 17px; line-height: 22px; font-weight: 600; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; } /* one line: the head never eats the diff (its full name is the sheet's label) */
+.diff-head .chip { flex: none; padding: 8px 14px; border-radius: 10px; font-size: 13px; }
+.diff-main { flex: 1; min-height: 0; overflow-y: auto; padding: 12px 16px; }
+.diff-facts { margin: 0 0 4px; font-size: 13px; }
+.diff-hint { margin: 0 0 8px; font-size: 13px; }
+.diff-files { list-style: none; margin: 0; padding: 0; border: 1px solid var(--grid); border-radius: 10px; overflow: hidden; }
+.diff-files li + li { border-top: 1px solid var(--grid-soft); }
+.diff-file { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 12px; width: 100%; min-height: 44px; padding: 8px 12px; background: var(--panel2); border: 0; text-align: left; cursor: pointer; }
+.diff-file:hover { background: #222A4A; }
+.diff-file.is-hidden { cursor: default; }
+.diff-file.is-hidden .diff-name { color: var(--dim); }
+.diff-path { flex: 1 1 220px; min-width: 0; font-family: var(--mono); font-size: 13px; overflow-wrap: anywhere; }
+.diff-name { color: var(--text); }
+.diff-file-facts { display: flex; flex-wrap: wrap; gap: 4px 10px; font-size: 13px; }
+.diff-add { color: var(--ok); font-family: var(--mono); font-size: 13px; }
+.diff-rem { color: var(--bad); font-family: var(--mono); font-size: 13px; }
+.diff-count { color: var(--gold); }
+.diff-add.is-zero, .diff-rem.is-zero { color: var(--dim); }
+.row .diff-chip { color: var(--text); } /* a button, never the open row's green (as Fix it, to-do #1037) */
+.diff-chips { margin-bottom: 6px; }
+.diff-path-line { display: flex; flex-wrap: wrap; align-items: baseline; gap: 4px 10px; margin-bottom: 8px; }
+.diff-path-line .diff-path { flex: 1 1 auto; font-size: 13px; }
+.diff-file-bar { margin-bottom: 8px; }
+.diff-file-bar .chip, .diff-box-actions .chip { padding: 6px 12px; border-radius: 10px; font-size: 13px; }
+.diff-lines { border: 1px solid var(--grid); border-radius: 10px; overflow: hidden; font-family: var(--mono); font-size: 12px; line-height: 18px; }
+.diff-line { display: flex; width: 100%; margin: 0; padding: 1px 8px 1px 0; border: 0; background: transparent; text-align: left; font: inherit; color: var(--text); cursor: pointer; }
+.diff-line:hover { background: rgba(91, 120, 232, .12); }
+.diff-line.k-h { cursor: default; color: var(--dim); background: var(--panel2); padding-top: 4px; padding-bottom: 4px; }
+.diff-line.k-a { background: rgba(91, 196, 138, .12); }
+.diff-line.k-r { background: rgba(224, 96, 106, .13); }
+.diff-line.has-comment { box-shadow: inset 3px 0 0 var(--gold); }
+.diff-num { flex: none; width: 44px; padding-right: 8px; text-align: right; color: var(--dim); user-select: none; }
+.diff-sign { flex: none; width: 14px; color: var(--dim); user-select: none; }
+.diff-line.k-a .diff-sign { color: var(--ok); }
+.diff-line.k-r .diff-sign { color: var(--bad); }
+.diff-text { flex: 1; min-width: 0; white-space: pre-wrap; overflow-wrap: anywhere; }
+.diff-box, .diff-comment { margin: 6px 8px 8px 58px; padding: 8px 10px; background: var(--panel2); border: 1px solid var(--grid); border-radius: 10px; font-family: var(--sans); font-size: 14px; }
+.diff-file-bar + .diff-box, .diff-file-bar + .diff-comment, .diff-path-line + .diff-box, .diff-path-line + .diff-comment { margin-left: 0; margin-right: 0; }
+.diff-comment { border-left: 3px solid var(--gold); }
+.diff-comment-text { margin: 0 0 6px; white-space: pre-wrap; overflow-wrap: anywhere; }
+.diff-input { width: 100%; min-height: 64px; resize: vertical; padding: 6px 8px; background: var(--bg); border: 1px solid var(--grid); border-radius: 6px; }
+.diff-box .warn { margin: 6px 0 0; color: var(--warn); font-size: 13px; }
+.diff-box-actions { display: flex; justify-content: flex-end; align-items: center; gap: 8px; margin-top: 6px; }
+.diff-delete-ask { flex-wrap: wrap; }
+.diff-ask-text { flex: 1 0 100%; } /* the question on its own line, the answers under it, each on one line */
+.diff-box-actions .chip, .diff-box-actions .destructive { white-space: nowrap; }
+.diff-main > .chip { padding: 8px 14px; border-radius: 10px; font-size: 13px; } /* Try again */
+.diff-box-actions .destructive { padding: 6px 12px; border-radius: 10px; font-size: 13px; }
+.diff-foot { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 12px; padding: 10px 16px; padding-bottom: max(10px, env(safe-area-inset-bottom)); border-top: 1px solid var(--grid); background: var(--panel); }
+.diff-foot-text { flex: 1 1 240px; font-size: 13px; }
+.diff-foot-actions { display: flex; gap: 8px; margin-left: auto; }
+.diff-foot .chip { padding: 8px 14px; border-radius: 10px; font-size: 13px; }
+.diff-send-error { color: var(--warn); }
+.diff-main .warn { color: var(--warn); }
+@media (max-width: 600px) {
+  .diff-sheet { padding: 0; }
+  .diff-sheet .sheet-body { max-width: none; height: 100%; border-radius: 0; border: 0; }
+  .diff-head, .diff-main, .diff-foot { padding-left: 12px; padding-right: 12px; }
+  .diff-num { width: 36px; padding-right: 6px; }
+  .diff-box, .diff-comment { margin-left: 8px; }
+  .diff-file { flex-direction: column; align-items: flex-start; } /* the counts always under the name */
+  .diff-path { flex: none; width: 100%; }
+}
+@media (pointer: coarse) {
+  .diff-main > .chip, .diff-head .chip, .diff-file-bar .chip, .diff-box-actions .chip, .diff-box-actions .destructive, .diff-foot .chip, .diff-foot .send, .diff-foot .destructive { min-height: 44px; }
+  .diff-line { min-height: 44px; padding-top: 13px; padding-bottom: 13px; }
+} 

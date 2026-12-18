@@ -217,6 +217,7 @@ public final class BridgeMonitor {
             await applyAsks(s.asks, c)
             applyQuestions(s.cards)
             await BridgePush.shared.tick(c, wanted: !s.asks.isEmpty || !s.cards.isEmpty || panelVisible)
+            if let a = s.activity { BridgePush.shared.onActivity?(a) }   // story #325: the Live Activity and the widgets
             BridgePush.shared.setBadge(Self.badge(s))
             defaults.set(url, forKey: Self.bridgeSeenKey)
             setOffline(false)

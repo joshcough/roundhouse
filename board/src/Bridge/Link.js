@@ -181,6 +181,7 @@ export const ROUTES = new Set([
   "POST /v1/board/dismissed", // to-do #1039: Dismiss on a Just finished row
   "POST /v1/board/star", "GET /v1/board/stars", // story #212: star a chat message; the Starred list
   "GET /v1/board/transcript", // story #152: Save transcript
+  "GET /v1/diff", // story #322: Changes on a Work or MRs row
   "POST /v1/session/compact", // to-do #516, #1492: Compact
 ]);
 export const ID_ROUTES = [

@@ -11,3 +11,5 @@ App/Sources/Secrets.swift
 App/Info-Prod.plist
 # your Apple team id (App/Signing.xcconfig includes it)
 App/Signing.local.xcconfig
+# story #325: the widget extension's Info.plist, written by xcodegen from project.yml
+App/Widgets/Info.plist

@@ -119,6 +119,9 @@ public final class StubBridge: @unchecked Sendable {
 
     /// Whether the status says `appBoard: true` (the bridge serves the app's bundled board). Default off: the key is absent.
     public func setAppBoard(_ on: Bool = true) { lock.lock(); _appBoard = on; lock.unlock() }
+    /// Story #325: the status's `activity` (bridge/activity.mjs's shape). Default none: the key is absent, like an older bridge.
+    public func setActivity(_ a: [String: Any]?) { lock.lock(); _activity = a; lock.unlock() }
+    private var _activity: [String: Any]?
     /// The headers (lower-cased names) of the last request to `path` (its pathname, query left off), or nil when none came.
     public func lastHeaders(path: String) -> [String: String]? {
         requests.last { String($0.path.split(separator: "?", maxSplits: 1, omittingEmptySubsequences: false)[0]) == path }?.headers
@@ -458,6 +461,7 @@ public final class StubBridge: @unchecked Sendable {
             if !questionCards.isEmpty { st["cards"] = questionCards }
             if !askCards.isEmpty { st["asks"] = askCards }
             if _appBoard { st["appBoard"] = true }
+            if let a = _activity { st["activity"] = a }
             return (200, ok, Self.json(st))
         case ("GET", "/v1/board/thread"):   // bridge/board.mjs boardThread's shape: his messages and the notes by time, with a rev
             lock.lock(); defer { lock.unlock() }

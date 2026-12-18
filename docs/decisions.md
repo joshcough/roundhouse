@@ -160,3 +160,21 @@ writes them here from its Catch up list; edit or remove an entry freely.
 - Link back: to-do #1265 (the To-do tab's Catch up)
 
 <!-- decision 2026-12-17 #1265 -->
+
+## 2026-12-18
+
+### Switch claude-home to the tmux launcher so the Compact button works
+
+- Worth knowing: your to-do, done by Claude
+- Why: Compact (PR #72) needs the main Claude inside tmux (installed). Nothing changes until you do this; without it everything works as before, just no Compact button.
+- Link back: to-do #530 (the To-do tab's Catch up)
+
+<!-- decision 2026-12-18 #530 -->
+
+### Try the chat scroll on the iPhone
+
+- Worth knowing: your to-do, done by Claude
+- Why: Scroll fix (PR #203) installed on the iPhone today.
+- Link back: to-do #1033 (the To-do tab's Catch up)
+
+<!-- decision 2026-12-18 #1033 -->

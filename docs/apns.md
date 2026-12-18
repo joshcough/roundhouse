@@ -37,6 +37,26 @@ Notes too, for the apps in server.mjs `NOTE_PUSH_APPS` (today only `chat`, Round
   row that turned ready because his own app or the board (a paired app's `x-nr-app-key` or the board key, never a header alone or the CLI; `bridge/actor.mjs`) ticked or
   deleted the row it waited on in that request, a done row, or any other kind; nothing (and nothing marked) while push is off. A tap opens the To-do panel on that row.
 
+## Live Activity and widgets (story #325)
+
+The numbers (bridge/activity.mjs, one rule): `working` = live worker rows running or waiting (not paused, no jobs);
+`waiting` = open, unexpired Allow / Deny and question cards; `forYou` = ready For you to-dos (widget only). `GET
+/v1/status` carries them as `activity: {working, waiting, cards, questions, forYou, detail}`; `detail` (the first
+card's title, else up to two working labels) is the only text with names in it.
+
+A registration may carry `la: {on, details, widget, start?, token?}`: the app's "Live Activity on the Lock Screen" and
+"Show names on the Lock Screen" switches, whether it has the widgets, its push-to-start token and its running
+activity's token (hex). Every 10 s (`ACTIVITY_TICK_MS`) the bridge works out each such device's push and sends only
+what changed: `update` to `token` (priority 10 when more waits on him, else 5; again every 10 min to move the
+`stale-date`, now + 15 min), one `start` per run to `start` when it has no token (alert "Roundhouse" + the counts, no
+sound, `attributes-type: WorkActivityAttributes`), `end` (dismissed now) when both counts are zero, and an end plus a
+new start after 7 h 30 min (iOS stops an activity at 8 h). Push type `liveactivity`, topic
+`<bundleId>.push-type.liveactivity`, the same key. An ended or dead activity token is dropped from devices.json; the
+device stays. `detail` goes only to a device that registered `details: true`. A device with `widget: true` also gets
+a background push (`content-available: 1`, `activity: {...}`) when the counts change, at most one per 10 min. Muted
+devices still get these: the Live Activity switch decides. `tests/fixtures/live-activity.json` is the payload
+contract the app's unit test decodes.
+
 ## One-time setup (the app's owner)
 
 1. developer.apple.com > Account > Certificates, IDs & Profiles > Keys > "+".

@@ -34,7 +34,7 @@ decoded = case hush (jsonParser page) >>= decodeChangesPage of
   Nothing -> { cs: [], top: Nothing }
 
 draw :: Boolean -> Boolean -> Array String
-draw open editable = htmlFacts (ChangesPanel.render { autofix: { top: decoded.top, open, editable, sending: [], error: Nothing }, empty: "No merge requests tracked.", changes: decoded.cs, checkedAt: Nothing, now: 0.0, filter: "", showEnded: false, cursor: Nothing, flash: Nothing, loaded: true, reviewName: Nothing, hidden: { repo: 0, age: 0 }, fixing: Nothing, fixSent: [], fixSending: [], fixError: Nothing, reviewsBy: FO.empty, handledBy: FO.empty })
+draw open editable = htmlFacts (ChangesPanel.render { autofix: { top: decoded.top, open, editable, sending: [], error: Nothing }, empty: "No merge requests tracked.", changes: decoded.cs, checkedAt: Nothing, now: 0.0, filter: "", showEnded: false, cursor: Nothing, flash: Nothing, loaded: true, reviewName: Nothing, hidden: { repo: 0, age: 0 }, fixing: Nothing, fixSent: [], fixSending: [], fixError: Nothing, reviewsBy: FO.empty, handledBy: FO.empty, diffDrafts: FO.empty })
 
 spec :: Spec Unit
 spec = describe "auto-fix in the MRs panel (story #327)" do

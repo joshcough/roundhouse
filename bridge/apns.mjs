@@ -14,6 +14,7 @@ import http2 from "node:http2";
 import crypto from "node:crypto";
 import {doneLine} from "./notify.mjs";
 import {reportResult} from "../tools/report-result.mjs";
+import {activityPlan, activityRest, activitySent, activityAps, widgetPlan} from "./activity.mjs";
 
 export const APNS_HOSTS = {production: "https://api.push.apple.com", development: "https://api.sandbox.push.apple.com"};
 const JWT_TTL_MS = 50 * 60 * 1000; // Apple wants a token refreshed between 20 and 60 minutes
@@ -102,7 +103,21 @@ export function createApns({dir, hosts = APNS_HOSTS, log = console.log, now = Da
   const devices = () => { const d = readJson(DEV_FILE, []); return Array.isArray(d) ? d : []; };
   const save = list => { fs.mkdirSync(dir, {recursive: true}); fs.writeFileSync(DEV_FILE, JSON.stringify(list, null, 1)); };
 
-  // {app, bundleId, token, env, muted?, profile?, label?, road?, forget?}; same token again just refreshes it (and its
+  // `la` (story #325): {on: the Live Activity switch, details: names on the Lock Screen, widget: the app has the widgets,
+  // start: the push-to-start token, token: the running activity's token}; tokens are hex. Throws on a bad one.
+  function laOf(v) {
+    if (typeof v !== "object" || Array.isArray(v)) throw new Error("la must be an object");
+    const o = {on: v.on === true, details: v.details === true, widget: v.widget === true};
+    for (const k of ["start", "token"]) {
+      if (v[k] == null || v[k] === "") continue;
+      const t = String(v[k]).toLowerCase();
+      if (!/^[0-9a-f]{32,400}$/.test(t)) throw new Error("la." + k + " must be a hex token");
+      o[k] = t;
+    }
+    return o;
+  }
+
+  // {app, bundleId, token, env, muted?, profile?, label?, road?, forget?, la?}; same token again just refreshes it (and its
   // mute, profile, label and road). forget: true drops the token (a profile deleted in the app). `relay`: the call came
   // through the phone relay (server.mjs: an rpc), which makes the road "relay" whatever the body says. Throws a
   // string-message Error on bad input.
@@ -113,7 +128,7 @@ export function createApns({dir, hosts = APNS_HOSTS, log = console.log, now = Da
     if (!/^[\w.-]{3,120}$/.test(bundleId)) throw new Error("bundleId looks wrong");
     if (!/^[0-9a-f]{32,200}$/.test(token)) throw new Error("token must be the hex device token");
     if (b.profile != null && !/^[\w-]{1,64}$/.test(String(b.profile))) throw new Error("profile looks wrong");
-    const list = devices().filter(d => d.token !== token);
+    const all = devices(), old = all.find(d => d.token === token), list = all.filter(d => d.token !== token);
     if (b.forget === true) { save(list); return {ok: true, push: configured(), forgot: true}; }
     const d = {app, bundleId, token, env, at: now()};
     if (b.muted === true) d.muted = true; // the app's own Notifications switch is off (#1475): kept, but never pushed to
@@ -121,6 +136,11 @@ export function createApns({dir, hosts = APNS_HOSTS, log = console.log, now = Da
     const label = one(b.label).slice(0, 40);
     if (label) d.label = label;
     if (relay || b.road === "relay") d.road = "relay";
+    if (b.la != null) { // story #325: the Live Activity and widget switches and tokens
+      d.la = laOf(b.la);
+      // when the bridge first heard of this activity token: the 8-hour roll survives a bridge restart (code review 3)
+      if (d.la.token) d.la.tokenAt = old && old.la && old.la.token === d.la.token && old.la.tokenAt ? old.la.tokenAt : now();
+    }
     list.push(d);
     save(list.sort((x, y) => (x.at || 0) - (y.at || 0)).slice(-MAX_DEVICES)); // oldest registrations fall off past the cap
     return {ok: true, push: configured()};
@@ -224,6 +244,59 @@ export function createApns({dir, hosts = APNS_HOSTS, log = console.log, now = Da
     return pushAll(due, {aps: {badge: n}}, "badge", Math.floor(t / 1000) + 3600, t, "5");
   }
 
+  // The Lock Screen (story #325, bridge/activity.mjs): for each device that registered `la`, the Live Activity push its
+  // numbers call for (start, update, end; push type liveactivity on <bundle>.push-type.liveactivity) and, for one with the
+  // widget, a background push with the counts. `s` is activityNow()'s answer. A dead activity token drops that token
+  // only; the device stays. Called every ACTIVITY_TICK_MS; quiet when nothing changed.
+  const laMem = new Map(), widgetMem = new Map(); // device token → activitySent's memory / {sig, at}
+  async function notifyActivity(s) {
+    if (!configured()) return {sent: 0, off: true};
+    const t = now(), jobs = [];
+    for (const d of devices()) {
+      if (!d.la) continue;
+      const mem = activityRest(laMem.get(d.token) || {}, s);
+      laMem.set(d.token, mem);
+      const p = activityPlan(d.la, s, mem, t);
+      if (p) jobs.push({d, kind: "la", p});
+      const w = widgetPlan(d.la, s, widgetMem.get(d.token) || {}, t);
+      if (w) jobs.push({d, kind: "widget", w});
+    }
+    if (!jobs.length) return {sent: 0, tried: 0};
+    if (rejected && rejected.sig === cfg.sig && t - rejected.at < JWT_RETRY_FLOOR_MS) return {sent: 0, tried: jobs.length, waiting: JWT_RETRY_FLOOR_MS - (t - rejected.at)};
+    if (!jwt || rejected || jwtSig !== cfg.sig || t - jwtAt > JWT_TTL_MS) { jwt = makeJwt(cfg.pem, cfg.keyId, cfg.teamId, Math.floor(t / 1000)); jwtAt = t; jwtSig = cfg.sig; rejected = null; }
+    let sent = 0; const drop = []; // [device token, "token"|"start"]
+    for (const j of jobs) {
+      const d = j.d, la = j.kind === "la";
+      const to = la ? j.p.token : d.token;
+      const body = la ? {aps: activityAps(j.p, t)} : {aps: {"content-available": 1}, activity: j.w.payload};
+      const r = await send(hosts[d.env] || hosts.development, {token: to}, JSON.stringify(body), {
+        authorization: "bearer " + jwt, "apns-topic": la ? d.bundleId + ".push-type.liveactivity" : d.bundleId,
+        "apns-push-type": la ? "liveactivity" : "background", "apns-priority": String(la ? j.p.priority : 5),
+        "apns-expiration": String(Math.floor(t / 1000) + 3600), "content-type": "application/json"});
+      if (r.status === 200) {
+        sent++;
+        if (la) laMem.set(d.token, activitySent(laMem.get(d.token) || {}, j.p, s, t)); else widgetMem.set(d.token, {sig: j.w.sig, at: t});
+        if (la && j.p.event === "end") drop.push([d.token, "token", j.p.token]); // an ended activity's token is dead (plan review 1)
+        continue;
+      }
+      log(`APNs: ${d.app} ${la ? "activity " + j.p.event : "widget"} ${String(to).slice(0, 8)}… ${r.status} ${r.reason}`);
+      if (r.reason === "ExpiredProviderToken" || r.reason === "InvalidProviderToken") { rejected = {at: t, sig: cfg.sig}; break; }
+      // a dead activity token: drop it (a dead device token is the alert pushes' to drop)
+      if (la && (r.status === 410 || r.reason === "BadDeviceToken" || r.reason === "Unregistered")) drop.push([d.token, j.p.event === "start" ? "start" : "token", j.p.token]);
+      if (la) laMem.set(d.token, {...(laMem.get(d.token) || {}), failAt: t}); // a refused push is tried again a minute later, not every tick
+      else widgetMem.set(d.token, {...(widgetMem.get(d.token) || {}), at: t});
+    }
+    // only the token that was pushed to: a registration that brought a new one meanwhile keeps it
+    if (drop.length) save(devices().map(d => {
+      const gone = drop.filter(x => x[0] === d.token);
+      if (!gone.length || !d.la) return d;
+      const la = {...d.la}; for (const [, k, tok] of gone) if (la[k] === tok) delete la[k];
+      if (!la.token) delete la.tokenAt;
+      return {...d, la};
+    }));
+    return {sent, tried: jobs.length};
+  }
+
   // payload: one object for every device, or d => that device's (forDevice: its profile and label).
   async function pushAll(targets, payload, collapseId, expiresSec, t, priority = "10") {
     let sent = 0; const dead = new Set();
@@ -247,5 +320,7 @@ export function createApns({dir, hosts = APNS_HOSTS, log = console.log, now = Da
     if (dead.size) save(devices().filter(d => !dead.has(d.token)));
     return {sent, tried: targets.length};
   }
-  return {register, notifyAsk, notifyNote, notifyAll, notifyTodo, notifyBadge, configured, devices};
+  // Any device to watch the numbers for (server.mjs skips its tick otherwise).
+  const wantsActivity = () => devices().some(d => d.la && (d.la.on || d.la.widget));
+  return {register, notifyAsk, notifyNote, notifyAll, notifyTodo, notifyBadge, notifyActivity, wantsActivity, configured, devices};
 }

@@ -155,8 +155,8 @@
 //   Mac slept or the bridge was down is one past notBefore: it fires once on wake, never once per missed slot.
 //   A tick (any path: a hand tick, --todo-done, the last step, a worker's finished report) does not close it: todoTick
 //   adds a born-done run record {runOf: <row id>, run: n, doneNote "Run n of #id · daily 07:00 · Dec 19 07:12"} and
-//   re-arms the row (notBefore = the next due time after the tick, or after a due time still ahead: an early tick takes
-//   the coming slot; steps unticked; work, pushedAt, readyAt, ended, turnAt cleared; runs, lastRun). Each recurring
+//   re-arms the row (notBefore = the next due time after the tick; only a due row is ticked, a tick while armed or
+//   paused changes nothing; steps unticked; work, pushedAt, readyAt, ended, turnAt cleared; runs, lastRun). Each recurring
 //   row keeps its newest TODO_RUNS_KEEP records. A record's only hand action is delete (undo would make a twin row).
 //   `paused: true` (action `pause`; `resume` re-arms from now, never running what was missed) is one more wait, whatever
 //   its time. Action `drop` deletes a recurring row (the board may post it; it never deletes an ordinary row); its
@@ -901,6 +901,7 @@ function todosActOne(box, id, action, now, body, findAgent, findChange, mine) {
     const v = parseNotBefore(body ? body.notBefore : null, now);
     if ((+t.notBefore || 0) === v) return {todo: t, changed: false};
     if (v) { t.notBefore = v; t.blk = true; delete t.readyAt; } else delete t.notBefore; // cleared: the settle marks it ready (TODO READY)
+    if (todoRepeats(t)) delete t.pushedAt; // story #324: a recurring row's moved run pushes "Your turn" again
     t.rev = ++box.last;
     return {todo: t, changed: true};
   }
@@ -1007,12 +1008,12 @@ function repeatSet(box, t, i, action, body, now) {
   if (action === "drop") { box.todos.splice(i, 1); box.last++; return {todo: null, changed: true}; }
   if (action === "pause") {
     if (t.paused) return {todo: t, changed: false};
-    t.paused = true; t.blk = true; delete t.readyAt; t.rev = ++box.last;
+    t.paused = true; t.blk = true; delete t.readyAt; delete t.pushedAt; t.rev = ++box.last; // pushedAt: his next due time pushes again
     return {todo: t, changed: true};
   }
   if (action === "resume") {
     if (!t.paused) return {todo: t, changed: false};
-    delete t.paused; t.notBefore = nextDue(t.every, now); t.blk = true; delete t.readyAt; t.rev = ++box.last;
+    delete t.paused; t.notBefore = nextDue(t.every, now); t.blk = true; delete t.readyAt; delete t.pushedAt; t.rev = ++box.last;
     return {todo: t, changed: true};
   }
   if (t.done) throw fail(400, "#" + t.id + " is done; mark it not done first");
@@ -1026,7 +1027,7 @@ function repeatSet(box, t, i, action, body, now) {
   const no = everyRefusal(box, t);
   if (no) throw fail(400, no);
   if (t.every && t.every.text === e.text) return {todo: t, changed: false};
-  t.every = e; t.notBefore = nextDue(e, now); t.blk = true; delete t.readyAt; t.rev = ++box.last;
+  t.every = e; t.notBefore = nextDue(e, now); t.blk = true; delete t.readyAt; delete t.pushedAt; t.rev = ++box.last;
   return {todo: t, changed: true};
 }
 // The action `step` (to-do #295; see todoStepState above). An old run-on row whose steps are only cut on read gets them
@@ -1240,7 +1241,8 @@ function todoRun(box, t, now, by) {
   catchUpMark(rec);
   const runs = box.todos.filter(x => x.done && x.runOf === t.id).sort((a, b) => (a.doneAt || 0) - (b.doneAt || 0) || a.id - b.id);
   if (runs.length > TODO_RUNS_KEEP) { const drop = new Set(runs.slice(0, runs.length - TODO_RUNS_KEEP).map(x => x.id)); box.todos = box.todos.filter(x => !drop.has(x.id)); }
-  // re-arm: the next due time after the tick, or after a due time still ahead (an early tick takes the coming slot)
+  // re-arm: the next due time after the tick. Only a due row gets here: a tick while armed or paused changes nothing
+  // (todoNotDue above; plan review 1), so a retried tick never records a second run or skips a slot
   t.notBefore = nextDue(t.every, now);
   t.blk = true;
   t.runs = n; t.lastRun = now;
@@ -1326,9 +1328,9 @@ export function todoChips(r, byId, changes = null, now = Date.now()) {
 // lastRun?}, and its one line of words: "daily 07:00 · next Dec 19 07:00" | "· due since Dec 19 07:00" | "· paused".
 export function todoRepeatServed(t, now = Date.now()) {
   const at = +t.notBefore || 0, paused = todoPaused(t);
-  return {text: everyText(t.every), ...(paused ? {paused: true} : at > now ? {next: at} : {due: at}), runs: +t.runs || 0, ...(t.lastRun ? {lastRun: +t.lastRun} : {})};
+  return {text: everyText(t.every), ...(paused ? {paused: true} : at > now ? {next: at} : (at || +t.readyAt) ? {due: at || +t.readyAt} : {}), runs: +t.runs || 0, ...(t.lastRun ? {lastRun: +t.lastRun} : {})};
 }
-export const todoRepeatText = (rp, now = Date.now()) => rp.text + " · " + (rp.paused ? "paused" : rp.next ? "next " + notBeforeText(rp.next, now) : rp.due ? "due since " + notBeforeText(rp.due, now) : "due now");
+export const todoRepeatText = (rp, now = Date.now()) => rp.text + " · " + (rp.paused ? "paused" : rp.next ? "next " + notBeforeText(rp.next, now) : rp.due ? "due since " + notBeforeText(rp.due, now) : "due now"); // no time (moved to ready by hand): "due now", never an unset time
 export function todosView(box, since, opts = {}) {
   if (since != null && since !== "" && +since === box.last) return {last: box.last, unchanged: true};
   const now = opts.now == null ? Date.now() : +opts.now; // the not-before clock (to-do #211)

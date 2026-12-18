@@ -486,7 +486,7 @@
      "turn": "claude",
      "turnAt": 1799998200000,
      "repeat": {
-      "text": "1d",
+      "text": "24h",
       "due": 1799998200000,
       "runs": 1
      },
@@ -496,7 +496,7 @@
        "kind": "repeat",
        "id": "32",
        "role": "repeats",
-       "text": "1d · due since Jan 15 07:30",
+       "text": "24h · due since Jan 15 07:30",
        "tone": "plain"
       }
      ],
@@ -1339,7 +1339,7 @@
        "kind": "repeat",
        "id": "32",
        "role": "repeats",
-       "text": "1d · due since Jan 15 07:30",
+       "text": "24h · due since Jan 15 07:30",
        "tone": "plain"
       }
      ]

@@ -541,7 +541,14 @@ struct TodosPanel: View {
     /// An issue, plan or question-card row is never ticked by hand (the bridge refuses it): a plain mark where the box is,
     /// "?" for a card (answer it in Chat), "↗" for an issue, "¶" for a plan (docs/plans/2026-12-11-app-parity.md).
     @ViewBuilder private func tick(_ t: TodoItem) -> some View {
-        if t.canHandAct { tickBox(t) } else {
+        if t.canHandAct { tickBox(t) } else if t.repeating || t.runOf != nil {   // story #324: not due yet, or a finished run (a record)
+            Image(systemName: t.runOf != nil ? "checkmark" : t.repeatPaused ? "pause" : "clock").font(.system(size: 15, weight: .semibold))
+                .foregroundStyle(dim)
+                .frame(width: 44, height: 44)
+                .padding(.leading, 2)
+                .accessibilityLabel(t.runOf != nil ? "A finished run of to-do \(t.runOf ?? 0)" : t.repeatPaused ? "Paused: Resume it to bring it back" : "Not due yet: it comes back by itself")
+                .accessibilityIdentifier(TodosID.tick(t.id))
+        } else {
             Text(t.isCardQuestion || t.source == "unknown" ? "?" : t.source == "issue" || t.source == "ci" ? "\u{2197}" : "\u{b6}").font(.system(size: 17, weight: .semibold))
                 .foregroundStyle(dim)
                 .frame(width: 44, height: 44)

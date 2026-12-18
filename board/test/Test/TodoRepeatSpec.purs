@@ -13,7 +13,8 @@ import Component.Refs (noRefs)
 import Component.TodosHelpers (Tab(..), chipsOf, noFilter)
 import Component.TodosPanel as TodosPanel
 import Data.Argonaut.Core (fromObject, stringify)
-import Data.Array (elem)
+import Data.Array (any, elem)
+import Data.String (Pattern(..), contains)
 import Data.Either (Either(..))
 import Data.Map as M
 import Data.Maybe (Maybe(..), fromMaybe)
@@ -34,7 +35,7 @@ paused :: Maybe Todo
 paused = todo """{"id": 33, "title": "Weekly deps", "kind": "for-you", "detail": "d", "tab": "forYou", "blocked": true, "repeat": {"text": "mon 09:00", "paused": true, "runs": 0}, "chips": [{"kind": "repeat", "id": "33", "role": "repeats", "text": "mon 09:00 · paused", "tone": "plain"}], "actions": ["delete", "later", "resume", "drop"]}"""
 
 due :: Maybe Todo
-due = todo """{"id": 32, "title": "Morning summary", "kind": "for-claude", "detail": "d", "tab": "forClaude", "repeat": {"text": "1d", "due": 900, "runs": 1}, "chips": [{"kind": "repeat", "id": "32", "role": "repeats", "text": "1d · due since Dec 18 07:00", "tone": "plain"}], "actions": ["done", "delete", "foryou", "later", "pause", "drop"]}"""
+due = todo """{"id": 32, "title": "Morning summary", "kind": "for-claude", "detail": "d", "tab": "forClaude", "repeat": {"text": "24h", "due": 900, "runs": 1}, "chips": [{"kind": "repeat", "id": "32", "role": "repeats", "text": "24h · due since Dec 18 07:00", "tone": "plain"}], "actions": ["done", "delete", "foryou", "later", "pause", "drop"]}"""
 
 run :: Maybe Todo
 run = todo """{"id": 34, "title": "Look at last night's CI", "kind": "for-claude", "done": true, "doneAt": 900, "doneNote": "Run 2 of #31 · daily 07:00 · Dec 13 07:12", "tab": "done", "runOf": {"todo": 31, "n": 2, "text": "Run 2 · Dec 13 07:12"}, "actions": ["delete"]}"""
@@ -57,6 +58,14 @@ spec = describe "recurring to-dos (story #324)" do
     elem "text=repeats " f `shouldEqual` true
     elem "text=waits on " f `shouldEqual` false
     elem "text=mon 09:00 · paused" (facts ForYou paused [] Nothing) `shouldEqual` true
+  it "closed: Repeats · next first (Paused in its place), in Comes back later, never Blocked (UI review)" do
+    let f = facts ForClaude armed [] Nothing
+    any (contains (Pattern "text=Repeats · next ")) f `shouldEqual` true
+    elem "testid=ai.todos.repeats.31" f `shouldEqual` true
+    elem "testid=ai.todos.waiting" f `shouldEqual` true
+    elem "testid=ai.todos.blocked" f `shouldEqual` false
+    elem "text=Paused" (facts ForYou paused [] Nothing) `shouldEqual` true
+    elem "text=Repeats · due now" (facts ForClaude due [] Nothing) `shouldEqual` true
   it "not due: a disabled box (no tick); due: the usual tick box" do
     map canTick armed `shouldEqual` Just false
     map canTick due `shouldEqual` Just true

@@ -22,9 +22,11 @@ process.stdout.write(JSON.stringify(${body}));`;
 const NY = "America/New_York";
 
 test("parseEvery: spans, daily, a weekday list, weekdays and weekends; text is rebuilt from the numbers", () => {
-  assert.deepEqual(parseEvery("24h"), {kind: "span", ms: 24 * 3600e3, text: "1d"});
+  assert.deepEqual(parseEvery("24h"), {kind: "span", ms: 24 * 3600e3, text: "24h"});
   assert.deepEqual(parseEvery(" 30M "), {kind: "span", ms: 30 * 60e3, text: "30m"});
   assert.deepEqual(parseEvery("90min"), {kind: "span", ms: 90 * 60e3, text: "90m"});
+  assert.equal(parseEvery("1d").text, "24h");
+  assert.equal(parseEvery("2d").text, "2d");
   assert.deepEqual(parseEvery("1w"), {kind: "span", ms: 7 * 86400e3, text: "1w"});
   assert.deepEqual(parseEvery("daily 07:00"), {kind: "at", min: 420, text: "daily 07:00"});
   assert.deepEqual(parseEvery("Daily 7:05"), {kind: "at", min: 425, text: "daily 07:05"});

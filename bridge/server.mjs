@@ -4872,7 +4872,7 @@ const server = http.createServer(async (req, res) => {
     if (b.action === "undo" && r.changed && r.todo) changesRestoreFor((r.todo.blockedBy || []).filter(w => w.change != null).map(w => w.change)); // un-ticked: its swept change comes back, not "gone" (should-fix 2)
     const settled = todosSettle(box, todoAgents(box, null), Date.now(), todoChanges(box, null), todoSwept(box));
     if (r.changed || settled.changed) { todosSave(TODOS_FILE, box); if (r.changed) console.log(`to-do #${todoAct[1]}: ${b.action}`); todosClosedRows(box, settled.closed); todosReadyRows(box, settled.ready, b.action === "unblock" ? [actId] : waitedOnIt); }
-    if (r.changed && wasMine && (b.action === "done" || b.action === "delete" || (b.action === "step" && r.step && r.step.closed))) badgeChanged(); // one less waiting on him (should-fix 1)
+    if (r.changed && wasMine && (b.action === "done" || b.action === "delete" || (b.action === "step" && r.step && (r.step.closed || r.step.ran)) || b.action === "pause" || b.action === "drop")) badgeChanged(); // story #324: a run ticked, a recurring row paused or dropped // one less waiting on him (should-fix 1)
     if (r.changed && r.step && allows("tick-by-him", who)) todoStepTold(box, r.todo, r.step);
     if (r.changed && r.passed && r.passed.to === "claude") todoPassedBack(box, r.todo, r.passed); // "Back to Claude": his reason reaches Claude
     if (r.changed && r.stale) { // his answer on a "Still want these?" row: only his own tap decides what stays

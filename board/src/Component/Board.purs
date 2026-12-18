@@ -2387,7 +2387,7 @@ tick id done = do
       now <- H.gets _.now
       case r of
         Right _ -> do
-          H.modify_ \st -> st { ticking = delete id st.ticking, undo = if repeats then Nothing else Just { id, title: row.title, done, dismissed: false, at: now } }
+          H.modify_ \st -> st { ticking = delete id st.ticking, undo = if repeats then Nothing else Just { id, title: row.title, done, dismissed: false, at: now }, rowNote = if repeats then Just { text: "Done: " <> row.title <> ". This run is saved in Done; it comes back at its next time.", at: now } else st.rowNote }
           round [ PollTodos ]
         Left e -> do
           H.modify_ \st -> st { ticking = delete id st.ticking, todos = map (\t -> if t.id == id then t { done = row.done } else t) st.todos, tickError = Just { text: errorText e, at: now } }
@@ -2512,7 +2512,8 @@ repeatRow id what = do
       now <- H.gets _.now
       case r of
         Right _ -> do
-          H.modify_ \st -> st { ticking = delete id st.ticking }
+          let note = if what == "pause" then "Paused: " <> row.title <> ". No runs until you resume it." else if what == "resume" then "Resumed: " <> row.title <> ". It comes back at its next time." else "Deleted: " <> row.title <> ". Its finished runs stay in Done."
+          H.modify_ \st -> st { ticking = delete id st.ticking, rowNote = Just { text: note, at: now } } -- story #324 (UI review): say what happened
           round [ PollTodos ]
         Left e -> do
           H.modify_ \st -> st { ticking = delete id st.ticking, todos = if gone then st.todos <> [ row ] else st.todos, tickError = Just { text: errorText e, at: now } }

@@ -77,6 +77,19 @@ test("AC2: ready once at the due time (the TODO READY id), never before; the que
   assert.equal(r.chips[0].text, "daily 07:00 · due since Dec 19 07:00");
 });
 
+test("moved to ready by hand: served due is the ready time, never an unset (1970) time (UI review)", () => {
+  const box = box0();
+  const t = add(box), now = L(2026, 12, 18, 23, 0);
+  todosAct(box, t.id, "notbefore", now, {notBefore: "none"});
+  todosSettle(box, null, now);
+  const r = served(box, t.id, now + MIN);
+  assert.equal(r.repeat.due, now);
+  delete t.readyAt;
+  const r2 = served(box, t.id, now + MIN);
+  assert.equal(r2.repeat.due, undefined);
+  assert.equal(r2.chips[0].text, "daily 07:00 · due now");
+});
+
 test("AC2: a tick re-arms the row (next time, steps unticked, worker and push cleared) and records the run under Done", () => {
   const box = box0();
   const t = add(box, {detail: undefined, why: "nightly", steps: ["Open CI", "Say what is red"]}), due = L(2026, 12, 19, 7, 0);
@@ -257,6 +270,12 @@ test("a for-you recurring row gets its Your turn push again at each due time (pu
   t.pushedAt = L(2026, 12, 19, 7, 0);
   todosAct(box, t.id, "done", L(2026, 12, 19, 8, 0));
   assert.equal(t.pushedAt, undefined);
+  // pushed again after a pause and resume, a new schedule or a moved time (code review 1)
+  for (const [action, body] of [["pause", {}], ["resume", {}], ["every", {every: "daily 08:00"}], ["notbefore", {notBefore: "2h"}]]) {
+    t.pushedAt = 1;
+    todosAct(box, t.id, action, L(2026, 12, 19, 9, 0), body);
+    assert.equal(t.pushedAt, undefined, action);
+  }
   assert.equal(runsOf(box, t.id)[0].unseen, undefined, "his own tick: seen");
 });
 

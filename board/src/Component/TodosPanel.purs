@@ -99,6 +99,8 @@ render p =
   where
   r = rowsOf p.tab p.filter (shown p)
   catchUp = p.tab == CatchUp
+  waiting = filter (\t -> isJust t.repeat) r.blocked -- story #324: waiting for its time (or paused), not blocked
+  blocked = filter (\t -> isNothing t.repeat) r.blocked
   catchUpBar =
     if not catchUp || null r.ready then HH.text ""
     else
@@ -121,11 +123,15 @@ render p =
               <> map (row false) rest
       )
       <>
-        ( if null r.blocked then []
+        ( if null waiting then []
+          else [ HH.div [ cls [ "group" ], HP.title "Repeating to-dos: each comes back by itself at its next time", testId "ai.todos.waiting" ] [ HH.text ("Comes back later " <> show (length waiting)) ] ] <> map (row false) waiting
+        )
+      <>
+        ( if null blocked then []
           else
             [ HH.button [ cls [ "group", "blocked-head" ], HP.type_ HP.ButtonButton, testId "ai.todos.blocked", HE.onClick \_ -> FoldBlocked, HP.attr (HH.AttrName "aria-expanded") (if p.folded then "false" else "true") ]
-                [ HH.text ((if p.folded then "▸ " else "▾ ") <> "Blocked " <> show (length r.blocked)) ]
-            ] <> (if p.folded then [] else map (row true) r.blocked)
+                [ HH.text ((if p.folded then "▸ " else "▾ ") <> "Blocked " <> show (length blocked)) ]
+            ] <> (if p.folded then [] else map (row true) blocked)
         )
   row blocked t =
     let
@@ -136,7 +142,7 @@ render p =
         [ HH.div [ cls [ "row-head" ] ]
             [ HH.span [ cls [ "lead" ] ]
                 [ if catchUp then seenBox t
-                  else if isJust t.runOf then HH.span [ cls [ "tick", "run-mark", "dim" ], HP.title ("A finished run of #" <> maybe "" (show <<< _.todo) t.runOf <> ": a record. Delete removes this line only"), testId ("ai.todos.runmark." <> show t.id) ] [ HH.text "☑" ] -- story #324
+                  else if isJust t.runOf then HH.span [ cls [ "tick", "run-mark", "dim" ], HP.title ("A finished run of #" <> maybe "" (show <<< _.todo) t.runOf <> ": a record of when it ran"), testId ("ai.todos.runmark." <> show t.id) ] [ HH.text "☑" ] -- story #324
                   else if isJust t.repeat && not (canTick t) then HH.button [ cls [ "tick" ], HP.type_ HP.ButtonButton, HP.disabled true, HP.attr (HH.AttrName "aria-label") ("#" <> show t.id <> " is not due yet"), HP.title (if maybe false _.paused t.repeat then "Paused: Resume it and it comes back at its next time" else "Not due yet: it comes back by itself at its next time"), testId ("ai.todos.done." <> show t.id) ] [ HH.text "☐" ] -- story #324: armed or paused
                   else if not (canTick t) && (isExternal t || t.source == "unknown") then srcLink t
                   else if not (canTick t) then HH.span [ cls [ "src-link", "dim" ], HP.title (if isCardQuestion t then "A question card: it leaves the list when you answer it in Chat" else "No checkbox: the bridge does not let you mark this row done"), testId ("ai.todos.link." <> show t.id) ] [ HH.text "?" ]
@@ -167,7 +173,7 @@ render p =
             , HH.span [ cls [ "row-meta" ] ]
                 -- to-do #1272: a closed row keeps its meta on one line; what does not fit is hidden from the end (never the
                 -- number) and counted in "+N" (Utils/RowFit.js), so whose move it is and the status come first
-                ( [ case t.yourStep of
+                ( runOfChip t <> repeatHead opened t <> [ case t.yourStep of
                         Just y | not t.done -> HH.span [ cls [ "q-status", "your-step-tag" ], HP.title "The next move is yours: Claude waits for it", testId ("ai.todos.yourstep.tag." <> show t.id) ] [ HH.text ("Your step " <> show y.n <> " of " <> show y.of) ]
                         _ -> HH.text ""
                     , case t.idle of
@@ -188,7 +194,7 @@ render p =
                     -- review: a closed row draws its priority only when it is not the default (High, Low); opened, always
                     , if t.done || catchUp || (not opened && t.priority == "normal") then HH.text "" else RowActions.priorityChip (elem t.id p.ticking) t
                     ]
-                    <> runOfChip t <> endedChipHtml t <> workChipHtml t <> mapWithIndex (chip t) (chipsOf t) <> refChips p.refs t.title <> picsChip t <> stepsChip t <> storyChip ("ai.todos.story." <> show t.id) (M.lookup ("todo:" <> show t.id) p.stories)
+                    <> endedChipHtml t <> workChipHtml t <> mapWithIndex (chip t) (chipsOf t) <> refChips p.refs t.title <> picsChip t <> stepsChip t <> storyChip ("ai.todos.story." <> show t.id) (M.lookup ("todo:" <> show t.id) p.stories)
                     <>
                       [ reviewLink t
                       , srcTag t
@@ -362,7 +368,7 @@ render p =
         ]
           <> (if null t.images then [] else [ HH.div [ cls [ "pics" ], testId ("ai.todos.images." <> show t.id) ] (map (picture p.images p.zoomed ("Picture for to-do #" <> show t.id)) t.images) ])
           <> catMaybes
-            [ t.repeat <#> \rp -> fact "Repeats" "repeat" [ HH.text (rp.text <> (if rp.paused then " · paused" else maybe "" (\n -> " · next " <> stamp p.tz p.now n) rp.next <> maybe "" (\d -> " · due since " <> stamp p.tz p.now d) rp.due) <> " · " <> show rp.runs <> (if rp.runs == 1 then " run done" else " runs done")) ] -- story #324
+            [ t.repeat <#> \rp -> fact "Repeats" "repeat" [ HH.text (rp.text <> (if rp.paused then " · paused" else maybe "" (\n -> " · next " <> stamp p.tz p.now n) rp.next <> (if isNothing rp.next then maybe " · due now" (\d -> " · due since " <> stamp p.tz p.now d) rp.due else "")) <> " · " <> show rp.runs <> (if rp.runs == 1 then " run done" else " runs done")) ] -- story #324
             , Just (fact (if t.source == "review" then "Posted" else "Made") "kind" [ HH.text ((if t.source == "review" then "" else kindName t <> " · ") <> (if t.created > 0.0 then stamp p.tz p.now t.created <> " (" <> ago (p.now - t.created) <> ")" else "at an unknown time")) ]) -- to-do #1037: no "Kind" label or 24 h clock; a comment says only when it was posted
             , t.from >>= \f ->
                 if isJust f.msg || isJust f.agent || isJust f.app then Just
@@ -483,9 +489,15 @@ render p =
   fromMaybe' d = case _ of
     Just x -> x
     Nothing -> d
+  -- story #324 (UI review): the closed row says it repeats and when it comes back, first in its meta; Paused in warn
+  -- "pin": the closed row never folds it into +N (Utils/RowFit.js); opened, the repeats chip below says it all
+  repeatHead opened t = case t.repeat of
+    Just rp | not t.done && not opened -> [ HH.span [ cls [ "q-status", "repeat-chip", "pin", clsIf rp.paused "paused" ], HP.title (rp.text <> (if rp.paused then ": paused, no runs until you resume it" else ": it comes back by itself")), testId ("ai.todos.repeats." <> show t.id) ]
+        [ HH.text (if rp.paused then "Paused" else "Repeats · " <> maybe "due now" (\n -> "next " <> stamp p.tz p.now n) rp.next) ] ]
+    _ -> []
   -- story #324: a finished run says which and when, on the closed row; a tap shows the recurring row
   runOfChip t = case t.runOf of
-    Just r -> [ HH.button [ cls [ "chip", "run-of" ], HP.type_ HP.ButtonButton, HE.onClick \_ -> Jump ("todo:" <> show r.todo), HP.title ("A finished run of #" <> show r.todo <> ": show the recurring row"), testId ("ai.todos.runof." <> show t.id) ] [ HH.text (if r.text == "" then "Run " <> show r.n else r.text) ] ]
+    Just r -> [ HH.button [ cls [ "chip", "run-of", "pin" ], HP.type_ HP.ButtonButton, HE.onClick \_ -> Jump ("todo:" <> show r.todo), HP.title ("A finished run of #" <> show r.todo <> ": show the recurring row"), testId ("ai.todos.runof." <> show t.id) ] [ HH.text (if r.text == "" then "Run " <> show r.n else r.text) ] ]
     Nothing -> []
   -- story #324: in the open recurring row, Pause or Resume and Delete (it stops repeating; its finished runs stay in Done)
   repeatButtons t =
@@ -500,7 +512,7 @@ render p =
         <>
           ( if elem "drop" acts && p.dropAsk == Just t.id then
               [ HH.div [ cls [ "fix-ask", "drop-ask" ], testId ("ai.todos.drop.ask." <> show t.id) ]
-                  [ HH.div [] [ HH.text "Delete this recurring to-do? It stops coming back. Its finished runs stay in Done." ]
+                  [ HH.div [] [ HH.text "Delete this repeating to-do? It stops coming back. Its finished runs stay in Done." ]
                   , HH.button [ cls [ "chip" ], HP.type_ HP.ButtonButton, HE.onClick \_ -> RepeatTodo t.id "drop-cancel", testId ("ai.todos.drop.cancel." <> show t.id) ] [ HH.text "Cancel" ]
                   , HH.button [ cls [ "destructive" ], HP.type_ HP.ButtonButton, HP.disabled busy, HE.onClick \_ -> RepeatTodo t.id "drop", testId ("ai.todos.drop.confirm." <> show t.id) ] [ HH.text "Delete" ] -- the style guide's Destructive button, only as the confirming answer
                   ]

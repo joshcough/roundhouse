@@ -215,6 +215,8 @@ public struct TodoItem: Codable, Equatable, Identifiable, Sendable {
     /// bridge serves {repeat: {text, next?, due?, paused?, runs}}; an older bridge none.
     public var repeating: Bool = false
     public var repeatPaused: Bool = false
+    /// A done row that is one finished run of recurring row #runOf (its doneNote says which run and when).
+    public var runOf: Int? = nil
     /// The row's small line: "closes when … or …" while open, the done note once the bridge ticked it; nil: no line.
     public var closesLine: String? {
         if !done { let w = closesOn.map(\.text).filter { !$0.isEmpty }; return w.isEmpty ? nil : "closes when " + w.joined(separator: " or ") }
@@ -306,6 +308,7 @@ public struct TodoItem: Codable, Equatable, Identifiable, Sendable {
         let rp = (try? named.decodeIfPresent(TodoRepeatServed.self, forKey: NamedKey("repeat"))) ?? nil   // story #324
         repeating = rp != nil || (((try? c.decodeIfPresent(Bool.self, forKey: .repeating)) ?? nil) ?? false)
         repeatPaused = rp?.paused ?? (((try? c.decodeIfPresent(Bool.self, forKey: .repeatPaused)) ?? nil) ?? false)
+        runOf = ((try? named.decodeIfPresent(TodoRunOfServed.self, forKey: NamedKey("runOf"))) ?? nil)?.todo ?? ((try? c.decodeIfPresent(Int.self, forKey: .runOf)) ?? nil)
     }
 
     /// One line of the detail: words, or a command (shown in a monospaced box with a copy button; `text` without the "$ ").
@@ -350,6 +353,7 @@ public struct TodosPage: Decodable, Equatable, Sendable {
 
 /// A recurring row's served schedule (story #324): only whether it is paused is read; the chip carries the words.
 struct TodoRepeatServed: Decodable { var paused: Bool? }
+struct TodoRunOfServed: Decodable { var todo: Int }
 
 /// A JSON key by name, for a served field whose name a Swift property already uses.
 struct NamedKey: CodingKey {

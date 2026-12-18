@@ -83,7 +83,7 @@ final class ServedContractTests: XCTestCase {
         let paused = try XCTUnwrap(rows.first { $0.id == 33 }), run = try XCTUnwrap(rows.first { $0.id == 34 })
         XCTAssertTrue(armed.repeating); XCTAssertFalse(armed.repeatPaused)
         XCTAssertTrue(paused.repeatPaused)
-        XCTAssertFalse(run.repeating)
+        XCTAssertFalse(run.repeating); XCTAssertEqual(run.runOf, 31)
         XCTAssertEqual(armed.chips.filter(\.repeats).count, 1)
         XCTAssertTrue(armed.chips.first?.text.hasPrefix("daily 07:00 · next ") == true)
         XCTAssertEqual(paused.chips.first?.text, "mon 09:00 · paused")

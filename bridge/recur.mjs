@@ -22,7 +22,7 @@ export function everyText(e) {
   if (!e || typeof e !== "object") return "";
   if (e.kind === "span") {
     const ms = +e.ms;
-    for (const [u, k] of [["w", 7 * 86400e3], ["d", 86400e3], ["h", 3600e3], ["m", 60e3]]) if (ms % k === 0) return ms / k + u;
+    for (const [u, k] of [["w", 7 * 86400e3], ["d", 86400e3], ["h", 3600e3], ["m", 60e3]]) if (ms % k === 0 && (u !== "d" || ms >= 2 * k)) return ms / k + u; // one day reads 24h, as typed most
     return Math.round(ms / 60e3) + "m";
   }
   const time = p2(Math.floor(e.min / 60)) + ":" + p2(e.min % 60);

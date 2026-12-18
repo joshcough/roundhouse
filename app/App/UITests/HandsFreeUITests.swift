@@ -79,7 +79,7 @@ final class HandsFreeUITests: XCTestCase {
     func testTalkSendReadListenAgainThenStopByVoice() {
         answer("Deployed. The build is green.", delay: 4)
         // listens: at switch-on (his message), after the send (while waiting: nothing), after the reading ("stop")
-        let app = launch(turns: [["deploy", "deploy the app"], [], ["stop"]], speech: ["seconds": 4])
+        let app = launch(turns: [["", "", "", "", "deploy", "deploy the app"], [], ["", "", "", "", "stop"]], speech: ["seconds": 4])
         turnOn(app)
         XCTAssertTrue(text(app, "Listening…").waitForExistence(timeout: 5))
         shot("1-listening")
@@ -98,7 +98,7 @@ final class HandsFreeUITests: XCTestCase {
         waitFor("the capsule went away") { !app.id("shell.handsfree").exists }
     }
 
-    /// AC3, AC2 (a tap): his voice over the reading cuts it off ("Go ahead…"), what he says is sent; a tap anywhere ends it.
+    /// AC3, AC2 (a tap): his voice over the reading cuts it off ("Stopped reading. Listening…"), what he says is sent; a tap anywhere ends it.
     func testAnInterruptThenATapEndsIt() {
         answer("Here is a long answer about the branch and the tests and what is left.", delay: 1)
         let app = launch(turns: [["status please"], [], ["use the other branch"]], speech: ["seconds": 4, "bargeIn": [1]])
@@ -109,7 +109,7 @@ final class HandsFreeUITests: XCTestCase {
         waitFor("what he said over it was sent") { self.sent("use the other branch") }
         app.webViews.firstMatch.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.3)).tap()
         waitFor("a tap anywhere ended it") { !app.id("shell.handsfree").exists }
-        XCTAssertFalse(text(app, "Say “stop” or tap anywhere to end.").exists)
+        XCTAssertTrue(text(app, "Hands-free is off: you touched the screen.").waitForExistence(timeout: 5), "a touch says why it ended")
         shot("8-ended-by-tap")
     }
 

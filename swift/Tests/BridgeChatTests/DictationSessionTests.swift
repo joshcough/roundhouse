@@ -5,6 +5,7 @@ import XCTest
 @MainActor private final class FakeSession: DictationSessionControl {
     struct Refused: Error, CustomStringConvertible { var description: String { "Session activation failed" } }
     var refuseUsual = 0, refuseMixing = 0
+    var refuseOff = 0
     var on = false
     var mode: Bool?
     var calls: [String] = []
@@ -21,6 +22,7 @@ import XCTest
     }
     func setActive(_ want: Bool) throws {
         calls.append("active(\(want))")
+        if !want, refuseOff > 0 { refuseOff -= 1; throw Refused() }
         if want {
             if mode == false, refuseUsual > 0 { refuseUsual -= 1; throw Refused() }
             if mode == true, refuseMixing > 0 { refuseMixing -= 1; throw Refused() }
@@ -44,6 +46,27 @@ final class DictationSessionTests: XCTestCase {
         try s.activate(); s.deactivate()
         XCTAssertEqual(f.calls, ["configure(false)", "active(true)", "active(false)", "active(true)", "active(false)"],
                        "configured once; Speak after Stop only turns it on again")
+    }
+
+    /// Story #323, code review 8: a refused off (the voice still stopping) stays on record as on and is tried again shortly, so
+    /// other apps are not left ducked and the next Speak turns it off before it changes the category.
+    @MainActor func testARefusedOffIsTriedAgainAndTheNextStartTurnsItOffFirst() async throws {
+        let f = FakeSession(), s = DictationSession(control: f)
+        try s.activateHandsFree()
+        f.refuseOff = 1
+        s.deactivate()
+        XCTAssertTrue(s.active, "refused: still on")
+        try await Task.sleep(nanoseconds: UInt64((DictationSession.retryAfter + 0.3) * 1_000_000_000))
+        XCTAssertFalse(s.active, "the retry turned it off")
+        XCTAssertFalse(f.on)
+        try s.activateHandsFree()
+        f.refuseOff = 1
+        s.deactivate()
+        f.calls = []
+        try s.activate()
+        XCTAssertEqual(f.calls.prefix(2), ["active(false)", "configure(false)"], "off before the category changes")
+        try await Task.sleep(nanoseconds: UInt64((DictationSession.retryAfter + 0.3) * 1_000_000_000))
+        XCTAssertTrue(s.active, "a late retry never turns off a session started again")
     }
 
     /// Story #323, plan review 7: one owner of the session, so plain Speak after hands-free sets its own category again.

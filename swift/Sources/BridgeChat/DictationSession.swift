@@ -52,6 +52,7 @@ public extension DictationSessionControl {
                 }
                 try control.setActive(true)
                 active = true
+                ons += 1
                 if !refusals.isEmpty { Self.log.info("dictation session on after \(self.refusals.count) refusal(s), mixing \(mixing)") }
                 return
             } catch {
@@ -78,6 +79,7 @@ public extension DictationSessionControl {
                 }
                 try control.setActive(true)
                 active = true
+                ons += 1
                 return
             } catch {
                 refusals.append(String(describing: error))
@@ -89,11 +91,25 @@ public extension DictationSessionControl {
         throw DictationError.micBusy
     }
 
-    /// Off, telling the other apps they may play again. Safe to call when already off.
+    /// Off, telling the other apps they may play again. Safe to call when already off. Story #323 (code review 8): a refusal
+    /// (a voice still stopping) leaves `active` true, so the next start turns it off before it changes the category, and it is
+    /// tried once more after `retryAfter` seconds unless the session was turned on again meanwhile.
     public func deactivate() {
-        try? control.setActive(false)
-        active = false
+        ons += 1
+        do { try control.setActive(false); active = false } catch {
+            refusals.append(String(describing: error))
+            Self.log.error("session off refused: \(String(describing: error), privacy: .public)")
+            let mine = ons
+            Task { @MainActor [weak self] in
+                try? await Task.sleep(nanoseconds: UInt64(DictationSession.retryAfter * 1_000_000_000))
+                guard let self, self.ons == mine, self.active else { return }
+                if (try? self.control.setActive(false)) != nil { self.active = false }
+            }
+        }
     }
+    public static let retryAfter = 0.4
+    /// Counts every turn on or off, so a late retry never turns off a session started again.
+    private var ons = 0
 }
 
 #if os(iOS)

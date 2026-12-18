@@ -129,6 +129,7 @@ final class BoardHandsFreeTests: XCTestCase {
         XCTAssertNotEqual(engine.state, .listening)
         h.handle(.speak(id: "n1", text: "x", bargeIn: true))
         XCTAssertTrue(h.voice.spoken.isEmpty, "nothing is read in the background")
+        XCTAssertEqual(Set(events()), ["ended the app is not in front"], "code review 2: the page, which shows Listening, is told")
     }
 
     func testTheCapsulesStopTellsThePageWithNoReason() {
@@ -139,6 +140,26 @@ final class BoardHandsFreeTests: XCTestCase {
         XCTAssertTrue(sent[0].contains(#""event":"ended""#) && sent[0].contains(#""why":"""#))
         h.end(why: "again")
         XCTAssertEqual(sent.count, 1, "an ended session says it once")
+    }
+
+    /// Code review 3: with hands-free off, a sheet or an audio interruption leaves a plain Speak alone.
+    func testEndingWhenOffLeavesAPlainSpeakAlone() async throws {
+        let (h, engine, _) = make([["just speak"]])
+        h.dictation.start(draft: "", audio: nil, handsFree: false)
+        await wait("listening") { engine.state == .listening }
+        h.end(why: "a sheet opened")
+        XCTAssertEqual(engine.state, .listening)
+        XCTAssertTrue(sent.isEmpty)
+        h.dictation.cancel()
+    }
+
+    /// Code review 7: a note with nothing to say (only code) is done at once.
+    func testANoteWithNothingToSayIsDoneAtOnce() {
+        let (h, _, _) = make([])
+        h.handle(.speak(id: "n9", text: "```\nlet x = 1\n```", bargeIn: true))
+        XCTAssertTrue(h.voice.spoken.isEmpty)
+        XCTAssertEqual(events(), ["spoke n9"])
+        XCTAssertEqual(h.phase, .quiet)
     }
 
     func testNoAudioBackgroundMode() {

@@ -22,6 +22,15 @@ final class HandsFreeTests: XCTestCase {
         XCTAssertTrue(p.ended(at: 13.2))
     }
 
+    /// Code review 9: steady noise over the gate holds it open only `noiseHold` seconds past the last new word.
+    func testSteadyNoiseOnlyHoldsItOpenSoLong() {
+        var p = PauseDetector(pause: 1.6)
+        p.words("deploy the app", at: 10)
+        for t in stride(from: 10.0, through: 20.0, by: 0.1) { p.voiced(at: t) }
+        XCTAssertFalse(p.ended(at: 13.9))
+        XCTAssertTrue(p.ended(at: 14.2))
+    }
+
     func testNoWordsNeverEnds() {
         var p = PauseDetector(pause: 1.6)
         p.voiced(at: 1)

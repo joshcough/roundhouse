@@ -983,16 +983,19 @@ button.attach:disabled { opacity: .5; cursor: default; }
    alone: its label and the state line say it), the loop's state in words, and how to end it. 44 px target. */
 .handsfree { display: flex; align-items: center; gap: 12px; margin-bottom: 8px; min-height: 44px; }
 .hf-switch { flex: none; display: inline-flex; align-items: center; gap: 8px; min-height: 44px; padding: 0 12px 0 8px; border: 1px solid var(--grid); border-radius: 10px; background: var(--panel2); color: var(--text); cursor: pointer; font-weight: 600; }
-.hf-switch:hover:not(:disabled) { border-color: var(--accent); }
+@media (hover: hover) { .hf-switch:hover:not(:disabled) { border-color: var(--accent); } }
+.hf-switch:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
 .hf-switch:disabled { color: var(--dim); cursor: default; }
 .hf-track { position: relative; width: 34px; height: 20px; border-radius: 10px; background: var(--grid); flex: none; }
-.hf-knob { position: absolute; top: 2px; left: 2px; width: 16px; height: 16px; border-radius: 50%; background: var(--dim); transition: left .15s; }
+.hf-knob { position: absolute; top: 2px; left: 2px; width: 16px; height: 16px; border-radius: 50%; background: var(--text); transition: left .15s; }
 .hf-switch.on .hf-track { background: var(--accent); }
 .hf-switch.on .hf-knob { left: 16px; background: #fff; }
 .hf-text { min-width: 0; flex: 1; }
 .hf-state { font-weight: 600; overflow-wrap: anywhere; }
 .handsfree.on .hf-state { color: var(--text); }
 .hf-hint { overflow-wrap: anywhere; }
+.chat.hf-on .cq { counter-reset: hf-opt; }
+.chat.hf-on .cq .option .opt-label::before { counter-increment: hf-opt; content: counter(hf-opt) ". "; color: var(--accent); font-weight: 700; }
 @media (prefers-reduced-motion: reduce) { .hf-knob { transition: none; } }
 /* In the app the composer's buttons are touch targets: at least 44 pt (the style guide) */
 .nr-app .compose-row .attach, .nr-app .compose-row .speak, .nr-app .compose-row .send { min-height: 44px; min-width: 44px; }

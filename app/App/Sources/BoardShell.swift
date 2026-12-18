@@ -647,7 +647,7 @@ struct BoardShellView: View {
                 if handsFree?.on == true {   // story #323: the whole hands-free session has a native sign he can stop
                     Button { handsFree?.end(why: "") } label: {
                         HStack(spacing: 8) {
-                            Image(systemName: "waveform").foregroundStyle(BoardNative.bad).symbolEffect(.pulse)
+                            Image(systemName: "waveform").foregroundStyle(RoundhouseTheme.accent).symbolEffect(.pulse)
                             Text("Hands-free").foregroundStyle(RoundhouseTheme.text)
                             Text("Stop").fontWeight(.semibold).foregroundStyle(RoundhouseTheme.text)
                         }

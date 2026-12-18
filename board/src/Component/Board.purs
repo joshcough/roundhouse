@@ -2725,6 +2725,7 @@ hfRow s
       , canStart: hfCanStart s
       , why:
           if not s.threadLive then "Waiting for the bridge…"
+          else if s.listening || isJust s.micPending || s.refining then "Stop dictating first"
           else if trim s.draft /= "" || not (null s.shots) then "Send or clear your message first"
           else ""
       }
@@ -2733,6 +2734,7 @@ hfRow s
 -- | and the box is empty (no words, no pictures): what he typed is never sent or read over.
 hfCanStart :: State -> Boolean
 hfCanStart s = s.hfOffered && s.threadLive && trim s.draft == "" && null s.shots && not s.sending
+  && not s.listening && isNothing s.micPending && not s.refining   -- code review 6: not while a plain Speak runs
 
 -- | Story #323: one input to the hands-free loop, then its effects, each turned into what exists: the app's `nrNative`
 -- | messages, Send (its result read back from the state: SendNow returns nothing), a question card's answer by the tap's

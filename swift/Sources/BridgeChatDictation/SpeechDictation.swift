@@ -11,9 +11,28 @@ final class RequestBox: @unchecked Sendable {
     private var request: SFSpeechAudioBufferRecognitionRequest?
     /// The live engine's input (story #281), instead of a request.
     private var sink: (@Sendable (AVAudioPCMBuffer) -> Void)?
-    func set(_ r: SFSpeechAudioBufferRecognitionRequest?) { lock.lock(); request = r; sink = nil; lock.unlock() }
-    func set(sink s: (@Sendable (AVAudioPCMBuffer) -> Void)?) { lock.lock(); request = nil; sink = s; lock.unlock() }
-    func append(_ b: AVAudioPCMBuffer) { lock.lock(); let r = request, s = sink; lock.unlock(); r?.append(b); s?(b) }
+    /// Story #323 (review 1): buffers that arrive between the audio's start and the first request or sink (hands-free hands over
+    /// what it held while the voice spoke at once, inside `startDictationAudio`), given to that first target in order.
+    private var holding = false
+    private var pending: [AVAudioPCMBuffer] = []
+    static let pendingMax = 600
+    /// From now until a request or sink is set, keep what arrives (the start of a dictation).
+    func hold() { lock.lock(); holding = true; pending = []; lock.unlock() }
+    func set(_ r: SFSpeechAudioBufferRecognitionRequest?) { lock.lock(); defer { lock.unlock() }; request = r; sink = nil; flush() }
+    func set(sink s: (@Sendable (AVAudioPCMBuffer) -> Void)?) { lock.lock(); defer { lock.unlock() }; request = nil; sink = s; flush() }
+    /// Under the lock, so a buffer from the tap never overtakes the held ones.
+    private func flush() {
+        let held = pending; pending = []; holding = false
+        for b in held { request?.append(b); sink?(b) }
+    }
+    func append(_ b: AVAudioPCMBuffer) {
+        lock.lock(); defer { lock.unlock() }
+        if request == nil, sink == nil {
+            if holding, pending.count < Self.pendingMax { pending.append(b) }
+            return
+        }
+        request?.append(b); sink?(b)
+    }
 }
 
 /// Continuous dictation (#377: long speech was cut off). The recognizer ends a task on its own
@@ -77,6 +96,7 @@ final class RequestBox: @unchecked Sendable {
     public override func start(audio: DictationAudio) {
         guard state != .listening, starting == nil else { return }
         partial = ""
+        if state != .idle { state = .idle }   // story #323 (code review 4): a last refusal is not this start's
         worstLag = 0
         lastSpoken = 0
         answered = []
@@ -121,6 +141,7 @@ final class RequestBox: @unchecked Sendable {
         engine = DictationEngine.pick(liveAvailable: live != nil, modelInstalled: live != nil,
                                       setting: UserDefaults.standard.string(forKey: DictationEngine.settingKey))
         let box = self.box, rec: ClipRecorder? = recordsClip ? recorder : nil
+        box.hold()   // story #323: what the audio hands over at once waits for the first request
         do {
             try audio.startDictationAudio { box.append($0); rec?.append($0) }
         } catch {

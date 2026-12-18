@@ -10,6 +10,8 @@ import Component.HandsFree (Effect(..), Input(..), Model, Phase(..), Step, activ
 import Data.Array (any, elem, filter, foldl, length)
 import Data.Maybe (Maybe(..))
 import Data.Traversable (for_)
+import Data.Tuple (Tuple(..))
+import Data.String.CodeUnits as SCU
 import Test.Spec (Spec, describe, it)
 import Test.Spec.Assertions (shouldEqual)
 
@@ -80,13 +82,16 @@ spec = describe "Hands-free (story #323)" do
     it "the answer is read, then it listens again with no tap" do
       let r1 = run on.model [ at 1000.0 (Heard "hello there"), at 1500.0 SendOk ]
       r1.model.phase `shouldEqual` Waiting
-      r1.effects `shouldEqual` [ Listen ]
+      r1.effects `shouldEqual` [ ClearDraft, Listen ]
       let r2 = run r1.model [ at 3000.0 (Notes [ msg 1 1200.0 "hello there", note 7 2000.0 "All done." ]) ]
       r2.model.phase `shouldEqual` Speaking
       r2.effects `shouldEqual` [ Quiet, Speak { id: "n7", text: "All done.", bargeIn: true } ]
       let r3 = run r2.model [ at 5000.0 (Spoke "n7") ]
       r3.model.phase `shouldEqual` Listening
-      r3.effects `shouldEqual` [ Listen ]
+      r3.effects `shouldEqual` [ ClearDraft, Listen ]
+    it "an answer that came while sending is not waited for again (code review 13)" do
+      let r = run on.model [ at 1000.0 (Heard "hello"), at 1200.0 (Notes [ note 7 1100.0 "Hi." ]), at 1500.0 SendOk, at 3000.0 (Spoke "n7") ]
+      r.model.phase `shouldEqual` Listening
     it "two notes are read in order" do
       let r = run on.model [ at 1000.0 (Notes [ note 7 200.0 "One.", note 8 300.0 "Two." ]), at 2000.0 (Spoke "n7"), at 3000.0 (Spoke "n8") ]
       speaks r.all `shouldEqual` [ "n7", "n8" ]
@@ -139,9 +144,9 @@ spec = describe "Hands-free (story #323)" do
           , speakingNote
           , (step config 4000.0 BargeIn speakingNote).model
           ]
-      for_ phases \m -> for_ [ Tap, Key, SwitchOff ] \i -> do
+      for_ phases \m -> for_ [ Tuple Tap "you touched the screen", Tuple Key "you pressed a key", Tuple SwitchOff "" ] \(Tuple i why) -> do
         let r = step config 9000.0 i m
-        r.model.phase `shouldEqual` Stopped ""
+        r.model.phase `shouldEqual` Stopped why
         r.effects `shouldEqual` [ End ]
     it "hidden ends it" do
       (step config 1000.0 (Hidden "Chat left the screen") on.model).model.phase `shouldEqual` Stopped "Chat left the screen"
@@ -163,8 +168,9 @@ spec = describe "Hands-free (story #323)" do
       (step config 4000.0 Tick stopped).model.phase `shouldEqual` Stopped "x"
       (step config 7500.0 Tick stopped).model.phase `shouldEqual` Idle
       active stopped `shouldEqual` false
-    it "a tap of his own shows no reason" do
-      stateLine (step config 1000.0 Tap on.model).model `shouldEqual` Nothing
+    it "his own switch shows no reason; a touch says so (UI review 5)" do
+      stateLine (step config 1000.0 SwitchOff on.model).model `shouldEqual` Nothing
+      stateLine (step config 1000.0 Tap on.model).model `shouldEqual` Just "Hands-free is off: you touched the screen."
 
   describe "echo and interrupt (AC3)" do
     it "no Listen while Speaking" do
@@ -256,7 +262,25 @@ spec = describe "Hands-free (story #323)" do
       r2.effects `shouldEqual` [ Quiet, ClearDraft, AnswerCard { card: card1, label: "Run the tests" } ]
       any isSend r2.all `shouldEqual` false
       let r3 = step config 6500.0 (AnswerOk "Run the tests") r2.model
-      r3.effects `shouldEqual` [ Speak { id: "say:Answered: Run the tests.", text: "Answered: Run the tests.", bargeIn: true } ]
+      r3.effects `shouldEqual` [ Speak { id: "say:answered run the tests", text: "Answered: Run the tests.", bargeIn: true } ]
+    it "an option called Stop is that option while its card waits (code review 10)" do
+      let c = card1 { id = "c9", questions = [ { question: "Now?", header: "", multi: false, options: [ { label: "Stop", description: "" }, { label: "Go on", description: "" } ] } ] }
+      let r = run on.model [ at 1000.0 (Cards [ c ]), at 4000.0 (Spoke "qc9"), at 6000.0 (Heard "Stop.") ]
+      r.effects `shouldEqual` [ Quiet, ClearDraft, AnswerCard { card: c, label: "Stop" } ]
+    it "a note read while a card waits cannot be cut off, so no echo answers the card (code review 11)" do
+      let r = run on.model [ at 1000.0 (Cards [ card1 ]), at 4000.0 (Spoke "qc1"), at 5000.0 (Notes [ note 7 4500.0 "Option 2 is safer." ]) ]
+      r.effects `shouldEqual` [ Quiet, Speak { id: "n7", text: "Option 2 is safer.", bargeIn: false } ]
+    it "the line after a long answer has an id the app can send back (code review 5)" do
+      let long = "Run every test in the whole repository, then the slow ones on the Mac"
+      let c = card1 { id = "c8", questions = [ { question: "Which?", header: "", multi: false, options: [ { label: long, description: "" }, { label: "No", description: "" } ] } ] }
+      let r = run on.model [ at 1000.0 (Cards [ c ]), at 4000.0 (Spoke "qc8"), at 6000.0 (Heard long), at 6500.0 (AnswerOk long) ]
+      case r.effects of
+        [ Speak s ] -> do
+          (SCU.length s.id <= 64) `shouldEqual` true
+          let back = step config 8000.0 (Spoke (SCU.take 64 s.id)) r.model
+          back.model.phase `shouldEqual` Listening
+        es -> show es `shouldEqual` "one Speak"
+
     it "no match is sent as a message" do
       let r = run on.model [ at 1000.0 (Cards [ card1 ]), at 4000.0 (Spoke "qc1"), at 6000.0 (Heard "what does deploy do exactly") ]
       r.effects `shouldEqual` [ Quiet, SendText "what does deploy do exactly" ]

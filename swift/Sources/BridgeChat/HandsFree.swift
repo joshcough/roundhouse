@@ -31,9 +31,12 @@ public struct PauseDetector: Equatable, Sendable {
     /// A buffer the gate called voice.
     public mutating func voiced(at now: Double) { lastVoiced = now }
 
+    /// Story #323 (code review 9): steady noise (a car, music) keeps the gate open, so the voice only holds an utterance open for
+    /// `noiseHold` more seconds after the last new word.
+    public static let noiseHold = 2.5
     public func ended(at now: Double) -> Bool {
         guard !text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty, let c = lastChange else { return false }
-        return now - max(c, lastVoiced ?? 0) >= pause
+        return now - max(c, lastVoiced ?? 0) >= pause || now - c >= pause + Self.noiseHold
     }
 }
 

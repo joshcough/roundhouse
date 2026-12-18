@@ -32,11 +32,12 @@ import Component.CardsHelpers (answersOnTap)
 import Data.Array (catMaybes, cons, drop, elem, filter, find, findIndex, head, index, length, mapWithIndex, null, sortBy, take, uncons)
 import Data.Foldable (all, any)
 import Data.Int as Int
-import Data.Maybe (Maybe(..), fromMaybe, maybe)
+import Data.Maybe (Maybe(..), fromMaybe, isJust, isNothing, maybe)
 import Data.String (Pattern(..), joinWith, split, toLower, trim)
 import Data.String.Regex (replace)
 import Data.String.Regex.Flags (global, unicode)
 import Data.String.Regex.Unsafe (unsafeRegex)
+import Data.String.CodeUnits as SCU
 
 data Phase = Idle | Listening | Sending | Waiting | Speaking | Interrupted | Stopped String
 
@@ -149,7 +150,7 @@ itemId = case _ of
   NoteItem n -> "n" <> n.id
   QuestionItem c -> "q" <> c.id
   HoldItem h -> "h" <> h.id
-  SayItem t -> "say:" <> t
+  SayItem t -> "say:" <> SCU.take 40 (normal t)   -- code review 5: well under the 64 the page sends
 
 step :: Config -> Number -> Input -> Model -> Step
 step cfg now input m = case m.phase, input of
@@ -160,8 +161,8 @@ step cfg now input m = case m.phase, input of
   Stopped _, _ -> same m
   _, SwitchOn _ -> same m
   _, SwitchOff -> stop ""
-  _, Tap -> stop ""
-  _, Key -> stop ""
+  _, Tap -> stop "you touched the screen"   -- UI review 5: the reason, as for a stop word
+  _, Key -> stop "you pressed a key"
   _, Hidden why -> stop why
   _, NativeEnded why -> stop why
   _, Words w -> same (m { words = w, quietSince = if w then now else m.quietSince })
@@ -176,7 +177,7 @@ step cfg now input m = case m.phase, input of
     | otherwise -> heard t
   Listening, Silence -> quietCheck (go (m { phase = Listening }) [ Listen ])
   Waiting, Silence -> quietCheck (go m [ Listen ])
-  Sending, SendOk -> enterListen (m { unanswered = true }) []
+  Sending, SendOk -> enterListen (m { unanswered = not (any isNote m.queue) }) []   -- code review 13: an answer already came
   Sending, AnswerOk label -> speakNext (m { card = Nothing, queue = cons (SayItem ("Answered: " <> label <> ".")) m.queue }) []
   Sending, SendFailed why -> stop ("not sent: " <> why)
   Sending, AnswerFailed why -> stop ("not answered: " <> why)
@@ -223,6 +224,9 @@ step cfg now input m = case m.phase, input of
 
   heard t
     | trim t == "" = go m [ Listen ]
+    -- code review 10: an option called "Stop" is that option while its card waits
+    | Just c <- m.card, Just label <- find (\l -> normal l == normal t) (optionLabels c) =
+        go (m { phase = Sending, words = false, quietSince = now }) [ Quiet, ClearDraft, AnswerCard { card: c, label } ]
     | isStop t = stop "you said stop" `with` [ ClearDraft ]
     | Just c <- m.card, Just label <- matchOption (optionLabels c) t =
         go (m { phase = Sending, words = false, quietSince = now }) [ Quiet, ClearDraft, AnswerCard { card: c, label } ]
@@ -233,13 +237,13 @@ step cfg now input m = case m.phase, input of
   -- Listening or Waiting, unless something waits to be read and the box is empty
   enterListen x pre
     | not (null x.queue) && not x.words = speakNext x pre
-    | otherwise = go (x { phase = if x.unanswered then Waiting else Listening, reading = Nothing }) (pre <> [ Listen ])
+    | otherwise = go (x { phase = if x.unanswered then Waiting else Listening, reading = Nothing }) (pre <> [ ClearDraft, Listen ])   -- code review 12: no stale words in the box
 
   speakNext x pre = case uncons x.queue of
     Nothing -> enterListen x pre
     Just { head: i, tail } ->
       let
-        barge = bargeable i && x.falseBargeIns < 2
+        barge = bargeable i && x.falseBargeIns < 2 && isNothing x.card   -- code review 11: no echo may answer a waiting card
       in
         { model: x { phase = Speaking, since = now, queue = tail, reading = Just i, quietSince = now, bargeOk = barge }
         , effects: pre <> [ Speak { id: itemId i, text: itemText i, bargeIn: barge } ]
@@ -272,6 +276,11 @@ bargeable :: Item -> Boolean
 bargeable = case _ of
   NoteItem _ -> true
   SayItem _ -> true
+  _ -> false
+
+isNote :: Item -> Boolean
+isNote = case _ of
+  NoteItem _ -> true
   _ -> false
 
 itemText :: Item -> String
@@ -405,12 +414,12 @@ stateLine m = case m.phase of
   Idle -> Nothing
   Stopped "" -> Nothing
   Stopped why -> Just ("Hands-free is off: " <> why <> ".")
-  Listening -> Just "Listening…"
+  Listening -> Just (if isJust m.card then "Listening: say an option or its number…" else "Listening…")
   Sending -> Just "Sending…"
   Waiting -> Just "Waiting for Claude…"
-  Interrupted -> Just "Go ahead…"
+  Interrupted -> Just "Stopped reading. Listening…"
   Speaking -> Just case m.reading of
-    Just (QuestionItem _) -> "Reading the question"
-    Just (HoldItem _) -> "Reading the permission card"
-    Just (SayItem _) -> "Speaking"
-    _ -> "Reading Claude's answer"
+    Just (QuestionItem _) -> "Reading the question…"
+    Just (HoldItem _) -> "Reading the permission card. Allow or Deny needs your tap…"
+    Just (SayItem t) -> t
+    _ -> "Reading Claude's answer…"

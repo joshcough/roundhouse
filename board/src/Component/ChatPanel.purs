@@ -134,9 +134,9 @@ handsFreeRow = case _ of
           ( case r.line of
               Just l | r.on ->
                 [ HH.div [ cls [ "hf-state" ], testId "ai.chat.handsfree.state", HP.attr (HH.AttrName "role") "status" ] [ HH.text l ]
-                , HH.div [ cls [ "hf-hint", "dim", "small" ] ] [ HH.text "Say “stop” or tap anywhere to end." ]
+                , HH.div [ cls [ "hf-hint", "small" ] ] [ HH.text "Say “stop” or touch the screen to end. Buttons still work." ]
                 ]
-              Just l -> [ HH.div [ cls [ "hf-state", "dim" ], testId "ai.chat.handsfree.state", HP.attr (HH.AttrName "role") "status" ] [ HH.text l ] ]
+              Just l -> [ HH.div [ cls [ "hf-state" ], testId "ai.chat.handsfree.state", HP.attr (HH.AttrName "role") "status" ] [ HH.text l ] ]
               Nothing ->
                 [ HH.div [ cls [ "hf-hint", "dim", "small" ], testId "ai.chat.handsfree.hint" ]
                     [ HH.text (if r.canStart then "Talk, and hear Claude's answers, without tapping" else r.why) ]
@@ -151,7 +151,7 @@ render p =
     hfOn = maybe false _.on p.handsFree
   in
   HH.div
-    [ cls [ "chat", clsIf p.dropping "dropping" ]
+    [ cls [ "chat", clsIf p.dropping "dropping", clsIf hfOn "hf-on" ]   -- story #323 UI review 2: the cards number their options
     , testId "ai.chat.pane"
     , HE.handler (EventType "dragover") ChatDragOver
     , HE.handler (EventType "dragleave") ChatDragLeave
@@ -207,7 +207,7 @@ render p =
                     , testId "ai.chat.attach.input"
                     ]
                 ]
-            , if p.speak then
+            , if p.speak && not hfOn then   -- story #323 UI review 7: hands-free has its own switch and Stop
                 HH.button
                   [ cls [ "speak", clsIf p.listening "on" ]
                   , HP.type_ HP.ButtonButton

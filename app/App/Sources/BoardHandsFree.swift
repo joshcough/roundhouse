@@ -36,6 +36,7 @@ final class BoardHandsFree {
     @ObservationIgnored private var watch: Task<Void, Never>?
     @ObservationIgnored private var listenAt = 0.0
     @ObservationIgnored private var sawListening = false
+    @ObservationIgnored private var heldFromVoiceEnd = false
     @ObservationIgnored private var observers: [NSObjectProtocol] = []
 
     init(dictation: BoardDictation, audio: HandsFreeAudioSource, voice: HandsFreeVoice) {
@@ -96,11 +97,13 @@ final class BoardHandsFree {
         }
     }
 
+    /// Code review 2: a refusal on the first ask is still told to the page (it already shows Listening).
     private func open() -> Bool {
-        guard inFront() else { end(why: "the app is not in front"); return false }
+        guard inFront() else { end(why: "the app is not in front", always: true); return false }
         if on { return true }
+        dictation.cancel()   // code review 6: a plain Speak still running gives up the microphone first
         do { try audio.open() } catch {
-            end(why: DictationError.words(for: error)); return false
+            end(why: DictationError.words(for: error), always: true); return false
         }
         on = true
         keepAwake(true)
@@ -110,7 +113,9 @@ final class BoardHandsFree {
     func listen() {
         guard open() else { return }
         voice.stop()
-        if phase != .listening { audio.clearHeld() }
+        // code review 14: after a reading ended by itself the hold runs from the voice's end (his first words); otherwise it is stale
+        if phase != .listening && !heldFromVoiceEnd { audio.clearHeld() }
+        heldFromVoiceEnd = false
         startRecognition()
     }
 
@@ -119,10 +124,15 @@ final class BoardHandsFree {
         stopRecognition()
         gate.reset()
         let barge = bargeIn && (audio.echoCancelled || Self.silent)
+        let words = HandsFreeSpeech.words(text)
+        guard !words.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else {   // code review 7: nothing to say (only code or a picture)
+            voice.stop(); phase = .quiet; send(BoardNative.handsFreeScript("spoke", id: id)); return
+        }
         phase = .speaking(id: id, bargeIn: barge)
-        voice.speak(id: id, text: HandsFreeSpeech.words(text)) { [weak self] in
+        voice.speak(id: id, text: words) { [weak self] in
             guard let self, self.phase == .speaking(id: id, bargeIn: barge) else { return }
             self.audio.clearHeld()   // the voice's own tail
+            self.heldFromVoiceEnd = true
             self.phase = .quiet
             self.send(BoardNative.handsFreeScript("spoke", id: id))
         }
@@ -135,8 +145,14 @@ final class BoardHandsFree {
     }
 
     /// Everything off. `why` nil: the page asked (it already knows); else the page is told why ("" for his own Stop).
-    func end(why: String?) {
+    /// Code review 3: when it is already off nothing is touched (a sheet or a route change must not cancel a plain Speak);
+    /// `always` tells the page even then (a refused first ask).
+    func end(why: String?, always: Bool = false) {
         let was = on || phase != .off
+        guard was else {
+            if always, let why { send(BoardNative.handsFreeScript("ended", why: why)) }
+            return
+        }
         watch?.cancel(); watch = nil
         dictation.cancel()
         voice.stop()

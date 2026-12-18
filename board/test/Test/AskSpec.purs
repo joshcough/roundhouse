@@ -22,14 +22,14 @@ import Test.TodoPicturesSpec (htmlFacts)
 import Utils.Json (parse)
 
 work :: WorkView
-work = { kindsOff: [], hidden: [], reveal: false, jobFolds: [] }
+work = { kindsOff: [], hidden: [], reveal: false, jobFolds: [], ticketFolds: [] }
 
 row :: String -> String -> String -> Maybe Agent
 row id group extra = parse ("""{"id": """ <> show id <> """, "label": "Wait for the build", "state": "running", "worker": "job", "startedAt": 0, "show": {"group": """ <> show group <> """, "kind": "stalled", "tone": "orange", "line": "Stuck: waits on a job that already ended", "step": false}""" <> extra <> "}") >>= decodeAgent
 
 props :: Array Agent -> Array String -> Array String -> Number -> AgentsPanel.Props
 props agents open asking now =
-  { refs: refCtx false [] false [], agents, work, tab: "now", finished: Nothing, scope: Nothing, counts: Nothing, olderMore: false, now, dismissed: [], tz: 0.0, filter: "", search: "", cursor: Nothing, flash: Nothing, loaded: true, open, images: M.empty, zoomed: [], changes: [], todos: [], wrongAsk: Nothing, stopAsk: Nothing, wrongSending: [], resumeSending: [], wrongNote: Nothing, stories: M.empty, ask: { now, asking }, askNote: Nothing }
+  { refs: refCtx false [] false [], agents, work, tab: "now", finished: Nothing, scope: Nothing, counts: Nothing, olderMore: false, now, dismissed: [], tz: 0.0, filter: "", search: "", cursor: Nothing, flash: Nothing, loaded: true, open, images: M.empty, zoomed: [], changes: [], todos: [], wrongAsk: Nothing, stopAsk: Nothing, wrongSending: [], resumeSending: [], wrongNote: Nothing, stories: M.empty, ask: { now, asking }, storyList: [], askNote: Nothing }
 
 has :: Array String -> String -> Boolean
 has f x = elem x f

@@ -1251,6 +1251,27 @@ button.row.jobs-folded { display: flex; align-items: baseline; gap: 8px; width: 
 button.row.jobs-folded:hover { color: var(--text); }
 button.row.jobs-folded .title { flex: 1 1 0; min-width: 0; overflow-wrap: anywhere; font-size: 13px; } /* to-do #1054 review: wraps, never cut off */
 @media (pointer: coarse) { .row-head > .jobs-chev { min-height: 44px; padding: 0 12px; } button.row.jobs-folded { min-height: 44px; align-items: center; } }
+/* story #282 (#1473): the ticket (a to-do or a story) a piece of work is on, its agents under it and their jobs under
+   them. One level of indent (12 px) inside a hairline card, so Huge text at 390 px keeps its width for the words. */
+.ticket { display: flex; flex-direction: column; gap: 6px; border: 1px solid var(--grid); border-radius: 12px; padding: 2px 8px 8px 12px; }
+.ticket.shut { padding-bottom: 2px; }
+.ticket.shut:has(> .row) { padding-bottom: 8px; } /* folded, a row that needs him still shows under the header */
+.ticket-head { display: flex; flex-wrap: wrap; align-items: center; gap: 2px 8px; }
+.ticket-toggle { flex: 1 1 12em; min-width: 0; min-height: 36px; display: flex; align-items: baseline; gap: 6px; background: none; border: 0; padding: 6px 0; color: var(--text); font: inherit; text-align: left; cursor: pointer; }
+.ticket-toggle:hover .ticket-name { color: var(--accent); }
+.ticket-toggle .chev { flex: none; width: 1em; color: var(--dim); font-size: 12px; }
+.ticket-name { flex: none; font-weight: 600; white-space: nowrap; }
+.ticket-title { flex: 1 1 0; min-width: 0; overflow-wrap: anywhere; } /* wraps, never cut off */
+.ticket-meta { display: flex; flex-wrap: wrap; align-items: center; gap: 2px 8px; font-size: 12px; color: var(--dim); }
+.ticket-meta > * { white-space: nowrap; }
+.ticket-meta > * + *::before { content: "·"; margin-right: 8px; color: var(--dim); }
+.ticket-state { font-weight: 600; }
+.ticket-state.tone-orange { color: var(--warn); } .ticket-state.tone-red { color: var(--bad); }
+.ticket-open { flex: none; }
+.ticket-other { font-size: 12px; font-weight: 600; color: var(--dim); margin: 4px 0 0 2px; }
+.ticket-tag { font-size: 12px; color: var(--dim); border: 1px solid var(--grid); border-radius: 6px; padding: 0 6px; }
+@container work-rows (max-width: 480px) { .ticket-meta { order: 3; flex-basis: 100%; padding-left: calc(1em + 6px); } } /* a phone: the count and state go under the name */
+@media (pointer: coarse) { .ticket-toggle, .ticket-open { min-height: 44px; } }
 .ref-link { color: var(--accent); text-decoration: underline; text-underline-offset: 2px; white-space: nowrap; }
 /* story #149: the Plan lane (docs/plans/2026-12-16-stories.md section 9), read-only */
 .plan { --link: #7D95F0; }

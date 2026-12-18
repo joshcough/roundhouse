@@ -16,6 +16,7 @@ import Prelude
 import Bridge.Types.Agent (Agent, AgentCounts, NowCounts)
 import Bridge.Types.Change (Change)
 import Bridge.Types.Todo (Todo)
+import Bridge.Types.Story (Story)
 import Bridge.Types.Watcher (Watcher)
 import Component.WatchersHelpers (watcherBit, watcherStatus, watchersShown)
 import Component.AgentsHelpers (pillKinds)
@@ -30,11 +31,11 @@ import Component.PlanPanel (storyChip)
 import Component.Action (Action(..))
 import Component.RowActions (agentBar)
 import Component.RowActions as RowActions
-import Component.AgentsHelpers (Entry, chevText, kindOf, olderShown, StartedBy(..), WorkView, endedText, justFinished, sentenceParts, searchHint, stepParts, finishedMatch, finishedRows, foldTitle, groups, hiddenRows, hideable, iconLabel, iconShape, isHidden, isJob, jobAbout, jobFailLine, jobStatus, jobsFold, jobsFolded, kept, stepMark, times, finishedLine, kindName, kindPill, nowParts, line, links, nowRows, startedBy, tree, treeIds, visibleRows, workerTag, resumable, stoppable, wrongable)
+import Component.AgentsHelpers (Card, Entry, Ticket, cardCount, cardEntries, cardExtra, cardState, chevText, kindOf, ticketCards, ticketFolded, ticketName, ticketOf, ticketTitle, workIds, olderShown, StartedBy(..), WorkView, endedText, justFinished, sentenceParts, searchHint, stepParts, finishedMatch, finishedRows, foldTitle, groups, hiddenRows, hideable, iconLabel, iconShape, isHidden, isJob, jobAbout, jobFailLine, jobStatus, jobsFold, jobsFolded, kept, stepMark, times, finishedLine, kindName, kindPill, nowParts, line, links, nowRows, startedBy, tree, visibleRows, workerTag, resumable, stoppable, wrongable)
 import Component.View (button, domId, empty, picture, testId)
-import Data.Array (catMaybes, concatMap, elem, filter, length, mapWithIndex, null)
+import Data.Array (any, catMaybes, concatMap, elem, filter, length, mapWithIndex, null)
 import Data.Int (round)
-import Data.Maybe (Maybe(..), maybe)
+import Data.Maybe (Maybe(..), isJust, maybe)
 import Data.String as S
 import Data.String (Pattern(..), contains, drop, joinWith, lastIndexOf, take, toLower, trim)
 import Data.Array as A
@@ -72,6 +73,7 @@ type Props =
   , resumeSending :: Array String -- to-do #925: paused rows whose Resume is on its way
   , wrongNote :: Maybe { id :: String, text :: String }
   , stories :: Map String StoryTag -- story #149: "agent:<id>" → the story it is on (its tag opens it on the Plan)
+  , storyList :: Array Story -- story #282: the stories' titles, for the Work column's ticket cards
   , ask :: RowActions.AskState -- story #170: ❓ on a Work row (sent rows read "❓ Sent")
   , askNote :: Maybe { id :: String, text :: String } -- a ❓ that did not go, on its row
   }
@@ -138,7 +140,7 @@ vis p = visibleRows p.work p.agents
 
 -- | The rows in screen order (the cursor walks them).
 rowIds :: Props -> Array String
-rowIds p = map (\id -> "agent:" <> id) (if p.tab == "finished" then map _.id (finishedShown p) else treeIds p.work (shown p (nowRows (vis p))))
+rowIds p = map (\id -> "agent:" <> id) (if p.tab == "finished" then map _.id (finishedShown p) else workIds p.work (ticketOf p.agents p.todos) (shown p (nowRows (vis p))))
 
 -- | The panel; the watchers (to-do #480: the jobs that run on a schedule, GET /v1/watchers) come apart from Props.
 render :: forall w. Array Watcher -> Props -> HH.HTML w Action
@@ -206,6 +208,7 @@ render ws p =
                   , HH.span [ cls [ "title" ] ] [ HH.text a.label ]
                   , HH.text " "
                   , HH.span [ cls [ "dim", "nb" ] ] [ HH.text (endedText p.tz p.now a) ]
+                  , maybe (HH.text "") (\t -> HH.span [ cls [ "ticket-tag", "nb" ], testId ("ai.agents.justFinished.ticket." <> a.id) ] [ HH.text (ticketName t) ]) (tk a) -- story #282: the ticket it was on
                   ]
               ]
           )
@@ -214,10 +217,57 @@ render ws p =
   -- to-do #405: a job under the agent that started it (indented), identical waits folded into one row
   group (Tuple g title) =
     let
-      entries = tree (shown p (nowRows (vis p))) g
+      entries = tree nowList g
     in
       if null entries then []
-      else [ HH.h3 [ cls [ "group" ], testId ("ai.agents.group." <> g) ] [ HH.text title ] ] <> concatMap entry entries
+      else [ HH.h3 [ cls [ "group" ], testId ("ai.agents.group." <> g) ] [ HH.text title ] ] <> concatMap (card g) (ticketCards tk entries)
+  -- story #282 (#1473): the ticket (to-do or story) a row works on, its agents under it and their jobs under them
+  nowList = shown p (nowRows (vis p))
+  tk = ticketOf p.agents p.todos
+  -- rows with no ticket: as today, under "Other" once any row of Now has one (none: nothing changes)
+  anyTicket = any (isJust <<< tk) nowList
+  card :: String -> Card -> Array (HH.HTML w Action)
+  card g c = case c.ticket of
+    Nothing -> (if anyTicket then [ HH.div [ cls [ "ticket-other" ], testId ("ai.agents.ticket." <> g <> ".other") ] [ HH.text "Other" ] ] else []) <> concatMap entry c.entries
+    Just t ->
+      let
+        tid = "ai.agents.ticket." <> g <> "." <> t.key
+        shut = ticketFolded p.work t.key
+      in
+        [ HH.div [ cls [ "ticket", clsIf shut "shut" ], testId tid, HP.attr (HH.AttrName "role") "group", HP.attr (HH.AttrName "aria-label") (ticketName t) ]
+            ([ ticketHead tid t c shut ] <> concatMap entry (cardEntries p.work c))
+        ]
+  ticketHead :: String -> Ticket -> Card -> Boolean -> HH.HTML w Action
+  ticketHead tid t c shut =
+    let
+      name = ticketName t
+      title = ticketTitle p.todos p.storyList t
+      meta = catMaybes
+        [ (\x -> HH.span [ cls [ "ticket-extra" ], testId (tid <> ".extra") ] [ HH.text x ]) <$> cardExtra c
+        , (\x -> HH.span [ cls [ "ticket-count" ], testId (tid <> ".count") ] [ HH.text x ]) <$> cardCount c
+        , (\x -> HH.span [ cls [ "ticket-state", "tone-" <> x.tone ], testId (tid <> ".state") ] [ HH.text x.text ]) <$> cardState c
+        ]
+      opener = if t.kind == "story" then PlanOpen (Just t.ref) else Jump ("todo:" <> show t.num)
+      openWord = if t.kind == "story" then "Open story" else "Open to-do"
+    in
+      HH.div [ cls [ "ticket-head" ] ]
+        ( [ HH.button
+              [ cls [ "ticket-toggle" ]
+              , HP.type_ HP.ButtonButton
+              , HE.onClick \_ -> FoldTicket t.key
+              , HP.attr (HH.AttrName "aria-expanded") (if shut then "false" else "true")
+              , HP.title (if shut then "Show the agents on " <> name else "Fold the agents on " <> name <> " into this line")
+              , testId (tid <> ".toggle")
+              ]
+              ( [ HH.span [ cls [ "chev" ], HP.attr (HH.AttrName "aria-hidden") "true" ] [ HH.text (if shut then "▸" else "▾") ]
+                , HH.span [ cls [ "ticket-name" ] ] [ HH.text name ]
+                ]
+                  <> maybe [] (\x -> [ HH.span [ cls [ "ticket-title" ], testId (tid <> ".title") ] [ HH.text x ] ]) title
+              )
+          ]
+            <> (if null meta then [] else [ HH.span [ cls [ "ticket-meta" ] ] meta ])
+            <> [ HH.button [ cls [ "chip", "ticket-open" ], HP.type_ HP.ButtonButton, HE.onClick \_ -> opener, HP.title (openWord <> " " <> t.ref <> (if t.kind == "story" then " on the Plan" else " in the To do list")), HP.attr (HH.AttrName "aria-label") (openWord <> " " <> name), testId (tid <> ".open") ] [ HH.text openWord ] ]
+        )
 
   -- msg #806: an agent's Job rows fold into one line under it (its chevron; from 2 jobs up unless he chose otherwise);
   -- a failed or stuck job is never folded away

@@ -5,6 +5,8 @@ import test from "node:test";
 import assert from "node:assert/strict";
 import {agentsAuto, agentsApply, agentsSweep, agentsView, AGENT_YOUNG_MS} from "../bridge/agents.mjs";
 import {briefStory} from "../tools/brief-steps.mjs";
+import {startServer, sendJson} from "./helpers/fake-server.mjs";
+import {sandbox, run, hookEnv} from "./helpers/hook-runner.mjs";
 
 const box = () => ({last: 0, agents: [], young: [], spawns: [], made: []});
 const T = 10_000_000;
@@ -74,4 +76,15 @@ test("ticket 5: a queued hand row started for real keeps the to-dos it held", ()
   agentsApply(b, {id: "q1", event: "start", label: "q1"}, T + 2);
   const a = b.agents.find(x => x.id === "q1");
   assert.deepEqual([a.state, a.todoIds, a.label], ["running", [7], "Waits"]);
+});
+
+test("ticket 6: the hook's spawn event carries the brief's story (a helper's too)", async t => {
+  const sb = sandbox(), srv = await startServer(async (req, res) => sendJson(res, 200, {ok: true}));
+  t.after(() => srv.close());
+  const env = hookEnv(sb, {BRIDGE_URL: srv.url});
+  const base = over => ({session_id: "sess-1", transcript_path: "/tmp/t.jsonl", cwd: sb.root + "/guitar-app", permission_mode: "auto", hook_event_name: "PreToolUse", tool_name: "Agent", ...over});
+  await run(base({tool_use_id: "toolu_02", tool_input: {description: "Build the cards", prompt: "Goal: to-do #41. Build it\nStory: o/r#282 (all its criteria)", subagent_type: "general-purpose"}}), env);
+  await run(base({agent_id: "agent-w0", tool_use_id: "toolu_03", tool_input: {description: "Review the cards", prompt: "Review it.\nStory: o/r#282", subagent_type: "general-purpose"}}), env);
+  const spawns = srv.requests.filter(q => q.path === "/v1/agents/auto" && q.json && q.json.event === "spawn").map(q => q.json);
+  assert.deepEqual(spawns.map(x => [x.story || null, x.todos || null]), [["o/r#282", [41]], ["o/r#282", null]]);
 });

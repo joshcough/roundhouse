@@ -22,14 +22,14 @@ import Test.TodoPicturesSpec (htmlFacts)
 import Utils.Json (parse)
 
 work :: WorkView
-work = { kindsOff: [], hidden: [], reveal: false, jobFolds: [] }
+work = { kindsOff: [], hidden: [], reveal: false, jobFolds: [], ticketFolds: [] }
 
 agent :: String -> String -> String -> Maybe Agent
 agent id state extra = parse ("""{"id": """ <> show id <> """, "label": "Scroll fix", "state": """ <> show state <> """, "worker": "agent", "startedAt": 0, "show": {"group": "working", "kind": "working", "tone": "green", "line": "Working", "step": false}""" <> extra <> "}") >>= decodeAgent
 
 props :: Array Agent -> Maybe String -> AgentsPanel.Props
 props agents stopAsk =
-  { refs: refCtx false [] false [], agents, work, tab: "now", finished: Nothing, scope: Nothing, counts: Nothing, olderMore: false, now: 0.0, dismissed: [], tz: 0.0, filter: "", search: "", cursor: Nothing, flash: Nothing, loaded: true, open: [], images: M.empty, zoomed: [], changes: [], todos: [], wrongAsk: Nothing, stopAsk, wrongSending: [], resumeSending: [], wrongNote: Nothing, stories: M.empty, ask: { now: 0.0, asking: [] }, askNote: Nothing }
+  { refs: refCtx false [] false [], agents, work, tab: "now", finished: Nothing, scope: Nothing, counts: Nothing, olderMore: false, now: 0.0, dismissed: [], tz: 0.0, filter: "", search: "", cursor: Nothing, flash: Nothing, loaded: true, open: [], images: M.empty, zoomed: [], changes: [], todos: [], wrongAsk: Nothing, stopAsk, wrongSending: [], resumeSending: [], wrongNote: Nothing, stories: M.empty, ask: { now: 0.0, asking: [] }, storyList: [], askNote: Nothing }
 
 spec :: Spec Unit
 spec = describe "Stop on an agent row (story #151)" do

@@ -223,6 +223,8 @@ data Action
   | RevealHidden Boolean
   -- | Msg #806: an agent's Job rows folded or unfolded under it (its id, how many; board.workJobFolds)
   | FoldJobs String Int
+  -- | Story #282: a ticket card on Work folded or opened (its key, "todo:41" / "story:o/r#282"; board.workTicketFolds)
+  | FoldTicket String
   -- | #2026: a lane's List | Graph switch, and a graph opened over the board (Nothing: closed)
   | LaneGraph Lane Boolean
   | GraphWide (Maybe Lane)

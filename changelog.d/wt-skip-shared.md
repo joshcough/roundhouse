@@ -1,0 +1,1 @@
+- The worktree cleanup watcher never touches claude-bridge, night-roll-chat or claude-skills (shared with another profile), and watchers.json "worktrees" takes a "skip" list of paths.

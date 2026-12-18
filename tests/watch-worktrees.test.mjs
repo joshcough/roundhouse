@@ -261,10 +261,30 @@ test("no roots set: every repo with worktrees beside the live repos is watched, 
   assert.equal(existsSync(other), true, "the main checkout stays");
 });
 
+test("shared repos (claude-bridge, night-roll-chat, claude-skills) and any \"skip\" path are never listed or touched, even with a merged clean worktree", t => {
+  const w = world(t);
+  const mk = name => {
+    w.g(w.d, "clone", "-q", path.join(w.d, "remote.git"), name);
+    const r = path.join(w.d, name), p = path.join(w.d, name + "-wt", "done");
+    w.g(r, "worktree", "add", "-q", "-b", "done-" + name, p, "origin/main");
+    writeFileSync(path.join(p, "f.txt"), name); w.g(p, "add", "."); w.g(p, "commit", "-qm", name); w.g(p, "push", "-q", "-u", "origin", "done-" + name);
+    w.g(r, "fetch", "-q"); w.g(r, "merge", "-q", "--no-edit", "origin/done-" + name); w.g(r, "push", "-q", "origin", "main");
+    return {r, p};
+  };
+  const shared = mk("claude-skills"), mine = mk("mine"), custom = mk("custom");
+  const git = (args, cwd) => runner(w.env)(["git"], ["-C", cwd, ...args]);
+  assert.deepEqual(reposOf({repos: [shared.r, mine.r], roots: [w.d]}, w.state, {home: w.d, env: {}, git}), [mine.r, custom.r], "a listed or found shared repo is dropped");
+  assert.deepEqual(reposOf({repos: [custom.r], roots: [w.d], skip: [custom.r]}, w.state, {home: w.d, env: {}, git}), [mine.r], "skip: a path");
+  const r = w.pass({repos: [shared.r], roots: [w.d], skip: [custom.r]});
+  assert.doesNotMatch(r.text, /claude-skills-wt|custom-wt/);
+  assert.match(r.text, /removed .*mine-wt\/done/);
+  assert.equal(existsSync(shared.p), true); assert.equal(existsSync(custom.p), true); assert.equal(existsSync(mine.p), false);
+});
+
 test("settings: on by default every hour, dry run off; dryRun, stuckDays, minIdleHours, repos and roots checked", t => {
   const dir = tmp(t);
   let c = watchersConfigLoad(dir);
-  assert.deepEqual(c.worktrees, {on: true, auto: true, everySec: 3600, stuckDays: 7, minIdleHours: 2, dryRun: false, repos: [], roots: []});
+  assert.deepEqual(c.worktrees, {on: true, auto: true, everySec: 3600, stuckDays: 7, minIdleHours: 2, dryRun: false, repos: [], roots: [], skip: []});
   c = watchersConfigPatch(dir, "worktrees", {dryRun: true, roots: ["~/dev"], repos: ["/abs/repo"], stuckDays: 14});
   assert.deepEqual([c.worktrees.on, c.worktrees.dryRun, c.worktrees.roots, c.worktrees.repos, c.worktrees.stuckDays], [true, true, ["~/dev"], ["/abs/repo"], 14]);
   assert.equal(JSON.parse(readFileSync(path.join(dir, "watchers.json"), "utf8")).worktrees.on, undefined, "the default on is not written");

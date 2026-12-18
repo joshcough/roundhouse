@@ -3,8 +3,10 @@
 // for each repo it watches, every linked worktree (never the main checkout) whose branch is merged is removed, when it is
 // safe. Plain Node, no AI; git, gh and glab run as argument lists, never a shell.
 //   Repos: the live merger's registry (<state>/live-repos.json), the "repos" listed, and every repo with worktrees found
-//     right under one of the "roots" (Settings: watchers.json "worktrees" {repos: [...], roots: [...]}). No roots set:
+//     right under one of the "roots" (Settings: watchers.json "worktrees" {repos: [...], roots: [...], skip: [...]}). No roots set:
 //     the folders the registry's and listed repos live in (to-do #1593).
+//   Never the repos shared with another profile (SKIP_REPOS: claude-bridge, night-roll-chat, claude-skills, and their -wt
+//     folders) nor any repo at or under a "skip" path: not listed, removed or reported stuck.
 //   A detached worktree goes only from the repo's own <repo>-wt folder, at a commit already on a remote.
 //   Worker scratch (SCRATCH: *.log, *.log.state.json, .branch-*.diff, untracked) does not keep a worktree: those files
 //     are deleted one by one by path just before the remove. Ignored files (build folders) never keep it and go with it.
@@ -22,7 +24,7 @@
 // merged worktree has been kept for more than stuckDays (7) days (a dirty merged worktree, say), listing them; it ticks
 // itself when none is left. dryRun: decide and report, remove nothing.
 //   node tools/watch-worktrees.mjs [--once] [--dry-run] [--root <dir>]... [--repo <dir>]...
-//   (the bridge runs it; WATCHER_CONFIG {dryRun, stuckDays, minIdleHours, repos, roots}; WATCH_WT_GH, WATCH_WT_GLAB and
+//   (the bridge runs it; WATCHER_CONFIG {dryRun, stuckDays, minIdleHours, repos, roots, skip}; WATCH_WT_GH, WATCH_WT_GLAB and
 //   WATCH_WT_LSOF name other commands, for tests)
 // Exit 0 with one WATCHER-RESULT line (tools/watcher-pass.mjs); 1 when the pass itself cannot run.
 import {spawnSync} from "node:child_process";
@@ -33,7 +35,10 @@ import {watcherMain, readJson, writeJson} from "./watcher-pass.mjs";
 import {worktreeList, worktreeProtected, worktreeHeldBy} from "../bridge/worktrees.mjs";
 
 export const STATE_FILE = "watch-worktrees-state.json";
-export const DEFAULTS = {dryRun: false, stuckDays: 7, minIdleHours: 2, repos: [], roots: []};
+export const DEFAULTS = {dryRun: false, stuckDays: 7, minIdleHours: 2, repos: [], roots: [], skip: []};
+// Repos shared with another profile's Claude (its agents.json is not ours to read): never listed, removed or reported
+// stuck, by repo folder name (and so their <name>-wt folders). More in watchers.json "worktrees" {skip: [paths]}.
+export const SKIP_REPOS = ["claude-bridge", "night-roll-chat", "claude-skills"];
 const DAY = 24 * 3600 * 1000, HOUR = 3600 * 1000;
 const LIVE_STATES = new Set(["running", "waiting", "paused", "queued"]);
 
@@ -56,11 +61,14 @@ export function runner(env = process.env) {
 // The repos to look at: [main checkout path], each once.
 export function reposOf(cfg, dir, {home = os.homedir(), env = process.env, git} = {}) {
   const seen = new Map();
+  const skipPaths = (cfg.skip || []).map(p => real(expand(p, home)));
+  const skipped = main => SKIP_REPOS.includes(path.basename(real(main))) || skipPaths.some(sp => inside(real(main), sp) || inside(real(main) + "-wt", sp));
   const add = p => {
     if (!p || !fs.existsSync(p)) return;
     const r = git(["rev-parse", "--path-format=absolute", "--git-common-dir"], p);
     if (!r.ok) return;
     const common = r.out.trim(), main = path.basename(common) === ".git" ? path.dirname(common) : common;
+    if (skipped(main)) return;
     if (!seen.has(real(main))) seen.set(real(main), main);
   };
   const reg = env.LIVE_REPOS_FILE ? path.resolve(env.LIVE_REPOS_FILE) : path.join(dir, "live-repos.json");

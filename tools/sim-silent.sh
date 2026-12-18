@@ -34,7 +34,7 @@
 #                       returning volume is still its boot (default 30). While its boot is still going, a returning
 #                       volume is always its boot: SpringBoard publishes its default 60 late in a boot, and on a busy Mac
 #                       that came more than 30 s after the watch first silenced a simulator another run had just booted
-#                       (to-do #1744: a Roundhouse UI test booted an iPhone while a Fretworks run's watch was up; nothing
+#                       (to-do #1744: a Roundhouse UI test booted an iPhone while another app's run's watch was up; nothing
 #                       was launched on it yet, but the run failed as "came back"). A boot that has not finished within
 #                       SIM_SILENT_READY seconds of the watch first seeing the simulator counts as finished then.
 #   SIM_SILENT_DEVICES  the simulators' folder (default ~/Library/Developer/CoreSimulator/Devices)

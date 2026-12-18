@@ -588,9 +588,12 @@ compactButton s = case s.status >>= _.compact of
       note = case s.compactNote of
         Just n | s.now - n.at < 20000.0 -> [ HH.span [ cls [ "dim", "compact-note" ], testId "board.compactNote", HP.attr (HH.AttrName "role") "status" ] [ HH.text n.text ] ]
         _ -> []
+      -- a touch screen never shows the tooltip, so the reason sits beside the greyed button (#1414)
+      why = if c.ready || c.why == "" then [] else [ HH.span [ cls [ "dim", "compact-why" ], testId "board.compactWhy" ] [ HH.text c.why ] ]
     in
       HH.span [ cls [ "compact" ] ]
-        ( [ HH.button [ cls [ "chip", "compact-btn" ], HP.type_ HP.ButtonButton, HE.onClick \_ -> CompactSession, HP.disabled (not c.ready), HP.title tip, HP.attr (HH.AttrName "aria-label") tip, testId "board.compact" ] [ HH.text "Compact" ] ]
+        ( [ HH.button [ cls [ "chip", "compact-btn", if c.ready then "ready" else "waiting" ], HP.type_ HP.ButtonButton, HE.onClick \_ -> CompactSession, HP.disabled (not c.ready), HP.title tip, HP.attr (HH.AttrName "aria-label") tip, testId "board.compact" ] [ HH.text "Compact" ] ]
+            <> why
             <> note
         )
 

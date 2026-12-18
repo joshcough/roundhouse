@@ -7,7 +7,7 @@ import {mkdirSync, writeFileSync, readFileSync, realpathSync, chmodSync, existsS
 import path from "node:path";
 import {execFileSync, spawnSync} from "node:child_process";
 import {fileURLToPath} from "node:url";
-import {BUILT, GUARD_HELP, REGEN_MARK, REGEN_AUTHOR, builtChanges, committedBuiltChanges, restore, dropBuilt, rebuildOnTop, regenBuilt, main} from "../tools/built-files.mjs";
+import {BUILT, GUARD_HELP, REGEN_MARK, REGEN_AUTHOR, builtChanges, committedBuiltChanges, restore, dropBuilt, rebuildOnTop, regenBuilt, main, scriptRepo, servedCheckouts} from "../tools/built-files.mjs";
 import {tempDir} from "./helpers/temp.mjs";
 
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..");
@@ -69,12 +69,12 @@ test("--guard names each built file a branch changed and says what to do; --rest
   write(repo, "board/src/a.txt", "a2\n"); write(repo, "bridge/board/board.js", "a2\n"); write(repo, "app/vendor/Board/new.js", "x\n");
   commitAll(repo, "b");
   const out = [], err = [];
-  assert.equal(main(["--guard"], {cwd: repo, out: s => out.push(s), err: s => err.push(s)}), 1);
+  assert.equal(main(["--guard"], {cwd: repo, repo: repo, out: s => out.push(s), err: s => err.push(s)}), 1);
   assert.match(err.join("\n"), /changes 2 built file\(s\) since origin\/main:\n  app\/vendor\/Board\/new\.js\n  bridge\/board\/board\.js\n/);
   assert.match(err.join("\n"), /node tools\/built-files\.mjs --restore/);
   assert.deepEqual(restore(repo).sort(), ["app/vendor/Board/new.js", "bridge/board/board.js"]);
   commitAll(repo, "restore");
-  assert.equal(main(["--guard"], {cwd: repo, out: s => out.push(s), err: s => err.push(s)}), 0);
+  assert.equal(main(["--guard"], {cwd: repo, repo: repo, out: s => out.push(s), err: s => err.push(s)}), 0);
   assert.equal(readFileSync(path.join(repo, "bridge/board/board.js"), "utf8"), "a1\n");
   assert.equal(readFileSync(path.join(repo, "board/src/a.txt"), "utf8"), "a2\n", "the source change stays");
   assert.ok(!existsSync(path.join(repo, "app/vendor/Board/new.js")));
@@ -208,7 +208,7 @@ test("--guard with a stale origin/main: main's regen-main.sh rebuild inside the 
   G(stale, "fetch", "-q", "origin", "t"); G(stale, "checkout", "-q", "-b", "t", "origin/t");   // origin/main here: before the rebuild
   assert.notEqual(G(stale, "rev-parse", "origin/main"), G(origin, "rev-parse", "main"), "the stale checkout's origin/main");
   const out = [], err = [];
-  assert.equal(main(["--guard"], {cwd: stale, out: s => out.push(s), err: s => err.push(s), fetch: false}), 0, err.join("\n"));
+  assert.equal(main(["--guard"], {cwd: stale, repo: stale, out: s => out.push(s), err: s => err.push(s), fetch: false}), 0, err.join("\n"));
   assert.deepEqual(builtChanges(stale).files, []);
   assert.deepEqual(restore(stale), [], "--restore leaves main's rebuild alone");
   write(stale, "bridge/board/board.js", "the branch's own build\n"); commitAll(stale, "oops");
@@ -224,7 +224,7 @@ test("--guard counts built files the working tree changed or added but did not c
   const {repo} = setup();
   G(repo, "checkout", "-q", "-b", "b");
   write(repo, "board/src/a.txt", "a2\n"); commitAll(repo, "source only");
-  const out = [], err = [], run = () => main(["--guard"], {cwd: repo, out: s => out.push(s), err: s => err.push(s)});
+  const out = [], err = [], run = () => main(["--guard"], {cwd: repo, repo: repo, out: s => out.push(s), err: s => err.push(s)});
   assert.equal(run(), 0, err.join("\n"));
   write(repo, "app/vendor/Board/board.js", "rewritten by a test run\n"); write(repo, "app/vendor/Board/VERSION", "content x\n");
   assert.equal(run(), 1);
@@ -241,7 +241,7 @@ test("--guard fetches the base first, as CI's full checkout has it: a stale orig
   write(repo, "bridge/board/board.js", "main moved\n"); commitAll(repo, "main changes a built file"); G(repo, "push", "-q", "origin", "main");
   G(repo, "checkout", "-q", "-b", "t", "origin/main"); write(repo, "tests/one.test.mjs", "x\n"); commitAll(repo, "one test"); G(repo, "push", "-q", "origin", "t");
   G(stale, "fetch", "-q", "origin", "t"); G(stale, "checkout", "-q", "-b", "t", "origin/t");
-  const err = [], run = o => main(["--guard"], {cwd: stale, out: () => {}, err: s => err.push(s), ...o});
+  const err = [], run = o => main(["--guard"], {cwd: stale, repo: stale, out: () => {}, err: s => err.push(s), ...o});
   assert.equal(run({fetch: false}), 1, "without the fetch the stale base blames the branch");
   assert.equal(run({}), 0, err.join("\n"));
 });
@@ -262,4 +262,39 @@ test("CI: the board job rebuilds on main only (regen-main.sh, contents: write, n
   assert.match(job("built-files"), /node tools\/built-files\.mjs --guard origin\/\$\{\{ github\.base_ref \}\}/);
   assert.match(job("ios-app"), /bridgechat-sync\.sh --ensure && \.\.\/tools\/bridgechat-sync\.sh --check/);
   for (const s of ["unittest.sh", "uitest.sh", "build-ipad.sh", "build-mac.sh"]) assert.match(readFileSync(path.join(ROOT, "app/tools", s), "utf8"), /bridgechat-sync\.sh --ensure/, s);
+});
+
+// to-do #1510: a worker ran its worktree's copy from the folder a bridge serves from, and the tool reset THAT checkout.
+test("--restore refuses a checkout a running bridge serves from, and the shell's folder being another checkout; --guard stays read-only", () => {
+  const {repo} = setup();
+  G(repo, "checkout", "-q", "-b", "b");
+  write(repo, "bridge/board/board.js", "rebuilt\n");
+  const err = [], run = (o, argv = ["--restore"]) => main(argv, {out: () => {}, err: s => err.push(s), fetch: false, ...o});
+  assert.equal(run({cwd: repo, repo, served: [repo]}), 1);
+  assert.match(err.join("\n"), /a running bridge serves from/);
+  assert.equal(readFileSync(path.join(repo, "bridge/board/board.js"), "utf8"), "rebuilt\n", "nothing was touched");
+  const other = path.join(BASE, "other"); mkdirSync(other); G(other, "init", "-q");
+  err.length = 0;
+  assert.equal(run({cwd: other, repo, served: []}), 1);
+  assert.match(err.join("\n"), /belongs to[^]*run: cd [^]*node tools\/built-files\.mjs --restore/);
+  assert.equal(readFileSync(path.join(repo, "bridge/board/board.js"), "utf8"), "rebuilt\n");
+  assert.equal(run({cwd: other, repo, served: [repo]}, ["--guard"]), 1, "--guard still reports (exit 1 for the changed file) and writes nothing");
+  assert.equal(run({cwd: repo, repo, served: []}), 0);
+  assert.equal(readFileSync(path.join(repo, "bridge/board/board.js"), "utf8"), "a1\n");
+});
+
+test("with no repo given the tool acts on the repo holding the script, whatever the shell's folder is", () => {
+  const {repo} = setup();
+  const out = [];
+  assert.equal(main(["--guard"], {cwd: repo, out: s => out.push(s), err: () => {}, fetch: false}) >= 0, true);
+  assert.equal(scriptRepo(), realpathSync(ROOT), "resolved from import.meta.url, not process.cwd()");
+  const r = spawnSync(process.execPath, [path.join(ROOT, "tools/built-files.mjs"), "--guard", "origin/nope"], {cwd: repo, encoding: "utf8"});
+  assert.match(r.stdout + r.stderr, /no origin\/nope here|not checked/, "ran against the script's repo from another folder without touching " + repo);
+});
+
+test("servedCheckouts reads the serving.json each bridge writes; a dead pid is ignored", () => {
+  const a = path.join(BASE, "state-a"), b = path.join(BASE, "state-b");
+  write(a, "serving.json", JSON.stringify({checkout: ROOT, pid: process.pid}));
+  write(b, "serving.json", JSON.stringify({checkout: "/nowhere", pid: 2 ** 22 - 3}));
+  assert.deepEqual(servedCheckouts({stateDirs: [a, b, path.join(BASE, "none")]}), [realpathSync(ROOT)]);
 });

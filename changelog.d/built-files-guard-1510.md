@@ -1,0 +1,1 @@
+- tools/built-files.mjs acts on the repo that holds the script, not the shell's folder, and `--restore` refuses a checkout a running bridge serves from (the bridge now writes `serving.json` in its state folder) or a shell folder that is another checkout (to-do #1510).

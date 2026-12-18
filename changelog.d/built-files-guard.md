@@ -1,1 +1,0 @@
-- The built-files guard now also counts built files changed in the working tree and fetches its base first, so it says locally what CI says; app test and build scripts put app/vendor back as HEAD has it on exit instead of leaving VERSION rewritten.

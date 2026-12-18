@@ -1176,6 +1176,7 @@ svg.graph { zoom: var(--ts, 1); }
 .settings-intro { margin: 0 0 12px; color: var(--dim); font-size: 15px; }
 .settings-about { margin: 0 0 12px; font-size: 15px; }
 .settings-note { margin: 4px 0 8px; font-size: max(13px, calc(13px * var(--ts, 1))); }
+.settings-timing { border-top: 1px solid var(--grid); margin-top: 12px; padding-top: 12px; } /* story #281: the last dictation's line, apart from the choice */
 .settings-fact { margin: 8px 0; font-size: 15px; overflow-wrap: anywhere; }
 .settings-count { margin: 0 0 8px; font-size: 15px; font-weight: 600; }
 .settings-needs { color: var(--dim); }

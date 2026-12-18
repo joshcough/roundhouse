@@ -107,15 +107,14 @@ public struct DictationTiming: Sendable {
         defaults.data(forKey: lastKey).flatMap { try? JSONDecoder().decode(Summary.self, from: $0) }
     }
 
-    static func secs(_ v: Double) -> String { String(format: "%.1f s", v) }
+    /// "0.6 seconds", never split across lines.
+    static func secs(_ v: Double) -> String { String(format: "%.1f\u{00A0}seconds", v) }
 
     /// Settings > Dictation's line about the last dictation: what was measured, no verdict. nil before any timed dictation.
     public static func line(_ s: Summary?) -> String? {
         guard let s, s.updates > 0, let first = s.firstWords, let typical = s.typical, let worst = s.worst else { return nil }
-        var parts = "Last dictation: your first words were on screen \(secs(first)) after you said them; then words took "
-            + "\(secs(typical)) to appear, \(secs(worst)) at the slowest"
-        if let r = s.recogniser, let sc = s.screen { parts += " (speech recognition up to \(secs(r)), the app up to \(secs(sc)))" }
-        return parts + "."
+        // UI review: two short facts; the split between speech recognition and the app is in the log, not here
+        return "Last dictation: your first words showed \(secs(first)) after you said them. Later words usually took \(secs(typical)), \(secs(worst)) at most."
     }
 
     public static func line(_ defaults: UserDefaults = .standard) -> String? { line(last(defaults)) }

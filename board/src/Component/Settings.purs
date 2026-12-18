@@ -556,11 +556,12 @@ dictationSection ps =
   where
   -- story #240 review: one outcome left (no Mac option) is the card's main line, in the text colour like Chat history's,
   -- not a dim caption
-  rows = choice <> map prefRow timing
+  rows = choice <> map (\p -> HH.p [ cls [ "dim", "settings-note", "settings-timing" ], testId ("board.pref." <> p.key) ] [ HH.text p.label ]) timing
   choice = case where_ of
     [ p ] | p.kind == "note" -> [ HH.p [ cls [ "settings-fact" ], testId ("board.pref." <> p.key) ] [ HH.text p.label ] ]
     _ -> map prefRow where_
-  -- story #281: the app's line about the last dictation (what it measured) is the card's caption, after the choice
+  -- story #281: the app's line about the last dictation (what it measured) is the card's caption, after the choice and
+  -- set apart from it by a hairline (UI review: under the last option's grey line it read as part of that option)
   timing = filter (\p -> p.key == "dictationTiming") ps
   where_ = filter (\p -> p.key /= "dictationTiming") ps
 

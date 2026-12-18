@@ -137,7 +137,7 @@ final class DictationTimingTests: XCTestCase {
         s.updates = 4; s.firstWords = 0.62; s.typical = 0.31; s.worst = 1.44; s.recogniser = 1.2; s.screen = 0.08
         DictationTiming.keep(s, d)
         XCTAssertEqual(DictationTiming.line(d),
-                       "Last dictation: your first words were on screen 0.6 s after you said them; then words took 0.3 s to appear, 1.4 s at the slowest (speech recognition up to 1.2 s, the app up to 0.1 s).")
+                       "Last dictation: your first words showed 0.6\u{00A0}seconds after you said them. Later words usually took 0.3\u{00A0}seconds, 1.4\u{00A0}seconds at most.")
         var none = DictationTiming.Summary(); none.updates = 0
         DictationTiming.keep(none, d)
         XCTAssertNotNil(DictationTiming.line(d), "an untimed dictation leaves the last line as it was")

@@ -9,8 +9,11 @@ import BridgeChat
 final class RequestBox: @unchecked Sendable {
     private let lock = NSLock()
     private var request: SFSpeechAudioBufferRecognitionRequest?
-    func set(_ r: SFSpeechAudioBufferRecognitionRequest?) { lock.lock(); request = r; lock.unlock() }
-    func append(_ b: AVAudioPCMBuffer) { lock.lock(); let r = request; lock.unlock(); r?.append(b) }
+    /// The live engine's input (story #281), instead of a request.
+    private var sink: (@Sendable (AVAudioPCMBuffer) -> Void)?
+    func set(_ r: SFSpeechAudioBufferRecognitionRequest?) { lock.lock(); request = r; sink = nil; lock.unlock() }
+    func set(sink s: (@Sendable (AVAudioPCMBuffer) -> Void)?) { lock.lock(); request = nil; sink = s; lock.unlock() }
+    func append(_ b: AVAudioPCMBuffer) { lock.lock(); let r = request, s = sink; lock.unlock(); r?.append(b); s?(b) }
 }
 
 /// Continuous dictation (#377: long speech was cut off). The recognizer ends a task on its own
@@ -57,6 +60,11 @@ final class RequestBox: @unchecked Sendable {
     private var lastPartialAt: Double?
     /// The privacy switch as this dictation began; a segment also reads it again, so turning it on mid-dictation counts too.
     private var localOnly = false
+    /// Story #281: the engine this dictation runs on, and the live engine's session (as closures: no iOS 26 type is stored).
+    public private(set) var engine: DictationEngine = .recognizer
+    private var liveFinish: (() async -> Void)?
+    private var liveCancel: (() -> Void)?
+    private var liveReader: Task<Void, Never>?
 
     public static func make() -> Dictation {
         DictationPrivacy.offered = true
@@ -64,7 +72,6 @@ final class RequestBox: @unchecked Sendable {
         return SpeechDictation()
     }
     public override init() { super.init() }
-
     private static func now() -> Double { ProcessInfo.processInfo.systemUptime }
 
     public override func start(audio: DictationAudio) {
@@ -104,18 +111,28 @@ final class RequestBox: @unchecked Sendable {
         let keep = DictationPrivacy.keepOnDevice(supportsOnDevice: recognizer.supportsOnDeviceRecognition)
         if let why = DictationPrivacy.refusal(recognizer, keepOnDevice: keep) { state = .failed(why); return }
         localOnly = keep || recognizer.supportsOnDeviceRecognition   // began on the device: it stays there
+        // Story #281: the live engine when this iOS has it and its model is here (it is always on the device); else the old one.
+        var live: AnyObject?
+        if #available(iOS 26, macOS 26, *), UserDefaults.standard.string(forKey: DictationEngine.settingKey) != DictationEngine.recognizer.rawValue {
+            let s = await LiveSession.start()
+            guard gen == generation else { s?.cancel(); return }   // stopped while it started
+            live = s
+        }
+        engine = DictationEngine.pick(liveAvailable: live != nil, modelInstalled: live != nil,
+                                      setting: UserDefaults.standard.string(forKey: DictationEngine.settingKey))
         let box = self.box, rec: ClipRecorder? = recordsClip ? recorder : nil
         do {
             try audio.startDictationAudio { box.append($0); rec?.append($0) }
         } catch {
             Self.log.error("dictation start failed: \(String(describing: error), privacy: .public)")
+            if #available(iOS 26, macOS 26, *) { (live as? LiveSession)?.cancel() }
             state = .failed(DictationError.words(for: error)); return
         }
         self.audio = audio
         startedAt = Self.now()
         lastPartialAt = nil
         state = .listening
-        startSegment(gen: gen)
+        if #available(iOS 26, macOS 26, *), let s = live as? LiveSession { startLive(s, gen: gen) } else { startSegment(gen: gen) }
         watcher = Task { [weak self] in
             while !Task.isCancelled {
                 try? await Task.sleep(nanoseconds: 250_000_000)
@@ -124,7 +141,7 @@ final class RequestBox: @unchecked Sendable {
                 if DictationTimeout.shouldStop(now: now, started: self.startedAt, lastPartial: self.lastPartialAt) {
                     self.stop(); return
                 }
-                if now - self.segmentStartedAt >= Self.segmentSeconds { self.startSegment(gen: gen) }
+                if self.engine == .recognizer, now - self.segmentStartedAt >= Self.segmentSeconds { self.startSegment(gen: gen) }
             }
         }
     }
@@ -197,9 +214,59 @@ final class RequestBox: @unchecked Sendable {
         if tasks.count > 4 { tasks.removeFirst() }
     }
 
+    /// Story #281: the live engine. One session for the whole dictation: every result (volatile while the words are said, final
+    /// once the engine settles them) sets `partial` at once; no segments, so no restart after a pause.
+    @available(iOS 26, macOS 26, *)
+    private func startLive(_ s: LiveSession, gen: Int) {
+        box.set(sink: { s.append($0) })
+        liveFinish = { await s.finish() }
+        liveCancel = { s.cancel() }
+        let results = s.transcriber.results, audioStart = Self.now()
+        liveReader = Task { @MainActor [weak self] in
+            var text = DictationLiveText()
+            do {
+                for try await r in results {
+                    guard let self, self.generation == gen else { return }
+                    let shown = text.take(String(r.text.characters), final: r.isFinal)
+                    guard !shown.isEmpty, shown != self.partial else { continue }
+                    self.partial = shown
+                    let now = Self.now()
+                    self.lastPartialAt = now
+                    var spoken: Double?
+                    if r.range.end.isNumeric, audioStart + r.range.end.seconds > self.lastSpoken + 0.01 {
+                        spoken = audioStart + r.range.end.seconds
+                        self.lastSpoken = spoken!
+                        self.worstLag = max(self.worstLag, now - spoken!)
+                    }
+                    self.heard = DictationHeard(at: now, spokenEnd: spoken)
+                }
+            } catch {
+                Self.log.error("live dictation results ended: \(String(describing: error), privacy: .public)")
+            }
+            // the results end after a Stop's last words (or on an error): done either way
+            guard let self, self.generation == gen else { return }
+            self.stop()
+        }
+    }
+
     /// A tapped Stop: no more audio, the mic button turns off at once, and the last segment gets up to `finishSeconds` to send
     /// its final (corrected) result before `stop` lets the tasks go. Callbacks of this generation still land meanwhile.
     public override func finish() {
+        if state == .listening, let done = liveFinish {
+            let gen = generation
+            watcher?.cancel(); watcher = nil
+            box.set(nil)
+            if audio != nil { audio?.stopDictationAudio(); audio = nil; clip = recorder.take() }
+            state = .idle
+            liveFinish = nil
+            Task { await done() }
+            Task { [weak self] in
+                try? await Task.sleep(nanoseconds: UInt64((Self.finishSeconds + 1) * 1_000_000_000))
+                guard let self, self.generation == gen else { return }
+                self.stop()
+            }
+            return
+        }
         guard state == .listening, let request else { stop(); return }
         let gen = generation
         watcher?.cancel(); watcher = nil
@@ -216,10 +283,14 @@ final class RequestBox: @unchecked Sendable {
 
     /// Idempotent. The text heard so far is kept.
     public override func stop() {
-        if tasks.count > 0 { Self.log.info("dictation ended: worst partial lag \(self.worstLag, format: .fixed(precision: 1)) s, segments \(self.segment + 1), hints \(Self.hints)") }
+        if tasks.count > 0 || liveCancel != nil {
+            Self.log.info("dictation ended: engine \(self.engine.rawValue, privacy: .public), worst partial lag \(self.worstLag, format: .fixed(precision: 1)) s, segments \(self.segment + 1), hints \(Self.hints)")
+        }
         generation += 1
         starting = nil
         watcher?.cancel(); watcher = nil
+        liveReader?.cancel(); liveReader = nil
+        liveCancel?(); liveCancel = nil; liveFinish = nil
         box.set(nil)
         request?.endAudio(); request = nil
         tasks = []
@@ -229,6 +300,7 @@ final class RequestBox: @unchecked Sendable {
 
     public override func prepare(modelWords: [String], pronunciations: [DictationPronunciation]) {
         CustomModel.prepare(host: modelWords, pronunciations: pronunciations)
+        if #available(iOS 26, macOS 26, *) { LiveSession.prepareModel() }
     }
 
     public override func takeClip() -> DictationClip? { defer { clip = nil }; return clip }

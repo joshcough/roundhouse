@@ -16,6 +16,6 @@ let package = Package(
         .target(name: "BridgeChat"),
         .target(name: "BridgeChatDictation", dependencies: ["BridgeChat"]),
         .target(name: "BridgeChatTestSupport", dependencies: ["BridgeChat"]),
-        .testTarget(name: "BridgeChatTests", dependencies: ["BridgeChat", "BridgeChatTestSupport"]),
+        .testTarget(name: "BridgeChatTests", dependencies: ["BridgeChat", "BridgeChatDictation", "BridgeChatTestSupport"]),
     ]
 )

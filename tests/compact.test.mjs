@@ -115,6 +115,10 @@ test("launchPlan: inside tmux new-session -A when tmux is there; directly when o
   const p = launchPlan({env, tmux: "/opt/homebrew/bin/tmux", name: "claude-home", dir: "/w", args: ["--model", "opus 4"], setEnv: {CLAUDE_CONFIG_DIR: "/h/.claude-home"}});
   assert.equal(p.tmux, true);
   assert.deepEqual([p.file, ...p.args], ["/opt/homebrew/bin/tmux", "new-session", "-A", "-s", "claude-home", "-c", "/w", "exec env PATH=/usr/bin:/bin CLAUDE_CONFIG_DIR=/h/.claude-home claude --model 'opus 4'"]);
+  // A tmux server started by another profile holds CLAUDE_CONFIG_DIR: unset in the caller means cleared inside the session.
+  const u = launchPlan({env, tmux: "/t", name: "x", args: ["a"]});
+  assert.equal(u.args.at(-1), "exec env -u CLAUDE_CONFIG_DIR PATH=/usr/bin:/bin claude a");
+  assert.equal(launchPlan({env, tmux: "/t", name: "x", setEnv: {CLAUDE_CONFIG_DIR: "/p"}}).args.at(-1), "exec env PATH=/usr/bin:/bin CLAUDE_CONFIG_DIR=/p claude");
   for (const [o, why] of [[{tmux: ""}, /not installed/], [{mode: "off"}, /turned off/], [{env: {...env, TMUX: "/tmp/s,1,0"}}, /already inside/]]) {
     const d = launchPlan({env, tmux: "/t", name: "x", args: ["a"], ...o});
     assert.deepEqual([d.file, d.args, d.tmux], ["claude", ["a"], false]); assert.match(d.why, why);

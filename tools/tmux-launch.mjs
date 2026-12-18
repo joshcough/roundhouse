@@ -28,12 +28,15 @@ const q = s => (/^[\w@%+=:,./-]+$/.test(s) ? s : `'${String(s).replace(/'/g, `'\
 
 // What to run: {file, args, tmux: bool, why}. env: the caller's environment (TMUX says it is already inside tmux).
 // setEnv: variables claude needs that tmux would not pass (an existing tmux server keeps its own environment).
-export function launchPlan({env = process.env, tmux = tmuxBin(env), mode = "", name, dir, args = [], setEnv = {}}) {
+// unsetEnv: variables the command must not see: a tmux server started by another profile holds its own copy and every new
+// session inherits it, so a variable the caller does not have is cleared inside the command (`env -u`), never in the server.
+export function launchPlan({env = process.env, tmux = tmuxBin(env), mode = "", name, dir, args = [], setEnv = {}, unsetEnv = ["CLAUDE_CONFIG_DIR"]}) {
   const m = tmuxMode(mode), direct = why => ({file: "claude", args, tmux: false, why});
   if (!m.on) return direct("tmux is turned off");
   if (!tmux) return direct("tmux is not installed");
   if (env.TMUX) return direct("already inside tmux");
   const vars = {PATH: env.PATH || "/usr/bin:/bin", ...setEnv};
-  const cmd = ["exec", "env", ...Object.entries(vars).map(([k, v]) => `${k}=${v}`), "claude", ...args].map(q).join(" ");
+  const unset = unsetEnv.filter(k => !(k in vars)).flatMap(k => ["-u", k]);
+  const cmd = ["exec", "env", ...unset, ...Object.entries(vars).map(([k, v]) => `${k}=${v}`), "claude", ...args].map(q).join(" ");
   return {file: tmux, args: ["new-session", "-A", "-s", m.name || sessionName(name), ...(dir ? ["-c", dir] : []), cmd], tmux: true, why: "inside tmux session " + (m.name || sessionName(name))};
 }

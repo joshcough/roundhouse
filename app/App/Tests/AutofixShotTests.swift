@@ -51,7 +51,7 @@ final class AutofixShotTests: XCTestCase {
         func draw(_ v: some View, _ file: String, height: CGFloat) throws {
             let view = v.frame(width: 390, height: height, alignment: .top)
                 .environment(\.bridgeChatTheme, ChatScreen.theme).environment(\.colorScheme, .dark)
-                .background(ChatScreen.theme.background ?? .black)
+                .background(Color(red: 0x16 / 255, green: 0x1C / 255, blue: 0x30 / 255))   // tokens.json `panel`, as a sheet on the phone
             let r = ImageRenderer(content: view); r.scale = 3
             let img = try XCTUnwrap(r.uiImage, file)
             XCTAssertGreaterThan(img.size.width, 300, file)

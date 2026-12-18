@@ -1,7 +1,7 @@
 <?xml version="1.0" encoding="UTF-8"?>
 <!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
 <!-- The app's privacy manifest (App Store Connect warns ITMS-91053 without it). Required-reason APIs the app links:
-     UserDefaults (settings), ProcessInfo.systemUptime (BridgeChatDictation's timing), file dates (BridgeChat's note
+     UserDefaults (settings; 1C8F.1: the App Group the widget reads, story #325), ProcessInfo.systemUptime (BridgeChatDictation's timing), file dates (BridgeChat's note
      image cache in the app's container; FolderImport on folders the user picked) and FolderImport's free-space check. No tracking, no data collected by the developer: everything stays between the app
      and the user's own Mac. tools/check-release.sh fails a build without this file. -->
 <plist version="1.0">
@@ -18,7 +18,7 @@
 			<key>NSPrivacyAccessedAPIType</key>
 			<string>NSPrivacyAccessedAPICategoryUserDefaults</string>
 			<key>NSPrivacyAccessedAPITypeReasons</key>
-			<array><string>CA92.1</string></array>
+			<array><string>CA92.1</string><string>1C8F.1</string></array>
 		</dict>
 		<dict>
 			<key>NSPrivacyAccessedAPIType</key>

@@ -3,7 +3,7 @@
 // autofix field. No forge: the rows are posted as the Changes watcher posts them.
 import test from "node:test";
 import assert from "node:assert/strict";
-import http from "node:http";
+import * as httpx from "./helpers/http-request.mjs";
 import {existsSync, readFileSync} from "node:fs";
 import path from "node:path";
 import {startBridgeProc, RUN_BRIDGE_PROFILE} from "./helpers/bridge-proc.mjs";
@@ -12,7 +12,7 @@ import {tempDir} from "./helpers/temp.mjs";
 function raw(port, method, p, headers = {}, body) {
   return new Promise((resolve, reject) => {
     const data = body == null ? null : JSON.stringify(body);
-    const req = http.request({host: "127.0.0.1", port, method, path: p, headers: {...(data ? {"content-type": "application/json"} : {}), ...headers}}, res => {
+    const req = httpx.request({host: "127.0.0.1", port, method, path: p, headers: {...(data ? {"content-type": "application/json"} : {}), ...headers}}, res => {
       let text = ""; res.on("data", d => { text += d; }); res.on("end", () => { let json = null; try { json = JSON.parse(text); } catch { /* not JSON */ } resolve({status: res.statusCode, json, text}); });
     });
     req.on("error", reject); if (data) req.write(data); req.end();

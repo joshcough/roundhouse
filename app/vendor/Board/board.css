@@ -1343,7 +1343,7 @@ button.group.plan-fold:hover { color: var(--text); }
 a.plan-work-link { color: var(--link); text-decoration: underline; text-underline-offset: 2px; }
 .plan-copy { margin-left: auto; min-height: 36px; }
 /* a phone or a touch screen: the work strip's links and Copy at 44 px */
-@media (pointer: coarse), (max-width: 500px) { .plan-copy { min-height: 44px; min-width: 72px; } .plan-work-fact { min-height: 44px; } a.plan-work-link { display: inline-block; padding: 10px 0; } .plan .graph-wide { min-height: 44px; padding: 0 14px; } .mode-switch .lane-btn.mode { min-height: 44px; padding: 0 14px; } }
+@media (pointer: coarse), (max-width: 500px) { .plan-copy { min-height: 44px; min-width: 72px; } .plan-work-fact { min-height: 44px; } a.plan-work-link { display: inline-block; padding: 10px 0; } .plan .graph-wide { min-height: 44px; padding: 0 14px; } .mode-switch .lane-btn.mode { min-height: 44px; padding: 0 14px; } .lane-head, .p-chat .lane-head { padding-bottom: 6px; } /* the 44 px All | Starred and List | Graph keep 6 px below as above, not touching the first card */ }
 .plan-legend { margin: 8px 0; font-size: calc(13px * var(--ts, 1)); }
 .jira-listline { margin: 4px 0; font-size: calc(13px * var(--ts, 1)); overflow-wrap: anywhere; }
 .jira-listline .jira-title { color: var(--text); }

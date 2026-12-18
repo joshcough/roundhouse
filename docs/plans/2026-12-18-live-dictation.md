@@ -1,6 +1,6 @@
 # Live dictation: words on screen as you speak (story #281)
 
-Josh #1469-#1470: in the Claude app spoken words appear at once; in Roundhouse on the iPhone there are pauses. This plan
+The owner (#1469-#1470): in the Claude app spoken words appear at once; in Roundhouse on the iPhone there are pauses. This plan
 finds where the time goes between his voice and the box, fixes the parts we own, and gives him a measured readout on
 his own phone so the part we cannot run here (Apple's recogniser on a real microphone) is measured too.
 
@@ -49,7 +49,7 @@ his own phone so the part we cannot run here (Apple's recogniser on a real micro
 4. T1 readout: Settings > General > Dictation gets one dim line at the end of the card, only after a dictation:
    "Last dictation: first words after 0.8 s. Slowest word reached the screen 1.2 s after you said it (recogniser 1.0 s,
    screen 0.2 s)." The app sends it as a `note` pref with key `dictationTiming`; Settings.purs draws that key as the
-   card's caption and keeps the current single-outcome line as it is. This is what Josh reads after a try (AC1 "recorded
+   card's caption and keeps the current single-outcome line as it is. This is what the owner reads after a try (AC1 "recorded
    run", AC4), and it says whether any pause left is the recogniser's or ours.
 5. SpeechDictation: publish the per-result lag (`lag` on the `Dictation` base, default 0) and count segments in the end
    log line. No change to the request (on-device, the custom model, punctuation): the defaults and both privacy modes
@@ -73,7 +73,7 @@ his own phone so the part we cannot run here (Apple's recogniser on a real micro
 - Built files restored with `node tools/built-files.mjs --restore` before each commit; changelog
   `changelog.d/live-dictation.md` and `app/changelog.d/live-dictation.md`.
 
-## Not provable here (for Josh's iPhone)
+## Not provable here (for the owner's iPhone)
 
 - AC1 on the device and AC4: dictate in both privacy modes, read the Settings line, compare with the Claude app.
 - AC2's recogniser share (C4): the readout's recogniser number says if it remains; if it does, the SpeechAnalyzer story.
@@ -95,7 +95,7 @@ headless page (style guide: dim caption like the card's other notes, no new colo
 - R2 `cancel()` strips `was/text` from a held event (no stray words after a send).
 - R3 `BoardShellPage.send` always calls the completion (not loaded, JS error), so the pacer never waits its 1 s itself.
 - R4 timing also records segment ends and, per segment, start to first result (the restart cost), and the longest gap
-  between engine results while words were coming; Josh's try steps name `dictationModel=false` for the A/B.
+  between engine results while words were coming; the device try's steps name `dictationModel=false` for the A/B.
 - R5 recogniser lag is sampled only when a result's spoken end moved forward; median and worst; the log says how many
   results had timestamps.
 - R6 the line reports per-update totals (voice to box) and first words from the first spoken word, not from Speak.

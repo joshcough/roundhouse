@@ -962,7 +962,7 @@ async function transcriptRun(port, out) {
 }
 
 // To-do #1257 ("sometimes I grab with my thumb and nothing happens"), on the real page at 390 x 844 with touch, a long
-// Story #281 (Josh #1469: dictation on the iPhone "has a lot of pauses"): the page's side of live dictation, measured. A
+// Story #281 (#1469: dictation on the iPhone "has a lot of pauses"): the page's side of live dictation, measured. A
 // 390 px touch phone, Chat with 300 notes, the CPU slowed 4x (about a phone's), and the app's dictation faked: `nr-native`
 // events every 200 ms, each the whole text so far as Apple's partials are, 150 words. Prints how long the page takes per
 // event (median, p95, max), how late the box shows each update after it was due (median, max: a growing backlog is the

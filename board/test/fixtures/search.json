@@ -11,7 +11,7 @@
    "hits": [
     {
      "key": "note:4",
-     "t": 1797608443825,
+     "t": 1797618930648,
      "title": "Claude",
      "sub": "",
      "field": "text",
@@ -27,7 +27,7 @@
     },
     {
      "key": "note:3",
-     "t": 1797608443643,
+     "t": 1797618930454,
      "title": "Claude",
      "sub": "",
      "field": "text",
@@ -43,15 +43,15 @@
     },
     {
      "key": "note:1",
-     "t": 1797608441097,
+     "t": 1797618927722,
      "title": "Claude",
      "sub": "",
      "field": "text",
      "snippet": {
-      "text": "**Build 41** is signed: - uploaded to TestFlight - `NR Store Test` installed Screenshot below; [release notes](https://example.org/notes). <b>not bold</b>",
+      "text": "Build 41 is signed: uploaded to TestFlight NR Store Test installed Screenshot below; release notes. not bold",
       "marks": [
        [
-        2,
+        0,
         5
        ]
       ]
@@ -65,7 +65,7 @@
    "hits": [
     {
      "key": "todo:13",
-     "t": 1797608443906,
+     "t": 1797618930733,
      "title": "#13 Add the dark icon too?",
      "sub": "Done",
      "field": "detail",
@@ -81,7 +81,7 @@
     },
     {
      "key": "todo:12",
-     "t": 1797608443825,
+     "t": 1797618930648,
      "title": "#12 Submit it for review tonight? Options: tonight | tomorrow morning (recommended)",
      "sub": "For you",
      "field": "detail",
@@ -97,7 +97,7 @@
     },
     {
      "key": "todo:4",
-     "t": 1797608442601,
+     "t": 1797618929282,
      "title": "#4 Test the Piano build on your iPad",
      "sub": "For you",
      "field": "title",
@@ -113,7 +113,7 @@
     },
     {
      "key": "todo:3",
-     "t": 1797608442510,
+     "t": 1797618929181,
      "title": "#3 Install the Piano build on your iPad",
      "sub": "For Claude",
      "field": "title",
@@ -129,7 +129,7 @@
     },
     {
      "key": "todo:2",
-     "t": 1797608442420,
+     "t": 1797618929081,
      "title": "#2 Upload the Piano build",
      "sub": "For Claude",
      "field": "title",
@@ -145,12 +145,12 @@
     },
     {
      "key": "todo:1",
-     "t": 1797608442346,
+     "t": 1797618929000,
      "title": "#1 Create the Piano app record in App Store Connect",
      "sub": "For you",
      "field": "detail",
      "snippet": {
-      "text": "Why: the store build cannot upload until the app has a record. Steps: 1. Open https://appstoreconnect.apple.com/apps 2. Tap + then New App; bundle id `com.roun…",
+      "text": "Why: the store build cannot upload until the app has a record. Steps: 1. Open https://appstoreconnect.apple.com/apps 2. Tap + then New App; bundle id com.round…",
       "marks": [
        [
         15,
@@ -167,7 +167,7 @@
    "hits": [
     {
      "key": "agent:w2",
-     "t": 1797608440780,
+     "t": 1797618927370,
      "title": "Retro sync build",
      "sub": "Stopped",
      "field": "label",
@@ -183,7 +183,7 @@
     },
     {
      "key": "agent:w1",
-     "t": 1797608440421,
+     "t": 1797618926992,
      "title": "Piano store build",
      "sub": "Running",
      "field": "label",

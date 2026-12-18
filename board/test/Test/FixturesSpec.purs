@@ -36,7 +36,7 @@ spec = describe "fixtures from a real bridge" do
     j <- load "agents"
     case decodeAgentsPage j of
       Just p -> do
-        length p.agents.items `shouldEqual` 4
+        length p.agents.items `shouldEqual` 5
         p.agents.skipped `shouldEqual` 0
         let w1 = find (\a -> a.id == "w1") p.agents.items
         let w3 = find (\a -> a.id == "w3") p.agents.items
@@ -140,7 +140,7 @@ spec = describe "fixtures from a real bridge" do
     j <- load "thread"
     case decodeThread j of
       Just th -> do
-        length th.rows.items `shouldEqual` 5 -- + the note with the questions (question-expiry)
+        length th.rows.items `shouldEqual` 6 -- + the note with the questions (question-expiry)
         th.rows.skipped `shouldEqual` 0
         length (filter fromBoard th.rows.items) `shouldEqual` 1
         length (noteImages th.rows.items) `shouldEqual` 1

@@ -52,9 +52,9 @@ test("boardLines (pure, the board's own fixtures): status line, question count, 
   const text = lines.join("\n");
   assert.match(lines[0], /^ROUNDHOUSE board · 127\.0\.0\.1:8787 · Claude offline$/, "no status line (it is gone)");
   assert.match(lines[1], /^2 questions for you · 1 card waiting in the app · checked \d\d:\d\d:\d\d$/);
-  assert.match(text, /AGENTS {2}2 live · 2 finished/);
+  assert.match(text, /AGENTS {2}3 live · 2 finished/);
   assert.match(text, /Working\n {4}● Piano store build \(opus\) {2}Working · signing the build/);
-  assert.match(text, /Not started \/ paused\n {4}○ Tuner icons \(sonnet\) {2}Waiting its turn/);
+  assert.match(text, /Not started \/ paused\n {4}○ Metronome sound pass \(sonnet\) {2}Paused until you resume it\.\n {4}○ Tuner icons \(sonnet\) {2}Waiting its turn/);
   assert.match(text, /last finished: /);
   assert.ok(!/\{when\}|\{last/.test(text), "time tokens are filled");
   assert.match(text, /TO DO {2}\d+ ready · \d+ blocked/);

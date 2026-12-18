@@ -1,16 +1,16 @@
 {
  "app": "chat",
- "rev": "Rv0xTC8Q3oqVRbjxSnVb8d",
+ "rev": "b39MnNsjng4RzLmEg2F_wQ",
  "rows": [
   {
    "kind": "note",
    "id": 1,
-   "t": 1797247297547,
+   "t": 1797618927722,
    "from": "terminal",
    "text": "**Build 41** is signed:\n- uploaded to TestFlight\n- `NR Store Test` installed\n\nScreenshot below; [release notes](https://example.org/notes). <b>not bold</b>",
    "images": [
     {
-     "id": "img_mxn6my2u91d5964106",
+     "id": "img_mxtbw9r7cbb42685ec",
      "w": 160,
      "h": 96
     }
@@ -19,37 +19,44 @@
   {
    "kind": "note",
    "id": 2,
-   "t": 1797247302167,
+   "t": 1797618930376,
+   "from": "terminal",
+   "text": "A long word that must wrap on a phone: Supercalifragilisticexpialidocious_and_more https://example.com/a/very/long/path/that/never/breaks/at/all/ever and `const aVeryLongIdentifierName = someFunctionCall(withArguments, andMoreArguments)`"
+  },
+  {
+   "kind": "note",
+   "id": 3,
+   "t": 1797618930454,
    "from": "terminal",
    "text": "Morning. Two builds are running; the Piano one needs your App Store record first. https://example.org/notes"
   },
   {
    "kind": "note",
-   "id": 3,
-   "t": 1797247302335,
+   "id": 4,
+   "t": 1797618930648,
    "from": "terminal",
    "text": "The Piano build is uploaded.\nQUESTION: Submit it for review tonight? Options: tonight | tomorrow morning (recommended) [default: tomorrow morning; expires: 2h]\nQUESTION: Add the dark icon too?"
   },
   {
    "kind": "msg",
    "id": 1,
-   "t": 1797247302418,
+   "t": 1797618930758,
    "text": "Sent from the board",
    "device": "board",
-   "receivedAt": 1797247302418,
+   "receivedAt": 1797618930758,
    "deliveredAt": null,
    "readAt": null,
    "origin": "Web"
   },
   {
    "kind": "note",
-   "id": 4,
-   "t": 1797247302418,
+   "id": 5,
+   "t": 1797618930759,
    "from": "terminal",
    "text": "Claude isn't running on the Mac (not seen since the bridge started). #1 is saved and Claude will get it when it starts.",
    "auto": true
   }
  ],
  "more": false,
- "build": "bcdf337ccacf28d4"
+ "build": "7f54478fa07dd100"
 }

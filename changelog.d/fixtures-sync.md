@@ -1,0 +1,1 @@
+- Board test fixtures regenerated from the seed; a test now fails when a committed fixture drifts from a fresh run.

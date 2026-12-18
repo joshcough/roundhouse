@@ -87,7 +87,7 @@
   ],
   "restartNeeded": false,
   "precedence": "a command-line flag, then the settings file, then the launch agent's environment, then the default",
-  "file": "/var/folders/s1/lwtb829d18lb1tnhng5pppj80000gn/T/nr-board-fixtures-lkKudH/jobs/state/settings.json",
+  "file": "/var/folders/s1/lwtb829d18lb1tnhng5pppj80000gn/T/nr-board-fixtures-obgM4H/jobs/state/settings.json",
   "restart": {
    "supervised": false,
    "by": ""
@@ -95,11 +95,11 @@
   "readOnly": [
    {
     "label": "Address",
-    "value": "127.0.0.1:25113"
+    "value": "127.0.0.1:25602"
    },
    {
     "label": "State folder",
-    "value": "/var/folders/s1/lwtb829d18lb1tnhng5pppj80000gn/T/nr-board-fixtures-lkKudH/jobs/state"
+    "value": "/var/folders/s1/lwtb829d18lb1tnhng5pppj80000gn/T/nr-board-fixtures-obgM4H/jobs/state"
    },
    {
     "label": "Board page",
@@ -134,16 +134,16 @@
     "value": "none"
    },
    {
-    "label": "Phone",
+    "label": "Devices",
     "value": "relay off"
    },
    {
     "label": "Running since",
-    "value": "2026-12-13T23:31:12.595Z"
+    "value": "2026-12-18T18:35:26.802Z"
    },
    {
     "label": "Code",
-    "value": "settings-words c4fffd390326"
+    "value": "fixtures-sync f21edd257d8a"
    }
   ]
  }

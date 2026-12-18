@@ -4,11 +4,11 @@ import SwiftUI
 /// ticks: it picked the row up), and no reply has landed yet. Sent or delivered alone is not enough: the dots showed
 /// right after a send, before the ticks turned blue (#1501). A reply note ends it, and so does the AI's tapback on his message
 /// (`--react n`, a reply with no note: the dots stayed the full hour, #1830); an hour without either does too, so a message
-/// nobody answers never leaves dots running forever.
+/// nobody answers never leaves dots running forever. Read with no reply meant (`--read n --no-reply`, #1554) ends it at once.
 public enum TypingRule {
     public static let maxAge: TimeInterval = 3600
     public static func shows(after last: ChatMessage?, now: Date) -> Bool {
-        guard let m = last, m.role == .user, m.tick == .read, m.reaction == nil else { return false }
+        guard let m = last, m.role == .user, m.tick == .read, m.reaction == nil, m.noReply != true else { return false }
         return now.timeIntervalSince(m.at) < maxAge
     }
 }

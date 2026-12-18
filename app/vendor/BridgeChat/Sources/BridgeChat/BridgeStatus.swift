@@ -272,10 +272,12 @@ public struct RowTick: Codable, Sendable, Equatable {
     /// True when the bridge cut `text` to its first 4,000 characters (a poll carries 30 rows every few seconds). The bridge leaves
     /// `text` out of this device's own rows (it sent `x-nr-device`), so only other devices' rows arrive with words.
     public var textCut: Bool?
+    /// True when the AI read it and sends no words back (`--read n --no-reply`, #1554): the typing dots end. An older bridge never sends it.
+    public var noReply: Bool?
     public init(id: Int, t: Double? = nil, receivedAt: Double? = nil, deliveredAt: Double? = nil, readAt: Double? = nil, reaction: String? = nil,
-                text: String? = nil, device: String? = nil, replyTo: ReplyRef? = nil, textCut: Bool? = nil) {
+                text: String? = nil, device: String? = nil, replyTo: ReplyRef? = nil, textCut: Bool? = nil, noReply: Bool? = nil) {
         self.id = id; self.t = t; self.receivedAt = receivedAt; self.deliveredAt = deliveredAt; self.readAt = readAt; self.reaction = reaction
-        self.text = text; self.device = device; self.replyTo = replyTo; self.textCut = textCut
+        self.text = text; self.device = device; self.replyTo = replyTo; self.textCut = textCut; self.noReply = noReply
     }
     /// nil: the bridge has not stored it (no ticks).
     public var state: TickState? {

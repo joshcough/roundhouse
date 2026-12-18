@@ -119,14 +119,16 @@ public struct ChatMessage: Codable, Sendable, Equatable, Identifiable {
     public var replyTo: ReplyRef?
     /// A tapback (#1814/#1817): on a note, his; on his message, the AI's. One per message. Old files decode it as nil.
     public var reaction: String?
+    /// His message the AI read with no words back meant (`--read n --no-reply`, #1554). Old files decode it as nil.
+    public var noReply: Bool?
     public init(id: String = UUID().uuidString, role: Role, text: String, at: Date = Date(),
                 toolCalls: [ToolCall]? = nil, toolCallId: String? = nil, from: String? = nil,
                 rowId: Int? = nil, tick: TickState? = nil, images: [NoteImage]? = nil,
-                noteId: Int? = nil, replyTo: ReplyRef? = nil, reaction: String? = nil) {
+                noteId: Int? = nil, replyTo: ReplyRef? = nil, reaction: String? = nil, noReply: Bool? = nil) {
         self.id = id; self.role = role; self.text = text; self.at = at
         self.toolCalls = toolCalls; self.toolCallId = toolCallId; self.from = from
         self.rowId = rowId; self.tick = tick; self.images = images
-        self.noteId = noteId; self.replyTo = replyTo; self.reaction = reaction
+        self.noteId = noteId; self.replyTo = replyTo; self.reaction = reaction; self.noReply = noReply
     }
 }
 

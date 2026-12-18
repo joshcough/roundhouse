@@ -28,6 +28,10 @@ export const flashById = id => () => {
   el.classList.add("flash");
   setTimeout(() => el.classList.remove("flash"), 1800);
 };
+// Story #277 UI review: after a drop types paths into the box, show its end (where he types on), once it is drawn.
+export const boxToEnd = id => () => {
+  requestAnimationFrame(() => { const el = document.getElementById(id); if (el) { el.scrollTop = el.scrollHeight; try { el.setSelectionRange(el.value.length, el.value.length); } catch (_) {} } });
+};
 export const focusById = id => () => {
   const el = document.getElementById(id);
   if (el && el.focus) el.focus();

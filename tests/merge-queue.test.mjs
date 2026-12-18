@@ -324,7 +324,10 @@ test("bridge: a fake worker queues PRs; the merge queue merges the green one (on
   const calls = () => readFileSync(ghFile + ".calls", "utf8");
   assert.match(calls(), /pr merge 1 -R o\/r --squash --match-head-commit g1/);
   assert.doesNotMatch(calls(), /pr merge 2|pr merge 3/);
-  const term = JSON.parse(readFileSync(path.join(st, "terminal.json"), "utf8")).msgs.filter(m => m.kind === "merge");
+  // the MERGE QUEUE line lands after reportsAfterQueue() resolves, a moment after the pass is saved: wait for it
+  const mergeLines = () => { try { return JSON.parse(readFileSync(path.join(st, "terminal.json"), "utf8")).msgs.filter(m => m.kind === "merge"); } catch { return []; } };
+  for (const until = Date.now() + 10000; !mergeLines().length && Date.now() < until;) await new Promise(r => setTimeout(r, 50));
+  const term = mergeLines();
   assert.deepEqual(term.map(m => m.text), ['merged o/r#1 "Green change" (job w1) on green checks']);
   let list = await todos();
   const red = list.find(x => x.title === "CI red: o/r#2 test");

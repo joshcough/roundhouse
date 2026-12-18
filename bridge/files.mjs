@@ -86,13 +86,14 @@ export function pathsAsk(b) {
 
 const statOf = p => { try { return fs.statSync(p); } catch { return null; } };
 // Does this path look like the dropped file: same name; for a file, the same size (a folder's size in a browser means
-// nothing); with fuzzy, the modified time within 2 s too (Spotlight may name an older copy).
+// nothing); with fuzzy, the modified time within 2 s too (Spotlight may name an older copy), for a folder as well: a
+// folder found by name alone could be another "src" or "Plans" (story #277 plan review).
 function looksLike(p, f, fuzzy, stat = statOf) {
   if (path.basename(p) !== f.name) return false;
   const st = stat(p);
   if (!st) return false;
-  if (st.isDirectory()) return true;
-  if (f.size != null && st.size !== f.size) return false;
+  if (!st.isDirectory() && f.size != null && st.size !== f.size) return false;
+  if (fuzzy && st.isDirectory() && f.modified == null) return false; // a folder by name alone: never from Spotlight
   if (fuzzy && f.modified != null && Math.abs(st.mtimeMs - f.modified) > 2000) return false;
   return true;
 }
@@ -115,7 +116,7 @@ function cmdOf(env, key, dflt) {
   const c = env[key] || dflt;
   return /\.m?js$/.test(c) ? [process.execPath, [c]] : [c, []];
 }
-// Finder's selection then Spotlight. → {paths: [path|null], source: "finder"|"spotlight"|"both"|"", finderError?}
+// Finder's selection then Spotlight. → {paths: [path|null], folders: [bool], source: "finder"|"spotlight"|"both"|"", finderError?}
 export async function dropPaths(files, {env = process.env, ms = 10000} = {}) {
   const paths = files.map(() => null), used = new Set();
   const [fc, fa] = cmdOf(env, "BRIDGE_FINDER_CMD", "/usr/bin/osascript");
@@ -131,5 +132,6 @@ export async function dropPaths(files, {env = process.env, ms = 10000} = {}) {
     const p = fromSpotlight(r.out.split("\n").map(l => l.trim()).filter(Boolean).slice(0, 500), files[i]);
     if (p) { paths[i] = p; used.add("spotlight"); }
   }
-  return {paths, source: used.size === 2 ? "both" : [...used][0] || "", ...(finderError ? {finderError} : {})};
+  const folders = paths.map(p => !!(p && statOf(p)?.isDirectory()));
+  return {paths, folders, source: used.size === 2 ? "both" : [...used][0] || "", ...(finderError ? {finderError} : {})};
 }

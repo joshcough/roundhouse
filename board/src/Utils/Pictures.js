@@ -6,11 +6,18 @@ const MAX_SIDE = 2752, KEEP_BYTES = 2 * 1024 * 1024;
 const isPicture = f => !!f && /^image\//i.test(f.type || "");
 const filesOf = list => Array.from(list || []);
 
+// Story #277: the folders among dropped or pasted files. A folder from Finder comes as a File with no type that can never
+// be read; only its DataTransferItem's entry says it is a directory, and only while the event runs, so it is marked then.
+const folders = new WeakSet();
+const isDirItem = i => { try { const en = i && i.webkitGetAsEntry && i.webkitGetAsEntry(); return !!(en && en.isDirectory); } catch (_) { return false; } };
+export const fileIsFolder = f => !!f && folders.has(f);
+// each File from its own item (marking folders); [] when none
+const itemFiles = items => items.filter(i => i.kind === "file").flatMap(i => { const f = i.getAsFile(); if (f && isDirItem(i)) folders.add(f); return f ? [f] : []; });
 // a paste: the files on the clipboard (a screenshot, a copied picture or a file copied in Finder); [] for words
 export const pastedFiles = e => () => {
   const items = filesOf(e.clipboardData && e.clipboardData.items);
   if (items.some(i => i.kind === "string" && i.type === "text/plain")) return []; // cells from Numbers or Excel carry words AND a rendered picture: the words win
-  return items.filter(i => i.kind === "file").map(i => i.getAsFile()).filter(Boolean);
+  return itemFiles(items);
 };
 // a drag over the pane carries files (not words or a link being dragged)
 export const dragHasFiles = e => () => !!(e.dataTransfer && Array.from(e.dataTransfer.types || []).includes("Files"));
@@ -22,7 +29,14 @@ export const guardDrops = () => {
 // the drag left the chat pane itself (not just one bubble inside it for another)
 export const leftPane = e => () => { const to = e.relatedTarget, pane = e.currentTarget; return !(to && pane && pane.contains && pane.contains(to)); };
 // a drop: every file, so the board can say "only pictures" about the rest
-export const droppedFiles = e => () => filesOf(e.dataTransfer && e.dataTransfer.files);
+// (story #277: each File comes from its own item, which says whether it is a folder; dataTransfer.files when the items
+// gave fewer, so nothing he dropped is lost)
+export const droppedFiles = e => () => {
+  const dt = e.dataTransfer, fromItems = itemFiles(filesOf(dt && dt.items)), all = filesOf(dt && dt.files);
+  return fromItems.length >= all.length ? fromItems : all;
+};
+// Story #277: a file with no type and no extension (what an unmarked folder looks like)
+export const fileUntyped = f => !!f && !f.type && !/\.[A-Za-z0-9]{1,10}$/.test(String(f.name || ""));
 // the file picker: its files, then the input emptied so the same file can be picked again
 export const inputFiles = e => () => {
   const t = e.target, fs = filesOf(t && t.files);

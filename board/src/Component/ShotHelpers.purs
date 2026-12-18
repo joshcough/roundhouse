@@ -27,19 +27,24 @@ module Component.ShotHelpers
   , ready
   , canSendWith
   , tooMany
+  , DropLook
+  , dropSplit
+  , dropNote
+  , folderUnread
   ) where
 
 import Prelude
 
 import Data.Array (filter, length, mapMaybe, null)
+import Data.Array (index, mapWithIndex, take) as A
 import Data.Int (round) as I
 import Data.Number.Format (fixed, toStringWith) as NF
 import Data.String.Regex.Flags (noFlags)
 import Data.Foldable (foldMap)
 import Data.Array.NonEmpty as NEA
 import Data.Either (hush)
-import Data.Maybe (Maybe(..), isJust, isNothing, maybe)
-import Data.String (Pattern(..), drop, lastIndexOf, length, take, toUpper, trim) as S
+import Data.Maybe (Maybe(..), fromMaybe, isJust, isNothing, maybe)
+import Data.String (Pattern(..), drop, joinWith, lastIndexOf, length, take, toUpper, trim) as S
 import Data.String.CodeUnits as CU
 import Data.String.Regex (Regex, match, regex, replace, test)
 import Data.String.Regex.Flags (global)
@@ -186,3 +191,66 @@ canSendWith c =
 -- | The note when he gave more than fit: "only 4 pictures in one message".
 tooMany :: Int -> String
 tooMany kept = if kept <= 0 then "A message takes at most " <> show maxShots <> " pictures or files." else "Only " <> show kept <> " more fit: a message takes at most " <> show maxShots <> " pictures or files."
+
+-- | Story #277: what came of a drop or paste of files and folders that are not pictures, on one line over the box.
+-- | found: the paths typed into the box, each with whether it is a folder. missed: files not found, each with whether
+-- | it fits the upload limit (those go up instead). folders: folders not found, by name (a folder is never uploaded).
+-- | looked: the Mac's lookup answered (false: the app, or the lookup refused, where nothing is said about files).
+type DropLook =
+  { found :: Array { path :: String, folder :: Boolean }
+  , missed :: Array { name :: String, fits :: Boolean }
+  , folders :: Array String
+  , looked :: Boolean
+  , finderRefused :: Boolean
+  }
+
+-- | Story #277: a drop's files and folders after the Mac's lookup (Nothing: the app, or the lookup refused). The
+-- | lookup answers for the first 20 at most; each found one is a path (a folder when the browser marked it or the bridge
+-- | said so); the rest are files to upload and folders that never are.
+dropSplit
+  :: forall a r
+   . Maybe { paths :: Array (Maybe String), folders :: Array Boolean | r }
+  -> Array { item :: a, folder :: Boolean }
+  -> { found :: Array { path :: String, folder :: Boolean }, missedFiles :: Array a, missedFolders :: Array a }
+dropSplit loc xs =
+  let
+    paths = maybe [] (A.take 20 <<< _.paths) loc
+    dirs = maybe [] _.folders loc
+    rows = A.mapWithIndex (\i x -> { item: x.item, p: join (A.index paths i), d: x.folder || fromMaybe false (A.index dirs i) }) xs
+    missed = filter (isNothing <<< _.p) rows
+  in
+    { found: mapMaybe (\r -> map (\p -> { path: p, folder: r.d }) r.p) rows
+    , missedFiles: map _.item (filter (not <<< _.d) missed)
+    , missedFolders: map _.item (filter _.d missed)
+    }
+
+dropNote :: DropLook -> String
+dropNote d = S.joinWith "\n" (filter (_ /= "") [ named, missing, folderLine, hint ])
+  where
+  named = case d.found of
+    [] -> ""
+    [ one ] -> "Added the path of " <> (if one.folder then "the folder " else "") <> lastSegment one.path <> ". Not uploaded: Claude will read it on this Mac."
+    many -> "Added " <> show (length many) <> " paths: " <> names (map (lastSegment <<< _.path) many) <> ". Not uploaded: Claude will read them on this Mac."
+  fits = filter _.fits d.missed
+  missing
+    | not d.looked || null d.missed = ""
+    | null fits = "Couldn't get the " <> pathOf d.missed <> "."
+    | length fits == length d.missed = "Couldn't get the " <> pathOf d.missed <> ", so " <> (if length fits == 1 then "it goes with your message as an upload." else "they go with your message as uploads.")
+    | otherwise = "Couldn't get the " <> pathOf d.missed <> ": " <> names (map _.name fits) <> (if length fits == 1 then " goes with your message as an upload." else " go with your message as uploads.")
+  folderLine = case d.folders of
+    [] -> ""
+    [ one ] -> if d.looked then "Couldn't get the path of the folder " <> one <> ". A folder can't be uploaded, so nothing was added for it." else "Can't send the folder " <> one <> ": pick the files in it."
+    fs -> if d.looked then "Couldn't get the paths of " <> show (length fs) <> " folders (" <> names fs <> "). A folder can't be uploaded, so nothing was added for them." else "Can't send " <> show (length fs) <> " folders: pick the files in them."
+  hint = if d.finderRefused && d.looked && not (null d.missed && null d.folders) then "To let it look, allow Finder for the bridge in System Settings › Privacy & Security › Automation." else ""
+  pathOf ms = case ms of
+    [ m ] -> "path of " <> m.name
+    _ -> "paths of " <> show (length ms) <> " files (" <> names (map _.name ms) <> ")"
+  -- at most 3 names, then how many more
+  names ns = S.joinWith ", " (A.take 3 ns) <> (if length ns > 3 then " and " <> show (length ns - 3) <> " more" else "")
+  lastSegment p = case S.lastIndexOf (S.Pattern "/") p of
+    Just i -> S.drop (i + 1) p
+    Nothing -> p
+
+-- | A file with no type whose bytes cannot be read (a pasted folder the browser did not mark): the chip says so.
+folderUnread :: String
+folderUnread = "can't be read: if it is a folder, pick the files in it"

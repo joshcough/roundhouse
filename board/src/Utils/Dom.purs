@@ -5,6 +5,7 @@ module Utils.Dom
   , touchKeyboard
   , flashById
   , focusById
+  , boxToEnd
   , sheetOpened
   , trapTab
   , setVar
@@ -48,6 +49,7 @@ foreign import scrollTopOf :: String -> Effect Unit
 -- | #159: the element's .flash class for 1.8 s (the highlight of a linked card; rows flash through the board's state).
 foreign import flashById :: String -> Effect Unit
 foreign import focusById :: String -> Effect Unit
+foreign import boxToEnd :: String -> Effect Unit
 -- | The profile sheet opened: remember what had the focus, give it back when the sheet is gone.
 foreign import sheetOpened :: Effect Unit
 -- | Tab or Shift+Tab inside the open profile sheet wraps at its ends (true: it moved the focus itself).

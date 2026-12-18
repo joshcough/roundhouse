@@ -2638,7 +2638,9 @@ addShots files = do
           , looked: isJust loc
           , finderRefused: maybe false _.finderRefused loc
           }
-      when (note /= "") (H.modify_ _ { shotNote = Just { text: note, at: s0.now } })
+      -- story #277 UI review: a line about something left out stays 30 s (it is the only trace of a skipped folder)
+      let at = if not (null missedFolders) || not (null missedFiles) then s0.now + 22000.0 else s0.now
+      when (note /= "") (H.modify_ _ { shotNote = Just { text: note, at } })
       pure missedFiles
   s1 <- H.get
   let

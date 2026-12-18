@@ -140,9 +140,9 @@ spec = describe "board pictures" do
     dropNote none { folders = [ "Plans", "src" ] } `shouldEqual` "Couldn't get the paths of 2 folders (Plans, src). A folder can't be uploaded, so nothing was added for them."
     -- one line per outcome (the panel draws each on its own line)
     dropNote none { found = [ pdf ], missed = [ { name: "a.zip", fits: true } ], folders = [ "Plans" ] }
-      `shouldEqual` "Added the path of Q3 report.pdf. Not uploaded: Claude will read it on this Mac.\nCouldn't get the path of a.zip, so it is attached as an upload.\nCouldn't get the path of the folder Plans. A folder can't be uploaded, so nothing was added for it."
-    dropNote none { missed = [ { name: "a.zip", fits: true }, { name: "b.txt", fits: true } ] } `shouldEqual` "Couldn't get the paths of 2 files (a.zip, b.txt), so they are attached as uploads."
-    dropNote none { missed = [ { name: "a.zip", fits: true }, { name: "big.mov", fits: false } ] } `shouldEqual` "Couldn't get the paths of 2 files (a.zip, big.mov): a.zip is attached as an upload."
+      `shouldEqual` "Added the path of Q3 report.pdf. Not uploaded: Claude will read it on this Mac.\nCouldn't get the path of a.zip, so it goes with your message as an upload.\nCouldn't get the path of the folder Plans. A folder can't be uploaded, so nothing was added for it."
+    dropNote none { missed = [ { name: "a.zip", fits: true }, { name: "b.txt", fits: true } ] } `shouldEqual` "Couldn't get the paths of 2 files (a.zip, b.txt), so they go with your message as uploads."
+    dropNote none { missed = [ { name: "a.zip", fits: true }, { name: "big.mov", fits: false } ] } `shouldEqual` "Couldn't get the paths of 2 files (a.zip, big.mov): a.zip goes with your message as an upload."
     dropNote none { missed = [ { name: "big.mov", fits: false } ] } `shouldEqual` "Couldn't get the path of big.mov."
     dropNote none { folders = [ "Plans" ], finderRefused = true } `shouldEqual` ("Couldn't get the path of the folder Plans. A folder can't be uploaded, so nothing was added for it.\n" <> hint)
     dropNote none { found = [ pdf ], finderRefused = true } `shouldEqual` "Added the path of Q3 report.pdf. Not uploaded: Claude will read it on this Mac."

@@ -235,8 +235,8 @@ dropNote d = S.joinWith "\n" (filter (_ /= "") [ named, missing, folderLine, hin
   missing
     | not d.looked || null d.missed = ""
     | null fits = "Couldn't get the " <> pathOf d.missed <> "."
-    | length fits == length d.missed = "Couldn't get the " <> pathOf d.missed <> ", so " <> (if length fits == 1 then "it is attached as an upload." else "they are attached as uploads.")
-    | otherwise = "Couldn't get the " <> pathOf d.missed <> ": " <> names (map _.name fits) <> (if length fits == 1 then " is attached as an upload." else " are attached as uploads.")
+    | length fits == length d.missed = "Couldn't get the " <> pathOf d.missed <> ", so " <> (if length fits == 1 then "it goes with your message as an upload." else "they go with your message as uploads.")
+    | otherwise = "Couldn't get the " <> pathOf d.missed <> ": " <> names (map _.name fits) <> (if length fits == 1 then " goes with your message as an upload." else " go with your message as uploads.")
   folderLine = case d.folders of
     [] -> ""
     [ one ] -> if d.looked then "Couldn't get the path of the folder " <> one <> ". A folder can't be uploaded, so nothing was added for it." else "Can't send the folder " <> one <> ": pick the files in it."

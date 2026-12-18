@@ -50,6 +50,9 @@ public struct BridgeStatus: Codable, Sendable, Equatable {
     /// The bridge serves the app's bundled board (native shell step 2, D5): said only when its board is on and this caller's
     /// Host would pass the app's board gate. nil: an older bridge (the app keeps its native window).
     public var appBoard: Bool?
+    /// The Lock Screen's numbers (story #325, bridge/activity.mjs): workers running, cards and questions waiting, ready For
+    /// you to-dos, and the one line with names in it. nil: an older bridge.
+    public var activity: BridgeActivity?
 
     public init(from d: Decoder) throws {
         let c = try d.container(keyedBy: Keys.self)
@@ -73,8 +76,9 @@ public struct BridgeStatus: Codable, Sendable, Equatable {
         cards = ((try? c.decodeIfPresent([Lossy<QuestionCard>].self, forKey: .cards)) ?? nil ?? []).compactMap(\.value).filter { $0.kind == "question" && !$0.questions.isEmpty }
         badge = (try? c.decodeIfPresent(Int.self, forKey: .badge)) ?? nil
         appBoard = (try? c.decodeIfPresent(Bool.self, forKey: .appBoard)) ?? nil
+        activity = (try? c.decodeIfPresent(BridgeActivity.self, forKey: .activity)) ?? nil
     }
-    enum Keys: String, CodingKey { case now, recent, terminal, terminalLive, desk, deskLive, sessions, quota, deployInMs, deployHold, aiLive, aiSeenAt, aiState, aiText, asks, decideUrl, cards, badge, appBoard }
+    enum Keys: String, CodingKey { case now, recent, terminal, terminalLive, desk, deskLive, sessions, quota, deployInMs, deployHold, aiLive, aiSeenAt, aiState, aiText, asks, decideUrl, cards, badge, appBoard, activity }
 }
 
 /// One element of a list that decodes on its own: a bad one is nil instead of failing the whole list.

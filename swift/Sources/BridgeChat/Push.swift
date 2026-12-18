@@ -169,6 +169,12 @@ public struct PushOpenCard: Equatable, Sendable {
     /// A profile's own bridge, by the id a push carries, for Allow / Deny from a profile that is not the live one; nil:
     /// the live one's (as saved by the last poll).
     public var profileConfig: (@MainActor (String) -> BridgeConfig?)?
+    /// Story #325: each status read's `activity` (BridgeMonitor), for a host's Live Activity and widgets. nil: no host wants it.
+    public var onActivity: (@MainActor (BridgeActivity) -> Void)?
+    /// Story #325: the registration's `la` object (the Live Activity switches and tokens), sent only to the live profile's
+    /// bridge (`post`), never to another profile's (`register(elsewhere:)`): two bridges pushing their own numbers to one
+    /// activity would make it flip between them. nil: none.
+    public var registrationExtra: (@MainActor () -> [String: Any]?)?
     /// Before the one retry of a decision sent from a notification (tests: 0).
     var decideRetryDelay: TimeInterval = 1
     private var badgeShown: Int?
@@ -397,10 +403,10 @@ public struct PushOpenCard: Equatable, Sendable {
 
     /// The bytes POSTed to /v1/apns/register. `profile` (to-do #329): its id, name (the pushes' subtitle) and road; its
     /// switch off mutes this device on that bridge. `forget`: drop this device there (a deleted profile).
-    func registrationBody(_ c: BridgeConfig, profile p: PushProfile? = nil, forget: Bool = false) -> Data? {
-        registrationBody(app: c.appId, profile: p, forget: forget)
+    func registrationBody(_ c: BridgeConfig, profile p: PushProfile? = nil, forget: Bool = false, la: [String: Any]? = nil) -> Data? {
+        registrationBody(app: c.appId, profile: p, forget: forget, la: la)
     }
-    func registrationBody(app: String, profile p: PushProfile?, forget: Bool = false) -> Data? {
+    func registrationBody(app: String, profile p: PushProfile?, forget: Bool = false, la: [String: Any]? = nil) -> Data? {
         guard let token else { return nil }
         var o: [String: Any] = ["app": app, "bundleId": bundleId, "token": token, "env": environment]
         if forget { o["forget"] = true; return try? JSONSerialization.data(withJSONObject: o, options: [.sortedKeys]) }
@@ -409,6 +415,7 @@ public struct PushOpenCard: Equatable, Sendable {
             o["profile"] = p.id; o["road"] = p.relay ? "relay" : "direct"
             if !p.label.isEmpty { o["label"] = String(p.label.prefix(40)) }
         }
+        if let la, JSONSerialization.isValidJSONObject(la) { o["la"] = la }
         return try? JSONSerialization.data(withJSONObject: o, options: [.sortedKeys])
     }
 
@@ -421,10 +428,18 @@ public struct PushOpenCard: Equatable, Sendable {
         return (try? await send(body))?.ok == true
     }
 
+    /// Story #325: the `la` object changed (a switch, a new activity or push-to-start token): tell the live bridge now.
+    /// From a background launch (iOS woke the app for an activity the bridge started) no poll has run yet: the saved bridge.
+    public func registrationChanged() async {
+        if let c = lastConfig ?? pushConfig() { await post(c) }
+    }
+
     private func post(_ c: BridgeConfig) async {
         let p = profile?()
-        guard let body = registrationBody(c, profile: p), !posting else { return }
-        let key = "\(c.baseURL.absoluteString)|\(c.appId)|\(token ?? "")|\(environment)|\(muted)|\(p.map { "\($0.id)|\($0.label)|\($0.on)|\($0.relay)" } ?? "")"
+        let la = registrationExtra?()
+        guard let body = registrationBody(c, profile: p, la: la), !posting else { return }
+        let laKey = la.flatMap { try? JSONSerialization.data(withJSONObject: $0, options: [.sortedKeys]) }.map { String(decoding: $0, as: UTF8.self) } ?? ""
+        let key = "\(c.baseURL.absoluteString)|\(c.appId)|\(token ?? "")|\(environment)|\(muted)|\(p.map { "\($0.id)|\($0.label)|\($0.on)|\($0.relay)" } ?? "")|\(laKey)"
         guard posted != key else { return }   // already told this bridge, this launch
         posting = true; defer { posting = false }
         if let r = try? await BridgeClient(config: c, transport: transportFactory()).registerPush(body), r.ok {

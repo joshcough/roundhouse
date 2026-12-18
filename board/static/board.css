@@ -1617,7 +1617,10 @@ a.plan-work-link { color: var(--link); text-decoration: underline; text-underlin
 .diff-input { width: 100%; min-height: 64px; resize: vertical; padding: 6px 8px; background: var(--bg); border: 1px solid var(--grid); border-radius: 6px; }
 .diff-box .warn { margin: 6px 0 0; color: var(--warn); font-size: 13px; }
 .diff-box-actions { display: flex; justify-content: flex-end; align-items: center; gap: 8px; margin-top: 6px; }
-.diff-ask-text { margin-right: auto; }
+.diff-delete-ask { flex-wrap: wrap; }
+.diff-ask-text { flex: 1 0 100%; } /* the question on its own line, the answers under it, each on one line */
+.diff-box-actions .chip, .diff-box-actions .destructive { white-space: nowrap; }
+.diff-main > .chip { padding: 8px 14px; border-radius: 10px; font-size: 13px; } /* Try again */
 .diff-box-actions .destructive { padding: 6px 12px; border-radius: 10px; font-size: 13px; }
 .diff-foot { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 12px; padding: 10px 16px; padding-bottom: max(10px, env(safe-area-inset-bottom)); border-top: 1px solid var(--grid); background: var(--panel); }
 .diff-foot-text { flex: 1 1 240px; font-size: 13px; }
@@ -1635,6 +1638,6 @@ a.plan-work-link { color: var(--link); text-decoration: underline; text-underlin
   .diff-path { flex: none; width: 100%; }
 }
 @media (pointer: coarse) {
-  .diff-head .chip, .diff-file-bar .chip, .diff-box-actions .chip, .diff-box-actions .destructive, .diff-foot .chip, .diff-foot .send, .diff-foot .destructive { min-height: 44px; }
+  .diff-main > .chip, .diff-head .chip, .diff-file-bar .chip, .diff-box-actions .chip, .diff-box-actions .destructive, .diff-foot .chip, .diff-foot .send, .diff-foot .destructive { min-height: 44px; }
   .diff-line { min-height: 44px; padding-top: 13px; padding-bottom: 13px; }
 } 

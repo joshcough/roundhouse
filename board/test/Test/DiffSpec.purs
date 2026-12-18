@@ -154,7 +154,7 @@ spec = describe "Changes on a Work or MRs row (story #322)" do
     map (has (draw (sheetWith (fileS >>> _ { deleteAsk = Just "src/Form.purs:new:3" })) cs)) [ "text=Delete this comment?", "testid=board.diff.deleteKeep", "testid=board.diff.deleteYes" ] `shouldEqual` [ true, true, true ]
   it "UI review: a closed Work row with comments waiting shows Changes with their count; hunk heads in words" do
     let rows = catMaybes [ row "a1" "agent" """, "worktree": "/made/up/wt", "branch": "form"""" ]
-    has (agentFactsD (M.singleton "a1" 2) rows []) "text=Changes · 2 comments" `shouldEqual` true
+    has (agentFactsD (M.singleton "a1" 2) rows []) "text=Changes · 2" `shouldEqual` true
     chipLabel 0 `shouldEqual` "Changes"
     hunkWords "@@ -1,6 +3,8 @@ fn main" `shouldEqual` "From line 3 · fn main"
     hunkWords "@@ -1 +1 @@" `shouldEqual` "From line 1"

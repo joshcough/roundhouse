@@ -34,7 +34,7 @@ sheet p =
                   Nothing -> []
               )
                 <>
-                  [ HH.h2 [ cls [ "diff-title" ] ] [ HH.span [ cls [ "dim" ] ] [ HH.text "Changes: " ], HH.text (targetWords s.target) ]
+                  [ HH.h2 [ cls [ "diff-title" ] ] ((if isJust s.file then [] else [ HH.span [ cls [ "dim" ] ] [ HH.text "Changes: " ] ]) <> [ HH.text (targetWords s.target) ]) -- in a file, the name alone (a phone at Huge has room for little)
                   , HH.button [ cls [ "chip", "diff-close" ], HP.type_ HP.ButtonButton, HE.onClick \_ -> DiffClose, testId "board.diff.close" ] [ HH.text "Close" ]
                   ]
             )
@@ -156,8 +156,9 @@ commentBlock p a = case p.sheet.editing of
           , if p.sheet.deleteAsk == Just k then
               HH.div [ cls [ "diff-box-actions", "diff-delete-ask" ], testId "board.diff.deleteAsk" ]
                 [ HH.span [ cls [ "diff-ask-text" ] ] [ HH.text "Delete this comment?" ]
-                , HH.button [ cls [ "chip" ], HP.type_ HP.ButtonButton, HE.onClick \_ -> DiffDeleteAnswer false, testId "board.diff.deleteKeep" ] [ HH.text "Keep it" ]
+                -- Keep it where Delete was, so a double tap never deletes
                 , HH.button [ cls [ "destructive" ], HP.type_ HP.ButtonButton, HE.onClick \_ -> DiffDeleteAnswer true, testId "board.diff.deleteYes" ] [ HH.text "Delete" ]
+                , HH.button [ cls [ "chip" ], HP.type_ HP.ButtonButton, HE.onClick \_ -> DiffDeleteAnswer false, testId "board.diff.deleteKeep" ] [ HH.text "Keep it" ]
                 ]
             else
               HH.div [ cls [ "diff-box-actions" ] ]

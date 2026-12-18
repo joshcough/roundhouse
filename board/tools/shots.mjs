@@ -672,8 +672,8 @@ async function diffRun(port, out) {
       await shot(`diff-${tag}-3b-delete-ask`);
       await click(`[data-testid="board.diff.deleteKeep"]`);
       await click(`[data-testid="board.diff.close"]`);
-      const chip = await b.evalJs(`((document.querySelector('[data-testid="ai.agents.changes.w1"]') || {}).textContent || "")`);
-      say(/2 comments/.test(chip), `${tag}: closed with comments waiting, the row's button says how many`, chip);
+      const chip = JSON.parse(await b.evalJs(`JSON.stringify((() => { const e = document.querySelector('[data-testid="ai.agents.changes.w1"]'); if (!e) return {text: "", out: 0}; const r = e.getBoundingClientRect(), row = e.closest(".row").getBoundingClientRect(); return {text: e.textContent, out: Math.round(r.right - row.right)}; })())`));
+      say(/2 comments/.test(chip.text) && chip.out <= 0, `${tag}: closed with comments waiting, the row's button says how many, inside its card`, chip);
       await click(`[data-testid="ai.agents.changes.w1"]`); await sleep(900);
       await click(`[data-testid="board.diff.discard"]`); await click(`[data-testid="board.diff.discardYes"]`);
       await click(`[data-testid="board.diff.close"]`);

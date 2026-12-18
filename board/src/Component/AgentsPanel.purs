@@ -112,13 +112,13 @@ watcherRows now folds searching ws0 =
             , HE.onClick \_ -> FoldWatcherGroup g.id
             , HP.attr (HH.AttrName "aria-expanded") (if shut then "false" else "true")
             , HP.disabled searching
-            , HP.title (if searching then "Every group is open while you search" else if shut then "Show the " <> g.label <> " watchers" else "Fold the " <> g.label <> " watchers into this line")
+            , HP.title (if searching then "Every group is open while you search" else if shut then "Show these watchers" else "Hide these watchers")
             , testId (gid <> ".toggle")
             ]
-            ( [ HH.span [ cls [ "chev" ], HP.attr (HH.AttrName "aria-hidden") "true" ] [ HH.text (if shut then "▸" else "▾") ]
-              , HH.span [ cls [ "watcher-group-name" ] ] [ HH.text g.label ]
-              , HH.span [ cls [ "watcher-group-line" ], testId (gid <> ".line") ] [ HH.text (groupLine now g.watchers) ]
-              ]
+            ( (if searching then [] else [ chevron shut ])
+                <> [ HH.span [ cls [ "watcher-group-name" ] ] [ HH.text g.label ]
+                , HH.span [ cls [ "watcher-group-line" ], testId (gid <> ".line") ] [ HH.text (groupLine now g.watchers <> (if searching then " · open while searching" else "")) ]
+                ]
                 <> maybe []
                   ( \a ->
                       [ HH.span [ cls [ "watcher-group-alert", "tone-" <> a.tone ], testId (gid <> ".alert." <> a.tone) ]
@@ -130,6 +130,10 @@ watcherRows now folds searching ws0 =
                   alert
             )
         ]
+  -- a stroke chevron (the style guide: inline stroke icons on the web): right when folded, down when open
+  chevron shut =
+    SE.svg [ SA.viewBox 0.0 0.0 16.0 16.0, SA.width 14.0, SA.height 14.0, SA.classes [ HH.ClassName "watcher-group-chev" ], HP.attr (HH.AttrName "aria-hidden") "true", HP.attr (HH.AttrName "focusable") "false" ]
+      [ SE.path [ HP.attr (HH.AttrName "d") (if shut then "M6 3.5 L10.5 8 L6 12.5" else "M3.5 6 L8 10.5 L12.5 6"), SA.fill (SA.Named "none"), SA.stroke (SA.Named "currentColor"), SA.strokeWidth 1.8, HP.attr (HH.AttrName "stroke-linejoin") "round", HP.attr (HH.AttrName "stroke-linecap") "round" ] ]
   row w =
     let
       b = watcherBit now w

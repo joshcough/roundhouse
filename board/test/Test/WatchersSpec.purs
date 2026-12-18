@@ -134,6 +134,7 @@ spec = describe "the Watchers line (to-do #480)" do
     let f = htmlFacts (HH.div_ (watcherRows now [ "source" ] true grouped))
     elem "testid=ai.agents.watcher.ci" f `shouldEqual` true
     elem "testid=ai.agents.watchergroup.source.alert.error" f `shouldEqual` false
+    elem "text=3 watchers · next in 1m · open while searching" f `shouldEqual` true -- says why the tap does nothing
   it "story #298: the fold is kept on this device as the folded groups' ids, one a line; a tap toggles one" do
     toggleGroupFold "source" [] `shouldEqual` [ "source" ]
     toggleGroupFold "source" [ "roundhouse", "source" ] `shouldEqual` [ "roundhouse" ]

@@ -2,6 +2,7 @@ module Utils.Dom
   ( scrollIntoViewById
   , revealTab
   , scrollTopOf
+  , scrollTopSel
   , touchKeyboard
   , flashById
   , focusById
@@ -47,6 +48,8 @@ foreign import revealTab :: String -> Effect Unit
 
 -- | A lane scrolled back to its top (its slug: plan).
 foreign import scrollTopOf :: String -> Effect Unit
+-- | Story #322: the first element a CSS selector names scrolled back to its top (the Changes sheet, on a new file).
+foreign import scrollTopSel :: String -> Effect Unit
 -- | #159: the element's .flash class for 1.8 s (the highlight of a linked card; rows flash through the board's state).
 foreign import flashById :: String -> Effect Unit
 foreign import focusById :: String -> Effect Unit

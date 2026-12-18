@@ -1885,10 +1885,10 @@ handleAction = case _ of
     round [ PollStatus ]
   NativeEvent e -> for_ (decodeNativeEvent (Native.eventDetail e)) \d -> do
     s <- H.get
-    H.modify_ _ { listening = d.listening, refining = d.refining, dictNote = d.note, micPending = Nothing }
-    for_ (dictatedDraft s.draft { was: d.was, text: d.text }) \t -> do
-      H.modify_ _ { draft = t, dictated = Just t }
-      liftEffect (Prefs.set "draft" t)
+    -- story #281: one state change (one redraw) per event, the app's words with it
+    let words = dictatedDraft s.draft { was: d.was, text: d.text }
+    H.put s { listening = d.listening, refining = d.refining, dictNote = d.note, micPending = Nothing, draft = fromMaybe s.draft words, dictated = maybe s.dictated Just words }
+    for_ words \t -> liftEffect (Prefs.set "draft" t)
     when (isJust s.sendWaiting && not d.listening && not d.refining) (handleAction SendNow)
   AppCards -> do
     s <- H.get

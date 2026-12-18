@@ -110,6 +110,9 @@ export const growComposer = rule => () => {
     el.style.height = want + "px";
     el.style.overflowY = el.scrollHeight + edge > cap ? "auto" : "hidden";
   };
+  // story #281: while the app's dictation writes the box (read-only then), its newest words stay in view: a box past its
+  // cap scrolls to its end on every write, as the words arrive (they were landing below its visible part)
+  const follow = el => { if (el.readOnly && el.scrollHeight > el.clientHeight) el.scrollTop = el.scrollHeight; };
   const comp = () => document.getElementById("composer");
   let timer = null, last = -1;
   const tick = () => { const el = comp(); if (!el) return; const h = el.scrollHeight + "/" + el.value.length + "/" + window.innerHeight; if (h !== last) { last = h; fit(el); } };
@@ -119,7 +122,7 @@ export const growComposer = rule => () => {
   document.addEventListener("focusout", e => { if (e.target && e.target.id === "composer") { if (timer) { clearInterval(timer); timer = null; } setTimeout(() => fit(comp()), 0); } });
   window.addEventListener("resize", () => fit(comp()));
   const proto = HTMLTextAreaElement.prototype, d = Object.getOwnPropertyDescriptor(proto, "value");
-  if (d && d.set) Object.defineProperty(proto, "value", { get: d.get, configurable: true, set(v) { d.set.call(this, v); if (this.id === "composer") fit(this); } });
+  if (d && d.set) Object.defineProperty(proto, "value", { get: d.get, configurable: true, set(v) { d.set.call(this, v); if (this.id === "composer") { fit(this); follow(this); } } });
   // Halogen draws the box after the page starts; fit it when it appears (and after a send empties it)
   // and when the tray of pictures and files comes or goes (story #277 review: its cap changes then, not only on a key)
   // A new picture or file scrolls the (capped) tray to it, so a too-big file's reason is never below the fold.

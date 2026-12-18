@@ -30,6 +30,9 @@ final class RequestBox: @unchecked Sendable {
     private static let log = Logger(subsystem: "BridgeChat", category: "dictation")
     /// The largest gap seen this dictation between a word being spoken and its partial arriving (seconds; logged at stop).
     private var worstLag = 0.0
+    /// Story #281: the newest spoken word's end so far (uptime), and the segments that have had a result.
+    private var lastSpoken = 0.0
+    private var answered: Set<Int> = []
 
     private var audio: DictationAudio?
     /// Kept for the life of the tasks: the recognizer owns the connection to the speech service, and a
@@ -68,6 +71,10 @@ final class RequestBox: @unchecked Sendable {
         guard state != .listening, starting == nil else { return }
         partial = ""
         worstLag = 0
+        lastSpoken = 0
+        answered = []
+        heard = nil
+        segmentEnds = 0
         clip = nil
         recorder.reset()
         segments = []
@@ -162,7 +169,17 @@ final class RequestBox: @unchecked Sendable {
                     self.partial = DictationText.join(self.segments)
                     self.lastPartialAt = Self.now()
                     self.emptyEnds = 0
-                    if spokenEnd > 0 { self.worstLag = max(self.worstLag, Self.now() - (segStart + spokenEnd)) }
+                    let now = Self.now()
+                    // story #281: lag only for a result whose newest word is new (a revision or a final after a pause is not lag)
+                    var spoken: Double?
+                    if spokenEnd > 0, segStart + spokenEnd > self.lastSpoken + 0.01 {
+                        spoken = segStart + spokenEnd
+                        self.lastSpoken = segStart + spokenEnd
+                        self.worstLag = max(self.worstLag, now - (segStart + spokenEnd))
+                    }
+                    let restart: Double? = seg > 0 && !self.answered.contains(seg) ? now - segStart : nil
+                    self.answered.insert(seg)
+                    self.heard = DictationHeard(at: now, spokenEnd: spoken, restart: restart)
                 }
                 // A tapped Stop (`finish`) was waiting for this, the last segment's final result: done.
                 if ended, seg == self.segment, self.state != .listening { self.stop(); return }
@@ -170,6 +187,7 @@ final class RequestBox: @unchecked Sendable {
                 // A recognizer that keeps ending at once with nothing heard is broken; give up after three.
                 // (A quiet pause that ends a segment later is normal; the silence timeout covers that.)
                 if ended, seg == self.segment, self.state == .listening {
+                    self.segmentEnds += 1
                     if text?.isEmpty ?? true, self.segments[self.slot[seg] ?? at].isEmpty, Self.now() - self.segmentStartedAt < 1.0 { self.emptyEnds += 1 }
                     if self.emptyEnds >= 3 { self.stop() } else { self.startSegment(gen: gen) }
                 }
@@ -198,7 +216,7 @@ final class RequestBox: @unchecked Sendable {
 
     /// Idempotent. The text heard so far is kept.
     public override func stop() {
-        if tasks.count > 0 { Self.log.info("dictation ended: worst partial lag \(self.worstLag, format: .fixed(precision: 1)) s, hints \(Self.hints)") }
+        if tasks.count > 0 { Self.log.info("dictation ended: worst partial lag \(self.worstLag, format: .fixed(precision: 1)) s, segments \(self.segment + 1), hints \(Self.hints)") }
         generation += 1
         starting = nil
         watcher?.cancel(); watcher = nil

@@ -416,10 +416,11 @@ final class BoardShellPage: NSObject, WKNavigationDelegate, WKUIDelegate {
     }
     func webViewWebContentProcessDidTerminate(_ webView: WKWebView) { load() }
 
-    /// Hands a dictation event to the page (loaded or not: one before the load is dropped, the page starts idle).
-    func send(_ e: BoardNative.Event) {
-        guard loaded else { return }
-        webView.evaluateJavaScript(BoardNative.script(e), in: nil, in: .page, completionHandler: nil)
+    /// Hands a dictation event to the page (loaded or not: one before the load is dropped, the page starts idle). `done`
+    /// runs once the page has run it, or failed to, or at once when there is no page (story #281: the pacer waits for it).
+    func send(_ e: BoardNative.Event, done: @escaping @MainActor () -> Void = {}) {
+        guard loaded else { return done() }
+        webView.evaluateJavaScript(BoardNative.script(e) + ";0", in: nil, in: .page) { _ in MainActor.assumeIsolated { done() } }
     }
 
     /// The attach menu's pictures to the page (BoardNative.attachScript): its tray takes them as if picked there.
@@ -721,6 +722,7 @@ struct BoardShellView: View {
             let p = BoardShellPage(dictation: BoardDictation.offered)
             let d = BoardDictation.make(refiner: model.refiner)
             d.send = { [weak p] e in p?.send(e) }
+            d.deliver = { [weak p] e, done in if let p { p.send(e, done: done) } else { done() } }
             p.onUnload = { [weak d] in d?.cancel() }
             p.onPushCards = { if !relay { openCard = BridgePush.shared.takeOpenCard(); cards = true } }   // his tap on a card's notification, or its Allow / Deny (#337)
             p.onNative = { m in

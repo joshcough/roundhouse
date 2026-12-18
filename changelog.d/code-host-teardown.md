@@ -1,0 +1,1 @@
+- Tests: the add-on test bridge now runs in its own process group, so teardown also kills the watcher scripts it spawned before removing its temp folder (ENOTEMPTY flake in code-host.test.mjs).

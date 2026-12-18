@@ -79,7 +79,7 @@ test("usage errors: no text, bad area", () => {
 });
 
 test("home profile: the rate file goes to the profile's state folder, never ~/.roundhouse-bridge (#1446)", () => {
-  const b = box(), mine = path.join(b.home, ".night-roll-bridge-home");
+  const b = box(), mine = path.join(b.home, ".second-bridge-home");
   const env = {NR_HOOK_STATE: mine, BRIDGE_URL: "http://127.0.0.1:1", CLAUDE_CONFIG_DIR: path.join(b.home, ".claude-home")};
   const run = args => spawnSync(process.execPath, [RUN, ...args], {encoding: "utf8", env: {PATH: path.join(b.home, "bin") + ":/usr/bin:/bin:" + path.dirname(process.execPath), HOME: b.home, FAKE_GH_LOG: path.join(b.home, "gh.log"), ...env}});
   const r = run(["--feedback", "a note", "--area", "bridge"]);

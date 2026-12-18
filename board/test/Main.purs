@@ -57,6 +57,7 @@ import Test.ReplySpec as Reply
 import Test.DataFoldSpec as DataFold
 import Test.RowActionsSpec as RowActions
 import Test.ShotsSpec as Shots
+import Test.PasteSpec as Paste
 import Test.CatchUpSpec as CatchUp
 import Test.TodoPrioritySpec as TodoPriority
 import Test.TodoDismissSpec as TodoDismiss
@@ -82,6 +83,7 @@ import Test.Spec.Runner.Node (runSpecAndExitProcess)
 main :: Effect Unit
 main = runSpecAndExitProcess [ consoleReporter ] do
   GraphLayout.spec
+  Paste.spec
   CompactTodos.spec
   DataFold.spec
   Fixtures.spec

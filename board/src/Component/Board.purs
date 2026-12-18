@@ -136,6 +136,7 @@ import Utils.History as History
 import Utils.Transcript as Transcript
 import Utils.Prefs as Prefs
 import Utils.TextSize as TextSize
+import Utils.Paste as Paste
 import Web.DOM.Element as Element
 import Web.Event.Event (EventType(..), preventDefault, target)
 import Web.HTML (window)
@@ -1661,10 +1662,13 @@ handleAction = case _ of
           H.modify_ _ { sending = false, sendError = Just (errorText e) }
           when (e == StaleKey) staleKey
   ComposerPaste e -> do -- the files are read now, before anything async: the clipboard is empty after
-    fs <- liftEffect (Pictures.pastedFiles e)
-    unless (null fs) do
-      liftEffect (preventDefault e)
-      addShots fs
+    -- #1493, #1509: a paste with any words on the clipboard is never taken; the browser puts the words in the box
+    only <- liftEffect (Paste.filesOnly e)
+    when only do
+      fs <- liftEffect (Pictures.pastedFiles e)
+      unless (null fs) do
+        liftEffect (preventDefault e)
+        addShots fs
   ChatDragOver e -> do
     has <- liftEffect (Pictures.dragHasFiles e)
     when has do

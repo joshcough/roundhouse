@@ -103,7 +103,7 @@ Nothing outside this list. Each item is shown, as a command or a diff, before it
    contains that text (the guide's path, or the end of it) and a reviewer line (`reviewer`, default `"UI review:"`).
    The refusal names the lines to add. `match` lists what makes a brief UI work (plain text in any case, or
    `"/regex/"`; the default knows the words UI and UX and common front-end file types), a brief holding the `skip`
-   text (default `"No UI change:"`) is let through, and `exemptTypes` (default `["Explore", "Plan"]`) are agent types
+   text (default `"No UI change:"`) is let through, a brief with a line starting `tiny` (default `"Tiny UI:"`, for a tiny change the owner reviews himself) needs only the style-guide line and its merge needs no `--merge-signoff`, and `exemptTypes` (default `["Explore", "Plan"]`) are agent types
    never checked. See `tools/ui-brief.mjs`.
 5. **Claude Code settings**, `<config-dir>/settings.json`:
    - hook entries for `tools/bridge-hook.mjs` on 11 events (session start and end, tool use, permission prompts,

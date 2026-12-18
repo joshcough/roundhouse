@@ -78,6 +78,7 @@ test("queueAdd: one entry per PR, queued again on a second add; UI jobs are mark
   assert.deepEqual(box.entries[0].signoff, {ok: true, at: T, rewalked: "the final fixes"});
   assert.equal(briefHasUiReview("Steps...\nUI review: a fresh reviewer walks it\n"), true);
   assert.equal(briefHasUiReview("No UI change: bridge only"), false);
+  assert.equal(briefHasUiReview("Tiny UI: one CSS rule\nUI review: skipped\n"), false, "a Tiny UI brief needs no sign-off");
 });
 
 test("a job no runner picked up is re-run once by the queue (annotation or log), not filed as CI red; a second failure on the same head files the row", () => {

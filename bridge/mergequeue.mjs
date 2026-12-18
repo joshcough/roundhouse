@@ -66,7 +66,8 @@ export function repoMergeRule(dir) {
 
 // A UI job (to-do #1042, msg #1142): the agent's brief holds the UI reviewer line (tools/ui-brief.mjs DEFAULT_REVIEWER, or the
 // profile's own), so its PR merges only with the reviewer's sign-off.
-export const briefHasUiReview = (brief, reviewer = "UI review:") => typeof brief === "string" && !!reviewer && brief.includes(reviewer);
+// A brief with a line starting "Tiny UI:" is no UI job: the owner reviews it, so no sign-off is needed (msg #1499).
+export const briefHasUiReview = (brief, reviewer = "UI review:") => typeof brief === "string" && !!reviewer && brief.includes(reviewer) && !brief.split("\n").some(l => l.trimStart().startsWith("Tiny UI:"));
 
 // POST /v1/merge-queue's body → the entry added (or the one already there, queued again). ctx: {now, rule(dir) → "",
 // uiOf(agent, worktree) → bool}. Throws 400 (bad body) or 409 (the repo merges by hand).

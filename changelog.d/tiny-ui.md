@@ -1,0 +1,1 @@
+- A brief with a line starting "Tiny UI:" passes the UI-brief check with only the style-guide line, and its merge needs no UI sign-off.

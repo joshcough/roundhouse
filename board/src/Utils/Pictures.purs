@@ -6,6 +6,7 @@ module Utils.Pictures
   , droppedFiles
   , inputFiles
   , fileIsPicture
+  , fileIsFolder
   , objectUrl
   , prepImage
   , guardDrops
@@ -32,6 +33,8 @@ foreign import dragHasFiles :: Event -> Effect Boolean
 foreign import droppedFiles :: Event -> Effect (Array File)
 foreign import inputFiles :: Event -> Effect (Array File)
 foreign import fileIsPicture :: File -> Boolean
+-- | Story #277: a folder dropped or pasted from Finder (its path only; a folder is never uploaded).
+foreign import fileIsFolder :: File -> Boolean
 foreign import objectUrl :: File -> Effect String
 foreign import guardDrops :: Effect Unit
 foreign import leftPane :: Event -> Effect Boolean

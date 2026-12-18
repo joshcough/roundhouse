@@ -57,7 +57,7 @@ import Data.ArrayBuffer.Types (ArrayBuffer)
 import Data.Maybe (Maybe(..), fromMaybe, maybe)
 import Data.Either (Either(..))
 import Utils.Json (arr, obj, str)
-import Data.Argonaut.Core (toString)
+import Data.Argonaut.Core (toBoolean, toString)
 import Data.String.Regex (replace) as Re
 import Data.String.Regex.Flags (global) as Re
 import Data.String.Regex.Unsafe (unsafeRegex) as Re
@@ -110,14 +110,15 @@ uploadFile name bytes = postFile name bytes <#> \r -> r >>= \j -> case obj j of
 -- | A file he dropped or picked, as the browser knows it (name, size in bytes, lastModified in ms).
 type DroppedFile = { name :: String, size :: Number, modified :: Number }
 
--- | Each file's path on this Mac (Nothing: not found), and whether Finder refused to say what is selected.
-type Located = { paths :: Array (Maybe String), finderRefused :: Boolean }
+-- | Each file's path on this Mac (Nothing: not found), which of them is a folder (the bridge's own stat), and whether
+-- | Finder refused to say what is selected.
+type Located = { paths :: Array (Maybe String), folders :: Array Boolean, finderRefused :: Boolean }
 
 -- | POST /v1/board/paths (story #277; the board on the bridge's own Mac only): the dropped files' absolute paths, from
 -- | Finder's selection or Spotlight. Anywhere else the bridge (or the relay's route list) refuses it.
 locateFiles :: forall m. MonadBridge m => Array DroppedFile -> m (Either ApiError Located)
 locateFiles fs = postJson "../v1/board/paths" body <#> \r -> r >>= \j -> case obj j of
-  Just o -> Right { paths: map toString (arr o "paths"), finderRefused: str o "finder" == Just "refused" }
+  Just o -> Right { paths: map toString (arr o "paths"), folders: map (fromMaybe false <<< toBoolean) (arr o "folders"), finderRefused: str o "finder" == Just "refused" }
   Nothing -> Left BadAnswer
   where
   body = fromObject (O.fromFoldable [ Tuple "files" (fromArray (map one fs)) ])

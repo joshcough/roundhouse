@@ -10,7 +10,7 @@ import Bridge.MonadBridge (uploadShot)
 import Bridge.Types.Image (imagePath, shotImage)
 import Bridge.Types.Thread (ThreadRow(..))
 import Component.ChatHelpers (Item(..), items, msgShots, noteImages, replyOf)
-import Component.ShotHelpers (Shot, canSendWith, fileLines, fileType, maxShots, msgFiles, outgoing, outgoingAll, picture, ready, room, shotName, shotPaths, shotWords, sizeText, uploading)
+import Component.ShotHelpers (Shot, canSendWith, dropNote, fileLines, fileType, maxShots, msgFiles, outgoing, outgoingAll, picture, ready, room, shotName, shotPaths, shotWords, sizeText, uploading)
 import Bridge.MonadBridge (fileQuery, uploadFile)
 import Data.Argonaut.Core (fromObject, fromString)
 import Data.Array (mapMaybe, replicate)
@@ -124,6 +124,27 @@ spec = describe "board pictures" do
         map _.name m.files `shouldEqual` [ "Q3 report (final).pdf" ]
         (_.snippet <$> replyOf (Mine m)) `shouldEqual` Just "File: Q3 report (final).pdf"
       other -> map _.text other `shouldEqual` []
+  it "story #277: the line after a drop says what became a path, what is uploaded instead and which folder was not found" do
+    let
+      none = { found: [], missed: [], folders: [], looked: true, finderRefused: false }
+      pdf = { path: "/Users/j/Q3 report.pdf", folder: false }
+      plans = { path: "/Users/j/Plans", folder: true }
+      hint = "To let it look, allow Finder for the bridge in System Settings › Privacy & Security › Automation."
+    dropNote none `shouldEqual` ""
+    dropNote none { found = [ pdf ] } `shouldEqual` "Added the path of Q3 report.pdf: Claude reads it on this Mac."
+    dropNote none { found = [ plans ] } `shouldEqual` "Added the path of the folder Plans: Claude reads it on this Mac."
+    dropNote none { found = [ pdf, plans ] } `shouldEqual` "Added 2 paths: Claude reads them on this Mac."
+    dropNote none { folders = [ "Plans" ] } `shouldEqual` "Couldn't find the folder Plans on this Mac."
+    dropNote none { folders = [ "Plans", "src" ] } `shouldEqual` "Couldn't find 2 folders on this Mac."
+    dropNote none { missed = [ { name: "a.zip", fits: true } ], folders = [ "Plans" ] } `shouldEqual` "Couldn't find a.zip on this Mac, so it is uploaded instead. Couldn't find the folder Plans on this Mac."
+    dropNote none { missed = [ { name: "a.zip", fits: true }, { name: "big.mov", fits: false } ] } `shouldEqual` "Couldn't find 2 files on this Mac, so a.zip is uploaded instead."
+    dropNote none { missed = [ { name: "big.mov", fits: false } ] } `shouldEqual` "Couldn't find big.mov on this Mac."
+    dropNote none { folders = [ "Plans" ], finderRefused = true } `shouldEqual` ("Couldn't find the folder Plans on this Mac. " <> hint)
+    dropNote none { found = [ pdf ], finderRefused = true } `shouldEqual` "Added the path of Q3 report.pdf: Claude reads it on this Mac."
+    -- the app (or the lookup refused): files go up without a word; a folder cannot be sent
+    dropNote none { looked = false, missed = [ { name: "a.zip", fits: true } ] } `shouldEqual` ""
+    dropNote none { looked = false, folders = [ "Plans" ] } `shouldEqual` "Can't send the folder Plans: pick the files in it."
+    dropNote none { looked = false, folders = [ "Plans", "src" ], finderRefused = true } `shouldEqual` "Can't send 2 folders: pick the files in them."
   it "story #277: a file's type label and size, as the chip and the bridge show them" do
     map fileType [ "a.pdf", "notes.Markdown", "Makefile", ".env", "x.tar.gz", "y.c" ] `shouldEqual` [ "PDF", "FILE", "FILE", "FILE", "GZ", "C" ]
     map sizeText [ 512.0, 12288.0, 2202009.0, 15728640.0 ] `shouldEqual` [ "512 B", "12 KB", "2.1 MB", "15 MB" ]

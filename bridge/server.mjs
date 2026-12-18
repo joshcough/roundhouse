@@ -5696,7 +5696,7 @@ const server = http.createServer(async (req, res) => {
     if (ask.error) return json(res, 400, {error: {message: ask.error}});
     const r = await dropPaths(ask.files);
     if (r.finderError) console.log(`board paths: Finder's selection not read (${r.finderError.slice(0, 120)})`);
-    return json(res, 200, {paths: r.paths, source: r.source, ...(r.finderError ? {finder: "refused"} : {})});
+    return json(res, 200, {paths: r.paths, folders: r.folders, source: r.source, ...(r.finderError ? {finder: "refused"} : {})});
   }
   if (req.method === "POST" && url.pathname === "/v1/shot") { // raw PNG/JPEG bytes → a file Claude can Read; answers its path
     const max = boardish(req) ? BOARD_SHOT_MAX : SHOT_MAX; // the web board (docs/plans/2026-12-11-board-send-pictures.md): image/png or image/jpeg only, 10 MB, 20 a minute

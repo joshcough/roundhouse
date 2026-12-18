@@ -70,6 +70,12 @@ test("paths pure: the ask's names are names; Finder's selection by name and size
   assert.equal(fromSpotlight([f], {name: "a.pdf", size: 5, modified: when.getTime() + 60000}), null, "modified at another time: an older copy");
   writeFileSync(path.join(d, "sub", "b.pdf"), "12345"); mkdirSync(path.join(d, "c")); writeFileSync(path.join(d, "c", "a.pdf"), "12345"); utimesSync(path.join(d, "c", "a.pdf"), when, when);
   assert.equal(fromSpotlight([f, path.join(d, "c", "a.pdf")], {name: "a.pdf", size: 5, modified: when.getTime()}), null, "two that look alike: say nothing rather than guess");
+  // a folder (story #277 plan review): Finder's selection by name alone; Spotlight only with its modified time too
+  utimesSync(folder, when, when);
+  assert.equal(fromSpotlight([folder], {name: "Plans", size: 96, modified: when.getTime()}), folder);
+  assert.equal(fromSpotlight([folder], {name: "Plans", size: 96, modified: when.getTime() + 60000}), null, "another folder of that name");
+  mkdirSync(path.join(d, "c", "Plans")); utimesSync(path.join(d, "c", "Plans"), when, when);
+  assert.equal(fromSpotlight([folder, path.join(d, "c", "Plans")], {name: "Plans", size: 64, modified: when.getTime()}), null, "two folders alike: say nothing");
 });
 
 test("dropPaths: Finder first; Spotlight for the rest; a refused Finder says so and Spotlight still looks", async t => {
@@ -77,7 +83,9 @@ test("dropPaths: Finder first; Spotlight for the rest; a refused Finder says so 
   writeFileSync(a, "pdf!"); writeFileSync(b, "words");
   const files = [{name: "a.pdf", size: 4, modified: statSync(a).mtimeMs}, {name: "b notes.txt", size: 5, modified: statSync(b).mtimeMs}, {name: "gone.zip", size: 1, modified: null}];
   const env = {BRIDGE_FINDER_CMD: FINDER, BRIDGE_MDFIND_CMD: MDFIND, FAKE_FINDER_SELECTION: JSON.stringify([a]), FAKE_MDFIND: JSON.stringify([b, a])};
-  assert.deepEqual(await dropPaths(files, {env}), {paths: [a, b, null], source: "both"});
+  assert.deepEqual(await dropPaths(files, {env}), {paths: [a, b, null], folders: [false, false, false], source: "both"});
+  const dir = path.join(d, "Plans"); mkdirSync(dir);
+  assert.deepEqual(await dropPaths([{name: "Plans", size: 96, modified: 1}], {env: {...env, FAKE_FINDER_SELECTION: JSON.stringify([dir + "/"])}}), {paths: [dir], folders: [true], source: "finder"}, "a folder: Finder's selection (its trailing slash dropped), said to be a folder");
   const refused = await dropPaths(files.slice(0, 2), {env: {...env, FAKE_FINDER_REFUSED: "1"}});
   assert.deepEqual(refused.paths, [a, b]); assert.equal(refused.source, "spotlight"); assert.match(refused.finderError, /Not authorized/);
 });
@@ -121,11 +129,11 @@ test("POST /v1/board/paths: the keyed board gets each dropped file's path (Finde
   const ask = {files: [{name: "Q3 report.pdf", size: 3, modified: statSync(a).mtimeMs}, {name: "song.m4a", size: 4, modified: statSync(c).mtimeMs}, {name: "nowhere.txt", size: 2, modified: 1}]};
   const r = await b.keyed("POST", "/v1/board/paths", ask);
   assert.equal(r.status, 200, r.text);
-  assert.deepEqual(r.json, {paths: [a, c, null], source: "both"});
+  assert.deepEqual(r.json, {paths: [a, c, null], folders: [false, false, false], source: "both"});
   assert.equal((await b.req("POST", "/v1/board/paths", {"content-type": "application/json"}, ask)).status, 403, "a program on the Mac without the board's key");
   assert.equal((await b.keyed("POST", "/v1/board/paths", {files: [{name: "../x"}]})).status, 400);
   assert.equal((await b.req("POST", "/v1/board/paths", {"x-nr-board": "app", "x-nr-app": "chat", "content-type": "application/json"}, ask)).status, 403, "the app's board never");
   const nb = await bridge(t, {FAKE_FINDER_REFUSED: "1", FAKE_MDFIND: "[]"});
   const refused = await nb.keyed("POST", "/v1/board/paths", {files: [{name: "Q3 report.pdf", size: 3, modified: 1}]});
-  assert.equal(refused.status, 200, refused.text); assert.deepEqual(refused.json, {paths: [null], source: "", finder: "refused"});
+  assert.equal(refused.status, 200, refused.text); assert.deepEqual(refused.json, {paths: [null], folders: [false], source: "", finder: "refused"});
 });

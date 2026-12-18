@@ -27,6 +27,9 @@ module Component.ShotHelpers
   , ready
   , canSendWith
   , tooMany
+  , DropLook
+  , dropNote
+  , folderUnread
   ) where
 
 import Prelude
@@ -186,3 +189,44 @@ canSendWith c =
 -- | The note when he gave more than fit: "only 4 pictures in one message".
 tooMany :: Int -> String
 tooMany kept = if kept <= 0 then "A message takes at most " <> show maxShots <> " pictures or files." else "Only " <> show kept <> " more fit: a message takes at most " <> show maxShots <> " pictures or files."
+
+-- | Story #277: what came of a drop or paste of files and folders that are not pictures, on one line over the box.
+-- | found: the paths typed into the box, each with whether it is a folder. missed: files not found, each with whether
+-- | it fits the upload limit (those go up instead). folders: folders not found, by name (a folder is never uploaded).
+-- | looked: the Mac's lookup answered (false: the app, or the lookup refused, where nothing is said about files).
+type DropLook =
+  { found :: Array { path :: String, folder :: Boolean }
+  , missed :: Array { name :: String, fits :: Boolean }
+  , folders :: Array String
+  , looked :: Boolean
+  , finderRefused :: Boolean
+  }
+
+dropNote :: DropLook -> String
+dropNote d = S.trim (named <> missing <> folderLine <> hint)
+  where
+  named = case d.found of
+    [] -> ""
+    [ one ] -> "Added the path of " <> (if one.folder then "the folder " else "") <> lastSegment one.path <> ": Claude reads it on this Mac. "
+    _ -> "Added " <> show (length d.found) <> " paths: Claude reads them on this Mac. "
+  fits = filter _.fits d.missed
+  missing
+    | not d.looked || null d.missed = ""
+    | null fits = "Couldn't find " <> countFiles d.missed <> " on this Mac. "
+    | otherwise = "Couldn't find " <> countFiles d.missed <> " on this Mac, so " <> (if length fits == length d.missed then itThem d.missed else countFiles fits <> (if length fits == 1 then " is" else " are")) <> " uploaded instead. "
+  folderLine = case d.folders of
+    [] -> ""
+    [ one ] -> if d.looked then "Couldn't find the folder " <> one <> " on this Mac. " else "Can't send the folder " <> one <> ": pick the files in it. "
+    fs -> if d.looked then "Couldn't find " <> show (length fs) <> " folders on this Mac. " else "Can't send " <> show (length fs) <> " folders: pick the files in them. "
+  hint = if d.finderRefused && d.looked && not (null d.missed && null d.folders) then "To let it look, allow Finder for the bridge in System Settings › Privacy & Security › Automation." else ""
+  countFiles ms = case ms of
+    [ m ] -> m.name
+    _ -> show (length ms) <> " files"
+  itThem ms = if length ms == 1 then "it is" else "they are"
+  lastSegment p = case S.lastIndexOf (S.Pattern "/") p of
+    Just i -> S.drop (i + 1) p
+    Nothing -> p
+
+-- | A file with no type whose bytes cannot be read (a pasted folder the browser did not mark): the chip says so.
+folderUnread :: String
+folderUnread = "can't be read: if it is a folder, pick the files in it"

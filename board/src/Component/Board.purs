@@ -19,11 +19,10 @@ import Bridge.NativeHelpers (attachMessage, cardsMessage, decodeAttachEvent, dec
 import Data.Argonaut.Core (Json, fromArray, fromBoolean, fromObject, fromString, toObject)
 import Foreign.Object as O
 import Bridge.MonadBridge (class MonadBridge, stopOrphan, resumeAgent, askRow, watcherPost, codeHostPost, addonPost, tokenSwitchPost, answerCard, decideCard, dismissTodo, laterTodo, passBackTodo, phoneForget, phonePair, bridgeSettingsSave, bridgeRestart, dropImageUrl, getImageUrl, getJson, reactNote, starMessage, priorityTodo, reportWrong, stepTodo, sendMessage, sendReply, sendReplyTo, seenTodo, seenTodos, tickTodo, uploadShot, uploadFile, locateFiles)
-import Component.ShotHelpers (Shot, canSendWith, fileLines, fileMax, outgoingAll, picture, ready, room, tooMany)
+import Component.ShotHelpers (Shot, canSendWith, dropNote, fileLines, fileMax, folderUnread, outgoingAll, picture, ready, room, tooMany)
 import Utils.Pictures as Pictures
 import Web.File.File (File)
-import Data.Array (drop, mapMaybe, replicate) as A277 -- story #277
-import Data.Tuple (fst, snd) as T277
+import Data.Array (index, mapMaybe, mapWithIndex) as A277 -- story #277
 import Data.String.Regex (test) as R277
 import Data.String.Regex.Flags (noFlags) as R277
 import Data.String.Regex.Unsafe (unsafeRegex) as R277
@@ -2619,35 +2618,34 @@ addShots :: forall o m. MonadAff m => MonadBridge m => Array File -> H.HalogenM 
 addShots files = do
   s0 <- H.get
   let docs0 = filter (not <<< Pictures.fileIsPicture) files
-  -- the Mac: each file's path, typed into the box; what it cannot find (or the app, the relay: refused) is uploaded
+  -- the Mac: each file's and folder's path, typed into the box; a file it cannot find (or the app, the relay: refused)
+  -- is uploaded; a folder never is (story #277 plan review)
   docs <-
-    if null docs0 || s0.native then pure docs0
+    if null docs0 then pure []
     else do
-      r <- locateFiles (map Pictures.fileInfo (take 20 docs0))
-      case r of
-        Left _ -> pure docs0
-        Right loc -> do
-          let
-            pairs = zip (take 20 docs0) (loc.paths <> A277.replicate (length docs0) Nothing)
-            found = A277.mapMaybe T277.snd pairs
-            missed = map T277.fst (filter (isNothing <<< T277.snd) pairs) <> A277.drop 20 docs0
-          unless (null found) do
-            st <- H.modify \x -> x { draft = withPaths x.draft (map Pictures.terminalPath found) }
-            liftEffect (Prefs.set "draft" st.draft)
-          let
-            named = case found of
-              [] -> ""
-              [ one ] -> "Added the path of " <> lastSegment one <> ": Claude reads it on this Mac. "
-              _ -> "Added " <> show (length found) <> " paths: Claude reads them on this Mac. "
-            fits = filter (\f -> (Pictures.fileInfo f).size <= fileMax) missed
-            hint = if loc.finderRefused then " To let it look, allow Finder for the bridge in System Settings › Privacy & Security › Automation." else ""
-            missing
-              | null missed = ""
-              | null fits = "Couldn't find " <> countFiles missed <> " on this Mac." <> hint
-              | otherwise = "Couldn't find " <> countFiles missed <> " on this Mac, so " <> (if length fits == length missed then itThem missed else countFiles fits <> (if length fits == 1 then " is" else " are")) <> " uploaded instead." <> hint
-            note = trim (named <> missing)
-          when (note /= "") (H.modify_ _ { shotNote = Just { text: note, at: s0.now } })
-          pure missed
+      r <- if s0.native then pure (Left BadAnswer) else locateFiles (map Pictures.fileInfo (take 20 docs0))
+      let
+        loc = either (const Nothing) Just r
+        paths = maybe [] (take 20 <<< _.paths) loc
+        isDir = maybe [] _.folders loc
+        rows = A277.mapWithIndex (\i f -> { f, p: join (A277.index paths i), d: fromMaybe false (A277.index isDir i) || Pictures.fileIsFolder f }) docs0
+        found = A277.mapMaybe (\x -> map (\p -> { path: p, folder: x.d }) x.p) rows
+        missedRows = filter (isNothing <<< _.p) rows
+        missedFolders = map _.f (filter _.d missedRows)
+        missedFiles = map _.f (filter (not <<< _.d) missedRows)
+      unless (null found) do
+        st <- H.modify \x -> x { draft = withPaths x.draft (map (Pictures.terminalPath <<< _.path) found) }
+        liftEffect (Prefs.set "draft" st.draft)
+      let
+        note = dropNote
+          { found
+          , missed: map (\f -> let i = Pictures.fileInfo f in { name: i.name, fits: i.size <= fileMax }) missedFiles
+          , folders: map (\f -> (Pictures.fileInfo f).name) missedFolders
+          , looked: isJust loc
+          , finderRefused: maybe false _.finderRefused loc
+          }
+      when (note /= "") (H.modify_ _ { shotNote = Just { text: note, at: s0.now } })
+      pure missedFiles
   s1 <- H.get
   let
     pics = filter Pictures.fileIsPicture files
@@ -2655,11 +2653,6 @@ addShots files = do
     fit = take (room s1.shots) want
   when (length fit < length want) (H.modify_ _ { shotNote = Just { text: tooMany (room s1.shots), at: s1.now } })
   for_ fit \f -> if Pictures.fileIsPicture f then addPicture f else addFile f
-  where
-  countFiles fs = case fs of
-    [ f ] -> (Pictures.fileInfo f).name
-    _ -> show (length fs) <> " files"
-  itThem fs = if length fs == 1 then "it is" else "they are"
 
 -- | His words, then each path after a space, then a space (so he can type on), as the terminal does.
 withPaths :: String -> Array String -> String
@@ -2669,12 +2662,9 @@ withPaths draft ps =
   in
     draft <> sep <> joinWith " " ps <> " "
 
-lastSegment :: String -> String
-lastSegment p = fromMaybe p (last (split (Pattern "/") p))
-
 -- | A file (story #277) into the tray, uploaded at once; one over fileMax is refused there, before a byte is read.
 addFile :: forall o m. MonadAff m => MonadBridge m => File -> H.HalogenM State Action () o m Unit
-addFile f = do
+addFile f = unless (Pictures.fileIsFolder f) do -- a folder is never uploaded (addShots says why); this is the one caller of /v1/file
   let info = Pictures.fileInfo f
   st <- H.modify \st -> st { shotN = st.shotN + 1 }
   let n = st.shotN
@@ -2683,7 +2673,7 @@ addFile f = do
   unless big $ void $ H.fork do
     bytes <- liftAff (attempt (Pictures.fileBytes f))
     r <- case bytes of
-      Left err -> pure (Left (message err))
+      Left _ -> pure (Left folderUnread) -- a folder the browser did not mark (a paste) cannot be read: say what to do
       Right b -> uploadFile info.name b >>= case _ of
         Right up -> pure (Right up)
         Left e -> do

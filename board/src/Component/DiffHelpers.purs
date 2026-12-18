@@ -21,6 +21,10 @@ module Component.DiffHelpers
   , messageMax
   , canSave
   , sendLabel
+  , waitingCount
+  , chipLabel
+  , chipAria
+  , hunkWords
   , targetWords
   , changeWord
   , lineNumber
@@ -30,11 +34,12 @@ module Component.DiffHelpers
 import Prelude
 
 import Data.Array (filter, find, length, sortBy, snoc)
-import Data.Maybe (Maybe(..), fromMaybe, maybe)
+import Data.Array.NonEmpty (index) as NEA
+import Data.Maybe (Maybe(..), fromMaybe, isJust, maybe)
 import Data.String (Pattern(..), joinWith, lastIndexOf, split, splitAt, take, trim)
 import Data.String (length) as S
-import Data.String.Regex (replace') as Re
-import Data.String.Regex.Flags (global) as Re
+import Data.String.Regex (match, replace') as Re
+import Data.String.Regex.Flags (global, noFlags) as Re
 import Data.String.Regex.Unsafe (unsafeRegex) as Re
 import Bridge.Types.Diff (Anchor, Comment, DiffEntry, DiffLine, DiffList, DiffTarget)
 import JSURI (encodeURIComponent)
@@ -184,3 +189,25 @@ canSave t a text cs = S.length (reviewMessage t (saveComment a text cs)) <= mess
 
 sendLabel :: Int -> String
 sendLabel n = "Send " <> show n <> (if n == 1 then " comment" else " comments")
+
+-- | What Send would send: the saved comments, and the open box's text when it has some (Send saves it first), so the
+-- | button's count is never one short.
+waitingCount :: DiffTarget -> Maybe { anchor :: Anchor, text :: String } -> Array Comment -> Int
+waitingCount t ed cs = length cs + case ed of
+  Just e | trim e.text /= "", not (isJust (commentFor (anchorKey e.anchor) cs)), canSave t e.anchor e.text cs -> 1
+  _ -> 0
+
+-- | The row's Changes button: "Changes", or "Changes · 2 comments" while some wait to be sent.
+chipLabel :: Int -> String
+chipLabel n = if n <= 0 then "Changes" else "Changes · " <> show n <> (if n == 1 then " comment" else " comments")
+
+chipAria :: Int -> String
+chipAria n = if n <= 0 then "Changes" else "Changes, " <> show n <> (if n == 1 then " comment" else " comments") <> " not sent yet"
+
+-- | A hunk's head in words: "@@ -1,6 +3,8 @@ fn main" → "From line 3 · fn main" (git's own line stays when it is not one).
+hunkWords :: String -> String
+hunkWords t = case Re.match (Re.unsafeRegex "^@@ -[0-9]+(?:,[0-9]+)? \\+([0-9]+)(?:,[0-9]+)? @@ ?(.*)$" Re.noFlags) t of
+  Just m | Just (Just n) <- NEA.index m 1 ->
+    let ctx = maybe "" trim (join (NEA.index m 2))
+    in "From line " <> n <> (if ctx == "" then "" else " · " <> ctx)
+  _ -> t

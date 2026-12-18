@@ -15,7 +15,7 @@ import Bridge.Types.Diff (Comment, DiffSheet, Loadable(..), decodeDiffFile, deco
 import Component.AgentsHelpers (WorkView)
 import Component.AgentsPanel as AgentsPanel
 import Component.ChangesPanel as ChangesPanel
-import Component.DiffHelpers (agentDiffTarget, canSave, changeDiffTarget, changeDiffable, diffQuery, dropComment, factsLine, reviewMessage, saveComment)
+import Component.DiffHelpers (agentDiffTarget, canSave, changeDiffTarget, changeDiffable, chipLabel, diffQuery, dropComment, factsLine, hunkWords, reviewMessage, saveComment, waitingCount)
 import Component.DiffPanel as DiffPanel
 import Component.Refs (refCtx)
 import Data.Array (catMaybes, elem, index, length, replicate)
@@ -37,7 +37,10 @@ row :: String -> String -> String -> Maybe Agent
 row id worker extra = parse ("""{"id": """ <> show id <> """, "label": "Fix the form", "state": "running", "worker": """ <> show worker <> """, "startedAt": 0, "show": {"group": "working", "kind": "working", "tone": "blue", "line": "Working", "step": false}""" <> extra <> "}") >>= decodeAgent
 
 agentFacts :: Array Agent -> Array String -> Array String
-agentFacts agents open = htmlFacts (AgentsPanel.render [] { refs: refCtx false [] false [], agents, work, tab: "now", finished: Nothing, scope: Nothing, counts: Nothing, olderMore: false, now: 0.0, dismissed: [], tz: 0.0, filter: "", search: "", cursor: Nothing, flash: Nothing, loaded: true, open, images: M.empty, zoomed: [], changes: [], todos: [], wrongAsk: Nothing, stopAsk: Nothing, wrongSending: [], resumeSending: [], wrongNote: Nothing, stories: M.empty, ask: { now: 0.0, asking: [] }, storyList: [], askNote: Nothing, outputs: M.empty })
+agentFacts = agentFactsD M.empty
+
+agentFactsD :: M.Map String Int -> Array Agent -> Array String -> Array String
+agentFactsD drafts agents open = htmlFacts (AgentsPanel.render [] { refs: refCtx false [] false [], agents, work, tab: "now", finished: Nothing, scope: Nothing, counts: Nothing, olderMore: false, now: 0.0, dismissed: [], tz: 0.0, filter: "", search: "", cursor: Nothing, flash: Nothing, loaded: true, open, images: M.empty, zoomed: [], changes: [], todos: [], wrongAsk: Nothing, stopAsk: Nothing, wrongSending: [], resumeSending: [], wrongNote: Nothing, stories: M.empty, ask: { now: 0.0, asking: [] }, storyList: [], askNote: Nothing, outputs: M.empty, diffDrafts: drafts })
 
 changes :: Array Change
 changes = fromMaybe [] (parse """{"last": 1, "changes": [
@@ -47,7 +50,7 @@ changes = fromMaybe [] (parse """{"last": 1, "changes": [
   {"id": "o/p#6", "ref": "#6", "repo": "o/p", "title": "No branch", "state": "open", "role": "mine", "depth": 0}]}""" >>= decodeChangesPage <#> _.changes.items)
 
 changeFacts :: Array String
-changeFacts = htmlFacts (ChangesPanel.render { empty: "none", changes, checkedAt: Nothing, now: 0.0, filter: "", showEnded: true, cursor: Nothing, flash: Nothing, loaded: true, reviewName: Nothing, hidden: { repo: 0, age: 0 }, fixing: Nothing, fixSent: [], fixSending: [], fixError: Nothing, reviewsBy: FO.empty, handledBy: FO.empty })
+changeFacts = htmlFacts (ChangesPanel.render { empty: "none", changes, checkedAt: Nothing, now: 0.0, filter: "", showEnded: true, cursor: Nothing, flash: Nothing, loaded: true, reviewName: Nothing, hidden: { repo: 0, age: 0 }, fixing: Nothing, fixSent: [], fixSending: [], fixError: Nothing, reviewsBy: FO.empty, handledBy: FO.empty, diffDrafts: FO.empty })
 
 target :: { kind :: String, id :: String, label :: String, ref :: String, repo :: String, branch :: String }
 target = { kind: "agent", id: "a1", label: "Fix the form", ref: "", repo: "p", branch: "form" }
@@ -64,7 +67,7 @@ fileJson = """{"path": "src/Form.purs", "added": 1, "removed": 1, "binary": fals
   "lines": [{"k": "h", "t": "@@ -2,3 +2,3 @@"}, {"k": "c", "o": 2, "n": 2, "t": "keep"}, {"k": "r", "o": 3, "t": "old line"}, {"k": "a", "n": 3, "t": "new line"}]}"""
 
 sheetWith :: (DiffSheet -> DiffSheet) -> DiffSheet
-sheetWith f = f { target, list: maybe Reading Got (parse listJson >>= decodeDiffList), file: Nothing, editing: Nothing, sending: false, sent: 0, error: Nothing, discardAsk: false }
+sheetWith f = f { target, list: maybe Reading Got (parse listJson >>= decodeDiffList), file: Nothing, editing: Nothing, sending: false, sent: 0, error: Nothing, discardAsk: false, deleteAsk: Nothing }
 
 draw :: DiffSheet -> Array Comment -> Array String
 draw s cs = htmlFacts (DiffPanel.sheet { sheet: s, comments: cs })
@@ -93,13 +96,13 @@ spec = describe "Changes on a Work or MRs row (story #322)" do
     map (has f)
       [ "text=Changes: ", "text=Fix the form", "text=6 files · +14 −3 · against main · uncommitted work included", "text=Form.purs", "text=src/", "text=+12", "text=−3"
       , "text=not shown: may hold secrets", "text=too big to show here", "text=+2500", "text=new, not committed", "text=and 2 more files not listed"
-      , "testid=board.diff.file.src/Form.purs", "text=No comments yet. Tap a line in a file to add one."
+      , "testid=board.diff.file.src/Form.purs", "text=Tap a file to read its changes and comment on a line."
       ] `shouldEqual` replicate 14 true
     map (\l -> factsLine l) (decodeList listJson) `shouldEqual` [ "6 files · +14 −3 · against main · uncommitted work included" ]
   it "AC2: a file shows its rows with their numbers, its hunk header, and the file's comment button" do
     let
       f = draw (sheetWith _ { file = Just { path: "src/Form.purs", view: maybe Reading Got (parse fileJson >>= decodeDiffFile) } }) []
-    map (has f) [ "testid=board.diff.back", "testid=board.diff.fileComment", "text=@@ -2,3 +2,3 @@", "testid=board.diff.line.new.2", "testid=board.diff.line.old.3", "testid=board.diff.line.new.3", "text=old line", "text=new line" ] `shouldEqual` replicate 8 true
+    map (has f) [ "testid=board.diff.back", "testid=board.diff.fileComment", "text=From line 2", "testid=board.diff.line.new.2", "testid=board.diff.line.old.3", "testid=board.diff.line.new.3", "text=old line", "text=new line" ] `shouldEqual` replicate 8 true
   it "AC3: a tapped line opens its box; a saved comment shows under it with Edit and Delete; the foot sends them" do
     let
       a = { file: "src/Form.purs", line: Just { n: 3, side: "new" }, quote: "+new line" }
@@ -135,7 +138,27 @@ spec = describe "Changes on a Work or MRs row (story #322)" do
   it "a failed send keeps the comments and says so; a sent one says it went" do
     let cs = saveComment { file: "a", line: Nothing, quote: "" } "x" []
     map (has (draw (sheetWith _ { error = Just "the bridge is not answering" }) cs)) [ "testid=board.diff.sendError", "text=Try again" ] `shouldEqual` [ true, true ]
-    has (draw (sheetWith _ { sent = 2 }) []) "text=Sent 2 comments to Claude in chat." `shouldEqual` true
+    has (draw (sheetWith _ { sent = 2 }) []) "text=Sent 2 comments to chat as one message. Claude reads it there and passes it on to the worker." `shouldEqual` true
+    has (draw (sheetWith _ { sent = 2 }) []) "testid=board.diff.toChat" `shouldEqual` true
+  it "UI review: no foot until there is something to send; Send counts a typed box; Delete asks first" do
+    let
+      a = { file: "src/Form.purs", line: Just { n: 3, side: "new" }, quote: "" }
+      b = { file: "src/Form.purs", line: Just { n: 2, side: "new" }, quote: "" }
+      cs = saveComment a "one" (saveComment b "two" [])
+    has (draw (sheetWith identity) []) "testid=board.diff.foot" `shouldEqual` false
+    waitingCount target (Just { anchor: { file: "x", line: Nothing, quote: "" }, text: "typed" }) cs `shouldEqual` 3
+    waitingCount target (Just { anchor: a, text: "edited" }) cs `shouldEqual` 2
+    waitingCount target (Just { anchor: { file: "x", line: Nothing, quote: "" }, text: "  " }) cs `shouldEqual` 2
+    has (draw (sheetWith _ { editing = Just { anchor: { file: "x", line: Nothing, quote: "" }, text: "typed" } }) cs) "text=Send 3 comments" `shouldEqual` true
+    let fileS = _ { file = Just { path: "src/Form.purs", view: maybe Reading Got (parse fileJson >>= decodeDiffFile) } }
+    map (has (draw (sheetWith (fileS >>> _ { deleteAsk = Just "src/Form.purs:new:3" })) cs)) [ "text=Delete this comment?", "testid=board.diff.deleteKeep", "testid=board.diff.deleteYes" ] `shouldEqual` [ true, true, true ]
+  it "UI review: a closed Work row with comments waiting shows Changes with their count; hunk heads in words" do
+    let rows = catMaybes [ row "a1" "agent" """, "worktree": "/made/up/wt", "branch": "form"""" ]
+    has (agentFactsD (M.singleton "a1" 2) rows []) "text=Changes · 2 comments" `shouldEqual` true
+    chipLabel 0 `shouldEqual` "Changes"
+    hunkWords "@@ -1,6 +3,8 @@ fn main" `shouldEqual` "From line 3 · fn main"
+    hunkWords "@@ -1 +1 @@" `shouldEqual` "From line 1"
+    hunkWords "Binary files differ" `shouldEqual` "Binary files differ"
   where
   index0 xs i = index xs i
   decodeList s = catMaybes [ parse s >>= decodeDiffList ]

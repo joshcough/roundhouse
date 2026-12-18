@@ -627,7 +627,7 @@ async function diffRun(port, out) {
     const sheet = document.querySelector(".diff-sheet"), body = sheet && sheet.querySelector(".sheet-body");
     const coarse = matchMedia("(pointer: coarse)").matches;
     const vis = e => { const r = e.getBoundingClientRect(); return r.width > 0 && r.height > 0; };
-    const small = !sheet || !coarse ? [] : [...sheet.querySelectorAll("button, textarea")].filter(vis).filter(e => e.getBoundingClientRect().height < (e.matches(".diff-line") ? 31.5 : 43.5)).map(e => (e.className || e.tagName) + " " + Math.round(e.getBoundingClientRect().height));
+    const small = !sheet || !coarse ? [] : [...sheet.querySelectorAll("button, textarea")].filter(vis).filter(e => e.getBoundingClientRect().height < (43.5)).map(e => (e.className || e.tagName) + " " + Math.round(e.getBoundingClientRect().height));
     const se = document.scrollingElement, main = sheet && sheet.querySelector(".diff-main");
     return {open: !!sheet, coarse, small, sideways: Math.max(se.scrollWidth, document.body.scrollWidth) - innerWidth, inner: main ? main.scrollWidth - main.clientWidth : 0,
       foot: ((sheet && sheet.querySelector(".diff-foot")) || {}).textContent || "", body: body ? Math.round(body.getBoundingClientRect().width) : 0, vw: innerWidth};
@@ -666,6 +666,15 @@ async function diffRun(port, out) {
       m = JSON.parse(await b.evalJs(MEASURE));
       say(/Send 2 comments/.test(m.foot) && m.small.length === 0 && m.sideways <= 0, `${tag} comments: a line and the file, the foot offers Send 2 comments`, m);
       await shot(`diff-${tag}-3-comments`);
+      await click(`[data-testid="board.diff.delete"]`);
+      const asked = await b.evalJs(`!!document.querySelector('[data-testid="board.diff.deleteAsk"]')`);
+      say(asked, `${tag}: Delete asks first`, asked);
+      await shot(`diff-${tag}-3b-delete-ask`);
+      await click(`[data-testid="board.diff.deleteKeep"]`);
+      await click(`[data-testid="board.diff.close"]`);
+      const chip = await b.evalJs(`((document.querySelector('[data-testid="ai.agents.changes.w1"]') || {}).textContent || "")`);
+      say(/2 comments/.test(chip), `${tag}: closed with comments waiting, the row's button says how many`, chip);
+      await click(`[data-testid="ai.agents.changes.w1"]`); await sleep(900);
       await click(`[data-testid="board.diff.discard"]`); await click(`[data-testid="board.diff.discardYes"]`);
       await click(`[data-testid="board.diff.close"]`);
       if (w < 500) await b.evalJs(`[...document.querySelectorAll(".tabs .tab")].find(x => /^(MRs|PRs|Changes)/.test(x.textContent.trim())).click()`);

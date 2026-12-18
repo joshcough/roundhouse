@@ -201,7 +201,9 @@ data Action
   | DiffEditInput String
   | DiffEditSave
   | DiffEditCancel
-  | DiffDelete String
+  | DiffDelete String -- asks first (the sheet's deleteAsk)
+  | DiffDeleteAnswer Boolean -- the question's Delete (true) or Keep it
+  | DiffToChat -- after a send: close the sheet, open Chat
   | DiffSend
   | DiffDiscardAsk Boolean
   | DiffDiscard

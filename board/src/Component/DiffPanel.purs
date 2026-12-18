@@ -11,7 +11,7 @@ import Prelude
 import Bridge.Types.Diff (Anchor, Comment, DiffEntry, DiffFile, DiffLine, DiffList, DiffSheet, Loadable(..))
 import CSS.Class (cls, clsIf)
 import Component.Action (Action(..))
-import Component.DiffHelpers (anchorKey, canSave, commentFor, countsText, entryNote, factsLine, fileComments, lineNumber, pathParts, quoteOf, sendLabel, targetWords)
+import Component.DiffHelpers (anchorKey, canSave, commentFor, countsText, entryNote, factsLine, fileComments, hunkWords, lineNumber, pathParts, quoteOf, sendLabel, targetWords, waitingCount)
 import Component.View (testId)
 import Data.Array (concatMap, length, nub, null)
 import Data.Maybe (Maybe(..), isJust, maybe)
@@ -27,7 +27,7 @@ attr k v = HP.attr (HH.AttrName k) v
 sheet :: forall w. Props -> HH.HTML w Action
 sheet p =
   HH.div [ cls [ "sheet", "diff-sheet" ], testId "board.diff", attr "role" "dialog", attr "aria-label" ("Changes: " <> targetWords s.target) ]
-    [ HH.div [ cls [ "sheet-body" ] ]
+    [ HH.div [ cls [ "sheet-body" ] ] $
         [ HH.div [ cls [ "diff-head" ] ]
             ( ( case s.file of
                   Just _ -> [ HH.button [ cls [ "chip" ], HP.type_ HP.ButtonButton, HE.onClick \_ -> DiffBack, testId "board.diff.back" ] [ HH.text "Back to files" ] ]
@@ -43,8 +43,8 @@ sheet p =
                 Nothing -> listView p s.list
                 Just f -> fileView p f.path f.view
             )
-        , foot p
         ]
+          <> foot p
     ]
   where
   s = p.sheet
@@ -77,7 +77,7 @@ fileRow p e =
   inner =
     [ HH.span [ cls [ "diff-path" ] ] [ HH.span [ cls [ "dim" ] ] [ HH.text parts.dir ], HH.span [ cls [ "diff-name" ] ] [ HH.text parts.name ] ]
     , HH.span [ cls [ "diff-file-facts" ] ]
-        ( (if e.hidden || e.binary then [] else [ HH.span [ cls [ "diff-add" ] ] [ HH.text ("+" <> show e.added) ], HH.span [ cls [ "diff-rem" ] ] [ HH.text ("\x2212" <> show e.removed) ] ])
+        ( (if e.hidden || e.binary then [] else counts e)
             <> (if note == "" then [] else [ HH.span [ cls [ "dim" ] ] [ HH.text note ] ])
             <> (if n > 0 then [ HH.span [ cls [ "diff-count" ] ] [ HH.text (show n <> (if n == 1 then " comment" else " comments")) ] ] else [])
         )
@@ -89,12 +89,12 @@ fileView p path = case _ of
   NotRead e -> [ pathLine Nothing, HH.p [ cls [ "warn" ], testId "board.diff.fail", attr "role" "status" ] [ HH.text e ], HH.button [ cls [ "chip" ], HP.type_ HP.ButtonButton, HE.onClick \_ -> DiffPick path, testId "board.diff.retry" ] [ HH.text "Try again" ] ]
   Got f ->
     [ pathLine (Just f.entry)
-    , HH.div [ cls [ "diff-file-bar" ] ]
-        [ HH.button [ cls [ "chip" ], HP.type_ HP.ButtonButton, HE.onClick \_ -> DiffEdit fileAnchor, testId "board.diff.fileComment" ] [ HH.text (if isJust (commentFor (anchorKey fileAnchor) p.comments) then "Edit file comment" else "Comment on this file") ] ]
     ]
+      -- the file's own comment: its button while there is none (a saved one has its own Edit and Delete)
+      <> (if isJust (commentFor (anchorKey fileAnchor) p.comments) || map (anchorKey <<< _.anchor) p.sheet.editing == Just (anchorKey fileAnchor) then [] else [ HH.div [ cls [ "diff-file-bar" ] ] [ HH.button [ cls [ "chip" ], HP.type_ HP.ButtonButton, HE.onClick \_ -> DiffEdit fileAnchor, testId "board.diff.fileComment" ] [ HH.text "Comment on this file" ] ] ])
       <> commentBlock p fileAnchor
       <>
-        if f.entry.tooBig then [ HH.p [ cls [ "warn" ], testId "board.diff.tooBig" ] [ HH.text ("Too big to show here: " <> countsText f.entry.added f.entry.removed <> " lines. Read it on the Mac or the forge.") ] ]
+        if f.entry.tooBig then [ HH.p [ cls [ "warn" ], testId "board.diff.tooBig" ] [ HH.text ("Too big to show here: " <> countsText f.entry.added f.entry.removed <> " lines. Read it in the repo on the Mac.") ] ]
         else if f.entry.binary then [ HH.p [ cls [ "dim" ], testId "board.diff.binary" ] [ HH.text "A binary file: nothing to show as text." ] ]
         else if null f.lines then [ HH.p [ cls [ "dim" ] ] [ HH.text "No line changes (a rename or a mode change)." ] ]
         else
@@ -106,12 +106,12 @@ fileView p path = case _ of
   pathLine me =
     HH.div [ cls [ "diff-path-line" ] ]
       ( [ HH.span [ cls [ "diff-path", "mono" ], testId "board.diff.path" ] [ HH.text path ] ]
-          <> maybe [] (\e -> if e.hidden || e.binary then [] else [ HH.span [ cls [ "diff-add" ] ] [ HH.text ("+" <> show e.added) ], HH.span [ cls [ "diff-rem" ] ] [ HH.text ("\x2212" <> show e.removed) ] ]) me
+          <> maybe [] (\e -> if e.hidden || e.binary then [] else counts e) me
       )
 
 lineRow :: forall w. Props -> String -> DiffLine -> Array (HH.HTML w Action)
 lineRow p path l = case lineNumber l of
-  Nothing -> [ HH.div [ cls [ "diff-line", "k-h" ] ] [ HH.span [ cls [ "diff-num" ] ] [], HH.span [ cls [ "diff-sign" ] ] [], HH.span [ cls [ "diff-text" ] ] [ HH.text l.t ] ] ]
+  Nothing -> [ HH.div [ cls [ "diff-line", "k-h" ] ] [ HH.span [ cls [ "diff-num" ] ] [], HH.span [ cls [ "diff-sign" ] ] [], HH.span [ cls [ "diff-text" ] ] [ HH.text (hunkWords l.t) ] ] ]
   Just ln ->
     let
       a = { file: path, line: Just ln, quote: quoteOf l }
@@ -153,10 +153,17 @@ commentBlock p a = case p.sheet.editing of
     Just c ->
       [ HH.div [ cls [ "diff-comment" ], testId ("board.diff.comment." <> k) ]
           [ HH.p [ cls [ "diff-comment-text" ] ] [ HH.text c.text ]
-          , HH.div [ cls [ "diff-box-actions" ] ]
-              [ HH.button [ cls [ "chip" ], HP.type_ HP.ButtonButton, HE.onClick \_ -> DiffEdit a, testId "board.diff.edit" ] [ HH.text "Edit" ]
-              , HH.button [ cls [ "chip" ], HP.type_ HP.ButtonButton, HE.onClick \_ -> DiffDelete k, testId "board.diff.delete" ] [ HH.text "Delete" ]
-              ]
+          , if p.sheet.deleteAsk == Just k then
+              HH.div [ cls [ "diff-box-actions", "diff-delete-ask" ], testId "board.diff.deleteAsk" ]
+                [ HH.span [ cls [ "diff-ask-text" ] ] [ HH.text "Delete this comment?" ]
+                , HH.button [ cls [ "chip" ], HP.type_ HP.ButtonButton, HE.onClick \_ -> DiffDeleteAnswer false, testId "board.diff.deleteKeep" ] [ HH.text "Keep it" ]
+                , HH.button [ cls [ "destructive" ], HP.type_ HP.ButtonButton, HE.onClick \_ -> DiffDeleteAnswer true, testId "board.diff.deleteYes" ] [ HH.text "Delete" ]
+                ]
+            else
+              HH.div [ cls [ "diff-box-actions" ] ]
+                [ HH.button [ cls [ "chip" ], HP.type_ HP.ButtonButton, HE.onClick \_ -> DiffEdit a, testId "board.diff.edit", HP.id ("diff-edit:" <> k) ] [ HH.text "Edit" ]
+                , HH.button [ cls [ "chip" ], HP.type_ HP.ButtonButton, HE.onClick \_ -> DiffDelete k, testId "board.diff.delete" ] [ HH.text "Delete" ]
+                ]
           ]
       ]
     Nothing -> []
@@ -165,32 +172,46 @@ commentBlock p a = case p.sheet.editing of
   has = isJust (commentFor k p.comments)
 
 -- | The foot: what is waiting and Send (Primary), Discard (asks first); "Sent" after a send; a failed send's line.
-foot :: forall w. Props -> HH.HTML w Action
+-- | Nothing at all while there is nothing to send and nothing was sent (the hints above already say how to comment).
+foot :: forall w. Props -> Array (HH.HTML w Action)
 foot p =
-  HH.div [ cls [ "diff-foot" ], testId "board.diff.foot" ]
-    ( if s.discardAsk then
-        [ HH.span [ cls [ "diff-foot-text" ] ] [ HH.text ("Discard " <> show n <> (if n == 1 then " comment?" else " comments?") <> " They have not been sent.") ]
-        , HH.div [ cls [ "diff-foot-actions" ] ]
-            [ HH.button [ cls [ "chip" ], HP.type_ HP.ButtonButton, HE.onClick \_ -> DiffDiscardAsk false, testId "board.diff.discardCancel" ] [ HH.text "Keep them" ]
-            , HH.button [ cls [ "destructive" ], HP.type_ HP.ButtonButton, HE.onClick \_ -> DiffDiscard, testId "board.diff.discardYes" ] [ HH.text "Discard" ]
-            ]
-        ]
-      else if n == 0 then
-        [ HH.span [ cls [ "diff-foot-text", if s.sent > 0 then "" else "dim" ], testId (if s.sent > 0 then "board.diff.sent" else "board.diff.noComments"), attr "role" "status" ]
-            [ HH.text (if s.sent > 0 then "Sent " <> show s.sent <> (if s.sent == 1 then " comment" else " comments") <> " to Claude in chat." else "No comments yet. Tap a line in a file to add one.") ]
-        ]
-      else
-        [ HH.span [ cls [ "diff-foot-text" ] ]
-            ( [ HH.text (show n <> (if n == 1 then " comment" else " comments") <> " ready, in " <> show files <> (if files == 1 then " file" else " files") <> ". Send puts them in chat as one message.") ]
-                <> maybe [] (\e -> [ HH.span [ cls [ "warn", "diff-send-error" ], testId "board.diff.sendError", attr "role" "status" ] [ HH.text (" Not sent: " <> e) ] ]) s.error
-            )
-        , HH.div [ cls [ "diff-foot-actions" ] ]
-            [ HH.button [ cls [ "chip" ], HP.type_ HP.ButtonButton, HP.disabled s.sending, HE.onClick \_ -> DiffDiscardAsk true, testId "board.diff.discard" ] [ HH.text "Discard" ]
-            , HH.button [ cls [ "send" ], HP.type_ HP.ButtonButton, HP.disabled s.sending, HE.onClick \_ -> DiffSend, testId "board.diff.send" ] [ HH.text (if s.sending then "Sending…" else if isJust s.error then "Try again" else sendLabel n) ]
-            ]
-        ]
-    )
+  if n == 0 && s.sent == 0 then []
+  else
+      [ HH.div [ cls [ "diff-foot" ], testId "board.diff.foot" ]
+          ( if s.discardAsk then
+              [ HH.span [ cls [ "diff-foot-text" ] ] [ HH.text ("Discard " <> show n <> (if n == 1 then " comment? It has" else " comments? They have") <> " not been sent.") ]
+              , HH.div [ cls [ "diff-foot-actions" ] ]
+                  [ HH.button [ cls [ "chip" ], HP.type_ HP.ButtonButton, HE.onClick \_ -> DiffDiscardAsk false, testId "board.diff.discardCancel" ] [ HH.text (if n == 1 then "Keep it" else "Keep them") ]
+                  , HH.button [ cls [ "destructive" ], HP.type_ HP.ButtonButton, HE.onClick \_ -> DiffDiscard, testId "board.diff.discardYes" ] [ HH.text "Discard" ]
+                  ]
+              ]
+            else if n == 0 then
+              [ HH.span [ cls [ "diff-foot-text" ], testId "board.diff.sent", attr "role" "status" ]
+                  [ HH.text ("Sent " <> show s.sent <> (if s.sent == 1 then " comment" else " comments") <> " to chat as one message. " <> (if s.target.kind == "agent" then "Claude reads it there and passes it on to the worker." else "Claude reads it there.")) ]
+              , HH.div [ cls [ "diff-foot-actions" ] ]
+                  [ HH.button [ cls [ "chip" ], HP.type_ HP.ButtonButton, HE.onClick \_ -> DiffToChat, testId "board.diff.toChat" ] [ HH.text "Open chat" ] ]
+              ]
+            else
+              [ HH.span [ cls [ "diff-foot-text" ] ]
+                  ( [ HH.text (show n <> (if n == 1 then " comment" else " comments") <> " ready to send, in " <> show files <> (if files == 1 then " file." else " files.")) ]
+                      <> maybe [] (\e -> [ HH.span [ cls [ "warn", "diff-send-error" ], testId "board.diff.sendError", attr "role" "status" ] [ HH.text (" Not sent: " <> e) ] ]) s.error
+                  )
+              , HH.div [ cls [ "diff-foot-actions" ] ]
+                  [ HH.button [ cls [ "chip" ], HP.type_ HP.ButtonButton, HP.disabled s.sending, HE.onClick \_ -> DiffDiscardAsk true, testId "board.diff.discard" ] [ HH.text "Discard" ]
+                  , HH.button [ cls [ "send" ], HP.type_ HP.ButtonButton, HP.disabled s.sending, HE.onClick \_ -> DiffSend, testId "board.diff.send" ] [ HH.text (if s.sending then "Sending…" else if isJust s.error then "Try again" else sendLabel n) ]
+                  ]
+              ]
+          )
+      ]
   where
   s = p.sheet
-  n = length p.comments
-  files = length (nub (map _.file p.comments))
+  -- what Send would send: the saved comments and the open box's text (Send saves it first)
+  n = waitingCount s.target s.editing p.comments
+  files = length (nub (map _.file p.comments <> maybe [] (\e -> if n > length p.comments then [ e.anchor.file ] else []) s.editing))
+
+-- | "+5 −0": a zero in dim, so nothing removed never reads as red.
+counts :: forall w i. DiffEntry -> Array (HH.HTML w i)
+counts e =
+  [ HH.span [ cls [ "diff-add", clsIf (e.added == 0) "is-zero" ] ] [ HH.text ("+" <> show e.added) ]
+  , HH.span [ cls [ "diff-rem", clsIf (e.removed == 0) "is-zero" ] ] [ HH.text ("\x2212" <> show e.removed) ]
+  ]

@@ -22,7 +22,7 @@ import Bridge.Types.Story (Story)
 import Bridge.Types.Watcher (Watcher)
 import Component.WatchersHelpers (groupAlert, groupFolded, groupLine, watcherBit, watcherGroups, watcherStatus, watchersShown)
 import Component.AgentsHelpers (pillKinds)
-import Component.DiffHelpers (agentDiffTarget)
+import Component.DiffHelpers (agentDiffTarget, chipAria, chipLabel)
 import Component.Markdown as Markdown
 import Component.Refs (RefCtx, refChips, refsHtml)
 import Data.Map (Map)
@@ -38,7 +38,7 @@ import Component.AgentsHelpers (Card, Entry, Ticket, isHelper, cardCount, cardEn
 import Component.View (button, domId, empty, picture, testId)
 import Data.Array (any, catMaybes, concatMap, elem, filter, length, mapWithIndex, null)
 import Data.Int (floor, round)
-import Data.Maybe (Maybe(..), isJust, maybe)
+import Data.Maybe (Maybe(..), fromMaybe, isJust, maybe)
 import Data.String as S
 import Data.String (Pattern(..), contains, drop, joinWith, lastIndexOf, take, toLower, trim)
 import Data.Array as A
@@ -81,6 +81,7 @@ type Props =
   , ask :: RowActions.AskState -- story #170: ❓ on a Work row (sent rows read "❓ Sent")
   , askNote :: Maybe { id :: String, text :: String } -- a ❓ that did not go, on its row
   , outputs :: Map String OutputView -- story #306: rows whose Show output was tapped; no key: nothing read
+  , diffDrafts :: Map String Int -- story #322: per agent id, its Changes comments not sent yet (the chip says how many)
   }
 
 -- | The Watchers group (to-do #480; msg #681: a pill like Agents / Jobs / Services, board.workKindsOff "watcher"): one
@@ -426,7 +427,7 @@ renderWith folds ws p =
   -- Details; a row with no status line has them in its head. In order: Resume, Stop, Ask Claude. An opened row's Hide
   -- rows like this and This is wrong end its details' first heading line. A question they ask (Stop it?, File it?) is
   -- its own block under the status line: it has words.
-  sideItems a isOpen = refsParts a <> stopChips a <> askChip a isOpen
+  sideItems a isOpen = refsParts a <> stopChips a <> askChip a isOpen <> changesChip a isOpen
   -- story #170: ❓ Ask Claude on any Work row, among its buttons (never only on hover): on a row that needs a look always,
   -- on any other once it is opened. Once sent, the row says so in plain text, whatever the pointer does.
   askChip a isOpen
@@ -586,7 +587,6 @@ renderWith folds ws p =
                     (map (\m -> HH.div [ cls [ "amsg", clsIf m.fromMain "main" ] ] [ HH.div [ cls [ "who", "dim" ] ] [ HH.text (if m.fromMain then "Main → agent" else "Agent → main") ], HH.div [ cls [ "brief" ] ] [ HH.text m.text ] ]) a.messages)
                 ]
             )
-          <> changesSection a
           <> outputSection a
           <> case a.report of
             Just r -> [ section "Report", HH.div [ cls [ "report" ], testId ("ai.agents.report." <> a.id) ] [ Markdown.renderRefs p.refs r ] ]
@@ -674,16 +674,14 @@ renderWith folds ws p =
               ([ f.lead ] <> f.same)
           )
       ]
-  -- story #322: Changes on a row with a worktree or a branch: the files it changed, read only when tapped (a sheet)
-  changesSection a
-    | isJob a || not (isJust a.worktree || isJust a.branch) = []
-    | otherwise =
-        [ HH.div [ cls [ "section" ] ] [ HH.text "Changes" ]
-        , HH.div [ cls [ "output-bar" ] ]
-            [ HH.button [ cls [ "chip" ], HP.type_ HP.ButtonButton, HE.onClick \_ -> DiffOpen (agentDiffTarget a), testId ("ai.agents.changes." <> a.id), HP.title "The files this worker changed, against its base branch" ] [ HH.text "Changes" ]
-            , HH.span [ cls [ "dim" ] ] [ HH.text "Its changed files and their diffs; comment on a line" ]
-            ]
-        ]
+  -- story #322: Changes on a row with a worktree or a branch, among its buttons (beside Stop and Ask Claude): the files
+  -- it changed, read only when tapped (a sheet). On an opened row, or on any row while comments wait to be sent.
+  changesChip a isOpen =
+    let
+      waiting = fromMaybe 0 (M.lookup a.id p.diffDrafts)
+    in
+      if isJob a || not (isJust a.worktree || isJust a.branch) || not (isOpen || waiting > 0) then []
+      else [ HH.button [ cls [ "chip", "diff-chip" ], HP.type_ HP.ButtonButton, HE.onClick \_ -> DiffOpen (agentDiffTarget a), testId ("ai.agents.changes." <> a.id), HP.title "The files this worker changed, against its base branch; comment on a line", HP.attr (HH.AttrName "aria-label") (chipAria waiting) ] [ HH.text (chipLabel waiting) ] ]
   -- story #306: Show output on an agent row the bridge can read (a.output). Nothing is fetched until the tap; then its
   -- last few messages and tools, as text (never markup), with when they were read, Refresh and Hide. A failed read is
   -- one plain line and Try again.

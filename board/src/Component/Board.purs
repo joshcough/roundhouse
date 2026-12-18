@@ -615,6 +615,10 @@ diffError = case _ of
   Missing -> "This bridge cannot show changes yet: update it to see them here."
   e -> errorText e
 
+-- | Story #322: per row id of this kind ("agent" / "change"), how many of its comments wait to be sent (its chip says so).
+draftCounts :: String -> State -> Array (Tuple String Int)
+draftCounts kind s = A1007.mapMaybe (\(Tuple k cs) -> stripPrefix (Pattern (kind <> ":")) k <#> \id -> Tuple id (length cs)) (M.toUnfoldable s.diffDrafts :: Array (Tuple String (Array Comment)))
+
 diffComments :: State -> DiffTarget -> Array Comment
 diffComments s t = fromMaybe [] (M.lookup (diffKey t) s.diffDrafts)
 
@@ -1116,7 +1120,7 @@ projectEntries s =
     Proj.entries c s.project (map (Proj.todoProject c) s.todos <> map (Proj.agentProject c) s.agents.agents <> map Proj.changeProject s.changes <> maybe [] (\pg -> map Proj.storyProject pg.stories) s.plan.page)
 
 agentsProps :: State -> AgentsPanel.Props
-agentsProps s = { refs: refsOf s, agents: workRows s.showSystem (projAgents s), work: s.work { reveal = s.work.reveal && not (null (hiddenRows s.work (workRows s.showSystem (projAgents s)))) }, tab: s.agentsTab, finished: if Proj.narrowed s.project then Nothing else finishedOf s, scope: Proj.scopeWords s.project, counts: if Proj.narrowed s.project then Nothing else s.finishedCounts, olderMore: s.olderMore, now: s.now, dismissed: maybe [] _.dismissedFinished s.bridgeHost, tz: s.tz, filter: if s.tab == Agents then s.filter else "", search: s.finishedSearch, cursor: s.cursor, flash: s.flash, loaded: s.agentsLoaded, open: s.openAgents, images: s.images, zoomed: s.zoomed, changes: s.changes, todos: s.todos, wrongAsk: s.wrongAsk, stopAsk: s.stopAsk, wrongSending: s.wrongSending, resumeSending: s.resumeSending, wrongNote: s.wrongNote, stories: storyTags s.plan.page, storyList: maybe [] _.stories s.plan.page, ask: { now: s.now, asking: s.askSending }, askNote: s.askNote, outputs: s.outputs }
+agentsProps s = { refs: refsOf s, agents: workRows s.showSystem (projAgents s), work: s.work { reveal = s.work.reveal && not (null (hiddenRows s.work (workRows s.showSystem (projAgents s)))) }, tab: s.agentsTab, finished: if Proj.narrowed s.project then Nothing else finishedOf s, scope: Proj.scopeWords s.project, counts: if Proj.narrowed s.project then Nothing else s.finishedCounts, olderMore: s.olderMore, now: s.now, dismissed: maybe [] _.dismissedFinished s.bridgeHost, tz: s.tz, filter: if s.tab == Agents then s.filter else "", search: s.finishedSearch, cursor: s.cursor, flash: s.flash, loaded: s.agentsLoaded, open: s.openAgents, images: s.images, zoomed: s.zoomed, changes: s.changes, todos: s.todos, wrongAsk: s.wrongAsk, stopAsk: s.stopAsk, wrongSending: s.wrongSending, resumeSending: s.resumeSending, wrongNote: s.wrongNote, stories: storyTags s.plan.page, storyList: maybe [] _.stories s.plan.page, ask: { now: s.now, asking: s.askSending }, askNote: s.askNote, outputs: s.outputs, diffDrafts: M.fromFoldable (draftCounts "agent" s) }
 
 -- | The Finished tab's number: the bridge's count (without system jobs unless they are shown), else an older bridge's total.
 finishedOf :: State -> Maybe Int
@@ -1142,7 +1146,7 @@ replyingChip s = s.replying >>= replyChip { todos: s.todos, agents: s.agents.age
 changesProps :: State -> ChangesPanel.Props
 changesProps s = { empty: noChangesText s, changes: projChanges s, checkedAt: s.checkedAt, now: s.now, filter: if s.tab == Changes then s.filter else "", showEnded: s.showEnded, cursor: s.cursor, flash: s.flash, loaded: s.changesLoaded, reviewName: s.changesReview, hidden: if Proj.narrowed s.project then { repo: 0, age: 0 } else s.changesHidden, fixing: s.fixing, fixSent: s.fixSent, fixSending: s.fixSending, fixError: s.fixError, reviewsBy: maybe O.empty _.reviewsBy s.todoCounts, handledBy: foldl (\m t -> case t.change of
     Just ch | t.source == "review" && t.done -> O.alter (\n -> Just (fromMaybe 0 n + 1)) ch m
-    _ -> m) O.empty s.todos }
+    _ -> m) O.empty s.todos, diffDrafts: O.fromFoldable (draftCounts "change" s) }
 
 -- | The permission / plan cards still open (decided here: gone at once, like an answered question card).
 openHolds :: State -> Array Hold
@@ -1929,7 +1933,7 @@ handleAction = case _ of
   OutputHide id -> H.modify_ \st -> st { outputs = M.delete id st.outputs }
   -- story #322: Changes. Read only on the tap; the comments stay per row (diffDrafts) until Send or Discard
   DiffOpen t -> do
-    H.modify_ _ { diff = Just { target: t, list: Reading, file: Nothing, editing: Nothing, sending: false, sent: 0, error: Nothing, discardAsk: false } }
+    H.modify_ _ { diff = Just { target: t, list: Reading, file: Nothing, editing: Nothing, sending: false, sent: 0, error: Nothing, discardAsk: false, deleteAsk: Nothing } }
     r <- getJson (diffQuery t Nothing)
     let v = either (NotRead <<< diffError) (\j -> maybe (NotRead "the bridge's answer was not understood") Got (decodeDiffList j)) r
     H.modify_ \st -> st { diff = map (\d -> if diffKey d.target == diffKey t then d { list = v } else d) st.diff }
@@ -1949,16 +1953,25 @@ handleAction = case _ of
     let
       k = if map (anchorKey <<< _.anchor) (st.diff >>= _.editing) == Just (anchorKey a) then st else keepDiffBox st -- a tap on another line keeps what was typed in the open box
     in
-      k { diff = map (\d -> d { editing = Just { anchor: a, text: maybe "" _.text (commentFor (anchorKey a) (diffComments k d.target)) }, discardAsk = false }) k.diff }) (liftEffect (focusById "diff-input")) -- the box takes the focus (iOS ignores autofocus on an inserted field)
+      k { diff = map (\d -> d { editing = Just { anchor: a, text: maybe "" _.text (commentFor (anchorKey a) (diffComments k d.target)) }, discardAsk = false, deleteAsk = Nothing }) k.diff }) (liftEffect (focusById "diff-input")) -- the box takes the focus (iOS ignores autofocus on an inserted field)
   DiffEditInput t -> H.modify_ \st -> st { diff = map (\d -> d { editing = map (_ { text = t }) d.editing }) st.diff }
   DiffEditCancel -> H.modify_ \st -> st { diff = map (_ { editing = Nothing }) st.diff }
-  DiffEditSave -> H.modify_ \st -> case st.diff of
-    Just d | Just e <- d.editing, canSave d.target e.anchor e.text (diffComments st d.target) ->
-      st { diff = Just d { editing = Nothing, sent = 0, error = Nothing }, diffDrafts = M.insert (diffKey d.target) (saveComment e.anchor e.text (diffComments st d.target)) st.diffDrafts }
+  DiffEditSave -> do
+    s0 <- H.get
+    let saved = s0.diff >>= _.editing <#> (anchorKey <<< _.anchor)
+    H.modify_ \st -> case st.diff of
+      Just d | Just e <- d.editing, canSave d.target e.anchor e.text (diffComments st d.target) ->
+        st { diff = Just d { editing = Nothing, sent = 0, error = Nothing }, diffDrafts = M.insert (diffKey d.target) (saveComment e.anchor e.text (diffComments st d.target)) st.diffDrafts }
+      _ -> st
+    for_ saved \k -> liftEffect (focusById ("diff-edit:" <> k)) -- the focus stays on what was just saved (its Edit), never on its Delete
+  DiffDelete k -> H.modify_ \st -> st { diff = map (_ { deleteAsk = Just k, discardAsk = false }) st.diff }
+  DiffDeleteAnswer yes -> H.modify_ \st -> case st.diff of
+    Just d | Just k <- d.deleteAsk ->
+      st { diff = Just d { deleteAsk = Nothing }, diffDrafts = if yes then M.insert (diffKey d.target) (dropComment k (diffComments st d.target)) st.diffDrafts else st.diffDrafts }
     _ -> st
-  DiffDelete k -> H.modify_ \st -> case st.diff of
-    Just d -> st { diffDrafts = M.insert (diffKey d.target) (dropComment k (diffComments st d.target)) st.diffDrafts }
-    Nothing -> st
+  DiffToChat -> do
+    H.modify_ \st -> (keepDiffBox st) { diff = Nothing }
+    handleAction (SelectPane Chat)
   DiffDiscardAsk b -> H.modify_ \st -> st { diff = map (_ { discardAsk = b }) st.diff }
   DiffDiscard -> H.modify_ \st -> case st.diff of
     Just d -> st { diff = Just d { discardAsk = false, editing = Nothing, error = Nothing }, diffDrafts = M.delete (diffKey d.target) st.diffDrafts }

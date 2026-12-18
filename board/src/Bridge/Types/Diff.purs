@@ -74,6 +74,7 @@ type DiffSheet =
   , sent :: Int
   , error :: Maybe String
   , discardAsk :: Boolean
+  , deleteAsk :: Maybe String -- a saved comment's Delete asks first (its key)
   }
 
 entry :: Json -> Maybe DiffEntry

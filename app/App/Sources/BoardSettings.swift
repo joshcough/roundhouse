@@ -40,7 +40,9 @@ enum BoardSettings {
 
     /// This device's switches the board may set: notifications, and the dictation choice's options (DictationSetting; the
     /// old switch names left with to-do #836, and a pick from the board was dropped here until to-do #1273).
-    static let prefKeys: Set<String> = ["notifications", "agentNotices", DictationSetting.deviceKey, DictationSetting.macKey, DictationSetting.appleKey]
+    /// Story #281: Dictation's line about the last dictation (a note; nothing to set).
+    static let timingKey = "dictationTiming"
+    static let prefKeys: Set<String> =["notifications", "agentNotices", DictationSetting.deviceKey, DictationSetting.macKey, DictationSetting.appleKey]
 
     /// An address the app can use: http or https with a host.
     static func usableURL(_ s: String) -> Bool {
@@ -357,6 +359,10 @@ final class BoardSettingsHost {
         // where his voice goes (to-do #836): the shared rows, the same words as every app's own Settings
         out += DictationSetting.rows(defaults, speech: dictationOffered()).map {
             .init(key: $0.key, label: $0.label, help: $0.help, on: $0.on, status: "", kind: $0.kind.rawValue, warn: $0.warn)
+        }
+        // story #281: what the last dictation measured, under the choice (the card's caption; none before a dictation)
+        if dictationOffered(), let line = DictationTiming.line(defaults) {
+            out.append(.init(key: BoardSettings.timingKey, label: line, help: "", on: false, status: "", kind: "note"))
         }
         return out
     }

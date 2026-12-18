@@ -1,0 +1,1 @@
+- Dictation: one update at a time goes to the page, newer words merged into it, so the box never falls behind your voice when the page is busy; Settings > General > Dictation says how fast the last dictation showed your words, and how much of that was speech recognition (story #281).

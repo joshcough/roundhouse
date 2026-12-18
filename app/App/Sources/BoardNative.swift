@@ -54,13 +54,8 @@ enum BoardNative {
 
     /// What the app tells the page about its dictation: listening, the Mac refining, a note, and the whole new box (`text`)
     /// with the box it replaces (`was`); the page takes `text` only while its box is still `was` (his edit wins).
-    struct Event: Equatable {
-        var listening = false
-        var refining = false
-        var note = ""
-        var was: String?
-        var text: String?
-    }
+    /// BridgeChat's, so the pacer (story #281) that holds and merges them is tested there.
+    typealias Event = DictationPageEvent
 
     /// The script that hands `e` to the page: a CustomEvent on window whose detail is a JSONSerialization object literal
     /// (the only way text gets into the script; U+2028 / U+2029 escaped for older parsers).
@@ -169,6 +164,23 @@ final class BoardDictation {
     @ObservationIgnored let host: ChatAppHost
     /// Hands an event to the page.
     @ObservationIgnored var send: (BoardNative.Event) -> Void = { _ in }
+    /// Hands an event to the page and calls back once the page has taken it (story #281: the pacer waits for that).
+    /// Default: `send`, taken at once.
+    @ObservationIgnored var deliver: ((BoardNative.Event, @escaping @MainActor () -> Void) -> Void)?
+    /// The clock the engine's timestamps use (story #281). Tests swap it.
+    @ObservationIgnored var now: () -> Double = { ProcessInfo.processInfo.systemUptime }
+    @ObservationIgnored private lazy var pacer = DictationPacer(now: { [weak self] in self?.now() ?? 0 }) { [weak self] e, done in
+        guard let self else { return done() }
+        if e.text != nil { self.timing.sending() }
+        let taken: @MainActor () -> Void = { [weak self] in
+            if let self, e.text != nil { self.timing.shown(at: self.now()) }
+            done()
+        }
+        if let deliver = self.deliver { deliver(e, taken) } else { self.send(e); taken() }
+    }
+    @ObservationIgnored private var timing = DictationTiming()
+    @ObservationIgnored private var timed = false        // a dictation being measured (from listening on to off)
+    @ObservationIgnored private var lastHeard: DictationHeard?
     /// Is the app in front (a start is refused otherwise)? Tests swap it.
     @ObservationIgnored var inFront: () -> Bool = { UIApplication.shared.applicationState == .active }
     @ObservationIgnored var maxListen: Duration = .seconds(600)
@@ -257,6 +269,7 @@ final class BoardDictation {
         if was || refiner.refining { refiner.cancel() }
         open = false
         part = nil
+        pacer.dropWords()   // story #281 review: words held for the page never land after a send
         changed()
     }
 
@@ -276,6 +289,7 @@ final class BoardDictation {
         if on { starting = false }
         if engine.state != .idle && engine.state != .listening { starting = false }   // denied, unavailable, failed
         if listening != on { listening = on }
+        measure(on: on)
         var e = BoardNative.Event(listening: on, refining: refiner.phase == .refining && open, note: note)
         if open, var p = part {
             let fix = host.dictationFixUps
@@ -307,10 +321,22 @@ final class BoardDictation {
         }
     }
 
-    /// Sends a state change once, and every change of the box.
+    /// Sends a state change once, and every change of the box, through the pacer (one on its way to the page at a time).
     private func emit(_ e: BoardNative.Event) {
         if e.text == nil, e.listening == last.listening, e.refining == last.refining, e.note == last.note { return }
         last = e
-        send(e)
+        pacer.send(e)
+    }
+
+    /// Story #281: times this dictation, from listening on to off; logged and kept for Settings' line when it ends.
+    private func measure(on: Bool) {
+        if on, !timed { timed = true; timing = DictationTiming(); lastHeard = engine.heard }
+        if on, let h = engine.heard, h != lastHeard { lastHeard = h; timing.heard(h) }
+        if !on, timed {
+            timed = false
+            let s = timing.summary(segmentEnds: engine.segmentEnds)
+            BoardNative.log.info("\(DictationTiming.logLine(s), privacy: .public)")
+            DictationTiming.keep(s)
+        }
     }
 }

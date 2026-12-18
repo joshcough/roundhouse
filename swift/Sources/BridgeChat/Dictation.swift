@@ -41,6 +41,10 @@ public enum DictationError: LocalizedError {
     public var state: State = .idle
     /// Everything heard since `start`, all segments joined.
     public var partial = ""
+    /// Story #281: when the newest `partial` came and how far behind the voice it was (nil: an engine that does not say).
+    public var heard: DictationHeard?
+    /// Story #281: recognition segments that ended on their own this dictation (a pause, the time limit), each a new task.
+    public var segmentEnds = 0
     /// Phrases to expect (`DictationWords.list`), read when listening starts.
     public var words: [String] = []
     /// Set before `start`: also keep the audio (16 kHz mono) for the Mac's Whisper pass (#1869). Off: nothing is recorded.

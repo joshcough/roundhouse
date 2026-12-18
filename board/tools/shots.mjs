@@ -962,6 +962,79 @@ async function transcriptRun(port, out) {
 }
 
 // To-do #1257 ("sometimes I grab with my thumb and nothing happens"), on the real page at 390 x 844 with touch, a long
+// Story #281 (Josh #1469: dictation on the iPhone "has a lot of pauses"): the page's side of live dictation, measured. A
+// 390 px touch phone, Chat with 300 notes, the CPU slowed 4x (about a phone's), and the app's dictation faked: `nr-native`
+// events every 200 ms, each the whole text so far as Apple's partials are, 150 words. Prints how long the page takes per
+// event (median, p95, max), how late the box shows each update after it was due (median, max: a growing backlog is the
+// "pause"), and the longest gap between two updates of the box; checks the newest words are in view at the end.
+// `--paced`: as the app sends since story #281 (one event in flight, newer ones merged), else every event as main did.
+//   node board/tools/shots.mjs <port> --dictation <out dir> [--paced] [--words 150] [--every 200] [--cpu 4]
+async function dictationRun(port, out, args = []) {
+  fs.mkdirSync(out, {recursive: true});
+  const opt = (k, d) => { const i = args.indexOf(k); return i >= 0 ? +args[i + 1] : d; };
+  const paced = args.includes("--paced"), words = opt("--words", 150), every = opt("--every", 200), cpu = opt("--cpu", 4);
+  const b = await launch(); const url = `http://127.0.0.1:${port}/board/`;
+  let failed = 0;
+  const say = (ok, what, got) => { if (!ok) failed++; console.log(`${ok ? "ok    " : "FAILED"} ${what}${ok ? "" : ": " + JSON.stringify(got)}`); };
+  const post = (text, from) => fetch(`http://127.0.0.1:${port}/v1/inbox`, {method: "POST", headers: {"content-type": "application/json"}, body: JSON.stringify({text, from, app: "chat"})});
+  const tag = paced ? "paced" : "every";
+  try {
+    const have = await fetch(`http://127.0.0.1:${port}/v1/inbox`).then(r => r.json()).then(j => j.last || 0).catch(() => 0);   // a second run adds none
+    for (let i = have; i < 300; i++) await post(`Note ${i + 1}: **Claude** reports with \`code\`, a [link](https://example.org) and\n- a list item\n- another one long enough to wrap on a phone screen`, "terminal");
+    await b.send("Emulation.setDeviceMetricsOverride", {width: 390, height: 844, deviceScaleFactor: 2, mobile: true});
+    await b.send("Emulation.setTouchEmulationEnabled", {enabled: true, maxTouchPoints: 5});
+    await b.send("Page.navigate", {url}); await sleep(600);
+    await b.evalJs(`localStorage.clear()`);
+    await b.send("Page.reload", {ignoreCache: true}); await sleep(2800);
+    await b.evalJs(`(() => { const t = [...document.querySelectorAll(".tabs .tab")].find(x => x.textContent.trim().startsWith("Chat")); if (t) t.click(); })()`); await sleep(1500);
+    await b.send("Emulation.setCPUThrottlingRate", {rate: cpu});
+    const SPOKEN = Array.from({length: words}, (_, i) => ["so", "the", "thing", "I", "want", "is", "for", "words", "to", "show", "up", "while", "I", "speak", "them"][i % 15]).join(" ");
+    const r = JSON.parse(await b.evalJs(`(async () => {
+      const box = () => document.getElementById("composer");
+      const ev = d => window.dispatchEvent(new CustomEvent("nr-native", {detail: Object.assign({kind: "dictation", listening: true, refining: false, note: "", was: null, text: null}, d)}));
+      const words = ${JSON.stringify(SPOKEN)}.split(" "), every = ${every}, paced = ${paced};
+      const applied = []; let last = box().value, on = true;
+      const watch = () => { const v = box() ? box().value : ""; if (v !== last) { last = v; applied.push({t: performance.now(), n: v.split(" ").length}); } if (on) requestAnimationFrame(watch); };
+      requestAnimationFrame(watch);
+      ev({});
+      const start = performance.now(), handle = [], due = [];
+      let was = box().value, k = 0;
+      while (k < words.length) {
+        const wait = start + (k + 1) * every - performance.now();
+        if (wait > 0) await new Promise(r => setTimeout(r, wait));
+        const now = performance.now();
+        // every: each partial in turn, however late (WebKit runs queued evaluateJavaScript calls one after another);
+        // paced: only the newest partial that is due (the app's pacer merged the ones it held)
+        k = paced ? Math.min(words.length, Math.max(k + 1, Math.floor((now - start) / every))) : k + 1;
+        const text = words.slice(0, k).join(" ");
+        const t0 = performance.now(); ev({was, text}); handle.push(performance.now() - t0);
+        for (let j = due.length; j < k; j++) due.push(start + (j + 1) * every);
+        was = text;
+        if (paced) await new Promise(r => setTimeout(r, 0));   // the completion that lets the next one go
+      }
+      await new Promise(r => setTimeout(r, 1500));
+      const el = box(), inView = el.scrollTop + el.clientHeight >= el.scrollHeight - 2;
+      on = false;
+      const late = due.map((d, j) => { const a = applied.find(x => x.n >= j + 1); return a ? a.t - d : 99999; });
+      const gaps = applied.slice(1).map((a, i) => a.t - applied[i].t);
+      return JSON.stringify({handle, late, gaps, inView, final: el.value === words.join(" "), events: handle.length, overflow: el.scrollHeight > el.clientHeight + 2});
+    })()`));
+    await b.send("Emulation.setCPUThrottlingRate", {rate: 1});
+    const q = (a, p) => { const s = [...a].sort((x, y) => x - y); return s.length ? Math.round(s[Math.min(s.length - 1, Math.floor(p * s.length))]) : 0; };
+    const f = path.join(out, `dictation-${tag}.png`);
+    fs.writeFileSync(f, Buffer.from((await b.send("Page.captureScreenshot", {format: "png"})).data, "base64"));
+    console.log(`       ${tag}, ${words} words every ${every} ms, CPU x${cpu}: ${r.events} events sent`);
+    console.log(`       page work per event: median ${q(r.handle, 0.5)} ms, p95 ${q(r.handle, 0.95)} ms, max ${q(r.handle, 1)} ms`);
+    console.log(`       each word in the box after it was due: median ${q(r.late, 0.5)} ms, p95 ${q(r.late, 0.95)} ms, max ${q(r.late, 1)} ms`);
+    console.log(`       longest gap between two updates of the box: ${q(r.gaps, 1)} ms (median ${q(r.gaps, 0.5)} ms)`);
+    console.log(`       picture ${f}`);
+    say(r.final, "the box ends with every word", r);
+    say(!r.overflow || r.inView, `the newest words are in view at the end (the box ${r.overflow ? "overflows" : "fits"})`, {inView: r.inView});
+    await b.evalJs(`(() => { try { localStorage.clear(); } catch (e) {} })()`);
+  } finally { await b.close(); }
+  return failed;
+}
+
 // chat and Claude's notes arriving: nothing a finger touches in the chat carries a touch listener the phone must wait on
 // before it scrolls (not passive), the touch that starts a drag on a note costs the page no redraw (median of 7, each
 // at another point of the board's 1 s tick), and each drag that starts on a note moves the list. Seeds the notes itself.
@@ -1194,6 +1267,7 @@ if (process.argv[1] && path.resolve(process.argv[1]) === new URL(import.meta.url
   else if (process.argv[3] === "--todos") process.exit(await todosRun(port, process.argv[4] || "shots") ? 1 : 0);
   else if (process.argv[3] === "--scroll") process.exit(await scrollRun(port, process.argv[4] || "shots") ? 1 : 0);
   else if (process.argv[3] === "--rows") process.exit(await rowsRun(port, process.argv[4] || "shots") ? 1 : 0);
+  else if (process.argv[3] === "--dictation") process.exit(await dictationRun(port, process.argv[4] || "shots", process.argv.slice(5)) ? 1 : 0);
   else if (process.argv[3] === "--dock")process.exit(await dockRun(port, process.argv[4] || "shots") ? 1 : 0);
   else await shots(port, process.argv[3] || "shots", (process.argv[4] || WIDTHS.join(",")).split(",").map(Number), (process.argv[5] || Object.keys(STATES).slice(0, 4).join(",")).split(","));
   process.exit(0);

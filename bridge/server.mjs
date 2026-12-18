@@ -1003,7 +1003,10 @@ export function main(argv, profile) {
     catch (err) { console.error("--worktree-sweep: " + String(err.stderr || err.message).trim().split("\n")[0]); process.exit(1); }
   }
   if (is("--feedback") || is("--feedback-flush")) { // file feedback on the Roundhouse as a GitHub issue (to-do #96): no bridge needed
-    process.exit(runFeedback({argv: P.canon, stateDir: flag("--state-dir", path.join(os.homedir(), (profile && profile.stateDirName) || ".roundhouse-bridge"))}));
+    // The state folder of the bridge this profile talks to (--state-dir, NR_HOOK_STATE, bridge.json), never the default
+    // ~/.roundhouse-bridge: creating that folder turned another bridge's peer mailbox off (#1446, #1497).
+    const T = resolveOrExit({state: flag("--state-dir", null), need: ["state"]}, {who: "bridge"});
+    process.exit(runFeedback({argv: P.canon, stateDir: T.stateDir}));
   }
   // Which bridge: tools/bridge-target.mjs (audit A1), never a port of our own. --port/--host win, then this profile's
   // environment, then its bridge.json; a profile that names no bridge is refused (exit 2) before anything is sent.

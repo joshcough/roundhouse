@@ -318,11 +318,13 @@ final class BoardShellPage: NSObject, WKNavigationDelegate, WKUIDelegate {
     @ObservationIgnored let start: URL
     @ObservationIgnored private var roadWatch: UUID?
     @ObservationIgnored private let dictation: Bool
+    @ObservationIgnored private let handsFree: Bool
 
     init(relay: BoardRelay = BoardRelay(config: BoardShell.relayConfig, viaRelay: RelayBoard.viaRelay), folder: URL? = BoardShell.folder, dictation: Bool = true,
-         start: URL = BoardShell.start) {
+         handsFree: Bool = false, start: URL = BoardShell.start) {
         self.start = start
         self.dictation = dictation
+        self.handsFree = handsFree
         let config = WKWebViewConfiguration()
         config.setURLSchemeHandler(BoardSchemeHandler(folder: folder), forURLScheme: BoardShell.scheme)
         config.websiteDataStore = .default()   // the board's own prefs (lanes, tabs, draft) live in its localStorage
@@ -361,7 +363,7 @@ final class BoardShellPage: NSObject, WKNavigationDelegate, WKUIDelegate {
         let ucc = webView.configuration.userContentController
         ucc.removeAllUserScripts()
         ucc.addUserScript(WKUserScript(source: BoardShell.startScript, injectionTime: .atDocumentStart, forMainFrameOnly: true))
-        ucc.addUserScript(WKUserScript(source: BoardNative.featuresScript(dictation: dictation), injectionTime: .atDocumentStart, forMainFrameOnly: true))
+        ucc.addUserScript(WKUserScript(source: BoardNative.featuresScript(dictation: dictation, handsFree: handsFree), injectionTime: .atDocumentStart, forMainFrameOnly: true))
         ucc.addUserScript(WKUserScript(source: BoardDevicePrefs.script(profile: "app:" + AppProfiles.shared.activeID.uuidString), injectionTime: .atDocumentStart, forMainFrameOnly: true))
     }
 
@@ -543,6 +545,8 @@ struct BoardShellView: View {
     @State private var page: BoardShellPage?
     /// The app's dictation for the board's composer (step 4).
     @State private var dictation: BoardDictation?
+    /// Story #323: hands-free (the page's loop asks; this listens, speaks and ends it).
+    @State private var handsFree: BoardHandsFree?
     @State private var cards = false
     /// Allow or Deny pressed on a relay card's notification (to-do #337): the cards sheet opens on it and starts it.
     @State private var openCard: PushOpenCard?
@@ -640,7 +644,18 @@ struct BoardShellView: View {
                     .accessibilityLabel("Device relay, \(link.prompts.count) waiting for your OK")
                     .accessibilityIdentifier("shell.relay")
                 }
-                if dictation?.listening == true {   // the microphone is never on without a native sign he can stop
+                if handsFree?.on == true {   // story #323: the whole hands-free session has a native sign he can stop
+                    Button { handsFree?.end(why: "") } label: {
+                        HStack(spacing: 8) {
+                            Image(systemName: "waveform").foregroundStyle(BoardNative.bad).symbolEffect(.pulse)
+                            Text("Hands-free").foregroundStyle(RoundhouseTheme.text)
+                            Text("Stop").fontWeight(.semibold).foregroundStyle(RoundhouseTheme.text)
+                        }
+                        .font(.subheadline).padding(.horizontal, 12).frame(minHeight: 44).background(chip)
+                    }
+                    .accessibilityLabel("Hands-free is on. Stop hands-free")
+                    .accessibilityIdentifier("shell.handsfree")
+                } else if dictation?.listening == true {   // the microphone is never on without a native sign he can stop
                     Button { dictation?.stop() } label: {
                         HStack(spacing: 8) {
                             Image(systemName: "mic.fill").foregroundStyle(BoardNative.bad).symbolEffect(.pulse)
@@ -719,11 +734,13 @@ struct BoardShellView: View {
         .onReceive(NotificationCenter.default.publisher(for: AppProfiles.switchedByPush)) { _ in reloadIfChanged() }
         .onAppear {
             guard page == nil else { return }
-            let p = BoardShellPage(dictation: BoardDictation.offered)
+            let p = BoardShellPage(dictation: BoardDictation.offered, handsFree: BoardHandsFree.offered)
             let d = BoardDictation.make(refiner: model.refiner)
+            let h = BoardHandsFree.make(dictation: d)
+            h.send = { [weak p] js in p?.evaluate(js) }
             d.send = { [weak p] e in p?.send(e) }
             d.deliver = { [weak p] e, done in if let p { p.send(e, done: done) } else { done() } }
-            p.onUnload = { [weak d] in d?.cancel() }
+            p.onUnload = { [weak d, weak h] in h?.end(why: nil); d?.cancel() }
             p.onPushCards = { if !relay { openCard = BridgePush.shared.takeOpenCard(); cards = true } }   // his tap on a card's notification, or its Allow / Deny (#337)
             p.onNative = { m in
                 switch m {
@@ -731,6 +748,7 @@ struct BoardShellView: View {
                 case .attach: openAttachMenu()
                 case .share(let name, let text): p.share(name: name, text: text)   // story #152: Save transcript
                 case .dictation(let a, let draft): d.handle(a, draft: draft)
+                case .handsFree(let a): h.handle(a)   // story #323
                 case .shell(let op):   // to-do #352: the board's Settings
                     Task { @MainActor in
                         switch await p.runSettings(op) {
@@ -742,11 +760,16 @@ struct BoardShellView: View {
                     }
                 }
             }
-            page = p; dictation = d
+            page = p; dictation = d; handsFree = h
             loadedFor = Self.bridgeKey(); p.load()
         }
-        .onDisappear { ShellRouter.shared.run = nil; dictation?.cancel() }
+        .onDisappear { ShellRouter.shared.run = nil; handsFree?.end(why: nil); dictation?.cancel() }
+        // story #323: a native sheet over the chat ends hands-free (as Chat leaving the screen does)
+        .onChange(of: cards) { if cards { handsFree?.end(why: "a sheet opened") } }
+        .onChange(of: relay) { if relay { handsFree?.end(why: "a sheet opened") } }
+        .onChange(of: attachMenu) { if attachMenu { handsFree?.end(why: "a sheet opened") } }
         .onChange(of: scenePhase) {
+            handsFree?.scene(scenePhase)   // story #323: never in the background
             if scenePhase == .active {
                 page?.evaluate(MacShell.refreshScript)
                 // back from iPhone Settings: the board's This device shows the notification permission as it is now

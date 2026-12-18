@@ -30,7 +30,13 @@ enum BoardNative {
         case share(name: String, text: String)
         /// to-do #352: the board's Settings (BoardSettings.op)
         case shell(BoardSettings.Op)
+        /// story #323: hands-free (listen, speak, quiet, end)
+        case handsFree(HandsFreeAction)
     }
+
+    /// Story #323: what the page's hands-free loop asks of the app. `speak`'s `bargeIn` false: his voice may not cut it off.
+    enum HandsFreeAction: Equatable { case listen, quiet, end, speak(id: String, text: String, bargeIn: Bool) }
+    static let maxSpeak = 8000
 
     /// `{v: 1, op: "dictation", action: start | stop | cancel, draft?}`, `{v: 1, op: "cards"}` or `{v: 1, op: "attach"}`;
     /// nil for anything else.
@@ -40,6 +46,18 @@ enum BoardNative {
         switch op {
         case "cards": return .cards
         case "attach": return .attach
+        case "handsfree":
+            switch o["action"] as? String {
+            case "listen": return .handsFree(.listen)
+            case "quiet": return .handsFree(.quiet)
+            case "end": return .handsFree(.end)
+            case "speak":
+                guard let id = o["id"] as? String, (1...64).contains(id.count), let text = o["text"] as? String, text.count <= maxSpeak else { return nil }
+                let b = o["bargeIn"] as? NSNumber
+                let barge = b.map { CFGetTypeID($0) == CFBooleanGetTypeID() && $0.boolValue } ?? false   // anything but a real true is false
+                return .handsFree(.speak(id: id, text: text, bargeIn: barge))
+            default: return nil
+            }
         case "share":
             guard let name = o["name"] as? String, let text = o["text"] as? String, let safe = shareName(name), text.utf8.count <= maxShare else { return nil }
             return .share(name: safe, text: text)
@@ -70,8 +88,21 @@ enum BoardNative {
 
     /// Set at document start beside BoardShell.startScript: what the app offers the page (its attach menu and its share
     /// sheet always).
-    static func featuresScript(dictation: Bool) -> String {
-        "window.nrNativeFeatures = Object.freeze({dictation: \(dictation ? "true" : "false"), attach: true, share: true});"
+    static func featuresScript(dictation: Bool, handsFree: Bool = false) -> String {
+        "window.nrNativeFeatures = Object.freeze({dictation: \(dictation ? "true" : "false"), attach: true, share: true, handsFree: \(handsFree ? "true" : "false")});"
+    }
+
+    /// Story #323: a hands-free event for the page, `{kind: "handsfree", event, text?, id?, why?}` (Bridge.NativeHelpers.
+    /// decodeHandsFreeEvent): heard (an utterance ended at a pause), silence, spoke, bargeIn, ended.
+    static func handsFreeScript(_ event: String, text: String? = nil, id: String? = nil, why: String? = nil) -> String {
+        var d: [String: Any] = ["kind": "handsfree", "event": event]
+        if let text { d["text"] = text }
+        if let id { d["id"] = id }
+        if let why { d["why"] = why }
+        let data = (try? JSONSerialization.data(withJSONObject: d, options: [.sortedKeys])) ?? Data("{}".utf8)
+        let json = String(decoding: data, as: UTF8.self)
+            .replacingOccurrences(of: "\u{2028}", with: "\\u2028").replacingOccurrences(of: "\u{2029}", with: "\\u2029")
+        return "window.dispatchEvent(new CustomEvent(\"nr-native\", {detail: \(json)}));"
     }
 
     /// Story #152: the most a shared transcript may be (the bridge sends at most about 1 MB of words a save).
@@ -196,6 +227,12 @@ final class BoardDictation {
     @ObservationIgnored private var starting = false    // asked to start, not listening yet (the permission alerts, C3-3)
     @ObservationIgnored private var last = BoardNative.Event()
     @ObservationIgnored private var limit: Task<Void, Never>?
+    /// Story #323: this dictation is hands-free's (no clip, no Mac pass).
+    @ObservationIgnored private(set) var handsFree = false
+    /// Is a start waiting on its way (the permission alerts)? Hands-free keeps going through the inactive scene then.
+    var isStarting: Bool { starting }
+    /// Story #323: the words heard so far, cleaned as a stopped dictation's are.
+    func heardText() -> String { DictationText.clean(engine.partial, extra: host.dictationFixUps) }
 
     init(engine: Dictation, audio: DictationAudio, refiner: DictationRefiner, host: ChatAppHost) {
         self.engine = engine; self.audio = audio; self.refiner = refiner; self.host = host
@@ -221,16 +258,19 @@ final class BoardDictation {
         }
     }
 
-    func start(draft: String) {
+    /// Story #323: `audio` and `handsFree` are hands-free's: its own session and engine (echo cancelled), and never the
+    /// Mac's pass (no clip is kept, none leaves the device, a turn is not held up).
+    func start(draft: String, audio: DictationAudio? = nil, handsFree: Bool = false) {
         guard engine.state != .listening else { return }
         guard inFront() else { BoardNative.log.notice("dictation start refused: the app is not in front"); return }
+        self.handsFree = handsFree
         engine.words = DictationWords.list(host: host.dictationWords())
-        engine.recordsClip = refiner.begin(allowed: host.dictationUsesMac)
+        engine.recordsClip = handsFree ? false : refiner.begin(allowed: host.dictationUsesMac)
         part = DictatedPart(generation: refiner.generation, base: draft)
         shown = draft
         open = true
         starting = true
-        engine.start(audio: audio)
+        engine.start(audio: audio ?? self.audio)
         let max = maxListen
         limit?.cancel()
         limit = Task { [weak self] in
@@ -256,6 +296,7 @@ final class BoardDictation {
         }
         guard engine.state == .listening else { return }
         engine.finish()
+        if handsFree { _ = engine.takeClip(); changed(); return }   // story #323: never the Mac's pass
         refiner.submit(clip: engine.takeClip(), apple: engine.partial, words: engine.words, app: host.appId)
         changed()
     }

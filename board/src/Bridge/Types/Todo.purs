@@ -155,7 +155,15 @@ type Todo =
   -- (`followUpOf`); the answered question names its follow-up and whether it is done (`followUp`). Nothing: no link.
   , followUpOf :: Maybe FollowUpOf
   , followUp :: Maybe FollowUp
+  -- Story #324 (bridge/todos.mjs todoRepeatServed): a recurring row's schedule in words, its next time (armed) or the
+  -- time it fired (due), paused, and how many runs it finished. `runOf`: a done row that is one finished run of a
+  -- recurring row, with its words ("Run 3 · Dec 19 07:12"). Nothing: an ordinary row, or an older bridge.
+  , repeat :: Maybe Repeat
+  , runOf :: Maybe RunOf
   }
+
+type Repeat = { text :: String, next :: Maybe Number, due :: Maybe Number, paused :: Boolean, runs :: Int }
+type RunOf = { todo :: Int, n :: Int, text :: String }
 
 -- | `mine`: the follow-up is his step (served `for: "you"`), else Claude's.
 type FollowUpOf = { todo :: Int, title :: String, answer :: String, mine :: Boolean }
@@ -350,6 +358,8 @@ decodeTodo j = do
     , status: field o "status" >>= obj >>= \x -> { text: _, tone: strOr "miss" x "tone" } <$> nonEmpty (str x "text")
     , followUpOf: field o "followUpOf" >>= obj >>= \x -> { todo: _, title: strOr "" x "title", answer: strOr "" x "answer", mine: str x "for" == Just "you" } <$> int x "todo"
     , followUp: field o "followUp" >>= obj >>= \x -> { todo: _, title: strOr "" x "title", answer: strOr "" x "answer", done: boolOr false x "done", mine: str x "for" == Just "you" } <$> int x "todo"
+    , repeat: if boolOr false o "done" then Nothing else field o "repeat" >>= obj >>= \x -> { text: _, next: num x "next", due: num x "due", paused: boolOr false x "paused", runs: intOr 0 x "runs" } <$> nonEmpty (str x "text")
+    , runOf: field o "runOf" >>= obj >>= \x -> { todo: _, n: intOr 0 x "n", text: strOr "" x "text" } <$> int x "todo"
     }
   where
   nonEmpty = case _ of

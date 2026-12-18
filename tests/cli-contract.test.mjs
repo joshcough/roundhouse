@@ -111,6 +111,9 @@ test("contract: each command in the table sends exactly its request, text before
     ["--todo-priority", ["--todo-priority", "3", "low"], [["POST", "/v1/todos/3/action", {action: "priority", priority: "low"}]]],
     ["--todo-closes-on", ["--todo-closes-on", "3", "none"], [["POST", "/v1/todos/3/action", {action: "closes", closesOn: "none"}]]],
     ["--todo-not-before", ["--todo-not-before", "3", "48h"], [["POST", "/v1/todos/3/action", {action: "notbefore", notBefore: "48h"}]]],
+    ["--todo-every", ["--todo-every", "3", "daily 07:00"], [["POST", "/v1/todos/3/action", {action: "every", every: "daily 07:00"}]]], // story #324
+    ["--todo-pause", ["--todo-pause", "3"], [["POST", "/v1/todos/3/action", {action: "pause"}]]],
+    ["--todo-resume", ["--todo-resume", "#3"], [["POST", "/v1/todos/3/action", {action: "resume"}]]],
     ["--todo-list", ["--todo-list", "--ready"], [["GET", "/v1/todos", null]]],
     ["--todo-sync-file", ["--todo-sync-file", todoSync], [["POST", "/v1/todos/sync", {source: "issue", repos: ["r"], rows: []}]]],
     ["--question-close", ["--question-close", "3", "--decided", "went with blue"], [["POST", "/v1/todos/3/action", {action: "decide", decided: "went with blue"}]]],

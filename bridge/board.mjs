@@ -312,12 +312,12 @@ export function boardMessage(contentType, raw) {
 // The board's to-do write (batch 2, plan step 13): {action: "done" | "undo" | "seen"}, or {action: "priority", priority}
 // (his priority chip: high | normal | low, checked here), and nothing else is read (no force: his tap is his choice).
 // Delete, block, unblock, order (and anything new) are 403: the board never removes a row or changes what waits on what.
-export const BOARD_TODO_ACTIONS = ["done", "undo", "seen", "priority", "dismiss", "step", "pass", "stale", "later", "back"]; // later / back: Later and Bring back (story #253) // stale: his answer for one row a "Still want these?" row lists (bridge/todos.mjs staleSet) // pass: only "Back to Claude" (to: "claude") // step: a step's checkbox (to-do #295) // seen: Catch up (docs/plans/2026-12-11-todo-catch-up.md)
+export const BOARD_TODO_ACTIONS = ["done", "undo", "seen", "priority", "dismiss", "step", "pass", "stale", "later", "back", "pause", "resume", "drop"]; // pause / resume / drop: a recurring row (story #324; drop deletes only a recurring row, the bridge refuses it on any other) // later / back: Later and Bring back (story #253) // stale: his answer for one row a "Still want these?" row lists (bridge/todos.mjs staleSet) // pass: only "Back to Claude" (to: "claude") // step: a step's checkbox (to-do #295) // seen: Catch up (docs/plans/2026-12-11-todo-catch-up.md)
 export function boardTodoAction(contentType, raw) {
   if (!/^application\/json\s*(;|$)/i.test(String(contentType || "").trim())) return {error: [415, "the board sends application/json"]};
   let b; try { b = JSON.parse(raw); } catch { return {error: [400, "bad JSON"]}; }
   if (!b || typeof b !== "object" || Array.isArray(b)) return {error: [400, "bad JSON"]};
-  if (!BOARD_TODO_ACTIONS.includes(b.action)) return {error: [403, "the board only ticks, un-ticks, dismisses, marks seen, ticks a step, moves a row to Later and back and sets the priority of a to-do"]};
+  if (!BOARD_TODO_ACTIONS.includes(b.action)) return {error: [403, "the board only ticks, un-ticks, dismisses, marks seen, ticks a step, moves a row to Later and back, pauses, resumes or drops a recurring row and sets the priority of a to-do"]};
   if (b.action === "priority") return ["high", "normal", "low"].includes(b.priority) ? {action: "priority", priority: b.priority} : {error: [400, "priority is high, normal or low"]};
   if (b.action === "pass") return b.to === "claude" ? {action: "pass", to: "claude", ...(typeof b.text === "string" && b.text.trim() ? {text: b.text.slice(0, 300)} : {})} : {error: [403, "the board only sends a row back to Claude"]};
   if (b.action === "stale") return Number.isInteger(b.row) && ["now", "notbefore", "drop"].includes(b.do) ? {action: "stale", row: b.row, do: b.do, ...(typeof b.notBefore === "string" ? {notBefore: b.notBefore.slice(0, 40)} : {})} : {error: [400, "stale is {row: n, do: now|notbefore|drop, notBefore?}"]};

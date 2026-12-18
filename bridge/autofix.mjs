@@ -45,7 +45,7 @@ export function autofixLoad(file) {
       if (!e || typeof e !== "object") continue;
       st.changes[id] = {repo: String(e.repo || ""), pipe: String(e.pipe || "none"), k: Math.max(0, Math.floor(+e.k || 0)), armedAt: +e.armedAt || 0,
         base: Array.isArray(e.base) ? e.base.map(String) : [],
-        tries: (Array.isArray(e.tries) ? e.tries : []).filter(t => t && Number.isInteger(t.todo)).map(t => ({n: +t.n || 0, todo: t.todo, at: +t.at || 0, keys: Array.isArray(t.keys) ? t.keys.map(String) : [], ...(t.adopted ? {adopted: true} : {})})),
+        tries: (Array.isArray(e.tries) ? e.tries : []).filter(t => t && Number.isInteger(t.todo)).map(t => ({n: +t.n || 0, todo: t.todo, at: +t.at || 0, keys: Array.isArray(t.keys) ? t.keys.map(String) : [], ...(t.adopted ? {adopted: true} : {}), ...(+t.over ? {over: +t.over} : {})})),
         gaveUp: Number.isInteger(e.gaveUp) ? e.gaveUp : 0};
     }
     return st;
@@ -99,7 +99,9 @@ const keyOfReview = t => "comment:" + t.ext;
 const used = e => new Set([...e.base, ...e.tries.flatMap(t => t.keys)]);
 const rowOf = (todos, id) => todos.find(t => t.id === id) || null;
 // A try is over when its row is done or gone, or its worker reported done and the change is waiting on its merge.
-const tryLive = (todos, tr) => { const t = rowOf(todos, tr.todo); return !!t && !t.done && !(t.work && t.work.st === "merge"); };
+// A try is over for good once seen over (review 1: the CI watcher reopens the same row on its next red run; that is a new
+// try, never the old one alive again): `over` is stamped by the pass.
+const tryLive = (todos, tr) => { if (tr.over) return false; const t = rowOf(todos, tr.todo); return !!t && !t.done && !(t.work && t.work.st === "merge"); };
 export const autofixArmed = (c, st) => !!c && (c.role || "mine") === "mine" && LIVE(c.state) && !!st.repos[changeRepoKey(c)];
 
 // The reasons a try's keys name now, in Fix it's words ("pipeline failed, 2 new comments").
@@ -135,6 +137,17 @@ export function autofixPass(st, {changes = [], tbox, covers = () => false, now =
   const findChange = id => byId.get(id) || null;
   const tick = (id, note) => { if (todoAutoTick(tbox, id, note, now)) { out.ticked.push(id); out.todosChanged = true; } };
   const ownQueued = (e) => e.tries.filter(tr => !tr.adopted && tryLive(todos, tr) && !todoStarted(rowOf(todos, tr.todo)));
+  // Each pass: a try whose row is done, gone or waiting on its merge is stamped over (for good: the CI watcher reopens the
+  // same row on a new red run, which is a new try). A row auto-fix filed (its `autofix` field) that no try names, open, is
+  // taken back as a try, and a give-up row as gaveUp: a crash between the to-dos' save and this state's cannot file twice.
+  const settleTries = (e, id) => {
+    for (const tr of e.tries) if (!tr.over && !tryLive(todos, tr)) { tr.over = now; out.changed = true; }
+    for (const t of todos) {
+      if (!t.autofix || t.autofix.change !== id || t.autofix.healed) continue;
+      if (t.autofix.gaveUp) { if (!e.gaveUp) { e.gaveUp = t.id; out.changed = true; } continue; }
+      if (!t.done && !e.tries.some(x => x.todo === t.id)) { e.tries.push({n: +t.autofix.n || e.tries.length + 1, todo: t.id, at: +t.created || now, keys: []}); out.changed = true; }
+    }
+  };
   // changes that ended or left the store: their entries go (a reopened change starts at 0)
   for (const id of Object.keys(st.changes)) {
     const c = byId.get(id), e = st.changes[id];
@@ -148,6 +161,7 @@ export function autofixPass(st, {changes = [], tbox, covers = () => false, now =
     let e = st.changes[c.id];
     if (!autofixArmed(c, st)) { // off, or no longer his: queued rows tick; the entry (and its count) stays
       if (e) for (const tr of ownQueued(e)) tick(tr.todo, "Auto-fix was turned off for " + (e.repo || "its repo"));
+      if (e) settleTries(e, c.id);
       if (e && e.pipe !== (c.pipeline || "none")) { e.pipe = c.pipeline || "none"; out.changed = true; }
       continue;
     }
@@ -155,7 +169,7 @@ export function autofixPass(st, {changes = [], tbox, covers = () => false, now =
     if (!e) {
       // found again from the to-dos (a lost autofix.json must not file twice), else new: fresh when the repo was already
       // on at an earlier pass (a new PR), baseline when the switch just went on
-      const mine = todos.filter(t => t.autofix && t.autofix.change === c.id);
+      const mine = todos.filter(t => t.autofix && t.autofix.change === c.id && !t.autofix.healed);
       const fresh = !!repo.seen && !mine.length;
       e = st.changes[c.id] = {repo: R, pipe: fresh ? "none" : c.pipeline || "none", k: 0, armedAt: repo.at, base: fresh ? [] : openKeys.slice(),
         tries: mine.filter(t => !t.autofix.gaveUp).map(t => ({n: +t.autofix.n || 0, todo: t.id, at: +t.created || now, keys: []})), gaveUp: (mine.find(t => t.autofix.gaveUp) || {}).id || 0};
@@ -170,6 +184,7 @@ export function autofixPass(st, {changes = [], tbox, covers = () => false, now =
     }
     if (c.pipeline === "failed" && e.pipe !== "failed") { e.k++; out.changed = true; } // an edge: a new pipeline event
     if (e.pipe !== (c.pipeline || "none")) { e.pipe = c.pipeline || "none"; out.changed = true; }
+    settleTries(e, c.id); // review 1 and 2: tries seen over stay over; rows filed but lost from the state are found again
     // a queued own row whose reasons are all gone ticks (running and canceled are not gone: a push to a red PR must not
     // burn a try; the next failure is folded in)
     for (const tr of ownQueued(e)) {
@@ -185,6 +200,7 @@ export function autofixPass(st, {changes = [], tbox, covers = () => false, now =
     for (const tr of ownQueued(e)) {
       if (!tr.keys.length || !tr.keys.every(k => k.startsWith("pipeline:")) || !red.length) continue;
       tick(tr.todo, "Auto-fix: covered by #" + red[0].id);
+      { const old = rowOf(todos, tr.todo); if (old && old.autofix) old.autofix.healed = true; } // not taken back as a try of its own
       tr.todo = red[0].id; tr.adopted = true; out.adopted++; out.changed = true;
     }
     const newTry = (keys, adoptRow) => { // answers whether the keys were used

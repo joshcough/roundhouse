@@ -3782,6 +3782,7 @@ function autofixRun(cbox) {
     const box = cbox || changesLoad(CHANGES_FILE);
     if (!box || !todosReadable(TODOS_FILE)) return;
     const tbox = todosLoad(TODOS_FILE), cfg = watchersConfigLoad(STATE_DIR, watchersCtx());
+    if (autofixSig === null) autofixRefresh(box, tbox); // review 4: the first look after a start is taken BEFORE the pass, so what it files moves the chip
     const r = autofixPass(st, {changes: box.changes, tbox, covers: autofixCovers(cfg && cfg.ci, codeHostLoad(STATE_DIR).host)});
     if (r.todosChanged) { todosSave(TODOS_FILE, tbox); todosReadyRows(tbox, r.filed); }
     if (r.changed) autofixSave(AUTOFIX_PATH, st);
@@ -3807,7 +3808,11 @@ function autofixRefresh(cbox, tbox) {
     autofixSig = sig; // set only after the save that carries the bump
   } catch (err) { console.error("auto-fix: " + err.message); }
 }
-const autofixView = view => { try { const st = autofixLoad(AUTOFIX_PATH); return st ? autofixOverlay(view, st, todosLoad(TODOS_FILE).todos) : view; } catch (err) { return view; } };
+// The overlay on an answer of changesView's shape. todos.json is read only when some change has auto-fix state (review 3).
+const autofixView = view => {
+  if (!view || !Array.isArray(view.changes)) return view; // an `unchanged` answer
+  try { const st = autofixLoad(AUTOFIX_PATH); return st ? autofixOverlay(view, st, Object.keys(st.changes).length ? todosLoad(TODOS_FILE).todos : []) : view; } catch (err) { return view; }
+};
 const autofixOk = rateGate(30); // POST /v1/changes/autofix: 30 a minute
 // Whether an agent still pins its change against the filters (should-fix 4): its row is live, or finished less than
 // CHANGE_AGENT_PIN_MS ago. Gone from agents.json: no pin. agents.json missing or broken: null (every agent pins).

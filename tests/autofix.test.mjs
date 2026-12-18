@@ -236,3 +236,34 @@ test("AC5: --change-list and --change-autofix name auto-fix; the CLI's requests"
   assert.deepEqual(changeArgs(["--change-autofix"], "--change-autofix"), {method: "GET", path: "/v1/changes"});
   assert.throws(() => changeArgs(["--change-autofix", "a/b", "maybe"], "--change-autofix"));
 });
+
+test("AC3 (code review 1): the CI watcher reopening ONE row: red, adopt, green, red, again and again ends in a give-up", () => {
+  const tbox = tb(), st = armed([ch()], tbox), covers = () => true;
+  for (let i = 0; i < 5; i++) {
+    ciRow(tbox); // the same ext: the same row, reopened
+    pass(st, [ch({pipeline: "failed"})], tbox, {covers, now: 2000 + i * 10});
+    todosSync(tbox, {source: "ci", repos: ["Acme/Shop-API"], rows: []}, 600 + i); // green: the CI row ticks
+    pass(st, [ch({pipeline: "passed"})], tbox, {covers, now: 2005 + i * 10});
+  }
+  assert.equal(new Set(tbox.todos.filter(t => t.source === "ci").map(t => t.id)).size, 1, "one CI row all along");
+  assert.equal(st.changes["Acme/Shop-API#41"].tries.length, 3);
+  assert.ok(st.changes["Acme/Shop-API#41"].gaveUp, "the fourth red run gave up");
+  assert.equal(tbox.todos.filter(t => t.autofix && t.autofix.gaveUp).length, 1);
+});
+
+test("AC2 (code review 2): a state saved before the to-dos (a crash between) files no second row and no second give-up", () => {
+  const tbox = tb(), st = armed([ch()], tbox);
+  const stale = JSON.parse(JSON.stringify(st));
+  pass(st, [ch({pipeline: "failed"})], tbox);
+  assert.equal(open(tbox).length, 1);
+  assert.equal(pass(stale, [ch({pipeline: "failed"})], tbox).filed.length, 0, "the open row is taken back as the try");
+  assert.equal(open(tbox).length, 1);
+  assert.equal(stale.changes["Acme/Shop-API#41"].tries.length, 1);
+  // a give-up row lost from the state is found again
+  const e = stale.changes["Acme/Shop-API#41"];
+  tbox.todos.push({id: 77, title: "Auto-fix gave up on Acme/Shop-API#41 after 3 tries", kind: "for-you", done: false, created: 1, rev: 1, autofix: {change: "Acme/Shop-API#41", gaveUp: true}});
+  e.tries.push({n: 2, todo: 990, at: 1, keys: []}, {n: 3, todo: 991, at: 1, keys: []});
+  pass(stale, [ch({pipeline: "running"})], tbox); pass(stale, [ch({pipeline: "failed"})], tbox);
+  assert.equal(e.gaveUp, 77);
+  assert.equal(tbox.todos.filter(t => t.autofix && t.autofix.gaveUp).length, 1);
+});

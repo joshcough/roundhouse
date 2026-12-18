@@ -66,6 +66,16 @@ export function builtChanges(repo, base = "origin/main", head = "HEAD") {
   return {files: [...files].sort().filter(isBuilt)};
 }
 
+// The built files the commit HEAD changes, the working tree left out: what CI's built-files job sees on the PR. The
+// suite's own checkout test uses this: the fast tier (tools/live-fast.mjs) runs the tests right after its board build
+// rewrote bridge/board/ uncommitted, and puts the committed copy back after (to-do #1418). `--guard` keeps counting the
+// working tree, so a worker still hears about uncommitted built files before committing them.
+export function committedBuiltChanges(repo, base = "origin/main") {
+  const head = git(repo, "rev-parse", "HEAD");
+  if (!head.ok) return {skipped: "no HEAD here"};
+  return builtChanges(repo, base, head.out);
+}
+
 // What CI has before it runs the guard: the base branch as the remote has it now (fetch-depth 0). A local `origin/main` can
 // be days old; best effort (offline: the guard then uses what is here).
 export function fetchBase(repo, base) {

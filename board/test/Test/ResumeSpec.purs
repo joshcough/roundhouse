@@ -28,14 +28,14 @@ foreign import classOfImpl :: forall w. String -> HH.HTML w Action -> String
 foreign import disabledOfImpl :: forall w. String -> HH.HTML w Action -> Boolean
 
 work :: WorkView
-work = { kindsOff: [], hidden: [], reveal: false, jobFolds: [] }
+work = { kindsOff: [], hidden: [], reveal: false, jobFolds: [], ticketFolds: [] }
 
 paused :: String -> String -> Maybe Agent
 paused id extra = parse ("""{"id": """ <> show id <> """, "label": "Scroll fix", "state": "paused", "worker": "agent", "startedAt": 0, "show": {"group": "idle", "kind": "paused", "tone": "grey", "line": "Paused until you resume it.", "step": false}""" <> extra <> "}") >>= decodeAgent
 
 props :: Array Agent -> Maybe String -> Array String -> AgentsPanel.Props
 props agents stopAsk resumeSending =
-  { refs: refCtx false [] false [], agents, work, tab: "now", finished: Nothing, scope: Nothing, counts: Nothing, olderMore: false, now: 0.0, dismissed: [], tz: 0.0, filter: "", search: "", cursor: Nothing, flash: Nothing, loaded: true, open: [], images: M.empty, zoomed: [], changes: [], todos: [], wrongAsk: Nothing, stopAsk, wrongSending: [], resumeSending, wrongNote: Nothing, stories: M.empty, ask: { now: 0.0, asking: [] }, askNote: Nothing }
+  { refs: refCtx false [] false [], agents, work, tab: "now", finished: Nothing, scope: Nothing, counts: Nothing, olderMore: false, now: 0.0, dismissed: [], tz: 0.0, filter: "", search: "", cursor: Nothing, flash: Nothing, loaded: true, open: [], images: M.empty, zoomed: [], changes: [], todos: [], wrongAsk: Nothing, stopAsk, wrongSending: [], resumeSending, wrongNote: Nothing, stories: M.empty, ask: { now: 0.0, asking: [] }, storyList: [], askNote: Nothing }
 
 classes :: String -> HH.HTML Unit Action -> Array String
 classes id h = split (Pattern " ") (classOfImpl id h)

@@ -1778,6 +1778,77 @@
      ]
     },
     {
+     "id": "ticket-worker",
+     "label": "Row ticket-worker",
+     "model": "",
+     "state": "running",
+     "startedAt": 1799999700000,
+     "lastAt": 1799999940000,
+     "rev": 1,
+     "todos": [
+      41
+     ],
+     "worker": "agent",
+     "show": {
+      "group": "working",
+      "kind": "working",
+      "tone": "green",
+      "line": "Working · active {last-ago}",
+      "step": true,
+      "rank": 0
+     },
+     "actions": [
+      "pause",
+      "stop"
+     ]
+    },
+    {
+     "id": "ticket-helper",
+     "label": "Row ticket-helper",
+     "model": "",
+     "state": "running",
+     "startedAt": 1799999700000,
+     "lastAt": 1799999940000,
+     "rev": 1,
+     "parent": "ticket-worker",
+     "worker": "agent",
+     "show": {
+      "group": "working",
+      "kind": "working",
+      "tone": "green",
+      "line": "Working · active {last-ago}",
+      "step": true,
+      "rank": 0
+     },
+     "actions": [
+      "pause",
+      "stop"
+     ]
+    },
+    {
+     "id": "ticket-story",
+     "label": "Row ticket-story",
+     "model": "",
+     "state": "running",
+     "startedAt": 1799999700000,
+     "lastAt": 1799999940000,
+     "rev": 1,
+     "story": "o/r#282",
+     "worker": "agent",
+     "show": {
+      "group": "working",
+      "kind": "working",
+      "tone": "green",
+      "line": "Working · active {last-ago}",
+      "step": true,
+      "rank": 0
+     },
+     "actions": [
+      "pause",
+      "stop"
+     ]
+    },
+    {
      "id": "waiting",
      "label": "Row waiting",
      "model": "",
@@ -2172,7 +2243,7 @@
     "finishedAll": 14,
     "finishedToday": 6,
     "now": {
-     "agents": 14,
+     "agents": 16,
      "queued": 1,
      "needsYou": 5,
      "jobsOwn": 5,
@@ -2348,6 +2419,41 @@
      "system": false
     },
     {
+     "id": "ticket-worker",
+     "kind": "working",
+     "group": "working",
+     "actions": [
+      "pause",
+      "stop"
+     ],
+     "system": false,
+     "todos": [
+      41
+     ]
+    },
+    {
+     "id": "ticket-helper",
+     "kind": "working",
+     "group": "working",
+     "actions": [
+      "pause",
+      "stop"
+     ],
+     "system": false,
+     "parent": "ticket-worker"
+    },
+    {
+     "id": "ticket-story",
+     "kind": "working",
+     "group": "working",
+     "actions": [
+      "pause",
+      "stop"
+     ],
+     "system": false,
+     "story": "o/r#282"
+    },
+    {
      "id": "waiting",
      "kind": "waiting",
      "group": "working",
@@ -2515,7 +2621,7 @@
     "finishedAll": 14,
     "finishedToday": 6,
     "now": {
-     "agents": 14,
+     "agents": 16,
      "queued": 1,
      "needsYou": 5,
      "jobsOwn": 5,

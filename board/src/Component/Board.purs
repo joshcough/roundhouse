@@ -67,7 +67,7 @@ import Bridge.Types.Thread (Star, ThreadRow, decodeStars, decodeThread, rowKey, 
 import Bridge.Types.Todo (Todo, TodoCounts, canTick, decodeTodo, decodeTodosPage, handActions, stepAt)
 import CSS.Class (cls, clsIf)
 import Component.Action (Action(..))
-import Component.AgentsHelpers (WorkView, addHidden, finishedRows, hiddenRows, isHidden, kept, kindOf, merge, migrateWatchersFold, parseHidden, parseJobFolds, parseKinds, removeHidden, showHidden, showJobFolds, showKinds, toggleJobsFold, toggleKind, workRows)
+import Component.AgentsHelpers (WorkView, addHidden, finishedRows, hiddenRows, isHidden, kept, kindOf, merge, migrateWatchersFold, parseHidden, parseJobFolds, parseKinds, removeHidden, showHidden, showJobFolds, showKinds, ticketFolded, ticketOf, toggleJobsFold, toggleKind, toggleTicketFold, workRows)
 import Component.AgentsPanel as AgentsPanel
 import Component.BoardHelpers (ChatKey(..), Pane(..), Poll(..), Problem(..), View, ViewIn, boardView, changeWords, chatKey, grip, gripDrag, lanePane, nextPolls, paneLane, paneName, paneSlug, parsePane, parseRoute, pastSlop, problemNotice, startProblem, tabAfterHide, tokenProblem)
 import Component.Lanes (Dir(..), Lane(..), Layout, canHideTab, hideTab, showTab, tabsOffOf, capacity, graphLanes, graphOn, hide, keyStep, laneName, laneSlug, move, resetWidth, setGraph, showLane)
@@ -131,7 +131,7 @@ import Halogen.Query.Event as HQE
 import Halogen.Subscription as HS
 import Routing.Hash (getHash, setHash)
 import Utils.Build (buildStamp)
-import Utils.Dom (Box, chatAtEnd, chatMovedUp, watchChatEnd, revealOther, keepAtEnd, watchLongPress, boundingRect, touchKeyboard, userScrolling, watchUserScroll, capturePointer, copyText, focusById, scrollTopOf, inLaneMenu, onControl, pointerButton, pointerButtons, pointerX, pointerY, flashById, revealTab, scrollIntoViewById, setVar)
+import Utils.Dom (Box, chatAtEnd, chatMovedUp, watchChatEnd, revealOther, keepAtEnd, watchLongPress, boundingRect, touchKeyboard, userScrolling, watchUserScroll, capturePointer, copyText, focusById, sheetOpened, trapTab, scrollTopOf, inLaneMenu, onControl, pointerButton, pointerButtons, pointerX, pointerY, flashById, revealTab, scrollIntoViewById, setVar)
 import Utils.Keys (KeyAction(..), keyList, keyToAction)
 import Utils.Kept as Kept
 import Utils.History as History
@@ -395,7 +395,7 @@ initialState i =
   , todoCounts: Nothing
   , agentsTab: "now"
   , showSystem: false
-  , work: { kindsOff: [], hidden: [], reveal: false, jobFolds: [] }
+  , work: { kindsOff: [], hidden: [], reveal: false, jobFolds: [], ticketFolds: [] }
   , olderMore: true
   , todos: []
   , todosLast: 0
@@ -588,9 +588,12 @@ compactButton s = case s.status >>= _.compact of
       note = case s.compactNote of
         Just n | s.now - n.at < 20000.0 -> [ HH.span [ cls [ "dim", "compact-note" ], testId "board.compactNote", HP.attr (HH.AttrName "role") "status" ] [ HH.text n.text ] ]
         _ -> []
+      -- a touch screen never shows the tooltip, so the reason sits beside the greyed button (#1414)
+      why = if c.ready || c.why == "" then [] else [ HH.span [ cls [ "dim", "compact-why" ], testId "board.compactWhy" ] [ HH.text c.why ] ]
     in
       HH.span [ cls [ "compact" ] ]
-        ( [ HH.button [ cls [ "chip", "compact-btn" ], HP.type_ HP.ButtonButton, HE.onClick \_ -> CompactSession, HP.disabled (not c.ready), HP.title tip, HP.attr (HH.AttrName "aria-label") tip, testId "board.compact" ] [ HH.text "Compact" ] ]
+        ( [ HH.button [ cls [ "chip", "compact-btn", if c.ready then "ready" else "waiting" ], HP.type_ HP.ButtonButton, HE.onClick \_ -> CompactSession, HP.disabled (not c.ready), HP.title tip, HP.attr (HH.AttrName "aria-label") tip, testId "board.compact" ] [ HH.text "Compact" ] ]
+            <> why
             <> note
         )
 
@@ -1062,7 +1065,7 @@ projectEntries s =
     Proj.entries c s.project (map (Proj.todoProject c) s.todos <> map (Proj.agentProject c) s.agents.agents <> map Proj.changeProject s.changes <> maybe [] (\pg -> map Proj.storyProject pg.stories) s.plan.page)
 
 agentsProps :: State -> AgentsPanel.Props
-agentsProps s = { refs: refsOf s, agents: workRows s.showSystem (projAgents s), work: s.work { reveal = s.work.reveal && not (null (hiddenRows s.work (workRows s.showSystem (projAgents s)))) }, tab: s.agentsTab, finished: if Proj.narrowed s.project then Nothing else finishedOf s, scope: Proj.scopeWords s.project, counts: if Proj.narrowed s.project then Nothing else s.finishedCounts, olderMore: s.olderMore, now: s.now, dismissed: maybe [] _.dismissedFinished s.bridgeHost, tz: s.tz, filter: if s.tab == Agents then s.filter else "", search: s.finishedSearch, cursor: s.cursor, flash: s.flash, loaded: s.agentsLoaded, open: s.openAgents, images: s.images, zoomed: s.zoomed, changes: s.changes, todos: s.todos, wrongAsk: s.wrongAsk, stopAsk: s.stopAsk, wrongSending: s.wrongSending, resumeSending: s.resumeSending, wrongNote: s.wrongNote, stories: storyTags s.plan.page, ask: { now: s.now, asking: s.askSending }, askNote: s.askNote }
+agentsProps s = { refs: refsOf s, agents: workRows s.showSystem (projAgents s), work: s.work { reveal = s.work.reveal && not (null (hiddenRows s.work (workRows s.showSystem (projAgents s)))) }, tab: s.agentsTab, finished: if Proj.narrowed s.project then Nothing else finishedOf s, scope: Proj.scopeWords s.project, counts: if Proj.narrowed s.project then Nothing else s.finishedCounts, olderMore: s.olderMore, now: s.now, dismissed: maybe [] _.dismissedFinished s.bridgeHost, tz: s.tz, filter: if s.tab == Agents then s.filter else "", search: s.finishedSearch, cursor: s.cursor, flash: s.flash, loaded: s.agentsLoaded, open: s.openAgents, images: s.images, zoomed: s.zoomed, changes: s.changes, todos: s.todos, wrongAsk: s.wrongAsk, stopAsk: s.stopAsk, wrongSending: s.wrongSending, resumeSending: s.resumeSending, wrongNote: s.wrongNote, stories: storyTags s.plan.page, storyList: maybe [] _.stories s.plan.page, ask: { now: s.now, asking: s.askSending }, askNote: s.askNote }
 
 -- | The Finished tab's number: the bridge's count (without system jobs unless they are shown), else an older bridge's total.
 finishedOf :: State -> Maybe Int
@@ -1159,6 +1162,7 @@ keysSheet many src =
 handleAction :: forall o m. MonadAff m => MonadBridge m => Action -> H.HalogenM State Action () o m Unit
 handleAction = case _ of
   Init -> do
+    liftEffect sheetOpened -- starts the profile sheet's focus watch
     chat <- liftEffect (Prefs.get "chat")
     saved <- liftEffect (Prefs.get "lanes")
     savedDock <- liftEffect (Prefs.get "dock")
@@ -1177,6 +1181,7 @@ handleAction = case _ of
     kindsOff <- liftEffect (Prefs.get "workKindsOff")
     hiddenLabels <- liftEffect (Prefs.get "workHidden")
     jobFolds <- liftEffect (Prefs.get "workJobFolds")
+    ticketFolds <- liftEffect (Prefs.get "workTicketFolds") -- story #282: the ticket cards he folded ("-key") or opened ("+key")
     -- msg #681: the old Watchers fold is the Watchers pill now; read once, then gone
     let kindsOff0 = migrateWatchersFold wFolded (parseKinds (fromMaybe "" kindsOff))
     when (isJust wFolded) do
@@ -1208,7 +1213,7 @@ handleAction = case _ of
       , blockedFolded = bf == Just "1"
       , showEnded = se == Just "1"
       , showSystem = sysJobs == Just "1"
-      , work = { kindsOff: kindsOff0, hidden: parseHidden (fromMaybe "" hiddenLabels), reveal: false, jobFolds: parseJobFolds (fromMaybe "" jobFolds) }
+      , work = { kindsOff: kindsOff0, hidden: parseHidden (fromMaybe "" hiddenLabels), reveal: false, jobFolds: parseJobFolds (fromMaybe "" jobFolds), ticketFolds: parseJobFolds (fromMaybe "" ticketFolds) }
       , openTodos = catMaybes (map Int.fromString (split (Pattern ",") (fromMaybe "" ot)))
       , draft = fromMaybe "" draft
       , appBarHidden = fromMaybe "" appBarHidden
@@ -1339,6 +1344,9 @@ handleAction = case _ of
   HideLike l -> do
     s <- H.modify \st -> st { work = st.work { hidden = addHidden l st.work.hidden } }
     liftEffect (Prefs.set "workHidden" (showHidden s.work.hidden))
+  FoldTicket k -> do
+    s <- H.modify \st -> st { work = st.work { ticketFolds = toggleTicketFold k st.work } }
+    liftEffect (Prefs.set "workTicketFolds" (showJobFolds s.work.ticketFolds))
   FoldJobs id n -> do
     s <- H.modify \st -> st { work = st.work { jobFolds = toggleJobsFold id n st.work } }
     liftEffect (Prefs.set "workJobFolds" (showJobFolds s.work.jobFolds))
@@ -2129,13 +2137,15 @@ handleAction = case _ of
   ProfileUse id -> do
     liftEffect (Native.post (profileMessage "switch" { id, name: "", url: "", token: Nothing, pairing: "" }))
   ProfileFormOpen mode id -> do
+    liftEffect sheetOpened
     H.modify_ \st -> st
       { removing = Nothing
       , profileForm = Just case mode, find (\q -> q.id == id) st.shell.profiles of
           "edit", Just p -> ConnectionSettings.editForm p
           _, _ -> ConnectionSettings.addForm
       }
-    when (mode /= "edit") (liftEffect (focusById "profileName")) -- an edit is first read: no keyboard over it
+    liftAff (delay (Milliseconds 60.0)) -- drawn first, so the focus finds the sheet
+    liftEffect (focusById (if mode == "edit" then "profileSheetDialog" else "profileName")) -- an edit is first read: no keyboard over it
   ProfileField k t -> H.modify_ \st -> st
     { profileForm = st.profileForm <#> \f -> case k of
         "name" -> f { name = t }
@@ -2178,20 +2188,23 @@ handleAction = case _ of
     when (s.status <#> _.macConfirm # fromMaybe false) $ for_ (find (\h -> h.id == id) (openHolds s)) \_ -> decide id allow
   ToggleImage id -> H.modify_ \st -> st { zoomed = if elem id st.zoomed then delete id st.zoomed else cons id st.zoomed }
   KeyDown e -> do
-    let tagOf = target (KE.toEvent e) >>= Element.fromEventTarget <#> Element.tagName
-    let inText = elem tagOf [ Just "INPUT", Just "TEXTAREA", Just "SELECT" ]
-    -- Enter on a focused button or link presses it (the ⋯ menu's Move to by keyboard), not the row cursor's Open
-    -- (only in a lane's ⋯ menu or on the ⋯: a button elsewhere keeps the focus a click left, and Enter stays Open)
-    -- Enter on a fold's own row (a <summary>: a watcher card's pass, msg #890) opens or folds it, as the browser does
-    -- to-do #1272: Enter on a focused to-do title (or its "+N") opens and closes that row, not the cursor's
-    klass <- liftEffect (maybe (pure "") Element.className (target (KE.toEvent e) >>= Element.fromEventTarget))
-    let rowOpener = tagOf == Just "BUTTON" && (elem "opener" (split (Pattern " ") klass) || elem "meta-more" (split (Pattern " ") klass))
-    let pressing = KE.key e == "Enter" && ((elem tagOf [ Just "BUTTON", Just "A" ] && inLaneMenu (KE.toEvent e)) || tagOf == Just "SUMMARY" || rowOpener)
-    for_ (if pressing then Nothing else keyToAction { key: KE.key e, inText, mod: KE.ctrlKey e || KE.metaKey e || KE.altKey e }) \a -> do
-      s <- H.get
-      unless (s.problem /= Nothing && a /= Help && a /= Escape) do
-        liftEffect (preventDefault (KE.toEvent e))
-        key a
+    st0 <- H.get
+    trapped <- if KE.key e == "Tab" && isJust st0.profileForm then liftEffect (trapTab (KE.toEvent e)) else pure false
+    unless trapped do
+      let tagOf = target (KE.toEvent e) >>= Element.fromEventTarget <#> Element.tagName
+      let inText = elem tagOf [ Just "INPUT", Just "TEXTAREA", Just "SELECT" ]
+      -- Enter on a focused button or link presses it (the ⋯ menu's Move to by keyboard), not the row cursor's Open
+      -- (only in a lane's ⋯ menu or on the ⋯: a button elsewhere keeps the focus a click left, and Enter stays Open)
+      -- Enter on a fold's own row (a <summary>: a watcher card's pass, msg #890) opens or folds it, as the browser does
+      -- to-do #1272: Enter on a focused to-do title (or its "+N") opens and closes that row, not the cursor's
+      klass <- liftEffect (maybe (pure "") Element.className (target (KE.toEvent e) >>= Element.fromEventTarget))
+      let rowOpener = tagOf == Just "BUTTON" && (elem "opener" (split (Pattern " ") klass) || elem "meta-more" (split (Pattern " ") klass))
+      let pressing = KE.key e == "Enter" && ((elem tagOf [ Just "BUTTON", Just "A" ] && inLaneMenu (KE.toEvent e)) || tagOf == Just "SUMMARY" || rowOpener)
+      for_ (if pressing then Nothing else keyToAction { key: KE.key e, inText, mod: KE.ctrlKey e || KE.metaKey e || KE.altKey e }) \a -> do
+        s <- H.get
+        unless (s.problem /= Nothing && a /= Help && a /= Escape) do
+          liftEffect (preventDefault (KE.toEvent e))
+          key a
 
 -- | The profile sheet's Save (to-do #837): what ConnectionSettings.saveMessages says, in order, when the sheet can be
 -- | saved; the sheet closes.
@@ -3061,6 +3074,10 @@ jumpRow t = do
           when (not (kept row) && elem (kindOf row) s.work.kindsOff) do
             s' <- H.modify \st -> st { work = st.work { kindsOff = filter (_ /= kindOf row) st.work.kindsOff } }
             liftEffect (Prefs.set "workKindsOff" (showKinds s'.work.kindsOff))
+          -- story #282: a jump to a row inside a folded ticket card opens that card (kept)
+          for_ (ticketOf s.agents.agents s.todos row) \tk -> when (ticketFolded s.work tk.key) do
+            s' <- H.modify \st -> st { work = st.work { ticketFolds = toggleTicketFold tk.key st.work } }
+            liftEffect (Prefs.set "workTicketFolds" (showJobFolds s'.work.ticketFolds))
         selectPane Agents
       Nothing
         | Just x <- stripPrefix (Pattern "change:") t -> do

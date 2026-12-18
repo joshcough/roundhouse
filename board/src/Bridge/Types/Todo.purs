@@ -120,6 +120,9 @@ type Todo =
   -- `work`: its agent, label and st: "merge", "decision", or why it is back to open: "blocked", "failed", "stopped",
   -- "no result", "change closed") and whether the row is started (served `stage: "started"`). Nothing: no worker.
   , work :: Maybe Work
+  -- | The story this row works on (docs/stories.md; "owner/repo#12", set with --todo-story). Story #282: the Work column
+  -- | draws a to-do's card as its story's card. Nothing: none.
+  , story :: Maybe String
   , started :: Boolean
   -- Issue #52 (bridge/todos.mjs `ended`): a change the row names merged or closed and no rule closes the row. Nothing:
   -- no flag (an older bridge, or a done row).
@@ -335,6 +338,7 @@ decodeTodo j = do
         _ -> "normal"
     , prioMine: str o "prioBy" == Just "user" || str o "prioBy" == Just "josh" -- "josh": rows stored before the rename
     , work: field o "work" >>= decodeWork
+    , story: nonEmpty (str o "story")
     , started: str o "stage" == Just "started" && not (boolOr false o "done")
     , ended: if boolOr false o "done" then Nothing else field o "ended" >>= decodeEnded
     , tag: nonEmpty (str o "tag")

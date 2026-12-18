@@ -268,7 +268,7 @@ export function servedCheckouts({env = process.env, home = env.HOME || os.homedi
   let dirs = stateDirs;
   if (!dirs) {
     dirs = [env.NR_HOOK_STATE].filter(Boolean);
-    try { for (const d of fs.readdirSync(home)) if (/^\.(night-roll-bridge|roundhouse-bridge)/.test(d)) dirs.push(path.join(home, d)); } catch { /* none */ }
+    try { for (const d of fs.readdirSync(home)) if (/^\.[\w.-]*bridge/.test(d)) dirs.push(path.join(home, d)); } catch { /* none */ }
   }
   const out = [];
   for (const d of dirs) {

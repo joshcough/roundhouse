@@ -10,9 +10,10 @@
 // changed since the --write, it puts back the exact bytes of the backup that --write made. An existing hook.json is
 // kept unless --force. `--profile home` writes no hook.json (its absence is the home profile) and prints the block.
 // The generic profile answers questions with cards (AskUserQuestion), which takes the second PreToolUse entry, --wait.
-// On a Mac with the home bridge's launch agent (com.roundhouse.bridge) a generic profile is refused for the default state
-// folder, --force or not: that is the folder the home hook reads. There --uninstall, and a --write that would take out
-// entries already there, are refused unless --force: those entries are the home Mac's live hook.
+// On a Mac with the home bridge's launch agent (com.roundhouse.bridge.home) a generic profile is refused for the folder the
+// home hook reads, --force or not: the default state folder, unless homeHook() finds the home profile reads its own. There
+// --uninstall, and a --write that would take out entries already there, are refused unless --force for the home profile's
+// settings (any settings file when that profile is not known): those entries are the home Mac's live hook.
 // --write takes out every bridge-hook.mjs entry first, whatever path it names (a checkout that moved), so one set runs.
 // A "hooks" value that is not an object, or an event whose value is not a list, is refused, never replaced.
 import fs from "node:fs";
@@ -21,7 +22,8 @@ import path from "node:path";
 import { fileURLToPath } from "node:url";
 import { HOOK, OURS, hookBlock, strip } from "./hook-entries.mjs";
 import { configDir, resolveOrExit, LEGACY_STATE_NAME } from "./bridge-target.mjs";
-import { HOME_LABELS, legacyOf } from "./legacy.mjs";
+import { HOME_LABELS, legacyOf, plistProgram } from "./legacy.mjs";
+import { execFileSync } from "node:child_process";
 
 const argv = process.argv.slice(2);
 const flag = (name, dflt) => { const i = argv.indexOf(name); return i >= 0 && argv[i + 1] !== undefined ? argv[i + 1] : dflt; };
@@ -43,10 +45,38 @@ function backup(file, raw) { if (raw == null) return null; const b = `${file}.ba
 const same = (a, b) => JSON.stringify(a) === JSON.stringify(b);
 const HOME_LABEL_HERE = HOME_LABELS.find(l => fs.existsSync(path.join(os.homedir(), "Library/LaunchAgents", l + ".plist"))) || ""; // the home Mac's launch agent, under its current or an old name
 const HOME_MAC = !!HOME_LABEL_HERE;
+const real = p => { try { return fs.realpathSync(p); } catch { return path.resolve(p); } };
+const sameDir = (a, b) => !!a && !!b && [a, legacyOf(a)].some(x => !!x && real(x) === real(b)); // a, or its old-name twin, is b
+// Where the home Mac's hook really reads, {state, configDir}, or null when that is not known (then every guard assumes the
+// worst: the default folder and any settings file). Known only when the home launch agent runs its bridge with --state-dir
+// DIR and a Claude profile here (~/.claude or ~/.claude-*) names DIR as its hook state (settings.json "env".NR_HOOK_STATE,
+// else bridge.json "state"): that profile is the home one, and its hook never reads another folder. A second profile on the
+// same Mac may then own the default folder and its own settings file.
+function homeHook() {
+  if (!HOME_MAC) return null;
+  const home = os.homedir(), plist = path.join(home, "Library/LaunchAgents", HOME_LABEL_HERE + ".plist");
+  let text = ""; try { text = fs.readFileSync(plist, "utf8"); } catch { return null; }
+  if (text.startsWith("bplist")) { try { text = execFileSync("/usr/bin/plutil", ["-convert", "xml1", "-o", "-", plist], {encoding: "utf8", stdio: ["ignore", "pipe", "ignore"]}); } catch { return null; } }
+  const args = plistProgram(text), i = args.findIndex(a => a === "--state-dir" || a.startsWith("--state-dir="));
+  const sd = i < 0 ? "" : args[i].startsWith("--state-dir=") ? args[i].slice(12) : args[i + 1] || "";
+  if (!sd) return null; // a bridge on its default folder: the home hook may well read the default one
+  const state = path.resolve(tilde(sd));
+  const readJson = f => { try { const j = JSON.parse(fs.readFileSync(f, "utf8")); return j && typeof j === "object" ? j : {}; } catch { return {}; } };
+  let dirs = []; try { dirs = fs.readdirSync(home).filter(n => /^\.claude(-.+)?$/.test(n)).map(n => path.join(home, n)); } catch {}
+  for (const dir of dirs) {
+    const env = readJson(path.join(dir, "settings.json")).env || {};
+    const named = typeof env.NR_HOOK_STATE === "string" && env.NR_HOOK_STATE ? env.NR_HOOK_STATE : readJson(path.join(dir, "bridge.json")).state;
+    if (typeof named === "string" && named && sameDir(path.resolve(tilde(named)), state)) return {state, configDir: dir};
+  }
+  return null;
+}
+const HOME_HOOK = homeHook();
+// Is SETTINGS (a settings file) the home profile's, whose bridge-hook.mjs entries are the live hook? Unknown: yes.
+const homeSettings = file => HOME_MAC && (!HOME_HOOK || real(path.dirname(file)) === real(HOME_HOOK.configDir));
 const FORCE = argv.includes("--force");
 if (argv.includes("--uninstall")) {
   const file = settingsArg("--uninstall");
-  if (HOME_MAC && !FORCE) { console.error(`hook-install: this Mac has the home bridge (${HOME_LABEL_HERE}); its bridge-hook.mjs entries in ${file} are the live hook. Nothing was changed (--force takes them out anyway).`); process.exit(3); }
+  if (homeSettings(file) && !FORCE) { console.error(`hook-install: this Mac has the home bridge (${HOME_LABEL_HERE}); its bridge-hook.mjs entries in ${file} are the live hook. Nothing was changed (--force takes them out anyway).`); process.exit(3); }
   const {raw, json} = readSettings(file);
   const {out, removed} = strip(json);
   if (!removed) { console.log(`# ${file}: no bridge-hook.mjs entry; nothing changed`); process.exit(0); }
@@ -77,9 +107,10 @@ if (profile === "generic") {
   if (stopGuard && !["block", "remind", "off"].includes(stopGuard)) { console.error(`hook-install: --stop-guard ${stopGuard}: use block, remind or off`); process.exit(2); }
   const hj = {profile: "generic", roots, cli, ...(flag("--device", "") ? {device: flag("--device", "")} : {}), ...(stopGuard ? {stopGuard} : {})};
   const file = path.join(STATE, "hook.json");
-  // The home Mac's hook reads this same default folder, and a generic hook.json there turns its rules off at the next hook
-  // run (code review 2026-12-08). Its bridge is the home launch agent (HOME_LABELS, tools/legacy.mjs): with that plist here, refuse.
-  if ((STATE === LEGACY_STATE || STATE === legacyOf(LEGACY_STATE)) && HOME_MAC) {
+  // A generic hook.json in the folder the home hook reads turns its rules off at the next hook run (code review 2026-12-08).
+  // Its bridge is the home launch agent (HOME_LABELS, tools/legacy.mjs): refuse that folder, which is the default one
+  // unless homeHook() shows the home profile reads its own (a Mac with two Claude profiles).
+  if (HOME_MAC && (HOME_HOOK ? sameDir(STATE, HOME_HOOK.state) || sameDir(HOME_HOOK.state, STATE) : STATE === LEGACY_STATE || STATE === legacyOf(LEGACY_STATE))) {
     console.error(`hook-install: this Mac has the home bridge (${HOME_LABEL_HERE}), whose hook reads ${file}; a generic profile there would switch the home rules off. Nothing was written. (--state DIR writes one elsewhere.)`);
     process.exit(3);
   }
@@ -104,7 +135,7 @@ if (writeTo) {
   const has = ([ev, g]) => (json.hooks && json.hooks[ev] || []).some(x => x && (x.matcher || "") === (g.matcher || "") && Array.isArray(x.hooks) && x.hooks.some(h => h && h.command === g.hooks[0].command && h.timeout === g.hooks[0].timeout));
   const already = theirs.length === wanted.length && wanted.every(has);
   const {out: next, removed} = already ? {out: json, removed: 0} : strip(json);
-  if (removed && HOME_MAC && !FORCE) { console.error(`hook-install: this Mac has the home bridge (${HOME_LABEL_HERE}); ${writeTo} already has ${removed} bridge-hook.mjs entr${removed === 1 ? "y" : "ies"} (the live hook), which --write would replace. Nothing was changed (--force replaces them).`); process.exit(3); }
+  if (removed && homeSettings(writeTo) && !FORCE) { console.error(`hook-install: this Mac has the home bridge (${HOME_LABEL_HERE}); ${writeTo} already has ${removed} bridge-hook.mjs entr${removed === 1 ? "y" : "ies"} (the live hook), which --write would replace. Nothing was changed (--force replaces them).`); process.exit(3); }
   let added = 0;
   if (!already) {
     next.hooks = next.hooks || {};

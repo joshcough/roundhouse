@@ -160,3 +160,55 @@ test("a hooks value that is not an object, or an event that is not a list, is re
   const sb = sandbox(); writeFileSync(sb.settings, JSON.stringify({hooks: {Notification: "someone else's, not ours to judge"}}));
   assert.equal(generic(sb, "--write").status, 0, "an event we do not register is left alone");
 });
+
+// ---- where the home hook really reads: the home launch agent's --state-dir, named by a profile's NR_HOOK_STATE (to-do #1520)
+const homeAgent = (sb, stateDir) => {
+  mkdirSync(path.join(sb.home, "Library/LaunchAgents"), {recursive: true});
+  const args = ["/usr/local/bin/node", path.join(sb.home, "code/bridge/server.mjs"), "--port", "8790", ...(stateDir ? ["--state-dir", stateDir] : [])];
+  writeFileSync(path.join(sb.home, "Library/LaunchAgents/com.roundhouse.bridge.home.plist"), `<?xml version="1.0" encoding="UTF-8"?>
+<plist version="1.0"><dict><key>Label</key><string>com.roundhouse.bridge.home</string>
+<key>ProgramArguments</key><array>${args.map(a => `<string>${a}</string>`).join("")}</array></dict></plist>
+`);
+};
+const profileWith = (sb, name, env) => { const dir = path.join(sb.home, name); mkdirSync(dir, {recursive: true}); writeFileSync(path.join(dir, "settings.json"), JSON.stringify({env})); return path.join(dir, "settings.json"); };
+
+test("two profiles on the home Mac: the home bridge runs with its own --state-dir that the home profile's NR_HOOK_STATE names, so the second profile may take the default folder and its own settings", () => {
+  const sb = sandbox(), homeState = path.join(sb.home, ".roundhouse-bridge-second");
+  homeAgent(sb, homeState); const homeSettingsFile = profileWith(sb, ".claude-second", {NR_HOOK_STATE: homeState});
+  const r = generic(sb);
+  assert.equal(r.status, 0, r.stderr);
+  assert.equal(JSON.parse(readFileSync(path.join(sb.state, "hook.json"), "utf8")).profile, "generic", "the default folder is the second profile's");
+  // its own settings: a --write that replaces entries and an --uninstall go ahead without --force
+  const j = JSON.parse(THEIRS); j.hooks.Stop.push({hooks: [{type: "command", command: 'node "/moved/tools/bridge-hook.mjs"', timeout: 5}]});
+  writeFileSync(sb.settings, JSON.stringify(j, null, 2));
+  const w = generic(sb, "--write");
+  assert.equal(w.status, 0, w.stderr); assert.match(w.stdout, /in place of 1 older/);
+  const un = run(sb, "--uninstall");
+  assert.equal(un.status, 0, un.stderr);
+  assert.deepEqual(hookCommands(JSON.parse(readFileSync(sb.settings, "utf8"))), []);
+  // the home profile's own folder and settings stay refused
+  const there = generic(sb, "--state", homeState);
+  assert.equal(there.status, 3); assert.match(there.stderr, /home bridge/);
+  assert.equal(existsSync(path.join(homeState, "hook.json")), false);
+  const live = JSON.stringify({env: {NR_HOOK_STATE: homeState}, hooks: {Stop: [{hooks: [{type: "command", command: 'node "/x/tools/bridge-hook.mjs"', timeout: 5}]}]}});
+  writeFileSync(homeSettingsFile, live);
+  const unHome = run(sb, "--uninstall", homeSettingsFile);
+  assert.equal(unHome.status, 3); assert.match(unHome.stderr, /live hook/);
+  assert.equal(readFileSync(homeSettingsFile, "utf8"), live, "untouched");
+});
+
+test("one profile on the home Mac still refuses the default folder and its settings: no --state-dir, a --state-dir that is the default folder, or one no profile names", () => {
+  for (const setup of [
+    sb => homeAgent(sb, null),
+    sb => { homeAgent(sb, sb.state); writeFileSync(sb.settings, JSON.stringify({env: {NR_HOOK_STATE: sb.state}})); },
+    sb => homeAgent(sb, path.join(sb.home, ".roundhouse-bridge-elsewhere")),
+  ]) {
+    const sb = sandbox(); setup(sb);
+    const r = generic(sb);
+    assert.equal(r.status, 3, r.stderr); assert.match(r.stderr, /home bridge/);
+    assert.equal(existsSync(path.join(sb.state, "hook.json")), false);
+    writeFileSync(sb.settings, JSON.stringify({hooks: {Stop: [{hooks: [{type: "command", command: 'node "/x/tools/bridge-hook.mjs"', timeout: 5}]}]}}));
+    const un = run(sb, "--uninstall");
+    assert.equal(un.status, 3, un.stderr); assert.match(un.stderr, /live hook/);
+  }
+});

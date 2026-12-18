@@ -1,10 +1,10 @@
 # Roundhouse
 
-One Claude Code session runs your other agents; you watch and answer from a board on your Mac, iPhone or iPad.
+One Claude Code session runs your other agents; you watch and answer from a board on your Mac, iPhone, iPad or Android phone.
 
 ![The board: Chat, Work, To do and MRs side by side (made-up data)](docs/images/board.png)
 
-Roundhouse is a small local server (the bridge), a web board, and a native app, for people who already use
+Roundhouse is a small local server (the bridge), a web board, and apps (iPhone, iPad, Mac, Android), for people who already use
 [Claude Code](https://docs.claude.com/en/docs/claude-code/overview) on a Mac. You talk to one Claude Code session from
 the board's chat; it hands bigger jobs to background workers, and you see each worker, the To do list, open pull
 requests and permission prompts in one place.
@@ -90,6 +90,10 @@ The app on an iPhone and an iPad, in its demo mode (Settings, Connection, **Try 
   disk or merged worktrees into To do rows ([docs/setup.md](docs/setup.md#watchers)).
 - **Add-ons.** Optional features in their own folders, installed from Settings: dictation on the Mac is the first
   ([docs/add-ons.md](docs/add-ons.md)).
+- **Compact.** With tmux, a Compact button in the header (or a Settings switch for when all work is finished) tells
+  the main Claude to run `/compact` ([docs/compact.md](docs/compact.md)).
+- **Updates and limits.** The apps show an **Install update** chip when the Mac has a newer build, and the bridge caps
+  how many agents run at once across the machine.
 - **It keeps its place.** The header's chip says how the board is connected (Direct, the relay, or Demo in the app) and
   opens Settings on Connection. A board opened again shows the rows it had at once and downloads only what changed.
 

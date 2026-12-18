@@ -1,6 +1,6 @@
 # Live Activity and widgets: workers running, what needs you (story #325)
 
-Josh (#1635): "figure out what all the competitors have in each of our apps, especially Roundhouse, and just try to
+The owner asked: "figure out what all the competitors have in each of our apps, especially Roundhouse, and just try to
 aggressively match them with features". Grok Build's iOS app shows a Live Activity with the count of working agents
 and "Input Needed"; Claude and ChatGPT push when work finishes. This adds a Live Activity (Lock Screen and Dynamic
 Island) and Home / Lock Screen widgets to Roundhouse.

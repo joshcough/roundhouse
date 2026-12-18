@@ -342,6 +342,14 @@ button.group { cursor: pointer; }
 .row .progress .pbar::-moz-progress-bar { background: currentColor; border-radius: 2px; }
 .details ol.agent-steps { margin: 2px 0 6px; padding-left: 4px; list-style: none; }
 .details ol.agent-steps li { margin: 2px 0; }
+/* story #306: Show output on an agent row: its last few messages and tools, read only when tapped */
+.details .output-bar { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; margin: 4px 0 6px; font-size: calc(13px * var(--ts, 1)); }
+.details ol.agent-output { margin: 2px 0 4px; padding: 0; list-style: none; border-left: 2px solid var(--grid); }
+.details ol.agent-output li { margin: 0; padding: 4px 0 4px 10px; font-size: calc(13px * var(--ts, 1)); overflow-wrap: anywhere; }
+.details ol.agent-output li + li { border-top: 1px solid var(--grid-soft); }
+.details ol.agent-output li.out-text { white-space: pre-wrap; }
+.details ol.agent-output .out-name { font-weight: 600; margin-right: 8px; }
+.details ol.agent-output .out-what { font-size: calc(12px * var(--ts, 1)); }
 .details ol.agent-steps li .tick { display: inline-block; width: 1.2em; color: var(--dim); }
 .details ol.agent-steps li.done { color: var(--dim); }
 .details ol.agent-steps li.done .tick { color: var(--ok); }

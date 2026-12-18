@@ -24,7 +24,7 @@ Claude runs in. **Without tmux nothing changes**: there is no button and no sett
      `claude`). `ROUNDHOUSE_TMUX=off` runs Claude directly, and `ROUNDHOUSE_TMUX=<name>` names the session.
      `bin/roundhouse-claude --roundhouse-dry-run` prints what it would run.
 3. Restart Claude that way once. The session-start hook tells the bridge which tmux pane Claude is in, and the
-   **Compact** button then shows on the Mac's board.
+   **Compact** button then shows in the board's header, left of the Settings gear (in the browser and in the apps).
 
 Without tmux, or when you are already inside tmux, the launchers run `claude` directly. Running the launcher again
 (a new tab, or after closing one) attaches to the same session, so you get the same Claude back. Closing the terminal
@@ -32,7 +32,7 @@ tab does not stop Claude: it keeps running in tmux until you quit it.
 
 ## When it compacts
 
-The button is greyed out, with the reason on hover, unless all of these are true:
+The button is greyed out, with the reason in the header's status words, unless all of these are true:
 
 - Claude is between turns: its last hook was Stop, at least 10 seconds ago.
 - No worker is running, waiting or queued. Background shell tasks do not count.
@@ -42,8 +42,8 @@ The button is greyed out, with the reason on hover, unless all of these are true
 
 Before typing, the bridge checks the tmux pane again. The pane must still exist, it must still hold the registered
 Claude process, and it must not be in copy mode. If anyone has typed in an attached tmux client in the last minute, it
-sends nothing, so your half-typed words are never sent. Only the Mac's own board can press Compact
-(`POST /v1/session/compact`). The app's board does not show the button.
+sends nothing, so your half-typed words are never sent. Only your own tap can press Compact
+(`POST /v1/session/compact`): the Mac's board, or a paired app's board. A local program such as the CLI cannot.
 
 **Compact Claude when all work is finished** (off by default; the `--compact-when-done` flag or
 `BRIDGE_COMPACT_WHEN_DONE=1` also turn it on) checks every 30 seconds. It compacts once when a worker has finished since

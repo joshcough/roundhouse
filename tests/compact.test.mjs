@@ -12,7 +12,7 @@ import {tmpdir} from "node:os";
 import path from "node:path";
 import * as C from "../bridge/compact.mjs";
 import {launchPlan, tmuxMode, nameForConfig, tmuxBin} from "../tools/tmux-launch.mjs";
-import {boardRouteOk, boardSessionRouteOk, appBoardRouteOk, APP_BOARD_MAC_ONLY} from "../bridge/board.mjs";
+import {boardRouteOk, appBoardRouteOk, APP_BOARD_MAC_ONLY} from "../bridge/board.mjs";
 import {testPort} from "./helpers/port.mjs";
 import {bridgeUp, stopProc} from "./helpers/bridge-proc.mjs";
 import {stopFirst, tempDir} from "./helpers/temp.mjs";
@@ -134,12 +134,12 @@ test("bin/roundhouse-claude --roundhouse-dry-run: the tmux line with CLAUDE_CONF
   assert.match(await dry({ROUNDHOUSE_TMUX_BIN: "/fake/tmux", ROUNDHOUSE_TMUX: "off"}), /turned off: claude --resume/);
 });
 
-test("the route is the Mac's keyed board's only, never the app's board", () => {
-  assert.equal(boardSessionRouteOk("POST", "/v1/session/compact"), true);
-  assert.equal(boardSessionRouteOk("GET", "/v1/session/compact"), false);
-  assert.equal(boardRouteOk("POST", "/v1/session/compact"), false, "its own list, checked beside boardRouteOk");
-  assert.equal(appBoardRouteOk("POST", "/v1/session/compact"), false);
-  assert.ok(APP_BOARD_MAC_ONLY["/v1/session/compact"]);
+test("the route is on both boards' lists (#1492: the iPad and Mac apps' board has Compact too); POST only", () => {
+  assert.equal(boardRouteOk("POST", "/v1/session/compact"), true);
+  assert.equal(boardRouteOk("GET", "/v1/session/compact"), false);
+  assert.equal(appBoardRouteOk("POST", "/v1/session/compact"), true);
+  assert.equal(appBoardRouteOk("GET", "/v1/session/compact"), false);
+  assert.ok(!APP_BOARD_MAC_ONLY["/v1/session/compact"]);
 });
 
 // ================================================================ throwaway bridges with a fake tmux
@@ -179,6 +179,7 @@ async function bridge(t, {env = {}, settings = null} = {}) {
   b.register = tmux => b.req("POST", "/v1/ai-session", null, {session: "sess-1", terminal: "%3", pid: process.pid, ...(tmux ? {tmux} : {})});
   b.hook = event => b.req("POST", "/v1/ai-session/heartbeat", null, {session: "sess-1", event, pid: process.pid});
   b.compact = async () => (await b.keyed("GET", "/v1/status")).json.compact;
+  b.app = (method, p, body) => b.req(method, p, {"x-nr-board": "app", "x-nr-app": "chat"}, body); // the app's bundled board (BoardRelay's headers)
   b.settingKeys = async () => (await b.keyed("GET", "/v1/bridge/settings")).json.settings.map(s => s.key);
   b.sends = () => b.tm.calls().filter(a => a[2] === "send-keys");
   return b;
@@ -195,7 +196,7 @@ test("no tmux (the session registered without a pane): no compact in the status,
   assert.deepEqual(b.tm.calls(), []);
 });
 
-test("inside tmux: the button is greyed with the reason mid-turn, types /compact once idle; only the keyed board may press it", async t => {
+test("inside tmux: the button is greyed with the reason mid-turn, types /compact once idle; only his tap may press it", async t => {
   const b = await bridge(t);
   await b.register({socket: "/tmp/fake-tmux-sock", pane: "%3"});
   await b.hook("PreToolUse");
@@ -207,12 +208,24 @@ test("inside tmux: the button is greyed with the reason mid-turn, types /compact
   await b.hook("Stop");
   c = await until(async () => { const x = await b.compact(); return x.ready && x; });
   assert.equal(c.why, "");
-  assert.equal((await b.req("POST", "/v1/session/compact", null, {})).status, 403, "not the board: refused");
+  assert.equal((await b.req("POST", "/v1/session/compact", null, {})).status, 403, "a local program (the CLI) is not his tap: refused");
   assert.deepEqual(b.sends(), []);
   const r = await b.keyed("POST", "/v1/session/compact", {});
   assert.equal(r.status, 200, r.text); assert.equal(r.json.ok, true);
   assert.deepEqual(b.sends().map(a => a.slice(0, 2).concat(a.slice(3))), [["-S", "/tmp/fake-tmux-sock", "-t", "%3", "-l", "/compact"], ["-S", "/tmp/fake-tmux-sock", "-t", "%3", "Enter"]]);
   await until(() => /compact \(board\): typed \/compact into tmux pane %3/.test(b.out())); // stdout can trail the HTTP answer
+});
+
+test("the app's board (#1492): its status carries compact as the Mac's does; a plain app status and an unpaired press get none", async t => {
+  const b = await bridge(t);
+  await b.register({socket: "/tmp/fake-tmux-sock", pane: "%3"});
+  await b.hook("Stop");
+  const c = await until(async () => { const r = await b.app("GET", "/v1/status"); return r.status === 200 && r.json.compact && r.json.compact.ready && r.json.compact; });
+  assert.deepEqual({ready: c.ready, why: c.why}, {ready: true, why: ""});
+  assert.equal((await b.req("GET", "/v1/status", {"x-nr-app": "chat"})).json.compact, undefined, "not a board: no button");
+  const no = await b.app("POST", "/v1/session/compact", {});
+  assert.deepEqual([no.status, no.json.error.code], [403, "person-proof"], "an app that never paired is not his tap");
+  assert.deepEqual(b.sends(), []);
 });
 
 test("a running worker or an open question greys it with the reason", async t => {

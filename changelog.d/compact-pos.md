@@ -1,0 +1,1 @@
+- The app's board (iPad and Mac apps) gets Compact too: the bridge sends it `compact` and lets it press the button.

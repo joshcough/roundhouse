@@ -46,7 +46,7 @@ decodeAiText j = do
   tip <- str o "tip"
   pure { label: strOr "" o "label", tip, warning: str o "warning" }
 
--- | Compact (to-do #516, bridge/compact.mjs): sent only to the Mac's board, and only while the main Claude runs inside
+-- | Compact (to-do #516, bridge/compact.mjs): sent to both boards (the Mac's and the apps', #1492), only while the main Claude runs inside
 -- | tmux (no field: no button). ready: it is idle, so Compact types /compact now; why: the first reason it is not.
 type Compact = { ready :: Boolean, why :: String }
 

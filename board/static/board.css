@@ -1584,4 +1584,30 @@ a.plan-work-link { color: var(--link); text-decoration: underline; text-underlin
 .profile-sheet .profile-note { margin: 0; }
 .pair-code-box { margin-bottom: 12px; }
 .profile-sheet .pair-code-box { margin-bottom: 0; }
-@media (max-width: 600px) { .compact { flex-wrap: wrap; } 
+@media (max-width: 600px) { .compact { flex-wrap: wrap; } } /* (its closing brace was missing: the rules below would have sat inside it) */
+
+/* story #326: search everything (Component.Search). The header's magnifier (its word hides on a phone), the sheet near
+   the top (room for the keyboard on a phone), the hits as rows; a matched word is marked in an accent tint (gold is the
+   brand), never colour alone: it is also bold. */
+.search-btn { display: inline-flex; align-items: center; gap: 6px; background: var(--panel2); color: var(--text); border: 1px solid var(--grid); border-radius: 8px; padding: 5px 10px; min-height: 32px; cursor: pointer; font: inherit; font-size: 13px; }
+.search-btn:hover { border-color: var(--accent); }
+@media (max-width: 600px) { .search-btn-word { display: none; } }
+@media (pointer: coarse) { .search-btn { min-height: 44px; min-width: 44px; justify-content: center; } }
+.search-sheet { align-items: flex-start; padding-top: 6vh; }
+.search-backdrop { position: absolute; inset: 0; }
+.search-body { position: relative; max-width: 640px; max-height: 84vh; padding: 12px 12px 8px; display: flex; flex-direction: column; }
+.search-top { display: flex; gap: 8px; align-items: center; }
+.search-box { flex: 1; min-width: 0; background: var(--panel2); color: var(--text); border: 1px solid var(--grid); border-radius: 10px; padding: 8px 12px; font: inherit; font-size: 16px; min-height: 40px; box-sizing: border-box; }
+.search-box:focus { outline: none; border-color: var(--accent); }
+.search-state { margin: 8px 2px 4px; font-size: 13px; }
+.search-list { overflow-y: auto; min-height: 0; }
+.search-group { margin: 12px 2px 4px; font-size: 12px; font-weight: 600; color: var(--dim); text-transform: uppercase; letter-spacing: .04em; }
+.search-hit { display: flex; flex-direction: column; gap: 2px; width: 100%; text-align: left; background: none; color: var(--text); border: 1px solid transparent; border-radius: 10px; padding: 8px 10px; font: inherit; cursor: pointer; min-height: 40px; }
+.search-hit:hover, .search-hit.sel { background: var(--panel2); border-color: var(--grid); }
+.search-hit.sel { border-color: var(--accent); }
+@media (pointer: coarse) { .search-hit { min-height: 44px; } .search-close { min-height: 44px; } }
+.search-hit-head { display: flex; gap: 8px; align-items: baseline; min-width: 0; }
+.search-hit-title { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.search-hit-sub, .search-hit-when { flex: none; font-size: 12px; }
+.search-hit-text { font-size: 13px; color: var(--dim); overflow-wrap: anywhere; }
+.search-hit mark { background: color-mix(in srgb, var(--accent) 35%, transparent); color: var(--text); font-weight: 600; border-radius: 3px; padding: 0 1px; } 
